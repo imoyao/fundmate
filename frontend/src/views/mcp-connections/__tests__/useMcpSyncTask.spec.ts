@@ -87,7 +87,7 @@ describe("useMcpSyncTask", () => {
       .mockResolvedValueOnce({ data: task("running") })
       .mockResolvedValueOnce({ data: task("success", { result: RESULT }) });
 
-    const { run } = useMcpSyncTask("tzzb");
+    const { run } = useMcpSyncTask(() => "tzzb");
     const pending = run(PAYLOAD);
     await vi.runAllTimersAsync();
 
@@ -96,13 +96,44 @@ describe("useMcpSyncTask", () => {
     expect(fetchMcpSyncTask).toHaveBeenCalledTimes(2); // 第一次还在跑，第二次成功
   });
 
+  it("provider 在开跑时取，不在 setup 时取（常驻组件传 props 抄下来的那次 405）", async () => {
+    // 真机复现：SyncDialog 常驻挂载 ⇒ setup 时 props.provider 是 ""，
+    // 用户点「开始对账」后请求打到 /api/mcp/connections//sync/，后端回
+    // 「The method is not allowed for the requested URL」。判据看的是
+    // 传进 API 的 provider，不是「有没有报错」。
+    let provider = "";
+    startMcpSync.mockResolvedValue({
+      data: task("success", { result: RESULT })
+    });
+
+    const { run } = useMcpSyncTask(() => provider);
+    provider = "tzzb"; // 用户点了某张连接卡之后
+    await run(PAYLOAD);
+
+    expect(startMcpSync).toHaveBeenCalledWith("tzzb", PAYLOAD);
+  });
+
+  it("provider 为空时就地失败，不发请求（不让空串拼出 405 的 URL）", async () => {
+    const { run } = useMcpSyncTask(() => "");
+
+    const error = (await run(PAYLOAD).catch(
+      (e: unknown) => e
+    )) as SyncTaskError;
+
+    expect(error).toBeInstanceOf(SyncTaskError);
+    expect(error.kind).toBe("failed");
+    expect(isMcpAuthError(error)).toBe(false); // 不是授权问题，不能翻「重新授权」
+    expect(startMcpSync).not.toHaveBeenCalled();
+    expect(fetchMcpSyncTask).not.toHaveBeenCalled();
+  });
+
   it("任务失败被包装成 axios 同形错误（授权类能翻『重新授权』）", async () => {
     startMcpSync.mockResolvedValue({ data: task("running") });
     fetchMcpSyncTask.mockResolvedValue({
       data: task("error", { error: "授权已过期，请重新连接" })
     });
 
-    const { run } = useMcpSyncTask("tzzb");
+    const { run } = useMcpSyncTask(() => "tzzb");
     const settled = run(PAYLOAD).catch((error: unknown) => error);
     await vi.runAllTimersAsync();
 
@@ -120,7 +151,7 @@ describe("useMcpSyncTask", () => {
       data: task("error", { error: "同步过程中出现内部错误，请稍后重试" })
     });
 
-    const { run } = useMcpSyncTask("tzzb");
+    const { run } = useMcpSyncTask(() => "tzzb");
     const settled = run(PAYLOAD).catch((error: unknown) => error);
     await vi.runAllTimersAsync();
 
@@ -131,7 +162,7 @@ describe("useMcpSyncTask", () => {
     startMcpSync.mockResolvedValue({ data: task("running") });
     fetchMcpSyncTask.mockResolvedValue({ data: task("running") });
 
-    const { run, stop } = useMcpSyncTask("tzzb");
+    const { run, stop } = useMcpSyncTask(() => "tzzb");
     const settled = run(PAYLOAD).catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(1200); // 先让它真跑完一轮
     stop();
@@ -148,7 +179,7 @@ describe("useMcpSyncTask", () => {
     startMcpSync.mockResolvedValue({ data: task("running") });
     fetchMcpSyncTask.mockResolvedValue({ data: task("running") });
 
-    const { run, polling } = useMcpSyncTask("tzzb");
+    const { run, polling } = useMcpSyncTask(() => "tzzb");
     const settled = run(PAYLOAD).catch((error: unknown) => error);
     await vi.runAllTimersAsync();
 

@@ -353,11 +353,48 @@ def user_token(user_id: Any, provider: str) -> str:
     无凭据 / 非活跃 → 直接抛 ``McpUserTokenMissing``。异常类型在凭据路由层定义，
     但「缺用户凭据」这个判断必须和「查表解密」待在一起，否则调用方会各自写一遍
     ``if not token``，其中一处漏了就退化成空字符串继续调用上游。
+
+    ## 过期在这里刷新（不是 ``load_credential`` 里）
+
+    ``load_credential`` 的契约是**纯读取**（过期即抛 ``McpAuthError``）；「取 token
+    去用」才是该决定刷新的位置，两者混在一起会让「查一下凭据」也触发网络调用。
+
+    这段重试此前**根本不存在**：``oauth.refresh()`` 全仓零调用点，而 tzzb 的
+    access_token 只活约 5 分钟（实测 15:08:58 签发 / 15:13:57 到期）——过期后每一次
+    用户私有调用（账户列表、对账）都直接报「授权已失效，请重新连接」，refresh_token
+    明明还有效，用户被迫反复重新授权，还会以为是授权本身坏了。
+
+    只重试一次：没有 refresh_token、或刷新本身失败时原样抛出（前端据此翻
+    「重新授权」）。绝不吞错返回空 token——那会变成看不懂原因的 401。
     """
     cred = load_credential(user_id, provider)
     if cred is None:
         raise McpUserTokenMissing('用户尚未连接该服务', provider=provider)
     return cred.token
+
+
+def user_token_with_refresh(user_id: Any, provider: str) -> str:
+    """同 :func:`user_token`，但 access_token 过期时**先刷新一次**再重取。
+
+    供 ``credentials.resolve_token`` 的用户私有分支使用（它是所有用户私有调用的
+    唯一入口，也是刷新的唯一触发点）。
+    """
+    try:
+        return user_token(user_id, provider)
+    except McpAuthError:
+        # 只捞「可能靠刷新解决」的情况：有 refresh_token 才刷
+        expired = load_credential(user_id, provider, allow_expired=True)
+        if expired is None or not expired.refresh_token:
+            raise
+        _refresh_credential(provider, user_id)
+        return user_token(user_id, provider)
+
+
+def _refresh_credential(provider: str, user_id: Any) -> None:
+    """局部导入 ``oauth``：它模块级依赖本模块，放在文件顶部会成环。"""
+    from app.services.mcp.oauth import refresh
+
+    refresh(provider, user_id)
 
 
 def delete_credential(user_id: int, provider: str) -> bool:

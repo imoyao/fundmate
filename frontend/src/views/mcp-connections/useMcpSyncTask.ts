@@ -46,11 +46,31 @@ function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-export function useMcpSyncTask(provider: string) {
+/**
+ * @param currentProvider **取当前值的函数**，不能直接传 `props.provider`。
+ * 传值等于在 setup 那一刻把它抄下来：SyncDialog 在页面上是常驻挂载的（用
+ * `v-model:visible` 控制显隐），挂载时 provider 还是空字符串，之后用户点哪张卡
+ * 都改不到这里抄走的那一份 —— 请求就打到 `/api/mcp/connections//sync/`，
+ * 后端只回 405「The method is not allowed for the requested URL」。
+ */
+export function useMcpSyncTask(currentProvider: () => string) {
   /** 当前任务号（失败时可用于排查；也方便未来做「同步记录」跳转） */
   const taskId = ref<number | null>(null);
   const polling = ref(false);
   let cancelled = false;
+
+  /** 取 provider，空值就地失败：绝不用空串去拼 URL（那会变成 405，排查成本极高） */
+  function requireProvider(): string {
+    const provider = currentProvider();
+    if (!provider) {
+      throw new SyncTaskError(
+        "没有指定要对账的连接，请从连接详情重新打开",
+        "failed",
+        400
+      );
+    }
+    return provider;
+  }
 
   /** 停止轮询（关闭对话框 / 离开页面时调用）。任务在后端继续，结果不会丢。 */
   function stop(): void {
@@ -58,7 +78,10 @@ export function useMcpSyncTask(provider: string) {
     polling.value = false;
   }
 
-  async function waitForResult(task: McpSyncTask): Promise<McpSyncTask> {
+  async function waitForResult(
+    provider: string,
+    task: McpSyncTask
+  ): Promise<McpSyncTask> {
     polling.value = true;
     const deadline = Date.now() + POLL_MAX_MS;
     let current = task;
@@ -102,12 +125,14 @@ export function useMcpSyncTask(provider: string) {
     ledger_id: number;
   }): Promise<McpReconcileResult> {
     cancelled = false;
+    // provider 在**开跑时**取，不在 setup 时取（见入参注释）
+    const provider = requireProvider();
     const created = await startMcpSync(provider, payload);
     taskId.value = created.data.task_id;
     // 后端建任务后恒返回 running（响应在起线程之前取快照），但仍按状态兜底：
     // 万一将来并发复用返回的是已完成任务，这里也能直接收口
     if (created.data.status !== "running") return settle(created.data);
-    return settle(await waitForResult(created.data));
+    return settle(await waitForResult(provider, created.data));
   }
 
   return { run, stop, polling, taskId };
