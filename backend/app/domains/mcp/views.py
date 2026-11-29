@@ -31,7 +31,8 @@ from app.services.mcp.oauth import (
     supported_providers,
 )
 from app.services.mcp.registry import get_provider, provider_names
-from app.services.mcp.sync_flow import fetch_accounts, run_sync
+from app.services.mcp.sync_flow import fetch_accounts
+from app.services.mcp.sync_task import dispatch, get_task
 from app.services.mcp.tools_catalog import list_tools, sync_tools
 from app.services.mcp.user_credentials import delete_credential, list_connections, save_static_token
 
@@ -173,26 +174,41 @@ def list_sync_accounts(provider: str):
 
 @mcp_bp.post('/connections/<provider>/sync/')
 def sync_provider_data(provider: str):
-    """发起数据同步（#3304）：调上游工具 → 置信度判定 → 审计留痕。
+    """发起数据同步（异步）：立即返回 202 + 任务快照，取数在后台线程跑。
 
-    低置信默认不导入（响应里带 reasons 供前端展示差异摘要），
-    用户确认后带 ``force=true`` 重发，审计记强制标志。
+    为什么异步（2026-11-29 实测）：上游取数 10~35 秒，而前端全局 axios 超时只有
+    10 秒 ⇒ 后端成功、前端报「同步失败」，用户重试又与首个请求并发撞唯一键（500）。
+    校验（账户类型 / 账本归属）仍在**建任务之前**做，选错立即 422，不必等一轮轮询。
+
+    调用方拿 ``data.task_id`` 轮询 ``GET .../sync/<task_id>/``；低置信默认不导入的
+    语义不变，用户确认后带 ``force=true`` 重发。
     """
     _known_provider(provider)
     data = parse_body(SyncIn)
     try:
-        result = run_sync(
+        task = dispatch(
             provider,
             _user_id(),
             [item.model_dump() for item in data.accounts],
-            ledger_id=data.ledger_id,
-            force=data.force,
+            data.ledger_id,
+            data.force,
         )
     except ValueError as exc:
         abort(422, description=str(exc))
-    except McpError as exc:
-        abort(_sync_error_status(exc), description=exc.user_message)
-    return jsonify({'data': result, 'message': 'ok'})
+    return jsonify({'data': task, 'message': 'ok'}), 202
+
+
+@mcp_bp.get('/connections/<provider>/sync/<int:task_id>/')
+def sync_task_status(provider: str, task_id: int):
+    """查询同步任务状态（前端轮询）：running / success / error。
+
+    别人的任务一律 404（不返回 403——连「这个 id 存在」都不该泄露）。
+    """
+    _known_provider(provider)
+    task = get_task(_user_id(), provider, task_id)
+    if task is None:
+        abort(404, description='同步任务不存在')
+    return jsonify({'data': task, 'message': 'ok'})
 
 
 @mcp_bp.delete('/connections/<provider>/links/<group>/<upstream_account_id>/')

@@ -183,17 +183,43 @@ export type McpSyncResult = {
   ledger_id: number;
 };
 
-/** 发起数据同步（#3304）：后端调上游工具 → 置信度判定 → 审计留痕。
- *  工具名由后端按所选账户的组推导，前端不传——工具是实现细节，不该进请求体。
- *  ledger_id 是落点账本：同步即绑定（#3315 阶段②，幂等改绑）。 */
-export function syncMcpData(
+/** 同步任务状态（异步化）：POST 建任务即返回，之后按 task_id 轮询 */
+export type McpSyncTask = {
+  task_id: number;
+  status: "running" | "success" | "error";
+  provider: string;
+  account: McpSyncAccount;
+  ledger_id: number;
+  /** 仅 success 时有值，结构同 McpSyncResult */
+  result: McpSyncResult | null;
+  /** 仅 error 时有值（后端已脱敏的中文原因，可直接展示） */
+  error: string | null;
+  created_at: string | null;
+  finished_at: string | null;
+};
+
+/** 发起数据同步：**立即返回 202 + 任务快照**，取数在后台线程跑。
+ *
+ * 为什么不再同步等结果：上游取数 10~35s，而全局 axios timeout 只有 10s
+ * （utils/http/index.ts）——同步等就成了「后端成功、前端报失败」，再叠加用户
+ * 重试撞唯一键 500。超时在这里只覆盖「建任务」这一瞬间，所以给 15s 足够。
+ */
+export function startMcpSync(
   provider: string,
   data: { accounts: McpSyncAccount[]; ledger_id: number; force?: boolean }
 ) {
-  return http.request<McpEnvelope<McpSyncResult>>(
+  return http.request<McpEnvelope<McpSyncTask>>(
     "post",
     `/api/mcp/connections/${encodeURIComponent(provider)}/sync/`,
-    { data }
+    { data, timeout: 15000 }
+  );
+}
+
+/** 查同步任务状态（轮询用）：只读，超时保持全局 10s */
+export function fetchMcpSyncTask(provider: string, taskId: number) {
+  return http.request<McpEnvelope<McpSyncTask>>(
+    "get",
+    `/api/mcp/connections/${encodeURIComponent(provider)}/sync/${taskId}/`
   );
 }
 

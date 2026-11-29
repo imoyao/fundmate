@@ -76,6 +76,7 @@ from app.models.mcp_oauth_client import McpOAuthClient  # noqa: F401, E402  # DC
 from app.models.mcp_oauth_state import McpOAuthState  # noqa: F401, E402  # OAuth 一次性 state 随 init_db 建表
 from app.models.mcp_provider import McpProvider  # noqa: F401, E402  # 服务基本信息随 init_db 建表
 from app.models.mcp_provider_action import McpProviderAction  # noqa: F401, E402  # 动作定义随 init_db 建表
+from app.models.mcp_sync_task import McpSyncTask  # noqa: F401, E402  # 异步同步任务随 init_db 建表
 from app.models.sync_log import SyncLog  # noqa: F401, E402  # 确保 sync_logs 表随 init_db 建表
 from app.models.user_mcp_credential import UserMcpCredential  # noqa: F401, E402  # 用户 MCP 凭据（S5）随 init_db 建表
 from app.services.daily_scheduler import start_daily_scheduler  # noqa: E402

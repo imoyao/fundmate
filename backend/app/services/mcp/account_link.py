@@ -14,6 +14,8 @@
 
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm.exc import NoResultFound
 
 from app.core.database import user_session
@@ -57,6 +59,71 @@ def _ledger_belongs_to_user(user_id: int, ledger_id: int) -> bool:
         return row is not None
 
 
+def ensure_bindable(user_id: int, group: str, ledger_id: int) -> str:
+    """校验「这个账户组 + 这个落点」能不能绑，返回该组的权威方向。
+
+    校验与写入分开是必须的：异步化之后 POST 要在**建任务之前**就给出 422
+    ——否则用户得等一轮轮询才知道账本选错了；worker 里仍会再校验一次
+    （任务落库到真正执行之间有窗口，不能把「建任务时的校验」当成事实）。
+
+    Raises:
+        BindError: 组未知 / 组没有权威方向 / ledger 越权（不属于用户家庭）/ id 非法。
+    """
+    if not isinstance(ledger_id, int) or ledger_id <= 0:
+        raise BindError('落点账本无效，请重新选择')
+
+    from app.services.mcp.sync_flow import ACCOUNT_GROUPS  # noqa: PLC0415 - 避免循环导入
+
+    if group not in ACCOUNT_GROUPS:
+        raise BindError(f'未知的账户类型（{group}），无法绑定')
+    if group not in AUTHORITY_BY_GROUP:
+        # ACCOUNT_GROUPS 新增组而本映射没跟上时 fail closed，不猜方向
+        raise BindError(f'账户类型（{ACCOUNT_GROUPS[group][0]}）暂未定义权威方向，无法绑定')
+    if not _ledger_belongs_to_user(user_id, ledger_id):
+        raise BindError('落点账本不存在或不属于当前家庭')
+    return AUTHORITY_BY_GROUP[group]
+
+
+def _upsert_link(
+    db,
+    *,
+    user_id: int,
+    provider: str,
+    group: str,
+    upstream_account_id: str,
+    ledger_id: int,
+    authority: str,
+) -> None:
+    """唯一键上原子 upsert（改绑 = 覆盖落点与权威方向）。
+
+    为什么不能用「先 SELECT 再 INSERT」（此处原来的写法，2026-11-29 实测 500）：
+    两个并发请求都读到「不存在」，后到的 INSERT 撞唯一键抛 IntegrityError ⇒ 未捕获
+    ⇒ 500，而 500 响应没有 ``message``，前端只能显示兜底文案「同步失败，请稍后重试」，
+    真因（唯一键冲突）在界面上完全不可见。异步化把并发窗口压小了，但**不能靠调度
+    保证没有并发**（同一账户多标签页 / 重试），所以落点必须原子。
+
+    走 ``ON CONFLICT DO UPDATE`` 而不是 ``INSERT OR REPLACE``：后者是删行再插，
+    会换掉主键、把 ``created_at``（绑定建立时间）一起重置，历史语义就没了。
+    """
+    values = {
+        'user_id': user_id,
+        'provider': provider,
+        'account_group': group,
+        'upstream_account_id': upstream_account_id,
+        'ledger_id': ledger_id,
+        'authority': authority,
+    }
+    keys = ['user_id', 'provider', 'account_group', 'upstream_account_id']
+    table_insert = pg_insert if db.get_bind().dialect.name == 'postgresql' else sqlite_insert
+    stmt = table_insert(McpAccountLink).values(**values)
+    db.execute(
+        stmt.on_conflict_do_update(
+            index_elements=keys,
+            set_={'ledger_id': ledger_id, 'authority': authority},
+        )
+    )
+
+
 def bind(
     user_id: int,
     provider: str,
@@ -69,48 +136,19 @@ def bind(
     Raises:
         BindError: 组未知 / ledger 越权（不属于用户家庭）/ ledger_id 非法。
     """
-    if not isinstance(ledger_id, int) or ledger_id <= 0:
-        raise BindError('落点账本无效，请重新选择')
-    if not _ledger_belongs_to_user(user_id, ledger_id):
-        raise BindError('落点账本不存在或不属于当前家庭')
-
-    from app.services.mcp.sync_flow import ACCOUNT_GROUPS  # noqa: PLC0415 - 避免循环导入
-
-    if group not in ACCOUNT_GROUPS:
-        raise BindError(f'未知的账户类型（{group}），无法绑定')
-    if group not in AUTHORITY_BY_GROUP:
-        # ACCOUNT_GROUPS 新增组而本映射没跟上时 fail closed，不猜方向
-        raise BindError(f'账户类型（{ACCOUNT_GROUPS[group][0]}）暂未定义权威方向，无法绑定')
-    if not isinstance(ledger_id, int) or ledger_id <= 0:
-        raise BindError('落点账本无效，请重新选择')
-    if not _ledger_belongs_to_user(user_id, ledger_id):
-        raise BindError('落点账本不存在或不属于当前家庭')
-
-    authority = AUTHORITY_BY_GROUP[group]
+    authority = ensure_bindable(user_id, group, ledger_id)
     ledger_name: Optional[str] = None
     with user_session() as db:
         try:
-            existing = (
-                db.query(McpAccountLink)
-                .filter(
-                    McpAccountLink.user_id == user_id,
-                    McpAccountLink.provider == provider,
-                    McpAccountLink.account_group == group,
-                    McpAccountLink.upstream_account_id == upstream_account_id,
-                )
-                .one_or_none()
+            _upsert_link(
+                db,
+                user_id=user_id,
+                provider=provider,
+                group=group,
+                upstream_account_id=upstream_account_id,
+                ledger_id=ledger_id,
+                authority=authority,
             )
-            if existing is None:
-                existing = McpAccountLink(
-                    user_id=user_id,
-                    provider=provider,
-                    account_group=group,
-                    upstream_account_id=upstream_account_id,
-                )
-                db.add(existing)
-            existing.ledger_id = ledger_id
-            existing.authority = authority
-            db.flush()
             # 名字随绑定返回（同步结果页展示落点），不回读第二趟
             ledger = db.get(Ledger, ledger_id)
             ledger_name = ledger.name if ledger is not None else None
