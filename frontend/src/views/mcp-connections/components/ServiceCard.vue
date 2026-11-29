@@ -68,6 +68,13 @@
           立即续期
         </el-button>
         <el-button
+          v-if="reconcileCount > 0"
+          type="primary"
+          @click="emit('reconcile', service.provider)"
+        >
+          去对账
+        </el-button>
+        <el-button
           type="primary"
           plain
           @click="emit('open-detail', service.provider)"
@@ -128,10 +135,14 @@ const props = defineProps<{
   /** 页面心跳钟：临期 / 过期徽章到点自动翻面 */
   nowMs: number;
   authExpired: boolean;
+  /** 该服务已绑定的账户数：为 0 时不显示「去对账」（没绑账本对不了） */
+  reconcileCount: number;
 }>();
 
 const emit = defineEmits<{
   "open-detail": [provider: string];
+  /** 去对账：卡片直跳；多绑定时由父层退回抽屉让用户选具体那条 */
+  reconcile: [provider: string];
   "connect-oauth": [provider: string];
   "connect-static": [payload: { provider: string; apiKey: string }];
 }>();
