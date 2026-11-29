@@ -73,20 +73,11 @@
       </section>
 
       <section v-else class="mcp-detail__panel">
-        <dl class="mcp-detail__facts">
-          <div>
-            <dt>认证方式</dt>
-            <dd>{{ service.authTypes.map(authLabel).join(" / ") }}</dd>
-          </div>
-          <div>
-            <dt>连接状态</dt>
-            <dd>{{ state.label }}</dd>
-          </div>
-          <div v-if="expiry">
-            <dt>有效期</dt>
-            <dd>{{ expiry }}</dd>
-          </div>
-        </dl>
+        <McpConnectionFacts
+          :auth-types="service.authTypes"
+          :state-label="state.label"
+          :expiry="expiry"
+        />
 
         <p
           v-if="verify"
@@ -95,6 +86,15 @@
         >
           {{ verify.text || "正在验证连接…" }}
         </p>
+
+        <McpLedgerBindings
+          v-if="hasConnection"
+          :links="links"
+          :loading="linksLoading"
+          :pending="pending"
+          @unbind="(group, id) => emit('unbind', service.provider, group, id)"
+          @sync="emit('sync', service.provider)"
+        />
 
         <div class="mcp-detail__buttons">
           <el-button
@@ -133,10 +133,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
-import type { McpProviderAction } from "@/api/mcp";
+import type { McpProviderAction, McpProviderLink } from "@/api/mcp";
 import type { McpServiceView, McpVerifyState } from "../useMcpConnections";
-import { connectionState, expiryHint } from "../mcpServices";
+import { authLabel, connectionState, expiryHint } from "../mcpServices";
 import ConnectionBadge from "./ConnectionBadge.vue";
+import McpConnectionFacts from "./ConnectionFacts.vue";
+import McpLedgerBindings from "./LedgerBindings.vue";
 
 defineOptions({ name: "McpProviderDetailDrawer" });
 
@@ -147,6 +149,9 @@ const props = defineProps<{
   verify: McpVerifyState | null;
   nowMs: number;
   authExpired: boolean;
+  /** 该服务的账户 ↔ 账本绑定（对账差异可疑时来这里核对/解绑） */
+  links: McpProviderLink[];
+  linksLoading: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -154,6 +159,7 @@ const emit = defineEmits<{
   verify: [provider: string];
   sync: [provider: string];
   disconnect: [provider: string];
+  unbind: [provider: string, group: string, upstreamAccountId: string];
 }>();
 
 type Tab = "actions" | "connection";
@@ -205,10 +211,6 @@ const groupedActions = computed(() => {
   }
   return groups;
 });
-
-function authLabel(type: string): string {
-  return type === "oauth2" ? "浏览器授权" : "API Key";
-}
 
 function authSummary(types: string[]): string {
   if (!types.length) return "按服务认证方式";
@@ -335,34 +337,6 @@ function onVisibleChange(value: boolean): void {
 
 .mcp-detail__action-auth {
   color: var(--text-secondary);
-}
-
-.mcp-detail__facts {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  margin: 0;
-  background-color: var(--bg-subtle);
-  border-radius: var(--radius-md);
-}
-
-.mcp-detail__facts > div {
-  display: flex;
-  gap: var(--space-3);
-}
-
-.mcp-detail__facts dt {
-  flex-shrink: 0;
-  width: 72px;
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
-}
-
-.mcp-detail__facts dd {
-  margin: 0;
-  font-size: var(--text-body);
-  color: var(--text-primary);
 }
 
 .mcp-detail__verify {

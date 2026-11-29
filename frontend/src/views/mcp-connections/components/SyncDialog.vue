@@ -113,28 +113,22 @@
           type="primary"
           :disabled="!selectedAccount || !selectedLedger"
           :loading="syncing"
-          @click="startSync(false)"
+          @click="startSync"
         >
-          {{ syncing ? "正在取数（约 10~40 秒）…" : "拉取数据" }}
+          {{ syncing ? "正在取数（约 10~40 秒）…" : "开始对账" }}
         </el-button>
       </div>
     </template>
 
     <template v-else-if="result">
-      <SyncResultPanel
-        :result="result"
-        :syncing="syncing"
-        @retry="backToSelect"
-        @force="forceImport"
-        @done="close"
-      />
+      <SyncResultPanel :result="result" @retry="backToSelect" @done="close" />
     </template>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessage } from "element-plus";
 import { getLedgers } from "@/api/ledger";
 import SyncResultPanel from "./SyncResultPanel.vue";
 import {
@@ -142,7 +136,7 @@ import {
   unbindMcpLink,
   type McpAccountEntry,
   type McpAccountGroup,
-  type McpSyncResult
+  type McpReconcileResult
 } from "@/api/mcp";
 import { errorMessageOf } from "@/utils/errorMessage";
 import { isMcpAuthError } from "../mcpServices";
@@ -157,8 +151,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "update:visible": [value: boolean];
-  /** 用户确认导入（含强制）：父层可据此刷新提示 */
-  imported: [provider: string];
+  /** 对账完成（**不写账本**）：父层只做一次提示，没有数据要刷新 */
+  reconciled: [provider: string];
   /** McpAuthError：父层把该卡片翻到「重新授权」态（#3303） */
   "auth-error": [provider: string];
 }>();
@@ -172,7 +166,7 @@ const selectedAccount = ref<string>("");
 const ledgers = ref<{ id: number; name: string }[]>([]);
 const ledgersLoading = ref(false);
 const selectedLedger = ref<number>(0);
-const result = ref<McpSyncResult | null>(null);
+const result = ref<McpReconcileResult | null>(null);
 /** 异步同步：建任务 + 轮询（关窗即停；任务在后端继续跑） */
 const { run: runSyncTask, stop: stopSyncTask } = useMcpSyncTask(props.provider);
 
@@ -284,7 +278,7 @@ function close(): void {
   emit("update:visible", false);
 }
 
-async function startSync(force: boolean): Promise<void> {
+async function startSync(): Promise<void> {
   if (!selectedGroup.value || !selectedAccount.value || !selectedLedger.value)
     return;
   syncing.value = true;
@@ -292,12 +286,11 @@ async function startSync(force: boolean): Promise<void> {
     // 异步链路：建任务（202）→ 轮询到终态；上游那 10~40 秒不再卡着这个请求
     const data = await runSyncTask({
       accounts: [{ group: selectedGroup.value, id: selectedAccount.value }],
-      ledger_id: selectedLedger.value,
-      force
+      ledger_id: selectedLedger.value
     });
     result.value = data;
     step.value = "result";
-    if (data.imported) emit("imported", props.provider);
+    emit("reconciled", props.provider);
   } catch (error) {
     // 主动关窗停止等待不算失败，不弹错
     if (error instanceof SyncTaskError && error.kind === "cancelled") return;
@@ -306,24 +299,6 @@ async function startSync(force: boolean): Promise<void> {
   } finally {
     syncing.value = false;
   }
-}
-
-/** 仍要导入：二次确认后带 force 重发（后端审计记强制标志） */
-async function forceImport(): Promise<void> {
-  try {
-    await ElMessageBox.confirm(
-      "校验未通过的数据可能与所选账户不匹配，导入后会留在同步记录里供追溯。确定仍要导入吗？",
-      "强制导入确认",
-      {
-        type: "warning",
-        confirmButtonText: "仍要导入",
-        cancelButtonText: "取消"
-      }
-    );
-  } catch {
-    return; // 用户取消
-  }
-  await startSync(true);
 }
 
 function backToSelect(): void {

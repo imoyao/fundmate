@@ -4,12 +4,15 @@ import {
   beginMcpOAuth,
   connectMcpStaticToken,
   disconnectMcp,
+  fetchMcpLinks,
   fetchMcpTools,
   listMcpConnections,
   listMcpProviders,
+  unbindMcpLink,
   verifyMcpConnection,
   type McpConnection,
   type McpProviderInfo,
+  type McpProviderLink,
   type McpToolInfo
 } from "@/api/mcp";
 import {
@@ -189,6 +192,58 @@ export function useMcpConnections() {
     return toolCatalogs.value[provider] ?? [];
   }
 
+  /**
+   * 账户绑定（#3315 阶段② / #3322 入口）：provider → 上游账户 ↔ 本地账本。
+   *
+   * 为什么要单独拉到页面上：对账只输出差异，**不判断绑定对不对**。当差异大得
+   * 可疑时，用户唯一的自救动作就是来这里核对绑定、解绑或换绑；这条路径不能
+   * 藏在「同步数据 → 选账户」两步之后。纯读本地表，不打上游。
+   */
+  const links = ref<Record<string, McpProviderLink[]>>({});
+  const linksLoading = ref<Record<string, boolean>>({});
+
+  async function loadLinks(provider: string): Promise<void> {
+    if (!provider) return;
+    linksLoading.value = { ...linksLoading.value, [provider]: true };
+    try {
+      const response = await fetchMcpLinks(provider);
+      links.value = {
+        ...links.value,
+        [provider]: response.data?.links ?? []
+      };
+    } catch {
+      // 绑定是旁路信息：读失败不打断详情抽屉，保持旧值（可能为空）
+    } finally {
+      linksLoading.value = { ...linksLoading.value, [provider]: false };
+    }
+  }
+
+  function linksOf(provider: string): McpProviderLink[] {
+    return links.value[provider] ?? [];
+  }
+
+  function linksLoadingOf(provider: string): boolean {
+    return linksLoading.value[provider] === true;
+  }
+
+  /** 解绑：成功后就地刷新该 provider 的绑定列表（不整页重载） */
+  async function unbindLink(
+    provider: string,
+    group: string,
+    upstreamAccountId: string
+  ): Promise<void> {
+    track(provider, true);
+    try {
+      await unbindMcpLink(provider, group, upstreamAccountId);
+      notice.value = { type: "success", text: "已解除账本绑定" };
+      await loadLinks(provider);
+    } catch {
+      fail("解除绑定失败，请稍后重试");
+    } finally {
+      track(provider, false);
+    }
+  }
+
   /** OAuth 回调回跳后的一次性成功提示；读完即清 query，刷新不再重复弹 */
   function consumeRedirectNotice(): void {
     if (route.query.mcp_connected !== "1") return;
@@ -362,6 +417,10 @@ export function useMcpConnections() {
     verify,
     verifyState,
     toolsOf,
+    loadLinks,
+    linksOf,
+    linksLoadingOf,
+    unbindLink,
     isAuthExpired,
     setAuthExpired,
     clearNotice: () => {

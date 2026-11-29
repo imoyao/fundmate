@@ -15,7 +15,7 @@
 数据域：``user``（含 user_id），登记见 ``app.core.db_factory.DATA_DOMAIN_REGISTRY``。
 """
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Index, Integer, String, Text, text
+from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, String, Text, text
 
 from app.core.database import Base, PrimaryKeyMixin, TimestampMixin
 
@@ -67,12 +67,10 @@ class McpSyncTask(Base, PrimaryKeyMixin, TimestampMixin):
         index=True,
         comment='落点本地账本（同步即绑定）',
     )
-    #: 低置信仍要导入（用户在结果页二次确认后重发）
-    force = Column(Boolean, nullable=False, default=False, comment='低置信强制导入')
     #: running / success / error
     status = Column(String(10), nullable=False, default=STATUS_RUNNING, comment='任务状态')
-    #: 成功时的同步结果（与 run_sync 返回同构，前端结果页直接消费）
-    result_json = Column(Text, nullable=True, comment='同步结果 JSON')
+    #: 成功时的对账结果（与 run_reconcile 返回同构，前端结果页直接消费）
+    result_json = Column(Text, nullable=True, comment='对账结果 JSON')
     #: 失败时给用户看的中文原因（已脱敏，不透传上游报文）
     error_message = Column(String(500), nullable=True, comment='失败原因（中文，可直接展示）')
     #: worker 认领时间（CAS）：null = 还没被任何线程接管，非 null = 已认领。

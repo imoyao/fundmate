@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.core.validation import parse_body
 from app.domains.mcp.schemas import OAuthBeginIn, StaticTokenIn, SyncIn
-from app.services.mcp.account_link import unbind
+from app.services.mcp.account_link import list_links, unbind
 from app.services.mcp.connection_check import check_connection
 from app.services.mcp.errors import McpAuthError, McpError, McpUserTokenMissing
 from app.services.mcp.oauth import (
@@ -174,14 +174,14 @@ def list_sync_accounts(provider: str):
 
 @mcp_bp.post('/connections/<provider>/sync/')
 def sync_provider_data(provider: str):
-    """发起数据同步（异步）：立即返回 202 + 任务快照，取数在后台线程跑。
+    """发起一次对账（异步）：立即返回 202 + 任务快照，取数在后台线程跑。
 
     为什么异步（2026-11-29 实测）：上游取数 10~35 秒，而前端全局 axios 超时只有
     10 秒 ⇒ 后端成功、前端报「同步失败」，用户重试又与首个请求并发撞唯一键（500）。
     校验（账户类型 / 账本归属）仍在**建任务之前**做，选错立即 422，不必等一轮轮询。
 
-    调用方拿 ``data.task_id`` 轮询 ``GET .../sync/<task_id>/``；低置信默认不导入的
-    语义不变，用户确认后带 ``force=true`` 重发。
+    调用方拿 ``data.task_id`` 轮询 ``GET .../sync/<task_id>/`` 取差异清单。
+    **不写账本**（结果里 ``wrote=false``）：上游持仓快照只用来比对，写入必须走流水。
     """
     _known_provider(provider)
     data = parse_body(SyncIn)
@@ -191,7 +191,6 @@ def sync_provider_data(provider: str):
             _user_id(),
             [item.model_dump() for item in data.accounts],
             data.ledger_id,
-            data.force,
         )
     except ValueError as exc:
         abort(422, description=str(exc))
@@ -209,6 +208,19 @@ def sync_task_status(provider: str, task_id: int):
     if task is None:
         abort(404, description='同步任务不存在')
     return jsonify({'data': task, 'message': 'ok'})
+
+
+@mcp_bp.get('/connections/<provider>/links/')
+def list_provider_links(provider: str):
+    """账本绑定列表：哪个上游账户对到哪个本地账本（#3315 阶段②，对账前置）。
+
+    为什么需要独立入口：绑定表只在同步向导里被间接看到（选账户时带一行「已绑定
+    XX」），用户想**核对/撤销**一次错误绑定，得先走「同步数据 → 选账户」才看得到，
+    而对账本身不会提示「你绑错了」之外的任何信息。对账结果一旦可疑，用户第一件事
+    就是来这里看绑定、解绑或换绑。
+    """
+    _known_provider(provider)
+    return jsonify({'data': {'provider': provider, 'links': list_links(_user_id(), provider)}, 'message': 'ok'})
 
 
 @mcp_bp.delete('/connections/<provider>/links/<group>/<upstream_account_id>/')

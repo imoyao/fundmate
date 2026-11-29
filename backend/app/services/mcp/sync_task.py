@@ -41,7 +41,7 @@ from app.core.database import user_session
 from app.core.time_utils import now_shanghai
 from app.models.mcp_sync_task import STATUS_ERROR, STATUS_RUNNING, STATUS_SUCCESS, McpSyncTask
 from app.services.mcp.errors import McpError
-from app.services.mcp.sync_flow import run_sync, validate_sync_request
+from app.services.mcp.sync_flow import run_reconcile, validate_sync_request
 
 #: running 超过这个时长仍未收尾 ⇒ 视为孤儿（进程重启 / 线程异常死亡）。
 #: 上游正常 10~40 秒，5 分钟足够宽松；读侧遇到即自愈成 error，不再让前端空转。
@@ -60,7 +60,6 @@ _FIELDS = (
     'account_group',
     'upstream_account_id',
     'ledger_id',
-    'force',
     'status',
     'result_json',
     'error_message',
@@ -100,7 +99,6 @@ def _create(
     group: str,
     upstream_account_id: str,
     ledger_id: int,
-    force: bool,
 ) -> int:
     """插一行 running。撞唯一索引说明同一账户已有在跑的任务（并发窗口），由调用方重查。"""
     with user_session() as db:
@@ -110,7 +108,6 @@ def _create(
             account_group=group,
             upstream_account_id=upstream_account_id,
             ledger_id=ledger_id,
-            force=bool(force),
             status=STATUS_RUNNING,
         )
         db.add(task)
@@ -287,7 +284,6 @@ def _start_or_reuse(
     group: str,
     account_id: str,
     ledger_id: int,
-    force: bool,
 ) -> Tuple[Dict[str, Any], bool]:
     """建任务或复用正在跑的那个，返回 ``(行, 是否复用)``。
 
@@ -304,7 +300,7 @@ def _start_or_reuse(
         logger.debug(f'复用进行中的同步任务 task={running["id"]} provider={provider}')
         return running, True
     try:
-        task_id = _create(user_id, provider, group, account_id, ledger_id, force)
+        task_id = _create(user_id, provider, group, account_id, ledger_id)
     except IntegrityError:
         existing = _running_for(user_id, provider, group, account_id)
         if existing is None:
@@ -335,12 +331,11 @@ def _run(task_id: int) -> None:
         return
     accounts: List[Dict[str, Any]] = [{'group': task['account_group'], 'id': task['upstream_account_id']}]
     try:
-        result = run_sync(
+        result = run_reconcile(
             task['provider'],
             task['user_id'],
             accounts,
             task['ledger_id'],
-            bool(task['force']),
         )
     except McpError as exc:
         # 上游 / 凭据类失败：user_message 已经脱敏，可直接给用户看
@@ -361,7 +356,6 @@ def dispatch(
     user_id: int,
     accounts: List[Dict[str, Any]],
     ledger_id: int,
-    force: bool = False,
 ) -> Dict[str, Any]:
     """校验 → 建任务或复用 → 起线程，立即返回任务快照（视图层转 202）。
 
@@ -376,7 +370,7 @@ def dispatch(
     group = str(account.get('group') or '')
     account_id = str(account.get('id') or '')
 
-    row, reused = _start_or_reuse(user_id, provider, group, account_id, ledger_id, force)
+    row, reused = _start_or_reuse(user_id, provider, group, account_id, ledger_id)
     # 先取快照再起线程：202 的语义恒定是「刚建好、running」。若先起线程，
     # 极快的上游会让响应体偶尔带 success，客户端就得处理「202 但已完成」两套路径。
     snapshot = _snapshot(row, reused=reused)

@@ -1,13 +1,16 @@
 # -*- coding: utf-8 -*-
-"""数据同步流（#3304）回归网。
+"""数据对账流（#3304 起，2026-11-29 改为只读对账）回归网。
 
-判定口径：同步 = 账户选择契约 + 置信度判定 + 审计留痕，三件事都不能静默失效。
-覆盖（对应 issue 验收标准的四类分支 + 契约细节）：
+判定口径：对账 = 账户选择契约 + **按账本**逐条比对 + 审计留痕，三件事都不能静默失效。
+覆盖：
 
 - 账户发现：五组归一化（组缺失按空组）、scope 必传、畸形条目丢弃；
 - 参数装配：选中的传 id、**未选组传空串**（上游契约，不是省略）、类型错位响亮拒绝；
-- 置信度：正常匹配 high / 空持仓 low / 结构错位 low / 零重合 low；
-- 强制导入：force=True 才 imported + forced，审计行留痕；
+- 差异分类：match / cost_diff / quantity_diff / only_upstream / only_local 五类；
+- **账本隔离**：别的账本有同一只标的，不能算进本次对账（旧实现按 family 取，
+  会把「绑错账本」掩盖成正常——本文件最要紧的一条）；
+- 结论：本地空账本与「差异率过高」必须分开说，否则新账本会被误报成绑错；
+- 不写账本：对账前后 positions / transactions 一行不增（``wrote=false``）；
 - 上游异常（isError / 非 JSON）：类型化上抛 + 审计记 error，不吞错。
 
 桩模式与 ``test_mcp_connection_check.py`` 同族：把 ``_post_factory`` 打成桩，
@@ -24,7 +27,7 @@ from app.core.database import user_session
 from app.models.mcp_sync_audit import McpSyncAudit
 from app.services.mcp import sync_flow
 from app.services.mcp.errors import McpBadResponse
-from app.services.mcp.sync_flow import build_tool_args, fetch_accounts, run_sync
+from app.services.mcp.sync_flow import build_tool_args, fetch_accounts, run_reconcile
 from app.services.mcp.user_credentials import save_static_token
 
 
@@ -54,7 +57,7 @@ def tzzb_key(db):
 
 @pytest.fixture(autouse=True)
 def sync_ledger_11(db):
-    """同步落点 ledger（#3315）：run_sync 现在要校验 ledger 归属，测试统一用 id=11。
+    """对账落点 ledger（#3315）：run_reconcile 要校验 ledger 归属，测试统一用 id=11。
 
     清库后显式指定主键，调用点写死的 ``ledger_id=11`` 才有真实所指。
     """
@@ -63,6 +66,17 @@ def sync_ledger_11(db):
     ledger = Ledger(id=11, name='同步落点账本', ledger_type='stock', family_id=1)
     db.add(ledger)
     db.commit()
+
+
+@pytest.fixture
+def other_ledger(db):
+    """另一个账本：专门用来证明对账**不会**把它的持仓算进来。"""
+    from app.domains.ledgers.models import Ledger
+
+    ledger = Ledger(id=12, name='另一个账本', ledger_type='stock', family_id=1)
+    db.add(ledger)
+    db.commit()
+    return 12
 
 
 @pytest.fixture
@@ -106,17 +120,44 @@ _ACCOUNTS = {
     'cust_id': [],
 }
 
-_STOCK_POSITIONS = {
-    'totalAsset': '369847.963000000',
-    'totalMarketValue': '361720.343000000',
-    'availableFunds': '8127.616800000',
+#: 真机 payload 的字段形状（2026-11-29 采样），只把数值改小便于断言
+_UPSTREAM_STOCK = {
+    'totalAsset': '21481.00',
+    'totalMarketValue': '21481.00',
+    'availableFunds': '8127.62',
+    'totalLiability': '0',
     'holdings': [
-        {'stockCode': '159316', 'stockName': '创新药E', 'marketValue': '13581.000', 'holdQuantity': '13500'},
-        {'stockCode': '600519', 'stockName': '贵州茅台', 'marketValue': '1600.00', 'holdQuantity': '100'},
+        {
+            'stockCode': '159316',
+            'stockName': '创新药E',
+            'marketValue': '13581.000',
+            'holdQuantity': '13500',
+            'costPrice': '1.0100',
+            'currentPrice': '1.006',
+            'holdProfit': '-55.63',
+            'holdDays': '33',
+        },
+        {
+            'stockCode': '600519',
+            'stockName': '贵州茅台',
+            'marketValue': '1600.00',
+            'holdQuantity': '100',
+            'costPrice': '16.00',
+            'currentPrice': '16.00',
+        },
     ],
 }
 
 
+def _call_stock(fake_upstream, payload=None):
+    fake_upstream['box']['responses'] = {'queryStockPosition': _call_result(json.dumps(payload or _UPSTREAM_STOCK))}
+
+
+def _stock_account():
+    return [{'group': 'fund_key', 'id': '80381665'}]
+
+
+# ── 账户发现 ──
 def test_fetch_accounts_normalizes_five_groups(fake_upstream, tzzb_key):
     fake_upstream['box']['responses'] = {'promptAccountSelection': _call_result(json.dumps(_ACCOUNTS))}
     result = fetch_accounts('tzzb', 1)
@@ -154,6 +195,7 @@ def test_fetch_accounts_requires_account_tool(fake_upstream, tzzb_key):
         fetch_accounts('qieman', 1)
 
 
+# ── 参数装配 ──
 def test_build_args_selected_pass_id_unselected_pass_empty_string():
     accounts = [
         {'group': 'fund_key', 'id': '80381665'},
@@ -170,91 +212,217 @@ def test_build_args_group_mismatch_is_rejected():
         build_tool_args('queryStockPosition', [{'group': 'fund_id', 'id': '27789642'}])
 
 
-def test_run_sync_high_confidence_matches_local(fake_upstream, tzzb_key, monkeypatch):
-    fake_upstream['box']['responses'] = {'queryStockPosition': _call_result(json.dumps(_STOCK_POSITIONS))}
-    # 本地持仓里有 159316 ⇒ 有重合，全部信号健康
-    monkeypatch.setattr(sync_flow, '_local_position_codes', lambda user_id: {'159316', '004369'})
+# ── 差异分类 ──
+def test_reconcile_classifies_every_status(fake_upstream, tzzb_key, make_position):
+    """五类一次覆盖：只上游 / 只本地 / 数量差 / 成本差 / 一致。"""
+    _call_stock(fake_upstream)
+    make_position(symbol='159316', quantity=13500, avg_price=1.01, current_price=1.006, ledger_id=11)
+    # 上游成本 16.00、本地记 20.00：差 25%，超容差 ⇒ cost_diff
+    make_position(symbol='600519', quantity=100, avg_price=20.00, current_price=16.00, ledger_id=11)
+    make_position(symbol='000001', quantity=200, avg_price=10.0, current_price=11.0, ledger_id=11)
+    make_position(symbol='600036', quantity=100, avg_price=21.0, current_price=21.0, ledger_id=11)
 
-    result = run_sync(
-        'tzzb',
-        1,
-        [{'group': 'fund_key', 'id': '80381665'}],
-        11,
-    )
+    result = run_reconcile('tzzb', 1, _stock_account(), 11)
+
+    statuses = {row['code']: row['status'] for row in result['rows']}
+    assert statuses['159316'] == 'match'
+    assert statuses['600519'] == 'cost_diff'
+    assert statuses['000001'] == 'only_local'
+    assert statuses['600036'] == 'only_local'
+    assert result['counts']['only_upstream'] == 0
+    assert result['counts']['match'] == 1
+    assert result['counts']['cost_diff'] == 1
+    assert result['counts']['only_local'] == 2
+
+
+def test_reconcile_quantity_diff_when_counts_disagree(fake_upstream, tzzb_key, make_position):
+    _call_stock(fake_upstream)
+    make_position(symbol='159316', quantity=9000, avg_price=1.01, current_price=1.006, ledger_id=11)
+    make_position(symbol='600519', quantity=100, avg_price=16.00, current_price=16.00, ledger_id=11)
+
+    result = run_reconcile('tzzb', 1, _stock_account(), 11)
+
+    row = next(row for row in result['rows'] if row['code'] == '159316')
+    assert row['status'] == 'quantity_diff'
+    # 差值是「上游 − 本地」，前端直接按正负展示，不用再算一遍
+    assert row['diff']['quantity'] == 4500
+    assert result['counts']['quantity_diff'] == 1
+
+
+def test_reconcile_only_upstream_row_has_no_local(fake_upstream, tzzb_key, make_position):
+    _call_stock(fake_upstream)
+    make_position(symbol='159316', quantity=13500, avg_price=1.01, current_price=1.006, ledger_id=11)
+
+    result = run_reconcile('tzzb', 1, _stock_account(), 11)
+
+    row = next(row for row in result['rows'] if row['code'] == '600519')
+    assert row['status'] == 'only_upstream'
+    assert row['local'] is None
+    assert row['upstream']['quantity'] == 100
+    assert row['upstream']['costPrice'] == 16.0
+
+
+# ── 账本隔离（本文件最要紧的一条）──
+def test_reconcile_ignores_positions_of_other_ledger(fake_upstream, tzzb_key, make_position, other_ledger):
+    """别的账本持有同一只标的，绝不能算进本次对账。
+
+    旧实现 ``_local_position_codes`` 按 family 取全量持仓，于是 ledger 11 明明空着，
+    只要 ledger 12 有 159316 就会被判成「重合」、结论 high——「账本绑错了」这一最该
+    被发现的情况，恰好被另一个账本掩盖掉。判据必须是 only_upstream + ledger 空。
+    """
+    _call_stock(fake_upstream)
+    make_position(symbol='159316', quantity=13500, avg_price=1.01, current_price=1.006, ledger_id=other_ledger)
+    make_position(symbol='600519', quantity=100, avg_price=16.00, current_price=16.00, ledger_id=other_ledger)
+
+    result = run_reconcile('tzzb', 1, _stock_account(), 11)
+
+    statuses = [row['status'] for row in result['rows']]
+    assert statuses == ['only_upstream', 'only_upstream']
+    assert result['ledger_state'] == 'empty'
+    assert result['counts']['match'] == 0
+
+
+# ── 结论：空账本 vs 绑错 ──
+def test_reconcile_empty_ledger_says_first_time_not_wrong_binding(fake_upstream, tzzb_key):
+    """本地还没有持仓 ≠ 绑错。把两者混成一句话，新用户第一次对账就被警告绑错了。"""
+    _call_stock(fake_upstream)
+
+    result = run_reconcile('tzzb', 1, _stock_account(), 11)
+
+    assert result['ledger_state'] == 'empty'
+    assert result['confidence'] == 'low'
+    joined = ' '.join(result['reasons'])
+    assert '还没有持仓' in joined
+    assert '绑错' not in joined
+
+
+def test_reconcile_many_missing_rows_is_suspect(fake_upstream, tzzb_key, make_position):
+    """差异率过半 ⇒ 明确说「可能绑错了账本」，而不是含糊地「差异较大」。"""
+    holdings = [
+        {'stockCode': f'00{i:04d}', 'stockName': f'标的{i}', 'holdQuantity': '100', 'costPrice': '10'}
+        for i in range(10)
+    ]
+    _call_stock(fake_upstream, {'totalAsset': '10000', 'totalMarketValue': '10000', 'holdings': holdings})
+    make_position(symbol='000000', quantity=100, avg_price=10.0, current_price=10.0, ledger_id=11)
+
+    result = run_reconcile('tzzb', 1, _stock_account(), 11)
+
+    assert result['confidence'] == 'low'
+    assert any('绑错' in reason for reason in result['reasons'])
+
+
+def test_reconcile_clean_match_is_high(fake_upstream, tzzb_key, make_position):
+    _call_stock(fake_upstream)
+    make_position(symbol='159316', quantity=13500, avg_price=1.01, current_price=1.006, ledger_id=11)
+    make_position(symbol='600519', quantity=100, avg_price=16.00, current_price=16.00, ledger_id=11)
+
+    result = run_reconcile('tzzb', 1, _stock_account(), 11)
 
     assert result['confidence'] == 'high'
     assert result['reasons'] == []
-    assert result['imported'] is True
-    assert result['forced'] is False
-    assert result['summary']['count'] == 2
-    assert result['summary']['overlap'] == 1
-    assert result['items'][0]['code'] == '159316'
+    assert result['counts']['match'] == 2
+
+
+# ── 容差 ──
+def test_reconcile_tolerates_small_cost_drift(fake_upstream, tzzb_key, make_position):
+    """上游成本可能与本地买入均价有系统性小差（含费/摊薄），2% 内不报差异。"""
+    _call_stock(fake_upstream)
+    make_position(symbol='159316', quantity=13500, avg_price=1.01 * 1.02, current_price=1.006, ledger_id=11)
+    make_position(symbol='600519', quantity=100, avg_price=16.00, current_price=16.00, ledger_id=11)
+
+    result = run_reconcile('tzzb', 1, _stock_account(), 11)
+
+    assert next(row for row in result['rows'] if row['code'] == '159316')['status'] == 'match'
+
+
+def test_reconcile_tolerates_fractional_quantity_drift(fake_upstream, tzzb_key, make_position):
+    """场外份额有小数，0.01 份以内是取整噪声，不是差异。"""
+    _call_stock(fake_upstream)
+    make_position(symbol='159316', quantity=13500.005, avg_price=1.01, current_price=1.006, ledger_id=11)
+    make_position(symbol='600519', quantity=100, avg_price=16.00, current_price=16.00, ledger_id=11)
+
+    result = run_reconcile('tzzb', 1, _stock_account(), 11)
+
+    assert next(row for row in result['rows'] if row['code'] == '159316')['status'] == 'match'
+
+
+# ── 僵尸行 ──
+def test_reconcile_counts_dormant_local_without_listing(fake_upstream, tzzb_key, make_position):
+    """已清仓但持仓行还在的，只计数不逐条列——否则老账本会刷出上百条淹没真差异。"""
+    _call_stock(fake_upstream)
+    make_position(symbol='159316', quantity=13500, avg_price=1.01, current_price=1.006, ledger_id=11)
+    make_position(symbol='600519', quantity=100, avg_price=16.00, current_price=16.00, ledger_id=11)
+    for code in ('110047', '123048', '128021'):
+        make_position(symbol=code, quantity=0, avg_price=100.0, current_price=0, ledger_id=11)
+
+    result = run_reconcile('tzzb', 1, _stock_account(), 11)
+
+    assert result['counts']['dormant_local'] == 3
+    assert result['counts']['only_local'] == 0
+    assert all(row['status'] != 'only_local' for row in result['rows'])
+
+
+# ── 不写账本 ──
+def test_reconcile_never_writes_positions_or_transactions(fake_upstream, tzzb_key, make_position):
+    """对账是只读的：契约里 ``wrote=false``，库里也一行不增。
+
+    这条是「假导入」的防复发判据：旧实现的 imported=True 只写审计、不写账本，
+    前端却显示「校验通过 · 完成」。现在要么真写（另链路），要么明确说没写。
+    """
+    from app.domains.positions.models import Position
+
+    _call_stock(fake_upstream)
+    make_position(symbol='159316', quantity=13500, avg_price=1.01, current_price=1.006, ledger_id=11)
+
+    with user_session() as session:
+        before = session.query(Position).count()
+
+    result = run_reconcile('tzzb', 1, _stock_account(), 11)
+
+    with user_session() as session:
+        after = session.query(Position).count()
+    assert result['wrote'] is False
+    assert result['mode'] == 'reconcile'
+    assert after == before
+
+
+# ── 账户级汇总 ──
+def test_reconcile_account_summary_compares_market_value(fake_upstream, tzzb_key, make_position):
+    _call_stock(fake_upstream)
+    make_position(symbol='159316', quantity=13500, avg_price=1.01, current_price=1.006, ledger_id=11)
+    make_position(symbol='600519', quantity=100, avg_price=16.00, current_price=16.00, ledger_id=11)
+
+    summary = run_reconcile('tzzb', 1, _stock_account(), 11)['account_summary']
+
+    assert summary['upstream']['availableFunds'] == 8127.62
+    assert summary['upstream']['totalMarketValue'] == 21481.0
+    # 本地市值 = 13500×1.006 + 100×16.00，与上游一致 ⇒ 差 0
+    assert summary['local']['marketValue'] == pytest.approx(15181.0)
+    assert summary['local']['positionCount'] == 2
+    assert summary['diff']['marketValue'] == pytest.approx(6300.0)
+    # 本地不单独记现金：不编一个数出来
+    assert 'cash' not in summary['local']
+
+
+# ── 审计 ──
+def test_reconcile_audit_never_marks_imported(fake_upstream, tzzb_key):
+    _call_stock(fake_upstream)
+
+    run_reconcile('tzzb', 1, _stock_account(), 11)
+
     row = _last_audit()
     assert row is not None
-    assert row.confidence == 'high'
-    assert row.imported is True
+    assert row.tool == 'queryStockPosition'
+    assert row.imported is False
     assert row.forced is False
+    assert row.ledger_id == 11
     assert '80381665' in row.accounts_json
 
 
-def test_run_sync_empty_positions_is_low_confidence(fake_upstream, tzzb_key, monkeypatch):
-    fake_upstream['box']['responses'] = {
-        'queryStockPosition': _call_result(json.dumps({'totalAsset': '0', 'holdings': []}))
-    }
-    monkeypatch.setattr(sync_flow, '_local_position_codes', lambda user_id: set())
-
-    result = run_sync('tzzb', 1, [{'group': 'fund_key', 'id': '80381665'}], 11)
-
-    assert result['confidence'] == 'low'
-    assert result['imported'] is False  # 默认不落库
-    assert any('空' in reason for reason in result['reasons'])
-    row = _last_audit()
-    assert row is not None
-    assert row.imported is False
-
-
-def test_run_sync_zero_overlap_is_suspicious(fake_upstream, tzzb_key, monkeypatch):
-    fake_upstream['box']['responses'] = {'queryStockPosition': _call_result(json.dumps(_STOCK_POSITIONS))}
-    monkeypatch.setattr(sync_flow, '_local_position_codes', lambda user_id: {'999999'})
-
-    result = run_sync('tzzb', 1, [{'group': 'fund_key', 'id': '80381665'}], 11)
-
-    assert result['confidence'] == 'low'
-    assert any('重合' in reason for reason in result['reasons'])
-
-
-def test_run_sync_structure_mismatch_is_low(fake_upstream, tzzb_key, monkeypatch):
-    # 选了基金账户但上游返回的不是基金形状（结构错位的一种）：缺 funds 列表 ⇒ low
-    fake_upstream['box']['responses'] = {'queryFundAccount': _call_result(json.dumps({'account': {}}))}
-    monkeypatch.setattr(sync_flow, '_local_position_codes', lambda user_id: set())
-
-    result = run_sync('tzzb', 1, [{'group': 'fund_id', 'id': '27789642'}], 11)
-
-    assert result['confidence'] == 'low'
-    assert any('funds' in reason for reason in result['reasons'])
-
-
-def test_run_sync_force_imports_and_audits(fake_upstream, tzzb_key, monkeypatch):
-    fake_upstream['box']['responses'] = {
-        'queryStockPosition': _call_result(json.dumps({'totalAsset': '0', 'holdings': []}))
-    }
-    monkeypatch.setattr(sync_flow, '_local_position_codes', lambda user_id: set())
-
-    result = run_sync('tzzb', 1, [{'group': 'fund_key', 'id': '80381665'}], 11, force=True)
-
-    assert result['confidence'] == 'low'
-    assert result['imported'] is True
-    assert result['forced'] is True
-    row = _last_audit()
-    assert row is not None
-    assert row.forced is True
-    assert row.imported is True
-
-
-def test_run_sync_iserror_raises_but_audits(fake_upstream, tzzb_key):
+def test_reconcile_iserror_raises_but_audits(fake_upstream, tzzb_key):
     fake_upstream['box']['responses'] = {'queryStockPosition': _call_result('账户不存在', is_error=True)}
     with pytest.raises(McpBadResponse):
-        run_sync('tzzb', 1, [{'group': 'fund_key', 'id': '80381665'}], 11)
+        run_reconcile('tzzb', 1, _stock_account(), 11)
 
     row = _last_audit()
     assert row is not None
@@ -263,22 +431,33 @@ def test_run_sync_iserror_raises_but_audits(fake_upstream, tzzb_key):
     assert row.tool == 'queryStockPosition'
 
 
-def test_run_sync_rejects_empty_selection(fake_upstream, tzzb_key):
+def test_reconcile_structure_mismatch_is_low(fake_upstream, tzzb_key):
+    # 选了基金账户但上游返回的不是基金形状（缺 funds 列表）⇒ low
+    fake_upstream['box']['responses'] = {'queryFundAccount': _call_result(json.dumps({'account': {}}))}
+
+    result = run_reconcile('tzzb', 1, [{'group': 'fund_id', 'id': '27789642'}], 11)
+
+    assert result['confidence'] == 'low'
+    assert any('funds' in reason for reason in result['reasons'])
+
+
+# ── 入参兜底 ──
+def test_reconcile_rejects_empty_selection(fake_upstream, tzzb_key):
     # 双层校验的服务层兜底：就算绕过 pydantic 直达这里，空选也进不来
     with pytest.raises(ValueError, match='选择'):
-        run_sync('tzzb', 1, [], 11)
+        run_reconcile('tzzb', 1, [], 11)
 
 
-def test_run_sync_rejects_unknown_group(fake_upstream, tzzb_key):
+def test_reconcile_rejects_unknown_group(fake_upstream, tzzb_key):
     # 组清单由账户发现下发，未知组 = 请求伪造或版本错位 ⇒ 拒绝
     with pytest.raises(ValueError, match='未知的账户类型'):
-        run_sync('tzzb', 1, [{'group': 'nope', 'id': '1'}], 11)
+        run_reconcile('tzzb', 1, [{'group': 'nope', 'id': '1'}], 11)
 
 
-def test_run_sync_rejects_mixed_family_selection(fake_upstream, tzzb_key):
+def test_reconcile_rejects_mixed_family_selection(fake_upstream, tzzb_key):
     # 证券账户和基金账户混选 = 不是同一类数据，兜底拒绝（UI 层只允许单选）
     with pytest.raises(ValueError, match='同一类数据'):
-        run_sync(
+        run_reconcile(
             'tzzb',
             1,
             [{'group': 'fund_key', 'id': '80381665'}, {'group': 'fund_id', 'id': '27789642'}],

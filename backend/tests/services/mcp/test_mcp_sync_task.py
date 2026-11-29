@@ -241,7 +241,7 @@ def test_worker_error_writes_message_not_stack(tzzb_key, sync_ledger, upstream, 
 
 def test_worker_unexpected_exception_still_finalises(tzzb_key, sync_ledger, monkeypatch, inline_thread):
     """未预期异常也必须落终态：线程静默死亡 = 用户对着「同步中」无限转圈。"""
-    monkeypatch.setattr(sync_task, 'run_sync', lambda *a, **kw: (_ for _ in ()).throw(RuntimeError('boom')))
+    monkeypatch.setattr(sync_task, 'run_reconcile', lambda *a, **kw: (_ for _ in ()).throw(RuntimeError('boom')))
 
     snapshot = sync_task.dispatch('tzzb', 1, [_ACCOUNT], _LEDGER_ID)
     done = sync_task.get_task(1, 'tzzb', snapshot['task_id'])
@@ -253,18 +253,18 @@ def test_worker_unexpected_exception_still_finalises(tzzb_key, sync_ledger, monk
 def test_duplicate_worker_spawn_executes_once(tzzb_key, sync_ledger, upstream, no_thread, monkeypatch):
     """同一个 task 被 spawn 两次：第二次必须被 CAS 认领挡住，上游只调一次、审计只一行。
 
-    判据落在「run_sync 被调了几次」和「审计行数」上，不是「状态对不对」——重复执行
+    判据落在「run_reconcile 被调了几次」和「审计行数」上，不是「状态对不对」——重复执行
     也会写出同样的 success，只看状态根本看不出跑了两遍。而两遍的代价是真实的：
     上游被多调一次（配额/限流），审计多一行（看起来像同步了两次）。
     """
     calls = []
-    real_run_sync = sync_task.run_sync
+    real_run_reconcile = sync_task.run_reconcile
 
-    def counting_run_sync(*args, **kwargs):
+    def counting_run_reconcile(*args, **kwargs):
         calls.append(1)
-        return real_run_sync(*args, **kwargs)
+        return real_run_reconcile(*args, **kwargs)
 
-    monkeypatch.setattr(sync_task, 'run_sync', counting_run_sync)
+    monkeypatch.setattr(sync_task, 'run_reconcile', counting_run_reconcile)
     snapshot = sync_task.dispatch('tzzb', 1, [_ACCOUNT], _LEDGER_ID)
 
     sync_task._run(snapshot['task_id'])
@@ -293,7 +293,7 @@ def test_late_worker_result_does_not_overwrite_timeout(tzzb_key, sync_ledger, no
     moved = sync_task._finish(
         snapshot['task_id'],
         status=STATUS_SUCCESS,
-        result={'confidence': 'high', 'imported': True},
+        result={'confidence': 'high', 'wrote': False},
     )
 
     assert moved is False  # 状态没被迁移
