@@ -70,7 +70,11 @@ from app.core.migrations import (
 )
 from app.core.migrations_agent import migrate_agent_session_title
 from app.core.migrations_ledgers import migrate_ledger_visibility
-from app.core.migrations_mcp import migrate_mcp_sync_audit_ledger, migrate_mcp_sync_task_running_index
+from app.core.migrations_mcp import (
+    migrate_mcp_sync_audit_ledger,
+    migrate_mcp_sync_task_running_index,
+    migrate_mcp_sync_task_started_at,
+)
 from app.core.migrations_snapshots import migrate_asset_snapshots_portfolio_scope
 
 # 保留历史符号：部分模块（如 sync/orchestrator 备份路径）仍引用，
@@ -652,6 +656,9 @@ def init_db():
     migrate_watchlist_name_snapshot(user_eng)
     # mcp_sync_audits.ledger_id 落点列（#3315 阶段②）：同上须先于结构校验
     migrate_mcp_sync_audit_ledger(user_eng)
+    # mcp_sync_tasks.started_at（#3320 worker CAS 认领列）：同上须先于结构校验；
+    # 存量行留 NULL = 未认领，不回填（硬塞 created_at 会把排队伪装成认领）
+    migrate_mcp_sync_task_started_at(user_eng)
     # mcp_sync_tasks 同账户 running 唯一索引：create_all 不给存量表建索引，缺它去重退回「先查后插」
     migrate_mcp_sync_task_running_index(user_eng)
     # positions.symbol_norm 归一身份列 + 唯一索引（#1662 后续）：同上须先于结构校验
@@ -856,6 +863,10 @@ def init_db_split():
         # 登录标识唯一（#2764）：与单库模式同口径。双库模式下 user 引擎可能真是
         # Supabase PG，索引由本迁移补（create_all 只给新表建索引，不给存量表补）。
         migrate_users_username_unique_lower(user_eng)
+        # MCP 迁移与单库模式同口径：缺列会挡住结构校验，缺索引会让去重退回「先查后插」
+        migrate_mcp_sync_audit_ledger(user_eng)
+        migrate_mcp_sync_task_started_at(user_eng)
+        migrate_mcp_sync_task_running_index(user_eng)
         _validate_schema(user_eng, user_meta, label='user')
         # 存量库回归迁移（#1286 / #1362 评审 #3）：watchlist 唯一键回归基线，
         # 双库模式同样按 user 域引擎自动执行，幂等。

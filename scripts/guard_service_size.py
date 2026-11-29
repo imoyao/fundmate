@@ -707,7 +707,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # （#3315 阶段②），本体在 `core/migrations_mcp.py`（新文件，MCP 域迁移归口）。
     # 916→918 / 165→167：mcp_sync_tasks 同账户 running 唯一索引的接线（注释 + 调用各一行）。
     # 只在启动时补，是因为 `create_all` 不替存量表建索引——缺了它去重会静默退回「先查后插」。
-    "backend/app/core/database.py": {'lines': 918, 'max_func': 167, 'max_cc': 14},
+    # 2026-11-29 mcp_sync_tasks.started_at 补列接线：918→929 / 167→170
+    # （单库 +4 import 改多行/+3 行注释与调用，双库 +4 行登记同组 MCP 迁移）；
+    # 模型加了列而 create_all 不替存量表补，漏挂就会被 _validate_schema 拒绝启动。
+    "backend/app/core/database.py": {'lines': 929, 'max_func': 170, 'max_cc': 14},
     "backend/app/core/migrations_agent.py": {'lines': 89, 'max_func': 26, 'max_cc': 9},
     # D135：asset_snapshots 组合维度（加列 + 重建唯一键）。独立成模块而不是塞进
     # migrations.py（后者 3000+ 行冻结），与 migrations_ledgers / migrations_agent 同范式。
@@ -717,7 +720,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 39→99 / 21→25：mcp_sync_tasks 唯一索引迁移（`_ensure_index` 通道 + 建索引前
     # 合并重复 running 行）。同一域、同一归口，不新开文件；拆成独立模块只会让
     # 「MCP 迁移在哪」多一个答案。
-    "backend/app/core/migrations_mcp.py": {'lines': 99, 'max_func': 25, 'max_cc': 3},
+    # 2026-11-29 started_at 补列迁移：99→121（新函数 + 「不回填」考据），
+    # 仍走 _add_columns_if_missing 双引擎通道；max_func/max_cc 未变。
+    "backend/app/core/migrations_mcp.py": {'lines': 121, 'max_func': 25, 'max_cc': 3},
     # #3315（1079→1080）：mcp_account_links 登记到 user 域（绑定表，含 user_id）。
     # 2026-11-29 MCP 应用市场：1081→1083（+2：`ruff format` 把三张 MCP 表的单行登记
     # 展开为三行；纯格式，max_func/max_cc 不变，无业务逻辑增长）。
