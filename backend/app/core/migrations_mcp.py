@@ -72,6 +72,28 @@ def migrate_mcp_sync_audit_ledger(engine: Engine) -> str:
     return '[SKIP] mcp_sync_audits.ledger_id 已存在'
 
 
+def migrate_mcp_sync_task_started_at(engine: Engine) -> str:
+    """mcp_sync_tasks 补 worker 认领列 started_at（模型已加、存量库没跟上）。
+
+    背景：#3320 给任务行加了 CAS 认领列 ``started_at``（同一任务被重复 spawn 时
+    只有把 NULL 写成时间的那一个能执行），但 ``create_all()`` 不给**已存在**的表
+    加列，模型与老库于是漂移，``_validate_schema`` 拒绝启动。走
+    ``_add_columns_if_missing`` 一次覆盖 SQLite 与 Supabase Postgres（#2534），
+    幂等且自带加列后自校验。
+
+    不回填：NULL 的正确语义就是「还没有 worker 认领」——老行是否真的跑过无法
+    反推，硬塞 created_at 会把排队时间伪装成认领时间，CAS 反而失效。
+    """
+    if not _table_exists(engine, 'mcp_sync_tasks'):
+        return '[SKIP] mcp_sync_tasks 表不存在（空库，init_db 将按新模型建表）'
+
+    added = _add_columns_if_missing(engine, 'mcp_sync_tasks', [('started_at', 'TIMESTAMP')])
+    if added:
+        logger.info('[OK] mcp_sync_tasks 增加 worker 认领列 started_at（存量行保持 NULL）')
+        return f'[OK] 增加列 {added}'
+    return '[SKIP] mcp_sync_tasks.started_at 已存在'
+
+
 def migrate_mcp_sync_task_running_index(engine: Engine) -> str:
     """mcp_sync_tasks 补「同账户仅一条 running」的部分唯一索引（幂等的底座）。
 
