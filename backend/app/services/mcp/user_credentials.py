@@ -39,6 +39,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import and_
 
 from app.core.database import user_session
+from app.core.db_factory import user_session_factory
 from app.core.time_utils import now_shanghai
 from app.models.user_mcp_credential import UserMcpCredential
 from app.services.mcp.errors import McpAuthError, McpUserTokenMissing
@@ -169,23 +170,30 @@ def _naive_now() -> datetime:
 
 @contextmanager
 def _session_for_write() -> Iterator[Any]:
-    """写路径的会话：请求内复用 user_session；非请求上下文显式提交。
+    """写路径的会话：**独立短事务，写完立即提交**——不并入请求级事务。
 
-    ``user_session()`` 在请求上下文里由 teardown 统一提交（#1640），
-    在 job / CLI 里只关闭不提交，故这里只在非请求上下文补一次 commit。
+    WHY（2026-11-29 真机事故）：``user_session()`` 在请求上下文里是共享会话，提交时机
+    在 teardown。凭据一 ``flush`` 就拿到 SQLite 写锁，并一直持有到响应结束；自动刷新
+    （access_token 过期）把这段窗口撑到整个 verify —— 上游握手与 ``tools/list`` 都在
+    持锁期间发出，同请求内另开连接的 ``mcp_provider_tools`` 落库等满 30s timeout 后
+    报 ``database is locked``（同线程自锁，重试无效）。并发请求还会读到**未提交的旧
+    refresh_token**，按 rotation 口径刷新失败，用户看到「授权已过期」。
+
+    故凭据写入自带事务边界：写锁只覆盖这一次 upsert（毫秒），刷新结果当轮即对其它
+    请求可见。与 ``sync_task`` / ``tools_catalog`` 同口径：写锁绝不跨上游调用。
     """
-    with user_session() as db:
-        try:
-            yield db
-            try:
-                from flask import has_request_context
-            except ImportError:  # pragma: no cover
-                has_request_context = lambda: False  # noqa: E731
-            if not has_request_context():
-                db.commit()
-        except Exception:
-            db.rollback()
-            raise
+    db = user_session_factory()()
+    # 返回值是 ORM 行，调用方可能在本上下文退出后取字段：commit 默认会过期属性，
+    # 会话已关时再访问就是 DetachedInstanceError。这里关掉过期行为。
+    db.expire_on_commit = False
+    try:
+        yield db
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
 
 
 def save_credential(
