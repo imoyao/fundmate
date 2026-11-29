@@ -18,9 +18,7 @@ class McpProviderAction(Base, PrimaryKeyMixin, TimestampMixin):
     """一行 = 某个 provider 的一个可展示动作。"""
 
     __tablename__ = 'mcp_provider_actions'
-    __table_args__ = (
-        UniqueConstraint('provider', 'action_key', name='uq_mcp_action_provider_key'),
-    )
+    __table_args__ = (UniqueConstraint('provider', 'action_key', name='uq_mcp_action_provider_key'),)
 
     provider = Column(String(50), nullable=False, index=True, comment='MCP provider 名')
     #: 产品侧稳定标识，不随上游工具名变化

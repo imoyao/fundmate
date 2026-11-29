@@ -33,21 +33,126 @@ PROVIDER_CATALOG: List[Dict[str, Any]] = [
         'supports_sync': True,
         'sort_order': 10,
         'actions': [
-            {'action_key': 'promptAccountSelection', 'name': '选择同步账户', 'summary': '拉取你在同花顺的账户清单，数据同步前先在这里选账户', 'capability_group': '账户与持仓', 'capability_tag': '账户管理', 'tool_name': 'promptAccountSelection'},
-            {'action_key': 'queryStockPosition', 'name': '股票持仓', 'summary': '股票账户的持仓明细与总资产', 'capability_group': '账户与持仓', 'capability_tag': '持仓对账', 'tool_name': 'queryStockPosition'},
-            {'action_key': 'queryClearedPosition', 'name': '已清仓记录', 'summary': '股票账户的历史清仓记录', 'capability_group': '账户与持仓', 'capability_tag': '清仓周期', 'tool_name': 'queryClearedPosition'},
-            {'action_key': 'queryFundAccount', 'name': '基金账户持仓', 'summary': '基金账户的汇总资产与持仓明细', 'capability_group': '账户与持仓', 'capability_tag': '账户管理', 'tool_name': 'queryFundAccount'},
-            {'action_key': 'queryFundHoldingReturns', 'name': '基金持有收益', 'summary': '基金持仓的日、周、月、年与累计收益', 'capability_group': '盈亏分析', 'capability_tag': '收益分析', 'tool_name': 'queryFundHoldingReturns'},
-            {'action_key': 'queryPnlSummary', 'name': '盈亏汇总', 'summary': '一段时间内的资产变化、总盈亏和收益率，可对比大盘', 'capability_group': '盈亏分析', 'capability_tag': '盈亏分析', 'tool_name': 'queryPnlSummary'},
-            {'action_key': 'queryDayProfitSummary', 'name': '当日盈亏明细', 'summary': '某个交易日里每只股票、基金的盈亏', 'capability_group': '盈亏分析', 'capability_tag': '每日收益', 'tool_name': 'queryDayProfitSummary'},
-            {'action_key': 'queryDayCalendarSummary', 'name': '每日盈亏日历', 'summary': '按月查看每天的盈亏走势和品种明细', 'capability_group': '盈亏分析', 'capability_tag': '收益日历', 'tool_name': 'queryDayCalendarSummary'},
-            {'action_key': 'queryMonthCalendarSummary', 'name': '月度盈亏日历', 'summary': '按年查看每个月的盈亏走势和品种明细', 'capability_group': '盈亏分析', 'capability_tag': '收益日历', 'tool_name': 'queryMonthCalendarSummary'},
-            {'action_key': 'queryMoneyHistory', 'name': '资金流水', 'summary': '股票账户的资金交易流水明细', 'capability_group': '资金流水', 'capability_tag': '交易对账', 'tool_name': 'queryMoneyHistory'},
-            {'action_key': 'queryFundSummaryHistory', 'name': '基金交易流水', 'summary': '基金账户的历史交易流水', 'capability_group': '资金流水', 'capability_tag': '交易对账', 'tool_name': 'queryFundSummaryHistory'},
-            {'action_key': 'queryAssetChangeSummary', 'name': '资金变动', 'summary': '某段时间内股票、基金账户的资金进出汇总', 'capability_group': '资金流水', 'capability_tag': '交易对账', 'tool_name': 'queryAssetChangeSummary'},
-            {'action_key': 'queryFundFeeRate', 'name': '基金费率', 'summary': '基金申购、赎回的费率查询', 'capability_group': '行情辅助', 'capability_tag': '行情辅助', 'tool_name': 'queryFundFeeRate'},
-            {'action_key': 'queryFundConfirmNav', 'name': '基金确认净值', 'summary': '申购、赎回确认日的基金单位净值', 'capability_group': '行情辅助', 'capability_tag': '行情辅助', 'tool_name': 'queryFundConfirmNav'},
-            {'action_key': 'queryStockMarketRemark', 'name': '行情备注', 'summary': '你在同花顺里记录的股票行情备注', 'capability_group': '行情辅助', 'capability_tag': '行情辅助', 'tool_name': 'queryStockMarketRemark'},
+            {
+                'action_key': 'promptAccountSelection',
+                'name': '选择同步账户',
+                'summary': '拉取你在同花顺的账户清单，数据同步前先在这里选账户',
+                'capability_group': '账户与持仓',
+                'capability_tag': '账户管理',
+                'tool_name': 'promptAccountSelection',
+            },
+            {
+                'action_key': 'queryStockPosition',
+                'name': '股票持仓',
+                'summary': '股票账户的持仓明细与总资产',
+                'capability_group': '账户与持仓',
+                'capability_tag': '持仓对账',
+                'tool_name': 'queryStockPosition',
+            },
+            {
+                'action_key': 'queryClearedPosition',
+                'name': '已清仓记录',
+                'summary': '股票账户的历史清仓记录',
+                'capability_group': '账户与持仓',
+                'capability_tag': '清仓周期',
+                'tool_name': 'queryClearedPosition',
+            },
+            {
+                'action_key': 'queryFundAccount',
+                'name': '基金账户持仓',
+                'summary': '基金账户的汇总资产与持仓明细',
+                'capability_group': '账户与持仓',
+                'capability_tag': '账户管理',
+                'tool_name': 'queryFundAccount',
+            },
+            {
+                'action_key': 'queryFundHoldingReturns',
+                'name': '基金持有收益',
+                'summary': '基金持仓的日、周、月、年与累计收益',
+                'capability_group': '盈亏分析',
+                'capability_tag': '收益分析',
+                'tool_name': 'queryFundHoldingReturns',
+            },
+            {
+                'action_key': 'queryPnlSummary',
+                'name': '盈亏汇总',
+                'summary': '一段时间内的资产变化、总盈亏和收益率，可对比大盘',
+                'capability_group': '盈亏分析',
+                'capability_tag': '盈亏分析',
+                'tool_name': 'queryPnlSummary',
+            },
+            {
+                'action_key': 'queryDayProfitSummary',
+                'name': '当日盈亏明细',
+                'summary': '某个交易日里每只股票、基金的盈亏',
+                'capability_group': '盈亏分析',
+                'capability_tag': '每日收益',
+                'tool_name': 'queryDayProfitSummary',
+            },
+            {
+                'action_key': 'queryDayCalendarSummary',
+                'name': '每日盈亏日历',
+                'summary': '按月查看每天的盈亏走势和品种明细',
+                'capability_group': '盈亏分析',
+                'capability_tag': '收益日历',
+                'tool_name': 'queryDayCalendarSummary',
+            },
+            {
+                'action_key': 'queryMonthCalendarSummary',
+                'name': '月度盈亏日历',
+                'summary': '按年查看每个月的盈亏走势和品种明细',
+                'capability_group': '盈亏分析',
+                'capability_tag': '收益日历',
+                'tool_name': 'queryMonthCalendarSummary',
+            },
+            {
+                'action_key': 'queryMoneyHistory',
+                'name': '资金流水',
+                'summary': '股票账户的资金交易流水明细',
+                'capability_group': '资金流水',
+                'capability_tag': '交易对账',
+                'tool_name': 'queryMoneyHistory',
+            },
+            {
+                'action_key': 'queryFundSummaryHistory',
+                'name': '基金交易流水',
+                'summary': '基金账户的历史交易流水',
+                'capability_group': '资金流水',
+                'capability_tag': '交易对账',
+                'tool_name': 'queryFundSummaryHistory',
+            },
+            {
+                'action_key': 'queryAssetChangeSummary',
+                'name': '资金变动',
+                'summary': '某段时间内股票、基金账户的资金进出汇总',
+                'capability_group': '资金流水',
+                'capability_tag': '交易对账',
+                'tool_name': 'queryAssetChangeSummary',
+            },
+            {
+                'action_key': 'queryFundFeeRate',
+                'name': '基金费率',
+                'summary': '基金申购、赎回的费率查询',
+                'capability_group': '行情辅助',
+                'capability_tag': '行情辅助',
+                'tool_name': 'queryFundFeeRate',
+            },
+            {
+                'action_key': 'queryFundConfirmNav',
+                'name': '基金确认净值',
+                'summary': '申购、赎回确认日的基金单位净值',
+                'capability_group': '行情辅助',
+                'capability_tag': '行情辅助',
+                'tool_name': 'queryFundConfirmNav',
+            },
+            {
+                'action_key': 'queryStockMarketRemark',
+                'name': '行情备注',
+                'summary': '你在同花顺里记录的股票行情备注',
+                'capability_group': '行情辅助',
+                'capability_tag': '行情辅助',
+                'tool_name': 'queryStockMarketRemark',
+            },
         ],
     },
     {
@@ -61,10 +166,38 @@ PROVIDER_CATALOG: List[Dict[str, Any]] = [
         'supports_sync': False,
         'sort_order': 20,
         'actions': [
-            {'action_key': 'latestQuotations', 'name': '市场温度', 'summary': '且慢平台公开的市场温度数据', 'capability_group': '行情辅助', 'capability_tag': '', 'tool_name': 'GetLatestQuotations'},
-            {'action_key': 'strategyDetails', 'name': '投顾组合概览', 'summary': '组合概览与风险收益指标', 'capability_group': '投顾组合', 'capability_tag': '', 'tool_name': 'GetStrategyDetails'},
-            {'action_key': 'strategyComposition', 'name': '投顾组合持仓', 'summary': '组合当前的基金级持仓', 'capability_group': '投顾组合', 'capability_tag': '', 'tool_name': 'BatchGetStrategiesComposition'},
-            {'action_key': 'portfolioNav', 'name': '组合净值走势', 'summary': '组合成立以来的日频净值序列', 'capability_group': '投顾组合', 'capability_tag': '', 'tool_name': 'GetPortfolioNavHistory'},
+            {
+                'action_key': 'latestQuotations',
+                'name': '市场温度',
+                'summary': '且慢平台公开的市场温度数据',
+                'capability_group': '行情辅助',
+                'capability_tag': '',
+                'tool_name': 'GetLatestQuotations',
+            },
+            {
+                'action_key': 'strategyDetails',
+                'name': '投顾组合概览',
+                'summary': '组合概览与风险收益指标',
+                'capability_group': '投顾组合',
+                'capability_tag': '',
+                'tool_name': 'GetStrategyDetails',
+            },
+            {
+                'action_key': 'strategyComposition',
+                'name': '投顾组合持仓',
+                'summary': '组合当前的基金级持仓',
+                'capability_group': '投顾组合',
+                'capability_tag': '',
+                'tool_name': 'BatchGetStrategiesComposition',
+            },
+            {
+                'action_key': 'portfolioNav',
+                'name': '组合净值走势',
+                'summary': '组合成立以来的日频净值序列',
+                'capability_group': '投顾组合',
+                'capability_tag': '',
+                'tool_name': 'GetPortfolioNavHistory',
+            },
         ],
     },
 ]
@@ -97,10 +230,7 @@ def seed_provider_catalog() -> int:
     db = user_session_factory()()
     try:
         providers = {row.provider: row for row in db.query(McpProvider).all()}
-        actions = {
-            (row.provider, row.action_key): row
-            for row in db.query(McpProviderAction).all()
-        }
+        actions = {(row.provider, row.action_key): row for row in db.query(McpProviderAction).all()}
         changed = 0
         for item in PROVIDER_CATALOG:
             provider = item['provider']
@@ -188,9 +318,7 @@ def list_provider_catalog() -> List[Dict[str, Any]]:
     finally:
         db.close()
 
-    sampled: Dict[str, set] = {
-        key: {tool['name'] for tool in list_tools(key)} for key in keys
-    }
+    sampled: Dict[str, set] = {key: {tool['name'] for tool in list_tools(key)} for key in keys}
     result: List[Dict[str, Any]] = []
     for item in provider_data:
         provider = item['provider']
