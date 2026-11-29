@@ -700,13 +700,18 @@ BASELINE: dict[str, dict[str, int]] = {
     # D135 唯一一处「因接线而增」：`init_db` 的单库 / 双库两条路径各多一行迁移调用
     # （+ 按字母序的 import）。迁移本体在 `core/migrations_snapshots.py`（新文件）——
     # 不能再往 `migrations.py` 里塞（它已 3000+ 行冻结在基线）。908→913 / 161→163。
-    "backend/app/core/database.py": {'lines': 913, 'max_func': 163, 'max_cc': 14},
+    # #3315 再因接线而增（913→916 / 163→165）：mcp_sync_audits.ledger_id 落点迁移
+    # （#3315 阶段②），本体在 `core/migrations_mcp.py`（新文件，MCP 域迁移归口）。
+    "backend/app/core/database.py": {'lines': 916, 'max_func': 165, 'max_cc': 14},
     "backend/app/core/migrations_agent.py": {'lines': 89, 'max_func': 26, 'max_cc': 9},
     # D135：asset_snapshots 组合维度（加列 + 重建唯一键）。独立成模块而不是塞进
     # migrations.py（后者 3000+ 行冻结），与 migrations_ledgers / migrations_agent 同范式。
     "backend/app/core/migrations_snapshots.py": {'lines': 87, 'max_func': 35, 'max_cc': 9},
     "backend/app/core/migrations_ledgers.py": {'lines': 55, 'max_func': 11, 'max_cc': 4},
-    "backend/app/core/db_factory.py": {'lines': 1079, 'max_func': 63, 'max_cc': 15},
+    # #3315：mcp_sync_audits.ledger_id 落点列（加列走 _add_columns_if_missing 通道）。
+    "backend/app/core/migrations_mcp.py": {'lines': 43, 'max_func': 21, 'max_cc': 3},
+    # #3315（1079→1080）：mcp_account_links 登记到 user 域（绑定表，含 user_id）。
+    "backend/app/core/db_factory.py": {'lines': 1080, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

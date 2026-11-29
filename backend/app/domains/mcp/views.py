@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.core.validation import parse_body
 from app.domains.mcp.schemas import OAuthBeginIn, StaticTokenIn, SyncIn
+from app.services.mcp.account_link import unbind
 from app.services.mcp.connection_check import check_connection
 from app.services.mcp.errors import McpAuthError, McpError, McpUserTokenMissing
 from app.services.mcp.oauth import (
@@ -184,6 +185,7 @@ def sync_provider_data(provider: str):
             provider,
             _user_id(),
             [item.model_dump() for item in data.accounts],
+            ledger_id=data.ledger_id,
             force=data.force,
         )
     except ValueError as exc:
@@ -191,6 +193,14 @@ def sync_provider_data(provider: str):
     except McpError as exc:
         abort(_sync_error_status(exc), description=exc.user_message)
     return jsonify({'data': result, 'message': 'ok'})
+
+
+@mcp_bp.delete('/connections/<provider>/links/<group>/<upstream_account_id>/')
+def unbind_provider_account(provider: str, group: str, upstream_account_id: str):
+    """解除账户绑定（#3315 阶段②）：幂等，不存在也返回 200。"""
+    _known_provider(provider)
+    unbind(_user_id(), provider, group, upstream_account_id)
+    return jsonify({'data': {'unbound': True}, 'message': 'ok'})
 
 
 @mcp_bp.post('/oauth/begin/')

@@ -63,6 +63,50 @@
               <span v-if="account.lastSyncTime" class="sync-account__synced">
                 上游同步于 {{ account.lastSyncTime }}
               </span>
+              <span
+                v-if="account.link?.ledger_name"
+                class="sync-account__linked"
+              >
+                已绑定 {{ account.link.ledger_name }}
+              </span>
+              <el-button
+                v-if="account.link"
+                link
+                type="danger"
+                size="small"
+                class="sync-account__unbind"
+                @click.prevent="unbind(account.id)"
+              >
+                解绑
+              </el-button>
+            </el-radio>
+          </el-radio-group>
+        </section>
+
+        <section class="sync-section" :class="{ 'is-idle': !selectedAccount }">
+          <h4 class="sync-section__title">3. 同步到哪个账本</h4>
+          <p v-if="!selectedAccount" class="sync-section__hint">
+            先在上面选择账户
+          </p>
+          <el-radio-group
+            v-else
+            v-model="selectedLedger"
+            v-loading="ledgersLoading"
+            class="sync-ledgers"
+          >
+            <el-radio
+              v-for="ledger in ledgers"
+              :key="ledger.id"
+              :value="ledger.id"
+              class="sync-ledger"
+            >
+              <span class="sync-type__name">{{ ledger.name }}</span>
+              <span
+                v-if="boundLedgerId && selectedLedger === boundLedgerId"
+                class="sync-account__linked"
+              >
+                上次绑定
+              </span>
             </el-radio>
           </el-radio-group>
         </section>
@@ -72,7 +116,7 @@
         <el-button @click="close">取消</el-button>
         <el-button
           type="primary"
-          :disabled="!selectedAccount"
+          :disabled="!selectedAccount || !selectedLedger"
           :loading="syncing"
           @click="startSync(false)"
         >
@@ -142,9 +186,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
+import { getLedgers } from "@/api/ledger";
 import {
   fetchMcpAccounts,
   syncMcpData,
+  unbindMcpLink,
+  type McpAccountEntry,
   type McpAccountGroup,
   type McpSyncResult
 } from "@/api/mcp";
@@ -171,11 +218,25 @@ const syncing = ref(false);
 const groups = ref<McpAccountGroup[]>([]);
 const selectedGroup = ref<string>("");
 const selectedAccount = ref<string>("");
+const ledgers = ref<{ id: number; name: string }[]>([]);
+const ledgersLoading = ref(false);
+const selectedLedger = ref<number>(0);
 const result = ref<McpSyncResult | null>(null);
 
 /** 所选类型的组数据（含该组账户列表） */
 const selectedGroupData = computed(() =>
   groups.value.find(group => group.group === selectedGroup.value)
+);
+
+/** 当前选中账户的绑定信息（null = 未绑定） */
+const selectedAccountData = computed<McpAccountEntry | null>(() => {
+  const accounts = selectedGroupData.value?.accounts ?? [];
+  return accounts.find(account => account.id === selectedAccount.value) ?? null;
+});
+
+/** 已绑定过的落点（预选 + 「上次绑定」标记） */
+const boundLedgerId = computed(
+  () => selectedAccountData.value?.link?.ledger_id ?? null
 );
 
 const totalAssetText = computed(() => {
@@ -199,7 +260,9 @@ watch(
     result.value = null;
     selectedGroup.value = "";
     selectedAccount.value = "";
+    selectedLedger.value = 0;
     void loadAccounts();
+    void loadLedgers();
   }
 );
 
@@ -208,6 +271,15 @@ watch(selectedGroup, () => {
   selectedAccount.value = "";
 });
 
+/** 换账户后预选其绑定落点：绑定过就不用再选一遍 */
+watch(
+  selectedAccount,
+  () => {
+    selectedLedger.value = boundLedgerId.value ?? 0;
+  },
+  { immediate: true }
+);
+
 async function loadAccounts(): Promise<void> {
   loading.value = true;
   try {
@@ -215,13 +287,47 @@ async function loadAccounts(): Promise<void> {
     groups.value = response.data?.groups ?? [];
     // 只有一个类型有账户时（最常见：单券商单账户）直接预选，少一次点击
     const usable = groups.value.filter(group => group.accounts.length);
-    if (usable.length === 1) selectedGroup.value = usable[0].group;
+    if (usable.length === 1) {
+      selectedGroup.value = usable[0].group;
+      if (usable[0].accounts.length === 1) {
+        selectedAccount.value = usable[0].accounts[0].id;
+      }
+    }
   } catch (error) {
     if (isMcpAuthError(error)) emit("auth-error", props.provider);
     ElMessage.error(errorMessage(error, "账户清单获取失败，请稍后重试"));
     close();
   } finally {
     loading.value = false;
+  }
+}
+
+/** 落点候选：活跃账本（后端 list_ledgers 已过滤归档与聚合账户） */
+async function loadLedgers(): Promise<void> {
+  ledgersLoading.value = true;
+  try {
+    const response = await getLedgers();
+    ledgers.value = (response.data ?? []).map(ledger => ({
+      id: ledger.id,
+      name: ledger.name
+    }));
+  } catch {
+    ElMessage.error("账本清单获取失败，请稍后重试");
+  } finally {
+    ledgersLoading.value = false;
+  }
+}
+
+/** 解除绑定后刷新账户清单（link 字段要跟着变） */
+async function unbind(accountId: string): Promise<void> {
+  const group = selectedGroup.value;
+  if (!group) return;
+  try {
+    await unbindMcpLink(props.provider, group, accountId);
+    await loadAccounts();
+    selectedLedger.value = 0;
+  } catch {
+    ElMessage.error("解绑失败，请稍后重试");
   }
 }
 
@@ -234,11 +340,13 @@ function close(): void {
 }
 
 async function startSync(force: boolean): Promise<void> {
-  if (!selectedGroup.value || !selectedAccount.value) return;
+  if (!selectedGroup.value || !selectedAccount.value || !selectedLedger.value)
+    return;
   syncing.value = true;
   try {
     const response = await syncMcpData(props.provider, {
       accounts: [{ group: selectedGroup.value, id: selectedAccount.value }],
+      ledger_id: selectedLedger.value,
       force
     });
     result.value = response.data ?? null;
@@ -334,6 +442,16 @@ function errorMessage(error: unknown, fallback: string): string {
   margin-left: var(--space-2);
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
+}
+
+.sync-account__linked {
+  margin-left: var(--space-2);
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+}
+
+.sync-account__unbind {
+  margin-left: var(--space-2);
 }
 
 .sync-reasons {

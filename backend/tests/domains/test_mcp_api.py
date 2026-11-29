@@ -236,6 +236,18 @@ def tzzb_sync_key(db):
     save_static_token(1, 'tzzb', 'user-key-1')
 
 
+@pytest.fixture
+def sync_ledger(db):
+    """绑定落点用的真实 ledger（bind 校验 family 归属，须真实落库）。"""
+    from app.domains.ledgers.models import Ledger
+
+    ledger = Ledger(name='同步落点测试账本', ledger_type='stock', family_id=1)
+    db.add(ledger)
+    db.commit()
+    db.flush()
+    return ledger.id
+
+
 def _stub_sync_upstream(monkeypatch, responses):
     """把同步流的 HTTP 打成桩：tools/call 按工具名返回配置载荷。"""
     from types import SimpleNamespace
@@ -274,19 +286,19 @@ def test_accounts_requires_connection(client, monkeypatch):
 
 def test_sync_rejects_empty_selection(client, tzzb_sync_key):
     """双层校验的 API 侧：不选账户连请求体校验都过不了（pydantic min_length）。"""
-    resp = client.post('/api/mcp/connections/tzzb/sync/', json={'accounts': []})
+    resp = client.post('/api/mcp/connections/tzzb/sync/', json={'accounts': [], 'ledger_id': 1})
     assert resp.status_code == 422
 
 
 def test_sync_rejects_unknown_provider(client):
     resp = client.post(
         '/api/mcp/connections/nope/sync/',
-        json={'accounts': [{'group': 'fund_key', 'id': '1'}]},
+        json={'accounts': [{'group': 'fund_key', 'id': '1'}], 'ledger_id': 1},
     )
     assert resp.status_code == 422
 
 
-def test_sync_happy_path_returns_assessment(client, tzzb_sync_key, monkeypatch):
+def test_sync_happy_path_returns_assessment(client, tzzb_sync_key, sync_ledger, monkeypatch):
     """选了账户 + 上游返回结构健康 = high，imported=True；响应带预览条目。"""
     from app.core.database import user_session
     from app.models.mcp_sync_audit import McpSyncAudit
@@ -309,6 +321,7 @@ def test_sync_happy_path_returns_assessment(client, tzzb_sync_key, monkeypatch):
         '/api/mcp/connections/tzzb/sync/',
         json={
             'accounts': [{'group': 'fund_key', 'id': '80381665'}],
+            'ledger_id': sync_ledger,
         },
     )
     assert resp.status_code == 200
@@ -320,3 +333,81 @@ def test_sync_happy_path_returns_assessment(client, tzzb_sync_key, monkeypatch):
         row = session.query(McpSyncAudit).order_by(McpSyncAudit.id.desc()).first()
     assert row is not None
     assert row.tool == 'queryStockPosition'
+
+
+def test_sync_binds_ledger_and_audits_it(client, tzzb_sync_key, sync_ledger, monkeypatch):
+    """同步即绑定（#3315）：sync 后绑定表出现落点行，审计行带 ledger_id。"""
+    from app.core.database import user_session
+    from app.models.mcp_account_link import McpAccountLink
+    from app.models.mcp_sync_audit import McpSyncAudit
+
+    _stub_sync_upstream(
+        monkeypatch,
+        {'queryStockPosition': json.dumps({'totalAsset': '1000', 'holdings': []})},
+    )
+    resp = client.post(
+        '/api/mcp/connections/tzzb/sync/',
+        json={
+            'accounts': [{'group': 'fund_key', 'id': '80381665'}],
+            'ledger_id': sync_ledger,
+        },
+    )
+    assert resp.status_code == 200
+    with user_session() as session:
+        link = (
+            session.query(McpAccountLink)
+            .filter_by(user_id=1, provider='tzzb', account_group='fund_key', upstream_account_id='80381665')
+            .one()
+        )
+        assert link.ledger_id == sync_ledger
+        assert link.authority == 'upstream'  # 证券账户默认上游为准
+        row = session.query(McpSyncAudit).order_by(McpSyncAudit.id.desc()).first()
+        assert row is not None
+        assert row.ledger_id == sync_ledger
+
+
+def test_sync_rejects_foreign_ledger(client, tzzb_sync_key, db):
+    """落点账本不属于当前家庭 = 422（防跨家庭指认）。"""
+    from app.domains.families.models import Family
+    from app.domains.ledgers.models import Ledger
+
+    db.add(Family(id=99, name='别家'))
+    db.add(Ledger(id=991, name='别家账本', ledger_type='stock', family_id=99))
+    db.commit()
+
+    resp = client.post(
+        '/api/mcp/connections/tzzb/sync/',
+        json={
+            'accounts': [{'group': 'fund_key', 'id': '80381665'}],
+            'ledger_id': 991,
+        },
+    )
+    assert resp.status_code == 422
+    assert '不属于当前家庭' in resp.get_json()['message']
+
+
+def test_unbind_is_idempotent(client, tzzb_sync_key, sync_ledger, db):
+    """解绑幂等：存在则删，不存在也 200。"""
+    from app.core.database import user_session
+    from app.models.mcp_account_link import McpAccountLink
+
+    with user_session() as session:
+        session.add(
+            McpAccountLink(
+                user_id=1,
+                provider='tzzb',
+                account_group='fund_key',
+                upstream_account_id='80381665',
+                ledger_id=sync_ledger,
+                authority='upstream',
+            )
+        )
+    resp = client.delete('/api/mcp/connections/tzzb/links/fund_key/80381665/')
+    assert resp.status_code == 200
+    with user_session() as session:
+        assert (
+            session.query(McpAccountLink).filter_by(user_id=1, provider='tzzb', upstream_account_id='80381665').count()
+            == 0
+        )
+    resp = client.delete('/api/mcp/connections/tzzb/links/fund_key/80381665/')
+    assert resp.status_code == 200

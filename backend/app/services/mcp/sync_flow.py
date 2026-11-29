@@ -110,6 +110,10 @@ def fetch_accounts(provider: str, user_id: int) -> Dict[str, Any]:
         scope=str(user_id),
     )
     raw = _parse_json_result(text, provider, '账户清单')
+    # 绑定状态（#3315 阶段②）：已绑定的账户向导预选 + 带出落点账本
+    from app.services.mcp.account_link import links_for  # noqa: PLC0415 - 避免循环导入
+
+    links = links_for(user_id, provider)
     groups = []
     for group, (label, param) in ACCOUNT_GROUPS.items():
         entries = raw.get(group)
@@ -117,11 +121,13 @@ def fetch_accounts(provider: str, user_id: int) -> Dict[str, Any]:
         for item in entries if isinstance(entries, list) else []:
             if not isinstance(item, dict) or not item.get('id'):
                 continue  # 畸形条目丢弃，不让一条脏数据炸掉整页账户
+            account_id = str(item['id'])
             accounts.append(
                 {
-                    'id': str(item['id']),
+                    'id': account_id,
                     'name': str(item.get('name') or ''),
                     'lastSyncTime': item.get('lastSyncTime') or None,
+                    'link': links.get(f'{group}:{account_id}'),
                 }
             )
         groups.append({'group': group, 'label': label, 'param': param, 'accounts': accounts})
@@ -291,9 +297,11 @@ def _write_audit(
     forced: bool,
     imported: bool,
     payload: Optional[Dict[str, Any]],
+    ledger_id: Optional[int] = None,
 ) -> None:
     """审计行**永不抛**：留痕失败不能让同步流程白跑（同 call_log.persist 纪律）。
 
+    ``ledger_id`` 是当时落点（#3315 阶段②）；事后改绑不回写历史审计行。
     提交语义照 ``user_credentials._session_for_write``：请求上下文里由 teardown
     统一提交；job / CLI / 探针（非请求上下文）里 ``user_session()`` 只关闭不提交，
     **必须在这里补 commit**，否则留痕随连接关闭静默丢失（实测转红的坑）。
@@ -312,6 +320,7 @@ def _write_audit(
                         reasons_json=json.dumps(reasons, ensure_ascii=False),
                         forced=forced,
                         imported=imported,
+                        ledger_id=ledger_id,
                         payload=snapshot,
                     )
                 )
@@ -333,18 +342,21 @@ def run_sync(
     provider: str,
     user_id: int,
     accounts: List[Dict[str, Any]],
+    ledger_id: int,
     force: bool = False,
 ) -> Dict[str, Any]:
-    """执行一次同步：推导工具 → 装配参数 → 调上游 → 置信度判定 → 审计 → 返回。
+    """执行一次同步：推导工具 → 绑定落点 → 装配参数 → 调上游 → 置信度判定 → 审计。
 
     工具由所选账户的组推导（:func:`tool_for_accounts`）——交互层只暴露
     「账户类型 → 账户名称」两级选择，工具名不进请求体。
+    ``ledger_id`` 是落点账本：同步即绑定（#3315 阶段②，唯一键 upsert 幂等），
+    审计行记录当时落点，事后改绑不影响历史审计语义。
     高置信自动导入；低置信默认不导入（``imported=False``），前端展示差异摘要后
     由用户决定「仍要导入」（``force=True`` 重发，审计记强制标志）或换账户重试。
     上游异常（McpError 家族）：审计记 ``error`` 后原样上抛，视图层透出上游文案。
 
     Raises:
-        SyncSelectionError: 未选账户 / 组未知 / 混族选择。
+        SyncSelectionError / BindError: 未选账户 / 组未知 / 混族 / 落点不合法。
         McpError: 凭据缺失 / 上游失败（``isError``、非 JSON 等）。
     """
     if not accounts:
@@ -353,19 +365,30 @@ def run_sync(
     capabilities = getattr(get_provider(provider), 'tool_capabilities', None) or {}
     if tool not in capabilities:
         raise SyncSelectionError('该服务没有这个同步工具')
+
+    # 同步即绑定（#3315 阶段②）：一次一个账户，绑定唯一键幂等；批量绑另开卡。
+    from app.services.mcp.account_link import BindError, bind  # noqa: PLC0415 - 避免循环导入
+
+    if len(accounts) != 1:
+        raise SyncSelectionError('一次只能同步一个账户，请分开同步')
+    acc = accounts[0]
+    try:
+        bind(user_id, provider, str(acc.get('group')), str(acc.get('id')), ledger_id)
+    except BindError as exc:
+        raise SyncSelectionError(str(exc)) from None
     args = build_tool_args(tool, accounts)
     transport, token = _transport_for(provider, user_id)
     try:
         text = transport.call_tool(tool, args, token=token, capability=f'sync_{tool}', scope=str(user_id))
         payload = _parse_json_result(text, provider, '同步结果')
     except McpError as exc:
-        _write_audit(user_id, provider, tool, accounts, 'error', [exc.user_message], False, False, None)
+        _write_audit(user_id, provider, tool, accounts, 'error', [exc.user_message], False, False, None, ledger_id)
         raise
     local_codes = _local_position_codes(user_id)
     confidence, reasons, summary, items = assess_confidence(tool, payload, local_codes)
     imported = confidence == 'high' or bool(force)
     forced = confidence == 'low' and bool(force)
-    _write_audit(user_id, provider, tool, accounts, confidence, reasons, forced, imported, payload)
+    _write_audit(user_id, provider, tool, accounts, confidence, reasons, forced, imported, payload, ledger_id)
     return {
         'tool': tool,
         'confidence': confidence,
@@ -374,4 +397,5 @@ def run_sync(
         'items': items,
         'imported': imported,
         'forced': forced,
+        'ledger_id': ledger_id,
     }

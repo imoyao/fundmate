@@ -52,6 +52,19 @@ def tzzb_key(db):
     save_static_token(1, 'tzzb', 'user-key-1')
 
 
+@pytest.fixture(autouse=True)
+def sync_ledger_11(db):
+    """同步落点 ledger（#3315）：run_sync 现在要校验 ledger 归属，测试统一用 id=11。
+
+    清库后显式指定主键，调用点写死的 ``ledger_id=11`` 才有真实所指。
+    """
+    from app.domains.ledgers.models import Ledger
+
+    ledger = Ledger(id=11, name='同步落点账本', ledger_type='stock', family_id=1)
+    db.add(ledger)
+    db.commit()
+
+
 @pytest.fixture
 def fake_upstream(monkeypatch):
     """协议桩：记录 tools/call 的参数，按 box['responses'] 返回配置的载荷。"""
@@ -165,7 +178,8 @@ def test_run_sync_high_confidence_matches_local(fake_upstream, tzzb_key, monkeyp
     result = run_sync(
         'tzzb',
         1,
-        [{'group': 'fund_key', 'id': '80381665'}, {'group': 'manual_id', 'id': '406776'}],
+        [{'group': 'fund_key', 'id': '80381665'}],
+        11,
     )
 
     assert result['confidence'] == 'high'
@@ -189,7 +203,7 @@ def test_run_sync_empty_positions_is_low_confidence(fake_upstream, tzzb_key, mon
     }
     monkeypatch.setattr(sync_flow, '_local_position_codes', lambda user_id: set())
 
-    result = run_sync('tzzb', 1, [{'group': 'fund_key', 'id': '80381665'}])
+    result = run_sync('tzzb', 1, [{'group': 'fund_key', 'id': '80381665'}], 11)
 
     assert result['confidence'] == 'low'
     assert result['imported'] is False  # 默认不落库
@@ -203,7 +217,7 @@ def test_run_sync_zero_overlap_is_suspicious(fake_upstream, tzzb_key, monkeypatc
     fake_upstream['box']['responses'] = {'queryStockPosition': _call_result(json.dumps(_STOCK_POSITIONS))}
     monkeypatch.setattr(sync_flow, '_local_position_codes', lambda user_id: {'999999'})
 
-    result = run_sync('tzzb', 1, [{'group': 'fund_key', 'id': '80381665'}])
+    result = run_sync('tzzb', 1, [{'group': 'fund_key', 'id': '80381665'}], 11)
 
     assert result['confidence'] == 'low'
     assert any('重合' in reason for reason in result['reasons'])
@@ -214,7 +228,7 @@ def test_run_sync_structure_mismatch_is_low(fake_upstream, tzzb_key, monkeypatch
     fake_upstream['box']['responses'] = {'queryFundAccount': _call_result(json.dumps({'account': {}}))}
     monkeypatch.setattr(sync_flow, '_local_position_codes', lambda user_id: set())
 
-    result = run_sync('tzzb', 1, [{'group': 'fund_id', 'id': '27789642'}])
+    result = run_sync('tzzb', 1, [{'group': 'fund_id', 'id': '27789642'}], 11)
 
     assert result['confidence'] == 'low'
     assert any('funds' in reason for reason in result['reasons'])
@@ -226,7 +240,7 @@ def test_run_sync_force_imports_and_audits(fake_upstream, tzzb_key, monkeypatch)
     }
     monkeypatch.setattr(sync_flow, '_local_position_codes', lambda user_id: set())
 
-    result = run_sync('tzzb', 1, [{'group': 'fund_key', 'id': '80381665'}], force=True)
+    result = run_sync('tzzb', 1, [{'group': 'fund_key', 'id': '80381665'}], 11, force=True)
 
     assert result['confidence'] == 'low'
     assert result['imported'] is True
@@ -240,7 +254,7 @@ def test_run_sync_force_imports_and_audits(fake_upstream, tzzb_key, monkeypatch)
 def test_run_sync_iserror_raises_but_audits(fake_upstream, tzzb_key):
     fake_upstream['box']['responses'] = {'queryStockPosition': _call_result('账户不存在', is_error=True)}
     with pytest.raises(McpBadResponse):
-        run_sync('tzzb', 1, [{'group': 'fund_key', 'id': '80381665'}])
+        run_sync('tzzb', 1, [{'group': 'fund_key', 'id': '80381665'}], 11)
 
     row = _last_audit()
     assert row is not None
@@ -252,13 +266,13 @@ def test_run_sync_iserror_raises_but_audits(fake_upstream, tzzb_key):
 def test_run_sync_rejects_empty_selection(fake_upstream, tzzb_key):
     # 双层校验的服务层兜底：就算绕过 pydantic 直达这里，空选也进不来
     with pytest.raises(ValueError, match='选择'):
-        run_sync('tzzb', 1, [])
+        run_sync('tzzb', 1, [], 11)
 
 
 def test_run_sync_rejects_unknown_group(fake_upstream, tzzb_key):
     # 组清单由账户发现下发，未知组 = 请求伪造或版本错位 ⇒ 拒绝
     with pytest.raises(ValueError, match='未知的账户类型'):
-        run_sync('tzzb', 1, [{'group': 'nope', 'id': '1'}])
+        run_sync('tzzb', 1, [{'group': 'nope', 'id': '1'}], 11)
 
 
 def test_run_sync_rejects_mixed_family_selection(fake_upstream, tzzb_key):
@@ -268,4 +282,5 @@ def test_run_sync_rejects_mixed_family_selection(fake_upstream, tzzb_key):
             'tzzb',
             1,
             [{'group': 'fund_key', 'id': '80381665'}, {'group': 'fund_id', 'id': '27789642'}],
+            11,
         )
