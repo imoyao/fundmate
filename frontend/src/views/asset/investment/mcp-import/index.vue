@@ -52,6 +52,8 @@
         :mode="mode"
         :range="range"
         :loading="loading"
+        :account-label="accountLabel"
+        :target-label="targetLabel"
         @update:mode="setMode"
         @update:range="setRange"
         @load="load"
@@ -151,10 +153,16 @@ function setPage(value: number): void {
   page.value = value;
 }
 
+/** 拆成两段：页头给一句话，步骤卡里分两行展示（用户不必在长句里找落点） */
+const accountLabel = computed(() =>
+  entry.value ? entry.value.accountName || entry.value.account.id : "—"
+);
+const targetLabel = computed(() =>
+  entry.value ? `账本 #${entry.value.ledgerId}` : "—"
+);
 const subtitle = computed(() => {
   if (!entry.value) return "缺少入口参数";
-  const account = entry.value.accountName || entry.value.account.id;
-  return `上游账户「${account}」→ 账本 #${entry.value.ledgerId}`;
+  return `上游账户「${accountLabel.value}」→ ${targetLabel.value}`;
 });
 
 /** 回上一步：重选范围（预览数据保留，再拉一次会覆盖） */
