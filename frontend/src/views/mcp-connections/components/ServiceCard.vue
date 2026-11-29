@@ -41,7 +41,7 @@
       {{ expiry }}
     </p>
     <p
-      v-if="connection?.last_error_kind"
+      v-if="service.connection?.last_error_kind"
       class="mcp-card__hint mcp-card__hint--warn"
     >
       上次连接异常，建议重新连接

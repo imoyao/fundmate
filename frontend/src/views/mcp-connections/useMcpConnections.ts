@@ -23,7 +23,8 @@ import {
   isMcpAuthError,
   MCP_SERVICES,
   registerProviderCatalog,
-  serviceName
+  serviceName,
+  type McpAuthType
 } from "./mcpServices";
 
 export type McpNotice = { type: "success" | "error"; text: string };
@@ -34,8 +35,8 @@ export type McpServiceView = {
   name: string;
   description: string;
   iconKey: string;
-  authTypes: string[];
-  preferredAuthType: string;
+  authTypes: McpAuthType[];
+  preferredAuthType: McpAuthType;
   supportsSync: boolean;
   capabilities: McpProviderInfo["capabilities"];
   actions: McpProviderInfo["actions"];
@@ -109,8 +110,8 @@ export function useMcpConnections() {
         name: item.name,
         description: item.description,
         iconKey: item.icon_key,
-        authTypes: item.auth_types,
-        preferredAuthType: item.preferred_auth_type,
+        authTypes: item.auth_types as McpAuthType[],
+        preferredAuthType: item.preferred_auth_type as McpAuthType,
         supportsSync: item.supports_sync,
         capabilities: item.capabilities,
         actions: item.actions,
