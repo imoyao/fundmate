@@ -19,7 +19,7 @@ from enum import StrEnum
 from typing import Optional
 
 from app.services.mcp.errors import McpTokenMissing
-from app.services.mcp.user_credentials import user_token
+from app.services.mcp.user_credentials import user_token_with_refresh
 
 
 class DataScope(StrEnum):
@@ -100,5 +100,5 @@ def resolve_token(provider: str, scope: 'DataScope | str', user_id: Optional[str
     if normalized is DataScope.USER_PRIVATE:
         # 红线：取不到就抛错，绝不回退系统 Token。
         # 解密 / 过期 / 按 user_id 隔离都在 user_credentials，路由层不感知凭据形状。
-        return user_token(user_id, provider)
+        return user_token_with_refresh(user_id, provider)
     return system_token(provider)

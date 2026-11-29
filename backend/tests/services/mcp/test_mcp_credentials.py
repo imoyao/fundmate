@@ -19,7 +19,7 @@ from app.services.mcp.credentials import (
     system_token,
     token_env_name,
 )
-from app.services.mcp.errors import McpTokenMissing, McpUserTokenMissing
+from app.services.mcp.errors import McpAuthError, McpTokenMissing, McpUserTokenMissing
 
 _SYSTEM_TOKEN = 'sys-token-xyz'
 
@@ -118,3 +118,100 @@ def test_is_configured_never_returns_the_value(monkeypatch):
 
     assert result is True
     assert _SYSTEM_TOKEN not in repr(result)
+
+
+# ── 过期自动刷新（#3323 真机暴露：oauth.refresh 零调用点）──────────────────
+#
+# 现象：tzzb 的 access_token 只活约 5 分钟（实测 15:08:58 签发 / 15:13:57 到期），
+# 过期后账户列表与对账一律回「授权已失效，请重新连接」，而 refresh_token 还有效。
+# 根因不是刷新写错，是 `oauth.refresh()` 从来没有调用点——`load_credential` 的注释
+# 说「交给上层决定」，那个上层一直没写。
+#
+# 判据是三条行为，不是「能刷新」：①过期时恰好刷新一次再取；②没有 refresh_token
+# 时不许乱刷（原样抛，前端要据此翻「重新授权」）；③刷新本身失败要抛出去，
+# 不能吞成空 token（那会变成看不懂原因的 401）。
+
+
+def _cred(token='stale', refresh_token='rt-1'):
+    from app.services.mcp.user_credentials import UserCredential
+
+    return UserCredential(
+        provider='tzzb',
+        auth_type='oauth2',
+        token=token,
+        refresh_token=refresh_token,
+        expires_at=None,
+        token_endpoint='https://example.invalid/token',
+        key_version=1,
+    )
+
+
+@pytest.fixture
+def expired_then_fresh(monkeypatch):
+    """凭据先过期、刷新后变新鲜；返回调用计数与状态。"""
+    from app.services.mcp import user_credentials as uc
+
+    state = {'expired': True, 'refresh_calls': 0}
+
+    def fake_load(user_id, provider, allow_expired=False):
+        if state['expired'] and not allow_expired:
+            raise McpAuthError('授权已过期，请重新连接', provider=provider)
+        return _cred(token='stale' if state['expired'] else 'fresh-token')
+
+    def fake_refresh(provider, user_id):
+        state['refresh_calls'] += 1
+        state['expired'] = False
+
+    monkeypatch.setattr(uc, 'load_credential', fake_load)
+    monkeypatch.setattr(uc, '_refresh_credential', fake_refresh)
+    return state
+
+
+def test_expired_user_token_is_refreshed_once_then_reread(expired_then_fresh):
+    assert resolve_token('tzzb', DataScope.USER_PRIVATE, user_id=4) == 'fresh-token'
+    assert expired_then_fresh['refresh_calls'] == 1  # 只刷一次，不递归
+
+
+def test_expired_without_refresh_token_does_not_try_refresh(monkeypatch):
+    from app.services.mcp import user_credentials as uc
+
+    refreshed = []
+    monkeypatch.setattr(
+        uc, 'load_credential', lambda u, p, allow_expired=False: _cred(refresh_token=None)
+    )
+    monkeypatch.setattr(uc, '_refresh_credential', lambda *a: refreshed.append(1))
+    # 没有 refresh_token ⇒ load_credential 按默认口径判过期并抛错
+    monkeypatch.setattr(
+        uc,
+        'load_credential',
+        lambda u, p, allow_expired=False: (
+            _cred(refresh_token=None)
+            if allow_expired
+            else (_ for _ in ()).throw(McpAuthError('授权已过期', provider=p))
+        ),
+    )
+
+    with pytest.raises(McpAuthError):
+        resolve_token('tzzb', DataScope.USER_PRIVATE, user_id=4)
+
+    assert refreshed == []
+
+
+def test_refresh_failure_propagates_instead_of_returning_empty_token(monkeypatch):
+    from app.services.mcp import user_credentials as uc
+
+    monkeypatch.setattr(
+        uc,
+        'load_credential',
+        lambda u, p, allow_expired=False: (
+            _cred() if allow_expired else (_ for _ in ()).throw(McpAuthError('授权已过期', provider=p))
+        ),
+    )
+
+    def boom(provider, user_id):
+        raise McpAuthError('授权已失效，请重新连接', provider=provider)
+
+    monkeypatch.setattr(uc, '_refresh_credential', boom)
+
+    with pytest.raises(McpAuthError):
+        resolve_token('tzzb', DataScope.USER_PRIVATE, user_id=4)
