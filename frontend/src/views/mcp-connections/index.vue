@@ -66,7 +66,7 @@
       @unbind="onUnbind"
     />
 
-    <!-- 数据对账向导（#3304/#3321）：选账户 → 与账本比对 → 差异清单（不写账本） -->
+    <!-- 数据对账向导（#3304/#3322）：选账户 → 与账本比对 → 差异清单（不写账本） -->
     <SyncDialog
       v-model:visible="syncVisible"
       :provider="syncProvider"
@@ -148,7 +148,7 @@ function openDetail(provider: string): void {
   void loadLinks(provider);
 }
 
-/** 解绑（#3321）：对账差异可疑时，用户要能就地撤销错误绑定 */
+/** 解绑（#3322）：对账差异可疑时，用户要能就地撤销错误绑定 */
 function onUnbind(provider: string, group: string, id: string): void {
   void unbindLink(provider, group, id);
 }

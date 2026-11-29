@@ -333,7 +333,7 @@ export function expiryHint(
 }
 
 /**
- * 认证方式的中文名（#3321 从抽屉里提出）：连接事实表、动作清单共用一份，
+ * 认证方式的中文名（#3322 从抽屉里提出）：连接事实表、动作清单共用一份，
  * 免得两处各写一遍三元表达式（改文案时漏掉一处就会自相矛盾）。
  */
 export function authLabel(type: string): string {
