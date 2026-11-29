@@ -195,6 +195,16 @@ export function connectionState(
 }
 
 /**
+ * 授权类失败的文案特征（后端 ``services/mcp/errors.py`` 的 user_message 稳定前缀）。
+ *
+ * 单独导出而不是写在 `isMcpAuthError` 里：异步同步的失败发生在后端 worker，
+ * 前端拿到的是任务行的 error 文案、**没有 HTTP 响应**，只能按同一句话判断
+ * 「该不该把卡片翻成重新授权」——两处判断必须同一份正则，否则同步报的授权过期
+ * 和验证报的授权过期会走出两种界面。
+ */
+export const AUTH_ERROR_RE = /授权已(过期|失效)|请更新\s*Token/;
+
+/**
  * 后端 McpAuthError 的 4xx 响应 → 该把卡片切到「重新授权」。
  * 只认 4xx + 后端稳定文案（授权已过期 / 授权已失效 / 请更新 Token），
  * 不把「验证失败，请稍后重试」这类通用文案或 5xx 误判成过期。
@@ -207,8 +217,7 @@ export function isMcpAuthError(error: unknown): boolean {
     }
   )?.response;
   if (!payload || ![400, 401, 403].includes(payload.status ?? 0)) return false;
-  const message = payload.data?.message ?? "";
-  return /授权已(过期|失效)|请更新\s*Token/.test(message);
+  return AUTH_ERROR_RE.test(payload.data?.message ?? "");
 }
 
 /** 主按钮文案：OAuth 过期态点名「重新授权」，API Key 态仍是「重新连接」 */

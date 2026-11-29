@@ -115,7 +115,7 @@
           :loading="syncing"
           @click="startSync(false)"
         >
-          拉取数据
+          {{ syncing ? "正在取数（约 10~40 秒）…" : "拉取数据" }}
         </el-button>
       </div>
     </template>
@@ -139,13 +139,14 @@ import { getLedgers } from "@/api/ledger";
 import SyncResultPanel from "./SyncResultPanel.vue";
 import {
   fetchMcpAccounts,
-  syncMcpData,
   unbindMcpLink,
   type McpAccountEntry,
   type McpAccountGroup,
   type McpSyncResult
 } from "@/api/mcp";
+import { errorMessageOf } from "@/utils/errorMessage";
 import { isMcpAuthError } from "../mcpServices";
+import { SyncTaskError, useMcpSyncTask } from "../useMcpSyncTask";
 
 defineOptions({ name: "McpSyncDialog" });
 
@@ -172,6 +173,8 @@ const ledgers = ref<{ id: number; name: string }[]>([]);
 const ledgersLoading = ref(false);
 const selectedLedger = ref<number>(0);
 const result = ref<McpSyncResult | null>(null);
+/** 异步同步：建任务 + 轮询（关窗即停；任务在后端继续跑） */
+const { run: runSyncTask, stop: stopSyncTask } = useMcpSyncTask(props.provider);
 
 /** 所选类型的组数据（含该组账户列表） */
 const selectedGroupData = computed(() =>
@@ -193,7 +196,11 @@ const boundLedgerId = computed(
 watch(
   () => props.visible,
   visible => {
-    if (!visible) return;
+    if (!visible) {
+      // 关窗即停止轮询：任务在后端继续跑完（绑定/审计照落），只是本页不再等
+      stopSyncTask();
+      return;
+    }
     step.value = "select";
     result.value = null;
     selectedGroup.value = "";
@@ -233,7 +240,7 @@ async function loadAccounts(): Promise<void> {
     }
   } catch (error) {
     if (isMcpAuthError(error)) emit("auth-error", props.provider);
-    ElMessage.error(errorMessage(error, "账户清单获取失败，请稍后重试"));
+    ElMessage.error(errorMessageOf(error) || "账户清单获取失败，请稍后重试");
     close();
   } finally {
     loading.value = false;
@@ -282,17 +289,20 @@ async function startSync(force: boolean): Promise<void> {
     return;
   syncing.value = true;
   try {
-    const response = await syncMcpData(props.provider, {
+    // 异步链路：建任务（202）→ 轮询到终态；上游那 10~40 秒不再卡着这个请求
+    const data = await runSyncTask({
       accounts: [{ group: selectedGroup.value, id: selectedAccount.value }],
       ledger_id: selectedLedger.value,
       force
     });
-    result.value = response.data ?? null;
+    result.value = data;
     step.value = "result";
-    if (response.data?.imported) emit("imported", props.provider);
+    if (data.imported) emit("imported", props.provider);
   } catch (error) {
+    // 主动关窗停止等待不算失败，不弹错
+    if (error instanceof SyncTaskError && error.kind === "cancelled") return;
     if (isMcpAuthError(error)) emit("auth-error", props.provider);
-    ElMessage.error(errorMessage(error, "同步失败，请稍后重试"));
+    ElMessage.error(errorMessageOf(error) || "同步失败，请稍后重试");
   } finally {
     syncing.value = false;
   }
@@ -319,13 +329,6 @@ async function forceImport(): Promise<void> {
 function backToSelect(): void {
   step.value = "select";
   result.value = null;
-}
-
-function errorMessage(error: unknown, fallback: string): string {
-  const backend = (
-    error as { response?: { data?: { message?: string } } } | undefined
-  )?.response?.data?.message;
-  return backend || fallback;
 }
 </script>
 
