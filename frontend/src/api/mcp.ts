@@ -152,6 +152,9 @@ export type McpSyncResult = {
 export type McpSyncTask = {
   task_id: number;
   status: "running" | "success" | "error";
+  /** 仅建任务响应有意义：true = 复用了该账户正在跑的任务（连点/超时重试），
+   *  不是新起了一次同步。轮询响应恒为 false。 */
+  reused: boolean;
   provider: string;
   account: McpSyncAccount;
   ledger_id: number;
@@ -160,6 +163,8 @@ export type McpSyncTask = {
   /** 仅 error 时有值（后端已脱敏的中文原因，可直接展示） */
   error: string | null;
   created_at: string | null;
+  /** worker 认领时间（null = 还在排队/从未被认领），排查「建了但没跑」用 */
+  started_at: string | null;
   finished_at: string | null;
 };
 

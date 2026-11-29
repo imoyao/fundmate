@@ -122,8 +122,90 @@ def test_dispatch_reuses_running_task_for_same_account(tzzb_key, sync_ledger, no
     second = sync_task.dispatch('tzzb', 1, [_ACCOUNT], _LEDGER_ID)
 
     assert first['task_id'] == second['task_id']
+    assert first['reused'] is False  # 第一次是真建
+    assert second['reused'] is True  # 第二次是复用，不是「又建了一个一样的」
     with user_session() as session:
         assert session.query(McpSyncTask).count() == 1
+
+
+def test_running_unique_index_exists(db):
+    """唯一部分索引是幂等的**底盘**：它没了，并发去重就只剩「先查后插」那层纸。
+
+    这条用例故意看 schema 而不是行为——行为用例（下面那条并发回放）在没有索引时
+    也可能侥幸通过（两个请求恰好错开），而索引缺失是确定的、必须能被立刻发现。
+    """
+    from sqlalchemy import inspect
+
+    with user_session() as session:
+        indexes = {item['name']: item for item in inspect(session.get_bind()).get_indexes('mcp_sync_tasks')}
+
+    assert 'uq_mcp_sync_task_running_account' in indexes
+    # SQLite 的 inspector 把 unique 返回成 1，PG 返回 True —— 统一按真值判断
+    assert bool(indexes['uq_mcp_sync_task_running_account']['unique']) is True
+
+
+def test_dispatch_reuses_task_inserted_by_concurrent_request(tzzb_key, sync_ledger, no_thread, monkeypatch):
+    """并发窗口回放：两个请求都读到「没有在跑的任务」，然后各插一行。
+
+    真实时序：A 与 B 的 SELECT 都发生在任一方 INSERT 提交之前——dispatch 里的
+    查询与插入是两个独立事务，中间隔着一次网络往返，双击时这个窗口并不小。
+
+    回放方式：在真正插入之前，用**另一个会话**把同账户的 running 行写进去并提交，
+    模拟「B 抢先提交」。旧实现（纯先查后插、且表上没有唯一索引）在这里会留下两行
+    任务、两个 worker，用户看到的是一次同步实际跑了两次（上游被调两次、审计双写）。
+
+    现在：插入撞唯一索引 → 就地回滚 → 重查 → 复用 B 的任务。判据是「仍然只有一行，
+    且拿回的是 B 的 task_id」，不只是「没抛异常」。
+    """
+    racing = {}
+    original_create = sync_task._create
+
+    def create_after_racing_insert(*args, **kwargs):
+        with user_session() as db:
+            row = McpSyncTask(
+                user_id=1,
+                provider='tzzb',
+                account_group=_ACCOUNT['group'],
+                upstream_account_id=_ACCOUNT['id'],
+                ledger_id=_LEDGER_ID,
+                status=STATUS_RUNNING,
+            )
+            db.add(row)
+            db.commit()
+            racing['id'] = row.id
+        return original_create(*args, **kwargs)
+
+    monkeypatch.setattr(sync_task, '_create', create_after_racing_insert)
+
+    snapshot = sync_task.dispatch('tzzb', 1, [_ACCOUNT], _LEDGER_ID)
+
+    assert snapshot['reused'] is True
+    assert snapshot['task_id'] == racing['id']
+    assert snapshot['status'] == STATUS_RUNNING
+    with user_session() as session:
+        assert session.query(McpSyncTask).count() == 1
+
+
+def test_dispatch_reaps_stale_running_task_before_insert(tzzb_key, sync_ledger, no_thread):
+    """孤儿任务不能永久占位：过期的 running 行会被唯一索引挡住新同步 ⇒ 建任务前先收掉。
+
+    判据特意选「旧行被写成了 error」，而不只是「新任务建出来了」——只看新行的话，
+    把 `_reap_stale` 删掉后旧实现也能过（年龄判断在 `_running_for` 里本就返回 None），
+    那样这条用例就测不到它自称要测的东西。
+    """
+    first = sync_task.dispatch('tzzb', 1, [_ACCOUNT], _LEDGER_ID)
+    stale = now_shanghai().replace(tzinfo=None) - timedelta(seconds=sync_task.RUNNING_TTL_SECONDS + 30)
+    with user_session() as session:
+        session.query(McpSyncTask).filter(McpSyncTask.id == first['task_id']).update({'created_at': stale})
+        session.commit()
+
+    second = sync_task.dispatch('tzzb', 1, [_ACCOUNT], _LEDGER_ID)
+
+    assert second['task_id'] != first['task_id']
+    assert second['reused'] is False
+    reaped = _task_row(first['task_id'])
+    assert reaped.status == STATUS_ERROR
+    assert reaped.error_message == sync_task.TIMEOUT_MESSAGE
 
 
 def test_worker_success_writes_result_and_audit(tzzb_key, sync_ledger, upstream, inline_thread):
@@ -166,6 +248,59 @@ def test_worker_unexpected_exception_still_finalises(tzzb_key, sync_ledger, monk
 
     assert done['status'] == STATUS_ERROR
     assert done['error'] == sync_task.RUN_ERROR_FALLBACK
+
+
+def test_duplicate_worker_spawn_executes_once(tzzb_key, sync_ledger, upstream, no_thread, monkeypatch):
+    """同一个 task 被 spawn 两次：第二次必须被 CAS 认领挡住，上游只调一次、审计只一行。
+
+    判据落在「run_sync 被调了几次」和「审计行数」上，不是「状态对不对」——重复执行
+    也会写出同样的 success，只看状态根本看不出跑了两遍。而两遍的代价是真实的：
+    上游被多调一次（配额/限流），审计多一行（看起来像同步了两次）。
+    """
+    calls = []
+    real_run_sync = sync_task.run_sync
+
+    def counting_run_sync(*args, **kwargs):
+        calls.append(1)
+        return real_run_sync(*args, **kwargs)
+
+    monkeypatch.setattr(sync_task, 'run_sync', counting_run_sync)
+    snapshot = sync_task.dispatch('tzzb', 1, [_ACCOUNT], _LEDGER_ID)
+
+    sync_task._run(snapshot['task_id'])
+    sync_task._run(snapshot['task_id'])  # 模拟重复 spawn / 手动重跑
+
+    assert len(calls) == 1
+    assert _task_row(snapshot['task_id']).status == STATUS_SUCCESS
+    with user_session() as session:
+        assert session.query(McpSyncAudit).count() == 1
+
+
+def test_late_worker_result_does_not_overwrite_timeout(tzzb_key, sync_ledger, no_thread):
+    """自愈判了超时之后，迟到的 worker 不许把状态改回 success。
+
+    真实形态：线程还活着但上游卡了很久，读侧按 TTL 收成 error 通知用户重发；
+    若 worker 后来跑完直接覆盖，用户会看到「超时失败」下一秒变成「成功」，
+    而后台其实已经按失败提示过了。
+    """
+    snapshot = sync_task.dispatch('tzzb', 1, [_ACCOUNT], _LEDGER_ID)
+    stale = now_shanghai().replace(tzinfo=None) - timedelta(seconds=sync_task.RUNNING_TTL_SECONDS + 30)
+    with user_session() as session:
+        session.query(McpSyncTask).filter(McpSyncTask.id == snapshot['task_id']).update({'created_at': stale})
+        session.commit()
+    assert sync_task.get_task(1, 'tzzb', snapshot['task_id'])['status'] == STATUS_ERROR
+
+    moved = sync_task._finish(
+        snapshot['task_id'],
+        status=STATUS_SUCCESS,
+        result={'confidence': 'high', 'imported': True},
+    )
+
+    assert moved is False  # 状态没被迁移
+    row = _task_row(snapshot['task_id'])
+    assert row.status == STATUS_ERROR
+    assert row.error_message == sync_task.TIMEOUT_MESSAGE
+    assert row.result_json is None  # 结果也没有偷偷写进去
 
 
 def test_get_task_hides_other_users_task(tzzb_key, sync_ledger, no_thread):
