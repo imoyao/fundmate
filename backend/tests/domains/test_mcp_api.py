@@ -248,6 +248,25 @@ def sync_ledger(db):
     return ledger.id
 
 
+@pytest.fixture
+def inline_sync_worker(monkeypatch):
+    """把同步任务的 worker 线程改成**同步执行**，让「POST → GET」两步可断言。
+
+    异步化之后 POST 一返回就断线程，测试若真起线程就是竞态：断言绑定/审计时
+    worker 可能还没跑完。替换 ``_spawn`` 这一缝（而不是打桩整个 dispatch）才能
+    同时保住「真的跑了 run_sync」「真的写了任务行」两件事。
+    """
+    from app.services.mcp import sync_task
+
+    monkeypatch.setattr(sync_task, '_spawn', lambda task_id: sync_task._run(task_id))
+
+
+def _status_of(client, provider: str, task_id: int):
+    resp = client.get(f'/api/mcp/connections/{provider}/sync/{task_id}/')
+    assert resp.status_code == 200
+    return resp.get_json()['data']
+
+
 def _stub_sync_upstream(monkeypatch, responses):
     """把同步流的 HTTP 打成桩：tools/call 按工具名返回配置载荷。"""
     from types import SimpleNamespace
@@ -298,8 +317,8 @@ def test_sync_rejects_unknown_provider(client):
     assert resp.status_code == 422
 
 
-def test_sync_happy_path_returns_assessment(client, tzzb_sync_key, sync_ledger, monkeypatch):
-    """选了账户 + 上游返回结构健康 = high，imported=True；响应带预览条目。"""
+def test_sync_happy_path_returns_assessment(client, tzzb_sync_key, sync_ledger, monkeypatch, inline_sync_worker):
+    """POST 建任务即 202，轮询拿到评估结果（high/low 判定语义不变）。"""
     from app.core.database import user_session
     from app.models.mcp_sync_audit import McpSyncAudit
 
@@ -324,19 +343,26 @@ def test_sync_happy_path_returns_assessment(client, tzzb_sync_key, sync_ledger, 
             'ledger_id': sync_ledger,
         },
     )
-    assert resp.status_code == 200
-    data = resp.get_json()['data']
-    assert data['confidence'] == 'low'  # 本地无持仓 ⇒ 零重合判 low（诚实判定）
-    assert data['imported'] is False
-    assert data['items'][0]['code'] == '159316'
+    assert resp.status_code == 202
+    task = resp.get_json()['data']
+    # 202 的语义恒定是「刚建好、running」，不因上游快慢而变
+    assert task['status'] == 'running'
+    assert task['result'] is None
+
+    data = _status_of(client, 'tzzb', task['task_id'])
+    assert data['status'] == 'success'
+    result = data['result']
+    assert result['confidence'] == 'low'  # 本地无持仓 ⇒ 零重合判 low（诚实判定）
+    assert result['imported'] is False
+    assert result['items'][0]['code'] == '159316'
     with user_session() as session:
         row = session.query(McpSyncAudit).order_by(McpSyncAudit.id.desc()).first()
     assert row is not None
     assert row.tool == 'queryStockPosition'
 
 
-def test_sync_binds_ledger_and_audits_it(client, tzzb_sync_key, sync_ledger, monkeypatch):
-    """同步即绑定（#3315）：sync 后绑定表出现落点行，审计行带 ledger_id。"""
+def test_sync_binds_ledger_and_audits_it(client, tzzb_sync_key, sync_ledger, monkeypatch, inline_sync_worker):
+    """同步即绑定（#3315）：任务跑完后绑定表出现落点行，审计行带 ledger_id。"""
     from app.core.database import user_session
     from app.models.mcp_account_link import McpAccountLink
     from app.models.mcp_sync_audit import McpSyncAudit
@@ -352,7 +378,8 @@ def test_sync_binds_ledger_and_audits_it(client, tzzb_sync_key, sync_ledger, mon
             'ledger_id': sync_ledger,
         },
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 202
+    assert _status_of(client, 'tzzb', resp.get_json()['data']['task_id'])['status'] == 'success'
     with user_session() as session:
         link = (
             session.query(McpAccountLink)
