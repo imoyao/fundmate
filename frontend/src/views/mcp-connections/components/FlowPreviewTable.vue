@@ -42,7 +42,8 @@
         {{ opLabel(asRow(row).op_type) }}
       </template>
     </el-table-column>
-    <el-table-column label="数量 @ 价格" width="160">
+    <!-- 弹性列 ≥2（标的 / 数量 @ 价格）：其余列内容长度固定，用字面量 width -->
+    <el-table-column label="数量 @ 价格" min-width="140">
       <template #default="{ row }">
         {{ qtyText(asRow(row)) }}
       </template>
@@ -158,7 +159,7 @@ function qtyText(row: KeyedFlowRow): string {
 }
 
 .flow-state.is-dup {
-  color: var(--text-secondary-ink);
+  color: var(--text-secondary);
 }
 
 .flow-state.is-err {

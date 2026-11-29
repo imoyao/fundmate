@@ -247,7 +247,7 @@ function close(): void {
   margin: 0 0 var(--space-3);
   font-size: var(--text-label);
   line-height: 1.5;
-  color: var(--text-secondary-ink);
+  color: var(--text-secondary);
 }
 
 .flow-summary {
@@ -256,7 +256,7 @@ function close(): void {
   gap: var(--space-3);
   margin-bottom: var(--space-2);
   font-size: var(--text-label);
-  color: var(--text-secondary-ink);
+  color: var(--text-secondary);
 }
 
 .flow-summary .is-new {
@@ -264,7 +264,7 @@ function close(): void {
 }
 
 .flow-summary .is-dup {
-  color: var(--text-secondary-ink);
+  color: var(--text-secondary);
 }
 
 .flow-summary .is-err {
