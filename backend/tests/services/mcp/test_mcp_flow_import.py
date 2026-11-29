@@ -222,8 +222,14 @@ def test_fund_price_is_derived_from_amount_over_shares():
     [('赎回', 'sell'), ('现价分红', 'dividend_cash'), ('分红再投', 'dividend_reinvest'), ('基金转换出', 'sell')],
 )
 def test_fund_op_names_map_to_local_business_types(op_name, op_type):
-    raw = {'fundCode': '014847', 'fundName': '博时恒乐债券C', 'transAmount': '100', 'transCount': '10',
-           'confirmDate': '2026-11-09', 'opName': op_name}
+    raw = {
+        'fundCode': '014847',
+        'fundName': '博时恒乐债券C',
+        'transAmount': '100',
+        'transCount': '10',
+        'confirmDate': '2026-11-09',
+        'opName': op_name,
+    }
     assert map_fund_row(raw, account_name='手工基金', ledger_id=11, provider='tzzb')['op_type'] == op_type
 
 
@@ -343,11 +349,7 @@ def test_preview_rows_commit_and_rerun_is_idempotent(db, no_backfill):
     assert first['imported'] == 2, first
 
     db.expire_all()
-    buy = (
-        db.query(Transaction)
-        .filter(Transaction.ledger_id == 11, Transaction.txn_type == 'buy')
-        .one()
-    )
+    buy = db.query(Transaction).filter(Transaction.ledger_id == 11, Transaction.txn_type == 'buy').one()
     # 单位：数量万分之、价格万分之、金额与费用「分」
     assert (buy.quantity, buy.price, buy.amount, buy.fee) == (35000000, 9600, 336000, 40)
     assert buy.import_hash and buy.source == 'ths_stock'
@@ -388,8 +390,22 @@ def test_three_identical_rows_all_land(db, no_backfill):
 
 # ───────────────────────── 4. 期初建仓 ─────────────────────────
 _HOLDINGS = [
-    {'code': '159316', 'name': '创新药E', 'quantity': 13500.0, 'costPrice': 1.01, 'currentPrice': 1.02, 'marketValue': 13770.0},
-    {'code': '600745', 'name': '*ST闻泰', 'quantity': 500.0, 'costPrice': 9.8, 'currentPrice': 9.5, 'marketValue': 4750.0},
+    {
+        'code': '159316',
+        'name': '创新药E',
+        'quantity': 13500.0,
+        'costPrice': 1.01,
+        'currentPrice': 1.02,
+        'marketValue': 13770.0,
+    },
+    {
+        'code': '600745',
+        'name': '*ST闻泰',
+        'quantity': 500.0,
+        'costPrice': 9.8,
+        'currentPrice': 9.5,
+        'marketValue': 4750.0,
+    },
 ]
 
 
@@ -525,9 +541,7 @@ def test_preview_opening_mode_uses_holdings_tool(fake_upstream, tzzb_key):
             }
         ],
     }
-    result = preview_flows(
-        'tzzb', 1, account=_STOCK_ACCOUNT, ledger_id=11, mode=MODE_OPENING, as_of='2026-11-29'
-    )
+    result = preview_flows('tzzb', 1, account=_STOCK_ACCOUNT, ledger_id=11, mode=MODE_OPENING, as_of='2026-11-29')
     assert result['mode'] == MODE_OPENING
     assert result['rows'][0]['op_type'] == 'deposit'
     assert result['rows'][0]['trade_date'] == '2026-11-29'
