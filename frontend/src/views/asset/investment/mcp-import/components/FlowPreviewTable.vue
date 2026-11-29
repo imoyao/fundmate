@@ -30,28 +30,34 @@
         />
       </template>
     </el-table-column>
-    <el-table-column label="日期" width="100" prop="trade_date" />
-    <el-table-column label="标的" min-width="200">
+    <el-table-column label="日期" width="96" prop="trade_date" />
+    <!-- 弹性列 ≥2（标的 / 单价）：其余列内容长度固定，用字面量 width。
+         老版「3500 @ 0.9600」一列又长又难扫读，拆开后数量右对齐、单价按资产类型取精度 -->
+    <el-table-column label="标的" min-width="160">
       <template #default="{ row }">
         <div class="flow-symbol">{{ asRow(row).symbol }}</div>
         <div class="flow-name">{{ asRow(row).name || "—" }}</div>
       </template>
     </el-table-column>
-    <el-table-column label="方向" width="90">
+    <el-table-column label="方向" width="64">
       <template #default="{ row }">
         {{ opLabel(asRow(row).op_type) }}
       </template>
     </el-table-column>
-    <!-- 弹性列 ≥2（标的 / 数量 @ 价格）：其余列内容长度固定，用字面量 width -->
-    <el-table-column label="数量 @ 价格" min-width="140">
+    <el-table-column label="数量" width="84" align="right">
       <template #default="{ row }">
-        {{ qtyText(asRow(row)) }}
+        {{ asRow(row).quantity || PRICE_PLACEHOLDER }}
       </template>
     </el-table-column>
-    <el-table-column label="金额" width="110" align="right">
+    <el-table-column label="单价" min-width="90" align="right">
+      <template #default="{ row }">
+        {{ priceText(asRow(row)) }}
+      </template>
+    </el-table-column>
+    <el-table-column label="金额" width="104" align="right">
       <template #default="{ row }">{{ money(asRow(row).amount) }}</template>
     </el-table-column>
-    <el-table-column label="状态" width="150">
+    <el-table-column label="状态" width="92">
       <template #default="{ row }">
         <span
           v-if="asRow(row).error"
@@ -132,16 +138,12 @@ function money(value: number): string {
   return value ? `¥${Number(value).toFixed(2)}` : "—";
 }
 
-/** 现金类（派息/缴税）在上游没有数量与价格，显示「—」而不是 `0 @ 0.0000`。
+/** 现金类（派息/缴税）在上游没有价格，显示「—」而不是 `0.0000`。
  *
  * 价格位数走 `formatPrice`（股票 2 位 / 基金净值 4 位），别在这里写死 toFixed。
  */
-function qtyText(row: KeyedFlowRow): string {
-  if (!row.quantity) return PRICE_PLACEHOLDER;
-  const price = row.price
-    ? formatPrice(row.price, row.type)
-    : PRICE_PLACEHOLDER;
-  return `${row.quantity} @ ${price}`;
+function priceText(row: KeyedFlowRow): string {
+  return row.price ? formatPrice(row.price, row.type) : PRICE_PLACEHOLDER;
 }
 </script>
 
