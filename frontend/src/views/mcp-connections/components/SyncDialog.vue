@@ -148,6 +148,7 @@ import {
   type McpAccountGroup,
   type McpSyncResult
 } from "@/api/mcp";
+import { isMcpAuthError } from "../mcpServices";
 
 defineOptions({ name: "McpSyncDialog" });
 
@@ -160,6 +161,8 @@ const emit = defineEmits<{
   "update:visible": [value: boolean];
   /** 用户确认导入（含强制）：父层可据此刷新提示 */
   imported: [provider: string];
+  /** McpAuthError：父层把该卡片翻到「重新授权」态（#3303） */
+  "auth-error": [provider: string];
 }>();
 
 const step = ref<"select" | "result">("select");
@@ -214,6 +217,7 @@ async function loadAccounts(): Promise<void> {
     const usable = groups.value.filter(group => group.accounts.length);
     if (usable.length === 1) selectedGroup.value = usable[0].group;
   } catch (error) {
+    if (isMcpAuthError(error)) emit("auth-error", props.provider);
     ElMessage.error(errorMessage(error, "账户清单获取失败，请稍后重试"));
     close();
   } finally {
@@ -241,6 +245,7 @@ async function startSync(force: boolean): Promise<void> {
     step.value = "result";
     if (response.data?.imported) emit("imported", props.provider);
   } catch (error) {
+    if (isMcpAuthError(error)) emit("auth-error", props.provider);
     ElMessage.error(errorMessage(error, "同步失败，请稍后重试"));
   } finally {
     syncing.value = false;
