@@ -5,7 +5,8 @@
 审计行是**不可变事实**（这次判成什么置信度、导没导入、用了哪个账户），只追加；
 任务行是**可变状态**（running → success/error），要被反复 UPDATE。混成一行的话，
 「审计可追溯」就有了被后续覆盖的风险，而审计恰恰是污染溯源的最后一道证据。
-``audit_id`` 只做单向关联（任务完成时回填），审计行不反向依赖任务的生命周期。
+两张表也不用外键互指：任务跑完时审计行已由 ``run_sync`` 自己写好，谁也不必为谁
+的存在负责——加一个恒为 NULL 的 ``audit_id`` 只会让人猜「为什么没填」。
 
 为什么必须落库（不能只放进程内字典）：前端轮询是**跨请求**的，页面刷新/多标签
 都要看到同一个状态；而且进程重启后留在 running 的行要能被读侧识别成超时
@@ -56,7 +57,5 @@ class McpSyncTask(Base, PrimaryKeyMixin, TimestampMixin):
     result_json = Column(Text, nullable=True, comment='同步结果 JSON')
     #: 失败时给用户看的中文原因（已脱敏，不透传上游报文）
     error_message = Column(String(500), nullable=True, comment='失败原因（中文，可直接展示）')
-    #: 对应审计行（完成时回填；审计行本身不受任务状态影响）
-    audit_id = Column(Integer, nullable=True, index=True, comment='关联的同步审计行 id')
     #: 结束时间（终态才有；running 时为空。naive 东八区墙钟，同 mcp_call_logs 口径）
     finished_at = Column(DateTime, nullable=True, comment='结束时间')
