@@ -43,7 +43,9 @@ class SyncAccountIn(BaseModel):
 class SyncIn(BaseModel):
     """发起数据同步（#3304）。``accounts`` 非空由 pydantic 强制——不选账户在
     请求体校验层就被拒，这是「双层校验」的 API 侧第一层；工具由所选账户的组
-    在服务层推导（``sync_flow.tool_for_accounts``），前端不传工具名。"""
+    在服务层推导（``sync_flow.tool_for_accounts``），前端不传工具名。
+    ``ledger_id`` 是落点账本（#3315 阶段②）：同步即绑定，服务层校验归属。"""
 
     accounts: List[SyncAccountIn] = Field(..., min_length=1)
+    ledger_id: int = Field(..., gt=0)
     force: bool = False
