@@ -41,11 +41,13 @@ class SyncAccountIn(BaseModel):
 
 
 class SyncIn(BaseModel):
-    """发起数据同步（#3304）。``accounts`` 非空由 pydantic 强制——不选账户在
+    """发起一次对账（#3304）。``accounts`` 非空由 pydantic 强制——不选账户在
     请求体校验层就被拒，这是「双层校验」的 API 侧第一层；工具由所选账户的组
     在服务层推导（``sync_flow.tool_for_accounts``），前端不传工具名。
-    ``ledger_id`` 是落点账本（#3315 阶段②）：同步即绑定，服务层校验归属。"""
+    ``ledger_id`` 是比对落点（#3315 阶段②，同时作为绑定）：服务层校验归属。
+
+    没有 ``force`` 了（2026-11-29）：对账**不写账本**，也就不存在「低置信仍要导入」
+    这条路。低置信只意味着「需要人确认」，确认动作是去核对，不是强行落库。"""
 
     accounts: List[SyncAccountIn] = Field(..., min_length=1)
     ledger_id: int = Field(..., gt=0)
-    force: bool = False

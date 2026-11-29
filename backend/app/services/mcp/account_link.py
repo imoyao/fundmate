@@ -222,6 +222,43 @@ def links_for(user_id: int, provider: str) -> Dict[str, Dict[str, Any]]:
     return result
 
 
+def list_links(user_id: int, provider: str) -> List[Dict[str, Any]]:
+    """绑定列表（面向展示）：一条 = 上游账户 ↔ 本地账本。
+
+    与 ``links_for`` 的分工：那个是给向导做 ``group:id`` 速查的 dict；这个是给
+    「连接详情 → 账本绑定」区块用的，必须保留 ``group`` / ``upstream_account_id``
+    两个字段本身（前端要画「账户 → 账本」两列），并带 ``updated_at`` 让人看出
+    这条绑定是什么时候建立的——绑错了账本时，这是唯一的线索。
+    """
+    from app.services.mcp.sync_flow import ACCOUNT_GROUPS  # noqa: PLC0415 - 避免循环导入
+
+    with user_session() as db:
+        links = (
+            db.query(McpAccountLink)
+            .filter(McpAccountLink.user_id == user_id, McpAccountLink.provider == provider)
+            .order_by(McpAccountLink.updated_at.desc(), McpAccountLink.id.desc())
+            .all()
+        )
+        names: Dict[int, str] = {}
+        ledger_ids = {link.ledger_id for link in links if link.ledger_id}
+        if ledger_ids:
+            ledgers = db.query(Ledger).filter(Ledger.id.in_(ledger_ids)).all()
+            names = {ledger.id: ledger.name for ledger in ledgers}
+        rows = [
+            {
+                'group': link.account_group,
+                'group_label': ACCOUNT_GROUPS.get(link.account_group, (link.account_group, ''))[0],
+                'upstream_account_id': link.upstream_account_id,
+                'ledger_id': link.ledger_id,
+                'ledger_name': names.get(link.ledger_id),
+                'authority': link.authority,
+                'updated_at': link.updated_at.isoformat() if link.updated_at else None,
+            }
+            for link in links
+        ]
+    return rows
+
+
 def authority_for(user_id: int, provider: str, group: str, upstream_account_id: str) -> str:
     """读一条绑定的权威方向（阶段④差异报告的输入）；未绑定为空串。"""
     with user_session() as db:

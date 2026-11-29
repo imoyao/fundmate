@@ -318,7 +318,7 @@ def test_sync_rejects_unknown_provider(client):
 
 
 def test_sync_happy_path_returns_assessment(client, tzzb_sync_key, sync_ledger, monkeypatch, inline_sync_worker):
-    """POST 建任务即 202，轮询拿到评估结果（high/low 判定语义不变）。"""
+    """POST 建任务即 202，轮询拿到对账结论（只比对、不写账本）。"""
     from app.core.database import user_session
     from app.models.mcp_sync_audit import McpSyncAudit
 
@@ -352,9 +352,12 @@ def test_sync_happy_path_returns_assessment(client, tzzb_sync_key, sync_ledger, 
     data = _status_of(client, 'tzzb', task['task_id'])
     assert data['status'] == 'success'
     result = data['result']
-    assert result['confidence'] == 'low'  # 本地无持仓 ⇒ 零重合判 low（诚实判定）
-    assert result['imported'] is False
-    assert result['items'][0]['code'] == '159316'
+    # 本地该账本没有持仓 ⇒ 低置信，但理由是「还没有持仓」而不是「绑错」
+    assert result['confidence'] == 'low'
+    assert result['ledger_state'] == 'empty'
+    assert result['wrote'] is False
+    assert result['rows'][0]['code'] == '159316'
+    assert result['rows'][0]['status'] == 'only_upstream'
     with user_session() as session:
         row = session.query(McpSyncAudit).order_by(McpSyncAudit.id.desc()).first()
     assert row is not None
@@ -413,6 +416,43 @@ def test_sync_rejects_foreign_ledger(client, tzzb_sync_key, db):
     assert '不属于当前家庭' in resp.get_json()['message']
 
 
+def test_list_links_shows_binding_with_ledger_name(client, tzzb_sync_key, sync_ledger, db):
+    """绑定列表：上游账户 → 账本名（抽屉要画两列，光有 id 用户认不出）。
+
+    对账结论可疑时，用户第一个动作就是来这里看「是不是绑错账本了」，
+    所以组标签与账本名必须由后端给全，前端不维护映射。
+    """
+    from app.core.database import user_session
+    from app.models.mcp_account_link import McpAccountLink
+
+    with user_session() as session:
+        session.add(
+            McpAccountLink(
+                user_id=1,
+                provider='tzzb',
+                account_group='fund_key',
+                upstream_account_id='80381665',
+                ledger_id=sync_ledger,
+                authority='upstream',
+            )
+        )
+        # 必须提交：不提交的话请求 teardown 会回滚掉，列表读到空——
+        # 那样这条断言「0 == 0」永远成立，等于没测（解绑那条就吃过这个亏）。
+        session.commit()
+
+    resp = client.get('/api/mcp/connections/tzzb/links/')
+
+    assert resp.status_code == 200
+    links = resp.get_json()['data']['links']
+    assert len(links) == 1
+    assert links[0]['group'] == 'fund_key'
+    assert links[0]['group_label'] == '证券账户'
+    assert links[0]['upstream_account_id'] == '80381665'
+    assert links[0]['ledger_id'] == sync_ledger
+    assert links[0]['ledger_name'] == '同步落点测试账本'
+    assert links[0]['authority'] == 'upstream'
+
+
 def test_unbind_is_idempotent(client, tzzb_sync_key, sync_ledger, db):
     """解绑幂等：存在则删，不存在也 200。"""
     from app.core.database import user_session
@@ -429,6 +469,13 @@ def test_unbind_is_idempotent(client, tzzb_sync_key, sync_ledger, db):
                 authority='upstream',
             )
         )
+        # 必须提交，否则请求 teardown 会把这条回滚掉，下面「删完 count==0」就成了
+        # 恒真的空断言（本用例此前正是这么假绿的）。
+        session.commit()
+
+    with user_session() as session:
+        assert session.query(McpAccountLink).filter_by(user_id=1, provider='tzzb').count() == 1
+
     resp = client.delete('/api/mcp/connections/tzzb/links/fund_key/80381665/')
     assert resp.status_code == 200
     with user_session() as session:
