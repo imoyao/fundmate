@@ -29,7 +29,7 @@ import requests
 from loguru import logger
 from sqlalchemy import and_
 
-from app.core.database import user_session
+from app.core.db_factory import user_session_factory
 from app.core.time_utils import now_shanghai
 from app.models.mcp_oauth_state import McpOAuthState
 from app.services.mcp.errors import McpAuthError, McpUserTokenMissing
@@ -170,19 +170,26 @@ def client_id_for(config: OAuthProviderConfig) -> str:
 
 @contextmanager
 def _write_session() -> Iterator[Any]:
-    """请求内复用 user_session；非请求上下文（测试 / CLI）显式提交。"""
-    with user_session() as db:
-        try:
-            yield db
-            try:
-                from flask import has_request_context
-            except ImportError:  # pragma: no cover
-                has_request_context = lambda: False  # noqa: E731
-            if not has_request_context():
-                db.commit()
-        except Exception:
-            db.rollback()
-            raise
+    """授权编排的写会话：**独立短事务，写完立即提交**，不并入请求级事务。
+
+    state 消费 / 凭据落库若挂到 teardown 才提交，会带来两个实际后果（2026-11-29
+    真机事故）：
+    1. 写锁在 ``flush`` 那一刻就被拿住并持有到响应结束（dev 单库时整个 verify 期间
+       另开连接的写入都会被堵满 30s timeout，见 ``user_credentials._session_for_write``）；
+    2. 回调里「消费 state → 换 token」之间横着一次上游调用，期间 state 仍是对其它请求
+       可见的未使用态，消费不是原子的。
+
+    自带事务边界后，锁只覆盖单次写（毫秒），消费与凭据写都即时可见。
+    """
+    db = user_session_factory()()
+    try:
+        yield db
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
 
 
 def _now_naive() -> datetime:

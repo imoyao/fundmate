@@ -17,6 +17,7 @@ import pytest
 from cryptography.fernet import Fernet
 
 from app.core.database import user_session
+from app.core.db_factory import user_session_factory
 from app.domains.users.models import User
 from app.models.user_mcp_credential import UserMcpCredential
 from app.services.mcp.credentials import DataScope, resolve_token
@@ -243,3 +244,29 @@ def test_pkce_challenge_is_s256():
     expected = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode('ascii')).digest()).rstrip(b'=').decode('ascii')
     assert challenge == expected
     assert '=' not in challenge
+
+
+def test_credential_write_commits_before_request_ends(keys, two_users, app):
+    """请求内写凭据必须**当轮已提交**，不能挂在 teardown 事务上。
+
+    2026-11-29 事故判据：修复前 ``_session_for_write`` 复用请求级共享会话，凭据
+    ``flush`` 就占住 SQLite 写锁直到响应结束；同请求内另开连接（``tools_catalog``
+    的目录落库）既读不到也写不进，只能等满 30s timeout 报 ``database is locked``。
+    这里用「另一条连接是否立刻看得见」作判据——它同时覆盖「锁没被占」与「写入已可见」。
+    """
+    user_id, _ = two_users
+    api_key = 'sk-' + 'reqscope' + '-token'
+
+    with app.test_request_context('/api/mcp/connections/qieman/verify/'):
+        save_static_token(user_id, 'qieman', api_key)
+        # 独立连接 = 同请求内 sync_tools / 并发请求的视角
+        with user_session_factory()() as probe:
+            visible = (
+                probe.query(UserMcpCredential.id)
+                .filter(
+                    UserMcpCredential.user_id == user_id,
+                    UserMcpCredential.provider == 'qieman',
+                )
+                .count()
+            )
+        assert visible == 1
