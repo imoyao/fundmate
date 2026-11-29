@@ -36,24 +36,34 @@
             link.ledger_name || `账本 #${link.ledger_id ?? "?"}`
           }}</span>
         </div>
-        <el-button
-          link
-          type="danger"
-          size="small"
-          :disabled="pending"
-          @click="emit('unbind', link.group, link.upstream_account_id)"
-        >
-          解绑
-        </el-button>
+        <div class="bindings__actions">
+          <el-button
+            link
+            type="primary"
+            size="small"
+            @click="emit('reconcile', link)"
+          >
+            对账
+          </el-button>
+          <el-button
+            link
+            type="danger"
+            size="small"
+            :disabled="pending"
+            @click="emit('unbind', link.group, link.upstream_account_id)"
+          >
+            解绑
+          </el-button>
+        </div>
       </li>
     </ul>
 
     <el-button
       v-if="links.length"
       class="bindings__resync"
-      @click="emit('sync')"
+      @click="emit('reconcile')"
     >
-      去对账（可换绑到别的账本）
+      对账（可换绑到别的账本）
     </el-button>
   </section>
 </template>
@@ -72,8 +82,9 @@ defineProps<{
 
 const emit = defineEmits<{
   unbind: [group: string, upstreamAccountId: string];
-  /** 换绑：打开对账向导，选另一个账本即覆盖绑定 */
-  sync: [];
+  /** 对账：不带参 = 让调用方自己判断（只有一个绑定时直接进）；
+   *  带某个 link = 对这一个账户（多账户时避免"选了再选"） */
+  reconcile: [link?: McpProviderLink];
 }>();
 </script>
 
@@ -156,6 +167,12 @@ const emit = defineEmits<{
 
 .bindings__arrow {
   color: var(--text-tertiary-ink);
+}
+
+.bindings__actions {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
 }
 
 .bindings__resync {

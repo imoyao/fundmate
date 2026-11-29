@@ -97,6 +97,40 @@ const RecordRouteConfig = {
     // 面包屑会显示「资产管理 / 品类持仓 / 对账单导入」——语义错位。归到记账后
     // 面包屑变成「记账中心 / 对账单导入」，与实际动作一致。
     {
+      // 外部账户对账（#3328）：从连接卡片带参数进入，故不进菜单、也不进快速入口
+      // ——没有 provider/账户/账本参数时这页无从下手（页内有兜底提示）。
+      //
+      // 为什么不并入上面的「对账中心」：那边是七类待办的只读快照队列，每一类都由
+      // 后端定时算；这里是**按账户实时拉上游**（10~35 秒的异步任务）。塞进队列会
+      // 让「待办数」这个口径失真，节奏也对不上。
+      path: "/investment/mcp-reconcile",
+      name: "McpReconcile",
+      component: () =>
+        import("@/views/asset/investment/mcp-reconcile/index.vue"),
+      meta: {
+        title: "外部账户对账",
+        icon: "ep:link",
+        rank: 5,
+        showLink: false,
+        hideQuickEntry: true
+      }
+    },
+    {
+      // 外部账户导入（#3328）：对账页「去导入流水」的落点，同样带参数进入。
+      // 与 /inventory/investment/import 是两条独立的录入通道：那边吃文件与 AI 识别，
+      // 这边吃上游流水接口（预览行结构与提交接口都不同，见 #3328 卡面的调研结论）。
+      path: "/investment/mcp-import",
+      name: "McpImport",
+      component: () => import("@/views/asset/investment/mcp-import/index.vue"),
+      meta: {
+        title: "同步流水",
+        icon: "ep:download",
+        rank: 6,
+        showLink: false,
+        hideQuickEntry: true
+      }
+    },
+    {
       path: "/inventory/investment/import",
       name: "InvestmentImport",
       component: () => import("@/views/asset/investment/import/index.vue"),

@@ -16,7 +16,7 @@ const { startMcpSync, fetchMcpSyncTask } = vi.hoisted(() => ({
 
 vi.mock("@/api/mcp", () => ({ startMcpSync, fetchMcpSyncTask }));
 
-import { isMcpAuthError } from "../mcpServices";
+import { isMcpAuthError } from "@/views/mcp-connections/mcpServices";
 import { SyncTaskError, useMcpSyncTask } from "../useMcpSyncTask";
 
 const PAYLOAD = {
