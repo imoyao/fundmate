@@ -61,51 +61,30 @@
       :links="detailProvider ? linksOf(detailProvider) : []"
       :links-loading="detailProvider ? linksLoadingOf(detailProvider) : false"
       @verify="onVerify"
-      @sync="onSync"
+      @reconcile="onReconcile"
       @disconnect="disconnect"
       @unbind="onUnbind"
-    />
-
-    <!-- 数据对账向导（#3304/#3322）：选账户 → 与账本比对 → 差异清单（不写账本） -->
-    <SyncDialog
-      v-model:visible="syncVisible"
-      :provider="syncProvider"
-      @auth-error="onAuthError"
-      @reconciled="onSyncReconciled"
-      @flow-request="onFlowRequest"
-    />
-
-    <!-- 流水同步（#3326）：对账只给结论，真写库在这里（预览 → 勾选 → 导入） -->
-    <FlowSyncDialog
-      v-if="flowTarget"
-      v-model:visible="flowVisible"
-      :provider="flowTarget.provider"
-      :account="flowTarget.account"
-      :ledger-id="flowTarget.ledgerId"
-      @auth-error="onAuthError"
-      @imported="onFlowImported"
     />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import ProviderDetailDrawer from "./components/ProviderDetailDrawer.vue";
 import ServiceCard from "./components/ServiceCard.vue";
-import FlowSyncDialog from "./components/FlowSyncDialog.vue";
-import SyncDialog from "./components/SyncDialog.vue";
-import { serviceName } from "./mcpServices";
-import type { FlowTarget } from "./mcpFlowTypes";
 import { useMcpConnections } from "./useMcpConnections";
+import type { McpProviderLink } from "@/api/mcp";
+import { ElMessage } from "element-plus";
 
 defineOptions({ name: "McpConnections" });
 
 // hidden 路由不进侧边栏，页签只能靠组件自登记（同 /profile 的处理）
 const route = useRoute();
+const router = useRouter();
 const registerTag = () => {
   useMultiTagsStoreHook().handleTags("push", {
     path: route.path,
@@ -167,44 +146,32 @@ function onUnbind(provider: string, group: string, id: string): void {
   void unbindLink(provider, group, id);
 }
 
-/** 同步向导（#3304）：抽屉点「同步数据」打开弹窗 */
-const syncVisible = ref(false);
-const syncProvider = ref("");
-
-function onSync(provider: string): void {
-  syncProvider.value = provider;
-  syncVisible.value = true;
-}
-
-/** 数据调用收到 McpAuthError：卡片翻到「重新授权」，不必回列表刷新 */
-function onAuthError(provider: string): void {
-  setAuthExpired(provider, true);
-}
-
-/** 从对账结果跳去写库（#3326）：账户与账本原样带过去，不让用户重选 */
-const flowVisible = ref(false);
-const flowTarget = ref<(FlowTarget & { provider: string }) | null>(null);
-
-function onFlowRequest(target: FlowTarget): void {
-  flowTarget.value = { provider: syncProvider.value, ...target };
-  flowVisible.value = true;
-}
-
-function onFlowImported(count: number): void {
-  // 这次账本真的变了（与对账相反），提示必须说清「已写入」以及写了多少笔
-  notice.value = {
-    type: "success",
-    text: `已导入 ${count} 笔流水到账本，持仓与成本按流水重算`
-  };
-}
-
-function onSyncReconciled(provider: string): void {
-  // 对账只比对、不写账本（后端 wrote=false），本页没有数据要刷新；
-  // 提示必须说清「没写入」，否则用户会以为账本已经被更新（旧版就栽在这句话上）
-  notice.value = {
-    type: "success",
-    text: `${serviceName(provider)}对账完成，差异已列出（本次未写入账本）`
-  };
+/** 去对账（#3328）：不再开「选类型 → 选账户 → 选账本」三层弹窗，直接进对账页。
+ *
+ * 带 link 就只对这一个账户；不带 link 时，只有「恰好一个绑定」才敢直跳 ——
+ * 多绑定时猜错就是对错账户，所以退回抽屉让用户点具体那一条。 */
+function onReconcile(provider: string, link?: McpProviderLink): void {
+  const links = linksOf(provider);
+  const chosen = link ?? (links.length === 1 ? links[0] : null);
+  const ledgerId = chosen?.ledger_id ?? 0;
+  if (!chosen || !ledgerId) {
+    openDetail(provider);
+    ElMessage.info(
+      links.length
+        ? "这个服务有多个已绑定的账户，请在下方选中要对账的那一个"
+        : "这个服务还没有绑定账本：先完成一次绑定，再回来对账"
+    );
+    return;
+  }
+  void router.push({
+    path: "/investment/mcp-reconcile",
+    query: {
+      provider,
+      group: chosen.group,
+      account: chosen.upstream_account_id,
+      ledger: String(ledgerId)
+    }
+  });
 }
 
 onMounted(() => {

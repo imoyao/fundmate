@@ -1,0 +1,220 @@
+<!--
+  同步流水导入页（#3328）：从「对账页」带参数进来，三步走完。
+
+  ## 与 /inventory/investment/import 的区别
+
+  那条通道吃**文件**（上传 → 解析 → 预览 → 导入），预览行有编辑态、合并行、补价
+  草稿；这条吃**上游流水接口**，行是后端算好的（`McpFlowRow`，带 `import_hash` /
+  `is_duplicate` / `error`），提交走 `/flows/commit/`。两套行结构与提交通道都不同，
+  硬塞进同一个 wizard 只会让核心导入链路多一个分支，所以这里自建三步，但**共用
+  同一套步骤条与预览表形态**，视觉上仍是一个系统。
+
+  ## 为什么第一步不再问账户与账本
+
+  它们从对账页带过来了（`provider / group / account / ledger`）。用户在对账页刚
+  确认过「上游账户 → 哪个账本」，到这里再选一遍就是纯负担 —— 这正是本卡要消灭的。
+-->
+<template>
+  <div class="flow-page">
+    <header class="flow-head">
+      <div class="flow-head__text">
+        <h1 class="flow-head__title">同步流水</h1>
+        <p class="flow-head__sub">{{ subtitle }}</p>
+      </div>
+      <div class="flow-head__actions">
+        <el-button @click="backToReconcile">回到对账</el-button>
+      </div>
+    </header>
+
+    <ImportSteps :steps="steps" :current="step" class="flow-page__steps" />
+
+    <SoftBanner v-if="!target" variant="warning" icon="ep:warning">
+      这个地址缺少参数（连接 / 上游账户 / 落点账本），所以不知道该往哪个账本导。
+      <template #actions>
+        <el-button size="small" @click="backToConnections"
+          >回到连接页</el-button
+        >
+      </template>
+    </SoftBanner>
+
+    <template v-else>
+      <SoftBanner v-if="errorText" variant="danger" icon="ep:circle-close">
+        {{ errorText }}
+        <template #actions>
+          <el-button size="small" @click="backToConnections">
+            去重新授权
+          </el-button>
+        </template>
+      </SoftBanner>
+
+      <ScopeStep
+        v-if="step === 0"
+        :mode="mode"
+        :range="range"
+        :loading="loading"
+        @update:mode="setMode"
+        @update:range="setRange"
+        @load="load"
+      />
+
+      <PreviewStep
+        v-else-if="step === 1 && preview"
+        :counts="preview.counts"
+        :ledger-name="preview.ledger.name"
+        :page-rows="pageRows"
+        :checked="checked"
+        :page="page"
+        :page-count="pageCount"
+        :total="preview.rows.length"
+        :checked-count="checkedRows.length"
+        :committing="committing"
+        @toggle="toggleRow"
+        @toggle-page="togglePage"
+        @update:page="setPage"
+        @back="backToScope"
+        @commit="commit"
+      />
+
+      <ResultStep
+        v-else-if="step === 2 && result"
+        :result="result"
+        @restart="restart"
+        @back-to-reconcile="backToReconcile"
+        @open-ledger="openLedger"
+      />
+    </template>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import SoftBanner from "@/components/SoftBanner/index.vue";
+import ImportSteps from "@/views/asset/investment/import/components/ImportSteps.vue";
+import { parseReconcileEntry, entryToQuery } from "../mcpSyncEntry";
+import { defaultFlowRange } from "./flowRange";
+import { useFlowImport, type FlowMode } from "./composables/useFlowImport";
+import ScopeStep from "./components/ScopeStep.vue";
+import PreviewStep from "./components/PreviewStep.vue";
+import ResultStep from "./components/ResultStep.vue";
+
+defineOptions({ name: "McpImport" });
+
+const route = useRoute();
+const router = useRouter();
+
+const steps = [{ title: "选范围" }, { title: "预览勾选" }, { title: "结果" }];
+
+/** 入口参数：与对账页同一份解析（缺参返回 null，页面给兜底） */
+const entry = computed(() =>
+  parseReconcileEntry(route.query as Record<string, unknown>)
+);
+
+/** 空账本从对账页跳来时带 `state=empty`，首屏直接给「期初建仓」 */
+const target = computed(() => entry.value);
+const defaultMode = route.query.state === "empty" ? "opening" : "history";
+
+const {
+  step,
+  mode,
+  range,
+  loading,
+  committing,
+  preview,
+  checked,
+  page,
+  pageRows,
+  pageCount,
+  checkedRows,
+  result,
+  errorText,
+  load,
+  commit,
+  restart,
+  toggleRow,
+  togglePage
+} = useFlowImport(() => target.value, defaultMode);
+
+range.value = defaultFlowRange();
+
+// 用方法而不是模板内联赋值：解构出来的 ref 在模板里会被自动解包，
+// 但「给它赋值」是否回写到 ref 取决于编译器的 MAYBE_REF 处理，写方法最稳。
+function setMode(value: FlowMode): void {
+  mode.value = value;
+}
+
+function setRange(value: [string, string] | null): void {
+  range.value = value;
+}
+
+function setPage(value: number): void {
+  page.value = value;
+}
+
+const subtitle = computed(() => {
+  if (!entry.value) return "缺少入口参数";
+  const account = entry.value.accountName || entry.value.account.id;
+  return `上游账户「${account}」→ 账本 #${entry.value.ledgerId}`;
+});
+
+/** 回上一步：重选范围（预览数据保留，再拉一次会覆盖） */
+function backToScope(): void {
+  step.value = 0;
+}
+
+function backToConnections(): void {
+  void router.push("/settings/mcp-connections");
+}
+
+/** 回对账页：带同一组参数，落地即自动重跑对账 */
+function backToReconcile(): void {
+  if (!entry.value) {
+    backToConnections();
+    return;
+  }
+  void router.push({
+    path: "/investment/mcp-reconcile",
+    query: entryToQuery(entry.value)
+  });
+}
+
+function openLedger(): void {
+  if (!entry.value) return;
+  void router.push({
+    name: "LedgerDetail",
+    params: { id: String(entry.value.ledgerId) }
+  });
+}
+</script>
+
+<style scoped>
+.flow-page {
+  padding: var(--space-4) var(--space-5) var(--space-6);
+}
+
+.flow-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+
+.flow-head__title {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.flow-head__sub {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+}
+
+.flow-page__steps {
+  margin-bottom: var(--space-4);
+}
+</style>

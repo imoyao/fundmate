@@ -16,7 +16,7 @@ import {
   type McpReconcileResult,
   type McpSyncTask
 } from "@/api/mcp";
-import { AUTH_ERROR_RE } from "./mcpServices";
+import { AUTH_ERROR_RE } from "@/views/mcp-connections/mcpServices";
 
 /** 轮询间隔：上游 10~35s，1.2s 一次足够灵敏又不至于打满后端 */
 const POLL_INTERVAL_MS = 1200;

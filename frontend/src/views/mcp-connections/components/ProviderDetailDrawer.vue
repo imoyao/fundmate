@@ -93,7 +93,7 @@
           :loading="linksLoading"
           :pending="pending"
           @unbind="(group, id) => emit('unbind', service.provider, group, id)"
-          @sync="emit('sync', service.provider)"
+          @reconcile="link => emit('reconcile', service.provider, link)"
         />
 
         <div class="mcp-detail__buttons">
@@ -109,9 +109,9 @@
             type="primary"
             plain
             :disabled="pending"
-            @click="emit('sync', service.provider)"
+            @click="emit('reconcile', service.provider)"
           >
-            同步数据
+            去对账
           </el-button>
           <el-button
             v-if="hasConnection"
@@ -122,7 +122,7 @@
           </el-button>
         </div>
         <p v-if="!hasConnection" class="mcp-detail__empty">
-          在卡片上连接后即可验证与同步
+          在卡片上连接后即可验证与对账
         </p>
         <p class="mcp-detail__footnote">断开不会删除你在第三方服务里的账户。</p>
       </section>
@@ -157,7 +157,9 @@ const props = defineProps<{
 const emit = defineEmits<{
   "update:visible": [value: boolean];
   verify: [provider: string];
-  sync: [provider: string];
+  /** 去对账（#3328）：不带 link = 由页面判断（只有一个绑定时直接进）；
+   *  带 link = 直接对这一个账户，省掉「先选账户再选账本」两步 */
+  reconcile: [provider: string, link?: McpProviderLink];
   disconnect: [provider: string];
   unbind: [provider: string, group: string, upstreamAccountId: string];
 }>();
