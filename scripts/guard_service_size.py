@@ -543,6 +543,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # max_func 688→687 是真收敛（顶部算出的 inception 复用，少一次重复取数）。
     # 2026-11-28 S5g 工具目录：db_factory.py 1077→1078（+1：mcp_provider_tools
     # 登记到 user 域 —— 新表的必要接线，与 #875 periodic_review_reports 同款理由）。
+    # 2026-11-29 异步同步：db_factory.py 1080→1081（+1：mcp_sync_tasks 登记到 user 域，
+    # 同样是「新表登记」这一种必要接线，无业务逻辑；服务本体在 services/mcp/sync_task.py
+    # 新文件，走 NEW_FILE_LIMITS）。
     "backend/app/services/pnl_calendar.py": {'lines': 2325, 'max_func': 687, 'max_cc': 106},
     "backend/app/services/pnl_cleared_residual.py": {'lines': 113, 'max_func': 18, 'max_cc': 5},
     "backend/app/services/pnl_fees.py": {'lines': 97, 'max_func': 17, 'max_cc': 6},
@@ -711,7 +714,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # #3315：mcp_sync_audits.ledger_id 落点列（加列走 _add_columns_if_missing 通道）。
     "backend/app/core/migrations_mcp.py": {'lines': 39, 'max_func': 21, 'max_cc': 3},
     # #3315（1079→1080）：mcp_account_links 登记到 user 域（绑定表，含 user_id）。
-    "backend/app/core/db_factory.py": {'lines': 1080, 'max_func': 63, 'max_cc': 15},
+    "backend/app/core/db_factory.py": {'lines': 1081, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

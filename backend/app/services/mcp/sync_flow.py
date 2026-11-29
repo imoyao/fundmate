@@ -337,6 +337,39 @@ def _write_audit(
         logger.exception(f'同步审计落库失败 provider={provider} tool={tool}')
 
 
+def validate_sync_request(
+    provider: str,
+    user_id: int,
+    accounts: List[Dict[str, Any]],
+    ledger_id: int,
+) -> str:
+    """校验一次同步请求，返回要调的上游工具名（**不触上游、不写库**）。
+
+    异步化之后，它是「建任务之前」的唯一校验入口（``sync_task.dispatch``）：
+    账户没选 / 类型错位 / 账本越权都必须在这一步变成 422 立即返回，而不是让用户
+    建了任务、等一轮轮询才知道选错了。``run_sync`` 复用它（worker 里仍会再走一遍
+    ——任务落库到真正执行之间有窗口，不能把建任务时的校验当成事实）。
+    """
+    if not accounts:
+        raise SyncSelectionError('请先选择要同步的账户')
+    # 顺序有语义：先按组推导工具（混族 / 未知组在这里就被拒，理由更具体），
+    # 再判断「一次只能一个」——2 个跨族账户要报「不是同一类数据」，不是「只能一个」。
+    tool = tool_for_accounts(accounts)
+    capabilities = getattr(get_provider(provider), 'tool_capabilities', None) or {}
+    if tool not in capabilities:
+        raise SyncSelectionError('该服务没有这个同步工具')
+    if len(accounts) != 1:
+        raise SyncSelectionError('一次只能同步一个账户，请分开同步')
+
+    from app.services.mcp.account_link import BindError, ensure_bindable  # noqa: PLC0415 - 避免循环导入
+
+    try:
+        ensure_bindable(user_id, str(accounts[0].get('group') or ''), ledger_id)
+    except BindError as exc:
+        raise SyncSelectionError(str(exc)) from None
+    return tool
+
+
 # ── 主流程 ──
 def run_sync(
     provider: str,
@@ -361,16 +394,11 @@ def run_sync(
     """
     if not accounts:
         raise SyncSelectionError('请先选择要同步的账户')
-    tool = tool_for_accounts(accounts)
-    capabilities = getattr(get_provider(provider), 'tool_capabilities', None) or {}
-    if tool not in capabilities:
-        raise SyncSelectionError('该服务没有这个同步工具')
+    tool = validate_sync_request(provider, user_id, accounts, ledger_id)
 
     # 同步即绑定（#3315 阶段②）：一次一个账户，绑定唯一键幂等；批量绑另开卡。
     from app.services.mcp.account_link import BindError, bind  # noqa: PLC0415 - 避免循环导入
 
-    if len(accounts) != 1:
-        raise SyncSelectionError('一次只能同步一个账户，请分开同步')
     acc = accounts[0]
     try:
         bind(user_id, provider, str(acc.get('group')), str(acc.get('id')), ledger_id)
