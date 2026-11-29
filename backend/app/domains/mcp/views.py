@@ -19,10 +19,10 @@ from pydantic import BaseModel, Field, ValidationError
 from app.core.auth import get_family_id
 from app.core.validation import parse_body
 from app.domains.mcp.schemas import FlowCommitIn, FlowPreviewIn, OAuthBeginIn, StaticTokenIn, SyncIn
+from app.services.importer.mcp_flow import FlowPreviewError, commit_flows, preview_flows
 from app.services.mcp.account_link import list_links, unbind
 from app.services.mcp.connection_check import check_connection
 from app.services.mcp.errors import McpAuthError, McpError, McpUserTokenMissing
-from app.services.mcp.flow_import import FlowPreviewError, commit_flows, preview_flows
 from app.services.mcp.oauth import (
     begin,
     callback,

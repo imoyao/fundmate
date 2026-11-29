@@ -21,8 +21,8 @@ from cryptography.fernet import Fernet
 
 from app.domains.ledgers.models import Ledger
 from app.domains.transactions.models import Transaction
-from app.services.mcp import flow_import, sync_flow
-from app.services.mcp.flow_import import (
+from app.services.importer import mcp_flow
+from app.services.importer.mcp_flow import (
     MODE_HISTORY,
     MODE_OPENING,
     FlowPreviewError,
@@ -33,6 +33,7 @@ from app.services.mcp.flow_import import (
     opening_rows,
     preview_flows,
 )
+from app.services.mcp import sync_flow
 from app.services.mcp.user_credentials import save_static_token
 
 
@@ -335,7 +336,7 @@ def test_rows_in_other_ledger_do_not_count_as_duplicate(db):
 # ───────────────────────── 3. 落库闭环 ─────────────────────────
 def _commit(rows):
     """走生产入口 ``commit_flows``（含账本归属校验 + 落库后打来源标记）。"""
-    from app.services.mcp.flow_import import commit_flows
+    from app.services.importer.mcp_flow import commit_flows
 
     return commit_flows(rows, 1)
 
@@ -467,7 +468,7 @@ def fake_upstream(monkeypatch):
             name = payload['params']['name']
             args = payload['params']['arguments']
             calls.append({'tool': name, 'args': args})
-            if name == flow_import.MONEY_TOOL and box['pages']:
+            if name == mcp_flow.MONEY_TOOL and box['pages']:
                 return _fake_response(_call_result(box['pages'][int(args['page']) - 1]))
             resp = box['responses'].get(name)
             if resp is None:
@@ -491,7 +492,7 @@ def test_preview_follows_max_page_and_sends_blank_unused_keys(fake_upstream, tzz
     ]
     preview_flows('tzzb', 1, account=_STOCK_ACCOUNT, ledger_id=11, start='2026-01-01', end='2026-11-29')
 
-    pages = [c['args']['page'] for c in fake_upstream['calls'] if c['tool'] == flow_import.MONEY_TOOL]
+    pages = [c['args']['page'] for c in fake_upstream['calls'] if c['tool'] == mcp_flow.MONEY_TOOL]
     assert pages == ['1', '2']
     first = fake_upstream['calls'][0]['args']
     assert first['fundKey'] == '80381665'

@@ -1,6 +1,14 @@
 # -*- coding: utf-8 -*-
 """流水同步（#3326）：上游成交流水 → 导入预览行 → 用户勾选后复用导入落库。
 
+## 为什么在 ``services/importer/`` 而不是 ``services/mcp/``
+
+``guard_layer_direction.py`` 的 R7 把 ``app.services.mcp`` 钉成**共享件**：家族包与
+adapters 依赖它，它不得反过来认识任何一家业务适配器（否则接第二家 MCP 服务时必然
+分叉）。本模块要复用 ``BusinessType`` 映射、``commit_import_rows`` 与
+``KEEP_HASH_SUFFIX``，本质是**导入适配器** —— 把 MCP 取回来的数据变成导入行 ——
+所以归 importer 包：``importer → mcp`` 是合法边，反过来就踩 R7。
+
 ## 为什么单独一个模块，而不是塞进 ``sync_flow``
 
 ``sync_flow`` 的产物是**只读对账结论**（``wrote=False`` 是契约），它比对的是

@@ -525,7 +525,7 @@ def test_flow_preview_requires_connection(client, sync_ledger):
 
 def test_flow_preview_returns_rows_and_writes_nothing(client, tzzb_sync_key, sync_ledger, db, monkeypatch):
     from app.domains.transactions.models import Transaction
-    from app.services.mcp import flow_import
+    from app.services.importer import mcp_flow
 
     stock = {
         'page': 1,
@@ -544,7 +544,7 @@ def test_flow_preview_returns_rows_and_writes_nothing(client, tzzb_sync_key, syn
             }
         ],
     }
-    _stub_sync_upstream(monkeypatch, {flow_import.MONEY_TOOL: json.dumps(stock)})
+    _stub_sync_upstream(monkeypatch, {mcp_flow.MONEY_TOOL: json.dumps(stock)})
 
     resp = client.post(
         '/api/mcp/connections/tzzb/flows/preview/',
@@ -594,7 +594,7 @@ def test_flow_commit_writes_rows_and_is_idempotent(client, tzzb_sync_key, sync_l
     db.expire_all()
     txn = db.query(Transaction).filter(Transaction.ledger_id == sync_ledger).one()
     assert (txn.quantity, txn.price, txn.amount, txn.fee) == (35000000, 9600, 336000, 40)
-    assert txn.source == 'ths_stock'  # 复用同花顺导入来源（枚举冻结，见 flow_import 模块注释）
+    assert txn.source == 'ths_stock'  # 复用同花顺导入来源（枚举冻结，见 mcp_flow 模块注释）
 
     again = client.post('/api/mcp/connections/tzzb/flows/commit/', json={'rows': [row]})
     assert again.status_code == 200
