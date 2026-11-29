@@ -6,8 +6,10 @@ import {
   disconnectMcp,
   fetchMcpTools,
   listMcpConnections,
+  listMcpProviders,
   verifyMcpConnection,
   type McpConnection,
+  type McpProviderInfo,
   type McpToolInfo
 } from "@/api/mcp";
 import {
@@ -20,10 +22,26 @@ import {
   isExpired,
   isMcpAuthError,
   MCP_SERVICES,
-  serviceName
+  registerProviderCatalog,
+  serviceName,
+  type McpAuthType
 } from "./mcpServices";
 
 export type McpNotice = { type: "success" | "error"; text: string };
+
+/** 卡片 / 抽屉共用的服务视图：后端目录为主，静态登记只在接口失败时兜底 */
+export type McpServiceView = {
+  provider: string;
+  name: string;
+  description: string;
+  iconKey: string;
+  authTypes: McpAuthType[];
+  preferredAuthType: McpAuthType;
+  supportsSync: boolean;
+  capabilities: McpProviderInfo["capabilities"];
+  actions: McpProviderInfo["actions"];
+  connection: McpConnection | null;
+};
 
 /** 每张卡片的连接校验状态：null = 没验证过 */
 export type McpVerifyState = {
@@ -45,6 +63,8 @@ export function useMcpConnections() {
   const router = useRouter();
 
   const connections = ref<McpConnection[]>([]);
+  /** 应用市场目录（服务级）：失败时保留空值，由静态登记兜底展示 */
+  const providers = ref<McpProviderInfo[]>([]);
   const loading = ref(false);
   const pending = ref<string[]>([]);
   const notice = ref<McpNotice | null>(null);
@@ -82,28 +102,67 @@ export function useMcpConnections() {
     () => new Map(connections.value.map(item => [item.provider, item]))
   );
 
-  /** 服务清单（UI 侧登记）+ 该用户的实时连接状态 */
-  const services = computed(() =>
-    MCP_SERVICES.map(service => ({
-      ...service,
+  /** 服务清单 = 后端目录（主）+ 静态登记（兜底）+ 该用户的实时连接状态 */
+  const services = computed<McpServiceView[]>(() => {
+    if (providers.value.length) {
+      return providers.value.map(item => ({
+        provider: item.provider,
+        name: item.name,
+        description: item.description,
+        iconKey: item.icon_key,
+        authTypes: item.auth_types as McpAuthType[],
+        preferredAuthType: item.preferred_auth_type as McpAuthType,
+        supportsSync: item.supports_sync,
+        capabilities: item.capabilities,
+        actions: item.actions,
+        connection: byProvider.value.get(item.provider) ?? null
+      }));
+    }
+    return MCP_SERVICES.map(service => ({
+      provider: service.provider,
+      name: service.name,
+      description: service.description,
+      iconKey: service.provider,
+      authTypes: service.staticFallback
+        ? ["oauth2", "static_token"]
+        : [service.authType],
+      preferredAuthType: service.authType,
+      supportsSync: service.supportsSync === true,
+      capabilities: [],
+      actions: [],
       connection: byProvider.value.get(service.provider) ?? null
-    }))
-  );
+    }));
+  });
 
   function fail(text: string): void {
     notice.value = { type: "error", text };
   }
 
+  /** 目录读失败不阻断连接管理：静态登记兜底，卡片仍可连接 / 断开 */
+  async function loadProviders(): Promise<void> {
+    try {
+      const response = await listMcpProviders();
+      const rows = response.data ?? [];
+      providers.value = rows;
+      registerProviderCatalog(rows);
+    } catch {
+      // 保留上一次成功值；首次失败则空数组，由 MCP_SERVICES 兜底
+    }
+  }
+
   async function load(): Promise<void> {
     loading.value = true;
     try {
-      const response = await listMcpConnections();
+      const [response] = await Promise.all([
+        listMcpConnections(),
+        loadProviders()
+      ]);
       connections.value = response.data ?? [];
-      // 已连接的服务顺手拉一次目录（缓存读，不发上游请求）：页面刷新后
-      // 能力清单仍在，不必等用户再点一次「校验连接」
+      // 已连接的服务顺手拉一次工具目录（缓存读，不发上游请求）：
+      // status 位是 active（不是 connected），按旧值筛会导致刷新后清单空白
       void Promise.all(
         connections.value
-          .filter(item => item.status === "connected")
+          .filter(item => item.status === "active")
           .map(item => loadTools(item.provider))
       );
     } catch {
@@ -253,8 +312,10 @@ export function useMcpConnections() {
         status: "ok",
         text: `连接可用，上游提供 ${data.tool_count} 个工具：${names}${more}`
       });
-      // verify 顺手刷新目录（后端此刻刚对齐过库）：能力清单立刻可看
+      // verify 顺手刷新目录（后端此刻刚对齐过库）：
+      // 工具目录与动作定义表的 sampled 标记都要跟着更新
       await loadTools(provider);
+      await loadProviders();
     } catch (error) {
       const backendMessage =
         (
@@ -288,6 +349,7 @@ export function useMcpConnections() {
 
   return {
     services,
+    providers,
     loading,
     pending,
     notice,

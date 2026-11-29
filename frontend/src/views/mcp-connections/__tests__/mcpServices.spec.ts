@@ -15,6 +15,7 @@ import {
   isExpiringSoon,
   isMcpAuthError,
   MCP_SERVICES,
+  registerProviderCatalog,
   syncSupported,
   serviceName,
   toolCapLabel,
@@ -261,6 +262,22 @@ describe("connectButtonLabel（#3303 过期主按钮）", () => {
 
   it("API Key 型没有弹窗通道，过期态仍是「重新连接」", () => {
     expect(connectButtonLabel("problem", "static_token")).toBe("重新连接");
+  });
+});
+
+describe("registerProviderCatalog（后端目录覆盖静态登记）", () => {
+  it("目录加载后服务名与同步开关以目录为准", () => {
+    registerProviderCatalog([
+      { provider: "tzzb", name: "同花顺（目录）", supports_sync: false },
+      { provider: "qieman", name: "且慢（目录）", supports_sync: true }
+    ]);
+    expect(serviceName("tzzb")).toBe("同花顺（目录）");
+    expect(syncSupported("tzzb")).toBe(false);
+    expect(syncSupported("qieman")).toBe(true);
+  });
+
+  it("目录里没有的 provider 仍走兜底名", () => {
+    expect(serviceName("nope")).toBe("该服务");
   });
 });
 

@@ -714,7 +714,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # #3315：mcp_sync_audits.ledger_id 落点列（加列走 _add_columns_if_missing 通道）。
     "backend/app/core/migrations_mcp.py": {'lines': 39, 'max_func': 21, 'max_cc': 3},
     # #3315（1079→1080）：mcp_account_links 登记到 user 域（绑定表，含 user_id）。
-    "backend/app/core/db_factory.py": {'lines': 1081, 'max_func': 63, 'max_cc': 15},
+    # 2026-11-29 MCP 应用市场：1081→1083（+2：`ruff format` 把三张 MCP 表的单行登记
+    # 展开为三行；纯格式，max_func/max_cc 不变，无业务逻辑增长）。
+    "backend/app/core/db_factory.py": {'lines': 1083, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

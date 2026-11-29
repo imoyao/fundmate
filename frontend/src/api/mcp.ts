@@ -29,6 +29,41 @@ export function listMcpConnections() {
   );
 }
 
+/** 应用市场目录：服务级元数据（能力胶囊 + 动作清单），不含任何用户凭据 */
+export type McpProviderCapability = { group: string; count: number };
+
+export type McpProviderAction = {
+  provider: string;
+  action_key: string;
+  name: string;
+  summary: string;
+  capability_group: string;
+  capability_tag: string | null;
+  tool_name: string | null;
+  auth_types: string[];
+  /** tools/list 是否已采样到该工具；产品定义 ≠ 上游事实 */
+  sampled: boolean;
+};
+
+export type McpProviderInfo = {
+  provider: string;
+  name: string;
+  description: string;
+  icon_key: string;
+  auth_types: string[];
+  preferred_auth_type: string;
+  supports_sync: boolean;
+  capabilities: McpProviderCapability[];
+  actions: McpProviderAction[];
+};
+
+export function listMcpProviders() {
+  return http.request<McpEnvelope<McpProviderInfo[]>>(
+    "get",
+    "/api/mcp/providers/"
+  );
+}
+
 /** 保存用户自带 API Key（静态凭据型） */
 export function connectMcpStaticToken(data: {
   provider: string;
