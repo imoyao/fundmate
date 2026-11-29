@@ -126,59 +126,13 @@
     </template>
 
     <template v-else-if="result">
-      <el-alert
-        v-if="result.confidence === 'high'"
-        type="success"
-        :title="healthyText"
-        :closable="false"
-        show-icon
+      <SyncResultPanel
+        :result="result"
+        :syncing="syncing"
+        @retry="backToSelect"
+        @force="forceImport"
+        @done="close"
       />
-      <el-alert
-        v-else
-        type="warning"
-        title="检测到数据与所选账户可能不匹配，默认不导入"
-        :closable="false"
-        show-icon
-      />
-
-      <ul v-if="result.reasons.length" class="sync-reasons">
-        <li v-for="reason in result.reasons" :key="reason">{{ reason }}</li>
-      </ul>
-
-      <div v-if="result.items.length" class="sync-preview">
-        <div class="sync-preview__head">
-          <span>数据预览（前 {{ result.items.length }} 笔）</span>
-          <span v-if="totalAssetText">{{ totalAssetText }}</span>
-        </div>
-        <ul class="sync-preview__list">
-          <li
-            v-for="(item, index) in result.items"
-            :key="`${item.code ?? 'unknown'}-${index}`"
-          >
-            <span class="sync-preview__name">
-              {{ item.name || item.code || "（未识别条目）" }}
-            </span>
-            <span v-if="item.marketValue" class="sync-preview__value">
-              ¥{{ item.marketValue }}
-            </span>
-          </li>
-        </ul>
-      </div>
-
-      <div class="sync-footer">
-        <el-button @click="backToSelect">换账户重试</el-button>
-        <el-button
-          v-if="result.confidence === 'low' && !result.imported"
-          type="warning"
-          :loading="syncing"
-          @click="forceImport"
-        >
-          仍要导入
-        </el-button>
-        <el-button v-if="result.imported" type="primary" @click="close">
-          完成
-        </el-button>
-      </div>
     </template>
   </el-dialog>
 </template>
@@ -187,6 +141,7 @@
 import { computed, ref, watch } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { getLedgers } from "@/api/ledger";
+import SyncResultPanel from "./SyncResultPanel.vue";
 import {
   fetchMcpAccounts,
   syncMcpData,
@@ -238,18 +193,6 @@ const selectedAccountData = computed<McpAccountEntry | null>(() => {
 const boundLedgerId = computed(
   () => selectedAccountData.value?.link?.ledger_id ?? null
 );
-
-const totalAssetText = computed(() => {
-  const value = result.value?.summary?.totalAsset;
-  if (typeof value !== "number" || !Number.isFinite(value)) return "";
-  return `总资产 ¥${value.toLocaleString("zh-CN", { minimumFractionDigits: 2 })}`;
-});
-
-const healthyText = computed(() => {
-  const summary = result.value?.summary;
-  if (!summary) return "校验通过";
-  return `校验通过：${summary.count} 笔数据，与本地持仓重合 ${summary.overlap} 笔`;
-});
 
 /** 每次打开都重新拉账户清单：上游账户可能刚同步过，缓存不新鲜 */
 watch(
@@ -432,13 +375,8 @@ function errorMessage(error: unknown, fallback: string): string {
   margin-right: 0;
 }
 
+.sync-account__synced,
 .sync-type__count {
-  margin-left: var(--space-2);
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
-}
-
-.sync-account__synced {
   margin-left: var(--space-2);
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
@@ -452,48 +390,6 @@ function errorMessage(error: unknown, fallback: string): string {
 
 .sync-account__unbind {
   margin-left: var(--space-2);
-}
-
-.sync-reasons {
-  padding-left: var(--space-5);
-  margin: var(--space-3) 0 0;
-  font-size: var(--text-label);
-  color: var(--text-secondary);
-}
-
-.sync-preview {
-  margin-top: var(--space-3);
-  overflow: hidden;
-  background-color: var(--bg-subtle);
-  border-radius: 10px;
-}
-
-.sync-preview__head {
-  display: flex;
-  justify-content: space-between;
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--text-label);
-  color: var(--text-secondary);
-}
-
-.sync-preview__list {
-  max-height: 220px;
-  padding: 0 var(--space-3) var(--space-2);
-  margin: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.sync-preview__list li {
-  display: flex;
-  justify-content: space-between;
-  padding: var(--space-1) 0;
-  font-size: var(--text-label);
-  color: var(--text-primary);
-}
-
-.sync-preview__value {
-  color: var(--text-secondary);
 }
 
 .sync-footer {
