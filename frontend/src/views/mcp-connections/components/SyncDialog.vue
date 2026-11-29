@@ -167,8 +167,15 @@ const ledgers = ref<{ id: number; name: string }[]>([]);
 const ledgersLoading = ref(false);
 const selectedLedger = ref<number>(0);
 const result = ref<McpReconcileResult | null>(null);
-/** 异步同步：建任务 + 轮询（关窗即停；任务在后端继续跑） */
-const { run: runSyncTask, stop: stopSyncTask } = useMcpSyncTask(props.provider);
+/** 异步同步：建任务 + 轮询（关窗即停；任务在后端继续跑）
+ *
+ * 传**取值函数**而不是 `props.provider`：本组件常驻挂载（显隐由 v-model 控制），
+ * setup 时 provider 还是空串，抄下来就永远是空串 —— 请求会打到
+ * `/api/mcp/connections//sync/`，后端回 405。
+ */
+const { run: runSyncTask, stop: stopSyncTask } = useMcpSyncTask(
+  () => props.provider
+);
 
 /** 所选类型的组数据（含该组账户列表） */
 const selectedGroupData = computed(() =>
