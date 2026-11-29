@@ -1,16 +1,17 @@
 <!--
-  数据连接页（MCP 连接管理）：两种连接方式共用一个入口。
+  数据连接页（MCP 连接管理）：应用市场式两层信息。
 
   路由 `/settings/mcp-connections` 是 OAuth 回调成功后的固定回跳地址（后端
   `_success_redirect` 默认值），所以这个路径不能改；页面从 query 读一次性成功提示。
 
   与 /profile 同族：hidden 路由不进侧边栏，从导航栏头像菜单进入；页签由组件自登记。
+  卡片只展示能力 + 连接入口；动作清单 / 验证 / 同步 / 断开在详情抽屉里。
 -->
 <template>
   <div class="mcp-page">
     <PageHeaderBar
       title="数据连接"
-      subtitle="连接第三方投资服务后，可在这里验证连接并查看它能提供的数据能力。"
+      subtitle="连接第三方投资服务，查看它能提供的数据能力。"
     />
 
     <div class="mcp-shell">
@@ -34,17 +35,13 @@
             v-for="item in services"
             :key="item.provider"
             :service="item"
-            :connection="item.connection"
             :pending="pending.includes(item.provider)"
             :verify="verifyState(item.provider)"
-            :tools="toolsOf(item.provider)"
             :now-ms="nowMs"
             :auth-expired="isAuthExpired(item.provider)"
+            @open-detail="openDetail"
             @connect-oauth="connectOAuth"
             @connect-static="onConnectStatic"
-            @disconnect="disconnect"
-            @verify="onVerify"
-            @sync="onSync"
           />
         </div>
       </section>
@@ -53,6 +50,18 @@
         凭据按用户隔离、加密保存；可以在任何时候断开。断开不会删除你在第三方服务里的账户。
       </p>
     </div>
+
+    <ProviderDetailDrawer
+      v-model:visible="detailVisible"
+      :service="detailService"
+      :pending="detailProvider ? pending.includes(detailProvider) : false"
+      :verify="detailProvider ? verifyState(detailProvider) : null"
+      :now-ms="nowMs"
+      :auth-expired="detailProvider ? isAuthExpired(detailProvider) : false"
+      @verify="onVerify"
+      @sync="onSync"
+      @disconnect="disconnect"
+    />
 
     <!-- 数据同步向导（#3304）：选账户 → 置信度判定 → 用户决定 -->
     <SyncDialog
@@ -65,11 +74,12 @@
 </template>
 
 <script setup lang="ts">
-import { onActivated, onMounted, ref } from "vue";
+import { computed, onActivated, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
+import ProviderDetailDrawer from "./components/ProviderDetailDrawer.vue";
 import ServiceCard from "./components/ServiceCard.vue";
 import SyncDialog from "./components/SyncDialog.vue";
 import { serviceName } from "./mcpServices";
@@ -103,7 +113,6 @@ const {
   disconnect,
   verify,
   verifyState,
-  toolsOf,
   isAuthExpired,
   setAuthExpired,
   clearNotice
@@ -117,7 +126,20 @@ function onVerify(provider: string): void {
   void verify(provider);
 }
 
-/** 同步向导（#3304）：卡片点「同步数据」打开弹窗 */
+/** 详情抽屉：卡片和抽屉共用同一份 services，状态不会各算各的 */
+const detailVisible = ref(false);
+const detailProvider = ref("");
+const detailService = computed(
+  () =>
+    services.value.find(item => item.provider === detailProvider.value) ?? null
+);
+
+function openDetail(provider: string): void {
+  detailProvider.value = provider;
+  detailVisible.value = true;
+}
+
+/** 同步向导（#3304）：抽屉点「同步数据」打开弹窗 */
 const syncVisible = ref(false);
 const syncProvider = ref("");
 

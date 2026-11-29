@@ -29,6 +29,43 @@ type Connection = {
   key_version: number;
 };
 
+type Provider = {
+  provider: string;
+  name: string;
+  description: string;
+  icon_key: string;
+  auth_types: string[];
+  preferred_auth_type: string;
+  supports_sync: boolean;
+  capabilities: { group: string; count: number }[];
+  actions: unknown[];
+};
+
+const PROVIDERS: Provider[] = [
+  {
+    provider: "tzzb",
+    name: "同花顺投资账本",
+    description: "账户、持仓、盈亏与资金流水（只读）",
+    icon_key: "tzzb",
+    auth_types: ["oauth2"],
+    preferred_auth_type: "oauth2",
+    supports_sync: true,
+    capabilities: [{ group: "账户与持仓", count: 4 }],
+    actions: []
+  },
+  {
+    provider: "qieman",
+    name: "且慢",
+    description: "市场温度与投顾组合数据",
+    icon_key: "qieman",
+    auth_types: ["oauth2", "static_token"],
+    preferred_auth_type: "oauth2",
+    supports_sync: false,
+    capabilities: [{ group: "行情辅助", count: 1 }],
+    actions: []
+  }
+];
+
 type StubOptions = {
   connections?: Connection[];
   /** OAuth begin 返回的授权地址；默认回跳本页并带成功 query */
@@ -57,6 +94,14 @@ async function stubMcpApi(
     route =>
       route.fulfill({
         json: { data: options.connections ?? [], message: "ok" }
+      })
+  );
+
+  await page.route(
+    url => new URL(url).pathname === "/api/mcp/providers/",
+    route =>
+      route.fulfill({
+        json: { data: PROVIDERS, message: "ok" }
       })
   );
 
@@ -146,8 +191,9 @@ test.describe("数据连接页", () => {
 
     await page.goto("/#/settings/mcp-connections");
     const card = page.locator('[data-provider="qieman"]');
+    // 且慢双认证：主按钮走 OAuth，API Key 是卡片上的显式次入口
     await expect(card.getByRole("button", { name: "连接" })).toBeVisible();
-    await card.getByRole("button", { name: "连接" }).click();
+    await card.getByRole("button", { name: "改用 API Key" }).click();
 
     const input = card.locator('input[type="password"]');
     await input.fill("sk-e2e-secret");
@@ -162,7 +208,7 @@ test.describe("数据连接页", () => {
     await expect(input).toHaveCount(0);
   });
 
-  test("OAuth 型：调 begin 端点并跳到后端返回的授权地址", async ({
+  test("OAuth 型：调 begin 端点并在弹窗打开后端返回的授权地址", async ({
     context,
     page
   }) => {
@@ -174,13 +220,20 @@ test.describe("数据连接页", () => {
 
     await page.goto("/#/settings/mcp-connections");
     const card = page.locator('[data-provider="tzzb"]');
-    await expect(card.getByRole("button", { name: "连接" })).toBeVisible();
+    await expect(card.getByRole("button", { name: "连接" })).toBeVisible({
+      timeout: 30_000
+    });
+    // 静默续期走弹窗（oauthPopup.ts）：主窗口不跳走，授权地址落在弹窗里
+    const popupPromise = page.waitForEvent("popup");
     await card.getByRole("button", { name: "连接" }).click();
+    const popup = await popupPromise;
 
     await expect.poll(() => calls.beginCalls.length).toBe(1);
     expect(calls.beginCalls[0]).toEqual({ provider: "tzzb" });
-    await expect(page).toHaveURL(/mcp_connected=1/);
+    await expect(popup).toHaveURL(/mcp_connected=1/);
+    // 先等落地页 postMessage 回到主窗口，再关弹窗
     await expect(page.getByText("同花顺投资账本已授权连接")).toBeVisible();
+    await popup.close();
   });
 
   test("已连接的服务显示断开按钮，点击调 DELETE 端点", async ({
@@ -206,7 +259,12 @@ test.describe("数据连接页", () => {
     await page.goto("/#/settings/mcp-connections");
     const card = page.locator('[data-provider="qieman"]');
     await expect(card.locator('[data-state="connected"]')).toBeVisible();
-    await card.getByRole("button", { name: "断开连接" }).click();
+    // 连接后的动作收进抽屉：卡片只留「查看详情」
+    await card.getByRole("button", { name: "查看详情" }).click();
+    const drawer = page.locator(".el-drawer").filter({ hasText: "动作清单" });
+    // 抽屉默认停在「动作清单」；连接动作在「连接信息」页签
+    await drawer.getByRole("tab", { name: "连接信息" }).click();
+    await drawer.getByRole("button", { name: "断开连接" }).click();
 
     await expect.poll(() => calls.deletePaths.length).toBe(1);
     expect(calls.deletePaths[0]).toBe("/api/mcp/connections/qieman/");
@@ -250,7 +308,14 @@ test.describe("数据连接页", () => {
       card.locator(".mcp-card__hint").getByText(/授权已于/)
     ).toBeVisible();
     await expect(card.getByRole("button", { name: "重新授权" })).toBeVisible();
-    await expect(card.getByRole("button", { name: "断开连接" })).toBeVisible();
+    // 断开入口已移入详情抽屉；卡片只保留连接入口
+    await card.getByRole("button", { name: "动作详情" }).click();
+    const drawer = page.locator(".el-drawer").filter({ hasText: "动作清单" });
+    await drawer.getByRole("tab", { name: "连接信息" }).click();
+    await expect(
+      drawer.getByRole("button", { name: "断开连接" })
+    ).toBeVisible();
+    await drawer.locator(".el-drawer__close-btn").click();
 
     const urlBefore = page.url();
     await card.getByRole("button", { name: "重新授权" }).click();
@@ -267,7 +332,17 @@ test.describe("数据连接页", () => {
     ).toHaveCount(0);
     await expect(page.getByText("同花顺投资账本授权已静默恢复")).toBeVisible();
     expect(page.url()).toBe(urlBefore);
-    await expect(card.getByRole("button", { name: "断开连接" })).toBeVisible();
+    await card.getByRole("button", { name: "查看详情" }).click();
+    await page
+      .locator(".el-drawer")
+      .getByRole("tab", { name: "连接信息" })
+      .click();
+    await expect(
+      page
+        .locator(".el-drawer")
+        .filter({ hasText: "动作清单" })
+        .getByRole("button", { name: "断开连接" })
+    ).toBeVisible();
   });
 
   // #3303：临期（60 秒内）在「已连接」卡片上就给续期入口，不等翻成过期态

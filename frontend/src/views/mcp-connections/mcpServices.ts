@@ -56,16 +56,39 @@ export const MCP_SERVICES: readonly McpService[] = [
   }
 ];
 
-/** provider → 中文名；未登记的返回「该服务」兜底（不猜具体名） */
+/**
+ * 后端目录加载后覆盖展示名 / 同步开关；接口失败时仍用上面的静态登记兜底，
+ * 保证 OAuth 回调提示与同步入口不会因为一次目录读失败就失语。
+ * 目录是唯一权威来源：这里只存索引，不复制描述与动作。
+ */
+let catalogNames: Record<string, string> = {};
+let catalogSyncProviders = new Set<string>();
+let catalogLoaded = false;
+
+export function registerProviderCatalog(
+  providers: { provider: string; name: string; supports_sync: boolean }[]
+): void {
+  catalogNames = Object.fromEntries(
+    providers.map(item => [item.provider, item.name])
+  );
+  catalogSyncProviders = new Set(
+    providers.filter(item => item.supports_sync).map(item => item.provider)
+  );
+  catalogLoaded = true;
+}
+
+/** provider → 中文名；目录加载后以目录为准，未加载成功才用静态登记兜底 */
 export function serviceName(provider: string): string {
+  if (catalogLoaded) return catalogNames[provider] ?? "该服务";
   return (
     MCP_SERVICES.find(service => service.provider === provider)?.name ??
     "该服务"
   );
 }
 
-/** 该服务是否已接入数据同步流（#3304）：只有登记了的才出「同步数据」入口 */
+/** 该服务是否已接入数据同步流（#3304）：目录加载后目录是唯一判据 */
 export function syncSupported(provider: string): boolean {
+  if (catalogLoaded) return catalogSyncProviders.has(provider);
   return (
     MCP_SERVICES.find(service => service.provider === provider)
       ?.supportsSync === true

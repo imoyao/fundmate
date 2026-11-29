@@ -1,32 +1,42 @@
 <!--
-  单个 MCP 服务的连接卡片（展示件）：状态与操作全部由父层持有，本组件只发事件。
+  应用市场卡片：只回答「这是什么 / 能干什么 / 连没连」。
 
-  两条连接方式的差异只在这里出现一次：OAuth 点「连接」直接发事件由父层跳浏览器；
-  API Key 先展开输入框、保存后清空（不回显、不落 localStorage），再交给父层入库。
-  展开输入框期间隐藏「连接」主按钮 —— 保存 / 取消就是这一步的全部动作，
-  两个主按钮同屏会让「下一步是哪个」无法判断（实测截图反馈）。
+  连接入口留在卡片（owner 拍板）：主按钮走服务声明的默认认证方式，双认证服务
+  才多一个显式切换入口；API Key 输入框就地展开，不回显、不落 localStorage。
+  验证 / 同步 / 断开这些连接后的动作全部在详情抽屉，卡片不再堆工具墙。
 -->
 <template>
   <article class="mcp-card" :data-provider="service.provider">
     <div class="mcp-card__head">
-      <div class="mcp-card__titles">
-        <h3 class="mcp-card__name">{{ service.name }}</h3>
-        <span class="mcp-card__auth">{{ service.authLabel }}</span>
+      <div class="mcp-card__brand">
+        <span class="mcp-card__icon" aria-hidden="true">{{
+          brandInitial
+        }}</span>
+        <div class="mcp-card__titles">
+          <h3 class="mcp-card__name">{{ service.name }}</h3>
+          <p class="mcp-card__desc">{{ service.description }}</p>
+        </div>
       </div>
-      <span
-        class="mcp-card__badge"
-        :class="`mcp-card__badge--${state.tone}`"
-        :data-state="state.tone"
-      >
-        {{ state.label }}
-      </span>
+      <ConnectionBadge :label="state.label" :tone="state.tone" />
     </div>
 
-    <p class="mcp-card__desc">{{ service.description }}</p>
+    <ul v-if="visibleCaps.length" class="mcp-card__caps">
+      <li v-for="cap in visibleCaps" :key="cap.group" class="mcp-card__cap">
+        {{ cap.group }}
+        <span class="mcp-card__cap-count">{{ cap.count }}</span>
+      </li>
+      <li v-if="hiddenCapCount" class="mcp-card__cap mcp-card__cap--more">
+        +{{ hiddenCapCount }}
+      </li>
+    </ul>
+    <p v-else class="mcp-card__empty">连接后可查看可用能力</p>
+
     <p
       v-if="expiry"
       class="mcp-card__hint"
-      :class="{ 'mcp-card__hint--warn': expiringSoon }"
+      :class="{
+        'mcp-card__hint--warn': expiringSoon || state.tone === 'problem'
+      }"
     >
       {{ expiry }}
     </p>
@@ -45,30 +55,9 @@
       @cancel="showKeyInput = false"
     />
 
-    <div
-      v-if="state.tone === 'connected' || !showKeyInput"
-      class="mcp-card__actions"
-    >
+    <div v-else class="mcp-card__actions">
       <template v-if="state.tone === 'connected'">
-        <!-- 数据同步入口（#3304）：只在已接入同步流的服务上出现 -->
-        <el-button
-          v-if="syncAvailable"
-          type="primary"
-          plain
-          :disabled="pending"
-          @click="emit('sync', service.provider)"
-        >
-          同步数据
-        </el-button>
-        <el-button
-          :loading="verifyLoading"
-          :disabled="pending"
-          @click="emit('verify', service.provider)"
-        >
-          {{ verifyLabel }}
-        </el-button>
-        <!-- 即将过期（60 秒内）：预警阶段就给一键续期，不等翻成过期态；
-             与过期态的「重新授权」同一动作（connectOAuth 弹窗静默续期） -->
+        <!-- #3303：临期预警阶段就给续期，不等翻成过期态再处置 -->
         <el-button
           v-if="expiringSoon"
           type="primary"
@@ -79,32 +68,33 @@
           立即续期
         </el-button>
         <el-button
-          :loading="pending"
-          @click="emit('disconnect', service.provider)"
+          type="primary"
+          plain
+          @click="emit('open-detail', service.provider)"
         >
-          断开连接
+          查看详情
         </el-button>
       </template>
-      <el-button v-else type="primary" :loading="pending" @click="onConnect">
-        {{ connectLabel }}
-      </el-button>
-      <!-- 双通道服务（且慢）：OAuth 为主，API Key 作显式次入口，不与主按钮并列抢焦点 -->
-      <el-button
-        v-if="service.staticFallback && !showKeyInput"
-        :disabled="pending"
-        @click="showKeyInput = true"
+      <template v-else>
+        <el-button type="primary" :loading="pending" @click="onPrimaryConnect">
+          {{ connectLabel }}
+        </el-button>
+        <el-button
+          v-if="canSwitchAuth"
+          :disabled="pending"
+          @click="onSwitchAuth"
+        >
+          {{ switchAuthLabel }}
+        </el-button>
+      </template>
+      <button
+        v-if="state.tone !== 'connected'"
+        type="button"
+        class="mcp-card__detail"
+        @click="emit('open-detail', service.provider)"
       >
-        改用 API Key
-      </el-button>
-      <!-- 曾连接过（现过期/异常）时保留断开入口：#3296 的语义——过期恰恰是
-           最需要断开的时刻，换连接方式必须先断开，不能只给「重新连接」一条路 -->
-      <el-button
-        v-if="state.tone === 'problem' && connection"
-        :loading="pending"
-        @click="emit('disconnect', service.provider)"
-      >
-        断开连接
-      </el-button>
+        动作详情
+      </button>
     </div>
 
     <p
@@ -114,85 +104,91 @@
     >
       {{ verify.text || "正在验证连接…" }}
     </p>
-
-    <!-- 数据清单（S5g）：上游可查的数据 + Fund Mate 能力标注（子组件持有折叠态） -->
-    <ToolList v-if="tools.length" :provider="service.provider" :tools="tools" />
-
-    <p class="mcp-card__tip">{{ service.connectHint }}</p>
   </article>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type { McpConnection, McpToolInfo } from "@/api/mcp";
-import ApiKeyField from "./ApiKeyField.vue";
-import ToolList from "./ToolList.vue";
+import type { McpVerifyState, McpServiceView } from "../useMcpConnections";
 import {
   connectButtonLabel,
   connectionState,
   expiryHint,
-  isExpiringSoon,
-  type McpService,
-  syncSupported,
-  verifyButtonLabel
+  isExpiringSoon
 } from "../mcpServices";
-import type { McpVerifyState } from "../useMcpConnections";
+import ApiKeyField from "./ApiKeyField.vue";
+import ConnectionBadge from "./ConnectionBadge.vue";
 
 defineOptions({ name: "McpServiceCard" });
 
 const props = defineProps<{
-  service: McpService;
-  connection: McpConnection | null;
+  service: McpServiceView;
   pending: boolean;
   verify: McpVerifyState | null;
-  tools: McpToolInfo[];
-  /** 页面心跳钟（毫秒）：过期/临期判定跟着它走，token 到点徽章自动翻面 */
+  /** 页面心跳钟：临期 / 过期徽章到点自动翻面 */
   nowMs: number;
-  /** verify / 同步调用收到授权错误：expires_at 未到点也要翻成 problem 态 */
   authExpired: boolean;
 }>();
 
 const emit = defineEmits<{
+  "open-detail": [provider: string];
   "connect-oauth": [provider: string];
   "connect-static": [payload: { provider: string; apiKey: string }];
-  disconnect: [provider: string];
-  verify: [provider: string];
-  sync: [provider: string];
 }>();
 
 const showKeyInput = ref(false);
-const tools = computed(() => props.tools);
-/** 已接入同步流的服务（tzzb）连接后出「同步数据」入口 */
-const syncAvailable = computed(() => syncSupported(props.service.provider));
 
 const state = computed(() =>
   connectionState(
-    props.connection?.status,
-    props.connection?.expires_at,
+    props.service.connection?.status,
+    props.service.connection?.expires_at,
     props.nowMs,
     props.authExpired
   )
 );
 const expiry = computed(() =>
-  expiryHint(props.connection?.expires_at, props.nowMs, props.authExpired)
-);
-const connectLabel = computed(() =>
-  connectButtonLabel(state.value.tone, props.service.authType)
+  expiryHint(
+    props.service.connection?.expires_at,
+    props.nowMs,
+    props.authExpired
+  )
 );
 const expiringSoon = computed(
   () =>
     state.value.tone === "connected" &&
-    isExpiringSoon(props.connection?.expires_at, props.nowMs)
+    isExpiringSoon(props.service.connection?.expires_at, props.nowMs)
 );
-const verifyLoading = computed(() => props.verify?.status === "loading");
-const verifyLabel = computed(() => verifyButtonLabel(props.verify));
+const connectLabel = computed(() =>
+  connectButtonLabel(state.value.tone, props.service.preferredAuthType)
+);
+const visibleCaps = computed(() => props.service.capabilities.slice(0, 3));
+const hiddenCapCount = computed(() =>
+  Math.max(0, props.service.capabilities.length - visibleCaps.value.length)
+);
+const canSwitchAuth = computed(() => props.service.authTypes.length > 1);
+const switchAuthLabel = computed(() =>
+  props.service.preferredAuthType === "oauth2"
+    ? "改用 API Key"
+    : "改用浏览器授权"
+);
+const brandInitial = computed(() =>
+  props.service.name.replace(/[（(].*$/, "").slice(0, 1)
+);
 
-function onConnect(): void {
-  if (props.service.authType === "oauth2") {
+function onPrimaryConnect(): void {
+  if (props.service.preferredAuthType === "oauth2") {
     emit("connect-oauth", props.service.provider);
     return;
   }
   showKeyInput.value = true;
+}
+
+function onSwitchAuth(): void {
+  if (props.service.preferredAuthType === "oauth2") {
+    showKeyInput.value = true;
+    return;
+  }
+  emit("connect-oauth", props.service.provider);
 }
 
 function onSaveKey(key: string): void {
@@ -209,7 +205,7 @@ function onSaveKey(key: string): void {
   padding: var(--space-standard);
   background-color: var(--bg-card);
   border: 1px solid var(--border-light);
-  border-radius: 16px;
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-raised);
 }
 
@@ -220,11 +216,28 @@ function onSaveKey(key: string): void {
   justify-content: space-between;
 }
 
-.mcp-card__titles {
+.mcp-card__brand {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
+  gap: var(--space-3);
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.mcp-card__icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  font-size: var(--text-num-strong);
+  font-weight: 600;
+  color: var(--brand-700);
+  background-color: var(--bg-soft);
+  border-radius: var(--radius-md);
+}
+
+.mcp-card__titles {
+  min-width: 0;
 }
 
 .mcp-card__name {
@@ -234,53 +247,40 @@ function onSaveKey(key: string): void {
   color: var(--text-primary);
 }
 
-.mcp-card__auth {
-  padding: 2px 8px;
-  font-size: var(--text-label);
-  color: var(--text-secondary);
-  background-color: var(--bg-subtle);
-  border-radius: 10px;
-}
-
-.mcp-card__badge {
-  flex-shrink: 0;
-  padding: 2px 10px;
-  font-size: var(--text-label);
-  border-radius: 10px;
-}
-
-.mcp-card__badge--connected {
-  color: var(--el-color-success);
-  background-color: color-mix(
-    in srgb,
-    var(--el-color-success) 10%,
-    transparent
-  );
-  border: 1px solid var(--el-color-success);
-}
-
-.mcp-card__badge--problem {
-  color: var(--el-color-warning);
-  background-color: color-mix(
-    in srgb,
-    var(--el-color-warning) 10%,
-    transparent
-  );
-  border: 1px solid var(--el-color-warning);
-}
-
-.mcp-card__badge--idle {
-  color: var(--text-tertiary-ink);
-  background-color: var(--bg-subtle);
-  border: 1px solid var(--border-light);
-}
-
 .mcp-card__desc {
-  margin: 0;
-  font-size: var(--text-body);
+  margin: 4px 0 0;
+  font-size: var(--text-label);
   color: var(--text-secondary);
 }
 
+.mcp-card__caps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.mcp-card__cap {
+  padding: 3px 10px;
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+  background-color: var(--bg-subtle);
+  border-radius: 10px;
+}
+
+.mcp-card__cap-count {
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary-ink);
+}
+
+.mcp-card__cap--more {
+  color: var(--text-tertiary-ink);
+}
+
+.mcp-card__empty,
 .mcp-card__hint {
   margin: 0;
   font-size: var(--text-label);
@@ -288,18 +288,27 @@ function onSaveKey(key: string): void {
 }
 
 .mcp-card__hint--warn {
-  color: var(--el-color-warning);
+  color: var(--color-warning-ink);
 }
 
 .mcp-card__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
+  align-items: center;
 }
 
-.mcp-card__tip {
-  margin: 0;
+.mcp-card__detail {
+  padding: 0;
   font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
+  color: var(--text-secondary);
+  cursor: pointer;
+  background: none;
+  border: none;
+}
+
+.mcp-card__detail:hover {
+  color: var(--brand-700);
 }
 
 .mcp-card__verify {
@@ -313,10 +322,10 @@ function onSaveKey(key: string): void {
 }
 
 .mcp-card__verify--fail {
-  color: var(--el-color-warning);
+  color: var(--color-warning-ink);
   background-color: color-mix(
     in srgb,
-    var(--el-color-warning) 10%,
+    var(--color-warning-ink) 10%,
     transparent
   );
 }
