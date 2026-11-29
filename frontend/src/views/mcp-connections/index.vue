@@ -58,17 +58,20 @@
       :verify="detailProvider ? verifyState(detailProvider) : null"
       :now-ms="nowMs"
       :auth-expired="detailProvider ? isAuthExpired(detailProvider) : false"
+      :links="detailProvider ? linksOf(detailProvider) : []"
+      :links-loading="detailProvider ? linksLoadingOf(detailProvider) : false"
       @verify="onVerify"
       @sync="onSync"
       @disconnect="disconnect"
+      @unbind="onUnbind"
     />
 
-    <!-- 数据同步向导（#3304）：选账户 → 置信度判定 → 用户决定 -->
+    <!-- 数据对账向导（#3304/#3321）：选账户 → 与账本比对 → 差异清单（不写账本） -->
     <SyncDialog
       v-model:visible="syncVisible"
       :provider="syncProvider"
       @auth-error="onAuthError"
-      @imported="onSyncImported"
+      @reconciled="onSyncReconciled"
     />
   </div>
 </template>
@@ -113,6 +116,10 @@ const {
   disconnect,
   verify,
   verifyState,
+  linksOf,
+  linksLoadingOf,
+  loadLinks,
+  unbindLink,
   isAuthExpired,
   setAuthExpired,
   clearNotice
@@ -137,6 +144,13 @@ const detailService = computed(
 function openDetail(provider: string): void {
   detailProvider.value = provider;
   detailVisible.value = true;
+  // 绑定表是纯本地读，开销可忽略；每次打开都刷新，避免解绑后抽屉里还是旧数据
+  void loadLinks(provider);
+}
+
+/** 解绑（#3321）：对账差异可疑时，用户要能就地撤销错误绑定 */
+function onUnbind(provider: string, group: string, id: string): void {
+  void unbindLink(provider, group, id);
 }
 
 /** 同步向导（#3304）：抽屉点「同步数据」打开弹窗 */
@@ -153,11 +167,12 @@ function onAuthError(provider: string): void {
   setAuthExpired(provider, true);
 }
 
-function onSyncImported(provider: string): void {
-  // 导入只写同步审计（不写账本），本页无状态要刷新；提示让「确实导入了」有回声
+function onSyncReconciled(provider: string): void {
+  // 对账只比对、不写账本（后端 wrote=false），本页没有数据要刷新；
+  // 提示必须说清「没写入」，否则用户会以为账本已经被更新（旧版就栽在这句话上）
   notice.value = {
     type: "success",
-    text: `${serviceName(provider)}同步数据已确认导入，决策已留痕可追溯`
+    text: `${serviceName(provider)}对账完成，差异已列出（本次未写入账本）`
   };
 }
 

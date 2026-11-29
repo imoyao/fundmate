@@ -1,6 +1,6 @@
-// 异步同步轮询状态机的回归网。
+// 对账轮询状态机的回归网。
 //
-// 为什么值得单独测：这套逻辑现在是「同步失败」这类告警的唯一出口——
+// 为什么值得单独测：这套逻辑现在是「对账失败」这类告警的唯一出口——
 // 建任务失败、任务失败、授权过期、用户关窗、真超时，五种情况必须走出**不同**的
 // 界面（弹错 / 翻「重新授权」/ 什么都不做），而它们原来都被同一句兜底文案吃掉。
 //
@@ -42,14 +42,36 @@ function task(status: "running" | "success" | "error", patch: object = {}) {
 }
 
 const RESULT = {
+  mode: "reconcile",
+  wrote: false,
   tool: "queryStockPosition",
+  provider: "tzzb",
+  account: { group: "fund_key", id: "80381665" },
+  ledger: { id: 12, name: "测试账本" },
+  as_of: "2026-11-29T13:30:00+08:00",
   confidence: "high",
+  ledger_state: "ok",
   reasons: [],
-  summary: { count: 1, overlap: 1, totalAsset: 1000, totalMarketValue: 900 },
-  items: [],
-  imported: true,
-  forced: false,
-  ledger_id: 12
+  account_summary: {
+    upstream: {
+      availableFunds: 100,
+      totalMarketValue: 900,
+      totalAsset: 1000,
+      totalLiability: 0
+    },
+    local: { positionCount: 1, marketValue: 900, dormantCount: 0 },
+    diff: { marketValue: 0 }
+  },
+  counts: {
+    upstream: 1,
+    match: 1,
+    only_upstream: 0,
+    only_local: 0,
+    quantity_diff: 0,
+    cost_diff: 0,
+    dormant_local: 0
+  },
+  rows: []
 };
 
 beforeEach(() => {

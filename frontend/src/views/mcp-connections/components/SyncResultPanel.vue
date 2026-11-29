@@ -1,145 +1,251 @@
 <!--
-  同步结果面板（#3315）：从 SyncDialog 拆出（#3304 走查向导 + #3315 绑定段
-  两轮加内容后主文件顶破 400 行闸门）。
+  对账结果面板（#3321，原「同步结果」）：结论 + 账户级对比 + 差异分组。
 
-  纯展示 + 动作转发：置信度结论 / 差异摘要 / 数据预览 / 三个动作按钮。
-  「仍要导入」的二次确认弹窗留在宿主（业务决策不进展示层），这里只发事件。
+  语义变了，文案必须跟着变：这里**不写账本**（后端 `wrote=false`），所以不能出现
+  「校验通过」「完成导入」这类让人以为数据已落库的说法——旧版正是靠一句
+  「校验通过 · 完成」把「假导入」卖给了用户。现在第一行就明说「本次没有写入账本」。
+
+  纯展示 + 动作转发：「仍要导入」已删除（对账没有这条路），只剩换账户重试/关闭。
 -->
 <template>
   <div>
     <el-alert
-      v-if="result.confidence === 'high'"
-      type="success"
-      :title="healthyText"
-      :closable="false"
-      show-icon
-    />
-    <el-alert
-      v-else
-      type="warning"
-      title="检测到数据与所选账户可能不匹配，默认不导入"
+      :type="alert.type"
+      :title="alert.title"
       :closable="false"
       show-icon
     />
 
-    <ul v-if="result.reasons.length" class="sync-reasons">
+    <ul v-if="result.reasons.length" class="recon-reasons">
       <li v-for="reason in result.reasons" :key="reason">{{ reason }}</li>
     </ul>
 
-    <div v-if="result.items.length" class="sync-preview">
-      <div class="sync-preview__head">
-        <span>数据预览（前 {{ result.items.length }} 笔）</span>
-        <span v-if="totalAssetText">{{ totalAssetText }}</span>
-      </div>
-      <ul class="sync-preview__list">
-        <li
-          v-for="(item, index) in result.items"
-          :key="`${item.code ?? 'unknown'}-${index}`"
-        >
-          <span class="sync-preview__name">
-            {{ item.name || item.code || "（未识别条目）" }}
-          </span>
-          <span v-if="item.marketValue" class="sync-preview__value">
-            ¥{{ item.marketValue }}
-          </span>
-        </li>
-      </ul>
-    </div>
+    <p class="recon-readonly">
+      本次只做比对，<strong>没有写入账本</strong>
+      <template v-if="result.ledger.name">
+        （对的是「{{ result.ledger.name }}」）
+      </template>
+    </p>
 
-    <div class="sync-footer">
+    <dl class="recon-summary">
+      <div>
+        <dt>上游持仓市值</dt>
+        <dd>{{ money(upstream.totalMarketValue) }}</dd>
+      </div>
+      <div>
+        <dt>本地持仓市值</dt>
+        <dd>{{ money(local.marketValue) }}</dd>
+      </div>
+      <div>
+        <dt>市值差额</dt>
+        <dd :class="{ 'is-warn': diffTone === 'warn' }">
+          {{ signedMoney(diff.marketValue) }}
+        </dd>
+      </div>
+      <div>
+        <dt>上游可用资金</dt>
+        <dd>{{ money(upstream.availableFunds) }}</dd>
+      </div>
+      <div>
+        <dt>本地持仓数</dt>
+        <dd>{{ local.positionCount }} 笔</dd>
+      </div>
+      <div v-if="local.dormantCount">
+        <dt>本地已清仓行</dt>
+        <dd>{{ local.dormantCount }} 笔</dd>
+      </div>
+    </dl>
+
+    <ReconcileRowList
+      v-if="onlyUpstream.length"
+      status="only_upstream"
+      title="只有上游有"
+      hint="本地账本里没有这些标的：可能是本地漏记，也可能是账本选错了。"
+      :rows="onlyUpstream"
+    />
+    <ReconcileRowList
+      v-if="onlyLocal.length"
+      status="only_local"
+      title="只有本地有"
+      hint="上游账户里没有这些标的：本地可能多记，或上游那边已经清仓。"
+      :rows="onlyLocal"
+    />
+    <ReconcileRowList
+      v-if="quantityDiff.length"
+      status="quantity_diff"
+      title="数量不一致"
+      hint="同一个标的，持仓数量对不上——优先核对本地流水。"
+      :rows="quantityDiff"
+    />
+    <ReconcileRowList
+      v-if="costDiff.length"
+      status="cost_diff"
+      title="成本价不一致"
+      hint="数量一致、成本不同：上游成本常含费用或按摊薄计算，未必是你记错了。"
+      :rows="costDiff"
+    />
+    <ReconcileRowList
+      v-if="matchRows.length"
+      status="match"
+      title="一致"
+      hint="数量与成本都在容差内，无需处理。"
+      :rows="matchRows"
+    />
+    <el-button
+      v-if="hiddenMatch"
+      link
+      type="primary"
+      class="recon-more"
+      @click="showAllMatch = !showAllMatch"
+    >
+      {{ showAllMatch ? "收起一致项" : `还有 ${hiddenMatch} 笔一致，展开` }}
+    </el-button>
+
+    <p v-if="!result.rows.length" class="recon-empty">
+      两边都没有持仓（上游账户可能是空的，或账户类型选错了）。
+    </p>
+
+    <div class="recon-footer">
       <el-button @click="emit('retry')">换账户重试</el-button>
-      <el-button
-        v-if="result.confidence === 'low' && !result.imported"
-        type="warning"
-        :loading="syncing"
-        @click="emit('force')"
-      >
-        仍要导入
-      </el-button>
-      <el-button v-if="result.imported" type="primary" @click="emit('done')">
-        完成
-      </el-button>
+      <el-button type="primary" @click="emit('done')">关闭</el-button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
-import type { McpSyncResult } from "@/api/mcp";
+import { computed, ref } from "vue";
+import type { McpReconcileResult } from "@/api/mcp";
+import ReconcileRowList from "./ReconcileRowList.vue";
 
 defineOptions({ name: "McpSyncResultPanel" });
 
-const props = defineProps<{
-  result: McpSyncResult;
-  syncing: boolean;
-}>();
+const props = defineProps<{ result: McpReconcileResult }>();
 
 const emit = defineEmits<{
-  /** 低置信「仍要导入」：二次确认在宿主 */
-  force: [];
   /** 换账户重试 */
   retry: [];
-  /** 导入成功后收尾 */
+  /** 关闭对话框 */
   done: [];
 }>();
 
-const totalAssetText = computed(() => {
-  const value = props.result.summary?.totalAsset;
-  if (typeof value !== "number" || !Number.isFinite(value)) return "";
-  return `总资产 ¥${value.toLocaleString("zh-CN", { minimumFractionDigits: 2 })}`;
+/** 一致项默认只露 3 条：一个 30 笔的账户全展开会把差异挤出视野 */
+const MATCH_PREVIEW = 3;
+const showAllMatch = ref(false);
+
+const upstream = computed(() => props.result.account_summary.upstream);
+const local = computed(() => props.result.account_summary.local);
+const diff = computed(() => props.result.account_summary.diff);
+
+const alert = computed<{ type: "success" | "warning" | "info"; title: string }>(
+  () => {
+    if (props.result.ledger_state === "empty") {
+      return {
+        type: "info",
+        title: "这个账本还没有持仓：本次结果可作为期初建仓的参照"
+      };
+    }
+    if (props.result.confidence === "high") {
+      return {
+        type: "success",
+        title: `对账完成：上游 ${props.result.counts.upstream} 笔，其中 ${props.result.counts.match} 笔与本地一致`
+      };
+    }
+    return {
+      type: "warning",
+      title: "差异较大：可能绑错了账本，请核对下方差异与账户绑定"
+    };
+  }
+);
+
+/** 差额只用正负号表达方向，不套涨跌红绿——这不是行情 */
+const diffTone = computed(() => {
+  const value = diff.value.marketValue;
+  return typeof value === "number" && Math.abs(value) > 0.01 ? "warn" : "plain";
 });
 
-const healthyText = computed(() => {
-  const summary = props.result.summary;
-  if (!summary) return "校验通过";
-  return `校验通过：${summary.count} 笔数据，与本地持仓重合 ${summary.overlap} 笔`;
-});
+function pick(status: string) {
+  return props.result.rows.filter(row => row.status === status);
+}
+
+const onlyUpstream = computed(() => pick("only_upstream"));
+const onlyLocal = computed(() => pick("only_local"));
+const quantityDiff = computed(() => pick("quantity_diff"));
+const costDiff = computed(() => pick("cost_diff"));
+const matchAll = computed(() => pick("match"));
+const matchRows = computed(() =>
+  showAllMatch.value ? matchAll.value : matchAll.value.slice(0, MATCH_PREVIEW)
+);
+const hiddenMatch = computed(
+  () => matchAll.value.length - matchRows.value.length
+);
+
+function money(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return `¥${value.toLocaleString("zh-CN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`;
+}
+
+function signedMoney(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  if (Math.abs(value) < 0.01) return "¥0.00";
+  const sign = value > 0 ? "+" : "-";
+  return `${sign}${money(Math.abs(value))}`;
+}
 </script>
 
 <style scoped>
-.sync-reasons {
+.recon-reasons {
   padding-left: var(--space-5);
   margin: var(--space-3) 0 0;
   font-size: var(--text-label);
   color: var(--text-secondary);
 }
 
-.sync-preview {
-  margin-top: var(--space-3);
-  overflow: hidden;
+.recon-readonly {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+}
+
+.recon-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3);
+  margin: var(--space-3) 0 0;
+  font-variant-numeric: tabular-nums;
   background-color: var(--bg-subtle);
   border-radius: 10px;
 }
 
-.sync-preview__head {
-  display: flex;
-  justify-content: space-between;
-  padding: var(--space-2) var(--space-3);
+.recon-summary dt {
   font-size: var(--text-label);
-  color: var(--text-secondary);
+  color: var(--text-tertiary-ink);
 }
 
-.sync-preview__list {
-  max-height: 220px;
-  padding: 0 var(--space-3) var(--space-2);
-  margin: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.sync-preview__list li {
-  display: flex;
-  justify-content: space-between;
-  padding: var(--space-1) 0;
-  font-size: var(--text-label);
+.recon-summary dd {
+  margin: 2px 0 0;
+  font-size: var(--text-body);
   color: var(--text-primary);
 }
 
-.sync-preview__value {
-  color: var(--text-secondary);
+.recon-summary dd.is-warn {
+  color: var(--color-warning-ink);
 }
 
-.sync-footer {
+.recon-more {
+  margin-top: var(--space-2);
+}
+
+.recon-empty {
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+.recon-footer {
   display: flex;
   gap: var(--space-2);
   justify-content: flex-end;

@@ -13,7 +13,7 @@ import {
   fetchMcpSyncTask,
   startMcpSync,
   type McpSyncAccount,
-  type McpSyncResult,
+  type McpReconcileResult,
   type McpSyncTask
 } from "@/api/mcp";
 import { AUTH_ERROR_RE } from "./mcpServices";
@@ -82,9 +82,9 @@ export function useMcpSyncTask(provider: string) {
   }
 
   /** 终态 → 结果或异常：success 交出 result，error 抛成 axios 形状的错误 */
-  function settle(task: McpSyncTask): McpSyncResult {
+  function settle(task: McpSyncTask): McpReconcileResult {
     if (task.status === "success" && task.result) return task.result;
-    const reason = task.error || "同步失败，请稍后重试";
+    const reason = task.error || "对账失败，请稍后重试";
     // 授权类失败要让卡片翻成「重新授权」（#3303），所以状态码沿用 4xx 契约
     throw new SyncTaskError(
       reason,
@@ -94,14 +94,13 @@ export function useMcpSyncTask(provider: string) {
   }
 
   /**
-   * 发起同步并等到终态。成功返回同步结果；失败抛 `SyncTaskError`。
+   * 发起对账并等到终态。成功返回对账结果；失败抛 `SyncTaskError`。
    * 建任务本身的错误（422 账户/账本不合法、5xx）原样上抛 axios 错误，不包装。
    */
   async function run(payload: {
     accounts: McpSyncAccount[];
     ledger_id: number;
-    force?: boolean;
-  }): Promise<McpSyncResult> {
+  }): Promise<McpReconcileResult> {
     cancelled = false;
     const created = await startMcpSync(provider, payload);
     taskId.value = created.data.task_id;

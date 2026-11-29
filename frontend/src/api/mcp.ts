@@ -154,36 +154,108 @@ export function fetchMcpAccounts(provider: string) {
   >("post", `/api/mcp/connections/${encodeURIComponent(provider)}/accounts/`);
 }
 
+/** 一条绑定：上游账户 → 本地账本（对账结论可疑时，用户来这里核对/解绑） */
+export type McpProviderLink = {
+  group: string;
+  /** 组的中文名（后端 ACCOUNT_GROUPS 下发，前端不维护映射） */
+  group_label: string;
+  upstream_account_id: string;
+  ledger_id: number | null;
+  ledger_name: string | null;
+  /** upstream = 上游为准；local = 本地为准 */
+  authority: string;
+  updated_at: string | null;
+};
+
+/** 读该服务的全部账户绑定（不打上游，纯本地表） */
+export function fetchMcpLinks(provider: string) {
+  return http.request<
+    McpEnvelope<{ provider: string; links: McpProviderLink[] }>
+  >("get", `/api/mcp/connections/${encodeURIComponent(provider)}/links/`);
+}
+
 /** 同步所选账户：组键 + 账户 id */
 export type McpSyncAccount = { group: string; id: string };
 
-/** 同步返回的持仓预览条目（字段缺失为 null，不猜） */
-export type McpSyncItem = {
-  code: string | null;
+/** 对账行状态：顺序即展示优先级（有差异的在前，一致的压尾） */
+export type McpReconcileStatus =
+  "only_upstream" | "only_local" | "quantity_diff" | "cost_diff" | "match";
+
+/** 上游一侧的持仓（数值均为人类单位；缺字段为 null，不猜 0） */
+export type McpUpstreamHolding = {
+  quantity: number | null;
+  costPrice: number | null;
+  currentPrice: number | null;
+  marketValue: number | null;
+  profit: number | null;
+  holdDays: number | null;
+};
+
+/** 本地一侧的持仓（quantity 单位份、avgPrice/marketValue 单位元） */
+export type McpLocalPosition = {
+  position_id: number;
+  symbol: string;
   name: string | null;
-  marketValue: string | null;
-  quantity: string | null;
+  quantity: number;
+  avgPrice: number;
+  marketValue: number;
 };
 
-/** 同步结果：置信度判定 + 差异摘要 + 预览（低置信默认不导入） */
-export type McpSyncResult = {
-  tool: string;
-  confidence: "high" | "low";
-  reasons: string[];
-  summary: {
-    count: number;
-    overlap: number;
-    totalAsset: number | null;
-    [key: string]: unknown;
+export type McpReconcileRow = {
+  code: string;
+  name: string;
+  status: McpReconcileStatus;
+  upstream: McpUpstreamHolding | null;
+  local: McpLocalPosition | null;
+  /** 差值一律「上游 − 本地」，前端按正负展示 */
+  diff: {
+    quantity: number | null;
+    costPrice: number | null;
+    costPct: number | null;
+    marketValue: number | null;
   };
-  items: McpSyncItem[];
-  imported: boolean;
-  forced: boolean;
-  /** 落点账本（#3315）：同步即绑定 */
-  ledger_id: number;
 };
 
-/** 同步任务状态（异步化）：POST 建任务即返回，之后按 task_id 轮询 */
+export type McpReconcileCounts = {
+  upstream: number;
+  match: number;
+  only_upstream: number;
+  only_local: number;
+  quantity_diff: number;
+  cost_diff: number;
+  /** 本地已清仓但还留着持仓行（只计数，不逐条列） */
+  dormant_local: number;
+};
+
+/** 对账结论：只比对、不写账本（`wrote` 恒为 false，是契约不是注释） */
+export type McpReconcileResult = {
+  mode: "reconcile";
+  wrote: false;
+  tool: string;
+  provider: string;
+  account: McpSyncAccount;
+  ledger: { id: number; name: string | null };
+  as_of: string;
+  confidence: "high" | "low";
+  /** empty = 本地该账本还没有持仓（≠ 绑错账本） */
+  ledger_state: "empty" | "ok";
+  reasons: string[];
+  account_summary: {
+    upstream: {
+      availableFunds: number | null;
+      totalMarketValue: number | null;
+      totalAsset: number | null;
+      totalLiability: number | null;
+    };
+    /** 本地不单独记现金，所以这里没有 cash 字段 */
+    local: { positionCount: number; marketValue: number; dormantCount: number };
+    diff: { marketValue: number | null };
+  };
+  counts: McpReconcileCounts;
+  rows: McpReconcileRow[];
+};
+
+/** 对账任务状态（异步化）：POST 建任务即返回，之后按 task_id 轮询 */
 export type McpSyncTask = {
   task_id: number;
   status: "running" | "success" | "error";
@@ -193,8 +265,8 @@ export type McpSyncTask = {
   provider: string;
   account: McpSyncAccount;
   ledger_id: number;
-  /** 仅 success 时有值，结构同 McpSyncResult */
-  result: McpSyncResult | null;
+  /** 仅 success 时有值，结构同 McpReconcileResult */
+  result: McpReconcileResult | null;
   /** 仅 error 时有值（后端已脱敏的中文原因，可直接展示） */
   error: string | null;
   created_at: string | null;
@@ -203,15 +275,17 @@ export type McpSyncTask = {
   finished_at: string | null;
 };
 
-/** 发起数据同步：**立即返回 202 + 任务快照**，取数在后台线程跑。
+/** 发起一次对账：**立即返回 202 + 任务快照**，取数在后台线程跑。
  *
  * 为什么不再同步等结果：上游取数 10~35s，而全局 axios timeout 只有 10s
  * （utils/http/index.ts）——同步等就成了「后端成功、前端报失败」，再叠加用户
  * 重试撞唯一键 500。超时在这里只覆盖「建任务」这一瞬间，所以给 15s 足够。
+ *
+ * 没有 force：对账不写账本，也就不存在「低置信仍要导入」。
  */
 export function startMcpSync(
   provider: string,
-  data: { accounts: McpSyncAccount[]; ledger_id: number; force?: boolean }
+  data: { accounts: McpSyncAccount[]; ledger_id: number }
 ) {
   return http.request<McpEnvelope<McpSyncTask>>(
     "post",
