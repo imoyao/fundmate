@@ -176,9 +176,6 @@ def test_expired_without_refresh_token_does_not_try_refresh(monkeypatch):
     from app.services.mcp import user_credentials as uc
 
     refreshed = []
-    monkeypatch.setattr(
-        uc, 'load_credential', lambda u, p, allow_expired=False: _cred(refresh_token=None)
-    )
     monkeypatch.setattr(uc, '_refresh_credential', lambda *a: refreshed.append(1))
     # 没有 refresh_token ⇒ load_credential 按默认口径判过期并抛错
     monkeypatch.setattr(
