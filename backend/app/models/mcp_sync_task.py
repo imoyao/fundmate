@@ -15,7 +15,7 @@
 数据域：``user``（含 user_id），登记见 ``app.core.db_factory.DATA_DOMAIN_REGISTRY``。
 """
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Index, Integer, String, Text, text
 
 from app.core.database import Base, PrimaryKeyMixin, TimestampMixin
 
@@ -30,6 +30,24 @@ class McpSyncTask(Base, PrimaryKeyMixin, TimestampMixin):
     """一行 = 用户发起的一次异步同步（含进行中的）。"""
 
     __tablename__ = 'mcp_sync_tasks'
+
+    #: 幂等的**硬约束**（不是优化）：同一账户最多只能有一条 running 任务。
+    #: 应用层的「先查在跑的、没有就插」在两个独立事务之间留了窗口——两个请求完全
+    #: 可能都读到空（双击、两个标签页、超时重试都是这个形态）。这条部分唯一索引
+    #: 让第二个 INSERT 必然失败，再由 ``sync_task`` 捕获后重查复用，才真正幂等。
+    #: 只约束 running：终态行可以有很多条（每次同步的审计事实），互不干扰。
+    __table_args__ = (
+        Index(
+            'uq_mcp_sync_task_running_account',
+            'user_id',
+            'provider',
+            'account_group',
+            'upstream_account_id',
+            unique=True,
+            sqlite_where=text("status = 'running'"),
+            postgresql_where=text("status = 'running'"),
+        ),
+    )
 
     user_id = Column(
         Integer,
@@ -57,5 +75,10 @@ class McpSyncTask(Base, PrimaryKeyMixin, TimestampMixin):
     result_json = Column(Text, nullable=True, comment='同步结果 JSON')
     #: 失败时给用户看的中文原因（已脱敏，不透传上游报文）
     error_message = Column(String(500), nullable=True, comment='失败原因（中文，可直接展示）')
+    #: worker 认领时间（CAS）：null = 还没被任何线程接管，非 null = 已认领。
+    #: 同一个任务被重复 spawn 时，只有把 null 写成时间的那一个能执行——防「一次同步
+    #: 调两次上游、写两行审计」。同时也是「跑没跑过」的观测点（区别于 created_at：
+    #: 建行到起线程之间还有一小段排队）。
+    started_at = Column(DateTime, nullable=True, comment='worker 认领时间')
     #: 结束时间（终态才有；running 时为空。naive 东八区墙钟，同 mcp_call_logs 口径）
     finished_at = Column(DateTime, nullable=True, comment='结束时间')

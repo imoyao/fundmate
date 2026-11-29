@@ -28,12 +28,14 @@ function task(status: "running" | "success" | "error", patch: object = {}) {
   return {
     task_id: 7,
     status,
+    reused: false,
     provider: "tzzb",
     account: { group: "fund_key", id: "80381665" },
     ledger_id: 12,
     result: null,
     error: null,
     created_at: null,
+    started_at: null,
     finished_at: null,
     ...patch
   };
