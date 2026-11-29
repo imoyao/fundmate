@@ -709,7 +709,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/migrations_snapshots.py": {'lines': 87, 'max_func': 35, 'max_cc': 9},
     "backend/app/core/migrations_ledgers.py": {'lines': 55, 'max_func': 11, 'max_cc': 4},
     # #3315：mcp_sync_audits.ledger_id 落点列（加列走 _add_columns_if_missing 通道）。
-    "backend/app/core/migrations_mcp.py": {'lines': 43, 'max_func': 21, 'max_cc': 3},
+    "backend/app/core/migrations_mcp.py": {'lines': 39, 'max_func': 21, 'max_cc': 3},
     # #3315（1079→1080）：mcp_account_links 登记到 user 域（绑定表，含 user_id）。
     "backend/app/core/db_factory.py": {'lines': 1080, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
