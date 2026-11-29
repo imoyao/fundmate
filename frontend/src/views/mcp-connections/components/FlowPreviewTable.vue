@@ -72,6 +72,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useEnumLabels } from "@/composables/useEnumLabels";
+import { PRICE_PLACEHOLDER, formatPrice } from "@/utils/pricePrecision";
 import type { KeyedFlowRow } from "../mcpFlowTypes";
 
 defineOptions({ name: "McpFlowPreviewTable" });
@@ -131,10 +132,15 @@ function money(value: number): string {
   return value ? `¥${Number(value).toFixed(2)}` : "—";
 }
 
-/** 现金类（派息/缴税）在上游没有数量与价格，显示「—」而不是 `0 @ 0.0000` */
+/** 现金类（派息/缴税）在上游没有数量与价格，显示「—」而不是 `0 @ 0.0000`。
+ *
+ * 价格位数走 `formatPrice`（股票 2 位 / 基金净值 4 位），别在这里写死 toFixed。
+ */
 function qtyText(row: KeyedFlowRow): string {
-  if (!row.quantity) return "—";
-  const price = row.price ? Number(row.price).toFixed(4) : "—";
+  if (!row.quantity) return PRICE_PLACEHOLDER;
+  const price = row.price
+    ? formatPrice(row.price, row.type)
+    : PRICE_PLACEHOLDER;
   return `${row.quantity} @ ${price}`;
 }
 </script>
