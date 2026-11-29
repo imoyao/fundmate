@@ -39,7 +39,9 @@
             :verify="verifyState(item.provider)"
             :now-ms="nowMs"
             :auth-expired="isAuthExpired(item.provider)"
+            :reconcile-count="linksOf(item.provider).length"
             @open-detail="openDetail"
+            @reconcile="onReconcile"
             @connect-oauth="connectOAuth"
             @connect-static="onConnectStatic"
           />
