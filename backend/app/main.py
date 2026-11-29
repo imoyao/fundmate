@@ -41,6 +41,7 @@ from app.domains.indices import models  # noqa: F401, E402  # 确保 index_const
 from app.domains.insight.views import insight_bp  # noqa: E402
 from app.domains.ledgers.views import ledgers_bp  # noqa: E402
 from app.domains.market.views import market_bp  # noqa: E402
+from app.domains.mcp.catalog_views import mcp_catalog_bp  # noqa: E402
 from app.domains.mcp.views import mcp_bp  # noqa: E402
 from app.domains.notification.views import notification_bp  # noqa: E402
 from app.domains.ocr.views import ocr_bp  # noqa: E402
@@ -73,9 +74,12 @@ from app.domains.watchlist.views import watchlist_bp  # noqa: E402
 from app.models.mcp_call_log import McpCallLog  # noqa: F401, E402  # 确保 mcp_call_logs 表随 init_db 建表
 from app.models.mcp_oauth_client import McpOAuthClient  # noqa: F401, E402  # DCR 注册结果随 init_db 建表
 from app.models.mcp_oauth_state import McpOAuthState  # noqa: F401, E402  # OAuth 一次性 state 随 init_db 建表
+from app.models.mcp_provider import McpProvider  # noqa: F401, E402  # 服务基本信息随 init_db 建表
+from app.models.mcp_provider_action import McpProviderAction  # noqa: F401, E402  # 动作定义随 init_db 建表
 from app.models.sync_log import SyncLog  # noqa: F401, E402  # 确保 sync_logs 表随 init_db 建表
 from app.models.user_mcp_credential import UserMcpCredential  # noqa: F401, E402  # 用户 MCP 凭据（S5）随 init_db 建表
 from app.services.daily_scheduler import start_daily_scheduler  # noqa: E402
+from app.services.mcp.provider_catalog import seed_provider_catalog  # noqa: E402
 
 # —— 关掉 werkzeug 开发服务器的地址复用（#1816，配合 #1809 单实例守门）——
 # WHY：Windows 的 `SO_REUSEADDR` 语义与 POSIX 不同，**两个都带该选项的 socket 可以
@@ -167,6 +171,7 @@ def create_app() -> APIFlask:
     app.register_blueprint(agent_bp)
     app.register_blueprint(usage_bp)
     app.register_blueprint(mcp_bp)
+    app.register_blueprint(mcp_catalog_bp)
 
     # 依赖注入（#1607）：core 不 import 领域层，用户身份读写（查用户 / JIT 建号 / 邮箱回写）
     # 实现在 domains.users.identity，由本组合根注入；漏注入时鉴权中间件会显式报错而非静默放行。
@@ -201,6 +206,7 @@ def create_app() -> APIFlask:
     with app.app_context():
         init_db()
         seed_default_identity()
+        seed_provider_catalog()
 
     # 本机每日数据抓取（#1467）：自选/持仓净值 + 温度计，进程内按 cron 触发。
     # 仅在 SCHEDULER_ENABLED 打开、且当前不是测试/CI/重载父进程时启动；启动失败只记
