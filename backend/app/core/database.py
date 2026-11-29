@@ -70,6 +70,7 @@ from app.core.migrations import (
 )
 from app.core.migrations_agent import migrate_agent_session_title
 from app.core.migrations_ledgers import migrate_ledger_visibility
+from app.core.migrations_mcp import migrate_mcp_sync_audit_ledger
 from app.core.migrations_snapshots import migrate_asset_snapshots_portfolio_scope
 
 # 保留历史符号：部分模块（如 sync/orchestrator 备份路径）仍引用，
@@ -649,6 +650,8 @@ def init_db():
     # watchlist.name 名称快照列（#1508）：create_all 不替存量表加列，迁移须先于结构校验，
     # 否则 _validate_schema 会因模型列多于库表而报错阻断启动（与下方投顾列同因）。
     migrate_watchlist_name_snapshot(user_eng)
+    # mcp_sync_audits.ledger_id 落点列（#3315 阶段②）：同上须先于结构校验
+    migrate_mcp_sync_audit_ledger(user_eng)
     # positions.symbol_norm 归一身份列 + 唯一索引（#1662 后续）：同上须先于结构校验
     migrate_positions_symbol_norm(user_eng)
     # positions.is_money_fund 存量重算（#1661 收尾）：读写路径已修，历史标记不会自己变；

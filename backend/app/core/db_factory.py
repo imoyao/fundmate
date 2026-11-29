@@ -520,6 +520,7 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'mcp_providers': DOMAIN_USER,  # 服务基本信息（应用市场卡片；服务级无 user_id）
     'mcp_provider_actions': DOMAIN_USER,  # 动作定义（详情抽屉能力清单；服务级）
     'mcp_sync_audits': DOMAIN_USER,  # 数据同步审计（#3304；含 user_id，账户选择与置信度留痕）
+    'mcp_account_links': DOMAIN_USER,  # 账户绑定（#3315 阶段②；含 user_id，上游账户 ↔ 本地账本）
     'family_members': DOMAIN_USER,  # 家庭成员档案（#1173，含 family_id；与 users 登录账号解耦）
     'user_preferences': DOMAIN_USER,  # 用户私有偏好键值（#1337，按 user_id，非 family）
     'auth_audit': DOMAIN_USER,  # 身份类事件审计台账（D76 / #2780；Supabase 侧 auth.users 触发器同库写入）

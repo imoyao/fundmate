@@ -1,0 +1,203 @@
+# -*- coding: utf-8 -*-
+"""账户绑定（#3315 阶段②）：上游账户 ↔ 本地账本的持久关联与权威方向推导。
+
+为什么独立成模块而不进 sync_flow：绑定是**状态管理**（建、改、查），同步是
+**流程编排**（拉取、判定、留痕）——sync_flow 已经贴着上限，且绑定的真相
+（唯一键 upsert 语义、组→权威方向默认）在阶段③④还要被差异报告与流水草案
+直接消费，收口在这里一处定义。
+
+用户拍板的口径（2026-11-28）：
+- 绑定粒度 = ledger（本地记账最小自洽单元）；
+- 权威方向按组默认：自动账户（真实交易在上游）→ ``upstream``；
+  手动账户（上游手工建、本地可能记得更细）→ ``local``。
+"""
+
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy.orm.exc import NoResultFound
+
+from app.core.database import user_session
+from app.domains.ledgers.models import Ledger
+from app.domains.users.models import User
+from app.models.mcp_account_link import AUTHORITIES, McpAccountLink
+
+# ACCOUNT_GROUPS 单一真相在 sync_flow（组清单随上游契约定义在那里）；这里反向
+# 引用会成环（sync_flow 的 run_sync 要调本模块的 bind），故用惰性 import。
+
+
+class BindError(ValueError):
+    """绑定请求不合法（组未知 / ledger 不属于用户家庭）。视图层转 422。"""
+
+
+#: 账户组 → 权威方向默认值。证券/两融/爱基金是真实账户（交易在上游），
+#: 手工券商/手工基金是上游侧手工组合（本地为准）。键必须 ⊆ ACCOUNT_GROUPS。
+AUTHORITY_BY_GROUP: Dict[str, str] = {
+    'fund_key': 'upstream',
+    'rzrq_fund_key': 'upstream',
+    'cust_id': 'upstream',
+    'manual_id': 'local',
+    'fund_id': 'local',
+}
+
+
+def _ledger_belongs_to_user(user_id: int, ledger_id: int) -> bool:
+    """ledger 必须属于用户所在家庭（防跨家庭指认落点）。"""
+    with user_session() as db:
+        user = db.get(User, user_id)
+        if user is None or not user.family_id:
+            return False
+        row = (
+            db.query(Ledger.id)
+            .filter(
+                Ledger.id == ledger_id,
+                Ledger.family_id == user.family_id,
+            )
+            .first()
+        )
+        return row is not None
+
+
+def bind(
+    user_id: int,
+    provider: str,
+    group: str,
+    upstream_account_id: str,
+    ledger_id: int,
+) -> Dict[str, Any]:
+    """建立/更新绑定（唯一键 upsert：改绑 = 覆盖落点，权威方向重推导）。
+
+    Raises:
+        BindError: 组未知 / ledger 越权（不属于用户家庭）/ ledger_id 非法。
+    """
+    if not isinstance(ledger_id, int) or ledger_id <= 0:
+        raise BindError('落点账本无效，请重新选择')
+    if not _ledger_belongs_to_user(user_id, ledger_id):
+        raise BindError('落点账本不存在或不属于当前家庭')
+
+    from app.services.mcp.sync_flow import ACCOUNT_GROUPS  # noqa: PLC0415 - 避免循环导入
+
+    if group not in ACCOUNT_GROUPS:
+        raise BindError(f'未知的账户类型（{group}），无法绑定')
+    if group not in AUTHORITY_BY_GROUP:
+        # ACCOUNT_GROUPS 新增组而本映射没跟上时 fail closed，不猜方向
+        raise BindError(f'账户类型（{ACCOUNT_GROUPS[group][0]}）暂未定义权威方向，无法绑定')
+    if not isinstance(ledger_id, int) or ledger_id <= 0:
+        raise BindError('落点账本无效，请重新选择')
+    if not _ledger_belongs_to_user(user_id, ledger_id):
+        raise BindError('落点账本不存在或不属于当前家庭')
+
+    authority = AUTHORITY_BY_GROUP[group]
+    ledger_name: Optional[str] = None
+    with user_session() as db:
+        try:
+            existing = (
+                db.query(McpAccountLink)
+                .filter(
+                    McpAccountLink.user_id == user_id,
+                    McpAccountLink.provider == provider,
+                    McpAccountLink.account_group == group,
+                    McpAccountLink.upstream_account_id == upstream_account_id,
+                )
+                .one_or_none()
+            )
+            if existing is None:
+                existing = McpAccountLink(
+                    user_id=user_id,
+                    provider=provider,
+                    account_group=group,
+                    upstream_account_id=upstream_account_id,
+                )
+                db.add(existing)
+            existing.ledger_id = ledger_id
+            existing.authority = authority
+            db.flush()
+            # 名字随绑定返回（同步结果页展示落点），不回读第二趟
+            ledger = db.get(Ledger, ledger_id)
+            ledger_name = ledger.name if ledger is not None else None
+            # 提交语义照 sync_flow._write_audit：非请求上下文（job / 测试 / CLI）
+            # 里 user_session 只关闭不提交，必须在这里补 commit，否则绑定静默丢失
+            from flask import has_request_context  # noqa: PLC0415
+
+            if not has_request_context():
+                db.commit()
+        except Exception:
+            db.rollback()
+            raise
+    return {
+        'group': group,
+        'upstream_account_id': upstream_account_id,
+        'ledger_id': ledger_id,
+        'ledger_name': ledger_name,
+        'authority': authority,
+    }
+
+
+def unbind(user_id: int, provider: str, group: str, upstream_account_id: str) -> bool:
+    """解除绑定；不存在时返回 False（幂等，前端不用先查再删）。"""
+    with user_session() as db:
+        deleted = (
+            db.query(McpAccountLink)
+            .filter(
+                McpAccountLink.user_id == user_id,
+                McpAccountLink.provider == provider,
+                McpAccountLink.account_group == group,
+                McpAccountLink.upstream_account_id == upstream_account_id,
+            )
+            .delete()
+        )
+        from flask import has_request_context  # noqa: PLC0415
+
+        if not has_request_context():
+            db.commit()
+    return bool(deleted)
+
+
+def links_for(user_id: int, provider: str) -> Dict[str, Dict[str, Any]]:
+    """该 provider 的全部绑定，键 = ``f'{group}:{upstream_account_id}'``。
+
+    同名 ledger 反查（名称给向导展示「已绑定到 XX」）；ledger 被删时
+    ``ledger_name`` 为 None（FK CASCADE 兜底，正常不会出现，防御不留悬空名）。
+    """
+    rows: List[McpAccountLink] = []
+    with user_session() as db:
+        links = (
+            db.query(McpAccountLink)
+            .filter(McpAccountLink.user_id == user_id, McpAccountLink.provider == provider)
+            .all()
+        )
+        ledger_ids = {link.ledger_id for link in links}
+        names: Dict[int, str] = {}
+        if ledger_ids:
+            try:
+                ledgers = db.query(Ledger).filter(Ledger.id.in_(ledger_ids)).all()
+                names = {ledger.id: ledger.name for ledger in ledgers}
+            except NoResultFound:  # pragma: no cover - 防御分支
+                names = {}
+        rows = links
+    result: Dict[str, Dict[str, Any]] = {}
+    for link in rows:
+        result[f'{link.account_group}:{link.upstream_account_id}'] = {
+            'ledger_id': link.ledger_id,
+            'ledger_name': names.get(link.ledger_id),
+            'authority': link.authority,
+        }
+    return result
+
+
+def authority_for(user_id: int, provider: str, group: str, upstream_account_id: str) -> str:
+    """读一条绑定的权威方向（阶段④差异报告的输入）；未绑定为空串。"""
+    with user_session() as db:
+        link = (
+            db.query(McpAccountLink)
+            .filter(
+                McpAccountLink.user_id == user_id,
+                McpAccountLink.provider == provider,
+                McpAccountLink.account_group == group,
+                McpAccountLink.upstream_account_id == upstream_account_id,
+            )
+            .first()
+        )
+        if link is None:
+            return ''
+        assert link.authority in AUTHORITIES  # noqa: S101 - 防脏数据
+        return link.authority

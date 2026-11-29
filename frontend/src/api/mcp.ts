@@ -122,12 +122,21 @@ export function fetchMcpTools(provider: string) {
   );
 }
 
+/** 账户绑定状态（#3315 阶段②）：null = 未绑定过 */
+export type McpAccountLink = {
+  ledger_id: number;
+  ledger_name: string | null;
+  /** upstream = 上游为准；local = 本地为准（按账户组后端默认推导） */
+  authority: string;
+};
+
 /** 同步向导第一步：上游账户清单的一个条目（id/name 来自账户发现真实返回） */
 export type McpAccountEntry = {
   id: string;
   name: string;
   /** 上游 PC 端最后同步时间（证券账户才有；null = 未同步过） */
   lastSyncTime: string | null;
+  link?: McpAccountLink | null;
 };
 
 /** 按账户类型分好组（label/param 由后端下发，前端不再维护一份映射） */
@@ -170,17 +179,34 @@ export type McpSyncResult = {
   items: McpSyncItem[];
   imported: boolean;
   forced: boolean;
+  /** 落点账本（#3315）：同步即绑定 */
+  ledger_id: number;
 };
 
 /** 发起数据同步（#3304）：后端调上游工具 → 置信度判定 → 审计留痕。
- *  工具名由后端按所选账户的组推导，前端不传——工具是实现细节，不该进请求体。 */
+ *  工具名由后端按所选账户的组推导，前端不传——工具是实现细节，不该进请求体。
+ *  ledger_id 是落点账本：同步即绑定（#3315 阶段②，幂等改绑）。 */
 export function syncMcpData(
   provider: string,
-  data: { accounts: McpSyncAccount[]; force?: boolean }
+  data: { accounts: McpSyncAccount[]; ledger_id: number; force?: boolean }
 ) {
   return http.request<McpEnvelope<McpSyncResult>>(
     "post",
     `/api/mcp/connections/${encodeURIComponent(provider)}/sync/`,
     { data }
+  );
+}
+
+/** 解除账户绑定（#3315 阶段②）：幂等，不存在也成功 */
+export function unbindMcpLink(
+  provider: string,
+  group: string,
+  upstreamAccountId: string
+) {
+  return http.request<McpEnvelope<{ unbound: boolean }>>(
+    "delete",
+    `/api/mcp/connections/${encodeURIComponent(
+      provider
+    )}/links/${encodeURIComponent(group)}/${encodeURIComponent(upstreamAccountId)}/`
   );
 }

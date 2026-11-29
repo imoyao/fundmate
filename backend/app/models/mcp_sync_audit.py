@@ -47,5 +47,13 @@ class McpSyncAudit(Base, PrimaryKeyMixin, TimestampMixin):
     forced = Column(Boolean, nullable=False, default=False, comment='低置信强制导入')
     #: 是否确认导入（high 自动导入；low 只有 force=True 才为真；error 恒 False）
     imported = Column(Boolean, nullable=False, default=False, comment='是否确认导入')
+    #: 落点账本（#3315 阶段②）：同步数据对齐到哪个 ledger；历史行为 NULL（该列加入前的同步无落点概念）
+    ledger_id = Column(
+        Integer,
+        ForeignKey('ledgers.id', ondelete='SET NULL'),
+        nullable=True,
+        index=True,
+        comment='落点本地账本（绑定关系建立后必填）',
+    )
     #: 上游返回的结构化快照（截断到 PAYLOAD_MAX_CHARS）；调用失败时为空
     payload = Column(Text, nullable=True, comment='上游返回快照（截断）')
