@@ -67,7 +67,7 @@
       v-if="onlyLocal.length"
       status="only_local"
       title="只有本地有"
-      hint="上游账户里没有这些标的：本地可能多记，或上游那边已经清仓。"
+      hint="上游账户里没有这些标的：本地可能多记、上游可能已清仓，也可能是口径差（货币基金/现金理财未必出现在上游持仓里）。"
       :rows="onlyLocal"
     />
     <ReconcileRowList
@@ -145,9 +145,15 @@ const alert = computed<{ type: "success" | "warning" | "info"; title: string }>(
       };
     }
     if (props.result.confidence === "high") {
+      // 高置信只代表「账户看起来选对了」，不代表「全部一致」。
+      // 真实样本：30 笔里 14 笔一致、16 笔有差异，仍判 high（差异率算的是
+      // 「一边有另一边没有」）。标题必须把两个数都摆出来，否则用户看到
+      // 「对账完成」就以为没问题了。
+      const matched = props.result.counts.match;
+      const total = props.result.counts.upstream;
       return {
         type: "success",
-        title: `对账完成：上游 ${props.result.counts.upstream} 笔，其中 ${props.result.counts.match} 笔与本地一致`
+        title: `对账完成：上游 ${total} 笔，${matched} 笔一致、${Math.max(total - matched, 0)} 笔有差异`
       };
     }
     return {
