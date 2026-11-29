@@ -87,13 +87,11 @@
             v-else
             v-model="selectedLedger"
             v-loading="ledgersLoading"
-            class="sync-ledgers"
           >
             <el-radio
               v-for="ledger in ledgers"
               :key="ledger.id"
               :value="ledger.id"
-              class="sync-ledger"
             >
               <span class="sync-type__name">{{ ledger.name }}</span>
               <span
@@ -121,7 +119,12 @@
     </template>
 
     <template v-else-if="result">
-      <SyncResultPanel :result="result" @retry="backToSelect" @done="close" />
+      <SyncResultPanel
+        :result="result"
+        @retry="backToSelect"
+        @done="close"
+        @flow="goFlows"
+      />
     </template>
   </el-dialog>
 </template>
@@ -140,6 +143,7 @@ import {
 } from "@/api/mcp";
 import { errorMessageOf } from "@/utils/errorMessage";
 import { isMcpAuthError } from "../mcpServices";
+import type { FlowTarget } from "../mcpFlowTypes";
 import { SyncTaskError, useMcpSyncTask } from "../useMcpSyncTask";
 
 defineOptions({ name: "McpSyncDialog" });
@@ -155,6 +159,8 @@ const emit = defineEmits<{
   reconciled: [provider: string];
   /** McpAuthError：父层把该卡片翻到「重新授权」态（#3303） */
   "auth-error": [provider: string];
+  /** 从对账结果去写库（#3326）：带上已选账户与落点，父层打开流水对话框 */
+  "flow-request": [target: FlowTarget];
 }>();
 
 const step = ref<"select" | "result">("select");
@@ -167,11 +173,10 @@ const ledgers = ref<{ id: number; name: string }[]>([]);
 const ledgersLoading = ref(false);
 const selectedLedger = ref<number>(0);
 const result = ref<McpReconcileResult | null>(null);
-/** 异步同步：建任务 + 轮询（关窗即停；任务在后端继续跑）
+/** 异步同步：建任务 + 轮询（关窗即停；任务在后端继续跑）。
  *
- * 传**取值函数**而不是 `props.provider`：本组件常驻挂载（显隐由 v-model 控制），
- * setup 时 provider 还是空串，抄下来就永远是空串 —— 请求会打到
- * `/api/mcp/connections//sync/`，后端回 405。
+ * 传**取值函数**而非 `props.provider`：本组件常驻挂载，setup 时 provider 还是
+ * 空串，抄下来就永远是空串 —— 请求打到 `/connections//sync/`，后端回 405。
  */
 const { run: runSyncTask, stop: stopSyncTask } = useMcpSyncTask(
   () => props.provider
@@ -253,10 +258,7 @@ async function loadLedgers(): Promise<void> {
   ledgersLoading.value = true;
   try {
     const response = await getLedgers();
-    ledgers.value = (response.data ?? []).map(ledger => ({
-      id: ledger.id,
-      name: ledger.name
-    }));
+    ledgers.value = (response.data ?? []).map(({ id, name }) => ({ id, name }));
   } catch {
     ElMessage.error("账本清单获取失败，请稍后重试");
   } finally {
@@ -311,6 +313,22 @@ async function startSync(): Promise<void> {
 function backToSelect(): void {
   step.value = "select";
   result.value = null;
+}
+
+/** 去同步流水/建仓：把「我刚对完的那个账户 + 那个账本」原样带过去，
+ *  否则用户要在新对话框里重选一遍，还容易选错。 */
+function goFlows(): void {
+  const data = result.value;
+  if (!data || !data.ledger.id) return;
+  emit("flow-request", {
+    account: {
+      group: data.account.group,
+      id: data.account.id,
+      name: selectedAccountData.value?.name
+    },
+    ledgerId: data.ledger.id
+  });
+  close();
 }
 </script>
 

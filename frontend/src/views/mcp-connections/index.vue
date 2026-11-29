@@ -72,6 +72,18 @@
       :provider="syncProvider"
       @auth-error="onAuthError"
       @reconciled="onSyncReconciled"
+      @flow-request="onFlowRequest"
+    />
+
+    <!-- 流水同步（#3326）：对账只给结论，真写库在这里（预览 → 勾选 → 导入） -->
+    <FlowSyncDialog
+      v-if="flowTarget"
+      v-model:visible="flowVisible"
+      :provider="flowTarget.provider"
+      :account="flowTarget.account"
+      :ledger-id="flowTarget.ledgerId"
+      @auth-error="onAuthError"
+      @imported="onFlowImported"
     />
   </div>
 </template>
@@ -84,8 +96,10 @@ import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import ProviderDetailDrawer from "./components/ProviderDetailDrawer.vue";
 import ServiceCard from "./components/ServiceCard.vue";
+import FlowSyncDialog from "./components/FlowSyncDialog.vue";
 import SyncDialog from "./components/SyncDialog.vue";
 import { serviceName } from "./mcpServices";
+import type { FlowTarget } from "./mcpFlowTypes";
 import { useMcpConnections } from "./useMcpConnections";
 
 defineOptions({ name: "McpConnections" });
@@ -165,6 +179,23 @@ function onSync(provider: string): void {
 /** 数据调用收到 McpAuthError：卡片翻到「重新授权」，不必回列表刷新 */
 function onAuthError(provider: string): void {
   setAuthExpired(provider, true);
+}
+
+/** 从对账结果跳去写库（#3326）：账户与账本原样带过去，不让用户重选 */
+const flowVisible = ref(false);
+const flowTarget = ref<(FlowTarget & { provider: string }) | null>(null);
+
+function onFlowRequest(target: FlowTarget): void {
+  flowTarget.value = { provider: syncProvider.value, ...target };
+  flowVisible.value = true;
+}
+
+function onFlowImported(count: number): void {
+  // 这次账本真的变了（与对账相反），提示必须说清「已写入」以及写了多少笔
+  notice.value = {
+    type: "success",
+    text: `已导入 ${count} 笔流水到账本，持仓与成本按流水重算`
+  };
 }
 
 function onSyncReconciled(provider: string): void {

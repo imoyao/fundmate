@@ -68,7 +68,7 @@ title: 核心 API 端点清单（api）
 
 <!-- AUTO-ENDPOINTS:START（由 scripts/check_api_conventions.py --write 生成，勿手改） -->
 
-全量端点清单（共 **281** 条）：由 `scripts/check_api_conventions.py --write` 从
+全量端点清单（共 **283** 条）：由 `scripts/check_api_conventions.py --write` 从
 `backend/app/domains/**/views.py` 的 `@<bp>.<method>(...)` 装饰器静态生成，**禁止手改**——
 改路由后重跑该命令即可；CI 守卫会校验本段与实现逐条一致（不一致即红灯）。
 
@@ -163,6 +163,8 @@ title: 核心 API 端点清单（api）
 | GET | `/api/mcp/connections/` | `list_mcp_connections` |
 | DELETE | `/api/mcp/connections/<provider>/` | `disconnect` |
 | POST | `/api/mcp/connections/<provider>/accounts/` | `list_sync_accounts` |
+| POST | `/api/mcp/connections/<provider>/flows/commit/` | `commit_provider_flows` |
+| POST | `/api/mcp/connections/<provider>/flows/preview/` | `preview_provider_flows` |
 | GET | `/api/mcp/connections/<provider>/links/` | `list_provider_links` |
 | DELETE | `/api/mcp/connections/<provider>/links/<group>/<upstream_account_id>/` | `unbind_provider_account` |
 | POST | `/api/mcp/connections/<provider>/sync/` | `sync_provider_data` |

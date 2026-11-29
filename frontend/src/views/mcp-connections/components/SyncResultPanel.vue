@@ -107,6 +107,9 @@
 
     <div class="recon-footer">
       <el-button @click="emit('retry')">换账户重试</el-button>
+      <el-button type="primary" plain @click="emit('flow')">
+        {{ result.ledger_state === "empty" ? "按期初建仓写入" : "同步流水" }}
+      </el-button>
       <el-button type="primary" @click="emit('done')">关闭</el-button>
     </div>
   </div>
@@ -126,6 +129,8 @@ const emit = defineEmits<{
   retry: [];
   /** 关闭对话框 */
   done: [];
+  /** 去写库：对账只给结论，真要把差异变成账本数据得走流水/期初建仓（#3326） */
+  flow: [];
 }>();
 
 /** 一致项默认只露 3 条：一个 30 笔的账户全展开会把差异挤出视野 */

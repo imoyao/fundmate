@@ -1,0 +1,175 @@
+<!--
+  流水预览表（#3326）：一行一笔待导入／已存在／无法导入的流水。
+
+  从 FlowSyncDialog 拆出来，只因为 400 行门禁：这个组件的职责是「渲染 + 勾选」，
+  分页、拉取、提交都在外壳里。勾选状态由外壳持有（跨页要保留），本组件只报告
+  「哪一行被点了」与「本页全选」，不自己做决定。
+-->
+<template>
+  <el-table
+    :data="rows"
+    size="small"
+    max-height="400"
+    class="flow-table"
+    empty-text="这段时间没有可导入的流水"
+  >
+    <el-table-column width="44">
+      <template #header>
+        <el-checkbox
+          :model-value="allChecked"
+          :indeterminate="indeterminate"
+          :disabled="!checkable.length"
+          @change="onTogglePage"
+        />
+      </template>
+      <template #default="{ row }">
+        <el-checkbox
+          :model-value="checked.has(asRow(row)._key)"
+          :disabled="Boolean(asRow(row).error)"
+          @change="emit('toggle', asRow(row))"
+        />
+      </template>
+    </el-table-column>
+    <el-table-column label="日期" width="100" prop="trade_date" />
+    <el-table-column label="标的" min-width="200">
+      <template #default="{ row }">
+        <div class="flow-symbol">{{ asRow(row).symbol }}</div>
+        <div class="flow-name">{{ asRow(row).name || "—" }}</div>
+      </template>
+    </el-table-column>
+    <el-table-column label="方向" width="90">
+      <template #default="{ row }">
+        {{ opLabel(asRow(row).op_type) }}
+      </template>
+    </el-table-column>
+    <!-- 弹性列 ≥2（标的 / 数量 @ 价格）：其余列内容长度固定，用字面量 width -->
+    <el-table-column label="数量 @ 价格" min-width="140">
+      <template #default="{ row }">
+        {{ qtyText(asRow(row)) }}
+      </template>
+    </el-table-column>
+    <el-table-column label="金额" width="110" align="right">
+      <template #default="{ row }">{{ money(asRow(row).amount) }}</template>
+    </el-table-column>
+    <el-table-column label="状态" width="150">
+      <template #default="{ row }">
+        <span
+          v-if="asRow(row).error"
+          class="flow-state is-err"
+          :title="asRow(row).error"
+        >
+          无法导入
+        </span>
+        <span v-else-if="asRow(row).is_duplicate" class="flow-state is-dup">
+          本地已有
+        </span>
+        <span v-else class="flow-state is-new">新增</span>
+      </template>
+    </el-table-column>
+  </el-table>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { useEnumLabels } from "@/composables/useEnumLabels";
+import { PRICE_PLACEHOLDER, formatPrice } from "@/utils/pricePrecision";
+import type { KeyedFlowRow } from "../mcpFlowTypes";
+
+defineOptions({ name: "McpFlowPreviewTable" });
+
+const props = defineProps<{
+  rows: KeyedFlowRow[];
+  checked: Set<string>;
+}>();
+
+const emit = defineEmits<{
+  toggle: [row: KeyedFlowRow];
+  /** 本页全选 / 全不选 */
+  "toggle-page": [value: boolean];
+}>();
+
+const { ensure } = useEnumLabels();
+const opLabels = ref<Record<string, string>>({});
+
+onMounted(async () => {
+  const enums = await ensure();
+  opLabels.value = enums?.op_type_labels ?? {};
+});
+
+/** el-table 的插槽行类型是 DefaultRow（不含业务字段）：收窄集中在一处 */
+function asRow(row: unknown): KeyedFlowRow {
+  return row as KeyedFlowRow;
+}
+
+/**
+ * 可勾选 = 能落库的行。
+ * 「本地已有」也允许勾（用户可能就是要再记一笔，比如上游按天汇总而我们按笔），
+ * 只有错误行彻底禁用 —— 它连字段都不完整，导进去只会污染账本。
+ */
+const checkable = computed(() => props.rows.filter(row => !row.error));
+
+const allChecked = computed(
+  () =>
+    checkable.value.length > 0 &&
+    checkable.value.every(row => props.checked.has(row._key))
+);
+
+const indeterminate = computed(
+  () =>
+    !allChecked.value &&
+    checkable.value.some(row => props.checked.has(row._key))
+);
+
+function onTogglePage(value: boolean): void {
+  emit("toggle-page", Boolean(value));
+}
+
+function opLabel(code: string): string {
+  return opLabels.value[code] || code || "—";
+}
+
+function money(value: number): string {
+  return value ? `¥${Number(value).toFixed(2)}` : "—";
+}
+
+/** 现金类（派息/缴税）在上游没有数量与价格，显示「—」而不是 `0 @ 0.0000`。
+ *
+ * 价格位数走 `formatPrice`（股票 2 位 / 基金净值 4 位），别在这里写死 toFixed。
+ */
+function qtyText(row: KeyedFlowRow): string {
+  if (!row.quantity) return PRICE_PLACEHOLDER;
+  const price = row.price
+    ? formatPrice(row.price, row.type)
+    : PRICE_PLACEHOLDER;
+  return `${row.quantity} @ ${price}`;
+}
+</script>
+
+<style scoped>
+.flow-symbol {
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+}
+
+.flow-name {
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+.flow-state {
+  font-size: var(--text-label);
+}
+
+.flow-state.is-new {
+  color: var(--color-success);
+}
+
+.flow-state.is-dup {
+  color: var(--text-secondary);
+}
+
+.flow-state.is-err {
+  color: var(--color-danger);
+  cursor: help;
+}
+</style>

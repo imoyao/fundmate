@@ -16,8 +16,10 @@ from apiflask import APIBlueprint
 from flask import abort, current_app, g, jsonify, redirect, request
 from pydantic import BaseModel, Field, ValidationError
 
+from app.core.auth import get_family_id
 from app.core.validation import parse_body
-from app.domains.mcp.schemas import OAuthBeginIn, StaticTokenIn, SyncIn
+from app.domains.mcp.schemas import FlowCommitIn, FlowPreviewIn, OAuthBeginIn, StaticTokenIn, SyncIn
+from app.services.importer.mcp_flow import FlowPreviewError, commit_flows, preview_flows
 from app.services.mcp.account_link import list_links, unbind
 from app.services.mcp.connection_check import check_connection
 from app.services.mcp.errors import McpAuthError, McpError, McpUserTokenMissing
@@ -195,6 +197,56 @@ def sync_provider_data(provider: str):
     except ValueError as exc:
         abort(422, description=str(exc))
     return jsonify({'data': task, 'message': 'ok'}), 202
+
+
+@mcp_bp.post('/connections/<provider>/flows/preview/')
+def preview_provider_flows(provider: str):
+    """流水同步预览（#3326）：拉上游成交流水 → 映射成导入预览行 → **不写库**。
+
+    与 ``/sync/`` 的分工：对账回答「持仓对不对」（只读结论）；预览回答「具体哪几笔
+    流水要进账本」（可落库的行）。两者都先给人看，写入必须由用户勾选后显式提交。
+
+    为什么这个接口是**同步**的（对账那条改成了异步）：股票流水一年 492 行、3 页，
+    实测 3~6 秒；期初建仓只有一次持仓查询。异步化要多一张任务表与一套轮询，
+    而收益只是「进度条」——先把「能落库的预览」跑通，慢到需要进度条再说。
+    前端对这个请求单独放宽超时（全局 10 秒不够）。
+    """
+    _known_provider(provider)
+    data = parse_body(FlowPreviewIn)
+    account = data.account.model_dump()
+    account['name'] = data.account_name
+    try:
+        result = preview_flows(
+            provider,
+            _user_id(),
+            account=account,
+            ledger_id=data.ledger_id,
+            mode=data.mode,
+            as_of=data.as_of,
+            start=data.start,
+            end=data.end,
+        )
+    except FlowPreviewError as exc:
+        abort(422, description=str(exc))
+    except McpError as exc:
+        abort(_sync_error_status(exc), description=exc.user_message)
+    return jsonify({'data': result, 'message': 'ok'})
+
+
+@mcp_bp.post('/connections/<provider>/flows/commit/')
+def commit_provider_flows(provider: str):
+    """流水落库（#3326）：用户勾选后的预览行 → 复用导入编排写入。
+
+    幂等由 ``(ledger_id, import_hash)`` 唯一约束兜底：同一批重复提交只会 skip，
+    不会多记一笔。落库后的名录/行业补录由 ``commit_import_rows`` 内部异步触发。
+    """
+    _known_provider(provider)
+    data = parse_body(FlowCommitIn)
+    try:
+        result = commit_flows([dict(row) for row in data.rows], get_family_id())
+    except FlowPreviewError as exc:
+        abort(422, description=str(exc))
+    return jsonify({'data': result, 'message': 'ok'})
 
 
 @mcp_bp.get('/connections/<provider>/sync/<int:task_id>/')

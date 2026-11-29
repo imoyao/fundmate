@@ -315,3 +315,84 @@ export function unbindMcpLink(
     )}/links/${encodeURIComponent(group)}/${encodeURIComponent(upstreamAccountId)}/`
   );
 }
+
+// ── 流水同步（#3326）：上游成交流水 → 预览行 → 勾选落库 ──────────────────
+//
+// 与对账的区别：对账产出「持仓对不对」的结论（不写库）；流水同步产出「具体哪几笔
+// 要进账本」的行，用户勾选后才写。两者共用账户/账本选择，所以都挂在 connections 下。
+
+/** 预览行：字段与导入预览行同构（后端 `domains/importers` 的 confirm 直接用） */
+export type McpFlowRow = {
+  trade_date: string;
+  type: string;
+  symbol: string;
+  name: string;
+  op_type: string;
+  /** 份（0 = 现金类，如派息/缴税） */
+  quantity: number;
+  /** 元 */
+  price: number;
+  /** 元（成交金额，不含费） */
+  amount: number;
+  /** 元 */
+  fee: number;
+  account_name: string;
+  ledger_id: number;
+  import_hash: string;
+  source: string;
+  /** 本地已有同一笔（同指纹，或手工录过的同标的同日同方向近似金额） */
+  is_duplicate: boolean;
+  /** 无法映射的原因（上游新增操作名 / 日期或代码不可解析）；有值即不可导入 */
+  error: string | null;
+};
+
+export type McpFlowPreview = {
+  /** history = 历史成交流水；opening = 按期初持仓建仓 */
+  mode: "history" | "opening";
+  provider: string;
+  account: { group: string; id: string; name?: string };
+  ledger: { id: number; name: string };
+  as_of: string;
+  counts: { total: number; new: number; duplicate: number; error: number };
+  rows: McpFlowRow[];
+};
+
+export type McpFlowCommitResult = {
+  imported: number;
+  skipped: number;
+  orphan_count: number;
+  errors: { symbol?: string; name?: string; error: string }[];
+};
+
+/** 拉流水预览（**不写库**）。
+ *
+ * 单独放宽超时：股票流水一年 3 页（每页 200 行），实测 3~6 秒；全局 10 秒在
+ * 上游抖动时容易踩线，而这里超时会让用户以为「没有流水」。60 秒足够覆盖分页。
+ */
+export function previewMcpFlows(
+  provider: string,
+  data: {
+    account: { group: string; id: string };
+    account_name?: string;
+    ledger_id: number;
+    mode: "history" | "opening";
+    as_of?: string;
+    start?: string;
+    end?: string;
+  }
+) {
+  return http.request<McpEnvelope<McpFlowPreview>>(
+    "post",
+    `/api/mcp/connections/${encodeURIComponent(provider)}/flows/preview/`,
+    { data, timeout: 60000 }
+  );
+}
+
+/** 勾选后的预览行落库：幂等（重复提交只会 skip，不会多记） */
+export function commitMcpFlows(provider: string, rows: McpFlowRow[]) {
+  return http.request<McpEnvelope<McpFlowCommitResult>>(
+    "post",
+    `/api/mcp/connections/${encodeURIComponent(provider)}/flows/commit/`,
+    { data: { rows }, timeout: 30000 }
+  );
+}
