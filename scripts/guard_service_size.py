@@ -705,14 +705,19 @@ BASELINE: dict[str, dict[str, int]] = {
     # 不能再往 `migrations.py` 里塞（它已 3000+ 行冻结在基线）。908→913 / 161→163。
     # #3315 再因接线而增（913→916 / 163→165）：mcp_sync_audits.ledger_id 落点迁移
     # （#3315 阶段②），本体在 `core/migrations_mcp.py`（新文件，MCP 域迁移归口）。
-    "backend/app/core/database.py": {'lines': 916, 'max_func': 165, 'max_cc': 14},
+    # 916→918 / 165→167：mcp_sync_tasks 同账户 running 唯一索引的接线（注释 + 调用各一行）。
+    # 只在启动时补，是因为 `create_all` 不替存量表建索引——缺了它去重会静默退回「先查后插」。
+    "backend/app/core/database.py": {'lines': 918, 'max_func': 167, 'max_cc': 14},
     "backend/app/core/migrations_agent.py": {'lines': 89, 'max_func': 26, 'max_cc': 9},
     # D135：asset_snapshots 组合维度（加列 + 重建唯一键）。独立成模块而不是塞进
     # migrations.py（后者 3000+ 行冻结），与 migrations_ledgers / migrations_agent 同范式。
     "backend/app/core/migrations_snapshots.py": {'lines': 87, 'max_func': 35, 'max_cc': 9},
     "backend/app/core/migrations_ledgers.py": {'lines': 55, 'max_func': 11, 'max_cc': 4},
     # #3315：mcp_sync_audits.ledger_id 落点列（加列走 _add_columns_if_missing 通道）。
-    "backend/app/core/migrations_mcp.py": {'lines': 39, 'max_func': 21, 'max_cc': 3},
+    # 39→99 / 21→25：mcp_sync_tasks 唯一索引迁移（`_ensure_index` 通道 + 建索引前
+    # 合并重复 running 行）。同一域、同一归口，不新开文件；拆成独立模块只会让
+    # 「MCP 迁移在哪」多一个答案。
+    "backend/app/core/migrations_mcp.py": {'lines': 99, 'max_func': 25, 'max_cc': 3},
     # #3315（1079→1080）：mcp_account_links 登记到 user 域（绑定表，含 user_id）。
     "backend/app/core/db_factory.py": {'lines': 1081, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},

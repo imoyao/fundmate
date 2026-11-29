@@ -11,9 +11,42 @@ SQLite 裸 ALTER），幂等由「列已存在则跳过」保证——本仓没�
 """
 
 from loguru import logger
+from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
-from app.core.migrations import _add_columns_if_missing, _table_exists
+from app.core.migrations import _add_columns_if_missing, _ensure_index, _table_exists
+from app.core.time_utils import now_shanghai
+
+#: 同账户仅一条 running 的部分唯一索引名。**必须**与 ``models/mcp_sync_task``
+#: 里 ``Index`` 的名字一致：create_all（新库）与迁移（存量库）是两条建索引路径，
+#: 名字不同就会出现两条等价索引，谁也说不清哪条在生效。
+RUNNING_INDEX = 'uq_mcp_sync_task_running_account'
+
+#: 建索引前合并并行任务时，给被合并行的收尾文案（它们对应的 worker 早已随进程消失）
+MERGED_RUNNING_MESSAGE = '同一账户存在并行同步，本任务已合并（保留最新一条）'
+
+
+def _collapse_duplicate_running(engine: Engine) -> int:
+    """把同账户的重复 running 行收成 error（每个账户保留最新一条），返回条数。
+
+    为什么必须先做：唯一索引在已有重复数据上创建会直接失败，而重复 running 恰恰
+    是旧实现（先查后插）并发时留下的存量——不先收拾，升级会卡在启动。
+    保留最新一条是因为它最可能是「真的还在跑」的那个（多进程/CLI 同时开库的场景）。
+    """
+    with engine.connect() as conn:
+        result = conn.execute(
+            text(
+                "UPDATE mcp_sync_tasks SET status = 'error', error_message = :msg, finished_at = :now "
+                "WHERE status = 'running' AND id NOT IN ("
+                "  SELECT MAX(id) FROM mcp_sync_tasks WHERE status = 'running'"
+                '  GROUP BY user_id, provider, account_group, upstream_account_id'
+                ')'
+            ),
+            # 时间传 ISO 字符串：裸 SQL 的参数没有类型信息，sqlite3 不能直接绑 datetime
+            {'msg': MERGED_RUNNING_MESSAGE, 'now': now_shanghai().replace(tzinfo=None).isoformat(sep=' ')},
+        )
+        conn.commit()
+        return int(result.rowcount or 0)
 
 
 def migrate_mcp_sync_audit_ledger(engine: Engine) -> str:
@@ -37,3 +70,30 @@ def migrate_mcp_sync_audit_ledger(engine: Engine) -> str:
         logger.info('[OK] mcp_sync_audits 增加落点列 ledger_id（#3315）')
         return f'[OK] 增加列 {added}'
     return '[SKIP] mcp_sync_audits.ledger_id 已存在'
+
+
+def migrate_mcp_sync_task_running_index(engine: Engine) -> str:
+    """mcp_sync_tasks 补「同账户仅一条 running」的部分唯一索引（幂等的底座）。
+
+    为什么必须走迁移、不能只靠模型：``create_all()`` 只为**缺失的表**建索引，
+    表已经存在（#3318 上线过）就什么都不做——存量库里这条索引永远不会出现，
+    应用层的去重便退回「先查后插」，也就是这次要修的那个竞态原样复现。而它不会
+    以错误的形式出现：并发时静默多跑一次同步（上游多调一次、审计双写），
+    谁也不会发现。所以这条索引是本 PR 的核心判据，必须确保它在老库上也真的建了。
+    """
+    if not _table_exists(engine, 'mcp_sync_tasks'):
+        return '[SKIP] mcp_sync_tasks 表不存在（空库，init_db 将按新模型建表）'
+
+    collapsed = _collapse_duplicate_running(engine)
+    created = _ensure_index(
+        engine,
+        RUNNING_INDEX,
+        f'CREATE UNIQUE INDEX IF NOT EXISTS {RUNNING_INDEX} '
+        'ON mcp_sync_tasks (user_id, provider, account_group, upstream_account_id) '
+        "WHERE status = 'running'",
+        table='mcp_sync_tasks',
+    )
+    if created:
+        logger.info(f'[OK] mcp_sync_tasks 建立同账户 running 唯一索引（合并并行任务 {collapsed} 条）')
+        return f'[OK] 建索引 {RUNNING_INDEX}（合并并行任务 {collapsed} 条）'
+    return f'[SKIP] {RUNNING_INDEX} 已存在'
