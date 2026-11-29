@@ -5,7 +5,7 @@
 （SSRF 红线，见 docs/dev/mcp-connection-management.md §7）。
 """
 
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -51,3 +51,30 @@ class SyncIn(BaseModel):
 
     accounts: List[SyncAccountIn] = Field(..., min_length=1)
     ledger_id: int = Field(..., gt=0)
+
+
+class FlowPreviewIn(BaseModel):
+    """流水同步预览（#3326）：一个账户 + 一个落点账本 + 一种模式。
+
+    ``account_name`` 只做落库行的「所属账户」文本（用户在交易记录里认得出是哪
+    个账户导的）；真正的账户归属判定用 ``account.group/id``，不收自由文本。
+    ``mode='opening'`` 时 ``start`` / ``end`` 无意义（期初建仓只有一个日期）。
+    """
+
+    account: SyncAccountIn
+    account_name: str = Field('', max_length=100)
+    ledger_id: int = Field(..., gt=0)
+    mode: str = Field('history', pattern='^(history|opening)$')
+    as_of: Optional[str] = Field(None, max_length=10)
+    start: Optional[str] = Field(None, max_length=10)
+    end: Optional[str] = Field(None, max_length=10)
+
+
+class FlowCommitIn(BaseModel):
+    """流水落库（#3326）：用户勾选后的预览行原样回传。
+
+    行内容不做逐字段白名单 —— 但 ``ledger_id`` 必须逐行校验归属（服务层），
+    否则用户可以把流水写进别人的账本。
+    """
+
+    rows: List[dict] = Field(..., min_length=1)

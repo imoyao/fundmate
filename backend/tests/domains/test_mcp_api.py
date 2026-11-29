@@ -485,3 +485,137 @@ def test_unbind_is_idempotent(client, tzzb_sync_key, sync_ledger, db):
         )
     resp = client.delete('/api/mcp/connections/tzzb/links/fund_key/80381665/')
     assert resp.status_code == 200
+
+
+# ── 流水预览 / 落库（#3326）─────────────────────────────────────────────
+# 判据不是「返回 200」，而是：①预览**不写库**；②落库**真的写进去了**且重跑幂等；
+# ③账本归属被拒（预览行是客户端回传的，不校验就能往别人账本塞数据）。
+
+
+def _flow_row(ledger_id: int, **over) -> dict:
+    row = {
+        'trade_date': '2026-11-20',
+        'type': 'etf',
+        'symbol': 'SZ159316',
+        'name': '创新药E',
+        'op_type': 'buy',
+        'quantity': 3500.0,
+        'price': 0.96,
+        'amount': 3360.0,
+        'fee': 0.4,
+        'account_name': '股票账户',
+        'ledger_id': ledger_id,
+        'import_hash': 'abcdef0123456789abcdef0123456789',
+        'source': 'ths_stock',
+        'is_duplicate': False,
+        'error': None,
+    }
+    row.update(over)
+    return row
+
+
+def test_flow_preview_requires_connection(client, sync_ledger):
+    resp = client.post(
+        '/api/mcp/connections/tzzb/flows/preview/',
+        json={'account': {'group': 'fund_key', 'id': '80381665'}, 'ledger_id': sync_ledger},
+    )
+    assert resp.status_code == 422
+    assert 'Token' in resp.get_json()['message']
+
+
+def test_flow_preview_returns_rows_and_writes_nothing(client, tzzb_sync_key, sync_ledger, db, monkeypatch):
+    from app.domains.transactions.models import Transaction
+    from app.services.mcp import flow_import
+
+    stock = {
+        'page': 1,
+        'count': 200,
+        'maxPage': 1,
+        'list': [
+            {
+                'stockCode': '159316',
+                'stockName': '创新药E',
+                'entryPrice': '0.9600',
+                'entryCount': '3500',
+                'entryMoney': '3360.0000',
+                'entryDate': '2026-11-20',
+                'opName': '买入',
+                'feeTotal': '0.4000',
+            }
+        ],
+    }
+    _stub_sync_upstream(monkeypatch, {flow_import.MONEY_TOOL: json.dumps(stock)})
+
+    resp = client.post(
+        '/api/mcp/connections/tzzb/flows/preview/',
+        json={
+            'account': {'group': 'fund_key', 'id': '80381665'},
+            'account_name': '股票账户',
+            'ledger_id': sync_ledger,
+            'start': '2026-11-01',
+            'end': '2026-11-29',
+        },
+    )
+    assert resp.status_code == 200, resp.get_json()
+    data = resp.get_json()['data']
+    assert data['mode'] == 'history'
+    assert data['counts'] == {'total': 1, 'new': 1, 'duplicate': 0, 'error': 0}
+    assert data['rows'][0]['op_type'] == 'buy'
+    assert data['rows'][0]['import_hash']
+    # 预览是只读的
+    assert db.query(Transaction).filter(Transaction.ledger_id == sync_ledger).count() == 0
+
+
+def test_flow_preview_rejects_foreign_ledger(client, tzzb_sync_key, db):
+    from app.domains.ledgers.models import Ledger
+
+    db.add(Ledger(id=991, name='别家账本', ledger_type='stock', family_id=99))
+    db.commit()
+
+    resp = client.post(
+        '/api/mcp/connections/tzzb/flows/preview/',
+        json={'account': {'group': 'fund_key', 'id': '80381665'}, 'ledger_id': 991},
+    )
+    assert resp.status_code == 422
+    assert '账本' in resp.get_json()['message']
+
+
+def test_flow_commit_writes_rows_and_is_idempotent(client, tzzb_sync_key, sync_ledger, db, monkeypatch):
+    from app.domains.transactions.models import Transaction
+
+    monkeypatch.setattr('app.services.importer.import_entry.trigger_catalog_backfill_async', lambda *a, **k: False)
+    monkeypatch.setattr('app.services.importer.import_entry.trigger_industry_map_backfill_async', lambda *a, **k: False)
+    row = _flow_row(sync_ledger)
+
+    resp = client.post('/api/mcp/connections/tzzb/flows/commit/', json={'rows': [row]})
+    assert resp.status_code == 200, resp.get_json()
+    assert resp.get_json()['data']['imported'] == 1
+
+    db.expire_all()
+    txn = db.query(Transaction).filter(Transaction.ledger_id == sync_ledger).one()
+    assert (txn.quantity, txn.price, txn.amount, txn.fee) == (35000000, 9600, 336000, 40)
+    assert txn.source == 'ths_stock'  # 复用同花顺导入来源（枚举冻结，见 flow_import 模块注释）
+
+    again = client.post('/api/mcp/connections/tzzb/flows/commit/', json={'rows': [row]})
+    assert again.status_code == 200
+    assert again.get_json()['data']['imported'] == 0
+    assert again.get_json()['data']['skipped'] == 1
+
+
+def test_flow_commit_rejects_foreign_ledger(client, tzzb_sync_key, db):
+    """预览行是客户端回传的：不校验归属就等于允许往别人账本塞流水。"""
+    from app.domains.ledgers.models import Ledger
+    from app.domains.transactions.models import Transaction
+
+    db.add(Ledger(id=991, name='别家账本', ledger_type='stock', family_id=99))
+    db.commit()
+
+    resp = client.post('/api/mcp/connections/tzzb/flows/commit/', json={'rows': [_flow_row(991)]})
+    assert resp.status_code == 422
+    assert '账本' in resp.get_json()['message']
+    assert db.query(Transaction).count() == 0
+
+
+def test_flow_commit_rejects_row_without_ledger(client, tzzb_sync_key, db):
+    resp = client.post('/api/mcp/connections/tzzb/flows/commit/', json={'rows': [_flow_row(0)]})
+    assert resp.status_code == 422
