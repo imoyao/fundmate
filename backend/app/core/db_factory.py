@@ -516,9 +516,7 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'user_mcp_credentials': DOMAIN_USER,  # 用户 MCP 凭据（S5）：含 user_id + 密文，绝不落市场库
     'mcp_oauth_states': DOMAIN_USER,  # OAuth 一次性 state（S5b）：含 user_id + 加密 verifier
     'mcp_oauth_clients': DOMAIN_USER,  # DCR 注册结果（服务级，provider 唯一；重启复用）
-    'mcp_provider_tools': DOMAIN_USER,  # 工具目录采样缓存（服务级，S5g；与 OAuth 编排同域）
-    'mcp_providers': DOMAIN_USER,  # 服务基本信息（应用市场卡片；服务级无 user_id）
-    'mcp_provider_actions': DOMAIN_USER,  # 动作定义（详情抽屉能力清单；服务级）
+    'mcp_provider_tools': DOMAIN_USER, 'mcp_providers': DOMAIN_USER, 'mcp_provider_actions': DOMAIN_USER,  # 三张服务级 MCP 表（工具目录 / 服务信息 / 动作定义）
     'mcp_sync_audits': DOMAIN_USER,  # 数据同步审计（#3304；含 user_id，账户选择与置信度留痕）
     'mcp_account_links': DOMAIN_USER,  # 账户绑定（#3315 阶段②；含 user_id，上游账户 ↔ 本地账本）
     'family_members': DOMAIN_USER,  # 家庭成员档案（#1173，含 family_id；与 users 登录账号解耦）
