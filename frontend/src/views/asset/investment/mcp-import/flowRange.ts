@@ -18,3 +18,38 @@ export function defaultFlowRange(now: Date = new Date()): [string, string] {
   const start = new Date(now.getFullYear(), 0, 1);
   return [toDateText(start), toDateText(now)];
 }
+
+/** 往前 N 个月（日期超过目标月天数时收到月末，避免 5-31 减 3 月变成 3-3） */
+function monthsBefore(now: Date, months: number): Date {
+  const year = now.getFullYear();
+  const month = now.getMonth() - months;
+  const lastDay = new Date(year, month + 1, 0).getDate();
+  return new Date(year, month, Math.min(now.getDate(), lastDay));
+}
+
+export interface RangePreset {
+  key: string;
+  label: string;
+  range: [string, string];
+}
+
+/**
+ * 常用区间快捷项：多数人要么补全年、要么只看最近一两个月。
+ * 只做「填值」，不替用户提交 —— 点一下仍要再点主按钮才拉取，避免误触即请求上游。
+ */
+export function rangePresets(now: Date = new Date()): RangePreset[] {
+  const end = toDateText(now);
+  return [
+    { key: "year", label: "今年", range: defaultFlowRange(now) },
+    {
+      key: "q3",
+      label: "近 3 个月",
+      range: [toDateText(monthsBefore(now, 3)), end]
+    },
+    {
+      key: "m1",
+      label: "近 1 个月",
+      range: [toDateText(monthsBefore(now, 1)), end]
+    }
+  ];
+}

@@ -1,36 +1,64 @@
 <!--
-  同步导入 · 第 1 步：选范围（#3328 / UI 重设计 #3332）。
+  同步导入 · 第 1 步：选范围（#3328 / UI 重设计 2026-11-30）。
 
-  两列布局：左列只放「这一步要做的决定」（模式 + 日期 + 拉取），
-  右列放「这次导入会做什么」——账户与账本分两行展示，说明用编号列表。
-  老版把四件事挤在一行、下面留 2/3 空白，信息层级全靠字号，读起来很累。
+  这一步只决定三件事：用哪种方式、拉哪段区间、点按钮。所以是**一列**，不是两列：
+  老版把三个控件塞进 340px 侧栏、把三句话塞进 700px 右栏 —— 结果日期选择器
+  （Element Plus 的 daterange 固定 350px）直接撑破卡片边框，而右栏的说明行长一百多字。
 
-  账户与账本从入口带过来，这一步不再让用户选——它们是对账页已经确认过的上下文。
+  版面（自上而下）：导入方式（两张可选卡）→ 日期区间（快捷区间 + 选择器）
+  → 底部操作条（左边「只预览不写库」，右边主按钮）。勾选规则退到卡片下方一行，
+  它们是解释，不是这一屏要做的决定。
+
+  账户与账本从入口带过来，这一步不再让用户选 —— 它们是页头已经确认过的上下文。
 -->
 <template>
-  <ImportFlowColumns side-width="340px">
-    <ImportFlowCard title="导入设置" class="scope-form">
-      <el-radio-group
-        :model-value="mode"
-        class="scope-modes"
-        @update:model-value="onMode"
-      >
-        <el-radio value="history" class="scope-mode">
-          <span class="scope-mode__body">
-            <strong>历史流水</strong>
-            <small>按成交流水逐笔导入，适合已有流水的账本</small>
-          </span>
-        </el-radio>
-        <el-radio value="opening" class="scope-mode">
-          <span class="scope-mode__body">
-            <strong>期初建仓</strong>
-            <small>从上游持仓一次性建仓，仅用于空账本</small>
-          </span>
-        </el-radio>
-      </el-radio-group>
+  <div class="scope">
+    <section class="scope-card">
+      <div class="scope-section">
+        <h2 class="scope-section__title">导入方式</h2>
 
-      <div v-if="mode === 'history'" class="scope-range">
-        <label class="scope-range__label">日期区间</label>
+        <el-radio-group
+          :model-value="mode"
+          class="scope-modes"
+          @update:model-value="onMode"
+        >
+          <el-radio
+            v-for="option in modeOptions"
+            :key="option.value"
+            :value="option.value"
+            class="scope-mode"
+            :class="{ 'is-active': mode === option.value }"
+          >
+            <span class="scope-mode__body">
+              <strong>{{ option.title }}</strong>
+              <small>{{ option.desc }}</small>
+            </span>
+            <IconifyIconOffline
+              v-if="mode === option.value"
+              icon="ep:success-filled"
+              class="scope-mode__mark"
+            />
+          </el-radio>
+        </el-radio-group>
+      </div>
+
+      <div v-if="mode === 'history'" class="scope-section">
+        <div class="scope-section__head">
+          <h2 class="scope-section__title">日期区间</h2>
+          <div class="scope-presets" role="group" aria-label="常用区间">
+            <button
+              v-for="preset in presets"
+              :key="preset.key"
+              type="button"
+              class="scope-preset"
+              :class="{ 'is-active': isPresetActive(preset) }"
+              @click="emit('update:range', preset.range)"
+            >
+              {{ preset.label }}
+            </button>
+          </div>
+        </div>
+
         <el-date-picker
           :model-value="range ?? undefined"
           type="daterange"
@@ -38,65 +66,49 @@
           value-format="YYYY-MM-DD"
           start-placeholder="开始日期"
           end-placeholder="结束日期"
-          class="scope-range__picker"
+          class="scope-picker"
           @update:model-value="onRange"
         />
-        <p class="scope-range__hint">
-          默认今年，可按需收窄；上游一次最多翻 20 页。
+        <p class="scope-hint">
+          默认今年，可按需收窄；上游一次最多翻 20 页（约 4000 行）。
         </p>
       </div>
 
-      <el-button
-        type="primary"
-        size="large"
-        class="scope-submit"
-        :loading="loading"
-        @click="emit('load')"
-      >
-        {{ mode === "history" ? "拉取流水" : "拉取期初持仓" }}
-      </el-button>
-    </ImportFlowCard>
+      <p v-else class="scope-hint scope-hint--lead">{{ openingHint }}</p>
 
-    <ImportFlowCard title="这次导入会做什么" class="scope-guide">
-      <dl class="scope-target">
-        <div>
-          <dt>上游账户</dt>
-          <dd>{{ accountLabel }}</dd>
-        </div>
-        <div>
-          <dt>同步到</dt>
-          <dd>{{ targetLabel }}</dd>
-        </div>
-      </dl>
+      <footer class="scope-actions">
+        <p class="scope-actions__note">
+          <IconifyIconOffline icon="ep:view" />
+          这一步只做预览，不会写入账本：拉取后逐笔勾选，点「导入」才落库。
+        </p>
+        <el-button
+          type="primary"
+          size="large"
+          class="scope-actions__submit"
+          :loading="loading"
+          @click="emit('load')"
+        >
+          {{ mode === "history" ? "拉取流水" : "拉取期初持仓" }}
+        </el-button>
+      </footer>
+    </section>
 
-      <p class="scope-note">
-        <strong>这一步只做预览，不会写入账本。</strong>
-        拉取后逐笔勾选，点「导入」才真正落库。
-      </p>
-
-      <p class="scope-mode-tip">{{ modeTip }}</p>
-
-      <ol class="scope-list">
-        <li>默认只勾<strong>新增</strong>行；「本地已有」需你自己确认。</li>
-        <li>多记一笔会带偏持仓与成本，漏勾只需再导一次。</li>
-        <li>「无法导入」的行是未识别的操作名或解析不了的日期，需人工处理。</li>
-      </ol>
-    </ImportFlowCard>
-  </ImportFlowColumns>
+    <ul class="scope-tips">
+      <li>预览默认只勾「新增」行，「本地已有」需要你自己确认后再导。</li>
+      <li>多记一笔会带偏持仓与成本；漏勾不用返工，再导一次即可。</li>
+      <li>「无法导入」的行缺数量 / 单价，或操作名未识别，需要人工补。</li>
+    </ul>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
-import ImportFlowCard from "@/views/asset/investment/import/components/ImportFlowCard.vue";
-import ImportFlowColumns from "@/views/asset/investment/import/components/ImportFlowColumns.vue";
+import { rangePresets, type RangePreset } from "../flowRange";
 import type { FlowMode } from "../composables/useFlowImport";
 
 const props = defineProps<{
   mode: FlowMode;
   range: [string, string] | null;
   loading: boolean;
-  accountLabel: string;
-  targetLabel: string;
 }>();
 
 const emit = defineEmits<{
@@ -105,12 +117,31 @@ const emit = defineEmits<{
   load: [];
 }>();
 
-/** 两种模式的数据来源不同，右列说明跟着换，避免用户拿建仓逻辑去导流水 */
-const modeTip = computed(() =>
-  props.mode === "opening"
-    ? "按期初建仓写入：份额与成本取上游持仓、日期取今天。已有流水的账本请用历史流水，否则会重复建仓。"
-    : "上游成交流水按笔导入。标「本地已有」的是本地已存在同一笔，标「无法导入」的是没见过的操作名或解析不了的日期。"
-);
+const modeOptions = [
+  {
+    value: "history" as const,
+    title: "历史流水",
+    desc: "按成交流水逐笔导入，适合已有流水的账本"
+  },
+  {
+    value: "opening" as const,
+    title: "期初建仓",
+    desc: "按上游持仓一次性建仓，仅用于空账本"
+  }
+];
+
+const openingHint =
+  "按期初建仓写入：份额与成本取上游持仓、日期取今天。已有流水的账本请用历史流水，否则会重复建仓。";
+
+const presets = rangePresets();
+
+/** 快捷项高亮跟着当前区间走：手改日期后不再「假装还选中今年」 */
+function isPresetActive(preset: RangePreset): boolean {
+  const current = props.range;
+  return Boolean(
+    current && current[0] === preset.range[0] && current[1] === preset.range[1]
+  );
+}
 
 function onMode(value: string | number | boolean | undefined): void {
   emit("update:mode", value === "opening" ? "opening" : "history");
@@ -126,34 +157,96 @@ function onRange(value: unknown): void {
 </script>
 
 <style scoped lang="scss">
-.scope-modes {
+@use "@/style/breakpoints" as bp;
+
+.scope {
+  /* 只装三个控件的表单，铺满 1100px 会让每个控件都孤零零；760 是「一屏看完」的宽度。
+     左对齐而不是居中：上面的标题与步骤条都在左边，卡片飘在中间会像另一套页面。 */
+  max-width: 760px;
+}
+
+.scope-card {
+  padding: var(--space-standard);
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+}
+
+.scope-section + .scope-section {
+  padding-top: var(--space-standard);
+  margin-top: var(--space-standard);
+  border-top: 1px solid var(--divider-default);
+}
+
+.scope-section__head {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+
+.scope-section__title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.scope-section__head .scope-section__title {
+  margin-bottom: 0;
+}
+
+/* ── 导入方式：两张等分可选卡 ── */
+.scope-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
   align-items: stretch;
+  width: 100%;
 }
 
 .scope-mode {
+  position: relative;
   height: auto;
-  padding: var(--space-3);
+  padding: var(--space-3) var(--space-4);
   margin-right: 0;
-  border: 1px solid var(--border-default);
+  border: 1.5px solid var(--border-default);
   border-radius: var(--radius-md);
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease;
 
   &:deep(.el-radio__input) {
-    align-self: flex-start;
-    margin-top: 2px;
+    display: none;
   }
 
   &:deep(.el-radio__label) {
-    padding-left: var(--space-2);
+    display: block;
+    padding-left: 0;
+    white-space: normal;
+  }
+
+  &:hover {
+    border-color: var(--brand-400);
+  }
+
+  &:focus-within {
+    box-shadow: var(--focus-ring);
+  }
+
+  &.is-active {
+    background-color: var(--brand-100);
+    border-color: var(--brand-700);
   }
 }
 
 .scope-mode__body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
+  padding-right: var(--space-4);
   line-height: 1.5;
 
   strong {
@@ -164,96 +257,136 @@ function onRange(value: unknown): void {
 
   small {
     font-size: var(--text-label);
+    line-height: 1.5;
     color: var(--text-secondary);
   }
 }
 
-.scope-range {
-  margin-top: var(--space-4);
+.scope-mode__mark {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  font-size: var(--text-small);
+  color: var(--brand-700);
 }
 
-.scope-range__label {
-  display: block;
-  margin-bottom: var(--space-2);
+/* ── 日期区间 ── */
+.scope-presets {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
+.scope-preset {
+  padding: var(--space-1) var(--space-2);
+  font-family: inherit;
   font-size: var(--text-label);
   color: var(--text-secondary);
+  cursor: pointer;
+  background-color: transparent;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  transition:
+    color 150ms ease,
+    border-color 150ms ease,
+    background-color 150ms ease;
+
+  &:hover {
+    color: var(--text-primary);
+    border-color: var(--brand-400);
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+
+  &.is-active {
+    color: var(--brand-ink);
+    background-color: var(--brand-100);
+    border-color: var(--brand-300);
+  }
 }
 
-.scope-range__picker {
+/* Element Plus 的 daterange 自带 350px 固定宽（`.el-date-editor` 上的
+   --el-date-editor-daterange-width），容器变窄它不会自己缩，会撑破卡片边框。
+   注意必须从自己的容器用 :deep() 选择器穿透：el-date-picker 的根节点**不带**
+   本组件的 scope 属性（实测 attrs 只有 class/tabindex），直接写 `.scope-picker`
+   的 scoped 规则一条都匹配不上。 */
+.scope-section :deep(.scope-picker) {
+  --el-date-editor-daterange-width: 100%;
+
   width: 100%;
-  // Element Plus 的 daterange 自带 min-width，窄列里会撑破卡片；显式压回列宽
-  min-width: 0;
-  max-width: 100%;
+
+  /* 铺满整行会让起止日期被推到两端、中间空出半个屏幕；360 是 EP 原生宽度，
+     两个日期挨在一起才读得出「从哪天到哪天」 */
+  max-width: 360px;
 }
 
-.scope-range__hint {
+.scope-section :deep(.el-range-input) {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  text-align: left;
+}
+
+.scope-hint {
   margin: var(--space-2) 0 0;
+  font-size: var(--text-label);
+  line-height: 1.6;
+  color: var(--text-tertiary-ink);
+}
+
+.scope-hint--lead {
+  margin: var(--space-3) 0 0;
+  line-height: 1.7;
+}
+
+/* ── 底部操作条 ── */
+.scope-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  padding-top: var(--space-4);
+  margin-top: var(--space-standard);
+  border-top: 1px solid var(--divider-default);
+}
+
+.scope-actions__note {
+  display: flex;
+  flex: 1 1 240px;
+  gap: var(--space-1);
+  align-items: center;
+  margin: 0;
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
 }
 
-.scope-submit {
-  width: 100%;
-  margin-top: var(--space-4);
+.scope-actions__submit {
+  min-width: 132px;
 }
 
-.scope-target {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-  padding: var(--space-3);
-  margin: 0 0 var(--space-4);
-  background-color: var(--bg-subtle);
-  border-radius: var(--radius-md);
-
-  dt {
-    font-size: var(--text-label);
-    color: var(--text-tertiary-ink);
-  }
-
-  dd {
-    margin: var(--space-1) 0 0;
-    font-size: var(--text-body);
-    font-weight: 600;
-    color: var(--text-primary);
-    overflow-wrap: anywhere;
-  }
-}
-
-.scope-note {
-  padding: var(--space-3);
-  margin: 0 0 var(--space-3);
-  font-size: var(--text-label);
-  line-height: 1.7;
-  color: var(--text-secondary);
-  background-color: var(--bg-subtle);
-  border-left: 3px solid var(--color-warning-ink);
-  border-radius: var(--radius-md);
-
-  strong {
-    color: var(--text-primary);
-  }
-}
-
-.scope-mode-tip {
-  margin: 0 0 var(--space-3);
-  font-size: var(--text-label);
-  line-height: 1.7;
-  color: var(--text-secondary);
-}
-
-.scope-list {
+/* 勾选规则是解释、不是这一屏要做的决定：放在卡片外，用项目符号保持可扫读 */
+.scope-tips {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
   padding-left: var(--space-4);
-  margin: 0;
+  margin: var(--space-3) 0 0;
   font-size: var(--text-label);
-  line-height: 1.6;
-  color: var(--text-secondary);
+  line-height: 1.7;
+  color: var(--text-tertiary-ink);
+}
 
-  strong {
-    color: var(--text-primary);
+/* 窄屏：两张方式卡竖排，避免每张只剩半行字 */
+@include bp.below("sm") {
+  .scope-modes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .scope-actions__submit {
+    width: 100%;
   }
 }
 </style>

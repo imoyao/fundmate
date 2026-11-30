@@ -35,8 +35,10 @@
          老版「3500 @ 0.9600」一列又长又难扫读，拆开后数量右对齐、单价按资产类型取精度 -->
     <el-table-column label="标的" min-width="160">
       <template #default="{ row }">
-        <div class="flow-symbol">{{ asRow(row).symbol }}</div>
-        <div class="flow-name">{{ asRow(row).name || "—" }}</div>
+        <!-- 产品列走全站统一的 ProductDisplay（名称 + # 代码 + 类型），
+             别在这里手抄一套「代码在上、名称在下」的结构：同一个标的在流水、
+             持仓、账本明细里必须是同一种长相。 -->
+        <ProductDisplay :name="asRow(row).name" :symbol="asRow(row).symbol" />
       </template>
     </el-table-column>
     <el-table-column label="方向" width="64">
@@ -55,7 +57,11 @@
       </template>
     </el-table-column>
     <el-table-column label="金额" width="104" align="right">
-      <template #default="{ row }">{{ money(asRow(row).amount) }}</template>
+      <template #default="{ row }">
+        <span :title="amountHint(asRow(row))">{{
+          money(asRow(row).amount)
+        }}</span>
+      </template>
     </el-table-column>
     <el-table-column label="状态" width="92">
       <template #default="{ row }">
@@ -77,6 +83,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import ProductDisplay from "@/components/ProductDisplay/index.vue";
 import { useEnumLabels } from "@/composables/useEnumLabels";
 import { PRICE_PLACEHOLDER, formatPrice } from "@/utils/pricePrecision";
 import type { KeyedFlowRow } from "../mcpFlowTypes";
@@ -138,6 +145,15 @@ function money(value: number): string {
   return value ? `¥${Number(value).toFixed(2)}` : "—";
 }
 
+/** 金额列显示「—」的两种含义差很远：股份划转本来没有成交金额，缺失才是问题 */
+function amountHint(row: KeyedFlowRow): string {
+  if (row.amount) return "";
+  if (row.op_type === "deposit" || row.op_type === "withdraw") {
+    return "股份划转只有份额、没有成交金额，成本按单价计";
+  }
+  return "上游这一行没有金额";
+}
+
 /** 现金类（派息/缴税）在上游没有价格，显示「—」而不是 `0.0000`。
  *
  * 价格位数走 `formatPrice`（股票 2 位 / 基金净值 4 位），别在这里写死 toFixed。
@@ -148,16 +164,6 @@ function priceText(row: KeyedFlowRow): string {
 </script>
 
 <style scoped>
-.flow-symbol {
-  font-family: var(--font-mono);
-  font-size: var(--text-label);
-}
-
-.flow-name {
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
-}
-
 .flow-state {
   font-size: var(--text-label);
 }
