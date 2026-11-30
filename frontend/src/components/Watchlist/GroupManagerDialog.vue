@@ -65,7 +65,6 @@
               :disabled="group.is_system"
               confirm-button-text="删除"
               cancel-button-text="取消"
-              popper-class="danger-popconfirm"
               @confirm="deleteGroup(group.id)"
             >
               <template #reference>
