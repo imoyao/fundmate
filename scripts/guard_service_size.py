@@ -263,6 +263,15 @@ NEW_FILE_LIMITS = {
 # 无法下沉。聚合 / 通知 / watchlist 分组 / 日期集合查询全部下沉到新文件
 # `services/rebalance_alert.py`（走 NEW_FILE_LIMITS），job 只留 8 行接线（1 import +
 # before 快照 + after diff + 一行分发）。max_func/max_cc 未变 = 纯接线增量，非职责膨胀。
+# 2026-11-30 D139（导入回放不再套「申报」整手规则 + 科创板前缀 + 沪市 LOF 归类）实测回写：
+# symbol_utils.py 478→484（`derive_security_type` / `_get_asset_type` 补 50xxxx=场内基金，
+# 两处注释说明号段由来），trading.py 140→147 / max_func 28→34（`_get_rule` 先
+# `strip_exchange_prefix` 再判号段，函数内 4 行注释解释「带前缀时 startswith 恒假」），
+# position_buy_command.py 684→687（申购码判断上移到整手分支之外，否则跳过整手后
+# 730xxx 会被落成持仓），orchestrator_parse.py 553→561（导入侧 `skip_lot_check` 恒真 +
+# 说明为什么回放不套申报规则）。全部是判断逻辑与说明的真实增量，三项复杂度里只有
+# trading.py max_func 随注释上升，max_cc 未变（仍是 10）；非放宽阈值：
+# `test_baseline_matches_current_metrics` 要求基线与实测逐项相等。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -422,7 +431,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/importer/orchestrator.py": {'lines': 35, 'max_func': 4, 'max_cc': 1},
     "backend/app/services/importer/orchestrator_commit.py": {'lines': 559, 'max_func': 217, 'max_cc': 28},
     "backend/app/services/importer/orchestrator_holdings.py": {'lines': 1201, 'max_func': 120, 'max_cc': 27},
-    "backend/app/services/importer/orchestrator_parse.py": {'lines': 553, 'max_func': 101, 'max_cc': 35},
+    "backend/app/services/importer/orchestrator_parse.py": {'lines': 561, 'max_func': 101, 'max_cc': 35},
     "backend/app/services/importer/parsers/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/importer/parsers/alipay_fund.py": {'lines': 224, 'max_func': 85, 'max_cc': 28},
     "backend/app/services/importer/parsers/alipay_pdf.py": {'lines': 239, 'max_func': 70, 'max_cc': 28},
@@ -554,7 +563,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/pnl_snapshot_store.py": {'lines': 455, 'max_func': 61, 'max_cc': 22},
     "backend/app/services/portfolio_service.py": {'lines': 520, 'max_func': 118, 'max_cc': 19},
     "backend/app/services/position_aggregation.py": {'lines': 624, 'max_func': 163, 'max_cc': 47},
-    "backend/app/services/position_buy_command.py": {'lines': 684, 'max_func': 79, 'max_cc': 11},
+    "backend/app/services/position_buy_command.py": {'lines': 687, 'max_func': 79, 'max_cc': 11},
     # 三期 D：/positions/ 接 `portfolio_id`（显式覆盖继承），247→257、max_func 127→135、
     # max_cc 18→19（+1 个 if）。归属条件仍只来自 portfolio_service.portfolio_position_conditions，
     # 没有新写第二条归属规则。
@@ -676,7 +685,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/thermometer/wind_valuation.py": {'lines': 122, 'max_func': 36, 'max_cc': 7},
     "backend/app/services/today_pnl.py": {'lines': 553, 'max_func': 182, 'max_cc': 37},
     "backend/app/services/trade_timeline.py": {'lines': 497, 'max_func': 235, 'max_cc': 35},
-    "backend/app/services/trading.py": {'lines': 140, 'max_func': 28, 'max_cc': 10},
+    "backend/app/services/trading.py": {'lines': 147, 'max_func': 34, 'max_cc': 10},
     "backend/app/services/transaction_service.py": {'lines': 509, 'max_func': 69, 'max_cc': 10},
     "backend/app/services/txn_name_resolver.py": {'lines': 258, 'max_func': 64, 'max_cc': 31},
     "backend/app/services/user_profile.py": {'lines': 88, 'max_func': 49, 'max_cc': 9},
@@ -766,7 +775,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/schema_drift.py": {'lines': 167, 'max_func': 38, 'max_cc': 14},
     "backend/app/core/sensitive_word_guard.py": {'lines': 150, 'max_func': 26, 'max_cc': 9},
     "backend/app/core/supabase_admin.py": {'lines': 110, 'max_func': 32, 'max_cc': 6},
-    "backend/app/core/symbol_utils.py": {'lines': 478, 'max_func': 82, 'max_cc': 23},
+    "backend/app/core/symbol_utils.py": {'lines': 484, 'max_func': 82, 'max_cc': 23},
     "backend/app/core/time_utils.py": {'lines': 43, 'max_func': 19, 'max_cc': 3},
     "backend/app/core/trading_calendar.py": {'lines': 170, 'max_func': 34, 'max_cc': 5},
     "backend/app/core/utils.py": {'lines': 289, 'max_func': 24, 'max_cc': 7},

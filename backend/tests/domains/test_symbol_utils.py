@@ -90,6 +90,15 @@ class TestNormalizeSH:
         assert norm == 'SH510050'
         assert market == 'SH'
 
+    def test_sh_lof(self, normalizer):
+        """沪市 LOF（50xxxx）是场内基金，不是股票。
+
+        2026-11-30 真机：501018 南方原油被推断成 stock，导入时套上股票整手规则，
+        申购 79 份（份额 = 金额 ÷ 净值）被判「不能低于 100 股」。
+        """
+        norm, market, stype = normalizer.normalize('501018')
+        assert (norm, market, stype) == ('SH501018', 'SH', 'etf')
+
     def test_sh_star_market(self, normalizer):
         norm, market, _ = normalizer.normalize('688001')
         assert norm == 'SH688001'
@@ -555,6 +564,17 @@ class TestDeriveSecurityTypeEtfSegments:
     )
     def test_sz_etf_segments(self, code):
         assert derive_security_type(code, 'SZ') == 'etf'
+
+    def test_sh_lof_is_etf_not_stock(self):
+        """沪市 LOF（50xxxx）与深市 LOF（16xxxx）同属场内基金。
+
+        旧口径以「个人账户极罕见」为由把 50xxxx 留在 stock（见函数 docstring），
+        2026-11-30 真机个人账户就持有 501018 / 501225 等场内 LOF，被当成股票套上
+        整手规则 —— 申购份额由「金额 ÷ 净值」决定，79 份是合法成交。
+        """
+        assert derive_security_type('501018', 'SH') == 'etf'
+        assert derive_security_type('501225', 'SH') == 'etf'
+        assert derive_security_type('161005', 'SZ') == 'etf'  # 深市 LOF 一直是对的
 
     def test_stock_and_bond_unchanged(self):
         assert derive_security_type('600519', 'SH') == 'stock'
