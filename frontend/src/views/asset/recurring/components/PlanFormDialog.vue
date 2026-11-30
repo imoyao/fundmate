@@ -49,31 +49,16 @@
       </el-form-item>
 
       <el-form-item label="扣款频率">
-        <!-- 频率与扣款日是一个复合选项（「每月 15 日」「每周一」「每两周」），
-             不能再拆成两个下拉：拆开后第一个下拉满宽，第二个会被挤到下一行。 -->
-        <el-select
-          v-model="schedule"
+        <!-- 频率与扣款日是一个复合选择：第一列选频率，第二列选扣款日，
+             省掉「先选频率、再在下一行选几号」的两步两控件。 -->
+        <el-cascader
+          v-model="schedulePath"
+          :options="SCHEDULE_OPTIONS"
+          :props="{ expandTrigger: 'hover' }"
+          popper-class="schedule-cascader-popper"
           filterable
-          default-first-option
           placeholder="选择扣款周期"
-        >
-          <el-option
-            :label="SCHEDULE_BIWEEKLY_OPTION.label"
-            :value="SCHEDULE_BIWEEKLY_OPTION.value"
-          />
-          <el-option-group
-            v-for="group in SCHEDULE_GROUPS"
-            :key="group.label"
-            :label="group.label"
-          >
-            <el-option
-              v-for="opt in group.options"
-              :key="opt.value"
-              :label="opt.label"
-              :value="opt.value"
-            />
-          </el-option-group>
-        </el-select>
+        />
       </el-form-item>
 
       <el-form-item label="开始日期">
@@ -146,11 +131,10 @@ import type { RecurringPlan, RecurringPlanPayload } from "@/api/recurring";
 import { createRecurringPlan, updateRecurringPlan } from "@/api/recurring";
 import {
   EMPTY_PLAN_FORM,
-  SCHEDULE_BIWEEKLY_OPTION,
-  SCHEDULE_GROUPS,
-  parseScheduleValue,
+  SCHEDULE_OPTIONS,
+  parseSchedulePath,
   planToForm,
-  scheduleValueOf,
+  schedulePathOf,
   validatePlanForm,
   yuanToCents,
   type PlanForm
@@ -189,13 +173,14 @@ watch(
 );
 
 /**
- * 「扣款频率」是一个复合选项：选中即同时决定 frequency 与 day_of_period，
+ * 「扣款频率」是一个级联路径：选中即同时决定 frequency 与 day_of_period，
  * 所以不再需要 onFrequencyChange 之类的事后清理（不会出现「每周 15」这种组合）。
  */
-const schedule = computed({
-  get: () => scheduleValueOf(form.value.frequency, form.value.day_of_period),
-  set: value => {
-    const parsed = parseScheduleValue(value);
+const schedulePath = computed({
+  get: () =>
+    schedulePathOf(form.value.frequency, form.value.day_of_period) as string[],
+  set: (path: string[] | null) => {
+    const parsed = parseSchedulePath(path);
     form.value.frequency = parsed.frequency;
     form.value.day_of_period = parsed.day_of_period;
   }
@@ -243,3 +228,11 @@ const handleSave = async () => {
   }
 };
 </script>
+
+<style lang="scss">
+/* 级联面板默认只露 5 个选项（EP 把菜单高度写死 204px），每月 29 个选项滚起来太久。
+   按 8 行放宽到 288px。popper 被 teleport 到 body，scoped 选择器够不到，故不加 scoped。 */
+.schedule-cascader-popper .el-cascader-menu__wrap.el-scrollbar__wrap {
+  height: 288px;
+}
+</style>

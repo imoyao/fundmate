@@ -387,10 +387,11 @@
 /* ============================================================================
    表单控件等宽基线（.form-controls-full）
    ----------------------------------------------------------------------------
-   EP 给两种控件写死了宽度：`.el-input-number{width:150px}`、
-   `.el-date-editor.el-input{width:var(--el-date-editor-width)}`（默认 220px）。
+   EP 给几种控件写死了宽度：`.el-input-number{width:150px}`、
+   `.el-date-editor.el-input{width:var(--el-date-editor-width)}`（默认 220px）、
+   `.el-cascader{width:214px}`。
    而 Tailwind v4 的 utilities 收在 @layer 里，**无层样式优先于有层**，
-   于是 `class="w-full"` 在这两个控件上静默失效——同一列里文本框 472px、
+   于是 `class="w-full"` 在这些控件上静默失效——同一列里文本框 472px、
    数字框 150px、日期框 220px 并排（2026-11-30「新建组合」弹窗实拍，用户报「组件宽度不一致」）。
    注意 `--el-date-editor-width` 改不得：它由 `.el-date-editor` **自身**声明，
    祖先上赋值会被自己的声明覆盖，只能按控件直接写宽。
@@ -398,6 +399,12 @@
    ============================================================================ */
 .form-controls-full {
   .el-input-number {
+    width: 100%;
+  }
+
+  /* 级联选择器同理：EP 把根节点写死 214px（`.el-cascader{width:214px}`），
+     与同一列 472px 的文本框并排会明显短一截（2026-11-30 定投弹窗实拍）。 */
+  .el-cascader {
     width: 100%;
   }
 
