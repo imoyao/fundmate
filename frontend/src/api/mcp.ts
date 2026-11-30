@@ -396,3 +396,68 @@ export function commitMcpFlows(provider: string, rows: McpFlowRow[]) {
     { data: { rows }, timeout: 30000 }
   );
 }
+
+// ── 账本级同步概况（D140）：账本详情页的「数据同步」区块 ───────────────────
+//
+// 与连接的 `/links/` 区别：那边按 provider 列全部绑定（连接详情抽屉用）；
+// 这边按**账本**反查，并带上最近快照、上次同步时间与能力矩阵——账本页只有
+// ledger_id，没有 provider，不能反过来猜。
+
+/** 一条可同步能力：ready = 已接通并有落点；planned = 上游有、本地还没定义口径 */
+export type McpSyncCapability = {
+  key: string;
+  label: string;
+  detail: string;
+  status: "ready" | "planned";
+  /** 对应的上游工具名（排查「到底调了哪个工具」时唯一可查的线索） */
+  tool: string;
+};
+
+/** 账本 → 上游账户的绑定（与 provider 级 links 同构，少了 ledger 那一侧） */
+export type McpLedgerLink = {
+  provider: string;
+  group: string;
+  group_label: string;
+  upstream_account_id: string;
+  /** upstream = 上游为准；local = 本地为准 */
+  authority: string;
+  updated_at: string | null;
+};
+
+/** 账户级快照（金额单位元；缺字段为 null，不补 0） */
+export type McpAccountSnapshotView = {
+  snapshot_date: string | null;
+  as_of: string | null;
+  available_funds: number | null;
+  total_market_value: number | null;
+  total_asset: number | null;
+  total_liability: number | null;
+  local_market_value: number | null;
+  local_position_count: number | null;
+  /** 上游 − 本地（缺任一值即 null） */
+  diff_market_value: number | null;
+  confidence: string | null;
+};
+
+export type McpLedgerSync = {
+  ledger: { id: number; name: string | null };
+  /** false = 该账本没有绑定上游账户（正常空态，页面不渲染同步区块） */
+  bound: boolean;
+  links: McpLedgerLink[];
+  link: McpLedgerLink | null;
+  provider_name?: string;
+  group_label?: string;
+  snapshot: McpAccountSnapshotView | null;
+  /** 与上一次快照的总资产差（只有两次以上同步才有） */
+  change: { previous_as_of: string | null; total_asset: number } | null;
+  last_reconcile_at: string | null;
+  capabilities: McpSyncCapability[];
+};
+
+/** 读账本级同步概况；账本不属于当前家庭时后端 404 */
+export function fetchLedgerSync(ledgerId: number) {
+  return http.request<McpEnvelope<McpLedgerSync>>(
+    "get",
+    `/api/mcp/ledgers/${ledgerId}/sync/`
+  );
+}

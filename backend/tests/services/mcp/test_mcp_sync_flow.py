@@ -404,6 +404,41 @@ def test_reconcile_account_summary_compares_market_value(fake_upstream, tzzb_key
     assert 'cash' not in summary['local']
 
 
+# ── 账户快照（D140）──
+def test_reconcile_archives_account_snapshot(fake_upstream, tzzb_key, make_position):
+    """对账顺带把账户级汇总按天存档：账本页的「同步」区块靠这一行。
+
+    ``wrote=False`` 仍成立——快照是我们自己的旁路留痕，不是 positions/transactions。
+    """
+    from app.models.mcp_account_snapshot import McpAccountSnapshot
+
+    _call_stock(fake_upstream)
+    make_position(symbol='159316', quantity=13500, avg_price=1.01, current_price=1.006, ledger_id=11)
+    make_position(symbol='600519', quantity=100, avg_price=16.00, current_price=16.00, ledger_id=11)
+
+    run_reconcile('tzzb', 1, _stock_account(), 11)
+
+    with user_session() as session:
+        row = session.query(McpAccountSnapshot).one()
+    assert row.ledger_id == 11
+    assert row.total_asset_cents == 2148100
+    assert row.available_funds_cents == 812762
+    assert row.local_position_count == 2
+    assert row.confidence == 'high'
+
+
+def test_reconcile_snapshot_is_one_row_per_day(fake_upstream, tzzb_key):
+    """同一天重复对账只留一行（连点 / 两个标签页），不是每次都追加。"""
+    from app.models.mcp_account_snapshot import McpAccountSnapshot
+
+    _call_stock(fake_upstream)
+    run_reconcile('tzzb', 1, _stock_account(), 11)
+    run_reconcile('tzzb', 1, _stock_account(), 11)
+
+    with user_session() as session:
+        assert session.query(McpAccountSnapshot).count() == 1
+
+
 # ── 审计 ──
 def test_reconcile_audit_never_marks_imported(fake_upstream, tzzb_key):
     _call_stock(fake_upstream)
