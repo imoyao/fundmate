@@ -6,15 +6,13 @@
 ``guard_layer_direction.py`` 的 R7 把 ``app.services.mcp`` 钉成**共享件**：家族包与
 adapters 依赖它，它不得反过来认识任何一家业务适配器（否则接第二家 MCP 服务时必然
 分叉）。本模块要复用 ``BusinessType`` 映射、``commit_import_rows`` 与
-``KEEP_HASH_SUFFIX``，本质是**导入适配器** —— 把 MCP 取回来的数据变成导入行 ——
-所以归 importer 包：``importer → mcp`` 是合法边，反过来就踩 R7。
+``KEEP_HASH_SUFFIX``，本质是**导入适配器**——``importer → mcp`` 合法，反过来踩 R7。
 
 ## 为什么单独一个模块，而不是塞进 ``sync_flow``
 
-``sync_flow`` 的产物是**只读对账结论**（``wrote=False`` 是契约），它比对的是
-「某时点的持仓余额」；本模块的产物是**可落库的流水预览行**，两者失败模式不同：
-对账只担心「结论误导」，导入要担心「重复记账 / 方向反 / 金额口径错」。混在一起
-会让「对账不写库」这条承诺变得含混，也不符合 ``guard_service_size`` 的单文件职责。
+``sync_flow`` 的产物是**只读对账结论**（``wrote=False`` 是契约），比的是「某时点的
+持仓余额」；本模块的产物是**可落库的预览行**，要担心的是「重复记账 / 方向反 /
+金额口径错」。混在一起会让「对账不写库」这条承诺含混。
 
 ## 上游给什么（2026-11-29 真机采样，非猜测）
 
@@ -24,10 +22,8 @@ adapters 依赖它，它不得反过来认识任何一家业务适配器（否�
   ``stockCode / stockName / entryPrice / entryCost / entryCount / entryMoney /
   entryDate / opName / transferFee / commission / feeTotal``。2026 年实测 492 行，
   ``opName`` 只有六种：买入 282 / 卖出 182 / 缴税 14 / 派息 12 / 转入 1 / 转出 1。
-  2026-11-30 又见两类缺口：``entryMoney`` 空串（买入，数量与单价在）、
-  ``entryCount`` + ``entryPrice`` 空串（卖出，只有金额）——前者按恒等式补成交额，
-  后者标「无法导入」而不是记成零份额卖出（见 ``_fill_trade_triplet`` /
-  ``_trade_field_problem``）。
+  2026-11-30 又见 ``entryMoney`` 空串（买入）与 ``entryCount`` + ``entryPrice``
+  空串（卖出）两种缺口，处理见 ``map_stock_row``。
 - ``queryFundSummaryHistory``：基金账户流水，参数 ``monthList``（yyyy-MM 逗号分隔，
   一次可传 12 个月）+ ``fundId`` / ``custId``。返回**列式**表
   ``{columns: [...], rows: [[...]]}``，七个列：accountName / fundCode / fundName /
@@ -38,29 +34,22 @@ adapters 依赖它，它不得反过来认识任何一家业务适配器（否�
 ## 幂等：上游没有流水号
 
 上游不提供任何交易唯一号（真机 492 行里 ``entryDate+stockCode+opName+数量+金额``
-唯一组合只有 489 个 ⇒ 有 3 组完全同形的行，可能是分笔成交）。所以幂等不能靠
-「上游 id」，只能靠**内容指纹 + 本地计数对齐**：
+唯一组合只有 489 个 ⇒ 有 3 组完全同形的行），所以幂等只能靠**内容指纹 + 本地对齐**：
 
 1. 指纹 = md5(provider | 账户 | 日期 | 代码 | 方向 | 数量 | 金额 | 费用)；
-2. 同一批里**完全同形的行折叠为一条**：2026-11-30 真机在账本 12 里发现
-   ``fp`` 与 ``fp#2`` 成对落库（id 5014/5015、4419/4421、4897/4899）。旧版把
-   同形行当成「分笔成交」加 ``#2`` 后缀放行，结果同一笔被记了两遍——指纹里
-   已经没有任何字段能区分这两行，宁可少记一笔也不能多记一笔（多记会带偏
-   持仓与成本）；将来上游补出真正的流水号再按号区分分笔成交。
+2. 同一批里**完全同形的行折叠为一条**：2026-11-30 真机在账本 12 里发现 ``fp`` 与
+   ``fp#2`` 成对落库（5014/5015、4419/4421、4897/4899）——旧版把它们当「分笔成交」
+   放行，同一笔被记了两遍。指纹里已没有字段能区分两行，宁可少记也不能多记；
 3. 已存在的 hash 直接标 ``is_duplicate``：重跑同一区间不会多记一笔。
 
-另有一道**近似重复**判断（只在预览里提示、不阻断）：本地手工录过的同标的同方向
-同日流水没有 ``import_hash``（NULL），指纹比对看不见它们。这类行按
-``(symbol, trade_date, 方向)`` 找本地流水，金额差在 1% 以内即标 ``is_duplicate``，
-避免「上游导一遍 + 手工再记一遍」的双计。
+另有**近似重复**判断（只提示、不阻断）：本地手工录的流水没有 ``import_hash``，
+指纹看不见它们，故按 ``(symbol, 有效日, 方向)`` 找本地流水，金额差 1% 内即标重复。
 
 ## 期初建仓：同一通道的另一种模式
 
-新账本没有任何流水时，用户要的不是「一年的流水」而是「现在这一仓怎么记进来的」。
-``MODE_OPENING`` 用上游持仓（数量 + 成本价）生成**一笔** ``deposit`` 行，日期取
-对账基准日：份额与成本都等于上游，且不伪造一笔现金流出（``deposit`` 不是 ``buy``）。
-它和流水模式共用预览行格式与落库入口，因此「先建仓、再补流水」与「直接导流水」
-两条路都落在 ``transactions`` 上，份额不变量（#3135）不被绕过。
+新账本要的不是「一年的流水」而是「这一仓怎么记进来的」。``MODE_OPENING`` 用上游
+持仓（数量 + 成本价）生成**一笔** ``deposit`` 行，日期取对账基准日：份额与成本等于
+上游，且不伪造现金流出。它与流水模式共用预览行格式与落库入口，份额不变量不被绕过。
 """
 
 from __future__ import annotations
@@ -224,34 +213,22 @@ def _bad_row(source: Dict[str, Any], message: str, ledger_id: int, account_name:
     )
 
 
-def _fill_trade_triplet(quantity: Decimal, price: Decimal, amount: Decimal) -> Tuple[Decimal, Decimal, Decimal]:
-    """``数量 / 单价 / 金额`` 三者缺一时按恒等式补齐（缺两个就补不了，原样返回）。
-
-    上游偶发只给两个字段（真机：``entryMoney`` 空串 / ``entryPrice`` 空串）。三者
-    满足 ``金额 = 数量 × 单价``，所以缺哪个都能反算；不做“猜”，也不把缺项当 0 落库。
-    """
-    if amount <= 0 and quantity > 0 and price > 0:
-        return quantity, price, (quantity * price).quantize(Decimal('0.01'))
-    if price <= 0 and quantity > 0 and amount > 0:
-        return quantity, (amount / quantity).quantize(Decimal('0.0001')), amount
-    return quantity, price, amount
+def _fill_trade_triplet(q: Decimal, p: Decimal, a: Decimal) -> Tuple[Decimal, Decimal, Decimal]:
+    """缺一个就按 ``金额 = 数量 × 单价`` 反算（缺两个补不了，原样返回）。"""
+    if a <= 0 and q > 0 and p > 0:
+        return q, p, (q * p).quantize(Decimal('0.01'))
+    if p <= 0 and q > 0 and a > 0:
+        return q, (a / q).quantize(Decimal('0.0001')), a
+    return q, p, a
 
 
-def _trade_field_problem(biz: BusinessType, quantity: Decimal, price: Decimal, amount: Decimal) -> Optional[str]:
-    """成交类行的字段完整性；返回给用户看的原文（None = 可以落库）。
-
-    判据与落库侧 ``ledger_guard.regular_field_error`` 对齐：买入 / 股份转入要数量
-    与价格，卖出 / 转出要数量。区别只在于**时机**——这里在预览里就标「无法导入」，
-    而不是让用户勾选提交后从回执里看到「数量必须大于 0」。
-    """
+def _trade_field_problem(biz: BusinessType, q: Decimal, p: Decimal, a: Decimal) -> Optional[str]:
+    """成交类行的字段完整性，判据同落库侧 ``ledger_guard``，只是把时机提前到预览。"""
     if biz not in (BusinessType.BUY, BusinessType.SELL, BusinessType.DEPOSIT, BusinessType.WITHDRAW):
         return None
-    if quantity <= 0:
-        hint = f'上游只给了金额 {amount:.2f}，没有成交数量与单价'
-        if amount <= 0:
-            hint = '上游这行的数量、单价、金额都是空的'
-        return f'{hint}，落库会变成零份额成交（不扣减持仓），未生成导入行；请手工补一笔'
-    if biz in (BusinessType.BUY, BusinessType.DEPOSIT) and price <= 0:
+    if q <= 0:
+        return f'上游这行只有金额 {a:.2f}、没有成交数量，落库会变成零份额成交（不扣减持仓），请手工补一笔'
+    if biz in (BusinessType.BUY, BusinessType.DEPOSIT) and p <= 0:
         return '上游这行没有成交单价（数量与金额也补不出来），无法计算持仓成本，未生成导入行'
     return None
 
@@ -260,13 +237,9 @@ def _trade_field_problem(biz: BusinessType, quantity: Decimal, price: Decimal, a
 def map_stock_row(raw: Dict[str, Any], *, account_name: str, ledger_id: int, provider: str) -> Dict[str, Any]:
     """一行 ``queryMoneyHistory`` → 预览行。
 
-    金额口径：``entryMoney`` 是**成交金额（不含费）**，``feeTotal`` 单列 —— 真机
-    样本 3500 份 @0.96 = 3360.0000，与 ``entryMoney`` 分毫不差，故不做加减。
-
-    ``entryMoney`` 为空不要当 0 记（2026-11-30 真机样本：南方原油 79 份 @1.26
-    的 ``entryMoney`` 是空串）。落 0 会让这笔买入变成「零元买入」——持仓有份额、
-    现金没出去，资产凭空变多；所以先按 ``数量×单价`` 补成交额，单价缺时反过来用
-    ``金额÷数量`` 补单价（与基金通道同法，两者都是恒等式，不是猜）。
+    ``entryMoney`` 是**成交金额（不含费）**，``feeTotal`` 单列，故不做加减。它若是
+    空串（真机：南方原油 79 份 @1.26）不能记 0 —— 那是「零元买入」，份额进持仓、
+    现金没出去；先按恒等式补齐，补不出来才标错（见 ``_fill_trade_triplet``）。
     """
     op_name = str(raw.get('opName') or '').strip()
     biz = STOCK_OP_MAP.get(op_name)
@@ -321,9 +294,8 @@ def map_stock_row(raw: Dict[str, Any], *, account_name: str, ledger_id: int, pro
 def map_fund_row(row: Dict[str, Any], *, account_name: str, ledger_id: int, provider: str) -> Dict[str, Any]:
     """一行基金流水（已按 ``columns`` 折成 dict）→ 预览行。
 
-    基金流水没有价格列，价格按 ``transAmount / transCount`` 反算：真机样本
-    申购 3000.00 元 / 3591.52 份 = 0.8353（当日确认净值）。份额为 0 的行
-    （现价分红）价格只能是 0，与 ``AMOUNT_ONLY_OPS`` 同处理。
+    基金流水没有价格列，价格按 ``transAmount / transCount`` 反算（真机 3000.00 元 /
+    3591.52 份 = 0.8353）；份额为 0 的行（现价分红）价格只能是 0，同 ``AMOUNT_ONLY_OPS``。
     """
     op_name = str(row.get('opName') or '').strip()
     biz = FUND_OP_MAP.get(op_name)
@@ -412,10 +384,8 @@ def fetch_fund_rows(transport: Any, token: str, account: Dict[str, Any], months:
 def assign_hashes(rows: List[Dict[str, Any]]) -> None:
     """同指纹行**折叠为一条**（就地删重复），避免同一笔在账本里写两遍。
 
-    2026-11-30 P0：旧版给同指纹第 2/3 条加 ``#2`` / ``#3`` 后缀，假定它们是分笔
-    成交；真机入库后本地账本出现 ``fp`` + ``fp#2`` 成对记录（ledger 12 的
-    5014/5015、4419/4421、4897/4899），证明那只是上游重复行。既然指纹已包含
-    日期 / 代码 / 方向 / 数量 / 金额 / 费用，就没有字段能区分两笔，不能放行。
+    旧版给同指纹第 2/3 条加 ``#2`` 后缀当分笔成交放行，2026-11-30 在账本 12 里验出
+    ``fp`` + ``fp#2`` 成对落库（5014/5015 等）——指纹里没有字段能区分两行，不放行。
     """
     seen: set[str] = set()
     kept: List[Dict[str, Any]] = []
@@ -435,10 +405,8 @@ def assign_hashes(rows: List[Dict[str, Any]]) -> None:
 def _local_hashes(db: Session, ledger_id: int, hashes: List[str]) -> set:
     """本地**该账本**已占用的 import_hash。
 
-    必须带 ``ledger_id`` 过滤：``uq_txn_import_hash`` 的唯一键是
-    ``(ledger_id, import_hash)``，跨账本命中会把「另一个账本早就导过同一笔」
-    误判成本账本已导过 —— 新账本的第一笔流水就此被静默吞掉。真机实测过这个形态
-    （同一账户同步到两个账本时，第二个账本一条也进不来）。
+    ``uq_txn_import_hash`` 的唯一键是 ``(ledger_id, import_hash)``：不带 ledger 过滤
+    会把「另一个账本导过同一笔」误判成本账本已导过，新账本的第一笔流水被静默吞掉。
     """
     from app.domains.transactions.models import Transaction  # noqa: PLC0415 - 避免循环导入
 
