@@ -32,12 +32,14 @@ from app.core.notification_categories import (
     NotificationCategory,
     NotificationSourceType,
 )
+from app.domains.portfolios.models import Portfolio
 from app.domains.positions.models import Position
-from app.domains.strategy.models import TargetAllocation
+from app.domains.strategy.models import FAMILY_DEFAULT_PORTFOLIO_ID, TargetAllocation
 from app.services.nav_service import NavService
 from app.services.notification_service import build_dedup_key
 from app.services.position_scope import exclude_cleared
 from app.services.position_valuation import market_value_cents
+from app.services.scope import filter_positions_by_scope
 
 # 偏离阈值（百分点）：超出即视为「越过了你自己定的线」。
 # 5 个百分点是再平衡实践里最常见的容忍带，保守到不至于天天提醒。
@@ -55,20 +57,54 @@ def _to_float(value: Any) -> Optional[float]:
     return float(value)
 
 
-def read_targets(db: Session, family_id: int) -> dict[str, float]:
-    """读取目标配比：{symbol: 目标占比（百分点）}。"""
-    rows = db.query(TargetAllocation).filter(TargetAllocation.family_id == family_id).all()
+def _scope_id(portfolio_id: Optional[int]) -> int:
+    """对外 `None` = 家庭级；落库统一成哨兵 0（见 `FAMILY_DEFAULT_PORTFOLIO_ID`）。"""
+    return FAMILY_DEFAULT_PORTFOLIO_ID if portfolio_id is None else int(portfolio_id)
+
+
+def read_targets(db: Session, family_id: int, portfolio_id: Optional[int] = None) -> dict[str, float]:
+    """读取某一作用域的目标配比：{symbol: 目标占比（百分点）}。
+
+    `portfolio_id=None` 读的是家庭默认档；传组合 id 读该组合自己的目标。
+    两档互不可见——组合档不会「继承」家庭档，`compute_deviation` 也不做合并：
+    一套目标若被隐式继承，用户在组合里看到的偏离就分不清是「按自己的线」还是
+    「按家庭的线」。
+    """
+    rows = (
+        db.query(TargetAllocation)
+        .filter(
+            TargetAllocation.family_id == family_id,
+            TargetAllocation.portfolio_id == _scope_id(portfolio_id),
+        )
+        .all()
+    )
     return {r.symbol: _to_float(r.target_weight) for r in rows if _to_float(r.target_weight) is not None}
 
 
-def save_targets(db: Session, family_id: int, items: Sequence[dict[str, Any]]) -> int:
+def save_targets(
+    db: Session,
+    family_id: int,
+    items: Sequence[dict[str, Any]],
+    portfolio_id: Optional[int] = None,
+) -> int:
     """批量保存（按 symbol upsert），返回落库条数。
 
     为什么是「整体覆盖」而不是逐条 PATCH：目标配比是一组相互制衡的约定，
     逐条改容易出现「改完一只、整体早已失衡却看不见」；整体提交让用户在保存前
     就能看到总和与偏离预览。
+
+    覆盖范围**只限本次作用域**：在组合 A 里保存不会动到家庭档，也不会动到组合 B。
     """
-    existing = {r.symbol: r for r in db.query(TargetAllocation).filter(TargetAllocation.family_id == family_id).all()}
+    scope_id = _scope_id(portfolio_id)
+    existing = {
+        r.symbol: r
+        for r in db.query(TargetAllocation)
+        .filter(
+            TargetAllocation.family_id == family_id,
+            TargetAllocation.portfolio_id == scope_id,
+        )
+        .all()
+    }
     touched: set[str] = set()
     for item in items:
         symbol = str(item.get('symbol') or '').strip()
@@ -80,6 +116,7 @@ def save_targets(db: Session, family_id: int, items: Sequence[dict[str, Any]]) -
             db.add(
                 TargetAllocation(
                     family_id=family_id,
+                    portfolio_id=scope_id,
                     symbol=symbol,
                     target_weight=weight,
                     notes=(item.get('notes') or None),
@@ -97,17 +134,31 @@ def save_targets(db: Session, family_id: int, items: Sequence[dict[str, Any]]) -
     return len(touched)
 
 
-def clear_targets(db: Session, family_id: int) -> int:
-    """清空目标配比，返回清除条数。"""
-    count = db.query(TargetAllocation).filter(TargetAllocation.family_id == family_id).count()
-    db.query(TargetAllocation).filter(TargetAllocation.family_id == family_id).delete(synchronize_session=False)
+def clear_targets(db: Session, family_id: int, portfolio_id: Optional[int] = None) -> int:
+    """清空某一作用域的目标配比，返回清除条数（只清该作用域）。"""
+    scope_id = _scope_id(portfolio_id)
+    query = db.query(TargetAllocation).filter(
+        TargetAllocation.family_id == family_id,
+        TargetAllocation.portfolio_id == scope_id,
+    )
+    count = query.count()
+    query.delete(synchronize_session=False)
     db.flush()
     return int(count)
 
 
-def _position_weights(db: Session, family_id: int) -> tuple[int, dict[str, dict[str, Any]]]:
-    """按 symbol 聚合市值（分，已折 CNY）与展示名，返回 (总市值, {symbol: 聚合行})。"""
+def _position_weights(
+    db: Session, family_id: int, portfolio_id: Optional[int] = None
+) -> tuple[int, dict[str, dict[str, Any]]]:
+    """按 symbol 聚合市值（分，已折 CNY）与展示名，返回 (总市值, {symbol: 聚合行})。
+
+    `portfolio_id` 为 None 时是家庭全量；传组合时经 `filter_positions_by_scope`
+    取该组合的持仓（显式指派优先、其次账户默认组合），与组合详情页**同一口径**。
+    组合不存在 / 非本家庭 → 由该函数抛 ``ValueError``，调用方转 404。
+    """
     positions = exclude_cleared(db.query(Position).filter(Position.family_id == family_id)).all()
+    if portfolio_id is not None:
+        positions = filter_positions_by_scope(db, family_id, positions, portfolio_id=portfolio_id)
     if not positions:
         return 0, {}
 
@@ -140,6 +191,7 @@ def compute_deviation(
     family_id: int,
     *,
     threshold_pct: float = DEFAULT_THRESHOLD_PCT,
+    portfolio_id: Optional[int] = None,
 ) -> dict[str, Any]:
     """当前占比 vs 目标占比。
 
@@ -152,9 +204,12 @@ def compute_deviation(
         }
     未设目标的标的 `target_pct`/`deviation_pct` 为 None 且 `breached=False`——
     「没定规矩」不该被判成「违反规矩」。
+
+    `portfolio_id` 同时决定**两件事**：分母取哪个作用域的持仓、读哪一档目标。
+    两者必须同源——拿组合的持仓去比家庭的目标，算出来的偏离没有任何含义。
     """
-    total, aggregated = _position_weights(db, family_id)
-    targets = read_targets(db, family_id)
+    total, aggregated = _position_weights(db, family_id, portfolio_id)
+    targets = read_targets(db, family_id, portfolio_id)
 
     items: list[dict[str, Any]] = []
     for symbol in sorted(aggregated):
@@ -192,13 +247,21 @@ def collect_reminders(
     *,
     threshold_pct: float = DEFAULT_THRESHOLD_PCT,
     today: Optional[date] = None,
+    portfolio_id: Optional[int] = None,
+    scope_name: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     """把越线的偏离转成通知候选（不写库），供 `notification_service.emit_many` 消费。
 
     措辞只陈述事实 + 提醒「这是你定的线」，不给任何方向性建议。
+
+    组合档的提醒必须带上是哪个组合（`scope_name`），并把它编进 `dedup_key`：
+    否则「养老组合的沪深300 越线」与「家庭档的沪深300 越线」会被当成同一条，
+    后者被静默吞掉——用户看到的提醒数量会随着组合数增加而**减少**。
     """
-    result = compute_deviation(db, family_id, threshold_pct=threshold_pct)
+    result = compute_deviation(db, family_id, threshold_pct=threshold_pct, portfolio_id=portfolio_id)
     day = today or date.today()
+    scope_prefix = f'（{scope_name}）' if scope_name else ''
+    source_key_base = f'p{portfolio_id}:' if portfolio_id is not None else ''
     candidates: list[dict[str, Any]] = []
     for item in result['items']:
         if not item['breached']:
@@ -209,18 +272,42 @@ def collect_reminders(
             {
                 'level': REMINDER_LEVEL,
                 'category': NotificationCategory.STRATEGY.value,
-                'title': f'配比偏离：{item["name"]} 当前 {item["weight_pct"]:.2f}%，目标 {item["target_pct"]:.2f}%',
+                'title': (
+                    f'配比偏离{scope_prefix}：{item["name"]} '
+                    f'当前 {item["weight_pct"]:.2f}%，目标 {item["target_pct"]:.2f}%'
+                ),
                 'body': (
                     f'{direction}目标 {abs(deviation):.2f} 个百分点'
                     f'（你设定的容忍带 {threshold_pct:.1f}）。'
                     f'这条线是你自己定的，仅在越线当天提醒一次。'
                 ),
-                'dedup_key': build_dedup_key(SOURCE_TYPE, item['symbol'], day),
+                'dedup_key': build_dedup_key(SOURCE_TYPE, f'{source_key_base}{item["symbol"]}', day),
                 'source_type': SOURCE_TYPE,
                 'source_key': item['symbol'],
             }
         )
     return candidates
+
+
+def _portfolio_scopes_with_targets(db: Session, family_id: int) -> list[tuple[int, str]]:
+    """列出「设过目标且组合仍存在」的组合作用域：[(portfolio_id, name)]。
+
+    只扫设过目标的组合：没定过规矩的组合即使偏离也无从判定（`target_pct` 全 None），
+    扫它只会白跑一遍市值聚合。
+    """
+    rows = (
+        db.query(TargetAllocation.portfolio_id, Portfolio.name)
+        .join(Portfolio, Portfolio.id == TargetAllocation.portfolio_id)
+        .filter(
+            TargetAllocation.family_id == family_id,
+            TargetAllocation.portfolio_id != FAMILY_DEFAULT_PORTFOLIO_ID,
+            Portfolio.family_id == family_id,
+            Portfolio.is_deleted.is_(False),
+        )
+        .distinct()
+        .all()
+    )
+    return [(int(pid), name or f'组合 {pid}') for pid, name in rows]
 
 
 def refresh_reminders(
@@ -232,10 +319,30 @@ def refresh_reminders(
 ) -> int:
     """跑一次偏离扫描并写入站内通知，返回**新建**条数（已存在则跳过）。
 
+    扫描范围 = 家庭默认档 + 每个设过目标的组合档。组合档必须单独扫：目标按组合
+    分档存，家庭档那一遍只看得到家庭默认目标。
+
     导入放在函数内而非模块顶层：`notification_service` 与本模块同属 services 层，
     顶层互引会在将来调整包结构时触发循环导入，延后到调用时更安全。
     """
     from app.services import notification_service  # noqa: PLC0415
 
-    candidates = collect_reminders(db, family_id, threshold_pct=threshold_pct, today=today)
-    return notification_service.emit_many(db, family_id, candidates)
+    created = notification_service.emit_many(
+        db,
+        family_id,
+        collect_reminders(db, family_id, threshold_pct=threshold_pct, today=today),
+    )
+    for portfolio_id, name in _portfolio_scopes_with_targets(db, family_id):
+        created += notification_service.emit_many(
+            db,
+            family_id,
+            collect_reminders(
+                db,
+                family_id,
+                threshold_pct=threshold_pct,
+                today=today,
+                portfolio_id=portfolio_id,
+                scope_name=name,
+            ),
+        )
+    return created

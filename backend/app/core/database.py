@@ -55,6 +55,7 @@ from app.core.migrations import (
     migrate_positions_state_check_constraints,
     migrate_positions_symbol_norm,
     migrate_sales_institution_pinyin_full,
+    migrate_target_allocation_portfolio_scope,
     migrate_transaction_covered_position,
     migrate_transaction_fee_breakdown,
     migrate_transaction_plan_id,
@@ -730,6 +731,10 @@ def init_db():
     migrate_pnl_snapshot_net_worth_nullable(user_eng)
     # asset_snapshots 组合维度（D135）：加列 + 重建唯一键（旧键下同日两个组合行会撞）
     migrate_asset_snapshots_portfolio_scope(user_eng)
+    # 目标配比组合作用域（2026-11-30）：加 portfolio_id（默认 0 = 家庭档）+ 唯一键
+    # 由 (family_id, symbol) 扩为 (family_id, portfolio_id, symbol)。必须排在
+    # `_validate_schema` **之前**——否则模型有列、库里没有，启动直接被拒。
+    migrate_target_allocation_portfolio_scope(user_eng)
     # 组合名唯一（2026-10-30）：portfolios 建表以来无唯一约束，同家庭可有同名组合，
     # 而列表卡片标题就是组合名。建**部分**唯一索引（只约束未删除行，软删除后可复用名字），
     # 存量重名按「保留最早一条、其余加（2）（3）」去冲突并打 WARNING 留痕。
