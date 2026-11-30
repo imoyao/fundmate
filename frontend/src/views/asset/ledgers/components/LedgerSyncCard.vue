@@ -14,8 +14,9 @@
 
   ## 只读契约
 
-  「立即同步」跑的是**对账**（后端 `wrote=false`）：只读上游、留一份账户快照，
-  不改本账本的流水与持仓。写数据仍然必须走「同步流水」→ 勾选 → 提交。
+  「立即同步」跑的是**对账**（后端 `wrote=false`）：只读上游、在同步记录上留一条
+  「上游这么说」的声明，不改本账本的流水与持仓。写数据仍然必须走「同步流水」
+  → 勾选 → 提交。
 -->
 <template>
   <div v-if="bound" class="ledger-sync">
@@ -82,7 +83,8 @@
         </div>
       </div>
       <p v-else class="ledger-sync__empty">
-        还没有同步过。点「立即同步」会从上游拉一次账户汇总与持仓，并在本页留档。
+        还没有同步过。点「立即同步」会从上游拉一次账户汇总与持仓，并把上游的说法
+        记进同步记录。
       </p>
 
       <p v-if="changeText" class="ledger-sync__change">{{ changeText }}</p>
@@ -109,8 +111,8 @@
       </div>
 
       <p class="ledger-sync__foot">
-        同步只读取上游数据，不会改写本账本的流水与持仓；账户总资产以快照形式按天留档，
-        用来解释「上游总资产」与「本地持仓市值」之间的差。
+        同步只读取上游数据，不会改写本账本的流水与持仓；上游报的总资产随每次同步
+        留痕，用来解释「上游总资产」与「本地持仓市值」之间的差。
       </p>
     </CardBlock>
   </div>
@@ -155,11 +157,11 @@ const errorText = ref("");
 const authFailed = ref(false);
 
 const bound = computed(() => data.value?.bound === true);
-const snapshot = computed(() => data.value?.snapshot ?? null);
-const metrics = computed(() => buildSyncMetrics(snapshot.value));
+const statement = computed(() => data.value?.statement ?? null);
+const metrics = computed(() => buildSyncMetrics(statement.value));
 const caps = computed(() => splitCapabilities(data.value?.capabilities ?? []));
 const lastSyncText = computed(() => {
-  const at = snapshot.value?.as_of ?? data.value?.last_reconcile_at ?? null;
+  const at = statement.value?.as_of ?? null;
   return at ? formatSyncMoment(at) : "还没有同步过";
 });
 const changeText = computed(() => changeTextOf(data.value?.change ?? null));
@@ -197,7 +199,7 @@ async function syncNow(): Promise<void> {
     if (result.confidence === "low") {
       ElMessage.warning("已同步，但上下游差异较大，建议查看对账结果");
     } else {
-      ElMessage.success("已从上游同步并留档");
+      ElMessage.success("已同步上游账户汇总");
     }
   } catch (error) {
     if (error instanceof SyncTaskError && error.kind === "cancelled") return;

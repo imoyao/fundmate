@@ -4,7 +4,7 @@
 // 「缺字段怎么显示」和「时间怎么落地」。这两处错都不报错、只是显示成
 // 0 元或差 8 小时的日期 —— 用户会当成账本数据本身错了。
 
-import type { McpAccountSnapshotView, McpSyncCapability } from "@/api/mcp";
+import type { McpSyncCapability, McpUpstreamStatement } from "@/api/mcp";
 
 export interface SyncMetric {
   key: string;
@@ -15,33 +15,33 @@ export interface SyncMetric {
   signed?: boolean;
 }
 
-/** 快照 → 指标格（顺序即展示顺序：上游三项、负债、本地对照、差额） */
+/** 上游声明 → 指标格（顺序即展示顺序：上游三项、负债、本地对照、差额） */
 export function buildSyncMetrics(
-  snapshot: McpAccountSnapshotView | null
+  statement: McpUpstreamStatement | null
 ): SyncMetric[] {
-  if (!snapshot) return [];
+  if (!statement) return [];
   return [
-    { key: "total-asset", label: "上游总资产", value: snapshot.total_asset },
+    { key: "total-asset", label: "上游总资产", value: statement.total_asset },
     {
       key: "available-funds",
       label: "可用资金",
-      value: snapshot.available_funds
+      value: statement.available_funds
     },
     {
       key: "upstream-market",
       label: "上游持仓市值",
-      value: snapshot.total_market_value
+      value: statement.total_market_value
     },
-    { key: "liability", label: "总负债", value: snapshot.total_liability },
+    { key: "liability", label: "总负债", value: statement.total_liability },
     {
       key: "local-market",
       label: "本地持仓市值",
-      value: snapshot.local_market_value
+      value: statement.local_market_value
     },
     {
       key: "diff",
       label: "差额（上游 − 本地）",
-      value: snapshot.diff_market_value,
+      value: statement.diff_market_value,
       signed: true
     }
   ];
@@ -78,7 +78,7 @@ export function formatAmount(value: number): string {
   return `${grouped}.${decPart}`;
 }
 
-/** 「较上次同步 增加/减少 ¥x」；没有上一条快照时返回空串（不编造变化） */
+/** 「较上次同步 增加/减少 ¥x」；没有上一条声明时返回空串（不编造变化） */
 export function changeTextOf(
   change: { previous_as_of: string | null; total_asset: number } | null
 ): string {

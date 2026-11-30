@@ -8,7 +8,7 @@
  *    用户在海外打开会看到「上次同步」比实际早/晚几小时（不会报错，只会误导）。
  */
 import { describe, it, expect } from "vitest";
-import type { McpAccountSnapshotView, McpSyncCapability } from "@/api/mcp";
+import type { McpSyncCapability, McpUpstreamStatement } from "@/api/mcp";
 import {
   buildSyncMetrics,
   changeTextOf,
@@ -17,9 +17,9 @@ import {
   splitCapabilities
 } from "../ledgerSyncModel";
 
-const SNAPSHOT: McpAccountSnapshotView = {
-  snapshot_date: "2026-11-30",
+const STATEMENT: McpUpstreamStatement = {
   as_of: "2026-11-30T18:20:03",
+  tool: "queryStockPosition",
   available_funds: 8127.62,
   total_market_value: 21481,
   total_asset: 29608.62,
@@ -31,12 +31,12 @@ const SNAPSHOT: McpAccountSnapshotView = {
 };
 
 describe("buildSyncMetrics", () => {
-  it("没有快照时不出指标（页面走「还没同步过」空态，而不是 6 个 --）", () => {
+  it("没有声明时不出指标（页面走「还没同步过」空态，而不是 6 个 --）", () => {
     expect(buildSyncMetrics(null)).toEqual([]);
   });
 
   it("顺序固定：上游三项 → 负债 → 本地对照 → 差额", () => {
-    expect(buildSyncMetrics(SNAPSHOT).map(item => item.key)).toEqual([
+    expect(buildSyncMetrics(STATEMENT).map(item => item.key)).toEqual([
       "total-asset",
       "available-funds",
       "upstream-market",
@@ -48,7 +48,7 @@ describe("buildSyncMetrics", () => {
 
   it("缺字段保留 null（展示成占位符），不补 0", () => {
     const metrics = buildSyncMetrics({
-      ...SNAPSHOT,
+      ...STATEMENT,
       available_funds: null,
       total_liability: null
     });
@@ -61,7 +61,7 @@ describe("buildSyncMetrics", () => {
   });
 
   it("只有差额带正负号：余额类加负号会被读成「欠钱」", () => {
-    const metrics = buildSyncMetrics(SNAPSHOT);
+    const metrics = buildSyncMetrics(STATEMENT);
     const signed = metrics.filter(item => item.signed).map(item => item.key);
     expect(signed).toEqual(["diff"]);
   });
@@ -113,7 +113,7 @@ describe("changeTextOf", () => {
     );
   });
 
-  it("零变化与没有上一条快照都不编造一句话", () => {
+  it("零变化与没有上一条声明都不编造一句话", () => {
     expect(changeTextOf({ previous_as_of: null, total_asset: 0 })).toBe("");
     expect(changeTextOf(null)).toBe("");
   });
