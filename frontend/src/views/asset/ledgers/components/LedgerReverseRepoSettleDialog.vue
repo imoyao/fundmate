@@ -18,7 +18,8 @@
     :close-on-click-modal="false"
     destroy-on-close
   >
-    <el-form label-width="86px">
+    <!-- 日期框 EP 默认 220px、利息框 150px，与「产品」下拉不同宽：单列表单在根上收口（docs §4.1） -->
+    <el-form label-width="86px" class="form-controls-full">
       <el-form-item label="产品">
         <el-select
           v-if="rows.length > 1"

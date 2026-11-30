@@ -80,7 +80,9 @@
     width="440px"
     :close-on-click-modal="false"
   >
-    <el-form label-width="86px">
+    <!-- 与 ledgers/LedgerReverseRepoSettleDialog 同一张回款表单：日期 220 / 利息 150
+         与整列不同宽，单列表单在根上收口（docs/design/account-dialog-form.md §4.1） -->
+    <el-form label-width="86px" class="form-controls-full">
       <el-form-item label="产品">
         <span>{{ settleRow?.name }}（{{ settleRow?.symbol }}）</span>
       </el-form-item>
