@@ -38,10 +38,12 @@ adapters 依赖它，它不得反过来认识任何一家业务适配器（否�
 「上游 id」，只能靠**内容指纹 + 本地计数对齐**：
 
 1. 指纹 = md5(provider | 账户 | 日期 | 代码 | 方向 | 数量 | 金额 | 费用)；
-2. 同一批里同指纹的第 2、3 条分别加 ``#2`` / ``#3`` 后缀，让它们各自占用一个
-   ``import_hash``（``uq_txn_import_hash`` 是 ``(ledger_id, import_hash)`` 唯一）；
-3. 已存在的 hash 直接标 ``is_duplicate``：重跑同一区间不会多记一笔，也不会因为
-   「第 3 条变第 2 条」这类顺序漂移而错位。
+2. 同一批里**完全同形的行折叠为一条**：2026-11-30 真机在账本 12 里发现
+   ``fp`` 与 ``fp#2`` 成对落库（id 5014/5015、4419/4421、4897/4899）。旧版把
+   同形行当成「分笔成交」加 ``#2`` 后缀放行，结果同一笔被记了两遍——指纹里
+   已经没有任何字段能区分这两行，宁可少记一笔也不能多记一笔（多记会带偏
+   持仓与成本）；将来上游补出真正的流水号再按号区分分笔成交。
+3. 已存在的 hash 直接标 ``is_duplicate``：重跑同一区间不会多记一笔。
 
 另有一道**近似重复**判断（只在预览里提示、不阻断）：本地手工录过的同标的同方向
 同日流水没有 ``import_hash``（NULL），指纹比对看不见它们。这类行按
@@ -359,20 +361,26 @@ def fetch_fund_rows(transport: Any, token: str, account: Dict[str, Any], months:
 
 # ── 幂等：指纹占位 + 近似重复 ──
 def assign_hashes(rows: List[Dict[str, Any]]) -> None:
-    """同指纹多行依次分配 ``fp`` / ``fp#2`` / ``fp#3``（就地改 ``import_hash``）。
+    """同指纹行**折叠为一条**（就地删重复），避免同一笔在账本里写两遍。
 
-    为什么不是「同指纹只留一条」：上游 492 行里有 3 组完全同形的行（同一天同标的
-    同方向同价同量），那是分笔成交，丢掉就少记三笔。序号让每条各占一个唯一键，
-    且顺序稳定 —— 重跑同一区间时第 2 条仍是 ``#2``，不会互相错位。
+    2026-11-30 P0：旧版给同指纹第 2/3 条加 ``#2`` / ``#3`` 后缀，假定它们是分笔
+    成交；真机入库后本地账本出现 ``fp`` + ``fp#2`` 成对记录（ledger 12 的
+    5014/5015、4419/4421、4897/4899），证明那只是上游重复行。既然指纹已包含
+    日期 / 代码 / 方向 / 数量 / 金额 / 费用，就没有字段能区分两笔，不能放行。
     """
-    seen: Dict[str, int] = {}
+    seen: set[str] = set()
+    kept: List[Dict[str, Any]] = []
     for row in rows:
         fp = row.get('import_hash') or ''
         if not fp or row.get('error'):
+            kept.append(row)
             continue
-        seen[fp] = seen.get(fp, 0) + 1
-        if seen[fp] > 1:
-            row['import_hash'] = f'{fp}#{seen[fp]}'
+        if fp in seen:
+            logger.warning('上游返回完全同形的流水（指纹 {}），已折叠为一条以避免重复记账', fp)
+            continue
+        seen.add(fp)
+        kept.append(row)
+    rows[:] = kept
 
 
 def _local_hashes(db: Session, ledger_id: int, hashes: List[str]) -> set:
@@ -627,6 +635,13 @@ def commit_flows(rows: List[Dict[str, Any]], family_id: int) -> Dict[str, Any]:
     ledger_ids = {int(row.get('ledger_id') or 0) for row in rows}
     if 0 in ledger_ids:
         raise FlowPreviewError('有流水行缺少目标账本（ledger_id）')
+
+    # P0 兜底：客户端回传的行可能被改过（比如手工加回 #2），同一批里同账本同
+    # 指纹只能出现一次；否则编排层的 hash 去重会把它当成两笔不同记录放行。
+    keys = [(int(row['ledger_id']), str(row['import_hash'])) for row in rows if row.get('import_hash')]
+    if len(keys) != len(set(keys)):
+        raise FlowPreviewError('提交中出现重复指纹的流水，已拒绝写入（防止同一笔记两遍）')
+
     with user_session() as db:
         owned = {
             ledger_id
