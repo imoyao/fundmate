@@ -6,8 +6,9 @@
 1. **映射**：六个股票操作名 / 六个基金操作名逐一映射到本地业务类型；金额口径
    （``entryMoney`` 不含费）、价格反算（基金 ``transAmount / transCount``）、
    现金类（派息/缴税）不带数量 —— 这些一旦错了，账本数字会很自然地错。
-2. **幂等**：上游没有流水号，重跑同一区间绝不能多记。同指纹多行要各占一个
-   ``import_hash``；本地已有的（含**手工录入、无 hash** 的那些）要标重复。
+2. **幂等**：上游没有流水号，重跑同一区间绝不能多记。同指纹行必须折叠成一条
+   （加 ``#2`` 后缀放行同一笔两遍是 P0）；本地已有的（含**手工录入、无 hash**
+   的那些）要标重复。
 3. **落库闭环**：预览行喂给 ``commit_import_rows`` 之后，``transactions`` 与
    ``positions`` 的实际数值必须与上游一致；再跑一次必须一行不增。
 """
@@ -27,6 +28,7 @@ from app.services.importer.mcp_flow import (
     MODE_OPENING,
     FlowPreviewError,
     assign_hashes,
+    commit_flows,
     map_fund_row,
     map_stock_row,
     mark_duplicates,
@@ -235,12 +237,27 @@ def test_fund_op_names_map_to_local_business_types(op_name, op_type):
 
 
 # ───────────────────────── 2. 幂等 ─────────────────────────
-def test_same_fingerprint_rows_get_distinct_hashes():
-    """上游 492 行里有 3 组完全同形的行（分笔成交）：每条都要落库，不能只留一条。"""
+def test_same_fingerprint_rows_are_collapsed():
+    """P0：上游同形行不能靠 #2 后缀变成两笔，否则同一笔在账本里记两遍。"""
     rows = [_map_stock('买入') for _ in range(3)]
     base = rows[0]['import_hash']
     assign_hashes(rows)
-    assert [r['import_hash'] for r in rows] == [base, f'{base}#2', f'{base}#3']
+    assert len(rows) == 1
+    assert rows[0]['import_hash'] == base
+
+
+def test_distinct_fingerprint_rows_are_kept():
+    rows = [_map_stock('买入'), _map_stock('卖出')]
+    before = [r['import_hash'] for r in rows]
+    assign_hashes(rows)
+    assert [r['import_hash'] for r in rows] == before
+
+
+def test_commit_rejects_duplicate_hashes_in_one_batch():
+    """即使客户端改回重复 hash，提交入口也要拒绝，不能靠编排层去重兜底。"""
+    row = _map_stock('买入')
+    with pytest.raises(FlowPreviewError, match='重复指纹'):
+        commit_flows([row, dict(row)], 1)
 
 
 def test_existing_hash_is_marked_duplicate(db):
@@ -376,15 +393,15 @@ def test_committed_buy_creates_position_with_upstream_cost(db, no_backfill):
     assert position.avg_price == 9600
 
 
-def test_three_identical_rows_all_land(db, no_backfill):
-    """同指纹三行必须三笔都进账（分笔成交不能丢），且不影响幂等。"""
+def test_identical_rows_land_once(db, no_backfill):
+    """P0：同指纹三行只落一笔；重跑同一批仍然一笔不增。"""
     rows = [_map_stock('买入') for _ in range(3)]
     assign_hashes(rows)
     first = _commit(rows)
-    assert first['imported'] == 3, first
+    assert first['imported'] == 1, first
 
     db.expire_all()
-    assert db.query(Transaction).filter(Transaction.ledger_id == 11).count() == 3
+    assert db.query(Transaction).filter(Transaction.ledger_id == 11).count() == 1
     second = _commit(rows)
     assert second['imported'] == 0
 
