@@ -21,6 +21,7 @@ from app.core.validation import parse_body
 from app.domains.mcp.schemas import FlowCommitIn, FlowPreviewIn, OAuthBeginIn, StaticTokenIn, SyncIn
 from app.services.importer.mcp_flow import FlowPreviewError, commit_flows, preview_flows
 from app.services.mcp.account_link import list_links, unbind
+from app.services.mcp.account_snapshot import ledger_sync_overview as load_ledger_sync_overview
 from app.services.mcp.connection_check import check_connection
 from app.services.mcp.errors import McpAuthError, McpError, McpUserTokenMissing
 from app.services.mcp.oauth import (
@@ -281,6 +282,23 @@ def unbind_provider_account(provider: str, group: str, upstream_account_id: str)
     _known_provider(provider)
     unbind(_user_id(), provider, group, upstream_account_id)
     return jsonify({'data': {'unbound': True}, 'message': 'ok'})
+
+
+@mcp_bp.get('/ledgers/<int:ledger_id>/sync/')
+def ledger_sync(ledger_id: int):
+    """账本详情页的「数据同步」概况（D140）：绑定、最近快照、能力矩阵。
+
+    为什么挂在 MCP 而不是 ledgers 域：数据全部来自 ``mcp_account_links`` /
+    ``mcp_account_snapshots`` 与 provider 能力表，ledgers 视图不该为了一个只读
+    概况去依赖 MCP 域；反向依赖（MCP 读 ledger 名称/归属）已在服务层收口。
+
+    未绑定 → 200 + ``bound=false``（正常空态，页面不渲染区块）；账本不属于当前家庭
+    → 404。两者必须分开：把越权伪装成「没绑定」会让用户以为换个账本就能看。
+    """
+    data = load_ledger_sync_overview(_user_id(), ledger_id)
+    if data is None:
+        abort(404, description='账户不存在或不属于当前家庭')
+    return jsonify({'data': data, 'message': 'ok'})
 
 
 @mcp_bp.post('/oauth/begin/')

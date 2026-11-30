@@ -522,6 +522,7 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'mcp_sync_audits': DOMAIN_USER,  # 数据同步审计（#3304；含 user_id，账户选择与置信度留痕）
     'mcp_account_links': DOMAIN_USER,  # 账户绑定（#3315 阶段②；含 user_id，上游账户 ↔ 本地账本）
     'mcp_sync_tasks': DOMAIN_USER,  # 异步同步任务（含 user_id；跨请求轮询读同一行）
+    'mcp_account_snapshots': DOMAIN_USER,  # 账户级上游快照（D140；总资产/可用资金按天留档）
     'family_members': DOMAIN_USER,  # 家庭成员档案（#1173，含 family_id；与 users 登录账号解耦）
     'user_preferences': DOMAIN_USER,  # 用户私有偏好键值（#1337，按 user_id，非 family）
     'auth_audit': DOMAIN_USER,  # 身份类事件审计台账（D76 / #2780；Supabase 侧 auth.users 触发器同库写入）

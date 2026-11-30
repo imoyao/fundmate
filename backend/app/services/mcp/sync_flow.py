@@ -42,6 +42,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from app.core.database import user_session
 from app.core.time_utils import now_shanghai
 from app.models.mcp_sync_audit import PAYLOAD_MAX_CHARS, McpSyncAudit
+from app.services.mcp.account_snapshot import archive_from_reconcile
 from app.services.mcp.connection_check import _post_factory
 from app.services.mcp.credentials import DataScope, resolve_token
 from app.services.mcp.errors import McpBadResponse, McpError
@@ -579,7 +580,7 @@ def run_reconcile(
 
     **只读**：返回值 ``wrote`` 恒为 False。上游持仓是别人的账（时点余额），
     本地持仓是我的账（流水累加），两者只能对账不能相搬；写入必须生成流水，
-    由「期初建仓」那条链路单独做。
+    由「期初建仓」那条链路单独做（账户快照另存 ``mcp_account_snapshots``，不动账本）。
 
     上游异常（McpError 家族）：审计记 ``error`` 后原样上抛，视图层透出上游文案。
 
@@ -647,6 +648,7 @@ def run_reconcile(
 
     local_market_value = round(sum(position['marketValue'] for position in held_local.values()), 2)
     upstream_market_value = summary.get('totalMarketValue')
+    archive_from_reconcile(user_id, provider, acc, ledger_id, family, payload, held_local, confidence)
     result = {
         # 契约的一部分，不是注释：本次对账**没有**写账本
         'mode': 'reconcile',

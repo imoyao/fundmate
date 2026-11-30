@@ -42,8 +42,12 @@ AUTHORITY_BY_GROUP: Dict[str, str] = {
 }
 
 
-def _ledger_belongs_to_user(user_id: int, ledger_id: int) -> bool:
-    """ledger 必须属于用户所在家庭（防跨家庭指认落点）。"""
+def ledger_belongs_to_user(user_id: int, ledger_id: int) -> bool:
+    """ledger 必须属于用户所在家庭（防跨家庭指认落点）。
+
+    公开而非私有（D140）：账本详情页的同步概况也要做同一道校验，且**不能**用
+    「绑定表里查不到」来代替——未绑定与越权是两件事，前者是正常空态、后者必须 404。
+    """
     with user_session() as db:
         user = db.get(User, user_id)
         if user is None or not user.family_id:
@@ -79,7 +83,7 @@ def ensure_bindable(user_id: int, group: str, ledger_id: int) -> str:
     if group not in AUTHORITY_BY_GROUP:
         # ACCOUNT_GROUPS 新增组而本映射没跟上时 fail closed，不猜方向
         raise BindError(f'账户类型（{ACCOUNT_GROUPS[group][0]}）暂未定义权威方向，无法绑定')
-    if not _ledger_belongs_to_user(user_id, ledger_id):
+    if not ledger_belongs_to_user(user_id, ledger_id):
         raise BindError('落点账本不存在或不属于当前家庭')
     return AUTHORITY_BY_GROUP[group]
 

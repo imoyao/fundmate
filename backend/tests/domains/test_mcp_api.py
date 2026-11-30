@@ -619,3 +619,73 @@ def test_flow_commit_rejects_foreign_ledger(client, tzzb_sync_key, db):
 def test_flow_commit_rejects_row_without_ledger(client, tzzb_sync_key, db):
     resp = client.post('/api/mcp/connections/tzzb/flows/commit/', json={'rows': [_flow_row(0)]})
     assert resp.status_code == 422
+
+
+# ── 账本详情页的同步概况（D140）──
+def test_ledger_sync_overview_is_empty_state_when_unbound(client, sync_ledger):
+    """未绑定是正常空态（200 + bound=false）：页面据此不渲染同步区块，而不是报错。"""
+    resp = client.get(f'/api/mcp/ledgers/{sync_ledger}/sync/')
+
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    assert data['bound'] is False
+    assert data['link'] is None
+    assert data['snapshot'] is None
+    assert data['capabilities'] == []
+
+
+def test_ledger_sync_overview_exposes_snapshot_and_capabilities(
+    client, tzzb_sync_key, sync_ledger, monkeypatch, inline_sync_worker
+):
+    """同步一次后账本页能读到：绑定、账户快照（总资产/可用资金）与能力矩阵。"""
+    _stub_sync_upstream(
+        monkeypatch,
+        {
+            'queryStockPosition': json.dumps(
+                {
+                    'totalAsset': '1000',
+                    'totalMarketValue': '900',
+                    'availableFunds': '100',
+                    'totalLiability': '0',
+                    'holdings': [
+                        {'stockCode': '159316', 'stockName': '创新药E', 'marketValue': '900', 'holdQuantity': '900'}
+                    ],
+                }
+            )
+        },
+    )
+    created = client.post(
+        '/api/mcp/connections/tzzb/sync/',
+        json={'accounts': [{'group': 'fund_key', 'id': '80381665'}], 'ledger_id': sync_ledger},
+    )
+    assert _status_of(client, 'tzzb', created.get_json()['data']['task_id'])['status'] == 'success'
+
+    resp = client.get(f'/api/mcp/ledgers/{sync_ledger}/sync/')
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    assert data['bound'] is True
+    assert data['link']['upstream_account_id'] == '80381665'
+    assert data['group_label'] == '证券账户'
+    assert data['snapshot']['total_asset'] == 1000.0
+    assert data['snapshot']['available_funds'] == 100.0
+    # 上游市值 900 − 本地 0（该账本无持仓）⇒ 差额 900
+    assert data['snapshot']['diff_market_value'] == 900.0
+    assert data['last_reconcile_at'] is not None
+    assert [item['key'] for item in data['capabilities']] == [
+        'position',
+        'flows',
+        'snapshot',
+        'pnl',
+        'cleared',
+    ]
+
+
+def test_ledger_sync_overview_404_for_foreign_or_missing_ledger(client, db):
+    """越权与不存在一律 404：不能返回「未绑定」空态让用户以为换个账本就能看。"""
+    from app.domains.ledgers.models import Ledger
+
+    db.add(Ledger(id=992, name='别家账本2', ledger_type='stock', family_id=99))
+    db.commit()
+
+    assert client.get('/api/mcp/ledgers/992/sync/').status_code == 404
+    assert client.get('/api/mcp/ledgers/99999/sync/').status_code == 404
