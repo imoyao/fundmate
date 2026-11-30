@@ -756,6 +756,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 的分支，塞回 migrations_mcp 会顶破 121 行 / cc 3。实测 {92, 38, 5}，远低于新增上限
     # {800, 120, 20}；登记是为了让「只减不增」立刻生效，而不是靠 800 行余量给未来堆职责。
     "backend/app/core/migrations_mcp_sync_task.py": {'lines': 92, 'max_func': 38, 'max_cc': 5},
+    # D141 账本同步（补列 + 清理被推翻的旁路表）。塞回 migrations_mcp 会顶破 121 行；
+    # 实测 {85, 32, 5}，远低于新增上限 {800, 120, 20}。登记是为了让「只减不增」生效。
+    "backend/app/core/migrations_mcp_ledger_sync.py": {'lines': 85, 'max_func': 32, 'max_cc': 5},
     # #3315（1079→1080）：mcp_account_links 登记到 user 域（绑定表，含 user_id）。
     # 2026-11-29 MCP 应用市场：1081→1083（+2：`ruff format` 把三张 MCP 表的单行登记
     # 展开为三行；纯格式，max_func/max_cc 不变，无业务逻辑增长）。
