@@ -40,6 +40,8 @@
 | 编辑账户 `EditAccountDialog` | 10 | `form` → 600 | **420** |
 | 导入向导建账户 `import/CreateLedgerDialog` | 8 | `form` → 600 | 480 |
 | 资产录入新增账户 `AssetCreateLedgerDialog` | 3 | `compact` → 440 | 420 |
+| 投资组合「新建」`portfolio/index.vue` | 7 | `form` → 600 | **500**（2026-11-30 收口） |
+| 投资组合「编辑」`PortfolioEditDialog` | 8 | `form` → 600 | **500**（同上，与新建同形状） |
 
 用法与 `--drawer-width` 同源（`ProductDrawer` 先例）：`:width="'var(--dialog-width-form)'"`。
 `min(600px, calc(100vw - 32px))` 自带窄屏回退，组件内**禁止**再写 `max-width: calc(100vw - 32px)` 之类的兜底。
@@ -59,6 +61,21 @@ scoped 的 `:deep(.el-dialog)` 匹配不到根元素自己）：
   两档都不断行、不出现二次滚动条。
 - 弹窗改用 `align-center`（创建账户已有），短视口下不再顶到屏幕边缘。
 
+### 4.1 控件等宽（全局类 `.form-controls-full`）
+
+EP 给两类控件写死了宽度：`.el-input-number{width:150px}`、
+`.el-date-editor.el-input{width:var(--el-date-editor-width)}`（默认 220px）。
+Tailwind v4 的 utilities 在 `@layer` 里，**无层样式优先于有层** ⇒ 字段上写 `class="w-full"`
+在这两个控件上**静默失效**。2026-11-30「新建组合」实拍即此：同一内容列里
+文本框 472px、数字框 150px、日期框 220px 三种宽度并排。
+
+- 收口位置：全局类 `.form-controls-full`（`style/element-plus.scss`），挂在 `el-form` 根上，
+  字段内**不再**逐个写 `w-full`（写了不生效，只会误导后来者）。
+- 不要试图改 `--el-date-editor-width`：该变量由 `.el-date-editor` **自身**声明，
+  在祖先上赋值会被它自己的声明覆盖，只能按控件直接写宽度。
+- 存量 `.form-dialog` 用户（账户族）**未**改：它们的数字框宽度尚未逐项核对，
+  套用会让费率类多列字段整体变形——动到对应弹窗时再逐项确认后接入。
+
 ## 5. 无障碍口径（本轮只做能落地的两条）
 
 | 项 | 口径 | 处理 |
@@ -72,7 +89,9 @@ scoped 的 `:deep(.el-dialog)` 匹配不到根元素自己）：
 - 判据：e2e 断言创建账户弹窗宽度 `600px`（token 生效），且在 1080×648 视口下 footer 两个按钮均在视口内（`toBeInViewport`）。
 - 判据：1080×648 下 `body.scrollHeight > body.clientHeight` 成立时，`body` 是唯一滚动容器（`overflow-y: auto`），页面本身不出现滚动条。
 - 判据：`check_css_vars.mjs` 通过（新令牌有定义且有引用）；`guard_layout_widths.py` 通过（未新增 1280/1400 字面量）。
-- 判据：代码级——四个 `el-dialog` 的 `width` 全部引用令牌（`grep -rn "dialog-width" frontend/src --include=*.vue` 命中 4 处引用点），无 `width="NNNpx"` 残留。
+- 判据：代码级——六个 `el-dialog` 的 `width` 全部引用令牌（`grep -rn "dialog-width" frontend/src --include=*.vue` 命中 6 处引用点），无 `width="NNNpx"` 残留。
+- 判据：表单弹窗内 `el-input-number` / `el-date-picker` 的渲染宽度等于内容列宽（内容列 = 弹窗宽 − 40 内边距 − 88 标签）；
+  2026-11-30 实测「新建组合」600 − 40 − 88 = **472px**，改前分别为 150 / 220px。
 - **实测边界**：仅「创建账户」做了实机测量（Chromium 1080×648 / 1440×900）。编辑 / 导入 / 资产录入三个走同一令牌与同一全局类，未逐一实机量测——它们各自需要独立数据桩（编辑需账本行、导入需向导上下文），留待下次动到对应页面时顺带量。
 
 ## 7. 不做 / 留待后续

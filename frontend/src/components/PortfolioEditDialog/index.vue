@@ -7,11 +7,15 @@
   <el-dialog
     :model-value="modelValue"
     title="编辑组合"
-    width="500px"
+    :width="'var(--dialog-width-form)'"
+    class="form-dialog"
+    align-center
     destroy-on-close
     @update:model-value="handleVisibleChange"
   >
-    <el-form :model="editForm" label-width="90px">
+    <!-- 与「新建组合」同一张表单：宽度档位见 docs/design/account-dialog-form.md §3，
+         控件等宽由全局 .form-controls-full 收口（EP 写死 150 / 220px，字段里 w-full 无效）。 -->
+    <el-form :model="editForm" label-width="88px" class="form-controls-full">
       <el-form-item label="组合名称" required>
         <el-input v-model="editForm.name" />
       </el-form-item>
@@ -28,7 +32,6 @@
           :max="100"
           :precision="2"
           controls-position="right"
-          class="w-full"
         />
       </el-form-item>
       <el-form-item label="目标金额">
@@ -37,7 +40,6 @@
           :min="0"
           :precision="2"
           controls-position="right"
-          class="w-full"
         />
       </el-form-item>
       <el-form-item label="目标日期">
@@ -45,7 +47,6 @@
           v-model="editForm.target_date"
           type="date"
           placeholder="选择日期"
-          class="w-full"
           value-format="YYYY-MM-DD"
         />
       </el-form-item>

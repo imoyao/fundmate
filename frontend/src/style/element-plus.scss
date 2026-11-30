@@ -323,20 +323,24 @@
 }
 
 /* ============================================================================
-   数字输入对齐基线（2026-11-12，对账补录弹窗反馈）
+   数字输入对齐基线（2026-11-12，对账补录弹窗反馈；2026-11-30 补 controls-right）
    ----------------------------------------------------------------------------
    EP 默认 `.el-input-number .el-input__inner { text-align: center }`，于是同一
    表单里普通文本框靠左、数字框居中，跨页面又各写各的 :deep 覆盖（历史反例：
    TransactionEditDialog 左对齐、AssetEntryForm 右对齐）。全站默认改为与普通
-   文本框一致的左对齐；带步进器（controls 默认开启）的保留 EP 居中——两侧
-   步进按钮已框定文本区，居中视觉更稳。
-   特异性 (0,3,0) 必赢 EP 默认的 (0,2,0)，无需 !important；选全局默认而不是
-   逐处加 align="left" prop，是因为 prop 保证不了「以后新页面也统一」。
+   文本框一致的左对齐；**只有两侧都有步进器（EP 默认）的才保留居中**——左右两个
+   按钮把文本区夹住，居中视觉更稳。
+   2026-11-30 补：`controls-position="right"` 只有右侧步进器，左边没有「框」可夹，
+   居中会让占位文字飘在大宽度正中间（「新建组合」控件撑满 472px 后尤其刺眼），
+   故与无步进器的一样归入左对齐。
+   与 EP 的 `.is-center`（(0,3,0)）同档，靠加载顺序取胜（本文件后于 EP 主题）；
+   选全局默认而不是逐处加 align="left" prop，是因为 prop 保证不了「以后新页面也统一」。
    tabular-nums 按 design.md「数字等宽对齐落地规范」一并钉在这里，
    数字输入框不再需要页面单独补。页面禁止再写 :deep 对齐覆盖
    （见 design.md「表单字段标签与数字输入对齐规范」）。
    ============================================================================ */
-.el-input-number.is-without-controls .el-input__inner {
+.el-input-number.is-without-controls .el-input__inner,
+.el-input-number.is-controls-right .el-input__inner {
   font-variant-numeric: tabular-nums;
   text-align: left;
 }
@@ -377,5 +381,28 @@
   /* 常驻 footer 与滚动区之间留出呼吸位，避免最后一行的说明文字贴住分隔线 */
   .el-dialog__footer {
     padding-top: var(--space-3);
+  }
+}
+
+/* ============================================================================
+   表单控件等宽基线（.form-controls-full）
+   ----------------------------------------------------------------------------
+   EP 给两种控件写死了宽度：`.el-input-number{width:150px}`、
+   `.el-date-editor.el-input{width:var(--el-date-editor-width)}`（默认 220px）。
+   而 Tailwind v4 的 utilities 收在 @layer 里，**无层样式优先于有层**，
+   于是 `class="w-full"` 在这两个控件上静默失效——同一列里文本框 472px、
+   数字框 150px、日期框 220px 并排（2026-11-30「新建组合」弹窗实拍，用户报「组件宽度不一致」）。
+   注意 `--el-date-editor-width` 改不得：它由 `.el-date-editor` **自身**声明，
+   祖先上赋值会被自己的声明覆盖，只能按控件直接写宽。
+   挂在表单根上一次性收口，字段里不必再逐个写 `w-full`（写了也不生效，属误导）。
+   ============================================================================ */
+.form-controls-full {
+  .el-input-number {
+    width: 100%;
+  }
+
+  .el-date-editor.el-input,
+  .el-date-editor.el-input__wrapper {
+    width: 100%;
   }
 }
