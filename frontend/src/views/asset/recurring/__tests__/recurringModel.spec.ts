@@ -1,42 +1,46 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  SCHEDULE_BIWEEKLY_OPTION,
-  SCHEDULE_GROUPS,
-  parseScheduleValue,
+  SCHEDULE_DAY_AUTO,
+  SCHEDULE_OPTIONS,
+  parseSchedulePath,
   scheduleLabel,
-  scheduleValueOf
+  schedulePathOf
 } from "../recurringModel";
 
-describe("scheduleValueOf / parseScheduleValue", () => {
-  it("频率与扣款日编码成一个复合值", () => {
-    expect(scheduleValueOf("monthly", 15)).toBe("monthly:15");
-    expect(scheduleValueOf("weekly", 3)).toBe("weekly:3");
-    expect(scheduleValueOf("monthly", null)).toBe("monthly:");
+describe("schedulePathOf / parseSchedulePath", () => {
+  it("频率与扣款日编码成一条级联路径", () => {
+    expect(schedulePathOf("monthly", 15)).toEqual(["monthly", "15"]);
+    expect(schedulePathOf("weekly", 3)).toEqual(["weekly", "3"]);
+    expect(schedulePathOf("monthly", null)).toEqual([
+      "monthly",
+      SCHEDULE_DAY_AUTO
+    ]);
   });
 
-  it("每两周不接受扣款日：编码时丢弃残留的 day，解码恒为 null", () => {
-    expect(scheduleValueOf("biweekly", 15)).toBe("biweekly:");
-    expect(parseScheduleValue("biweekly:")).toEqual({
+  it("每两周不接受扣款日：路径只有一级，解码恒为 null", () => {
+    expect(schedulePathOf("biweekly", 15)).toEqual(["biweekly"]);
+    expect(parseSchedulePath(["biweekly"])).toEqual({
       frequency: "biweekly",
       day_of_period: null
     });
-    expect(parseScheduleValue("biweekly:15")).toEqual({
+    expect(parseSchedulePath(["biweekly", "15"])).toEqual({
       frequency: "biweekly",
       day_of_period: null
     });
   });
 
-  it("编码值可无损往返", () => {
+  it("路径可无损往返", () => {
     const cases = [
       { frequency: "monthly", day_of_period: 15 },
       { frequency: "monthly", day_of_period: null },
       { frequency: "weekly", day_of_period: 1 },
-      { frequency: "weekly", day_of_period: null }
+      { frequency: "weekly", day_of_period: null },
+      { frequency: "biweekly", day_of_period: null }
     ] as const;
     for (const item of cases) {
       expect(
-        parseScheduleValue(scheduleValueOf(item.frequency, item.day_of_period))
+        parseSchedulePath(schedulePathOf(item.frequency, item.day_of_period))
       ).toEqual({
         frequency: item.frequency,
         day_of_period: item.day_of_period
@@ -44,20 +48,24 @@ describe("scheduleValueOf / parseScheduleValue", () => {
     }
   });
 
-  it("无法识别或扣款日非法的值回落「每月 · 按开始日期」", () => {
-    expect(parseScheduleValue("")).toEqual({
+  it("无法识别或扣款日非法的路径回落「每月 · 按开始日期」", () => {
+    expect(parseSchedulePath(null)).toEqual({
       frequency: "monthly",
       day_of_period: null
     });
-    expect(parseScheduleValue("daily:1")).toEqual({
+    expect(parseSchedulePath([])).toEqual({
       frequency: "monthly",
       day_of_period: null
     });
-    expect(parseScheduleValue("monthly:abc")).toEqual({
+    expect(parseSchedulePath(["daily", "1"])).toEqual({
       frequency: "monthly",
       day_of_period: null
     });
-    expect(parseScheduleValue("monthly:0")).toEqual({
+    expect(parseSchedulePath(["monthly", "abc"])).toEqual({
+      frequency: "monthly",
+      day_of_period: null
+    });
+    expect(parseSchedulePath(["monthly", SCHEDULE_DAY_AUTO])).toEqual({
       frequency: "monthly",
       day_of_period: null
     });
@@ -78,34 +86,30 @@ describe("scheduleLabel", () => {
   });
 });
 
-describe("SCHEDULE_GROUPS", () => {
-  const monthly = SCHEDULE_GROUPS.find(group => group.label === "每月");
-  const weekly = SCHEDULE_GROUPS.find(group => group.label === "每周");
+describe("SCHEDULE_OPTIONS", () => {
+  const monthly = SCHEDULE_OPTIONS.find(node => node.value === "monthly");
+  const weekly = SCHEDULE_OPTIONS.find(node => node.value === "weekly");
+  const biweekly = SCHEDULE_OPTIONS.find(node => node.value === "biweekly");
 
-  it("每月覆盖 1~28 日，且没有 29~31（2 月会跳月）", () => {
-    const days = (monthly?.options ?? [])
-      .map(opt => parseScheduleValue(opt.value).day_of_period)
-      .filter((day): day is number => day !== null);
-    expect(days).toEqual(Array.from({ length: 28 }, (_, i) => i + 1));
+  it("每月第二级覆盖「按开始日期」+ 1~28 日，没有 29~31（2 月会跳月）", () => {
+    const values = (monthly?.children ?? []).map(node => node.value);
+    expect(values).toEqual([
+      SCHEDULE_DAY_AUTO,
+      ...Array.from({ length: 28 }, (_, i) => String(i + 1))
+    ]);
   });
 
-  it("每周覆盖周一~周日，1=周一与后端一致", () => {
-    const days = (weekly?.options ?? [])
-      .map(opt => parseScheduleValue(opt.value).day_of_period)
-      .filter((day): day is number => day !== null);
-    expect(days).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  it("每周第二级覆盖「按开始日期」+ 周一~周日，1=周一与后端一致", () => {
+    const values = (weekly?.children ?? []).map(node => node.value);
+    expect(values).toEqual([
+      SCHEDULE_DAY_AUTO,
+      ...Array.from({ length: 7 }, (_, i) => String(i + 1))
+    ]);
+    expect((weekly?.children ?? [])[1]?.label).toBe("周一");
   });
 
-  it("选项文案与列表页的 scheduleLabel 同源", () => {
-    const options = [
-      SCHEDULE_BIWEEKLY_OPTION,
-      ...SCHEDULE_GROUPS.flatMap(group => group.options)
-    ].filter(opt => parseScheduleValue(opt.value).day_of_period !== null);
-    for (const opt of options) {
-      const parsed = parseScheduleValue(opt.value);
-      expect(opt.label).toBe(
-        scheduleLabel(parsed.frequency, parsed.day_of_period)
-      );
-    }
+  it("每两周没有第二级（叶子节点）", () => {
+    expect(biweekly?.children).toBeUndefined();
+    expect(biweekly?.label).toBe("每两周");
   });
 });
