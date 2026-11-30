@@ -715,12 +715,20 @@ BASELINE: dict[str, dict[str, int]] = {
     # `core/migrations_mcp_sync_task.py`——不能塞进 `migrations_mcp.py`，它已冻结在
     # 121 行 / cc 3，加 60 行必然顶破闸门。删列是「存量库那列还是 NOT NULL，
     # 不带它的 INSERT 直接 500」的唯一修法：create_all 只增表不改表。
-    "backend/app/core/database.py": {'lines': 933, 'max_func': 172, 'max_cc': 14},
+    # 2026-11-30 uq_txn_import_hash（D137）：create_all 不给存量库补唯一索引，
+    # init_db 与 init_db_split 两处 user 域都得登记迁移（+1 import、+2×(注释+调用)），
+    # `init_db` 单函数因此长 3 行。迁移本体在新文件 core/migrations_transactions.py
+    # （走 NEW_FILE_LIMITS）。真实代码增长，不是放宽阈值。
+    "backend/app/core/database.py": {'lines': 939, 'max_func': 175, 'max_cc': 14},
     "backend/app/core/migrations_agent.py": {'lines': 89, 'max_func': 26, 'max_cc': 9},
     # D135：asset_snapshots 组合维度（加列 + 重建唯一键）。独立成模块而不是塞进
     # migrations.py（后者 3000+ 行冻结），与 migrations_ledgers / migrations_agent 同范式。
     "backend/app/core/migrations_snapshots.py": {'lines': 87, 'max_func': 35, 'max_cc': 9},
     "backend/app/core/migrations_ledgers.py": {'lines': 55, 'max_func': 11, 'max_cc': 4},
+    # 2026-11-30 uq_txn_import_hash 唯一索引（D137）：create_all 不给存量库补索引，
+    # 本体独立成模块（migrations.py 已 3000+ 行冻结）。实测 {168, 49, 10}，远低于
+    # NEW_FILE_LIMITS {800, 120, 20}；登记只为让「只减不增」立刻生效。
+    "backend/app/core/migrations_transactions.py": {'lines': 168, 'max_func': 49, 'max_cc': 10},
     # #3315：mcp_sync_audits.ledger_id 落点列（加列走 _add_columns_if_missing 通道）。
     # 39→99 / 21→25：mcp_sync_tasks 唯一索引迁移（`_ensure_index` 通道 + 建索引前
     # 合并重复 running 行）。同一域、同一归口，不新开文件；拆成独立模块只会让
