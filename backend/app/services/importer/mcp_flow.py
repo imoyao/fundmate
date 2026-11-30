@@ -24,6 +24,10 @@ adapters 依赖它，它不得反过来认识任何一家业务适配器（否�
   ``stockCode / stockName / entryPrice / entryCost / entryCount / entryMoney /
   entryDate / opName / transferFee / commission / feeTotal``。2026 年实测 492 行，
   ``opName`` 只有六种：买入 282 / 卖出 182 / 缴税 14 / 派息 12 / 转入 1 / 转出 1。
+  2026-11-30 又见两类缺口：``entryMoney`` 空串（买入，数量与单价在）、
+  ``entryCount`` + ``entryPrice`` 空串（卖出，只有金额）——前者按恒等式补成交额，
+  后者标「无法导入」而不是记成零份额卖出（见 ``_fill_trade_triplet`` /
+  ``_trade_field_problem``）。
 - ``queryFundSummaryHistory``：基金账户流水，参数 ``monthList``（yyyy-MM 逗号分隔，
   一次可传 12 个月）+ ``fundId`` / ``custId``。返回**列式**表
   ``{columns: [...], rows: [[...]]}``，七个列：accountName / fundCode / fundName /
@@ -220,12 +224,49 @@ def _bad_row(source: Dict[str, Any], message: str, ledger_id: int, account_name:
     )
 
 
+def _fill_trade_triplet(quantity: Decimal, price: Decimal, amount: Decimal) -> Tuple[Decimal, Decimal, Decimal]:
+    """``数量 / 单价 / 金额`` 三者缺一时按恒等式补齐（缺两个就补不了，原样返回）。
+
+    上游偶发只给两个字段（真机：``entryMoney`` 空串 / ``entryPrice`` 空串）。三者
+    满足 ``金额 = 数量 × 单价``，所以缺哪个都能反算；不做“猜”，也不把缺项当 0 落库。
+    """
+    if amount <= 0 and quantity > 0 and price > 0:
+        return quantity, price, (quantity * price).quantize(Decimal('0.01'))
+    if price <= 0 and quantity > 0 and amount > 0:
+        return quantity, (amount / quantity).quantize(Decimal('0.0001')), amount
+    return quantity, price, amount
+
+
+def _trade_field_problem(biz: BusinessType, quantity: Decimal, price: Decimal, amount: Decimal) -> Optional[str]:
+    """成交类行的字段完整性；返回给用户看的原文（None = 可以落库）。
+
+    判据与落库侧 ``ledger_guard.regular_field_error`` 对齐：买入 / 股份转入要数量
+    与价格，卖出 / 转出要数量。区别只在于**时机**——这里在预览里就标「无法导入」，
+    而不是让用户勾选提交后从回执里看到「数量必须大于 0」。
+    """
+    if biz not in (BusinessType.BUY, BusinessType.SELL, BusinessType.DEPOSIT, BusinessType.WITHDRAW):
+        return None
+    if quantity <= 0:
+        hint = f'上游只给了金额 {amount:.2f}，没有成交数量与单价'
+        if amount <= 0:
+            hint = '上游这行的数量、单价、金额都是空的'
+        return f'{hint}，落库会变成零份额成交（不扣减持仓），未生成导入行；请手工补一笔'
+    if biz in (BusinessType.BUY, BusinessType.DEPOSIT) and price <= 0:
+        return '上游这行没有成交单价（数量与金额也补不出来），无法计算持仓成本，未生成导入行'
+    return None
+
+
 # ── 映射：股票 ──
 def map_stock_row(raw: Dict[str, Any], *, account_name: str, ledger_id: int, provider: str) -> Dict[str, Any]:
     """一行 ``queryMoneyHistory`` → 预览行。
 
     金额口径：``entryMoney`` 是**成交金额（不含费）**，``feeTotal`` 单列 —— 真机
     样本 3500 份 @0.96 = 3360.0000，与 ``entryMoney`` 分毫不差，故不做加减。
+
+    ``entryMoney`` 为空不要当 0 记（2026-11-30 真机样本：南方原油 79 份 @1.26
+    的 ``entryMoney`` 是空串）。落 0 会让这笔买入变成「零元买入」——持仓有份额、
+    现金没出去，资产凭空变多；所以先按 ``数量×单价`` 补成交额，单价缺时反过来用
+    ``金额÷数量`` 补单价（与基金通道同法，两者都是恒等式，不是猜）。
     """
     op_name = str(raw.get('opName') or '').strip()
     biz = STOCK_OP_MAP.get(op_name)
@@ -247,9 +288,17 @@ def map_stock_row(raw: Dict[str, Any], *, account_name: str, ledger_id: int, pro
     if biz in AMOUNT_ONLY_OPS:
         # 派息 / 缴税：只有金额（真机里 entryCount / entryPrice 是空串）
         quantity, price = Decimal('0'), Decimal('0')
-    if biz in (BusinessType.DEPOSIT, BusinessType.WITHDRAW):
+    elif biz in (BusinessType.DEPOSIT, BusinessType.WITHDRAW):
         # 股份转入 / 转出：只有份额，没有成交金额（真机里 entryMoney = 0）
         amount, fee = Decimal('0'), Decimal('0')
+    else:
+        quantity, price, amount = _fill_trade_triplet(quantity, price, amount)
+
+    # 成交类字段缺到无法落库的行，在**预览**就标出来：落库校验（数量>0）
+    # 只会在提交时拒绝，用户却以为「新增」可以导，白勾一遍。
+    problem = _trade_field_problem(biz, quantity, price, amount)
+    if problem:
+        return _bad_row(raw, problem, ledger_id, account_name)
 
     fp = _fingerprint(provider, account_name, trade_date, symbol, biz.code, quantity, amount, fee)
     return _row(
