@@ -57,7 +57,7 @@
           还有 {{ result.errors.length }} 行没能导入，需要人工处理
         </summary>
         <div class="result-errors__scroll">
-          <table>
+          <table class="detail-table">
             <thead>
               <tr>
                 <th>标的</th>
@@ -199,28 +199,11 @@ const title = computed(() =>
     border-radius: var(--radius-md);
   }
 
-  table {
-    width: 100%;
-    text-align: left;
-    border-collapse: collapse;
-  }
-
-  th,
-  td {
-    padding: var(--space-2) var(--space-3);
-    border-bottom: 1px solid var(--border-subtle);
-  }
-
+  // 表格基线（宽度 / 分隔线 / 单元格 padding）走全局 .detail-table，不在这里重写
   th {
     position: sticky;
     top: 0;
-    font-weight: 600;
-    color: var(--text-primary);
     background-color: var(--bg-subtle);
-  }
-
-  tbody tr:last-child td {
-    border-bottom: 0;
   }
 
   &__symbol {
