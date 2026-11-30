@@ -404,39 +404,46 @@ def test_reconcile_account_summary_compares_market_value(fake_upstream, tzzb_key
     assert 'cash' not in summary['local']
 
 
-# ── 账户快照（D140）──
-def test_reconcile_archives_account_snapshot(fake_upstream, tzzb_key, make_position):
-    """对账顺带把账户级汇总按天存档：账本页的「同步」区块靠这一行。
+# ── 上游声明（D140）──
+def test_reconcile_audit_carries_statement_digest(fake_upstream, tzzb_key, make_position):
+    """上游声明与本地对照值写进**同一行**审计：账本页的「同步」区块由它投影而来。
 
-    ``wrote=False`` 仍成立——快照是我们自己的旁路留痕，不是 positions/transactions。
+    刻意不建快照表——本行既有原始报文（payload）又有摘要（summary_json），
+    两者物理同行 ⇒ 不会出现「审计说同步过、快照表却是空的」这种双写不一致。
     """
-    from app.models.mcp_account_snapshot import McpAccountSnapshot
-
     _call_stock(fake_upstream)
     make_position(symbol='159316', quantity=13500, avg_price=1.01, current_price=1.006, ledger_id=11)
     make_position(symbol='600519', quantity=100, avg_price=16.00, current_price=16.00, ledger_id=11)
 
     run_reconcile('tzzb', 1, _stock_account(), 11)
 
-    with user_session() as session:
-        row = session.query(McpAccountSnapshot).one()
-    assert row.ledger_id == 11
-    assert row.total_asset_cents == 2148100
-    assert row.available_funds_cents == 812762
-    assert row.local_position_count == 2
-    assert row.confidence == 'high'
+    row = _last_audit()
+    assert row.upstream_account_id == '80381665'
+    digest = json.loads(row.summary_json)
+    assert digest['upstream']['total_asset_cents'] == 2148100
+    assert digest['upstream']['total_market_value_cents'] == 2148100
+    assert digest['upstream']['available_funds_cents'] == 812762
+    assert digest['upstream']['total_liability_cents'] == 0
+    # 对账当时的本地对照值（价格会变，事后不可精确复算）与差额
+    assert digest['local']['market_value_cents'] == 1518100
+    assert digest['local']['position_count'] == 2
+    assert digest['diff']['market_value_cents'] == 630000
 
 
-def test_reconcile_snapshot_is_one_row_per_day(fake_upstream, tzzb_key):
-    """同一天重复对账只留一行（连点 / 两个标签页），不是每次都追加。"""
-    from app.models.mcp_account_snapshot import McpAccountSnapshot
+def test_reconcile_keeps_every_statement_instead_of_collapsing_per_day(fake_upstream, tzzb_key):
+    """同一天同步两次 = 两行审计、两份声明；不被「按天 upsert」压成一行。
 
+    这是「不建快照表」的直接后果，也是它的好处：连点两次能看到两次上游数字，
+    「较上次同步」才真的有上一次可比，而不是拿今天最后一次去比昨天。
+    """
     _call_stock(fake_upstream)
     run_reconcile('tzzb', 1, _stock_account(), 11)
     run_reconcile('tzzb', 1, _stock_account(), 11)
 
     with user_session() as session:
-        assert session.query(McpAccountSnapshot).count() == 1
+        rows = session.query(McpSyncAudit).filter(McpSyncAudit.summary_json.isnot(None)).all()
+    assert len(rows) == 2
+    assert all(row.upstream_account_id == '80381665' for row in rows)
 
 
 # ── 审计 ──
@@ -464,6 +471,9 @@ def test_reconcile_iserror_raises_but_audits(fake_upstream, tzzb_key):
     assert row.confidence == 'error'
     assert row.imported is False
     assert row.tool == 'queryStockPosition'
+    # D140：失败行仍记账户（可定位是谁失败），但没有声明摘要——读侧据此跳过
+    assert row.upstream_account_id == '80381665'
+    assert row.summary_json is None
 
 
 def test_reconcile_structure_mismatch_is_low(fake_upstream, tzzb_key):

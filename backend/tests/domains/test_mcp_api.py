@@ -630,14 +630,14 @@ def test_ledger_sync_overview_is_empty_state_when_unbound(client, sync_ledger):
     data = resp.get_json()['data']
     assert data['bound'] is False
     assert data['link'] is None
-    assert data['snapshot'] is None
+    assert data['statement'] is None
     assert data['capabilities'] == []
 
 
-def test_ledger_sync_overview_exposes_snapshot_and_capabilities(
+def test_ledger_sync_overview_exposes_statement_and_capabilities(
     client, tzzb_sync_key, sync_ledger, monkeypatch, inline_sync_worker
 ):
-    """同步一次后账本页能读到：绑定、账户快照（总资产/可用资金）与能力矩阵。"""
+    """同步一次后账本页能读到：绑定、上游声明（总资产/可用资金）与能力矩阵。"""
     _stub_sync_upstream(
         monkeypatch,
         {
@@ -666,15 +666,18 @@ def test_ledger_sync_overview_exposes_snapshot_and_capabilities(
     assert data['bound'] is True
     assert data['link']['upstream_account_id'] == '80381665'
     assert data['group_label'] == '证券账户'
-    assert data['snapshot']['total_asset'] == 1000.0
-    assert data['snapshot']['available_funds'] == 100.0
+    assert data['statement']['total_asset'] == 1000.0
+    assert data['statement']['available_funds'] == 100.0
     # 上游市值 900 − 本地 0（该账本无持仓）⇒ 差额 900
-    assert data['snapshot']['diff_market_value'] == 900.0
-    assert data['last_reconcile_at'] is not None
+    assert data['statement']['diff_market_value'] == 900.0
+    # as_of 来自审计行（上游返回被接收的时刻），不是页面自己编的「刚刚」
+    assert data['statement']['as_of'] is not None
+    assert data['statement']['confidence'] == 'low'
+    assert 'last_reconcile_at' not in data
     assert [item['key'] for item in data['capabilities']] == [
         'position',
         'flows',
-        'snapshot',
+        'statement',
         'pnl',
         'cleared',
     ]

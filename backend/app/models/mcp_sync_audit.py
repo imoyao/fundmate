@@ -10,6 +10,13 @@
 （份额完整性约束 #3135 要求成对的流水，直接造 Position 会破坏不变量），
 先把上游原始结构与用户决策留痕，真实写账本通道另开卡。
 
+D140 起它同时是「**上游账户声明**」的唯一落点：``run_reconcile`` 一次只处理
+一个账户（``validate_sync_request`` 强制），所以一行审计天然就是「某账户某时刻
+说自己的总资产/可用资金/总负债是多少」。账本详情页的同步区块读这张表，
+**不另建账户快照表**——理由见 ``services/mcp/upstream_statement`` 模块头：
+再建一张必然与 ``asset_snapshots``（本地口径的账户日资产）形成两套「某日某账户
+总资产」，且按天 upsert 会把同日多次同步压成一行（证据变少、口径变多）。
+
 数据域：``user``（含 user_id），登记见 ``app.core.db_factory.DATA_DOMAIN_REGISTRY``。
 """
 
@@ -57,3 +64,10 @@ class McpSyncAudit(Base, PrimaryKeyMixin, TimestampMixin):
     )
     #: 上游返回的结构化快照（截断到 PAYLOAD_MAX_CHARS）；调用失败时为空
     payload = Column(Text, nullable=True, comment='上游返回快照（截断）')
+    #: 本次同步的目标上游账户（D140）。``accounts_json`` 是给追溯看的展示结构，
+    #: 把它当查询键等于把展示格式变契约；账本页要按账户取「最近一次声明」，故单独落列。
+    upstream_account_id = Column(String(100), nullable=True, comment='本次同步的上游账户 id（D140）')
+    #: 上游声明的结构化摘要（D140）：payload 存原始报文、可能被截断，
+    #: 摘要把四个金额（整数分）与对账当时的本地对照值压到几十字节，
+    #: 让账本页直接读，不必解析几十 KB 的报文。NULL = 该行产生于本列之前，或调用失败。
+    summary_json = Column(Text, nullable=True, comment='上游声明摘要 JSON（整数分，D140）')
