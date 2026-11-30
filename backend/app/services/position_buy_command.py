@@ -394,17 +394,20 @@ def _validate_buy_inputs(
     if price <= 0:
         raise ValueError('价格必须大于 0')
 
+    # 申购段不是可上市证券（D97）：必须在整手校验**之外**判。导入回放会跳过整手
+    # （skip_lot_check），若把这条判断留在整手分支里，申购码就会一路落成一只
+    # 代码为 730xxx 的「持仓」—— 5 只转债中签就是这么被记歪的。
+    if is_subscription_code(symbol):
+        raise ValueError(
+            f'申购码 {symbol} 未能解析上市代码，无法入账；请在导入预览页把该行标的代码补全为上市代码后重新导入'
+        )
+
     # lot check：买入仅校验本次数量合法（起买单位/步长），与当前持有量无关。
-    # #541 豁免：配股缴款不是**申报**买入，数量由配股比例算出（11 股这种非整手
-    # 结果完全正常），拿「一手起买」去卡它会把真实配股判成非法交易。
+    # #541 豁免 + 2026-11-30 起导入回放整体豁免：整手是「申报」规则，对已成交的
+    # 历史不成立（详见 `importer/orchestrator_parse._build_import_data`）。
     if not data.get('skip_lot_check'):
         valid, err_msg = validate_buy(symbol, data.get('market', ''), asset_type, qty)
         if not valid:
-            # 申购段不是可上市证券（D97）：走到这说明打新别名没命中，报真问题，别让用户去改数量
-            if is_subscription_code(symbol):
-                raise ValueError(
-                    f'申购码 {symbol} 未能解析上市代码，无法入账；请在导入预览页把该行标的代码补全为上市代码后重新导入'
-                )
             raise ValueError(err_msg)
 
     if price <= 0:  # pragma: no cover - 上方已拦；保留原实现的兜底错误码

@@ -51,6 +51,43 @@ def test_bond_ten_lots_pass_validation():
     )
 
 
+def test_star_market_rule_survives_exchange_prefix():
+    """库内 symbol 带交易所前缀时，科创板仍是 200 股起、步长 1 股。
+
+    2026-11-30 真机：590 股科创买入被判「须为 100 股/张的整数倍」——`_get_rule` 直接
+    对 ``SH688223`` 做 ``startswith('688')``，带前缀时永远是假命题，规则静默降级成主板。
+    """
+    _validate_buy_inputs(
+        {'symbol': 'SH688223', 'market': 'CN_A'},
+        'stock',
+        'SH688223',
+        590,
+        5.8,
+        3422.0,
+    )
+
+
+def test_beijing_rule_uses_step_one_with_prefix():
+    """北交所（BJ830799）100 股起、步长 1 股：150 股合法；主板同样是 150 股则非法。"""
+    _validate_buy_inputs(
+        {'symbol': 'BJ830799', 'market': 'CN_A'},
+        'stock',
+        'BJ830799',
+        150,
+        10.0,
+        1500.0,
+    )
+    with pytest.raises(ValueError, match='整数倍'):
+        _validate_buy_inputs(
+            {'symbol': 'SH600001', 'market': 'CN_A'},
+            'stock',
+            'SH600001',
+            150,
+            10.0,
+            1500.0,
+        )
+
+
 def test_maturity_date_allowed_for_reverse_repo_and_bank_wealth():
     """到期日只对「有到期语义」的品类开放（#931 / D121）。
 

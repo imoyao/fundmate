@@ -13,6 +13,7 @@
 
 from sqlalchemy.orm import Session
 
+from app.core.symbol_utils import strip_exchange_prefix
 from app.domains.transactions.dates import prepare_write_kwargs
 from app.domains.transactions.ledger_guard import validate_ledger_ref
 from app.domains.transactions.models import Transaction
@@ -25,11 +26,17 @@ def _get_rule(symbol: str, market: str, asset_type: str) -> dict:
     根据标的信息返回交易规则字典。
     包含字段：min_unit (最小交易单位), step (步长), lot (一手数量)。
     """
+    # 库内 symbol 是「交易所 + 6 位代码」的紧凑形态（SH688223 / SZ128119 / BJ830799），
+    # 不剥前缀的话下面每一个 startswith 都是假命题：科创板掉进主板 100/100、沪市
+    # 转债掉进深市 10/1 —— 规则静默降级且从不报错（2026-11-30 实测：590 股科创
+    # 被按「100 的整数倍」拒收，D139）。前缀剥离只去前缀、不推断市场，市场仍由调用方给。
+    code = strip_exchange_prefix(symbol)
+
     # 可转债：区分沪市/深市
     if asset_type == 'bond':
-        if symbol.startswith('11'):
+        if code.startswith('11'):
             return {'min_unit': 10, 'step': 10, 'lot': 10}  # 沪市：卖出也10张整数倍
-        if symbol.startswith('12'):
+        if code.startswith('12'):
             return {'min_unit': 10, 'step': 1, 'lot': 10}  # 深市：卖出无整手限制
         return {'min_unit': 10, 'step': 10, 'lot': 10}
 
@@ -37,9 +44,9 @@ def _get_rule(symbol: str, market: str, asset_type: str) -> dict:
     if asset_type in ('stock', 'etf'):
         # A股市场
         if market in ('SH', 'SZ', 'CN_A'):
-            if symbol.startswith('688') and market in ('SH', 'CN_A'):
+            if code.startswith('688') and market in ('SH', 'CN_A'):
                 return {'min_unit': 200, 'step': 1, 'lot': 200}  # 科创板
-            if market == 'BJ' or symbol.startswith('8'):
+            if market == 'BJ' or code.startswith('8'):
                 return {'min_unit': 100, 'step': 1, 'lot': 100}  # 北交所
             # 沪深主板/创业板
             return {'min_unit': 100, 'step': 100, 'lot': 100}

@@ -520,8 +520,16 @@ class ParsingMixin:
             'dividend_amount': record.amount if is_dividend else Decimal('0'),  # 原始元
             'net_amount': net_amount_val,  # 原始元
             'family_id': self.family_id,
-            # 配股缴款数量由比例算出，不走「一手起买」申报校验（#541）
-            'skip_lot_check': getattr(record, 'raw_op_type', '') == '配股缴款',
+            # 导入是**回放已成交的历史**，不是下单申报：整手 / 起买单位由券商在成交
+            # 那一刻就执行过了，落库再判一次只会把合法的碎股挡在门外。2026-11-30 真机
+            # 一次撞到三种——场内 LOF 申购 79 份（份额由「金额 ÷ 净值」决定，本就不受
+            # 整手约束）、科创板 590 股（200 起、步长 1）、转托管转入 1591 股（划转无
+            # 申报规则），9 行全被「一手起买」拒收。卖出侧早就这么做（
+            # `position_sell_import` 恒传 True），买入侧一直没跟上；#541 的「配股缴款
+            # 豁免」是同一判断的特例，这里收口成一条。数量 > 0 / 价格 > 0 仍然把关
+            # （`ledger_guard.regular_field_error` + `_validate_buy_inputs`），
+            # 放弃的只是「是否符合申报单位」。
+            'skip_lot_check': True,
         }
 
 

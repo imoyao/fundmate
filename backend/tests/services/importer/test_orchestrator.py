@@ -363,7 +363,12 @@ def test_commit_savepoint_rolls_back_partial_write(db, monkeypatch):
 
 
 def test_commit_failed_record_does_not_break_batch(db):
-    """B3 修复：业务校验失败（一手起买）记录计入 errors，同批后续记录正常导入。"""
+    """B3 修复：业务校验失败记录计入 errors，同批后续记录正常导入。
+
+    触发条件 2026-11-30 由「碎股买入（一手起买）」换成「申购码」：导入是回放已成交
+    的历史，整手不再校验（D140），碎股买入现在是**合法**的；申购码（72xxxx / 73xxxx）
+    不是可上市证券，仍是导入必须拒绝的业务错误，意图不变。
+    """
     ledger = Ledger(name='证券账户A', ledger_type='stock', family_id=1)
     db.add(ledger)
     db.commit()
@@ -372,14 +377,14 @@ def test_commit_failed_record_does_not_break_batch(db):
     bad = StandardTransactionRecord(
         confirm_date=date(2026, 8, 1),
         asset_type='stock',
-        symbol='SH600001',
-        name='碎股买入',
+        symbol='SZ072998',
+        name='转债中签',
         business_type='buy',
-        amount=Decimal('500'),
+        amount=Decimal('1000'),
         account_name='证券账户A',
         ledger_id=ledger.id,
-        shares=Decimal('50'),  # 不足一手（100 股）
-        nav=Decimal('10'),
+        shares=Decimal('10'),  # 申购码，不可上市交易
+        nav=Decimal('100'),
     )
     good = StandardTransactionRecord(
         confirm_date=date(2026, 8, 1),
@@ -396,7 +401,7 @@ def test_commit_failed_record_does_not_break_batch(db):
     result = orch.commit([bad, good])
     assert result['imported'] == 1
     assert len(result['errors']) == 1
-    assert '一手' in result['errors'][0]['error']
+    assert '申购码' in result['errors'][0]['error']
     assert db.query(Position).filter_by(symbol='SH600002', family_id=1).first() is not None
 
 
