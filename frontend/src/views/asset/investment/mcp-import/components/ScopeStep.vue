@@ -1,15 +1,8 @@
 <!--
-  同步导入 · 第 1 步：选范围（#3328 / UI 重设计 2026-11-30）。
+  同步导入 · 第 1 步：选范围（#3328，2026-11-30 重设计 + 同日晚二次收口）。
 
-  这一步只决定三件事：用哪种方式、拉哪段区间、点按钮。所以是**一列**，不是两列：
-  老版把三个控件塞进 340px 侧栏、把三句话塞进 700px 右栏 —— 结果日期选择器
-  （Element Plus 的 daterange 固定 350px）直接撑破卡片边框，而右栏的说明行长一百多字。
-
-  版面（自上而下）：导入方式（两张可选卡）→ 日期区间（快捷区间 + 选择器）
-  → 底部操作条（左边「只预览不写库」，右边主按钮）。勾选规则退到卡片下方一行，
-  它们是解释，不是这一屏要做的决定。
-
-  账户与账本从入口带过来，这一步不再让用户选 —— 它们是页头已经确认过的上下文。
+  三步控件：导入方式 → 日期区间 → 操作条；勾选规则是解释，退到卡片外。账户与账本
+  由入口带来，不再让用户选（页头已确认）。
 -->
 <template>
   <div class="scope">
@@ -59,22 +52,24 @@
           </div>
         </div>
 
-        <el-date-picker
-          :model-value="range ?? undefined"
-          type="daterange"
-          size="large"
-          value-format="YYYY-MM-DD"
-          start-placeholder="开始日期"
-          end-placeholder="结束日期"
-          class="scope-picker"
-          @update:model-value="onRange"
-        />
-        <p class="scope-hint">
-          默认今年，可按需收窄；上游一次最多翻 20 页（约 4000 行）。
-        </p>
+        <div class="scope-range">
+          <el-date-picker
+            :model-value="range ?? undefined"
+            type="daterange"
+            size="large"
+            value-format="YYYY-MM-DD"
+            start-placeholder="开始日期"
+            end-placeholder="结束日期"
+            class="scope-picker"
+            @update:model-value="onRange"
+          />
+          <p class="scope-hint">
+            默认今年，可按需收窄；上游一次最多翻 20 页（约 4000 行）。
+          </p>
+        </div>
       </div>
 
-      <p v-else class="scope-hint scope-hint--lead">{{ openingHint }}</p>
+      <p v-else class="scope-hint">{{ openingHint }}</p>
 
       <footer class="scope-actions">
         <p class="scope-actions__note">
@@ -160,9 +155,10 @@ function onRange(value: unknown): void {
 @use "@/style/breakpoints" as bp;
 
 .scope {
-  /* 只装三个控件的表单，铺满 1100px 会让每个控件都孤零零；760 是「一屏看完」的宽度。
-     左对齐而不是居中：上面的标题与步骤条都在左边，卡片飘在中间会像另一套页面。 */
-  max-width: 760px;
+  /* 宽度与另一条导入通道（`import/components/UploadStep.vue`、`PreviewStep.vue` 的
+     1100）保持一致：同一件事的两个入口，卡片边界不该跳。上一版按「只装三个控件」的
+     理由收到 760，1440 屏上右侧空掉三分之一，看起来像没做完。 */
+  max-width: 1100px;
 }
 
 .scope-card {
@@ -307,11 +303,8 @@ function onRange(value: unknown): void {
   }
 }
 
-/* Element Plus 的 daterange 自带 350px 固定宽（`.el-date-editor` 上的
-   --el-date-editor-daterange-width），容器变窄它不会自己缩，会撑破卡片边框。
-   注意必须从自己的容器用 :deep() 选择器穿透：el-date-picker 的根节点**不带**
-   本组件的 scope 属性（实测 attrs 只有 class/tabindex），直接写 `.scope-picker`
-   的 scoped 规则一条都匹配不上。 */
+/* EP 的 daterange 自带 350px 固定宽、不随容器缩；el-date-picker 根节点**不带**本组件
+   scope 属性，必须从自己的容器用 :deep() 穿透。 */
 .scope-section :deep(.scope-picker) {
   --el-date-editor-daterange-width: 100%;
 
@@ -329,16 +322,23 @@ function onRange(value: unknown): void {
   text-align: left;
 }
 
+.scope-range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+
+  .scope-hint {
+    flex: 1 1 260px;
+    margin: 0;
+  }
+}
+
 .scope-hint {
   margin: var(--space-2) 0 0;
   font-size: var(--text-label);
   line-height: 1.6;
   color: var(--text-tertiary-ink);
-}
-
-.scope-hint--lead {
-  margin: var(--space-3) 0 0;
-  line-height: 1.7;
 }
 
 /* ── 底部操作条 ── */
@@ -367,7 +367,6 @@ function onRange(value: unknown): void {
   min-width: 132px;
 }
 
-/* 勾选规则是解释、不是这一屏要做的决定：放在卡片外，用项目符号保持可扫读 */
 .scope-tips {
   display: flex;
   flex-direction: column;
@@ -377,6 +376,14 @@ function onRange(value: unknown): void {
   font-size: var(--text-label);
   line-height: 1.7;
   color: var(--text-tertiary-ink);
+}
+
+@include bp.above("lg") {
+  .scope-tips {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
 }
 
 /* 窄屏：两张方式卡竖排，避免每张只剩半行字 */
