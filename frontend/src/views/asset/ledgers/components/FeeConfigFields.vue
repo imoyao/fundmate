@@ -13,7 +13,6 @@
           :precision="4"
           :step="0.0001"
           controls-position="right"
-          class="w-full"
           placeholder="如 0.00025 表示万2.5"
           @update:model-value="updateStockFee('commission_rate', $event)"
         />
@@ -27,7 +26,6 @@
           :min="0"
           :precision="2"
           controls-position="right"
-          class="w-full"
           placeholder="如 5 元"
           @update:model-value="updateStockFee('commission_min', $event)"
         />
@@ -40,7 +38,6 @@
           :precision="4"
           :step="0.0001"
           controls-position="right"
-          class="w-full"
           placeholder="仅卖出收取，如 0.005"
           @update:model-value="updateStockFee('stamp_duty', $event)"
         />
@@ -53,7 +50,6 @@
           :precision="4"
           :step="0.0001"
           controls-position="right"
-          class="w-full"
           placeholder="双边收取，如 0.0001"
           @update:model-value="updateStockFee('transfer_fee', $event)"
         />
@@ -69,7 +65,6 @@
           :precision="2"
           :step="0.01"
           controls-position="right"
-          class="w-full"
           placeholder="0.1 表示 1 折"
           @update:model-value="updateFundFee($event)"
         />

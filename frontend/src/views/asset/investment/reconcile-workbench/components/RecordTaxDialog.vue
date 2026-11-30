@@ -239,8 +239,10 @@ async function submit(): Promise<void> {
 
 .tax-dialog__field {
   display: flex;
+  flex: 1 1 0;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
   font-size: var(--text-label);
   color: var(--text-secondary);
 }
@@ -249,6 +251,15 @@ async function submit(): Promise<void> {
   display: inline-flex;
   gap: 6px;
   align-items: center;
+  width: 100%;
+}
+
+/* 金额框与日期框并排，EP 默认 150 / 220 会让右边缘错开：两列等宽 + 控件撑满。
+   不能靠 Tailwind 的 w-full —— 它收在 @layer 里，压不过 EP 的无层宽度。 */
+.tax-dialog__input :deep(.el-input-number),
+.tax-dialog__field :deep(.el-date-editor.el-input) {
+  flex: 1;
+  width: 100%;
 }
 
 .tax-dialog__prefix {
