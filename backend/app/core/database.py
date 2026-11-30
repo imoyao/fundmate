@@ -77,6 +77,7 @@ from app.core.migrations_mcp import (
 )
 from app.core.migrations_mcp_sync_task import migrate_mcp_sync_task_drop_force
 from app.core.migrations_snapshots import migrate_asset_snapshots_portfolio_scope
+from app.core.migrations_transactions import ensure_index as ensure_txn_import_hash_index
 
 # 保留历史符号：部分模块（如 sync/orchestrator 备份路径）仍引用，
 # 指向当前应用运行库的 URL，供文件库路径推断使用。
@@ -692,6 +693,9 @@ def init_db():
     migrate_transaction_fee_breakdown(user_eng)
     # transactions.plan_id（#2138）：定投计划与流水的关联列 + 索引，同上须先于结构校验
     migrate_transaction_plan_id(user_eng)
+    # uq_txn_import_hash（D136 后续）：create_all 只给新表建索引，存量库必须显式补。
+    # fail-closed——有冲突抛错让运维先跑清理脚本，不在启动路径静默删流水。
+    ensure_txn_import_hash_index(user_eng)
     # transactions.covered_position_id（#3089）：孤儿流水「已由某持仓体现」的归置列。
     # 只加列不回填（哪些行该归置只能由人指认），须先于结构校验。
     migrate_transaction_covered_position(user_eng)
@@ -850,6 +854,8 @@ def init_db_split():
         migrate_transaction_fee_breakdown(user_eng)
         # transactions.plan_id（#2138）：与单库模式同口径，双库模式也必须补
         migrate_transaction_plan_id(user_eng)
+        # uq_txn_import_hash：与单库模式同口径，双库路径也必须补索引（fail-closed）
+        ensure_txn_import_hash_index(user_eng)
         # transactions.symbol_norm + asset_type 回填（#1662 遗留项）：与单库模式同口径
         migrate_transactions_symbol_norm(user_eng)
         # transactions.symbol 按持仓回填（#2855）：与单库模式同口径，幂等
