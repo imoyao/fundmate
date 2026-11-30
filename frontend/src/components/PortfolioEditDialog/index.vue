@@ -25,22 +25,29 @@
       <el-form-item label="描述">
         <el-input v-model="editForm.description" type="textarea" :rows="2" />
       </el-form-item>
+      <!-- 与「新建组合」同一张表单：无步进器、单位走 #suffix（口径见 account-dialog-form.md §4.1） -->
       <el-form-item label="目标收益率">
         <el-input-number
           v-model="editForm.target_return"
           :min="0"
           :max="100"
           :precision="2"
-          controls-position="right"
-        />
+          :controls="false"
+          placeholder="0.00"
+        >
+          <template #suffix><span class="form-unit">%</span></template>
+        </el-input-number>
       </el-form-item>
       <el-form-item label="目标金额">
         <el-input-number
           v-model="editForm.target_amount"
           :min="0"
           :precision="2"
-          controls-position="right"
-        />
+          :controls="false"
+          placeholder="0.00"
+        >
+          <template #suffix><span class="form-unit">元</span></template>
+        </el-input-number>
       </el-form-item>
       <el-form-item label="目标日期">
         <el-date-picker

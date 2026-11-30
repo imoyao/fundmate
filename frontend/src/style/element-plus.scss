@@ -401,6 +401,13 @@
     width: 100%;
   }
 
+  /* 数字字段的单位后缀（% / 元）：`#suffix` 透传给内部 el-input，落在 wrapper
+     右端。这里只改字色——EP 给 `.el-input__suffix` 默认的是图标色（供清除 /
+     密码眼睛用），拿来显示单位偏浅。字号不设，跟输入文字同档。 */
+  .el-input__suffix .form-unit {
+    color: var(--text-tertiary-ink);
+  }
+
   .el-date-editor.el-input,
   .el-date-editor.el-input__wrapper {
     width: 100%;

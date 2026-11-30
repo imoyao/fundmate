@@ -99,24 +99,30 @@
             placeholder="可选"
           />
         </el-form-item>
+        <!-- 数字字段不挂步进器：控件撑满后右侧那对箭头离数字太远，
+             键盘 ↑↓ 仍可调（EP 内建），单位改由 #suffix 常驻显示。 -->
         <el-form-item label="目标收益率">
           <el-input-number
             v-model="form.target_return"
             :min="0"
             :max="100"
             :precision="2"
-            controls-position="right"
-            placeholder="年化目标（%）"
-          />
+            :controls="false"
+            placeholder="0.00"
+          >
+            <template #suffix><span class="form-unit">%</span></template>
+          </el-input-number>
         </el-form-item>
         <el-form-item label="目标金额">
           <el-input-number
             v-model="form.target_amount"
             :min="0"
             :precision="2"
-            controls-position="right"
-            placeholder="目标金额"
-          />
+            :controls="false"
+            placeholder="0.00"
+          >
+            <template #suffix><span class="form-unit">元</span></template>
+          </el-input-number>
         </el-form-item>
         <el-form-item label="目标日期">
           <el-date-picker
