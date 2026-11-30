@@ -68,12 +68,14 @@
         :checked="checked"
         :page="page"
         :page-count="pageCount"
-        :total="preview.rows.length"
+        :visible-total="visibleTotal"
         :checked-count="checkedRows.length"
         :committing="committing"
+        :only-importable="onlyImportable"
         @toggle="toggleRow"
         @toggle-page="togglePage"
         @update:page="setPage"
+        @update:only-importable="setOnlyImportable"
         @back="backToScope"
         @commit="commit"
       />
@@ -149,8 +151,10 @@ const {
   preview,
   checked,
   page,
+  onlyImportable,
   pageRows,
   pageCount,
+  visibleTotal,
   checkedRows,
   result,
   errorText,
@@ -158,7 +162,8 @@ const {
   commit,
   restart,
   toggleRow,
-  togglePage
+  togglePage,
+  setOnlyImportable
 } = useFlowImport(() => target.value, defaultMode);
 
 range.value = defaultFlowRange();

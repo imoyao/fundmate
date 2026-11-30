@@ -55,18 +55,30 @@ export function useFlowImport(
   const preview = ref<McpFlowPreview | null>(null);
   const checked = ref<Set<string>>(new Set());
   const page = ref(1);
+  /** 预览表只显示本次已选（将写入账本）的行；默认关，避免漏勾新增行 */
+  const onlyImportable = ref(false);
   const result = ref<McpFlowCommitResult | null>(null);
   const errorText = ref("");
   const authFailed = ref(false);
 
   const keyedRows = computed(() => keyFlowRows(preview.value?.rows ?? []));
 
+  /** 过滤只作用于展示与分页，不改变勾选集合——取消勾选才真正移出导入清单 */
+  const visibleRows = computed(() =>
+    onlyImportable.value
+      ? keyedRows.value.filter(row => checked.value.has(row._key))
+      : keyedRows.value
+  );
+
   const pageRows = computed(() =>
-    keyedRows.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE)
+    visibleRows.value.slice(
+      (page.value - 1) * PAGE_SIZE,
+      page.value * PAGE_SIZE
+    )
   );
 
   const pageCount = computed(() =>
-    Math.max(Math.ceil(keyedRows.value.length / PAGE_SIZE), 1)
+    Math.max(Math.ceil(visibleRows.value.length / PAGE_SIZE), 1)
   );
 
   const checkedRows = computed(() =>
@@ -75,6 +87,13 @@ export function useFlowImport(
 
   function resetSelection(): void {
     checked.value = defaultCheckedKeys(preview.value?.rows ?? []);
+    onlyImportable.value = false;
+    page.value = 1;
+  }
+
+  /** 切换「只看导入数据」时回到第一页，否则会停在新视图不存在的页码上 */
+  function setOnlyImportable(value: boolean): void {
+    onlyImportable.value = value;
     page.value = 1;
   }
 
@@ -142,6 +161,7 @@ export function useFlowImport(
     preview.value = null;
     checked.value = new Set();
     result.value = null;
+    onlyImportable.value = false;
     page.value = 1;
     step.value = 0;
   }
@@ -155,8 +175,10 @@ export function useFlowImport(
     preview,
     checked,
     page,
+    onlyImportable,
     pageRows,
     pageCount,
+    visibleTotal: computed(() => visibleRows.value.length),
     checkedRows,
     result,
     errorText,
@@ -165,6 +187,7 @@ export function useFlowImport(
     commit,
     restart,
     toggleRow,
-    togglePage
+    togglePage,
+    setOnlyImportable
   };
 }
