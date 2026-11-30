@@ -86,19 +86,37 @@
   margin-left: 0;
 }
 
-/* 破坏性确认气泡（#1836）：el-popconfirm 默认用 primary 蓝确认按钮，用户无法从按钮
-   看出这是删除类操作。给这类气泡挂 popper-class="danger-popconfirm" 即可转 danger 色。
-   popper 传送到 body，scoped 样式够不着，必须走全局。
-   ⚠️ 如上条注释所述，EP 2.14 会把调用方的 popper-class 覆盖掉，这条规则目前不生效；
-   确认按钮实际取 `--el-color-primary`（本站品牌暖红），视觉上仍是破坏性红色。
-   保留它以便 EP 修复转发后自动恢复，勿据此判断「删除按钮没变红 = 没生效」。 */
-.danger-popconfirm .el-button--primary {
-  --el-button-bg-color: var(--el-color-danger);
-  --el-button-border-color: var(--el-color-danger);
-  --el-button-hover-bg-color: var(--el-color-danger-light-3);
-  --el-button-hover-border-color: var(--el-color-danger-light-3);
-  --el-button-active-bg-color: var(--el-color-danger-dark-2);
-  --el-button-active-border-color: var(--el-color-danger-dark-2);
+/* 破坏性确认气泡（#1836 立项，2026-11-30 修通）：el-popconfirm 的确认按钮默认取
+   `--el-color-primary`（本站品牌暖红 #e34f38），两个问题——
+   ① 语义不对：品牌色代表「主色/品牌」，删除这种破坏动作不该蹭它；
+   ② 白字压 #e34f38 实测仅 3.86:1，过不了 AA（正文级 4.5:1）。
+   改用站点唯一危险色 `--color-danger`（#d4364a，白字 4.75:1）。
+
+   ⚠️ 不能再挂 `.danger-popconfirm`：EP 2.14 的 Popconfirm 会用自拼的
+   `popper-class="el-popover"` 覆盖调用方传入的 popper-class（Vue 的 mergeProps
+   后写胜出），调用点写的那个类根本到不了 popper 上——#1836 的规则因此一直没生效。
+   改用 popconfirm popper 上必然成立的 `:has(.el-popconfirm)`（同上一条注释）。
+   副作用：**所有** el-popconfirm 的确认按钮都变危险色。本仓 5 处 el-popconfirm
+   全是删除确认，这正是想要的粒度；将来若出现「非破坏性」确认，请用 el-popover
+   自绘，不要在这里开例外。
+
+   悬停 / 按下不取 EP 的 `-light-3`（把红调淡，白字掉到 2.1:1），改用 filter 压暗：
+   filter 不需要色值字面量，亮暗主题都自动跟随。 */
+.el-popper.el-popover:has(.el-popconfirm) .el-button--primary {
+  --el-button-bg-color: var(--color-danger);
+  --el-button-border-color: var(--color-danger);
+  --el-button-hover-bg-color: var(--color-danger);
+  --el-button-hover-border-color: var(--color-danger);
+  --el-button-active-bg-color: var(--color-danger);
+  --el-button-active-border-color: var(--color-danger);
+}
+
+.el-popper.el-popover:has(.el-popconfirm) .el-button--primary:hover {
+  filter: brightness(0.94);
+}
+
+.el-popper.el-popover:has(.el-popconfirm) .el-button--primary:active {
+  filter: brightness(0.88);
 }
 
 /* 富内容气泡（#1942 第三轮）：口径 + 图例这类**多行结构化**说明。

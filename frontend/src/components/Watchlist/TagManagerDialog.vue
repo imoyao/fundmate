@@ -61,7 +61,6 @@
               :disabled="usageOf(tag.id) > 0"
               confirm-button-text="删除"
               cancel-button-text="取消"
-              popper-class="danger-popconfirm"
               @confirm="deleteTag(tag.id)"
             >
               <template #reference>

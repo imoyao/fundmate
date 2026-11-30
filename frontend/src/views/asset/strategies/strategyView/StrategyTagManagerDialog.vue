@@ -58,7 +58,6 @@ async function submitGlobalTag() {
             title="删除后相关持仓将解绑此标签"
             confirm-button-text="删除"
             cancel-button-text="取消"
-            popper-class="danger-popconfirm"
             @confirm="emit('delete', row.id)"
           >
             <template #reference>
