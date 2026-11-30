@@ -42,7 +42,6 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from app.core.database import user_session
 from app.core.time_utils import now_shanghai
 from app.models.mcp_sync_audit import PAYLOAD_MAX_CHARS, McpSyncAudit
-from app.services.mcp.account_snapshot import archive_from_reconcile
 from app.services.mcp.connection_check import _post_factory
 from app.services.mcp.credentials import DataScope, resolve_token
 from app.services.mcp.errors import McpBadResponse, McpError
@@ -489,6 +488,7 @@ def _write_audit(
     imported: bool,
     payload: Optional[Dict[str, Any]],
     ledger_id: Optional[int] = None,
+    summary: Optional[Dict[str, Any]] = None,
 ) -> None:
     """审计行**永不抛**：留痕失败不能让对账白跑（同 call_log.persist 纪律）。
 
@@ -496,12 +496,19 @@ def _write_audit(
     ``forced`` 恒记 False：2026-11-29 起同步只对账、不写账本，「低置信强制导入」
     这条路已经不存在了。``imported`` 也恒为 False，但**列保留**——历史审计行里
     的 True 记录了当年那次「假导入」，是查旧账的唯一证据，不能删。
+
+    D140：``upstream_account_id`` 与 ``summary_json`` 都在这一行里落，与 ``payload``
+    **同行**——账本页的「上游声明」由此投影而来，物理上不可能与原始报文分叉。
+    ``upstream_account_id`` 从 ``accounts[0]`` 取：``validate_sync_request`` 已强制
+    一次一个账户，这里不再重复校验（重复校验失败该抛，而不是静默写 NULL）。
+
     提交语义照 ``user_credentials._session_for_write``：请求上下文里由 teardown
     统一提交；job / CLI / 探针（非请求上下文）里 ``user_session()`` 只关闭不提交，
     **必须在这里补 commit**，否则留痕随连接关闭静默丢失（实测转红的坑）。
     """
     try:
         snapshot = json.dumps(payload, ensure_ascii=False)[:PAYLOAD_MAX_CHARS] if payload else None
+        digest = json.dumps(summary, ensure_ascii=False) if summary else None
         with user_session() as db:
             try:
                 db.add(
@@ -516,6 +523,8 @@ def _write_audit(
                         imported=imported,
                         ledger_id=ledger_id,
                         payload=snapshot,
+                        upstream_account_id=str(accounts[0].get('id')) if accounts else None,
+                        summary_json=digest,
                     )
                 )
                 from flask import has_request_context
@@ -580,7 +589,8 @@ def run_reconcile(
 
     **只读**：返回值 ``wrote`` 恒为 False。上游持仓是别人的账（时点余额），
     本地持仓是我的账（流水累加），两者只能对账不能相搬；写入必须生成流水，
-    由「期初建仓」那条链路单独做（账户快照另存 ``mcp_account_snapshots``，不动账本）。
+    由「期初建仓」那条链路单独做。本次拿到的上游汇总只写进**审计行**的摘要列
+    （D140），既不新建快照表、也不碰账本字段——账本页的「上次同步」由那行投影而来。
 
     上游异常（McpError 家族）：审计记 ``error`` 后原样上抛，视图层透出上游文案。
 
@@ -648,7 +658,6 @@ def run_reconcile(
 
     local_market_value = round(sum(position['marketValue'] for position in held_local.values()), 2)
     upstream_market_value = summary.get('totalMarketValue')
-    archive_from_reconcile(user_id, provider, acc, ledger_id, family, payload, held_local, confidence)
     result = {
         # 契约的一部分，不是注释：本次对账**没有**写账本
         'mode': 'reconcile',
@@ -682,8 +691,35 @@ def run_reconcile(
         'counts': counts,
         'rows': rows,
     }
-    _write_audit(user_id, provider, tool, accounts, confidence, reasons, False, payload, ledger_id)
+    _write_reconcile_audit(user_id, provider, tool, accounts, confidence, reasons, payload, ledger_id, result, family)
     return result
+
+
+def _write_reconcile_audit(
+    user_id: int,
+    provider: str,
+    tool: str,
+    accounts: List[Dict[str, Any]],
+    confidence: str,
+    reasons: List[str],
+    payload: Dict[str, Any],
+    ledger_id: int,
+    result: Dict[str, Any],
+    family: str,
+) -> None:
+    """把本次对账的证据写进**一行**审计：原始报文 + 上游声明摘要（D140）。
+
+    摘要与 ``payload`` 同行，账本页的「上次同步」由这行投影而来——不另建快照表，
+    也就不存在「审计有、快照空」的双写不一致。摘要里带**对账当时**的本地对照值，
+    是因为上游声明是时点的：拿此刻的本地市值去减它，差额里会混进行情波动。
+
+    单独成函数而非在 ``run_reconcile`` 里铺开：那个函数已贴着 120 行闸门，
+    这里是「证据落盘」的收尾，与比对逻辑无关。
+    """
+    from app.services.mcp.upstream_statement import statement_digest  # noqa: PLC0415 - 避免循环导入
+
+    summary = statement_digest(result['account_summary']['upstream'], result['account_summary']['local'], family)
+    _write_audit(user_id, provider, tool, accounts, confidence, reasons, False, payload, ledger_id, summary=summary)
 
 
 def _ledger_name(ledger_id: int) -> Optional[str]:

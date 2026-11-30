@@ -11,8 +11,10 @@
   工具、但我们还没定义落点口径（本地按流水复算，直接覆盖会改坏账）。前端把
   ``planned`` 灰显成「待接入」，而不是给一个点了没反应的按钮。
 
-新增一条 ``ready`` 能力的判据（防止「登记即完成」）：必须有对应工具、有落点表 /
-接口、并且有测试钉住「数据真的进了那个落点」。
+新增一条 ``ready`` 能力的判据（防止「登记即完成」）：必须有对应工具、有落点
+（**表、列、或既有记录上的字段**都算，前提是「读者只有一个」）、并且有测试钉住
+「数据真的进了那个落点」。D140 的「账户汇总」就是落在一列上（``mcp_sync_audits
+.summary_json``），而不是新表——落点形态不是判据，**有没有真正的写入与读取**才是。
 """
 
 from typing import Any, Dict, List, Tuple
@@ -45,23 +47,23 @@ SYNC_KINDS: Tuple[Tuple[str, str, str, str, Dict[str, str]], ...] = (
         {'stock': 'queryMoneyHistory', 'fund': 'queryFundSummaryHistory'},
     ),
     (
-        'snapshot',
-        '账户快照',
-        '按天存档上游总资产 / 可用资金 / 总负债，用于跨口径核对',
+        'statement',
+        '账户汇总',
+        '上游每次同步声明的总资产 / 可用资金 / 总负债随审计留痕，用于跨口径核对',
         STATUS_READY,
         {'stock': 'queryStockPosition', 'fund': 'queryFundAccount'},
     ),
     (
         'pnl',
         '盈亏与收益',
-        '上游盈亏汇总与每日 / 月度收益日历（本地按流水复算，需先定口径再落库）',
+        '上游盈亏汇总与收益日历：本地已按流水复算（FIFO 配对 / PnlDailySnapshot），上游那份只作对照，不落第二份日线',
         STATUS_PLANNED,
         {'stock': 'queryPnlSummary', 'fund': 'queryFundHoldingReturns'},
     ),
     (
         'cleared',
         '已清仓记录',
-        '上游清仓历史，可用于校验本地持仓周期',
+        '上游清仓历史，可与本地 FIFO 配对出的清仓周期相互校验',
         STATUS_PLANNED,
         {'stock': 'queryClearedPosition'},
     ),

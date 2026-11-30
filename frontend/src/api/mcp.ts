@@ -400,7 +400,7 @@ export function commitMcpFlows(provider: string, rows: McpFlowRow[]) {
 // ── 账本级同步概况（D140）：账本详情页的「数据同步」区块 ───────────────────
 //
 // 与连接的 `/links/` 区别：那边按 provider 列全部绑定（连接详情抽屉用）；
-// 这边按**账本**反查，并带上最近快照、上次同步时间与能力矩阵——账本页只有
+// 这边按**账本**反查，并带上最近一次上游声明与能力矩阵——账本页只有
 // ledger_id，没有 provider，不能反过来猜。
 
 /** 一条可同步能力：ready = 已接通并有落点；planned = 上游有、本地还没定义口径 */
@@ -424,19 +424,27 @@ export type McpLedgerLink = {
   updated_at: string | null;
 };
 
-/** 账户级快照（金额单位元；缺字段为 null，不补 0） */
-export type McpAccountSnapshotView = {
-  snapshot_date: string | null;
+/**
+ * 上游账户的一次「声明」（金额单位元；缺字段为 null，绝不补 0）。
+ *
+ * 它是**第三方在某时刻说自己的账户长什么样**，不是我们账本里的资产：
+ * 后端把它留在同步审计行上（不另建表），这里只做展示投影。
+ */
+export type McpUpstreamStatement = {
+  /** 上游返回被接收的时刻（东八区朴素墙钟，展示时不要 new Date） */
   as_of: string | null;
+  /** 产生这条声明的上游工具名（排查「哪次同步带回来的」） */
+  tool: string | null;
+  confidence: string | null;
+  total_asset: number | null;
   available_funds: number | null;
   total_market_value: number | null;
-  total_asset: number | null;
   total_liability: number | null;
+  /** 对账**当时**的本地持仓市值（价格会变，事后不可复算，故随声明一起留痕） */
   local_market_value: number | null;
   local_position_count: number | null;
   /** 上游 − 本地（缺任一值即 null） */
   diff_market_value: number | null;
-  confidence: string | null;
 };
 
 export type McpLedgerSync = {
@@ -447,10 +455,10 @@ export type McpLedgerSync = {
   link: McpLedgerLink | null;
   provider_name?: string;
   group_label?: string;
-  snapshot: McpAccountSnapshotView | null;
-  /** 与上一次快照的总资产差（只有两次以上同步才有） */
+  /** 最近一次上游声明；null = 绑定过但还没成功同步过 */
+  statement: McpUpstreamStatement | null;
+  /** 与上一次声明的总资产差（只有两次以上同步才有） */
   change: { previous_as_of: string | null; total_asset: number } | null;
-  last_reconcile_at: string | null;
   capabilities: McpSyncCapability[];
 };
 

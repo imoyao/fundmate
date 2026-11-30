@@ -75,6 +75,10 @@ from app.core.migrations_mcp import (
     migrate_mcp_sync_task_running_index,
     migrate_mcp_sync_task_started_at,
 )
+from app.core.migrations_mcp_ledger_sync import (
+    migrate_mcp_account_snapshots_cleanup,
+    migrate_mcp_sync_audit_statement,
+)
 from app.core.migrations_mcp_sync_task import migrate_mcp_sync_task_drop_force
 from app.core.migrations_snapshots import migrate_asset_snapshots_portfolio_scope
 from app.core.migrations_transactions import ensure_index as ensure_txn_import_hash_index
@@ -658,6 +662,10 @@ def init_db():
     migrate_watchlist_name_snapshot(user_eng)
     # mcp_sync_audits.ledger_id 落点列（#3315 阶段②）：同上须先于结构校验
     migrate_mcp_sync_audit_ledger(user_eng)
+    # mcp_sync_audits 上游声明两列（D140）：账本页按账户取最近声明；存量行留 NULL
+    migrate_mcp_sync_audit_statement(user_eng)
+    # D140 初版建的旁路表（已被 D141 推翻）：空表删除，非空保留并报错（不静默销毁证据）
+    migrate_mcp_account_snapshots_cleanup(user_eng)
     # mcp_sync_tasks.started_at（#3320 worker CAS 认领列）：同上须先于结构校验；
     # 存量行留 NULL = 未认领，不回填（硬塞 created_at 会把排队伪装成认领）
     migrate_mcp_sync_task_started_at(user_eng)
@@ -874,6 +882,8 @@ def init_db_split():
         migrate_users_username_unique_lower(user_eng)
         # MCP 迁移与单库模式同口径：缺列会挡住结构校验，缺索引会让去重退回「先查后插」
         migrate_mcp_sync_audit_ledger(user_eng)
+        migrate_mcp_sync_audit_statement(user_eng)
+        migrate_mcp_account_snapshots_cleanup(user_eng)
         migrate_mcp_sync_task_started_at(user_eng)
         migrate_mcp_sync_task_drop_force(user_eng)
         migrate_mcp_sync_task_running_index(user_eng)

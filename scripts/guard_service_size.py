@@ -555,10 +555,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-11-29 异步同步：db_factory.py 1080→1081（+1：mcp_sync_tasks 登记到 user 域，
     # 同样是「新表登记」这一种必要接线，无业务逻辑；服务本体在 services/mcp/sync_task.py
     # 新文件，走 NEW_FILE_LIMITS）。
-    # 2026-11-30 账户快照（D140）：db_factory.py 1083→1084（+1：mcp_account_snapshots
-    # 登记到 user 域）。同一类「新表登记」接线，服务本体在 services/mcp/account_snapshot.py。
-    # sync_capabilities.py 为纯常量表（113 行）；sync_flow.run_reconcile 未变厚
-    # ——快照落库被拆到 archive_from_reconcile，调用点只加 1 行。
+    # 2026-11-30 D140 返工：账户声明改为「审计行 + 摘要列」，**没有新增表**，
+    # 故 db_factory.py 回到 1083（曾因 mcp_account_snapshots 短暂 +1，已撤回）。
     "backend/app/services/pnl_calendar.py": {'lines': 2325, 'max_func': 687, 'max_cc': 106},
     "backend/app/services/pnl_cleared_residual.py": {'lines': 113, 'max_func': 18, 'max_cc': 5},
     "backend/app/services/pnl_fees.py": {'lines': 97, 'max_func': 17, 'max_cc': 6},
@@ -732,7 +730,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # init_db 与 init_db_split 两处 user 域都得登记迁移（+1 import、+2×(注释+调用)），
     # `init_db` 单函数因此长 3 行。迁移本体在新文件 core/migrations_transactions.py
     # （走 NEW_FILE_LIMITS）。真实代码增长，不是放宽阈值。
-    "backend/app/core/database.py": {'lines': 939, 'max_func': 175, 'max_cc': 14},
+    # 2026-11-30 D140/D141：上游声明两列 + 清理被推翻的旁路表。939→949（import 块 3 行、
+    # 2×(注释+调用) 共 6 行，其余是 format 折行），`init_db` 单函数因此长 4 行（175→179）。
+    # 迁移本体在新文件 `core/migrations_mcp_ledger_sync.py`（走 NEW_FILE_LIMITS）——
+    # 不能塞进 `migrations_mcp.py`，它冻结在 121 行。真实代码增长，不是放宽阈值。
+    "backend/app/core/database.py": {'lines': 949, 'max_func': 179, 'max_cc': 14},
     "backend/app/core/migrations_agent.py": {'lines': 89, 'max_func': 26, 'max_cc': 9},
     # D135：asset_snapshots 组合维度（加列 + 重建唯一键）。独立成模块而不是塞进
     # migrations.py（后者 3000+ 行冻结），与 migrations_ledgers / migrations_agent 同范式。
@@ -754,10 +756,13 @@ BASELINE: dict[str, dict[str, int]] = {
     # 的分支，塞回 migrations_mcp 会顶破 121 行 / cc 3。实测 {92, 38, 5}，远低于新增上限
     # {800, 120, 20}；登记是为了让「只减不增」立刻生效，而不是靠 800 行余量给未来堆职责。
     "backend/app/core/migrations_mcp_sync_task.py": {'lines': 92, 'max_func': 38, 'max_cc': 5},
+    # D141 账本同步（补列 + 清理被推翻的旁路表）。塞回 migrations_mcp 会顶破 121 行；
+    # 实测 {85, 32, 5}，远低于新增上限 {800, 120, 20}。登记是为了让「只减不增」生效。
+    "backend/app/core/migrations_mcp_ledger_sync.py": {'lines': 85, 'max_func': 32, 'max_cc': 5},
     # #3315（1079→1080）：mcp_account_links 登记到 user 域（绑定表，含 user_id）。
     # 2026-11-29 MCP 应用市场：1081→1083（+2：`ruff format` 把三张 MCP 表的单行登记
     # 展开为三行；纯格式，max_func/max_cc 不变，无业务逻辑增长）。
-    "backend/app/core/db_factory.py": {'lines': 1084, 'max_func': 63, 'max_cc': 15},
+    "backend/app/core/db_factory.py": {'lines': 1083, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
