@@ -188,6 +188,45 @@ def test_share_moves_have_no_cash_amount(op_name, op_type):
     assert row['fee'] == 0.0
 
 
+def test_buy_with_empty_entry_money_derives_amount_from_quantity_and_price():
+    """``entryMoney`` 空串 ⇒ 用 数量×单价 补成交额（2026-11-30 真机：南方原油 79 份 @1.26）。
+
+    当成 0 落库就是「零元买入」：份额进了持仓、现金没出去，资产凭空变多。
+    """
+    raw = dict(_STOCK_ROWS['买入'], entryPrice='1.2600', entryCount='79', entryMoney='')
+    row = map_stock_row(raw, account_name='股票账户', ledger_id=11, provider='tzzb')
+    assert row['error'] is None
+    assert row['quantity'] == 79.0 and row['price'] == 1.26
+    assert row['amount'] == pytest.approx(99.54)
+
+
+def test_sell_with_empty_price_derives_price_from_amount_and_quantity():
+    """单价空、金额在 ⇒ 单价按 金额÷数量 反算（恒等式，不是猜）。"""
+    raw = dict(_STOCK_ROWS['卖出'], entryPrice='', entryMoney='9164.0000', entryCount='80')
+    row = map_stock_row(raw, account_name='股票账户', ledger_id=11, provider='tzzb')
+    assert row['error'] is None
+    assert row['price'] == pytest.approx(114.55)
+    assert row['amount'] == pytest.approx(9164.0)
+
+
+def test_sell_with_only_amount_is_flagged_instead_of_zero_share_sell():
+    """只有金额、没有数量与单价（真机：龙大转债卖出 ¥12430）⇒ 预览里就标「无法导入」。
+
+    落库侧「数量必须大于 0」只会在提交时拒绝，用户却先看到「新增」并把它勾上。
+    """
+    raw = dict(_STOCK_ROWS['卖出'], entryPrice='', entryCount='', entryMoney='12430.00')
+    row = map_stock_row(raw, account_name='股票账户', ledger_id=11, provider='tzzb')
+    assert row['error'] and '零份额成交' in row['error']
+    assert row['quantity'] == 0.0
+
+
+def test_buy_without_price_and_amount_is_flagged():
+    """数量在、单价与金额都缺 ⇒ 成本算不出来，同样在预览里标错。"""
+    raw = dict(_STOCK_ROWS['买入'], entryPrice='', entryMoney='')
+    row = map_stock_row(raw, account_name='股票账户', ledger_id=11, provider='tzzb')
+    assert row['error'] and '单价' in row['error']
+
+
 def test_unknown_op_name_becomes_error_row_not_silent_drop():
     """上游新出现的操作名必须出现在预览里（带原文），否则用户以为那段没有交易。"""
     raw = dict(_STOCK_ROWS['买入'], opName='证券质押')
