@@ -36,7 +36,10 @@ const PAGE_FILES = [
   "../components/LedgerDetailOverview.vue",
   "../components/LedgerDepthAnalysis.vue",
   "../components/LedgerCashLikeCard.vue",
-  "../components/LedgerAssetList.vue"
+  "../components/LedgerAssetList.vue",
+  // D140：数据同步区块自带 nav-sync 锚点（且只对已绑定账本渲染）；
+  // 不纳入扫描会让「加了锚点忘登记标签」这条判据反而漏掉新块。
+  "../components/LedgerSyncCard.vue"
 ];
 
 /** 区块标题所在处（含共享面板）——标签必须与这里的 SectionHeader 标题逐字一致。 */

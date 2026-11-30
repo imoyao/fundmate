@@ -70,6 +70,10 @@
         <div class="account-detail__body">
           <div ref="pageMain" class="account-detail__main">
             <LedgerDetailOverview :page="page" />
+            <!-- 数据同步（D140）：只对**已绑定上游账户**的账本渲染（未绑定没有
+                 provider / 账户 id，按钮无从下手）。锚点 nav-sync 随区块存在，
+                 未绑定时整块不渲染 ⇒ 页内导航不会留死链。 -->
+            <LedgerSyncCard :ledger-id="ledgerIdNum" class="mt-4" />
             <!-- #2616 资金流动：入金/出金/净投入/期末资产（路由 id 非有限数字时没有账户
                  口径可言，整块不展示）。
                  组件已上移 components/CashFlowPanel（#2681：账户级 / 组合级共享同一份口径）。
@@ -187,6 +191,7 @@ import EditAccountDialog from "./components/EditAccountDialog.vue";
 import MigrateDialog from "./components/MigrateDialog.vue";
 import MigrationResolvePanel from "./components/MigrationResolvePanel.vue";
 import LedgerDetailOverview from "./components/LedgerDetailOverview.vue";
+import LedgerSyncCard from "./components/LedgerSyncCard.vue";
 import CashFlowPanel from "@/components/CashFlowPanel/index.vue";
 import LedgerDetailHoldingsPane from "./components/LedgerDetailHoldingsPane.vue";
 import LedgerDetailTransactionsPane from "./components/LedgerDetailTransactionsPane.vue";
@@ -260,6 +265,7 @@ const isProperty = computed(() =>
 const pageMain = ref<HTMLElement>();
 const NAV_LABELS: Record<string, string> = {
   "nav-overview": "账本概览",
+  "nav-sync": "数据同步",
   "nav-asset-list": "资产明细",
   "nav-cash-like": "类现金",
   "nav-calendar": "收益日历",
