@@ -64,14 +64,20 @@
       />
     </div>
 
-    <!-- 仅保留创建对话框 -->
+    <!-- 仅保留创建对话框。宽度走 --dialog-width-form（7 个字段 → form 档 600px），
+         滚动 / footer 常驻由全局 .form-dialog 承担，口径见
+         docs/design/account-dialog-form.md §3 / §4。 -->
     <el-dialog
       v-model="dialogVisible"
       title="新建组合"
-      width="500px"
+      :width="'var(--dialog-width-form)'"
+      class="form-dialog"
+      align-center
       destroy-on-close
     >
-      <el-form :model="form" label-width="90px">
+      <!-- .form-controls-full：数字框 150px、日期框 220px 是 EP 写死的宽度，
+           字段里的 w-full 会被无层样式压掉，统一在表单根上收口。 -->
+      <el-form :model="form" label-width="88px" class="form-controls-full">
         <el-form-item label="组合名称" required>
           <!-- 重名由后端判定（同家庭未删除组合不允许同名，409 带具体名字）。
                这里只做长度约束——把校验规则复制到前端必然与后端漂移。 -->
@@ -100,7 +106,6 @@
             :max="100"
             :precision="2"
             controls-position="right"
-            class="w-full"
             placeholder="年化目标（%）"
           />
         </el-form-item>
@@ -110,7 +115,6 @@
             :min="0"
             :precision="2"
             controls-position="right"
-            class="w-full"
             placeholder="目标金额"
           />
         </el-form-item>
@@ -119,7 +123,6 @@
             v-model="form.target_date"
             type="date"
             placeholder="选择日期"
-            class="w-full"
             value-format="YYYY-MM-DD"
           />
         </el-form-item>
