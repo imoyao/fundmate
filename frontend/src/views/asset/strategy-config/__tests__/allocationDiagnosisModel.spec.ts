@@ -9,14 +9,14 @@ import {
   sumTargets,
   toEditRows,
   type EditRow
-} from "../allocationTargetModel";
+} from "../components/allocationTargetModel";
 import {
   actionLabel,
   buildProfileMap,
   formatNullable,
   formatSignedMoney,
   strategyName
-} from "../diagnosisModel";
+} from "../components/diagnosisModel";
 
 /**
  * #980 拆分回归：目标配比与策略诊断的口径。

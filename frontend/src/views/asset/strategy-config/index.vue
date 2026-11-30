@@ -1,0 +1,229 @@
+<!--
+  策略配置页（/asset/strategies）· 定规矩 → 看有没有越线。
+
+  为什么这一页存在（2026-11-30）
+      目标配比是**写库的配置动作**，策略诊断是**规则对持仓给出的判断**——两者都不属于
+      「把已经发生的事落库」的记账页（`docs/design/navigation-ia.md` §七）。
+      它们此前被折进「全面盘点」的默认收起区块里，结果是：盘点页名实不符，
+      而唯一能改目标配比的入口几乎无人发现（收起 + 懒加载 = 发现性接近零）。
+
+  与「持仓标签」的分工（别合并）
+      组合/标签都是「分组」，但成员关系不同：组合的成员是**账户**（互斥划分，可加总），
+      标签的成员是**持仓**（多对多交叉，不可加总，且不参与收益率）。两张表放在一页，
+      用户会拿标签组的涨跌去比基准——那正是标签页要反复否认的读法。
+
+  作用域
+      目标配比按「家庭 / 组合」两档读写（`target_allocations.portfolio_id` 为 NULL 即家庭默认）。
+      两个诊断卡仍是家庭级引擎口径，故放在作用域切换器**下方**并注明，避免「切到组合
+      却看到全家的信号」这种静默错口径（#2595 形态）。
+-->
+<template>
+  <div
+    class="strategy-config-page min-h-full"
+    :style="{ backgroundColor: 'var(--bg-page)' }"
+  >
+    <PageHeaderBar
+      title="策略配置"
+      subtitle="给持仓定目标配比，再看它有没有被守住"
+    >
+      <template #action>
+        <el-button :loading="loadingAll" @click="reloadAll">
+          <IconifyIconOffline icon="ep:refresh" class="mr-1" /> 刷新
+        </el-button>
+      </template>
+    </PageHeaderBar>
+
+    <div class="strategy-config-shell">
+      <!-- 作用域：只影响目标配比（诊断卡是家庭级引擎口径，见下方注明）。
+           默认「家庭」档；家庭档与某个组合档各自独立落库，切档不会互相覆盖。
+           没有任何组合时整条不渲染——只留一个 「家庭（默认）」 的下拉是空控件。 -->
+      <div v-if="portfolioOptions.length > 0" class="strategy-scope">
+        <span class="strategy-scope__label">配置作用域</span>
+        <el-select
+          :model-value="scopeValue"
+          class="strategy-scope__select"
+          @update:model-value="onScopeChange"
+        >
+          <el-option label="家庭（默认）" :value="0" />
+          <el-option
+            v-for="p in portfolioOptions"
+            :key="p.id"
+            :label="p.name"
+            :value="p.id"
+          />
+        </el-select>
+        <span class="strategy-scope__hint">{{ scopeHint }}</span>
+      </div>
+
+      <AllocationTargetCard
+        :data="allocation"
+        :loading="allocationLoading"
+        :error="allocationError"
+        :saving="allocationSaving"
+        :reminder-refreshing="reminderRefreshing"
+        @save="saveTargets"
+        @refresh-reminders="refreshReminders"
+        @retry="loadAllocation"
+      />
+
+      <!-- 诊断卡的家庭级口径必须写在卡外：卡片自己的 ⓘ 讲的是「规则怎么跑」，
+           而不是「这份数据覆盖了谁」——后者决定用户能否拿它下判断。 -->
+      <p class="strategy-config__scope-note">
+        下面的策略诊断与行为画像是<strong>家庭级</strong>口径：规则在全部持仓上跑，
+        不随上方作用域切换。要看单个组合的结构，请进该组合详情页。
+      </p>
+
+      <StrategyDiagnosisCard
+        :diagnosis="diagnosis"
+        :behavior="behavior"
+        :strategies="strategies"
+        :loading="diagnosisLoading"
+        :error="diagnosisError"
+        @retry="loadDiagnosis"
+      />
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+/**
+ * 策略配置页（原「策略分析」页的落点，2026-11-30）。
+ *
+ * 页面只做编排：两段区块 + 作用域选择器。取数、编辑态、失败态分别由
+ * `useStrategyConfig` 与两个卡片组件自己承担（页面规模门禁 #980）。
+ */
+import { computed, onMounted, ref } from "vue";
+import { IconifyIconOffline } from "@/components/ReIcon";
+import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
+import { getPortfolios, type PortfolioItem } from "@/api/portfolio";
+import AllocationTargetCard from "./components/AllocationTargetCard.vue";
+import StrategyDiagnosisCard from "./components/StrategyDiagnosisCard.vue";
+import {
+  useAllocationTargets,
+  useStrategyDiagnosis
+} from "./useStrategyConfig";
+
+defineOptions({ name: "StrategyConfig" });
+
+/** 0 = 家庭级（后端用 `portfolio_id` 缺省表达）；组合 id 原样透传 */
+const scopeValue = ref(0);
+const portfolioId = computed<number | null>(() =>
+  scopeValue.value > 0 ? scopeValue.value : null
+);
+
+const portfolioOptions = ref<PortfolioItem[]>([]);
+const loadingAll = ref(false);
+
+const {
+  allocation,
+  allocationLoading,
+  allocationError,
+  allocationSaving,
+  reminderRefreshing,
+  loadAllocation,
+  saveTargets,
+  refreshReminders
+} = useAllocationTargets(portfolioId);
+
+const {
+  diagnosis,
+  behavior,
+  strategies,
+  diagnosisLoading,
+  diagnosisError,
+  loadDiagnosis
+} = useStrategyDiagnosis();
+
+const currentPortfolioName = computed(
+  () => portfolioOptions.value.find(p => p.id === scopeValue.value)?.name ?? ""
+);
+
+const scopeHint = computed(() =>
+  scopeValue.value > 0
+    ? `当前为「${currentPortfolioName.value}」的组合目标，与家庭默认那套互不覆盖`
+    : "家庭默认目标：未单独设目标的组合继承这一套"
+);
+
+/**
+ * 切作用域只重取目标配比，**不重取诊断**——诊断是家庭级口径，
+ * 与作用域无关；跟着重取只会让人以为它变了。
+ */
+function onScopeChange(value: number) {
+  scopeValue.value = value;
+  void loadAllocation();
+}
+
+async function loadPortfolios() {
+  try {
+    const res = await getPortfolios();
+    portfolioOptions.value = res?.data ?? [];
+  } catch (e) {
+    // 组合清单只服务作用域下拉：失败就退化为「只有家庭档」，不该让整页失败
+    console.error("加载组合列表失败", e);
+    portfolioOptions.value = [];
+  }
+}
+
+async function reloadAll() {
+  loadingAll.value = true;
+  try {
+    await Promise.all([loadPortfolios(), loadAllocation(), loadDiagnosis()]);
+  } finally {
+    loadingAll.value = false;
+  }
+}
+
+onMounted(() => {
+  void reloadAll();
+});
+</script>
+
+<style lang="scss" scoped>
+.strategy-config-page {
+  padding-bottom: var(--space-section);
+}
+
+/* 与 PageHeaderBar 同宽同内边距（#1501 / #1506），保证页头与内容左边缘对齐 */
+.strategy-config-shell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-section);
+  max-width: var(--layout-content-width);
+  padding: 0 var(--space-standard);
+  margin: 0 auto;
+}
+
+.strategy-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+
+  &__label {
+    font-size: var(--text-label);
+    color: var(--text-tertiary-ink);
+  }
+
+  &__select {
+    width: 200px;
+  }
+
+  &__hint {
+    font-size: var(--text-label);
+    color: var(--text-tertiary-ink);
+  }
+}
+
+/* 口径注记：强调「家庭级」三个字，但不抢区块标题的层级 */
+.strategy-config__scope-note {
+  margin: 0;
+  font-size: var(--text-label);
+  line-height: 1.6;
+  color: var(--text-tertiary-ink);
+
+  strong {
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+}
+</style>

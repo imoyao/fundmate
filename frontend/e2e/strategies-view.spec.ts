@@ -2,7 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { injectSupabaseSession } from "./support/session";
 
 /**
- * 策略视图回归网（#980 拆分 views/asset/strategies/index.vue）。
+ * 持仓标签页回归网（#980 拆分自原 views/asset/strategies/index.vue；
+ * 2026-11-30 该表独立为「持仓标签」，路径 /asset/tags）。
  *
  * 这页此前没有任何 e2e，拆分把「分组 / 组内分页 / 标签增删」搬进了子组件与 composable。
  * 最容易静默坏掉的是三件事：
@@ -110,10 +111,10 @@ async function stubStrategy(
   return { bindCalls: () => bindCalls, createBodies: () => createBodies };
 }
 
-/** 打开策略视图并等首屏 */
+/** 打开持仓标签页并等首屏 */
 async function openPage(page: Page) {
-  await page.goto("/#/asset/strategies");
-  await expect(page.getByRole("heading", { name: "策略视图" })).toBeVisible({
+  await page.goto("/#/asset/tags");
+  await expect(page.getByRole("heading", { name: "持仓标签" })).toBeVisible({
     timeout: 90_000
   });
 }
@@ -125,7 +126,7 @@ function groupOf(page: Page, tag: string) {
   });
 }
 
-test.describe("策略视图（#980 拆分）", () => {
+test.describe("持仓标签（#980 拆分）", () => {
   // 冷启动时 vite 首次编译整套依赖可能超过默认 60s
   test.setTimeout(180_000);
 
@@ -208,13 +209,13 @@ test.describe("策略视图（#980 拆分）", () => {
     await stubStrategy(page);
     await openPage(page);
 
-    const header = page.locator('[data-region="strategy-header"]');
+    const header = page.locator('[data-region="tags-header"]');
     await expect(header).toBeVisible();
 
     // 旧实现把「不是独立组合收益率」写在标题副标 + 橙色警示横幅两处。
     // 判据必须用旧代码里真实存在的结构/文案，否则 toHaveCount(0) 是恒真空断言：
     // `.bg-orange-50` 就是那条横幅的类，`此为纯分析功能` 就是副标的原句。
-    await expect(page.locator(".strategies-page > .bg-orange-50")).toHaveCount(
+    await expect(page.locator(".tags-page > .bg-orange-50")).toHaveCount(
       0
     );
     await expect(
