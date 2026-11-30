@@ -6,9 +6,8 @@
     append-to-body
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <!-- .form-controls-full：EP 给数字框写死 150px、日期框 220px，而 Tailwind 的
-         w-* 收在 @layer 里压不过这些无层样式——本弹窗原来写的 w-40/w-32/w-56
-         从未生效（实测仍是 150 / 220 / 100%）。统一在表单根收口，见
+    <!-- .form-controls-full：EP 给日期框写死 220px，而 Tailwind 的 w-* 收在
+         @layer 里压不过这些无层样式——统一在表单根收口，见
          docs/design/account-dialog-form.md §4.1；需要窄的行内组合用容器限宽。 -->
     <el-form label-width="88px" class="form-controls-full" @submit.prevent>
       <el-form-item label="标的代码">
@@ -50,42 +49,31 @@
       </el-form-item>
 
       <el-form-item label="扣款频率">
-        <el-select v-model="form.frequency" @change="onFrequencyChange">
+        <!-- 频率与扣款日是一个复合选项（「每月 15 日」「每周一」「每两周」），
+             不能再拆成两个下拉：拆开后第一个下拉满宽，第二个会被挤到下一行。 -->
+        <el-select
+          v-model="schedule"
+          filterable
+          default-first-option
+          placeholder="选择扣款周期"
+        >
           <el-option
-            v-for="opt in FREQUENCY_OPTIONS"
-            :key="opt.value"
-            :label="opt.label"
-            :value="opt.value"
+            :label="SCHEDULE_BIWEEKLY_OPTION.label"
+            :value="SCHEDULE_BIWEEKLY_OPTION.value"
           />
-        </el-select>
-
-        <template v-if="form.frequency === 'monthly'">
-          <span class="mx-2">每月</span>
-          <!-- 行内组合：容器限宽，里面的数字框被 .form-controls-full 撑到容器宽 -->
-          <div class="w-20">
-            <el-input-number
-              v-model="form.day_of_period"
-              :min="1"
-              :max="28"
-              :controls="false"
+          <el-option-group
+            v-for="group in SCHEDULE_GROUPS"
+            :key="group.label"
+            :label="group.label"
+          >
+            <el-option
+              v-for="opt in group.options"
+              :key="opt.value"
+              :label="opt.label"
+              :value="opt.value"
             />
-          </div>
-          <span class="ml-1">日</span>
-        </template>
-
-        <template v-else-if="form.frequency === 'weekly'">
-          <span class="mx-2">每周</span>
-          <div class="w-24">
-            <el-select v-model="form.day_of_period" placeholder="周一">
-              <el-option
-                v-for="(label, index) in WEEKDAY_LABELS"
-                :key="label"
-                :label="label"
-                :value="index + 1"
-              />
-            </el-select>
-          </div>
-        </template>
+          </el-option-group>
+        </el-select>
       </el-form-item>
 
       <el-form-item label="开始日期">
@@ -152,15 +140,17 @@
 
 <script setup lang="ts">
 import { errorMessageOf } from "@/utils/errorMessage";
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import type { RecurringPlan, RecurringPlanPayload } from "@/api/recurring";
 import { createRecurringPlan, updateRecurringPlan } from "@/api/recurring";
 import {
   EMPTY_PLAN_FORM,
-  FREQUENCY_OPTIONS,
-  WEEKDAY_LABELS,
+  SCHEDULE_BIWEEKLY_OPTION,
+  SCHEDULE_GROUPS,
+  parseScheduleValue,
   planToForm,
+  scheduleValueOf,
   validatePlanForm,
   yuanToCents,
   type PlanForm
@@ -198,17 +188,18 @@ watch(
   { immediate: true }
 );
 
-/** 切频率时清理不合法的扣款日：从「每月 15 日」切到「每两周」不该留下 15 */
-const onFrequencyChange = () => {
-  if (form.value.frequency === "biweekly") {
-    form.value.day_of_period = null;
-  } else if (
-    form.value.frequency === "weekly" &&
-    (form.value.day_of_period ?? 0) > 7
-  ) {
-    form.value.day_of_period = 1;
+/**
+ * 「扣款频率」是一个复合选项：选中即同时决定 frequency 与 day_of_period，
+ * 所以不再需要 onFrequencyChange 之类的事后清理（不会出现「每周 15」这种组合）。
+ */
+const schedule = computed({
+  get: () => scheduleValueOf(form.value.frequency, form.value.day_of_period),
+  set: value => {
+    const parsed = parseScheduleValue(value);
+    form.value.frequency = parsed.frequency;
+    form.value.day_of_period = parsed.day_of_period;
   }
-};
+});
 
 const handleSave = async () => {
   const error = validatePlanForm(form.value);
