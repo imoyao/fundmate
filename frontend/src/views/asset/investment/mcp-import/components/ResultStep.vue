@@ -9,8 +9,8 @@
   自己点丢了数据。
 -->
 <template>
-  <div class="result-cols">
-    <section class="flow-card result-side">
+  <ImportFlowColumns side-width="340px">
+    <ImportFlowCard class="result-side">
       <div class="result-status" :class="{ 'is-empty': !result.imported }">
         <span class="result-status__mark">{{
           result.imported ? "✓" : "—"
@@ -44,11 +44,9 @@
         <el-button @click="emit('restart')">再导一批</el-button>
         <el-button @click="emit('back-to-reconcile')">回到对账</el-button>
       </div>
-    </section>
+    </ImportFlowCard>
 
-    <section class="flow-card result-main">
-      <h2 class="flow-card__title">处理详情</h2>
-
+    <ImportFlowCard title="处理详情" class="result-main">
       <p class="result-main__lead">
         持仓与成本已按本次导入的流水重算。「无持仓关联」的流水已记入账本，
         但账本里还没有对应标的的持仓，可在账本页补建。
@@ -58,21 +56,36 @@
         <summary>
           还有 {{ result.errors.length }} 行没能导入，需要人工处理
         </summary>
-        <ul>
-          <li v-for="(item, index) in result.errors" :key="index">
-            {{ item.symbol || item.name || "—" }}：{{ item.error }}
-          </li>
-        </ul>
+        <div class="result-errors__scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>标的</th>
+                <th>原因</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(item, index) in result.errors" :key="index">
+                <td class="result-errors__symbol">
+                  {{ item.symbol || item.name || "—" }}
+                </td>
+                <td>{{ item.error }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </details>
 
       <p v-else class="result-main__all-good">没有需要人工处理的行。</p>
-    </section>
-  </div>
+    </ImportFlowCard>
+  </ImportFlowColumns>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
 import type { McpFlowCommitResult } from "@/api/mcp";
+import ImportFlowCard from "@/views/asset/investment/import/components/ImportFlowCard.vue";
+import ImportFlowColumns from "@/views/asset/investment/import/components/ImportFlowColumns.vue";
 
 defineOptions({ name: "McpFlowResultStep" });
 
@@ -92,33 +105,6 @@ const title = computed(() =>
 </script>
 
 <style scoped lang="scss">
-@use "@/style/breakpoints" as bp;
-
-.result-cols {
-  display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
-  gap: var(--space-3);
-  align-items: start;
-
-  @include bp.below("lg") {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.flow-card {
-  padding: var(--space-4);
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-}
-
-.flow-card__title {
-  margin: 0 0 var(--space-3);
-  font-size: var(--text-body);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
 .result-status {
   display: flex;
   gap: var(--space-3);
@@ -183,6 +169,11 @@ const title = computed(() =>
   flex-direction: column;
   gap: var(--space-2);
   margin-top: var(--space-4);
+
+  // Element Plus 的相邻按钮间距是横向设计的，竖排时会把第二个按钮起整体右移
+  :deep(.el-button + .el-button) {
+    margin-left: 0;
+  }
 }
 
 .result-main__lead {
@@ -200,10 +191,43 @@ const title = computed(() =>
     cursor: pointer;
   }
 
-  ul {
-    padding-left: var(--space-4);
-    margin: var(--space-2) 0 0;
-    line-height: 1.7;
+  &__scroll {
+    max-height: 320px;
+    margin-top: var(--space-2);
+    overflow: auto;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+  }
+
+  table {
+    width: 100%;
+    text-align: left;
+    border-collapse: collapse;
+  }
+
+  th,
+  td {
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  th {
+    position: sticky;
+    top: 0;
+    font-weight: 600;
+    color: var(--text-primary);
+    background-color: var(--bg-subtle);
+  }
+
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  &__symbol {
+    width: 140px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
   }
 }
 

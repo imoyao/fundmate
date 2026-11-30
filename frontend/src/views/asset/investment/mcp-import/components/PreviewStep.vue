@@ -10,10 +10,8 @@
   这套口径在 `mcpFlowSelection` 里，有 14 个用例兜着。
 -->
 <template>
-  <div class="preview-cols">
-    <section class="flow-card preview-side">
-      <h2 class="flow-card__title">导入概览</h2>
-
+  <ImportFlowColumns side-width="300px">
+    <ImportFlowCard title="导入概览" class="preview-side">
       <div class="preview-primary">
         <strong>{{ counts.new }}</strong>
         <span>笔新增可导入</span>
@@ -58,11 +56,11 @@
       <p class="preview-tip">
         「本地已有」默认不勾——多记一笔会带偏持仓与成本。
       </p>
-    </section>
+    </ImportFlowCard>
 
-    <section class="flow-card preview-main">
+    <ImportFlowCard class="preview-main">
       <div class="preview-main__head">
-        <h2 class="flow-card__title">待导入流水</h2>
+        <h2 class="preview-main__title">待导入流水</h2>
         <span class="preview-main__page"
           >第 {{ page }} / {{ pageCount }} 页</span
         >
@@ -85,12 +83,14 @@
         class="preview-pager"
         @current-change="onPageChange"
       />
-    </section>
-  </div>
+    </ImportFlowCard>
+  </ImportFlowColumns>
 </template>
 
 <script setup lang="ts">
 import type { McpFlowPreview } from "@/api/mcp";
+import ImportFlowCard from "@/views/asset/investment/import/components/ImportFlowCard.vue";
+import ImportFlowColumns from "@/views/asset/investment/import/components/ImportFlowColumns.vue";
 import type { KeyedFlowRow } from "../mcpFlowTypes";
 import { PAGE_SIZE } from "../composables/useFlowImport";
 import FlowPreviewTable from "./FlowPreviewTable.vue";
@@ -133,27 +133,7 @@ function onPageChange(value: number): void {
 </script>
 
 <style scoped lang="scss">
-@use "@/style/breakpoints" as bp;
-
-.preview-cols {
-  display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  gap: var(--space-3);
-  align-items: start;
-
-  @include bp.below("lg") {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.flow-card {
-  padding: var(--space-4);
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-}
-
-.flow-card__title {
+.preview-main__title {
   margin: 0;
   font-size: var(--text-body);
   font-weight: 600;
@@ -234,6 +214,12 @@ function onPageChange(value: number): void {
 .preview-submit,
 .preview-back {
   width: 100%;
+}
+
+// Element Plus 的 `.el-button + .el-button` 自带 12px 左边距，竖排全宽按钮
+// 会整体右移；截图里「重新选范围」就是这样错位的
+.preview-side :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .preview-tip {

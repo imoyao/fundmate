@@ -6,8 +6,9 @@
   那条通道吃**文件**（上传 → 解析 → 预览 → 导入），预览行有编辑态、合并行、补价
   草稿；这条吃**上游流水接口**，行是后端算好的（`McpFlowRow`，带 `import_hash` /
   `is_duplicate` / `error`），提交走 `/flows/commit/`。两套行结构与提交通道都不同，
-  硬塞进同一个 wizard 只会让核心导入链路多一个分支，所以这里自建三步，但**共用
-  同一套步骤条与预览表形态**，视觉上仍是一个系统。
+  硬塞进同一个 wizard 只会让核心导入链路多一个分支，所以这里自建三步；
+  **共用**步骤条（ImportSteps）与展示壳（ImportFlowCard / ImportFlowColumns），
+  预览表是同构重写（行结构与提交通道不同），不是把文件导入整条链路复制一遍。
 
   ## 为什么第一步不再问账户与账本
 
@@ -29,7 +30,7 @@
     <ImportSteps :steps="steps" :current="step" class="flow-page__steps" />
 
     <SoftBanner v-if="!target" variant="warning" icon="ep:warning">
-      这个地址缺少参数（连接 / 上游账户 / 落点账本），所以不知道该往哪个账本导。
+      这个地址缺少参数（连接 / 上游账户 / 账本），所以不知道该往哪个账本导。
       <template #actions>
         <el-button size="small" @click="backToConnections"
           >回到连接页</el-button
@@ -89,12 +90,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { getLedgers } from "@/api/ledger";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import ImportSteps from "@/views/asset/investment/import/components/ImportSteps.vue";
 import { parseReconcileEntry, entryToQuery } from "../mcpSyncEntry";
 import { defaultFlowRange } from "./flowRange";
+import { ledgerLabel } from "./ledgerLabel";
 import { useFlowImport, type FlowMode } from "./composables/useFlowImport";
 import ScopeStep from "./components/ScopeStep.vue";
 import PreviewStep from "./components/PreviewStep.vue";
@@ -115,6 +118,27 @@ const entry = computed(() =>
 /** 空账本从对账页跳来时带 `state=empty`，首屏直接给「期初建仓」 */
 const target = computed(() => entry.value);
 const defaultMode = route.query.state === "empty" ? "opening" : "history";
+
+/** 账本名按 id 现查：链接只带 ledger=12，直接显示「账本 #12」不是用户要的名称 */
+const ledgerName = ref("");
+watch(
+  entry,
+  async value => {
+    if (!value) {
+      ledgerName.value = "";
+      return;
+    }
+    try {
+      const res = await getLedgers(true);
+      ledgerName.value =
+        res.data?.find(item => item.id === value.ledgerId)?.name ?? "";
+    } catch {
+      // 账本名只是页面上下文，取不到就回退 id，不阻断导入
+      ledgerName.value = "";
+    }
+  },
+  { immediate: true }
+);
 
 const {
   step,
@@ -158,7 +182,7 @@ const accountLabel = computed(() =>
   entry.value ? entry.value.accountName || entry.value.account.id : "—"
 );
 const targetLabel = computed(() =>
-  entry.value ? `账本 #${entry.value.ledgerId}` : "—"
+  entry.value ? ledgerLabel(ledgerName.value, entry.value.ledgerId) : "—"
 );
 const subtitle = computed(() => {
   if (!entry.value) return "缺少入口参数";

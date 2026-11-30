@@ -8,10 +8,8 @@
   账户与账本从入口带过来，这一步不再让用户选——它们是对账页已经确认过的上下文。
 -->
 <template>
-  <div class="scope-cols">
-    <section class="flow-card scope-form">
-      <h2 class="flow-card__title">导入设置</h2>
-
+  <ImportFlowColumns side-width="340px">
+    <ImportFlowCard title="导入设置" class="scope-form">
       <el-radio-group
         :model-value="mode"
         class="scope-modes"
@@ -57,18 +55,16 @@
       >
         {{ mode === "history" ? "拉取流水" : "拉取期初持仓" }}
       </el-button>
-    </section>
+    </ImportFlowCard>
 
-    <section class="flow-card scope-guide">
-      <h2 class="flow-card__title">这次导入会做什么</h2>
-
+    <ImportFlowCard title="这次导入会做什么" class="scope-guide">
       <dl class="scope-target">
         <div>
           <dt>上游账户</dt>
           <dd>{{ accountLabel }}</dd>
         </div>
         <div>
-          <dt>落点账本</dt>
+          <dt>同步到</dt>
           <dd>{{ targetLabel }}</dd>
         </div>
       </dl>
@@ -85,12 +81,14 @@
         <li>多记一笔会带偏持仓与成本，漏勾只需再导一次。</li>
         <li>「无法导入」的行是未识别的操作名或解析不了的日期，需人工处理。</li>
       </ol>
-    </section>
-  </div>
+    </ImportFlowCard>
+  </ImportFlowColumns>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
+import ImportFlowCard from "@/views/asset/investment/import/components/ImportFlowCard.vue";
+import ImportFlowColumns from "@/views/asset/investment/import/components/ImportFlowColumns.vue";
 import type { FlowMode } from "../composables/useFlowImport";
 
 const props = defineProps<{
@@ -128,33 +126,6 @@ function onRange(value: unknown): void {
 </script>
 
 <style scoped lang="scss">
-@use "@/style/breakpoints" as bp;
-
-.scope-cols {
-  display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
-  gap: var(--space-3);
-  align-items: start;
-
-  @include bp.below("lg") {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.flow-card {
-  padding: var(--space-4);
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-}
-
-.flow-card__title {
-  margin: 0 0 var(--space-4);
-  font-size: var(--text-body);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
 .scope-modes {
   display: flex;
   flex-direction: column;
@@ -210,6 +181,9 @@ function onRange(value: unknown): void {
 
 .scope-range__picker {
   width: 100%;
+  // Element Plus 的 daterange 自带 min-width，窄列里会撑破卡片；显式压回列宽
+  min-width: 0;
+  max-width: 100%;
 }
 
 .scope-range__hint {
