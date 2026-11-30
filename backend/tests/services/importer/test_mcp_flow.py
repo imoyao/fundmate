@@ -14,7 +14,7 @@
 """
 
 import json
-from datetime import datetime
+from datetime import date, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -304,6 +304,33 @@ def test_manual_row_without_hash_is_marked_near_duplicate(db):
     assert rows[0]['is_duplicate'] is True
 
 
+def test_row_with_only_confirm_date_is_marked_duplicate(db):
+    """历史导入只填确认日、``trade_date`` 是 NULL（真实库账本 12 有 1,465 笔）。
+
+    按 ``trade_date`` 建索引时这类行永远对不上，同一笔会被再导一遍——判据必须走
+    有效日（COALESCE(trade_date, confirm_date)）。
+    """
+    rows = [_map_stock('买入')]
+    db.add(
+        Transaction(
+            ledger_id=11,
+            family_id=1,
+            symbol='SZ159316',
+            asset_type='etf',
+            txn_type='buy',
+            trade_date=None,
+            confirm_date=date(2026, 11, 20),
+            quantity=35000000,
+            price=9600,
+            amount=336000,  # 3360 元，与上游一致
+        )
+    )
+    db.commit()
+
+    mark_duplicates(db, 11, rows)
+    assert rows[0]['is_duplicate'] is True
+
+
 def test_same_symbol_other_day_is_not_duplicate(db):
     rows = [_map_stock('买入')]
     db.add(
@@ -404,6 +431,37 @@ def test_identical_rows_land_once(db, no_backfill):
     assert db.query(Transaction).filter(Transaction.ledger_id == 11).count() == 1
     second = _commit(rows)
     assert second['imported'] == 0
+
+
+def test_commit_skips_trade_already_recorded_with_only_confirm_date(db, no_backfill):
+    """提交前的最后一道闸：库里已有同一笔（哪怕只有确认日、没有指纹）就不再写。
+
+    真机事故：账本 12 的 411 笔交易在 2026-08-29/11-02 已录入（trade_date 为 NULL），
+    11-30 的流水同步按 trade_date 比对不到，全部又写了一遍，持仓成倍虚高。
+    """
+    db.add(
+        Transaction(
+            ledger_id=11,
+            family_id=1,
+            symbol='SZ159316',
+            asset_type='etf',
+            txn_type='buy',
+            trade_date=None,
+            confirm_date=date(2026, 11, 20),
+            quantity=35000000,
+            price=9600,
+            amount=336000,
+        )
+    )
+    db.commit()
+
+    rows = [_map_stock('买入')]
+    assign_hashes(rows)
+    result = _commit(rows)
+
+    assert result['imported'] == 0, result
+    db.expire_all()
+    assert db.query(Transaction).filter(Transaction.ledger_id == 11).count() == 1
 
 
 # ───────────────────────── 4. 期初建仓 ─────────────────────────

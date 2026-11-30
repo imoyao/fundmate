@@ -411,15 +411,19 @@ def _near_local_index(db: Session, ledger_id: int) -> Dict[Tuple[str, str, str],
 
     只用来判「这笔本地是不是已经手工录过」，不参与任何写入决策 —— 所以容忍
     ``symbol_norm`` 为空（历史行）而用 ``symbol`` 原文做键。
+
+    **日期必须走 ``effective_day_expr``（COALESCE(trade_date, confirm_date)）**：
+    历史导入只填了确认日、``trade_date`` 是 NULL（真实库账本 12 有 1,465 笔）。
+    早先这里直接取 ``trade_date``，NULL 变成字符串 ``'None'``，与上游行的真实日期
+    永远对不上 ⇒ 同一笔交易被 2026-11-30 的流水同步又写了一遍，持仓成倍虚高。
     """
+    from app.domains.transactions.dates import effective_day_expr  # noqa: PLC0415
     from app.domains.transactions.models import Transaction  # noqa: PLC0415
 
     index: Dict[Tuple[str, str, str], List[Tuple[Decimal, int]]] = {}
-    query = db.query(
-        Transaction.symbol, Transaction.trade_date, Transaction.txn_type, Transaction.amount, Transaction.id
-    )
-    for symbol, trade_date, txn_type, amount, txn_id in query.filter(Transaction.ledger_id == ledger_id).all():
-        day = trade_date.date().isoformat() if hasattr(trade_date, 'date') else str(trade_date or '')[:10]
+    query = db.query(Transaction.symbol, effective_day_expr(), Transaction.txn_type, Transaction.amount, Transaction.id)
+    for symbol, day_value, txn_type, amount, txn_id in query.filter(Transaction.ledger_id == ledger_id).all():
+        day = str(day_value or '')[:10]
         key = (str(symbol or ''), day, str(txn_type or ''))
         index.setdefault(key, []).append((Decimal(int(amount or 0)) / Decimal('100'), txn_id))
     return index
@@ -621,6 +625,48 @@ def preview_flows(
     }
 
 
+#: 提交前「库里已有同一笔」的金额容差（元）：金额精确到分，1 分内视为同一笔。
+_DUP_AMOUNT_TOLERANCE = Decimal('0.01')
+
+
+def _mark_already_recorded(ledger_ids: set, rows: List[Dict[str, Any]]) -> int:
+    """把「库里已经有同一笔」的行标成 ``is_duplicate``，返回标记行数。
+
+    WHY 预览判过还要再判一次：预览行是客户端回传的，账本/日期都可能被改过，也可能
+    隔几天才点提交；而历史导入的行 ``trade_date`` 是 NULL、指纹也来自另一套公式，
+    只有「有效日 + 标的 + 方向 + 金额」才认得出它们是同一笔。
+
+    同一笔本地流水只能抵一次：命中后从候选里摘掉，免得两笔同额上游行被同一行吞掉。
+    """
+    from app.core.database import user_session  # noqa: PLC0415
+    from app.domains.transactions.dates import effective_day_expr  # noqa: PLC0415
+    from app.domains.transactions.models import Transaction  # noqa: PLC0415
+
+    with user_session() as db:
+        index: Dict[Tuple[str, str, str], List[Decimal]] = {}
+        query = db.query(Transaction.symbol, effective_day_expr(), Transaction.txn_type, Transaction.amount)
+        for symbol, day_value, txn_type, amount in query.filter(Transaction.ledger_id.in_(ledger_ids)).all():
+            key = (str(symbol or ''), str(day_value or '')[:10], str(txn_type or ''))
+            index.setdefault(key, []).append(Decimal(int(amount or 0)) / Decimal('100'))
+
+    marked = 0
+    for row in rows:
+        if row.get('error') or row.get('keep_duplicate'):
+            continue
+        key = (row['symbol'], str(row.get('trade_date') or '')[:10], str(row.get('op_type') or ''))
+        candidates = index.get(key)
+        if not candidates:
+            continue
+        amount = Decimal(str(row.get('amount') or 0))
+        for candidate in candidates:
+            if abs(candidate - amount) <= _DUP_AMOUNT_TOLERANCE:
+                candidates.remove(candidate)
+                row['is_duplicate'] = True
+                marked += 1
+                break
+    return marked
+
+
 def commit_flows(rows: List[Dict[str, Any]], family_id: int) -> Dict[str, Any]:
     """落库入口：逐行校验账本归属，再交给既有的导入编排（不另写一份写库逻辑）。
 
@@ -649,6 +695,8 @@ def commit_flows(rows: List[Dict[str, Any]], family_id: int) -> Dict[str, Any]:
         }
     if ledger_ids - owned:
         raise FlowPreviewError('目标账本不属于当前账户，已拒绝写入')
+    # 最后一道闸：库里已有的同一笔（含历史导入的无日期行）直接标重复，不再写第二遍
+    _mark_already_recorded(ledger_ids, rows)
     result = commit_import_rows(rows, family_id)
     _mark_source(rows, ledger_ids)
     return result
