@@ -20,7 +20,16 @@
     <header class="flow-head">
       <div class="flow-head__text">
         <h1 class="flow-head__title">同步流水</h1>
-        <p class="flow-head__sub">{{ subtitle }}</p>
+        <p class="flow-head__sub">
+          <template v-if="entry">
+            <span class="flow-head__key">上游账户</span>
+            <strong class="flow-head__val">{{ accountLabel }}</strong>
+            <IconifyIconOffline icon="ep:right" class="flow-head__arrow" />
+            <span class="flow-head__key">同步到</span>
+            <strong class="flow-head__val">{{ targetLabel }}</strong>
+          </template>
+          <template v-else>{{ subtitle }}</template>
+        </p>
       </div>
       <div class="flow-head__actions">
         <el-button @click="backToReconcile">回到对账</el-button>
@@ -53,8 +62,6 @@
         :mode="mode"
         :range="range"
         :loading="loading"
-        :account-label="accountLabel"
-        :target-label="targetLabel"
         @update:mode="setMode"
         @update:range="setRange"
         @load="load"
@@ -246,9 +253,29 @@ function openLedger(): void {
 }
 
 .flow-head__sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
   margin: var(--space-1) 0 0;
   font-size: var(--text-label);
   color: var(--text-secondary);
+}
+
+/* 账户与账本是这一页唯一的上下文，弱化成二级文字就等于让用户自己去猜 */
+.flow-head__key {
+  color: var(--text-tertiary-ink);
+}
+
+.flow-head__val {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.flow-head__arrow {
+  margin: 0 var(--space-1);
+  font-size: 0.85em;
+  color: var(--text-disabled);
 }
 
 .flow-page__steps {
