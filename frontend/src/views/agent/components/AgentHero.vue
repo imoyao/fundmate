@@ -19,13 +19,17 @@
 
   本文件只负责**编排**（分几段、怎么分、展开与否）；单张卡长什么样在
   AgentCapabilityCard.vue，卡片结构与样式不在两处维护。
+
+  2026-12 文案口径：合规声明必须是第一人称自述（「我只读你的账本…」），
+  不写无主语的条款罗列（禁用措辞见品牌语气检查记录）——后者读起来
+  像把后台备注贴到了页面上。信息不变，只换说话人。
 -->
 <template>
   <div class="chat-hero" data-region="agent-capabilities">
     <div class="chat-hero__intro">
       <h2 class="chat-hero__title">问一句，我把账户里的事实查给你</h2>
       <p class="chat-hero__desc">
-        只读查询，不改任何数据；不预测涨跌，不给买卖建议。
+        我只读你的账本，不改动一个数字；只讲已经发生的事，涨跌不猜，买卖建议也不给。
       </p>
     </div>
 
