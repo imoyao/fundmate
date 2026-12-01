@@ -759,6 +759,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-11-30 目标配比组合作用域：target_allocations 加 portfolio_id + 唯一键扩三列。
     # 独立成模块（migrations.py 冻结在 3014）与 snapshots / ledgers 同范式；实测 {161, 60, 15}。
     "backend/app/core/migrations_strategy.py": {'lines': 161, 'max_func': 60, 'max_cc': 15},
+    # 2026-12-01 持仓标签表下线：删表迁移 + 域级入口（migrations_strategy.py 冻结在 161 行，
+    # 塞进去必顶破闸门；聚合入口让 database.py 只换函数名、行数零增长）。实测 {84, 18, 5}。
+    "backend/app/core/migrations_strategy_cleanup.py": {'lines': 84, 'max_func': 18, 'max_cc': 5},
     # D135：asset_snapshots 组合维度（加列 + 重建唯一键）。独立成模块而不是塞进
     # migrations.py（后者 3000+ 行冻结），与 migrations_ledgers / migrations_agent 同范式。
     "backend/app/core/migrations_snapshots.py": {'lines': 87, 'max_func': 35, 'max_cc': 9},
