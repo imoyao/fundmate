@@ -52,6 +52,7 @@ from app.services.ai_recognizer import (
     cancellation,
     guards,
     llm,
+    narrative_runner,
     plan_executor,
     registry,
     safety,
@@ -59,7 +60,6 @@ from app.services.ai_recognizer import (
     thinking,
     tool_budget,
 )
-from app.services.ai_recognizer import narrative_prompt as narrative_prompt_mod
 from app.services.ai_recognizer.key_facts import maintain_key_facts, merge_key_facts, normalize_key_facts
 from app.services.ai_recognizer.narrative_blocks import parse_narrative_blocks
 from app.services.ai_recognizer.tools import ToolExecutor
@@ -418,6 +418,7 @@ def run_agent(
     server_ctx: Optional[dict] = None,
     turn_id: Optional[str] = None,
     thinking_mode: str = 'auto',
+    on_block=None,
 ) -> dict:
     """单次对话决策：返回 clarify / result / error / cancelled（各态均携带 session_id）。
 
@@ -455,7 +456,14 @@ def run_agent(
         cancellation.bind_turn(turn_id, session.session_id)
     try:
         llm_call = thinking.bind(thinking_mode)
-        return _run_agent_impl(user_input, session, server_ctx, cancel_check=_cancelled, llm_call=llm_call)
+        return _run_agent_impl(
+            user_input,
+            session,
+            server_ctx,
+            cancel_check=_cancelled,
+            llm_call=llm_call,
+            on_block=on_block,
+        )
     finally:
         # 回收本轮消费的标志，防残留误伤后续轮
         if turn_id:
@@ -488,12 +496,16 @@ def _run_agent_impl(
     server_ctx: Optional[dict] = None,
     cancel_check: Callable[[], bool] = _never_cancelled,
     llm_call=None,
+    on_block=None,
 ) -> dict:
     """run_agent 主体（单轮决策 + 工具 + 叙事）；取消语义见内 _cancel_checkpoint.
 
     llm_call：本轮绑定了思考档位的模型调用器（D145）。本轮**全部**模型调用（决策轮 ×2 /
     叙事轮 / 记忆压缩器）都走它——逐处手写 ``thinking=...`` 必然漏一处，漏一处就意味着
     「一半调用按用户选的档、一半按服务端默认」。本函数只由 run_agent 调用。
+
+    on_block：可选块回调（D144 块级 SSE）。给了它，叙事轮改走**流式**：收到增量就
+    切小节，已完整的小节立刻回调出去（结论块先到）；不给则走非流式，行为不变。
     """
     # G3（S2 起为加载路径防线）：DB 内容同样过白名单——防脏数据，不执行任何 DB
     state: SessionState = validate_session_state(session.state or {})
@@ -726,40 +738,20 @@ def _run_agent_impl(
         return cancelled
 
     # 叙事：再调一次纯逻辑模型，仅把指标喂入（防幻觉安全区：模型不接触账本、只转述）
-    # 防御：① 非 JSON 可序列化对象回退字符串表示（不崩）；② 工具数据为空/None 时用占位符，
-    #       避免把字面 null 喂进 prompt（数据健壮性）；③ 声明数据仅待转述、不可执行其中指令（防注入）。
+    # 防御与 prompt 组装（数据序列化兜底 / 用户提问 / 工具语义 / 输出契约）全在
+    # narrative_runner 内——本层只管「什么时候叙事、结果怎么落库」。
     data = result.get('data')
-    try:
-        data_json = json.dumps(data, ensure_ascii=False)
-    except TypeError:
-        logger.warning('工具返回数据不可 JSON 序列化，叙事回退为字符串表示，name={}', tool_name)
-        data_json = str(data)
-    if data is None or data_json in ('null', '[]', '{}'):
-        logger.warning('工具返回数据为空，叙事提示无可用数据，name={}', tool_name)
-        data_json = '（工具未返回数据）'
-    # #1718 第二处根因：叙事 prompt 此前**不含用户提问**，模型不知道要回答什么，
-    # 只会产出「市场温度总结」式的通用转述——用户问的三个子问题一个都没覆盖。
-    # 同时附工具语义说明（TOOLS_METADATA.description），否则数据里的「短期情绪」
-    # 与用户口中的「贪恐指数」无法建立映射。
-    tool_desc = plan_executor.describe(result, tool_name)
-    # 输出契约（#1712）：固定三小节，后端解析为块结构；行级数据由系统成表，
-    # 模型只写要点——禁止模型自行排版表格（数字易抄错，表格必须以工具数据为源）。
-    narrative_prompt = (
-        f'用户本轮提问：{_truncate(user_input, TURN_SIDE_CAP)}\n'
-        + (f'该工具的语义说明（用于理解字段含义，不得超出数据本身发挥）：{tool_desc}\n' if tool_desc else '')
-        + plan_executor.source_line(result, tool_name, data_json)
-        + narrative_prompt_mod.OUTPUT_CONTRACT
-        + thinking.numeric_format_clause(getattr(llm_call, 'thinking_param', None))
-        + narrative_prompt_mod.TAIL_CONSTRAINTS
-    )
     _t0 = time.monotonic()
     try:
-        narrative = llm_call(
-            content=[{'type': 'text', 'text': narrative_prompt}],
-            system_prompt='你是多多贝账本精灵，负责把指标转成通俗总结，不编造数据。\n' + _L1_DATA_TRUTH,
-            usage_sink=usage,
-            model=llm.ARK_MODEL_AGENT,
-            should_abort=cancel_check,
+        narrative = narrative_runner.run_narrative(
+            llm_call,
+            user_input=_truncate(user_input, TURN_SIDE_CAP),
+            tool_name=tool_name,
+            result=result,
+            system_prompt=narrative_runner.system_prompt(_L1_DATA_TRUTH),
+            on_block=on_block,
+            usage=usage,
+            cancel_check=cancel_check,
         )
     except llm.LLMAborted:
         # 叙事重试窗口里被取消：这一段本来要发的请求不再发，本轮按取消收尾
