@@ -152,7 +152,7 @@ def test_non_dict_card_is_repaired(monkeypatch):
 
 
 def test_compress_partial_facts_keeps_other_slots(monkeypatch):
-    monkeypatch.setattr(agent_loop, '_summarize', lambda old, goal: ('新摘要', {'标的': '110011'}))
+    monkeypatch.setattr(agent_loop, '_summarize', lambda old, goal, thinking=None: ('新摘要', {'标的': '110011'}))
     session = AgentSession(session_id='kf-compress', user_id=1, goal='分析账户收益')
     session.key_facts = {'标的': '519771', '时间范围': '近一年'}
     session.turn_count = agent_loop.COMPRESS_MIN_TURNS + 1
@@ -165,7 +165,7 @@ def test_compress_partial_facts_keeps_other_slots(monkeypatch):
 
 
 def test_compress_empty_facts_does_not_wipe_card(monkeypatch):
-    monkeypatch.setattr(agent_loop, '_summarize', lambda old, goal: ('新摘要', {}))
+    monkeypatch.setattr(agent_loop, '_summarize', lambda old, goal, thinking=None: ('新摘要', {}))
     session = AgentSession(session_id='kf-compress-empty', user_id=1, goal='分析账户收益')
     session.key_facts = {'标的': '519771'}
     session.turn_count = agent_loop.COMPRESS_MIN_TURNS + 1

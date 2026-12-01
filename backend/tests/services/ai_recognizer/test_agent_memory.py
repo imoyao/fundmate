@@ -75,7 +75,8 @@ def test_summary_full_keeps_new_digest_and_warns(monkeypatch):
     """
     seg = '早期约束段'
     digest = 'DIGEST2657新压缩内容'
-    monkeypatch.setattr(agent_loop, '_summarize', lambda old, goal: (digest, {}))
+    # thinking 参数（D145）：压缩器与本轮其它模型调用同档，替身签名要跟上
+    monkeypatch.setattr(agent_loop, '_summarize', lambda old, goal, thinking=None: (digest, {}))
 
     session = AgentSession(session_id='mem-3', user_id=1, goal='分析账户收益')
     session.turn_count = agent_loop.COMPRESS_MIN_TURNS + 1
