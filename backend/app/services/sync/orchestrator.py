@@ -84,6 +84,7 @@ from app.services.sync.jobs.price_history_job import PriceHistorySyncJob
 from app.services.sync.jobs.securities_backfill_job import SecuritiesBackfillJob
 from app.services.sync.jobs.security_industry_map_job import SecurityIndustryMapSyncJob
 from app.services.sync.jobs.stock_list_job import StockListSyncJob
+from app.services.sync.jobs.strategy_signal_job import StrategySignalJob
 from app.services.sync.target_guard import require_targets
 from app.services.thermometer.jobs import TemperatureJob
 
@@ -209,6 +210,12 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
         # #167：风险指标快照必须排在净值之后（它读的就是 fund_nav 刚落库的序列），
         # 又要排在资产快照之前——快照锁的是「当日状态」，指标是状态的一部分。
         ('fund_risk_metrics', fund_targets),
+        # #2225 P1：策略状态跃迁预警（读当日已落库净值 → 写站内提醒 + 状态快照）。
+        # 必须排在这里的两个理由：①它读的就是上面刚落库的净值；②它只读净值、不改账面值，
+        # 故排在 `asset_snapshot`（锁「当日最终账面值」）之前不会污染快照口径。
+        # 一次性进程（CI 的 `pdm run scheduler`）只认这张表——`periodic_review` 当年漏登记
+        # 这里，于是「看起来在跑其实没跑」，本 job 两条入口都登记。
+        ('strategy_signal', []),
         # #1182：资产快照落账放本梯队末尾，确保前面的净值/行情已刷新，快照取到最新值
         ('asset_snapshot', []),
         # ── 第二梯队：探市 / 指数快照（读库即回的数据底座）──
@@ -386,6 +393,18 @@ class DataSyncOrchestrator:
         self.jobs['amac_institution'] = AmacInstitutionJob(NullAdapter(), self.db)
         # #1179：分红 / 送股自动抓取（akshare），落库复用 ImportOrchestrator 路径
         self.jobs['dividend_split'] = DividendSplitSyncJob(self.data_sources['akshare'], self.db)
+        # 纯本地（零外部请求）的那批 job 单独一组：注册逻辑与「联网抓取型」不同
+        # （不吃 resolve_targets()、事务自己管），混在一起会让本函数继续变长。
+        self._register_local_jobs()
+
+    def _register_local_jobs(self) -> None:
+        """注册**纯本地**（零外部请求、不吃目标池）的 job。
+
+        单独成方法的理由（2026-12-01，#2225 P1）：这批 job 的共同点是「自取目标 + 自己
+        定事务边界」，与上面按 `data_sources` 分组注册的联网 job 完全不是一回事；
+        而 `_register_jobs` 已顶到 `guard_service_size` 的函数行数上限（120），
+        新增一条注册就该下沉，而不是把注释压得更短蒙过守卫。
+        """
         # #1182：资产快照每日落账（家庭/账户两级，含货基每日收益），无外部数据源
         self.jobs['asset_snapshot'] = AssetSnapshotJob(self.db)
         # #167：风险收益指标日快照（最大回撤 / 本轮回撤 / 夏普族）。纯计算、**不联网** ——
@@ -402,6 +421,11 @@ class DataSyncOrchestrator:
         # 不吃 resolve_targets()，入参 targets 被忽略。就绪判定在 job 内（最后交易日
         # 净值已落库才生成），挂在 fund_nav（21:30）之后的 cron 见 daily_scheduler。
         self.jobs['periodic_review'] = PeriodicReviewJob(self.db)
+        # #2225 P1：策略状态跃迁预警。纯本地（读当日已落库净值 + 持仓），零外部请求，
+        # NullAdapter 占位；目标池自 families 表（keyset 分页），不吃 resolve_targets()，
+        # 入参 targets 被忽略。事务粒度是**每个家庭一次 commit**——非请求上下文的会话
+        # 只关不提交，且一个家庭失败绝不能回滚别家（否则是静默漏报）。
+        self.jobs['strategy_signal'] = StrategySignalJob(self.db)
 
     # ── 目标代码解析 ──
 
