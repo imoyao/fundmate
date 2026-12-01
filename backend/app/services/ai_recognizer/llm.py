@@ -17,7 +17,7 @@
 
 import os
 import time
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 import requests
 from dotenv import load_dotenv
@@ -84,6 +84,40 @@ def _classify_failure(err: Exception) -> Tuple[bool, str]:
     return False, 'unexpected'
 
 
+class LLMAborted(Exception):
+    """调用被协作式取消中断——**不是失败，也不该报 503**。
+
+    由 call_llm 的 should_abort 谓词触发：发起请求前、以及可重试失败后的
+    退避等待中各查一次取消信号，命中即抛本异常并立刻返回。把用户的「停止」
+    翻译成一次服务端故障（用户会看到「AI 服务暂时繁忙」）是错的，取消是用户的
+    主动动作，账本侧记一笔 cancelled 即可（见 agent_loop 的检查点）。
+    """
+
+
+def _sleep_unless_aborted(delay: float, should_abort: Optional[Callable[[], bool]]) -> None:
+    """退避等待，但每 0.1s 查一次取消信号——命中即抛 LLMAborted（不再等满）。
+
+    为什么等待必须可中断：一次可重试失败后的退避是指数退避（1.5 / 3 / 6…秒），
+    用户在这段时间点「停止」，若照睡满再发一次请求，等于取消完全没生效——而且
+    那一次重试是要真金白银的（一次决策调用可能几千 token）。
+
+    **没传取消谓词时逐字保持旧行为**（一次 `time.sleep(delay)`）：既有单测
+    （test_llm_backoff）钉的正是「退避序列 [1.5, 3.0]」这个形态，碎睡会打碎它；
+    切片只服务于「传了谓词、需要在等待中随时叫醒」的路径。
+    """
+    if should_abort is None:
+        time.sleep(delay)
+        return
+    deadline = time.monotonic() + max(0.0, delay)
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        if should_abort():
+            raise LLMAborted('退避等待中收到取消信号')
+        time.sleep(min(0.1, remaining))
+
+
 def call_llm(
     content: List[dict],
     system_prompt: str,
@@ -93,6 +127,7 @@ def call_llm(
     usage_sink: Optional[dict] = None,
     model: Optional[str] = None,
     thinking: Optional[str] = os.getenv('ARK_AGENT_THINKING'),
+    should_abort: Optional[Callable[[], bool]] = None,
 ) -> str:
     """调用火山方舟 OpenAI 兼容端点，返回 choices[0].message.content。
 
@@ -109,6 +144,10 @@ def call_llm(
         thinking: 深度思考开关，仅取 'enabled' / 'disabled'（其余值不传）。缺省读 ARK_AGENT_THINKING，
             空 = 不传（服务端默认）：实测 glm 开思考会推理失控（37k token / 200s+），关思考 5~17s；
             OCR 链路传 ARK_OCR_THINKING，见该常量注释。
+        should_abort: 可选取消谓词（无参返回 bool）。非空时在**每次发起请求前**与
+            **退避等待中**检查；命中即抛 LLMAborted（不重试、不报 503）。
+            已发出的那一次请求仍不可中断——单次 HTTP 调用发出即占用上游连接，
+            能停的是「要不要再发下一次」（见 cancellation 模块的边界说明）。
 
     兜底设计（用户反馈 503 直报问题）：
     - 超时放宽到 ARK_TIMEOUT（默认 60s，图片/长文本识别慢，30s 易 ReadTimeout）；
@@ -143,6 +182,9 @@ def call_llm(
     made = 0  # 实际发出的请求数（fail-fast 时可能 < attempts，日志别报虚数）
     fail_reason = ''  # 最近一次失败的原因标签：决定收尾话术（额度类不能说「稍后重试」）
     for attempt in range(attempts):
+        # 取消检查点①：发起请求前——用户已点停止就别再花钱（这是最贵的一处）
+        if should_abort is not None and should_abort():
+            raise LLMAborted('发起请求前收到取消信号')
         resp: Optional[requests.Response] = None
         made = attempt + 1
         started = time.monotonic()
@@ -170,6 +212,8 @@ def call_llm(
                 time.monotonic() - started,
             )
             return text
+        except LLMAborted:
+            raise  # 取消不是失败：不分类、不重试、不落 503
         except Exception as e:  # noqa: BLE001  收全再分类：分类表见 _classify_failure
             last_err = e
             retryable, fail_reason = _classify_failure(e)
@@ -186,7 +230,8 @@ def call_llm(
                     delay,
                     e,
                 )
-                time.sleep(delay)
+                # 取消检查点②：退避等待中——睡满再发一次，等于取消没生效
+                _sleep_unless_aborted(delay, should_abort)
     logger.error('[llm.call] fail attempts={} last_err={}', made, last_err)
     raise SBException(
         code=ErrorCode.OCR_SERVICE_UNAVAILABLE.code,

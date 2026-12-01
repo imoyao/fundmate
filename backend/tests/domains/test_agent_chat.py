@@ -10,7 +10,7 @@ P1 服务端 family_id 覆盖 + 轮次闸 429 信封 + S2 会话（服务端生�
 import pytest
 
 from app.core.exceptions import ErrorCode
-from app.domains.agent.models import AgentSession
+from app.domains.agent.models import AgentSession, AgentTrace
 from app.services.ai_recognizer import guards as ai_guards
 from app.services.ai_recognizer import llm as llm_module
 from app.services.ai_recognizer import tools as tools_mod
@@ -336,3 +336,73 @@ def test_chat_cancel_requires_a_target(client):
     """两种寻址至少给一个：都不给是 422（形状错误，不是业务态）."""
     resp = client.post('/api/agent/chat/cancel/', json={})
     assert resp.status_code == 422
+
+
+# ── 取消的记忆层完整性与可观测性（#1714 P1）──
+def test_chat_cancel_restores_key_facts_and_summary(client, monkeypatch, db):
+    """取消后焦点卡 / 摘要不留本轮痕迹：那轮从未发生，记忆层也不该记着它.
+
+    此前快照只还原 turn_count / messages / state，于是本轮抽走的标的槽位与
+    压缩产物会留在被取消的会话里——下一轮 prompt 里就带着一条"没发生过的话"。
+    """
+    from app.services.ai_recognizer import cancellation
+
+    db.add(
+        AgentSession(
+            session_id='sess-cancel-memory',
+            user_id=1,
+            turn_count=3,
+            messages=[{'user': '旧问题', 'assistant': '旧回答'}],
+            key_facts={},
+            summary='',
+        )
+    )
+    db.commit()
+
+    def fake(content, system_prompt, **kwargs):
+        if kwargs.get('response_format'):
+            cancellation.request_cancel('sess-cancel-memory')
+            return '{"action":"execute_tool","tool_name":"get_assets_overview","tool_params":{}}'
+        raise AssertionError('取消命中后不得再发起叙事调用')
+
+    monkeypatch.setattr(llm_module, 'call_llm', fake)
+    monkeypatch.setattr(
+        tools_mod.ToolExecutor,
+        'run',
+        staticmethod(lambda name, params, server_ctx=None: {'status': 'success', 'data': {}}),
+    )
+    # 这句会抽出焦点卡槽位（'看看' + 6 位代码 → 标的；'近一年' → 时间范围）
+    resp = _post(client, '帮我看看519771近一年表现', session_id='sess-cancel-memory')
+    assert resp.get_json()['data']['type'] == 'cancelled'
+    row = db.query(AgentSession).filter_by(session_id='sess-cancel-memory').first()
+    assert row.key_facts == {}  # 本轮抽走的槽位不留
+    assert row.summary == ''  # 本轮压缩产物不留
+    assert row.turn_count == 3
+    assert row.messages == [{'user': '旧问题', 'assistant': '旧回答'}]
+
+
+def test_chat_llm_abort_returns_cancelled_and_writes_trace(client, monkeypatch, db):
+    """上游在退避窗口被取消：返回 cancelled 业务态，并落一行 cancelled trace.
+
+    trace 是「取消可观测」的落点：没有它就答不出「这个月有多少轮被取消、
+    省了多少 token」——而这正是账单偏高问题的抓手。
+    """
+    db.add(AgentSession(session_id='sess-llm-abort', user_id=1, turn_count=2))
+    db.commit()
+
+    def boom(*args, **kwargs):
+        raise llm_module.LLMAborted('mock abort')
+
+    monkeypatch.setattr(llm_module, 'call_llm', boom)
+    resp = _post(client, '帮我分析一下', session_id='sess-llm-abort')
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['type'] == 'cancelled'
+    row = db.query(AgentSession).filter_by(session_id='sess-llm-abort').first()
+    assert row.turn_count == 2  # 幽灵轮次归零
+    traces = db.query(AgentTrace).filter_by(session_id='sess-llm-abort').all()
+    assert len(traces) == 1
+    trace = traces[0]
+    assert trace.status == 'cancelled'
+    assert trace.intent == 'cancelled'
+    assert trace.turn == 3  # 记「第 3 轮被取消」，而不是还原后的 2
+    assert trace.tokens == 0
