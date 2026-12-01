@@ -95,6 +95,52 @@ def clear(key: str) -> None:
         _CANCELLED.pop(key, None)
 
 
+# ── 快照 / 还原（取消的原语；编排层只留「在哪儿打点」）──────────────────────
+def _copy_json(value):
+    """快照用的浅拷贝：dict / list 各复制一层，其余原样。
+
+    为什么是副本而不是引用：记忆层每轮**整体替换** session.key_facts /
+    session.summary（不是原地改），但 JSON 列的赋值语义下「存同一引用」在别处
+    仍可能被就地改写污染——副本让快照只跟内容绑定。浅拷贝足够：轮次内对
+    messages / state 的改写都是「换整个对象 / 换整个子字典」，没有原地 mutate。
+    """
+    if isinstance(value, dict):
+        return dict(value)
+    if isinstance(value, list):
+        return list(value)
+    return value
+
+
+def snapshot_session(session) -> tuple:
+    """取本轮开始前的会话快照（取消时还原用）。
+
+    覆盖五处：turn_count / messages / state / key_facts / summary。记忆层也是
+    本轮写的——只还原消息与工作内存，等于「没发生过的话，焦点卡与摘要里却留着」。
+    """
+    return (
+        session.turn_count,
+        _copy_json(session.messages),
+        _copy_json(session.state),
+        _copy_json(session.key_facts),
+        session.summary,
+    )
+
+
+def restore_session(session, snap: tuple) -> None:
+    """把会话还原到快照状态（取消收尾用）。
+
+    赋回的是**内容副本**：与库里的原值相等 → SQLAlchemy 看不到净变化 → teardown
+    commit 落空——这就是「该轮从未发生」的实现方式（不是靠回滚事务：本轮已经写过
+    trace / 预算记账等旁路，回滚不了那些）。
+    """
+    snap_turns, snap_msgs, snap_state, snap_facts, snap_summary = snap
+    session.turn_count = snap_turns
+    session.messages = snap_msgs
+    session.state = snap_state
+    session.key_facts = snap_facts
+    session.summary = snap_summary
+
+
 # ── turn_id 绑定（仅服务取消端点的归属校验）───────────────────────────────────
 def bind_turn(turn_id: str, session_id: str) -> None:
     """登记本轮 turn_id 属于哪个会话（run_agent 入口，与 finally 的 unbind 成对）.

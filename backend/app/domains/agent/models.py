@@ -82,7 +82,10 @@ class AgentTrace(Base, PrimaryKeyMixin, TimestampMixin):
     latency_ms = Column(Integer, nullable=True, comment='本轮 LLM 上游耗时合计 ms（决策+叙事含重试；拦截轮为空）')
     tokens = Column(Integer, nullable=False, default=0, comment='本轮 LLM token 合计（决策+叙事各次调用之和）')
     status = Column(
-        String(16), nullable=False, default='', comment='结果状态：result / clarify / error / blocked（评估集判定键）'
+        String(16),
+        nullable=False,
+        default='',
+        comment='结果状态：result / clarify / error / blocked / cancelled（评估集判定键）',
     )
     blocked = Column(Boolean, nullable=False, default=False, comment='是否被护栏拦截（输入侧整轮拦截为 true）')
     guard_hits = Column(

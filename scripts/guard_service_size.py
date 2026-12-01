@@ -295,6 +295,23 @@ NEW_FILE_LIMITS = {
 # - cancellation.py 57→120 / max_func 12→16 / max_cc 4→5：注册表增加轮次级键
 #   （`_TURNS` 归属登记 + `is_cancelled` + 过期清扫）。注册表本来就是该模块的
 #   唯一职责，120 行仍远低于 NEW_FILE_LIMITS；没有往 agent_loop 塞第二套状态机。
+# 2026-12-01 D143（取消的记忆层完整性 + 重试窗口 + 可观测性）按 `--report` 回写三条：
+# - agent_loop.py 762→791 / max_func 289→319 / max_cc 39→42：新增「取消即落
+#   cancelled trace」（`_cancel_now`）与两处 `LLMAborted` 兜底（决策轮 / 叙事轮）。
+#   按守卫自己的建议做了下沉：快照与还原的原语移到 `cancellation.py`
+#   （`snapshot_session` / `restore_session`），编排层只留「在哪儿打点」——
+#   `_run_agent_impl` 因此只 +29 行，而不是把快照/还原/拷贝三段都留在编排层。
+#   max_cc 的 +3 就是三处分支（一处 trace 写入 + 两处 except），不是状态机膨胀。
+# - cancellation.py 120→166 / max_func 16（不变）/ max_cc 5（不变）：新增快照 / 还原
+#   两个纯函数（取消的原语，与注册表同属「取消」职责；166 行远低于 NEW_FILE_LIMITS）。
+# - llm.py 195→233 / max_func 109→120 / max_cc 13→16：新增 `should_abort` 取消谓词
+#   与可中断退避（`_sleep_unless_aborted`），并补 LLMAborted 异常类型。**已到
+#   NEW_FILE_LIMITS 的 max_func 上限 120**：`call_llm` 本身是历史长函数，后续若还要
+#   加参数，应先把「重试 / 退避」整段下沉成独立函数，别继续往这个函数里塞。
+#   同日修正：`_sleep_unless_aborted` 在没传谓词时**逐字走一次 `time.sleep(delay)`**
+#   （不切片）——既有 test_llm_backoff 钉的正是「退避序列 [1.5, 3.0]」这个形态，
+#   一律切片会打碎它，也改掉了无人传谓词时的旧行为。故 llm.py 233→240（+7 行，
+#   多的是这段分支与说明），max_func / max_cc 不变。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -325,12 +342,12 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/advisor_position.py": {'lines': 90, 'max_func': 45, 'max_cc': 7},
     "backend/app/services/advisor_profile.py": {'lines': 180, 'max_func': 59, 'max_cc': 6},
     "backend/app/services/ai_recognizer/__init__.py": {'lines': 34, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 762, 'max_func': 289, 'max_cc': 39},
+    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 791, 'max_func': 319, 'max_cc': 42},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
-    "backend/app/services/ai_recognizer/cancellation.py": {'lines': 120, 'max_func': 16, 'max_cc': 5},
+    "backend/app/services/ai_recognizer/cancellation.py": {'lines': 166, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 161, 'max_func': 91, 'max_cc': 20},
     "backend/app/services/ai_recognizer/guards.py": {'lines': 194, 'max_func': 21, 'max_cc': 6},
-    "backend/app/services/ai_recognizer/llm.py": {'lines': 195, 'max_func': 109, 'max_cc': 13},
+    "backend/app/services/ai_recognizer/llm.py": {'lines': 240, 'max_func': 120, 'max_cc': 16},
     "backend/app/services/ai_recognizer/mcp_adapter.py": {'lines': 54, 'max_func': 20, 'max_cc': 4},
     "backend/app/services/ai_recognizer/mcp_server.py": {'lines': 82, 'max_func': 9, 'max_cc': 3},
     "backend/app/services/ai_recognizer/narrative_blocks.py": {'lines': 180, 'max_func': 60, 'max_cc': 24},
