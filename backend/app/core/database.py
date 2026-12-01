@@ -81,6 +81,7 @@ from app.core.migrations_mcp_ledger_sync import (
 )
 from app.core.migrations_mcp_sync_task import migrate_mcp_sync_task_drop_force
 from app.core.migrations_snapshots import migrate_asset_snapshots_portfolio_scope
+from app.core.migrations_strategy import migrate_target_allocation_portfolio_scope
 from app.core.migrations_transactions import ensure_index as ensure_txn_import_hash_index
 
 # 保留历史符号：部分模块（如 sync/orchestrator 备份路径）仍引用，
@@ -730,6 +731,8 @@ def init_db():
     migrate_pnl_snapshot_net_worth_nullable(user_eng)
     # asset_snapshots 组合维度（D135）：加列 + 重建唯一键（旧键下同日两个组合行会撞）
     migrate_asset_snapshots_portfolio_scope(user_eng)
+    # 目标配比组合作用域（2026-11-30）：加 portfolio_id（0 = 家庭档）+ 唯一键扩三列
+    migrate_target_allocation_portfolio_scope(user_eng)
     # 组合名唯一（2026-10-30）：portfolios 建表以来无唯一约束，同家庭可有同名组合，
     # 而列表卡片标题就是组合名。建**部分**唯一索引（只约束未删除行，软删除后可复用名字），
     # 存量重名按「保留最早一条、其余加（2）（3）」去冲突并打 WARNING 留痕。
@@ -877,6 +880,8 @@ def init_db_split():
         migrate_pnl_snapshot_net_worth_nullable(user_eng)
         # asset_snapshots 组合维度（D135）：与单库模式同口径（PG 侧唯一键只能由迁移重建）
         migrate_asset_snapshots_portfolio_scope(user_eng)
+        # target_allocations 组合维度（2026-11-30）：与单库模式同口径
+        migrate_target_allocation_portfolio_scope(user_eng)
         # 登录标识唯一（#2764）：与单库模式同口径。双库模式下 user 引擎可能真是
         # Supabase PG，索引由本迁移补（create_all 只给新表建索引，不给存量表补）。
         migrate_users_username_unique_lower(user_eng)

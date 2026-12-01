@@ -22,7 +22,7 @@
 ## 触发时机
 站内通知是**懒生成**（`notification_service` 模块 docstring 第 2 条）：读接口里
 顺带跑一次扫描即可，不额外起调度器。`GET /api/watchlist/alerts/` 就是这样做的，
-与 `strategy_engine.allocation.refresh_reminders` 同一取舍。
+与 `strategy_engine.allocation_reminders.refresh_reminders` 同一取舍。
 """
 
 from __future__ import annotations

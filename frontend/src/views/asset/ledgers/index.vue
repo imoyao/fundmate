@@ -10,7 +10,7 @@
         <p class="page-head__sub">管理您的银行账户、证券账户、基金和实物资产</p>
       </div>
       <div class="page-head__actions">
-        <!-- 次级导航（投资组合 / 策略分析）：文本按钮，与主操作之间用竖线分开。
+        <!-- 次级导航（投资组合 / 策略配置）：文本按钮，与主操作之间用竖线分开。
              两者不是本页动作，而是「去别处看」，混在按钮组里会和「新增账户」抢注意力。 -->
         <nav class="page-head__links" aria-label="相关页面">
           <el-button
@@ -23,7 +23,7 @@
             class="btn-ghost-text"
             @click="$router.push('/asset/strategies')"
           >
-            <IconifyIconOffline icon="ep:data-analysis" class="mr-1" /> 策略分析
+            <IconifyIconOffline icon="ep:set-up" class="mr-1" /> 策略配置
           </el-button>
         </nav>
         <span class="page-head__divider" aria-hidden="true" />
@@ -327,7 +327,7 @@ function toggleArchived() {
   color: var(--text-tertiary-ink);
 }
 
-/* ===== 次级导航按钮（投资组合/策略分析）：文本按钮风格 ===== */
+/* ===== 次级导航按钮（投资组合/策略配置）：文本按钮风格 ===== */
 .btn-ghost-text {
   --el-button-bg-color: transparent;
   --el-button-border-color: transparent;

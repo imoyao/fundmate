@@ -27,6 +27,7 @@ const PAGES = [
   "/asset/position-analysis",
   "/analysis",
   "/asset/strategies",
+  "/asset/tags",
   "/asset/fund-ranking",
   "/asset/portfolios",
   "/inventory",

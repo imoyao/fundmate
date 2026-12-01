@@ -147,12 +147,13 @@ export interface BehaviorData {
  * 目标配比：当前占比 vs 目标占比（对齐 `GET /api/strategy/allocation/`）。
  *
  * @param threshold 偏离阈值（百分点，0~100）；不传用后端默认 5
+ * @param portfolioId 组合作用域；`null` / 不传 = 家庭级默认目标
  */
-export function getAllocation(threshold?: number) {
+export function getAllocation(threshold?: number, portfolioId?: number | null) {
   return http.request<{ data: AllocationData; message: string }>(
     "get",
     `${BASE_URL}allocation/`,
-    { params: { threshold } }
+    { params: { threshold, portfolio_id: portfolioId ?? undefined } }
   );
 }
 
@@ -160,20 +161,26 @@ export function getAllocation(threshold?: number) {
  * 整体覆盖式保存目标配比（对齐 `PUT /api/strategy/allocation/`）。
  *
  * 提交列表即最终状态：未出现在列表里的旧目标会被后端移除，`items: []` 等价清空。
+ * `portfolio_id` 走 query：作用是「这次覆盖的是哪一套目标」，与列表内容无关，
+ * 放进 body 会让「空列表 = 清空这一档」和「切档」两个语义混在一个字段里。
  */
-export function saveAllocation(items: AllocationTargetInput[]) {
+export function saveAllocation(
+  items: AllocationTargetInput[],
+  portfolioId?: number | null
+) {
   return http.request<{ data: AllocationData; message: string }>(
     "put",
     `${BASE_URL}allocation/`,
-    { data: { items } }
+    { params: { portfolio_id: portfolioId ?? undefined }, data: { items } }
   );
 }
 
 /** 清空目标配比（对齐 `DELETE /api/strategy/allocation/`），幂等 */
-export function clearAllocation() {
+export function clearAllocation(portfolioId?: number | null) {
   return http.request<{ data: { cleared_count: number }; message: string }>(
     "delete",
-    `${BASE_URL}allocation/`
+    `${BASE_URL}allocation/`,
+    { params: { portfolio_id: portfolioId ?? undefined } }
   );
 }
 

@@ -1,15 +1,15 @@
 <template>
   <div
-    class="strategies-page p-4 md:p-6 min-h-full"
+    class="tags-page p-4 md:p-6 min-h-full"
     :style="{ backgroundColor: 'var(--bg-page)' }"
   >
-    <div class="mb-6" data-region="strategy-header">
+    <div class="mb-6" data-region="tags-header">
       <div class="flex items-center gap-2">
         <h2
           class="text-2xl font-bold"
           :style="{ color: 'var(--text-primary)' }"
         >
-          策略视图
+          持仓标签
         </h2>
         <!-- 口径说明不常驻：原先标题副标与橙色横幅把「不是独立组合收益率」
              说了两遍。收进标题 ⓘ 按需展开，信息不丢，首屏少两行噪音。
@@ -19,7 +19,7 @@
             class="strategy-scope__info"
             role="img"
             tabindex="0"
-            aria-label="策略视图口径"
+            aria-label="持仓标签口径"
             data-action="strategy-scope-info"
           >
             <IconifyIconOffline icon="ep:info-filled" aria-hidden="true" />
@@ -138,7 +138,7 @@ import {
 } from "./strategyView/strategyViewModel";
 
 /**
- * 策略视图（/asset/strategies）。
+ * 持仓标签（/asset/tags，2026-11-30 由「策略分析」改名并独立成页）。
  *
  * 按标签分组看持仓表现：一只持仓可带多个标签 ⇒ **会同时出现在多个组里**（多对多），
  * 所以各组市值/盈亏相加不等于顶部汇总——顶部汇总取原始持仓，不取分组结果。
@@ -148,12 +148,12 @@ import {
  * - 标签的增删改在 `strategyView/useStrategyTags.ts`（逐项收集失败，不空 catch）
  * - 四张汇总卡、标签单元格、标签管理对话框各自成组件
  */
-defineOptions({ name: "Strategies" });
+defineOptions({ name: "HoldingTags" });
 
 /** 标题 ⓘ 的口径：原副标与橙色横幅两处同义文案合并，按句分行 */
 const STRATEGY_SCOPE_TIP = [
   "按投资风格标签分组查看持仓表现，不参与组合收益率计算。",
-  "策略视图展示的是持仓风格分析，不是独立投资组合的收益率。若需独立计算收益率，请创建投资组合并关联账户。"
+  "本页展示的是持仓的风格分组，不是独立投资组合的收益率；一只持仓可挂多个标签，各组市值/盈亏不可加总。若需独立计算收益率，请创建投资组合并关联账户。"
 ];
 
 const loading = ref(true);
@@ -230,7 +230,7 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.strategies-page {
+.tags-page {
   /* 继承全局字体 token，避免与站内其它页面字体不一致（design-tokens.css --font-ui） */
   font-family: var(--font-ui);
 

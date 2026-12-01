@@ -1,6 +1,5 @@
 <template>
   <div class="portfolio-detail p-4 md:p-6 min-h-full">
-    <!-- 返回按钮 -->
     <div class="mb-4">
       <el-button text @click="router.push('/asset/portfolios')">
         <IconifyIconOffline icon="ep:arrow-left" class="mr-1" /> 返回组合列表
@@ -10,8 +9,7 @@
     <PageSkeleton v-if="loading" :cards="3" :chart-cols="1" :table-rows="4" />
 
     <template v-else-if="portfolio">
-      <!-- 页头统一走 PageHeaderBar（2026-10-25 前是手写 h2 + tailwind，
-           与全站页头规格 --text-display/300 不一致） -->
+      <!-- 页头统一走 PageHeaderBar（2026-10-25 前手写 h2，与 --text-display 不一致） -->
       <PageHeaderBar
         :title="portfolio.name"
         :subtitle="portfolio.purpose || '未设定投资目的'"
@@ -99,8 +97,14 @@
             <PnlAttribution :portfolio-id="portfolioId" />
           </div>
 
-          <!-- 持仓结构（#2617）：大类占比 → 行业穿透 → 风格，由粗到细，不跳级。
-               面板自带三级作用域，本页传组合口径。 -->
+          <!-- 配置目标：组合是问责单元，问责要有一条自己定过的线（理由见组件文件头）。 -->
+          <PortfolioAllocationSection
+            id="nav-allocation"
+            :portfolio-id="portfolioId"
+            class="mb-6"
+          />
+
+          <!-- 持仓结构（#2617）：大类占比 → 行业穿透 → 风格；面板自带三级作用域。 -->
           <div class="mb-6">
             <PositionStructurePanel
               id="nav-structure"
@@ -185,6 +189,7 @@ import PenetrationPanel from "@/components/PenetrationPanel/index.vue";
 import PnlAttribution from "@/components/PnlAttribution/index.vue";
 import PositionStructurePanel from "@/components/PositionStructurePanel/index.vue";
 import PortfolioEditDialog from "@/components/PortfolioEditDialog/index.vue";
+import PortfolioAllocationSection from "@/views/asset/strategy-config/PortfolioAllocationSection.vue";
 import PortfolioExcessTrend from "./portfolioDetail/PortfolioExcessTrend.vue";
 import { usePageNav } from "@/composables/usePageNav";
 import PortfolioStylePanel from "./PortfolioStylePanel.vue";
@@ -203,19 +208,15 @@ import {
 
 /**
  * 组合详情页（/asset/portfolios/:id）。
- * #980 拆分后只留「页面骨架」：PageHeaderBar 页头、四张指标卡、页内导航
- * （PageNav / PageToc，2026-10-25 接入）与十一个纵向区块（收益 / 货基 / 资金流动 /
- * 归因 / 结构 / 穿透 / 风格 / 明细 / 重叠 / 未归档 / 关联账户）、编辑对话框。四张表与两块取数各自成组件：
+ * #980 拆分后只留「页面骨架」：页头、四张指标卡、页内导航与十二个纵向区块
+ * （收益 / 货基 / 资金流 / 归因 / 配置目标 / 结构 / 穿透 / 风格 / 明细 / 重叠 / 未归档 / 账户）。
  *
- * - `PortfolioHoldingsCard`：持仓明细（排序 + 前端分页 + 盈亏双线估值接线）
- * - `PortfolioUnarchivedCard`：未归档持仓 + 归档对话框（自含取数）
- * - `PortfolioLinkedLedgersCard`：关联账户
- * - `PortfolioMoneyFundCard`：货基收益（自含取数）
+ * - `PortfolioHoldingsCard`：持仓明细（排序 + 分页 + 盈亏双线）；`PortfolioUnarchivedCard`：未归档持仓；
+ * - `PortfolioLinkedLedgersCard`：关联账户；`PortfolioMoneyFundCard`：货基收益（自含取数）。
  *
  * 派生文案进 `usePortfolioExcess`，信封解包 / 排序分页 / 账户类型文案进 `portfolioDetailModel.ts`。
- * 结构段三个面板口径共享：`PositionStructurePanel`（大类占比 / Top N / 集中度）、
- * `PenetrationPanel`（行业穿透）、`PortfolioStylePanel`（风格构成）都上移/落到
- * `components/` 或本目录，且都收 `portfolio-id` 走组合口径（#2595 / #2617）。
+ * 结构段三个面板口径共享：`PositionStructurePanel`（大类占比 / Top N / 集中度）、`PenetrationPanel`
+ * （行业穿透）、`PortfolioStylePanel`（风格构成）都收 `portfolio-id` 走组合口径（#2595 / #2617）。
  */
 defineOptions({ name: "PortfolioDetail" });
 
@@ -235,14 +236,14 @@ const holdings = ref<PortfolioHolding[]>([]);
 const editVisible = ref(false);
 
 // ---------- 页内导航（2026-10-25）----------
-// 纵向区块 9 个、明显超一屏，符合 components.md 的 PageToc 接入判据。
-// state / scroll-spy 全在共享 usePageNav 里，本文件只给锚点 → 标签映射。
+// 纵向区块超一屏，符合 components.md 的 PageToc 判据；scroll-spy 在 usePageNav 里。
 const pageMain = ref<HTMLElement>();
 const NAV_LABELS: Record<string, string> = {
   "nav-return": "组合收益",
   "nav-money-fund": "货币基金收益",
   "nav-cash-flow": "资金流动",
   "nav-attribution": "收益归因",
+  "nav-allocation": "配置目标",
   "nav-structure": "持仓结构",
   "nav-penetration": "持仓穿透",
   "nav-style": "组合风格",

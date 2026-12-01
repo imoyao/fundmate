@@ -19,6 +19,7 @@ from flask import jsonify, request
 from app.core.auth import get_family_id
 from app.core.database import get_db
 from app.services.strategy_engine import allocation as allocation_service
+from app.services.strategy_engine import allocation_reminders as reminder_service
 from app.services.strategy_engine.data_provider import DataProvider
 from app.services.strategy_engine.diagnosis import (
     behavior_profiles,
@@ -81,5 +82,5 @@ def refresh_reminders():
     raw = request.args.get('threshold', type=float)
     threshold = allocation_service.DEFAULT_THRESHOLD_PCT if raw is None else min(max(raw, 0.0), 100.0)
     with get_db() as db:
-        created = allocation_service.refresh_reminders(db, get_family_id(), threshold_pct=threshold)
+        created = reminder_service.refresh_reminders(db, get_family_id(), threshold_pct=threshold)
         return jsonify({'data': {'created': created}, 'message': 'ok'})
