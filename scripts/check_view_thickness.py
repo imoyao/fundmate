@@ -475,12 +475,6 @@ BASELINE: dict[str, dict[str, int]] = {
         "commits": 0,
         "max_func": 35,
     },
-    "backend/app/domains/strategy/views.py": {
-        "lines": 144,
-        "orm_queries": 5,
-        "commits": 0,
-        "max_func": 22,
-    },
     # 2026-10-18 重取（#2131，**新增端点**，非放宽）：给 summary 加 `GET /summary/cleared-cycles/`
     # （清仓周期统计，账本对齐 A' 卡）——从流水聚合「首买→末卖」周期与跨周期汇总，
     # 计算全在 `services/analytics/cleared_cycles.py`，视图侧只有「入参解析 + 调服务 + 信封」，
@@ -656,7 +650,8 @@ BASELINE: dict[str, dict[str, int]] = {
     },
 }
 
-# 冻结的 legacy 视图集（#1606 批次 1 下沉后、2026-09-19 冻结时存在的 22 个路径）。
+# 冻结的 legacy 视图集（#1606 批次 1 下沉后、2026-09-19 冻结时存在的 22 个路径；
+# 2026-12-01 `domains/strategy/views.py` 随 /asset/tags 下线删除）。
 # 这是「存量 / 新增」的分水岭：
 #   - 在集内的走上面 BASELINE 冻结（只减不增）；
 #   - 不在集内的（新增 / 改名后的文件）一律走 NEW_FILE_LIMITS，且**无视任何 BASELINE 条目**
@@ -680,7 +675,6 @@ LEGACY_VIEWS: frozenset[str] = frozenset(
         "backend/app/domains/reconciliation/views.py",
         "backend/app/domains/search/views.py",
         "backend/app/domains/securities/views.py",
-        "backend/app/domains/strategy/views.py",
         "backend/app/domains/summary/views.py",
         "backend/app/domains/temperature/views.py",
         "backend/app/domains/transactions/views.py",

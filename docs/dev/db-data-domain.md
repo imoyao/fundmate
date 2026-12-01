@@ -67,7 +67,7 @@
 | `positions` | 持仓（存 `symbol`/`fund_code` 字符串冗余键，**非** FK） | 增长慢 |
 | `transactions` | 交易（存 `symbol` 快照） | 增长慢 |
 | `watchlist`（含 watchlist_groups / item_group / tag_defs / item_tags / alerts / cleared_positions） | **用户自选关系**（非种子清单） | 按用户数×关注数增长，不受美股/港股扩展影响 |
-| `strategy`（strategy_tags / position_strategy_tags） | 策略标签 | 轻量 |
+| `strategy`（target_allocations） | 目标配比（2026-12-01 起本域只剩它；原策略标签两张表已随 `/asset/tags` 下线删除） | 每家庭每作用域每标的 1 行，轻量 |
 | `assets`（asset_value_events，D99/D100） | 单资产值变动事件：房贷/欠款余额与房产估值的 append-only 变动流水，含 `family_id`、与 `assets` 同域同库；只存 `delta`（分），锚点由 `amount − Σdelta` 派生 | 单资产年均数十行，每行约 100 字节，零外部请求 |
 | `summary`（asset_snapshots） | 资产快照：家庭 / 账户 / **组合**三级同表，靠 `ledger_id` / `portfolio_id` 是否为 NULL 区分（组合维度见 D135；唯一键 = `family_id` + `COALESCE(ledger_id,-1)` + `COALESCE(portfolio_id,-1)` + `snapshot_date`） | 中等；组合行只含持仓市值，历史从启用日起累积 |
 | `summary`（pnl_daily_snapshots，#1926） | 收益日历逐日物化快照（`family_id` × `ledger_id`(NULL=家庭级) × `date` 唯一） | 按家庭数 × (账户数+1) × 天数增长；无家庭读过日历即无行（读时回填），失效靠 `pnl_snapshot_store` 的口径版本 / `before_flush` 事件 / `full_sync` 全清 |
