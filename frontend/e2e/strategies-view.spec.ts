@@ -215,9 +215,7 @@ test.describe("持仓标签（#980 拆分）", () => {
     // 旧实现把「不是独立组合收益率」写在标题副标 + 橙色警示横幅两处。
     // 判据必须用旧代码里真实存在的结构/文案，否则 toHaveCount(0) 是恒真空断言：
     // `.bg-orange-50` 就是那条横幅的类，`此为纯分析功能` 就是副标的原句。
-    await expect(page.locator(".tags-page > .bg-orange-50")).toHaveCount(
-      0
-    );
+    await expect(page.locator(".tags-page > .bg-orange-50")).toHaveCount(0);
     await expect(
       page.getByText("此为纯分析功能", { exact: false })
     ).toHaveCount(0);
