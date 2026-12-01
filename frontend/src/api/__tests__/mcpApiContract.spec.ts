@@ -58,9 +58,22 @@ describe("POST body 用 data 包裹", () => {
     .join("\n");
 
   it("static 与 oauth/begin 两个写端点的 body 都写在 data key 下", () => {
-    // static 用 `{ data }` 简写（形参名即 data），oauth/begin 用 `{ data: { provider } }`
+    // static 用 `{ data }` 简写（形参名即 data），oauth/begin 多带浏览器绑定 cookie 的凭据开关
     expect(requestCalls).toMatch(/\{\s*data\s*\}/);
-    expect(requestCalls).toContain("{ data: { provider } }");
+    expect(requestCalls).toContain(
+      "{ data: { provider }, withCredentials: true }"
+    );
+  });
+
+  it("oauth/begin 必须带 withCredentials，否则跨源部署收不到绑定 cookie", () => {
+    const lines = source.split("\n");
+    const beginCall = lines.findIndex(line =>
+      line.includes('"/api/mcp/oauth/begin/"')
+    );
+    expect(beginCall).toBeGreaterThanOrEqual(0);
+    expect(lines.slice(beginCall, beginCall + 8).join("\n")).toContain(
+      "withCredentials: true"
+    );
   });
 
   it("不把 provider/api_key 直接作为 config 顶层属性", () => {

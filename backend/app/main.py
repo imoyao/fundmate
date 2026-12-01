@@ -121,10 +121,16 @@ def create_app() -> APIFlask:
     # ✅ 启用 CORS，允许前端跨域访问
     # 默认收紧为本地前端 dev 地址；生产环境通过 CORS_ORIGINS 环境变量指定（逗号分隔）
     allowed_origins = os.getenv('CORS_ORIGINS', 'http://localhost:8848')
+    # OAuth begin 下发浏览器绑定 cookie（HttpOnly）：跨源 app → api 必须允许凭据，
+    # 否则浏览器不会存下这枚 cookie，回调的浏览器绑定校验会一律失败。
     if allowed_origins == '*':
-        CORS(app, resources={r'/*': {'origins': '*'}})
+        CORS(app, resources={r'/*': {'origins': '*'}}, supports_credentials=True)
     else:
-        CORS(app, resources={r'/*': {'origins': allowed_origins.split(',')}})
+        CORS(
+            app,
+            resources={r'/*': {'origins': allowed_origins.split(',')}},
+            supports_credentials=True,
+        )
 
     # 注册蓝图
     app.register_blueprint(health_bp)
