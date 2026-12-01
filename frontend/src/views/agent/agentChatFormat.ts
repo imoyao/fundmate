@@ -7,7 +7,12 @@
  * vitest 直接钉住（见 `__tests__/agentChatFormat.spec.ts`）。
  */
 
-import type { AgentBlock, AgentTableColumnKind, AgentTurn } from "@/api/agent";
+import type {
+  AgentBlock,
+  AgentTableColumnKind,
+  AgentTextBlock,
+  AgentTurn
+} from "@/api/agent";
 import { formatAmount } from "@/utils/currency";
 
 /** 展示层消息（role 与三态 type 解耦：error type 与网络层错误都渲染成 error 气泡） */
@@ -51,11 +56,15 @@ export function turnToMessage(turn: AgentTurn): ChatMessage {
  * 服务端流式只推**文本类**小节（summary / text / risk）——行级表格块要等整篇
  * 落库后由权威 `turn` 事件带回（前端以权威块为准）。
  * 未知类型一律降级成 `text` 块：渲染层不认识就当普通段落，别丢内容。
+ *
+ * 返回类型是 `AgentTextBlock`（窄类型）而非 `AgentBlock`：本函数**永不**返回
+ * 表格块，用宽类型会让调用方拿到一个「可能有 `text` 也可能没有」的联合类型
+ * （TS 随即报 `text` 不存在）。
  */
 export function toStreamBlock(block: {
   type: string;
   text: string;
-}): AgentBlock {
+}): AgentTextBlock {
   // trim 与后端 parse_narrative_blocks 同口径（那里的文本块是 strip 过的）——
   // 不 trim 的话流式中间态的块会带着换行/缩进，与最终权威块长得不一样。
   const text = stripEmoji(block.text).trim();

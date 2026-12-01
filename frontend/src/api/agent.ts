@@ -22,14 +22,25 @@ export type AgentClarifyTurn = {
 export type AgentTableColumnKind = "plain" | "pnl";
 
 /**
+ * 文本类块（结论 / 明细 / 风险提示）。
+ *
+ * 单独抽出来是因为「只有文本、没有行级表格」的场合需要一个**带 `text` 字段**
+ * 的窄类型：`AgentBlock` 是联合类型，直接用它接收流式小节时 TS 会说
+ * `text` 不存在（表格变体没有该字段）——而流式小节**永远**是文本类
+ * （表格块要等整篇落库后由权威 `turn` 事件带回）。
+ */
+export type AgentTextBlock =
+  | { type: "summary"; text: string }
+  | { type: "text"; text: string }
+  | { type: "risk"; text: string };
+
+/**
  * 结构化叙事块（#1712）：后端 parse_narrative_blocks 把【结论】/【明细】/【风险提示】
  * 三小节解析为块，行级工具数据组装成表格块；blocks 缺失 / 为 null / 空数组时
  * 前端回退纯文本气泡（契约漂移降级，见后端 narrative_blocks.py 模块注释）。
  */
 export type AgentBlock =
-  | { type: "summary"; text: string }
-  | { type: "text"; text: string }
-  | { type: "risk"; text: string }
+  | AgentTextBlock
   | {
       type: "table";
       columns: Array<{
