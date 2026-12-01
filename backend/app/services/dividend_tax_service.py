@@ -225,7 +225,7 @@ def refresh_reminders(
 
     为什么做成显式 refresh 而不是「查通知列表时顺带生成」：写副作用不该藏在 GET 里
     ——GET 会被预取 / 重试，把写放在 GET 上迟早会生成意料之外的消息
-    （与 `strategy_engine/allocation.py` 的 `refresh_reminders` 同一取舍）。
+    （与 `strategy_engine/allocation_reminders.py` 的 `refresh_reminders` 同一取舍）。
     触发点有两处：对账台域 E 的读取（用户主动查账）、导入完成后（刚记完必然要看）。
 
     导入置于函数内：`notification_service` 与本模块同属 services 层，顶层互引会在

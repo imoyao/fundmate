@@ -14,6 +14,7 @@
 from datetime import date
 
 from app.services.strategy_engine import allocation as alloc
+from app.services.strategy_engine import allocation_reminders as reminders
 
 TODAY = date(2026, 10, 16)
 
@@ -121,7 +122,7 @@ def test_collect_reminders_wording_is_factual(db, make_position):
     _pos(make_position, '110020', '债基', 8.0, account='账户B')
     alloc.save_targets(db, 1, [{'symbol': '000300', 'target_weight': 40.0}])
 
-    candidates = alloc.collect_reminders(db, 1, today=TODAY)
+    candidates = reminders.collect_reminders(db, 1, today=TODAY)
     assert len(candidates) == 1
     item = candidates[0]
     assert item['level'] == 'P1'
@@ -138,10 +139,10 @@ def test_refresh_reminders_idempotent(db, make_position):
     _pos(make_position, '110020', '债基', 8.0, account='账户B')
     alloc.save_targets(db, 1, [{'symbol': '000300', 'target_weight': 40.0}])
 
-    assert alloc.refresh_reminders(db, 1, today=TODAY) == 1
-    assert alloc.refresh_reminders(db, 1, today=TODAY) == 0
+    assert reminders.refresh_reminders(db, 1, today=TODAY) == 1
+    assert reminders.refresh_reminders(db, 1, today=TODAY) == 0
     # 换一天则允许再提醒一次
-    assert alloc.refresh_reminders(db, 1, today=date(2026, 10, 17)) == 1
+    assert reminders.refresh_reminders(db, 1, today=date(2026, 10, 17)) == 1
 
 
 def test_no_positions_no_crash(db):
@@ -150,7 +151,7 @@ def test_no_positions_no_crash(db):
     assert result['items'] == []
     assert result['total_value_cents'] == 0
     assert result['breached_count'] == 0
-    assert alloc.refresh_reminders(db, 1, today=TODAY) == 0
+    assert reminders.refresh_reminders(db, 1, today=TODAY) == 0
 
 
 # ── 组合作用域（2026-11-30）────────────────────────────────────────────────────
@@ -269,8 +270,8 @@ def test_reminder_scope_is_part_of_dedup_key(db, make_position):
     alloc.save_targets(db, 1, [{'symbol': '000300', 'target_weight': 0.0}])
     alloc.save_targets(db, 1, [{'symbol': '000300', 'target_weight': 0.0}], portfolio_id=portfolio.id)
 
-    family = alloc.collect_reminders(db, 1, threshold_pct=5.0, today=TODAY)
-    scoped = alloc.collect_reminders(
+    family = reminders.collect_reminders(db, 1, threshold_pct=5.0, today=TODAY)
+    scoped = reminders.collect_reminders(
         db, 1, threshold_pct=5.0, today=TODAY, portfolio_id=portfolio.id, scope_name='养老组合'
     )
 

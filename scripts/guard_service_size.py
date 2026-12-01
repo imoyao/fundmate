@@ -272,6 +272,20 @@ NEW_FILE_LIMITS = {
 # 说明为什么回放不套申报规则）。全部是判断逻辑与说明的真实增量，三项复杂度里只有
 # trading.py max_func 随注释上升，max_cc 未变（仍是 10）；非放宽阈值：
 # `test_baseline_matches_current_metrics` 要求基线与实测逐项相等。
+# 2026-11-30 目标配比组合作用域按 `--report` 一收一放、新增三项，理由留痕：
+# - **收紧并拆分** `services/strategy_engine/allocation.py` 241→172 / max_cc 13→10
+#   （max_func 49 持平）。给目标配比加 `portfolio_id` 后主文件涨到 348 行、顶破基线
+#   +107，正解不是放宽而是按职责拆：`allocation_weights.py`（105/37/14）只做
+#   「持仓 → 市值 → 占比」的纯计算，`allocation_reminders.py`（151/46/7）只做提醒的
+#   措辞 / 去重 key / 落库；主文件只留目标读写与偏离编排。两块新文件均远低于
+#   NEW_FILE_LIMITS，登记只为让「只减不增」立刻生效。基线**向下收紧**，不是放宽阈值。
+# - **放宽** `core/database.py` 949→954 / max_func 179→181：`target_allocations` 新增
+#   `portfolio_id` 列，而 `create_all` 不替存量表加列、`_validate_schema` 缺列即拒绝启动，
+#   故 `init_db` 与 `init_db_split` **两处** user 域都得登记同一迁移（+1 import、
+#   每处 +2 行接线）。其中 `init_db_split` 那处**此前是漏的**：生产 user 域是 Postgres，
+#   双库路径先 `_validate_schema` 后迁移，漏登记就会「升级后起不来」。这是真实结构增长，
+#   不是放宽阈值。迁移本体不在已冻结的 `core/migrations.py`，而在新文件
+#   `core/migrations_strategy.py`（161/60/15，走 NEW_FILE_LIMITS 并登记基线）。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -603,7 +617,12 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/similar_fund_service.py": {'lines': 80, 'max_func': 37, 'max_cc': 6},
     "backend/app/services/stock_profile.py": {'lines': 200, 'max_func': 106, 'max_cc': 28},
     "backend/app/services/strategy_engine/__init__.py": {'lines': 15, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/strategy_engine/allocation.py": {'lines': 241, 'max_func': 49, 'max_cc': 13},
+    "backend/app/services/strategy_engine/allocation.py": {'lines': 172, 'max_func': 49, 'max_cc': 10},
+    # 2026-11-30 目标配比组合作用域把 allocation.py 拆成三块，两块新登记（走 NEW_FILE_LIMITS，
+    # 实测均远低于 {800, 120, 20}）：weights 只做「持仓 → 市值 → 占比」的纯计算，reminders
+    # 只做「措辞 / 去重 key / 落库」。拆分理由见文件头 2026-11-30 那段。
+    "backend/app/services/strategy_engine/allocation_weights.py": {'lines': 105, 'max_func': 37, 'max_cc': 14},
+    "backend/app/services/strategy_engine/allocation_reminders.py": {'lines': 151, 'max_func': 46, 'max_cc': 7},
     "backend/app/services/strategy_engine/behavior_profile.py": {'lines': 453, 'max_func': 103, 'max_cc': 36},
     "backend/app/services/strategy_engine/contracts.py": {'lines': 175, 'max_func': 12, 'max_cc': 5},
     "backend/app/services/strategy_engine/data_provider.py": {'lines': 360, 'max_func': 75, 'max_cc': 16},
@@ -734,8 +753,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2×(注释+调用) 共 6 行，其余是 format 折行），`init_db` 单函数因此长 4 行（175→179）。
     # 迁移本体在新文件 `core/migrations_mcp_ledger_sync.py`（走 NEW_FILE_LIMITS）——
     # 不能塞进 `migrations_mcp.py`，它冻结在 121 行。真实代码增长，不是放宽阈值。
-    "backend/app/core/database.py": {'lines': 949, 'max_func': 179, 'max_cc': 14},
+    "backend/app/core/database.py": {'lines': 954, 'max_func': 181, 'max_cc': 14},
     "backend/app/core/migrations_agent.py": {'lines': 89, 'max_func': 26, 'max_cc': 9},
+    # 2026-11-30 目标配比组合作用域：target_allocations 加 portfolio_id + 唯一键扩三列。
+    # 独立成模块（migrations.py 冻结在 3014）与 snapshots / ledgers 同范式；实测 {161, 60, 15}。
+    "backend/app/core/migrations_strategy.py": {'lines': 161, 'max_func': 60, 'max_cc': 15},
     # D135：asset_snapshots 组合维度（加列 + 重建唯一键）。独立成模块而不是塞进
     # migrations.py（后者 3000+ 行冻结），与 migrations_ledgers / migrations_agent 同范式。
     "backend/app/core/migrations_snapshots.py": {'lines': 87, 'max_func': 35, 'max_cc': 9},

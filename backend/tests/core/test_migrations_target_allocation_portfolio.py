@@ -19,7 +19,7 @@ import sqlite3
 import pytest
 from sqlalchemy import create_engine, inspect, text
 
-from app.core.migrations import migrate_target_allocation_portfolio_scope
+from app.core.migrations_strategy import migrate_target_allocation_portfolio_scope
 
 from .migrations_pg_fake import PgFake
 
@@ -67,9 +67,12 @@ def _insert(engine, *, symbol, weight, portfolio_id=0, family_id=1) -> None:
 
 def _table_ddl(engine) -> str:
     with engine.connect() as conn:
-        return conn.execute(
-            text("SELECT sql FROM sqlite_master WHERE type='table' AND name='target_allocations'")
-        ).scalar() or ''
+        return (
+            conn.execute(
+                text("SELECT sql FROM sqlite_master WHERE type='table' AND name='target_allocations'")
+            ).scalar()
+            or ''
+        )
 
 
 def test_加列且存量行取默认家庭档(old_db):
@@ -82,9 +85,7 @@ def test_加列且存量行取默认家庭档(old_db):
 
     with old_db.connect() as conn:
         rows = list(
-            conn.execute(
-                text('SELECT symbol, portfolio_id, target_weight FROM target_allocations ORDER BY symbol')
-            )
+            conn.execute(text('SELECT symbol, portfolio_id, target_weight FROM target_allocations ORDER BY symbol'))
         )
     # 存量行的 portfolio_id 一律 0；目标值一个字都不动
     assert [(r[0], r[1], float(r[2])) for r in rows] == [('000300', 0, 40.0), ('110020', 0, 30.0)]
