@@ -546,8 +546,6 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'watchlist_alerts': DOMAIN_USER,
     'watchlist_alert_settings': DOMAIN_USER,
     'cleared_positions': DOMAIN_USER,
-    'strategy_tags': DOMAIN_USER,
-    'position_strategy_tags': DOMAIN_USER,
     'dividend_targets': DOMAIN_USER,  # 家庭股息目标（#872）：用户私有配置，一家庭一条
     'family_financial_plans': DOMAIN_USER,  # 家庭财务规划（晴雨表 v2）：含 family_id，一家庭一条
     'notifications': DOMAIN_USER,  # 站内通知（#2236）：含 family_id，家庭级消息盒

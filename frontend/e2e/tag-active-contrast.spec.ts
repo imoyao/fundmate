@@ -80,7 +80,7 @@ test("激活标签的文字清晰可读（对比度 ≥ 4.5:1）", async ({
   ).toBeVisible({ timeout: 30_000 });
 
   // 多走几页，确保「当前页」换过（缺陷的表现就是空白跟着当前页跑）
-  for (const p of ["/analysis", "/asset/tags"]) {
+  for (const p of ["/analysis", "/asset/strategies"]) {
     await page.goto(`/#${p}`);
     await page.waitForTimeout(1200);
 

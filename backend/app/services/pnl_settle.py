@@ -12,7 +12,7 @@
 22:15 前 confirmed 仍是 T-1、估副行仍有信息量是**设计内行为**，不得改成按时刻判定提前隐藏。
 
 日期比较必须收口在本函数——各序列化路径（position_presenter / ledger_service /
-portfolio_service / strategy_service）一律调它，禁止手写 ``price_date == today_shanghai()``，
+portfolio_service）一律调它，禁止手写 ``price_date == today_shanghai()``，
 否则时区、datetime/date 混比这类口径漂移无法统一拦截。
 """
 

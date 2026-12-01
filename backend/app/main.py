@@ -58,7 +58,6 @@ from app.domains.securities.views import bp as securities_bp  # noqa: E402
 from app.domains.stocks.views import bp as stocks_bp  # noqa: E402
 from app.domains.strategy.allocation.views import allocation_bp  # noqa: E402
 from app.domains.strategy.engine.views import strategy_engine_bp  # noqa: E402
-from app.domains.strategy.views import strategy_bp  # noqa: E402
 from app.domains.summary.views import bp as summary_bp  # noqa: E402
 from app.domains.temperature.views import thermometer_bp  # noqa: E402
 from app.domains.transactions.views import bp as transactions_bp  # noqa: E402
@@ -157,7 +156,6 @@ def create_app() -> APIFlask:
     app.register_blueprint(utils_bp)
     app.register_blueprint(performance_bp)
     app.register_blueprint(portfolios_bp)
-    app.register_blueprint(strategy_bp)
     app.register_blueprint(allocation_bp)
     app.register_blueprint(strategy_engine_bp)
     app.register_blueprint(insight_bp)

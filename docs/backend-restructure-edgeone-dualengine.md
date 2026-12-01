@@ -99,7 +99,7 @@
 | `positions` 持仓（`ledger_id`→ledgers） | Supabase | 用户持仓 |
 | `transactions` 交易记录（`ledger_id`→ledgers） | Supabase | 用户交易流水 |
 | `watchlist` / `watchlist_groups` / `watchlist_item_group` / `watchlist_tag_defs` / `watchlist_item_tags` / `watchlist_alerts` / `cleared_positions` 自选/关注/分组/标签/提醒/清仓快照 | Supabase | 用户自选与笔记 |
-| `strategy_tags` / `position_strategy_tags` 策略标签（挂在 positions 上） | Supabase | 用户自定义标签 |
+| ~~`strategy_tags` / `position_strategy_tags` 策略标签（挂在 positions 上）~~ | Supabase | 已于 2026-12-01 随 `/asset/tags` 下线删除（准入四问前三问在真库答不出）；本行留作历史对照 |
 | **市场域（Turso / libSQL）** | | |
 | `securities` 证券主数据（股票/ETF/可转债/期货/加密） | Turso | 外部同步的参考主数据 |
 | `price_history` 证券历史行情（`security_id`→securities） | Turso | 行情时间序列，体量大、只读 |
@@ -108,7 +108,7 @@
 | `sync_logs` 元数据同步审计日志 | Turso | 市场同步任务产出，与市场流水线同生 |
 | `erniao_issues`（新增）二鸟说 | Turso | 参考数据，周更、累计 186 行，co-locate 进 market 库 |
 
-> **跨库外键天然为零（本方案可行性的关键）**：用户域所有外键（`positions.ledger_id`→`ledgers`、`transactions.ledger_id`→`ledgers`、`portfolios.portfolio_id`↔`ledgers`、`watchlist_*`→`watchlist`、`position_strategy_tags`→`positions`/`strategy_tags`）都落在用户域内；市场域外键（`price_history.security_id`→`securities`、`daily_worth.fund_code`→`funds`、`fund_managers`/`fee_ratios`→`funds`/`managers` 等）都落在市场域内。用户表只通过 `symbol` 字符串引用市场表（**无 FK 约束**），因此双库拆分无需拆解任何外键关系。
+> **跨库外键天然为零（本方案可行性的关键）**：用户域所有外键（`positions.ledger_id`→`ledgers`、`transactions.ledger_id`→`ledgers`、`portfolios.portfolio_id`↔`ledgers`、`watchlist_*`→`watchlist`）都落在用户域内；市场域外键（`price_history.security_id`→`securities`、`daily_worth.fund_code`→`funds`、`fund_managers`/`fee_ratios`→`funds`/`managers` 等）都落在市场域内。用户表只通过 `symbol` 字符串引用市场表（**无 FK 约束**），因此双库拆分无需拆解任何外键关系。
 
 **关于"并发必须用 Postgres"的澄清**：SQLite（含 Turso/libSQL）在 WAL 模式下单服务器可扛 ~10 万读/秒、数千写/秒，唯一硬限是"同时一个写者"。fundmate 是读多写少（98%+ 读）的个人应用，二鸟每周仅 1 次写。因此**并发不是上 Postgres 的理由**；Postgres 只在"serverless 无盘宿主"或"高并发写/多节点分布式"时才必需——本项目两者都不沾。双库是为了**按归属与体量分别用最合适的免费层**，而非为并发。
 

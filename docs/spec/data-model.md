@@ -209,25 +209,29 @@ price_history 历史行情、benchmark_indices 基准数据、user_preferences �
 
 **收益口径（D20 二期 A1，2026-10-29）**：组合 XIRR 的市值与现金流统一按持仓归属取（显式 `portfolio_id` 优先，未指派继承账户默认组合），**组合口径恒为持仓口径**：买入 = 投入，卖出/分红 = 回收，入金/出金（L1）不进组合现金流。D67 曾定的「有入金走账户口径 / 无入金降级」随「组合 = 账户集合」前提作废。取持仓算现金流时**不筛** `quantity > 0`——已清仓持仓的历史流水仍属本组合；市值端只统计 `quantity > 0`。详见 `decisions.md` D71。
 
-#### 5.11.3 策略标签（持仓风格分析）（已实现，定位微调 D20）
+#### 5.11.3 策略标签（持仓风格分析）（2026-12-01 下线）
 
-**设计定位**：纯展示层分析工具，用于按投资**风格**（如"成长""价值""大盘"）分类查看持仓——与组合的「目的」维度（稳健/进取/养老）正交：风格回答"持仓是什么类型"，组合回答"这笔钱为什么而投"。不参与 XIRR 计算。是否将风格标签并入组合体系 → 三期评估（D20）。
+**结论：整页与两张表已删除**，本节保留结论，防止后来者按旧稿重造一遍。
 
-**数据模型**：
+下线依据是 `data-strategy.md` 的准入四问在真实库上答不出前三问：
 
-- `strategy_tags` 表：`id / name（UNIQUE）/ created_at`
-- `position_strategy_tags` 关联表：`position_id (FK → positions.id, ON DELETE CASCADE) / strategy_tag_id (FK → strategy_tags.id, ON DELETE CASCADE)`，联合唯一约束
-- 与自选标签物理隔离，互不干扰
+| 问 | 实测答案 |
+|---|---|
+| 谁在用 | 真库 8 条绑定里 7 条 `position_id`（3~9）指向已删持仓，有效覆盖 **1/258** |
+| 什么场景 | `PositionStrategyTag` 只被 `build_strategy_overview` 读、只被标签接口写，二者都只服务 `/asset/tags` 这一页；打标签的唯一入口也在这页 ⇒ **闭环孤岛** |
+| 缺了会怎样 | 零影响：L1 持仓 / L2 收益都不在这里，「分组看持仓」由投资组合承接（可加总、能算 XIRR） |
+| 成本 | 1506 行代码 + 2 表 + 8 接口，换 1 条有效绑定 |
 
-**API 端点**：
+更根本的原因：标签是**多对多**，各组不可加总、不参与收益率——而用户唯一会问的问题
+「哪类钱在赚钱」被这个结构本身排除，页面只剩「换一种切法看同一批行」。
 
-- `GET/POST /api/strategy/` — 标签列表、创建
-- `DELETE /api/strategy/{id}/` — 删除标签（级联解绑）
-- `POST/DELETE /api/strategy/{tag_id}/positions/{position_id}/` — 绑定/解绑
-- `GET /api/strategy/relations/` — 获取全部持仓-标签关联映射
-- `GET /api/strategy/overview/` — 策略视图全局数据（持仓、资产、标签、关联一次返回）
+删除内容：`strategy_tags` / `position_strategy_tags` 两表（迁移
+`migrate_drop_strategy_tag_tables`，先清孤儿再 DROP，幂等）、`domains/strategy/views.py`、
+`services/strategy_service.py`、`/asset/tags` 页与全部标签接口。
+`/api/strategy/` 前缀下的**目标配比（allocation）与策略引擎（engine）保留**，它们是独立子包。
 
-**消费场景**：策略视图页 `/asset/strategies`，按标签分组展示持仓，含汇总卡片和分组内分页。负债已在后端自动过滤。
+> 若要重做「按自定义维度分组看持仓」，先答三问，并把维度接到**可加总**的聚合上
+> （标签内持仓单独算 TWR / 按市值权重分摊重复归属），否则仍是清单而非分析。
 
 ### 5.12 账户类型与资产归属规范（v4.3.1 基线；账本模型以权威文档为准）
 

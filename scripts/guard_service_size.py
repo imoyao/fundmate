@@ -631,7 +631,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/strategy_engine/registry.py": {'lines': 56, 'max_func': 6, 'max_cc': 3},
     "backend/app/services/strategy_engine/strategies/__init__.py": {'lines': 13, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/strategy_engine/strategies/trend.py": {'lines': 107, 'max_func': 61, 'max_cc': 9},
-    "backend/app/services/strategy_service.py": {'lines': 123, 'max_func': 100, 'max_cc': 12},
+    # 2026-12-01：原 strategy_service.py（build_strategy_overview，123 行）随
+    # /asset/tags 下线删除——唯一消费方只有那一页，条目一并从基线移除。
     # 2026-11-10 D94 桑基图收敛：get_sankey_data 及其 helper 下沉到 services/sankey_service.py
     # （新文件走 NEW_FILE_LIMITS，实测 {286, 56, 13}）；本文件顺带删除随函数一并消失的
     # 桑基节点常量（K_TOTAL/K_NET/K_LIABILITY 等），并加体量闸门约束注释，只减不增回写：1628→1417 / 221→107 / 53→17。
@@ -784,7 +785,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # #3315（1079→1080）：mcp_account_links 登记到 user 域（绑定表，含 user_id）。
     # 2026-11-29 MCP 应用市场：1081→1083（+2：`ruff format` 把三张 MCP 表的单行登记
     # 展开为三行；纯格式，max_func/max_cc 不变，无业务逻辑增长）。
-    "backend/app/core/db_factory.py": {'lines': 1083, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-01：1083→1081（-2：strategy_tags / position_strategy_tags 两行域登记
+    # 随表删除；同样是纯登记缩减，无逻辑变化）。
+    "backend/app/core/db_factory.py": {'lines': 1081, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

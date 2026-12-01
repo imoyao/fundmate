@@ -57,18 +57,13 @@ title: 核心 API 端点清单（api）
 |PATCH|/api/ledgers/{id}/|更新账户时已支持设置 `portfolio_id`、`linked_cash_ledger_id`、`fee_config`|
 |**GET**|**/api/ledgers/overview/**|**账户资金全景（按类型分组市值、负债、净资产、已删除账户）**|
 |**POST**|**/api/ledgers/{id}/migrations/**|**批量迁移持仓到同类型目标账户**|
-|**GET/POST**|**/api/strategy/**|**策略标签列表、创建**|
-|**DELETE**|**/api/strategy/{id}/**|**删除策略标签（级联解绑）**|
-|**POST/DELETE**|**/api/strategy/{tag_id}/positions/{position_id}/**|**持仓绑定/解绑策略标签**|
-|**GET**|**/api/strategy/relations/**|**获取全部持仓-标签关联映射**|
-|**GET**|**/api/strategy/overview/**|**策略视图全局数据（持仓、资产、标签、关联，一次返回）**|
 |**GET**|**/api/temperature/overview**|**获取温度概览（含综合温度、单值指标、复合指标、多维列表数据如乖离率）** ✅ 已实现|
 
 > 注：`/api/portfolios/{id}/summary/` 组合概览端点计划在 P2 实现，当前不提供。
 
 <!-- AUTO-ENDPOINTS:START（由 scripts/check_api_conventions.py --write 生成，勿手改） -->
 
-全量端点清单（共 **284** 条）：由 `scripts/check_api_conventions.py --write` 从
+全量端点清单（共 **277** 条）：由 `scripts/check_api_conventions.py --write` 从
 `backend/app/domains/**/views.py` 的 `@<bp>.<method>(...)` 装饰器静态生成，**禁止手改**——
 改路由后重跑该命令即可；CI 守卫会校验本段与实现逐条一致（不一致即红灯）。
 
@@ -276,11 +271,6 @@ title: 核心 API 端点清单（api）
 | GET | `/api/securities/<symbol>/price-range/` | `get_price_range` |
 | GET | `/api/securities/search/` | `search_securities` |
 | GET | `/api/stocks/valuation/` | `get_stock_valuation` |
-| GET | `/api/strategy/` | `list_tags` |
-| POST | `/api/strategy/` | `create_tag` |
-| DELETE | `/api/strategy/<int:tag_id>/` | `delete_tag` |
-| DELETE | `/api/strategy/<int:tag_id>/positions/<int:position_id>/` | `unbind_position_tag` |
-| POST | `/api/strategy/<int:tag_id>/positions/<int:position_id>/` | `bind_position_tag` |
 | DELETE | `/api/strategy/allocation/` | `delete_allocation` |
 | GET | `/api/strategy/allocation/` | `get_allocation` |
 | PUT | `/api/strategy/allocation/` | `put_allocation` |
@@ -288,8 +278,6 @@ title: 核心 API 端点清单（api）
 | GET | `/api/strategy/engine/diagnosis/` | `get_holdings_diagnosis` |
 | POST | `/api/strategy/engine/reminders/refresh/` | `refresh_reminders` |
 | GET | `/api/strategy/engine/strategies/` | `list_engine_strategies` |
-| GET | `/api/strategy/overview/` | `get_strategy_overview` |
-| GET | `/api/strategy/relations/` | `get_all_position_tags` |
 | GET | `/api/summary/` | `summary` |
 | GET | `/api/summary/benchmark-excess/` | `benchmark_excess` |
 | GET | `/api/summary/benchmarks/` | `benchmarks` |
