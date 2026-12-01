@@ -322,6 +322,23 @@ NEW_FILE_LIMITS = {
 #   `narrative_prompt.py`，与解析侧 `narrative_blocks.py` 互为表里。
 #   max_func / max_cc 不变是刻意的：门面把「四处各写一行 thinking=」收成一处，
 #   编排层没有多出任何分支（档位判定全在新模块里）。
+# 2026-12-01 D144（块级 SSE）按 `--report` **收紧**两条，理由留痕：
+# - agent_loop.py 803→795 / max_func 319→303 / max_cc 42→38：编排层新增「叙事块
+#   回调」接线（`run_agent` 收 on_block → 透传给叙事层），并把「决策轮 system
+#   prompt 拼装 / 叙事轮模型调用 / 失败处置」三段**整体下沉**到新文件
+#   `ai_recognizer/plan_executor.py` 之外的 `narrative_runner.py`（183/50/5）、
+#   `ai_recognizer/llm_retry.py`（168/58/10）、`ai_recognizer/llm_stream.py`
+#   （189/86/16）三个新模块（均走 NEW_FILE_LIMITS）。编排层只留「什么时候叙事、
+#   结果怎么落库」，三项指标同时**下降**——基线向下收紧，不是放宽阈值。
+# - llm.py 240→215 / max_func 120→87 / max_cc 16→7：`call_llm` 的失败处置（分类 /
+#   退避 / 重试循环）整段下沉到 `llm_retry.py`，「流式分支」下沉到 `llm_stream.py`，
+#   本体只留「打一次请求 + 组 payload + 记 token」。此前 llm.py 的 max_func 已到
+#   NEW_FILE_LIMITS 上限 120（当时注释里写明「再加东西只能往新模块加」），本次
+#   正是按那条提示下的沉。三项指标同时下降，基线向下收紧。
+#   ⚠️ 新增的 5 个服务文件（chat_stream / llm_retry / llm_stream / narrative_runner /
+#   narrative_stream）**不进 BASELINE**：非 legacy 文件一律走 NEW_FILE_LIMITS
+#   （守卫本体对非 legacy 忽略基线条目，见 scripts/tests/test_guard_service_size.py
+#   的说明），登记进基线反而能被当成「冻结额度」绕过新增上限。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -352,12 +369,12 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/advisor_position.py": {'lines': 90, 'max_func': 45, 'max_cc': 7},
     "backend/app/services/advisor_profile.py": {'lines': 180, 'max_func': 59, 'max_cc': 6},
     "backend/app/services/ai_recognizer/__init__.py": {'lines': 34, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 803, 'max_func': 319, 'max_cc': 42},
+    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 795, 'max_func': 303, 'max_cc': 38},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
     "backend/app/services/ai_recognizer/cancellation.py": {'lines': 166, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 161, 'max_func': 91, 'max_cc': 20},
     "backend/app/services/ai_recognizer/guards.py": {'lines': 194, 'max_func': 21, 'max_cc': 6},
-    "backend/app/services/ai_recognizer/llm.py": {'lines': 240, 'max_func': 120, 'max_cc': 16},
+    "backend/app/services/ai_recognizer/llm.py": {'lines': 215, 'max_func': 87, 'max_cc': 7},
     "backend/app/services/ai_recognizer/mcp_adapter.py": {'lines': 54, 'max_func': 20, 'max_cc': 4},
     "backend/app/services/ai_recognizer/mcp_server.py": {'lines': 82, 'max_func': 9, 'max_cc': 3},
     "backend/app/services/ai_recognizer/narrative_blocks.py": {'lines': 180, 'max_func': 60, 'max_cc': 24},

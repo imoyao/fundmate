@@ -93,7 +93,10 @@
               :message="m"
             />
 
-            <AgentMessageItem v-if="pending" pending />
+            <!-- 「分析中」气泡只在**还没拿到任何内容**时显示（D144）：
+                 块级流式下结论块先到，此时再挂一个「分析中」会让用户以为
+                 已给出的那段是中间态而不是答案。 -->
+            <AgentMessageItem v-if="pending && !streaming" pending />
 
             <!-- 滚动锚点：新内容进来后滚到这里（浏览器自己找滚动祖先） -->
             <div ref="bottomRef" class="chat-bottom" aria-hidden="true" />
@@ -168,6 +171,7 @@ const {
   sendDisabled,
   statusText,
   thinkingMode,
+  streaming,
   send,
   stopPending,
   switchSession,

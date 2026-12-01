@@ -24,8 +24,19 @@ from dotenv import load_dotenv
 from loguru import logger
 
 from app.core.exceptions import ErrorCode, SBException
-from app.services.ai_recognizer import retry_policy
+from app.services.ai_recognizer import llm_retry, retry_policy
 from app.services.ai_recognizer.guards import _record_tokens
+
+# LLMAborted 是**兼容导出**（定义已下沉到 llm_retry）：agent_loop 的 `except llm.LLMAborted`
+# 与既有测试都从本模块取它，搬家会让这些引用点散落到两个模块里。
+from app.services.ai_recognizer.llm_retry import LLMAborted, RetryExhausted, run_with_retry  # noqa: F401
+
+# 失败处置（分类 / 退避 / 重试循环）已下沉到 llm_retry（2026-12-01 D144）：
+# call_llm 的最长函数已到 services 体量基线的 max_func 上限（120 行），
+# 而「失败之后怎么办」是横切职责——流式与非流式两条路径共用同一套判定。
+# 下面两个别名保留给既有引用方（retry_policy 文档 / llm_stream / 探针脚本）。
+_classify_failure = llm_retry.classify_failure  # noqa: F401
+_sleep_unless_aborted = llm_retry.sleep_unless_aborted  # noqa: F401
 
 load_dotenv()  # 独立脚本直接 import 时也能读到 .env（main.py 已 load 则幂等）
 
@@ -55,69 +66,6 @@ ARK_TIMEOUT = int(os.getenv('ARK_TIMEOUT', '60'))
 ARK_RETRIES = int(os.getenv('ARK_RETRIES', '1'))
 
 
-def _classify_failure(err: Exception) -> Tuple[bool, str]:
-    """把失败分为「可重试」与「立即终止」，返回 (是否可重试, 原因标签)。
-
-    - 429 分两类（判定见 `retry_policy.retry_decision`）：额度/模型限额 → 立即终止，
-      限流与未知类 → 可重试；
-    - 5xx / 超时 / 连接失败 / 响应体异常 → 可重试（瞬态，等一等可能变好）；
-    - 其余 4xx → 立即终止（客户端错误，重试不可能让坏请求变好）。
-
-    顺序敏感：HTTPError 也是 RequestException，requests 的 JSONDecodeError 也是
-    ValueError，先特后泛才能贴对标签（否则坏 JSON 会被误标成 network）。
-    """
-    if isinstance(err, requests.HTTPError):
-        status = getattr(err.response, 'status_code', None)
-        if status is None:
-            return True, 'http-unknown'  # 理论上 raise_for_status 必带 response，兜底按瞬态处理
-        if status == 429:
-            return retry_policy.retry_decision(err.response)
-        if status >= 500:
-            return True, f'http={status}'
-        return False, f'http={status}'  # 其余 4xx/3xx：立即终止
-    if isinstance(err, (requests.Timeout, requests.ConnectionError)):
-        return True, 'network'
-    if isinstance(err, (ValueError, KeyError, IndexError, TypeError)):
-        return True, 'bad-body'  # 坏 JSON / choices 缺失等响应体异常
-    if isinstance(err, requests.RequestException):
-        return True, 'network'
-    return False, 'unexpected'
-
-
-class LLMAborted(Exception):
-    """调用被协作式取消中断——**不是失败，也不该报 503**。
-
-    由 call_llm 的 should_abort 谓词触发：发起请求前、以及可重试失败后的
-    退避等待中各查一次取消信号，命中即抛本异常并立刻返回。把用户的「停止」
-    翻译成一次服务端故障（用户会看到「AI 服务暂时繁忙」）是错的，取消是用户的
-    主动动作，账本侧记一笔 cancelled 即可（见 agent_loop 的检查点）。
-    """
-
-
-def _sleep_unless_aborted(delay: float, should_abort: Optional[Callable[[], bool]]) -> None:
-    """退避等待，但每 0.1s 查一次取消信号——命中即抛 LLMAborted（不再等满）。
-
-    为什么等待必须可中断：一次可重试失败后的退避是指数退避（1.5 / 3 / 6…秒），
-    用户在这段时间点「停止」，若照睡满再发一次请求，等于取消完全没生效——而且
-    那一次重试是要真金白银的（一次决策调用可能几千 token）。
-
-    **没传取消谓词时逐字保持旧行为**（一次 `time.sleep(delay)`）：既有单测
-    （test_llm_backoff）钉的正是「退避序列 [1.5, 3.0]」这个形态，碎睡会打碎它；
-    切片只服务于「传了谓词、需要在等待中随时叫醒」的路径。
-    """
-    if should_abort is None:
-        time.sleep(delay)
-        return
-    deadline = time.monotonic() + max(0.0, delay)
-    while True:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return
-        if should_abort():
-            raise LLMAborted('退避等待中收到取消信号')
-        time.sleep(min(0.1, remaining))
-
-
 def call_llm(
     content: List[dict],
     system_prompt: str,
@@ -128,6 +76,7 @@ def call_llm(
     model: Optional[str] = None,
     thinking: Optional[str] = os.getenv('ARK_AGENT_THINKING'),
     should_abort: Optional[Callable[[], bool]] = None,
+    on_delta: Optional[Callable[[str], None]] = None,
 ) -> str:
     """调用火山方舟 OpenAI 兼容端点，返回 choices[0].message.content。
 
@@ -148,11 +97,16 @@ def call_llm(
             **退避等待中**检查；命中即抛 LLMAborted（不重试、不报 503）。
             已发出的那一次请求仍不可中断——单次 HTTP 调用发出即占用上游连接，
             能停的是「要不要再发下一次」（见 cancellation 模块的边界说明）。
+        on_delta: 可选增量回调（**传了就走流式**）。命中时改用上游 ``stream=true``，
+            收到一段正文就调一次回调；**返回契约不变**（仍返回完整正文），故调用方
+            不必为流式改上层逻辑。协议形状与两个坑见 ``llm_stream`` 模块注释
+            （流式必须显式要 usage；**吐过字后不重试**，否则用户会看到重复内容）。
 
     兜底设计（用户反馈 503 直报问题）：
     - 超时放宽到 ARK_TIMEOUT（默认 60s，图片/长文本识别慢，30s 易 ReadTimeout）；
-    - 可重试失败按 _classify_failure 分类退避重试 ARK_RETRIES 次（Retry-After 见 retry_policy）；
-    - 其余 4xx 与 429 里的**额度/模型限额**立即终止（重试无解），只有限流才退避；
+    - 可重试失败按 llm_retry.classify_failure 分类退避重试 ARK_RETRIES 次
+      （Retry-After 见 retry_policy）；其余 4xx 与 429 里的**额度/模型限额**立即终止
+      （重试无解），只有限流才退避；
     - 重试耗尽 / 立即终止都抛 503 由 views 返还配额，但话术分开：额度类说「额度已用尽」，
       瞬态类才说「请稍后重试」；成功打一行 [llm.call] ok，失败打 retry / fail-fast / fail 行。
     """
@@ -177,64 +131,85 @@ def call_llm(
     if thinking in ('enabled', 'disabled'):
         payload['thinking'] = {'type': thinking}
 
-    attempts = ARK_RETRIES + 1
-    last_err: Optional[Exception] = None
-    made = 0  # 实际发出的请求数（fail-fast 时可能 < attempts，日志别报虚数）
-    fail_reason = ''  # 最近一次失败的原因标签：决定收尾话术（额度类不能说「稍后重试」）
-    for attempt in range(attempts):
-        # 取消检查点①：发起请求前——用户已点停止就别再花钱（这是最贵的一处）
-        if should_abort is not None and should_abort():
-            raise LLMAborted('发起请求前收到取消信号')
-        resp: Optional[requests.Response] = None
-        made = attempt + 1
-        started = time.monotonic()
-        try:
-            resp = requests.post(
-                ARK_ENDPOINT,
-                headers={'Authorization': f'Bearer {ARK_API_KEY}', 'Content-Type': 'application/json'},
-                json=payload,
-                timeout=timeout,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            # 费用护栏：累计本次调用 token 消耗（图片输入按 token 计费，见 issue #823）
-            usage = data.get('usage') or {}
-            tokens = int(usage.get('total_tokens') or 0)
-            _record_tokens(tokens)
-            if usage_sink is not None:
-                usage_sink['tokens'] = usage_sink.get('tokens', 0) + tokens
-            text = data['choices'][0]['message']['content']
-            logger.info(
-                '[llm.call] ok attempt={} model={} tokens={} elapsed={:.2f}s',
-                attempt + 1,
-                used_model,
-                tokens,
-                time.monotonic() - started,
-            )
-            return text
-        except LLMAborted:
-            raise  # 取消不是失败：不分类、不重试、不落 503
-        except Exception as e:  # noqa: BLE001  收全再分类：分类表见 _classify_failure
-            last_err = e
-            retryable, fail_reason = _classify_failure(e)
-            if not retryable:
-                logger.error('[llm.call] fail-fast attempt={} reason={} err={}', attempt + 1, fail_reason, e)
-                break
-            if attempt < ARK_RETRIES:
-                delay = retry_policy.backoff_seconds(attempt, resp)
-                logger.warning(
-                    '[llm.call] retry attempt={}/{} reason={} backoff={:.2f}s err={}',
-                    attempt + 1,
-                    ARK_RETRIES,
-                    fail_reason,
-                    delay,
-                    e,
-                )
-                # 取消检查点②：退避等待中——睡满再发一次，等于取消没生效
-                _sleep_unless_aborted(delay, should_abort)
-    logger.error('[llm.call] fail attempts={} last_err={}', made, last_err)
-    raise SBException(
-        code=ErrorCode.OCR_SERVICE_UNAVAILABLE.code,
-        message=retry_policy.failure_message(fail_reason),  # 额度类换话术，错误码不变
-        status_code=ErrorCode.OCR_SERVICE_UNAVAILABLE.http_status,
+    # 流式分支：传了增量回调就走上游 stream=true（协议与坑见 llm_stream 模块注释）。
+    # 放在 payload 构造之后——流式与非流式**共用同一份 payload**（thinking 等字段
+    # 只在这里设一次，两条路径不会漂移）。
+    if on_delta is not None:
+        from app.services.ai_recognizer import llm_stream  # 局部导入：避免与本模块循环引用
+
+        return llm_stream.stream_text(
+            payload,
+            timeout=timeout,
+            model=used_model,
+            on_delta=on_delta,
+            should_abort=should_abort,
+            usage_sink=usage_sink,
+        )
+
+    return _post_with_retry(
+        payload,
+        timeout=timeout,
+        model=used_model,
+        usage_sink=usage_sink,
+        should_abort=should_abort,
     )
+
+
+def _post_with_retry(
+    payload: dict,
+    *,
+    timeout: int,
+    model: str,
+    usage_sink: Optional[dict],
+    should_abort: Optional[Callable[[], bool]],
+) -> str:
+    """发一次请求并按分类退避重试（失败处置在 llm_retry，本函数只管「打一次」）。
+
+    分成两层的原因（2026-12-01 D144）：call_llm 的最长函数已达 services 体量
+    基线的 max_func 上限（120 行），再往里塞重试逻辑必然顶破基线；把「打一次」
+    与「失败之后怎么办」分开后，两条路径（非流式 / 流式）共用同一套分类与退避，
+    不会各写一份而漂移。
+
+    费用护栏：成功响应里的 usage 立刻记账（图片输入按 token 计费，见 issue #823）；
+    失败路径无 usage，不记账。
+    """
+    state = {'attempt': 0}
+
+    def _attempt(_index: int) -> Tuple[str, Optional[requests.Response]]:
+        state['attempt'] += 1
+        started = time.monotonic()
+        resp = requests.post(
+            ARK_ENDPOINT,
+            headers={'Authorization': f'Bearer {ARK_API_KEY}', 'Content-Type': 'application/json'},
+            json=payload,
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        usage = data.get('usage') or {}
+        tokens = int(usage.get('total_tokens') or 0)
+        _record_tokens(tokens)
+        if usage_sink is not None:
+            usage_sink['tokens'] = usage_sink.get('tokens', 0) + tokens
+        text = data['choices'][0]['message']['content']
+        logger.info(
+            '[llm.call] ok attempt={} model={} tokens={} elapsed={:.2f}s',
+            state['attempt'],
+            model,
+            tokens,
+            time.monotonic() - started,
+        )
+        return text, resp
+
+    try:
+        return run_with_retry(
+            _attempt,
+            retries=ARK_RETRIES,
+            should_abort=should_abort,
+        )
+    except RetryExhausted as e:
+        raise SBException(
+            code=ErrorCode.OCR_SERVICE_UNAVAILABLE.code,
+            message=retry_policy.failure_message(e.reason),  # 额度类换话术，错误码不变
+            status_code=ErrorCode.OCR_SERVICE_UNAVAILABLE.http_status,
+        ) from e.last_err

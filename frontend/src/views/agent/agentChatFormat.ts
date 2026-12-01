@@ -7,7 +7,12 @@
  * vitest 直接钉住（见 `__tests__/agentChatFormat.spec.ts`）。
  */
 
-import type { AgentBlock, AgentTableColumnKind } from "@/api/agent";
+import type {
+  AgentBlock,
+  AgentTableColumnKind,
+  AgentTextBlock,
+  AgentTurn
+} from "@/api/agent";
 import { formatAmount } from "@/utils/currency";
 
 /** 展示层消息（role 与三态 type 解耦：error type 与网络层错误都渲染成 error 气泡） */
@@ -17,6 +22,56 @@ export type ChatMessage = {
   data?: Record<string, unknown>;
   blocks?: AgentBlock[];
 };
+
+/**
+ * 服务端一轮信封 → 展示层消息（纯函数）。
+ *
+ * 为什么独立成函数：非流式（`POST /api/agent/chat/`）与流式
+ * （`POST /api/agent/chat/stream/` 的 `turn` 事件）拿到的是**同一个信封**，
+ * 渲染口径必须一致——否则「同一轮回答在两条路径下长得不一样」。
+ * 故两条路径共用本函数，不各写一遍。
+ */
+export function turnToMessage(turn: AgentTurn): ChatMessage {
+  if (turn.type === "error") {
+    return { role: "error", content: stripEmoji(turn.content) };
+  }
+  if (turn.type === "result") {
+    return {
+      role: "assistant",
+      content: stripEmoji(turn.content),
+      data: isScalarRecord(turn.data) ? turn.data : undefined,
+      blocks:
+        Array.isArray(turn.blocks) && turn.blocks.length
+          ? sanitizeBlocks(turn.blocks)
+          : undefined
+    };
+  }
+  // clarify / cancelled：纯文本
+  return { role: "assistant", content: stripEmoji(turn.content) };
+}
+
+/**
+ * 流式小节 → 展示层块（D144）。
+ *
+ * 服务端流式只推**文本类**小节（summary / text / risk）——行级表格块要等整篇
+ * 落库后由权威 `turn` 事件带回（前端以权威块为准）。
+ * 未知类型一律降级成 `text` 块：渲染层不认识就当普通段落，别丢内容。
+ *
+ * 返回类型是 `AgentTextBlock`（窄类型）而非 `AgentBlock`：本函数**永不**返回
+ * 表格块，用宽类型会让调用方拿到一个「可能有 `text` 也可能没有」的联合类型
+ * （TS 随即报 `text` 不存在）。
+ */
+export function toStreamBlock(block: {
+  type: string;
+  text: string;
+}): AgentTextBlock {
+  // trim 与后端 parse_narrative_blocks 同口径（那里的文本块是 strip 过的）——
+  // 不 trim 的话流式中间态的块会带着换行/缩进，与最终权威块长得不一样。
+  const text = stripEmoji(block.text).trim();
+  if (block.type === "summary") return { type: "summary", text };
+  if (block.type === "risk") return { type: "risk", text };
+  return { type: "text", text };
+}
 
 /**
  * 全站禁 Emoji 是硬约定但没有 lint 兜底，模型输出在这里剔除（AGENTS.md 前端约束）。
@@ -90,10 +145,22 @@ export function cellClass(
 /**
  * 超时判定（与 describeError 同源，单独导出给「超时也要取消后端」用）：
  * 前端不再等待 ≠ 后端该继续算——超时分支必须补一次取消，否则整轮还在服务端跑。
+ *
+ * 两条路径的超时信号不同，**都要认**：
+ * - axios：`code === "ECONNABORTED"` 或文案含 timeout；
+ * - fetch 流式：自己抛的 `AgentStreamError(408)`——靠 `response.status` 判定
+ *   （它的 message 是中文「请求超时…」，不含 timeout 字样）。
  */
 export function isTimeout(e: unknown): boolean {
-  const err = e as { code?: string; message?: string };
-  return err?.code === "ECONNABORTED" || /timeout/i.test(err?.message ?? "");
+  const err = e as {
+    code?: string;
+    message?: string;
+    response?: { status?: number };
+  };
+  if (err?.code === "ECONNABORTED" || /timeout/i.test(err?.message ?? "")) {
+    return true;
+  }
+  return err?.response?.status === 408;
 }
 
 /**
@@ -117,8 +184,17 @@ export function describeError(e: unknown): string {
   return backendMsg || "请求失败，请稍后重试。";
 }
 
-/** 用户主动停止（abort 触发）——与超时 / 失败分流：停止不弹错误气泡（验收 1） */
+/** 用户主动停止（abort 触发）——与超时 / 失败分流：停止不弹错误气泡（验收 1）
+ *
+ * 两条传输路径的取消信号不同，**都要认**：
+ * - axios（非流式）：`code === "ERR_CANCELED"` 或文案含 cancel；
+ * - fetch + ReadableStream（流式）：浏览器抛 `DOMException`，`name === "AbortError"`
+ *   （文案是「The operation was aborted.」，不含 cancel）——漏认它会让「点停止」
+ *   变成一个错误气泡，正是 #1714 验收 1 明令禁止的。
+ */
 export function isCancelled(e: unknown): boolean {
-  const err = e as { code?: string; message?: string };
-  return err?.code === "ERR_CANCELED" || /cancel/i.test(err?.message ?? "");
+  const err = e as { code?: string; message?: string; name?: string };
+  if (err?.code === "ERR_CANCELED" || /cancel/i.test(err?.message ?? ""))
+    return true;
+  return err?.name === "AbortError";
 }
