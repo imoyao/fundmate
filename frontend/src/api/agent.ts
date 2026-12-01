@@ -112,11 +112,9 @@ export function agentCancel(payload: {
   session_id?: string;
   turn_id?: string;
 }) {
-  return http.request<AgentCancelResponse>(
-    "post",
-    "/api/agent/chat/cancel/",
-    { data: payload }
-  );
+  return http.request<AgentCancelResponse>("post", "/api/agent/chat/cancel/", {
+    data: payload
+  });
 }
 
 // —— 历史会话（#1719 历史栏读路径）——

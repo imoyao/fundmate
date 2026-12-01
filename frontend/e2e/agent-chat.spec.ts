@@ -210,13 +210,17 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
     const chatBodies: Array<Record<string, unknown>> = [];
     await page.route(/\/api\/agent\/chat\/?$/, async route => {
       calls += 1;
-      chatBodies.push(route.request().postDataJSON() as Record<string, unknown>);
+      chatBodies.push(
+        route.request().postDataJSON() as Record<string, unknown>
+      );
       if (calls === 1) return;
       await route.fulfill({ json: clarifyTurn });
     });
     const cancelBodies: Array<Record<string, unknown>> = [];
     await page.route(/\/api\/agent\/chat\/cancel\/?$/, async route => {
-      cancelBodies.push(route.request().postDataJSON() as Record<string, unknown>);
+      cancelBodies.push(
+        route.request().postDataJSON() as Record<string, unknown>
+      );
       await route.fulfill({
         json: { data: { session_id: null, turn_id: "x" }, message: "ok" }
       });
