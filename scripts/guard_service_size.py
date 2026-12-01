@@ -286,6 +286,15 @@ NEW_FILE_LIMITS = {
 #   双库路径先 `_validate_schema` 后迁移，漏登记就会「升级后起不来」。这是真实结构增长，
 #   不是放宽阈值。迁移本体不在已冻结的 `core/migrations.py`，而在新文件
 #   `core/migrations_strategy.py`（161/60/15，走 NEW_FILE_LIMITS 并登记基线）。
+# 2026-12-01 D142（对话取消补三处漏点）按 `--report` 回写两条，理由留痕：
+# - agent_loop.py 726→762 / max_func 294→**289**（向下收紧）/ max_cc 38→39：新增
+#   「按本轮 turn_id 寻址」的取消谓词与检查点③（叙事返回后、persist 之前）。
+#   顺手把「还原快照 + 拼 cancelled 信封」提到模块级 `_restore_and_cancel`、
+#   把「取消谓词」收成 `_never_cancelled` 缺省值，最长函数因此**降了 5 行**；
+#   max_cc 的 +1 就是检查点③那一个 `if`，不是分支膨胀。max_func 仍在基线以下。
+# - cancellation.py 57→120 / max_func 12→16 / max_cc 4→5：注册表增加轮次级键
+#   （`_TURNS` 归属登记 + `is_cancelled` + 过期清扫）。注册表本来就是该模块的
+#   唯一职责，120 行仍远低于 NEW_FILE_LIMITS；没有往 agent_loop 塞第二套状态机。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -316,9 +325,9 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/advisor_position.py": {'lines': 90, 'max_func': 45, 'max_cc': 7},
     "backend/app/services/advisor_profile.py": {'lines': 180, 'max_func': 59, 'max_cc': 6},
     "backend/app/services/ai_recognizer/__init__.py": {'lines': 34, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 726, 'max_func': 294, 'max_cc': 38},
+    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 762, 'max_func': 289, 'max_cc': 39},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
-    "backend/app/services/ai_recognizer/cancellation.py": {'lines': 57, 'max_func': 12, 'max_cc': 4},
+    "backend/app/services/ai_recognizer/cancellation.py": {'lines': 120, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 161, 'max_func': 91, 'max_cc': 20},
     "backend/app/services/ai_recognizer/guards.py": {'lines': 194, 'max_func': 21, 'max_cc': 6},
     "backend/app/services/ai_recognizer/llm.py": {'lines': 195, 'max_func': 109, 'max_cc': 13},

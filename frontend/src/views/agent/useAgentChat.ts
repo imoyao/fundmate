@@ -12,6 +12,8 @@
  *    下一条消息由后端开新会话。
  * 2. **停止是两层**（#1714）：abort 管本地体验（请求断开、UI 即刻回空闲），
  *    `agentCancel` 管服务端（检查点收尾、不再烧后续模型调用）——缺一不可。
+ *    取消按**本轮 turn_id** 寻址（2026-12-01）：首轮还没有 session_id，只有
+ *    session 键时那个请求发不出去，服务端会照跑两次模型调用。
  * 3. **停止不留痕**：abort 后该轮不进消息列表，改用页头一句「已停止本轮分析」
  *    反馈，否则用户会以为「点了没反应」（但也不能弹错误气泡，那是验收 1）。
  */
@@ -23,10 +25,25 @@ import {
   describeError,
   isCancelled,
   isScalarRecord,
+  isTimeout,
   sanitizeBlocks,
   stripEmoji
 } from "./agentChatFormat";
 import type { ChatMessage } from "./agentChatFormat";
+
+/**
+ * 本轮请求 id（随机且唯一）。
+ *
+ * `crypto.randomUUID` 只在安全上下文可用（https / localhost）；非安全上下文（内网
+ * IP 访问）回退到时间戳 + 随机串——它只需要在同一用户的两轮之间不撞车，不是安全凭据。
+ */
+function newTurnId(): string {
+  const webCrypto = globalThis.crypto as Crypto | undefined;
+  if (typeof webCrypto?.randomUUID === "function") {
+    return webCrypto.randomUUID();
+  }
+  return `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 export function useAgentChat() {
   const messages = ref<ChatMessage[]>([]);
@@ -47,6 +64,21 @@ export function useAgentChat() {
   const bottomRef = ref<HTMLElement>();
   /** 本轮请求的控制器（abort 用，无需响应式） */
   let abortRef: AbortController | null = null;
+  /** 本轮请求 id（取消端点按轮寻址；无需响应式） */
+  let currentTurnId: string | null = null;
+
+  /**
+   * 通知服务端放弃本轮（fire-and-forget）。
+   *
+   * 一定带 turn_id：首轮与超时这两个场景都还没有可用的 session_id，只靠会话键
+   * 等于不发请求（2026-12-01 修的就是这个洞）。失败静默——本地体验已由 abort 保证。
+   */
+  function cancelCurrentTurn(): void {
+    const turnId = currentTurnId;
+    if (!turnId) return;
+    const req = { turn_id: turnId, session_id: sessionId.value ?? undefined };
+    agentCancel(req).catch(() => undefined);
+  }
 
   /**
    * 复合按钮可用性（#1714 UI 复核）：空闲按输入内容判断；思考中只有 abort 已发出、
@@ -95,11 +127,7 @@ export function useAgentChat() {
     if (!abortRef || stopping.value) return;
     stopping.value = true;
     stopped.value = true;
-    if (sessionId.value) {
-      agentCancel(sessionId.value).catch(() => {
-        // fire-and-forget：取消置位失败不打扰用户（abort 已保证本地体验）
-      });
-    }
+    cancelCurrentTurn();
     abortRef.abort();
   }
 
@@ -118,13 +146,16 @@ export function useAgentChat() {
     stopped.value = false; // 新一轮开始，清掉上一轮的「已停止」提示
     const controller = new AbortController();
     abortRef = controller;
+    currentTurnId = newTurnId();
     scrollChat();
     try {
       const res = await agentChat(
         {
           message: text,
           // S2 服务端权威会话：首轮不带 id，之后回带后端下发的 session_id，状态不落地前端
-          session_id: sessionId.value ?? undefined
+          session_id: sessionId.value ?? undefined,
+          // 本轮 id：首轮也能被取消（session_id 此时还不存在）
+          turn_id: currentTurnId
         },
         controller.signal
       );
@@ -153,6 +184,9 @@ export function useAgentChat() {
       if (isCancelled(e)) {
         return; // finally 仍执行（pending 复位等）
       }
+      // 前端超时 ≠ 后端该继续：补齐取消，别让整轮在服务端空跑、还把结果落库。
+      // 文案仍按超时给（用户确实等太久了），只是顺手把上游停掉。
+      if (isTimeout(e)) cancelCurrentTurn();
       // 会话失效（404：被清理 / 换端）→ 落回新开会话，下一条消息自动重建
       if ((e as { response?: { status?: number } })?.response?.status === 404) {
         sessionId.value = null;
@@ -163,6 +197,7 @@ export function useAgentChat() {
       pending.value = false;
       stopping.value = false;
       abortRef = null;
+      currentTurnId = null;
       historyRefreshToken.value += 1; // 会话有了新轮次，历史栏重拉（面板关闭时也只是白拉一次）
     }
   }

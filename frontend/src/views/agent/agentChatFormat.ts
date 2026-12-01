@@ -88,9 +88,18 @@ export function cellClass(
 }
 
 /**
+ * 超时判定（与 describeError 同源，单独导出给「超时也要取消后端」用）：
+ * 前端不再等待 ≠ 后端该继续算——超时分支必须补一次取消，否则整轮还在服务端跑。
+ */
+export function isTimeout(e: unknown): boolean {
+  const err = e as { code?: string; message?: string };
+  return err?.code === "ECONNABORTED" || /timeout/i.test(err?.message ?? "");
+}
+
+/**
  * 错误信封 → 可读文案；401/403 由全局拦截器统一提示，这里返回空串表示不入聊天气泡。
  *
- * 超时单独识别（后端单轮可达 60s+，前端也会等到 120s）：此时说「请求失败」会
+ * 超时单独识别（后端单轮可达 60s+，前端也会等到超时）：此时说「请求失败」会
  * 误导用户以为链路坏了，实际只是模型想久了。
  */
 export function describeError(e: unknown): string {
@@ -99,9 +108,7 @@ export function describeError(e: unknown): string {
     message?: string;
     response?: { status?: number; data?: { message?: string } };
   };
-  if (err?.code === "ECONNABORTED" || /timeout/i.test(err?.message ?? "")) {
-    return "请求超时：精灵思考时间过长，请稍后重试。";
-  }
+  if (isTimeout(e)) return "请求超时：精灵思考时间过长，请稍后重试。";
   const status = err?.response?.status;
   if (status === 401 || status === 403) return "";
   const backendMsg = err?.response?.data?.message;
