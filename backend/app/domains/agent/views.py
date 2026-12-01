@@ -5,6 +5,7 @@
 """账本精灵对话端点（#1121 S1；S2 起服务端权威会话）.
 
 路由：POST /api/agent/chat/（尾斜杠；不在 check_api_conventions 例外清单内）
+      POST /api/agent/chat/stream/（D144 块级 SSE；同体，事件流非 JSON 信封）
       GET  /api/agent/sessions/、GET /api/agent/sessions/{session_id}/（#1719 历史栏读路径）
       DELETE /api/agent/sessions/{session_id}/（2026-11 用户反馈「历史记录无法删除」）
 三态响应：data = {type: clarify|result|error, content, data?, missing_params?, session_id}
@@ -20,7 +21,7 @@ S2 契约演化（#1121 步骤卡 #4 文档化，同 PR 已同步前端 / 测试
 """
 
 from apiflask import APIBlueprint
-from flask import g, jsonify, request
+from flask import Response, g, jsonify, request
 from loguru import logger
 
 from app.core import database  # 晚绑定：属性在调用时解析（#1608）
@@ -29,7 +30,7 @@ from app.core.exceptions import SBException
 from app.core.validation import parse_body
 from app.domains.agent.schemas import AgentCancelRequest, AgentChatRequest
 from app.domains.ledgers.access import visible_ledger_id_set
-from app.services.ai_recognizer import cancellation, guards, session_purge, session_store
+from app.services.ai_recognizer import cancellation, chat_stream, guards, session_purge, session_store
 from app.services.ai_recognizer.agent_loop import run_agent
 
 agent_bp = APIBlueprint('agent', __name__, url_prefix='/api/agent')
@@ -76,6 +77,60 @@ def agent_chat():
             thinking_mode=payload.thinking or 'auto',
         )
     return jsonify({'data': out, 'message': 'ok'})
+
+
+@agent_bp.post('/chat/stream/', strict_slashes=False)
+def agent_chat_stream():
+    """块级 SSE 流式对话（D144）：与 ``/chat/`` 同体，响应改为**事件流**。
+
+    与 ``/chat/`` 的关系：**同体不同形**——请求体、鉴权、四道闸门、权威上下文
+    全部一致，只有响应形态不同（事件流 vs JSON 信封）。``/chat/`` 保留为降级
+    路径（不支持流式的客户端 / 中间代理未放开缓冲时仍可用）。
+
+    三条纪律（详见 ``services/ai_recognizer/chat_stream.py`` 的模块注释）：
+
+    1. **上下文必须在视图里取齐**：响应体是在视图返回**之后**才被迭代的，那时
+       请求上下文已销毁（``flask.g`` 失效、请求级 DB 会话已关闭）。故 user_id /
+       family_id / 可见账户集合 / 会话归属校验全在视图里做完，工作线程只拿
+       纯值，不碰 ``flask.g``。
+    2. **闸门在响应开始前跑**：限流 / 熔断 / token 预算 / 轮次上限仍是 HTTP
+       状态码语义（429 等），不能塞进流里——流一旦开始就改不了状态码了。
+    3. **会话归属校验在流开始前**：越权 / 不存在的 session_id 一律 404（与
+       ``/chat/`` 同口径），而不是在流里报一个「会话不存在」的事件。
+
+    响应头三件套：``text/event-stream`` + ``Cache-Control: no-cache`` +
+    ``X-Accel-Buffering: no``（后者关掉 Nginx 缓冲——不加它事件会被攒成一批
+    下发，流式就退化成了「等全部写完才一次性出现」）。
+    """
+    user_id = _current_user_id()
+    payload = parse_body(AgentChatRequest)
+    guards.assert_available(user_id)
+    with database.user_session() as db:
+        # 越权 / 不存在的会话 → 404（流开始前，与 /chat/ 同口径）
+        if payload.session_id:
+            session_store.get_owned(db, session_id=payload.session_id, user_id=user_id)
+        family_id = get_family_id()
+        visible_ledger_ids = sorted(visible_ledger_id_set(db))
+    stream = chat_stream.stream_chat_turn(
+        user_id=user_id,
+        user_input=payload.message,
+        session_id=payload.session_id,
+        goal=payload.goal,
+        turn_id=payload.turn_id,
+        # 深度思考档位（D145）：auto / fast / deep，缺省 auto
+        thinking_mode=payload.thinking or 'auto',
+        family_id=family_id,
+        visible_ledger_ids=visible_ledger_ids,
+    )
+    return Response(
+        stream,
+        content_type='text/event-stream; charset=utf-8',
+        headers={
+            'Cache-Control': 'no-cache',
+            # 关掉 Nginx 响应缓冲：缓冲会让「块级」流式退化成一次性下发
+            'X-Accel-Buffering': 'no',
+        },
+    )
 
 
 @agent_bp.post('/chat/cancel/', strict_slashes=False)

@@ -1,0 +1,219 @@
+# -*- coding: utf-8 -*-
+"""流式对话（SSE）的**编排层**（D144 块级 SSE，2026-12-01）。
+
+这个模块回答三个问题，与已有的三层分工互不重叠：
+
+===================  ==========================  ==========================
+层                   模块                        回答的问题
+===================  ==========================  ==========================
+编排                 ``agent_loop``              一轮怎么跑（决策 / 工具 / 叙事）
+叙事                 ``narrative_runner``        叙事怎么流（切小节 / 过护栏）
+**传输**             **本模块**                  **怎么把一轮变成一条 SSE 流**
+===================  ==========================  ==========================
+
+为什么必须独立成模块：前两层都已在体量基线的边缘（见 ``scripts/guard_service_size.py``），
+而「块 → SSE 帧」是**第三件事**，塞进任一层都会把那个模块顶破基线。
+
+事件协议（前端按 ``event`` 分派；``data`` 恒为 JSON 对象）
+------------------------------------------------------
+============  ==========================================================
+``meta``      ``{session_id}``——**第一个**事件。首轮新建会话时客户端
+              此时才知道会话 id（否则中途失败就丢了对话上下文）。
+``block``     ``{type, text}``——已定稿的叙事小节（``summary`` /
+              ``text`` / ``risk``）。结论块先到，这就是流式的收益。
+``turn``      完整的一轮信封（``clarify`` / ``result`` / ``error`` /
+              ``cancelled``），与 ``POST /api/agent/chat/`` 的 ``data``
+              **同构**——这是**权威**结果：``blocks`` 含行级表格块，
+              ``content`` 是整篇过滤后的正文，前端以它为准。
+``error``     ``{message, error_code}``——服务端异常（如上游 503）。
+============  ==========================================================
+
+线程模型：为什么必须有工作线程
+------------------------------
+Flask 的响应体是在**视图返回之后**才被 WSGI 服务器迭代的，而那一刻请求上下文
+已经销毁：``flask.g`` 失效、请求级 DB 会话已提交并关闭。故一轮对话必须在
+**工作线程**里跑——它自己开 DB 会话、自己提交；主线程只把工作线程产出的块
+转成 SSE 帧。
+
+由此带来两条纪律：
+
+1. **所有上下文相关的值必须在视图里先取好**（user_id / family_id /
+   visible_ledger_ids / 会话行），工作线程**不碰** ``flask.g``；
+2. **取消沿用既有机制**（#1714 的进程内注册表，跨线程可见）：客户端断开时
+   主线程置位取消，工作线程在下一个检查点收尾——不新造一套。
+"""
+
+import json
+import queue
+import threading
+from typing import Iterator, List, Optional
+
+from loguru import logger
+
+from app.core import database
+from app.core.exceptions import ErrorCode, SBException
+from app.services.ai_recognizer import cancellation, session_store
+from app.services.ai_recognizer.agent_loop import run_agent
+
+# 事件名（前端按此分派；改名字即改契约）
+EVENT_META = 'meta'
+EVENT_BLOCK = 'block'
+EVENT_TURN = 'turn'
+EVENT_ERROR = 'error'
+
+# 心跳间隔（秒）：模型思考期可能几十秒无输出，Nginx proxy_read_timeout
+# 默认 60s 会掐断静默连接，故定期发一条 **SSE 注释帧**（以 ``:`` 开头，
+# 任何 SSE 客户端都按标准忽略它）保活。注释帧不是事件，**不带 event 名**。
+KEEPALIVE_SECONDS = 15.0
+
+# 队列结束哨兵（用对象身份区分，不能用 None——事件字典本身不会是 None）
+_SENTINEL = object()
+
+
+def encode_sse(event: dict) -> str:
+    """事件字典 → SSE 帧文本（``event:`` 行 + ``data:`` 行 + 空行收尾）。
+
+    中文直出（``ensure_ascii=False``）：SSE 走 UTF-8，转义成 ``\\uXXXX`` 只是
+    让体积翻倍，浏览器端不受益。**data 必须是单行**——JSON 序列化后换行已被
+    转义为 ``\\n``，故不会破坏 SSE 的行协议。
+    """
+    name = str(event.get('event') or 'message')
+    data = json.dumps(event.get('data'), ensure_ascii=False)
+    return f'event: {name}\ndata: {data}\n\n'
+
+
+def encode_keepalive() -> str:
+    """心跳帧：SSE 注释行（``: keepalive``）。
+
+    为什么用注释而不是普通事件：注释帧是 SSE 规范里的「保活帧」，客户端
+    按标准忽略、不触发任何事件处理器——前端因此**不需要**为它写分支，
+    也不会因为漏处理而把心跳当成一条消息渲染出来。
+    """
+    return ': keepalive\n\n'
+
+
+def stream_chat_turn(
+    *,
+    user_id: int,
+    user_input: str,
+    session_id: Optional[str],
+    goal: Optional[str],
+    turn_id: Optional[str],
+    thinking_mode: str,
+    family_id: int,
+    visible_ledger_ids: List[int],
+) -> Iterator[str]:
+    """跑一轮对话，产出 SSE 帧文本（``meta`` → ``block``\\* → ``turn``/``error``）。
+
+    Args:
+        user_id: 当前用户 id（视图取好，工作线程不读 ``flask.g``）。
+        user_input: 本轮用户输入。
+        session_id: 续接的会话 id；缺省即新建（服务端生成）。
+        goal: 分析目标（仅新建会话时生效）。
+        turn_id: 本轮 id（取消按轮寻址，见 ``cancellation``）。
+        thinking_mode: 思考档位（auto / fast / deep，D145）。
+        family_id: 服务端权威家庭 id（P1：工具参数只认它）。
+        visible_ledger_ids: 服务端权威可见账户集合（D127）。
+
+    Yields:
+        SSE 帧文本（含心跳注释帧）。
+
+    异常语义：``SBException``（含上游 503、轮次闸）转成 ``error`` 事件——响应
+    已经开始了，改不了 HTTP 状态码，故错误只能在流内表达；其余未预期异常按
+    500 信封的固定文案表达，绝不把异常细节泄给客户端（``guard_error_envelope``
+    的同一条纪律）。
+    """
+    events: queue.Queue = queue.Queue()
+    # 会话 id 在新建时由服务端生成，视图不知道——工作线程拿到后回填，
+    # 供「客户端断开」时按会话键置位取消。
+    state = {'session_id': session_id}
+    # 本轮是否**正常跑完**（收到终态事件）。只有「中途夭折」才置位取消——
+    # 正常结束后再置位会留下一条无主的取消标志（虽然按时间戳口径不会
+    # 误伤下一轮，但那是运气不是设计）。
+    finished = {'done': False}
+
+    def _push_block(block: dict) -> None:
+        """叙事块的出口（``narrative_runner`` 的 ``on_block`` 回调）。"""
+        events.put({'event': EVENT_BLOCK, 'data': block})
+
+    def _worker() -> None:
+        """工作线程：开会话 → 跑一轮 → 提交 → 产出终态事件。"""
+        try:
+            # 非请求上下文（工作线程）→ 独立会话，**提交时机由本函数决定**
+            # （请求级会话由 teardown 统一提交，工作线程没有那个边界）。
+            with database.user_session() as db:
+                row = session_store.load_or_create(
+                    db,
+                    session_id=session_id,
+                    user_id=user_id,
+                    goal=goal,
+                    first_message=user_input,
+                )
+                state['session_id'] = row.session_id
+                events.put({'event': EVENT_META, 'data': {'session_id': row.session_id}})
+                turn = run_agent(
+                    user_input=user_input,
+                    session=row,
+                    server_ctx={
+                        'family_id': family_id,
+                        'visible_ledger_ids': list(visible_ledger_ids),
+                    },
+                    turn_id=turn_id,
+                    thinking_mode=thinking_mode,
+                    on_block=_push_block,
+                )
+                # 成功才提交：异常路径下 close() 即回滚 → 「该轮从未发生」，
+                # 与请求路径 teardown 的回滚口径一致。
+                db.commit()
+            finished['done'] = True
+            events.put({'event': EVENT_TURN, 'data': turn})
+        except SBException as e:
+            logger.warning('[agent.stream] 对话异常 code={} msg={}', e.code, e.message)
+            finished['done'] = True
+            events.put({'event': EVENT_ERROR, 'data': {'message': e.message, 'error_code': e.code}})
+        except Exception:  # noqa: BLE001 — 未预期异常不得中断整条流
+            logger.exception('[agent.stream] 流式对话未预期异常')
+            finished['done'] = True
+            events.put(
+                {
+                    'event': EVENT_ERROR,
+                    'data': {
+                        'message': ErrorCode.INTERNAL_ERROR.msg,
+                        'error_code': ErrorCode.INTERNAL_ERROR.code,
+                    },
+                }
+            )
+        finally:
+            events.put(_SENTINEL)
+
+    threading.Thread(target=_worker, name='agent-sse', daemon=True).start()
+    try:
+        while True:
+            try:
+                item = events.get(timeout=KEEPALIVE_SECONDS)
+            except queue.Empty:
+                # 模型还在想：发心跳保活（注释帧，客户端按标准忽略）
+                yield encode_keepalive()
+                continue
+            if item is _SENTINEL:
+                return
+            yield encode_sse(item)
+    finally:
+        # 客户端断开（生成器被关闭）→ 让服务端尽早收尾，不再烧后续模型调用。
+        # 与取消端点是**同一套机制**（幂等），谁先到都生效。
+        # 正常跑完的不置位（finished）：此时该轮已经落库，再置取消是自相矛盾。
+        if not finished['done']:
+            _request_stop(state.get('session_id'), turn_id)
+
+
+def _request_stop(session_id: Optional[str], turn_id: Optional[str]) -> None:
+    """置位取消：优先按轮（``turn_id``），无轮 id 时退回按会话。
+
+    会话键走时间戳比较（``is_cancelled_since``），故残留标志**不会**误伤下一轮：
+    下一轮的起点更晚，判定为「本轮开始之前的置位」→ 不取消。
+    """
+    key = turn_id or session_id
+    if not key:
+        return
+    cancellation.request_cancel(key)
+    logger.info('[agent.stream] 客户端断开，置位取消 key={}', key)
