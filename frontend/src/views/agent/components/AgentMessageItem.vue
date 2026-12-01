@@ -29,6 +29,9 @@
     <div v-if="pending" class="msg__bubble msg__bubble--pending">分析中</div>
 
     <template v-else-if="message">
+      <!-- 结构化块（#1712）：结论 / 明细 / 行级表格 / 风险提示。
+           流式中间态（D144）下 blocks 已有内容但正文尚未定稿，
+           此时**不**再渲染下面的纯文本气泡（正文是空的，会多出一个空气泡）。 -->
       <div
         v-if="message.blocks?.length"
         class="msg__bubble msg__bubble--structured"
@@ -62,7 +65,9 @@
           </p>
         </template>
       </div>
-      <div v-else class="msg__bubble">{{ message.content }}</div>
+      <div v-else-if="message.content" class="msg__bubble">
+        {{ message.content }}
+      </div>
 
       <div v-if="message.data" class="msg__metrics">
         <div v-for="(val, key) in message.data" :key="key" class="msg__metric">
