@@ -80,11 +80,11 @@ test("激活标签的文字清晰可读（对比度 ≥ 4.5:1）", async ({
   ).toBeVisible({ timeout: 30_000 });
 
   // 多走几页，确保「当前页」换过（缺陷的表现就是空白跟着当前页跑）。
-  // 2026-12-01：原第二页 /asset/tags 已随「持仓标签」下线；换成 /asset/portfolios
-  // ——它在本文件与 nav-visibility 的巡检里都能在不启后端时渲染出页签栏。
-  // **不要**换成 /asset/strategies：该页在 `/api` 全 refused 时会整页 fail，
-  // 页签栏不出现激活项（实测 CI：`/asset/strategies 上没找到激活标签`）。
-  for (const p of ["/analysis", "/asset/portfolios"]) {
+  // 2026-12-01：原第二页 /asset/tags 已随「持仓标签」下线。
+  // 替代页选 /asset/position-analysis：实测在无后端的 CI 里，它仍会在页签栏生成
+  // `.is-active`（对比 /asset/portfolios、/inventory、/transactions、/asset/strategies
+  // 都只有页签、没有激活项——实测本地逐页探测与 CI 失败现场一致）。
+  for (const p of ["/analysis", "/asset/position-analysis"]) {
     await page.goto(`/#${p}`);
     await page.waitForTimeout(1200);
 
