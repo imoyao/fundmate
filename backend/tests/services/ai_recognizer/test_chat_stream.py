@@ -1,0 +1,280 @@
+# -*- coding: utf-8 -*-
+"""块级 SSE 编排层单测（D144）。
+
+不触网、不碰真库：``chat_stream`` 的三个外部依赖（DB 会话 / 会话存取 / 一轮编排）
+全换成桩，只钉**编排语义**——这四件事最容易碎，且都在「流已经开始了」的语境下：
+
+1. **事件顺序**：``meta`` → ``block``\\* → ``turn``。``turn`` 是权威结果（含行级
+   表格块），必须**最后**到；顺序错了前端会把中间态当答案。
+2. **心跳**：模型还在想的时候按间隔发一条 SSE **注释帧**（``: keepalive``）。
+   Nginx 缓冲关掉后静默连接会被中间代理按空闲超时掐断，心跳是保活手段；
+   它不是事件、不带 event 名，客户端按 SSE 规范必须忽略。
+3. **异常**：``SBException`` → ``error`` 事件（带错误码）；未预期异常 → 固定文案
+   （绝不把异常细节泄给客户端，与 ``guard_error_envelope`` 同一纪律）。
+4. **取消**：客户端断开（生成器被关闭）→ 置位取消，让服务端尽早收尾；
+   **正常跑完不置位**——那会留下一条无主的取消标志。
+
+「什么时候取消」这条最容易写反：``finished`` 标志区分「跑完了」与「中途夭折」，
+判据钉在下面 ``test_normal_completion_does_not_request_cancel``。
+"""
+
+import json
+import threading
+from contextlib import contextmanager
+
+import pytest
+
+from app.core.exceptions import ErrorCode, SBException
+from app.services.ai_recognizer import cancellation, chat_stream
+
+
+# ── 桩 ──────────────────────────────────────────────────────────────────────
+class _FakeSessionRow:
+    """会话行的替身（只需 session_id）。"""
+
+    session_id = 'sess-stream-1'
+
+
+class _FakeDb:
+    """DB 会话替身（工作线程里只调 commit）。"""
+
+    def __init__(self):
+        self.committed = 0
+
+    def commit(self):
+        self.committed += 1
+
+
+class _FakeDatabase:
+    """``chat_stream.database`` 的替身（非请求上下文 → 独立会话 → 自行提交）。"""
+
+    def __init__(self):
+        self.db = _FakeDb()
+
+    @contextmanager
+    def user_session(self):
+        yield self.db
+
+
+class _FakeSessionStore:
+    """``chat_stream.session_store`` 的替身。"""
+
+    def __init__(self):
+        self.calls = []
+
+    def load_or_create(self, db, *, session_id, user_id, goal, first_message):
+        self.calls.append(
+            {
+                'session_id': session_id,
+                'user_id': user_id,
+                'goal': goal,
+                'first_message': first_message,
+            }
+        )
+        return _FakeSessionRow()
+
+
+def _parse(raw: str):
+    """SSE 帧文本流 → ``[(event, data)]``；注释帧记作 ``('keepalive', None)``。"""
+    out = []
+    for chunk in raw.split('\n\n'):
+        if not chunk.strip():
+            continue
+        if chunk.startswith(':'):
+            out.append(('keepalive', None))
+            continue
+        event = None
+        data = None
+        for line in chunk.split('\n'):
+            if line.startswith('event: '):
+                event = line[len('event: ') :]
+            elif line.startswith('data: '):
+                data = json.loads(line[len('data: ') :])
+        out.append((event, data))
+    return out
+
+
+@pytest.fixture
+def stream_env(monkeypatch):
+    """把三个外部依赖换成桩，并返回 ``(calls, release_gate)``。
+
+    ``release_gate`` 用来把工作线程**卡住**：测「客户端断开」时必须让那一轮
+    还没跑完（否则 ``finished`` 已置位，取消根本不会触发）。夹具退出时统一
+    放行，免得工作线程白等超时。
+    """
+    calls = {'blocks': [], 'committed': 0}
+    gate = threading.Event()
+    store = _FakeSessionStore()
+    fake_db = _FakeDatabase()
+
+    def fake_run_agent(*, user_input, session, server_ctx, turn_id, thinking_mode, on_block):
+        calls['input'] = user_input
+        calls['server_ctx'] = server_ctx
+        calls['turn_id'] = turn_id
+        calls['thinking_mode'] = thinking_mode
+        for block in calls['blocks']:
+            on_block(block)
+        # 卡住：让「客户端断开」这条路径有机会在跑完之前触发
+        gate.wait(timeout=2)
+        return {'type': 'result', 'content': '正文', 'session_id': session.session_id}
+
+    monkeypatch.setattr(chat_stream, 'database', fake_db)
+    monkeypatch.setattr(chat_stream, 'session_store', store)
+    monkeypatch.setattr(chat_stream, 'run_agent', fake_run_agent)
+    monkeypatch.setattr(chat_stream, 'KEEPALIVE_SECONDS', 0.05)
+    calls['store'] = store
+    calls['db'] = fake_db.db
+    calls['gate'] = gate
+    yield calls
+    gate.set()  # 放行还卡着的工作线程（守护线程，但别让它白等）
+
+
+def _run(**kwargs):
+    """跑一轮流式对话，返回 ``(raw_text, events)``。"""
+    params = {
+        'user_id': 1,
+        'user_input': '我的资产总览',
+        'session_id': None,
+        'goal': None,
+        'turn_id': 'turn-1',
+        'thinking_mode': 'auto',
+        'family_id': 1,
+        'visible_ledger_ids': [1, 2],
+    }
+    params.update(kwargs)
+    raw = ''.join(chat_stream.stream_chat_turn(**params))
+    return raw, _parse(raw)
+
+
+# ── 帧格式 ──────────────────────────────────────────────────────────────────
+def test_encode_sse_frame_format():
+    frame = chat_stream.encode_sse({'event': 'meta', 'data': {'session_id': 's1'}})
+    assert frame == 'event: meta\ndata: {"session_id": "s1"}\n\n'
+
+
+def test_encode_sse_keeps_chinese_readable():
+    """中文直出（转义成 \\uXXXX 只让体积翻倍，浏览器端不受益）。"""
+    frame = chat_stream.encode_sse({'event': 'block', 'data': {'text': '结论'}})
+    assert '结论' in frame
+    assert '\\u' not in frame
+
+
+def test_encode_keepalive_is_comment_frame():
+    """心跳是 SSE 注释帧（以 ``:`` 开头）——不是事件，客户端按规范忽略。"""
+    assert chat_stream.encode_keepalive() == ': keepalive\n\n'
+
+
+# ── 事件顺序 ────────────────────────────────────────────────────────────────
+def test_event_order_meta_blocks_turn(stream_env):
+    stream_env['blocks'] = [
+        {'type': 'summary', 'text': '结论'},
+        {'type': 'text', 'text': '明细'},
+    ]
+    stream_env['gate'].set()
+    raw, events = _run()
+    assert [e[0] for e in events] == ['meta', 'block', 'block', 'turn']
+    assert events[0][1] == {'session_id': 'sess-stream-1'}
+    assert events[1][1] == {'type': 'summary', 'text': '结论'}
+    # turn 是权威结果：完整一轮信封
+    assert events[-1][1]['type'] == 'result'
+    assert events[-1][1]['content'] == '正文'
+
+
+def test_turn_event_is_last_even_with_many_blocks(stream_env):
+    """块再多，``turn`` 也在最后（前端以它为准覆盖中间态）。"""
+    stream_env['blocks'] = [{'type': 'text', 'text': f'第{i}段'} for i in range(5)]
+    stream_env['gate'].set()
+    _raw, events = _run()
+    assert [e[0] for e in events].count('turn') == 1
+    assert events[-1][0] == 'turn'
+
+
+def test_no_blocks_still_emits_meta_and_turn(stream_env):
+    """非流式叙事（模型一次性给全文）也要有 meta 与 turn 两条终态事件。"""
+    stream_env['gate'].set()
+    _raw, events = _run()
+    assert [e[0] for e in events] == ['meta', 'turn']
+
+
+def test_worker_commits_its_own_transaction(stream_env):
+    """工作线程在非请求上下文里开会话 → **自行提交**（请求级 teardown 管不到）。"""
+    stream_env['gate'].set()
+    _run()
+    assert stream_env['db'].committed == 1
+
+
+def test_server_context_is_authoritative(stream_env):
+    """服务端权威上下文透传（family_id / 可见账户集合由服务端给）。"""
+    stream_env['gate'].set()
+    _run(family_id=7, visible_ledger_ids=[3, 4])
+    assert stream_env['server_ctx'] == {'family_id': 7, 'visible_ledger_ids': [3, 4]}
+
+
+# ── 心跳 ────────────────────────────────────────────────────────────────────
+def test_keepalive_emitted_while_model_thinks(stream_env):
+    """模型还在想（工作线程未产出 turn）时按间隔发心跳注释帧。
+
+    心跳夹在 ``meta`` 与 ``turn`` 之间——会话 id 先到（前端要拿它续接），
+    之后模型还在想，于是先补一条保活帧。
+    """
+    _raw, events = _run()  # 工作线程被 gate 卡住 → 必然先出心跳
+    kinds = [e[0] for e in events]
+    assert kinds[0] == 'meta'
+    assert 'keepalive' in kinds
+    assert kinds.index('keepalive') < kinds.index('turn')
+    # 心跳是注释帧：没有 event 名、不是一条消息
+    keepalive = next(e for e in events if e[0] == 'keepalive')
+    assert keepalive[1] is None
+
+
+# ── 异常 ────────────────────────────────────────────────────────────────────
+def test_sb_exception_becomes_error_event(monkeypatch, stream_env):
+    def boom(**kwargs):
+        raise SBException(ErrorCode.OCR_SERVICE_UNAVAILABLE.code, 'AI 服务暂时不可用', 503)
+
+    monkeypatch.setattr(chat_stream, 'run_agent', boom)
+    _raw, events = _run()
+    assert events[-1][0] == 'error'
+    assert events[-1][1]['message'] == 'AI 服务暂时不可用'
+    assert events[-1][1]['error_code'] == ErrorCode.OCR_SERVICE_UNAVAILABLE.code
+
+
+def test_unexpected_exception_becomes_generic_error(monkeypatch, stream_env):
+    """未预期异常 → 固定文案（不泄细节）。"""
+
+    def boom(**kwargs):
+        raise RuntimeError('SELECT * FROM users WHERE password = ...')
+
+    monkeypatch.setattr(chat_stream, 'run_agent', boom)
+    raw, events = _run()
+    assert events[-1][0] == 'error'
+    assert events[-1][1]['message'] == ErrorCode.INTERNAL_ERROR.msg
+    assert 'password' not in raw
+
+
+# ── 取消 ────────────────────────────────────────────────────────────────────
+def test_client_disconnect_requests_cancel(stream_env):
+    """客户端断开（生成器被关闭）→ 置位取消，让服务端尽早收尾。"""
+    gen = chat_stream.stream_chat_turn(
+        user_id=1,
+        user_input='你好',
+        session_id=None,
+        goal=None,
+        turn_id='turn-cancel-1',
+        thinking_mode='auto',
+        family_id=1,
+        visible_ledger_ids=[],
+    )
+    # 消费第一帧（meta），随后模拟客户端断开
+    next(gen)
+    gen.close()
+    assert cancellation.is_cancelled('turn-cancel-1')
+    cancellation.clear('turn-cancel-1')
+    stream_env['gate'].set()
+
+
+def test_normal_completion_does_not_request_cancel(stream_env):
+    """正常跑完**不**置位取消（否则留下一条无主的取消标志）。"""
+    stream_env['gate'].set()
+    _run(turn_id='turn-done-1')
+    assert not cancellation.is_cancelled('turn-done-1')

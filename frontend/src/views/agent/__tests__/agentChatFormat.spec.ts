@@ -8,9 +8,11 @@ import {
   isTimeout,
   roleLabel,
   sanitizeBlocks,
-  stripEmoji
+  stripEmoji,
+  toStreamBlock,
+  turnToMessage
 } from "../agentChatFormat";
-import type { AgentBlock } from "@/api/agent";
+import type { AgentBlock, AgentTurn } from "@/api/agent";
 
 describe("stripEmoji", () => {
   it("剔除 emoji 但保留正文", () => {
@@ -193,6 +195,15 @@ describe("isCancelled", () => {
     expect(isCancelled({ message: "canceled" })).toBe(true);
   });
 
+  it("流式路径的 AbortError 也算取消（点停止不能弹错误气泡）", () => {
+    // fetch + ReadableStream 被 abort 时浏览器抛 DOMException，name === "AbortError"，
+    // 文案是「The operation was aborted.」（不含 cancel）——漏认就成了错误气泡。
+    expect(isCancelled({ name: "AbortError" })).toBe(true);
+    expect(
+      isCancelled({ name: "AbortError", message: "The operation was aborted." })
+    ).toBe(true);
+  });
+
   it("普通错误不算取消（不能被误吞成「静默结束」）", () => {
     expect(isCancelled({ message: "Network Error" })).toBe(false);
     expect(isCancelled(undefined)).toBe(false);
@@ -205,9 +216,102 @@ describe("isTimeout", () => {
     expect(isTimeout({ message: "timeout of 200000ms exceeded" })).toBe(true);
   });
 
+  it("流式路径自抛的 408 也算超时（超时分支要补一次取消）", () => {
+    expect(isTimeout({ response: { status: 408 } })).toBe(true);
+  });
+
   it("取消与普通错误都不算超时（超时分支要补一次取消，不能误触发）", () => {
     expect(isTimeout({ code: "ERR_CANCELED" })).toBe(false);
     expect(isTimeout({ message: "Network Error" })).toBe(false);
     expect(isTimeout(undefined)).toBe(false);
+  });
+});
+
+// ── D144：流式与非流式共用同一套渲染口径 ────────────────────────────────
+
+describe("turnToMessage", () => {
+  it("result 态：正文 + 指标数据 + 行级表格块", () => {
+    const turn: AgentTurn = {
+      type: "result",
+      content: "您的净资产为 12,000 元。",
+      session_id: "s1",
+      data: { total_assets_cny: 12000 },
+      blocks: [
+        { type: "summary", text: "净值小幅上涨" },
+        {
+          type: "table",
+          columns: [{ key: "name", label: "名称", kind: "plain" }],
+          rows: [{ name: "某某混合A" }],
+          truncated: false
+        }
+      ]
+    };
+    const msg = turnToMessage(turn);
+    expect(msg.role).toBe("assistant");
+    expect(msg.content).toBe("您的净资产为 12,000 元。");
+    expect(msg.data).toEqual({ total_assets_cny: 12000 });
+    expect(msg.blocks).toHaveLength(2);
+  });
+
+  it("error 态：渲染成「服务提示」气泡", () => {
+    const msg = turnToMessage({
+      type: "error",
+      content: "服务暂时不可用",
+      session_id: "s1"
+    } as AgentTurn);
+    expect(msg.role).toBe("error");
+    expect(msg.content).toBe("服务暂时不可用");
+  });
+
+  it("clarify / cancelled 态：纯文本助手消息", () => {
+    for (const type of ["clarify", "cancelled"] as const) {
+      const msg = turnToMessage({
+        type,
+        content: "想看多久的走势？",
+        session_id: "s1"
+      } as AgentTurn);
+      expect(msg.role).toBe("assistant");
+      expect(msg.content).toBe("想看多久的走势？");
+      expect(msg.blocks).toBeUndefined();
+    }
+  });
+
+  it("非扁平结构（嵌套 / 数组）不进指标 chips", () => {
+    const msg = turnToMessage({
+      type: "result",
+      content: "正文",
+      session_id: "s1",
+      data: { nested: { a: 1 } }
+    } as AgentTurn);
+    expect(msg.data).toBeUndefined();
+  });
+});
+
+describe("toStreamBlock", () => {
+  it("summary / risk 按原类型保留", () => {
+    expect(toStreamBlock({ type: "summary", text: "结论" })).toEqual({
+      type: "summary",
+      text: "结论"
+    });
+    expect(toStreamBlock({ type: "risk", text: "有波动风险" })).toEqual({
+      type: "risk",
+      text: "有波动风险"
+    });
+  });
+
+  it("text 与未知类型都降级成 text 块（渲染层不认识就当普通段落）", () => {
+    expect(toStreamBlock({ type: "text", text: "明细" }).type).toBe("text");
+    expect(toStreamBlock({ type: "whatever", text: "明细" }).type).toBe("text");
+  });
+
+  it("首尾空白被裁掉（与后端 parse_narrative_blocks 同口径）", () => {
+    expect(toStreamBlock({ type: "text", text: "  正文\n" }).text).toBe("正文");
+  });
+
+  it("emoji 被剔除（与权威块同一套清洗）", () => {
+    // 顺序：先剔 emoji 再 trim，故尾部空格也一并消失（与权威块口径一致）
+    expect(toStreamBlock({ type: "summary", text: "结论 🎯" }).text).toBe(
+      "结论"
+    );
   });
 });
