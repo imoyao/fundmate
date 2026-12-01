@@ -312,6 +312,16 @@ NEW_FILE_LIMITS = {
 #   （不切片）——既有 test_llm_backoff 钉的正是「退避序列 [1.5, 3.0]」这个形态，
 #   一律切片会打碎它，也改掉了无人传谓词时的旧行为。故 llm.py 233→240（+7 行，
 #   多的是这段分支与说明），max_func / max_cc 不变。
+# 2026-12-01 D145（思考开关逐轮交给用户）按 `--report` 回写一条：
+# - agent_loop.py 791→803 / max_func 319（不变）/ max_cc 42（不变）：新增本轮的
+#   思考档位接线（`run_agent` 收 thinking_mode → 绑定模型调用门面 → 决策轮 ×2 /
+#   叙事轮 / 记忆压缩器四处共用同一个门面）。**按守卫自己的建议做了下沉**：
+#   档位→上游两态的映射与门面全部落在新模块 `thinking.py`（唯一出口），
+#   `llm.py` 因此**净零改动**（它的 max_func 已到 NEW_FILE_LIMITS 上限 120，
+#   再加东西只能往新模块加）；叙事输出契约文案（三小节）也移到新模块
+#   `narrative_prompt.py`，与解析侧 `narrative_blocks.py` 互为表里。
+#   max_func / max_cc 不变是刻意的：门面把「四处各写一行 thinking=」收成一处，
+#   编排层没有多出任何分支（档位判定全在新模块里）。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -342,7 +352,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/advisor_position.py": {'lines': 90, 'max_func': 45, 'max_cc': 7},
     "backend/app/services/advisor_profile.py": {'lines': 180, 'max_func': 59, 'max_cc': 6},
     "backend/app/services/ai_recognizer/__init__.py": {'lines': 34, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 791, 'max_func': 319, 'max_cc': 42},
+    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 803, 'max_func': 319, 'max_cc': 42},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
     "backend/app/services/ai_recognizer/cancellation.py": {'lines': 166, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 161, 'max_func': 91, 'max_cc': 20},

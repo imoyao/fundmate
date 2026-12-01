@@ -58,6 +58,7 @@ title: 核心 API 端点清单（api）
 |**GET**|**/api/ledgers/overview/**|**账户资金全景（按类型分组市值、负债、净资产、已删除账户）**|
 |**POST**|**/api/ledgers/{id}/migrations/**|**批量迁移持仓到同类型目标账户**|
 |**GET**|**/api/temperature/overview**|**获取温度概览（含综合温度、单值指标、复合指标、多维列表数据如乖离率）** ✅ 已实现|
+|POST|/api/agent/chat/|账本精灵对话。请求体：`message`（本轮输入）、`session_id`（可选，首轮不传由服务端开新会话）、`goal`（可选，仅新建会话时生效）、`turn_id`（可选，本轮请求 id，取消端点按轮定向取消）、`thinking`（可选，**深度思考档位**：`auto` 缺省=服务端默认 / `fast` 显式关思考、首字更快 / `deep` 显式开思考；非法值 422）。响应四态：`clarify`（信息不足需追问）/ `result`（含 `blocks` 结构化块）/ `error` / `cancelled`（该轮从未发生）。|
 
 > 注：`/api/portfolios/{id}/summary/` 组合概览端点计划在 P2 实现，当前不提供。
 
