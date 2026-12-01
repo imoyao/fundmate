@@ -4,12 +4,14 @@
 鉴权：除 OAuth 回调外都需登录，且所有读写都用 ``g.current_user.id`` 隔离，
 **不接受请求里传 user_id**——那是跨用户串号的入口。
 
-OAuth 回调是浏览器独立请求，没有 JWT：授权安全性由一次性 state 保证
-（见 ``services/mcp/oauth.py``），所以回调路径在 ``core.auth.PUBLIC_EXACT``
-里单独放行，其他路径仍走全局门禁。
+OAuth 回调是浏览器独立请求，没有 JWT：授权安全性由一次性 state + 浏览器
+绑定 cookie 共同保证（见 ``services/mcp/oauth.py``），所以回调路径在
+``core.auth.PUBLIC_EXACT`` 里单独放行，其他路径仍走全局门禁。
 """
 
 import os
+import re
+import secrets
 from urllib.parse import urlencode
 
 from apiflask import APIBlueprint
@@ -40,6 +42,12 @@ from app.services.mcp.upstream_statement import ledger_sync_overview as load_led
 from app.services.mcp.user_credentials import delete_credential, list_connections, save_static_token
 
 mcp_bp = APIBlueprint('mcp', __name__, url_prefix='/api/mcp')
+
+# OAuth 浏览器绑定因子：state 只证明「哪次授权」，cookie 证明「哪个浏览器完成」。
+BROWSER_COOKIE = 'mcp_oauth_browser'
+_BROWSER_TOKEN_RE = re.compile(r'^[A-Za-z0-9_-]{32,64}$')
+_BROWSER_COOKIE_PATH = '/api/mcp/oauth'
+_BROWSER_COOKIE_MAX_AGE = 30 * 24 * 3600
 
 
 class CallbackQuery(BaseModel):
@@ -302,6 +310,31 @@ def ledger_sync(ledger_id: int):
     return jsonify({'data': data, 'message': 'ok'})
 
 
+def _browser_token() -> str:
+    """沿用当前浏览器的绑定因子；缺失 / 畸形才换新的（并发发起两个授权也能各自成功）。"""
+    existing = request.cookies.get(BROWSER_COOKIE, '')
+    return existing if _BROWSER_TOKEN_RE.fullmatch(existing) else secrets.token_urlsafe(32)
+
+
+def _set_browser_cookie(response, token: str) -> None:
+    """HttpOnly 防 XSS 读取；SameSite=Lax 让上游跨站回跳的 top-level GET 带上 cookie。"""
+    override = os.getenv('MCP_OAUTH_COOKIE_SECURE')
+    secure = (
+        override.strip().lower() in ('1', 'true', 'yes', 'on')
+        if override is not None
+        else request.is_secure or request.headers.get('X-Forwarded-Proto', '').lower() == 'https'
+    )
+    response.set_cookie(
+        BROWSER_COOKIE,
+        token,
+        max_age=_BROWSER_COOKIE_MAX_AGE,
+        httponly=True,
+        secure=secure,
+        samesite='Lax',
+        path=_BROWSER_COOKIE_PATH,
+    )
+
+
 @mcp_bp.post('/oauth/begin/')
 def begin_oauth():
     """发起浏览器授权：返回授权 URL，前端直接跳转。"""
@@ -310,12 +343,18 @@ def begin_oauth():
         abort(422, description='该服务不支持浏览器授权')
     # DCR 失败要在跳浏览器之前暴露，而不是等用户授权完才在回调里炸。
     client_id_for(provider_config(data.provider))
-    return jsonify({'data': begin(data.provider, _user_id()), 'message': 'ok'})
+    existing = request.cookies.get(BROWSER_COOKIE, '')
+    token = _browser_token()
+    result = begin(data.provider, _user_id(), browser_token=token)
+    response = jsonify({'data': result, 'message': 'ok'})
+    if token != existing:
+        _set_browser_cookie(response, token)
+    return response
 
 
 @mcp_bp.get('/oauth/callback/')
 def oauth_callback():
-    """OAuth 回调：免登录，凭一次性 state 认领用户并落库。"""
+    """OAuth 回调：免登录，凭一次性 state + 浏览器绑定 cookie 认领用户并落库。"""
     try:
         query = CallbackQuery.model_validate(dict(request.args))
     except ValidationError:
@@ -329,7 +368,12 @@ def oauth_callback():
         abort(400, description='授权回调参数不完整')
     try:
         provider_config(provider)
-        callback(provider, query.state, query.code)
+        callback(
+            provider,
+            query.state,
+            query.code,
+            browser_token=request.cookies.get(BROWSER_COOKIE, ''),
+        )
     except McpError as exc:
         abort(400, description=exc.user_message)
     except ValueError:

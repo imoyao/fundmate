@@ -200,15 +200,28 @@ if normalized is DataScope.USER_PRIVATE:
 
 | 阶段 | 动作 |
 |---|---|
-| `begin(provider, user_id)` | DCR 注册（按 provider 缓存 client_id）→ 生成 PKCE verifier/challenge + state → 返回授权 URL |
-| `callback(provider, state, code)` | 校验 state → code 换 token → 加密入 `user_mcp_credentials` |
+| `begin(provider, user_id, browser_token)` | DCR 注册（按 provider 缓存 client_id）→ 生成 PKCE verifier/challenge + state → state 行落库（含浏览器绑定因子哈希）→ 返回授权 URL；HTTP 入口同时下发绑定 cookie |
+| `callback(provider, state, code, browser_token)` | 校验 state + 浏览器绑定 → code 换 token → 加密入 `user_mcp_credentials` |
 | `refresh(provider, user_id)` | 过期前刷新 → 更新密文；失败转 `McpAuthError` |
 | `revoke(provider, user_id)` | 调 `revocation_endpoint` + 标记本表 `revoked` |
 
-**回调地址**：后端固定一个 `/api/mcp/oauth/<provider>/callback`，不要每个用户一个。
-state 里带 user_id 与随机 nonce，落库校验，防 CSRF。
+**回调地址**：后端固定一个 `/api/mcp/oauth/callback/`（provider 从 state 行反查，
+不信查询参数），不要每个用户一个。state 落库绑定 user_id、provider、`used_at`
+一次性标记与 5 分钟过期——这些只证明「哪次授权合法」，**不能单独防 CSRF**：
+回调是免登录的，攻击者可以把自己的 `authorization_url` 发给受害者完成授权，
+token 就会写到攻击者的 `user_id` 下。
 
-**安全**：state 一次性、5 分钟过期；PKCE verifier 存服务端 session 或加密 cookie，
+**浏览器绑定（防 account-linking CSRF）**：`begin` 时 HTTP 入口下发随机
+`mcp_oauth_browser` cookie（HttpOnly + Secure + SameSite=Lax；`Strict` 会在上游
+跨站回跳的 top-level GET 里丢 cookie）；它的哈希与 PKCE verifier 一起加密存进
+`mcp_oauth_states.verifier_cipher`。回调用当前浏览器 cookie 比对，不匹配即 400
+且**不消费** state——否则攻击者拿别人的 state 乱点一次就能让真正发起者的回调作废。
+前端与后端跨源部署时，`frontend/src/api/mcp.ts` 的 begin 请求带 `withCredentials`，
+后端 `create_app` 全局 CORS 开 `supports_credentials=True`；两者任一缺失浏览器都
+不会存下这枚 cookie。若后端不在 `duoduobei.com` 的同站子域下，还需把 cookie 的
+`SameSite` 改为 `None`（并保持 `Secure`）。
+
+**安全**：state 一次性、5 分钟过期；PKCE verifier 与浏览器绑定哈希都加密落库，
 不落日志；client_secret 若 DCR 返回，随凭据一起加密，不写 env。
 
 ## 4. CLI 连接层（天天基金型）

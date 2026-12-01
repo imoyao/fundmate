@@ -24,6 +24,9 @@ from app.services.mcp.errors import McpAuthError
 from app.services.mcp.oauth_client_store import read_client_id
 from app.services.mcp.user_credentials import decrypt_payload, load_credential
 
+BROWSER_A = 'browser-a-' + 'a' * 32
+BROWSER_B = 'browser-b-' + 'b' * 32
+
 
 @pytest.fixture
 def keys(monkeypatch):
@@ -151,6 +154,49 @@ def test_callback_consumes_state_once_and_sends_pkce_verifier(keys, fake_upstrea
     # 变异探针：同一 state 再回调一次必须失败（重放防护）
     with pytest.raises(McpAuthError):
         oauth.callback('tzzb', result['state'], 'auth-code-2')
+
+
+def test_browser_binding_rejects_foreign_browser_without_burning_state(keys, fake_upstream, two_users):
+    """account-linking CSRF 回归：攻击者的 state 在受害者浏览器回调必须失败。
+
+    失败还不能烧掉 state——否则攻击者拿别人的 state 乱点一次就能让真正发起者
+    的回调作废，把越权问题变成拒绝服务。
+    """
+    user_id, _ = two_users
+    result = oauth.begin('tzzb', user_id, browser_token=BROWSER_A)
+
+    with pytest.raises(McpAuthError) as exc:
+        oauth.callback('tzzb', result['state'], 'auth-code', browser_token=BROWSER_B)
+    assert '浏览器' in str(exc.value)
+    assert load_credential(user_id, 'tzzb') is None
+
+    assert oauth.callback('tzzb', result['state'], 'auth-code', browser_token=BROWSER_A) == user_id
+    assert load_credential(user_id, 'tzzb').token == 'fresh-access-token'
+
+
+def test_browser_binding_rejects_missing_cookie_without_burning_state(keys, fake_upstream, two_users):
+    """回调没带绑定 cookie（跨浏览器/隐私模式）必须拒绝，且 state 仍可用。"""
+    user_id, _ = two_users
+    result = oauth.begin('tzzb', user_id, browser_token=BROWSER_A)
+
+    with pytest.raises(McpAuthError):
+        oauth.callback('tzzb', result['state'], 'auth-code')
+
+    assert load_credential(user_id, 'tzzb') is None
+    assert oauth.callback('tzzb', result['state'], 'auth-code', browser_token=BROWSER_A) == user_id
+
+
+def test_browser_token_is_only_stored_as_hash(keys, fake_upstream, two_users):
+    """绑定因子不能明文进库：拿到 DB 的人也不能反推出浏览器 cookie。"""
+    user_id, _ = two_users
+    result = oauth.begin('tzzb', user_id, browser_token=BROWSER_A)
+
+    with user_session() as session:
+        row = session.query(McpOAuthState).filter_by(state=result['state']).one()
+        payload = decrypt_payload(row.verifier_cipher, row.key_version)
+
+    assert payload['browser_hash'] == oauth.browser_binding_hash(BROWSER_A)
+    assert BROWSER_A not in payload.values()
 
 
 def test_expired_state_is_rejected(keys, fake_upstream, two_users):

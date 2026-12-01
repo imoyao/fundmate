@@ -7,8 +7,9 @@
 
 三条安全约束：
 
-1. **回调不携带 JWT**：``state`` 是唯一能证明"这次回调属于哪个用户"的凭据，
-   因此必须随机、绑定 user_id、5 分钟过期、一次性消费（落库，非内存）；
+1. **回调不携带 JWT**：``state`` 必须随机、绑定 user_id、5 分钟过期、一次性
+   消费（落库，非内存）；但 state 只能证明「哪次授权」，不能证明「谁完成了
+   这次授权」，所以还要绑定发起浏览器的随机因子（见 ``browser_binding_hash``）；
 2. **PKCE verifier 加密存库**：只在 token 交换时解密，绝不进日志；
 3. **不回显上游报文**：token 端点可能把 token 塞进错误体，这里只记 HTTP 状态，
    异常文案固定为中文人话（沿用 ``McpError`` 的脱敏纪律）。
@@ -18,6 +19,7 @@ provider 地址是**代码常量**，不接受调用方传 URL（SSRF 红线）�
 重启后必须复用同一 id，否则存量用户的刷新全部失效。
 """
 
+import hashlib
 import os
 import secrets
 from contextlib import contextmanager
@@ -196,11 +198,20 @@ def _now_naive() -> datetime:
     return now_shanghai().replace(tzinfo=None)
 
 
-def begin(provider: str, user_id: int) -> Dict[str, Any]:
+def browser_binding_hash(browser_token: str) -> str:
+    """把浏览器绑定因子折成定长哈希；cookie 原文不进库、不进日志。"""
+    return hashlib.blake2s(browser_token.encode('utf-8'), digest_size=16).hexdigest()
+
+
+def begin(provider: str, user_id: int, browser_token: Optional[str] = None) -> Dict[str, Any]:
     """发起授权：DCR → PKCE → 落 state → 返回浏览器授权 URL。
 
     ``state`` 与 verifier 分离保存：URL 里只有 state，verifier 加密落库，
     回调时再取出来换 token（PKCE 的关键就是 verifier 只在本机出现过）。
+
+    ``browser_token`` 是 HTTP 入口下发的 HttpOnly cookie 值。它被折成哈希后
+    与 verifier 一起加密落库；回调必须用同一浏览器的 cookie 比对才能消费 state。
+    服务直调（测试 / 内部编排）不传则不产生绑定，HTTP 入口必须传。
     """
     config = provider_config(provider)
     validate_token_endpoint(config.token_endpoint, provider)
@@ -208,6 +219,9 @@ def begin(provider: str, user_id: int) -> Dict[str, Any]:
     verifier, challenge = pkce_pair()
     state = secrets.token_urlsafe(32)
     expires_at = _now_naive() + DEFAULT_STATE_TTL
+    payload: Dict[str, str] = {'verifier': verifier}
+    if browser_token:
+        payload['browser_hash'] = browser_binding_hash(browser_token)
 
     with _write_session() as db:
         db.add(
@@ -215,7 +229,7 @@ def begin(provider: str, user_id: int) -> Dict[str, Any]:
                 state=state,
                 user_id=user_id,
                 provider=provider,
-                verifier_cipher=encrypt_payload({'verifier': verifier}, current_version()),
+                verifier_cipher=encrypt_payload(payload, current_version()),
                 key_version=current_version(),
                 expires_at=expires_at,
             )
@@ -250,11 +264,39 @@ def current_version() -> int:
     return current_key_version()
 
 
-def _consume_state(provider: str, state: str) -> Tuple[int, str]:
-    """原子消费 state：条件 UPDATE 保证并发下只有一个请求能成功。"""
+def _consume_state(provider: str, state: str, browser_token: Optional[str] = None) -> Tuple[int, str]:
+    """原子消费 state：条件 UPDATE 保证并发下只有一个请求能成功。
+
+    浏览器绑定必须在 UPDATE **之前**校验：不匹配就直接拒绝，不能把 state 烧掉，
+    否则攻击者拿别人的 state 乱点一次就能让真正发起者的回调失效。
+    """
     if not state or len(state) > 100:
         raise McpAuthError('授权请求无效，请重新发起连接', provider='oauth')
     with _write_session() as db:
+        row = (
+            db.query(McpOAuthState)
+            .filter(
+                and_(
+                    McpOAuthState.state == state,
+                    McpOAuthState.provider == provider,
+                    McpOAuthState.used_at.is_(None),
+                )
+            )
+            .first()
+        )
+        if row is None:
+            raise McpAuthError('授权请求无效或已使用，请重新发起连接', provider='oauth')
+        if row.expires_at <= _now_naive():
+            raise McpAuthError('授权请求已超时，请重新发起连接', provider='oauth')
+        payload = decrypt_payload(row.verifier_cipher, row.key_version)
+        verifier = payload.get('verifier')
+        if not verifier:
+            raise McpAuthError('授权请求数据损坏，请重新发起连接', provider='oauth')
+        browser_hash = payload.get('browser_hash')
+        if browser_hash is not None and (
+            not browser_token or not secrets.compare_digest(str(browser_hash), browser_binding_hash(browser_token))
+        ):
+            raise McpAuthError('授权请求与当前浏览器不匹配，请重新发起连接', provider='oauth')
         updated = (
             db.query(McpOAuthState)
             .filter(
@@ -268,12 +310,6 @@ def _consume_state(provider: str, state: str) -> Tuple[int, str]:
         )
         if not updated:
             raise McpAuthError('授权请求无效或已使用，请重新发起连接', provider='oauth')
-        row = db.query(McpOAuthState).filter_by(state=state).one()
-        if row.expires_at <= _now_naive():
-            raise McpAuthError('授权请求已超时，请重新发起连接', provider='oauth')
-        verifier = decrypt_payload(row.verifier_cipher, row.key_version).get('verifier')
-        if not verifier:
-            raise McpAuthError('授权请求数据损坏，请重新发起连接', provider='oauth')
         return row.user_id, verifier
 
 
@@ -300,12 +336,12 @@ def provider_for_state(state: str) -> Optional[str]:
         return row[0] if row else None
 
 
-def callback(provider: str, state: str, code: str) -> int:
-    """授权回调：校验 state → code 换 token → 加密入库；返回所属 user_id。"""
+def callback(provider: str, state: str, code: str, browser_token: Optional[str] = None) -> int:
+    """授权回调：校验 state + 浏览器绑定 → code 换 token → 加密入库；返回所属 user_id。"""
     config = provider_config(provider)
     if not code:
         raise McpAuthError('授权未携带有效凭证，请重新发起连接', provider='oauth')
-    user_id, verifier = _consume_state(provider, state)
+    user_id, verifier = _consume_state(provider, state, browser_token)
     payload = _http_post(
         config.token_endpoint,
         {

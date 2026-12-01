@@ -43,6 +43,21 @@ def fake_upstream(monkeypatch):
     monkeypatch.setattr(oauth, '_http_post', fake_post)
 
 
+def test_cors_allows_credentials_for_oauth_binding_cookie(client):
+    """跨源 app → api 部署必须允许凭据，否则 begin 下发的 cookie 浏览器存不下来。"""
+    resp = client.open(
+        '/api/mcp/oauth/begin/',
+        method='OPTIONS',
+        headers={
+            'Origin': 'http://localhost:8848',
+            'Access-Control-Request-Method': 'POST',
+            'Access-Control-Request-Headers': 'content-type,authorization',
+        },
+    )
+    assert resp.headers.get('Access-Control-Allow-Credentials') == 'true'
+    assert resp.headers.get('Access-Control-Allow-Origin') == 'http://localhost:8848'
+
+
 def test_callback_path_is_public_but_connections_are_not():
     assert _is_public('/api/mcp/oauth/callback/', 'GET') is True
     assert _is_public('/api/mcp/connections/', 'GET') is False
@@ -102,6 +117,30 @@ def test_oauth_begin_callback_and_replay(client, fake_upstream):
     # 重放：state 已消费，必须 400 而不是再次写库
     replay = client.get(f'/api/mcp/oauth/callback/?state={state}&code=auth-code')
     assert replay.status_code == 400
+
+
+def test_oauth_browser_binding_cookie_blocks_foreign_browser(client, app, fake_upstream):
+    """begin 下发的绑定 cookie 必须拦住「攻击者发起、受害者完成」的回调。"""
+    begin_resp = client.post('/api/mcp/oauth/begin/', json={'provider': 'tzzb'})
+    assert begin_resp.status_code == 200
+    set_cookie = begin_resp.headers['Set-Cookie']
+    assert 'mcp_oauth_browser=' in set_cookie
+    assert 'HttpOnly' in set_cookie
+    assert 'SameSite=Lax' in set_cookie
+    assert 'Path=/api/mcp/oauth' in set_cookie
+    state = parse_qs(urlparse(begin_resp.get_json()['data']['authorization_url']).query)['state'][0]
+
+    # 另一个浏览器（没有绑定 cookie）拿到攻击者的 URL：必须 400，且不能烧掉 state。
+    victim = app.test_client()
+    foreign = victim.get(f'/api/mcp/oauth/callback/?state={state}&code=auth-code')
+    assert foreign.status_code == 400
+    assert client.get('/api/mcp/connections/').get_json()['data'] == []
+
+    # 真正发起者的浏览器仍能完成授权。
+    own = client.get(f'/api/mcp/oauth/callback/?state={state}&code=auth-code')
+    assert own.status_code == 302
+    listing = client.get('/api/mcp/connections/').get_json()['data']
+    assert [row['provider'] for row in listing] == ['tzzb']
 
 
 def test_oauth_callback_redirect_uses_hash_route(client, fake_upstream):

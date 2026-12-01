@@ -87,7 +87,8 @@ export function beginMcpOAuth(provider: string) {
   return http.request<McpEnvelope<McpOAuthBegin>>(
     "post",
     "/api/mcp/oauth/begin/",
-    { data: { provider } }
+    // 后端把浏览器绑定因子写进 cookie；跨源部署（app → api 子域）必须带凭据才收得到。
+    { data: { provider }, withCredentials: true }
   );
 }
 
