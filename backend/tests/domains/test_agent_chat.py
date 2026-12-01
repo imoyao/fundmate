@@ -13,6 +13,7 @@ from app.core.exceptions import ErrorCode
 from app.domains.agent.models import AgentSession, AgentTrace
 from app.services.ai_recognizer import guards as ai_guards
 from app.services.ai_recognizer import llm as llm_module
+from app.services.ai_recognizer import thinking as thinking_module
 from app.services.ai_recognizer import tools as tools_mod
 
 
@@ -406,3 +407,94 @@ def test_chat_llm_abort_returns_cancelled_and_writes_trace(client, monkeypatch, 
     assert trace.intent == 'cancelled'
     assert trace.turn == 3  # 记「第 3 轮被取消」，而不是还原后的 2
     assert trace.tokens == 0
+
+
+# ── 深度思考档位贯通（D145）────────────────────────────────────────────────
+# 关心的是「用户选的档位**真的**传到了每一次模型调用」：决策轮与叙事轮
+# 若有一处漏传，用户选 fast 却仍有一半调用开着思考（首字延迟白等）。
+
+
+def _thinking_of(client, monkeypatch, mode=None, session_id='sess-thinking', message='我的资产总览'):
+    """跑一轮并返回各次模型调用收到的 thinking 参数列表。
+
+    决策轮与叙事轮的替身用 response_format 区分（决策轮要 json_object）。
+
+    session_id / message 必须**每条用例各不相同**：重复问法守卫
+    （safety/repeat_tracker.py）按 session 累计「连续同问次数」，阈值 3，
+    共用同一问法会在第 3 次起改走标准话术——那样模型压根不被调用，
+    断言看到的是空列表而非档位映射。
+    """
+    seen = []
+
+    def fake(content, system_prompt, **kwargs):
+        seen.append(kwargs.get('thinking'))
+        if kwargs.get('response_format'):
+            return '{"action":"execute_tool","tool_name":"get_assets_overview","tool_params":{}}'
+        return '您的净资产为 0 元。'
+
+    monkeypatch.setattr(llm_module, 'call_llm', fake)
+    body = {'message': message, 'session_id': session_id}
+    if mode is not None:
+        body['thinking'] = mode
+    resp = client.post('/api/agent/chat/', json=body)
+    assert resp.status_code == 200, resp.get_json()
+    return seen
+
+
+def test_thinking_fast_applies_to_all_llm_calls(client, monkeypatch, db):
+    """fast 档：决策轮与叙事轮**都**收到 thinking='disabled'（无一漏传）。"""
+    monkeypatch.setattr(thinking_module, 'OPS_FALLBACK', None)
+    db.add(AgentSession(session_id='sess-think-fast', user_id=1))
+    db.commit()
+    seen = _thinking_of(client, monkeypatch, mode='fast', session_id='sess-think-fast', message='我持有的基金总览')
+    assert len(seen) >= 2, '决策轮 + 叙事轮至少两次调用'
+    assert set(seen) == {'disabled'}, f'fast 档应全部关思考，实际 {seen}'
+
+
+def test_thinking_deep_applies_to_all_llm_calls(client, monkeypatch, db):
+    """deep 档：全部收到 thinking='enabled'（显式传，不依赖服务端默认）。"""
+    monkeypatch.setattr(thinking_module, 'OPS_FALLBACK', None)
+    db.add(AgentSession(session_id='sess-think-deep', user_id=1))
+    db.commit()
+    seen = _thinking_of(client, monkeypatch, mode='deep', session_id='sess-think-deep', message='帮我深度分析一下持仓')
+    assert len(seen) >= 2
+    assert set(seen) == {'enabled'}, f'deep 档应全部开思考，实际 {seen}'
+
+
+def test_thinking_absent_keeps_previous_behaviour(client, monkeypatch, db):
+    """不带 thinking 字段（**旧客户端**）→ 走运维兜底，缺省为 None = 服务端默认。
+
+    这是向后兼容的硬要求：字段引入前的请求行为必须一个字节都不变。
+    """
+    monkeypatch.setattr(thinking_module, 'OPS_FALLBACK', None)
+    db.add(AgentSession(session_id='sess-think-absent', user_id=1))
+    db.commit()
+    seen = _thinking_of(
+        client, monkeypatch, mode=None, session_id='sess-think-absent', message='我的账户现在是什么情况'
+    )
+    assert len(seen) >= 2
+    assert set(seen) == {None}, f'缺省应为 None（不传参数），实际 {seen}'
+
+
+def test_thinking_auto_falls_back_to_ops_fallback(client, monkeypatch, db):
+    """auto 档：落到运维兜底 ARK_AGENT_THINKING（换档 / 事故止血的总闸）。"""
+    monkeypatch.setattr(thinking_module, 'OPS_FALLBACK', 'disabled')
+    db.add(AgentSession(session_id='sess-think-auto', user_id=1))
+    db.commit()
+    seen = _thinking_of(client, monkeypatch, mode='auto', session_id='sess-think-auto', message='我家底有多少钱')
+    assert set(seen) == {'disabled'}, f'auto 应落到运维兜底，实际 {seen}'
+
+
+def test_thinking_invalid_mode_rejected(client, monkeypatch):
+    """非法档位 → 422（请求 schema 层挡住，不进模型）。"""
+    resp = client.post('/api/agent/chat/', json={'message': '你好', 'thinking': 'turbo'})
+    assert resp.status_code == 422
+
+
+def test_thinking_mode_is_normalized(client, monkeypatch, db):
+    """档位名归一：大小写 / 空白都认（前端不该因一个空格走不通）。"""
+    monkeypatch.setattr(thinking_module, 'OPS_FALLBACK', None)
+    db.add(AgentSession(session_id='sess-think-norm', user_id=1))
+    db.commit()
+    seen = _thinking_of(client, monkeypatch, mode=' FAST ', session_id='sess-think-norm', message='净资产概览')
+    assert set(seen) == {'disabled'}, f'归一后应为 fast，实际 {seen}'

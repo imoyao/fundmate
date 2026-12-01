@@ -72,6 +72,8 @@ def agent_chat():
             server_ctx={'family_id': get_family_id(), 'visible_ledger_ids': sorted(visible_ledger_id_set(db))},
             # 本轮 id（可选）：带了它，客户端在首轮（还没有 session_id 时）也能定向取消
             turn_id=payload.turn_id,
+            # 深度思考档位（D145）：auto / fast / deep，缺省 auto（= 引入前的行为）
+            thinking_mode=payload.thinking or 'auto',
         )
     return jsonify({'data': out, 'message': 'ok'})
 

@@ -25,6 +25,24 @@
       </p>
 
       <div class="chat-input-row">
+        <!-- 思考档位（D145）：逐轮可选。放在胶囊**外面**而不是里面——胶囊是
+             「写一句话」的主体，档位是参数控件，混进胶囊会让输入区显得拥挤。
+             档位名只有三个字，解释挂 title（悬停可见），不占常驻空间。 -->
+        <el-select
+          v-model="thinking"
+          class="chat-thinking"
+          size="small"
+          aria-label="思考档位"
+          :title="THINKING_HINTS[thinking]"
+        >
+          <el-option
+            v-for="mode in THINKING_MODES"
+            :key="mode"
+            :label="THINKING_LABELS[mode]"
+            :value="mode"
+            :title="THINKING_HINTS[mode]"
+          />
+        </el-select>
         <div class="chat-input-pill">
           <el-input
             ref="taRef"
@@ -63,10 +81,20 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { ArrowUp } from "@element-plus/icons-vue";
+import type { AgentThinkingMode } from "@/api/agent";
+import {
+  THINKING_HINTS,
+  THINKING_LABELS,
+  THINKING_MODES
+} from "../agentThinking";
 
 defineOptions({ name: "AgentComposer" });
 
 const model = defineModel<string>({ required: true });
+/** 本轮思考档位（D145）：v-model:thinking-mode，逐轮生效 */
+const thinking = defineModel<AgentThinkingMode>("thinkingMode", {
+  required: true
+});
 
 const props = defineProps<{
   /** 思考中：复合按钮换成停止态 */
@@ -160,6 +188,13 @@ defineExpose({ focus });
   display: flex;
   gap: var(--space-2);
   align-items: flex-end;
+}
+
+/* 思考档位：固定窄宽（三个字够放），不跟输入胶囊抢注意力。
+   视觉走「输入基线」令牌（element-plus.scss），此处只定几何。 */
+.chat-thinking {
+  flex: 0 0 auto;
+  width: 84px;
 }
 
 .chat-input-pill {

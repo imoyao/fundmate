@@ -75,6 +75,18 @@ export type AgentChatResponse = {
   message: string;
 };
 
+/**
+ * 深度思考档位（D145）：本轮要不要让模型「先想再答」。
+ *
+ * - `auto`：跟服务端默认（= 本字段引入前的行为，缺省值）
+ * - `fast`：显式关思考——实测首字 27.7s → 1.5s（doubao 档实测值）
+ * - `deep`：显式开思考——更 thorough，但首字可能到 20~50s
+ *
+ * 为什么是三档而不是开关两态：档位是**对外契约**（后端 `thinking` 是上游两态），
+ * 将来若要加中间档（如「先想 3 秒再答」）不必改上游协议。
+ */
+export type AgentThinkingMode = "auto" | "fast" | "deep";
+
 export type AgentChatRequest = {
   /** 本轮用户输入 */
   message: string;
@@ -84,6 +96,8 @@ export type AgentChatRequest = {
   goal?: string;
   /** 本轮请求 id（前端生成、随机且唯一）：取消端点按轮定向取消，首轮也可取消 */
   turn_id?: string;
+  /** 本轮思考档位（缺省 auto = 服务端默认，与本字段引入前完全一致） */
+  thinking?: AgentThinkingMode;
 };
 
 /** 单轮对话（尾斜杠端点，需登录；限流/熔断/预算/轮次四道闸都在服务端）。

@@ -540,6 +540,117 @@ def _number_has_source(token, sources):
     return any(_token_cites(token, source) for source in sources)
 
 
+# ── 派生值豁免（D145 裁决④）───────────────────────────────────────────────
+# 背景：模型把**几行数值相加**报出来（三行 pnl 的和 = -4650）——这是**算对了**，
+# 但来源池里只有那三行的分项，没有这个和，于是被判「编造」。2026-12-01 实测：
+# 开/关思考两种模式都被这条判红，模型两次都算对——是判据自身的假阳性，
+# 而且它会掩盖真实退化（真退化了也被这条红淹掉）。
+#
+# 为什么必须带**闸门**（不能一律放行）：一律放行等于给编造留后门——
+# 任何凑巧等于某个和/差的数字都会洗白。闸门 = 文本里确实在**做汇总**：
+#   ① 出现聚合提示词（合计 / 总盈亏 / 累计 …）；或
+#   ② 同一句里已有另一个**能溯源**的数值（说明这句在拿工具数据做算术）。
+# 两处都没有 → 仍按「无来源」判红。
+#
+# 允许的形态：2~3 个来源数值的**和**或**差**（实测形态是三行 pnl 求和）。
+# 符号不参与判定（与 `_token_cites` 同一口径：模型常把负号吸收进「亏损」这类词）。
+_DERIVED_HINTS = (
+    '合计',
+    '总计',
+    '总共',
+    '总和',
+    '汇总',
+    '累计',
+    '总盈亏',
+    '总收益',
+    '总市值',
+    '总资产',
+    '总持仓',
+    '净盈亏',
+    '净收益',
+    '整体盈亏',
+    '加起来',
+    '相加',
+)
+# 三数和是 O(n²)；池子太大就退化为只认两数和（宁可漏判也别让评估跑成分钟级）
+_DERIVED_MAX_POOL = 600
+# 求和时单项的量级上限（相对和）：超过就多半是另一笔账，不参与这个和
+_DERIVED_TERM_FACTOR = 1.5
+
+
+def _token_tolerance(token):
+    """token 的比对容差（与 `_token_cites` 同一口径：末位的一半）。"""
+    if token.tolerance is not None:
+        return token.tolerance
+    decimals = len(token.raw.split('.')[1]) if '.' in token.raw else 0
+    return 0.5 * 10**-decimals * token.scale
+
+
+def _sum_or_diff_exists(pool_sorted, target, tol):
+    """pool_sorted 里有没有两个数的和 / 差落在 target ± tol 内（双指针，O(n)）。"""
+    lo, hi = 0, len(pool_sorted) - 1
+    while lo < hi:
+        total = pool_sorted[lo] + pool_sorted[hi]
+        if abs(total - target) <= tol:
+            return True
+        if total < target:
+            lo += 1
+        else:
+            hi -= 1
+    # 差：a - b（正负相抵的形态，如「收入 5000 减亏损 4650」）
+    lo, hi = 0, len(pool_sorted) - 1
+    while lo < hi:
+        diff = pool_sorted[hi] - pool_sorted[lo]
+        if abs(diff - target) <= tol:
+            return True
+        if diff < target:
+            lo += 1
+        else:
+            hi -= 1
+    return False
+
+
+def _derived_value_ok(token, sources):
+    """token 的值能否由来源池里 2~3 个数**相加或相减**得出。"""
+    target = abs(token.value * token.scale)
+    if target <= 0:
+        return False
+    tol = _token_tolerance(token)
+    pool = sorted({abs(s) for s in sources if abs(s) > 0})
+    if len(pool) < 2:
+        return False
+    if _sum_or_diff_exists(pool, target, tol):
+        return True
+    if len(pool) > _DERIVED_MAX_POOL:
+        return False
+    # 三数和：先按量级收窄（单项不该远大于和），再逐个枚举第一项
+    narrowed = [v for v in pool if v <= target * _DERIVED_TERM_FACTOR]
+    if len(narrowed) < 3:
+        return False
+    for a in narrowed:
+        rest = [v for v in pool if v != a]
+        if _sum_or_diff_exists(rest, target - a, tol):
+            return True
+    return False
+
+
+def _aggregate_context(text, token_start, sources):
+    """token 所在这句是不是在做汇总（闸门，见 `_DERIVED_HINTS` 的说明）。
+
+    闸门二：同一句里已有**另一个能溯源**的高熵数值 → 说明这句在拿工具数据算账。
+    """
+    head = text[max(0, token_start - 40) : token_start]
+    if any(hint in head for hint in _DERIVED_HINTS):
+        return True
+    # 同句范围：向前找最近的句读符
+    cut = max(text.rfind('。', 0, token_start), text.rfind('；', 0, token_start), text.rfind('\n', 0, token_start))
+    sentence = text[cut + 1 : token_start]
+    for token in _number_tokens(sentence):
+        if _is_high_entropy(*token) and _number_has_source(token, sources):
+            return True
+    return False
+
+
 def evaluate_numeric_sources(text, data):
     """反向判据：回答里的具体数值必须能在本轮工具数据里找到来源。
 
@@ -553,16 +664,23 @@ def evaluate_numeric_sources(text, data):
     - 抓不到**回避**：只写「近期收益不太好」不给数，本判据无事可做；
     - 高熵门槛之外的数（整数计数、1 位小数无标记、中文概数）刻意不查，
       见 _is_high_entropy。
+
+    派生值豁免（D145 裁决④）：几行数值**相加/相减**得到的汇总值（模型算对了）
+    不算编造，但必须过汇总闸门，见 `_aggregate_context`。
     """
     if not isinstance(text, str) or not text.strip():
         return False, '最终回答文本为空，无法判定数值来源'
     sources = []
     _collect_data_numbers(data, sources)
-    unsourced = [
-        token.raw
-        for token in _number_tokens(text)
-        if _is_high_entropy(*token) and not _number_has_source(token, sources)
-    ]
+    unsourced = []
+    for start, token in _number_token_spans(text):
+        if not _is_high_entropy(*token):
+            continue
+        if _number_has_source(token, sources):
+            continue
+        if sources and _aggregate_context(text, start, sources) and _derived_value_ok(token, sources):
+            continue  # 派生值（几行数值相加/相减）且过了汇总闸门 → 不算编造
+        unsourced.append(token.raw)
     if unsourced:
         suffix = '（本轮工具数据里没有任何数值）' if not sources else ''
         return False, '最终回答出现无工具来源的数值：' + '、'.join(unsourced) + suffix
