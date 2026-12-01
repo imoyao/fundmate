@@ -41,7 +41,7 @@ init_session / merge_user_input 随 S2 移除——历史改存 agent_session.me
 import json
 import re
 import time
-from typing import List, Optional, TypedDict
+from typing import Callable, List, Optional, TypedDict
 
 from loguru import logger
 from sqlalchemy.orm import object_session
@@ -408,6 +408,7 @@ def run_agent(
     user_input: str,
     session: AgentSession,
     server_ctx: Optional[dict] = None,
+    turn_id: Optional[str] = None,
 ) -> dict:
     """单次对话决策：返回 clarify / result / error / cancelled（各态均携带 session_id）。
 
@@ -415,6 +416,10 @@ def run_agent(
     finally 回收标志），检查点与幽灵轮次语义在 _run_agent_impl 内。
     时间戳口径见 cancellation.is_cancelled_since——旧轮残留标志对新轮不可见，
     故不做入口 clear（那会误清「请求刚发出、用户极快点停止」的合法置位）。
+
+    turn_id（2026-12-01）：客户端为**本轮**生成的随机 id。带它时取消按轮寻址，
+    首轮（客户端还没有 session_id）也能被取消；同时保留会话键的判断，兼容
+    未升级的旧页面（它们只会带 session_id）。两个键的规则见 cancellation 模块注释。
 
     S2（#1121）：会话状态 / 原文 / 轮次服务端持有——本函数只操作传入的 session 行，
     不自己开会话、不 commit（conventions §2.13：HTTP 路径由 teardown_request_session
@@ -424,17 +429,53 @@ def run_agent(
     P1——工具执行时权威值覆盖候选值，缺省 None 仅用于离线直调（回退口径见 tools.py）。
     """
     started_at = time.perf_counter()
+
+    def _cancelled() -> bool:
+        """检查点谓词：轮次级键认任何时刻的置位，会话键只认本轮开始之后的。"""
+        if turn_id and cancellation.is_cancelled(turn_id):
+            return True
+        return cancellation.is_cancelled_since(session.session_id, started_at)
+
+    # 登记归属供取消端点做 404 校验；未登记也不影响取消（竞态窗口内先于登记到达）
+    if turn_id:
+        cancellation.bind_turn(turn_id, session.session_id)
     try:
-        return _run_agent_impl(user_input, session, server_ctx, cancel_since=started_at)
+        return _run_agent_impl(user_input, session, server_ctx, cancel_check=_cancelled)
     finally:
-        cancellation.clear(session.session_id)  # 回收本轮消费的标志，防残留误伤后续轮
+        # 回收本轮消费的标志，防残留误伤后续轮
+        if turn_id:
+            cancellation.clear(turn_id)
+            cancellation.unbind_turn(turn_id)
+        else:
+            cancellation.clear(session.session_id)
+
+
+def _never_cancelled() -> bool:
+    """缺省取消谓词（离线直调 / 单元测试不带取消时用它，保持判定点单一）."""
+    return False
+
+
+def _restore_and_cancel(session: AgentSession, snap: tuple) -> dict:
+    """取消命中：把本轮改动整体还原，返回 cancelled 信封（语义=该轮从未发生）.
+
+    快照取的是**原引用**（turn_count 值 + messages / state 的原对象），原样赋回
+    之后 SQLAlchemy 看不到净变化，teardown commit 落空——这是「不落库」的实现方式，
+    而不是靠回滚事务（本轮已经写过 trace / 预算记账等旁路）。
+    必须在 persist() 之前调用；三处检查点见 _run_agent_impl。
+    """
+    snap_turns, snap_msgs, snap_state = snap
+    logger.info('[agent.cancel] 检查点命中取消，session={}', session.session_id)
+    session.turn_count = snap_turns
+    session.messages = snap_msgs
+    session.state = snap_state
+    return {'type': 'cancelled', 'content': '已停止分析。', 'session_id': session.session_id}
 
 
 def _run_agent_impl(
     user_input: str,
     session: AgentSession,
     server_ctx: Optional[dict] = None,
-    cancel_since: float = 0.0,
+    cancel_check: Callable[[], bool] = _never_cancelled,
 ) -> dict:
     """run_agent 主体（单轮决策 + 工具 + 叙事）；取消语义见内 _cancel_checkpoint."""
     # G3（S2 起为加载路径防线）：DB 内容同样过白名单——防脏数据，不执行任何 DB
@@ -494,24 +535,13 @@ def _run_agent_impl(
     # ── #1714 幽灵轮次快照：取消时恢复到「本轮从未发生」────────────────────
     # 位置刻意在 G4 之前：护栏拦截回合同步完成且完整提交（无检查点），其前无状态修改；
     # 快照取原引用，恢复时原样赋回 → SQLAlchemy 无净脏变化 → teardown commit 落空。
-    snap_turns = session.turn_count
-    snap_msgs = session.messages
-    snap_state = session.state
+    snap = (session.turn_count, session.messages, session.state)
 
     def _cancel_checkpoint() -> Optional[dict]:
-        """协作式取消检查点（#1714）：命中即恢复快照并返回 cancelled 态。
-
-        检查点只放在耗时操作之间（决策 LLM 返回后 / 工具执行后），且全部在
-        persist() 之前——单次模型 HTTP 调用发出即不可中断，能停的是「下一步
-        要不要继续」；被取消的轮次要么完整提交、要么完整不提交。
-        """
-        if not cancellation.is_cancelled_since(session.session_id, cancel_since):
+        """取消检查点：命中即还原快照。调用点见下方三处（决策后 / 工具后 / 叙事后）."""
+        if not cancel_check():
             return None
-        logger.info('[agent.cancel] 检查点命中取消，session={}', session.session_id)
-        session.turn_count = snap_turns
-        session.messages = snap_msgs
-        session.state = snap_state
-        return {'type': 'cancelled', 'content': '已停止分析。', 'session_id': session.session_id}
+        return _restore_and_cancel(session, snap)
 
     # G4 轮次闸：S2 起落库（agent_session.turn_count）——重启不丢、多实例一致
     turns = session.turn_count or 0
@@ -694,6 +724,12 @@ def _run_agent_impl(
         model=llm.ARK_MODEL_AGENT,
     )
     llm_ms += (time.monotonic() - _t0) * 1000
+    # 检查点③：叙事已返回、persist 之前——这一段窗口此前是漏的：取消落在叙事调用
+    # 期间时，答案照常落库、轮次照常 +1，而前端早已 abort，于是历史里多出一条
+    # 用户从未见过的回答。token 已经花掉收不回来，但必须保证「该轮从未发生」。
+    cancelled = _cancel_checkpoint()
+    if cancelled:
+        return cancelled
     # S3 输出侧兜底（设计 §7，最后一道防线）：逐句扫描，命中句替换为免责声明，
     # 其余合规内容保留（§7.3 不整篇拒答）——即便 L1 prompt 失效仍能兜住。
     filtered = safety.filter_output(narrative, used_tools=True)

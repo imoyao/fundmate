@@ -70,28 +70,49 @@ def agent_chat():
             # 账户/持仓/汇总类工具才不再只按 family_id 全量取数（D125 已论证 family_id
             # 在有 private 账户时会从「正确作用域」退化成「过宽作用域」）。
             server_ctx={'family_id': get_family_id(), 'visible_ledger_ids': sorted(visible_ledger_id_set(db))},
+            # 本轮 id（可选）：带了它，客户端在首轮（还没有 session_id 时）也能定向取消
+            turn_id=payload.turn_id,
         )
     return jsonify({'data': out, 'message': 'ok'})
 
 
 @agent_bp.post('/chat/cancel/', strict_slashes=False)
 def agent_chat_cancel():
-    """标记会话取消（#1714 L2）：正在跑的 run_agent 在下一检查点提前收尾.
+    """标记本轮 / 本会话取消（#1714 L2）：正在跑的 run_agent 在下一检查点提前收尾.
 
     协作式取消的语义边界：单次模型 HTTP 调用发出即不可中断，能停的是
-    「下一步要不要继续」——本端点只置位，检查点在 run_agent 的轮与轮 /
-    工具与工具之间（见 ai_recognizer/cancellation.py 与 agent_loop）。
+    「下一步要不要继续」——本端点只置位，检查点在 run_agent 的决策后 / 工具后 /
+    叙事之后（前两处省后续调用，第三处省「答案照常落库」，见 agent_loop）。
+
+    两种寻址（schema 保证至少给一个）：
+    - ``turn_id``（2026-12-01 新增，推荐）：按**本轮**取消，首轮同样有效。
+      归属校验只在注册表已登记该轮时做（登记发生在 run_agent 入口）——未登记
+      要么是竞态窗口（请求还在路上），要么该轮已结束；两种情况都置位：前者正是
+      要补的窗口，后者是无害的一次性标志。不登记归属时也不返回存在性差异，
+      故 404 只代表「这一轮属于别人」。
+    - ``session_id``（旧客户端）：只取消本轮开始之后置位的标志，口径未变。
 
     零成本端点：不进限流 / 熔断 / 预算闸（不发模型调用），但登录与归属校验
     （get_owned，404 口径与 chat 同源，防越权探测）一个不少。
     """
     user_id = _current_user_id()
     payload = parse_body(AgentCancelRequest)
+    turn_id = (payload.turn_id or '').strip()
+    if turn_id:
+        owner = cancellation.turn_session(turn_id)
+        if owner:
+            with database.user_session() as db:
+                session_store.get_owned(db, session_id=owner, user_id=user_id)
+        cancellation.request_cancel(turn_id)
+        logger.info('[agent.cancel] 收到取消请求，turn={} session={}', turn_id, owner or '-')
+        return jsonify({'data': {'session_id': owner, 'turn_id': turn_id}, 'message': 'ok'})
+
+    session_id = (payload.session_id or '').strip()
     with database.user_session() as db:
-        session_store.get_owned(db, session_id=payload.session_id, user_id=user_id)
-    cancellation.request_cancel(payload.session_id)
-    logger.info('[agent.cancel] 收到取消请求，session={}', payload.session_id)
-    return jsonify({'data': {'session_id': payload.session_id}, 'message': 'ok'})
+        session_store.get_owned(db, session_id=session_id, user_id=user_id)
+    cancellation.request_cancel(session_id)
+    logger.info('[agent.cancel] 收到取消请求，session={}', session_id)
+    return jsonify({'data': {'session_id': session_id}, 'message': 'ok'})
 
 
 @agent_bp.get('/sessions/', strict_slashes=False)

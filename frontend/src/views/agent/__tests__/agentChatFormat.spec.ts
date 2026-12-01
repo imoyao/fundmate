@@ -5,6 +5,7 @@ import {
   formatCell,
   isCancelled,
   isScalarRecord,
+  isTimeout,
   roleLabel,
   sanitizeBlocks,
   stripEmoji
@@ -195,5 +196,18 @@ describe("isCancelled", () => {
   it("普通错误不算取消（不能被误吞成「静默结束」）", () => {
     expect(isCancelled({ message: "Network Error" })).toBe(false);
     expect(isCancelled(undefined)).toBe(false);
+  });
+});
+
+describe("isTimeout", () => {
+  it("axios 超时（ECONNABORTED / timeout 文案）识别为超时", () => {
+    expect(isTimeout({ code: "ECONNABORTED" })).toBe(true);
+    expect(isTimeout({ message: "timeout of 200000ms exceeded" })).toBe(true);
+  });
+
+  it("取消与普通错误都不算超时（超时分支要补一次取消，不能误触发）", () => {
+    expect(isTimeout({ code: "ERR_CANCELED" })).toBe(false);
+    expect(isTimeout({ message: "Network Error" })).toBe(false);
+    expect(isTimeout(undefined)).toBe(false);
   });
 });

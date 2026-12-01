@@ -1,8 +1,13 @@
 import { http } from "@/utils/http";
 
 // LLM 单轮内部可能多次调用模型（决策轮 + 叙事轮，单次可达 60s + 重试），
-// 全局 axios 超时 10s 不够，同 ocr.ts 单独放宽
-const CHAT_TIMEOUT = 120000;
+// 全局 axios 超时 10s 不够，同 ocr.ts 单独放宽。
+//
+// 200s 而不是 120s（2026-12-01）：后端最坏路径是「决策 60s → 退避 → 重试 60s →
+// 叙事 60s」≈ 180s+，120s 会在慢路径上必然超时。超时只断开浏览器连接、
+// 不会让后端停手，于是用户看到「请求超时」而服务端还在烧 token、还会把整轮落库
+// （见 send() 的 isTimeout 分支：超时同样补一次取消）。
+const CHAT_TIMEOUT = 200000;
 
 /** 澄清态：模型信息不足，content 即追问文本 */
 export type AgentClarifyTurn = {
@@ -77,6 +82,8 @@ export type AgentChatRequest = {
   session_id?: string;
   /** 分析目标（仅新建会话时生效），缺省后端用默认值 */
   goal?: string;
+  /** 本轮请求 id（前端生成、随机且唯一）：取消端点按轮定向取消，首轮也可取消 */
+  turn_id?: string;
 };
 
 /** 单轮对话（尾斜杠端点，需登录；限流/熔断/预算/轮次四道闸都在服务端）。
@@ -91,14 +98,23 @@ export function agentChat(payload: AgentChatRequest, signal?: AbortSignal) {
   );
 }
 
-/** 标记会话取消（#1714 L2）：正在跑的轮次在服务端下一检查点收尾，不再烧后续模型调用。
+/** 取消端点成功信封：turn 寻址时 session_id 可能为 null（该轮尚未登记归属，见后端注释） */
+export type AgentCancelResponse = {
+  data: { session_id: string | null; turn_id?: string };
+  message: string;
+};
+
+/** 标记本轮 / 本会话取消（#1714 L2）：正在跑的轮次在服务端下一检查点收尾，不再烧后续模型调用。
+ *
+ * 优先按 turn_id 寻址（首轮还没有 session_id 时也能取消）；session_id 保留给旧路径。
  * 前端 fire-and-forget 调用（abort 已保证本地体验，此调用失败静默） */
-export function agentCancel(sessionId: string) {
-  return http.request<{ data: { session_id: string }; message: string }>(
-    "post",
-    "/api/agent/chat/cancel/",
-    { data: { session_id: sessionId } }
-  );
+export function agentCancel(payload: {
+  session_id?: string;
+  turn_id?: string;
+}) {
+  return http.request<AgentCancelResponse>("post", "/api/agent/chat/cancel/", {
+    data: payload
+  });
 }
 
 // —— 历史会话（#1719 历史栏读路径）——

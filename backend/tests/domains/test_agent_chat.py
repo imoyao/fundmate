@@ -28,11 +28,13 @@ def _reset_agent_guards(monkeypatch):
         state.clear()
 
 
-def _post(client, message, session_id=None):
+def _post(client, message, session_id=None, turn_id=None):
     """S2 请求契约：不带 session_id 即由服务端新建会话。"""
     body = {'message': message}
     if session_id is not None:
         body['session_id'] = session_id
+    if turn_id is not None:
+        body['turn_id'] = turn_id
     return client.post('/api/agent/chat/', json=body)
 
 
@@ -231,3 +233,106 @@ def test_chat_cancelled_turn_envelope(client, monkeypatch, db):
     assert not cancellation.is_cancelled_since('sess-cancel-flow', 0.0)
     row = db.query(AgentSession).filter_by(session_id='sess-cancel-flow').first()
     assert row.turn_count == 3
+
+
+# ── 轮次级取消（turn_id，2026-12-01）──
+def test_chat_cancel_by_turn_id_works_without_session(client, db):
+    """首轮（客户端还没有 session_id）也能取消：turn_id 不依赖会话键.
+
+    这是老实现的空洞——首轮 `sessionId` 为 null，前端连 cancel 请求都发不出去，
+    服务端照跑两次模型调用并把整轮落库。
+    """
+    from app.services.ai_recognizer import cancellation
+
+    resp = client.post('/api/agent/chat/cancel/', json={'turn_id': 'turn-first-1'})
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['turn_id'] == 'turn-first-1'
+    assert cancellation.is_cancelled('turn-first-1')
+    cancellation.clear('turn-first-1')
+
+
+def test_chat_first_turn_cancelled_by_turn_id(client, monkeypatch, db):
+    """HTTP 全链路：首轮带 turn_id，请求进行中置位 → 检查点收尾，新会话零轮次."""
+    from app.services.ai_recognizer import cancellation
+
+    def fake(content, system_prompt, **kwargs):
+        if kwargs.get('response_format'):
+            cancellation.request_cancel('turn-first-flow')  # 本轮已开始后置位
+            return '{"action":"execute_tool","tool_name":"get_assets_overview","tool_params":{}}'
+        raise AssertionError('取消命中后不得再发起叙事调用')
+
+    monkeypatch.setattr(llm_module, 'call_llm', fake)
+    monkeypatch.setattr(
+        tools_mod.ToolExecutor,
+        'run',
+        staticmethod(lambda name, params, server_ctx=None: {'status': 'success', 'data': {}}),
+    )
+    resp = _post(client, '帮我分析一下', turn_id='turn-first-flow')
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    assert data['type'] == 'cancelled'
+    # finally 双清：取消标志与归属绑定都不残留
+    assert not cancellation.is_cancelled('turn-first-flow')
+    assert cancellation.turn_session('turn-first-flow') is None
+    row = db.query(AgentSession).filter_by(session_id=data['session_id']).first()
+    assert not row.turn_count  # 幽灵轮次归零（新会话仍是 0）
+
+
+def test_chat_cancel_during_narrative_discards_reply(client, monkeypatch, db):
+    """叙事窗口取消（检查点③）：答案不落库、轮次不 +1.
+
+    此前该窗口没有检查点：叙事调用 10~60s 内的取消照常走到 persist()，
+    历史里多出一条用户从未见过的回答（前端早已 abort）。
+    """
+    from app.services.ai_recognizer import cancellation
+
+    db.add(
+        AgentSession(
+            session_id='sess-cancel-narrative',
+            user_id=1,
+            turn_count=3,
+            messages=[{'user': '旧问题', 'assistant': '旧回答'}],
+        )
+    )
+    db.commit()
+
+    def fake(content, system_prompt, **kwargs):
+        if kwargs.get('response_format'):
+            return '{"action":"execute_tool","tool_name":"get_assets_overview","tool_params":{}}'
+        # 叙事调用内被取消（真实时序：用户在那 10~60s 里点的停止）
+        cancellation.request_cancel('sess-cancel-narrative')
+        return '【结论】本不该落库的答案\n【明细】x\n【风险提示】暂无'
+
+    monkeypatch.setattr(llm_module, 'call_llm', fake)
+    monkeypatch.setattr(
+        tools_mod.ToolExecutor,
+        'run',
+        staticmethod(lambda name, params, server_ctx=None: {'status': 'success', 'data': {}}),
+    )
+    resp = _post(client, '帮我分析一下', session_id='sess-cancel-narrative')
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['type'] == 'cancelled'
+    row = db.query(AgentSession).filter_by(session_id='sess-cancel-narrative').first()
+    assert row.turn_count == 3
+    assert row.messages == [{'user': '旧问题', 'assistant': '旧回答'}]
+
+
+def test_chat_cancel_turn_id_of_other_user_404(client, db):
+    """turn_id 已登记归属时做越权校验：他人会话里的轮次 404，且不得置位."""
+    from app.services.ai_recognizer import cancellation
+
+    db.add(AgentSession(session_id='sess-turn-others', user_id=999))
+    db.commit()
+    cancellation.bind_turn('turn-others', 'sess-turn-others')
+    try:
+        resp = client.post('/api/agent/chat/cancel/', json={'turn_id': 'turn-others'})
+    finally:
+        cancellation.unbind_turn('turn-others')
+    assert resp.status_code == 404
+    assert not cancellation.is_cancelled('turn-others')
+
+
+def test_chat_cancel_requires_a_target(client):
+    """两种寻址至少给一个：都不给是 422（形状错误，不是业务态）."""
+    resp = client.post('/api/agent/chat/cancel/', json={})
+    assert resp.status_code == 422
