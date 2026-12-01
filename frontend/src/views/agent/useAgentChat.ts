@@ -18,9 +18,9 @@
  *    反馈，否则用户会以为「点了没反应」（但也不能弹错误气泡，那是验收 1）。
  */
 
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { agentCancel, agentChat, getAgentSession } from "@/api/agent";
-import type { AgentTurn } from "@/api/agent";
+import type { AgentThinkingMode, AgentTurn } from "@/api/agent";
 import {
   describeError,
   isCancelled,
@@ -30,6 +30,7 @@ import {
   stripEmoji
 } from "./agentChatFormat";
 import type { ChatMessage } from "./agentChatFormat";
+import { loadThinkingMode, saveThinkingMode } from "./agentThinking";
 
 /**
  * 本轮请求 id（随机且唯一）。
@@ -54,6 +55,15 @@ export function useAgentChat() {
   /** 本轮被用户停止：停止后气泡消失，需一句明确反馈 */
   const stopped = ref(false);
   const sessionId = ref<string | null>(null);
+  /**
+   * 本轮思考档位（D145）：auto / fast / deep，缺省 auto（= 引入前的行为）。
+   *
+   * 逐轮可选：用户随时改，改完下一轮就用新档；记在 localStorage 里只为省掉
+   * 「每次开页面重选一遍」，不是会话级设置（会话级要落库字段，本期不做）。
+   */
+  const thinkingMode = ref<AgentThinkingMode>(loadThinkingMode());
+  // 记住上次的选择（写盘失败静默，见 agentThinking.saveThinkingMode）
+  watch(thinkingMode, mode => saveThinkingMode(mode));
   /** 历史栏默认折叠（#1719）：未展开时不发任何列表请求 */
   const historyOpen = ref(false);
   /** 每完成一轮 / 新对话 +1，通知历史栏重拉列表 */
@@ -155,7 +165,9 @@ export function useAgentChat() {
           // S2 服务端权威会话：首轮不带 id，之后回带后端下发的 session_id，状态不落地前端
           session_id: sessionId.value ?? undefined,
           // 本轮 id：首轮也能被取消（session_id 此时还不存在）
-          turn_id: currentTurnId
+          turn_id: currentTurnId,
+          // 本轮思考档位（D145）：auto=服务端默认 / fast=关思考 / deep=开思考
+          thinking: thinkingMode.value
         },
         controller.signal
       );
@@ -251,6 +263,7 @@ export function useAgentChat() {
     bottomRef,
     sendDisabled,
     statusText,
+    thinkingMode,
     send,
     stopPending,
     switchSession,

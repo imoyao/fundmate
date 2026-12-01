@@ -103,6 +103,7 @@
         <AgentComposer
           ref="composerRef"
           v-model="input"
+          v-model:thinking-mode="thinkingMode"
           :pending="pending"
           :send-disabled="sendDisabled"
           :status-text="statusText"
@@ -166,6 +167,7 @@ const {
   bottomRef,
   sendDisabled,
   statusText,
+  thinkingMode,
   send,
   stopPending,
   switchSession,
