@@ -49,6 +49,7 @@ from sqlalchemy.orm import object_session
 from app.core.exceptions import ErrorCode, SBException
 from app.domains.agent.models import AgentSession, AgentTrace
 from app.services.ai_recognizer import (
+    agent_decision,
     cancellation,
     guards,
     llm,
@@ -652,22 +653,21 @@ def _run_agent_impl(
         cancelled = _cancel_checkpoint()
         if cancelled:
             return cancelled
-        _t0 = time.monotonic()
         try:
-            raw = llm_call(
-                content=[{'type': 'text', 'text': prompt}],
-                system_prompt=_decision_system_prompt(user_input),
-                response_format={'type': 'json_object'},
-                temperature=0.1,
+            # 决策 + 预筛兜底（模型看不见工具却答「不支持」时带全量清单重问一次）
+            action, decision_ms = agent_decision.run_turn(
+                llm_call,
+                prompt_for=_decision_system_prompt,
+                user_input=user_input,
+                content=prompt,
                 usage_sink=usage,
-                model=llm.ARK_MODEL_AGENT,
                 should_abort=cancel_check,
+                model=llm.ARK_MODEL_AGENT,
             )
         except llm.LLMAborted:
             # 上游在「发起请求前 / 退避等待中」被取消：不再发下一次请求，本轮按取消收尾
             return _cancel_now()
-        llm_ms += (time.monotonic() - _t0) * 1000
-        action = parse_agent_action(raw)
+        llm_ms += decision_ms
 
         if action['action'] == 'ask_clarification':
             missing = action.get('missing_params') or []
