@@ -180,8 +180,8 @@ def test_symbol_filled_row_stays_in_list(db, ledger):
 def test_auto_attach_flag_for_unique_same_identity_position(db, ledger):
     """同账本存在唯一同身份持仓 ⇒ 预告「补全后可自动挂回」；无候选 ⇒ no_candidate。
 
-    候选信息只用 flag 表达、``candidates`` 列表恒空：本类没有挂回动作，列出候选会
-    诱导用户去找一个不存在的「挂回」按钮。
+    唯一候选同时透出在 ``candidates``，供「核对并挂回」定位目标；多候选 / 无候选时
+    仍为空列表，且写入侧一律现算校验，前端传来的候选不构成授权。
     """
     _mk_pos(db, ledger.id, '000001', 100.0, name='华夏成长', asset_type='fund')
     _mk_txn(db, ledger.id, symbol='000001', position_name='华夏成长')
@@ -191,8 +191,10 @@ def test_auto_attach_flag_for_unique_same_identity_position(db, ledger):
     by_symbol = {g['symbol']: g for g in groups}
 
     assert 'auto_attach_after_enrich' in by_symbol['000001']['flags']
-    assert by_symbol['000001']['candidates'] == []
+    assert len(by_symbol['000001']['candidates']) == 1
+    assert by_symbol['000001']['candidates'][0].symbol == '000001'
     assert 'no_candidate' in by_symbol['600519']['flags']
+    assert by_symbol['600519']['candidates'] == []
 
 
 # ── payload：计数 / 批次 / 单位 ────────────────────────────────────────────

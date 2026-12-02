@@ -127,6 +127,7 @@ import {
   discActionOf
 } from "../utils/discAction";
 import { decideDanglingAction } from "../utils/danglingRefEnrichScope";
+import { runUnownedPrimary } from "../composables/useUnownedReattach";
 import { ACTION_RISK_HINTS } from "../utils/reconLabels";
 import RecordTaxDialog from "./RecordTaxDialog.vue";
 import DanglingRefRemediationDialog from "./DanglingRefRemediationDialog.vue";
@@ -193,7 +194,6 @@ async function ackTax(): Promise<void> {
     taxAcking.value = false;
   }
 }
-
 /** 域 F 阶段载荷：阶段已在 payload.stage，组件不再重算判据 */
 const danglingPayload = computed(() =>
   kind.value === "danglingStage"
@@ -208,7 +208,6 @@ const remediationVisible = ref(false);
 const remediationMode = ref<"enrich" | "delete">("enrich");
 const rebuildVisible = ref(false);
 const mislinkVisible = ref(false);
-
 /** 执行区决策（判据在 `danglingRefEnrichScope.decideDanglingAction`）：主动作文字 + 重建接线 */
 const action = computed(() =>
   decideDanglingAction(
@@ -217,7 +216,6 @@ const action = computed(() =>
     props.item.actionLabel
   )
 );
-
 function openRemediation(mode: "enrich" | "delete"): void {
   remediationMode.value = mode;
   remediationVisible.value = true;
@@ -227,12 +225,14 @@ function openRemediation(mode: "enrich" | "delete"): void {
 function runPrimary(): void {
   const payload = danglingPayload.value;
   if (!payload) return;
-  if (payload.stage === "unowned") {
-    if (action.value.unowned?.outcome === "fill") openRemediation("enrich");
-    else if (action.value.unowned?.outcome === "rebuild")
-      rebuildVisible.value = true;
-    return;
-  }
+  if (payload.stage === "unowned")
+    return runUnownedPrimary(action.value, payload.groups[0]!, {
+      onFill: () => openRemediation("enrich"),
+      onRebuild: () => {
+        rebuildVisible.value = true;
+      },
+      onDone: () => emit("refresh", "dangling")
+    });
   if (payload.stage === "reattach") {
     emit("fixDangling", payload.groups[0]!);
     return;
