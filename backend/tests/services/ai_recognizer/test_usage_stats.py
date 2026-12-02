@@ -55,9 +55,7 @@ def test_record_returns_total_and_cached(monkeypatch):
     monkeypatch.setattr(usage_stats, '_record_tokens', recorded.append)
 
     sink = {}
-    total, cached = usage_stats.record(
-        {'total_tokens': 1200, 'prompt_tokens_details': {'cached_tokens': 1024}}, sink
-    )
+    total, cached = usage_stats.record({'total_tokens': 1200, 'prompt_tokens_details': {'cached_tokens': 1024}}, sink)
 
     assert (total, cached) == (1200, 1024)
     assert recorded == [1200], '日额度计数必须收到 total_tokens'
