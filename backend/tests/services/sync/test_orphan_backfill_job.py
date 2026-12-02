@@ -17,7 +17,6 @@ import datetime as dt
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.adapters.null_adapter import NullAdapter
-from app.services.position_service import PositionService
 from app.services.sync.jobs.orphan_backfill_job import OrphanBackfillJob
 
 DAY = dt.date(2026, 10, 8)
@@ -86,6 +85,7 @@ def _orphan(
     confirm_date=DAY,
     txn_type='buy',
     quantity=0,
+    entry_status=None,
 ):
     """建一条孤儿流水（position_id 缺省即 NULL）。"""
     txn = Transaction(
@@ -101,6 +101,7 @@ def _orphan(
         is_income=is_income,
         quantity=quantity,
         status='success',
+        entry_status=entry_status,
     )
     db.add(txn)
     db.commit()
@@ -370,54 +371,39 @@ def test_literal_fallback_no_position_when_no_matching_holder(db):
 # ── 挂回后必须重算派生份额（017074 幽灵持仓回归）──
 
 
-def test_full_sell_orphan_attach_marks_position_cleared(db):
-    """017074 实测回归：整笔卖出孤儿挂回后，持仓必须清零并标记已清仓。
+def test_oversell_orphan_attach_refused_by_gate(db):
+    """超卖孤儿挂回：重算被清仓闸门拒绝，份额一字不动（2026-11-16 用户定调）。
 
-    场景还原（支付宝先导卖出、后建持仓）：
-      - 持仓 28573100（两笔买入已关联，quantity 与流水一致）；
-      - 一笔 28580000 的卖出降级为孤儿（position_id=NULL）；
-      - 旧行为只补 position_id ⇒ 份额仍 2858.29 份、市值虚增约 2350 元，
-        对账 quantity 差异记了三个月对不平；
-      - 新行为：挂回 + 重算 ⇒ 净额为负（超卖脏数据）钳 0 并标记 cleared。
+    旧行为会把账上 2857.31 份的持仓按「净额 -6.9 份」钳 0 并标记 cleared；
+    与手动路径（reattach / 差异卡）同一闸门后，流水缺腿不再被夜间静默清仓，
+    计入 errors 由值班排查——挂回本身（补链接）仍然生效。
     """
     pos = _position(db, '017074', asset_type='fund', quantity=28573100)
-    _flow(
-        db,
-        pos.id,
-        '017074',
-        txn_type='buy',
-        asset_type='fund',
-        quantity=9433100,
-        confirm_date=dt.date(2025, 11, 25),
-    )
-    _flow(
-        db,
-        pos.id,
-        '017074',
-        txn_type='buy',
-        asset_type='fund',
-        quantity=19140000,
-        confirm_date=dt.date(2025, 12, 17),
-    )
-    txn = _orphan(
-        db,
-        '017074',
-        txn_type='sell',
-        asset_type='fund',
-        quantity=28580000,
-        confirm_date=dt.date(2026, 1, 20),
-    )
+    _flow(db, pos.id, '017074', txn_type='buy', asset_type='fund', quantity=28573100)
+    txn = _orphan(db, '017074', txn_type='sell', asset_type='fund', quantity=28580000)
 
     result = _job(db).run()
 
     assert result['status'] == 'success'
-    assert result['stats']['recomputed'] == 1
+    assert result['stats']['recomputed'] == 0
+    assert len(result['stats']['errors']) == 1
+    db.refresh(txn)
+    assert txn.position_id == pos.id, '闸门只挡重算，不挡挂回'
+    db.refresh(pos)
+    assert pos.quantity == 28573100
+    assert pos.ownership_status == 'active'
+
+
+def test_attach_clears_orphan_entry_status(db):
+    """#3384 同口径：挂回即清 orphan 标记，工作台的孤儿筛选不再反复捞出同一批。"""
+    pos = _position(db, '159915')
+    txn = _orphan(db, '159915', entry_status='orphan')
+
+    _job(db).run()
+
     db.refresh(txn)
     assert txn.position_id == pos.id
-    db.refresh(pos)
-    assert pos.quantity == 0, '整笔卖出挂回后份额必须清零'
-    assert pos.ownership_status == 'cleared', '清仓不得删行，标记 cleared 即可（#2343）'
-    assert pos.cleared_at is not None
+    assert txn.entry_status is None
 
 
 def test_partial_sell_orphan_attach_recomputes_remaining_shares(db):
@@ -463,7 +449,9 @@ def test_recompute_failure_does_not_rollback_attach(db, monkeypatch):
     def _boom(db, position_id):
         raise RuntimeError('boom')
 
-    monkeypatch.setattr(PositionService, 'recompute_position_from_transactions', _boom)
+    monkeypatch.setattr(
+        'app.services.sync.jobs.orphan_backfill_job.recompute_if_safe', _boom
+    )
     pos = _position(db, '159915', quantity=10000000)
     _flow(db, pos.id, '159915', txn_type='buy', quantity=10000000)
     txn = _orphan(db, '159915', txn_type='sell', quantity=4000000)

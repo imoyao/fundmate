@@ -218,3 +218,22 @@ def recompute_with_audit(
         'ownership_status_before': before['ownership_status'],
         'ownership_status_after': after['ownership_status'],
     }
+
+
+def recompute_if_safe(db: Session, position_id: int) -> bool:
+    """无人值守路径（夜间回填）的重算入口：先过清仓闸门再重算，被拒返回 False。
+
+    手动路径（回补 / 差异卡）的确认框天然挡住「把有份额的持仓算到 0」；夜间没有人
+    点确认，必须在这里显式挡住，否则孤儿卖出挂回会把一条可能正确的持仓静默清零。
+    闸门语义与 :func:`assert_recompute_keeps_position` 完全同源，不另立判据。
+    """
+    from app.services.position_recompute import recompute_from_transactions  # noqa: PLC0415
+
+    pos = db.query(Position).filter_by(id=position_id).first()
+    if pos is None:
+        return False
+    # 闸门直接抛 ValueError，由调用方的既有 except 记入 errors——夜间无人值守，
+    # 「拒绝重算」必须像其它重算失败一样可观测，而不是静默跳过。
+    assert_recompute_keeps_position(db, pos)
+    recompute_from_transactions(db, position_id)
+    return True
