@@ -188,8 +188,8 @@ async function submitSettle() {
   gap: 8px;
   align-items: baseline;
   font-size: var(--text-body);
-  line-height: 1.6;
   font-variant-numeric: tabular-nums;
+  line-height: 1.6;
 }
 
 .settle-flow__date {
