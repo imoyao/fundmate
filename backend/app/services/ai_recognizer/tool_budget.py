@@ -21,7 +21,6 @@
 提问里它永远看不见）。``_CORE_TOOLS``（账户总览 + 组合绩效）常驻，宁可多 786 字符。
 """
 
-import json
 import re
 from typing import Dict, List, Tuple
 
@@ -87,23 +86,84 @@ _DOMAIN_CUES: Dict[str, 're.Pattern[str]'] = {
 #: 域 → 中文名（日志 / 测试可读性）
 _DOMAIN_LABELS: Dict[str, str] = {'fund': '基金', 'account': '账户', 'market': '市场', 'macro': '宏观'}
 
-_FULL_CATALOG: str = json.dumps(TOOLS_METADATA, ensure_ascii=False)
+#: 服务端注入参数的统一短标记。
+#: 各工具的 ``family_id`` 描述原本各自写一遍「（服务端自动注入，调用方无需提供）」，
+#: 全表 8 处合计约 240 字符；语义由 ``_TOOL_LIST_HEADER`` 统一承担（它本来就写了这句），
+#: 逐工具重复属于纯冗余。见 docs/design/agent-tool-context-budget.md §7.1。
+_INJECT_TAG = '注入'
+
+
+def _param_seg(name: str, spec: dict, required: bool) -> str:
+    """单个参数的紧凑声明：``name:type（语义）``，可选加 ``?``。"""
+    seg = '%s%s:%s' % (name, '' if required else '?', spec.get('type') or 'any')
+    desc = (spec.get('description') or '').strip()
+    if desc:
+        seg += '（%s）' % (_INJECT_TAG if '服务端自动注入' in desc else desc)
+    return seg
+
+
+def render_tool(meta: dict) -> str:
+    """把一个工具渲染成一行签名：``name(参数; …) -> 描述``。
+
+    为什么不用 ``json.dumps``：JSON 的 ``{"type":"object","properties":…,"required":[…]}}``
+    结构在每个工具上重复一遍，实测 8155 字符里约三成是结构壳。签名式保留
+    「参数名 / 是否必填 / 类型 / 语义」四类信息，零语义损失，体积降 36%
+    （实测 8155 → 5249）。
+    """
+    params = meta.get('parameters') or {}
+    props = params.get('properties') or {}
+    required = set(params.get('required') or ())
+    args = '; '.join(_param_seg(name, spec, name in required) for name, spec in props.items())
+    return '%s(%s) -> %s' % (meta['name'], args, meta.get('description') or '')
+
+
+def render_catalog(tools: List[dict]) -> str:
+    """把工具列表渲染成签名清单（一行一个）。"""
+    return '\n'.join(render_tool(m) for m in tools)
+
+
+_FULL_CATALOG: str = render_catalog(TOOLS_METADATA)
+
+#: 能力全景：**常驻**，不参与域预筛。
+#:
+#: 预筛最大的风险不是「少给工具」，而是模型不知道自己缺什么——它会用「当前不支持」
+#: 回答，把系统缺陷伪装成能力边界（实测：「那它和市场比呢」会让 5 个基金工具消失）。
+#: 这段文字让模型任何时候都知道「我有这些能力」，从而能说「我可以查 X，请补充参数」
+#: 而不是「不支持」。约 180 字符，进稳定前缀，缓存友好。
+CAPABILITY_PANORAMA = (
+    '\n能力全景（即便本轮未列出某工具的 schema，也代表系统具备该能力；'
+    '此时应说明「我可以查 X，请补充必需的参数」，不要回答「不支持」）：\n'
+    '账户：资产总览、持仓盈亏、基准对比、收益归因、交易行为、自选、再平衡；'
+    '基金：净值、档案、业绩、持仓、风格；'
+    '市场：温度与估值分位；'
+    '宏观：GDP/CPI/PPI/PMI/M2/LPR/汇率等。\n'
+)
 
 #: 工具清单小节的引导语。措辞与顺序属行为契约（「服务端自动注入」那句防止模型
 #: 自己编 family_id），故随预筛一起收在本模块，改文案只有一处。
 _TOOL_LIST_HEADER = (
-    '\n可用工具清单（tool_name 必须取自 name，tool_params 必须符合 parameters 约束；'
-    'description 标注「服务端自动注入」的参数不要由你提供）：\n'
+    '\n可用工具清单（tool_name 必须取自括号前的函数名；tool_params 的键与类型必须与'
+    '括号内声明一致，带 ? 的参数可省略；标注「注入」的参数不要由你提供）：\n'
 )
 
 
 def decision_prompt(agent_prompt: str, l1_truth: str, plan_instruction: str, user_input: str = '') -> str:
-    """拼决策轮 system prompt：角色 + L1 铁律 + **预筛后的**工具清单 + Plan 指令。
+    """拼决策轮 system prompt：角色 + L1 铁律 + 能力全景 + **预筛后的**工具清单 + Plan 指令。
 
     顺序有语义：铁律必须排在清单之前（先立规矩再给能力；清单里的工具描述会淹没铁律，
-    ``test_l1_prompt`` 钉着这条顺序）。``user_input`` 为空 → 清单回全量（fail-open）。
+    ``test_l1_prompt`` 钉着这条顺序）。``CAPABILITY_PANORAMA`` 也必须在清单**之前**，
+    且不随预筛变化——它承担「模型知道自己有什么」的兜底，是稳定前缀的一部分。
+    ``user_input`` 为空 → 清单回全量（fail-open）。
     """
-    return agent_prompt + '\n' + l1_truth + _TOOL_LIST_HEADER + tool_catalog(user_input) + plan_instruction
+    return (
+        agent_prompt
+        + '\n'
+        + l1_truth
+        + CAPABILITY_PANORAMA
+        + _TOOL_LIST_HEADER
+        + tool_catalog(user_input)
+        + plan_instruction
+    )
 
 
 def matched_domains(user_input: str) -> Tuple[str, ...]:
@@ -131,14 +191,15 @@ def select_tools(user_input: str) -> List[dict]:
 
 
 def tool_catalog(user_input: str) -> str:
-    """决策轮 prompt 里的工具清单（JSON 文本）。
+    """决策轮 prompt 里的工具清单（签名式文本）。
 
     这是 ``agent_loop`` 的唯一入口：预筛只改这里序列化出来的内容。
+    全量走预渲染常量：零重复渲染成本，且逐字可比。
     """
     tools = select_tools(user_input)
     if len(tools) == len(TOOLS_METADATA):
-        return _FULL_CATALOG  # 全量走预序列化常量：零重复序列化成本，且逐字可比
-    return json.dumps(tools, ensure_ascii=False)
+        return _FULL_CATALOG
+    return render_catalog(tools)
 
 
 def budget_stats(user_input: str) -> dict:
@@ -154,4 +215,13 @@ def budget_stats(user_input: str) -> dict:
     }
 
 
-__all__ = ['budget_stats', 'decision_prompt', 'matched_domains', 'select_tools', 'tool_catalog']
+__all__ = [
+    'CAPABILITY_PANORAMA',
+    'budget_stats',
+    'decision_prompt',
+    'matched_domains',
+    'render_catalog',
+    'render_tool',
+    'select_tools',
+    'tool_catalog',
+]

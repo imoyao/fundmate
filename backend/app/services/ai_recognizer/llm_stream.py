@@ -32,7 +32,7 @@ import requests
 from loguru import logger
 
 from app.core.exceptions import ErrorCode, SBException
-from app.services.ai_recognizer import llm, retry_policy
+from app.services.ai_recognizer import llm, retry_policy, usage_stats
 from app.services.ai_recognizer.guards import _record_tokens
 from app.services.ai_recognizer.llm_retry import LLMAborted, RetryExhausted, run_with_retry
 
@@ -87,9 +87,11 @@ def _consume(
         usage = obj.get('usage')
         if usage:
             tokens = int(usage.get('total_tokens') or 0)
+            cached = usage_stats.cached_tokens(usage)
             _record_tokens(tokens)
             if usage_sink is not None:
                 usage_sink['tokens'] = usage_sink.get('tokens', 0) + tokens
+                usage_sink['cached'] = usage_sink.get('cached', 0) + cached
         for choice in obj.get('choices') or []:
             piece = (choice.get('delta') or {}).get('content')
             if not piece:

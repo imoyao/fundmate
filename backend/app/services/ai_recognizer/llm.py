@@ -24,7 +24,7 @@ from dotenv import load_dotenv
 from loguru import logger
 
 from app.core.exceptions import ErrorCode, SBException
-from app.services.ai_recognizer import llm_retry, retry_policy
+from app.services.ai_recognizer import llm_retry, retry_policy, usage_stats
 from app.services.ai_recognizer.guards import _record_tokens
 
 # LLMAborted 是**兼容导出**（定义已下沉到 llm_retry）：agent_loop 的 `except llm.LLMAborted`
@@ -188,15 +188,18 @@ def _post_with_retry(
         data = resp.json()
         usage = data.get('usage') or {}
         tokens = int(usage.get('total_tokens') or 0)
+        cached = usage_stats.cached_tokens(usage)
         _record_tokens(tokens)
         if usage_sink is not None:
             usage_sink['tokens'] = usage_sink.get('tokens', 0) + tokens
+            usage_sink['cached'] = usage_sink.get('cached', 0) + cached
         text = data['choices'][0]['message']['content']
         logger.info(
-            '[llm.call] ok attempt={} model={} tokens={} elapsed={:.2f}s',
+            '[llm.call] ok attempt={} model={} tokens={} cached={} elapsed={:.2f}s',
             state['attempt'],
             model,
             tokens,
+            cached,
             time.monotonic() - started,
         )
         return text, resp
