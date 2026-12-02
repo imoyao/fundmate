@@ -193,6 +193,10 @@ NEW_FILE_LIMITS = {
 # `ai_recognizer/tool_budget.py` 157→117——编排/域表/渲染拆成三模块（tool_domains /
 # catalog_render），各自变化原因不同；max_func 14 / max_cc 5 未变。
 # 基线向下收紧，不是放宽阈值。
+# 2026-12-02 会话续聊（G4 轮次闸软化 + loop_guard）按 `--report` 收紧两项，理由留痕：
+# `ai_recognizer/agent_loop.py` max_func 302→299 / max_cc 38→37——轮次闸 raise 块改为
+# 3 行软化逻辑、防打转拦截收口到新文件 `ai_recognizer/loop_guard.py`（enforce 内抛），
+# 行数 795 未变（工具 label 字段全部并进既有物理行）。基线向下收紧，不是放宽阈值。
 # 2026-12-02 LLM provider 适配层（llm_providers.py，新文件走 NEW_FILE_LIMITS）按
 # `--report` 收紧两项：llm.py max_func 87→86 / max_cc 7→5——「上游是谁」的感知
 # （路由/就绪检查/payload 裁剪）整体移出 call_llm，行数 211 未变（净行数 0 接线）。
@@ -392,7 +396,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/advisor_position.py": {'lines': 90, 'max_func': 45, 'max_cc': 7},
     "backend/app/services/advisor_profile.py": {'lines': 180, 'max_func': 59, 'max_cc': 6},
     "backend/app/services/ai_recognizer/__init__.py": {'lines': 34, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 795, 'max_func': 302, 'max_cc': 38},
+    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 795, 'max_func': 299, 'max_cc': 37},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
     "backend/app/services/ai_recognizer/cancellation.py": {'lines': 166, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 161, 'max_func': 91, 'max_cc': 20},

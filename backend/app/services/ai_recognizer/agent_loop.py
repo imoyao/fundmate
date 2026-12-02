@@ -53,6 +53,7 @@ from app.services.ai_recognizer import (
     cancellation,
     guards,
     llm,
+    loop_guard,
     narrative_runner,
     plan_executor,
     registry,
@@ -93,8 +94,8 @@ class SessionState(TypedDict, total=False):
     history: List[dict]
 
 
-# G3 白名单：状态只允许这些字段，否则视为篡改拒绝（加载路径防线）
-ALLOWED_KEYS = {'goal', 'missing_params', 'collected_params', 'history'}
+# G3 白名单：状态只允许这些字段，否则视为篡改拒绝（加载路径防线）；loop=防打转计数
+ALLOWED_KEYS = {'goal', 'missing_params', 'collected_params', 'history', 'loop'}
 
 
 def validate_session_state(state) -> SessionState:
@@ -117,6 +118,8 @@ def validate_session_state(state) -> SessionState:
             raise SBException(ErrorCode.INVALID_PARAMS.code, 'collected_params 必须为对象', 400)
         if k == 'history' and not isinstance(v, list):
             raise SBException(ErrorCode.INVALID_PARAMS.code, 'history 必须为数组', 400)
+        if k == 'loop' and not isinstance(v, dict):
+            raise SBException(ErrorCode.INVALID_PARAMS.code, 'loop 必须为对象', 400)
         cleaned[k] = v  # type: ignore[literal-required]
     return cleaned
 
@@ -212,17 +215,17 @@ def _merge_summary(summary: str, digest: str) -> str:
     return tail
 
 
-def _maybe_compress(session: AgentSession, llm_call=None) -> None:
+def _maybe_compress(session: AgentSession, llm_call=None, force: bool = False) -> None:
     """轮次过阈且原文超窗 → 最旧轮次压进摘要层 + 关键信息卡（替换式，当前焦点优先）。
 
-    失败降级：**有界性优先**——保留最近 HARD_RAW_CAP 条原文并打日志，下轮再试；
-    完整性损失靠成功时的摘要层补回（步骤卡 #4 关键决策）。
-
-    llm_call（D145）：压缩同步跑在本轮内，故与本轮其它模型调用同档。
+    ``force``（G4 软化：超限续聊轮）跳过双条件直接压缩一次；无可压旧轮次时无事发生，
+    有界性由逐层硬截断保证。失败降级：**有界性优先**——保留最近 HARD_RAW_CAP 条原文并打
+    日志，下轮再试；完整性损失靠成功时的摘要层补回（步骤卡 #4 关键决策）。压缩同步跑在
+    本轮内，故与本轮其它模型调用同档（D145）。
     """
     msgs = list(session.messages or [])
     turns = session.turn_count or 0
-    if turns > COMPRESS_MIN_TURNS and len(msgs) > COMPRESS_WINDOW:
+    if force or (turns > COMPRESS_MIN_TURNS and len(msgs) > COMPRESS_WINDOW):
         old, recent = msgs[:-RECENT_KEEP], msgs[-RECENT_KEEP:]
         try:
             digest, facts = _summarize(old, session.goal, llm_call)
@@ -597,22 +600,16 @@ def _run_agent_impl(
             return None
         return _cancel_now()
 
-    # G4 轮次闸：S2 起落库（agent_session.turn_count）——重启不丢、多实例一致
+    # G4 轮次闸（软化，2026-12-02）：超限不再封死会话——轮次照常 +1（观测指标），本轮压缩强制执行；防打转由 loop_guard 兜底
     turns = session.turn_count or 0
-    if turns >= guards.get_agent_max_turns():
-        raise SBException(
-            ErrorCode.AGENT_TURN_LIMIT_EXCEEDED.code,
-            '已超出分析轮次，请使用图表查看详细数据',
-            ErrorCode.AGENT_TURN_LIMIT_EXCEEDED.http_status,
-        )
     session.turn_count = turns + 1
 
     # 记忆写入：本轮原文先占位（assistant 收尾时回填），两侧硬截断
     session.messages = list(session.messages or []) + [{'user': _truncate(user_input, TURN_SIDE_CAP), 'assistant': ''}]
 
-    # 分层记忆：焦点卡每轮按规则维护（不依赖压缩是否触发）；过阈把最旧轮次压进摘要层
+    # 分层记忆：焦点卡每轮维护；过阈压缩；超限轮强制压缩（不要求双条件）
     maintain_key_facts(session)
-    _maybe_compress(session, llm_call)
+    _maybe_compress(session, llm_call, force=turns >= guards.get_agent_max_turns())
 
     def build_prompt() -> str:
         """分层组装（S2）：goal → 关键卡 → 摘要 → 最近原文 → 工作参数 → 指令。"""
@@ -668,6 +665,9 @@ def _run_agent_impl(
             # 上游在「发起请求前 / 退避等待中」被取消：不再发下一次请求，本轮按取消收尾
             return _cancel_now()
         llm_ms += decision_ms
+
+        # 防打转护栏（G4 软化后的替代兜底）：同指纹重复 / 重复追问零进展 → 直接拦，不提交本轮
+        loop_guard.enforce(state, action, session.session_id, is_retry=attempt == 1)
 
         if action['action'] == 'ask_clarification':
             missing = action.get('missing_params') or []

@@ -73,6 +73,14 @@ def test_repeat_threshold_returns_standard_reply(monkeypatch):
 
 
 def test_different_question_does_not_trigger_repeat(monkeypatch):
+    """换问法即重置 repeat_tracker 计数（本例只测 S3 语义）。
+
+    loop_guard 的动作指纹会被隔离（阈值调高）：假模型对任何问题都返回同一工具调用，
+    那是「模型替身的局限」而非「用户死循环」，防打转语义由 test_loop_guard 单测。
+    """
+    from app.services.ai_recognizer import loop_guard as lg
+
+    monkeypatch.setattr(lg, 'FP_STREAK_LIMIT', 99)
     calls = _fake_llm(monkeypatch)
     session = AgentSession(session_id='guard-repeat-2', user_id=1)
     repeat_tracker.reset(session.session_id)
