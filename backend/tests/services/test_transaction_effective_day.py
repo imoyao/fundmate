@@ -168,7 +168,7 @@ def test_resolve_trade_date空字符串视同缺失():
     assert resolve_trade_date(None, None) == today_shanghai()
 
 
-# ── 排序：与展示同一把键；派生结果与顺序无关 ─────────────────────────────────────
+# ── 排序：与展示同一把键；移动加权必须按有效日升序喂入 ───────────────────────────
 
 
 def test_排序不因id顺序而乱(db, make_position, make_transaction):
@@ -183,11 +183,25 @@ def test_排序不因id顺序而乱(db, make_position, make_transaction):
     assert confirm_order == sorted(confirm_order), '累加顺序必须按确认日升序，与插入顺序无关'
 
 
-def test_派生份额与累加顺序无关(make_position, make_transaction):
-    """`derive_state_from_txns` 是纯求和 ⇒ 同一组流水任意顺序结果一致。
+def test_移动加权下卖出不改剩余均价且顺序敏感(make_position, make_transaction):
+    """`derive_state_from_txns` 走移动加权：卖出按当时均价结转，故剩余均价不因卖出变化。
 
-    现在钉住它是为了把「顺序不影响账」从巧合变成不变量：将来若在推导里引入
-    截断 / 已实现盈亏这类**顺序敏感**逻辑，本用例转红，就必须先回到这里讨论口径。
+    ## 为什么不再是「顺序无关」
+
+    旧用例名 `test_派生份额与累加顺序无关`，注释写着「若引入顺序敏感逻辑，本用例转红，
+    就必须先回到这里讨论口径」。D81 拍板持仓成本 = 移动加权（用户选 C：主列持仓成本、
+    副列券商摊薄），卖出必须按**当时**均价结转成本 ⇒ 天然顺序敏感，该不变量正式失效。
+
+    ## 旧用例是假绿
+
+    它传 `price=10`，而 price 的单位是 0.0001 元 ⇒ 0.001 元，乘 100 份仍不足 1 分，
+    `Money.multiply_price_quantity` 截断成 0，于是新旧口径都得到 `avg=0`、断言恒真。
+    这里改成真实量纲（1 元 = 10000 units），让成本计算真正参与。
+
+    ## 钉住的新契约
+
+    1. 正序（有效日升序）= 移动加权正确值：1600 元 / 150 份 = 10.6667，卖 30 份后不变；
+    2. 反序结果**必然不同**（卖出先于建仓时无份额可结转）⇒ `txns` 有序传入是硬约束。
     """
 
     class _T:  # 轻量桩：derive 只读 txn_type / quantity / price
@@ -196,8 +210,42 @@ def test_派生份额与累加顺序无关(make_position, make_transaction):
             self.quantity = quantity
             self.price = price
 
-    txns = [_T('buy', 100, 10), _T('buy', 50, 12), _T('sell', 30, 11)]
-    forward = derive_state_from_txns(txns, 0, 0)
-    backward = derive_state_from_txns(list(reversed(txns)), 0, 0)
-    assert forward == backward
-    assert forward[0] == 120  # 100 + 50 - 30
+    unit = 10_000  # 1 元 = 10000 price_units；1 份 = 10000 min_units
+    txns = [
+        _T('buy', 100 * unit, 10 * unit),
+        _T('buy', 50 * unit, 12 * unit),
+        _T('sell', 30 * unit, 11 * unit),
+    ]
+
+    net_qty, avg = derive_state_from_txns(txns, 0, 0)
+    assert net_qty == 120 * unit  # 100 + 50 - 30
+    assert avg == 106667  # 1600 元 / 150 份 = 10.6667 元，卖出后不变
+
+    # 顺序敏感：反序时卖出先于建仓（无份额可结转），1600 元摊到 120 份 = 13.3333
+    assert derive_state_from_txns(list(reversed(txns)), 0, 0)[1] == 133333
+
+
+def test_卖超导致的负成本不得污染后续买入():
+    """卖超是脏数据（真实份额不可能为负），它会把成本额压成负数。
+
+    `cost -= 结转额` 对超卖部分是照算的：1000 元 / 100 份卖 150 份 ⇒ 结转 1500 元 ⇒
+    成本 -500 元、份额 -50。若不在净份额 ≤ 0 时清零，这笔负成本会被后续买入抵消——
+    买入 100 份 @20 元本该是 2000 元 / 50 份 = 40 元，却会算成 1500 元 / 50 份 = 30 元。
+    对账工作台会暴露负份额，但暴露不等于修好；这里钉住「暴露之后价格也不能错」。
+    """
+
+    class _T:
+        def __init__(self, txn_type, quantity, price):
+            self.txn_type = txn_type
+            self.quantity = quantity
+            self.price = price
+
+    unit = 10_000
+    txns = [
+        _T('buy', 100 * unit, 10 * unit),
+        _T('sell', 150 * unit, 10 * unit),  # 卖超 50 份 ⇒ 成本 -500 元、份额 -50
+        _T('buy', 100 * unit, 20 * unit),  # 补回 100 份 ⇒ 应只剩这一笔的成本
+    ]
+    net_qty, avg = derive_state_from_txns(txns, 0, 0)
+    assert net_qty == 50 * unit
+    assert avg == 40 * unit, '负成本未清零 ⇒ 均价会被错算成 30 元'

@@ -21,6 +21,7 @@ from app.domains.transactions.models import Transaction
 from app.services.fund_utils import should_exclude_from_investment
 from app.services.nav_service import NavService
 from app.services.pnl_settle import is_settled_today
+from app.services.position_diluted_cost import attach_diluted_cost
 from app.services.position_scope import active_holdings, exclude_cleared
 from app.services.summary_service import (
     orphan_cash_like_breakdown,
@@ -567,8 +568,7 @@ class LedgerService:
                 return Money.yuan_to_price_units(entry[0])
             return snapshot_units
 
-        # 总市值：Python 聚合（分）。逐行 ROUND_HALF_UP 语义必须保留（tech-debt §13，
-        # SQL 聚合 sum(price×qty)/10000 与逐行四舍五入有分位差异），仅轻量加载列避免全量 ORM 实体（#911 M4）
+        # 总市值：Python 聚合（分），逐行 ROUND_HALF_UP 语义必须保留（tech-debt §13：SQL 聚合有分位差异）
         total_mv_cents = sum(
             Money.multiply_price_quantity(_effective_price_units(atype, sym, cp), qty)
             for cp, qty, atype, sym in (
@@ -643,7 +643,7 @@ class LedgerService:
                 }
             )
 
-        return items, total
+        return attach_diluted_cost(db, items, positions), total
 
     @staticmethod
     def get_transactions_paginated(
