@@ -177,6 +177,15 @@ NEW_FILE_LIMITS = {
 # `economic_query_indicator_series`、`beginDate` 改 `startDate`，而实现与测试白名单一起
 # 写死旧名 ⇒ 换手率维度长期静默降级。修复只改名 + 补契约注释，净减 1 行来自压缩模块头
 # 冗余段落。基线向下收紧，不是放宽阈值。
+# 2026-12-02 工具清单紧凑签名式按 `--report` 收紧两项，理由留痕：
+# `ai_recognizer/llm.py` 215→211——usage 记账三行收敛为 `usage_stats.record` 一处
+# 调用（缓存命中归一见 usage_stats.py，新文件走 NEW_FILE_LIMITS）；
+# `ai_recognizer/tool_budget.py` 157→117——编排/域表/渲染拆成三模块（tool_domains /
+# catalog_render），各自变化原因不同；max_func 14 / max_cc 5 未变。
+# 基线向下收紧，不是放宽阈值。
+# 2026-12-02 二次注入兜底（agent_decision.run_turn）按 `--report` 收紧一项：
+# `ai_recognizer/agent_loop.py` max_func 303→302——决策轮 llm_call 内联块下沉为
+# 一处委托，行数 795 未变；未放大任何既有函数职责。
 # 2026-11-16 决策轮工具预算预筛按 `--report` 收紧一项、新增一项，理由留痕：
 # `ai_recognizer/agent_loop.py` 730→726（净减 4 行）——「决策轮 system prompt 拼装」
 # 整体下沉到新文件 `ai_recognizer/tool_budget.py`（157/14/5，走 NEW_FILE_LIMITS），
@@ -369,12 +378,12 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/advisor_position.py": {'lines': 90, 'max_func': 45, 'max_cc': 7},
     "backend/app/services/advisor_profile.py": {'lines': 180, 'max_func': 59, 'max_cc': 6},
     "backend/app/services/ai_recognizer/__init__.py": {'lines': 34, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 795, 'max_func': 303, 'max_cc': 38},
+    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 795, 'max_func': 302, 'max_cc': 38},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
     "backend/app/services/ai_recognizer/cancellation.py": {'lines': 166, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 161, 'max_func': 91, 'max_cc': 20},
     "backend/app/services/ai_recognizer/guards.py": {'lines': 194, 'max_func': 21, 'max_cc': 6},
-    "backend/app/services/ai_recognizer/llm.py": {'lines': 215, 'max_func': 87, 'max_cc': 7},
+    "backend/app/services/ai_recognizer/llm.py": {'lines': 211, 'max_func': 87, 'max_cc': 7},
     "backend/app/services/ai_recognizer/mcp_adapter.py": {'lines': 54, 'max_func': 20, 'max_cc': 4},
     "backend/app/services/ai_recognizer/mcp_server.py": {'lines': 82, 'max_func': 9, 'max_cc': 3},
     "backend/app/services/ai_recognizer/narrative_blocks.py": {'lines': 180, 'max_func': 60, 'max_cc': 24},
@@ -390,7 +399,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/ai_recognizer/schemas.py": {'lines': 104, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/ai_recognizer/session_list.py": {'lines': 124, 'max_func': 20, 'max_cc': 6},
     "backend/app/services/ai_recognizer/session_store.py": {'lines': 89, 'max_func': 21, 'max_cc': 3},
-    "backend/app/services/ai_recognizer/tool_budget.py": {'lines': 157, 'max_func': 14, 'max_cc': 5},
+    "backend/app/services/ai_recognizer/tool_budget.py": {'lines': 117, 'max_func': 14, 'max_cc': 5},
     # 2026-11-11 Q3 再平衡参考工具（#3049/#3050）按 --report 实测回写一项：
     # tools.py 619→644（import / TOOLS_METADATA 一项 / register 一行，共 25 行必要接线）。
     # 纯计算与取数已下沉到 services/analytics/rebalance_reference*.py（新文件走

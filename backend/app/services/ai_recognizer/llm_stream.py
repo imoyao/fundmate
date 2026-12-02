@@ -32,8 +32,7 @@ import requests
 from loguru import logger
 
 from app.core.exceptions import ErrorCode, SBException
-from app.services.ai_recognizer import llm, retry_policy
-from app.services.ai_recognizer.guards import _record_tokens
+from app.services.ai_recognizer import llm, retry_policy, usage_stats
 from app.services.ai_recognizer.llm_retry import LLMAborted, RetryExhausted, run_with_retry
 
 # SSE 行前缀与终态哨兵（OpenAI 兼容协议）
@@ -86,10 +85,7 @@ def _consume(
             continue  # 心跳 / 注释行 / 非 JSON 垃圾：跳过，不让整流崩掉
         usage = obj.get('usage')
         if usage:
-            tokens = int(usage.get('total_tokens') or 0)
-            _record_tokens(tokens)
-            if usage_sink is not None:
-                usage_sink['tokens'] = usage_sink.get('tokens', 0) + tokens
+            usage_stats.record(usage, usage_sink)
         for choice in obj.get('choices') or []:
             piece = (choice.get('delta') or {}).get('content')
             if not piece:

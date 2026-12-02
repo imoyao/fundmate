@@ -9,8 +9,9 @@
 """
 
 import json
+import pathlib
 
-from app.services.ai_recognizer import agent_loop, tool_budget
+from app.services.ai_recognizer import agent_loop, catalog_render, tool_budget, tool_domains
 from app.services.ai_recognizer import tools as tools_mod
 
 #: 代表性问句 → 该问句**必须**能看见的工具。线索改了也要全绿，否则就是漏能力。
@@ -62,11 +63,17 @@ def test_domain_cues_cover_every_domain():
 
 
 def test_fail_open_returns_full_catalog_verbatim():
-    """无域命中 → 与预筛前逐字相同（含顺序），预筛退化为空操作。"""
+    """无域命中 → 全量渲染，逐字等于 ``_FULL_CATALOG``（预筛退化为空操作）。
+
+    基线从「JSON 字面量」改为「全量渲染常量」——序列化格式是本方案的变更对象，
+    但「fail-open 不改变任何输出」这条语义不变，且新增了确定性断言。
+    """
     for text in ('', '   ', '你好', '帮我看看这个'):
         assert tool_budget.matched_domains(text) == ()
         assert tool_budget.select_tools(text) == list(tools_mod.TOOLS_METADATA)
-        assert tool_budget.tool_catalog(text) == json.dumps(tools_mod.TOOLS_METADATA, ensure_ascii=False)
+        assert tool_budget.tool_catalog(text) == tool_budget._FULL_CATALOG
+    # 渲染必须是确定性的：同一份元数据两次渲染逐字相同，否则前缀缓存永远不命中
+    assert tool_budget.render_catalog(tools_mod.TOOLS_METADATA) == tool_budget._FULL_CATALOG
 
 
 def test_golden_questions_keep_required_tool_visible():
@@ -131,3 +138,77 @@ def test_decision_prompt_default_keeps_full_catalog():
     prompt = agent_loop._decision_system_prompt()
     for meta in tools_mod.TOOLS_METADATA:
         assert meta['name'] in prompt
+
+
+def test_compact_rendering_saves_at_least_30_percent():
+    """紧凑渲染的降本幅度是设计契约：低于 30% 则本方案没有存在意义。
+
+    实测基线 8155（JSON）→ 5249（签名式）。写死下限而不是精确值，
+    因为工具增删会改变分子分母；但「显著更小」这条不能漂。
+    """
+    raw = json.dumps(tools_mod.TOOLS_METADATA, ensure_ascii=False)
+    saved = 1 - len(tool_budget._FULL_CATALOG) / len(raw)
+
+    assert saved >= 0.30, f'紧凑渲染只省 {saved:.1%}，低于 30% 的设计契约'
+
+
+def test_compact_rendering_keeps_every_tool_and_required_marker():
+    """降体积不能丢信息：一工具一行，必填参数不能退化成可选。"""
+    lines = tool_budget._FULL_CATALOG.splitlines()
+
+    assert len(lines) == len(tools_mod.TOOLS_METADATA)
+    for meta in tools_mod.TOOLS_METADATA:
+        line = tool_budget.render_tool(meta)
+        assert line.startswith(meta['name'] + '('), f'{meta["name"]} 未按签名式渲染'
+        for name in (meta.get('parameters') or {}).get('required') or ():
+            assert f'{name}:' in line, f'{meta["name"]} 的必填参数 {name} 丢了类型声明'
+            assert f'{name}?:' not in line, f'{meta["name"]} 的必填参数 {name} 被误标为可选'
+
+
+def test_injected_params_are_not_repeated_per_tool():
+    """「服务端自动注入」由表头统一声明，逐工具不再重复整句。"""
+    assert catalog_render.INJECT_TAG in tool_budget._FULL_CATALOG
+    assert tool_budget._FULL_CATALOG.count('服务端自动注入') == 0
+
+
+def test_capability_panorama_covers_every_domain():
+    """每个域都必须出现在能力全景里。
+
+    这是「不丢能力」的硬约束：预筛把某域工具藏起来时，模型仍能从全景里知道
+    该能力存在，从而说「我可以查 X」而不是「当前不支持」。
+    """
+    for domain, label in tool_domains.DOMAIN_LABELS.items():
+        assert label in tool_budget.CAPABILITY_PANORAMA, f'能力全景缺「{label}」（{domain} 域）'
+
+
+def test_capability_panorama_sits_in_the_stable_prefix():
+    """能力全景必须落在「预筛前后逐字相同」的公共前缀内。
+
+    否则跨域切换时会跟着工具清单一起变，缓存断点前移，兜底本身也失效。
+    """
+    fund = tool_budget.decision_prompt('ROLE', 'L1', 'PLAN', '帮我看下 000001 的净值')
+    market = tool_budget.decision_prompt('ROLE', 'L1', 'PLAN', '现在市场温度多少')
+
+    assert tool_budget.CAPABILITY_PANORAMA in fund
+    assert fund.index(tool_budget.CAPABILITY_PANORAMA) < fund.index('get_fund_nav')
+
+    common = 0
+    for a, b in zip(fund, market):
+        if a != b:
+            break
+        common += 1
+    end_of_panorama = fund.index(tool_budget.CAPABILITY_PANORAMA) + len(tool_budget.CAPABILITY_PANORAMA)
+    assert common >= end_of_panorama, f'公共前缀 {common} 未覆盖能力全景终点 {end_of_panorama}'
+
+
+def test_ab_script_reuses_golden_set():
+    """A/B 脚本必须**导入**本文件的 GOLDEN，不得另抄一份。
+
+    两套问句必然在某人改线索后漂移：脚本继续报「零退化」，回归网却早已换了问句。
+    这条用例只在源码层面钉一个 import，成本为零，防的是最隐蔽的一类自证。
+    """
+    script = pathlib.Path(__file__).resolve().parents[3] / 'scripts' / 'ab_tool_catalog.py'
+    source = script.read_text(encoding='utf-8')
+
+    assert 'from tests.services.ai_recognizer.test_tool_budget import GOLDEN' in source, 'A/B 脚本改成了自带问句集'
+    assert 'GOLDEN = ' not in source, 'A/B 脚本里出现了本地的 GOLDEN 定义'
