@@ -4,11 +4,20 @@
     旧弹窗只有一个输入框：不显示税前分红 / 账户 / 已记税额，句子还断在「填写 X 这笔
     分红的税额（元）」；placeholder 更用 10% 反推了一个「例如 4.60」，把猜数塞给用户
     抄进账本（同文件注释明明写了「刻意不给默认金额」）。这里全部改掉。
+
+    `append-to-body` 不是可选装饰：本组件挂在抽屉的 `.recon-detail__body` 里，而抽屉为了让
+    二级弹窗「只剩一层」，会给这个容器挂 `.recon-detail--dimmed`（opacity .3）。弹窗留在
+    里面就**连同自己的遮罩一起**被压到 30%——面板半透明，底下的待办队列与抽屉文字直接透上
+    弹窗（2026-12-02 用户截图报的就是这个）。opacity 不是继承属性，沿祖先相乘才看得见，
+    故这里必须 teleport 到 body；同目录其余二级弹窗（SupplementDialog / DanglingRef*）都带
+    这个属性，本组件是唯一漏掉的。回归网：e2e/reconcile-workbench-detail-v2.spec.ts 的
+    「点『补记这笔税』：弹窗必须挂到 body」。
   -->
   <el-dialog
     :model-value="modelValue"
     title="补记这笔分红的扣税"
     width="520px"
+    append-to-body
     @update:model-value="close"
   >
     <template v-if="item">
