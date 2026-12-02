@@ -171,6 +171,14 @@ NEW_FILE_LIMITS = {
 # 上述括号里的体量是**下沉当时**的记录，theory/anchor 因新增判据与防线分别长到
 # 149/24/7 与 138/71/8，仍远低于 NEW_FILE_LIMITS（800/120/20）。
 #
+# 2026-12-02 对账分桶按归一身份（源 020106 实踩）按 `--report` **收紧**一项：
+# `reconciliation_service.py` 293→270、max_func 110→87、max_cc 12→11。「第 1/2 步」
+# （流水查询 + 字面量分桶 + 持仓 map）整体下沉到新文件
+# `reconciliation_buckets.py`（168/50/12，走 NEW_FILE_LIMITS）——同一标的的写法变体
+# （`020106` / `OTC:020106`）在字面量分桶下被拆进两个桶，理论份额各算到半批流水，
+# 恒报假「数量差异」且每录一笔新流水差额跳动。主文件只留一行 `build_detection_buckets`
+# 调用。基线向下收紧，不是放宽阈值。
+#
 # 2026-11-16 Wind EDB 工具名/参数名修复（#1502 步骤 1）按 `--report` **收紧**一项：
 # `wind_edb.py` lines 153→152。上游已把 `search_economic_indicator` /
 # `query_economic_indicator_data` 改名为 `economic_search_indicator` /
@@ -684,7 +692,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/product_identity.py": {'lines': 267, 'max_func': 116, 'max_cc': 29},
     "backend/app/services/product_pro_status.py": {'lines': 84, 'max_func': 35, 'max_cc': 5},
     "backend/app/services/product_trend.py": {'lines': 386, 'max_func': 116, 'max_cc': 15},
-    "backend/app/services/reconciliation_service.py": {'lines': 293, 'max_func': 110, 'max_cc': 12},
+    "backend/app/services/reconciliation_service.py": {'lines': 270, 'max_func': 87, 'max_cc': 11},
     "backend/app/services/recurring_service.py": {'lines': 289, 'max_func': 33, 'max_cc': 12},
     "backend/app/services/related_symbols.py": {'lines': 141, 'max_func': 57, 'max_cc': 7},
     # 2026-11-09 全周期复盘 +44 行（INCEPTION 哨兵 + first_investment_date 及口径注释），
