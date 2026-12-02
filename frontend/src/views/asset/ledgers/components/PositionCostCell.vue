@@ -64,8 +64,8 @@ const DILUTED_COST_TIP =
 
 .cost-cell__sub {
   display: block;
-  color: var(--text-tertiary-ink);
   font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
   cursor: help;
   opacity: 0.72;
 }
