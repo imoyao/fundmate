@@ -43,6 +43,14 @@ export interface ReconciliationRunResult {
   created: boolean;
 }
 
+/** 对账新鲜度（GET /api/reconciliation/freshness/ 响应 data） */
+export interface ReconciliationFreshness {
+  /** 数据在上次域 B 对账之后改过（或从未跑过）⇒ 首屏需补跑一次 */
+  stale: boolean;
+  last_run_at: string | null;
+  data_changed_at: string | null;
+}
+
 /** 触发一次对账（域 B 默认；域 C 为导入后自动触发） */
 export function runReconciliation(
   domain = "B"
@@ -50,6 +58,21 @@ export function runReconciliation(
   return http.post<ApiResponse<ReconciliationRunResult>, unknown>(
     "/api/reconciliation/run/",
     { data: { domain } }
+  );
+}
+
+/**
+ * 域 B 差异是否已过期（数据在上次对账之后改过）。
+ *
+ * 差异是「算出来落库」的，GET /discrepancies/ 只读 stored 行；不在对账台内发生的写入
+ * （导入交割单、别的页面编辑流水）不会自动刷新。首屏据 `stale` 决定是否先跑一次对账，
+ * 避免「每次打开都无条件跑」（reconciliation_runs 无清理策略，会线性膨胀）。
+ */
+export function getReconciliationFreshness(): Promise<
+  ApiResponse<ReconciliationFreshness>
+> {
+  return http.get<ApiResponse<ReconciliationFreshness>, unknown>(
+    "/api/reconciliation/freshness/"
   );
 }
 

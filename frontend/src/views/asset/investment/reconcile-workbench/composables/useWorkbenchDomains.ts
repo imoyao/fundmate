@@ -3,6 +3,7 @@ import { ref, computed } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import {
   runReconciliation,
+  getReconciliationFreshness,
   listDiscrepancies,
   ignoreDiscrepancy,
   applyAdjustment,
@@ -179,8 +180,32 @@ export function useWorkbenchDomains() {
     ]);
   }
 
+  /**
+   * 首屏「按需补跑」域 B：仅在数据晚于上次对账时跑一次。
+   *
+   * 域 B 差异是落库的（GET 只读 stored 行），而写入可能发生在对账台之外——
+   * 导入交割单、别的页面编辑流水都不会刷新这里。原先只能靠用户手点「运行对账」，
+   * 卡片会停在早已不成立的旧数字上。
+   *
+   * 不无条件跑：`reconciliation_runs` 没有清理策略，每次打开都跑会让记录线性膨胀。
+   * 也不静默降级：补跑失败必须报出来，否则用户以为看到的是最新结果。
+   */
+  async function ensureReconciliationFresh(): Promise<void> {
+    try {
+      const res = await getReconciliationFreshness();
+      if (!res.data?.stale) return;
+      await runReconciliation("B");
+    } catch (e) {
+      ElMessage.error(
+        errorMessageOf(e) || "对账没跑成，差异数字还是上一轮结果"
+      );
+    }
+  }
+
   /** 首屏与「全部重试」用：与旧 onMounted 的七个加载器顺序一致 */
   async function loadAll(): Promise<void> {
+    // 先确保差异是最新的，再并行拉取各域；补跑失败不阻断读取（上面已显式报错）。
+    await ensureReconciliationFresh();
     await Promise.all([
       loadDiscrepancies(),
       loadEAccount(),
