@@ -37,7 +37,13 @@
 
     <div class="recon-queue__foot">
       <span class="recon-queue__reason">{{ item.stateReason }}</span>
-      <el-button size="small" type="primary" plain @click="emit('open', item)">
+      <el-button
+        v-if="item.actionLabel"
+        size="small"
+        type="primary"
+        plain
+        @click="emit('open', item)"
+      >
         {{ item.actionLabel }}
       </el-button>
     </div>
