@@ -139,8 +139,19 @@ describe("reconTrailQuery：投资轨迹的取数键", () => {
     ).toBeNull();
   });
 
-  it("tax / eaccount / ghost 无单一账本，按代码查", () => {
-    for (const kind of ["tax", "eaccount", "ghost"] as const) {
+  it("tax 带分红流水的真实账本时按账本 + 代码查", () => {
+    expect(
+      reconTrailQuery(payload("tax", { symbol: "SH600000", ledger_id: 9 }))
+    ).toEqual({ symbol: "SH600000", ledgerId: 9 });
+    // 老后端没下发 ledger_id 时降级按代码查，不误报为有账本
+    expect(reconTrailQuery(payload("tax", { symbol: "SH600000" }))).toEqual({
+      symbol: "SH600000",
+      ledgerId: null
+    });
+  });
+
+  it("eaccount / ghost 无单一账本，按代码查", () => {
+    for (const kind of ["eaccount", "ghost"] as const) {
       expect(reconTrailQuery(payload(kind, { symbol: "SH600000" }))).toEqual({
         symbol: "SH600000",
         ledgerId: null

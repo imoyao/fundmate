@@ -81,6 +81,9 @@ class PendingTaxItem:
     dividend_on: Optional[date]
     tax_cents: int
     tax_on: Optional[date]
+    # 分红流水自身的账本归属（真外键）。抽屉靠它显示真实账本名、按账本查投资轨迹；
+    # 不能让前端拿 account_name 快照去猜账本——那是冗余展示字段，不是归属真值。
+    ledger_id: Optional[int]
 
     @property
     def ratio_pct(self) -> Optional[float]:
@@ -100,6 +103,7 @@ class PendingTaxItem:
             'dividend_on': self.dividend_on.isoformat() if self.dividend_on else None,
             'tax_cents': self.tax_cents,
             'tax_on': self.tax_on.isoformat() if self.tax_on else None,
+            'ledger_id': self.ledger_id,
             'ratio_pct': self.ratio_pct,
         }
 
@@ -161,6 +165,7 @@ def _item_of(div: Transaction, status: str, tax: Optional[Transaction] = None) -
         dividend_on=div_day,
         tax_cents=abs(int(tax.amount or 0)) if tax is not None else 0,
         tax_on=_event_date(tax) if tax is not None else None,
+        ledger_id=div.ledger_id,
     )
 
 
