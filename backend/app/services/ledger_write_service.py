@@ -582,6 +582,16 @@ def _patch_ledger_transaction(db, ledger, txn, data: dict) -> Transaction:
             except (ValueError, TypeError):
                 raise LedgerWriteError('confirm_date 格式应为 YYYY-MM-DD', 400, None)
             touched = True
+
+    # 一致性守卫（确认日编辑入口的配套规则）：确认日是交易日之后份额登记的那天
+    # （场外基金 T+1/T+2，场内同日），早于交易日即口径错乱。两列**都是编辑入口**，
+    # 单改一个就可能把另一列落在过去；这里用终值统一把关，而不是在两个 if 里各拦一遍。
+    # trade_date 列是 DateTime（存量行可能带时分秒），归一成 date 再比，避免类型不兼容。
+    if txn.trade_date is not None and txn.confirm_date is not None:
+        trade_day = txn.trade_date.date() if isinstance(txn.trade_date, datetime) else txn.trade_date
+        if txn.confirm_date < trade_day:
+            raise LedgerWriteError('确认日不能早于交易日期', 400, None)
+
     if 'notes' in data:
         txn.notes = data['notes']
         touched = True

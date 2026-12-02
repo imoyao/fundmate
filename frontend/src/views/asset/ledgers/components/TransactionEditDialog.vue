@@ -136,12 +136,25 @@
         >
           {{ dateSourceHint }}
         </div>
-        <div
-          v-if="isFund"
-          class="text-xs mt-1"
-          style="color: var(--text-tertiary-ink)"
-        >
-          预计确认日：{{ confirmDateDisplay || "计算中..." }}
+      </el-form-item>
+
+      <!-- 确认日期（基金）：按 T+1/T+2 自动推算，推算与实际不符（QDII、假期、
+           暂停申赎）可直接修正。联动规则单向：改交易日期会重算确认日；
+           手改确认日不回写交易日期。股票/可转债确认日恒等于交易日，不单列。 -->
+      <el-form-item v-if="isFund" label="确认日期">
+        <div class="min-w-0 flex-1">
+          <el-date-picker
+            v-model="form.confirm_date"
+            type="date"
+            style="width: 100%"
+            value-format="YYYY-MM-DD"
+            placeholder="选择日期"
+            clearable
+            :disabled-date="disabledDate"
+          />
+        </div>
+        <div class="text-xs mt-1" style="color: var(--text-tertiary-ink)">
+          {{ confirmDateHint }}
         </div>
       </el-form-item>
 
@@ -195,7 +208,7 @@ const {
   formRef,
   form,
   isAfter15,
-  confirmDateDisplay,
+  confirmDateHint,
   navLoading,
   isManual,
   isFund,
