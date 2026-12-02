@@ -24,7 +24,7 @@ from dotenv import load_dotenv
 from loguru import logger
 
 from app.core.exceptions import ErrorCode, SBException
-from app.services.ai_recognizer import llm_retry, retry_policy, usage_stats
+from app.services.ai_recognizer import llm_providers, llm_retry, retry_policy, usage_stats
 
 # LLMAborted 是**兼容导出**（定义已下沉到 llm_retry）：agent_loop 的 `except llm.LLMAborted`
 # 与既有测试都从本模块取它，搬家会让这些引用点散落到两个模块里。
@@ -109,14 +109,9 @@ def call_llm(
     - 重试耗尽 / 立即终止都抛 503 由 views 返还配额，但话术分开：额度类说「额度已用尽」，
       瞬态类才说「请稍后重试」；成功打一行 [llm.call] ok，失败打 retry / fail-fast / fail 行。
     """
-    if not ARK_API_KEY:
-        raise SBException(
-            code=ErrorCode.OCR_SERVICE_UNAVAILABLE.code,
-            message='服务端未配置 ARK_API_KEY，AI 识别功能暂不可用',
-            status_code=ErrorCode.OCR_SERVICE_UNAVAILABLE.http_status,
-        )
+    ark = llm_providers.ark_spec(ARK_ENDPOINT, ARK_API_KEY, ARK_MODEL)
+    spec, used_model = llm_providers.route(model, agent_default=ARK_MODEL_AGENT, ark=ark)
     timeout = timeout or ARK_TIMEOUT
-    used_model = model or ARK_MODEL
     payload = {
         'model': used_model,
         'messages': [
@@ -129,6 +124,8 @@ def call_llm(
         payload['response_format'] = response_format
     if thinking in ('enabled', 'disabled'):
         payload['thinking'] = {'type': thinking}
+    # 能力矩阵裁决：DeepSeek 对 thinking 静默忽略（实测 200），不发而不是试错
+    llm_providers.adapt_payload(payload, spec)
 
     # 流式分支：传了增量回调就走上游 stream=true（协议与坑见 llm_stream 模块注释）。
     # 放在 payload 构造之后——流式与非流式**共用同一份 payload**（thinking 等字段
@@ -143,6 +140,7 @@ def call_llm(
             on_delta=on_delta,
             should_abort=should_abort,
             usage_sink=usage_sink,
+            spec=spec,
         )
 
     return _post_with_retry(
@@ -151,6 +149,7 @@ def call_llm(
         model=used_model,
         usage_sink=usage_sink,
         should_abort=should_abort,
+        spec=spec,
     )
 
 
@@ -161,6 +160,7 @@ def _post_with_retry(
     model: str,
     usage_sink: Optional[dict],
     should_abort: Optional[Callable[[], bool]],
+    spec: llm_providers.ProviderSpec,
 ) -> str:
     """发一次请求并按分类退避重试（失败处置在 llm_retry，本函数只管「打一次」）。
 
@@ -178,8 +178,8 @@ def _post_with_retry(
         state['attempt'] += 1
         started = time.monotonic()
         resp = requests.post(
-            ARK_ENDPOINT,
-            headers={'Authorization': f'Bearer {ARK_API_KEY}', 'Content-Type': 'application/json'},
+            spec.endpoint,
+            headers={'Authorization': f'Bearer {spec.api_key}', 'Content-Type': 'application/json'},
             json=payload,
             timeout=timeout,
         )
