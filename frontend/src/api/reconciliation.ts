@@ -351,6 +351,8 @@ export interface DividendTaxPendingItem {
   symbol: string;
   name: string;
   account_name: string;
+  /** 分红流水所在的账本 id；抽屉据此显示真实账本名（老后端可能未下发） */
+  ledger_id?: number | null;
   /** 分红所属自然年 */
   year: number;
   status: DividendTaxStatus;

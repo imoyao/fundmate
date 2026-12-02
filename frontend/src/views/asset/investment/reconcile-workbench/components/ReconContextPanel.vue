@@ -100,7 +100,8 @@ const target = computed<ContextTarget | null>(() => {
   if (payload.kind === "tax") {
     const row = payload.row;
     return {
-      ledgerId: null,
+      // 分红流水自带 ledger_id；与轨迹、队列卡统一读真实归属，真为空才提示未归账本
+      ledgerId: row.ledger_id ?? null,
       issue: "现金分红还没记扣税",
       expected: null,
       actual: null,
