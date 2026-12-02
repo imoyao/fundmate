@@ -18,7 +18,7 @@ from loguru import logger
 from app.core.constants import PositionSource
 from app.core.exceptions import ErrorCode, SBException
 from app.core.symbol_utils import normalize_by_venue
-from app.core.utils import show_time
+from app.core.utils import iso_date_only, show_time
 from app.core.venues import venue_of_asset_type
 from app.domains.funds.models import Fund, FundVariety
 from app.domains.positions.models import Position
@@ -152,8 +152,7 @@ class ParsingMixin:
                     'symbol': rec.symbol,
                     'name': rec.name,
                     # #2844 展示名称（只读派生，不入库）：券商原文不给标的的收益行
-                    # （基金红利拨入 / 红利入账）在预览里原本只有「--」，用户看不出
-                    # 这笔钱是什么。与流水列表共用同一个判据，避免两处文案漂移。
+                    # （基金红利拨入 / 红利入账）预览里原本只有「--」，与流水列表共用同一判据
                     'display_name': display_asset_name(
                         position_name=rec.name,
                         asset_type=rec.asset_type,
@@ -173,7 +172,9 @@ class ParsingMixin:
                     'fee_stamp_duty': float(rec.fee_stamp_duty) if rec.fee_stamp_duty is not None else None,
                     'fee_transfer_fee': float(rec.fee_transfer_fee) if rec.fee_transfer_fee is not None else None,
                     'fee_other': float(rec.fee_other) if rec.fee_other is not None else None,
-                    'trade_date': rec.confirm_date.isoformat() if rec.confirm_date else '',
+                    # 交易日与确认日是两列不同事实，预览行分列下发（否则「交易日期」显示确认日）
+                    'trade_date': iso_date_only(rec.trade_date),
+                    'confirm_date': iso_date_only(rec.confirm_date),
                     'account_name': rec.account_name,
                     'ledger_id': rec.ledger_id,  # 回传 confirm 用：缺了它落库不挂账户且去重失效
                     'contract_id': rec.transaction_id or '',
@@ -189,8 +190,7 @@ class ParsingMixin:
                     'link_warning': rec.link_warning or '',
                     # 被配对规则消费（非空 = 不入账：效果已由同组主记录覆盖）
                     'consumed_by': rec.consumed_by or '',
-                    # 展示层显式转 float（#1375 阶段二）：字段已是 Decimal，
-                    # Flask JSON 会把 Decimal 序列化成字符串，前端契约要求 number
+                    # 展示层显式转 float（#1375 阶段二）：Decimal 直传会被 Flask JSON 序列化成字符串
                     'trade_amount': float(rec.trade_amount),
                     'net_amount': float(rec.net_amount),
                     'notes': rec.raw_op_type or '',

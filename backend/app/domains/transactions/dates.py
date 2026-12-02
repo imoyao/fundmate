@@ -32,9 +32,14 @@ id 顺序与时间顺序立刻脱钩；等哪天推导里出现「先卖后买�
 ## Nullable 到底怎么办
 
 ``trade_date`` 列保持可空（存量 1,491 笔不改一个字节——把 ``confirm_date`` 回填成
-``trade_date`` 会伪造一个差 1~2 天的交易日，那是**新增错误记录**）。写入侧由
-:func:`resolve_trade_date` 保证新行**不再产生**无日期记录；读取侧由本模块的表达式兜住
-存量。两头一起改，才不需要动存量数据。
+``trade_date`` 会伪造一个差 1~2 天的交易日，那是**新增错误记录**）。写入侧不再拿确认日
+伪造交易日：**有确认日、缺交易日**时保留 NULL（对账表格里叫「交易日期」的那一列必须
+真的是交易日，而不是确认日换了个列名）；读取侧由本模块的 ``COALESCE`` 兜住这类
+「只有确认日」的历史流水。这条口径对存量与新写入一视同仁，才不需要动存量数据。
+
+但**两侧都缺**时仍落今天（东八区业务日），不能留 NULL：``COALESCE(NULL, NULL)`` 还是
+NULL，这类行会被所有日期窗口统计与范围筛选静默漏掉（#3396 CI 实测：手工建仓不带日期
+⇒ ``get_trading_behavior`` 统计到 0 笔）。「无日期行不再新增」仍是硬约束。
 """
 
 from datetime import date, datetime, timedelta
@@ -89,8 +94,13 @@ def order_by_effective_day(query: Query, *, descending: bool = True) -> Query:
     return query.order_by(key.asc(), Transaction.id.asc())
 
 
-def _as_day(value) -> Optional[date]:
-    """把请求参数里的日期（date / datetime / ``YYYY-MM-DD`` 字符串）归一成 date。"""
+def as_day(value) -> Optional[date]:
+    """把任意入参（date / datetime / ``YYYY-MM-DD`` 字符串 / 空值）归一成 date。
+
+    公开为 ``as_day`` 的动机（#3396）：导入预览回传的可空日期与编辑弹窗的日期补丁
+    都需要「解析不出就保持 None（缺失态）」的同一把尺子，此前 ``_parse_row_date``
+    与 ``filter_by_effective_range`` 各养了一份。
+    """
     if value is None or value == '':
         return None
     if isinstance(value, datetime):
@@ -114,7 +124,7 @@ def filter_by_effective_range(query: Query, start=None, end=None) -> Query:
 
     起止解析不出来时**忽略该端**（保持旧行为：不因一个坏参数把整张表筛空，也不 500）。
     """
-    start_day, end_day = _as_day(start), _as_day(end)
+    start_day, end_day = as_day(start), as_day(end)
     key = effective_day_expr()
     if start_day is not None:
         query = query.filter(key >= start_day.isoformat())
@@ -124,24 +134,25 @@ def filter_by_effective_range(query: Query, start=None, end=None) -> Query:
 
 
 def resolve_trade_date(trade_date, confirm_date=None):
-    """写入侧兜底：``trade_date`` → ``confirm_date`` → 今天（东八区业务日）。
+    """归一化交易日：**绝不拿 ``confirm_date`` 冒充 T 日**，但也不留真·空日期。
 
-    链上每一级都是**已知事实或其最接近的代理**，不是凭空造数：
+    交易日（T 日）和确认日（基金 T+1/ T+2）是两个不同事实；对账表格的「交易日期」列
+    必须显示真正的 T 日。以前这里缺交易日就拿确认日顶上，库里从此分不出「同一天成交」
+    与「T+1 确认」，用户拿交割单逐笔核对时看到的日期永远是确认日。
 
-    1. 调用方给了 ``trade_date`` ⇒ 原样保留（用户/文件说了算）；
-    2. 只给 ``confirm_date`` ⇒ 用它。这与导入器既有口径一致
-       （``orchestrator_commit`` 落库时就是 ``trade_date=confirm_date``），代价是场外
-       基金差 1~2 天，但比 NULL 强：NULL 在 SQLite 里排在最前，会被当成「最早的一笔」，
-       还会被所有 ``trade_date >= ?`` 的筛选漏掉；
-    3. 两个都没有 ⇒ 今天（``today_shanghai``，与 ``_parse_row_date`` 的「兜底今天」同源）。
+    三级口径：
 
-    不返回 None 是**硬约束**：只要新写入的行一定带交易日期，存量那 1,491 笔无日期记录
-    就是历史遗留的封闭集合，不会继续增长。
+    1. 给了 ``trade_date`` ⇒ 原样保留；
+    2. 只给 ``confirm_date`` ⇒ 返回 ``None``。此时**已知** T ≠ 确认日，写确认日就是
+       把差 1~2 天的偏差固化成错误记录；读取侧 ``COALESCE`` 会兜住这类「只有确认日」行；
+    3. 两个都没有 ⇒ 今天（东八区业务日）。这是手工建仓 / API 的默认假设：当场记账，
+       交易日即当天。**不能返回 ``None``**——``COALESCE(NULL, NULL)`` 仍为 NULL，
+       这类行会被所有日期窗口统计与范围筛选静默漏掉（#3396 CI 实测）。
     """
     if trade_date is not None and trade_date != '':
         return trade_date
     if confirm_date is not None and confirm_date != '':
-        return confirm_date
+        return None
     return today_shanghai()
 
 
@@ -183,7 +194,7 @@ def patch_txn_dates(txn, data: dict) -> bool:
 
 
 def prepare_write_kwargs(kwargs: dict) -> dict:
-    """流水写入前的 kwargs 收敛点：目前只兜底 ``trade_date``（#2914）。
+    """流水写入前的 kwargs 收敛点：只归一化 ``trade_date``，不伪造事实。
 
     #2875 曾在此加过「ledger_id 为空即 ValueError」的硬拦，**已按 owner 2026-11-05
     定案撤掉**：全仓 `TransactionService.create` 的十余处调用里，手工建仓 / API 等
@@ -194,13 +205,15 @@ def prepare_write_kwargs(kwargs: dict) -> dict:
     `commit_errors`，TAX 分支补传 `ledger_id`；存量 NULL 由
     `scripts/fix_orphan_ledger_null.py` 按 `account_name` 归属回填。
 
-    只管**新行**；日期兜底口径见 :func:`resolve_trade_date`。
+    只管**新行**；交易日口径见 :func:`resolve_trade_date`。确认日由调用方显式传入，
+    这里绝不用它回填交易日。
     """
     kwargs['trade_date'] = resolve_trade_date(kwargs.get('trade_date'), kwargs.get('confirm_date'))
     return kwargs
 
 
 __all__ = [
+    'as_day',
     'effective_day_expr',
     'filter_by_effective_range',
     'order_by_effective_day',
