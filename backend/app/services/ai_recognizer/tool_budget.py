@@ -21,6 +21,11 @@
 ``tool_domains``（分域表与线索）、``catalog_render``（签名式渲染 / 表头契约 / 能力全景）、
 ``usage_stats``（上游 usage 归一化）——各自的变化原因不同，混在一个文件里改一处要读全文。
 
+拼装顺序 = 角色 + L1 铁律 + 能力全景 + 预筛后的清单 + Plan 指令，**这个顺序是契约**：
+铁律必须在清单之前（清单里的工具描述会淹没铁律，``test_l1_prompt`` 钉着），
+能力全景也必须在清单之前且不随预筛变化——它承担「模型知道自己有什么」的兜底，
+是稳定前缀的一部分。
+
 ⚠️ 预筛的收益被高估过两次。**省字符 ≠ 省钱**：缓存命中率高时，被预筛裁掉的多是
 「本来按 0.1× 计费的命中部分」。真实口径见 ``docs/design/agent-tool-context-budget.md``。
 """
@@ -43,22 +48,12 @@ _FULL_CATALOG: str = render_catalog(TOOLS_METADATA)
 
 
 def decision_prompt(agent_prompt: str, l1_truth: str, plan_instruction: str, user_input: str = '') -> str:
-    """拼决策轮 system prompt：角色 + L1 铁律 + 能力全景 + **预筛后的**清单 + Plan 指令。
+    """拼决策轮 system prompt，顺序即契约（详见模块头「拼装顺序」）。
 
-    顺序有语义：铁律必须排在清单之前（先立规矩再给能力；清单里的工具描述会淹没铁律，
-    ``test_l1_prompt`` 钉着这条顺序）。``CAPABILITY_PANORAMA`` 也必须在清单**之前**且
-    不随预筛变化——它承担「模型知道自己有什么」的兜底，是稳定前缀的一部分。
-    ``user_input`` 为空 → 清单回全量（fail-open）。
+    ``user_input`` 为空 → 清单回全量（fail-open），这是二次注入重问用的入口。
     """
-    return (
-        agent_prompt
-        + '\n'
-        + l1_truth
-        + CAPABILITY_PANORAMA
-        + TOOL_LIST_HEADER
-        + tool_catalog(user_input)
-        + plan_instruction
-    )
+    head = agent_prompt + '\n' + l1_truth + CAPABILITY_PANORAMA + TOOL_LIST_HEADER
+    return head + tool_catalog(user_input) + plan_instruction
 
 
 def matched_domains(user_input: str) -> Tuple[str, ...]:
