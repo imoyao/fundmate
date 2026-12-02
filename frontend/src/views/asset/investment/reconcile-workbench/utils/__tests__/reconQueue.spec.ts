@@ -26,6 +26,7 @@ import {
   buildReconQueue,
   countBySegment,
   countJudgeItemsByTask,
+  danglingStageItem,
   filterQueue,
   queueBatchOptions,
   segmentOf,
@@ -1018,5 +1019,41 @@ describe("默认只看能一键处理：已核对记录不与待办混排", () =
     );
     // 导入入口 count=0，不计入分段件数
     expect(countBySegment(items, "all").judge).toBe(2);
+  });
+});
+
+describe("无归属阶段：队列文案跟随单组出口", () => {
+  it("118001 等回填组：不写补字段/重建/删除，「接下来」留空", () => {
+    const group = danglingGroup({
+      key: "20|118001",
+      symbol: "118001",
+      txn_count: 5,
+      net_units: 0.27,
+      flags: ["auto_attach_after_enrich"],
+      unowned: true,
+      fixable: false,
+      live_position: null,
+      dangling_position_ids: [],
+      transactions: [
+        {
+          id: 1,
+          txn_type: "sell",
+          trade_date: "2026-04-16T00:00:00",
+          confirm_date: null,
+          symbol: "118001",
+          quantity: 2436,
+          amount: 3788.4,
+          position_id: null
+        }
+      ]
+    });
+    const item = danglingStageItem("unowned", [group]);
+    expect(item.id).toBe("dangling-unowned");
+    expect(item.summary).toContain("夜间回填");
+    for (const forbidden of ["补上标的", "重建", "删除", "逐组处理"]) {
+      expect(item.summary).not.toContain(forbidden);
+    }
+    expect(item.stateReason).toContain("夜间回填");
+    expect(item.actionLabel).toBe("");
   });
 });

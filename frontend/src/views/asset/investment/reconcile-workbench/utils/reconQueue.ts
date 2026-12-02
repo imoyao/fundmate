@@ -62,6 +62,7 @@ import {
   DANGLING_ACTION_LABEL,
   DANGLING_STAGES,
   bucketByStage,
+  unownedStageCopy,
   type DanglingStage
 } from "./danglingRefEnrichScope";
 
@@ -352,6 +353,9 @@ export function danglingStageItem(
     : titles.length <= 3
       ? `涉及标的 ${titles.join("、")}`
       : `涉及标的 ${titles.slice(0, 3).join("、")} 等 ${titles.length} 个`;
+  // 无归属阶段各组出口不同：阶段文案必须由单组判据派生。否则「等夜间回填、
+  // 不用处理」的组会在同一屏收到「补字段/重建/删除」「接下来：逐组处理」。
+  const unownedCopy = stage === "unowned" ? unownedStageCopy(groups) : null;
   return finish({
     id: `dangling-${stage}`,
     // rebuild 折入 repair（2026-11-19 场景化）：不再自成任务卡，
@@ -366,7 +370,7 @@ export function danglingStageItem(
           : "incomplete",
     sourceDomain: "F",
     title: DANGLING_STAGE_TITLE[stage],
-    summary: DANGLING_STAGE_SUMMARY[stage],
+    summary: unownedCopy?.summary ?? DANGLING_STAGE_SUMMARY[stage],
     facts: [
       `涉及 ${reconCount(groups.length, "组")}`,
       symbolFact,
@@ -379,9 +383,9 @@ export function danglingStageItem(
           : "来自多个批次的导入"
     ].filter(Boolean),
     count,
-    // 动作名与阶段判据同源（DANGLING_ACTION_LABEL），不会出现「写着 A 点进去做 B」
-    actionLabel: DANGLING_ACTION_LABEL[stage],
-    stateReason: DANGLING_STAGE_REASON[stage],
+    // 其它阶段的动作名与阶段判据同源；无归属阶段由各组出口决定，没有动作时留空
+    actionLabel: unownedCopy?.actionLabel ?? DANGLING_ACTION_LABEL[stage],
+    stateReason: unownedCopy?.stateReason ?? DANGLING_STAGE_REASON[stage],
     batchId,
     payload: { kind: "danglingStage", stage, groups }
   });

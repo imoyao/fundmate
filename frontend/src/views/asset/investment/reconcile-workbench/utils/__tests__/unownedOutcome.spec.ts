@@ -11,6 +11,7 @@ import {
   decideDanglingAction,
   inspectGroupNeeds,
   unownedOutcome,
+  unownedStageCopy,
   type UnownedOutcome
 } from "../danglingRefEnrichScope";
 
@@ -252,5 +253,47 @@ describe("decideDanglingAction：执行区分派（导航名 vs 单组判据）"
     expect(decideDanglingAction("unowned", null, "逐组处理").primaryLabel).toBe(
       "逐组处理"
     );
+  });
+});
+
+describe("unownedStageCopy：阶段文案与单组出口不打架", () => {
+  /** 118001：4 买 1 卖字段齐、同账本唯一候选，单组结论是 wait */
+  const waitGroup = {
+    transactions: [{ symbol: "118001", trade_date: "2026-04-16" }],
+    net_units: 0.27,
+    flags: ["auto_attach_after_enrich"]
+  };
+
+  it("全是等回填的组：不说补字段/重建/删除，也不给「接下来」指令", () => {
+    const copy = unownedStageCopy([waitGroup]);
+    expect(copy.summary).toContain("夜间回填");
+    for (const forbidden of ["补上标的", "重建", "删除", "逐组处理"]) {
+      expect(copy.summary).not.toContain(forbidden);
+    }
+    expect(copy.stateReason).toContain("夜间回填");
+    expect(copy.actionLabel).toBe("");
+  });
+
+  it("混合组：列出本阶段真正存在的出口，保留逐组处理导航", () => {
+    const copy = unownedStageCopy([
+      waitGroup,
+      {
+        transactions: [{ symbol: "118001", trade_date: "2026-04-16" }],
+        net_units: 100,
+        flags: ["no_candidate"]
+      }
+    ]);
+    expect(copy.summary).toContain("等夜间回填");
+    expect(copy.summary).toContain("重建");
+    expect(copy.stateReason).toContain("按组的字段与净额");
+    expect(copy.actionLabel).toBe("逐组处理");
+  });
+
+  it("空组防御态：不承诺任何动作", () => {
+    expect(unownedStageCopy([]).actionLabel).toBe("");
+    expect(
+      unownedStageCopy([{ transactions: [], net_units: 0, flags: [] }])
+        .stateReason
+    ).toContain("没有可处理");
   });
 });
