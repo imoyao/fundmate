@@ -18,7 +18,6 @@ WHY 下沉
 """
 
 import json
-from datetime import datetime
 
 from loguru import logger
 
@@ -33,6 +32,7 @@ from app.domains.ledgers.constants import (
 from app.domains.ledgers.models import Ledger
 from app.domains.ledgers.visibility import VISIBILITY_PRIVATE
 from app.domains.positions.models import Position, PositionImportMeta, SalesInstitution
+from app.domains.transactions.dates import patch_txn_dates
 from app.domains.transactions.models import Transaction
 from app.services import ledger_category_guard as guard
 from app.services import transaction_edit
@@ -567,30 +567,13 @@ def _patch_ledger_transaction(db, ledger, txn, data: dict) -> Transaction:
         # 改了价格/数量但未显式给金额时，按 价格×数量 重算毛额，保持一致性
         txn.amount = Money.multiply_price_quantity(txn.price, txn.quantity)
 
-    if 'trade_date' in data and data['trade_date'] is not None:
-        try:
-            txn.trade_date = datetime.strptime(data['trade_date'], '%Y-%m-%d').date()
-        except (ValueError, TypeError):
-            raise LedgerWriteError('trade_date 格式应为 YYYY-MM-DD', 400, None)
-        touched = True
-    if 'confirm_date' in data:
-        if data['confirm_date'] is None:
-            txn.confirm_date = None
-        else:
-            try:
-                txn.confirm_date = datetime.strptime(data['confirm_date'], '%Y-%m-%d').date()
-            except (ValueError, TypeError):
-                raise LedgerWriteError('confirm_date 格式应为 YYYY-MM-DD', 400, None)
+    # 日期补丁 + 「确认日 ≥ 交易日」终值守卫，解析与校验收在 transactions.dates
+    # （patch_txn_dates）；这里只负责把 ValueError 转成对外 400 信封。
+    try:
+        if patch_txn_dates(txn, data):
             touched = True
-
-    # 一致性守卫（确认日编辑入口的配套规则）：确认日是交易日之后份额登记的那天
-    # （场外基金 T+1/T+2，场内同日），早于交易日即口径错乱。两列**都是编辑入口**，
-    # 单改一个就可能把另一列落在过去；这里用终值统一把关，而不是在两个 if 里各拦一遍。
-    # trade_date 列是 DateTime（存量行可能带时分秒），归一成 date 再比，避免类型不兼容。
-    if txn.trade_date is not None and txn.confirm_date is not None:
-        trade_day = txn.trade_date.date() if isinstance(txn.trade_date, datetime) else txn.trade_date
-        if txn.confirm_date < trade_day:
-            raise LedgerWriteError('确认日不能早于交易日期', 400, None)
+    except ValueError as e:
+        raise LedgerWriteError(str(e), 400, None)
 
     if 'notes' in data:
         txn.notes = data['notes']

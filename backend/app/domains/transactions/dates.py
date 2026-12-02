@@ -145,6 +145,43 @@ def resolve_trade_date(trade_date, confirm_date=None):
     return today_shanghai()
 
 
+def patch_txn_dates(txn, data: dict) -> bool:
+    """编辑弹窗的日期补丁：按键应用 ``trade_date`` / ``confirm_date`` 并做终值守卫。
+
+    确认日编辑入口（确认日可修，联动规则见 TransactionEditDialog）的解析与校验收在这里，
+    服务层只负责把 ``ValueError`` 转成对外 400——本模块不感知 HTTP 错误类型，
+    避免反向依赖服务层（``ledger_write_service`` 经 ``trading`` 依赖本模块，不能倒挂）。
+
+    一致性守卫：确认日是交易日之后份额登记的那天（场外基金 T+1/T+2，场内同日），
+    早于交易日即口径错乱。两列**都是编辑入口**，单改一列就可能把另一列落在过去，
+    故用终值统一把关，而不是在两个 if 里各拦一遍。``trade_date`` 列是 DateTime
+    （存量行可能带时分秒），归一成 date 再比，避免类型不兼容。
+
+    返回是否触碰了日期字段（供调用方决定清 ``import_hash`` / 留痕）。
+    """
+    touched = False
+    if 'trade_date' in data and data['trade_date'] is not None:
+        try:
+            txn.trade_date = datetime.strptime(data['trade_date'], '%Y-%m-%d').date()
+        except (ValueError, TypeError):
+            raise ValueError('trade_date 格式应为 YYYY-MM-DD') from None
+        touched = True
+    if 'confirm_date' in data:
+        if data['confirm_date'] is None:
+            txn.confirm_date = None
+        else:
+            try:
+                txn.confirm_date = datetime.strptime(data['confirm_date'], '%Y-%m-%d').date()
+            except (ValueError, TypeError):
+                raise ValueError('confirm_date 格式应为 YYYY-MM-DD') from None
+            touched = True
+    if txn.trade_date is not None and txn.confirm_date is not None:
+        trade_day = txn.trade_date.date() if isinstance(txn.trade_date, datetime) else txn.trade_date
+        if txn.confirm_date < trade_day:
+            raise ValueError('确认日不能早于交易日期')
+    return touched
+
+
 def prepare_write_kwargs(kwargs: dict) -> dict:
     """流水写入前的 kwargs 收敛点：目前只兜底 ``trade_date``（#2914）。
 
@@ -167,6 +204,7 @@ __all__ = [
     'effective_day_expr',
     'filter_by_effective_range',
     'order_by_effective_day',
+    'patch_txn_dates',
     'prepare_write_kwargs',
     'resolve_trade_date',
 ]
