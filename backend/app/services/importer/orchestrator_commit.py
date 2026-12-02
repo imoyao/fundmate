@@ -33,6 +33,20 @@ from app.services.trading import TransactionService
 KEEP_HASH_SUFFIX = ':keep'
 
 
+def _opt_date(value) -> Optional[date]:
+    """预览行可空日期：None / 空串 / 非法值 → None，交易日必须保持真正的缺失态。"""
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    try:
+        return datetime.strptime(str(value)[:10], '%Y-%m-%d').date()
+    except (ValueError, TypeError):
+        return None
+
+
 def _opt_decimal(value) -> Optional[Decimal]:
     """可空十进制（#2137 费用拆分回传）：None / 空值 → None（未拆分），否则 Decimal。
 
@@ -133,7 +147,8 @@ class CommitMixin:
         for row in invest_rows:
             records.append(
                 StandardTransactionRecord(
-                    confirm_date=self._parse_row_date(row),
+                    trade_date=_opt_date(row.get('trade_date')),
+                    confirm_date=_opt_date(row.get('confirm_date')) or self._parse_row_date(row),
                     asset_type=row.get('type', 'fund'),
                     symbol=row['symbol'],
                     name=row.get('name', ''),
@@ -252,7 +267,8 @@ class CommitMixin:
             db=self.db,
             symbol=row.get('symbol', ''),
             txn_type=txn_type,
-            trade_date=confirm_date,
+            # 现金转账只有确认日；交易日必须留空，不能拿确认日冒充「交易日期」
+            trade_date=None,
             confirm_date=confirm_date,
             asset_type='cash',
             quantity=0,

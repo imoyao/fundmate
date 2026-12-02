@@ -197,7 +197,7 @@ def _row(
 def _bad_row(source: Dict[str, Any], message: str, ledger_id: int, account_name: str = '') -> Dict[str, Any]:
     """无法映射的行也要出现在预览里：**数量**能对账，「这一行被吞了」对不了账。"""
     return _row(
-        trade_date=_iso_date(source.get('entryDate') or source.get('confirmDate')),
+        trade_date=_iso_date(source.get('entryDate')),
         asset_type='stock',
         symbol=str(source.get('stockCode') or source.get('fundCode') or ''),
         name=str(source.get('stockName') or source.get('fundName') or ''),

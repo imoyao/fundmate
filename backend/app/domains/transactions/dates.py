@@ -32,9 +32,10 @@ id 顺序与时间顺序立刻脱钩；等哪天推导里出现「先卖后买�
 ## Nullable 到底怎么办
 
 ``trade_date`` 列保持可空（存量 1,491 笔不改一个字节——把 ``confirm_date`` 回填成
-``trade_date`` 会伪造一个差 1~2 天的交易日，那是**新增错误记录**）。写入侧由
-:func:`resolve_trade_date` 保证新行**不再产生**无日期记录；读取侧由本模块的表达式兜住
-存量。两头一起改，才不需要动存量数据。
+``trade_date`` 会伪造一个差 1~2 天的交易日，那是**新增错误记录**）。写入侧不再拿确认日
+伪造交易日：缺 ``trade_date`` 就保留 NULL（对账表格里叫「交易日期」的那一列必须真的是
+交易日，而不是确认日换了个列名）；读取侧由本模块的表达式兜住无交易日的历史流水。
+这条口径对存量与新写入一视同仁，才不需要动存量数据。
 """
 
 from datetime import date, datetime, timedelta
@@ -43,7 +44,6 @@ from typing import Optional
 from sqlalchemy import String, cast, func
 from sqlalchemy.orm import Query
 
-from app.core.time_utils import today_shanghai
 from app.domains.transactions.models import Transaction
 
 
@@ -124,25 +124,19 @@ def filter_by_effective_range(query: Query, start=None, end=None) -> Query:
 
 
 def resolve_trade_date(trade_date, confirm_date=None):
-    """写入侧兜底：``trade_date`` → ``confirm_date`` → 今天（东八区业务日）。
+    """只做归一化，不把 ``confirm_date`` 伪装成交易日。
 
-    链上每一级都是**已知事实或其最接近的代理**，不是凭空造数：
+    交易日（T 日）和确认日（基金 T+1/ T+2）是两个不同事实；对账表格的「交易日期」列
+    必须显示真正的 T 日。以前这里缺交易日就拿确认日顶上，库里从此分不出「同一天成交」
+    与「T+1 确认」，用户拿交割单逐笔核对时看到的日期永远是确认日。
 
-    1. 调用方给了 ``trade_date`` ⇒ 原样保留（用户/文件说了算）；
-    2. 只给 ``confirm_date`` ⇒ 用它。这与导入器既有口径一致
-       （``orchestrator_commit`` 落库时就是 ``trade_date=confirm_date``），代价是场外
-       基金差 1~2 天，但比 NULL 强：NULL 在 SQLite 里排在最前，会被当成「最早的一笔」，
-       还会被所有 ``trade_date >= ?`` 的筛选漏掉；
-    3. 两个都没有 ⇒ 今天（``today_shanghai``，与 ``_parse_row_date`` 的「兜底今天」同源）。
-
-    不返回 None 是**硬约束**：只要新写入的行一定带交易日期，存量那 1,491 笔无日期记录
-    就是历史遗留的封闭集合，不会继续增长。
+    现在：调用方给了 ``trade_date`` ⇒ 原样保留；没给 ⇒ 返回 ``None``，由读取侧的
+    :func:`effective_day_expr` 与前端 ``trade_date || confirm_date`` 兜住展示和排序。
     """
-    if trade_date is not None and trade_date != '':
-        return trade_date
-    if confirm_date is not None and confirm_date != '':
-        return confirm_date
-    return today_shanghai()
+    del confirm_date  # 仅保留兼容签名，避免调用方把确认日当交易日传进来
+    if trade_date is None or trade_date == '':
+        return None
+    return trade_date
 
 
 def patch_txn_dates(txn, data: dict) -> bool:
@@ -183,7 +177,7 @@ def patch_txn_dates(txn, data: dict) -> bool:
 
 
 def prepare_write_kwargs(kwargs: dict) -> dict:
-    """流水写入前的 kwargs 收敛点：目前只兜底 ``trade_date``（#2914）。
+    """流水写入前的 kwargs 收敛点：只归一化 ``trade_date``，不伪造事实。
 
     #2875 曾在此加过「ledger_id 为空即 ValueError」的硬拦，**已按 owner 2026-11-05
     定案撤掉**：全仓 `TransactionService.create` 的十余处调用里，手工建仓 / API 等
@@ -194,7 +188,8 @@ def prepare_write_kwargs(kwargs: dict) -> dict:
     `commit_errors`，TAX 分支补传 `ledger_id`；存量 NULL 由
     `scripts/fix_orphan_ledger_null.py` 按 `account_name` 归属回填。
 
-    只管**新行**；日期兜底口径见 :func:`resolve_trade_date`。
+    只管**新行**；交易日口径见 :func:`resolve_trade_date`。确认日由调用方显式传入，
+    这里绝不用它回填交易日。
     """
     kwargs['trade_date'] = resolve_trade_date(kwargs.get('trade_date'), kwargs.get('confirm_date'))
     return kwargs

@@ -173,7 +173,10 @@ class ParsingMixin:
                     'fee_stamp_duty': float(rec.fee_stamp_duty) if rec.fee_stamp_duty is not None else None,
                     'fee_transfer_fee': float(rec.fee_transfer_fee) if rec.fee_transfer_fee is not None else None,
                     'fee_other': float(rec.fee_other) if rec.fee_other is not None else None,
-                    'trade_date': rec.confirm_date.isoformat() if rec.confirm_date else '',
+                    # 交易日与确认日是两列不同事实：预览行必须分开下发，
+                    # 不能把确认日写成 trade_date，否则导入后「交易日期」显示的是确认日
+                    'trade_date': rec.trade_date.isoformat() if rec.trade_date else '',
+                    'confirm_date': rec.confirm_date.isoformat() if rec.confirm_date else '',
                     'account_name': rec.account_name,
                     'ledger_id': rec.ledger_id,  # 回传 confirm 用：缺了它落库不挂账户且去重失效
                     'contract_id': rec.transaction_id or '',

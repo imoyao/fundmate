@@ -22,8 +22,10 @@ export interface ImportPreviewRow {
   price: number;
   amount: number;
   fee: number;
-  /** 确认日期 YYYY-MM-DD，解析失败为空串 */
+  /** 交易日/申请日期 YYYY-MM-DD（券商原文有则填），解析失败为空串 */
   trade_date: string;
+  /** 确认日期 YYYY-MM-DD，解析失败为空串；与 trade_date 分列，不得互相冒充 */
+  confirm_date?: string;
   account_name: string;
   /** 回传 confirm 用：缺了它落库不挂账户且去重失效（#1010） */
   ledger_id: number | null;
@@ -69,6 +71,7 @@ export interface ImportConfirmRow {
   amount?: number;
   fee?: number;
   trade_date?: string;
+  confirm_date?: string;
   account_name?: string;
   /** 缺了它落库不挂账户且去重失效（#1010） */
   ledger_id?: number | null;
