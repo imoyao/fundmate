@@ -39,9 +39,18 @@
         <el-form-item label="原因（选填）">
           <el-input v-model="reason" placeholder="例如：按交割单核对后补上" />
         </el-form-item>
+        <el-form-item label="份额">
+          <el-checkbox v-model="recompute">
+            按流水重算份额（推荐）
+          </el-checkbox>
+          <span class="dfd-hint">
+            同一事务内按全部流水重算；若会把有份额的持仓算到
+            0，整批拒绝，不会写脏数据。
+          </span>
+        </el-form-item>
       </el-form>
-      <p class="dfd-warn">
-        本次只改交易的归属，不会自动改动持仓份额。补完后如需让份额与流水对齐，请到持仓页手动重算。
+      <p v-if="!recompute" class="dfd-warn">
+        本次只改交易的归属，不会改动持仓份额。补完后份额会与流水不自洽，需要另外到持仓页手动重算。
       </p>
       <DanglingRefPreviewPanel
         :preview="preview"
@@ -110,6 +119,8 @@ const dialogTitle = computed(() => {
 
 const selectedPositionId = ref<number | null>(null);
 const reason = ref("");
+/** #3384：默认连份额一起修。取消勾选退回「只改归属」的旧行为，份额会留在错值上。 */
+const recompute = ref(true);
 const preview = ref<DanglingRefPreview | null>(null);
 const previewing = ref(false);
 const submitting = ref(false);
@@ -135,6 +146,7 @@ watch(
     if (!open) return;
     selectedPositionId.value = null;
     reason.value = "";
+    recompute.value = true;
     preview.value = null;
     previewing.value = false;
     submitting.value = false;
@@ -176,13 +188,22 @@ async function submit(): Promise<void> {
     const res = await reattachDanglingRefs({
       transaction_ids: transactionIds.value,
       target_position_id: selectedPositionId.value,
-      reason: reason.value || undefined
+      reason: reason.value || undefined,
+      recompute: recompute.value
     });
     result.value = res.data ?? null;
-    ElMessage.success("已补上关联");
+    ElMessage.success(
+      result.value?.recompute ? "已补上关联并按流水重算份额" : "已补上关联"
+    );
     emit("submitted");
   } catch (e) {
-    ElMessage.error(errorMessageOf(e) || "补上关联失败");
+    const msg = errorMessageOf(e) || "补上关联失败";
+    // 重算被闸门拒绝（多半缺买入腿）时给出可操作退路，不让用户卡在同一句报错上
+    ElMessage.error(
+      recompute.value
+        ? `${msg}。可取消勾选「按流水重算份额」后只补归属，再到持仓页核对。`
+        : msg
+    );
   } finally {
     submitting.value = false;
   }
@@ -217,6 +238,13 @@ async function undo(): Promise<void> {
   color: var(--color-danger-ink);
   background: color-mix(in srgb, var(--color-danger-ink) 10%, transparent);
   border-radius: var(--radius-sm);
+}
+
+.dfd-hint {
+  margin-left: 10px;
+  font-size: var(--text-label);
+  line-height: 1.5;
+  color: var(--text-tertiary-ink);
 }
 
 .dfd-block {

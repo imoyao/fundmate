@@ -455,7 +455,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 职责）。都是真实代码增长，非放宽阈值：test_baseline_matches_current_metrics
     # 要求基线与实测逐项相等，留余量同样判红。
     "backend/app/services/dangling_ref_remediation_service.py": {'lines': 563, 'max_func': 59, 'max_cc': 11},
-    "backend/app/services/dangling_ref_service.py": {'lines': 599, 'max_func': 80, 'max_cc': 15},
+    # 2026-12-02 #3384：挂回的「写指针 + 按需重算 + 写审计 + 返回体」整体搬到
+    # services/reattach_recompute.py（两条挂回路径复用），原地只留一行调用 ⇒
+    # dangling_ref_service 599→578 行、max_func 80→59（原 reattach_transactions 的
+    # 写库段整段外移，是真实瘦身不是放宽）；max_cc 15→14 同源。
+    "backend/app/services/dangling_ref_service.py": {'lines': 576, 'max_func': 59, 'max_cc': 14},
     # #3126 新增「无归属卖出」只读检出服务（scan_unowned_flows），谓词复用
     # dangling_identity.unowned_condition，组结构复用 dangling_ref_service 的
     # _txn_brief/_shares/_net_min_units/_build_batches。实测 {174, 53, 12}，远低于
@@ -644,7 +648,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-02：类现金「本金」口径修正（发生金额含手续费）在
     # `_create_cash_transfer_transaction` 内加了 11 行判据/注释，425→436；
     # 职责未增，仍只是「一笔现金转移流水怎么落库」。
-    "backend/app/services/position_orphan_flows.py": {'lines': 436, 'max_func': 81, 'max_cc': 14},
+    # 同日晚 #3384：`_reattach_orphan_flows` 的手写循环换成 log_auto_reattach 一行调用
+    # （清 entry_status + 写自动挂回审计），436→435。
+    "backend/app/services/position_orphan_flows.py": {'lines': 435, 'max_func': 81, 'max_cc': 14},
+    # 2026-12-02 #3384 新增：挂回后的份额对齐与自动挂回留痕（两条挂回路径复用）。
+    # 登记即生效「只减不增」，不靠默认 800 行余量给未来堆职责。
+    "backend/app/services/reattach_recompute.py": {'lines': 250, 'max_func': 54, 'max_cc': 14},
     "backend/app/services/position_sell_command.py": {'lines': 362, 'max_func': 96, 'max_cc': 17},
     "backend/app/services/position_bond_command.py": {'lines': 269, 'max_func': 69, 'max_cc': 16},
     "backend/app/services/position_recompute.py": {'lines': 200, 'max_func': 44, 'max_cc': 9},

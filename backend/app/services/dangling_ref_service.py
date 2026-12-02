@@ -50,12 +50,13 @@
   「目标持仓现存份额 + 本批流水净额」的保守近似。真正的 ``recompute_position_from_transactions`` 是「从该持仓全部流水派生」，含快照锚点、
   清仓复活 / 标记 cleared / 删行等状态变化，二者可能不一致。preview 纯只读，
   **绝不调用真正的 recompute 来预览**。
-- **自动重算已禁用**：``recompute=true`` 一律 ``ValueError``（HTTP 400）。真正的
-  ``recompute_position_from_transactions`` 会从该持仓全部流水派生份额，含快照锚点、
-  清仓复活 / 标记 cleared / 删空壳行等状态变化，份额变更不可逆且 undo 无法回滚，
-  不属于「安全的二次回补」。挂回只改 ``position_id``，份额一字不动
-  （``quantity_after == quantity_before``）；份额对齐走持仓页「按流水重算份额」，但派生额 ≤ 0
-  时那条入口会拒绝（流水缺腿，不能据此清仓）。``preview.quantity_if_recomputed`` 只读预览。
+- **重算默认关闭、可显式打开（#3384）**：``recompute=false``（默认）只改 ``position_id``
+  并清 ``entry_status``，份额一字不动；``recompute=true`` 在同一事务内走
+  ``reattach_recompute.apply_recompute`` → ``recompute_with_audit``，由
+  ``assert_recompute_keeps_position`` 闸门兜底：派生额 ≤ 0 而账上仍有份额 ⇒ 整批回滚并 400
+  （流水缺腿，不能据此清仓）。重算成功则追加一条 ``position_recompute`` 审计，
+  ``undo`` 会成对回退份额（只回指针等于留下副作用）。
+  ``preview.quantity_if_recomputed`` 仍是只读预估，不代表精确重算结果。
 - **挂回后回报一致性差异**：返回体带 ``share_check``（``position_recompute_entry.share_check``），
   用同一派生入口算出「若此刻重算应是多少份」与当前份额并排返回，差异超阈值即
   ``recompute_suggested`` 提示用户去核对。只读，契约仍是「不自动重算」（#3127）。
@@ -84,7 +85,7 @@ from app.services.dangling_identity import (
     same_identity,
     unowned_condition,
 )
-from app.services.position_recompute_entry import reattach_payload
+from app.services.reattach_recompute import attach_and_finalize, revert_attached_recompute
 
 #: 净额方向：进入持仓 / 离开持仓（口径由契约给定，与 audit_orphan_batches 的 BUY/SELL 略不同：
 #: 这里把 deposit/split/withdraw 也纳入，且 sell/withdraw 直接减 quantity、不取 abs）。
@@ -475,8 +476,9 @@ def reattach_transactions(
     3. target 存在、同 family，且与每条 txn 的 ledger_id 一致（txn.ledger_id 为 NULL 拒绝）；
     3b. 每条 txn 的 symbol 必须非空且与 target.symbol 完全一致（缺代码 / 挂到别的标的
         一律拒绝；真库 295 条缺 symbol，不能靠「同账本任选一个持仓」猜归属）；
-    4. 默认 recompute=False：只 UPDATE ``transactions.position_id``，绝不自动重算份额；
-       ``recompute=true`` 一律 ValueError（400），理由见模块 docstring；
+    4. 默认 recompute=False：只 UPDATE ``position_id`` 并清 ``entry_status``，不动份额；
+       ``recompute=true`` 在同一事务内走 ``reattach_recompute.apply_recompute``（带闸门），
+       重算被拒则整批回滚 —— 份额算到 0 多半是缺买入腿，不能据此清仓；
     5. 写 ``adjustment_logs``：before_json 记 [{id, position_id}] 原值，after_json 记新值
        （含 recompute 标记，供 undo 判断是否可撤销），reason 取 body、operator 可空；
     6. 所有写在本函数内、由视图的单个 ``user_session()`` 事务统一 flush / 回滚兜底。
@@ -485,10 +487,6 @@ def reattach_transactions(
         recompute = False
     if not isinstance(recompute, bool):
         raise ValueError('recompute 必须是布尔值')
-    if recompute:
-        raise ValueError(
-            '自动重算份额已禁用：本接口只回补流水归属、不改动持仓份额。如需让份额与流水对齐，请在挂回后到持仓页手动重算'
-        )
 
     ids = _normalize_ids(transaction_ids)
     txns = _load_dangling_by_ids(db, family_id, ids)
@@ -514,30 +512,7 @@ def reattach_transactions(
     require_single_identity(db, family_id, txns, '回补', txns[0].symbol)
 
     # —— 以下才开始写；任何抛错分支都在上面，保证「整体 400、不写任何东西」——
-    # 份额在挂回前后一字不动：这里取一次值，写后不重算、不读回（读回也只会相同）。
-    q_before = _shares(target.quantity)
-    before = [{'id': t.id, 'position_id': t.position_id} for t in txns]
-    for t in txns:
-        t.position_id = target.id
-    db.flush()
-    q_after = q_before
-
-    after = {
-        'recompute': False,
-        'target_position_id': target.id,
-        'transactions': [{'id': t.id, 'position_id': target.id} for t in txns],
-    }
-    log = AdjustmentLog(
-        family_id=family_id,
-        action='dangling_ref_reattach',
-        before_json=json.dumps(before, ensure_ascii=False),
-        after_json=json.dumps(after, ensure_ascii=False),
-        reason=reason,
-        operator=operator,
-    )
-    db.add(log)
-    db.flush()
-    return reattach_payload(db, log, target, len(txns), q_before, q_after)
+    return attach_and_finalize(db, family_id, txns, target, recompute=recompute, reason=reason, operator=operator)
 
 
 def undo_reattach(db: Session, family_id: int, log_id) -> dict:
@@ -547,8 +522,9 @@ def undo_reattach(db: Session, family_id: int, log_id) -> dict:
     position_id 仍等于 log.after_json 里的 after 值**（否则跳过并计数）。幂等：重复撤销
     restored=0、数据不变，但仍追加一条 ``dangling_ref_undo`` 留痕日志。
 
-    若该 log 标了 ``recompute=true``：份额已被全量重算、不可逆，按契约**拒绝撤销**并
-    提示需人工处理，不改动任何 txn、不写 undo 日志。
+    若该 log 带了 ``recompute_log_id``（挂回时一并重算过份额）：先按那次重算的 before 值
+    把份额退回去，再恢复指针，同一事务内完成。当前份额已被后续交易改动时拒绝撤销
+    （覆盖会把新交易一起抹掉），提示人工核对。
     """
     if isinstance(log_id, bool) or not isinstance(log_id, int):
         raise ValueError('log_id 必须是整数')
@@ -570,8 +546,9 @@ def undo_reattach(db: Session, family_id: int, log_id) -> dict:
         raise ValueError(f'撤销记录 JSON 损坏，无法解析：{e}') from e
     if not isinstance(before, list) or not isinstance(after, dict):
         raise ValueError('撤销记录 before_json / after_json 结构异常，无法解析')
-    if after.get('recompute') is True:
-        raise ValueError('该批次执行过 recompute=true 的份额全量重算，份额变更不可逆，拒绝自动撤销；请人工核对后处理')
+    # 挂回时若一并重算过份额，撤销必须成对回退（只回指针 = 留下副作用，下轮对账立刻报不一致）。
+    # 份额已被后续操作改动时这里会抛错，宁可拒绝也不覆盖新交易。
+    revert_attached_recompute(db, family_id, after)
 
     before_map = {item['id']: item['position_id'] for item in before}
     after_map = {item['id']: item['position_id'] for item in after.get('transactions', [])}

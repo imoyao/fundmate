@@ -48,6 +48,7 @@ from app.services.position_write_support import (
     _get_asset_type,
     _resolve_family_id,
 )
+from app.services.reattach_recompute import log_auto_reattach
 from app.services.trading import TransactionService
 
 
@@ -214,10 +215,8 @@ def _reattach_orphan_flows(db: Session, ledger_id, symbol: str, position_id: int
     导致资金双计（#1657）；对非现金等价物持仓本函数天然无操作（幂等）。
     """
     matched = find_orphan_cash_flows(db, ledger_id, symbol, family_id)
-    if matched:
-        for txn in matched:
-            txn.position_id = position_id
-        logger.info(f'货基建仓挂回孤儿流水 {len(matched)} 条（ledger={ledger_id}, symbol={symbol}）')
+    # 挂回即清 entry_status 并留审计；份额不重算（货基流水 quantity 恒 0，见 #3384）
+    log_auto_reattach(db, family_id, position_id, matched, ledger_id=ledger_id, symbol=symbol)
 
 
 @staticmethod

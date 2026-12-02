@@ -31,16 +31,23 @@ if _SCRIPTS_DIR not in sys.path:
 import fix_orphan_money_fund_reattach as m  # noqa: E402
 
 from app.domains.positions.models import Position  # noqa: E402
+from app.domains.reconciliation.models import AdjustmentLog  # noqa: E402
 from app.domains.transactions.models import Transaction  # noqa: E402
 
 
 @pytest.fixture
 def db_file(tmp_path):
-    """建一个只含 positions / transactions 两张真表的临时库（其余表用不到）。"""
+    """建一个只含 positions / transactions / adjustment_logs 三张真表的临时库（其余表用不到）。
+
+    adjustment_logs 是 #3384 之后挂回的必需写入表：自动挂回现在写
+    ``dangling_ref_auto_reattach`` 审计（此前只改指针、零审计），没有这张表
+    整个 apply 会回滚——脚本单测因此必须与运行时的写入面保持一致。
+    """
     path = tmp_path / 'invest.db'
     engine = create_engine(f'sqlite:///{path.as_posix()}')
     Transaction.__table__.create(engine)
     Position.__table__.create(engine)
+    AdjustmentLog.__table__.create(engine)
     engine.dispose()
     return path
 
