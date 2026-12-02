@@ -303,6 +303,11 @@ NEW_FILE_LIMITS = {
 # 说明为什么回放不套申报规则）。全部是判断逻辑与说明的真实增量，三项复杂度里只有
 # trading.py max_func 随注释上升，max_cc 未变（仍是 10）；非放宽阈值：
 # `test_baseline_matches_current_metrics` 要求基线与实测逐项相等。
+# 2026-12-02 交易日期口径修正（#3396）按 `--report` **收紧一项复杂度**：
+# `services/importer/orchestrator_parse.py` max_cc 35→34、lines 保持 561。预览行的
+# `trade_date` / `confirm_date` 改用 `core.utils.iso_date_only`（原先各写一处
+# `if ... .isoformat() else ''` 三元），少一个分支；解析不出时下发 `null`
+# （前端 `ImportPreviewRow` 同步改为 `string | null`，消费侧均有假值判断）。
 # 2026-11-30 目标配比组合作用域按 `--report` 一收一放、新增三项，理由留痕：
 # - **收紧并拆分** `services/strategy_engine/allocation.py` 241→172 / max_cc 13→10
 #   （max_func 49 持平）。给目标配比加 `portfolio_id` 后主文件涨到 348 行、顶破基线
@@ -533,7 +538,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/importer/orchestrator.py": {'lines': 35, 'max_func': 4, 'max_cc': 1},
     "backend/app/services/importer/orchestrator_commit.py": {'lines': 559, 'max_func': 217, 'max_cc': 28},
     "backend/app/services/importer/orchestrator_holdings.py": {'lines': 1201, 'max_func': 120, 'max_cc': 27},
-    "backend/app/services/importer/orchestrator_parse.py": {'lines': 561, 'max_func': 101, 'max_cc': 35},
+    "backend/app/services/importer/orchestrator_parse.py": {'lines': 561, 'max_func': 101, 'max_cc': 34},
     "backend/app/services/importer/parsers/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/importer/parsers/alipay_fund.py": {'lines': 224, 'max_func': 85, 'max_cc': 28},
     "backend/app/services/importer/parsers/alipay_pdf.py": {'lines': 239, 'max_func': 70, 'max_cc': 28},
