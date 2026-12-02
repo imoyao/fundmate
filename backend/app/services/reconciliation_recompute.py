@@ -34,6 +34,7 @@ assert_recompute_keeps_position`），并把用户指向手填入口（`kind='se
 `_assert_same_flow_set`）。
 """
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.domains.reconciliation.models import ReconciliationDiscrepancy
@@ -42,6 +43,7 @@ from app.services.position_recompute_entry import assert_recompute_keeps_positio
 from app.services.position_write_support import _find_existing_position
 from app.services.reconciliation_adjustment import recompute_linked_discrepancy
 from app.services.reconciliation_theory import has_anchor
+from app.services.transaction_symbol_scope import symbol_identity_candidates
 
 DEFAULT_REASON = '对账工作台：按流水重算份额'
 
@@ -57,13 +59,24 @@ def _assert_flows_support_position(db: Session, position) -> None:
 
 
 def _has_key_flows(db: Session, disc: ReconciliationDiscrepancy) -> bool:
-    """对账口径（业务键 `ledger_id + symbol`）下有没有流水。"""
+    """对账口径（业务键 `ledger_id + symbol`）下有没有流水。
+
+    2026-12-02 起对账按归一身份分桶（`reconciliation_buckets`）：同一标的两种写法
+    （`SZ004369` / `004369`）的流水已并入同一张卡，但卡片 symbol 只落其中一种
+    字面量——判「对账口径下有没有流水」必须连 `symbol_norm` 身份一起认，否则
+    悬空流水闸门（`_assert_same_flow_set`）对异写法行恒假阴性，「重算删行」的险情
+    会绕过这道闸。
+    """
+    conditions = [Transaction.symbol == (disc.symbol or '')]
+    identities = symbol_identity_candidates(disc.symbol or '')
+    if identities:
+        conditions.append(Transaction.symbol_norm.in_(sorted(identities)))
     return (
         db.query(Transaction)
         .filter(
             Transaction.family_id == disc.family_id,
             Transaction.ledger_id == disc.ledger_id,
-            Transaction.symbol == disc.symbol,
+            or_(*conditions),
         )
         .count()
         > 0
