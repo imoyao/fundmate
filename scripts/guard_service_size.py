@@ -240,10 +240,6 @@ NEW_FILE_LIMITS = {
 # 调用方解析、本函数不重复解析」——规则只留一份（domains/ledgers/visibility.py），
 # 避免两处各写一遍必然漂移。`max_func` 152 / `max_cc` 48 均未变（`create_ledger` 仍 105 行，
 # 最大值仍是 `update_ledger`）。这是真实接口增长，不是放宽阈值。
-# 2026-12-02 交易日期编辑入口（#3397）按 `--report` **收紧**一项，理由留痕：
-# `services/ledger_write_service.py` 598→591。日期解析与「确认日 ≥ 交易日」终值校验
-# 抽到 `domains/transactions/dates.py:patch_txn_dates`（三处补丁共用同一份规则），
-# 本文件只剩「把 ValueError 转成对外 400 信封」；`max_func` / `max_cc` 未变。
 # 2026-11-23 账户可见性读路径（#3246 第三段）按 `--report` 放宽一项，理由留痕：
 # `services/position_service.py` 638→639。`PositionService.build_position_list` 这个
 # **facade 转发壳**新增 `visible_ids` 入参（签名 +1 行），实现全在
