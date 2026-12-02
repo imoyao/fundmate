@@ -666,7 +666,12 @@ export interface DanglingRefShareCheck {
 export interface DanglingRefReattachResult {
   log_id: number;
   updated: number;
+  /** 本次是否真的执行了份额重算（#3384）；false 时 quantity_after === quantity_before */
   recompute: boolean;
+  /** 随行重算的审计日志编号；撤销时凭它成对回退份额 */
+  recompute_log_id: number | null;
+  /** 用户要求了重算但该持仓不满足条件时的原因：cleared / no_quantity / refused */
+  recompute_skipped: string | null;
   quantity_before: number;
   quantity_after: number;
   /** #3127：挂回只改归属，份额可能因此与流水不自洽，必须当场回报 */
@@ -707,7 +712,10 @@ export function reattachDanglingRefs(payload: {
   transaction_ids: number[];
   target_position_id: number;
   reason?: string;
-  /** 后端仍接受但会拒绝 true（自动重算改份额、不可逆）；前端不再提供该选项，故不传。 */
+  /**
+   * #3384：为 true 时在同一事务里按流水重算份额（带「不许把有份额的持仓算到 0」闸门），
+   * 失败则整批 400、一个字节都不写。默认 false 仅为兼容旧调用，UI 一律显式传。
+   */
   recompute?: boolean;
 }): Promise<ApiResponse<DanglingRefReattachResult>> {
   return http.post<ApiResponse<DanglingRefReattachResult>, unknown>(

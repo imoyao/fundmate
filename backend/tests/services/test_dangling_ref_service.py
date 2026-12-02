@@ -82,6 +82,7 @@ def _mk_txn(
     confirm_date=None,
     position_name=None,
     asset_type=None,
+    entry_status=None,
 ):
     """建一条流水。position_id 默认指向不存在的持仓（悬空）；传 None 造 NULL 孤儿。"""
     t = Transaction(
@@ -99,6 +100,7 @@ def _mk_txn(
         confirm_date=confirm_date,
         created_at=created_at if created_at is not None else _BASE,
         position_name=position_name,
+        entry_status=entry_status,
     )
     db.add(t)
     db.flush()
@@ -428,19 +430,89 @@ def test_reattach_validates_recompute_flag(db, ledger):
     assert db.query(AdjustmentLog).count() == 0
 
 
-def test_recompute_true_is_rejected(db, ledger):
-    """自动重算已禁用：即使 safe=True，recompute=true 也一律 400、不写任何东西。
+def test_recompute_true_recomputes_with_audit(db, ledger):
+    """recompute=true：挂回后按流水重算份额，并追加 position_recompute 审计（#3384）。
 
-    真重算会改份额且不可逆（含清仓复活 / 删行副作用），不属于「安全的二次回补」。
-    变异探针：把 service 里 `if recompute: raise ValueError(...)` 删掉，本例必须失败。
+    旧契约「recompute=true 一律 400」已按 #3384 废止：份额以券商为准，但流水是账，
+    挂回后不重算就等于把卖腿静默吞掉（真库 35 条卖出 / 9 个 active 持仓）。
+
+    变异探针：把 ``apply_recompute`` 调用删掉（只挂指针），份额与审计两条断言必须失败。
     """
     target = _mk_pos(db, ledger.id, '000001', 1.0)
-    t = _mk_txn(db, ledger.id, symbol='000001', txn_type='buy', shares=1.0)  # 净额 1.0 == 现存 1.0
-    with pytest.raises(ValueError) as ei:
-        svc.reattach_transactions(db, _FAMILY, [t.id], target.id, recompute=True)
-    assert '禁用' in str(ei.value)
-    assert db.query(AdjustmentLog).count() == 0
-    assert db.query(Transaction).filter_by(id=t.id).one().position_id == _DANGLING_PID
+    b = _mk_txn(db, ledger.id, symbol='000001', txn_type='buy', shares=2.0)
+    s = _mk_txn(db, ledger.id, symbol='000001', txn_type='sell', shares=0.5)
+
+    data = svc.reattach_transactions(db, _FAMILY, [b.id, s.id], target.id, recompute=True)
+
+    assert data['recompute'] is True
+    assert data['recompute_log_id']
+    assert data['recompute_skipped'] is None
+    assert data['quantity_before'] == pytest.approx(1.0)
+    assert data['quantity_after'] == pytest.approx(1.5)
+    assert Money.min_unit_to_shares(db.query(Position).filter_by(id=target.id).one().quantity) == pytest.approx(1.5)
+    assert db.query(AdjustmentLog).filter_by(action='position_recompute').count() == 1
+    log = db.query(AdjustmentLog).filter_by(action='dangling_ref_reattach').one()
+    after = json.loads(log.after_json)
+    assert after['recompute'] is True
+    assert after['recompute_log_id'] == data['recompute_log_id']
+
+
+def test_recompute_true_rolls_back_when_would_clear(db, ledger):
+    """重算会把有份额的持仓算到 0 ⇒ 整批回滚：指针、份额、审计一个都不留（#3384）。
+
+    这是 assert_recompute_keeps_position 闸门在挂回路径上的落点。视图层靠 user_session()
+    的 teardown rollback 实现；这里用 savepoint 复现同一个事务边界，断言无脏写。
+    """
+    target = _mk_pos(db, ledger.id, '000001', 1.0)
+    s = _mk_txn(db, ledger.id, symbol='000001', txn_type='sell', shares=2.0)  # 只有卖腿，派生 -2.0
+
+    with pytest.raises(ValueError):
+        with db.begin_nested():
+            svc.reattach_transactions(db, _FAMILY, [s.id], target.id, recompute=True)
+
+    db.expire_all()
+    assert Money.min_unit_to_shares(db.query(Position).filter_by(id=target.id).one().quantity) == pytest.approx(1.0)
+    assert db.query(Transaction).filter_by(id=s.id).one().position_id == _DANGLING_PID
+    assert db.query(AdjustmentLog).filter_by(action='dangling_ref_reattach').count() == 0
+
+
+def test_reattach_clears_orphan_entry_status(db, ledger):
+    """挂回即清 entry_status，否则同一批流水每轮对账都被重新捞出来（#3384）。"""
+    target = _mk_pos(db, ledger.id, '000001', 1.0)
+    t = _mk_txn(db, ledger.id, symbol='000001', txn_type='sell', shares=0.25, entry_status='orphan')
+
+    svc.reattach_transactions(db, _FAMILY, [t.id], target.id)
+
+    assert db.query(Transaction).filter_by(id=t.id).one().entry_status is None
+
+
+def test_cleared_position_reattach_skips_recompute(db, ledger):
+    """cleared 持仓只改归属：份额该不该归零看账单，不看流水（2026-11-16 定调）。"""
+    target = _mk_pos(db, ledger.id, '000001', 0.0, ownership_status='cleared')
+    s = _mk_txn(db, ledger.id, symbol='000001', txn_type='sell', shares=0.5)
+
+    data = svc.reattach_transactions(db, _FAMILY, [s.id], target.id, recompute=True)
+
+    assert data['recompute'] is False
+    assert data['recompute_skipped'] == 'cleared'
+    assert data['quantity_after'] == data['quantity_before'] == pytest.approx(0.0)
+    assert db.query(Transaction).filter_by(id=s.id).one().position_id == target.id
+    assert db.query(AdjustmentLog).filter_by(action='position_recompute').count() == 0
+
+
+def test_undo_reverts_attached_recompute(db, ledger):
+    """撤销挂回必须成对回退份额：只回指针等于留下副作用（#3384）。"""
+    target = _mk_pos(db, ledger.id, '000001', 1.0)
+    b = _mk_txn(db, ledger.id, symbol='000001', txn_type='buy', shares=2.0)
+    s = _mk_txn(db, ledger.id, symbol='000001', txn_type='sell', shares=0.5)
+    data = svc.reattach_transactions(db, _FAMILY, [b.id, s.id], target.id, recompute=True)
+    assert Money.min_unit_to_shares(db.query(Position).filter_by(id=target.id).one().quantity) == pytest.approx(1.5)
+
+    svc.undo_reattach(db, _FAMILY, data['log_id'])
+
+    assert Money.min_unit_to_shares(db.query(Position).filter_by(id=target.id).one().quantity) == pytest.approx(1.0)
+    assert db.query(Transaction).filter_by(id=s.id).one().position_id == _DANGLING_PID
+    assert db.query(AdjustmentLog).filter_by(action='position_recompute_undo').count() == 1
 
 
 def test_reattach_allowed_when_data_inconsistent(db, ledger):

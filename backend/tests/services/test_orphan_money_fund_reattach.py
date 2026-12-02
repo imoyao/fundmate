@@ -13,11 +13,13 @@
 """
 
 from datetime import date
+import json
 
 import pytest
 
 from app.core.money import Money
 from app.domains.ledgers.models import Ledger
+from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.models import Transaction
 from app.services.position_service import PositionService
 
@@ -127,6 +129,29 @@ def test_process_buy_reattaches_orphan_money_fund_flow(db, fund_ledger):
 
     reattached = db.query(Transaction).filter_by(id=txn.id).first()
     assert reattached.position_id == pos.id
+
+
+def test_auto_reattach_clears_orphan_status_and_writes_audit(db, fund_ledger):
+    """建仓自动挂回：清 entry_status + 留审计，份额不重算（#3384）。
+
+    货基流水的 quantity 恒为 0、本金记在 amount 里，拿它们派生份额必然算出 0 并被闸门拒，
+    所以这条路径刻意只做「归位 + 留痕」，不做份额对齐。
+
+    变异探针：把 log_auto_reattach 换回裸赋值 `txn.position_id = position_id`，
+    entry_status 与审计两条断言必须失败。
+    """
+    txn = _orphan_money_fund_txn(db, fund_ledger)
+    txn.entry_status = 'orphan'
+    db.flush()
+
+    pos = PositionService.upsert_from_holding(db, _holding_data(fund_ledger))
+    db.flush()
+
+    row = db.query(Transaction).filter_by(id=txn.id).one()
+    assert row.position_id == pos.id
+    assert row.entry_status is None
+    log = db.query(AdjustmentLog).filter_by(action='dangling_ref_auto_reattach').one()
+    assert json.loads(log.after_json)['transactions'] == [{'id': txn.id, 'position_id': pos.id}]
 
 
 def test_no_double_count_after_reattach(db, fund_ledger):
