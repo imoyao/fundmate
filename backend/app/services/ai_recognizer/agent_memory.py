@@ -300,11 +300,7 @@ def load_active(db: OrmSession, user_id: int) -> list:
 
 
 def _get_row(db: OrmSession, user_id: int, key: str) -> Optional[AgentMemory]:
-    return (
-        db.query(AgentMemory)
-        .filter(AgentMemory.user_id == user_id, AgentMemory.key == key)
-        .first()
-    )
+    return db.query(AgentMemory).filter(AgentMemory.user_id == user_id, AgentMemory.key == key).first()
 
 
 def _upsert(db: OrmSession, user_id: int, key: str, value: str) -> None:
@@ -424,11 +420,7 @@ def list_for_user(db: OrmSession, user_id: int) -> list:
 
 def delete_owned(db: OrmSession, *, memory_id: int, user_id: int) -> None:
     """删除单条；不存在 / 不属于本人一律 404（不泄露存在性，与 session_store 同口径）。"""
-    row = (
-        db.query(AgentMemory)
-        .filter(AgentMemory.id == memory_id, AgentMemory.user_id == user_id)
-        .first()
-    )
+    row = db.query(AgentMemory).filter(AgentMemory.id == memory_id, AgentMemory.user_id == user_id).first()
     if row is None:
         raise SBException(ErrorCode.RESOURCE_NOT_FOUND.code, '记忆不存在', 404)
     db.delete(row)
