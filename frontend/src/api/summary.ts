@@ -1030,19 +1030,21 @@ export function getTodayPnl(params?: TodayPnlQuery) {
 }
 
 /**
- * 账外类现金的一笔本金流水（后端 `flows`，仅逆回购下发）。
+ * 一笔逆回购买入合约（后端 `lots`，仅逆回购下发）。
  *
- * 回款弹窗要显示「回购日期」：结清按标的整笔做，用户得先能认出结的是哪笔。
+ * 同一标的不同日期的买入是**两笔独立合约**、分别到期（真库 SH204001 两笔）。
+ * 回款弹窗按它逐笔选择：`outstanding_amount` 才是这一笔还剩多少没回。
  * `date` 取交易日、缺失时用确认日兜底，两者都无则是 null（展示「日期缺失」，不猜）。
  */
-export type CashLikeFlow = {
+export type CashLikeLot = {
+  /** 买入流水 id：回款时原样回传 `transaction_id` */
   id: number;
   /** 回购日期（`YYYY-MM-DD`），缺失为 null */
   date: string | null;
-  /** 流水方向（buy / sell；逆回购买入即出借） */
-  type: string;
-  /** 金额（元，带方向：买入为正、卖出为负） */
+  /** 该笔买入本金（元，不含手续费） */
   amount: number;
+  /** 该笔尚未回款的在途本金（元） */
+  outstanding_amount: number;
 };
 
 /**
@@ -1060,15 +1062,15 @@ export type CashLikeItem = {
   symbol: string | null;
   asset_type: string;
   asset_type_label: string;
-  /** 本金净额（元） */
+  /** 在途本金净额（元）：买入 − 已回款，不含收益；不是投入成本 */
   net_amount: number;
   /** 累计收益（元） */
   income_amount: number;
-  /** 本金 + 收益（元） */
+  /** 在途本金 + 收益（元） */
   total_amount: number;
   txn_count: number;
-  /** 逐笔本金流水（仅逆回购），回款弹窗据此显示回购日期 */
-  flows?: CashLikeFlow[];
+  /** 逐笔买入合约（仅逆回购），回款弹窗据此按笔结清 */
+  lots?: CashLikeLot[];
 };
 
 export type CashLikeBreakdown = {

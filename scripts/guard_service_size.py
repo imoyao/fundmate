@@ -639,7 +639,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/position_display.py": {'lines': 257, 'max_func': 135, 'max_cc': 19},
     "backend/app/services/position_presenter.py": {'lines': 84, 'max_func': 59, 'max_cc': 9},
     "backend/app/services/position_scope.py": {'lines': 103, 'max_func': 22, 'max_cc': 1},
-    "backend/app/services/position_orphan_flows.py": {'lines': 425, 'max_func': 81, 'max_cc': 14},
+    # 2026-12-02：类现金「本金」口径修正（发生金额含手续费）在
+    # `_create_cash_transfer_transaction` 内加了 11 行判据/注释，425→436；
+    # 职责未增，仍只是「一笔现金转移流水怎么落库」。
+    "backend/app/services/position_orphan_flows.py": {'lines': 436, 'max_func': 81, 'max_cc': 14},
     "backend/app/services/position_sell_command.py": {'lines': 362, 'max_func': 96, 'max_cc': 17},
     "backend/app/services/position_bond_command.py": {'lines': 269, 'max_func': 69, 'max_cc': 16},
     "backend/app/services/position_recompute.py": {'lines': 200, 'max_func': 44, 'max_cc': 9},
@@ -702,7 +705,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-02 逆回购回款弹窗补「回购日期」：类现金明细的逆回购分组带逐笔本金流水
     # （`flows`，两处 breakdown 各加列查询 + 挂载 + 分转元），1473→1522 为真实功能增长；
     # max_func 99 不动（挂载逻辑抽成 `_append_flow`，两个 breakdown 函数仍 ≤99 行）。
-    "backend/app/services/summary_service.py": {'lines': 1522, 'max_func': 99, 'max_cc': 18},
+    # 2026-12-02：类现金明细改用 ORM 实体遍历（不再列 10 列元组），
+    # 1522→1496（净减 26 行），同 PR 用 --report 收紧。
+    "backend/app/services/summary_service.py": {'lines': 1496, 'max_func': 99, 'max_cc': 18},
     "backend/app/services/symbol_scope.py": {'lines': 130, 'max_func': 36, 'max_cc': 4},
     "backend/app/services/sync/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/sync/bulk_ops.py": {'lines': 302, 'max_func': 86, 'max_cc': 11},
