@@ -32,7 +32,7 @@ import requests
 from loguru import logger
 
 from app.core.exceptions import ErrorCode, SBException
-from app.services.ai_recognizer import llm, retry_policy, usage_stats
+from app.services.ai_recognizer import llm, llm_providers, retry_policy, usage_stats
 from app.services.ai_recognizer.llm_retry import LLMAborted, RetryExhausted, run_with_retry
 
 # SSE 行前缀与终态哨兵（OpenAI 兼容协议）
@@ -105,6 +105,7 @@ def stream_text(
     on_delta: Optional[Callable[[str], None]] = None,
     should_abort: Optional[Callable[[], bool]] = None,
     usage_sink: Optional[dict] = None,
+    spec: Optional[llm_providers.ProviderSpec] = None,
 ) -> str:
     """以流式方式调用上游，返回完整正文（同 call_llm 的返回契约）。
 
@@ -123,7 +124,9 @@ def stream_text(
     用户看到同一段话两遍。尚未吐字（连接失败 / 首帧前 5xx）仍按 call_llm 的
     分类退避重试（由 llm_retry.run_with_retry 统一处理）。
     """
-    if not llm.ARK_API_KEY:
+    api_key = spec.api_key if spec else llm.ARK_API_KEY
+    endpoint = spec.endpoint if spec else llm.ARK_ENDPOINT
+    if not api_key:
         raise SBException(
             code=ErrorCode.OCR_SERVICE_UNAVAILABLE.code,
             message='服务端未配置 ARK_API_KEY，AI 识别功能暂不可用',
@@ -137,8 +140,8 @@ def stream_text(
         state['attempt'] += 1
         started = time.monotonic()
         resp = requests.post(
-            llm.ARK_ENDPOINT,
-            headers={'Authorization': f'Bearer {llm.ARK_API_KEY}', 'Content-Type': 'application/json'},
+            endpoint,
+            headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'},
             json=body,
             timeout=timeout,
             stream=True,
