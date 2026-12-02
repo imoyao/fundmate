@@ -80,4 +80,41 @@ DOMAIN_CUES: Dict[str, 're.Pattern[str]'] = {
 #: 域 → 中文名（日志 / 测试可读性）
 DOMAIN_LABELS: Dict[str, str] = {'fund': '基金', 'account': '账户', 'market': '市场', 'macro': '宏观'}
 
-__all__ = ['CORE_TOOLS', 'DOMAIN_CUES', 'DOMAIN_LABELS', 'DOMAIN_TOOLS']
+#: 工具 → 能力全景短标签。为什么集中在这里而不是各工具元数据里：全景是**派生**的
+#: （``catalog_render.render_capability_panorama``），标签与域表同处一处，新增工具
+#: 只改本文件即可让全景同步；漏配会被 ``test_capability_panorama_labels_cover_every_
+#: registered_tool`` 钉住（不配 = 该能力从全景里静默消失）。
+TOOL_LABELS: Dict[str, str] = {
+    # 常驻
+    'get_assets_overview': '资产总览（含总盈亏）',
+    'get_portfolio_performance': '组合收益（XIRR）',
+    # 账户
+    'get_portfolio_vs_benchmark': '基准对比',
+    'list_position_pnl': '持仓盈亏明细',
+    'get_trading_behavior': '交易行为画像',
+    'get_return_attribution': '收益归因',
+    'get_watchlist_overview': '自选',
+    'get_rebalance_reference': '再平衡参考',
+    'get_advisor_rebalance': '投顾再平衡',
+    # 基金
+    'get_fund_nav': '净值',
+    'get_fund_profile': '档案',
+    'get_fund_performance': '业绩',
+    'get_fund_holdings': '持仓明细',
+    'get_fund_style': '风格',
+    # 市场 / 宏观
+    'get_market_temperature': '市场温度与估值分位',
+    'query_macro_indicator': 'GDP/CPI/PPI/PMI/M2/LPR/汇率等宏观指标',
+}
+
+#: 能力全景的分段序（``catalog_render`` 派生渲染用，见 ``render_capability_panorama``）。
+#: 逐项引用上面的常量**拼出来**而非另抄一份名单——新增域只要进 DOMAIN_LABELS/DOMAIN_TOOLS，
+#: 这里就自动带上对应工具；漏配会被 ``test_capability_panorama_covers_every_domain`` 钉住。
+PANORAMA_ORDER: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
+    ('账户', CORE_TOOLS + DOMAIN_TOOLS['account']),
+    ('基金', DOMAIN_TOOLS['fund']),
+    ('市场', DOMAIN_TOOLS['market']),
+    ('宏观', DOMAIN_TOOLS['macro']),
+)
+
+__all__ = ['CORE_TOOLS', 'DOMAIN_CUES', 'DOMAIN_LABELS', 'DOMAIN_TOOLS', 'PANORAMA_ORDER', 'TOOL_LABELS']

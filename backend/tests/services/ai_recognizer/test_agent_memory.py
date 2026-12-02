@@ -29,7 +29,11 @@ CLARIFY = '{"action":"ask_clarification","missing_params":["period"],"content":"
 
 
 def _install_spy(monkeypatch, prompts):
-    """决策 prompt 全量入列；压缩调用回灌原文（模拟完美压缩），不触网。"""
+    """决策 prompt 全量入列；压缩调用回灌原文（模拟完美压缩），不触网。
+
+    missing_params 按轮递增：防打转护栏（loop_guard）会把「连续 3 轮追问同一批参数」
+    判为无进展空转，真实会话的参数是逐步补齐的，替身同样按进展模拟。
+    """
 
     def fake(content, system_prompt, **kwargs):
         text = content[0]['text']
@@ -41,7 +45,7 @@ def _install_spy(monkeypatch, prompts):
             digest = '；'.join(t.get('user', '') for t in old)
             return json.dumps({'digest': digest, 'key_facts': {'标的': '110011'}}, ensure_ascii=False)
         prompts.append(text)
-        return CLARIFY
+        return '{"action":"ask_clarification","missing_params":["period-%d"],"content":"想看多久？"}' % len(prompts)
 
     monkeypatch.setattr(llm_mod, 'call_llm', fake)
 
@@ -108,7 +112,9 @@ def test_compress_failure_degrades_to_hard_cap(monkeypatch):
         if '记忆压缩器' in system_prompt:
             raise RuntimeError('compress boom')  # 模拟便宜模型调用挂掉
         prompts.append(content[0]['text'])
-        return CLARIFY
+        # missing_params 按轮递增（loop_guard 会拦「连续 3 轮追问同一批参数」，
+        # 本例专测压缩降级，按真实进展模拟即可）
+        return '{"action":"ask_clarification","missing_params":["period-%d"]}' % len(prompts)
 
     monkeypatch.setattr(llm_mod, 'call_llm', fake)
     session = AgentSession(session_id='mem-2', user_id=1)

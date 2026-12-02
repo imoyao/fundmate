@@ -192,6 +192,45 @@ def test_capability_panorama_covers_every_domain():
         assert label in tool_budget.CAPABILITY_PANORAMA, f'能力全景缺「{label}」（{domain} 域）'
 
 
+def test_capability_panorama_labels_cover_every_registered_tool():
+    """全景是**派生**的（``render_capability_panorama``），派生输入必须完整。
+
+    每个注册工具必须有 ``TOOL_LABELS`` 条目且出现在全景里——新增工具忘配标签时，
+    它会从全景里静默消失（模型对该能力的认知缺失），此用例直接红。
+    """
+    for meta in tools_mod.TOOLS_METADATA:
+        name = meta['name']
+        label = tool_domains.TOOL_LABELS.get(name, '').strip()
+        assert label, f'{name} 缺 TOOL_LABELS 条目（能力全景派生输入不完整）'
+        assert label in tool_budget.CAPABILITY_PANORAMA, f'能力全景缺「{label}」（{name}）'
+
+
+def test_capability_panorama_sections_track_domain_tables():
+    """全景分段必须与域表**逐一对应**——钉死「派生」而非手写。
+
+    若有人把手写文字改回去，域表变动（加域 / 调整工具）时全景必然漂移；
+    本用例按 ``PANORAMA_ORDER`` 逐段重算期望文本，派生实现一改就红。
+    """
+    for header, names in tool_domains.PANORAMA_ORDER:
+        expected = '%s：%s；' % (header, '、'.join(tool_domains.TOOL_LABELS[n] for n in names))
+        assert expected in tool_budget.CAPABILITY_PANORAMA, f'全景缺分段「{expected}」'
+
+
+def test_enum_params_declare_hard_constraint():
+    """enum 参数的渲染必须带「值必取自可选值」硬约束。
+
+    executor 会拒绝集外值（``tools._validate_value``），但清单若不显式声明，
+    模型会把可选值当建议自由发挥——约束必须与校验同见。
+    """
+    for meta in tools_mod.TOOLS_METADATA:
+        props = (meta.get('parameters') or {}).get('properties') or {}
+        for pname, spec in props.items():
+            if 'enum' not in spec:
+                continue
+            line = tool_budget.render_tool(meta)
+            assert '值必取自可选值' in line, f'{meta["name"]}.{pname} 有 enum 但清单未声明硬约束'
+
+
 def test_capability_panorama_sits_in_the_stable_prefix():
     """能力全景必须落在「预筛前后逐字相同」的公共前缀内。
 

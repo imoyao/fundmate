@@ -50,6 +50,7 @@ title: 设计哲学与决策记录 (ADR)
 | `allocation-governance.md` | 配置目标数据治理（#3031）：五笔钱成员边界只算可投资资产端、分母两阶段、现金归活钱、来源标记 `allocation_source`、归置规则单一真相源、G0→G6 批次与 dry-run/回滚纪律；含 222 笔账外类现金流水对账核实结论（跨账本重复 0 组，真问题是 162 行来源不可追溯） | 方案冻结（2026-11-10，[#3031](https://github.com/imoyao/fundmate/issues/3031)） |
 | `agent-tool-context-budget.md` | Agent 决策轮上下文预算：预筛实测（方舟缓存不可依赖 / DeepSeek 口径）、成本模型 `cost = r·hit + 1·miss`、工具清单 JSON→紧凑签名式（8155→5089，−37.6%）、能力全景常驻与二次注入兜底；含 24 条 GOLDEN 的 A/B（零退化）与失败尝试记录 | 方案已实现（PR #3386 / #3387） |
 | `llm-provider-adapter.md` | LLM provider 适配层：agent 档按 `AGENT_LLM_PROVIDER` 路由（DeepSeek 顶 429 停摆的 glm）、能力矩阵裁决（DeepSeek 静默忽略 thinking ⇒ 不发）、错误六类归类（为用户自带 key 预埋）；OCR 档因图片硬约束永远 ARK；llm.py 净行数 0 接线 | 方案已实现（feat/llm-provider-adapter） |
+| `agent-session-continuity.md` | Agent 会话续聊：G4 轮次闸软化（超限强制压缩后续聊，不再封死会话）、loop_guard 两层确定性指纹防打转（按轮结算、is_retry 不累计）、能力全景改派生渲染（手写版已实测漏 XIRR 工具）、enum 参数渲染硬约束；长期记忆占位与三条触发条件 | 方案已实现（feat/agent-session-continuity） |
 | `rebalance-interpretation-paid-feature.md` | 调仓解读付费功能：L1 聚合提醒 → L3 跨组合对比 → L4 LLM 深度解读（「说的 vs 做的」分歧识别）；对比口径=基金代码级重合（非股票穿透）、权益边界按 fund_type 剔货基/债基、合规只陈述客观事实；§7.1 L3 设计已对齐 | L3 已实施（PR #3257），L1/L4 待实现 |
 
 ### 设计文档 ↔ issue 反链（2026-08-08 triage）

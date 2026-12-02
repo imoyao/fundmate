@@ -130,21 +130,60 @@ def test_run_agent_clarify(monkeypatch):
     assert out['missing_params'] == ['period']
 
 
-def test_run_agent_turn_limit(monkeypatch):
-    """G4（S2 起落库）：turn_count 打满的会话行再进对话 → AGENT_TURN_LIMIT_EXCEEDED。"""
+def test_run_agent_over_limit_forces_compress_and_continues(monkeypatch):
+    """G4 软化（2026-12-02）：轮次打满不再封死会话——强制压缩后照常继续。
+
+    判据：① 不再抛 AGENT_TURN_LIMIT_EXCEEDED；② 轮次照常 +1（观测口径不变）；
+    ③ 压缩被强制执行（原文 6 条 > RECENT_KEEP，压缩后只剩最近 3 条，摘要层承接旧轮）。
+    """
 
     def fake(content, system_prompt, **kwargs):
-        return '{"action":"ask_clarification","missing_params":["period"]}'
+        if kwargs.get('response_format'):
+            # 决策轮与压缩轮共用 fake：压缩器拿到的是 {"action":...}，digest 为空串也算成功
+            return '{"action":"ask_clarification","missing_params":["period"]}'
+        return '收到，已更新会话。'
 
     monkeypatch.setattr(llm_mod, 'call_llm', fake)
+    old_msgs = [{'user': f'旧问题{i}', 'assistant': f'旧回答{i}'} for i in range(5)]
     session = AgentSession(
         session_id='sess_limit',
         user_id=1,
         turn_count=guards.get_agent_max_turns(),
+        messages=[*old_msgs, {'user': '上一问', 'assistant': '上一答'}],
     )
+    out = agent_loop.run_agent('继续问', session)
+
+    assert out['type'] == 'clarify'
+    assert session.turn_count == guards.get_agent_max_turns() + 1
+    assert len(session.messages) == 3  # 强制压缩：原文只留最近 RECENT_KEEP 轮
+    assert session.messages[-1]['user'] == '继续问'
+
+
+def test_run_agent_loop_guard_blocks_identical_tool_calls(monkeypatch):
+    """防打转护栏：连续 3 轮同工具同参数 → 第 3 轮 AGENT_TURN_LIMIT_EXCEEDED。
+
+    会话对象跨调用复用（state 随收尾写回 session.state），等价于「同一会话连续三轮
+    发起完全相同的调用」。第 3 轮在决策返回后、工具执行前被拦。
+    """
+    from app.services.ai_recognizer import loop_guard as lg
+
+    def fake(content, system_prompt, **kwargs):
+        if kwargs.get('response_format'):
+            return '{"action":"execute_tool","tool_name":"get_assets_overview","tool_params":{}}'
+        return '【结论】数据如上。'
+
+    monkeypatch.setattr(llm_mod, 'call_llm', fake)
+    monkeypatch.setattr(agent_loop.ToolExecutor, 'run', staticmethod(lambda *a, **k: {'status': 'success', 'data': {}}))
+    session = AgentSession(session_id='sess_loop', user_id=1)
+
+    assert agent_loop.run_agent('问一次', session)['type'] == 'result'
+    assert agent_loop.run_agent('再问一次', session)['type'] == 'result'
+    assert session.state['loop']['fp_n'] == 2
+
     with pytest.raises(SBException) as exc:
-        agent_loop.run_agent('hi', session)
+        agent_loop.run_agent('还问一次', session)
     assert exc.value.code == ErrorCode.AGENT_TURN_LIMIT_EXCEEDED.code
+    assert lg.FP_STREAK_LIMIT == 3  # 拦截阈值语义钉住：第 3 轮才拦，前面两轮放行
 
 
 # ── #1714 协作式取消 ──
