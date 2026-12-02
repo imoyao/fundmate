@@ -12,6 +12,8 @@
 金额期望值一律用 Money 换算推导，不在测试里硬编码单位倍数。
 """
 
+from datetime import date, datetime
+
 from app.core.money import Money
 from app.domains.assets.models import Asset
 from app.domains.funds.models import Fund
@@ -425,6 +427,60 @@ class TestCashLikeBreakdown:
         assert items[1]['txn_count'] == 2
         # 明细合计必须等于出口的汇总数（否则「汇总与明细对不上」比不给明细更糟）
         assert round(sum(i['total_amount'] for i in items), 2) == data['orphan_amount']
+
+    def test_reverse_repo_breakdown_carries_flow_dates(self, client, db, make_transaction):
+        """逆回购分组带逐笔本金流水：回款弹窗靠它显示「回购日期」。
+
+        日期口径：`trade_date` 优先、确认日兜底——交易导入普遍只有确认日
+        （真库 `trade_date` 大面积为空）。货基不挂 `flows`：它没有到期回款这个动作。
+        """
+        ledger = _make_ledger(db, name='华泰证券', ledger_type='stock')
+        make_transaction(
+            None,
+            ledger.id,
+            txn_type='buy',
+            amount=60000.3,
+            symbol='SH204007',
+            position_name='GC007',
+            asset_type='reverse_repo',
+            entry_status='orphan',
+            trade_date=None,
+            allow_null_trade_date=True,
+            confirm_date=date(2022, 12, 27),
+        )
+        make_transaction(
+            None,
+            ledger.id,
+            txn_type='buy',
+            amount=1000,
+            symbol='SH204007',
+            position_name='GC007',
+            asset_type='reverse_repo',
+            entry_status='orphan',
+            trade_date=datetime(2023, 1, 4, 9, 30),
+            confirm_date=date(2023, 1, 4),
+        )
+        make_transaction(
+            None,
+            ledger.id,
+            txn_type='buy',
+            amount=500,
+            symbol='000198',
+            position_name='天弘余额宝货币',
+            asset_type='money_fund',
+            entry_status='orphan',
+        )
+        db.commit()
+
+        resp = client.get(f'/api/ledgers/{ledger.id}/summary/')
+        items = resp.get_json()['data']['cash_like_breakdown']
+        repo = next(it for it in items if it['symbol'] == 'SH204007')
+        assert [(f['date'], f['type'], f['amount']) for f in repo['flows']] == [
+            ('2022-12-27', 'buy', 60000.3),
+            ('2023-01-04', 'buy', 1000.0),
+        ]
+        money_fund = next(it for it in items if it['symbol'] == '000198')
+        assert 'flows' not in money_fund
 
     def test_income_bucket_listed_separately_and_not_in_cash_like_total(self, client, db, make_transaction):
         """渠道收益桶（is_income=True）单列，且**不混进** cash_like_amount 本金口径。

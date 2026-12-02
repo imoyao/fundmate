@@ -699,7 +699,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 三期 D 第二版（D135）：净值快照长出组合维度。新逻辑下沉 `snapshot_scope.py`
     # （新文件，走 NEW_FILE_LIMITS），本文件只留调用 ⇒ 1488→1473、max_func 102→99
     # 为真实收敛（`_upsert_snapshot` 一并下沉 + 压掉并发写说明里可查的细节），按 --report 回写。
-    "backend/app/services/summary_service.py": {'lines': 1473, 'max_func': 99, 'max_cc': 18},
+    # 2026-12-02 逆回购回款弹窗补「回购日期」：类现金明细的逆回购分组带逐笔本金流水
+    # （`flows`，两处 breakdown 各加列查询 + 挂载 + 分转元），1473→1522 为真实功能增长；
+    # max_func 99 不动（挂载逻辑抽成 `_append_flow`，两个 breakdown 函数仍 ≤99 行）。
+    "backend/app/services/summary_service.py": {'lines': 1522, 'max_func': 99, 'max_cc': 18},
     "backend/app/services/symbol_scope.py": {'lines': 130, 'max_func': 36, 'max_cc': 4},
     "backend/app/services/sync/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/sync/bulk_ops.py": {'lines': 302, 'max_func': 86, 'max_cc': 11},

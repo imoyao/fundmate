@@ -76,6 +76,15 @@ describe("账户详情页逆回购到期回款", () => {
     expect(dialog).toContain("todayIso()");
   });
 
+  it("弹窗列出逐笔流水与回购日期，日期缺失时不猜", () => {
+    // 结清按标的整笔做，用户得先能认出结的是哪笔——只有净额等于没答这个问题
+    expect(dialog).toContain('label="交易信息"');
+    expect(dialog).toContain("selectedRow?.flows?.length");
+    expect(dialog).toContain('flow.date || "日期缺失"');
+    // 日期来自后端（交易日优先、确认日兜底），不得用「今天 / 回款日」顶替
+    expect(dialog).not.toMatch(/flow\.date \|\| (todayIso|settleDate)/);
+  });
+
   it("回款逻辑留在子组件里，卡片不越过 400 行体量门禁", () => {
     expect(card.split("\n").length).toBeLessThan(400);
     expect(card).not.toContain("function canSettle(");

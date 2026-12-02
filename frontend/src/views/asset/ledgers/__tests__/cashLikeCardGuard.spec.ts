@@ -31,6 +31,10 @@ const read = (rel: string) =>
 
 const card = read("../components/LedgerCashLikeCard.vue");
 const overview = read("../components/LedgerDetailOverview.vue");
+/** 明细表的唯一实现在共享组件里（2026-12-02 与全面盘点页收口为同一张表） */
+const detailTable = read(
+  "../../../../components/CashLikeDetailTable/index.vue"
+);
 
 /**
  * 取 `<template>` 段（判据只认「渲染出来的东西」，script 里的标识符不算数）。
@@ -60,12 +64,12 @@ describe("账外类现金出口（#2155）", () => {
   });
 
   it("渲染逐产品明细（验收第 2 条：给出可见的解释与去向）", () => {
-    // 模板只认 `breakdown`（computed 名）；字段名 `cash_like_breakdown` 出现在 script 里，
-    // 断言模板必须用它真正绑定的那个名字。
-    expect(cardTemplate).toContain('v-for="row in breakdown"');
-    // 必须有金额列 + 笔数列，缺任一项都读不出「哪只产品占大头 / 是不是被重复导入」
-    expect(cardTemplate).toMatch(/:value="row\.net_amount"/);
-    expect(cardTemplate).toContain("row.txn_count");
+    // 明细表已收口到共享组件（与全面盘点页同一张表）：本卡只负责把 breakdown 传下去。
+    // 字段名 `cash_like_breakdown` 出现在 script 里，判据必须用模板真正绑定的 computed 名。
+    expect(cardTemplate).toContain(':items="breakdown"');
+    // 金额列 + 笔数列在共享实现里，缺任一项都读不出「哪只产品占大头 / 是不是被重复导入」
+    expect(detailTable).toMatch(/:value="row\.net_amount"/);
+    expect(detailTable).toContain("row.txn_count");
   });
 
   it("说清与总资产的关系：环形图合计 ≠ 类现金合计", () => {

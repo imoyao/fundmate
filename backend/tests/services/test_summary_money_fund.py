@@ -10,6 +10,8 @@
 get_overview_stats）把孤儿流水净额正确并入，且与 positions/assets 并存不重复计数。
 """
 
+from datetime import date
+
 from app.domains.ledgers.models import Ledger
 from app.services.ledger_service import LedgerService
 from app.services.sankey_service import get_sankey_data
@@ -402,6 +404,32 @@ class TestFamilyCashLikeBreakdown:
         assert data['total_net_amount'] == 88.0
         assert data['items'][0]['ledger_name'] == '天天基金'
         assert data['items'][0]['asset_type_label'] == '货币基金'
+
+    def test_reverse_repo_flows_carry_repo_date(self, client, db, make_transaction):
+        """持仓页类现金接口：逆回购项带「回购日期」，供回款弹窗确认结清的是哪笔。
+
+        家庭级明细与账户级同口径（同一份 `orphan_flow_delta` 判据 + `_flow_date`）。
+        """
+        ledger = _make_bank_ledger(db, '华泰证券')
+        make_transaction(
+            None,
+            ledger.id,
+            txn_type='buy',
+            amount=60000.3,
+            symbol='SH204007',
+            position_name='GC007',
+            asset_type='reverse_repo',
+            entry_status='orphan',
+            trade_date=None,
+            allow_null_trade_date=True,
+            confirm_date=date(2022, 12, 27),
+        )
+        db.commit()  # 接口走独立 session，未提交的行读不到
+
+        resp = client.get('/api/summary/cash-like/')
+        item = resp.get_json()['data']['items'][0]
+        flow = item['flows'][0]
+        assert (flow['date'], flow['type'], flow['amount']) == ('2022-12-27', 'buy', 60000.3)
 
     def test_totals_match_summary_aggregation(self, db, make_transaction):
         """与 `orphan_money_fund_totals_by_ledger` 同源同值——两条口径漂移必红。"""

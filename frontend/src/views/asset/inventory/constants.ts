@@ -220,12 +220,16 @@ export const ASSET_TYPE_MAP: Record<string, AssetTypeOption[]> = {
 /** 投资明细表格每页条数（数据层分页请求与分页器共用同一常量，避免两处各写 10） */
 export const INVESTMENT_PAGE_SIZE = 10;
 
-/** `el-table` 表头基线样式（页内三处表格共用，避免逐处复制） */
-export const INVENTORY_TABLE_HEADER_STYLE = {
-  color: "var(--text-tertiary)",
-  fontWeight: "500",
-  fontSize: "13px"
-};
+/**
+ * `el-table` 表头 / 单元格基线样式（页内三处表格共用，避免逐处复制）。
+ *
+ * 定义已上移到 `@/constants/tableStyles`（2026-12-02 类现金明细收口为跨页共享组件，
+ * 共享组件不能反向依赖本页 constants）；此处保留旧名，调用点无需改动。
+ */
+export {
+  TABLE_HEADER_STYLE as INVENTORY_TABLE_HEADER_STYLE,
+  TABLE_CELL_STYLE as INVENTORY_TABLE_CELL_STYLE
+} from "@/constants/tableStyles";
 
 /**
  * 投资理财大类的固定快捷入口。
@@ -272,8 +276,3 @@ export const INVESTMENT_QUICK_ACTIONS: QuickActionItem[] = [
     color: "var(--asset-cat-saving)"
   }
 ];
-
-/** `el-table` 单元格基线样式 */
-export const INVENTORY_TABLE_CELL_STYLE = {
-  color: "var(--text-secondary)"
-};

@@ -25,6 +25,11 @@ const read = (rel: string) =>
 
 const table = read("../components/CashLikeTable.vue");
 const page = read("../index.vue");
+// 2026-12-02：逐产品明细收口到跨页共享组件（与账户详情页同一张表），
+// 「到期回款」按钮与 canSettle 判据随之搬到共享实现里；本页只保留接线。
+const detailTable = read(
+  "../../../../components/CashLikeDetailTable/index.vue"
+);
 
 /** 取 `<template>` 段（`<script` 之前的最后一个 `</template>`，兼容嵌套 template）。 */
 function templateOf(sfc: string): string {
@@ -41,21 +46,28 @@ function scriptOf(sfc: string): string {
 
 const template = templateOf(table);
 const script = scriptOf(table);
+const detailTemplate = templateOf(detailTable);
+const detailScript = scriptOf(detailTable);
 
 describe("逆回购到期回款入口", () => {
-  it("模板里有真实的「到期回款」按钮，且只由 canSettle 控制显隐", () => {
+  it("共享明细表里有真实的「到期回款」按钮，且只由 canSettle 控制显隐", () => {
     // 真开标签：要求 `<el-button` 与 `到期回款` 在同一个标签块里，避免被注释满足
-    const button = template.match(
+    const button = detailTemplate.match(
       /<el-button[\s\S]{0,200}?>\s*到期回款\s*<\/el-button>/
     );
     expect(button).not.toBeNull();
-    expect(template).toContain('v-if="canSettle(row as CashLikeItem)"');
-    expect(template).toContain('@click="openSettle(row as CashLikeItem)"');
+    expect(detailTemplate).toContain('v-if="showAction"');
+    expect(detailTemplate).toContain(
+      'v-if="canSettle(row as CashLikeDetailRow)"'
+    );
+    // 本页必须真的开启行内入口并接到弹窗，否则共享表再对也没人用
+    expect(template).toContain("show-action");
+    expect(template).toContain('@settle="openSettle"');
   });
 
   it("canSettle 只放行逆回购、且要求在途本金 > 0", () => {
-    expect(script).toContain('row.asset_type === "reverse_repo"');
-    expect(script).toContain("row.net_amount > 0");
+    expect(detailScript).toContain('row.asset_type === "reverse_repo"');
+    expect(detailScript).toContain("row.net_amount > 0");
   });
 
   it("提交调的是受限回款接口（不是通用流水写入）", () => {
@@ -68,5 +80,11 @@ describe("逆回购到期回款入口", () => {
     const host = page.match(/<CashLikeTable[\s\S]{0,300}?\/>/);
     expect(host).not.toBeNull();
     expect(host?.[0]).toContain('@settled="fetchData"');
+  });
+
+  it("回款弹窗列出逐笔流水（回购日期），日期缺失时显式标注", () => {
+    expect(template).toContain('label="交易信息"');
+    expect(template).toContain("settleRow?.flows?.length");
+    expect(template).toContain('flow.date || "日期缺失"');
   });
 });
