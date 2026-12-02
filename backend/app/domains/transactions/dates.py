@@ -89,8 +89,13 @@ def order_by_effective_day(query: Query, *, descending: bool = True) -> Query:
     return query.order_by(key.asc(), Transaction.id.asc())
 
 
-def _as_day(value) -> Optional[date]:
-    """把请求参数里的日期（date / datetime / ``YYYY-MM-DD`` 字符串）归一成 date。"""
+def as_day(value) -> Optional[date]:
+    """把任意入参（date / datetime / ``YYYY-MM-DD`` 字符串 / 空值）归一成 date。
+
+    公开为 ``as_day`` 的动机（#3396）：导入预览回传的可空日期与编辑弹窗的日期补丁
+    都需要「解析不出就保持 None（缺失态）」的同一把尺子，此前 ``_parse_row_date``
+    与 ``filter_by_effective_range`` 各养了一份。
+    """
     if value is None or value == '':
         return None
     if isinstance(value, datetime):
@@ -114,7 +119,7 @@ def filter_by_effective_range(query: Query, start=None, end=None) -> Query:
 
     起止解析不出来时**忽略该端**（保持旧行为：不因一个坏参数把整张表筛空，也不 500）。
     """
-    start_day, end_day = _as_day(start), _as_day(end)
+    start_day, end_day = as_day(start), as_day(end)
     key = effective_day_expr()
     if start_day is not None:
         query = query.filter(key >= start_day.isoformat())
@@ -196,6 +201,7 @@ def prepare_write_kwargs(kwargs: dict) -> dict:
 
 
 __all__ = [
+    'as_day',
     'effective_day_expr',
     'filter_by_effective_range',
     'order_by_effective_day',

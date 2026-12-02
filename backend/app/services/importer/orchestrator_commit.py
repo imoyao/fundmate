@@ -6,7 +6,7 @@
 （orchestrator_holdings.HoldingsMixin）经 ImportOrchestrator 组合复用。
 """
 
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from decimal import InvalidOperation as decimal_InvalidOperation
 from typing import Any, Dict, List, Optional
@@ -17,6 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.domains.transactions import ledger_guard
+from app.domains.transactions.dates import as_day
 from app.domains.transactions.models import Transaction
 from app.services import async_backfill
 from app.services.import_records import StandardTransactionRecord
@@ -31,20 +32,6 @@ from app.services.trading import TransactionService
 # 确定性（不带随机数）即自幂等——同一行再次「勾选保留」导入时命中已存在的 suffixed hash，
 # 走去重拦截计数，不会叠出第三份记录。
 KEEP_HASH_SUFFIX = ':keep'
-
-
-def _opt_date(value) -> Optional[date]:
-    """预览行可空日期：None / 空串 / 非法值 → None，交易日必须保持真正的缺失态。"""
-    if not value:
-        return None
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    try:
-        return datetime.strptime(str(value)[:10], '%Y-%m-%d').date()
-    except (ValueError, TypeError):
-        return None
 
 
 def _opt_decimal(value) -> Optional[Decimal]:
@@ -147,8 +134,9 @@ class CommitMixin:
         for row in invest_rows:
             records.append(
                 StandardTransactionRecord(
-                    trade_date=_opt_date(row.get('trade_date')),
-                    confirm_date=_opt_date(row.get('confirm_date')) or self._parse_row_date(row),
+                    trade_date=as_day(row.get('trade_date')),
+                    # 旧预览行没有 confirm_date 键（历史行为按 trade_date/今天兜底），保持兼容
+                    confirm_date=as_day(row.get('confirm_date')) or self._parse_row_date(row),
                     asset_type=row.get('type', 'fund'),
                     symbol=row['symbol'],
                     name=row.get('name', ''),
@@ -193,11 +181,8 @@ class CommitMixin:
 
     @staticmethod
     def _parse_row_date(row: dict) -> date:
-        """预览行的 trade_date 字符串 → date，解析失败兜底今天（原 commit_from_preview 内联逻辑收敛）。"""
-        try:
-            return datetime.strptime(row.get('trade_date', ''), '%Y-%m-%d').date()
-        except (ValueError, TypeError):
-            return date.today()
+        """预览行 trade_date 字符串 → date；缺失/解析失败兜底今天（与旧口径一致）。"""
+        return as_day(row.get('trade_date')) or date.today()
 
     def _safe_commit(self) -> None:
         """会话收尾提交：失败回滚并抛出（与 commit() 尾部语义一致，供多分支复用）。"""
@@ -267,8 +252,7 @@ class CommitMixin:
             db=self.db,
             symbol=row.get('symbol', ''),
             txn_type=txn_type,
-            # 现金转账只有确认日；交易日必须留空，不能拿确认日冒充「交易日期」
-            trade_date=None,
+            trade_date=None,  # 现金转账只有确认日；不拿确认日冒充「交易日期」
             confirm_date=confirm_date,
             asset_type='cash',
             quantity=0,
