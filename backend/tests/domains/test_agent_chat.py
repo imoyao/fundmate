@@ -2,7 +2,7 @@
 """POST /api/agent/chat/ HTTP 层测试（#1121 S1-A；S2 契约演化回归）。
 
 覆盖：三态响应（clarify / result / error）+ 决策轮 prompt 携带工具清单 +
-P1 服务端 family_id 覆盖 + 轮次闸 429 信封 + S2 会话（服务端生成 id /
+P1 服务端 family_id 覆盖 + 轮次闸软化（超限续聊，200 信封）+ S2 会话（服务端生成 id /
 跨轮续接 / 越权 404）。LLM 全部 monkeypatch（不触网），guards 模块级内存态逐例清理
 （轮次计数 S2 起落库，由内存库随用例隔离，不再有进程内计数器）。
 """
@@ -122,14 +122,26 @@ def test_chat_undeclared_scope_rejected(client, monkeypatch):
     assert resp.get_json()['data']['type'] == 'error'
 
 
-def test_chat_turn_limit_429(client, monkeypatch, db):
-    """G4 轮次闸 S2 起落库：会话 turn_count 打满 → 429 信封（不再依赖进程内计数器）。"""
-    db.add(AgentSession(session_id='sess-limit', user_id=1, turn_count=ai_guards.get_agent_max_turns()))
+def test_chat_turn_limit_softened(client, monkeypatch, db):
+    """G4 轮次闸软化（2026-12-02）：turn_count 打满不再 429 封死会话。
+
+    HTTP 契约从「429 信封」改为 200 续聊；轮次照常 +1 只作观测指标。
+    强制压缩与防打转（loop_guard）的判据在 service 层：
+    test_agent_loop.py 的 over_limit / loop_guard 两例。
+    """
+    max_turns = ai_guards.get_agent_max_turns()
+    db.add(AgentSession(session_id='sess-limit', user_id=1, turn_count=max_turns))
     db.commit()
-    monkeypatch.setattr(llm_module, 'call_llm', lambda *a, **k: '{}')
+    monkeypatch.setattr(
+        llm_module,
+        'call_llm',
+        lambda *a, **k: '{"action":"ask_clarification","missing_params":["period"],"content":"想看多久？"}',
+    )
     resp = _post(client, 'hi', session_id='sess-limit')
-    assert resp.status_code == 429
-    assert resp.get_json()['error_code'] == ErrorCode.AGENT_TURN_LIMIT_EXCEEDED.code
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['session_id'] == 'sess-limit'
+    row = db.query(AgentSession).filter_by(session_id='sess-limit').first()
+    assert row.turn_count == max_turns + 1  # 超限轮照常计入观测口径
 
 
 def test_chat_session_server_side_continuity(client, monkeypatch):
