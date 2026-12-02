@@ -1,9 +1,12 @@
 <!--
   对话页页头操作区（2026-11-26 从 index.vue 拆出，见 check_vue_size 门禁）。
 
-  这里只放**页头右侧**的两个动作，状态与副作用仍归 index.vue：
+  这里只放**页头右侧**的动作，状态与副作用仍归 index.vue：
   - 「会话记录」：一个按钮两种语义 —— ≥lg 收/展常驻左栏（disclosure），窄屏开抽屉。
     `aria-expanded` 跟着**当前形态**走，读屏才知道按下去是展开还是收起。
+  - 「记忆」（2026-12-02，D149）：长期记忆管理。它是**自包含**的
+    （`AgentMemoryPanel` 自带按钮 + 抽屉），父级零 props——这样 index.vue 不必
+    为它新增状态，也不会顶破 400 行门禁。
   - 「新对话」：左栏收起 / 窄屏时左栏自带的那枚入口没了，由这里补位。
 
   可发现性（2026-11-26 用户反馈「文案指向不明、看着不像按钮」）：
@@ -37,6 +40,8 @@
       </el-icon>
     </el-button>
 
+    <AgentMemoryPanel />
+
     <el-button v-if="showNew" text size="small" @click="emit('newSession')">
       新对话
     </el-button>
@@ -45,6 +50,7 @@
 
 <script setup lang="ts">
 import { ArrowLeft, ArrowRight, ChatLineSquare } from "@element-plus/icons-vue";
+import AgentMemoryPanel from "./AgentMemoryPanel.vue";
 
 defineOptions({ name: "AgentHeaderActions" });
 

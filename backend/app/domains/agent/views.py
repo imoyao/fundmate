@@ -30,7 +30,14 @@ from app.core.exceptions import SBException
 from app.core.validation import parse_body
 from app.domains.agent.schemas import AgentCancelRequest, AgentChatRequest
 from app.domains.ledgers.access import visible_ledger_id_set
-from app.services.ai_recognizer import cancellation, chat_stream, guards, session_purge, session_store
+from app.services.ai_recognizer import (
+    agent_memory,
+    cancellation,
+    chat_stream,
+    guards,
+    session_purge,
+    session_store,
+)
 from app.services.ai_recognizer.agent_loop import run_agent
 
 agent_bp = APIBlueprint('agent', __name__, url_prefix='/api/agent')
@@ -218,3 +225,39 @@ def agent_session_delete(session_id: str):
     with database.user_session() as db:
         session_purge.delete_owned(db, session_id=session_id, user_id=user_id)
     return jsonify({'data': {'session_id': session_id, 'deleted': True}, 'message': 'ok'})
+
+
+@agent_bp.get('/memories/', strict_slashes=False)
+def agent_memories():
+    """本人长期记忆列表（D149）：按注入优先级排序，不分页（单用户上限 20 条）。
+
+    ``value`` 已在服务层反序列化（列表键返回数组），前端不必知道存储形态。
+    只读 + 删除，**不提供写端点**：记忆只能从对话产生，开放 POST 等于给前端
+    开一条绕过 ``agent_memory.normalize`` 白名单的写入口（与 D124 相反）。
+    """
+    user_id = _current_user_id()
+    with database.user_session() as db:
+        items = agent_memory.list_for_user(db, user_id=user_id)
+    return jsonify({'data': items, 'message': 'ok'})
+
+
+@agent_bp.delete('/memories/<int:memory_id>/', strict_slashes=False)
+def agent_memory_delete(memory_id: int):
+    """删除单条记忆；不属于当前用户一律 404（不泄露存在性，与 session 同口径）。"""
+    user_id = _current_user_id()
+    with database.user_session() as db:
+        agent_memory.delete_owned(db, memory_id=memory_id, user_id=user_id)
+    return jsonify({'data': {'memory_id': memory_id, 'deleted': True}, 'message': 'ok'})
+
+
+@agent_bp.delete('/memories/', strict_slashes=False)
+def agent_memories_clear():
+    """清空本人全部记忆（前端「全部清除」），返回删除条数。
+
+    与单删的区别：清空是幂等的「把这块清干净」，空表时返回 0 而不是 404——
+    用户点「全部清除」时表已经是空的，报错没有意义。
+    """
+    user_id = _current_user_id()
+    with database.user_session() as db:
+        deleted = agent_memory.clear(db, user_id=user_id)
+    return jsonify({'data': {'deleted': deleted}, 'message': 'ok'})

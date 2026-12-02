@@ -50,6 +50,7 @@ from app.core.exceptions import ErrorCode, SBException
 from app.domains.agent.models import AgentSession, AgentTrace
 from app.services.ai_recognizer import (
     agent_decision,
+    agent_memory,
     cancellation,
     guards,
     llm,
@@ -609,6 +610,8 @@ def _run_agent_impl(
 
     # 分层记忆：焦点卡每轮维护；过阈压缩；超限轮强制压缩（不要求双条件）
     maintain_key_facts(session)
+    # 长期记忆（D149）：prepare 内部先写后读（本轮刚说的偏好本轮生效）；旁路失败降级为空。
+    memory_rows = agent_memory.prepare(session, user_input)
     _maybe_compress(session, llm_call, force=turns >= guards.get_agent_max_turns())
 
     def build_prompt() -> str:
@@ -622,6 +625,7 @@ def _run_agent_impl(
         ]
         if key_facts := normalize_key_facts(session.key_facts):
             lines.append(f'关键信息卡（当前焦点，永不压缩，优先遵守）：{_dumps(key_facts, KEY_FACTS_CAP)}')
+        lines += agent_memory.prompt_lines(memory_rows)
         if session.summary:
             lines.append(f'会话滚动摘要（更早轮次已压缩于此）：{session.summary}')
         lines.append(f'最近对话原文（最近 {len(recent)} 轮）：{json.dumps(recent, ensure_ascii=False)}')
@@ -643,6 +647,7 @@ def _run_agent_impl(
         session.state = dict(state)
 
     prompt = build_prompt()
+    agent_memory.touch(memory_rows)  # 命中计数（空列表内部直接返回，失败只告警）
     result: dict = {}
     # 决策最多 2 次：首次 + 工具失败后带错误反馈重试 1 次（叙事轮在循环外，不计入这 2 次）
     for attempt in range(2):

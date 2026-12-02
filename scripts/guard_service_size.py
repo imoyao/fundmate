@@ -375,6 +375,12 @@ NEW_FILE_LIMITS = {
 #   narrative_stream）**不进 BASELINE**：非 legacy 文件一律走 NEW_FILE_LIMITS
 #   （守卫本体对非 legacy 忽略基线条目，见 scripts/tests/test_guard_service_size.py
 #   的说明），登记进基线反而能被当成「冻结额度」绕过新增上限。
+# 2026-12-02 账本精灵跨会话长期记忆（D149）按 --report 回写三项，理由留痕：
+# - `core/db_factory.py` 1081→1082：`DATA_DOMAIN_REGISTRY` 登记 `agent_memory`
+#   （1 行，漏登记会被孤儿表守卫抓，不可省）；
+# - `ai_recognizer/agent_loop.py` 795→800 / max_func 299→303：`_run_agent_impl`
+#   接记忆（`prepare` + `touch` 两处调用）。**先写后读 + 异常降级**已收进
+#   `agent_memory.prepare`，调用点只剩两行；这是真实功能增长，不是放宽阈值。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -405,7 +411,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/advisor_position.py": {'lines': 90, 'max_func': 45, 'max_cc': 7},
     "backend/app/services/advisor_profile.py": {'lines': 180, 'max_func': 59, 'max_cc': 6},
     "backend/app/services/ai_recognizer/__init__.py": {'lines': 34, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 795, 'max_func': 299, 'max_cc': 37},
+    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 800, 'max_func': 303, 'max_cc': 37},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
     "backend/app/services/ai_recognizer/cancellation.py": {'lines': 166, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 161, 'max_func': 91, 'max_cc': 20},
@@ -898,7 +904,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 展开为三行；纯格式，max_func/max_cc 不变，无业务逻辑增长）。
     # 2026-12-01：1083→1081（-2：strategy_tags / position_strategy_tags 两行域登记
     # 随表删除；同样是纯登记缩减，无逻辑变化）。
-    "backend/app/core/db_factory.py": {'lines': 1081, 'max_func': 63, 'max_cc': 15},
+    "backend/app/core/db_factory.py": {'lines': 1082, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
