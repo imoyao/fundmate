@@ -18,7 +18,6 @@ WHY 下沉
 """
 
 import json
-from datetime import datetime
 
 from loguru import logger
 
@@ -33,6 +32,7 @@ from app.domains.ledgers.constants import (
 from app.domains.ledgers.models import Ledger
 from app.domains.ledgers.visibility import VISIBILITY_PRIVATE
 from app.domains.positions.models import Position, PositionImportMeta, SalesInstitution
+from app.domains.transactions.dates import patch_txn_dates
 from app.domains.transactions.models import Transaction
 from app.services import ledger_category_guard as guard
 from app.services import transaction_edit
@@ -567,21 +567,14 @@ def _patch_ledger_transaction(db, ledger, txn, data: dict) -> Transaction:
         # 改了价格/数量但未显式给金额时，按 价格×数量 重算毛额，保持一致性
         txn.amount = Money.multiply_price_quantity(txn.price, txn.quantity)
 
-    if 'trade_date' in data and data['trade_date'] is not None:
-        try:
-            txn.trade_date = datetime.strptime(data['trade_date'], '%Y-%m-%d').date()
-        except (ValueError, TypeError):
-            raise LedgerWriteError('trade_date 格式应为 YYYY-MM-DD', 400, None)
-        touched = True
-    if 'confirm_date' in data:
-        if data['confirm_date'] is None:
-            txn.confirm_date = None
-        else:
-            try:
-                txn.confirm_date = datetime.strptime(data['confirm_date'], '%Y-%m-%d').date()
-            except (ValueError, TypeError):
-                raise LedgerWriteError('confirm_date 格式应为 YYYY-MM-DD', 400, None)
+    # 日期补丁 + 「确认日 ≥ 交易日」终值守卫，解析与校验收在 transactions.dates
+    # （patch_txn_dates）；这里只负责把 ValueError 转成对外 400 信封。
+    try:
+        if patch_txn_dates(txn, data):
             touched = True
+    except ValueError as e:
+        raise LedgerWriteError(str(e), 400, None)
+
     if 'notes' in data:
         txn.notes = data['notes']
         touched = True

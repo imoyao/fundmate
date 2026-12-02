@@ -14,7 +14,7 @@
 """
 
 import json
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -105,3 +105,47 @@ def test_import_hash_clearing_is_not_audited_as_user_field(db, ledger):
     after = json.loads(_log(db).after_json)
     assert 'import_hash' not in after['fields']
     assert txn.import_hash is None
+
+
+# ── 确认日编辑入口的一致性守卫 ──────────────────────────────────────────
+# 确认日是交易日之后份额登记的那天（场外基金 T+1/T+2，场内同日）。
+# 两列都开放编辑后，单改一列就可能把另一列落在过去，必须在服务层统一把关。
+
+
+def test_edit_confirm_date_earlier_than_trade_date_rejected(db, ledger):
+    """确认日早于交易日 ⇒ 400（口径错乱，不允许落库）。"""
+    from app.services.ledger_write_service import LedgerWriteError
+
+    txn = _txn(db, ledger, trade_date=date(2026, 1, 6))
+    with pytest.raises(LedgerWriteError, match='确认日不能早于交易日期'):
+        update_ledger_transaction(db, ledger, txn, {'confirm_date': '2026-01-05'})
+
+
+def test_edit_trade_date_earlier_than_existing_confirm_date_rejected(db, ledger):
+    """只改交易日、把既有确认日落在过去 ⇒ 同样 400（终值把关，不区分改的是哪列）。"""
+    from app.services.ledger_write_service import LedgerWriteError
+
+    txn = _txn(db, ledger, confirm_date=date(2026, 1, 8))
+    with pytest.raises(LedgerWriteError, match='确认日不能早于交易日期'):
+        update_ledger_transaction(db, ledger, txn, {'trade_date': '2026-01-09'})
+
+
+def test_edit_confirm_date_equal_or_after_trade_date_ok(db, ledger):
+    """确认日 ≥ 交易日（含 T+1）合法；确认日仍可独立修正。"""
+    txn = _txn(db, ledger, trade_date=date(2026, 1, 6))
+    update_ledger_transaction(db, ledger, txn, {'confirm_date': '2026-01-07'})
+    assert txn.confirm_date == date(2026, 1, 7)
+
+
+def test_edit_confirm_date_guard_skips_null_trade_date(db, ledger):
+    """历史行 trade_date 为 NULL（只有确认日）不受守卫影响，照常可编辑。"""
+    txn = _txn(db, ledger, trade_date=None)
+    update_ledger_transaction(db, ledger, txn, {'confirm_date': '2025-12-31'})
+    assert txn.confirm_date == date(2025, 12, 31)
+
+
+def test_edit_confirm_date_guard_handles_datetime_trade_date(db, ledger):
+    """存量 trade_date 带时分秒（DateTime 列）时归一成 date 再比较，不抛 TypeError。"""
+    txn = _txn(db, ledger, trade_date=datetime(2026, 1, 6, 0, 0, 0))
+    update_ledger_transaction(db, ledger, txn, {'confirm_date': '2026-01-07'})
+    assert txn.confirm_date == date(2026, 1, 7)
