@@ -96,6 +96,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    from app.core.constants import OwnershipStatus
     from app.core.database import get_db
     from app.core.db_factory import app_database_url
     from app.core.money import Money
@@ -111,6 +112,7 @@ def main() -> int:
     app = create_app()
     candidates = []
     share_mismatch = []
+    shadow_skipped = 0
     untouched = 0
     noise = 0
 
@@ -125,6 +127,13 @@ def main() -> int:
             net_units, avg_units = compute_anchored_state(db, pos)
             if net_units != pos.quantity:
                 # 数量问题：改均价会把它掩盖成「成本不对」，实际是份额不对。
+                # shadow（E 账户镜像行）**必然**对不上：它只写 position_import_meta、
+                # 没有 positions 层锚点，而 compute_anchored_state 对 shadow 刻意不走锚点。
+                # 把它们混进清单会让运维误以为要修，故单独计数、不进清单（真库实测
+                # 93 条 shadow vs 8 条真差异，混在一起就是那句误导人的「101 条」）。
+                if pos.ownership_status == OwnershipStatus.SHADOW.value:
+                    shadow_skipped += 1
+                    continue
                 share_mismatch.append((pos.id, pos.symbol, pos.quantity, net_units))
                 continue
             if avg_units == pos.avg_price:
@@ -149,16 +158,19 @@ def main() -> int:
         print(f'份额自洽、均价已正确 : {untouched} 条（不动）')
         print(f'份额自洽、均价待修正 : {len(candidates)} 条  <-- 本脚本范围')
         print(f'份额自洽、仅舍入噪声 : {noise} 条（差 < {args.min_delta:g} 元，不动）')
-        print(f'份额本身就不一致     : {len(share_mismatch)} 条（不属本脚本，需按流水核份额）\n')
+        print(f'份额待核（需补流水） : {len(share_mismatch)} 条（不属本脚本，见下方清单）')
+        print(f'已跳过 shadow 镜像行 : {shadow_skipped} 条（E 账户镜像，按设计不走流水口径，勿动）\n')
 
         if share_mismatch:
-            print('份额不一致清单（仅提示，本脚本不处理）：')
-            for pid, symbol, cur, net in share_mismatch:
+            print('份额不一致清单（本脚本**不处理**：份额以券商为准，缺口通常是漏记流水）：')
+            for pid, symbol, cur, net in share_mismatch[: args.limit]:
                 print(
                     f'  ! #{pid} {symbol} 现记 {Money.min_unit_to_shares(cur):g} 份 / '
                     f'流水派生 {Money.min_unit_to_shares(net):g} 份'
                 )
-            print()
+            if len(share_mismatch) > args.limit:
+                print(f'  ... 另有 {len(share_mismatch) - args.limit} 条未打印（--limit 可调）')
+            print('  处置：到持仓页核对券商份额；流水不全的补流水，流水齐全的用「按流水重算份额」。\n')
 
         if not candidates:
             print('没有需要修正的均价。')
