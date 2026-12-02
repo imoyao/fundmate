@@ -61,7 +61,7 @@ def llm_env(monkeypatch):
     sleeps = []
     monkeypatch.setattr(llm_mod.time, 'sleep', sleeps.append)
     tokens = []
-    monkeypatch.setattr(usage_stats, "_record_tokens", tokens.append)
+    monkeypatch.setattr(usage_stats, '_record_tokens', tokens.append)
     return sleeps, tokens
 
 
