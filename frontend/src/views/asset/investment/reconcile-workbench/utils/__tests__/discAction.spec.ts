@@ -17,7 +17,8 @@ import {
   DISC_ACTION_LABELS,
   defaultSupplementKind,
   discActionEvent,
-  discActionOf
+  discActionOf,
+  hasUnanchoredRecomputeChoice
 } from "../discAction";
 
 describe("差异类型 → 动作", () => {
@@ -108,5 +109,41 @@ describe("弹窗打开时的默认模式", () => {
     );
     expect(defaultSupplementKind(null)).toBe("increment");
     expect(defaultSupplementKind(undefined)).toBe("increment");
+  });
+});
+
+describe("no_anchor 的次选重算判据（hasUnanchoredRecomputeChoice）", () => {
+  it("118001 形态：流水仍在持有、账上远大于流水 → 给次选重算", () => {
+    expect(
+      hasUnanchoredRecomputeChoice({
+        discrepancy_type: "no_anchor",
+        expected_value: 2676,
+        actual_value: 24362676
+      })
+    ).toBe(true);
+  });
+
+  it("正常缺基准（账上与流水同量级）/ 流水为 0 / 非 no_anchor：不给次选", () => {
+    expect(
+      hasUnanchoredRecomputeChoice({
+        discrepancy_type: "no_anchor",
+        expected_value: 100,
+        actual_value: 150
+      })
+    ).toBe(false);
+    expect(
+      hasUnanchoredRecomputeChoice({
+        discrepancy_type: "no_anchor",
+        expected_value: 0,
+        actual_value: 24362676
+      })
+    ).toBe(false);
+    expect(
+      hasUnanchoredRecomputeChoice({
+        discrepancy_type: "quantity",
+        expected_value: 100,
+        actual_value: 99999999
+      })
+    ).toBe(false);
   });
 });
