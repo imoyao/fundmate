@@ -24,30 +24,25 @@
       <el-form-item label="产品">
         <span>{{ settleRow?.name }}（{{ settleRow?.symbol }}）</span>
       </el-form-item>
-      <el-form-item label="交易信息">
-        <div v-if="settleRow?.flows?.length" class="settle-flows">
-          <div
-            v-for="flow in settleRow.flows"
-            :key="flow.id"
-            class="settle-flow"
-          >
-            <span class="settle-flow__date">{{ flow.date || "日期缺失" }}</span>
-            <span class="settle-flow__type">{{
-              flow.type === "buy" ? "买入" : "卖出"
-            }}</span>
-            <span class="settle-flow__amount">{{
-              formatAmount(Math.abs(flow.amount))
-            }}</span>
-          </div>
-        </div>
-        <span v-else class="cash-like-dialog-hint"
-          >无逐笔流水，日期不可追溯</span
+      <el-form-item label="回款笔次">
+        <el-radio-group
+          v-if="openLots.length"
+          v-model="selectedLotId"
+          class="settle-lots"
         >
+          <el-radio v-for="lot in openLots" :key="lot.id" :value="lot.id">
+            <span class="settle-lot__date">{{ lot.date || "日期缺失" }}</span>
+            <span class="settle-lot__amount">
+              {{ formatAmount(lot.outstanding_amount) }}
+            </span>
+          </el-radio>
+        </el-radio-group>
+        <span v-else class="cash-like-dialog-hint">没有可回款的在途本金</span>
       </el-form-item>
       <el-form-item label="结清本金">
-        <span>{{ formatAmount(settleRow?.net_amount ?? 0) }}</span>
+        <span>{{ formatAmount(settlePrincipal) }}</span>
         <p class="cash-like-dialog-hint">
-          逆回购到期一次性还本，金额恒等于当前在途本金，不可拆分
+          按笔结清：每笔逆回购独立到期，金额恒等于该笔在途本金，不可拆分
         </p>
       </el-form-item>
       <el-form-item label="回款日">
@@ -97,7 +92,7 @@
  * 唯一写操作是逆回购「到期回款」（#3087）：导入只带来买入那一半，没有回款入口时
  * 在途本金只增不减。服务端整笔结清 + 利息单独成行，见 `api/ledger.ts::settleReverseRepo`。
  */
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { ElMessage } from "element-plus";
 import CardBlock from "@/components/CardBlock/index.vue";
 import CashLikeDetailTable from "@/components/CashLikeDetailTable/index.vue";
@@ -125,6 +120,23 @@ const settling = ref(false);
 const settleRow = ref<CashLikeItem | null>(null);
 const settleDate = ref("");
 const interest = ref<number | undefined>(undefined);
+const selectedLotId = ref<number | undefined>(undefined);
+
+/** 该产品还「在途」的买入合约：同标的多笔各结各的，已回款的不再列 */
+const openLots = computed(() =>
+  (settleRow.value?.lots ?? []).filter(lot => lot.outstanding_amount > 0)
+);
+const selectedLot = computed(
+  () =>
+    openLots.value.find(lot => lot.id === selectedLotId.value) ??
+    openLots.value[0] ??
+    null
+);
+/** 本次要结清的本金：点名的这一笔；无 lot 时退回行净额（旧数据兜底） */
+const settlePrincipal = computed(
+  () =>
+    selectedLot.value?.outstanding_amount ?? settleRow.value?.net_amount ?? 0
+);
 
 function todayIso(): string {
   const now = new Date();
@@ -133,10 +145,11 @@ function todayIso(): string {
 }
 
 function openSettle(row: CashLikeDetailRow) {
-  // 行来自页面下发的 `CashLikeItem`（含 ledger_id / flows）；共享表只依赖公共子集
+  // 行来自页面下发的 `CashLikeItem`（含 ledger_id / lots）；共享表只依赖公共子集
   settleRow.value = row as CashLikeItem;
   settleDate.value = todayIso();
   interest.value = undefined;
+  selectedLotId.value = openLots.value[0]?.id;
   settleVisible.value = true;
 }
 
@@ -155,7 +168,9 @@ async function submitSettle() {
     const res = await settleReverseRepo(row.ledger_id, {
       symbol: row.symbol,
       settle_date: settleDate.value,
-      interest: interest.value ?? 0
+      interest: interest.value ?? 0,
+      // 多笔未回款时必须点名，否则后端会拒绝（不替用户选回款日）
+      transaction_id: selectedLot.value?.id
     });
     ElMessage.success(res.message || "已登记回款");
     settleVisible.value = false;
@@ -176,33 +191,23 @@ async function submitSettle() {
   color: var(--text-tertiary-ink);
 }
 
-.settle-flows {
+.settle-lots {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
+  align-items: flex-start;
   width: 100%;
 }
 
-.settle-flow {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  font-size: var(--text-body);
+.settle-lot__date {
   font-variant-numeric: tabular-nums;
-  line-height: 1.6;
-}
-
-.settle-flow__date {
   color: var(--text-primary);
 }
 
-.settle-flow__type {
-  color: var(--text-tertiary-ink);
-}
-
-.settle-flow__amount {
-  margin-left: auto;
+.settle-lot__amount {
+  margin-left: 8px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--text-primary);
 }
 </style>

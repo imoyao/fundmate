@@ -76,13 +76,15 @@ describe("账户详情页逆回购到期回款", () => {
     expect(dialog).toContain("todayIso()");
   });
 
-  it("弹窗列出逐笔流水与回购日期，日期缺失时不猜", () => {
-    // 结清按标的整笔做，用户得先能认出结的是哪笔——只有净额等于没答这个问题
-    expect(dialog).toContain('label="交易信息"');
-    expect(dialog).toContain("selectedRow?.flows?.length");
-    expect(dialog).toContain('flow.date || "日期缺失"');
+  it("弹窗按笔列出合约与回购日期，日期缺失时不猜", () => {
+    // 同标的多笔各是一份独立到期的合约：只给净额等于没回答「结的是哪一笔」
+    expect(dialog).toContain('label="回款笔次"');
+    expect(dialog).toContain("openLots.length");
+    expect(dialog).toContain('lot.date || "日期缺失"');
+    // 提交必须点名那笔买入，否则后端在多笔未回款时会拒绝
+    expect(dialog).toContain("transaction_id: selectedLot.value?.id");
     // 日期来自后端（交易日优先、确认日兜底），不得用「今天 / 回款日」顶替
-    expect(dialog).not.toMatch(/flow\.date \|\| (todayIso|settleDate)/);
+    expect(dialog).not.toMatch(/lot\.date \|\| (todayIso|settleDate)/);
   });
 
   it("回款逻辑留在子组件里，卡片不越过 400 行体量门禁", () => {

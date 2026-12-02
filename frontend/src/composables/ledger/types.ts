@@ -16,7 +16,7 @@
  * `from "@/composables/useLedgerDetail"`。
  */
 
-import type { CashLikeFlow } from "@/api/summary";
+import type { CashLikeLot } from "@/api/summary";
 
 /** 账户概览（GET /api/ledgers/{id}/summary/） */
 export interface LedgerSummaryData {
@@ -84,15 +84,15 @@ export interface CashLikeBreakdownRow {
   symbol?: string | null;
   asset_type?: string | null;
   asset_type_label?: string;
-  /** 本金净额（元）：buy/deposit − sell/withdraw，不含收益行 */
+  /** 在途本金净额（元）：buy/deposit − sell/withdraw，不含收益行；不是投入成本 */
   net_amount: number;
   /** 渠道收益（元）：is_income=True 的发放行 */
   income_amount: number;
-  /** 本金 + 收益，本行合计 */
+  /** 在途本金 + 收益，本行合计 */
   total_amount: number;
   txn_count: number;
-  /** 逐笔本金流水（仅逆回购）：回款弹窗据此显示「回购日期」 */
-  flows?: CashLikeFlow[];
+  /** 逐笔买入合约（仅逆回购）：回款弹窗据此按笔结清 */
+  lots?: CashLikeLot[];
 }
 
 /** 持仓行（GET /api/ledgers/{id}/positions/ 分页 items） */

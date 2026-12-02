@@ -665,8 +665,8 @@ def delete_orphan_data():
 def settle_reverse_repo_flow(ledger_id: int):
     """把一笔逆回购结清：写一条回款流水（本金）+ 可选的利息流水（口径见 D114）。
 
-    参数：`symbol`（标的代码）、`settle_date`（回款日 YYYY-MM-DD）、`interest`（利息，元，可选）。
-    金额恒等于在途本金（整笔结清），不提供任意金额/方向——详见 `services/cash_like_settle.py`。
+    参数：`symbol`、`settle_date`、`interest`（利息，元）、`transaction_id`（买入流水 id，多笔未回款时必须点名）。
+    金额恒等于该笔在途本金（整笔结清），不提供任意金额/方向——详见 `services/cash_like_settle.py`。
     """
     try:
         payload = cash_like_svc.parse_settle_request(request.get_json() or {})

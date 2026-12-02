@@ -428,11 +428,12 @@ class TestCashLikeBreakdown:
         # 明细合计必须等于出口的汇总数（否则「汇总与明细对不上」比不给明细更糟）
         assert round(sum(i['total_amount'] for i in items), 2) == data['orphan_amount']
 
-    def test_reverse_repo_breakdown_carries_flow_dates(self, client, db, make_transaction):
-        """逆回购分组带逐笔本金流水：回款弹窗靠它显示「回购日期」。
+    def test_reverse_repo_breakdown_splits_lots(self, client, db, make_transaction):
+        """逆回购按**买入流水**拆 lot：回款弹窗靠它显示「回购日期 + 该笔还差多少」。
 
         日期口径：`trade_date` 优先、确认日兜底——交易导入普遍只有确认日
-        （真库 `trade_date` 大面积为空）。货基不挂 `flows`：它没有到期回款这个动作。
+        （真库 `trade_date` 大面积为空）。货基不挂 `lots`：它没有到期回款这个动作。
+        同标的两笔买入必须各自成 lot（真库 SH204001 被并成一行是 #3xxx 的原始问题）。
         """
         ledger = _make_ledger(db, name='华泰证券', ledger_type='stock')
         make_transaction(
@@ -475,12 +476,12 @@ class TestCashLikeBreakdown:
         resp = client.get(f'/api/ledgers/{ledger.id}/summary/')
         items = resp.get_json()['data']['cash_like_breakdown']
         repo = next(it for it in items if it['symbol'] == 'SH204007')
-        assert [(f['date'], f['type'], f['amount']) for f in repo['flows']] == [
-            ('2022-12-27', 'buy', 60000.3),
-            ('2023-01-04', 'buy', 1000.0),
+        assert [(lot['date'], lot['amount'], lot['outstanding_amount']) for lot in repo['lots']] == [
+            ('2022-12-27', 60000.3, 60000.3),
+            ('2023-01-04', 1000.0, 1000.0),
         ]
         money_fund = next(it for it in items if it['symbol'] == '000198')
-        assert 'flows' not in money_fund
+        assert 'lots' not in money_fund
 
     def test_income_bucket_listed_separately_and_not_in_cash_like_total(self, client, db, make_transaction):
         """渠道收益桶（is_income=True）单列，且**不混进** cash_like_amount 本金口径。

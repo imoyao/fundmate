@@ -82,9 +82,10 @@ describe("逆回购到期回款入口", () => {
     expect(host?.[0]).toContain('@settled="fetchData"');
   });
 
-  it("回款弹窗列出逐笔流水（回购日期），日期缺失时显式标注", () => {
-    expect(template).toContain('label="交易信息"');
-    expect(template).toContain("settleRow?.flows?.length");
-    expect(template).toContain('flow.date || "日期缺失"');
+  it("回款弹窗按笔列出合约（回购日期），日期缺失时显式标注", () => {
+    expect(template).toContain('label="回款笔次"');
+    expect(template).toContain("openLots.length");
+    expect(template).toContain('lot.date || "日期缺失"');
+    expect(script).toContain("transaction_id: selectedLot.value?.id");
   });
 });

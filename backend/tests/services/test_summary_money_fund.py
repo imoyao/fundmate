@@ -405,10 +405,10 @@ class TestFamilyCashLikeBreakdown:
         assert data['items'][0]['ledger_name'] == '天天基金'
         assert data['items'][0]['asset_type_label'] == '货币基金'
 
-    def test_reverse_repo_flows_carry_repo_date(self, client, db, make_transaction):
-        """持仓页类现金接口：逆回购项带「回购日期」，供回款弹窗确认结清的是哪笔。
+    def test_reverse_repo_lots_carry_repo_date(self, client, db, make_transaction):
+        """持仓页类现金接口：逆回购项带逐笔 lot（回购日期 + 在途本金），供按笔结清。
 
-        家庭级明细与账户级同口径（同一份 `orphan_flow_delta` 判据 + `_flow_date`）。
+        家庭级明细与账户级同口径（同一份 `orphan_flow_delta` 判据 + `cash_like_lots`）。
         """
         ledger = _make_bank_ledger(db, '华泰证券')
         make_transaction(
@@ -428,8 +428,8 @@ class TestFamilyCashLikeBreakdown:
 
         resp = client.get('/api/summary/cash-like/')
         item = resp.get_json()['data']['items'][0]
-        flow = item['flows'][0]
-        assert (flow['date'], flow['type'], flow['amount']) == ('2022-12-27', 'buy', 60000.3)
+        lot = item['lots'][0]
+        assert (lot['date'], lot['amount'], lot['outstanding_amount']) == ('2022-12-27', 60000.3, 60000.3)
 
     def test_totals_match_summary_aggregation(self, db, make_transaction):
         """与 `orphan_money_fund_totals_by_ledger` 同源同值——两条口径漂移必红。"""

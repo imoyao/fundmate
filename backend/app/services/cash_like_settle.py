@@ -17,8 +17,13 @@
 
 ## 口径
 
-- **只整笔结清**：逆回购到期是一次性还本付息，没有「部分回款」。故回款金额恒等于
-  当前在途本金，不让用户填——填一个更小的数会让剩下那部分永远悬着。
+- **按笔结清**（2026-12-02 修订，D114 追加）：逆回购逐合约到期，同一标的可能有多笔
+  买入（真库 `SH204001` 两笔：2023-02-28 / 2025-09-29）。回款必须点名单笔
+  （`transaction_id` = 买入流水 id），金额恒等于**该笔**未回款本金；多笔未结清时
+  按标的整笔结清会被拒（`services/cash_like_lots.py` 负责拆 lot）。回款行带
+  `link_group_id = reverse_repo_lot:<买入 id>`，后续再回款时精确扣减该笔。
+- **只整笔结清**：逆回购到期是一次性还本付息，没有「部分回款」。故单笔回款金额
+  恒等于该笔在途本金，不让用户填——填一个更小的数会让剩下那部分永远悬着。
 - **利息单独成行**（`dividend`，`is_income=True`）：它是收益（同 #863 D1「渠道发放的
   收益不是本金」），与本金混在一行会让「累计收益」少算这笔钱。
 - **不允许批量回填 `trade_date`**：那批流水的 `trade_date` 是空的（162/163），补它等于
@@ -34,6 +39,7 @@ from loguru import logger
 
 from app.core.money import Money
 from app.domains.transactions.models import Transaction
+from app.services.cash_like_lots import build_lots, find_lot, lot_group_id
 from app.services.summary_service import ORPHAN_BUCKET_NET, orphan_flow_delta
 
 #: 逆回购的资产类型（`core/asset_types.py`）。只对这一类开放回款：
@@ -80,6 +86,76 @@ def outstanding_cents(db, family_id: int, ledger_id: int, symbol: str) -> int:
     return net
 
 
+def _flow_day(trade_date, confirm_date) -> str | None:
+    """单笔流水的日期：交易日优先、确认日兜底（导入普遍只填确认日）。"""
+    moment = trade_date or confirm_date
+    return moment.strftime('%Y-%m-%d') if moment else None
+
+
+def _orphan_principal_flows(db, family_id: int, ledger_id: int, symbol: str) -> list[dict]:
+    """该账户该标的的**本金桶**孤儿流水（带方向、分），供 `cash_like_lots` 拆 lot。"""
+    rows = (
+        db.query(
+            Transaction.id,
+            Transaction.txn_type,
+            Transaction.amount,
+            Transaction.is_income,
+            Transaction.trade_date,
+            Transaction.confirm_date,
+            Transaction.link_group_id,
+        )
+        .filter(
+            Transaction.family_id == family_id,
+            Transaction.ledger_id == ledger_id,
+            Transaction.asset_type == REVERSE_REPO_ASSET_TYPE,
+            Transaction.symbol == symbol,
+            Transaction.position_id.is_(None),
+            Transaction.covered_position_id.is_(None),
+        )
+        .all()
+    )
+    flows = []
+    for txn_id, txn_type, amount, is_income, trade_date, confirm_date, link_group_id in rows:
+        moved = orphan_flow_delta(txn_type, amount, is_income)
+        if not moved or moved[0] != ORPHAN_BUCKET_NET:
+            continue
+        flows.append(
+            {
+                'id': txn_id,
+                'date': _flow_day(trade_date, confirm_date),
+                'amount_cents': moved[1],
+                'link_group_id': link_group_id,
+            }
+        )
+    return flows
+
+
+def _settle_target(
+    db, *, family_id: int, ledger_id: int, symbol: str, transaction_id: int | None
+) -> tuple[int, int | None]:
+    """确定本次结清**哪一笔**、金额多少（分）；返回 `(本金分, 买入流水 id)`。
+
+    点名（`transaction_id`）优先；不点名时只有「恰好一笔未回款」才允许按标的结清。
+    多笔未回款时**拒绝**而不是默认结最早一笔——默认值在这里等于替用户决定回款日。
+    """
+    lots = build_lots(_orphan_principal_flows(db, family_id, ledger_id, symbol))
+    open_lots = [lot for lot in lots if lot['outstanding_cents'] > 0]
+
+    if transaction_id is not None:
+        lot = find_lot(lots, transaction_id)
+        if lot is None:
+            raise SettleError('该笔逆回购不在当前账户，或已归到持仓上')
+        if lot['outstanding_cents'] <= 0:
+            raise SettleError('这一笔逆回购已回款，无需重复结清')
+        return lot['outstanding_cents'], lot['id']
+
+    if not open_lots:
+        raise SettleError('该逆回购当前没有在途本金（可能已回款），无需重复结清')
+    if len(open_lots) > 1:
+        raise SettleError('该标的还有多笔未回款的逆回购，请选择要结清的一笔')
+    return open_lots[0]['outstanding_cents'], open_lots[0]['id']
+
+
 def settle_reverse_repo(
     db,
     *,
@@ -88,23 +164,27 @@ def settle_reverse_repo(
     symbol: str,
     settle_date,
     interest_cents: int = 0,
+    transaction_id: int | None = None,
 ) -> Dict[str, Any]:
-    """整笔结清一笔逆回购：写一条 `sell`（本金）+ 可选一条 `dividend`（利息）。
+    """结清**一笔**逆回购：写一条 `sell`（本金）+ 可选一条 `dividend`（利息）。
 
-    返回 `{settled_amount, interest_amount, transaction_ids}`（金额为元）。
+    `transaction_id` 是买入流水 id（= 回款弹窗里选中的那一笔）。缺省时只在
+    「该标的恰好剩一笔未回款」时生效，多笔未回款会被拒（见 `_settle_target`）。
 
-    拒绝的三种情况都对应真实误操作：标的不是逆回购（货基没有到期）、没有在途本金
-    （重复点/已回款）、利息为负。**不拒绝「回款日早于买入日」**：导入数据的
+    返回 `{settled_amount, interest_amount, transaction_ids, lot_id}`（金额为元）。
+
+    拒绝的情况都对应真实误操作：标的不是逆回购（货基没有到期）、该笔/该标的没有
+    在途本金（重复点/已回款）、利息为负。**不拒绝「回款日早于买入日」**：导入数据的
     买入日大面积为空（真库 162/163），拿它做校验只会把正常操作挡在门外。
     """
     if not symbol:
         raise SettleError('缺少标的代码，无法确定回款哪一笔逆回购')
-
-    net_cents = outstanding_cents(db, family_id, ledger_id, symbol)
-    if net_cents <= 0:
-        raise SettleError('该逆回购当前没有在途本金（可能已回款），无需重复结清')
     if interest_cents < 0:
         raise SettleError('利息不能为负')
+
+    net_cents, lot_id = _settle_target(
+        db, family_id=family_id, ledger_id=ledger_id, symbol=symbol, transaction_id=transaction_id
+    )
 
     # 名称取自已存在的流水：回款行要落在同一个「账户 + 产品」分组里，否则
     # `orphan_cash_like_breakdown` 会把它拆成新的一行。
@@ -133,6 +213,8 @@ def settle_reverse_repo(
         'source': 'manual',
         'quantity': 0,
         'price': 0,
+        # 点名这笔回款结的是哪一笔买入：下次拆 lot 时精确扣减，不靠日期 FIFO 猜
+        'link_group_id': lot_group_id(lot_id) if lot_id is not None else None,
     }
     principal = Transaction(txn_type='sell', amount=net_cents, notes=f'{SETTLE_NOTE}（本金）', **common)
     db.add(principal)
@@ -154,6 +236,7 @@ def settle_reverse_repo(
         'settled_amount': Money.cents_to_yuan(net_cents),
         'interest_amount': Money.cents_to_yuan(interest_cents),
         'transaction_ids': [txn.id for txn in created],
+        'lot_id': lot_id,
     }
 
 
@@ -178,7 +261,26 @@ def parse_settle_request(data: Dict[str, Any]) -> Dict[str, Any]:
         raise SettleError('利息必须是数字') from None
     if interest_cents < 0:
         raise SettleError('利息不能为负')
-    return {'symbol': symbol, 'settle_date': settle_date, 'interest_cents': interest_cents}
+    return {
+        'symbol': symbol,
+        'settle_date': settle_date,
+        'interest_cents': interest_cents,
+        'transaction_id': _parse_lot_id(data),
+    }
+
+
+def _parse_lot_id(data: Dict[str, Any]) -> int | None:
+    """可选的「第几笔」：买入流水 id。缺省 = None（只在单笔未回款时生效）。"""
+    raw = (data or {}).get('transaction_id')
+    if raw in (None, ''):
+        return None
+    try:
+        lot_id = int(raw)
+    except (TypeError, ValueError):
+        raise SettleError('回款笔次标识不合法') from None
+    if lot_id <= 0:
+        raise SettleError('回款笔次标识不合法')
+    return lot_id
 
 
 def settle_message(result: Dict[str, Any]) -> str:

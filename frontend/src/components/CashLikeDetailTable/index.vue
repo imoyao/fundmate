@@ -8,9 +8,13 @@
 
   收口成唯一实现：视觉基线走全站 `el-table`（`src/style/el-table.css`）+
   `@/constants/tableStyles` 的字号字重，列语义固定为
-  产品信息 / [归属账户] / 本金 / 累计收益 / 合计 / 笔数 / [操作]。
+  产品信息 / [归属账户] / 在途本金 / 累计收益 / 合计 / 笔数 / [操作]。
   方括号列按宿主开关：全面盘点跨账户、且每行可发起「到期回款」；账户详情页
   只在一个账户内展示，回款入口在区块标题行右侧（一个动作只有一个入口）。
+
+  「在途本金」这个列名是刻意的（用户问过「是指持有的本金还是投入的本金」）：
+  它绑定 `net_amount = 买入 − 已回款`，是**还没回到现金账户的钱**，不是投入成本；
+  表头带说明，页脚再给一次口径，避免被读成「我投了多少」。
 -->
 <template>
   <el-table
@@ -37,7 +41,15 @@
       min-width="130"
       show-overflow-tooltip
     />
-    <el-table-column label="本金" min-width="120" align="right">
+    <el-table-column min-width="120" align="right">
+      <template #header>
+        <el-tooltip
+          content="尚未回款的在途本金 = 买入 − 已回款，不含收益；不是投入成本"
+          placement="top"
+        >
+          <span class="cash-like-th">在途本金</span>
+        </el-tooltip>
+      </template>
       <template #default="{ row }">
         <MoneyDisplay
           :value="row.net_amount"
@@ -92,7 +104,8 @@
           <MoneyDisplay :value="total" :show-sign="false" />
         </span>
         <span class="cash-like-footer__hint">
-          按流水净额记账（不折算份额），金额已计入总资产，此处不重复加总
+          在途本金 = 买入 −
+          已回款（不含收益）；按流水净额记账，金额已计入总资产，此处不重复加总
         </span>
       </div>
     </template>
@@ -166,6 +179,12 @@ function canSettle(row: CashLikeDetailRow): boolean {
 
 .cash-like-footer__hint {
   color: var(--text-tertiary-ink);
+}
+
+/* 表头「在途本金」带 tooltip：加虚线提示可悬停，别让用户以为是普通文字 */
+.cash-like-th {
+  cursor: help;
+  border-bottom: 1px dashed var(--text-tertiary-ink);
 }
 
 .cash-like-noop {

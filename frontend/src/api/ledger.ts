@@ -786,6 +786,11 @@ export interface SettleReverseRepoPayload {
   settle_date: string;
   /** 利息（元，可选）。它是收益行，不是本金 */
   interest?: number;
+  /**
+   * 买入流水 id（= 明细行的 `lots[].id`）：多笔未回款时**必须**点名结哪一笔。
+   * 缺省只在「该标的恰好剩一笔未回款」时生效。
+   */
+  transaction_id?: number;
 }
 
 export interface SettleReverseRepoResult {
@@ -794,6 +799,8 @@ export interface SettleReverseRepoResult {
   /** 登记的利息（元） */
   interest_amount: number;
   transaction_ids: number[];
+  /** 本次结清的是哪一笔买入（缺省 = 旧接口未点名） */
+  lot_id?: number | null;
 }
 
 export function settleReverseRepo(

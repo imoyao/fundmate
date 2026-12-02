@@ -37,6 +37,7 @@ from app.domains.positions.models import Position
 from app.domains.summary.models import AssetSnapshot
 from app.domains.transactions.models import Transaction
 from app.services.allocation_breakdown import allocation_group_items, allocation_payload
+from app.services.cash_like_lots import build_lots, lots_payload
 
 # 成员切片的账户集合唯一出口（#1173）
 from app.services.family_member_service import ledger_ids_for_member
@@ -359,22 +360,15 @@ def _flow_date(trade_date, confirm_date) -> str | None:
     return moment.strftime('%Y-%m-%d') if moment else None
 
 
-def _yuan_flows(bucket: dict) -> list[dict]:
-    """分组内累计的逐笔本金流水：分 → 元，按日期升序（缺日期排最后）。"""
-    flows = sorted(bucket.get('flows') or [], key=lambda f: f['date'] or '9999-12-31')
-    for flow in flows:
-        flow['amount'] = round(Money.cents_to_yuan(flow.pop('amount_cents')), 2)
-    return flows
-
-
-def _append_flow(bucket: dict, txn_id: int, txn_type: str, delta: int, trade_date, confirm_date) -> None:
-    """把一笔本金流水挂到逆回购分组上，供回款弹窗显示「回购日期」。"""
+def _append_flow(bucket: dict, txn_id: int, delta: int, trade_date, confirm_date, link_group_id: str | None) -> None:
+    """把一笔本金流水挂到逆回购分组上，供「按笔」拆分与回款点名（见 `cash_like_lots`）。"""
     bucket.setdefault('flows', []).append(
         {
             'id': txn_id,
             'date': _flow_date(trade_date, confirm_date),
-            'type': txn_type,
             'amount_cents': delta,
+            # 回款行自带 `reverse_repo_lot:<买入 id>`：多笔结清时才能精确扣减目标 lot
+            'link_group_id': link_group_id,
         }
     )
 
@@ -439,8 +433,9 @@ def orphan_cash_like_breakdown(db: Session, family_id: int, ledger_id: int) -> t
     - `items` 逐产品明细，按合计绝对值降序；每项
       `{name, symbol, asset_type, asset_type_label, net_amount, income_amount,
       total_amount, txn_count}`（金额均元、已 round(2)）。
-      逆回购项另带 `flows`：逐笔本金流水 `{id, date, type, amount}`（元、带方向），
-      回款弹窗据此显示「回购日期」——结清是按标的整笔做的，用户得先能认出卖的是哪笔。
+      逆回购项另带 `lots`：按买入流水拆出的逐笔合约 `{id, date, amount,
+      outstanding_amount}`（元）。**同标的多笔买入不再并成一行**——逆回购逐合约
+      到期，回款必须点名单笔（`services/cash_like_lots.py`）。
     - `net_cents` / `income_cents` 该账户的**合计**（分），与
       `orphan_money_fund_totals_by_ledger` 的本金桶 / 收益桶**同源同值**。
 
@@ -455,17 +450,7 @@ def orphan_cash_like_breakdown(db: Session, family_id: int, ledger_id: int) -> t
     所以本函数**刻意**不复用另一条 SQL 的聚合结果去反推明细，而是同处定义。
     """
     rows = (
-        db.query(
-            Transaction.id,
-            Transaction.txn_type,
-            Transaction.amount,
-            Transaction.is_income,
-            Transaction.symbol,
-            Transaction.position_name,
-            Transaction.asset_type,
-            Transaction.trade_date,
-            Transaction.confirm_date,
-        )
+        db.query(Transaction)
         .filter(
             Transaction.family_id == family_id,
             Transaction.ledger_id == ledger_id,
@@ -479,8 +464,8 @@ def orphan_cash_like_breakdown(db: Session, family_id: int, ledger_id: int) -> t
     grouped: dict[tuple, dict] = {}
     net_cents = 0
     income_cents = 0
-    for txn_id, txn_type, amount, is_income, symbol, name, asset_type, trade_date, confirm_date in rows:
-        moved = orphan_flow_delta(txn_type, amount, is_income)
+    for txn in rows:
+        moved = orphan_flow_delta(txn.txn_type, txn.amount, txn.is_income)
         if moved is None:
             continue
         bucket_name, delta = moved
@@ -489,14 +474,14 @@ def orphan_cash_like_breakdown(db: Session, family_id: int, ledger_id: int) -> t
         else:
             net_cents += delta
 
-        key = (symbol or '', name or '', asset_type or '')
+        key = (txn.symbol or '', txn.position_name or '', txn.asset_type or '')
         bucket = grouped.setdefault(
             key,
             {
-                'name': name or '未命名',
-                'symbol': symbol,
-                'asset_type': asset_type,
-                'asset_type_label': TYPE_LABELS.get(asset_type, asset_type or _UNKNOWN_TYPE),
+                'name': txn.position_name or '未命名',
+                'symbol': txn.symbol,
+                'asset_type': txn.asset_type,
+                'asset_type_label': TYPE_LABELS.get(txn.asset_type, txn.asset_type or _UNKNOWN_TYPE),
                 'net_amount_cents': 0,
                 'income_amount_cents': 0,
                 'txn_count': 0,
@@ -506,14 +491,14 @@ def orphan_cash_like_breakdown(db: Session, family_id: int, ledger_id: int) -> t
             bucket['income_amount_cents'] += delta
         else:
             bucket['net_amount_cents'] += delta
-            if asset_type == _REVERSE_REPO_ASSET_TYPE:
-                _append_flow(bucket, txn_id, txn_type, delta, trade_date, confirm_date)
+            if txn.asset_type == _REVERSE_REPO_ASSET_TYPE:
+                _append_flow(bucket, txn.id, delta, txn.trade_date, txn.confirm_date, txn.link_group_id)
         bucket['txn_count'] += 1
 
     items = []
     for bucket in grouped.values():
         if 'flows' in bucket:
-            bucket['flows'] = _yuan_flows(bucket)
+            bucket['lots'] = lots_payload(build_lots(bucket.pop('flows')))
         net_yuan = Money.cents_to_yuan(bucket.pop('net_amount_cents'))
         income_yuan = Money.cents_to_yuan(bucket.pop('income_amount_cents'))
         bucket['net_amount'] = round(net_yuan, 2)
@@ -536,8 +521,8 @@ def orphan_cash_like_breakdown_all(db: Session, family_id: int) -> tuple[list[di
     返回 `(items, net_cents, income_cents)`；`items` 每项：
     `{ledger_id, ledger_name, name, symbol, asset_type, asset_type_label,
       net_amount, income_amount, total_amount, txn_count}`（金额为元、已 round(2)）。
-    逆回购项另带 `flows`（逐笔本金流水，字段同 `orphan_cash_like_breakdown`）：
-    回款弹窗要显示「回购日期」，而汇总行只有一个净额，看不出这笔钱是哪天借出去的。
+    逆回购项另带 `lots`（逐笔买入合约，字段同 `orphan_cash_like_breakdown`）：
+    回款要按**单笔**结清，而汇总行只有一个净额，看不出这笔钱是哪天借出去、还差多少。
 
     ⚠️ 口径红线（与 `orphan_money_fund_totals_by_ledger` 完全一致，改一处必改另一处）：
     `asset_type IN ('money_fund','reverse_repo')`、`position_id IS NULL`、未被归置、
@@ -548,18 +533,7 @@ def orphan_cash_like_breakdown_all(db: Session, family_id: int) -> tuple[list[di
     `orphan_money_fund_totals_by_ledger` 并入 `total_assets`（重复加 = 双计）。
     """
     rows = (
-        db.query(
-            Transaction.ledger_id,
-            Transaction.id,
-            Transaction.txn_type,
-            Transaction.amount,
-            Transaction.is_income,
-            Transaction.symbol,
-            Transaction.position_name,
-            Transaction.asset_type,
-            Transaction.trade_date,
-            Transaction.confirm_date,
-        )
+        db.query(Transaction)
         .filter(
             Transaction.family_id == family_id,
             Transaction.asset_type.in_(_ORPHAN_FLOW_ASSET_TYPES),
@@ -575,8 +549,8 @@ def orphan_cash_like_breakdown_all(db: Session, family_id: int) -> tuple[list[di
     grouped: dict[tuple, dict] = {}
     net_cents = 0
     income_cents = 0
-    for ledger_id, txn_id, txn_type, amount, is_income, symbol, name, asset_type, trade_date, confirm_date in rows:
-        moved = orphan_flow_delta(txn_type, amount, is_income)
+    for txn in rows:
+        moved = orphan_flow_delta(txn.txn_type, txn.amount, txn.is_income)
         if moved is None:
             continue
         bucket_name, delta = moved
@@ -586,16 +560,16 @@ def orphan_cash_like_breakdown_all(db: Session, family_id: int) -> tuple[list[di
         else:
             net_cents += delta
 
-        key = (ledger_id or 0, symbol or '', name or '', asset_type or '')
+        key = (txn.ledger_id or 0, txn.symbol or '', txn.position_name or '', txn.asset_type or '')
         bucket = grouped.setdefault(
             key,
             {
-                'ledger_id': ledger_id,
-                'ledger_name': ledger_names.get(ledger_id) or '未归属账户',
-                'name': name or '未命名',
-                'symbol': symbol,
-                'asset_type': asset_type,
-                'asset_type_label': TYPE_LABELS.get(asset_type, asset_type or _UNKNOWN_TYPE),
+                'ledger_id': txn.ledger_id,
+                'ledger_name': ledger_names.get(txn.ledger_id) or '未归属账户',
+                'name': txn.position_name or '未命名',
+                'symbol': txn.symbol,
+                'asset_type': txn.asset_type,
+                'asset_type_label': TYPE_LABELS.get(txn.asset_type, txn.asset_type or _UNKNOWN_TYPE),
                 'net_amount_cents': 0,
                 'income_amount_cents': 0,
                 'txn_count': 0,
@@ -605,14 +579,14 @@ def orphan_cash_like_breakdown_all(db: Session, family_id: int) -> tuple[list[di
             bucket['income_amount_cents'] += delta
         else:
             bucket['net_amount_cents'] += delta
-            if asset_type == _REVERSE_REPO_ASSET_TYPE:
-                _append_flow(bucket, txn_id, txn_type, delta, trade_date, confirm_date)
+            if txn.asset_type == _REVERSE_REPO_ASSET_TYPE:
+                _append_flow(bucket, txn.id, delta, txn.trade_date, txn.confirm_date, txn.link_group_id)
         bucket['txn_count'] += 1
 
     items = []
     for bucket in grouped.values():
         if 'flows' in bucket:
-            bucket['flows'] = _yuan_flows(bucket)
+            bucket['lots'] = lots_payload(build_lots(bucket.pop('flows')))
         net_yuan = Money.cents_to_yuan(bucket.pop('net_amount_cents'))
         income_yuan = Money.cents_to_yuan(bucket.pop('income_amount_cents'))
         bucket['net_amount'] = round(net_yuan, 2)
