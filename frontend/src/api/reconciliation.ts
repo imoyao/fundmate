@@ -996,11 +996,12 @@ export function undoMislinkedRefFix(
 // 这些流水既没有标的代码归属、也没挂到任何持仓上：不进任何持仓视图，全库扫描
 // 之外一处都看不见。修法按组判定（`unownedOutcome`，其余端点仍不适用）：
 // - 补全标的（enrich）；
+// - 同账本唯一候选 → 核对并挂回 + 受闸门重算（/unowned/preview|reattach）；
 // - 按流水重建持仓（rebuild）——仅当字段齐、净额 > 0 且同账本无同标的持仓；
 // - 显式删除（净额 ≤ 0 或同账本有多条同标的持仓时只剩这一条）。
-// reattach / mislink 对这类行仍一律 400（position_id 为空，没有指针可修、没有持仓可挂）。
-// 组形状与悬空组兼容，额外只有 unowned 标记；fixable 恒 false、live_position 为 null、
-// candidates / dangling_position_ids 均为空 —— 前端照抄，不二次推导。
+// reattach / mislink 的通用端点仍一律 400（position_id 为空）；唯一候选走专用端点。
+// 组形状与悬空组兼容，额外只有 unowned 标记；fixable 恒 false、live_position 为 null，
+// candidates 仅在唯一候选时给出 —— 前端照抄，不二次推导归属。
 
 /** 无归属分组（GET /api/reconciliation/dangling-refs/unowned/ 的 groups 元素） */
 export interface UnownedRefGroup extends DanglingRefGroup {
@@ -1024,6 +1025,34 @@ export interface UnownedRefList {
 export function listUnownedRefs(): Promise<ApiResponse<UnownedRefList>> {
   return http.get<ApiResponse<UnownedRefList>, unknown>(
     "/api/reconciliation/dangling-refs/unowned/"
+  );
+}
+
+/** 无归属组核对预览（只读）：形状与域 F 的 preview 一致，目标由后端现算并校验 */
+export function previewUnownedReattach(params: {
+  transaction_ids: number[];
+  target_position_id: number;
+}): Promise<ApiResponse<DanglingRefPreview>> {
+  return http.get<
+    ApiResponse<DanglingRefPreview>,
+    { transaction_ids: string; target_position_id: number }
+  >("/api/reconciliation/dangling-refs/unowned/preview/", {
+    params: {
+      transaction_ids: params.transaction_ids.join(","),
+      target_position_id: params.target_position_id
+    }
+  });
+}
+
+/** 核对后挂回唯一候选持仓：同一事务清 orphan 标记、按流水重算并写审计 */
+export function reattachUnowned(payload: {
+  transaction_ids: number[];
+  target_position_id: number;
+  reason?: string;
+}): Promise<ApiResponse<DanglingRefReattachResult>> {
+  return http.post<ApiResponse<DanglingRefReattachResult>, unknown>(
+    "/api/reconciliation/dangling-refs/unowned/reattach/",
+    { data: payload }
   );
 }
 

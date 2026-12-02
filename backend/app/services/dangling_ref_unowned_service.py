@@ -90,8 +90,8 @@ def _build_group(
     """组装单个无归属分组；形状与域 F 的 ``DanglingRefGroup`` 结构兼容（前端同一张卡复用）。
 
     ``fixable`` 恒 ``False``、``dangling_position_ids`` 恒空（本类按定义
-    ``position_id`` 全空）、``live_position`` / ``candidates`` 恒空——这三处不是
-    忘了填，而是本类语义：没有持仓可挂、没有回补动作。
+    ``position_id`` 全空）、``live_position`` 恒空；``candidates`` 仅在唯一候选时
+    透出，供「核对并挂回」定位目标，写入仍由服务层现算并校验。
     """
     cands, _live = position_candidates(ledger_positions, symbol, txns[0].asset_type)
     identity = identity_count(txns, name_index)
@@ -108,7 +108,7 @@ def _build_group(
         'dangling_position_ids': [],
         'net_units': _shares(_net_min_units(txns)),
         'live_position': None,
-        'candidates': [],
+        'candidates': cands if len(cands) == 1 else [],
         'batch_id': first_batch_id,
         'batch_label': batch_label,
         'flags': _unowned_flags(symbol, cands),

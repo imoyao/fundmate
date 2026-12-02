@@ -56,14 +56,14 @@ describe("unownedOutcome：四种出口各就各位", () => {
     expect(noDate.reason).toContain("1 条缺交易日期");
   });
 
-  it("字段齐 + 同账本唯一候选 → 等夜间回填（不给点不动的按钮）", () => {
+  it("字段齐 + 同账本唯一候选 → 等回填组也给出核对并挂回入口", () => {
     const d = unownedOutcome({
       needs: completeNeeds(),
       netUnits: 500,
       flags: ["auto_attach_after_enrich"]
     });
     expect(d.outcome).toBe("wait");
-    expect(d.actionLabel).toBeNull();
+    expect(d.actionLabel).toBe("核对并挂回");
     expect(d.reason).toContain("夜间回填");
   });
 
@@ -152,7 +152,7 @@ describe("每个阶段 × 字段状态都有出口", () => {
           expect(OUTCOMES, at).toContain(d.outcome);
           expect(d.reason.trim(), `${at} 没有原因`).not.toBe("");
           // 有动作 ⇒ 有按钮文字；没动作 ⇒ 按钮为空但原因已在上一行断过
-          if (d.outcome === "fill" || d.outcome === "rebuild") {
+          if (["fill", "rebuild", "wait"].includes(d.outcome)) {
             expect(d.actionLabel, at).toBeTruthy();
           } else {
             expect(d.actionLabel, at).toBeNull();
@@ -168,7 +168,7 @@ describe("每个阶段 × 字段状态都有出口", () => {
     );
   });
 
-  it("只有 fill / rebuild 会给出主动作（其余靠删除，不假装有别的路）", () => {
+  it("只有 fill / rebuild / wait 给出主动作（其余靠删除，不假装有别的路）", () => {
     const labels = new Set<string | null>();
     for (const txns of Object.values(fieldStates)) {
       for (const flags of Object.values(flagStates)) {
@@ -185,6 +185,7 @@ describe("每个阶段 × 字段状态都有出口", () => {
     }
     expect([...labels].filter(Boolean).sort()).toEqual([
       "按流水重建持仓",
+      "核对并挂回",
       "补全信息"
     ]);
   });
@@ -264,14 +265,14 @@ describe("unownedStageCopy：阶段文案与单组出口不打架", () => {
     flags: ["auto_attach_after_enrich"]
   };
 
-  it("全是等回填的组：不说补字段/重建/删除，也不给「接下来」指令", () => {
+  it("全是等回填的组：不说补字段/重建/删除，给核对挂回入口", () => {
     const copy = unownedStageCopy([waitGroup]);
-    expect(copy.summary).toContain("夜间回填");
+    expect(copy.summary).toContain("核对后挂回");
     for (const forbidden of ["补上标的", "重建", "删除", "逐组处理"]) {
       expect(copy.summary).not.toContain(forbidden);
     }
-    expect(copy.stateReason).toContain("夜间回填");
-    expect(copy.actionLabel).toBe("");
+    expect(copy.stateReason).toContain("唯一持仓");
+    expect(copy.actionLabel).toBe("核对并挂回");
   });
 
   it("混合组：列出本阶段真正存在的出口，保留逐组处理导航", () => {

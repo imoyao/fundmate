@@ -26,9 +26,10 @@ import type { DiscrepancyItem } from "@/api/reconciliation";
 /** 差异类型 → 唯一可用动作 */
 export type DiscAction = "supplement" | "anchor" | "recompute" | "set";
 
-/** 判据需要的字段（`expected_value` 只在 `quantity` 上用得到） */
+/** 判据需要的字段（`expected_value` / `actual_value` 在 `quantity` / `no_anchor` 上用） */
 type DiscActionRow = Pick<DiscrepancyItem, "discrepancy_type"> & {
   expected_value?: number | null;
+  actual_value?: number | null;
 };
 
 /**
@@ -51,6 +52,19 @@ export function discActionOf(row: DiscActionRow): DiscAction {
       : "set";
   }
   return "supplement";
+}
+
+/**
+ * `no_anchor` 的次选动作判据：流水显示「仍在持有」且账上份额远大于流水净额时，
+ * 「以此为准」会把错误的份额固化成基准（118001 实测：账上 2436 份、流水只剩 0.27 份）。
+ * 主判据不因此改——缺基准的真实场景里「以此为准」仍是对的；这里只在量级明显
+ * 失衡时多给一条用户自选的「按流水重算份额」出路，写不写仍由用户决定。
+ */
+export function hasUnanchoredRecomputeChoice(row: DiscActionRow): boolean {
+  if (row.discrepancy_type !== "no_anchor") return false;
+  const expected = row.expected_value ?? 0;
+  const actual = row.actual_value ?? 0;
+  return expected > 0 && Math.abs(actual - expected) > expected;
 }
 
 /**
