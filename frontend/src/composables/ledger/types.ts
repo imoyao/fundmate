@@ -16,6 +16,8 @@
  * `from "@/composables/useLedgerDetail"`。
  */
 
+import type { CashLikeFlow } from "@/api/summary";
+
 /** 账户概览（GET /api/ledgers/{id}/summary/） */
 export interface LedgerSummaryData {
   ledger_id?: number;
@@ -89,6 +91,8 @@ export interface CashLikeBreakdownRow {
   /** 本金 + 收益，本行合计 */
   total_amount: number;
   txn_count: number;
+  /** 逐笔本金流水（仅逆回购）：回款弹窗据此显示「回购日期」 */
+  flows?: CashLikeFlow[];
 }
 
 /** 持仓行（GET /api/ledgers/{id}/positions/ 分页 items） */

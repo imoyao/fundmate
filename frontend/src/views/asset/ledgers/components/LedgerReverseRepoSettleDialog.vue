@@ -9,6 +9,8 @@
   口径与盘点页保持一字不差（D114）：整笔结清（金额恒等于在途本金，不可拆分）、
   利息单独成行、重复提交由后端「没有在途本金」拒绝。产品由调用方按
   `asset_type === 'reverse_repo' && net_amount > 0 && symbol` 先筛过，这里不再猜。
+  弹窗另列该标的的逐笔本金流水（回购日期）：结清按标的一次性做，不先认出卖的是哪笔，
+  用户只能对着一个净额点确认。
 -->
 <template>
   <el-dialog
@@ -36,6 +38,24 @@
         <span v-else>
           {{ selectedRow?.name }}（{{ selectedRow?.symbol }}）
         </span>
+      </el-form-item>
+      <el-form-item label="交易信息">
+        <div v-if="selectedRow?.flows?.length" class="settle-flows">
+          <div
+            v-for="flow in selectedRow.flows"
+            :key="flow.id"
+            class="settle-flow"
+          >
+            <span class="settle-flow__date">{{ flow.date || "日期缺失" }}</span>
+            <span class="settle-flow__type">{{
+              flow.type === "buy" ? "买入" : "卖出"
+            }}</span>
+            <span class="settle-flow__amount">{{
+              formatAmount(Math.abs(flow.amount))
+            }}</span>
+          </div>
+        </div>
+        <span v-else class="settle-hint">无逐笔流水，日期不可追溯</span>
       </el-form-item>
       <el-form-item label="结清本金">
         <span>{{ formatAmount(selectedRow?.net_amount ?? 0) }}</span>
@@ -166,6 +186,36 @@ async function submit() {
 </script>
 
 <style scoped lang="scss">
+.settle-flows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+
+.settle-flow {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: var(--text-body);
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+
+.settle-flow__date {
+  color: var(--text-primary);
+}
+
+.settle-flow__type {
+  color: var(--text-tertiary-ink);
+}
+
+.settle-flow__amount {
+  margin-left: auto;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
 .settle-hint {
   margin: 2px 0 0;
   font-size: var(--text-label);

@@ -1030,6 +1030,22 @@ export function getTodayPnl(params?: TodayPnlQuery) {
 }
 
 /**
+ * 账外类现金的一笔本金流水（后端 `flows`，仅逆回购下发）。
+ *
+ * 回款弹窗要显示「回购日期」：结清按标的整笔做，用户得先能认出结的是哪笔。
+ * `date` 取交易日、缺失时用确认日兜底，两者都无则是 null（展示「日期缺失」，不猜）。
+ */
+export type CashLikeFlow = {
+  id: number;
+  /** 回购日期（`YYYY-MM-DD`），缺失为 null */
+  date: string | null;
+  /** 流水方向（buy / sell；逆回购买入即出借） */
+  type: string;
+  /** 金额（元，带方向：买入为正、卖出为负） */
+  amount: number;
+};
+
+/**
  * 账外类现金逐产品明细（持仓页「类现金」分组）。
  *
  * 货基 / 逆回购按**流水净额**记账（`position_id IS NULL`，不建持仓行），
@@ -1051,6 +1067,8 @@ export type CashLikeItem = {
   /** 本金 + 收益（元） */
   total_amount: number;
   txn_count: number;
+  /** 逐笔本金流水（仅逆回购），回款弹窗据此显示回购日期 */
+  flows?: CashLikeFlow[];
 };
 
 export type CashLikeBreakdown = {
