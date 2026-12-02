@@ -449,9 +449,7 @@ def test_recompute_failure_does_not_rollback_attach(db, monkeypatch):
     def _boom(db, position_id):
         raise RuntimeError('boom')
 
-    monkeypatch.setattr(
-        'app.services.sync.jobs.orphan_backfill_job.recompute_if_safe', _boom
-    )
+    monkeypatch.setattr('app.services.sync.jobs.orphan_backfill_job.recompute_if_safe', _boom)
     pos = _position(db, '159915', quantity=10000000)
     _flow(db, pos.id, '159915', txn_type='buy', quantity=10000000)
     txn = _orphan(db, '159915', txn_type='sell', quantity=4000000)

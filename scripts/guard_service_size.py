@@ -137,6 +137,8 @@ NEW_FILE_LIMITS = {
 # sync/jobs/orphan_backfill_job 302→304 / max_func 64→66、transaction_service 492→501
 # （列表行字段 + 详情按需查持仓名）。max_cc 全部未变。归置/撤销的全部新逻辑下沉到
 # 新文件 orphan_coverage_service.py（245/47/9，走 NEW_FILE_LIMITS），未放大存量函数职责。
+# 2026-12-02（#3394）：夜间回填重算改走 position_recompute_entry.recompute_if_safe，
+# 主函数瘦身，max_func 66→64 按 --report 实测收紧。
 #
 # 2026-11-14 补录后差异重算（#3106）按 `--report` **收紧**一项，理由留痕：
 # `reconciliation_service.py` 453→442（max_func 121 / max_cc 15 未变；变基到
@@ -779,7 +781,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/sync/jobs/manager_tenure_job.py": {'lines': 238, 'max_func': 111, 'max_cc': 14},
     "backend/app/services/sync/jobs/market_asset_daily_job.py": {'lines': 80, 'max_func': 10, 'max_cc': 7},
     "backend/app/services/sync/jobs/nav_backfill_job.py": {'lines': 227, 'max_func': 53, 'max_cc': 15},
-    "backend/app/services/sync/jobs/orphan_backfill_job.py": {'lines': 304, 'max_func': 66, 'max_cc': 11},
+    "backend/app/services/sync/jobs/orphan_backfill_job.py": {'lines': 304, 'max_func': 64, 'max_cc': 11},
     "backend/app/services/sync/jobs/position_price_job.py": {'lines': 414, 'max_func': 152, 'max_cc': 39},
     "backend/app/services/sync/jobs/price_history_job.py": {'lines': 563, 'max_func': 125, 'max_cc': 21},
     "backend/app/services/sync/jobs/security_industry_map_job.py": {'lines': 237, 'max_func': 40, 'max_cc': 11},
