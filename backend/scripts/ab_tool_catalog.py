@@ -55,7 +55,7 @@ import requests  # noqa: E402
 
 from app.services.ai_recognizer import agent_loop, llm, plan_executor, tool_budget, usage_stats  # noqa: E402
 from app.services.ai_recognizer import tools as tools_mod  # noqa: E402
-from tests.services.ai_recognizer.test_tool_budget import GOLDEN  # noqa: E402
+from tests.services.ai_recognizer.test_tool_budget import CONTEXT, GOLDEN  # noqa: E402
 
 #: 各家的端点 / 凭证 / 缺省模型。适配器层的雏形：差异全部收在这张表里。
 PROVIDERS = {
@@ -142,7 +142,7 @@ def run_format(fmt, system, provider, api_key, model, limit, timeout, quiet):
     rows = []
     for idx, (question, required) in enumerate(GOLDEN[:limit], 1):
         try:
-            got = ask(provider, api_key, model, system, question, timeout)
+            got = ask(provider, api_key, model, system, CONTEXT.get(question, '') + question, timeout)
         except Exception as exc:  # 设施故障：整批中止，不产出「缩水分母」的通过率
             raise SystemExit(f'[{fmt}] 第 {idx} 条「{question}」失败，整批中止：{exc}')
 

@@ -30,7 +30,10 @@ GOLDEN = (
     ('005827 近三年业绩如何', 'get_fund_performance'),
     ('这只基金重仓了什么', 'get_fund_holdings'),
     ('它的风格漂移了吗', 'get_fund_style'),
-    ('我的账户总盈亏', 'list_position_pnl'),
+    # 语义核验后修正（2026-12-02）：提问无任何「逐持仓」线索，而 list_position_pnl
+    # 的描述明确写着「逐持仓（而非组合汇总）」；get_assets_overview 声明返回
+    # 「已实现与未实现盈亏」——「总盈亏」的汇总数字归它，不是用例放水。
+    ('我的账户总盈亏', 'get_assets_overview'),
     ('市场拥挤吗', 'get_market_temperature'),
     ('110011 的持仓和风格', 'get_fund_holdings'),
     ('我买卖基金的频率正常吗', 'get_trading_behavior'),
@@ -41,6 +44,14 @@ GOLDEN = (
     ('制造业 PMI 是多少', 'query_macro_indicator'),
     ('现在 LPR 多少', 'query_macro_indicator'),
 )
+
+#: 指代型问句的单轮评测背景。A/B harness 每轮独立、没有会话历史，
+# 「这只基金 / 它」在真实会话里由上文消解——不给背景时模型反问基金代码
+# 是**正确行为**，不能按选错工具计。harness 把背景拼在问句前重放。
+CONTEXT = {
+    '这只基金重仓了什么': '（对话背景：用户上一轮刚查了 110011 的净值，正在看这只基金）',
+    '它的风格漂移了吗': '（对话背景：用户上一轮刚查了 110011 的净值，正在看这只基金）',
+}
 
 
 def _registered_names() -> set:
@@ -210,5 +221,10 @@ def test_ab_script_reuses_golden_set():
     script = pathlib.Path(__file__).resolve().parents[3] / 'scripts' / 'ab_tool_catalog.py'
     source = script.read_text(encoding='utf-8')
 
-    assert 'from tests.services.ai_recognizer.test_tool_budget import GOLDEN' in source, 'A/B 脚本改成了自带问句集'
+    # 按「导入行含 GOLDEN」判，不按整串字面量——isort 会把同模块的 CONTEXT 并进同一行
+    import_line = next(
+        line for line in source.splitlines() if 'tests.services.ai_recognizer.test_tool_budget import' in line
+    )
+    assert 'GOLDEN' in import_line, 'A/B 脚本改成了自带问句集'
+    assert 'CONTEXT' in import_line, 'A/B 脚本没有导入单源的指代背景表'
     assert 'GOLDEN = ' not in source, 'A/B 脚本里出现了本地的 GOLDEN 定义'
