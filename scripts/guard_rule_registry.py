@@ -870,6 +870,23 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
             '编码经 reconSymbolCode / specialSymbolLabel 的次要事实展示属合法放行'
         ),
     },
+    'scripts/guard_nested_dialog_teleport.py': {
+        'rule': '抽屉内渲染的 <el-dialog> 必须 append-to-body：留在 .recon-detail__body 里会被'
+        ' .recon-detail--dimmed（opacity .3）连遮罩一起压成半透明（2026-12-02 用户截图）',
+        'runner': 'ci',
+        'tests': 'scripts/tests/guard_nested_dialog_teleport.test.js',
+        # 判据不是「本目录所有 <el-dialog>」，而是**抽屉闭包内**的：ReconBatchDialog /
+        # SupplementDialog / DanglingRefFixDialog 挂在 index.vue（页面层），不在抽屉身体里，
+        # 判红它们等于逼人加一个与缺陷无关的属性（第一版就是这么误报的）。
+        # 已知不覆盖：运行时 <component :is> / v-bind 展开的属性、跨目录中间层、
+        # 全局注册组件引起来的层级；el-drawer / el-popover 等其它浮层不在此判据内。
+        'covered': (
+            '只判 reconcile-workbench 里「从 ReconQueueDetail 按模板渲染可达」的 .vue'
+            '（两跳以上也跟）；页面层弹窗计数打印但不判。已知不覆盖：运行时组件解析'
+            '（<component :is>）、v-bind="attrs" 展开的属性、跨目录中间层与全局注册组件；'
+            '抽屉闭包内零弹窗时退 2（结论不可信），不退化成「零命中 = 通过」'
+        ),
+    },
 }
 
 
