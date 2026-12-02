@@ -132,10 +132,16 @@ def test_create缺trade_date时不得用confirm_date冒充(db):
     assert txn.confirm_date == cd
 
 
-def test_create两个日期都没有时trade_date保持空(db):
-    """两个都没有 ⇒ trade_date 留空；有效日仍由读取侧 COALESCE 决定。"""
+def test_create两个日期都没有时兜底今天(db):
+    """两个都没有 ⇒ 今天（东八区业务日）。
+
+    不能留 NULL：``COALESCE(NULL, NULL)`` 兜不住，这类行会被日期窗口统计与范围筛选
+    静默漏掉（#3396 CI 实测：手工建仓不带日期 ⇒ ``get_trading_behavior`` 计 0 笔）。
+    「无日期行不再新增」仍是硬约束。
+    """
     txn = _create_via_service(db, status='success')
-    assert txn.trade_date is None
+    assert txn.trade_date is not None
+    assert getattr(txn.trade_date, 'date', lambda: txn.trade_date)() == today_shanghai()
 
 
 def test_create显式trade_date不被覆盖(db):
@@ -154,7 +160,7 @@ def test_汇点不拦合法NULL(db):
     见 test_ledger_ref_guard.py。本例钉住「NULL 仍可写」，两者不冲突。
     """
     txn = _create_via_service(db, status='success', ledger_id=None)
-    assert txn.trade_date is None  # 汇点不硬拦 NULL，也不伪造交易日期
+    assert txn.trade_date is not None  # 汇点不硬拦 NULL，但也不留真·空日期
     db.rollback()
 
 
@@ -163,8 +169,8 @@ def test_resolve_trade_date空字符串视同缺失():
     cd = date(2026, 5, 5)
     assert resolve_trade_date('', cd) is None
     assert resolve_trade_date(None, cd) is None
-    assert resolve_trade_date('', '') is None
-    assert resolve_trade_date(None, None) is None
+    assert resolve_trade_date('', '') == today_shanghai()
+    assert resolve_trade_date(None, None) == today_shanghai()
 
 
 # ── 排序：与展示同一把键；移动加权必须按有效日升序喂入 ───────────────────────────

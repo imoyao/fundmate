@@ -33,9 +33,13 @@ id 顺序与时间顺序立刻脱钩；等哪天推导里出现「先卖后买�
 
 ``trade_date`` 列保持可空（存量 1,491 笔不改一个字节——把 ``confirm_date`` 回填成
 ``trade_date`` 会伪造一个差 1~2 天的交易日，那是**新增错误记录**）。写入侧不再拿确认日
-伪造交易日：缺 ``trade_date`` 就保留 NULL（对账表格里叫「交易日期」的那一列必须真的是
-交易日，而不是确认日换了个列名）；读取侧由本模块的表达式兜住无交易日的历史流水。
-这条口径对存量与新写入一视同仁，才不需要动存量数据。
+伪造交易日：**有确认日、缺交易日**时保留 NULL（对账表格里叫「交易日期」的那一列必须
+真的是交易日，而不是确认日换了个列名）；读取侧由本模块的 ``COALESCE`` 兜住这类
+「只有确认日」的历史流水。这条口径对存量与新写入一视同仁，才不需要动存量数据。
+
+但**两侧都缺**时仍落今天（东八区业务日），不能留 NULL：``COALESCE(NULL, NULL)`` 还是
+NULL，这类行会被所有日期窗口统计与范围筛选静默漏掉（#3396 CI 实测：手工建仓不带日期
+⇒ ``get_trading_behavior`` 统计到 0 笔）。「无日期行不再新增」仍是硬约束。
 """
 
 from datetime import date, datetime, timedelta
@@ -44,6 +48,7 @@ from typing import Optional
 from sqlalchemy import String, cast, func
 from sqlalchemy.orm import Query
 
+from app.core.time_utils import today_shanghai
 from app.domains.transactions.models import Transaction
 
 
@@ -129,19 +134,26 @@ def filter_by_effective_range(query: Query, start=None, end=None) -> Query:
 
 
 def resolve_trade_date(trade_date, confirm_date=None):
-    """只做归一化，不把 ``confirm_date`` 伪装成交易日。
+    """归一化交易日：**绝不拿 ``confirm_date`` 冒充 T 日**，但也不留真·空日期。
 
     交易日（T 日）和确认日（基金 T+1/ T+2）是两个不同事实；对账表格的「交易日期」列
     必须显示真正的 T 日。以前这里缺交易日就拿确认日顶上，库里从此分不出「同一天成交」
     与「T+1 确认」，用户拿交割单逐笔核对时看到的日期永远是确认日。
 
-    现在：调用方给了 ``trade_date`` ⇒ 原样保留；没给 ⇒ 返回 ``None``，由读取侧的
-    :func:`effective_day_expr` 与前端 ``trade_date || confirm_date`` 兜住展示和排序。
+    三级口径：
+
+    1. 给了 ``trade_date`` ⇒ 原样保留；
+    2. 只给 ``confirm_date`` ⇒ 返回 ``None``。此时**已知** T ≠ 确认日，写确认日就是
+       把差 1~2 天的偏差固化成错误记录；读取侧 ``COALESCE`` 会兜住这类「只有确认日」行；
+    3. 两个都没有 ⇒ 今天（东八区业务日）。这是手工建仓 / API 的默认假设：当场记账，
+       交易日即当天。**不能返回 ``None``**——``COALESCE(NULL, NULL)`` 仍为 NULL，
+       这类行会被所有日期窗口统计与范围筛选静默漏掉（#3396 CI 实测）。
     """
-    del confirm_date  # 仅保留兼容签名，避免调用方把确认日当交易日传进来
-    if trade_date is None or trade_date == '':
+    if trade_date is not None and trade_date != '':
+        return trade_date
+    if confirm_date is not None and confirm_date != '':
         return None
-    return trade_date
+    return today_shanghai()
 
 
 def patch_txn_dates(txn, data: dict) -> bool:
