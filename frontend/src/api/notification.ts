@@ -28,7 +28,7 @@ export interface NotificationItem {
   title: string;
   /** 消息正文（后端限长 500，可为空） */
   body: string | null;
-  /** 产生来源：allocation_deviation（配比偏离）/ trend_signal（趋势）等 */
+  /** 产生来源：allocation_deviation（配比偏离）/ strategy_signal（策略状态跃迁）等 */
   source_type: string;
   /** 来源业务键（多为标的代码），可为空 */
   source_key: string | null;

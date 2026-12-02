@@ -78,9 +78,15 @@
         :diagnosis="diagnosis"
         :behavior="behavior"
         :strategies="strategies"
+        :visible-items="visibleItems"
+        :selected-codes="selectedStrategyCodes"
+        :status="statusFilter"
         :loading="diagnosisLoading"
         :error="diagnosisError"
         @retry="loadDiagnosis"
+        @strategy-change="onStrategyChange"
+        @status-change="onStatusChange"
+        @reset-filters="resetFilters"
       />
     </div>
   </div>
@@ -132,7 +138,13 @@ const {
   strategies,
   diagnosisLoading,
   diagnosisError,
-  loadDiagnosis
+  selectedStrategyCodes,
+  statusFilter,
+  visibleItems,
+  loadDiagnosis,
+  onStrategyChange,
+  onStatusChange,
+  resetFilters
 } = useStrategyDiagnosis();
 
 const currentPortfolioName = computed(
