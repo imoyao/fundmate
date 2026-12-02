@@ -9,8 +9,9 @@
 """
 
 import json
+import pathlib
 
-from app.services.ai_recognizer import agent_loop, tool_budget
+from app.services.ai_recognizer import agent_loop, catalog_render, tool_budget, tool_domains
 from app.services.ai_recognizer import tools as tools_mod
 
 #: 代表性问句 → 该问句**必须**能看见的工具。线索改了也要全绿，否则就是漏能力。
@@ -166,7 +167,7 @@ def test_compact_rendering_keeps_every_tool_and_required_marker():
 
 def test_injected_params_are_not_repeated_per_tool():
     """「服务端自动注入」由表头统一声明，逐工具不再重复整句。"""
-    assert tool_budget._INJECT_TAG in tool_budget._FULL_CATALOG
+    assert catalog_render.INJECT_TAG in tool_budget._FULL_CATALOG
     assert tool_budget._FULL_CATALOG.count('服务端自动注入') == 0
 
 
@@ -176,7 +177,7 @@ def test_capability_panorama_covers_every_domain():
     这是「不丢能力」的硬约束：预筛把某域工具藏起来时，模型仍能从全景里知道
     该能力存在，从而说「我可以查 X」而不是「当前不支持」。
     """
-    for domain, label in tool_budget._DOMAIN_LABELS.items():
+    for domain, label in tool_domains.DOMAIN_LABELS.items():
         assert label in tool_budget.CAPABILITY_PANORAMA, f'能力全景缺「{label}」（{domain} 域）'
 
 
@@ -198,3 +199,16 @@ def test_capability_panorama_sits_in_the_stable_prefix():
         common += 1
     end_of_panorama = fund.index(tool_budget.CAPABILITY_PANORAMA) + len(tool_budget.CAPABILITY_PANORAMA)
     assert common >= end_of_panorama, f'公共前缀 {common} 未覆盖能力全景终点 {end_of_panorama}'
+
+
+def test_ab_script_reuses_golden_set():
+    """A/B 脚本必须**导入**本文件的 GOLDEN，不得另抄一份。
+
+    两套问句必然在某人改线索后漂移：脚本继续报「零退化」，回归网却早已换了问句。
+    这条用例只在源码层面钉一个 import，成本为零，防的是最隐蔽的一类自证。
+    """
+    script = pathlib.Path(__file__).resolve().parents[3] / 'scripts' / 'ab_tool_catalog.py'
+    source = script.read_text(encoding='utf-8')
+
+    assert 'from tests.services.ai_recognizer.test_tool_budget import GOLDEN' in source, 'A/B 脚本改成了自带问句集'
+    assert 'GOLDEN = ' not in source, 'A/B 脚本里出现了本地的 GOLDEN 定义'

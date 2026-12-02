@@ -13,6 +13,7 @@
 from app.domains.agent.models import AgentSession
 from app.services.ai_recognizer import agent_loop
 from app.services.ai_recognizer import llm as llm_mod
+from app.services.ai_recognizer import usage_stats
 
 DECISION_JSON = '{"action":"execute_tool","tool_name":"get_market_temperature","tool_params":{}}'
 
@@ -39,7 +40,7 @@ def _capture_payload(monkeypatch):
 
     monkeypatch.setattr(llm_mod.requests, 'post', fake_post)
     monkeypatch.setattr(llm_mod, 'ARK_API_KEY', 'test-key')
-    monkeypatch.setattr(llm_mod, '_record_tokens', lambda tokens: None)
+    monkeypatch.setattr(usage_stats, "_record_tokens", lambda tokens: None)
     return captured
 
 
