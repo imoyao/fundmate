@@ -140,14 +140,14 @@ async function clearAll() {
 
 .agent-memory__intro {
   margin: 0 0 16px;
-  font-size: 13px;
+  font-size: var(--text-label);
   line-height: 1.6;
   color: var(--el-text-color-secondary);
 }
 
 .agent-memory__hint {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.6;
   color: var(--el-text-color-secondary);
 }
@@ -158,13 +158,13 @@ async function clearAll() {
 
 .agent-memory__empty-title {
   margin: 0 0 6px;
-  font-size: 14px;
+  font-size: var(--text-small);
   color: var(--el-text-color-primary);
 }
 
 .agent-memory__list {
-  margin: 0;
   padding: 0;
+  margin: 0;
   list-style: none;
 }
 
@@ -180,14 +180,14 @@ async function clearAll() {
 }
 
 .agent-memory__label {
-  font-size: 13px;
+  font-size: var(--text-label);
   font-weight: 500;
   color: var(--el-text-color-primary);
 }
 
 .agent-memory__value {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: var(--text-label);
   line-height: 1.6;
   color: var(--el-text-color-regular);
   word-break: break-word;
@@ -195,7 +195,7 @@ async function clearAll() {
 
 .agent-memory__meta {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--el-text-color-secondary);
 }
 
