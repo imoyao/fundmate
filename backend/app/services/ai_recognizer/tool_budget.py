@@ -21,10 +21,10 @@
 ``tool_domains``（分域表与线索）、``catalog_render``（签名式渲染 / 表头契约 / 能力全景）、
 ``usage_stats``（上游 usage 归一化）——各自的变化原因不同，混在一个文件里改一处要读全文。
 
-拼装顺序 = 角色 + L1 铁律 + 能力全景 + 预筛后的清单 + Plan 指令，**这个顺序是契约**：
+拼装顺序 = 角色 + L1 铁律 + 续接判据 + 能力全景 + 预筛后的清单 + Plan 指令，**这个顺序是契约**：
 铁律必须在清单之前（清单里的工具描述会淹没铁律，``test_l1_prompt`` 钉着），
 能力全景也必须在清单之前且不随预筛变化——它承担「模型知道自己有什么」的兜底，
-是稳定前缀的一部分。
+是稳定前缀的一部分；续接判据（``continuity.RULES``）紧随铁律，先立真话边界再立对话纪律。
 
 ⚠️ 预筛的收益被高估过两次。**省字符 ≠ 省钱**：缓存命中率高时，被预筛裁掉的多是
 「本来按 0.1× 计费的命中部分」。真实口径见 ``docs/design/agent-tool-context-budget.md``。
@@ -32,6 +32,7 @@
 
 from typing import List, Tuple
 
+from app.services.ai_recognizer import continuity
 from app.services.ai_recognizer.catalog_render import (
     CAPABILITY_PANORAMA,
     TOOL_LIST_HEADER,
@@ -43,8 +44,7 @@ from app.services.ai_recognizer.tool_domains import DOMAIN_CUES as _DOMAIN_CUES
 from app.services.ai_recognizer.tool_domains import DOMAIN_TOOLS as _DOMAIN_TOOLS
 from app.services.ai_recognizer.tools import TOOLS_METADATA
 
-#: 全量清单的预渲染常量：零重复序列化成本，且逐字可比（fail-open 判据靠它）。
-_FULL_CATALOG: str = render_catalog(TOOLS_METADATA)
+_FULL_CATALOG: str = render_catalog(TOOLS_METADATA)  # 预渲染：零重复序列化成本，fail-open 逐字可比
 
 
 def decision_prompt(agent_prompt: str, l1_truth: str, plan_instruction: str, user_input: str = '') -> str:
@@ -52,7 +52,7 @@ def decision_prompt(agent_prompt: str, l1_truth: str, plan_instruction: str, use
 
     ``user_input`` 为空 → 清单回全量（fail-open），这是二次注入重问用的入口。
     """
-    head = agent_prompt + '\n' + l1_truth + CAPABILITY_PANORAMA + TOOL_LIST_HEADER
+    head = agent_prompt + '\n' + l1_truth + '\n' + continuity.RULES + CAPABILITY_PANORAMA + TOOL_LIST_HEADER
     return head + tool_catalog(user_input) + plan_instruction
 
 
