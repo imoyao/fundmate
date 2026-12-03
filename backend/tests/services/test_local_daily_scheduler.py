@@ -79,6 +79,8 @@ class TestLoadConfig:
             'orphan_backfill',
             # #875：定期复盘报告（周/月/季/年）——只读净值、不写账面值，排在快照之前
             'periodic_review',
+            # #2225 P1：纯本地 job，读当日净值写站内提醒，必须早于资产快照拍板
+            'strategy_signal',
             # #2132 / D63：资产快照纳回本机每日调度（此前只靠用户行为触发），排最后
             'asset_snapshot',
         ]
@@ -105,6 +107,7 @@ class TestLoadConfig:
         assert crons['convertible_bond'] == ds.DEFAULT_CONVERTIBLE_BOND_CRON
         assert crons['dividend_split'] == ds.DEFAULT_DIVIDEND_SPLIT_CRON
         assert crons['orphan_backfill'] == ds.DEFAULT_ORPHAN_BACKFILL_CRON
+        assert crons['strategy_signal'] == ds.DEFAULT_SIGNAL_ALERT_CRON
         assert crons['asset_snapshot'] == ds.DEFAULT_ASSET_SNAPSHOT_CRON
         # 顺序即依赖（#1104）：现价回写读的是净值 job 刚落库的 daily_worth、
         # 以及场内日线 job 刚落库的 price_history.close，早于两者会写到旧口径。
@@ -207,6 +210,8 @@ class TestLoadConfig:
             'orphan_backfill',
             # #875：独立 job，关掉 advisor_portfolio 不影响它
             'periodic_review',
+            # #2225 P1：纯本地 job，读当日净值写站内提醒，必须早于资产快照拍板
+            'strategy_signal',
             'asset_snapshot',
         ]
 
@@ -249,6 +254,8 @@ class TestLoadConfig:
             'dividend_split',
             'orphan_backfill',
             'periodic_review',
+            # #2225 P1：纯本地 job，读当日净值写站内提醒，必须早于资产快照拍板
+            'strategy_signal',
             'asset_snapshot',
         ]
         assert cfg.jobs[0].cron == '5 22 * * 1-5'
@@ -471,6 +478,8 @@ class TestCatchUpTargets:
                 'asset_snapshot',
                 # #875：休市日照跑——周期结束点常恰逢休市，正是「该生成」的判定时点
                 'periodic_review',
+                # #2225 P1：休市日照跑「靠前一日净值发生跃迁」，不能等开盘才提醒
+                'strategy_signal',
             }
         )
         assert ds.runs_on_rest_day('price_history') is True
