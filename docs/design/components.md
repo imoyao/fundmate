@@ -637,9 +637,11 @@ logo、头像、卡片等需要品牌轮廓的容器，**必须复用** `Superel
 
 ### 布局（`index.vue`）
 
-- **页高钉在视口内**：`height: calc(100vh - var(--layout-topbar-height))`。**不能写 `min-height`**——那只是下限，内容一多页面就跟着长高，`.chat-list` 永远撑开不产生滚动，最后一条答案被 sticky dock 压住（改版前实测：内容底 879 / dock 顶 819）。钉死后外层 `el-scrollbar` 不滚（实测 `scrollHeight === clientHeight`），全页只有消息区一条滚动条。
+- **页高按视口算 `min-height`、页面自己滚**（2026-11 修正，勿改回钉死 `height`）：`min-height: calc(100dvh - 顶栏 - 页脚 - 横幅)`，内容多时交给外层 `el-scrollbar` 唯一那条滚动条；`.chat-list` 保持 `overflow: visible`，**输入 dock 用 `position: sticky; bottom: 0` 贴底**（底色 `--bg-surface` 必须不透明，消息会从下方穿过）。
 - **左栏 `.agent-rail`**（232px，右侧 1px `--border-subtle`）：`新对话` 按钮 + `SessionHistory`。≥lg 常驻，**用 `v-if`（`useMediaQuery("(min-width: 64rem)")`）而非 CSS 隐藏**——隐藏后组件仍会 mount 并白拉一次 `GET /api/agent/sessions/`。
-- **会话列 `.chat-main`**：`.chat-list` 是唯一滚动容器（`flex: 1; min-height: 0; overflow-y: auto`，`min-height: 0` 必写，否则 flex 子项按内容撑高）；输入 dock 在列底。消息列上限 760px 居中，与 dock 同宽。
+- **内容岛 = 左栏 + 列间距 + 对话列**：`.agent-body` 的 `max-width` 按 `232px + --space-6 + 880px + 2×页边距` 计算并居中，宽屏时三者作为一个整体，左栏紧邻对话列；对话列一超过 880px 就只长左右留白，不再出现「左栏贴最左、对话列在剩余空间里单独居中」的割裂。
+- **页头挂在对话列内**（`.chat-column > .agent-page__header`，横向内边距清零）：标题 / 副标题 / 页头操作与消息、输入区共用同一条左边缘。此前页头横跨「左栏 + 对话」两块，宽屏下标题与对话错开最多 300px。
+- **对话列 `.chat-column`**：页头 + `.chat-list` + dock 同宽（上限 880px），dock 的 `border-top` 因而只属于对话列。`.chat-list` 用 `flex: 1 0 auto` 吃掉剩余高度（dock 位置不随内容量漂移）；有对话时加 `.chat-list--filled`（`justify-content: flex-end`），一两轮消息紧邻输入区，空态能力目录仍从顶部开始。
 - **<lg**：左栏不渲染；页头操作槽出现「历史 / 新对话」，历史走 `el-drawer`（标题「会话记录」），内容 `v-if` 只在打开时挂载。
 - **滚动到底**：`scrollChat` 用末尾锚点 `bottomRef.scrollIntoView({ block: "end" })`，**不再**写 `el.scrollTop`——后者要求调用方确知哪一层才是滚动容器，改版前就是写给了 `overflow: visible` 的元素、赋值静默无效。
 
@@ -669,6 +671,7 @@ logo、头像、卡片等需要品牌轮廓的容器，**必须复用** `Superel
 ### 输入 dock（`AgentComposer.vue`）
 
 - 只保留**胶囊输入**（`--radius-pill` 容器 + `--border-default`，`focus-within` 走 `--focus-ring`，内层 textarea 去边框透明）+ **44px 圆形发送/停止复合按钮**（`ArrowUp` → 12px 方块，`aria-label` 随态切换）。
+- **思考档位选择器 / 输入胶囊 / 发送按钮同高 44px**（`--composer-h`，2026-12）：原先是 24 / 41 / 44px，底边对齐而顶边参差，整行像三个控件硬拼；档位选择器需同时覆盖 `.el-select__wrapper` 的 `min-height`。
 - **不再放能力 chips**：与空态目录重复（空态 8 项、chips 3 项，同一批入口渲染两遍）。快捷键说明留在 placeholder「Enter 发送，Shift+Enter 换行」。
 - **状态文案只在思考中 / 刚被停止时出现**；空闲返回空串、不渲染那一行（旧版常驻「回车发送 · 信息不全会先确认」是噪音）。
 

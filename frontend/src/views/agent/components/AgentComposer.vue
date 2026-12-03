@@ -31,7 +31,6 @@
         <el-select
           v-model="thinking"
           class="chat-thinking"
-          size="small"
           aria-label="思考档位"
           :title="THINKING_HINTS[thinking]"
         >
@@ -174,7 +173,7 @@ defineExpose({ focus });
   flex-direction: column;
   gap: var(--space-2);
   width: 100%;
-  max-width: 760px;
+  max-width: var(--agent-col-w, 880px);
   margin: 0 auto;
 }
 
@@ -184,17 +183,28 @@ defineExpose({ focus });
   color: var(--text-tertiary);
 }
 
+/* 输入行三件套同高（2026-12 UI 复核）：原来档位是 size=small 的 24px、
+   胶囊 41px、发送按钮 44px，底边对齐而顶边参差，看着像三个控件硬拼在一行。
+   统一到 --composer-h 后整行只有一条水平基线。 */
 .chat-input-row {
+  --composer-h: 44px;
+
   display: flex;
   gap: var(--space-2);
   align-items: flex-end;
 }
 
-/* 思考档位：固定窄宽（三个字够放），不跟输入胶囊抢注意力。
-   视觉走「输入基线」令牌（element-plus.scss），此处只定几何。 */
+/* 思考档位：固定窄宽（三个字够放），高度跟随输入行；
+   Element Plus 的 select 高度由 __wrapper 的 min-height 决定，需一并覆盖。 */
 .chat-thinking {
   flex: 0 0 auto;
-  width: 84px;
+  width: 88px;
+  height: var(--composer-h);
+
+  :deep(.el-select__wrapper) {
+    min-height: var(--composer-h);
+    padding-block: 0;
+  }
 }
 
 .chat-input-pill {
@@ -209,7 +219,8 @@ defineExpose({ focus });
   --input-textarea-resize: none;
 
   flex: 1;
-  padding: 5px 8px 5px 18px;
+  min-height: var(--composer-h);
+  padding: 6px 8px 6px 18px;
   background-color: var(--bg-card);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
@@ -229,8 +240,8 @@ defineExpose({ focus });
 
 .chat-send {
   flex: 0 0 auto;
-  width: 44px;
-  height: 44px;
+  width: var(--composer-h);
+  height: var(--composer-h);
 
   // 主按钮物理反馈（design.md「按钮物理反馈」）：按下有「被吸进去」的手感。
   // 发送 / 停止两态共用同一按钮：只换图标，不换底色、不换尺寸、不换位置（#1714 UI 复核）

@@ -27,26 +27,6 @@
 -->
 <template>
   <div class="agent-page">
-    <PageHeaderBar
-      class="agent-page__header"
-      title="账本精灵"
-      subtitle="查表现、看持仓、问温度"
-    >
-      <template #action>
-        <!-- 页头两个动作已下沉到 AgentHeaderActions（会话记录 + 新对话）：
-             「会话记录」一个按钮两种语义（宽屏收/展左栏、窄屏开抽屉），
-             可发现性设计与 aria 说明都在该组件头注释里。 -->
-        <AgentHeaderActions
-          :is-wide="isWide"
-          :rail-collapsed="railCollapsed"
-          :history-open="historyOpen"
-          :show-new="showHeaderNew"
-          @toggle-history="onHistoryToggle"
-          @new-session="resetSession"
-        />
-      </template>
-    </PageHeaderBar>
-
     <div class="agent-body">
       <!-- 常驻左栏（≥lg）：新对话 + 历史会话。
            v-if 而不只是 CSS 隐藏：窄屏挂载会白拉一次会话列表（见 useMediaQuery 注释）;
@@ -79,40 +59,73 @@
       </aside>
 
       <section class="chat-main">
-        <div ref="listRef" class="chat-list">
-          <div class="chat-stream">
-            <AgentHero
-              v-if="messages.length === 0 && !pending"
-              :capabilities="AGENT_CAPABILITIES"
-              @ask="onAsk"
-            />
+        <!-- 页头与消息列同轴（2026-12）：页头原先挂在页面根节点、横跨「会话栏 +
+             对话列」两块，宽屏时标题在会话栏上方、对话却居中到右边，两条竖线错开
+             最多 300px。移进对话列后标题 / 副标题 / 页头操作与消息、输入区共用同一条
+             左边缘。会话栏因此从页头顶行开始，与标题同高（不再悬在页头下方）。 -->
+        <div class="chat-column">
+          <PageHeaderBar
+            class="agent-page__header"
+            title="账本精灵"
+            subtitle="查表现、看持仓、问温度"
+          >
+            <template #action>
+              <!-- 页头两个动作已下沉到 AgentHeaderActions（会话记录 + 新对话）：
+                   「会话记录」一个按钮两种语义（宽屏收/展左栏、窄屏开抽屉），
+                   可发现性设计与 aria 说明都在该组件头注释里。 -->
+              <AgentHeaderActions
+                :is-wide="isWide"
+                :rail-collapsed="railCollapsed"
+                :history-open="historyOpen"
+                :show-new="showHeaderNew"
+                @toggle-history="onHistoryToggle"
+                @new-session="resetSession"
+              />
+            </template>
+          </PageHeaderBar>
 
-            <AgentMessageItem
-              v-for="(m, index) in messages"
-              :key="index"
-              :message="m"
-            />
+          <!-- 有对话时消息贴底（justify-content: flex-end）：只有一两轮时消息紧邻
+               输入区，而不是悬在页面上半部、与输入框隔着一整屏空白。空态（能力
+               目录）不贴底——空态是一屏内容，应当从标题下方开始读。 -->
+          <div
+            ref="listRef"
+            class="chat-list"
+            :class="{ 'chat-list--filled': messages.length > 0 || pending }"
+          >
+            <div class="chat-stream">
+              <AgentHero
+                v-if="messages.length === 0 && !pending"
+                :capabilities="AGENT_CAPABILITIES"
+                @ask="onAsk"
+              />
 
-            <!-- 「分析中」气泡只在**还没拿到任何内容**时显示（D144）：
-                 块级流式下结论块先到，此时再挂一个「分析中」会让用户以为
-                 已给出的那段是中间态而不是答案。 -->
-            <AgentMessageItem v-if="pending && !streaming" pending />
+              <AgentMessageItem
+                v-for="(m, index) in messages"
+                :key="index"
+                :message="m"
+              />
 
-            <!-- 滚动锚点：新内容进来后滚到这里（浏览器自己找滚动祖先） -->
-            <div ref="bottomRef" class="chat-bottom" aria-hidden="true" />
+              <!-- 「分析中」气泡只在**还没拿到任何内容**时显示（D144）：
+                   块级流式下结论块先到，此时再挂一个「分析中」会让用户以为
+                   已给出的那段是中间态而不是答案。 -->
+              <AgentMessageItem v-if="pending && !streaming" pending />
+
+              <!-- 滚动锚点：新内容进来后滚到这里（浏览器自己找滚动祖先） -->
+              <div ref="bottomRef" class="chat-bottom" aria-hidden="true" />
+            </div>
           </div>
-        </div>
 
-        <AgentComposer
-          ref="composerRef"
-          v-model="input"
-          v-model:thinking-mode="thinkingMode"
-          :pending="pending"
-          :send-disabled="sendDisabled"
-          :status-text="statusText"
-          @submit="onSubmit"
-          @stop="stopPending"
-        />
+          <AgentComposer
+            ref="composerRef"
+            v-model="input"
+            v-model:thinking-mode="thinkingMode"
+            :pending="pending"
+            :send-disabled="sendDisabled"
+            :status-text="statusText"
+            @submit="onSubmit"
+            @stop="stopPending"
+          />
+        </div>
       </section>
     </div>
 
@@ -277,6 +290,18 @@ onMounted(() => {
     100dvh - var(--layout-topbar-height) - var(--layout-footer-height)
   );
 
+  /* 对话页的三段宽度（2026-12 UI 复核）：
+     - 左栏 232px、列间距 --space-6、对话列 880px（原 760px）；
+     - 三者 + 左右内边距 = 内容岛。页头现在挂在对话列里（见模板注释），
+       所以内容岛只由 body 承担：宽屏时整块居中，左栏紧邻对话列，
+       不再出现「左栏贴最左、对话列在剩余空间里单独居中、中间空 300px」的割裂。 */
+  --agent-rail-w: 232px;
+  --agent-col-w: 880px;
+  --agent-island-w: calc(
+    var(--agent-rail-w) + var(--space-6) + var(--agent-col-w) + 2 *
+      var(--space-standard)
+  );
+
   display: flex;
   flex-direction: column;
   max-width: var(--layout-content-width);
@@ -288,10 +313,12 @@ onMounted(() => {
 /* 页头自带 margin: 0 auto —— flex 子项的 auto 交叉轴外边距会让 align-items: stretch
    失效，页头收缩成内容宽并被居中，与下方内容左边缘错开（PageHeaderBar 注释点名的坑，
    本页实测标题中心比卡片中心偏左约 170px）。这里让它撑满并交出自己的外边距；
-   横向内边距由页头自带，所以 `.agent-page` 横向 padding 为 0、由 body 承担，
-   两段文字才会落在同一条竖线上。 */
+   横向内边距也清零：页头在对话列内，标题 / 消息 / 输入区要共用同一条左边缘
+   （列本身已经由 body 的内边距与居中负责留白）。 */
 .agent-page__header {
+  flex: 0 0 auto;
   align-self: stretch;
+  padding-inline: 0;
   margin-inline: 0;
 }
 
@@ -300,14 +327,17 @@ onMounted(() => {
   flex: 1;
   gap: var(--space-6);
   align-items: stretch;
+  width: 100%;
+  max-width: var(--agent-island-w);
   min-height: 0;
   padding: 0 var(--space-standard);
+  margin-inline: auto;
 }
 
 /* 左栏：外壳拉满高度（竖线才有尽头），内容 sticky 停留 */
 .agent-rail {
   display: flex;
-  flex: 0 0 232px;
+  flex: 0 0 var(--agent-rail-w);
   padding-right: var(--space-compact);
   border-right: 1px solid var(--border-subtle);
 
@@ -336,9 +366,20 @@ onMounted(() => {
 .chat-main {
   display: flex;
   flex: 1;
-  flex-direction: column;
   min-width: 0;
   min-height: 0;
+}
+
+/* 对话列：页头 + 消息 + 输入 dock 同宽同轴（上限 880px）。
+   页头不再横跨「左栏 + 对话」两块，宽屏时标题与消息左边缘逐像素对齐。 */
+.chat-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  max-width: var(--agent-col-w);
+  margin-inline: auto;
 }
 
 /* 消息列：**不滚动**（滚动交给外层唯一那条）。
@@ -352,17 +393,24 @@ onMounted(() => {
    实测上移 348px，输入框直接跑到屏幕中间。grow 吃掉剩余空间后 dock 才恒定贴底。
    shrink 必须为 0：内容超出一屏时本块要正常长高（页面滚动），不能被压回视口内。 */
 .chat-list {
+  display: flex;
   flex: 1 0 auto;
+  flex-direction: column;
   padding: var(--space-compact) 0 0;
 }
 
-/* 消息列吃满可用宽度，只设上限（760px ≈ 44 汉字/行）；输入 dock 同宽，两者对齐 */
+/* 有对话时把消息压到本块底部：只有一两轮时消息紧邻输入区（2026-12 用户反馈
+   「输入框与消息离太远」）。空态（能力目录）不贴底——空态是一屏内容，从标题
+   下方开始读；内容超出一屏时 justify-content 不生效，页面照常从顶部滚。 */
+.chat-list--filled {
+  justify-content: flex-end;
+}
+
+/* 消息列吃满对话列（宽度由 .chat-column 管），只负责纵向堆叠 */
 .chat-stream {
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 760px;
-  margin: 0 auto;
 }
 
 .chat-bottom {
@@ -380,10 +428,6 @@ onMounted(() => {
 
   .agent-body {
     gap: 0;
-  }
-
-  .chat-stream {
-    max-width: none;
   }
 }
 </style>
