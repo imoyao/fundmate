@@ -66,6 +66,9 @@ import app.domains.summary.models  # noqa: E402,F401
 import app.domains.transactions.models  # noqa: E402,F401
 import app.domains.users.models  # noqa: E402,F401
 import app.domains.watchlist.models  # noqa: E402,F401
+
+# 银行理财目录（#3407 二期）：新建库必须建 bank_wealth_products，否则搜索会报 no such table
+import app.models.bank_wealth_product  # noqa: E402,F401
 import app.models.sync_log  # noqa: E402,F401
 from app.core.database import get_db, init_db  # noqa: E402
 from app.core.db_factory import app_db_startup_check, resolve_app_db  # noqa: E402
@@ -204,6 +207,47 @@ def cmd_deepen(args):
         return 0
 
 
+def cmd_bank_wealth(args):
+    """银行理财全市场目录同步（#3407 二期）。
+
+    上游按次计费（0.1 分/次），全量一轮约 92 次调用（11.4 万条 ÷ 单页约 1241 条）。
+    因此：
+
+    - ``--keyword`` 只补一个关键词（日常零成本，命中后永久走本地）；
+    - 不带 ``--keyword`` 是全量刷新，**按需执行**（周级即可，不要挂进每小时任务）；
+    - ``--dry-run`` 只报库内现状，不发请求。
+    """
+    from app.services import bank_wealth_store as store
+
+    # 建表必须先于查询：bank_wealth_products 是新表，存量库不会自动补（#2534）
+    init_db()
+
+    with get_db() as db:
+        before = store.catalog_size(db)
+        last = store.last_synced_at(db)
+        logger.info(f'目录现有 {before} 行；最近落库 {last or "从未同步"}')
+
+        if args.dry_run:
+            return 0
+
+        if not store.is_available():
+            logger.error('金牛凭据未配置（JNAMI_API_KEY），无法同步')
+            return 2
+
+        if args.keyword:
+            written = store.sync_keyword(db, args.keyword)
+            logger.info(f'关键词「{args.keyword}」落库 {written} 行')
+            return 0 if written else 1
+
+        stats = store.sync_snapshot(db, max_pages=args.max_pages, snapshot_date=args.snapshot_date)
+        logger.info(
+            f'全量同步：{stats["pages"]} 页 / {stats["rows"]} 行'
+            f'（上游声明 {stats["expected"]} 条，{"已拉完" if stats["completed"] else "未拉完"}）'
+        )
+        # 未拉完要非零退出：否则定时任务会把「只同步了 3 页」当成功，目录长期残缺而无人发现
+        return 0 if stats['completed'] else 1
+
+
 def main():
     parser = argparse.ArgumentParser(description='统一数据同步 CLI')
     sub = parser.add_subparsers(dest='command', required=True)
@@ -231,6 +275,13 @@ def main():
     p_deepen.add_argument('--targets', type=str, help='只处理这些代码（逗号分隔），缺省为全部库内标的')
     p_deepen.add_argument('--dry-run', action='store_true', help='只列计划，不发请求、不写库')
     p_deepen.set_defaults(func=cmd_deepen)
+
+    p_bw = sub.add_parser('bank-wealth', help='银行理财全市场目录同步（#3407，按次计费请节流）')
+    p_bw.add_argument('--keyword', type=str, help='只补这一个关键词（日常用这个）')
+    p_bw.add_argument('--snapshot-date', type=str, help='指定快照日 YYYY-MM-DD（补历史用，缺省最新）')
+    p_bw.add_argument('--max-pages', type=int, default=200, help='安全上限，防上游分页异常时无限翻页')
+    p_bw.add_argument('--dry-run', action='store_true', help='只报库内现状，不发请求')
+    p_bw.set_defaults(func=cmd_bank_wealth)
 
     args = parser.parse_args()
 
