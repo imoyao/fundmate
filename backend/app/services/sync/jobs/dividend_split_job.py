@@ -41,6 +41,7 @@ from app.services.import_records import StandardTransactionRecord, compute_recor
 from app.services.importer.orchestrator import ImportOrchestrator
 from app.services.job_base import SyncJob
 from app.services.position_scope import active_holdings
+from app.services.sync.dividend_holding_guard import was_held_on
 
 # 事件回看窗口：全 history 抓取，但只有最近的事件才可能有对应持仓变动；400 天覆盖年报 + 中期。
 EVENT_LOOKBACK_DAYS = 400
@@ -330,18 +331,17 @@ class DividendSplitSyncJob(SyncJob):
         name = ev.get('desc') or ev.get('title') or ''
         reinvest = self._is_reinvest(symbol)
 
-        # 无归属账本 = 没有归属决策，不产生记录；账本是分红归属的唯一权威键
-        # （2026-11-28：补一个默认账本等于替用户记账，会把同一笔分红记进不相干账本）。
+        # 无归属账本 = 没有归属决策，不产生记录（2026-11-28：账本是唯一权威键）。
         assigned, unassigned = _split_assigned(positions)
 
         records: List[StandardTransactionRecord] = []
         for p in assigned:
-            # Decimal(str(...)) 包装不能丢：``min_unit_to_shares`` 返回 float，
-            # float × Decimal 直接 TypeError（旧 _holding_shares 正是这样包的，
-            # 逐行化时曾漏掉——回归测试用真实持仓行抓到，#2372）。
+            # Decimal(str(...)) 不能丢：min_unit_to_shares 返回 float（#2372 实测 TypeError）。
             held = Decimal(str(Money.min_unit_to_shares(p.quantity)))
             if held <= 0:
                 continue  # 0 份额持仓行：不写 0 金额流水
+            if not was_held_on(self.db, p, ex_date):
+                continue  # 除息日已清仓：悬空流水 reattach 后持仓行可能仍是 active
             acct = {'account_name': p.account_name or '', 'ledger_id': p.ledger_id}
             records.extend(
                 self._position_records(
