@@ -393,8 +393,9 @@ NEW_FILE_LIMITS = {
 #   的 job 注册整体拆到新函数 `_register_local_jobs()`，主函数只留一行委托——既装下
 #   `strategy_signal`，又让最大函数从 120 降到 107。行数涨的是新函数的注释与
 #   `build_execution_plan` 里的插序说明，属真实接线增长。
-# - `core/db_factory.py` 1083→1084（+1）：`strategy_signal_states` 登记到 user 域。这是新表
-#   的必要接线（与 `periodic_review_reports` / `mcp_sync_tasks` 同款理由），无业务逻辑。
+# - `core/db_factory.py` 1082→1083（+1，相对变基后的 dev）：`strategy_signal_states`
+#   登记到 user 域。这是新表的必要接线（与 `periodic_review_reports` / `mcp_sync_tasks`
+#   同款理由），无业务逻辑。
 #   新表由 `create_all()` 建出，**没有**迁移条目，`core/migrations_strategy.py` 保持 161 行不动。
 # - `core/notification_categories.py` 72→78（+6）：`STRATEGY` 域下新增 `STRATEGY_SIGNAL`
 #   source_type（含「策略状态跃迁」单行注释）与 `CATEGORY_SOURCE_TYPES` 的枚举成员。
@@ -932,9 +933,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 展开为三行；纯格式，max_func/max_cc 不变，无业务逻辑增长）。
     # 2026-12-01：1083→1081（-2：strategy_tags / position_strategy_tags 两行域登记
     # 随表删除；纯登记缩减，无逻辑变化）。
-    # 2026-12-01（PR #3399）：1081→<REPORT>（+1：strategy_signal_states 登记到 user 域，
-    # 新表由 create_all() 建出、无迁移条目；行数按 --report 实测回写）。
-    "backend/app/core/db_factory.py": {'lines': 1082, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-02 dev（D149）：1081→1082（+1：`agent_memory` 登记到 user 域）。
+    # 2026-12-01（PR #3399，变基后）：1082→1083（+1：strategy_signal_states 登记到
+    # user 域，新表由 create_all() 建出、无迁移条目；--report 实测 1083/63/15）。
+    "backend/app/core/db_factory.py": {'lines': 1083, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
