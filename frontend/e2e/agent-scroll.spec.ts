@@ -326,3 +326,83 @@ test("对账横幅出现时：外层不多出滚动条，贴底输入区不位�
   ).toBeLessThanOrEqual(1);
   expect(withBanner.pillBottom).toBeLessThanOrEqual(withBanner.viewportBottom);
 });
+
+/**
+ * 2026-12 UI 复核：三处比例契约。
+ *
+ * 动因（同一张截图暴露的四个问题，前三条由本用例钉住）：
+ * 1. 页头横跨「左栏 + 对话列」，宽屏时标题在左、对话居中到右，两条竖线错开最多 300px；
+ * 2. 对话列固定 760px，1920 宽下左栏与对话列之间空 350px；
+ * 3. 输入区三件套高度不一（档位 24 / 胶囊 41 / 按钮 44），底边对齐而顶边参差。
+ *
+ * 判据只量几何，不看截图：标题 / 对话列左边缘相差 ≤1px；1440 视口下对话列 = 880px；
+ * 三件套高度均 = 44px；有对话时消息块贴到输入区上方（justify-content: flex-end）。
+ */
+test("页头与对话列同轴、列宽 880、输入区同高（2026-12 比例复核）", async ({
+  page,
+  context,
+  baseURL
+}) => {
+  await injectSupabaseSession(context, baseURL!);
+  await mockNoBanner(page);
+  await page.route(/\/api\/agent\/chat\/stream\/?$/, route =>
+    route.fulfill({ status: 501, json: { data: null, message: "no stream" } })
+  );
+  await page.route(/\/api\/agent\/chat\/?$/, route =>
+    route.fulfill({
+      status: 503,
+      json: {
+        data: null,
+        message: "AI 服务额度已用尽（上游模型限额）",
+        error_code: 5001
+      }
+    })
+  );
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/#/agent/chat");
+  await expect(page.getByPlaceholder(/Enter 发送/)).toBeVisible();
+  await settle(page);
+
+  const box = await page.evaluate(() => {
+    const rect = (s: string) => {
+      const el = document.querySelector(s) as HTMLElement;
+      const r = el.getBoundingClientRect();
+      return {
+        left: Math.round(r.left),
+        right: Math.round(r.right),
+        height: Math.round(r.height)
+      };
+    };
+    return {
+      title: rect(".page-header__title"),
+      column: rect(".chat-column"),
+      dock: rect(".chat-dock__inner"),
+      thinking: rect(".chat-thinking"),
+      pill: rect(".chat-input-pill"),
+      send: rect(".chat-send")
+    };
+  });
+
+  // 页头与对话列同一条左边缘（±1px 给亚像素）
+  expect(Math.abs(box.title.left - box.column.left)).toBeLessThanOrEqual(1);
+  // 1440 视口（左栏 232 在侧）下对话列吃满 880px 上限，dock 与它同宽
+  expect(box.column.right - box.column.left).toBe(880);
+  expect(box.dock.left).toBe(box.column.left);
+  expect(box.dock.right).toBe(box.column.right);
+  // 三件套同高
+  expect(box.thinking.height).toBe(44);
+  expect(box.pill.height).toBe(44);
+  expect(box.send.height).toBe(44);
+
+  // 有对话时消息贴底（不再悬在页面上半部、与输入框隔一整屏空白）
+  await page.getByPlaceholder(/Enter 发送/).fill("现在市场温度是多少?");
+  await page.getByRole("button", { name: "发送" }).click();
+  await expect(page.locator(".msg--error")).toBeVisible();
+  const justify = await page.evaluate(
+    () =>
+      getComputedStyle(document.querySelector(".chat-list") as HTMLElement)
+        .justifyContent
+  );
+  expect(justify).toBe("flex-end");
+});

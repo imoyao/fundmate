@@ -1,0 +1,166 @@
+// 账本精灵对话页的布局外壳（index.vue 的样式，2026-12 拆出：页头同轴 / 内容岛 / 消息列）。
+// 为什么单独一个文件：index.vue 受 `scripts/check_vue_size.mjs` 的 400 行阈值约束，
+// 布局注释与尺寸口径又必须留在代码旁；同仓先例见 views/welcome/styles/_welcome-deep.scss
+// （SFC 里用 `@use "./styles/layout"` 引入，scoped 属性仍会作用到本文件的每条规则）。
+// 三段宽度的口径（2026-12 UI 复核）：
+// - 左栏 232px、列间距 --space-6、对话列 880px（原 760px）；
+// - 三者 + 左右内边距 = 内容岛。页头挂在对话列里，所以内容岛只由 body 承担：
+//   宽屏时整块居中，左栏紧邻对话列，不再出现「左栏贴最左、对话列在剩余空间里
+//   单独居中、中间空 300px」的割裂。
+@use "@/style/breakpoints" as bp;
+
+.agent-page {
+  /* 整屏高，但**让页面自己滚**（design.md「整屏高的页面用单一滚动 + sticky 贴底」）。
+     ⚠️ 不能写 height —— 钉死视口高等于把「滚动」私有化给 `.chat-list`，外层 el-scrollbar
+     若还有任何内容流里的兄弟（对账横幅、页脚、地址栏收起时的 dvh 差），就立刻多出一条
+     滚动条，且贴底的输入区会被顶到折线以下（实测有横幅时下沉 40px）。
+     min-height 只保证「内容少也占满一屏」，多则交给外层唯一那条滚动条；
+     dock 用 sticky 贴底（见 AgentComposer），所以消息再长输入框也不会滚走。
+
+     三个减数：页脚与横幅都在 el-scrollbar 的**内容流**里，不在视口高预算内。
+     - 页脚走 `--layout-footer-height` 静态令牌（lay-footer 同源）；
+     - 横幅走 `--app-banner-height`：它由 lay-content 用 ResizeObserver 实测后挂上来，
+       横幅不出现时是 0px。漏减它就是「横幅一出现、外层又多一条滚动条」——
+       2026-11 实测横幅 59px、外层溢出 56px，输入区被顶到折线以下。
+
+     先算出「视口内可用高度」再减横幅：两段 calc 各自都在一行内，
+     不必让 prettier 把 var() 折成跨行。 */
+  --agent-h: calc(
+    100dvh - var(--layout-topbar-height) - var(--layout-footer-height)
+  );
+  --agent-rail-w: 232px;
+  --agent-col-w: 880px;
+
+  /* 内容岛 = 232(左栏) + 28(列间距 --space-6) + 880(对话列) + 2×24(页边距) = 1188px。
+     写成定值而不是 calc(var(...))：四个变量相加会被 prettier 折行，
+     而折行处正是运算符，与 stylelint 的 operator-no-newline-after 冲突。 */
+  --agent-island-w: 1188px;
+
+  display: flex;
+  flex-direction: column;
+  max-width: var(--layout-content-width);
+  min-height: calc(var(--agent-h) - var(--app-banner-height, 0px));
+  padding: 0 0 var(--space-standard);
+  margin: 0 auto;
+}
+
+/* 页头自带 margin: 0 auto —— flex 子项的 auto 交叉轴外边距会让 align-items: stretch
+   失效，页头收缩成内容宽并被居中，与下方内容左边缘错开（PageHeaderBar 注释点名的坑，
+   本页实测标题中心比卡片中心偏左约 170px）。这里让它撑满并交出自己的外边距；
+   横向内边距也清零：页头在对话列内，标题 / 消息 / 输入区要共用同一条左边缘
+   （列本身已经由 body 的内边距与居中负责留白）。 */
+.agent-page__header {
+  flex: 0 0 auto;
+  align-self: stretch;
+  padding-inline: 0;
+  margin-inline: 0;
+}
+
+.agent-body {
+  display: flex;
+  flex: 1;
+  gap: var(--space-6);
+  align-items: stretch;
+  width: 100%;
+  max-width: var(--agent-island-w);
+  min-height: 0;
+  padding: 0 var(--space-standard);
+  margin-inline: auto;
+}
+
+/* 左栏：外壳拉满高度（竖线才有尽头），内容 sticky 停留 */
+.agent-rail {
+  display: flex;
+  flex: 0 0 var(--agent-rail-w);
+  padding-right: var(--space-compact);
+  border-right: 1px solid var(--border-subtle);
+
+  @include bp.below("lg") {
+    display: none;
+  }
+}
+
+.agent-rail__inner {
+  position: sticky;
+  top: var(--space-compact);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+
+  /* 120px = 「新对话」按钮 + 上下留白（不参与视口计算的那部分）；
+     横幅（--agent-h 里已算进预算）与它一起决定左栏上限 */
+  max-height: calc(var(--agent-h) - var(--app-banner-height, 0px) - 120px);
+}
+
+.agent-rail__new {
+  width: 100%;
+}
+
+.chat-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 对话列：页头 + 消息 + 输入 dock 同宽同轴（上限 880px）。
+   页头不再横跨「左栏 + 对话」两块，宽屏时标题与消息左边缘逐像素对齐。 */
+.chat-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  max-width: var(--agent-col-w);
+  margin-inline: auto;
+}
+
+/* 消息列：**不滚动**（滚动交给外层唯一那条）。
+   历史版本在此处 overflow-y:auto，与外层 el-scrollbar 叠加成双滚动条
+   （用户反馈「下拉滚动条太多」的直接来源之一）。滚动定位由 useAgentChat 的
+   scrollChat() 负责，它滚的是 bottomRef（让浏览器自己找滚动祖先）。
+
+   ⚠️ `flex: 1 0 auto` 不是可选优化（2026-11-26 用户反馈「输入框位置随时漂移」）：
+   去掉 grow 后本块高度严格等于消息内容高，dock 紧跟其后、下方留出整片空白——
+   空态（hero 高 518px）时 dock 顶在 781px，发出一条后内容只剩 170px、dock 跳到 433px，
+   实测上移 348px，输入框直接跑到屏幕中间。grow 吃掉剩余空间后 dock 才恒定贴底。
+   shrink 必须为 0：内容超出一屏时本块要正常长高（页面滚动），不能被压回视口内。 */
+.chat-list {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  padding: var(--space-compact) 0 0;
+}
+
+/* 有对话时把消息压到本块底部：只有一两轮时消息紧邻输入区（2026-12 用户反馈
+   「输入框与消息离太远」）。空态（能力目录）不贴底——空态是一屏内容，从标题
+   下方开始读；内容超出一屏时 justify-content 不生效，页面照常从顶部滚。 */
+.chat-list--filled {
+  justify-content: flex-end;
+}
+
+/* 消息列吃满对话列（宽度由 .chat-column 管），只负责纵向堆叠 */
+.chat-stream {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.chat-bottom {
+  height: 1px;
+}
+
+@include bp.below("md") {
+  /* 窄屏页脚会折成两行（免责文案长），不参与高度预算 —— 与宽屏同一套
+     「min-height + 页面自己滚」，所以这里只补一个不含页脚的下限即可。
+     横幅要减：窄屏文案更容易折行（实测 55 → 80+），减漏了就是多一条滚动条。 */
+  .agent-page {
+    /* 窄屏页脚折成两行，不进预算 ⇒ 只减顶栏，再减横幅 */
+    --agent-h: calc(100dvh - var(--layout-topbar-height));
+  }
+
+  .agent-body {
+    gap: 0;
+  }
+}
