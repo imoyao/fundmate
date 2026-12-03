@@ -281,14 +281,41 @@ def test_metric_presence_flags_cross_talk(contract):
 
 
 def test_metric_presence_skips_when_field_has_no_value(contract):
-    """字段为 None / 工具没跑 → 跳过，不能把「如实说没有数据」判成回避。"""
+    """**工具都执行了**但字段为 None → 跳过，不能把「如实说没有数据」判成回避。
+
+    夹具必须把两个 metric 工具都放进来：2026-12-03 起判据区分「没查」与「查了没有」，
+    只给 vs_benchmark 一步会让 pnl 那条被判成漏查（见下一条用例）。
+    """
     text = '区间收益、亏损、调仓、跑输都暂无数据。'
     ok, why = contract.evaluate_metric_presence(
-        text, {'steps': [{'tool': 'get_portfolio_vs_benchmark', 'data': {'range_rate': None}}]}, METRIC_COVERS
+        text,
+        {
+            'steps': [
+                {'tool': 'get_portfolio_vs_benchmark', 'data': {'range_rate': None, 'excess_return': None}},
+                {'tool': 'list_position_pnl', 'data': {'items': [], 'count': 0}},
+            ]
+        },
+        METRIC_COVERS,
     )
     assert ok, why
     ok, why = contract.evaluate_metric_presence(text, None, METRIC_COVERS)
     assert ok, why
+
+
+def test_metric_presence_flags_unexecuted_tool(contract):
+    """声明的工具**没被执行** ≠ 数据不可用：这是漏查，必须判红并点名。
+
+    2026-12-03 chain-01 真机故障：模型三步全选了不支持区间参数的工具，
+    `range_rate` 自然取不到值，旧判据一律跳过 → 判绿，而区间收益从未被查询。
+    """
+    text = '区间收益、亏损、调仓、跑输都暂无数据。'
+    ok, why = contract.evaluate_metric_presence(
+        text,
+        {'steps': [{'tool': 'get_portfolio_performance', 'data': {'xirr': 0.36}}]},
+        METRIC_COVERS,
+    )
+    assert not ok, why
+    assert 'get_portfolio_vs_benchmark' in why and 'list_position_pnl' in why, why
 
 
 def test_metric_presence_ignores_covers_without_metric(contract):

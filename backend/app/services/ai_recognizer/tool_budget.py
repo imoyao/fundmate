@@ -24,7 +24,7 @@
 拼装顺序 = 角色 + L1 铁律 + 续接判据 + 能力全景 + 预筛后的清单 + Plan 指令，**这个顺序是契约**：
 铁律必须在清单之前（清单里的工具描述会淹没铁律，``test_l1_prompt`` 钉着），
 能力全景也必须在清单之前且不随预筛变化——它承担「模型知道自己有什么」的兜底，
-是稳定前缀的一部分；续接判据（``continuity.RULES``）紧随铁律，先立真话边界再立对话纪律。
+是稳定前缀的一部分；续接判据（``continuity.RULES``）紧随铁律，先立真话边界再立对话纪律；末位追加日期行（位置即成本契约，见 ``prompt_time``）。
 
 ⚠️ 预筛的收益被高估过两次。**省字符 ≠ 省钱**：缓存命中率高时，被预筛裁掉的多是
 「本来按 0.1× 计费的命中部分」。真实口径见 ``docs/design/agent-tool-context-budget.md``。
@@ -32,7 +32,7 @@
 
 from typing import List, Tuple
 
-from app.services.ai_recognizer import continuity
+from app.services.ai_recognizer import continuity, prompt_time
 from app.services.ai_recognizer.catalog_render import (
     CAPABILITY_PANORAMA,
     TOOL_LIST_HEADER,
@@ -53,7 +53,7 @@ def decision_prompt(agent_prompt: str, l1_truth: str, plan_instruction: str, use
     ``user_input`` 为空 → 清单回全量（fail-open），这是二次注入重问用的入口。
     """
     head = agent_prompt + '\n' + l1_truth + '\n' + continuity.RULES + CAPABILITY_PANORAMA + TOOL_LIST_HEADER
-    return head + tool_catalog(user_input) + plan_instruction
+    return head + tool_catalog(user_input) + plan_instruction + prompt_time.today_line()
 
 
 def matched_domains(user_input: str) -> Tuple[str, ...]:

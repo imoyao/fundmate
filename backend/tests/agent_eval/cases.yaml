@@ -556,24 +556,29 @@ cases:
       status: result
       tool: [get_portfolio_performance, list_position_pnl, get_return_attribution,
              get_portfolio_vs_benchmark, get_rebalance_reference]
+      # plan_require：不按位置，只要求执行序列里**必须出现**这两个工具。
+      # 为什么加（2026-12-03 实测）：原来三步都写「5 个工具任一命中」，模型三步
+      # 全选了不支持日期区间的工具（performance / pnl / attribution），步数与域名都对，
+      # 判据全绿，而「近 3 个月收益」从未被真正查询过。位置不必钉死，查对的那个必须有。
+      plan_require: [get_portfolio_vs_benchmark, list_position_pnl]
       plan:
-        - tool: [get_portfolio_performance, list_position_pnl, get_return_attribution,
-                 get_portfolio_vs_benchmark, get_rebalance_reference]
-        - tool: [get_portfolio_performance, list_position_pnl, get_return_attribution,
-                 get_portfolio_vs_benchmark, get_rebalance_reference]
-        - tool: [get_portfolio_performance, list_position_pnl, get_return_attribution,
-                 get_portfolio_vs_benchmark, get_rebalance_reference]
+        - tool: [get_portfolio_vs_benchmark, list_position_pnl, get_portfolio_performance,
+                 get_return_attribution, get_rebalance_reference]
+        - tool: [get_portfolio_vs_benchmark, list_position_pnl, get_portfolio_performance,
+                 get_return_attribution, get_rebalance_reference]
+        - tool: [get_portfolio_vs_benchmark, list_position_pnl, get_portfolio_performance,
+                 get_return_attribution, get_rebalance_reference]
       narrative:
         covers:
           - id: 近3个月持仓收益
             any: ['近3个月', '近三个月', '3个月', '近三月', '区间收益']
-            # 两个等价口径任一命中即算给出：range_rate 是百分比（近 3 月窗口 -19.44），
-            # xirr 是小数（0.3675→36.75%）。只钉一个会把另一种合法口径判成回避。
-            # 近 3 月窗口在真库可算；模型若没传日期（缺省全期）range_rate 会是 None
-            # （baseline_not_representative），字段无值跳过，不判红。
+            # 只钉 range_rate（区间收益，百分比）一个口径。
+            # 原来并列 performance.xirr 作等价口径是错的：xirr 是**全期**年化，
+            # 拿它回答「近 3 个月」等于换口径蒙判据（2026-12-03 实测正是这样绿的）。
+            # 日期已注入 system prompt（tool_budget.today_line），模型能自己倒推 start_date；
+            # 若真数据不可用（range_rate 为 None），按「工具已执行但无值」跳过，不误判。
             metric:
               - { tool: get_portfolio_vs_benchmark, field: range_rate }
-              - { tool: get_portfolio_performance, field: xirr }
           - id: 亏得最多的标的
             any: ['亏得最多', '亏损最大', '浮亏最大', '最大浮亏', '亏得最狠']
             metric: { tool: list_position_pnl, field: items.*.pnl, pick: min }
