@@ -422,7 +422,13 @@ def delete_credential(user_id: int, provider: str) -> bool:
 
 
 def list_connections(user_id: int) -> list[Dict[str, Any]]:
-    """连接管理页列表：**只返回可展示字段**，绝不返回密文 / token。"""
+    """连接管理页列表：**只返回可展示字段**，绝不返回密文 / token。
+
+    ``has_refresh_token`` 给前端的是**凭据健康度事实**，不是 token 本身：同为
+    ``active`` 且 ``expires_at`` 已过的两行，有 refresh_token 的那条下次调用会
+    自动续期（用户不必做任何事），没有的那条只能重授权。只回布尔——前端既拿不到
+    内容，也无从反推长度或前缀，与「密文不出本模块」同一条红线。
+    """
     with user_session() as db:
         rows = (
             db.query(UserMcpCredential)
@@ -434,6 +440,7 @@ def list_connections(user_id: int) -> list[Dict[str, Any]]:
             {
                 'provider': row.provider,
                 'auth_type': row.auth_type,
+                'has_refresh_token': bool(row.refresh_cipher),
                 'status': row.status,
                 'expires_at': row.expires_at.isoformat() if row.expires_at else None,
                 'updated_at': row.updated_at.isoformat() if row.updated_at else None,

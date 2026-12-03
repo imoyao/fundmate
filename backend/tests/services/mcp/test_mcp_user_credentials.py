@@ -219,14 +219,32 @@ def test_resolve_token_without_connection_never_uses_system_token(keys, two_user
 
 
 def test_delete_and_list_never_expose_secret(keys, two_users):
-    """断开即删行；列表只给可展示字段，不给密文 / token。"""
+    """断开即删行；列表只给可展示字段，不给密文 / token。
+
+    ``has_refresh_token`` 必须是**布尔事实**而非密文投影：oauth2 带 refresh 才
+    True，API Key 恒 False —— 前端靠它区分「过期可自愈」与「必须重授权」。
+    """
     user_id, other = two_users
     save_static_token(user_id, 'qieman', 'secret-to-delete')
-    save_oauth_token(user_id, 'tzzb', access_token='access-to-delete', expires_in=60)
+    save_oauth_token(
+        user_id,
+        'tzzb',
+        access_token='access-to-delete',
+        refresh_token='refresh-to-delete',
+        expires_in=60,
+    )
 
     listing = list_connections(user_id)
     assert {row['provider'] for row in listing} == {'qieman', 'tzzb'}
-    assert all('secret-to-delete' not in str(row) and 'access-to-delete' not in str(row) for row in listing)
+    by_provider = {row['provider']: row for row in listing}
+    assert by_provider['tzzb']['has_refresh_token'] is True
+    assert by_provider['qieman']['has_refresh_token'] is False
+    assert all(
+        'secret-to-delete' not in str(row)
+        and 'access-to-delete' not in str(row)
+        and 'refresh-to-delete' not in str(row)
+        for row in listing
+    )
     assert list_connections(other) == []
 
     assert delete_credential(user_id, 'qieman') is True
