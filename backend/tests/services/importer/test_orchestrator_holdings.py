@@ -7,6 +7,7 @@
 - 重复导入幂等（import_hash 去重）。
 """
 
+from datetime import date
 from pathlib import Path
 
 from app.domains.ledgers.models import Ledger
@@ -110,3 +111,66 @@ def test_commit_holdings_skips_error_rows(db):
     assert result['imported'] == 2
     assert result['skipped'] == 1
     assert db.query(Position).count() == 2
+
+
+def _cleared_position(make_position, cleared_at):
+    return make_position(
+        symbol='012345',
+        account_name='支付宝',
+        asset_type='fund',
+        quantity=0,
+        ownership_status='cleared',
+        cleared_at=cleared_at,
+    )
+
+
+def _holding_row(pos, snapshot_date):
+    return {
+        'symbol': '012345',
+        'name': '示例红利优选混合A',
+        'type': 'fund',
+        'quantity': 10000.0,
+        'price': 1.2,
+        'snapshot_date': snapshot_date,
+        'ledger_id': pos.ledger_id,
+        'account_name': '支付宝',
+        'source': 'e_account_holding',
+    }
+
+
+def test_commit_holdings_skips_stale_snapshot_for_cleared_position(db, make_position):
+    """快照日 <= 清仓日：上一轮的陈旧数据，不得把 cleared 行复活成幽灵份额。"""
+    pos = _cleared_position(make_position, date(2026, 1, 13))
+
+    result = _orch(db).commit_holdings([_holding_row(pos, '2025-12-01')])
+
+    assert result['imported'] == 0
+    assert result['skipped'] == 1
+    db.refresh(pos)
+    assert pos.ownership_status == 'cleared'
+    assert pos.quantity == 0
+
+
+def test_commit_holdings_accepts_snapshot_after_cleared(db, make_position):
+    """快照日晚于清仓日 = 新一轮周期，正常导入（守卫不得误伤正当再建仓）。"""
+    pos = _cleared_position(make_position, date(2026, 1, 13))
+
+    result = _orch(db).commit_holdings([_holding_row(pos, '2026-03-01')])
+
+    assert result['imported'] == 1
+    assert result['skipped'] == 0
+    db.refresh(pos)
+    assert pos.ownership_status == 'active'
+    assert pos.quantity > 0
+
+
+def test_commit_holdings_skips_snapshot_without_cleared_at(db, make_position):
+    """历史清仓行没有 cleared_at：没有可靠下界可判，保守跳过，交对账工作台校准。"""
+    pos = _cleared_position(make_position, None)
+
+    result = _orch(db).commit_holdings([_holding_row(pos, '2026-03-01')])
+
+    assert result['imported'] == 0
+    assert result['skipped'] == 1
+    db.refresh(pos)
+    assert pos.ownership_status == 'cleared'
