@@ -64,7 +64,8 @@ DIALOG_WIDTH_ATTR_RE = re.compile(r"""(?:^|\s):?width\s*=\s*(?:"([^"]*)"|'([^']*
 NUMERIC_WIDTH_RE = re.compile(r"\d+(?:px)?$")
 
 SKIP_MARKER = "layout-width-allow"
-# 弹窗专用豁免：写在开标签内（或 width 同行）。仅用于「宽度不由内容决定」的两个例外。
+# 弹窗专用豁免：写在开标签内（或 width 同行）。目前 0 处使用——两处非 px 宽度
+# （40vw / 表达式）本来就不命中，标记只留给将来「宽度确实不由内容决定」的弹窗。
 DIALOG_SKIP_MARKER = "dialog-width-allow"
 
 
