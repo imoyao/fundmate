@@ -52,6 +52,7 @@ def _load_builtins() -> None:
     if _BUILTINS_LOADED:
         return
     from app.services.mcp.providers import (  # noqa: F401  # 导入即注册；局部 import：不持有 provider 模块级依赖
+        jnami,
         qieman,
         tzzb,
         wind,
