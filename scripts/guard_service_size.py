@@ -487,7 +487,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/analytics/trading_behavior.py": {'lines': 263, 'max_func': 99, 'max_cc': 21},
     "backend/app/services/analytics/var.py": {'lines': 138, 'max_func': 35, 'max_cc': 9},
     "backend/app/services/asset_class.py": {'lines': 63, 'max_func': 3, 'max_cc': 2},
-    "backend/app/services/asset_search.py": {'lines': 256, 'max_func': 66, 'max_cc': 9},
+    "backend/app/services/asset_search.py": {'lines': 259, 'max_func': 66, 'max_cc': 9},
     "backend/app/services/async_backfill.py": {'lines': 314, 'max_func': 65, 'max_cc': 13},
     "backend/app/services/bias/__init__.py": {'lines': 32, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/bias/calculator.py": {'lines': 506, 'max_func': 57, 'max_cc': 15},

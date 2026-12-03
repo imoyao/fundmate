@@ -250,6 +250,30 @@ describe("useSecuritySearch 银行理财候选并入（#931 一期缺口）", ()
     expect(securityOptions.value[0].is_manual).toBeUndefined();
   });
 
+  it("候选带存续状态时标进 label：同名产品里已到期与运行期并存", async () => {
+    mockFunds.mockResolvedValue([] as never);
+    mockAssets.mockResolvedValue({
+      data: [
+        {
+          code: "Z7001620000047",
+          name: "招银理财招睿青葵系列一年定开002号固定收益类理财计划C款",
+          asset_type: "bank_wealth",
+          market: "",
+          venue: "",
+          extra: { status: "运行期" }
+        }
+      ],
+      message: "",
+      error_code: 0
+    } as never);
+
+    const { securityOptions, remoteSearch } = useSecuritySearch(() => "bank");
+    await remoteSearch("招银理财");
+
+    // 不标状态的话，「已到期」与「运行期」在下拉里长得一模一样
+    expect(securityOptions.value[0].type_label).toBe("银行理财 · 运行期");
+  });
+
   it("基金账户：理财候选被滤掉，只能搜到基金", async () => {
     mockFunds.mockResolvedValue([] as never);
     mockAssets.mockResolvedValue({
