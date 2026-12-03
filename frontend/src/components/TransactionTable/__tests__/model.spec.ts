@@ -14,13 +14,17 @@ import {
   assetCodeText,
   CLEARED_BADGE_TITLE,
   compareTradeDate,
+  displayTypeOf,
   formatTradeDate,
   isAccountLevel,
+  isConversionRow,
   isInternalSymbol,
   parseMigrationNote,
   positionStateOf,
   statusTone,
   typeClass,
+  typeClassOf,
+  typeLabelOf,
   type TransactionRow
 } from "../model";
 
@@ -218,5 +222,45 @@ describe("parseMigrationNote", () => {
     const r = parseMigrationNote("2026-08-14 买入");
     expect(r.isMigration).toBe(false);
     expect(r.displayText).toBe("2026-08-14 买入");
+  });
+});
+
+describe("转换腿的展示口径（设计 §3.4 / §6.6）", () => {
+  it("display_type 优先于 txn_type：转换腿不再显示成买入/卖出", () => {
+    const out = row({
+      type: "sell",
+      display_type: "convert",
+      conversion: { role: "out" }
+    });
+    const inn = row({
+      type: "buy",
+      display_type: "convert",
+      conversion: { role: "in" }
+    });
+    const refund = row({
+      type: "deposit",
+      display_type: "convert",
+      conversion: { role: "refund" }
+    });
+    expect(displayTypeOf(out)).toBe("convert");
+    expect(isConversionRow(out)).toBe(true);
+    expect(typeLabelOf(out)).toBe("转换转出");
+    expect(typeLabelOf(inn)).toBe("转换转入");
+    expect(typeLabelOf(refund)).toBe("转换退款");
+    // 转换是内部划转，不套买入红/卖出绿
+    expect(typeClassOf(out)).toBe("txn-type--info");
+    expect(typeClassOf(inn)).toBe("txn-type--info");
+  });
+
+  it("普通流水仍走 TXN_TYPE_LABELS，着色不变", () => {
+    expect(typeLabelOf(row({ type: "buy" }))).toBe("买入");
+    expect(typeLabelOf(row({ type: "sell" }))).toBe("卖出");
+    expect(typeClassOf(row({ type: "buy" }))).toBe("txn-type--rise");
+    expect(typeClassOf(row({ type: "sell" }))).toBe("txn-type--fall");
+  });
+
+  it("旧接口没有 display_type 时退回 type，不影响存量行", () => {
+    expect(displayTypeOf(row({ type: "buy" }))).toBe("buy");
+    expect(isConversionRow(row({ type: "buy" }))).toBe(false);
   });
 });

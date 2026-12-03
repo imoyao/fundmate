@@ -247,6 +247,25 @@ describe("monthSummaryOf", () => {
   it("空数组产出零值（月头不显示 NaN）", () => {
     expect(monthSummaryOf([])).toEqual({ count: 0, buy: 0, sell: 0, net: 0 });
   });
+
+  it("转换的转出/转入不计入买入/卖出，退款腿只计入净额", () => {
+    const conv = (
+      id: number,
+      role: "out" | "in" | "refund",
+      type: string,
+      amount: number
+    ) =>
+      txn({ id, type, amount, display_type: "convert", conversion: { role } });
+    const summary = monthSummaryOf([
+      conv(1, "out", "sell", 1083.71),
+      conv(2, "in", "buy", 1051.31),
+      conv(3, "refund", "deposit", 32.4)
+    ]);
+    // 两条内部划转腿对账时不能冒充「这个月买/卖了多少」；退款才是真实现金入账
+    expect(summary.buy).toBe(0);
+    expect(summary.sell).toBe(0);
+    expect(summary.net).toBeCloseTo(32.4, 6);
+  });
 });
 
 describe("resolveOpenMonths", () => {
@@ -322,11 +341,12 @@ describe("monthLabel", () => {
 });
 
 describe("TXN_TYPE_OPTIONS", () => {
-  it("一级筛选是「全部 + 五种业务类型」，值是后端 txn_type 原值", () => {
+  it("一级筛选是「全部 + 六种业务类型」（转换是一等类型）", () => {
     expect(TXN_TYPE_OPTIONS.map(o => o.value)).toEqual([
       "",
       "buy",
       "sell",
+      "convert",
       "dividend",
       "deposit",
       "withdraw"
@@ -335,14 +355,16 @@ describe("TXN_TYPE_OPTIONS", () => {
 });
 
 describe("timelineIcon / timelineDotClass", () => {
-  it("五种操作各有图标与色点", () => {
+  it("六种操作各有图标与色点", () => {
     expect(timelineIcon("buy")).toBe("ep:arrow-down");
     expect(timelineIcon("sell")).toBe("ep:arrow-up");
+    expect(timelineIcon("convert")).toBe("ep:switch");
     expect(timelineIcon("dividend")).toBe("ep:present");
     expect(timelineIcon("deposit")).toBe("ep:wallet");
     expect(timelineIcon("withdraw")).toBe("ep:money");
     expect(timelineDotClass("buy")).toBe("dot-buy");
     expect(timelineDotClass("sell")).toBe("dot-sell");
+    expect(timelineDotClass("convert")).toBe("dot-convert");
     expect(timelineDotClass("dividend")).toBe("dot-dividend");
     expect(timelineDotClass("deposit")).toBe("dot-deposit");
     expect(timelineDotClass("withdraw")).toBe("dot-withdraw");

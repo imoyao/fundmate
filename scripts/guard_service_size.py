@@ -404,6 +404,17 @@ NEW_FILE_LIMITS = {
 # `services/strategy_engine/signal_alerts.py`（321/52/13）、
 # `services/sync/jobs/strategy_signal_job.py`（255/34/8）均走 NEW_FILE_LIMITS 并登记基线，
 # 未放大任何存量函数职责（唯一变化是把一条既有职责拆得更细）。
+# 2026-12-03 转换腿按「转换」展示（设计 §3.4）按 `--report` 回写三项，**全部向下收紧**，
+# 并把汇总从 transaction_service 整体拆出（加字段不是变厚的理由）：
+# - `services/transaction_service.py` 509→454 / **max_func 69→64**：`build_transaction_summary`
+#   （96 行）连同口径 docstring 整体迁到新文件 `services/transaction_summary.py`
+#   （120/96/7，走 NEW_FILE_LIMITS 并登记基线）；`_filtered_transaction_query` 改为公开
+#   `filtered_transaction_query`（唯一 WHERE 出口，列表 / 汇总 / CSV 共用，两模块各持一份
+#   必然漂）。行数与最大函数同时下降，是拆分结果，不是放宽。
+# - `services/ledger_service.py` 699→697、`services/position_display.py` 257 持平：
+#   两个序列化器要下发 `display_type` / `conversion`，改为展开
+#   `conversion_fields(txn)`（一行），并顺手删掉重复的 `# -*- coding: utf-8 -*-`
+#   与只含单名的括号 import——净减，不比基线厚。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -605,7 +616,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/ledger_presenter.py": {'lines': 82, 'max_func': 57, 'max_cc': 10},
     # 2026-12-02 D147 按 --report 实测收紧一项：接入摊薄成本时把总市值聚合的注释
     # 压回一行，max_func 120→119（只减不增，非放宽）。
-    "backend/app/services/ledger_service.py": {'lines': 699, 'max_func': 119, 'max_cc': 23},
+    "backend/app/services/ledger_service.py": {'lines': 697, 'max_func': 119, 'max_cc': 23},
     # 2026-11-07 收紧（非放宽）：P0 派生上移 + 压注释 665→664；随后把「分组↔口径
     # 一致性守卫」抽到 services/ledger_category_guard.py（新文件走 NEW_FILE_LIMITS），
     # update_ledger 由 4 行分支收成 1 行调用 ⇒ 664→663 / 154→152 / 49→48。
@@ -851,7 +862,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/today_pnl.py": {'lines': 553, 'max_func': 182, 'max_cc': 37},
     "backend/app/services/trade_timeline.py": {'lines': 497, 'max_func': 235, 'max_cc': 35},
     "backend/app/services/trading.py": {'lines': 147, 'max_func': 34, 'max_cc': 10},
-    "backend/app/services/transaction_service.py": {'lines': 509, 'max_func': 69, 'max_cc': 10},
+    "backend/app/services/transaction_service.py": {'lines': 454, 'max_func': 64, 'max_cc': 10},
+    "backend/app/services/transaction_summary.py": {'lines': 120, 'max_func': 96, 'max_cc': 7},
     "backend/app/services/txn_name_resolver.py": {'lines': 258, 'max_func': 64, 'max_cc': 31},
     "backend/app/services/user_profile.py": {'lines': 88, 'max_func': 49, 'max_cc': 9},
     "backend/app/services/watchlist_display.py": {'lines': 1772, 'max_func': 239, 'max_cc': 68},

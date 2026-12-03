@@ -18,13 +18,15 @@ import TransactionAccountCell from "@/components/TransactionTable/TransactionAcc
 import MigrationNoteTag from "@/components/TransactionTable/MigrationNoteTag.vue";
 import {
   CLEARED_BADGE_TITLE,
+  displayTypeOf,
+  isConversionRow,
   parseMigrationNote,
   positionStateOf,
   statusTone,
-  typeClass,
+  typeClassOf,
+  typeLabelOf,
   type TransactionRow
 } from "@/components/TransactionTable/model";
-import { txnTypeLabel } from "@/constants";
 import { formatDate } from "@/utils/date";
 import { txnStatusLabel } from "@/utils/transactionStatus";
 import { signedAmount, timelineDotClass } from "./transactionListModel";
@@ -42,6 +44,20 @@ const row = computed<TransactionRow>(() => ({
 
 const cleared = computed(() => positionStateOf(row.value) === "cleared");
 
+/**
+ * 转换的转出 / 转入是**内部划转**，不是现金进出：显示金额但不能带 ±
+ * （带符号会被读成「卖了一笔换回现金」，正是用户反馈的对账困惑）。
+ * 退款腿是真实现金入账，保留 +。
+ */
+const showAmountSign = computed(
+  () => !(isConversionRow(row.value) && row.value.conversion?.role !== "refund")
+);
+
+const amountValue = computed(() => {
+  const value = signedAmount(props.txn);
+  return showAmountSign.value ? value : Math.abs(value);
+});
+
 /** 备注是否为「系统迁移占位」：是则渲染安静徽标 + 人话，否则原样显示 */
 const noteView = computed(() => parseMigrationNote(props.txn.notes));
 
@@ -56,12 +72,12 @@ const dayText = computed(() => {
   <li class="txn-row">
     <span
       class="txn-row__dot"
-      :class="timelineDotClass(txn.type)"
+      :class="timelineDotClass(displayTypeOf(row))"
       aria-hidden="true"
     />
     <span class="txn-row__date">{{ dayText }}</span>
-    <span class="txn-row__type" :class="typeClass(txn.type)">{{
-      txnTypeLabel(txn.type) || txn.type
+    <span class="txn-row__type" :class="typeClassOf(row)">{{
+      typeLabelOf(row)
     }}</span>
     <span class="txn-row__asset">
       <span class="txn-row__name">{{ txn.position_name }}</span>
@@ -77,7 +93,12 @@ const dayText = computed(() => {
       <TransactionAccountCell :row="row" />
     </span>
     <span class="txn-row__amount">
-      <MoneyDisplay :value="signedAmount(txn)" :auto-color="false" size="sm" />
+      <MoneyDisplay
+        :value="amountValue"
+        :show-sign="showAmountSign"
+        :auto-color="false"
+        size="sm"
+      />
     </span>
     <span class="txn-status" :class="`txn-status--${statusTone(txn.status)}`">{{
       txnStatusLabel(txn.status)
@@ -138,6 +159,11 @@ const dayText = computed(() => {
   background: var(--text-tertiary-ink);
 }
 
+/* 转换：内部划转，没有涨跌语义 → 中性色（与买入红 / 卖出绿明确区分） */
+.dot-convert {
+  background: var(--color-info-ink);
+}
+
 .txn-row__date {
   flex: 0 0 auto;
   width: 52px;
@@ -150,8 +176,11 @@ const dayText = computed(() => {
 
 .txn-row__type {
   flex: 0 0 auto;
-  width: 56px;
+
+  /* 4 字类型（转换转出 / 转换转入）要完整显示，56px 会截断 */
+  width: 64px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .txn-row__asset {

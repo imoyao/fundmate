@@ -5,7 +5,8 @@
  * 日期口径、排序键、类型着色都属于「口径」，与 el-table 骨架无关；抽成纯 TS 还能被
  * 单测直接覆盖，不必挂载组件。
  */
-import type { TransactionDetail } from "@/api/transactions";
+import type { ConversionMeta, TransactionDetail } from "@/api/transactions";
+import { txnTypeLabel } from "@/constants";
 import { formatDate } from "@/utils/date";
 
 /**
@@ -17,6 +18,16 @@ export interface TransactionRow {
   id: number;
   /** 交易类型：buy/sell/dividend/dividend_reinvest/deposit/withdraw/split */
   type: string;
+  /**
+   * 展示类型（设计 §3.4）：转换腿 = `convert`，其余等于 `type`。
+   *
+   * 为什么展示不能只看 `type`：转换落库是 sell+buy，按 `type` 展示会在流水里
+   * 出现两条「卖出 / 买入」，用户对账时以为又申购了一笔。后端已算好并下发，
+   * 前端类型标签 / 颜色 / 图标只认它。
+   */
+  display_type?: string | null;
+  /** 转换腿的组信息；非转换腿为 null */
+  conversion?: ConversionMeta | null;
   trade_date?: string | null;
   confirm_date?: string | null;
   price?: number | null;
@@ -135,6 +146,48 @@ export function typeClass(type: string): string {
   if (type === "buy" || type === "deposit") return "txn-type--rise";
   if (type === "sell" || type === "withdraw") return "txn-type--fall";
   return "txn-type--info";
+}
+
+/** 展示类型（设计 §3.4）：后端已算好 `display_type`，旧接口缺失时退回 `type`。 */
+export function displayTypeOf(row: TransactionRow): string {
+  return row.display_type || row.type;
+}
+
+/** 是否转换腿（含退款腿）。 */
+export function isConversionRow(row: TransactionRow): boolean {
+  return displayTypeOf(row) === "convert" || Boolean(row.conversion?.role);
+}
+
+/**
+ * 转换腿的方向文案。
+ *
+ * 为什么不用笼统的「转换」：一次转换有转出 / 转入两条腿（可能还有退款），
+ * 用户对账时要能一眼看出「这笔钱从哪只基金走、到哪只基金去」。笼统标「转换」
+ * 会让两条同组流水看起来完全一样，反而更难核。
+ */
+export function conversionRoleLabel(row: TransactionRow): string {
+  switch (row.conversion?.role) {
+    case "out":
+      return "转换转出";
+    case "in":
+      return "转换转入";
+    case "refund":
+      return "转换退款";
+    default:
+      return "转换";
+  }
+}
+
+/** 类型标签：转换腿按角色显示，其余走全站唯一的 TXN_TYPE_LABELS。 */
+export function typeLabelOf(row: TransactionRow): string {
+  if (isConversionRow(row)) return conversionRoleLabel(row);
+  return txnTypeLabel(row.type) || row.type;
+}
+
+/** 类型着色：转换是内部划转，没有涨跌语义，一律中性色（设计 §6.6）。 */
+export function typeClassOf(row: TransactionRow): string {
+  if (isConversionRow(row)) return "txn-type--info";
+  return typeClass(row.type);
 }
 
 /**
