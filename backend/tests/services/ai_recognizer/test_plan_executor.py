@@ -164,6 +164,67 @@ def test_first_step_keeps_collected_params_but_later_steps_do_not():
     assert 'days' not in seen[1][1], '后续步只认模型给的结构，不继承首步工作参数'
 
 
+# ── 回归：跨轮工作内存不得让别轮工具报「未知参数」（2026-12-03 生产实测） ──────
+def test_collected_params_only_inherit_keys_declared_by_the_tool():
+    """上一问的 fund_code 不得并进下一问的工具参数（实测整轮「分析失败」的根因）。"""
+    merged = plan_executor.inherit_params(T1, {'family_id': 1, 'fund_code': '023887'}, {'family_id': 1})
+    assert merged == {'family_id': 1}
+
+
+def test_model_supplied_params_are_not_filtered_so_unknown_keys_still_fail_closed():
+    """反向保护：模型显式给的未知键必须原样交给校验器报错，不能被这条过滤吞掉。"""
+    merged = plan_executor.inherit_params(T1, {}, {'family_id': 999, 'bogus': 1})
+    assert merged == {'family_id': 999, 'bogus': 1}
+
+
+def test_zero_arg_tool_drops_params_from_both_sources():
+    assert plan_executor.inherit_params('get_market_temperature', {'fund_code': '023887'}, {}) == {}
+    assert plan_executor.inherit_params('get_market_temperature', {}, {'fund_code': '023887'}) == {}
+
+
+def test_plan_later_step_zero_arg_tool_receives_no_params():
+    seen = []
+
+    def runner(name, params, server_ctx=None):
+        seen.append((name, dict(params)))
+        return _out({'items': [{'symbol': 'A'}]})
+
+    plan = [{'tool': T1}, {'tool': 'get_market_temperature', 'tool_params': {'fund_code': '023887'}}]
+    result = plan_executor.execute({'action': 'execute_tool', 'plan': plan}, {}, None, runner)
+    assert result['status'] == 'success'
+    assert seen[1] == ('get_market_temperature', {})
+
+
+def test_run_agent_drops_stale_collected_param_for_zero_arg_tool(monkeypatch):
+    """端到端钉：上一轮存下 fund_code 后问「市场机会」，零参工具仍须成功执行。"""
+    from app.domains.agent.models import AgentSession
+    from app.services.ai_recognizer import llm as llm_mod
+
+    seen = []
+
+    def fake_llm(content, system_prompt, **kwargs):
+        if kwargs.get('response_format'):
+            return json.dumps(
+                {'action': 'execute_tool', 'tool_name': 'get_market_temperature', 'tool_params': {}},
+                ensure_ascii=False,
+            )
+        return '【结论】市场温度已核对。\n【明细】暂无。\n【风险提示】暂无。'
+
+    def fake_run(name, params, server_ctx=None):
+        seen.append((name, dict(params)))
+        return {'status': 'success', 'data': {'composite_temperature': {'value': 42}}}
+
+    monkeypatch.setattr(llm_mod, 'call_llm', fake_llm)
+    monkeypatch.setattr(agent_loop.ToolExecutor, 'run', staticmethod(fake_run))
+    monkeypatch.setattr(agent_loop, '_write_trace', lambda *a, **k: None)
+
+    session = AgentSession(session_id='pe-zero-arg', user_id=1, state={'collected_params': {'fund_code': '023887'}})
+    out = agent_loop.run_agent('现在市场机会怎么样', session)
+
+    assert out['type'] == 'result'
+    assert seen == [('get_market_temperature', {})]
+
+
 def test_multi_step_prompt_helpers_cover_every_step():
     result = {
         'status': 'success',
