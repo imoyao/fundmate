@@ -154,6 +154,10 @@ export interface PositionTransaction {
   id: number;
   trade_date: string | null;
   txn_type: string;
+  /** 展示类型（设计 §3.4）：转换腿 = convert，其余等于 txn_type */
+  display_type?: string | null;
+  /** 转换腿的组信息；非转换腿为 null */
+  conversion?: import("@/api/transactions").ConversionMeta | null;
   quantity: number;
   price: number;
   amount: number;

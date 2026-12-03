@@ -18,6 +18,7 @@ from app.domains.assets.models import Asset
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
+from app.services.conversion_meta import conversion_meta, display_type_of
 from app.services.fund_utils import should_exclude_from_investment
 from app.services.nav_service import NavService
 from app.services.pnl_settle import is_settled_today
@@ -679,6 +680,9 @@ class LedgerService:
                     'confirm_date': iso_date_only(t.confirm_date),
                     'trade_date': iso_date_only(t.trade_date),
                     'txn_type': t.txn_type,
+                    # 转换腿的展示类型与组信息（设计 §3.4）：与资产流水页同口径。
+                    'display_type': display_type_of(t),
+                    'conversion': conversion_meta(t),
                     'asset_type': t.asset_type or asset_types.get(t.id),
                     'position_name': display_asset_name(
                         position_name=t.position_name or pos_names.get(t.id),

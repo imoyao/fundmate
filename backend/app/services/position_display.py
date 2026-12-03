@@ -28,6 +28,7 @@ from app.domains.ledgers.visibility import restrict_visible
 from app.domains.portfolios.models import Portfolio
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
+from app.services.conversion_meta import conversion_meta, display_type_of
 from app.services.family_member_service import ledger_ids_for_member
 from app.services.portfolio_service import portfolio_position_conditions
 from app.services.position_presenter import enrich_position_dict
@@ -57,6 +58,9 @@ def serialize_position_transaction(txn: Transaction, position: Optional[Position
         'trade_date': iso_date_only(txn.trade_date),
         'confirm_date': iso_date_only(txn.confirm_date),
         'txn_type': txn.txn_type,
+        # 转换腿的展示类型与组信息（设计 §3.4）：与资产流水页同口径。
+        'display_type': display_type_of(txn),
+        'conversion': conversion_meta(txn),
         'asset_type': txn.asset_type or (position.asset_type if position else None),
         'quantity': Money.min_unit_to_shares(txn.quantity),
         'price': Money.price_units_to_yuan(txn.price),

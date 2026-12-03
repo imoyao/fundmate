@@ -1,6 +1,18 @@
 // src/api/transactions.ts
 import { http } from "@/utils/http";
 
+/** 转换腿的组信息（后端 `extra.conversion`）。落库类型仍是 buy/sell/deposit。 */
+export interface ConversionMeta {
+  /** 组内角色：转出 / 转入 / 退款 */
+  role: "out" | "in" | "refund";
+  /** 组号（`C20251209D3DEEA`），同组腿共享 */
+  group_no?: string;
+  /** 对手方基金代码：转出腿指向转入基金，反之亦然 */
+  counter_symbol?: string;
+  /** 待确认 / 已确认等状态（当前写入 `pending`） */
+  status?: string;
+}
+
 /** 交易流水记录（对齐 build_transaction_list 行结构；金额为元、份额为份） */
 export interface TransactionRecord {
   id: number;
@@ -17,6 +29,15 @@ export interface TransactionRecord {
   /** 资产代码（后端 `transactions.symbol` 快照；账户级流水可能为 null） */
   symbol?: string | null;
   type: string;
+  /**
+   * 展示类型（设计 §3.4）：转换腿 = `convert`，其余等于 `type`。
+   *
+   * **类型标签 / 颜色 / 图标 / 筛选只认这个字段**——转换落库仍是 sell+buy，
+   * 直接按 `type` 展示会让用户看到两条孤立的买卖，对账时误以为又申购了一笔。
+   */
+  display_type?: string | null;
+  /** 转换腿的组信息；非转换腿为 null */
+  conversion?: ConversionMeta | null;
   asset_type: string | null;
   trade_date: string | null;
   confirm_date: string | null;
@@ -102,7 +123,7 @@ export interface TransactionSummaryBucket {
 /**
  * 交易流水汇总（`GET /api/transactions/summary/`，跟随筛选）。
  *
- * 公式在后端（设计 §四）：`净投入 = 买入 + 手续费 − 卖出 − 分红`。
+ * 公式在后端（设计 §四）：`净投入 = 买入 + 转换 + 手续费 − 卖出 − 分红`。
  * **前端不得二次求和**——本仓已有「两套盈亏口径并存、互相矛盾」的先例，聚合数字
  * 只能有一个出处；这里也不做「用当页数据凑数」，因为当页只有 20 条。
  */
@@ -110,6 +131,12 @@ export interface TransactionSummary {
   buy: TransactionSummaryBucket;
   sell: TransactionSummaryBucket;
   dividend: TransactionSummaryBucket;
+  /**
+   * 转换（设计 §3.4 单列）：`count` 是**组数**不是腿数；`amount` 是净额
+   * （转入 − 转出，正=净投入）。转换的两条腿不再计入上面的买入 / 卖出桶，
+   * 否则用户会看到一笔没发生过的申购成交额。
+   */
+  convert: TransactionSummaryBucket;
   /** `Σ fee`（元，全类型） */
   fee: number;
   /** 净投入（元）：正数＝净投入，负数＝净取出；符号必须显示 */
@@ -118,7 +145,12 @@ export interface TransactionSummary {
 
 /** 交易流水查询参数（对齐后端 list_transactions 的 query args） */
 export interface TransactionListParams {
-  /** 交易类型过滤（后端 txn_type 等值匹配） */
+  /**
+   * 交易类型过滤：buy/sell/dividend/deposit/withdraw/**convert**。
+   *
+   * `convert` 走 `extra.conversion` 组过滤（不是 txn_type 等值）；选普通类型时
+   * 后端会剔除转换腿——筛「买入」只应看到真的申购。
+   */
   type?: string;
   /** 时间范围：1m/3m/6m/1y/custom */
   time_range?: string;

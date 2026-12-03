@@ -40,7 +40,6 @@ confirm_date，同一笔交易两端显示可以不同天）； * - 类型着色
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
-import { txnTypeLabel } from "@/constants";
 import { formatQuantity } from "@/utils/format";
 import { pricePrecision } from "@/utils/pricePrecision";
 import { txnStatusLabel } from "@/utils/transactionStatus";
@@ -54,7 +53,8 @@ import {
   compareTradeDate,
   formatTradeDate,
   statusTone,
-  typeClass,
+  typeClassOf,
+  typeLabelOf,
   type TransactionDetailState,
   type TransactionRow
 } from "./model";
@@ -195,8 +195,8 @@ const { handleExpandChange } = createExpandAccordion({
     </el-table-column>
     <el-table-column label="类型" min-width="60">
       <template #default="{ row }">
-        <span :class="typeClass(row.type)">{{
-          txnTypeLabel(row.type) || row.type
+        <span :class="typeClassOf(row as TransactionRow)">{{
+          typeLabelOf(row as TransactionRow)
         }}</span>
       </template>
     </el-table-column>

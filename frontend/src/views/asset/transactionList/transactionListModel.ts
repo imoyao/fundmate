@@ -53,6 +53,7 @@ export const TXN_TYPE_OPTIONS: { label: string; value: string }[] = [
   { label: "全部", value: "" },
   { label: "买入", value: "buy" },
   { label: "卖出", value: "sell" },
+  { label: "转换", value: "convert" },
   { label: "分红", value: "dividend" },
   { label: "存入", value: "deposit" },
   { label: "取出", value: "withdraw" }
@@ -200,6 +201,20 @@ export function groupByMonth(list: TransactionRecord[]): MonthGroup[] {
   });
 }
 
+/** 是否转换腿（含退款腿）：后端 `display_type='convert'` 或带角色元数据。 */
+export function isConversionRecord(txn: TransactionRecord): boolean {
+  return txn.display_type === "convert" || Boolean(txn.conversion?.role);
+}
+
+/** 转换的转出 / 转入是内部划转；退款腿才是真实现金入账。 */
+export function isConversionTransfer(txn: TransactionRecord): boolean {
+  return (
+    isConversionRecord(txn) &&
+    txn.conversion?.role !== "refund" &&
+    txn.conversion?.role !== undefined
+  );
+}
+
 /** 月内合计：笔数 / 买入 / 卖出 / 净额 */
 export function monthSummaryOf(records: TransactionRecord[]): MonthSummary {
   let buy = 0;
@@ -207,6 +222,10 @@ export function monthSummaryOf(records: TransactionRecord[]): MonthSummary {
   let net = 0;
   records.forEach(txn => {
     const amount = Number(txn.amount) || 0;
+    // 转换的转出/转入是同一笔钱换个基金，不是真的买卖：
+    // 计入买入/卖出会让「这个月买了多少」凭空多出一笔（用户正是拿它对账）。
+    // 退款腿是现金入账，继续计入净额；转出/转入两腿互相抵消，不计净额。
+    if (isConversionTransfer(txn)) return;
     if (txn.type === "buy") buy += amount;
     else if (txn.type === "sell") sell += amount;
     net += signedAmount(txn);
@@ -255,6 +274,7 @@ export function timelineIcon(type: string): string {
   const map: Record<string, string> = {
     buy: "ep:arrow-down",
     sell: "ep:arrow-up",
+    convert: "ep:switch",
     dividend: "ep:present",
     deposit: "ep:wallet",
     withdraw: "ep:money"
@@ -266,6 +286,7 @@ export function timelineDotClass(type: string): string {
   const map: Record<string, string> = {
     buy: "dot-buy",
     sell: "dot-sell",
+    convert: "dot-convert",
     dividend: "dot-dividend",
     deposit: "dot-deposit",
     withdraw: "dot-withdraw"

@@ -16,7 +16,7 @@ import csv
 import io
 from datetime import timedelta
 
-from sqlalchemy import func, or_
+from sqlalchemy import and_, case, func, or_
 
 from app.core.constants import DIVIDEND_TXN_TYPES
 from app.core.money import Money
@@ -31,6 +31,7 @@ from app.domains.transactions.dates import (
     order_by_effective_day as _order_by_effective_day,
 )
 from app.domains.transactions.models import Transaction
+from app.services.conversion_meta import conversion_meta, display_type_of
 from app.services.symbol_scope import build_transaction_symbol_conditions
 from app.services.trade_timeline import build_contribution_map
 from app.services.txn_name_resolver import (
@@ -123,6 +124,30 @@ def filters_from_args(args) -> dict:
     }
 
 
+_CONVERSION_LEG_LIKE = '%"conversion"%'
+
+
+def conversion_leg_condition():
+    """转换腿判据：``extra.conversion`` 存在（与 ``conversion_meta`` 的解析口径一致）。
+
+    用 ``LIKE`` 而不是 JSON 函数：``extra`` 是 Text 列，SQLite / PostgreSQL 都要能跑；
+    代价是「值里恰好出现同名子串」会误命中——本列只有转换链路写这个键，
+    且 ``conversion_meta`` 还会再校验 ``role``，误命中的行展示上仍是原类型。
+    """
+    return and_(
+        Transaction.link_group_id.isnot(None),
+        Transaction.extra.like(_CONVERSION_LEG_LIKE),
+    )
+
+
+def non_conversion_leg_condition():
+    """非转换腿判据（``extra`` 为 NULL 的行也算）。"""
+    return or_(
+        Transaction.extra.is_(None),
+        ~Transaction.extra.like(_CONVERSION_LEG_LIKE),
+    )
+
+
 def _filtered_transaction_query(db, family_id: int, filters: dict, visible_ids=None):
     """按筛选条件构造流水查询（列表 / 汇总 / 后续任何读路径共用同一套 WHERE）。
 
@@ -135,13 +160,21 @@ def _filtered_transaction_query(db, family_id: int, filters: dict, visible_ids=N
 
     op_type = filters.get('op_type')
     if op_type:
-        # 「分红」两个码并存（`dividend` 历史码 / `dividend_cash` 新码，真机实测 69 + 33 笔）。
-        # 只筛一个码会让列表和汇总同时少掉一批现金分红，而两边少的是同一批——看起来
-        # 完全自洽，就是和账对不上。
-        if op_type == 'dividend':
-            query = query.filter(Transaction.txn_type.in_(DIVIDEND_TXN_TYPES))
+        # 「转换」是一等展示类型（设计 §3.4）：按 extra.conversion 过滤整组，
+        # 不新增 txn_type 枚举（新增会漏进 8 处白名单，且多半是静默少算）。
+        if op_type == 'convert':
+            query = query.filter(conversion_leg_condition())
         else:
-            query = query.filter(Transaction.txn_type == op_type)
+            # 「分红」两个码并存（`dividend` 历史码 / `dividend_cash` 新码，真机实测 69 + 33 笔）。
+            # 只筛一个码会让列表和汇总同时少掉一批现金分红，而两边少的是同一批——看起来
+            # 完全自洽，就是和账对不上。
+            if op_type == 'dividend':
+                query = query.filter(Transaction.txn_type.in_(DIVIDEND_TXN_TYPES))
+            else:
+                query = query.filter(Transaction.txn_type == op_type)
+            # 转换腿已归「转换」，不再混进买入/卖出/存入的筛选结果——用户筛「买入」
+            # 看到的应该只是真的申购，而不是转换的转入腿。
+            query = query.filter(non_conversion_leg_condition())
 
     # 筛选：时间范围（#2914 修）
     # 此前用裸 `trade_date >= ?`：真实库 1,491/1,930 笔 `trade_date` 为 NULL（历史导入只填
@@ -235,11 +268,17 @@ def build_transaction_summary(db, family_id: int, filters: dict, visible_ids=Non
 
     ## 公式（文档与实现必须逐字一致，前端不做二次求和）
 
-       买入    = Σ amount WHERE type='buy'          （成交额，**不含**手续费）
-       卖出    = Σ amount WHERE type='sell'
-       分红    = Σ amount WHERE type ∈ {dividend, dividend_cash}
+       买入    = Σ amount WHERE type='buy'  且非转换腿  （成交额，**不含**手续费）
+       卖出    = Σ amount WHERE type='sell' 且非转换腿
+       分红    = Σ amount WHERE type ∈ {dividend, dividend_cash} 且非转换腿
+       转换    = 转换腿净额 = Σ 转入腿 amount − Σ 转出腿 amount（正=净投入）
        手续费  = Σ fee（全类型）
-       净投入  = 买入 + 手续费 − 卖出 − 分红
+       净投入  = 买入 + 转换 + 手续费 − 卖出 − 分红
+
+    **转换单列**：落库仍是 sell + buy（+ 退款），但转换是自己的一等展示类型
+    （设计 §3.4）。把两条腿算进「买入 / 卖出」会让没加过仓的用户看到凭空多出的
+    成交额；只看净额则恰好等于退回现金的那部分（转入 − 转出），与资金实际进出
+    一致，所以单列一个桶、并计入净投入。
 
     **分红是两个码的合计**：历史导入写 `dividend`，新链路写 `dividend_cash`，真机库里
     并存（实测 69 + 33 笔）。只认一个码不会报错，只会让「分红」少一截、净投入多一截，
@@ -258,46 +297,67 @@ def build_transaction_summary(db, family_id: int, filters: dict, visible_ids=Non
     （浮点累加在几百行上就会出现 0.01 的漂移，而这是要印在屏幕上的钱）。
 
     Returns:
-        ``{'buy': {'count', 'amount'}, 'sell': …, 'dividend': …, 'fee', 'net_invested'}``
+        ``{'buy': {'count', 'amount'}, 'sell': …, 'dividend': …, 'convert': …,
+        'fee', 'net_invested'}``
         ——金额单位元、``fee`` / ``net_invested`` 为标量。``net_invested`` 保留符号
-        （负数＝净取出），前端必须显示正负号。
+        （负数＝净取出），前端必须显示正负号。``convert.count`` 是**组数**不是腿数。
     """
+    query = _filtered_transaction_query(db, family_id, filters, visible_ids)
+    # 按「类型 × 是否转换腿」双维度分组：买入/卖出桶要剔除转换腿，净投入却必须
+    # 保留「转入 − 转出」的差额（退回现金），所以不能简单 WHERE 掉。
+    is_conversion = case((conversion_leg_condition(), 1), else_=0)
     rows = (
-        _filtered_transaction_query(db, family_id, filters, visible_ids)
-        .with_entities(
+        query.with_entities(
             Transaction.txn_type,
+            is_conversion.label('is_conversion'),
             func.count(Transaction.id),
             func.coalesce(func.sum(Transaction.amount), 0),
             func.coalesce(func.sum(Transaction.fee), 0),
         )
-        .group_by(Transaction.txn_type)
+        .group_by(Transaction.txn_type, is_conversion)
         .all()
     )
 
-    cents_by_type = {}
+    cents_by_key = {}
     fee_cents = 0
-    for txn_type, count, amount_cents, fee_sum_cents in rows:
-        cents_by_type[txn_type] = (int(count), int(amount_cents or 0))
+    for txn_type, conversion_flag, count, amount_cents, fee_sum_cents in rows:
+        cents_by_key[(txn_type, bool(conversion_flag))] = (int(count), int(amount_cents or 0))
         fee_cents += int(fee_sum_cents or 0)
 
-    def bucket(txn_type: str) -> dict:
-        count, amount_cents = cents_by_type.get(txn_type, (0, 0))
+    def bucket(txn_type: str, *, conversion: bool = False) -> dict:
+        count, amount_cents = cents_by_key.get((txn_type, conversion), (0, 0))
         return {'count': count, 'amount': Money.cents_to_yuan(amount_cents)}
 
     # 分红按**两码合计**（`dividend` + `dividend_cash`）：真机库里两个码并存，只认一个
     # 会少掉一批现金分红——数字看着正常，只是和账对不上。口径见 `DIVIDEND_TXN_TYPES`。
-    dividend_count = sum(cents_by_type.get(t, (0, 0))[0] for t in DIVIDEND_TXN_TYPES)
-    dividend_cents = sum(cents_by_type.get(t, (0, 0))[1] for t in DIVIDEND_TXN_TYPES)
+    dividend_count = sum(bucket(t, conversion=False)['count'] for t in DIVIDEND_TXN_TYPES)
+    dividend_cents = sum(cents_by_key.get((t, False), (0, 0))[1] for t in DIVIDEND_TXN_TYPES)
 
-    buy_cents = cents_by_type.get('buy', (0, 0))[1]
-    sell_cents = cents_by_type.get('sell', (0, 0))[1]
+    buy_cents = cents_by_key.get(('buy', False), (0, 0))[1]
+    sell_cents = cents_by_key.get(('sell', False), (0, 0))[1]
+    convert_buy_cents = cents_by_key.get(('buy', True), (0, 0))[1]
+    convert_sell_cents = cents_by_key.get(('sell', True), (0, 0))[1]
+    # 转入 − 转出：与「退回现金」一致（转入腿金额 + 退款腿金额 = 转出腿金额），
+    # 因此退款腿不重复计，转出/转入内部划转部分自动抵消。
+    convert_net_cents = convert_buy_cents - convert_sell_cents
+
+    # 转换「笔数」按组算：一笔转换有 2~3 条腿，按腿数会报成「3 笔」。
+    # 必须再叠一层转换腿判据：不带筛选时表里还有红利再投等其它 link_group_id 组，
+    # 只数 distinct 会把它们算进「转换」。
+    convert_groups = (
+        query.filter(conversion_leg_condition())
+        .with_entities(func.count(func.distinct(Transaction.link_group_id)))
+        .scalar()
+        or 0
+    )
 
     return {
         'buy': bucket('buy'),
         'sell': bucket('sell'),
         'dividend': {'count': dividend_count, 'amount': Money.cents_to_yuan(dividend_cents)},
+        'convert': {'count': int(convert_groups), 'amount': Money.cents_to_yuan(convert_net_cents)},
         'fee': Money.cents_to_yuan(fee_cents),
-        'net_invested': Money.cents_to_yuan(buy_cents + fee_cents - sell_cents - dividend_cents),
+        'net_invested': Money.cents_to_yuan(buy_cents + convert_net_cents + fee_cents - sell_cents - dividend_cents),
     }
 
 
@@ -334,6 +394,11 @@ def transaction_row(
             txn_type=t.txn_type,
         ),
         'type': t.txn_type,
+        # 展示类型（设计 §3.4）：转换腿 = 'convert'，其余 = txn_type。
+        # 前端类型标签 / 颜色 / 图标 / 筛选只认这个字段，不再按 txn_type 猜。
+        'display_type': display_type_of(t),
+        # 转换腿的组信息（role / group_no / counter_symbol）；非转换腿为 None。
+        'conversion': conversion_meta(t),
         'asset_type': t.asset_type or asset_types.get(t.id),
         'symbol': t.symbol,
         'trade_date': iso_date_only(t.trade_date),
