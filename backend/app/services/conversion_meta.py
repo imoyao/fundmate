@@ -6,13 +6,18 @@
 这类缺陷最难发现（见 docs/working-notes/fund-conversion-design-2026-10-17.md §3.4）。
 
 落库仍是 `sell` + `buy`（+ 退款 `deposit`），由 `extra.conversion.role` 标明组内角色；
-读侧统一经本模块给出 `display_type` 与 `conversion` 元数据，资产流水页 / 账本 Tab /
-持仓抽屉三个序列化出口都必须调用，避免同一条转换在三张表里长出三种样子。
+读侧统一经本模块给出 `display_type` / `conversion` 与 SQL 判据，资产流水页 / 账本 Tab /
+持仓抽屉必须调用同一份实现，避免同一条转换在三张表里长出三种样子。
 """
 
 import json
 
+from sqlalchemy import and_, or_
+
+from app.domains.transactions.models import Transaction
+
 CONVERT_DISPLAY_TYPE = 'convert'
+_CONVERSION_LEG_LIKE = '%"conversion"%'
 
 
 def conversion_meta(txn) -> dict | None:
@@ -41,4 +46,42 @@ def display_type_of(txn) -> str:
     return getattr(txn, 'txn_type', '') or ''
 
 
-__all__ = ['CONVERT_DISPLAY_TYPE', 'conversion_meta', 'display_type_of']
+def conversion_fields(txn) -> dict:
+    """列表行要下发的转换字段（``display_type`` + ``conversion``），三处序列化共用。
+
+    收成一个 dict 是为了「加一个转换字段只改一处」：资产流水页 / 账本 Tab / 持仓抽屉
+    各自 ``**conversion_fields(txn)`` 展开，不会有人只加一半、让同一条转换在三张表里
+    长出三种样子（本仓已因「三条序列化路径各拼字典」漏过字段）。
+    """
+    return {'display_type': display_type_of(txn), 'conversion': conversion_meta(txn)}
+
+
+def conversion_leg_condition():
+    """转换腿判据：``extra.conversion`` 存在（与 ``conversion_meta`` 的解析口径一致）。
+
+    用 ``LIKE`` 而不是 JSON 函数：``extra`` 是 Text 列，SQLite / PostgreSQL 都要能跑；
+    代价是「值里恰好出现同名子串」会误命中——本列只有转换链路写这个键，
+    且 ``conversion_meta`` 还会再校验 ``role``，误命中的行展示上仍是原类型。
+    """
+    return and_(
+        Transaction.link_group_id.isnot(None),
+        Transaction.extra.like(_CONVERSION_LEG_LIKE),
+    )
+
+
+def non_conversion_leg_condition():
+    """非转换腿判据（``extra`` 为 NULL 的行也算）。"""
+    return or_(
+        Transaction.extra.is_(None),
+        ~Transaction.extra.like(_CONVERSION_LEG_LIKE),
+    )
+
+
+__all__ = [
+    'CONVERT_DISPLAY_TYPE',
+    'conversion_fields',
+    'conversion_leg_condition',
+    'conversion_meta',
+    'display_type_of',
+    'non_conversion_leg_condition',
+]

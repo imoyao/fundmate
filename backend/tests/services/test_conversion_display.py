@@ -17,7 +17,8 @@ import json
 from datetime import datetime
 
 from app.services.conversion_meta import conversion_meta, display_type_of
-from app.services.transaction_service import build_transaction_list, build_transaction_summary
+from app.services.transaction_service import build_transaction_list
+from app.services.transaction_summary import build_transaction_summary
 
 GROUP = 'conv-group-0001'
 

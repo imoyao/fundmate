@@ -19,10 +19,10 @@ from app.services.position_service import PositionService
 from app.services.transaction_service import (
     build_transaction_detail,
     build_transaction_list,
-    build_transaction_summary,
     build_transactions_csv,
     filters_from_args,
 )
+from app.services.transaction_summary import build_transaction_summary
 
 bp = APIBlueprint('transactions', __name__, url_prefix='/api/transactions')
 
