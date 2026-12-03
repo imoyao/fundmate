@@ -37,6 +37,7 @@ from app.services.import_records import (
 )
 from app.services.importer.orchestrator_commit import refresh_prices_best_effort
 from app.services.importer.registry import get_holding_parser
+from app.services.importer.stale_snapshot_guard import is_stale_cleared_snapshot
 from app.services.institution_resolver import resolve_sales_institution_id
 from app.services.position_service import PositionService
 
@@ -212,11 +213,8 @@ class HoldingsMixin:
     def commit_holdings(self, raw_rows: list) -> dict:
         """接收前端提交的持仓行，过滤后经 upsert_from_holding 落库（不建流水）。
 
-        与 commit_from_preview（交易）完全并行。返回统计字典。
-        接口契约冻结（请求/响应格式不变）：内部仅增加 E账户防复活过滤——
-        source='e_account_holding' 的记录若已归因/已忽略（is_attributed/is_ignored），
-        直接跳过，避免旧调用方经快照全量 SET 复活已归因持仓（§1.2 原则 4）。
-        其他 source 的记录 meta 三元组为 NULL，查询天然不命中，不受影响。
+        与交易分支并行，接口契约冻结。防复活：已归因/已忽略的 E账户记录、以及
+        落在已清仓周期内的陈旧快照，都跳过（§1.2 原则 4）。
         """
         valid_rows = [r for r in raw_rows if not r.get('is_duplicate') and not r.get('error')]
         filter_skipped = len(raw_rows) - len(valid_rows)
@@ -238,6 +236,10 @@ class HoldingsMixin:
                         filter_skipped += 1
                         continue
                 data = self._build_holding_data(row)
+                if is_stale_cleared_snapshot(self.db, self.family_id, data):
+                    filter_skipped += 1
+                    logger.info(f'陈旧持仓快照已跳过: symbol={data["symbol"]}')
+                    continue
                 PositionService.upsert_from_holding(self.db, data)
                 imported += 1
             except Exception as e:
@@ -253,9 +255,7 @@ class HoldingsMixin:
 
         logger.info(f'持仓入库完成: 导入={imported}, 跳过={filter_skipped}, 错误={len(commit_errors)}')
         result = {'imported': imported, 'skipped': filter_skipped, 'errors': commit_errors}
-        # 静默回写一次持仓现价（#2232 项 3）：持仓快照里的现价来自文件本身（或成本价），
-        # 不回写一次的话，用户当天看到的盈亏与真实持仓对不上。why 与失败边界见
-        # `refresh_prices_best_effort`（service 层的统一入口，视图不参与）
+        # 静默回写现价（#2232）：口径与失败边界见 refresh_prices_best_effort。
         refreshed = refresh_prices_best_effort(self.db)
         if refreshed is not None:
             result['price_refresh'] = refreshed
