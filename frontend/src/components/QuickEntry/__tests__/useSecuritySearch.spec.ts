@@ -255,12 +255,12 @@ describe("useSecuritySearch 银行理财候选并入（#931 一期缺口）", ()
     mockAssets.mockResolvedValue({
       data: [
         {
-          code: "Z7001620000047",
+          code: "80039020",
           name: "招银理财招睿青葵系列一年定开002号固定收益类理财计划C款",
           asset_type: "bank_wealth",
           market: "",
           venue: "",
-          extra: { status: "运行期" }
+          extra: { status: "运行期", risk_level: "中低" }
         }
       ],
       message: "",
@@ -271,7 +271,33 @@ describe("useSecuritySearch 银行理财候选并入（#931 一期缺口）", ()
     await remoteSearch("招银理财");
 
     // 不标状态的话，「已到期」与「运行期」在下拉里长得一模一样
-    expect(securityOptions.value[0].type_label).toBe("银行理财 · 运行期");
+    expect(securityOptions.value[0].type_label).toBe(
+      "银行理财 · 运行期 · 中低"
+    );
+  });
+
+  it("目录候选没有产品状态时用期限类型兜底（宽表无 status 字段）", async () => {
+    mockFunds.mockResolvedValue([] as never);
+    mockAssets.mockResolvedValue({
+      data: [
+        {
+          code: "80038153",
+          name: '农银理财"农银时时付"开放式人民币理财产品',
+          asset_type: "bank_wealth",
+          market: "",
+          venue: "",
+          extra: { status: "", term_type: "日开放", risk_level: "低" }
+        }
+      ],
+      message: "",
+      error_code: 0
+    } as never);
+
+    const { securityOptions, remoteSearch } = useSecuritySearch(() => "bank");
+    await remoteSearch("农银时时付");
+
+    // 宽表只给期限类型，不给产品状态 —— 没有兜底就会退化成光秃秃的「银行理财」
+    expect(securityOptions.value[0].type_label).toBe("银行理财 · 日开放 · 低");
   });
 
   it("基金账户：理财候选被滤掉，只能搜到基金", async () => {
