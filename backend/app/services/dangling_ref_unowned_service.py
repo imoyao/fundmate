@@ -50,12 +50,7 @@ from app.services.dangling_identity import (
 
 # 同包内部复用既有 helper 是本域既有风格（dangling_ref_mislink_service 同款）；
 # 不复制净额 / 批次 / 序列化逻辑，保证两个清单的数字口径一致。
-from app.services.dangling_ref_service import (
-    _build_batches,
-    _net_min_units,
-    _shares,
-    _txn_brief,
-)
+from app.services.dangling_ref_service import _build_batches, _net_min_units, _pos_brief, _shares, _txn_brief
 
 #: 组级说明不预设单一修法：写死「只能补全标的或删除」在 rebuild 放开后就是假话；
 #: 「补全后自动挂回」由 flag ``auto_attach_after_enrich`` 表达（仅同账本唯一持仓时成立）。
@@ -65,8 +60,7 @@ _UNOWNED_BLOCK_REASON = '没有挂到任何持仓上：按组补全标的、按�
 def _unowned_flags(symbol: str, cands: list[Position]) -> list[str]:
     """组标签：只给用户还不知道的两件事（缺代码 / 有没有可挂回的持仓）。
 
-    刻意不产出 ``unowned``（身份由组字段给）与 ``has_symbol``（卡标题已显示代码）；
-    ``candidates`` 恒空——列出候选会诱导用户去找一个不存在的挂回按钮。
+    刻意不产出 ``unowned``（身份由组字段给）与 ``has_symbol``（卡标题已显示代码）。
     """
     flags = []
     if not symbol:
@@ -92,6 +86,10 @@ def _build_group(
     ``fixable`` 恒 ``False``、``dangling_position_ids`` 恒空（本类按定义
     ``position_id`` 全空）、``live_position`` 恒空；``candidates`` 仅在唯一候选时
     透出，供「核对并挂回」定位目标，写入仍由服务层现算并校验。
+
+    ``candidates`` 必须经 ``_pos_brief`` 序列化——它直接进 ``jsonify``。裸传 ``Position``
+    会让整个端点 500（``TypeError: Object of type Position is not JSON serializable``，
+    真机 2026-12-02 复现），且只在「存在唯一同身份持仓」时触发，最容易漏测。
     """
     cands, _live = position_candidates(ledger_positions, symbol, txns[0].asset_type)
     identity = identity_count(txns, name_index)
@@ -108,7 +106,7 @@ def _build_group(
         'dangling_position_ids': [],
         'net_units': _shares(_net_min_units(txns)),
         'live_position': None,
-        'candidates': cands if len(cands) == 1 else [],
+        'candidates': [_pos_brief(cands[0])] if len(cands) == 1 else [],
         'batch_id': first_batch_id,
         'batch_label': batch_label,
         'flags': _unowned_flags(symbol, cands),

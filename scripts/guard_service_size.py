@@ -501,7 +501,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # _txn_brief/_shares/_net_min_units/_build_batches。实测 {174, 53, 12}，远低于
     # 新增上限 {800, 120, 20}；登记是为了让「只减不增」立刻生效（参照
     # orphan_ledger_service #2875 先例），而不是靠 800 行余量给未来堆职责。
-    "backend/app/services/dangling_ref_unowned_service.py": {'lines': 174, 'max_func': 53, 'max_cc': 12},
+    # 2026-12-02 `candidates` 裸传 ORM 导致端点 500（真机实测）：改走 `_pos_brief`
+    # 序列化，顺带把 5 行的 import 折成 1 行 ⇒ 174→172，按 `--report` 实测收紧。
+    "backend/app/services/dangling_ref_unowned_service.py": {'lines': 172, 'max_func': 53, 'max_cc': 12},
     "backend/app/services/dividend_service.py": {'lines': 465, 'max_func': 112, 'max_cc': 25},
     # 2026-11-08：货基免税判定（#1661）曾把服务推到 662 行 / cc 34，触发本守卫。
     #   纯规则拆到 `services/dividend_tax_rules.py`（`is_dividend_income` /
