@@ -98,13 +98,38 @@ function buildManualOption(query: string, ledgerType: string): SecurityOption {
  * 走聚合搜索 `/api/search/assets/`（`useAssetSearch` 的注释里早已写明其用途包含
  * 「组合购买记账录入」），**不是** `/api/funds/search/`——后者只查 funds 名录，永远搜不到组合
  * （`services/asset_search._search_advisor_portfolios` 才是组合的 Provider）。
+ *
+ * ## 银行理财为什么也在这里并（#931 一期的缺口）
+ *
+ * 一期把 `search_bank_wealth` 注册进了聚合搜索的 Provider 表，但前端这里只 `filter`
+ * `portfolio` —— 后端的理财候选**从未到达过候选列表**。结果是：用户录过一次「招银理财
+ * 朝朝宝」，第二次记账仍要重新手敲登记编码与名称，一期做的搜索源等于白做。
+ *
+ * 只在 `bank` 账户下并：理财在银行渠道销售，基金/股票账户记它是品类错
+ * （与 `buildManualOption` 的「bank 账户才推 bank_wealth」同一口径）。
  */
-async function fetchPortfolioOptions(query: string): Promise<SecurityOption[]> {
+async function fetchAggregateOptions(
+  query: string,
+  ledgerType: string
+): Promise<SecurityOption[]> {
+  // 允许并入的品类：组合对所有账户开放，银行理财仅 bank 账户
+  const allowed = new Set<string>(["portfolio"]);
+  if (ledgerType === "bank") allowed.add("bank_wealth");
   try {
     const res = await searchAssets(query);
     return (res?.data ?? [])
-      .filter(d => d.asset_type === "portfolio")
+      .filter(d => allowed.has(d.asset_type))
       .map(d => {
+        if (d.asset_type === "bank_wealth") {
+          return {
+            symbol: d.code,
+            name: d.name,
+            // 理财无市场/场所归属（后端 venue 推断为 NO_VENUE），空串原样保留
+            market: d.market ?? "",
+            type: "bank_wealth",
+            type_label: "银行理财"
+          };
+        }
         const platform = getAdvisorPlatformLabel(d.extra?.platform);
         return {
           symbol: d.code,
@@ -116,7 +141,7 @@ async function fetchPortfolioOptions(query: string): Promise<SecurityOption[]> {
         };
       });
   } catch {
-    // 聚合搜索失败不让整条搜索链路失败：组合候选缺席，用户仍能正常记基金/证券
+    // 聚合搜索失败不让整条搜索链路失败：组合/理财候选缺席，用户仍能正常记基金/证券
     return [];
   }
 }
@@ -152,8 +177,8 @@ export function useSecuritySearch(getLedgerType: () => string) {
             subscription_rate: f.subscription_rate || DEFAULT_SUB_RATE
           };
         });
-        // 投顾组合只在基金/银行账户下可买（股票账户不陈列组合）
-        opts = [...opts, ...(await fetchPortfolioOptions(query))];
+        // 投顾组合与银行理财只在基金/银行账户下可买（股票账户不陈列）
+        opts = [...opts, ...(await fetchAggregateOptions(query, type))];
       } else {
         const res = await searchSecurities(query);
         const arr = Array.isArray(res) ? res : (res?.data ?? []);
