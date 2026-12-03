@@ -211,7 +211,9 @@ def execute(
             return {'status': 'error', 'msg': f'第 {i + 1} 步参数注入失败：{exc}'}
         out = run(tool, _strip_zero_arg(tool, params), server_ctx=server_ctx)
         if out.get('status') != 'success':
-            return {'status': 'error', 'msg': f'第 {i + 1} 步 {tool} 失败：{out.get("msg")}'}
+            # 保留 out 的 err_kind：丢掉它会让 DBUSY（争锁）退化成 INTERNAL，
+            # 用户拿到的文案就从「稍等重试」变成「记录到日志」——分级在这一层断链
+            return {**out, 'status': 'error', 'msg': f'第 {i + 1} 步 {tool} 失败：{out.get("msg")}'}
         outputs.append(out.get('data'))
         data_steps.append({'tool': tool, 'data': out.get('data')})
         # trace 只记模型给的结构占位，不记注入后的真实数值

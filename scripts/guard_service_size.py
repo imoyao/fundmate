@@ -415,6 +415,17 @@ NEW_FILE_LIMITS = {
 #   两个序列化器要下发 `display_type` / `conversion`，改为展开
 #   `conversion_fields(txn)`（一行），并顺手删掉重复的 `# -*- coding: utf-8 -*-`
 #   与只含单名的括号 import——净减，不比基线厚。
+# 2026-12-03 工具异常不再泄漏到前端（会话 3174963d 真机）按 `--report` **收紧**两条：
+# - `services/ai_recognizer/tools.py` 723→719：`run()` 的 `except` 分支从「内联 5 行
+#   logger.warning + 裸 `str(e)`」改为一行 `tool_errors.failure(name, params, started, e)`。
+#   分类、日志、结构化返回值整体下沉到新文件 `services/ai_recognizer/tool_errors.py`
+#   （110/22/6，走 NEW_FILE_LIMITS 并登记基线）。**方向是收紧**——原实现把 SQLAlchemy
+#   的完整 repr（含 SQL 语句 / 表名 / 列名）拼进 `msg`，经 `persist()` 永久写进会话历史。
+# - `services/ai_recognizer/agent_loop.py` max_func 303→302：重试轮那 3 行 f-string
+#   拼装改成 `tool_errors.retry_hint(result)`（单行），最终失败的 `f'分析失败：{msg}'`
+#   改成 `tool_errors.user_text(err_kind)`，行数不变但主循环函数短一行。
+#   注：`plan_executor.py` 那处 `{**out, ...}` 是「不丢 err_kind」，行数 +2 在同一文件
+#   的既有余量内（未触发基线回写）。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -445,7 +456,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/advisor_position.py": {'lines': 90, 'max_func': 45, 'max_cc': 7},
     "backend/app/services/advisor_profile.py": {'lines': 180, 'max_func': 59, 'max_cc': 6},
     "backend/app/services/ai_recognizer/__init__.py": {'lines': 34, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 800, 'max_func': 303, 'max_cc': 37},
+    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 800, 'max_func': 302, 'max_cc': 37},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
     "backend/app/services/ai_recognizer/cancellation.py": {'lines': 166, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 161, 'max_func': 91, 'max_cc': 20},
@@ -472,7 +483,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 纯计算与取数已下沉到 services/analytics/rebalance_reference*.py（新文件走
     # NEW_FILE_LIMITS），max_func 91 / max_cc 17 不变——没有放大任何既有函数职责。
     # 理由与实施边界见 docs/spec/agent-rebalance-reference-tool.md §12.6。
-    "backend/app/services/ai_recognizer/tools.py": {'lines': 723, 'max_func': 99, 'max_cc': 18},
+    "backend/app/services/ai_recognizer/tools.py": {'lines': 719, 'max_func': 99, 'max_cc': 18},
     "backend/app/services/analytics/__init__.py": {'lines': 39, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/analytics/behavior.py": {'lines': 340, 'max_func': 194, 'max_cc': 62},
     "backend/app/services/analytics/benchmark_comparison.py": {'lines': 307, 'max_func': 108, 'max_cc': 23},
