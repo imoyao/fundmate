@@ -16,7 +16,7 @@
 - 幂等键不得随持有份额漂移。
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from app.core.money import Money
@@ -460,6 +460,132 @@ def test_cleared_position_yields_no_records(db, make_position):
     )
     job = DividendSplitSyncJob(_FakeAdapter(), db)
     job.stats = {}
+    recs = job._events_to_records({'symbol': '018737', 'ex_date': RECENT, 'per_share': 0.0372})
+    assert recs == []
+
+
+def test_active_position_cleared_by_flows_yields_no_records(db, make_position, make_transaction):
+    """卖出流水已挂回持仓、但持仓行仍是 active（020106 实踩）：除息日在卖出后 ⇒ 不记分红。
+
+    悬空流水 reattach 时 ``recompute=false`` 不会驱动清仓；E 账户快照锚点甚至可能晚于
+    卖出日，于是 job 只看「active + 份额 > 0」就会把清仓后的分红又算一遍。
+    """
+    pos = make_position(
+        symbol='018737',
+        name='景顺长城景颐裕利债券C',
+        account_name='支付宝',
+        asset_type='fund',
+        quantity=1000,  # 故意保留旧份额，模拟未清仓的持仓行
+        avg_price=1.0,
+        current_price=1.0,
+    )
+    buy_day = RECENT - timedelta(days=200)
+    sell_day = RECENT - timedelta(days=100)
+    make_transaction(
+        position_id=pos.id,
+        ledger_id=pos.ledger_id,
+        txn_type='buy',
+        quantity=1000,
+        price=1.0,
+        symbol='018737',
+        confirm_date=buy_day,
+        trade_date=datetime.combine(buy_day, time.min),
+    )
+    make_transaction(
+        position_id=pos.id,
+        ledger_id=pos.ledger_id,
+        txn_type='sell',
+        quantity=1000,
+        price=1.2,
+        symbol='018737',
+        confirm_date=sell_day,
+        trade_date=datetime.combine(sell_day, time.min),
+    )
+    job = DividendSplitSyncJob(_FakeAdapter(), db)
+    job.stats = {}
+    job._position_rows = lambda s: [pos]  # 绕过 active_holdings，模拟 reattach 后仍 active
+    recs = job._events_to_records({'symbol': '018737', 'ex_date': RECENT, 'per_share': 0.0372})
+    assert recs == []
+
+
+def test_active_position_with_partial_sell_still_yields_records(db, make_position, make_transaction):
+    """只卖了一部分 ⇒ 除息日仍持有，分红照记（守卫不得过度吞掉真实分红）。"""
+    pos = make_position(
+        symbol='018737',
+        account_name='支付宝',
+        asset_type='fund',
+        quantity=600,
+        avg_price=1.0,
+        current_price=1.0,
+    )
+    buy_day = RECENT - timedelta(days=200)
+    sell_day = RECENT - timedelta(days=100)
+    make_transaction(
+        position_id=pos.id,
+        ledger_id=pos.ledger_id,
+        txn_type='buy',
+        quantity=1000,
+        price=1.0,
+        symbol='018737',
+        confirm_date=buy_day,
+        trade_date=datetime.combine(buy_day, time.min),
+    )
+    make_transaction(
+        position_id=pos.id,
+        ledger_id=pos.ledger_id,
+        txn_type='sell',
+        quantity=400,
+        price=1.2,
+        symbol='018737',
+        confirm_date=sell_day,
+        trade_date=datetime.combine(sell_day, time.min),
+    )
+    job = DividendSplitSyncJob(_FakeAdapter(), db)
+    job.stats = {}
+    job._position_rows = lambda s: [pos]
+    recs = job._events_to_records({'symbol': '018737', 'ex_date': RECENT, 'per_share': 0.0372})
+    assert len(recs) == 1
+    assert recs[0].amount == Decimal('22.32')  # 600 × 0.0372
+
+
+def test_stale_snapshot_anchor_cannot_revive_cleared_position(db, make_position, make_transaction):
+    """快照锚点晚于卖出日时是陈旧证据：不得把已清仓持仓在除息日"复活"（020106 十月分红）。"""
+    pos = make_position(
+        symbol='018737',
+        account_name='天天基金',
+        asset_type='fund',
+        quantity=480.2,
+        avg_price=1.0,
+        current_price=1.0,
+        snapshot_quantity=Money.shares_to_min_unit(Decimal('480.2')),
+        snapshot_date=RECENT - timedelta(days=50),  # 晚于卖出日
+        anchor_kind='external',
+    )
+    buy_day = RECENT - timedelta(days=200)
+    sell_day = RECENT - timedelta(days=100)
+    make_transaction(
+        position_id=pos.id,
+        ledger_id=pos.ledger_id,
+        txn_type='buy',
+        quantity=1000,
+        price=1.0,
+        symbol='018737',
+        confirm_date=buy_day,
+        trade_date=datetime.combine(buy_day, time.min),
+    )
+    make_transaction(
+        position_id=pos.id,
+        ledger_id=pos.ledger_id,
+        txn_type='sell',
+        quantity=1000,
+        price=1.2,
+        symbol='018737',
+        confirm_date=sell_day,
+        trade_date=datetime.combine(sell_day, time.min),
+    )
+    job = DividendSplitSyncJob(_FakeAdapter(), db)
+    job.stats = {}
+    job._position_rows = lambda s: [pos]
     recs = job._events_to_records({'symbol': '018737', 'ex_date': RECENT, 'per_share': 0.0372})
     assert recs == []
 
