@@ -320,4 +320,69 @@ test.describe("历史会话（常驻左栏 / 窄屏抽屉）", () => {
     ).toBeVisible();
     expect(deleted).toEqual(["sess-hist-1"]);
   });
+
+  /**
+   * 超长会话标题不得撑宽左栏（2026-12-03 用户真机：左栏被顶到 1000+、对话列压成 0）。
+   *
+   * 形态是**数据驱动**的：本地短标题看不出来，攒了十几条长提问后才炸。根因是 flex
+   * 子项的 `min-width` 默认 `auto`（= 不得窄于 min-content），而会话标题是
+   * `white-space: nowrap` ⇒ min-content 就是整行题目的宽度。
+   *
+   * 判据钉「左栏宽度 == 令牌 --agent-rail-w」而不是某个像素值：换令牌时用例自动跟着走；
+   * 再补两条旁证（标题真的走 ellipsis 截断、对话列仍占多数宽度），避免「左栏没撑开
+   * 但内容整体溢出」也算过。
+   */
+  test("桌面：超长标题不得撑宽左栏，对话列仍占多数宽度", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+
+    const LONG_TITLE =
+      "我近 3 个月的持仓收益如何？哪一个亏得最多？针对亏得最多的那个产品，" +
+      "给我一些调仓建议，它亏的原因是什么——是没有跟上市场还是自己出问题了？";
+    await page.route(/\/api\/agent\/sessions\/?(?:\?.*)?$/, async route => {
+      await route.fulfill({
+        json: {
+          ...listEnvelope,
+          data: [
+            {
+              ...listEnvelope.data[0],
+              title: LONG_TITLE,
+              preview: LONG_TITLE
+            }
+          ],
+          total: 1
+        }
+      });
+    });
+
+    await page.setViewportSize({ width: 1080, height: 700 });
+    await page.goto("/#/agent/chat");
+    const rail = page.locator(".agent-rail");
+    await expect(rail).toBeVisible();
+    await expect(page.getByText("1 条")).toBeVisible();
+
+    const railWidth = (await rail.boundingBox())!.width;
+    const chatWidth = (await page.locator(".chat-column").boundingBox())!.width;
+    const token = await page.evaluate(() =>
+      parseFloat(
+        getComputedStyle(
+          document.querySelector(".agent-page")!
+        ).getPropertyValue("--agent-rail-w")
+      )
+    );
+
+    expect(token).toBeGreaterThan(0); // 令牌读不到时下面两条会静默通过，先钉住
+    expect(Math.round(railWidth)).toBe(Math.round(token));
+    expect(chatWidth).toBeGreaterThan(railWidth * 1.5);
+
+    // 标题必须被 ellipsis 截断，而不是把容器撑开（scrollWidth > clientWidth 即证）
+    const clipped = await page
+      .locator(".session-history__item-title")
+      .first()
+      .evaluate(el => el.scrollWidth > el.clientWidth + 1);
+    expect(clipped).toBe(true);
+  });
 });
