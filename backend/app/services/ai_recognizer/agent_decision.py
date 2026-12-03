@@ -17,7 +17,9 @@
 触发判据刻意收得很窄：**只有「无 missing_params 的追问」才重问**。
 - ``missing_params`` 非空 = 模型已找对工具、只缺参数 → 重问无用，直接问用户；
 - 本轮本来就是全量清单（无域命中）→ 不存在「没看见」，重问纯浪费；
-- 回答「无法回答/需要更多信息」但没给 missing_params 的，正是「它想说不支持」的形态。
+- 回答「无法回答/需要更多信息」但没给 missing_params 的，正是「它想说不支持」的形态；
+- 本轮提问与最近两轮完全相同（``continuity.is_repeat``）→ 模型在承接上文，
+  再给全量清单也变不出新数据，重问只会把承接话术换成重复调用（2026-12-03 实测）。
 
 代价与可观测性
 --------------
@@ -29,7 +31,7 @@ import time
 
 from loguru import logger
 
-from app.services.ai_recognizer import tool_budget
+from app.services.ai_recognizer import continuity, tool_budget
 
 #: 决策轮温度。收在这里而非调用方，是因为它属于「决策轮」这条路径的固有参数，
 #: 与 ``agent_loop`` 里执行/叙事两条路径无关。
@@ -56,12 +58,13 @@ def _call(llm_call, content, system_prompt, usage_sink, should_abort, model):
     )
 
 
-def _needs_escalation(action, user_input):
-    """是否属于「模型没看见工具就说没有」的可疑追问。"""
+def _needs_escalation(action, user_input, history=None):
+    """是否属于「模型没看见工具就说没有」的可疑追问（重复提问除外）。"""
     return (
         action.get('action') == 'ask_clarification'
         and not action.get('missing_params')
         and bool(tool_budget.matched_domains(user_input))
+        and not continuity.is_repeat(history, user_input)
     )
 
 
@@ -76,18 +79,20 @@ def _prefer(new, old):
     return old
 
 
-def run_turn(llm_call, prompt_for, user_input, content, usage_sink=None, should_abort=None, model=None):
+def run_turn(llm_call, prompt_for, user_input, content, usage_sink=None, should_abort=None, model=None, history=None):
     """跑一次决策，返回 ``(action, elapsed_ms)``。
 
     ``prompt_for`` 是 ``agent_loop._decision_system_prompt``（按 ``user_input`` 预筛；
     传 ``''`` 得全量清单）。传函数而不是两个字符串，是为了让全量 prompt 只在真要重问时
     才拼出来——绝大多数轮次不该为兜底付拼装成本。
+    ``history`` 是本轮之前的对话原文：只用于判断「是不是把上一轮的问题再问一遍」，
+    命中则不让二次注入覆盖模型已经写好的承接话术。
     """
     started = time.monotonic()
     raw = _call(llm_call, content, prompt_for(user_input), usage_sink, should_abort, model)
     action = _parse(raw)
 
-    if not _needs_escalation(action, user_input):
+    if not _needs_escalation(action, user_input, history):
         return action, (time.monotonic() - started) * 1000
 
     logger.warning(

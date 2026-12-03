@@ -121,6 +121,46 @@ def test_retry_keeps_first_wording_when_still_unsupported():
     assert action['content'] == '当前不支持该类问题。'
 
 
+def test_repeat_question_does_not_escalate():
+    """重复提问时模型是在承接上文：全量清单也变不出新数据，重问只会换成重复调用。"""
+    call = FakeCall([CLARIFY_UNSUPPORTED])
+
+    action, _ = agent_decision.run_turn(
+        call,
+        fake_prompt_for(),
+        '最近市场有什么机会吗？',
+        'prompt',
+        should_abort=None,
+        model='m',
+        history=[{'user': '最近市场有什么机会吗？', 'assistant': '综合温度 24.5，偏低。'}],
+    )
+
+    assert len(call.calls) == 1, '重复提问不该再花一次全量清单调用'
+    assert action['action'] == 'ask_clarification'
+
+
+def test_repeat_detection_only_covers_the_recent_window():
+    """窗口外的同一问句不算重复：上文已不在 prompt 里，按新问题处理才符合模型所见。"""
+    call = FakeCall([CLARIFY_UNSUPPORTED, EXECUTE_TEMPERATURE])
+
+    action, _ = agent_decision.run_turn(
+        call,
+        fake_prompt_for(),
+        '最近市场有什么机会吗？',
+        'prompt',
+        should_abort=None,
+        model='m',
+        history=[
+            {'user': '最近市场有什么机会吗？', 'assistant': '综合温度 24.5，偏低。'},
+            {'user': '023887 收益怎么样', 'assistant': '近一年跌 36.23%。'},
+            {'user': '继续', 'assistant': '综合温度 24.5，偏低。'},
+        ],
+    )
+
+    assert len(call.calls) == 2
+    assert action['action'] == 'execute_tool'
+
+
 def test_cancellation_propagates_instead_of_swallowed():
     """取消必须上抛：吞掉它会变成「用户点了停止，循环继续发请求」。"""
     from app.services.ai_recognizer.llm_retry import LLMAborted

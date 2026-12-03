@@ -27,11 +27,11 @@
 """
 
 import json
-from typing import Callable, Optional
+from typing import Callable, List, Optional
 
 from loguru import logger
 
-from app.services.ai_recognizer import llm, narrative_stream, plan_executor, safety, thinking
+from app.services.ai_recognizer import continuity, llm, narrative_stream, plan_executor, safety, thinking
 from app.services.ai_recognizer import narrative_prompt as narrative_prompt_mod
 
 # 叙事轮的 system prompt 前缀（写数字的地方，L1 铁律由调用方拼进来）
@@ -62,11 +62,14 @@ def build_prompt(
     result: dict,
     data_json: str,
     thinking_param: Optional[str],
+    thread: str = '',
 ) -> str:
-    """拼叙事 prompt（用户提问 + 工具语义 + 数据来源 + 输出契约 + 尾部约束）。
+    """拼叙事 prompt（用户提问 + 上文 + 工具语义 + 数据来源 + 输出契约 + 尾部约束）。
 
     ``user_input`` 由调用方**先做单侧截断**（agent_loop 侧的 TURN_SIDE_CAP）——
     截断口径属记忆层，与本模块的 prompt 职责分开，两边各管各的。
+    ``thread`` 是 ``continuity.thread_block`` 生成的上文块（可空）：只用于承接与
+    指代，**不是数据源**——块内已写明「不要复述其中的数字，本轮数字必须来自工具数据」。
     """
     # #1718 第二处根因：叙事 prompt 此前**不含用户提问**，模型不知道要回答什么，
     # 只会产出「市场温度总结」式的通用转述——用户问的三个子问题一个都没覆盖。
@@ -77,6 +80,7 @@ def build_prompt(
     # 模型只写要点——禁止模型自行排版表格（数字易抄错，表格必须以工具数据为源）。
     return (
         f'用户本轮提问：{user_input}\n'
+        + (thread or '')
         + (f'该工具的语义说明（用于理解字段含义，不得超出数据本身发挥）：{tool_desc}\n' if tool_desc else '')
         + plan_executor.source_line(result, tool_name, data_json)
         + narrative_prompt_mod.OUTPUT_CONTRACT
@@ -95,6 +99,7 @@ def run_narrative(
     on_block: Optional[Callable[[dict], None]] = None,
     usage: dict,
     cancel_check,
+    messages: Optional[List[dict]] = None,
 ) -> str:
     """跑一轮叙事，返回**完整正文**（两条路径同一契约）。
 
@@ -108,6 +113,7 @@ def run_narrative(
             小节，已完整的小节立刻回调（结论块先到）；不给则一次性拿全文。
         usage: token 汇出槽（#1736 S4 trace）。
         cancel_check: 取消谓词（无参返回 bool）。
+        messages: 本轮之前的对话原文（调用方已去掉本轮）——内部转成上文块，只用于承接。
 
     失败语义：上游 503 等异常照常上抛，由调用方按既有口径处置；取消由模型层的
     ``LLMAborted`` 表达，同样上抛（调用方把它翻译成「本轮从未发生」）。
@@ -118,6 +124,7 @@ def run_narrative(
         result=result,
         data_json=_data_json(result.get('data'), tool_name),
         thinking_param=getattr(llm_call, 'thinking_param', None),
+        thread=continuity.thread_block(messages or []),
     )
     if on_block is None:
         return llm_call(
