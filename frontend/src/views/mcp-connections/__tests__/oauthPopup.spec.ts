@@ -106,6 +106,7 @@ describe("snapshotOf", () => {
       snapshotOf({
         provider: "tzzb",
         auth_type: "oauth2",
+        has_refresh_token: true,
         status: "active",
         expires_at: "2026-11-28T10:50:00",
         updated_at: "2026-11-28 10:45:00",
@@ -177,6 +178,7 @@ describe("reauthorizeViaPopup", () => {
         {
           provider: "tzzb",
           auth_type: "oauth2",
+          has_refresh_token: true,
           status: "active",
           expires_at: "2026-11-28T10:50:00",
           updated_at: "2026-11-28 10:45:01",
@@ -206,6 +208,7 @@ describe("reauthorizeViaPopup", () => {
     const stale = {
       provider: "tzzb",
       auth_type: "oauth2" as const,
+      has_refresh_token: true,
       status: "active",
       expires_at: "2026-11-28T10:40:00",
       updated_at: "2026-11-28 10:35:00",

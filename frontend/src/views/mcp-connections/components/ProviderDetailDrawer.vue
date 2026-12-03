@@ -105,7 +105,7 @@
             验证连接
           </el-button>
           <el-button
-            v-if="service.supportsSync && state.tone === 'connected'"
+            v-if="service.supportsSync && healthy"
             type="primary"
             plain
             :disabled="pending"
@@ -173,20 +173,29 @@ watch(
   }
 );
 
+const canAutoRefresh = computed(
+  () => props.service?.connection?.has_refresh_token === true
+);
 const state = computed(() =>
   connectionState(
     props.service?.connection?.status,
     props.service?.connection?.expires_at,
     props.nowMs,
-    props.authExpired
+    props.authExpired,
+    canAutoRefresh.value
   )
+);
+/** 可自愈的过期仍是健康连接：不能让「去对账」在令牌到期后消失 */
+const healthy = computed(
+  () => state.value.tone === "connected" || state.value.tone === "renewable"
 );
 const hasConnection = computed(() => props.service?.connection != null);
 const expiry = computed(() =>
   expiryHint(
     props.service?.connection?.expires_at,
     props.nowMs,
-    props.authExpired
+    props.authExpired,
+    canAutoRefresh.value
   )
 );
 const brandInitial = computed(() =>

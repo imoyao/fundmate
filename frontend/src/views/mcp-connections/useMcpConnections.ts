@@ -371,6 +371,10 @@ export function useMcpConnections() {
       // 工具目录与动作定义表的 sampled 标记都要跟着更新
       await loadTools(provider);
       await loadProviders();
+      // 验证会走 resolve_token：access_token 过期时后端已自动续期并**写回库**，
+      // 这里不重拉列表的话，页面仍拿着旧的 expires_at 显示「已过期」，
+      // 与刚才那句「连接可用」自相矛盾。
+      await load();
     } catch (error) {
       const backendMessage =
         (

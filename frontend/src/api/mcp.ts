@@ -4,6 +4,12 @@ import { http } from "@/utils/http";
 export type McpConnection = {
   provider: string;
   auth_type: "oauth2" | "static_token";
+  /**
+   * 是否有 refresh_token（后端只回布尔，不含内容）。
+   * 凭据健康度的判据：为 true 时 access_token 过期也只是一次自动续期的事，
+   * 不该显示成「授权已过期」逼用户重新授权。
+   */
+  has_refresh_token: boolean;
   status: string;
   expires_at: string | null;
   updated_at: string | null;

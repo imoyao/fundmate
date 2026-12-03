@@ -6,11 +6,13 @@
 </template>
 
 <script setup lang="ts">
+import type { McpConnectionTone } from "../mcpServices";
+
 defineOptions({ name: "McpConnectionBadge" });
 
 defineProps<{
   label: string;
-  tone: "connected" | "problem" | "idle";
+  tone: McpConnectionTone;
 }>();
 </script>
 
@@ -31,6 +33,18 @@ defineProps<{
     transparent
   );
   border-color: var(--color-success-ink);
+}
+
+/* renewable：令牌已到期但可自动续期 —— 凭据仍是健康的，用绿色弱化，
+   不能借警告色（那会把「5 分钟一换」的常态渲染成故障） */
+.mcp-status--renewable {
+  color: var(--color-success-ink);
+  background-color: color-mix(
+    in srgb,
+    var(--color-success-ink) 6%,
+    transparent
+  );
+  border-color: color-mix(in srgb, var(--color-success-ink) 40%, transparent);
 }
 
 .mcp-status--problem {
