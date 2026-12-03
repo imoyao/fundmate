@@ -172,7 +172,7 @@ async function handleOrphanCleanup() {
   <el-dialog
     v-model="showMigrateDialog"
     title="归入未归置持仓"
-    width="420px"
+    :width="'var(--dialog-width-confirm)'"
     destroy-on-close
   >
     <p class="mb-4 text-sm" :style="{ color: 'var(--text-secondary)' }">
@@ -224,7 +224,7 @@ async function handleOrphanCleanup() {
   <el-dialog
     v-model="showDetailDialog"
     title="未归置数据明细"
-    width="640px"
+    :width="'var(--dialog-width-wide)'"
     destroy-on-close
     @closed="emit('refresh')"
   >

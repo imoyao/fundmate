@@ -140,11 +140,15 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
         'covered': '提交信息层只扫**PR 提交**；PR 标题存在 GitHub 上，任何守卫都覆盖不到',
     },
     'scripts/guard_layout_widths.py': {
-        'rule': '禁止前端容器硬编码布局宽度（--layout-* 令牌）',
+        'rule': '禁止前端容器 / 弹窗硬编码宽度（--layout-* / --dialog-width-* 令牌）',
         'runner': 'both',
         'stage': 'default',
         'tests': 'scripts/tests/test_rule_registry_guard.py',
-        'covered': '只认 1280px / 1400px 两个历史值；新写的 1320px 不会命中',
+        'covered': (
+            '容器只认 1280px / 1400px 两个历史值；弹窗认 el-dialog 开标签内任意 px 字面量'
+            '（含跨行属性、:width="\'520px\'"）。不覆盖：el-drawer / el-popover 的宽度，'
+            '以及 width="40vw" 这类非 px 表达式'
+        ),
     },
     'scripts/guard_sticky_table.py': {
         'rule': '自建 table 要表头吸顶时，必须迁 el-table 或加内部滚动容器（禁裸 overflow-x:auto）',

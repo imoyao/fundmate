@@ -10,7 +10,7 @@
   <el-dialog
     :model-value="modelValue"
     title="管理标签"
-    width="640px"
+    :width="'var(--dialog-width-wide)'"
     class="tag-manager-dialog"
     :close-on-click-modal="false"
     @update:model-value="handleVisibleChange"

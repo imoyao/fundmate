@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     :title="dialogTitle"
-    width="560px"
+    :width="'var(--dialog-width-form)'"
     append-to-body
     @update:model-value="emit('update:modelValue', $event)"
   >

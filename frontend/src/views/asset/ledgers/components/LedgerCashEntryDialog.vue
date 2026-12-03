@@ -19,7 +19,7 @@
   <el-dialog
     v-model="visible"
     :title="cashAssetId ? '修改账户现金' : '录入账户现金'"
-    width="420px"
+    :width="'var(--dialog-width-compact)'"
     destroy-on-close
     :before-close="onBeforeClose"
   >

@@ -3,7 +3,7 @@
     v-model="visible"
     class="recognizer-import-dialog"
     title="AI 识别入库"
-    width="720px"
+    :width="'var(--dialog-width-wide)'"
     destroy-on-close
     :close-on-click-modal="false"
   >

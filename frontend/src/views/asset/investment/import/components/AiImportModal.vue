@@ -3,7 +3,7 @@
     v-model="visible"
     class="ai-import-dialog"
     title="AI 识别交易记录"
-    width="680px"
+    :width="'var(--dialog-width-wide)'"
     destroy-on-close
     :close-on-click-modal="false"
   >

@@ -3,7 +3,7 @@
     v-model="visible"
     class="add-watchlist-dialog"
     title="添加自选资产"
-    width="520px"
+    :width="'var(--dialog-width-form)'"
     destroy-on-close
     :close-on-click-modal="false"
     :before-close="onBeforeClose"

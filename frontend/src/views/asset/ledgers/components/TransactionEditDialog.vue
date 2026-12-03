@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     title="编辑交易"
-    width="520px"
+    :width="'var(--dialog-width-form)'"
     :before-close="onBeforeClose"
     @update:model-value="val => emit('update:modelValue', val)"
     @open="initForm"

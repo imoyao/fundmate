@@ -1,8 +1,10 @@
-# 账户类表单弹窗：宽度档位与滚动契约
+# 表单弹窗：宽度档位、滚动契约与控件收口
 
-> 范围：「创建账户 / 编辑账户 / 导入向导建账户 / 资产录入建账户」四个弹窗。
-> 依据：2026-11-07 用户反馈「弹窗太窄导致高度特别高、看着费劲」+ 2026-11-08 实测量测。
-> 状态：已实现（`--dialog-width-form` / `--dialog-width-compact` / `.form-dialog`）。
+> 范围：全站 `el-dialog`（2026-11-30 普查 60 个，其中 58 个纳入档位）。
+> 起点：2026-11-07 用户反馈「弹窗太窄导致高度特别高」→ 账户族四档收口；
+> 2026-11-30 用户反馈「组件宽度需要一致」→ 控件等宽 + 数字字段去步进器；
+> 同日用户追问「弹窗本身的宽度还是各写各的」→ 全站四档收口（本文 §3）。
+> 状态：已实现（`--dialog-width-confirm/compact/form/wide` + `.form-dialog` + `.form-controls-full`）。
 
 ## 1. 实测基线（改前，Chromium 1080×648）
 
@@ -30,21 +32,94 @@
 ## 3. 宽度档位（唯一来源：`style/colors.css`）
 
 ```css
---dialog-width-form: min(600px, calc(100vw - 32px)); /* 长表单：字段 ≥5 */
---dialog-width-compact: 440px;                       /* 短表单：字段 ≤3 */
+--dialog-width-confirm: min(400px, calc(100vw - 32px)); /* 纯确认，零输入控件 */
+--dialog-width-compact: min(440px, calc(100vw - 32px)); /* 短表单：单列、控件 ≤3 */
+--dialog-width-form:    min(600px, calc(100vw - 32px)); /* 长表单：控件 ≥4 或需并排 */
+--dialog-width-wide:    min(720px, calc(100vw - 32px)); /* 表格 / 双栏 / 批量清单 */
 ```
 
-| 弹窗 | 字段数 | 档位 | 改前 |
-|---|---|---|---|
-| 创建账户 `CreateAccountDialog` | 10 | `form` → 600 | 560 |
-| 编辑账户 `EditAccountDialog` | 10 | `form` → 600 | **420** |
-| 导入向导建账户 `import/CreateLedgerDialog` | 8 | `form` → 600 | 480 |
-| 资产录入新增账户 `AssetCreateLedgerDialog` | 3 | `compact` → 440 | 420 |
-| 投资组合「新建」`portfolio/index.vue` | 7 | `form` → 600 | **500**（2026-11-30 收口） |
-| 投资组合「编辑」`PortfolioEditDialog` | 8 | `form` → 600 | **500**（同上，与新建同形状） |
-
 用法与 `--drawer-width` 同源（`ProductDrawer` 先例）：`:width="'var(--dialog-width-form)'"`。
-`min(600px, calc(100vw - 32px))` 自带窄屏回退，组件内**禁止**再写 `max-width: calc(100vw - 32px)` 之类的兜底。
+四档全部自带 `min()` 窄屏回退，组件内**禁止**再写 `max-width: calc(100vw - 32px)` 之类的兜底。
+
+### 3.1 判据：按**内容**选档，不按「原来多宽」选
+
+改前 45 个弹窗用了 `300/400/420/440/460/480/520/560/600/620/640/680/720/800` **十四个**
+互不相干的数字：同一个「删除确认」在三个页面是 400 / 420 / 400，同一张「逆回购回款表单」
+是 440 / 440（一致）而「逆回购明细」是 640。数字本身没有语义，所以判据只能看内容：
+
+| 档位 | 判据 | 典型 |
+|---|---|---|
+| `confirm` 400 | 没有任何输入控件，只有一段说明 + 2 个按钮 | 删除账户 / 移除自选 / 退出登录 / 离开导入拦截 |
+| `compact` 440 | 单列、输入控件 ≤3、每行一个（不需要并排） | 回款（2 个输入）/ 到期日（2）/ 提醒默认值（3）/ 分组表单 |
+| `form` 600 | 输入控件 ≥4，或字段必须并排，或要并排阅读多段说明 | 创建账户（10）/ 编辑交易（11）/ 定投（12）/ 对账补标（7） |
+| `wide` 720 | 表格、左导航双栏、批量预览清单、列表管理 | 列设置 / 分组管理 / AI 导入 / 批量修复结果 |
+
+**为什么是四档而不是两档**：原设计只有 `form(600)` / `compact(440)`。普查发现两档装不下
+两端——300px 的「退出登录」和 800px 的「表格列显示」都被迫硬编码，而 720 这一档有 11 个
+弹窗（全是表格 / 双栏），压到 600 会让 7 列表格横向滚动、撑到 800 会让表单弹窗变得空荡。
+四档是「内容形态」的最小完备集；**再增第五档必须先证明现有四档装不下**。
+
+### 3.2 归属清单（2026-11-30 全量收口，52 处）
+
+**`form` 600（22）** —— 16 处本轮迁移 + 6 处早已是令牌
+
+| 弹窗 | 改前 |
+|---|---|
+| 创建账户 `CreateAccountDialog` / 编辑账户 `EditAccountDialog` | 560 / **420** |
+| 导入向导建账户 `import/CreateLedgerDialog` / 资产录入 `AssetCreateLedgerDialog` | 480 / 420 |
+| 投资组合「新建」`portfolio/index.vue` / 「编辑」`PortfolioEditDialog` | **500 / 500** |
+| 编辑资产 `AssetEditDialog` | **460**（9 字段塞 460） |
+| 编辑交易 `TransactionEditDialog` | **520**（11 个控件） |
+| 新建定投 `PlanFormDialog` | **560**（12 个控件） |
+| 添加自选 `AddToWatchlistModal` | **520**（名称/编码/类型三列结果） |
+| 补记扣税 `RecordTaxDialog` | **520**（金额 + 日期两列并排） |
+| 编辑备注 `NotesEditorDialog` | 480（长文本） |
+| 指数个性化 `IndexPersonalizationDialog` | 480（一行五个片段） |
+| 对账修复族 `DanglingRefFix/Mislink/Rebuild/Remediation` | 560 / `min(560px,92vw)` ×3 |
+| 批量处理 `ReconBatchDialog` / `ReconRebuildBatchDialog` | 560 / `min(560px,92vw)` |
+| 回填账本 `OrphanLedgerFixDialog` | 620 |
+| 对账补录 `SupplementDialog` / 赎回费率 `SellFeeRateDialog` | 600 / 600 |
+
+**`wide` 720（11）**
+
+| 弹窗 | 改前 |
+|---|---|
+| 表格列显示 `ColumnSettingsModal` | 800（左导航 + 勾选网格，内部 flex） |
+| 管理分组 `GroupManagerDialog` / 管理标签 `TagManagerDialog` | 640 / 640 |
+| AI 批量导入 `OcrImportModal` / AI 识别入库 `RecognizerImportModal` / AI 识别交易 `AiImportModal` | 640 / 720 / 680 |
+| 已填充数据 / 逆回购转换结果 `BatchFixDialogs` ×2 | 720 / 720 |
+| 确认迁移 `MigrationResolveDialog` | 720 |
+| 未归置数据明细 `OrphanCleanupDialogs`（14 张表） | 640 |
+| 尚未加入自选的持仓产品 `HoldingGapDialog` | 640 |
+
+**`compact` 440（19）**：回款 ×2（`CashLikeTable` / `LedgerReverseRepoSettleDialog`，440→440，
+单列 4 行只有 2 个真输入，**刻意不放宽**）、到期日 `PositionMaturityDialog`（480）、
+提醒默认值 `AlertSettingsDialog`（480，开关+标签+96px 数字的单行流）、
+分批操作 `BatchMigrateDialog` / `MigrateDialog`（400）、重置密码（400）、
+修改邮箱 / 密码 `ProfileAccountDialogs` ×2、家庭组合 `family`、现金变动 `LedgerCashEntryDialog`、
+归档到账户 `PortfolioUnarchivedCard`、加入分组 / 编辑标签 / 分组表单 / 标签表单、
+策略标签管理 `StrategyTagManagerDialog`、快捷筛选 `QuickFilterConfigDialog`、持仓海报 `SharePosterDialog`。
+
+**`confirm` 400（6）**：删除账户（400）、删除持仓（420）、移除自选（400）、
+归入未归置持仓（420）、退出登录（**300**）、离开导入拦截（440）。
+
+### 3.3 例外（只有两个，都不吃档位）
+
+| 弹窗 | 为什么不吃档位 |
+|---|---|
+| `components/ReDialog/index.vue` | 通用弹窗**包装器**，宽度来自调用方 `props`，本身不该有宽度 |
+| `layout/.../lay-search/SearchModal.vue` | 全屏搜索浮层，宽度是 `device === 'mobile' ? '80vw' : '40vw'` 的响应式两档，不是表单弹窗 |
+
+两者都是非 px 表达式，守卫不会误报，因此不需要 `dialog-width-allow` 标记。
+
+### 3.4 防回潮
+
+`scripts/guard_layout_widths.py` 已从「只认容器 1280/1400」扩到「再认 `<el-dialog>` 内的
+任意 px 字面量」，在 CI 里跑（`ci.yml` 的 layout_guard job）。它做**块级**扫描：先切出整个
+开标签，再在标签内找 `width`——逐行正则只能看到 `width="520px"` 那一行、看不到它属于哪个
+标签，会误伤普通 `div`，也会漏掉跨行写法。
+
+确需例外时在开标签内加 `dialog-width-allow` 并写明理由（目前 0 处使用）。
 
 ## 4. 滚动契约（全局类 `.form-dialog`）
 
@@ -124,7 +199,13 @@ Tailwind v4 的 utilities 在 `@layer` 里，**无层样式优先于有层** ⇒
 - 判据：e2e 断言创建账户弹窗宽度 `600px`（token 生效），且在 1080×648 视口下 footer 两个按钮均在视口内（`toBeInViewport`）。
 - 判据：1080×648 下 `body.scrollHeight > body.clientHeight` 成立时，`body` 是唯一滚动容器（`overflow-y: auto`），页面本身不出现滚动条。
 - 判据：`check_css_vars.mjs` 通过（新令牌有定义且有引用）；`guard_layout_widths.py` 通过（未新增 1280/1400 字面量）。
-- 判据：代码级——六个 `el-dialog` 的 `width` 全部引用令牌（`grep -rn "dialog-width" frontend/src --include=*.vue` 命中 6 处引用点），无 `width="NNNpx"` 残留。
+- 判据：代码级——全部 `el-dialog` 的 `width` 引用四档令牌：`grep -rn "dialog-width" frontend/src --include=*.vue | wc -l` ≥ 58，
+  且 `grep -rn 'width="[0-9]\+px"' frontend/src --include=*.vue` 在 `<el-dialog` 标签内命中 0 处。
+- 判据：守卫自检——新建一个 `<el-dialog width="520px">`（含跨行属性、`:width="'560px'"`、`:width="640"` 三种写法）
+  后 `allow` 无标记时 `guard_layout_widths.py` 退出码为 1 且三处全命中；`var(--dialog-width-*)` / `width="100%"` /
+  `40vw` 与带 `dialog-width-allow` 的标签不误报。
+- 判据：令牌值——`--dialog-width-confirm/compact/form/wide` 四档渲染宽为 400/440/600/720（1280×820 视口），
+  视口 ≤ 令牌值 + 32 时收窄为 `100vw - 32px`。
 - 判据：表单弹窗内 `el-input-number` / `el-date-picker` 的渲染宽度等于内容列宽（内容列 = 弹窗宽 − 40 内边距 − 88 标签）；
   2026-11-30 实测「新建组合」600 − 40 − 88 = **472px**，改前分别为 150 / 220px。
 - 判据：组合表单的两个数字字段内无 `.el-input-number__increase / __decrease`（步进器已关），

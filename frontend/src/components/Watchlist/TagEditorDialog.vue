@@ -8,7 +8,7 @@
   <el-dialog
     :model-value="modelValue"
     title="编辑标签"
-    width="420px"
+    :width="'var(--dialog-width-compact)'"
     :close-on-click-modal="false"
     @update:model-value="handleVisibleChange"
   >

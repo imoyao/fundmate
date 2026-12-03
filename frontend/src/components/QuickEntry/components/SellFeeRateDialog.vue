@@ -3,7 +3,7 @@
   <el-dialog
     v-model="visibleModel"
     title="赎回费率分布"
-    width="600px"
+    :width="'var(--dialog-width-form)'"
     destroy-on-close
   >
     <div v-if="!hasPosition" class="text-center py-8 text-secondary">

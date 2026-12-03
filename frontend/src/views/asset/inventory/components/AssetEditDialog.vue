@@ -2,7 +2,7 @@
   <el-dialog
     v-model="visible"
     title="编辑资产"
-    width="460px"
+    :width="'var(--dialog-width-form)'"
     destroy-on-close
     :before-close="onBeforeClose"
   >

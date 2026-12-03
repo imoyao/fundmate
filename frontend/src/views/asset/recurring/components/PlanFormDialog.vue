@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     :title="plan ? '编辑定投计划' : '新建定投计划'"
-    width="560px"
+    :width="'var(--dialog-width-form)'"
     append-to-body
     @update:model-value="emit('update:modelValue', $event)"
   >

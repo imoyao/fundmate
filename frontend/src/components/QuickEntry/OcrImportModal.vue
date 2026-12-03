@@ -14,7 +14,7 @@
     v-model="visible"
     class="ocr-import-dialog"
     title="AI 批量导入"
-    width="640px"
+    :width="'var(--dialog-width-wide)'"
     destroy-on-close
     :close-on-click-modal="false"
     :before-close="onBeforeClose"

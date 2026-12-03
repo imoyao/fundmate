@@ -139,7 +139,11 @@ onMounted(() => {
   </CardBlock>
 
   <!-- 归档对话框：将未归档持仓绑定到本组合下某账户 -->
-  <el-dialog v-model="archiveVisible" title="归档到账户" width="420px">
+  <el-dialog
+    v-model="archiveVisible"
+    title="归档到账户"
+    :width="'var(--dialog-width-compact)'"
+  >
     <el-form label-width="80px">
       <el-form-item label="目标账户">
         <el-select

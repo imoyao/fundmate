@@ -7,7 +7,7 @@
   <el-dialog
     :model-value="modelValue"
     title="一键处理可直接处理的记录"
-    width="560px"
+    :width="'var(--dialog-width-form)'"
     @update:model-value="close"
   >
     <template v-if="!logs.length">
