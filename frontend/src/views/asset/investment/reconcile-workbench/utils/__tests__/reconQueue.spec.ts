@@ -568,6 +568,20 @@ describe("队列里不再出现「只有代码」「裸 cash」「孤儿」", ()
     expect(row?.summary).toContain("份额对不上");
   });
 
+  it("差异卡正文只说问题，「怎么核」只在底部 stateReason 出现一次", () => {
+    const build = (type: string) =>
+      buildReconQueue({
+        ...emptySource(),
+        discrepancies: [disc({ discrepancy_type: type })]
+      }).find(i => i.id === "disc-1");
+
+    expect(build("quantity")?.summary).toBe("份额对不上。");
+    const noAnchor = build("no_anchor");
+    expect(noAnchor?.summary).toBe("没有可对照的流水，核对不了。");
+    expect(noAnchor?.summary).not.toContain("券商对账单");
+    expect(noAnchor?.stateReason).toContain("交割单");
+  });
+
   it("没有名称时退到代码，不臆造产品名", () => {
     const items = buildReconQueue({
       ...emptySource(),

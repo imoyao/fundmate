@@ -152,11 +152,12 @@ function discrepancyItem(row: DiscrepancyItem): ReconQueueItem {
     state: done ? "done" : "judge",
     sourceDomain: domain,
     title: reconQueueTitle(row.symbol, row.display_name),
+    // 正文只说「哪里对不上」；下一步提示由 stateReason 在底部说一次（截图反馈：两句重复）
     summary: done
       ? "这条差异已经处理过了。"
       : domain === "C"
         ? "账上有这笔持仓，却找不到对应的交易流水。"
-        : `${issue}，对着券商对账单核一下，看按哪边记。`,
+        : `${issue}。`,
     facts: [
       isCash ? CASH_SYMBOL_HINT : "",
       row.expected_value !== null
