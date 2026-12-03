@@ -82,11 +82,21 @@ describe("connectionState", () => {
     });
   });
 
-  it("active 但 expires_at 已过 → 授权已过期（problem），不复述库里 status", () => {
+  it("active 但 expires_at 已过且无 refresh_token → 需要重新授权（problem）", () => {
     expect(connectionState("active", iso(-5))).toEqual({
-      label: "授权已过期",
+      label: "需要重新授权",
       tone: "problem"
     });
+  });
+
+  // 凭据健康度口径：同一条「已过期」记录，能不能自愈决定徽章说不说「授权已过期」
+  it("active + 已过期 + 有 refresh_token → 仍是已连接（renewable），不报警", () => {
+    expect(connectionState("active", iso(-5), Date.now(), false, true)).toEqual(
+      {
+        label: "已连接",
+        tone: "renewable"
+      }
+    );
   });
 
   it("active + nowMs 注入：token 到点徽章自动翻面，不刷新页面也生效", () => {
@@ -94,9 +104,20 @@ describe("connectionState", () => {
     expect(connectionState("active", expiresAt, 1_999_999).tone).toBe(
       "connected"
     );
+    // 不可自愈 → problem；可自愈 → renewable（健康，只是需要续期）
     expect(connectionState("active", expiresAt, 2_000_000).tone).toBe(
       "problem"
     );
+    expect(
+      connectionState("active", expiresAt, 2_000_000, false, true).tone
+    ).toBe("renewable");
+  });
+
+  it("authExpired 优先于 canAutoRefresh：refresh 真失败时不能假装健康", () => {
+    expect(connectionState("active", iso(-5), Date.now(), true, true)).toEqual({
+      label: "授权已过期",
+      tone: "problem"
+    });
   });
 
   it("active 且无过期时间（API Key）→ 已连接", () => {
@@ -173,9 +194,22 @@ describe("syncSupported（#3304 同步入口按服务开关）", () => {
 });
 
 describe("expiryHint", () => {
-  it("已过期提示可静默续期，未过期提示有效期至", () => {
-    expect(expiryHint(iso(-5))).toContain("过期");
-    expect(expiryHint(iso(-5))).toContain("静默续期");
+  it("可自愈的过期只描述事实，不催用户动手", () => {
+    const hint = expiryHint(iso(-5), Date.now(), false, true);
+    expect(hint).toContain("自动续期");
+    expect(hint).toContain("无需操作");
+    expect(hint).not.toContain("重新授权");
+  });
+
+  it("不可自愈的过期只补到期时间，动作由徽章与主按钮说", () => {
+    const hint = expiryHint(iso(-5));
+    expect(hint).toContain("到期");
+    // 一行小字里再重复一遍「重新授权」纯属噪音：徽章已经是「需要重新授权」
+    expect(hint).not.toContain("重新授权");
+    expect(hint).not.toContain("请");
+  });
+
+  it("未过期提示有效期至", () => {
     expect(expiryHint(iso(5))).toContain("有效期至");
   });
 
@@ -188,11 +222,18 @@ describe("expiryHint", () => {
     expect(expiryHint(null, Date.now(), true)).toContain("重新授权");
   });
 
-  it("临期（60 秒内）提示立即续期，指向「立即续期」按钮（#3303）", () => {
+  it("临期（60 秒内）：不可自愈说明到期时间，可自愈说明会自动续期", () => {
     const now = 5_000_000;
-    const hint = expiryHint(new Date(now + 30_000).toISOString(), now);
-    expect(hint).toContain("过期");
-    expect(hint).toContain("立即续期");
+    const at = new Date(now + 30_000).toISOString();
+    const soon = expiryHint(at, now);
+    expect(soon).toContain("到期");
+    // 临期但换不到新 token：不喊「续期」（点按钮其实是重授权），只说事实
+    expect(soon).not.toContain("续期");
+    expect(soon).not.toContain("立即");
+    // 可自愈时不出现催办按钮，只说明会自己续期
+    const renewable = expiryHint(at, now, false, true);
+    expect(renewable).toContain("自动续期");
+    expect(renewable).not.toContain("立即续期");
     // 远未到期仍是普通有效期文案，不制造紧迫感
     expect(expiryHint(new Date(now + 5 * 60_000).toISOString(), now)).toContain(
       "有效期至"

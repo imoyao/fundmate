@@ -22,6 +22,8 @@ test.describe.configure({ timeout: 300_000 });
 type Connection = {
   provider: string;
   auth_type: "oauth2" | "static_token";
+  /** 有 refresh_token 才能自愈：过期只算「待续期」，不显示重新授权 */
+  has_refresh_token: boolean;
   status: string;
   expires_at: string | null;
   updated_at: string | null;
@@ -247,6 +249,7 @@ test.describe("数据连接页", () => {
         {
           provider: "qieman",
           auth_type: "static_token",
+          has_refresh_token: false,
           status: "active",
           expires_at: null,
           updated_at: "2026-11-27T10:00:00",
@@ -273,7 +276,10 @@ test.describe("数据连接页", () => {
 
   // #3303：token 5 分钟寿命是常态，过期卡片把「重新授权」摆成主按钮，
   // 弹窗完成授权后原位翻回已连接；断开入口始终保留（#3296 语义）
-  test("授权已过期的卡片：一键弹窗重授权，3 秒内翻回已连接且断开入口保留", async ({
+  //
+  // 这条走「无 refresh_token」分支：refresh 也换不到新 token 时才是真过期，
+  // 卡片必须problem + 重新授权。可自愈的那条在下一个用例。
+  test("需要重新授权的卡片：一键弹窗重授权，3 秒内翻回已连接且断开入口保留", async ({
     context,
     page
   }) => {
@@ -283,6 +289,7 @@ test.describe("数据连接页", () => {
       {
         provider: "tzzb",
         auth_type: "oauth2",
+        has_refresh_token: false,
         status: "active",
         expires_at: new Date(Date.now() - 60_000).toISOString(),
         updated_at: "2026-11-28T17:00:00",
@@ -304,6 +311,9 @@ test.describe("数据连接页", () => {
     await page.goto("/#/settings/mcp-connections");
     const card = page.locator('[data-provider="tzzb"]');
     await expect(card.locator('[data-state="problem"]')).toBeVisible();
+    await expect(card.locator('[data-state="problem"]')).toContainText(
+      "需要重新授权"
+    );
     await expect(
       card.locator(".mcp-card__hint").getByText(/授权已于/)
     ).toBeVisible();
@@ -357,6 +367,7 @@ test.describe("数据连接页", () => {
         {
           provider: "tzzb",
           auth_type: "oauth2",
+          has_refresh_token: false,
           status: "active",
           expires_at: new Date(Date.now() + 30_000).toISOString(),
           updated_at: "2026-11-28T17:00:00",
@@ -369,10 +380,45 @@ test.describe("数据连接页", () => {
     await page.goto("/#/settings/mcp-connections");
     const card = page.locator('[data-provider="tzzb"]');
     await expect(card.locator('[data-state="connected"]')).toBeVisible();
-    await expect(card.getByText(/点「立即续期」保持连接/)).toBeVisible();
+    await expect(card.getByText(/授权将于/)).toBeVisible();
     await expect(card.getByText("授权有效期至")).toBeHidden();
 
     await card.getByRole("button", { name: "立即续期" }).click();
     await expect.poll(() => calls.beginCalls.length).toBe(1);
+  });
+
+  // 凭据健康度：过期但有 refresh_token 属于「下次调用自己会好」。同花顺 token
+  // 只活 5 分钟，若把剩余寿命当健康度，这张卡每 5 分钟红一次并把人推去重新授权，
+  // 而同步一直能成功 —— 判据是能不能自愈，不是还剩多少秒。
+  test("令牌已过期但可自动续期：仍是已连接，不出现重新授权入口", async ({
+    context,
+    page
+  }) => {
+    const baseURL = test.info().project.use.baseURL as string;
+    await injectSupabaseSession(context, baseURL);
+    await stubMcpApi(page, baseURL, {
+      connections: [
+        {
+          provider: "tzzb",
+          auth_type: "oauth2",
+          has_refresh_token: true,
+          status: "active",
+          expires_at: new Date(Date.now() - 60_000).toISOString(),
+          updated_at: "2026-12-03T06:16:53",
+          last_error_kind: null,
+          key_version: 1
+        }
+      ]
+    });
+
+    await page.goto("/#/settings/mcp-connections");
+    const card = page.locator('[data-provider="tzzb"]');
+    // 徽章翻到 renewable（仍是已连接语义），不是 problem
+    await expect(card.locator('[data-state="renewable"]')).toHaveText("已连接");
+    await expect(card.getByText(/自动续期/)).toBeVisible();
+    await expect(card.getByText(/无需操作/)).toBeVisible();
+    // 关键判据：不能把用户推去重新授权
+    await expect(card.getByRole("button", { name: "重新授权" })).toHaveCount(0);
+    await expect(card.getByRole("button", { name: "查看详情" })).toBeVisible();
   });
 });

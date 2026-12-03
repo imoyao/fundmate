@@ -188,26 +188,39 @@ export function toolDisplayMeta(
 
 /** 连接状态 → 展示文案与徽标语义（未知状态一律按「未连接」处理，不猜）
  *
- * 库里 status 位只在断开/撤销时翻（token 过期 status 仍是 active，
- * oauthPopup.ts 头注释同款事实），徽章若只看 status 会「已连接」与
- * 「授权已于 X 过期」同屏矛盾。expires_at 已过 ⇒ 展示为 problem——这是
- * **展示态**判定，不回写库（上游 5 分钟寿命的 token 到点换新属常态）。
- * authExpired 是 verify / 同步调用收到 McpAuthError 时的兜底：上游可能提前
- * 撤销凭据，expires_at 还没到点也要把卡片切到 problem（#3303）。
+ * 判据是**凭据健康度**——「能不能调通 / 能不能自愈」，不是「token 还剩多少秒」：
+ * 上游 access_token 寿命很短（同花顺约 5 分钟），若把剩余寿命当健康度，卡片每
+ * 5 分钟红一次，用户被反复引导去重新授权；而后端每次调用前会自动续期
+ * （user_token_with_refresh），根本不需要人介入。
+ *
+ * - ``active`` + 未过期 → 已连接（connected）
+ * - ``active`` + 已过期 + 有 refresh_token → 已连接（renewable，中性提示，不是报警）
+ * - ``active`` + 已过期 + 无 refresh_token → 需要重新授权（problem，换不到新 token）
+ * - 库显式 expired / revoked / error → 需要重新连接（problem）
+ *
+ * ``authExpired`` 是 verify / 同步调用收到 McpAuthError 时的兜底（上游提前撤销，
+ * 或 refresh 也换不到新 token）：此时连自愈都不成立，必须 problem（#3303）。
+ * 过期判定只影响展示，不回写库。
  */
+export type McpConnectionTone = "connected" | "renewable" | "problem" | "idle";
+
 export function connectionState(
   status?: string | null,
   expiresAt?: string | null,
   nowMs: number = Date.now(),
-  authExpired = false
+  authExpired = false,
+  canAutoRefresh = false
 ): {
   label: string;
-  tone: "connected" | "problem" | "idle";
+  tone: McpConnectionTone;
 } {
   if (authExpired) return { label: "授权已过期", tone: "problem" };
   if (status === "active") {
     if (isExpired(expiresAt, nowMs)) {
-      return { label: "授权已过期", tone: "problem" };
+      // 能自愈就不报警：label 仍是「已连接」，tone 只用于把剩余寿命降级成弱提示
+      return canAutoRefresh
+        ? { label: "已连接", tone: "renewable" }
+        : { label: "需要重新授权", tone: "problem" };
     }
     return { label: "已连接", tone: "connected" };
   }
@@ -243,9 +256,10 @@ export function isMcpAuthError(error: unknown): boolean {
   return AUTH_ERROR_RE.test(payload.data?.message ?? "");
 }
 
-/** 主按钮文案：OAuth 过期态点名「重新授权」，API Key 态仍是「重新连接」 */
+/** 主按钮文案：OAuth 过期态点名「重新授权」，API Key 态仍是「重新连接」
+ * （renewable 不进这里：可自愈的连接不显示重连主按钮） */
 export function connectButtonLabel(
-  tone: "connected" | "problem" | "idle",
+  tone: McpConnectionTone,
   authType: McpAuthType
 ): string {
   if (tone !== "problem") return "连接";
@@ -267,8 +281,8 @@ export function isExpired(
   return !Number.isNaN(time) && time <= nowMs;
 }
 
-/** 是否即将过期（60 秒内）：给「已连接」卡片一个黄色弱化预警 + 立即续期入口，
- * 别等翻成 problem 用户才反应过来。已过期 / 空值 / 远未到期都是 false。 */
+/** 是否即将过期（60 秒内）：给还能自愈的连接一个弱化预告，
+ * 别等翻面才让用户以为出了问题。已过期 / 空值 / 远未到期都是 false。 */
 export function isExpiringSoon(
   expiresAt?: string | null,
   nowMs: number = Date.now()
@@ -304,16 +318,20 @@ export function toolCapLabel(capabilities: string[]): string {
 
 /**
  * 过期时间 → 卡片上的辅助说明；没有过期时间（API Key）返回空串。
- * 已过期明确说「已过期」——上游凭证寿命短（同花顺约 5 分钟），到点换新属常态，
- * 文案要与「点重新授权即可静默续期」的预期对齐，不制造「坏掉了」的恐慌。
+ *
+ * 文案跟随**健康度**而不是倒计时：有 refresh_token 时过期只是「下次调用自动续期」，
+ * 不能写成催办的话（否则每 5 分钟催一次重新授权，而用户根本不需要动手）；
+ * 没有 refresh_token 时徽章与主按钮都已点名「重新授权」，这里只补到期时间，
+ * 不再重复一遍动作，免得一行小字写满两句废话。
  */
 export function expiryHint(
   expiresAt?: string | null,
   nowMs: number = Date.now(),
-  authExpired = false
+  authExpired = false,
+  canAutoRefresh = false
 ): string {
   // verify / 数据调用报授权失效但 expires_at 尚未到点：文案与主按钮同指一个动作
-  if (authExpired) return "授权已过期，点「重新授权」即可恢复连接";
+  if (authExpired) return "授权已失效，需重新授权";
   if (!expiresAt) return "";
   const date = new Date(expiresAt);
   if (Number.isNaN(date.getTime())) return "";
@@ -324,10 +342,14 @@ export function expiryHint(
     minute: "2-digit"
   });
   if (date.getTime() <= nowMs) {
-    return `授权已于 ${at} 过期，可一键静默续期`;
+    return canAutoRefresh
+      ? `令牌已于 ${at} 到期，下次调用自动续期，无需操作`
+      : `授权已于 ${at} 到期`;
   }
   if (isExpiringSoon(expiresAt, nowMs)) {
-    return `即将过期，授权将于 ${at} 过期，点「立即续期」保持连接`;
+    return canAutoRefresh
+      ? `令牌将于 ${at} 到期，调用时自动续期`
+      : `授权将于 ${at} 到期`;
   }
   return `授权有效期至 ${at}`;
 }

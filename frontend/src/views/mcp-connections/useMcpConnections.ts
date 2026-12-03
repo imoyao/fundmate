@@ -153,8 +153,11 @@ export function useMcpConnections() {
     }
   }
 
-  async function load(): Promise<void> {
-    loading.value = true;
+  /** @param silent 静默刷新：只换数据，不翻整页骨架也不弹错（verify 后的状态对齐用） */
+  async function load({
+    silent = false
+  }: { silent?: boolean } = {}): Promise<void> {
+    if (!silent) loading.value = true;
     try {
       const [response] = await Promise.all([
         listMcpConnections(),
@@ -169,9 +172,9 @@ export function useMcpConnections() {
           .map(item => loadTools(item.provider))
       );
     } catch {
-      fail("连接列表加载失败，请稍后重试");
+      if (!silent) fail("连接列表加载失败，请稍后重试");
     } finally {
-      loading.value = false;
+      if (!silent) loading.value = false;
     }
   }
 
@@ -371,6 +374,10 @@ export function useMcpConnections() {
       // 工具目录与动作定义表的 sampled 标记都要跟着更新
       await loadTools(provider);
       await loadProviders();
+      // 验证会走 resolve_token：access_token 过期时后端已自动续期并**写回库**，
+      // 这里不重拉列表的话，页面仍拿着旧的 expires_at 显示「已过期」，
+      // 与刚才那句「连接可用」自相矛盾。静默刷新，别把整页翻回骨架屏。
+      await load({ silent: true });
     } catch (error) {
       const backendMessage =
         (

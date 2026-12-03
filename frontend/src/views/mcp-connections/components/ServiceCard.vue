@@ -48,7 +48,7 @@
     </p>
 
     <ApiKeyField
-      v-if="showKeyInput && state.tone !== 'connected'"
+      v-if="showKeyInput && !healthy"
       class="mcp-card__key"
       :pending="pending"
       @save="onSaveKey"
@@ -56,7 +56,7 @@
     />
 
     <div v-else class="mcp-card__actions">
-      <template v-if="state.tone === 'connected'">
+      <template v-if="healthy">
         <!-- #3303：临期预警阶段就给续期，不等翻成过期态再处置 -->
         <el-button
           v-if="expiringSoon"
@@ -95,7 +95,7 @@
         </el-button>
       </template>
       <button
-        v-if="state.tone !== 'connected'"
+        v-if="!healthy"
         type="button"
         class="mcp-card__detail"
         @click="emit('open-detail', service.provider)"
@@ -149,23 +149,34 @@ const emit = defineEmits<{
 
 const showKeyInput = ref(false);
 
+const canAutoRefresh = computed(
+  () => props.service.connection?.has_refresh_token === true
+);
 const state = computed(() =>
   connectionState(
     props.service.connection?.status,
     props.service.connection?.expires_at,
     props.nowMs,
-    props.authExpired
+    props.authExpired,
+    canAutoRefresh.value
   )
+);
+/** 可自愈的过期仍是健康连接：动作分支不能按 tone === "connected" 死判，
+    否则 token 一过 5 分钟卡片就只剩「重新授权」，把能用的连接说成坏的 */
+const healthy = computed(
+  () => state.value.tone === "connected" || state.value.tone === "renewable"
 );
 const expiry = computed(() =>
   expiryHint(
     props.service.connection?.expires_at,
     props.nowMs,
-    props.authExpired
+    props.authExpired,
+    canAutoRefresh.value
   )
 );
 const expiringSoon = computed(
   () =>
+    !canAutoRefresh.value &&
     state.value.tone === "connected" &&
     isExpiringSoon(props.service.connection?.expires_at, props.nowMs)
 );
