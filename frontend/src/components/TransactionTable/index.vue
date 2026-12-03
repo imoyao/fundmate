@@ -217,10 +217,13 @@ const { handleExpandChange } = createExpandAccordion({
         <span v-else class="txn-table__empty">—</span>
       </template>
     </el-table-column>
+    <!-- 数量列预算 90px（docs/design/transaction-flow-redesign-prototype.html），
+         80px 时 1,044.22 这种带千分位的值会折行；tooltip 兜底更大的数。 -->
     <el-table-column
       :label="quantityLabel || '数量'"
-      min-width="80"
+      min-width="90"
       align="right"
+      show-overflow-tooltip
     >
       <template #default="{ row }">
         <span v-if="row.quantity">{{ formatQuantity(row.quantity) }}</span>
