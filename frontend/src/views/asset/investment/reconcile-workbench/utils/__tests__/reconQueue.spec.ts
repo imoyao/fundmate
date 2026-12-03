@@ -430,6 +430,16 @@ describe("D/F/G 条目标题取 display_name，代码降级为事实行", () => 
     };
   }
 
+  it("域 D：正文只说疑似重复，下一步只在底部 stateReason 出现一次", () => {
+    const row = buildReconQueue({
+      ...emptySource(),
+      ghostGroups: [ghostGroup()]
+    }).find(i => i.payload.kind === "ghost");
+    expect(row?.summary).toContain("疑似在 2 个账本里各记了一次");
+    expect(row?.summary).not.toContain("对着流水核一下");
+    expect(row?.stateReason).toBe("对着流水核一下，看留哪一份");
+  });
+
   it("域 D：代码跟在名称后作为标题后缀，事实行不再出现「代码 X」tag", () => {
     const items = buildReconQueue({
       ...emptySource(),
@@ -973,6 +983,16 @@ describe("默认只看能一键处理：已核对记录不与待办混排", () =
       is_ignored: status === "ignored"
     };
   }
+
+  it("域 A：正文只说份额不一致，下一步只在底部 stateReason 出现一次", () => {
+    const row = buildReconQueue({
+      ...emptySource(),
+      eItems: [eaccountRow(902, "pending")]
+    }).find(i => i.id === "eacc-902");
+    expect(row?.summary).toBe("E账户官方快照与账本里的份额不一致。");
+    expect(row?.summary).not.toContain("对着快照核一下");
+    expect(row?.stateReason).toBe("对着快照核一下，看以哪个为准");
+  });
 
   /** 一条已核对（done）+ 一条未核对（judge）+ 一条待判断的持仓差异 */
   function mixedSource(): ReconQueueSource {

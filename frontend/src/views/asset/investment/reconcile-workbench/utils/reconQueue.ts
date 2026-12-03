@@ -191,7 +191,7 @@ function eaccountItem(row: ReconciliationItem): ReconQueueItem {
     title: reconQueueTitle(row.symbol, name),
     summary: done
       ? "这条 E账户记录已经核对过了。"
-      : "E账户官方快照与账本里的份额不一致，对着快照核一下，看以哪个为准。",
+      : "E账户官方快照与账本里的份额不一致。",
     facts: [
       `E账户 ${reconQuantity(row.eaccount_quantity)}`,
       `账本 ${reconQuantity(row.system_quantity)}`,
@@ -216,7 +216,7 @@ function ghostItem(row: GhostDuplicateGroupItem): ReconQueueItem {
     state: "judge",
     sourceDomain: "D",
     title: reconQueueTitle(row.symbol, row.display_name),
-    summary: `同一笔${reconTxnType(row.txn_type)}疑似在 ${row.count} 个账本里各记了一次，对着流水核一下，看留哪一份。`,
+    summary: `同一笔${reconTxnType(row.txn_type)}疑似在 ${row.count} 个账本里各记了一次。`,
     facts: [
       isCash ? CASH_SYMBOL_HINT : "",
       reconTradeDate(row.confirm_date),
