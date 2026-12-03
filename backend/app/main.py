@@ -17,6 +17,8 @@ from loguru import logger  # noqa: E402
 from werkzeug.exceptions import HTTPException  # noqa: E402
 from werkzeug.serving import BaseWSGIServer  # noqa: E402
 
+# 银行理财产品目录（#3407 二期）：无路由引用它，只靠 create_all 建表 ⇒ 必须显式导入
+import app.models.bank_wealth_product  # noqa: F401, E402
 from app.core.auth import auth_before_request, register_user_identity  # noqa: E402
 from app.core.database import init_db, teardown_request_session  # noqa: E402
 from app.core.db_factory import validate_supabase_project_alignment  # noqa: E402

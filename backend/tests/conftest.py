@@ -42,6 +42,9 @@ import app.domains.summary.models  # noqa: E402,F401
 import app.domains.transactions.models  # noqa: E402,F401
 import app.domains.users.models  # noqa: E402,F401
 import app.domains.watchlist.models  # noqa: E402,F401
+
+# 银行理财目录（#3407 二期）：无路由引用，只靠 create_all 建表 ⇒ 测试建库前必须显式导入
+import app.models.bank_wealth_product  # noqa: E402,F401
 from app.core.database import Base  # noqa: E402
 from app.core.money import Money  # noqa: E402
 from app.domains.assets.models import Asset  # noqa: E402

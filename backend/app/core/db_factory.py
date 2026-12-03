@@ -510,6 +510,9 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'market_multi_items': DOMAIN_MARKET,
     'sync_logs': DOMAIN_MARKET,  # 系统同步审计（随市场同步任务）
     'mcp_call_logs': DOMAIN_MARKET,  # MCP 调用审计（与 sync_logs 同域、同写方，S2 #2490）
+    # 银行理财全市场产品目录（#3407 二期）：公开产品主数据、无家庭字段，且体积大（11.4 万行），
+    # 与 funds/securities 同属「读多写少的公开市场目录」⇒ market 域。
+    'bank_wealth_products': DOMAIN_MARKET,
     # ── user 域（Supabase）：含 family_id/user_id 的用户私有数据 ──
     'families': DOMAIN_USER,
     'users': DOMAIN_USER,
