@@ -37,7 +37,7 @@ defineOptions({ name: "WorkbenchHead" });
 
 /**
  * 页头只持有展示态：`running` 是按钮进行中态，`updatedAt` 是数据日期胶囊。
- * 「AI 识别」已回归到「导入交割单」队列项的抽屉内，页头只留主行动。
+ * 导入交割单 / AI 识别已收进页头下方的 ReconActionHero，本组件只留主行动。
  */
 withDefaults(
   defineProps<{

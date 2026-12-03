@@ -243,8 +243,8 @@ test.describe("对账中心第二轮：抽屉 / 分页 / 用户语言", () => {
     const items = page.locator(".recon-queue__item");
     await expect(items).toHaveCount(10);
     await expect(page.locator(".recon-pagination")).toBeVisible();
-    // 12 条差异 + 1 条「导入交割单」入口动作 = 13 项（入口也算一件待办）
-    await expect(page.locator(".recon-pagination")).toContainText("共 13 条");
+    // 12 条真实待办；导入交割单已移出队列，不再凑数
+    await expect(page.locator(".recon-pagination")).toContainText("共 12 条");
 
     await page
       .locator(".workbench-head")
@@ -525,7 +525,7 @@ test.describe("对账中心第二轮：抽屉 / 分页 / 用户语言", () => {
       chips.filter({ hasText: "补记缺漏" }).locator(".recon-task-chip__count")
     ).toHaveCount(0);
 
-    // 点击「核对差异」只筛 verify：导入交割单入口（supplement）被滤掉，13 → 12
+    // 点击「核对差异」只筛 verify：本桩 12 条都是 verify，件数不变
     await chips.filter({ hasText: "核对差异" }).click();
     await expect(page.locator(".recon-task-chip.is-active")).toContainText(
       "核对差异"

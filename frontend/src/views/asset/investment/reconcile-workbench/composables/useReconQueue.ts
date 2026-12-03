@@ -42,7 +42,7 @@ export function useReconQueue(
     countBySegment(items.value, filter.value.task)
   );
 
-  /** judge 段内类型 chips 计数：按三类任务归集，入口动作不计数 */
+  /** judge 段内类型 chips 计数：按三类任务归集，只数真实待办 */
   const chipCounts = computed(() => {
     const result = {} as Record<ReconTaskKey, number>;
     for (const task of RECON_TASKS) {

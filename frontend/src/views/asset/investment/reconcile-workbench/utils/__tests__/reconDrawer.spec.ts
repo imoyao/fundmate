@@ -103,11 +103,10 @@ describe("reconItemAsset：头部产品标识的唯一来源", () => {
     ).toEqual({ symbol: "OF000001", name: "测试基金" });
   });
 
-  it("orphan / import 指认的是账本或入口，没有产品可指认", () => {
+  it("orphan 指认的是账本，没有产品可指认", () => {
     expect(
       reconItemAsset(payload("orphan", { resolved_ledger: {} }))
     ).toBeNull();
-    expect(reconItemAsset(payload("import", {}))).toBeNull();
   });
 });
 
@@ -159,9 +158,8 @@ describe("reconTrailQuery：投资轨迹的取数键", () => {
     }
   });
 
-  it("orphan / import 没有产品，不开轨迹", () => {
+  it("orphan 没有产品，不开轨迹", () => {
     expect(reconTrailQuery(payload("orphan", {}))).toBeNull();
-    expect(reconTrailQuery(payload("import", {}))).toBeNull();
   });
 });
 

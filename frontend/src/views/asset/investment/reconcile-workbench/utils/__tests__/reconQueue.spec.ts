@@ -361,17 +361,14 @@ describe("分段计数与队列同源", () => {
     return source;
   }
 
-  it("分段计数 = 队列按 segmentOf 分组的件数，入口动作不计数", () => {
+  it("分段计数 = 队列按 segmentOf 分组的件数", () => {
     const items = buildReconQueue(fullSource());
     const counts = countBySegment(items, "all");
     expect(counts).toEqual({ ready: 2, judge: 2, done: 0 });
-    // 与「去掉入口动作后逐条数一遍」同源
-    expect(Object.values(counts).reduce((a, b) => a + b, 0)).toBe(
-      items.filter(i => i.count > 0).length
-    );
+    expect(Object.values(counts).reduce((a, b) => a + b, 0)).toBe(items.length);
   });
 
-  it("judge 段内类型计数按任务归集，导入入口不算补记缺漏", () => {
+  it("judge 段内类型计数按任务归集", () => {
     const items = buildReconQueue(fullSource());
     expect(countJudgeItemsByTask(items, "verify")).toBe(1); // 差异 B
     expect(countJudgeItemsByTask(items, "supplement")).toBe(1); // 分红税
@@ -619,7 +616,7 @@ describe("队列里不再出现「只有代码」「裸 cash」「孤儿」", ()
       discrepancies: [disc({ domain: "C", discrepancy_type: "orphan" })]
     });
     expect(visibleText(items)).not.toContain("孤儿");
-    expect(visibleText(items)).toContain("有持仓");
+    expect(visibleText(items)).toContain("账上有这笔持仓");
   });
 
   it("cash 分红显示成「现金」，可见文本零裸 cash", () => {
@@ -958,7 +955,7 @@ describe("畸形 200 响应不能把整页冻在加载态", () => {
 
     expect(() => buildReconQueue(malformed)).not.toThrow();
     const items = buildReconQueue(malformed);
-    expect(items.map(i => i.id)).toEqual(["import-entry"]);
+    expect(items).toEqual([]);
   });
 });
 
@@ -1026,11 +1023,9 @@ describe("默认只看能一键处理：已核对记录不与待办混排", () =
     const done = items.find(i => i.id === "eacc-901")!;
     const pending = items.find(i => i.id === "eacc-902")!;
     const disc = items.find(i => i.id === "disc-7")!;
-    const entry = items.find(i => i.id === "import-entry")!;
     expect(segmentOf(done)).toBe("done");
     expect(segmentOf(pending)).toBe("judge");
     expect(segmentOf(disc)).toBe("judge");
-    expect(segmentOf(entry)).toBe("judge");
   });
 
   it("「已处理」段能回看已核对项（撤销入口没被藏掉）", () => {
@@ -1042,7 +1037,7 @@ describe("默认只看能一键处理：已核对记录不与待办混排", () =
     ).toEqual(["eacc-901"]);
   });
 
-  it("「要你判断」段收纳 judge 与 incomplete，入口动作不计数", () => {
+  it("「要你判断」段收纳 judge 与 incomplete，件数与列表同源", () => {
     const items = buildReconQueue(mixedSource());
     const visible = filterQueue(items, {
       ...DEFAULT_QUEUE_FILTER,
@@ -1051,8 +1046,7 @@ describe("默认只看能一键处理：已核对记录不与待办混排", () =
     expect(visible.map(i => i.id)).toEqual(
       expect.arrayContaining(["eacc-902", "disc-7"])
     );
-    // 导入入口 count=0，不计入分段件数
-    expect(countBySegment(items, "all").judge).toBe(2);
+    expect(countBySegment(items, "all").judge).toBe(visible.length);
   });
 });
 

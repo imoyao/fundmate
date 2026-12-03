@@ -149,7 +149,6 @@ const emit = defineEmits<{
   ghostUndoIgnore: [item: GhostDuplicateIgnore];
   goTo: [to: string | { name: string }];
   fixOrphan: [item: ReconQueueItem];
-  recognize: [];
   refresh: [key: string];
 }>();
 
@@ -158,7 +157,6 @@ const isDone = computed(() => props.item.state === "done");
 const doneText = computed(() => {
   if (kind.value === "ghostIgnored")
     return "这组重复交易已经忽略，可在下方撤销。";
-  if (kind.value === "import") return "这是导入入口，不是一笔待处理记录。";
   return "这条待办已经处理过了。";
 });
 
@@ -331,17 +329,6 @@ const actions = computed(() => {
       return item.state === "ready"
         ? [{ label: "确认归入账本", run: () => emit("fixOrphan", item) }]
         : [];
-    case "import":
-      return [
-        {
-          label: "AI 识别",
-          run: () => emit("recognize")
-        },
-        {
-          label: "前往交易导入",
-          run: () => emit("goTo", "/inventory/investment/import")
-        }
-      ];
     default:
       return [];
   }
