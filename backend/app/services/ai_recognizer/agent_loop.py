@@ -662,6 +662,7 @@ def _run_agent_impl(
                 prompt_for=_decision_system_prompt,
                 user_input=user_input,
                 content=prompt,
+                history=session.messages[:-1],
                 usage_sink=usage,
                 should_abort=cancel_check,
                 model=llm.ARK_MODEL_AGENT,
@@ -705,8 +706,7 @@ def _run_agent_impl(
         # execute_tool：校验 + 执行工具
         tool_name = plan_executor.primary_tool(action)
         tool_params = action.get('tool_params') or {}
-        # 候选值合并：collected 只续用本工具声明过的键（跨轮内存不得让别轮工具背「未知参数」）；
-        # 权威值（server_ctx）在 ToolExecutor.run 内覆盖同名候选（P1 越权修复）
+        # 候选值合并：collected 只续用本工具声明过的键；权威值（server_ctx）在 ToolExecutor.run 内覆盖同名候选（P1 越权修复）
         merged_params = plan_executor.inherit_params(tool_name, state.get('collected_params', {}), tool_params)
         result = plan_executor.execute(action, merged_params, server_ctx, ToolExecutor.run)
         if result['status'] == 'success':
@@ -743,14 +743,14 @@ def _run_agent_impl(
         return cancelled
 
     # 叙事：再调一次纯逻辑模型，仅把指标喂入（防幻觉安全区：模型不接触账本、只转述）
-    # 防御与 prompt 组装（数据序列化兜底 / 用户提问 / 工具语义 / 输出契约）全在
-    # narrative_runner 内——本层只管「什么时候叙事、结果怎么落库」。
+    # prompt 组装（本轮提问 / 上文 / 数据 / 语义 / 契约）全在 narrative_runner 内——本层只管时机与落库。
     data = result.get('data')
     _t0 = time.monotonic()
     try:
         narrative = narrative_runner.run_narrative(
             llm_call,
             user_input=_truncate(user_input, TURN_SIDE_CAP),
+            messages=session.messages[:-1],
             tool_name=tool_name,
             result=result,
             system_prompt=narrative_runner.system_prompt(_L1_DATA_TRUTH),
