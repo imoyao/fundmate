@@ -2,19 +2,22 @@
 /**
  * 转入腿（转换表单右栏，#980 拆分自 ConversionForm.vue）。
  *
- * 与左栏对称的三块内容 + 两个「快选」入口：
- * - 「从持仓选择」文字链接（与买入表单同一搜索源，不做第二套搜索框）；
- * - 转入基金 remote 搜索，货基已在搜索层滤掉。
+ * 与左栏对称的三块内容 + 「当前持有」快选：
+ * - 持仓与 remote 搜索结果合并进**同一个** 转入基金下拉，持仓作为
+ *   「当前持有」分组置顶，输入关键词时先按关键词本地过滤（优先搜索）；
+ * - 不另起一个「从持仓选择」控件：13 只持仓平铺成标签墙会撑满右栏，
+ *   读者还会把它读成第二个输入框（货基已在搜索层滤掉）。
  *
  * 金额 / 份额的口径开关内嵌在输入框右端：它修饰的是**这个数字的含义**，
  * 独立成一排会比输入框本身更抢眼（#2348 第二轮）。
  */
+import { computed, ref } from "vue";
 import type { FundSearchItem } from "@/api/funds";
 import type { Position } from "@/api/types";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import { IN_MODE_OPTIONS, type InMode } from "../conversionFormModel";
 
-defineProps<{
+const props = defineProps<{
   /** 当前持有可快选的基金（已排除转出基金本身） */
   candidates: Position[];
   /** 搜索结果 */
@@ -29,7 +32,6 @@ defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: "pick", symbol: string, name: string): void;
   (e: "search", query: string): void;
   (e: "update:inSymbol", value: string): void;
   /** 选中搜索结果里的基金：父页据此回填 `inName` */
@@ -37,70 +39,135 @@ const emit = defineEmits<{
   (e: "update:inMode", value: InMode): void;
   (e: "update:inValue", value: number | undefined): void;
 }>();
+
+/**
+ * 下拉里的本地关键词。
+ *
+ * remote 模式下 Element Plus **不会**对本地渲染的选项做过滤
+ * （`updateOptions` 遇 remote 直接 return）——「当前持有」分组的
+ * 关键词过滤必须自己做，否则一输入搜索词持仓就整组杵在那里。
+ */
+const query = ref("");
+
+/** 持仓候选按关键词本地过滤：名称与代码都参与；空关键词 = 全量（首屏置顶） */
+const heldMatches = computed(() => {
+  const q = query.value.trim().toLowerCase();
+  if (!q) return props.candidates;
+  return props.candidates.filter(p =>
+    `${p.name ?? ""} ${p.symbol}`.toLowerCase().includes(q)
+  );
+});
+
+/**
+ * 搜索结果去掉与持仓重复的：同一基金在下拉里出现两次，
+ * 读者会以为它们是两个不同选项（持仓分组里已经有了）。
+ */
+const searchOnly = computed(() => {
+  const held = new Set(props.candidates.map(p => p.symbol));
+  return props.options.filter(f => !held.has(f.code));
+});
+
+/**
+ * 已选中的基金是否已被某个真实选项接住（搜索结果或持仓分组）。
+ * 没接住才渲染纯标签兜底选项，避免输入框把代码原样显示成「002340」。
+ */
+const hasSelectedOption = computed(() => {
+  const code = props.pickedOption?.value;
+  if (!code) return false;
+  return (
+    props.options.some(f => f.code === code) ||
+    props.candidates.some(p => p.symbol === code)
+  );
+});
+
+function fundLabel(name: string | null | undefined, code: string) {
+  return name ? `${name}（${code}）` : code;
+}
+
+function onRemoteSearch(q: string) {
+  query.value = q;
+  emit("search", q);
+}
+
+/** 关下拉即清关键词：否则下次打开时持仓被上一次的搜索词挡住 */
+function onVisibleChange(open: boolean) {
+  if (!open) query.value = "";
+}
 </script>
 
 <template>
   <section class="lg:col-span-6 soft-col-divider">
     <h3 class="convert-col__title">转入（申购）</h3>
     <el-form label-position="top" size="large" class="flex flex-col gap-4">
-      <!-- 当前账户已持有的置顶快选（与 BuyForm 同一搜索源；不做两套搜索框） -->
-      <!-- 快选用「文字链接」而不是胶囊按钮（#2348 视觉审计）：
-           白底 + 1px 描边 + 20px 圆角的胶囊在 40px 白底输入框旁边，
-           读者分不清它是「可点的快捷项」还是「一个没填的空输入框」。 -->
-      <el-form-item v-if="candidates.length" label="从持仓选择">
-        <div class="pick-links">
-          <el-button
-            v-for="pos in candidates"
-            :key="pos.id"
-            text
-            size="small"
-            class="pick-link"
-            :class="{ 'is-picked': inSymbol === pos.symbol }"
-            @click="emit('pick', pos.symbol, pos.name || pos.symbol)"
-          >
-            {{ pos.name || pos.symbol }}
-          </el-button>
-        </div>
-      </el-form-item>
-
+      <!-- 转入基金：持仓与搜索结果合并进同一个下拉。
+           旧的「从持仓选择」把十几只基金平铺成文字链接，撑满右栏、
+           还和下面的搜索框读成两个控件；合成一个 filterable select 后，
+           持仓作为「当前持有」分组置顶，输入关键词先过滤持仓 ——
+           既是快选也是优先搜索，一个输入框讲完一件事。 -->
       <el-form-item label="转入基金">
         <el-select
           :model-value="inSymbol"
           class="w-full"
           filterable
           remote
-          :remote-method="q => emit('search', q)"
+          :remote-method="onRemoteSearch"
           :loading="searchLoading"
-          placeholder="搜索基金代码或名称"
+          placeholder="搜索基金代码或名称，或选当前持有"
+          @visible-change="onVisibleChange"
           @update:model-value="v => emit('update:inSymbol', v)"
           @change="code => emit('inFundChange', code)"
         >
-          <!-- 「当前持有」快选不经过搜索结果，选项里没有它 ⇒ el-select 会把
+          <!-- 已选基金不在持仓分组也不在搜索结果里 ⇒ el-select 会把
                绑定的代码原样显示成「002340」。补一个只含标签的选项把它接住，
                不伪造 `FundSearchItem` 的 type / subscription_rate 字段。 -->
           <el-option
-            v-if="
-              pickedOption && !options.some(f => f.code === pickedOption?.value)
-            "
+            v-if="pickedOption && !hasSelectedOption"
             :key="pickedOption.value"
             :value="pickedOption.value"
             :label="pickedOption.label"
           />
-          <el-option
-            v-for="f in options"
-            :key="f.code"
-            :value="f.code"
-            :label="`${f.name}（${f.code}）`"
+          <el-option-group
+            v-if="heldMatches.length"
+            key="held"
+            label="当前持有"
           >
-            <div class="flex justify-between items-center w-full">
-              <span class="truncate">{{ f.name }}</span>
-              <span
-                class="text-xs"
-                :style="{ color: 'var(--text-tertiary-ink)' }"
-                >{{ f.code }}</span
-              >
-            </div>
-          </el-option>
+            <el-option
+              v-for="pos in heldMatches"
+              :key="`held-${pos.id}`"
+              :value="pos.symbol"
+              :label="fundLabel(pos.name, pos.symbol)"
+            >
+              <div class="flex justify-between items-center w-full gap-3">
+                <span class="truncate">{{ pos.name || pos.symbol }}</span>
+                <span
+                  class="flex-none text-xs"
+                  :style="{ color: 'var(--text-tertiary-ink)' }"
+                  >{{ pos.symbol }}</span
+                >
+              </div>
+            </el-option>
+          </el-option-group>
+          <el-option-group
+            v-if="searchOnly.length"
+            key="searched"
+            label="搜索结果"
+          >
+            <el-option
+              v-for="f in searchOnly"
+              :key="f.code"
+              :value="f.code"
+              :label="fundLabel(f.name, f.code)"
+            >
+              <div class="flex justify-between items-center w-full gap-3">
+                <span class="truncate">{{ f.name }}</span>
+                <span
+                  class="flex-none text-xs"
+                  :style="{ color: 'var(--text-tertiary-ink)' }"
+                  >{{ f.code }}</span
+                >
+              </div>
+            </el-option>
+          </el-option-group>
         </el-select>
       </el-form-item>
 
@@ -254,37 +321,6 @@ const emit = defineEmits<{
   flex: none;
   margin-top: 1px;
   color: var(--text-tertiary-ink);
-}
-
-/* 「当前持有」快选：选中态走软按钮（浅红底 + 红字），不占实底主按钮的供能位 */
-.pick-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-}
-
-/* 文字链接形态：无底无边，靠颜色与下划线表达「可点」。
-   选中项加下划线而不是加底色——底色会被读成输入框（旧实现的问题）。 */
-.pick-link.el-button {
-  height: auto;
-  padding: 0;
-  font-size: var(--text-label);
-  color: var(--brand-ink);
-}
-
-.pick-link.el-button:hover {
-  color: var(--brand-ink);
-  text-decoration: underline;
-}
-
-.is-picked.el-button {
-  color: var(--brand-700);
-  text-decoration: underline;
-}
-
-.is-picked.el-button:hover {
-  color: var(--brand-700);
-  background-color: transparent;
 }
 
 /* 辅助说明：与主文案拉开行高，避免贴脸；宽度 100% 保证在 form-item 内换行 */
