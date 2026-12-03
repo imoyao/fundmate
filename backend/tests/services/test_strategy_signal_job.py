@@ -15,8 +15,8 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from app.services.daily_scheduler import (
-    REST_DAY_JOB_NAMES,
     _JOB_TEMPLATES,
+    REST_DAY_JOB_NAMES,
     load_config,
 )
 from app.services.strategy_engine import signal_alerts as sa
@@ -234,7 +234,6 @@ def test_job_is_registered_in_all_four_places(app, db):
     assert 'strategy_signal' in plan, '一次性进程只认 build_execution_plan'
     assert plan.index('strategy_signal') < plan.index('asset_snapshot'), '必须排在资产快照之前'
 
-    from app.services.sync.orchestrator import DataSyncOrchestrator
 
     orchestrator = DataSyncOrchestrator(db)
     assert 'strategy_signal' in orchestrator.jobs

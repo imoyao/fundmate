@@ -9,7 +9,7 @@
 5. **`state_since`**：诊断响应里带快照的 `changed_on`，无快照时为 `null`。
 """
 
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 import pytest
 

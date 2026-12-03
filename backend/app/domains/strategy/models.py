@@ -15,7 +15,6 @@
 from sqlalchemy import (
     Column,
     Date,
-    ForeignKey,
     Integer,
     Numeric,
     String,

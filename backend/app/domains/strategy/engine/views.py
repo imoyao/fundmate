@@ -20,8 +20,7 @@ from app.core.auth import get_family_id
 from app.core.database import get_db
 from app.services.strategy_engine import allocation as allocation_service
 from app.services.strategy_engine import allocation_reminders as reminder_service
-from app.services.strategy_engine import signal_alerts
-from app.services.strategy_engine import signal_state
+from app.services.strategy_engine import signal_alerts, signal_state
 from app.services.strategy_engine.data_provider import DataProvider
 from app.services.strategy_engine.diagnosis import (
     behavior_profiles,
