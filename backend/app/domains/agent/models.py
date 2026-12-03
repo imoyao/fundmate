@@ -13,7 +13,7 @@
   docs/working-notes/agent-dev-progress-2026-09-26.md 步骤卡 #4。
 """
 
-from sqlalchemy import JSON, Boolean, Column, Integer, String
+from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 
 from app.core.database import Base, PrimaryKeyMixin, TimestampMixin
 
@@ -45,6 +45,43 @@ class AgentSession(Base, PrimaryKeyMixin, TimestampMixin):
         JSON, nullable=False, default=dict, comment='关键信息卡（当前标的/时间范围，永不压缩；账户不入卡见 D124）'
     )
     turn_count = Column(Integer, nullable=False, default=0, comment='已用轮次（G4 轮次闸 + 压缩触发）')
+
+
+class AgentMemory(Base, PrimaryKeyMixin, TimestampMixin):
+    """跨会话长期记忆（D149）：用户偏好与约束，服务端规则写入，每轮注入 prompt。
+
+    与 AgentSession 的分工：session 记「这次在聊什么」，本表记「这个人一贯怎么要答案」。
+    作用域是 user_id 而非 family_id——偏好属个人；family_id 在存在 private 账户时
+    会退化成过宽作用域（D125）。
+
+    **写入权归服务端**（D124 的同一结论，且强度更高）：本表的行会每轮进 prompt 的
+    聚焦段，一旦允许模型自由写，就是一条持久化注入通道。P0 只由 ``agent_memory``
+    的规则从用户原话抽取，模型没有写入口。
+
+    P0 刻意不加 ``status`` / ``expires_at``：删除是用户主动硬删，没有归档态；TTL 要等
+    真实使用数据才知道该设多长。空列会成为「看起来有、实际没人读」的假接口。
+    """
+
+    __tablename__ = 'agent_memory'
+    __table_args__ = (UniqueConstraint('user_id', 'key', name='uq_agent_memory_user_key'),)
+
+    user_id = Column(
+        Integer,
+        ForeignKey('users.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+        comment='归属用户（唯一作用域；偏好不随家庭共享）',
+    )
+    key = Column(String(32), nullable=False, comment='白名单键，见 ai_recognizer.agent_memory.MEMORY_KEYS')
+    value = Column(Text, nullable=False, comment='单值键存纯文本；列表键存 JSON 数组文本')
+    source = Column(
+        String(16),
+        nullable=False,
+        default='explicit',
+        comment='explicit=用户显式指令；rule=服务端词表（P1）',
+    )
+    hit_count = Column(Integer, nullable=False, default=0, comment='被注入 prompt 的次数（淘汰排序用）')
+    last_used_at = Column(DateTime, nullable=True, comment='最近一次注入时间（东八区）')
 
 
 class AgentTrace(Base, PrimaryKeyMixin, TimestampMixin):

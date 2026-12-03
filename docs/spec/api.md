@@ -59,12 +59,15 @@ title: 核心 API 端点清单（api）
 |**POST**|**/api/ledgers/{id}/migrations/**|**批量迁移持仓到同类型目标账户**|
 |**GET**|**/api/temperature/overview**|**获取温度概览（含综合温度、单值指标、复合指标、多维列表数据如乖离率）** ✅ 已实现|
 |POST|/api/agent/chat/|账本精灵对话。请求体：`message`（本轮输入）、`session_id`（可选，首轮不传由服务端开新会话）、`goal`（可选，仅新建会话时生效）、`turn_id`（可选，本轮请求 id，取消端点按轮定向取消）、`thinking`（可选，**深度思考档位**：`auto` 缺省=服务端默认 / `fast` 显式关思考、首字更快 / `deep` 显式开思考；非法值 422）。响应四态：`clarify`（信息不足需追问）/ `result`（含 `blocks` 结构化块）/ `error` / `cancelled`（该轮从未发生）。|
+|GET|/api/agent/memories/|本人长期记忆列表（D149）：`[{id, key, label, value, source, hit_count, last_used_at, created_at}]`；列表键的 `value` 为数组，单用户上限 20 条。|
+|DELETE|/api/agent/memories/{id}/|删除单条长期记忆；不属于本人一律 404（不泄露存在性）。|
+|DELETE|/api/agent/memories/|清空本人全部长期记忆，返回 `{deleted}`；空表返回 0（幂等）。**无写端点**——记忆只能从对话产生（D149）。|
 
 > 注：`/api/portfolios/{id}/summary/` 组合概览端点计划在 P2 实现，当前不提供。
 
 <!-- AUTO-ENDPOINTS:START（由 scripts/check_api_conventions.py --write 生成，勿手改） -->
 
-全量端点清单（共 **281** 条）：由 `scripts/check_api_conventions.py --write` 从
+全量端点清单（共 **284** 条）：由 `scripts/check_api_conventions.py --write` 从
 `backend/app/domains/**/views.py` 的 `@<bp>.<method>(...)` 装饰器静态生成，**禁止手改**——
 改路由后重跑该命令即可；CI 守卫会校验本段与实现逐条一致（不一致即红灯）。
 
@@ -73,6 +76,9 @@ title: 核心 API 端点清单（api）
 | POST | `/api/agent/chat/` | `agent_chat` |
 | POST | `/api/agent/chat/cancel/` | `agent_chat_cancel` |
 | POST | `/api/agent/chat/stream/` | `agent_chat_stream` |
+| DELETE | `/api/agent/memories/` | `agent_memories_clear` |
+| GET | `/api/agent/memories/` | `agent_memories` |
+| DELETE | `/api/agent/memories/<int:memory_id>/` | `agent_memory_delete` |
 | GET | `/api/agent/sessions/` | `agent_sessions` |
 | DELETE | `/api/agent/sessions/<session_id>/` | `agent_session_delete` |
 | GET | `/api/agent/sessions/<session_id>/` | `agent_session_detail` |

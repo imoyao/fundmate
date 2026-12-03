@@ -213,3 +213,41 @@ export function deleteAgentSession(sessionId: string) {
     message: string;
   }>("delete", `/api/agent/sessions/${sessionId}/`);
 }
+
+/** 长期记忆条目（D149）。`value` 已在服务端反序列化：列表键是数组，其余是字符串。 */
+export type AgentMemoryItem = {
+  id: number;
+  /** 白名单键：answer_style / focus_dimension / avoid_topics / self_profile */
+  key: string;
+  /** 服务端给的中文标签（回答风格 / 关注维度 / 避免话题 / 自我描述） */
+  label: string;
+  value: string | string[];
+  source: "explicit" | "rule";
+  hit_count: number;
+  last_used_at: string | null;
+  created_at: string | null;
+};
+
+/** 本人长期记忆列表（单用户上限 20 条，故不分页）。 */
+export function listAgentMemories() {
+  return http.request<{ data: AgentMemoryItem[]; message: string }>(
+    "get",
+    "/api/agent/memories/"
+  );
+}
+
+/** 删除单条记忆；不属于本人一律 404（不泄露存在性）。 */
+export function deleteAgentMemory(memoryId: number) {
+  return http.request<{
+    data: { memory_id: number; deleted: boolean };
+    message: string;
+  }>("delete", `/api/agent/memories/${memoryId}/`);
+}
+
+/** 清空本人全部记忆，返回删除条数；空表返回 0（幂等）。 */
+export function clearAgentMemories() {
+  return http.request<{
+    data: { deleted: number };
+    message: string;
+  }>("delete", "/api/agent/memories/");
+}
