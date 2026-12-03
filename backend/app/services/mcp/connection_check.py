@@ -21,7 +21,7 @@ from app.services.mcp.credentials import DataScope, resolve_token
 from app.services.mcp.errors import McpBadResponse, classify_http, classify_payload
 from app.services.mcp.oauth_connection_routes import resolve_connection_route
 from app.services.mcp.registry import get_provider
-from app.services.mcp.transport import McpTransport
+from app.services.mcp.transport import McpTransport, _response_text, _sse_payloads
 from app.services.mcp.user_credentials import credential_auth_type
 
 #: 校验用的能力名：不在任何 provider 的映射里，``scope_of`` 落基类默认 ``USER_PRIVATE``
@@ -57,36 +57,40 @@ def _post_factory(provider: Any, token: str, route: Optional[Tuple[str, Dict[str
 
 
 def _tools_from_response(resp: requests.Response, provider_name: str) -> List[Dict[str, Any]]:
-    """``tools/list`` 响应 → 工具数组；HTTP / 协议错误按既有分类上抛。"""
+    """``tools/list`` 响应 → 工具数组；HTTP / 协议错误按既有分类上抛。
+
+    两个实测坑（2026-12-03，金牛网关），都让本函数**一律**报「不是可解析的 SSE 帧」：
+
+    1. **不能用 ``resp.text``**：``text/event-stream`` 不带 ``charset`` ⇒ requests 按
+       RFC 2616 猜成 ISO-8859-1 ⇒ 中文全乱码，且 UTF-8 续字节 ``0x85``（U+0085）被
+       ``str.splitlines()`` 当成换行，把一行 JSON 在汉字中间折断。故一律走
+       :func:`transport._response_text` 自己按 UTF-8 解码。
+    2. **分帧不能用 ``split('\\n\\n')``**：上游用 ``\\r\\n\\r\\n`` 分帧，旧写法切不开，
+       整个 body 被当成一帧；多事件（如 ping + result）时还会只取第一个 ``data:`` 行。
+       分帧交给 :func:`transport._sse_payloads`（它同时兜住硬折行与「每个 data 行各是
+       一条消息」两种现实写法）。
+
+    校验场景容忍窄覆盖，但**不允许**在解析层静默返回空清单 —— 空清单会被上层读成
+    「这个上游没有工具」，而真因是解析失败。
+    """
     if resp.status_code != 200:
-        raise classify_http(resp.status_code, resp.text[:200], provider=provider_name)
-    msg: Dict[str, Any]
-    if 'text/event-stream' in (resp.headers.get('content-type') or '').lower():
-        # SSE：取最后一个能解析的 data 块（tools/list 只有一帧结果）
-        for block in reversed(resp.text.split('\n\n')):
-            for line in block.splitlines():
-                if line.startswith('data:'):
-                    try:
-                        msg = json.loads(line[len('data:') :].strip())
-                    except ValueError:
-                        continue
-                    break
-            else:
-                continue
-            break
-        else:
-            raise McpBadResponse('上游工具清单响应不是可解析的 SSE 帧', provider=provider_name)
-    else:
+        raise classify_http(resp.status_code, _response_text(resp)[:200], provider=provider_name)
+    content_type = (resp.headers.get('content-type') or '').lower()
+    body = _response_text(resp)
+    candidates = _sse_payloads(body) if 'text/event-stream' in content_type else [body]
+    for payload in candidates:
         try:
-            msg = resp.json()
+            msg = json.loads(payload)
         except ValueError:
-            raise McpBadResponse('上游工具清单响应不是 JSON', provider=provider_name) from None
-    if 'error' in msg:
-        raise classify_payload(msg['error'], provider=provider_name)
-    tools = msg.get('result', {}).get('tools')
-    if not isinstance(tools, list):
-        raise McpBadResponse('上游工具清单缺少 tools 字段', provider=provider_name)
-    return tools
+            continue
+        if not isinstance(msg, dict):
+            continue
+        if 'error' in msg:
+            raise classify_payload(msg['error'], provider=provider_name)
+        tools = msg.get('result', {}).get('tools')
+        if isinstance(tools, list):
+            return tools
+    raise McpBadResponse('上游工具清单响应不是可解析的 SSE 帧', provider=provider_name)
 
 
 def check_connection(provider: str, user_id: Any) -> Dict[str, Any]:

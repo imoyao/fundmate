@@ -123,6 +123,57 @@ def test_check_parses_sse_frame(fake_upstream_tools, qieman_key, monkeypatch):
     assert result['tool_count'] == 2
 
 
+def _sse_bytes_response(payload, *, crlf=False, preamble=False):
+    """真实形状的 SSE 响应：``content`` 是 UTF-8 字节，``text`` 是 requests 按
+    ISO-8859-1 解出的乱码（HTTP 规范对「无 charset」的默认猜测，实测金牛网关即如此）。"""
+    sep = '\r\n' if crlf else '\n'
+    body = ''
+    if preamble:
+        body += f'event: ping{sep}data: {{}}{sep}{sep}'
+    body += f'event: message{sep}data: {json.dumps(payload, ensure_ascii=False)}{sep}{sep}'
+    raw = body.encode('utf-8')
+    return SimpleNamespace(
+        status_code=200,
+        headers={'content-type': 'text/event-stream'},
+        content=raw,
+        text=raw.decode('latin-1'),
+        json=lambda: payload,
+    )
+
+
+def test_tools_list_parses_crlf_framed_sse():
+    """上游用 ``\\r\\n\\r\\n`` 分帧：旧的 ``split('\\n\\n')`` 切不开，整块被当一帧。
+
+    2026-12-03 金牛网关实测：修复前这里一律抛「不是可解析的 SSE 帧」。
+    """
+    resp = _sse_bytes_response({'result': {'tools': _TOOLS}}, crlf=True)
+
+    tools = connection_check._tools_from_response(resp, 'jnami')
+
+    assert [t['name'] for t in tools if t.get('name')] == ['list_accounts', 'get_positions']
+
+
+def test_tools_list_decodes_utf8_when_charset_missing():
+    """无 charset 的 SSE：``resp.text`` 是 ISO-8859-1 乱码，中文会把 JSON 从中间折断。"""
+    payload = {'result': {'tools': [{'name': 'query_product', 'description': '按产品名称模糊匹配'}]}}
+    resp = _sse_bytes_response(payload, crlf=True)
+    # 前提校验：text 确实是乱码，否则这条用例没在测它想测的东西
+    assert '按产品名称' not in resp.text
+
+    tools = connection_check._tools_from_response(resp, 'jnami')
+
+    assert tools[0]['description'] == '按产品名称模糊匹配'
+
+
+def test_tools_list_ignores_non_result_sse_events():
+    """多事件流（ping 在前）：必须取到含 ``result.tools`` 的那帧，不能只拿第一条 data 行。"""
+    resp = _sse_bytes_response({'result': {'tools': _TOOLS}}, crlf=True, preamble=True)
+
+    tools = connection_check._tools_from_response(resp, 'jnami')
+
+    assert [t['name'] for t in tools if t.get('name')] == ['list_accounts', 'get_positions']
+
+
 def test_tzzb_auth_headers_bearer_shape():
     provider = TzzbProvider()
     assert provider.auth_headers('tok-1') == {'Authorization': 'Bearer tok-1'}
