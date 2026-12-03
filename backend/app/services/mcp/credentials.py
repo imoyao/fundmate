@@ -41,6 +41,8 @@ _TOKEN_ENV = {
     'wind_stock': 'WIND_MCP_TOKEN',
     'wind_fund': 'WIND_MCP_TOKEN',
     'wind_index': 'WIND_MCP_TOKEN',
+    # 金牛银行理财数据（#3410）：公开市场数据，与基金净值同档，平台统一持有
+    'jnami': 'JNAMI_API_KEY',
 }
 
 
