@@ -123,6 +123,36 @@ describe("no_anchor 的次选重算判据（hasUnanchoredRecomputeChoice）", ()
     ).toBe(true);
   });
 
+  it("015916 形态：账上远小于流水（份写进最小单位列）→ 也给次选重算", () => {
+    // 旧判据 Math.abs(actual - expected) > expected 只认「账上远大于流水」，
+    // 这只 actual=1.4891 / expected=14888.15 恒 false ⇒ 界面只剩「以此为准」，
+    // 一点就把错误份额固化成人工锚点（真库 discrepancies#386 实测）。
+    expect(
+      hasUnanchoredRecomputeChoice({
+        discrepancy_type: "no_anchor",
+        expected_value: 14888.15,
+        actual_value: 1.4891
+      })
+    ).toBe(true);
+  });
+
+  it("量级失衡阈值边界：差 999 倍不给、差 1000 倍给", () => {
+    expect(
+      hasUnanchoredRecomputeChoice({
+        discrepancy_type: "no_anchor",
+        expected_value: 1000,
+        actual_value: 1.001
+      })
+    ).toBe(false);
+    expect(
+      hasUnanchoredRecomputeChoice({
+        discrepancy_type: "no_anchor",
+        expected_value: 1000,
+        actual_value: 1
+      })
+    ).toBe(true);
+  });
+
   it("正常缺基准（账上与流水同量级）/ 流水为 0 / 非 no_anchor：不给次选", () => {
     expect(
       hasUnanchoredRecomputeChoice({

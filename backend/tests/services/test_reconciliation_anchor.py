@@ -205,6 +205,28 @@ def test_anchor_decision_rejects_stale_card_when_flow_disproves(db, ledger):
     assert db.query(AdjustmentLog).filter_by(action='anchor').count() == 0, '拒绝不得写审计'
 
 
+def test_anchor_decision_rejects_scale_mismatch(db, ledger):
+    """账上份额与流水差上千倍（015916 形态）⇒ 拒绝写锚点，不能把错误值固化。
+
+    旧守卫只拦净额 ≤ 0；015916 净额 = +14888.15 份，账上却只有 1.4891 份
+    （「份」被写进最小单位列），守卫放行后「以此为准」会把 1.4891 写成人工锚点，
+    `anchor_kind=manual` 还会挡住后续正确快照 ⇒ 真错被洗成「不用管」。
+    """
+    # 买入 14888.15 份，账上只挂 1.4891 份（14891 最小单位）
+    pos = _position(db, ledger.id, shares=1.4891)
+    _buy(db, ledger.id, shares=14888.15)
+    db.commit()
+
+    disc = _no_anchor_discrepancy(db, ledger.id)
+    assert disc.discrepancy_type == 'no_anchor'
+
+    with pytest.raises(ValueError, match='单位'):
+        apply_decision(db, 1, {'kind': 'anchor', 'discrepancy_id': disc.id})
+    db.refresh(pos)
+    assert pos.snapshot_quantity is None, '被拒时不得留下半条锚点'
+    assert db.query(AdjustmentLog).filter_by(action='anchor').count() == 0, '拒绝不得写审计'
+
+
 def test_anchor_decision_allows_anchored_position_with_nonpositive_net(db, ledger):
     """已有锚点时净额 ≤ 0 是正常现象，不得被「流水反证」误拒。
 
