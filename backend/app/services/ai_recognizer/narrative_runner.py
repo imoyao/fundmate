@@ -79,7 +79,8 @@ def build_prompt(
     # 输出契约（#1712）：固定三小节，后端解析为块结构；行级数据由系统成表，
     # 模型只写要点——禁止模型自行排版表格（数字易抄错，表格必须以工具数据为源）。
     return (
-        f'用户本轮提问：{user_input}\n'
+        narrative_prompt_mod.today_clause()
+        + f'用户本轮提问：{user_input}\n'
         + (thread or '')
         + (f'该工具的语义说明（用于理解字段含义，不得超出数据本身发挥）：{tool_desc}\n' if tool_desc else '')
         + plan_executor.source_line(result, tool_name, data_json)

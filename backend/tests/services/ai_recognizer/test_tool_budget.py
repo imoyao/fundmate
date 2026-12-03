@@ -11,7 +11,7 @@
 import json
 import pathlib
 
-from app.services.ai_recognizer import agent_loop, catalog_render, tool_budget, tool_domains
+from app.services.ai_recognizer import agent_loop, catalog_render, prompt_time, tool_budget, tool_domains
 from app.services.ai_recognizer import tools as tools_mod
 
 #: 代表性问句 → 该问句**必须**能看见的工具。线索改了也要全绿，否则就是漏能力。
@@ -267,3 +267,33 @@ def test_ab_script_reuses_golden_set():
     assert 'GOLDEN' in import_line, 'A/B 脚本改成了自带问句集'
     assert 'CONTEXT' in import_line, 'A/B 脚本没有导入单源的指代背景表'
     assert 'GOLDEN = ' not in source, 'A/B 脚本里出现了本地的 GOLDEN 定义'
+
+
+def test_decision_prompt_puts_today_at_the_very_end(monkeypatch):
+    """日期必须在**最末尾**——位置是成本契约，不是排版偏好。
+
+    放中段时，日期一变（每天一次），它后面的一切（清单 / Plan 指令 / 用户消息）
+    在跨天首个请求全部 miss；放末尾只损失日期自己那约 20 字符。
+    判据：带上日期后，正文与「不带日期」时**逐字相同**，日期只是追加。
+    """
+    tail = '\n今天是 2026-12-03。'
+    monkeypatch.setattr(tool_budget.prompt_time, 'today_line', lambda: '')
+    no_date = tool_budget.decision_prompt('ROLE', 'L1', 'PLAN', '帮我看下 000001 的净值')
+    monkeypatch.setattr(tool_budget.prompt_time, 'today_line', lambda: tail)
+    with_date = tool_budget.decision_prompt('ROLE', 'L1', 'PLAN', '帮我看下 000001 的净值')
+    assert with_date.endswith(tail)
+    assert with_date == no_date + tail
+
+
+def test_today_line_uses_business_day(monkeypatch):
+    """生产路径取业务日 today_shanghai()，不是容器本地日（UTC 16-24 会差一天）。"""
+    monkeypatch.setattr(prompt_time, 'today_shanghai', lambda: '2026-12-03')
+    assert prompt_time.today_line() == '\n今天是 2026-12-03。'
+    assert prompt_time.today_clause() == '今天是 2026-12-03。\n'
+
+
+def test_decision_prompt_keeps_fail_open_catalog_after_today():
+    """加日期不得改变 fail-open 语义：无 user_input 时清单仍是全量。"""
+    prompt = tool_budget.decision_prompt('ROLE', 'L1', 'PLAN', '')
+    for meta in tools_mod.TOOLS_METADATA:
+        assert meta['name'] in prompt

@@ -197,6 +197,15 @@ def evaluate_plan(traces, expect):
     want_status = _as_list(expect.get('status'))
     if final is None or getattr(final, 'status', None) not in want_status:
         return False, f'末轮 status={getattr(final, "status", None)}，期望 {want_status}'
+    # expect.plan_require：**不按位置**，只要求执行序列里出现过这些工具。
+    # 为什么需要它：plan 逐步钉「任一命中」时，每一步都能用一个错误但同域的工具蒙过去
+    # （2026-12-03 chain-01 实测：三步全选了不支持区间的工具，步数与域名都对，判据全绿，
+    # 而「近 3 个月收益」从未被真正查询）。位置不该钉死——模型先查盈亏还是先查区间无妨；
+    # 「有没有查对的那一个」才是用户可感知的差别。
+    want_require = _as_list(expect['plan_require']) if expect.get('plan_require') else []
+    absent = [name for name in want_require if name not in executed]
+    if absent:
+        return False, f'执行序列缺必需工具 {absent}：实际 {executed}'
     # 多步用例仍保留 expect.tool（静态契约要求 result 用例钉工具）：此处让它继续
     # 校验**末步**，避免升级 plan 后 tool 字段沦为摆设。
     want_tool = _as_list(expect['tool']) if expect.get('tool') else []
@@ -707,6 +716,20 @@ def _collect_by_path(node, parts):
     return []
 
 
+def _executed_tools(data):
+    """本轮 plan 实际执行的工具名集合；``None`` 表示「单工具路径，不做未执行判定」。
+
+    存在的理由：``metric`` 判据原先在「取不到值」时一律跳过，于是
+    **模型压根没调那个工具**也会被当成「数据不可用」放行——这是 2026-12-03
+    chain-01 实测出的假绿出口（模型调了不支持区间的 ``get_portfolio_performance``，
+    声明的 ``vs_benchmark.range_rate`` 自然取不到值，判据却跳过）。
+    """
+    steps = data.get('steps') if isinstance(data, dict) else None
+    if not isinstance(steps, list) or not steps:
+        return None  # 无 steps 或空 steps（数据为空 / 单工具路径）→ 无从判断，不做未执行判定
+    return {step.get('tool') for step in steps if isinstance(step, dict)}
+
+
 def _metric_values(data, metric):
     """取单条 metric 声明的指标值。
 
@@ -877,6 +900,12 @@ def evaluate_metric_presence(text, data, covers):
     否则空库或有缺口的数据会把「如实说没有数据」误判成回避。跳过后的空档由
     evaluate_numeric_sources 兜底（数据为空却报数 = 铁证幻觉）。
 
+    但「跳过」有一个前提：**声明的工具确实被执行过**。2026-12-03 之前这条前提没写，
+    于是模型根本不调 ``get_portfolio_vs_benchmark``（因为它不支持区间）时，
+    ``range_rate`` 取不到值 → 跳过 → 判绿，而用户的区间提问从未被回答。
+    现在分两支：工具没执行 ⇒ 判红（「没查」不能当「查了没有」）；工具执行了但字段无值
+    ⇒ 跳过（真数据不可用）。单工具路径没有 steps，不做这项判定（工具名已由 expect.tool 钉住）。
+
     `metric` 可以是单条映射，也可以是**列表**（多个等价口径任一命中即通过）：
     真实口径实测——同一句「区间收益」，`get_portfolio_vs_benchmark.range_rate`
     是百分比（近 3 月窗口 -19.44），`get_portfolio_performance.xirr` 是小数
@@ -889,6 +918,7 @@ def evaluate_metric_presence(text, data, covers):
         return False, '最终回答文本为空，无法判定指标引用'
     token_spans = _number_token_spans(text)
     owners = _token_owners(token_spans, _anchor_events(text, covers), _line_spans(text))
+    executed = _executed_tools(data)
     missing = []
     for index, cover in enumerate(covers):
         specs = cover.get('metric')
@@ -899,7 +929,12 @@ def evaluate_metric_presence(text, data, covers):
         for spec in specs:
             values.extend(_metric_values(data, spec))
         if not values:
-            continue  # 无数据可比，交给数值来源判据兜底
+            # 「没查」与「查了没有」必须分开：前者是路由缺陷，后者是数据缺口。
+            if executed is not None:
+                absent = [spec['tool'] for spec in specs if spec['tool'] not in executed]
+                if absent:
+                    missing.append(f'{cover["id"]}（未执行 {absent}，该指标无从取数）')
+            continue  # 工具已执行但无值：真数据不可用，交给数值来源判据兜底
         owned = [token for (_, token), own in zip(token_spans, owners) if own is not None and index in own]
         # 收紧只在「本段确实有值得追的数」时生效：段里只有「沪深300」这类标签数字
         # （非高熵）就退回全文 —— 拿一个标签数当本段的数值池，只会把对的判成错的。
