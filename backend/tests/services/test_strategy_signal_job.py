@@ -28,9 +28,7 @@ D0 = date(2025, 1, 1)
 
 #: 先涨后跌：最后 60 个点里净值跌破 20 日线但仍高于/低于 60 日线，
 #: 让 trend_following 落到 reduce 或 sell（只关心「在预警区间内」，不锁死是哪一档）。
-FALLING = [
-    1.0 + i * (0.30 / 199) if i < 200 else 1.30 - (i - 200) * 0.004 for i in range(260)
-]
+FALLING = [1.0 + i * (0.30 / 199) if i < 200 else 1.30 - (i - 200) * 0.004 for i in range(260)]
 
 
 def _seed_nav(db, symbol: str, values) -> None:
@@ -234,7 +232,6 @@ def test_job_is_registered_in_all_four_places(app, db):
     assert 'strategy_signal' in plan, '一次性进程只认 build_execution_plan'
     assert plan.index('strategy_signal') < plan.index('asset_snapshot'), '必须排在资产快照之前'
 
-
     orchestrator = DataSyncOrchestrator(db)
     assert 'strategy_signal' in orchestrator.jobs
     assert isinstance(orchestrator.jobs['strategy_signal'], StrategySignalJob)
@@ -265,7 +262,9 @@ def test_multi_account_same_symbol_yields_single_notification(app, db):
     from app.domains.positions.models import Position
 
     db.add(
-        Position(family_id=1, symbol='000001', name='测试基金', asset_type='fund', quantity=500_0000, avg_price=100_0000)
+        Position(
+            family_id=1, symbol='000001', name='测试基金', asset_type='fund', quantity=500_0000, avg_price=100_0000
+        )
     )
     db.add(
         StrategySignalState(

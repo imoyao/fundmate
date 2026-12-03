@@ -46,9 +46,7 @@ def test_action_labels_match_frontend():
     """`ACTION_LABELS` 两侧逐字相同（含未收录动作的兜底口径）。"""
     frontend = _extract_block(_read_model_ts(), 'ACTION_LABELS')
     assert frontend, '前端 ACTION_LABELS 解析为空，正则或格式变了'
-    assert frontend == ACTION_LABELS, (
-        '前后端状态词已漂移：改文案必须同改两处（消息正文用后端、页面胶囊用前端）'
-    )
+    assert frontend == ACTION_LABELS, '前后端状态词已漂移：改文案必须同改两处（消息正文用后端、页面胶囊用前端）'
 
 
 def test_frontend_has_display_names_for_every_action():

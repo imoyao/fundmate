@@ -181,33 +181,42 @@ def test_load_states_batch_reads_only_requested_keys(app, db):
 
 
 def test_upsert_state_inserts_then_updates(app, db):
-    assert ss.upsert_state(
-        db,
-        1,
-        symbol='000300',
-        strategy_code='trend_following',
-        action='hold',
-        changed_on=D1,
-        as_of=D1,
-    ) == 'inserted'
-    assert ss.upsert_state(
-        db,
-        1,
-        symbol='000300',
-        strategy_code='trend_following',
-        action='reduce',
-        changed_on=D2,
-        as_of=D2,
-    ) == 'updated'
-    assert ss.upsert_state(
-        db,
-        1,
-        symbol='000300',
-        strategy_code='trend_following',
-        action='reduce',
-        changed_on=D2,
-        as_of=D2,
-    ) == 'unchanged'
+    assert (
+        ss.upsert_state(
+            db,
+            1,
+            symbol='000300',
+            strategy_code='trend_following',
+            action='hold',
+            changed_on=D1,
+            as_of=D1,
+        )
+        == 'inserted'
+    )
+    assert (
+        ss.upsert_state(
+            db,
+            1,
+            symbol='000300',
+            strategy_code='trend_following',
+            action='reduce',
+            changed_on=D2,
+            as_of=D2,
+        )
+        == 'updated'
+    )
+    assert (
+        ss.upsert_state(
+            db,
+            1,
+            symbol='000300',
+            strategy_code='trend_following',
+            action='reduce',
+            changed_on=D2,
+            as_of=D2,
+        )
+        == 'unchanged'
+    )
 
     row = db.query(StrategySignalState).filter(StrategySignalState.family_id == 1).one()
     assert (row.last_action, row.changed_on, row.last_as_of) == ('reduce', D2, D2)
@@ -216,7 +225,9 @@ def test_upsert_state_inserts_then_updates(app, db):
 def test_upsert_state_rejects_watch(app, db):
     """`watch` 永不入表：写库入口自己也要拦，不能只靠判定函数。"""
     with pytest.raises(ValueError, match='watch'):
-        ss.upsert_state(db, 1, symbol='000300', strategy_code='trend_following', action='watch', changed_on=D1, as_of=D1)
+        ss.upsert_state(
+            db, 1, symbol='000300', strategy_code='trend_following', action='watch', changed_on=D1, as_of=D1
+        )
 
 
 def test_apply_state_writes_counts_real_changes(app, db):

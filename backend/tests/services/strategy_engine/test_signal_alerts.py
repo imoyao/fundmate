@@ -210,12 +210,7 @@ def test_non_notifying_decisions_produce_nothing():
 def test_missing_decision_or_state_is_skipped():
     """拿不到判定 / 拿不到旧值 ⇒ 不造消息（不猜一个「由 X 变为」出来）。"""
     items = [_item([_signal()])]
-    assert (
-        sa.collect_transitions(
-            items=items, decisions={}, states={}, strategy_names={}, run_day=D1
-        )
-        == []
-    )
+    assert sa.collect_transitions(items=items, decisions={}, states={}, strategy_names={}, run_day=D1) == []
     assert (
         sa.collect_transitions(
             items=items,

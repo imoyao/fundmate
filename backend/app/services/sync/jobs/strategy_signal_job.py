@@ -202,13 +202,7 @@ class StrategySignalJob(SyncJob):
         last_id = 0
         size = max(1, int(page_size))
         while True:
-            rows = (
-                self.db.query(Family.id)
-                .filter(Family.id > last_id)
-                .order_by(Family.id.asc())
-                .limit(size)
-                .all()
-            )
+            rows = self.db.query(Family.id).filter(Family.id > last_id).order_by(Family.id.asc()).limit(size).all()
             page = [int(r[0]) for r in rows if r[0] is not None]
             if not page:
                 return

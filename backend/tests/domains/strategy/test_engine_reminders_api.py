@@ -207,9 +207,7 @@ def test_signal_source_key_carries_strategy(client, db):
     from app.domains.notification.models import Notification
 
     rows = (
-        db.query(Notification)
-        .filter(Notification.family_id == 1, Notification.source_type == 'strategy_signal')
-        .all()
+        db.query(Notification).filter(Notification.family_id == 1, Notification.source_type == 'strategy_signal').all()
     )
     assert len(rows) == 1
     row = rows[0]
