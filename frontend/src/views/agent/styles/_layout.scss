@@ -68,10 +68,19 @@
   margin-inline: auto;
 }
 
-/* 左栏：外壳拉满高度（竖线才有尽头），内容 sticky 停留 */
+/* 左栏：外壳拉满高度（竖线才有尽头），内容 sticky 停留。
+   ⚠️ `min-width: 0` 不是可选优化，2026-12-03 实测缺它会让**列宽随数据漂移**：
+   flex 子项的 `min-width` 默认是 `auto`（= 不得窄于 min-content），而会话标题
+   `.session-history__item-title` 是 `white-space: nowrap` ⇒ min-content 就是整行
+   题目的宽度。于是「题目越长、左栏越宽」，一条长提问能把左栏顶到 1012px、
+   对话列压成 0（1080 视口实测：短标题 rail 267 / chat 647；塞入一条长标题后
+   rail 1012 / chat 0）。补 0 之后 rail 恒为 232、标题走 ellipsis 截断。
+   这正是「本地短标题看不出来、用户攒了十几条长提问才炸」的形态——数据驱动，
+   与是否改过布局代码无关，故在结构上根治而不是调阈值。 */
 .agent-rail {
   display: flex;
   flex: 0 0 var(--agent-rail-w);
+  min-width: 0;
   padding-right: var(--space-compact);
   border-right: 1px solid var(--border-subtle);
 
