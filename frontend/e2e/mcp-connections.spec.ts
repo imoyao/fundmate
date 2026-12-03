@@ -279,7 +279,7 @@ test.describe("数据连接页", () => {
   //
   // 这条走「无 refresh_token」分支：refresh 也换不到新 token 时才是真过期，
   // 卡片必须problem + 重新授权。可自愈的那条在下一个用例。
-  test("授权已过期的卡片：一键弹窗重授权，3 秒内翻回已连接且断开入口保留", async ({
+  test("需要重新授权的卡片：一键弹窗重授权，3 秒内翻回已连接且断开入口保留", async ({
     context,
     page
   }) => {
@@ -311,6 +311,9 @@ test.describe("数据连接页", () => {
     await page.goto("/#/settings/mcp-connections");
     const card = page.locator('[data-provider="tzzb"]');
     await expect(card.locator('[data-state="problem"]')).toBeVisible();
+    await expect(card.locator('[data-state="problem"]')).toContainText(
+      "需要重新授权"
+    );
     await expect(
       card.locator(".mcp-card__hint").getByText(/授权已于/)
     ).toBeVisible();
@@ -377,7 +380,7 @@ test.describe("数据连接页", () => {
     await page.goto("/#/settings/mcp-connections");
     const card = page.locator('[data-provider="tzzb"]');
     await expect(card.locator('[data-state="connected"]')).toBeVisible();
-    await expect(card.getByText(/点「立即续期」保持连接/)).toBeVisible();
+    await expect(card.getByText(/授权将于/)).toBeVisible();
     await expect(card.getByText("授权有效期至")).toBeHidden();
 
     await card.getByRole("button", { name: "立即续期" }).click();

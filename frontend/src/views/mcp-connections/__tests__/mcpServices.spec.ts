@@ -82,9 +82,9 @@ describe("connectionState", () => {
     });
   });
 
-  it("active 但 expires_at 已过且无 refresh_token → 授权已过期（problem）", () => {
+  it("active 但 expires_at 已过且无 refresh_token → 需要重新授权（problem）", () => {
     expect(connectionState("active", iso(-5))).toEqual({
-      label: "授权已过期",
+      label: "需要重新授权",
       tone: "problem"
     });
   });
@@ -201,10 +201,12 @@ describe("expiryHint", () => {
     expect(hint).not.toContain("重新授权");
   });
 
-  it("不可自愈的过期才点名「重新授权」", () => {
+  it("不可自愈的过期只补到期时间，动作由徽章与主按钮说", () => {
     const hint = expiryHint(iso(-5));
-    expect(hint).toContain("过期");
-    expect(hint).toContain("重新授权");
+    expect(hint).toContain("到期");
+    // 一行小字里再重复一遍「重新授权」纯属噪音：徽章已经是「需要重新授权」
+    expect(hint).not.toContain("重新授权");
+    expect(hint).not.toContain("请");
   });
 
   it("未过期提示有效期至", () => {
@@ -220,10 +222,14 @@ describe("expiryHint", () => {
     expect(expiryHint(null, Date.now(), true)).toContain("重新授权");
   });
 
-  it("临期（60 秒内）：不可自愈才推「立即续期」按钮（#3303）", () => {
+  it("临期（60 秒内）：不可自愈说明到期时间，可自愈说明会自动续期", () => {
     const now = 5_000_000;
     const at = new Date(now + 30_000).toISOString();
-    expect(expiryHint(at, now)).toContain("立即续期");
+    const soon = expiryHint(at, now);
+    expect(soon).toContain("到期");
+    // 临期但换不到新 token：不喊「续期」（点按钮其实是重授权），只说事实
+    expect(soon).not.toContain("续期");
+    expect(soon).not.toContain("立即");
     // 可自愈时不出现催办按钮，只说明会自己续期
     const renewable = expiryHint(at, now, false, true);
     expect(renewable).toContain("自动续期");
