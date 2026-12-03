@@ -705,9 +705,9 @@ def _run_agent_impl(
         # execute_tool：校验 + 执行工具
         tool_name = plan_executor.primary_tool(action)
         tool_params = action.get('tool_params') or {}
-        # 候选值合并：服务端已收集参数 + 模型本轮 tool_params；
+        # 候选值合并：collected 只续用本工具声明过的键（跨轮内存不得让别轮工具背「未知参数」）；
         # 权威值（server_ctx）在 ToolExecutor.run 内覆盖同名候选（P1 越权修复）
-        merged_params = {**state.get('collected_params', {}), **tool_params}
+        merged_params = plan_executor.inherit_params(tool_name, state.get('collected_params', {}), tool_params)
         result = plan_executor.execute(action, merged_params, server_ctx, ToolExecutor.run)
         if result['status'] == 'success':
             # 模型给出的候选参数回写工作内存：下轮起服务端直接续用（P2 消除前端持有）

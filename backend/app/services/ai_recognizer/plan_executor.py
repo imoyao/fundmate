@@ -57,6 +57,51 @@ def primary_tool(action: dict) -> Optional[str]:
     return name if isinstance(name, str) else None
 
 
+def _props_of(tool: Optional[str]) -> Optional[dict]:
+    """工具声明的参数 schema；``None`` 表示不在白名单（留给校验器报「未知工具」）。"""
+    meta = next((t for t in TOOLS_METADATA if t['name'] == tool), None)
+    if meta is None:
+        return None
+    return (meta.get('parameters') or {}).get('properties') or {}
+
+
+def inherit_params(tool: Optional[str], collected: dict, model_params: dict) -> dict:
+    """合并「上轮工作内存」与「本轮模型参数」，collected 只续用当前工具声明过的键。
+
+    WHY（2026-12-03 生产日志实锤）：``state.collected_params`` 是跨轮工作内存，原先
+    无条件并进下一轮参数。用户先问基金 023887（collected 落了 ``fund_code``），再问
+    「现在市场机会怎么样」→ ``get_market_temperature`` 是零参工具 → 校验报
+    「未知参数: fund_code」→ 重试两次仍带着同一个键 → 整轮「分析失败」。
+    collected 是服务端自己攒的上下文，不该让另一轮的工具替它背锅，故按声明键过滤
+    （与 ``tools.apply_server_context`` 的「只覆盖声明过的键」同源）。
+
+    模型本轮显式给的 ``tool_params`` **不过滤**：那才是需要 fail-closed 的输入，未知键
+    仍报错，让模型自我修正；零参工具例外——它没有任何可用参数，全丢并记日志。
+    """
+    props = _props_of(tool)
+    model_params = dict(model_params or {})
+    if props is None:
+        return {**(collected or {}), **model_params}
+    if not props:
+        dropped = sorted({**(collected or {}), **model_params})
+        if dropped:
+            logger.info('[agent.params] drop-params tool={} keys={}', tool, dropped)
+        return {}
+    inherited = {k: v for k, v in (collected or {}).items() if k in props}
+    dropped = sorted(set(collected or {}) - set(inherited))
+    if dropped:
+        logger.info('[agent.params] drop-collected tool={} keys={}', tool, dropped)
+    return {**inherited, **model_params}
+
+
+def _strip_zero_arg(tool: Optional[str], params: dict) -> dict:
+    """零参工具执行前再兜一次：plan 后续步、直接调 execute 的路径都不过 inherit_params。"""
+    if params and _props_of(tool) == {}:
+        logger.info('[agent.params] drop-params tool={} keys={}', tool, sorted(params))
+        return {}
+    return params
+
+
 def _valid_steps(plan: Any):
     """校验模型给的 plan；返回 (steps, error)。steps 为 None 表示退回单工具路径。"""
     if plan is None or plan == []:
@@ -148,7 +193,8 @@ def execute(
     if err:
         return {'status': 'error', 'msg': f'plan 非法：{err}'}
     if plan is None:
-        return run(primary_tool(action), merged_params, server_ctx=server_ctx)
+        tool = primary_tool(action)
+        return run(tool, _strip_zero_arg(tool, merged_params), server_ctx=server_ctx)
 
     outputs: list = []
     trace_steps: list = []
@@ -163,7 +209,7 @@ def execute(
             params = _resolve(raw_params, outputs)
         except ValueError as exc:
             return {'status': 'error', 'msg': f'第 {i + 1} 步参数注入失败：{exc}'}
-        out = run(tool, params, server_ctx=server_ctx)
+        out = run(tool, _strip_zero_arg(tool, params), server_ctx=server_ctx)
         if out.get('status') != 'success':
             return {'status': 'error', 'msg': f'第 {i + 1} 步 {tool} 失败：{out.get("msg")}'}
         outputs.append(out.get('data'))
@@ -256,6 +302,7 @@ __all__ = [
     'PLAN_INSTRUCTION',
     'describe',
     'execute',
+    'inherit_params',
     'primary_tool',
     'source_line',
     'write_traces',
