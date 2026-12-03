@@ -121,13 +121,16 @@ async function fetchAggregateOptions(
       .filter(d => allowed.has(d.asset_type))
       .map(d => {
         if (d.asset_type === "bank_wealth") {
+          const status = d.extra?.status;
           return {
             symbol: d.code,
             name: d.name,
             // 理财无市场/场所归属（后端 venue 推断为 NO_VENUE），空串原样保留
             market: d.market ?? "",
             type: "bank_wealth",
-            type_label: "银行理财"
+            // 带上存续状态（#3407）：同名产品里「已到期」与「运行期」并存，
+            // 不标出来用户会选中一只早已结束的产品
+            type_label: status ? `银行理财 · ${status}` : "银行理财"
           };
         }
         const platform = getAdvisorPlatformLabel(d.extra?.platform);
