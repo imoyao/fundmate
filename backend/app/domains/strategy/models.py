@@ -12,7 +12,14 @@
 `core/migrations_strategy.migrate_drop_strategy_tag_tables`。
 """
 
-from sqlalchemy import Column, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy import (
+    Column,
+    Date,
+    Integer,
+    Numeric,
+    String,
+    UniqueConstraint,
+)
 
 from app.core.database import Base, FamilyScopedMixin, PrimaryKeyMixin, TimestampMixin
 
@@ -73,4 +80,44 @@ class TargetAllocation(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin)
             'symbol',
             name='uq_target_allocation_family_portfolio_symbol',
         ),
+    )
+
+
+class StrategySignalState(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin):
+    """策略状态快照：记住每只标的在每个策略下最后一次**可判定**的动作。
+
+    数据准入四问（AGENTS.md「数据策略」要求留痕）：
+      1. 谁在用？—— 状态跃迁预警 job（`services/strategy_engine/signal_alerts.py`），
+         以及诊断页的「该状态自 X 日起」（`signal_state.attach_state_since`）。
+      2. 什么场景用？—— 「减仓区间第 10 天」不该产生第 10 条提醒。没有「上次是什么
+         状态」的记忆，任何按日生成的方案都只能天天重复或天天重算。
+      3. 缺了会怎样？—— 只剩「按日重复通知」这一种形态，与「只在跃迁那天提醒」的
+         产品口径直接冲突；诊断页也答不出「这个状态从哪天开始」。
+      4. 成本多大？—— 每家庭每标的每策略 1 行；只读本地已落库净值，零外部请求。
+
+    三条刻意设计（改之前先读 `docs/design/strategy-signal-alert-design.md` §3.1）：
+
+    - **三列都是 `Date` 不是 `DateTime`**：它们都是「哪一天」，带时间会让
+      `last_as_of` 的等值/大小比较引入时区噪声。
+    - **`watch` 永不入表**：取值域由服务层 `LAST_ACTIONS`
+      （`buy`/`hold`/`reduce`/`sell`）保证。不加 CHECK 约束是刻意的——
+      加了会让「新库由 `create_all` 建」与「存量库补约束」出现两套 DDL，
+      而本表根本没有存量库（纯新表）。
+    - **标的离开持仓时不删行**：清仓本身不是状态跃迁事件，重新建仓也不算
+      「新事件」（PRD 5.3-7 / §九-2 的拍板口径）。
+    """
+
+    __tablename__ = 'strategy_signal_states'
+
+    symbol = Column(String(32), nullable=False, comment='标的代码（与 positions.symbol 同字面量）')
+    strategy_code = Column(String(48), nullable=False, comment='策略 code（如 trend_following）')
+    last_action = Column(String(16), nullable=False, comment='buy/hold/reduce/sell；watch 不入表')
+    changed_on = Column(Date, nullable=False, comment='进入当前 action 的判定日（signal.as_of，缺失用运行日）')
+    last_as_of = Column(Date, nullable=False, comment='最近一次判定所用净值日；相同则跳过本轮判定')
+
+    __table_args__ = (
+        # 唯一键的最左列就是 family_id ⇒ 本表**不需要**额外的 (family_id) 普通索引：
+        # 跃迁扫描与页面注入都是 `WHERE family_id=? AND (symbol, strategy_code) IN (...)`，
+        # 走的正是这条唯一索引。
+        UniqueConstraint('family_id', 'symbol', 'strategy_code', name='uq_strategy_signal_state'),
     )

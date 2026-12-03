@@ -32,6 +32,7 @@ class NotificationSourceType(str, Enum):
     """通知细类（前端据此分色 / 深链）。"""
 
     ALLOCATION_DEVIATION = 'allocation_deviation'
+    STRATEGY_SIGNAL = 'strategy_signal'  # 策略状态跃迁（#2225 P1；PRD 定名，勿写 trend_signal）
     WATCHLIST_ALERT = 'watchlist_alert'
     DIVIDEND_TAX_PENDING = 'dividend_tax_pending'
     DIVIDEND_TAX_SUSPECT = 'dividend_tax_suspect'
@@ -48,7 +49,12 @@ CATEGORY_SOURCE_TYPES: dict[NotificationCategory, frozenset[NotificationSourceTy
             NotificationSourceType.DIVIDEND_TAX_SUSPECT,
         }
     ),
-    NotificationCategory.STRATEGY: frozenset({NotificationSourceType.ALLOCATION_DEVIATION}),
+    NotificationCategory.STRATEGY: frozenset(
+        {
+            NotificationSourceType.ALLOCATION_DEVIATION,
+            NotificationSourceType.STRATEGY_SIGNAL,
+        }
+    ),
     NotificationCategory.WATCHLIST: frozenset({NotificationSourceType.WATCHLIST_ALERT}),
     NotificationCategory.REBALANCE: frozenset({NotificationSourceType.ADVISOR_REBALANCE}),
     NotificationCategory.REPORT: frozenset({NotificationSourceType.PERIODIC_REPORT}),

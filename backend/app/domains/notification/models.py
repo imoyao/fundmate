@@ -53,7 +53,7 @@ class Notification(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin):
     source_type = Column(
         String(30),
         nullable=False,
-        comment='产生来源：allocation_deviation（配比偏离）/ trend_signal（趋势）等',
+        comment='产生来源：allocation_deviation（配比偏离）/ strategy_signal（策略状态跃迁）等',
     )
     source_key = Column(String(80), nullable=True, comment='来源业务键（多为标的代码）')
     is_read = Column(Boolean, nullable=False, default=False, comment='是否已读')

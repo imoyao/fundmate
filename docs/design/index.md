@@ -52,6 +52,7 @@ title: 设计哲学与决策记录 (ADR)
 | `llm-provider-adapter.md` | LLM provider 适配层：agent 档按 `AGENT_LLM_PROVIDER` 路由（DeepSeek 顶 429 停摆的 glm）、能力矩阵裁决（DeepSeek 静默忽略 thinking ⇒ 不发）、错误六类归类（为用户自带 key 预埋）；OCR 档因图片硬约束永远 ARK；llm.py 净行数 0 接线 | 方案已实现（feat/llm-provider-adapter） |
 | `agent-session-continuity.md` | Agent 会话续聊：G4 轮次闸软化（超限强制压缩后续聊，不再封死会话）、loop_guard 两层确定性指纹防打转（按轮结算、is_retry 不累计）、能力全景改派生渲染（手写版已实测漏 XIRR 工具）、enum 参数渲染硬约束；长期记忆占位与三条触发条件 | 方案已实现（feat/agent-session-continuity） |
 | `rebalance-interpretation-paid-feature.md` | 调仓解读付费功能：L1 聚合提醒 → L3 跨组合对比 → L4 LLM 深度解读（「说的 vs 做的」分歧识别）；对比口径=基金代码级重合（非股票穿透）、权益边界按 fund_type 剔货基/债基、合规只陈述客观事实；§7.1 L3 设计已对齐 | L3 已实施（PR #3257），L1/L4 待实现 |
+| `strategy-signal-alert-design.md` | 策略状态跃迁预警（增量）：新表 `strategy_signal_states` 与「跃迁才通知」判定表（8 条不通知场景）、`strategy_signal` job 走每日调度 22:45 的准入论证与四处注册点、多家庭 keyset 遍历 + 逐家庭事务、请求/调度两条事务边界与「先通知后快照」顺序、诊断页策略多选与「只看需关注」的竞态与行显示规则 | 设计定稿（2026-12-01），待实现 |
 
 ### 设计文档 ↔ issue 反链（2026-08-08 triage）
 

@@ -381,6 +381,29 @@ NEW_FILE_LIMITS = {
 # - `ai_recognizer/agent_loop.py` 795→800 / max_func 299→303：`_run_agent_impl`
 #   接记忆（`prepare` + `touch` 两处调用）。**先写后读 + 异常降级**已收进
 #   `agent_memory.prepare`，调用点只剩两行；这是真实功能增长，不是放宽阈值。
+# 2026-12-01 策略诊断「状态跃迁预警 + 策略筛选 + 人话文案」按 `--report` 实测回写四项、
+# 新增三个文件，理由留痕（三项是接线增量，一项是**向下收紧**，没有放宽任何阈值口径）：
+# - `services/daily_scheduler.py` 1160→1188 / max_func 39 / max_cc 10 均未变：`strategy_signal`
+#   是纯本地 job（读自己库、不算净值、不发外部请求），仍要占满四个注册点里的两个——
+#   `_JOB_TEMPLATES` 一行（含 cron 默认值、开关变量、人话说明）与 `REST_DAY_JOB_NAMES`
+#   一行（休市日也要判定「靠前一日净值发生跃迁」）。增量全是这两处常量表 + 三行注释，没有
+#   新函数、也没有加分支。job 本体在新的 `sync/jobs/strategy_signal_job.py`（走 NEW_FILE_LIMITS）。
+# - `services/sync/orchestrator.py` 827→851 / **max_func 120→107（向下收紧）**：`_register_jobs`
+#   本来就 120 行、贴着基线顶格，再塞一个 job 只会让它更长。正解是把「纯本地、零外部请求」
+#   的 job 注册整体拆到新函数 `_register_local_jobs()`，主函数只留一行委托——既装下
+#   `strategy_signal`，又让最大函数从 120 降到 107。行数涨的是新函数的注释与
+#   `build_execution_plan` 里的插序说明，属真实接线增长。
+# - `core/db_factory.py` 1082→1083（+1，相对变基后的 dev）：`strategy_signal_states`
+#   登记到 user 域。这是新表的必要接线（与 `periodic_review_reports` / `mcp_sync_tasks`
+#   同款理由），无业务逻辑。
+#   新表由 `create_all()` 建出，**没有**迁移条目，`core/migrations_strategy.py` 保持 161 行不动。
+# - `core/notification_categories.py` 72→78（+6）：`STRATEGY` 域下新增 `STRATEGY_SIGNAL`
+#   source_type（含「策略状态跃迁」单行注释）与 `CATEGORY_SOURCE_TYPES` 的枚举成员。
+#   这是枚举真相源的单点登记，全仓库只此一处，不能下沉到别处。
+# 新增文件 `services/strategy_engine/signal_state.py`（368/77/15）、
+# `services/strategy_engine/signal_alerts.py`（321/52/13）、
+# `services/sync/jobs/strategy_signal_job.py`（255/34/8）均走 NEW_FILE_LIMITS 并登记基线，
+# 未放大任何存量函数职责（唯一变化是把一条既有职责拆得更细）。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -485,7 +508,9 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/conversion_service.py": {'lines': 795, 'max_func': 283, 'max_cc': 32},
     "backend/app/services/convertible_bond_ytm.py": {'lines': 219, 'max_func': 50, 'max_cc': 15},
     "backend/app/services/cross_domain.py": {'lines': 221, 'max_func': 54, 'max_cc': 15},
-    "backend/app/services/daily_scheduler.py": {'lines': 1160, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-01 策略状态跃迁预警：1160→1188（`_JOB_TEMPLATES` / `REST_DAY_JOB_NAMES` 各加
+    # 一条 + 三行注释，max_func/max_cc 未变），理由见文件头 2026-12-01 那段。
+    "backend/app/services/daily_scheduler.py": {'lines': 1188, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -808,7 +833,9 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/sync/jobs/security_industry_map_job.py": {'lines': 237, 'max_func': 40, 'max_cc': 11},
     "backend/app/services/sync/jobs/stock_list_job.py": {'lines': 104, 'max_func': 41, 'max_cc': 14},
     "backend/app/services/sync/name_match.py": {'lines': 351, 'max_func': 32, 'max_cc': 9},
-    "backend/app/services/sync/orchestrator.py": {'lines': 827, 'max_func': 120, 'max_cc': 8},
+    # 2026-12-01 策略状态跃迁预警：827→851，**max_func 120→107 向下收紧**——本地 job 注册
+    # 拆到新函数 `_register_local_jobs()`，理由见文件头 2026-12-01 那段。
+    "backend/app/services/sync/orchestrator.py": {'lines': 851, 'max_func': 107, 'max_cc': 8},
     "backend/app/services/sync/pinyin_utils.py": {'lines': 28, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/sync/snapshot.py": {'lines': 340, 'max_func': 83, 'max_cc': 16},
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
@@ -905,8 +932,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-11-29 MCP 应用市场：1081→1083（+2：`ruff format` 把三张 MCP 表的单行登记
     # 展开为三行；纯格式，max_func/max_cc 不变，无业务逻辑增长）。
     # 2026-12-01：1083→1081（-2：strategy_tags / position_strategy_tags 两行域登记
-    # 随表删除；同样是纯登记缩减，无逻辑变化）。
-    "backend/app/core/db_factory.py": {'lines': 1082, 'max_func': 63, 'max_cc': 15},
+    # 随表删除；纯登记缩减，无逻辑变化）。
+    # 2026-12-02 dev（D149）：1081→1082（+1：`agent_memory` 登记到 user 域）。
+    # 2026-12-01（PR #3399，变基后）：1082→1083（+1：strategy_signal_states 登记到
+    # user 域，新表由 create_all() 建出、无迁移条目；--report 实测 1083/63/15）。
+    "backend/app/core/db_factory.py": {'lines': 1083, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
@@ -919,7 +949,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/migrations.py": {'lines': 3014, 'max_func': 131, 'max_cc': 24},
     "backend/app/core/money.py": {'lines': 182, 'max_func': 16, 'max_cc': 4},
     # #875 周期报告：站内通知 category/source_type 收敛成枚举的真相源（新文件，core 层须冻结）。
-    "backend/app/core/notification_categories.py": {'lines': 72, 'max_func': 6, 'max_cc': 3},
+    # 2026-12-01 策略状态跃迁预警：72→78（+6：STRATEGY_SIGNAL source_type 及枚举成员登记）。
+    "backend/app/core/notification_categories.py": {'lines': 78, 'max_func': 6, 'max_cc': 3},
     "backend/app/core/ratelimit.py": {'lines': 51, 'max_func': 21, 'max_cc': 7},
     "backend/app/core/request_context.py": {'lines': 32, 'max_func': 17, 'max_cc': 5},
     "backend/app/core/request_memo.py": {'lines': 57, 'max_func': 12, 'max_cc': 3},

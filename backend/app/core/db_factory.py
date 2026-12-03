@@ -550,6 +550,7 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'family_financial_plans': DOMAIN_USER,  # 家庭财务规划（晴雨表 v2）：含 family_id，一家庭一条
     'notifications': DOMAIN_USER,  # 站内通知（#2236）：含 family_id，家庭级消息盒
     'target_allocations': DOMAIN_USER,  # 目标配比（#2237）：含 family_id，用户自定的目标占比
+    'strategy_signal_states': DOMAIN_USER,  # 策略状态快照（#2225 P1）：含 family_id，跃迁判定的唯一记忆
     'asset_snapshots': DOMAIN_USER,
     'pnl_daily_snapshots': DOMAIN_USER,  # 收益日历逐日物化快照（#1926）：含 family_id
     'periodic_review_reports': DOMAIN_USER,  # 定期复盘报告快照（#875）：含 family_id，家庭/账户级

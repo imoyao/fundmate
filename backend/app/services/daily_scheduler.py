@@ -141,6 +141,12 @@ ENV_ASSET_SNAPSHOT_CRON = 'SCHEDULER_ASSET_SNAPSHOT_CRON'
 # （fund_nav 21:30）才判「最后交易日净值已就绪」；就绪判定在 job 内，cron 只负责触发检查。
 ENV_PERIODIC_REVIEW_ENABLED = 'SCHEDULER_PERIODIC_REVIEW_ENABLED'
 ENV_PERIODIC_REVIEW_CRON = 'SCHEDULER_PERIODIC_REVIEW_CRON'
+# #2225 P1：策略状态跃迁预警。纯本地计算（读当日已落库净值 + 持仓），零外部请求；
+# 时点是硬约束——必须晚于净值 21:30 / 现价 22:15 / 回填 22:35，且排在资产快照 23:45
+# 之前（它只读净值、不改账面值）。家庭数上限由 job 自己读
+# `SCHEDULER_SIGNAL_ALERT_MAX_FAMILIES`（默认 2000），与 cron 注册无关。
+ENV_SIGNAL_ALERT_ENABLED = 'SCHEDULER_SIGNAL_ALERT_ENABLED'
+ENV_SIGNAL_ALERT_CRON = 'SCHEDULER_SIGNAL_ALERT_CRON'
 
 DEFAULT_TIMEZONE = 'Asia/Shanghai'
 # 温度计：集思录中位 PB / 韭圈儿 / 行业拥挤度盘后即出
@@ -177,6 +183,12 @@ DEFAULT_ASSET_SNAPSHOT_CRON = '45 23 * * *'
 # （fund_nav 21:30），故排在净值落库之后 15 分钟。job 内幂等（已生成的期间跳过），
 # 每日触发一次检查即可——周期结束（周末/月末/季末/年末）的那几天自然会命中就绪。
 DEFAULT_PERIODIC_REVIEW_CRON = '45 21 * * *'
+# 策略状态跃迁预警（#2225 P1）：**必须晚于当日所有净值类 job**（净值 21:30 / 现价 22:15 /
+# 回填 22:35）——它判定的就是「按今天这份净值，某只标的是否跨进了减仓/离场区间」；
+# 早了会用到昨天的净值（`as_of` 停在 T-1，跃迁要等到次日才提醒）。
+# 又**必须早于资产快照 23:45**：快照锁「当日最终账面值」，而本 job 只读净值、不改账面值，
+# 插在它前面既不影响口径，也不会让两条 job 抢同一个 DB 会话。
+DEFAULT_SIGNAL_ALERT_CRON = '45 22 * * *'
 # 场内日线（#1104）：A 股 15:00 收盘，日线数据盘后发布（ETF 两源当日 K 线常要次日才齐，
 # 由缺口回补在下一次运行时补齐）。**必须早于持仓现价回写**——后者读的就是这里落库的收盘价。
 DEFAULT_PRICE_HISTORY_CRON = '30 17 * * *'
@@ -513,6 +525,18 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         '定期复盘报告生成（周/月/季/年，区间绩效+基准超额+品种归因；就绪才落库；#875）',
     ),
     (
+        # 策略状态跃迁预警（#2225 P1）：target_kind=None —— 目标池是**家庭表**（user 域），
+        # 不是 fund/stock 代码池。纯本地计算、零外部请求；就绪/幂等判据在 job 内
+        # （`last_as_of >= signal.as_of` 则整轮跳过），只读净值不改账面值，
+        # 故排在资产快照（23:45 拍当日最终账面值）之前。
+        'strategy_signal',
+        ENV_SIGNAL_ALERT_ENABLED,
+        ENV_SIGNAL_ALERT_CRON,
+        DEFAULT_SIGNAL_ALERT_CRON,
+        None,
+        '策略状态跃迁预警（纯本地：读当日净值写站内提醒 + 状态快照；#2225 P1）',
+    ),
+    (
         # 资产快照落账（#2132 / D63）：target_kind=None —— 与目标池无关，纯本地计算
         # （家庭/账户两级当日账面值 + 当日货基收益），零外部请求。
         # 纳回本机每日调度的理由（实测，2026-10-21）：此前 D21 把它排除在外、
@@ -779,6 +803,10 @@ REST_DAY_JOB_NAMES: frozenset = frozenset(
         # 「上一周期该生成」的判定时点；job 内已幂等（未就绪或已生成都会跳过），
         # 休市日空跑零成本、零外部请求。
         'periodic_review',
+        # 策略状态跃迁预警（#2225 P1）：休市日**照跑**——休市日 `fund_nav` 会补上一交易日
+        # 净值，若本 job 休市日不跑，周五的跃迁要等到周一才判。`as_of` 幂等保证补跑
+        # 不产生重复消息（同一份净值第二轮直接跳过）。
+        'strategy_signal',
     }
 )
 
