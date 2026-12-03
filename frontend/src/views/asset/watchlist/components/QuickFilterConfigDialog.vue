@@ -89,7 +89,7 @@ function save() {
   <el-dialog
     v-model="dialogVisible"
     title="自定义快捷筛选"
-    width="440px"
+    :width="'var(--dialog-width-compact)'"
     append-to-body
   >
     <p class="qf-hint">

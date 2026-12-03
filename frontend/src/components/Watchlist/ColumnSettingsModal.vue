@@ -2,7 +2,7 @@
   <el-dialog
     v-model="visible"
     title="表格列显示"
-    width="800px"
+    :width="'var(--dialog-width-wide)'"
     top="6vh"
     append-to-body
     class="column-settings-modal"

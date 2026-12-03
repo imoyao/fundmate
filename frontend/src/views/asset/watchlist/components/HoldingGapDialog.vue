@@ -16,7 +16,7 @@
   <el-dialog
     :model-value="modelValue"
     title="尚未加入自选的持仓产品"
-    width="640px"
+    :width="'var(--dialog-width-wide)'"
     class="holding-gap-dialog"
     @update:model-value="emit('update:modelValue', $event)"
   >

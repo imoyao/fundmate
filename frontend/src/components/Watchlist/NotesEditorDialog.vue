@@ -9,7 +9,7 @@
   <el-dialog
     :model-value="modelValue"
     title="编辑备注"
-    width="480px"
+    :width="'var(--dialog-width-form)'"
     :close-on-click-modal="false"
     @update:model-value="handleVisibleChange"
   >

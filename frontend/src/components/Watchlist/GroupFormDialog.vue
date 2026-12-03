@@ -9,7 +9,7 @@
   <el-dialog
     :model-value="modelValue"
     :title="isEdit ? '编辑分组' : '新建分组'"
-    width="440px"
+    :width="'var(--dialog-width-compact)'"
     :close-on-click-modal="false"
     @update:model-value="handleVisibleChange"
   >

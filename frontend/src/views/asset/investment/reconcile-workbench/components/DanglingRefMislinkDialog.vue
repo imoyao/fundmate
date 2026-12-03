@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     :title="`改挂到正确标的 · ${heading}`"
-    width="min(560px, 92vw)"
+    :width="'var(--dialog-width-form)'"
     append-to-body
     @update:model-value="close"
   >

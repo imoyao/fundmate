@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     :title="`回填账本 · ${group?.resolved_ledger?.name || '缺账本流水'}`"
-    width="620px"
+    :width="'var(--dialog-width-form)'"
     append-to-body
     @update:model-value="emit('update:modelValue', $event)"
   >

@@ -3,7 +3,7 @@
   <el-dialog
     v-model="visibleProxy"
     title="确认迁移"
-    width="720px"
+    :width="'var(--dialog-width-wide)'"
     destroy-on-close
   >
     <div class="mig-summary">

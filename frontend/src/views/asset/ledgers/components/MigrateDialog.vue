@@ -2,7 +2,7 @@
   <el-dialog
     v-model="migrateDialogVisible"
     title="迁移资产到其他账户"
-    width="400px"
+    :width="'var(--dialog-width-compact)'"
     destroy-on-close
     :before-close="onBeforeClose"
   >

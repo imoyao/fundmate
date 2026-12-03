@@ -36,7 +36,11 @@ const holding = computed(() => props.removingItem?.status === "HOLDING");
 </script>
 
 <template>
-  <el-dialog v-model="dialogVisible" title="移除自选" width="400px">
+  <el-dialog
+    v-model="dialogVisible"
+    title="移除自选"
+    :width="'var(--dialog-width-confirm)'"
+  >
     <p>
       确定要移除
       <strong>{{ itemName }}</strong>

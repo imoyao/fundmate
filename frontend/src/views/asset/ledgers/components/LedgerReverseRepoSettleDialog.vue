@@ -16,7 +16,7 @@
   <el-dialog
     v-model="visible"
     title="逆回购到期回款"
-    width="440px"
+    :width="'var(--dialog-width-compact)'"
     :close-on-click-modal="false"
     destroy-on-close
   >

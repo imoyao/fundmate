@@ -15,7 +15,7 @@
   <el-dialog
     v-model="settleVisible"
     title="逆回购到期回款"
-    width="440px"
+    :width="'var(--dialog-width-compact)'"
     :close-on-click-modal="false"
   >
     <!-- 与 ledgers/LedgerReverseRepoSettleDialog 同一张回款表单：日期 220 / 利息 150

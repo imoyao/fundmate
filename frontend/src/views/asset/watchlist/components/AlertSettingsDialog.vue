@@ -131,7 +131,7 @@ async function save() {
   <el-dialog
     v-model="dialogVisible"
     title="提醒默认设置"
-    width="480px"
+    :width="'var(--dialog-width-compact)'"
     append-to-body
   >
     <p class="wa-hint">

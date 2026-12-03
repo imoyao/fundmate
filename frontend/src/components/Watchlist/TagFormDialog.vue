@@ -9,7 +9,7 @@
   <el-dialog
     :model-value="modelValue"
     :title="isEdit ? '编辑标签' : '新建标签'"
-    width="440px"
+    :width="'var(--dialog-width-compact)'"
     :close-on-click-modal="false"
     @update:model-value="handleVisibleChange"
   >

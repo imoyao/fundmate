@@ -16,7 +16,7 @@
   <el-dialog
     :model-value="modelValue"
     title="补记这笔分红的扣税"
-    width="520px"
+    :width="'var(--dialog-width-form)'"
     append-to-body
     @update:model-value="close"
   >
