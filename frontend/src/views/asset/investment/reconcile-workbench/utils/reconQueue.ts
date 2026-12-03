@@ -85,8 +85,7 @@ export type ReconQueuePayload =
   | { kind: "ghostIgnored"; row: GhostDuplicateIgnore }
   | { kind: "tax"; row: DividendTaxPendingItem }
   | DanglingStagePayload
-  | { kind: "orphan"; row: OrphanLedgerGroup }
-  | { kind: "import" };
+  | { kind: "orphan"; row: OrphanLedgerGroup };
 
 /** 一条「用户要处理的事」。所有展示字段都已翻译成中文，不含任何内部存储码。 */
 export interface ReconQueueItem {
@@ -448,26 +447,6 @@ function orphanItem(row: OrphanLedgerGroup): ReconQueueItem {
   });
 }
 
-/* ── 域 C 入口：导入不是待办，但要有明确的行动卡 ────────────────────── */
-
-function importItem(): ReconQueueItem {
-  return finish({
-    id: "import-entry",
-    task: "supplement",
-    state: "judge",
-    sourceDomain: "C",
-    title: "导入交割单",
-    summary:
-      "从券商或表格文件批量导入交易，系统会自动找出有持仓却没有交易流水的记录。",
-    facts: ["导入后自动找出缺流水的持仓", "份额差异在「核对差异」里看"],
-    count: 0,
-    actionLabel: "查看导入入口",
-    stateReason: "这是入口动作，不是待处理记录",
-    batchId: null,
-    payload: { kind: "import" }
-  });
-}
-
 /**
  * 数组守卫：后端一旦返回 HTTP 200 但 body 形状不对（例如把汇总对象当清单返回），
  * `for...of` 会在 computed 里抛错。Vue 对渲染错误很「包容」——不白屏、不崩，
@@ -503,7 +482,6 @@ export function buildReconQueue(source: ReconQueueSource): ReconQueueItem[] {
   }
   for (const row of rowsOf(source.orphan?.groups)) items.push(orphanItem(row));
 
-  items.push(importItem());
   return items;
 }
 
@@ -557,8 +535,8 @@ export function filterQueue(
 }
 
 /**
- * 分段计数（件数，非记录条数）。排除 count === 0 的入口动作（导入交割单），
- * 否则「要你判断」段会凭空多一件「入口」。
+ * 分段计数（件数，非记录条数）。count === 0 的防御守卫保留：
+ * 导入交割单等入口动作已移到页头引导区，不再进队列，按件数口径也不该计数。
  */
 export function countBySegment(
   items: ReconQueueItem[],
@@ -577,7 +555,7 @@ export function countBySegment(
   return counts;
 }
 
-/** judge 段内某类型待判断的件数（供 ReconTaskChips 计数；同样排除入口动作） */
+/** judge 段内某类型待判断的件数（供 ReconTaskChips 计数） */
 export function countJudgeItemsByTask(
   items: ReconQueueItem[],
   task: ReconTaskKey
