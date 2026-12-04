@@ -3,7 +3,12 @@ import type { ImportErrorItem, ImportParseError } from "@/api/importer";
 import { runReconciliation } from "@/api/reconciliation";
 import { navCache } from "@/composables/useNavCache";
 import type { UploadRequestOptions } from "element-plus";
-import { asPreviewRows, type EditField, type PreviewRow } from "./previewRow";
+import {
+  asPreviewRows,
+  markHashStale,
+  type EditField,
+  type PreviewRow
+} from "./previewRow";
 import {
   ref,
   onMounted,
@@ -1369,6 +1374,8 @@ export function useImportWizard() {
     if (!code.trim()) return ElMessage.warning("请输入有效的证券代码");
     pushUndo("code", `填充证券代码 ${code.trim()}`, rows);
     rows.forEach(r => (r.symbol = code.trim()));
+    // 批量填码改的是身份键：这些行的预览 hash 是按原 symbol（多为空）算的
+    markHashStale(...rows);
     recalcValidRowsCount();
     // #2836：补代码的目的就是「这些行要导入」。而「代码未匹配」的行原先默认不入选、
     // 也不可勾（没产品可落），补完代码后如果还要用户再勾一次，等于修完还得记着去点一下。
