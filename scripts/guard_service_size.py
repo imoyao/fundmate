@@ -432,6 +432,15 @@ NEW_FILE_LIMITS = {
 # `ai_recognizer/recognizers/txn_recognizer.py` 200→42 / max_func 36→3 / max_cc 16→1——
 # prompt / 正则 / 清洗校验下沉到新文件 `txn_fields.py`，类壳只做委托。两项都是向下收紧，
 # 新文件走 NEW_FILE_LIMITS，未放宽任何既有阈值。
+# 2026-12-04 叙事轮数据投影 + 持仓明细补检索参数（#3430）按 `--report` **收紧**一条：
+# - `services/ai_recognizer/tools.py` 719→708：`list_position_pnl` 的行构造与
+#   `symbol` / `limit` / `order` 三个检索参数整体下沉到新文件
+#   `services/ai_recognizer/position_pnl.py`（116/24/9，走 NEW_FILE_LIMITS），
+#   主文件只留「取哪些持仓」（清仓排除 + 可见账户收窄）与派发两行。
+#   口径说明（盈亏为什么这么算）随实现一起搬走——留在主文件只能靠压注释腾行数，
+#   那会让「实现在这儿、为什么这样算在那儿」变成两处真相。
+#   同一 PR 另新增 `services/ai_recognizer/narrative_projection.py`（143/27/12，
+#   走 NEW_FILE_LIMITS），`narrative_runner.py` +11 行仍在 NEW_FILE_LIMITS 内。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -489,7 +498,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 纯计算与取数已下沉到 services/analytics/rebalance_reference*.py（新文件走
     # NEW_FILE_LIMITS），max_func 91 / max_cc 17 不变——没有放大任何既有函数职责。
     # 理由与实施边界见 docs/spec/agent-rebalance-reference-tool.md §12.6。
-    "backend/app/services/ai_recognizer/tools.py": {'lines': 719, 'max_func': 99, 'max_cc': 18},
+    "backend/app/services/ai_recognizer/tools.py": {'lines': 708, 'max_func': 99, 'max_cc': 18},
     "backend/app/services/analytics/__init__.py": {'lines': 39, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/analytics/behavior.py": {'lines': 340, 'max_func': 194, 'max_cc': 62},
     "backend/app/services/analytics/benchmark_comparison.py": {'lines': 307, 'max_func': 108, 'max_cc': 23},
