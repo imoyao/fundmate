@@ -85,17 +85,21 @@
       >
         {{ recognizing ? "识别中…" : "开始识别" }}
       </el-button>
-      <el-button
-        v-else
-        type="primary"
-        size="large"
-        :loading="importing"
-        :disabled="selectedCount === 0"
-        class="ocr-primary-btn"
-        @click="handleImport"
-      >
-        导入选中（{{ selectedCount }}）
-      </el-button>
+      <template v-else>
+        <el-button class="ocr-retry-btn" size="large" @click="resetForRetry"
+          >重新识别</el-button
+        >
+        <el-button
+          type="primary"
+          size="large"
+          :loading="importing"
+          :disabled="selectedCount === 0"
+          class="ocr-primary-btn"
+          @click="handleImport"
+        >
+          导入选中（{{ selectedCount }}）
+        </el-button>
+      </template>
     </template>
 
     <!-- 复用全局「新建分组」弹窗（#2106）：与自选页分组管理体验一致 -->
@@ -200,6 +204,13 @@ function switchTab(tab: "image" | "text"): void {
   activeTab.value = tab;
   clearCandidates();
   if (tab === "text") focusTextarea();
+}
+
+// 识别成功后底栏的显式回退：清结果与文本行内错误，输入内容保留。
+// 不再让用户靠切 tab 的副作用清场——改完图/文本后可直接再点「开始识别」。
+function resetForRetry(): void {
+  clearCandidates();
+  textError.value = "";
 }
 
 // ── 未保存离开保护（#1835）──
@@ -309,7 +320,8 @@ onMounted(() => {
    禁用态：浅灰底 + 禁用灰字 + not-allowed，且无按压反馈
    ============================================ */
 .ocr-primary-btn,
-.ocr-cancel-btn {
+.ocr-cancel-btn,
+.ocr-retry-btn {
   height: 40px;
   padding: 0 24px;
   font-size: var(--text-small);
@@ -321,7 +333,8 @@ onMounted(() => {
 }
 
 .ocr-primary-btn:active:not(:disabled),
-.ocr-cancel-btn:active:not(:disabled) {
+.ocr-cancel-btn:active:not(:disabled),
+.ocr-retry-btn:active:not(:disabled) {
   transform: translateY(1px);
 }
 
@@ -344,12 +357,14 @@ onMounted(() => {
   transform: none;
 }
 
-.ocr-cancel-btn {
+.ocr-cancel-btn,
+.ocr-retry-btn {
   color: var(--text-primary);
   background-color: var(--bg-soft);
 }
 
-.ocr-cancel-btn:hover:not(:disabled) {
+.ocr-cancel-btn:hover:not(:disabled),
+.ocr-retry-btn:hover:not(:disabled) {
   background-color: var(--bg-hover);
 }
 
