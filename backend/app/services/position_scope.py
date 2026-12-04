@@ -80,8 +80,8 @@ def active_holdings(query: Query) -> Query:
       （基金E账户 3,421.96 份 + 微众银行 3,421.9622 份），市值 9,350.85 + 9,254.70 = 翻倍；
     93 条镜像行全部落在「未归档持仓」分组里，而那 93 条里没有一条是真实的未归档持仓。
 
-    E账户是**对账用的持仓快照来源**，不是用户的交易账户——持仓与交易流水是两个概念，
-    镜像行既不该进持仓视图，也不该被当成可记账的账户。
+    E账户是对账快照来源、不是交易账户——镜像行既不该进持仓视图，也不该被当成账户。
+    家庭级消费方清单与漏掉时的真库实测见 ``test_position_scope_consumers.py``（#3434）。
     """
     return query.filter(Position.ownership_status == OwnershipStatus.ACTIVE.value)
 

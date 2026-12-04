@@ -48,3 +48,31 @@ def test_language_contract_survives_after_source_data():
     """排在数据之后：模型先读到英文取值，紧接着被告知「这些词要译」。"""
     prompt = _prompt()
     assert prompt.index('基于以下分析数据') < prompt.index('面向用户的文字一律用中文')
+
+
+# ── 三小节契约：不许另起「缺什么」小节（#3434 真机实测）──────────────
+# 旧契约有一句**无条件**的「数据里没有的信息（如数据来源、未包含的指标）明确说明
+# 这份数据里没有」。模型把它读成「必须写一节声明缺什么」，于是长出两种坏形态：
+#   ① 答「收益主要来自哪里」时冒出「四、这份数据里没有的信息」+「这些内容我无法回答」
+#      （空小节，且违反「不得增删」）；
+#   ② 答「一共赚了多少」时罗列「没有区间拆分、没有各持仓单独盈亏、没有数据来源」
+#      ——用户没问的缺口，列出来等于答非所问。
+# 更糟的是它与 ``narrative_projection`` 的「这是摘录不是缺失」互相打架。
+
+
+def test_contract_forbids_extra_gap_section():
+    prompt = _prompt()
+    assert '不要另起' in prompt
+    assert '用户没问到的缺口不要主动罗列' in prompt
+
+
+def test_contract_keeps_gap_disclosure_for_asked_points():
+    """禁止罗列 ≠ 允许回避：用户问到的、数据确实没有的，仍要说「这项数据里没有」。"""
+    prompt = _prompt()
+    assert '这项数据里没有' in prompt
+    assert '不要回避' in prompt
+
+
+def test_old_unconditional_gap_sentence_is_gone():
+    """回归锁：旧句式被加回来时，上面两条仍可能命中，bug 会静默复活。"""
+    assert '如数据来源、未包含的指标' not in narrative_prompt.OUTPUT_CONTRACT
