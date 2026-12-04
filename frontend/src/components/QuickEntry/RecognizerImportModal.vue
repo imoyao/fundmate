@@ -13,9 +13,9 @@
       :occupied="occupied"
     />
 
-    <!-- 场景切换：交易识别 / 持仓识别（决定落入域 C / 域 A）；scenarioLock 时隐藏。
-         收敛到 SegmentedControl（design.md「Segmented」唯一实现，见 docs/design/components.md）；
-         识别在途时整组禁用（disabled），与原先逐按钮 :disabled 等价 -->
+    <!-- 场景区：可切换入口给 SegmentedControl；锁定入口给只读语义标签。
+         两个入口都看得见「当前识别什么」，区别只在能不能切，而不是整块消失。
+         SegmentedControl 仍是 design.md「Segmented」唯一实现，见 docs/design/components.md -->
     <SegmentedControl
       v-if="!scenarioLock"
       :model-value="scenario"
@@ -26,6 +26,15 @@
       class="recognizer-tabs"
       @change="switchScenario"
     />
+    <div v-else class="scenario-locked" role="status" aria-live="polite">
+      <span class="scenario-locked__label">识别场景</span>
+      <span class="scenario-locked__value">{{
+        scenarioLabelOf(scenario)
+      }}</span>
+      <span class="scenario-locked__hint">
+        该入口仅支持{{ scenarioLabelOf(scenario) }}，结果进对账草稿
+      </span>
+    </div>
 
     <!-- 交易识别需选择关联账户（域 C 对账按账本隔离） -->
     <div v-if="scenario === 'txn_import'" class="ledger-select">
@@ -68,7 +77,13 @@
       v-if="previewRows.length > 0"
       :rows="previewRows"
       :scenario="scenario"
+      @code-selected="applyCodeMatch"
     />
+
+    <p v-if="missingCodeCount > 0" class="missing-code-hint" role="status">
+      还有 {{ missingCodeCount }} 行缺少代码。请在「代码」列搜索并选择对应标的，
+      否则不能进草稿。
+    </p>
 
     <template #footer>
       <el-button class="ocr-cancel-btn" size="large" @click="visible = false"
@@ -91,6 +106,7 @@
           type="primary"
           size="large"
           :loading="saving"
+          :disabled="missingCodeCount > 0"
           class="ocr-primary-btn"
           @click="handleSaveDraft"
         >
@@ -107,7 +123,8 @@ import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import type { OcrScenario } from "@/api/ocr";
 import {
   IMPORT_TAB_OPTIONS,
-  SCENARIO_OPTIONS
+  SCENARIO_OPTIONS,
+  scenarioLabelOf
 } from "./recognizerImport/recognizerImportModel";
 import { useRecognizerImport } from "./recognizerImport/useRecognizerImport";
 import RecognizerUsageBanner from "./recognizerImport/RecognizerUsageBanner.vue";
@@ -146,10 +163,12 @@ const {
   ledgers,
   selectedLedgerId,
   canRecognize,
+  missingCodeCount,
   switchScenario,
   switchTab,
   handleRecognize,
   handleSaveDraft,
+  applyCodeMatch,
   resetPreview
 } = useRecognizerImport({
   visible: () => props.modelValue,
@@ -186,6 +205,43 @@ const {
   /* 输入方式组：与上方场景组之间留出间隔（外观全部由 SegmentedControl 负责） */
   &--sub {
     margin-top: var(--space-standard);
+  }
+}
+
+.missing-code-hint {
+  padding: var(--space-2) var(--space-3);
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+  background: var(--bg-soft);
+  border-radius: var(--radius-md);
+}
+
+/* 锁定场景的只读展示：保留与可切换入口相同的场景信息层级，差别只在不可切。 */
+.scenario-locked {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-standard);
+  background: var(--bg-soft);
+  border-radius: var(--radius-md);
+
+  &__label,
+  &__hint {
+    font-size: var(--text-label);
+    color: var(--text-secondary);
+  }
+
+  &__value {
+    font-size: var(--text-body);
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  &__hint {
+    flex: 1 1 200px;
   }
 }
 

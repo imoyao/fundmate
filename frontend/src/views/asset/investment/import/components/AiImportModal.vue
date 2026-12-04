@@ -11,7 +11,7 @@
          #2724 起壳由 SoftBanner 承担：三态配色本就与 info/warning/danger 一一对应 -->
     <SoftBanner class="usage-banner" :variant="usageVariant" :icon="usageIcon">
       <div class="usage-banner__main">
-        <span class="usage-banner__label">今日持仓识别额度</span>
+        <span class="usage-banner__label">{{ OCR_USAGE_LABEL }}</span>
         <span class="usage-banner__count">
           剩余 <strong>{{ remaining }}</strong> / {{ quota }} 次
         </span>
@@ -74,7 +74,16 @@ import ImageUploader from "@/components/ImageUploader/index.vue";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import { parseImportText, recognizeImage, getOcrUsage } from "@/api/ocr";
 import type { OcrTxnRow } from "@/api/ocr";
-import { apiErrorMessage } from "@/utils/apiError";
+import {
+  EMPTY_QUOTA_HINT,
+  LOW_QUOTA,
+  OCR_USAGE_LABEL,
+  RECOGNIZE_EMPTY_HINT,
+  canRecognizeOf,
+  recognizeFailureOf,
+  usageHintOf,
+  usageIconOf
+} from "@/constants/ocr";
 
 const props = defineProps<{
   modelValue: boolean;
@@ -101,29 +110,32 @@ const remaining = ref(0);
 const quota = ref(5);
 const occupied = ref(false);
 
-const remainingText = computed(() => {
-  if (occupied.value) return "额度已用尽，请明日再试";
-  if (remaining.value <= 2) return "额度紧张，谨慎使用";
-  return "";
-});
-// #2724：三态配色映射到 SoftBanner 的 variant（原 `is-low`/`is-used-up` 两个状态类
+// 文案与图标口径统一走 @/constants/ocr（四处 AI 识别入口唯一来源）：
+// 这里原来手写了一份「今日持仓识别额度」——本弹窗做的是**交易**识别（scenario 固定
+// txn_import），标签却写着持仓，用户据此以为次数被别的功能占了。
+const remainingText = computed(() =>
+  usageHintOf(remaining.value, occupied.value)
+);
+// #2724：三态配色映射到 SoftBanner 的 variant（原 `is-low`/`/is-used-up` 两个状态类
 // 已删除——它们的唯一职责就是换底色/边框/文字色，现在由 variant 承担）
 const usageVariant = computed<"info" | "warning" | "danger">(() => {
   if (occupied.value) return "danger";
-  if (remaining.value <= 2) return "warning";
+  if (remaining.value <= LOW_QUOTA) return "warning";
   return "info";
 });
-const usageIcon = computed(() => {
-  if (occupied.value) return "ep:warning";
-  if (remaining.value <= 2) return "ep:bell";
-  return "ep:magic-stick";
-});
+const usageIcon = computed(() => usageIconOf(remaining.value, occupied.value));
 
-const canRecognize = computed(() => {
-  if (occupied.value || remaining.value <= 0) return false;
-  if (activeTab.value === "image") return !!imageFile.value;
-  return textContent.value.trim().length > 0;
-});
+// 是否可点 / 为什么不可点与四处入口共用同一判定（额度门槛、图片或文本二选一），
+// 这里不再自己写一遍 `remaining <= 0`——那种重复迟早和公共判定错开一档。
+const canRecognize = computed(() =>
+  canRecognizeOf({
+    remaining: remaining.value,
+    occupied: occupied.value,
+    tab: activeTab.value,
+    hasImage: !!imageFile.value,
+    text: textContent.value
+  })
+);
 
 const recognitionHint = computed(() => remaining.value > 0);
 
@@ -147,7 +159,7 @@ function fileToBase64(file: File): Promise<string> {
 
 const handleRecognize = async () => {
   if (remaining.value <= 0) {
-    ElMessage.warning("今日持仓识别额度已用完，请明日再试");
+    ElMessage.warning(EMPTY_QUOTA_HINT);
     return;
   }
   recognizing.value = true;
@@ -177,9 +189,7 @@ const handleRecognize = async () => {
     void fetchUsage();
 
     if (rows.length === 0) {
-      ElMessage.info(
-        "未能识别出交易记录，请检查截图清晰度或文本是否包含基金/股票代码与金额"
-      );
+      ElMessage.info(RECOGNIZE_EMPTY_HINT);
       return;
     }
 
@@ -197,30 +207,10 @@ const handleRecognize = async () => {
   } catch (e: unknown) {
     // 兜底：识别失败（超时/服务不可用）后端会返还配额，刷新余量避免显示虚低
     void fetchUsage();
-    // 分支判据要读 HTTP 状态与 axios 超时码，形状在这里收窄一次；
-    // 文案统一走 apiErrorMessage（信封 message 优先，抛字符串 / Error 都能读）
-    const err = e as {
-      code?: string;
-      message?: string;
-      response?: { status?: number };
-    };
-    const status = err.response?.status;
-    if (status === 503) {
-      ElMessage.error("AI 识别服务暂时繁忙，请稍后重试（失败不消耗次数）");
-    } else if (status === 429) {
-      ElMessage.warning(
-        apiErrorMessage(e, "今日持仓识别次数已用完，请明日再试")
-      );
-    } else if (
-      err.code === "ECONNABORTED" ||
-      err.message?.includes("timeout")
-    ) {
-      ElMessage.error(
-        "识别超时，图片内容可能较多，请稍后重试（失败不消耗次数）"
-      );
-    } else {
-      ElMessage.error(apiErrorMessage(e, "识别失败，请重试"));
-    }
+    // 503 / 429 / 超时的分支与措辞统一由 @/constants/ocr 判定：这里原本手写一遍，
+    // 与弹窗版漂移成「今日持仓识别次数已用完」——同一件事两句话。
+    const { message, level } = recognizeFailureOf(e);
+    ElMessage[level](message);
   } finally {
     recognizing.value = false;
   }

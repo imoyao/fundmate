@@ -25,7 +25,7 @@
           </el-button>
         </el-tooltip>
         <el-tooltip
-          content="截图/文本识别交易（接 txn_import 场景）"
+          content="识别交易截图/文本，结果进对账草稿"
           placement="bottom"
         >
           <el-button
@@ -34,7 +34,7 @@
             class="text-gray-400 hover:text-primary"
             @click="openRecognizer"
           >
-            截图导入 >
+            AI 识别 >
           </el-button>
         </el-tooltip>
       </div>
@@ -82,7 +82,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from "vue";
 import { useRouter } from "vue-router";
-import { ElMessage } from "element-plus";
 import { useUnsavedChangesGuard } from "@/composables/useUnsavedChangesGuard";
 import BuyForm from "./BuyForm.vue";
 import SellForm from "./SellForm.vue";
@@ -189,7 +188,7 @@ function openRecognizer() {
   recognizerVisible.value = true;
 }
 function onRecognizerSaved() {
-  ElMessage.success("已存入对账草稿，请在「统一对账中心」确认入库");
+  // 成功文案由识别弹窗统一发出（两个入口共用一份），这里只负责收尾关闭。
   recognizerVisible.value = false;
   visible.value = false;
 }

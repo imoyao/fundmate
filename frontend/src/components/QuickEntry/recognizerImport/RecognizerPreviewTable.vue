@@ -1,10 +1,20 @@
 <script setup lang="ts">
 import type { OcrTxnRow } from "@/api/ocr";
+import type { AssetSearchItem } from "@/composables/useAssetSearch";
+import CodeMatchSelect from "./CodeMatchSelect.vue";
 import type { PreviewRow } from "./recognizerImportModel";
 
 defineProps<{
   rows: PreviewRow[];
   scenario: "txn_import" | "holding_import";
+}>();
+
+const emit = defineEmits<{
+  /** 用户在缺码行选中一只标的：父层负责批量回填并标记哈希需重算 */
+  (
+    e: "code-selected",
+    payload: { row: PreviewRow; asset: AssetSearchItem }
+  ): void;
 }>();
 </script>
 
@@ -15,9 +25,21 @@ defineProps<{
       识别到 {{ rows.length }} 条，核对无误后「确认进草稿」
     </div>
     <div class="preview-scroll">
-      <!-- table-col-allow: 10 列合计 1070 > 720 弹窗，已横滚，名称列只取自身 min-width 120（#3210） -->
+      <!-- table-col-allow: 10 列合计 1140 > 720 弹窗，已横滚，名称列只取自身 min-width 120（#3210） -->
       <el-table :data="rows" size="small" stripe class="preview-table">
-        <el-table-column label="代码" prop="symbol" width="110" />
+        <el-table-column label="代码" width="180">
+          <template #default="{ row }">
+            <span v-if="row.symbol" class="preview-code">{{ row.symbol }}</span>
+            <CodeMatchSelect
+              v-else
+              :model-value="row.symbol"
+              @select="
+                asset =>
+                  emit('code-selected', { row: row as PreviewRow, asset })
+              "
+            />
+          </template>
+        </el-table-column>
         <el-table-column label="名称" prop="name" min-width="120" />
         <template v-if="scenario === 'txn_import'">
           <el-table-column label="操作" width="90">
@@ -62,6 +84,9 @@ defineProps<{
             <el-tag v-else-if="row.error" size="small" type="danger"
               >错误</el-tag
             >
+            <el-tag v-else-if="!row.symbol" size="small" type="warning"
+              >待补代码</el-tag
+            >
             <el-tag v-else size="small" type="success">可入库</el-tag>
           </template>
         </el-table-column>
@@ -85,5 +110,11 @@ defineProps<{
 .preview-scroll {
   max-height: 280px;
   overflow-y: auto;
+}
+
+.preview-code {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
 }
 </style>
