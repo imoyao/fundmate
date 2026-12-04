@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { useImportWizardContext } from "../composables/useImportWizardContext";
 import type { PreviewRow } from "../composables/previewRow";
+import { markHashStale } from "../composables/previewRow";
 import { visibleSourceOp } from "../composables/sourceOpText";
 
 const props = defineProps<{ row: PreviewRow }>();
@@ -47,6 +48,8 @@ function saveSymbolEdit() {
   if (next) {
     // eslint-disable-next-line vue/no-mutating-props
     props.row.symbol = next;
+    // 手填代码 = 改身份键（债券别名场景）：旧指纹是按别名算的，必须作废
+    markHashStale(props.row);
     if (BOND_CODE_PREFIXES.some(prefix => next.startsWith(prefix))) {
       // eslint-disable-next-line vue/no-mutating-props
       props.row.type = "bond";

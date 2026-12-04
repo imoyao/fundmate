@@ -1,0 +1,134 @@
+/**
+ * 「人工改过数字 ⇒ 服务端指纹作废」（`hash_stale`）的不变量。
+ *
+ * 背景：预览行带着服务端算好的 `import_hash` 回到前端，而指纹的输入是
+ * `source|确认日|symbol|业务类型|份额|净值`。前端一旦改了 symbol（补码 / 清码 /
+ * 债券别名手填 / 批量填码）或份额、净值（原地改数量单价），这个 hash 就与行内容
+ * 脱钩：它不再代表这条流水的真实标的，且「同一份对账单再导一次」会算出不同的键
+ * ⇒ 去重失效、重复入库，而全程没有任何报错。
+ *
+ * 为什么前端只置标、不重算：算法在服务端（`compute_record_hash`），前端复制一份
+ * 必然漂移；`confirm` 端见到 `hash_stale` 会按新值重算（#3432）。
+ *
+ * 判据分两层：
+ * - **行为层**：`markHashStale` / `recalcAfterEdit`（可单测的部分）；
+ * - **源码契约层**：Vue 组件里的写入点跑不了单测，按「函数体内必须出现置标」断言。
+ *   这条的价值不在于覆盖那几行，而是挡住**下一个**新增的写入点——它一旦漏标，
+ *   行为层测试全绿，只有这条会红。
+ */
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { markHashStale } from "../previewRow";
+import type { PreviewRow } from "../previewRow";
+import { recalcAfterEdit } from "../cellEditLogic";
+
+const read = (rel: string): string =>
+  readFileSync(new URL(rel, import.meta.url), "utf8");
+
+/** 剥掉注释：断言前必须做——注释里正在解释「为什么要有置标」，会被全文匹配当成证据 */
+function codeOnly(src: string): string {
+  return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+}
+
+/** 取某个函数（含 async）的函数体：从 `function 名字(` 到下一个函数声明之前 */
+function bodyOf(src: string, fnName: string): string {
+  const start = src.search(new RegExp(`function\\s+${fnName}\\s*\\(`));
+  expect(start, `未找到函数 ${fnName}`).toBeGreaterThanOrEqual(0);
+  const rest = src.slice(start + 1);
+  const next = rest.search(/\n\s*(?:async\s+)?function\s+/);
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+function row(over: Partial<PreviewRow> = {}): PreviewRow {
+  return {
+    _rowKey: "row_0",
+    symbol: "110011",
+    name: "易方达中小盘",
+    quantity: 100,
+    price: 2,
+    amount: 200,
+    ...over
+  } as PreviewRow;
+}
+
+describe("markHashStale（置标本身）", () => {
+  it("标记所有传入的行，且不改动行内容", () => {
+    const a = row({ _rowKey: "a" });
+    const b = row({ _rowKey: "b" });
+
+    markHashStale(a, b);
+
+    expect(a.hash_stale).toBe(true);
+    expect(b.hash_stale).toBe(true);
+    expect(a.symbol).toBe("110011");
+    expect(a.quantity).toBe(100);
+  });
+
+  it("幂等：重复标记不抛错、不改其他字段", () => {
+    const a = row();
+    markHashStale(a);
+    markHashStale(a);
+    expect(a.hash_stale).toBe(true);
+    expect(Object.keys(a).sort()).toEqual(
+      [
+        "_rowKey",
+        "amount",
+        "hash_stale",
+        "name",
+        "price",
+        "quantity",
+        "symbol"
+      ].sort()
+    );
+  });
+});
+
+describe("recalcAfterEdit 同时置标（份额/净值也是指纹输入）", () => {
+  it("改数量：金额重算 + 指纹作废", () => {
+    const r = row({ quantity: 100, price: 2, amount: 200 });
+    recalcAfterEdit(r, "quantity");
+    expect(r.amount).toBe(200);
+    expect(r.hash_stale).toBe(true);
+  });
+
+  it("改单价：金额重算 + 指纹作废", () => {
+    const r = row({ quantity: 10, price: 2, amount: 20 });
+    recalcAfterEdit(r, "price");
+    expect(r.amount).toBe(20.0);
+    expect(r.hash_stale).toBe(true);
+  });
+
+  it("改金额：反算单价 + 指纹作废", () => {
+    const r = row({ quantity: 10, price: 2, amount: 25 });
+    recalcAfterEdit(r, "amount");
+    expect(r.price).toBe(2.5);
+    expect(r.hash_stale).toBe(true);
+  });
+
+  it("改手续费也置标：不在指纹里，但重算是幂等的，宁多标不漏标", () => {
+    const r = row();
+    recalcAfterEdit(r, "fee");
+    expect(r.hash_stale).toBe(true);
+    expect(r.amount).toBe(200);
+  });
+});
+
+describe("源码契约：改 symbol 的写入点必须置标", () => {
+  const WRITE_SITES: Array<[string, string, string]> = [
+    [
+      "补码（名称 → 代码 + 补净值）",
+      "../../components/FundMatchDrawer.vue",
+      "applyMatch"
+    ],
+    ["清码（撤销匹配）", "../../components/FundMatchDrawer.vue", "clearMatch"],
+    ["债券别名手填代码", "../../components/ProductCell.vue", "saveSymbolEdit"],
+    ["批量填充证券代码", "../useImportWizard.ts", "batchFillCode"]
+  ];
+
+  it.each(WRITE_SITES)("%s：%s 的 %s 内有置标", (_label, file, fnName) => {
+    const body = bodyOf(codeOnly(read(file)), fnName);
+    // 先确认这确实是个写点：函数体里改了 symbol
+    expect(body).toMatch(/\.symbol\s*=(?!=)/);
+    expect(body).toContain("markHashStale(");
+  });
+});

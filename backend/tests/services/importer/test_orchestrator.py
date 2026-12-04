@@ -1147,3 +1147,52 @@ def test_hash_stale_row_not_dropped_by_stale_duplicate_flag(db):
 
     assert res['imported'] == 1
     assert db.query(Transaction).count() == 1
+
+
+def test_hash_stale_keeps_parser_source_prefix(db):
+    """向导补码的行不是 AI 识别来的（如券商 CSV），重算必须沿用该行的 source 前缀。
+
+    指纹含 source（`f'{source}|...'`）：若重算时一律套 `ai_txn`，同一份对账单用
+    CSV 与 AI 两条路进来会落到两个不同键，去重从「一个口径」裂成两套。
+    预览行本来就把 `source` 回传（`orchestrator_parse` 注明「前端回传用」），
+    这条断言钉的就是「回传的 source 真被用上了」。
+    """
+    ledger = _make_ledger(db)
+    orch = ImportOrchestrator(db, family_id=1)
+
+    row = _fee_row(
+        '007450',
+        'hash-computed-on-empty-symbol',
+        ledger.id,
+        source='ths',
+        hash_stale=True,
+    )
+    res = orch.commit_from_preview([row])
+
+    assert res['imported'] == 1
+    txn = db.query(Transaction).one()
+    assert txn.import_hash == compute_record_hash(
+        'ths',
+        StandardTransactionRecord(
+            confirm_date=date(2026, 8, 1),
+            asset_type='money_fund',
+            symbol='007450',
+            name='兴全多维价值混合C',
+            business_type='deposit',
+            amount=Decimal('100.0'),
+            account_name='',
+        ),
+    )
+    # 反面：若重算退回 ai_txn 前缀，就会等于这个值
+    assert txn.import_hash != compute_record_hash(
+        'ai_txn',
+        StandardTransactionRecord(
+            confirm_date=date(2026, 8, 1),
+            asset_type='money_fund',
+            symbol='007450',
+            name='兴全多维价值混合C',
+            business_type='deposit',
+            amount=Decimal('100.0'),
+            account_name='',
+        ),
+    )
