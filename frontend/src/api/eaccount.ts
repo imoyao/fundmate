@@ -89,11 +89,16 @@ export interface AttributionResult {
 export interface HoldingParseRow {
   symbol?: string;
   name?: string;
+  /** 资产类型（fund / etf / stock…）：落库时决定分桶与 venue，缺省按 fund
+   *  —— AI 识别与「补选代码」都会带出真实类型，此前 mapHoldingRow 把它丢了 */
+  type?: string;
   quantity?: number | string;
   price?: number | string;
   snapshot_date?: string;
   source_broker?: string;
   fund_manager?: string;
+  /** 识别告警（「已按名称反查为 xxx，请核对」/「未识别到基金代码」）：随行展示，不改行状态 */
+  warnings?: string[];
   /** 解析失败原因（非空即错误行，前端标红禁提交） */
   error?: string | null;
 }
