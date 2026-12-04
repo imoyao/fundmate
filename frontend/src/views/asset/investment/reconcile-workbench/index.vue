@@ -38,6 +38,7 @@
         :committing="committing"
         @discard="discardCandidates"
         @commit="commitCandidates"
+        @remove="removeCandidate"
       />
 
       <ShareIntegrityPanel
@@ -205,7 +206,8 @@ const {
   handleGhostUndoIgnore,
   handleGhostDeleteTxn,
   commitCandidates,
-  discardCandidates
+  discardCandidates,
+  removeCandidate
 } = domains;
 
 /** 任何写操作（本页或其它页）之后全量重拉七个域：旧实现只刷命中的那一域，
