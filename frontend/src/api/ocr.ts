@@ -56,6 +56,8 @@ export interface OcrTxnRow {
   warnings: string[];
   /** 资产配置（liquid/longterm，预览表格回填） */
   allocation?: string | null;
+  /** 用户在预览表补选代码后置 true：confirm 时后端必须按新 symbol 重算 import_hash */
+  hash_stale?: boolean;
 }
 
 /** 持仓导入场景预览行（holding_import）：确认时走 /api/importers/holdings/confirm/，不建流水 */

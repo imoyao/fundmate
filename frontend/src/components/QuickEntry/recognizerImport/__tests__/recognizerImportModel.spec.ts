@@ -3,8 +3,10 @@ import {
   DEFAULT_QUOTA,
   EMPTY_QUOTA_HINT,
   LOW_QUOTA,
+  applyCodeToRows,
   buildCandidates,
   canRecognizeOf,
+  countMissingCode,
   domainOf,
   fileToBase64,
   recognizeFailureOf,
@@ -243,5 +245,66 @@ describe("兜底常量", () => {
   it("DEFAULT_QUOTA 与 EMPTY_QUOTA_HINT 保持一致口径", () => {
     expect(DEFAULT_QUOTA).toBe(5);
     expect(EMPTY_QUOTA_HINT).toContain("额度已用完");
+  });
+});
+
+describe("补码（识别不确定时用户可修正）", () => {
+  const noCodeRow = (name: string, warnings: string[] = []) =>
+    ({
+      ...txnRow,
+      symbol: "",
+      name,
+      warnings
+    }) as PreviewRow;
+
+  it("countMissingCode 只数没有代码的行", () => {
+    expect(countMissingCode([txnRow, noCodeRow("兴全多维价值混合C")])).toBe(1);
+    expect(countMissingCode([txnRow, holdingRow])).toBe(0);
+  });
+
+  it("applyCodeToRows 按名称回填所有缺码行，清除缺码提示", () => {
+    const rows = [
+      noCodeRow("兴全多维价值混合C", ["未识别到基金代码，请在预览表补填"]),
+      noCodeRow("兴全多维价值混合C"),
+      txnRow, // 已有代码：不得覆盖
+      noCodeRow("别的基金") // 同名才改
+    ];
+    const changed = applyCodeToRows(rows, "兴全多维价值混合C", {
+      code: "007450",
+      name: "兴全多维价值混合C",
+      type: "fund"
+    });
+
+    expect(changed).toHaveLength(2);
+    expect(changed.map(r => r.symbol)).toEqual(["007450", "007450"]);
+    expect(changed[0].warnings).toEqual([]);
+    expect(txnRow.symbol).toBe("110011");
+    expect(rows[3].symbol).toBe("");
+    expect(countMissingCode(rows)).toBe(1);
+  });
+
+  it("applyCodeToRows 同时带出名称与类型（搜索命中项可能与截图文字不完全一致）", () => {
+    const rows = [noCodeRow("兴全多维价值混")];
+    applyCodeToRows(rows, "兴全多维价值混", {
+      code: "007450",
+      name: "兴全多维价值混合C",
+      type: "fund"
+    });
+    expect(rows[0]).toMatchObject({
+      symbol: "007450",
+      name: "兴全多维价值混合C",
+      type: "fund"
+    });
+  });
+
+  it("applyCodeToRows 对已是同名但有代码的行返回空数组（重复点选不提示）", () => {
+    const rows = [txnRow];
+    expect(
+      applyCodeToRows(rows, "易方达中小盘", {
+        code: "110011",
+        name: "易方达中小盘",
+        type: "fund"
+      })
+    ).toEqual([]);
   });
 });

@@ -4,6 +4,43 @@ import type { RecognizerCandidate } from "@/composables/useReconDraft";
 /** 预览行：交易行与持仓行的并集，表格按场景取不同列 */
 export type PreviewRow = OcrTxnRow | OcrHoldingRow;
 
+/** 代码匹配结果：只取回填需要的字段，避免模型层依赖搜索组件的完整类型 */
+export interface CodeMatchAsset {
+  code: string;
+  name: string;
+  type: string;
+}
+
+/** 缺码行数：>0 时禁止进草稿，避免把无身份键的行带到确认端点。 */
+export function countMissingCode(rows: PreviewRow[]): number {
+  return rows.filter(row => !row.symbol).length;
+}
+
+/**
+ * 把用户选中的代码回填到所有同名且仍缺码的行。
+ *
+ * 只改「同一只标的」的缺码行：已有代码的行不覆盖，名称不同的行不串改。
+ * 返回实际改动的行，调用方据此标记 hash_stale / 提示条数。
+ */
+export function applyCodeToRows(
+  rows: PreviewRow[],
+  targetName: string,
+  asset: CodeMatchAsset
+): PreviewRow[] {
+  const changed: PreviewRow[] = [];
+  for (const row of rows) {
+    if (row.symbol || row.name !== targetName) continue;
+    row.symbol = asset.code;
+    row.name = asset.name;
+    row.type = asset.type;
+    row.warnings = (row.warnings ?? []).filter(
+      w => !w.includes("未识别到基金代码")
+    );
+    changed.push(row);
+  }
+  return changed;
+}
+
 /** 输入方式 */
 export type ImportTab = "image" | "text";
 

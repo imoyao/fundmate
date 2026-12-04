@@ -68,7 +68,13 @@
       v-if="previewRows.length > 0"
       :rows="previewRows"
       :scenario="scenario"
+      @code-selected="applyCodeMatch"
     />
+
+    <p v-if="missingCodeCount > 0" class="missing-code-hint" role="status">
+      还有 {{ missingCodeCount }} 行缺少代码。请在「代码」列搜索并选择对应标的，
+      否则不能进草稿。
+    </p>
 
     <template #footer>
       <el-button class="ocr-cancel-btn" size="large" @click="visible = false"
@@ -91,6 +97,7 @@
           type="primary"
           size="large"
           :loading="saving"
+          :disabled="missingCodeCount > 0"
           class="ocr-primary-btn"
           @click="handleSaveDraft"
         >
@@ -146,10 +153,12 @@ const {
   ledgers,
   selectedLedgerId,
   canRecognize,
+  missingCodeCount,
   switchScenario,
   switchTab,
   handleRecognize,
   handleSaveDraft,
+  applyCodeMatch,
   resetPreview
 } = useRecognizerImport({
   visible: () => props.modelValue,
@@ -187,6 +196,15 @@ const {
   &--sub {
     margin-top: var(--space-standard);
   }
+}
+
+.missing-code-hint {
+  padding: var(--space-2) var(--space-3);
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+  background: var(--bg-soft);
+  border-radius: var(--radius-md);
 }
 
 .ledger-select {
