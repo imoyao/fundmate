@@ -55,6 +55,27 @@ describe("visibleSourceOp：产品列该显示什么", () => {
     ).toBe("债券兑息");
   });
 
+  it("AI 通道写进 notes 的机器码（buy / sell）与 op_type 同义：不渲染", () => {
+    // 回归：产品名后面曾长期挂着 buy / sell——中文标签比不出来，但英文枚举就是
+    // 操作列那一列已经说过的「买入 / 卖出」。
+    expect(
+      visibleSourceOp({ notes: "buy", op_type_label: "买入", op_type: "buy" })
+    ).toBe("");
+    expect(
+      visibleSourceOp({ notes: "sell", op_type_label: "卖出", op_type: "sell" })
+    ).toBe("");
+  });
+
+  it("原文与 op_type 不同义、也不是标签的另一种写法：照常显示", () => {
+    expect(
+      visibleSourceOp({
+        notes: "债券兑息",
+        op_type_label: "现金分红",
+        op_type: "dividend_cash"
+      })
+    ).toBe("债券兑息");
+  });
+
   it("脏数据（notes 缺字段 / 只有空白）不抛错也不渲染", () => {
     expect(visibleSourceOp({})).toBe("");
     expect(visibleSourceOp({ notes: "   " })).toBe("");

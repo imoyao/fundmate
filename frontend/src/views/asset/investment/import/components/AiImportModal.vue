@@ -165,13 +165,17 @@ const handleRecognize = async () => {
   recognizing.value = true;
   try {
     let rows: OcrTxnRow[] = [];
+    // ledgerId 必须随请求带给后端：txn_import 的预览行由
+    // `_txn_candidates_to_rows(items, ledger_id)` 在 enrich 阶段回填
+    // `ledger_id` / `account_name`，不带则整批行没有账本归属，确认入库时
+    // 会被 ledger_guard 全数跳过（「缺少目标账本」）。
     if (activeTab.value === "image") {
       if (!imageFile.value) {
         ElMessage.warning("请先选择图片");
         return;
       }
       const base64 = await fileToBase64(imageFile.value);
-      const res = await recognizeImage(base64, "txn_import");
+      const res = await recognizeImage(base64, "txn_import", props.ledgerId);
       const data = res.data as { rows: OcrTxnRow[]; usage: unknown };
       rows = data.rows ?? [];
     } else {
@@ -180,7 +184,7 @@ const handleRecognize = async () => {
         ElMessage.warning("请输入文本内容");
         return;
       }
-      const res = await parseImportText(text, "txn_import");
+      const res = await parseImportText(text, "txn_import", props.ledgerId);
       const data = res.data as { rows: OcrTxnRow[]; usage: unknown };
       rows = data.rows ?? [];
     }

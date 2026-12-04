@@ -92,10 +92,15 @@ def test_symbol_falls_back_to_code_and_asset_type_defaults_to_fund():
 
 
 def test_source_and_raw_op_type_are_ai_txn():
-    """source 决定 import_hash 口径（ai_txn），不能丢——丢了就与截图导入链路去重错位。"""
+    """source 决定 import_hash 口径（ai_txn），不能丢——丢了就与截图导入链路去重错位。
+
+    `raw_op_type` 必须是**空串**：它承载的是「券商原文」，而 AI 识别只给归一化后的
+    英文 business_type（buy / sell）。塞进去后预览行会在产品名旁多显示一个 buy
+    （orchestrator_parse 把它当 notes 下发），与操作列「买入」重复。
+    """
     rec = txn_candidates_to_records([_item(business_type='sell')])[0]
     assert rec.source == 'ai_txn'
-    assert rec.raw_op_type == 'sell'
+    assert rec.raw_op_type == ''
     assert rec.business_type == 'sell'
 
 

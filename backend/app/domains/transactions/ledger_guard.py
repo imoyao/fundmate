@@ -83,8 +83,14 @@ def commit_error(record, error):
 
 
 def missing_ledger_error(record):
-    """缺账本行的错误条目（#2875 入口封堵）。"""
-    return commit_error(record, '缺少目标账本（ledger_id），请选择账本后重试')
+    """缺账本行的错误条目（#2875 入口封堵）。
+
+    文案面向导入结果页，用**界面词**「账户」而不是领域词「账本 / ledger_id」：
+    账户在第 0 步（`LedgerSelectStep`）就选好了，出现本行只可能是**这一行**没带上
+    归属（历史草稿 / 调用方漏传），说「请选择账本后重试」等于让用户重做一遍
+    刚做过的事，而且"ledger_id"对用户没有意义。
+    """
+    return commit_error(record, '该笔流水未归属任何账户，已跳过；请重新导入并确认已选择账户')
 
 
 __all__ = ['commit_error', 'dividend_tax_source_fields', 'missing_ledger_error', 'regular_field_error']
