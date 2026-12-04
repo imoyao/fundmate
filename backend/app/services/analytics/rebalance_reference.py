@@ -5,8 +5,9 @@
 （持仓市值 / 宽基估值分位），所有阈值判断与输出组装交给纯计算模块。
 零外部请求、零新增 MCP 客户端、零模型参与（D19 + L1 数据真实性铁律）。
 
-取数口径与 ``list_position_pnl`` 同源：``exclude_cleared`` + ``market_value_cents``，
-保证「同一持仓在两个工具里市值一致」。估值分位读 ``market_multi_items`` 里
+取数口径与 ``list_position_pnl`` 同源：``active_holdings`` + ``market_value_cents``，
+保证「同一持仓在两个工具里市值一致」。**只 active**：``shadow``（E 账户对账镜像行）
+不是用户持仓，混进来会把集中度分母算大（#3434）。估值分位读 ``market_multi_items`` 里
 ``source=wind_valuation`` 的最新一条宽基记录；取不到就返回 None，由规则层显式
 声明缺口，不补 0、不近似、不拿其它口径替代。
 """
@@ -26,7 +27,7 @@ from app.services.analytics.rebalance_reference_v2 import (
     build_history_fact,
     build_industry_fact,
 )
-from app.services.position_scope import exclude_cleared
+from app.services.position_scope import active_holdings
 from app.services.position_valuation import market_value_cents
 from app.services.thermometer.wind_valuation import BROAD_INDEX_TARGETS, WIND_VALUATION_SOURCE
 
@@ -66,7 +67,9 @@ def build_rebalance_reference(params: dict) -> dict:
         family_id = 1
     benchmark = params.get('benchmark') or DEFAULT_BENCHMARK
     with database.get_session() as db:
-        positions = exclude_cleared(db.query(Position).filter(Position.family_id == family_id)).all()
+        # active_holdings（非 exclude_cleared）：shadow 是 E 账户对账镜像行，
+        # 既不是用户持仓、也不该进集中度分母（#3434，与持仓列表同口径）。
+        positions = active_holdings(db.query(Position).filter(Position.family_id == family_id)).all()
         rows = [
             {
                 'symbol': p.symbol,

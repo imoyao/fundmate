@@ -39,7 +39,7 @@ from app.services.bias.constants import BENCHMARK_INDICES
 from app.services.nav_service import NavService
 from app.services.performance.calculators import calculate_portfolio_xirr
 from app.services.pnl_calendar import compute_range_attribution
-from app.services.position_scope import exclude_cleared
+from app.services.position_scope import active_holdings
 from app.services.summary_service import get_summary_data
 from app.services.thermometer.service import TemperatureService
 from app.services.watchlist_service import build_home_summary
@@ -147,10 +147,10 @@ def _tool_list_position_pnl(params: dict) -> dict:
 
     行构造与检索（``symbol`` / ``limit`` / ``order``，#3430）在 ``position_pnl``，
     与持仓页同源的**口径说明也写在那儿**——这里只留「取哪些持仓」这一层：
-    清仓行排除、可见账户收窄。
+    ``active_holdings``（只 active，消费方清单见 ``position_scope``）+ 可见账户收窄。
     """
     with database.get_session() as db:
-        query = exclude_cleared(db.query(Position).filter(Position.family_id == _server_family_id(params)))
+        query = active_holdings(db.query(Position).filter(Position.family_id == _server_family_id(params)))
         positions = restrict_visible(query, Position.ledger_id, _server_visible_ids(params)).all()
     return position_pnl.narrow(position_pnl.build_items(positions), params)
 

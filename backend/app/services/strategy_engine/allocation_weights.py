@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 from app.core.constants import EXCHANGE_RATES
 from app.domains.positions.models import Position
 from app.services.nav_service import NavService
-from app.services.position_scope import exclude_cleared
+from app.services.position_scope import active_holdings
 from app.services.position_valuation import market_value_cents
 from app.services.scope import filter_positions_by_scope
 
@@ -43,7 +43,7 @@ def position_weights(
     取该组合的持仓（显式指派优先、其次账户默认组合），与组合详情页**同一口径**。
     组合不存在 / 非本家庭 → 由该函数抛 ``ValueError``，调用方转 404。
     """
-    positions = exclude_cleared(db.query(Position).filter(Position.family_id == family_id)).all()
+    positions = active_holdings(db.query(Position).filter(Position.family_id == family_id)).all()
     if portfolio_id is not None:
         positions = filter_positions_by_scope(db, family_id, positions, portfolio_id=portfolio_id)
     if not positions:

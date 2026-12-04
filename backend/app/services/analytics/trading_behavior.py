@@ -43,7 +43,7 @@ from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.transactions.models import Transaction
 from app.services.analytics.behavior import compute_behavior_stats
-from app.services.position_scope import exclude_cleared
+from app.services.position_scope import active_holdings
 from app.services.position_valuation import market_value_cents
 from app.services.symbol_scope import build_transaction_symbol_conditions
 
@@ -82,7 +82,7 @@ def _position_market_value_cents(
     db: Session, family_id: int, symbol: Optional[str], visible_ids: Optional[Set[int]] = None
 ) -> int:
     """当前持仓市值（分）：排除已清仓与类现金资产，与行为画像/XIRR 同一套过滤。"""
-    query = exclude_cleared(db.query(Position)).filter(Position.family_id == family_id)
+    query = active_holdings(db.query(Position)).filter(Position.family_id == family_id)
     if symbol:
         query = query.filter(Position.symbol == symbol)
     total = 0
