@@ -607,13 +607,21 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/importer/candidates.py": {'lines': 96, 'max_func': 52, 'max_cc': 21},
     "backend/app/services/importer/linking.py": {'lines': 226, 'max_func': 50, 'max_cc': 16},
     "backend/app/services/importer/mappings.py": {'lines': 306, 'max_func': 3, 'max_cc': 1},
+    # 2026-12-04 新增（010710 重复导入）：跨来源近似判重 + 落库前复核，从
+    # orchestrator_parse / orchestrator_commit 各抽走一段去重逻辑（两个冻结文件
+    # 因此收紧：parse 561→549 / 101→89 / 34→27，commit 563→562 / 217→213）。
+    # 新增文件按 NEW_FILE_LIMITS 登记，max_cc 19 已贴近上限，后续再加分支需另拆。
+    "backend/app/services/importer/near_duplicate.py": {'lines': 268, 'max_func': 46, 'max_cc': 19},
     "backend/app/services/importer/orchestrator.py": {'lines': 35, 'max_func': 4, 'max_cc': 1},
     # 2026-12-04 按 --report 实测回写（559→563，真实代码增长、非放宽阈值）：AI 识别在预览
     # 表里补选代码后必须按新 symbol 重算 import_hash（旧 hash 是按空 symbol 算的），
     # 且补选前的「疑似重复」标记不得再据以丢行 —— 两条判据都落在 commit_from_preview 里。
-    "backend/app/services/importer/orchestrator_commit.py": {'lines': 563, 'max_func': 217, 'max_cc': 28},
+    # 同日再次收紧 563→562 / 217→213：去重段下沉 near_duplicate 后长注释一并压缩。
+    "backend/app/services/importer/orchestrator_commit.py": {'lines': 562, 'max_func': 213, 'max_cc': 28},
     "backend/app/services/importer/orchestrator_holdings.py": {'lines': 1201, 'max_func': 120, 'max_cc': 27},
-    "backend/app/services/importer/orchestrator_parse.py": {'lines': 561, 'max_func': 101, 'max_cc': 34},
+    # 2026-12-04 收紧（非放宽）：精确指纹去重段整体下沉 near_duplicate.mark_duplicates，
+    # 原地只留一行调用 ⇒ 561→549 / 101→89 / 34→27。
+    "backend/app/services/importer/orchestrator_parse.py": {'lines': 549, 'max_func': 89, 'max_cc': 27},
     "backend/app/services/importer/parsers/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/importer/parsers/alipay_fund.py": {'lines': 224, 'max_func': 85, 'max_cc': 28},
     "backend/app/services/importer/parsers/alipay_pdf.py": {'lines': 239, 'max_func': 70, 'max_cc': 28},
@@ -767,7 +775,11 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/reattach_recompute.py": {'lines': 250, 'max_func': 54, 'max_cc': 14},
     "backend/app/services/position_sell_command.py": {'lines': 362, 'max_func': 96, 'max_cc': 17},
     "backend/app/services/position_bond_command.py": {'lines': 269, 'max_func': 69, 'max_cc': 16},
-    "backend/app/services/position_recompute.py": {'lines': 200, 'max_func': 44, 'max_cc': 9},
+    # 2026-12-04 按 --report 实测回写（200→204 / 44→46，真实代码增长、非放宽阈值）：
+    # `_settle_non_positive` 补清仓日参数——份额归零时取「最后一笔流水确认日」，
+    # 不再退墙钟。否则补录历史后重算会把已清仓的标的改成「今天清仓」（007450 实测：
+    # 原 2025-07-23 被覆盖成 2026-12-04），持有天数与清仓日全错。max_cc 仍为 9。
+    "backend/app/services/position_recompute.py": {'lines': 204, 'max_func': 46, 'max_cc': 9},
     # 三期 D：build_position_list 透传 portfolio_id，639→650（+11：11 个入参只能一参一行）
     "backend/app/services/position_service.py": {'lines': 650, 'max_func': 61, 'max_cc': 13},
     "backend/app/services/position_snapshot_command.py": {'lines': 322, 'max_func': 63, 'max_cc': 14},

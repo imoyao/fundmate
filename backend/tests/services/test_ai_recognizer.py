@@ -115,6 +115,37 @@ class TestTxnExtractValidate:
         assert items[0]['type'] == 'fund'
         assert items[0]['venue'] == 'OTC'
 
+    def test_self_check_flags_amount_nav_mismatch(self, db, monkeypatch):
+        """金额与 份额×净值 差 >1% → 只告警不丢行（净值/份额多半有一列读错了）。"""
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"010710","name":"安信医药健康主题股票C","business_type":"买入",'
+            '"trade_date":"2025-09-24","confirm_date":"2025-09-24",'
+            '"amount":1000.01,"shares":500,"nav":1.5218}]',
+        )
+        assert len(items) == 1
+        assert any('不符' in w for w in items[0]['warnings'])
+
+    def test_self_check_flags_reversed_dates(self, db, monkeypatch):
+        """确认日早于申请日 → 两列大概率被读反了。"""
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"010710","name":"安信医药健康主题股票C","business_type":"买入",'
+            '"trade_date":"2025-09-25","confirm_date":"2025-09-24",'
+            '"amount":1000.01,"shares":657.12,"nav":1.5218}]',
+        )
+        assert any('识别反了' in w for w in items[0]['warnings'])
+
+    def test_self_check_silent_on_consistent_row(self, db, monkeypatch):
+        """自洽行不得被无端加告警（告警必须稀缺，否则等于没有）。"""
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"010710","name":"安信医药健康主题股票C","business_type":"买入",'
+            '"trade_date":"2025-09-23","confirm_date":"2025-09-24",'
+            '"amount":1000.01,"shares":657.12,"nav":1.5218}]',
+        )
+        assert items[0]['warnings'] == []
+
     def test_sell_parsing_redraw_synonyms(self, db, monkeypatch):
         items = self._recognize(
             monkeypatch,

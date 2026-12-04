@@ -6,8 +6,10 @@
 """
 
 import re
+from datetime import date
 from typing import List, Optional
 
+from app.core.time_utils import today_shanghai
 from app.services.ai_recognizer.base import extract_json_array, is_valid_code
 from app.services.ai_recognizer.schemas import TransactionCandidateDict
 
@@ -140,6 +142,44 @@ def extract(raw: str) -> List[TransactionCandidateDict]:
     return items
 
 
+def _parse_iso_date(value) -> Optional[date]:
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(str(value))
+    except ValueError:
+        return None
+
+
+def _self_check(item) -> List[str]:
+    """识别结果自洽校验（只告警、不丢行）：金额/份额/净值三件套互验 + 日期两列先后。
+
+    2026-12-04 010710 的根因之一就是这里没有校验：LLM 把「确认日 + 确认净值」
+    和「申请日 + 申请日净值」两个口径混着给，预览里看不出任何异常。
+    三条判据都能在落库前把可疑行标出来（人工核对成本远低于事后清库）。
+    """
+    out: List[str] = []
+    amount, shares, nav = item.get('amount'), item.get('shares'), item.get('nav')
+    if amount and shares and nav:
+        product = float(shares) * float(nav)
+        base = max(float(amount), product, 1.0)
+        drift = abs(float(amount) - product) / base
+        if drift > 0.01:
+            out.append(f'金额 {float(amount):,.2f} 与 份额×净值 {product:,.2f} 不符（差 {drift:.1%}），请核对')
+
+    trade = _parse_iso_date(item.get('trade_date'))
+    confirm = _parse_iso_date(item.get('confirm_date'))
+    for label, value in (('申请日', trade), ('确认日', confirm)):
+        if value and value > today_shanghai():
+            out.append(f'{label} {value.isoformat()} 晚于今天，请核对')
+    if trade and confirm:
+        if confirm < trade:
+            out.append('确认日早于申请日，两列可能识别反了，请核对')
+        elif (confirm - trade).days > 10:
+            out.append(f'申请日与确认日相差 {(confirm - trade).days} 天，请核对')
+    return out
+
+
 def validate(items: List[TransactionCandidateDict]) -> List[TransactionCandidateDict]:
     """清洗校验：代码 6 位或名称非空 + 类型合法 + 金额/份额至少其一。
 
@@ -174,7 +214,7 @@ def validate(items: List[TransactionCandidateDict]) -> List[TransactionCandidate
                 'shares': shares,
                 'nav': it.get('nav'),
                 'fee': float(it.get('fee') or 0),
-                'warnings': it.get('warnings') or [],
+                'warnings': (it.get('warnings') or []) + _self_check(it),
             }
         )
     return cleaned

@@ -23,6 +23,7 @@ from app.domains.transactions.models import Transaction
 from app.services import async_backfill
 from app.services.import_records import StandardTransactionRecord, compute_record_hash
 from app.services.importer.mappings import BusinessType
+from app.services.importer.near_duplicate import drop_confirmed_duplicates
 from app.services.importer.operation_dispatch import UNSUPPORTED, dispatch_standard_operation
 from app.services.importer.replay_order import sort_records_for_replay
 from app.services.position_service import PositionService
@@ -38,8 +39,7 @@ KEEP_HASH_SUFFIX = ':keep'
 def _opt_decimal(value) -> Optional[Decimal]:
     """可空十进制（#2137 费用拆分回传）：None / 空值 → None（未拆分），否则 Decimal。
 
-    预览行由前端原样回传，字段可能是 None、缺键、'' 或数字；统一在这里收敛，
-    避免在记录构造处散落四份 try/except。
+    预览行由前端原样回传，可能是 None、缺键、'' 或数字；统一在此收敛，避免四处 try/except。
     """
     if value is None or value == '':
         return None
@@ -85,12 +85,11 @@ class CommitMixin:
     """交易落库：commit_from_preview → commit → trigger_metadata_update。"""
 
     def commit_from_preview(self, raw_rows: list) -> dict:
-        """
-        接收前端提交的原始行，过滤并转换为记录，然后提交。
-        返回与原有 commit 一致的统计字典；#1010 起额外携带 cash_transfers_created
-        （银证转账在关联现金账户侧生成的反向记录数，独立计数，不混入 imported/skipped 口径）；
-        #1882 起携带 kept_duplicates / kept_duplicates_blocked（勾选保留行的入库 /
-        去重拦截计数，回执据此如实展示，杜绝「前端放后端拦」的静默丢弃）。
+        """接收前端提交的原始行，过滤并转换为记录，然后提交。
+
+        返回与原有 commit 一致的统计字典；#1010 起额外携带 cash_transfers_created，
+        #1882 起携带 kept_duplicates / kept_duplicates_blocked，本轮起携带 dup_blocked
+        （落库前疑似重复复核拦截数）——独立计数、如实回执，杜绝「前端放后端拦」的静默丢弃。
         """
         cash_transfers_created = 0
 
@@ -108,6 +107,9 @@ class CommitMixin:
             else:
                 invest_rows.append(r)
         filter_skipped = len(raw_rows) - len(invest_rows) - len(transfer_rows)
+        # 落库前复核（不信任前端 is_duplicate）：跨来源近似重复在此拦第二道
+        dup_blocked = drop_confirmed_duplicates(self.db, self.family_id, invest_rows)
+        filter_skipped += dup_blocked
 
         # ---- 银证转账闭环（#1010）：已关联现金账户时生成反向现金侧记录 ----
         for row in transfer_rows:
@@ -129,6 +131,7 @@ class CommitMixin:
                 # #1882：无投资行批次同样回执这两个键，前端契约恒定
                 'kept_duplicates': 0,
                 'kept_duplicates_blocked': 0,
+                'dup_blocked': dup_blocked,
             }
 
         # 转换为 StandardTransactionRecord
@@ -176,6 +179,7 @@ class CommitMixin:
         result = self.commit(records)
         result['skipped'] += filter_skipped
         result['cash_transfers_created'] = cash_transfers_created
+        result['dup_blocked'] = dup_blocked
         # 静默回写一次持仓现价（#2232 项 3）：见 :func:`refresh_prices_best_effort` 的 why
         # —— 不回写的话，白天导入的用户当天看到的是**盈亏恒为 0**（现价仍等于成本价）
         refreshed = refresh_prices_best_effort(self.db)
@@ -351,12 +355,10 @@ class CommitMixin:
                             data['account_name'] = data.get('account_name', '')
                             data['ledger_id'] = None
                         else:
-                            # #1067 现金归属口径（2026-08-29 修正，见 issue #1137）：
-                            # 卖出/赎回/分红/货基等回款一律「留在投资账本本身」，不再改写 ledger_id 到
-                            # 绑定的现金账户。银证转账是用户**显式**操作，系统自动搬账等价于凭空生成
-                            # 一笔银证转账，会扭曲真实资金流。
-                            # 仅 #1010 的显式转账行（is_cash_transfer）才在银行侧生成反向流水。
-                            # 跨账本重导场景由 #1065 的 (ledger_id, import_hash) 复合约束自然去重。
+                            # #1067 现金归属：卖出/赎回/分红/货基回款一律留在投资账本本身，
+                            # 不改写 ledger_id 到绑定的现金账户（系统自动搬账 = 凭空生成一笔银证转账）。
+                            # 仅 #1010 的显式转账行（is_cash_transfer）才在银行侧生成反向流水；
+                            # 跨账本重导由 #1065 的 (ledger_id, import_hash) 复合约束自然去重。
                             data['account_name'] = target_ledger.name
                         # net_amount 转换为分
                         amount_cents = Money.yuan_to_cents(abs(data['net_amount']))
@@ -438,10 +440,8 @@ class CommitMixin:
                         continue
 
                     # 特殊操作：债券兑付（#2832：关联持仓扣份额，不再是孤儿）
-                    # 金额口径见 PositionService.process_bond_redeem：取交割单「发生金额」
-                    # （到账净额，含应计利息），不是「成交均价 × 数量」。
-                    # 兑付量 > 持仓量时该方法抛 ValueError → 本行进 commit_errors，
-                    # 其余行照常入库（单条记录包在 SAVEPOINT 内）。
+                    # 金额取交割单「发生金额」（到账净额，含应计利息），不是「成交均价 × 数量」；
+                    # 兑付量 > 持仓量时该方法抛 ValueError → 本行进 commit_errors，其余行照常入库。
                     if bt == BusinessType.BOND_REDEEM.code:
                         outcome = PositionService.process_orphan_bond_redeem(self.db, data)
                         # 用 is_orphan 而不是 `position is None`：兑付清仓也返回 None，
@@ -511,9 +511,8 @@ class CommitMixin:
 
         if not records:
             return
-        # 只对「本批出现了**现金分红**流入」的标的复核。判据用导入侧自己的业务类型，
-        # 不从落库后的 `txn_type` 反推——那条路要再查一次库，且在再投双流水上容易判错。
-        # 再投（`DIVIDEND_REINVEST`）刻意不收：它的分笔与申购配对，不产生现金、
+        # 只对「本批出现了现金分红流入」的标的复核（判据用导入侧业务类型，不从落库后的
+        # txn_type 反推）；再投（DIVIDEND_REINVEST）刻意不收：分笔与申购配对、不产生现金，
         # 也就没有「该扣的现金税」，放过它只会把用户推去补一笔不存在的支出。
         dividend_codes = {
             (r.symbol or '').strip()
