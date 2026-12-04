@@ -1196,3 +1196,36 @@ def test_hash_stale_keeps_parser_source_prefix(db):
             account_name='',
         ),
     )
+
+
+def test_commit_row_without_direction_is_skipped_not_buy(db):
+    """缺 op_type 的预览行不得默认成买入（022365 事故：转换转出被记成加仓）。
+
+    旧实现 ``row.get('op_type', 'buy')`` 会把「方向没识别出来」静默当成买入，
+    份额与成本双双污染且不报错。现在留空 → dispatch 判 UNSUPPORTED → 计入 skipped。
+    """
+    orch = ImportOrchestrator(db, family_id=1)
+    ledger = Ledger(name='支付宝', ledger_type='fund', family_id=1)
+    db.add(ledger)
+    db.commit()
+    row = {
+        'symbol': '022365',
+        'name': '永赢科技智选混合C',
+        'type': 'fund',
+        # 刻意不给 op_type：模拟方向识别失败的行
+        'amount': 1083.71,
+        'quantity': 295,
+        'price': 3.6736,
+        'fee': 0.0,
+        'trade_date': '2025-12-10',
+        'account_name': '支付宝',
+        'ledger_id': ledger.id,
+        'contract_id': 'TXN-NO-DIRECTION',
+        'source': 'broker_alipay_pdf',
+        'import_hash': 'h-no-direction',
+    }
+
+    result = orch.commit_from_preview([row])
+
+    assert result['imported'] == 0
+    assert db.query(Transaction).filter_by(import_hash='h-no-direction').first() is None

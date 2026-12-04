@@ -17,15 +17,20 @@ SYSTEM_PROMPT = (
     '你是一个基金/股票交易记录识别助手。请从用户提供的持仓或交易截图/文本中，'
     '只提取交易明细行；不要提取收益汇总、区间走势、持有天数等非交易行。'
     '只输出 JSON 数组，数组元素为对象：'
-    '{"code": "6位数字代码", "name": "名称", "business_type": "买入|卖出|申购|赎回|现金分红|红利再投资", '
+    '{"code": "6位数字代码", "name": "名称", '
+    '"business_type": "买入|卖出|申购|赎回|转换转出|转换转入|现金分红|红利再投资", '
     '"trade_date": "申请日 YYYY-MM-DD", "confirm_date": "确认日 YYYY-MM-DD（可空）", '
     '"amount": 金额（元，数字）, "shares": 份额/股数（数字）, "nav": 净值/单价（元，数字）, "fee": 手续费（元，数字）}。'
     '图片没有显示代码时 code 必须留空，不要编造；name 必须原样抄录。'
     '识别不出的字段用 null 或空字符串。若无有效交易记录，输出 []。'
+    '「转换」类业务必须输出「转换转出」或「转换转入」，**不得**改写成买入/卖出；'
+    '若截图只写「转换」看不出方向，business_type 原样输出「转换」。'
     '不要输出任何其他文字或解释。'
 )
 
 # 中文交易词 → importer 内部编码（与 mappings.BusinessType 对齐）
+# 转换两腿在存储层没有独立类型，只能落成 sell / buy 两笔；**方向必须由文本给出**，
+# 判不出来就留空（`continue` 丢行交用户手填），绝不做 `.get(action, 'buy')` 式兜底。
 _OP_SYNONYMS = {
     '买入': 'buy',
     '买': 'buy',
@@ -38,6 +43,10 @@ _OP_SYNONYMS = {
     '赎回': 'sell',
     '赎回(卖出)': 'sell',
     '赎回（卖出）': 'sell',
+    '转换转入': 'buy',
+    '转换转出': 'sell',
+    '基金转换转入': 'buy',
+    '基金转换转出': 'sell',
     '现金分红': 'dividend_cash',
     '红利再投资': 'dividend_reinvest',
 }
@@ -96,7 +105,11 @@ def regex_extract(text: str) -> List[TransactionCandidateDict]:
         if not is_valid_code(code):
             continue
         action = m.group('action')
-        op_code = _OP_SYNONYMS.get(action, 'buy')
+        # 正则只认「买入|卖出|申购|赎回|认购」，理论上必在表内；仍不设 buy 兜底，
+        # 将来扩正则忘了同步词表时宁可丢行，也不要把方向猜反（022365 事故复盘点）。
+        op_code = _OP_SYNONYMS.get(action, '')
+        if not op_code:
+            continue
         items.append(
             {
                 'code': code,

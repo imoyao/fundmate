@@ -544,7 +544,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # `record()` 因此少 11 行、max_func / max_cc 未变 ⇒ 基线只降不升。
     "backend/app/services/cold_set_guard.py": {'lines': 224, 'max_func': 52, 'max_cc': 8},
     "backend/app/services/cold_set_write_scope.py": {'lines': 140, 'max_func': 42, 'max_cc': 8},
-    "backend/app/services/conversion_service.py": {'lines': 795, 'max_func': 283, 'max_cc': 32},
+    "backend/app/services/conversion_service.py": {'lines': 795, 'max_func': 282, 'max_cc': 32},
     "backend/app/services/convertible_bond_ytm.py": {'lines': 219, 'max_func': 50, 'max_cc': 15},
     "backend/app/services/cross_domain.py": {'lines': 221, 'max_func': 54, 'max_cc': 15},
     # 2026-12-01 策略状态跃迁预警：1160→1188（`_JOB_TEMPLATES` / `REST_DAY_JOB_NAMES` 各加
@@ -624,7 +624,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/importer/orchestrator_parse.py": {'lines': 549, 'max_func': 89, 'max_cc': 27},
     "backend/app/services/importer/parsers/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/importer/parsers/alipay_fund.py": {'lines': 224, 'max_func': 85, 'max_cc': 28},
-    "backend/app/services/importer/parsers/alipay_pdf.py": {'lines': 239, 'max_func': 70, 'max_cc': 28},
+    "backend/app/services/importer/parsers/alipay_pdf.py": {'lines': 238, 'max_func': 70, 'max_cc': 28},
     "backend/app/services/importer/parsers/e_account_holding.py": {'lines': 213, 'max_func': 50, 'max_cc': 18},
     "backend/app/services/importer/parsers/standard.py": {'lines': 317, 'max_func': 66, 'max_cc': 20},
     "backend/app/services/importer/parsers/ths_stock.py": {'lines': 511, 'max_func': 108, 'max_cc': 19},

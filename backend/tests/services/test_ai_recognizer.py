@@ -154,6 +154,33 @@ class TestTxnExtractValidate:
         assert items[0]['business_type'] == 'sell'
         assert items[0]['trade_date'] == '2026-08-05'  # 斜杠日期规范化
 
+    def test_conversion_out_parsed_as_sell(self, db, monkeypatch):
+        """「转换转出」必须落成 sell；曾因词表没有转换词、模型只好猜成买入（022365 事故）。"""
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"022365","name":"永赢科技智选混合C","business_type":"转换转出",'
+            '"trade_date":"2025-12-09","amount":1083.71,"shares":295}]',
+        )
+        assert len(items) == 1
+        assert items[0]['business_type'] == 'sell'
+
+    def test_conversion_in_parsed_as_buy(self, db, monkeypatch):
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"010710","name":"安信医药健康主题股票C","business_type":"转换转入",'
+            '"trade_date":"2025-12-09","amount":1051.31,"shares":754.98}]',
+        )
+        assert items[0]['business_type'] == 'buy'
+
+    def test_bare_conversion_without_direction_dropped(self, db, monkeypatch):
+        """只写「转换」看不出方向 → 丢行交用户手填，绝不猜成买入。"""
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"022365","name":"永赢科技智选混合C","business_type":"转换",'
+            '"trade_date":"2025-12-09","amount":1083.71,"shares":295}]',
+        )
+        assert items == []
+
     def test_garbage_date_cleared(self, db, monkeypatch):
         items = self._recognize(
             monkeypatch,

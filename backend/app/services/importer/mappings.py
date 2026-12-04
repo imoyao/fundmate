@@ -195,9 +195,9 @@ ALIPAY_PDF_OP_MAP = {
     '用户买入': BusinessType.BUY.code,
     '用户卖出': BusinessType.SELL.code,
     '营销买入': BusinessType.BUY.code,
-    '用户跨TA转换': BusinessType.BUY.code,  # 暂归入申购
     '机构分红': BusinessType.DIVIDEND_CASH.code,
 }
+# `用户跨TA转换` **故意不在此表**：文本无方向词，判定在 `importer/alipay_type_guard.py`（判不出交人工）。
 
 # ── 支付宝平台映射 ──
 # 根据“商品名称”列的关键字匹配交易类型
