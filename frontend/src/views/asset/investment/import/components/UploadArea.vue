@@ -53,9 +53,9 @@ const {
       </template>
     </el-upload>
 
-    <!-- 选账户的 @change 会把向导从第 0 步推到这里，而 AI 入口原本只在第 0 步卡片上：
-         用户选中账户的瞬间恰好把刚解锁的入口带离视口，只能用「更换账户」退回去。
-         故在上传区就地给出同等入口；openAiImport 自带账户校验，与第 0 步卡片同源。 -->
+    <!-- 第 0 步现在显式给出五种数据来源，选账户不再自动跳步；这里仍保留 AI 入口，
+         让已站在上传步的用户不必退回数据来源页。openAiImport 自带账户校验，
+         与第 0 步卡片同源。 -->
     <p class="ai-entry">
       <span>没有文件？</span>
       <button type="button" class="ai-entry-btn" @click="openAiImport">

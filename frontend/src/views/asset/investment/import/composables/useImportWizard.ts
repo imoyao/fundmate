@@ -822,7 +822,10 @@ export function useImportWizard() {
     if (!ledger) return;
     const templateKey = getTemplateKeyForLedger(ledger);
     selectedMode.value = templateKey || "standard_fund";
-    currentStep.value = 1;
+    // 选账户只负责解锁数据来源，不替用户决定去哪一步。
+    // 旧实现在这里直接 currentStep = 1，等于把刚解锁的手动/负债/持仓快照卡片
+    // 连同「上传文件」入口一起带离视口（#3438 的同型缺陷）。
+    // 现在由第 0 步各卡片显式导航，选完账户仍停留在数据来源页。
   }
 
   function handleDownloadTemplate() {
@@ -1927,6 +1930,14 @@ export function useImportWizard() {
     router.push("/transactions");
   }
 
+  function goToUploadStep() {
+    if (!selectedLedgerId.value) {
+      ElMessage.warning("请先在第一步选择导入账户");
+      return;
+    }
+    currentStep.value = 1;
+  }
+
   function goToManualEntry() {
     // 路由经 formatTwoStageRoutes 拍平后注册为 /investment/manual，用 name 跳转最稳妥
     router.push({ name: "InvestmentManual" });
@@ -2583,6 +2594,7 @@ export function useImportWizard() {
     getCategoryTagType,
     isCategoryActive,
     goToTransactions,
+    goToUploadStep,
     goToManualEntry,
     goToLiabilityForm,
     goToImportGuide,

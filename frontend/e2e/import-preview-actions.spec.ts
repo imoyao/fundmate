@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { injectSupabaseSession } from "./support/session";
+import { chooseUploadSource } from "./support/importFlow";
 
 /**
  * 预览页两处「透明底主色按钮」与转账行批量入口（#2838）。
@@ -180,6 +181,7 @@ async function openUploadStep(page: Page) {
     })
     .first()
     .click();
+  await chooseUploadSource(page);
   await expect(page.locator(".upload-guide")).toBeVisible({ timeout: 30_000 });
 }
 
@@ -194,6 +196,7 @@ async function openPreview(page: Page) {
     })
     .first()
     .click();
+  await chooseUploadSource(page);
   await page.locator(".golden-upload input[type=file]").setInputFiles({
     name: "ths.csv",
     mimeType: "text/csv",

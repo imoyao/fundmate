@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { injectSupabaseSession } from "./support/session";
+import { chooseUploadSource } from "./support/importFlow";
 
 /**
  * 配对组在预览页的呈现（#2836）。
@@ -189,6 +190,7 @@ async function openPreview(page: Page) {
     })
     .first()
     .click();
+  await chooseUploadSource(page);
   await page.locator(".golden-upload input[type=file]").setInputFiles({
     name: "ths.csv",
     mimeType: "text/csv",
