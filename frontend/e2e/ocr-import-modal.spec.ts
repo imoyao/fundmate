@@ -37,6 +37,8 @@ const PARSE_ITEMS = [
 interface StubHandle {
   /** POST /api/watchlist/items/ 的请求体（JSON 字符串），按发生顺序 */
   createdBodies: string[];
+  /** POST /api/ocr/parse/ 的请求体，按发生顺序（证明重新识别真用了新输入） */
+  parseBodies: string[];
 }
 
 /**
@@ -48,6 +50,7 @@ async function stubApi(
   opts: { remaining: number; existingSymbols?: string[] }
 ): Promise<StubHandle> {
   const createdBodies: string[] = [];
+  const parseBodies: string[] = [];
 
   await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
     const req = route.request();
@@ -75,6 +78,7 @@ async function stubApi(
       });
     }
     if (path === "/api/ocr/parse/" && method === "POST") {
+      parseBodies.push(req.postData() ?? "");
       return route.fulfill({
         json: {
           data: {
@@ -116,7 +120,7 @@ async function stubApi(
     return route.fulfill({ json: { data: [], total: 0, message: "" } });
   });
 
-  return { createdBodies };
+  return { createdBodies, parseBodies };
 }
 
 /** 打开弹窗（自选页头部的「AI 导入」圆形按钮） */
@@ -225,5 +229,47 @@ test.describe("AI 批量导入弹窗", () => {
     await expect(
       dialog.getByRole("button", { name: "开始识别" })
     ).toBeDisabled();
+  });
+
+  test("识别后显式「重新识别」清结果、保留输入、可改完再识别", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    test.setTimeout(240_000);
+    await injectSupabaseSession(context, baseURL!);
+    const stub = await stubApi(page, { remaining: 4 });
+
+    const dialog = await openDialog(page);
+    await dialog.getByRole("tab", { name: "粘贴文本" }).click();
+    const textarea = dialog.getByPlaceholder("在此粘贴基金/股票代码，一行一个");
+    await textarea.fill("110011 易方达中小盘\n159915 创业板ETF");
+    await dialog.getByRole("button", { name: "开始识别" }).click();
+    await expect(dialog.getByText("识别到 2 条，可勾选导入")).toBeVisible({
+      timeout: 30_000
+    });
+
+    // 识别成功后底栏仍要有显式重识别入口；基线只有「导入选中」，结果被藏在这条路后面
+    const retry = dialog.getByRole("button", { name: "重新识别" });
+    await expect(retry).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: "导入选中（2）" })
+    ).toBeVisible();
+
+    await retry.click();
+    // 清结果、回到可识别态，但输入保留——用户改完图/文本可直接再识别
+    await expect(dialog.getByText("识别到 2 条，可勾选导入")).toHaveCount(0);
+    await expect(textarea).toHaveValue("110011 易方达中小盘\n159915 创业板ETF");
+    const start = dialog.getByRole("button", { name: "开始识别" });
+    await expect(start).toBeVisible();
+    await expect(start).toBeEnabled();
+
+    await textarea.fill("110011 易方达中小盘");
+    await start.click();
+    await expect(dialog.getByText("识别到 2 条，可勾选导入")).toBeVisible({
+      timeout: 30_000
+    });
+    await expect.poll(() => stub.parseBodies.length).toBe(2);
+    expect(stub.parseBodies[1]).toContain("110011 易方达中小盘");
   });
 });
