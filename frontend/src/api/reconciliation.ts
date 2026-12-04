@@ -430,8 +430,12 @@ export interface ShareIntegrityItem {
   diff: number;
   /** 名下流水净额（份） */
   flow_net: number;
-  /** oversold = 净额为负（多半缺买入腿，重算会直接清仓） */
-  flow_state: "oversold" | "netted_out";
+  /**
+   * oversold = 净额为负（多半缺买入腿，重算会直接清仓）；
+   * netted_out = 净额归零但账上还有份额；
+   * oversold_cleared = 账上已清仓、流水仍欠份额（份额被重算钳成 0 后原判据看不见）
+   */
+  flow_state: "oversold" | "netted_out" | "oversold_cleared";
   /** 对账补录流水；非空时 remedy 一定被改成先核对 */
   adjustment_txns: ShareIntegrityAdjustmentTxn[];
   remedy: ShareIntegrityRemedy;

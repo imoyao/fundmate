@@ -22,10 +22,14 @@
   ``position_id`` 取流水，检测与修复动作必须看同一批数据，否则会「检出但重算后仍不平」；
 - 复用 ``reconciliation_theory.flow_disproves_position``（#3125 定的「流水反证份额」
   唯一判据）：无锚点 + 账上仍有正份额 + 名下流水净额 ≤ 0；
-- 外层再加两条边界：``ownership_status == 'active'``（清仓行没有份额可修）、
+- 外层再加两条边界：``ownership_status == 'active'``（账上还有份额才谈得上被反证）、
   **至少一条份额级流水**（货币基金按金额记账、``quantity`` 恒 0，净额天然为 0，
   不是「卖完了」；完全无流水的是空壳行，重算会删行。两者都不属本形态，
   与 #3127 存量脚本的两条排除同源）。
+- 清仓行有**独立分支**（#3441 补盲区）：账上已被钳到 0、流水净额 < -0.01 份。原来的
+  ``active`` + ``quantity > 0`` 两条边界把这类整批排除了，而它们恰恰是超卖最严重的
+  一批——净额为负时 ``_settle_non_positive`` 会主动清仓，等于**证据被修复动作自己盖掉**。
+  容差见 ``CLEARED_OVERSOLD_TOL_UNITS``。
 
 有锚点的持仓不适用：锚点前流水本就不计入份额，全量净额 ≤ 0 是正常现象
 （``flow_disproves_position`` 内部已判 ``has_anchor``）。
@@ -55,7 +59,11 @@ from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.models.sync_log import insert_audit_row
-from app.services.reconciliation_theory import flow_disproves_position, net_quantity
+from app.services.reconciliation_theory import (
+    flow_disproves_position,
+    has_anchor,
+    net_quantity,
+)
 
 SUMMARY_KEY = 'share_integrity'
 SUMMARY_IDS_KEY = 'share_integrity_positions'
@@ -78,6 +86,18 @@ ADJUSTED_HINT = (
     '差额因此恒定。请先到「交易记录」核对这几笔补录是否成立（不成立就删掉，'
     '删除会自动重算份额），再回来按账单确认份额。'
 )
+#: 已清仓持仓的检出形态（#3441 补盲区）：账上份额已被钳到 0，流水净额仍是负的。
+#: 不加「按账单填 0」——已经清仓，没有份额可填。
+CLEARED_OVERSOLD_HINT = (
+    '账上已经清仓，但交易记录里卖出的比买入多 {short:g} 份。'
+    '多半是漏记了买入，也可能最后那笔卖出记多了。'
+    '份额已经按清仓处理；要追平流水，去「交易记录」核对缺的那几笔买入。'
+)
+#: 「已清仓但流水仍欠份额」的容差（最小单位 = 0.0001 份），100 即 0.01 份。
+#: 存在的理由：清仓动作本身把净额钳到 0，而每笔买入份额都四舍五入到 0.0001 份，
+#: 正常尾差会累积到千分之一份量级（真库 010710 清仓后 -2.587 份、007450 仅
+#: -0.0004 份）。阈值把「尾差」和「真超卖」分开，否则每只清仓基金都会命中。
+CLEARED_OVERSOLD_TOL_UNITS = 100
 
 # 巡检落库用（`local_checks` 的每日通道；status 与 `due_checks` 的判据同源）
 JOB_NAME = 'share_integrity_guard'
@@ -110,7 +130,21 @@ def scan_disproved_shares(db: Session, family_id: int) -> list[dict]:
     返回单位：份额 / 份（库内最小单位在边界换算，内部计算一律整数）。
     ``quantity_if_recomputed`` 取自 ``compute_anchored_state``（份额派生唯一入口），
     只是**告知**重算结果，不代替用户决定是否重算。
+
+    两段扫描，缺一不可：``_scan_active`` 管「账上还有份额」，``_scan_cleared_oversold``
+    管「账上已被钳到 0、流水仍欠份额」。后者在 #3441 之前是盲区——重算一旦把负净额
+    钳 0 并标清仓，原判据（要求 ``quantity > 0`` 且 ``active``）就再也看不见它，
+    **超卖越严重反而越安静**（真库 010710 漏了 1,078 份也没人报）。
     """
+    flows = _flows_by_position(db, family_id)
+    found = _scan_active(db, family_id, flows)
+    found.extend(_scan_cleared_oversold(db, family_id, flows))
+    _attach_adjustment_evidence(db, family_id, found)
+    return found
+
+
+def _scan_active(db: Session, family_id: int, flows: dict[int, list[dict]]) -> list[dict]:
+    """账上仍挂着正份额、名下流水却已卖光（净额 ≤ 0）。"""
     positions = (
         db.query(Position)
         .filter(
@@ -121,7 +155,6 @@ def scan_disproved_shares(db: Session, family_id: int) -> list[dict]:
         .yield_per(500)
         .all()
     )
-    flows = _flows_by_position(db, family_id)
     found: list[dict] = []
     for pos in positions:
         txns = flows.get(pos.id, [])
@@ -156,8 +189,54 @@ def scan_disproved_shares(db: Session, family_id: int) -> list[dict]:
                 },
             }
         )
-    _attach_adjustment_evidence(db, family_id, found)
     return found
+
+
+def _scan_cleared_oversold(db: Session, family_id: int, flows: dict[int, list[dict]]) -> list[dict]:
+    """账上已清仓、流水净额却仍欠份额（#3441 补盲区）。
+
+    为什么清仓行也要看：``_settle_non_positive`` 在净额为负时**主动**把份额钳到 0
+    并标 ``cleared``——那是为了不让市值算出负数，代价是把「流水少记了买入」这个证据
+    一起盖掉了。若只在 active 里找，就变成「越该报的越报不出来」。
+
+    有锚点的清仓行跳过：锚点口径下快照前的流水本就不该计入份额，全量净额为负是正常的。
+    """
+    rows: list[dict] = []
+    positions = (
+        db.query(Position)
+        .filter(Position.family_id == family_id, Position.ownership_status == 'cleared')
+        .yield_per(500)
+        .all()
+    )
+    for pos in positions:
+        txns = flows.get(pos.id)
+        if not txns or not any(t['quantity'] for t in txns):
+            continue
+        if has_anchor(pos):
+            continue
+        net_units = net_quantity(txns)
+        if net_units >= -CLEARED_OVERSOLD_TOL_UNITS:
+            continue  # 归零 / 尾差：不是「流水还欠份额」
+        short = Money.min_unit_to_shares(-net_units)
+        rows.append(
+            {
+                'position_id': pos.id,
+                'symbol': pos.symbol,
+                'name': pos.name,
+                'ledger_id': pos.ledger_id,
+                'quantity_now': Money.min_unit_to_shares(pos.quantity),
+                'quantity_if_recomputed': Money.min_unit_to_shares(net_units),
+                'diff': round(Money.min_unit_to_shares(net_units - (pos.quantity or 0)), 4),
+                'flow_net': Money.min_unit_to_shares(net_units),
+                'flow_state': 'oversold_cleared',
+                'remedy': {
+                    'action': VERIFY_FLOWS,
+                    'blocked': True,
+                    'hint': CLEARED_OVERSOLD_HINT.format(short=short),
+                },
+            }
+        )
+    return rows
 
 
 def _attach_adjustment_evidence(db: Session, family_id: int, found: list[dict]) -> None:
