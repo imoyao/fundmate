@@ -179,3 +179,16 @@ def test_period_table_forbids_model_date_arithmetic():
     table = time_scope.period_table()
     assert '不要自己计算日期' in table
     assert 'last_3_months' in table and '近 90 天' in table
+
+
+def test_period_table_asks_back_when_span_is_ambiguous():
+    """「最近 / 这段时间」无跨度时必须追问，不得代选口径（owner 裁定 2026-12-04）。
+
+    为什么这不是措辞小事：无跨度的「最近赚了多少」是歧义句，模型若默默挑
+    ``last_3_months``，用户看到的仍是一个精确到分的百分比——他没有任何线索知道
+    那是「近三月」而不是「今年以来」，也就不会去纠正。猜口径的错误比追问更贵。
+    """
+    table = time_scope.period_table()
+    assert 'ask_clarification' in table, '无跨度口径必须要求追问'
+    # 反向：不得留下「没有明确跨度时用 last_3_months」这类兜底句（回退即红）
+    assert '没有明确跨度时用 last_3_months' not in table

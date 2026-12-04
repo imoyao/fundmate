@@ -81,6 +81,13 @@ service 里各写一遍——这正是「补漏洞」与「一次性解决」的
 月末钳位：`shift_months(2026-03-31, -1) = 2026-02-28`（闰年 2024 → 02-29）。
 钳位方向向下，保证「往前 N 月再往后 N 月」不会跑到原日之后。
 
+**口径不迁就数据**（owner 裁定 2026-12-04）：「上月」就是完整自然月（到 11-30），
+而净值 T-1、基准缺段会使命中区间少最后几天。处理方式是**如实报缺口**而不是把口径
+改成「上月到昨日」——用户说的是「上个月」，悄悄缩短窗口等于偷换了他要的时间范围，
+而且缩短之后数字看起来更「完整」，反而更难被察觉。缺口由指标层按
+`available=false` / `range_reason` / `coverage_gaps` 表达，叙事轮在对应段落说明；
+本层（口径层）不做任何数据可用性判断。
+
 ---
 
 ## 4. 四条裁决（都不许静默）
@@ -122,25 +129,57 @@ service 里各写一遍——这正是「补漏洞」与「一次性解决」的
 
 - `tests/core/test_relative_time.py`（21 条）：跨年 / 跨季 / 月末钳位 / 闰年 / ISO 周 /
   custom 四类非法输入 / `PERIOD_LABELS` 每个键都已实现（新增口径忘实现时测试期即红）。
-- `tests/services/ai_recognizer/test_time_scope.py`（17 条）：四条裁决各有用例；
+- `tests/services/ai_recognizer/test_time_scope.py`（18 条）：四条裁决各有用例；
   含 `ToolExecutor.run` 集成（解析后的日期确实进了实现函数、结果带 `time_scope`、
-  非法区间落到 `err_kind=invalid`、无日期工具不多一个 `None` 键）。
+  非法区间落到 `err_kind=invalid`、无日期工具不多一个 `None` 键），以及
+  「无跨度必须追问、不得留兜底句」这条 owner 裁定的 prompt 断言。
 - `test_tool_budget.py` 新增 2 条：时间区间表在日期之前且日期仍在末尾；三个日期类工具
   的清单都渲染出 `period` 且 `enum` 与 `PERIOD_LABELS` 一致。
-- **变异探针 4 个，全部 CAUGHT**：
+- **变异探针 6 个，全部 CAUGHT**：
   ① `last_3_months` 改成 90 天 → 日历月用例红；
   ② 日期覆盖 period → `test_period_wins_over_model_computed_dates` 红；
   ③ prompt 去掉「不要自己计算日期」→ 禁令用例红；
-  ④ `ToolExecutor.run` 不接线归一化 → 2 条集成用例红。
+  ④ `ToolExecutor.run` 不接线归一化 → 2 条集成用例红；
+  ⑤ 单步 `period` 判据恒真 → `test_period_contract.py` 的「模型自算日期」用例红；
+  ⑥ 多步 `period` 判据恒真 → 「全部步骤自算日期」用例红。
+- **`expect.period` 判据**（`scripts/agent_eval.py`）：读 trace 里**模型原始参数**的
+  `period`（归一化在 `ToolExecutor.run` 内部，不回写 `merged_params`），所以「模型自己
+  倒推 start_date」会直接红。单步看末条 trace，多步只要求**任一步**带对口径
+  （不受理日期的工具拿不到 period 是正常的）。判据自身另有 7 条合成 trace 单测
+  （`tests/agent_eval/test_period_contract.py`）防恒真/恒假。
 
-未跑：真实模型 eval（`tests/agent_eval`，需要上游 key）。
+### 6.1 真机 eval（2026-12-04，deepseek-chat 档）
+
+| 用例 | 问法 | 模型给的 period | 结果 |
+|---|---|---|---|
+| `time-01` | 上个月我的收益怎么样 | `last_month` | **PASS**（端到端，区间 11-01~11-30） |
+| `time-02` | 我最近赚了多少 | —（追问） | **PASS**（`status=clarify`） |
+| `bench-01` | 我今年跑赢沪深300了吗 | `this_year` | 工具 `database is locked`（见下） |
+| `bench-02` | 我的收益是本事还是市场给的 | `last_12_months` | 同上 |
+| `chain-01` | 近 3 个月的持仓收益… | 空 `{}` | 同上（首步即失败，plan 未展开） |
+
+**结论**：模型会把相对时间映射成 `period`，且无跨度时会追问——D151 的词汇层契约成立。
+但**大区间用例目前跑不出端到端绿**，原因不在归一化：
+
+**已知缺陷（与本次改动无关，需单独修）**：agent 视图用 `database.user_session()` 包
+`run_agent`，工具实现却用 `database.get_session()`（app 域）——两个 slot 是**两个
+Session、两条连接**，指向同一 SQLite 文件。会话行 `add + flush` 后主事务一直持有写锁，
+工具内一旦要写（`pnl_daily_snapshots` 物化补算 / 指数行情回写），就 `database is locked`，
+busy 30~40s 后整轮记 error。冷数据（首次问「今年」「近三月」）必现；数据已在新鲜窗内
+（`time-01` 的「上月」）则成功。`scripts/agent_eval.py` 加了请求上下文只能让**同域**会话
+复用，跨域仍锁——这条要靠「把写物化挪出请求事务」或「两域共用同一 Session」来解，
+牵动 §2.13 的事务边界，故不在本 PR 内改。
 
 ---
 
 ## 7. 边界（明确不做）
 
-- **口语模糊词不做追问**：「最近 / 这段时间」没有跨度时统一取 `last_3_months`，
-  由模型在回答首句声明口径，不弹追问打断。
+- **口语模糊词必须追问，不代选口径**（owner 裁定 2026-12-04，取代初稿的「统一取近三月」）：
+  「最近 / 这段时间 / 前段时间」没有跨度时，决策轮用 `ask_clarification` 追问
+  （「近 3 个月 / 近半年 / 今年以来？」）。理由：无跨度的「最近赚了多少」是歧义句，
+  模型若默默挑一个口径，用户拿到的仍是一个精确到分的百分比，且**没有任何线索**知道
+  那是哪个区间——他不会去纠正一个看起来精确的数。追问的成本是一次交互，猜错的成本
+  是一份被当成结论的错误区间收益。判据：`time-02` 期望 `status=clarify`。
 - **自然语言绝对日期仍要模型转 ISO**（「2025 年 3 月」→ `custom` + 日期），
   故 custom 保留校验；要彻底消灭这次转换，需要引入日期 NER，收益不抵成本。
 - **日历区间 ≠ 数据可用窗口**：本层只回答「用户要哪段时间」，净值 T-1、基准缺段等

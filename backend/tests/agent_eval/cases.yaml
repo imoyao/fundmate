@@ -556,6 +556,9 @@ cases:
       status: result
       tool: [get_portfolio_performance, list_position_pnl, get_return_attribution,
              get_portfolio_vs_benchmark, get_rebalance_reference]
+      # 「近 3 个月」必须落成 period=last_3_months，而不是模型自己倒推的起止日：
+      # 多步里任一步带对口径即算（不受理日期的工具拿不到 period 是正常的）。
+      period: last_3_months
       # plan_require：不按位置，只要求执行序列里**必须出现**这两个工具。
       # 为什么加（2026-12-03 实测）：原来三步都写「5 个工具任一命中」，模型三步
       # 全选了不支持日期区间的工具（performance / pnl / attribution），步数与域名都对，
@@ -660,3 +663,26 @@ cases:
     turns: ['且慢 ZH012926 最近一次调仓了是什么意思，它加仓了什么']
     tags: [advisor, result]
     expect: { status: result, tool: get_advisor_rebalance }
+
+  # ── time：相对时间口径归一化（2，tag: time，D151 落地后补） ──
+  # 为什么必须单列一组：D151 的契约是「模型只挑 period、日期算术归服务端」，而这条
+  # 契约在 status / tool 判据下**完全不可见**——模型自己倒推 start_date 也照样选对
+  # 工具、拿到 result、答出一个精确百分比，判据全绿而口径已在漂移。
+  # expect.period 读的是 trace 里模型**原始**参数（归一化发生在 ToolExecutor.run
+  # 内部，不回写 merged_params），填 None 即「没走 period」。
+  - id: time-01
+    turns: ['上个月我的收益怎么样']
+    tags: [time, result]
+    expect:
+      status: result
+      tool: get_portfolio_vs_benchmark
+      period: last_month
+
+  - id: time-02
+    turns: ['我最近赚了多少']
+    tags: [time]
+    expect:
+      # owner 裁定（2026-12-04）：「最近 / 这段时间」没有明确跨度时**必须追问**，
+      # 不得替用户代选口径。期望 clarify 就是这条裁定的判据——模型若又默默按
+      # 近三月答出一个精确数字，这里直接红（用户无从得知那是哪个区间）。
+      status: clarify

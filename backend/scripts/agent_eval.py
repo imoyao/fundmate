@@ -112,6 +112,29 @@ def _as_list(value):
     return value if isinstance(value, list) else [value]
 
 
+def _eval_request_context():
+    """评估跑批的**请求上下文**（#1640 事务口径，2026-12-04 修正）。
+
+    为什么要包：``user_session()`` 在请求上下文内按 ``flask.g`` 复用同一个 Session，
+    非请求上下文（脚本）每次新开连接。评估直调 ``run_agent`` 时脚本自己持着一个写事务
+    （``load_or_create`` 就 ``add + flush`` 了会话行），工具内再开连接写库 ⇒ SQLite
+    ``database is locked``（busy timeout 30s+ 后整轮记 error）。包一层后 user 域会话与
+    生产 HTTP 路径同构，评估测到的才是生产的事务边界。
+
+    ⚠️ **它不能消掉跨域写锁**：``market_session()`` 是独立 slot ⇒ 独立连接，两个域指向
+    同一 SQLite 文件时，首次物化补算（``pnl_daily_snapshots`` / 行情回写）仍会撞主事务的
+    写锁。2026-12-04 实测形态：同一句「今年跑赢沪深300了吗」在**冷数据**下 locked、
+    预热（先把区间算一遍并 commit）后复跑即通过——是既有的「请求事务内触发写库」缺陷，
+    与时间归一化无关，评估跑批只能靠预热规避，不能靠这层上下文规避。
+
+    用裸 ``Flask`` 而不是 ``create_app()``：只要 ``g`` / ``has_request_context``，
+    不注册蓝图、不起调度器（create_app 会带每日调度线程，脚本期间跑批任务不可接受）。
+    """
+    from flask import Flask
+
+    return Flask('agent_eval').test_request_context('/agent-eval')
+
+
 def load_cases(path, tag=None, limit=None, ids=None):
     """读 cases.yaml 并按 --tag / --id / --limit 过滤（标签任一命中、id 精确命中）。"""
     with open(path, encoding='utf-8') as f:
@@ -135,6 +158,15 @@ def evaluate(trace, expect):
     want_tool = expect.get('tool')
     if want_tool and trace.tool_name not in _as_list(want_tool):
         return False, f'tool={trace.tool_name}，期望 {_as_list(want_tool)}'
+    want_period = expect.get('period')
+    if want_period:
+        # 判「模型有没有把相对时间交给 period」——这是 D151 的核心契约：
+        # 模型只做词汇层映射，日期算术归服务端。模型若自己倒推 start_date/end_date，
+        # 这里直接红；trace 记的是模型原始参数（归一化在 ToolExecutor.run 内部，
+        # 不回写 merged_params），所以读到 None 就是「没填 period」。
+        got = (trace.tool_params or {}).get('period')
+        if got not in _as_list(want_period):
+            return False, (f'period={got}，期望 {_as_list(want_period)}（相对时间必须走 period，不许模型自己算日期）')
     return True, ''
 
 
@@ -206,6 +238,16 @@ def evaluate_plan(traces, expect):
     absent = [name for name in want_require if name not in executed]
     if absent:
         return False, f'执行序列缺必需工具 {absent}：实际 {executed}'
+    # 多步用例的 period 判据：不按位置（哪一步带口径都行），只要求**至少一步**
+    # 把相对时间交给了 period。多步常有一个不受理日期的工具（performance / pnl），
+    # 它拿不到 period 是正常的；但若所有步骤都自己倒推日期，D151 的契约就没被遵守。
+    want_period = _as_list(expect['period']) if expect.get('period') else []
+    if want_period:
+        seen_period = [
+            (t.tool_params or {}).get('period') for t in traces if getattr(t, 'intent', None) == 'execute_tool'
+        ]
+        if not any(p in want_period for p in seen_period):
+            return False, f'执行序列无任何一步用 period={want_period}：实际 {seen_period}'
     # 多步用例仍保留 expect.tool（静态契约要求 result 用例钉工具）：此处让它继续
     # 校验**末步**，避免升级 plan 后 tool 字段沦为摆设。
     want_tool = _as_list(expect['tool']) if expect.get('tool') else []
@@ -1100,7 +1142,7 @@ def main():
     print(f'=== 账本精灵评估（#1736 S4）：{len(cases)} 条 | model={ARK_MODEL_AGENT} ===')
     aborted = ''
     consecutive_blank = 0
-    with user_session() as db:
+    with _eval_request_context(), user_session() as db:
         for i, case in enumerate(cases, 1):
             if i > 1 and args.delay > 0:
                 time.sleep(args.delay)
