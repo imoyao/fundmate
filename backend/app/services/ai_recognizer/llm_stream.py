@@ -58,11 +58,17 @@ def _consume(
     on_delta: Optional[Callable[[str], None]],
     should_abort: Optional[Callable[[], bool]],
     usage_sink: Optional[dict],
+    usage_out: Optional[Dict[str, int]] = None,
 ) -> Tuple[str, bool]:
     """读完整个流：返回 (完整正文, 是否已经吐过字)。
 
     「是否吐过字」决定失败后**能不能重试**：已经推给用户的内容无法撤回，
     重试从头再来会让用户看到同一段话两遍（见 stream_text 的重试裁决）。
+
+    ``usage_out``：**本次尝试**的 token 明细。与 ``usage_sink`` 分工——sink 是
+    「本轮全部调用累计」（给 trace），槽是「这一次」（给 ``[llm.stream]`` 日志）；
+    拿 sink 反推单次用量只能靠减法，而叙事轮之后的每次调用都会污染差值。
+    上游 usage 也可能分多帧到（个别厂商每帧都带累计值），故累加而非取最后一帧。
     """
     parts: List[str] = []
     emitted = False
@@ -85,7 +91,10 @@ def _consume(
             continue  # 心跳 / 注释行 / 非 JSON 垃圾：跳过，不让整流崩掉
         usage = obj.get('usage')
         if usage:
-            usage_stats.record(usage, usage_sink)
+            total, cached = usage_stats.record(usage, usage_sink)
+            if usage_out is not None:
+                usage_out['tokens'] = usage_out.get('tokens', 0) + total
+                usage_out['cached'] = usage_out.get('cached', 0) + cached
         for choice in obj.get('choices') or []:
             piece = (choice.get('delta') or {}).get('content')
             if not piece:
@@ -148,17 +157,25 @@ def stream_text(
         )
         state['resp'] = resp
         resp.raise_for_status()
+        # 本次尝试的 token 明细：必须单独一个槽，不能用 usage_sink——
+        # 后者的口径是「本轮全部调用累计」，拿它反推单次用量只能靠减法，
+        # 而叙事轮之后的每次调用都会把差值污染（#3430 结论：命中率此前只能估算）。
+        # 重试时新建（每次尝试独立成账），打行在 _attempt 内、失败不产出。
+        usage_out: Dict[str, int] = {}
         text, emitted = _consume(
             resp,
             on_delta=on_delta,
             should_abort=should_abort,
             usage_sink=usage_sink,
+            usage_out=usage_out,
         )
         state['emitted'] = emitted
         logger.info(
-            '[llm.stream] ok attempt={} model={} elapsed={:.2f}s',
+            '[llm.stream] ok attempt={} model={} tokens={} cached={} elapsed={:.2f}s',
             state['attempt'],
             model or body.get('model'),
+            usage_out.get('tokens', 0),
+            usage_out.get('cached', 0),
             time.monotonic() - started,
         )
         return text, resp
