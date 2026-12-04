@@ -29,7 +29,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.ledgers.visibility import restrict_visible
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.ai_recognizer import tool_errors
+from app.services.ai_recognizer import position_pnl, tool_errors
 from app.services.ai_recognizer.tools_domain import install_domain_tools
 from app.services.ai_recognizer.visibility_gate import partial_visibility_payload
 from app.services.analytics.benchmark_comparison import build_benchmark_comparison
@@ -40,7 +40,6 @@ from app.services.nav_service import NavService
 from app.services.performance.calculators import calculate_portfolio_xirr
 from app.services.pnl_calendar import compute_range_attribution
 from app.services.position_scope import exclude_cleared
-from app.services.position_valuation import market_value_cents
 from app.services.summary_service import get_summary_data
 from app.services.thermometer.service import TemperatureService
 from app.services.watchlist_service import build_home_summary
@@ -144,44 +143,16 @@ def _tool_get_portfolio_performance(params: dict) -> dict:
 
 
 def _tool_list_position_pnl(params: dict) -> dict:
-    """逐持仓盈亏明细（#1711）：成本 / 市值 / 盈亏额 / 盈亏率，按盈亏率降序。
+    """逐持仓盈亏明细（#1711）：成本 / 市值 / 盈亏额 / 盈亏率，默认按盈亏率降序。
 
-    口径同源持仓页（position_presenter.enrich_position_dict）：
-    - 市值走唯一口径 position_valuation.market_value_cents（本币直算，不查库不出网）；
-    - 盈亏 = (现价 − 成本均价) × 份额（整数分，Money.multiply_price_quantity），
-      无成本均价（avg_price=0）时盈亏记 0——与持仓页盈亏列逐字同口径；
-    - 成本 = 成本均价 × 份额（与 position_aggregation._position_cost_cents 同式）；
-    - 盈亏率 = 盈亏 / 成本（整数分相除后转百分比，2 位小数），成本为 0 时 None
-      （聚合页对应显示 "--"，不参与排序、沉底）。
+    行构造与检索（``symbol`` / ``limit`` / ``order``，#3430）在 ``position_pnl``，
+    与持仓页同源的**口径说明也写在那儿**——这里只留「取哪些持仓」这一层：
+    清仓行排除、可见账户收窄。
     """
     with database.get_session() as db:
         query = exclude_cleared(db.query(Position).filter(Position.family_id == _server_family_id(params)))
         positions = restrict_visible(query, Position.ledger_id, _server_visible_ids(params)).all()
-
-    items = []
-    for p in positions:
-        mv_cents = market_value_cents(p)
-        cost_cents = Money.multiply_price_quantity(p.avg_price, p.quantity) if p.avg_price else 0
-        pnl_cents = Money.multiply_price_quantity(p.current_price - p.avg_price, p.quantity) if p.avg_price else 0
-        pnl_rate = round(pnl_cents / cost_cents * 100, 2) if cost_cents > 0 else None
-        items.append(
-            {
-                'symbol': p.symbol,
-                'name': p.name,
-                'type': p.asset_type,
-                'account_name': p.account_name,
-                'quantity': Money.min_unit_to_shares(p.quantity),
-                'avg_price': Money.price_units_to_yuan(p.avg_price),
-                'current_price': Money.price_units_to_yuan(p.current_price),
-                'cost': Money.cents_to_yuan(cost_cents),
-                'market_value': Money.cents_to_yuan(mv_cents),
-                'pnl': Money.cents_to_yuan(pnl_cents),
-                'pnl_rate': pnl_rate,
-            }
-        )
-    # 盈亏率降序（赚在前、亏在后）；无成本价的 None 沉底，不参与排序
-    items.sort(key=lambda r: (r['pnl_rate'] is not None, r['pnl_rate'] or 0), reverse=True)
-    return {'items': items, 'count': len(items)}
+    return position_pnl.narrow(position_pnl.build_items(positions), params)
 
 
 def _tool_get_trading_behavior(params: dict) -> dict:
@@ -494,13 +465,31 @@ TOOLS_METADATA = [
         'name': 'list_position_pnl',
         'description': '逐持仓盈亏明细：列出当前每个持仓的成本/市值/盈亏额（元）与盈亏率（%），'
         '按盈亏率从高到低排序。当用户问「我哪些持仓在亏钱」「亏得最多的是哪只」「逐个持仓的盈亏」'
-        '等需要逐持仓（而非组合汇总）盈亏的问题时使用；问账户/组合的总盈亏汇总（不逐持仓）不归本工具，用 get_assets_overview',
+        '等需要逐持仓（而非组合汇总）盈亏的问题时使用；问账户/组合的总盈亏汇总（不逐持仓）不归本工具，用 get_assets_overview。'
+        '用户点名某只标的（「我有 110011 吗」「南方航空现在赚多少」）时传 symbol 精确取这一只；'
+        '只要赚得最多/亏得最多的前几只时传 limit，亏得最多的用 order=asc 配 limit',
         'parameters': {
             'type': 'object',
             'properties': {
                 'family_id': {
                     'type': 'integer',
                     'description': '家庭 id（服务端自动注入，调用方无需提供）',
+                },
+                'symbol': {
+                    'type': 'string',
+                    'description': '标的代码，如 110011 或 SH600000；传了只返回这一只（同一代码可能在多个账户各有一条）。'
+                    '用户点名某只基金/股票时用它，不要用全量列表去猜是哪只',
+                },
+                'limit': {
+                    'type': 'integer',
+                    'minimum': 1,
+                    'maximum': 500,
+                    'description': '最多返回几条；缺省返回全部。常与 order 搭配：亏得最多的 5 只 = order:asc + limit:5',
+                },
+                'order': {
+                    'type': 'string',
+                    'enum': ['desc', 'asc'],
+                    'description': '排序方向：desc=盈亏率从高到低（默认，赚最多的在前）；asc=从低到高（亏最多的在前）',
                 },
             },
         },

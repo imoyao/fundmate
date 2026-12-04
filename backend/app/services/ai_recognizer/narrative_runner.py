@@ -31,7 +31,15 @@ from typing import Callable, List, Optional
 
 from loguru import logger
 
-from app.services.ai_recognizer import continuity, llm, narrative_stream, plan_executor, safety, thinking
+from app.services.ai_recognizer import (
+    continuity,
+    llm,
+    narrative_projection,
+    narrative_stream,
+    plan_executor,
+    safety,
+    thinking,
+)
 from app.services.ai_recognizer import narrative_prompt as narrative_prompt_mod
 
 # 叙事轮的 system prompt 前缀（写数字的地方，L1 铁律由调用方拼进来）
@@ -124,7 +132,9 @@ def run_narrative(
         user_input=user_input,
         tool_name=tool_name,
         result=result,
-        data_json=_data_json(result.get('data'), tool_name),
+        # #3430：行数组只喂「聚合计数 + 首尾摘录」。投影只影响 prompt——工具出参、
+        # 前端表格、trace 仍是全量，故答案与页面不会对不上。
+        data_json=_data_json(narrative_projection.project(result.get('data'), tool_name), tool_name),
         thinking_param=getattr(llm_call, 'thinking_param', None),
         thread=continuity.thread_block(messages or []),
     )
