@@ -575,7 +575,8 @@ cases:
             # 只钉 range_rate（区间收益，百分比）一个口径。
             # 原来并列 performance.xirr 作等价口径是错的：xirr 是**全期**年化，
             # 拿它回答「近 3 个月」等于换口径蒙判据（2026-12-03 实测正是这样绿的）。
-            # 日期已注入 system prompt（tool_budget.today_line），模型能自己倒推 start_date；
+            # 「近 3 个月」由 period=last_3_months 表达，绝对区间由服务端
+            # （time_scope → core.relative_time）算出，模型不再自己倒推 start_date；
             # 若真数据不可用（range_rate 为 None），按「工具已执行但无值」跳过，不误判。
             metric:
               - { tool: get_portfolio_vs_benchmark, field: range_rate }

@@ -16,6 +16,7 @@ from typing import Any, Callable, Optional
 
 from loguru import logger
 
+from app.services.ai_recognizer import time_scope
 from app.services.ai_recognizer.tools import TOOLS_METADATA, ToolExecutor
 from app.services.rebalance_interpretation import REBALANCE_NARRATIVE_GUIDE
 
@@ -215,7 +216,11 @@ def execute(
             # 用户拿到的文案就从「稍等重试」变成「记录到日志」——分级在这一层断链
             return {**out, 'status': 'error', 'msg': f'第 {i + 1} 步 {tool} 失败：{out.get("msg")}'}
         outputs.append(out.get('data'))
-        data_steps.append({'tool': tool, 'data': out.get('data')})
+        step_payload = {'tool': tool, 'data': out.get('data')}
+        if out.get('time_scope'):
+            # 多步时每步自己的口径跟在该步数据里，叙事轮不会把两步的区间混为一谈
+            step_payload['time_scope'] = out['time_scope']
+        data_steps.append(step_payload)
         # trace 只记模型给的结构占位，不记注入后的真实数值
         trace_steps.append({'tool': tool, 'params': raw_params})
     logger.info('[agent.plan] ok steps={} tools={}', len(plan), [s['tool'] for s in data_steps])
@@ -247,8 +252,11 @@ def source_line(result: dict, tool_name: Optional[str], data_json: str) -> str:
     """
     guide = REBALANCE_NARRATIVE_GUIDE if tool_name == 'get_advisor_rebalance' else ''
     tools = (result.get('_plan') or {}).get('tools')
+    # 时间口径由服务端算出（period → 绝对区间），叙事轮只转述、不再自己推日期。
+    # 空串时整行与改造前**逐字相同**，故「单工具与原 f-string 等价」的既有判据不受影响。
+    scope_line = time_scope.describe(result.get('time_scope'))
     if not tools:
-        return f'{guide}基于以下分析数据（来自工具 {tool_name}）：{data_json}\n'
+        return f'{guide}{scope_line}基于以下分析数据（来自工具 {tool_name}）：{data_json}\n'
     return (
         f'{guide}基于以下按步骤分组的分析数据（来自 {len(tools)} 个工具，'
         f'steps 数组按执行顺序给出每步的 tool 与 data）：{data_json}\n'

@@ -1,0 +1,149 @@
+# Agent 相对时间归一化（时间口径）
+
+> 状态：已实现（feat/relative-time-normalization）
+> 适用范围：账本精灵 agent 的**全部**日期类工具；口径定义对前端/API 同样有效
+> 单一真源：`backend/app/core/relative_time.py`（口径）+ `backend/app/services/ai_recognizer/time_scope.py`（接线）
+
+---
+
+## 1. 问题：相对时间的解析被外包给了模型的算术
+
+改造前，system prompt 末尾只有一行「今天是 2026-12-04」（`prompt_time.today_line`），
+工具参数 `start_date` / `end_date` 由模型**自己倒推**。工具侧只校验 `^\d{4}-\d{2}-\d{2}$`，
+不校验语义——「end_date 是明年」「start 晚于 end」都能通过。
+
+这不是「偶尔算错」，而是四类稳定失败：
+
+| 失败形态 | 具体表现 | 为什么危险 |
+|---|---|---|
+| 口径漂移 | 「近三月」有时 90 天、有时 3 个自然月、有时「本月+上两月」 | 同一句话两次问，答案不同 |
+| 边界错位 | 1 月问「去年」、3 月问「上个月」、闰年 2 月、季度首日 | 差一天在收益上肉眼几乎看不出 |
+| 不可测 | 没有「输入文本 → 区间」的确定性函数 | 只能事后从 trace 反推 |
+| 不可复现 | 同一个 today 下模型可能给出不同区间 | 缺陷无法用用例钉住 |
+
+补丁式修法（每条提问单独纠正、给模型加一句「注意 2 月」）必然反复回潮，因为
+**根因是职责错配**：模型该做「把自然语言映射成符号」，不该做「符号做日期算术」。
+
+---
+
+## 2. 方案：词汇 / 算术 / 契约 三层分离
+
+```
+用户：「上个月赚了多少」
+        │
+        ▼  模型只做「词汇层」：选一个枚举
+  tool_params = {"period": "last_month"}
+        │
+        ▼  服务端做「算术层」：纯函数 (period, today) → 绝对区间
+  {"start_date": "2026-11-01", "end_date": "2026-11-30"}
+        │
+        ▼  工具 → service（签名不变，仍收 ISO 日期）
+        │
+        ▼  叙事轮拿到 time_scope：「本次统计区间：上月（2026-11-01 至 2026-11-30）」
+```
+
+三层各自的责任边界：
+
+| 层 | 位置 | 输入 → 输出 | 不许做什么 |
+|---|---|---|---|
+| 词汇层 | 工具 schema 的 `period` enum + prompt 的「时间区间表」 | 自然语言 → 枚举键 | 不许输出任何日期 |
+| 算术层 | `core/relative_time.resolve` | `(period, today)` → `DateSpan` | 不读系统时间、不查库、不碰 Flask |
+| 契约层 | `ai_recognizer/time_scope.normalize`（`ToolExecutor.run` 内、schema 校验前） | 模型参数 → 合法 ISO 参数 | 不静默纠正非法区间 |
+
+关键取舍：**归一化放在工具边界，不放在每个 service**。下游
+（`build_benchmark_comparison` / `build_trading_behavior` / `compute_range_attribution`）
+仍收 ISO 日期，签名零改动；将来加一个周期只需改 `relative_time` 一处，不会在三个
+service 里各写一遍——这正是「补漏洞」与「一次性解决」的分水岭。
+
+---
+
+## 3. 口径定义（冻结）
+
+`today = 2026-12-04`（周五）为锚点。所有区间**两端闭区间**。
+
+| period | 中文 | 区间 | 说明 |
+|---|---|---|---|
+| `today` / `yesterday` | 今天 / 昨天 | 单日 | |
+| `last_7_days` | 近 7 天 | 11-28 ~ 12-04 | 含今天共 7 天 |
+| `last_30_days` / `last_90_days` | 近 30/90 天 | 11-05 / 09-06 ~ 12-04 | **固定天数** |
+| `this_week` / `last_week` | 本周 / 上周 | 11-30~12-04 / 11-23~11-29 | ISO 周，周一为首日 |
+| `this_month` / `last_month` | 本月 / 上月 | 12-01~12-04 / 11-01~11-30 | 上月是**整月** |
+| `last_3_months` | 近 3 个月 | **09-05** ~ 12-04 | **日历月**，非 90 天 |
+| `last_6_months` / `last_12_months` | 近 6/12 个月 | 06-05 / 2025-12-05 ~ 12-04 | 同上 |
+| `this_quarter` / `last_quarter` | 本季度 / 上季度 | 10-01~12-04 / 07-01~09-30 | 自然季度 |
+| `this_year` / `last_year` | 今年 / 去年 | 01-01~12-04 / 2025-01-01~12-31 | |
+| `custom` | 指定区间 | 用户给的 | 必须两端齐全，走校验 |
+
+**`last_3_months` 与 `last_90_days` 是两回事**：前者是「往前 3 个日历月的次一日」，
+后者是固定 90 天。2026-12-04 下前者起点 09-05、后者 09-06，差一天且全年每天都差一天。
+两者都保留，prompt 里明确「近 3 个月用前者，近 90 天才用后者」。
+
+月末钳位：`shift_months(2026-03-31, -1) = 2026-02-28`（闰年 2024 → 02-29）。
+钳位方向向下，保证「往前 N 月再往后 N 月」不会跑到原日之后。
+
+---
+
+## 4. 四条裁决（都不许静默）
+
+1. **period 与日期同时给 → 以 period 为准**，日期丢弃并记 `scope.ignored`
+   + `[agent.time]` 日志。理由不是「谁更权威」，而是**日期是模型算的、period 是意图的
+   符号化表达**——前者正是要消灭的东西。
+2. **只给日期、没给 period → 不报错，但按 custom 校验**（起点 ≤ 终点 ≤ 今天），
+   并标 `scope.normalized = false`。这是兼容路径，也是一个**评测信号**：
+   该布尔为 false 的轮次仍依赖模型算术，属需要继续收敛的形态。
+3. **只给一端 → 保留「全期」语义**：`start_date` 缺省仍是「从最早一笔流水开始」，
+   不能被自动补成今天。`custom` 要求两端齐全，两者语义必须分清。
+4. **非法区间 → 抛 ValueError**（经 `ToolExecutor` 转 `err_kind=invalid`，
+   模型收到错误后可自我修正）。不静默截断：把 end 截到今天会让用户以为未来数据可查，
+   把 start 截到 1990 会永久掩盖「2025 写成 2015」这类笔误。
+
+---
+
+## 5. 落点
+
+| 文件 | 改动 |
+|---|---|
+| `backend/app/core/relative_time.py` | 新增。口径表 + `resolve` / `shift_months` / `validate_open_range`，纯函数 |
+| `backend/app/services/ai_recognizer/time_scope.py` | 新增。`DATE_TOOLS` / `normalize` / `describe` / `period_table` / `PERIOD_PARAMS` |
+| `ai_recognizer/tools.py` | 三个日期类工具展开 `**time_scope.PERIOD_PARAMS`；`ToolExecutor.run` 在校验前归一化，成功结果带 `time_scope` |
+| `ai_recognizer/tool_budget.py` | `decision_prompt` 在 `today_line()` **之前**追加静态「时间区间表」 |
+| `ai_recognizer/plan_executor.py` | 多步执行把每步 `time_scope` 附在 `data_steps[i]`；`source_line` 单步拼口径行 |
+
+**缓存契约不变**：时间区间表是静态文本，位置固定在日期行之前；日期仍在 system prompt
+最末尾，跨天只损失那一行（`prompt_time` 模块头的位置成本论证不受影响）。
+
+**schema 单一真源**：`period` / `start_date` / `end_date` 三段的文案只在
+`time_scope.PERIOD_PARAMS` 定义一次。此前同一句「起止日按今天倒推」在三个工具里各写一遍，
+描述一旦不一致，模型就会犹豫该填哪个参数。
+
+---
+
+## 6. 验证
+
+- `tests/core/test_relative_time.py`（21 条）：跨年 / 跨季 / 月末钳位 / 闰年 / ISO 周 /
+  custom 四类非法输入 / `PERIOD_LABELS` 每个键都已实现（新增口径忘实现时测试期即红）。
+- `tests/services/ai_recognizer/test_time_scope.py`（17 条）：四条裁决各有用例；
+  含 `ToolExecutor.run` 集成（解析后的日期确实进了实现函数、结果带 `time_scope`、
+  非法区间落到 `err_kind=invalid`、无日期工具不多一个 `None` 键）。
+- `test_tool_budget.py` 新增 2 条：时间区间表在日期之前且日期仍在末尾；三个日期类工具
+  的清单都渲染出 `period` 且 `enum` 与 `PERIOD_LABELS` 一致。
+- **变异探针 4 个，全部 CAUGHT**：
+  ① `last_3_months` 改成 90 天 → 日历月用例红；
+  ② 日期覆盖 period → `test_period_wins_over_model_computed_dates` 红；
+  ③ prompt 去掉「不要自己计算日期」→ 禁令用例红；
+  ④ `ToolExecutor.run` 不接线归一化 → 2 条集成用例红。
+
+未跑：真实模型 eval（`tests/agent_eval`，需要上游 key）。
+
+---
+
+## 7. 边界（明确不做）
+
+- **口语模糊词不做追问**：「最近 / 这段时间」没有跨度时统一取 `last_3_months`，
+  由模型在回答首句声明口径，不弹追问打断。
+- **自然语言绝对日期仍要模型转 ISO**（「2025 年 3 月」→ `custom` + 日期），
+  故 custom 保留校验；要彻底消灭这次转换，需要引入日期 NER，收益不抵成本。
+- **日历区间 ≠ 数据可用窗口**：本层只回答「用户要哪段时间」，净值 T-1、基准缺段等
+  由指标层按可用数据收敛（`available=false` + `coverage_gaps`），两者不混。
+- **时区**：`today` 一律由 `today_shanghai()` 提供，本层不读系统时间，也不接受调用方
+  传 UTC 日期。

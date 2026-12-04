@@ -441,6 +441,12 @@ NEW_FILE_LIMITS = {
 #   那会让「实现在这儿、为什么这样算在那儿」变成两处真相。
 #   同一 PR 另新增 `services/ai_recognizer/narrative_projection.py`（143/27/12，
 #   走 NEW_FILE_LIMITS），`narrative_runner.py` +11 行仍在 NEW_FILE_LIMITS 内。
+# 2026-12-04 相对时间归一化（D151）按 `--report` **收紧**一条：
+# - `services/ai_recognizer/tools.py` 708→688：三个日期类工具的 `period` /
+#   `start_date` / `end_date` schema 段落抽到新文件
+#   `services/ai_recognizer/time_scope.py`（含归一化与 prompt 区间表，走 NEW_FILE_LIMITS），
+#   主文件只留 `**time_scope.PERIOD_PARAMS` 一行 + `run()` 里一次归一化调用。
+#   同一段文案此前在三个工具里各写一遍，改一处漏两处——抽出去同时消掉了这个漂移源。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -500,7 +506,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 纯计算与取数已下沉到 services/analytics/rebalance_reference*.py（新文件走
     # NEW_FILE_LIMITS），max_func 91 / max_cc 17 不变——没有放大任何既有函数职责。
     # 理由与实施边界见 docs/spec/agent-rebalance-reference-tool.md §12.6。
-    "backend/app/services/ai_recognizer/tools.py": {'lines': 708, 'max_func': 99, 'max_cc': 18},
+    "backend/app/services/ai_recognizer/tools.py": {'lines': 688, 'max_func': 99, 'max_cc': 18},
     "backend/app/services/analytics/__init__.py": {'lines': 39, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/analytics/behavior.py": {'lines': 340, 'max_func': 194, 'max_cc': 62},
     "backend/app/services/analytics/benchmark_comparison.py": {'lines': 307, 'max_func': 108, 'max_cc': 23},

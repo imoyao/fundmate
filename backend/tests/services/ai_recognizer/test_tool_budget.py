@@ -11,7 +11,14 @@
 import json
 import pathlib
 
-from app.services.ai_recognizer import agent_loop, catalog_render, prompt_time, tool_budget, tool_domains
+from app.services.ai_recognizer import (
+    agent_loop,
+    catalog_render,
+    prompt_time,
+    time_scope,
+    tool_budget,
+    tool_domains,
+)
 from app.services.ai_recognizer import tools as tools_mod
 
 #: 代表性问句 → 该问句**必须**能看见的工具。线索改了也要全绿，否则就是漏能力。
@@ -297,3 +304,36 @@ def test_decision_prompt_keeps_fail_open_catalog_after_today():
     prompt = tool_budget.decision_prompt('ROLE', 'L1', 'PLAN', '')
     for meta in tools_mod.TOOLS_METADATA:
         assert meta['name'] in prompt
+
+
+def test_period_table_precedes_today_and_today_stays_last(monkeypatch):
+    """时间区间表是静态段，可以进前缀；日期必须仍在**最末尾**（位置即成本契约）。
+
+    顺序反了（表在日期之后）会让日期一变就把它后面的整张表挤出缓存，
+    与 ``today_line`` 模块头那句「当量差约 160 倍」是同一件事。
+    """
+    tail = '\n今天是 2026-12-04。'
+    monkeypatch.setattr(tool_budget.prompt_time, 'today_line', lambda: tail)
+    prompt = tool_budget.decision_prompt('ROLE', 'L1', 'PLAN', '我近三个月收益如何')
+    assert prompt.index('时间区间表') < prompt.index('今天是 2026-12-04')
+    assert prompt.endswith(tail)
+
+
+def test_period_schema_is_rendered_for_every_date_tool():
+    """三个日期类工具必须都渲染出 period，且 schema 里带 period 的枚举域。
+
+    漏一个 = 该工具只能靠模型算日期，且 ``_validate_params`` 会把 period 当未知参数
+    ——失败是显式的，但用户感知是「这个功能坏了」，故在测试期钉住。
+    """
+    catalog = tool_budget.tool_catalog('')
+    for name in sorted(time_scope.DATE_TOOLS):
+        line = next(row for row in catalog.splitlines() if row.startswith(name + '('))
+        assert 'period?' in line, '%s 的清单里没有 period 参数' % name
+        assert 'period=custom' in line, '%s 的参数说明没写 custom 用法' % name
+
+    for meta in tools_mod.TOOLS_METADATA:
+        if meta['name'] in time_scope.DATE_TOOLS:
+            spec = meta['parameters']['properties']['period']
+            assert spec['enum'] == list(time_scope.relative_time.PERIOD_KEYS)
+            assert 'start_date' in meta['parameters']['properties']
+            assert 'end_date' in meta['parameters']['properties']
