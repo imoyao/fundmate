@@ -18,8 +18,9 @@ import pdfplumber
 from app.core.constants import PositionSource
 from app.core.venues import OTC
 from app.services.import_records import SBImportError, StandardTransactionRecord
+from app.services.importer.alipay_type_guard import resolve_alipay_type
 from app.services.importer.base import BaseImportParser
-from app.services.importer.mappings import ALIPAY_PDF_OP_MAP, VALID_OP_TYPES
+from app.services.importer.mappings import VALID_OP_TYPES
 
 
 class AlipayPDFParser(BaseImportParser):
@@ -184,15 +185,11 @@ class AlipayPDFParser(BaseImportParser):
             # 确认日期无效须报告错误，而非静默丢弃整行（tech-debt L23）
             raise ValueError(f'确认日期无效: {confirm_date_raw}')
 
-        # 业务类型映射
-        business_type = ALIPAY_PDF_OP_MAP.get(business_type_raw, 'buy')
+        business_type, type_error = resolve_alipay_type(business_type_raw, row)  # 判不出即交人工
 
-        # 数值解析
         amount = self._parse_decimal(confirm_amount)
         shares = self._parse_decimal(confirm_shares) if confirm_shares and confirm_shares != '/' else None
         fee_val = self._parse_decimal(fee)
-
-        # 净值计算
         nav = None
         if amount and amount > 0 and shares and shares > 0:
             nav = (amount / shares).quantize(Decimal('0.0001'))
@@ -211,6 +208,8 @@ class AlipayPDFParser(BaseImportParser):
             fee=fee_val,
             transaction_id=order_id,
             source=self.source,
+            raw_op_type=business_type_raw,
+            error=type_error,
         )
 
     @staticmethod

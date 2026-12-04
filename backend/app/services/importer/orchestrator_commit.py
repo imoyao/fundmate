@@ -144,7 +144,7 @@ class CommitMixin:
                 asset_type=row.get('type', 'fund'),
                 symbol=row['symbol'],
                 name=row.get('name', ''),
-                business_type=row.get('op_type', 'buy'),
+                business_type=row.get('op_type') or '',  # 缺方向留空→跳过，不默认 buy（022365 事故）
                 # B5 修复：row 值可能为 None（前端缺字段），str(None) 会让 Decimal 抛异常，
                 # 统一 or 0 兜底后再转 Decimal
                 amount=Decimal(str(row.get('amount') or 0)),
