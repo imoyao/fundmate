@@ -1,6 +1,11 @@
 <template>
   <div class="image-uploader" @paste="handlePaste">
+    <!-- 已选图后卸载上传区，而不是只藏预览：
+         ① 消除「点击选择」与预览条并存的双入口；
+         ② 重挂时 el-upload 内部 fileList 归零，否则 :limit="1" 会把第二次选择静默吞掉
+            （原 clearFile() 只清 v-model，内部列表仍留着第一张）。 -->
     <el-upload
+      v-if="!modelValue"
       drag
       accept="image/*"
       :auto-upload="false"
@@ -17,16 +22,14 @@
       <div class="image-uploader__text">
         拖拽图片到此处，或<em>点击选择</em>
       </div>
-      <!-- 底部说明：普通说明与快捷操作分两行、不同层级，避免视觉粘连 -->
-      <template #tip>
-        <div class="image-uploader__tip">
-          <p class="image-uploader__tip-line">{{ tip }}</p>
-          <p class="image-uploader__tip-hint">
-            高效技巧：可直接 Ctrl+V 粘贴截图
-          </p>
-        </div>
-      </template>
     </el-upload>
+
+    <!-- 说明不随上传区卸载：已选图后 Ctrl+V 仍可替换，提示要留在视野里。
+         普通说明与快捷操作分两行、不同层级，避免视觉粘连。 -->
+    <div class="image-uploader__tip">
+      <p class="image-uploader__tip-line">{{ tip }}</p>
+      <p class="image-uploader__tip-hint">高效技巧：可直接 Ctrl+V 粘贴截图</p>
+    </div>
 
     <!-- 已选/粘贴图片预览 -->
     <div v-if="modelValue" class="image-uploader__preview">
@@ -100,6 +103,8 @@ const setFile = (file: File) => {
 };
 
 const clearFile = () => {
+  // 上传区由 v-if 卸载/重挂，el-upload 的内部 fileList 随实例归零；
+  // 这里无需（也无法从父组件）调 clearFiles()，但那条内部列表正是旧实现重选失效的根因。
   emit("update:modelValue", null);
   emit("change", null);
 };
