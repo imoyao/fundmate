@@ -29,6 +29,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.ledgers.visibility import restrict_visible
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
+from app.services.ai_recognizer import tool_errors
 from app.services.ai_recognizer.tools_domain import install_domain_tools
 from app.services.ai_recognizer.visibility_gate import partial_visibility_payload
 from app.services.analytics.benchmark_comparison import build_benchmark_comparison
@@ -707,14 +708,9 @@ class ToolExecutor:
             logger.info('[agent.tool] ok name={} elapsed={:.2f}s', name, time.monotonic() - started)
             return {'status': 'success', 'data': data}
         except Exception as e:  # noqa: BLE001  兜底：工具内部异常不让 AgentLoop 崩
-            logger.warning(
-                '[agent.tool] fail name={} params={} elapsed={:.2f}s err={}',
-                name,
-                params,
-                time.monotonic() - started,
-                e,
-            )
-            return {'status': 'error', 'msg': str(e)}
+            # 失败出口收敛到 tool_errors：原始异常进日志与 msg（只给模型），
+            # 用户可见文案由 err_kind 决定——裸 str(e) 曾把整条 INSERT 语句送到前端
+            return tool_errors.failure(name, params, started, e)
 
 
 install_domain_tools(register_tool, TOOLS_METADATA)  # 域工具装配（基金 #3111 / 宏观 #1502）见 tools_domain

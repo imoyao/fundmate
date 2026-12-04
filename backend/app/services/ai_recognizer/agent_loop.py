@@ -62,6 +62,7 @@ from app.services.ai_recognizer import (
     session_store,
     thinking,
     tool_budget,
+    tool_errors,
 )
 from app.services.ai_recognizer.key_facts import maintain_key_facts, merge_key_facts, normalize_key_facts
 from app.services.ai_recognizer.narrative_blocks import parse_narrative_blocks
@@ -717,14 +718,13 @@ def _run_agent_impl(
         # 工具失败：拼错误反馈，进入下一次循环（最多 1 次重试）；不再额外计轮次
         logger.warning('工具执行失败（第 {} 次），name={}：{}', attempt + 1, tool_name, result.get('msg'))
         if attempt < 1:
-            prompt = (
-                f'{build_prompt()}\n\n上一次工具调用失败：{result.get("msg")}。'
-                '请修正工具选择或参数后重试，或改为 ask_clarification 向用户追问缺失信息。'
-            )
+            prompt = f'{build_prompt()}\n\n{tool_errors.retry_hint(result)}'
     else:
         # 两次都失败（for 循环未被 break）
         logger.warning('工具执行最终失败（已重试 2 次），name={}', tool_name)
-        err = f'分析失败：{result.get("msg")}'
+        # 用户可见文案按 err_kind 分级：原始异常（含 SQL 语句 / 表名）只留在日志，
+        # 因为它会被 persist() 永久写进会话历史，刷新后仍挂在对话里（2026-12-03 实测）
+        err = tool_errors.user_text(result.get('err_kind', tool_errors.INTERNAL))
         persist(err)
         _write_trace(
             session,
