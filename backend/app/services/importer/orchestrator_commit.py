@@ -14,13 +14,14 @@ from typing import Any, Dict, List, Optional
 from loguru import logger
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.core.constants import PositionSource
 from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.domains.transactions import ledger_guard
 from app.domains.transactions.dates import as_day
 from app.domains.transactions.models import Transaction
 from app.services import async_backfill
-from app.services.import_records import StandardTransactionRecord
+from app.services.import_records import StandardTransactionRecord, compute_record_hash
 from app.services.importer.mappings import BusinessType
 from app.services.importer.operation_dispatch import UNSUPPORTED, dispatch_standard_operation
 from app.services.importer.replay_order import sort_records_for_replay
@@ -99,7 +100,8 @@ class CommitMixin:
         transfer_rows = []
         for r in raw_rows:
             keep = bool(r.get('keep_duplicate')) and bool(r.get('is_duplicate'))
-            if r.get('error') or (r.get('is_duplicate') and not keep):
+            stale_hash = bool(r.get('hash_stale'))  # 补选代码后旧「重复」判定失效（按空 symbol 算的）
+            if r.get('error') or (r.get('is_duplicate') and not keep and not stale_hash):
                 continue
             if r.get('is_cash_transfer'):
                 transfer_rows.append(r)
@@ -132,42 +134,44 @@ class CommitMixin:
         # 转换为 StandardTransactionRecord
         records = list()
         for row in invest_rows:
-            records.append(
-                StandardTransactionRecord(
-                    trade_date=as_day(row.get('trade_date')),
-                    # 旧预览行没有 confirm_date 键（历史行为按 trade_date/今天兜底），保持兼容
-                    confirm_date=as_day(row.get('confirm_date')) or self._parse_row_date(row),
-                    asset_type=row.get('type', 'fund'),
-                    symbol=row['symbol'],
-                    name=row.get('name', ''),
-                    business_type=row.get('op_type', 'buy'),
-                    # B5 修复：row 值可能为 None（前端缺字段），str(None) 会让 Decimal 抛异常，
-                    # 统一 or 0 兜底后再转 Decimal
-                    amount=Decimal(str(row.get('amount') or 0)),
-                    account_name=row.get('account_name', ''),
-                    shares=Decimal(str(row.get('quantity') or 0)) if row.get('quantity') else None,
-                    nav=Decimal(str(row.get('price') or 0)) if row.get('price') else None,
-                    fee=Decimal(str(row.get('fee') or 0)),
-                    # #2137 费用拆分（元）：预览行原样回传；None/缺键 = 未拆分
-                    fee_commission=_opt_decimal(row.get('fee_commission')),
-                    fee_stamp_duty=_opt_decimal(row.get('fee_stamp_duty')),
-                    fee_transfer_fee=_opt_decimal(row.get('fee_transfer_fee')),
-                    fee_other=_opt_decimal(row.get('fee_other')),
-                    transaction_id=row.get('contract_id', ''),
-                    import_hash=row.get('import_hash'),
-                    source=row.get('source', ''),
-                    ledger_id=row.get('ledger_id'),
-                    # B2 修复：透传净发生金额（同花顺专用），现金/扣税/兑付分支按净额入账；
-                    # 前端 row 为 JSON 浮点，经 str 桥接收口为 Decimal（#1375 阶段二）
-                    net_amount=Decimal(str(row.get('net_amount') or 0)),
-                    # #1882：疑似重复且勾选保留的行标记真插入（commit 内换 :keep 后缀）
-                    keep_duplicate=bool(row.get('keep_duplicate')) and bool(row.get('is_duplicate')),
-                    # 配对组（#2836）：parse 打了组、confirm 必须带回来，否则落库时
-                    # 利息行与税行各自成孤儿，前端「按组折叠」在历史数据上永久失效。
-                    link_group_id=row.get('link_group_id') or None,
-                    consumed_by=row.get('consumed_by') or '',
-                )
+            record = StandardTransactionRecord(
+                trade_date=as_day(row.get('trade_date')),
+                # 旧预览行没有 confirm_date 键（历史行为按 trade_date/今天兜底），保持兼容
+                confirm_date=as_day(row.get('confirm_date')) or self._parse_row_date(row),
+                asset_type=row.get('type', 'fund'),
+                symbol=row['symbol'],
+                name=row.get('name', ''),
+                business_type=row.get('op_type', 'buy'),
+                # B5 修复：row 值可能为 None（前端缺字段），str(None) 会让 Decimal 抛异常，
+                # 统一 or 0 兜底后再转 Decimal
+                amount=Decimal(str(row.get('amount') or 0)),
+                account_name=row.get('account_name', ''),
+                shares=Decimal(str(row.get('quantity') or 0)) if row.get('quantity') else None,
+                nav=Decimal(str(row.get('price') or 0)) if row.get('price') else None,
+                fee=Decimal(str(row.get('fee') or 0)),
+                # #2137 费用拆分（元）：预览行原样回传；None/缺键 = 未拆分
+                fee_commission=_opt_decimal(row.get('fee_commission')),
+                fee_stamp_duty=_opt_decimal(row.get('fee_stamp_duty')),
+                fee_transfer_fee=_opt_decimal(row.get('fee_transfer_fee')),
+                fee_other=_opt_decimal(row.get('fee_other')),
+                transaction_id=row.get('contract_id', ''),
+                import_hash=row.get('import_hash'),
+                source=row.get('source', ''),
+                ledger_id=row.get('ledger_id'),
+                # B2 修复：透传净发生金额（同花顺专用），现金/扣税/兑付分支按净额入账；
+                # 前端 row 为 JSON 浮点，经 str 桥接收口为 Decimal（#1375 阶段二）
+                net_amount=Decimal(str(row.get('net_amount') or 0)),
+                # #1882：疑似重复且勾选保留的行标记真插入（commit 内换 :keep 后缀）
+                keep_duplicate=bool(row.get('keep_duplicate')) and bool(row.get('is_duplicate')),
+                # 配对组（#2836）：parse 打了组、confirm 必须带回来，否则落库时
+                # 利息行与税行各自成孤儿，前端「按组折叠」在历史数据上永久失效。
+                link_group_id=row.get('link_group_id') or None,
+                consumed_by=row.get('consumed_by') or '',
             )
+            if row.get('hash_stale'):  # 已补选代码：旧 hash 按空 symbol 算，须按新 symbol 重算
+                # commit() 不会为 None 补算；留着旧 hash 会让这条记录永远撞不上（重导即翻倍）
+                record.import_hash = compute_record_hash(record.source or PositionSource.AI_TXN.value, record)
+            records.append(record)
 
         result = self.commit(records)
         result['skipped'] += filter_skipped

@@ -14,7 +14,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.fund_service import FundService
-from app.services.import_records import StandardTransactionRecord
+from app.services.import_records import StandardTransactionRecord, compute_record_hash
 from app.services.importer.orchestrator import ImportOrchestrator
 from app.services.position_service import PositionService
 
@@ -1044,3 +1044,106 @@ def test_cash_income_reaches_cash_branch_without_symbol(db):
     assert txn is not None
     assert txn.amount == Money.yuan_to_cents(0.9)
     assert txn.ledger_id == ledger.id
+
+
+# ── 补选代码（hash_stale）：识别不确定时用户可修正 ──
+# 背景：AI 截图只给名称、不给代码时，预览行的 import_hash 是按 symbol='' 算的。
+# 用户在预览表补选代码后前端置 hash_stale=True，后端必须按**新** symbol 重算指纹，
+# 否则：a) 库里的指纹与实际标的无关；b) 两张不同基金的截图会撞同一个空 symbol 指纹。
+
+
+def _fee_row(symbol: str, import_hash: str, ledger_id: int, **extra) -> dict:
+    """一张「识别时没有代码」的预览行（货基分支：不依赖 funds 表与行情）。"""
+    return {
+        'symbol': symbol,
+        'name': '兴全多维价值混合C',
+        'type': 'money_fund',
+        'op_type': 'deposit',
+        'amount': 100.0,
+        'quantity': None,
+        'price': None,
+        'fee': 0.0,
+        'trade_date': '2026-08-01',
+        'account_name': '',
+        'ledger_id': ledger_id,
+        'contract_id': '',
+        'source': 'ai_txn',
+        'import_hash': import_hash,
+        **extra,
+    }
+
+
+def test_hash_stale_recomputes_hash_from_corrected_symbol(db):
+    """补选代码后指纹按新 symbol 重算，不再沿用空代码时算出的旧 hash。"""
+    ledger = _make_ledger(db)
+    orch = ImportOrchestrator(db, family_id=1)
+
+    row = _fee_row('007450', 'hash-computed-on-empty-symbol', ledger.id, hash_stale=True)
+    res = orch.commit_from_preview([row])
+    assert res['imported'] == 1
+
+    txn = db.query(Transaction).one()
+    assert txn.import_hash != 'hash-computed-on-empty-symbol'
+    assert txn.import_hash == compute_record_hash(
+        'ai_txn',
+        StandardTransactionRecord(
+            confirm_date=date(2026, 8, 1),
+            asset_type='money_fund',
+            symbol='007450',
+            name='兴全多维价值混合C',
+            business_type='deposit',
+            amount=Decimal('100.0'),
+            account_name='',
+        ),
+    )
+
+
+def test_hash_stale_keeps_two_funds_with_same_shape_apart(db):
+    """同一批次两张「无代码」截图行：补选不同代码后指纹必须不同，都入库。
+
+    不重算时两行都停在「空 symbol 指纹」上，第二行会被判成重复静默丢弃。
+    """
+    ledger = _make_ledger(db)
+    orch = ImportOrchestrator(db, family_id=1)
+
+    rows = [
+        _fee_row('007450', 'same-empty-symbol-hash', ledger.id, hash_stale=True),
+        _fee_row('000001', 'same-empty-symbol-hash', ledger.id, hash_stale=True),
+    ]
+    res = orch.commit_from_preview(rows)
+
+    assert res['imported'] == 2
+    assert res['skipped'] == 0
+    assert {t.import_hash for t in db.query(Transaction).all()} == {
+        compute_record_hash(
+            'ai_txn',
+            StandardTransactionRecord(
+                confirm_date=date(2026, 8, 1),
+                asset_type='money_fund',
+                symbol=sym,
+                name='兴全多维价值混合C',
+                business_type='deposit',
+                amount=Decimal('100.0'),
+                account_name='',
+            ),
+        )
+        for sym in ('007450', '000001')
+    }
+
+
+def test_hash_stale_row_not_dropped_by_stale_duplicate_flag(db):
+    """旧「疑似重复」标记是按空代码算的，补选代码后不得据此丢行（去重交给新指纹）。"""
+    ledger = _make_ledger(db)
+    orch = ImportOrchestrator(db, family_id=1)
+
+    row = _fee_row(
+        '007450',
+        'hash-computed-on-empty-symbol',
+        ledger.id,
+        hash_stale=True,
+        is_duplicate=True,  # 补选前被判成重复；库里其实没有这条（旧指纹撞的是别的行）
+    )
+    res = orch.commit_from_preview([row])
+
+    assert res['imported'] == 1
+    assert db.query(Transaction).count() == 1

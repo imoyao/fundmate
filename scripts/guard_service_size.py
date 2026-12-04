@@ -426,6 +426,12 @@ NEW_FILE_LIMITS = {
 #   改成 `tool_errors.user_text(err_kind)`，行数不变但主循环函数短一行。
 #   注：`plan_executor.py` 那处 `{**out, ...}` 是「不丢 err_kind」，行数 +2 在同一文件
 #   的既有余量内（未触发基线回写）。
+# 2026-12-04 截图名称-only 交易识别按 `--report` **收紧**两项，理由留痕：
+# `ai_recognizer/catalog.py` 161→35 / max_func 91→6 / max_cc 20→2——逐条反查下沉到
+# 新文件 `catalog_enrich.py`（含基金名称精确反查代码），门面只留会话边界与兼容别名；
+# `ai_recognizer/recognizers/txn_recognizer.py` 200→42 / max_func 36→3 / max_cc 16→1——
+# prompt / 正则 / 清洗校验下沉到新文件 `txn_fields.py`，类壳只做委托。两项都是向下收紧，
+# 新文件走 NEW_FILE_LIMITS，未放宽任何既有阈值。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -459,7 +465,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 800, 'max_func': 302, 'max_cc': 37},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
     "backend/app/services/ai_recognizer/cancellation.py": {'lines': 166, 'max_func': 16, 'max_cc': 5},
-    "backend/app/services/ai_recognizer/catalog.py": {'lines': 161, 'max_func': 91, 'max_cc': 20},
+    "backend/app/services/ai_recognizer/catalog.py": {'lines': 35, 'max_func': 6, 'max_cc': 2},
     "backend/app/services/ai_recognizer/guards.py": {'lines': 194, 'max_func': 21, 'max_cc': 6},
     "backend/app/services/ai_recognizer/llm.py": {'lines': 211, 'max_func': 86, 'max_cc': 5},
     "backend/app/services/ai_recognizer/mcp_adapter.py": {'lines': 54, 'max_func': 20, 'max_cc': 4},
@@ -467,7 +473,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/ai_recognizer/narrative_blocks.py": {'lines': 180, 'max_func': 60, 'max_cc': 24},
     "backend/app/services/ai_recognizer/recognizers/__init__.py": {'lines': 10, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/ai_recognizer/recognizers/holding_recognizer.py": {'lines': 102, 'max_func': 39, 'max_cc': 17},
-    "backend/app/services/ai_recognizer/recognizers/txn_recognizer.py": {'lines': 200, 'max_func': 36, 'max_cc': 16},
+    "backend/app/services/ai_recognizer/recognizers/txn_recognizer.py": {'lines': 42, 'max_func': 3, 'max_cc': 1},
     "backend/app/services/ai_recognizer/recognizers/watchlist_recognizer.py": {'lines': 63, 'max_func': 9, 'max_cc': 5},
     "backend/app/services/ai_recognizer/registry.py": {'lines': 98, 'max_func': 9, 'max_cc': 4},
     "backend/app/services/ai_recognizer/safety/__init__.py": {'lines': 52, 'max_func': 0, 'max_cc': 0},
@@ -591,7 +597,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/importer/linking.py": {'lines': 226, 'max_func': 50, 'max_cc': 16},
     "backend/app/services/importer/mappings.py": {'lines': 306, 'max_func': 3, 'max_cc': 1},
     "backend/app/services/importer/orchestrator.py": {'lines': 35, 'max_func': 4, 'max_cc': 1},
-    "backend/app/services/importer/orchestrator_commit.py": {'lines': 559, 'max_func': 217, 'max_cc': 28},
+    # 2026-12-04 按 --report 实测回写（559→563，真实代码增长、非放宽阈值）：AI 识别在预览
+    # 表里补选代码后必须按新 symbol 重算 import_hash（旧 hash 是按空 symbol 算的），
+    # 且补选前的「疑似重复」标记不得再据以丢行 —— 两条判据都落在 commit_from_preview 里。
+    "backend/app/services/importer/orchestrator_commit.py": {'lines': 563, 'max_func': 217, 'max_cc': 28},
     "backend/app/services/importer/orchestrator_holdings.py": {'lines': 1201, 'max_func': 120, 'max_cc': 27},
     "backend/app/services/importer/orchestrator_parse.py": {'lines': 561, 'max_func': 101, 'max_cc': 34},
     "backend/app/services/importer/parsers/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
