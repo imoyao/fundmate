@@ -155,6 +155,45 @@ class TestTxnExtractValidate:
         assert items[0]['amount'] is None
         assert items[0]['shares'] == 4526.51
 
+    def test_name_only_resolved_from_catalog(self, db, monkeypatch):
+        """截图只有基金名称（清仓记录详情）→ 本地基金表精确反查代码，交易行保留。"""
+        from app.domains.funds.models import Fund
+
+        db.add(Fund(fund_code='007450', name='兴全多维价值混合C'))
+        db.commit()
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"","name":"兴全多维价值混合C","business_type":"卖出",'
+            '"trade_date":"2025-07-22","confirm_date":"2025-07-23",'
+            '"amount":12113.82,"shares":6207.44,"nav":1.9515}]',
+        )
+        assert len(items) == 1
+        assert items[0]['code'] == '007450'
+        assert items[0]['symbol'] == '007450'
+        assert items[0]['amount'] == 12113.82
+        assert items[0]['shares'] == 6207.44
+        assert any('已按名称反查' in w for w in items[0]['warnings'])
+
+    def test_name_only_unresolved_kept_with_warning(self, db, monkeypatch):
+        """名称反查不到 → 保留候选+告警供人工补码，不再静默判成「无法识别」。"""
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"","name":"未收录测试基金C","business_type":"买入",'
+            '"trade_date":"2026-08-01","amount":1000,"shares":500}]',
+        )
+        assert len(items) == 1
+        assert items[0]['code'] == ''
+        assert items[0]['symbol'] == ''
+        assert any('请在预览表补填' in w for w in items[0]['warnings'])
+
+    def test_name_only_without_amount_shares_dropped(self, db, monkeypatch):
+        """名称-only 也不能突破「金额/份额至少其一」底线。"""
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"","name":"未收录测试基金C","business_type":"买入","trade_date":"2026-08-01"}]',
+        )
+        assert items == []
+
 
 class TestCatalogPreservesTxnFields:
     """catalog.enrich 透传持仓字段（重构时新增行为，供 txn 下游管线使用）。"""
