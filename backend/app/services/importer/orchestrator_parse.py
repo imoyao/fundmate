@@ -23,7 +23,6 @@ from app.core.venues import venue_of_asset_type
 from app.domains.funds.models import Fund, FundVariety
 from app.domains.positions.models import Position
 from app.domains.securities.models import Security
-from app.domains.transactions.models import Transaction
 from app.domains.watchlist.models import WatchlistItem
 from app.services.fund_service import FundService
 from app.services.import_records import (
@@ -33,6 +32,7 @@ from app.services.import_records import (
 )
 from app.services.importer.linking import apply_linking_rules
 from app.services.importer.mappings import OP_TYPE_LABEL
+from app.services.importer.near_duplicate import mark_duplicates
 from app.services.importer.registry import get_parser
 from app.services.txn_name_resolver import display_asset_name
 
@@ -199,21 +199,9 @@ class ParsingMixin:
                 }
             )
 
-        # 去重检查（#1020 / #1065：去重作用域降为 ledger 级，查询补 ledger_id 维度）
-        # 与复合唯一约束 (ledger_id, import_hash) 对齐：DB 端先按 hash 子集缩小，
-        # Python 端再按 (ledger_id, import_hash) 精确判定，避免跨账本误判重复。
-        hashes = [r['import_hash'] for r in rows if r.get('import_hash')]
-        existing_pairs = set()
-        if hashes:
-            for t in (
-                self.db.query(Transaction.ledger_id, Transaction.import_hash)
-                .filter(Transaction.family_id == self.family_id, Transaction.import_hash.in_(hashes))
-                .all()
-            ):
-                existing_pairs.add((t.ledger_id, t.import_hash))
-        for row in rows:
-            if row.get('import_hash') and (row.get('ledger_id'), row['import_hash']) in existing_pairs:
-                row['is_duplicate'] = True
+        # 去重：精确指纹（同来源重跑）+ 跨来源近似命中（AI 补录跨精度，2026-12-04 010710）
+        # 为什么不能只靠 import_hash（source / nav 进了指纹）见 importer/near_duplicate.py
+        mark_duplicates(self.db, self.family_id, rows)
 
         error_count = sum(1 for r in rows if r.get('error'))
         duplicate_count = sum(1 for r in rows if r.get('is_duplicate'))

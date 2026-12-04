@@ -1,0 +1,217 @@
+# -*- coding: utf-8 -*-
+"""跨来源近似重复判定的回归网（2026-12-04 010710 事故）。
+
+真实事故形态（本文件的数据就是照那次取的）：
+2026-06-11 手工导入的申购是「确认日 + 截图净值保留 3 位」，
+2026-12-04 AI 识别补录同一批是「申请日 + 确认净值 4 位小数」，
+``compute_record_hash`` 里 source / nav 两个维度都不同 ⇒ 精确指纹必然判不出重复。
+"""
+
+from datetime import date, datetime
+
+from app.domains.ledgers.models import Ledger
+from app.domains.transactions.models import Transaction
+from app.services.importer.near_duplicate import (
+    drop_confirmed_duplicates,
+    mark_duplicates,
+)
+
+#: 2026-06-11 那条真实旧流水：657.12 份 / 1000.01 元 / 净值 1.5200
+_OLD = dict(
+    symbol='010710',
+    txn_type='buy',
+    trade_date=datetime(2025, 9, 24),
+    confirm_date=date(2025, 9, 24),
+    quantity=6571200,
+    price=15200,
+    amount=100001,
+    import_hash='old-hash-010710',
+)
+
+
+def _ledger(db, name='支付宝', ledger_type='fund'):
+    ledger = Ledger(name=name, ledger_type=ledger_type, family_id=1)
+    db.add(ledger)
+    db.commit()
+    return ledger
+
+
+def _existing(db, ledger, **over):
+    data = dict(_OLD, ledger_id=ledger.id, family_id=1, status='success', symbol_norm='OTC:010710')
+    data.update(over)
+    txn = Transaction(**data)
+    db.add(txn)
+    db.commit()
+    return txn
+
+
+def _row(ledger_id, **over):
+    """AI 识别出来的预览行（金额元 / 份额份 / 日期字符串，与前端回传同形）。"""
+    row = dict(
+        ledger_id=ledger_id,
+        symbol='010710',
+        op_type='buy',
+        trade_date='2025-09-23',
+        confirm_date='2025-09-24',
+        amount=1000.01,
+        quantity=657.12,
+        price=1.5218,
+        import_hash='new-hash-010710',
+        is_duplicate=False,
+    )
+    row.update(over)
+    return row
+
+
+def test_near_duplicate_matches_across_source_and_nav_precision(db):
+    """事故原形：source 不同（指纹含它）+ 净值精度不同（13.6 万翻倍就是这么来的）。"""
+    ledger = _ledger(db)
+    old = _existing(db, ledger)
+    row = _row(ledger.id)
+
+    mark_duplicates(db, 1, [row])
+
+    assert row['is_duplicate'] is True
+    assert row['duplicate_reason'] == 'near'
+    assert row['duplicate_of'] == {'id': old.id, 'confirm_date': '2025-09-24', 'amount': 1000.01}
+
+
+def test_near_duplicate_ignores_trade_date_drift(db):
+    """申请日差一天不算不同：各来源对 T / T+1 的记法不一致，只有确认日可比。"""
+    ledger = _ledger(db)
+    _existing(db, ledger, trade_date=datetime(2025, 9, 25))
+    row = _row(ledger.id, trade_date='2025-09-23')
+
+    mark_duplicates(db, 1, [row])
+
+    assert row['is_duplicate'] is True
+
+
+def test_near_duplicate_rejects_amount_outside_tolerance(db):
+    """金额差 2% 不是四舍五入，是真另一笔。"""
+    ledger = _ledger(db)
+    _existing(db, ledger)
+    row = _row(ledger.id, amount=1020.0)
+
+    mark_duplicates(db, 1, [row])
+
+    assert row['is_duplicate'] is False
+
+
+def test_near_duplicate_rejects_share_mismatch(db):
+    """金额相同但份额差 6%：同日同额的两笔真实申购必须能分开（份额是第二道闸）。"""
+    ledger = _ledger(db)
+    _existing(db, ledger)
+    row = _row(ledger.id, quantity=700.0)
+
+    mark_duplicates(db, 1, [row])
+
+    assert row['is_duplicate'] is False
+
+
+def test_near_duplicate_consumes_local_row_once(db):
+    """本地 1 条、批内 2 条相同：只剔 1 条，第二条放行（宁可少剔，不可错杀）。"""
+    ledger = _ledger(db)
+    _existing(db, ledger)
+    first, second = _row(ledger.id, import_hash='h1'), _row(ledger.id, import_hash='h2')
+
+    mark_duplicates(db, 1, [first, second])
+
+    assert [first['is_duplicate'], second['is_duplicate']] == [True, False]
+
+
+def test_near_duplicate_is_ledger_scoped(db):
+    """别的账本同日同额不算重复（去重作用域仍是 ledger 级，#1065）。"""
+    ledger = _ledger(db, name='支付宝')
+    other = _ledger(db, name='天天基金')
+    _existing(db, other)
+    row = _row(ledger.id)
+
+    mark_duplicates(db, 1, [row])
+
+    assert row['is_duplicate'] is False
+
+
+def test_near_duplicate_requires_same_direction(db):
+    """买入不会抵掉卖出。"""
+    ledger = _ledger(db)
+    _existing(db, ledger)
+    row = _row(ledger.id, op_type='sell')
+
+    mark_duplicates(db, 1, [row])
+
+    assert row['is_duplicate'] is False
+
+
+def test_near_duplicate_respects_confirm_date_window(db):
+    """确认日差 2 天超出窗口（T+1 之外不是同一笔）。"""
+    ledger = _ledger(db)
+    _existing(db, ledger)
+    row = _row(ledger.id, confirm_date='2025-09-26', trade_date='2025-09-25')
+
+    mark_duplicates(db, 1, [row])
+
+    assert row['is_duplicate'] is False
+
+
+def test_hash_hit_still_wins_before_near_scan(db):
+    """精确指纹命中的行不再进近似段（同一来源重跑的原有语义不变）。"""
+    ledger = _ledger(db)
+    _existing(db, ledger, import_hash='same-hash')
+    row = _row(ledger.id, import_hash='same-hash')
+
+    mark_duplicates(db, 1, [row])
+
+    assert row['is_duplicate'] is True
+    assert row['duplicate_reason'] == 'hash'
+
+
+def test_drop_confirmed_duplicates_blocks_new_hit(db):
+    """落库前复核：预览没标、库里已存在 ⇒ 提交时也要拦住（后端不信任前端）。"""
+    ledger = _ledger(db)
+    _existing(db, ledger)
+    rows = [_row(ledger.id, is_duplicate=False)]
+
+    blocked = drop_confirmed_duplicates(db, 1, rows)
+
+    assert blocked == 1
+    assert rows == []
+
+
+def test_drop_confirmed_duplicates_keeps_user_override(db):
+    """用户勾选保留（keep_duplicate）是逃生门，复核不得吃掉这个选择（#1882）。"""
+    ledger = _ledger(db)
+    _existing(db, ledger)
+    rows = [_row(ledger.id, is_duplicate=True, keep_duplicate=True)]
+
+    blocked = drop_confirmed_duplicates(db, 1, rows)
+
+    assert blocked == 0
+    assert len(rows) == 1
+
+
+def test_drop_confirmed_duplicates_leaves_clean_batch_untouched(db):
+    """库里没有对应流水时一条都不许动（回归：复核不能变成新的丢数据源）。"""
+    ledger = _ledger(db)
+    rows = [_row(ledger.id, amount=888.88)]
+
+    blocked = drop_confirmed_duplicates(db, 1, rows)
+
+    assert blocked == 0
+    assert len(rows) == 1
+
+
+def test_tool_thresholds_match_service():
+    """清理工具与判重服务必须用同一组阈值。
+
+    两套口径漂移的后果很实际：服务判「重复」把它们标成 is_duplicate，
+    清理工具却因为窗口更窄漏掉它，用户看到「标了重复、库里还在」。
+    """
+    from decimal import Decimal
+
+    from app.services.importer import near_duplicate
+    from app.tools import cleanup_ai_import_duplicates as tool
+
+    assert tool.DATE_WINDOW == near_duplicate.DATE_WINDOW
+    assert Decimal(str(tool.AMOUNT_TOL)) == near_duplicate.AMOUNT_TOL
+    assert Decimal(str(tool.SHARES_TOL)) == near_duplicate.SHARES_TOL
