@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { injectSupabaseSession } from "./support/session";
+import { chooseUploadSource } from "./support/importFlow";
 
 /**
  * #1790 预览表格行内就地编辑（弹层改就地 + Enter/Esc/Tab 键盘 + 金额自动重算 + 11 列收敛）。
@@ -115,6 +116,7 @@ async function openPreview(page: Page, rows: typeof ROWS) {
     })
     .first()
     .click();
+  await chooseUploadSource(page);
 
   await page.locator(".golden-upload input[type=file]").setInputFiles({
     name: "trades.csv",

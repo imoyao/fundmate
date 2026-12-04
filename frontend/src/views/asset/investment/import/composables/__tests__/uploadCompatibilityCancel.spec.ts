@@ -87,7 +87,7 @@ const RES = {
 function setup() {
   const w = useImportWizard();
   w.selectedLedgerId.value = 1;
-  // 真实前置态：用户选账户经 onAccountSelected 把 currentStep 置 1，再上传
+  // 真实前置态：用户选账户后点「上传交易文件」卡进入第 1 步，再上传
   w.currentStep.value = 1;
   w.ledgers.value = [
     {

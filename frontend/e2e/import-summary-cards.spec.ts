@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { injectSupabaseSession } from "./support/session";
+import { chooseUploadSource } from "./support/importFlow";
 
 /**
  * 导入预览「概览条」（原 #1791 三卡片，2026-11-02 改为一栏胶囊）。
@@ -138,7 +139,7 @@ async function openPreview(page: Page) {
 
   await page.goto("/#/inventory/investment/import");
 
-  // 步骤1：选账户（选中即自动进入步骤2）
+  // 步骤1：选账户 → 点「上传交易文件」卡进入步骤2
   await page.locator(".account-select").click();
   await page
     .locator(".el-select-dropdown:visible .el-select-dropdown__item", {
@@ -146,6 +147,7 @@ async function openPreview(page: Page) {
     })
     .first()
     .click();
+  await chooseUploadSource(page);
 
   // 步骤2：上传（解析已打桩，真实走 handleUpload 链路）
   await page.locator(".golden-upload input[type=file]").setInputFiles({

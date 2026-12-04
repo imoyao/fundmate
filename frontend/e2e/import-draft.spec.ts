@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { injectSupabaseSession } from "./support/session";
+import { chooseUploadSource } from "./support/importFlow";
 
 /**
  * #1789 回归网：导入向导草稿的 30s 自动保存 / 7 天过期 / 离开三选提示。
@@ -122,6 +123,7 @@ async function preparePreview(page: Page) {
   await page.goto(IMPORT_URL);
   await page.locator(".account-select").click();
   await page.getByRole("option", { name: "测试证券账户" }).click();
+  await chooseUploadSource(page);
   await page.locator(".upload-step input[type='file']").setInputFiles({
     name: "e2e-transactions.csv",
     mimeType: "text/csv",
