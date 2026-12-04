@@ -107,7 +107,9 @@ def _holding_candidates_to_rows(items: list, ledger_id) -> list:
             StandardHoldingRecord(
                 symbol=it.get('symbol') or it.get('code', ''),
                 name=it.get('name') or '',
-                asset_type=it.get('asset_type') or '',
+                # 名称-only 行由 enrich 回填的是通用键 `type`（交易/持仓共用那段反查），
+                # 持仓侧字段叫 asset_type；不并过来会让「按名称反查命中」的行丢了类型
+                asset_type=it.get('asset_type') or it.get('type') or '',
                 shares=it.get('shares') or 0,
                 nav=it.get('avg_cost') or 0,
                 market_value=it.get('market_value') or 0,
@@ -128,7 +130,17 @@ def _holding_candidates_to_rows(items: list, ledger_id) -> list:
             records, _ledger_name(ledger_id), ledger_id, source=PositionSource.AI_HOLDING.value
         )
 
-    return result['rows']
+    # 告警随行回前端：`preview_holding_records` 只按记录造行，不认识 enrich 追加的
+    # `warnings`（交易侧由 apply_row_display_fields 合并，持仓侧此前没有这一步）。
+    # 行与候选是 1:1 同序（records 由 items 逐条造、_holding_rows_from_records 逐条造行），
+    # 但长度不一致时宁可不合并，也不按位置错配——错配会把「这行要补代码」贴到别的行上。
+    rows = result['rows']
+    if len(rows) == len(items):
+        for row, it in zip(rows, items):
+            warnings = list(it.get('warnings') or [])
+            if warnings:
+                row['warnings'] = warnings
+    return rows
 
 
 @ocr_bp.post('/recognize/', strict_slashes=False)

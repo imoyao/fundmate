@@ -330,10 +330,48 @@ class TestHoldingRecognizeValidate:
         )
         assert items == []
 
-    def test_invalid_code_dropped(self, db, monkeypatch):
+    def test_invalid_code_without_name_dropped(self, db, monkeypatch):
+        """代码非法且名称也空 → 没有任何身份线索，丢弃。"""
         items = self._recognize(
             monkeypatch,
-            '[{"code":"abc","name":"某基金","market_value":1000}]',
+            '[{"code":"abc","name":"","market_value":1000}]',
+        )
+        assert items == []
+
+    def test_name_only_resolved_from_catalog(self, db, monkeypatch):
+        """E账户持仓截图只印名称 → 本地基金表精确反查代码，持仓行保留（与交易侧同口径）。"""
+        from app.domains.funds.models import Fund
+
+        db.add(Fund(fund_code='007450', name='兴全多维价值混合C'))
+        db.commit()
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"","name":"兴全多维价值混合C","shares":6207.44,'
+            '"avg_cost":1.9515,"market_value":12113.82,"snapshot_date":"2026-08-20"}]',
+        )
+        assert len(items) == 1
+        assert items[0]['code'] == '007450'
+        assert items[0]['symbol'] == '007450'
+        assert items[0]['shares'] == 6207.44
+        assert items[0]['market_value'] == 12113.82
+        assert any('已按名称反查' in w for w in items[0]['warnings'])
+
+    def test_name_only_unresolved_kept_with_warning(self, db, monkeypatch):
+        """名称反查不到 → 保留候选+告警交预览表补选，不再整张判「无法识别」。"""
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"","name":"未收录测试基金C","shares":1000,"market_value":1951.5}]',
+        )
+        assert len(items) == 1
+        assert items[0]['code'] == ''
+        assert items[0]['symbol'] == ''
+        assert any('请在预览表补填' in w for w in items[0]['warnings'])
+
+    def test_name_only_without_shares_or_value_dropped(self, db, monkeypatch):
+        """放宽的是「身份线索」，不是「有没有持仓数据」：份额与市值全空仍丢弃。"""
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"","name":"兴全多维价值混合C"}]',
         )
         assert items == []
 
@@ -370,6 +408,28 @@ class TestHoldingScenarioAPI:
         assert rows[0]['snapshot_date'] == '2026-08-20'
         assert rows[0]['source'] == 'ai_holding'
         assert data['usage']['used'] == 1
+
+    def test_name_only_holding_row_carries_warning_to_preview(self, client, db, monkeypatch):
+        """名称反查不到的持仓行要带着告警出现在预览里，而不是消失或静默留白。
+
+        两段都要成立：识别层保留行（validate 放宽），转预览行时把 enrich 追加的
+        `warnings` 随行带回（`_holding_candidates_to_rows` 此前不合并，前端拿不到
+        「这行要补代码」的理由，只能看到代码列空空）。
+        """
+        monkeypatch.setattr(
+            llm_module,
+            'call_llm',
+            lambda content, system_prompt, **kw: (
+                '[{"code":"","name":"未收录测试基金C","shares":1000,"market_value":1951.5}]'
+            ),
+        )
+        resp = client.post('/api/ocr/parse', json={'text': '持仓截图', 'scenario': 'holding_import'})
+        assert resp.status_code == 200
+        rows = resp.get_json()['data']['rows']
+        assert len(rows) == 1
+        assert rows[0]['symbol'] == ''
+        assert rows[0]['name'] == '未收录测试基金C'
+        assert any('请在预览表补填' in w for w in rows[0]['warnings'])
 
     def test_holding_usage_independent(self, client, db, monkeypatch):
         """holding_import 与 ocr_import/txn_import 用量独立分桶。"""

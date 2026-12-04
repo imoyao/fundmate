@@ -481,7 +481,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/ai_recognizer/mcp_server.py": {'lines': 82, 'max_func': 9, 'max_cc': 3},
     "backend/app/services/ai_recognizer/narrative_blocks.py": {'lines': 180, 'max_func': 60, 'max_cc': 24},
     "backend/app/services/ai_recognizer/recognizers/__init__.py": {'lines': 10, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/ai_recognizer/recognizers/holding_recognizer.py": {'lines': 102, 'max_func': 39, 'max_cc': 17},
+    "backend/app/services/ai_recognizer/recognizers/holding_recognizer.py": {'lines': 42, 'max_func': 3, 'max_cc': 1},
     "backend/app/services/ai_recognizer/recognizers/txn_recognizer.py": {'lines': 42, 'max_func': 3, 'max_cc': 1},
     "backend/app/services/ai_recognizer/recognizers/watchlist_recognizer.py": {'lines': 63, 'max_func': 9, 'max_cc': 5},
     "backend/app/services/ai_recognizer/registry.py": {'lines': 98, 'max_func': 9, 'max_cc': 4},
@@ -489,7 +489,9 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/ai_recognizer/safety/intent_guard.py": {'lines': 203, 'max_func': 26, 'max_cc': 11},
     "backend/app/services/ai_recognizer/safety/output_filter.py": {'lines': 217, 'max_func': 42, 'max_cc': 14},
     "backend/app/services/ai_recognizer/safety/repeat_tracker.py": {'lines': 114, 'max_func': 18, 'max_cc': 7},
-    "backend/app/services/ai_recognizer/schemas.py": {'lines': 104, 'max_func': 0, 'max_cc': 0},
+    # 2026-12-04 持仓候选补 warnings 字段（名称-only 行要把「请补代码」带回前端）：
+    # 契约改动落在唯一的候选行 TypedDict 上，无法下沉 ⇒ 104→106（+1 字段 +1 注释行）
+    "backend/app/services/ai_recognizer/schemas.py": {'lines': 106, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/ai_recognizer/session_list.py": {'lines': 124, 'max_func': 20, 'max_cc': 6},
     "backend/app/services/ai_recognizer/session_store.py": {'lines': 89, 'max_func': 21, 'max_cc': 3},
     "backend/app/services/ai_recognizer/tool_budget.py": {'lines': 117, 'max_func': 14, 'max_cc': 5},
