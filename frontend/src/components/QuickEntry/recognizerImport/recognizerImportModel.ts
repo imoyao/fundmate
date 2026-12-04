@@ -61,6 +61,19 @@ export const IMPORT_TAB_OPTIONS: { label: string; value: ImportTab }[] = [
   { label: "粘贴文本", value: "text" }
 ];
 
+/** 场景展示名：锁定态与可切换态共用，避免两个入口各写一份文案 */
+export const SCENARIO_LABELS: Record<ScenarioOption, string> = {
+  txn_import: "交易识别",
+  holding_import: "持仓识别"
+};
+
+export function scenarioLabelOf(scenario: ScenarioOption): string {
+  return SCENARIO_LABELS[scenario];
+}
+
+/** 保存草稿成功文案：两个入口共用，避免同一操作弹两条近似 toast */
+export const SAVED_DRAFT_MESSAGE = "已存入对账草稿，请在统一对账中心确认入库";
+
 /** 剩余次数低于此值即提示「额度紧张」 */
 export const LOW_QUOTA = 2;
 /** 拉取额度失败时的兜底值 */

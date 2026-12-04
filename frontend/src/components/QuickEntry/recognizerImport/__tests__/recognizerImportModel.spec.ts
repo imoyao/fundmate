@@ -1,8 +1,12 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_QUOTA,
   EMPTY_QUOTA_HINT,
   LOW_QUOTA,
+  SAVED_DRAFT_MESSAGE,
+  SCENARIO_LABELS,
+  SCENARIO_OPTIONS,
   applyCodeToRows,
   buildCandidates,
   canRecognizeOf,
@@ -10,12 +14,16 @@ import {
   domainOf,
   fileToBase64,
   recognizeFailureOf,
+  scenarioLabelOf,
   usageFeatureOf,
   usageHintOf,
   usageIconOf,
   usageStateClassOf,
   type PreviewRow
 } from "../recognizerImportModel";
+
+const read = (rel: string): string =>
+  readFileSync(new URL(rel, import.meta.url), "utf8");
 
 const txnRow = {
   symbol: "110011",
@@ -80,6 +88,46 @@ describe("场景 → feature / 域", () => {
   it("交易 → 域 C，持仓 → 域 A", () => {
     expect(domainOf("txn_import")).toBe("C");
     expect(domainOf("holding_import")).toBe("A");
+  });
+
+  it("锁定态标签与可切换态选项共用同一份文案", () => {
+    for (const option of SCENARIO_OPTIONS) {
+      expect(scenarioLabelOf(option.value)).toBe(option.label);
+      expect(SCENARIO_LABELS[option.value]).toBe(option.label);
+    }
+  });
+});
+
+describe("两个入口共用同一识别弹窗（源码契约）", () => {
+  const drawerSource = read("../../TransactionDrawer.vue");
+  const workbenchSource = read(
+    "../../../../views/asset/investment/reconcile-workbench/index.vue"
+  );
+  const composableSource = read("../useRecognizerImport.ts");
+  const modalSource = read("../../RecognizerImportModal.vue");
+
+  it("手动记账与对账中心都渲染 RecognizerImportModal，只有前者锁 txn_import", () => {
+    expect(drawerSource).toContain("RecognizerImportModal");
+    expect(workbenchSource).toContain("RecognizerImportModal");
+    expect(drawerSource).toContain('scenario-lock="txn_import"');
+    expect(workbenchSource).not.toContain("scenario-lock");
+  });
+
+  it("两个入口都不自建识别请求，端点只在共享组件链上", () => {
+    for (const source of [drawerSource, workbenchSource]) {
+      expect(source).not.toContain("recognizeImage(");
+      expect(source).not.toContain("parseImportText(");
+      expect(source).not.toContain("/api/ocr/");
+    }
+  });
+
+  it("保存成功只弹一条 toast，文案来自共享常量", () => {
+    expect(composableSource).toContain(
+      "ElMessage.success(SAVED_DRAFT_MESSAGE)"
+    );
+    expect(drawerSource).not.toContain("ElMessage.success");
+    expect(SAVED_DRAFT_MESSAGE).toContain("对账草稿");
+    expect(modalSource).toContain("scenarioLabelOf(scenario)");
   });
 });
 
