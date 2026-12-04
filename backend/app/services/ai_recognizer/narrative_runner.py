@@ -85,6 +85,7 @@ def build_prompt(
         + (f'该工具的语义说明（用于理解字段含义，不得超出数据本身发挥）：{tool_desc}\n' if tool_desc else '')
         + plan_executor.source_line(result, tool_name, data_json)
         + narrative_prompt_mod.OUTPUT_CONTRACT
+        + narrative_prompt_mod.LANGUAGE_CONTRACT
         + thinking.numeric_format_clause(thinking_param)
         + narrative_prompt_mod.TAIL_CONSTRAINTS
     )
