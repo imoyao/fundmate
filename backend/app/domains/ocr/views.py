@@ -14,8 +14,6 @@
                       复用 /api/importers/holdings/confirm 入库，绝不建交易流水）——见 #1018
 """
 
-from datetime import date
-
 from apiflask import APIBlueprint
 from flask import g, jsonify, request
 from loguru import logger
@@ -29,7 +27,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.ocr.schemas import OCRParseTextRequest, OCRRecognizeRequest
 from app.services.ai_recognizer import guards
 from app.services.ai_recognizer.registry import get_recognizer
-from app.services.import_records import StandardHoldingRecord
+from app.services.importer import holding_candidates
 from app.services.importer.candidates import apply_row_display_fields, txn_candidates_to_records
 from app.services.importer.orchestrator import ImportOrchestrator
 
@@ -88,39 +86,12 @@ def _holding_candidates_to_rows(items: list, ledger_id) -> list:
     POST /api/importers/holdings/confirm（commit_holdings）落库，绝不经过
     process_buy_or_deposit 交易管线——修复 #1018（AI 持仓识别误建流水）。
 
-    候选行字段（HoldingRecognizer 输出，已 enrich）：
-        code / symbol / asset_type / name / shares / avg_cost / market_value / snapshot_date
+    候选行 → 记录的字段映射在 `services/importer/holding_candidates.py`（视图只留编排）。
     """
     if not items:
         return []
 
-    records = []
-    for it in items:
-        snap_raw = it.get('snapshot_date') or ''
-        snap = None
-        if snap_raw:
-            try:
-                snap = date.fromisoformat(snap_raw)
-            except ValueError:
-                snap = None
-        records.append(
-            StandardHoldingRecord(
-                symbol=it.get('symbol') or it.get('code', ''),
-                name=it.get('name') or '',
-                # 名称-only 行由 enrich 回填的是通用键 `type`（交易/持仓共用那段反查），
-                # 持仓侧字段叫 asset_type；不并过来会让「按名称反查命中」的行丢了类型
-                asset_type=it.get('asset_type') or it.get('type') or '',
-                shares=it.get('shares') or 0,
-                nav=it.get('avg_cost') or 0,
-                market_value=it.get('market_value') or 0,
-                snapshot_date=snap,
-                currency='CNY',
-                source=PositionSource.AI_HOLDING.value,
-                ledger_id=ledger_id,
-                account_name='',
-                import_hash='',
-            )
-        )
+    records = holding_candidates.records_from_candidates(items, ledger_id)
 
     from app.core.database import get_session
 
@@ -130,17 +101,7 @@ def _holding_candidates_to_rows(items: list, ledger_id) -> list:
             records, _ledger_name(ledger_id), ledger_id, source=PositionSource.AI_HOLDING.value
         )
 
-    # 告警随行回前端：`preview_holding_records` 只按记录造行，不认识 enrich 追加的
-    # `warnings`（交易侧由 apply_row_display_fields 合并，持仓侧此前没有这一步）。
-    # 行与候选是 1:1 同序（records 由 items 逐条造、_holding_rows_from_records 逐条造行），
-    # 但长度不一致时宁可不合并，也不按位置错配——错配会把「这行要补代码」贴到别的行上。
-    rows = result['rows']
-    if len(rows) == len(items):
-        for row, it in zip(rows, items):
-            warnings = list(it.get('warnings') or [])
-            if warnings:
-                row['warnings'] = warnings
-    return rows
+    return holding_candidates.apply_candidate_display_fields(result['rows'], items)
 
 
 @ocr_bp.post('/recognize/', strict_slashes=False)

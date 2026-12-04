@@ -27,7 +27,7 @@
     >
       <el-table-column label="代码" width="110">
         <template #default="{ row }">
-          <span v-if="row.symbol">{{ row.symbol }}</span>
+          <span v-if="row.symbol">{{ reconSymbolCode(row.symbol) }}</span>
           <el-tag v-else type="warning" size="small">待补代码</el-tag>
         </template>
       </el-table-column>
@@ -47,7 +47,7 @@
     <el-table v-else :data="rows" size="small" stripe class="disc-table">
       <el-table-column label="代码" width="110">
         <template #default="{ row }">
-          <span v-if="row.symbol">{{ row.symbol }}</span>
+          <span v-if="row.symbol">{{ reconSymbolCode(row.symbol) }}</span>
           <el-tag v-else type="warning" size="small">待补代码</el-tag>
         </template>
       </el-table-column>
@@ -72,6 +72,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { RecognizerCandidate } from "@/composables/useReconDraft";
+import { reconSymbolCode } from "../utils/reconDisplay";
 
 /** AI 识别候选面板（#980 拆分自 index.vue，零行为变更；#1250 / P3-1）：
  *  AI 识别结果落草稿后在三域 Tab 顶部展示，确认后入库并触发对应域对账。

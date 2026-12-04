@@ -312,11 +312,14 @@ BASELINE: dict[str, dict[str, int]] = {
         "commits": 0,
         "max_func": 34,
     },
+    # 2026-12-04 收紧（**非放宽**）：持仓候选 → 记录的字段映射下沉到
+    # `services/importer/holding_candidates.py`（名称反查的 type 归并、告警随行、
+    # 快照日解析都属业务规则），视图只留编排 ⇒ 214→187、max_func 48→44
     "backend/app/domains/ocr/views.py": {
-        "lines": 214,
+        "lines": 187,
         "orm_queries": 1,
         "commits": 0,
-        "max_func": 48,
+        "max_func": 44,
     },
     # 2026-10-24 重取（#871 / #2133 收敛，**方案 C**，非放宽）：TWR 两套实现二选一，
     # 保留 `#2133` 的日因子引擎（pnl_calendar daily_pnl 连乘，与收益日历同源），
@@ -517,11 +520,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # `orm_queries` / `commits` 仍为 **0**——没有任何查询或事务边界回到视图，
     # 没有可下沉的业务规则。按 --report 实测回写：334 → 346、max_func 31 → 43
     # （穿透端点自身 span 43 ≤ 硬上限 60）。同 #2134 / #2135 先例。
-        # 2026-11-23 账户可见性读路径（#3246 第三段 / D127）：443 → 445。`/summary/` 与
+    # 2026-11-23 账户可见性读路径（#3246 第三段 / D127）：443 → 445。`/summary/` 与
     # `/summary/distributions/` 各补一个 `visible_ledger_id_set(db)` 实参（+1 import 行、
     # +1 局部变量），聚合口径全在 `services/summary_service.py` 与 `services/summary_scope.py`，
     # 视图仍零 ORM 查询、零事务（orm_queries / commits / max_func 三维实测不动）。
-"backend/app/domains/summary/views.py": {
+    "backend/app/domains/summary/views.py": {
         # 2026-11-28 重取（D135 组合快照，`/summary/snapshots/` 多一个可选 `portfolio_id`：
         # 解析 +1 行、实参同一行；docstring 压缩抵掉 ⇒ 450 → 448，真实收敛）。
         # 2026-11-28 重取（三期 D，**给既有端点补作用域**，非放宽）：445 → 450。
