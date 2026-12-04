@@ -81,6 +81,16 @@ const mismatchHint = computed(() => {
   >
     <el-tag type="warning" size="small">重复</el-tag>
   </el-tooltip>
+  <!-- 批内「同日同标同额」：判据分不清「同一笔导了两次」与「同一天真买了两笔
+       等额」，所以只提醒、不替用户删——这行仍会正常导入（后端仅写
+       duplicate_warning，绝不置 is_duplicate）。 -->
+  <el-tooltip
+    v-else-if="kind === 'duplicateWarning'"
+    :content="row.duplicate_warning"
+    placement="top"
+  >
+    <el-tag type="warning" size="small">疑似重复</el-tag>
+  </el-tooltip>
   <el-tag v-else-if="kind === 'error'" type="danger" size="small">错误</el-tag>
   <!-- #2836：与「金额不符」同一批补上的分支。代码未匹配的行原先也一路落到
        「正常」——它是 fix 分类里最容易漏配标签的一档，因为行本身字段齐全。 -->

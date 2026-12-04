@@ -47,6 +47,14 @@ export interface ImportPreviewRow {
   link_warning: string;
   /** 被配对规则消费（非空 = 不入账：效果已由同组主记录覆盖） */
   consumed_by: string;
+  /**
+   * 批内「同日同标同额」疑似重复的提示文案（**只提醒，不拦导入**）。
+   * 与 `is_duplicate` 严格分开：后者在 commit 里等于「跳过不落库」，而这条
+   * 只是告诉用户「这批里还有一行长得一样」，删不删由用户自己决定。
+   */
+  duplicate_warning?: string;
+  /** 疑似重复的批内行号（1-based，与表格首列一致）；无提示时不存在 */
+  duplicate_of_row?: number;
   /** 原始成交金额（同花顺专用） */
   trade_amount: number;
   /** 净发生金额绝对值（同花顺专用） */
