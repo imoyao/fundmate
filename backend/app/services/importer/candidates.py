@@ -73,7 +73,12 @@ def txn_candidates_to_records(items: list) -> list:
                 shares=Decimal(str(it['shares'])) if it.get('shares') else None,
                 nav=Decimal(str(it['nav'])) if it.get('nav') else None,
                 fee=Decimal(str(it.get('fee') or 0)),
-                raw_op_type=it.get('business_type', ''),
+                # AI 识别没有「券商原文」：business_type 是模型归一化后的英文枚举
+                # （buy / sell / dividend_cash…），不是交割单上的原话。此前把它塞进
+                # raw_op_type，预览行「券商原文」（orchestrator_parse.py:196 取
+                # `rec.raw_op_type`）就在产品名后面多出一个 buy / sell，与操作列的
+                # 「买入 / 卖出」重复且挤掉真正的备注位。故留空。
+                raw_op_type='',
                 source=PositionSource.AI_TXN.value,
             )
         )

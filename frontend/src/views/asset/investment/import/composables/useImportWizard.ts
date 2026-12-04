@@ -211,6 +211,10 @@ export function useImportWizard() {
     const normalized = addRowKeys(
       rows.map(row => ({
         ...row,
+        // 账本归属必须随行带走：confirm 只回传行、不带账户上下文，后端 commit 按
+        // row['ledger_id'] 落库（orchestrator_commit.py:160）。缺了它，整批行会被
+        // ledger_guard 判成「缺少目标账本」全部跳过——即便用户在第 0 步已选好账户。
+        ledger_id: row.ledger_id ?? ledger?.id ?? null,
         account_name: ledger?.name || "",
         allocation: row.allocation ?? defaultAlloc,
         op_type: row.op_type || "buy",
@@ -981,7 +985,7 @@ export function useImportWizard() {
 
   async function confirmImport() {
     if (!selectedLedgerId.value)
-      return ElMessage.warning("请先在第二步选择导入账户");
+      return ElMessage.warning("请先在第一步选择导入账户");
 
     const ledger = ledgers.value.find(l => l.id === selectedLedgerId.value);
     if (!ledger) return ElMessage.error("所选账户无效，请重新选择");
@@ -993,6 +997,10 @@ export function useImportWizard() {
         row.allocation =
           row.allocation || ledger.default_allocation || "longterm";
       row.account_name = ledger.name;
+      // 兜底补账本归属：历史草稿 / 早期 AI 识别通道的预览行没有 ledger_id，
+      // 只补 account_name 时后端仍判「缺少目标账本」→ 整批跳过。行上已有值
+      // （解析期就带了）不覆盖，避免把明细行改挂到别的账户。
+      if (row.ledger_id == null) row.ledger_id = ledger.id;
     });
 
     // #1010：转账行不再前端剔除，交由后端统一裁决（已关联现金账户时生成现金侧记录）

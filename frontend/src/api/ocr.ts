@@ -49,6 +49,10 @@ export interface OcrTxnRow {
   amount: number;
   fee: number;
   trade_date: string;
+  /** 目标账本（后端 enrich 按请求里的 ledger_id 回填；confirm 靠它落库） */
+  ledger_id?: number | null;
+  /** 账户名（后端同一阶段按 ledger_id 反查；前端第 0 步选中的账户） */
+  account_name?: string;
   import_hash: string;
   source: string;
   is_duplicate: boolean;
