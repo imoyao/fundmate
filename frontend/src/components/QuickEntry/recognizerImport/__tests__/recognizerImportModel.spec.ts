@@ -215,7 +215,8 @@ describe("recognizeFailureOf", () => {
   it("429 → warning，优先用后端给的文案", () => {
     const fallback = recognizeFailureOf({ response: { status: 429 } });
     expect(fallback.level).toBe("warning");
-    expect(fallback.message).toContain("次数已用完");
+    // 兜底句与「额度用尽」共用同一条常量（@/constants/ocr）：同一件事不再两种说法
+    expect(fallback.message).toBe(EMPTY_QUOTA_HINT);
 
     const custom = recognizeFailureOf({
       response: { status: 429, data: { message: "今日额度已耗尽" } }

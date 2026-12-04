@@ -1,4 +1,3 @@
-import { errorMessageOf } from "@/utils/errorMessage";
 import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
@@ -17,6 +16,7 @@ import {
 } from "@/api/ocr";
 import { confirmHoldingImport } from "@/api/importer";
 import { getLedgers, type LedgerItem } from "@/api/ledger";
+import { RECOGNIZE_EMPTY_HINT, recognizeFailureOf } from "@/constants/ocr";
 import { useReconDraft, type ReconDomain } from "@/composables/useReconDraft";
 
 /**
@@ -225,7 +225,9 @@ export function useEaccountImport() {
       }
       const rows = (resp.rows || []) as OcrHoldingRow[];
       if (!rows.length) {
-        ElMessage.warning("未识别到有效持仓，请检查文本或图片内容");
+        // 口径与四处 AI 识别入口一致（@/constants/ocr）：原来这里是「未识别到有效
+        // 持仓，请检查文本或图片内容」——同一件事在弹窗里是另一句话。
+        ElMessage.warning(RECOGNIZE_EMPTY_HINT);
         return;
       }
       previewRows.value = rows.map(mapHoldingRow);
@@ -243,7 +245,11 @@ export function useEaccountImport() {
       ElMessage.success(`识别成功，共 ${rows.length} 条持仓`);
       await fetchAiUsage();
     } catch (e) {
-      ElMessage.error(errorMessageOf(e) || "AI 识别失败，请稍后重试");
+      // 503 / 429 / 超时的分支与「失败不消耗次数」的措辞统一走 @/constants/ocr：
+      // 原来只用 errorMessageOf 兜一句「AI 识别失败，请稍后重试」，用户不知道
+      // 这次失败到底扣没扣次数（后端其实是返还的）。
+      const { message, level } = recognizeFailureOf(e);
+      ElMessage[level](message);
     } finally {
       aiRecognizing.value = false;
     }
