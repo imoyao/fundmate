@@ -25,7 +25,7 @@ const emit = defineEmits<{
       识别到 {{ rows.length }} 条，核对无误后「确认进草稿」
     </div>
     <div class="preview-scroll">
-      <!-- table-col-allow: 10 列合计 1130 > 720 弹窗，已横滚，名称列只取自身 min-width 120（#3210） -->
+      <!-- table-col-allow: 10 列合计 1140 > 720 弹窗，已横滚，名称列只取自身 min-width 120（#3210） -->
       <el-table :data="rows" size="small" stripe class="preview-table">
         <el-table-column label="代码" width="180">
           <template #default="{ row }">
