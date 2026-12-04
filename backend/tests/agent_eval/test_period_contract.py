@@ -107,3 +107,38 @@ def test_plan_all_steps_self_computed_fails(contract):
     ]
     ok, why = contract.evaluate_plan(traces, _expect_plan('last_3_months'))
     assert not ok and 'period' in why
+
+
+def test_plan_date_step_without_period_fails(contract):
+    """多步里只给首步写 period：后续日期类工具落到「全期」，两份口径混在一起。
+
+    2026-12-04 chain-01 的形态：首步带区间，后两步不带；叙事轮拿到的是
+    「近 3 个月」标题下的一串全历史数字 —— 不报错，比报错更难发现。
+    """
+    expect = {
+        'status': 'result',
+        'tool': 'get_return_attribution',
+        'plan': [{'tool': 'get_portfolio_vs_benchmark'}, {'tool': 'get_return_attribution'}],
+        'period': 'last_3_months',
+    }
+    traces = [
+        _trace('get_portfolio_vs_benchmark', {'period': 'last_3_months'}),
+        _trace('get_return_attribution', {}),
+    ]
+    ok, why = contract.evaluate_plan(traces, expect)
+    assert not ok and 'get_return_attribution' in why
+
+
+def test_plan_every_date_step_with_period_passes(contract):
+    """每步各自声明口径（包括非日期工具不带）即通过。"""
+    expect = {
+        'status': 'result',
+        'tool': 'get_return_attribution',
+        'plan': [{'tool': 'list_position_pnl'}, {'tool': 'get_return_attribution'}],
+        'period': 'last_3_months',
+    }
+    traces = [
+        _trace('list_position_pnl', {}),
+        _trace('get_return_attribution', {'period': 'last_3_months'}),
+    ]
+    assert contract.evaluate_plan(traces, expect) == (True, '')

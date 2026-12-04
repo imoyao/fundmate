@@ -100,7 +100,7 @@ import app.domains.watchlist.models  # noqa: E402,F401
 import app.models.sync_log  # noqa: E402,F401
 from app.core.database import init_db, user_session  # noqa: E402
 from app.domains.agent.models import AgentSession, AgentTrace  # noqa: E402
-from app.services.ai_recognizer import agent_loop, session_store  # noqa: E402
+from app.services.ai_recognizer import agent_loop, session_store, time_scope  # noqa: E402
 from app.services.ai_recognizer.llm import ARK_MODEL_AGENT  # noqa: E402
 
 DEFAULT_CASES = BACKEND_DIR / 'tests' / 'agent_eval' / 'cases.yaml'
@@ -238,16 +238,22 @@ def evaluate_plan(traces, expect):
     absent = [name for name in want_require if name not in executed]
     if absent:
         return False, f'执行序列缺必需工具 {absent}：实际 {executed}'
-    # 多步用例的 period 判据：不按位置（哪一步带口径都行），只要求**至少一步**
-    # 把相对时间交给了 period。多步常有一个不受理日期的工具（performance / pnl），
-    # 它拿不到 period 是正常的；但若所有步骤都自己倒推日期，D151 的契约就没被遵守。
+    # 多步用例的 period 判据：先要求**至少一步**把相对时间交给 period（多步常有一个
+    # 不受理日期的工具，它拿不到 period 是正常的）；再要求**每一个日期类工具步各自带对**
+    # ——只写首步时，后续步会静默落到「全期」，两份不同口径的数据并排喂给叙事轮，
+    # 用户看到的是「近 3 个月」标题下一串全历史数字，且不报错（2026-12-04 chain-01）。
     want_period = _as_list(expect['period']) if expect.get('period') else []
     if want_period:
-        seen_period = [
-            (t.tool_params or {}).get('period') for t in traces if getattr(t, 'intent', None) == 'execute_tool'
+        seen = [
+            (t.tool_name, (t.tool_params or {}).get('period'))
+            for t in traces
+            if getattr(t, 'intent', None) == 'execute_tool'
         ]
-        if not any(p in want_period for p in seen_period):
-            return False, f'执行序列无任何一步用 period={want_period}：实际 {seen_period}'
+        if not any(p in want_period for _, p in seen):
+            return False, f'执行序列无任何一步用 period={want_period}：实际 {seen}'
+        missing = [name for name, p in seen if name in time_scope.DATE_TOOLS and p not in want_period]
+        if missing:
+            return False, f'这些步没带对 period {missing}：实际 {seen}（每步各自声明口径）'
     # 多步用例仍保留 expect.tool（静态契约要求 result 用例钉工具）：此处让它继续
     # 校验**末步**，避免升级 plan 后 tool 字段沦为摆设。
     want_tool = _as_list(expect['tool']) if expect.get('tool') else []

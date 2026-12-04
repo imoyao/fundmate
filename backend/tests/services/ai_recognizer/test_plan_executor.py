@@ -99,6 +99,8 @@ def test_decision_system_prompt_exposes_plan_instruction():
     sys_prompt = agent_loop._decision_system_prompt()
     assert 'plan' in sys_prompt and '$from_step' in sys_prompt
     assert '不要凭空猜测任何数值' in sys_prompt
+    # 时间口径按步声明：少这句，模型会把 period 只写在首步，后续步静默落到「全期」
+    assert '按步各自声明' in sys_prompt and '不会替你传递时间窗' in sys_prompt
 
 
 # ── 判据 2：多步执行与代码侧参数注入 ──────────────────────────────────────
@@ -410,3 +412,100 @@ def test_run_agent_plan_path_feeds_all_steps_into_narrative(monkeypatch):
     assert '000001' in prompts['narrative'] and '1.23' in prompts['narrative']
     assert [t.tool_name for t in traces] == [T1, T2]
     assert len(out['data']['steps']) == 2
+
+
+# ── 话语级参数（period / 日期）不得跨轮续用（2026-12-04 实测泄漏） ──────────
+def test_utterance_window_never_inherits_across_turns():
+    """上一轮问「上月」留下的 period，不得在下一轮模型漏填时被静默沿用。
+
+    实测：``inherit_params('get_portfolio_vs_benchmark', {'period': 'last_month'}, {})``
+    曾返回 ``{'period': 'last_month'}`` —— 用户问「今年」却拿到上月数字，且不报错。
+    """
+    tool = 'get_portfolio_vs_benchmark'
+    assert _tool_exists(tool)
+    for stale in ({'period': 'last_month'}, {'start_date': '2026-11-01'}, {'end_date': '2026-11-30'}):
+        assert plan_executor.inherit_params(tool, stale, {}) == {}, f'{stale} 不得跨轮续用'
+    # 实体类参数照旧续用：同一句话里的 family_id / benchmark 才是跨轮稳定的
+    assert plan_executor.inherit_params(tool, {'family_id': 1, 'benchmark': '000300.SH'}, {}) == {
+        'family_id': 1,
+        'benchmark': '000300.SH',
+    }
+
+
+def test_remember_params_never_persists_window():
+    """写入端也要拦：否则「已收集参数」那行会告诉模型「时间窗已定」，泄漏转到提示层。"""
+    kept = plan_executor.remember_params(
+        {'fund_code': '023887'},
+        {'period': 'this_year', 'start_date': '2026-01-01', 'fund_code': '023887'},
+    )
+    assert kept == {'fund_code': '023887'}
+
+
+def test_plan_window_is_not_shared_between_steps():
+    """第二步不会自动继承首步的 period：少写就会落到工具缺省（全期），必须可见。"""
+    seen = []
+
+    def runner(name, params, server_ctx=None):
+        seen.append((name, dict(params)))
+        return _out({'items': [{'symbol': 'A'}]})
+
+    plan = [
+        {'tool': 'get_portfolio_vs_benchmark', 'tool_params': {'period': 'last_3_months'}},
+        {'tool': T1, 'tool_params': {'period': 'last_3_months'}, 'params_from': 0},
+        {'tool': T1, 'tool_params': {}},
+    ]
+    plan_executor.execute({'action': 'execute_tool', 'plan': plan}, {}, None, runner)
+    assert seen[2][1] == {}, '末步没写 period 就是没写，服务端不得替模型补'
+
+
+# ── 失败路径也必须留下逐步参数（否则归因只能靠猜） ─────────────────────────
+def test_failed_step_keeps_plan_trace_with_model_params():
+    """首步成功、次步失败：trace 必须有**两行**，且各自带模型给的参数。
+
+    2026-12-04 chain-01 的 ``tool=<首步> / params={}`` 就是这里丢了：失败返回不带
+    ``_plan``，``agent_loop`` 退回单工具分支，取 plan 动作里恒为空的顶层参数。
+    """
+    plan = [
+        {'tool': 'get_portfolio_vs_benchmark', 'tool_params': {'period': 'last_3_months'}},
+        {'tool': T1, 'tool_params': {'period': 'last_3_months'}},
+    ]
+
+    def runner(name, params, server_ctx=None):
+        if name == T1:
+            return {'status': 'error', 'msg': 'boom', 'err_kind': 'DBUSY'}
+        return _out({'v': 1})
+
+    result = plan_executor.execute({'action': 'execute_tool', 'plan': plan}, {}, None, runner)
+    assert result['status'] == 'error'
+    assert result['err_kind'] == 'DBUSY', '失败包装不得吞掉 err_kind'
+    steps = result['_plan']['trace_steps']
+    assert [s['tool'] for s in steps] == ['get_portfolio_vs_benchmark', T1]
+    assert [s['params'] for s in steps] == [
+        {'period': 'last_3_months'},
+        {'period': 'last_3_months'},
+    ]
+    assert [s['status'] for s in steps] == ['result', 'error']
+
+
+def test_write_traces_uses_per_step_status_and_round_status():
+    """成功步记 result、失败步记 error；单工具失败的整轮结论仍能落到 status。"""
+    plan = [{'tool': 'get_portfolio_vs_benchmark'}, {'tool': T1}]
+
+    def runner(name, params, server_ctx=None):
+        return {'status': 'error', 'msg': 'boom'} if name == T1 else _out({'v': 1})
+
+    result = plan_executor.execute({'action': 'execute_tool', 'plan': plan}, {}, None, runner)
+    rows, writer = _collect_writer()
+    plan_executor.write_traces(
+        writer,
+        object(),
+        result,
+        tool_name='get_portfolio_vs_benchmark',
+        tool_params={},
+        latency_ms=1,
+        tokens=2,
+        guard_hits=[],
+        status='error',
+    )
+    assert [(r.tool_name, r.status) for r in rows] == [('get_portfolio_vs_benchmark', 'result'), (T1, 'error')]
+    assert rows[0].tool_params == {}, '首步模型给的 {} 也要如实记录'

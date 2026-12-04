@@ -103,6 +103,14 @@ service 里各写一遍——这正是「补漏洞」与「一次性解决」的
 4. **非法区间 → 抛 ValueError**（经 `ToolExecutor` 转 `err_kind=invalid`，
    模型收到错误后可自我修正）。不静默截断：把 end 截到今天会让用户以为未来数据可查，
    把 start 截到 1990 会永久掩盖「2025 写成 2015」这类笔误。
+5. **时间口径是「话语级」参数，不是跨轮状态**（2026-12-04）。`period` / `start_date` /
+   `end_date` 与 `fund_code` 不是一类东西：后者是会话里稳定的**实体**，前者是**本轮说法**
+   （「上个月」）。放进 `collected_params` 由服务端跨轮续用，就会出现「用户问今年、
+   模型漏填、静默按上月回答」——区间错了但不报错，比报错难发现得多。落地三处：
+   读取端（`inherit_params`）不继承、写入端（`remember_params`）不入库、提示端
+   （「已收集参数」那一行）自然不再告诉模型「时间窗已定」。
+   **同理不跨步**：plan 第 2 步起不继承第 1 步的 `period`，缺就是缺（落工具缺省=全期），
+   由评估判据钉住「每个日期类步骤各自声明口径」。
 
 ---
 
@@ -114,7 +122,8 @@ service 里各写一遍——这正是「补漏洞」与「一次性解决」的
 | `backend/app/services/ai_recognizer/time_scope.py` | 新增。`DATE_TOOLS` / `normalize` / `describe` / `period_table` / `PERIOD_PARAMS` |
 | `ai_recognizer/tools.py` | 三个日期类工具展开 `**time_scope.PERIOD_PARAMS`；`ToolExecutor.run` 在校验前归一化，成功结果带 `time_scope` |
 | `ai_recognizer/tool_budget.py` | `decision_prompt` 在 `today_line()` **之前**追加静态「时间区间表」 |
-| `ai_recognizer/plan_executor.py` | 多步执行把每步 `time_scope` 附在 `data_steps[i]`；`source_line` 单步拼口径行 |
+| `ai_recognizer/plan_executor.py` | 多步执行把每步 `time_scope` 附在 `data_steps[i]`；`source_line` 单步拼口径行；`UTTERANCE_KEYS` + `remember_params` 管口径的生命周期；失败轮 `write_failure_traces` 按步落 trace |
+| `ai_recognizer/agent_loop.py` | 回写工作内存改走 `remember_params`（口径不入库）；失败分支改走 `write_failure_traces`（不再只落一行空参） |
 
 **缓存契约不变**：时间区间表是静态文本，位置固定在日期行之前；日期仍在 system prompt
 最末尾，跨天只损失那一行（`prompt_time` 模块头的位置成本论证不受影响）。
@@ -135,17 +144,22 @@ service 里各写一遍——这正是「补漏洞」与「一次性解决」的
   「无跨度必须追问、不得留兜底句」这条 owner 裁定的 prompt 断言。
 - `test_tool_budget.py` 新增 2 条：时间区间表在日期之前且日期仍在末尾；三个日期类工具
   的清单都渲染出 `period` 且 `enum` 与 `PERIOD_LABELS` 一致。
-- **变异探针 6 个，全部 CAUGHT**：
+- **变异探针 10 个，全部 CAUGHT**：
   ① `last_3_months` 改成 90 天 → 日历月用例红；
   ② 日期覆盖 period → `test_period_wins_over_model_computed_dates` 红；
   ③ prompt 去掉「不要自己计算日期」→ 禁令用例红；
   ④ `ToolExecutor.run` 不接线归一化 → 2 条集成用例红；
   ⑤ 单步 `period` 判据恒真 → `test_period_contract.py` 的「模型自算日期」用例红；
-  ⑥ 多步 `period` 判据恒真 → 「全部步骤自算日期」用例红。
+  ⑥ 多步 `period` 判据恒真 → 「全部步骤自算日期」用例红；
+  ⑦ `inherit_params` 恢复继承话语级参数 → 跨轮泄漏用例红；
+  ⑧ 失败返回丢掉 `_plan` → 失败逐步 trace 用例红；
+  ⑨ `write_traces` 忽略逐步 `status` → 「首步成功、次步失败」用例红；
+  ⑩ 评估判据去掉「每个日期步各自带对」→ `test_plan_date_step_without_period_fails` 红。
 - **`expect.period` 判据**（`scripts/agent_eval.py`）：读 trace 里**模型原始参数**的
   `period`（归一化在 `ToolExecutor.run` 内部，不回写 `merged_params`），所以「模型自己
-  倒推 start_date」会直接红。单步看末条 trace，多步只要求**任一步**带对口径
-  （不受理日期的工具拿不到 period 是正常的）。判据自身另有 7 条合成 trace 单测
+  倒推 start_date」会直接红。单步看末条 trace；多步要求**至少一步**带对，且**每个
+  `DATE_TOOLS` 步骤各自**带对——只写首步时后续步会静默落到「全期」，两份口径并排喂给
+  叙事轮，用户看到的是「近 3 个月」标题下的全历史数字。判据自身另有 9 条合成 trace 单测
   （`tests/agent_eval/test_period_contract.py`）防恒真/恒假。
 
 ### 6.1 真机 eval（2026-12-04，deepseek-chat 档）
@@ -156,10 +170,16 @@ service 里各写一遍——这正是「补漏洞」与「一次性解决」的
 | `time-02` | 我最近赚了多少 | —（追问） | **PASS**（`status=clarify`） |
 | `bench-01` | 我今年跑赢沪深300了吗 | `this_year` | 工具 `database is locked`（见下） |
 | `bench-02` | 我的收益是本事还是市场给的 | `last_12_months` | 同上 |
-| `chain-01` | 近 3 个月的持仓收益… | 空 `{}` | 同上（首步即失败，plan 未展开） |
+| `chain-01` | 近 3 个月的持仓收益… | **不可见**（见下） | 工具 `database is locked`（首步即失败） |
 
 **结论**：模型会把相对时间映射成 `period`，且无跨度时会追问——D151 的词汇层契约成立。
 但**大区间用例目前跑不出端到端绿**，原因不在归一化：
+
+**先纠正一处归因**：`chain-01` 的 trace 只有一行 `tool=get_portfolio_vs_benchmark /
+params={}`，看起来像「模型没填 period」。实际是**我们没记**——失败分支退回「按单工具
+落一行」，参数取 `action['tool_params']`，而 plan 动作根本没有这个键。plan 原本会逐步落
+trace（多步多行），这是判据能区分「没填」与「没记」的唯一证据。已修（见 §4 裁决 5 与
+`write_failure_traces`）；修完后重跑才能回答模型到底填了什么。
 
 **已知缺陷（与本次改动无关，需单独修）**：agent 视图用 `database.user_session()` 包
 `run_agent`，工具实现却用 `database.get_session()`（app 域）——两个 slot 是**两个
@@ -167,8 +187,12 @@ Session、两条连接**，指向同一 SQLite 文件。会话行 `add + flush` 
 工具内一旦要写（`pnl_daily_snapshots` 物化补算 / 指数行情回写），就 `database is locked`，
 busy 30~40s 后整轮记 error。冷数据（首次问「今年」「近三月」）必现；数据已在新鲜窗内
 （`time-01` 的「上月」）则成功。`scripts/agent_eval.py` 加了请求上下文只能让**同域**会话
-复用，跨域仍锁——这条要靠「把写物化挪出请求事务」或「两域共用同一 Session」来解，
-牵动 §2.13 的事务边界，故不在本 PR 内改。
+复用，跨域仍锁。
+
+**解法定型（owner 裁定 2026-12-04）**：走「读路径不写库」——工具路径不落物化
+（`persist=False`），物化交给 job / CLI；共享 Session 被否，理由是它把 40 秒的锁变成
+整轮 30~150 秒的长事务（更糟）。另加兜底：物化是**缓存写**，争锁失败不得让整轮失败
+（捕获 `database is locked` → rollback → 用已算出的值继续）。两者另开卡，不在本 PR。
 
 ---
 

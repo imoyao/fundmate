@@ -21,6 +21,7 @@
    不能套用 custom 的「两端必须齐全」，故只校验已有的一端。
 """
 
+import re
 from typing import Optional, Tuple
 
 from loguru import logger
@@ -39,6 +40,18 @@ DATE_TOOLS = frozenset(
 )
 
 _DATE_KEYS = ('start_date', 'end_date')
+_ISO_DATE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+
+
+def _iso_only(dates: dict) -> bool:
+    """给定日期是否全是 ``YYYY-MM-DD`` 形态。
+
+    形态非法不在本层报错：工具 schema 的 ``pattern`` 会给出「不匹配格式」——那是模型
+    能直接照着改的措辞。这里若抢先抛「不是合法日期」，既换了既有契约消息
+    （``test_return_attribution`` 实测），也让模型看不出该改格式还是改日期。
+    """
+    return all(isinstance(v, str) and _ISO_DATE.match(v) for v in dates.values())
+
 
 #: 日期类工具**共用**的时间参数 schema 片段，由 ``tools.TOOLS_METADATA`` 展开引用。
 #: 为什么集中定义：同一段「仅 period=custom 时填」的约束若抄三个工具，改一处就漏两处，
@@ -86,6 +99,10 @@ def normalize(
     raw_period = params.get('period')
     given_dates = {k: params[k] for k in _DATE_KEYS if params.get(k)}
     ignored = []
+
+    if given_dates and (raw_period is None or raw_period == relative_time.CUSTOM) and not _iso_only(given_dates):
+        # 形态非法：不归一化，原样交给 schema 报「不匹配格式」（见 ``_iso_only``）
+        return params, None
 
     if raw_period is None:
         if not given_dates:

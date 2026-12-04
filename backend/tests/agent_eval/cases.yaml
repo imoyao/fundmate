@@ -557,7 +557,8 @@ cases:
       tool: [get_portfolio_performance, list_position_pnl, get_return_attribution,
              get_portfolio_vs_benchmark, get_rebalance_reference]
       # 「近 3 个月」必须落成 period=last_3_months，而不是模型自己倒推的起止日：
-      # 多步里任一步带对口径即算（不受理日期的工具拿不到 period 是正常的）。
+      # 判据要求**每个日期类步骤各自**带对口径（只写首步 ⇒ 后续步静默落到全期，
+      # 两份口径并排喂叙事轮且不报错）。不受理日期的工具拿不到 period 是正常的。
       period: last_3_months
       # plan_require：不按位置，只要求执行序列里**必须出现**这两个工具。
       # 为什么加（2026-12-03 实测）：原来三步都写「5 个工具任一命中」，模型三步
