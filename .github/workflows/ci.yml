@@ -411,6 +411,16 @@ jobs:
       - name: 扫描自绘提示条回潮（阻断）
         run: python scripts/guard_soft_banner.py
 
+      # 反向入口守卫（2026-12-04 导入链路走查）：同一按钮组里 v-if 启动态 ↔ v-else
+      # 结果态，结果态却没有「重新 / 返回 / 重置」入口——#3442 修复前的 OcrImportModal
+      # 正是这形状：识别成功后输入区还在、还能改，想重来只能切 tab 走副作用。
+      # 判据刻意窄（只认同一 template 块内的按钮对），全仓零命中才挂阻断；
+      # 边界见脚本 docstring；10 条回归样本（含 5 条变异探针）在
+      # scripts/tests/guard_reverse_entry.test.js，由 scripts_test 统一收。
+      # 同属「前端设计语言回潮」一类，并入本 job 而不新增 job（不必改 gate.needs）。
+      - name: 扫描结果态无反向入口（阻断）
+        run: python scripts/guard_reverse_entry.py
+
       # 密钥引用位置守卫（源 CNB #148，2026-10-12，两个形态都踩过）：
       # git-sync 凭据必须挂**插件任务级 `imports`**（与 image 平级），
       # ① 挂流水线级 imports ⇒ 死在 Prepare（`declares allow_images … plugin tasks`）；
