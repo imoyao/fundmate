@@ -39,6 +39,50 @@ def test_normal_stock_lot_failure_keeps_original_message():
         )
 
 
+def test_nav_basis_skips_lot_check_for_lof_subscription():
+    """场内 LOF 申购（净值口径）的 390 份碎股不该被整手拦（2026-12-04）。
+
+    真实场景：SZ161715 场外/场内申购确认净值 2.561，份额 390 份 —— 份额由
+    「金额 ÷ 净值」决定，本来就不是按手申报出来的。整手是「申报」规则（D139）。
+    """
+    _validate_buy_inputs(
+        {'symbol': 'SZ161715', 'market': 'SZ', 'op_type': 'buy', 'price_basis': 'nav'},
+        'etf',
+        'SZ161715',
+        390,
+        2.561,
+        998.79,
+    )
+
+
+def test_market_basis_same_quantity_still_blocked():
+    """同一笔若声明为撮合价口径，整手照拦——证明上一条不是「关掉了整手校验」。"""
+    with pytest.raises(ValueError, match='整数倍'):
+        _validate_buy_inputs(
+            {'symbol': 'SZ161715', 'market': 'SZ', 'op_type': 'buy'},
+            'etf',
+            'SZ161715',
+            390,
+            2.561,
+            998.79,
+        )
+
+
+def test_deposit_defaults_to_cost_basis_and_skips_lot_check():
+    """股份划转（deposit）缺省按成本结转，1591 股碎股不再被「一手起买」拦。
+
+    对应 D139 的真实失败行：SH603327 转托管转入 1591 股。
+    """
+    _validate_buy_inputs(
+        {'symbol': 'SH603327', 'market': 'SH', 'op_type': 'deposit'},
+        'stock',
+        'SH603327',
+        1591,
+        10.0,
+        15910.0,
+    )
+
+
 def test_bond_ten_lots_pass_validation():
     """可转债 10 张（1 手）本来就合法——中签行的正确形态是解析成 12x 段走这里。"""
     _validate_buy_inputs(
