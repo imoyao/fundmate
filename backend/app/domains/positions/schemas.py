@@ -43,6 +43,11 @@ class PositionCreate(BaseModel):
         description='交易场所 EXCHANGE/OTC（#1662）：场内代码带 SH/SZ/BJ 前缀、场外为 6 位裸码。'
         '缺省时按 asset_type 推断（股票/ETF/债券/逆回购→EXCHANGE，基金/货基→OTC）。',
     )
+    price_basis: Optional[str] = Field(
+        None,
+        description='成交价口径 market/nav/cost（core/price_basis）：只对 market 做交易日区间与买入整手校验。'
+        '缺省按 op_type 给（买卖→market，存取→cost）；场外申购 / 场内 LOF 申购须显式传 nav。',
+    )
     account_name: Optional[str] = Field(None, description='所属账户')
     ledger_id: Optional[int] = Field(None, description='所属账户ID')  # 新增
     portfolio_id: Optional[int] = Field(None, description='所属组合ID(持仓级组合,可空)')
@@ -140,6 +145,24 @@ class ConversionSubmit(BaseModel):
         None, description='退款去向：money_fund=账户绑定的类现金产品 / account_cash=退回账户现金；存在退款时必填'
     )
     trade_date: Optional[date] = Field(None, description='交易日期，缺省为今天')
+    idempotency_key: str = Field(..., min_length=8, description='幂等键（前端生成的 UUID），重复提交返回同一结果')
+
+
+class VenueTransferSubmit(BaseModel):
+    """转托管提交入参（同一本账内，场外 ⇄ 场内份额迁移）。
+
+    设计：``docs/working-notes/venue-transfer-lof-arbitrage-design-2026-12-04.md``。
+    落库形态是同一 ``link_group_id`` 下的 ``sell`` + ``buy``（零现金流、成本平移），
+    因此**不新增 txn_type**；幂等键同基金转换，重发沿用同键 → 409。
+    """
+
+    position_id: Optional[int] = Field(None, description='转出持仓ID（与路径一致；可省略，路径为准）')
+    to_venue: str = Field(..., description='目标场所 OTC / EXCHANGE（必须与当前场所不同）')
+    quantity: Optional[float] = Field(None, description='迁移份额（份）；缺省或 <=0 = 全部迁移')
+    fee: Optional[float] = Field(0.0, description='转托管费（元），券商实收；只记在转出腿')
+    trade_date: Optional[date] = Field(None, description='到账日，缺省为今天；两腿同日')
+    ledger_id: Optional[int] = Field(None, description='账户ID；传入则校验与持仓一致（本版不支持跨账本）')
+    notes: Optional[str] = Field(None, description='备注')
     idempotency_key: str = Field(..., min_length=8, description='幂等键（前端生成的 UUID），重复提交返回同一结果')
 
 

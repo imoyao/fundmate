@@ -32,9 +32,10 @@ from app.domains.transactions.dates import (
 )
 from app.domains.transactions.models import Transaction
 from app.services.conversion_meta import (
-    conversion_fields,
     conversion_leg_condition,
-    non_conversion_leg_condition,
+    group_fields,
+    non_grouped_leg_condition,
+    transfer_leg_condition,
 )
 from app.services.symbol_scope import build_transaction_symbol_conditions
 from app.services.trade_timeline import build_contribution_map
@@ -140,10 +141,12 @@ def filtered_transaction_query(db, family_id: int, filters: dict, visible_ids=No
 
     op_type = filters.get('op_type')
     if op_type:
-        # 「转换」是一等展示类型（设计 §3.4）：按 extra.conversion 过滤整组，
+        # 「转换」「转托管」是一等展示类型（设计 §3.4）：按 extra.<kind> 过滤整组，
         # 不新增 txn_type 枚举（新增会漏进 8 处白名单，且多半是静默少算）。
         if op_type == 'convert':
             query = query.filter(conversion_leg_condition())
+        elif op_type == 'transfer':
+            query = query.filter(transfer_leg_condition())
         else:
             # 「分红」两个码并存（`dividend` 历史码 / `dividend_cash` 新码，真机实测 69 + 33 笔）。
             # 只筛一个码会让列表和汇总同时少掉一批现金分红，而两边少的是同一批——看起来
@@ -152,9 +155,9 @@ def filtered_transaction_query(db, family_id: int, filters: dict, visible_ids=No
                 query = query.filter(Transaction.txn_type.in_(DIVIDEND_TXN_TYPES))
             else:
                 query = query.filter(Transaction.txn_type == op_type)
-            # 转换腿已归「转换」，不再混进买入/卖出/存入的筛选结果——用户筛「买入」
-            # 看到的应该只是真的申购，而不是转换的转入腿。
-            query = query.filter(non_conversion_leg_condition())
+            # 成组腿（转换 / 转托管）已归各自的展示类型，不再混进买入/卖出/存入的筛选结果
+            # ——用户筛「买入」看到的应该只是真的申购，而不是转换的转入腿或转托管的转入腿。
+            query = query.filter(non_grouped_leg_condition())
 
     # 筛选：时间范围（#2914 修）
     # 此前用裸 `trade_date >= ?`：真实库 1,491/1,930 笔 `trade_date` 为 NULL（历史导入只填
@@ -278,7 +281,7 @@ def transaction_row(
         'type': t.txn_type,
         # 展示类型（设计 §3.4）：转换腿 = 'convert'，其余 = txn_type；同时下发组信息
         # ``conversion``。前端类型标签 / 颜色 / 筛选只认这个字段，不再按 txn_type 猜。
-        **conversion_fields(t),
+        **group_fields(t),
         'asset_type': t.asset_type or asset_types.get(t.id),
         'symbol': t.symbol,
         'trade_date': iso_date_only(t.trade_date),

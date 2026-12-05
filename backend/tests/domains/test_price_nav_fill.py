@@ -363,6 +363,81 @@ class TestPriceRangeVenueScope:
         assert resp.status_code == 200, resp.get_json()
 
 
+class TestPriceRangePriceBasis:
+    """区间校验的价格口径边界（2026-12-04）：撮合区间只能验撮合价。
+
+    触发场景：SZ161715 溢价套利，申购确认净值 2.561，当日场内区间 2.8 ~ 3.026。
+    「价格在区间外」是这类交易的**必然结果**（低点溢价 9.33%），不是笔误。
+    """
+
+    TRADE_DATE = '2026-01-29'
+    RANGE = {'symbol': 'SZ161715', 'date': TRADE_DATE, 'low': 2.8, 'high': 3.026, 'close': 3.026}
+
+    def _spy(self, monkeypatch):
+        from app.services import price_range_service
+
+        calls = []
+        monkeypatch.setattr(
+            price_range_service,
+            'resolve_security_price_range',
+            lambda *a, **k: calls.append(a) or self.RANGE,
+        )
+        return price_range_service, calls
+
+    def _data(self, **overrides):
+        data = {
+            'op_type': 'buy',
+            'symbol': 'SZ161715',
+            'asset_type': 'etf',
+            'venue': 'EXCHANGE',
+            'avg_price': 2.561,
+            'trade_date': self.TRADE_DATE,
+        }
+        data.update(overrides)
+        return data
+
+    def test_nav_basis_skips_check_and_lookup(self, monkeypatch):
+        """nav 口径：直接放行，连区间都不查（不给它造一次网络兜底）。"""
+        service, calls = self._spy(monkeypatch)
+        service.validate_trade_price_within_range(self._data(price_basis='nav'))
+        assert calls == []
+
+    def test_market_basis_blocks_the_same_price(self, monkeypatch):
+        """同一笔声明为撮合价 → 照拦。这是「上一条不是靠关掉校验通过」的反证。"""
+        service, calls = self._spy(monkeypatch)
+        with pytest.raises(ValueError, match='超出'):
+            service.validate_trade_price_within_range(self._data(price_basis='market'))
+        assert calls  # 确实查过区间
+
+    def test_default_basis_for_buy_is_market(self, monkeypatch):
+        """不传 price_basis 时行为与改动前完全一致（向后兼容）。"""
+        service, _ = self._spy(monkeypatch)
+        with pytest.raises(ValueError, match='超出'):
+            service.validate_trade_price_within_range(self._data())
+
+    def test_deposit_defaults_to_cost_basis(self, monkeypatch):
+        """存取缺省按成本结转：划转价本来就不是当日撮合价（D139 的 603327 1591 股）。"""
+        service, calls = self._spy(monkeypatch)
+        service.validate_trade_price_within_range(
+            self._data(op_type='deposit', symbol='SH603327', asset_type='stock', avg_price=10.0)
+        )
+        assert calls == []
+
+    def test_deposit_with_explicit_market_still_checked(self, monkeypatch):
+        """显式声明撮合价时，deposit 仍要校验——缺省口径不是一刀切豁免。"""
+        service, _ = self._spy(monkeypatch)
+        with pytest.raises(ValueError, match='超出'):
+            service.validate_trade_price_within_range(
+                self._data(op_type='deposit', symbol='SH603327', asset_type='stock', price_basis='market')
+            )
+
+    def test_illegal_basis_rejected(self, monkeypatch):
+        """非法取值抛错，不静默降级（否则一个拼写错误就等于关掉校验）。"""
+        service, _ = self._spy(monkeypatch)
+        with pytest.raises(ValueError, match='非法 price_basis'):
+            service.validate_trade_price_within_range(self._data(price_basis='navv'))
+
+
 class TestPriceRangeFallbackChain:
     """实时兜底链：腾讯财经优先（仅当日），历史日退 akshare（mock 验证，避免依赖网络）。"""
 

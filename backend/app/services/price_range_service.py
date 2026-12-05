@@ -21,6 +21,7 @@ from datetime import datetime
 from typing import Optional
 
 from app.core.database import get_db
+from app.core.price_basis import is_matched_price, resolve_price_basis
 from app.core.symbol_utils import get_normalizer
 from app.core.venues import EXCHANGE, resolve_venue
 from app.domains.price_history.models import PriceHistory
@@ -160,6 +161,18 @@ def resolve_security_price_range(
 PRICE_RANGE_OP_TYPES = frozenset({'buy', 'sell', 'deposit', 'withdraw'})
 
 
+def _applies_to(data: dict) -> bool:
+    """本笔是否适用区间校验：**撮合价口径** + **场内**，两个条件缺一不可。
+
+    撮合价口径：区间是撮合行为的区间，净值（申购）与成本结转（转托管 / 划转）不适用。
+    场内：场外基金只有净值，没有当日高低价（`asset_type → venue` 不是全函数，
+    场内 LOF / 场内货基须显式传 EXCHANGE，见 core/venues）。
+    """
+    if not is_matched_price(resolve_price_basis(data.get('price_basis'), data.get('op_type'))):
+        return False
+    return resolve_venue(data.get('venue'), data.get('asset_type')) == EXCHANGE
+
+
 def validate_trade_price_within_range(data: dict) -> None:
     """写路径成交价区间校验：价格须落在交易日 [low, high] 内（#948 续，前端校验外的最终防线）。
 
@@ -172,12 +185,14 @@ def validate_trade_price_within_range(data: dict) -> None:
          用户无感，但日志里看着像故障）；
       2. 场外基金代码与深市股票**共用数字空间**（`000001` 华夏成长 vs 平安银行
          `SZ000001`），不判场所时会拿股票的真实区间把净值 1.x 的申购拦成 400。
+
+    **只对撮合价口径生效**（2026-12-04，`core/price_basis`）：区间是「撮合」的区间，
+    净值价与成本结转价天然可以在区间外——LOF 溢价套利成功时，确认净值必然低于当日
+    最低价（实测 2.561 vs 2.8 ~ 3.026）。按 op_type 一刀切等于「谁套利拦谁」。
     """
     if data.get('op_type') not in PRICE_RANGE_OP_TYPES:
         return
-    # 场所优先取显式入参，缺省按 asset_type 推断；场内 LOF / 场内货基须显式传 EXCHANGE
-    # （`asset_type → venue` 不是全函数，见 core/venues.py）。
-    if resolve_venue(data.get('venue'), data.get('asset_type')) != EXCHANGE:
+    if not _applies_to(data):
         return
     symbol = data.get('symbol')
     avg_price = data.get('avg_price')

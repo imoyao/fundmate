@@ -55,6 +55,7 @@ from app.core.asset_types import get_asset_type_label
 from app.core.constants import OwnershipStatus, PositionSource, ValuationMode
 from app.core.exceptions import ErrorCode, SBException
 from app.core.money import Money
+from app.core.price_basis import is_matched_price, resolve_price_basis
 from app.core.symbol_utils import is_subscription_code, normalize_by_venue
 from app.core.venues import resolve_venue
 from app.domains.positions.models import Position
@@ -403,9 +404,12 @@ def _validate_buy_inputs(
         )
 
     # lot check：买入仅校验本次数量合法（起买单位/步长），与当前持有量无关。
-    # #541 豁免 + 2026-11-30 起导入回放整体豁免：整手是「申报」规则，对已成交的
-    # 历史不成立（详见 `importer/orchestrator_parse._build_import_data`）。
-    if not data.get('skip_lot_check'):
+    # 整手是「申报」规则：导入回放（D139）、申购（份额 = 金额 ÷ 净值）、成本结转
+    # （转托管）都不是申报，390 / 79 份这类碎股是正常结果。判据与区间校验同源
+    # （`core/price_basis`），前端不需要知道 `skip_lot_check` 这个字段。
+    if not data.get('skip_lot_check') and is_matched_price(
+        resolve_price_basis(data.get('price_basis'), data.get('op_type'))
+    ):
         valid, err_msg = validate_buy(symbol, data.get('market', ''), asset_type, qty)
         if not valid:
             raise ValueError(err_msg)

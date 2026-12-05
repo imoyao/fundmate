@@ -767,7 +767,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/pnl_snapshot_store.py": {'lines': 455, 'max_func': 61, 'max_cc': 22},
     "backend/app/services/portfolio_service.py": {'lines': 520, 'max_func': 118, 'max_cc': 19},
     "backend/app/services/position_aggregation.py": {'lines': 624, 'max_func': 163, 'max_cc': 47},
-    "backend/app/services/position_buy_command.py": {'lines': 687, 'max_func': 79, 'max_cc': 11},
+    "backend/app/core/price_basis.py": {'lines': 84, 'max_func': 10, 'max_cc': 4},
+    "backend/app/services/position_buy_command.py": {'lines': 691, 'max_func': 79, 'max_cc': 11},
     # 三期 D：/positions/ 接 `portfolio_id`（显式覆盖继承），247→257、max_func 127→135、
     # max_cc 18→19（+1 个 if）。归属条件仍只来自 portfolio_service.portfolio_position_conditions，
     # 没有新写第二条归属规则。
@@ -797,7 +798,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/position_structure.py": {'lines': 259, 'max_func': 152, 'max_cc': 23},
     "backend/app/services/position_valuation.py": {'lines': 235, 'max_func': 95, 'max_cc': 16},
     "backend/app/services/price_depth.py": {'lines': 211, 'max_func': 72, 'max_cc': 18},
-    "backend/app/services/price_range_service.py": {'lines': 194, 'max_func': 42, 'max_cc': 11},
+    "backend/app/services/price_range_service.py": {'lines': 209, 'max_func': 42, 'max_cc': 11},
     "backend/app/services/pro_allocation.py": {'lines': 203, 'max_func': 91, 'max_cc': 11},
     "backend/app/services/pro_insight.py": {'lines': 68, 'max_func': 36, 'max_cc': 3},
     "backend/app/services/pro_risk.py": {'lines': 187, 'max_func': 43, 'max_cc': 7},
@@ -915,8 +916,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/today_pnl.py": {'lines': 553, 'max_func': 182, 'max_cc': 37},
     "backend/app/services/trade_timeline.py": {'lines': 497, 'max_func': 235, 'max_cc': 35},
     "backend/app/services/trading.py": {'lines': 147, 'max_func': 34, 'max_cc': 10},
-    "backend/app/services/transaction_service.py": {'lines': 454, 'max_func': 64, 'max_cc': 10},
-    "backend/app/services/transaction_summary.py": {'lines': 120, 'max_func': 96, 'max_cc': 7},
+    "backend/app/services/transaction_service.py": {'lines': 457, 'max_func': 66, 'max_cc': 11},
+    "backend/app/services/transaction_summary.py": {'lines': 136, 'max_func': 76, 'max_cc': 4},
     "backend/app/services/txn_name_resolver.py": {'lines': 258, 'max_func': 64, 'max_cc': 31},
     "backend/app/services/user_profile.py": {'lines': 88, 'max_func': 49, 'max_cc': 9},
     "backend/app/services/watchlist_display.py": {'lines': 1772, 'max_func': 239, 'max_cc': 68},

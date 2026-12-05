@@ -15,7 +15,7 @@ from sqlalchemy import case, func
 from app.core.constants import DIVIDEND_TXN_TYPES
 from app.core.money import Money
 from app.domains.transactions.models import Transaction
-from app.services.conversion_meta import conversion_leg_condition
+from app.services.conversion_meta import conversion_leg_condition, transfer_leg_condition
 from app.services.transaction_service import filtered_transaction_query
 
 
@@ -59,62 +59,78 @@ def build_transaction_summary(db, family_id: int, filters: dict, visible_ids=Non
         （负数＝净取出），前端必须显示正负号。``convert.count`` 是**组数**不是腿数。
     """
     query = filtered_transaction_query(db, family_id, filters, visible_ids)
-    # 按「类型 × 是否转换腿」双维度分组：买入/卖出桶要剔除转换腿，净投入却必须
-    # 保留「转入 − 转出」的差额（退回现金），所以不能简单 WHERE 掉。
-    is_conversion = case((conversion_leg_condition(), 1), else_=0)
-    rows = (
-        query.with_entities(
-            Transaction.txn_type,
-            is_conversion.label('is_conversion'),
-            func.count(Transaction.id),
-            func.coalesce(func.sum(Transaction.amount), 0),
-            func.coalesce(func.sum(Transaction.fee), 0),
-        )
-        .group_by(Transaction.txn_type, is_conversion)
-        .all()
-    )
+    cents_by_key, fee_cents = _sum_by_group(query)
 
-    cents_by_key = {}
-    fee_cents = 0
-    for txn_type, conversion_flag, count, amount_cents, fee_sum_cents in rows:
-        cents_by_key[(txn_type, bool(conversion_flag))] = (int(count), int(amount_cents or 0))
-        fee_cents += int(fee_sum_cents or 0)
-
-    def bucket(txn_type: str, *, conversion: bool = False) -> dict:
-        count, amount_cents = cents_by_key.get((txn_type, conversion), (0, 0))
+    def bucket(txn_type: str, *, conversion: bool = False, transfer: bool = False) -> dict:
+        count, amount_cents = cents_by_key.get((txn_type, conversion, transfer), (0, 0))
         return {'count': count, 'amount': Money.cents_to_yuan(amount_cents)}
 
     # 分红按**两码合计**（`dividend` + `dividend_cash`）：真机库里两个码并存，只认一个
     # 会少掉一批现金分红——数字看着正常，只是和账对不上。口径见 `DIVIDEND_TXN_TYPES`。
-    dividend_count = sum(bucket(t, conversion=False)['count'] for t in DIVIDEND_TXN_TYPES)
-    dividend_cents = sum(cents_by_key.get((t, False), (0, 0))[1] for t in DIVIDEND_TXN_TYPES)
+    dividend_count = sum(bucket(t)['count'] for t in DIVIDEND_TXN_TYPES)
+    dividend_cents = sum(cents_by_key.get((t, False, False), (0, 0))[1] for t in DIVIDEND_TXN_TYPES)
 
-    buy_cents = cents_by_key.get(('buy', False), (0, 0))[1]
-    sell_cents = cents_by_key.get(('sell', False), (0, 0))[1]
-    convert_buy_cents = cents_by_key.get(('buy', True), (0, 0))[1]
-    convert_sell_cents = cents_by_key.get(('sell', True), (0, 0))[1]
+    buy_cents = cents_by_key.get(('buy', False, False), (0, 0))[1]
+    sell_cents = cents_by_key.get(('sell', False, False), (0, 0))[1]
+    convert_buy_cents = cents_by_key.get(('buy', True, False), (0, 0))[1]
+    convert_sell_cents = cents_by_key.get(('sell', True, False), (0, 0))[1]
     # 转入 − 转出：与「退回现金」一致（转入腿金额 + 退款腿金额 = 转出腿金额），
     # 因此退款腿不重复计，转出/转入内部划转部分自动抵消。
     convert_net_cents = convert_buy_cents - convert_sell_cents
 
     # 转换「笔数」按组算：一笔转换有 2~3 条腿，按腿数会报成「3 笔」。
     # 必须再叠一层转换腿判据：不带筛选时表里还有红利再投等其它 link_group_id 组，
-    # 只数 distinct 会把它们算进「转换」。
-    convert_groups = (
-        query.filter(conversion_leg_condition())
-        .with_entities(func.count(func.distinct(Transaction.link_group_id)))
-        .scalar()
-        or 0
-    )
+    # 只数 distinct 会把它们算进「转换」。转托管同理，但两条判据必须互斥，
+    # 否则一笔转托管会被同时算成"转换 1 笔"。
+    convert_groups = _count_groups(query, conversion_leg_condition())
+    transfer_groups = _count_groups(query, transfer_leg_condition())
 
     return {
         'buy': bucket('buy'),
         'sell': bucket('sell'),
         'dividend': {'count': dividend_count, 'amount': Money.cents_to_yuan(dividend_cents)},
         'convert': {'count': int(convert_groups), 'amount': Money.cents_to_yuan(convert_net_cents)},
+        # 转托管零现金流：金额恒 0，只报组数（前端据此显示「转托管 1 笔」）。
+        'transfer': {'count': int(transfer_groups), 'amount': 0.0},
         'fee': Money.cents_to_yuan(fee_cents),
         'net_invested': Money.cents_to_yuan(buy_cents + convert_net_cents + fee_cents - sell_cents - dividend_cents),
     }
+
+
+def _count_groups(query, condition) -> int:
+    """按 ``link_group_id`` 数「笔」：一笔成组操作 2~3 条腿，按腿数会报成「3 笔」。"""
+    return query.filter(condition).with_entities(func.count(func.distinct(Transaction.link_group_id))).scalar() or 0
+
+
+def _sum_by_group(query) -> tuple[dict, int]:
+    """按「类型 × 成组腿角色」三维分组求和（分）。
+
+    成组腿（转换 / 转托管）须从买卖桶剔除、净投入保留转换转入−转出差额，不能简单 WHERE 掉；
+    转托管两腿同额反向净额恒 0，只报组数、不进 ``convert_net``（否则「转换笔数」会混入转托管）。
+    """
+    is_conversion = case((conversion_leg_condition(), 1), else_=0)
+    is_transfer = case((transfer_leg_condition(), 1), else_=0)
+    rows = (
+        query.with_entities(
+            Transaction.txn_type,
+            is_conversion.label('is_conversion'),
+            is_transfer.label('is_transfer'),
+            func.count(Transaction.id),
+            func.coalesce(func.sum(Transaction.amount), 0),
+            func.coalesce(func.sum(Transaction.fee), 0),
+        )
+        .group_by(Transaction.txn_type, is_conversion, is_transfer)
+        .all()
+    )
+    cents_by_key: dict = {}
+    fee_cents = 0
+    for txn_type, conversion_flag, transfer_flag, count, amount_cents, fee_sum_cents in rows:
+        cents_by_key[(txn_type, bool(conversion_flag), bool(transfer_flag))] = (
+            int(count),
+            int(amount_cents or 0),
+        )
+        fee_cents += int(fee_sum_cents or 0)
+    return cents_by_key, fee_cents
 
 
 __all__ = ['build_transaction_summary']
