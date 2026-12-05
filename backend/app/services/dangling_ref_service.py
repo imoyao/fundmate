@@ -179,6 +179,11 @@ def _shares(min_units) -> float:
     return Money.min_unit_to_shares(min_units or 0)
 
 
+def _fmt(n: float) -> str:
+    """份额进用户文案：≤4 位小数去尾零，防浮点尾数（0.4790999…）直出。"""
+    return f'{n:.4f}'.rstrip('0').rstrip('.') or '0'
+
+
 def _cluster_batches(rows: list[Transaction]) -> list[list[Transaction]]:
     """按 created_at 聚簇：相邻间隔 > BATCH_GAP_SECONDS 切新批。
 
@@ -235,9 +240,8 @@ def _txn_brief(t: Transaction) -> dict:
 def _assess_safety(txns: list[Transaction], target: Position):
     """预估挂回 + 重算的效果，并给出 safe / warnings（纯计算、不写库、不调真重算）。
 
-    ``quantity_if_recomputed`` 是**保守预估**（现存份额 + 本批净额），不是
-    ``recompute_position_from_transactions`` 的精确结果。safe=False 当 net_mismatch、
-    symbol 不一致或 ledger 不一致，三者都会在 warnings 里写明原因。
+    safe=False 当 net_mismatch / 标的不一致 / 账本不一致；错误码只进 flags，
+    ``warnings`` 面向用户（份额经 ``_fmt`` 去浮点尾数）。
     """
     quantity_before = _shares(target.quantity)
     net_units = _shares(_net_min_units(txns))
@@ -249,22 +253,18 @@ def _assess_safety(txns: list[Transaction], target: Position):
     if abs(net_units - quantity_before) > NET_MISMATCH_TOLERANCE:
         safe = False
         warnings.append(
-            f'净额 {net_units} 份与目标持仓现存份额 {quantity_before} 份差异超过 {NET_MISMATCH_TOLERANCE}（net_mismatch）'
+            f'这批流水的净份额（{_fmt(net_units)} 份）与持仓现存份额（{_fmt(quantity_before)} 份）相差 '
+            f'{_fmt(abs(net_units - quantity_before))} 份：流水可能不完整，请先核对缺漏再挂回'
         )
     bad_symbol = [t.id for t in txns if not same_identity(t.symbol, t.asset_type, target.symbol, target.asset_type)]
     if bad_symbol:
         safe = False
-        warnings.append(f'流水 {bad_symbol} 的 symbol 与目标持仓 {target.symbol!r} 不一致')
+        warnings.append(f'流水 {bad_symbol} 的标的与目标持仓（{target.symbol}）不一致，可能挂错持仓，请先核对')
     bad_ledger = [t.id for t in txns if t.ledger_id is None or t.ledger_id != target.ledger_id]
     if bad_ledger:
         safe = False
-        warnings.append(f'流水 {bad_ledger} 的 ledger_id 与目标持仓 ledger_id={target.ledger_id} 不一致（或为空）')
-    # 口径限制如实告知：本预览不触发真正的重算，给的数只是近似。
-    warnings.append(
-        'quantity_if_recomputed 是「目标持仓现存份额 + 本批流水净额」的保守预估，不是精确重算结果：'
-        '真正的 recompute_position_from_transactions 会从该持仓全部流水（含快照锚点、清仓复活、删行）'
-        '派生份额，二者可能不一致；本预览绝不触发该重算'
-    )
+        warnings.append(f'流水 {bad_ledger} 与目标持仓不在同一账本，请先修正账本归属再挂回')
+    warnings.append('以上份额为预估值；确认挂回后系统会按该持仓的全部流水重算份额，结果可能与预估略有出入')
     return safe, warnings, quantity_before, quantity_if_recomputed, delta
 
 

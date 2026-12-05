@@ -324,8 +324,10 @@ def test_preview_is_readonly(db, ledger):
     assert data['quantity_if_recomputed'] == pytest.approx(2.75)  # 2.0 + (1.0 - 0.25)
     assert data['delta'] == pytest.approx(0.75)
     assert data['safe'] is False  # 净额 0.75 与现存 2.0 差异 > 0.0001
-    assert any('net_mismatch' in w for w in data['warnings'])
-    assert any('预估' in w for w in data['warnings'])  # 口径限制如实给出
+    # warnings 是用户语言（2026-12-05 文案改版）：不含错误码，数字去浮点尾数
+    assert any('相差 1.25 份' in w for w in data['warnings'])
+    assert all('net_mismatch' not in w and 'symbol' not in w for w in data['warnings'])
+    assert any('预估' in w for w in data['warnings'])  # 预估口径如实给出
     # 纯只读：不写库、不重算份额
     assert db.query(Transaction).count() == 2
     assert db.query(AdjustmentLog).count() == 0
