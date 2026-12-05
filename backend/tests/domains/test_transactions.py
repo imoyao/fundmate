@@ -1109,6 +1109,9 @@ class TestTransactionSummary:
             'sell': {'count': 0, 'amount': 0.0},
             'dividend': {'count': 0, 'amount': 0.0},
             'convert': {'count': 0, 'amount': 0.0},
+            # 转托管一等桶（D150 成组流水）：零现金流，amount 恒 0，count 报组数。
+            # 与 convert 同一条契约演进路径——新增桶必须在这里同步钉形状。
+            'transfer': {'count': 0, 'amount': 0.0},
             'fee': 0.0,
             'net_invested': 0.0,
         }
