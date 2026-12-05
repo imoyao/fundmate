@@ -22,7 +22,8 @@ import type { PreviewRowLike } from "./previewRow";
  * ## 顺序即语义
  *
  * 从上到下第一条命中即返回。顺序刻意与「用户该先看到什么」一致：
- * 被配对消费（不用管它）→ 配对疑问 → 重复 → 解析错误 → 缺字段（要动手）
+ * 被配对消费（不用管它）→ 配对疑问 → 真重复（默认不导入）→ 批内疑似重复
+ * （**仍会导入**，只是提醒）→ 解析错误 → 缺字段（要动手）
  * → 金额对不上 → 差额等于手续费（不用管，可导入）→ 推算值（看一眼）→ 正常。
  */
 
@@ -30,6 +31,7 @@ export type StatusKind =
   | "consumed"
   | "linkWarning"
   | "duplicate"
+  | "duplicateWarning"
   | "error"
   | "missingCode"
   | "blocked"
@@ -65,6 +67,10 @@ export function statusKindOf<T extends object>(
   if (row.consumed_by) return "consumed";
   if (row.link_warning) return "linkWarning";
   if (row.is_duplicate) return "duplicate";
+  // 批内「同日同标同额」：只提醒、**不拦导入**（后端 `batch_duplicate` 只写
+  // `duplicate_warning`，绝不置 `is_duplicate`）。判据本身就分不清「同一笔导了
+  // 两次」与「同一天真买了两笔等额」，所以只能提示、不能替用户删。
+  if (row.duplicate_warning) return "duplicateWarning";
   if (row.error) return "error";
   if (p.isMissingCode(row)) return "missingCode";
   if (p.isRowBlocked(row)) return "blocked";

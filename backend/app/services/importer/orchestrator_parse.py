@@ -30,6 +30,7 @@ from app.services.import_records import (
     StandardTransactionRecord,
     compute_record_hash,
 )
+from app.services.importer.batch_duplicate import mark_batch_duplicates
 from app.services.importer.linking import apply_linking_rules
 from app.services.importer.mappings import OP_TYPE_LABEL
 from app.services.importer.near_duplicate import mark_duplicates
@@ -199,9 +200,9 @@ class ParsingMixin:
                 }
             )
 
-        # 去重：精确指纹（同来源重跑）+ 跨来源近似命中（AI 补录跨精度，2026-12-04 010710）
-        # 为什么不能只靠 import_hash（source / nav 进了指纹）见 importer/near_duplicate.py
+        # 去重：精确指纹 + 跨来源近似命中（见 near_duplicate.py）；批内同日同标同额只标注不拦
         mark_duplicates(self.db, self.family_id, rows)
+        mark_batch_duplicates(rows)
 
         error_count = sum(1 for r in rows if r.get('error'))
         duplicate_count = sum(1 for r in rows if r.get('is_duplicate'))
@@ -228,10 +229,9 @@ class ParsingMixin:
             'source_row_count': getattr(parser, 'source_row_count', None),
             'ignored_row_count': getattr(parser, 'ignored_row_count', 0),
         }
-        # 配对（兑息+代扣税 / 兑付+股份转出）在所有解析器的共同出口统一做：
-        # 规则按 business_type 匹配，与平台无关（#2836，见 importer/linking.py）。
-        # 放在这里而不是各解析器内部，是因为「哪些行描述同一笔现金流」是业务语义，
-        # 不该由每个解析器各写一遍、更不该按原始中文操作名硬匹配。
+        # 配对（兑息+代扣税 / 兑付+股份转出）在所有解析器的共同出口统一做：规则按
+        # business_type 匹配，与平台无关（#2836，见 importer/linking.py）。放这里是因为
+        # 「哪些行描述同一笔现金流」是业务语义，不该每个解析器各写一遍。
         for warning in apply_linking_rules(records):
             logger.warning(f'配对提示: {warning}')
         for record in records:
