@@ -51,8 +51,10 @@ import TransactionNotesCell from "./TransactionNotesCell.vue";
 import { createExpandAccordion, type ExpandableTable } from "./expandAccordion";
 import {
   compareTradeDate,
+  foldTransferGroups,
   formatTradeDate,
   statusTone,
+  transferEditBlockedReason,
   typeClassOf,
   typeLabelOf,
   type TransactionDetailState,
@@ -128,6 +130,17 @@ const emit = defineEmits<{
 
 const hasActions = computed(() => props.showEdit || props.showDelete);
 
+/**
+ * 展示行 = 原行 + 同组转托管折叠（设计 §4「列表 1 行、展开 2 行」的落地层）：
+ * 折叠在本组件做而不是各容器做——三端容器各自映射行，折叠逻辑放容器必然漏一处。
+ */
+const displayRows = computed(() => foldTransferGroups(props.rows));
+
+/** 转托管腿 / 折叠行置灰编辑：容器自带的判据优先，成组流水兜底（见 model 注释） */
+function editBlockedReason(row: TransactionRow): string {
+  return props.editDisabledReason?.(row) || transferEditBlockedReason(row);
+}
+
 const detailStateOf = (
   row: TransactionRow
 ): TransactionDetailState | undefined => props.detailOf?.(row.id);
@@ -152,7 +165,7 @@ const { handleExpandChange } = createExpandAccordion({
   <el-table
     :id="tableId"
     ref="tableRef"
-    :data="rows"
+    :data="displayRows"
     :max-height="maxHeight"
     :default-sort="
       sortable ? { prop: 'trade_date', order: 'descending' } : undefined
@@ -302,7 +315,7 @@ const { handleExpandChange } = createExpandAccordion({
           :row="row as TransactionRow"
           :show-edit="showEdit"
           :show-delete="showDelete"
-          :edit-disabled-reason="editDisabledReason"
+          :edit-disabled-reason="editBlockedReason"
           @edit="emit('edit', $event)"
           @delete="emit('delete', $event)"
         />

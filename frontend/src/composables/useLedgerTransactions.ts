@@ -18,6 +18,8 @@ export interface LedgerTxnRow {
   display_type?: string | null;
   /** 转换腿的组信息；非转换腿为 null */
   conversion?: import("@/api/transactions").ConversionMeta | null;
+  /** 转托管腿的组信息；非转托管腿为 null */
+  transfer?: import("@/api/transactions").TransferMeta | null;
   price?: number;
   quantity?: number;
   amount?: number;

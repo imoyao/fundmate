@@ -13,6 +13,21 @@ export interface ConversionMeta {
   status?: string;
 }
 
+/**
+ * 转托管腿的组信息（后端 `extra.transfer`，`conversion_meta.transfer_meta`）。
+ * 落库类型仍是 sell/buy——两腿同日同额反向，读侧折叠与统计剔除都按它解析。
+ */
+export interface TransferMeta {
+  /** 组内角色：转出（sell 腿）/ 转入（buy 腿） */
+  role: "out" | "in";
+  /** 组号（`Z20261204…`），同组腿共享 */
+  group_no?: string;
+  /** 场所方向，如 `OTC->EXCHANGE` */
+  direction?: string;
+  /** 对手方代码：转出腿指向场内形态，反之亦然 */
+  peer_symbol?: string;
+}
+
 /** 交易流水记录（对齐 build_transaction_list 行结构；金额为元、份额为份） */
 export interface TransactionRecord {
   id: number;
@@ -38,6 +53,8 @@ export interface TransactionRecord {
   display_type?: string | null;
   /** 转换腿的组信息；非转换腿为 null */
   conversion?: ConversionMeta | null;
+  /** 转托管腿的组信息；非转托管腿为 null */
+  transfer?: TransferMeta | null;
   asset_type: string | null;
   trade_date: string | null;
   confirm_date: string | null;
@@ -137,6 +154,11 @@ export interface TransactionSummary {
    * 否则用户会看到一笔没发生过的申购成交额。
    */
   convert: TransactionSummaryBucket;
+  /**
+   * 转托管（D150 一等桶）：零现金流——`amount` 恒 0，`count` 是**组数**不是腿数，
+   * 两腿已从买入 / 卖出桶剔除。当前 UI 不渲染该桶，仅对齐后端契约。
+   */
+  transfer: TransactionSummaryBucket;
   /** `Σ fee`（元，全类型） */
   fee: number;
   /** 净投入（元）：正数＝净投入，负数＝净取出；符号必须显示 */

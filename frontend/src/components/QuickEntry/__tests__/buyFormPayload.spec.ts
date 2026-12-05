@@ -301,3 +301,41 @@ describe("buildBuyPayload 银行理财（#931 / D121）", () => {
     expect(body.fee).toBe(12.5);
   });
 });
+
+describe("buildBuyPayload 场外申购口径（转托管设计 §4）", () => {
+  it("基金 + 裸码：显式带 venue=OTC 与 price_basis=nav", () => {
+    const body = buildBuyPayload({
+      ...base,
+      form: mkForm({ symbol: "161715" })
+    });
+    expect(body.venue).toBe("OTC");
+    expect(body.price_basis).toBe("nav");
+  });
+
+  it("基金 + 带前缀（场内 LOF 场内买入）：不带这两个字段，走撮合价口径", () => {
+    const body = buildBuyPayload({
+      ...base,
+      form: mkForm({ symbol: "SZ161715" })
+    });
+    expect(body.venue).toBeUndefined();
+    expect(body.price_basis).toBeUndefined();
+  });
+
+  it("股票（带前缀）：不带 venue / price_basis——区间与整手校验照旧", () => {
+    const body = buildBuyPayload({
+      ...base,
+      form: mkForm({ symbol: "SZ000001", type: "stock" })
+    });
+    expect(body.venue).toBeUndefined();
+    expect(body.price_basis).toBeUndefined();
+  });
+
+  it("裸码判据不看 otc 标记：重记一笔的快照回填不经过开关，照样成立", () => {
+    // 预填只还原 symbol/type/market（snapshotToFormPatch），没有 otc 标记
+    const body = buildBuyPayload({
+      ...base,
+      form: mkForm({ symbol: "511990" })
+    });
+    expect(body.price_basis).toBe("nav");
+  });
+});

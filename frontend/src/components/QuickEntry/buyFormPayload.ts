@@ -99,6 +99,13 @@ export function buildBuyPayload(input: {
     notes: form.notes,
     allocation: form.allocation,
     isAfter15: form.isAfter15,
+    // 场外申购（转托管设计 §4）：身份决定价格口径——裸码 + fund 即「按净值成交」。
+    // price_basis 必须显式带：后端缺省给 market，而净值价天然在撮合区间之外
+    // （LOF 溢价套利成功时申购净值低于当日最低价），区间/整手校验都按它分流。
+    // 判据用裸码而不是 otc 标记：重记一笔的快照回填不经过开关，裸码照样成立。
+    ...(isOtcNavPurchase(form)
+      ? { venue: "OTC" as const, price_basis: "nav" as const }
+      : {}),
     ...(isBalanceOnly ? { valuation_mode: "balance" as const } : {}),
     ...(input.navPending
       ? {
@@ -108,4 +115,9 @@ export function buildBuyPayload(input: {
         }
       : {})
   };
+}
+
+/** 场外申购判据：基金 + 裸码（无 SH/SZ/BJ 前缀）。场内 LOF 场内买入仍走撮合价。 */
+function isOtcNavPurchase(form: BuyPayloadForm): boolean {
+  return form.type === "fund" && !/^(SH|SZ|BJ)/.test(form.symbol);
 }
