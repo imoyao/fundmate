@@ -63,6 +63,34 @@ def _sell_txn(db, ledger_id, symbol, quantity, confirm_date, position_id=None):
     return txn
 
 
+def _sell_txn_trade_date_only(db, ledger_id, symbol, quantity, trade_date, position_id=None):
+    """只有 trade_date、confirm_date 为 NULL 的卖出（002340 真实库形态）。
+
+    渠道导入的清仓卖出常缺确认日：库里 confirm_date 是 NULL、trade_date 照常存在。
+    002340 的「份额对不上」差异卡就是被这种流水打穿的（见
+    `test_anchor_theory_nets_sell_without_confirm_date`）。
+    """
+    txn = Transaction(
+        position_id=position_id,
+        ledger_id=ledger_id,
+        family_id=1,
+        symbol=symbol,
+        txn_type='sell',
+        quantity=Money.shares_to_min_unit(quantity),
+        price=Money.yuan_to_price_units(1.0),
+        amount=Money.yuan_to_cents(quantity),
+        confirm_date=None,
+        trade_date=trade_date,
+        position_name=symbol,
+        account_name='测试',
+        status='success',
+        entry_status='success',
+    )
+    db.add(txn)
+    db.flush()
+    return txn
+
+
 class TestThreeTables:
     """三表（discrepancies / reconciliation_runs / adjustment_logs）可建可用。"""
 
@@ -158,6 +186,51 @@ class TestDomainBReconciliation:
         assert d.expected_value == Money.shares_to_min_unit(100)
         assert d.actual_value == Money.shares_to_min_unit(60)
         assert d.diff == Money.shares_to_min_unit(-40)
+
+    def test_anchor_theory_nets_sell_without_confirm_date(self, db):
+        """confirm_date=NULL 的卖出必须按 trade_date 参与锚点轧差（002340 真实库回归）。
+
+        渠道导入的清仓卖出常缺确认日（库里 confirm_date=NULL、trade_date 照常）。
+        此前 `theoretical_qty` 锚点口径把它整笔 `continue` 掉：理论份额 = 快照
+        4119.36 份，账上 0，报出「差 -4119.36 份」的假差异 —— 用户面对一只
+        早就清仓的标的被要求「核对并处理」（2026-12-05 用户报告）。
+        修复后与 XIRR / behavior 同口径：confirm_date 缺失回退 trade_date。
+        快照 4119.36 − 快照后卖出 4119.36 = 0，与账上 0 轧平，不再建卡。
+        """
+        from app.domains.ledgers.models import Ledger
+
+        ledger = Ledger(name='账户A', ledger_type='stock', family_id=1)
+        db.add(ledger)
+        db.flush()
+        # 快照前买入（已被锚点包含，不参与期后轧差）。合计 4119.37 带尾差：
+        # 真库 002340 买入 4119.366 / 卖出 4119.36，净额 > 0 才会进入数量比对分支
+        # （完全轧平的键在 find_holding=False 且无 active 持仓时被跳过，测不到锚点口径）
+        _buy_txn(db, ledger.id, 'S1', 3607.50, date(2021, 12, 30))
+        _buy_txn(db, ledger.id, 'S1', 511.87, date(2022, 1, 25))
+        pos = Position(
+            symbol='S1',
+            name='股1',
+            asset_type='stock',
+            market='CN_A',
+            ledger_id=ledger.id,
+            family_id=1,
+            quantity=0,  # 已清仓
+            avg_price=Money.yuan_to_price_units(10),
+            current_price=Money.yuan_to_price_units(10),
+            source='manual',
+            ownership_status='cleared',
+            snapshot_quantity=Money.shares_to_min_unit(4119.36),
+            snapshot_date=date(2026, 8, 12),
+        )
+        db.add(pos)
+        db.flush()
+        # 快照后清仓卖出：只有 trade_date（002340 那笔 2026-10-12 的同形态）
+        _sell_txn_trade_date_only(db, ledger.id, 'S1', 4119.36, datetime(2026, 10, 12), position_id=pos.id)
+        db.commit()
+
+        run, _ = run_domain_b_reconciliation(db, 1)
+        discs = db.query(ReconciliationDiscrepancy).filter_by(last_run_id=run.id).all()
+        assert discs == []
 
     def test_no_anchor_mismatch_is_no_anchor_not_quantity(self, db):
         """active 持仓**无锚点**且流水与持仓不符 → 报 no_anchor，不是 quantity（#3125）。
@@ -1409,6 +1482,43 @@ class TestLedgerSnapshotConsistency:
         items = get_ledger_snapshot_consistency(db, 1)
         # None 日期流水被跳过 → theoretical=1000 == 持仓 1000 → 不报
         # （修复前会误算 theoretical=1500，diff=-500 而误报）
+        assert items == []
+
+    def test_trade_date_only_sell_nets_against_anchor(self, db):
+        """confirm_date=NULL 但 trade_date 存在的卖出按 trade_date 计入（002340 同族）。
+
+        与上一条互补：上一条锁「两个日期都缺」的跳过语义，本条锁「confirm_date
+        缺失回退 trade_date」的兜底语义（与 XIRR / behavior 口径同源，#3451 同族）。
+        快照 1000 − 快照后卖出 1000 = 0 == 账上 0 → 不报；修复前 theoretical=1000、
+        diff=-1000 误报「可能对不上」。
+        """
+        from app.domains.ledgers.models import Ledger
+
+        ledger = Ledger(name='账户A', ledger_type='stock', family_id=1)
+        db.add(ledger)
+        db.flush()
+        # 快照前买入 1000（已被快照包含）
+        _buy_txn(db, ledger.id, 'S1', 1000, date(2026, 6, 1))
+        pos = Position(
+            symbol='S1',
+            name='股1',
+            asset_type='stock',
+            market='CN_A',
+            ledger_id=ledger.id,
+            family_id=1,
+            quantity=0,  # 已按快照+卖出轧平
+            avg_price=Money.yuan_to_price_units(10),
+            current_price=Money.yuan_to_price_units(10),
+            source='manual',
+            ownership_status='active',
+        )
+        db.add(pos)
+        db.flush()
+        self._add_meta(db, pos, date(2026, 6, 12), anchor_qty=1000)
+        # 快照后清仓卖出：只有 trade_date
+        _sell_txn_trade_date_only(db, ledger.id, 'S1', 1000, datetime(2026, 10, 12), position_id=pos.id)
+        db.commit()
+        items = get_ledger_snapshot_consistency(db, 1)
         assert items == []
 
 
