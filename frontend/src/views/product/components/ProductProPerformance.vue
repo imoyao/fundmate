@@ -160,7 +160,10 @@ function money(value: number): string {
 }
 
 function signedMoney(value: number): string {
-  return `${value > 0 ? "+" : ""}¥${formatAmount(Math.abs(value))}`;
+  // 负数必须带「-」：Math.abs 只为千分位去符号，负号丢了会把「−3,858」
+  // 渲染成「3,858」再配上跌绿色，用户读成盈利（002340 实测，2026-12-05）
+  const sign = value > 0 ? "+" : value < 0 ? "-" : "";
+  return `${sign}¥${formatAmount(Math.abs(value))}`;
 }
 
 function pctText(value: number | null): string {
