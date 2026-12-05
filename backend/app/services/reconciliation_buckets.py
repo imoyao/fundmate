@@ -93,7 +93,7 @@ def build_detection_buckets(db: Session, family_id: int) -> tuple[dict[tuple, li
 
     返回 `(txn_by_key, pos_by_key)`：
 
-    - `txn_by_key`：`{(ledger_id, symbol): [{'txn_type','quantity','confirm_date'}, ...]}`，
+    - `txn_by_key`：`{(ledger_id, symbol): [{'txn_type','quantity','confirm_date','trade_date'}, ...]}`，
       形状与 `reconciliation_theory.group_by_business_key` 相同——理论口径
       （`theoretical_qty`）与其消费方不感知分桶方式的变化；
     - `pos_by_key`：**active** 持仓的字面量 map（与旧口径一致；清仓行继续由
@@ -123,6 +123,7 @@ def build_detection_buckets(db: Session, family_id: int) -> tuple[dict[tuple, li
             Transaction.txn_type,
             Transaction.quantity,
             Transaction.confirm_date,
+            Transaction.trade_date,
         )
         .filter(Transaction.family_id == family_id)
         .yield_per(1000)
@@ -130,8 +131,15 @@ def build_detection_buckets(db: Session, family_id: int) -> tuple[dict[tuple, li
     )  # yield_per 分批拉取，避免家庭流水量大时一次性 .all() 撑爆内存（AI review #5 同款）
 
     grouped: dict[tuple, list[dict]] = {}
-    for ledger_id, symbol, symbol_norm, asset_type, position_id, txn_type, quantity, confirm_date in rows:
-        entry = {'txn_type': txn_type, 'quantity': quantity or 0, 'confirm_date': confirm_date}
+    for ledger_id, symbol, symbol_norm, asset_type, position_id, txn_type, quantity, confirm_date, trade_date in rows:
+        # trade_date 一起带出来：锚点口径的日期归位（theoretical_qty.txn_date）要
+        # confirm_date 缺失回退 trade_date（002340 清仓卖出只有 trade_date，#3451 同族）
+        entry = {
+            'txn_type': txn_type,
+            'quantity': quantity or 0,
+            'confirm_date': confirm_date,
+            'trade_date': trade_date,
+        }
         key = _resolve_row_bucket(
             (ledger_id, symbol or '', symbol_norm or '', asset_type, position_id), entry, pos_by_id, pos_by_identity
         )
