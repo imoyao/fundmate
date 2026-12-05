@@ -13,6 +13,7 @@ import {
   type DanglingRefGroup
 } from "@/api/reconciliation";
 import { errorMessageOf } from "@/utils/errorMessage";
+import { reconQuantity } from "../utils/reconDisplay";
 import type { DanglingActionDecision } from "../utils/danglingRefEnrichScope";
 
 /** 卡片上的候选只是提示；真正能不能挂由后端现算，这里只挡明显不可能的情况 */
@@ -40,16 +41,23 @@ export async function confirmAndReattachUnowned(
     });
     const preview = res.data;
     const target = preview.target_position;
+    const targetLabel = target
+      ? `${target.symbol}（#${target.id}）`
+      : `#${targetId}`;
     await ElMessageBox.confirm(
       [
-        `挂回到 ${target ? `#${target.id} ${target.symbol}` : `#${targetId}`}：`,
-        `份额 ${preview.quantity_before} → ${preview.quantity_if_recomputed} 份（按流水重算）`,
+        `将把 ${preview.txn_count} 笔流水挂回持仓「${targetLabel}」`,
+        `挂回后份额预计：${reconQuantity(preview.quantity_before)} → ${reconQuantity(preview.quantity_if_recomputed)}`,
         ...preview.warnings
       ].join("\n"),
       "核对并挂回",
       {
-        confirmButtonText: "确认挂回并重算",
+        // 不自洽（safe=false）时弱化确认（红色描边）、强化取消（主色）：
+        // 危险操作不能被塑造成默认动作。
+        confirmButtonText: preview.safe ? "确认挂回并重算" : "仍然挂回并重算",
         cancelButtonText: "取消",
+        confirmButtonClass: preview.safe ? "" : "el-button--danger is-plain",
+        cancelButtonClass: preview.safe ? "" : "el-button--primary",
         type: "warning"
       }
     );
