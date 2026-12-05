@@ -50,7 +50,13 @@
           top: 0;
           margin: 80px auto;
           font-size: var(--text-label);
-          color: #406eeb;
+
+          /* 品牌主色 --brand-700 的**字面量**（2026-12-03：原值 #406eeb 是冷蓝，
+             首屏一闪才被暖色页面顶掉，观感像「加载了别的产品」）。
+             这里只能用字面量、不能 var(--brand-700)：本段内联样式服务于 `#app`
+             挂载前的首帧，此时 src/style/colors.css 还没进页面，令牌取不到。
+             改品牌色时同步此处；判据：本文件里 `color: #` 只应出现品牌主色。 */
+          color: #e34f38;
           text-indent: -9999em;
           transform: translateZ(0);
           transform: translate(-50%, 0);

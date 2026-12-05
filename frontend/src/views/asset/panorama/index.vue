@@ -77,6 +77,13 @@
     <!-- 基金风格分布（#2628）：家庭级、按持仓市值加权；无箱体的持仓进「未覆盖」不补 0 -->
     <StyleDistributionCard />
 
+    <!-- 持仓小贴士（2026-11-30 自「全面盘点 → 策略洞察」迁入）：
+         它评的是**结构**——集中度 / 分散度 / 行业敞口 / 风格偏斜 / 单日回撤，
+         其中前四项正是本页上方那几张结构图的「算不算偏」。结论必须贴着它所评判的
+         数字，否则用户读到「行业敞口偏斜」还得跑去另一页找行业分布。
+         放这里不违反「概览 = 纯读」：本卡只读规则结论，零写库（与目标配比相反）。 -->
+    <RuleTipsCard class="mt-4" />
+
     <!-- 「资产透视」区块（原 `AssetInsightPanel`）已于 #2034 收尾时**删除**：
          它的两张环形图，标题与数据字段各有对不上的地方（#2032）——
          左图写「资产分布」而画的是产品类型（`type_distribution`），
@@ -135,7 +142,8 @@ import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import OverviewSummaryCard from "./components/OverviewSummaryCard.vue";
 import CategoryBalanceTable from "./components/CategoryBalanceTable.vue";
 import DetailGroupList from "./components/DetailGroupList.vue";
-import StyleDistributionCard from "./components/StyleDistributionCard.vue";
+import StyleDistributionCard from "@/components/StyleDistributionCard/index.vue";
+import RuleTipsCard from "./components/RuleTipsCard.vue";
 import SharePosterDialog from "./components/SharePosterDialog.vue";
 import {
   getSummary,

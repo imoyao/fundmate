@@ -48,7 +48,7 @@ from app.core.time_utils import today_shanghai
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.position_write_support import _find_existing_position
-from app.services.reconciliation_theory import flow_disproves_position
+from app.services.reconciliation_theory import flow_disproves_position, share_scale_mismatch
 
 
 def write_anchor_from_position(
@@ -97,6 +97,13 @@ def write_anchor_from_position(
             '流水显示这只标的已经卖完或超卖，账上却仍有份额——这可能是流水缺了买入腿，'
             '也可能是持仓确实已清仓，系统分不清，所以不能把当前份额固定成基准。'
             '请先到「交易记录」核对流水；若账单确认已经没有这只，用「改成账单份额」填 0'
+        )
+    if share_scale_mismatch(txns, position):
+        raise ValueError(
+            '账上份额与交易记录推算的份额相差上千倍，疑似份额单位写错（份 / 最小单位）。'
+            '不能把当前份额固定成基准——那会把错误值固化，之后再也对不出来。'
+            '请先核对支付宝账单与交易记录：账上份额确实错了，用「按流水重算份额」；'
+            '账上才是对的（流水漏记），先补漏记的买卖再来处理这条差异'
         )
 
     data = {

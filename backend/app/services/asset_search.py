@@ -22,6 +22,7 @@ from loguru import logger
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from app.services.bank_wealth_catalog import search_catalog_provider
 from app.services.bank_wealth_search import search_bank_wealth
 
 # 单源返回条数上限（避免单源刷屏淹没其他品种）
@@ -242,6 +243,8 @@ SEARCH_PROVIDERS: List[Callable[[Session, str], List[Dict]]] = [
     _search_advisor_portfolios,
     _search_managers,
     search_bank_wealth,
+    # 全市场理财目录（金牛 MCP，外部源 #3407）：本地方案搜不到的首次录入产品靠它
+    search_catalog_provider,
 ]
 
 

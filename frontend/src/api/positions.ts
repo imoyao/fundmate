@@ -316,3 +316,52 @@ export function submitConversion(params: ConversionSubmitParams) {
     }
   );
 }
+
+// ── 转托管（设计：docs/working-notes/venue-transfer-lof-arbitrage-design-2026-12-04.md）──
+
+/** 转托管提交入参（同一本账内，场外 ⇄ 场内份额迁移） */
+export interface VenueTransferParams {
+  /** 转出持仓 ID（路径携带；body 一致性校验用，可省略） */
+  position_id?: number;
+  /** 目标场所 OTC / EXCHANGE（必须与当前场所不同） */
+  to_venue: "OTC" | "EXCHANGE";
+  /** 迁移份额（份）；缺省或 <=0 = 全部迁移 */
+  quantity?: number | null;
+  /** 转托管费（元），券商实收；只记在转出腿 */
+  fee?: number | null;
+  /** 到账日 YYYY-MM-DD，缺省今天；两腿同日 */
+  trade_date?: string | null;
+  /** 账户 ID；传入则校验与持仓一致（不支持跨账本） */
+  ledger_id?: number | null;
+  notes?: string | null;
+  /** 幂等键（UUID，重复提交 409） */
+  idempotency_key: string;
+}
+
+/** 转托管提交回执（两腿落库后的组信息） */
+export interface VenueTransferResult {
+  link_group_id: string;
+  group_no: string;
+  /** 场所方向，如 OTC->EXCHANGE */
+  direction: string;
+  quantity: number;
+  price: number;
+  fee: number;
+  from_symbol: string;
+  to_symbol: string;
+}
+
+/** 转托管提交（落库：同 link_group_id 的 sell + buy 两腿，零现金流、成本平移） */
+export function submitVenueTransfer(
+  positionId: number,
+  params: VenueTransferParams
+) {
+  return http.request<ApiResponse<VenueTransferResult>>(
+    "post",
+    `${BASE_URL}${positionId}/transfer/`,
+    {
+      data: params,
+      headers: { "Content-Type": "application/json" }
+    }
+  );
+}

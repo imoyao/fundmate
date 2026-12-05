@@ -16,6 +16,7 @@ from app.core.database import get_db
 from app.core.exceptions import internal_error_payload
 from app.core.time_utils import today_shanghai
 from app.core.validation import parse_query
+from app.domains.ledgers.access import visible_ledger_id_set
 from app.domains.summary.schemas import MemberSliceQuery, TodayPnlQuery
 from app.services.analytics.benchmark_excess import build_scope_excess
 from app.services.analytics.cleared_cycles import build_cleared_cycles
@@ -50,8 +51,9 @@ def summary():
     try:
         with get_db() as db:
             family_id = get_family_id()
-            data = get_summary_data(db, family_id, member_id)
-            account_groups = get_account_groups(db, family_id, member_id)
+            visible_ids = visible_ledger_id_set(db)
+            data = get_summary_data(db, family_id, member_id, visible_ids)
+            account_groups = get_account_groups(db, family_id, member_id, visible_ids)
             data['account_groups'] = account_groups
         return jsonify({'data': data, 'message': 'ok'})
     except Exception as e:
@@ -91,7 +93,7 @@ def distributions():
     member_id = parse_query(MemberSliceQuery).member_id
     try:
         with get_db() as db:
-            data = get_distributions(db, get_family_id(), member_id)
+            data = get_distributions(db, get_family_id(), member_id, visible_ledger_id_set(db))
         return jsonify({'data': data, 'message': 'ok'})
     except Exception as e:
         return jsonify(internal_error_payload(e, 'distributions', {})), 500
@@ -211,20 +213,18 @@ def create_snapshot():
 
 @bp.get('/summary/snapshots/')
 def list_snapshots():
-    """返回资产快照列表（升序），附 monthly_change_pct / yearly_change_pct 同比。
+    """返回资产快照列表（升序），附同比（基准=基准日当天或之前最近一条，积累期回 null）。
 
-    支持 `start_date` / `end_date`（含）筛选。同比基准取基准日当天或之前最近
-    一条快照；积累期无历史返回 null（前端降级展示）。分页为纯数据列表，量极小。
-
-    #1181：支持 `ledger_id` 筛选——传入返回该账户的**账户级**快照序列，
-    不传返回**家庭级**序列（既有行为不变）。
+    支持 `start_date` / `end_date`（含）。档位：`ledger_id`（#1181）/ `portfolio_id`
+    （D135）互斥、同传 400；都不传=家庭级。组合行只含持仓市值（通用资产无组合归属）。
     """
     try:
         start_date = request.args.get('start_date')
         end_date = request.args.get('end_date')
         ledger_id = request.args.get('ledger_id', type=int)
+        portfolio_id = request.args.get('portfolio_id', type=int)
         with get_db() as db:
-            data = get_snapshots(db, get_family_id(), start_date, end_date, ledger_id)
+            data = get_snapshots(db, get_family_id(), start_date, end_date, ledger_id, portfolio_id)
         return jsonify({'data': data, 'message': 'ok'})
     except ValueError as e:
         return jsonify({'data': [], 'message': str(e), 'error_code': 1001}), 400
@@ -238,14 +238,16 @@ def pnl_calendar():
     与 snapshots 的区别：快照记的是落库当时的状态，改持仓后历史不更新、回填还会把今天
     的值贴到历史日期上；本接口现算。`ledger_id` 同 snapshots（不传=家庭级）；#1925 加
     `granularity`（day 缺省回 `days`，month/year 回 `periods`，聚合下推），非法值回 400。
+    `portfolio_id`（组合档）与 `ledger_id` 互斥，同传 400；组合档不读物化行（见 service）。
     """
     try:
         start_date = request.args.get('start_date')
         end_date = request.args.get('end_date')
         ledger_id = request.args.get('ledger_id', type=int)
+        portfolio_id = request.args.get('portfolio_id', type=int)
         granularity = request.args.get('granularity', GRANULARITY_DAY)
         with get_db() as db:
-            data = build_pnl_series(db, get_family_id(), start_date, end_date, ledger_id, granularity)
+            data = build_pnl_series(db, get_family_id(), start_date, end_date, ledger_id, granularity, portfolio_id)
         return jsonify({'data': data, 'message': 'ok'})
     except ValueError as e:
         return jsonify({'data': None, 'message': str(e), 'error_code': 1001}), 400
@@ -271,13 +273,12 @@ def today_pnl():
 def cash_flow():
     """#2616 / #2681 资金流动（入金/出金/净投入/期末资产 + 净值与累计净投入双线）。
 
-    `ledger_id` 与 `portfolio_id` 二选一（同传 400、都不传也 400，不设隐式默认）。
-    组合级 = 成员账本集合一次聚合（`services/scope.member_ledger_ids`），组合内互转由
-    `cashflow_layers.pair_internal_transfers` 配对抵消为 0，与「Σ 账户 ≡ 家庭」同一条可加性。
-    累计指标恒为「自开户以来」，`start_date`/`end_date` 只影响逐笔流水、月度柱状与曲线。
-    `start_date=inception` 表示「投资以来」：起点由后端按作用域解析最早资金流水，
-    响应另带 `first_txn_date`（无流水为 null）——前端无需先取起点再发第二次请求。
-    口径与现金残差推导见 `docs/spec/cashflow-layers.md`。
+    `ledger_id` 与 `portfolio_id` 二选一（同传 400、都不传也 400）；家庭级（2026-11-27）只能显式
+    `scope=family`（无 id 可推断，漏传静默变全家比报错更坏）。组合级 / 家庭级都是一次聚合
+    （`scope.member_ledger_ids` / `family_ledger_ids`），内部互转由 `pair_internal_transfers`
+    抵消为 0，与「Σ 账户 ≡ 家庭」同一条可加性。累计指标恒为「自开户以来」，区间只影响逐笔
+    流水 / 月度柱状 / 曲线；`start_date=inception` 表示「投资以来」（起点由后端按作用域解析，
+    响应带 `first_txn_date`）。口径与现金残差推导见 `docs/spec/cashflow-layers.md`。
     """
     try:
         with get_db() as db:
@@ -286,6 +287,7 @@ def cash_flow():
                 get_family_id(),
                 ledger_id=request.args.get('ledger_id', type=int),
                 portfolio_id=request.args.get('portfolio_id', type=int),
+                scope=request.args.get('scope'),
                 start_date=request.args.get('start_date'),
                 end_date=request.args.get('end_date'),
             )
@@ -332,9 +334,11 @@ def cleared_cycles():
     而不是静默当成「不过滤」——静默降级会让用户以为筛选生效了。
 
     `include_post_clear`（#2773）口径与四个状态码见 services/analytics/cleared_cycles.py。
+    `portfolio_id`（组合档）与 `ledger_id` 互斥，同传 400。
     """
     try:
         ledger_id = request.args.get('ledger_id', type=int)
+        portfolio_id = request.args.get('portfolio_id', type=int)
         symbol = (request.args.get('symbol') or '').strip() or None
         include_cash = str(request.args.get('include_cash_equivalents') or '').lower() in ('1', 'true', 'yes')
         include_post_clear = str(request.args.get('include_post_clear') or '').lower() in ('1', 'true', 'yes')
@@ -343,6 +347,7 @@ def cleared_cycles():
                 db,
                 get_family_id(),
                 ledger_id=ledger_id,
+                portfolio_id=portfolio_id,
                 symbol=symbol,
                 include_cash_equivalents=include_cash,
                 start_date=request.args.get('start_date'),

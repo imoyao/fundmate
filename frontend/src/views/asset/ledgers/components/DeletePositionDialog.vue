@@ -9,7 +9,7 @@
   <el-dialog
     :model-value="visible"
     title="删除持仓"
-    width="420px"
+    :width="'var(--dialog-width-confirm)'"
     destroy-on-close
     @update:model-value="emit('update:visible', $event)"
   >

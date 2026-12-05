@@ -14,6 +14,7 @@ from app.services.analytics.rebalance_reference_rules import (
     CAUTION_WEIGHT_PCT,
     DISCLAIMER,
     INDUSTRY_CAUTION_SHARE_PCT,
+    LEVEL_LABELS,
     UNAVAILABLE_SIGNALS,
     VALID_LEVELS,
     WATCH_WEIGHT_PCT,
@@ -204,13 +205,20 @@ def test_deviation_only_reports_currently_held_symbols():
 def test_history_needs_at_least_two_samples():
     report = _report(POSITIONS, history=dict(HISTORY_FACT, sample_days=1))
     assert not _signals_of(report, 'deviation_from_mean')
-    assert any(m['type'] == 'deviation_from_mean' and 'as-of' in m['reason'] for m in report['missing_signals'])
+    # 缺口原因会被叙事轮逐字念给用户：必须是中文人话。
+    # 曾经断言 'as-of' 在原文里——那正是问题（用户读不懂采样术语），故反向钉住。
+    reasons = [m['reason'] for m in report['missing_signals'] if m['type'] == 'deviation_from_mean']
+    assert reasons and '近 90 天' in reasons[0]
+    assert 'as-of' not in reasons[0]
 
 
 def test_fund_valuation_percentile_never_substituted_by_index():
     report = _report(POSITIONS, valuation={'index': '000300.SH', 'pe_percentile': 85})
     assert not _signals_of(report, 'fund_valuation_percentile')
-    assert any(m['type'] == 'fund_valuation_percentile' and 'A′' in m['reason'] for m in report['missing_signals'])
+    # 同上：内部口径代号（A′）不得出现在给用户的原因里，但语义必须仍然说清「没替代」
+    reasons = [m['reason'] for m in report['missing_signals'] if m['type'] == 'fund_valuation_percentile']
+    assert reasons and '宽基分位' in reasons[0]
+    assert 'A′' not in reasons[0]
 
 
 def test_fund_valuation_percentile_signal_when_a_prime_lands():
@@ -246,3 +254,41 @@ def test_no_directional_advice_in_output():
     payload = json.dumps(report, ensure_ascii=False)
     for word in ('买入', '卖出', '加仓', '减仓', '推荐', '应该买', '应该卖'):
         assert word not in payload, f'输出出现方向性措辞：{word}'
+
+
+def test_every_signal_carries_chinese_level_label():
+    """每个信号都要带中文档位：只有英文枚举时模型会念出「等级为 caution」（图见 #3430）。
+
+    反向钉住：``level`` 仍是英文内部枚举（前端 / 测试判等用），但 ``level_label``
+    必须是纯中文，且与 ``level`` 一一对应——两张表各写一遍必然漂移。
+    """
+    report = _report(
+        POSITIONS,
+        valuation={'index': '000300.SH', 'pe_percentile': 95},
+        industry=INDUSTRY_FACT,
+        history=HISTORY_FACT,
+        fund_valuation=FUND_FACT,
+    )
+    assert report['signals'], '全量事实下必须出信号'
+    for signal in report['signals']:
+        assert signal['level'] in VALID_LEVELS
+        assert signal['level_label'] == LEVEL_LABELS[signal['level']]
+        assert not signal['level_label'].isascii(), f'档位标签不是中文：{signal["level_label"]}'
+
+
+def test_notes_carry_thresholds_so_model_can_judge_distance():
+    """阈值必须出现在 note 里：缺失时模型只能说「数据未给出警示档，无法判断」。"""
+    weight_note = _signals_of(_report(POSITIONS), 'single_position_weight')[0]['note']
+    assert f'{WATCH_WEIGHT_PCT:.0f}%' in weight_note and f'{CAUTION_WEIGHT_PCT:.0f}%' in weight_note
+
+    industry_note = _signals_of(_report(POSITIONS, industry=INDUSTRY_FACT), 'industry_concentration')[0]['note']
+    assert f'{WATCH_WEIGHT_PCT:.0f}%' not in industry_note  # 行业线的阈值不该串到单一标的上
+    assert f'{INDUSTRY_CAUTION_SHARE_PCT:.0f}%' in industry_note
+
+
+def test_valuation_percentile_rounded_to_two_decimals():
+    """数据源给 4 位小数（77.2727），原样喂进叙事会被逐字念出来。"""
+    signal = _signals_of(
+        _report(POSITIONS, valuation={'index': '000300.SH', 'pe_percentile': 77.2727}), 'valuation_context'
+    )[0]
+    assert signal['pe_percentile'] == 77.27

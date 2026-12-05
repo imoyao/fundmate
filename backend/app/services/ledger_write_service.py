@@ -18,7 +18,6 @@ WHY 下沉
 """
 
 import json
-from datetime import datetime
 
 from loguru import logger
 
@@ -31,7 +30,9 @@ from app.domains.ledgers.constants import (
     map_org_type_to_channel_category,
 )
 from app.domains.ledgers.models import Ledger
+from app.domains.ledgers.visibility import VISIBILITY_PRIVATE
 from app.domains.positions.models import Position, PositionImportMeta, SalesInstitution
+from app.domains.transactions.dates import patch_txn_dates
 from app.domains.transactions.models import Transaction
 from app.services import ledger_category_guard as guard
 from app.services import transaction_edit
@@ -149,8 +150,17 @@ def sync_account_name_snapshots(db, ledger_id: int, account_name: str, family_id
     }
 
 
-def create_ledger(db, family_id: int, data: dict) -> Ledger:
+def create_ledger(
+    db,
+    family_id: int,
+    data: dict,
+    visibility: str = VISIBILITY_PRIVATE,
+    owner_user_id: int | None = None,
+) -> Ledger:
     """创建新账户的业务规则（与下沉前视图层行为逐字一致）。
+
+    ``visibility`` / ``owner_user_id`` 由调用方解析后传入，本函数不重复解析（规则只有一份）。
+    非 HTTP 调用（脚本/测试）要显式给 scope，否则 private + 无 owner ⇒ 对所有人不可见。
 
     ``data`` 为已 json 解析的请求体字典。返回新建的 Ledger 实例（已 flush/refresh）。
     校验失败抛 :class:`LedgerWriteError`（视图转信封）。
@@ -235,6 +245,8 @@ def create_ledger(db, family_id: int, data: dict) -> Ledger:
         sales_institution_id=sales_institution_id,
         owner_member_id=owner_member_id,
         family_id=family_id,
+        visibility=visibility,
+        owner_user_id=owner_user_id,
     )
 
     # 处理 fee_config JSON 字段
@@ -555,21 +567,14 @@ def _patch_ledger_transaction(db, ledger, txn, data: dict) -> Transaction:
         # 改了价格/数量但未显式给金额时，按 价格×数量 重算毛额，保持一致性
         txn.amount = Money.multiply_price_quantity(txn.price, txn.quantity)
 
-    if 'trade_date' in data and data['trade_date'] is not None:
-        try:
-            txn.trade_date = datetime.strptime(data['trade_date'], '%Y-%m-%d').date()
-        except (ValueError, TypeError):
-            raise LedgerWriteError('trade_date 格式应为 YYYY-MM-DD', 400, None)
-        touched = True
-    if 'confirm_date' in data:
-        if data['confirm_date'] is None:
-            txn.confirm_date = None
-        else:
-            try:
-                txn.confirm_date = datetime.strptime(data['confirm_date'], '%Y-%m-%d').date()
-            except (ValueError, TypeError):
-                raise LedgerWriteError('confirm_date 格式应为 YYYY-MM-DD', 400, None)
+    # 日期补丁 + 「确认日 ≥ 交易日」终值守卫，解析与校验收在 transactions.dates
+    # （patch_txn_dates）；这里只负责把 ValueError 转成对外 400 信封。
+    try:
+        if patch_txn_dates(txn, data):
             touched = True
+    except ValueError as e:
+        raise LedgerWriteError(str(e), 400, None)
+
     if 'notes' in data:
         txn.notes = data['notes']
         touched = True

@@ -87,7 +87,9 @@
         </template>
       </el-table-column>
 
-      <!-- 持仓成本（#862）：接口已返回 avg_price，仅补展示列 -->
+      <!-- 持仓成本（#862 / D81）：主行 = 持仓成本（移动加权，收益率 / XIRR 的基准），
+           副行 = 券商口径摊薄成本（净投入含费 ÷ 剩余份额，与券商 App 一致）。
+           排序仍按 avg_price（主行口径），副行只是参照，不参与排序。 -->
       <el-table-column
         label="持仓成本"
         width="104"
@@ -97,13 +99,7 @@
         show-overflow-tooltip
       >
         <template #default="{ row }">
-          <MoneyDisplay
-            :value="row.avg_price || 0"
-            :precision="pricePrecision(row.asset_type)"
-            :show-sign="false"
-            :auto-color="false"
-            size="sm"
-          />
+          <PositionCostCell :row="row as LedgerHoldingRow" />
         </template>
       </el-table-column>
       <!-- 盈亏双线（#1104）：主行＝已确认（后端 current_price 口径），副行＝当日预估。
@@ -266,6 +262,7 @@ import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import DeletePositionDialog from "./DeletePositionDialog.vue";
 import MaturitySettleGuide from "./MaturitySettleGuide.vue";
 import PositionMaturityCell from "./PositionMaturityCell.vue";
+import PositionCostCell from "./PositionCostCell.vue";
 import PositionMaturityDialog from "./PositionMaturityDialog.vue";
 import PnlDualLine from "@/components/PnlDualLine/index.vue";
 import RealtimeEstimateToggle from "@/components/RealtimeEstimateToggle/index.vue";

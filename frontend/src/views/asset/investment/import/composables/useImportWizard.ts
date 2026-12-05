@@ -3,7 +3,12 @@ import type { ImportErrorItem, ImportParseError } from "@/api/importer";
 import { runReconciliation } from "@/api/reconciliation";
 import { navCache } from "@/composables/useNavCache";
 import type { UploadRequestOptions } from "element-plus";
-import { asPreviewRows, type EditField, type PreviewRow } from "./previewRow";
+import {
+  asPreviewRows,
+  markHashStale,
+  type EditField,
+  type PreviewRow
+} from "./previewRow";
 import {
   ref,
   onMounted,
@@ -206,6 +211,10 @@ export function useImportWizard() {
     const normalized = addRowKeys(
       rows.map(row => ({
         ...row,
+        // 账本归属必须随行带走：confirm 只回传行、不带账户上下文，后端 commit 按
+        // row['ledger_id'] 落库（orchestrator_commit.py:160）。缺了它，整批行会被
+        // ledger_guard 判成「缺少目标账本」全部跳过——即便用户在第 0 步已选好账户。
+        ledger_id: row.ledger_id ?? ledger?.id ?? null,
         account_name: ledger?.name || "",
         allocation: row.allocation ?? defaultAlloc,
         op_type: row.op_type || "buy",
@@ -813,7 +822,10 @@ export function useImportWizard() {
     if (!ledger) return;
     const templateKey = getTemplateKeyForLedger(ledger);
     selectedMode.value = templateKey || "standard_fund";
-    currentStep.value = 1;
+    // 选账户只负责解锁数据来源，不替用户决定去哪一步。
+    // 旧实现在这里直接 currentStep = 1，等于把刚解锁的手动/负债/持仓快照卡片
+    // 连同「上传文件」入口一起带离视口（#3438 的同型缺陷）。
+    // 现在由第 0 步各卡片显式导航，选完账户仍停留在数据来源页。
   }
 
   function handleDownloadTemplate() {
@@ -976,7 +988,7 @@ export function useImportWizard() {
 
   async function confirmImport() {
     if (!selectedLedgerId.value)
-      return ElMessage.warning("请先在第二步选择导入账户");
+      return ElMessage.warning("请先在第一步选择导入账户");
 
     const ledger = ledgers.value.find(l => l.id === selectedLedgerId.value);
     if (!ledger) return ElMessage.error("所选账户无效，请重新选择");
@@ -988,6 +1000,10 @@ export function useImportWizard() {
         row.allocation =
           row.allocation || ledger.default_allocation || "longterm";
       row.account_name = ledger.name;
+      // 兜底补账本归属：历史草稿 / 早期 AI 识别通道的预览行没有 ledger_id，
+      // 只补 account_name 时后端仍判「缺少目标账本」→ 整批跳过。行上已有值
+      // （解析期就带了）不覆盖，避免把明细行改挂到别的账户。
+      if (row.ledger_id == null) row.ledger_id = ledger.id;
     });
 
     // #1010：转账行不再前端剔除，交由后端统一裁决（已关联现金账户时生成现金侧记录）
@@ -1369,6 +1385,8 @@ export function useImportWizard() {
     if (!code.trim()) return ElMessage.warning("请输入有效的证券代码");
     pushUndo("code", `填充证券代码 ${code.trim()}`, rows);
     rows.forEach(r => (r.symbol = code.trim()));
+    // 批量填码改的是身份键：这些行的预览 hash 是按原 symbol（多为空）算的
+    markHashStale(...rows);
     recalcValidRowsCount();
     // #2836：补代码的目的就是「这些行要导入」。而「代码未匹配」的行原先默认不入选、
     // 也不可勾（没产品可落），补完代码后如果还要用户再勾一次，等于修完还得记着去点一下。
@@ -1910,6 +1928,14 @@ export function useImportWizard() {
   // ── 导航 ──
   function goToTransactions() {
     router.push("/transactions");
+  }
+
+  function goToUploadStep() {
+    if (!selectedLedgerId.value) {
+      ElMessage.warning("请先在第一步选择导入账户");
+      return;
+    }
+    currentStep.value = 1;
   }
 
   function goToManualEntry() {
@@ -2568,6 +2594,7 @@ export function useImportWizard() {
     getCategoryTagType,
     isCategoryActive,
     goToTransactions,
+    goToUploadStep,
     goToManualEntry,
     goToLiabilityForm,
     goToImportGuide,

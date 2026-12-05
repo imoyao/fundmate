@@ -108,6 +108,47 @@ def flow_disproves_position(txns, position) -> bool:
     )
 
 
+#: 份额量级失衡阈值：账上与理论值相差 ≥ 该倍数即判为量级错（而非普通漏记）。
+#: 10000 是 `Money.SHARE_FACTOR`（份 ↔ 最小单位）；取 1000 是为了同时覆盖
+#: ① 把「份」写进最小单位列（账上小 10000 倍，015916）；
+#: ② 把「最小单位」当成份（账上大 10000 倍，118001）；
+#: ③ 同数量级但差 3 个数量级的其它脏数据。普通漏记/尾差远小于此阈值。
+SHARE_SCALE_MISMATCH_RATIO = 1000
+
+
+def share_scale_mismatch(txns, position) -> bool:
+    """账上份额与流水理论份额**量级失衡**（典型成因：份 ↔ 最小单位写反）。
+
+    与 `flow_disproves_position` 的边界（两者互补、合起来覆盖全部失衡方向）：
+
+    - `flow_disproves_position` 管「理论值 ≤ 0 而账上仍挂着份额」——卖完了没记卖出；
+    - 本函数管「理论值 > 0 且账上 > 0，但两者差 ≥ 1000 倍」——份额单位/量级写错。
+
+    两个方向都必须判：
+
+    - 账上远小于理论（015916：账上 1.4891 份、流水 14888.15 份）——
+      「份」被当最小单位入库。此时「以此为准」会**把错误值固化成人工锚点**，
+      且锚点一旦落下会挡住后续快照覆盖（见 `reconciliation_anchor`），必须拒绝；
+    - 账上远大于理论（118001：账上 2436 份、流水 0.27 份）——
+      「最小单位」被当成份，或幽灵份额。同样不该固化。
+
+    有锚点时**不适用**：理论值走「快照 + 期后流水」口径，快照与全量流水本就不
+    同量级（快照前流水不计入），拿全量净额比会恒报量级错，制造假红。
+
+    返回值只表达「量级是否失衡」，不替用户决定改哪一侧：`write_anchor_from_position`
+    据此拒绝写基准，前端 `hasUnanchoredRecomputeChoice` 据此给「按流水重算」入口。
+    """
+    if position is None or position.quantity is None or position.quantity <= 0:
+        return False
+    if has_anchor(position):
+        return False
+    expected = net_quantity(txns)
+    if expected <= 0:
+        return False  # 交给 flow_disproves_position，本函数只管两侧均为正的形态
+    high, low = max(position.quantity, expected), min(position.quantity, expected)
+    return high >= low * SHARE_SCALE_MISMATCH_RATIO
+
+
 def is_missing_baseline(txns, position) -> bool:
     """「缺基准」判据（域 B 分类 + 写锚点动作共用的唯一来源，#3125 / #3127）。
 

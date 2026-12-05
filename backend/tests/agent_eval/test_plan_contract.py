@@ -131,3 +131,24 @@ def test_evaluate_plan_without_tool_keeps_original_behavior(contract):
     """expect 无 tool 时与 #3055 完全一致，合成用例不回归。"""
     ok, why = contract.evaluate_plan([_trace('a'), _trace('b')], _expect(_plan('a', 'b')))
     assert ok, why
+
+
+def test_plan_require_accepts_any_position(contract):
+    """plan_require 只要求「出现过」：先查盈亏还是先查区间不影响通过。
+
+    位置不该钉死——用户可感知的是「有没有查对的那一个」，不是执行次序。
+    """
+    expect = {**_expect(_plan(['a', 'b'], ['b', 'c'])), 'plan_require': ['b']}
+    ok, why = contract.evaluate_plan([_trace('a'), _trace('b')], expect)
+    assert ok, why
+
+
+def test_plan_require_flags_missing_tool(contract):
+    """三步步数与域名都对、但从不查必需工具 ⇒ 判红，并点名缺哪一个。
+
+    这就是 2026-12-03 chain-01 的形态：模型三步全选同域但无区间能力的工具，
+    旧判据（每步任一命中）全绿，而「近 3 个月收益」从未被查询。
+    """
+    expect = {**_expect(_plan(['x', 'y'], ['x', 'y'])), 'plan_require': ['y']}
+    ok, why = contract.evaluate_plan([_trace('x'), _trace('x')], expect)
+    assert not ok and '缺必需工具' in why and 'y' in why

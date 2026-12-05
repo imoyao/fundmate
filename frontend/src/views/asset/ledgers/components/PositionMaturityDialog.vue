@@ -16,7 +16,7 @@
   <el-dialog
     :model-value="visible"
     :title="maturityDialogTitle(assetType)"
-    width="480px"
+    :width="'var(--dialog-width-compact)'"
     :close-on-click-modal="false"
     destroy-on-close
     @update:model-value="emit('update:visible', $event)"

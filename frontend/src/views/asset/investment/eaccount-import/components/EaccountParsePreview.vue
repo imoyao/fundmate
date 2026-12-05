@@ -51,7 +51,17 @@
         <template #default="{ row }">
           <div class="fund-cell">
             <span class="fund-cell__name">{{ row.name || "--" }}</span>
-            <span class="fund-cell__symbol">{{ row.symbol || "--" }}</span>
+            <!-- 缺代码不再只是一行「--」：截图只印名称、反查又没命中时，
+                 这里直接给搜索框补选——否则行虽保住了，用户下一步无事可做 -->
+            <CodeMatchSelect
+              v-if="!row.symbol"
+              :model-value="''"
+              @select="asset => p.applyHoldingCode(row, asset)"
+            />
+            <span v-else class="fund-cell__symbol">{{ row.symbol }}</span>
+            <span v-if="row.warnings?.length" class="fund-cell__warn">
+              {{ row.warnings[0] }}
+            </span>
           </div>
         </template>
       </el-table-column>
@@ -130,6 +140,7 @@
 import { reactive } from "vue";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import SectionHeader from "@/components/SectionHeader/index.vue";
+import CodeMatchSelect from "@/components/QuickEntry/recognizerImport/CodeMatchSelect.vue";
 import { formatDate } from "@/utils/date";
 import { formatQuantity } from "@/utils/format";
 import type { useEaccountImport } from "../composables/useEaccountImport";
@@ -188,6 +199,16 @@ const p = reactive(props.page);
 .fund-cell__symbol {
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
+}
+
+/* 识别告警（「已按名称反查为 xxx，请核对」）：只占一行、不加底色，
+   避免把整张表染成警告态——它提示的是「核一下」，不是「这行不行」 */
+.fund-cell__warn {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .ellipsis-text {

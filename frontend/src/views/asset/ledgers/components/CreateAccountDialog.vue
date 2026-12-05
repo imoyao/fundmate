@@ -151,7 +151,13 @@ async function handleCreate() {
          改前 420px + 标签 100px 时控件区只剩 ~260px，说明文案折成三行、10 个字段
          纵堆到近 900px。滚动与 footer 常驻由全局 `.form-dialog` 承担（§4），
          这里不再写 max-height / max-width 兜底。 -->
-    <el-form :model="createForm" label-width="88px" class="create-account-form">
+    <!-- .form-controls-full：费率四个数字框被 EP 写死 150px，而同列下拉/输入是
+         472px（2026-11-30 实测）——单列表单统一在根上收口，见 docs §4.1。 -->
+    <el-form
+      :model="createForm"
+      label-width="88px"
+      class="create-account-form form-controls-full"
+    >
       <el-form-item label="账户名称" for="create-account-name" required>
         <el-input
           id="create-account-name"

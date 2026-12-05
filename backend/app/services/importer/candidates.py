@@ -29,11 +29,9 @@ SUPPORTED_OP_TYPES = {'buy', 'sell', 'dividend_cash', 'dividend_reinvest'}
 def txn_candidates_to_records(items: list) -> list:
     """交易候选行 → StandardTransactionRecord 列表（``business_type`` 不在 SUPPORTED_OP_TYPES 的丢弃）。
 
-    候选行字段（TxnRecognizer 输出，enrich 后）：
-        code / name / business_type(buy|sell|dividend_*) / trade_date / confirm_date /
-        amount / shares / nav / fee / symbol / type / market / venue
-
-    日期口径：确认日优先，缺失回退申请日、再回退今日（截图通常只有申请日，前端预览可改）；
+    候选行字段（TxnRecognizer 输出，enrich 后）：code / name / business_type(buy|sell|dividend_*) /
+    trade_date / confirm_date / amount / shares / nav / fee / symbol / type / market / venue。
+    日期口径：确认日优先 → 申请日 → 今日（截图通常只有申请日，前端预览可改）；
     金额缺失但份额 + 净值齐 → 推算（净值 × 份额），保证 amount > 0 可通过校验。
     """
     if not items:
@@ -73,7 +71,9 @@ def txn_candidates_to_records(items: list) -> list:
                 shares=Decimal(str(it['shares'])) if it.get('shares') else None,
                 nav=Decimal(str(it['nav'])) if it.get('nav') else None,
                 fee=Decimal(str(it.get('fee') or 0)),
-                raw_op_type=it.get('business_type', ''),
+                # AI 识别没有「券商原文」：business_type 是归一化英文枚举，塞进 raw_op_type
+                # 会让预览行「券商原文」显示 buy/sell（与操作列重复）；hash 不含它，留空安全。
+                raw_op_type='',
                 source=PositionSource.AI_TXN.value,
             )
         )

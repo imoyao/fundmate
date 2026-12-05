@@ -37,6 +37,7 @@ from app.domains.funds.models import Fund
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
+from app.services.conversion_duplicate_guard import assert_no_mirror_buy
 from app.services.fund_service import FundService
 from app.services.fund_utils import is_money_fund_symbol
 from app.services.pnl_service import compute_sell_realized_cents
@@ -295,7 +296,6 @@ class ConversionService:
                 status_code=409,
                 detail={'link_group_id': group_id, 'duplicated': True},
             )
-
         c = ConversionService._compute_conversion(
             db,
             out_position_id=out_position_id,
@@ -313,8 +313,8 @@ class ConversionService:
                 f'转入金额超过可用净额 {float(c["supplement_amount"]):.2f} 元，暂不支持垫资；'
                 '请将转入金额改为不超过净额，或单独记一笔充值'
             )
-        refund_amount = c['refund_amount']
-        mode = (refund_mode or '').strip()
+        assert_no_mirror_buy(db, family_id, c['position'], c['trade_date'], c['qty'])  # 022365 事故闸
+        refund_amount, mode = c['refund_amount'], (refund_mode or '').strip()
         if refund_amount > 0:
             if mode not in (_REFUND_MODE_MONEY_FUND, _REFUND_MODE_ACCOUNT_CASH):
                 raise ValueError('存在退款金额，必须选择退款去向（类现金产品或账户现金）')

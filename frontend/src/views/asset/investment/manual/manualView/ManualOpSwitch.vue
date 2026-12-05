@@ -40,6 +40,7 @@ const fundOpType = defineModel<FundOpType>("fundOpType", { required: true });
       <el-radio-button label="sell">卖出</el-radio-button>
       <el-radio-button label="dividend">现金分红</el-radio-button>
       <el-radio-button label="split">送股/拆分</el-radio-button>
+      <el-radio-button label="transfer">转托管</el-radio-button>
     </el-radio-group>
     <el-radio-group
       v-else-if="isFundLike(ledgerType)"

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { injectSupabaseSession } from "./support/session";
+import { chooseUploadSource } from "./support/importFlow";
 
 /**
  * 导入结果页「补充信息卡片」回归网（#980 批 B3 拆分 `ResultStep.vue` 后补的接线判据）。
@@ -144,7 +145,7 @@ async function openResult(page: Page, payload: CommitPayload) {
     content: ".dev-jump-panel { display: none !important; }"
   });
 
-  // 步骤1：选账户（选中即自动进入步骤2）
+  // 步骤1：选账户 → 点「上传交易文件」卡进入步骤2
   await page.locator(".account-select").click();
   await page
     .locator(".el-select-dropdown:visible .el-select-dropdown__item", {
@@ -152,6 +153,7 @@ async function openResult(page: Page, payload: CommitPayload) {
     })
     .first()
     .click();
+  await chooseUploadSource(page);
 
   // 步骤2：上传（解析已打桩，真实走 handleUpload 链路）
   await page.locator(".golden-upload input[type=file]").setInputFiles({

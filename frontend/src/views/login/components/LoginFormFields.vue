@@ -116,7 +116,7 @@
   <el-dialog
     v-model="p.forgotVisible"
     title="重置密码"
-    width="min(400px, calc(100vw - 32px))"
+    :width="'var(--dialog-width-compact)'"
     :close-on-click-modal="false"
     append-to-body
     class="login-forgot-dialog"

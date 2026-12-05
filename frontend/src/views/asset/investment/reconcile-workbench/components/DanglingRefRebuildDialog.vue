@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     :title="`重建持仓 · ${heading}`"
-    width="min(560px, 92vw)"
+    :width="'var(--dialog-width-form)'"
     append-to-body
     @update:model-value="close"
   >

@@ -23,12 +23,16 @@
 
 import type { DiscrepancyItem } from "@/api/reconciliation";
 
+/** 份额量级失衡阈值，与后端 reconciliation_theory.SHARE_SCALE_MISMATCH_RATIO 同源。 */
+const SHARE_SCALE_MISMATCH_RATIO = 1000;
+
 /** 差异类型 → 唯一可用动作 */
 export type DiscAction = "supplement" | "anchor" | "recompute" | "set";
 
-/** 判据需要的字段（`expected_value` 只在 `quantity` 上用得到） */
+/** 判据需要的字段（`expected_value` / `actual_value` 在 `quantity` / `no_anchor` 上用） */
 type DiscActionRow = Pick<DiscrepancyItem, "discrepancy_type"> & {
   expected_value?: number | null;
+  actual_value?: number | null;
 };
 
 /**
@@ -51,6 +55,31 @@ export function discActionOf(row: DiscActionRow): DiscAction {
       : "set";
   }
   return "supplement";
+}
+
+/**
+ * `no_anchor` 的次选动作判据：账上份额与流水推算份额**量级失衡**时，「以此为准」
+ * 会把错误的份额固化成基准，多给一条用户自选的「按流水重算份额」出路。
+ *
+ * 两个方向都要给（与后端 `share_scale_mismatch` 同一口径）：
+ * - 账上远大于流水（118001：2436 份 / 0.27 份）——最小单位当成份；
+ * - 账上远小于流水（015916：1.4891 份 / 14888.15 份）——份写进最小单位列。
+ *
+ * 旧判据 `Math.abs(actual - expected) > expected` 只覆盖第一种：它要求账上至少是
+ * 流水的 2 倍，015916 的 actual 只有 expected 的万分之一，恒为 false ⇒ 界面上
+ * 「以此为准」是唯一按钮，而那条路会把错误值写成人工锚点。阈值 1000 与后端同源
+ * （份 ↔ 最小单位差 10000 倍），普通漏记/尾差远小于此，不会误伤。
+ *
+ * 写不写仍由用户决定；主判据（no_anchor → anchor）不因此改。
+ */
+export function hasUnanchoredRecomputeChoice(row: DiscActionRow): boolean {
+  if (row.discrepancy_type !== "no_anchor") return false;
+  const expected = row.expected_value ?? 0;
+  const actual = row.actual_value ?? 0;
+  if (expected <= 0 || actual <= 0) return false;
+  const high = Math.max(actual, expected);
+  const low = Math.min(actual, expected);
+  return high >= low * SHARE_SCALE_MISMATCH_RATIO;
 }
 
 /**

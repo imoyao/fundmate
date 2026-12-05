@@ -48,6 +48,12 @@ title: 设计哲学与决策记录 (ADR)
 | 主站实现（`landing.html` / `about.html` / `story.html`） | 按 brand-v1.7 落地的静态营销三页：落地页含 eco 无缝横幅；about 章节结构与 `docs/about.md` 对齐（文案可润色）；story 为深海叙事页。共享令牌源 `site/style.css`（镜像 frontend `colors.css`）。构建：`scripts/build-landing.mjs` + `landing.content.yml` | ✅ 已落地（2026-08-05，about-us 页已删除，footer 含意见反馈/隐私政策链接） |
 | `asset-value-history-design.md` | 资产值变动记录（房贷 / 欠款余额、房产估值）：D99 双时间戳补录边界、D100 锚点业务日期；两笔账共用事件表且只存 `delta`，锚点由 `amount − Σdelta` 派生，纠错追加冲销；含数据准入四问与 A1–A12 验收 | 设计定稿，待实现 |
 | `allocation-governance.md` | 配置目标数据治理（#3031）：五笔钱成员边界只算可投资资产端、分母两阶段、现金归活钱、来源标记 `allocation_source`、归置规则单一真相源、G0→G6 批次与 dry-run/回滚纪律；含 222 笔账外类现金流水对账核实结论（跨账本重复 0 组，真问题是 162 行来源不可追溯） | 方案冻结（2026-11-10，[#3031](https://github.com/imoyao/fundmate/issues/3031)） |
+| `agent-tool-context-budget.md` | Agent 决策轮上下文预算：预筛实测（方舟缓存不可依赖 / DeepSeek 口径）、成本模型 `cost = r·hit + 1·miss`、工具清单 JSON→紧凑签名式（8155→5089，−37.6%）、能力全景常驻与二次注入兜底；含 24 条 GOLDEN 的 A/B（零退化）与失败尝试记录 | 方案已实现（PR #3386 / #3387） |
+| `llm-provider-adapter.md` | LLM provider 适配层：agent 档按 `AGENT_LLM_PROVIDER` 路由（DeepSeek 顶 429 停摆的 glm）、能力矩阵裁决（DeepSeek 静默忽略 thinking ⇒ 不发）、错误六类归类（为用户自带 key 预埋）；OCR 档因图片硬约束永远 ARK；llm.py 净行数 0 接线 | 方案已实现（feat/llm-provider-adapter） |
+| `agent-session-continuity.md` | Agent 会话续聊：G4 轮次闸软化（超限强制压缩后续聊，不再封死会话）、loop_guard 两层确定性指纹防打转（按轮结算、is_retry 不累计）、能力全景改派生渲染（手写版已实测漏 XIRR 工具）、enum 参数渲染硬约束；长期记忆占位与三条触发条件 | 方案已实现（feat/agent-session-continuity） |
+| `rebalance-interpretation-paid-feature.md` | 调仓解读付费功能：L1 聚合提醒 → L3 跨组合对比 → L4 LLM 深度解读（「说的 vs 做的」分歧识别）；对比口径=基金代码级重合（非股票穿透）、权益边界按 fund_type 剔货基/债基、合规只陈述客观事实；§7.1 L3 设计已对齐 | L3 已实施（PR #3257），L1/L4 待实现 |
+| `strategy-signal-alert-design.md` | 策略状态跃迁预警（增量）：新表 `strategy_signal_states` 与「跃迁才通知」判定表（8 条不通知场景）、`strategy_signal` job 走每日调度 22:45 的准入论证与四处注册点、多家庭 keyset 遍历 + 逐家庭事务、请求/调度两条事务边界与「先通知后快照」顺序、诊断页策略多选与「只看需关注」的竞态与行显示规则 | 设计定稿（2026-12-01），待实现 |
+| `agent-relative-time.md` | Agent 相对时间归一化：相对时间词由模型只选 `period` 枚举、服务端纯函数算绝对区间；口径表（`last_3_months` 日历月 vs `last_90_days`、自然月/季度/年、ISO 周、月末钳位）；四条裁决（period 优先、只给日期降级 custom、缺一端保留全期、非法不静默截断）；缓存契约（区间表在日期行之前）与 4 个变异探针 | 已实现（feat/relative-time-normalization） |
 
 ### 设计文档 ↔ issue 反链（2026-08-08 triage）
 

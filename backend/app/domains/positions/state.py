@@ -27,6 +27,7 @@
 """
 
 from datetime import date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
 from app.core.constants import AnchorKind, OwnershipStatus
 from app.core.money import Money
@@ -184,29 +185,66 @@ def reactivate_cleared_position(position: Position, first_flow_date) -> None:
 
 
 def derive_state_from_txns(txns, base_qty: int, base_cost_cents: int) -> tuple[int, int]:
-    """纯函数：给定基线份额/成本额，叠加流水推导 (净份额, 成本均价)。
+    """纯函数：给定基线份额/成本额，按**移动加权**叠加流水推导 (净份额, 成本均价)。
 
     抽成纯函数是为了让「持仓行已被删除、需要从流水重建」的分支复用同一套加减口径，
     避免重算引擎出现第二份实现（两份实现必然分叉，正是本 bug 的成因之一）。
+
+    ## 成本口径（D81：持仓成本 = 移动加权 / 标准成本法）
+
+    ============ ==========================================================
+    买入 / 存入   成本 += 价 × 量，份额 += 量
+    送股 / 拆分   份额 += 量，成本**不变**（均价被稀释）
+    卖出 / 取出   成本 -= 结转额 = 当前成本额 × 卖出量 / 当前份额，份额 -= 量
+    ============ ==========================================================
+
+    卖出按**当时均价**结转，故卖出不改变剩余持仓的均价——这正是移动加权与
+    「总买入平均」的分水岭。旧实现是 ``(base_cost + buy_cost) / (base_qty + buy_qty)``
+    （分母不扣卖出份额），算出的是「历史所有买入的平均价」，与当前持仓无关：
+    SH688223 实测旧口径 5.6708、移动加权 5.2680，差额全部来自已卖那部分的成本仍留在分子里。
+
+    ``compute_anchored_state`` 的 docstring 一直写着「卖出/取出不改成本额（移动加权，
+    与 process_buy_or_deposit 一致）」，实现却与 ``process_buy_or_deposit``（
+    ``position_buy_command.py`` 的 ``total_cost / total_qty``）对不上——注释是对的，
+    是本函数错了。改这里即让三条写路径收口到同一口径。
+
+    ## 顺序是硬约束
+
+    移动加权**顺序敏感**：卖出时的结转比例取决于「当时」的份额与成本额。``txns``
+    必须按有效日升序传入（``order_by_effective_day(..., descending=False)``，现有调用点
+    全部如此）。乱序不会报错，只会静默算出另一个价——所以这是调用契约，不是建议。
+
+    返回 (净份额 min_unit, 成本均价 price_unit)。净份额可为 0 或负（由调用方决定删行）。
     """
-    buy_qty = 0
-    buy_cost = 0
-    sell_qty = 0
+    qty = int(base_qty or 0)
+    cost = int(base_cost_cents or 0)
     for t in txns:
+        moved = int(t.quantity or 0)
+        if moved <= 0:
+            continue
         if t.txn_type in ('buy', 'deposit'):
-            buy_qty += t.quantity
-            buy_cost += Money.multiply_price_quantity(t.price, t.quantity)
+            cost += Money.multiply_price_quantity(t.price, moved)
+            qty += moved
         elif t.txn_type == 'split':
             # 送股/拆分：份额增加、成本不变（仅稀释均价）
-            buy_qty += t.quantity
+            qty += moved
         elif t.txn_type in ('sell', 'withdraw'):
-            sell_qty += t.quantity
+            if qty > 0:
+                transferred = int(
+                    (Decimal(cost) * Decimal(moved) / Decimal(qty)).quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+                )
+                cost -= transferred
+            qty -= moved
+            if qty <= 0:
+                # 卖超 / 清仓：成本额不再有意义，必须**立刻**清零。留到循环外就晚了——
+                # 下一笔买入会与负成本相抵，把新持仓的均价拉低（实测 40 元被算成 30 元）。
+                cost = 0
 
-    net_qty = base_qty + buy_qty - sell_qty
-    base_and_buy_qty = base_qty + buy_qty
+    if qty <= 0:
+        # 兜底：无流水时基线本身就非正（如 reactivate 后只重置了锚点），或结算到 0 份。
+        cost = 0
+
     avg_price = 0
-    if base_and_buy_qty > 0:
-        avg_price = Money.yuan_to_price_units(
-            round(Money.cents_to_yuan(base_cost_cents + buy_cost) / Money.min_unit_to_shares(base_and_buy_qty), 4)
-        )
-    return net_qty, avg_price
+    if qty > 0:
+        avg_price = Money.yuan_to_price_units(round(Money.cents_to_yuan(cost) / Money.min_unit_to_shares(qty), 4))
+    return qty, avg_price

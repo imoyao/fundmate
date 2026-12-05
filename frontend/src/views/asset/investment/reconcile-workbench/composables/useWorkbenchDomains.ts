@@ -3,6 +3,7 @@ import { ref, computed } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import {
   runReconciliation,
+  getReconciliationFreshness,
   listDiscrepancies,
   ignoreDiscrepancy,
   applyAdjustment,
@@ -65,8 +66,11 @@ import { ACTION_RISK_HINTS } from "../utils/reconLabels";
  */
 export function useWorkbenchDomains() {
   /** 识别候选草稿（P3-1 / #1250）：AI 识别结果落 recon-draft:recognizer，由工作台加载 */
-  const { getRecognizerCandidates, clearRecognizerCandidates } =
-    useReconDraft();
+  const {
+    getRecognizerCandidates,
+    clearRecognizerCandidates,
+    removeRecognizerCandidate
+  } = useReconDraft();
   const recognizerCandidates = ref<RecognizerCandidate[]>([]);
   const committing = ref(false);
 
@@ -179,8 +183,32 @@ export function useWorkbenchDomains() {
     ]);
   }
 
+  /**
+   * 首屏「按需补跑」域 B：仅在数据晚于上次对账时跑一次。
+   *
+   * 域 B 差异是落库的（GET 只读 stored 行），而写入可能发生在对账台之外——
+   * 导入交割单、别的页面编辑流水都不会刷新这里。原先只能靠用户手点「运行对账」，
+   * 卡片会停在早已不成立的旧数字上。
+   *
+   * 不无条件跑：`reconciliation_runs` 没有清理策略，每次打开都跑会让记录线性膨胀。
+   * 也不静默降级：补跑失败必须报出来，否则用户以为看到的是最新结果。
+   */
+  async function ensureReconciliationFresh(): Promise<void> {
+    try {
+      const res = await getReconciliationFreshness();
+      if (!res.data?.stale) return;
+      await runReconciliation("B");
+    } catch (e) {
+      ElMessage.error(
+        errorMessageOf(e) || "对账没跑成，差异数字还是上一轮结果"
+      );
+    }
+  }
+
   /** 首屏与「全部重试」用：与旧 onMounted 的七个加载器顺序一致 */
   async function loadAll(): Promise<void> {
+    // 先确保差异是最新的，再并行拉取各域；补跑失败不阻断读取（上面已显式报错）。
+    await ensureReconciliationFresh();
     await Promise.all([
       loadDiscrepancies(),
       loadEAccount(),
@@ -330,6 +358,24 @@ export function useWorkbenchDomains() {
     await clearRecognizerCandidates();
     await loadRecognizerCandidates();
     ElMessage.info("已丢弃识别草稿");
+  }
+
+  /**
+   * 移除一条识别候选（kind 内第 index 条）。
+   *
+   * 面板是只读表，此前「有一条识别错了」只能连整批一起丢弃；补上逐条移除后，
+   * 缺代码/名称认错的那一行可以单独拿掉，剩下的照常入库。
+   */
+  async function removeCandidate(
+    kind: "txn" | "holding",
+    index: number
+  ): Promise<void> {
+    try {
+      await removeRecognizerCandidate(kind, index);
+      await loadRecognizerCandidates();
+    } catch {
+      ElMessage.error("移除失败，重试一次即可");
+    }
   }
 
   /** 加载差异列表 */
@@ -715,6 +761,7 @@ export function useWorkbenchDomains() {
     loadRecognizerCandidates,
     commitCandidates,
     discardCandidates,
+    removeCandidate,
     handleRun,
     handleIgnore,
     handleRecompute,

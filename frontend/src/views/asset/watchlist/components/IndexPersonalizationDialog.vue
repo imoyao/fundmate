@@ -105,7 +105,7 @@ function save(): void {
   <el-dialog
     v-model="dialogVisible"
     title="指数个性化设置"
-    width="480px"
+    :width="'var(--dialog-width-form)'"
     append-to-body
   >
     <p class="hint">

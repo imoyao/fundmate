@@ -5,7 +5,9 @@
 """账本精灵对话端点（#1121 S1；S2 起服务端权威会话）.
 
 路由：POST /api/agent/chat/（尾斜杠；不在 check_api_conventions 例外清单内）
+      POST /api/agent/chat/stream/（D144 块级 SSE；同体，事件流非 JSON 信封）
       GET  /api/agent/sessions/、GET /api/agent/sessions/{session_id}/（#1719 历史栏读路径）
+      DELETE /api/agent/sessions/{session_id}/（2026-11 用户反馈「历史记录无法删除」）
 三态响应：data = {type: clarify|result|error, content, data?, missing_params?, session_id}
 
 S2 契约演化（#1121 步骤卡 #4 文档化，同 PR 已同步前端 / 测试）：
@@ -19,7 +21,7 @@ S2 契约演化（#1121 步骤卡 #4 文档化，同 PR 已同步前端 / 测试
 """
 
 from apiflask import APIBlueprint
-from flask import g, jsonify, request
+from flask import Response, g, jsonify, request
 from loguru import logger
 
 from app.core import database  # 晚绑定：属性在调用时解析（#1608）
@@ -27,7 +29,15 @@ from app.core.auth import get_family_id
 from app.core.exceptions import SBException
 from app.core.validation import parse_body
 from app.domains.agent.schemas import AgentCancelRequest, AgentChatRequest
-from app.services.ai_recognizer import cancellation, guards, session_store
+from app.domains.ledgers.access import visible_ledger_id_set
+from app.services.ai_recognizer import (
+    agent_memory,
+    cancellation,
+    chat_stream,
+    guards,
+    session_purge,
+    session_store,
+)
 from app.services.ai_recognizer.agent_loop import run_agent
 
 agent_bp = APIBlueprint('agent', __name__, url_prefix='/api/agent')
@@ -57,34 +67,116 @@ def agent_chat():
             session_id=payload.session_id,
             user_id=user_id,
             goal=payload.goal,
+            # 首条输入即历史栏标题（只在新建会话时生效，见 session_store 注释）
+            first_message=payload.message,
         )
         out = run_agent(
             user_input=payload.message,
             session=session_row,
-            # P1：服务端权威上下文，工具参数中的 family_id 只认这里，候选值一律被覆盖
-            server_ctx={'family_id': get_family_id()},
+            # P1：服务端权威上下文，工具参数中的 family_id 只认这里，候选值一律被覆盖。
+            # visible_ledger_ids（#3246 / D127）：可见账户集合也由服务端给，带它之后
+            # 账户/持仓/汇总类工具才不再只按 family_id 全量取数（D125 已论证 family_id
+            # 在有 private 账户时会从「正确作用域」退化成「过宽作用域」）。
+            server_ctx={'family_id': get_family_id(), 'visible_ledger_ids': sorted(visible_ledger_id_set(db))},
+            # 本轮 id（可选）：带了它，客户端在首轮（还没有 session_id 时）也能定向取消
+            turn_id=payload.turn_id,
+            # 深度思考档位（D145）：auto / fast / deep，缺省 auto（= 引入前的行为）
+            thinking_mode=payload.thinking or 'auto',
         )
     return jsonify({'data': out, 'message': 'ok'})
 
 
+@agent_bp.post('/chat/stream/', strict_slashes=False)
+def agent_chat_stream():
+    """块级 SSE 流式对话（D144）：与 ``/chat/`` 同体，响应改为**事件流**。
+
+    与 ``/chat/`` 的关系：**同体不同形**——请求体、鉴权、四道闸门、权威上下文
+    全部一致，只有响应形态不同（事件流 vs JSON 信封）。``/chat/`` 保留为降级
+    路径（不支持流式的客户端 / 中间代理未放开缓冲时仍可用）。
+
+    三条纪律（详见 ``services/ai_recognizer/chat_stream.py`` 的模块注释）：
+
+    1. **上下文必须在视图里取齐**：响应体是在视图返回**之后**才被迭代的，那时
+       请求上下文已销毁（``flask.g`` 失效、请求级 DB 会话已关闭）。故 user_id /
+       family_id / 可见账户集合 / 会话归属校验全在视图里做完，工作线程只拿
+       纯值，不碰 ``flask.g``。
+    2. **闸门在响应开始前跑**：限流 / 熔断 / token 预算 / 轮次上限仍是 HTTP
+       状态码语义（429 等），不能塞进流里——流一旦开始就改不了状态码了。
+    3. **会话归属校验在流开始前**：越权 / 不存在的 session_id 一律 404（与
+       ``/chat/`` 同口径），而不是在流里报一个「会话不存在」的事件。
+
+    响应头三件套：``text/event-stream`` + ``Cache-Control: no-cache`` +
+    ``X-Accel-Buffering: no``（后者关掉 Nginx 缓冲——不加它事件会被攒成一批
+    下发，流式就退化成了「等全部写完才一次性出现」）。
+    """
+    user_id = _current_user_id()
+    payload = parse_body(AgentChatRequest)
+    guards.assert_available(user_id)
+    with database.user_session() as db:
+        # 越权 / 不存在的会话 → 404（流开始前，与 /chat/ 同口径）
+        if payload.session_id:
+            session_store.get_owned(db, session_id=payload.session_id, user_id=user_id)
+        family_id = get_family_id()
+        visible_ledger_ids = sorted(visible_ledger_id_set(db))
+    stream = chat_stream.stream_chat_turn(
+        user_id=user_id,
+        user_input=payload.message,
+        session_id=payload.session_id,
+        goal=payload.goal,
+        turn_id=payload.turn_id,
+        # 深度思考档位（D145）：auto / fast / deep，缺省 auto
+        thinking_mode=payload.thinking or 'auto',
+        family_id=family_id,
+        visible_ledger_ids=visible_ledger_ids,
+    )
+    return Response(
+        stream,
+        content_type='text/event-stream; charset=utf-8',
+        headers={
+            'Cache-Control': 'no-cache',
+            # 关掉 Nginx 响应缓冲：缓冲会让「块级」流式退化成一次性下发
+            'X-Accel-Buffering': 'no',
+        },
+    )
+
+
 @agent_bp.post('/chat/cancel/', strict_slashes=False)
 def agent_chat_cancel():
-    """标记会话取消（#1714 L2）：正在跑的 run_agent 在下一检查点提前收尾.
+    """标记本轮 / 本会话取消（#1714 L2）：正在跑的 run_agent 在下一检查点提前收尾.
 
     协作式取消的语义边界：单次模型 HTTP 调用发出即不可中断，能停的是
-    「下一步要不要继续」——本端点只置位，检查点在 run_agent 的轮与轮 /
-    工具与工具之间（见 ai_recognizer/cancellation.py 与 agent_loop）。
+    「下一步要不要继续」——本端点只置位，检查点在 run_agent 的决策后 / 工具后 /
+    叙事之后（前两处省后续调用，第三处省「答案照常落库」，见 agent_loop）。
+
+    两种寻址（schema 保证至少给一个）：
+    - ``turn_id``（2026-12-01 新增，推荐）：按**本轮**取消，首轮同样有效。
+      归属校验只在注册表已登记该轮时做（登记发生在 run_agent 入口）——未登记
+      要么是竞态窗口（请求还在路上），要么该轮已结束；两种情况都置位：前者正是
+      要补的窗口，后者是无害的一次性标志。不登记归属时也不返回存在性差异，
+      故 404 只代表「这一轮属于别人」。
+    - ``session_id``（旧客户端）：只取消本轮开始之后置位的标志，口径未变。
 
     零成本端点：不进限流 / 熔断 / 预算闸（不发模型调用），但登录与归属校验
     （get_owned，404 口径与 chat 同源，防越权探测）一个不少。
     """
     user_id = _current_user_id()
     payload = parse_body(AgentCancelRequest)
+    turn_id = (payload.turn_id or '').strip()
+    if turn_id:
+        owner = cancellation.turn_session(turn_id)
+        if owner:
+            with database.user_session() as db:
+                session_store.get_owned(db, session_id=owner, user_id=user_id)
+        cancellation.request_cancel(turn_id)
+        logger.info('[agent.cancel] 收到取消请求，turn={} session={}', turn_id, owner or '-')
+        return jsonify({'data': {'session_id': owner, 'turn_id': turn_id}, 'message': 'ok'})
+
+    session_id = (payload.session_id or '').strip()
     with database.user_session() as db:
-        session_store.get_owned(db, session_id=payload.session_id, user_id=user_id)
-    cancellation.request_cancel(payload.session_id)
-    logger.info('[agent.cancel] 收到取消请求，session={}', payload.session_id)
-    return jsonify({'data': {'session_id': payload.session_id}, 'message': 'ok'})
+        session_store.get_owned(db, session_id=session_id, user_id=user_id)
+    cancellation.request_cancel(session_id)
+    logger.info('[agent.cancel] 收到取消请求，session={}', session_id)
+    return jsonify({'data': {'session_id': session_id}, 'message': 'ok'})
 
 
 @agent_bp.get('/sessions/', strict_slashes=False)
@@ -93,14 +185,18 @@ def agent_sessions():
 
     读路径纪律：按 user_id 索引过滤 + 分页，请求路径禁止无条件全表扫描；
     列表项不含 messages（只给 preview），行体积与会话长度无关。
+
+    检索（2026-11-23）：可选 ``q``，只匹配会话标题 title。空 / 纯空白视为不过滤；
+    长度与通配符转义都在 ``ai_recognizer/session_list.py`` 收口（口径与边界见其模块注释）。
     """
     user_id = _current_user_id()
     page = request.args.get('page', 1, type=int) or 1
     per_page = request.args.get('per_page', 20, type=int) or 20
     page = max(page, 1)
     per_page = max(1, min(per_page, 100))
+    keyword = request.args.get('q', '')
     with database.user_session() as db:
-        items, total = session_store.list_sessions(db, user_id=user_id, page=page, per_page=per_page)
+        items, total = session_store.list_sessions(db, user_id=user_id, keyword=keyword, page=page, per_page=per_page)
     return jsonify({'data': items, 'total': total, 'page': page, 'per_page': per_page, 'message': 'ok'})
 
 
@@ -115,3 +211,53 @@ def agent_session_detail(session_id: str):
         row = session_store.get_owned(db, session_id=session_id, user_id=user_id)
         payload = session_store.to_detail(row)
     return jsonify({'data': payload, 'message': 'ok'})
+
+
+@agent_bp.delete('/sessions/<session_id>/', strict_slashes=False)
+def agent_session_delete(session_id: str):
+    """删除单会话（2026-11 用户反馈「历史记录无法删除」）：连同决策 trace 一并删除.
+
+    归属校验与读路径同口径（``session_store.get_owned``，404 不泄露存在性）；
+    重复删除同一 id 第二次得到 404 —— 语义是「本次请求没有删掉任何东西」，
+    前端只在 2xx 时移除列表条目，因此不需要区分「已删过」与「从不存在」。
+    """
+    user_id = _current_user_id()
+    with database.user_session() as db:
+        session_purge.delete_owned(db, session_id=session_id, user_id=user_id)
+    return jsonify({'data': {'session_id': session_id, 'deleted': True}, 'message': 'ok'})
+
+
+@agent_bp.get('/memories/', strict_slashes=False)
+def agent_memories():
+    """本人长期记忆列表（D149）：按注入优先级排序，不分页（单用户上限 20 条）。
+
+    ``value`` 已在服务层反序列化（列表键返回数组），前端不必知道存储形态。
+    只读 + 删除，**不提供写端点**：记忆只能从对话产生，开放 POST 等于给前端
+    开一条绕过 ``agent_memory.normalize`` 白名单的写入口（与 D124 相反）。
+    """
+    user_id = _current_user_id()
+    with database.user_session() as db:
+        items = agent_memory.list_for_user(db, user_id=user_id)
+    return jsonify({'data': items, 'message': 'ok'})
+
+
+@agent_bp.delete('/memories/<int:memory_id>/', strict_slashes=False)
+def agent_memory_delete(memory_id: int):
+    """删除单条记忆；不属于当前用户一律 404（不泄露存在性，与 session 同口径）。"""
+    user_id = _current_user_id()
+    with database.user_session() as db:
+        agent_memory.delete_owned(db, memory_id=memory_id, user_id=user_id)
+    return jsonify({'data': {'memory_id': memory_id, 'deleted': True}, 'message': 'ok'})
+
+
+@agent_bp.delete('/memories/', strict_slashes=False)
+def agent_memories_clear():
+    """清空本人全部记忆（前端「全部清除」），返回删除条数。
+
+    与单删的区别：清空是幂等的「把这块清干净」，空表时返回 0 而不是 404——
+    用户点「全部清除」时表已经是空的，报错没有意义。
+    """
+    user_id = _current_user_id()
+    with database.user_session() as db:
+        deleted = agent_memory.clear(db, user_id=user_id)
+    return jsonify({'data': {'deleted': deleted}, 'message': 'ok'})

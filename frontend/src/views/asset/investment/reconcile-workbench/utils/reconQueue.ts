@@ -40,6 +40,7 @@ import {
 } from "../constants/reconTasks";
 import {
   reconAccountName,
+  reconQueueTitle,
   reconBatchLabel,
   reconCount,
   reconGroupTitle,
@@ -48,7 +49,6 @@ import {
   reconMoneyPhrase,
   reconQuantity,
   reconRecordRef,
-  reconSymbolCode,
   reconTradeDate,
   reconTxnType
 } from "./reconDisplay";
@@ -62,6 +62,7 @@ import {
   DANGLING_ACTION_LABEL,
   DANGLING_STAGES,
   bucketByStage,
+  unownedStageCopy,
   type DanglingStage
 } from "./danglingRefEnrichScope";
 
@@ -84,8 +85,7 @@ export type ReconQueuePayload =
   | { kind: "ghostIgnored"; row: GhostDuplicateIgnore }
   | { kind: "tax"; row: DividendTaxPendingItem }
   | DanglingStagePayload
-  | { kind: "orphan"; row: OrphanLedgerGroup }
-  | { kind: "import" };
+  | { kind: "orphan"; row: OrphanLedgerGroup };
 
 /** 一条「用户要处理的事」。所有展示字段都已翻译成中文，不含任何内部存储码。 */
 export interface ReconQueueItem {
@@ -150,14 +150,15 @@ function discrepancyItem(row: DiscrepancyItem): ReconQueueItem {
     task: DOMAIN_TO_TASK[domain],
     state: done ? "done" : "judge",
     sourceDomain: domain,
-    title: reconGroupTitle(row.symbol, row.display_name),
+    title: reconQueueTitle(row.symbol, row.display_name),
+    // 正文只说「哪里对不上」；下一步提示由 stateReason 在底部说一次（截图反馈：两句重复）
     summary: done
       ? "这条差异已经处理过了。"
       : domain === "C"
         ? "账上有这笔持仓，却找不到对应的交易流水。"
-        : `${issue}，对着券商对账单核一下，看按哪边记。`,
+        : `${issue}。`,
     facts: [
-      isCash ? CASH_SYMBOL_HINT : `代码 ${reconSymbolCode(row.symbol)}`,
+      isCash ? CASH_SYMBOL_HINT : "",
       row.expected_value !== null
         ? `${DISC_COLUMN_LABELS.expected} ${reconQuantity(row.expected_value)}`
         : "",
@@ -186,14 +187,11 @@ function eaccountItem(row: ReconciliationItem): ReconQueueItem {
     task: "verify",
     state: done ? "done" : "judge",
     sourceDomain: "A",
-    title: name || reconGroupTitle(row.symbol),
+    title: reconQueueTitle(row.symbol, name),
     summary: done
       ? "这条 E账户记录已经核对过了。"
-      : "E账户官方快照与账本里的份额不一致，对着快照核一下，看以哪个为准。",
+      : "E账户官方快照与账本里的份额不一致。",
     facts: [
-      reconGroupTitle(row.symbol) !== "标的代码未填"
-        ? `代码 ${reconGroupTitle(row.symbol)}`
-        : "",
       `E账户 ${reconQuantity(row.eaccount_quantity)}`,
       `账本 ${reconQuantity(row.system_quantity)}`,
       `差额 ${reconQuantity(row.diff)}`
@@ -216,11 +214,10 @@ function ghostItem(row: GhostDuplicateGroupItem): ReconQueueItem {
     task: "verify",
     state: "judge",
     sourceDomain: "D",
-    title: reconGroupTitle(row.symbol, row.display_name),
-    summary: `同一笔${reconTxnType(row.txn_type)}疑似在 ${row.count} 个账本里各记了一次，对着流水核一下，看留哪一份。`,
+    title: reconQueueTitle(row.symbol, row.display_name),
+    summary: `同一笔${reconTxnType(row.txn_type)}疑似在 ${row.count} 个账本里各记了一次。`,
     facts: [
-      // 代码只作次要事实行：标题优先名称（reconGroupTitle 唯一口径）
-      isCash ? CASH_SYMBOL_HINT : `代码 ${reconSymbolCode(row.symbol)}`,
+      isCash ? CASH_SYMBOL_HINT : "",
       reconTradeDate(row.confirm_date),
       reconMoneyPhrase(row.amount_yuan),
       names ? `涉及账本 ${names}` : ""
@@ -240,15 +237,11 @@ function ghostIgnoredItem(row: GhostDuplicateIgnore): ReconQueueItem {
     task: "verify",
     state: "done",
     sourceDomain: "D",
-    // 忽略快照可能 symbol 为 null：reconGroupTitle 统一给出可执行的降级文案
-    title: reconGroupTitle(row.symbol, row.display_name),
+    // 忽略快照可能 symbol 为 null：reconQueueTitle 统一给出可执行的降级文案
+    title: reconQueueTitle(row.symbol, row.display_name),
     summary: "这组重复交易已被忽略，可以撤销后重新核对。",
     facts: [
-      isCash
-        ? CASH_SYMBOL_HINT
-        : row.symbol
-          ? `代码 ${reconSymbolCode(row.symbol)}`
-          : "",
+      isCash ? CASH_SYMBOL_HINT : "",
       row.confirm_date ? reconTradeDate(row.confirm_date) : "",
       row.amount_yuan !== null ? reconMoneyPhrase(row.amount_yuan) : ""
     ].filter(Boolean),
@@ -271,12 +264,12 @@ function taxItem(row: DividendTaxPendingItem): ReconQueueItem {
     // 税额取决于买入批次的持股期，后端不推算，一律需要用户对照交割单判断
     state: "judge",
     sourceDomain: "E",
-    title: reconGroupTitle(row.symbol, row.name),
+    title: reconQueueTitle(row.symbol, row.name),
     summary: needRecord
       ? "已卖出但账里没配上这笔红利税，对照交割单确认有没有这笔扣款。"
       : "已记的扣税金额超过红利税上限，可能记错了品种，需要核对。",
     facts: [
-      isCash ? CASH_SYMBOL_HINT : `代码 ${reconSymbolCode(row.symbol)}`,
+      isCash ? CASH_SYMBOL_HINT : "",
       reconTradeDate(row.dividend_on),
       `税前分红 ${reconMoney(centsToYuan(row.dividend_cents))}`,
       row.tax_cents > 0
@@ -360,6 +353,9 @@ export function danglingStageItem(
     : titles.length <= 3
       ? `涉及标的 ${titles.join("、")}`
       : `涉及标的 ${titles.slice(0, 3).join("、")} 等 ${titles.length} 个`;
+  // 无归属阶段各组出口不同：阶段文案必须由单组判据派生。否则「等夜间回填、
+  // 不用处理」的组会在同一屏收到「补字段/重建/删除」「接下来：逐组处理」。
+  const unownedCopy = stage === "unowned" ? unownedStageCopy(groups) : null;
   return finish({
     id: `dangling-${stage}`,
     // rebuild 折入 repair（2026-11-19 场景化）：不再自成任务卡，
@@ -374,7 +370,7 @@ export function danglingStageItem(
           : "incomplete",
     sourceDomain: "F",
     title: DANGLING_STAGE_TITLE[stage],
-    summary: DANGLING_STAGE_SUMMARY[stage],
+    summary: unownedCopy?.summary ?? DANGLING_STAGE_SUMMARY[stage],
     facts: [
       `涉及 ${reconCount(groups.length, "组")}`,
       symbolFact,
@@ -387,9 +383,9 @@ export function danglingStageItem(
           : "来自多个批次的导入"
     ].filter(Boolean),
     count,
-    // 动作名与阶段判据同源（DANGLING_ACTION_LABEL），不会出现「写着 A 点进去做 B」
-    actionLabel: DANGLING_ACTION_LABEL[stage],
-    stateReason: DANGLING_STAGE_REASON[stage],
+    // 其它阶段的动作名与阶段判据同源；无归属阶段由各组出口决定，没有动作时留空
+    actionLabel: unownedCopy?.actionLabel ?? DANGLING_ACTION_LABEL[stage],
+    stateReason: unownedCopy?.stateReason ?? DANGLING_STAGE_REASON[stage],
     batchId,
     payload: { kind: "danglingStage", stage, groups }
   });
@@ -451,26 +447,6 @@ function orphanItem(row: OrphanLedgerGroup): ReconQueueItem {
   });
 }
 
-/* ── 域 C 入口：导入不是待办，但要有明确的行动卡 ────────────────────── */
-
-function importItem(): ReconQueueItem {
-  return finish({
-    id: "import-entry",
-    task: "supplement",
-    state: "judge",
-    sourceDomain: "C",
-    title: "导入交割单",
-    summary:
-      "从券商或表格文件批量导入交易，系统会自动找出有持仓却没有交易流水的记录。",
-    facts: ["导入后自动找出缺流水的持仓", "份额差异在「核对差异」里看"],
-    count: 0,
-    actionLabel: "查看导入入口",
-    stateReason: "这是入口动作，不是待处理记录",
-    batchId: null,
-    payload: { kind: "import" }
-  });
-}
-
 /**
  * 数组守卫：后端一旦返回 HTTP 200 但 body 形状不对（例如把汇总对象当清单返回），
  * `for...of` 会在 computed 里抛错。Vue 对渲染错误很「包容」——不白屏、不崩，
@@ -506,7 +482,6 @@ export function buildReconQueue(source: ReconQueueSource): ReconQueueItem[] {
   }
   for (const row of rowsOf(source.orphan?.groups)) items.push(orphanItem(row));
 
-  items.push(importItem());
   return items;
 }
 
@@ -560,8 +535,8 @@ export function filterQueue(
 }
 
 /**
- * 分段计数（件数，非记录条数）。排除 count === 0 的入口动作（导入交割单），
- * 否则「要你判断」段会凭空多一件「入口」。
+ * 分段计数（件数，非记录条数）。count === 0 的防御守卫保留：
+ * 导入交割单等入口动作已移到页头引导区，不再进队列，按件数口径也不该计数。
  */
 export function countBySegment(
   items: ReconQueueItem[],
@@ -580,7 +555,7 @@ export function countBySegment(
   return counts;
 }
 
-/** judge 段内某类型待判断的件数（供 ReconTaskChips 计数；同样排除入口动作） */
+/** judge 段内某类型待判断的件数（供 ReconTaskChips 计数） */
 export function countJudgeItemsByTask(
   items: ReconQueueItem[],
   task: ReconTaskKey

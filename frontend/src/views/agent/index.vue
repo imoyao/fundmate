@@ -6,8 +6,10 @@
   1. **最新回复根本看不见**：`scrollChat()` 写的是 `.chat-list` 的 scrollTop，而那是
      `overflow: visible` 的非滚动元素（#1714 改成页面级滚动时漏迁）——写进去无效。
      实测连问 3 轮后最后一条答案底部在 1404px、dock 顶部在 776px，用户必须自己往下拖。
-     现在 `.chat-list` 重新成为**唯一滚动容器**，滚到底用 `bottomRef.scrollIntoView()`
-     （让浏览器自己找滚动祖先，不再假设某层能滚）。
+     现在滚到底用 `bottomRef.scrollIntoView()`（让浏览器自己找滚动祖先，不再假设某层能滚）。
+     ⚠️ 2026-11 回退「消息区内部滚动」：内部滚动 = 把滚动私有化，只要外层 el-scrollbar
+     还有内容流里的兄弟（页脚 / 对账横幅），就会多出第二条滚动条，且贴底输入区被顶出
+     折线。现在回到 design.md 的单一滚动：页面自己滚、dock 用 sticky 贴底。
   2. **空态是营销海报 + 两个重复入口**：大标语「你未曾留意的账 / 账本精灵全部记清」，
      下面 3 个示例块，输入区又挂 3 个同义 chips。现在空态是 8 项能力目录（点即问），
      输入区只留输入框。
@@ -15,7 +17,7 @@
      气泡 78% 宽度里。现在消息列吃满可用宽度（上限 760px），结构化块可占满整列。
   4. **历史栏是浮起来的浅蓝卡片**：用的是旧配色族（--bg-muted / --border-light），
      与暖色页面不是一套语言，展开时还把会话列整体右移。现在它是**常驻左栏**
-     （≥lg），窄屏改为抽屉，两者共用同一个 SessionHistory。
+     （≥lg，可收起并记住），窄屏改为抽屉，两者共用同一个 SessionHistory。
 
   ## 职责划分（勿把状态机搬回本文件）
   - 会话状态机（发送/停止/回放/新对话）→ useAgentChat.ts
@@ -25,35 +27,17 @@
 -->
 <template>
   <div class="agent-page">
-    <PageHeaderBar title="账本精灵" subtitle="查表现、看持仓、问温度">
-      <template #action>
-        <!-- 窄屏（无左栏）才出现在页头：≥lg 时左栏自带这两件事，页头再放就是重复入口 -->
-        <el-button
-          text
-          size="small"
-          class="agent-page__narrow"
-          :aria-expanded="historyOpen ? 'true' : 'false'"
-          @click="historyOpen = true"
-        >
-          <el-icon><Clock /></el-icon>
-          历史
-        </el-button>
-        <el-button
-          v-if="messages.length > 0 || pending"
-          text
-          size="small"
-          class="agent-page__narrow"
-          @click="resetSession"
-        >
-          新对话
-        </el-button>
-      </template>
-    </PageHeaderBar>
-
     <div class="agent-body">
       <!-- 常驻左栏（≥lg）：新对话 + 历史会话。
-           v-if 而不只是 CSS 隐藏：窄屏挂载会白拉一次会话列表（见 useMediaQuery 注释） -->
-      <aside v-if="isWide" class="agent-rail" aria-label="会话导航">
+           v-if 而不只是 CSS 隐藏：窄屏挂载会白拉一次会话列表（见 useMediaQuery 注释）;
+           收起同理——收起后不占宽度、节点不存在，也就不占 Tab 序（宽度归零的
+           写法会把一串按钮留在键盘可达范围内，是更糟的可用性）。 -->
+      <aside
+        v-if="isWide && !railCollapsed"
+        id="agent-session-panel"
+        class="agent-rail"
+        aria-label="会话导航"
+      >
         <div class="agent-rail__inner">
           <!-- 无对话可清空时不渲染（不是禁用）：首屏一个灰着的「新对话」像坏掉的输入框 -->
           <el-button
@@ -67,42 +51,81 @@
           <SessionHistory
             :active-session-id="sessionId"
             :refresh-token="historyRefreshToken"
+            :busy="pending"
             @select="switchSession"
+            @deleted="onSessionDeleted"
           />
         </div>
       </aside>
 
       <section class="chat-main">
-        <div ref="listRef" class="chat-list">
-          <div class="chat-stream">
-            <AgentHero
-              v-if="messages.length === 0 && !pending"
-              :capabilities="AGENT_CAPABILITIES"
-              @ask="onAsk"
-            />
+        <!-- 页头与消息列同轴（2026-12）：页头原先挂在页面根节点、横跨「会话栏 +
+             对话列」两块，宽屏时标题在会话栏上方、对话却居中到右边，两条竖线错开
+             最多 300px。移进对话列后标题 / 副标题 / 页头操作与消息、输入区共用同一条
+             左边缘。会话栏因此从页头顶行开始，与标题同高（不再悬在页头下方）。 -->
+        <div class="chat-column">
+          <PageHeaderBar
+            class="agent-page__header"
+            title="账本精灵"
+            subtitle="查表现、看持仓、问温度"
+          >
+            <template #action>
+              <!-- 页头两个动作已下沉到 AgentHeaderActions（会话记录 + 新对话）：
+                   「会话记录」一个按钮两种语义（宽屏收/展左栏、窄屏开抽屉），
+                   可发现性设计与 aria 说明都在该组件头注释里。 -->
+              <AgentHeaderActions
+                :is-wide="isWide"
+                :rail-collapsed="railCollapsed"
+                :history-open="historyOpen"
+                :show-new="showHeaderNew"
+                @toggle-history="onHistoryToggle"
+                @new-session="resetSession"
+              />
+            </template>
+          </PageHeaderBar>
 
-            <AgentMessageItem
-              v-for="(m, index) in messages"
-              :key="index"
-              :message="m"
-            />
+          <!-- 有对话时消息贴底（justify-content: flex-end）：只有一两轮时消息紧邻
+               输入区，而不是悬在页面上半部、与输入框隔着一整屏空白。空态（能力
+               目录）不贴底——空态是一屏内容，应当从标题下方开始读。 -->
+          <div
+            ref="listRef"
+            class="chat-list"
+            :class="{ 'chat-list--filled': messages.length > 0 || pending }"
+          >
+            <div class="chat-stream">
+              <AgentHero
+                v-if="messages.length === 0 && !pending"
+                :capabilities="AGENT_CAPABILITIES"
+                @ask="onAsk"
+              />
 
-            <AgentMessageItem v-if="pending" pending />
+              <AgentMessageItem
+                v-for="(m, index) in messages"
+                :key="index"
+                :message="m"
+              />
 
-            <!-- 滚动锚点：新内容进来后滚到这里（浏览器自己找滚动祖先） -->
-            <div ref="bottomRef" class="chat-bottom" aria-hidden="true" />
+              <!-- 「分析中」气泡只在**还没拿到任何内容**时显示（D144）：
+                   块级流式下结论块先到，此时再挂一个「分析中」会让用户以为
+                   已给出的那段是中间态而不是答案。 -->
+              <AgentMessageItem v-if="pending && !streaming" pending />
+
+              <!-- 滚动锚点：新内容进来后滚到这里（浏览器自己找滚动祖先） -->
+              <div ref="bottomRef" class="chat-bottom" aria-hidden="true" />
+            </div>
           </div>
-        </div>
 
-        <AgentComposer
-          ref="composerRef"
-          v-model="input"
-          :pending="pending"
-          :send-disabled="sendDisabled"
-          :status-text="statusText"
-          @submit="onSubmit"
-          @stop="stopPending"
-        />
+          <AgentComposer
+            ref="composerRef"
+            v-model="input"
+            v-model:thinking-mode="thinkingMode"
+            :pending="pending"
+            :send-disabled="sendDisabled"
+            :status-text="statusText"
+            @submit="onSubmit"
+            @stop="stopPending"
+          />
+        </div>
       </section>
     </div>
 
@@ -118,24 +141,28 @@
         v-if="historyOpen"
         :active-session-id="sessionId"
         :refresh-token="historyRefreshToken"
+        :busy="pending"
         @select="onDrawerSelect"
+        @deleted="onSessionDeleted"
       />
     </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
-import { Clock, Plus } from "@element-plus/icons-vue";
+import { Plus } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
+import AgentHeaderActions from "./components/AgentHeaderActions.vue";
 import SessionHistory from "./components/SessionHistory.vue";
 import AgentComposer from "./components/AgentComposer.vue";
 import AgentHero from "./components/AgentHero.vue";
 import AgentMessageItem from "./components/AgentMessageItem.vue";
 import { AGENT_CAPABILITIES } from "./agentQuickActions";
 import { useAgentChat } from "./useAgentChat";
+import { useAgentRail } from "./useAgentRail";
 import { useMediaQuery } from "@/composables/useMediaQuery";
 import {
   agentAskHint,
@@ -156,6 +183,8 @@ const {
   bottomRef,
   sendDisabled,
   statusText,
+  thinkingMode,
+  streaming,
   send,
   stopPending,
   switchSession,
@@ -166,6 +195,25 @@ const composerRef = ref<InstanceType<typeof AgentComposer> | null>(null);
 
 /** ≥lg 才有常驻左栏（与 _breakpoints.scss 的 lg 同值 64rem） */
 const isWide = useMediaQuery("(min-width: 64rem)");
+
+/** 左栏收/展偏好（默认展开、收起即记住）：实现与理由见 useAgentRail */
+const { railCollapsed, toggle: toggleRail } = useAgentRail();
+
+/** 页头「新对话」：有内容可清，且左栏没有自带入口（收起 / 窄屏）时才补位 */
+const showHeaderNew = computed(
+  () =>
+    (messages.value.length > 0 || pending.value) &&
+    (!isWide.value || railCollapsed.value)
+);
+
+/** 页头「历史」：宽屏 = 收/展左栏；窄屏 = 开抽屉 */
+function onHistoryToggle(): void {
+  if (isWide.value) {
+    toggleRail();
+    return;
+  }
+  historyOpen.value = true;
+}
 
 /** 输入框内容发送（父层清空输入后真正发请求，发完把焦点还给输入框） */
 async function onSubmit(): Promise<void> {
@@ -183,6 +231,21 @@ async function onAsk(text: string): Promise<void> {
 async function onDrawerSelect(id: string): Promise<void> {
   await switchSession(id);
   historyOpen.value = false;
+}
+
+/**
+ * 删除会话后的回落（2026-11）：删掉的正是**当前正在聊的**那一条时，必须把
+ * 消息与 sessionId 一起清掉——否则输入框还挂在一条已不存在的会话上，
+ * 下一句会先 404、再落回新会话（多一次往返 + 一个错误气泡）。
+ *
+ * 复用 resetSession 而不是手写清空：它还负责 stopped 提示与历史栏刷新计数。
+ * 唯一要保住的是抽屉的开合——用户常常是「连删几条」，删完被弹回对话页很烦。
+ */
+function onSessionDeleted(id: string): void {
+  if (id !== sessionId.value) return;
+  const keepDrawerOpen = historyOpen.value;
+  resetSession();
+  historyOpen.value = keepDrawerOpen;
 }
 
 /**
@@ -205,108 +268,5 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
-@use "@/style/breakpoints" as bp;
-
-.agent-page {
-  display: flex;
-  flex-direction: column;
-  max-width: var(--layout-content-width);
-
-  /* 高度钉在视口内（减去顶栏）：这是「消息区自己滚、输入区永远在下面」的前提。
-     ⚠️ 不能写成 min-height —— 那只是下限，内容一多页面就跟着长高，`.chat-list` 永远撑开、
-     不产生滚动，最后一条答案被 sticky 的 dock 压住（本轮实测：内容底部 879 / dock 顶 819）。
-     钉死会否引入第二条滚动条？不会：`.agent-page` 加上下留白后仍在外层 el-scrollbar 的
-     可视高之内，外层不滚（实测 scrollHeight === clientHeight，见 PR 走查记录）。 */
-  height: calc(100vh - var(--layout-topbar-height));
-  padding: 0 var(--space-standard) var(--space-standard);
-  margin: 0 auto;
-}
-
-/* 页头两个按钮只在窄屏出现（≥lg 由左栏承担） */
-.agent-page__narrow {
-  display: none;
-
-  @include bp.below("lg") {
-    display: inline-flex;
-  }
-}
-
-.agent-body {
-  display: flex;
-  flex: 1;
-  gap: var(--space-6);
-  align-items: stretch;
-  min-height: 0;
-}
-
-/* 左栏：外壳拉满高度（竖线才有尽头），内容 sticky 停留 */
-.agent-rail {
-  display: flex;
-  flex: 0 0 232px;
-  padding-right: var(--space-compact);
-  border-right: 1px solid var(--border-subtle);
-
-  @include bp.below("lg") {
-    display: none;
-  }
-}
-
-.agent-rail__inner {
-  position: sticky;
-  top: var(--space-compact);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  width: 100%;
-  max-height: calc(100vh - var(--layout-topbar-height) - 120px);
-}
-
-.agent-rail__new {
-  width: 100%;
-}
-
-.chat-main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
-/* 唯一滚动容器：发送/停止/回放后由 useAgentChat 的 scrollChat 滚到底。
-   min-height: 0 必写——flex 子项的默认 min-height:auto 会让它按内容撑高、不产生滚动 */
-.chat-list {
-  flex: 1;
-  min-height: 0;
-  padding: var(--space-compact) 0 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-/* 消息列吃满可用宽度，只设上限（760px ≈ 44 汉字/行）；输入 dock 同宽，两者对齐 */
-.chat-stream {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  max-width: 760px;
-  margin: 0 auto;
-}
-
-.chat-bottom {
-  height: 1px;
-}
-
-@include bp.below("md") {
-  .agent-page {
-    min-height: calc(100vh - 85px);
-  }
-
-  .agent-body {
-    gap: 0;
-  }
-
-  .chat-stream {
-    max-width: none;
-  }
-}
+@use "./styles/layout";
 </style>

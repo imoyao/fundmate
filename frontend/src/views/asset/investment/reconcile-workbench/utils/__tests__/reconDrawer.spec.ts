@@ -103,11 +103,10 @@ describe("reconItemAsset：头部产品标识的唯一来源", () => {
     ).toEqual({ symbol: "OF000001", name: "测试基金" });
   });
 
-  it("orphan / import 指认的是账本或入口，没有产品可指认", () => {
+  it("orphan 指认的是账本，没有产品可指认", () => {
     expect(
       reconItemAsset(payload("orphan", { resolved_ledger: {} }))
     ).toBeNull();
-    expect(reconItemAsset(payload("import", {}))).toBeNull();
   });
 });
 
@@ -139,8 +138,19 @@ describe("reconTrailQuery：投资轨迹的取数键", () => {
     ).toBeNull();
   });
 
-  it("tax / eaccount / ghost 无单一账本，按代码查", () => {
-    for (const kind of ["tax", "eaccount", "ghost"] as const) {
+  it("tax 带分红流水的真实账本时按账本 + 代码查", () => {
+    expect(
+      reconTrailQuery(payload("tax", { symbol: "SH600000", ledger_id: 9 }))
+    ).toEqual({ symbol: "SH600000", ledgerId: 9 });
+    // 老后端没下发 ledger_id 时降级按代码查，不误报为有账本
+    expect(reconTrailQuery(payload("tax", { symbol: "SH600000" }))).toEqual({
+      symbol: "SH600000",
+      ledgerId: null
+    });
+  });
+
+  it("eaccount / ghost 无单一账本，按代码查", () => {
+    for (const kind of ["eaccount", "ghost"] as const) {
       expect(reconTrailQuery(payload(kind, { symbol: "SH600000" }))).toEqual({
         symbol: "SH600000",
         ledgerId: null
@@ -148,9 +158,8 @@ describe("reconTrailQuery：投资轨迹的取数键", () => {
     }
   });
 
-  it("orphan / import 没有产品，不开轨迹", () => {
+  it("orphan 没有产品，不开轨迹", () => {
     expect(reconTrailQuery(payload("orphan", {}))).toBeNull();
-    expect(reconTrailQuery(payload("import", {}))).toBeNull();
   });
 });
 

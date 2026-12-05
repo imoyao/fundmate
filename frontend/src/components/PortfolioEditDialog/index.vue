@@ -7,11 +7,15 @@
   <el-dialog
     :model-value="modelValue"
     title="编辑组合"
-    width="500px"
+    :width="'var(--dialog-width-form)'"
+    class="form-dialog"
+    align-center
     destroy-on-close
     @update:model-value="handleVisibleChange"
   >
-    <el-form :model="editForm" label-width="90px">
+    <!-- 与「新建组合」同一张表单：宽度档位见 docs/design/account-dialog-form.md §3，
+         控件等宽由全局 .form-controls-full 收口（EP 写死 150 / 220px，字段里 w-full 无效）。 -->
+    <el-form :model="editForm" label-width="88px" class="form-controls-full">
       <el-form-item label="组合名称" required>
         <el-input v-model="editForm.name" />
       </el-form-item>
@@ -21,31 +25,35 @@
       <el-form-item label="描述">
         <el-input v-model="editForm.description" type="textarea" :rows="2" />
       </el-form-item>
+      <!-- 与「新建组合」同一张表单：无步进器、单位走 #suffix（口径见 account-dialog-form.md §4.1） -->
       <el-form-item label="目标收益率">
         <el-input-number
           v-model="editForm.target_return"
           :min="0"
           :max="100"
           :precision="2"
-          controls-position="right"
-          class="w-full"
-        />
+          :controls="false"
+          placeholder="0.00"
+        >
+          <template #suffix><span class="form-unit">%</span></template>
+        </el-input-number>
       </el-form-item>
       <el-form-item label="目标金额">
         <el-input-number
           v-model="editForm.target_amount"
           :min="0"
           :precision="2"
-          controls-position="right"
-          class="w-full"
-        />
+          :controls="false"
+          placeholder="0.00"
+        >
+          <template #suffix><span class="form-unit">元</span></template>
+        </el-input-number>
       </el-form-item>
       <el-form-item label="目标日期">
         <el-date-picker
           v-model="editForm.target_date"
           type="date"
           placeholder="选择日期"
-          class="w-full"
           value-format="YYYY-MM-DD"
         />
       </el-form-item>

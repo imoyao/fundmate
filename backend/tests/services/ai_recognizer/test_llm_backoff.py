@@ -20,7 +20,7 @@ from loguru import logger
 
 from app.core.exceptions import ErrorCode, SBException
 from app.services.ai_recognizer import llm as llm_mod
-from app.services.ai_recognizer import retry_policy
+from app.services.ai_recognizer import retry_policy, usage_stats
 
 
 class FakeResponse:
@@ -61,7 +61,7 @@ def llm_env(monkeypatch):
     sleeps = []
     monkeypatch.setattr(llm_mod.time, 'sleep', sleeps.append)
     tokens = []
-    monkeypatch.setattr(llm_mod, '_record_tokens', tokens.append)
+    monkeypatch.setattr(usage_stats, '_record_tokens', tokens.append)
     return sleeps, tokens
 
 

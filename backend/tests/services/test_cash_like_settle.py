@@ -11,13 +11,14 @@
 - 利息不独立成行 ⇒ 累计收益少算这笔钱。
 """
 
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 
 from app.domains.ledgers.models import Ledger
 from app.domains.transactions.models import Transaction
 from app.services import cash_like_settle as svc
+from app.services.cash_like_lots import lot_group_id
 from app.services.summary_service import orphan_cash_like_breakdown
 
 SETTLE_DAY = datetime(2026, 11, 12)
@@ -30,7 +31,7 @@ def _ledger(db) -> Ledger:
     return ledger
 
 
-def _buy(db, ledger, symbol='SH204001', name='GC001', amount=2100002) -> Transaction:
+def _buy(db, ledger, symbol='SH204001', name='GC001', amount=2100002, confirm_date=None) -> Transaction:
     txn = Transaction(
         family_id=1,
         ledger_id=ledger.id,
@@ -39,6 +40,7 @@ def _buy(db, ledger, symbol='SH204001', name='GC001', amount=2100002) -> Transac
         symbol=symbol,
         position_name=name,
         amount=amount,
+        confirm_date=confirm_date,
         status='success',
     )
     db.add(txn)
@@ -160,3 +162,81 @@ class TestSettle:
 
         db.refresh(buy)
         assert buy.trade_date is None, '历史流水不得被回填'
+
+
+class TestPerLotSettle:
+    """同标的多笔买入必须各结各的（2026-12-02 修订 D114）。
+
+    真库 SH204001 两笔（2023-02-28 / 2025-09-29）原先被并成一行、一次回款一起冲掉：
+    逆回购逐合约到期，合并结清等于替用户编了回款日，也说不清结的是哪一笔。
+    """
+
+    def _two_buys(self, db, ledger):
+        first = _buy(db, ledger, amount=2100000, confirm_date=date(2023, 2, 28))
+        second = _buy(db, ledger, amount=2100000, confirm_date=date(2025, 9, 29))
+        return first, second
+
+    def test_two_buys_are_two_lots(self, db):
+        ledger = _ledger(db)
+        self._two_buys(db, ledger)
+
+        items, net_cents, _ = orphan_cash_like_breakdown(db, 1, ledger.id)
+
+        assert net_cents == 4200000
+        assert [(lot['date'], lot['outstanding_amount']) for lot in items[0]['lots']] == [
+            ('2023-02-28', 21000.0),
+            ('2025-09-29', 21000.0),
+        ]
+
+    def test_settle_named_lot_leaves_other_outstanding(self, db):
+        ledger = _ledger(db)
+        first, second = self._two_buys(db, ledger)
+
+        result = svc.settle_reverse_repo(
+            db,
+            family_id=1,
+            ledger_id=ledger.id,
+            symbol='SH204001',
+            settle_date=SETTLE_DAY,
+            transaction_id=second.id,
+        )
+
+        assert result['settled_amount'] == 21000.0
+        assert result['lot_id'] == second.id
+        sell = db.query(Transaction).filter(Transaction.txn_type == 'sell').one()
+        assert sell.link_group_id == lot_group_id(second.id), '回款行必须点名结的是哪一笔'
+        items, net_cents, _ = orphan_cash_like_breakdown(db, 1, ledger.id)
+        assert net_cents == 2100000, '只结第二笔，第一笔仍在途'
+        assert [(lot['id'], lot['outstanding_amount']) for lot in items[0]['lots']] == [
+            (first.id, 21000.0),
+            (second.id, 0.0),
+        ]
+
+    def test_settle_without_lot_id_rejected_when_multiple(self, db):
+        ledger = _ledger(db)
+        self._two_buys(db, ledger)
+
+        with pytest.raises(svc.SettleError) as err:
+            svc.settle_reverse_repo(db, family_id=1, ledger_id=ledger.id, symbol='SH204001', settle_date=SETTLE_DAY)
+
+        assert '请选择要结清的一笔' in err.value.message
+        assert db.query(Transaction).filter(Transaction.notes.like('逆回购到期回款%')).count() == 0
+
+    def test_settle_foreign_lot_rejected(self, db):
+        """别把「选错行」当成合法请求：只认本账户本标的的那笔买入。"""
+        ledger = _ledger(db)
+        _buy(db, ledger, amount=2100000, confirm_date=date(2023, 2, 28))
+        other = _buy(db, ledger, symbol='SH204007', name='GC007', amount=6000030, confirm_date=date(2023, 1, 3))
+
+        with pytest.raises(svc.SettleError) as err:
+            svc.settle_reverse_repo(
+                db,
+                family_id=1,
+                ledger_id=ledger.id,
+                symbol='SH204001',
+                settle_date=SETTLE_DAY,
+                transaction_id=other.id,
+            )
+
+        assert '不在当前账户' in err.value.message
+        assert db.query(Transaction).filter(Transaction.notes.like('逆回购到期回款%')).count() == 0

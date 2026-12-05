@@ -463,3 +463,47 @@ def test_zero_flow_shell_row_still_deleted_on_recompute(db, ledger):
     PositionService.recompute_position_from_transactions(db, shell.id)
 
     assert db.query(Position).filter_by(id=shell.id).first() is None
+
+
+def test_recompute_clear_uses_last_confirm_date(db, ledger):
+    """重算归零时 cleared_at 取「最后一笔流水确认日」，不是墙钟。
+
+    2026-12-04 实测：补录历史后重算 007450，原本正确的 2025-07-23 被覆盖成当天，
+    持有天数与清仓日一起错。清仓日是业务事实，只能来自流水。
+    """
+    pos = Position(
+        symbol='600000',
+        name='示例基金',
+        asset_type='stock',
+        ledger_id=ledger.id,
+        family_id=1,
+        quantity=Money.shares_to_min_unit(1000.0),
+        avg_price=Money.yuan_to_price_units(1.0),
+        source='manual',
+        ownership_status='active',
+    )
+    db.add(pos)
+    db.flush()
+    for txn_type, day, qty in (('buy', date(2026, 1, 5), 1000), ('sell', date(2026, 3, 20), 1000)):
+        db.add(
+            Transaction(
+                position_id=pos.id,
+                ledger_id=ledger.id,
+                family_id=1,
+                symbol='600000',
+                symbol_norm='OTC:600000',
+                txn_type=txn_type,
+                confirm_date=day,
+                quantity=Money.shares_to_min_unit(qty),
+                price=Money.yuan_to_price_units(1.0),
+                amount=Money.yuan_to_cents(1000.0),
+                status='success',
+            )
+        )
+    db.flush()
+
+    PositionService.recompute_position_from_transactions(db, pos.id)
+
+    db.refresh(pos)
+    assert pos.ownership_status == 'cleared'
+    assert pos.cleared_at.date() == date(2026, 3, 20)

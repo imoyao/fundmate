@@ -7,7 +7,7 @@
  * 2. **基金不被误伤**：基金仍按「申购费 × 折扣」预设，费率模式可继续用。
  */
 import { describe, it, expect } from "vitest";
-import { computed, ref } from "vue";
+import { computed, nextTick, reactive, ref } from "vue";
 import { useBuyFee } from "../useBuyFee";
 import type { SecurityOption } from "../useSecuritySearch";
 import type { LedgerItem } from "@/api/ledger";
@@ -16,8 +16,13 @@ function setup(input: {
   ledgerType: string;
   feeConfig?: unknown;
   target: Partial<SecurityOption>;
+  buyAmount?: number | undefined;
 }) {
-  const form = { fee: 0 as number | undefined, buyAmount: 10000 };
+  // 生产里 form 是 reactive；watch 要能监听字段变化，夹具必须保持同一形态
+  const form = reactive({
+    fee: 0 as number | undefined,
+    buyAmount: "buyAmount" in input ? input.buyAmount : 10000
+  });
   const ledger = {
     id: 1,
     name: "测试账户",
@@ -89,5 +94,60 @@ describe("applyFeePreset 基金：费率模式保留，不被上一条误伤", (
     });
     applyFeePreset();
     expect(form.fee).toBeCloseTo(15, 6);
+  });
+
+  it("费率模式预设百分比而不是元金额（1.5% × 1折 = 0.15%）", () => {
+    const { feeMode, form, applyFeePreset } = setup({
+      ledgerType: "fund",
+      feeConfig: { subscription_discount: 0.1 },
+      target: { type: "fund", subscription_rate: 0.015 }
+    });
+    feeMode.value = "rate";
+    applyFeePreset();
+    expect(form.fee).toBeCloseTo(0.15, 6);
+  });
+
+  it("金额后填时重算预设（先选基金再填 10000 元也得到 15 元）", async () => {
+    const { form, applyFeePreset } = setup({
+      ledgerType: "fund",
+      feeConfig: { subscription_discount: 0.1 },
+      target: { type: "fund", subscription_rate: 0.015 },
+      buyAmount: undefined
+    });
+    applyFeePreset();
+    expect(form.fee).toBe(0);
+
+    form.buyAmount = 10000;
+    await nextTick();
+    expect(form.fee).toBeCloseTo(15, 6);
+  });
+
+  it("用户手动改过的手续费不被金额变化覆盖", async () => {
+    const { form, applyFeePreset } = setup({
+      ledgerType: "fund",
+      feeConfig: { subscription_discount: 0.1 },
+      target: { type: "fund", subscription_rate: 0.015 }
+    });
+    applyFeePreset();
+    form.fee = 20;
+
+    form.buyAmount = 20000;
+    await nextTick();
+    expect(form.fee).toBe(20);
+  });
+
+  it("切换账户/标的后重新接管手续费预设", async () => {
+    const { form, applyFeePreset } = setup({
+      ledgerType: "fund",
+      feeConfig: { subscription_discount: 0.1 },
+      target: { type: "fund", subscription_rate: 0.015 }
+    });
+    applyFeePreset();
+    form.fee = 20;
+    form.buyAmount = 20000;
+    await nextTick();
+
+    applyFeePreset();
+    expect(form.fee).toBeCloseTo(30, 6);
   });
 });

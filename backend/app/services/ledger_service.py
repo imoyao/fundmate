@@ -2,7 +2,6 @@
 # Author : imoyao
 # Date : 2026/6/17 22:16
 # File : ledger_service.py
-# -*- coding: utf-8 -*-
 """账户业务逻辑服务层"""
 
 from loguru import logger
@@ -18,14 +17,13 @@ from app.domains.assets.models import Asset
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
+from app.services.conversion_meta import group_fields
 from app.services.fund_utils import should_exclude_from_investment
 from app.services.nav_service import NavService
 from app.services.pnl_settle import is_settled_today
+from app.services.position_diluted_cost import attach_diluted_cost
 from app.services.position_scope import active_holdings, exclude_cleared
-from app.services.summary_service import (
-    orphan_cash_like_breakdown,
-    orphan_money_fund_totals_by_ledger,
-)
+from app.services.summary_service import orphan_cash_like_breakdown, orphan_money_fund_totals_by_ledger
 from app.services.transaction_service import order_by_effective_day
 from app.services.txn_name_resolver import (
     display_asset_name,
@@ -567,8 +565,7 @@ class LedgerService:
                 return Money.yuan_to_price_units(entry[0])
             return snapshot_units
 
-        # 总市值：Python 聚合（分）。逐行 ROUND_HALF_UP 语义必须保留（tech-debt §13，
-        # SQL 聚合 sum(price×qty)/10000 与逐行四舍五入有分位差异），仅轻量加载列避免全量 ORM 实体（#911 M4）
+        # 总市值：Python 聚合（分），逐行 ROUND_HALF_UP 语义必须保留（tech-debt §13：SQL 聚合有分位差异）
         total_mv_cents = sum(
             Money.multiply_price_quantity(_effective_price_units(atype, sym, cp), qty)
             for cp, qty, atype, sym in (
@@ -643,7 +640,7 @@ class LedgerService:
                 }
             )
 
-        return items, total
+        return attach_diluted_cost(db, items, positions), total
 
     @staticmethod
     def get_transactions_paginated(
@@ -679,6 +676,7 @@ class LedgerService:
                     'confirm_date': iso_date_only(t.confirm_date),
                     'trade_date': iso_date_only(t.trade_date),
                     'txn_type': t.txn_type,
+                    **group_fields(t),
                     'asset_type': t.asset_type or asset_types.get(t.id),
                     'position_name': display_asset_name(
                         position_name=t.position_name or pos_names.get(t.id),

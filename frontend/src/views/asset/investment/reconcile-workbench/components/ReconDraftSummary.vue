@@ -25,6 +25,7 @@
         :committing="committing"
         @discard="emit('discard')"
         @commit="emit('commit', $event)"
+        @remove="(k, i) => emit('remove', k, i)"
       />
       <RecognizerCandidatesPanel
         kind="txn"
@@ -32,6 +33,7 @@
         :committing="committing"
         @discard="emit('discard')"
         @commit="emit('commit', $event)"
+        @remove="(k, i) => emit('remove', k, i)"
       />
     </div>
   </section>
@@ -52,6 +54,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   discard: [];
   commit: [kind: "txn" | "holding"];
+  remove: [kind: "txn" | "holding", index: number];
 }>();
 
 const open = ref(false);

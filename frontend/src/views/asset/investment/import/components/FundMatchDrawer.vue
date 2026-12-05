@@ -81,6 +81,7 @@ import SoftBanner from "@/components/SoftBanner/index.vue";
 import { searchFunds } from "@/api/funds";
 import type { FundSearchItem } from "@/api/funds";
 import { navCache } from "@/composables/useNavCache";
+import { markHashStale } from "../composables/previewRow";
 import type { PreviewRow } from "../composables/previewRow";
 
 interface MissingItem {
@@ -148,6 +149,9 @@ async function applyMatch(fundName: string, code: string) {
   props.previewData.forEach(row => {
     if (row.name === fundName && !row.symbol) {
       row.symbol = code;
+      // 这一步改的正是指纹的身份键：预览 hash 是按「空 symbol」算的，不置标就
+      // 会把一条与标的无关的指纹写进库（且同形状的两只基金撞同一个键，见 #3432）
+      markHashStale(row);
       matchedRows.push(row);
     }
   });
@@ -208,6 +212,9 @@ function clearMatch(fundName: string) {
   props.previewData.forEach(row => {
     if (row.name === fundName && row.symbol) {
       row.symbol = "";
+      // 清码同样改了身份键；若这张已被前一次补码标记过，标记必须留着——
+      // 否则「补了又清」会让行回到「旧 hash 看起来仍然有效」的假象
+      markHashStale(row);
     }
   });
   delete matchedMap[fundName];

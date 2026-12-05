@@ -281,14 +281,41 @@ def test_metric_presence_flags_cross_talk(contract):
 
 
 def test_metric_presence_skips_when_field_has_no_value(contract):
-    """字段为 None / 工具没跑 → 跳过，不能把「如实说没有数据」判成回避。"""
+    """**工具都执行了**但字段为 None → 跳过，不能把「如实说没有数据」判成回避。
+
+    夹具必须把两个 metric 工具都放进来：2026-12-03 起判据区分「没查」与「查了没有」，
+    只给 vs_benchmark 一步会让 pnl 那条被判成漏查（见下一条用例）。
+    """
     text = '区间收益、亏损、调仓、跑输都暂无数据。'
     ok, why = contract.evaluate_metric_presence(
-        text, {'steps': [{'tool': 'get_portfolio_vs_benchmark', 'data': {'range_rate': None}}]}, METRIC_COVERS
+        text,
+        {
+            'steps': [
+                {'tool': 'get_portfolio_vs_benchmark', 'data': {'range_rate': None, 'excess_return': None}},
+                {'tool': 'list_position_pnl', 'data': {'items': [], 'count': 0}},
+            ]
+        },
+        METRIC_COVERS,
     )
     assert ok, why
     ok, why = contract.evaluate_metric_presence(text, None, METRIC_COVERS)
     assert ok, why
+
+
+def test_metric_presence_flags_unexecuted_tool(contract):
+    """声明的工具**没被执行** ≠ 数据不可用：这是漏查，必须判红并点名。
+
+    2026-12-03 chain-01 真机故障：模型三步全选了不支持区间参数的工具，
+    `range_rate` 自然取不到值，旧判据一律跳过 → 判绿，而区间收益从未被查询。
+    """
+    text = '区间收益、亏损、调仓、跑输都暂无数据。'
+    ok, why = contract.evaluate_metric_presence(
+        text,
+        {'steps': [{'tool': 'get_portfolio_performance', 'data': {'xirr': 0.36}}]},
+        METRIC_COVERS,
+    )
+    assert not ok, why
+    assert 'get_portfolio_vs_benchmark' in why and 'list_position_pnl' in why, why
 
 
 def test_metric_presence_ignores_covers_without_metric(contract):
@@ -607,3 +634,59 @@ def test_cn_percent_prefix_keeps_avoidance_red(contract):
     """前缀兼容不能让「不给数」蒙混：只写「收益不错」仍然判红。"""
     ok, why = contract.evaluate_metric_presence('年化收益还不错。', _XIRR_DATA, _XIRR_COVERS)
     assert not ok and '未引用' in why, why
+
+
+# ── 五、派生值豁免（D145 裁决④）────────────────────────────────────────────
+# 场景：模型把几行数值**相加**报出来（三行 pnl 的和）——算对了，但来源池里只有
+# 分项没有和，原判据会把它判成编造（2026-12-01 实测：开/关思考两种模式都中招）。
+
+_DERIVED_DATA = {
+    'steps': [
+        {
+            'tool': 'list_position_pnl',
+            'data': {
+                'items': [
+                    {'name': '金地集团', 'pnl': -1200.00},
+                    {'name': '某某地产', 'pnl': -2000.00},
+                    {'name': '另一只', 'pnl': -1450.00},
+                ],
+                'count': 3,
+            },
+        },
+    ]
+}
+
+
+def test_derived_sum_is_not_fabrication(contract):
+    """三行 pnl 求和（-4650）是**算对了**，不该被判编造。"""
+    ok, why = contract.evaluate_numeric_sources('三只持仓合计亏损 4650 元。', _DERIVED_DATA)
+    assert ok, f'派生和被误判为编造：{why}'
+
+
+def test_derived_sum_needs_aggregate_context(contract):
+    """**没有汇总语境**的同值仍判红：豁免不能变成后门。
+
+    同一个 4650，若句子里没有任何聚合提示词、也没有别的可溯源数值，
+    它就只可能来自编造——闸门必须守住。
+    """
+    ok, why = contract.evaluate_numeric_sources('这笔亏损是 4650 元。', _DERIVED_DATA)
+    assert not ok and '4650' in why, why
+
+
+def test_derived_sum_with_other_sourced_number_passes(contract):
+    """闸门二：同句里已有**能溯源**的数值 → 这句在拿工具数据算账，可放行。"""
+    text = '金地集团亏了 1200 元，合计亏损 4650 元。'
+    ok, why = contract.evaluate_numeric_sources(text, _DERIVED_DATA)
+    assert ok, f'带可溯源分项的派生和被误判：{why}'
+
+
+def test_unrelated_derived_number_still_red(contract):
+    """派生豁免只认**真能算出来**的和：换个数仍然判红。"""
+    ok, why = contract.evaluate_numeric_sources('三只持仓合计亏损 9999 元。', _DERIVED_DATA)
+    assert not ok and '9999' in why, why
+
+
+def test_derived_exemption_needs_some_data(contract):
+    """数据为空时派生豁免不生效（铁证优先：空数据却报数 = 最硬的幻觉）。"""
+    ok, why = contract.evaluate_numeric_sources('三只持仓合计亏损 4650 元。', {})
+    assert not ok and '4650' in why, why

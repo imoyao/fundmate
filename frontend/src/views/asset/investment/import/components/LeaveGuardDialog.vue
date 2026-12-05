@@ -9,7 +9,7 @@
   <el-dialog
     :model-value="visible"
     title="离开导入页面？"
-    width="440px"
+    :width="'var(--dialog-width-confirm)'"
     destroy-on-close
     :close-on-click-modal="false"
     @update:model-value="emit('update:visible', $event)"

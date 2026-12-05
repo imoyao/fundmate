@@ -133,6 +133,17 @@ export function useTransactionEditForm(opts: {
     return `这条流水没有单独记录成交日，此处按确认日 ${initialTradeDate.value} 显示；不改动则保持原样。`;
   });
 
+  /**
+   * 确认日期输入框下面那行说明。确认日现在是**可编辑字段**（推算偏差要能修），
+   * 规则必须一句话说清：改交易日会重算它、手改它不回写交易日；推算失败时明示可手填。
+   */
+  const confirmDateHint = computed(() => {
+    if (navLoading.value) return "确认日推算中…";
+    if (confirmDateDisplay.value === "计算失败")
+      return "确认日推算失败，可直接手动填写正确日期。";
+    return "改交易日期会自动重算确认日；推算与实际不符（QDII、假期等）可直接修正。";
+  });
+
   const quantityPrecision = computed(
     () => quantityMeta(assetType.value).precision
   );
@@ -326,6 +337,7 @@ export function useTransactionEditForm(opts: {
     form,
     isAfter15,
     confirmDateDisplay,
+    confirmDateHint,
     navLoading,
     isManual,
     isFund,

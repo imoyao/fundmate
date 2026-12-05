@@ -151,50 +151,10 @@
         </el-button>
 
         <div v-if="expanded" class="cash-like-table-wrap">
-          <table class="cash-like-table">
-            <thead>
-              <tr>
-                <th scope="col">产品</th>
-                <th scope="col">类型</th>
-                <th scope="col" class="num">本金净额</th>
-                <th scope="col" class="num">其中收益</th>
-                <th scope="col" class="num">笔数</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in breakdown" :key="rowKey(row)">
-                <td>
-                  <span class="cash-like-table__name">{{ row.name }}</span>
-                  <span v-if="row.symbol" class="cash-like-table__symbol">
-                    {{ row.symbol }}</span
-                  >
-                </td>
-                <td>
-                  <AssetTypeBadge
-                    :type="row.asset_type || ''"
-                    :label="row.asset_type_label"
-                  />
-                </td>
-                <td class="num">
-                  <MoneyDisplay
-                    :value="row.net_amount"
-                    size="sm"
-                    :show-sign="false"
-                    :auto-color="false"
-                  />
-                </td>
-                <td class="num">
-                  <MoneyDisplay
-                    :value="row.income_amount"
-                    size="sm"
-                    :show-sign="false"
-                    :auto-color="false"
-                  />
-                </td>
-                <td class="num">{{ row.txn_count }}</td>
-              </tr>
-            </tbody>
-          </table>
+          <!-- 与「全面盘点」页同一张明细表（列名 / 字号 / 类型徽标位置一致）。
+               本页只在一个账户内，故不显示「归属账户」列；回款入口在本块标题行，
+               行内不再重复给第二个入口（一个动作只有一个入口）。 -->
+          <CashLikeDetailTable :items="breakdown" />
         </div>
       </template>
     </CardBlock>
@@ -217,8 +177,7 @@ import SectionHeader from "@/components/SectionHeader/index.vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import MetricCard from "@/components/MetricCard/index.vue";
 import MetricGrid from "@/components/MetricGrid/index.vue";
-import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
-import AssetTypeBadge from "@/components/AssetTypeBadge/index.vue";
+import CashLikeDetailTable from "@/components/CashLikeDetailTable/index.vue";
 import LedgerCashEntryDialog from "./LedgerCashEntryDialog.vue";
 import LedgerCashLikeSettle from "./LedgerCashLikeSettle.vue";
 import { formatAmount } from "@/utils/currency";
@@ -286,9 +245,6 @@ const isEmpty = computed(
  */
 const visible = computed(() => !isEmpty.value || props.ledgerId != null);
 
-const rowKey = (row: { symbol?: string | null; name?: string | null }) =>
-  `${row.symbol || ""}|${row.name || ""}`;
-
 // 账户现金录入 / 修改弹窗（G5）：写入逻辑与两条路径的语义差异全部下沉到
 // LedgerCashEntryDialog，本卡片只负责入口与刷新信号（文件规模门禁 400 行）。
 const cashDialogVisible = ref(false);
@@ -341,45 +297,5 @@ const cashDialogVisible = ref(false);
 .cash-like-table-wrap {
   margin-top: 8px;
   overflow-x: auto;
-}
-
-.cash-like-table {
-  width: 100%;
-  font-size: var(--text-label);
-  border-collapse: collapse;
-
-  th,
-  td {
-    padding: 8px 12px;
-    text-align: left;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-
-  th {
-    font-size: var(--text-label);
-    font-weight: 500;
-    color: var(--text-tertiary-ink);
-    white-space: nowrap;
-  }
-
-  td {
-    color: var(--text-primary);
-  }
-
-  .num {
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-    white-space: nowrap;
-  }
-
-  &__name {
-    margin-right: 6px;
-  }
-
-  &__symbol {
-    font-size: var(--text-label);
-    font-variant-numeric: tabular-nums;
-    color: var(--text-tertiary-ink);
-  }
 }
 </style>

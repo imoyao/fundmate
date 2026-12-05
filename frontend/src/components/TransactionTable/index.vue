@@ -40,7 +40,6 @@ confirm_date，同一笔交易两端显示可以不同天）； * - 类型着色
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
-import { txnTypeLabel } from "@/constants";
 import { formatQuantity } from "@/utils/format";
 import { pricePrecision } from "@/utils/pricePrecision";
 import { txnStatusLabel } from "@/utils/transactionStatus";
@@ -52,9 +51,12 @@ import TransactionNotesCell from "./TransactionNotesCell.vue";
 import { createExpandAccordion, type ExpandableTable } from "./expandAccordion";
 import {
   compareTradeDate,
+  foldTransferGroups,
   formatTradeDate,
   statusTone,
-  typeClass,
+  transferEditBlockedReason,
+  typeClassOf,
+  typeLabelOf,
   type TransactionDetailState,
   type TransactionRow
 } from "./model";
@@ -128,6 +130,17 @@ const emit = defineEmits<{
 
 const hasActions = computed(() => props.showEdit || props.showDelete);
 
+/**
+ * 展示行 = 原行 + 同组转托管折叠（设计 §4「列表 1 行、展开 2 行」的落地层）：
+ * 折叠在本组件做而不是各容器做——三端容器各自映射行，折叠逻辑放容器必然漏一处。
+ */
+const displayRows = computed(() => foldTransferGroups(props.rows));
+
+/** 转托管腿 / 折叠行置灰编辑：容器自带的判据优先，成组流水兜底（见 model 注释） */
+function editBlockedReason(row: TransactionRow): string {
+  return props.editDisabledReason?.(row) || transferEditBlockedReason(row);
+}
+
 const detailStateOf = (
   row: TransactionRow
 ): TransactionDetailState | undefined => props.detailOf?.(row.id);
@@ -152,7 +165,7 @@ const { handleExpandChange } = createExpandAccordion({
   <el-table
     :id="tableId"
     ref="tableRef"
-    :data="rows"
+    :data="displayRows"
     :max-height="maxHeight"
     :default-sort="
       sortable ? { prop: 'trade_date', order: 'descending' } : undefined
@@ -195,8 +208,8 @@ const { handleExpandChange } = createExpandAccordion({
     </el-table-column>
     <el-table-column label="类型" min-width="60">
       <template #default="{ row }">
-        <span :class="typeClass(row.type)">{{
-          txnTypeLabel(row.type) || row.type
+        <span :class="typeClassOf(row as TransactionRow)">{{
+          typeLabelOf(row as TransactionRow)
         }}</span>
       </template>
     </el-table-column>
@@ -217,10 +230,13 @@ const { handleExpandChange } = createExpandAccordion({
         <span v-else class="txn-table__empty">—</span>
       </template>
     </el-table-column>
+    <!-- 数量列预算 90px（docs/design/transaction-flow-redesign-prototype.html），
+         80px 时 1,044.22 这种带千分位的值会折行；tooltip 兜底更大的数。 -->
     <el-table-column
       :label="quantityLabel || '数量'"
-      min-width="80"
+      min-width="90"
       align="right"
+      show-overflow-tooltip
     >
       <template #default="{ row }">
         <span v-if="row.quantity">{{ formatQuantity(row.quantity) }}</span>
@@ -299,7 +315,7 @@ const { handleExpandChange } = createExpandAccordion({
           :row="row as TransactionRow"
           :show-edit="showEdit"
           :show-delete="showDelete"
-          :edit-disabled-reason="editDisabledReason"
+          :edit-disabled-reason="editBlockedReason"
           @edit="emit('edit', $event)"
           @delete="emit('delete', $event)"
         />

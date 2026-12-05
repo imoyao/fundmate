@@ -1,4 +1,4 @@
-import { ref, type ComputedRef, type Ref } from "vue";
+import { ref, watch, type ComputedRef, type Ref } from "vue";
 import type { LedgerItem } from "@/api/ledger";
 import { DEFAULT_SUB_RATE } from "@/utils/trading";
 import type { SecurityOption } from "./useSecuritySearch";
@@ -81,52 +81,98 @@ export function useBuyFee(deps: {
   const feeMode = ref<FeeMode>("amount");
   /** 基金手续费折扣（账户 preset 可覆盖） */
   const fundFeeDiscount = ref(0.1);
+  /** 用户是否已手动接管手续费：接管后金额变化不再覆盖 */
+  const feeManuallyEdited = ref(false);
+  /** 程序写入 form.fee 时，不让上面的监听把它误判成用户输入 */
+  let writingPreset = false;
 
-  /** 按账户类型回填预设手续费：股票按佣金率，基金/银行按申购费 × 折扣 */
-  function applyFeePreset() {
-    // 股票 / ETF 只有「实收金额」一种输入口径（BuyFeeField 的 simple 模式）。
-    // 从基金切过来时 feeMode 会残留 rate，留着会让元被当成百分比再换算一次，
-    // 所以先归位；下面各分支都会重算 form.fee，不会留下旧单位的数字。
-    if (deps.selectedSecurityOption.value?.type !== "fund") {
-      feeMode.value = "amount";
-    }
+  // v-model:fee 仍以 form.fee 为唯一真源；同步监听用于区分「用户敲进输入框」
+  // 与「预设/换算程序写入」，只有前者才算用户接管。
+  watch(
+    () => deps.form.fee,
+    () => {
+      if (!writingPreset) feeManuallyEdited.value = true;
+    },
+    { flush: "sync" }
+  );
+
+  function setFee(value: number | undefined) {
+    writingPreset = true;
+    deps.form.fee = value;
+    writingPreset = false;
+  }
+
+  function isFundPresetContext() {
+    const ledgerType = deps.currentLedger.value?.ledger_type;
+    return (
+      deps.selectedSecurityOption.value?.type === "fund" &&
+      (ledgerType === "fund" || ledgerType === "bank")
+    );
+  }
+
+  /** 按当前账户/标的/模式算预设值：金额模式返回元，费率模式返回百分比 */
+  function calculatePresetFee(): number | undefined {
     const ledger = deps.currentLedger.value;
-    if (!ledger) {
-      deps.form.fee = 0;
-      return;
-    }
+    if (!ledger) return 0;
     const config = parseFeeConfig(ledger.fee_config);
     const safeAmount = deps.form.buyAmount || 0;
     if (ledger.ledger_type === "stock") {
-      deps.form.fee = safeAmount * (config?.commission?.rate ?? 0.00025);
-    } else if (ledger.ledger_type === "fund" || ledger.ledger_type === "bank") {
+      return safeAmount * (config?.commission?.rate ?? 0.00025);
+    }
+    if (ledger.ledger_type === "fund" || ledger.ledger_type === "bank") {
       fundFeeDiscount.value = config?.subscription_discount ?? 0.1;
       const fundRate =
         deps.selectedSecurityOption.value?.subscription_rate ??
         DEFAULT_SUB_RATE;
-      deps.form.fee = safeAmount * fundRate * fundFeeDiscount.value;
-    } else {
-      deps.form.fee = 0;
+      const rate = fundRate * fundFeeDiscount.value;
+      return feeMode.value === "rate"
+        ? parseFloat((rate * 100).toFixed(4))
+        : safeAmount * rate;
     }
+    return 0;
   }
 
+  /** 账户/标的切换或「重记一笔」预填：换了预设上下文，重新接管手续费 */
+  function applyFeePreset() {
+    // 股票 / ETF 只有「实收金额」一种输入口径（BuyFeeField 的 simple 模式）。
+    // 从基金切过来时 feeMode 会残留 rate，留着会让元被当成百分比再换算一次。
+    if (deps.selectedSecurityOption.value?.type !== "fund") {
+      feeMode.value = "amount";
+    }
+    feeManuallyEdited.value = false;
+    setFee(calculatePresetFee());
+  }
+
+  // 原逻辑只在账户/标的切换时算一次；正常顺序是先选基金再填金额，
+  // 于是那次按 0 元算出 0，之后填金额也不会重算。金额变化后刷新预设，
+  // 但用户已手动改过的值必须保留。
+  watch(
+    () => deps.form.buyAmount,
+    () => {
+      if (feeManuallyEdited.value || !isFundPresetContext()) return;
+      setFee(calculatePresetFee());
+    }
+  );
+
   function onFeeModeChange() {
-    deps.form.fee = convertFeeValue(
-      feeMode.value,
-      deps.form.fee,
-      deps.form.buyAmount || 0
+    setFee(
+      convertFeeValue(feeMode.value, deps.form.fee, deps.form.buyAmount || 0)
     );
   }
 
   function onFundFeeDiscountChange() {
-    deps.form.fee = feeFromDiscount({
-      subscriptionRate:
-        deps.selectedSecurityOption.value?.subscription_rate ??
-        DEFAULT_SUB_RATE,
-      discount: fundFeeDiscount.value,
-      amount: deps.form.buyAmount || 0,
-      mode: feeMode.value
-    });
+    // 选折扣等于重新接受预设，之后金额变化可继续自动刷新
+    feeManuallyEdited.value = false;
+    setFee(
+      feeFromDiscount({
+        subscriptionRate:
+          deps.selectedSecurityOption.value?.subscription_rate ??
+          DEFAULT_SUB_RATE,
+        discount: fundFeeDiscount.value,
+        amount: deps.form.buyAmount || 0,
+        mode: feeMode.value
+      })
+    );
   }
 
   return {

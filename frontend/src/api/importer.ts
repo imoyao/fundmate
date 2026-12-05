@@ -22,8 +22,10 @@ export interface ImportPreviewRow {
   price: number;
   amount: number;
   fee: number;
-  /** 确认日期 YYYY-MM-DD，解析失败为空串 */
-  trade_date: string;
+  /** 交易日 YYYY-MM-DD；解析不出为 null（不再拿确认日冒充） */
+  trade_date: string | null;
+  /** 确认日期 YYYY-MM-DD，解析不出为 null；与 trade_date 分列，不得互相冒充 */
+  confirm_date?: string | null;
   account_name: string;
   /** 回传 confirm 用：缺了它落库不挂账户且去重失效（#1010） */
   ledger_id: number | null;
@@ -45,6 +47,14 @@ export interface ImportPreviewRow {
   link_warning: string;
   /** 被配对规则消费（非空 = 不入账：效果已由同组主记录覆盖） */
   consumed_by: string;
+  /**
+   * 批内「同日同标同额」疑似重复的提示文案（**只提醒，不拦导入**）。
+   * 与 `is_duplicate` 严格分开：后者在 commit 里等于「跳过不落库」，而这条
+   * 只是告诉用户「这批里还有一行长得一样」，删不删由用户自己决定。
+   */
+  duplicate_warning?: string;
+  /** 疑似重复的批内行号（1-based，与表格首列一致）；无提示时不存在 */
+  duplicate_of_row?: number;
   /** 原始成交金额（同花顺专用） */
   trade_amount: number;
   /** 净发生金额绝对值（同花顺专用） */
@@ -68,7 +78,8 @@ export interface ImportConfirmRow {
   price?: number;
   amount?: number;
   fee?: number;
-  trade_date?: string;
+  trade_date?: string | null;
+  confirm_date?: string | null;
   account_name?: string;
   /** 缺了它落库不挂账户且去重失效（#1010） */
   ledger_id?: number | null;

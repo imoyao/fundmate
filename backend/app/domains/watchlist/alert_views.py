@@ -16,7 +16,7 @@
 
 **为什么 GET 列表里顺带扫描**：站内通知是懒生成设计（见
 `notification_service` 模块 docstring），用户打开自选页即最新，等价于定时任务
-而省掉调度器；与 `strategy_engine.allocation.refresh_reminders` 同一取舍。
+而省掉调度器；与 `strategy_engine.allocation_reminders.refresh_reminders` 同一取舍。
 """
 
 from apiflask import APIBlueprint

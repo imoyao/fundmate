@@ -180,10 +180,14 @@ def test_symbol_filled_row_stays_in_list(db, ledger):
 def test_auto_attach_flag_for_unique_same_identity_position(db, ledger):
     """同账本存在唯一同身份持仓 ⇒ 预告「补全后可自动挂回」；无候选 ⇒ no_candidate。
 
-    候选信息只用 flag 表达、``candidates`` 列表恒空：本类没有挂回动作，列出候选会
-    诱导用户去找一个不存在的「挂回」按钮。
+    唯一候选同时透出在 ``candidates``，供「核对并挂回」定位目标；多候选 / 无候选时
+    仍为空列表，且写入侧一律现算校验，前端传来的候选不构成授权。
+
+    ``candidates`` 的形状与域 F 一致（``_pos_brief`` 的 dict），**不是** ORM 对象：
+    走属性断言（``.symbol``）会把这层序列化漏掉，端点随即在 ``jsonify`` 处 500
+    （真机 2026-12-02 的报错就是这么来的）。故这里断言键，见下方端点用例兜底。
     """
-    _mk_pos(db, ledger.id, '000001', 100.0, name='华夏成长', asset_type='fund')
+    pos = _mk_pos(db, ledger.id, '000001', 100.0, name='华夏成长', asset_type='fund')
     _mk_txn(db, ledger.id, symbol='000001', position_name='华夏成长')
     _mk_txn(db, ledger.id, symbol='600519', position_name='贵州茅台')  # 无同标的持仓
 
@@ -191,8 +195,17 @@ def test_auto_attach_flag_for_unique_same_identity_position(db, ledger):
     by_symbol = {g['symbol']: g for g in groups}
 
     assert 'auto_attach_after_enrich' in by_symbol['000001']['flags']
-    assert by_symbol['000001']['candidates'] == []
+    assert by_symbol['000001']['candidates'] == [
+        {
+            'id': pos.id,
+            'symbol': '000001',
+            'name': '华夏成长',
+            'quantity': 100.0,
+            'ownership_status': 'active',
+        }
+    ]
     assert 'no_candidate' in by_symbol['600519']['flags']
+    assert by_symbol['600519']['candidates'] == []
 
 
 # ── payload：计数 / 批次 / 单位 ────────────────────────────────────────────
@@ -227,8 +240,15 @@ def test_payload_counts_and_batches(db, ledger):
 
 
 def test_endpoint_returns_unowned_groups(client, db, ledger):
-    """GET /dangling-refs/unowned/ 返回 200 信封，组带 unowned 标记。"""
+    """GET /dangling-refs/unowned/ 返回 200 信封，组带 unowned 标记。
+
+    必须包含「唯一同身份持仓」那组：``candidates`` 漏序列化时只有这一组会让
+    ``jsonify`` 抛 ``TypeError: Object of type Position is not JSON serializable``
+    （真机 2026-12-02 的 500 就是这个分支），无候选的组一切正常、本地无从发现。
+    """
+    pos = _mk_pos(db, ledger.id, '000001', 100.0, name='华夏成长', asset_type='fund')
     _mk_txn(db, ledger.id, position_name='华夏成长混合', txn_type='sell', shares=100.0)
+    _mk_txn(db, ledger.id, symbol='000001', position_name='华夏成长', txn_type='sell', shares=1.0)
     db.commit()
 
     resp = client.get('/api/reconciliation/dangling-refs/unowned/')
@@ -237,9 +257,13 @@ def test_endpoint_returns_unowned_groups(client, db, ledger):
     body = resp.get_json()
     assert body['message'] == 'ok'
     data = body['data']
-    assert data['total'] == 1
-    assert data['groups'][0]['unowned'] is True
+    assert data['total'] == 2
     assert data['fixable_count'] == 0
+    assert all(g['unowned'] is True for g in data['groups'])
+    # 唯一候选那一组：候选是 dict（前端 useUnownedReattach 取 candidates[0].id）
+    cand = next(g for g in data['groups'] if g['symbol'] == '000001')
+    assert [c['id'] for c in cand['candidates']] == [pos.id]
+    assert isinstance(cand['candidates'][0], dict)
 
 
 # ── 变异探针（手工跑，不在代码里写死实现）────────────────────────────────────

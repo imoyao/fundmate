@@ -12,7 +12,8 @@ const {
   isStandardMode,
   formatName,
   uploadError,
-  selectedMode
+  selectedMode,
+  openAiImport
 } = useImportWizardContext();
 </script>
 
@@ -51,6 +52,17 @@ const {
         <p class="upload-flow-hint">完成上传后进入预览与修正步骤</p>
       </template>
     </el-upload>
+
+    <!-- 第 0 步现在显式给出五种数据来源，选账户不再自动跳步；这里仍保留 AI 入口，
+         让已站在上传步的用户不必退回数据来源页。openAiImport 自带账户校验，
+         与第 0 步卡片同源。 -->
+    <p class="ai-entry">
+      <span>没有文件？</span>
+      <button type="button" class="ai-entry-btn" @click="openAiImport">
+        <IconifyIconOffline icon="ep:magic-stick" />
+        AI 截图/文本识别
+      </button>
+    </p>
 
     <div v-if="uploadError" class="upload-error">
       <IconifyIconOffline icon="ep:warning-filled" class="mr-1" />
@@ -172,6 +184,34 @@ const {
   margin-top: 10px;
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
+}
+
+.ai-entry {
+  margin: 12px 0 0;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+  text-align: center;
+}
+
+.ai-entry-btn {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 0;
+  font: inherit;
+  color: var(--brand-700);
+  cursor: pointer;
+  background: transparent;
+  border: none;
+}
+
+.ai-entry-btn:hover {
+  text-decoration: underline;
+}
+
+.ai-entry-btn:focus-visible {
+  border-radius: var(--radius-sm);
+  box-shadow: var(--focus-ring);
 }
 
 .upload-error {

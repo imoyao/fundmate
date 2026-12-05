@@ -45,7 +45,7 @@
     <el-dialog
       v-model="p.logoutDialogVisible"
       title="退出登录"
-      width="300px"
+      :width="'var(--dialog-width-confirm)'"
       :close-on-click-modal="false"
     >
       <div class="dialog-content">确定要退出当前账户吗？</div>

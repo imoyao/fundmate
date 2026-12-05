@@ -55,6 +55,7 @@ from app.core.asset_types import get_asset_type_label
 from app.core.constants import OwnershipStatus, PositionSource, ValuationMode
 from app.core.exceptions import ErrorCode, SBException
 from app.core.money import Money
+from app.core.price_basis import is_matched_price, resolve_price_basis
 from app.core.symbol_utils import is_subscription_code, normalize_by_venue
 from app.core.venues import resolve_venue
 from app.domains.positions.models import Position
@@ -394,17 +395,23 @@ def _validate_buy_inputs(
     if price <= 0:
         raise ValueError('价格必须大于 0')
 
+    # 申购段不是可上市证券（D97）：必须在整手校验**之外**判。导入回放会跳过整手
+    # （skip_lot_check），若把这条判断留在整手分支里，申购码就会一路落成一只
+    # 代码为 730xxx 的「持仓」—— 5 只转债中签就是这么被记歪的。
+    if is_subscription_code(symbol):
+        raise ValueError(
+            f'申购码 {symbol} 未能解析上市代码，无法入账；请在导入预览页把该行标的代码补全为上市代码后重新导入'
+        )
+
     # lot check：买入仅校验本次数量合法（起买单位/步长），与当前持有量无关。
-    # #541 豁免：配股缴款不是**申报**买入，数量由配股比例算出（11 股这种非整手
-    # 结果完全正常），拿「一手起买」去卡它会把真实配股判成非法交易。
-    if not data.get('skip_lot_check'):
+    # 整手是「申报」规则：导入回放（D139）、申购（份额 = 金额 ÷ 净值）、成本结转
+    # （转托管）都不是申报，390 / 79 份这类碎股是正常结果。判据与区间校验同源
+    # （`core/price_basis`），前端不需要知道 `skip_lot_check` 这个字段。
+    if not data.get('skip_lot_check') and is_matched_price(
+        resolve_price_basis(data.get('price_basis'), data.get('op_type'))
+    ):
         valid, err_msg = validate_buy(symbol, data.get('market', ''), asset_type, qty)
         if not valid:
-            # 申购段不是可上市证券（D97）：走到这说明打新别名没命中，报真问题，别让用户去改数量
-            if is_subscription_code(symbol):
-                raise ValueError(
-                    f'申购码 {symbol} 未能解析上市代码，无法入账；请在导入预览页把该行标的代码补全为上市代码后重新导入'
-                )
             raise ValueError(err_msg)
 
     if price <= 0:  # pragma: no cover - 上方已拦；保留原实现的兜底错误码

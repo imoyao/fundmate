@@ -46,6 +46,39 @@ v1（2026-08）基于两项已推翻的假设，本版据实修订：
 - **成本**：EdgeOne 免费 + Supabase 免费 + Turso 免费 ≈ 全免费。
 - **域名**：后端独立项目域名（如 `api.duoduobei.com` 或 EO 分配域），不进 Cloudflare LB（后端不降级）。
 
+#### 1.1.1 SSE 端点的部署硬约束（账本精灵块级流式，#1714 L3）
+
+后端新增了 `POST /api/agent/chat/stream/`（SSE，`text/event-stream`）。**它对部署形态有硬约束，不是「上线后再调」的可选项**——缓冲一旦打开，用户看到的仍是「等全部写完才一次性出现」，流式白做。
+
+**反代必须做的三件事**（Nginx 为例，EdgeOne/Cloudflare 等价物同理）：
+
+```nginx
+location /api/agent/chat/stream/ {
+    proxy_pass http://127.0.0.1:8000;
+    # ① 关缓冲：SSE 事件必须逐块透传，否则退化成一次性下发
+    proxy_buffering off;
+    # ② 放宽读超时：模型思考期可能几十秒无输出（后端每 15s 发一次
+    #    `: keepalive` 注释帧保活，但反代仍须容忍长静默）
+    proxy_read_timeout 300s;
+    # ③ 关压缩/分块缓冲，避免中间层攒包
+    gzip off;
+    proxy_set_header Connection "";
+}
+```
+
+- **响应头已由应用侧带齐**：`text/event-stream` + `Cache-Control: no-cache` + `X-Accel-Buffering: no`（见 `backend/app/domains/agent/views.py`）。其中 `X-Accel-Buffering: no` 对 Nginx 有效，但**不能替代上面的 `proxy_buffering off`**：前者只关缓冲，后者还管超时；且非 Nginx 的反代不认这个头。
+- **超时取值**：`proxy_read_timeout` 须 **大于** 心跳间隔（现值 15s，`backend/app/services/ai_recognizer/chat_stream.py` 的 `KEEPALIVE_SECONDS`），否则长思考期会被反代掐断；默认 60s 偏紧，建议 300s。
+- **gunicorn 侧**：`backend/Dockerfile` 现值 `--timeout 120 --worker-class gthread --threads 8`。`--timeout 120` 对**单次请求**的上限仍成立——一轮长对话（含思考）若超过 120s，worker 会被杀掉。**这条对长流是否误杀尚无实测**，部署后须按下方验收走一遍；超时的表现是连接被重置而非流式失效（前端会退回报错分支）。
+- **非 SSE 端点不受影响**：`/api/agent/chat/`（旧端点，保留作降级路径）走普通 JSON，不依赖上面的配置。
+
+**部署后验收（流式是否真的生效）**：
+
+1. 用 `curl -N` 直接打流式端点，观察**首块是否早于末块到达**（逐块打印时间戳，而非一次性落盘）；若一坨全到，说明缓冲没关。
+2. 前端走查：账本精灵页提问，**结论小节应先于整段正文出现**。
+3. 若首块延迟等于整包耗时，说明事件被中间层攒住了——按上面三项逐条核对反代配置。
+
+> 依据见 `docs/spec/decisions.md` 的 D142 / D144 两条（2026-12-01）。设计细节：`backend/app/services/ai_recognizer/chat_stream.py` 模块注释。
+
 ### 1.2 定时抓取（国内 IP 矛盾 + 不备案约束）
 
 **矛盾**：A 股数据源（东财/天天基金等）需**国内 IP**才能稳定抓取；但用户**不做域名备案**，国内云服务器/函数（绑公网 IP + Web 服务）普遍强制备案，不可行。

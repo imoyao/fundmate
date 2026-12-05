@@ -14,7 +14,12 @@ v2（2026-11-12，D112）把 v1 硬钉为缺口的两类信号改成「有数据
   接入点已备好，落库后自动生效，绝不拿宽基分位冒充个基。
 
 阈值均为 owner 裁定后的正式口径（D112）：只影响 ``level`` 标注，不改变任何数值，
-也不引入「买 / 卖」语义。
+也不引入「买 / 卖」语义。阈值本身写进每个信号的 ``note``——不给阈值，叙事轮只能说
+「数据未给出警示档，无法判断」（2026-12-04 实测），用户拿到的是「不知道」。
+
+**档位有两个字段，别混用**：``level`` 是内部枚举（info / watch / caution，前端与
+测试按它判等），``level_label`` 才是给人看的中文词（正常 / 留意 / 偏高）。只有英文
+``level`` 时，模型会把枚举原样念给用户（「等级为 caution」「处于 info 档」）。
 
 信号按类拆成小函数，主入口只做编排 —— 守住 services 层软闸门
 （``guard_service_size.py``：新增文件最长函数 ≤120 行 / 圈复杂度 ≤20）。
@@ -44,14 +49,25 @@ LEVEL_WATCH = 'watch'
 LEVEL_CAUTION = 'caution'
 VALID_LEVELS = frozenset({LEVEL_INFO, LEVEL_WATCH, LEVEL_CAUTION})
 
+#: 档位 → 面向用户的中文标签。英文枚举是**内部契约**（前端与测试按它判等），
+#: 叙事轮只该念本表里的词。2026-12-04 用户实测：只有英文 ``level`` 时，模型原样
+#: 念成「等级为 caution」「处于 info 档」——档位名对用户零信息量，还像报错码。
+LEVEL_LABELS: Dict[str, str] = {
+    LEVEL_INFO: '正常',
+    LEVEL_WATCH: '留意',
+    LEVEL_CAUTION: '偏高',
+}
+
 #: 数据底座仍恒定算不出的信号（防止把「没算」伪装成「算出来没问题」）。
 #: v1 的行业集中度 / 历史均值偏离已改为动态判定，见 ``_v2_signals``。
 UNAVAILABLE_SIGNALS: tuple[tuple[str, str], ...] = (
-    ('fund_valuation_percentile', '本地无个基历史估值分位落库（A′ 口径未落地，不拿宽基分位替代）'),
+    ('fund_valuation_percentile', '还没有个基的估值分位数据，不用宽基分位顶上'),
 )
 
-GAP_INDUSTRY = '本地无可用行业穿透数据（覆盖率 0），不编造行业占比'
-GAP_HISTORY = '近 90 天无足够历史价格与份额样本，as-of 现算不可用，不回填快照'
+# 缺口原因会被叙事轮逐字转述给用户，所以一律写人话：
+# 内部口径代号（A′）与采样术语（as-of）用户读不懂，等于噪音（2026-12-04 实测）。
+GAP_INDUSTRY = '本地无可用行业穿透数据，算不出行业占比'
+GAP_HISTORY = '近 90 天无足够历史价格与份额样本，暂时算不出历史均值'
 GAP_WEIGHT = '无可用持仓市值（总额不可算，不补 0）'
 GAP_VALUATION = '本地无该基准指数的估值分位记录'
 
@@ -64,6 +80,16 @@ def _threshold_level(value: float, watch: float, caution: float) -> str:
     if magnitude >= watch:
         return LEVEL_WATCH
     return LEVEL_INFO
+
+
+def level_label(level: str) -> str:
+    """档位 → 中文标签；未知档位按「正常」兜底（不升级成更高档）。"""
+    return LEVEL_LABELS.get(level, LEVEL_LABELS[LEVEL_INFO])
+
+
+def _with_label(signal: Dict[str, Any]) -> Dict[str, Any]:
+    """给信号补中文档位：``level`` 留作内部判等，``level_label`` 才是给人看的词。"""
+    return {**signal, 'level_label': level_label(str(signal.get('level')))}
 
 
 def weight_level(weight_pct: float) -> str:
@@ -110,15 +136,20 @@ def _weight_signals(rows, total: float):
     ranked = [{'row': r, 'pct': round(r['market_value'] / total * 100, 2)} for r in ranked]
     # 有超阈标的就只列超阈的；一个都没有时仍留 Top1 的 info，避免空 signals 被误读成没查
     shown = [x for x in ranked if x['pct'] >= WATCH_WEIGHT_PCT] or ranked[:1]
+    # 阈值写进 note：不给阈值时模型会说「数据未给出警示档阈值，无法判断离警示线多远」
+    # （2026-12-04 实测），用户拿到的是一句「不知道」而不是判断。
+    note = f'单一标的占总市值的比例；{WATCH_WEIGHT_PCT:.0f}% 起留意、{CAUTION_WEIGHT_PCT:.0f}% 起偏高'
     signals = [
-        {
-            'type': 'single_position_weight',
-            'symbol': item['row']['symbol'],
-            'name': item['row']['name'],
-            'weight_pct': item['pct'],
-            'note': '单一标的占比，越高越集中',
-            'level': weight_level(item['pct']),
-        }
+        _with_label(
+            {
+                'type': 'single_position_weight',
+                'symbol': item['row']['symbol'],
+                'name': item['row']['name'],
+                'weight_pct': item['pct'],
+                'note': note,
+                'level': weight_level(item['pct']),
+            }
+        )
         for item in shown
     ]
     return signals, None
@@ -134,12 +165,14 @@ def _valuation_signal(valuation: Optional[Dict[str, Any]]):
     signal = {
         'type': 'valuation_context',
         'index': str((valuation or {}).get('index') or ''),
-        'pe_percentile': p,
+        # 数据源给到 4 位小数（77.2727），原样喂进叙事就会被念成「77.2727」；
+        # 分位本身是估计量，两位小数已是全部信息量。
+        'pe_percentile': round(p, 2),
         'valuation_date': (valuation or {}).get('valuation_date'),
         'note': valuation_label(p),
         'level': LEVEL_WATCH if extreme else LEVEL_INFO,
     }
-    return signal, None
+    return _with_label(signal), None
 
 
 def _industry_signal(fact: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -153,17 +186,24 @@ def _industry_signal(fact: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]
     shares = [float(i['value_cny']) / total for i in items]
     top_item, top_share = max(zip(items, shares), key=lambda pair: pair[1])
     share_pct = round(top_share * 100, 2)
-    return {
-        'type': 'industry_concentration',
-        'scheme': fact.get('scheme') or 'csrc',
-        'scheme_label': fact.get('scheme_label') or '',
-        'top_industry': str(top_item.get('name') or top_item.get('code') or ''),
-        'share_pct': share_pct,
-        'hhi': round(sum(s * s for s in shares), 4),
-        'coverage_pct': round(float(fact.get('penetrated_ratio') or 0) * 100, 2),
-        'note': '已穿透部分的行业占比；未穿透部分不含在内，覆盖率见 coverage_pct',
-        'level': _threshold_level(share_pct, INDUSTRY_WATCH_SHARE_PCT, INDUSTRY_CAUTION_SHARE_PCT),
-    }
+    return _with_label(
+        {
+            'type': 'industry_concentration',
+            'scheme': fact.get('scheme') or 'csrc',
+            'scheme_label': fact.get('scheme_label') or '',
+            'top_industry': str(top_item.get('name') or top_item.get('code') or ''),
+            'share_pct': share_pct,
+            'hhi': round(sum(s * s for s in shares), 4),
+            'coverage_pct': round(float(fact.get('penetrated_ratio') or 0) * 100, 2),
+            # 阈值与「未穿透不计入」都要写清：前者决定模型能不能说「离留意线还有多远」，
+            # 后者防止把 69.34% 误读成「全部持仓的 69.34%」（实际分母只是已穿透部分）。
+            'note': (
+                f'已穿透持仓的行业占比；{INDUSTRY_WATCH_SHARE_PCT:.0f}% 起留意、'
+                f'{INDUSTRY_CAUTION_SHARE_PCT:.0f}% 起偏高。未穿透部分不计入该占比'
+            ),
+            'level': _threshold_level(share_pct, INDUSTRY_WATCH_SHARE_PCT, INDUSTRY_CAUTION_SHARE_PCT),
+        }
+    )
 
 
 def _deviation_signals(
@@ -179,17 +219,23 @@ def _deviation_signals(
             continue
         delta = round(float(current) - float(mean), 2)
         out.append(
-            {
-                'type': 'deviation_from_mean',
-                'symbol': symbol,
-                'name': names.get(symbol, ''),
-                'current_pct': round(float(current), 2),
-                'mean_pct': round(float(mean), 2),
-                'delta_pct': delta,
-                'sample_days': int(fact.get('sample_days') or 0),
-                'note': '当前占比与近 90 天 as-of 采样均值的差；正值表示比历史更集中',
-                'level': _threshold_level(delta, DEVIATION_WATCH_PCT, DEVIATION_CAUTION_PCT),
-            }
+            _with_label(
+                {
+                    'type': 'deviation_from_mean',
+                    'symbol': symbol,
+                    'name': names.get(symbol, ''),
+                    'current_pct': round(float(current), 2),
+                    'mean_pct': round(float(mean), 2),
+                    'delta_pct': delta,
+                    'sample_days': int(fact.get('sample_days') or 0),
+                    'note': (
+                        '当前占比与近 90 天采样均值的差，正值表示比历史更集中；'
+                        f'{DEVIATION_WATCH_PCT:.0f} 个百分点起留意、'
+                        f'{DEVIATION_CAUTION_PCT:.0f} 个百分点起偏高'
+                    ),
+                    'level': _threshold_level(delta, DEVIATION_WATCH_PCT, DEVIATION_CAUTION_PCT),
+                }
+            )
         )
     out.sort(key=lambda s: abs(s['delta_pct']), reverse=True)
     return out[:TOP_N]
@@ -204,14 +250,16 @@ def _fund_valuation_signals(fact: Optional[Dict[str, Any]]) -> List[Dict[str, An
             continue
         p = float(pct)
         out.append(
-            {
-                'type': 'fund_valuation_percentile',
-                'symbol': str(item.get('symbol') or ''),
-                'pe_percentile': p,
-                'valuation_date': item.get('valuation_date'),
-                'note': valuation_label(p),
-                'level': LEVEL_WATCH if p > PERCENTILE_HIGH or p < PERCENTILE_LOW else LEVEL_INFO,
-            }
+            _with_label(
+                {
+                    'type': 'fund_valuation_percentile',
+                    'symbol': str(item.get('symbol') or ''),
+                    'pe_percentile': round(p, 2),
+                    'valuation_date': item.get('valuation_date'),
+                    'note': valuation_label(p),
+                    'level': LEVEL_WATCH if p > PERCENTILE_HIGH or p < PERCENTILE_LOW else LEVEL_INFO,
+                }
+            )
         )
     return out[:TOP_N]
 
@@ -296,10 +344,12 @@ __all__ = [
     'DISCLAIMER',
     'INDUSTRY_CAUTION_SHARE_PCT',
     'INDUSTRY_WATCH_SHARE_PCT',
+    'LEVEL_LABELS',
     'UNAVAILABLE_SIGNALS',
     'VALID_LEVELS',
     'WATCH_WEIGHT_PCT',
     'build_rebalance_report',
+    'level_label',
     'valuation_label',
     'weight_level',
 ]

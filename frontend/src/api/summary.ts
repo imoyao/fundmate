@@ -36,13 +36,14 @@ export type CashFlowTotals = {
   deposit: number;
   withdraw: number;
   net_invested: number;
-  cash_residual: number;
+  /** 现金残差（推导值）。**家庭级为 null**——合并后缺一笔入金就会变成大额负数 */
+  cash_residual: number | null;
   /** 期末持仓市值（净值线末值，持仓市值口径） */
   market_value: number;
-  /** 期末资产 = 期末市值 + 现金残差 */
-  end_asset: number;
-  /** 累计收益 = 期末资产 − 净投入 */
-  total_return: number;
+  /** 期末资产 = 期末市值 + 现金残差；家庭级为 null（不推导现金残差） */
+  end_asset: number | null;
+  /** 累计收益 = 期末资产 − 净投入；家庭级为 null（同上） */
+  total_return: number | null;
   has_deposit_record: boolean;
 };
 
@@ -69,12 +70,12 @@ export type CashFlowMonth = {
   net: number;
 };
 
-/** 资金流动汇总（账户级 / 组合级同一份结构，用 `scope` 区分） */
+/** 资金流动汇总（家庭级 / 账户级 / 组合级同一份结构，用 `scope` 区分） */
 export type CashFlow = {
-  scope: "ledger" | "portfolio";
-  /** 组合级为 null */
+  scope: "ledger" | "family" | "portfolio";
+  /** 家庭级 / 组合级为 null */
   ledger_id: number | null;
-  /** 账户级为 null */
+  /** 家庭级 / 账户级为 null */
   portfolio_id: number | null;
   start_date: string;
   end_date: string;
@@ -94,14 +95,16 @@ export type CashFlow = {
 };
 
 /**
- * 查询资金流动（账户级 / 组合级）。
+ * 查询资金流动（家庭级 / 账户级 / 组合级）。
  *
  * `ledger_id` 与 `portfolio_id` **二选一**（同传后端 400、都不传也 400）；
+ * 家庭级没有 id 可推断，必须显式传 `scope: "family"`（与任何 id 互斥）。
  * 区间只影响逐笔 / 月度 / 曲线，累计指标恒为「自开户以来」。
  */
 export function getCashFlow(params: {
   ledger_id?: number;
   portfolio_id?: number;
+  scope?: "family";
   start_date?: string;
   end_date?: string;
 }) {
@@ -251,12 +254,14 @@ export function postSnapshot(snapshot_date?: string) {
 /**
  * 查询资产快照列表（升序，含同比；可选 start_date/end_date 闭区间）
  *
- * #1181：传 ledger_id 返回该账户的账户级序列；不传返回家庭级序列（既有行为）。
+ * #1181 / D135：`ledger_id` / `portfolio_id` 互斥（同传后端 400）；都不传 = 家庭级。
+ * 组合行只含持仓市值，且**历史从启用日起累积**（D62 禁止回填）——曲线短不是丢数据。
  */
 export function getSnapshots(params?: {
   start_date?: string;
   end_date?: string;
   ledger_id?: number;
+  portfolio_id?: number;
 }) {
   return http.request<ApiResponse<AssetSnapshotItem[]>>(
     "get",
@@ -332,8 +337,9 @@ export type PnlCalendarGranularity = "day" | "month" | "year";
 /**
  * 收益日历期间（月 / 年粒度）
  *
- * `period` 的**键长即粒度**：`YYYY-MM`（月）/ `YYYY`（年），
- * 柱状标签据此推导，不必另传一个可能与数据对不上的展示字段。
+ * `period` 键格式：`YYYY-MM`（月）/ `YYYY`（年）。月键判定用**精确匹配
+ * `YYYY-MM` 形状**，不是「键长即粒度」——#875 扩粒度后季键 `YYYY-Qn` 同为
+ * 7 字符，靠长度会把季键误读成月键。柱状标签据此推导，不必另传展示字段。
  */
 export type PnlCalendarPeriod = {
   period: string;
@@ -416,6 +422,8 @@ export function getPnlCalendar(params?: {
   start_date?: string;
   end_date?: string;
   ledger_id?: number;
+  /** 组合档（D135）；与 `ledger_id` 互斥。组合档不读物化行，整段现算 */
+  portfolio_id?: number;
   granularity?: PnlCalendarGranularity;
 }) {
   return http.request<ApiResponse<PnlCalendarSeries>>(
@@ -1022,6 +1030,24 @@ export function getTodayPnl(params?: TodayPnlQuery) {
 }
 
 /**
+ * 一笔逆回购买入合约（后端 `lots`，仅逆回购下发）。
+ *
+ * 同一标的不同日期的买入是**两笔独立合约**、分别到期（真库 SH204001 两笔）。
+ * 回款弹窗按它逐笔选择：`outstanding_amount` 才是这一笔还剩多少没回。
+ * `date` 取交易日、缺失时用确认日兜底，两者都无则是 null（展示「日期缺失」，不猜）。
+ */
+export type CashLikeLot = {
+  /** 买入流水 id：回款时原样回传 `transaction_id` */
+  id: number;
+  /** 回购日期（`YYYY-MM-DD`），缺失为 null */
+  date: string | null;
+  /** 该笔买入本金（元，不含手续费） */
+  amount: number;
+  /** 该笔尚未回款的在途本金（元） */
+  outstanding_amount: number;
+};
+
+/**
  * 账外类现金逐产品明细（持仓页「类现金」分组）。
  *
  * 货基 / 逆回购按**流水净额**记账（`position_id IS NULL`，不建持仓行），
@@ -1036,13 +1062,15 @@ export type CashLikeItem = {
   symbol: string | null;
   asset_type: string;
   asset_type_label: string;
-  /** 本金净额（元） */
+  /** 在途本金净额（元）：买入 − 已回款，不含收益；不是投入成本 */
   net_amount: number;
   /** 累计收益（元） */
   income_amount: number;
-  /** 本金 + 收益（元） */
+  /** 在途本金 + 收益（元） */
   total_amount: number;
   txn_count: number;
+  /** 逐笔买入合约（仅逆回购），回款弹窗据此按笔结清 */
+  lots?: CashLikeLot[];
 };
 
 export type CashLikeBreakdown = {
@@ -1095,6 +1123,14 @@ export type ClearedCycle = {
   pnl_pct: number | null;
   /** 份额加权平均持有天数；null = 无有效配对 */
   avg_holding_days: number | null;
+  /**
+   * 周期涉及的账户名（去重、按账户 id 升序）。**空数组 = 流水没有 ledger_id**
+   * （存量迁移 / 未归档持仓），不是「查不到」——表格显示 `--`。
+   *
+   * 周期不按账户拆分：同一只产品在多个账户买入仍是一轮，这里给出全部账户，
+   * 表格只展示首个 + 其余数量（悬浮看全）。
+   */
+  ledger_names: string[];
   /** 周期内现金分红合计（元）；无分红为 null，不进盈亏样本 */
   dividend_total: number | null;
   /** false = 部分配对，不进汇总胜率/盈亏比样本 */
@@ -1165,6 +1201,8 @@ export type ClearedCyclesData = {
  */
 export function getClearedCycles(params?: {
   ledger_id?: number;
+  /** 组合档（D135）；与 `ledger_id` 互斥。流水归属按**持仓**判定 */
+  portfolio_id?: number;
   symbol?: string;
   include_cash_equivalents?: boolean;
   /** YYYY-MM-DD；缺省不限制下界 */

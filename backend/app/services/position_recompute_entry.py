@@ -99,17 +99,33 @@ def _share_check_hint(expected: float, quantity_now: float, diff: float) -> str:
 
 
 def reattach_payload(
-    db: Session, log, target: Position, updated: int, quantity_before: float, quantity_after: float
+    db: Session,
+    log,
+    target: Position,
+    updated: int,
+    quantity_before: float,
+    quantity_after: float,
+    *,
+    recompute: bool = False,
+    recompute_log_id: int | None = None,
+    skipped: str | None = None,
 ) -> dict:
     """回补接口的返回体（含 ``share_check``）。
 
     独立成函数有两个理由：返回体是**契约**，集中一处好核对；``reattach_transactions``
     的函数体已被体量守卫冻结（max_func），返回体留在里面会把指标顶破。
+
+    ``quantity_before`` / ``quantity_after`` 一律是**真实**值：``recompute=False`` 时
+    两者相等（份额一字不动）；``recompute=True`` 时 after 是重算后的份额（#3384）。
+    ``skipped`` 只在「用户要求重算但该持仓不满足条件」时出现（cleared / 无份额），
+    前端据此解释「为什么点了重算份额还是没变」，不要静默。
     """
     return {
         'log_id': log.id,
         'updated': updated,
-        'recompute': False,
+        'recompute': recompute,
+        'recompute_log_id': recompute_log_id,
+        'recompute_skipped': skipped,
         'quantity_before': quantity_before,
         'quantity_after': quantity_after,
         'share_check': share_check(db, target, quantity_after),
@@ -202,3 +218,22 @@ def recompute_with_audit(
         'ownership_status_before': before['ownership_status'],
         'ownership_status_after': after['ownership_status'],
     }
+
+
+def recompute_if_safe(db: Session, position_id: int) -> bool:
+    """无人值守路径（夜间回填）的重算入口：先过清仓闸门再重算，被拒返回 False。
+
+    手动路径（回补 / 差异卡）的确认框天然挡住「把有份额的持仓算到 0」；夜间没有人
+    点确认，必须在这里显式挡住，否则孤儿卖出挂回会把一条可能正确的持仓静默清零。
+    闸门语义与 :func:`assert_recompute_keeps_position` 完全同源，不另立判据。
+    """
+    from app.services.position_recompute import recompute_from_transactions  # noqa: PLC0415
+
+    pos = db.query(Position).filter_by(id=position_id).first()
+    if pos is None:
+        return False
+    # 闸门直接抛 ValueError，由调用方的既有 except 记入 errors——夜间无人值守，
+    # 「拒绝重算」必须像其它重算失败一样可观测，而不是静默跳过。
+    assert_recompute_keeps_position(db, pos)
+    recompute_from_transactions(db, position_id)
+    return True

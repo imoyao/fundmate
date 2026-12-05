@@ -2,11 +2,12 @@
   <el-dialog
     v-model="visible"
     title="编辑资产"
-    width="460px"
+    :width="'var(--dialog-width-form)'"
     destroy-on-close
     :before-close="onBeforeClose"
   >
-    <el-form :model="form" label-width="96px">
+    <!-- 数字框 150 / 日期框 220 与同列输入框不同宽：单列表单在根上收口（docs §4.1） -->
+    <el-form :model="form" label-width="96px" class="form-controls-full">
       <!--
         名称：后端 AssetUpdate（schemas.py:55）与前端 AssetUpdateInput
         本就允许改，此前弹窗只暴露「金额 / 备注」，属入口与能力对不上。
@@ -72,12 +73,7 @@
         详见 docs/design/asset-value-history-design.md §8 实现期修订。
       -->
       <el-form-item label="本次变动量">
-        <el-input-number
-          v-model="form.delta"
-          :precision="2"
-          :step="1000"
-          class="w-full"
-        />
+        <el-input-number v-model="form.delta" :precision="2" :step="1000" />
         <p class="change-hint">
           当前{{ valueNoun }} {{ currentLabel }} → 变动后
           {{ afterLabel }}；<br />
@@ -88,7 +84,6 @@
         <el-date-picker
           v-model="form.effectiveDate"
           type="date"
-          class="w-full"
           value-format="YYYY-MM-DD"
           :clearable="false"
           placeholder="选择业务发生日"

@@ -54,7 +54,6 @@
           :in-symbol="form.inSymbol"
           :in-mode="form.inMode"
           :in-value="inValue"
-          @pick="pickInFund"
           @search="remoteSearchFunds"
           @update:in-symbol="v => (form.inSymbol = v)"
           @in-fund-change="onInFundChange"
@@ -178,7 +177,6 @@ const {
   remoteSearchFunds,
   inFundCandidates,
   pickedInOption,
-  pickInFund,
   onInFundChange
 } = useConversionInFund({ form, accountPositions, selectedPosition });
 

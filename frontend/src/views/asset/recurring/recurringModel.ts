@@ -41,6 +41,49 @@ export const WEEKDAY_LABELS = [
   "周日"
 ];
 
+/**
+ * 级联选择器的一项：第一级是频率，第二级是扣款日（`biweekly` 没有第二级）。
+ * 扣款日取 `"0"` 表示「按开始日期推算」，与后端 `day_of_period = null` 对应。
+ * 索引签名是 el-cascader 的 `CascaderOption` 的硬要求（`Record<string, unknown>`），
+ * 没有它这个结构体传不进 `:options`。
+ */
+export interface ScheduleNode extends Record<string, unknown> {
+  value: string;
+  label: string;
+  children?: ScheduleNode[];
+}
+
+/** 第二级里「按开始日期」的哨兵值：级联路径必须是字符串，不能直接放 null */
+export const SCHEDULE_DAY_AUTO = "0";
+
+/** 每月 1~28 日（29~31 在 2 月会跳月，后端同样只收 1~28）；每周一~周日（1=周一） */
+export const SCHEDULE_OPTIONS: ScheduleNode[] = [
+  {
+    value: "monthly",
+    label: "每月",
+    children: [
+      { value: SCHEDULE_DAY_AUTO, label: "按开始日期" },
+      ...Array.from({ length: 28 }, (_, index) => ({
+        value: String(index + 1),
+        label: `${index + 1} 日`
+      }))
+    ]
+  },
+  {
+    value: "weekly",
+    label: "每周",
+    children: [
+      { value: SCHEDULE_DAY_AUTO, label: "按开始日期" },
+      ...WEEKDAY_LABELS.map((label, index) => ({
+        value: String(index + 1),
+        label
+      }))
+    ]
+  },
+  // 每两周只有一种形态，没有第二级（14 天相位以 start_date 为锚）
+  { value: "biweekly", label: "每两周" }
+];
+
 export interface PlanForm {
   ledger_id: number | null;
   symbol: string;
@@ -106,6 +149,32 @@ export function planToForm(plan: RecurringPlan): PlanForm {
   };
 }
 
+/** (频率, 扣款日) → 级联选择器的路径。biweekly 不接受扣款日，路径只有一级 */
+export function schedulePathOf(
+  frequency: RecurringFrequency,
+  dayOfPeriod: number | null
+): string[] {
+  if (frequency === "biweekly") return ["biweekly"];
+  return [frequency, String(dayOfPeriod ?? SCHEDULE_DAY_AUTO)];
+}
+
+/** 级联路径 → (频率, 扣款日)；无法识别时回落「每月 · 按开始日期」 */
+export function parseSchedulePath(
+  path: readonly string[] | null | undefined
+): Pick<PlanForm, "frequency" | "day_of_period"> {
+  const [rawFrequency = "", rawDay = ""] = path ?? [];
+  const matched = FREQUENCY_OPTIONS.find(opt => opt.value === rawFrequency);
+  if (!matched) return { frequency: "monthly", day_of_period: null };
+  if (matched.value === "biweekly") {
+    return { frequency: "biweekly", day_of_period: null };
+  }
+  const day = Number(rawDay);
+  if (!Number.isInteger(day) || day < 1) {
+    return { frequency: matched.value, day_of_period: null };
+  }
+  return { frequency: matched.value, day_of_period: day };
+}
+
 /** 频率 + day_of_period → 「每月 15 日 / 每周三 / 每两周」 */
 export function scheduleLabel(
   frequency: RecurringFrequency,
@@ -115,7 +184,8 @@ export function scheduleLabel(
     return dayOfPeriod ? `每月 ${dayOfPeriod} 日` : "每月";
   }
   if (frequency === "weekly") {
-    return dayOfPeriod ? `每周${WEEKDAY_LABELS[dayOfPeriod - 1]}` : "每周";
+    // WEEKDAY_LABELS 自带「周」前缀，这里只能补「每」，否则会出现「每周周一」
+    return dayOfPeriod ? `每${WEEKDAY_LABELS[dayOfPeriod - 1]}` : "每周";
   }
   return "每两周";
 }

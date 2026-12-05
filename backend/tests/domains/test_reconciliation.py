@@ -1495,3 +1495,99 @@ def test_discrepancies_api_returns_asset_type(client, db):
     client.post('/api/reconciliation/run/')
     discs = client.get('/api/reconciliation/discrepancies/').get_json()['data']
     assert discs and discs[0]['asset_type'] == 'fund'
+
+
+# ── 2026-12-02：分桶按归一身份（同一标的的写法变体不再拆桶；源 020106 实踩）──
+class TestIdentityBucketing:
+    """流水分桶按归一身份键（reconciliation_buckets）：写法变体并桶、空 symbol 挂回行不再被丢弃。
+
+    修复前域 B 按字面量 `(ledger_id, symbol)` 分桶：同一只场外基金的买入写裸码
+    `020106`、卖出写 `OTC:020106`（或历史误加前缀 `SZ004369`）会被拆进两个桶，
+    每个桶的理论份额都只算到半批流水 ⇒ 恒报「数量差异」，且每录一笔新流水差额
+    各自跳动——「每次新录入流水，对账总是不准」的直接根源。
+    """
+
+    def _active_position(self, db, ledger_id, symbol, asset_type, quantity):
+        return Position(
+            symbol=symbol,
+            name=f'测试{symbol}',
+            asset_type=asset_type,
+            market='CN_A',
+            ledger_id=ledger_id,
+            family_id=1,
+            quantity=Money.shares_to_min_unit(quantity),
+            avg_price=Money.yuan_to_price_units(1),
+            current_price=Money.yuan_to_price_units(1),
+            source='manual',
+            ownership_status='active',
+        )
+
+    def _ledger(self, db):
+        from app.domains.ledgers.models import Ledger
+
+        ledger = Ledger(name='账户A', ledger_type='fund', family_id=1)
+        db.add(ledger)
+        db.flush()
+        return ledger
+
+    def test_variant_notations_land_in_one_bucket(self, db):
+        """持仓 `SZ004369`、买入 `004369`、卖出 `SZ004369` → 并同一桶，不报任何差异。"""
+        ledger = self._ledger(db)
+        _buy_txn(db, ledger.id, '004369', 100, date(2026, 5, 1))
+        _sell_txn(db, ledger.id, 'SZ004369', 100, date(2026, 5, 20))
+        db.add(self._active_position(db, ledger.id, 'SZ004369', 'fund', 0))
+        db.commit()
+
+        run, _ = run_domain_b_reconciliation(db, 1)
+
+        assert db.query(ReconciliationDiscrepancy).count() == 0, '同一标的两种写法不是差异'
+        assert json.loads(run.summary_json)['orphan'] == 0
+
+    def test_otc_prefixed_flow_matches_fund_position(self, db):
+        """流水写成 `OTC:020106`、持仓裸码 `020106`（fund）→ 不报孤儿也不报数量差。"""
+        ledger = self._ledger(db)
+        _buy_txn(db, ledger.id, 'OTC:020106', 100, date(2026, 5, 1))
+        db.add(self._active_position(db, ledger.id, '020106', 'fund', 100))
+        db.commit()
+
+        run_domain_b_reconciliation(db, 1)
+
+        assert db.query(ReconciliationDiscrepancy).count() == 0, '身份键相同的流水与持仓必须进同一桶'
+
+    def test_empty_symbol_flow_attached_by_position_id(self, db):
+        """卖出 symbol=''（写入侧漏带）但 position_id 挂回 → 计入持仓桶，卖光不假报差异。
+
+        修复前空 symbol 流水在 `group_by_business_key` 里被整桶丢弃：买入 100 进桶、
+        卖出蒸发 ⇒ 账上 0 对「理论 100」恒报 -100 的假差异。"""
+        ledger = self._ledger(db)
+        pos = self._active_position(db, ledger.id, 'S1', 'stock', 0)
+        db.add(pos)
+        db.flush()
+        _buy_txn(db, ledger.id, 'S1', 100, date(2026, 5, 1))
+        _sell_txn(db, ledger.id, '', 100, date(2026, 5, 20), position_id=pos.id)
+        db.commit()
+
+        run_domain_b_reconciliation(db, 1)
+
+        assert db.query(ReconciliationDiscrepancy).count() == 0, '挂回持仓的空 symbol 流水必须参与轧平'
+
+    def test_unattached_flow_orphan_card_uses_normalized_literal(self, db):
+        """无主流水 `OTC:004369` 买入 → 孤儿卡 symbol 落规范字面量 `004369`（下游展示/补录直接可用）。"""
+        ledger = self._ledger(db)
+        _buy_txn(db, ledger.id, 'OTC:004369', 100, date(2026, 5, 1))
+        db.commit()
+
+        run_domain_b_reconciliation(db, 1)
+
+        disc = db.query(ReconciliationDiscrepancy).one()
+        assert disc.discrepancy_type == 'orphan'
+        assert disc.symbol == '004369', f'孤儿卡应落 venue 规范字面量，实际 {disc.symbol!r}'
+
+    def test_none_ledger_flow_still_skipped(self, db):
+        """ledger_id 为空的流水仍跳过：None 键会把不同账本的无关流水并成一个桶（旧口径一致）。"""
+        _buy_txn(db, None, 'S9', 100, date(2026, 5, 1))
+        db.commit()
+
+        run_domain_b_reconciliation(db, 1)
+
+        assert db.query(ReconciliationDiscrepancy).count() == 0

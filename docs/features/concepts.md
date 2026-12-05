@@ -16,7 +16,6 @@ title: 概念体系总览（SSOT）
 | **Ledger**（交易账户） | `ledgers` 表 | 钱放在哪个券商/银行？ | 用户手动 | 一个 Ledger 最多关联一个 Portfolio（多对一），不拆分持仓 |
 | **Portfolio**（投资组合） | `portfolios` 表 | 这笔钱按什么策略/目标投资？ | 用户手动 | 合并关联 Ledger 现金流算 XIRR；`purpose` 字段承载"投资目标" |
 | **Allocation**（五笔钱） | `positions.allocation` | 钱属于哪种风险/期限类型？ | 系统预定义（活钱/稳健/长期/博弈/保障） | 固定枚举，不可自定义 |
-| **Strategy**（策略标签） | `strategy_tags` + `position_strategy_tags` | 持仓是什么风格（成长/价值/大盘）？ | 用户手动 | 纯展示层，不参与 XIRR |
 | **Watchlist Group**（自选分组） | `watchlist_groups` 表 | 我关注哪些资产？ | 用户手动 | 仅影响自选列表，不涉及实际持仓 |
 | **Tag**（标签） | `tags` 表 | 资产有什么特征（高股息/消费龙头）？ | 用户手动 | 辅助筛选 |
 

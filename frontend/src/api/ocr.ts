@@ -49,6 +49,10 @@ export interface OcrTxnRow {
   amount: number;
   fee: number;
   trade_date: string;
+  /** 目标账本（后端 enrich 按请求里的 ledger_id 回填；confirm 靠它落库） */
+  ledger_id?: number | null;
+  /** 账户名（后端同一阶段按 ledger_id 反查；前端第 0 步选中的账户） */
+  account_name?: string;
   import_hash: string;
   source: string;
   is_duplicate: boolean;
@@ -56,6 +60,8 @@ export interface OcrTxnRow {
   warnings: string[];
   /** 资产配置（liquid/longterm，预览表格回填） */
   allocation?: string | null;
+  /** 用户在预览表补选代码后置 true：confirm 时后端必须按新 symbol 重算 import_hash */
+  hash_stale?: boolean;
 }
 
 /** 持仓导入场景预览行（holding_import）：确认时走 /api/importers/holdings/confirm/，不建流水 */

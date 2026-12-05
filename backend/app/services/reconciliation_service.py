@@ -6,7 +6,8 @@
     差异     = 实际持仓（positions.quantity）− 理论持仓
 
 口径落地（P1，数量差异 + 孤儿检测）：
-- 检测范围（§6.1 边界）：该 `(ledger_id, symbol)` 在 transactions 存在至少 1 条记录才纳入；
+- 检测范围（§6.1 边界）：该标的（**归一身份**，同一标的的写法变体并入同一桶，
+  见 `reconciliation_buckets` 模块 docstring）在 transactions 存在至少 1 条记录才纳入；
   纯快照/E账户（无流水）skip，不检测、不告警（避免误报）。
 - 期初快照份额：`positions.snapshot_quantity`（锚点）已在 2026-10 落地，有锚点时按
   「快照 + 快照日之后流水」推演；**无锚点**（迁移产物只回填了日期、份额已丢失）退回
@@ -25,14 +26,13 @@ from datetime import date, datetime
 
 from sqlalchemy.orm import Session
 
-from app.domains.positions.models import Position
 from app.domains.reconciliation.models import ReconciliationDiscrepancy, ReconciliationRun
-from app.domains.transactions.models import Transaction
 from app.services.position_share_audit import report_to_summary
 from app.services.position_write_support import _find_existing_position
+from app.services.reconciliation_buckets import build_detection_buckets
 from app.services.reconciliation_integrity import refresh_domain_c_orphans
 from app.services.reconciliation_theory import find_holding as _find_holding
-from app.services.reconciliation_theory import group_by_business_key, is_missing_baseline
+from app.services.reconciliation_theory import is_missing_baseline
 from app.services.reconciliation_theory import theoretical_qty as _theoretical_qty
 
 # 数量轧差的流水类型见 reconciliation_theory；分红/税费 quantity=0 不影响份额。
@@ -68,32 +68,9 @@ def run_reconciliation(
     db.add(run)
     db.flush()
 
-    # 1) 该 family 有流水的 (ledger_id, symbol) 集合（检测范围，§6.1 边界）
-    rows = (
-        db.query(
-            Transaction.ledger_id,
-            Transaction.symbol,
-            Transaction.txn_type,
-            Transaction.quantity,
-            Transaction.confirm_date,
-        )
-        .filter(Transaction.family_id == family_id)
-        .yield_per(1000)
-        .all()
-    )  # yield_per 分批拉取，避免家庭流水量大时一次性 .all() 撑爆内存（AI review #5）
-    # 按业务键聚合流水（confirm_date 供锚点口径过滤「快照日之前」的流水）
-    txn_by_key = group_by_business_key(rows)
-
-    # 2) 当前持仓 map：业务键 → quantity
-    positions = (
-        db.query(Position)
-        .filter(Position.family_id == family_id, Position.ownership_status == 'active')
-        .yield_per(1000)
-        .all()
-    )  # 分批拉取，缓解内存压力（AI review #4）
-    pos_by_key: dict[tuple, Position] = {}
-    for p in positions:
-        pos_by_key[(p.ledger_id, p.symbol)] = p
+    # 1+2) 流水按归一身份分桶 + active 持仓字面量 map（口径与优先级见
+    # reconciliation_buckets 模块 docstring；confirm_date 供锚点口径过滤「快照日之前」的流水）
+    txn_by_key, pos_by_key = build_detection_buckets(db, family_id)
 
     summary = {'pending': 0, 'cleared': 0, 'ignored': 0, 'orphan': 0, 'no_anchor': 0}
     seen_keys: set[tuple] = set()

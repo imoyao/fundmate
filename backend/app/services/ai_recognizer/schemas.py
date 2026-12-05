@@ -102,3 +102,5 @@ class HoldingCandidateDict(TypedDict, total=True):
     type: NotRequired[Optional[str]]  # 反查所得（catalog.enrich 回填）
     market: NotRequired[Optional[str]]
     venue: NotRequired[Optional[str]]
+    # validate 保留、enrich 追加的告警（「已按名称反查 / 未识别到代码」），随行回前端
+    warnings: NotRequired[List[str]]

@@ -26,6 +26,7 @@ import {
   buildReconQueue,
   countBySegment,
   countJudgeItemsByTask,
+  danglingStageItem,
   filterQueue,
   queueBatchOptions,
   segmentOf,
@@ -360,17 +361,14 @@ describe("分段计数与队列同源", () => {
     return source;
   }
 
-  it("分段计数 = 队列按 segmentOf 分组的件数，入口动作不计数", () => {
+  it("分段计数 = 队列按 segmentOf 分组的件数", () => {
     const items = buildReconQueue(fullSource());
     const counts = countBySegment(items, "all");
     expect(counts).toEqual({ ready: 2, judge: 2, done: 0 });
-    // 与「去掉入口动作后逐条数一遍」同源
-    expect(Object.values(counts).reduce((a, b) => a + b, 0)).toBe(
-      items.filter(i => i.count > 0).length
-    );
+    expect(Object.values(counts).reduce((a, b) => a + b, 0)).toBe(items.length);
   });
 
-  it("judge 段内类型计数按任务归集，导入入口不算补记缺漏", () => {
+  it("judge 段内类型计数按任务归集", () => {
     const items = buildReconQueue(fullSource());
     expect(countJudgeItemsByTask(items, "verify")).toBe(1); // 差异 B
     expect(countJudgeItemsByTask(items, "supplement")).toBe(1); // 分红税
@@ -429,24 +427,34 @@ describe("D/F/G 条目标题取 display_name，代码降级为事实行", () => 
     };
   }
 
-  it("域 D：display_name 存在时标题是名称，事实行含「代码 X」", () => {
+  it("域 D：正文只说疑似重复，下一步只在底部 stateReason 出现一次", () => {
+    const row = buildReconQueue({
+      ...emptySource(),
+      ghostGroups: [ghostGroup()]
+    }).find(i => i.payload.kind === "ghost");
+    expect(row?.summary).toContain("疑似在 2 个账本里各记了一次");
+    expect(row?.summary).not.toContain("对着流水核一下");
+    expect(row?.stateReason).toBe("对着流水核一下，看留哪一份");
+  });
+
+  it("域 D：代码跟在名称后作为标题后缀，事实行不再出现「代码 X」tag", () => {
     const items = buildReconQueue({
       ...emptySource(),
       ghostGroups: [ghostGroup({ display_name: "中证 500ETF 联接" })]
     });
     const row = items.find(i => i.payload.kind === "ghost")!;
-    expect(row.title).toBe("中证 500ETF 联接");
-    expect(row.facts.join(" ")).toContain("代码 SH515250");
+    expect(row.title).toBe("中证 500ETF 联接 · SH515250");
+    expect(row.facts.join(" ")).not.toContain("代码");
   });
 
-  it("域 D：display_name 为 null 时标题回落代码", () => {
+  it("域 D：display_name 为 null 时标题回落代码，事实行不重复代码", () => {
     const items = buildReconQueue({
       ...emptySource(),
       ghostGroups: [ghostGroup({ display_name: null })]
     });
     const row = items.find(i => i.payload.kind === "ghost")!;
     expect(row.title).toBe("SH515250");
-    expect(row.facts.join(" ")).toContain("代码 SH515250");
+    expect(row.facts.join(" ")).not.toContain("代码");
   });
 
   it("域 D 已忽略条目同样走名称口径，不再裸插值 symbol", () => {
@@ -468,8 +476,8 @@ describe("D/F/G 条目标题取 display_name，代码降级为事实行", () => 
       ]
     });
     const row = items.find(i => i.payload.kind === "ghostIgnored")!;
-    expect(row.title).toBe("中证 500ETF 联接");
-    expect(row.facts.join(" ")).toContain("代码 SH515250");
+    expect(row.title).toBe("中证 500ETF 联接 · SH515250");
+    expect(row.facts.join(" ")).not.toContain("代码");
   });
 
   it("域 D 已忽略条目 symbol 快照为 null 时标题给可执行提示而非空白", () => {
@@ -556,15 +564,29 @@ describe("队列里不再出现「只有代码」「裸 cash」「孤儿」", ()
       .join(" ");
   }
 
-  it("后端给了 display_name 时标题用名称，代码仍留在事实行", () => {
+  it("后端给了 display_name 时标题是「名称 · 代码」，事实行不重复代码", () => {
     const items = buildReconQueue({
       ...emptySource(),
       discrepancies: [disc({ display_name: "××科创板基金" })]
     });
     const row = items.find(i => i.id === "disc-1");
-    expect(row?.title).toBe("××科创板基金");
-    expect(row?.facts.join(" ")).toContain("SH688223");
+    expect(row?.title).toBe("××科创板基金 · SH688223");
+    expect(row?.facts.join(" ")).not.toContain("代码");
     expect(row?.summary).toContain("份额对不上");
+  });
+
+  it("差异卡正文只说问题，「怎么核」只在底部 stateReason 出现一次", () => {
+    const build = (type: string) =>
+      buildReconQueue({
+        ...emptySource(),
+        discrepancies: [disc({ discrepancy_type: type })]
+      }).find(i => i.id === "disc-1");
+
+    expect(build("quantity")?.summary).toBe("份额对不上。");
+    const noAnchor = build("no_anchor");
+    expect(noAnchor?.summary).toBe("没有可对照的流水，核对不了。");
+    expect(noAnchor?.summary).not.toContain("券商对账单");
+    expect(noAnchor?.stateReason).toContain("交割单");
   });
 
   it("没有名称时退到代码，不臆造产品名", () => {
@@ -594,7 +616,7 @@ describe("队列里不再出现「只有代码」「裸 cash」「孤儿」", ()
       discrepancies: [disc({ domain: "C", discrepancy_type: "orphan" })]
     });
     expect(visibleText(items)).not.toContain("孤儿");
-    expect(visibleText(items)).toContain("有持仓");
+    expect(visibleText(items)).toContain("账上有这笔持仓");
   });
 
   it("cash 分红显示成「现金」，可见文本零裸 cash", () => {
@@ -933,7 +955,7 @@ describe("畸形 200 响应不能把整页冻在加载态", () => {
 
     expect(() => buildReconQueue(malformed)).not.toThrow();
     const items = buildReconQueue(malformed);
-    expect(items.map(i => i.id)).toEqual(["import-entry"]);
+    expect(items).toEqual([]);
   });
 });
 
@@ -958,6 +980,16 @@ describe("默认只看能一键处理：已核对记录不与待办混排", () =
       is_ignored: status === "ignored"
     };
   }
+
+  it("域 A：正文只说份额不一致，下一步只在底部 stateReason 出现一次", () => {
+    const row = buildReconQueue({
+      ...emptySource(),
+      eItems: [eaccountRow(902, "pending")]
+    }).find(i => i.id === "eacc-902");
+    expect(row?.summary).toBe("E账户官方快照与账本里的份额不一致。");
+    expect(row?.summary).not.toContain("对着快照核一下");
+    expect(row?.stateReason).toBe("对着快照核一下，看以哪个为准");
+  });
 
   /** 一条已核对（done）+ 一条未核对（judge）+ 一条待判断的持仓差异 */
   function mixedSource(): ReconQueueSource {
@@ -991,11 +1023,9 @@ describe("默认只看能一键处理：已核对记录不与待办混排", () =
     const done = items.find(i => i.id === "eacc-901")!;
     const pending = items.find(i => i.id === "eacc-902")!;
     const disc = items.find(i => i.id === "disc-7")!;
-    const entry = items.find(i => i.id === "import-entry")!;
     expect(segmentOf(done)).toBe("done");
     expect(segmentOf(pending)).toBe("judge");
     expect(segmentOf(disc)).toBe("judge");
-    expect(segmentOf(entry)).toBe("judge");
   });
 
   it("「已处理」段能回看已核对项（撤销入口没被藏掉）", () => {
@@ -1007,7 +1037,7 @@ describe("默认只看能一键处理：已核对记录不与待办混排", () =
     ).toEqual(["eacc-901"]);
   });
 
-  it("「要你判断」段收纳 judge 与 incomplete，入口动作不计数", () => {
+  it("「要你判断」段收纳 judge 与 incomplete，件数与列表同源", () => {
     const items = buildReconQueue(mixedSource());
     const visible = filterQueue(items, {
       ...DEFAULT_QUEUE_FILTER,
@@ -1016,7 +1046,42 @@ describe("默认只看能一键处理：已核对记录不与待办混排", () =
     expect(visible.map(i => i.id)).toEqual(
       expect.arrayContaining(["eacc-902", "disc-7"])
     );
-    // 导入入口 count=0，不计入分段件数
-    expect(countBySegment(items, "all").judge).toBe(2);
+    expect(countBySegment(items, "all").judge).toBe(visible.length);
+  });
+});
+
+describe("无归属阶段：队列文案跟随单组出口", () => {
+  it("118001 等回填组：不写补字段/重建/删除，给核对挂回入口", () => {
+    const group = danglingGroup({
+      key: "20|118001",
+      symbol: "118001",
+      txn_count: 5,
+      net_units: 0.27,
+      flags: ["auto_attach_after_enrich"],
+      unowned: true,
+      fixable: false,
+      live_position: null,
+      dangling_position_ids: [],
+      transactions: [
+        {
+          id: 1,
+          txn_type: "sell",
+          trade_date: "2026-04-16T00:00:00",
+          confirm_date: null,
+          symbol: "118001",
+          quantity: 2436,
+          amount: 3788.4,
+          position_id: null
+        }
+      ]
+    });
+    const item = danglingStageItem("unowned", [group]);
+    expect(item.id).toBe("dangling-unowned");
+    expect(item.summary).toContain("核对后挂回");
+    for (const forbidden of ["补上标的", "重建", "删除", "逐组处理"]) {
+      expect(item.summary).not.toContain(forbidden);
+    }
+    expect(item.stateReason).toContain("唯一持仓");
+    expect(item.actionLabel).toBe("核对并挂回");
   });
 });

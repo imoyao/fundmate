@@ -119,6 +119,11 @@ export interface PositionListParams {
   /** 按关联账户ID精确过滤；传字符串 'null' 表示仅查未归档持仓（对齐后端 views.py） */
   ledger_id?: string | number;
   /**
+   * 按**组合**过滤（D135，与 `ledger_id` 互斥，同传后端 400）。
+   * 归属按持仓判定：显式 `positions.portfolio_id` 覆盖账户继承——不能按成员账本过滤。
+   */
+  portfolio_id?: number;
+  /**
    * 按家庭成员过滤（#1173）：持仓经账户间接归属
    * （`Position.ledger_id → Ledger.owner_member_id`），后端下推到 SQL。
    * 未绑定账户的持仓不命中。
@@ -149,6 +154,10 @@ export interface PositionTransaction {
   id: number;
   trade_date: string | null;
   txn_type: string;
+  /** 展示类型（设计 §3.4）：转换腿 = convert，其余等于 txn_type */
+  display_type?: string | null;
+  /** 转换腿的组信息；非转换腿为 null */
+  conversion?: import("@/api/transactions").ConversionMeta | null;
   quantity: number;
   price: number;
   amount: number;
@@ -169,6 +178,11 @@ export interface PositionCreate {
   type: string;
   /** 交易场所 EXCHANGE/OTC（#1662）：缺省时后端按 type 推断（见 constants/market.ts） */
   venue?: string;
+  /**
+   * 成交价口径 market/nav/cost（转托管设计 §3）：区间与整手校验只对 market 生效。
+   * 场外申购（裸码 + fund）由 buyFormPayload 派生显式传 nav。
+   */
+  price_basis?: string;
   account_name?: string;
   ledger_id?: number | null;
   quantity: number;

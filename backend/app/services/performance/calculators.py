@@ -3,12 +3,10 @@
 # Date : 2026/6/12 19:27
 # File : calculators.py
 # app/services/performance/calculators.py
-"""
-业务层：单持仓与组合年化收益率计算器。
-"""
+"""业务层：单持仓与组合年化收益率计算器。"""
 
 import datetime as dt
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from loguru import logger
 from sqlalchemy import func, or_
@@ -18,6 +16,7 @@ from sqlalchemy.orm import Session
 # 原 services/performance/constants.py 只是 12 行 re-export 转发层，已删除。
 from app.core.asset_types import EXCLUDED_ASSET_TYPES
 from app.core.money import Money
+from app.domains.ledgers.visibility import restrict_visible
 from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import Security
@@ -29,6 +28,8 @@ from app.services.performance.xirr_engine import (
     generate_cashflows,
     generate_portfolio_cashflows,
 )
+from app.services.performance.xirr_outcome import xirr_fields
+from app.services.position_scope import exclude_shadow
 from app.services.symbol_scope import build_transaction_symbol_conditions, query_positions_by_symbol
 
 
@@ -262,14 +263,13 @@ def _calculate_xirr_for_cashflows(
             'cashflow_count': len(cashflows),
         }
 
-    xirr_val = calculate_xirr(cashflows)
-
     logger.info(
         f'XIRR计算详情: cashflows前5笔={cashflows[:5]}, total_invested={total_invested}, current_market_value={current_market_value}'
     )
     return {
         'method': 'xirr',
-        'xirr': round(xirr_val, 4),
+        # xirr=None 必须带 xirr_reason：前端 null 显「—」、0.0 显「0.00%」，混用即失真。
+        **xirr_fields(cashflows, calculate_xirr(cashflows)),
         'total_invested': round(total_invested, 2),
         'total_withdrawn': round(historical_withdrawn, 2),
         'net_invested': round(net_invested, 2),
@@ -412,25 +412,33 @@ def calculate_portfolio_xirr(
     family_id: int = 1,
     include_cash_equivalents: bool = False,
     method: str = 'xirr',
+    visible_ids: Optional[Set[int]] = None,
 ) -> Dict[str, Any]:
     """
     计算整个投资组合的年化收益率 (XIRR)。
     通过 asset_type 字段直接过滤，孤儿交易默认纳入计算（asset_type 为 NULL 不会被 NOT IN 排除）。
     include_cash_equivalents=True 时，货币基金/逆回购/现金也并入分母，得到账户总收益。
+
+    `visible_ids`（#3246）：传则只算这些账户构成的子组合。XIRR 是可定义在任意集合上的
+    统计——把可见账户当成一个组合，流水与市值同口径收窄，分子分母不会错配。不传
+    （None）保持家庭全量，与改造前逐字节一致；空集按 `restrict_visible` 只留无主流水。
     """
-    # 直接通过 asset_type 过滤交易，无需 JOIN Position 表
     txn_filter = [Transaction.family_id == family_id]
     if not include_cash_equivalents:
         txn_filter.append(Transaction.asset_type.is_(None) | Transaction.asset_type.not_in(EXCLUDED_ASSET_TYPES))
-    filtered_transactions = db.query(Transaction).filter(*txn_filter).all()
+    filtered_transactions = restrict_visible(
+        db.query(Transaction).filter(*txn_filter), Transaction.ledger_id, visible_ids
+    ).all()
 
-    # 获取所有非排除类型的持仓（家庭维度）
+    # 持仓（家庭维度；传 visible_ids 时收到可见账户）。`exclude_shadow`：E账户镜像行
+    # （ledger_id NULL、零流水）不是持仓，留在市值侧＝把对账快照当期末资产，真库实测
+    # 93 行 / 21.49 万被算成纯收益（累计收益 42.5 → 21.0 万）；收益日历早已按 active 排除。
     pos_filter = [Position.quantity > 0, Position.family_id == family_id]
     if not include_cash_equivalents:
         pos_filter.extend(_exclude_cash_equivalent_positions())
-    positions = db.query(Position).filter(*pos_filter).all()
+    q = restrict_visible(db.query(Position).filter(*pos_filter), Position.ledger_id, visible_ids)
+    positions = exclude_shadow(q).all()
 
-    # 批量计算持仓市值
     value_map = _batch_get_position_values(db, positions)
     total_value = sum(value_map.values())
 
@@ -526,28 +534,28 @@ def calculate_xirr_by_scope(
     position_id: int | None = None,
     portfolio_id: int | None = None,
     symbol: str | None = None,
+    ledger_id: int | None = None,
     include_cash_equivalents: bool = False,
     method: str = 'xirr',
 ) -> Dict[str, Any]:
-    """按 scope 分派年化收益率计算（#1929 / #1972：视图只做 HTTP 编排，分派逻辑在 service）。
+    """按 scope 分派年化收益率计算（#1929 / #1972：视图只做 HTTP 编排，分派在 service）。
 
-    为什么分派与参数校验也要放 service：视图里 `abort(400)` 抛的 `BadRequest` 是
-    `Exception` 子类，落进视图兜底的 `except Exception` 会被转成 **500**（存量 bug：
-    `scope=position` 缺 `position_id` 一直返回 500 而不是代码里写明的 400）。本函数把
-    「参数缺失」显式抛 `XirrScopeParameterError`，由视图映射 400，语义才对得上。
+    分派与参数校验放 service 的理由：视图里 `abort(400)` 抛的 `BadRequest` 是 `Exception`
+    子类，会落进视图兜底的 `except Exception` 变成 **500**（存量 bug：`scope=position` 缺
+    `position_id` 一直回 500 而非代码写明 400）。本函数显式抛 `XirrScopeParameterError`。
 
-    scope 取值：
-    - ``position``：单持仓行的年化（须传 ``position_id``）；
-    - ``portfolio``：指定组合（须传 ``portfolio_id``）；不传组合 id 时退化为**家庭整体**；
-    - ``symbol``：产品级持有年化，跨账户按 symbol 汇总现金流（须传 ``symbol``，#1972）。
+    scope：``position``（须 ``position_id``）/ ``portfolio``（须 ``portfolio_id``，不传则
+    退化为**家庭整体**）/ ``symbol``（须 ``symbol``，#1972）/ ``ledger``（须 ``ledger_id``，
+    实现见 `xirr_ledger.py`）。
 
-    method 取值（#871）：
-    - ``xirr``（默认）：年化资金加权；
-    - ``dietz``：Modified Dietz 区间收益（不年化）；
-    - ``twr``：时间加权——不在此函数内（走 `pnl_calendar` 日因子连乘引擎），
-      由包门面 `calculate_return_by_scope` 转派 `twr.calculate_twr_by_scope`；
-      scope=symbol / position 明确 400 不支持（无每日净资产序列）。
+    method（#871）：``xirr`` 年化资金加权（默认）/ ``dietz`` Modified Dietz 区间收益
+    （不年化）/ ``twr`` 时间加权——不在本函数，由包门面转派 `twr.calculate_twr_by_scope`，
+    ``symbol`` / ``position`` 明确 400（无每日净资产序列）。
     """
+    if scope == 'ledger':
+        from app.services.performance.xirr_ledger import ledger_scope_xirr
+
+        return ledger_scope_xirr(db, ledger_id, family_id, include_cash_equivalents, method)
     if scope == 'position':
         if not position_id:
             raise XirrScopeParameterError('缺少 position_id 参数')

@@ -6,27 +6,49 @@
  * 渲染（消息长什么样、空态长什么样、输入区长什么样）在各自的组件里，
  * 页面外壳（index.vue）只负责把它们接起来。
  *
- * 三条不变量，改动时别破：
+ * 四条不变量，改动时别破：
  * 1. **服务端权威会话（S2）**：`sessionId` 只 ← 后端下发的 `turn.session_id`，
  *    前端不自己生成、不落 localStorage；404（会话被清理/换端）时置 null，
  *    下一条消息由后端开新会话。
  * 2. **停止是两层**（#1714）：abort 管本地体验（请求断开、UI 即刻回空闲），
  *    `agentCancel` 管服务端（检查点收尾、不再烧后续模型调用）——缺一不可。
+ *    取消按**本轮 turn_id** 寻址（2026-12-01）：首轮还没有 session_id，只有
+ *    session 键时那个请求发不出去，服务端会照跑两次模型调用。
  * 3. **停止不留痕**：abort 后该轮不进消息列表，改用页头一句「已停止本轮分析」
  *    反馈，否则用户会以为「点了没反应」（但也不能弹错误气泡，那是验收 1）。
+ * 4. **流式与非流式同体**（D144）：优先走块级 SSE（结论块先到），
+ *    流式端点不可用时回落 `POST /api/agent/chat/`；两条路径拿到的是同一个
+ *    一轮信封，故渲染口径共用 `turnToMessage`。
  */
 
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { agentCancel, agentChat, getAgentSession } from "@/api/agent";
-import type { AgentTurn } from "@/api/agent";
+import { AgentStreamError, agentChatStream } from "@/api/agentStream";
+import type { AgentThinkingMode, AgentTurn } from "@/api/agent";
 import {
   describeError,
   isCancelled,
-  isScalarRecord,
-  sanitizeBlocks,
-  stripEmoji
+  isTimeout,
+  stripEmoji,
+  toStreamBlock,
+  turnToMessage
 } from "./agentChatFormat";
 import type { ChatMessage } from "./agentChatFormat";
+import { loadThinkingMode, saveThinkingMode } from "./agentThinking";
+
+/**
+ * 本轮请求 id（随机且唯一）。
+ *
+ * `crypto.randomUUID` 只在安全上下文可用（https / localhost）；非安全上下文（内网
+ * IP 访问）回退到时间戳 + 随机串——它只需要在同一用户的两轮之间不撞车，不是安全凭据。
+ */
+function newTurnId(): string {
+  const webCrypto = globalThis.crypto as Crypto | undefined;
+  if (typeof webCrypto?.randomUUID === "function") {
+    return webCrypto.randomUUID();
+  }
+  return `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 export function useAgentChat() {
   const messages = ref<ChatMessage[]>([]);
@@ -37,6 +59,15 @@ export function useAgentChat() {
   /** 本轮被用户停止：停止后气泡消失，需一句明确反馈 */
   const stopped = ref(false);
   const sessionId = ref<string | null>(null);
+  /**
+   * 本轮思考档位（D145）：auto / fast / deep，缺省 auto（= 引入前的行为）。
+   *
+   * 逐轮可选：用户随时改，改完下一轮就用新档；记在 localStorage 里只为省掉
+   * 「每次开页面重选一遍」，不是会话级设置（会话级要落库字段，本期不做）。
+   */
+  const thinkingMode = ref<AgentThinkingMode>(loadThinkingMode());
+  // 记住上次的选择（写盘失败静默，见 agentThinking.saveThinkingMode）
+  watch(thinkingMode, mode => saveThinkingMode(mode));
   /** 历史栏默认折叠（#1719）：未展开时不发任何列表请求 */
   const historyOpen = ref(false);
   /** 每完成一轮 / 新对话 +1，通知历史栏重拉列表 */
@@ -47,6 +78,30 @@ export function useAgentChat() {
   const bottomRef = ref<HTMLElement>();
   /** 本轮请求的控制器（abort 用，无需响应式） */
   let abortRef: AbortController | null = null;
+  /** 本轮请求 id（取消端点按轮寻址；无需响应式） */
+  let currentTurnId: string | null = null;
+
+  /**
+   * 通知服务端放弃本轮（fire-and-forget）。
+   *
+   * 一定带 turn_id：首轮与超时这两个场景都还没有可用的 session_id，只靠会话键
+   * 等于不发请求（2026-12-01 修的就是这个洞）。失败静默——本地体验已由 abort 保证。
+   */
+  function cancelCurrentTurn(): void {
+    const turnId = currentTurnId;
+    if (!turnId) return;
+    const req = { turn_id: turnId, session_id: sessionId.value ?? undefined };
+    agentCancel(req).catch(() => undefined);
+  }
+
+  /**
+   * 本轮是否已经收到**首个流式小节**（D144）。
+   *
+   * 用途：收到内容后就不再显示「分析中」气泡——两者同时出现会让用户以为
+   * 下面那段是「正在分析的中间态」，而不是答案本身。结论块先到正是流式的
+   * 收益，那个气泡恰好会盖掉它。
+   */
+  const streaming = ref(false);
 
   /**
    * 复合按钮可用性（#1714 UI 复核）：空闲按输入内容判断；思考中只有 abort 已发出、
@@ -62,7 +117,11 @@ export function useAgentChat() {
    * 快捷键说明留在输入框 placeholder 里。
    */
   const statusText = computed(() => {
-    if (pending.value) return "正在整理分析结果，约 10~60 秒";
+    if (pending.value) {
+      return streaming.value
+        ? "正在生成中，已给出的部分可以先看"
+        : "正在整理分析结果，约 10~60 秒";
+    }
     if (stopped.value) return "已停止本轮分析，可直接再问";
     return "";
   });
@@ -95,12 +154,89 @@ export function useAgentChat() {
     if (!abortRef || stopping.value) return;
     stopping.value = true;
     stopped.value = true;
-    if (sessionId.value) {
-      agentCancel(sessionId.value).catch(() => {
-        // fire-and-forget：取消置位失败不打扰用户（abort 已保证本地体验）
-      });
-    }
+    cancelCurrentTurn();
     abortRef.abort();
+  }
+
+  /**
+   * 发一轮：**优先块级 SSE**（D144），流式端点不可用时回落非流式。
+   *
+   * 降级判据只有「端点不存在」类状态码（404 / 405 / 501）：
+   * - 404 也可能是「会话不存在」（服务端在**开跑前**就 404，故不会烧 token），
+   *   回落重试一次仍 404，结论一致、无额外成本；
+   * - 429 / 5xx **不回落**——那意味着这轮可能已经跑了一半，回落会重复消耗
+   *   token、还可能留下两条回答。
+   *
+   * 两条路径拿到的是同一个一轮信封（`AgentTurn`），故渲染口径共用
+   * `turnToMessage`，不会「同一轮回答在两条路径下长得不一样」。
+   */
+  async function runTurn(text: string, signal: AbortSignal): Promise<void> {
+    const payload = {
+      message: text,
+      // S2 服务端权威会话：首轮不带 id，之后回带后端下发的 session_id，状态不落地前端
+      session_id: sessionId.value ?? undefined,
+      // 本轮 id：首轮也能被取消（session_id 此时还不存在）
+      turn_id: currentTurnId ?? undefined,
+      // 本轮思考档位（D145）：auto=服务端默认 / fast=关思考 / deep=开思考
+      thinking: thinkingMode.value
+    };
+    // 助手消息在消息列表里的下标：**首个块到达时**才建（-1 = 还没建）。
+    // 必须记下标而不是「取最后一条」——用户那条提问也在列表里，取最后一条
+    // 会把提问覆盖成回答（实测级 bug：提问消失、只剩答案）。
+    let assistantIdx = -1;
+    /** 写入助手消息（建或更新） */
+    const writeAssistant = (msg: ChatMessage): void => {
+      if (assistantIdx < 0) {
+        pushMessage(msg);
+        assistantIdx = messages.value.length - 1;
+        return;
+      }
+      messages.value[assistantIdx] = msg;
+      scrollChat();
+    };
+    try {
+      await agentChatStream(
+        payload,
+        {
+          onMeta: sid => {
+            sessionId.value = sid;
+          },
+          onBlock: block => {
+            // 增量块只含文本小节；先建一条助手消息承载它
+            if (assistantIdx < 0) {
+              writeAssistant({ role: "assistant", content: "", blocks: [] });
+            }
+            streaming.value = true;
+            const cur = messages.value[assistantIdx];
+            messages.value[assistantIdx] = {
+              ...cur,
+              blocks: [...(cur.blocks ?? []), toStreamBlock(block)]
+            };
+            scrollChat();
+          },
+          onTurn: turn => {
+            sessionId.value = turn.session_id;
+            // 权威结果：整篇过滤后的正文 + 行级表格块（前端以它为准）
+            writeAssistant(turnToMessage(turn));
+          },
+          onError: err => {
+            writeAssistant({ role: "error", content: err.message });
+          }
+        },
+        signal
+      );
+    } catch (e: unknown) {
+      const fallBack =
+        e instanceof AgentStreamError &&
+        assistantIdx < 0 &&
+        [404, 405, 501].includes(e.status);
+      if (!fallBack) throw e;
+      // 降级到非流式端点（后端尚未部署流式版本时的兼容路径）
+      const res = await agentChat(payload, signal);
+      const turn: AgentTurn = res.data;
+      sessionId.value = turn.session_id;
+      writeAssistant(turnToMessage(turn));
+    }
   }
 
   /**
@@ -116,43 +252,21 @@ export function useAgentChat() {
     pending.value = true;
     stopping.value = false;
     stopped.value = false; // 新一轮开始，清掉上一轮的「已停止」提示
+    streaming.value = false; // 新一轮开始，清掉上一轮的「已给出部分内容」态
     const controller = new AbortController();
     abortRef = controller;
+    currentTurnId = newTurnId();
     scrollChat();
     try {
-      const res = await agentChat(
-        {
-          message: text,
-          // S2 服务端权威会话：首轮不带 id，之后回带后端下发的 session_id，状态不落地前端
-          session_id: sessionId.value ?? undefined
-        },
-        controller.signal
-      );
-      const turn: AgentTurn = res.data;
-      sessionId.value = turn.session_id;
-      if (turn.type === "cancelled") {
-        // 服务端检查点收尾的取消态：该轮从未发生（不落库），无需提示气泡
-        pushMessage({ role: "assistant", content: stripEmoji(turn.content) });
-      } else if (turn.type === "error") {
-        pushMessage({ role: "error", content: stripEmoji(turn.content) });
-      } else if (turn.type === "result") {
-        pushMessage({
-          role: "assistant",
-          content: stripEmoji(turn.content),
-          data: isScalarRecord(turn.data) ? turn.data : undefined,
-          blocks:
-            Array.isArray(turn.blocks) && turn.blocks.length
-              ? sanitizeBlocks(turn.blocks)
-              : undefined
-        });
-      } else {
-        pushMessage({ role: "assistant", content: stripEmoji(turn.content) });
-      }
+      await runTurn(text, controller.signal);
     } catch (e: unknown) {
       // 用户主动停止（L1 abort）：UI 即刻回空闲，不弹错误气泡（验收 1）
       if (isCancelled(e)) {
         return; // finally 仍执行（pending 复位等）
       }
+      // 前端超时 ≠ 后端该继续：补齐取消，别让整轮在服务端空跑、还把结果落库。
+      // 文案仍按超时给（用户确实等太久了），只是顺手把上游停掉。
+      if (isTimeout(e)) cancelCurrentTurn();
       // 会话失效（404：被清理 / 换端）→ 落回新开会话，下一条消息自动重建
       if ((e as { response?: { status?: number } })?.response?.status === 404) {
         sessionId.value = null;
@@ -163,6 +277,7 @@ export function useAgentChat() {
       pending.value = false;
       stopping.value = false;
       abortRef = null;
+      currentTurnId = null;
       historyRefreshToken.value += 1; // 会话有了新轮次，历史栏重拉（面板关闭时也只是白拉一次）
     }
   }
@@ -216,6 +331,8 @@ export function useAgentChat() {
     bottomRef,
     sendDisabled,
     statusText,
+    thinkingMode,
+    streaming,
     send,
     stopPending,
     switchSession,

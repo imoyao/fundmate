@@ -17,6 +17,11 @@ title: 核心 API 端点清单（api）
 
 |方法|接口路径|功能说明|
 |---|---|---|
+|GET|/api/mcp/connections/|当前登录用户已连接的 MCP 服务（只含可展示字段，无 token）|
+|POST|/api/mcp/connections/static/|保存用户自带 API Key（静态凭据型 MCP），按 user_id 隔离|
+|DELETE|/api/mcp/connections/{provider}/|断开连接并尝试通知上游撤销|
+|POST|/api/mcp/oauth/begin/|发起浏览器授权，返回授权 URL 与一次性 state|
+|GET|/api/mcp/oauth/callback/|OAuth 回调（免登录），凭一次性 state 认领用户并落库|
 |POST|/api/funds/redeem-fee/estimate/|预估基金赎回费用及费率分布，支持全仓与指定份额模式|
 |POST|/api/funds/{fund_code}/fee-sync/|同步单只基金的申购/赎回费率信息|
 |GET/POST|/api/positions/|持仓列表查询、新增持仓|
@@ -44,7 +49,7 @@ title: 核心 API 端点清单（api）
 |DELETE|/api/watchlist/tags/{tag_id}/|删除标签|
 |POST/DELETE|/api/watchlist/items/{item_id}/tags/{tag_id}/|资产绑定/解绑标签|
 |POST|/api/funds/nav/|基金净值批量查询（响应格式为数组）|
-|GET|/api/performance/xirr/|年化收益率查询（扩展 `portfolio_id` 参数，支持组合维度 XIRR；响应含 `cashflow_basis` 口径标识，见 `cashflow-layers.md`）|
+|GET|/api/performance/xirr/|年化收益率查询（`scope` = position / portfolio / symbol / `ledger`；`ledger` 档按 `ledger_id` 只算该账户的流水与市值，#3287；响应含 `cashflow_basis` 口径标识，见 `cashflow-layers.md`）|
 |**GET/POST**|**/api/portfolios/**|**组合列表（返回 id/name/purpose/created_at）、创建组合**|
 |**GET/PATCH**|**/api/portfolios/{id}/**|**获取详情、更新组合**|
 |**DELETE**|**/api/portfolios/{id}/**|**软删除组合（自动解绑关联账户）**|
@@ -52,18 +57,17 @@ title: 核心 API 端点清单（api）
 |PATCH|/api/ledgers/{id}/|更新账户时已支持设置 `portfolio_id`、`linked_cash_ledger_id`、`fee_config`|
 |**GET**|**/api/ledgers/overview/**|**账户资金全景（按类型分组市值、负债、净资产、已删除账户）**|
 |**POST**|**/api/ledgers/{id}/migrations/**|**批量迁移持仓到同类型目标账户**|
-|**GET/POST**|**/api/strategy/**|**策略标签列表、创建**|
-|**DELETE**|**/api/strategy/{id}/**|**删除策略标签（级联解绑）**|
-|**POST/DELETE**|**/api/strategy/{tag_id}/positions/{position_id}/**|**持仓绑定/解绑策略标签**|
-|**GET**|**/api/strategy/relations/**|**获取全部持仓-标签关联映射**|
-|**GET**|**/api/strategy/overview/**|**策略视图全局数据（持仓、资产、标签、关联，一次返回）**|
 |**GET**|**/api/temperature/overview**|**获取温度概览（含综合温度、单值指标、复合指标、多维列表数据如乖离率）** ✅ 已实现|
+|POST|/api/agent/chat/|账本精灵对话。请求体：`message`（本轮输入）、`session_id`（可选，首轮不传由服务端开新会话）、`goal`（可选，仅新建会话时生效）、`turn_id`（可选，本轮请求 id，取消端点按轮定向取消）、`thinking`（可选，**深度思考档位**：`auto` 缺省=服务端默认 / `fast` 显式关思考、首字更快 / `deep` 显式开思考；非法值 422）。响应四态：`clarify`（信息不足需追问）/ `result`（含 `blocks` 结构化块）/ `error` / `cancelled`（该轮从未发生）。|
+|GET|/api/agent/memories/|本人长期记忆列表（D149）：`[{id, key, label, value, source, hit_count, last_used_at, created_at}]`；列表键的 `value` 为数组，单用户上限 20 条。|
+|DELETE|/api/agent/memories/{id}/|删除单条长期记忆；不属于本人一律 404（不泄露存在性）。|
+|DELETE|/api/agent/memories/|清空本人全部长期记忆，返回 `{deleted}`；空表返回 0（幂等）。**无写端点**——记忆只能从对话产生（D149）。|
 
 > 注：`/api/portfolios/{id}/summary/` 组合概览端点计划在 P2 实现，当前不提供。
 
 <!-- AUTO-ENDPOINTS:START（由 scripts/check_api_conventions.py --write 生成，勿手改） -->
 
-全量端点清单（共 **265** 条）：由 `scripts/check_api_conventions.py --write` 从
+全量端点清单（共 **285** 条）：由 `scripts/check_api_conventions.py --write` 从
 `backend/app/domains/**/views.py` 的 `@<bp>.<method>(...)` 装饰器静态生成，**禁止手改**——
 改路由后重跑该命令即可；CI 守卫会校验本段与实现逐条一致（不一致即红灯）。
 
@@ -71,7 +75,12 @@ title: 核心 API 端点清单（api）
 |---|---|---|
 | POST | `/api/agent/chat/` | `agent_chat` |
 | POST | `/api/agent/chat/cancel/` | `agent_chat_cancel` |
+| POST | `/api/agent/chat/stream/` | `agent_chat_stream` |
+| DELETE | `/api/agent/memories/` | `agent_memories_clear` |
+| GET | `/api/agent/memories/` | `agent_memories` |
+| DELETE | `/api/agent/memories/<int:memory_id>/` | `agent_memory_delete` |
 | GET | `/api/agent/sessions/` | `agent_sessions` |
+| DELETE | `/api/agent/sessions/<session_id>/` | `agent_session_delete` |
 | GET | `/api/agent/sessions/<session_id>/` | `agent_session_detail` |
 | GET | `/api/assets/` | `list_assets` |
 | POST | `/api/assets/` | `create_asset` |
@@ -106,9 +115,11 @@ title: 核心 API 端点清单（api）
 | GET | `/api/funds/<string:fund_code>/style/history/` | `get_fund_style_history_view` |
 | GET | `/api/funds/<string:fund_code>/style/latest/` | `get_fund_style_latest` |
 | GET | `/api/funds/advisors/<string:code>/adjusts/` | `get_advisor_adjusts` |
+| GET | `/api/funds/advisors/<string:code>/compare/` | `get_advisor_comparison` |
 | GET | `/api/funds/advisors/<string:code>/holdings-history/` | `get_advisor_holdings_history` |
 | GET | `/api/funds/advisors/<string:code>/holdings/` | `get_advisor_holdings` |
 | GET | `/api/funds/advisors/<string:code>/industries/` | `get_advisor_industries` |
+| GET | `/api/funds/advisors/<string:code>/style-compare/` | `get_advisor_style_compare` |
 | GET | `/api/funds/managers/search/` | `search_managers` |
 | POST | `/api/funds/nav/` | `get_fund_nav_by_date` |
 | GET | `/api/funds/overlap/` | `get_holding_overlap` |
@@ -152,6 +163,22 @@ title: 核心 API 端点清单（api）
 | GET | `/api/market/industry-emotion/` | `get_industry_emotion` |
 | GET | `/api/market/industry-pbroe/` | `get_industry_pbroe` |
 | GET | `/api/market/overview/` | `get_market_overview` |
+| GET | `/api/mcp/connections/` | `list_mcp_connections` |
+| DELETE | `/api/mcp/connections/<provider>/` | `disconnect` |
+| POST | `/api/mcp/connections/<provider>/accounts/` | `list_sync_accounts` |
+| POST | `/api/mcp/connections/<provider>/flows/commit/` | `commit_provider_flows` |
+| POST | `/api/mcp/connections/<provider>/flows/preview/` | `preview_provider_flows` |
+| GET | `/api/mcp/connections/<provider>/links/` | `list_provider_links` |
+| DELETE | `/api/mcp/connections/<provider>/links/<group>/<upstream_account_id>/` | `unbind_provider_account` |
+| POST | `/api/mcp/connections/<provider>/sync/` | `sync_provider_data` |
+| GET | `/api/mcp/connections/<provider>/sync/<int:task_id>/` | `sync_task_status` |
+| GET | `/api/mcp/connections/<provider>/tools/` | `list_provider_tools` |
+| POST | `/api/mcp/connections/<provider>/verify/` | `verify_connection` |
+| POST | `/api/mcp/connections/static/` | `connect_static_token` |
+| GET | `/api/mcp/ledgers/<int:ledger_id>/sync/` | `ledger_sync` |
+| POST | `/api/mcp/oauth/begin/` | `begin_oauth` |
+| GET | `/api/mcp/oauth/callback/` | `oauth_callback` |
+| GET | `/api/mcp/providers/` | `list_providers` |
 | GET | `/api/notifications/` | `list_notifications` |
 | PATCH | `/api/notifications/<int:notification_id>/read/` | `mark_notification_read` |
 | POST | `/api/notifications/read-all/` | `mark_all_read` |
@@ -175,6 +202,7 @@ title: 核心 API 端点清单（api）
 | GET | `/api/positions/<int:id>/advisor-context/` | `get_position_advisor_context` |
 | POST | `/api/positions/<int:id>/recompute/` | `recompute_position` |
 | GET | `/api/positions/<int:id>/transactions/` | `get_position_transactions` |
+| POST | `/api/positions/<int:id>/transfer/` | `submit_venue_transfer` |
 | POST | `/api/positions/allocate-value/` | `allocate_position_value` |
 | POST | `/api/positions/conversion/` | `submit_conversion` |
 | POST | `/api/positions/conversion/estimate/` | `estimate_conversion` |
@@ -222,12 +250,15 @@ title: 核心 API 端点清单（api）
 | POST | `/api/reconciliation/dangling-refs/rebuild/` | `rebuild_dangling_position` |
 | POST | `/api/reconciliation/dangling-refs/undo/` | `undo_dangling_reattach` |
 | GET | `/api/reconciliation/dangling-refs/unowned/` | `list_unowned_flows` |
+| GET | `/api/reconciliation/dangling-refs/unowned/preview/` | `preview_unowned_reattach` |
+| POST | `/api/reconciliation/dangling-refs/unowned/reattach/` | `reattach_unowned_flows` |
 | GET | `/api/reconciliation/discrepancies/` | `list_discrepancies` |
 | POST | `/api/reconciliation/discrepancies/<int:discrepancy_id>/ignore/` | `ignore_discrepancy` |
 | GET | `/api/reconciliation/dividend-tax/` | `list_dividend_tax_pending` |
 | POST | `/api/reconciliation/dividend-tax/ack/` | `dividend_tax_ack` |
 | POST | `/api/reconciliation/dividend-tax/ack/revoke/` | `dividend_tax_ack` |
 | POST | `/api/reconciliation/dividend-tax/record/` | `record_dividend_tax` |
+| GET | `/api/reconciliation/freshness/` | `reconciliation_freshness` |
 | GET | `/api/reconciliation/ghost-duplicates/` | `list_ghost_duplicates` |
 | DELETE | `/api/reconciliation/ghost-duplicates/<fingerprint>/ignore/` | `undo_ghost_duplicate_ignore_by_fingerprint` |
 | POST | `/api/reconciliation/ghost-duplicates/<fingerprint>/ignore/` | `ignore_ghost_duplicate` |
@@ -252,11 +283,6 @@ title: 核心 API 端点清单（api）
 | GET | `/api/securities/<symbol>/price-range/` | `get_price_range` |
 | GET | `/api/securities/search/` | `search_securities` |
 | GET | `/api/stocks/valuation/` | `get_stock_valuation` |
-| GET | `/api/strategy/` | `list_tags` |
-| POST | `/api/strategy/` | `create_tag` |
-| DELETE | `/api/strategy/<int:tag_id>/` | `delete_tag` |
-| DELETE | `/api/strategy/<int:tag_id>/positions/<int:position_id>/` | `unbind_position_tag` |
-| POST | `/api/strategy/<int:tag_id>/positions/<int:position_id>/` | `bind_position_tag` |
 | DELETE | `/api/strategy/allocation/` | `delete_allocation` |
 | GET | `/api/strategy/allocation/` | `get_allocation` |
 | PUT | `/api/strategy/allocation/` | `put_allocation` |
@@ -264,8 +290,6 @@ title: 核心 API 端点清单（api）
 | GET | `/api/strategy/engine/diagnosis/` | `get_holdings_diagnosis` |
 | POST | `/api/strategy/engine/reminders/refresh/` | `refresh_reminders` |
 | GET | `/api/strategy/engine/strategies/` | `list_engine_strategies` |
-| GET | `/api/strategy/overview/` | `get_strategy_overview` |
-| GET | `/api/strategy/relations/` | `get_all_position_tags` |
 | GET | `/api/summary/` | `summary` |
 | GET | `/api/summary/benchmark-excess/` | `benchmark_excess` |
 | GET | `/api/summary/benchmarks/` | `benchmarks` |

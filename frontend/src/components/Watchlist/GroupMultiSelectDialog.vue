@@ -14,7 +14,7 @@
   <el-dialog
     :model-value="modelValue"
     title="加入分组"
-    width="420px"
+    :width="'var(--dialog-width-compact)'"
     class="group-multi-dialog"
     :close-on-click-modal="false"
     @update:model-value="handleVisibleChange"

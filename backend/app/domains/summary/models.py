@@ -4,7 +4,7 @@
 # File : models.py
 """资产快照模型：每日记录家庭总资产/负债/净资产，支撑同比计算（历史积累期）。"""
 
-from sqlalchemy import Column, Date, Index, Integer, String, text
+from sqlalchemy import Column, Date, Index, Integer, String, Text, text
 
 from app.core.database import Base, PrimaryKeyMixin, TimestampMixin
 
@@ -14,18 +14,19 @@ class AssetSnapshot(Base, PrimaryKeyMixin, TimestampMixin):
 
     与 D1 家庭共享层一致按 `family_id`（而非 user_id）隔离；金额一律整数分（×100）。
 
-    两级快照共存于同一张表，靠 `ledger_id` 是否为 NULL 区分：
+    三级快照共存于同一张表，靠 `ledger_id` / `portfolio_id` 是否为 NULL 区分：
 
-    - `ledger_id IS NULL`：**家庭级**快照（既有行为，支撑总资产走势）
-    - `ledger_id = N`：**账户级**快照（本卡新增，支撑账户维度走势）
+    - 两者皆 NULL：**家庭级**快照（既有行为，支撑总资产走势）
+    - `ledger_id = N`：**账户级**快照（#1181，支撑账户维度走势）
+    - `portfolio_id = N`：**组合级**快照（D135，只含该组合的持仓市值）
 
     WHY 不新建一张账户快照表：账户走势与盈亏序列最终要在同一调度器、同一时间轴取数，
     拆成两张表必然出现「某日某账户的账面值」两套口径分叉（D1 反复强调要杜绝的），
-    且 #1183 的盈亏时间序列（#1220）要复用本表基建。
+    且 #1183 的盈亏时间序列（#1220）要复用本表基建。组合级同理（D135）。
 
-    幂等 upsert 作用域 `(family_id, COALESCE(ledger_id, -1), snapshot_date)`：
-    NULL 在唯一约束中互不冲突，故用 COALESCE 落哨兵 -1，让家庭级行也参与去重
-    （与 `transactions.uq_txn_import_hash` 同范式）。
+    幂等 upsert 作用域 `(family_id, COALESCE(ledger_id,-1), COALESCE(portfolio_id,-1),
+    snapshot_date)`：NULL 在唯一约束中互不冲突，故用 COALESCE 落哨兵 -1，让家庭级行
+    也参与去重（与 `transactions.uq_txn_import_hash` 同范式）。
 
     ── 正式定位（#2132 裁决，append-only 记入 docs/spec/decisions.md D62）──
     本表记的是「**落库那一刻**的当前状态」，``snapshot_date`` 只是**一个标签**
@@ -53,10 +54,12 @@ class AssetSnapshot(Base, PrimaryKeyMixin, TimestampMixin):
             'uq_asset_snapshots_scope',
             'family_id',
             text('COALESCE(ledger_id, -1)'),
+            text('COALESCE(portfolio_id, -1)'),
             'snapshot_date',
             unique=True,
         ),
         Index('idx_asset_snapshots_ledger_date', 'ledger_id', 'snapshot_date'),
+        Index('idx_asset_snapshots_portfolio_date', 'portfolio_id', 'snapshot_date'),
     )
 
     family_id = Column(Integer, default=1, index=True, comment='归属家庭 ID（家庭共享层隔离键）')
@@ -65,6 +68,13 @@ class AssetSnapshot(Base, PrimaryKeyMixin, TimestampMixin):
         nullable=True,
         comment='账户ID；NULL=家庭级快照，非 NULL=该账户的账户级快照（#1181）。'
         '刻意不加外键：账户被删除时不应被历史快照阻断（与 transactions.position_id 同处理）',
+    )
+    portfolio_id = Column(
+        Integer,
+        nullable=True,
+        comment='组合ID；NULL=家庭/账户级快照，非 NULL=该组合的持仓市值快照（D135）。'
+        '只含该组合的持仓市值：通用资产与孤儿货基流水只挂账户、没有组合归属，'
+        '故 Σ组合 ≤ Σ账户 ≤ 家庭总资产（差额不是漏算）',
     )
     snapshot_date = Column(Date, nullable=False, comment='快照日期（上海时区本地日期）')
     total_assets = Column(Integer, nullable=False, comment='总资产（分）')
@@ -205,4 +215,73 @@ class PnlDailySnapshot(Base, PrimaryKeyMixin, TimestampMixin):
         default=1,
         server_default=text('1'),
         comment='口径版本号；与 pnl_snapshot_store.CALIBER_VERSION 不符即作废',
+    )
+
+
+class PeriodicReviewReport(Base, PrimaryKeyMixin, TimestampMixin):
+    """定期复盘报告快照（#875 页面形态第一期）：周/月/季/年报的**落库快照**。
+
+    为什么落库（owner 拍板，见 §0）：「定时生成」的语义 = 把**那一刻的账定格**。
+    若消息只作提醒、页面每次现算，用户点开看到的数字会随其后改持仓而变化，
+    与「生成时提醒你的是那一期」对不上。故生成时落库，读侧读快照、缺则现算兜底。
+
+    对齐 :class:`PnlDailySnapshot` 的三道范式（本表是最小可用子集）：
+
+    1. **口径版本号** ``caliber_version``：报告口径（归因/超额算法）一改，旧快照
+       即作废——读侧按版本过滤，不符则重算覆盖。真相源 ``periodic_review_service.CALIBER_VERSION``。
+    2. **幂等 upsert**：作用域 ``(family_id, COALESCE(ledger_id, -1), period_kind, period_key)``
+       ——同家庭同账户同期同粒度唯一，重复生成只覆盖不新增。
+    3. **读者明确**：读侧 = 复盘页（`/analysis` 区间绩效主区块）与消息深链；
+       ``payload`` 单列 JSON（报告结论是展示层数据，非查询维度，不拆强类型列）。
+
+    粒度：``family``（ledger_id IS NULL）/ ``ledger``（ledger_id = N）两级，
+    与 ``asset_snapshots`` 同范式（NULL 在唯一约束互不冲突，故用 COALESCE 落哨兵 -1）。
+    """
+
+    __tablename__ = 'periodic_review_reports'
+    __table_args__ = (
+        Index(
+            'uq_periodic_review_scope',
+            'family_id',
+            text('COALESCE(ledger_id, -1)'),
+            'period_kind',
+            'period_key',
+            unique=True,
+        ),
+        # 口径版本变更后的全表清扫（`WHERE caliber_version != 当前`）走它。
+        Index('ix_periodic_review_caliber', 'caliber_version'),
+        # 翻页导航：同粒度按期间键倒序取最近几期。
+        Index('ix_periodic_review_kind_key', 'period_kind', 'period_key'),
+    )
+
+    family_id = Column(Integer, nullable=False, default=1, comment='归属家庭（家庭共享层隔离键）')
+    ledger_id = Column(
+        Integer,
+        nullable=True,
+        default=None,
+        comment='账户ID；NULL=家庭级报告，非 NULL=该账户级报告。刻意不加外键',
+    )
+    period_kind = Column(
+        String(10),
+        nullable=False,
+        comment='期间类型：week/month/quarter/year（合法值见 period_key.PERIOD_KINDS）',
+    )
+    period_key = Column(
+        String(16),
+        nullable=False,
+        comment='期间键：YYYY-Www / YYYY-MM / YYYY-Qn / YYYY（见 period_key）',
+    )
+    start_date = Column(Date, nullable=False, comment='期间起日（含）')
+    end_date = Column(Date, nullable=False, comment='期间止日（含）')
+    payload = Column(
+        Text,
+        nullable=False,
+        comment='报告结论（单列 JSON，展示层数据非查询维度）：区间收益/超额/归因/曲线等',
+    )
+    caliber_version = Column(
+        Integer,
+        nullable=False,
+        default=1,
+        server_default=text('1'),
+        comment='报告口径版本号；与 periodic_review_service.CALIBER_VERSION 不符即作废重算',
     )

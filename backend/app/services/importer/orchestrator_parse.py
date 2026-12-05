@@ -18,12 +18,11 @@ from loguru import logger
 from app.core.constants import PositionSource
 from app.core.exceptions import ErrorCode, SBException
 from app.core.symbol_utils import normalize_by_venue
-from app.core.utils import show_time
+from app.core.utils import iso_date_only, show_time
 from app.core.venues import venue_of_asset_type
 from app.domains.funds.models import Fund, FundVariety
 from app.domains.positions.models import Position
 from app.domains.securities.models import Security
-from app.domains.transactions.models import Transaction
 from app.domains.watchlist.models import WatchlistItem
 from app.services.fund_service import FundService
 from app.services.import_records import (
@@ -31,8 +30,10 @@ from app.services.import_records import (
     StandardTransactionRecord,
     compute_record_hash,
 )
+from app.services.importer.batch_duplicate import mark_batch_duplicates
 from app.services.importer.linking import apply_linking_rules
 from app.services.importer.mappings import OP_TYPE_LABEL
+from app.services.importer.near_duplicate import mark_duplicates
 from app.services.importer.registry import get_parser
 from app.services.txn_name_resolver import display_asset_name
 
@@ -152,8 +153,7 @@ class ParsingMixin:
                     'symbol': rec.symbol,
                     'name': rec.name,
                     # #2844 展示名称（只读派生，不入库）：券商原文不给标的的收益行
-                    # （基金红利拨入 / 红利入账）在预览里原本只有「--」，用户看不出
-                    # 这笔钱是什么。与流水列表共用同一个判据，避免两处文案漂移。
+                    # （基金红利拨入 / 红利入账）预览里原本只有「--」，与流水列表共用同一判据
                     'display_name': display_asset_name(
                         position_name=rec.name,
                         asset_type=rec.asset_type,
@@ -173,7 +173,9 @@ class ParsingMixin:
                     'fee_stamp_duty': float(rec.fee_stamp_duty) if rec.fee_stamp_duty is not None else None,
                     'fee_transfer_fee': float(rec.fee_transfer_fee) if rec.fee_transfer_fee is not None else None,
                     'fee_other': float(rec.fee_other) if rec.fee_other is not None else None,
-                    'trade_date': rec.confirm_date.isoformat() if rec.confirm_date else '',
+                    # 交易日与确认日是两列不同事实，预览行分列下发（否则「交易日期」显示确认日）
+                    'trade_date': iso_date_only(rec.trade_date),
+                    'confirm_date': iso_date_only(rec.confirm_date),
                     'account_name': rec.account_name,
                     'ledger_id': rec.ledger_id,  # 回传 confirm 用：缺了它落库不挂账户且去重失效
                     'contract_id': rec.transaction_id or '',
@@ -189,8 +191,7 @@ class ParsingMixin:
                     'link_warning': rec.link_warning or '',
                     # 被配对规则消费（非空 = 不入账：效果已由同组主记录覆盖）
                     'consumed_by': rec.consumed_by or '',
-                    # 展示层显式转 float（#1375 阶段二）：字段已是 Decimal，
-                    # Flask JSON 会把 Decimal 序列化成字符串，前端契约要求 number
+                    # 展示层显式转 float（#1375 阶段二）：Decimal 直传会被 Flask JSON 序列化成字符串
                     'trade_amount': float(rec.trade_amount),
                     'net_amount': float(rec.net_amount),
                     'notes': rec.raw_op_type or '',
@@ -199,21 +200,9 @@ class ParsingMixin:
                 }
             )
 
-        # 去重检查（#1020 / #1065：去重作用域降为 ledger 级，查询补 ledger_id 维度）
-        # 与复合唯一约束 (ledger_id, import_hash) 对齐：DB 端先按 hash 子集缩小，
-        # Python 端再按 (ledger_id, import_hash) 精确判定，避免跨账本误判重复。
-        hashes = [r['import_hash'] for r in rows if r.get('import_hash')]
-        existing_pairs = set()
-        if hashes:
-            for t in (
-                self.db.query(Transaction.ledger_id, Transaction.import_hash)
-                .filter(Transaction.family_id == self.family_id, Transaction.import_hash.in_(hashes))
-                .all()
-            ):
-                existing_pairs.add((t.ledger_id, t.import_hash))
-        for row in rows:
-            if row.get('import_hash') and (row.get('ledger_id'), row['import_hash']) in existing_pairs:
-                row['is_duplicate'] = True
+        # 去重：精确指纹 + 跨来源近似命中（见 near_duplicate.py）；批内同日同标同额只标注不拦
+        mark_duplicates(self.db, self.family_id, rows)
+        mark_batch_duplicates(rows)
 
         error_count = sum(1 for r in rows if r.get('error'))
         duplicate_count = sum(1 for r in rows if r.get('is_duplicate'))
@@ -240,10 +229,9 @@ class ParsingMixin:
             'source_row_count': getattr(parser, 'source_row_count', None),
             'ignored_row_count': getattr(parser, 'ignored_row_count', 0),
         }
-        # 配对（兑息+代扣税 / 兑付+股份转出）在所有解析器的共同出口统一做：
-        # 规则按 business_type 匹配，与平台无关（#2836，见 importer/linking.py）。
-        # 放在这里而不是各解析器内部，是因为「哪些行描述同一笔现金流」是业务语义，
-        # 不该由每个解析器各写一遍、更不该按原始中文操作名硬匹配。
+        # 配对（兑息+代扣税 / 兑付+股份转出）在所有解析器的共同出口统一做：规则按
+        # business_type 匹配，与平台无关（#2836，见 importer/linking.py）。放这里是因为
+        # 「哪些行描述同一笔现金流」是业务语义，不该每个解析器各写一遍。
         for warning in apply_linking_rules(records):
             logger.warning(f'配对提示: {warning}')
         for record in records:
@@ -520,8 +508,16 @@ class ParsingMixin:
             'dividend_amount': record.amount if is_dividend else Decimal('0'),  # 原始元
             'net_amount': net_amount_val,  # 原始元
             'family_id': self.family_id,
-            # 配股缴款数量由比例算出，不走「一手起买」申报校验（#541）
-            'skip_lot_check': getattr(record, 'raw_op_type', '') == '配股缴款',
+            # 导入是**回放已成交的历史**，不是下单申报：整手 / 起买单位由券商在成交
+            # 那一刻就执行过了，落库再判一次只会把合法的碎股挡在门外。2026-11-30 真机
+            # 一次撞到三种——场内 LOF 申购 79 份（份额由「金额 ÷ 净值」决定，本就不受
+            # 整手约束）、科创板 590 股（200 起、步长 1）、转托管转入 1591 股（划转无
+            # 申报规则），9 行全被「一手起买」拒收。卖出侧早就这么做（
+            # `position_sell_import` 恒传 True），买入侧一直没跟上；#541 的「配股缴款
+            # 豁免」是同一判断的特例，这里收口成一条。数量 > 0 / 价格 > 0 仍然把关
+            # （`ledger_guard.regular_field_error` + `_validate_buy_inputs`），
+            # 放弃的只是「是否符合申报单位」。
+            'skip_lot_check': True,
         }
 
 

@@ -1,4 +1,5 @@
 import type { PreviewRowLike } from "./previewRow";
+import { markHashStale } from "./previewRow";
 /**
  * 行内就地编辑的纯逻辑（#1790，规范 #783 §6.2）。
  *
@@ -36,6 +37,10 @@ export function smartFill<T extends object>(raw: T, field: string): void {
  */
 export function recalcAfterEdit<T extends object>(raw: T, field: string): void {
   const row = raw as PreviewRowLike;
+  // 份额/净值都是指纹输入（`source|日期|symbol|业务类型|份额|净值`）：这里一改，
+  // 预览时算好的 import_hash 就与行脱钩。置标放在所有分支之前——手续费不在指纹里，
+  // 但「宁多标一次」的代价只是服务端重算一个相同的值，漏标的代价是去重静默失效。
+  markHashStale(row);
   const qty = parseFloat(row.quantity),
     prc = parseFloat(row.price),
     amt = parseFloat(row.amount);

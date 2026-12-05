@@ -366,3 +366,63 @@ def test_report_to_summary_truncates_ids(db, ledger, monkeypatch):
     assert len(report_to_summary(db, _FAMILY, summary)) == 25
     assert summary['share_integrity'] == 25
     assert summary['share_integrity_positions'] == list(range(20))
+
+
+# ── #3441：已清仓但流水仍欠份额（净额为负时被重算钳成 0，原判据整批看不见）──────
+
+
+def _cleared_oversold(db, ledger, *, short=2.587, anchor=False, symbol='SZ159982'):
+    """回放 010710 形态：买入 10 份、卖出 10 + short 份，账上已是清仓（份额 0）。
+
+    不跑 ``_settle_non_positive``：本文件只钉「巡检看得见」，重算路径由
+    ``test_position_snapshot_anchor`` 的 ``test_recompute_clear_uses_last_confirm_date`` 钉住。
+    """
+    pos = _mk_pos(db, ledger.id, symbol, 0, status='cleared', anchor=anchor)
+    _mk_txn(db, ledger.id, position_id=pos.id, symbol=symbol, txn_type='buy', shares=10.0)
+    _mk_txn(db, ledger.id, position_id=pos.id, symbol=symbol, txn_type='sell', shares=10.0 + short)
+    return pos
+
+
+def test_scan_reports_cleared_position_short_of_flows(db, ledger):
+    """账上已清仓、流水仍欠 2.587 份：必须被检出，且不诱导「按账单清仓」。"""
+    pos = _cleared_oversold(db, ledger)
+
+    found = scan_disproved_shares(db, _FAMILY)
+    assert len(found) == 1
+    row = found[0]
+    assert row['position_id'] == pos.id
+    assert row['flow_state'] == 'oversold_cleared'
+    assert row['quantity_now'] == pytest.approx(0.0)
+    assert row['flow_net'] == pytest.approx(-2.587)
+    assert row['quantity_if_recomputed'] == pytest.approx(-2.587)
+    assert row['remedy']['action'] == VERIFY_FLOWS
+    assert row['remedy']['blocked'] is True
+    assert '2.587' in row['remedy']['hint']
+    assert '改成账单份额' not in row['remedy']['hint'], '已清仓没有份额可填'
+    _assert_user_copy(row['remedy']['hint'])
+
+
+def test_scan_ignores_cleared_rounding_residue(db, ledger):
+    """尾差不算超卖：-0.0004 份（真库 007450 形态）必须放过，否则每只清仓基金都刷屏。"""
+    _cleared_oversold(db, ledger, short=0.0004)
+    assert scan_disproved_shares(db, _FAMILY) == []
+
+
+def test_scan_ignores_cleared_position_with_anchor(db, ledger):
+    """有锚点的清仓行不适用：快照前的流水本就不计份额，全量净额为负是正常现象。"""
+    _cleared_oversold(db, ledger, anchor=True)
+    assert scan_disproved_shares(db, _FAMILY) == []
+
+
+def test_scan_ignores_cleared_without_share_flows(db, ledger):
+    """只有金额流水（货基 / 现金类）的清仓行不是超卖——净额天然为 0。"""
+    pos = _mk_pos(db, ledger.id, 'SZ159982', 0, status='cleared')
+    _mk_txn(
+        db,
+        ledger.id,
+        position_id=pos.id,
+        symbol='SZ159982',
+        txn_type='dividend_cash',
+        shares=0.0,
+    )
+    assert scan_disproved_shares(db, _FAMILY) == []

@@ -64,14 +64,20 @@
       />
     </div>
 
-    <!-- 仅保留创建对话框 -->
+    <!-- 仅保留创建对话框。宽度走 --dialog-width-form（7 个字段 → form 档 600px），
+         滚动 / footer 常驻由全局 .form-dialog 承担，口径见
+         docs/design/account-dialog-form.md §3 / §4。 -->
     <el-dialog
       v-model="dialogVisible"
       title="新建组合"
-      width="500px"
+      :width="'var(--dialog-width-form)'"
+      class="form-dialog"
+      align-center
       destroy-on-close
     >
-      <el-form :model="form" label-width="90px">
+      <!-- .form-controls-full：数字框 150px、日期框 220px 是 EP 写死的宽度，
+           字段里的 w-full 会被无层样式压掉，统一在表单根上收口。 -->
+      <el-form :model="form" label-width="88px" class="form-controls-full">
         <el-form-item label="组合名称" required>
           <!-- 重名由后端判定（同家庭未删除组合不允许同名，409 带具体名字）。
                这里只做长度约束——把校验规则复制到前端必然与后端漂移。 -->
@@ -93,33 +99,36 @@
             placeholder="可选"
           />
         </el-form-item>
+        <!-- 数字字段不挂步进器：控件撑满后右侧那对箭头离数字太远，
+             键盘 ↑↓ 仍可调（EP 内建），单位改由 #suffix 常驻显示。 -->
         <el-form-item label="目标收益率">
           <el-input-number
             v-model="form.target_return"
             :min="0"
             :max="100"
             :precision="2"
-            controls-position="right"
-            class="w-full"
-            placeholder="年化目标（%）"
-          />
+            :controls="false"
+            placeholder="0.00"
+          >
+            <template #suffix><span class="form-unit">%</span></template>
+          </el-input-number>
         </el-form-item>
         <el-form-item label="目标金额">
           <el-input-number
             v-model="form.target_amount"
             :min="0"
             :precision="2"
-            controls-position="right"
-            class="w-full"
-            placeholder="目标金额"
-          />
+            :controls="false"
+            placeholder="0.00"
+          >
+            <template #suffix><span class="form-unit">元</span></template>
+          </el-input-number>
         </el-form-item>
         <el-form-item label="目标日期">
           <el-date-picker
             v-model="form.target_date"
             type="date"
             placeholder="选择日期"
-            class="w-full"
             value-format="YYYY-MM-DD"
           />
         </el-form-item>

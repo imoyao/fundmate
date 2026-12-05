@@ -180,6 +180,12 @@ NEW_FILE_LIMITS = {
 # `core/asset_types.expand_major_category()`，视图侧 list_assets 反而更短（展开 inline
 # 逻辑 3 行 → 单次调用 1 行），get_assets_summary 注释同步精简。lines 244 → 239、
 # max_func 44 → 43（orm_queries 4 / commits 0 不动）。
+# 2026-11-23 再取（#3246 账户可见性接入，**真实增长**非放宽）：`ledgers/views.py`
+# 661→682 / max_func 46 不动。增长全是编排：① import 可见性三件（access 层）；
+# ② create_ledger 解析 scope 后传给服务（3 行调用 + 1 行 400 分支）；
+# ③ list_ledgers 与 reorder_ledgers 各叠一条 `Ledger.id.in_(visible_ledger_id_set(db))`。
+# 判定逻辑不在视图里（`visibility.py` 纯函数 + `access.py` 单点入口），
+# 视图仍只是「取当前用户 → 交给服务 → 组响应」。`orm_queries` 10 / `commits` 0 未变。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/domains/assets/views.py": {
         "lines": 239,
@@ -284,7 +290,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # `commits` 0 不动，`max_func` 42 → 46（get_ledger_summary 分支重构）。
     # 按 `--report` 实测回写。
     "backend/app/domains/ledgers/views.py": {
-        "lines": 661,
+        "lines": 682,
         "orm_queries": 10,
         "commits": 0,
         "max_func": 46,
@@ -306,11 +312,14 @@ BASELINE: dict[str, dict[str, int]] = {
         "commits": 0,
         "max_func": 34,
     },
+    # 2026-12-04 收紧（**非放宽**）：持仓候选 → 记录的字段映射下沉到
+    # `services/importer/holding_candidates.py`（名称反查的 type 归并、告警随行、
+    # 快照日解析都属业务规则），视图只留编排 ⇒ 214→187、max_func 48→44
     "backend/app/domains/ocr/views.py": {
-        "lines": 214,
+        "lines": 187,
         "orm_queries": 1,
         "commits": 0,
-        "max_func": 48,
+        "max_func": 44,
     },
     # 2026-10-24 重取（#871 / #2133 收敛，**方案 C**，非放宽）：TWR 两套实现二选一，
     # 保留 `#2133` 的日因子引擎（pnl_calendar daily_pnl 连乘，与收益日历同源），
@@ -375,8 +384,16 @@ BASELINE: dict[str, dict[str, int]] = {
     # 「视图只做 HTTP 编排」）。同批修复场外品种误入区间校验的缺陷：此前不判场所，
     # 场外基金裸码会被归一成场内代码去抓日线，且与深市股票同码时（000001 华夏成长 vs
     # 平安银行）会拿股票区间拦截基金申购。orm_queries / commits / max_func 三项不动。
+    # 2026-11-23 账户可见性读路径（#3246 第三段）：281 → 298。**不是新增业务规则**，
+    # 而是给列表端点传 `visible_ledger_id_set(db)`（9 参 facade 被 ruff 拆成一行一参 = +8）
+    # 并给两个单行端点补 `assert_ledger_visible`（+2）。判定与过滤全在
+    # `domains/ledgers/visibility` 与 `services/position_display`，视图仍是纯编排；
+    # orm_queries / commits / max_func 三维实测不动（1 / 0 / 57）。
+    # 三期 D（给既有端点补作用域，非放宽）：298 → 303。列表端点多传一个 `q.portfolio_id`
+    # 实参（+1），并把 `ValueError`（组合不存在 / 与 ledger_id 互斥）映射成 400（+4）——
+    # 归属解析在 portfolio_service / position_display，视图仍零业务规则。
     "backend/app/domains/positions/views.py": {
-        "lines": 281,
+        "lines": 303,
         "orm_queries": 1,
         "commits": 0,
         "max_func": 57,
@@ -461,12 +478,6 @@ BASELINE: dict[str, dict[str, int]] = {
         "commits": 0,
         "max_func": 35,
     },
-    "backend/app/domains/strategy/views.py": {
-        "lines": 144,
-        "orm_queries": 5,
-        "commits": 0,
-        "max_func": 22,
-    },
     # 2026-10-18 重取（#2131，**新增端点**，非放宽）：给 summary 加 `GET /summary/cleared-cycles/`
     # （清仓周期统计，账本对齐 A' 卡）——从流水聚合「首买→末卖」周期与跨周期汇总，
     # 计算全在 `services/analytics/cleared_cycles.py`，视图侧只有「入参解析 + 调服务 + 信封」，
@@ -509,7 +520,16 @@ BASELINE: dict[str, dict[str, int]] = {
     # `orm_queries` / `commits` 仍为 **0**——没有任何查询或事务边界回到视图，
     # 没有可下沉的业务规则。按 --report 实测回写：334 → 346、max_func 31 → 43
     # （穿透端点自身 span 43 ≤ 硬上限 60）。同 #2134 / #2135 先例。
+    # 2026-11-23 账户可见性读路径（#3246 第三段 / D127）：443 → 445。`/summary/` 与
+    # `/summary/distributions/` 各补一个 `visible_ledger_id_set(db)` 实参（+1 import 行、
+    # +1 局部变量），聚合口径全在 `services/summary_service.py` 与 `services/summary_scope.py`，
+    # 视图仍零 ORM 查询、零事务（orm_queries / commits / max_func 三维实测不动）。
     "backend/app/domains/summary/views.py": {
+        # 2026-11-28 重取（D135 组合快照，`/summary/snapshots/` 多一个可选 `portfolio_id`：
+        # 解析 +1 行、实参同一行；docstring 压缩抵掉 ⇒ 450 → 448，真实收敛）。
+        # 2026-11-28 重取（三期 D，**给既有端点补作用域**，非放宽）：445 → 450。
+        # `pnl-calendar` / `cleared-cycles` 各多一个可选 `portfolio_id`（+2 行解析、+1 行实参、
+        # docstring 互斥说明 +2）；成员 / 归属解析全在 services，视图仍零查询、零事务。
         # #2617 新增 GET /summary/position-structure/（持仓结构）后 346 → 379：
         # 该端点只做入参解析 + 调 services，无 ORM 查询、无 commit；
         # 业务口径全部在 services/position_structure.py，故只重取 lines。
@@ -558,7 +578,7 @@ BASELINE: dict[str, dict[str, int]] = {
         # 视图零新增入参、零 ORM 查询、零事务，`orm_queries` / `commits` / `max_func`
         # 实测仍 0 / 0 / 43。口径实现全在 `services/cash_flow_service.py` 与
         # `services/pnl_calendar.py`。与 #2774 / #2681 同先例。
-        "lines": 443,
+        "lines": 448,
         "orm_queries": 0,
         "commits": 0,
         "max_func": 43,
@@ -589,8 +609,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # ⚠️ 这已是同一文件两次因「再加一个只读端点」而回写基线。**下次再加端点前先拆模块**
     # （如 `transactions/read_views.py`），别再让 100 变成 110——基线只减不增的前提是
     # 「厚度来自业务规则」，而连续加薄端点会让它变成「视图像个收纳箱」。
+    # 2026-11-23 账户可见性读路径（#3246 第三段）：100 → 105。同样**不是加端点**（上条告诫
+    # 的正是「别再加薄端点」）：4 个既有端点在原调用里补 `visible_ledger_id_set(db)` 实参，
+    # 过滤在 `transaction_service` 的 `_filtered_transaction_query` 单点收口，视图只多一行
+    # import。orm_queries / commits / max_func 三维实测不动（1 / 0 / 25）。
     "backend/app/domains/transactions/views.py": {
-        "lines": 100,
+        "lines": 105,
         "orm_queries": 1,
         "commits": 0,
         "max_func": 25,
@@ -629,7 +653,8 @@ BASELINE: dict[str, dict[str, int]] = {
     },
 }
 
-# 冻结的 legacy 视图集（#1606 批次 1 下沉后、2026-09-19 冻结时存在的 22 个路径）。
+# 冻结的 legacy 视图集（#1606 批次 1 下沉后、2026-09-19 冻结时存在的 22 个路径；
+# 2026-12-01 `domains/strategy/views.py` 随 /asset/tags 下线删除）。
 # 这是「存量 / 新增」的分水岭：
 #   - 在集内的走上面 BASELINE 冻结（只减不增）；
 #   - 不在集内的（新增 / 改名后的文件）一律走 NEW_FILE_LIMITS，且**无视任何 BASELINE 条目**
@@ -653,7 +678,6 @@ LEGACY_VIEWS: frozenset[str] = frozenset(
         "backend/app/domains/reconciliation/views.py",
         "backend/app/domains/search/views.py",
         "backend/app/domains/securities/views.py",
-        "backend/app/domains/strategy/views.py",
         "backend/app/domains/summary/views.py",
         "backend/app/domains/temperature/views.py",
         "backend/app/domains/transactions/views.py",

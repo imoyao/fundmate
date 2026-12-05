@@ -238,7 +238,7 @@ export function bucketByStage<T extends DanglingStageGroupLike>(
  * 四种出口（每一种都必须有按钮或一句原因）：
  * - `fill`：组内还有缺字段 → 补全信息（仍是最轻的一步）
  * - `rebuild`：字段齐、同账本无同标的持仓、净额为正 → 按流水重建持仓
- * - `wait`：同账本已有唯一对应持仓 → 夜间回填会按标的自动挂回，不需要动作
+ * - `wait`：同账本已有唯一对应持仓 → 可核对后挂回并重算，或等夜间回填自动处理
  * - `deleteOnly`：净额 ≤ 0（重建不出有效持仓）或候选持仓多于一条（系统不替你选）
  *   → 只能删除
  *
@@ -300,9 +300,9 @@ export function unownedOutcome(input: UnownedOutcomeInput): UnownedDecision {
   if (flags.includes("auto_attach_after_enrich")) {
     return {
       outcome: "wait",
-      actionLabel: null,
+      actionLabel: UNOWNED_WAIT_ACTION,
       reason:
-        "同账本已有唯一对应的持仓，系统会在夜间回填里按标的自动挂回；这里不用再补字段"
+        "同账本已有唯一对应的持仓；可核对后挂回并按流水重算，不点则夜间回填自动处理"
     };
   }
   if (flags.includes("no_candidate")) {
@@ -390,6 +390,97 @@ export const DANGLING_ACTION_LABEL: Record<DanglingStage, string> = {
   mislink: "改挂到正确标的",
   rebuild: "重建持仓"
 };
+
+/** 无归属阶段的一个组：与 `unownedOutcome` 同一最小形状（API 组结构兼容） */
+export interface UnownedStageGroupLike {
+  transactions: readonly EnrichTxnLike[];
+  net_units: number;
+  flags: readonly string[];
+}
+
+/** 阶段级文案：队列卡、抽屉副标题与「接下来」共用，不再各写一份 */
+export interface UnownedStageCopy {
+  summary: string;
+  stateReason: string;
+  /** 空串 = 这一阶段没有主动作：卡片按钮与「接下来」都不渲染 */
+  actionLabel: string;
+}
+
+/** 等回填组的主动作：给用户一个现在就能核对并闭环的入口，而不是只等夜间定时任务 */
+const UNOWNED_WAIT_ACTION = "核对并挂回";
+
+/** 出口说法按漏斗顺序固定，不随组在数组里的位置抖动 */
+const UNOWNED_OUTCOME_ORDER: readonly UnownedOutcome[] = [
+  "fill",
+  "rebuild",
+  "wait",
+  "deleteOnly"
+];
+const UNOWNED_OUTCOME_PHRASE: Record<UnownedOutcome, string> = {
+  fill: "补字段",
+  rebuild: "重建",
+  wait: "等夜间回填",
+  deleteOnly: "删除",
+  empty: ""
+};
+const UNOWNED_OUTCOME_REASON: Record<UnownedOutcome, string> = {
+  fill: "按组补齐字段后才能判断归属",
+  rebuild: "按组的字段与净额重建持仓",
+  wait: "同账本已有唯一持仓，可核对挂回或等夜间回填",
+  deleteOnly: "按组的字段与净额只能删除",
+  empty: ""
+};
+
+/**
+ * 无归属阶段的**阶段级**说法，由每组 `unownedOutcome` 派生。
+ *
+ * 为什么需要它：`DANGLING_ACTION_LABEL.unowned = "逐组处理"` 只是队列导航名，
+ * 但队列卡按钮和抽屉的「接下来：」把它当成给用户下的指令。于是 118001 那组
+ * （字段齐、同账本唯一候选、结论是「等夜间回填、这里不用再补字段」）在同一屏
+ * 同时收到「补上标的、按流水重建或删除」和「接下来：逐组处理」——两组互相
+ * 打架的指令。阶段只有一种出口时按那一种说话；只有混合阶段才保留「逐组处理」。
+ */
+export function unownedStageCopy(
+  groups: readonly UnownedStageGroupLike[]
+): UnownedStageCopy {
+  const outcomes = new Set(
+    groups.map(
+      group =>
+        unownedOutcome({
+          needs: inspectGroupNeeds(group.transactions),
+          netUnits: group.net_units,
+          flags: group.flags
+        }).outcome
+    )
+  );
+  outcomes.delete("empty");
+  if (outcomes.size === 0) {
+    return {
+      summary: "这些交易没有挂到任何持仓上，任何持仓视图里都看不到。",
+      stateReason: "没有可处理的交易",
+      actionLabel: ""
+    };
+  }
+  if (outcomes.size === 1 && outcomes.has("wait")) {
+    return {
+      summary:
+        "这些交易没有挂到任何持仓上，任何持仓视图里都看不到；同账本已有唯一对应的持仓，可核对后挂回并按流水重算。",
+      stateReason: UNOWNED_OUTCOME_REASON.wait,
+      actionLabel: UNOWNED_WAIT_ACTION
+    };
+  }
+  const exits = UNOWNED_OUTCOME_ORDER.filter(o => outcomes.has(o))
+    .map(o => UNOWNED_OUTCOME_PHRASE[o])
+    .join("、");
+  return {
+    summary: `这些交易没有挂到任何持仓上，任何持仓视图里都看不到；按组${exits}。`,
+    stateReason:
+      outcomes.size === 1
+        ? UNOWNED_OUTCOME_REASON[[...outcomes][0]!]
+        : `没有持仓承接：按组的字段与净额${exits}`,
+    actionLabel: DANGLING_ACTION_LABEL.unowned
+  };
+}
 
 /** 预览 changes 一行的最小形状（对应 `DanglingRefEnrichPreview.changes`） */
 export interface EnrichChangeLike {

@@ -233,3 +233,43 @@ describe("优先级：先命中的先说", () => {
     ).toBe("linkWarning");
   });
 });
+
+describe("批内同日同标同额：提醒但放行（2026-12-04）", () => {
+  it("duplicate_warning → duplicateWarning，且仍可勾选、归「数据完整」", () => {
+    const w = setup([
+      row({
+        duplicate_warning: "与第 1 行同账户、同标的、同日、同金额",
+        duplicate_of_row: 1
+      })
+    ]);
+    const r = w.previewData.value[0];
+
+    expect(
+      statusKindOf(r, {
+        isRowBlocked: w.isRowBlocked,
+        isFeeExplained: w.isFeeExplained,
+        isAmountMismatch: w.isAmountMismatch,
+        isMissingCode: w.isMissingCode
+      })
+    ).toBe("duplicateWarning");
+    // 关键不变式：标注 ≠ 拦截。这行必须默认勾上、必须计入可导入，
+    // 否则「提醒」在实际效果上就变成了「替用户删掉一笔」。
+    expect(w.categorizeRow(r)).toBe("complete");
+    expect(w.isAutoSelectableRow(r)).toBe(true);
+  });
+
+  it("硬重复优先于批内提醒（is_duplicate 才是默认不导入的那一档）", () => {
+    const w = setup([
+      row({ is_duplicate: true, duplicate_warning: "与第 1 行..." })
+    ]);
+
+    expect(
+      statusKindOf(w.previewData.value[0], {
+        isRowBlocked: w.isRowBlocked,
+        isFeeExplained: w.isFeeExplained,
+        isAmountMismatch: w.isAmountMismatch,
+        isMissingCode: w.isMissingCode
+      })
+    ).toBe("duplicate");
+  });
+});
