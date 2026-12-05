@@ -53,6 +53,7 @@ title: 设计哲学与决策记录 (ADR)
 | `agent-session-continuity.md` | Agent 会话续聊：G4 轮次闸软化（超限强制压缩后续聊，不再封死会话）、loop_guard 两层确定性指纹防打转（按轮结算、is_retry 不累计）、能力全景改派生渲染（手写版已实测漏 XIRR 工具）、enum 参数渲染硬约束；长期记忆占位与三条触发条件 | 方案已实现（feat/agent-session-continuity） |
 | `rebalance-interpretation-paid-feature.md` | 调仓解读付费功能：L1 聚合提醒 → L3 跨组合对比 → L4 LLM 深度解读（「说的 vs 做的」分歧识别）；对比口径=基金代码级重合（非股票穿透）、权益边界按 fund_type 剔货基/债基、合规只陈述客观事实；§7.1 L3 设计已对齐 | L3 已实施（PR #3257），L1/L4 待实现 |
 | `strategy-signal-alert-design.md` | 策略状态跃迁预警（增量）：新表 `strategy_signal_states` 与「跃迁才通知」判定表（8 条不通知场景）、`strategy_signal` job 走每日调度 22:45 的准入论证与四处注册点、多家庭 keyset 遍历 + 逐家庭事务、请求/调度两条事务边界与「先通知后快照」顺序、诊断页策略多选与「只看需关注」的竞态与行显示规则 | 设计定稿（2026-12-01），待实现 |
+| `agent-relative-time.md` | Agent 相对时间归一化：相对时间词由模型只选 `period` 枚举、服务端纯函数算绝对区间；口径表（`last_3_months` 日历月 vs `last_90_days`、自然月/季度/年、ISO 周、月末钳位）；四条裁决（period 优先、只给日期降级 custom、缺一端保留全期、非法不静默截断）；缓存契约（区间表在日期行之前）与 4 个变异探针 | 已实现（feat/relative-time-normalization） |
 
 ### 设计文档 ↔ issue 反链（2026-08-08 triage）
 

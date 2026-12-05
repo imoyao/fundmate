@@ -16,12 +16,23 @@ from typing import Any, Callable, Optional
 
 from loguru import logger
 
+from app.services.ai_recognizer import time_scope
 from app.services.ai_recognizer.tools import TOOLS_METADATA, ToolExecutor
 from app.services.rebalance_interpretation import REBALANCE_NARRATIVE_GUIDE
 
 MAX_STEPS = 4
 _REF_KEY = '$from_step'
 _TOOL_NAMES = frozenset(m['name'] for m in TOOLS_METADATA)
+
+#: **话语级**参数：只在提出这一问的那一轮里有意义，跨轮续用即错。
+#:
+#: WHY（2026-12-04 实测）：``period`` 与 ``fund_code`` 不是一类东西——后者是会话里
+#: 稳定的**实体**（这只基金），前者是**本轮说法**（「上个月」）。混在一个
+#: ``collected_params`` 里，上一轮问「上月」留下的 ``period=last_month`` 会在下一轮
+#: 模型漏填时被静默续用 ⇒ 用户问「今年」却拿到上月数字，且**不报错**。
+#: 时间窗的正确生命周期是「一轮」：模型漏填就当没给（工具走全期缺省），
+#: 由叙事轮的缺口提示暴露，或由评估判据判红。
+UTTERANCE_KEYS = frozenset({'period', 'start_date', 'end_date'})
 
 PLAN_INSTRUCTION = (
     '\n多子问编排（plan）：一次提问含 2 个及以上独立子问、或后一问依赖前一问结果时，'
@@ -39,6 +50,9 @@ PLAN_INSTRUCTION = (
     '"params_from":0}]}。'
     '不要凭空猜测任何数值，也不要把中间数值写进参数。\n'
     '服务端按序执行、把真实数值注入下一步参数，你不会看到中间结果。\n'
+    '时间口径**按步各自声明**：某一步需要时间窗时，这一步的 tool_params 必须自己写 period'
+    '（取值见上面的「时间区间表」）；不要只写在首步，也不要指望沿用上一步或上一轮的口径——'
+    '服务端不会替你传递时间窗。\n'
     '覆盖要求：先把用户提问拆成独立子问；每个能由工具回答的子问在 plan 里各占一步，'
     '不要用一步数据敷衍多个子问，也不要丢弃任何一个子问；同一工具可重复出现在不同步骤'
     '（用不同参数或引用不同上一步结果）。方向性建议类子问只用提供客观参考的工具回答，'
@@ -87,11 +101,26 @@ def inherit_params(tool: Optional[str], collected: dict, model_params: dict) -> 
         if dropped:
             logger.info('[agent.params] drop-params tool={} keys={}', tool, dropped)
         return {}
-    inherited = {k: v for k, v in (collected or {}).items() if k in props}
+    stale = sorted(set(collected or {}) & UTTERANCE_KEYS & set(props))
+    if stale:
+        # 静默续用时间窗是本轮最危险的一种「看起来正常」：区间错了但回答照常生成
+        logger.info('[agent.params] drop-stale-window tool={} keys={}', tool, stale)
+    inherited = {k: v for k, v in (collected or {}).items() if k in props and k not in UTTERANCE_KEYS}
     dropped = sorted(set(collected or {}) - set(inherited))
     if dropped:
         logger.info('[agent.params] drop-collected tool={} keys={}', tool, dropped)
     return {**inherited, **model_params}
+
+
+def remember_params(collected: dict, model_params: dict) -> dict:
+    """把本轮模型参数并入跨轮工作内存；**时间口径不并入**（见 :data:`UTTERANCE_KEYS`）。
+
+    不做这一步的话，写入端仍会把 ``period`` 存进会话状态：即便读取端已不继承，
+    下一轮 system prompt 的「已收集参数」那一行仍会告诉模型「时间窗已经定了」，
+    模型据此**主动省略** period —— 泄漏从参数层转移到提示层，症状一样。
+    """
+    keep = {k: v for k, v in (model_params or {}).items() if k not in UTTERANCE_KEYS}
+    return {**(collected or {}), **keep}
 
 
 def _strip_zero_arg(tool: Optional[str], params: dict) -> dict:
@@ -176,6 +205,18 @@ def _resolve(value: Any, outputs: list) -> Any:
     return value
 
 
+def _plan_payload(steps: list, pending: Optional[dict] = None) -> dict:
+    """trace 结构；``pending`` 是**失败的那一步**（未成功但已尝试）。
+
+    WHY（2026-12-04 实测）：失败路径原先不带 ``_plan``，``agent_loop`` 退回「按单工具
+    落一行」，参数取顶层的 ``action['tool_params']``——而 plan 动作没有这个键，于是
+    trace 里只剩 ``tool=<首步名> / params={}``。事后看，这读起来像「模型没填 period」，
+    实际是**我们没记**。归因错了，下一轮修的就是空气。
+    """
+    traced = list(steps) + ([pending] if pending else [])
+    return {'tools': [s['tool'] for s in traced], 'trace_steps': traced}
+
+
 def execute(
     action: dict,
     merged_params: dict,
@@ -205,19 +246,33 @@ def execute(
         # 首步沿用 collected_params（既有工作内存语义）；后续步只认模型给的结构
         if i == 0:
             raw_params = {**merged_params, **raw_params}
+        failed = {'tool': tool, 'params': raw_params, 'status': 'error'}
         try:
             params = _resolve(raw_params, outputs)
         except ValueError as exc:
-            return {'status': 'error', 'msg': f'第 {i + 1} 步参数注入失败：{exc}'}
+            return {
+                'status': 'error',
+                'msg': f'第 {i + 1} 步参数注入失败：{exc}',
+                '_plan': _plan_payload(trace_steps, failed),
+            }
         out = run(tool, _strip_zero_arg(tool, params), server_ctx=server_ctx)
         if out.get('status') != 'success':
             # 保留 out 的 err_kind：丢掉它会让 DBUSY（争锁）退化成 INTERNAL，
             # 用户拿到的文案就从「稍等重试」变成「记录到日志」——分级在这一层断链
-            return {**out, 'status': 'error', 'msg': f'第 {i + 1} 步 {tool} 失败：{out.get("msg")}'}
+            return {
+                **out,
+                'status': 'error',
+                'msg': f'第 {i + 1} 步 {tool} 失败：{out.get("msg")}',
+                '_plan': _plan_payload(trace_steps, failed),
+            }
         outputs.append(out.get('data'))
-        data_steps.append({'tool': tool, 'data': out.get('data')})
+        step_payload = {'tool': tool, 'data': out.get('data')}
+        if out.get('time_scope'):
+            # 多步时每步自己的口径跟在该步数据里，叙事轮不会把两步的区间混为一谈
+            step_payload['time_scope'] = out['time_scope']
+        data_steps.append(step_payload)
         # trace 只记模型给的结构占位，不记注入后的真实数值
-        trace_steps.append({'tool': tool, 'params': raw_params})
+        trace_steps.append({**failed, 'status': 'result'})
     logger.info('[agent.plan] ok steps={} tools={}', len(plan), [s['tool'] for s in data_steps])
     return {
         'status': 'success',
@@ -247,8 +302,11 @@ def source_line(result: dict, tool_name: Optional[str], data_json: str) -> str:
     """
     guide = REBALANCE_NARRATIVE_GUIDE if tool_name == 'get_advisor_rebalance' else ''
     tools = (result.get('_plan') or {}).get('tools')
+    # 时间口径由服务端算出（period → 绝对区间），叙事轮只转述、不再自己推日期。
+    # 空串时整行与改造前**逐字相同**，故「单工具与原 f-string 等价」的既有判据不受影响。
+    scope_line = time_scope.describe(result.get('time_scope'))
     if not tools:
-        return f'{guide}基于以下分析数据（来自工具 {tool_name}）：{data_json}\n'
+        return f'{guide}{scope_line}基于以下分析数据（来自工具 {tool_name}）：{data_json}\n'
     return (
         f'{guide}基于以下按步骤分组的分析数据（来自 {len(tools)} 个工具，'
         f'steps 数组按执行顺序给出每步的 tool 与 data）：{data_json}\n'
@@ -275,8 +333,13 @@ def write_traces(
     latency_ms: Optional[int],
     tokens: int,
     guard_hits: list,
+    status: str = 'result',
 ) -> None:
-    """落 trace：单工具一条（与原调用逐参等价）；多步每步一条成功 execute_tool。
+    """落 trace：单工具一条（与原调用逐参等价）；多步每步一条。
+
+    ``status`` 是**整轮**结论（失败分支传 ``'error'``）；每步自带 ``status`` 时以步为准
+    ——「第 1 步成功、第 2 步失败」必须能分开看，否则失败用例永远只能看到「某一轮错了」，
+    看不出错在哪个工具、带的是哪套参数。
 
     统计口径只记在最后一条，避免多步时把 token / 耗时重复计数。
     """
@@ -285,7 +348,7 @@ def write_traces(
         writer(
             session,
             intent='execute_tool',
-            status='result',
+            status=status,
             tool_name=tool_name,
             tool_params=tool_params,
             latency_ms=latency_ms,
@@ -298,7 +361,7 @@ def write_traces(
         writer(
             session,
             intent='execute_tool',
-            status='result',
+            status=step.get('status', status),
             tool_name=step['tool'],
             tool_params=step['params'],
             latency_ms=latency_ms if last else None,
@@ -307,13 +370,44 @@ def write_traces(
         )
 
 
+def write_failure_traces(
+    writer: Callable,
+    session: Any,
+    result: dict,
+    tool_name: Optional[str],
+    params: dict,
+    latency_ms: Optional[int],
+    tokens: int,
+) -> None:
+    """失败轮落 trace（``status='error'``），逐步参数照样保留。
+
+    WHY（2026-12-04 实测）：失败分支原先只落**一行**、参数取 ``action['tool_params']``
+    ——而 plan 动作没有这个键，trace 里就只剩 ``tool=<首步> / params={}``。事后读起来
+    像「模型没填 period」，实际是我们没记；归因错了，修的方向也就错了。
+    """
+    write_traces(
+        writer,
+        session,
+        result,
+        tool_name=tool_name,
+        tool_params=params,
+        latency_ms=latency_ms,
+        tokens=tokens,
+        guard_hits=[],
+        status='error',
+    )
+
+
 __all__ = [
     'MAX_STEPS',
     'PLAN_INSTRUCTION',
+    'UTTERANCE_KEYS',
     'describe',
     'execute',
     'inherit_params',
     'primary_tool',
+    'remember_params',
     'source_line',
+    'write_failure_traces',
     'write_traces',
 ]

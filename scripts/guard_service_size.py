@@ -441,6 +441,16 @@ NEW_FILE_LIMITS = {
 #   那会让「实现在这儿、为什么这样算在那儿」变成两处真相。
 #   同一 PR 另新增 `services/ai_recognizer/narrative_projection.py`（143/27/12，
 #   走 NEW_FILE_LIMITS），`narrative_runner.py` +11 行仍在 NEW_FILE_LIMITS 内。
+# 2026-12-04 相对时间归一化（D151）按 `--report` **收紧**一条：
+# - `services/ai_recognizer/tools.py` 708→688：三个日期类工具的 `period` /
+#   `start_date` / `end_date` schema 段落抽到新文件
+#   `services/ai_recognizer/time_scope.py`（含归一化与 prompt 区间表，走 NEW_FILE_LIMITS），
+#   主文件只留 `**time_scope.PERIOD_PARAMS` 一行 + `run()` 里一次归一化调用。
+#   同一段文案此前在三个工具里各写一遍，改一处漏两处——抽出去同时消掉了这个漂移源。
+# 2026-12-04 失败轮逐步落 trace 按 `--report` **收紧**一条（同一 PR 后续提交）：
+# - `services/ai_recognizer/agent_loop.py` 800→796 / max_func 302→298：失败分支那段
+#   「9 行 write_traces 调用」下沉为 `plan_executor.write_failure_traces` 一行调用；
+#   失败轮为什么也要按步落 trace 的口径说明随之搬到该函数 docstring。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -471,7 +481,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/advisor_position.py": {'lines': 90, 'max_func': 45, 'max_cc': 7},
     "backend/app/services/advisor_profile.py": {'lines': 180, 'max_func': 59, 'max_cc': 6},
     "backend/app/services/ai_recognizer/__init__.py": {'lines': 34, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 800, 'max_func': 302, 'max_cc': 37},
+    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 796, 'max_func': 298, 'max_cc': 37},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
     "backend/app/services/ai_recognizer/cancellation.py": {'lines': 166, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 35, 'max_func': 6, 'max_cc': 2},
@@ -500,7 +510,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 纯计算与取数已下沉到 services/analytics/rebalance_reference*.py（新文件走
     # NEW_FILE_LIMITS），max_func 91 / max_cc 17 不变——没有放大任何既有函数职责。
     # 理由与实施边界见 docs/spec/agent-rebalance-reference-tool.md §12.6。
-    "backend/app/services/ai_recognizer/tools.py": {'lines': 708, 'max_func': 99, 'max_cc': 18},
+    "backend/app/services/ai_recognizer/tools.py": {'lines': 688, 'max_func': 99, 'max_cc': 18},
     "backend/app/services/analytics/__init__.py": {'lines': 39, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/analytics/behavior.py": {'lines': 340, 'max_func': 194, 'max_cc': 62},
     "backend/app/services/analytics/benchmark_comparison.py": {'lines': 307, 'max_func': 108, 'max_cc': 23},
@@ -1007,6 +1017,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-01 策略状态跃迁预警：72→78（+6：STRATEGY_SIGNAL source_type 及枚举成员登记）。
     "backend/app/core/notification_categories.py": {'lines': 78, 'max_func': 6, 'max_cc': 3},
     "backend/app/core/ratelimit.py": {'lines': 51, 'max_func': 21, 'max_cc': 7},
+    # 相对时间口径唯一定义处（D151）：resolve 纯函数 + PERIOD_KEYS/LABELS。
+    "backend/app/core/relative_time.py": {'lines': 253, 'max_func': 63, 'max_cc': 19},
     "backend/app/core/request_context.py": {'lines': 32, 'max_func': 17, 'max_cc': 5},
     "backend/app/core/request_memo.py": {'lines': 57, 'max_func': 12, 'max_cc': 3},
     "backend/app/core/requests_patch.py": {'lines': 174, 'max_func': 33, 'max_cc': 6},

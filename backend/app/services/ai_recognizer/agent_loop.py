@@ -711,8 +711,9 @@ def _run_agent_impl(
         merged_params = plan_executor.inherit_params(tool_name, state.get('collected_params', {}), tool_params)
         result = plan_executor.execute(action, merged_params, server_ctx, ToolExecutor.run)
         if result['status'] == 'success':
-            # 模型给出的候选参数回写工作内存：下轮起服务端直接续用（P2 消除前端持有）
-            state['collected_params'] = {**state.get('collected_params', {}), **tool_params}
+            # 模型给出的候选参数回写工作内存：下轮起服务端直接续用（P2 消除前端持有）；
+            # 时间口径是话语级的，不写入（见 plan_executor.UTTERANCE_KEYS）
+            state['collected_params'] = plan_executor.remember_params(state.get('collected_params', {}), tool_params)
             state['missing_params'] = []
             break
         # 工具失败：拼错误反馈，进入下一次循环（最多 1 次重试）；不再额外计轮次
@@ -726,14 +727,9 @@ def _run_agent_impl(
         # 因为它会被 persist() 永久写进会话历史，刷新后仍挂在对话里（2026-12-03 实测）
         err = tool_errors.user_text(result.get('err_kind', tool_errors.INTERNAL))
         persist(err)
-        _write_trace(
-            session,
-            intent='execute_tool',
-            status='error',
-            tool_name=tool_name,
-            tool_params=merged_params,
-            latency_ms=llm_ms,
-            tokens=usage['tokens'],
+        # 失败也按逐步落 trace：plan 的参数只在 _plan 里（见 write_failure_traces）
+        plan_executor.write_failure_traces(
+            _write_trace, session, result, tool_name, merged_params, llm_ms, usage['tokens']
         )
         return {'type': 'error', 'content': err, 'session_id': session.session_id}
 

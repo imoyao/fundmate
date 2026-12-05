@@ -29,7 +29,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.ledgers.visibility import restrict_visible
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.ai_recognizer import position_pnl, tool_errors
+from app.services.ai_recognizer import position_pnl, time_scope, tool_errors
 from app.services.ai_recognizer.tools_domain import install_domain_tools
 from app.services.ai_recognizer.visibility_gate import partial_visibility_payload
 from app.services.analytics.benchmark_comparison import build_benchmark_comparison
@@ -430,8 +430,8 @@ TOOLS_METADATA = [
         'name': 'get_portfolio_vs_benchmark',
         'description': '组合同期基准对比：组合区间收益、基准（默认沪深300）同期涨跌幅、超额（百分点）、'
         '最大回撤、日收益相关系数。**带时间区间的收益提问都归本工具**——「近 3 个月 / 近半年 /'
-        '今年以来 / 这段时间赚了多少」「跑赢沪深300了吗」「今年比大盘好还是差」，都传 start_date/end_date'
-        '（起止日按系统提示「今天是」倒推）。返回 available=false 时必须如实告知口径不可用及缺口区间，'
+        '今年以来 / 这段时间赚了多少」「跑赢沪深300了吗」「今年比大盘好还是差」，一律传 period'
+        '（按 system prompt「时间区间表」选口径，**不要自己算日期**）。返回 available=false 时必须如实告知口径不可用及缺口区间，'
         '不得用近似值代替；unavailable_reason=no_baseline 表示区间起点时账户还没有资产（无分母），'
         '此时应建议用户指定更晚的起始日期；partial_visibility 表示只能看见部分账户'
         '（区间收益是全家庭的），按 hint 如实告知，不要拿可见部分比基准',
@@ -442,16 +442,7 @@ TOOLS_METADATA = [
                     'type': 'integer',
                     'description': '家庭 id（服务端自动注入，调用方无需提供）',
                 },
-                'start_date': {
-                    'type': 'string',
-                    'pattern': r'^\d{4}-\d{2}-\d{2}$',
-                    'description': '区间起始日 YYYY-MM-DD，缺省为全期（最早一笔流水确认日）',
-                },
-                'end_date': {
-                    'type': 'string',
-                    'pattern': r'^\d{4}-\d{2}-\d{2}$',
-                    'description': '区间结束日 YYYY-MM-DD，缺省为今日',
-                },
+                **time_scope.PERIOD_PARAMS,
                 'benchmark': {
                     'type': 'string',
                     'enum': sorted(BENCHMARK_INDICES),
@@ -508,16 +499,7 @@ TOOLS_METADATA = [
                     'type': 'integer',
                     'description': '家庭 id（服务端自动注入，调用方无需提供）',
                 },
-                'start_date': {
-                    'type': 'string',
-                    'pattern': r'^\d{4}-\d{2}-\d{2}$',
-                    'description': '统计窗口起始日 YYYY-MM-DD，缺省为全期',
-                },
-                'end_date': {
-                    'type': 'string',
-                    'pattern': r'^\d{4}-\d{2}-\d{2}$',
-                    'description': '统计窗口结束日 YYYY-MM-DD，缺省为今日',
-                },
+                **time_scope.PERIOD_PARAMS,
                 'symbol': {
                     'type': 'string',
                     'description': '限定单个标的代码，缺省统计全部标的',
@@ -541,16 +523,7 @@ TOOLS_METADATA = [
                     'type': 'integer',
                     'description': '家庭 id（服务端自动注入，调用方无需提供）',
                 },
-                'start_date': {
-                    'type': 'string',
-                    'pattern': r'^\d{4}-\d{2}-\d{2}$',
-                    'description': '区间起始日 YYYY-MM-DD，缺省为全期（最早一笔流水确认日）',
-                },
-                'end_date': {
-                    'type': 'string',
-                    'pattern': r'^\d{4}-\d{2}-\d{2}$',
-                    'description': '区间结束日 YYYY-MM-DD，缺省为今日',
-                },
+                **time_scope.PERIOD_PARAMS,
                 'dimension': {
                     'type': 'string',
                     'enum': ['instrument', 'account'],
@@ -684,6 +657,9 @@ class ToolExecutor:
         try:
             candidate: Any = params if isinstance(params, dict) else (params or {})
             merged = apply_server_context(name, candidate, server_ctx or {})
+            # 时间口径归一化：period → 显式起止日（在 schema 校验**之前**，
+            # 这样「模型填了 period」不会被判成未知参数，且下游 service 零改动）
+            merged, scope = time_scope.normalize(name, merged)
             _validate_params(name, merged)
             func = _FUNCTION_MAP.get(name)
             if not func:
@@ -695,7 +671,11 @@ class ToolExecutor:
                 return {'status': 'error', 'msg': f'未注册工具: {name}'}
             data = func(merged)
             logger.info('[agent.tool] ok name={} elapsed={:.2f}s', name, time.monotonic() - started)
-            return {'status': 'success', 'data': data}
+            payload = {'status': 'success', 'data': data}
+            if scope:
+                # 只在真有时间口径时加键：无日期工具的成功结果与改造前逐键一致
+                payload['time_scope'] = scope
+            return payload
         except Exception as e:  # noqa: BLE001  兜底：工具内部异常不让 AgentLoop 崩
             # 失败出口收敛到 tool_errors：原始异常进日志与 msg（只给模型），
             # 用户可见文案由 err_kind 决定——裸 str(e) 曾把整条 INSERT 语句送到前端
