@@ -178,6 +178,11 @@ export interface PositionCreate {
   type: string;
   /** 交易场所 EXCHANGE/OTC（#1662）：缺省时后端按 type 推断（见 constants/market.ts） */
   venue?: string;
+  /**
+   * 成交价口径 market/nav/cost（转托管设计 §3）：区间与整手校验只对 market 生效。
+   * 场外申购（裸码 + fund）由 buyFormPayload 派生显式传 nav。
+   */
+  price_basis?: string;
   account_name?: string;
   ledger_id?: number | null;
   quantity: number;

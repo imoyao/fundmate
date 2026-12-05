@@ -5,7 +5,11 @@
  * 日期口径、排序键、类型着色都属于「口径」，与 el-table 骨架无关；抽成纯 TS 还能被
  * 单测直接覆盖，不必挂载组件。
  */
-import type { ConversionMeta, TransactionDetail } from "@/api/transactions";
+import type {
+  ConversionMeta,
+  TransactionDetail,
+  TransferMeta
+} from "@/api/transactions";
 import { txnTypeLabel } from "@/constants";
 import { formatDate } from "@/utils/date";
 
@@ -28,6 +32,13 @@ export interface TransactionRow {
   display_type?: string | null;
   /** 转换腿的组信息；非转换腿为 null */
   conversion?: ConversionMeta | null;
+  /** 转托管腿的组信息；非转托管腿为 null */
+  transfer?: TransferMeta | null;
+  /**
+   * 折叠后的转托管组信息（`foldTransferGroups` 生成，仅合成行有）：
+   * 同组两腿被折成一行后，行本体保留转出腿的字段，组信息挂这里。
+   */
+  transfer_group?: TransferGroupInfo | null;
   trade_date?: string | null;
   confirm_date?: string | null;
   price?: number | null;
@@ -158,6 +169,89 @@ export function isConversionRow(row: TransactionRow): boolean {
   return displayTypeOf(row) === "convert" || Boolean(row.conversion?.role);
 }
 
+/** 是否转托管腿（转出 / 转入；折叠合成行不在此列——它带 `transfer_group`）。 */
+export function isTransferRow(row: TransactionRow): boolean {
+  return displayTypeOf(row) === "transfer" || Boolean(row.transfer?.role);
+}
+
+/** 折叠后的转托管组（`foldTransferGroups` 的合成行载荷） */
+export interface TransferGroupInfo {
+  group_no: string;
+  /** 场所方向，如 `OTC->EXCHANGE` */
+  direction: string;
+  quantity: number;
+  from_symbol: string;
+  to_symbol: string;
+}
+
+/**
+ * 转托管腿 / 折叠行的方向文案。
+ *
+ * 两腿同日同额反向，若按落库类型展示就是一条「卖出」+ 一条「买入」——正是
+ * 用户对账时最困惑的形态（转换腿当初的同款问题，设计 §4 判据「列表 1 行」）。
+ */
+export function transferRoleLabel(row: TransactionRow): string {
+  if (row.transfer_group) return "转托管";
+  switch (row.transfer?.role) {
+    case "out":
+      return "转托管转出";
+    case "in":
+      return "转托管转入";
+    default:
+      return "转托管";
+  }
+}
+
+/**
+ * 折叠同组转托管腿：同页内齐了两条腿（out + in）的组折成一行，
+ * 行本体取转出腿（日期 / 金额 / 费用都在它上面），组信息挂 `transfer_group`。
+ *
+ * 只折「凑齐两条腿」的组：分页边界上单腿过页时保持腿形态展示（有角色标签，
+ * 不会读成真实买卖），翻页凑齐后自然折上。原行顺序保留——折行出现在
+ * 转出腿原本的位置。
+ */
+export function foldTransferGroups(rows: TransactionRow[]): TransactionRow[] {
+  const groups = new Map<string, TransactionRow[]>();
+  for (const r of rows) {
+    const no = r.transfer?.group_no;
+    if (no && (r.transfer?.role === "out" || r.transfer?.role === "in")) {
+      const list = groups.get(no);
+      if (list) list.push(r);
+      else groups.set(no, [r]);
+    }
+  }
+  const foldedOf = new Map<string, TransactionRow>();
+  for (const [no, list] of groups) {
+    if (list.length < 2) continue;
+    const out = list.find(r => r.transfer?.role === "out") ?? list[0];
+    const inn = list.find(r => r.transfer?.role === "in");
+    foldedOf.set(no, {
+      ...out,
+      transfer_group: {
+        group_no: no,
+        direction: out.transfer?.direction ?? "",
+        quantity: out.quantity ?? inn?.quantity ?? 0,
+        from_symbol: out.symbol ?? "",
+        to_symbol: inn?.symbol ?? out.transfer?.peer_symbol ?? ""
+      }
+    });
+  }
+  const emitted = new Set<string>();
+  const result: TransactionRow[] = [];
+  for (const r of rows) {
+    const no = r.transfer?.group_no;
+    if (no && foldedOf.has(no)) {
+      if (!emitted.has(no)) {
+        result.push(foldedOf.get(no)!);
+        emitted.add(no);
+      }
+      continue;
+    }
+    result.push(r);
+  }
+  return result;
+}
+
 /**
  * 转换腿的方向文案。
  *
@@ -178,16 +272,32 @@ export function conversionRoleLabel(row: TransactionRow): string {
   }
 }
 
-/** 类型标签：转换腿按角色显示，其余走全站唯一的 TXN_TYPE_LABELS。 */
+/** 类型标签：转换 / 转托管按角色显示，其余走全站唯一的 TXN_TYPE_LABELS。 */
 export function typeLabelOf(row: TransactionRow): string {
+  if (row.transfer_group || isTransferRow(row)) return transferRoleLabel(row);
   if (isConversionRow(row)) return conversionRoleLabel(row);
   return txnTypeLabel(row.type) || row.type;
 }
 
-/** 类型着色：转换是内部划转，没有涨跌语义，一律中性色（设计 §6.6）。 */
+/** 类型着色：转换 / 转托管是内部划转，没有涨跌语义，一律中性色（设计 §6.6）。 */
 export function typeClassOf(row: TransactionRow): string {
-  if (isConversionRow(row)) return "txn-type--info";
+  if (isConversionRow(row) || row.transfer_group || isTransferRow(row)) {
+    return "txn-type--info";
+  }
   return typeClass(row.type);
+}
+
+/**
+ * 转托管行（腿或折叠行）的编辑置灰原因；空串 = 不涉及转托管、可编辑。
+ *
+ * 两腿是同一事实的两半（成本平移），单腿改价 / 改份额会把配对撕开——
+ * 转出腿少了 1 份、转入腿还是 390 份，对账时两边都对不上。
+ */
+export function transferEditBlockedReason(row: TransactionRow): string {
+  if (row.transfer_group || isTransferRow(row)) {
+    return "转托管是成组流水（两腿同组），不支持单腿编辑";
+  }
+  return "";
 }
 
 /**

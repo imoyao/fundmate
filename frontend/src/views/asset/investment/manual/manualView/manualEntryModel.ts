@@ -10,7 +10,7 @@
  */
 
 /** 证券账户可用的操作 */
-export type StockOpType = "buy" | "sell" | "dividend" | "split";
+export type StockOpType = "buy" | "sell" | "dividend" | "split" | "transfer";
 
 /** 基金 / 银行（类现金）账户可用的操作 */
 export type FundOpType =
@@ -24,6 +24,9 @@ export type LedgerType = string | null | undefined;
 
 /** 基金组（fund / bank）才有的操作，判定里反复出现 */
 const FUND_LIKE = ["fund", "bank"];
+
+/** 交易所前缀（SH/SZ/BJ）：symbol 的场内形态判据（与后端 core/venues 同口径） */
+export const EXCHANGE_PREFIX_RE = /^(SH|SZ|BJ)/;
 
 export function isFundLike(type: LedgerType): boolean {
   return FUND_LIKE.includes(type ?? "");

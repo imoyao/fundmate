@@ -18,6 +18,8 @@ export interface SecurityOption {
   is_money_fund?: boolean;
   code?: string;
   is_manual?: boolean;
+  /** 场内 LOF/ETF 被「场外申购」开关改写后的场外形（BuyVenueToggle 置位） */
+  otc?: boolean;
 }
 
 /**

@@ -91,6 +91,16 @@
           @done="onConversionDone"
           @positions-loaded="sellableLedgerIds = $event"
         />
+        <!-- 转托管：同一本账内场外 ⇄ 场内迁移份额（转托管设计 §4；自带提交按钮，
+             与转换同理不走全局「确认记账」） -->
+        <VenueTransferForm
+          v-else-if="
+            currentLedgerType === 'stock' && stockOpType === 'transfer'
+          "
+          ref="transferFormRef"
+          :default-ledger-id="selectedLedgerId"
+          @submit-success="onSubmitSuccess"
+        />
         <!-- 未实现功能占位（当前仅防御性兜底：股票/基金操作均已分支覆盖） -->
         <div
           v-else
@@ -104,9 +114,14 @@
 
       <!-- ===== 模块四：底部操作区 → ManualActionBar =====
            转换不走全局「确认记账」：它的提交发生在步骤条第 3 步（确认转换），
-           且第 4 步是结果页——全局按钮在那里没有可提交的对象，故整条隐藏。 -->
+           且第 4 步是结果页——全局按钮在那里没有可提交的对象，故整条隐藏。
+           转托管同理：表单自带提交按钮（份额/费用校验在表单内闭环）。 -->
       <ManualActionBar
-        v-if="selectedLedgerId && fundOpType !== 'convert'"
+        v-if="
+          selectedLedgerId &&
+          fundOpType !== 'convert' &&
+          stockOpType !== 'transfer'
+        "
         :submitting="submitting"
         @cancel="router.back()"
         @submit="handleGlobalSubmit"
@@ -124,6 +139,7 @@ import BuyForm from "@/components/QuickEntry/BuyForm.vue";
 import SellForm from "@/components/QuickEntry/SellForm.vue";
 import DividendForm from "./DividendForm.vue";
 import ConversionForm from "./ConversionForm.vue";
+import VenueTransferForm from "./VenueTransferForm.vue";
 import ManualAccountBar from "./manualView/ManualAccountBar.vue";
 import ManualOpSwitch from "./manualView/ManualOpSwitch.vue";
 import ManualEntryEmpty from "./manualView/ManualEntryEmpty.vue";
@@ -168,6 +184,7 @@ const buyFormRef = ref<InstanceType<typeof BuyForm>>();
 const sellFormRef = ref<InstanceType<typeof SellForm>>();
 const dividendFormRef = ref<InstanceType<typeof DividendForm>>();
 const conversionFormRef = ref<InstanceType<typeof ConversionForm>>();
+const transferFormRef = ref<InstanceType<typeof VenueTransferForm>>();
 
 // ── 未保存离开保护（#1891）──
 // 本页三个表单各自填到一半时切走，数据会静默丢失且无任何提示。
@@ -182,7 +199,8 @@ const isFormDirty = computed(
     buyFormRef.value?.isDirty === true ||
     sellFormRef.value?.isDirty === true ||
     dividendFormRef.value?.isDirty === true ||
-    conversionFormRef.value?.isDirty === true
+    conversionFormRef.value?.isDirty === true ||
+    transferFormRef.value?.isDirty === true
 );
 
 // 守卫内部自己注册 onBeforeRouteLeave，调用方无需接线；
@@ -315,6 +333,7 @@ function onSubmitSuccess() {
       sellFormRef.value?.resetForm();
       dividendFormRef.value?.resetForm();
       conversionFormRef.value?.resetForm();
+      transferFormRef.value?.resetForm();
       ElMessage.success("已重置，请继续录入");
     })
     .catch((action: unknown) => {

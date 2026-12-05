@@ -15,6 +15,7 @@ import {
   CLEARED_BADGE_TITLE,
   compareTradeDate,
   displayTypeOf,
+  foldTransferGroups,
   formatTradeDate,
   isAccountLevel,
   isConversionRow,
@@ -22,6 +23,7 @@ import {
   parseMigrationNote,
   positionStateOf,
   statusTone,
+  transferEditBlockedReason,
   typeClass,
   typeClassOf,
   typeLabelOf,
@@ -262,5 +264,93 @@ describe("转换腿的展示口径（设计 §3.4 / §6.6）", () => {
   it("旧接口没有 display_type 时退回 type，不影响存量行", () => {
     expect(displayTypeOf(row({ type: "buy" }))).toBe("buy");
     expect(isConversionRow(row({ type: "buy" }))).toBe(false);
+  });
+});
+
+describe("转托管腿与折叠（转托管设计 §4）", () => {
+  const leg = (
+    id: number,
+    role: "out" | "in",
+    symbol: string,
+    overrides: Partial<TransactionRow> = {}
+  ): TransactionRow => ({
+    id,
+    type: role === "out" ? "sell" : "buy",
+    display_type: "transfer",
+    transfer: {
+      role,
+      group_no: "Z20261204AAAA",
+      direction: "OTC->EXCHANGE",
+      peer_symbol: role === "out" ? "SZ161715" : "161715"
+    },
+    symbol,
+    quantity: 390,
+    price: 2.561,
+    amount: 998.79,
+    fee: role === "out" ? 5 : 0,
+    ...overrides
+  });
+
+  it("同组两腿折成一行：本体取转出腿，组信息挂 transfer_group", () => {
+    const rows = [
+      leg(1, "out", "161715"),
+      leg(2, "in", "SZ161715"),
+      { id: 3, type: "buy", symbol: "SZ000001" } as TransactionRow
+    ];
+    const folded = foldTransferGroups(rows);
+    expect(folded).toHaveLength(2);
+    expect(folded[0].id).toBe(1);
+    expect(folded[0].transfer_group).toMatchObject({
+      group_no: "Z20261204AAAA",
+      quantity: 390,
+      from_symbol: "161715",
+      to_symbol: "SZ161715"
+    });
+    expect(folded[1].transfer_group).toBeUndefined();
+  });
+
+  it("折叠行类型标签是「转托管」、着色中性；腿按角色显示", () => {
+    const [folded] = foldTransferGroups([
+      leg(1, "out", "161715"),
+      leg(2, "in", "SZ161715")
+    ]);
+    expect(typeLabelOf(folded)).toBe("转托管");
+    expect(typeClassOf(folded)).toBe("txn-type--info");
+    expect(typeLabelOf(leg(9, "out", "161715"))).toBe("转托管转出");
+    expect(typeLabelOf(leg(10, "in", "SZ161715"))).toBe("转托管转入");
+  });
+
+  it("分页边界单腿过页：不折叠，保持腿形态（不会读成真实买卖）", () => {
+    const rows = [
+      leg(1, "out", "161715"),
+      { id: 3, type: "buy" } as TransactionRow
+    ];
+    const folded = foldTransferGroups(rows);
+    expect(folded).toHaveLength(2);
+    expect(folded[0].transfer_group).toBeUndefined();
+    expect(typeLabelOf(folded[0])).toBe("转托管转出");
+  });
+
+  it("原行顺序保留：折行出现在转出腿原本的位置", () => {
+    const rows = [
+      { id: 0, type: "dividend" } as TransactionRow,
+      leg(1, "out", "161715"),
+      { id: 5, type: "deposit" } as TransactionRow,
+      leg(2, "in", "SZ161715")
+    ];
+    const folded = foldTransferGroups(rows);
+    expect(folded.map(r => r.id)).toEqual([0, 1, 5]);
+  });
+
+  it("成组行编辑置灰：腿与折叠行都给原因，普通行给空串", () => {
+    expect(transferEditBlockedReason(leg(1, "out", "161715"))).not.toBe("");
+    const [folded] = foldTransferGroups([
+      leg(1, "out", "161715"),
+      leg(2, "in", "SZ161715")
+    ]);
+    expect(transferEditBlockedReason(folded)).not.toBe("");
+    expect(
+      transferEditBlockedReason({ id: 3, type: "buy" } as TransactionRow)
+    ).toBe("");
   });
 });
