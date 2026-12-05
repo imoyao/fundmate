@@ -154,6 +154,11 @@ export interface TransactionSummary {
    * 否则用户会看到一笔没发生过的申购成交额。
    */
   convert: TransactionSummaryBucket;
+  /**
+   * 转托管（D150 一等桶）：零现金流——`amount` 恒 0，`count` 是**组数**不是腿数，
+   * 两腿已从买入 / 卖出桶剔除。当前 UI 不渲染该桶，仅对齐后端契约。
+   */
+  transfer: TransactionSummaryBucket;
   /** `Σ fee`（元，全类型） */
   fee: number;
   /** 净投入（元）：正数＝净投入，负数＝净取出；符号必须显示 */
