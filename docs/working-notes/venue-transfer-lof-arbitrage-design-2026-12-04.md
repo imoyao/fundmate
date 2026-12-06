@@ -155,6 +155,13 @@ def validate_trade_price_within_range(data: dict) -> None:
 把身份改写成场外形**，而不是让股票账户去搜场外基金——普通场外基金在股票账户里仍然搜不到，
 这是另一个问题（见 §6）。
 
+> ⚠️ **实现注记（2026-12-06，PR #3459）**：「改写成场外形」指的是**提交身份**，不是改搜索控件里的
+> 那个选项对象。`el-select` 用 `symbol` 当 `value-key` 认选中项，把 `SZ161715` 改成裸码后它匹配不到
+> 候选、`currentLabel` 落到不存在的 `value.label` ⇒ 输入框显示为空；而开关自己的显示条件又依赖
+> 「带前缀的 symbol」⇒ 点一下自隐、切不回来。正确形态是「搜索原形（带前缀，永不改写）+ 场所」
+> 派生出交易身份（`frontend/src/components/QuickEntry/venueOption.ts`），写库仍是裸码 + `fund`
+> + `venue=OTC` + `price_basis=nav`。回归网：`e2e/manual-entry.spec.ts` 的「场外申购：不清空证券…」。
+
 ## 5. 四口径验算（用真实数字）
 
 | 口径 | 数值 | 依据 |
