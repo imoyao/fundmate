@@ -63,9 +63,19 @@ class TestGenerateCashflows:
         assert cf[1] == (dt.date.today(), 1100.0)
 
     def test_skip_none_date(self):
+        # 两个日期都缺失才允许丢弃：没有日期的流水无法放进时间线
         txn = [MockTransaction(None, BusinessType.BUY.code, 50000)]  # 500元 -> 50000分
         cf = generate_cashflows(txn, current_value=0)
         assert len(cf) == 0
+
+    def test_confirm_date_missing_falls_back_to_trade_date(self):
+        # 真实库 002340 实测（2026-12-05 用户报「亏损标的显示盈利」）：渠道导入的
+        # 清仓卖出 confirm_date 为 NULL、trade_date 存在——confirm_date 缺失时
+        # 直接丢弃会把整笔回款踢出现金流，「累计收益」就只剩买入、显示成总投入。
+        # 与 behavior._txn_date 同口径：confirm_date 缺失回退 trade_date。
+        txn = [MockTransaction(None, BusinessType.SELL.code, 120000, trade_date=dt.date(2025, 6, 1))]
+        cf = generate_cashflows(txn, current_value=0)
+        assert cf == [(dt.date(2025, 6, 1), 1200.0)]
 
     def test_mixed_types(self):
         txn = [
