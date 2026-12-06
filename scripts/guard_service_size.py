@@ -665,7 +665,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/ledger_presenter.py": {'lines': 82, 'max_func': 57, 'max_cc': 10},
     # 2026-12-02 D147 按 --report 实测收紧一项：接入摊薄成本时把总市值聚合的注释
     # 压回一行，max_func 120→119（只减不增，非放宽）。
-    "backend/app/services/ledger_service.py": {'lines': 697, 'max_func': 119, 'max_cc': 23},
+    # 2026-12-06 #3455：货基「确认中」预估迁出至 money_fund_pending.py，697→665 收紧。
+    "backend/app/services/ledger_service.py": {'lines': 665, 'max_func': 119, 'max_cc': 23},
     # 2026-11-07 收紧（非放宽）：P0 派生上移 + 压注释 665→664；随后把「分组↔口径
     # 一致性守卫」抽到 services/ledger_category_guard.py（新文件走 NEW_FILE_LIMITS），
     # update_ledger 由 4 行分支收成 1 行调用 ⇒ 664→663 / 154→152 / 49→48。
