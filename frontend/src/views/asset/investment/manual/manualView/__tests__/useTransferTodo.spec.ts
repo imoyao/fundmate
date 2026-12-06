@@ -83,7 +83,9 @@ describe("useTransferTodo", () => {
 
   it("「本次忽略」按「持仓 + 份数」做指纹：份额变了会重新出现", async () => {
     const todo = useTransferTodo(makeDeps());
-    getTransferTodos.mockResolvedValue({ data: { pending_transfer: [item()] } });
+    getTransferTodos.mockResolvedValue({
+      data: { pending_transfer: [item()] }
+    });
     await todo.reload();
 
     todo.dismiss(item());
@@ -130,7 +132,9 @@ describe("useTransferTodo", () => {
     getTransferTodos.mockResolvedValue({ data: { pending_transfer: [] } });
     await todo.reload();
 
-    getTransferTodos.mockResolvedValue({ data: { pending_transfer: [item()] } });
+    getTransferTodos.mockResolvedValue({
+      data: { pending_transfer: [item()] }
+    });
     await todo.reloadAfterSubmit();
 
     expect(info).not.toHaveBeenCalled();
