@@ -36,6 +36,7 @@ from app.core.money import Money
 from app.domains.portfolios.models import Portfolio
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
+from app.services.analytics.behavior import _txn_date  # 与行为画像共用同一份日期兜底口径
 from app.services.importer.mappings import BusinessType
 from app.services.performance import cashflow_layers
 from app.services.performance.fee_cash import Cashflows, fee_yuan, flow_fee_yuan, signed_cash
@@ -248,18 +249,9 @@ def generate_cashflows(
     }
 
     for txn in transactions:
-        # 日期处理：confirm_date 优先，缺失回退 trade_date（与 analytics/behavior._txn_date
-        # 同口径）。渠道导入的流水普遍只有 trade_date（真实库 002340 清仓卖出实测）——
-        # 此前直接丢弃会把整笔回款踢出现金流，「累计收益 = 市值 − 净投入」就只剩买入侧，
-        # 亏损清仓的标的反而显示成「收益 = −总投入」（再被前端丢负号放大成盈利假象）。
-        # 只有 trade_date 也缺失（时间线上无处安放）才允许跳过。
-        txn_date = txn.confirm_date
-        if isinstance(txn_date, dt.datetime):
-            txn_date = txn_date.date()
-        if txn_date is None:
-            txn_date = txn.trade_date
-            if isinstance(txn_date, dt.datetime):
-                txn_date = txn_date.date()
+        # 日期：confirm_date 优先、trade_date 兜底（复用 behavior._txn_date，两处字面同源）。
+        # 渠道导入的流水普遍只有 trade_date——此前直接丢弃会把整笔回款踢出现金流（002340 实测）。
+        txn_date = _txn_date(txn)
         if txn_date is None:
             continue
         txn_asset_type = getattr(txn, 'asset_type', None)
