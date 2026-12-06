@@ -10,7 +10,7 @@
 每条判据都配一个反向对照（不是「凡有悬空就拦」），因为过宽的闸门会让人改不动数据。
 """
 
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -171,6 +171,27 @@ def test_supplement_allows_different_price_same_day(db, ledger):
     apply_decision(db, 1, _sell_payload(ledger.id))
 
     assert db.query(Transaction).filter_by(txn_type='sell').count() == 2
+
+
+def test_supplement_rejects_trade_date_only_duplicate(db, ledger):
+    """#3453 同族：既有流水与补录 payload 都只有 trade_date（渠道导入形态）⇒ 同样要拦。
+
+    此前 `_duplicate_of` 对 payload 缺 confirm_date 直接不判重，同一笔清仓卖出可以
+    被补录两遍——判重键的「同日」应按归属日口径（confirm_date 优先、trade_date 兜底）。
+    """
+    pos = _pos(db, ledger.id, 'SZ127033', 100)
+    t = _txn(db, ledger.id, 'SZ127033', shares=30, txn_type='sell', price=36.5, position_id=pos.id)
+    t.confirm_date = None
+    t.trade_date = datetime(2024, 6, 12, 9, 30)  # 带时分秒的存量形态
+    db.flush()
+
+    payload = _sell_payload(ledger.id)
+    payload['confirm_date'] = None
+    payload['trade_date'] = '2024-06-12'
+
+    with pytest.raises(ValueError, match='这笔已经记过了'):
+        apply_decision(db, 1, payload)
+    assert db.query(Transaction).filter_by(txn_type='sell').count() == 1
 
 
 # ── 3. 同标的还有流水缺归属 ⇒ 不许补录 ──────────────────────
