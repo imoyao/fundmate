@@ -36,6 +36,7 @@ from app.services.importer.mappings import OP_TYPE_LABEL
 from app.services.importer.nav_fill import navs_on_or_before
 from app.services.importer.near_duplicate import mark_duplicates
 from app.services.importer.registry import get_parser
+from app.services.importer.value_consistency import reconcile_amount_share_nav
 from app.services.txn_name_resolver import display_asset_name
 
 # 资金划转 = 钱在银行与证券账户之间搬动，方向由 business_type 的存入/取出表达。
@@ -146,6 +147,11 @@ class ParsingMixin:
             if not rec.import_hash:
                 rec.import_hash = parser.compute_import_hash(rec) if parser else compute_record_hash(source, rec)
 
+        # 三值自洽校验（金额 ÷ 份额 ⇒ 成交净值），见 importer/value_consistency。
+        # **必须排在算 hash 之后**：指纹含 nav，先改 nav 会让同一份 CSV 重导时
+        # 算出新指纹、被当成新行重复入库，且与库里历史指纹（按源列 2 位净值算）永久失配。
+        reconcile_amount_share_nav(records)
+
         # 转换为前端格式
         rows = []
         for rec in records:
@@ -198,6 +204,10 @@ class ParsingMixin:
                     'notes': rec.raw_op_type or '',
                     'source': rec.source,  # 前端回传用
                     'is_calculated': rec.is_calculated,
+                    # 净值来源（'implied' = 金额÷份额反推）与三值矛盾提示；
+                    # 与 link_warning 分开：配对税额存疑 ≠ 金额份额对不上，前端分档展示
+                    'nav_basis': rec.nav_basis,
+                    'nav_warning': rec.nav_warning,
                 }
             )
 

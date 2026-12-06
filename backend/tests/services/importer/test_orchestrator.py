@@ -1268,3 +1268,58 @@ def test_fill_nav_uses_trade_day_nav_not_confirm_day(db):
     assert records[0].nav == Decimal('0.9316')
     assert records[0].shares == Decimal('10.7342')
     assert records[0].is_calculated is True
+
+
+def test_preview_refines_nav_to_4dp_but_hash_keeps_source_nav(db):
+    """预览行的 price 用反推的 4 位净值，import_hash 仍按源列 2 位净值算。
+
+    为什么顺序不能反：hash 指纹含 nav（f'{float(nav):.4f}'）。若先改 nav 再算 hash，
+    同一份 CSV 重导会算出新指纹、被当成新行重复入库；而库里历史指纹都是按源列
+    2 位算的，一旦漂移就再也对不上（去重彻底失效）。
+    """
+    rec = StandardTransactionRecord(
+        confirm_date=date(2023, 3, 13),
+        asset_type='fund',
+        symbol='014330',
+        name='国联优势产业混合C',
+        business_type='buy',
+        amount=Decimal('40.88'),
+        account_name='天天基金',
+        shares=Decimal('43.8800'),
+        nav=Decimal('0.9300'),  # 源列只有 2 位
+        source='standard_fund',
+    )
+    # rec 会被就地改精度，指纹要先按源值算下来
+    source_hash = compute_record_hash('standard_fund', rec)
+
+    orch = ImportOrchestrator(db, family_id=1)
+    row = orch._rows_from_records([rec], None, '', None, source='standard_fund')['rows'][0]
+
+    # 真实成交净值 0.9316（金额 40.88 ÷ 份额 43.88），官方 4 位净值同值
+    assert row['price'] == pytest.approx(0.9316)
+    assert row['nav_basis'] == 'implied'
+    # 指纹必须还是「源列 2 位净值」那一版，否则重导会重复入库
+    assert row['import_hash'] == source_hash
+
+
+def test_preview_flags_contradictory_amount_and_shares(db):
+    """三值真矛盾时预览行带 nav_warning、price 保持源值，不静默改数。"""
+    rec = StandardTransactionRecord(
+        confirm_date=date(2023, 3, 13),
+        asset_type='fund',
+        symbol='014330',
+        name='国联优势产业混合C',
+        business_type='buy',
+        amount=Decimal('100.00'),
+        account_name='天天基金',
+        shares=Decimal('10.0000'),
+        nav=Decimal('1.0000'),
+        source='standard_fund',
+    )
+
+    orch = ImportOrchestrator(db, family_id=1)
+    row = orch._rows_from_records([rec], None, '', None, source='standard_fund')['rows'][0]
+
+    assert row['price'] == pytest.approx(1.0)
+    assert row['nav_warning']
+    assert '请核对' in row['nav_warning']

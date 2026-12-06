@@ -27,6 +27,10 @@
    「确认日的前一个交易日」（场外 T+1 口径）。这批单独标注 ``calendar_inferred``；
 3. **匹配不上 / 有歧义的行**：一律**不写**，列进报告交人工。宁可保留错误日期，
    也不引入一个看起来合理的第二个错误。
+4. **写完必须留痕**：每行在 ``extra.trade_date_source`` 记下它是 ``nav_anchored``
+   （有净值事实支撑）还是 ``calendar_inferred``（按 T+1 通例推的）。推断值写进库
+   就成了「事实」，不留痕等于日后无法分辨——已回填过的行用 ``--tag-existing``
+   单独补标（它们已被 ``build_plan`` 的 WHERE 排除在外，重跑回填补不上）。
 
 ## 用法
 
@@ -36,9 +40,14 @@
     # 写入：必须同时给 --confirm；写前强制 SQLite backup API 备份
     python -m app.tools.backfill_tiantian_trade_date --db backend/invest.db \
         --apply --confirm --backup backend/invest.bak
+
+    # 给「已回填过交易日」的行补溯源标记（不改日期）
+    python -m app.tools.backfill_tiantian_trade_date --db backend/invest.db \
+        --tag-existing --apply --confirm --backup backend/invest.bak
 """
 
 import argparse
+import json
 import sqlite3
 import sys
 from dataclasses import dataclass
@@ -117,6 +126,46 @@ def _prev_trading_day(day: date, lookback: int = CALENDAR_LOOKBACK) -> Optional[
     return None
 
 
+def _anchor_by_nav(plan: Plan, navs: dict, confirm: date, code: str, amount, quantity) -> str:
+    """路线 1：用「金额 ÷ 份额」反查成交净值。
+
+    返回三态，语义必须区分清楚（合并成 bool 会把「歧义」误当成「没命中」而
+    退到日历推断——那等于用一个更差的依据覆盖一个已知不可判定的行）：
+
+    - ``hit``       ：唯一命中，已把 ``new_trade_date`` / ``matched_nav`` 填进 plan；
+    - ``ambiguous`` ：窗口内多日误差相近，分不清；plan 只留 ``note``，**不写**；
+    - ``miss``      ：窗口内没有净值对上，调用方可退日历兜底。
+    """
+    if not (code and amount and quantity):
+        return 'miss'
+    shares = abs(quantity) / 10000.0
+    implied = (abs(amount) / 100.0) / shares
+    plan.implied_nav = implied
+    # 容差随份额精度缩放：份额 0.01 份的量化误差，反推到净值就是 0.01/份额
+    tol = max(NAV_ROUNDING, implied * SHARE_EPS / shares * SHARE_TOL_FACTOR)
+    best = []
+    cursor = confirm - timedelta(days=1)
+    floor = confirm - timedelta(days=LOOKBACK_DAYS)
+    while cursor >= floor:
+        nav = navs.get((code, cursor))
+        if nav and abs(nav - implied) <= tol:
+            best.append((abs(nav - implied), cursor, nav))
+        cursor -= timedelta(days=1)
+    plan.candidates = len(best)
+    if not best:
+        return 'miss'
+    best.sort(key=lambda item: (item[0], -item[1].toordinal()))
+    if len(best) > 1 and best[1][0] <= best[0][0] * AMBIGUITY_RATIO:
+        plan.note = f'歧义：{len(best)} 天内误差相近，跳过'
+        return 'ambiguous'
+    plan.new_trade_date = best[0][1]
+    plan.matched_nav = best[0][2]
+    plan.source = 'nav_anchored'
+    if len(best) > 1:
+        plan.note = f'窗口内 {len(best)} 日命中，误差最优'
+    return 'hit'
+
+
 def build_plan(con: sqlite3.Connection) -> list[Plan]:
     rows = con.execute(
         'SELECT id, symbol, type, confirm_date, trade_date, amount, quantity '
@@ -152,35 +201,12 @@ def build_plan(con: sqlite3.Connection) -> list[Plan]:
         )
 
         # ── 路线 1：成交净值反查（有金额 + 有份额）──
-        if code and amount and quantity:
-            shares = abs(quantity) / 10000.0
-            implied = (abs(amount) / 100.0) / shares
-            plan.implied_nav = implied
-            # 容差随份额精度缩放：份额 0.01 份的量化误差，反推到净值就是 0.01/份额
-            tol = max(NAV_ROUNDING, implied * SHARE_EPS / shares * SHARE_TOL_FACTOR)
-            best = []
-            cursor = confirm - timedelta(days=1)
-            floor = confirm - timedelta(days=LOOKBACK_DAYS)
-            while cursor >= floor:
-                nav = navs.get((code, cursor))
-                if nav and abs(nav - implied) <= tol:
-                    best.append((abs(nav - implied), cursor, nav))
-                cursor -= timedelta(days=1)
-            plan.candidates = len(best)
-            if best:
-                best.sort(key=lambda item: (item[0], -item[1].toordinal()))
-                # 歧义：最佳与次佳误差太接近 ⇒ 分不清是哪天，不写（交人工）
-                if len(best) > 1 and best[1][0] <= best[0][0] * AMBIGUITY_RATIO:
-                    plan.note = f'歧义：{len(best)} 天内误差相近，跳过'
-                    plans.append(plan)
-                    continue
-                plan.new_trade_date = best[0][1]
-                plan.matched_nav = best[0][2]
-                plan.source = 'nav_anchored'
-                if len(best) > 1:
-                    plan.note = f'窗口内 {len(best)} 日命中，误差最优'
-                plans.append(plan)
-                continue
+        # 歧义行与命中行一样「到此为止」：歧义时 new_trade_date 为空，下游不写。
+        # 不能把歧义当 miss 退日历兜底——那是拿更弱的依据覆盖已知不可判定的行。
+        verdict = _anchor_by_nav(plan, navs, confirm, code, amount, quantity)
+        if verdict in ('hit', 'ambiguous'):
+            plans.append(plan)
+            continue
 
         # ── 路线 2：日历兜底（货基/现金，净值恒 1 无法反查）──
         prev = _prev_trading_day(confirm)
@@ -193,15 +219,98 @@ def build_plan(con: sqlite3.Connection) -> list[Plan]:
     return plans
 
 
+def _has_source_tag(extra) -> bool:
+    """``extra`` 里是否已有 ``trade_date_source`` 标记（容忍历史脏 JSON）。"""
+    if not extra:
+        return False
+    try:
+        payload = json.loads(extra)
+    except (TypeError, ValueError):
+        return False
+    return bool(isinstance(payload, dict) and payload.get('trade_date_source'))
+
+
+def build_tag_plan(con: sqlite3.Connection) -> list[Plan]:
+    """已回填过交易日的行：补写 ``extra.trade_date_source`` 溯源标记。
+
+    为什么要单独一条路径：``build_plan`` 的 WHERE 是「``trade_date`` 等于确认日」，
+    而这些行的 trade_date 已经改过了，**会被它自己过滤掉**——重跑回填永远补不上标记。
+    但「这个日期是推断出来的」必须留在库里：否则日后有人查这笔，看到 2025-08-15
+    会以为那是天天基金给的原始交易日，而它其实是按 T+1 通例算的。
+
+    标记只描述**当时是怎么判出来的**，不改日期（值已写定）：能重新净值锚定且与
+    现值一致的标 ``nav_anchored``，其余一律 ``calendar_inferred``——推断就是推断，
+    哪怕它碰巧对，也不该冒充事实。
+    """
+    rows = con.execute(
+        'SELECT id, symbol, type, confirm_date, trade_date, amount, quantity, extra '
+        'FROM transactions '
+        'WHERE account_name LIKE ? AND confirm_date IS NOT NULL '
+        'AND trade_date IS NOT NULL AND date(trade_date) < date(confirm_date) '
+        'ORDER BY confirm_date, id',
+        (ACCOUNT_PATTERN,),
+    ).fetchall()
+    if not rows:
+        return []
+    codes = {str(r[1])[-6:] for r in rows if r[1]}
+    min_day = min(date.fromisoformat(str(r[3])[:10]) for r in rows) - timedelta(days=LOOKBACK_DAYS)
+    max_day = max(date.fromisoformat(str(r[3])[:10]) for r in rows)
+    navs = _load_navs(con, codes, min_day, max_day)
+
+    plans: list[Plan] = []
+    for txn_id, symbol, txn_type, confirm_raw, trade_raw, amount, quantity, extra in rows:
+        if _has_source_tag(extra):
+            continue
+        confirm = date.fromisoformat(str(confirm_raw)[:10])
+        code = str(symbol)[-6:] if symbol else ''
+        plan = Plan(
+            txn_id=txn_id,
+            symbol=code,
+            txn_type=txn_type,
+            confirm_date=confirm,
+            current_trade_date=str(trade_raw)[:10],
+            new_trade_date=None,
+            source='',
+            implied_nav=None,
+            matched_nav=None,
+            candidates=0,
+        )
+        verdict = _anchor_by_nav(plan, navs, confirm, code, amount, quantity)
+        if verdict == 'hit' and plan.new_trade_date and plan.new_trade_date.isoformat() == plan.current_trade_date:
+            plan.source = 'nav_anchored'
+        else:
+            plan.source = 'calendar_inferred'
+            if verdict == 'hit':
+                # 库内日期与重算出的锚定日不一致：标出来，但**不改日期**（那是另一件事）
+                plan.note = f'库内日期与重算锚定日 {plan.new_trade_date} 不符，待人工核对'
+        plans.append(plan)
+    return plans
+
+
 def _fmt(plan: Plan) -> str:
     implied = f'{plan.implied_nav:.4f}' if plan.implied_nav else '-'
     matched = f'{plan.matched_nav:.4f}' if plan.matched_nav else '-'
-    new = plan.new_trade_date.isoformat() if plan.new_trade_date else '—'
+    # 没有新日期时回落显示库内现值：既让 --tag-existing 的报告可读（那份不改日期），
+    # 也让回填报告里的「未解析」行看得出「保持原样」到底是哪一天。
+    if plan.new_trade_date:
+        new = plan.new_trade_date.isoformat()
+    else:
+        new = f'={plan.current_trade_date}' if plan.current_trade_date else '—'
     return (
         f'#{plan.txn_id:<6} {plan.symbol:<8} {plan.txn_type:<8} '
         f'确认{plan.confirm_date} → 交易{new:<12} [{plan.source or "unresolved":<17}] '
         f'反推{implied:<8} 命中{matched:<8} 候选{plan.candidates} {plan.note}'
     )
+
+
+def _report_tag_mode(plans: list[Plan], limit: int) -> None:
+    """``--tag-existing`` 的只读报告：按「能锚定 / 只能推断」分组列出待补标记的行。"""
+    anchored = [p for p in plans if p.source == 'nav_anchored']
+    inferred = [p for p in plans if p.source == 'calendar_inferred']
+    print(f'待补标记 {len(plans)} 笔｜净值锚定 {len(anchored)}｜日历推断 {len(inferred)}')
+    print()
+    for plan in plans if not limit else plans[:limit]:
+        print(_fmt(plan))
 
 
 def main() -> int:
@@ -211,6 +320,11 @@ def main() -> int:
     parser.add_argument('--confirm', action='store_true', help='确认写入')
     parser.add_argument('--backup', help='写前备份路径（--apply 时必填）')
     parser.add_argument('--limit', type=int, default=0, help='只显示前 N 条明细（0=全部）')
+    parser.add_argument(
+        '--tag-existing',
+        action='store_true',
+        help='只给「已回填过交易日」的行补 extra.trade_date_source 溯源标记（不改日期）',
+    )
     args = parser.parse_args()
 
     db_path = Path(args.db)
@@ -219,30 +333,35 @@ def main() -> int:
         return 2
 
     con = sqlite3.connect(f'file:{db_path}?mode=ro', uri=True)
-    plans = build_plan(con)
+    plans = build_tag_plan(con) if args.tag_existing else build_plan(con)
     con.close()
 
-    resolved = [p for p in plans if p.new_trade_date]
-    anchored = [p for p in resolved if p.source == 'nav_anchored']
-    inferred = [p for p in resolved if p.source == 'calendar_inferred']
-    unresolved = [p for p in plans if not p.new_trade_date]
-    changed = [p for p in resolved if p.new_trade_date.isoformat() != p.current_trade_date]
+    if args.tag_existing:
+        _report_tag_mode(plans, args.limit)
+        if not args.apply:
+            return 1 if plans else 0
+    else:
+        resolved = [p for p in plans if p.new_trade_date]
+        anchored = [p for p in resolved if p.source == 'nav_anchored']
+        inferred = [p for p in resolved if p.source == 'calendar_inferred']
+        unresolved = [p for p in plans if not p.new_trade_date]
+        changed = [p for p in resolved if p.new_trade_date.isoformat() != p.current_trade_date]
 
-    print(
-        f'候选 {len(plans)} 笔｜净值锚定 {len(anchored)}｜日历推断 {len(inferred)}｜'
-        f'未解析 {len(unresolved)}｜实际变更 {len(changed)}'
-    )
-    print()
-    shown = resolved if not args.limit else resolved[: args.limit]
-    for plan in shown:
-        print(_fmt(plan))
-    if unresolved:
-        print('\n—— 未解析（保持原样，需人工核对）——')
-        for plan in unresolved:
+        print(
+            f'候选 {len(plans)} 笔｜净值锚定 {len(anchored)}｜日历推断 {len(inferred)}｜'
+            f'未解析 {len(unresolved)}｜实际变更 {len(changed)}'
+        )
+        print()
+        shown = resolved if not args.limit else resolved[: args.limit]
+        for plan in shown:
             print(_fmt(plan))
+        if unresolved:
+            print('\n—— 未解析（保持原样，需人工核对）——')
+            for plan in unresolved:
+                print(_fmt(plan))
 
-    if not args.apply:
-        return 1 if changed or unresolved else 0
+        if not args.apply:
+            return 1 if changed or unresolved else 0
 
     if not args.confirm or not args.backup:
         print('\n--apply 必须同时给 --confirm 与 --backup')
@@ -258,14 +377,32 @@ def main() -> int:
     print(f'\n已备份: {backup}')
 
     write = sqlite3.connect(str(db_path))
+    tagged = 0
     with write:
-        for plan in changed:
-            write.execute(
-                'UPDATE transactions SET trade_date = ? WHERE id = ?',
-                (f'{plan.new_trade_date.isoformat()} 00:00:00.000000', plan.txn_id),
-            )
+        if args.tag_existing:
+            for plan in plans:
+                write.execute(
+                    'UPDATE transactions '
+                    "SET extra = json_set(COALESCE(NULLIF(extra, ''), '{}'), '$.trade_date_source', ?) "
+                    'WHERE id = ?',
+                    (plan.source, plan.txn_id),
+                )
+                tagged += 1
+        else:
+            for plan in changed:
+                write.execute(
+                    'UPDATE transactions '
+                    'SET trade_date = ?, '
+                    "extra = json_set(COALESCE(NULLIF(extra, ''), '{}'), '$.trade_date_source', ?) "
+                    'WHERE id = ?',
+                    (f'{plan.new_trade_date.isoformat()} 00:00:00.000000', plan.source, plan.txn_id),
+                )
+                tagged += 1
     write.close()
-    print(f'已回填 {len(changed)} 笔')
+    if args.tag_existing:
+        print(f'已补标记 {tagged} 笔（日期未改）')
+    else:
+        print(f'已回填 {tagged} 笔（含 extra.trade_date_source 溯源标记）')
     return 0
 
 

@@ -127,6 +127,13 @@ class StandardTransactionRecord:
     error: str = ''  # 解析失败时存放错误信息
     raw_op_type: str = ''  # 新增：原始中文操作类型，用于关联交易配对
     is_calculated: bool = False  # 份额和净值是否为系统自动推算
+    # 净值是怎么来的（见 importer/value_consistency）：'' = 源列原值，
+    # 'implied' = 由「金额 ÷ 份额」反推并覆盖（源列精度不足时提精度）。
+    # 只作溯源与前端展示，不参与任何计算。
+    nav_basis: str = ''
+    # 三值真矛盾的提示（金额 / 份额 / 净值互相对不上，超出精度可解释的范围）。
+    # 非空 = 该行**未**改动任何数字，等用户核对；与 link_warning 语义不同，勿混用。
+    nav_warning: str = ''
     # #1882（决策 (a)）：「疑似重复·勾选保留」行——真插入语义，commit 内以 :keep
     # 后缀绕开 (ledger_id, import_hash) 唯一约束；仅 is_duplicate 行有意义
     keep_duplicate: bool = False
