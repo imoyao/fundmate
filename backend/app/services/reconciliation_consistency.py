@@ -12,7 +12,7 @@ discrepancies），下沉它是**唯一不需要删注释、也不需要动基�
 max_cc ≤ 20 的新文件上限，口径不变。
 """
 
-from datetime import date
+from datetime import date, datetime
 
 from loguru import logger
 from sqlalchemy.orm import Session
@@ -36,14 +36,15 @@ def _group_txns_by_key(db: Session, family_id: int, ledger_id: int | None) -> di
         Transaction.txn_type,
         Transaction.quantity,
         Transaction.confirm_date,
+        Transaction.trade_date,
     ).filter(Transaction.family_id == family_id)
     if ledger_id is not None:
         txn_q = txn_q.filter(Transaction.ledger_id == ledger_id)
     grouped: dict[tuple, list] = {}
-    for ledger_id, symbol, txn_type, quantity, confirm_date in txn_q.all():
+    for ledger_id, symbol, txn_type, quantity, confirm_date, trade_date in txn_q.all():
         if ledger_id is None or not symbol:
             continue
-        grouped.setdefault((ledger_id, symbol), []).append((txn_type, quantity or 0, confirm_date))
+        grouped.setdefault((ledger_id, symbol), []).append((txn_type, quantity or 0, confirm_date, trade_date))
     return grouped
 
 
@@ -56,18 +57,24 @@ def _report_theoretical_qty(txns: list, snapshot_qty: int, anchor_date: date) ->
     强行复用会把这里的「跳过」变成「蒙一个数字」——那正是 #1133 §4 要避免的假红。
 
     - 只看**快照日之后**的流水：之前的已被快照包含，再加一遍就是重复计数；
+      日期归位与 `reconciliation_theory.txn_date` 同口径：confirm_date 优先、
+      trade_date 兜底（002340 清仓卖出只有 trade_date，#3451 同族）——
+      此前整笔跳过会让快照后的卖出不参与轧差，报出假差异；
     - 未知/非增减类型：现金事件（分红、税费等）通常 quantity=0 不影响份额，静默跳过；
       若带非零份额却未分类，告警以免静默漏算 theoretical（#ai-review 次要建议 1）。
     """
     theoretical = int(snapshot_qty)
     last_txn_date = None
-    for txn_type, quantity, confirm_date in txns:
-        if confirm_date is None:
+    for txn_type, quantity, confirm_date, trade_date in txns:
+        d = confirm_date or trade_date
+        if isinstance(d, datetime):
+            d = d.date()
+        if d is None:
             continue
         # 记录最新交易日期（用于温柔提醒文案：快照后是否还有交易活动）
-        if last_txn_date is None or confirm_date > last_txn_date:
-            last_txn_date = confirm_date
-        if confirm_date <= anchor_date:
+        if last_txn_date is None or d > last_txn_date:
+            last_txn_date = d
+        if d <= anchor_date:
             continue
         if txn_type in _ADD_TYPES:
             theoretical += quantity

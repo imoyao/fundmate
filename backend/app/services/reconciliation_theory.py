@@ -19,6 +19,8 @@
 `_theoretical_qty` 的原 docstring 已在此处保留完整版（含为何不能只用全量净额的推导）。
 """
 
+from datetime import datetime
+
 _ADD_TYPES = ('buy', 'deposit', 'split')
 _SELL_TYPES = ('sell', 'withdraw')
 
@@ -33,7 +35,27 @@ def txn_quantity(t) -> int:
     return t.quantity if not isinstance(t, dict) else t['quantity']
 
 
+def txn_date(t):
+    """**参与快照日前后归位的日期**：confirm_date 优先、trade_date 兜底。
+
+    为什么必须有兜底（002340 真实库实测，2026-12-05 用户报告）：渠道导入的
+    清仓卖出可能 confirm_date=NULL、只有 trade_date。锚点口径若把无 confirm_date
+    的流水整笔跳过，快照后的卖出就不参与轧差——理论份额停在快照值 4119.36 份、
+    账上 0，报出「差 -4119.36 份」的假差异。与 XIRR `generate_cashflows`、
+    `analytics/behavior._txn_date` 同一兜底口径（#3451 同族）：**同页多服务的
+    日期语义必须同源**。两个日期都缺失才返回 None（时间线上无处安放）。
+    """
+    if isinstance(t, dict):
+        d = t.get('confirm_date') or t.get('trade_date')
+    else:
+        d = getattr(t, 'confirm_date', None) or getattr(t, 'trade_date', None)
+    if isinstance(d, datetime):
+        d = d.date()
+    return d
+
+
 def txn_confirm_date(t):
+    """原始确认日（不做兜底）。锚点口径的日期归位请用 `txn_date`。"""
     return t.confirm_date if not isinstance(t, dict) else t.get('confirm_date')
 
 
@@ -71,7 +93,7 @@ def theoretical_qty(txns, position) -> int:
     if has_anchor(position):
         total = int(position.snapshot_quantity)
         for t in txns:
-            d = txn_confirm_date(t)
+            d = txn_date(t)
             if d is None or d <= position.snapshot_date:
                 continue
             if txn_type(t) in _ADD_TYPES:
