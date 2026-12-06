@@ -135,7 +135,15 @@ function backendMessageOf(e: unknown): string {
 /** 「按类型批量配置目标」的分组项（与 previewPipeline.groupAllocationByType 同源） */
 type AllocationGroup = ReturnType<typeof groupAllocationByType>[number];
 
-export function useImportWizard() {
+export function useImportWizard(
+  options: {
+    /**
+     * 卖出前兜底（D152 第 4 点）：提交**之前**检查「场内解释不了的卖出是否来自场外
+     * 转托管」，返回 false = 用户取消（不导入）。缺省不检查（其他入口不需要）。
+     */
+    guardBeforeImport?: (rows: unknown[]) => Promise<boolean>;
+  } = {}
+) {
   const router = useRouter();
   // #1239 草稿层：交易/交割单导入 = 域 C
   const { saveDraft, getDraftWithSet, discardDraft } = useReconDraft();
@@ -1022,6 +1030,15 @@ export function useImportWizard() {
       .map(row => (row.is_duplicate ? { ...row, keep_duplicate: true } : row));
     if (rowsToImport.length === 0)
       return ElMessage.warning("没有可导入的有效记录");
+
+    // D152 第 4 点：提交前先问一句「这些卖出是从场外转来的吗」。用户确认后由该守卫
+    // **先补真实转托管两腿**再放行——否则这批卖出会在 commit 里落成孤儿（4556 就是这样来的）。
+    // 取消 = 整批不导入（不是「照原样导入」，那是兜底框里的另一个按钮）。
+    if (
+      options.guardBeforeImport &&
+      !(await options.guardBeforeImport(rowsToImport))
+    )
+      return;
 
     importing.value = true;
     try {

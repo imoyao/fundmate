@@ -155,7 +155,7 @@ def _pending_transfer_items(db: Session, family_id: int, positions: list[Positio
     listed = _listed_codes(db, codes)
     traded = _exchange_traded_codes(db, family_id, codes)
     last_buys = _last_buy_dates(db, family_id, codes)
-    tradable = {c for c in codes if c[:2] in SZ_FUND_PREFIXES} | listed | traded
+    tradable = exchange_tradable_codes(db, family_id, codes)
 
     ledger_names = _ledger_names(db, {p.ledger_id for p in otc_rows})
     items = []
@@ -177,6 +177,29 @@ def _pending_transfer_items(db: Session, family_id: int, positions: list[Positio
         items.append(_pending_payload(row, ledger_names, day))
     items.sort(key=lambda it: (it['reason'] != PENDING_REASON_NEW_BUY, -(it['quantity'] or 0)))
     return items
+
+
+def exchange_tradable_codes(db: Session, family_id: int, codes: set[str]) -> set[str]:
+    """「这个代码场内真的能交易」——P1 待办与 P4 卖出兜底**共用**的同一道门。
+
+    设计 §4.2：两个消费端必须是同一个函数。拆成两份实现时，总有一份先漏掉这道门，
+    于是每只场外基金都被列成待办（2026-12-06 实测 220 条）。
+
+    三源取并集，缺一不可：
+    - `15x/16x` 深市基金段（代码段本身可判定）；
+    - 证券名录里有场内基金形态的行（``SZ161715``）；
+    - 场内有 ``asset_type='etf'`` 流水（比名录更硬的「用过场内」）。
+    """
+    if not codes:
+        return set()
+    listed = _listed_codes(db, codes)
+    traded = _exchange_traded_codes(db, family_id, codes)
+    return {code for code in codes if code[:2] in SZ_FUND_PREFIXES} | listed | traded
+
+
+def latest_otc_buy_dates(db: Session, family_id: int, codes: set[str]) -> dict[str, date]:
+    """各代码**最近一次场外买入**日（裸码口径）。P4 用它过「时序」那道门。"""
+    return _last_buy_dates(db, family_id, codes)
 
 
 def _is_otc_holding(position: Position) -> bool:
@@ -378,4 +401,6 @@ __all__ = [
     'PENDING_REASON_NEW_BUY',
     'TRANSFER_LEAD_TRADING_DAYS',
     'build_lof_transfer_todos',
+    'exchange_tradable_codes',
+    'latest_otc_buy_dates',
 ]
