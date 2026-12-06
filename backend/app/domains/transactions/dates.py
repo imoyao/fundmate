@@ -214,6 +214,26 @@ def resolve_trade_date(trade_date, confirm_date=None):
     return today_shanghai()
 
 
+def txn_day(txn) -> Optional[date]:
+    """单条流水的**归属日**（Python 版）：``confirm_date`` 优先、``trade_date`` 兜底。
+
+    与 :func:`confirm_day_expr` 同序——问的是「份额哪天真正变动」，而不是「用户看到
+    的是哪天」。这条语义在库里被实现了四份（``analytics.behavior._txn_date`` /
+    ``position_write_support._txn_effective_date`` / ``pnl_calendar._effective_day`` /
+    ``reconciliation_theory.txn_date``），新代码一律走这里，别再加第五份。
+
+    只认 ORM 属性（或同形态 duck-type 对象）。两列都缺 ⇒ ``None``：时间线上无处
+    安放，由调用方决定「跳过」还是「告警」——**不得**回落到今天，那会把历史流水
+    伪装成今天的交易。
+    """
+    d = getattr(txn, 'confirm_date', None)
+    if d is None:
+        d = getattr(txn, 'trade_date', None)
+    if isinstance(d, datetime):
+        return d.date()
+    return d if isinstance(d, date) else None
+
+
 def patch_txn_dates(txn, data: dict) -> bool:
     """编辑弹窗的日期补丁：按键应用 ``trade_date`` / ``confirm_date`` 并做终值守卫。
 
@@ -281,4 +301,5 @@ __all__ = [
     'patch_txn_dates',
     'prepare_write_kwargs',
     'resolve_trade_date',
+    'txn_day',
 ]

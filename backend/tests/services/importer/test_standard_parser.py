@@ -2,11 +2,12 @@
 # -*- coding: utf-8 -*-
 """测试标准模板解析器"""
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 
+from app.core.time_utils import today_shanghai
 from app.services.importer.parsers.standard import FundStandardParser, StockStandardParser
 
 
@@ -141,6 +142,25 @@ class TestStandardFundParser:
         valid, errors = parser.validate(records)
         assert len(valid) == 0
         assert len(errors) > 0
+
+    def test_validate_accepts_t_plus_1_confirm_date(self, parser):
+        """今天买入、确认日 T+1（明天）必须放行。
+
+        场外基金份额 T+1 登记，当天导入当天的申购时确认日必然在明天。旧实现拿确认日
+        与今天比，把这类行整批判成「未来日期」，用户只能改日期或等一天再导。
+        判据是**交易日**不晚于今天；确认日的未来是正常事实。
+        """
+        today = today_shanghai()
+        csv_content = (
+            '确认日期,交易日期,基金代码,业务类型,金额\n'
+            f'{(today + timedelta(days=1)).isoformat()},{today.isoformat()},014330,申购,10.00\n'
+        )
+        records, _ = parser.parse(csv_content.encode('utf-8'))
+        valid, errors = parser.validate(records)
+        assert errors == []
+        assert len(valid) == 1
+        # 确认日原样保留（T+1 是事实，不是要修的错）
+        assert valid[0].confirm_date == today + timedelta(days=1)
 
 
 class TestStandardStockParser:

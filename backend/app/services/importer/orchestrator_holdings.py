@@ -18,6 +18,7 @@ from sqlalchemy import func
 from app.core.constants import PositionSource
 from app.core.exceptions import ErrorCode, SBException
 from app.core.money import Money
+from app.core.time_utils import today_shanghai
 from app.core.venues import resolve_venue
 from app.domains.ledgers.constants import (
     map_channel_category_to_ledger_type,
@@ -269,7 +270,7 @@ class HoldingsMixin:
             try:
                 snapshot_date = datetime.strptime(snap_str, '%Y-%m-%d').date()
             except (ValueError, TypeError):
-                snapshot_date = date.today()
+                snapshot_date = today_shanghai()
 
         # 金融口径收口（#1375）：前端 row 的数值经 Decimal(str(x)) 收口，禁止 float 域中转
         price = Decimal(str(row.get('price', 0) or 0))
@@ -369,7 +370,7 @@ class HoldingsMixin:
         先判类型再 strptime，避免对 date 对象调用 strptime 抛 TypeError。
         """
         if not snap_str:
-            return date.today()
+            return today_shanghai()
         if isinstance(snap_str, datetime):
             return snap_str.date()
         if isinstance(snap_str, date):
@@ -915,7 +916,7 @@ class HoldingsMixin:
 
         # 新建 active Position（E账户快照数据）；哈希用渠道维度（不含 source_broker），
         # 与影子记录哈希区分，避免撞 uq_positions_import_hash
-        snapshot_date = shadow_pos.confirm_date or date.today()
+        snapshot_date = shadow_pos.confirm_date or today_shanghai()
         channel_hash = compute_position_hash(shadow_pos.source, ledger.id, shadow_pos.symbol, snapshot_date)
         new_pos = Position(
             symbol=shadow_pos.symbol,

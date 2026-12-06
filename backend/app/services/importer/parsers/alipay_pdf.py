@@ -69,8 +69,8 @@ class AlipayPDFParser(BaseImportParser):
                 errors.append(SBImportError(line_num, 'symbol', '基金代码不能为空'))
             elif not rec.amount or rec.amount <= 0:
                 errors.append(SBImportError(line_num, 'amount', '确认金额必须大于0'))
-            elif rec.confirm_date and rec.confirm_date > today_shanghai():
-                errors.append(SBImportError(line_num, 'confirm_date', '确认日期不能晚于今天'))
+            elif (rec.trade_date or rec.confirm_date) > today_shanghai():
+                errors.append(SBImportError(line_num, 'trade_date', '交易日期不能晚于今天'))
             elif rec.business_type not in VALID_OP_TYPES:
                 errors.append(SBImportError(line_num, 'business_type', f'不支持的业务类型: {rec.business_type}'))
             else:

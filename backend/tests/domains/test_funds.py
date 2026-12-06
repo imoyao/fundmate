@@ -3,7 +3,7 @@
 # Date : 2026/5/11 19:34
 # File : test_funds.py
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -938,3 +938,55 @@ def test_重叠度端点无持仓时返回空结构而非报错(client):
     # 不是取数失败（degraded），是真的没有持仓 —— 两者含义不同，前端要分开渲染
     assert data['degraded'] is False
     assert data['source'] == 'fund_holdings'
+
+
+def test_redeem_fee_counts_buy_lot_with_only_trade_date(db, make_position, make_transaction):
+    """只有交易日、没有确认日的买入批次必须参与 FIFO，不能被静默跳过。
+
+    旧实现 `if not txn.confirm_date: continue` 会把这类批次整笔丢掉：既少算这批的
+    赎回费，又让后续批次顶上来配对（FIFO 顺序错位）；份额不够时还会抛「持仓份额不足」，
+    用户看到的是一笔根本卖不掉的持仓。归属日口径见 `dates.txn_day`。
+    """
+    sell_date = date(2026, 7, 10)
+
+    r1 = RedeemRule(start_day=0, end_day=7)
+    r2 = RedeemRule(start_day=30, end_day=None)
+    db.add_all([r1, r2])
+    db.flush()
+    db.add(FeeRatio(fund_code='000002', fee_type='redeem', rate=0.015, redeem_rule_id=r1.id))
+    db.add(FeeRatio(fund_code='000002', fee_type='redeem', rate=0.0, redeem_rule_id=r2.id))
+    db.commit()
+
+    position = make_position(
+        symbol='000002', name='测试基金二', asset_type='fund', quantity=1000, avg_price=1.0, account_name='测试账户'
+    )
+    db.flush()
+
+    # 老批次：只有交易日（40 天前，费率 0）
+    old_lot = make_transaction(
+        position_id=position.id,
+        ledger_id=position.ledger_id,
+        txn_type='buy',
+        quantity=300,
+        price=1.0,
+        trade_date=datetime(2026, 6, 1),
+    )
+    # 新批次：确认日 3 天前（费率 1.5%）
+    new_lot = make_transaction(
+        position_id=position.id,
+        ledger_id=position.ledger_id,
+        txn_type='buy',
+        quantity=700,
+        price=1.0,
+        confirm_date=sell_date - timedelta(days=3),
+    )
+    db.add_all([old_lot, new_lot])
+    db.commit()
+    # 夹具默认拿交易日补确认日，这里显式清掉，才是「渠道导入只给交易日」的真实形态
+    old_lot.confirm_date = None
+    db.commit()
+
+    result = FundService.estimate_redeem_fee(db, position_id=position.id, sell_date=sell_date, sell_shares=1000.0)
+
+    # 300 份（0%）+ 700 份（1.5% × 1.0 元）= 10.5 元
+    assert result['total_fee'] == pytest.approx(10.5)

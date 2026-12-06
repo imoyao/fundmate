@@ -661,3 +661,107 @@ def test_preview_opening_mode_uses_holdings_tool(fake_upstream, tzzb_key):
     assert result['rows'][0]['op_type'] == 'deposit'
     assert result['rows'][0]['trade_date'] == '2026-11-29'
     assert result['rows'][0]['quantity'] == 13500.0
+
+
+# ───────────────── 4. 基金流水的日期归属（确认日 ≠ 交易日）─────────────────
+# 上游 `queryFundSummaryHistory` 的七个列里**没有交易日**，只有 `confirmDate`。
+# 旧实现把它直接赋给预览行的 `trade_date`：交易日期列显示的是 T+1，用户拿确认单
+# 逐笔核对时永远差一天（与天天基金 CSV 同族）。而判重键是按行日期建的，日期换了
+# 归属就必须同步改键，否则键里留空串 —— #3326 那批重复入库会悄悄复发。
+
+
+def _raw_fund(**overrides):
+    base = {
+        'accountName': '稳稳的幸福',
+        'fundCode': '018550',
+        'fundName': '金鹰研究驱动混合C',
+        'transAmount': '3000.00',
+        'transCount': '3591.52',
+        'confirmDate': '2026-11-23',
+        'opName': '申购',
+    }
+    base.update(overrides)
+    return base
+
+
+def _map_fund(**overrides):
+    return map_fund_row(_raw_fund(**overrides), account_name='手工基金', ledger_id=11, provider='tzzb')
+
+
+def test_fund_row_puts_upstream_date_in_confirm_date_only():
+    """上游只有确认日 ⇒ 归 confirm_date，trade_date 留空（未知不伪造）。"""
+    row = _map_fund()
+    assert row['confirm_date'] == '2026-11-23'
+    assert row['trade_date'] == ''
+
+
+def test_fund_row_without_trade_date_is_still_near_duplicate(db):
+    """预览行只有确认日时，判重键必须回落到确认日。
+
+    库里这笔试算是手工录的（无 import_hash），指纹看不见它，只能靠「同日同额」认。
+    若键里用空的 trade_date，这笔会被判成新行而重复入库。
+    """
+    rows = [_map_fund()]
+    db.add(
+        Transaction(
+            ledger_id=11,
+            family_id=1,
+            symbol='018550',
+            asset_type='fund',
+            txn_type='buy',
+            trade_date=None,
+            confirm_date=date(2026, 11, 23),
+            quantity=35915200,
+            price=8353,
+            amount=300000,
+        )
+    )
+    db.commit()
+
+    mark_duplicates(db, 11, rows)
+    assert rows[0]['is_duplicate'] is True
+
+
+def test_commit_skips_fund_flow_already_recorded_by_confirm_date(db, no_backfill):
+    """提交前最后一道闸：库内已有同确认日的同一笔，不再写第二条。"""
+    db.add(
+        Transaction(
+            ledger_id=11,
+            family_id=1,
+            symbol='018550',
+            asset_type='fund',
+            txn_type='buy',
+            trade_date=None,
+            confirm_date=date(2026, 11, 23),
+            quantity=35915200,
+            price=8353,
+            amount=300000,
+        )
+    )
+    db.commit()
+
+    rows = [_map_fund()]
+    assign_hashes(rows)
+    result = _commit(rows)
+
+    assert result['imported'] == 0, result
+    db.expire_all()
+    assert db.query(Transaction).filter(Transaction.ledger_id == 11).count() == 1
+
+
+def test_fund_flow_commits_with_null_trade_date(db, no_backfill):
+    """落库结果：确认日进 ``confirm_date``、``trade_date`` 留 NULL。
+
+    这是本组用例的终点断言——前面钉的是映射与判重，这里钉「库里到底存了什么」。
+    旧实现库里那一列会是 2026-11-23（T+1 的确认日被当成成交日），用户拿确认单
+    逐笔核对时日期永远对不上，且从此分不出「同一天成交」与「T+1 确认」。
+    """
+    rows = [_map_fund()]
+    assign_hashes(rows)
+    result = _commit(rows)
+    assert result['imported'] == 1, result
+
+    db.expire_all()
+    txn = db.query(Transaction).filter(Transaction.ledger_id == 11).one()
+    assert txn.confirm_date == date(2026, 11, 23)
+    assert txn.trade_date is None
