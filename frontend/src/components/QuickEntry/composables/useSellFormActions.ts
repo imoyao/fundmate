@@ -25,6 +25,13 @@ export function useSellFormActions(deps: {
   /** 只复位「用户手改过费用」标记，允许按规则重算 */
   resetFeeManualFlag: () => void;
   calculateFeeAndRate: () => void;
+  /**
+   * 外部预填的持仓 id（「套利待办 · 待卖出」那一步，`SellForm` 透传 props）。
+   *
+   * 放在这里而不是组件里，是为了不把选择动作复制成第二份：预填 = 「替用户点一次
+   * 持仓下拉」，必须走同一个 `onPositionSelect`（含价格默认、费率重算、日期复位）。
+   */
+  prefillPositionId?: () => number | null;
 }) {
   const { form, selectedPosition, qtyTouched, showPositionSelect } = deps;
 
@@ -73,5 +80,22 @@ export function useSellFormActions(deps: {
     // 股票价格区间由 useSecurityPriceRange 随持仓/交易日自动刷新（#948 统一约束）
   }
 
-  return { clearFormData, onAccountChange, onPositionSelect };
+  /** 已应用的预填 id：只应用一次，避免用户清空选择后被列表刷新重新选中 */
+  let appliedPrefill: number | null = null;
+
+  /**
+   * 应用外部预填（持仓列表到了才落，列表异步）。
+   *
+   * 调用方在 `fetchPositionsByAccount()` 之后调一次即可；`accountPositions` 为空时
+   * 直接返回、不消耗 id——「拿不到输入」不算应用过，下次列表到了还能补上。
+   */
+  function applyPrefill(): void {
+    const id = deps.prefillPositionId?.() ?? null;
+    if (!id || id === appliedPrefill) return;
+    if (!deps.accountPositions.value.some(p => p.id === id)) return;
+    appliedPrefill = id;
+    onPositionSelect(id);
+  }
+
+  return { clearFormData, onAccountChange, onPositionSelect, applyPrefill };
 }

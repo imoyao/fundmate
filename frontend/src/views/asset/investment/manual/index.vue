@@ -24,6 +24,19 @@
         boxShadow: 'var(--shadow-raised)'
       }"
     >
+      <!-- ===== 模块零：套利待办（场外申购 → 转场内 → 卖出 的中间步骤）=====
+           跨几天到几周，忘掉第二步是必然；摆在这里让「还有一步没完」可见。
+           判据与派生都在后端（services/lof_transfer_todo），本卡只呈现与预填。 -->
+      <TransferTodoCard
+        :pending="pendingTransfer"
+        :ready="readyToSell"
+        :loading="todoLoading"
+        :ledger-types="ledgerTypes"
+        @transfer="startTransfer"
+        @sell="startSell"
+        @dismiss="dismissTodo"
+      />
+
       <!-- ===== 模块一：账户选择区 → ManualAccountBar ===== -->
       <ManualAccountBar
         v-model:selected-ledger-id="selectedLedgerId"
@@ -69,6 +82,7 @@
           :ledgers="ledgers"
           :hide-account-select="true"
           :default-ledger-id="selectedLedgerId"
+          :prefill-position-id="sellPrefillPositionId"
           @submit-success="onSubmitSuccess"
           @positions-loaded="sellableLedgerIds = $event"
         />
@@ -99,6 +113,7 @@
           "
           ref="transferFormRef"
           :default-ledger-id="selectedLedgerId"
+          :prefill-position-id="transferPrefillPositionId"
           @submit-success="onSubmitSuccess"
         />
         <!-- 未实现功能占位（当前仅防御性兜底：股票/基金操作均已分支覆盖） -->
@@ -131,7 +146,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from "vue";
+import { ref, computed, watch, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { IconifyIconOffline } from "@/components/ReIcon";
@@ -140,6 +155,9 @@ import SellForm from "@/components/QuickEntry/SellForm.vue";
 import DividendForm from "./DividendForm.vue";
 import ConversionForm from "./ConversionForm.vue";
 import VenueTransferForm from "./VenueTransferForm.vue";
+import TransferTodoCard from "./manualView/TransferTodoCard.vue";
+import { useTransferTodo } from "./manualView/useTransferTodo";
+import { useOpTypeSwitch } from "./manualView/useOpTypeSwitch";
 import ManualAccountBar from "./manualView/ManualAccountBar.vue";
 import ManualOpSwitch from "./manualView/ManualOpSwitch.vue";
 import ManualEntryEmpty from "./manualView/ManualEntryEmpty.vue";
@@ -158,7 +176,6 @@ import {
   isSplitOf,
   submitOpTypeOf
 } from "./manualView/manualEntryModel";
-import type { FundOpType, StockOpType } from "./manualView/manualEntryModel";
 
 defineOptions({ name: "ManualEntry" });
 
@@ -176,9 +193,7 @@ const currentLedgerType = computed(() => {
   return ledger?.ledger_type || null;
 });
 
-// 原始值。真正的 opType 是下面两个 computed——直接改 ref 会绕过守卫。
-const stockOpTypeRaw = ref<StockOpType>("buy");
-const fundOpTypeRaw = ref<FundOpType>("subscribe");
+// 原始值走 useOpTypeSwitch 的返回值（原始 ref + 受守卫的 computed 都在那里）。
 
 const buyFormRef = ref<InstanceType<typeof BuyForm>>();
 const sellFormRef = ref<InstanceType<typeof SellForm>>();
@@ -212,51 +227,39 @@ const { confirmDiscard } = useUnsavedChangesGuard(() => isFormDirty.value, {
 
 // ── 切换操作类型也要问一次（#1891 第二步）──
 // 三个表单靠 v-if / v-else-if 互斥渲染，切 opType 会**直接销毁**已填的那个。
-// 这不是路由离开，onBeforeRouteLeave 拦不住——上一轮只补了页面守卫，
-// 用户「点一下卖出标签想看看怎么填」就会丢掉填好的买入表单。
-//
-// 改法：opType 由 computed setter 转发，setter 里先问一次，放弃才真正写值。
-// 模板的 v-model 不用改，computed setter 对它是透明的。
-//
-// UI 回弹：el-radio-group 完全受控于 v-model，setter 拒绝时值没变，选中态自动回到
-// 原项。**这一条没做浏览器复核**，若 Element Plus 版本行为不同，需要在 radio-group
-// 上加 :key 强制重渲染。
-/** 确认框在途：防止连点弹多个框，也防止两次切换交叉写值 */
-const opTypeSwitching = ref(false);
+// 判定与确认逻辑收在 useOpTypeSwitch（切换动作本身不是路由离开，页面守卫拦不住）。
+const { stockOpType, fundOpType, stockOpTypeRaw, fundOpTypeRaw } =
+  useOpTypeSwitch({
+    isFormDirty: () => isFormDirty.value,
+    confirmDiscard
+  });
 
-async function switchOpType(next: string, apply: () => void) {
-  if (opTypeSwitching.value) return;
-  if (!isFormDirty.value) {
-    apply();
-    return;
-  }
-  opTypeSwitching.value = true;
-  try {
-    if (await confirmDiscard()) apply();
-  } finally {
-    opTypeSwitching.value = false;
-  }
-}
-
-const stockOpType = computed({
-  get: () => stockOpTypeRaw.value,
-  set: (v: StockOpType) => {
-    if (v === stockOpTypeRaw.value) return;
-    void switchOpType(v, () => {
-      stockOpTypeRaw.value = v;
-    });
+// ── 套利待办（转托管 / 待卖出）：见 manualView/useTransferTodo ──
+// 卡片点「转场内 / 去卖出」= 切账户 + 切操作类型 + 交出 prefill id，不重选基金。
+const {
+  pendingTransfer,
+  readyToSell,
+  loading: todoLoading,
+  transferPrefillPositionId,
+  sellPrefillPositionId,
+  reload: reloadTodos,
+  reloadAfterSubmit,
+  dismiss: dismissTodo,
+  startTransfer,
+  startSell
+} = useTransferTodo({
+  setLedgerId: id => {
+    selectedLedgerId.value = id;
+  },
+  setStockOp: op => {
+    stockOpType.value = op;
   }
 });
 
-const fundOpType = computed({
-  get: () => fundOpTypeRaw.value,
-  set: (v: FundOpType) => {
-    if (v === fundOpTypeRaw.value) return;
-    void switchOpType(v, () => {
-      fundOpTypeRaw.value = v;
-    });
-  }
-});
+/** 账户类型表：只有证券账户能转托管（卡片据此置灰按钮并说明原因） */
+const ledgerTypes = computed(() =>
+  Object.fromEntries(ledgers.value.map(l => [l.id, l.ledger_type]))
+);
 
 // ── 三个「当前是不是某类操作」的判定 ──
 // 原先模板写一遍（决定渲染哪个表单）、脚本写一遍（决定走哪条提交通道），
@@ -322,6 +325,9 @@ async function handleGlobalSubmit() {
 }
 
 function onSubmitSuccess() {
+  // 先刷待办再弹框：场外申购落库后「待转托管」立刻出现（点 1 申购即开单，
+  // 提示文案由 reloadAfterSubmit 给出），用户关掉弹框就能看到那一条。
+  void reloadAfterSubmit();
   ElMessageBox.confirm("交易记录已成功保存！", "记账成功", {
     confirmButtonText: "继续记录下一笔",
     cancelButtonText: "返回查看持仓",
@@ -361,6 +367,10 @@ watch([stockOpType, fundOpType], () => {
   if (!isSellLike.value && fundOpType.value !== "convert") {
     sellableLedgerIds.value = [];
   }
+});
+
+onMounted(() => {
+  void reloadTodos();
 });
 </script>
 

@@ -10,15 +10,37 @@
 """
 
 from apiflask import APIBlueprint
-from flask import abort, jsonify
+from flask import abort, jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import get_db
 from app.core.validation import parse_body
+from app.domains.ledgers.access import visible_ledger_id_set
 from app.domains.positions.schemas import VenueTransferSubmit
+from app.services.lof_transfer_todo import build_lof_transfer_todos
 from app.services.venue_transfer_service import VenueTransferService
 
 bp = APIBlueprint('positions_transfer', __name__, url_prefix='/api/positions/')
+
+
+@bp.get('/transfer-todos/')
+def list_transfer_todos():
+    """待转托管 / 待卖出两份待办（派生，不落库；设计见
+    ``docs/working-notes/lof-arbitrage-entry-flow-2026-12-06.md``）。
+
+    派生而非建表：三种状态都能由持仓余额 + 转托管腿 + 证券名录推出，多一个实体
+    就多一个会跟账务漂移的真源。判据（含「场内可交易」这道门）全在
+    ``services.lof_transfer_todo``，此处只做 HTTP 编排。
+    """
+    ledger_id = request.args.get('ledger_id', type=int)
+    with get_db() as db:
+        data = build_lof_transfer_todos(
+            db,
+            get_family_id(),
+            ledger_id=ledger_id,
+            visible_ledger_ids=visible_ledger_id_set(db),
+        )
+    return jsonify({'data': data, 'message': 'ok'})
 
 
 @bp.post('/<int:id>/transfer/')

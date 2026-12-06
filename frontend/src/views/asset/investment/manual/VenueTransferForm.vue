@@ -110,7 +110,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed } from "vue";
+import { ref, reactive, computed, watch } from "vue";
 import type { FormInstance } from "element-plus";
 import { ElMessage } from "element-plus";
 import { IconifyIconOffline } from "@/components/ReIcon";
@@ -128,6 +128,8 @@ defineOptions({ name: "VenueTransferForm" });
 
 const props = defineProps<{
   defaultLedgerId?: number | null;
+  /** 从「套利待办」卡进来时预填的持仓 id（份额/场所/成本仍由后端按持仓算） */
+  prefillPositionId?: number | null;
 }>();
 const emit = defineEmits<{
   (e: "submit-success"): void;
@@ -207,6 +209,35 @@ function onPositionChange() {
   transferAll.value = true;
   form.quantity = undefined;
 }
+
+/**
+ * 待办卡预填（设计 §3.2）：只交出 `position_id`，**不重算**份额 / 场所 / 成本——
+ * 那些由 `venue_transfer_service` 按持仓读取，前端多算一份就会有两个口径。
+ *
+ * 持仓是异步拉的，故预填必须等列表到了再落；`pendingPrefill` 保证只应用一次，
+ * 否则用户清空选择后、任何一次列表刷新都会把它重新选中。
+ */
+const pendingPrefill = ref<number | null>(null);
+
+watch(
+  () => props.prefillPositionId,
+  id => {
+    pendingPrefill.value = id ?? null;
+  },
+  { immediate: true }
+);
+
+watch(
+  transferablePositions,
+  () => {
+    const id = pendingPrefill.value;
+    if (!id || !transferablePositions.value.some(p => p.id === id)) return;
+    form.positionId = id;
+    transferAll.value = true;
+    pendingPrefill.value = null;
+  },
+  { immediate: true }
+);
 
 async function handleSubmit() {
   const pos = selectedPosition.value;
