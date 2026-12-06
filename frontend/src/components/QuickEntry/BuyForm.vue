@@ -17,19 +17,19 @@
       />
     </template>
 
-    <!-- 证券/基金搜索 -->
+    <!-- 证券/基金搜索（绑定搜索原形，不随场所改写——改写 symbol 会让选中项匹配不到候选） -->
     <BuySecuritySearchField
       ref="searchFieldRef"
-      v-model="selectedSecurityOption"
+      v-model="searchOption"
       :ledger-type="currentLedger?.ledger_type"
       @select="onSecuritySelected"
     />
 
-    <!-- 交易场所：股票账户把场内 LOF/ETF 改写为场外形（申购按净值，转托管设计 §4） -->
+    <!-- 交易场所：股票账户把场内 LOF/ETF 的交易身份改成场外形（申购按净值，转托管设计 §4） -->
     <BuyVenueToggle
-      :option="selectedSecurityOption"
+      v-model="venueMode"
+      :option="searchOption"
       :ledger-type="currentLedger?.ledger_type"
-      @update:option="onVenueOptionChange"
     />
 
     <!-- 交易日期与下单时间 -->
@@ -160,7 +160,7 @@ import { useBuyNavSync } from "./composables/useBuyNavSync";
 import { useBuyPrefill } from "./composables/useBuyPrefill";
 import { useBuySecuritySelection } from "./composables/useBuySecuritySelection";
 import { useBuySubmit } from "./composables/useBuySubmit";
-import type { SecurityOption } from "./composables/useSecuritySearch";
+import { useBuyVenue } from "./composables/useBuyVenue";
 import { buyQuantityMeta } from "./buyQuantityMeta";
 import { createBuyFormDefaults } from "./buyFormModel";
 
@@ -180,9 +180,11 @@ const defaultForm = createBuyFormDefaults;
 const form = reactive(defaultForm());
 const formRef = ref<FormInstance>();
 const searchFieldRef = ref<{ reset: () => void } | null>(null);
-const selectedSecurityOption = ref<SecurityOption | null>(null);
 // 净值缺失先记账标记（联动与提交都要读，故由本层持有）
 const navMissing = ref(false);
+// 搜索原形（永不改写）+ 交易身份（原形 + 场所）派生，见 composables/useBuyVenue
+const { searchOption, venueMode, selectedSecurityOption, resetVenue } =
+  useBuyVenue({ form, navMissing });
 
 // ── 派生值 ──
 const currentLedger = computed(
@@ -263,7 +265,9 @@ watch(
       form.price = undefined;
       form.buyAmount = undefined;
       form.shares = undefined;
-      selectedSecurityOption.value = null;
+      searchOption.value = null;
+      // 换账户＝换品类上下文，场所回到默认的场内
+      resetVenue();
       // 旧选项属于上一个账户的品类，留着会让人搜到不该出现的东西
       searchFieldRef.value?.reset();
     }
@@ -288,13 +292,14 @@ const {
   resetTradeDate
 } = useBuyNavSync({ form, selectedSecurityOption, navMissing, markFormClean });
 
-// ── 选中标的：回填价格与费率 ──
+// ── 选中标的：回填价格与费率（新选择一律回到场内口径，故先 resetVenue）──
 const { onSecuritySelected } = useBuySecuritySelection({
   form,
-  selectedSecurityOption,
+  searchOption,
   navMissing,
   applyFeePreset,
-  refreshStockRange
+  refreshStockRange,
+  resetVenue
 });
 
 // ── 校验规则 + 提交 ──
@@ -312,19 +317,10 @@ const { rules, handleSubmit } = useBuySubmit({
   onSuccess: () => emit("submit-success")
 });
 
-// ── 场所切换：同步表单身份字段（裸码 + fund），载荷侧按身份派生 price_basis ──
-function onVenueOptionChange(opt: SecurityOption | null) {
-  selectedSecurityOption.value = opt;
-  if (!opt) return;
-  form.symbol = opt.symbol;
-  form.type = opt.type;
-  form.market = opt.market || "CN_A";
-}
-
 // ── 「重记一笔」预填（#2305，搬至 useBuyPrefill）──
 useBuyPrefill({
   form,
-  selectedSecurityOption,
+  searchOption,
   applyFeePreset,
   calcConfirmAndNav,
   markFormClean
@@ -332,7 +328,8 @@ useBuyPrefill({
 
 function resetForm() {
   Object.assign(form, defaultForm());
-  selectedSecurityOption.value = null;
+  searchOption.value = null;
+  resetVenue();
   searchFieldRef.value?.reset();
   navMissing.value = false;
   resetTradeDate();

@@ -143,6 +143,17 @@ export function useBuyFee(deps: {
     setFee(calculatePresetFee());
   }
 
+  // 品种口径一变（场内 ETF → 场外 fund 的申购、换标的、清空）就重算一次预设：
+  // 场所切换不经过「选标的」那条路，少了这一条，etf 的佣金模式会漂到申购口径上
+  // （金额不会记错——`buildBuyPayload` 按 type 收口——但输入框显示的口径会撒谎）。
+  watch(
+    () => deps.selectedSecurityOption.value?.type,
+    type => {
+      if (!type) return;
+      applyFeePreset();
+    }
+  );
+
   // 原逻辑只在账户/标的切换时算一次；正常顺序是先选基金再填金额，
   // 于是那次按 0 元算出 0，之后填金额也不会重算。金额变化后刷新预设，
   // 但用户已手动改过的值必须保留。

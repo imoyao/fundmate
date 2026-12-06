@@ -17,7 +17,7 @@
       @change="onChange"
     >
       <el-option
-        v-for="item in securityOptions"
+        v-for="item in options"
         :key="item.symbol"
         :label="`${item.symbol} ${item.name} (${item.type_label || item.type})`"
         :value="item"
@@ -72,6 +72,21 @@ const emptyHint = computed(
 
 const { searchLoading, securityOptions, remoteSearch, reset } =
   useSecuritySearch(() => props.ledgerType ?? "");
+
+/**
+ * 候选项 + 当前选中项。`el-select` 用 `value-key="symbol"` 拿 label 显示选中值，
+ * 一旦当前值不在候选里，`getOption` 就落到 `value.label`（本类型没有该字段）⇒
+ * **输入框看起来被清空**。两条会撞上的路径：远程候选还没回来（重记一笔预填、
+ * 切账户后回填）、以及身份被改写成场外裸码。把当前值补进候选，显示就永远有据可依。
+ */
+const options = computed(() => {
+  const current = props.modelValue;
+  if (!current) return securityOptions.value;
+  if (securityOptions.value.some(o => o.symbol === current.symbol)) {
+    return securityOptions.value;
+  }
+  return [current, ...securityOptions.value];
+});
 
 function onChange(option: unknown) {
   emit("select", (option as SecurityOption | null) || null);

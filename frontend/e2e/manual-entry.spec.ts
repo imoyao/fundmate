@@ -80,6 +80,22 @@ async function mockApis(page: Page): Promise<Call[]> {
     if (url.pathname.startsWith("/api/positions")) {
       return route.fulfill({ json: { data: [], message: "" } });
     }
+    // 证券搜索：股票账户里搜到一只场内 LOF（场外申购开关只对这类标的显示）
+    if (url.pathname.startsWith("/api/securities")) {
+      return route.fulfill({
+        json: {
+          data: [
+            {
+              symbol: "SZ161715",
+              market: "CN_A",
+              name: "大宗商品LOF",
+              type: "etf"
+            }
+          ],
+          message: ""
+        }
+      });
+    }
     return route.fulfill({ json: { data: [], message: "" } });
   });
   return calls;
@@ -138,9 +154,9 @@ test.describe("完整记账页（#980 拆分后的接线判据）", () => {
     await expect(opSwitch.locator(".el-radio-button")).toHaveCount(6);
     await expect(page.getByRole("button", { name: "确认记账" })).toBeVisible();
 
-    // 证券账户只有 4 颗（买入/卖出/现金分红/送股拆分）
+    // 证券账户 5 颗（买入/卖出/现金分红/送股拆分/转托管——末颗由转托管设计 §4 加入）
     await pickAccount(page, "华泰证券");
-    await expect(opSwitch.locator(".el-radio-button")).toHaveCount(4);
+    await expect(opSwitch.locator(".el-radio-button")).toHaveCount(5);
   });
 
   test("切换操作类型：切到「转换」隐藏底部操作条，切回「申购」恢复", async ({
@@ -207,5 +223,70 @@ test.describe("完整记账页（#980 拆分后的接线判据）", () => {
       fee_config: { commission: { rate: 0.00025, min: null } }
     });
     expect(createCall!.body).not.toHaveProperty("ledger_type");
+  });
+
+  /**
+   * 场外申购（转托管设计 §4）回归（2026-12-06 用户报「点场外申购后证券输入框被清空，
+   * 于是没法记账」）。
+   *
+   * 判据分三条，每条都对应真机上翻过车的一环：
+   * 1. 点完之后搜索框**还显示原来的 LOF**——原先开关把 `symbol` 改成裸码，`el-select`
+   *    的 `value-key="symbol"` 匹配不到候选，label 落到 `value.label`（不存在）⇒ 显示为空；
+   * 2. 场所控件**还在**且选中「场外申购」——原先它的显示条件依赖「带前缀的 symbol」，
+   *    改写后自己把自己藏掉，用户连切回场内都做不到；
+   * 3. 字段口径跟着换：场内「成交数量 / 成交价格」→ 场外「确认份额」，切回再还原。
+   */
+  test("场外申购：不清空证券、场所可切回、数量口径随场所切换", async ({
+    page
+  }) => {
+    test.setTimeout(240_000);
+    await mockApis(page);
+    await openManualPage(page);
+    await pickAccount(page, "华泰证券");
+
+    const securityItem = page.locator(".el-form-item").filter({
+      has: page.locator('.el-form-item__label:has-text("证券")')
+    });
+    const searchInput = securityItem.locator("input").first();
+    const trigger = securityItem.locator(".el-select__wrapper");
+
+    await searchInput.click();
+    await searchInput.fill("161715");
+    await page
+      .locator(".el-select-dropdown__item:visible")
+      .filter({ hasText: "SZ161715" })
+      .first()
+      .click();
+
+    // 选完：场内口径
+    await expect(trigger).toContainText("SZ161715");
+    await expect(
+      page.locator(".el-form-item__label").filter({ hasText: "成交数量" })
+    ).toBeVisible();
+    await expect(
+      page.locator(".el-radio-button.is-active").filter({ hasText: "场内" })
+    ).toBeVisible();
+
+    // 判据 1 + 2：切场外后搜索框不清空、场所控件仍在并选中场外
+    await page.locator(".el-radio-button", { hasText: "场外申购" }).click();
+    await expect(trigger).toContainText("SZ161715 大宗商品LOF");
+    await expect(
+      page.locator(".el-radio-button.is-active").filter({ hasText: "场外申购" })
+    ).toBeVisible();
+
+    // 判据 3：口径切到申购（确认份额），场内价格/数量字段消失
+    await expect(
+      page.locator(".el-form-item__label").filter({ hasText: "确认份额" })
+    ).toBeVisible();
+    await expect(
+      page.locator(".el-form-item__label").filter({ hasText: "成交价格" })
+    ).toHaveCount(0);
+
+    // 切回场内：口径与搜索框都还原
+    await page.locator(".el-radio-button", { hasText: "场内" }).click();
+    await expect(
+      page.locator(".el-form-item__label").filter({ hasText: "成交数量" })
+    ).toBeVisible();
+    await expect(trigger).toContainText("SZ161715");
   });
 });

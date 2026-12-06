@@ -24,7 +24,8 @@ export interface BuyPrefillForm {
  */
 export function useBuyPrefill(deps: {
   form: BuyPrefillForm;
-  selectedSecurityOption: Ref<SecurityOption | null>;
+  /** 搜索原形（场外形快照也原样放入：裸码 + fund 的判据见 buyFormPayload） */
+  searchOption: Ref<SecurityOption | null>;
   applyFeePreset: () => void;
   calcConfirmAndNav: (args: {
     tradeDate: string;
@@ -34,13 +35,13 @@ export function useBuyPrefill(deps: {
   /** 预填是程序化初始值：回填完必须重记脏基线（否则一挂载就 isDirty） */
   markFormClean: () => void;
 }) {
-  const { form, selectedSecurityOption, applyFeePreset, markFormClean } = deps;
+  const { form, searchOption, applyFeePreset, markFormClean } = deps;
 
   onMounted(() => {
     const last = loadBuyLastSubmitted();
     if (!last) return;
     Object.assign(form, snapshotToFormPatch(last));
-    selectedSecurityOption.value = snapshotToSecurityOption(last);
+    searchOption.value = snapshotToSecurityOption(last);
     // 预填后触发一次费用预设与净值计算（watch 在模块加载期尚未挂载，需手动触发）
     nextTick(() => {
       applyFeePreset();
