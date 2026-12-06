@@ -44,7 +44,9 @@ from typing import Dict, List, Optional, Sequence, Set
 from loguru import logger
 
 from app.core.money import Money
+from app.domains.transactions.dates import filter_by_confirm_range
 from app.domains.transactions.models import Transaction
+from app.services.analytics.behavior import _txn_date  # 归属日兜底口径与行为画像同源
 from app.services.importer.mappings import BusinessType
 from app.services.performance.fee_cash import FEE_SEPARATE_CASH_TYPES, fee_yuan
 
@@ -166,7 +168,8 @@ def collect_flows(
     参数与 `xirr_engine` 同口径：
     - `include_cash_equivalents=False` 时排除货币基金 / 逆回购 / 现金（`EXCLUDED_ASSET_TYPES`），
       与「组合收益不算现金管理工具」的既有约定一致；
-    - 日期用 `confirm_date`（确认日），缺失的记录跳过（与现金流构造同口径）。
+    - 日期用归属日口径（`confirm_date` 优先、`trade_date` 兜底，#3453），双缺跳过——
+      与 `generate_cashflows`（经 `behavior._txn_date`）同口径；
 
     每条：`{index, date, layer, txn_type, amount, signed_amount, fee, amount_cents,
     ledger_id, symbol, asset_type}`。`signed_amount` 是投资者视角符号（见 `_L1_SIGN`）：
@@ -191,16 +194,13 @@ def collect_flows(
         scope_filter,
         Transaction.family_id == family_id,
     )
-    if start_date is not None:
-        query = query.filter(Transaction.confirm_date >= start_date)
-    if end_date is not None:
-        query = query.filter(Transaction.confirm_date <= end_date)
+    # 归属日窗口：confirm_date 优先、trade_date 兜底（#3453——此前只比 confirm_date，
+    # NULL 恒假，渠道导入的 trade_date-only 流水在 SQL 层就被整批丢出）
+    query = filter_by_confirm_range(query, start_date, end_date)
 
     flows: List[dict] = []
     for txn in query.all():
-        txn_date = txn.confirm_date
-        if isinstance(txn_date, dt.datetime):
-            txn_date = txn_date.date()
+        txn_date = _txn_date(txn)
         if txn_date is None:
             continue
 

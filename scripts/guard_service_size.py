@@ -711,7 +711,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # 这样永远回家庭级的）。行数与最长函数都随之回落，按 --report 收紧。
     "backend/app/services/performance/__init__.py": {'lines': 80, 'max_func': 47, 'max_cc': 3},
     "backend/app/services/performance/calculators.py": {'lines': 585, 'max_func': 70, 'max_cc': 24},
-    "backend/app/services/performance/cashflow_layers.py": {'lines': 381, 'max_func': 105, 'max_cc': 20},
+    # 2026-12-06 #3454：日期窗口改 filter_by_confirm_range 后 max_func 105→104、max_cc 20→17 收紧。
+    "backend/app/services/performance/cashflow_layers.py": {'lines': 381, 'max_func': 104, 'max_cc': 17},
     "backend/app/services/performance/fee_cash.py": {'lines': 100, 'max_func': 22, 'max_cc': 3},
     "backend/app/services/performance/twr.py": {'lines': 336, 'max_func': 76, 'max_cc': 15},
     "backend/app/services/performance/xirr_engine.py": {'lines': 407, 'max_func': 109, 'max_cc': 13},

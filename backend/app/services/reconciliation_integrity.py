@@ -42,6 +42,7 @@ from sqlalchemy.orm import Session  # noqa: F401  （类型标注用，运行时
 from app.core.money import Money
 from app.domains.positions.models import Position  # noqa: F401  （查询构造用）
 from app.domains.reconciliation.models import ReconciliationDiscrepancy
+from app.domains.transactions.dates import as_day, confirm_day_matches
 from app.domains.transactions.models import Transaction
 from app.services.dangling_identity import dangling_condition, same_identity
 
@@ -88,15 +89,17 @@ def refresh_domain_c_orphans(
 
 
 def _duplicate_of(db: Session, family_id: int, data: dict) -> Transaction | None:
-    """找「同账本 + 同标的 + 同类型 + 同日 + 同数量 + 同单价」的既有流水。
+    """找「同账本 + 同标的 + 同类型 + 同归属日 + 同数量 + 同单价」的既有流水。
 
+    「同日」按归属日口径（confirm_date 优先、trade_date 兜底，#3453）：此前 payload
+    缺 confirm_date 直接不判重，渠道导入形态的补录可以同笔录两遍。
     缺日期或缺数量的一律不判（这类补录是纯现金事件，`0` 会把所有分红记成一类）。
     """
     symbol = (data.get('symbol') or '').strip()
-    confirm_date = data.get('confirm_date')
+    day = as_day(data.get('confirm_date')) or as_day(data.get('trade_date'))
     qty_units = Money.shares_to_min_unit(data.get('quantity'))
     price_units = Money.yuan_to_price_units(data.get('avg_price'))
-    if not symbol or confirm_date is None or qty_units <= 0:
+    if not symbol or day is None or qty_units <= 0:
         return None
     return (
         db.query(Transaction)
@@ -105,7 +108,7 @@ def _duplicate_of(db: Session, family_id: int, data: dict) -> Transaction | None
             Transaction.ledger_id == data.get('ledger_id'),
             Transaction.symbol == symbol,
             Transaction.txn_type == data.get('op_type'),
-            Transaction.confirm_date == confirm_date,
+            confirm_day_matches(day),
             Transaction.quantity == qty_units,
             Transaction.price == price_units,
         )
@@ -133,9 +136,7 @@ def _dangling_same_identity(db: Session, family_id: int, data: dict) -> list[Tra
     for t in rows:
         if same_identity(t.symbol, t.asset_type, symbol, data.get('asset_type')):
             hits.append(t)
-            continue
-        name = (t.position_name or '').strip()
-        if own_name and name and name == own_name:
+        elif own_name and (t.position_name or '').strip() == own_name:
             hits.append(t)
     return hits
 
@@ -163,8 +164,9 @@ def assert_supplement_is_new(db: Session, family_id: int, data: dict) -> None:
     """
     dup = _duplicate_of(db, family_id, data)
     if dup is not None:
+        dup_day = as_day(dup.confirm_date) or as_day(dup.trade_date)
         raise ValueError(
-            f'这笔已经记过了：流水 #{dup.id}（{dup.confirm_date} {dup.txn_type} '
+            f'这笔已经记过了：流水 #{dup.id}（{dup_day} {dup.txn_type} '
             f'{Money.min_unit_to_shares(dup.quantity)} 份 @ {Money.price_units_to_yuan(dup.price)} 元）。'
             '重复录入会把同一笔经济事件记两遍（卖出双计、盈亏失真）；'
             '若那一笔本身有误，请到「交易记录」改它，不要在这里再录一笔。'

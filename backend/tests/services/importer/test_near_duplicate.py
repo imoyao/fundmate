@@ -215,3 +215,21 @@ def test_tool_thresholds_match_service():
     assert tool.DATE_WINDOW == near_duplicate.DATE_WINDOW
     assert Decimal(str(tool.AMOUNT_TOL)) == near_duplicate.AMOUNT_TOL
     assert Decimal(str(tool.SHARES_TOL)) == near_duplicate.SHARES_TOL
+
+
+def test_trade_date_only_local_flow_is_matchable(db):
+    """#3453 同族：本地流水只有 trade_date（渠道导入形态）同样要进近似判重候选。
+
+    此前 SQL 窗口只看 confirm_date（NULL 恒假）⇒ 这类本地流水整批被排除在候选集
+    外，Python 侧的 trade_date 兜底根本轮不到执行；同一笔经 MCP / AI 再导入一次
+    判不出重复 → 静默双记。import_hash 置空，确保只有近似段能拦住它。
+    """
+    ledger = _ledger(db)
+    txn = _existing(db, ledger, confirm_date=None, trade_date=datetime(2025, 9, 24), import_hash=None)
+    row = _row(ledger.id, import_hash=None)
+
+    mark_duplicates(db, 1, [row])
+
+    assert row['is_duplicate'] is True
+    assert row['duplicate_reason'] == 'near'
+    assert row['duplicate_of']['id'] == txn.id

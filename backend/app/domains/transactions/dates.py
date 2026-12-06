@@ -45,7 +45,7 @@ NULL，这类行会被所有日期窗口统计与范围筛选静默漏掉（#339
 from datetime import date, datetime, timedelta
 from typing import Optional
 
-from sqlalchemy import String, cast, func
+from sqlalchemy import String, and_, cast, func, or_
 from sqlalchemy.orm import Query
 
 from app.core.time_utils import today_shanghai
@@ -133,6 +133,64 @@ def filter_by_effective_range(query: Query, start=None, end=None) -> Query:
     return query
 
 
+def confirm_day_expr():
+    """「这笔账**归属**哪天」的 SQL 表达式：``COALESCE(confirm_date, trade_date)``。
+
+    与 :func:`effective_day_expr` 是**两个方向相反的口径，不能互换**：
+
+    - 展示 / 排序 / 列表筛选（:func:`effective_day_expr`）：**trade_date 优先**——
+      用户视角「这笔账是哪天发生的」；
+    - 份额登记 / 现金流归属（本函数）：**confirm_date 优先**——基金份额在确认日
+      （T+1）才真实变动，快照与现金流锚点都按确认日切分（#3451 / #3452 定下的
+      「确认日缺失回退交易日」口径的 SQL 版，与 ``analytics.behavior._txn_date``
+      同语义）。渠道导入的流水普遍只有 ``trade_date``，若 SQL 窗口只比
+      ``confirm_date``，NULL 恒假，这类流水会被整批丢出候选集——Python 侧再怎么
+      兜底都轮不到执行（#3453 普查结论）。
+
+    转文本合并的原因同 :func:`effective_day_expr`（两列类型不同，SQLite 的 NUMERIC
+    亲和性会把日期当数字），字典序即时间序，跨 SQLite / Postgres 一致。
+    """
+    return func.coalesce(
+        cast(Transaction.confirm_date, String),
+        cast(Transaction.trade_date, String),
+    )
+
+
+def filter_by_confirm_range(query: Query, start=None, end=None) -> Query:
+    """按归属日（confirm_date 优先、trade_date 兜底）筛选 ``[start, end]`` 闭区间。
+
+    半开上界的推导见 :func:`filter_by_effective_range`（``trade_date`` 是 DateTime
+    可能带时分秒，``expr <= '当天'`` 会把当天带时间的行排除，改 ``< 次日``）。
+    """
+    start_day, end_day = as_day(start), as_day(end)
+    key = confirm_day_expr()
+    if start_day is not None:
+        query = query.filter(key >= start_day.isoformat())
+    if end_day is not None:
+        query = query.filter(key < (end_day + timedelta(days=1)).isoformat())
+    return query
+
+
+def confirm_day_matches(day):
+    """SQL 判定「这笔流水的归属日 == ``day``」，供判重键用。
+
+    ``confirm_date`` 相等，或 ``confirm_date`` 缺失时 ``trade_date`` 落在该日内
+    （半开区间；``trade_date`` 是 DateTime，等值比较会漏掉带时分秒的行）。
+    两列**都有**的行只认 confirm_date：归属口径下确认日是权威值（与锚点切分一致）。
+    """
+    d = as_day(day)
+    if d is None:
+        return and_(Transaction.confirm_date.is_(None), Transaction.trade_date.is_(None))
+    return or_(
+        Transaction.confirm_date == d,
+        and_(
+            Transaction.confirm_date.is_(None),
+            Transaction.trade_date >= d,
+            Transaction.trade_date < d + timedelta(days=1),
+        ),
+    )
+
+
 def resolve_trade_date(trade_date, confirm_date=None):
     """归一化交易日：**绝不拿 ``confirm_date`` 冒充 T 日**，但也不留真·空日期。
 
@@ -214,7 +272,10 @@ def prepare_write_kwargs(kwargs: dict) -> dict:
 
 __all__ = [
     'as_day',
+    'confirm_day_expr',
+    'confirm_day_matches',
     'effective_day_expr',
+    'filter_by_confirm_range',
     'filter_by_effective_range',
     'order_by_effective_day',
     'patch_txn_dates',

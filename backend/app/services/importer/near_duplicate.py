@@ -50,7 +50,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from loguru import logger
 
-from app.domains.transactions.dates import as_day
+from app.domains.transactions.dates import as_day, filter_by_confirm_range
 from app.domains.transactions.models import Transaction
 
 #: 确认日容差（天）：T 日申请、T+1 确认的记法差异
@@ -116,8 +116,10 @@ def _load_local(
     lo: date,
     hi: date,
 ) -> List[LocalFlow]:
-    """取日期窗口内的本地流水（单位换算在 Python 端做，避免 SQL 里做除法丢精度）。"""
-    rows = (
+    """取日期窗口内的本地流水；窗口按归属日（confirm_date 优先、trade_date 兜底），
+    #3453——此前只比 confirm_date，trade_date-only 流水在 SQL 层被整批排除。
+    """
+    rows = filter_by_confirm_range(
         db.query(
             Transaction.id,
             Transaction.ledger_id,
@@ -127,16 +129,14 @@ def _load_local(
             Transaction.trade_date,
             Transaction.amount,
             Transaction.quantity,
-        )
-        .filter(
+        ).filter(
             Transaction.family_id == family_id,
             Transaction.ledger_id.in_(ledger_ids),
             Transaction.symbol.in_(symbols),
-            Transaction.confirm_date >= lo - timedelta(days=DATE_WINDOW),
-            Transaction.confirm_date <= hi + timedelta(days=DATE_WINDOW),
-        )
-        .all()
-    )
+        ),
+        lo - timedelta(days=DATE_WINDOW),
+        hi + timedelta(days=DATE_WINDOW),
+    ).all()
     flows = []
     for t in rows:
         day = t.confirm_date or (t.trade_date.date() if t.trade_date else None)

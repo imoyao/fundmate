@@ -14,9 +14,12 @@
 """
 
 import datetime as dt
+from datetime import datetime
 
+from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.domains.portfolios.models import Portfolio
+from app.domains.transactions.models import Transaction
 from app.services.performance import cashflow_layers
 from app.services.performance.xirr_engine import generate_portfolio_cashflows
 
@@ -177,3 +180,55 @@ def test_multi_ledger_portfolio_uses_position_basis_uniformly(db, make_position,
     # 两笔买入都算投入（-4000 / -2000），入金 5000 不进来金；期末虚拟卖出 2000
     assert cashflows[-1] == (TODAY, 2000.0)
     assert sorted(cashflows[:-1]) == [(ONE_YEAR_AGO, -4000.0), (ONE_YEAR_AGO, -2000.0)]
+
+
+def _raw_txn(db, ledger_id, position_id, symbol, *, trade_date):
+    """直接构造渠道导入形态的流水：confirm_date 恒为 NULL，只有 trade_date。"""
+    t = Transaction(
+        position_id=position_id,
+        ledger_id=ledger_id,
+        family_id=1,
+        symbol=symbol,
+        symbol_norm=symbol,
+        txn_type='sell',
+        quantity=Money.shares_to_min_unit(100),
+        price=Money.yuan_to_price_units(1.0),
+        amount=Money.yuan_to_cents(100.0),
+        trade_date=trade_date,
+        confirm_date=None,
+        position_name=symbol,
+        status='success',
+        entry_status='success',
+        asset_type='bond',
+    )
+    db.add(t)
+    return t
+
+
+def test_collect_flows_includes_trade_date_only_txn(db, make_position):
+    """#3453 同族：只有 trade_date 的流水（渠道导入形态）必须进分层与组合现金流。
+
+    此前两道都把它丢掉：SQL 窗口 `confirm_date >= start / <= end` 对 NULL 恒假，
+    Python 循环 `confirm_date is None → continue`。真实库现存 9 笔（卖出回款约
+    21.5 万，含 002340 清仓）在组合 XIRR / 家庭现金流里静默消失。修复后确认日
+    优先、交易日兜底；双日期皆缺仍跳过（无处安放）。
+    """
+    pf, ledger = _portfolio_with_ledger(db, name='兜底口径组合', ledger_name='兜底账户')
+    pos = make_position(
+        symbol='BBB', name='B 标的', ledger_id=ledger.id, asset_type='bond', quantity=0, current_price=1.0
+    )
+    _raw_txn(db, ledger.id, pos.id, 'BBB', trade_date=datetime.combine(DAY, datetime.min.time()))
+    # 双日期皆缺：仍必须跳过
+    _raw_txn(db, ledger.id, pos.id, 'CCC', trade_date=None)
+    db.commit()
+
+    # 无窗口（累计口径，cash_flow_service 的 inception 形态）
+    flows = cashflow_layers.collect_flows(db, [ledger.id])
+    assert [f['symbol'] for f in flows] == ['BBB']
+
+    # 有窗口（区间口径）：start == end == DAY 时当天必须命中（上界含当天）
+    flows = cashflow_layers.collect_flows(db, [ledger.id], start_date=DAY, end_date=DAY)
+    assert len(flows) == 1
+    sell = flows[0]
+    assert sell['date'] == DAY and sell['amount'] == 100.0
+    assert sell['layer'] == cashflow_layers.L2_TRANSFER and sell['txn_type'] == 'sell'
