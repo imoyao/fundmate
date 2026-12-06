@@ -32,6 +32,7 @@ from app.core.constants import CASH_SYMBOL, PositionSource
 from app.core.exceptions import ErrorCode, SBException
 from app.core.money import Money
 from app.core.symbol_utils import strip_exchange_prefix
+from app.core.time_utils import today_shanghai
 from app.core.utils import get_confirm_date
 from app.domains.funds.models import Fund
 from app.domains.ledgers.models import Ledger
@@ -606,7 +607,7 @@ class ConversionService:
             raise ValueError('不能转换至货币基金（货币基金请直接记一笔申购）')
 
         # ── 3. 净值（T 日缺失不给占位价：占位价算出的预估份额会误导用户） ──
-        d = trade_date or date.today()
+        d = trade_date or today_shanghai()  # 业务日东八区：UTC 16-24 用 date.today() 会差一天
         out_nav_raw = _lookup_unit_nav(db, out_symbol, d, exact=False)
         in_nav_raw = _lookup_unit_nav(db, in_code, d, exact=False)
         if not out_nav_raw:

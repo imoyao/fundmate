@@ -23,6 +23,7 @@ from app.domains.positions.state import derive_state_from_txns
 from app.domains.transactions.dates import (
     order_by_effective_day,
     resolve_trade_date,
+    txn_day,
 )
 from app.domains.transactions.models import Transaction
 from app.services.transaction_service import build_transaction_list
@@ -254,3 +255,31 @@ def test_卖超导致的负成本不得污染后续买入():
     net_qty, avg = derive_state_from_txns(txns, 0, 0)
     assert net_qty == 50 * unit
     assert avg == 40 * unit, '负成本未清零 ⇒ 均价会被错算成 30 元'
+
+
+# ── txn_day：归属日的 Python 版（confirm 优先、trade 兜底，SQL 侧同 confirm_day_expr）──
+#
+# 为什么单独钉：赎回费 FIFO 原来写的是 `if not txn.confirm_date: continue` —— 只有交易日
+# 的买入批次被整笔跳过，少算这批费用，还会让后续批次顶上来配对（份额不够时直接报
+# 「持仓份额不足」）。归属日必须有唯一实现，别再各写一份。
+
+
+def _stub(**kw):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(**{'confirm_date': None, 'trade_date': None, **kw})
+
+
+def test_txn_day_prefers_confirm_date():
+    """份额哪天真正变动看确认日，哪怕交易日更早。"""
+    assert txn_day(_stub(confirm_date=date(2026, 1, 5), trade_date=datetime(2026, 1, 2))) == date(2026, 1, 5)
+
+
+def test_txn_day_falls_back_to_trade_date_part():
+    """确认日缺失 ⇒ 交易日的**日期部分**：不转 date 的话 date - datetime 直接 TypeError。"""
+    assert txn_day(_stub(trade_date=datetime(2026, 1, 2, 15, 30))) == date(2026, 1, 2)
+
+
+def test_txn_day_returns_none_when_both_missing():
+    """两列都缺返回 None，**不得**回落今天——那会把历史流水伪装成今天的交易。"""
+    assert txn_day(_stub()) is None

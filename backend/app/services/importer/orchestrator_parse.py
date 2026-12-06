@@ -287,8 +287,11 @@ class ParsingMixin:
             errors.append(SBImportError(line_num, 'symbol', '证券代码不能为空'))
         if record.amount <= 0:
             errors.append(SBImportError(line_num, 'amount', '确认金额必须大于0'))
-        # 业务日统一东八区：datetime.now() 在 UTC 16-24 是「昨天」，会把今天的确认日判成未来
-        if record.confirm_date and record.confirm_date > today_shanghai():
+        # 业务日统一东八区：datetime.now() 在 UTC 16-24 是「昨天」，会把今天的确认日判成未来。
+        # 判**交易日**：确认日 T+1 在今天买入时就是明天，拿它把关会拒收当天流水
+        if record.trade_date and record.trade_date > today_shanghai():
+            errors.append(SBImportError(line_num, 'trade_date', '交易日期不能晚于今天'))
+        elif not record.trade_date and record.confirm_date and record.confirm_date > today_shanghai():
             errors.append(SBImportError(line_num, 'confirm_date', '确认日期不能晚于今天'))
         return errors
 

@@ -5,6 +5,8 @@
  * 本模块零 Vue 依赖，可被单测直接 import。
  */
 
+import type { PreviewRow } from "./previewRow";
+
 /** 7 种导入格式的引导文案。用工厂而非常量：调用方要 `reactive(...)` 拿到每实例独立的响应式副本，避免跨实例共享可变对象。 */
 export function createFormatGuides() {
   return {
@@ -92,7 +94,20 @@ export interface ImportTableColumn {
   slot?: string;
   align?: "left" | "center" | "right";
   className?: string;
+  /** 单元格显示值（缺省直接用 prop 原值）。只给「一个格子两个来源」的展示兜底用 */
+  formatter?: (row: PreviewRow) => string;
 }
+
+/**
+ * 日期列显示值：交易日优先、确认日兜底（与流水列表 `COALESCE(trade_date, confirm_date)`
+ * 同语义，也与域内 `effective_day_expr` 同序）。
+ *
+ * 为什么需要兜底：天天基金对账单、MCP 基金流水的上游**只有确认日**（没有交易日列），
+ * 预览行 `trade_date` 因此为空——只显示 `trade_date` 会是一片空白。兜底只影响「显示
+ * 哪一天」，不回写任何字段：确认日仍然是确认日，不会被当成成交日存进库。
+ */
+const displayDate = (row: PreviewRow) =>
+  row.trade_date || row.confirm_date || "";
 
 /**
  * 表格列（#1790 → #783 §6.1 口径；2026-11-02 手续费列回归）：数据列 9 +
@@ -148,7 +163,8 @@ export const FUND_TABLE_COLUMNS: ImportTableColumn[] = [
     label: "日期",
     minWidth: 112,
     // 日期是定长 10 字符 + 制表数字，折成「2026-09- / 01」比截断更糟：两行看起来像两条记录
-    className: "col-date"
+    className: "col-date",
+    formatter: displayDate
   },
   {
     prop: "quantity",
@@ -222,7 +238,8 @@ export const STOCK_TABLE_COLUMNS: ImportTableColumn[] = [
     // #2836：112 → 96，把宽度让给「操作类型」列（可转债标签被截成「可转」）。
     // 实测 10 字符制表数字约 64px + 内边距 24px = 88px，96 仍有余量。
     minWidth: 112,
-    className: "col-date"
+    className: "col-date",
+    formatter: displayDate
   },
   {
     prop: "quantity",

@@ -89,6 +89,7 @@ from sqlalchemy.orm import Session
 
 from app.core.money import Money
 from app.core.notification_categories import NotificationCategory, NotificationSourceType
+from app.core.time_utils import today_shanghai
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import DividendTaxAck
 from app.domains.transactions.ledger_guard import dividend_tax_source_fields
@@ -147,7 +148,7 @@ def compute_import_hash(symbol: str, confirm_date: Optional[date]) -> str:
     用户改一次金额就能再生成一条，幂等就白做了。也不含持有份额——
     份额变了那笔税也不会变（同 `dividend_split_job` 的事件键口径）。
     """
-    day = (confirm_date or date.today()).isoformat()
+    day = (confirm_date or today_shanghai()).isoformat()
     return f'dividend_tax|{symbol}|{day}'
 
 

@@ -659,7 +659,7 @@ export function useImportWizard() {
   async function fetchAndFillFundNav() {
     if (!fundRecordsForNav.value.length) return;
 
-    // 按确认日期分组，收集代码
+    // 按**交易日**分组（T 日净值才是成交净值；按确认日查会取到 T+1 净值，认到的份额就偏小）
     const dateGroups: Record<string, string[]> = {};
     fundRecordsForNav.value.forEach(row => {
       const date = row.trade_date;
@@ -1279,7 +1279,7 @@ export function useImportWizard() {
     );
     if (!needed.length) return;
 
-    // 按确认日期分组，收集唯一的 symbol
+    // 按**交易日**分组，收集唯一的 symbol（理由同 fetchAndFillFundNav：确认日净值是 T+1）
     const dateGroups: Record<string, string[]> = {};
     needed.forEach(row => {
       const dt = row.trade_date;

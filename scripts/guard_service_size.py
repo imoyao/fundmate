@@ -294,6 +294,18 @@ NEW_FILE_LIMITS = {
 # 无法下沉。聚合 / 通知 / watchlist 分组 / 日期集合查询全部下沉到新文件
 # `services/rebalance_alert.py`（走 NEW_FILE_LIMITS），job 只留 8 行接线（1 import +
 # before 快照 + after diff + 一行分发）。max_func/max_cc 未变 = 纯接线增量，非职责膨胀。
+# 2026-12-06 交易日 / 确认日口径统一：**以净减体量为主**，逐项留痕。
+# - `importer/mcp_flow.py` 800→692：加到 819 就会撞「新增文件 800 行」硬上限，故把
+#   「本地对齐判重」整簇（local_hashes / near_local_index / is_near_duplicate /
+#   mark_duplicates / mark_already_recorded）下沉到 `importer/flow_dedup.py`（156 行，
+#   走 NEW_FILE_LIMITS）——职责下沉，不是调阈值。
+# - 其余各项均为**每处 1~3 行**的真实增量，没有新增分支堆积：
+#   conversion_service 795→796、dividend_tax_service 527→528、orchestrator_holdings
+#   1201→1202 各 +1（只多一行 `today_shanghai` 导入，替掉 `date.today()`）；
+#   fund_service 1058→1060 / max_func 125→126（赎回费 FIFO 批次改用归属日）；
+#   orchestrator_parse 557→560、parsers/standard 317→320（未来日期校验改判交易日）；
+#   `importer/candidates.py` 96→120，但 **max_func 52→49、max_cc 21→15 双降**：新增
+#   `_confirm_day` 把「缺确认日按 T+1 推算」从主流程摘出，主函数反而更短。
 # 2026-11-30 D139（导入回放不再套「申报」整手规则 + 科创板前缀 + 沪市 LOF 归类）实测回写：
 # symbol_utils.py 478→484（`derive_security_type` / `_get_asset_type` 补 50xxxx=场内基金，
 # 两处注释说明号段由来），trading.py 140→147 / max_func 28→34（`_get_rule` 先
@@ -554,7 +566,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # `record()` 因此少 11 行、max_func / max_cc 未变 ⇒ 基线只降不升。
     "backend/app/services/cold_set_guard.py": {'lines': 224, 'max_func': 52, 'max_cc': 8},
     "backend/app/services/cold_set_write_scope.py": {'lines': 140, 'max_func': 42, 'max_cc': 8},
-    "backend/app/services/conversion_service.py": {'lines': 795, 'max_func': 282, 'max_cc': 32},
+    "backend/app/services/conversion_service.py": {'lines': 796, 'max_func': 282, 'max_cc': 32},
     "backend/app/services/convertible_bond_ytm.py": {'lines': 219, 'max_func': 50, 'max_cc': 15},
     "backend/app/services/cross_domain.py": {'lines': 221, 'max_func': 54, 'max_cc': 15},
     # 2026-12-01 策略状态跃迁预警：1160→1188（`_JOB_TEMPLATES` / `REST_DAY_JOB_NAMES` 各加
@@ -588,7 +600,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-11-08：货基免税判定（#1661）曾把服务推到 662 行 / cc 34，触发本守卫。
     #   纯规则拆到 `services/dividend_tax_rules.py`（`is_dividend_income` /
     #   `position_asset_types` / `resolve_asset_type`），实测回写 634→592、32→31。
-    "backend/app/services/dividend_tax_service.py": {'lines': 527, 'max_func': 90, 'max_cc': 13},
+    "backend/app/services/dividend_tax_service.py": {'lines': 528, 'max_func': 90, 'max_cc': 13},
     "backend/app/services/entitlement_check.py": {'lines': 108, 'max_func': 45, 'max_cc': 7},
     "backend/app/services/enums_service.py": {'lines': 62, 'max_func': 32, 'max_cc': 1},
     "backend/app/services/etf_compare.py": {'lines': 352, 'max_func': 99, 'max_cc': 27},
@@ -605,7 +617,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/fund_profile.py": {'lines': 171, 'max_func': 69, 'max_cc': 14},
     "backend/app/services/fund_risk_metrics.py": {'lines': 795, 'max_func': 130, 'max_cc': 25},
     "backend/app/services/fund_risk_ranking.py": {'lines': 359, 'max_func': 84, 'max_cc': 16},
-    "backend/app/services/fund_service.py": {'lines': 1058, 'max_func': 125, 'max_cc': 22},
+    "backend/app/services/fund_service.py": {'lines': 1060, 'max_func': 126, 'max_cc': 22},
     "backend/app/services/fund_style_service.py": {'lines': 403, 'max_func': 150, 'max_cc': 32},
     "backend/app/services/fund_utils.py": {'lines': 371, 'max_func': 53, 'max_cc': 16},
     "backend/app/services/ghost_duplicate_service.py": {'lines': 145, 'max_func': 50, 'max_cc': 6},
@@ -620,7 +632,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/import_records.py": {'lines': 196, 'max_func': 30, 'max_cc': 4},
     "backend/app/services/importer/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/importer/base.py": {'lines': 215, 'max_func': 32, 'max_cc': 6},
-    "backend/app/services/importer/candidates.py": {'lines': 96, 'max_func': 52, 'max_cc': 21},
+    "backend/app/services/importer/candidates.py": {'lines': 120, 'max_func': 49, 'max_cc': 15},
     "backend/app/services/importer/linking.py": {'lines': 226, 'max_func': 50, 'max_cc': 16},
     "backend/app/services/importer/mappings.py": {'lines': 306, 'max_func': 3, 'max_cc': 1},
     # 2026-12-04 新增（010710 重复导入）：跨来源近似判重 + 落库前复核，从
@@ -636,14 +648,14 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-06 562→563：_parse_row_date 的「今天」改用 today_shanghai（UTC 16-24 差一天），
     # 增量只有一行 import，业务日口径必须与全站一致。
     "backend/app/services/importer/orchestrator_commit.py": {'lines': 563, 'max_func': 213, 'max_cc': 28},
-    "backend/app/services/importer/orchestrator_holdings.py": {'lines': 1201, 'max_func': 120, 'max_cc': 27},
+    "backend/app/services/importer/orchestrator_holdings.py": {'lines': 1202, 'max_func': 120, 'max_cc': 27},
     # 2026-12-04 收紧（非放宽）：精确指纹去重段整体下沉 near_duplicate.mark_duplicates，
     # 原地只留一行调用 ⇒ 561→549 / 101→89 / 34→27。
     # 2026-12-06 549→547：净值补齐改走 importer/nav_fill.navs_on_or_before（成交净值落在
     # 确认日或之前），原按 confirm_date 精确查净值的分支删除，行数净减。
     # 同日 547→557 / 89→98：接上三值自洽校验（见 import_records 上方注释）。增量是
     # 「一行调用 + 两行字段下发」与解释顺序不可调的注释，max_cc 未动。
-    "backend/app/services/importer/orchestrator_parse.py": {'lines': 557, 'max_func': 98, 'max_cc': 27},
+    "backend/app/services/importer/orchestrator_parse.py": {'lines': 560, 'max_func': 98, 'max_cc': 27},
     "backend/app/services/importer/parsers/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     # 2026-12-06 224→234（真实语义修复，非放宽阈值）：支付宝钱包账单只给「交易创建时间」，
     # 原实现把它塞进 confirm_date（把 T 日当确认日用）。改为 trade_date=创建时间、
@@ -652,7 +664,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-06 238→239：确认日「不能晚于今天」改用 today_shanghai，增量仅一行 import。
     "backend/app/services/importer/parsers/alipay_pdf.py": {'lines': 239, 'max_func': 70, 'max_cc': 28},
     "backend/app/services/importer/parsers/e_account_holding.py": {'lines': 213, 'max_func': 50, 'max_cc': 18},
-    "backend/app/services/importer/parsers/standard.py": {'lines': 317, 'max_func': 66, 'max_cc': 20},
+    "backend/app/services/importer/parsers/standard.py": {'lines': 320, 'max_func': 66, 'max_cc': 20},
     "backend/app/services/importer/parsers/ths_stock.py": {'lines': 511, 'max_func': 108, 'max_cc': 19},
     "backend/app/services/importer/parsers/tiantian_fund.py": {'lines': 131, 'max_func': 67, 'max_cc': 21},
     "backend/app/services/importer/registry.py": {'lines': 65, 'max_func': 6, 'max_cc': 3},

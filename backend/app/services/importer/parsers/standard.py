@@ -224,7 +224,10 @@ class StandardTemplateParser(BaseImportParser):
                 row_errors.append(SBImportError(line_num, 'symbol', '证券代码不能为空'))
             if r.amount <= 0:
                 row_errors.append(SBImportError(line_num, 'amount', '确认金额必须大于0'))
-            if r.confirm_date > today_shanghai():
+            # 判**交易日**：确认日 T+1 在今天买入时就是明天，拿它把关会拒收当天流水
+            if r.trade_date and r.trade_date > today_shanghai():
+                row_errors.append(SBImportError(line_num, 'trade_date', '交易日期不能晚于今天'))
+            elif not r.trade_date and r.confirm_date > today_shanghai():
                 row_errors.append(SBImportError(line_num, 'confirm_date', '确认日期不能晚于今天'))
             if r.business_type not in VALID_OP_TYPES:
                 row_errors.append(SBImportError(line_num, 'business_type', f'不支持的业务类型: {r.business_type}'))
