@@ -233,9 +233,7 @@ def test_confirmed_transfer_makes_the_sell_attachable(db, make_position, make_tr
     )
 
     exchange_position = (
-        db.query(Position)
-        .filter(Position.ledger_id == ledger_id, Position.symbol == item['exchange_symbol'])
-        .first()
+        db.query(Position).filter(Position.ledger_id == ledger_id, Position.symbol == item['exchange_symbol']).first()
     )
     assert exchange_position is not None
     assert Money.min_unit_to_shares(exchange_position.quantity) == pytest.approx(item['gap'])
