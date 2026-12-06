@@ -1,4 +1,5 @@
 import { http } from "@/utils/http";
+import type { ApiResponse } from "@/api/types";
 import type { OcrHoldingRow } from "@/api/ocr";
 
 /** 导入预览行（对齐后端 _rows_from_records 输出；提交 /confirm 时原样回传） */
@@ -212,4 +213,49 @@ export function confirmHoldingImport(rows: OcrHoldingRow[]) {
       data: rows
     }
   );
+}
+
+// ── 卖出前兜底（D152 第 4 点；设计 docs/working-notes/lof-arbitrage-entry-flow-2026-12-06.md §4）──
+
+/**
+ * 一条「本次卖出在场内解释不了、场外却有同码余额」的提案。
+ *
+ * **只读派生，不对应任何表**：端点不写库。用户确认后由前端调**真实转托管接口**补两腿，
+ * 再提交导入——因为四道门都只是必要条件（「场外底仓 + 场内漏记买入」同样满足），
+ * 自动补会把真实买入抹成转托管。
+ */
+export interface SellGapProposal {
+  /** 在提交行数组里的下标（回填确认用） */
+  index: number;
+  /** 场外裸码，如 161715 */
+  symbol: string;
+  /** 场内形态，如 SZ161715 */
+  exchange_symbol: string;
+  name: string;
+  ledger_id: number;
+  sell_date: string;
+  /** 本次卖出份额 */
+  sell_quantity: number;
+  /** 场内解释不了的份额 */
+  gap: number;
+  /** 可转的场外持仓 id（转托管接口要它） */
+  otc_position_id: number;
+  /** 该持仓当前余额（份） */
+  otc_quantity: number;
+  /** 建议转多少 = min(缺口, 余额) */
+  transfer_quantity: number;
+  /** 转完仍缺多少（>0 表示转完还会落孤儿，必须让用户看见） */
+  short_by: number;
+  /** no_exchange_buy = 场内一笔买入都没有；insufficient = 买过但不够 */
+  reason: "no_exchange_buy" | "insufficient_exchange_buy";
+  /** 缺省到账日（卖出日前一个交易日），用户可改 */
+  suggested_transfer_date: string;
+  today: string;
+}
+
+/** 卖出前兜底检查（只读）：POST /api/importers/sell-gap/ */
+export function checkSellGaps(rows: ImportConfirmRow[]) {
+  return http.request<
+    ApiResponse<{ proposals: SellGapProposal[]; as_of: string }>
+  >("post", "/api/importers/sell-gap/", { data: { rows } });
 }
