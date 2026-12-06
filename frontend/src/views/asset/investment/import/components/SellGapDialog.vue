@@ -30,13 +30,13 @@
           <span class="sell-gap-name">{{ row.name }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="卖出" width="90" align="right">
+      <el-table-column label="卖出" min-width="90" align="right">
         <template #default="{ row }">{{ row.sell_quantity }}</template>
       </el-table-column>
-      <el-table-column label="场内缺口" width="100" align="right">
+      <el-table-column label="场内缺口" min-width="100" align="right">
         <template #default="{ row }">{{ row.gap }}</template>
       </el-table-column>
-      <el-table-column label="场外可转" width="100" align="right">
+      <el-table-column label="场外可转" min-width="110" align="right">
         <template #default="{ row }">{{ row.otc_quantity }}</template>
       </el-table-column>
       <el-table-column label="到账日" width="160">
