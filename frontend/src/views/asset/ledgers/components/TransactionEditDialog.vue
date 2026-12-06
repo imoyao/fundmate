@@ -142,7 +142,11 @@
            暂停申赎）可直接修正。联动规则单向：改交易日期会重算确认日；
            手改确认日不回写交易日期。股票/可转债确认日恒等于交易日，不单列。 -->
       <el-form-item v-if="isFund" label="确认日期">
-        <div class="min-w-0 flex-1">
+        <!-- 这里必须 w-full 而不是 flex-1：`el-form-item__content` 是 flex + wrap，
+             下面的说明文字是它的**兄弟** flex 项。写 flex-1（flex:1 1 0%）时
+             基准宽度是 0，日期框会被说明文字挤成一条竖缝；写 w-full 才让日期框
+             独占一行、说明文字自然折到下一行（与 份额 / 金额 等字段一致）。 -->
+        <div class="w-full min-w-0">
           <el-date-picker
             v-model="form.confirm_date"
             type="date"
