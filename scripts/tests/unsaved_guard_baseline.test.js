@@ -274,10 +274,24 @@ test("#1891：三个快速录入表单都必须 expose isDirty", () => {
 
 test("#1891：切换操作类型前必须确认（v-if 销毁表单，路由守卫拦不住）", () => {
   const page = "frontend/src/views/asset/investment/manual/index.vue";
-  const t = stripComments(readFileSync(join(process.cwd(), page), "utf8"));
+  const hook = "frontend/src/views/asset/investment/manual/manualView/useOpTypeSwitch.ts";
+  const pageText = stripComments(readFileSync(join(process.cwd(), page), "utf8"));
+  const t = stripComments(readFileSync(join(process.cwd(), hook), "utf8"));
+
+  // 判据一：页面必须真的用上那份守卫（否则实现躺在 composable 里没人调也能过）
+  assert.match(
+    pageText,
+    /useOpTypeSwitch\s*\(/,
+    "页面必须接 useOpTypeSwitch，否则 opType 会退回裸 ref、绕过切换确认"
+  );
+  assert.match(
+    pageText,
+    /isFormDirty:\s*\(\)\s*=>\s*isFormDirty\.value/,
+    "守卫必须读到页面级脏状态（否则切换永远不确认）"
+  );
 
   for (const name of ["stockOpType", "fundOpType"]) {
-    const m = t.match(new RegExp(`const ${name} = computed\\(\\{[\\s\\S]*?\\n\\}\\);`));
+    const m = t.match(new RegExp(`const ${name} = computed\\(\\{[\\s\\S]*?\\n\\s*\\}\\);`));
     assert.ok(m, `${name} 应是 computed（setter 才能拦切换），当前是 ref 就会绕过守卫`);
     // 注意 `set` 与 `(` 之间还有冒号：对象方法写法是 `set: (v) => {}`
     assert.match(m[0], /set\s*:\s*\(/, `${name} 的 computed 应有 setter`);
@@ -285,7 +299,7 @@ test("#1891：切换操作类型前必须确认（v-if 销毁表单，路由守�
   }
 
   // 切换在途锁：没有它，连点会弹多个确认框
-  assert.match(t, /opTypeSwitching/, "应有切换在途锁，防止连点弹多个确认框");
+  assert.match(t, /switching/, "应有切换在途锁，防止连点弹多个确认框");
 });
 
 /**
