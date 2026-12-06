@@ -627,14 +627,22 @@ BASELINE: dict[str, dict[str, int]] = {
     # 表里补选代码后必须按新 symbol 重算 import_hash（旧 hash 是按空 symbol 算的），
     # 且补选前的「疑似重复」标记不得再据以丢行 —— 两条判据都落在 commit_from_preview 里。
     # 同日再次收紧 563→562 / 217→213：去重段下沉 near_duplicate 后长注释一并压缩。
-    "backend/app/services/importer/orchestrator_commit.py": {'lines': 562, 'max_func': 213, 'max_cc': 28},
+    # 2026-12-06 562→563：_parse_row_date 的「今天」改用 today_shanghai（UTC 16-24 差一天），
+    # 增量只有一行 import，业务日口径必须与全站一致。
+    "backend/app/services/importer/orchestrator_commit.py": {'lines': 563, 'max_func': 213, 'max_cc': 28},
     "backend/app/services/importer/orchestrator_holdings.py": {'lines': 1201, 'max_func': 120, 'max_cc': 27},
     # 2026-12-04 收紧（非放宽）：精确指纹去重段整体下沉 near_duplicate.mark_duplicates，
     # 原地只留一行调用 ⇒ 561→549 / 101→89 / 34→27。
-    "backend/app/services/importer/orchestrator_parse.py": {'lines': 549, 'max_func': 89, 'max_cc': 27},
+    # 2026-12-06 549→547：净值补齐改走 importer/nav_fill.navs_on_or_before（成交净值落在
+    # 确认日或之前），原按 confirm_date 精确查净值的分支删除，行数净减。
+    "backend/app/services/importer/orchestrator_parse.py": {'lines': 547, 'max_func': 89, 'max_cc': 27},
     "backend/app/services/importer/parsers/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/importer/parsers/alipay_fund.py": {'lines': 224, 'max_func': 85, 'max_cc': 28},
-    "backend/app/services/importer/parsers/alipay_pdf.py": {'lines': 238, 'max_func': 70, 'max_cc': 28},
+    # 2026-12-06 224→234（真实语义修复，非放宽阈值）：支付宝钱包账单只给「交易创建时间」，
+    # 原实现把它塞进 confirm_date（把 T 日当确认日用）。改为 trade_date=创建时间、
+    # confirm_date 按 T+1 推算（日历缺口退回交易日），并补两处注释与 import。
+    "backend/app/services/importer/parsers/alipay_fund.py": {'lines': 234, 'max_func': 85, 'max_cc': 28},
+    # 2026-12-06 238→239：确认日「不能晚于今天」改用 today_shanghai，增量仅一行 import。
+    "backend/app/services/importer/parsers/alipay_pdf.py": {'lines': 239, 'max_func': 70, 'max_cc': 28},
     "backend/app/services/importer/parsers/e_account_holding.py": {'lines': 213, 'max_func': 50, 'max_cc': 18},
     "backend/app/services/importer/parsers/standard.py": {'lines': 317, 'max_func': 66, 'max_cc': 20},
     "backend/app/services/importer/parsers/ths_stock.py": {'lines': 511, 'max_func': 108, 'max_cc': 19},

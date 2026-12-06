@@ -16,6 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.constants import PositionSource
 from app.core.money import Money
+from app.core.time_utils import today_shanghai
 from app.domains.ledgers.models import Ledger
 from app.domains.transactions import ledger_guard
 from app.domains.transactions.dates import as_day
@@ -190,7 +191,7 @@ class CommitMixin:
     @staticmethod
     def _parse_row_date(row: dict) -> date:
         """预览行 trade_date 字符串 → date；缺失/解析失败兜底今天（与旧口径一致）。"""
-        return as_day(row.get('trade_date')) or date.today()
+        return as_day(row.get('trade_date')) or today_shanghai()
 
     def _safe_commit(self) -> None:
         """会话收尾提交：失败回滚并抛出（与 commit() 尾部语义一致，供多分支复用）。"""

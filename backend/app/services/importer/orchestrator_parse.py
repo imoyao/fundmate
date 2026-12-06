@@ -18,13 +18,13 @@ from loguru import logger
 from app.core.constants import PositionSource
 from app.core.exceptions import ErrorCode, SBException
 from app.core.symbol_utils import normalize_by_venue
+from app.core.time_utils import today_shanghai
 from app.core.utils import iso_date_only, show_time
 from app.core.venues import venue_of_asset_type
 from app.domains.funds.models import Fund, FundVariety
 from app.domains.positions.models import Position
 from app.domains.securities.models import Security
 from app.domains.watchlist.models import WatchlistItem
-from app.services.fund_service import FundService
 from app.services.import_records import (
     SBImportError,
     StandardTransactionRecord,
@@ -33,6 +33,7 @@ from app.services.import_records import (
 from app.services.importer.batch_duplicate import mark_batch_duplicates
 from app.services.importer.linking import apply_linking_rules
 from app.services.importer.mappings import OP_TYPE_LABEL
+from app.services.importer.nav_fill import navs_on_or_before
 from app.services.importer.near_duplicate import mark_duplicates
 from app.services.importer.registry import get_parser
 from app.services.txn_name_resolver import display_asset_name
@@ -276,7 +277,8 @@ class ParsingMixin:
             errors.append(SBImportError(line_num, 'symbol', '证券代码不能为空'))
         if record.amount <= 0:
             errors.append(SBImportError(line_num, 'amount', '确认金额必须大于0'))
-        if record.confirm_date and record.confirm_date > datetime.now().date():
+        # 业务日统一东八区：datetime.now() 在 UTC 16-24 是「昨天」，会把今天的确认日判成未来
+        if record.confirm_date and record.confirm_date > today_shanghai():
             errors.append(SBImportError(line_num, 'confirm_date', '确认日期不能晚于今天'))
         return errors
 
@@ -368,27 +370,23 @@ class ParsingMixin:
         if not needed:
             return
 
-        # 按日期分组
+        # 成交净值落在**确认日或之前**（场外 T+1 确认，实证见 importer/nav_fill）。
+        # 不能按 confirm_date 精确查：确认日当天的净值是 T+1 的，份额会跟着算错。
         date_groups = {}
         for r in needed:
-            dt = r.confirm_date
-            if dt not in date_groups:
-                date_groups[dt] = set()
-            date_groups[dt].add(r.symbol)
+            date_groups.setdefault(r.confirm_date, set()).add(r.symbol)
 
         for dt, symbols in date_groups.items():
-            symbol_list = list(symbols)
-            nav_map = FundService.get_fund_nav_map(self.db, symbol_list, dt)
+            nav_map = navs_on_or_before(self.db, list(symbols), dt)
             for r in needed:
-                if r.confirm_date == dt and r.symbol in nav_map:
-                    nav = nav_map[r.symbol]
-                    if nav and nav > 0:
-                        r.nav = nav.quantize(Decimal('0.0001'))
-                        if r.amount and r.amount > 0:
-                            # 份额精度修复（2026-08-17）：0.00 → 0.0000，与项目份额最小单位
-                            # min_unit（份×10000）对齐；预估份额（is_calculated=True）精度提升低风险
-                            r.shares = (r.amount / r.nav).quantize(Decimal('0.0000'))
-                        r.is_calculated = True
+                hit = nav_map.get(r.symbol) if r.confirm_date == dt else None
+                if not hit:
+                    continue
+                r.nav = hit[0].quantize(Decimal('0.0001'))
+                if r.amount and r.amount > 0:
+                    # 份额精度与项目最小单位（份×10000）对齐；预估份额低风险
+                    r.shares = (r.amount / r.nav).quantize(Decimal('0.0000'))
+                r.is_calculated = True
 
     @show_time
     def _match_fund_by_name(self, fund_name: str) -> Optional[str]:

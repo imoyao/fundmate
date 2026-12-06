@@ -10,10 +10,10 @@ import pytest
 
 from app.core.exceptions import SBException
 from app.core.money import Money
+from app.domains.funds.models import DailyWorth
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.fund_service import FundService
 from app.services.import_records import StandardTransactionRecord, compute_record_hash
 from app.services.importer.orchestrator import ImportOrchestrator
 from app.services.position_service import PositionService
@@ -530,9 +530,15 @@ def test_money_fund_row_and_explicit_transfer_are_independent(db):
     assert transfer_txn.txn_type == 'withdraw'  # 方向反转
 
 
-def test_fill_missing_nav_and_shares_4_decimal_precision(db, monkeypatch):
-    """份额精度修复：预估份额保留 4 位小数（与 min_unit 对齐），不再截断到 2 位。"""
-    monkeypatch.setattr(FundService, 'get_fund_nav_map', lambda db, symbols, target_date: {'014330': Decimal('1.2345')})
+def test_fill_missing_nav_and_shares_4_decimal_precision(db):
+    """份额精度修复：预估份额保留 4 位小数（与 min_unit 对齐），不再截断到 2 位。
+
+    净值来源改为 seed 一条 daily_worth（成交净值在确认日之前），不再 mock
+    FundService —— 取数口径已收到 importer/nav_fill，mock 具体函数会让用例
+    与实现细节耦合（旧 mock 在新口径下静默失效）。
+    """
+    db.add(DailyWorth(fund_code='014330', date=date(2026, 7, 31), unit_nav=Decimal('1.2345')))
+    db.commit()
     orch = ImportOrchestrator(db, family_id=1)
     rec = StandardTransactionRecord(
         confirm_date=date(2026, 8, 1),
@@ -1229,3 +1235,36 @@ def test_commit_row_without_direction_is_skipped_not_buy(db):
 
     assert result['imported'] == 0
     assert db.query(Transaction).filter_by(import_hash='h-no-direction').first() is None
+
+
+def test_fill_nav_uses_trade_day_nav_not_confirm_day(db):
+    """净值补齐取的是**成交日（T 日）**净值，不是确认日当天的 T+1 净值。
+
+    真实数据（014330）：确认日 2023-03-13 的买入份额 43.88，反推成交净值 0.9316
+    属于 03-10（周五）；确认日当天的官方净值是 0.9345。旧实现按 confirm_date
+    精确查净值，10.00 元会被算成 10.7009 份，实际应为 10.7342 份。
+    """
+    db.add(DailyWorth(fund_code='014330', date=date(2023, 3, 10), unit_nav=Decimal('0.9316')))
+    db.add(DailyWorth(fund_code='014330', date=date(2023, 3, 13), unit_nav=Decimal('0.9345')))
+    db.commit()
+
+    orch = ImportOrchestrator.__new__(ImportOrchestrator)
+    orch.db = db
+    records = [
+        StandardTransactionRecord(
+            confirm_date=date(2023, 3, 13),
+            asset_type='fund',
+            symbol='014330',
+            name='国联优势产业混合C',
+            business_type='buy',
+            amount=Decimal('10.00'),
+            account_name='天天基金',
+            source='standard_fund',
+        )
+    ]
+
+    orch._fill_missing_nav_and_shares(records)
+
+    assert records[0].nav == Decimal('0.9316')
+    assert records[0].shares == Decimal('10.7342')
+    assert records[0].is_calculated is True
