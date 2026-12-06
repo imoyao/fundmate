@@ -2,6 +2,7 @@
 # Author : imoyao
 # Date : 2026/6/8 20:02
 # File : test_alipay_fund_parser.py
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -42,6 +43,22 @@ class TestAlipayFundParser:
         assert r.fee == Decimal('0.50')
         assert r.transaction_id == 'TXN001'
         assert r.symbol == ''
+
+    def test_trade_date_is_order_day_not_confirm_day(self, parser):
+        """「交易创建时间」是下单日（T 日），必须落到 trade_date；确认日按 T+1 另行推算。
+
+        历史实现把它塞进 confirm_date，等于把 T 日当确认日用（份额与收益的归属日
+        整体偏移）。2023-05-19 是周五，T+1 确认日应为下周一 05-22。
+        """
+        data = (
+            '"TXN010","","2023/5/19 15:49","2023/5/19 15:49","支付宝网站",'
+            '"即时到账交易","蚂蚁财富","蚂蚁财富-某基金-买入",'
+            '"1000.00","不计收支","交易成功","0.5","0","","已收入"\n'
+        )
+        records, _ = parser.parse(self._make_csv(data))
+        r = records[0]
+        assert r.trade_date == date(2023, 5, 19)
+        assert r.confirm_date == date(2023, 5, 22)
 
     def test_parse_fund_sell(self, parser):
         """基金卖出至余额宝"""

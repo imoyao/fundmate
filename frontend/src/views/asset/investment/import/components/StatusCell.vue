@@ -47,6 +47,9 @@ const feeHint = computed(() => {
  * 与过户费），一刀切禁勾会让几百行需要手工放行。要的是「说得对」，不是「拦得死」。
  */
 const mismatchHint = computed(() => {
+  // 后端已判出「金额 / 份额 / 净值」三值矛盾时，它的文案带三个原始数字、更准：
+  // 前端只能看「数量×单价 vs 金额」，分不清是净值列精度不足、还是某一列错位。
+  if (props.row.nav_warning) return props.row.nav_warning;
   const diff = feeDiffOf(props.row);
   const fee = Math.abs(Number(props.row.fee) || 0);
   return (

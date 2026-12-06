@@ -23,13 +23,15 @@
 import csv
 import io
 import re
-from datetime import date
 from decimal import Decimal
 from typing import List, Optional, Tuple
 
 from loguru import logger
 
 from app.core.constants import PositionSource
+from app.core.time_utils import today_shanghai
+from app.core.trading_calendar import CalendarCoverageError
+from app.core.utils import get_confirm_date
 from app.core.venues import OTC
 from app.services.import_records import SBImportError, StandardTransactionRecord
 from app.services.importer.base import BaseImportParser
@@ -153,9 +155,15 @@ class AlipayFundParser(BaseImportParser):
         transaction_id = row.get('交易号', '').strip() or None
 
         create_time = row.get('交易创建时间', '').strip()
-        confirm_date = parse_date(create_time) if create_time else date.today()
-        if not confirm_date:
+        trade_date = parse_date(create_time)
+        if not trade_date:
             raise ValueError(f'无效的交易时间: {create_time}')
+        # 「交易创建时间」是**下单日（T 日）**，以前直接塞进 confirm_date，等于把 T 日
+        # 当确认日用（份额与收益的归属日整体偏移）。确认日按场外 T+1 推算，日历缺口退回交易日。
+        try:
+            confirm_date = get_confirm_date(trade_date)
+        except CalendarCoverageError:
+            confirm_date = trade_date
 
         # 统一解析产品信息
         op_type, asset_type, symbol, name = self._parse_product_info(product_name)
@@ -164,6 +172,7 @@ class AlipayFundParser(BaseImportParser):
 
         return StandardTransactionRecord(
             confirm_date=confirm_date,
+            trade_date=trade_date,
             asset_type=asset_type,
             symbol=symbol,
             name=name,
@@ -217,8 +226,9 @@ class AlipayFundParser(BaseImportParser):
             line_num = i + 2
             if rec.amount == 0:
                 errors.append(SBImportError(line_num, 'amount', '金额为0'))
-            elif rec.confirm_date > date.today():
-                errors.append(SBImportError(line_num, 'confirm_date', '交易日期不能晚于今天'))
+            # 判交易日不能在未来（确认日 T+1 天然更晚）；业务日按东八区，避免 UTC 16-24 差一天
+            elif (rec.trade_date or rec.confirm_date) > today_shanghai():
+                errors.append(SBImportError(line_num, 'trade_date', '交易日期不能晚于今天'))
             else:
                 valid.append(rec)
         return valid, errors

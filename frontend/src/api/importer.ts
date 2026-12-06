@@ -64,6 +64,19 @@ export interface ImportPreviewRow {
   source: string;
   /** 份额/净值是否为系统自动推算 */
   is_calculated: boolean;
+  /**
+   * 净值来源：'' = 源列原值，'implied' = 由「金额 ÷ 份额」反推并覆盖。
+   * 券商净值列常只给 2 位（如 0.93），而份额 ÷ 金额能反推 4 位（0.9316），
+   * 后端在容差内用反推值提精度——它同时决定入库后的持仓成本价。
+   * 见后端 `importer/value_consistency`。
+   */
+  nav_basis?: string;
+  /**
+   * 金额 / 份额 / 净值**三值矛盾**的提示（后端判定，带具体数字）。
+   * 非空 = 这三个数字里至少有一个是错的，后端**没有**改动任何值，等用户核对。
+   * 与 `link_warning`（配对税额存疑）不是一回事，勿混用。
+   */
+  nav_warning?: string;
 }
 
 /** 确认入库行（POST /api/importers/confirm/）。后端 commit_from_preview 除 symbol 硬索引外
