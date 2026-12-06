@@ -65,6 +65,83 @@ class TestPendingMoneyFundEstimate:
         assert data['pending_amount_cents'] == Money.yuan_to_cents(500)
 
 
+def _trade_date_only_txn(db, ledger, amount_yuan, trade_date, family_id=1):
+    """渠道导入的常见形态：只有 trade_date（confirm_date=NULL，#3453 第 4 处）。"""
+    db.add(
+        Transaction(
+            ledger_id=ledger.id,
+            family_id=family_id,
+            asset_type='money_fund',
+            txn_type='buy',
+            amount=Money.yuan_to_cents(amount_yuan),
+            trade_date=dt.datetime.combine(trade_date, dt.time(10, 0)),
+            confirm_date=None,
+            status='success',
+            position_id=None,
+        )
+    )
+    db.flush()
+
+
+class TestPendingEstimateTradeDateOnly:
+    """confirm_date 缺失时按交易日历预期确认窗口拆「未确认 / 未知」两态。"""
+
+    def test_recent_trade_date_only_counts_as_pending(self, db):
+        ledger = _make_ledger(db)
+        _trade_date_only_txn(db, ledger, 800.0, today_shanghai() - dt.timedelta(days=1))
+        db.commit()
+
+        data = LedgerService.get_pending_money_fund_estimate(db, ledger.id, ledger.family_id)
+        # 昨天刚买：仍在预期确认窗口内（T+1 开盘日 + 回填滞后），计入预估
+        assert data['pending_amount_cents'] == Money.yuan_to_cents(800)
+        assert data['estimated_confirm_date'] is not None
+
+    def test_stale_trade_date_only_is_unknown_not_pending(self, db):
+        ledger = _make_ledger(db)
+        _trade_date_only_txn(db, ledger, 600.0, today_shanghai() - dt.timedelta(days=10))
+        db.commit()
+
+        data = LedgerService.get_pending_money_fund_estimate(db, ledger.id, ledger.family_id)
+        # 一周前买的仍无确认日 ⇒ 大概率渠道漏回填，属「未知」：不计入「确认中」
+        assert data['pending_amount_cents'] == 0
+        assert data['unknown_amount_cents'] == Money.yuan_to_cents(600)
+        assert data['estimated_confirm_date'] is None
+        assert '核对' in data['note']
+
+    def test_both_dates_missing_is_unknown(self, db):
+        ledger = _make_ledger(db)
+        db.add(
+            Transaction(
+                ledger_id=ledger.id,
+                family_id=1,
+                asset_type='money_fund',
+                txn_type='buy',
+                amount=Money.yuan_to_cents(200.0),
+                trade_date=None,
+                confirm_date=None,
+                status='success',
+            )
+        )
+        db.flush()
+        db.commit()
+
+        data = LedgerService.get_pending_money_fund_estimate(db, ledger.id, ledger.family_id)
+        assert data['pending_amount_cents'] == 0
+        assert data['unknown_amount_cents'] == Money.yuan_to_cents(200)
+
+    def test_mixed_pending_unknown_and_confirmed(self, db):
+        ledger = _make_ledger(db)
+        _pending_txn(db, ledger, 500.0, today_shanghai() + dt.timedelta(days=1))  # 确认日在未来
+        _trade_date_only_txn(db, ledger, 800.0, today_shanghai() - dt.timedelta(days=1))  # 未确认
+        _trade_date_only_txn(db, ledger, 600.0, today_shanghai() - dt.timedelta(days=10))  # 未知
+        _pending_txn(db, ledger, 100.0, today_shanghai() - dt.timedelta(days=1))  # 已确认
+        db.commit()
+
+        data = LedgerService.get_pending_money_fund_estimate(db, ledger.id, ledger.family_id)
+        assert data['pending_amount_cents'] == Money.yuan_to_cents(1300)
+        assert data['unknown_amount_cents'] == Money.yuan_to_cents(600)
+
+
 class TestPendingEstimateEndpoint:
     def test_endpoint_returns_estimate(self, client, db):
         ledger = _make_ledger(db)
