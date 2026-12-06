@@ -365,3 +365,51 @@ export function submitVenueTransfer(
     }
   );
 }
+
+// ── 待转托管 / 待卖出（派生，不落库；设计 docs/working-notes/lof-arbitrage-entry-flow-2026-12-06.md）──
+
+/** 场外份额可转场内的一条待办（派生结果，不对应任何表） */
+export interface PendingTransferItem {
+  position_id: number;
+  /** 场外裸码，如 161715 */
+  symbol: string;
+  name: string | null;
+  /** 场内形态（SZ161715），仅展示用；提交转托管只需 position_id */
+  exchange_symbol: string;
+  quantity: number;
+  ledger_id: number | null;
+  ledger_name: string;
+  last_buy_date: string | null;
+  /** 预计可转日；已过则为 null（用 transferable_now 表达「现在就转」） */
+  estimated_ready_date: string | null;
+  transferable_now: boolean;
+  /** new_buy = 最近 30 天内买过；exchange_trace = 场内有痕迹的老仓 */
+  reason: "new_buy" | "exchange_trace";
+}
+
+/** 已转场内、尚未卖出的份额 */
+export interface ReadyToSellItem {
+  position_id: number;
+  symbol: string;
+  name: string | null;
+  quantity: number;
+  ledger_id: number | null;
+  ledger_name: string;
+  transferred_on: string | null;
+  group_no: string | null;
+}
+
+export interface TransferTodosResponse {
+  pending_transfer: PendingTransferItem[];
+  ready_to_sell: ReadyToSellItem[];
+  as_of: string;
+}
+
+/** 待转托管 / 待卖出（后端实时派生：持仓余额 + 转托管腿 + 证券名录） */
+export function getTransferTodos(ledgerId?: number | null) {
+  return http.request<ApiResponse<TransferTodosResponse>>(
+    "get",
+    `${BASE_URL}transfer-todos/`,
+    { params: ledgerId ? { ledger_id: ledgerId } : undefined }
+  );
+}

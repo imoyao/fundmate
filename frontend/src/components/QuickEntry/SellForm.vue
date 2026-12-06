@@ -173,6 +173,8 @@ const props = defineProps<{
   ledgers: LedgerItem[];
   hideAccountSelect?: boolean;
   defaultLedgerId?: number | null;
+  /** 套利待办「去卖出」的预填持仓 id（应用逻辑在 useSellFormActions.applyPrefill） */
+  prefillPositionId?: number | null;
 }>();
 const emit = defineEmits<{
   (e: "submit-success"): void;
@@ -248,8 +250,8 @@ const {
 const { markFormClean, isDirty } = useFormDirtySnapshot(() => form);
 
 // 账户切换 / 选持仓
-const { clearFormData, onAccountChange, onPositionSelect } = useSellFormActions(
-  {
+const { clearFormData, onAccountChange, onPositionSelect, applyPrefill } =
+  useSellFormActions({
     form,
     formRef,
     selectedPosition,
@@ -260,9 +262,9 @@ const { clearFormData, onAccountChange, onPositionSelect } = useSellFormActions(
     resetTradeDate,
     resetFeeState,
     resetFeeManualFlag,
-    calculateFeeAndRate
-  }
-);
+    calculateFeeAndRate,
+    prefillPositionId: () => props.prefillPositionId
+  });
 
 // 校验规则：份额文案随品类变，价格区间只在股票生效（#948 统一约束）
 const rules = createSellRules({
@@ -360,8 +362,9 @@ watch(
   { immediate: true }
 );
 
-onMounted(() => {
-  fetchPositionsByAccount();
+onMounted(async () => {
+  await fetchPositionsByAccount();
+  applyPrefill(); // 待办卡预填：列表到了才落，且只应用一次
 });
 
 defineExpose({ handleSubmit, resetForm, isDirty });
