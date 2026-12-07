@@ -936,7 +936,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
     "backend/app/services/thermometer/constants.py": {'lines': 119, 'max_func': 17, 'max_cc': 8},
     "backend/app/services/thermometer/fetchers.py": {'lines': 524, 'max_func': 86, 'max_cc': 18},
-    "backend/app/services/thermometer/fundfof_crowding.py": {'lines': 540, 'max_func': 81, 'max_cc': 22},
+    "backend/app/services/thermometer/fundfof_crowding.py": {'lines': 539, 'max_func': 81, 'max_cc': 22},
     "backend/app/services/thermometer/industry_crowding.py": {'lines': 1121, 'max_func': 105, 'max_cc': 19},
     "backend/app/services/thermometer/jobs.py": {'lines': 386, 'max_func': 287, 'max_cc': 32},
     "backend/app/services/thermometer/service.py": {'lines': 677, 'max_func': 99, 'max_cc': 17},

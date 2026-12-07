@@ -225,13 +225,17 @@ status = "open"
 priority = "P1"
 doc_ref = "docs/working-notes/issue-triage/auto/2026-11-06.md:16"
 issue = 1502
-verified_at = "2026-11-21"
-# 2026-11-21 复核：#1502 于 11-19 被直接关闭（无评论、无关联 PR），但代码侧未动——
-# `fundfof_crowding.py:134` 仍是 `os.getenv('FUNDFOF_CROWDING_ENABLED', '1')`（默认开），
-# `thermometer/industry_crowding.py:1037` 取到即 return（仍是第一优先路径）。
-# 关单时验收第 3 条「关闭时 fundfof_crowding.py 及其引用一并删除」未满足 ⇒ 裁定为「提前关单」：
-# 台账保持 open，issue 已重开，待 Wind/iFinD 替换链路落地后再走关单流程。
-note = "2026-11-19 属提前关单（验收第 3 条未满足），2026-11-21 已重开 #1502 并保持 open"
+verified_at = "2026-12-07"
+# 2026-12-07 复核（#1502 止血，未关单）：
+# · 已改：`fundfof_crowding.py` 的 `FUNDFOF_CROWDING_ENABLED` **默认由开改关**，
+#   且改为**显式白名单**（仅 `1/true/yes/on` 开启，空串/乱值/未设一律关）——
+#   本仓是 public 仓库，未授权源不该在生产默认跑；关停回落申万单源等三条自有路径，
+#   不掏空（#1502 验收第 1 条已由用例钉住）。
+# · 未改：文件仍在 ⇒ 本判据（文件不存在）**未满足** ⇒ 仍 open。
+#   验收第 3 条「关闭时 fundfof_crowding.py 及其引用一并删除」涉及删接口
+#   （`/api/temperature/crowding-history`）与前端，属产品行为变更，需 owner 拍板，
+#   不在「止血」范围内。替换源（Wind/iFinD 或自建成分股映射）落地后再走关单流程。
+note = "2026-12-07 已把外部源默认关停（显式白名单），文件与接口仍在；待替换源落地后删文件关单"
 criterion = { type = "file", path = "backend/app/services/thermometer/fundfof_crowding.py", present = false }
 
 [[debt]]
