@@ -17,12 +17,36 @@
   · 因此本模块只做「低频 + 磁盘缓存 + 失败静默降级」，绝不重试轰炸，也绝不绕过任何鉴权；
   · 仅用于个人自用验证，**不应对外发布**；对外形态必须换成自有或授权数据源。
 
-开关：环境变量 `FUNDFOF_CROWDING_ENABLED`（默认开启；置 `0/false/no/off` 即关停 → 回落原三路径）。
+开关：环境变量 `FUNDFOF_CROWDING_ENABLED`（**默认关闭**；仅显式置 `1/true/yes/on` 才开启）。
       环境变量 `FUNDFOF_CROWDING_MERGE_SW_BIAS`（默认开启；置 `0/false/no/off` 即关停）：BIASn 补齐会调
       akshare `index_hist_sw`，已按 #1566 验收标准 4 恢复默认开启；关掉可省掉每次温度任务的这次额外请求。
       ⚠️ 归因更正（#1566）：原注释称该路径会触发 `py_mini_racer` 内嵌 V8 的原生 FATAL 崩溃
       （引用 #1511），**不成立**——`index_hist_sw` 全程只有 `requests.get`，不碰 V8。
       真因是并发构造 `MiniRacer`（#1566），已由 `app/core/v8_guard.py` 进程级修复。
+
+**为什么默认值从「开」改成「关」（2026-12-07，#1502 止血）**：
+
+本仓是 **public 仓库**，模块 docstring 里写着 `www.fundfof.com`、接口路径、字段映射，
+连「未授权」四个字都在——**代码里能看到 = 全世界都能看到**。未授权源持续在生产
+跑默认开启的路径，与 `external-source-policy-2026-09-30.md`「对外发布前必须换成
+自有或授权源」的边界不一致。
+
+关停**不是掏空**：本仓已有三条自有/免费路径兜底（`industry_crowding.py` 优先级 1~3）——
+tushare/baostock（PB 分位）、**申万宏源官网单源**（成交额占比分位 + BIASn）、
+legulegu（8 个中证行业兜底）。关停后行为与 fundfof 接入前完全一致，不报错、不影响
+`TemperatureJob` 主链路。
+
+**代价（诚实交代）**：fundfof 独家的 60 日线上占比 / 60 日新高占比 / 融资买入占比 /
+百万大单四维归零。#1502 验收第 1 条（关停时行业维度仍出「成交额占比分位 + BIASn」
+且前端提示条显示「已降级」）由 `backend/tests/services/thermometer/` 下用例钉住。
+
+**为什么不是「直接删文件」**：#1502 验收第 3 条要求「本 issue 关闭时该文件及其引用
+一并删除」，而 TD-021（`docs/spec/tech-debt-register.toml`）的判据正是
+`fundfof_crowding.py` 不存在 ⇒ **删除即满足判据**。但删除会连带删掉
+`/api/temperature/crowding-history` 这个接口与其前端（`useSecuritySearch` 之外的
+拥挤度趋势视图），属于**产品行为变更**，需 owner 拍板，不在「止血」范围内。
+故本次只改默认值，删文件留给替换源落地时一并做。
+
 
 维度（category）：
   · `sw`    → 申万一级 31 行业，落 `source='industry_crowding'` / `item_type='industry'`
@@ -128,10 +152,21 @@ _UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like
 
 _TRUTHY_OFF = {'0', 'false', 'no', 'off'}
 
+#: 显式开启的取值白名单（#1502 止血）。
+#:
+#: ⚠️ **不能**沿用 `_TRUTHY_OFF` 的「不在关停名单里就算开」写法：那样空串 `''`
+#: 会被判成「开」——未授权源绝不能被一个空环境变量意外打开。
+#: 故此开关是**显式白名单**：只有 `1/true/yes/on` 才开，其余（未设 / 空串 / 乱值）一律关。
+_TRUTHY_ON = {'1', 'true', 'yes', 'on'}
+
 
 def enabled() -> bool:
-    """外部源开关：默认开启，显式置 0/false/no/off 即关停（回落原三路径）。"""
-    return os.getenv('FUNDFOF_CROWDING_ENABLED', '1').strip().lower() not in _TRUTHY_OFF
+    """外部源开关：**默认关闭**，仅显式置 `1/true/yes/on` 才开启（#1502 止血）。
+
+    关停时回落 `industry_crowding.py` 的三条自有/免费路径（申万宏源官网单源出
+    「成交额占比分位 + BIASn」等），行为与 fundfof 接入前完全一致，不抛异常。
+    """
+    return os.getenv('FUNDFOF_CROWDING_ENABLED', '').strip().lower() in _TRUTHY_ON
 
 
 def _merge_sw_bias_enabled() -> bool:
@@ -391,7 +426,7 @@ def fetch_fundfof_crowding(category: str = 'sw') -> List[dict]:
         （由调用方回落原路径，行为与接入前一致，**不抛异常**）。
     """
     if not enabled():
-        _log('fundfof 外部源已关闭（FUNDFOF_CROWDING_ENABLED=0）')
+        _log('fundfof 外部源已关闭（未显式开启 FUNDFOF_CROWDING_ENABLED=1）')
         return []
     if not HAS_REQUESTS:
         return []
