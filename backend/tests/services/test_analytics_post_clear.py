@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""清仓后涨跌幅（analytics/cleared_cycles.py · #2773）测试。
+"""清仓后涨跌幅（analytics/post_clear.py · #2773，2026-12-07 自 cleared_cycles.py 拆出）测试。
 
 覆盖两层：
 
@@ -21,13 +21,15 @@ from datetime import date
 import pytest
 
 from app.services.analytics.cleared_cycles import (
+    count_unrealized_losses,
+    summarize_cycles,
+)
+from app.services.analytics.post_clear import (
     POST_CLEAR_NO_AFTER,
     POST_CLEAR_NO_ANCHOR,
     POST_CLEAR_NOT_SUPPORTED,
     POST_CLEAR_OK,
     attach_post_clear_performance,
-    count_unrealized_losses,
-    summarize_cycles,
 )
 
 
