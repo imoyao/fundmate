@@ -149,10 +149,25 @@ export interface BehaviorData {
     dominant_style: string;
     dominant_label: string;
     /**
-     * 实际收益 vs「每笔买入后拿到今天」的收益率差（百分点，P1-1）。
-     * **可能为负**：负数=实际跑输「一直拿着」，如实显示。
+     * 账户实际收益 vs「每笔买入后拿到今天」的**完整对照**（P1-1）。
+     *
+     * 后端 `account_actual_vs_hold` 返回的是对象而非裸数字：
+     * `diff_pct` 才是「拿住不动差多少」的百分点值，`sample` 给出可复算样本。
+     * 这里若写成 `number`，真机上 `.toFixed()` 会抛错并让整张诊断卡停止渲染
+     * （2026-12-07 真机复现），所以类型必须如实描述契约。
      */
-    actual_vs_hold?: number | null;
+    actual_vs_hold?: {
+      actual_return_pct: number;
+      hold_to_end_pct: number;
+      diff_pct: number;
+      sample: {
+        trade_count: number;
+        symbol_count: number;
+        buy_cost: number;
+        end_value: number;
+        window_end: string;
+      };
+    } | null;
   };
 }
 

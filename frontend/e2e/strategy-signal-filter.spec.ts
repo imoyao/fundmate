@@ -77,6 +77,13 @@ const SIGNALS = {
   ]
 } as const;
 
+/**
+ * 行为画像总览：按后端 `account_actual_vs_hold` 的**真实形状**打桩。
+ *
+ * 这里曾经写成 `actual_vs_hold: -1.8`（裸数字），于是用例全绿、真机却因
+ * `dict.toFixed is not a function` 整卡停渲染（2026-12-07）。桩必须比真实契约
+ * 更严格，不能比它更干净。
+ */
 const SUMMARY = {
   symbol_count: 2,
   total_early_exit_cost: -1240.5,
@@ -84,7 +91,18 @@ const SUMMARY = {
   avg_chase_buy_ratio: 33.3,
   dominant_style: "trend",
   dominant_label: "趋势交易",
-  actual_vs_hold: -1.8
+  actual_vs_hold: {
+    actual_return_pct: -12.36,
+    hold_to_end_pct: -35.59,
+    diff_pct: 23.23,
+    sample: {
+      trade_count: 522,
+      symbol_count: 71,
+      buy_cost: 1130389.62,
+      end_value: 990729.7,
+      window_end: "2026-12-04"
+    }
+  }
 };
 
 interface StubHandle {
@@ -167,9 +185,26 @@ async function toggleStrategy(page: Page, name: string) {
 
 test.describe.configure({ mode: "serial" });
 
+/**
+ * Vue 对子组件渲染异常只 warn、不冒泡到断言，DOM 会**停在那一步**——
+ * 内容断言若恰好也停住，就会把「整卡没渲染」误读成「用例通过」。
+ * 故每个用例都挂 pageerror 收集，收尾时统一断言为空。
+ */
+const uncaughtErrors = new WeakMap<Page, string[]>();
+
 test.describe("策略诊断：筛选与四态（#2225 P1）", () => {
-  test.beforeEach(async ({ context, baseURL }) => {
+  test.beforeEach(async ({ context, baseURL, page }) => {
     await injectSupabaseSession(context, baseURL!);
+    const errors: string[] = [];
+    uncaughtErrors.set(page, errors);
+    page.on("pageerror", e => errors.push(e.message));
+  });
+
+  test.afterEach(async ({ page }) => {
+    expect(
+      uncaughtErrors.get(page) ?? [],
+      "策略诊断页不得有未捕获异常（子组件抛错会让整卡停渲染）"
+    ).toEqual([]);
   });
 
   test("首屏只请求一次诊断，且不传 strategy（默认全选）", async ({ page }) => {
@@ -178,6 +213,7 @@ test.describe("策略诊断：筛选与四态（#2225 P1）", () => {
     await openPage(page);
 
     await expect(rows(page)).toHaveCount(2);
+    await expect(overview(page)).toContainText("+23.23 个百分点");
     expect(stub.diagnosisCalls).toBe(1);
     expect(stub.strategyParams[0], "默认全选不得传 strategy").toEqual([]);
   });
