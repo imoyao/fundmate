@@ -532,7 +532,15 @@ BASELINE: dict[str, dict[str, int]] = {
     # 三期 D（组合档）：清仓周期 + 浮亏计数接 `portfolio_id`；流水归属收口到
     # services/transaction_scope.py（新文件，走 NEW_FILE_LIMITS），本文件 747→754
     # 只是参数、作用域 kwargs 与两处调用；max_func / max_cc 不动。
-    "backend/app/services/analytics/cleared_cycles.py": {'lines': 754, 'max_func': 153, 'max_cc': 47},
+    # 2026-12-07 重取（清仓轮次可下钻，**如实记账**）：754 → 953。
+    # 增量三块，全在同一条 FIFO 流水线上，拆开会把「一个算法」切到多个文件：
+    #   ① `_append_buy_leg` / `_append_sell_leg` / `_export_cycle`（轮内逐笔，~110 行）；
+    #   ② `_aggregate` 由「只产已关闭周期」扩成「同时产进行中轮次」（+20 行，故
+    #      max_func 153 → 155、max_cc 47 → 49——分支多了一条「卖出但队列未空」）；
+    #   ③ 模块 docstring 补「两级模型 / 进行中轮次」两段（~40 行）。
+    # 953 已越过 `NEW_FILE_LIMITS` 的 800 行上限，是实打实的上帝模块风险，
+    # 拆分（post_clear / 浮亏计数 各自独立成模块）已另立卡，不在本 PR 顺手做。
+    "backend/app/services/analytics/cleared_cycles.py": {'lines': 953, 'max_func': 155, 'max_cc': 49},
     "backend/app/services/analytics/correlation.py": {'lines': 119, 'max_func': 44, 'max_cc': 9},
     "backend/app/services/analytics/trading_behavior.py": {'lines': 263, 'max_func': 99, 'max_cc': 21},
     "backend/app/services/analytics/var.py": {'lines': 138, 'max_func': 35, 'max_cc': 9},
@@ -832,7 +840,13 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/pro_allocation.py": {'lines': 203, 'max_func': 91, 'max_cc': 11},
     "backend/app/services/pro_insight.py": {'lines': 68, 'max_func': 36, 'max_cc': 3},
     "backend/app/services/pro_risk.py": {'lines': 187, 'max_func': 43, 'max_cc': 7},
-    "backend/app/services/product_identity.py": {'lines': 267, 'max_func': 116, 'max_cc': 29},
+    # 2026-12-07 重取（清仓后产品页断供修复）：267 → 286，max_func 116 → 134，max_cc 仍 29。
+    # 增量只有一件事：`has_history`（家庭有没有这笔标的的流水），用来把「从没买过」
+    # 与「买过但已清仓」分开——清仓后持仓行被删，只看 `has_position` 会让产品页
+    # 「我的交易记录」整块消失。查询复用 `symbol_scope.build_transaction_symbol_conditions`
+    # （与持仓侧同一套归一判据），没有新增分支，故 max_cc 不变；行数增量是
+    # 一个 9 行查询 + 口径注释 + docstring 的入参说明，不拆函数。
+    "backend/app/services/product_identity.py": {'lines': 286, 'max_func': 134, 'max_cc': 29},
     "backend/app/services/product_pro_status.py": {'lines': 84, 'max_func': 35, 'max_cc': 5},
     "backend/app/services/product_trend.py": {'lines': 386, 'max_func': 116, 'max_cc': 15},
     "backend/app/services/reconciliation_service.py": {'lines': 270, 'max_func': 87, 'max_cc': 11},

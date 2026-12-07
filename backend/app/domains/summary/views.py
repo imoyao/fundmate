@@ -327,18 +327,10 @@ def pnl_attribution():
 def cleared_cycles():
     """#2131 清仓周期统计（只读现算）：从流水聚合「首买→末卖」周期 + 跨周期汇总。
 
-    参数 ledger_id / symbol / include_cash_equivalents / start_date / end_date，
-    返回结构与口径详见 services/analytics/cleared_cycles.py（视图层不重复口径说明）。
-
-    `start_date` / `end_date`（#2774）按**末卖日**裁剪，缺省 = 投资以来；格式错 400
-    而不是静默当成「不过滤」——静默降级会让用户以为筛选生效了。
-
-    `include_post_clear`（#2773）口径与四个状态码见 services/analytics/cleared_cycles.py。
-    `portfolio_id`（组合档）与 `ledger_id` 互斥，同传 400。
-
-    `include_legs`（轮内逐笔）与 `include_open`（进行中但已减过仓的轮次，出
-    `open_cycles`，不进 summary 样本）默认关：前者放大响应一个量级，后者是减仓视图
-    专用。账户详情页 / 产品详情页开这两个，复盘页维持原样。
+    入参与口径详见 services/analytics/cleared_cycles.py（视图层不重复口径说明）。
+    `start_date` / `end_date`（#2774）按**末卖日**裁剪，格式错 400 而不是静默不过滤。
+    `include_legs` / `include_open` 默认关（前者放大响应一个量级，后者是减仓视图专用），
+    `open_cycles` **不进** summary 样本。
     """
     try:
         ledger_id = request.args.get('ledger_id', type=int)

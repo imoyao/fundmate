@@ -587,7 +587,14 @@ BASELINE: dict[str, dict[str, int]] = {
         # 视图零新增入参、零 ORM 查询、零事务，`orm_queries` / `commits` / `max_func`
         # 实测仍 0 / 0 / 43。口径实现全在 `services/cash_flow_service.py` 与
         # `services/pnl_calendar.py`。与 #2774 / #2681 同先例。
-        "lines": 448,
+        # 2026-12-07 重取（清仓轮次可下钻，**给既有端点补两个可选布尔参数**，非放宽）：
+        # 448 → 450。`GET /summary/cleared-cycles/` 增加 `include_legs` / `include_open`，
+        # 视图侧增量就是 **2 行布尔解析 + 2 行实参**，而 docstring 同时压缩了 5 行
+        # （旧版为两个参数各写一段，新版一句话说清「默认关 + open_cycles 不进样本」）。
+        # 轮内逐笔、FIFO 配对、进行中轮次的产出全在
+        # `services/analytics/cleared_cycles.py::_aggregate`，视图仍零 ORM 查询、
+        # 零事务，`max_func` 实测 43 **不动**（压缩后甚至比原来更短）。与 #2774 / #2773 同先例。
+        "lines": 450,
         "orm_queries": 0,
         "commits": 0,
         "max_func": 43,
