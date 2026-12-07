@@ -234,6 +234,69 @@ export interface PositionCreate {
   net_amount?: number;
 }
 
+/**
+ * 持仓变更预览（`POST /api/positions/preview/`，只读）。
+ *
+ * 后端不另算一套：它在同一会话里真实跑一遍写路径再回滚，所以这里的数字与提交后
+ * 落库的结果**逐字一致**。业务校验失败也返回 200（`valid:false` + `error`），
+ * 因为用户还在输入，中间态不完整是常态而不是错误。
+ */
+export interface PositionPreviewPosition {
+  id: number | null;
+  symbol: string | null;
+  name: string | null;
+  asset_type: string | null;
+  quantity_before: number;
+  quantity_after: number;
+  avg_price_before: number | null;
+  avg_price_after: number | null;
+  /** 本次会把持仓清零（清仓型操作） */
+  cleared: boolean;
+  /** 本次会新建一笔持仓（库里原本没有） */
+  created: boolean;
+}
+
+export interface PositionPreviewCash {
+  /** 账户现金净变化：received − paid − fee */
+  net: number;
+  /** 入账毛额（卖出 / 分红 / 兑付的回款） */
+  received: number;
+  /** 出账毛额（买入 / 取出 / 派生自动申购） */
+  paid: number;
+  fee: number;
+  direction: "in" | "out" | "none";
+}
+
+export interface PositionPreviewTxn {
+  type: string;
+  /** 派生腿：不是本笔主操作带出来的（如卖出回款自动申购） */
+  derived: boolean;
+  trade_date: string | null;
+  quantity: number;
+  price: number;
+  amount: number;
+  fee: number;
+  realized_pnl: number;
+}
+
+export interface PositionPreviewWarning {
+  code: string;
+  message: string;
+}
+
+export interface PositionPreview {
+  valid: boolean;
+  op_type: string;
+  /** 校验失败时的原文，与提交被拒时同一句 */
+  error: string | null;
+  position: PositionPreviewPosition | null;
+  cash: PositionPreviewCash | null;
+  /** 已实现盈亏（元）；null = 该操作不产生 */
+  realized_pnl: number | null;
+  transactions: PositionPreviewTxn[];
+  warnings: PositionPreviewWarning[];
+}
+
 /** 更新持仓请求体 (PATCH，所有字段可选) */
 export interface PositionUpdate {
   name?: string;

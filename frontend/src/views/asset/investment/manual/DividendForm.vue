@@ -176,51 +176,27 @@ import TradeSlotSwitch from "@/components/TradeSlotSwitch/index.vue";
 import type { Position, PositionCreate } from "@/api/types";
 import { disabledTradeDate } from "@/utils/date";
 import { priceInputMeta } from "@/utils/pricePrecision";
-
-interface DividendSubmitBody {
-  symbol: string;
-  name?: string | null;
-  op_type: string;
-  position_id?: number | null;
-  market: string;
-  type: string;
-  ledger_id?: number | null;
-  account_name?: string;
-  trade_date: string;
-  confirm_date?: string;
-  currency?: string;
-  fee?: number;
-  notes?: string;
-  allocation?: null;
-  isAfter15?: boolean;
-  quantity?: number;
-  dividend_amount?: number;
-  nav?: number;
-}
+import {
+  buildDividendBody,
+  buildDividendPreviewPayload,
+  createDividendFormDefaults,
+  type DividendMode,
+  type DividendPayloadInput
+} from "./dividendPayload";
 
 const props = defineProps<{
   ledgers: LedgerListItem[];
   hideAccountSelect?: boolean;
   defaultLedgerId?: number | null;
-  mode: "dividend" | "dividend_reinvest" | "split";
+  mode: DividendMode;
 }>();
 const emit = defineEmits<{
   (e: "submit-success"): void;
 }>();
 
-const defaultForm = () => ({
-  positionId: null as number | null,
-  dividendAmount: undefined as number | undefined,
-  nav: undefined as number | undefined,
-  splitQuantity: undefined as number | undefined,
-  trade_date: new Date().toISOString().slice(0, 10),
-  isAfter15: false,
-  notes: ""
-});
-
 const positionSelectKey = ref(0);
 const showPositionSelect = ref(true);
-const form = reactive(defaultForm());
+const form = reactive(createDividendFormDefaults());
 const formRef = ref<FormInstance>();
 const positionsByAccount = ref<Record<string, Position[]>>({});
 const selectedPosition = ref<Position | null>(null);
@@ -302,46 +278,33 @@ async function handleSubmit() {
     return;
   }
 
-  const isFund = selectedPosition.value.type === "fund";
-  const finalConfirmDate =
-    isFund && confirmDate.value && confirmDate.value.trim() !== ""
-      ? confirmDate.value
-      : form.trade_date;
-
-  const body: DividendSubmitBody = {
-    symbol: selectedPosition.value.symbol,
-    name: selectedPosition.value.name,
-    op_type: props.mode,
-    position_id: form.positionId,
-    market: selectedPosition.value.market || "CN_A",
-    type: selectedPosition.value.type,
-    ledger_id: props.defaultLedgerId,
-    account_name: currentLedger.value?.name || "",
-    trade_date: form.trade_date,
-    confirm_date: finalConfirmDate,
-    currency: selectedPosition.value.currency || "CNY",
-    fee: 0,
-    notes: form.notes,
-    allocation: null,
-    isAfter15: form.isAfter15
-  };
-
-  if (props.mode === "split") {
-    body.quantity = form.splitQuantity || 0;
-  } else if (props.mode === "dividend") {
-    body.dividend_amount = form.dividendAmount || 0;
-  } else {
-    body.dividend_amount = form.dividendAmount || 0;
-    body.nav = form.nav || 0;
-    body.quantity =
-      form.dividendAmount && form.nav ? form.dividendAmount / form.nav : 0;
-  }
+  const body = buildDividendBody(payloadInput());
+  if (!body) return;
 
   const { submitPosition } = usePositionSubmit();
   // 表单载荷比通用提交层契约多若干分红字段、少 quantity/avg_price：
   // 在唯一出口做一次断言，不让 any 扩散到下游
   const ok = await submitPosition(body as unknown as PositionCreate);
   if (ok) emit("submit-success");
+}
+
+/**
+ * 预览与提交共用的取值来源（模式分支与确认日口径都在 dividendPayload，
+ * 本组件只负责把当前的响应式字段交出去）。
+ */
+function payloadInput(): DividendPayloadInput {
+  return {
+    mode: props.mode,
+    position: selectedPosition.value,
+    form,
+    confirmDate: confirmDate.value,
+    ledgerId: props.defaultLedgerId,
+    accountName: currentLedger.value?.name || ""
+  };
+}
+
+function buildPreviewPayload(): PositionCreate | null {
+  return buildDividendPreviewPayload(payloadInput());
 }
 
 // ── 未保存离开保护（#1891）──
@@ -362,7 +325,7 @@ const isDirty = computed(() => JSON.stringify(form) !== initialSnapshot.value);
 markFormClean();
 
 function resetForm() {
-  Object.assign(form, defaultForm());
+  Object.assign(form, createDividendFormDefaults());
   selectedPosition.value = null;
   positionsByAccount.value = {};
   resetTradeDate();
@@ -387,7 +350,7 @@ watch(
 
 onMounted(fetchPositionsByAccount);
 
-defineExpose({ handleSubmit, resetForm, isDirty });
+defineExpose({ handleSubmit, resetForm, isDirty, buildPreviewPayload });
 </script>
 
 <style scoped>

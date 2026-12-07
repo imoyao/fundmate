@@ -14,49 +14,77 @@
  * computed**（切换前要先问一次「放弃已填内容吗」，见 #1891），defineModel 的
  * 赋值会原样落到 setter 上；若改成 emit + 父页手写监听，就得把这段守卫复制一遍。
  */
-import { isFundLike } from "./manualEntryModel";
+import { computed } from "vue";
+import { opLayoutOf } from "./manualEntryModel";
 import type { FundOpType, StockOpType } from "./manualEntryModel";
+import ManualSectionTitle from "./ManualSectionTitle.vue";
 
-defineProps<{
+const props = defineProps<{
   /** 账户 ledger_type，决定渲染证券组还是基金组；null 时整块不渲染 */
   ledgerType: string | null;
 }>();
 
 const stockOpType = defineModel<StockOpType>("stockOpType", { required: true });
 const fundOpType = defineModel<FundOpType>("fundOpType", { required: true });
+
+/** 主组 / 副组的分组与文案都来自 `manualEntryModel`（判据可单测，模板只渲染） */
+const layout = computed(() => opLayoutOf(props.ledgerType));
 </script>
 
 <template>
   <!-- 外层 div 的存在条件由父页决定（选了账户才渲染）；ledgerType 为空时
-       两个 radio-group 都不命中，留一个空 div——与原结构逐字一致。 -->
-  <div>
+       layout 为 null，留一个空 div——与原结构逐字一致。 -->
+  <div class="op-switch-block">
+    <ManualSectionTitle :index="2" title="操作类型" />
     <el-radio-group
-      v-if="ledgerType === 'stock'"
+      v-if="ledgerType === 'stock' && layout"
       v-model="stockOpType"
       class="op-switch"
       aria-label="操作类型"
     >
-      <el-radio-button label="buy">买入</el-radio-button>
-      <el-radio-button label="sell">卖出</el-radio-button>
-      <!-- 兑付与卖出并列而不是塞进卖出：交割单是两行（清仓 + 利息/扣税），
-           金额口径是「到账净额」而非「价格 × 数量」，混进卖出会把利息记丢。 -->
-      <el-radio-button label="bond_redeem">债券兑付</el-radio-button>
-      <el-radio-button label="dividend">现金分红</el-radio-button>
-      <el-radio-button label="split">送股/拆分</el-radio-button>
-      <el-radio-button label="transfer">转托管</el-radio-button>
+      <el-radio-button
+        v-for="op in layout.primary"
+        :key="op.value"
+        :label="op.value"
+        >{{ op.label }}</el-radio-button
+      >
+      <!-- 组间分隔只做排布，不改尺寸、不改颜色：用明度区分会让副组读成「禁用」，
+           用户点一下没反应就会以为坏了；这条线只说明「右边这几项用得少」。 -->
+      <span
+        v-if="layout.secondary.length"
+        class="op-divider"
+        aria-hidden="true"
+      />
+      <el-radio-button
+        v-for="op in layout.secondary"
+        :key="op.value"
+        :label="op.value"
+        >{{ op.label }}</el-radio-button
+      >
     </el-radio-group>
     <el-radio-group
-      v-else-if="isFundLike(ledgerType)"
+      v-else-if="layout"
       v-model="fundOpType"
       class="op-switch"
       aria-label="操作类型"
     >
-      <el-radio-button label="subscribe">申购</el-radio-button>
-      <el-radio-button label="redeem">赎回</el-radio-button>
-      <el-radio-button label="dividend_reinvest">红利再投</el-radio-button>
-      <el-radio-button label="split">送股/拆分</el-radio-button>
-      <el-radio-button label="convert">转换</el-radio-button>
-      <el-radio-button label="drip">定投</el-radio-button>
+      <el-radio-button
+        v-for="op in layout.primary"
+        :key="op.value"
+        :label="op.value"
+        >{{ op.label }}</el-radio-button
+      >
+      <span
+        v-if="layout.secondary.length"
+        class="op-divider"
+        aria-hidden="true"
+      />
+      <el-radio-button
+        v-for="op in layout.secondary"
+        :key="op.value"
+        :label="op.value"
+        >{{ op.label }}</el-radio-button
+      >
     </el-radio-group>
   </div>
 </template>
@@ -86,11 +114,27 @@ const fundOpType = defineModel<FundOpType>("fundOpType", { required: true });
 }
 
 /* ── 操作类型：D13 果冻胶囊（每项一颗独立胶囊，可换行；不做等分轨道） ── */
+.op-switch-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .op-switch {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+/* 组间竖向分隔线（design.md「栏间竖向分割线」口径）：16px 高、贴基线居中，
+   不随胶囊高度拉伸——满高的一条线看起来像墙，而不是「组之间的一个停顿」。 */
+.op-divider {
+  align-self: center;
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background-color: var(--border-subtle);
 }
 
 .op-switch :deep(.el-radio-button) {

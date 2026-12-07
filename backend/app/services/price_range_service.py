@@ -173,10 +173,11 @@ def _applies_to(data: dict) -> bool:
     return resolve_venue(data.get('venue'), data.get('asset_type')) == EXCHANGE
 
 
-def validate_trade_price_within_range(data: dict) -> None:
+def validate_trade_price_within_range(data: dict, *, use_live_fallback: bool = True) -> None:
     """写路径成交价区间校验：价格须落在交易日 [low, high] 内（#948 续，前端校验外的最终防线）。
 
     放在服务层而不是视图（#1606）：视图只做 HTTP 编排，「哪些品种适用区间校验」是业务规则。
+    ``use_live_fallback=False`` 供预览调用：预览是**每次按键触发**的，联网即把输入框变成爬虫。
 
     **只对场内（EXCHANGE）生效**（2026-11-04 修）：场外基金 / 货基只有净值，没有当日最高
     最低价，本就不该进这条链。此前不判场所，实测两处后果：
@@ -197,11 +198,10 @@ def validate_trade_price_within_range(data: dict) -> None:
     symbol = data.get('symbol')
     avg_price = data.get('avg_price')
     trade_date = data.get('trade_date')
-    # nav_pending 占位价 / <=0 未知价不参与区间拦截（占位价不是真实成交价，
-    # 必填性由 process_buy_or_deposit 自校验；见其「净值缺失先记账」注释）
+    # nav_pending 占位价 / <=0 未知价不参与区间拦截（必填性由 process_buy_or_deposit 自校验）
     if not symbol or avg_price is None or not trade_date or avg_price <= 0 or data.get('nav_pending'):
         return
-    rng = resolve_security_price_range(symbol, trade_date, use_live_fallback=True)
+    rng = resolve_security_price_range(symbol, trade_date, use_live_fallback=use_live_fallback)
     if not rng:
         return
     low, high = rng['low'], rng['high']

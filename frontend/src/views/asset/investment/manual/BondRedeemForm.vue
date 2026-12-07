@@ -280,16 +280,11 @@ function onPositionSelect(positionId: number) {
   form.netAmount = undefined;
 }
 
-async function handleSubmit() {
-  const valid = await formRef.value?.validate().catch(() => false);
-  if (!valid) return;
+/** 兑付载荷（提交与预览共用，口径只有一份：见 bondRedeemPayload） */
+function buildPayload() {
   const pos = selectedPosition.value;
-  if (!pos) {
-    ElMessage.error("请先选择债券持仓");
-    return;
-  }
-
-  const body = buildBondRedeemPayload({
+  if (!pos) return null;
+  return buildBondRedeemPayload({
     position: pos,
     ledgerName: currentLedger.value?.name,
     ledgerId: props.defaultLedgerId,
@@ -298,6 +293,24 @@ async function handleSubmit() {
     tradeDate: form.trade_date,
     notes: form.notes
   });
+}
+
+/** 预览用：张数或净额没填够时返回 null，不送半成品载荷去换 400 */
+function buildPreviewPayload() {
+  if (!selectedPosition.value || !form.quantity || !form.netAmount) return null;
+  return buildPayload();
+}
+
+async function handleSubmit() {
+  const valid = await formRef.value?.validate().catch(() => false);
+  if (!valid) return;
+  if (!selectedPosition.value) {
+    ElMessage.error("请先选择债券持仓");
+    return;
+  }
+
+  const body = buildPayload();
+  if (!body) return;
 
   const { submitPosition } = usePositionSubmit();
   const ok = await submitPosition(body);
@@ -323,7 +336,7 @@ function resetForm() {
 
 onMounted(fetchPositionsByAccount);
 
-defineExpose({ handleSubmit, resetForm, isDirty });
+defineExpose({ handleSubmit, resetForm, isDirty, buildPreviewPayload });
 </script>
 
 <style scoped>

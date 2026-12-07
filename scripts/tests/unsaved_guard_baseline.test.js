@@ -220,24 +220,59 @@ test("已声明脏基线的快速录入表单，挂载时必须先复位一次",
   assert.ok(checked > 0, "至少应检查到一个表单，否则本条守门是空转");
 });
 
+/**
+ * 页面 + 它 import 的**本地模块**的正文（去注释）。
+ *
+ * 为什么不止读页面文件（2026-12-07）：脏判定的载体可以从页面搬进 composable
+ * （`index.vue` 六个表单 ref + 任一脏 → `manualView/useManualForms.ts`，
+ * 页面因此从 492 行压回 396 行）。判据要守的是「页面级的守卫真的读到了每个
+ * 表单的 isDirty」，而不是「这几行必须长在某个路径里」——把载体认死会让
+ * 合法的抽取动作被判红，逼人为了过守卫把逻辑塞回上帝页面。
+ *
+ * 但也不能放宽成「全仓搜一遍」：那样一个没人 import 的死文件就能满足判据。
+ * 故只认**页面 import 到的本地模块**，且只认一层（越过一层就等于脱离页面）。
+ */
+function pageAndLocalModules(page) {
+  const raw = readFileSync(join(process.cwd(), page), "utf8");
+  const texts = [{ file: page, text: stripComments(raw) }];
+  for (const m of raw.matchAll(/from\s+["'](\.[^"']+)["']/g)) {
+    const base = join(process.cwd(), page, "..", m[1]).replace(/\\/g, "/");
+    for (const cand of [base, `${base}.ts`, `${base}.vue`, `${base}/index.ts`]) {
+      try {
+        texts.push({ file: cand, text: stripComments(readFileSync(cand, "utf8")) });
+        break;
+      } catch {
+        // 不是文件（例如指向目录下别的扩展名）：跳过
+      }
+    }
+  }
+  return texts;
+}
+
 test("#1891：挂了快速录入表单的页面必须接上未保存守卫", () => {
   const page =
     "frontend/src/views/asset/investment/manual/index.vue";
-  const t = stripComments(readFileSync(join(process.cwd(), page), "utf8"));
+  const pageText = stripComments(readFileSync(join(process.cwd(), page), "utf8"));
+  const modules = pageAndLocalModules(page);
+  const t = [pageText, ...modules.filter(m => m.file !== page).map(m => m.text)].join("\n");
 
-  // 页面挂了三个表单
+  // 页面挂了三个表单（这条只看页面本身：组件标签必须在页面模板里）
   for (const form of ["BuyForm", "SellForm", "DividendForm"]) {
-    assert.match(t, new RegExp(`<${form}`), `页面应挂载 ${form}`);
+    assert.match(pageText, new RegExp(`<${form}`), `页面应挂载 ${form}`);
   }
   // 守卫必须真的调了，而不是只 import
   assert.match(
-    t,
+    pageText,
     /useUnsavedChangesGuard\s*\(/,
     "页面必须调 useUnsavedChangesGuard，否则填一半切走会静默丢数据"
   );
-  // 且脏状态要真的读到了三个表单（只看 isDirty 存在不够）
+  // 且脏状态要真的读到了三个表单（只看 isDirty 存在不够）；载体可以在页面或它 import 的模块里
   for (const form of ["buyFormRef", "sellFormRef", "dividendFormRef"]) {
-    assert.match(t, new RegExp(`${form}\\.value\\?\\.isDirty`), `守卫应读 ${form}.isDirty`);
+    assert.match(
+      t,
+      new RegExp(`${form}\\.value\\?\\.isDirty`),
+      `守卫应读 ${form}.isDirty`
+    );
   }
 });
 

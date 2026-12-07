@@ -308,7 +308,7 @@ const { onSecuritySelected } = useBuySecuritySelection({
 });
 
 // ── 校验规则 + 提交 ──
-const { rules, handleSubmit } = useBuySubmit({
+const { rules, handleSubmit, buildPreviewPayload } = useBuySubmit({
   form,
   formRef,
   selectedSecurityOption,
@@ -364,7 +364,7 @@ watch(
   { immediate: true }
 );
 
-defineExpose({ handleSubmit, resetForm, isDirty });
+defineExpose({ handleSubmit, resetForm, isDirty, buildPreviewPayload });
 </script>
 
 <style scoped>
