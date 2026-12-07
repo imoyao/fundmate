@@ -196,9 +196,9 @@ class TestPreviewMatchesSubmit:
             },
         )
         assert data['valid'] is True, data['error']
-        assert (
-            data['position']['asset_type'] == 'money_fund'
-        ), f'预览未做货基归一（与提交不同口径）：{data["position"]["asset_type"]}'
+        assert data['position']['asset_type'] == 'money_fund', (
+            f'预览未做货基归一（与提交不同口径）：{data["position"]["asset_type"]}'
+        )
 
     def test_dividend_keeps_quantity_and_counts_as_realized(self, client):
         """分红：份额不变，全额计入已实现（#1183 口径）。"""
