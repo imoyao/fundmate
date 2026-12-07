@@ -154,7 +154,7 @@ import SellFeeField from "./components/SellFeeField.vue";
 import SellFeeRateDialog from "./components/SellFeeRateDialog.vue";
 import TradeNavPriceRow from "./components/TradeNavPriceRow.vue";
 import { defaultSellForm } from "./sellFormModel";
-import { buildSellPayload } from "./sellFormPayload";
+import { buildSellPayload, buildSellPreviewPayload } from "./sellFormPayload";
 import { createSellRules } from "./sellFormRules";
 import { sellPriceMeta } from "./sellPriceMeta";
 import type { LedgerItem } from "@/api/ledger";
@@ -313,6 +313,11 @@ async function handleSubmit() {
   }
 }
 
+// 预览用载荷（「本次变更」的数据源）：组装与「缺字段返回 null」都在
+// sellFormPayload.buildSellPreviewPayload —— 与提交同源，本层不写第二套判断。
+const buildPreviewPayload = () =>
+  buildSellPreviewPayload(form, currentLedger.value?.name || "");
+
 function resetForm() {
   Object.assign(form, defaultSellForm());
   selectedPosition.value = null;
@@ -362,7 +367,7 @@ onMounted(async () => {
   applyPrefill(); // 待办卡预填：列表到了才落，且只应用一次
 });
 
-defineExpose({ handleSubmit, resetForm, isDirty });
+defineExpose({ handleSubmit, resetForm, isDirty, buildPreviewPayload });
 </script>
 
 <style scoped>

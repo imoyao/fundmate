@@ -6,7 +6,7 @@
  * 不能扣手续费（手续费单列，扣两次会让净回款少算一笔）。
  */
 import { describe, it, expect } from "vitest";
-import { buildSellPayload } from "../sellFormPayload";
+import { buildSellPayload, buildSellPreviewPayload } from "../sellFormPayload";
 import { defaultSellForm, type SellFormModel } from "../sellFormModel";
 
 function mkForm(overrides: Partial<SellFormModel> = {}): SellFormModel {
@@ -93,5 +93,28 @@ describe("buildSellPayload", () => {
       quantity: 10
     });
     expect(body.market).toBe("CN_A");
+  });
+});
+
+describe("buildSellPreviewPayload（「本次变更」的数据源）", () => {
+  it("字段齐了就给载荷，且与提交同一份 body", () => {
+    const form = mkForm();
+    expect(buildSellPreviewPayload(form, "天天基金")).toEqual(
+      buildSellPayload({ form, accountName: "天天基金", quantity: 100 })
+    );
+  });
+
+  it.each([
+    ["没选持仓", { positionId: null }],
+    ["没填数量", { quantity: undefined }],
+    ["没填价格", { price: undefined }],
+    ["没填交易日", { trade_date: "" }]
+  ])("%s 时返回 null（半成品不发请求）", (_label, overrides) => {
+    expect(
+      buildSellPreviewPayload(
+        mkForm(overrides as Partial<SellFormModel>),
+        "天天基金"
+      )
+    ).toBeNull();
   });
 });

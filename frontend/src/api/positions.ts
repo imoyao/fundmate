@@ -8,6 +8,7 @@ import type {
   PositionGroupedResponse,
   PositionListParams,
   PositionListResponse,
+  PositionPreview,
   PositionTransaction,
   PositionUpdate,
   TradeValidationResult
@@ -47,6 +48,27 @@ export function createPosition(data: PositionCreate) {
     data: body,
     headers: { "Content-Type": "application/json" }
   });
+}
+
+/**
+ * 持仓变更预览（只读，不落库）：记账页「本次变更」条的取数口。
+ *
+ * 入参与 {@link createPosition} 完全同构 —— 前端把**提交用的那份载荷**原样发来，
+ * 不另做一份「预览专用载荷」。少一次转换就少一处口径漂移的机会。
+ */
+export function previewPosition(data: PositionCreate) {
+  const body = {
+    ...data,
+    currency: data.currency || "CNY"
+  };
+  return http.request<ApiResponse<PositionPreview>>(
+    "post",
+    `${BASE_URL}preview/`,
+    {
+      data: body,
+      headers: { "Content-Type": "application/json" }
+    }
+  );
 }
 
 /** 更新一条持仓记录 (PATCH) */

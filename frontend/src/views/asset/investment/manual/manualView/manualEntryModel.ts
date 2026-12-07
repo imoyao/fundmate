@@ -121,14 +121,108 @@ export function submitOpTypeOf(
   return stockOpType === "sell" || fundOpType === "redeem" ? "sell" : "buy";
 }
 
-/** 未实现分支的占位文案：把枚举值翻成中文，翻不出来就原样显示 */
-export function getFundOpLabel(type: string): string {
+/**
+ * 操作类型的展示分组：**主组**（天天用：买入 / 卖出 / 分红）与**副组**
+ * （一年几次：送股拆分 / 转托管 / 债券兑付）。
+ *
+ * 为什么分组而不是继续平铺：2026-12 加进「债券兑付」后证券组是 6 项、基金组也是 6 项，
+ * 375px 下换三行，稀有条目与买入抢同等注意力；而它们的使用频率差两个数量级。
+ * 分组只改**排布**（一条竖分隔线），不改尺寸、不改颜色 —— 用明度区分会让副组读成
+ * 「禁用」，用户点一下没反应就会以为坏了。
+ */
+export interface OpOption {
+  value: string;
+  label: string;
+}
+
+export interface OpLayout {
+  primary: OpOption[];
+  secondary: OpOption[];
+}
+
+const STOCK_OP_ORDER: StockOpType[] = [
+  "buy",
+  "sell",
+  "dividend",
+  "split",
+  "transfer",
+  "bond_redeem"
+];
+const FUND_OP_ORDER: FundOpType[] = [
+  "subscribe",
+  "redeem",
+  "dividend_reinvest",
+  "split",
+  "convert",
+  "drip"
+];
+
+const STOCK_OP_LABELS: Record<StockOpType, string> = {
+  buy: "买入",
+  sell: "卖出",
+  dividend: "现金分红",
+  split: "送股拆分",
+  transfer: "转托管",
+  bond_redeem: "债券兑付"
+};
+
+const FUND_OP_LABELS: Record<FundOpType, string> = {
+  subscribe: "申购",
+  redeem: "赎回",
+  dividend_reinvest: "红利再投",
+  split: "送股拆分",
+  convert: "转换",
+  drip: "定投"
+};
+
+/** 主组：高频。副组：低频但必须能点到（不是「更多」菜单里的二级入口）。 */
+const PRIMARY_OF: Record<string, string[]> = {
+  stock: ["buy", "sell", "dividend"],
+  fund: ["subscribe", "redeem", "dividend_reinvest"]
+};
+
+/** `ledgerType` → 该渲染哪一组的操作项；非证券 / 非基金返回 null（整块不渲染） */
+export function opLayoutOf(ledgerType: LedgerType): OpLayout | null {
+  const kind =
+    ledgerType === "stock" ? "stock" : isFundLike(ledgerType) ? "fund" : null;
+  if (!kind) return null;
+  const order = kind === "stock" ? STOCK_OP_ORDER : FUND_OP_ORDER;
+  const labels: Record<string, string> =
+    kind === "stock" ? STOCK_OP_LABELS : FUND_OP_LABELS;
+  const primarySet = new Set(PRIMARY_OF[kind]);
+  const toOption = (value: string): OpOption => ({
+    value,
+    label: labels[value] ?? value
+  });
+  return {
+    primary: order.filter(v => primarySet.has(v)).map(toOption),
+    secondary: order.filter(v => !primarySet.has(v)).map(toOption)
+  };
+}
+
+/** 操作类型的中文名（页头上下文「华泰证券 · 卖出」用）；取不到就原样返回枚举值 */
+export function opLabelOf(
+  ledgerType: LedgerType,
+  stockOpType: StockOpType,
+  fundOpType: FundOpType
+): string {
+  const layout = opLayoutOf(ledgerType);
+  if (!layout) return "";
+  const value = ledgerType === "stock" ? stockOpType : fundOpType;
+  const found = [...layout.primary, ...layout.secondary].find(
+    o => o.value === value
+  );
+  return found?.label ?? value;
+}
+
+/** 未实现分支的占位文案：把枚举值翻成中文，翻不出来就原样显示 */ export function getFundOpLabel(
+  type: string
+): string {
+  // 标签唯一来源是上面的两个 LABELS 表；这里只是把「基金组 + 兑付」合成一张查询表，
+  // 免得占位文案与新加的操作类型脱节（曾经两处各写一份，加了兑付后漏了一处）。
   const map: Record<string, string> = {
-    dividend_reinvest: "红利再投",
-    split: "送股/拆分",
-    convert: "转换",
-    drip: "定投",
-    bond_redeem: "债券兑付"
+    ...FUND_OP_LABELS,
+    bond_redeem: STOCK_OP_LABELS.bond_redeem
   };
   return map[type] || type;
 }

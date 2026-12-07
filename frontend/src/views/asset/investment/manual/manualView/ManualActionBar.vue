@@ -14,10 +14,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div
-    class="pt-4 border-t flex justify-end gap-3"
-    :style="{ borderColor: 'var(--border-default)' }"
-  >
+  <div class="manual-action-bar">
     <el-button class="action-btn" @click="emit('cancel')">取消</el-button>
     <el-button
       class="action-btn"
@@ -31,7 +28,32 @@ const emit = defineEmits<{
 </template>
 
 <style scoped>
+/**
+ * 提交条固定在卡片底部（`sticky bottom-0`）。
+ *
+ * 为什么吸底：卖出 / 兑付表单有 5~6 个字段，加上顶部待办卡，375px 屏上「确认记账」
+ * 一开始就在视口外；用户填完还得先滚一段才能交，而表单内部的提示（折算单价、
+ * 影响预览）恰恰在这一屏。吸底让「填」与「交」同屏。
+ *
+ * 底色用 --bg-card 而不是半透明 + 毛玻璃：滚动内容从下方穿过，需要的是**遮住**，
+ * 高斯模糊会让下面的数字变成一团可辨认但读不清的噪点（design.md 毛玻璃只给
+ * 蒙层/浮起内容用，不给滚动的正文）。
+ */
+.manual-action-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+  padding: 12px 0 4px;
+  background-color: var(--bg-card);
+  border-top: 1px solid var(--border-default);
+}
+
+/* 两个按钮同高：页面级只把主按钮压到 40px（index.vue 的 :deep），取消仍是 EP
+   默认 32px —— 同一行两条基线，视觉上「取消」像是浮在下面。这里统一。 */
 .action-btn {
+  height: 40px;
   transition:
     transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1),
     box-shadow 0.15s;
