@@ -49,7 +49,7 @@
         toggle-aria-label="查看「拿住不动差多少」的口径说明"
       />
       <span class="overview-bar__figure">{{
-        formatSignedPct(summary.actual_vs_hold)
+        formatSignedPct(summary.actual_vs_hold?.diff_pct)
       }}</span>
       <span class="overview-bar__scope">{{ FILTER_LABELS.overviewScope }}</span>
     </span>
@@ -60,8 +60,12 @@
 /**
  * 行为画像总览横条（从 `DiagnosisSignalList` 移出）。
  *
- * 四项指标 + 一句口径注记。数值口径不变：`actual_vs_hold` 与 `early_exit_cost`
+ * 四项指标 + 一句口径注记。数值口径不变：`diff_pct` 与 `early_exit_cost`
  * **允许为负**（负=躲过下跌 / 跑输一直拿着），负数如实显示，绝不取绝对值。
+ *
+ * 后端 `actual_vs_hold` 是**对照对象**，`diff_pct` 才是「拿住不动差多少」。
+ * 把整个对象传给 formatSignedPct 会在 round() 里抛 `toFixed is not a function`，
+ * Vue 只 warn 不恢复，整张诊断卡停渲染——2026-12-07 真机复现过，勿改回。
  */
 import type { BehaviorData } from "@/api/strategyEngine";
 import MetricLabel from "./MetricLabel.vue";
