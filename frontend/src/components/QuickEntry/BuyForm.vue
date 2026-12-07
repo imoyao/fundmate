@@ -25,8 +25,9 @@
       @select="onSecuritySelected"
     />
 
-    <!-- 交易场所：股票账户把场内 LOF/ETF 的交易身份改成场外形（申购按净值，转托管设计 §4） -->
+    <!-- 交易场所：只在完整记账页开启（记一笔是随手一记，套利要盯溢价 + 连做三步） -->
     <BuyVenueToggle
+      v-if="showVenueToggle"
       v-model="venueMode"
       :option="searchOption"
       :ledger-type="currentLedger?.ledger_type"
@@ -162,22 +163,30 @@ import { useBuySecuritySelection } from "./composables/useBuySecuritySelection";
 import { useBuySubmit } from "./composables/useBuySubmit";
 import { useBuyVenue } from "./composables/useBuyVenue";
 import { buyQuantityMeta } from "./buyQuantityMeta";
-import { createBuyFormDefaults } from "./buyFormModel";
+import {
+  balanceKindOf,
+  createBuyFormDefaults,
+  isAfter15Visible
+} from "./buyFormModel";
 
 // ── Props & Emits ──
 const props = defineProps<{
   ledgers: LedgerItem[];
   hideAccountSelect?: boolean;
   defaultLedgerId?: number | null;
+  /**
+   * 是否显示「交易场所」切换（场内 / 场外申购，转托管设计 §4）。默认**关闭**：
+   * 它服务场内 LOF 溢价套利（要盯溢价 + 跨日跟两步），属于完整记账的活。
+   * 详细理由见 `investment/manual/index.vue` 的 `show-venue-toggle` 调用处。
+   */
+  showVenueToggle?: boolean;
 }>();
 const emit = defineEmits<{
   (e: "submit-success"): void;
   (e: "accounts-changed"): void;
 }>();
 
-const defaultForm = createBuyFormDefaults;
-
-const form = reactive(defaultForm());
+const form = reactive(createBuyFormDefaults());
 const formRef = ref<FormInstance>();
 const searchFieldRef = ref<{ reset: () => void } | null>(null);
 // 净值缺失先记账标记（联动与提交都要读，故由本层持有）
@@ -204,23 +213,19 @@ const quantityMeta = computed(() =>
     symbol: form.symbol
   })
 );
-// 投顾组合 / 银行理财：只记金额（balance），没有份额、净值与价格（D70 / D121）。
-// 传取值而不是布尔，因为金额提示语两者不同（见 BuyAmountField.hint）。
-const balanceKind = computed<"portfolio" | "bank_wealth" | null>(() =>
-  form.type === "portfolio" || form.type === "bank_wealth" ? form.type : null
-);
-// 两类都不收申购费，不显示输入框；未选标的也不显示（与价格行同一模式）
+// 只记金额的品类（投顾组合 / 银行理财，D70 / D121）：判据与文案口径在 buyFormModel
+const balanceKind = computed(() => balanceKindOf(form.type));
+// 这两类不收申购费、不显示费用框；未选标的也不显示（与价格行同一模式）
 const showFeeField = computed(
   () => Boolean(selectedSecurityOption.value?.type) && !balanceKind.value
 );
-// 买入价格可手填的品种判定已随表单项下沉到 BuyPriceField（含口径说明）
-const showIsAfter15 = computed(() => {
-  const type = currentLedger.value?.ledger_type;
-  if (type === "fund" || type === "bank") return true;
-  if (type === "stock" && selectedSecurityOption.value?.type === "fund")
-    return true;
-  return false;
-});
+// 是否显示「15:00 前后」切换：走净值确认的品种才有（判据在 buyFormModel）
+const showIsAfter15 = computed(() =>
+  isAfter15Visible(
+    currentLedger.value?.ledger_type,
+    selectedSecurityOption.value?.type
+  )
+);
 
 // 交易日期禁用规则收敛到 utils/date（#1835：同一规则曾散落三处、编辑弹窗漏了第四处）
 const disabledDate = disabledTradeDate;
@@ -327,7 +332,7 @@ useBuyPrefill({
 });
 
 function resetForm() {
-  Object.assign(form, defaultForm());
+  Object.assign(form, createBuyFormDefaults());
   searchOption.value = null;
   resetVenue();
   searchFieldRef.value?.reset();

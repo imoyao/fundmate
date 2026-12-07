@@ -9,15 +9,22 @@
  * 这里不 import 任何组件 / 路由 / 请求，保证可在 node 环境直接跑。
  */
 
-/** 证券账户可用的操作 */
-export type StockOpType = "buy" | "sell" | "dividend" | "split" | "transfer";
+/**
+ * 证券账户可用的操作。
+ *
+ * `bond_redeem`（债券兑付）**只在这里**：它是「一次事件把持仓清零 + 金额由交割单给定」，
+ * 与卖出的「价格 × 数量」口径不同（见 `position_bond_command` 文件头三处刻意不同），
+ * 且必须看得见到账净额才能核对。记一笔是两字段快速录入，装不下这条口径，故不进记一笔。
+ */
+export type StockOpType =
+  "buy" | "sell" | "dividend" | "split" | "transfer" | "bond_redeem";
 
 /** 基金 / 银行（类现金）账户可用的操作 */
 export type FundOpType =
   "subscribe" | "redeem" | "dividend_reinvest" | "split" | "convert" | "drip";
 
-/** 提交通道：`useQuickEntrySubmit` 只认这三个 */
-export type SubmitOpType = "buy" | "sell" | "dividend";
+/** 提交通道：`useQuickEntrySubmit` 认这四个（其余操作自带提交按钮，不走全局确认） */
+export type SubmitOpType = "buy" | "sell" | "dividend" | "bond_redeem";
 
 /** 账户 `ledger_type`，只关心本页会分流到的几种 */
 export type LedgerType = string | null | undefined;
@@ -83,8 +90,25 @@ export function dividendModeOf(
 }
 
 /**
+ * 债券兑付：把一只债券持仓按到账净额清零。
+ *
+ * 只有证券账户有债券（基金账户的「赎回」是另一条路径），故与 `isSellLikeOf` 不同——
+ * 它**不**依赖 fundOpType，基金账户永远为 false。
+ */
+export function isRedeemLikeOf(
+  ledgerType: LedgerType,
+  stockOpType: StockOpType
+): boolean {
+  return ledgerType === "stock" && stockOpType === "bond_redeem";
+}
+
+/**
  * 「确认记账」实际走哪条提交通道。
- * 分红类（含拆分）归 dividend，卖出 / 赎回归 sell，其余（买入 / 申购 / 定投）归 buy。
+ * 分红类（含拆分）归 dividend，卖出 / 赎回归 sell，兑付归 bond_redeem，
+ * 其余（买入 / 申购 / 定投）归 buy。
+ *
+ * 兑付单独一条通道而不是复用 sell：两者载荷不同（兑付给 `net_amount`，卖出给
+ * `avg_price × quantity`），混用会把「到账净额」当成成交价，利息与代扣税静默丢失。
  */
 export function submitOpTypeOf(
   isDividendLike: boolean,
@@ -93,6 +117,7 @@ export function submitOpTypeOf(
   fundOpType: FundOpType
 ): SubmitOpType {
   if (isDividendLike || isSplit) return "dividend";
+  if (stockOpType === "bond_redeem") return "bond_redeem";
   return stockOpType === "sell" || fundOpType === "redeem" ? "sell" : "buy";
 }
 
@@ -102,7 +127,8 @@ export function getFundOpLabel(type: string): string {
     dividend_reinvest: "红利再投",
     split: "送股/拆分",
     convert: "转换",
-    drip: "定投"
+    drip: "定投",
+    bond_redeem: "债券兑付"
   };
   return map[type] || type;
 }

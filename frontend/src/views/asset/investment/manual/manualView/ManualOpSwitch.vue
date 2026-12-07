@@ -38,6 +38,9 @@ const fundOpType = defineModel<FundOpType>("fundOpType", { required: true });
     >
       <el-radio-button label="buy">买入</el-radio-button>
       <el-radio-button label="sell">卖出</el-radio-button>
+      <!-- 兑付与卖出并列而不是塞进卖出：交割单是两行（清仓 + 利息/扣税），
+           金额口径是「到账净额」而非「价格 × 数量」，混进卖出会把利息记丢。 -->
+      <el-radio-button label="bond_redeem">债券兑付</el-radio-button>
       <el-radio-button label="dividend">现金分红</el-radio-button>
       <el-radio-button label="split">送股/拆分</el-radio-button>
       <el-radio-button label="transfer">转托管</el-radio-button>
