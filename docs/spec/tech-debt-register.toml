@@ -8,7 +8,7 @@
 # 新增债务一律先登记到这里；只写进 tech-debt.md 正文等于没登记。
 
 schema = 1
-updated_at = "2026-11-21"
+updated_at = "2026-12-07"
 status_authority = "docs/spec/tech-debt-register.toml"
 stale_days = 90
 
@@ -342,3 +342,18 @@ issue = 0
 verified_at = "2026-11-10"
 trigger = "site/style.css 统一 + /about 骨架落地后再做视觉抛光"
 criterion = { type = "command", run = "grep -n 'shell-' site/style.css" }
+
+# ─────────────────────────────────────────────────────────────────────────────
+# C. 2026-12-07 新登记：清仓聚合模块体量（源 #3488）
+# ─────────────────────────────────────────────────────────────────────────────
+
+[[debt]]
+id = "TD-034"
+title = "cleared_cycles.py 涨到 953 行越过 800 行上限（清仓后涨跌幅 / 浮亏计数混在 FIFO 聚合模块里）"
+status = "done"
+priority = "P1"
+doc_ref = "docs/spec/tech-debt.md:1"
+issue = 3488
+verified_at = "2026-12-07"
+evidence = "拆出 analytics/post_clear.py（211 行）与 analytics/unrealized_losses.py（107 行），cleared_cycles.py 953→679 行；guard_service_size.py 基线两次收紧（953→764→679）；真实库 19 组入参新旧实现 json.dumps(sort_keys=True) 逐字节一致"
+criterion = { type = "file", path = "backend/app/services/analytics/post_clear.py", present = true }
