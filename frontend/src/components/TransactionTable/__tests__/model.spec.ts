@@ -20,6 +20,7 @@ import {
   isAccountLevel,
   isConversionRow,
   isInternalSymbol,
+  isSellRow,
   parseMigrationNote,
   positionStateOf,
   statusTone,
@@ -352,5 +353,39 @@ describe("转托管腿与折叠（转托管设计 §4）", () => {
     expect(
       transferEditBlockedReason({ id: 3, type: "buy" } as TransactionRow)
     ).toBe("");
+  });
+});
+
+/**
+ * 「所属轮次」入口的判据（流水页遗留项）。
+ *
+ * 这条判据决定「哪个按钮存在」。判错的两种方向都很难看：
+ * 判窄了 ⇒ 转换转出这类真实卖出 leg 没有入口，用户以为那笔不算一轮；
+ * 判宽了 ⇒ 买入 / 资金流水 / 内部占位码上多出一个按钮，点了只说「未找到」。
+ */
+describe("isSellRow", () => {
+  it("卖出且有代码 → 有入口", () => {
+    expect(isSellRow(row({ type: "sell", symbol: "600519" }))).toBe(true);
+  });
+
+  it("转换转出（type=sell、display_type=convert）→ 仍有入口", () => {
+    // 后端 `_aggregate` 只认 txn_type=='sell'，转换转出在清仓周期里就是一条卖出 leg
+    expect(
+      isSellRow(
+        row({ type: "sell", display_type: "convert", symbol: "161715" })
+      )
+    ).toBe(true);
+  });
+
+  it("买入 / 分红 / 资金流水 → 无入口（还没卖过的持仓没有轮次）", () => {
+    expect(isSellRow(row({ type: "buy", symbol: "600519" }))).toBe(false);
+    expect(isSellRow(row({ type: "dividend", symbol: "600519" }))).toBe(false);
+    expect(isSellRow(row({ type: "withdraw", symbol: null }))).toBe(false);
+  });
+
+  it("无代码或内部占位码 → 无入口（无从反查身份键）", () => {
+    expect(isSellRow(row({ type: "sell", symbol: "" }))).toBe(false);
+    expect(isSellRow(row({ type: "sell", symbol: null }))).toBe(false);
+    expect(isSellRow(row({ type: "sell", symbol: "_CASH_" }))).toBe(false);
   });
 });

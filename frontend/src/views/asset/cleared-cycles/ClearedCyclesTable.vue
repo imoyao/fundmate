@@ -26,6 +26,7 @@
       empty-text="暂无已清仓周期（标的卖出且份额归零后自动归档）"
       :default-sort="{ prop: DEFAULT_SORT_KEY, order: 'descending' }"
       @sort-change="onSortChange"
+      @row-click="onRowClick"
     >
       <el-table-column
         prop="name"
@@ -37,12 +38,14 @@
           <!-- 复用 ProductDisplay（compact = 名称 / # 代码 两行），与自选、持仓明细、
                账本明细同构——此前手写的「按钮 + 代码」是第四套写法。
                点击挂在 el-button link 上而不是 div + @click：键盘可达、读屏可聚焦，
-               跳转目标由后端 resolve 判定品类（前端不按代码形态猜）。 -->
+               跳转目标由后端 resolve 判定品类（前端不按代码形态猜）。
+               `.stop`：整行点击是「打开轮次抽屉」，这里必须拦住冒泡，否则点产品名
+               会同时开抽屉再跳走（抽屉在跳转后还盖在详情页上）。 -->
           <el-button
             link
             class="cleared-table__product"
             :loading="openingSymbol === row.symbol"
-            @click="openProduct(asCycle(row))"
+            @click.stop="openProduct(asCycle(row))"
           >
             <ProductDisplay
               compact
@@ -192,6 +195,17 @@ const props = defineProps<{
   rows: ClearedCycle[];
 }>();
 
+/**
+ * 整行点击 = 打开这一轮的逐笔抽屉。
+ *
+ * 为什么不做成「加一列『明细』按钮」：表格已经 7 列、1280 页面里接近满宽，
+ * 再加一列会把金额列挤窄；而「点一行看详情」本来就是表格的通用心智，
+ * 且产品名单元格已经单独拦了冒泡去走详情页（见模板 `.stop`）。
+ */
+const emit = defineEmits<{
+  select: [cycle: ClearedCycle];
+}>();
+
 const router = useRouter();
 
 const sortKey = ref<ClearedSortKey>(DEFAULT_SORT_KEY);
@@ -270,12 +284,21 @@ const openProduct = async (row: ClearedCycle) => {
  */
 const asCycle = (row: unknown) => row as ClearedCycle;
 
+/** el-table 的 row-click 会带上 column / event，这里只关心行本身 */
+const onRowClick = (row: unknown) => emit("select", asCycle(row));
+
 /** 账户列的悬浮全文：多账户时列里只显示首个 + 数量，全名在这里给 */
 const ledgerTitle = (row: unknown) =>
   (asCycle(row).ledger_names || []).join("、");
 </script>
 
 <style scoped lang="scss">
+/* 整行可点（打开轮次抽屉）：不给指针光标的话，用户根本不知道行能点——
+   el-table 默认 cursor 是 default，与「可点」的观感冲突 */
+:deep(.el-table__body tr.el-table__row) {
+  cursor: pointer;
+}
+
 /* 产品单元格：整块（名称 + 代码）都可点，于是把 el-button 从「文字按钮」重置成
    撑满列宽的容器。下划线只落在名称上——ProductDisplay 是子组件，其内部类必须
    走 :deep()；不给整块加下划线，否则代码行也被划线，看起来像链接串。

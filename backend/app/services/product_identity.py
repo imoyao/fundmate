@@ -53,8 +53,9 @@ from app.domains.funds.models import AdvisorPortfolio, Fund
 from app.domains.indices.models import IndexCatalog
 from app.domains.positions.models import Position
 from app.domains.securities.models import ConvertibleBondTerm, Security
+from app.domains.transactions.models import Transaction
 from app.domains.watchlist.models import WatchlistItem
-from app.services.symbol_scope import build_position_symbol_conditions
+from app.services.symbol_scope import build_position_symbol_conditions, build_transaction_symbol_conditions
 from app.services.watchlist_service import (
     bare_code_of,
     looks_like_exchange_code,
@@ -174,8 +175,8 @@ def resolve_product_identity(
             （设计 §3.3：不信任手输路径）。
         family_id: 家庭 ID，用于判「该家庭是否已自选 / 持有」。
         include_user_state: 是否回家庭私有状态。**未登录必须传 False**，
-            此时不查 watchlist / positions，``in_watchlist`` 与 ``has_position``
-            恒为 ``None``。
+            此时不查 watchlist / positions / transactions，``in_watchlist`` /
+            ``has_position`` / ``has_history`` 恒为 ``None``。
 
     Returns:
         解析结果 dict；**无法判定品类时返回 None**（调用方转 404 空态）。
@@ -189,6 +190,7 @@ def resolve_product_identity(
 
     wl: Optional[WatchlistItem] = None
     pos: Optional[Position] = None
+    has_history: Optional[bool] = None
     if include_user_state:
         # 入参 market 同样走「契约市场 + 别名」匹配：存量 watchlist.market 混着
         # SH/SZ 与 CN_A 两套词表，只比契约值会静默漏行，归一后「已自选」反而被判成
@@ -217,6 +219,20 @@ def resolve_product_identity(
         if market_in:
             pos_query = pos_query.filter(Position.market.in_(market_in))
         pos = pos_query.first()
+
+        # 「有没有交易过」与「现在持不持有」是两件事：清仓后持仓行被删，
+        # `has_position` 变 false，但流水还在。产品页据此决定是否渲染「我的交易
+        # 历史」——只看 has_position 会让清仓用户整块「我的」消失，回看无门。
+        # 与持仓侧同一套 symbol 归一判据（`symbol_scope` 单一真相源），不另写匹配。
+        has_history = (
+            user_db.query(Transaction.id)
+            .filter(
+                Transaction.family_id == family_id,
+                or_(*build_transaction_symbol_conditions(symbol)),
+            )
+            .first()
+            is not None
+        )
 
     # ── 1. 品类判定：用户行内语义 > 入口提示 > 目录反查 ──
     asset_type: Optional[str] = None
@@ -262,6 +278,9 @@ def resolve_product_identity(
         # 家庭私有状态：未登录为 None（且上面根本没查这两张表）
         'in_watchlist': (wl is not None) if include_user_state else None,
         'has_position': (pos is not None) if include_user_state else None,
+        # 有没有过交易流水。**与 has_position 独立**：清仓后持仓行被删，
+        # 这里仍为 True——产品页靠它区分「从没买过」与「买过但已清仓」。
+        'has_history': has_history,
         # 判定来源，供前端排查「为什么判成这个品类」；catalog 表示目录反查兜底
         'source': source,
     }

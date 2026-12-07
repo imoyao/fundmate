@@ -17,6 +17,8 @@ const NAV_LABELS: Record<string, string> = {
   "nav-position": "我的持仓",
   "nav-trend": "走势",
   "nav-transactions": "交易记录",
+  // 历次清仓轮次：清仓后仍可回溯，与「交易记录」并排
+  "nav-cleared": "清仓轮次",
   "nav-fund": "基金资料",
   "nav-performance": "业绩与风险",
   // 「行业配置 + 持仓明细」共用一个容器端点（#2029 卡 C），合并为一个入口

@@ -288,6 +288,25 @@ export function typeClassOf(row: TransactionRow): string {
 }
 
 /**
+ * 这一行是不是「可以定位到清仓轮次」的卖出笔——交易流水页「所属轮次」入口的判据。
+ *
+ * 三条同时成立才给入口：
+ * - **用 DB 的 `type` 判，不用 `display_type`**：转换转出在界面上叫「转换」，
+ *   但在清仓周期里它就是一条卖出 leg（后端 `_aggregate` 只认 `txn_type == 'sell'`）。
+ *   按展示类型判会让这些行拿不到入口，而它们的轮次恰恰点得开。
+ * - 必须有代码：没有代码就没有身份键，无从反查。
+ * - 内部占位码（`_CASH_` 等）不算：它们不参与周期分组，点了必然「未找到」。
+ *
+ * 买入笔**不给**入口：还没卖过的持仓在清仓口径里没有轮次，点进去只能得到
+ * 「未归入任何轮次」——把「没这回事」做成一个可点的按钮是假承诺。
+ */
+export function isSellRow(row: TransactionRow): boolean {
+  if (row.type !== "sell") return false;
+  if (isInternalSymbol(row.symbol)) return false;
+  return Boolean((row.symbol ?? "").trim());
+}
+
+/**
  * 转托管行（腿或折叠行）的编辑置灰原因；空串 = 不涉及转托管、可编辑。
  *
  * 两腿是同一事实的两半（成本平移），单腿改价 / 改份额会把配对撕开——

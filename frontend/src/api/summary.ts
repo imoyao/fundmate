@@ -1102,6 +1102,42 @@ export function getCashLikeBreakdown() {
 export type PostClearStatus =
   "ok" | "no_nav_at_sell" | "no_nav_after" | "not_supported";
 
+/**
+ * 轮内单笔——「这一轮怎么赚的」的最小粒度。
+ *
+ * `op` 由后端判定，前端**不再自己按买卖推**：
+ * - 买入：轮内第 1 笔 = 建仓，之后 = 加仓；
+ * - 卖出：份额归零 = 清仓（`is_final`），否则 = 减仓。
+ *
+ * 恒等式：非部分配对周期里 `sum(legs.realized_pnl) === cycle.realized_pnl`。
+ * `realized_pnl` 为 null = 这一笔部分配对（先卖后买 / 缺买入流水），**不是 0**。
+ */
+export type ClearedCycleLeg = {
+  /** 流水 id；null = 老数据缺 id（点不进流水，入口置灰） */
+  txn_id: number | null;
+  date: string | null;
+  txn_type: "buy" | "sell";
+  op: "建仓" | "加仓" | "减仓" | "清仓";
+  /** 品类快照：决定价格小数位（基金 4 位 / 股票 2 位），不从代码形态猜 */
+  asset_type?: string | null;
+  /** 份额（份，已从 0.0001 份换算） */
+  shares: number;
+  /** 成交单价（元/份）；null = 无价也无金额可反算 */
+  price: number | null;
+  /** 成交金额（元） */
+  amount: number;
+  /** 手续费（元）；0 = 无费用记录，不是「未知」 */
+  fee: number;
+  /** 这一笔配对的买入成本（元）；仅卖出且全额配对时有值 */
+  matched_cost: number | null;
+  /** 这一笔的已实现盈亏（元）；买入笔恒为 null */
+  realized_pnl: number | null;
+  /** 这一笔的收益率（%）；买入笔恒为 null */
+  pnl_pct: number | null;
+  /** 是否使份额归零（卖出笔专用；买入笔恒 false） */
+  is_final: boolean;
+};
+
 /** 单个清仓周期（首买 → 末卖；金额单位元，日期 ISO） */
 export type ClearedCycle = {
   symbol: string;
@@ -1151,6 +1187,18 @@ export type ClearedCycle = {
   post_clear_as_of?: string | null;
   /** 实际使用的价格口径：场外 acc_nav（含分红再投）/ unit_nav（不含）；场内 adj_close（前复权） */
   post_clear_basis?: "acc_nav" | "unit_nav" | "adj_close" | null;
+  /**
+   * 进行中的轮次：`true` 表示这一轮**没卖完**，`last_sell_date` 为 null。
+   *
+   * 此时 `realized_pnl` 是「**已落袋的那部分**」，不是整轮收益——整轮要等清仓才算
+   * 得出来。界面文案必须跟着改（「已实现」而非「本轮盈亏」），否则用户会把它当成
+   * 这一轮的最终成绩。
+   */
+  is_open?: boolean;
+  /** 剩余未卖份额（份）；仅 `is_open` 时有值 */
+  open_shares?: number;
+  /** 轮内逐笔；**仅在传 `include_legs` 时下发**（默认不带，响应体积差一个量级） */
+  legs?: ClearedCycleLeg[];
 };
 
 /** 跨周期汇总（样本仅含 pnl_known 周期；零盈亏计样本不计胜负） */
@@ -1187,6 +1235,12 @@ export type ClearedCyclesSummary = {
 
 export type ClearedCyclesData = {
   cycles: ClearedCycle[];
+  /**
+   * 进行中但已减过仓的轮次。**只在 `include_open` 时非空**，且
+   * **不进 `summary` 样本**——汇总只算已关闭轮次，两份混在一起用户加总永远对不上。
+   * 也不受 `start_date` / `end_date` 裁剪（没有末卖日可裁，且「现在还持有多少」是点位事实）。
+   */
+  open_cycles?: ClearedCycle[];
   summary: ClearedCyclesSummary;
 };
 
@@ -1211,6 +1265,16 @@ export function getClearedCycles(params?: {
   end_date?: string;
   /** 补「清仓后涨跌幅」（#2773）；默认不开 */
   include_post_clear?: boolean;
+  /**
+   * 补轮内逐笔。默认关——逐笔把响应放大一个量级；
+   * 只有要展示「这一轮怎么赚的」（轮次抽屉）才开。
+   */
+  include_legs?: boolean;
+  /**
+   * 补 `open_cycles`（进行中但已减过仓的轮次）。默认关；
+   * 账户详情页 / 产品详情页的减仓视图要开。
+   */
+  include_open?: boolean;
 }) {
   return http.request<ApiResponse<ClearedCyclesData>>(
     "get",

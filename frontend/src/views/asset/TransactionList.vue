@@ -21,6 +21,8 @@ import type { TransactionRecord, TransactionSummary } from "@/api/transactions";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import { ElMessage } from "element-plus";
 import TransactionEditDialog from "./ledgers/components/TransactionEditDialog.vue";
+import ClearedCycleDrawer from "./cleared-cycles/ClearedCycleDrawer.vue";
+import { useTxnCycle } from "./cleared-cycles/useTxnCycle";
 import TransactionSummaryBar from "./transactionList/TransactionSummaryBar.vue";
 import TransactionToolbar from "./transactionList/TransactionToolbar.vue";
 import TransactionTableView from "./transactionList/TransactionTableView.vue";
@@ -198,8 +200,19 @@ function handleSaved(raw: unknown) {
   fetchSummary();
 }
 
+/**
+ * 「所属轮次」入口（卖出行）：流水页不重建一套清仓口径，只做**定位**——
+ * 按这笔卖出的流水 id 找到它落在哪一轮，再交给三处共用的 `ClearedCycleDrawer`
+ * 展示（与账户页 / 产品页 / 复盘页同一份抽屉、同一份后端口径）。
+ *
+ * 取数按 symbol 缓存并跨两个视图共享（表格 / 时间线），所以状态放在页面这一层：
+ * 挂在某个视图里，切视图就丢缓存、抽屉也会随视图卸载。
+ */
+const { drawerVisible, selected, resolvingId, openByTxn } = useTxnCycle();
+
 // 导出全部交易流水
 const exporting = ref(false);
+
 const handleExport = async () => {
   if (exporting.value) return;
   exporting.value = true;
@@ -299,9 +312,11 @@ watch(
           :total="total"
           :current-page="currentPage"
           :page-size="pageSize"
+          :resolving-id="resolvingId"
           @page-change="onPageChange"
           @size-change="onSizeChange"
           @edit="openEdit"
+          @cycle="openByTxn"
         />
 
         <TransactionTimelineView
@@ -310,7 +325,9 @@ watch(
           :loading="loading"
           :loading-more="loadingMore"
           :has-more="hasMore"
+          :resolving-id="resolvingId"
           @edit="openEdit"
+          @cycle="openByTxn"
           @load-more="onLoadMore"
         />
       </el-card>
@@ -324,6 +341,10 @@ watch(
       :symbol="editingTxn?.symbol"
       @saved="handleSaved"
     />
+
+    <!-- 轮次明细抽屉（卖出行「所属轮次」的落点）：与账户页 / 产品页 / 复盘页同一个
+         组件，这里不重画任何口径，只负责「这一笔落在哪一轮」的定位 -->
+    <ClearedCycleDrawer v-model="drawerVisible" :cycle="selected" />
   </div>
 </template>
 

@@ -71,8 +71,12 @@
     <!-- 盈亏排行（#2774）：拆到 ClearedRankList —— 页面曾因它越过 400 行门槛 -->
     <ClearedRankList :cycles="cycles" />
 
-    <!-- 明细表（含分页 / 排序 / 点产品进详情）：334 行不再一次性铺开 -->
-    <ClearedCyclesTable :rows="cycles" />
+    <!-- 明细表（含分页 / 排序 / 点产品进详情）：334 行不再一次性铺开。
+         整行点击 → 打开这一轮的逐笔抽屉（#遗留项）：表格是横向比大小，抽屉才答
+         「这一轮怎么赚的」。抽屉按 symbol 补一次 legs（本页请求不带，见组件注释）。 -->
+    <ClearedCyclesTable :rows="cycles" @select="openDrawer" />
+
+    <ClearedCycleDrawer v-model="drawerVisible" :cycle="selected" />
   </section>
 </template>
 
@@ -99,6 +103,7 @@ import {
 } from "./helpers";
 import ClearedRankList from "./ClearedRankList.vue";
 import ClearedCyclesTable from "./ClearedCyclesTable.vue";
+import ClearedCycleDrawer from "./ClearedCycleDrawer.vue";
 
 defineOptions({ name: "ClearedCyclesSection" });
 
@@ -128,6 +133,15 @@ const props = defineProps<{
 const cycles = ref<ClearedCycle[]>([]);
 const range = ref<ClearedRangeKey>("all");
 const summary = ref<ClearedCyclesSummary>(emptySummary());
+
+/** 轮次抽屉：选中的那一轮由表格上抛，抽屉自己负责补 legs（见其文件头） */
+const drawerVisible = ref(false);
+const selected = ref<ClearedCycle | null>(null);
+
+const openDrawer = (cycle: ClearedCycle) => {
+  selected.value = cycle;
+  drawerVisible.value = true;
+};
 
 /**
  * 请求序号：切档位比接口快时，慢返回的旧请求不能覆盖新结果

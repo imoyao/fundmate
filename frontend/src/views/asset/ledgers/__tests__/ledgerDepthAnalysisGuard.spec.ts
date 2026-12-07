@@ -40,7 +40,10 @@ const PAGE_FILES = [
   // 2026-12-07：数据同步不再是独立区块（原 LedgerSyncCard 自带 nav-sync 锚点），
   // 收成概览卡内的对照条 ⇒ 不再有锚点。仍纳入扫描：它是本页唯一的「上游 vs 本地」
   // 对照处，若将来有人给它挂锚点却忘了登记标签，这条判据要能当场报红。
-  "../components/LedgerSyncStrip.vue"
+  "../components/LedgerSyncStrip.vue",
+  // 清仓轮次区块自带 nav-cleared 锚点（property 账户整块不渲染），
+  // 同一理由纳入扫描
+  "../components/LedgerDetailClearedSection.vue"
 ];
 
 /** 区块标题所在处（含共享面板）——标签必须与这里的 SectionHeader 标题逐字一致。 */

@@ -37,6 +37,19 @@ WHY
    `HK00700` / `00700.HK`）归为一轮；跨市场同 digits 的不同产品（如指数与股票）
    身份键不同、不合并。多账户合并（产品级口径，与 behavior/XIRR 一致）。
 
+**两级模型（勿再造第三套口径）**：一轮周期 = 一段持仓生命周期（首买 → 份额
+归零），轮内的每一笔买卖 = leg。卖出 leg 按 FIFO 配对出**该笔**已实现盈亏，份额未
+归零 = 减仓、归零 = 清仓——「清仓记录」与「减仓记录」是同一张表的 `is_final` 标记，
+不是两张表。`include_legs=True` 时每个周期多出 `legs`（逐笔），且**逐笔盈亏之和恒等于
+周期盈亏**（同一个 FIFO 队列，同一套摊销，见 `_append_sell_leg`）。
+
+**进行中的轮次（`include_open`）**：数据末尾队列仍非空的轮次默认不产出（上面第 2 条）。
+但「减仓了但没卖完」是用户明确要看的东西，故 `include_open=True` 时另出一份
+`open_cycles`——**只收 `sell_count > 0` 的**（从没卖过的纯持仓属于持仓页，不是减仓
+记录），标 `is_open=True`，**不进 `summary` 的胜率/盈亏比样本**。两份分开下发而不是
+混进 `cycles`，是因为汇总只算已关闭轮次：混在一起用户拿列表加总永远对不上
+「累计已实现盈亏」，数字与标签对不上比空态更坏。
+
 单位：流水侧 amount/fee 为**分**、份额为 0.0001 份整数；出参一律**元**（round 2）、
 日期 ISO 字符串。
 
@@ -58,6 +71,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from loguru import logger
 
+from app.core.money import Money
 from app.core.symbol_utils import strip_exchange_prefix, symbol_identity
 from app.services.analytics.cleared_cycle_ledgers import attach_ledger_names
 
@@ -115,6 +129,25 @@ def _yuan(cents: Optional[int]) -> Optional[float]:
     return round(cents / _CENTS_PER_YUAN, 2)
 
 
+def _price_yuan(txn: Any, shares_units: int, amount_cents: int) -> Optional[float]:
+    """成交单价（元/份）：优先流水 `price` 列（0.0001 元），缺失时由金额 ÷ 份额反算。
+
+    为什么不能只用 `amount / quantity`：份额是 0.0001 份整数、金额是分，两次整除会
+    把 2.000 元算成 1.99；`price` 列本身就是成交价快照，更准。但导入流水里 `price`
+    常为 0，此时反算好过留空——**反算值标注来源由前端决定**，这里只保证不返回 0 冒充
+    「免费成交」。
+
+    `shares_units` 是库里的最小单位（0.0001 份），反算前必须换成份，否则价差一万倍。
+    """
+    raw = getattr(txn, 'price', None)
+    if raw:
+        return round(int(raw) / 10000, 4)
+    shares = Money.min_unit_to_shares(shares_units)
+    if shares > 0 and amount_cents:
+        return round(amount_cents / _CENTS_PER_YUAN / shares, 4)
+    return None
+
+
 def _new_cycle(symbol: str, name: Optional[str], first_buy: date, number: int, identity: str) -> Dict[str, Any]:
     return {
         'symbol': symbol,
@@ -134,20 +167,105 @@ def _new_cycle(symbol: str, name: Optional[str], first_buy: date, number: int, i
         'weighted_days': 0,
         'matched_shares': 0,
         'partial': False,
+        'legs': [],
     }
 
 
-def compute_cleared_cycles(transactions: Sequence[Any]) -> List[Dict[str, Any]]:
-    """由流水序列聚合清仓周期（纯函数，不碰 db、不做资产类型过滤）。
+def _append_buy_leg(cycle: Dict[str, Any], txn: Any, d: Optional[date], shares: int, amount_cents: int) -> None:
+    """记一笔买入 leg：轮内第 1 笔叫「建仓」，之后叫「加仓」。
+
+    判定用**自增后**的 `buy_count`（调用方先 `+= 1` 再调本函数），故第 1 笔恒为 1。
+    """
+    cycle['legs'].append(
+        {
+            'txn_id': getattr(txn, 'id', None),
+            'date': d.isoformat() if d else None,
+            'txn_type': 'buy',
+            'op': '建仓' if cycle['buy_count'] == 1 else '加仓',
+            # 品类快照：前端按它决定价格小数位（基金 4 位 / 股票 2 位），
+            # 不能从 symbol 形态猜——场内 ETF 与股票长得一样但位数不同
+            'asset_type': getattr(txn, 'asset_type', None),
+            'shares': Money.min_unit_to_shares(shares),
+            'price': _price_yuan(txn, shares, amount_cents),
+            'amount': _yuan(amount_cents),
+            'fee': _yuan(int(getattr(txn, 'fee', None) or 0)),
+            'matched_cost': None,
+            'realized_pnl': None,
+            'pnl_pct': None,
+            'is_final': False,
+        }
+    )
+
+
+def _append_sell_leg(
+    cycle: Dict[str, Any],
+    txn: Any,
+    d: Optional[date],
+    shares: int,
+    amount_cents: int,
+    matched_shares: int,
+    matched_cost_cents: int,
+    *,
+    is_final: bool,
+) -> None:
+    """记一笔卖出 leg：份额归零叫「清仓」，否则叫「减仓」。
+
+    **该笔盈亏只在全额配对时给数**：`matched_shares < shares`（先卖后买 / 导入缺
+    买入流水）或批次无成本时，这一笔的盈亏算不出来 → `None`，前端显示 `--`。
+    这与周期级 `pnl_known` 同一条纪律（不编造成本），只是粒度落到笔上。
+
+    恒等式：非 partial 周期里 `sum(legs.realized_pnl) == cycle.realized_pnl`。
+    不成立就说明两处摊销口径漂了，是 bug 而不是取整误差。
+    """
+    known = matched_shares >= shares and matched_cost_cents > 0
+    pnl_cents = amount_cents - matched_cost_cents if known else None
+    cycle['legs'].append(
+        {
+            'txn_id': getattr(txn, 'id', None),
+            'date': d.isoformat() if d else None,
+            'txn_type': 'sell',
+            'op': '清仓' if is_final else '减仓',
+            'asset_type': getattr(txn, 'asset_type', None),
+            'shares': Money.min_unit_to_shares(shares),
+            'price': _price_yuan(txn, shares, amount_cents),
+            'amount': _yuan(amount_cents),
+            'fee': _yuan(int(getattr(txn, 'fee', None) or 0)),
+            'matched_cost': _yuan(matched_cost_cents) if known else None,
+            'realized_pnl': _yuan(pnl_cents),
+            'pnl_pct': (
+                round(pnl_cents / matched_cost_cents * 100, 2)
+                if pnl_cents is not None and matched_cost_cents > 0
+                else None
+            ),
+            'is_final': is_final,
+        }
+    )
+
+
+def _aggregate(
+    transactions: Sequence[Any],
+    *,
+    include_legs: bool = False,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """由流水序列聚合出（已关闭周期, 进行中轮次）——纯函数，不碰 db、不做资产类型过滤。
+
+    拆成内部分两步是因为「进行中的轮次」只服务减仓视图，而 `compute_cleared_cycles`
+    的既有调用方（复盘页 / 测试）只认一个列表：合并成一次返回会让它们全部改成解包，
+    收益为零、风险不小。对外仍暴露 `compute_cleared_cycles`，本函数负责给
+    `build_cleared_cycles` 同时拿两份。
 
     Args:
         transactions: 具备 ``txn_type / quantity / amount / confirm_date /
             trade_date / is_income / symbol`` 属性的对象序列（Transaction 或
             同形态 duck-type）。内部按交易日升序重排，乱序输入安全；按
-            ``strip_exchange_prefix(symbol)`` 分组，多账户合并。
+            ``symbol_identity(symbol, asset_type)`` 分组，多账户合并。
+        include_legs: 是否产出轮内逐笔（`legs`）。默认 False——逐笔会把响应放大
+            一个量级，只有要展示「这一轮怎么赚的」的调用方才开。
 
     Returns:
-        周期 dict 列表（出参单位见模块 docstring），按 ``last_sell_date`` 降序。
+        ``(closed, open)``：均已按日期降序。``closed`` 按 `last_sell_date`，
+        ``open`` 按 `first_buy_date`（进行中的轮次没有末卖日）。``open`` 只含
+        ``sell_count > 0`` 的轮次，见模块 docstring「进行中的轮次」。
     """
     ordered = sorted(
         (t for t in (transactions or []) if not _is_income_row(t) and getattr(t, 'txn_type', None)),
@@ -193,6 +311,8 @@ def compute_cleared_cycles(transactions: Sequence[Any]) -> List[Dict[str, Any]]:
             cycle['symbol'] = getattr(txn, 'symbol', None) or cycle['symbol']
             cycle.setdefault('ledger_ids', set()).add(getattr(txn, 'ledger_id', None))
             queues.setdefault(key, []).append({'date': d, 'shares': shares, 'cost': amount})
+            if include_legs:
+                _append_buy_leg(cycle, txn, d, shares, amount)
             continue
 
         if txn_type != _SELL_TYPE:
@@ -211,7 +331,8 @@ def compute_cleared_cycles(transactions: Sequence[Any]) -> List[Dict[str, Any]]:
 
         cycle['sell_count'] += 1
         cycle['trade_count'] += 1
-        cycle['total_sell_cents'] += int(getattr(txn, 'amount', None) or 0)
+        sell_cents = int(getattr(txn, 'amount', None) or 0)
+        cycle['total_sell_cents'] += sell_cents
         cycle['name'] = getattr(txn, 'position_name', None) or cycle['name']
         cycle['symbol'] = getattr(txn, 'symbol', None) or cycle['symbol']
         cycle.setdefault('ledger_ids', set()).add(getattr(txn, 'ledger_id', None))
@@ -244,7 +365,13 @@ def compute_cleared_cycles(transactions: Sequence[Any]) -> List[Dict[str, Any]]:
         if matched < sell_shares or not fully_matched:
             cycle['partial'] = True
 
-        if not queue:
+        # 份额归零与否决定这一笔叫「清仓」还是「减仓」——leg 要在关周期**之前**记，
+        # 否则末笔卖出永远标不成「清仓」
+        is_final = not queue
+        if include_legs:
+            _append_sell_leg(cycle, txn, d, sell_shares, sell_cents, matched, cost, is_final=is_final)
+
+        if is_final:
             # 份额归零 → 周期关闭。盈亏 = 本轮全部卖出回款 − 本轮全部配对成本
             # （非 partial 周期下每笔 sell 均全额配对，故总额口径与逐笔累计等价）
             if not cycle['partial']:
@@ -253,43 +380,95 @@ def compute_cleared_cycles(transactions: Sequence[Any]) -> List[Dict[str, Any]]:
             cycles.setdefault(key, []).append(cycle)
             open_cycle[key] = None
 
-    result: List[Dict[str, Any]] = []
-    for group_cycles in cycles.values():
-        for c in group_cycles:
-            result.append(
-                {
-                    'symbol': c['symbol'],
-                    # 归一身份键（#2774）：产品数按它去重。不能用 symbol 字面量——
-                    # 同一标的的写法变体（HK00700 / 00700.HK）会被数成两个产品。
-                    'identity': c['identity'],
-                    'name': c['name'],
-                    'cycle_number': c['cycle_number'],
-                    'first_buy_date': c['first_buy_date'].isoformat() if c['first_buy_date'] else None,
-                    'last_sell_date': c['last_sell_date'].isoformat() if c['last_sell_date'] else None,
-                    'buy_count': c['buy_count'],
-                    'sell_count': c['sell_count'],
-                    'trade_count': c['trade_count'],
-                    'total_buy_amount': _yuan(c['total_buy_cents']),
-                    'total_sell_amount': _yuan(c['total_sell_cents']),
-                    'realized_pnl': _yuan(c['realized_pnl_cents']),
-                    'pnl_pct': (
-                        round(c['realized_pnl_cents'] / c['matched_cost_cents'] * 100, 2)
-                        if c['realized_pnl_cents'] is not None and c['matched_cost_cents'] > 0
-                        else None
-                    ),
-                    'avg_holding_days': (
-                        round(c['weighted_days'] / c['matched_shares'], 1) if c['matched_shares'] > 0 else None
-                    ),
-                    'dividend_total': _yuan(c['dividend_cents']) if c['dividend_cents'] else None,
-                    'ledger_ids': sorted(filter(None, c.get('ledger_ids', ()))),  # 中间字段，见 cleared_cycle_ledgers
-                    'pnl_known': c['realized_pnl_cents'] is not None,
-                    'caveats': list(_CAVEATS),
-                }
-            )
+    closed = [_export_cycle(c, include_legs=include_legs, is_open=False) for g in cycles.values() for c in g]
+    closed.sort(key=lambda c: (c['last_sell_date'] or '', c['symbol'] or ''), reverse=True)
 
-    result.sort(key=lambda c: (c['last_sell_date'] or '', c['symbol'] or ''), reverse=True)
-    logger.debug(f'清仓周期聚合：{len(result)} 个已关闭周期，未归集卖出 {unmatched_sells} 笔')
-    return result
+    # 进行中：只收「卖过但没卖完」的轮次。从没卖过的纯持仓属于持仓页，不是减仓记录
+    # ——把它也吐出来会让本区块变成第二个持仓列表，且用户点进去看不到任何「减仓」。
+    opened: List[Dict[str, Any]] = []
+    for key, c in open_cycle.items():
+        if c is None or c['sell_count'] <= 0:
+            continue
+        remaining = sum(lot['shares'] for lot in queues.get(key, []))
+        opened.append(_export_cycle(c, include_legs=include_legs, is_open=True, open_shares=remaining))
+    opened.sort(key=lambda c: (c['first_buy_date'] or '', c['symbol'] or ''), reverse=True)
+
+    logger.debug(
+        f'清仓周期聚合：{len(closed)} 个已关闭周期 / {len(opened)} 个进行中轮次，未归集卖出 {unmatched_sells} 笔'
+    )
+    return closed, opened
+
+
+def _export_cycle(
+    c: Dict[str, Any],
+    *,
+    include_legs: bool,
+    is_open: bool,
+    open_shares: int = 0,
+) -> Dict[str, Any]:
+    """把内部聚合 dict 转成 API 出参（元 / ISO 日期 / 内部中间字段不外泄）。
+
+    已关闭与进行中走**同一个**转换，只有三处差异：
+
+    1. 进行中没有 `last_sell_date`（周期没关）；
+    2. 进行中的 `realized_pnl` 是「**已落袋的那部分**」（已卖出的配对盈亏），
+       不是整轮收益——整轮收益要等清仓才算得出来，前端必须按 `is_open` 改文案；
+    3. 进行中多 `open_shares`（还剩多少份额没卖）。
+    """
+    if c['partial']:
+        realized_cents: Optional[int] = None
+    elif is_open:
+        # 与关闭时的口径同一条公式（回款 − 配对成本），只是队列里还有份额
+        realized_cents = c['total_sell_cents'] - c['matched_cost_cents']
+    else:
+        realized_cents = c['realized_pnl_cents']
+
+    row: Dict[str, Any] = {
+        'symbol': c['symbol'],
+        # 归一身份键（#2774）：产品数按它去重。不能用 symbol 字面量——
+        # 同一标的的写法变体（HK00700 / 00700.HK）会被数成两个产品。
+        'identity': c['identity'],
+        'name': c['name'],
+        'cycle_number': c['cycle_number'],
+        'first_buy_date': c['first_buy_date'].isoformat() if c['first_buy_date'] else None,
+        'last_sell_date': c['last_sell_date'].isoformat() if c['last_sell_date'] else None,
+        'buy_count': c['buy_count'],
+        'sell_count': c['sell_count'],
+        'trade_count': c['trade_count'],
+        'total_buy_amount': _yuan(c['total_buy_cents']),
+        'total_sell_amount': _yuan(c['total_sell_cents']),
+        'realized_pnl': _yuan(realized_cents),
+        'pnl_pct': (
+            round(realized_cents / c['matched_cost_cents'] * 100, 2)
+            if realized_cents is not None and c['matched_cost_cents'] > 0
+            else None
+        ),
+        'avg_holding_days': (round(c['weighted_days'] / c['matched_shares'], 1) if c['matched_shares'] > 0 else None),
+        'dividend_total': _yuan(c['dividend_cents']) if c['dividend_cents'] else None,
+        'ledger_ids': sorted(filter(None, c.get('ledger_ids', ()))),  # 中间字段，见 cleared_cycle_ledgers
+        'pnl_known': realized_cents is not None,
+        'is_open': is_open,
+        'caveats': list(_CAVEATS),
+    }
+    if is_open:
+        row['open_shares'] = Money.min_unit_to_shares(open_shares)
+    if include_legs:
+        row['legs'] = [dict(leg) for leg in c.get('legs', ())]
+    return row
+
+
+def compute_cleared_cycles(
+    transactions: Sequence[Any],
+    *,
+    include_legs: bool = False,
+) -> List[Dict[str, Any]]:
+    """已关闭周期列表（对外兼容入口）。
+
+    `_aggregate` 同时算出了进行中的轮次，但复盘页/汇总只认已关闭的那一份，故这里
+    只回第一个元素。要减仓视图请直接用 `build_cleared_cycles(..., include_open=True)`。
+    """
+    closed, _ = _aggregate(transactions, include_legs=include_legs)
+    return closed
 
 
 def summarize_cycles(
@@ -680,6 +859,8 @@ def build_cleared_cycles(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     include_post_clear: bool = False,
+    include_legs: bool = False,
+    include_open: bool = False,
 ) -> Dict[str, Any]:
     """db 入口：按家庭取流水，聚合清仓周期 + 汇总。
 
@@ -700,11 +881,18 @@ def build_cleared_cycles(
             `daily_worth`（锚点 + 最新），对不需要该指标的调用方是纯开销。开启后每个
             周期多两个字段：`post_clear_pct` 与 `post_clear_status`（语义见
             `attach_post_clear_performance`）。
+        include_legs: 是否产出轮内逐笔（`legs`，见模块 docstring「两级模型」）。
+            默认 False：逐笔把响应放大一个量级，只有要展示「这一轮怎么赚的」才开。
+        include_open: 是否额外下发 `open_cycles`（进行中但已减过仓的轮次）。
+            默认 False，且**不进 summary 样本**——汇总只算已关闭轮次，混进来会让
+            列表加总与「累计已实现盈亏」永远对不上。
 
     Returns:
-        ``{'cycles': [...], 'summary': {...}}``。``summary.unrealized_count`` 是当前
-        持仓中仍浮亏的标的数（#2773，与胜率并列读，抵消「只统计已清仓」的偏差），
-        它不随 ``start_date`` / ``end_date`` 变化。
+        ``{'cycles': [...], 'open_cycles': [...], 'summary': {...}}``。
+        ``open_cycles`` 只在 ``include_open=True`` 时非空；它**不受** ``start_date`` /
+        ``end_date`` 裁剪（进行中的轮次是点位事实，没有末卖日可裁）。
+        ``summary.unrealized_count`` 是当前持仓中仍浮亏的标的数（#2773，与胜率并列读，
+        抵消「只统计已清仓」的偏差），它不随 ``start_date`` / ``end_date`` 变化。
     """
     from app.core.asset_types import EXCLUDED_ASSET_TYPES
     from app.domains.transactions.models import Transaction
@@ -740,15 +928,26 @@ def build_cleared_cycles(
             or strip_exchange_prefix(getattr(t, 'symbol', None) or '') == wanted_stripped
         ]
     logger.debug(f'清仓周期聚合(family={family_id}, ledger={ledger_id})：候选流水 {len(transactions)} 笔')
-    cycles = compute_cleared_cycles(transactions)
+    cycles, open_cycles = _aggregate(transactions, include_legs=include_legs)
     # 先聚合、后按末卖日裁剪（#2774 口径，见 filter_cycles_by_sell_date）
     cycles = filter_cycles_by_sell_date(cycles, lo, hi)
     if include_post_clear:
         # 只对**裁剪后**的周期取数：窗口外的不必查净值，省掉无谓查询
         _attach_post_clear(db, cycles)
     attach_ledger_names(db, cycles, family_id)
+    if not include_open:
+        # 没要减仓视图就别付账户名回填的钱（这趟是逐 id 查表）
+        open_cycles = []
+    else:
+        # 进行中的轮次不受窗口裁剪：它没有末卖日可裁，且「现在还持有多少」是点位事实
+        attach_ledger_names(db, open_cycles, family_id)
     # 浮亏标的数与窗口无关（当前持仓是点位事实），故不受 lo/hi 影响，恒算
     unrealized_count = count_unrealized_losses(
         db, family_id, **pos_scope, include_cash_equivalents=include_cash_equivalents
     )
-    return {'cycles': cycles, 'summary': summarize_cycles(cycles, unrealized_count=unrealized_count)}
+    return {
+        'cycles': cycles,
+        'open_cycles': open_cycles,
+        # 汇总只吃已关闭周期：进行中的轮次未结算，进分母会同时改掉胜率与累计盈亏
+        'summary': summarize_cycles(cycles, unrealized_count=unrealized_count),
+    }

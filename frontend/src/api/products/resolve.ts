@@ -14,6 +14,14 @@ export interface ProductResolveResult {
   in_watchlist: boolean | null;
   /** 同 in_watchlist */
   has_position: boolean | null;
+  /**
+   * 有没有过交易流水。**与 `has_position` 独立**：清仓后持仓行被删、
+   * `has_position` 变 false，但这里仍是 true。
+   *
+   * 详情页靠它区分「从没买过」（不渲染任何「我的」区块）与「买过但已清仓」
+   * （渲染交易历史 + 历次清仓轮次）。未登录同为 null。
+   */
+  has_history?: boolean | null;
   /** 判定来源：watchlist / position / catalog / hint，仅供排查 */
   source: string;
 }
