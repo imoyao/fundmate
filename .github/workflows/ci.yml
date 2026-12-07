@@ -91,6 +91,11 @@ jobs:
               - 'scripts/guard_ts_any.mjs'
               - 'scripts/ts-any-baseline.json'
               - 'scripts/tests/guard_ts_any.test.js'
+              # e2e pageerror 夹具接线守卫：判据与回归网都在 scripts/ 下，只改它们
+              # 的 PR 不碰 frontend/**，不登记则守卫静默不跑；夹具本体改动本身命中
+              # frontend/e2e/**，但「改守卫让判据变松」那一次必须也被唤起。
+              - 'scripts/guard_e2e_pageerror_fixture.mjs'
+              - 'scripts/tests/guard_e2e_pageerror_fixture.test.js'
               - '.github/workflows/ci.yml'
             # 导航区可见性巡检（2026-10-31）：只有改动「导航/布局/样式/store」的 PR
             # 才付费跑浏览器。命中才跑，不命中 skipped —— gate 把 skipped 视为通过，
@@ -948,6 +953,14 @@ jobs:
       # 并入本 job 而不新增 job：不新增 job 就不必动 gate.needs（#1559/#1560 的教训）。
       - name: 抽屉内弹窗必须挂到 body（阻断）
         run: python scripts/guard_nested_dialog_teleport.py
+
+      # e2e 未捕获异常守卫接线（阻断，源 #3467）：禁止 spec 裸导入 @playwright/test
+      # 的 test 绕过公共夹具，并校验夹具本身没被掏空（auto / pageerror 监听 / 断言）。
+      # 没有这一步，夹具文件存在≠生效——新用例裸导入就静默失去保护。
+      # 回归网 scripts/tests/guard_e2e_pageerror_fixture.test.js 已由本 job 顶部
+      # 的 `node --test "scripts/tests/*.test.js"` 统一收（含 5 个变异探针）。
+      - name: e2e pageerror 夹具接线守卫（阻断）
+        run: node scripts/guard_e2e_pageerror_fixture.mjs
 
       # 设计文档索引守卫（#2981）：docs/design/ 顶层 16 篇文档里有 10 篇没登记在
       # index.md 的「设计资产索引」表里（account-dialog-form / reconcile-workbench-* /

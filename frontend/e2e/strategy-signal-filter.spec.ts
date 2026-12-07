@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures/test";
 
 import { injectSupabaseSession } from "./support/session";
 
@@ -186,25 +186,14 @@ async function toggleStrategy(page: Page, name: string) {
 test.describe.configure({ mode: "serial" });
 
 /**
- * Vue 对子组件渲染异常只 warn、不冒泡到断言，DOM 会**停在那一步**——
- * 内容断言若恰好也停住，就会把「整卡没渲染」误读成「用例通过」。
- * 故每个用例都挂 pageerror 收集，收尾时统一断言为空。
+ * 未捕获异常的断言已统一到 `./fixtures/test` 的 auto fixture——本文件不再自己
+ * 挂 pageerror 监听。历史教训：模板抛错时 Vue 只 warn、DOM 冻结在出错那一步，
+ * 内容断言若也停在那儿就会「恰好通过」（#3467）。夹具对每个用例无条件生效，
+ * 新写的用例不需要记得加监听。
  */
-const uncaughtErrors = new WeakMap<Page, string[]>();
-
 test.describe("策略诊断：筛选与四态（#2225 P1）", () => {
-  test.beforeEach(async ({ context, baseURL, page }) => {
+  test.beforeEach(async ({ context, baseURL }) => {
     await injectSupabaseSession(context, baseURL!);
-    const errors: string[] = [];
-    uncaughtErrors.set(page, errors);
-    page.on("pageerror", e => errors.push(e.message));
-  });
-
-  test.afterEach(async ({ page }) => {
-    expect(
-      uncaughtErrors.get(page) ?? [],
-      "策略诊断页不得有未捕获异常（子组件抛错会让整卡停渲染）"
-    ).toEqual([]);
   });
 
   test("首屏只请求一次诊断，且不传 strategy（默认全选）", async ({ page }) => {
