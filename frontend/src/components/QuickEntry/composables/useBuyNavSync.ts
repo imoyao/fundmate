@@ -35,6 +35,31 @@ export function useBuyNavSync(deps: {
   const { form, selectedSecurityOption, navMissing, markFormClean } = deps;
 
   const isTradingDay = ref<boolean | null>(null);
+  /** 系统写进 form.price 的净值；用户改过就置空，之后回填/清空都不再动它（同 useSupplementNavSync） */
+  let autoNav: number | null = null;
+  let lastSymbol = "";
+
+  // 用户改了价格（不是我们填的那个）⇒ 视为人工成交价，回填与清空都不再碰它。
+  // 与补录弹窗同一口径：交割单价格是权威事实，净值只是缺省值（LOF 溢价/折价场景）。
+  watch(
+    () => form.price,
+    value => {
+      // 系统回填的值：nav watch 自己管 navMissing，这里不插手
+      if (autoNav != null && value === autoNav) return;
+      autoNav = null;
+      // 用户手填了有效成交价 ⇒ 价格已确定，立即解除 pending。
+      // 不能等日期/标的 watch 重跑：用户填完价就直接提交了，那时代理还没跑完，
+      // 提交仍带 nav_pending，后端会用占位价覆盖掉刚填的成交价。
+      if (value != null && value > 0) navMissing.value = false;
+    }
+  );
+
+  /** 只清系统填的净值，用户手填价原样保留 */
+  function clearAutoNav(): void {
+    if (autoNav == null) return;
+    form.price = undefined;
+    autoNav = null;
+  }
 
   // 基金交易日期联动 composable（calcFundConfirmDate + fetchFundNav）
   const {
@@ -63,6 +88,14 @@ export function useBuyNavSync(deps: {
     async () => {
       fetchTradingDay();
 
+      // 换标的：旧价属于上一只，连用户手填的一起清（否则新标的沿用旧价）
+      const symbol = selectedSecurityOption.value?.symbol ?? "";
+      if (symbol !== lastSymbol) {
+        lastSymbol = symbol;
+        autoNav = null;
+        form.price = undefined;
+      }
+
       // 股票价格区间由 useSecurityPriceRange 随标的/交易日自动刷新（#948 统一约束）
 
       if (selectedSecurityOption.value?.type === "fund" && form.trade_date) {
@@ -74,13 +107,20 @@ export function useBuyNavSync(deps: {
           isAfter15: form.isAfter15
         });
         if (result?.nav != null) {
-          form.price = result.nav;
+          // 用户手填成交价优先：autoNav 已空 = 当前价是人工填的，不覆盖。
+          // 只有「价格为空」或「当前价本就是系统填的」才允许新净值回填。
+          if (form.price == null || autoNav != null) {
+            form.price = result.nav;
+            autoNav = result.nav;
+          }
           navMissing.value = false;
         } else {
-          // 净值缺失：清掉陈旧价格与联动份额，改走「先记账、官方净值到位后回填」
-          navMissing.value = true;
-          form.price = undefined;
-          form.shares = undefined;
+          // 净值缺失：只清系统填的旧净值；用户手填价保留，且不标 pending
+          // （有手填价就不是「无价可记」，份额联动照常生效、提交走正常路径）
+          clearAutoNav();
+          const hasManualPrice = form.price != null && form.price > 0;
+          navMissing.value = !hasManualPrice;
+          if (!hasManualPrice) form.shares = undefined;
         }
         // 净值是系统回填的派生值。用户还没录入金额/份额时，回填完即视为新的干净基线：
         // 否则「带预填进入页面、什么都不做就切操作类型」会被判成有未保存修改。
