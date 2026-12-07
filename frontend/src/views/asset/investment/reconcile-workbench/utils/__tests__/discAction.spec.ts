@@ -18,7 +18,8 @@ import {
   defaultSupplementKind,
   discActionEvent,
   discActionOf,
-  hasUnanchoredRecomputeChoice
+  hasUnanchoredRecomputeChoice,
+  isShortfall
 } from "../discAction";
 
 describe("差异类型 → 动作", () => {
@@ -69,6 +70,27 @@ describe("差异类型 → 动作", () => {
       expect(DISC_ACTION_LABELS[action].length).toBeGreaterThan(0);
       expect(DISC_ACTION_HINTS[action].length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("卖出多于买入的引导", () => {
+  it("quantity 且理论份额 ≤ 0 判为 shortfall，正数不是", () => {
+    expect(
+      isShortfall({ discrepancy_type: "quantity", expected_value: -2570000 })
+    ).toBe(true);
+    expect(
+      isShortfall({ discrepancy_type: "quantity", expected_value: 0 })
+    ).toBe(true);
+    expect(
+      isShortfall({ discrepancy_type: "quantity", expected_value: 1320000 })
+    ).toBe(false);
+    expect(isShortfall({ discrepancy_type: "no_anchor" })).toBe(false);
+  });
+
+  it("set 的提示指向挂接孤儿 / 补买入腿，不再引导重记一笔（旧代码必败）", () => {
+    expect(DISC_ACTION_HINTS.set).toContain("挂接");
+    expect(DISC_ACTION_HINTS.set).toContain("买入腿");
+    expect(DISC_ACTION_HINTS.set).toContain("别再记一笔卖出");
   });
 });
 

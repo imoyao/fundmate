@@ -81,6 +81,13 @@
                 >
                   {{ DISC_ACTION_LABELS[discActionOf(row as DiscrepancyItem)] }}
                 </el-button>
+                <!-- 理论份额≤0 = 卖出多于买入：先查未挂接流水 / 补买入腿，别再记一笔（#3465） -->
+                <div
+                  v-if="isShortfall(row as DiscrepancyItem)"
+                  class="disc-shortfall-hint"
+                >
+                  卖出多于买入：先查悬空流水或补买入腿
+                </div>
                 <!-- no_anchor 且量级明显失衡（流水仍在持有、账上远大于流水）：多给一条
                      用户自选的重算出路，避免「以此为准」把错误份额固化成基准（118001 实测）。
                      判据在 hasUnanchoredRecomputeChoice（有单测）；写路径与 quantity 重算同一条。 -->
@@ -142,7 +149,8 @@ import {
   DISC_ACTION_LABELS,
   discActionEvent,
   discActionOf,
-  hasUnanchoredRecomputeChoice
+  hasUnanchoredRecomputeChoice,
+  isShortfall
 } from "../utils/discAction";
 
 /** 域 B 持仓快照差异表（#980 拆分自 index.vue；2026-10-28 补客户端分页）。
@@ -275,5 +283,10 @@ watch(
 .disc-muted {
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
+}
+
+.disc-shortfall-hint {
+  font-size: var(--text-label);
+  color: var(--color-warning-ink);
 }
 </style>
