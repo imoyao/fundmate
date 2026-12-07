@@ -20,6 +20,7 @@ import {
   CLEARED_BADGE_TITLE,
   displayTypeOf,
   isConversionRow,
+  isSellRow,
   parseMigrationNote,
   positionStateOf,
   statusTone,
@@ -32,9 +33,16 @@ import { txnStatusLabel } from "@/utils/transactionStatus";
 import { signedAmount, timelineDotClass } from "./transactionListModel";
 import type { TransactionRecord } from "@/api/transactions";
 
-const props = defineProps<{ txn: TransactionRecord }>();
+const props = defineProps<{
+  txn: TransactionRecord;
+  /** 正在定位轮次的行 id：只有这一行转 loading */
+  resolvingId?: number | null;
+}>();
 
-const emit = defineEmits<{ edit: [row: TransactionRecord] }>();
+const emit = defineEmits<{
+  edit: [row: TransactionRecord];
+  cycle: [row: TransactionRecord];
+}>();
 
 /** 账户 / 状态单元格共用 `TransactionRow` 口径（与表格视图完全同一份实现） */
 const row = computed<TransactionRow>(() => ({
@@ -43,6 +51,9 @@ const row = computed<TransactionRow>(() => ({
 }));
 
 const cleared = computed(() => positionStateOf(row.value) === "cleared");
+
+/** 卖出行才给「所属轮次」入口（判据与表格视图同一份：`model.isSellRow`） */
+const showCycleEntry = computed(() => isSellRow(row.value));
 
 /**
  * 转换的转出 / 转入是**内部划转**，不是现金进出：显示金额但不能带 ±
@@ -103,8 +114,18 @@ const dayText = computed(() => {
     <span class="txn-status" :class="`txn-status--${statusTone(txn.status)}`">{{
       txnStatusLabel(txn.status)
     }}</span>
-    <!-- 行内编辑：hover 淡入，键盘 focus 与触屏常驻兜底（与表格同一规范） -->
-    <span class="txn-row__edit">
+    <!-- 行内操作：hover 淡入，键盘 focus 与触屏常驻兜底（与表格同一规范）。
+         「轮次」只出现在卖出行——点开这一轮怎么赚的；买入笔所属的轮次要等它
+         卖出后才存在，做成入口只会换来一句「未归入任何轮次」。 -->
+    <span class="txn-row__actions">
+      <el-button
+        v-if="showCycleEntry"
+        text
+        size="small"
+        :loading="resolvingId === txn.id"
+        @click="emit('cycle', txn)"
+        >轮次</el-button
+      >
       <el-button text size="small" @click="emit('edit', txn)">编辑</el-button>
     </span>
   </li>
@@ -282,12 +303,15 @@ const dayText = computed(() => {
   color: var(--color-info);
 }
 
-/* 行内编辑 hover 淡入（与表格同一规范）：鼠标设备默认隐藏，
+/* 行内操作组（轮次 / 编辑）hover 淡入（与表格同一规范）：鼠标设备默认隐藏，
    键盘 focus 与触屏常驻兜底（`guard_a11y_interaction` 规则 3）。 */
-.txn-row__edit {
+.txn-row__actions {
   position: absolute;
   top: 50%;
   right: var(--space-compact);
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
   padding-left: 8px;
   background: linear-gradient(to right, transparent, var(--bg-soft) 20%);
   opacity: 0;
@@ -295,16 +319,16 @@ const dayText = computed(() => {
   transition: opacity 200ms ease-out;
 }
 
-.txn-row:hover .txn-row__edit {
+.txn-row:hover .txn-row__actions {
   opacity: 1;
 }
 
-.txn-row__edit:focus-within {
+.txn-row__actions:focus-within {
   opacity: 1;
 }
 
 @media (hover: none) {
-  .txn-row__edit {
+  .txn-row__actions {
     position: static;
     background: none;
     opacity: 1;

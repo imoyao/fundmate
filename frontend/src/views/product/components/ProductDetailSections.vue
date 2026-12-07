@@ -60,17 +60,27 @@
     :has-position="product.has_position === true"
   />
 
-  <!-- 交易记录（#2104）：与「我的持仓」同条件——仅当前持有时渲染。
-       流水是用户自己的账本数据（transactions 表带账户字段），无持仓不可能
-       有流水；原来只按「品类可交易」渲染，未持有用户点进详情页会白得一张
-       「暂无交易记录」空卡 + 一次无用请求，导航胶囊还多一项死重量。
-       清仓用户回看完整流水（含搜索/编辑/手续费）去账本详情页，那是管理语境；
-       本页只服务当前持有人快速回看最近操作。 -->
+  <!-- 交易记录（#2104）：门控在本次改动中从 `has_position` 改为 `has_history`。
+       原来的理由是「无持仓不可能有流水」，但那句只对「从没买过」成立——**清仓后
+       持仓行被删、流水还在**，于是老清仓用户点进详情页看不到自己任何一笔交易，
+       等于把复盘入口封了。现在按「有没有过流水」判定：
+       - 没买过 → 不渲染（不白拉一次接口、不留空卡）；
+       - 持有中 / 已清仓 → 渲染，且清仓用户能一路回溯到完整的买卖记录。 -->
   <ProductTransactionSection
-    v-if="product.has_position === true"
+    v-if="product.has_history === true"
     id="nav-transactions"
     :symbol="product.symbol"
     :asset-type="product.asset_type"
+  />
+
+  <!-- 历次清仓轮次：与交易记录同门控，排在它之后——
+       先看「一笔一笔」再上升到「一轮一轮」，与复盘时的实际顺序一致。
+       单标的**不给胜率/盈亏比**：一个标的清过两三轮回，样本量撑不起比率，
+       给了只会被当成结论。 -->
+  <ProductClearedSection
+    v-if="product.has_history === true"
+    id="nav-cleared"
+    :symbol="product.symbol"
   />
 
   <!-- 基金资料（#1968）：仅基金品类渲染。首屏净值与日涨跌 + 类型/经理/规模/费率，
@@ -221,6 +231,7 @@ import ProductSimilarSection from "./ProductSimilarSection.vue";
 import ProductStockSection from "./ProductStockSection.vue";
 import ProductStyleSection from "./ProductStyleSection.vue";
 import ProductTransactionSection from "./ProductTransactionSection.vue";
+import ProductClearedSection from "./ProductClearedSection.vue";
 import ProductTrendSection from "./ProductTrendSection.vue";
 
 defineOptions({ name: "ProductDetailSections" });

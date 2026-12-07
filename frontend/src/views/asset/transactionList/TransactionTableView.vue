@@ -15,8 +15,11 @@ import type { TransactionDetail, TransactionRecord } from "@/api/transactions";
 import { getTransactionDetail } from "@/api/transactions";
 import TransactionTable from "@/components/TransactionTable/index.vue";
 import TransactionEmptyState from "./TransactionEmptyState.vue";
-import type { TransactionRow } from "@/components/TransactionTable/model";
-import type { TransactionDetailState } from "@/components/TransactionTable/model";
+import {
+  isSellRow,
+  type TransactionDetailState,
+  type TransactionRow
+} from "@/components/TransactionTable/model";
 
 const props = defineProps<{
   transactions: TransactionRecord[];
@@ -24,12 +27,16 @@ const props = defineProps<{
   total: number;
   currentPage: number;
   pageSize: number;
+  /** 正在定位轮次的行 id（父层持有）：只有那一行的入口按钮转 loading */
+  resolvingId?: number | null;
 }>();
 
 const emit = defineEmits<{
   "page-change": [page: number];
   "size-change": [size: number];
   edit: [row: TransactionRow];
+  /** 点了卖出行「所属轮次」——定位与抽屉由父层负责（要跨组件共享取数缓存） */
+  cycle: [row: TransactionRow];
 }>();
 
 /**
@@ -126,7 +133,30 @@ function onEdit(row: TransactionRow) {
       @edit="onEdit"
       @expand="onExpand"
       @retry-detail="onRetryDetail"
-    />
+    >
+      <!-- 「所属轮次」入口：只在卖出行出现（判据 `isSellRow`，口径见 model.ts）。
+           走 TransactionTable 的 #extra-columns slot 而不是加 prop——这一列只属于
+           流水页，账本 Tab / 持仓抽屉 / 产品详情页不该平白多一列看不懂的东西。
+           为什么是常驻链接而不是 hover 淡入：它是**导航**（点开看这一轮怎么赚的），
+           不是编辑 / 删除那种会改数据的行内操作；藏起来用户就永远找不到复盘入口。 -->
+      <template #extra-columns>
+        <el-table-column label="轮次" width="76" align="center">
+          <template #default="{ row }">
+            <el-button
+              v-if="isSellRow(row as TransactionRow)"
+              link
+              type="primary"
+              size="small"
+              :loading="resolvingId === (row as TransactionRow).id"
+              @click="emit('cycle', row as TransactionRow)"
+            >
+              查看
+            </el-button>
+            <span v-else class="txn-table-view__empty">—</span>
+          </template>
+        </el-table-column>
+      </template>
+    </TransactionTable>
 
     <!-- 分页 -->
     <div v-if="total > 0" class="flex justify-end mt-4">
@@ -149,5 +179,11 @@ function onEdit(row: TransactionRow) {
 <style scoped>
 .txn-table-view {
   padding: var(--space-2) var(--space-compact) var(--space-compact);
+}
+
+/* 「轮次」列在买入 / 资金流水行上是空的：给一条弱化短横，而不是留白——
+   留白会让整列看起来像「没取到数」，短横说的是「这一行没有轮次可看」。 */
+.txn-table-view__empty {
+  color: var(--text-tertiary-ink);
 }
 </style>

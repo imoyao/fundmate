@@ -120,6 +120,15 @@
                 />
               </div>
             </el-card>
+
+            <!-- 清仓轮次：页尾「结论」区，放持仓/流水之后。
+                 property 账户（实物资产）不渲染——它们不进 transactions，
+                 这块对它是结构性的空面板（与上面两个 Tab 同一判据）。
+                 逻辑全在子组件里，本文件只挂一行，避免越过 400 行门槛。 -->
+            <LedgerDetailClearedSection
+              v-if="ledgerIdNum && !isProperty"
+              :ledger-id="ledgerIdNum"
+            />
           </div>
 
           <!-- xl+ 右目录 rail：与顶部胶囊共用 items/activeId（usePageNav 下发） -->
@@ -208,6 +217,7 @@ import PnlCalendar from "@/components/PnlCalendar/index.vue";
 import PnlAttribution from "@/components/PnlAttribution/index.vue";
 import LedgerDetailHoldingsPane from "./components/LedgerDetailHoldingsPane.vue";
 import LedgerDetailTransactionsPane from "./components/LedgerDetailTransactionsPane.vue";
+import LedgerDetailClearedSection from "./components/LedgerDetailClearedSection.vue";
 import { useLedgerDetailPage } from "./composables/useLedgerDetailPage";
 import {
   isPropertyLedger,
@@ -302,7 +312,9 @@ const NAV_LABELS: Record<string, string> = {
   "nav-calendar": "收益日历",
   "nav-attribution": "收益归因",
   "nav-structure": "持仓结构",
-  "nav-penetration": "持仓穿透"
+  "nav-penetration": "持仓穿透",
+  // 清仓轮次：页尾复盘区块，标签与 SectionHeader 标题逐字一致
+  "nav-cleared": "清仓轮次"
 };
 const {
   items: navItems,
