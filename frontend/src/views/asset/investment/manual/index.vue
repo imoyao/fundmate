@@ -68,6 +68,7 @@
           :ledgers="ledgers"
           :hide-account-select="true"
           :default-ledger-id="selectedLedgerId"
+          show-venue-toggle
           :extra="fundOpType === 'drip' ? { reason: 'drip' } : undefined"
           @submit-success="onSubmitSuccess"
           @accounts-changed="loadLedgers"
@@ -104,6 +105,14 @@
           :default-ledger-id="selectedLedgerId"
           @done="onConversionDone"
           @positions-loaded="sellableLedgerIds = $event"
+        />
+        <!-- 债券兑付：到账净额口径（含利息与代扣税），与卖出的「价格 × 数量」不同 -->
+        <BondRedeemForm
+          v-else-if="isRedeemLike"
+          ref="bondRedeemFormRef"
+          :ledgers="ledgers"
+          :default-ledger-id="selectedLedgerId"
+          @submit-success="onSubmitSuccess"
         />
         <!-- 转托管：同一本账内场外 ⇄ 场内迁移份额（转托管设计 §4；自带提交按钮，
              与转换同理不走全局「确认记账」） -->
@@ -153,6 +162,7 @@ import { IconifyIconOffline } from "@/components/ReIcon";
 import BuyForm from "@/components/QuickEntry/BuyForm.vue";
 import SellForm from "@/components/QuickEntry/SellForm.vue";
 import DividendForm from "./DividendForm.vue";
+import BondRedeemForm from "./BondRedeemForm.vue";
 import ConversionForm from "./ConversionForm.vue";
 import VenueTransferForm from "./VenueTransferForm.vue";
 import TransferTodoCard from "./manualView/TransferTodoCard.vue";
@@ -167,15 +177,8 @@ import {
   useQuickEntrySubmit
 } from "@/composables/useQuickEntry";
 import { useUnsavedChangesGuard } from "@/composables/useUnsavedChangesGuard";
-import {
-  dividendModeOf,
-  getFundOpLabel,
-  isDividendLikeOf,
-  isFundLike,
-  isSellLikeOf,
-  isSplitOf,
-  submitOpTypeOf
-} from "./manualView/manualEntryModel";
+import { useManualOpDerived } from "./manualView/useManualOpDerived";
+import { getFundOpLabel, isFundLike } from "./manualView/manualEntryModel";
 
 defineOptions({ name: "ManualEntry" });
 
@@ -198,6 +201,7 @@ const currentLedgerType = computed(() => {
 const buyFormRef = ref<InstanceType<typeof BuyForm>>();
 const sellFormRef = ref<InstanceType<typeof SellForm>>();
 const dividendFormRef = ref<InstanceType<typeof DividendForm>>();
+const bondRedeemFormRef = ref<InstanceType<typeof BondRedeemForm>>();
 const conversionFormRef = ref<InstanceType<typeof ConversionForm>>();
 const transferFormRef = ref<InstanceType<typeof VenueTransferForm>>();
 
@@ -214,6 +218,7 @@ const isFormDirty = computed(
     buyFormRef.value?.isDirty === true ||
     sellFormRef.value?.isDirty === true ||
     dividendFormRef.value?.isDirty === true ||
+    bondRedeemFormRef.value?.isDirty === true ||
     conversionFormRef.value?.isDirty === true ||
     transferFormRef.value?.isDirty === true
 );
@@ -261,43 +266,24 @@ const ledgerTypes = computed(() =>
   Object.fromEntries(ledgers.value.map(l => [l.id, l.ledger_type]))
 );
 
-// ── 三个「当前是不是某类操作」的判定 ──
-// 原先模板写一遍（决定渲染哪个表单）、脚本写一遍（决定走哪条提交通道），
-// 两份口径一旦不同步，表现是「点了没反应」或「提交到错误的通道」。
-// 统一收进 manualEntryModel，这里只做参数绑定。
-const isSellLike = computed(() =>
-  isSellLikeOf(currentLedgerType.value, stockOpType.value, fundOpType.value)
-);
-
-const isDividendLike = computed(() =>
-  isDividendLikeOf(currentLedgerType.value, stockOpType.value, fundOpType.value)
-);
-
-const isSplit = computed(() =>
-  isSplitOf(currentLedgerType.value, stockOpType.value, fundOpType.value)
-);
-
-/** DividendForm 的子模式：split 优先，其次按证券/基金分流 */
-const dividendMode = computed(() =>
-  dividendModeOf(isSplit.value, currentLedgerType.value, stockOpType.value)
-);
-
-const tradableLedgers = computed(() => {
-  let list = ledgers.value.filter(l => l.ledger_type !== "property");
-  if (isSellLike.value || fundOpType.value === "convert") {
-    return list.filter(l => sellableLedgerIds.value.includes(l.id));
-  }
-  return list;
+// ── 操作派生（六切面）→ useManualOpDerived ──
+// 模板用它们决定渲染哪个表单，脚本用它们决定「确认记账」走哪条通道；
+// 同一份判定两处各写一遍会漂移（表现是「点了没反应」或提交错通道），故收成一处。
+const {
+  isSellLike,
+  isRedeemLike,
+  isDividendLike,
+  isSplit,
+  dividendMode,
+  opTypeComputed,
+  tradableLedgers
+} = useManualOpDerived({
+  currentLedgerType,
+  stockOpType,
+  fundOpType,
+  ledgers,
+  sellableLedgerIds
 });
-
-const opTypeComputed = computed(() =>
-  submitOpTypeOf(
-    isDividendLike.value,
-    isSplit.value,
-    stockOpType.value,
-    fundOpType.value
-  )
-);
 
 const {
   submitting,
@@ -307,7 +293,8 @@ const {
   opTypeComputed,
   buyFormRef,
   sellFormRef,
-  dividendFormRef
+  dividendFormRef,
+  bondRedeemFormRef
 );
 
 // ── 方法 ──
@@ -338,6 +325,7 @@ function onSubmitSuccess() {
       buyFormRef.value?.resetForm();
       sellFormRef.value?.resetForm();
       dividendFormRef.value?.resetForm();
+      bondRedeemFormRef.value?.resetForm();
       conversionFormRef.value?.resetForm();
       transferFormRef.value?.resetForm();
       ElMessage.success("已重置，请继续录入");

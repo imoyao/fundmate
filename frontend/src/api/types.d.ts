@@ -193,6 +193,12 @@ export interface PositionCreate {
   confirm_date?: string;
   notes?: string;
   op_type?: string;
+  /**
+   * 关联持仓 ID（`bond_redeem` 必传）：兑付是「对某一行持仓清零」，
+   * 与买入那种「按身份键找或建」不同——不传会走 `process_orphan_bond_redeem`
+   * 的孤儿路径，找不到持仓就记不出清仓。
+   */
+  position_id?: number;
   source?: string;
   /**
    * 幂等键：手动记账时由前端按「提交意图」生成并落到 import_hash。
@@ -217,6 +223,15 @@ export interface PositionCreate {
   valuation_mode?: "nav" | "balance";
   /** 交易金额（元）：balance 模式下即本次记账的市值增量 */
   amount?: number;
+  /**
+   * 兑付到账净额（元，`op_type='bond_redeem'` 专用）：交割单的「发生金额」。
+   *
+   * 金额口径**优先于** `avg_price × quantity`——兑付行的 `price` 只是券商给的成交均价
+   * （通常等于面值 100），利息与代扣税都在净额里；用乘法记会把利息静默丢掉
+   * （`position_bond_command` 文件头「三处刻意不同」第 1 条）。
+   * 只传净额、`avg_price` 传 0 时，后端按「净额 ÷ 张数」反算流水单价。
+   */
+  net_amount?: number;
 }
 
 /** 更新持仓请求体 (PATCH，所有字段可选) */

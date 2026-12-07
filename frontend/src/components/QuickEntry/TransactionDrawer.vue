@@ -41,10 +41,21 @@
     </template>
 
     <!-- 操作类型切换 -->
-    <el-tabs v-model="opType" class="mb-4" @tab-change="onTabChange">
+    <el-tabs v-model="opType" class="mb-2" @tab-change="onTabChange">
       <el-tab-pane label="买入" name="buy" />
       <el-tab-pane label="卖出" name="sell" />
     </el-tabs>
+
+    <!-- 复杂操作引导：分红 / 送股 / 债券兑付 / 转托管 / 转换 / 定投**都不在**记一笔。
+         它们要么金额口径特殊（兑付按到账净额、分红不产生成交价），要么是多步向导
+         （转换三步 + 回执、转托管要选两侧身份），塞进「两个字段随手记」只会录错。
+         这里给出口而不是把它们都做进抽屉——抽屉的职责是快，不是全。 -->
+    <div class="mb-4 text-xs" :style="{ color: 'var(--text-tertiary-ink)' }">
+      分红 / 送股 / 债券兑付 / 转托管 / 转换 / 定投 →
+      <el-button link size="small" @click="goToManualEntry">
+        去完整记账
+      </el-button>
+    </div>
 
     <!-- 买入表单 -->
     <BuyForm
@@ -180,6 +191,17 @@ function goToInventory() {
   // （导入持仓快照 / 导入交易流水 / 持仓明细），故关抽屉后跳过去。
   visible.value = false;
   router.push("/inventory");
+}
+
+/**
+ * 复杂操作出口：跳到「完整记账」页（`/investment/manual`）。
+ *
+ * 走 `visible.value = false` 而不是直接 router.push：抽屉的 setter 挂着未保存守卫，
+ * 填了一半的买入表单要先问一次「放弃吗」。绕过它等于把用户刚敲的数字静默丢掉。
+ */
+function goToManualEntry() {
+  visible.value = false;
+  router.push("/investment/manual");
 }
 
 // 截图导入（#934）：打开 AI 识别模态（锁定 txn_import），候选落 recon-draft 后由工作台确认入库

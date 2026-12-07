@@ -5,6 +5,7 @@ import {
   getFundOpLabel,
   isDividendLikeOf,
   isFundLike,
+  isRedeemLikeOf,
   isSellLikeOf,
   isSplitOf,
   quickAddFeeConfig,
@@ -87,6 +88,26 @@ describe("dividendModeOf：DividendForm 子模式", () => {
   });
 });
 
+describe("isRedeemLikeOf：债券兑付", () => {
+  it("证券账户选 bond_redeem 才是兑付", () => {
+    expect(isRedeemLikeOf("stock", "bond_redeem")).toBe(true);
+    expect(isRedeemLikeOf("stock", "sell")).toBe(false);
+  });
+
+  it("不串到基金组：基金账户的 redeem 是赎回，不是兑付", () => {
+    expect(isRedeemLikeOf("fund", "bond_redeem")).toBe(false);
+    expect(isRedeemLikeOf("bank", "bond_redeem")).toBe(false);
+  });
+
+  it("未选账户时为 false", () => {
+    expect(isRedeemLikeOf(null, "bond_redeem")).toBe(false);
+  });
+
+  it("兑付**不**算卖出类：它不查当日撮合区间，也不该按可卖持仓过滤账户", () => {
+    expect(isSellLikeOf("stock", "bond_redeem", NEUTRAL_FUND)).toBe(false);
+  });
+});
+
 describe("submitOpTypeOf：确认记账走哪条通道", () => {
   it("分红与拆分都归 dividend", () => {
     expect(submitOpTypeOf(true, false, "buy", "subscribe")).toBe("dividend");
@@ -96,6 +117,13 @@ describe("submitOpTypeOf：确认记账走哪条通道", () => {
   it("证券卖出、基金赎回归 sell", () => {
     expect(submitOpTypeOf(false, false, "sell", "subscribe")).toBe("sell");
     expect(submitOpTypeOf(false, false, "buy", "redeem")).toBe("sell");
+  });
+
+  it("债券兑付走独立通道，不混进 sell", () => {
+    // 混进 sell 的后果：把「到账净额」当成成交价，利息与代扣税静默丢失
+    expect(submitOpTypeOf(false, false, "bond_redeem", "subscribe")).toBe(
+      "bond_redeem"
+    );
   });
 
   it("买入 / 申购 / 定投 / 转换之外归 buy", () => {
