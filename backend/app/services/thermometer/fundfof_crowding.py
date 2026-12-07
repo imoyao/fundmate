@@ -9,8 +9,8 @@
   · 拿不到申万一级成分股（akshare 无 `sw_index_first_cons`，`sw_index_third_cons` 实测 0 行），
     故 60 日线上/新高占比无法自算；
   · 东财个股日线受限流（RemoteDisconnected）；PB 行业分位无免费源。
-而 `www.fundfof.com` 的公开接口恰好提供上述全部维度（申万代码 + 名称 + 分位），
-先接入把表补齐，等我方自有数据（付费源 / 自建成分股映射）就位后**直接切掉**。
+而 `www.fundfof.com` 的公开接口恰好提供上述全部维度（申万代码 + 名称 + 分位）——已接入把表补齐，
+但 **2026-12-07 起默认关闭**（#1502 止血，本仓 public 仓库），待自有数据就位后**彻底移除**。
 
 合规与风险（诚实交代）：
   · 该接口为其自家后端服务，**未授权**使用；对方随时可能加签名 / 限流 / 改结构 / 封 IP；
@@ -23,30 +23,6 @@
       ⚠️ 归因更正（#1566）：原注释称该路径会触发 `py_mini_racer` 内嵌 V8 的原生 FATAL 崩溃
       （引用 #1511），**不成立**——`index_hist_sw` 全程只有 `requests.get`，不碰 V8。
       真因是并发构造 `MiniRacer`（#1566），已由 `app/core/v8_guard.py` 进程级修复。
-
-**为什么默认值从「开」改成「关」（2026-12-07，#1502 止血）**：
-
-本仓是 **public 仓库**，模块 docstring 里写着 `www.fundfof.com`、接口路径、字段映射，
-连「未授权」四个字都在——**代码里能看到 = 全世界都能看到**。未授权源持续在生产
-跑默认开启的路径，与 `external-source-policy-2026-09-30.md`「对外发布前必须换成
-自有或授权源」的边界不一致。
-
-关停**不是掏空**：本仓已有三条自有/免费路径兜底（`industry_crowding.py` 优先级 1~3）——
-tushare/baostock（PB 分位）、**申万宏源官网单源**（成交额占比分位 + BIASn）、
-legulegu（8 个中证行业兜底）。关停后行为与 fundfof 接入前完全一致，不报错、不影响
-`TemperatureJob` 主链路。
-
-**代价（诚实交代）**：fundfof 独家的 60 日线上占比 / 60 日新高占比 / 融资买入占比 /
-百万大单四维归零。#1502 验收第 1 条（关停时行业维度仍出「成交额占比分位 + BIASn」
-且前端提示条显示「已降级」）由 `backend/tests/services/thermometer/` 下用例钉住。
-
-**为什么不是「直接删文件」**：#1502 验收第 3 条要求「本 issue 关闭时该文件及其引用
-一并删除」，而 TD-021（`docs/spec/tech-debt-register.toml`）的判据正是
-`fundfof_crowding.py` 不存在 ⇒ **删除即满足判据**。但删除会连带删掉
-`/api/temperature/crowding-history` 这个接口与其前端（`useSecuritySearch` 之外的
-拥挤度趋势视图），属于**产品行为变更**，需 owner 拍板，不在「止血」范围内。
-故本次只改默认值，删文件留给替换源落地时一并做。
-
 
 维度（category）：
   · `sw`    → 申万一级 31 行业，落 `source='industry_crowding'` / `item_type='industry'`
@@ -150,37 +126,25 @@ CATEGORY_SPECS: Dict[str, Dict[str, str]] = {
 
 _UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
 
+#: `_TRUTHY_OFF` = 黑名单（默认**开**的 `FUNDFOF_CROWDING_MERGE_SW_BIAS` 用）；`_TRUTHY_ON` = 白名单
+#: （`FUNDFOF_CROWDING_ENABLED` 用，#1502 止血，默认**关**）。⚠️ 后者**不能**写成「不在黑名单里就算开」：
+#: 空串 `''` 会被判成「开」——未授权源绝不能被空环境变量意外打开。
 _TRUTHY_OFF = {'0', 'false', 'no', 'off'}
-
-#: 显式开启的取值白名单（#1502 止血）。
-#:
-#: ⚠️ **不能**沿用 `_TRUTHY_OFF` 的「不在关停名单里就算开」写法：那样空串 `''`
-#: 会被判成「开」——未授权源绝不能被一个空环境变量意外打开。
-#: 故此开关是**显式白名单**：只有 `1/true/yes/on` 才开，其余（未设 / 空串 / 乱值）一律关。
 _TRUTHY_ON = {'1', 'true', 'yes', 'on'}
 
 
 def enabled() -> bool:
-    """外部源开关：**默认关闭**，仅显式置 `1/true/yes/on` 才开启（#1502 止血）。
-
-    关停时回落 `industry_crowding.py` 的三条自有/免费路径（申万宏源官网单源出
-    「成交额占比分位 + BIASn」等），行为与 fundfof 接入前完全一致，不抛异常。
-    """
+    """外部源开关：**默认关闭**，仅显式置 `1/true/yes/on` 才开启（#1502 止血）。"""
     return os.getenv('FUNDFOF_CROWDING_ENABLED', '').strip().lower() in _TRUTHY_ON
 
 
 def _merge_sw_bias_enabled() -> bool:
     """是否用申万官网源补行业 BIASn（该接口无乖离率字段）。
 
-    默认开启，显式置 `0/false/no/off` 才关停（白名单逻辑保留：空值 / 乱值不改变默认，
-    避免误设空串意外关掉补齐路径）。
-
-    ⚠️ 归因更正（#1566）：本开关原注释称「akshare 在部分 Windows 环境会触发 `py_mini_racer`
-    （内嵌 V8）的原生 FATAL 崩溃」（#1512 / commit 73d052e05 据此默认关闭），**该归因不成立**——
-    `index_hist_sw` 实现在 `akshare/index/index_research_sw.py`，全程只有 `requests.get` +
-    `r.json()`，既不 import 也不调用 `py_mini_racer`。关掉它只丢功能、对崩溃零作用
-    （这正是 9/17 照崩的原因）。真因见 #1566，已由 `app/core/v8_guard.py` 进程级修复；
-    故本开关已按 #1566 验收标准 4 恢复默认开启（申万源可用性与数据质量仍按该标准另行核验）。
+    默认开启，显式置 `0/false/no/off` 才关停（**黑名单**：空值 / 乱值不改变默认）。⚠️ 与上面的
+    `enabled()` 语义相反——那个是**白名单**默认关（#1502 止血）。
+    ⚠️ 归因更正（#1566）：曾误判本路径触发 `py_mini_racer` V8 崩溃而默认关闭，**该归因不成立**
+    （`index_hist_sw` 全程只有 `requests.get`），真因见 `app/core/v8_guard.py`；故恢复默认开启。
     """
     return os.getenv('FUNDFOF_CROWDING_MERGE_SW_BIAS', '1').strip().lower() not in _TRUTHY_OFF
 

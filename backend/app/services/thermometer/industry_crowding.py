@@ -14,9 +14,7 @@
  · **外部临时源（默认关闭，需显式开启）**：fundfof.com 公开接口，提供 31 个申万一级行业的
    综合拥挤度 / 成交额占比 / 换手率 / 60 日线上占比 / 60 日新高占比 / 融资买入占比 / 百万大单
    （均为百分位口径）。这是**过渡方案**：该接口未授权、随时可能失效，仅个人自用验证；
-   **2026-12-07 起默认关闭**（#1502 止血，本仓是 public 仓库，未授权源不该默认在生产跑），
-   需显式置 `FUNDFOF_CROWDING_ENABLED=1` 才启用，置 0/未设/空串均走以下原三路径。
-   见 `fundfof_crowding.py` 头注释。
+   **2026-12-07 起默认关闭**（#1502 止血，本仓是 public 仓库），否则走以下原三路径。
 
  · PB 维度（默认 legulegu 免费，无需 token）：覆盖部分申万行业（消费/医药/金融/信息…）。
      · 分母(全A中位PB)：优先 ak.stock_a_all_pb()（legulegu，2005+全历史，免费无 token）。
@@ -1015,15 +1013,13 @@ def fetch_industry_crowding() -> List[dict]:
     """
     给 TemperatureJob 用的行业拥挤度抓取。
 
-    路径优先级（2026-09-14 #1431；2026-12-07 #1502 止血调整第 0 层默认值）：
-      0. **fundfof 外部临时源**（**默认关闭**，需显式 `FUNDFOF_CROWDING_ENABLED=1` 才启用）：
-         31 个申万一级行业，
+    路径优先级（2026-09-14 #1431；第 0 层默认值 2026-12-07 按 #1502 改默认为关）：
+      0. **fundfof 外部临时源**（**默认关闭**，需显式 `FUNDFOF_CROWDING_ENABLED=1`）：31 个申万一级行业，
          综合拥挤度 + 成交额占比 / 换手率 / 60 日线上占比 / 60 日新高占比 / 融资买入占比 / 百万大单
          分位；BIASn 由 provider 内用申万官网源补齐（该接口无乖离率）；
       1. tushare（需 `TUSHARE_TOKEN`）/ baostock（需 `industry_map.json`）：申万一级 31 行业 + PB 分位；
       2. **申万宏源官网单源**（默认）：31 行业，出「成交额占比分位 + BIASn」，PB 分位需 PB 源故为空；
       3. legulegu：仅 8 个中证行业，降为最后兜底。
-
 
     Returns:
         List[dict] —— 扁平 multi 记录（每条一个行业；失败时为单条 stale 占位）。
@@ -1037,9 +1033,7 @@ def fetch_industry_crowding() -> List[dict]:
 
     # 0) fundfof 外部临时源（#1431；#1502 止血后默认关闭）：取到数据即优先返回 —— 它的
     #    综合拥挤度 / 成交额占比 / 换手率 / 60 日线上占比 / 60 日新高占比 / 融资买入占比 / 百万大单分位
-    #    正是免费栈缺的维度；BIASn 已在 provider 内用申万官网源补齐。
-    #    未显式开启（FUNDFOF_CROWDING_ENABLED 未设 / 置 0 / 空串）或该源不可达时，
-    #    行为与接入前完全一致（走下面第 1~3 层）。
+    #    正是免费栈缺的维度；BIASn 已由 provider 用申万官网源补齐。未显式开启或不可达时走第 1~3 层。
     fundfof_records = fetch_fundfof_crowding()
     if fundfof_records:
         return fundfof_records
