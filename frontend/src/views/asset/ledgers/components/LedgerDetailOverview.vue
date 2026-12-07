@@ -1,21 +1,23 @@
-<template>
-  <!-- 账户信息头部 -->
-  <div class="mb-6 flex items-center justify-between">
-    <div>
-      <h2 class="text-2xl font-bold" :style="{ color: 'var(--text-primary)' }">
-        {{ p.accountName }}
-      </h2>
-      <div class="flex items-center gap-2 mt-1">
-        <el-tag size="small" type="info" round>{{ p.subTitle }}</el-tag>
-        <template v-if="p.summaryData?.portfolio_name">
-          <span class="text-xs" :style="{ color: 'var(--text-tertiary-ink)' }">
-            · 组合: {{ p.summaryData.portfolio_name }}</span
-          >
-        </template>
-      </div>
-    </div>
-  </div>
+<!--
+  LedgerDetailOverview · 账户详情页的「本账户事实」区块（2026-12-07 收窄）
 
+  ## 这里原先装了什么
+
+  概览卡 + 类现金 + 实物资产明细 + 收益日历 + 收益归因 + 深度分析——**6 个区块**
+  挤在一个组件里。后果不是行数超标，而是结构错误：
+
+  - `detail.vue` 在其后挂的「数据同步」实际落在第 6 个区块之后（页内导航里
+    它排在「持仓穿透」和「资金流动」之间），与「账本概览」隔了 4~5 屏，
+    而这两个区块要回答的正是同一件事「上游说多少 / 本地算多少」；
+  - 页内导航的顺序由 DOM 决定，于是目录里「数据同步」的位置与它声明的顺序
+    （紧跟概览）互相矛盾；
+  - 标题 h2 长在本组件里 ⇒ `<xl` 档的导航胶囊排在账户名**之上**。
+
+  现在本组件只留「这本账自己有什么」：概览（含同步对照条）→ 类现金 → 实物资产明细。
+  收益日历 / 收益归因 / 持仓结构 / 持仓穿透 回到 `detail.vue` 统一编排，
+  顺序由页面决定，而不是由某个组件的内部顺序决定。
+-->
+<template>
   <!-- 温柔提醒（#1133 §4）：中性信息色、拟人化、非阻断；可选「去对账/忽略」，绝不强制。
        #2730 起壳由 SoftBanner 的 info 档承担；`role="note"` **显式传入** —— 组件默认按色族
        推导（info→status 礼貌播报 / warning·danger→alert 打断播报），而这里原文就是
@@ -170,6 +172,12 @@
         />
       </div>
     </div>
+
+    <!-- 数据同步（D140）收进本卡：它和上面「总资产」回答的是同一次对账的两侧
+         （上游说多少 / 本地算多少），拆成两个区块就等于把「对比」这唯一的目的拆掉。
+         未绑定上游账户时整条不渲染（没有 provider / 账户 id，按钮无从下手），
+         卡片因此与改动前逐像素一致。 -->
+    <LedgerSyncStrip :ledger-id="p.ledgerIdNum" />
   </CardBlock>
 
   <!-- #2155 / CNB #479：账外类现金出口。
@@ -195,33 +203,6 @@
     anchor-id="nav-asset-list"
     :ledger-id="p.ledgerIdNum"
   />
-
-  <!-- #1812：收益日历已落地（账户级，传 ledgerId 走该账户的 as-of 派生序列）。
-       与 welcome 第三排 / panorama「资产大类 ⇄ 收益日历」原地切换是**同一组件的三处容器**，
-       口径唯一；#1925 起三处都带日 / 月 / 年粒度切换。
-       #3222：净值型投资账户专属，property / bank 整块不渲染。
-       #2739：id 经 fallthrough 落在面板根（单根元素）＝ 锚点即标题行顶边。 -->
-  <div v-if="showPnlSections" class="mb-6">
-    <PnlCalendar id="nav-calendar" :ledger-id="p.ledgerIdNum" />
-  </div>
-
-  <!-- #2135：收益归因（区间逐品种 / 大类贡献）——复用 pnl 引擎唯一盈亏口径，
-       Σ品种 ≡ 同窗收益日历月合计由后端构造保证，前端只展示。
-       #3222：净值型投资账户专属。
-       #2739：PnlAttribution 是多根组件（吃不到父级 fallthrough），故由调用方
-       包一层 div 承接锚点（与组合详情页同一手法）。 -->
-  <div v-if="showPnlSections" id="nav-attribution">
-    <PnlAttribution :ledger-id="p.ledgerIdNum" />
-  </div>
-
-  <!-- #2739：账户深度分析（持仓结构 / 集中度 + 持仓穿透 / 行业分布）。
-       这两项能力早已上线（#2617 / #870 + #2595），原先此处是一块写着
-       「规划中，敬请期待」的占位卡——那是在把**已存在**的功能说成不存在。
-       组件与端点现成、口径与组合详情页 / 复盘页结构区同源，本页只补它独缺
-       的这两块，不搬复盘页其余块（详见 docs/spec/account-detail-depth-analysis.md）。
-       **必须显式传账户口径**：不传 = 全家庭档，会显示别的账户的数据；
-       未归置持仓伪账户没有数字账户 id，整块不展示（与资金流动同一处置）。 -->
-  <LedgerDepthAnalysis v-if="showDepthAnalysis" :ledger-id="p.ledgerIdNum" />
 </template>
 
 <script setup lang="ts">
@@ -231,18 +212,15 @@ import SectionHeader from "@/components/SectionHeader/index.vue";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import RiseFallText from "@/components/RiseFallText/index.vue";
-import PnlCalendar from "@/components/PnlCalendar/index.vue";
-import PnlAttribution from "@/components/PnlAttribution/index.vue";
 import AssetAllocationDonut from "@/components/Charts/AssetAllocationDonut.vue";
 import LedgerCashLikeCard from "./LedgerCashLikeCard.vue";
+import LedgerSyncStrip from "./LedgerSyncStrip.vue";
 import LedgerTodayPnlMetric from "./LedgerTodayPnlMetric.vue";
 import LedgerCumulativePnlMetric from "./LedgerCumulativePnlMetric.vue";
-import LedgerDepthAnalysis from "./LedgerDepthAnalysis.vue";
 import LedgerAssetList from "./LedgerAssetList.vue";
 import type { useLedgerDetailPage } from "../composables/useLedgerDetailPage";
 import { useLedgerSections } from "../composables/useLedgerSections";
 import { useBenchmarkExcess } from "../composables/useBenchmarkExcess";
-import { isSectionVisible } from "@/composables/ledger/ledgerDetailSections";
 import {
   buildOverviewMetrics,
   type MetricCell
@@ -250,7 +228,7 @@ import {
 
 defineOptions({ name: "LedgerDetailOverview" });
 
-// #980 P1-C 拆分自 detail.vue：账户信息头 + 温柔提醒横幅 + 账本概览区。
+// #980 P1-C 拆分自 detail.vue；2026-12-07 二次收窄：只留「本账户事实」三类区块。
 // 状态单体经 page prop 注入，p. 前缀替换与拆分前的绑定表达式一一对应。
 const props = defineProps<{ page: ReturnType<typeof useLedgerDetailPage> }>();
 const p = reactive(props.page);
@@ -258,16 +236,8 @@ const p = reactive(props.page);
 // 区块可见性（#3222）：从 ledgerDetailSections 清单派生，见 useLedgerSections。
 // `p` 是 reactive 代理，`p.summaryData` / `p.ledgerIdNum` 已被解包成值，
 // 用 toRef 取回 Ref 再传（composable 需要响应式源，不是一次性快照）。
-const { isInvestment, showAssetList, showCashLike, showPnlSections } =
-  useLedgerSections(toRef(p, "summaryData"));
-
-// 深度分析（#2739）：口径必须本账户——`ledgerIdNum` 解不出来时整块不渲染，
-// 否则面板退化成「全家庭」档却写着「账户」口径。这条前提是页面特有，故留在
-// 本组件（守卫 ledgerDepthAnalysisGuard 钉住它不许下沉/丢失）。
-const showDepthAnalysis = computed(
-  () =>
-    p.ledgerIdNum != null &&
-    isSectionVisible("depthAnalysis", p.summaryData?.ledger_type)
+const { isInvestment, showAssetList, showCashLike } = useLedgerSections(
+  toRef(p, "summaryData")
 );
 
 // ---------- 概览指标格（2026-11-15 数据驱动）----------

@@ -55,6 +55,10 @@
 
     <p v-if="loadError" class="cash-flow__error">{{ loadError }}</p>
 
+    <!-- 加载中与「真·空」必须分开呈现：这两态此前长得一模一样（四格全 — + 空画布）。 -->
+    <CashFlowPlaceholder v-else-if="loading && !data" kind="loading" />
+    <CashFlowPlaceholder v-else-if="isEmpty" kind="empty" :text="emptyText" />
+
     <template v-else>
       <div class="cash-flow__metrics">
         <div class="metric">
@@ -126,6 +130,7 @@ import VChart from "vue-echarts";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import ChartRangeTabs from "@/components/ChartRangeTabs/index.vue";
+import CashFlowPlaceholder from "./CashFlowPlaceholder.vue";
 import { getCssVar, useThemeTick } from "@/composables/echarts/theme";
 import { formatAmount } from "@/utils/currency";
 import { useCashFlow } from "./useCashFlow";
@@ -150,10 +155,13 @@ const scopeWord = computed(() => {
 const {
   range,
   data,
+  loading,
   loadError,
   totals,
   missingDays,
   inceptionLabel,
+  isEmpty,
+  emptyText,
   money,
   refresh
 } = useCashFlow(props);
