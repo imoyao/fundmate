@@ -195,8 +195,8 @@ const sectionInfo = computed(() => {
 }
 
 .cleared-ledger__empty {
-  margin: 0;
   padding: var(--space-4, 16px) 0;
+  margin: 0;
   font-size: var(--el-font-size-small, 13px);
   color: var(--text-tertiary-ink);
 }

@@ -29,15 +29,20 @@ import { useTxnCycle } from "../useTxnCycle";
 
 const mockedGet = vi.mocked(getClearedCycles);
 
-/** 一轮带逐笔的已关闭周期（字段按 `ClearedCycle` 最小可用集） */
-const cycle = (number: number, txnIds: number[]) =>
-  ({
-    symbol: "600519",
-    identity: "SH600519",
-    name: "贵州茅台",
-    cycle_number: number,
-    legs: txnIds.map(id => ({ txn_id: id, txn_type: "sell" }))
-  }) as never;
+/**
+ * 一轮带逐笔的周期（字段按 `ClearedCycle` 最小可用集）。
+ *
+ * 这里**不能**写成 `as never`：`never` 上不能做对象展开（`{ ...cycle(3), is_open: true }`
+ * 会被 tsc 判 TS2698），而「进行中轮次」那条用例正好要展开。类型宽松交给
+ * `mockResolvedValue(... as never)` 那一层。
+ */
+const cycle = (number: number, txnIds: number[]) => ({
+  symbol: "600519",
+  identity: "SH600519",
+  name: "贵州茅台",
+  cycle_number: number,
+  legs: txnIds.map(id => ({ txn_id: id, txn_type: "sell" }))
+});
 
 const payload = (cycles: unknown[], open: unknown[] = []) => ({
   data: { cycles, open_cycles: open, summary: {} }

@@ -185,7 +185,12 @@ const postClearTitle = (cycle: ClearedCycle): string => {
 };
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@use "@/style/breakpoints" as bp;
+
+/* 断点走单一来源（#1571）：业务文件里不许写裸 `@media (width <= Npx)`，
+   `scripts/guard_breakpoints.py` 会拦。见文件末尾「窄屏」那处。 */
+
 .cc-cards {
   display: flex;
   flex-direction: column;
@@ -194,8 +199,8 @@ const postClearTitle = (cycle: ClearedCycle): string => {
 
 /* 进行中：与月度分组视觉上分开（左侧色条 + 浅底），避免被读成「某个月的数据」 */
 .cc-cards__open {
-  border-left: 2px solid var(--brand-ink);
   background: var(--brand-100, #fff5f3);
+  border-left: 2px solid var(--brand-ink);
   border-radius: var(--radius-sm);
 }
 
@@ -248,8 +253,8 @@ const postClearTitle = (cycle: ClearedCycle): string => {
 }
 
 .cc-cards__list {
-  margin: 0;
   padding: 0;
+  margin: 0;
   list-style: none;
 }
 
@@ -283,8 +288,8 @@ const postClearTitle = (cycle: ClearedCycle): string => {
 
 .cc-row__meta {
   font-size: var(--el-font-size-small, 13px);
-  color: var(--text-tertiary-ink);
   font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary-ink);
 }
 
 .cc-row__nums {
@@ -320,8 +325,11 @@ const postClearTitle = (cycle: ClearedCycle): string => {
 }
 
 /* 窄屏：金额列折到第二行，名称与日期占满整行（1280 页面内嵌卡片也有 ~1100px 可用，
-   真正会触发的是侧栏展开 / 分屏，故只在 <900px 收） */
-@media (width <= 900px) {
+   真正会触发的是侧栏展开 / 分屏）。
+   阈值取受管断点 `lg`（<1024px）而不是手写 900px：断点表只有 sm/md/lg/xl/2xl 五档，
+   手写值会被 `guard_breakpoints.py` 拦，而 1024 这一档正是「侧栏展开后内容区开始挤」
+   的位置——比 900 早收一点，观感是更宽松而不是更挤。 */
+@include bp.below("lg") {
   .cc-row {
     grid-template-columns: minmax(0, 1fr);
   }

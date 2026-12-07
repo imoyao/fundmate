@@ -319,8 +319,8 @@ const goDetail = async () => {
 .ccd-grid dd {
   margin: 0;
   font-size: var(--el-font-size-base, 14px);
-  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
   overflow-wrap: anywhere;
 }
 

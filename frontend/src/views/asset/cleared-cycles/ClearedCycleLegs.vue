@@ -101,8 +101,8 @@ const toneOf = (leg: ClearedCycleLeg): "buy" | "sell" =>
 
 <style scoped>
 .cc-legs {
-  margin: 0;
   padding: 0;
+  margin: 0;
   list-style: none;
 }
 
@@ -135,9 +135,9 @@ const toneOf = (leg: ClearedCycleLeg): "buy" | "sell" =>
   left: 0;
   width: 9px;
   height: 9px;
+  background: var(--el-bg-color, #fff);
   border: 2px solid var(--text-tertiary);
   border-radius: 50%;
-  background: var(--el-bg-color, #fff);
 }
 
 .cc-legs__dot.is-sell {
@@ -172,16 +172,16 @@ const toneOf = (leg: ClearedCycleLeg): "buy" | "sell" =>
 .cc-legs__date {
   flex: none;
   font-size: var(--el-font-size-small, 13px);
-  color: var(--text-tertiary-ink);
   font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary-ink);
 }
 
 .cc-legs__amount {
   margin-left: auto;
   font-size: var(--el-font-size-base, 14px);
   font-weight: 500;
-  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
 }
 
 .cc-legs__calc {
@@ -189,8 +189,8 @@ const toneOf = (leg: ClearedCycleLeg): "buy" | "sell" =>
   gap: var(--space-2, 8px);
   margin-top: 2px;
   font-size: var(--el-font-size-small, 13px);
-  color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
 }
 
 .cc-legs__fee {
