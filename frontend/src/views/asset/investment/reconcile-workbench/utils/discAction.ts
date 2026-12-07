@@ -50,11 +50,21 @@ type DiscActionRow = Pick<DiscrepancyItem, "discrepancy_type"> & {
 export function discActionOf(row: DiscActionRow): DiscAction {
   if (row.discrepancy_type === "no_anchor") return "anchor";
   if (row.discrepancy_type === "quantity") {
-    return typeof row.expected_value === "number" && row.expected_value > 0
-      ? "recompute"
-      : "set";
+    return isShortfall(row) ? "set" : "recompute";
   }
   return "supplement";
+}
+
+/**
+ * 理论份额 ≤ 0 的「卖出多于买入」形态（与 `discActionOf` 的 set 分支同源）。
+ *
+ * 真库 162411：一笔场外买入 132、两笔场内卖出 132 + 257 都是孤儿 ⇒ 理论 −257。
+ * 对账算得没错，错在只给「改成账单份额」而不说真因——用户被引导去重记一笔卖出。
+ * 这条判据让列表和抽屉都能点明「先查未挂接流水 / 缺买入腿」，不再误导。
+ */
+export function isShortfall(row: DiscActionRow): boolean {
+  if (row.discrepancy_type !== "quantity") return false;
+  return !(typeof row.expected_value === "number" && row.expected_value > 0);
 }
 
 /**
@@ -125,5 +135,5 @@ export const DISC_ACTION_HINTS: Record<DiscAction, string> = {
   supplement: "补一笔漏记的买卖，会同时记流水并重算持仓",
   anchor: "把当前份额固定为基准，之后只核对新流水",
   recompute: "只改持仓、不动流水；确认这只的流水确实记得全再点",
-  set: "按券商账单上的份额改持仓，不走流水；账单上没有这只了就填 0"
+  set: "按券商账单份额改持仓（不走流水）。若理论份额≤0，说明卖出多于买入：先到「修正数据·悬空流水」挂接已在库的卖出，或补上缺失的买入腿，别再记一笔卖出"
 };

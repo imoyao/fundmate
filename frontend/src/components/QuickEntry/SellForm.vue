@@ -62,12 +62,8 @@
         @touched="qtyTouched = true"
       />
 
-      <!-- 3. 卖出价格（仅股票显示） -->
-      <el-form-item
-        v-if="form.type !== 'fund'"
-        :label="TRADE_FIELD_LABELS.price"
-        prop="price"
-      >
+      <!-- 3. 卖出价格：基金也显示——LOF 场内成交价常与净值不同，须按交割单手填 -->
+      <el-form-item :label="priceMeta.label" prop="price">
         <el-input-number
           v-model="form.price"
           style="width: 100%"
@@ -76,9 +72,7 @@
           :precision="priceInput.precision"
           :step="priceInput.step"
         />
-        <span class="text-xs text-gray-500 mt-1"
-          >默认为成本价，可按实际成交价修改</span
-        >
+        <span class="text-xs text-gray-500 mt-1">{{ priceMeta.hint }}</span>
       </el-form-item>
 
       <!-- 4. 卖出费用（全品种；基金可查费率，股票/ETF 按券商实收填） -->
@@ -92,7 +86,7 @@
       <!-- 5. 对应净值（提升视觉层级：净值是基金买入/赎回到账的核心依据，信息层级应与重要性匹配） -->
       <TradeNavPriceRow
         v-if="form.type === 'fund'"
-        :price="form.price"
+        :price="fetchedNav"
         :nav-date="actualNavDate"
         :fallback-date="form.trade_date"
       />
@@ -162,6 +156,7 @@ import TradeNavPriceRow from "./components/TradeNavPriceRow.vue";
 import { defaultSellForm } from "./sellFormModel";
 import { buildSellPayload } from "./sellFormPayload";
 import { createSellRules } from "./sellFormRules";
+import { sellPriceMeta } from "./sellPriceMeta";
 import type { LedgerItem } from "@/api/ledger";
 import type { Position } from "@/api/types";
 import { useSellPositions } from "./composables/useSellPositions";
@@ -196,6 +191,8 @@ const disabledDate = disabledTradeDate;
 // 卖出价位数 / 步进按品种最小报价单位（股票 2 位、可转债·ETF 3 位）。写死 2 位时
 // el-input-number 边输边四舍五入，可转债成交价 116.036 会被改成 116.04（#3120）。
 const priceInput = computed(() => priceInputMeta(form.type));
+// 价格框文案按品类分档（基金是成交价/净值双语义，见 sellPriceMeta）
+const priceMeta = computed(() => sellPriceMeta(form.type));
 
 // 账户 → 持仓 → 可卖量 / 步长 / 快捷档位
 const {
@@ -227,10 +224,8 @@ const { priceRange: stockPriceRange } = useSecurityPriceRange(
   computed(() => form.type === "stock")
 );
 
-const { confirmDate, actualNavDate, resetTradeDate } = useSellNavSync({
-  form,
-  selectedPosition
-});
+const { confirmDate, actualNavDate, fetchedNav, resetTradeDate } =
+  useSellNavSync({ form, selectedPosition });
 
 // 赎回费用与费率分布
 const {
