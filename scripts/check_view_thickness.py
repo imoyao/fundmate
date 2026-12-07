@@ -392,11 +392,20 @@ BASELINE: dict[str, dict[str, int]] = {
     # 三期 D（给既有端点补作用域，非放宽）：298 → 303。列表端点多传一个 `q.portfolio_id`
     # 实参（+1），并把 `ValueError`（组合不存在 / 与 ledger_id 互斥）映射成 400（+4）——
     # 归属解析在 portfolio_service / position_display，视图仍零业务规则。
+    # 2026-12-07 重取（记账页「本次变更」，**新增端点，非放宽**）：新增
+    # `POST /api/positions/preview/`（持仓变更预演，只读）。端点体只做「解析 + op_type
+    # 白名单 + 调 `services/position_preview` + 信封」，预演本身是「真跑一遍写路径再整体
+    # 回滚」——服务层实现，视图无算法。同 PR 把这段前端提的两个前置（`op_type` 白名单、
+    # 货基 type 归一）从视图下沉到新模块 `services/position_entry_normalize.py`
+    # （预览与提交必须同口径，留在视图则要复制一份），视图因此 −25 行；净 lines 303 → 311
+    # （**+8 = 端点编排 +18 − 下沉 −25 + 净空行**），orm_queries 1 / commits 0 不动，
+    # max_func 57 → 47（**收紧**：`create_position` 里那 12 行内联归一搬走了）。
+    # 不把无关端点也拆掉凑净零：同类改动属另一件事（同 2026-10-29 判例）。
     "backend/app/domains/positions/views.py": {
-        "lines": 303,
+        "lines": 311,
         "orm_queries": 1,
         "commits": 0,
-        "max_func": 57,
+        "max_func": 47,
     },
     # 2026-10-16 升入存量冻结（#2255 收敛合并，**非放宽**）：CNB 侧 fund-risk 两端点
     # （fund-risk-ranking / fund-risk-types）随收敛移植进本文件（+43 行——两段视图全是

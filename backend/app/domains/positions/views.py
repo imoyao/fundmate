@@ -26,7 +26,9 @@ from app.domains.positions.schemas import (
 from app.domains.transactions.models import Transaction
 from app.services.advisor_position import build_advisor_context, parse_adjust_limit
 from app.services.conversion_service import ConversionService
+from app.services.position_entry_normalize import KNOWN_OP_TYPES, normalize_money_fund_type
 from app.services.position_presenter import enrich_position_dict
+from app.services.position_preview import build_preview
 from app.services.position_service import (
     PositionService,
     list_position_transactions,
@@ -115,8 +117,24 @@ def get_position_advisor_context(id: int):
         return jsonify({'data': data, 'message': 'ok'})
 
 
-# create_position 支持的操作类型（据此 abort，避免被 except Exception 兜底成 500）；bond_redeem（#2832）＝债券到期兑付/强赎，扣份额但金额口径是「到账净额」
-_KNOWN_OP_TYPES = {'buy', 'deposit', 'sell', 'withdraw', 'dividend', 'dividend_reinvest', 'split', 'bond_redeem'}
+@bp.post('/preview/')
+def preview_position():
+    """持仓变更**预演**（只读，不落库）：记账页「本次变更」条的取数口。
+
+    入参与 `POST /api/positions/` 同构（同一个 `PositionCreate`、同一份前置归一）。
+    实现在 `services/position_preview`——不另算一套，而是真跑一遍写路径再整体回滚，
+    故口径与提交逐字一致；业务校验失败一律 200 + `valid:false` + `error`。
+    """
+    payload = parse_body(PositionCreate)
+    data = payload.model_dump()
+    data['family_id'] = get_family_id()
+    op_type = data.get('op_type', 'buy')
+    if op_type not in KNOWN_OP_TYPES:
+        abort(400, description=f'不支持的操作类型: {op_type}')
+    normalize_money_fund_type(data, op_type)
+    with get_db() as db:
+        result = build_preview(db, data, op_type)
+    return jsonify({'data': result, 'message': 'ok'})
 
 
 @bp.post('/')
@@ -136,18 +154,8 @@ def create_position():
     validate_trade_price_within_range(data)
     data['family_id'] = get_family_id()
     op_type = data.get('op_type', 'buy')
-    # #863 P0-3：手动记账 type 归一——货基代码被误标普通 fund 时自动修正为 money_fund
-    # （前端 resolveFundAssetType 已兜底；后端归一防绕过前端直接调 API 的脏数据）
-    if op_type in ('buy', 'deposit') and data.get('asset_type') == 'fund' and data.get('symbol'):
-        try:
-            from app.services.fund_utils import is_money_fund_symbol
-
-            if is_money_fund_symbol(str(data['symbol'])):
-                logger.info('货基 type 归一：symbol=%s asset_type fund -> money_fund', data['symbol'])
-                data['asset_type'] = 'money_fund'
-        except Exception:
-            logger.warning('货基 type 归一查询失败（market 名录不可达），保留原类型', exc_info=True)
-    if op_type not in _KNOWN_OP_TYPES:
+    normalize_money_fund_type(data, op_type)
+    if op_type not in KNOWN_OP_TYPES:
         abort(400, description=f'不支持的操作类型: {op_type}')
     with get_db() as db:
         try:
