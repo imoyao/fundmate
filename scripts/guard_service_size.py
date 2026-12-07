@@ -539,14 +539,17 @@ BASELINE: dict[str, dict[str, int]] = {
     #      max_func 153 → 155、max_cc 47 → 49——分支多了一条「卖出但队列未空」）；
     #   ③ 模块 docstring 补「两级模型 / 进行中轮次」两段（~40 行）。
     # 953 曾越过 `NEW_FILE_LIMITS` 的 800 行上限（上帝模块风险），已立 #3488。
-    # 2026-12-07 同日收紧（#3488 第一步）：953 → 764。把「清仓后涨跌幅」整块
-    # （`_aligned_pair` / `_exchange_pair` / `attach_post_clear_performance` /
-    # `_attach_post_clear`，含取数与口径注释 194 行）拆到
-    # `analytics/post_clear.py`（新文件，211 行，走 NEW_FILE_LIMITS）——
-    # 那一段要查 `daily_worth` / `price_history`，与「从流水 FIFO 聚合」不同源，
-    # 是**边界清晰**的切法；FIFO 主体一行没动，故 max_func / max_cc 仍是 155 / 49。
-    # 第二步（轮内逐笔 legs、浮亏计数）继续留在 #3488。
-    "backend/app/services/analytics/cleared_cycles.py": {'lines': 764, 'max_func': 155, 'max_cc': 49},
+    # 2026-12-07 同日收紧（#3488 两步）：953 → 764 → 679。
+    #   第一步 764：把「清仓后涨跌幅」整块（`_aligned_pair` / `_exchange_pair` /
+    #   `attach_post_clear_performance` / `_attach_post_clear`，含取数与口径注释
+    #   194 行）拆到 `analytics/post_clear.py`（新文件，走 NEW_FILE_LIMITS）——
+    #   那段要查 `daily_worth` / `price_history`，与「从流水 FIFO 聚合」不同源。
+    #   第二步 679：把浮亏计数（`_position_identity` / `count_unrealized_losses`，
+    #   87 行）拆到 `analytics/unrealized_losses.py`——它读 `positions` 与净值，
+    #   只因「胜率要跟它并列读」才寄居在此。
+    # 两次都只搬「不同表 / 不同源」的职责，FIFO 聚合主体一行没动，
+    # 故 max_func / max_cc 仍是 155 / 49（逐笔助手与 `_aggregate` 同一条队列，不拆）。
+    "backend/app/services/analytics/cleared_cycles.py": {'lines': 679, 'max_func': 155, 'max_cc': 49},
     "backend/app/services/analytics/correlation.py": {'lines': 119, 'max_func': 44, 'max_cc': 9},
     "backend/app/services/analytics/trading_behavior.py": {'lines': 263, 'max_func': 99, 'max_cc': 21},
     "backend/app/services/analytics/var.py": {'lines': 138, 'max_func': 35, 'max_cc': 9},
