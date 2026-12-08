@@ -256,6 +256,67 @@ class TestEnrichItems:
         assert items[0]['name'] == '某基金'
 
 
+class TestTxnImportNavFill:
+    """交易场景：识别完必须把净值/份额补齐（2026-12-08 反馈：识别对了却整表手填）。
+
+    截图（国泰「交易明细」）只给金额或份额，净值一律不给；补不上的根因是候选行 symbol
+    被 catalog 归一成 `SZ160222`，而 `daily_worth.fund_code` 存裸码 ⇒ 查询零命中且不报错。
+    """
+
+    def _seed_fund(self, db):
+        from decimal import Decimal
+
+        from app.domains.funds.models import DailyWorth, Fund
+
+        db.add(Fund(fund_code='160222', name='国泰国证食品饮料行业(LOF)A', full_name='国泰国证食品饮料行业指数A'))
+        db.add(
+            DailyWorth(
+                fund_code='160222', date=date(2026, 6, 10), unit_nav=Decimal('0.6588'), acc_nav=Decimal('0.6588')
+            )
+        )
+        db.commit()
+
+    def test_buy_fills_nav_and_shares(self, client, db, monkeypatch):
+        """买入只给金额 3000 → 净值 0.6588（T 日）、份额 4553.7341。"""
+        self._seed_fund(db)
+        monkeypatch.setattr(
+            llm_module,
+            'call_llm',
+            _fake_llm_json(
+                '[{"code":"","name":"国泰国证食品饮料行业指数A","business_type":"买入",'
+                '"trade_date":"2026-06-10","amount":3000}]'
+            ),
+        )
+        resp = _post(
+            client, '/api/ocr/parse', {'text': '国泰国证食品饮料行业指数A 买入 3000', 'scenario': 'txn_import'}
+        )
+        assert resp.status_code == 200
+        row = resp.get_json()['data']['rows'][0]
+        assert row['price'] == 0.6588
+        assert row['quantity'] == 4553.7341
+        assert row['amount'] == 3000.0
+        assert row['is_calculated'] is True
+
+    def test_sell_fills_amount_from_shares(self, client, db, monkeypatch):
+        """取出只给份额（「金额待确认」）→ 金额按份额 × 成交净值补，不再留 0。"""
+        self._seed_fund(db)
+        monkeypatch.setattr(
+            llm_module,
+            'call_llm',
+            _fake_llm_json(
+                '[{"code":"","name":"国泰国证食品饮料行业指数A","business_type":"赎回",'
+                '"trade_date":"2026-06-10","shares":1000}]'
+            ),
+        )
+        resp = _post(
+            client, '/api/ocr/parse', {'text': '国泰国证食品饮料行业指数A 赎回 1000份', 'scenario': 'txn_import'}
+        )
+        row = resp.get_json()['data']['rows'][0]
+        assert row['price'] == 0.6588
+        assert row['quantity'] == 1000.0
+        assert row['amount'] == 658.8
+
+
 class TestRateLimit:
     """接口限流：防前台刷接口产生 token/服务器开销（防护在真实调用前）。"""
 

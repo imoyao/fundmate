@@ -17,7 +17,7 @@ from loguru import logger
 
 from app.core.constants import PositionSource
 from app.core.exceptions import ErrorCode, SBException
-from app.core.symbol_utils import normalize_by_venue
+from app.core.symbol_utils import normalize_by_venue, strip_exchange_prefix
 from app.core.time_utils import today_shanghai
 from app.core.utils import iso_date_only, show_time
 from app.core.venues import venue_of_asset_type
@@ -33,7 +33,7 @@ from app.services.import_records import (
 from app.services.importer.batch_duplicate import mark_batch_duplicates
 from app.services.importer.linking import apply_linking_rules
 from app.services.importer.mappings import OP_TYPE_LABEL
-from app.services.importer.nav_fill import navs_on_or_before
+from app.services.importer.nav_fill import fill_missing_nav_and_shares
 from app.services.importer.near_duplicate import mark_duplicates
 from app.services.importer.registry import get_parser
 from app.services.importer.value_consistency import reconcile_amount_share_nav
@@ -330,7 +330,8 @@ class ParsingMixin:
 
     def _batch_query_asset_info(self, records):
         """批量查询基金和股票的名称、类型"""
-        fund_codes = {r.symbol for r in records if r.asset_type == 'fund' and r.symbol}
+        # 基金查表键一律剥前缀：funds.fund_code 恒为裸码，symbol 可能是场内形态（如 SZ161725）。
+        fund_codes = {strip_exchange_prefix(r.symbol) for r in records if r.asset_type == 'fund' and r.symbol}
         stock_codes = {r.symbol for r in records if r.asset_type in ('stock', 'etf', 'bond') and r.symbol}
 
         fund_name_map = {}
@@ -358,14 +359,16 @@ class ParsingMixin:
         """填充名称和显示类型，识别货币基金"""
         fund_name_map, fund_type_map = fund_map
         for r in records:
+            # 与 _batch_query_asset_info 同一把查表键（裸码），否则 map 键对不上、名称/类型留空
+            fund_code = strip_exchange_prefix(r.symbol or '')
             if not r.name:
                 if r.asset_type == 'fund':
-                    r.name = fund_name_map.get(r.symbol, r.symbol)
+                    r.name = fund_name_map.get(fund_code, r.symbol)
                 elif r.asset_type in ('stock', 'etf', 'bond'):
                     r.name = stock_map.get(r.symbol, r.symbol)
 
             if r.asset_type == 'fund' and not r.display_type:
-                r.display_type = fund_type_map.get(r.symbol, '')
+                r.display_type = fund_type_map.get(fund_code, '')
                 if '货币' in r.display_type:
                     r.asset_type = 'money_fund'
 
@@ -377,29 +380,8 @@ class ParsingMixin:
                     r.display_type = '货币型'
 
     def _fill_missing_nav_and_shares(self, records):
-        needed = [
-            r for r in records if r.asset_type == 'fund' and r.symbol and r.confirm_date and (not r.nav or not r.shares)
-        ]
-        if not needed:
-            return
-
-        # 成交净值落在**确认日或之前**（场外 T+1 确认，实证见 importer/nav_fill）。
-        # 不能按 confirm_date 精确查：确认日当天的净值是 T+1 的，份额会跟着算错。
-        date_groups = {}
-        for r in needed:
-            date_groups.setdefault(r.confirm_date, set()).add(r.symbol)
-
-        for dt, symbols in date_groups.items():
-            nav_map = navs_on_or_before(self.db, list(symbols), dt)
-            for r in needed:
-                hit = nav_map.get(r.symbol) if r.confirm_date == dt else None
-                if not hit:
-                    continue
-                r.nav = hit[0].quantize(Decimal('0.0001'))
-                if r.amount and r.amount > 0:
-                    # 份额精度与项目最小单位（份×10000）对齐；预估份额低风险
-                    r.shares = (r.amount / r.nav).quantize(Decimal('0.0000'))
-                r.is_calculated = True
+        """三件套补齐（金额 / 份额 / 净值，缺哪个补哪个）——口径与边界见 importer/nav_fill。"""
+        fill_missing_nav_and_shares(self.db, records)
 
     @show_time
     def _match_fund_by_name(self, fund_name: str) -> Optional[str]:

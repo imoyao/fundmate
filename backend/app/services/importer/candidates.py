@@ -107,10 +107,10 @@ def txn_candidates_to_records(items: list) -> list:
 def apply_row_display_fields(rows: list, items: list) -> list:
     """在预览行上回填前端表格所需展示字段（与 ``parse_and_preview`` 行结构一致）。
 
-    ``warnings`` 按候选行的 code / name 反查（AI 侧给的识别告警），``op_type_label`` 走
-    importer 自己的 ``OP_TYPE_LABEL`` 映射，``trade_date`` 缺失补空串（前端表格列要求）。
+    ``warnings`` 按候选行的 code / symbol / name 反查（候选 code 是裸码，预览行 symbol 可能被
+    catalog 归一成场内形态 ``SZ161725``）；``op_type_label`` 走 ``OP_TYPE_LABEL``，``trade_date`` 缺失补空串。
     """
-    warnings_by_code = {it['code']: it.get('warnings') or [] for it in items}
+    warnings_by_code = {k: it.get('warnings') or [] for it in items for k in (it['code'], it.get('symbol'))}
     out = []
     for row in rows:
         row['op_type_label'] = OP_TYPE_LABEL.get(row.get('op_type', ''), '')

@@ -672,7 +672,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 确认日或之前），原按 confirm_date 精确查净值的分支删除，行数净减。
     # 同日 547→557 / 89→98：接上三值自洽校验（见 import_records 上方注释）。增量是
     # 「一行调用 + 两行字段下发」与解释顺序不可调的注释，max_cc 未动。
-    "backend/app/services/importer/orchestrator_parse.py": {'lines': 560, 'max_func': 98, 'max_cc': 27},
+    # 2026-12-08 560→542（收紧，非放宽）：净值三件套补齐整段下沉 importer/nav_fill
+    # （`fill_missing_nav_and_shares`），本文件只留一行委托。起因是 AI 截图导入补不上
+    # 净值：`daily_worth.fund_code` 存裸码，而候选行 symbol 可能是场内形态（SZ161725），
+    # 净值/基金表查询双双零命中且不抛异常——口径与剥前缀一并收到 nav_fill。
+    "backend/app/services/importer/orchestrator_parse.py": {'lines': 542, 'max_func': 98, 'max_cc': 27},
     "backend/app/services/importer/parsers/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     # 2026-12-06 224→234（真实语义修复，非放宽阈值）：支付宝钱包账单只给「交易创建时间」，
     # 原实现把它塞进 confirm_date（把 T 日当确认日用）。改为 trade_date=创建时间、

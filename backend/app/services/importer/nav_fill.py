@@ -30,6 +30,14 @@ T+1 的净值，份额随之算错（上例 43.88 会被算成 43.74），且这
 3. **只读本地库，不联网**。导入走的是请求级事务，外部调用会把写锁占到大半分钟
    （见 ``docs/spec`` 里请求级事务的教训）；而且「库里没净值」本身是数据质量
    问题，不该在导入时用另一次网络请求掩盖。
+
+## 三件套补齐（``fill_missing_nav_and_shares``）
+
+券商截图普遍只给「金额 / 份额」里的**一个**，净值一律不给（国泰「交易明细」：
+买入给金额、取出给份额且标「金额待确认」）。三者互为 ``金额 = 份额 × 净值``，
+故拿到成交净值后缺哪个补哪个：缺份额按 ``金额 ÷ 净值``、缺金额按 ``份额 × 净值``。
+不补的后果不是「少一列」，而是整行不可用 —— 用户得对着截图逐个手填，
+截图导入也就失去意义（2026-12-08 反馈的正是这个现象）。
 """
 
 from datetime import date, timedelta
@@ -39,11 +47,15 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
+from app.core.symbol_utils import strip_exchange_prefix
 from app.domains.funds.models import DailyWorth
 
 # 回看窗口（自然日）：覆盖春节/国庆长假 + 几个周末仍有余量。
 # 超过这个跨度还找不到净值，说明该基金这段区间没有净值数据，属于缺口而非滞后。
 DEFAULT_MAX_LAG_DAYS = 10
+# 份额精度：与项目最小单位（份 × 10000）对齐；金额精度：分
+SHARE_QUANT = Decimal('0.0000')
+AMOUNT_QUANT = Decimal('0.01')
 
 
 def navs_on_or_before(
@@ -59,12 +71,22 @@ def navs_on_or_before(
     返回 ``{fund_code: (unit_nav, nav_date)}``；窗口内无净值的基金**直接缺席**
     （调用方据此留空，不得回落到「目标日精确匹配」——那正是本模块要消灭的口径）。
 
+    **入参 symbol 允许是场内形态**（``SZ161725`` / ``510300.SH``）：``daily_worth.fund_code``
+    恒存裸 6 位码（``core/venues`` 的存储约定），故查询键统一剥前缀、返回键仍用**调用方给的原值**。
+    不剥前缀的后果是 `fund_code IN ('SZ161725')` 永远零命中——而它不抛异常、只是静默留空，
+    AI 截图导入（catalog 把 16x LOF 按场内归一成 `SZ161725`）因此 100% 补不上净值。
+
     为什么按 (fund_code, max(date)) 分组再回连，而不是 ``ORDER BY date DESC LIMIT 1``
     逐只查：导入一次常有几十只基金，逐只查是 N 次往返；分组子查询一次拿全。
     """
     codes = [c for c in (fund_codes or []) if c]
     if not codes or target_date is None:
         return {}
+
+    # symbol → 裸码的分组：同一只基金可能同时以「裸码」与「带前缀」两种写法传入
+    symbols_by_code: Dict[str, List[str]] = {}
+    for symbol in codes:
+        symbols_by_code.setdefault(strip_exchange_prefix(symbol), []).append(symbol)
 
     floor = target_date - timedelta(days=max_lag_days)
     latest = (
@@ -73,7 +95,7 @@ def navs_on_or_before(
             func.max(DailyWorth.date).label('nav_date'),
         )
         .filter(
-            DailyWorth.fund_code.in_(codes),
+            DailyWorth.fund_code.in_(list(symbols_by_code)),
             # **严格小于**确认日：确认日是份额登记日（T+1），成交净值在 T 日。
             # 用 `<=` 会在确认日当天有净值时取回确认日本身——那正是要消灭的口径。
             DailyWorth.date < target_date,
@@ -103,8 +125,48 @@ def navs_on_or_before(
             continue
         if nav <= 0:
             continue
-        result[code] = (nav, nav_date)
+        for symbol in symbols_by_code.get(code, ()):
+            result[symbol] = (nav, nav_date)
     return result
 
 
-__all__ = ['DEFAULT_MAX_LAG_DAYS', 'navs_on_or_before']
+def fill_missing_nav_and_shares(db: Session, records: List) -> int:
+    """就地补齐 ``StandardTransactionRecord`` 的三件套，返回被补到净值的行数。
+
+    只处理「场外基金 + 有确认日 + 三件套缺其一」的行；净值取 :func:`navs_on_or_before`
+    （成交净值在确认日之前）。折算方向**以金额为准**：有金额就按 ``金额 ÷ 净值`` 定份额
+    （份额列常是 2 位截断值），只有份额时（赎回/取出「金额待确认」）才按 ``份额 × 净值`` 定金额。
+    缺净值又不在回看窗口内的行原样留空，交用户补填（见模块头第 2 条）。
+    """
+    needed = [
+        r
+        for r in records
+        if r.asset_type == 'fund' and r.symbol and r.confirm_date and (not r.nav or not r.shares or not r.amount)
+    ]
+    if not needed:
+        return 0
+
+    # 按确认日分组批量查：一次导入常有几十只基金，逐只查是 N 次往返
+    date_groups: Dict[date, set] = {}
+    for r in needed:
+        date_groups.setdefault(r.confirm_date, set()).add(r.symbol)
+
+    filled = 0
+    for confirm_date, symbols in date_groups.items():
+        nav_map = navs_on_or_before(db, list(symbols), confirm_date)
+        for r in needed:
+            hit = nav_map.get(r.symbol) if r.confirm_date == confirm_date else None
+            if not hit:
+                continue
+            r.nav = hit[0].quantize(Decimal('0.0001'))
+            if r.amount and r.amount > 0:
+                r.shares = (r.amount / r.nav).quantize(SHARE_QUANT)
+            elif r.shares and r.shares > 0:
+                # 只给了份额（赎回/取出「金额待确认」）→ 金额按份额 × 成交净值补
+                r.amount = (r.shares * r.nav).quantize(AMOUNT_QUANT)
+            r.is_calculated = True
+            filled += 1
+    return filled
+
+
+__all__ = ['DEFAULT_MAX_LAG_DAYS', 'fill_missing_nav_and_shares', 'navs_on_or_before']
