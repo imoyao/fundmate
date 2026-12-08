@@ -374,7 +374,9 @@ describe("识别元信息提示", () => {
   });
 
   it("truncationNoticeOf：未截断或缺字段时静默（兼容旧后端）", () => {
-    expect(truncationNoticeOf(35, { total: 35, returned: 35, truncated: false })).toBe("");
+    expect(
+      truncationNoticeOf(35, { total: 35, returned: 35, truncated: false })
+    ).toBe("");
     expect(truncationNoticeOf(35, {})).toBe("");
     expect(truncationNoticeOf(35)).toBe("");
   });

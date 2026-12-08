@@ -167,7 +167,11 @@ export function useRecognizerImport(opts: {
         return { rows: [], meta: {} };
       }
       const base64 = await fileToBase64(imageFile.value);
-      res = await recognizeImage(base64, scenario.value, selectedLedgerId.value);
+      res = await recognizeImage(
+        base64,
+        scenario.value,
+        selectedLedgerId.value
+      );
     } else {
       const text = textContent.value.trim();
       if (!text) {
