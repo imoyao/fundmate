@@ -318,8 +318,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-08 收紧（**非放宽**）：#3499 修 AI 识别静默截断，响应元信息组装
     # 收敛为 _result_data 单一出口（docstring 与重复注释一并精简），视图函数
     # 最长函数 44 → 37，行数维持 187。按 --report 实测回写，只减不增。
+    # 2026-12-08 再取（**真实增长**）：文本通道补 duplicate_hint（识别成功后
+    # 登记内容指纹 + 三个返回分支透传），并把 parse 的三分支响应组装收敛为
+    # 字典分派单一出口。lines 187→189（+2 为必要功能增长），max_func 仍 37、
+    # orm_queries/commits 均未变。按 --report 实测回写。
     "backend/app/domains/ocr/views.py": {
-        "lines": 187,
+        "lines": 189,
         "orm_queries": 1,
         "commits": 0,
         "max_func": 37,

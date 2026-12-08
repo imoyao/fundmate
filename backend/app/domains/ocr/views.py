@@ -175,17 +175,15 @@ def ocr_parse_text():
         guards.record_failure(user_id)
         raise
     guards.record_success(user_id)
-    # 文本通道重复识别提示：与图片通道同口径（规范化文本 sha256 + 10min 窗口），
-    # 识别成功后才登记（失败的调用已返还配额，不算「识别过」）。此前 parse() 完全
-    # 没接检测，粘贴同一段文本反复识别没有任何提示。
     duplicate_hint = image_dedup.check_and_record_text(user_id, payload.text)
     logger.info('AI 文本识别完成 user={} scenario={} items={}', user_id, recognizer.key, len(items))
-    if recognizer.key == 'txn_import':
-        rows = _txn_candidates_to_rows(items, request.args.get('ledger_id', type=int))
-        return jsonify({'data': _result_data(rows, recognizer, usage, duplicate_hint=duplicate_hint), 'message': 'ok'})
-    if recognizer.key == 'holding_import':
-        rows = _holding_candidates_to_rows(items, request.args.get('ledger_id', type=int))
-        return jsonify({'data': _result_data(rows, recognizer, usage, duplicate_hint=duplicate_hint), 'message': 'ok'})
-    data = _result_data(items, recognizer, usage, duplicate_hint=duplicate_hint)
-    data['items'] = data.pop('rows')  # watchlist 历史键名 items，前端兼容
+    ledger_id = request.args.get('ledger_id', type=int)
+    builders = {
+        'txn_import': lambda: _txn_candidates_to_rows(items, ledger_id),
+        'holding_import': lambda: _holding_candidates_to_rows(items, ledger_id),
+    }
+    rows = builders.get(recognizer.key, lambda: items)()
+    data = _result_data(rows, recognizer, usage, duplicate_hint=duplicate_hint)
+    if recognizer.key not in builders:
+        data['items'] = data.pop('rows')  # watchlist 历史键名 items，前端兼容
     return jsonify({'data': data, 'message': 'ok'})
