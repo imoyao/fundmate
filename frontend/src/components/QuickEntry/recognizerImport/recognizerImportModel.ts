@@ -40,14 +40,15 @@ export function truncationNoticeOf(
 }
 
 /**
- * 重复识别提示：同图短时窗内再次识别时明示「刚识别过」+ 本次仍扣配额。
- * 后端只提示不拦截（模型输出有波动，硬拦会破坏合理重试）。
+ * 重复识别提示：同一份内容短时窗内再次识别时明示「刚识别过」+ 本次仍扣配额。
+ * 后端只提示不拦截（模型输出有波动，硬拦会破坏合理重试）；图片与文本两条通道
+ * 都下发 duplicate_hint，故措辞用「这份内容」而非「这张图片」。
  */
 export function duplicateNoticeOf(meta?: OcrRecognizeMeta): string {
   const hint = meta?.duplicate_hint;
   if (!hint) return "";
   const minutes = Math.max(1, Math.round(hint.seconds_ago / 60));
-  return `这张图片约 ${minutes} 分钟前刚识别过（第 ${hint.count} 次）；本次识别已正常消耗 1 次额度，如需重试请确认结果是否有误`;
+  return `这份内容约 ${minutes} 分钟前刚识别过（第 ${hint.count} 次）；本次识别已正常消耗 1 次额度，如需重试请确认结果是否有误`;
 }
 
 /**
@@ -119,6 +120,7 @@ export {
   LOW_QUOTA,
   RECOGNIZE_EMPTY_HINT,
   canRecognizeOf,
+  duplicateRowsNoticeOf,
   recognizeFailureOf,
   usageHintOf,
   usageIconOf,

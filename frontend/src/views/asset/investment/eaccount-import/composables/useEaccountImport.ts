@@ -12,11 +12,18 @@ import {
   recognizeImage,
   parseImportText,
   getOcrUsage,
-  type OcrHoldingRow
+  type OcrHoldingRow,
+  type OcrRecognizeMeta
 } from "@/api/ocr";
 import { confirmHoldingImport } from "@/api/importer";
 import { getLedgers, type LedgerItem } from "@/api/ledger";
-import { RECOGNIZE_EMPTY_HINT, recognizeFailureOf } from "@/constants/ocr";
+import {
+  RECOGNIZE_EMPTY_HINT,
+  duplicateRowsNoticeOf,
+  recognizeFailureOf
+} from "@/constants/ocr";
+// duplicateNoticeOf 住在识别弹窗的共享 model（与四处弹窗共用），不在 constants/ocr
+import { duplicateNoticeOf } from "@/components/QuickEntry/recognizerImport/recognizerImportModel";
 import type { AssetSearchItem } from "@/composables/useAssetSearch";
 import { useReconDraft, type ReconDomain } from "@/composables/useReconDraft";
 
@@ -217,6 +224,9 @@ export function useEaccountImport() {
       // 「已按名称反查，请核对」这类告警也要跟着行走，否则用户不知道哪行要核
       type: r.type,
       warnings: r.warnings,
+      // 后端 preview_holding_records 查库打的「已入库」标记必须透传：此前被丢掉，
+      // 导致 E 账户 AI 识别预览永远显示不出重复状态（与另两个入口不一致）。
+      is_duplicate: r.is_duplicate,
       quantity: Number(r.quantity) || 0,
       price: Number(r.price) || 0,
       snapshot_date: r.snapshot_date || "",
@@ -237,7 +247,19 @@ export function useEaccountImport() {
         const base64 = await fileToBase64(file);
         resp = await recognizeImage(base64, "holding_import");
       }
-      const rows = (resp.rows || []) as OcrHoldingRow[];
+      // 响应是 {data:{rows,...},message} 信封（与文件通道 / 对账端点一致），必须 unwrap。
+      // 此前直接读 resp.rows（外层没有 rows）⇒ 恒为空 ⇒ E 账户 AI 识别永远走「未识别到」，
+      // 连带本次新增的重复行提示也成了死代码。用同文件既有 unwrap 兼容两种形态。
+      const recognized = unwrap<{
+        rows?: OcrHoldingRow[];
+        duplicate_hint?: OcrRecognizeMeta["duplicate_hint"];
+      }>(resp);
+      const rows = (recognized.rows ?? []) as OcrHoldingRow[];
+      // 同一份内容短时窗内重复识别提示（图片/文本两通道后端都下发 duplicate_hint）
+      const sameContentNotice = duplicateNoticeOf({
+        duplicate_hint: recognized.duplicate_hint
+      });
+      if (sameContentNotice) ElMessage.warning(sameContentNotice);
       if (!rows.length) {
         // 口径与四处 AI 识别入口一致（@/constants/ocr）：原来这里是「未识别到有效
         // 持仓，请检查文本或图片内容」——同一件事在弹窗里是另一句话。
@@ -256,6 +278,8 @@ export function useEaccountImport() {
       // AI 识别同样是「解析成功」，与文件路径一致落草稿（#1694）
       await persistDraft();
       importMode.value = "ai";
+      const dupNotice = duplicateRowsNoticeOf(rows);
+      if (dupNotice) ElMessage.warning(dupNotice);
       ElMessage.success(`识别成功，共 ${rows.length} 条持仓`);
       await fetchAiUsage();
     } catch (e) {

@@ -2,7 +2,11 @@
 import type { OcrTxnRow, OcrRecognizeMeta } from "@/api/ocr";
 import type { AssetSearchItem } from "@/composables/useAssetSearch";
 import CodeMatchSelect from "./CodeMatchSelect.vue";
-import { truncationNoticeOf, type PreviewRow } from "./recognizerImportModel";
+import {
+  duplicateRowsNoticeOf,
+  truncationNoticeOf,
+  type PreviewRow
+} from "./recognizerImportModel";
 
 defineProps<{
   rows: PreviewRow[];
@@ -32,6 +36,15 @@ const emit = defineEmits<{
       role="status"
     >
       {{ truncationNoticeOf(rows.length, meta) }}
+    </p>
+    <!-- 已入库重复行常驻汇总：逐行「重复」标签藏在横滚表格末尾，核对时容易漏看。
+         与识别完成的 toast 同源（duplicateRowsNoticeOf），一闪一常驻两处都在。 -->
+    <p
+      v-if="duplicateRowsNoticeOf(rows)"
+      class="result-truncated result-duplicate"
+      role="status"
+    >
+      {{ duplicateRowsNoticeOf(rows) }}
     </p>
     <div class="preview-scroll">
       <!-- table-col-allow: 10 列合计 1140 > 720 弹窗，已横滚，名称列只取自身 min-width 120（#3210） -->
@@ -124,6 +137,10 @@ const emit = defineEmits<{
   background: var(--bg-soft);
   border-left: 3px solid var(--color-warning, var(--brand-solid));
   border-radius: var(--radius-md);
+}
+
+.result-duplicate {
+  border-left-color: var(--color-warning, var(--brand-solid));
 }
 
 .preview-scroll {

@@ -76,6 +76,24 @@ export const EMPTY_QUOTA_HINT = "今日 AI 识别额度已用完，请明日再�
 export const RECOGNIZE_EMPTY_HINT =
   "未能识别出记录，请检查图片清晰度或文本格式";
 
+/**
+ * 识别结果的「已入库重复」汇总提醒（四处入口共用）。
+ *
+ * 后端 preview_records 已用 import_hash 精确指纹 + 跨来源近似命中查库打 is_duplicate，
+ * 但识别完成时提示只报「识别到 N 条」——重复数藏在预览表角落的「重复」小标签里，
+ * 用户据此反馈「识别有重复却没提醒」。本函数在识别完成那一刻显式说出来：
+ * 默认跳过的语义与 #1882 一致（keep_duplicate 是用户显式逃生门），措辞不得改成
+ * 「已拦截」——那是落库阶段才发生的事，预览阶段只是标记。
+ */
+export function duplicateRowsNoticeOf(
+  rows: ReadonlyArray<{ is_duplicate?: boolean }>
+): string {
+  const count = rows.filter(r => r.is_duplicate).length;
+  return count > 0
+    ? `其中 ${count} 条与已有记录重复，默认跳过入库；如需保留请在预览中逐行勾选`
+    : "";
+}
+
 /** 识别失败的错误对象形态（axios 响应 + 可能的业务码） */
 export type RecognizeError = {
   response?: { status?: number; data?: { message?: string } };

@@ -73,13 +73,16 @@ import { Icon as IconifyIconOffline } from "@iconify/vue";
 import ImageUploader from "@/components/ImageUploader/index.vue";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import { parseImportText, recognizeImage, getOcrUsage } from "@/api/ocr";
-import type { OcrTxnRow } from "@/api/ocr";
+import type { OcrRecognizeMeta, OcrTxnRow } from "@/api/ocr";
+// duplicateNoticeOf 住在识别弹窗的共享 model（与四处弹窗共用），不在 constants/ocr
+import { duplicateNoticeOf } from "@/components/QuickEntry/recognizerImport/recognizerImportModel";
 import {
   EMPTY_QUOTA_HINT,
   LOW_QUOTA,
   OCR_USAGE_LABEL,
   RECOGNIZE_EMPTY_HINT,
   canRecognizeOf,
+  duplicateRowsNoticeOf,
   recognizeFailureOf,
   usageHintOf,
   usageIconOf
@@ -165,6 +168,7 @@ const handleRecognize = async () => {
   recognizing.value = true;
   try {
     let rows: OcrTxnRow[] = [];
+    let recognizeMeta: OcrRecognizeMeta = {};
     // ledgerId 必须随请求带给后端：txn_import 的预览行由
     // `_txn_candidates_to_rows(items, ledger_id)` 在 enrich 阶段回填
     // `ledger_id` / `account_name`，不带则整批行没有账本归属，确认入库时
@@ -176,8 +180,13 @@ const handleRecognize = async () => {
       }
       const base64 = await fileToBase64(imageFile.value);
       const res = await recognizeImage(base64, "txn_import", props.ledgerId);
-      const data = res.data as { rows: OcrTxnRow[]; usage: unknown };
+      const data = res.data as {
+        rows: OcrTxnRow[];
+        usage: unknown;
+        duplicate_hint?: OcrRecognizeMeta["duplicate_hint"];
+      };
       rows = data.rows ?? [];
+      recognizeMeta = { duplicate_hint: data.duplicate_hint };
     } else {
       const text = textContent.value.trim();
       if (!text) {
@@ -185,18 +194,30 @@ const handleRecognize = async () => {
         return;
       }
       const res = await parseImportText(text, "txn_import", props.ledgerId);
-      const data = res.data as { rows: OcrTxnRow[]; usage: unknown };
+      const data = res.data as {
+        rows: OcrTxnRow[];
+        usage: unknown;
+        duplicate_hint?: OcrRecognizeMeta["duplicate_hint"];
+      };
       rows = data.rows ?? [];
+      recognizeMeta = { duplicate_hint: data.duplicate_hint };
     }
 
     // 识别成功已消耗 1 次对应场景配额，同步刷新余量展示
     void fetchUsage();
+    // 同一份内容短时窗内重复识别提示（图片/文本两条通道后端都下发 duplicate_hint）。
+    const sameContentNotice = duplicateNoticeOf(recognizeMeta);
+    if (sameContentNotice) ElMessage.warning(sameContentNotice);
 
     if (rows.length === 0) {
       ElMessage.info(RECOGNIZE_EMPTY_HINT);
       return;
     }
 
+    // 已入库重复行显式汇总（后端 preview_records 已查库打 is_duplicate，此前只在
+    // 预览表角落的「重复」小标签里，识别完成只报条数——用户据此反馈「没提醒」）。
+    const dupNotice = duplicateRowsNoticeOf(rows);
+    if (dupNotice) ElMessage.warning(dupNotice);
     const warningCount = rows.filter(r => (r.warnings ?? []).length > 0).length;
     emit("rows-found", rows);
     visible.value = false;

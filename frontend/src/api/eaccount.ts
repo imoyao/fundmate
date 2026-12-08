@@ -99,6 +99,9 @@ export interface HoldingParseRow {
   fund_manager?: string;
   /** 识别告警（「已按名称反查为 xxx，请核对」/「未识别到基金代码」）：随行展示，不改行状态 */
   warnings?: string[];
+  /** 后端 preview_holding_records 查库打标：库里已有同 import_hash 的持仓快照。
+   *  AI 识别行必须透传到预览表，否则用户核对时看不到「已入库」状态。 */
+  is_duplicate?: boolean;
   /** 解析失败原因（非空即错误行，前端标红禁提交） */
   error?: string | null;
 }
