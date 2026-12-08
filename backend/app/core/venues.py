@@ -157,6 +157,31 @@ def asset_types_of_venue(venue: str | None) -> tuple[str, ...]:
     return VENUE_ASSET_TYPES.get(normalize_venue(venue) if is_valid_venue(venue) else NO_VENUE, ())
 
 
+def compatible_venue(venue: str | None, asset_type: str | None) -> str:
+    """**外部送来的 venue 是否可采信**：合法且与 asset_type 相容才返回规范值，否则空串。
+
+    场所与品种是两个事实：场所来自数据来源（券商交割单=场内 / 基金平台账单=场外），
+    品种来自代码与名称。两者**自相矛盾**时那条 venue 只可能是猜的 ——
+    `catalog_enrich` 对 16x 代码一律给 `EXCHANGE`，而同一行 `type` 写着 `fund`
+    （2026-12-08 实测：场外申购的 160222 被识别成 `SZ160222` + `EXCHANGE`）。
+
+    采信它的后果不是「多一条场内持仓」那么轻（`symbol_identity` 用的是 asset_type，
+    这里仍算 OTC）：要么撞上 `UNIQUE(ledger_id, symbol_norm)` 让整批导入失败，
+    要么在无同码场外行的账本里落成「symbol 带前缀、身份键却是 OTC」的不一致行 ——
+    后者更糟：写入层按身份键找不到它，读侧按 symbol 又看得见。
+
+    此时返回空串，由调用方按 asset_type 推断 —— 与 `venue_of_asset_type` 的缺省同源，
+    也与 `symbol_identity` 的「不猜」一致。真的场内 LOF 不会落进这个矛盾组合：
+    券商解析器按 venue 归一后给的是 `etf`（`symbol_utils._get_asset_type`）。
+    """
+    if not is_valid_venue(venue):
+        return NO_VENUE
+    normalized = normalize_venue(venue)
+    if asset_type and asset_type.strip().lower() not in asset_types_of_venue(normalized):
+        return NO_VENUE
+    return normalized
+
+
 def venue_of_row(symbol: str | None, asset_type: str | None, declared_venue: str | None = None) -> str:
     """**一行存量数据**的 venue：非标的哨兵 > 显式声明 > 场内货基特例 > asset_type 推断。
 

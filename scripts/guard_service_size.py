@@ -664,7 +664,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 同日再次收紧 563→562 / 217→213：去重段下沉 near_duplicate 后长注释一并压缩。
     # 2026-12-06 562→563：_parse_row_date 的「今天」改用 today_shanghai（UTC 16-24 差一天），
     # 增量只有一行 import，业务日口径必须与全站一致。
-    "backend/app/services/importer/orchestrator_commit.py": {'lines': 563, 'max_func': 213, 'max_cc': 28},
+    # 2026-12-08 563→571（真实增长、非放宽阈值）：`commit_from_preview` 补 venue 透传
+    # （`compatible_venue` + 五行 why 注释）——预览行自带的场所此前被整段丢弃，
+    # 落库只按 asset_type 再猜一次，与预览各说一套。max_func / max_cc 未动。
+    "backend/app/services/importer/orchestrator_commit.py": {'lines': 571, 'max_func': 213, 'max_cc': 28},
     "backend/app/services/importer/orchestrator_holdings.py": {'lines': 1202, 'max_func': 120, 'max_cc': 27},
     # 2026-12-04 收紧（非放宽）：精确指纹去重段整体下沉 near_duplicate.mark_duplicates，
     # 原地只留一行调用 ⇒ 561→549 / 101→89 / 34→27。
@@ -1093,7 +1096,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/utils.py": {'lines': 289, 'max_func': 24, 'max_cc': 7},
     "backend/app/core/v8_guard.py": {'lines': 339, 'max_func': 48, 'max_cc': 7},
     "backend/app/core/validation.py": {'lines': 52, 'max_func': 14, 'max_cc': 4},
-    "backend/app/core/venues.py": {'lines': 195, 'max_func': 28, 'max_cc': 7},
+    # 2026-12-08 195→220（真实增长、非放宽阈值）：新增 `compatible_venue`（外部送来的
+    # venue 与 asset_type 相容才采信），把「预览行场所是否可信」这条判据留在 core，
+    # 避免 importer / 写入层各写一份。max_func / max_cc 未动。
+    "backend/app/core/venues.py": {'lines': 220, 'max_func': 28, 'max_cc': 7},
 }
 
 # 冻结的 legacy 服务文件集（与 BASELINE 键完全一致，由 BASELINE 派生，见上方说明）。
