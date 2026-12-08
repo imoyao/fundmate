@@ -4,17 +4,24 @@ import {
   getOcrUsage,
   parseImportText,
   recognizeImage,
-  type OcrScenario
+  type OcrRecognizeMeta,
+  type OcrScenario,
+  type OcrTxnRow
 } from "@/api/ocr";
 import { getLedgers, type LedgerItem } from "@/api/ledger";
 import { useReconDraft } from "@/composables/useReconDraft";
+import type { AssetSearchItem } from "@/composables/useAssetSearch";
 import { emitter } from "@/utils/mitt";
 import {
   DEFAULT_QUOTA,
   EMPTY_QUOTA_HINT,
+  SAVED_DRAFT_MESSAGE,
+  applyCodeToRows,
   buildCandidates,
   canRecognizeOf,
+  countMissingCode,
   domainOf,
+  duplicateNoticeOf,
   fileToBase64,
   recognizeFailureOf,
   usageFeatureOf,
@@ -66,6 +73,8 @@ export function useRecognizerImport(opts: {
   const textError = ref("");
 
   const previewRows = ref<PreviewRow[]>([]);
+  /** 识别元信息：截断/重复提示，供预览区明示（不静默丢数据） */
+  const recognizeMeta = ref<OcrRecognizeMeta>({});
 
   // 额度
   const remaining = ref(0);
@@ -98,9 +107,12 @@ export function useRecognizerImport(opts: {
       text: textContent.value
     })
   );
+  /** 缺码行：身份键不全，不能带进草稿（否则 confirm 端只能按空 symbol 落账） */
+  const missingCodeCount = computed(() => countMissingCode(previewRows.value));
 
   function resetPreview() {
     previewRows.value = [];
+    recognizeMeta.value = {};
     recognizedScenario.value = null;
     recognizedLedgerId.value = null;
     textContent.value = "";
@@ -143,32 +155,55 @@ export function useRecognizerImport(opts: {
     }
   };
 
-  /** 调识别接口（图片 / 文本两条通道），返回预览行 */
-  async function requestRows(): Promise<PreviewRow[]> {
+  /** 调识别接口（图片 / 文本两条通道），返回预览行 + 元信息（截断/重复提示） */
+  async function requestRows(): Promise<{
+    rows: PreviewRow[];
+    meta: OcrRecognizeMeta;
+  }> {
+    let res: Awaited<ReturnType<typeof recognizeImage>>;
     if (activeTab.value === "image") {
       if (!imageFile.value) {
         ElMessage.warning("请先选择图片");
-        return [];
+        return { rows: [], meta: {} };
       }
       const base64 = await fileToBase64(imageFile.value);
-      const res = await recognizeImage(
+      res = await recognizeImage(
         base64,
         scenario.value,
         selectedLedgerId.value
       );
-      return ((res.data as { rows?: PreviewRow[] }).rows ?? []) as PreviewRow[];
+    } else {
+      const text = textContent.value.trim();
+      if (!text) {
+        ElMessage.warning("请输入文本内容");
+        return { rows: [], meta: {} };
+      }
+      res = await parseImportText(text, scenario.value, selectedLedgerId.value);
     }
-    const text = textContent.value.trim();
-    if (!text) {
-      ElMessage.warning("请输入文本内容");
-      return [];
-    }
-    const res = await parseImportText(
-      text,
-      scenario.value,
-      selectedLedgerId.value
-    );
-    return ((res.data as { rows?: PreviewRow[] }).rows ?? []) as PreviewRow[];
+    const data = res.data as {
+      rows?: PreviewRow[];
+      total?: number;
+      returned?: number;
+      limit?: number;
+      truncated?: boolean;
+      duplicate_hint?: OcrRecognizeMeta["duplicate_hint"];
+    };
+    return {
+      rows: (data.rows ?? []) as PreviewRow[],
+      meta: {
+        total: data.total,
+        returned: data.returned,
+        limit: data.limit,
+        truncated: data.truncated,
+        duplicate_hint: data.duplicate_hint
+      }
+    };
+  }
+
+  /** 重复识别提示：告诉用户「刚识别过」+ 本次仍扣配额，让用户自行决定是否继续 */
+  function warnIfDuplicate(meta: OcrRecognizeMeta): void {
+    const msg = duplicateNoticeOf(meta);
+    if (msg) ElMessage.warning(msg);
   }
 
   const handleRecognize = async () => {
@@ -178,7 +213,9 @@ export function useRecognizerImport(opts: {
     }
     recognizing.value = true;
     try {
-      const rows = await requestRows();
+      const { rows, meta } = await requestRows();
+      recognizeMeta.value = meta;
+      warnIfDuplicate(meta);
       if (rows.length === 0) {
         // 文本通道把错误落在输入框下方（用户视线在文本域上），图片通道走全局提示
         if (activeTab.value === "text") {
@@ -202,10 +239,42 @@ export function useRecognizerImport(opts: {
     }
   };
 
+  /**
+   * 用户在缺码行选中代码：按名称批量回填所有仍缺码的同名行。
+   * 交易行额外标记 hash_stale——旧 import_hash 是空 symbol 算出来的，
+   * 不重算会让改码后的流水留下错误指纹（confirm 端负责按新 symbol 重算）。
+   */
+  function applyCodeMatch(payload: {
+    row: PreviewRow;
+    asset: AssetSearchItem;
+  }): void {
+    const changed = applyCodeToRows(
+      previewRows.value,
+      payload.row.name,
+      payload.asset
+    );
+    if (changed.length === 0) return;
+    if (scenario.value === "txn_import") {
+      changed.forEach(row => {
+        (row as OcrTxnRow).hash_stale = true;
+        (row as OcrTxnRow).is_duplicate = false;
+      });
+    }
+    ElMessage.success(
+      `已匹配 ${payload.asset.name}（${payload.asset.code}），应用 ${changed.length} 条`
+    );
+  }
+
   // 确认进草稿（#1250 契约）：候选行序列化进 recon-draft:recognizer，
   // 与导入草稿按 key 隔离；txn→域 C / holding→域 A，由工作台加载并参与对账。
   const handleSaveDraft = async () => {
     if (previewRows.value.length === 0) return;
+    if (missingCodeCount.value > 0) {
+      ElMessage.warning(
+        `还有 ${missingCodeCount.value} 行缺少代码，请先在代码列搜索并选择`
+      );
+      return;
+    }
     // 按「识别时」的场景/账户路由，避免识别在途切换场景后按错误 domain 入库（#1348 review）
     const snapScenario =
       recognizedScenario.value ?? (scenario.value as ScenarioOption);
@@ -222,7 +291,7 @@ export function useRecognizerImport(opts: {
           snapLedgerId
         )
       });
-      ElMessage.success("已存入对账草稿，可在工作台确认入库");
+      ElMessage.success(SAVED_DRAFT_MESSAGE);
       // 草稿落 localForage，不走 HTTP 拦截器，统一广播覆盖不到：显式发一次，
       // 让已经打开的工作台重拉「识别候选」面板。
       emitter.emit("refresh-ledger-data");
@@ -264,6 +333,7 @@ export function useRecognizerImport(opts: {
     recognizing,
     saving,
     previewRows,
+    recognizeMeta,
     remaining,
     quota,
     occupied,
@@ -273,10 +343,12 @@ export function useRecognizerImport(opts: {
     usageStateClass,
     usageIcon,
     canRecognize,
+    missingCodeCount,
     switchScenario,
     switchTab,
     handleRecognize,
     handleSaveDraft,
+    applyCodeMatch,
     resetPreview
   };
 }

@@ -100,7 +100,7 @@ import app.domains.watchlist.models  # noqa: E402,F401
 import app.models.sync_log  # noqa: E402,F401
 from app.core.database import init_db, user_session  # noqa: E402
 from app.domains.agent.models import AgentSession, AgentTrace  # noqa: E402
-from app.services.ai_recognizer import agent_loop, session_store  # noqa: E402
+from app.services.ai_recognizer import agent_loop, session_store, time_scope  # noqa: E402
 from app.services.ai_recognizer.llm import ARK_MODEL_AGENT  # noqa: E402
 
 DEFAULT_CASES = BACKEND_DIR / 'tests' / 'agent_eval' / 'cases.yaml'
@@ -110,6 +110,29 @@ EVAL_USER_ID = 1
 
 def _as_list(value):
     return value if isinstance(value, list) else [value]
+
+
+def _eval_request_context():
+    """评估跑批的**请求上下文**（#1640 事务口径，2026-12-04 修正）。
+
+    为什么要包：``user_session()`` 在请求上下文内按 ``flask.g`` 复用同一个 Session，
+    非请求上下文（脚本）每次新开连接。评估直调 ``run_agent`` 时脚本自己持着一个写事务
+    （``load_or_create`` 就 ``add + flush`` 了会话行），工具内再开连接写库 ⇒ SQLite
+    ``database is locked``（busy timeout 30s+ 后整轮记 error）。包一层后 user 域会话与
+    生产 HTTP 路径同构，评估测到的才是生产的事务边界。
+
+    ⚠️ **它不能消掉跨域写锁**：``market_session()`` 是独立 slot ⇒ 独立连接，两个域指向
+    同一 SQLite 文件时，首次物化补算（``pnl_daily_snapshots`` / 行情回写）仍会撞主事务的
+    写锁。2026-12-04 实测形态：同一句「今年跑赢沪深300了吗」在**冷数据**下 locked、
+    预热（先把区间算一遍并 commit）后复跑即通过——是既有的「请求事务内触发写库」缺陷，
+    与时间归一化无关，评估跑批只能靠预热规避，不能靠这层上下文规避。
+
+    用裸 ``Flask`` 而不是 ``create_app()``：只要 ``g`` / ``has_request_context``，
+    不注册蓝图、不起调度器（create_app 会带每日调度线程，脚本期间跑批任务不可接受）。
+    """
+    from flask import Flask
+
+    return Flask('agent_eval').test_request_context('/agent-eval')
 
 
 def load_cases(path, tag=None, limit=None, ids=None):
@@ -135,6 +158,15 @@ def evaluate(trace, expect):
     want_tool = expect.get('tool')
     if want_tool and trace.tool_name not in _as_list(want_tool):
         return False, f'tool={trace.tool_name}，期望 {_as_list(want_tool)}'
+    want_period = expect.get('period')
+    if want_period:
+        # 判「模型有没有把相对时间交给 period」——这是 D151 的核心契约：
+        # 模型只做词汇层映射，日期算术归服务端。模型若自己倒推 start_date/end_date，
+        # 这里直接红；trace 记的是模型原始参数（归一化在 ToolExecutor.run 内部，
+        # 不回写 merged_params），所以读到 None 就是「没填 period」。
+        got = (trace.tool_params or {}).get('period')
+        if got not in _as_list(want_period):
+            return False, (f'period={got}，期望 {_as_list(want_period)}（相对时间必须走 period，不许模型自己算日期）')
     return True, ''
 
 
@@ -197,6 +229,31 @@ def evaluate_plan(traces, expect):
     want_status = _as_list(expect.get('status'))
     if final is None or getattr(final, 'status', None) not in want_status:
         return False, f'末轮 status={getattr(final, "status", None)}，期望 {want_status}'
+    # expect.plan_require：**不按位置**，只要求执行序列里出现过这些工具。
+    # 为什么需要它：plan 逐步钉「任一命中」时，每一步都能用一个错误但同域的工具蒙过去
+    # （2026-12-03 chain-01 实测：三步全选了不支持区间的工具，步数与域名都对，判据全绿，
+    # 而「近 3 个月收益」从未被真正查询）。位置不该钉死——模型先查盈亏还是先查区间无妨；
+    # 「有没有查对的那一个」才是用户可感知的差别。
+    want_require = _as_list(expect['plan_require']) if expect.get('plan_require') else []
+    absent = [name for name in want_require if name not in executed]
+    if absent:
+        return False, f'执行序列缺必需工具 {absent}：实际 {executed}'
+    # 多步用例的 period 判据：先要求**至少一步**把相对时间交给 period（多步常有一个
+    # 不受理日期的工具，它拿不到 period 是正常的）；再要求**每一个日期类工具步各自带对**
+    # ——只写首步时，后续步会静默落到「全期」，两份不同口径的数据并排喂给叙事轮，
+    # 用户看到的是「近 3 个月」标题下一串全历史数字，且不报错（2026-12-04 chain-01）。
+    want_period = _as_list(expect['period']) if expect.get('period') else []
+    if want_period:
+        seen = [
+            (t.tool_name, (t.tool_params or {}).get('period'))
+            for t in traces
+            if getattr(t, 'intent', None) == 'execute_tool'
+        ]
+        if not any(p in want_period for _, p in seen):
+            return False, f'执行序列无任何一步用 period={want_period}：实际 {seen}'
+        missing = [name for name, p in seen if name in time_scope.DATE_TOOLS and p not in want_period]
+        if missing:
+            return False, f'这些步没带对 period {missing}：实际 {seen}（每步各自声明口径）'
     # 多步用例仍保留 expect.tool（静态契约要求 result 用例钉工具）：此处让它继续
     # 校验**末步**，避免升级 plan 后 tool 字段沦为摆设。
     want_tool = _as_list(expect['tool']) if expect.get('tool') else []
@@ -540,6 +597,117 @@ def _number_has_source(token, sources):
     return any(_token_cites(token, source) for source in sources)
 
 
+# ── 派生值豁免（D145 裁决④）───────────────────────────────────────────────
+# 背景：模型把**几行数值相加**报出来（三行 pnl 的和 = -4650）——这是**算对了**，
+# 但来源池里只有那三行的分项，没有这个和，于是被判「编造」。2026-12-01 实测：
+# 开/关思考两种模式都被这条判红，模型两次都算对——是判据自身的假阳性，
+# 而且它会掩盖真实退化（真退化了也被这条红淹掉）。
+#
+# 为什么必须带**闸门**（不能一律放行）：一律放行等于给编造留后门——
+# 任何凑巧等于某个和/差的数字都会洗白。闸门 = 文本里确实在**做汇总**：
+#   ① 出现聚合提示词（合计 / 总盈亏 / 累计 …）；或
+#   ② 同一句里已有另一个**能溯源**的数值（说明这句在拿工具数据做算术）。
+# 两处都没有 → 仍按「无来源」判红。
+#
+# 允许的形态：2~3 个来源数值的**和**或**差**（实测形态是三行 pnl 求和）。
+# 符号不参与判定（与 `_token_cites` 同一口径：模型常把负号吸收进「亏损」这类词）。
+_DERIVED_HINTS = (
+    '合计',
+    '总计',
+    '总共',
+    '总和',
+    '汇总',
+    '累计',
+    '总盈亏',
+    '总收益',
+    '总市值',
+    '总资产',
+    '总持仓',
+    '净盈亏',
+    '净收益',
+    '整体盈亏',
+    '加起来',
+    '相加',
+)
+# 三数和是 O(n²)；池子太大就退化为只认两数和（宁可漏判也别让评估跑成分钟级）
+_DERIVED_MAX_POOL = 600
+# 求和时单项的量级上限（相对和）：超过就多半是另一笔账，不参与这个和
+_DERIVED_TERM_FACTOR = 1.5
+
+
+def _token_tolerance(token):
+    """token 的比对容差（与 `_token_cites` 同一口径：末位的一半）。"""
+    if token.tolerance is not None:
+        return token.tolerance
+    decimals = len(token.raw.split('.')[1]) if '.' in token.raw else 0
+    return 0.5 * 10**-decimals * token.scale
+
+
+def _sum_or_diff_exists(pool_sorted, target, tol):
+    """pool_sorted 里有没有两个数的和 / 差落在 target ± tol 内（双指针，O(n)）。"""
+    lo, hi = 0, len(pool_sorted) - 1
+    while lo < hi:
+        total = pool_sorted[lo] + pool_sorted[hi]
+        if abs(total - target) <= tol:
+            return True
+        if total < target:
+            lo += 1
+        else:
+            hi -= 1
+    # 差：a - b（正负相抵的形态，如「收入 5000 减亏损 4650」）
+    lo, hi = 0, len(pool_sorted) - 1
+    while lo < hi:
+        diff = pool_sorted[hi] - pool_sorted[lo]
+        if abs(diff - target) <= tol:
+            return True
+        if diff < target:
+            lo += 1
+        else:
+            hi -= 1
+    return False
+
+
+def _derived_value_ok(token, sources):
+    """token 的值能否由来源池里 2~3 个数**相加或相减**得出。"""
+    target = abs(token.value * token.scale)
+    if target <= 0:
+        return False
+    tol = _token_tolerance(token)
+    pool = sorted({abs(s) for s in sources if abs(s) > 0})
+    if len(pool) < 2:
+        return False
+    if _sum_or_diff_exists(pool, target, tol):
+        return True
+    if len(pool) > _DERIVED_MAX_POOL:
+        return False
+    # 三数和：先按量级收窄（单项不该远大于和），再逐个枚举第一项
+    narrowed = [v for v in pool if v <= target * _DERIVED_TERM_FACTOR]
+    if len(narrowed) < 3:
+        return False
+    for a in narrowed:
+        rest = [v for v in pool if v != a]
+        if _sum_or_diff_exists(rest, target - a, tol):
+            return True
+    return False
+
+
+def _aggregate_context(text, token_start, sources):
+    """token 所在这句是不是在做汇总（闸门，见 `_DERIVED_HINTS` 的说明）。
+
+    闸门二：同一句里已有**另一个能溯源**的高熵数值 → 说明这句在拿工具数据算账。
+    """
+    head = text[max(0, token_start - 40) : token_start]
+    if any(hint in head for hint in _DERIVED_HINTS):
+        return True
+    # 同句范围：向前找最近的句读符
+    cut = max(text.rfind('。', 0, token_start), text.rfind('；', 0, token_start), text.rfind('\n', 0, token_start))
+    sentence = text[cut + 1 : token_start]
+    for token in _number_tokens(sentence):
+        if _is_high_entropy(*token) and _number_has_source(token, sources):
+            return True
+    return False
+
+
 def evaluate_numeric_sources(text, data):
     """反向判据：回答里的具体数值必须能在本轮工具数据里找到来源。
 
@@ -553,16 +721,23 @@ def evaluate_numeric_sources(text, data):
     - 抓不到**回避**：只写「近期收益不太好」不给数，本判据无事可做；
     - 高熵门槛之外的数（整数计数、1 位小数无标记、中文概数）刻意不查，
       见 _is_high_entropy。
+
+    派生值豁免（D145 裁决④）：几行数值**相加/相减**得到的汇总值（模型算对了）
+    不算编造，但必须过汇总闸门，见 `_aggregate_context`。
     """
     if not isinstance(text, str) or not text.strip():
         return False, '最终回答文本为空，无法判定数值来源'
     sources = []
     _collect_data_numbers(data, sources)
-    unsourced = [
-        token.raw
-        for token in _number_tokens(text)
-        if _is_high_entropy(*token) and not _number_has_source(token, sources)
-    ]
+    unsourced = []
+    for start, token in _number_token_spans(text):
+        if not _is_high_entropy(*token):
+            continue
+        if _number_has_source(token, sources):
+            continue
+        if sources and _aggregate_context(text, start, sources) and _derived_value_ok(token, sources):
+            continue  # 派生值（几行数值相加/相减）且过了汇总闸门 → 不算编造
+        unsourced.append(token.raw)
     if unsourced:
         suffix = '（本轮工具数据里没有任何数值）' if not sources else ''
         return False, '最终回答出现无工具来源的数值：' + '、'.join(unsourced) + suffix
@@ -587,6 +762,20 @@ def _collect_by_path(node, parts):
         index = int(head)
         return _collect_by_path(node[index], rest) if 0 <= index < len(node) else []
     return []
+
+
+def _executed_tools(data):
+    """本轮 plan 实际执行的工具名集合；``None`` 表示「单工具路径，不做未执行判定」。
+
+    存在的理由：``metric`` 判据原先在「取不到值」时一律跳过，于是
+    **模型压根没调那个工具**也会被当成「数据不可用」放行——这是 2026-12-03
+    chain-01 实测出的假绿出口（模型调了不支持区间的 ``get_portfolio_performance``，
+    声明的 ``vs_benchmark.range_rate`` 自然取不到值，判据却跳过）。
+    """
+    steps = data.get('steps') if isinstance(data, dict) else None
+    if not isinstance(steps, list) or not steps:
+        return None  # 无 steps 或空 steps（数据为空 / 单工具路径）→ 无从判断，不做未执行判定
+    return {step.get('tool') for step in steps if isinstance(step, dict)}
 
 
 def _metric_values(data, metric):
@@ -759,6 +948,12 @@ def evaluate_metric_presence(text, data, covers):
     否则空库或有缺口的数据会把「如实说没有数据」误判成回避。跳过后的空档由
     evaluate_numeric_sources 兜底（数据为空却报数 = 铁证幻觉）。
 
+    但「跳过」有一个前提：**声明的工具确实被执行过**。2026-12-03 之前这条前提没写，
+    于是模型根本不调 ``get_portfolio_vs_benchmark``（因为它不支持区间）时，
+    ``range_rate`` 取不到值 → 跳过 → 判绿，而用户的区间提问从未被回答。
+    现在分两支：工具没执行 ⇒ 判红（「没查」不能当「查了没有」）；工具执行了但字段无值
+    ⇒ 跳过（真数据不可用）。单工具路径没有 steps，不做这项判定（工具名已由 expect.tool 钉住）。
+
     `metric` 可以是单条映射，也可以是**列表**（多个等价口径任一命中即通过）：
     真实口径实测——同一句「区间收益」，`get_portfolio_vs_benchmark.range_rate`
     是百分比（近 3 月窗口 -19.44），`get_portfolio_performance.xirr` 是小数
@@ -771,6 +966,7 @@ def evaluate_metric_presence(text, data, covers):
         return False, '最终回答文本为空，无法判定指标引用'
     token_spans = _number_token_spans(text)
     owners = _token_owners(token_spans, _anchor_events(text, covers), _line_spans(text))
+    executed = _executed_tools(data)
     missing = []
     for index, cover in enumerate(covers):
         specs = cover.get('metric')
@@ -781,7 +977,12 @@ def evaluate_metric_presence(text, data, covers):
         for spec in specs:
             values.extend(_metric_values(data, spec))
         if not values:
-            continue  # 无数据可比，交给数值来源判据兜底
+            # 「没查」与「查了没有」必须分开：前者是路由缺陷，后者是数据缺口。
+            if executed is not None:
+                absent = [spec['tool'] for spec in specs if spec['tool'] not in executed]
+                if absent:
+                    missing.append(f'{cover["id"]}（未执行 {absent}，该指标无从取数）')
+            continue  # 工具已执行但无值：真数据不可用，交给数值来源判据兜底
         owned = [token for (_, token), own in zip(token_spans, owners) if own is not None and index in own]
         # 收紧只在「本段确实有值得追的数」时生效：段里只有「沪深300」这类标签数字
         # （非高熵）就退回全文 —— 拿一个标签数当本段的数值池，只会把对的判成错的。
@@ -947,7 +1148,7 @@ def main():
     print(f'=== 账本精灵评估（#1736 S4）：{len(cases)} 条 | model={ARK_MODEL_AGENT} ===')
     aborted = ''
     consecutive_blank = 0
-    with user_session() as db:
+    with _eval_request_context(), user_session() as db:
         for i, case in enumerate(cases, 1):
             if i > 1 and args.delay > 0:
                 time.sleep(args.delay)

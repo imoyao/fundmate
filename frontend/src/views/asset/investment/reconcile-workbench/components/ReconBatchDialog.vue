@@ -7,7 +7,7 @@
   <el-dialog
     :model-value="modelValue"
     title="一键处理可直接处理的记录"
-    width="560px"
+    :width="'var(--dialog-width-form)'"
     @update:model-value="close"
   >
     <template v-if="!logs.length">
@@ -32,7 +32,8 @@
 
       <p class="batch-dialog__effect">
         每步都会记一条日志，处理完可凭日志编号撤销。找不到唯一归属的记录不在本次范围内，
-        需要先补全信息；系统不会替你猜。
+        需要先补全信息；系统不会替你猜。份额不在此处改动 —— 要让份额与流水对齐，
+        用单条的「补上关联」并勾选「按流水重算份额」。
       </p>
       <p v-if="error" class="batch-dialog__error" role="alert">{{ error }}</p>
     </template>

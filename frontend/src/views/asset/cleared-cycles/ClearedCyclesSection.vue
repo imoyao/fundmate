@@ -13,7 +13,9 @@
 -->
 <template>
   <section>
-    <SectionHeader title="清仓周期复盘" :info="sectionInfo">
+    <!-- 标题收到 4 字（与侧边栏「菜单标题统一 4 字」同口径）：原标题 + 右侧计数
+         + ⓘ 挤在一行，读起来像一句长句；计数降到徽标位 -->
+    <SectionHeader title="清仓复盘" :info="sectionInfo">
       <template #action>
         <!-- 空态不写「0 只 · 0 个周期」：表里已经写了「暂无已清仓周期」，
              页头再报一次 0 只是噪音；而窗口筛到 0 时，页头那个 0 还会被误读成
@@ -69,91 +71,21 @@
     <!-- 盈亏排行（#2774）：拆到 ClearedRankList —— 页面曾因它越过 400 行门槛 -->
     <ClearedRankList :cycles="cycles" />
 
-    <CardBlock>
-      <!-- table-col-allow: 8 列合计 932；1440 视口超表宽 856 即横滚，宽视口余量也只落唯一文本列「产品」（#3210） -->
-      <el-table
-        :data="cycles"
-        size="small"
-        empty-text="暂无已清仓周期（标的卖出且份额归零后自动归档）"
-      >
-        <el-table-column label="产品" min-width="160">
-          <template #default="{ row }">
-            <ProductDisplay
-              compact
-              :name="row.name || row.symbol || '--'"
-              :symbol="row.symbol || ''"
-            />
-          </template>
-        </el-table-column>
+    <!-- 明细表（含分页 / 排序 / 点产品进详情）：334 行不再一次性铺开。
+         整行点击 → 打开这一轮的逐笔抽屉（#遗留项）：表格是横向比大小，抽屉才答
+         「这一轮怎么赚的」。抽屉按 symbol 补一次 legs（本页请求不带，见组件注释）。 -->
+    <ClearedCyclesTable :rows="cycles" @select="openDrawer" />
 
-        <el-table-column label="首买日" width="120">
-          <template #default="{ row }">
-            {{ row.first_buy_date || "--" }}
-          </template>
-        </el-table-column>
-
-        <el-table-column label="末卖日" width="120">
-          <template #default="{ row }">
-            {{ row.last_sell_date || "--" }}
-          </template>
-        </el-table-column>
-
-        <el-table-column label="持有天数" width="100" align="right">
-          <template #default="{ row }">
-            {{ fmtHoldingDays(row.avg_holding_days) }}
-          </template>
-        </el-table-column>
-
-        <el-table-column label="交易次数" width="90" align="right">
-          <template #default="{ row }">
-            {{ row.trade_count }}
-          </template>
-        </el-table-column>
-
-        <el-table-column label="已实现盈亏" width="130" align="right">
-          <template #default="{ row }">
-            <MoneyDisplay
-              :value="row.realized_pnl"
-              show-sign
-              auto-color
-              size="sm"
-            />
-          </template>
-        </el-table-column>
-
-        <el-table-column label="盈亏率" width="100" align="right">
-          <template #default="{ row }">
-            <RiseFallText
-              v-if="row.pnl_pct !== null"
-              :value="row.pnl_pct"
-              size="sm"
-            />
-            <span v-else class="cleared-cycles__na">--</span>
-          </template>
-        </el-table-column>
-
-        <!-- 清仓后（#2773）：回答「这笔卖得对不对」。算不出时给 -- + title 说明原因，
-             绝不回 0——0 的含义是「卖掉之后不涨不跌」 -->
-        <el-table-column label="清仓后" width="112" align="right">
-          <template #default="{ row }">
-            <ClearedPostClearCell :cycle="asCycle(row)" />
-          </template>
-        </el-table-column>
-      </el-table>
-    </CardBlock>
+    <ClearedCycleDrawer v-model="drawerVisible" :cycle="selected" />
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import CardBlock from "@/components/CardBlock/index.vue";
+import { computed, onMounted, ref, watch } from "vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import MetricGrid from "@/components/MetricGrid/index.vue";
 import MetricCard from "@/components/MetricCard/index.vue";
-import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
-import ProductDisplay from "@/components/ProductDisplay/index.vue";
-import RiseFallText from "@/components/RiseFallText/index.vue";
 import { formatAmount } from "@/utils/currency";
 import {
   getClearedCycles,
@@ -162,7 +94,6 @@ import {
 } from "@/api/summary";
 import {
   CLEARED_RANGE_OPTIONS,
-  fmtHoldingDays,
   fmtHoldingDaysValue,
   fmtRatio,
   pnlTotalCaption,
@@ -171,7 +102,8 @@ import {
   type ClearedRangeKey
 } from "./helpers";
 import ClearedRankList from "./ClearedRankList.vue";
-import ClearedPostClearCell from "./ClearedPostClearCell.vue";
+import ClearedCyclesTable from "./ClearedCyclesTable.vue";
+import ClearedCycleDrawer from "./ClearedCycleDrawer.vue";
 
 defineOptions({ name: "ClearedCyclesSection" });
 
@@ -192,9 +124,24 @@ const emptySummary = (): ClearedCyclesSummary => ({
   caveats: []
 });
 
+/** 账户 / 组合级口径（2026-11-28，复盘页口径切换器）：都不传 = 家庭级 */
+const props = defineProps<{
+  ledgerId?: number;
+  portfolioId?: number;
+}>();
+
 const cycles = ref<ClearedCycle[]>([]);
 const range = ref<ClearedRangeKey>("all");
 const summary = ref<ClearedCyclesSummary>(emptySummary());
+
+/** 轮次抽屉：选中的那一轮由表格上抛，抽屉自己负责补 legs（见其文件头） */
+const drawerVisible = ref(false);
+const selected = ref<ClearedCycle | null>(null);
+
+const openDrawer = (cycle: ClearedCycle) => {
+  selected.value = cycle;
+  drawerVisible.value = true;
+};
 
 /**
  * 请求序号：切档位比接口快时，慢返回的旧请求不能覆盖新结果
@@ -207,6 +154,8 @@ const load = async () => {
   const seq = ++reqSeq;
   try {
     const res = await getClearedCycles({
+      ledger_id: props.ledgerId,
+      portfolio_id: props.portfolioId,
       start_date: rangeStartDate(range.value) ?? undefined,
       // 清仓后涨跌幅要额外查净值（锚点 + 最新），复盘页要看这列故显式开启（#2773）
       include_post_clear: true
@@ -227,12 +176,15 @@ const load = async () => {
 
 onMounted(load);
 
-/**
- * el-table 的插槽 `row` 只被标注成 `DefaultRow`（`Record<string, any>`），
- * 传给类型化子组件时 tsc 会报「缺 15 个属性」。这里做一次显式断言，
- * 而不是把子组件的 props 放宽成 any —— 放宽等于放弃「字段名写错能报错」。
- */
-const asCycle = (row: unknown) => row as ClearedCycle;
+// 切档：清空再取（同 load 的 catch 分支理由——旧口径的数字配新标签比空态更坏）
+watch(
+  () => [props.ledgerId, props.portfolioId],
+  () => {
+    cycles.value = [];
+    summary.value = emptySummary();
+    void load();
+  }
+);
 
 const formatYuan = (n: number) => `¥${formatAmount(n || 0)}`;
 const formatSignedYuan = (n: number) =>
@@ -266,10 +218,6 @@ const sectionInfo = computed(() => {
 <style scoped>
 .cleared-cycles__count {
   font-size: var(--el-font-size-small);
-  color: var(--text-tertiary-ink);
-}
-
-.cleared-cycles__na {
   color: var(--text-tertiary-ink);
 }
 

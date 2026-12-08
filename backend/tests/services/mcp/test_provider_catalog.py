@@ -1,0 +1,52 @@
+# -*- coding: utf-8 -*-
+"""MCP 服务 / 动作目录：seed 幂等、双认证解析、采样对齐。"""
+
+from app.services.mcp.provider_catalog import (
+    dump_auth_types,
+    list_provider_catalog,
+    parse_auth_types,
+    seed_provider_catalog,
+)
+from app.services.mcp.tools_catalog import sync_tools
+
+
+def test_auth_types_roundtrip_filters_unknown_values():
+    assert parse_auth_types(dump_auth_types(['oauth2', 'static_token'])) == ['oauth2', 'static_token']
+    # 非法 JSON / 非数组 / 未登记取值都按空处理，绝不把原始字符串上屏
+    assert parse_auth_types('not json') == []
+    assert parse_auth_types('{"oauth2": true}') == []
+    assert parse_auth_types('["oauth2","evil.example.com"]') == ['oauth2']
+    assert parse_auth_types(None) == []
+
+
+def test_seed_is_idempotent_and_catalog_has_both_auth_types(app):
+    first = seed_provider_catalog()
+    second = seed_provider_catalog()
+    assert first == second
+
+    catalog = list_provider_catalog()
+    assert [item['provider'] for item in catalog] == ['tzzb', 'qieman']
+    tzzb, qieman = catalog
+
+    assert tzzb['auth_types'] == ['oauth2']
+    assert len(tzzb['actions']) == 15
+    assert all(action['auth_types'] == ['oauth2'] for action in tzzb['actions'])
+    assert {group['group'] for group in tzzb['capabilities']} == {
+        '账户与持仓',
+        '盈亏分析',
+        '资金流水',
+        '行情辅助',
+    }
+
+    # 且慢同时声明两种认证；能力分组来自动作定义表，不是 tools/list 采样
+    assert qieman['auth_types'] == ['oauth2', 'static_token']
+    assert qieman['preferred_auth_type'] == 'oauth2'
+    assert {group['group'] for group in qieman['capabilities']} == {'行情辅助', '投顾组合'}
+
+
+def test_sampled_flag_comes_from_tools_catalog_not_action_definition(app):
+    sync_tools('tzzb', [{'name': 'queryStockPosition', 'description': '上游原文'}])
+    tzzb = next(item for item in list_provider_catalog() if item['provider'] == 'tzzb')
+    by_key = {action['action_key']: action for action in tzzb['actions']}
+    assert by_key['queryStockPosition']['sampled'] is True
+    assert by_key['queryPnlSummary']['sampled'] is False

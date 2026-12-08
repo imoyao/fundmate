@@ -1,4 +1,3 @@
-import { errorMessageOf } from "@/utils/errorMessage";
 import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
@@ -17,6 +16,8 @@ import {
 } from "@/api/ocr";
 import { confirmHoldingImport } from "@/api/importer";
 import { getLedgers, type LedgerItem } from "@/api/ledger";
+import { RECOGNIZE_EMPTY_HINT, recognizeFailureOf } from "@/constants/ocr";
+import type { AssetSearchItem } from "@/composables/useAssetSearch";
 import { useReconDraft, type ReconDomain } from "@/composables/useReconDraft";
 
 /**
@@ -103,6 +104,15 @@ export function useEaccountImport() {
 
   const errorCount = computed(
     () => previewRows.value.filter(row => !!row.error).length
+  );
+
+  /**
+   * 缺代码的行数：AI 识别只剩名称（截图不印代码）且名称反查不到时，行会保留下来
+   * 但 symbol 为空。这类行**不是** error 行——数据本身没问题，缺的是身份键，
+   * 由用户在「基金」列搜索补选；不拦的话会带着空 symbol 进对账（持仓身份键）。
+   */
+  const missingCodeCount = computed(
+    () => previewRows.value.filter(row => !row.symbol).length
   );
 
   /** 解析成功（有行数据且无错误）→ 上传卡片折叠为一行状态条 */
@@ -203,6 +213,10 @@ export function useEaccountImport() {
     return {
       symbol: r.symbol,
       name: r.name,
+      // type / warnings 一路带到预览表：识别阶段按名称反查出来的类型要能落库，
+      // 「已按名称反查，请核对」这类告警也要跟着行走，否则用户不知道哪行要核
+      type: r.type,
+      warnings: r.warnings,
       quantity: Number(r.quantity) || 0,
       price: Number(r.price) || 0,
       snapshot_date: r.snapshot_date || "",
@@ -225,7 +239,9 @@ export function useEaccountImport() {
       }
       const rows = (resp.rows || []) as OcrHoldingRow[];
       if (!rows.length) {
-        ElMessage.warning("未识别到有效持仓，请检查文本或图片内容");
+        // 口径与四处 AI 识别入口一致（@/constants/ocr）：原来这里是「未识别到有效
+        // 持仓，请检查文本或图片内容」——同一件事在弹窗里是另一句话。
+        ElMessage.warning(RECOGNIZE_EMPTY_HINT);
         return;
       }
       previewRows.value = rows.map(mapHoldingRow);
@@ -243,7 +259,11 @@ export function useEaccountImport() {
       ElMessage.success(`识别成功，共 ${rows.length} 条持仓`);
       await fetchAiUsage();
     } catch (e) {
-      ElMessage.error(errorMessageOf(e) || "AI 识别失败，请稍后重试");
+      // 503 / 429 / 超时的分支与「失败不消耗次数」的措辞统一走 @/constants/ocr：
+      // 原来只用 errorMessageOf 兜一句「AI 识别失败，请稍后重试」，用户不知道
+      // 这次失败到底扣没扣次数（后端其实是返还的）。
+      const { message, level } = recognizeFailureOf(e);
+      ElMessage[level](message);
     } finally {
       aiRecognizing.value = false;
     }
@@ -302,6 +322,24 @@ export function useEaccountImport() {
     } finally {
       parsing.value = false;
     }
+  }
+
+  /** 预览表里给缺码行补选标的：代码/名称/类型一起回填（只改代码会留下名实不符） */
+  function applyHoldingCode(
+    row: HoldingParseRow,
+    asset: AssetSearchItem
+  ): void {
+    const target = previewRows.value.find(r => r === row);
+    if (!target) return;
+    target.symbol = asset.code;
+    target.name = asset.name;
+    target.type = asset.type;
+    // 摘掉已失效的缺码告警（名称反查命中的「请核对」告警保留，它说的是另一件事）
+    target.warnings = (target.warnings ?? []).filter(
+      w => !w.includes("未识别到基金代码")
+    );
+    previewRows.value = [...previewRows.value];
+    ElMessage.success(`已补选 ${asset.name}（${asset.code}）`);
   }
 
   /** 有 error 的行标红（row-blocked 为 el-table.css 基线内置类） */
@@ -424,6 +462,12 @@ export function useEaccountImport() {
         importMode.value === "manual"
           ? "没有可导入的记录，请先填写持仓行"
           : "没有可对账的记录，请先上传文件"
+      );
+      return;
+    }
+    if (missingCodeCount.value > 0) {
+      ElMessage.warning(
+        `还有 ${missingCodeCount.value} 行没有基金代码，请在「基金」列搜索补选后再对账`
       );
       return;
     }
@@ -569,6 +613,8 @@ export function useEaccountImport() {
     previewPage,
     previewPageSize,
     errorCount,
+    missingCodeCount,
+    applyHoldingCode,
     parsedOk,
     importMode,
     aiTab,

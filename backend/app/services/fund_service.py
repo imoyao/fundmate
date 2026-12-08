@@ -30,6 +30,7 @@ from app.domains.funds.models import (
     RedeemRule,
 )
 from app.domains.positions.models import Position
+from app.domains.transactions.dates import confirm_day_expr, txn_day
 from app.domains.transactions.models import Transaction
 from app.services.adapters.xalpha_adapter import XalphaAdapter, validate_redemption_schedule
 
@@ -522,7 +523,7 @@ class FundService:
         # 只折叠 (区间, 费率) 完全一致的；区间相同费率不同的属真实歧义，保留原样。
         redeem_rules = _dedupe_rows_by(redeem_rules, lambda r: (r.start_day, r.end_day, float(r.rate)))
 
-        # 获取买入记录（FIFO），限本家庭
+        # 获取买入记录（FIFO），限本家庭。按**归属日**排序：NULL 的 confirm_date 在 SQLite 排最前
         buy_txns = (
             db.query(Transaction)
             .filter(
@@ -530,7 +531,7 @@ class FundService:
                 Transaction.txn_type == 'buy',
                 Transaction.family_id == family_id,
             )
-            .order_by(Transaction.confirm_date.asc())
+            .order_by(confirm_day_expr().asc())
             .all()
         )
         if not buy_txns:
@@ -551,9 +552,10 @@ class FundService:
                 shares = Money.min_unit_to_shares(txn.quantity)
                 deduct = min(remaining, shares)
                 price = Money.price_units_to_yuan(txn.price)
-                if not txn.confirm_date:
+                # 归属日：只看 confirm_date 会整批跳过「只有交易日」的批次（少算费 + FIFO 错位）
+                if (lot_day := txn_day(txn)) is None:
                     continue
-                days = (sell_date - txn.confirm_date).days
+                days = (sell_date - lot_day).days
                 matched = 0.0
                 for rule in redeem_rules:
                     if days >= rule.start_day:

@@ -17,23 +17,26 @@ from loguru import logger
 
 from app.core.constants import PositionSource
 from app.core.exceptions import ErrorCode, SBException
-from app.core.symbol_utils import normalize_by_venue
-from app.core.utils import show_time
+from app.core.symbol_utils import normalize_by_venue, strip_exchange_prefix
+from app.core.time_utils import today_shanghai
+from app.core.utils import iso_date_only, show_time
 from app.core.venues import venue_of_asset_type
 from app.domains.funds.models import Fund, FundVariety
 from app.domains.positions.models import Position
 from app.domains.securities.models import Security
-from app.domains.transactions.models import Transaction
 from app.domains.watchlist.models import WatchlistItem
-from app.services.fund_service import FundService
 from app.services.import_records import (
     SBImportError,
     StandardTransactionRecord,
     compute_record_hash,
 )
+from app.services.importer.batch_duplicate import mark_batch_duplicates
 from app.services.importer.linking import apply_linking_rules
 from app.services.importer.mappings import OP_TYPE_LABEL
+from app.services.importer.nav_fill import fill_missing_nav_and_shares
+from app.services.importer.near_duplicate import mark_duplicates
 from app.services.importer.registry import get_parser
+from app.services.importer.value_consistency import reconcile_amount_share_nav
 from app.services.txn_name_resolver import display_asset_name
 
 # 资金划转 = 钱在银行与证券账户之间搬动，方向由 business_type 的存入/取出表达。
@@ -144,6 +147,11 @@ class ParsingMixin:
             if not rec.import_hash:
                 rec.import_hash = parser.compute_import_hash(rec) if parser else compute_record_hash(source, rec)
 
+        # 三值自洽校验（金额 ÷ 份额 ⇒ 成交净值），见 importer/value_consistency。
+        # **必须排在算 hash 之后**：指纹含 nav，先改 nav 会让同一份 CSV 重导时
+        # 算出新指纹、被当成新行重复入库，且与库里历史指纹（按源列 2 位净值算）永久失配。
+        reconcile_amount_share_nav(records)
+
         # 转换为前端格式
         rows = []
         for rec in records:
@@ -152,8 +160,7 @@ class ParsingMixin:
                     'symbol': rec.symbol,
                     'name': rec.name,
                     # #2844 展示名称（只读派生，不入库）：券商原文不给标的的收益行
-                    # （基金红利拨入 / 红利入账）在预览里原本只有「--」，用户看不出
-                    # 这笔钱是什么。与流水列表共用同一个判据，避免两处文案漂移。
+                    # （基金红利拨入 / 红利入账）预览里原本只有「--」，与流水列表共用同一判据
                     'display_name': display_asset_name(
                         position_name=rec.name,
                         asset_type=rec.asset_type,
@@ -173,7 +180,9 @@ class ParsingMixin:
                     'fee_stamp_duty': float(rec.fee_stamp_duty) if rec.fee_stamp_duty is not None else None,
                     'fee_transfer_fee': float(rec.fee_transfer_fee) if rec.fee_transfer_fee is not None else None,
                     'fee_other': float(rec.fee_other) if rec.fee_other is not None else None,
-                    'trade_date': rec.confirm_date.isoformat() if rec.confirm_date else '',
+                    # 交易日与确认日是两列不同事实，预览行分列下发（否则「交易日期」显示确认日）
+                    'trade_date': iso_date_only(rec.trade_date),
+                    'confirm_date': iso_date_only(rec.confirm_date),
                     'account_name': rec.account_name,
                     'ledger_id': rec.ledger_id,  # 回传 confirm 用：缺了它落库不挂账户且去重失效
                     'contract_id': rec.transaction_id or '',
@@ -189,31 +198,22 @@ class ParsingMixin:
                     'link_warning': rec.link_warning or '',
                     # 被配对规则消费（非空 = 不入账：效果已由同组主记录覆盖）
                     'consumed_by': rec.consumed_by or '',
-                    # 展示层显式转 float（#1375 阶段二）：字段已是 Decimal，
-                    # Flask JSON 会把 Decimal 序列化成字符串，前端契约要求 number
+                    # 展示层显式转 float（#1375 阶段二）：Decimal 直传会被 Flask JSON 序列化成字符串
                     'trade_amount': float(rec.trade_amount),
                     'net_amount': float(rec.net_amount),
                     'notes': rec.raw_op_type or '',
                     'source': rec.source,  # 前端回传用
                     'is_calculated': rec.is_calculated,
+                    # 净值来源（'implied' = 金额÷份额反推）与三值矛盾提示；
+                    # 与 link_warning 分开：配对税额存疑 ≠ 金额份额对不上，前端分档展示
+                    'nav_basis': rec.nav_basis,
+                    'nav_warning': rec.nav_warning,
                 }
             )
 
-        # 去重检查（#1020 / #1065：去重作用域降为 ledger 级，查询补 ledger_id 维度）
-        # 与复合唯一约束 (ledger_id, import_hash) 对齐：DB 端先按 hash 子集缩小，
-        # Python 端再按 (ledger_id, import_hash) 精确判定，避免跨账本误判重复。
-        hashes = [r['import_hash'] for r in rows if r.get('import_hash')]
-        existing_pairs = set()
-        if hashes:
-            for t in (
-                self.db.query(Transaction.ledger_id, Transaction.import_hash)
-                .filter(Transaction.family_id == self.family_id, Transaction.import_hash.in_(hashes))
-                .all()
-            ):
-                existing_pairs.add((t.ledger_id, t.import_hash))
-        for row in rows:
-            if row.get('import_hash') and (row.get('ledger_id'), row['import_hash']) in existing_pairs:
-                row['is_duplicate'] = True
+        # 去重：精确指纹 + 跨来源近似命中（见 near_duplicate.py）；批内同日同标同额只标注不拦
+        mark_duplicates(self.db, self.family_id, rows)
+        mark_batch_duplicates(rows)
 
         error_count = sum(1 for r in rows if r.get('error'))
         duplicate_count = sum(1 for r in rows if r.get('is_duplicate'))
@@ -240,10 +240,9 @@ class ParsingMixin:
             'source_row_count': getattr(parser, 'source_row_count', None),
             'ignored_row_count': getattr(parser, 'ignored_row_count', 0),
         }
-        # 配对（兑息+代扣税 / 兑付+股份转出）在所有解析器的共同出口统一做：
-        # 规则按 business_type 匹配，与平台无关（#2836，见 importer/linking.py）。
-        # 放在这里而不是各解析器内部，是因为「哪些行描述同一笔现金流」是业务语义，
-        # 不该由每个解析器各写一遍、更不该按原始中文操作名硬匹配。
+        # 配对（兑息+代扣税 / 兑付+股份转出）在所有解析器的共同出口统一做：规则按
+        # business_type 匹配，与平台无关（#2836，见 importer/linking.py）。放这里是因为
+        # 「哪些行描述同一笔现金流」是业务语义，不该每个解析器各写一遍。
         for warning in apply_linking_rules(records):
             logger.warning(f'配对提示: {warning}')
         for record in records:
@@ -288,7 +287,11 @@ class ParsingMixin:
             errors.append(SBImportError(line_num, 'symbol', '证券代码不能为空'))
         if record.amount <= 0:
             errors.append(SBImportError(line_num, 'amount', '确认金额必须大于0'))
-        if record.confirm_date and record.confirm_date > datetime.now().date():
+        # 业务日统一东八区：datetime.now() 在 UTC 16-24 是「昨天」，会把今天的确认日判成未来。
+        # 判**交易日**：确认日 T+1 在今天买入时就是明天，拿它把关会拒收当天流水
+        if record.trade_date and record.trade_date > today_shanghai():
+            errors.append(SBImportError(line_num, 'trade_date', '交易日期不能晚于今天'))
+        elif not record.trade_date and record.confirm_date and record.confirm_date > today_shanghai():
             errors.append(SBImportError(line_num, 'confirm_date', '确认日期不能晚于今天'))
         return errors
 
@@ -327,7 +330,8 @@ class ParsingMixin:
 
     def _batch_query_asset_info(self, records):
         """批量查询基金和股票的名称、类型"""
-        fund_codes = {r.symbol for r in records if r.asset_type == 'fund' and r.symbol}
+        # 基金查表键一律剥前缀：funds.fund_code 恒为裸码，symbol 可能是场内形态（如 SZ161725）。
+        fund_codes = {strip_exchange_prefix(r.symbol) for r in records if r.asset_type == 'fund' and r.symbol}
         stock_codes = {r.symbol for r in records if r.asset_type in ('stock', 'etf', 'bond') and r.symbol}
 
         fund_name_map = {}
@@ -355,14 +359,16 @@ class ParsingMixin:
         """填充名称和显示类型，识别货币基金"""
         fund_name_map, fund_type_map = fund_map
         for r in records:
+            # 与 _batch_query_asset_info 同一把查表键（裸码），否则 map 键对不上、名称/类型留空
+            fund_code = strip_exchange_prefix(r.symbol or '')
             if not r.name:
                 if r.asset_type == 'fund':
-                    r.name = fund_name_map.get(r.symbol, r.symbol)
+                    r.name = fund_name_map.get(fund_code, r.symbol)
                 elif r.asset_type in ('stock', 'etf', 'bond'):
                     r.name = stock_map.get(r.symbol, r.symbol)
 
             if r.asset_type == 'fund' and not r.display_type:
-                r.display_type = fund_type_map.get(r.symbol, '')
+                r.display_type = fund_type_map.get(fund_code, '')
                 if '货币' in r.display_type:
                     r.asset_type = 'money_fund'
 
@@ -374,33 +380,8 @@ class ParsingMixin:
                     r.display_type = '货币型'
 
     def _fill_missing_nav_and_shares(self, records):
-        needed = [
-            r for r in records if r.asset_type == 'fund' and r.symbol and r.confirm_date and (not r.nav or not r.shares)
-        ]
-        if not needed:
-            return
-
-        # 按日期分组
-        date_groups = {}
-        for r in needed:
-            dt = r.confirm_date
-            if dt not in date_groups:
-                date_groups[dt] = set()
-            date_groups[dt].add(r.symbol)
-
-        for dt, symbols in date_groups.items():
-            symbol_list = list(symbols)
-            nav_map = FundService.get_fund_nav_map(self.db, symbol_list, dt)
-            for r in needed:
-                if r.confirm_date == dt and r.symbol in nav_map:
-                    nav = nav_map[r.symbol]
-                    if nav and nav > 0:
-                        r.nav = nav.quantize(Decimal('0.0001'))
-                        if r.amount and r.amount > 0:
-                            # 份额精度修复（2026-08-17）：0.00 → 0.0000，与项目份额最小单位
-                            # min_unit（份×10000）对齐；预估份额（is_calculated=True）精度提升低风险
-                            r.shares = (r.amount / r.nav).quantize(Decimal('0.0000'))
-                        r.is_calculated = True
+        """三件套补齐（金额 / 份额 / 净值，缺哪个补哪个）——口径与边界见 importer/nav_fill。"""
+        fill_missing_nav_and_shares(self.db, records)
 
     @show_time
     def _match_fund_by_name(self, fund_name: str) -> Optional[str]:
@@ -520,8 +501,16 @@ class ParsingMixin:
             'dividend_amount': record.amount if is_dividend else Decimal('0'),  # 原始元
             'net_amount': net_amount_val,  # 原始元
             'family_id': self.family_id,
-            # 配股缴款数量由比例算出，不走「一手起买」申报校验（#541）
-            'skip_lot_check': getattr(record, 'raw_op_type', '') == '配股缴款',
+            # 导入是**回放已成交的历史**，不是下单申报：整手 / 起买单位由券商在成交
+            # 那一刻就执行过了，落库再判一次只会把合法的碎股挡在门外。2026-11-30 真机
+            # 一次撞到三种——场内 LOF 申购 79 份（份额由「金额 ÷ 净值」决定，本就不受
+            # 整手约束）、科创板 590 股（200 起、步长 1）、转托管转入 1591 股（划转无
+            # 申报规则），9 行全被「一手起买」拒收。卖出侧早就这么做（
+            # `position_sell_import` 恒传 True），买入侧一直没跟上；#541 的「配股缴款
+            # 豁免」是同一判断的特例，这里收口成一条。数量 > 0 / 价格 > 0 仍然把关
+            # （`ledger_guard.regular_field_error` + `_validate_buy_inputs`），
+            # 放弃的只是「是否符合申报单位」。
+            'skip_lot_check': True,
         }
 
 

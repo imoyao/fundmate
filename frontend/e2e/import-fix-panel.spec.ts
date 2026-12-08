@@ -1,5 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
+import { chooseUploadSource } from "./support/importFlow";
 
 /**
  * #1792 批量修正面板（抽屉改内联 + 四分区能力 + 撤销栈 + 阈值形态切换）。
@@ -201,6 +202,7 @@ async function openPreview(page: Page, rows: typeof BATCH_ROWS) {
     })
     .first()
     .click();
+  await chooseUploadSource(page);
 
   await page.locator(".golden-upload input[type=file]").setInputFiles({
     name: "trades.csv",

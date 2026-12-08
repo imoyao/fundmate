@@ -3,7 +3,7 @@
   <el-dialog
     v-model="p.emailDialogVisible"
     title="修改登录邮箱"
-    width="420px"
+    :width="'var(--dialog-width-compact)'"
     :close-on-click-modal="false"
   >
     <el-form
@@ -38,7 +38,7 @@
   <el-dialog
     v-model="p.passwordDialogVisible"
     title="修改登录密码"
-    width="420px"
+    :width="'var(--dialog-width-compact)'"
     :close-on-click-modal="false"
   >
     <el-form

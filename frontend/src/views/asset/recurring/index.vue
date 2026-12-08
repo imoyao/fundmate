@@ -7,7 +7,7 @@
     <div
       class="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between"
     >
-      <div>
+      <div class="min-w-0">
         <h2
           class="text-2xl font-bold whitespace-nowrap"
           :style="{ color: 'var(--text-primary)' }"
@@ -18,10 +18,13 @@
           记录每期投多少、什么时候投。执行情况按流水现算（只认关联到该计划的买入）
         </p>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2 md:shrink-0">
+        <!-- 宽度只能内联给：.el-select 自带 width:100%（无层样式压过 @layer 里的 w-28），
+             写 class 会被静默忽略 → 下拉撑满整组、把按钮挤到第二行。同
+             docs/design/account-dialog-form.md §4.1 的无层/有层口径。 -->
         <el-select
           v-model="statusFilter"
-          class="w-28"
+          style="width: 7rem"
           placeholder="全部状态"
           @change="fetchPlans"
         >

@@ -89,6 +89,10 @@ const emit = defineEmits<{ changed: [id: number | undefined] }>();
 interface PositionTxnRow {
   id?: number;
   txn_type?: string;
+  /** 展示类型（设计 §3.4）：转换腿 = convert */
+  display_type?: string | null;
+  /** 转换腿的组信息 */
+  conversion?: import("@/api/transactions").ConversionMeta | null;
   quantity?: number | null;
   price?: number | null;
   amount?: number | null;

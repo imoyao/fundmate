@@ -72,6 +72,9 @@ CLONE_FILES = (
     # 被跳过）。守卫扫 `.github/workflows/`，空目录会判「结论不可信」⇒ 整目录随克隆搬过去。
     'scripts/guard_workflow_definition_source.py',
     '.github/workflows/',
+    # TD-034 的 done 判据是 `file present=true`（`analytics/post_clear.py` 真拆出来才算债消）。
+    # 克隆里缺这份会被读成「判据未满足 ⇒ 假闭环」——假红，且方向与事实相反。
+    'backend/app/services/analytics/post_clear.py',
 )
 
 

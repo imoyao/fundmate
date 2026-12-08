@@ -220,24 +220,59 @@ test("已声明脏基线的快速录入表单，挂载时必须先复位一次",
   assert.ok(checked > 0, "至少应检查到一个表单，否则本条守门是空转");
 });
 
+/**
+ * 页面 + 它 import 的**本地模块**的正文（去注释）。
+ *
+ * 为什么不止读页面文件（2026-12-07）：脏判定的载体可以从页面搬进 composable
+ * （`index.vue` 六个表单 ref + 任一脏 → `manualView/useManualForms.ts`，
+ * 页面因此从 492 行压回 396 行）。判据要守的是「页面级的守卫真的读到了每个
+ * 表单的 isDirty」，而不是「这几行必须长在某个路径里」——把载体认死会让
+ * 合法的抽取动作被判红，逼人为了过守卫把逻辑塞回上帝页面。
+ *
+ * 但也不能放宽成「全仓搜一遍」：那样一个没人 import 的死文件就能满足判据。
+ * 故只认**页面 import 到的本地模块**，且只认一层（越过一层就等于脱离页面）。
+ */
+function pageAndLocalModules(page) {
+  const raw = readFileSync(join(process.cwd(), page), "utf8");
+  const texts = [{ file: page, text: stripComments(raw) }];
+  for (const m of raw.matchAll(/from\s+["'](\.[^"']+)["']/g)) {
+    const base = join(process.cwd(), page, "..", m[1]).replace(/\\/g, "/");
+    for (const cand of [base, `${base}.ts`, `${base}.vue`, `${base}/index.ts`]) {
+      try {
+        texts.push({ file: cand, text: stripComments(readFileSync(cand, "utf8")) });
+        break;
+      } catch {
+        // 不是文件（例如指向目录下别的扩展名）：跳过
+      }
+    }
+  }
+  return texts;
+}
+
 test("#1891：挂了快速录入表单的页面必须接上未保存守卫", () => {
   const page =
     "frontend/src/views/asset/investment/manual/index.vue";
-  const t = stripComments(readFileSync(join(process.cwd(), page), "utf8"));
+  const pageText = stripComments(readFileSync(join(process.cwd(), page), "utf8"));
+  const modules = pageAndLocalModules(page);
+  const t = [pageText, ...modules.filter(m => m.file !== page).map(m => m.text)].join("\n");
 
-  // 页面挂了三个表单
+  // 页面挂了三个表单（这条只看页面本身：组件标签必须在页面模板里）
   for (const form of ["BuyForm", "SellForm", "DividendForm"]) {
-    assert.match(t, new RegExp(`<${form}`), `页面应挂载 ${form}`);
+    assert.match(pageText, new RegExp(`<${form}`), `页面应挂载 ${form}`);
   }
   // 守卫必须真的调了，而不是只 import
   assert.match(
-    t,
+    pageText,
     /useUnsavedChangesGuard\s*\(/,
     "页面必须调 useUnsavedChangesGuard，否则填一半切走会静默丢数据"
   );
-  // 且脏状态要真的读到了三个表单（只看 isDirty 存在不够）
+  // 且脏状态要真的读到了三个表单（只看 isDirty 存在不够）；载体可以在页面或它 import 的模块里
   for (const form of ["buyFormRef", "sellFormRef", "dividendFormRef"]) {
-    assert.match(t, new RegExp(`${form}\\.value\\?\\.isDirty`), `守卫应读 ${form}.isDirty`);
+    assert.match(
+      t,
+      new RegExp(`${form}\\.value\\?\\.isDirty`),
+      `守卫应读 ${form}.isDirty`
+    );
   }
 });
 
@@ -274,10 +309,24 @@ test("#1891：三个快速录入表单都必须 expose isDirty", () => {
 
 test("#1891：切换操作类型前必须确认（v-if 销毁表单，路由守卫拦不住）", () => {
   const page = "frontend/src/views/asset/investment/manual/index.vue";
-  const t = stripComments(readFileSync(join(process.cwd(), page), "utf8"));
+  const hook = "frontend/src/views/asset/investment/manual/manualView/useOpTypeSwitch.ts";
+  const pageText = stripComments(readFileSync(join(process.cwd(), page), "utf8"));
+  const t = stripComments(readFileSync(join(process.cwd(), hook), "utf8"));
+
+  // 判据一：页面必须真的用上那份守卫（否则实现躺在 composable 里没人调也能过）
+  assert.match(
+    pageText,
+    /useOpTypeSwitch\s*\(/,
+    "页面必须接 useOpTypeSwitch，否则 opType 会退回裸 ref、绕过切换确认"
+  );
+  assert.match(
+    pageText,
+    /isFormDirty:\s*\(\)\s*=>\s*isFormDirty\.value/,
+    "守卫必须读到页面级脏状态（否则切换永远不确认）"
+  );
 
   for (const name of ["stockOpType", "fundOpType"]) {
-    const m = t.match(new RegExp(`const ${name} = computed\\(\\{[\\s\\S]*?\\n\\}\\);`));
+    const m = t.match(new RegExp(`const ${name} = computed\\(\\{[\\s\\S]*?\\n\\s*\\}\\);`));
     assert.ok(m, `${name} 应是 computed（setter 才能拦切换），当前是 ref 就会绕过守卫`);
     // 注意 `set` 与 `(` 之间还有冒号：对象方法写法是 `set: (v) => {}`
     assert.match(m[0], /set\s*:\s*\(/, `${name} 的 computed 应有 setter`);
@@ -285,7 +334,7 @@ test("#1891：切换操作类型前必须确认（v-if 销毁表单，路由守�
   }
 
   // 切换在途锁：没有它，连点会弹多个确认框
-  assert.match(t, /opTypeSwitching/, "应有切换在途锁，防止连点弹多个确认框");
+  assert.match(t, /switching/, "应有切换在途锁，防止连点弹多个确认框");
 });
 
 /**

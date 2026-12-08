@@ -127,6 +127,7 @@ import {
   discActionOf
 } from "../utils/discAction";
 import { decideDanglingAction } from "../utils/danglingRefEnrichScope";
+import { runUnownedPrimary } from "../composables/useUnownedReattach";
 import { ACTION_RISK_HINTS } from "../utils/reconLabels";
 import RecordTaxDialog from "./RecordTaxDialog.vue";
 import DanglingRefRemediationDialog from "./DanglingRefRemediationDialog.vue";
@@ -148,7 +149,6 @@ const emit = defineEmits<{
   ghostUndoIgnore: [item: GhostDuplicateIgnore];
   goTo: [to: string | { name: string }];
   fixOrphan: [item: ReconQueueItem];
-  recognize: [];
   refresh: [key: string];
 }>();
 
@@ -157,7 +157,6 @@ const isDone = computed(() => props.item.state === "done");
 const doneText = computed(() => {
   if (kind.value === "ghostIgnored")
     return "这组重复交易已经忽略，可在下方撤销。";
-  if (kind.value === "import") return "这是导入入口，不是一笔待处理记录。";
   return "这条待办已经处理过了。";
 });
 
@@ -193,7 +192,6 @@ async function ackTax(): Promise<void> {
     taxAcking.value = false;
   }
 }
-
 /** 域 F 阶段载荷：阶段已在 payload.stage，组件不再重算判据 */
 const danglingPayload = computed(() =>
   kind.value === "danglingStage"
@@ -208,7 +206,6 @@ const remediationVisible = ref(false);
 const remediationMode = ref<"enrich" | "delete">("enrich");
 const rebuildVisible = ref(false);
 const mislinkVisible = ref(false);
-
 /** 执行区决策（判据在 `danglingRefEnrichScope.decideDanglingAction`）：主动作文字 + 重建接线 */
 const action = computed(() =>
   decideDanglingAction(
@@ -217,7 +214,6 @@ const action = computed(() =>
     props.item.actionLabel
   )
 );
-
 function openRemediation(mode: "enrich" | "delete"): void {
   remediationMode.value = mode;
   remediationVisible.value = true;
@@ -227,12 +223,14 @@ function openRemediation(mode: "enrich" | "delete"): void {
 function runPrimary(): void {
   const payload = danglingPayload.value;
   if (!payload) return;
-  if (payload.stage === "unowned") {
-    if (action.value.unowned?.outcome === "fill") openRemediation("enrich");
-    else if (action.value.unowned?.outcome === "rebuild")
-      rebuildVisible.value = true;
-    return;
-  }
+  if (payload.stage === "unowned")
+    return runUnownedPrimary(action.value, payload.groups[0]!, {
+      onFill: () => openRemediation("enrich"),
+      onRebuild: () => {
+        rebuildVisible.value = true;
+      },
+      onDone: () => emit("refresh", "dangling")
+    });
   if (payload.stage === "reattach") {
     emit("fixDangling", payload.groups[0]!);
     return;
@@ -331,17 +329,6 @@ const actions = computed(() => {
       return item.state === "ready"
         ? [{ label: "确认归入账本", run: () => emit("fixOrphan", item) }]
         : [];
-    case "import":
-      return [
-        {
-          label: "AI 识别",
-          run: () => emit("recognize")
-        },
-        {
-          label: "前往交易导入",
-          run: () => emit("goTo", "/inventory/investment/import")
-        }
-      ];
     default:
       return [];
   }

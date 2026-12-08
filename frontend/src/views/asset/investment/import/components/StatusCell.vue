@@ -47,6 +47,9 @@ const feeHint = computed(() => {
  * 与过户费），一刀切禁勾会让几百行需要手工放行。要的是「说得对」，不是「拦得死」。
  */
 const mismatchHint = computed(() => {
+  // 后端已判出「金额 / 份额 / 净值」三值矛盾时，它的文案带三个原始数字、更准：
+  // 前端只能看「数量×单价 vs 金额」，分不清是净值列精度不足、还是某一列错位。
+  if (props.row.nav_warning) return props.row.nav_warning;
   const diff = feeDiffOf(props.row);
   const fee = Math.abs(Number(props.row.fee) || 0);
   return (
@@ -80,6 +83,16 @@ const mismatchHint = computed(() => {
     placement="top"
   >
     <el-tag type="warning" size="small">重复</el-tag>
+  </el-tooltip>
+  <!-- 批内「同日同标同额」：判据分不清「同一笔导了两次」与「同一天真买了两笔
+       等额」，所以只提醒、不替用户删——这行仍会正常导入（后端仅写
+       duplicate_warning，绝不置 is_duplicate）。 -->
+  <el-tooltip
+    v-else-if="kind === 'duplicateWarning'"
+    :content="row.duplicate_warning"
+    placement="top"
+  >
+    <el-tag type="warning" size="small">疑似重复</el-tag>
   </el-tooltip>
   <el-tag v-else-if="kind === 'error'" type="danger" size="small">错误</el-tag>
   <!-- #2836：与「金额不符」同一批补上的分支。代码未匹配的行原先也一路落到

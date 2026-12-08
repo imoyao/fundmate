@@ -41,19 +41,31 @@ interface SummaryItem {
 const items = computed<SummaryItem[]>(() => {
   const s = props.summary;
   if (!s) return [];
-  return [
+  const base: SummaryItem[] = [
     {
       key: "买入",
       value: money(s.buy.amount),
       count: s.buy.count,
-      title: "成交额，不含手续费（手续费单独一行）"
+      title: "成交额，不含手续费（手续费单独一行）；转换的不计入"
     },
     {
       key: "卖出",
       value: money(s.sell.amount),
       count: s.sell.count,
-      title: "成交额，不含手续费"
-    },
+      title: "成交额，不含手续费；转换的不计入"
+    }
+  ];
+  // 转换单独成卡：它不是新申购/赎回，混进买卖会让用户对账时以为多了一笔成交。
+  // 只在真有转换时出现，空着一格「¥0.00」反而像坏了。
+  if (s.convert && s.convert.count > 0) {
+    base.push({
+      key: "转换",
+      value: signedMoney(s.convert.amount),
+      count: s.convert.count,
+      title: "转入 − 转出（正数＝净投入）；笔数按转换组算"
+    });
+  }
+  base.push(
     {
       key: "分红",
       value: money(s.dividend.amount),
@@ -70,10 +82,11 @@ const items = computed<SummaryItem[]>(() => {
       key: "净投入",
       value: signedMoney(s.net_invested),
       count: null,
-      title: "买入 + 手续费 − 卖出 − 分红；正数＝净投入，负数＝净取出",
+      title: "买入 + 转换 + 手续费 − 卖出 − 分红；正数＝净投入，负数＝净取出",
       emphasized: true
     }
-  ];
+  );
+  return base;
 });
 </script>
 

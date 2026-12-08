@@ -14,13 +14,20 @@ import {
   assetCodeText,
   CLEARED_BADGE_TITLE,
   compareTradeDate,
+  displayTypeOf,
+  foldTransferGroups,
   formatTradeDate,
   isAccountLevel,
+  isConversionRow,
   isInternalSymbol,
+  isSellRow,
   parseMigrationNote,
   positionStateOf,
   statusTone,
+  transferEditBlockedReason,
   typeClass,
+  typeClassOf,
+  typeLabelOf,
   type TransactionRow
 } from "../model";
 
@@ -218,5 +225,167 @@ describe("parseMigrationNote", () => {
     const r = parseMigrationNote("2026-08-14 买入");
     expect(r.isMigration).toBe(false);
     expect(r.displayText).toBe("2026-08-14 买入");
+  });
+});
+
+describe("转换腿的展示口径（设计 §3.4 / §6.6）", () => {
+  it("display_type 优先于 txn_type：转换腿不再显示成买入/卖出", () => {
+    const out = row({
+      type: "sell",
+      display_type: "convert",
+      conversion: { role: "out" }
+    });
+    const inn = row({
+      type: "buy",
+      display_type: "convert",
+      conversion: { role: "in" }
+    });
+    const refund = row({
+      type: "deposit",
+      display_type: "convert",
+      conversion: { role: "refund" }
+    });
+    expect(displayTypeOf(out)).toBe("convert");
+    expect(isConversionRow(out)).toBe(true);
+    expect(typeLabelOf(out)).toBe("转换转出");
+    expect(typeLabelOf(inn)).toBe("转换转入");
+    expect(typeLabelOf(refund)).toBe("转换退款");
+    // 转换是内部划转，不套买入红/卖出绿
+    expect(typeClassOf(out)).toBe("txn-type--info");
+    expect(typeClassOf(inn)).toBe("txn-type--info");
+  });
+
+  it("普通流水仍走 TXN_TYPE_LABELS，着色不变", () => {
+    expect(typeLabelOf(row({ type: "buy" }))).toBe("买入");
+    expect(typeLabelOf(row({ type: "sell" }))).toBe("卖出");
+    expect(typeClassOf(row({ type: "buy" }))).toBe("txn-type--rise");
+    expect(typeClassOf(row({ type: "sell" }))).toBe("txn-type--fall");
+  });
+
+  it("旧接口没有 display_type 时退回 type，不影响存量行", () => {
+    expect(displayTypeOf(row({ type: "buy" }))).toBe("buy");
+    expect(isConversionRow(row({ type: "buy" }))).toBe(false);
+  });
+});
+
+describe("转托管腿与折叠（转托管设计 §4）", () => {
+  const leg = (
+    id: number,
+    role: "out" | "in",
+    symbol: string,
+    overrides: Partial<TransactionRow> = {}
+  ): TransactionRow => ({
+    id,
+    type: role === "out" ? "sell" : "buy",
+    display_type: "transfer",
+    transfer: {
+      role,
+      group_no: "Z20261204AAAA",
+      direction: "OTC->EXCHANGE",
+      peer_symbol: role === "out" ? "SZ161715" : "161715"
+    },
+    symbol,
+    quantity: 390,
+    price: 2.561,
+    amount: 998.79,
+    fee: role === "out" ? 5 : 0,
+    ...overrides
+  });
+
+  it("同组两腿折成一行：本体取转出腿，组信息挂 transfer_group", () => {
+    const rows = [
+      leg(1, "out", "161715"),
+      leg(2, "in", "SZ161715"),
+      { id: 3, type: "buy", symbol: "SZ000001" } as TransactionRow
+    ];
+    const folded = foldTransferGroups(rows);
+    expect(folded).toHaveLength(2);
+    expect(folded[0].id).toBe(1);
+    expect(folded[0].transfer_group).toMatchObject({
+      group_no: "Z20261204AAAA",
+      quantity: 390,
+      from_symbol: "161715",
+      to_symbol: "SZ161715"
+    });
+    expect(folded[1].transfer_group).toBeUndefined();
+  });
+
+  it("折叠行类型标签是「转托管」、着色中性；腿按角色显示", () => {
+    const [folded] = foldTransferGroups([
+      leg(1, "out", "161715"),
+      leg(2, "in", "SZ161715")
+    ]);
+    expect(typeLabelOf(folded)).toBe("转托管");
+    expect(typeClassOf(folded)).toBe("txn-type--info");
+    expect(typeLabelOf(leg(9, "out", "161715"))).toBe("转托管转出");
+    expect(typeLabelOf(leg(10, "in", "SZ161715"))).toBe("转托管转入");
+  });
+
+  it("分页边界单腿过页：不折叠，保持腿形态（不会读成真实买卖）", () => {
+    const rows = [
+      leg(1, "out", "161715"),
+      { id: 3, type: "buy" } as TransactionRow
+    ];
+    const folded = foldTransferGroups(rows);
+    expect(folded).toHaveLength(2);
+    expect(folded[0].transfer_group).toBeUndefined();
+    expect(typeLabelOf(folded[0])).toBe("转托管转出");
+  });
+
+  it("原行顺序保留：折行出现在转出腿原本的位置", () => {
+    const rows = [
+      { id: 0, type: "dividend" } as TransactionRow,
+      leg(1, "out", "161715"),
+      { id: 5, type: "deposit" } as TransactionRow,
+      leg(2, "in", "SZ161715")
+    ];
+    const folded = foldTransferGroups(rows);
+    expect(folded.map(r => r.id)).toEqual([0, 1, 5]);
+  });
+
+  it("成组行编辑置灰：腿与折叠行都给原因，普通行给空串", () => {
+    expect(transferEditBlockedReason(leg(1, "out", "161715"))).not.toBe("");
+    const [folded] = foldTransferGroups([
+      leg(1, "out", "161715"),
+      leg(2, "in", "SZ161715")
+    ]);
+    expect(transferEditBlockedReason(folded)).not.toBe("");
+    expect(
+      transferEditBlockedReason({ id: 3, type: "buy" } as TransactionRow)
+    ).toBe("");
+  });
+});
+
+/**
+ * 「所属轮次」入口的判据（流水页遗留项）。
+ *
+ * 这条判据决定「哪个按钮存在」。判错的两种方向都很难看：
+ * 判窄了 ⇒ 转换转出这类真实卖出 leg 没有入口，用户以为那笔不算一轮；
+ * 判宽了 ⇒ 买入 / 资金流水 / 内部占位码上多出一个按钮，点了只说「未找到」。
+ */
+describe("isSellRow", () => {
+  it("卖出且有代码 → 有入口", () => {
+    expect(isSellRow(row({ type: "sell", symbol: "600519" }))).toBe(true);
+  });
+
+  it("转换转出（type=sell、display_type=convert）→ 仍有入口", () => {
+    // 后端 `_aggregate` 只认 txn_type=='sell'，转换转出在清仓周期里就是一条卖出 leg
+    expect(
+      isSellRow(
+        row({ type: "sell", display_type: "convert", symbol: "161715" })
+      )
+    ).toBe(true);
+  });
+
+  it("买入 / 分红 / 资金流水 → 无入口（还没卖过的持仓没有轮次）", () => {
+    expect(isSellRow(row({ type: "buy", symbol: "600519" }))).toBe(false);
+    expect(isSellRow(row({ type: "dividend", symbol: "600519" }))).toBe(false);
+    expect(isSellRow(row({ type: "withdraw", symbol: null }))).toBe(false);
+  });
+
+  it("无代码或内部占位码 → 无入口（无从反查身份键）", () => {
+    expect(isSellRow(row({ type: "sell", symbol: "" }))).toBe(false);
+    expect(isSellRow(row({ type: "sell", symbol: null }))).toBe(false);
+    expect(isSellRow(row({ type: "sell", symbol: "_CASH_" }))).toBe(false);
   });
 });

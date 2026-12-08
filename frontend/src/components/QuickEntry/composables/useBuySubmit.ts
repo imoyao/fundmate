@@ -8,6 +8,7 @@ import {
   type useSecurityPriceRange
 } from "@/composables/useSecurityPrice";
 import { buildBuyPayload } from "../buyFormPayload";
+import type { BuyPositionPayload } from "../buyFormPayload";
 import type { BuyQuantityMeta } from "../buyQuantityMeta";
 import {
   buildBuySnapshot,
@@ -223,5 +224,33 @@ export function useBuySubmit(deps: {
     }
   }
 
-  return { rules, handleSubmit };
+  /**
+   * 预览用载荷：只组装，不做校验、不提交。
+   *
+   * 「算不出数」时返回 null（还没选标的 / 份额与金额都缺），预览条据此显示
+   * 待填写而不是送一份半成品去换 400。真正的校验（超卖、价格超区间）由预览接口
+   * 用同一份写路径回答，这里不写第二套判断。
+   */
+  function buildPreviewPayload(): BuyPositionPayload | null {
+    if (!form.symbol || !form.trade_date) return null;
+    const quantity = form.shares ?? 0;
+    const navPending = form.type === "fund" && deps.navMissing.value;
+    const mode = deps.quantityMeta.value.mode;
+    if (mode === "none") {
+      if (!(form.buyAmount && form.buyAmount > 0)) return null;
+    } else if (!navPending && quantity <= 0) {
+      return null;
+    }
+    return buildBuyPayload({
+      form,
+      accountName: deps.getAccountName(),
+      quantity,
+      confirmDate: deps.confirmDate.value ?? "",
+      navPending,
+      navDate: deps.actualNavDate.value ?? "",
+      feeMode: deps.feeMode.value
+    });
+  }
+
+  return { rules, handleSubmit, buildPreviewPayload };
 }

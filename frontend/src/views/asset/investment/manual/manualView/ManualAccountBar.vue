@@ -10,6 +10,7 @@
 import { IconifyIconOffline } from "@/components/ReIcon";
 import AssetTypeBadge from "@/components/AssetTypeBadge/index.vue";
 
+import ManualSectionTitle from "./ManualSectionTitle.vue";
 import { useManualQuickAdd } from "./useManualQuickAdd";
 
 /** 下拉项只需要这几个字段，不引入 Ledger 全量类型（`useQuickEntry` 给的是 any[]）。
@@ -63,21 +64,16 @@ function submit() {
   <!-- 账户栏：下边框分区，不铺整块底色。
        原先用 --bg-soft 大色块铺底，在本页「卡片 + 表单」的层级里像一块补丁：
        账户是上下文、不是内容容器。改用一条 --border-subtle 分隔线划开，
-       select 回到输入基线契约的常规外观（不再 :deep 清底色/描边，见 design.md #1772）。 -->
-  <div
-    class="account-bar flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-  >
-    <div class="flex-1 flex items-center gap-3">
-      <span
-        class="text-xs font-medium"
-        :style="{ color: 'var(--color-danger)' }"
-        >*</span
-      >
-      <span
-        class="text-sm font-medium"
-        :style="{ color: 'var(--text-secondary)' }"
-        >交易账户</span
-      >
+       select 回到输入基线契约的常规外观（不再 :deep 清底色/描边，见 design.md #1772）。
+
+       必填标记改由 ManualSectionTitle 承担（`aria-hidden` 的星号 + select 上的
+       `aria-required`）：此前是一个手写的 `<span>*</span>` 排在「交易账户」前面，
+       读屏会念出「星号」，而 select 与它没有任何关联。 -->
+  <div class="account-bar flex flex-col gap-3">
+    <ManualSectionTitle :index="1" title="交易账户" required />
+    <div
+      class="flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+    >
       <el-select
         v-model="selectedLedgerId"
         class="flex-1 account-select"
@@ -85,6 +81,8 @@ function submit() {
         placeholder="请选择交易账户以开始记账"
         filterable
         size="large"
+        aria-label="交易账户"
+        aria-required="true"
       >
         <el-option
           v-for="ledger in options"
@@ -102,19 +100,19 @@ function submit() {
           </div>
         </el-option>
       </el-select>
-    </div>
 
-    <!-- 快捷创建按钮（非卖出/赎回/转换时显示）
-         次按钮语义：不用 `type="primary" text`——theme.scss 把主按钮文字色定为
-         --text-inverse（白），text 变体又是透明底，白字透明底＝整颗按钮隐身。 -->
-    <el-button
-      v-if="!showQuickAdd && canCreate"
-      class="account-create-btn"
-      size="small"
-      @click="showQuickAdd = true"
-    >
-      <IconifyIconOffline icon="ep:plus" class="mr-1" /> 新建账户
-    </el-button>
+      <!-- 快捷创建按钮（非卖出/赎回/转换时显示）
+           次按钮语义：不用 `type="primary" text`——theme.scss 把主按钮文字色定为
+           --text-inverse（白），text 变体又是透明底，白字透明底＝整颗按钮隐身。 -->
+      <el-button
+        v-if="!showQuickAdd && canCreate"
+        class="account-create-btn"
+        size="small"
+        @click="showQuickAdd = true"
+      >
+        <IconifyIconOffline icon="ep:plus" class="mr-1" /> 新建账户
+      </el-button>
+    </div>
   </div>
 
   <!-- 极简创建账户的折叠面板 -->

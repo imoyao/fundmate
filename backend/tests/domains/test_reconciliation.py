@@ -63,6 +63,34 @@ def _sell_txn(db, ledger_id, symbol, quantity, confirm_date, position_id=None):
     return txn
 
 
+def _sell_txn_trade_date_only(db, ledger_id, symbol, quantity, trade_date, position_id=None):
+    """只有 trade_date、confirm_date 为 NULL 的卖出（002340 真实库形态）。
+
+    渠道导入的清仓卖出常缺确认日：库里 confirm_date 是 NULL、trade_date 照常存在。
+    002340 的「份额对不上」差异卡就是被这种流水打穿的（见
+    `test_anchor_theory_nets_sell_without_confirm_date`）。
+    """
+    txn = Transaction(
+        position_id=position_id,
+        ledger_id=ledger_id,
+        family_id=1,
+        symbol=symbol,
+        txn_type='sell',
+        quantity=Money.shares_to_min_unit(quantity),
+        price=Money.yuan_to_price_units(1.0),
+        amount=Money.yuan_to_cents(quantity),
+        confirm_date=None,
+        trade_date=trade_date,
+        position_name=symbol,
+        account_name='测试',
+        status='success',
+        entry_status='success',
+    )
+    db.add(txn)
+    db.flush()
+    return txn
+
+
 class TestThreeTables:
     """三表（discrepancies / reconciliation_runs / adjustment_logs）可建可用。"""
 
@@ -158,6 +186,51 @@ class TestDomainBReconciliation:
         assert d.expected_value == Money.shares_to_min_unit(100)
         assert d.actual_value == Money.shares_to_min_unit(60)
         assert d.diff == Money.shares_to_min_unit(-40)
+
+    def test_anchor_theory_nets_sell_without_confirm_date(self, db):
+        """confirm_date=NULL 的卖出必须按 trade_date 参与锚点轧差（002340 真实库回归）。
+
+        渠道导入的清仓卖出常缺确认日（库里 confirm_date=NULL、trade_date 照常）。
+        此前 `theoretical_qty` 锚点口径把它整笔 `continue` 掉：理论份额 = 快照
+        4119.36 份，账上 0，报出「差 -4119.36 份」的假差异 —— 用户面对一只
+        早就清仓的标的被要求「核对并处理」（2026-12-05 用户报告）。
+        修复后与 XIRR / behavior 同口径：confirm_date 缺失回退 trade_date。
+        快照 4119.36 − 快照后卖出 4119.36 = 0，与账上 0 轧平，不再建卡。
+        """
+        from app.domains.ledgers.models import Ledger
+
+        ledger = Ledger(name='账户A', ledger_type='stock', family_id=1)
+        db.add(ledger)
+        db.flush()
+        # 快照前买入（已被锚点包含，不参与期后轧差）。合计 4119.37 带尾差：
+        # 真库 002340 买入 4119.366 / 卖出 4119.36，净额 > 0 才会进入数量比对分支
+        # （完全轧平的键在 find_holding=False 且无 active 持仓时被跳过，测不到锚点口径）
+        _buy_txn(db, ledger.id, 'S1', 3607.50, date(2021, 12, 30))
+        _buy_txn(db, ledger.id, 'S1', 511.87, date(2022, 1, 25))
+        pos = Position(
+            symbol='S1',
+            name='股1',
+            asset_type='stock',
+            market='CN_A',
+            ledger_id=ledger.id,
+            family_id=1,
+            quantity=0,  # 已清仓
+            avg_price=Money.yuan_to_price_units(10),
+            current_price=Money.yuan_to_price_units(10),
+            source='manual',
+            ownership_status='cleared',
+            snapshot_quantity=Money.shares_to_min_unit(4119.36),
+            snapshot_date=date(2026, 8, 12),
+        )
+        db.add(pos)
+        db.flush()
+        # 快照后清仓卖出：只有 trade_date（002340 那笔 2026-10-12 的同形态）
+        _sell_txn_trade_date_only(db, ledger.id, 'S1', 4119.36, datetime(2026, 10, 12), position_id=pos.id)
+        db.commit()
+
+        run, _ = run_domain_b_reconciliation(db, 1)
+        discs = db.query(ReconciliationDiscrepancy).filter_by(last_run_id=run.id).all()
+        assert discs == []
 
     def test_no_anchor_mismatch_is_no_anchor_not_quantity(self, db):
         """active 持仓**无锚点**且流水与持仓不符 → 报 no_anchor，不是 quantity（#3125）。
@@ -1411,6 +1484,43 @@ class TestLedgerSnapshotConsistency:
         # （修复前会误算 theoretical=1500，diff=-500 而误报）
         assert items == []
 
+    def test_trade_date_only_sell_nets_against_anchor(self, db):
+        """confirm_date=NULL 但 trade_date 存在的卖出按 trade_date 计入（002340 同族）。
+
+        与上一条互补：上一条锁「两个日期都缺」的跳过语义，本条锁「confirm_date
+        缺失回退 trade_date」的兜底语义（与 XIRR / behavior 口径同源，#3451 同族）。
+        快照 1000 − 快照后卖出 1000 = 0 == 账上 0 → 不报；修复前 theoretical=1000、
+        diff=-1000 误报「可能对不上」。
+        """
+        from app.domains.ledgers.models import Ledger
+
+        ledger = Ledger(name='账户A', ledger_type='stock', family_id=1)
+        db.add(ledger)
+        db.flush()
+        # 快照前买入 1000（已被快照包含）
+        _buy_txn(db, ledger.id, 'S1', 1000, date(2026, 6, 1))
+        pos = Position(
+            symbol='S1',
+            name='股1',
+            asset_type='stock',
+            market='CN_A',
+            ledger_id=ledger.id,
+            family_id=1,
+            quantity=0,  # 已按快照+卖出轧平
+            avg_price=Money.yuan_to_price_units(10),
+            current_price=Money.yuan_to_price_units(10),
+            source='manual',
+            ownership_status='active',
+        )
+        db.add(pos)
+        db.flush()
+        self._add_meta(db, pos, date(2026, 6, 12), anchor_qty=1000)
+        # 快照后清仓卖出：只有 trade_date
+        _sell_txn_trade_date_only(db, ledger.id, 'S1', 1000, datetime(2026, 10, 12), position_id=pos.id)
+        db.commit()
+        items = get_ledger_snapshot_consistency(db, 1)
+        assert items == []
+
 
 # ── 2026-11-07 第二轮：差异列表出参批量补产品名 ──────────────────────
 def test_resolve_display_names_prefers_position_name(db, make_position):
@@ -1495,3 +1605,99 @@ def test_discrepancies_api_returns_asset_type(client, db):
     client.post('/api/reconciliation/run/')
     discs = client.get('/api/reconciliation/discrepancies/').get_json()['data']
     assert discs and discs[0]['asset_type'] == 'fund'
+
+
+# ── 2026-12-02：分桶按归一身份（同一标的的写法变体不再拆桶；源 020106 实踩）──
+class TestIdentityBucketing:
+    """流水分桶按归一身份键（reconciliation_buckets）：写法变体并桶、空 symbol 挂回行不再被丢弃。
+
+    修复前域 B 按字面量 `(ledger_id, symbol)` 分桶：同一只场外基金的买入写裸码
+    `020106`、卖出写 `OTC:020106`（或历史误加前缀 `SZ004369`）会被拆进两个桶，
+    每个桶的理论份额都只算到半批流水 ⇒ 恒报「数量差异」，且每录一笔新流水差额
+    各自跳动——「每次新录入流水，对账总是不准」的直接根源。
+    """
+
+    def _active_position(self, db, ledger_id, symbol, asset_type, quantity):
+        return Position(
+            symbol=symbol,
+            name=f'测试{symbol}',
+            asset_type=asset_type,
+            market='CN_A',
+            ledger_id=ledger_id,
+            family_id=1,
+            quantity=Money.shares_to_min_unit(quantity),
+            avg_price=Money.yuan_to_price_units(1),
+            current_price=Money.yuan_to_price_units(1),
+            source='manual',
+            ownership_status='active',
+        )
+
+    def _ledger(self, db):
+        from app.domains.ledgers.models import Ledger
+
+        ledger = Ledger(name='账户A', ledger_type='fund', family_id=1)
+        db.add(ledger)
+        db.flush()
+        return ledger
+
+    def test_variant_notations_land_in_one_bucket(self, db):
+        """持仓 `SZ004369`、买入 `004369`、卖出 `SZ004369` → 并同一桶，不报任何差异。"""
+        ledger = self._ledger(db)
+        _buy_txn(db, ledger.id, '004369', 100, date(2026, 5, 1))
+        _sell_txn(db, ledger.id, 'SZ004369', 100, date(2026, 5, 20))
+        db.add(self._active_position(db, ledger.id, 'SZ004369', 'fund', 0))
+        db.commit()
+
+        run, _ = run_domain_b_reconciliation(db, 1)
+
+        assert db.query(ReconciliationDiscrepancy).count() == 0, '同一标的两种写法不是差异'
+        assert json.loads(run.summary_json)['orphan'] == 0
+
+    def test_otc_prefixed_flow_matches_fund_position(self, db):
+        """流水写成 `OTC:020106`、持仓裸码 `020106`（fund）→ 不报孤儿也不报数量差。"""
+        ledger = self._ledger(db)
+        _buy_txn(db, ledger.id, 'OTC:020106', 100, date(2026, 5, 1))
+        db.add(self._active_position(db, ledger.id, '020106', 'fund', 100))
+        db.commit()
+
+        run_domain_b_reconciliation(db, 1)
+
+        assert db.query(ReconciliationDiscrepancy).count() == 0, '身份键相同的流水与持仓必须进同一桶'
+
+    def test_empty_symbol_flow_attached_by_position_id(self, db):
+        """卖出 symbol=''（写入侧漏带）但 position_id 挂回 → 计入持仓桶，卖光不假报差异。
+
+        修复前空 symbol 流水在 `group_by_business_key` 里被整桶丢弃：买入 100 进桶、
+        卖出蒸发 ⇒ 账上 0 对「理论 100」恒报 -100 的假差异。"""
+        ledger = self._ledger(db)
+        pos = self._active_position(db, ledger.id, 'S1', 'stock', 0)
+        db.add(pos)
+        db.flush()
+        _buy_txn(db, ledger.id, 'S1', 100, date(2026, 5, 1))
+        _sell_txn(db, ledger.id, '', 100, date(2026, 5, 20), position_id=pos.id)
+        db.commit()
+
+        run_domain_b_reconciliation(db, 1)
+
+        assert db.query(ReconciliationDiscrepancy).count() == 0, '挂回持仓的空 symbol 流水必须参与轧平'
+
+    def test_unattached_flow_orphan_card_uses_normalized_literal(self, db):
+        """无主流水 `OTC:004369` 买入 → 孤儿卡 symbol 落规范字面量 `004369`（下游展示/补录直接可用）。"""
+        ledger = self._ledger(db)
+        _buy_txn(db, ledger.id, 'OTC:004369', 100, date(2026, 5, 1))
+        db.commit()
+
+        run_domain_b_reconciliation(db, 1)
+
+        disc = db.query(ReconciliationDiscrepancy).one()
+        assert disc.discrepancy_type == 'orphan'
+        assert disc.symbol == '004369', f'孤儿卡应落 venue 规范字面量，实际 {disc.symbol!r}'
+
+    def test_none_ledger_flow_still_skipped(self, db):
+        """ledger_id 为空的流水仍跳过：None 键会把不同账本的无关流水并成一个桶（旧口径一致）。"""
+        _buy_txn(db, None, 'S9', 100, date(2026, 5, 1))
+        db.commit()
+
+        run_domain_b_reconciliation(db, 1)
+
+        assert db.query(ReconciliationDiscrepancy).count() == 0

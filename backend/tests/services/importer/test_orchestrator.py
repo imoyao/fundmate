@@ -10,11 +10,11 @@ import pytest
 
 from app.core.exceptions import SBException
 from app.core.money import Money
+from app.domains.funds.models import DailyWorth
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.fund_service import FundService
-from app.services.import_records import StandardTransactionRecord
+from app.services.import_records import StandardTransactionRecord, compute_record_hash
 from app.services.importer.orchestrator import ImportOrchestrator
 from app.services.position_service import PositionService
 
@@ -363,7 +363,12 @@ def test_commit_savepoint_rolls_back_partial_write(db, monkeypatch):
 
 
 def test_commit_failed_record_does_not_break_batch(db):
-    """B3 修复：业务校验失败（一手起买）记录计入 errors，同批后续记录正常导入。"""
+    """B3 修复：业务校验失败记录计入 errors，同批后续记录正常导入。
+
+    触发条件 2026-11-30 由「碎股买入（一手起买）」换成「申购码」：导入是回放已成交
+    的历史，整手不再校验（D140），碎股买入现在是**合法**的；申购码（72xxxx / 73xxxx）
+    不是可上市证券，仍是导入必须拒绝的业务错误，意图不变。
+    """
     ledger = Ledger(name='证券账户A', ledger_type='stock', family_id=1)
     db.add(ledger)
     db.commit()
@@ -372,14 +377,14 @@ def test_commit_failed_record_does_not_break_batch(db):
     bad = StandardTransactionRecord(
         confirm_date=date(2026, 8, 1),
         asset_type='stock',
-        symbol='SH600001',
-        name='碎股买入',
+        symbol='SZ072998',
+        name='转债中签',
         business_type='buy',
-        amount=Decimal('500'),
+        amount=Decimal('1000'),
         account_name='证券账户A',
         ledger_id=ledger.id,
-        shares=Decimal('50'),  # 不足一手（100 股）
-        nav=Decimal('10'),
+        shares=Decimal('10'),  # 申购码，不可上市交易
+        nav=Decimal('100'),
     )
     good = StandardTransactionRecord(
         confirm_date=date(2026, 8, 1),
@@ -396,7 +401,7 @@ def test_commit_failed_record_does_not_break_batch(db):
     result = orch.commit([bad, good])
     assert result['imported'] == 1
     assert len(result['errors']) == 1
-    assert '一手' in result['errors'][0]['error']
+    assert '申购码' in result['errors'][0]['error']
     assert db.query(Position).filter_by(symbol='SH600002', family_id=1).first() is not None
 
 
@@ -525,9 +530,15 @@ def test_money_fund_row_and_explicit_transfer_are_independent(db):
     assert transfer_txn.txn_type == 'withdraw'  # 方向反转
 
 
-def test_fill_missing_nav_and_shares_4_decimal_precision(db, monkeypatch):
-    """份额精度修复：预估份额保留 4 位小数（与 min_unit 对齐），不再截断到 2 位。"""
-    monkeypatch.setattr(FundService, 'get_fund_nav_map', lambda db, symbols, target_date: {'014330': Decimal('1.2345')})
+def test_fill_missing_nav_and_shares_4_decimal_precision(db):
+    """份额精度修复：预估份额保留 4 位小数（与 min_unit 对齐），不再截断到 2 位。
+
+    净值来源改为 seed 一条 daily_worth（成交净值在确认日之前），不再 mock
+    FundService —— 取数口径已收到 importer/nav_fill，mock 具体函数会让用例
+    与实现细节耦合（旧 mock 在新口径下静默失效）。
+    """
+    db.add(DailyWorth(fund_code='014330', date=date(2026, 7, 31), unit_nav=Decimal('1.2345')))
+    db.commit()
     orch = ImportOrchestrator(db, family_id=1)
     rec = StandardTransactionRecord(
         confirm_date=date(2026, 8, 1),
@@ -1039,3 +1050,276 @@ def test_cash_income_reaches_cash_branch_without_symbol(db):
     assert txn is not None
     assert txn.amount == Money.yuan_to_cents(0.9)
     assert txn.ledger_id == ledger.id
+
+
+# ── 补选代码（hash_stale）：识别不确定时用户可修正 ──
+# 背景：AI 截图只给名称、不给代码时，预览行的 import_hash 是按 symbol='' 算的。
+# 用户在预览表补选代码后前端置 hash_stale=True，后端必须按**新** symbol 重算指纹，
+# 否则：a) 库里的指纹与实际标的无关；b) 两张不同基金的截图会撞同一个空 symbol 指纹。
+
+
+def _fee_row(symbol: str, import_hash: str, ledger_id: int, **extra) -> dict:
+    """一张「识别时没有代码」的预览行（货基分支：不依赖 funds 表与行情）。"""
+    return {
+        'symbol': symbol,
+        'name': '兴全多维价值混合C',
+        'type': 'money_fund',
+        'op_type': 'deposit',
+        'amount': 100.0,
+        'quantity': None,
+        'price': None,
+        'fee': 0.0,
+        'trade_date': '2026-08-01',
+        'account_name': '',
+        'ledger_id': ledger_id,
+        'contract_id': '',
+        'source': 'ai_txn',
+        'import_hash': import_hash,
+        **extra,
+    }
+
+
+def test_hash_stale_recomputes_hash_from_corrected_symbol(db):
+    """补选代码后指纹按新 symbol 重算，不再沿用空代码时算出的旧 hash。"""
+    ledger = _make_ledger(db)
+    orch = ImportOrchestrator(db, family_id=1)
+
+    row = _fee_row('007450', 'hash-computed-on-empty-symbol', ledger.id, hash_stale=True)
+    res = orch.commit_from_preview([row])
+    assert res['imported'] == 1
+
+    txn = db.query(Transaction).one()
+    assert txn.import_hash != 'hash-computed-on-empty-symbol'
+    assert txn.import_hash == compute_record_hash(
+        'ai_txn',
+        StandardTransactionRecord(
+            confirm_date=date(2026, 8, 1),
+            asset_type='money_fund',
+            symbol='007450',
+            name='兴全多维价值混合C',
+            business_type='deposit',
+            amount=Decimal('100.0'),
+            account_name='',
+        ),
+    )
+
+
+def test_hash_stale_keeps_two_funds_with_same_shape_apart(db):
+    """同一批次两张「无代码」截图行：补选不同代码后指纹必须不同，都入库。
+
+    不重算时两行都停在「空 symbol 指纹」上，第二行会被判成重复静默丢弃。
+    """
+    ledger = _make_ledger(db)
+    orch = ImportOrchestrator(db, family_id=1)
+
+    rows = [
+        _fee_row('007450', 'same-empty-symbol-hash', ledger.id, hash_stale=True),
+        _fee_row('000001', 'same-empty-symbol-hash', ledger.id, hash_stale=True),
+    ]
+    res = orch.commit_from_preview(rows)
+
+    assert res['imported'] == 2
+    assert res['skipped'] == 0
+    assert {t.import_hash for t in db.query(Transaction).all()} == {
+        compute_record_hash(
+            'ai_txn',
+            StandardTransactionRecord(
+                confirm_date=date(2026, 8, 1),
+                asset_type='money_fund',
+                symbol=sym,
+                name='兴全多维价值混合C',
+                business_type='deposit',
+                amount=Decimal('100.0'),
+                account_name='',
+            ),
+        )
+        for sym in ('007450', '000001')
+    }
+
+
+def test_hash_stale_row_not_dropped_by_stale_duplicate_flag(db):
+    """旧「疑似重复」标记是按空代码算的，补选代码后不得据此丢行（去重交给新指纹）。"""
+    ledger = _make_ledger(db)
+    orch = ImportOrchestrator(db, family_id=1)
+
+    row = _fee_row(
+        '007450',
+        'hash-computed-on-empty-symbol',
+        ledger.id,
+        hash_stale=True,
+        is_duplicate=True,  # 补选前被判成重复；库里其实没有这条（旧指纹撞的是别的行）
+    )
+    res = orch.commit_from_preview([row])
+
+    assert res['imported'] == 1
+    assert db.query(Transaction).count() == 1
+
+
+def test_hash_stale_keeps_parser_source_prefix(db):
+    """向导补码的行不是 AI 识别来的（如券商 CSV），重算必须沿用该行的 source 前缀。
+
+    指纹含 source（`f'{source}|...'`）：若重算时一律套 `ai_txn`，同一份对账单用
+    CSV 与 AI 两条路进来会落到两个不同键，去重从「一个口径」裂成两套。
+    预览行本来就把 `source` 回传（`orchestrator_parse` 注明「前端回传用」），
+    这条断言钉的就是「回传的 source 真被用上了」。
+    """
+    ledger = _make_ledger(db)
+    orch = ImportOrchestrator(db, family_id=1)
+
+    row = _fee_row(
+        '007450',
+        'hash-computed-on-empty-symbol',
+        ledger.id,
+        source='ths',
+        hash_stale=True,
+    )
+    res = orch.commit_from_preview([row])
+
+    assert res['imported'] == 1
+    txn = db.query(Transaction).one()
+    assert txn.import_hash == compute_record_hash(
+        'ths',
+        StandardTransactionRecord(
+            confirm_date=date(2026, 8, 1),
+            asset_type='money_fund',
+            symbol='007450',
+            name='兴全多维价值混合C',
+            business_type='deposit',
+            amount=Decimal('100.0'),
+            account_name='',
+        ),
+    )
+    # 反面：若重算退回 ai_txn 前缀，就会等于这个值
+    assert txn.import_hash != compute_record_hash(
+        'ai_txn',
+        StandardTransactionRecord(
+            confirm_date=date(2026, 8, 1),
+            asset_type='money_fund',
+            symbol='007450',
+            name='兴全多维价值混合C',
+            business_type='deposit',
+            amount=Decimal('100.0'),
+            account_name='',
+        ),
+    )
+
+
+def test_commit_row_without_direction_is_skipped_not_buy(db):
+    """缺 op_type 的预览行不得默认成买入（022365 事故：转换转出被记成加仓）。
+
+    旧实现 ``row.get('op_type', 'buy')`` 会把「方向没识别出来」静默当成买入，
+    份额与成本双双污染且不报错。现在留空 → dispatch 判 UNSUPPORTED → 计入 skipped。
+    """
+    orch = ImportOrchestrator(db, family_id=1)
+    ledger = Ledger(name='支付宝', ledger_type='fund', family_id=1)
+    db.add(ledger)
+    db.commit()
+    row = {
+        'symbol': '022365',
+        'name': '永赢科技智选混合C',
+        'type': 'fund',
+        # 刻意不给 op_type：模拟方向识别失败的行
+        'amount': 1083.71,
+        'quantity': 295,
+        'price': 3.6736,
+        'fee': 0.0,
+        'trade_date': '2025-12-10',
+        'account_name': '支付宝',
+        'ledger_id': ledger.id,
+        'contract_id': 'TXN-NO-DIRECTION',
+        'source': 'broker_alipay_pdf',
+        'import_hash': 'h-no-direction',
+    }
+
+    result = orch.commit_from_preview([row])
+
+    assert result['imported'] == 0
+    assert db.query(Transaction).filter_by(import_hash='h-no-direction').first() is None
+
+
+def test_fill_nav_uses_trade_day_nav_not_confirm_day(db):
+    """净值补齐取的是**成交日（T 日）**净值，不是确认日当天的 T+1 净值。
+
+    真实数据（014330）：确认日 2023-03-13 的买入份额 43.88，反推成交净值 0.9316
+    属于 03-10（周五）；确认日当天的官方净值是 0.9345。旧实现按 confirm_date
+    精确查净值，10.00 元会被算成 10.7009 份，实际应为 10.7342 份。
+    """
+    db.add(DailyWorth(fund_code='014330', date=date(2023, 3, 10), unit_nav=Decimal('0.9316')))
+    db.add(DailyWorth(fund_code='014330', date=date(2023, 3, 13), unit_nav=Decimal('0.9345')))
+    db.commit()
+
+    orch = ImportOrchestrator.__new__(ImportOrchestrator)
+    orch.db = db
+    records = [
+        StandardTransactionRecord(
+            confirm_date=date(2023, 3, 13),
+            asset_type='fund',
+            symbol='014330',
+            name='国联优势产业混合C',
+            business_type='buy',
+            amount=Decimal('10.00'),
+            account_name='天天基金',
+            source='standard_fund',
+        )
+    ]
+
+    orch._fill_missing_nav_and_shares(records)
+
+    assert records[0].nav == Decimal('0.9316')
+    assert records[0].shares == Decimal('10.7342')
+    assert records[0].is_calculated is True
+
+
+def test_preview_refines_nav_to_4dp_but_hash_keeps_source_nav(db):
+    """预览行的 price 用反推的 4 位净值，import_hash 仍按源列 2 位净值算。
+
+    为什么顺序不能反：hash 指纹含 nav（f'{float(nav):.4f}'）。若先改 nav 再算 hash，
+    同一份 CSV 重导会算出新指纹、被当成新行重复入库；而库里历史指纹都是按源列
+    2 位算的，一旦漂移就再也对不上（去重彻底失效）。
+    """
+    rec = StandardTransactionRecord(
+        confirm_date=date(2023, 3, 13),
+        asset_type='fund',
+        symbol='014330',
+        name='国联优势产业混合C',
+        business_type='buy',
+        amount=Decimal('40.88'),
+        account_name='天天基金',
+        shares=Decimal('43.8800'),
+        nav=Decimal('0.9300'),  # 源列只有 2 位
+        source='standard_fund',
+    )
+    # rec 会被就地改精度，指纹要先按源值算下来
+    source_hash = compute_record_hash('standard_fund', rec)
+
+    orch = ImportOrchestrator(db, family_id=1)
+    row = orch._rows_from_records([rec], None, '', None, source='standard_fund')['rows'][0]
+
+    # 真实成交净值 0.9316（金额 40.88 ÷ 份额 43.88），官方 4 位净值同值
+    assert row['price'] == pytest.approx(0.9316)
+    assert row['nav_basis'] == 'implied'
+    # 指纹必须还是「源列 2 位净值」那一版，否则重导会重复入库
+    assert row['import_hash'] == source_hash
+
+
+def test_preview_flags_contradictory_amount_and_shares(db):
+    """三值真矛盾时预览行带 nav_warning、price 保持源值，不静默改数。"""
+    rec = StandardTransactionRecord(
+        confirm_date=date(2023, 3, 13),
+        asset_type='fund',
+        symbol='014330',
+        name='国联优势产业混合C',
+        business_type='buy',
+        amount=Decimal('100.00'),
+        account_name='天天基金',
+        shares=Decimal('10.0000'),
+        nav=Decimal('1.0000'),
+        source='standard_fund',
+    )
+
+    orch = ImportOrchestrator(db, family_id=1)
+    row = orch._rows_from_records([rec], None, '', None, source='standard_fund')['rows'][0]
+
+    assert row['price'] == pytest.approx(1.0)
+    assert row['nav_warning']
+    assert '请核对' in row['nav_warning']

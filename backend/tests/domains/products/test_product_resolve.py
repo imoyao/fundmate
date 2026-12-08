@@ -15,6 +15,7 @@
 """
 
 from contextlib import closing
+from datetime import date
 
 import pytest
 
@@ -23,6 +24,7 @@ from app.core.symbol_utils import symbol_identity
 from app.domains.funds.models import Fund
 from app.domains.positions.models import Position
 from app.domains.securities.models import Security
+from app.domains.transactions.models import Transaction
 from app.domains.watchlist.models import WatchlistItem
 
 RESOLVE_URL = '/api/products/resolve/'
@@ -57,6 +59,9 @@ def _isolate_product_rows(client):
     with closing(db_factory.user_session_factory()()) as db:
         db.query(WatchlistItem).filter(WatchlistItem.symbol.in_(_TEST_SYMBOLS)).delete()
         db.query(Position).filter(Position.symbol.in_(_TEST_SYMBOLS)).delete()
+        # 流水也要清：`has_history`按流水存在性判定，残留会让后续用例
+        # 莫名变成「买过」，看起来像实现错了
+        db.query(Transaction).filter(Transaction.symbol.in_(_TEST_SYMBOLS)).delete()
         db.commit()
     with closing(db_factory.market_session_factory()()) as db:
         db.query(Security).filter(Security.symbol.in_(_TEST_SYMBOLS)).delete()
@@ -120,8 +125,39 @@ def test_resolve_known_symbol_returns_identity(client):
     assert data['display_name'] == '平安银行'
     assert data['in_watchlist'] is True
     assert data['has_position'] is False
+    # 没买过 → 没有流水；产品页据此不渲染「交易记录 / 清仓轮次」
+    assert data['has_history'] is False
     # 身份来自用户自己录入的自选行，不是目录反查
     assert data['source'] == 'watchlist'
+
+
+def test_has_history_true_after_position_cleared(client):
+    """清仓后：``has_position=False`` 但 ``has_history=True``。
+
+    这是产品详情页「我的交易记录 / 清仓轮次」能否渲染的唯一判据。清仓会删除持仓行
+    （``position_service.process_sell_or_withdraw``），老门控只看 ``has_position``，
+    于是买过的人点进去「我的」整块消失——想复盘只能去流水页一页页翻。
+    """
+    _seed_security()
+    _seed_watchlist()
+    with closing(db_factory.user_session_factory()()) as db:
+        db.add(
+            Transaction(
+                family_id=1,
+                symbol='SZ000001',
+                txn_type='buy',
+                quantity=1_000_000,
+                amount=100_000,
+                confirm_date=date(2026, 1, 1),
+                asset_type='stock',
+            )
+        )
+        db.commit()
+
+    resp = client.get(RESOLVE_URL, query_string={'symbol': 'SZ000001'}, headers={'X-User-Id': '1'})
+    data = resp.get_json()['data']
+    assert data['has_position'] is False
+    assert data['has_history'] is True
 
 
 # ── 2. 未知 symbol → 404 空态 ──────────────────────────────────────────

@@ -13,7 +13,7 @@
   <el-dialog
     :model-value="modelValue"
     :title="dialogTitle"
-    width="600px"
+    :width="'var(--dialog-width-form)'"
     append-to-body
     class="recon-supplement"
     @update:model-value="close"

@@ -18,6 +18,8 @@ from sqlalchemy import func
 from app.core.constants import PositionSource
 from app.core.exceptions import ErrorCode, SBException
 from app.core.money import Money
+from app.core.symbol_utils import strip_exchange_prefix
+from app.core.time_utils import today_shanghai
 from app.core.venues import resolve_venue
 from app.domains.ledgers.constants import (
     map_channel_category_to_ledger_type,
@@ -37,6 +39,7 @@ from app.services.import_records import (
 )
 from app.services.importer.orchestrator_commit import refresh_prices_best_effort
 from app.services.importer.registry import get_holding_parser
+from app.services.importer.stale_snapshot_guard import is_stale_cleared_snapshot
 from app.services.institution_resolver import resolve_sales_institution_id
 from app.services.position_service import PositionService
 
@@ -212,11 +215,8 @@ class HoldingsMixin:
     def commit_holdings(self, raw_rows: list) -> dict:
         """接收前端提交的持仓行，过滤后经 upsert_from_holding 落库（不建流水）。
 
-        与 commit_from_preview（交易）完全并行。返回统计字典。
-        接口契约冻结（请求/响应格式不变）：内部仅增加 E账户防复活过滤——
-        source='e_account_holding' 的记录若已归因/已忽略（is_attributed/is_ignored），
-        直接跳过，避免旧调用方经快照全量 SET 复活已归因持仓（§1.2 原则 4）。
-        其他 source 的记录 meta 三元组为 NULL，查询天然不命中，不受影响。
+        与交易分支并行，接口契约冻结。防复活：已归因/已忽略的 E账户记录、以及
+        落在已清仓周期内的陈旧快照，都跳过（§1.2 原则 4）。
         """
         valid_rows = [r for r in raw_rows if not r.get('is_duplicate') and not r.get('error')]
         filter_skipped = len(raw_rows) - len(valid_rows)
@@ -238,6 +238,10 @@ class HoldingsMixin:
                         filter_skipped += 1
                         continue
                 data = self._build_holding_data(row)
+                if is_stale_cleared_snapshot(self.db, self.family_id, data):
+                    filter_skipped += 1
+                    logger.info(f'陈旧持仓快照已跳过: symbol={data["symbol"]}')
+                    continue
                 PositionService.upsert_from_holding(self.db, data)
                 imported += 1
             except Exception as e:
@@ -253,9 +257,7 @@ class HoldingsMixin:
 
         logger.info(f'持仓入库完成: 导入={imported}, 跳过={filter_skipped}, 错误={len(commit_errors)}')
         result = {'imported': imported, 'skipped': filter_skipped, 'errors': commit_errors}
-        # 静默回写一次持仓现价（#2232 项 3）：持仓快照里的现价来自文件本身（或成本价），
-        # 不回写一次的话，用户当天看到的盈亏与真实持仓对不上。why 与失败边界见
-        # `refresh_prices_best_effort`（service 层的统一入口，视图不参与）
+        # 静默回写现价（#2232）：口径与失败边界见 refresh_prices_best_effort。
         refreshed = refresh_prices_best_effort(self.db)
         if refreshed is not None:
             result['price_refresh'] = refreshed
@@ -269,7 +271,7 @@ class HoldingsMixin:
             try:
                 snapshot_date = datetime.strptime(snap_str, '%Y-%m-%d').date()
             except (ValueError, TypeError):
-                snapshot_date = date.today()
+                snapshot_date = today_shanghai()
 
         # 金融口径收口（#1375）：前端 row 的数值经 Decimal(str(x)) 收口，禁止 float 域中转
         price = Decimal(str(row.get('price', 0) or 0))
@@ -309,17 +311,16 @@ class HoldingsMixin:
     def record_fund_company_observations(self, rows: list) -> int:
         """把导入行里观察到的「基金管理人」幂等落到 user 域观察表，返回涉及基金数。
 
-        为什么要落：E账户文件（及 OCR 结果）里的「基金管理人」是中国结算给出的法人全称，
-        是补 `funds.company_id` 覆盖率最权威的来源。但导入路径**不得直写 market 域**
-        （双库边界 + 单一写者原则：funds.company_id 的写权只归 market 域 job），
-        故这里只落本域观察表，由 market 域 job（fund_company_backfill）统一消费回填。
+        导入侧**不得直写 market 域**（双库边界 + 单一写者）：这里只落观察值，由
+        `fund_company_backfill` 消费回填 `funds.company_id`（why 见模型 docstring）。
+        幂等：按 (family_id, fund_code) upsert，与持仓生命周期解耦。
 
-        幂等：按 (family_id, fund_code) upsert，同一基金多次导入只保留末次观察值；
-        与持仓生命周期解耦——影子行被删、归因覆盖都不会丢观察值（详见模型 docstring）。
+        ⚠️ `fund_code` 必须**剥交易所前缀**：它对齐 `funds.fund_code`（恒裸 6 位），而
+        `catalog_enrich` 把 16x 代码判成 `SZ160222`（实为场外基金），不剥则回填静默零命中。
         """
         observed: dict = {}
         for row in rows or []:
-            symbol = (row.get('symbol') or '').strip()
+            symbol = strip_exchange_prefix((row.get('symbol') or '').strip())
             company = (row.get('fund_manager') or '').strip()
             if symbol and company:
                 observed[symbol] = (company, (row.get('source') or '').strip())
@@ -369,7 +370,7 @@ class HoldingsMixin:
         先判类型再 strptime，避免对 date 对象调用 strptime 抛 TypeError。
         """
         if not snap_str:
-            return date.today()
+            return today_shanghai()
         if isinstance(snap_str, datetime):
             return snap_str.date()
         if isinstance(snap_str, date):
@@ -915,7 +916,7 @@ class HoldingsMixin:
 
         # 新建 active Position（E账户快照数据）；哈希用渠道维度（不含 source_broker），
         # 与影子记录哈希区分，避免撞 uq_positions_import_hash
-        snapshot_date = shadow_pos.confirm_date or date.today()
+        snapshot_date = shadow_pos.confirm_date or today_shanghai()
         channel_hash = compute_position_hash(shadow_pos.source, ledger.id, shadow_pos.symbol, snapshot_date)
         new_pos = Position(
             symbol=shadow_pos.symbol,

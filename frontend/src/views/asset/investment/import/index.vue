@@ -8,13 +8,27 @@ import ResultStep from "./components/ResultStep.vue";
 import ImportSteps from "./components/ImportSteps.vue";
 import CreateLedgerDialog from "./components/CreateLedgerDialog.vue";
 import LeaveGuardDialog from "./components/LeaveGuardDialog.vue";
+import SellGapDialog from "./components/SellGapDialog.vue";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import { computed, ref, watch } from "vue";
 import { useImportWizard } from "./composables/useImportWizard";
+import { useSellGapConfirm } from "./composables/useSellGapConfirm";
 import { useImportLeaveGuard } from "./composables/useImportLeaveGuard";
 import { provideWizard } from "./composables/useImportWizardContext";
 
-const wizard = useImportWizard();
+// D152 第 4 点：卖出前兜底——提交前先问「这些卖出是不是场外转来的」，确认后补真实两腿。
+// 必须在 useImportWizard 之前建好，因为向导在提交前会 await 它（见 confirmImport）。
+const {
+  visible: gapDialogVisible,
+  proposals: gapProposals,
+  submitting: gapSubmitting,
+  guardBeforeImport,
+  confirmAndTransfer,
+  proceedAsIs,
+  abort: abortGapDialog
+} = useSellGapConfirm();
+
+const wizard = useImportWizard({ guardBeforeImport });
 provideWizard(wizard);
 
 const {
@@ -178,6 +192,16 @@ const isWorkingStep = computed(() => currentStep.value >= 2);
     />
 
     <CreateLedgerDialog />
+
+    <!-- D152 第 4 点：卖出前兜底（关掉 = 不导入；两个按钮各自明确语义） -->
+    <SellGapDialog
+      :visible="gapDialogVisible"
+      :proposals="gapProposals"
+      :submitting="gapSubmitting"
+      @confirm="confirmAndTransfer"
+      @proceed="proceedAsIs"
+      @abort="abortGapDialog"
+    />
 
     <!-- #1789 离开确认：仅在有未保存修改时出现；X / ESC 关闭等价于取消 -->
     <LeaveGuardDialog

@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type Page, type Route } from "./fixtures/test";
 
 import { injectSupabaseSession } from "./support/session";
 
@@ -10,8 +10,8 @@ import { injectSupabaseSession } from "./support/session";
  * （WorkbenchTaskCards）。这里钉的是重构后**最容易断的两条线**：
  *
  *   ① `WorkbenchHead` 只剩一个 `run` emit——断掉的表现是「点了重新检查持仓差异没反应」，
- *      没有请求也没有报错，单测（不渲染组件）抓不到。同时锁死「AI 识别」已移出页头，
- *      回归到「导入交割单」队列项的抽屉内（owner 拍板）。
+ *      没有请求也没有报错，单测（不渲染组件）抓不到。同时锁死「AI 识别」不在 PageHeaderBar
+ *      内——它与「导入交割单」一起收在页头下方 ReconActionHero 的动作区。
  *   ② 首屏默认展示「能一键处理(ready)」，ready=0 时自动落到「要你判断(judge)」。
  *      这是 `useReconQueue` 的 watch 落档，断掉的表现是「首屏一片空 / 卡在 ready 空档」。
  */
@@ -192,7 +192,7 @@ test.describe("对账工作台（页头主行动 + 首屏分段落档）", () =>
     await expect(
       head.getByRole("button", { name: "重新检查持仓差异" })
     ).toBeVisible();
-    // owner 拍板：AI 识别不再放页头，回归「导入交割单」抽屉内
+    // AI 识别在 ReconActionHero（页头下方引导区），不在 PageHeaderBar 内
     await expect(head.getByRole("button", { name: "AI 识别" })).toHaveCount(0);
 
     const before = calls.filter(c =>

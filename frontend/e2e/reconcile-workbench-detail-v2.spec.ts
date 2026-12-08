@@ -1,6 +1,9 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures/test";
 
-import type { DiscrepancyItem } from "../src/api/reconciliation";
+import type {
+  DiscrepancyItem,
+  DividendTaxPendingItem
+} from "../src/api/reconciliation";
 import { injectSupabaseSession } from "./support/session";
 
 /**
@@ -75,6 +78,20 @@ const TXN_ROWS = [
     fee: 1
   }
 ];
+
+/** 域 E 的一条真待办：已卖出、账里没配上红利税（`待核对`） */
+const TAX_ROW: DividendTaxPendingItem = {
+  symbol: "SZ002311",
+  name: "海大集团",
+  account_name: LEDGER_NAME,
+  year: 2026,
+  status: "待核对",
+  dividend_cents: 30000,
+  dividend_on: "2026-09-16",
+  tax_cents: 0,
+  tax_on: null,
+  ratio_pct: null
+};
 
 interface Call {
   method: string;
@@ -226,8 +243,8 @@ test.describe("对账中心第二轮：抽屉 / 分页 / 用户语言", () => {
     const items = page.locator(".recon-queue__item");
     await expect(items).toHaveCount(10);
     await expect(page.locator(".recon-pagination")).toBeVisible();
-    // 12 条差异 + 1 条「导入交割单」入口动作 = 13 项（入口也算一件待办）
-    await expect(page.locator(".recon-pagination")).toContainText("共 13 条");
+    // 12 条真实待办；导入交割单已移出队列，不再凑数
+    await expect(page.locator(".recon-pagination")).toContainText("共 12 条");
 
     await page
       .locator(".workbench-head")
@@ -421,6 +438,74 @@ test.describe("对账中心第二轮：抽屉 / 分页 / 用户语言", () => {
     await expect(drawer.locator(".disc-table")).toHaveCount(0);
   });
 
+  test("点「补记这笔税」：弹窗必须挂到 body，不许被抽屉的淡化层压成半透明", async ({
+    page
+  }) => {
+    await stubApis(page);
+    // 域 E 造一条真待办。后注册 ⇒ 覆盖 stubApis 里的空桩（同本文件「后注册先匹配」约定）
+    await page.route(
+      url => url.pathname.startsWith("/api/reconciliation/dividend-tax"),
+      route =>
+        route.fulfill({
+          json: {
+            data: {
+              items: [TAX_ROW],
+              count: 1,
+              pending_count: 1,
+              total_cents: TAX_ROW.dividend_cents,
+              deferred_count: 0,
+              deferred_dividend_cents: 0,
+              exempt_count: 0,
+              exempt_dividend_cents: 0
+            },
+            message: ""
+          }
+        })
+    );
+    await openWorkbench(page);
+
+    // 队列第 1 页只列 10 条，红利税那条在「补记缺漏」里：先按任务筛掉别的
+    await page.locator(".recon-task-chip", { hasText: "补记缺漏" }).click();
+    await page
+      .locator(".recon-queue__item", { hasText: "海大集团" })
+      .locator(".recon-queue__title")
+      .click();
+    const drawer = page.locator(".recon-detail-drawer");
+    await expect(drawer).toBeVisible();
+
+    await drawer.getByRole("button", { name: "补记这笔税" }).click();
+    const dialog = page
+      .locator(".el-dialog")
+      .filter({ hasText: "补记这笔分红的扣税" });
+    await expect(dialog).toBeVisible();
+
+    // 判据一（结构）：弹窗必须 teleport 到 body。留在抽屉里时它是
+    // `.recon-detail__body` 的后代，而抽屉为了让二级弹窗「只剩一层」
+    // 会给这个容器挂 `.recon-detail--dimmed`（opacity .3）。
+    expect(
+      await dialog.evaluate(el => el.closest(".recon-detail__body") === null)
+    ).toBe(true);
+
+    // 判据二（症状，真机采样 2026-12-02 用户截图）：弹窗与自身遮罩的有效不透明度
+    // 必须为 1。opacity 不可继承，只能沿祖先链相乘——0.3 就是「弹窗半透明、
+    // 底下队列与抽屉文字直接透上来」的那张图。等动画收尾再取，避免读在 fade 中。
+    await expect
+      .poll(
+        () =>
+          dialog.evaluate(el => {
+            let node: HTMLElement | null = el as HTMLElement;
+            let acc = 1;
+            while (node) {
+              acc *= Number(window.getComputedStyle(node).opacity);
+              node = node.parentElement;
+            }
+            return acc;
+          }),
+        { timeout: 5_000 }
+      )
+      .toBe(1);
+  });
+
   test("judge 段类型 chips：核对差异带件数，点击只筛这一类", async ({
     page
   }) => {
@@ -440,7 +525,7 @@ test.describe("对账中心第二轮：抽屉 / 分页 / 用户语言", () => {
       chips.filter({ hasText: "补记缺漏" }).locator(".recon-task-chip__count")
     ).toHaveCount(0);
 
-    // 点击「核对差异」只筛 verify：导入交割单入口（supplement）被滤掉，13 → 12
+    // 点击「核对差异」只筛 verify：本桩 12 条都是 verify，件数不变
     await chips.filter({ hasText: "核对差异" }).click();
     await expect(page.locator(".recon-task-chip.is-active")).toContainText(
       "核对差异"

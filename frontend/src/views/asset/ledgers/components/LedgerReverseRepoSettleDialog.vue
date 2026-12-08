@@ -6,19 +6,22 @@
   「一堆只有买入、永远卖不掉的逆回购」。本组件把同一条受限写入口接到账户详情页：
   不新建通用流水接口，只调 `POST /api/ledgers/<id>/cash-like/reverse-repo/settle/`。
 
-  口径与盘点页保持一字不差（D114）：整笔结清（金额恒等于在途本金，不可拆分）、
-  利息单独成行、重复提交由后端「没有在途本金」拒绝。产品由调用方按
+  口径与盘点页保持一字不差（D114，2026-12-02 修订）：**按笔结清**——同标的多笔买入
+  各是一份独立到期的合约，弹窗里必须点名结哪一笔（金额恒等于该笔在途本金，不可拆分）；
+  利息单独成行、重复提交由后端「该笔已回款」拒绝。产品由调用方按
   `asset_type === 'reverse_repo' && net_amount > 0 && symbol` 先筛过，这里不再猜。
+  弹窗按 `lots`（买入流水）列出每一笔的回购日期与剩余本金，用户先认笔次再确认。
 -->
 <template>
   <el-dialog
     v-model="visible"
     title="逆回购到期回款"
-    width="440px"
+    :width="'var(--dialog-width-compact)'"
     :close-on-click-modal="false"
     destroy-on-close
   >
-    <el-form label-width="86px">
+    <!-- 日期框 EP 默认 220px、利息框 150px，与「产品」下拉不同宽：单列表单在根上收口（docs §4.1） -->
+    <el-form label-width="86px" class="form-controls-full">
       <el-form-item label="产品">
         <el-select
           v-if="rows.length > 1"
@@ -36,10 +39,25 @@
           {{ selectedRow?.name }}（{{ selectedRow?.symbol }}）
         </span>
       </el-form-item>
+      <el-form-item label="回款笔次">
+        <el-radio-group
+          v-if="openLots.length"
+          v-model="selectedLotId"
+          class="settle-lots"
+        >
+          <el-radio v-for="lot in openLots" :key="lot.id" :value="lot.id">
+            <span class="settle-lot__date">{{ lot.date || "日期缺失" }}</span>
+            <span class="settle-lot__amount">
+              {{ formatAmount(lot.outstanding_amount) }}
+            </span>
+          </el-radio>
+        </el-radio-group>
+        <span v-else class="settle-hint">没有可回款的在途本金</span>
+      </el-form-item>
       <el-form-item label="结清本金">
-        <span>{{ formatAmount(selectedRow?.net_amount ?? 0) }}</span>
+        <span>{{ formatAmount(settlePrincipal) }}</span>
         <p class="settle-hint">
-          逆回购到期一次性还本，金额恒等于当前在途本金，不可拆分
+          按笔结清：每笔逆回购独立到期，金额恒等于该笔在途本金，不可拆分
         </p>
       </el-form-item>
       <el-form-item label="回款日">
@@ -111,6 +129,7 @@ const selectedSymbol = ref("");
 const settleDate = ref("");
 const interest = ref<number | undefined>(undefined);
 const submitting = ref(false);
+const selectedLotId = ref<number | undefined>(undefined);
 
 const selectedRow = computed(
   () =>
@@ -118,6 +137,27 @@ const selectedRow = computed(
     props.rows[0] ??
     null
 );
+
+/** 选中产品里还「在途」的买入合约：同标的多笔各结各的，已回款的不再列 */
+const openLots = computed(() =>
+  (selectedRow.value?.lots ?? []).filter(lot => lot.outstanding_amount > 0)
+);
+const selectedLot = computed(
+  () =>
+    openLots.value.find(lot => lot.id === selectedLotId.value) ??
+    openLots.value[0] ??
+    null
+);
+/** 本次要结清的本金：点名的这一笔；无 lot 时退回行净额（旧数据兜底） */
+const settlePrincipal = computed(
+  () =>
+    selectedLot.value?.outstanding_amount ?? selectedRow.value?.net_amount ?? 0
+);
+
+// 换产品时同步默认选中该产品的第一笔未回款，否则单选框空着但本金已显示
+watch(selectedSymbol, () => {
+  selectedLotId.value = openLots.value[0]?.id;
+});
 
 function todayIso(): string {
   const now = new Date();
@@ -133,6 +173,8 @@ watch(
     selectedSymbol.value = props.initialSymbol || props.rows[0]?.symbol || "";
     settleDate.value = todayIso();
     interest.value = undefined;
+    // 同一产品重开时 watch(selectedSymbol) 不一定触发，这里显式给默认笔次
+    selectedLotId.value = openLots.value[0]?.id;
   }
 );
 
@@ -151,7 +193,9 @@ async function submit() {
     const res = await settleReverseRepo(props.ledgerId, {
       symbol: row.symbol,
       settle_date: settleDate.value,
-      interest: interest.value ?? 0
+      interest: interest.value ?? 0,
+      // 多笔未回款时必须点名，否则后端会拒绝（不替用户选回款日）
+      transaction_id: selectedLot.value?.id
     });
     ElMessage.success(res.message || "已登记回款");
     visible.value = false;
@@ -165,6 +209,26 @@ async function submit() {
 </script>
 
 <style scoped lang="scss">
+.settle-lots {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  width: 100%;
+}
+
+.settle-lot__date {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.settle-lot__amount {
+  margin-left: 8px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
 .settle-hint {
   margin: 2px 0 0;
   font-size: var(--text-label);

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
 /**
@@ -12,11 +12,14 @@ import { injectSupabaseSession } from "./support/session";
  * 端点真实行为由 backend/tests/domains/test_agent_sessions.py 覆盖。
  */
 
-/** 列表信封：分页家规 {data,total,page,per_page}；preview 故意避开示例问题文案，避免定位歧义 */
+/** 列表信封：分页家规 {data,total,page,per_page}；preview 故意避开示例问题文案，避免定位歧义。
+ * title（2026-11-23 起）= 首条用户输入；与 preview 不同源的条目会渲染成「标题 + 结尾」两行，
+ * 相同则只渲染一行——两种形态都要有用例数据，否则模板里的 v-if 永远不会被检出。 */
 const listEnvelope = {
   data: [
     {
       session_id: "sess-hist-1",
+      title: "核对白酒持仓成本",
       goal: "分析账户收益",
       preview: "核对白酒持仓成本与浮亏",
       turn_count: 2,
@@ -25,6 +28,7 @@ const listEnvelope = {
     },
     {
       session_id: "sess-hist-2",
+      title: "9 月定投扣款是否到账",
       goal: "分析账户收益",
       preview: "9 月定投扣款是否到账",
       turn_count: 1,
@@ -42,6 +46,7 @@ const listEnvelope = {
 const detailEnvelope = {
   data: {
     session_id: "sess-hist-1",
+    title: "核对白酒持仓成本",
     goal: "分析账户收益",
     turn_count: 2,
     created_at: "2026-09-26T10:00:00+08:00",
@@ -148,7 +153,7 @@ test.describe("历史会话（常驻左栏 / 窄屏抽屉）", () => {
 
     // 抽屉打开才挂载 → 此时才发一次列表请求
     // exact 必写：能力目录里「自选与净值」的 hint 含「基金历史净值」，模糊匹配会命中两个按钮
-    await page.getByRole("button", { name: "历史", exact: true }).click();
+    await page.getByRole("button", { name: "会话记录", exact: true }).click();
     await expect(page.getByText("历史会话", { exact: true })).toBeVisible();
     await expect(page.getByText("核对白酒持仓成本与浮亏")).toBeVisible();
     expect(listCalls).toBe(1);
@@ -159,5 +164,225 @@ test.describe("历史会话（常驻左栏 / 窄屏抽屉）", () => {
       page.getByText("持仓成本 15200.00 元，当前浮亏 8.4%。")
     ).toBeVisible();
     await expect(page.getByText("历史会话", { exact: true })).toHaveCount(0);
+  });
+
+  test("桌面：搜索框只把关键词作为 q 下发，清空即回全量", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+
+    // 记下每次列表请求的 q（未带 = 空串），用来断言「防抖后只发一次」与「参数名是 q」
+    const queries: string[] = [];
+    await page.route(/\/api\/agent\/sessions\/?(?:\?.*)?$/, async route => {
+      const q = new URL(route.request().url()).searchParams.get("q") ?? "";
+      queries.push(q);
+      await route.fulfill({
+        json: q
+          ? { ...listEnvelope, data: listEnvelope.data.slice(0, 1), total: 1 }
+          : listEnvelope
+      });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/#/agent/chat");
+    await expect(page.getByText("2 条")).toBeVisible();
+
+    await page.getByLabel("搜索历史会话").fill("白酒");
+    await expect(page.getByText("1 条")).toBeVisible();
+    // 命中项留下、未命中项消失（过滤发生在服务端，前端不再自己筛）
+    await expect(page.getByText("核对白酒持仓成本与浮亏")).toBeVisible();
+    await expect(page.getByText("9 月定投扣款是否到账")).toHaveCount(0);
+    // 防抖生效：连打字不会一个字一发（fill 一次 = 一次输入事件，故只应出现一次带 q 的请求）
+    expect(queries.filter(Boolean)).toEqual(["白酒"]);
+
+    await page.getByLabel("搜索历史会话").fill("");
+    await expect(page.getByText("2 条")).toBeVisible();
+
+    await page.screenshot({
+      path: "test-results/agent-history-search.png"
+    });
+  });
+
+  /**
+   * 左栏可收起（2026-11 反馈：常驻栏吃掉 232px，用户要能收起来）。
+   *
+   * 判据是「节点消失」而不是「宽度归零」：宽度为 0 的栏里那串 button 仍在 Tab 序里，
+   * 键盘用户会掉进一个看不见的区域——所以用 v-if，不是 CSS 折叠。
+   */
+  test("桌面：左栏可收起 → aria-expanded 跟随 → 再点恢复", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+
+    await page.route(/\/api\/agent\/sessions\/?(?:\?.*)?$/, async route => {
+      await route.fulfill({ json: listEnvelope });
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/#/agent/chat");
+
+    const rail = page.locator(".agent-rail");
+    const toggle = page.getByRole("button", {
+      name: "会话记录",
+      exact: true
+    });
+
+    // 默认展开（不改既有默认契约）：列表在、按钮报 true
+    await expect(rail).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    // 收起：节点移除 + 按钮报 false
+    await toggle.click();
+    await expect(rail).toHaveCount(0);
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    // 再点恢复（状态是一次切换，不是单向关闭）
+    await toggle.click();
+    await expect(rail).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  });
+
+  /**
+   * 删除会话（2026-11 用户反馈「历史记录无法删除」）。
+   *
+   * 判据三层：
+   * 1. 条目上有删除入口，且二次确认说清「不可恢复」；
+   * 2. 确认后条目消失、计数减 1（列表以服务端为准，这里让 mock 也跟着删）；
+   * 3. **删的正是当前会话**时回落空态——否则输入框还挂在一条已不存在的会话上。
+   */
+  test("删除会话：二次确认 → 条目消失 → 删当前会话则回落空态", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+
+    // mock 的列表要跟着删除走：删除成功后父级会 +refreshToken 重拉，
+    // 若 mock 恒定返回两条，刚删的条目会被重新拉回来（真实后端不会）
+    let current = [...listEnvelope.data];
+    const deleted: string[] = [];
+
+    await page.route(
+      /\/api\/agent\/sessions\/sess-hist-1\/?(?:\?.*)?$/,
+      async route => {
+        if (route.request().method() === "DELETE") {
+          deleted.push("sess-hist-1");
+          current = current.filter(it => it.session_id !== "sess-hist-1");
+          await route.fulfill({
+            json: {
+              data: { session_id: "sess-hist-1", deleted: true },
+              message: "ok"
+            }
+          });
+          return;
+        }
+        await route.fulfill({ json: detailEnvelope });
+      }
+    );
+    await page.route(/\/api\/agent\/sessions\/?(?:\?.*)?$/, async route => {
+      await route.fulfill({
+        json: { ...listEnvelope, data: current, total: current.length }
+      });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/#/agent/chat");
+
+    const rail = page.locator(".agent-rail");
+    await expect(rail.getByText("核对白酒持仓成本与浮亏")).toBeVisible();
+
+    // 先回放这一条，让它成为「当前会话」——只有删当前会话才走回落分支
+    await page.getByTitle("核对白酒持仓成本与浮亏").click();
+    await expect(
+      page.getByText("持仓成本 15200.00 元，当前浮亏 8.4%。")
+    ).toBeVisible();
+
+    const row = rail
+      .locator(".session-history__row")
+      .filter({ hasText: "核对白酒持仓成本" });
+    await row.hover();
+    await row.getByRole("button", { name: /^删除会话：/ }).click();
+
+    await expect(
+      page.getByText("「核对白酒持仓成本」的对话记录将永久删除，无法恢复。")
+    ).toBeVisible();
+    await page.getByRole("button", { name: "删除", exact: true }).click();
+
+    await expect(row).toHaveCount(0);
+    await expect(rail.getByText("1 条")).toBeVisible();
+    // 回落空态：能力目录回来了，说明消息与会话 id 一起清掉了
+    await expect(
+      page.locator('[data-region="agent-capabilities"]')
+    ).toBeVisible();
+    expect(deleted).toEqual(["sess-hist-1"]);
+  });
+
+  /**
+   * 超长会话标题不得撑宽左栏（2026-12-03 用户真机：左栏被顶到 1000+、对话列压成 0）。
+   *
+   * 形态是**数据驱动**的：本地短标题看不出来，攒了十几条长提问后才炸。根因是 flex
+   * 子项的 `min-width` 默认 `auto`（= 不得窄于 min-content），而会话标题是
+   * `white-space: nowrap` ⇒ min-content 就是整行题目的宽度。
+   *
+   * 判据钉「左栏宽度 == 令牌 --agent-rail-w」而不是某个像素值：换令牌时用例自动跟着走；
+   * 再补两条旁证（标题真的走 ellipsis 截断、对话列仍占多数宽度），避免「左栏没撑开
+   * 但内容整体溢出」也算过。
+   */
+  test("桌面：超长标题不得撑宽左栏，对话列仍占多数宽度", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+
+    const LONG_TITLE =
+      "我近 3 个月的持仓收益如何？哪一个亏得最多？针对亏得最多的那个产品，" +
+      "给我一些调仓建议，它亏的原因是什么——是没有跟上市场还是自己出问题了？";
+    await page.route(/\/api\/agent\/sessions\/?(?:\?.*)?$/, async route => {
+      await route.fulfill({
+        json: {
+          ...listEnvelope,
+          data: [
+            {
+              ...listEnvelope.data[0],
+              title: LONG_TITLE,
+              preview: LONG_TITLE
+            }
+          ],
+          total: 1
+        }
+      });
+    });
+
+    await page.setViewportSize({ width: 1080, height: 700 });
+    await page.goto("/#/agent/chat");
+    const rail = page.locator(".agent-rail");
+    await expect(rail).toBeVisible();
+    await expect(page.getByText("1 条")).toBeVisible();
+
+    const railWidth = (await rail.boundingBox())!.width;
+    const chatWidth = (await page.locator(".chat-column").boundingBox())!.width;
+    const token = await page.evaluate(() =>
+      parseFloat(
+        getComputedStyle(
+          document.querySelector(".agent-page")!
+        ).getPropertyValue("--agent-rail-w")
+      )
+    );
+
+    expect(token).toBeGreaterThan(0); // 令牌读不到时下面两条会静默通过，先钉住
+    expect(Math.round(railWidth)).toBe(Math.round(token));
+    expect(chatWidth).toBeGreaterThan(railWidth * 1.5);
+
+    // 标题必须被 ellipsis 截断，而不是把容器撑开（scrollWidth > clientWidth 即证）
+    const clipped = await page
+      .locator(".session-history__item-title")
+      .first()
+      .evaluate(el => el.scrollWidth > el.clientWidth + 1);
+    expect(clipped).toBe(true);
   });
 });

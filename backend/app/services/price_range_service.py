@@ -21,6 +21,7 @@ from datetime import datetime
 from typing import Optional
 
 from app.core.database import get_db
+from app.core.price_basis import is_matched_price, resolve_price_basis
 from app.core.symbol_utils import get_normalizer
 from app.core.venues import EXCHANGE, resolve_venue
 from app.domains.price_history.models import PriceHistory
@@ -160,10 +161,23 @@ def resolve_security_price_range(
 PRICE_RANGE_OP_TYPES = frozenset({'buy', 'sell', 'deposit', 'withdraw'})
 
 
-def validate_trade_price_within_range(data: dict) -> None:
+def _applies_to(data: dict) -> bool:
+    """本笔是否适用区间校验：**撮合价口径** + **场内**，两个条件缺一不可。
+
+    撮合价口径：区间是撮合行为的区间，净值（申购）与成本结转（转托管 / 划转）不适用。
+    场内：场外基金只有净值，没有当日高低价（`asset_type → venue` 不是全函数，
+    场内 LOF / 场内货基须显式传 EXCHANGE，见 core/venues）。
+    """
+    if not is_matched_price(resolve_price_basis(data.get('price_basis'), data.get('op_type'))):
+        return False
+    return resolve_venue(data.get('venue'), data.get('asset_type')) == EXCHANGE
+
+
+def validate_trade_price_within_range(data: dict, *, use_live_fallback: bool = True) -> None:
     """写路径成交价区间校验：价格须落在交易日 [low, high] 内（#948 续，前端校验外的最终防线）。
 
     放在服务层而不是视图（#1606）：视图只做 HTTP 编排，「哪些品种适用区间校验」是业务规则。
+    ``use_live_fallback=False`` 供预览调用：预览是**每次按键触发**的，联网即把输入框变成爬虫。
 
     **只对场内（EXCHANGE）生效**（2026-11-04 修）：场外基金 / 货基只有净值，没有当日最高
     最低价，本就不该进这条链。此前不判场所，实测两处后果：
@@ -172,21 +186,22 @@ def validate_trade_price_within_range(data: dict) -> None:
          用户无感，但日志里看着像故障）；
       2. 场外基金代码与深市股票**共用数字空间**（`000001` 华夏成长 vs 平安银行
          `SZ000001`），不判场所时会拿股票的真实区间把净值 1.x 的申购拦成 400。
+
+    **只对撮合价口径生效**（2026-12-04，`core/price_basis`）：区间是「撮合」的区间，
+    净值价与成本结转价天然可以在区间外——LOF 溢价套利成功时，确认净值必然低于当日
+    最低价（实测 2.561 vs 2.8 ~ 3.026）。按 op_type 一刀切等于「谁套利拦谁」。
     """
     if data.get('op_type') not in PRICE_RANGE_OP_TYPES:
         return
-    # 场所优先取显式入参，缺省按 asset_type 推断；场内 LOF / 场内货基须显式传 EXCHANGE
-    # （`asset_type → venue` 不是全函数，见 core/venues.py）。
-    if resolve_venue(data.get('venue'), data.get('asset_type')) != EXCHANGE:
+    if not _applies_to(data):
         return
     symbol = data.get('symbol')
     avg_price = data.get('avg_price')
     trade_date = data.get('trade_date')
-    # nav_pending 占位价 / <=0 未知价不参与区间拦截（占位价不是真实成交价，
-    # 必填性由 process_buy_or_deposit 自校验；见其「净值缺失先记账」注释）
+    # nav_pending 占位价 / <=0 未知价不参与区间拦截（必填性由 process_buy_or_deposit 自校验）
     if not symbol or avg_price is None or not trade_date or avg_price <= 0 or data.get('nav_pending'):
         return
-    rng = resolve_security_price_range(symbol, trade_date, use_live_fallback=True)
+    rng = resolve_security_price_range(symbol, trade_date, use_live_fallback=use_live_fallback)
     if not rng:
         return
     low, high = rng['low'], rng['high']

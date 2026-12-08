@@ -1,6 +1,6 @@
 # 工作备忘索引（working-notes）
 
-> 共 **155 张**，2026-10-19 按主题归类。**一张未删**——本表只解决「找不到」，不解决「该不该留」。
+> 共 **156 张**，2026-10-19 按主题归类。**一张未删**——本表只解决「找不到」，不解决「该不该留」。
 > 归位与归档的判断依据见 [docs-audit-2026-10-19.md](./docs-audit-2026-10-19.md)。
 > 「摘要」列是卡片开头若干字符的**机械截取**，不是结论——结论以卡片本体为准。
 
@@ -36,6 +36,7 @@
 | [advisor-ttfund-holdings-api-2026-09-08](./advisor-ttfund-holdings-api-2026-09-08.md) | 245 | ◐ | 按既定优先级继续逆向签名/鉴权系统，并从 tradeh5 的 funda91a99886abf7e 包（App.js |
 | [branch-convergence-assessment-2026-08-19](./branch-convergence-assessment-2026-08-19.md) | 42 | · | 现状（frontend/src/views/explore/index.vue 的 handleAdd / addH |
 | [cross-ledger-import-dedup-scope-2026-08-16](./cross-ledger-import-dedup-scope-2026-08-16.md) | 68 | ◐ | 导入向导第三步预览页当前对「同一份交割单重复导入」在两层同时卡死，即使切换账本（LEDGER）也无法重导： |
+| [venue-transfer-lof-arbitrage-design-2026-12-04](./venue-transfer-lof-arbitrage-design-2026-12-04.md) | 224 | — | LOF 溢价套利 / 转托管的账务表达：申购按净值成交（price_basis 分流区间与整手校验）、转托管=同 link_group_id 的 sell+buy 两腿（零现金流、成本平移），统计读侧按组剔除；
 | [fund-conversion-design-2026-10-17](./fund-conversion-design-2026-10-17.md) | 605 | ◐ | - 前端：frontend/src/views/asset/investment/manual/index.vue  |
 | [ledger-alignment-review-2026-10-13](./ledger-alignment-review-2026-10-13.md) | 94 | · | 调研大方向全部成立，无系统性走偏。账本主干（成本/流水/分红/估值链路/导入）已完整，多项比同花顺更深（盈亏三段口径 |
 | [ledger-capability-backlog-2026-10-10](./ledger-capability-backlog-2026-10-10.md) | 157 | ◐ | 1. 账本主干已齐：持仓/成本/浮动盈亏/已实现盈亏/流水/多账户/收益日历（日·月·年·自定义区间）/XIRR/分 |

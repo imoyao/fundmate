@@ -32,11 +32,13 @@ from app.core.constants import CASH_SYMBOL, PositionSource
 from app.core.exceptions import ErrorCode, SBException
 from app.core.money import Money
 from app.core.symbol_utils import strip_exchange_prefix
+from app.core.time_utils import today_shanghai
 from app.core.utils import get_confirm_date
 from app.domains.funds.models import Fund
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
+from app.services.conversion_duplicate_guard import assert_no_mirror_buy
 from app.services.fund_service import FundService
 from app.services.fund_utils import is_money_fund_symbol
 from app.services.pnl_service import compute_sell_realized_cents
@@ -295,7 +297,6 @@ class ConversionService:
                 status_code=409,
                 detail={'link_group_id': group_id, 'duplicated': True},
             )
-
         c = ConversionService._compute_conversion(
             db,
             out_position_id=out_position_id,
@@ -313,8 +314,8 @@ class ConversionService:
                 f'转入金额超过可用净额 {float(c["supplement_amount"]):.2f} 元，暂不支持垫资；'
                 '请将转入金额改为不超过净额，或单独记一笔充值'
             )
-        refund_amount = c['refund_amount']
-        mode = (refund_mode or '').strip()
+        assert_no_mirror_buy(db, family_id, c['position'], c['trade_date'], c['qty'])  # 022365 事故闸
+        refund_amount, mode = c['refund_amount'], (refund_mode or '').strip()
         if refund_amount > 0:
             if mode not in (_REFUND_MODE_MONEY_FUND, _REFUND_MODE_ACCOUNT_CASH):
                 raise ValueError('存在退款金额，必须选择退款去向（类现金产品或账户现金）')
@@ -606,7 +607,7 @@ class ConversionService:
             raise ValueError('不能转换至货币基金（货币基金请直接记一笔申购）')
 
         # ── 3. 净值（T 日缺失不给占位价：占位价算出的预估份额会误导用户） ──
-        d = trade_date or date.today()
+        d = trade_date or today_shanghai()  # 业务日东八区：UTC 16-24 用 date.today() 会差一天
         out_nav_raw = _lookup_unit_nav(db, out_symbol, d, exact=False)
         in_nav_raw = _lookup_unit_nav(db, in_code, d, exact=False)
         if not out_nav_raw:

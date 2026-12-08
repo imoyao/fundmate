@@ -15,7 +15,7 @@ from collections import defaultdict
 from datetime import date, datetime
 from typing import Any, List, Optional, Type
 
-from sqlalchemy import false, or_
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 
 from app.core.asset_types import normalize_major_category
@@ -37,12 +37,14 @@ from app.domains.positions.models import Position
 from app.domains.summary.models import AssetSnapshot
 from app.domains.transactions.models import Transaction
 from app.services.allocation_breakdown import allocation_group_items, allocation_payload
+from app.services.cash_like_lots import build_lots, lots_payload
 
 # 成员切片的账户集合唯一出口（#1173）
 from app.services.family_member_service import ledger_ids_for_member
 
 # #863 口径 A：现金等价物（货基/逆回购）持仓聚合分类单点工具
 from app.services.fund_utils import CASH_EQUIVALENT_ASSET_TYPES, is_cash_equivalent_position
+from app.services.ghost_display_name import first_display_name, ghost_display_names
 from app.services.ledger_cumulative_pnl import buy_fee_by_ledger, realized_pnl_by_ledger
 
 # 🔄 市值口径收口（#1174）：仪表盘市值统一委托唯一口径，override / balance / nav 一并覆盖
@@ -55,6 +57,9 @@ from app.services.pnl_service import (
     realized_pnl_by_position,
 )
 from app.services.position_valuation import market_value_cents
+from app.services.scope import ensure_portfolio
+from app.services.snapshot_scope import apply_snapshot_scope, portfolio_totals, upsert_snapshot
+from app.services.summary_scope import apply_scope, effective_scope, family_scope_payload, ledger_visible
 
 # ---------------------------------------------------------------------------
 # 业务常量集中定义（消除魔法字符串）
@@ -81,7 +86,13 @@ def _member_ledger_ids(db: Session, family_id: int, member_id: int | None) -> Op
     return ledger_ids_for_member(db, family_id, member_id)
 
 
-def _load_user_assets(db: Session, family_id: int, member_id: int | None = None) -> tuple[list[Type[Position]], Any]:
+def _load_user_assets(
+    db: Session,
+    family_id: int,
+    member_id: int | None = None,
+    ledger_ids: Optional[List[int]] = None,
+    include_unowned: bool = False,
+) -> tuple[list[Type[Position]], Any]:
     """统一加载当前家庭的资产数据（持仓 + 通用资产），按 family_id 隔离（D1）。
 
     持仓只取 ownership_status='active'（§12.3）：E账户影子记录（shadow，ledger_id=NULL）
@@ -91,19 +102,17 @@ def _load_user_assets(db: Session, family_id: int, member_id: int | None = None)
     持仓经账户间接归属（``Position.ledger_id → Ledger.owner_member_id``）。
     通用资产（``Asset``）不按成员过滤：它带 ``ledger_id``，成员归属同样经账户判定，
     故对资产同样按成员名下账户过滤（否则成员视图里的「房产」会算成家庭共有）。
+
+    ``ledger_ids`` / ``include_unowned``（#3246 / D127）：``summary_scope.effective_scope``
+    的返回值，给了就直接用、不再自己算成员集合（否则同一函数里两条口径）。``include_unowned``
+    决定未绑定账户的明细是否放行，理由见 ``summary_scope.effective_scope``。
     """
     query = db.query(Position).filter(Position.family_id == family_id, Position.ownership_status == 'active')
     asset_query = db.query(Asset).filter(Asset.family_id == family_id)
-    member_ledger_ids = _member_ledger_ids(db, family_id, member_id)
-    if member_ledger_ids is not None:
-        if member_ledger_ids:
-            query = query.filter(Position.ledger_id.in_(member_ledger_ids))
-            asset_query = asset_query.filter(Asset.ledger_id.in_(member_ledger_ids))
-        else:
-            # 该成员名下没有账户 → 成员视图必为空；用恒假条件而非 `IN ()`
-            # （各方言行为不一致，PG 会直接语法错）
-            query = query.filter(false())
-            asset_query = asset_query.filter(false())
+    # 调用方给了生效集合就直接用：再自己算一遍成员集合，等于同一个函数里有两条口径
+    effective_ids = _member_ledger_ids(db, family_id, member_id) if ledger_ids is None else ledger_ids
+    query = apply_scope(query, Position.ledger_id, effective_ids, include_unowned)
+    asset_query = apply_scope(asset_query, Asset.ledger_id, effective_ids, include_unowned)
     positions = query.all()
     assets = asset_query.all()
     return positions, assets
@@ -144,6 +153,8 @@ def _per_ledger_buckets(
     positions=None,
     assets=None,
     member_id: int | None = None,
+    ledger_ids: Optional[List[int]] = None,
+    include_unowned: bool = False,
 ) -> dict[int, dict[str, float]]:
     """**唯一累加实现**：把家庭资产按 `ledger_id` 归组累加（账户级与家庭级共用）。
 
@@ -159,9 +170,13 @@ def _per_ledger_buckets(
     不是靠两边各自算对来维持的。
 
     调用方可传入已加载的 `positions` / `assets` 复用查询；不传则自行加载。
+
+    ``ledger_ids``（#3246 / D127）：生效账户集合（成员 ∩ 可见性），``None`` = 不限制。
+    持仓与资产由调用方加载时已过滤，**孤儿货基/逆回购流水是独立查询**，必须在这里
+    再筛一次——否则「持仓按可见算、孤儿现金按全家算」会在同一个总资产里混两种口径。
     """
     if positions is None or assets is None:
-        positions, assets = _load_user_assets(db, family_id, member_id)
+        positions, assets = _load_user_assets(db, family_id, member_id, ledger_ids, include_unowned)
 
     # 市值唯一基准=库内 T 日最新净值（与 position_aggregation.py:239 同源）；此前漏传 effective_nav_yuan 致双基准=TD-010 根因。
     # 非基金无 NAV→None→回退快照价，与聚合侧一致；一次性批量取净值（非 N+1）注入 market_value_cents。
@@ -199,6 +214,8 @@ def _per_ledger_buckets(
     # 3. 孤儿货基/逆回购流水：本金净额 + 渠道收益桶（#863 D1）一并计入总资产
     net_map, income_map = orphan_money_fund_totals_by_ledger(db, family_id)
     for _lid in set(net_map) | set(income_map):
+        if not ledger_visible(_lid, ledger_ids):
+            continue
         _bucket(_lid)['total_assets'] += Money.cents_to_yuan(net_map.get(_lid, 0) + income_map.get(_lid, 0))
 
     for bucket in totals.values():
@@ -242,6 +259,8 @@ def family_totals(
     positions=None,
     assets=None,
     member_id: int | None = None,
+    ledger_ids: Optional[List[int]] = None,
+    include_unowned: bool = False,
 ) -> dict[str, float]:
     """家庭级总资产 / 总负债 / 净资产（元）——**唯一聚合出口**（#2154）。
 
@@ -256,7 +275,15 @@ def family_totals(
     需要**按账户**看同一套口径时用 `get_ledger_distributions`（它同样委托
     `_per_ledger_buckets`），不要自己再写一遍循环。
     """
-    buckets = _per_ledger_buckets(db, family_id, positions=positions, assets=assets, member_id=member_id)
+    buckets = _per_ledger_buckets(
+        db,
+        family_id,
+        positions=positions,
+        assets=assets,
+        member_id=member_id,
+        ledger_ids=ledger_ids,
+        include_unowned=include_unowned,
+    )
     # 家庭桶 = 各账户桶按位相加：与账户级共用同一份累加实现，故 Σ账户 ≡ 家庭（#2179）
     merged = _empty_bucket()
     for bucket in buckets.values():
@@ -275,7 +302,8 @@ def family_totals(
 # #3089：covered_position_id 非空 = 已由某持仓体现，四处口径一律排除；position_id 仍保持 NULL。
 # #863 D1：本金净额口径排除 is_income 收益行——收益只进收益桶，不膨胀本金。
 # ---------------------------------------------------------------------------
-_ORPHAN_FLOW_ASSET_TYPES = ('money_fund', 'reverse_repo')
+_REVERSE_REPO_ASSET_TYPE = 'reverse_repo'
+_ORPHAN_FLOW_ASSET_TYPES = ('money_fund', _REVERSE_REPO_ASSET_TYPE)
 #: 对外只读别名：归置/对账等读侧复用同一份判据，禁止另抄一份资产类型清单。
 ORPHAN_FLOW_ASSET_TYPES = _ORPHAN_FLOW_ASSET_TYPES
 _ORPHAN_FLOW_POSITIVE_TYPES = ('buy', 'deposit')
@@ -320,6 +348,29 @@ def orphan_flow_delta(txn_type: str | None, amount: int | None, is_income: bool 
     else:
         return None
     return (ORPHAN_BUCKET_INCOME if is_income else ORPHAN_BUCKET_NET), delta
+
+
+def _flow_date(trade_date, confirm_date) -> str | None:
+    """单笔孤儿流水的「回购日期」：交易日优先、确认日兜底。
+
+    交易导入普遍只填确认日（真库 `trade_date` 大面积为空），把它当日期展示
+    比不展示强；两者都缺失时返回 None，由前端显式标「日期缺失」，不猜。
+    """
+    moment = trade_date or confirm_date
+    return moment.strftime('%Y-%m-%d') if moment else None
+
+
+def _append_flow(bucket: dict, txn_id: int, delta: int, trade_date, confirm_date, link_group_id: str | None) -> None:
+    """把一笔本金流水挂到逆回购分组上，供「按笔」拆分与回款点名（见 `cash_like_lots`）。"""
+    bucket.setdefault('flows', []).append(
+        {
+            'id': txn_id,
+            'date': _flow_date(trade_date, confirm_date),
+            'amount_cents': delta,
+            # 回款行自带 `reverse_repo_lot:<买入 id>`：多笔结清时才能精确扣减目标 lot
+            'link_group_id': link_group_id,
+        }
+    )
 
 
 def orphan_money_fund_totals_by_ledger(db: Session, family_id: int) -> tuple[dict[int, int], dict[int, int]]:
@@ -381,7 +432,10 @@ def orphan_cash_like_breakdown(db: Session, family_id: int, ledger_id: int) -> t
 
     - `items` 逐产品明细，按合计绝对值降序；每项
       `{name, symbol, asset_type, asset_type_label, net_amount, income_amount,
-      total_amount, txn_count}`（金额均元、已 round(2)）
+      total_amount, txn_count}`（金额均元、已 round(2)）。
+      逆回购项另带 `lots`：按买入流水拆出的逐笔合约 `{id, date, amount,
+      outstanding_amount}`（元）。**同标的多笔买入不再并成一行**——逆回购逐合约
+      到期，回款必须点名单笔（`services/cash_like_lots.py`）。
     - `net_cents` / `income_cents` 该账户的**合计**（分），与
       `orphan_money_fund_totals_by_ledger` 的本金桶 / 收益桶**同源同值**。
 
@@ -396,14 +450,7 @@ def orphan_cash_like_breakdown(db: Session, family_id: int, ledger_id: int) -> t
     所以本函数**刻意**不复用另一条 SQL 的聚合结果去反推明细，而是同处定义。
     """
     rows = (
-        db.query(
-            Transaction.txn_type,
-            Transaction.amount,
-            Transaction.is_income,
-            Transaction.symbol,
-            Transaction.position_name,
-            Transaction.asset_type,
-        )
+        db.query(Transaction)
         .filter(
             Transaction.family_id == family_id,
             Transaction.ledger_id == ledger_id,
@@ -417,8 +464,8 @@ def orphan_cash_like_breakdown(db: Session, family_id: int, ledger_id: int) -> t
     grouped: dict[tuple, dict] = {}
     net_cents = 0
     income_cents = 0
-    for txn_type, amount, is_income, symbol, name, asset_type in rows:
-        moved = orphan_flow_delta(txn_type, amount, is_income)
+    for txn in rows:
+        moved = orphan_flow_delta(txn.txn_type, txn.amount, txn.is_income)
         if moved is None:
             continue
         bucket_name, delta = moved
@@ -427,14 +474,14 @@ def orphan_cash_like_breakdown(db: Session, family_id: int, ledger_id: int) -> t
         else:
             net_cents += delta
 
-        key = (symbol or '', name or '', asset_type or '')
+        key = (txn.symbol or '', txn.position_name or '', txn.asset_type or '')
         bucket = grouped.setdefault(
             key,
             {
-                'name': name or '未命名',
-                'symbol': symbol,
-                'asset_type': asset_type,
-                'asset_type_label': TYPE_LABELS.get(asset_type, asset_type or _UNKNOWN_TYPE),
+                'name': txn.position_name or '未命名',
+                'symbol': txn.symbol,
+                'asset_type': txn.asset_type,
+                'asset_type_label': TYPE_LABELS.get(txn.asset_type, txn.asset_type or _UNKNOWN_TYPE),
                 'net_amount_cents': 0,
                 'income_amount_cents': 0,
                 'txn_count': 0,
@@ -444,10 +491,14 @@ def orphan_cash_like_breakdown(db: Session, family_id: int, ledger_id: int) -> t
             bucket['income_amount_cents'] += delta
         else:
             bucket['net_amount_cents'] += delta
+            if txn.asset_type == _REVERSE_REPO_ASSET_TYPE:
+                _append_flow(bucket, txn.id, delta, txn.trade_date, txn.confirm_date, txn.link_group_id)
         bucket['txn_count'] += 1
 
     items = []
     for bucket in grouped.values():
+        if 'flows' in bucket:
+            bucket['lots'] = lots_payload(build_lots(bucket.pop('flows')))
         net_yuan = Money.cents_to_yuan(bucket.pop('net_amount_cents'))
         income_yuan = Money.cents_to_yuan(bucket.pop('income_amount_cents'))
         bucket['net_amount'] = round(net_yuan, 2)
@@ -470,6 +521,8 @@ def orphan_cash_like_breakdown_all(db: Session, family_id: int) -> tuple[list[di
     返回 `(items, net_cents, income_cents)`；`items` 每项：
     `{ledger_id, ledger_name, name, symbol, asset_type, asset_type_label,
       net_amount, income_amount, total_amount, txn_count}`（金额为元、已 round(2)）。
+    逆回购项另带 `lots`（逐笔买入合约，字段同 `orphan_cash_like_breakdown`）：
+    回款要按**单笔**结清，而汇总行只有一个净额，看不出这笔钱是哪天借出去、还差多少。
 
     ⚠️ 口径红线（与 `orphan_money_fund_totals_by_ledger` 完全一致，改一处必改另一处）：
     `asset_type IN ('money_fund','reverse_repo')`、`position_id IS NULL`、未被归置、
@@ -480,15 +533,7 @@ def orphan_cash_like_breakdown_all(db: Session, family_id: int) -> tuple[list[di
     `orphan_money_fund_totals_by_ledger` 并入 `total_assets`（重复加 = 双计）。
     """
     rows = (
-        db.query(
-            Transaction.ledger_id,
-            Transaction.txn_type,
-            Transaction.amount,
-            Transaction.is_income,
-            Transaction.symbol,
-            Transaction.position_name,
-            Transaction.asset_type,
-        )
+        db.query(Transaction)
         .filter(
             Transaction.family_id == family_id,
             Transaction.asset_type.in_(_ORPHAN_FLOW_ASSET_TYPES),
@@ -504,8 +549,8 @@ def orphan_cash_like_breakdown_all(db: Session, family_id: int) -> tuple[list[di
     grouped: dict[tuple, dict] = {}
     net_cents = 0
     income_cents = 0
-    for ledger_id, txn_type, amount, is_income, symbol, name, asset_type in rows:
-        moved = orphan_flow_delta(txn_type, amount, is_income)
+    for txn in rows:
+        moved = orphan_flow_delta(txn.txn_type, txn.amount, txn.is_income)
         if moved is None:
             continue
         bucket_name, delta = moved
@@ -515,16 +560,16 @@ def orphan_cash_like_breakdown_all(db: Session, family_id: int) -> tuple[list[di
         else:
             net_cents += delta
 
-        key = (ledger_id or 0, symbol or '', name or '', asset_type or '')
+        key = (txn.ledger_id or 0, txn.symbol or '', txn.position_name or '', txn.asset_type or '')
         bucket = grouped.setdefault(
             key,
             {
-                'ledger_id': ledger_id,
-                'ledger_name': ledger_names.get(ledger_id) or '未归属账户',
-                'name': name or '未命名',
-                'symbol': symbol,
-                'asset_type': asset_type,
-                'asset_type_label': TYPE_LABELS.get(asset_type, asset_type or _UNKNOWN_TYPE),
+                'ledger_id': txn.ledger_id,
+                'ledger_name': ledger_names.get(txn.ledger_id) or '未归属账户',
+                'name': txn.position_name or '未命名',
+                'symbol': txn.symbol,
+                'asset_type': txn.asset_type,
+                'asset_type_label': TYPE_LABELS.get(txn.asset_type, txn.asset_type or _UNKNOWN_TYPE),
                 'net_amount_cents': 0,
                 'income_amount_cents': 0,
                 'txn_count': 0,
@@ -534,10 +579,14 @@ def orphan_cash_like_breakdown_all(db: Session, family_id: int) -> tuple[list[di
             bucket['income_amount_cents'] += delta
         else:
             bucket['net_amount_cents'] += delta
+            if txn.asset_type == _REVERSE_REPO_ASSET_TYPE:
+                _append_flow(bucket, txn.id, delta, txn.trade_date, txn.confirm_date, txn.link_group_id)
         bucket['txn_count'] += 1
 
     items = []
     for bucket in grouped.values():
+        if 'flows' in bucket:
+            bucket['lots'] = lots_payload(build_lots(bucket.pop('flows')))
         net_yuan = Money.cents_to_yuan(bucket.pop('net_amount_cents'))
         income_yuan = Money.cents_to_yuan(bucket.pop('income_amount_cents'))
         bucket['net_amount'] = round(net_yuan, 2)
@@ -565,8 +614,13 @@ def orphan_cash_like_payload(db: Session, family_id: int) -> dict[str, Any]:
     }
 
 
-def get_summary_data(db: Session, family_id: int = 1, member_id: int | None = None) -> dict[str, Any]:
+def get_summary_data(
+    db: Session, family_id: int = 1, member_id: int | None = None, visible_ids: set | None = None
+) -> dict[str, Any]:
     """返回仪表盘聚合数据（总资产、总负债、负债率、净资产、盈亏拆分、市场分布）
+
+    口径（D127 双口径）：**顶层 = 当前用户可见账户**；``family_scope`` 是家庭对照块，
+    只在金额真的不同时下发（判据与边界见 ``_family_scope_block``）。
 
     盈亏口径见 `services/pnl_service.py`（#1183）：
     - realized   已实现：卖出结转盈亏 + 现金分红，以**流水**为事实源（清仓后仍可查）
@@ -581,17 +635,15 @@ def get_summary_data(db: Session, family_id: int = 1, member_id: int | None = No
     它是首页卡「负债」那一格唯一的语义出口：负债绝对值单独看只会吓人，
     「占家庭总资产多少」才说得清这是房贷还是危险（用户 2026-11-04 拍板）。
     """
-    positions, assets = _load_user_assets(db, family_id, member_id)
+    ledger_ids, include_unowned = effective_scope(db, family_id, member_id, visible_ids)
+    positions, assets = _load_user_assets(db, family_id, member_id, ledger_ids, include_unowned)
 
     market_distribution: dict[str, float] = {}
 
-    # 成员切片的账户集合（#1173）：已实现/净投入盈亏与持仓必须按同一份集合过滤，
-    # 否则会出现「持仓算的是 A 成员、盈亏算的是全家」的口径分叉。
-    member_ledger_ids = _member_ledger_ids(db, family_id, member_id)
-
-    # 两个 map 均按 family 一次性查出；禁止在循环里逐持仓查流水（N+1）
-    realized_map = realized_pnl_by_position(db, family_id, member_ledger_ids)
-    invested_map = net_invested_by_position(db, family_id, member_ledger_ids)
+    # 已实现/净投入盈亏与持仓必须按**同一份集合**过滤（#1173 的纪律），否则会出现
+    # 「持仓算的是 A 成员 ∩ 可见、盈亏算的是全家」的口径分叉。
+    realized_map = realized_pnl_by_position(db, family_id, ledger_ids)
+    invested_map = net_invested_by_position(db, family_id, ledger_ids)
 
     # 一次遍历 positions，完成未实现盈亏、市场分布
     # （总资产不在此累加：交给唯一出口 family_totals，见函数注释）
@@ -612,13 +664,15 @@ def get_summary_data(db: Session, family_id: int = 1, member_id: int | None = No
         market_distribution[market] = market_distribution.get(market, 0.0) + market_value
 
     # 总资产 / 总负债 / 净资产 —— 委托唯一聚合出口（#2154），禁止在此另写累加
-    totals = family_totals(db, family_id, positions=positions, assets=assets)
+    totals = family_totals(
+        db, family_id, positions=positions, assets=assets, ledger_ids=ledger_ids, include_unowned=include_unowned
+    )
 
     # 已实现盈亏以流水为事实源，含已清仓持仓的结转盈亏与孤儿分红
-    realized_cents = family_realized_pnl_cents(db, family_id, member_ledger_ids)
+    realized_cents = family_realized_pnl_cents(db, family_id, ledger_ids)
     # 买入侧手续费：不资本化进成本，直接从总盈亏扣。取家庭级合计而非 Σ 逐持仓 map——
     # 清仓后持仓行被删、费用挂在孤儿流水上，按持仓求和会漏，而 realized 那边含孤儿。
-    buy_fee_cents = family_buy_fee_cents(db, family_id, member_ledger_ids)
+    buy_fee_cents = family_buy_fee_cents(db, family_id, ledger_ids)
 
     return {
         'total_assets_cny': totals['total_assets'],
@@ -630,12 +684,46 @@ def get_summary_data(db: Session, family_id: int = 1, member_id: int | None = No
         'buy_fee_cny': round(Money.cents_to_yuan(buy_fee_cents), 2),
         'total_pnl_cny': round(Money.cents_to_yuan(realized_cents + unrealized_cents - buy_fee_cents), 2),
         'market_distribution': {k: round(v, 2) for k, v in market_distribution.items()},
+        'family_scope': _family_scope_block(db, family_id, member_id, visible_ids, totals),
     }
 
 
-def get_account_groups(db: Session, family_id: int = 1, member_id: int | None = None) -> list[dict]:
-    """返回按账户分组的汇总数据，负债金额为负数"""
-    positions, assets = _load_user_assets(db, family_id, member_id)
+def _family_scope_block(
+    db: Session,
+    family_id: int,
+    member_id: int | None,
+    visible_ids: set | None,
+    own_totals: dict[str, float],
+) -> dict[str, Any] | None:
+    """「家庭」对照块的取数与组装；判据与边界全在 ``summary_scope.family_scope_payload``."""
+    if visible_ids is None:
+        return None
+    all_ids = {row.id for row in db.query(Ledger.id).filter(Ledger.family_id == family_id).all()}
+    if all_ids <= set(visible_ids):
+        return None  # 没有不可见账户：省掉两次聚合查询（不是省判据，判据在纯函数里也有一份）
+    family_ledger_ids, family_unowned = effective_scope(db, family_id, member_id, None)
+    family_positions, family_assets = _load_user_assets(db, family_id, member_id, family_ledger_ids, family_unowned)
+    totals = family_totals(
+        db,
+        family_id,
+        positions=family_positions,
+        assets=family_assets,
+        ledger_ids=family_ledger_ids,
+        include_unowned=family_unowned,
+    )
+    return family_scope_payload(visible_ids, all_ids, totals, own_totals)
+
+
+def get_account_groups(
+    db: Session, family_id: int = 1, member_id: int | None = None, visible_ids: set | None = None
+) -> list[dict]:
+    """返回按账户分组的汇总数据，负债金额为负数.
+
+    ``visible_ids``（#3246 / D127）：**不做双口径**——分组名就是账户名，给家庭口径
+    等于把不可见账户的名字与金额列出来，那是明细泄露。只有可见口径。
+    """
+    ledger_ids, include_unowned = effective_scope(db, family_id, member_id, visible_ids)
+    positions, assets = _load_user_assets(db, family_id, member_id, ledger_ids, include_unowned)
     groups: dict[str, dict[str, float | int]] = defaultdict(lambda: {'total': 0.0, 'count': 0})
 
     # 1. 处理持仓 (均为资产)
@@ -667,6 +755,8 @@ def get_account_groups(db: Session, family_id: int = 1, member_id: int | None = 
     orphan_map, income_map = orphan_money_fund_totals_by_ledger(db, family_id)
     merged: dict[int, int] = {}
     for _lid in set(orphan_map) | set(income_map):
+        if not ledger_visible(_lid, ledger_ids):
+            continue
         merged[_lid] = orphan_map.get(_lid, 0) + income_map.get(_lid, 0)
     for lid, net_cents in merged.items():
         acc = ledger_names.get(lid, '游离') if lid else '游离'
@@ -683,15 +773,21 @@ def get_account_groups(db: Session, family_id: int = 1, member_id: int | None = 
     return result
 
 
-def get_distributions(db: Session, family_id: int = 1, member_id: int | None = None) -> dict[str, Any]:
+def get_distributions(
+    db: Session, family_id: int = 1, member_id: int | None = None, visible_ids: set | None = None
+) -> dict[str, Any]:
     """家庭级多维市值分布聚合（后端唯一出口）。
 
     供 Overview / AssetPanorama 等分布图表消费：持仓按产品类型 / 五笔钱 /
     市场 / 账户四维聚合，通用资产按大类聚合（负债单独统计），并返回
     总资产 / 总负债 / 净资产汇总。聚合与汇率换算全部收敛后端，前端不再
     遍历全量明细自行计算（D5：后端是唯一数据出口）。
+
+    ``visible_ids``（#3246 / D127）：分布是**明细派生指标**，只给可见口径——按账户/市场
+    拆分的家庭口径会把不可见账户的构成直接暴露出来（同 ``get_account_groups``）。
     """
-    positions, assets = _load_user_assets(db, family_id, member_id)
+    ledger_ids, include_unowned = effective_scope(db, family_id, member_id, visible_ids)
+    positions, assets = _load_user_assets(db, family_id, member_id, ledger_ids, include_unowned)
 
     def _pos_mv(p) -> float:
         # 口径分叉修复（#1183 附带修复，同时是 #1181 验收第 3 条的前提）：
@@ -736,7 +832,10 @@ def get_distributions(db: Session, family_id: int = 1, member_id: int | None = N
         category_map[CATEGORY_META['cash'][0]] += cash_equiv_total
     # 孤儿流水本金净额 + 渠道收益（#863 D1 收益桶）并入流动资金分类
     net_map, income_map = orphan_money_fund_totals_by_ledger(db, family_id)
-    cash_flow_yuan = Money.cents_to_yuan(sum(net_map.values()) + sum(income_map.values()))
+    orphan_cents = sum(v for k, v in net_map.items() if ledger_visible(k, ledger_ids)) + sum(
+        v for k, v in income_map.items() if ledger_visible(k, ledger_ids)
+    )
+    cash_flow_yuan = Money.cents_to_yuan(orphan_cents)
     if cash_flow_yuan != 0:
         category_map[CATEGORY_META['cash'][0]] += cash_flow_yuan
 
@@ -744,7 +843,9 @@ def get_distributions(db: Session, family_id: int = 1, member_id: int | None = N
         return [{'name': k, 'value': round(v, 2)} for k, v in sorted(d.items(), key=lambda kv: -kv[1]) if v > 0]
 
     # 总资产 / 总负债 / 净资产 —— 委托唯一聚合出口（#2154），禁止在此另写累加
-    totals = family_totals(db, family_id, positions=positions, assets=assets)
+    totals = family_totals(
+        db, family_id, positions=positions, assets=assets, ledger_ids=ledger_ids, include_unowned=include_unowned
+    )
 
     return {
         'type_distribution': _to_list(type_map),
@@ -902,28 +1003,6 @@ def _shift_months(d: date, months: int) -> date:
     return date(year, month, min(d.day, calendar.monthrange(year, month)[1]))
 
 
-def _upsert_snapshot(db: Session, *, family_id: int, ledger_id: int | None, snapshot_date: date) -> AssetSnapshot:
-    """按 (family_id, ledger_id, snapshot_date) 幂等 upsert 一条快照（#1181）。
-
-    家庭级行 ledger_id 为 NULL。唯一约束用 `COALESCE(ledger_id, -1)`，
-    故 NULL 也参与去重——同一天重复写入是覆盖而非新增。
-    """
-    q = db.query(AssetSnapshot).filter(
-        AssetSnapshot.family_id == family_id,
-        AssetSnapshot.snapshot_date == snapshot_date,
-    )
-    if ledger_id is None:
-        q = q.filter(AssetSnapshot.ledger_id.is_(None))
-    else:
-        q = q.filter(AssetSnapshot.ledger_id == ledger_id)
-
-    row = q.first()
-    if row is None:
-        row = AssetSnapshot(family_id=family_id, ledger_id=ledger_id, snapshot_date=snapshot_date)
-        db.add(row)
-    return row
-
-
 def family_pnl_cents(db: Session, family_id: int = 1, member_id: int | None = None) -> dict[str, int]:
     """家庭级三段盈亏（分），口径与 pnl_service 一致，供家庭级快照落库（#1220）。
 
@@ -1060,21 +1139,11 @@ def write_asset_snapshot(db: Session, family_id: int = 1, snapshot_date: str | N
       与前端「已落袋表现」用的 **FIFO 配对自算**口径**并存但不等价**，
       故这四列暂不得直接展示给用户（见 docs/spec/tech-debt.md）。
 
-    并发写同一天会撞唯一索引 ``uq_asset_snapshots_scope``（family + COALESCE(ledger,-1) + date）。
-    两个写入者都可能同时存在：
-
-    - CI 的每日通道（``.github/workflows/daily-snapshot.yml``）；
-    - 前端进全景页时的兜底补写（``frontend/src/views/asset/panorama/index.vue``，
-      按本地日去重——**两台设备各去重一次，仍会同时打**）；
-    - 用户手动点「记录快照」。
-
-    撞上时后提交的一方 INSERT 违反唯一约束 ⇒ ``IntegrityError``，旧实现直接抛给调用方
-    ⇒ 手动 API 返回 500、job 计 failed（#2132 修）。
-
-    修法：**回滚后重试一次**。重试时先前的写入者多半已提交，upsert 走 UPDATE 覆盖，
-    幂等语义不变；再失败则照旧抛出——不吞问题、不假装成功。
-    回滚而非 SAVEPOINT：SQLite 的读事务在回滚前看不到对方已提交的行，
-    整段回滚才能让重试读到新事实（且本函数本就自己 commit，事务归它所有）。
+    并发写同一天会撞唯一索引 ``uq_asset_snapshots_scope``：写入者有三个（CI 每日通道
+    ``daily-snapshot.yml``、前端进全景页的兜底补写、用户手动点「记录快照」），后到者
+    INSERT 违反唯一约束 ⇒ 旧实现直接抛 500 / job failed（#2132）。修法：**回滚后重试
+    一次**——那时先到者多半已提交，upsert 走 UPDATE 覆盖；再失败照旧抛出，不假装成功。
+    回滚而非 SAVEPOINT：SQLite 的读事务在回滚前看不到对方已提交的行。
     """
     from app.core.time_utils import now_shanghai
 
@@ -1096,7 +1165,7 @@ def write_asset_snapshot(db: Session, family_id: int = 1, snapshot_date: str | N
     def _write_rows() -> AssetSnapshot:
         """写入家庭级 + 账户级快照行（不 commit，由调用方决定事务边界）。"""
         # 家庭级快照（ledger_id 为 NULL）：既有行为，支撑总资产走势 + 盈亏序列
-        family_row = _upsert_snapshot(db, family_id=family_id, ledger_id=None, snapshot_date=target)
+        family_row = upsert_snapshot(db, family_id=family_id, snapshot_date=target)
         family_row.total_assets = Money.yuan_to_cents(dist['total_assets'])
         family_row.total_liabilities = Money.yuan_to_cents(dist['total_liabilities'])
         family_row.net_worth = Money.yuan_to_cents(dist['net_worth'])
@@ -1117,7 +1186,7 @@ def write_asset_snapshot(db: Session, family_id: int = 1, snapshot_date: str | N
                 # 哨兵键 0 = 无账户归属（游离资产/持仓）。0 不是合法账户 id，落行会
                 # 污染账户维度序列；这部分金额已计入家庭级快照，故跳过不单独立行。
                 continue
-            row = _upsert_snapshot(db, family_id=family_id, ledger_id=ledger_id, snapshot_date=target)
+            row = upsert_snapshot(db, family_id=family_id, ledger_id=ledger_id, snapshot_date=target)
             row.total_assets = Money.yuan_to_cents(totals['total_assets'])
             row.total_liabilities = Money.yuan_to_cents(totals['total_liabilities'])
             row.net_worth = Money.yuan_to_cents(totals['net_worth'])
@@ -1129,6 +1198,13 @@ def write_asset_snapshot(db: Session, family_id: int = 1, snapshot_date: str | N
             row.unrealized_pnl_cents = lp['unrealized_pnl_cents']
             row.total_pnl_cents = lp['total_pnl_cents']
             row.money_fund_income_cents = mf_income_by_ledger.get(ledger_id)
+
+        # 组合级快照（D135）：只含持仓市值——通用资产 / 孤儿流水没有组合归属，
+        # 故组合行 total_liabilities 恒 0，且 Σ组合 ≤ Σ账户 ≤ 家庭（差额不是漏算）。
+        for portfolio_id, cents in portfolio_totals(db, family_id).items():
+            row = upsert_snapshot(db, family_id=family_id, portfolio_id=portfolio_id, snapshot_date=target)
+            row.total_assets = row.net_worth = cents
+            row.total_liabilities = 0  # 持仓没有负债语义，通用资产也不归组合 ⇒ 恒 0
         return family_row
 
     for attempt in (1, 2):
@@ -1148,6 +1224,7 @@ def _snapshot_payload(s: AssetSnapshot) -> dict[str, Any]:
     return {
         'id': s.id,
         'ledger_id': s.ledger_id,
+        'portfolio_id': s.portfolio_id,
         'snapshot_date': s.snapshot_date.isoformat(),
         'total_assets': round(Money.cents_to_yuan(s.total_assets), 2),
         'total_liabilities': round(Money.cents_to_yuan(s.total_liabilities), 2),
@@ -1175,12 +1252,14 @@ def get_snapshots(
     start_date: str | None = None,
     end_date: str | None = None,
     ledger_id: int | None = None,
+    portfolio_id: int | None = None,
 ) -> list[dict[str, Any]]:
     """查询资产快照列表（按日期升序），并计算每条相对上月同期 / 去年同期的同比。
 
-    ledger_id（#1181）：
-    - 传入 → 返回该**账户级**快照序列（`ledger_id = X`）
-    - 不传 → 返回**家庭级**快照序列（`ledger_id IS NULL`），保持既有行为不变
+    档位（`ledger_id` #1181 / `portfolio_id` D135，互斥、同传抛 `ValueError`）：
+    - 传 `ledger_id` → 该**账户级**序列；传 `portfolio_id` → 该**组合级**序列
+    - 都不传 → **家庭级**序列（两个维度皆 NULL），保持既有行为不变
+    - 组合行只含持仓市值（通用资产 / 孤儿流水没有组合归属，见 `services/snapshot_scope.py`）
 
     基准取「对应基准日当天或之前最近一条」快照，找不到则为 None：
     - monthly_change_pct：以上月同日为基准
@@ -1198,13 +1277,14 @@ def get_snapshots(
       与前端「已落袋表现」的 FIFO 自算口径**不等价**，故前端至今未消费这四列
       （见 docs/spec/tech-debt.md）。
     """
-    q = db.query(AssetSnapshot).filter(AssetSnapshot.family_id == family_id)
-    # 家庭级与账户级快照共存一张表，靠 ledger_id 是否为 NULL 区分。
-    # 不传时只取家庭级，否则同一天的账户行会与家庭行混进同一个走势被重复计算。
-    if ledger_id is None:
-        q = q.filter(AssetSnapshot.ledger_id.is_(None))
-    else:
-        q = q.filter(AssetSnapshot.ledger_id == ledger_id)
+    if portfolio_id is not None:
+        # 非法 / 已删除的组合必须 400（与穿透 / 归因同口径），不能安静返回空序列：
+        # 空曲线看起来是「还没记录」，而真因是「这个 id 不存在」。
+        ensure_portfolio(db, family_id, portfolio_id)
+    # 三级行共存一张表：过滤口径（含「不传时只取家庭级」）收在 snapshot_scope。
+    q = apply_snapshot_scope(
+        db.query(AssetSnapshot).filter(AssetSnapshot.family_id == family_id), ledger_id, portfolio_id
+    )
     if start_date:
         q = q.filter(AssetSnapshot.snapshot_date >= datetime.strptime(start_date, '%Y-%m-%d').date())
     if end_date:
@@ -1213,8 +1293,10 @@ def get_snapshots(
 
     results: list[dict[str, Any]] = []
     for row in rows:
-        monthly_base = _nearest_before(db, family_id, _shift_months(row.snapshot_date, -1), ledger_id)
-        yearly_base = _nearest_before(db, family_id, _shift_months(row.snapshot_date, -12), ledger_id)
+        month = _shift_months(row.snapshot_date, -1)
+        year = _shift_months(row.snapshot_date, -12)
+        monthly_base = _nearest_before(db, family_id, month, ledger_id, portfolio_id)
+        yearly_base = _nearest_before(db, family_id, year, ledger_id, portfolio_id)
         payload = _snapshot_payload(row)
         payload['monthly_change_pct'] = _pct_change(payload['net_worth'], _net_of(monthly_base))
         payload['yearly_change_pct'] = _pct_change(payload['net_worth'], _net_of(yearly_base))
@@ -1222,18 +1304,20 @@ def get_snapshots(
     return results
 
 
-def _nearest_before(db: Session, family_id: int, boundary: date, ledger_id: int | None = None) -> Any | None:
+def _nearest_before(
+    db: Session,
+    family_id: int,
+    boundary: date,
+    ledger_id: int | None = None,
+    portfolio_id: int | None = None,
+) -> Any | None:
     """取指定日期当天或之前最近的一条快照，作为同比基准。
 
-    同比基准必须与当前序列**同一作用域**（家庭级 vs 账户级），否则会拿家庭总额
-    去比账户走势，同比数字没有意义（#1181）。ledger_id 为 None 表示家庭级作用域。
+    同比基准必须与当前序列**同一档位**（家庭 / 账户 / 组合），否则会拿家庭总额
+    去比账户走势，同比数字没有意义（#1181）。两个参数皆 None = 家庭级作用域。
     """
     q = db.query(AssetSnapshot).filter(AssetSnapshot.family_id == family_id, AssetSnapshot.snapshot_date <= boundary)
-    if ledger_id is None:
-        q = q.filter(AssetSnapshot.ledger_id.is_(None))
-    else:
-        q = q.filter(AssetSnapshot.ledger_id == ledger_id)
-    return q.order_by(AssetSnapshot.snapshot_date.desc()).first()
+    return apply_snapshot_scope(q, ledger_id, portfolio_id).order_by(AssetSnapshot.snapshot_date.desc()).first()
 
 
 def _net_of(row: Any | None) -> float | None:
@@ -1262,23 +1346,14 @@ def scan_cross_ledger_duplicates(db: Session, family_id: int) -> list[dict]:
     - `transactions`：组内明细（id / ledger_id / quantity / price / 日期），供对账工作台域 D 直接展示「删掉多余那一份」。
 
     返回：每组 {fingerprint, symbol, symbol_identity, display_name, confirm_date, txn_type,
-              amount_yuan, ledger_ids, ledger_names, count, transactions}；display_name 组内任一行 position_name 非空即取
+              amount_yuan, ledger_ids, ledger_names, count, transactions}；display_name 取 positions.name 优先
     """
     ledger_name_map = {led.id: led.name for led in db.query(Ledger).filter(Ledger.family_id == family_id).all()}
 
-    # #2151：身份归一必须发生在分组**之前**，故这里从「SQL 聚合」退回「Python 分组」。
-    # 为什么非退不可：`GROUP BY symbol` 按**字面量**分组，`600519` 与 `SH600519` 会各成
-    # 一组、各自只有 1 个账本，被 `HAVING >= 2` 滤掉 —— 同一笔跨账本重复就这么**静默消失**。
-    # 而归一函数（`symbol_identity` 走 venue 推断）在 SQL 里表达不了。
-    #
-    # ⚠️ 这**部分回退了 B4 的优化**（B4 原话：「用 SQL 聚合直接出重复组，避免把 family 级
-    # 全量交易拉进内存再分组（数据量大时全表 .all() 会 OOM/慢）」）。取舍是自觉的：
-    # 拉进内存的集合已被 `family_id + ledger_id 非空 + status='success'` 收敛到
-    # 「本家庭自己的交易流水」，与同文件 `get_account_groups` 等已有口径同阶；
-    # 相比「漏报一整类重复」，「多一次内存分组」是更轻的代价。
-    # 若将来该集合真成为瓶颈，正解是给 `transactions` 加一列**持久化的身份键**
-    # （`positions.symbol_norm` 已有先例，#1662），在写入侧落库、SQL 里直接 group by，
-    # 而不是回到按字面量分组。
+    # #2151：身份归一须在分组前，故从 SQL 聚合退回 Python 分组——`GROUP BY symbol`
+    # 按字面量会把 600519 / SH600519 拆成两组、各自不足 2 账本而被静默滤掉。
+    # 集合已被 family + 非空 ledger + success 收敛；将来若成瓶颈，正解是持久化身份键
+    # （positions.symbol_norm 先例 #1662），而非回到字面量分组。
     rows = (
         db.query(
             Transaction.id,
@@ -1311,6 +1386,7 @@ def scan_cross_ledger_duplicates(db: Session, family_id: int) -> list[dict]:
             )
         ].append(row)
 
+    display_names = ghost_display_names(db, family_id, grouped.values())
     result: list[dict] = []
     for (confirm_date, identity, txn_type, amount), txns in grouped.items():
         ledger_ids = sorted({int(t.ledger_id) for t in txns})
@@ -1321,7 +1397,7 @@ def scan_cross_ledger_duplicates(db: Session, family_id: int) -> list[dict]:
             {
                 'fingerprint': build_ghost_fingerprint(confirm_date, identity, txn_type, amount, ledger_ids),
                 'symbol': symbol,
-                'display_name': next((t.position_name for t in txns if t.position_name), None),
+                'display_name': first_display_name(txns, display_names),
                 'symbol_identity': identity,
                 'confirm_date': confirm_date.isoformat() if confirm_date else None,
                 'txn_type': txn_type,

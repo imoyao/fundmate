@@ -119,6 +119,11 @@ export interface PositionListParams {
   /** 按关联账户ID精确过滤；传字符串 'null' 表示仅查未归档持仓（对齐后端 views.py） */
   ledger_id?: string | number;
   /**
+   * 按**组合**过滤（D135，与 `ledger_id` 互斥，同传后端 400）。
+   * 归属按持仓判定：显式 `positions.portfolio_id` 覆盖账户继承——不能按成员账本过滤。
+   */
+  portfolio_id?: number;
+  /**
    * 按家庭成员过滤（#1173）：持仓经账户间接归属
    * （`Position.ledger_id → Ledger.owner_member_id`），后端下推到 SQL。
    * 未绑定账户的持仓不命中。
@@ -149,6 +154,10 @@ export interface PositionTransaction {
   id: number;
   trade_date: string | null;
   txn_type: string;
+  /** 展示类型（设计 §3.4）：转换腿 = convert，其余等于 txn_type */
+  display_type?: string | null;
+  /** 转换腿的组信息；非转换腿为 null */
+  conversion?: import("@/api/transactions").ConversionMeta | null;
   quantity: number;
   price: number;
   amount: number;
@@ -169,6 +178,11 @@ export interface PositionCreate {
   type: string;
   /** 交易场所 EXCHANGE/OTC（#1662）：缺省时后端按 type 推断（见 constants/market.ts） */
   venue?: string;
+  /**
+   * 成交价口径 market/nav/cost（转托管设计 §3）：区间与整手校验只对 market 生效。
+   * 场外申购（裸码 + fund）由 buyFormPayload 派生显式传 nav。
+   */
+  price_basis?: string;
   account_name?: string;
   ledger_id?: number | null;
   quantity: number;
@@ -179,6 +193,12 @@ export interface PositionCreate {
   confirm_date?: string;
   notes?: string;
   op_type?: string;
+  /**
+   * 关联持仓 ID（`bond_redeem` 必传）：兑付是「对某一行持仓清零」，
+   * 与买入那种「按身份键找或建」不同——不传会走 `process_orphan_bond_redeem`
+   * 的孤儿路径，找不到持仓就记不出清仓。
+   */
+  position_id?: number;
   source?: string;
   /**
    * 幂等键：手动记账时由前端按「提交意图」生成并落到 import_hash。
@@ -203,6 +223,78 @@ export interface PositionCreate {
   valuation_mode?: "nav" | "balance";
   /** 交易金额（元）：balance 模式下即本次记账的市值增量 */
   amount?: number;
+  /**
+   * 兑付到账净额（元，`op_type='bond_redeem'` 专用）：交割单的「发生金额」。
+   *
+   * 金额口径**优先于** `avg_price × quantity`——兑付行的 `price` 只是券商给的成交均价
+   * （通常等于面值 100），利息与代扣税都在净额里；用乘法记会把利息静默丢掉
+   * （`position_bond_command` 文件头「三处刻意不同」第 1 条）。
+   * 只传净额、`avg_price` 传 0 时，后端按「净额 ÷ 张数」反算流水单价。
+   */
+  net_amount?: number;
+}
+
+/**
+ * 持仓变更预览（`POST /api/positions/preview/`，只读）。
+ *
+ * 后端不另算一套：它在同一会话里真实跑一遍写路径再回滚，所以这里的数字与提交后
+ * 落库的结果**逐字一致**。业务校验失败也返回 200（`valid:false` + `error`），
+ * 因为用户还在输入，中间态不完整是常态而不是错误。
+ */
+export interface PositionPreviewPosition {
+  id: number | null;
+  symbol: string | null;
+  name: string | null;
+  asset_type: string | null;
+  quantity_before: number;
+  quantity_after: number;
+  avg_price_before: number | null;
+  avg_price_after: number | null;
+  /** 本次会把持仓清零（清仓型操作） */
+  cleared: boolean;
+  /** 本次会新建一笔持仓（库里原本没有） */
+  created: boolean;
+}
+
+export interface PositionPreviewCash {
+  /** 账户现金净变化：received − paid − fee */
+  net: number;
+  /** 入账毛额（卖出 / 分红 / 兑付的回款） */
+  received: number;
+  /** 出账毛额（买入 / 取出 / 派生自动申购） */
+  paid: number;
+  fee: number;
+  direction: "in" | "out" | "none";
+}
+
+export interface PositionPreviewTxn {
+  type: string;
+  /** 派生腿：不是本笔主操作带出来的（如卖出回款自动申购） */
+  derived: boolean;
+  trade_date: string | null;
+  quantity: number;
+  price: number;
+  amount: number;
+  fee: number;
+  realized_pnl: number;
+}
+
+export interface PositionPreviewWarning {
+  code: string;
+  message: string;
+}
+
+export interface PositionPreview {
+  valid: boolean;
+  op_type: string;
+  /** 校验失败时的原文，与提交被拒时同一句 */
+  error: string | null;
+  position: PositionPreviewPosition | null;
+  cash: PositionPreviewCash | null;
+  /** 已实现盈亏（元）；null = 该操作不产生 */
+  realized_pnl: number | null;
+  transactions: PositionPreviewTxn[];
+  warnings: PositionPreviewWarning[];
 }
 
 /** 更新持仓请求体 (PATCH，所有字段可选) */

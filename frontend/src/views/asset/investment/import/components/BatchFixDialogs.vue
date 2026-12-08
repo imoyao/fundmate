@@ -30,7 +30,7 @@ const emit = defineEmits<{
   <el-dialog
     v-model="filledVisible"
     title="已填充数据"
-    width="720px"
+    :width="'var(--dialog-width-wide)'"
     class="bf-dialog"
   >
     <el-table :data="filledRows" size="small" max-height="400">
@@ -67,7 +67,7 @@ const emit = defineEmits<{
   <el-dialog
     v-model="repoVisible"
     title="逆回购转换结果"
-    width="720px"
+    :width="'var(--dialog-width-wide)'"
     class="bf-dialog"
   >
     <p class="bf-dialog-note">

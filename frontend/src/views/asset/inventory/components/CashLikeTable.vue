@@ -1,93 +1,48 @@
 <template>
   <CardBlock>
-    <el-table
-      v-loading="loading"
-      :data="items"
-      style="width: 100%"
-      :header-cell-style="INVENTORY_TABLE_HEADER_STYLE"
-      :cell-style="INVENTORY_TABLE_CELL_STYLE"
-    >
-      <!-- 列宽：非固定列一律 `min-width`（#1421 口径）。此前只有「产品信息」是弹性列、
-           其余全固定 ⇒ 容器余量全部灌给第一列（1440 视口实测 416/1036 = 40%），
-           改后余量按 min-width 比例分摊到各列。 -->
-      <el-table-column label="产品信息" min-width="240" show-overflow-tooltip>
-        <template #default="{ row }">
-          <ProductDisplay
-            :name="row.name"
-            :symbol="row.symbol || ''"
-            :type-label="row.asset_type_label"
-          />
-        </template>
-      </el-table-column>
-      <el-table-column
-        prop="ledger_name"
-        label="归属账户"
-        min-width="130"
-        show-overflow-tooltip
-      />
-      <el-table-column label="本金" min-width="130" align="right">
-        <template #default="{ row }">
-          <MoneyDisplay :value="row.net_amount" :show-sign="false" size="sm" />
-        </template>
-      </el-table-column>
-      <el-table-column label="累计收益" min-width="120" align="right">
-        <template #default="{ row }">
-          <MoneyDisplay :value="row.income_amount" size="sm" />
-        </template>
-      </el-table-column>
-      <el-table-column label="合计" min-width="130" align="right">
-        <template #default="{ row }">
-          <MoneyDisplay
-            :value="row.total_amount"
-            :show-sign="false"
-            size="sm"
-          />
-        </template>
-      </el-table-column>
-      <!-- 逆回购只有「买入」被导入时，在途本金会只增不减（#3087）：到期回款是它唯一的
-           出口。货基没有到期，赎回本就该走申购/赎回流水，故这里不给它任何按钮。 -->
-      <el-table-column label="操作" width="110" align="center">
-        <template #default="{ row }">
-          <el-button
-            v-if="canSettle(row as CashLikeItem)"
-            link
-            type="primary"
-            @click="openSettle(row as CashLikeItem)"
-          >
-            到期回款
-          </el-button>
-          <span v-else class="cash-like-noop">--</span>
-        </template>
-      </el-table-column>
-
-      <template #append>
-        <div class="cash-like-footer">
-          <span class="cash-like-footer__label">类现金合计</span>
-          <span class="cash-like-footer__value">
-            <MoneyDisplay :value="total" :show-sign="false" />
-          </span>
-          <span class="cash-like-footer__hint">
-            按流水净额记账（不折算份额），金额已计入总资产，此处不重复加总
-          </span>
-        </div>
-      </template>
-    </el-table>
+    <!-- 明细表与账户详情页共用一张（`CashLikeDetailTable`）：同一份类现金数据
+         此前两页各写一张表，列名与字号都对不上。 -->
+    <CashLikeDetailTable
+      :items="items"
+      :loading="loading"
+      :total="total"
+      show-ledger
+      show-action
+      @settle="openSettle"
+    />
   </CardBlock>
 
   <el-dialog
     v-model="settleVisible"
     title="逆回购到期回款"
-    width="440px"
+    :width="'var(--dialog-width-compact)'"
     :close-on-click-modal="false"
   >
-    <el-form label-width="86px">
+    <!-- 与 ledgers/LedgerReverseRepoSettleDialog 同一张回款表单：日期 220 / 利息 150
+         与整列不同宽，单列表单在根上收口（docs/design/account-dialog-form.md §4.1） -->
+    <el-form label-width="86px" class="form-controls-full">
       <el-form-item label="产品">
         <span>{{ settleRow?.name }}（{{ settleRow?.symbol }}）</span>
       </el-form-item>
+      <el-form-item label="回款笔次">
+        <el-radio-group
+          v-if="openLots.length"
+          v-model="selectedLotId"
+          class="settle-lots"
+        >
+          <el-radio v-for="lot in openLots" :key="lot.id" :value="lot.id">
+            <span class="settle-lot__date">{{ lot.date || "日期缺失" }}</span>
+            <span class="settle-lot__amount">
+              {{ formatAmount(lot.outstanding_amount) }}
+            </span>
+          </el-radio>
+        </el-radio-group>
+        <span v-else class="cash-like-dialog-hint">没有可回款的在途本金</span>
+      </el-form-item>
       <el-form-item label="结清本金">
-        <span>{{ formatAmount(settleRow?.net_amount ?? 0) }}</span>
+        <span>{{ formatAmount(settlePrincipal) }}</span>
         <p class="cash-like-dialog-hint">
-          逆回购到期一次性还本，金额恒等于当前在途本金，不可拆分
+          按笔结清：每笔逆回购独立到期，金额恒等于该笔在途本金，不可拆分
         </p>
       </el-form-item>
       <el-form-item label="回款日">
@@ -137,19 +92,15 @@
  * 唯一写操作是逆回购「到期回款」（#3087）：导入只带来买入那一半，没有回款入口时
  * 在途本金只增不减。服务端整笔结清 + 利息单独成行，见 `api/ledger.ts::settleReverseRepo`。
  */
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { ElMessage } from "element-plus";
 import CardBlock from "@/components/CardBlock/index.vue";
-import ProductDisplay from "@/components/ProductDisplay/index.vue";
-import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
+import CashLikeDetailTable from "@/components/CashLikeDetailTable/index.vue";
+import type { CashLikeDetailRow } from "@/components/CashLikeDetailTable/types";
 import type { CashLikeItem } from "@/api/summary";
 import { settleReverseRepo } from "@/api/ledger";
 import { formatAmount } from "@/utils/currency";
 import { getErrorMessage } from "../helpers";
-import {
-  INVENTORY_TABLE_CELL_STYLE,
-  INVENTORY_TABLE_HEADER_STYLE
-} from "../constants";
 
 defineProps<{
   /** 类现金明细（调用方保证非空才渲染本组件） */
@@ -169,14 +120,23 @@ const settling = ref(false);
 const settleRow = ref<CashLikeItem | null>(null);
 const settleDate = ref("");
 const interest = ref<number | undefined>(undefined);
+const selectedLotId = ref<number | undefined>(undefined);
 
-/**
- * 只有「逆回购 + 仍有在途本金」才可回款。
- * 货基没有到期（赎回走申购/赎回流水），本金已归零的逆回购再点也只会被后端拒。
- */
-function canSettle(row: CashLikeItem): boolean {
-  return row.asset_type === "reverse_repo" && row.net_amount > 0;
-}
+/** 该产品还「在途」的买入合约：同标的多笔各结各的，已回款的不再列 */
+const openLots = computed(() =>
+  (settleRow.value?.lots ?? []).filter(lot => lot.outstanding_amount > 0)
+);
+const selectedLot = computed(
+  () =>
+    openLots.value.find(lot => lot.id === selectedLotId.value) ??
+    openLots.value[0] ??
+    null
+);
+/** 本次要结清的本金：点名的这一笔；无 lot 时退回行净额（旧数据兜底） */
+const settlePrincipal = computed(
+  () =>
+    selectedLot.value?.outstanding_amount ?? settleRow.value?.net_amount ?? 0
+);
 
 function todayIso(): string {
   const now = new Date();
@@ -184,10 +144,12 @@ function todayIso(): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-function openSettle(row: CashLikeItem) {
-  settleRow.value = row;
+function openSettle(row: CashLikeDetailRow) {
+  // 行来自页面下发的 `CashLikeItem`（含 ledger_id / lots）；共享表只依赖公共子集
+  settleRow.value = row as CashLikeItem;
   settleDate.value = todayIso();
   interest.value = undefined;
+  selectedLotId.value = openLots.value[0]?.id;
   settleVisible.value = true;
 }
 
@@ -206,7 +168,9 @@ async function submitSettle() {
     const res = await settleReverseRepo(row.ledger_id, {
       symbol: row.symbol,
       settle_date: settleDate.value,
-      interest: interest.value ?? 0
+      interest: interest.value ?? 0,
+      // 多笔未回款时必须点名，否则后端会拒绝（不替用户选回款日）
+      transaction_id: selectedLot.value?.id
     });
     ElMessage.success(res.message || "已登记回款");
     settleVisible.value = false;
@@ -220,39 +184,30 @@ async function submitSettle() {
 </script>
 
 <style scoped lang="scss">
-.cash-like-footer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: baseline;
-  padding: 10px 12px;
-  font-size: var(--text-label);
-  color: var(--text-secondary);
-}
-
-.cash-like-footer__label {
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.cash-like-footer__value {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
-}
-
-.cash-like-footer__hint {
-  color: var(--text-tertiary-ink);
-}
-
-.cash-like-noop {
-  color: var(--text-tertiary-ink);
-}
-
 .cash-like-dialog-hint {
   margin: 4px 0 0;
   font-size: var(--text-label);
   line-height: 1.4;
   color: var(--text-tertiary-ink);
+}
+
+.settle-lots {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  width: 100%;
+}
+
+.settle-lot__date {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.settle-lot__amount {
+  margin-left: 8px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
 }
 </style>

@@ -8,6 +8,7 @@ import type {
   PositionGroupedResponse,
   PositionListParams,
   PositionListResponse,
+  PositionPreview,
   PositionTransaction,
   PositionUpdate,
   TradeValidationResult
@@ -47,6 +48,27 @@ export function createPosition(data: PositionCreate) {
     data: body,
     headers: { "Content-Type": "application/json" }
   });
+}
+
+/**
+ * 持仓变更预览（只读，不落库）：记账页「本次变更」条的取数口。
+ *
+ * 入参与 {@link createPosition} 完全同构 —— 前端把**提交用的那份载荷**原样发来，
+ * 不另做一份「预览专用载荷」。少一次转换就少一处口径漂移的机会。
+ */
+export function previewPosition(data: PositionCreate) {
+  const body = {
+    ...data,
+    currency: data.currency || "CNY"
+  };
+  return http.request<ApiResponse<PositionPreview>>(
+    "post",
+    `${BASE_URL}preview/`,
+    {
+      data: body,
+      headers: { "Content-Type": "application/json" }
+    }
+  );
 }
 
 /** 更新一条持仓记录 (PATCH) */
@@ -314,5 +336,102 @@ export function submitConversion(params: ConversionSubmitParams) {
       data: params,
       headers: { "Content-Type": "application/json" }
     }
+  );
+}
+
+// ── 转托管（设计：docs/working-notes/venue-transfer-lof-arbitrage-design-2026-12-04.md）──
+
+/** 转托管提交入参（同一本账内，场外 ⇄ 场内份额迁移） */
+export interface VenueTransferParams {
+  /** 转出持仓 ID（路径携带；body 一致性校验用，可省略） */
+  position_id?: number;
+  /** 目标场所 OTC / EXCHANGE（必须与当前场所不同） */
+  to_venue: "OTC" | "EXCHANGE";
+  /** 迁移份额（份）；缺省或 <=0 = 全部迁移 */
+  quantity?: number | null;
+  /** 转托管费（元），券商实收；只记在转出腿 */
+  fee?: number | null;
+  /** 到账日 YYYY-MM-DD，缺省今天；两腿同日 */
+  trade_date?: string | null;
+  /** 账户 ID；传入则校验与持仓一致（不支持跨账本） */
+  ledger_id?: number | null;
+  notes?: string | null;
+  /** 幂等键（UUID，重复提交 409） */
+  idempotency_key: string;
+}
+
+/** 转托管提交回执（两腿落库后的组信息） */
+export interface VenueTransferResult {
+  link_group_id: string;
+  group_no: string;
+  /** 场所方向，如 OTC->EXCHANGE */
+  direction: string;
+  quantity: number;
+  price: number;
+  fee: number;
+  from_symbol: string;
+  to_symbol: string;
+}
+
+/** 转托管提交（落库：同 link_group_id 的 sell + buy 两腿，零现金流、成本平移） */
+export function submitVenueTransfer(
+  positionId: number,
+  params: VenueTransferParams
+) {
+  return http.request<ApiResponse<VenueTransferResult>>(
+    "post",
+    `${BASE_URL}${positionId}/transfer/`,
+    {
+      data: params,
+      headers: { "Content-Type": "application/json" }
+    }
+  );
+}
+
+// ── 待转托管 / 待卖出（派生，不落库；设计 docs/working-notes/lof-arbitrage-entry-flow-2026-12-06.md）──
+
+/** 场外份额可转场内的一条待办（派生结果，不对应任何表） */
+export interface PendingTransferItem {
+  position_id: number;
+  /** 场外裸码，如 161715 */
+  symbol: string;
+  name: string | null;
+  /** 场内形态（SZ161715），仅展示用；提交转托管只需 position_id */
+  exchange_symbol: string;
+  quantity: number;
+  ledger_id: number | null;
+  ledger_name: string;
+  last_buy_date: string | null;
+  /** 预计可转日；已过则为 null（用 transferable_now 表达「现在就转」） */
+  estimated_ready_date: string | null;
+  transferable_now: boolean;
+  /** new_buy = 最近 30 天内买过；exchange_trace = 场内有痕迹的老仓 */
+  reason: "new_buy" | "exchange_trace";
+}
+
+/** 已转场内、尚未卖出的份额 */
+export interface ReadyToSellItem {
+  position_id: number;
+  symbol: string;
+  name: string | null;
+  quantity: number;
+  ledger_id: number | null;
+  ledger_name: string;
+  transferred_on: string | null;
+  group_no: string | null;
+}
+
+export interface TransferTodosResponse {
+  pending_transfer: PendingTransferItem[];
+  ready_to_sell: ReadyToSellItem[];
+  as_of: string;
+}
+
+/** 待转托管 / 待卖出（后端实时派生：持仓余额 + 转托管腿 + 证券名录） */
+export function getTransferTodos(ledgerId?: number | null) {
+  return http.request<ApiResponse<TransferTodosResponse>>(
+    "get",
+    `${BASE_URL}transfer-todos/`,
+    { params: ledgerId ? { ledger_id: ledgerId } : undefined }
   );
 }

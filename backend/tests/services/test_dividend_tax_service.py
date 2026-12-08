@@ -116,6 +116,8 @@ class TestScanPendingTax:
         assert items[0].status == STATUS_PENDING
         assert items[0].dividend_cents == 50000
         assert items[0].dividend_on == date(2026, 6, 20)
+        # 分红流水自带账本归属，必须透出给抽屉显示真实账本名（而不是「未归账本」）
+        assert items[0].ledger_id == holding.ledger_id
 
     def test_dividend_with_tax_nearby_is_not_reported(self, db, holding, make_transaction):
         _div(holding, make_transaction, amount=500.0)
@@ -459,6 +461,7 @@ class TestApiEndpoint:
         assert body['data']['pending_count'] == 1
         assert body['data']['total_cents'] == 50000
         assert body['data']['items'][0]['symbol'] == '600519'
+        assert body['data']['items'][0]['ledger_id'] == holding.ledger_id
 
     def test_endpoint_empty_when_cleared(self, client, db, holding, make_transaction):
         _div(holding, make_transaction, amount=500.0)

@@ -48,6 +48,7 @@ from app.services.position_write_support import (
     _get_asset_type,
     _resolve_family_id,
 )
+from app.services.reattach_recompute import log_auto_reattach
 from app.services.trading import TransactionService
 
 
@@ -55,8 +56,19 @@ def _create_cash_transfer_transaction(db: Session, data: dict, txn_type: str) ->
     """
     为现金管理产品（货币基金/逆回购）创建孤立交易流水。
     金额转换为分后存储。
+
+    本金口径（2026-12-02 修正）：**不能用「发生金额」当本金**。交割单的发生金额对
+    买入是「成交金额 + 手续费」、对卖出是「成交金额 − 手续费」；逆回购按 1000/100
+    元整数倍成交，多出来的那几毛钱是手续费。真库 4 笔逆回购全被记成了发生金额
+    （如 GC001 21,000.02），于是「在途本金」永远比交易记录多几毛——回款时按它结清，
+    账上就永远差这一笔。本金取 `|发生金额| ∓ fee`，费用另存 `fee` 列（不再丢弃）。
     """
-    net_amount = abs(data.get('net_amount', 0) or 0)
+    net_cents = Money.yuan_to_cents(abs(data.get('net_amount', 0) or 0))
+    fee_cents = Money.yuan_to_cents(abs(data.get('fee', 0) or 0))
+    # 费用大于发生额属于数据异常，此时退回发生额，不造负数本金
+    principal_cents = net_cents - fee_cents if txn_type == 'buy' else net_cents + fee_cents
+    if principal_cents < 0:
+        principal_cents, fee_cents = net_cents, 0
     TransactionService.create(
         db=db,
         position_id=None,
@@ -68,8 +80,8 @@ def _create_cash_transfer_transaction(db: Session, data: dict, txn_type: str) ->
         ledger_id=data.get('ledger_id'),
         quantity=0,
         price=0,
-        fee=0,
-        amount=Money.yuan_to_cents(net_amount),
+        fee=fee_cents,
+        amount=principal_cents,
         status='success',
         position_name=data.get('name', ''),
         account_name=data.get('account_name', ''),
@@ -203,10 +215,8 @@ def _reattach_orphan_flows(db: Session, ledger_id, symbol: str, position_id: int
     导致资金双计（#1657）；对非现金等价物持仓本函数天然无操作（幂等）。
     """
     matched = find_orphan_cash_flows(db, ledger_id, symbol, family_id)
-    if matched:
-        for txn in matched:
-            txn.position_id = position_id
-        logger.info(f'货基建仓挂回孤儿流水 {len(matched)} 条（ledger={ledger_id}, symbol={symbol}）')
+    # 挂回即清 entry_status 并留审计；份额不重算（货基流水 quantity 恒 0，见 #3384）
+    log_auto_reattach(db, family_id, position_id, matched, ledger_id=ledger_id, symbol=symbol)
 
 
 @staticmethod

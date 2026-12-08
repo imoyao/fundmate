@@ -2,18 +2,20 @@
   <el-dialog
     :model-value="modelValue"
     :title="plan ? '编辑定投计划' : '新建定投计划'"
-    width="560px"
+    :width="'var(--dialog-width-form)'"
     append-to-body
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <el-form label-width="88px" @submit.prevent>
+    <!-- .form-controls-full：EP 给日期框写死 220px，而 Tailwind 的 w-* 收在
+         @layer 里压不过这些无层样式——统一在表单根收口，见
+         docs/design/account-dialog-form.md §4.1；需要窄的行内组合用容器限宽。 -->
+    <el-form label-width="88px" class="form-controls-full" @submit.prevent>
       <el-form-item label="标的代码">
         <div class="flex gap-2 w-full">
-          <el-input
-            v-model="form.symbol"
-            placeholder="如 110011"
-            class="w-40"
-          />
+          <!-- 代码 6~7 字符，固定窄列；名称吃剩余宽度 -->
+          <div class="w-40 shrink-0">
+            <el-input v-model="form.symbol" placeholder="如 110011" />
+          </div>
           <el-input v-model="form.position_name" placeholder="名称（可选）" />
         </div>
       </el-form-item>
@@ -21,7 +23,6 @@
       <el-form-item label="资产类型">
         <el-select
           v-model="form.asset_type"
-          class="w-40"
           filterable
           allow-create
           default-first-option
@@ -36,7 +37,7 @@
       </el-form-item>
 
       <el-form-item label="每期金额">
-        <el-input v-model="form.amountYuan" class="w-40" placeholder="1000">
+        <el-input v-model="form.amountYuan" placeholder="1000">
           <template #prefix>¥</template>
         </el-input>
         <span
@@ -48,46 +49,16 @@
       </el-form-item>
 
       <el-form-item label="扣款频率">
-        <el-select
-          v-model="form.frequency"
-          class="w-32"
-          @change="onFrequencyChange"
-        >
-          <el-option
-            v-for="opt in FREQUENCY_OPTIONS"
-            :key="opt.value"
-            :label="opt.label"
-            :value="opt.value"
-          />
-        </el-select>
-
-        <template v-if="form.frequency === 'monthly'">
-          <span class="mx-2">每月</span>
-          <el-input-number
-            v-model="form.day_of_period"
-            :min="1"
-            :max="28"
-            :controls="false"
-            class="w-20"
-          />
-          <span class="ml-1">日</span>
-        </template>
-
-        <template v-else-if="form.frequency === 'weekly'">
-          <span class="mx-2">每周</span>
-          <el-select
-            v-model="form.day_of_period"
-            class="w-24"
-            placeholder="周一"
-          >
-            <el-option
-              v-for="(label, index) in WEEKDAY_LABELS"
-              :key="label"
-              :label="label"
-              :value="index + 1"
-            />
-          </el-select>
-        </template>
+        <!-- 频率与扣款日是一个复合选择：第一列选频率，第二列选扣款日，
+             省掉「先选频率、再在下一行选几号」的两步两控件。 -->
+        <el-cascader
+          v-model="schedulePath"
+          :options="SCHEDULE_OPTIONS"
+          :props="{ expandTrigger: 'hover' }"
+          popper-class="schedule-cascader-popper"
+          filterable
+          placeholder="选择扣款周期"
+        />
       </el-form-item>
 
       <el-form-item label="开始日期">
@@ -96,7 +67,6 @@
           type="date"
           value-format="YYYY-MM-DD"
           placeholder="首次扣款日"
-          class="w-40"
         />
         <span
           class="ml-2 text-xs"
@@ -113,14 +83,12 @@
           value-format="YYYY-MM-DD"
           placeholder="长期有效"
           clearable
-          class="w-40"
         />
       </el-form-item>
 
       <el-form-item label="关联账户">
         <el-select
           v-model="form.ledger_id"
-          class="w-56"
           placeholder="不归属具体账户"
           clearable
           filterable
@@ -157,15 +125,16 @@
 
 <script setup lang="ts">
 import { errorMessageOf } from "@/utils/errorMessage";
-import { ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import type { RecurringPlan, RecurringPlanPayload } from "@/api/recurring";
 import { createRecurringPlan, updateRecurringPlan } from "@/api/recurring";
 import {
   EMPTY_PLAN_FORM,
-  FREQUENCY_OPTIONS,
-  WEEKDAY_LABELS,
+  SCHEDULE_OPTIONS,
+  parseSchedulePath,
   planToForm,
+  schedulePathOf,
   validatePlanForm,
   yuanToCents,
   type PlanForm
@@ -203,17 +172,19 @@ watch(
   { immediate: true }
 );
 
-/** 切频率时清理不合法的扣款日：从「每月 15 日」切到「每两周」不该留下 15 */
-const onFrequencyChange = () => {
-  if (form.value.frequency === "biweekly") {
-    form.value.day_of_period = null;
-  } else if (
-    form.value.frequency === "weekly" &&
-    (form.value.day_of_period ?? 0) > 7
-  ) {
-    form.value.day_of_period = 1;
+/**
+ * 「扣款频率」是一个级联路径：选中即同时决定 frequency 与 day_of_period，
+ * 所以不再需要 onFrequencyChange 之类的事后清理（不会出现「每周 15」这种组合）。
+ */
+const schedulePath = computed({
+  get: () =>
+    schedulePathOf(form.value.frequency, form.value.day_of_period) as string[],
+  set: (path: string[] | null) => {
+    const parsed = parseSchedulePath(path);
+    form.value.frequency = parsed.frequency;
+    form.value.day_of_period = parsed.day_of_period;
   }
-};
+});
 
 const handleSave = async () => {
   const error = validatePlanForm(form.value);
@@ -257,3 +228,11 @@ const handleSave = async () => {
   }
 };
 </script>
+
+<style lang="scss">
+/* 级联面板默认只露 5 个选项（EP 把菜单高度写死 204px），每月 29 个选项滚起来太久。
+   按 8 行放宽到 288px。popper 被 teleport 到 body，scoped 选择器够不到，故不加 scoped。 */
+.schedule-cascader-popper .el-cascader-menu__wrap.el-scrollbar__wrap {
+  height: 288px;
+}
+</style>

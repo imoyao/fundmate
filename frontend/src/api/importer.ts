@@ -1,4 +1,5 @@
 import { http } from "@/utils/http";
+import type { ApiResponse } from "@/api/types";
 import type { OcrHoldingRow } from "@/api/ocr";
 
 /** 导入预览行（对齐后端 _rows_from_records 输出；提交 /confirm 时原样回传） */
@@ -22,8 +23,10 @@ export interface ImportPreviewRow {
   price: number;
   amount: number;
   fee: number;
-  /** 确认日期 YYYY-MM-DD，解析失败为空串 */
-  trade_date: string;
+  /** 交易日 YYYY-MM-DD；解析不出为 null（不再拿确认日冒充） */
+  trade_date: string | null;
+  /** 确认日期 YYYY-MM-DD，解析不出为 null；与 trade_date 分列，不得互相冒充 */
+  confirm_date?: string | null;
   account_name: string;
   /** 回传 confirm 用：缺了它落库不挂账户且去重失效（#1010） */
   ledger_id: number | null;
@@ -45,6 +48,14 @@ export interface ImportPreviewRow {
   link_warning: string;
   /** 被配对规则消费（非空 = 不入账：效果已由同组主记录覆盖） */
   consumed_by: string;
+  /**
+   * 批内「同日同标同额」疑似重复的提示文案（**只提醒，不拦导入**）。
+   * 与 `is_duplicate` 严格分开：后者在 commit 里等于「跳过不落库」，而这条
+   * 只是告诉用户「这批里还有一行长得一样」，删不删由用户自己决定。
+   */
+  duplicate_warning?: string;
+  /** 疑似重复的批内行号（1-based，与表格首列一致）；无提示时不存在 */
+  duplicate_of_row?: number;
   /** 原始成交金额（同花顺专用） */
   trade_amount: number;
   /** 净发生金额绝对值（同花顺专用） */
@@ -54,6 +65,19 @@ export interface ImportPreviewRow {
   source: string;
   /** 份额/净值是否为系统自动推算 */
   is_calculated: boolean;
+  /**
+   * 净值来源：'' = 源列原值，'implied' = 由「金额 ÷ 份额」反推并覆盖。
+   * 券商净值列常只给 2 位（如 0.93），而份额 ÷ 金额能反推 4 位（0.9316），
+   * 后端在容差内用反推值提精度——它同时决定入库后的持仓成本价。
+   * 见后端 `importer/value_consistency`。
+   */
+  nav_basis?: string;
+  /**
+   * 金额 / 份额 / 净值**三值矛盾**的提示（后端判定，带具体数字）。
+   * 非空 = 这三个数字里至少有一个是错的，后端**没有**改动任何值，等用户核对。
+   * 与 `link_warning`（配对税额存疑）不是一回事，勿混用。
+   */
+  nav_warning?: string;
 }
 
 /** 确认入库行（POST /api/importers/confirm/）。后端 commit_from_preview 除 symbol 硬索引外
@@ -68,7 +92,8 @@ export interface ImportConfirmRow {
   price?: number;
   amount?: number;
   fee?: number;
-  trade_date?: string;
+  trade_date?: string | null;
+  confirm_date?: string | null;
   account_name?: string;
   /** 缺了它落库不挂账户且去重失效（#1010） */
   ledger_id?: number | null;
@@ -188,4 +213,49 @@ export function confirmHoldingImport(rows: OcrHoldingRow[]) {
       data: rows
     }
   );
+}
+
+// ── 卖出前兜底（D152 第 4 点；设计 docs/working-notes/lof-arbitrage-entry-flow-2026-12-06.md §4）──
+
+/**
+ * 一条「本次卖出在场内解释不了、场外却有同码余额」的提案。
+ *
+ * **只读派生，不对应任何表**：端点不写库。用户确认后由前端调**真实转托管接口**补两腿，
+ * 再提交导入——因为四道门都只是必要条件（「场外底仓 + 场内漏记买入」同样满足），
+ * 自动补会把真实买入抹成转托管。
+ */
+export interface SellGapProposal {
+  /** 在提交行数组里的下标（回填确认用） */
+  index: number;
+  /** 场外裸码，如 161715 */
+  symbol: string;
+  /** 场内形态，如 SZ161715 */
+  exchange_symbol: string;
+  name: string;
+  ledger_id: number;
+  sell_date: string;
+  /** 本次卖出份额 */
+  sell_quantity: number;
+  /** 场内解释不了的份额 */
+  gap: number;
+  /** 可转的场外持仓 id（转托管接口要它） */
+  otc_position_id: number;
+  /** 该持仓当前余额（份） */
+  otc_quantity: number;
+  /** 建议转多少 = min(缺口, 余额) */
+  transfer_quantity: number;
+  /** 转完仍缺多少（>0 表示转完还会落孤儿，必须让用户看见） */
+  short_by: number;
+  /** no_exchange_buy = 场内一笔买入都没有；insufficient = 买过但不够 */
+  reason: "no_exchange_buy" | "insufficient_exchange_buy";
+  /** 缺省到账日（卖出日前一个交易日），用户可改 */
+  suggested_transfer_date: string;
+  today: string;
+}
+
+/** 卖出前兜底检查（只读）：POST /api/importers/sell-gap/ */
+export function checkSellGaps(rows: ImportConfirmRow[]) {
+  return http.request<
+    ApiResponse<{ proposals: SellGapProposal[]; as_of: string }>
+  >("post", "/api/importers/sell-gap/", { data: { rows } });
 }

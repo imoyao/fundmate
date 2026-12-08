@@ -31,8 +31,8 @@
    嘉实清洁能源C）：支付宝先导卖出、后导买入，两笔卖出降级为孤儿，本 job 挂回后
    `position_id` 补上了，份额却从未扣减 ⇒ 账面 2858.29 份 / 市值 2350 元，
    实际早已清仓，对账 quantity 差异白记三个月没人能对平。流水的
-   `amount` / `confirm_date` / `trade_date` 仍**一律不改写**——回填是
-   「补链接 + 让派生份额跟上」，不是「修流水数据」。
+   挂回同时清 `entry_status`（orphan 标记，与 #3384 手动路径同口径）；`amount` /
+   `confirm_date` / `trade_date` 仍**一律不改写**——回填是「补链接 + 让派生份额跟上」。
 2. **幂等**：只捞 `position_id IS NULL` 的行，挂过即离开候选集，重跑不重复关联
    （验收标准第 3 条）。不依赖任何「上次跑到哪」的记账。重算同样幂等
    （全量流水派生，非增量加减）。
@@ -42,8 +42,8 @@
 
 ## 重算的边界（刻意保守）
 
-- 净额派生出 **0 / 负份额**（超卖）⇒ `recompute` 钳 0 并标记
-  `ownership_status='cleared'`（#2343 清仓不删行），负值是脏数据不是持仓。
+- 净额派生出 **0 / 负份额**（超卖）⇒ 2026-11-16 起与手动路径同一闸门：**拒绝重算**、
+  份额一字不动（流水缺腿不该清掉可能正确的持仓），计入 `errors` 由值班排查。
 - 有快照锚点的持仓走锚点口径：归属日 `<= snapshot_date` 的流水视为已被快照
   包含，不重复扣减——重算不会把快照值减穿。
 - 单个持仓重算失败（异常）只记 `errors` 不抛出：回填是维护任务，
@@ -62,8 +62,9 @@ from app.core.symbol_utils import strip_exchange_prefix, symbol_identity
 from app.core.time_utils import now_shanghai
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
+from app.services.dangling_identity import venue_compatible
 from app.services.job_base import IN_CHUNK_SIZE, JobStatus, SyncJob
-from app.services.position_service import PositionService
+from app.services.position_recompute_entry import recompute_if_safe
 
 # ledger_id 可为 NULL，而 `NULL == NULL` 在 SQL 里为假——索引键统一用哨兵 -1，
 # 与 `transactions` 上那个 `COALESCE(ledger_id, -1)` 函数式唯一索引同一套约定。
@@ -154,8 +155,7 @@ class OrphanBackfillJob(SyncJob):
             self.logger.info('无孤儿交易')
             return
 
-        # 第一步：逐行算身份键。symbol 为空的行算不出身份（symbol_identity 返回空串），
-        # 直接计入 no_identity而不是拿空串去匹配——那会把所有无代码的流水挂到同一个持仓上。
+        # 第一步：逐行算身份键。symbol 为空的行算不出身份（返回空串），直接计入 no_identity——拿空串去匹配会把所有无代码的流水挂到同一个持仓上。
         pending: List[Tuple[Transaction, str]] = []
         for txn in orphans:
             identity = symbol_identity(txn.symbol, txn.asset_type)
@@ -184,6 +184,7 @@ class OrphanBackfillJob(SyncJob):
             candidates = index.get(key, ())
             if len(candidates) == 1:
                 txn.position_id = candidates[0]
+                txn.entry_status = None
                 self.stats['attached'] += 1
                 attached_positions.add(candidates[0])
                 continue
@@ -196,10 +197,8 @@ class OrphanBackfillJob(SyncJob):
             if pos_id is not None:
                 attached_positions.add(pos_id)
 
-        # 第四步：份额重算。挂回只是补了链接，若不再生份额，被挂回的卖出/取出流水
-        # 永远不会扣减持仓数量——「先导卖出、后建持仓」的导入顺序会留下账面有份额、
-        # 实际已清仓的幽灵持仓（017074 实测市值虚增 2350 元，见模块 docstring）。
-        # 口径与 nav_backfill / 删流水重算完全同源（compute_anchored_state）。
+        # 第四步：份额重算。挂回只补链接，不重算的话被挂回的卖出永远不扣份额——「先导卖出、后建持仓」
+        # 的导入会留下账面有份额、实际已清仓的幽灵持仓（017074，口径与 nav_backfill / 删流水同源）。
         self._recompute_attached(attached_positions)
 
         self.db.commit()
@@ -219,8 +218,9 @@ class OrphanBackfillJob(SyncJob):
         self.db.flush()
         for pos_id in sorted(attached_positions):
             try:
-                PositionService.recompute_position_from_transactions(self.db, pos_id)
-                self.stats['recomputed'] += 1
+                # 闸门在 helper 里：无人值守路径也不许把有份额的持仓静默清零
+                if recompute_if_safe(self.db, pos_id):
+                    self.stats['recomputed'] += 1
             except Exception as e:
                 self.logger.exception(f'挂回后份额重算失败: position_id={pos_id}, error={e}')
                 self.stats['errors'].append({'position_id': pos_id, 'error': str(e)})
@@ -251,13 +251,10 @@ class OrphanBackfillJob(SyncJob):
     def _load_literal_index(
         self, identities: set, families: set
     ) -> Dict[tuple, Tuple[Tuple[int, Optional[str], str], ...]]:
-        """按字面量批量取持仓，建 `(family_id, ledger_id, 去前缀symbol) ->
-        (position_id, asset_type, symbol_norm)` 索引。
+        """按字面量批量取持仓，建 `(family_id, ledger_id, 去前缀symbol) -> 持仓元组` 索引。
 
-        用于身份路径未命中时的回退匹配。**不按 `symbol_norm` 过滤**——因为回退要兜的正是
-        「孤儿 `asset_type` 缺失 / 与持仓不一致、导致身份键错位」的那类：此时候选持仓的
-        `symbol_norm` 并不在孤儿身份集合里，若按 `symbol_norm.in_(identities)` 过滤会直接漏掉它。
-        改为按 `family_id` 取该 family 全部持仓（持仓量级远小于流水，可接受），再在内存里按字面量建键。
+        用于身份路径未命中时的回退。**不按 `symbol_norm` 过滤**：回退要兜的正是身份键错位的
+        legacy 行，按身份集合过滤会直接漏掉；改取该 family 全部持仓（量级远小于流水）。
         """
         index: Dict[tuple, List[tuple]] = {}
         for pos in self.db.query(Position).filter(Position.family_id.in_(families)).all():
@@ -279,6 +276,7 @@ class OrphanBackfillJob(SyncJob):
         通过才挂。这样既不凭空发明身份键，也不会因孤儿 `asset_type` 缺失而漏挂本可挂的持仓
         （真实库实测：大量 legacy 流水 `asset_type` 为 NULL，但同 (family, ledger) 下确有字面量
         相同的持仓；而 `SZ011341` 这类带错前缀的脏 symbol，其真实 venue 只能由持仓侧定）。
+        但校验用的是**持仓侧** `asset_type`，等于替流水改判场所：场内外同码（163208）会把场内卖出挂进场外申购仓，故先过 `venue_compatible`。
 
         返回挂上的 `position_id`（未挂返回 None），供调用方纳入份额重算集合。
         """
@@ -291,10 +289,12 @@ class OrphanBackfillJob(SyncJob):
         valid = [
             pos_id
             for (pos_id, pos_asset_type, pos_symbol_norm) in cands
-            if symbol_identity(txn.symbol, pos_asset_type) == pos_symbol_norm
+            if venue_compatible(txn.asset_type, pos_asset_type)
+            and symbol_identity(txn.symbol, pos_asset_type) == pos_symbol_norm
         ]
         if len(valid) == 1:
             txn.position_id = valid[0]
+            txn.entry_status = None
             self.stats['attached'] += 1
             return valid[0]
         elif len(valid) > 1:

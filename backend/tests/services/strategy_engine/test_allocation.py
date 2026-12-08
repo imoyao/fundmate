@@ -14,6 +14,7 @@
 from datetime import date
 
 from app.services.strategy_engine import allocation as alloc
+from app.services.strategy_engine import allocation_reminders as reminders
 
 TODAY = date(2026, 10, 16)
 
@@ -121,7 +122,7 @@ def test_collect_reminders_wording_is_factual(db, make_position):
     _pos(make_position, '110020', '债基', 8.0, account='账户B')
     alloc.save_targets(db, 1, [{'symbol': '000300', 'target_weight': 40.0}])
 
-    candidates = alloc.collect_reminders(db, 1, today=TODAY)
+    candidates = reminders.collect_reminders(db, 1, today=TODAY)
     assert len(candidates) == 1
     item = candidates[0]
     assert item['level'] == 'P1'
@@ -138,10 +139,10 @@ def test_refresh_reminders_idempotent(db, make_position):
     _pos(make_position, '110020', '债基', 8.0, account='账户B')
     alloc.save_targets(db, 1, [{'symbol': '000300', 'target_weight': 40.0}])
 
-    assert alloc.refresh_reminders(db, 1, today=TODAY) == 1
-    assert alloc.refresh_reminders(db, 1, today=TODAY) == 0
+    assert reminders.refresh_reminders(db, 1, today=TODAY) == 1
+    assert reminders.refresh_reminders(db, 1, today=TODAY) == 0
     # 换一天则允许再提醒一次
-    assert alloc.refresh_reminders(db, 1, today=date(2026, 10, 17)) == 1
+    assert reminders.refresh_reminders(db, 1, today=date(2026, 10, 17)) == 1
 
 
 def test_no_positions_no_crash(db):
@@ -150,4 +151,131 @@ def test_no_positions_no_crash(db):
     assert result['items'] == []
     assert result['total_value_cents'] == 0
     assert result['breached_count'] == 0
-    assert alloc.refresh_reminders(db, 1, today=TODAY) == 0
+    assert reminders.refresh_reminders(db, 1, today=TODAY) == 0
+
+
+# ── 组合作用域（2026-11-30）────────────────────────────────────────────────────
+#
+# 判据：配置按作用域分档存、按作用域取；两档互不可见；同名标的可在两档各存一行
+# （旧唯一键 (family_id, symbol) 会在这里直接冲突——这几条就是那个约束的回归网）。
+
+
+def _make_portfolio(db, name='养老组合', family_id=1):
+    from app.domains.portfolios.models import Portfolio
+
+    portfolio = Portfolio(name=name, family_id=family_id, purpose='长期增值')
+    db.add(portfolio)
+    db.commit()
+    return portfolio
+
+
+def _pos_in_portfolio(db, make_position, portfolio, symbol, name, price, ledger_name, quantity=1000.0):
+    """在组合下建一个账户 + 一条持仓（走「账户默认组合」继承路径）。"""
+    from app.domains.ledgers.models import Ledger
+
+    ledger = Ledger(name=ledger_name, ledger_type='fund', family_id=portfolio.family_id, portfolio_id=portfolio.id)
+    db.add(ledger)
+    db.commit()
+    return make_position(
+        symbol=symbol,
+        name=name,
+        asset_type='fund',
+        account_name=ledger_name,
+        ledger_id=ledger.id,
+        quantity=quantity,
+        avg_price=price,
+        current_price=price,
+        family_id=portfolio.family_id,
+    )
+
+
+def test_same_symbol_allowed_in_both_scopes(db):
+    """同名标的在家庭档与组合档各存一行：旧唯一键 (family_id, symbol) 会在此报错。"""
+    portfolio = _make_portfolio(db)
+    saved_family = alloc.save_targets(db, 1, [{'symbol': '000300', 'target_weight': 40.0}])
+    saved_portfolio = alloc.save_targets(
+        db, 1, [{'symbol': '000300', 'target_weight': 60.0}], portfolio_id=portfolio.id
+    )
+    assert (saved_family, saved_portfolio) == (1, 1)
+
+    assert alloc.read_targets(db, 1) == {'000300': 40.0}
+    assert alloc.read_targets(db, 1, portfolio.id) == {'000300': 60.0}
+
+
+def test_missing_portfolio_id_reads_family_scope(db):
+    """`portfolio_id=None` 与不传等价：读的都是家庭档，不会漏到组合档去。"""
+    portfolio = _make_portfolio(db)
+    alloc.save_targets(db, 1, [{'symbol': '110020', 'target_weight': 30.0}], portfolio_id=portfolio.id)
+
+    assert alloc.read_targets(db, 1) == {}
+    assert alloc.read_targets(db, 1, None) == {}
+
+
+def test_portfolio_weights_use_portfolio_positions_only(db, make_position):
+    """组合档的分母只含该组合的持仓——拿全家的持仓去比组合目标，偏离没有意义。"""
+    portfolio = _make_portfolio(db)
+    _pos_in_portfolio(db, make_position, portfolio, '000300', '沪深300', 12.0, '养老-证券')
+    # 组合外的持仓（家庭档）
+    _pos(make_position, '110020', '债基', 8.0, account='日常账户')
+
+    family = alloc.compute_deviation(db, 1)
+    scoped = alloc.compute_deviation(db, 1, portfolio_id=portfolio.id)
+
+    assert {i['symbol'] for i in family['items']} == {'000300', '110020'}
+    assert [i['symbol'] for i in scoped['items']] == ['000300']
+    # 组合里只有一只标的 ⇒ 占比 100%，总市值也只算它
+    assert scoped['items'][0]['weight_pct'] == 100.0
+    assert scoped['total_value_cents'] == 1_200_000
+
+
+def test_portfolio_targets_do_not_leak_into_family_deviation(db, make_position):
+    """组合档的目标不会出现在家庭档的偏离里（两档独立判定）。"""
+    portfolio = _make_portfolio(db)
+    _pos_in_portfolio(db, make_position, portfolio, '000300', '沪深300', 12.0, '养老-证券')
+    alloc.save_targets(db, 1, [{'symbol': '000300', 'target_weight': 50.0}], portfolio_id=portfolio.id)
+
+    family_item = alloc.compute_deviation(db, 1)['items'][0]
+    scoped_item = alloc.compute_deviation(db, 1, portfolio_id=portfolio.id)['items'][0]
+
+    assert family_item['target_pct'] is None
+    assert scoped_item['target_pct'] == 50.0
+    assert scoped_item['deviation_pct'] == 50.0
+
+
+def test_clear_targets_only_touches_requested_scope(db):
+    """清空组合档不影响家庭档（整体覆盖 / 清空都按作用域隔离）。"""
+    portfolio = _make_portfolio(db)
+    alloc.save_targets(db, 1, [{'symbol': '000300', 'target_weight': 40.0}])
+    alloc.save_targets(db, 1, [{'symbol': '000300', 'target_weight': 60.0}], portfolio_id=portfolio.id)
+
+    cleared = alloc.clear_targets(db, 1, portfolio_id=portfolio.id)
+
+    assert cleared == 1
+    assert alloc.read_targets(db, 1, portfolio.id) == {}
+    assert alloc.read_targets(db, 1) == {'000300': 40.0}
+
+
+def test_unknown_portfolio_raises_value_error(db):
+    """不存在的组合 → ValueError（视图层转 404），不能静默按家庭档算。"""
+    import pytest
+
+    with pytest.raises(ValueError):
+        alloc.compute_deviation(db, 1, portfolio_id=999_999)
+
+
+def test_reminder_scope_is_part_of_dedup_key(db, make_position):
+    """家庭档与组合档的同名标的越线，两条提醒都要留下（去重键必须含作用域）。"""
+    portfolio = _make_portfolio(db)
+    _pos_in_portfolio(db, make_position, portfolio, '000300', '沪深300', 12.0, '养老-证券')
+    alloc.save_targets(db, 1, [{'symbol': '000300', 'target_weight': 0.0}])
+    alloc.save_targets(db, 1, [{'symbol': '000300', 'target_weight': 0.0}], portfolio_id=portfolio.id)
+
+    family = reminders.collect_reminders(db, 1, threshold_pct=5.0, today=TODAY)
+    scoped = reminders.collect_reminders(
+        db, 1, threshold_pct=5.0, today=TODAY, portfolio_id=portfolio.id, scope_name='养老组合'
+    )
+
+    assert len(family) == 1 and len(scoped) == 1
+    assert family[0]['dedup_key'] != scoped[0]['dedup_key']
+    assert '养老组合' in scoped[0]['title']
+    assert '养老组合' not in family[0]['title']

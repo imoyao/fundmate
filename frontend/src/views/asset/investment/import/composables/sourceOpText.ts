@@ -37,8 +37,13 @@ export function isRedundantSourceOp(
 export function visibleSourceOp(row: {
   notes?: string | null;
   op_type_label?: string | null;
+  op_type?: string | null;
 }): string {
   const text = (row.notes || "").trim();
   if (!text) return "";
-  return isRedundantSourceOp(text, row.op_type_label) ? "" : text;
+  if (isRedundantSourceOp(text, row.op_type_label)) return "";
+  // 机器码同义也要判掉：AI 识别通道曾把 business_type（buy / sell）写进 notes，
+  // 中文标签比不出来（「buy」与「买入」互不包含），于是产品名后面永远挂着一个
+  // buy。现在源头已留空，这里再兜一层——英文枚举与操作列的 op_type 是同一件事。
+  return isRedundantSourceOp(text, row.op_type) ? "" : text;
 }

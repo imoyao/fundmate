@@ -279,8 +279,8 @@ def compute_anchored_state(db: Session, position: Position) -> tuple[int, int]:
         有锚点 → quantity = snapshot_quantity + Σ(归属日 > snapshot_date 的流水净额)
         无锚点 → quantity = Σ(全部流水净额)          # 旧口径，保持向后兼容
 
-    成本：`快照成本额 + 锚点后买入成本额`，除以 `快照份额 + 锚点后买入份额`。
-    卖出/取出不改成本额（移动加权，与 `process_buy_or_deposit` 一致）。
+    成本：以「快照成本额 / 快照份额」为起点做移动加权（买入累加、卖出按当时均价结转，
+    故卖出不改剩余均价），与 `process_buy_or_deposit` 同口径；旧公式分母不扣卖出，已废弃。
 
     ## 为什么必须是「唯一入口」
 
@@ -601,9 +601,21 @@ class PositionService:
         symbol: str = '',
         market: str = '',
         member_id_raw: str = '',
+        visible_ids: Optional[set] = None,
+        portfolio_id_raw: str = '',
     ) -> dict:
         return build_position_list_impl(
-            db, family_id, group_by, page, per_page, ledger_id_raw, symbol, market, member_id_raw
+            db,
+            family_id,
+            group_by,
+            page,
+            per_page,
+            ledger_id_raw,
+            symbol,
+            market,
+            member_id_raw,
+            visible_ids,
+            portfolio_id_raw,
         )
 
     @staticmethod

@@ -267,7 +267,7 @@ const tickerItems = computed<IndexTickerItem[]>(() =>
   &:hover,
   &:focus-visible {
     outline: none;
-    border-color: var(--brand-500, #4a7cff);
+    border-color: var(--brand-500, #f69988);
     box-shadow: 0 2px 8px rgb(0 0 0 / 6%);
   }
 }

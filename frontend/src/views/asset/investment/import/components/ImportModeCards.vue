@@ -10,6 +10,7 @@ const {
   ledgerType,
   ledgerTypeLabel,
   availableModes,
+  goToUploadStep,
   goToManualEntry,
   openAiImport,
   goToLiabilityForm
@@ -52,6 +53,11 @@ const aiPreset = computed(() => {
   return `上传${ledgerTypeLabel.value}截图或粘贴文本，AI 识别后逐行核对入账`;
 });
 
+function onUploadFile() {
+  if (!accountSelected.value) return;
+  goToUploadStep();
+}
+
 function onManualEntry() {
   if (!accountSelected.value) return;
   goToManualEntry();
@@ -88,9 +94,24 @@ function onVendorLogoError(e: Event) {
     <!-- #783 P1 步骤①：卡片区引导语，明确这一片是「数据来源」而非账户设置 -->
     <p class="mode-cards-title">请选择你的数据来源</p>
     <div class="import-mode-cards" :class="{ 'is-locked': !accountSelected }">
-      <!-- 这四张卡曾是 div @click：纯键盘用户无法进入导入流程（功能级阻断，#1834）。
+      <!-- 这些卡曾是 div @click：纯键盘用户无法进入导入流程（功能级阻断，#1834）。
            改用真 button —— 自带可聚焦、可访问名称与 Enter/Space 触发，
-           比补 role + tabindex + @keydown 更彻底。样式重置见下方 .mode-card。 -->
+           比补 role + tabindex + @keydown 更彻底。样式重置见下方 .mode-card。
+           「上传交易文件」原本只藏在「选账户自动跳步」里，取消跳步后必须显式成卡，
+           否则用户选完账户反而没有进入上传步的路。 -->
+      <button
+        type="button"
+        class="mode-card"
+        :class="{ 'is-disabled': !accountSelected }"
+        @click="onUploadFile"
+      >
+        <IconifyIconOffline icon="ep:upload-filled" class="mode-icon" />
+        <h4 class="mode-title">上传交易文件</h4>
+        <p class="mode-desc">
+          上传券商 / 平台导出的交割单或对账单，逐行核对后入库
+        </p>
+      </button>
+
       <button
         type="button"
         class="mode-card"

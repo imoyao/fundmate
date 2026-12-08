@@ -11,14 +11,14 @@
 | # | 决策点 | owner 裁定 | 落地形态 |
 |---|---|---|---|
 | 1 | 方案 B′ / A / C | **B**（即 B′） | 账户详情页**就地内嵌**「持仓结构」+「持仓穿透」两块；不改成跳转入口卡、不直接删除、不照搬聚合页整页 |
-| 2 | 是否同时补页内导航 | **补**（本批做） | 实测账户详情页**原本没有**页内导航 ⇒ 从零接入两级导航（`PageNav` 胶囊 / `PageToc` 右栏），7 个纵向分区 |
+| 2 | 是否同时补页内导航 | **补**（本批做） | 实测账户详情页**原本没有**页内导航 ⇒ 从零接入两级导航（`PageNav` 胶囊 / `PageToc` 右栏），7 个纵向分区（D162 重排后为 8 个，见 §5.2.1） |
 | 3 | 聚合页是否加 `?scope=ledger&id=` 深链 | **不做** | 聚合页口径与端点一字未动；仅按 §3.3 更正其分工表的歧义措辞 |
 
 **实现要点**：
 
 - 新增 `frontend/src/views/asset/ledgers/components/LedgerDepthAnalysis.vue`（54 行）：只做编排与传参，**零计算**；两块面板的锚点经 attribute fallthrough 直接落在面板根上（`nav-structure` / `nav-penetration`）。
 - `LedgerDetailOverview.vue`：占位卡整块删除，改为一行 `<LedgerDepthAnalysis v-if="showDepthAnalysis" :ledger-id="p.ledgerIdNum" />`；另给「账本概览 / 类现金 / 收益日历 / 收益归因」四块补上锚点。
-- `detail.vue`：接入 `usePageNav` + `PageNav` + `PageToc`，登记 7 条 `NAV_LABELS`；`CashFlowPanel` 补 `nav-cash-flow` 锚点。
+- `detail.vue`：接入 `usePageNav` + `PageNav` + `PageToc`，登记 `NAV_LABELS`（本批 7 条，D162 后 8 条，见 §5.2.1）；`CashFlowPanel` 补 `nav-cash-flow` 锚点。
 - **口径纪律（本卡唯一的正确性要害）**：账户 id 改由 `useLedgerDetail` 统一产出 `ledgerIdNum`（**只认有限数字**）。原先各处的 `Number(p.ledgerId)` 在「未归置持仓」伪账户上算出 **NaN**，NaN 被 axios 序列化成 `ledger_id=NaN`，后端 `request.args.get('ledger_id', type=int)` 解析失败一律回 None（＝不传＝**家庭级**）——于是页面会拿全家庭的数据当本页展示，而面板的口径标签还写着「账户」。数据与标签同时错，比单错更坏。
 - 未归置持仓伪账户（没有数字账户 id）**整块不展示**深度分析（与同页资金流动一致）。
 - 新增回归网 `frontend/src/views/asset/ledgers/__tests__/ledgerDepthAnalysisGuard.spec.ts`（6 条）：占位卡不许回来 / 深度分析真接线 / 口径走有限数字 / 未归置页不展示 / 类现金锚点随块消失 / 锚点与标签一一对应。
@@ -219,21 +219,40 @@ props: { ledgerId?: number }
 
 - `usePageNav(pageMain, { labels: NAV_LABELS, rescanOn: () => ledgerId.value })` —— state / scroll-spy / 跳转动画全在共享 composable 里，页面只提供「锚点 → 标签」映射；
 - `PageNav`（`<xl` 顶部锚点胶囊）放正文之前、`PageToc`（`xl+` 右侧 160px sticky 目录 rail）放 `__body` 内 `__main` 之后；`__body` = `display:flex; gap: var(--space-5)`，`__main` = `flex:1; min-width:0`；
-- 7 条 `NAV_LABELS`（标签与各区块 `SectionHeader` 标题**逐字一致**）：
+- 8 条 `NAV_LABELS`（标签与各区块 `SectionHeader` 标题**逐字一致**，顺序即 DOM 顺序）：
 
   | 锚点 | 标签 | 所在区块 |
   |---|---|---|
   | `nav-overview` | 账本概览 | `LedgerDetailOverview` |
   | `nav-cash-like` | 类现金 | `LedgerCashLikeCard`（`anchor-id` prop，块不渲染即消失） |
+  | `nav-asset-list` | 资产明细 | `LedgerAssetList`（`anchor-id` prop，无明细即消失） |
+  | `nav-cash-flow` | 资金流动 | `detail.vue` → `CashFlowPanel`（未归置页整块不渲染） |
   | `nav-calendar` | 收益日历 | `PnlCalendar` |
   | `nav-attribution` | 收益归因 | `PnlAttribution`（多根 ⇒ 调用方包 div） |
   | `nav-structure` | 持仓结构 | `LedgerDepthAnalysis` → `PositionStructurePanel` |
   | `nav-penetration` | 持仓穿透 | `LedgerDepthAnalysis` → `PenetrationPanel` |
-  | `nav-cash-flow` | 资金流动 | `detail.vue` → `CashFlowPanel`（未归置页整块不渲染） |
+
+- **「数据同步」不进目录（D162）**：对照条 `LedgerSyncStrip` 已收进「账本概览」卡片内部，再挂一个目录项只会与 `nav-overview` 指向同一屏 —— 目录不许两个条目指一处。
 
 - **持仓明细 / 交易记录不进目录**：它们是页面末端的 `el-tabs`（视图切换区），一个锚点指不到两个 tab 中的哪一个，硬挂一个必然指错；且它们是页面最后一屏，自然滚动即达。
 - **接入判据的同步**：`docs/design/components.md` 原写「横向 tabs / 视图切换页（如账户详情的 el-tabs）不接」——本卡核实后确认账户详情页**主体是纵向区块、tabs 在末端**，故判据改写为「纯 tabs / 视图切换页不接；含 tabs 末端的纵向长页可接，tabs 区本身不进目录」。
 
+
+### 5.2.1 后续结构重排（D162，页面壳接管编排）
+
+本节 §5.2 的导航接入方式不变，但**区块归属与顺序在 D162 变更过一次**，导航随之从 7 条变 8 条（新增 `nav-asset-list`、取消假想的 `nav-sync`）：
+
+| 变化 | 之前 | 之后（当前） |
+|---|---|---|
+| 谁决定区块顺序 | `LedgerDetailOverview` 一个组件渲染 6 块 | `detail.vue` 页面壳编排，概览组件只留「本账户事实」 |
+| 概览组件内 | 概览 / 类现金 / 资产明细 / 收益日历 / 收益归因 / 深度分析 | 概览（含同步对照条）/ 类现金 / 资产明细 |
+| 数据同步 | 独立的 `LedgerSyncCard`，落第 6 块之后 | 收进「账本概览」卡内的一条对照条 `LedgerSyncStrip`，明细折叠 |
+| 页头与目录 | 自制 `h2` 在概览组件里，`PageNav` 排在它之前 | `LedgerDetailHeader`（复用 `PageHeaderBar`）在最前，`PageNav` 其次 |
+| 资金流动 | 固定在收益之后 | 提到收益之前（总 → 因 → 果 → 构 → 细） |
+
+- 页面壳顺序：**账本概览 → 资金流动 → 收益日历 → 收益归因 → 持仓结构 → 持仓穿透 → 持仓明细/交易记录**。
+- **【收益日历 / 收益归因】与【持仓结构 / 持仓穿透】均不合并成单卡**：口径切换控件（日历的粒度/形态、归因的区间/品种⇄大类、穿透的证监会/GICS）就长在各自 `SectionHeader` 的动作槽里，合卡等于把口径入口搬家 —— 属改口径而非改排版，风险不抵收益。相邻但不合卡。
+- `verify` 判据：`ledgerDepthAnalysisGuard.spec.ts` 由「扫概览」改为「扫 `detail.vue`」，锚点集与标签集**集合相等**（8 条，不含 `nav-sync`）。
 
 ### 5.3 口径标注（必须做）
 

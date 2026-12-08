@@ -6,9 +6,14 @@
         icon="ep:magic-stick"
         class="ai-import-panel__usage-icon"
       />
-      <span>今日 AI 持仓识别额度剩余</span>
+      <span>{{ OCR_USAGE_LABEL }}</span>
       <strong class="ai-import-panel__usage-count">{{ p.aiRemaining }}</strong>
       / {{ p.aiQuota }} 次
+      <!-- 额度紧张 / 用尽的说明与弹窗同源（@/constants/ocr）：这里原来什么也不说，
+           按钮变灰而界面无解释，用户只能猜「是不是坏了」 -->
+      <span v-if="usageHint" class="ai-import-panel__usage-hint">
+        {{ usageHint }}
+      </span>
     </div>
 
     <!-- AI 识别方式分段（粘贴文本 / 上传图片）
@@ -61,10 +66,11 @@
 </template>
 
 <script setup lang="ts">
-import { reactive } from "vue";
+import { computed, reactive } from "vue";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import ImageUploader from "@/components/ImageUploader/index.vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
+import { OCR_USAGE_LABEL, usageHintOf } from "@/constants/ocr";
 import type { useEaccountImport } from "../composables/useEaccountImport";
 
 defineOptions({ name: "EaccountAiPanel" });
@@ -83,6 +89,11 @@ const props = defineProps<{ page: ReturnType<typeof useEaccountImport> }>();
  * 外层显隐（!parsedOk && importMode === 'ai'）由 index.vue 编排，与拆分前一致。
  */
 const p = reactive(props.page);
+
+/** 额度紧张 / 用尽的口径与弹窗共用，不在这里另写一遍 */
+const usageHint = computed(() =>
+  usageHintOf(p.aiRemaining, p.aiRemaining <= 0)
+);
 </script>
 
 <style scoped>
@@ -112,6 +123,11 @@ const p = reactive(props.page);
 .ai-import-panel__usage-count {
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
+}
+
+.ai-import-panel__usage-hint {
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
 }
 
 /* 识别方式分段（文本 / 图片）：外观全部由 SegmentedControl `small` 档负责，

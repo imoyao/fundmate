@@ -85,7 +85,9 @@ def recompute_from_transactions(db: Session, position_id: int) -> Optional[Posit
         net_qty, avg_price_units = derive_state_from_txns(txns, 0, 0)
 
     if net_qty <= 0:
-        return _settle_non_positive(db, pos, net_qty)
+        # 清仓日取「最后一笔流水的确认日」这一业务事实；不传则 mark_position_cleared
+        # 退墙钟，补录历史后会把已清仓的标的改成「今天清仓」，持有天数与清仓日全错。
+        return _settle_non_positive(db, pos, net_qty, txns)
 
     if pos is not None:
         _apply_derived_state(db, pos, net_qty, avg_price_units)
@@ -94,11 +96,12 @@ def recompute_from_transactions(db: Session, position_id: int) -> Optional[Posit
     return rebuild_position_from_txns(db, txns, net_qty, avg_price_units)
 
 
-def _settle_non_positive(db: Session, pos: Optional[Position], net_qty: int) -> None:
+def _settle_non_positive(db: Session, pos: Optional[Position], net_qty: int, flows=None) -> None:
     """净份额归零 / 为负：标记清仓而不是删行（#2343 第二步）。
 
     负数是脏数据（真实份额不可能为负），钳为 0 并留一条 warning：保留负值会让市值算出负数。
     无持仓行时无从标记，直接返回 None——调用方读「None = 该持仓已不存在 / 已清仓」。
+    ``flows`` 用于取清仓日（最后一笔确认日），缺省才退墙钟。
     """
     if pos is None:
         return None
@@ -110,7 +113,8 @@ def _settle_non_positive(db: Session, pos: Optional[Position], net_qty: int) -> 
             pos.symbol,
             Money.min_unit_to_shares(net_qty),
         )
-    mark_position_cleared(pos)
+    days = [t.confirm_date for t in (flows or []) if t.confirm_date]
+    mark_position_cleared(pos, max(days) if days else None)
     db.flush()
     return None
 

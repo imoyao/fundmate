@@ -138,7 +138,11 @@ class StockCodeNormalizer:
         if market == 'SH':
             if code.startswith('11'):
                 return 'bond'
-            if code.startswith(('51', '56', '58')):
+            # 50xxxx 是沪市 LOF / 封闭式基金（501018 南方原油这类场内基金），
+            # 归类为 etf（场内基金）。漏了这一段它们会掉进默认的 stock，被套上
+            # 股票整手规则 —— 场内 LOF 申购按「金额 ÷ 净值」得份额，79 份就报
+            # 「不能低于 100 股」（2026-11-30 真机）。
+            if code.startswith(('50', '51', '56', '58')):
                 return 'etf'
             if code.startswith('204'):
                 return 'reverse_repo'
@@ -448,11 +452,13 @@ def derive_security_type(code: str, market: str | None = None) -> Optional[str]:
 
     统一「代码→品类」口径，供证券元数据同步与持仓 asset_type 回填复用：
     - 可转债 bond：沪市 11xxxx（market='SH'）、深市 12xxxx；
-    - ETF：沪市 51/52/53/55/56/58xxxx（52 港股通/跨境、53 上证宽基、55 科创债，号段已扩容）、深市 15xxxx/16xxxx；
+    - ETF / 场内基金：沪市 50xxxx（LOF、封闭式基金）、51/52/53/55/56/58xxxx（52 港股通/跨境、
+      53 上证宽基、55 科创债，号段已扩容）、深市 15xxxx/16xxxx；
     - 其余常规 A 股（60xxxx、000/002/300/003、601/603/605、688…）为股票 stock。
     market 用于消除歧义：11xxxx 在沪市为可转债(bond)、深市为货币基金——此时返回 None（不属证券主分类）。
-    边界：511xxx 含场内货币ETF（如华宝添益 511990）按 ETF 计；16xxxx/50xxxx 含少量 LOF，
-    个人券商账户极罕见，不影响 股票/ETF/可转债 主分类。
+    边界：511xxx 含场内货币ETF（如华宝添益 511990）按 ETF 计。50xxxx 曾以「个人账户极罕见」
+    为由留在 stock，2026-11-30 实测个人账户持有 501018 南方原油、501225 全球芯片等场内
+    LOF —— 把它们当股票会套上股票整手规则，故纳入 etf。
     """
     if not code or len(code) != 6 or not code.isdigit():
         return None
@@ -460,7 +466,7 @@ def derive_security_type(code: str, market: str | None = None) -> Optional[str]:
         return 'bond' if market == 'SH' else None
     if code[:2] == '12':
         return 'bond'
-    if code[:2] in ('51', '52', '53', '55', '56', '58', '15', '16'):
+    if code[:2] in ('50', '51', '52', '53', '55', '56', '58', '15', '16'):
         return 'etf'
     return 'stock'
 

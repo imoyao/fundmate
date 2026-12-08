@@ -59,20 +59,24 @@
 | `families` | 家庭 | 几十~几千行 |
 | `users`（含 `supabase_id`） | 用户 / auth 边界 | 几十~几千行 |
 | `user_preferences`（含 `watchlist-column-settings` 等键） | 用户私有偏好键值（按 `user_id`，非 family；#1337） | 每用户每键一行 |
+| `user_mcp_credentials`（S5） | 用户私有 MCP 凭据：按 `user_id` 隔离，Fernet 密文 + `key_version`，同时承载 OAuth2 授权码与用户粘贴的 API Key 两种连接方式；无 `url` 列（防 SSRF） | 每用户每 provider 一行（唯一约束） |
+| `mcp_oauth_states`（S5b） | 浏览器授权码流程的一次性 state：绑定 `user_id` / provider，PKCE verifier 加密存储，`used_at` 原子消费；回调不携带 JWT，state 是唯一归属凭据 | 每次发起授权一行，5 分钟后过期；成功后置 `used_at` |
+| `mcp_oauth_clients`（S5b） | DCR 注册结果持久化（服务级，无 `user_id`）：`refresh_token` 绑定注册时的 client_id，重启换 id = 存量刷新全部失效 ⇒ 必须落库复用；`provider` 唯一约束兜多进程并发注册 | 每 provider 一行；竞态时保留先写者，后写者读回返回 |
 | `ledgers` | 账户（FK → portfolios / sales_institutions） | 增长慢 |
 | `portfolios` | 组合 | 增长慢 |
 | `positions` | 持仓（存 `symbol`/`fund_code` 字符串冗余键，**非** FK） | 增长慢 |
 | `transactions` | 交易（存 `symbol` 快照） | 增长慢 |
 | `watchlist`（含 watchlist_groups / item_group / tag_defs / item_tags / alerts / cleared_positions） | **用户自选关系**（非种子清单） | 按用户数×关注数增长，不受美股/港股扩展影响 |
-| `strategy`（strategy_tags / position_strategy_tags） | 策略标签 | 轻量 |
+| `strategy`（target_allocations） | 目标配比（2026-12-01 起本域只剩它；原策略标签两张表已随 `/asset/tags` 下线删除） | 每家庭每作用域每标的 1 行，轻量 |
 | `assets`（asset_value_events，D99/D100） | 单资产值变动事件：房贷/欠款余额与房产估值的 append-only 变动流水，含 `family_id`、与 `assets` 同域同库；只存 `delta`（分），锚点由 `amount − Σdelta` 派生 | 单资产年均数十行，每行约 100 字节，零外部请求 |
-| `summary`（asset_snapshots） | 资产快照（family_id 隔离） | 中等 |
+| `summary`（asset_snapshots） | 资产快照：家庭 / 账户 / **组合**三级同表，靠 `ledger_id` / `portfolio_id` 是否为 NULL 区分（组合维度见 D135；唯一键 = `family_id` + `COALESCE(ledger_id,-1)` + `COALESCE(portfolio_id,-1)` + `snapshot_date`） | 中等；组合行只含持仓市值，历史从启用日起累积 |
 | `summary`（pnl_daily_snapshots，#1926） | 收益日历逐日物化快照（`family_id` × `ledger_id`(NULL=家庭级) × `date` 唯一） | 按家庭数 × (账户数+1) × 天数增长；无家庭读过日历即无行（读时回填），失效靠 `pnl_snapshot_store` 的口径版本 / `before_flush` 事件 / `full_sync` 全清 |
 | `reconciliation`（ghost_duplicate_ignores，域 D 幽灵重复） | 幽灵重复忽略（`family_id` × `fingerprint` 唯一；只存「忽略」这一个事实，扫描结果减去已忽略即为用户可见组；2026-10-16 随 #2255 收敛补登记） | 按家庭数 × 忽略组数增长，撤销即删行 |
 | `usage`（user_usage） | 用量统计 | 轻量 |
 | `notification`（notifications，#2236） | 站内通知（家庭级消息盒；`dedup_key` 去重，一天一来源一业务键至多一条） | 按家庭数 × 触发规则数 × 天增长，唯一约束天然封顶 |
 | `agent_session`（账本精灵，#1121 S2） | 服务端权威会话：状态 / 原文 / 轮次（摘要与关键信息卡同存） | 每用户每日少量行；JSON 列硬截断后单行有界 |
 | `agent_trace`（账本精灵单轮决策 trace，#1736 S4） | 每轮一行：意图 / 工具 / 脱敏参数 / 耗时 / token / 结果 / 拦截位——评估四指标与按 session 回放的唯一数据源（无 API 面，脚本直读） | 每轮 1 行，个人量级日增 < 1k 行；年增 < 50MB，暂不设清理 |
+| `agent_memory`（账本精灵跨会话长期记忆，D149） | 用户偏好与约束：回答风格 / 关注维度 / 禁令 / 自述；唯一键 `(user_id, key)`，每轮注入 prompt 的聚焦段（500 字上限） | 每用户 ≤ 20 行，随用户数线性增长；不做历史留存，删除即物理删除 |
 | `sales_institutions`（销售机构，AMAC 名录） | **被 `ledgers` 外键引用** | 恒定小表（几百~两千行），随 user 域走，避免反向跨域 FK |
 | `fund_company_observations`（基金→基金管理人观察值，2026-09-10 新增） | 导入样本侧的原始证据（含 `family_id`）：它记录「某家庭导入的样本里出现某基金、其管理人叫某某」，属用户私有数据 | 按 `(family_id, fund_code)` upsert，随导入量增长（远小于用户数×持仓数）。**归 user 域**（含 family_id）；消费方是 market 域 job `fund_company_backfill`，按 §4「应用层两步法」读取，**不做跨域 JOIN**。`funds.company_id` 仍只由 market 域写，导入路径不直写 |
 | **用户操作审计表**（规划中） | 记录用户在 App 内的写操作（谁/何时/改了哪条/改前改后） | 含 `user_id`，按用户数×操作频率增长；放 user 域，享 RLS，且与原操作同引擎可同事务 |

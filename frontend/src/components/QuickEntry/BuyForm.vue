@@ -17,12 +17,20 @@
       />
     </template>
 
-    <!-- 证券/基金搜索 -->
+    <!-- 证券/基金搜索（绑定搜索原形，不随场所改写——改写 symbol 会让选中项匹配不到候选） -->
     <BuySecuritySearchField
       ref="searchFieldRef"
-      v-model="selectedSecurityOption"
+      v-model="searchOption"
       :ledger-type="currentLedger?.ledger_type"
       @select="onSecuritySelected"
+    />
+
+    <!-- 交易场所：只在完整记账页开启（记一笔是随手一记，套利要盯溢价 + 连做三步） -->
+    <BuyVenueToggle
+      v-if="showVenueToggle"
+      v-model="venueMode"
+      :option="searchOption"
+      :ledger-type="currentLedger?.ledger_type"
     />
 
     <!-- 交易日期与下单时间 -->
@@ -129,7 +137,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, nextTick, onMounted } from "vue";
+import { ref, reactive, computed, watch } from "vue";
 import type { FormInstance } from "element-plus";
 import { useFormDirtySnapshot } from "@/composables/useFormDirtySnapshot";
 import type { LedgerItem } from "@/api/ledger";
@@ -145,40 +153,47 @@ import BuyExtraFields from "./components/BuyExtraFields.vue";
 import BuyFeeField from "./components/BuyFeeField.vue";
 import BuyPriceField from "./components/BuyPriceField.vue";
 import BuyQuantityField from "./components/BuyQuantityField.vue";
+import BuyVenueToggle from "./components/BuyVenueToggle.vue";
 import TradeNavPriceRow from "./components/TradeNavPriceRow.vue";
 import { useBuyFee } from "./composables/useBuyFee";
 import { useBuySharesLinkage } from "./composables/useBuySharesLinkage";
 import { useBuyNavSync } from "./composables/useBuyNavSync";
+import { useBuyPrefill } from "./composables/useBuyPrefill";
 import { useBuySecuritySelection } from "./composables/useBuySecuritySelection";
 import { useBuySubmit } from "./composables/useBuySubmit";
-import type { SecurityOption } from "./composables/useSecuritySearch";
-import {
-  loadBuyLastSubmitted,
-  snapshotToFormPatch,
-  snapshotToSecurityOption
-} from "./buyLastSubmitted";
+import { useBuyVenue } from "./composables/useBuyVenue";
 import { buyQuantityMeta } from "./buyQuantityMeta";
-import { createBuyFormDefaults } from "./buyFormModel";
+import {
+  balanceKindOf,
+  createBuyFormDefaults,
+  isAfter15Visible
+} from "./buyFormModel";
 
 // ── Props & Emits ──
 const props = defineProps<{
   ledgers: LedgerItem[];
   hideAccountSelect?: boolean;
   defaultLedgerId?: number | null;
+  /**
+   * 是否显示「交易场所」切换（场内 / 场外申购，转托管设计 §4）。默认**关闭**：
+   * 它服务场内 LOF 溢价套利（要盯溢价 + 跨日跟两步），属于完整记账的活。
+   * 详细理由见 `investment/manual/index.vue` 的 `show-venue-toggle` 调用处。
+   */
+  showVenueToggle?: boolean;
 }>();
 const emit = defineEmits<{
   (e: "submit-success"): void;
   (e: "accounts-changed"): void;
 }>();
 
-const defaultForm = createBuyFormDefaults;
-
-const form = reactive(defaultForm());
+const form = reactive(createBuyFormDefaults());
 const formRef = ref<FormInstance>();
 const searchFieldRef = ref<{ reset: () => void } | null>(null);
-const selectedSecurityOption = ref<SecurityOption | null>(null);
 // 净值缺失先记账标记（联动与提交都要读，故由本层持有）
 const navMissing = ref(false);
+// 搜索原形（永不改写）+ 交易身份（原形 + 场所）派生，见 composables/useBuyVenue
+const { searchOption, venueMode, selectedSecurityOption, resetVenue } =
+  useBuyVenue({ form, navMissing });
 
 // ── 派生值 ──
 const currentLedger = computed(
@@ -198,23 +213,19 @@ const quantityMeta = computed(() =>
     symbol: form.symbol
   })
 );
-// 投顾组合 / 银行理财：只记金额（balance），没有份额、净值与价格（D70 / D121）。
-// 传取值而不是布尔，因为金额提示语两者不同（见 BuyAmountField.hint）。
-const balanceKind = computed<"portfolio" | "bank_wealth" | null>(() =>
-  form.type === "portfolio" || form.type === "bank_wealth" ? form.type : null
-);
-// 两类都不收申购费，不显示输入框；未选标的也不显示（与价格行同一模式）
+// 只记金额的品类（投顾组合 / 银行理财，D70 / D121）：判据与文案口径在 buyFormModel
+const balanceKind = computed(() => balanceKindOf(form.type));
+// 这两类不收申购费、不显示费用框；未选标的也不显示（与价格行同一模式）
 const showFeeField = computed(
   () => Boolean(selectedSecurityOption.value?.type) && !balanceKind.value
 );
-// 买入价格可手填的品种判定已随表单项下沉到 BuyPriceField（含口径说明）
-const showIsAfter15 = computed(() => {
-  const type = currentLedger.value?.ledger_type;
-  if (type === "fund" || type === "bank") return true;
-  if (type === "stock" && selectedSecurityOption.value?.type === "fund")
-    return true;
-  return false;
-});
+// 是否显示「15:00 前后」切换：走净值确认的品种才有（判据在 buyFormModel）
+const showIsAfter15 = computed(() =>
+  isAfter15Visible(
+    currentLedger.value?.ledger_type,
+    selectedSecurityOption.value?.type
+  )
+);
 
 // 交易日期禁用规则收敛到 utils/date（#1835：同一规则曾散落三处、编辑弹窗漏了第四处）
 const disabledDate = disabledTradeDate;
@@ -259,7 +270,9 @@ watch(
       form.price = undefined;
       form.buyAmount = undefined;
       form.shares = undefined;
-      selectedSecurityOption.value = null;
+      searchOption.value = null;
+      // 换账户＝换品类上下文，场所回到默认的场内
+      resetVenue();
       // 旧选项属于上一个账户的品类，留着会让人搜到不该出现的东西
       searchFieldRef.value?.reset();
     }
@@ -284,17 +297,18 @@ const {
   resetTradeDate
 } = useBuyNavSync({ form, selectedSecurityOption, navMissing, markFormClean });
 
-// ── 选中标的：回填价格与费率 ──
+// ── 选中标的：回填价格与费率（新选择一律回到场内口径，故先 resetVenue）──
 const { onSecuritySelected } = useBuySecuritySelection({
   form,
-  selectedSecurityOption,
+  searchOption,
   navMissing,
   applyFeePreset,
-  refreshStockRange
+  refreshStockRange,
+  resetVenue
 });
 
 // ── 校验规则 + 提交 ──
-const { rules, handleSubmit } = useBuySubmit({
+const { rules, handleSubmit, buildPreviewPayload } = useBuySubmit({
   form,
   formRef,
   selectedSecurityOption,
@@ -308,34 +322,19 @@ const { rules, handleSubmit } = useBuySubmit({
   onSuccess: () => emit("submit-success")
 });
 
-// ── 「重记一笔」预填（#2305）──
-// 挂载时若有快照，预填产品+账户（金额/日期/份额留空，避免误提交上次金额）。
-// 放在 onMounted 里，等 defaultLedgerId 的 immediate watcher 跑完再覆盖，避免被父组件默认值冲掉。
-onMounted(() => {
-  const last = loadBuyLastSubmitted();
-  if (!last) return;
-  Object.assign(form, snapshotToFormPatch(last));
-  selectedSecurityOption.value = snapshotToSecurityOption(last);
-  // 预填后触发一次费用预设与净值计算（watch 在模块加载期尚未挂载，需手动触发）
-  nextTick(() => {
-    applyFeePreset();
-    if (last.type === "fund" && form.trade_date) {
-      calcConfirmAndNav({
-        tradeDate: form.trade_date,
-        symbol: last.symbol,
-        isAfter15: form.isAfter15
-      });
-    }
-    // 「重记一笔」的预填是**程序化初始值**，不是用户编辑。不回写脏基线的话，
-    // 页面一挂载 `isDirty` 就是 true —— 用户什么都不填、只切一下操作类型，
-    // 就被弹「记账表单已填写，确定放弃吗？」（#2305 引入的回归）。
-    markFormClean();
-  });
+// ── 「重记一笔」预填（#2305，搬至 useBuyPrefill）──
+useBuyPrefill({
+  form,
+  searchOption,
+  applyFeePreset,
+  calcConfirmAndNav,
+  markFormClean
 });
 
 function resetForm() {
-  Object.assign(form, defaultForm());
-  selectedSecurityOption.value = null;
+  Object.assign(form, createBuyFormDefaults());
+  searchOption.value = null;
+  resetVenue();
   searchFieldRef.value?.reset();
   navMissing.value = false;
   resetTradeDate();
@@ -365,7 +364,7 @@ watch(
   { immediate: true }
 );
 
-defineExpose({ handleSubmit, resetForm, isDirty });
+defineExpose({ handleSubmit, resetForm, isDirty, buildPreviewPayload });
 </script>
 
 <style scoped>

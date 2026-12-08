@@ -417,5 +417,71 @@ class TestInternalHelpers:
         assert parser._row_to_record(row).business_type == 'sell'
         row[2] = '营销买入'
         assert parser._row_to_record(row).business_type == 'buy'
-        row[2] = '用户跨TA转换'
-        assert parser._row_to_record(row).business_type == 'buy'
+
+
+class TestConversionDirection:
+    """转换腿方向（2026-12-03 修）：绝不能再出现「转换转出被记成买入」。
+
+    真机事故：022365 在 2025-12-10 的 295 份 / 1083.71 是跨 TA 转换的**转出**腿，
+    支付宝确认单的交易类型无方向词，旧实现 `.get(raw, 'buy')` 把它记成「初始买入」，
+    持仓不减反增且不报错。本组用例钉住四条判定路径。
+    """
+
+    @staticmethod
+    def _row(raw_type: str, apply_amount: str = '/', apply_shares: str = '/') -> list:
+        return [
+            '20251209001080010000000000000001',
+            '2025/12/0909:30',
+            raw_type,
+            '永赢科技智选混合C',
+            '',
+            '022365',
+            apply_amount,
+            apply_shares,
+            '1083.71',
+            '295.00',
+            '0.00',
+            '2025/12/1000:00',
+        ]
+
+    def test_unknown_type_is_not_silently_buy(self, parser):
+        """未知交易类型不再默认买入——宁可让用户手选，也不猜方向。"""
+        rec = parser._row_to_record(self._row('神秘业务类型'))
+        assert rec.business_type == 'buy'  # 仅占位，preview 会清空
+        assert '无法识别的交易类型' in rec.error
+
+    def test_ta_conversion_out_by_apply_shares(self, parser):
+        """跨 TA 转换且只有申请份额 = 转出 → sell（事故行即此形态）。"""
+        rec = parser._row_to_record(self._row('用户跨TA转换', apply_amount='/', apply_shares='295.00'))
+        assert rec.business_type == 'sell'
+        assert rec.error == ''
+
+    def test_ta_conversion_in_by_apply_amount(self, parser):
+        """跨 TA 转换且只有申请金额 = 转入 → buy。"""
+        rec = parser._row_to_record(self._row('用户跨TA转换', apply_amount='1051.31', apply_shares='/'))
+        assert rec.business_type == 'buy'
+        assert rec.error == ''
+
+    def test_conversion_explicit_direction_wins(self, parser):
+        rec = parser._row_to_record(self._row('基金转换-转出', apply_amount='/', apply_shares='295.00'))
+        assert rec.business_type == 'sell'
+        rec = parser._row_to_record(self._row('基金转换-转入', apply_amount='1051.31', apply_shares='/'))
+        assert rec.business_type == 'buy'
+
+    def test_ambiguous_conversion_needs_manual_choice(self, parser):
+        """申请金额与申请份额都有（或都没有）= 判不出来 → 报错让用户选，不猜。"""
+        both = parser._row_to_record(self._row('用户跨TA转换', apply_amount='1083.71', apply_shares='295.00'))
+        assert '无法判断转换方向' in both.error
+        neither = parser._row_to_record(self._row('用户跨TA转换'))
+        assert '无法判断转换方向' in neither.error
+        # 错误行仍带完整金额/份额/代码，用户只需补方向即可入库
+        assert neither.amount == Decimal('1083.71')
+        assert neither.shares == Decimal('295.00')
+        assert neither.symbol == '022365'
+
+    def test_error_row_survives_validate(self, parser):
+        """错误行必须能进预览（否则用户连改都没得改）：validate 不得丢弃它。"""
+        rec = parser._row_to_record(self._row('用户跨TA转换'))
+        valid, errors = parser.validate([rec])
+        assert valid == [rec]
+        assert errors == []

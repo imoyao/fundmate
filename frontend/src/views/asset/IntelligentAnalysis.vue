@@ -1,46 +1,29 @@
 <!--
-  复盘（时间维度的表现）—— 原「智能分析」，#2150 重新定义定位
+  复盘（时间维度的表现）—— 原「智能分析」，#2150 重新定义定位。
 
-  前身是「AI 驱动的资产健康度诊断」假数据页：匹配度 75%、配置建议比例、
-  收益预测曲线、风险预警条目全部是模板硬编码，全仓零入口。
-  2026-10 与原 AssetOverview.vue（#1195 已完成真实数据改造但无路由的死文件）合体，
-  页面只展示能从账本真实计算的数据。**无数据源的推测性面板（收益预测 /
-  AI 配置建议 / 事件预警）一律不上屏**：账本软件只算已发生的账，不编未来的数。
+  一句话定位：**以「时间维度上的表现」为骨架，结构区只放解释表现的那几面。**
+  无数据源的推测性面板（收益预测 / AI 配置建议 / 事件预警）一律不上屏——
+  账本软件只算已发生的账，不编未来的数。
 
-  ── #2150：一句话定位 ──────────────────────────────────────────────
-  **只看「时间维度上的表现」，不看资产结构。**
+  ── 完整定位、与 welcome / panorama 的分工表、#2150 删掉了哪四块、以及
+     「结构问题归谁」的三行判据，全部在
+     `docs/working-notes/analysis-page-redesign-2026-11-27.md` §5.3。
+     改这一页之前请先读那一节：本页的四条去重判据由
+     `scripts/tests/welcome_structure_dedup.test.js` 钉住，别顺手把
+     `category_distribution` 或 `getPositionGroups` 引回来。─────────────
 
-  与同批两页的分工（沿用 `docs/working-notes/page-split-welcome-vs-panorama-2026-08-13.md`
-  已确立的「拆解（composition）归资产总览，表现 + 目标归投资概览」口径）：
+  ── 独占项（本页存在的理由）──────────────────────────────────────
+  **资产净值走势**：welcome 已明确让出（`WelcomeAssetBoard.vue:131-138`），
+  panorama 只用 snapshots 取最新环比/同比、**不画曲线**。全站唯一。
 
-  | 页面 | 回答的问题 | 形态 |
-  |---|---|---|
-  | 投资概览（welcome） | 我有多少钱？离目标多远？ | 结论（净值快照 + XIRR + 温度 + 日历） |
-  | 资产总览（panorama） | 钱是**怎么铺开**的？结构健不健康？ | 拆解（构成图 + 桑基 + 多维视图） |
-  | **本页（复盘）** | 我的钱**经历了什么**？表现从哪来？ | **时间序列**（净值走势 + 收益/现金流） |
+  ── 2026-11-28 页面合并（P3-C）────────────────────────────────────
+  原「持仓分析」页（`/asset/position-analysis`）的区间表现 / 收益日历 / 收益归因
+  三块迁入本页，旧路由保留为重定向；结构区**只留本页这一份**（两页此前各有一份
+  同源同组件）。
 
-  ── #2150：删掉了什么，为什么 ──────────────────────────────────────
-  本页曾有一整块与 panorama **同字段、同接口、同算法**的内容。panorama 自己
-  已为同一形态做过裁决（`panorama/index.vue:66-72` 删 `AssetInsightPanel`：
-  「同一份数据在首屏重复第二遍」），**那条裁决同样适用于本页**——这是本卡
-  最该被纠正的不一致。已整块删除：
-
-  1. 「家庭资产汇总」总资产 + 环比/同比  ← panorama `OverviewSummaryCard` 首卡；
-  2. 大类占比卡片网格（`(d.value/total)*100`）← panorama `CategoryBalanceTable:258` 逐字同公式；
-  3. `category_distribution` 环形图 ← panorama 构成图 + 明细表（该字段全站**只画一次**）；
-  4. 「近期持仓表现」表（`getPositionGroups("type")`）← panorama `DetailGroupList`。
-
-  「风险热力图」空态卡更早已随 #2156 整卡下线。
-
-  ── 保留的独占项（本页存在的理由）──────────────────────────────────
-  - **资产净值走势**：welcome 已明确让出（`WelcomeAssetBoard.vue:131-138`
-    「净值曲线归复盘页规划」），panorama 只用 snapshots 取最新环比/同比、
-    **不画曲线**。全站唯一。
-
-  ── 已迁出 / 待迁出 ──────────────────────────────────────────────
-  - 幽灵重复告警（`GhostDuplicateBanner`）本质属**对账**范畴（后端注释自带定性：
-    `summary_service.py:1045-1066`），待对账中心开出「跨账本重复交易」域后迁走
-    （#2151）。在域 D 存在之前留在本页，是「异常要看得见」的权宜。
+  档位：**家庭 / 账户 / 组合三档**（D134 + D135 补齐后端后，能力表交集自然放开）。
+  口径经 `v-bind="scopeProps"` 一次性下发给十个区块——不再逐块写 `:ledger-id`，
+  那样每加一档就是十处改动，漏一处就是「组合标签下摆着全家庭的钱」（#2595 形态）。
 -->
 <template>
   <div
@@ -66,6 +49,27 @@
     </PageHeaderBar>
 
     <div class="analysis-shell">
+      <!-- 口径切换：**页级**主控（#3287），不是某个区块的控件——它决定整页 7 段
+           数据的作用域，切一次全页重取。
+           为什么吸附：滚到第 5 段时用户已经不记得选的是哪个账户，而口径错了整页
+           都是错的。「页头 action 槽」放不下这个要求——页头一滚就没了。
+           为什么是 shell 的第一个子元素：shell 用 `gap` 排子元素，gap **不作用于
+           第一个子元素的上方**；若放在中间，`top: 0` 停住时上方会留一条 48px 的
+           缝，页面内容从缝里穿过去（实测很显眼）。 -->
+      <div v-if="scopeKinds.length > 1" class="analysis-scope">
+        <ScopeBar
+          :id="scopeId"
+          :kind="scopeKind"
+          :kinds="scopeKinds"
+          :ledgers="ledgerOptions"
+          :portfolios="portfolioOptions"
+          :loading="optionsLoading"
+          :hint="scopeHint"
+          @update:kind="setScopeKind"
+          @update:id="setScopeId"
+        />
+      </div>
+
       <!-- 幽灵重复告警：属对账范畴（#2151 迁往对账中心「跨账本重复交易」域）。
            域 D 存在之前留在本页，因为「异常要看得见」优先于「归属洁癖」。 -->
       <GhostDuplicateBanner />
@@ -77,10 +81,13 @@
         class="analysis-crosslink"
         :style="{ color: 'var(--text-tertiary-ink)' }"
       >
-        本页只看时间维度的表现。想看资产结构（大类占比、产品类型、账户拆解），
-        去<el-button text size="small" @click="router.push('/panorama')"
+        大类构成与账户拆解仍在<el-button
+          text
+          size="small"
+          @click="router.push('/panorama')"
           >资产总览</el-button
-        >。
+        >；下方的结构区只放与「表现从哪来」直接相关的那几面（钱压在哪些品种 /
+        哪些行业 / 什么风格）。
       </p>
 
       <!-- 页内导航：<xl 顶部锚点胶囊；xl+ 由正文右侧的目录 rail（PageToc）接管。
@@ -92,9 +99,12 @@
         @navigate="goToNavSection"
       />
 
-      <!-- #2156 铁律 1「结构一致」：删掉风险热力图与 #2150 重复四块后，真实区块
-         为「收益概览 / 货币基金收益 / 清仓周期复盘 / 资产净值走势」四段
-         （#2131 新增清仓周期复盘区块，含表格，故 table-rows=5 与真实行数匹配）。 -->
+      <!-- #2156 铁律 1「结构一致」：删掉风险热力图与 #2150 重复四块后，真实区块为
+         「收益概览 / 资产净值走势 / 资金流动 / 清仓复盘 / 浮亏回本 / 持仓结构 / 货基收益」
+         七段（#2131 清仓周期复盘含表格，故 table-rows=5 与真实行数匹配；浮亏回本无浮亏时
+         整块不渲染、结构区三块各有空态，骨架屏不随它们增减）。
+         顺序 = 信息重要性：数字 → 数字的形状 → 钱的进出（曲线的台阶） → 单笔已实现结果 →
+         未实现的风险 → 风险来自哪（结构）→ 口径补充项。 -->
       <PageSkeleton
         v-if="initialLoading"
         :cards="3"
@@ -102,75 +112,86 @@
         :table-rows="5"
       />
 
+      <!-- 切到账户档但还没选账户：**一个区块都不渲染**。
+           给面板传 `undefined` 等于家庭级（`{}` 在面板里就是「家庭」），于是「单账户」
+           /「组合」标签下会摆着全家庭的钱——本次改造要消灭的正是这种静默错口径。
+           宁可让人对着一句话，也不要让人对着错数。 -->
+      <p v-else-if="!scopeReady" class="analysis-scope-empty">
+        在上方选择一个账户或组合后开始分析
+      </p>
+
       <div v-else class="analysis-body">
         <div ref="pageMain" class="analysis-main">
           <!-- 收益概览（真实 XIRR，无预测）#871：拆为 ReturnOverviewSection，
               自含取数与口径切换（#980）；父页持 ref 供「刷新数据」联动 -->
-          <ReturnOverviewSection id="nav-overview" ref="returnOverview" />
+          <ReturnOverviewSection
+            id="nav-overview"
+            ref="returnOverview"
+            v-bind="scopeProps"
+          />
 
-          <!-- 货币基金收益（#947：万份收益口径，独立于 XIRR） -->
-          <section v-if="moneyFundIncome" id="nav-money-fund">
-            <SectionHeader
-              title="货币基金收益"
-              info="按「万份收益 × 持有份额」估算，与上方 XIRR 口径不同（XIRR 衡量交易现金流的时间价值），两者不可相加；本项已计入总资产"
+          <!-- 区间表现 vs 基准（#2134，2026-11-28 自持仓分析页迁入）：与收益概览同为
+               「赚了多少」的数字，紧跟其后；四卡数据全由后端算，前端只做文案与配色。 -->
+          <ExcessSection ref="excess" v-bind="scopeProps" />
+
+          <!-- 资产净值走势：**紧跟收益数字卡**（#8）。原先排在整页最末，被 334 行
+             清仓表压到第 20 屏——曲线是那 5 张卡片的「形状」，把结论与结论的形状
+             隔开 17 000px，等于让用户用滚动条自己做关联。
+             2026-11-28 拆为 NetWorthTrendSection：口径切换器要进页面，父页已顶在
+             400 行闸门上；拆走后曲线自己管取数 / 绘图 / 切档重取，父页只管位置。 -->
+          <NetWorthTrendSection
+            id="nav-net-worth"
+            ref="netWorth"
+            v-bind="scopeProps"
+            @latest-date="latestSnapshotDate = $event"
+          />
+
+          <!-- 资金流动（2026-11-27）：紧跟净值走势——曲线的台阶就是入金 / 出金，放下面
+               才对得上「这天为什么抬了一截」。`family` = 家庭级（同页统一口径）。
+               ⚠️ 本块「净投入」是出入金口径（L1），与上方收益概览那张卡（买入 − 卖出，
+               L2）不是同一个数，面板 ⓘ 已写明，别在这里再解释一遍。 -->
+          <LazySection anchor-id="nav-cash-flow" :min-height="720">
+            <CashFlowPanel
+              ref="cashFlow"
+              v-bind="scopeProps"
+              :family="scopeKind === 'family'"
             />
-            <MetricGrid>
-              <MetricCard
-                title="今日收益"
-                :value="mfTodayLabel"
-                value-color="var(--brand-ink)"
-                :caption="mfTodayCaption"
-                featured
-              />
-              <MetricCard
-                title="累计收益"
-                :value="mfTotalLabel"
-                value-color="var(--brand-ink)"
-                caption="持有期累计（万份收益 × 份额）"
-              />
-            </MetricGrid>
-          </section>
+          </LazySection>
+
+          <!-- 收益日历（2026-11-28 自持仓分析页迁入）：日/月/年三视图的盈亏热力图，
+               紧接「资金流动」——两者都是「钱按时间怎么分布」，一个看进出、一个看盈亏。
+               面板自带 SectionHeader 与口径 ⓘ，此处只挂锚点，不再套一层标题。 -->
+          <LazySection anchor-id="nav-calendar" :min-height="400">
+            <PnlCalendar v-bind="scopeProps" />
+          </LazySection>
 
           <!-- 清仓周期复盘（#2131：已落袋表现的时间维度——与本页「表现从哪来」同主题）。
-             自加载自降级：接口失败渲染空态表格，不影响上方 XIRR 与下方净值走势。 -->
-          <ClearedCyclesSection id="nav-cycles" />
+             自加载自降级：接口失败渲染空态表格，不影响上方 XIRR 与净值走势。 -->
+          <LazySection anchor-id="nav-cycles" :min-height="1850">
+            <ClearedCyclesSection v-bind="scopeProps" />
+          </LazySection>
+          <!-- 浮亏回本（2026-11-27）：上面三块都是已实现 / 时间维度，这块回答
+               「现在亏着的还要涨多少才回本」——收益率答不了（−20% 要涨 25%）。
+               放清仓复盘之后：已实现与未实现上下对照，同一屏看完「赚到的」与「欠着的」。 -->
+          <BreakEvenSection ref="breakEven" v-bind="scopeProps" />
 
-          <!-- 资产净值走势：本页的**独占项**（welcome 让出、panorama 只取快照做环比同比）。
-             原先与「资产分布」环形图并排成两列，环形图删掉后满宽 —— 时间序列本来就
-             该宽（横轴是日期），挤在半屏里读不出趋势。 -->
-          <section id="nav-net-worth">
-            <SectionHeader
-              title="资产净值走势"
-              info="来自每日资产快照记录，未打卡则无曲线"
-            >
-              <!-- 区间涨跌贴着标题走（#badge 槽）：它是这张图的「结论」，
-                 不该塞进右侧操作槽和控件抢位置。悬停补齐起止日期与绝对额——
-                 只报百分比时用户没法判断「涨了 3% 是多少钱」。 -->
-              <template #badge>
-                <span v-if="netWorthRange" class="net-range" :title="rangeTip">
-                  <span>区间</span>
-                  <span class="net-range__value" :style="{ color: rangeColor }">
-                    {{ rangeLabel }}
-                  </span>
-                </span>
-              </template>
-            </SectionHeader>
-            <CardBlock>
-              <div class="relative h-72">
-                <!-- 容器必须是**普通 div**：echarts.init 读的是 el.clientWidth/clientHeight，
-                   `<canvas>` 未设 CSS 尺寸时按 HTML 默认 300×150 报尺寸 ⇒ 图被画成左上角
-                   一小块（2026-11-02 复盘页实测）。宽高交给外层 h-72 + 满宽。 -->
-                <div ref="netWorthChartRef" class="h-full w-full" />
-                <p
-                  v-if="!netWorthSeries.length"
-                  class="absolute inset-0 flex items-center justify-center text-sm"
-                  :style="{ color: 'var(--text-tertiary-ink)' }"
-                >
-                  暂无资产快照数据
-                </p>
-              </div>
-            </CardBlock>
-          </section>
+          <!-- 持仓结构（2026-11-27，用户第 9 条）：报「收益由什么构成」，三块面板与
+               内部间距收在 AnalysisStructureSection 里，父页只管它在页内的位置。 -->
+          <LazySection anchor-id="nav-structure" :min-height="2460">
+            <AnalysisStructureSection v-bind="scopeProps" />
+          </LazySection>
+
+          <!-- 收益归因（#2135，2026-11-28 自持仓分析页迁入）：结构区回答「钱压在哪」，
+               归因回答「这些钱各贡献了多少」——同一屏内「分布 → 贡献」，故紧随结构区。
+               面板自带 SectionHeader，此处只挂锚点。 -->
+          <LazySection anchor-id="nav-attribution" :min-height="780">
+            <PnlAttribution v-bind="scopeProps" />
+          </LazySection>
+
+          <!-- 货币基金收益（#947）：排最后——口径自成一套（万份收益 × 份额）且已计入
+               总资产，属「补充解释」，不该占住首屏与 XIRR 抢注意力。
+               取数自含（拆出 MoneyFundIncomeSection），父页只经 ref 联动刷新。 -->
+          <MoneyFundIncomeSection ref="moneyFund" v-bind="scopeProps" />
         </div>
 
         <!-- xl+ 右目录 rail：与顶部胶囊共用 items/activeId（usePageNav 下发） -->
@@ -186,7 +207,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, nextTick } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { Icon as IconifyIconOffline } from "@iconify/vue";
 import GhostDuplicateBanner from "@/components/GhostDuplicateBanner/index.vue";
@@ -196,141 +217,117 @@ import PageToc from "@/components/PageToc/index.vue";
 import PageSkeleton from "@/components/PageSkeleton/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import CardBlock from "@/components/CardBlock/index.vue";
-import MetricGrid from "@/components/MetricGrid/index.vue";
-import MetricCard from "@/components/MetricCard/index.vue";
+import CashFlowPanel from "@/components/CashFlowPanel/index.vue";
+import LazySection from "@/components/LazySection/index.vue";
+import ScopeBar from "@/components/ScopeBar/index.vue";
+import PnlCalendar from "@/components/PnlCalendar/index.vue";
+import PnlAttribution from "@/components/PnlAttribution/index.vue";
+import { useAnalysisPageScope } from "./composables/useAnalysisPageScope";
 import ClearedCyclesSection from "@/views/asset/cleared-cycles/ClearedCyclesSection.vue";
+import AnalysisStructureSection from "./AnalysisStructureSection.vue";
+import NetWorthTrendSection from "./NetWorthTrendSection.vue";
 import ReturnOverviewSection from "./ReturnOverviewSection.vue";
-import { useNetWorthTrend } from "./composables/useNetWorthTrend";
-import {
-  getMoneyFundIncome,
-  type MoneyFundIncomeData
-} from "@/api/performance";
+import MoneyFundIncomeSection from "./MoneyFundIncomeSection.vue";
+import BreakEvenSection from "./BreakEvenSection.vue";
+import ExcessSection from "./ExcessSection.vue";
 import { usePageNav } from "@/composables/usePageNav";
-import { formatAmount } from "@/utils/currency";
+import { useLazyNav } from "@/composables/useLazyNav";
 
 defineOptions({ name: "AssetAnalysis" });
 
 const router = useRouter();
 
-// 真实数据源：#2150 删掉 distribution / positions 两条链路后，本页只读两处 ——
-// 净值走势 /summary/snapshots/、货基 /performance/money-fund-income/；
-// 收益 /performance/xirr/ 改由 #871 拆出的 ReturnOverviewSection 自含读取（#980）。
-// 净值走势的取数 / 绘图 / 图表生命周期已收口进 useNetWorthTrend（2026-10-25，
-// 本页接页内导航后逼近 400 行门禁，拆 composable 让文件净减少）。
+// 真实数据源：本页只剩「账户 / 组合两份清单」（供口径切换器的下拉）；其余 10 个区块全部自含取数
+// （收益 / 区间 / 净值 / 资金流 / 日历 / 清仓 / 浮亏 / 结构 / 归因 / 货基），
+// 父页只持 ref 做刷新联动。
+// 口径主控（档位 / 下拉 / 一行说明）收在 composable 里：本页已顶在 400 行闸门上，
+// 而这段与页面结构无关（详见 useAnalysisPageScope 文件头）。
 const {
-  chartRef: netWorthChartRef,
-  series: netWorthSeries,
-  latestSnapshot,
-  rangeChange: netWorthRange,
-  load: loadProfitTrend,
-  renderChart: initCharts
-} = useNetWorthTrend();
-
-/** 区间涨跌幅（首末快照之差）。涨红跌绿沿用中国市场惯例，文字用 -ink 档达 AA */
-const rangeLabel = computed(() => {
-  const r = netWorthRange.value;
-  if (!r || r.pct == null) return "";
-  return `${r.pct >= 0 ? "+" : ""}${r.pct.toFixed(2)}%`;
-});
-const rangeColor = computed(() =>
-  netWorthRange.value && netWorthRange.value.abs < 0
-    ? "var(--color-fall-ink)"
-    : "var(--color-rise-ink)"
-);
-/** 百分比之外补绝对额与起止日期：只说「涨 3%」，用户没法判断那是多少钱 */
-const rangeTip = computed(() => {
-  const r = netWorthRange.value;
-  if (!r) return "";
-  const sign = r.abs >= 0 ? "+" : "-";
-  return `${r.from} → ${r.to}，净资产 ${sign}¥${formatAmount(Math.abs(r.abs), 0)}`;
-});
-const moneyFundIncome = ref<MoneyFundIncomeData | null>(null);
+  scopeKinds,
+  scopeKind,
+  scopeId,
+  scopeReady,
+  scopeProps,
+  setScopeKind,
+  setScopeId,
+  ledgerOptions,
+  portfolioOptions,
+  optionsLoading,
+  scopeHint,
+  loadScopeOptions
+} = useAnalysisPageScope();
 
 const initialLoading = ref(true);
 const loading = ref(false);
 
+/** 页头「更新时间」：净值区块拆走后由它上报（`@latest-date`），本页不再持有快照对象 */
+const latestSnapshotDate = ref("");
 const updatedAtLabel = computed(() =>
-  latestSnapshot.value ? `${latestSnapshot.value.snapshot_date} 更新` : ""
+  latestSnapshotDate.value ? `${latestSnapshotDate.value} 更新` : ""
 );
 
-// #871：收益率口径切换与四张收益指标卡已拆为 ReturnOverviewSection（#980），
-// 口径状态 / 取数 / 降级规则随子组件自含；本页只经 ref 联动「刷新数据」。
-
-const formatYuan = (n: number, p = 0) => `¥${formatAmount(n || 0, p)}`;
-const formatSignedYuan = (n: number) =>
-  `${n >= 0 ? "+" : "-"}${formatYuan(Math.abs(n || 0))}`;
-
-// ── 货币基金收益（#947）────────────────────────────
-// 口径：万份收益 nav_per_10k × 持有份额，整数分算完后转元，由后端算好；
-// 前端只做展示，**不做二次运算**（正负号也用后端给的 today_income 语义）。
-// 无货基时接口返回 null → 不渲染该 section，而不是显示「¥0」误导成「没赚到钱」。
-const mfTodayLabel = computed(() => {
-  const d = moneyFundIncome.value;
-  return d ? formatSignedYuan(d.today_income) : null;
-});
-const mfTotalLabel = computed(() => {
-  const d = moneyFundIncome.value;
-  return d ? formatSignedYuan(d.total_income) : null;
-});
-const mfTodayCaption = computed(() => {
-  const d = moneyFundIncome.value;
-  if (!d) return "";
-  const days = d.daily_series?.length ?? 0;
-  return days > 0 ? `近${days}天有收益记录` : "暂无收益记录";
-});
-
-// ---------- 页内导航（2026-10-25）----------
-// 纵向区块 4 个（收益概览 / 货基 / 清仓周期 / 净值走势），符合 components.md
-// 的 PageToc 接入判据；标签与各 SectionHeader 标题逐字一致。
+// 页内导航（2026-10-25）：10 个纵向区块，符合 components.md 的 PageToc 接入判据
+// （>6 就需要目录）。条目顺序由 DOM 实序决定（usePageNav 扫 nav-* 锚点），本表只管
+// id→标签且与各 SectionHeader 逐字一致；「浮亏回本」无浮亏时整块不渲染，标签随之隐没。
+// 2026-11-28 起下半页 5 块包了 LazySection（锚点常驻、内容懒挂，见该组件文件头）：
+// `useLazyNav` 在跳转前先把目标块激活，免得跳过去对着一块空白。min-height 取家庭档
+// 实测高度（1440×1000 走查：717 / 399 / 1846 / 2465 / 776），偏矮会让下方锚点上移。
 const pageMain = ref<HTMLElement>();
 const NAV_LABELS: Record<string, string> = {
   "nav-overview": "收益概览",
   "nav-money-fund": "货币基金收益",
-  "nav-cycles": "清仓周期复盘",
-  "nav-net-worth": "资产净值走势"
+  "nav-cycles": "清仓复盘",
+  "nav-net-worth": "资产净值走势",
+  "nav-cash-flow": "资金流动",
+  "nav-break-even": "浮亏回本",
+  "nav-structure": "持仓结构",
+  "nav-excess": "区间表现",
+  "nav-calendar": "收益日历",
+  "nav-attribution": "收益归因"
 };
-const {
-  items: navItems,
-  activeId: navActiveId,
-  goTo: goToNavSection
-} = usePageNav(pageMain, { labels: NAV_LABELS });
+const nav = usePageNav(pageMain, { labels: NAV_LABELS });
+const { items: navItems, activeId: navActiveId } = nav;
+/** 跳转要先激活懒加载区块（`LazySection` 未挂载时导航只有占位可落） */
+const goToNavSection = useLazyNav(nav);
 
-/** 货币基金收益（#947）：接口异常时置 null，页面隐藏该区块而不是显示 0 */
-const loadMoneyFundIncome = async () => {
-  try {
-    const res = await getMoneyFundIncome({ scope: "family" });
-    moneyFundIncome.value = res?.data ?? null;
-  } catch {
-    moneyFundIncome.value = null;
-  }
-};
-
-// #871：收益概览自带取数与装载（ReturnOverviewSection）；loadAll 不再含它，
-// 页头「刷新数据」经 ref 显式联动，避免「本页刷新了、收益卡还是旧数」。
+// #871 / #947：收益概览、货基、净值、清仓均已自含取数；本页只持 ref，
+// 「刷新数据」逐个显式联动（避免「本页刷新了、卡片还是旧数」）。
+const netWorth = ref<InstanceType<typeof NetWorthTrendSection> | null>(null);
 const returnOverview = ref<InstanceType<typeof ReturnOverviewSection> | null>(
   null
 );
-
-const loadAll = () => Promise.all([loadProfitTrend(), loadMoneyFundIncome()]);
+const moneyFund = ref<InstanceType<typeof MoneyFundIncomeSection> | null>(null);
+const breakEven = ref<InstanceType<typeof BreakEvenSection> | null>(null);
+const cashFlow = ref<InstanceType<typeof CashFlowPanel> | null>(null);
+const excess = ref<InstanceType<typeof ExcessSection> | null>(null);
 
 /** 页头「刷新数据」：真刷新，不摆样子 */
 const reloadAll = async () => {
   loading.value = true;
   try {
-    await loadAll();
-    await returnOverview.value?.refresh();
-    await nextTick();
-    initCharts();
+    await Promise.all([
+      netWorth.value?.refresh(),
+      returnOverview.value?.refresh(),
+      moneyFund.value?.refresh(),
+      breakEven.value?.refresh(),
+      cashFlow.value?.refresh(),
+      excess.value?.refresh()
+    ]);
   } finally {
     loading.value = false;
   }
 };
 
+/**
+ * 首屏骨架的关闭时机 = 账户 + 组合两份清单返回。
+ *
+ * **不能等区块的「加载完成」事件**：骨架与内容在模板里是 `v-if / v-else` 互斥的，
+ * 骨架显示期间区块没挂载、永远发不出事件（2026-11-28 走查实测卡在骨架屏的死锁）。
+ * 这两份清单是父页唯一自发的请求，用它当信号；各区块随后各自取数并自管 loading 态。
+ */
 onMounted(async () => {
-  await loadAll();
+  await loadScopeOptions();
   initialLoading.value = false;
-  await nextTick();
-  initCharts();
 });
 
 // window resize 监听与 onBeforeUnmount 的三路 dispose 均已移交 composable（#2164）。
@@ -351,20 +348,44 @@ onMounted(async () => {
   margin: 0 auto;
 }
 
-/* 页内导航两级布局（components.md PageToc）：<xl 单列（胶囊在正文上方）；
-   xl+ 主列 + 160px 右目录 rail，列间距 20px（产品详情页同款宽度账）。 */
-.analysis-body {
-  display: flex;
-  gap: var(--space-5);
+/* 口径切换条：吸附在视口顶部（页头滚走后口径仍在视野里）。它是 shell 的**第一个**
+   子元素，gap 不作用于首个子元素上方，`top: 0` 停住时不会有 48px 缝露出内容。
+   ⚠️ 底色只能用 `--bg-surface`：内容区底两主题不同源（浅 --bg-warm / 暗 #020409）。 */
+.analysis-scope {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding-block: var(--space-compact);
+  background: var(--bg-surface);
 }
 
+.analysis-scope-empty {
+  padding: var(--space-section) 0;
+  font-size: var(--el-font-size-small);
+  color: var(--text-tertiary-ink);
+  text-align: center;
+}
+
+/* 页内导航两级布局（components.md PageToc）：<xl 单列（胶囊在正文上方）；
+   xl+ 主列 + 160px 右目录 rail。列间距先前沿用 --space-5（20px），比 shell 的
+   区块纵向间距（48px）小一档，视觉上 rail 像贴在正文右边缘；改 --space-standard
+   （24px）与页头 / 内容区的横向内边距同值——「同一层级的留白用同一个令牌」。 */
+.analysis-body {
+  display: flex;
+  gap: var(--space-standard);
+}
+
+/* 主列 = 纵向块栈，块间距与 shell 同级（--space-section）。2026-11-27 实测修：此前
+   没有 gap，各区块间距 0 / −1px，只剩 SectionHeader 自带的 12px 撑着，七段挤成一片。 */
 .analysis-main {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: var(--space-section);
   min-width: 0;
 }
 
-/* 跨页指路条：与区块同宽、不抢视线，靠 el-button text 承接跳转。
-   负 margin 抵消 shell 的 section 间距，让它贴在页头下方而不是自成一段。 */
+/* 跨页指路条：与区块同宽、不抢视线；负 margin 抵消 shell 间距，贴在页头下方。 */
 .analysis-crosslink {
   display: flex;
   flex-wrap: wrap;
@@ -372,28 +393,5 @@ onMounted(async () => {
   align-items: center;
   margin-top: calc(var(--space-section) * -1 + 8px);
   font-size: var(--el-font-size-small);
-}
-
-/* 区间涨跌胶囊（区块标题右侧）：中性底 + 语义色数字。
-   只让**数字**带涨跌色，前缀「区间」保持中性——整枚胶囊染色会让标题行
-   出现第二个视觉焦点，与主图的品牌色打架。 */
-.net-range {
-  display: inline-flex;
-  gap: 6px;
-  align-items: baseline;
-  padding: 2px 8px;
-  font-size: var(--text-label);
-  line-height: 1.6;
-  color: var(--text-tertiary-ink);
-  white-space: nowrap;
-  cursor: help;
-  background: var(--bg-soft);
-  border-radius: 999px;
-
-  &__value {
-    font-family: var(--font-mono);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
 }
 </style>

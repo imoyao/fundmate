@@ -222,3 +222,149 @@ describe("useSecuritySearch 银行理财手填（#931 / D121）", () => {
     expect(securityOptions.value[0].type).toBe("fund");
   });
 });
+
+describe("useSecuritySearch 银行理财候选并入（#931 一期缺口）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("bank 账户：录过的理财出现在候选里，不再逼用户重敲编码", async () => {
+    mockFunds.mockResolvedValue([] as never);
+    mockAssets.mockResolvedValue({
+      data: [assetOption("Z7001234ABCD", "bank_wealth")],
+      message: "",
+      error_code: 0
+    } as never);
+
+    const { securityOptions, remoteSearch } = useSecuritySearch(() => "bank");
+    await remoteSearch("朝朝宝");
+
+    expect(securityOptions.value).toHaveLength(1);
+    expect(securityOptions.value[0]).toMatchObject({
+      symbol: "Z7001234ABCD",
+      type: "bank_wealth",
+      type_label: "银行理财",
+      market: ""
+    });
+    // 有真候选就不该再塞手填项，否则用户仍可能选中那条「重新敲一遍」
+    expect(securityOptions.value[0].is_manual).toBeUndefined();
+  });
+
+  it("候选带存续状态时标进 label：同名产品里已到期与运行期并存", async () => {
+    mockFunds.mockResolvedValue([] as never);
+    mockAssets.mockResolvedValue({
+      data: [
+        {
+          code: "80039020",
+          name: "招银理财招睿青葵系列一年定开002号固定收益类理财计划C款",
+          asset_type: "bank_wealth",
+          market: "",
+          venue: "",
+          extra: { status: "运行期", risk_level: "中低" }
+        }
+      ],
+      message: "",
+      error_code: 0
+    } as never);
+
+    const { securityOptions, remoteSearch } = useSecuritySearch(() => "bank");
+    await remoteSearch("招银理财");
+
+    // 不标状态的话，「已到期」与「运行期」在下拉里长得一模一样
+    expect(securityOptions.value[0].type_label).toBe(
+      "银行理财 · 运行期 · 中低"
+    );
+  });
+
+  it("目录候选没有产品状态时用期限类型兜底（宽表无 status 字段）", async () => {
+    mockFunds.mockResolvedValue([] as never);
+    mockAssets.mockResolvedValue({
+      data: [
+        {
+          code: "80038153",
+          name: '农银理财"农银时时付"开放式人民币理财产品',
+          asset_type: "bank_wealth",
+          market: "",
+          venue: "",
+          extra: { status: "", term_type: "日开放", risk_level: "低" }
+        }
+      ],
+      message: "",
+      error_code: 0
+    } as never);
+
+    const { securityOptions, remoteSearch } = useSecuritySearch(() => "bank");
+    await remoteSearch("农银时时付");
+
+    // 宽表只给期限类型，不给产品状态 —— 没有兜底就会退化成光秃秃的「银行理财」
+    expect(securityOptions.value[0].type_label).toBe("银行理财 · 日开放 · 低");
+  });
+
+  it("基金账户：理财候选被滤掉，只能搜到基金", async () => {
+    mockFunds.mockResolvedValue([] as never);
+    mockAssets.mockResolvedValue({
+      data: [assetOption("Z7001234ABCD", "bank_wealth")],
+      message: "",
+      error_code: 0
+    } as never);
+
+    const { securityOptions, remoteSearch } = useSecuritySearch(() => "fund");
+    await remoteSearch("朝朝宝");
+
+    // 基金账户搜不到理财时退回手填（type=fund），绝不出现 bank_wealth 候选
+    expect(securityOptions.value.every(o => o.type !== "bank_wealth")).toBe(
+      true
+    );
+  });
+
+  it("bank 账户：组合与理财同时命中时都并入，基金结果仍排在前", async () => {
+    mockFunds.mockResolvedValue([
+      fundOption("110011", "易方达中小盘")
+    ] as never);
+    mockAssets.mockResolvedValue({
+      data: [
+        assetOption("ZH1", "portfolio", "QIEMAN"),
+        assetOption("Z7001234ABCD", "bank_wealth")
+      ],
+      message: "",
+      error_code: 0
+    } as never);
+
+    const { securityOptions, remoteSearch } = useSecuritySearch(() => "bank");
+    await remoteSearch("招");
+
+    expect(securityOptions.value.map(o => o.type)).toEqual([
+      "fund",
+      "portfolio",
+      "bank_wealth"
+    ]);
+  });
+
+  it("股票账户不查聚合搜索：理财不会混进股票候选", async () => {
+    mockSecurities.mockResolvedValue([
+      { symbol: "SH600519", name: "贵州茅台", market: "CN_A", type: "stock" }
+    ] as never);
+
+    const { securityOptions, remoteSearch } = useSecuritySearch(() => "stock");
+    await remoteSearch("600519");
+
+    expect(mockAssets).not.toHaveBeenCalled();
+    expect(securityOptions.value.every(o => o.type !== "bank_wealth")).toBe(
+      true
+    );
+  });
+
+  it("聚合搜索失败时理财候选缺席，但基金结果照常返回", async () => {
+    mockFunds.mockResolvedValue([
+      fundOption("110011", "易方达中小盘")
+    ] as never);
+    mockAssets.mockRejectedValue(new Error("boom"));
+
+    const { securityOptions, remoteSearch } = useSecuritySearch(() => "bank");
+    await remoteSearch("1100");
+
+    expect(securityOptions.value).toHaveLength(1);
+    expect(securityOptions.value[0].type).toBe("fund");
+    expect(ElMessage.warning).not.toHaveBeenCalled();
+  });
+});

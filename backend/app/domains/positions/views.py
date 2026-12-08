@@ -14,6 +14,7 @@ from app.core.database import get_db
 from app.core.money import Money
 from app.core.retry import retry_on_db_locked
 from app.core.validation import parse_body, parse_query
+from app.domains.ledgers.access import assert_ledger_visible, visible_ledger_id_set
 from app.domains.positions.models import Position
 from app.domains.positions.schemas import (
     ConversionEstimate,
@@ -25,7 +26,9 @@ from app.domains.positions.schemas import (
 from app.domains.transactions.models import Transaction
 from app.services.advisor_position import build_advisor_context, parse_adjust_limit
 from app.services.conversion_service import ConversionService
+from app.services.position_entry_normalize import KNOWN_OP_TYPES, normalize_money_fund_type
 from app.services.position_presenter import enrich_position_dict
+from app.services.position_preview import build_preview
 from app.services.position_service import (
     PositionService,
     list_position_transactions,
@@ -46,13 +49,30 @@ def list_positions():
     """获取所有持仓记录，支持分页和按账户分组.
 
     过滤参数见 `PositionListRequest`（#1966 起改由 schema 统一声明，视图只做编排）。
+    可见性（#3246 第三段）：除 family 隔离外还要按**当前用户可见账户**收敛——持仓经
+    `ledger_id` 归属账户，不可见账户的持仓必须连行数都不出现（判定收口在
+    `position_scope`/`visibility.restrict_visible`，视图只负责把集合取出来传下去）。
     """
     q: PositionListRequest = parse_query(PositionListRequest)
 
     with get_db() as db:
-        payload = PositionService.build_position_list(
-            db, get_family_id(), q.group_by, q.page, q.per_page, q.ledger_id, q.symbol, q.market, q.member_id
-        )
+        try:
+            payload = PositionService.build_position_list(
+                db,
+                get_family_id(),
+                q.group_by,
+                q.page,
+                q.per_page,
+                q.ledger_id,
+                q.symbol,
+                q.market,
+                q.member_id,
+                visible_ledger_id_set(db),
+                q.portfolio_id,
+            )
+        except ValueError as e:
+            # 组合不存在 / 非本家庭 / 与 ledger_id 互斥 —— 入参问题，不是服务故障
+            abort(400, str(e))
         return jsonify({**payload, 'message': 'ok'})
 
 
@@ -67,6 +87,7 @@ def get_position_transactions(id: int):
         position = get_owned_or_404(db, Position, id)
         if not position:
             abort(404, '持仓不存在')
+        assert_ledger_visible(db, position.ledger_id)
         data = [serialize_position_transaction(t, position) for t in list_position_transactions(db, position)]
         return jsonify({'data': data, 'message': 'ok'})
 
@@ -84,6 +105,9 @@ def get_position_advisor_context(id: int):
     """
     with get_db() as db:
         position = get_owned_or_404(db, Position, id)  # 越权与不存在统一 404
+        if not position:
+            abort(404, '持仓不存在')
+        assert_ledger_visible(db, position.ledger_id)
         if position.asset_type != 'portfolio':
             abort(400, '该持仓不是投顾组合，没有主理人调仓信息')
         data = build_advisor_context(db, position, parse_adjust_limit(request.args.get('limit')))
@@ -93,8 +117,24 @@ def get_position_advisor_context(id: int):
         return jsonify({'data': data, 'message': 'ok'})
 
 
-# create_position 支持的操作类型（据此 abort，避免被 except Exception 兜底成 500）；bond_redeem（#2832）＝债券到期兑付/强赎，扣份额但金额口径是「到账净额」
-_KNOWN_OP_TYPES = {'buy', 'deposit', 'sell', 'withdraw', 'dividend', 'dividend_reinvest', 'split', 'bond_redeem'}
+@bp.post('/preview/')
+def preview_position():
+    """持仓变更**预演**（只读，不落库）：记账页「本次变更」条的取数口。
+
+    入参与 `POST /api/positions/` 同构（同一个 `PositionCreate`、同一份前置归一）。
+    实现在 `services/position_preview`——不另算一套，而是真跑一遍写路径再整体回滚，
+    故口径与提交逐字一致；业务校验失败一律 200 + `valid:false` + `error`。
+    """
+    payload = parse_body(PositionCreate)
+    data = payload.model_dump()
+    data['family_id'] = get_family_id()
+    op_type = data.get('op_type', 'buy')
+    if op_type not in KNOWN_OP_TYPES:
+        abort(400, description=f'不支持的操作类型: {op_type}')
+    normalize_money_fund_type(data, op_type)
+    with get_db() as db:
+        result = build_preview(db, data, op_type)
+    return jsonify({'data': result, 'message': 'ok'})
 
 
 @bp.post('/')
@@ -114,18 +154,8 @@ def create_position():
     validate_trade_price_within_range(data)
     data['family_id'] = get_family_id()
     op_type = data.get('op_type', 'buy')
-    # #863 P0-3：手动记账 type 归一——货基代码被误标普通 fund 时自动修正为 money_fund
-    # （前端 resolveFundAssetType 已兜底；后端归一防绕过前端直接调 API 的脏数据）
-    if op_type in ('buy', 'deposit') and data.get('asset_type') == 'fund' and data.get('symbol'):
-        try:
-            from app.services.fund_utils import is_money_fund_symbol
-
-            if is_money_fund_symbol(str(data['symbol'])):
-                logger.info('货基 type 归一：symbol=%s asset_type fund -> money_fund', data['symbol'])
-                data['asset_type'] = 'money_fund'
-        except Exception:
-            logger.warning('货基 type 归一查询失败（market 名录不可达），保留原类型', exc_info=True)
-    if op_type not in _KNOWN_OP_TYPES:
+    normalize_money_fund_type(data, op_type)
+    if op_type not in KNOWN_OP_TYPES:
         abort(400, description=f'不支持的操作类型: {op_type}')
     with get_db() as db:
         try:

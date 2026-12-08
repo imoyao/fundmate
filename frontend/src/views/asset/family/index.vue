@@ -113,7 +113,7 @@
     <el-dialog
       v-model="dialogVisible"
       :title="editingMember ? '编辑成员' : '新增成员'"
-      width="420px"
+      :width="'var(--dialog-width-compact)'"
       append-to-body
     >
       <el-form label-width="72px" @submit.prevent>

@@ -16,6 +16,8 @@
  * `from "@/composables/useLedgerDetail"`。
  */
 
+import type { CashLikeLot } from "@/api/summary";
+
 /** 账户概览（GET /api/ledgers/{id}/summary/） */
 export interface LedgerSummaryData {
   ledger_id?: number;
@@ -82,13 +84,15 @@ export interface CashLikeBreakdownRow {
   symbol?: string | null;
   asset_type?: string | null;
   asset_type_label?: string;
-  /** 本金净额（元）：buy/deposit − sell/withdraw，不含收益行 */
+  /** 在途本金净额（元）：buy/deposit − sell/withdraw，不含收益行；不是投入成本 */
   net_amount: number;
   /** 渠道收益（元）：is_income=True 的发放行 */
   income_amount: number;
-  /** 本金 + 收益，本行合计 */
+  /** 在途本金 + 收益，本行合计 */
   total_amount: number;
   txn_count: number;
+  /** 逐笔买入合约（仅逆回购）：回款弹窗据此按笔结清 */
+  lots?: CashLikeLot[];
 }
 
 /** 持仓行（GET /api/ledgers/{id}/positions/ 分页 items） */
@@ -102,6 +106,16 @@ export interface LedgerHoldingRow {
   pnl?: number;
   pnl_rate?: number;
   avg_price?: number;
+  /**
+   * 券商口径「摊薄成本」（D81）：`净投入(含费) ÷ 剩余份额`，与券商 App 显示的成本一致。
+   *
+   * 与 `avg_price`（持仓成本 / 移动加权）是两个问题：摊薄成本把**已实现盈亏摊进成本**，
+   * 回答「这仓还差多少回本」；持仓成本回答「这批持仓的真实成本」，收益率 / XIRR 必须用它。
+   * 两者关系：`摊薄成本 = 持仓成本 − 已实现盈亏 ÷ 剩余份额`。
+   *
+   * `null` = 本金已收回（净投入 ≤ 0），「还差多少回本」不成立——显示 `--`，**不要当 0**。
+   */
+  diluted_cost?: number | null;
   /** 持有时长（天），基于本轮建仓确认日 confirm_date；清仓后重买重置；无确认日时为 null（#862） */
   holding_days?: number | null;
   current_price?: number;

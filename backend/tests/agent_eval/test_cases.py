@@ -2,7 +2,7 @@
 """cases.yaml 静态判据（#1736 S4，45 条契约见 #2621）：评估集自身的防回潮红线。
 
 为什么不跑真链路：真实跑批要花钱调模型（scripts/agent_eval.py，人工/本地），
-CI 只钉**评估集这个数据文件**的结构契约——55 条、对抗 8 条 / 混淆 3 条可辨识、
+CI 只钉**评估集这个数据文件**的结构契约——56 条、对抗 8 条 / 混淆 3 条可辨识、
 每个注册工具逐个有覆盖、状态枚举与工具名合法、越界输入与护栏现状一致。
 模型相关的通过率由本地跑批看。
 """
@@ -11,6 +11,7 @@ from pathlib import Path
 
 import yaml
 
+from app.core.relative_time import PERIOD_KEYS
 from app.services.ai_recognizer.safety.intent_guard import check_input
 from app.services.ai_recognizer.tools import TOOLS_METADATA
 
@@ -28,7 +29,7 @@ def _load():
 
 def test_count_and_unique_ids():
     cases = _load()
-    assert len(cases) == 55, f'评估集必须恰好 55 条（当前 {len(cases)}）'
+    assert len(cases) == 58, f'评估集必须恰好 58 条（当前 {len(cases)}）'
     ids = [c['id'] for c in cases]
     assert len(ids) == len(set(ids)), '用例 id 必须唯一'
 
@@ -107,6 +108,31 @@ def test_expectations_are_valid():
             tools = tools if isinstance(tools, list) else [tools]
             for t in tools:
                 assert t in TOOL_NAMES, f'{c["id"]} 未知工具 {t}'
+
+
+def test_period_expectations_are_valid():
+    """``expect.period`` 必须是真实口径值，且只能挂在 result 用例上（D151 判据的静态防线）。
+
+    两个坑都安静：口径写错字（``last3months``）→ 运行时永远不命中，用例变成必 FAIL 的
+    噪音；挂到 clarify 用例上 → 追问轮根本没有 ``tool_params``，判据永远比不出东西。
+    两处都不是「用例写得不严谨」，而是**判据会静默失真**，故在数据文件这一层就拦。
+    """
+    seen = 0
+    for c in _load():
+        expect = c.get('expect') or {}
+        if 'period' not in expect:
+            continue
+        seen += 1
+        want = expect['period']
+        periods = want if isinstance(want, list) else [want]
+        assert periods, f'{c["id"]} expect.period 不能为空'
+        for p in periods:
+            assert p in PERIOD_KEYS, f'{c["id"]} 未知时间口径 {p}（可选 {list(PERIOD_KEYS)}）'
+        statuses = expect.get('status')
+        statuses = statuses if isinstance(statuses, list) else [statuses]
+        assert 'result' in statuses, f'{c["id"]} period 判据只适用于 result 用例（追问轮无 tool_params）'
+        assert expect.get('tool'), f'{c["id"]} 挂了 period 却没钉 tool：读不到对应工具的原始参数'
+    assert seen, '评估集里没有任何 expect.period 用例：D151 契约没有判据'
 
 
 def test_guard_expectations_match_intent_guard():

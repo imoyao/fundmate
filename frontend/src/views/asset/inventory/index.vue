@@ -116,9 +116,9 @@
           />
         </section>
 
-        <!-- 5. 策略洞察（#2237）：判断类内容默认收起、首次展开才取数，
-             组件见 components/StrategyInsightSection.vue（本页只留一个引用位） -->
-        <StrategyInsightSection v-if="activeCategory === 'investment'" />
+        <!-- 5. 策略洞察已于 2026-11-30 迁出到「策略配置」（/asset/strategies）：
+             目标配比是写库的配置动作，诊断/小贴士是规则给出的判断，两者都不属于
+             「把已经发生的事落库」的盘点页（navigation-ia.md §七）。本页不再产生判断。 -->
       </template>
 
       <!-- ==================== 场景 B：其他大类 ==================== -->
@@ -194,7 +194,6 @@ import CashLikeTable from "./components/CashLikeTable.vue";
 import CategoryAssetTable from "./components/CategoryAssetTable.vue";
 import AssetEditDialog from "./components/AssetEditDialog.vue";
 import AssetValueHistoryDrawer from "./components/AssetValueHistoryDrawer.vue";
-import StrategyInsightSection from "./components/StrategyInsightSection.vue";
 
 // 与路由 `router/modules/home.ts` 的 name 保持一致，保证 keep-alive 命中
 defineOptions({ name: "Inventory" });
@@ -325,7 +324,6 @@ onMounted(() => {
     activeCategory.value = tab;
   }
   fetchData();
-  // 策略洞察不在这里发起：它默认收起，首次展开时才由 StrategyInsightSection 自己取数。
 });
 </script>
 

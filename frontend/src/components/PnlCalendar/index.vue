@@ -31,7 +31,7 @@
 -->
 
 <template>
-  <div class="pnl-calendar">
+  <div class="pnl-calendar" :class="{ 'pnl-calendar--fill': fill }">
     <!-- ===== 标题行 =====
          两种模式（#2050）：
 
@@ -170,6 +170,8 @@ const props = withDefaults(
   defineProps<{
     /** 账户ID：不传=家庭级，传=该账户级（账户维度天然支持，见设计文档 §3） */
     ledgerId?: number;
+    /** 组合ID（D135）：与 `ledgerId` 互斥；组合档不读物化行，整段现算 */
+    portfolioId?: number;
     /**
      * 宿主是否自带标题行（#2050）。
      *
@@ -196,8 +198,26 @@ const props = withDefaults(
      * 所以 `selectPeriod` 与 `canDrill` 也读同一份约束（见 `helpers.nextGranularity`）。
      */
     granularities?: readonly PnlCalendarGranularity[];
+    /**
+     * 是否**填满宿主给的确定高度**（#2033 的资产总览右卡需要），默认 false = 自然高。
+     *
+     * 为什么必须显式开关而不是默认 `height: 100%`（2026-12-07 实测的坑）：
+     * 百分比高度解析的是「包含块的确定高度」，而**被拉伸的 flex 项在规范里就算确定高度**。
+     * 账户详情页的正文列 `.account-detail__main` 正是 `display:flex` 里的 `flex:1` 拉伸项
+     * ⇒ 日历一旦去掉中间那层包 div 直接挂在列上，`height:100%` 就解析成**整列高度**
+     * （1440 实测：自然高 348px 的卡被拉成 1668px，并溢出主列 648px）。
+     * 这不是宿主的错——是组件把「跟随宿主」实现成了「任何确定高度的祖先都要跟随」。
+     * 故默认自然高，只有真的给了固定高的宿主（右卡 280px）显式传 `fill`。
+     */
+    fill?: boolean;
   }>(),
-  { ledgerId: undefined, hostHeader: false }
+  {
+    ledgerId: undefined,
+    portfolioId: undefined,
+    hostHeader: false,
+    granularities: undefined,
+    fill: false
+  }
 );
 
 const emit = defineEmits<{
@@ -209,6 +229,7 @@ void emit; // 预留的「点某天看明细」事件，当前尚无消费方；
 // 传 getter 而不是传值，才能在宿主改 `ledgerId` / `granularities` 时触发重取。
 const cal = usePnlCalendarData({
   ledgerId: () => props.ledgerId,
+  portfolioId: () => props.portfolioId,
   granularities: () => props.granularities
 });
 
@@ -220,11 +241,17 @@ defineExpose({ reload: cal.load });
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
 
-  /* #2033：跟随宿主的高度。宿主给了确定高度（资产总览右卡的等高容器，280px）
-     这里就是 280px，整列由下方的 body 吃掉剩余空间；宿主高度不定
-     （welcome 满宽 / 账户详情半宽）时百分比高度解析为 auto，仍是自然高——
-     **高度约束只能由宿主施加**，本组件不自带任何固定高度。 */
+/* #2033：跟随宿主的高度——**只对显式传 `fill` 的宿主生效**。
+   资产总览右卡把卡片体锁死 280px，内部再用 `h-full` 包一层，这里就填满它，
+   整列由下方的 body 吃掉剩余空间。
+   ⚠️ 不要把这条规则挪回 `.pnl-calendar` 基础类（2026-12-07 回归）：
+   百分比高度认的是「包含块的确定高度」，而**被拉伸的 flex 项算确定高度**。
+   账户详情页正文列是 `display:flex` 里的 `flex:1` 拉伸项，日历直接挂在它下面时
+   `height: 100%` 会解析成整列高度（实测 348px → 1668px，溢出 648px）。
+   高度约束只能由**真的要约束的**宿主施加，默认一律自然高。 */
+.pnl-calendar--fill {
   height: 100%;
 }
 

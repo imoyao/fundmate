@@ -31,11 +31,9 @@ def _reset_guards(monkeypatch):
     monkeypatch.setattr(guards, 'OCR_MELTDOWN_THRESHOLD', 1000)
     guards._RATE_LIMIT_BUCKETS.clear()
     guards._MELTDOWN_STATE.clear()
-    guards._token_used_today = 0
     yield
     guards._RATE_LIMIT_BUCKETS.clear()
     guards._MELTDOWN_STATE.clear()
-    guards._token_used_today = 0
 
 
 class TestRegistry:
@@ -117,6 +115,37 @@ class TestTxnExtractValidate:
         assert items[0]['type'] == 'fund'
         assert items[0]['venue'] == 'OTC'
 
+    def test_self_check_flags_amount_nav_mismatch(self, db, monkeypatch):
+        """金额与 份额×净值 差 >1% → 只告警不丢行（净值/份额多半有一列读错了）。"""
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"010710","name":"安信医药健康主题股票C","business_type":"买入",'
+            '"trade_date":"2025-09-24","confirm_date":"2025-09-24",'
+            '"amount":1000.01,"shares":500,"nav":1.5218}]',
+        )
+        assert len(items) == 1
+        assert any('不符' in w for w in items[0]['warnings'])
+
+    def test_self_check_flags_reversed_dates(self, db, monkeypatch):
+        """确认日早于申请日 → 两列大概率被读反了。"""
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"010710","name":"安信医药健康主题股票C","business_type":"买入",'
+            '"trade_date":"2025-09-25","confirm_date":"2025-09-24",'
+            '"amount":1000.01,"shares":657.12,"nav":1.5218}]',
+        )
+        assert any('识别反了' in w for w in items[0]['warnings'])
+
+    def test_self_check_silent_on_consistent_row(self, db, monkeypatch):
+        """自洽行不得被无端加告警（告警必须稀缺，否则等于没有）。"""
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"010710","name":"安信医药健康主题股票C","business_type":"买入",'
+            '"trade_date":"2025-09-23","confirm_date":"2025-09-24",'
+            '"amount":1000.01,"shares":657.12,"nav":1.5218}]',
+        )
+        assert items[0]['warnings'] == []
+
     def test_sell_parsing_redraw_synonyms(self, db, monkeypatch):
         items = self._recognize(
             monkeypatch,
@@ -124,6 +153,33 @@ class TestTxnExtractValidate:
         )
         assert items[0]['business_type'] == 'sell'
         assert items[0]['trade_date'] == '2026-08-05'  # 斜杠日期规范化
+
+    def test_conversion_out_parsed_as_sell(self, db, monkeypatch):
+        """「转换转出」必须落成 sell；曾因词表没有转换词、模型只好猜成买入（022365 事故）。"""
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"022365","name":"永赢科技智选混合C","business_type":"转换转出",'
+            '"trade_date":"2025-12-09","amount":1083.71,"shares":295}]',
+        )
+        assert len(items) == 1
+        assert items[0]['business_type'] == 'sell'
+
+    def test_conversion_in_parsed_as_buy(self, db, monkeypatch):
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"010710","name":"安信医药健康主题股票C","business_type":"转换转入",'
+            '"trade_date":"2025-12-09","amount":1051.31,"shares":754.98}]',
+        )
+        assert items[0]['business_type'] == 'buy'
+
+    def test_bare_conversion_without_direction_dropped(self, db, monkeypatch):
+        """只写「转换」看不出方向 → 丢行交用户手填，绝不猜成买入。"""
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"022365","name":"永赢科技智选混合C","business_type":"转换",'
+            '"trade_date":"2025-12-09","amount":1083.71,"shares":295}]',
+        )
+        assert items == []
 
     def test_garbage_date_cleared(self, db, monkeypatch):
         items = self._recognize(
@@ -156,6 +212,45 @@ class TestTxnExtractValidate:
         )
         assert items[0]['amount'] is None
         assert items[0]['shares'] == 4526.51
+
+    def test_name_only_resolved_from_catalog(self, db, monkeypatch):
+        """截图只有基金名称（清仓记录详情）→ 本地基金表精确反查代码，交易行保留。"""
+        from app.domains.funds.models import Fund
+
+        db.add(Fund(fund_code='007450', name='兴全多维价值混合C'))
+        db.commit()
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"","name":"兴全多维价值混合C","business_type":"卖出",'
+            '"trade_date":"2025-07-22","confirm_date":"2025-07-23",'
+            '"amount":12113.82,"shares":6207.44,"nav":1.9515}]',
+        )
+        assert len(items) == 1
+        assert items[0]['code'] == '007450'
+        assert items[0]['symbol'] == '007450'
+        assert items[0]['amount'] == 12113.82
+        assert items[0]['shares'] == 6207.44
+        assert any('已按名称反查' in w for w in items[0]['warnings'])
+
+    def test_name_only_unresolved_kept_with_warning(self, db, monkeypatch):
+        """名称反查不到 → 保留候选+告警供人工补码，不再静默判成「无法识别」。"""
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"","name":"未收录测试基金C","business_type":"买入",'
+            '"trade_date":"2026-08-01","amount":1000,"shares":500}]',
+        )
+        assert len(items) == 1
+        assert items[0]['code'] == ''
+        assert items[0]['symbol'] == ''
+        assert any('请在预览表补填' in w for w in items[0]['warnings'])
+
+    def test_name_only_without_amount_shares_dropped(self, db, monkeypatch):
+        """名称-only 也不能突破「金额/份额至少其一」底线。"""
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"","name":"未收录测试基金C","business_type":"买入","trade_date":"2026-08-01"}]',
+        )
+        assert items == []
 
 
 class TestCatalogPreservesTxnFields:
@@ -293,10 +388,48 @@ class TestHoldingRecognizeValidate:
         )
         assert items == []
 
-    def test_invalid_code_dropped(self, db, monkeypatch):
+    def test_invalid_code_without_name_dropped(self, db, monkeypatch):
+        """代码非法且名称也空 → 没有任何身份线索，丢弃。"""
         items = self._recognize(
             monkeypatch,
-            '[{"code":"abc","name":"某基金","market_value":1000}]',
+            '[{"code":"abc","name":"","market_value":1000}]',
+        )
+        assert items == []
+
+    def test_name_only_resolved_from_catalog(self, db, monkeypatch):
+        """E账户持仓截图只印名称 → 本地基金表精确反查代码，持仓行保留（与交易侧同口径）。"""
+        from app.domains.funds.models import Fund
+
+        db.add(Fund(fund_code='007450', name='兴全多维价值混合C'))
+        db.commit()
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"","name":"兴全多维价值混合C","shares":6207.44,'
+            '"avg_cost":1.9515,"market_value":12113.82,"snapshot_date":"2026-08-20"}]',
+        )
+        assert len(items) == 1
+        assert items[0]['code'] == '007450'
+        assert items[0]['symbol'] == '007450'
+        assert items[0]['shares'] == 6207.44
+        assert items[0]['market_value'] == 12113.82
+        assert any('已按名称反查' in w for w in items[0]['warnings'])
+
+    def test_name_only_unresolved_kept_with_warning(self, db, monkeypatch):
+        """名称反查不到 → 保留候选+告警交预览表补选，不再整张判「无法识别」。"""
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"","name":"未收录测试基金C","shares":1000,"market_value":1951.5}]',
+        )
+        assert len(items) == 1
+        assert items[0]['code'] == ''
+        assert items[0]['symbol'] == ''
+        assert any('请在预览表补填' in w for w in items[0]['warnings'])
+
+    def test_name_only_without_shares_or_value_dropped(self, db, monkeypatch):
+        """放宽的是「身份线索」，不是「有没有持仓数据」：份额与市值全空仍丢弃。"""
+        items = self._recognize(
+            monkeypatch,
+            '[{"code":"","name":"兴全多维价值混合C"}]',
         )
         assert items == []
 
@@ -333,6 +466,28 @@ class TestHoldingScenarioAPI:
         assert rows[0]['snapshot_date'] == '2026-08-20'
         assert rows[0]['source'] == 'ai_holding'
         assert data['usage']['used'] == 1
+
+    def test_name_only_holding_row_carries_warning_to_preview(self, client, db, monkeypatch):
+        """名称反查不到的持仓行要带着告警出现在预览里，而不是消失或静默留白。
+
+        两段都要成立：识别层保留行（validate 放宽），转预览行时把 enrich 追加的
+        `warnings` 随行带回（`_holding_candidates_to_rows` 此前不合并，前端拿不到
+        「这行要补代码」的理由，只能看到代码列空空）。
+        """
+        monkeypatch.setattr(
+            llm_module,
+            'call_llm',
+            lambda content, system_prompt, **kw: (
+                '[{"code":"","name":"未收录测试基金C","shares":1000,"market_value":1951.5}]'
+            ),
+        )
+        resp = client.post('/api/ocr/parse', json={'text': '持仓截图', 'scenario': 'holding_import'})
+        assert resp.status_code == 200
+        rows = resp.get_json()['data']['rows']
+        assert len(rows) == 1
+        assert rows[0]['symbol'] == ''
+        assert rows[0]['name'] == '未收录测试基金C'
+        assert any('请在预览表补填' in w for w in rows[0]['warnings'])
 
     def test_holding_usage_independent(self, client, db, monkeypatch):
         """holding_import 与 ocr_import/txn_import 用量独立分桶。"""

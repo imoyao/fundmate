@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
 /**
@@ -26,6 +26,8 @@ const SYMBOL = "000961";
 interface InsightOpts {
   insightStatus?: number;
   hasAccountData?: boolean;
+  /** 亏损形态（002340 实测回归）：累计收益/已实现盈亏为负，必须带「-」渲染 */
+  negative?: boolean;
 }
 
 async function stubProApis(
@@ -128,6 +130,45 @@ async function stubProApis(
         }
       });
     }
+    if (opts?.negative) {
+      // 002340 真实数据形态（2026-12-05 用户报告「亏损标的显示盈利」）：
+      // 买 17,000 元、清仓回款 13,141.58 元。负号丢失 + Math.abs 曾把
+      // 「−¥3,858」渲染成「¥3,858」再配跌绿色，读起来就是盈利。
+      return route.fulfill({
+        status: 200,
+        json: {
+          data: {
+            symbol: SYMBOL,
+            asset_type: "fund",
+            has_account_data: true,
+            xirr: {
+              xirr: -0.0525,
+              total_invested: 17000,
+              current_value: 0,
+              total_withdrawn: 13141.58,
+              total_return: -3858.42,
+              cashflow_count: 3
+            },
+            behavior: {
+              closed_count: 1,
+              win_rate: 0,
+              avg_win: null,
+              avg_loss: -3858.39,
+              profit_loss_ratio: null,
+              avg_holding_days: 1743.6,
+              realized_pnl_total: -3858.39,
+              cash_dividend_total: null,
+              buy_count: 2,
+              sell_count: 1,
+              unmatched_sell_count: 0,
+              unmatched_sell_shares: 0,
+              caveats: []
+            }
+          },
+          message: "ok"
+        }
+      });
+    }
     return route.fulfill({
       status: 200,
       json: {
@@ -210,6 +251,25 @@ test.describe("详情页 Pro 模块一账户级指标（#994 Phase 2）", () => 
         /账户级口径 · 基于你自己的持仓与流水 · 盈亏按 FIFO 配对自算/
       )
     ).toBeVisible();
+  });
+
+  test("亏损形态负数带「-」渲染（002340 回归）", async ({
+    context,
+    baseURL,
+    page
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+    await stubProApis(page, { negative: true });
+    await page.goto(`/#/fund/${SYMBOL}`);
+
+    const perf = page.locator(".pro-perf");
+    // 负数必须带负号：没有「-」的 ¥3,858 在红涨绿跌配色下读不出亏损
+    await expect(perf.getByText("¥17,000.00")).toBeVisible(); // 总投入（无符号）
+    await expect(perf.getByText("¥0.00")).toBeVisible(); // 当前市值
+    await expect(perf.getByText("-¥3,858.42")).toBeVisible(); // 累计收益
+    await expect(perf.getByText("-¥3,858.39")).toBeVisible(); // 已实现盈亏
+    // 正数「+」语义不受影响
+    await expect(perf.getByText("-5.25%")).toBeVisible(); // 持有年化
   });
 
   test("无账户数据渲染引导文案（不编数字）", async ({

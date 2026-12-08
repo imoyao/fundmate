@@ -23,6 +23,7 @@ title: 组件使用规范（设计语言实现层）
   - `PnlEstimateLine` — 「预估」副行（`PnlDualLine` 的组成件；主行不是 `PnlDualLine` 的列——如自选页「持仓收益」——单独复用它，#1104）
   - `RealtimeEstimateToggle` — 当日预估开关 + 轮询状态（`PnlDualLine` 的必备搭档，四页复用，#1104）
 - `CardBlock` — 区块卡片容器（统一 token 卡片，禁各页手写 `bg-white rounded-2xl` 等重复样式）
+- `CashLikeDetailTable` — 账外类现金逐产品明细表（全面盘点 / 账户详情共用）：列语义固定为「产品信息 / [归属账户] / 在途本金 / 累计收益 / 合计 / 笔数 / [操作]」，归属账户与行内「到期回款」按宿主开关；「在途本金」= 买入 − 已回款（不含收益、不是投入成本），表头带说明；逆回购行另带 `lots`（逐笔买入合约），回款弹窗按笔选择而不是整标的合并。两页曾各写一张表（一 el-table、一手写 `<table>`），列名与字号对不上，禁止再分开实现
 - `PortfolioEditDialog` — 组合编辑对话框（编辑组合 + 关联账户，自 portfolio 详情页拆出）
 - `ProductDrawer` — **产品详情抽屉唯一外壳**（自选速览 / 持仓明细 / 聚合产品详情共用）：头部（产品名 20/600 + 代码/品类胶囊/平台·主理人）、唯一锚点、区块、sticky footer 唯一出口；宽度单一来源 `--drawer-width`（`min(720px, 100vw)`），全抽屉只留 header 下沿与 footer 上沿两条线。区块标题**走 `DrawerSection`（13/500 `--text-secondary`）而非 `SectionHeader`**——后者是 16/600 卡级语义，进抽屉会与 20/600 产品名层级倒挂。禁各抽屉再自绘宽度 / 头部 / 出口（规范见 `docs/design/product-detail-drawer.md`）
 - `TagManagerDialog` / `TagFormDialog` / `TagEditorDialog` — 自选标签管理（GitHub Labels 风格列表）/ 标签新建编辑轻量弹窗 / 行内标签编辑弹窗（自 watchlist 页拆出，见「自选标签弹窗」章节）
@@ -50,6 +51,7 @@ title: 组件使用规范（设计语言实现层）
     四组挤在同一 `gap-2` 里时，用户分不清「切换维度」和「翻时间段」是两类操作。
     窄屏（`bp.below("sm")`）两组纵向堆叠并左对齐——继续右对齐会把导航推到无意义的空白旁。
 
+- `ScopeBar` — 分析类页面的**页级口径切换条**（全家庭 / 单账户 / 组合），状态收口在 `useAnalysisScope`；档位选项走 `SegmentedControl`，**禁各页再手写 `el-radio-group` + `el-select` 组合**。#2595 的事故形态（面板漏传 scope、安静显示家庭级数据）由「`isReady` 未满足不取数」这条硬约束堵死，接线判据见「分析页口径」章节
 - `PageFooter` / `MarketFooter` — 探市 / 温度计页脚
 - `Superellipse` — 品牌 n=3 超椭圆容器（logo / 头像 / 卡片普适轮廓，禁各处手写圆角或 polygon 轮廓）
 - 全站页脚：`frontend/src/layout/components/lay-footer/index.vue`
@@ -159,6 +161,43 @@ title: 组件使用规范（设计语言实现层）
 > **分水岭一句话**：**选项多到需要横向滚动 ⇒ 胶囊栏（#2 / #3）；能平铺 ⇒ 分段控制器（#1）。**
 > 语义上 #1 / #2 / #3 都是「切换看什么」，#4 是「填写是什么」。
 
+## 分析页口径 · ScopeBar + useAnalysisScope（#3287）
+
+「用哪个范围看这份分析」（全家庭 / 单账户 / 组合）是**页级主控**，不是某个区块的局部开关。
+组件 `ScopeBar`，状态 `composables/analysisScope`（`kind` / `id` / `epoch` / `isReady` /
+`scopeProps` / `scopeQuery`）。两条入口翻译函数在同一文件里，**禁止各页再写三元**：
+
+| 出口 | 产出 | 谁用 |
+|---|---|---|
+| `toScopeProps(kind, id)` | `{ ledgerId?, portfolioId? }` | 面板型组件（`PositionStructurePanel` / `PenetrationPanel` / `PnlAttribution` …） |
+| `toScopeQuery(kind, id)` | `{ scope, ledger_id?, portfolio_id? }` | 直接调 API 的区块 |
+
+### 四条硬约束
+
+1. **档位只能在「整页每一块都算得出来」时才摆出来。**
+   `useAnalysisScope({ kinds })` 收窄可选项。摆出组合档而页面上有 4 块返回「不支持」，
+   用户读到的是半成品；反过来让那几块偷偷退回家庭级，就是下面第 2 条。
+2. **不支持的档位不渲染数字，绝不退回家庭级。**
+   `toScopeProps` 在「未选对象」时返回 `{}`，而 `{}` 在面板里**就是家庭级**——所以
+   取数前必须先问 `isReady`，`false` 时清空数据并显示「选择账户后取数」。
+   这是 #2595 事故（面板漏传 scope、安静显示家庭数据）的正面堵法。
+3. **切换器吸顶，不塞 `PageHeaderBar` 的 action 槽。**
+   页头会滚走；口径错了整页都错，它必须一直在视野里。吸顶容器底色**只能用
+   `--bg-surface`**——内容区底两主题不同源（浅 `--bg-warm` / 暗 `#020409`），
+   写 `--bg-page` 必在一侧切出矩形色带。
+4. **异步回写要比对 `epoch`。**
+   切档时 N 块并发重取、返回顺序不保证。区块记 `const e = epoch.value`，
+   回写前 `if (e !== epoch.value) return;`。单块自己防抖解决不了跨块的顺序错乱
+   （会出现「XIRR 已是账户级、曲线还是家庭级」的中间态，而两者都看着正常）。
+
+### 视觉
+
+- 档位走 `SegmentedControl`（`size="default"`）。**不用 `el-radio-group`**：实心品牌底
+  本仓实测 3.02:1 不达 AA，且与同页真实主按钮撞脸（裁决见 `SegmentedControl` 文件头）。
+- 右侧一行 `--text-label` 小字说明**实际取到了什么**（「16 个账户合计」「该账户快照 68 天」），
+  与档位按钮（说明**意图**）分工：意图 ≠ 事实，两者不等时以事实为准。
+- 窄屏整行折行、不横向滚动（三档 + 一个下拉不会溢出；硬塞滚动会让最后一项点不到）。
+
 ## Superellipse · 品牌超椭圆容器（D15，强制复用）
 
 logo、头像、卡片等需要品牌轮廓的容器，**必须复用** `Superellipse` 组件，禁止各处手写 `border-radius` 圆角或 SVG polygon 轮廓（品牌 n=3 超椭圆在「直线→曲线」过渡点是连续曲率，视觉比圆形圆弧更柔和，是设计语言「温暖极简」的形状签名）。
@@ -226,10 +265,10 @@ logo、头像、卡片等需要品牌轮廓的容器，**必须复用** `Superel
 
 ## MetricGrid · 指标网格
 
-- `display: flex; flex-wrap: wrap; gap: var(--space-compact)`。
-- 子项默认 `flex: 1 1 200px`，featured 子项 `flex: 2 1 400px`。
-- 行内剩余空间由 flex 自动均分，避免出现右侧大片空白。
-- 响应式：≤960px → 最小宽度 160px；≤520px → 1 列。
+- `display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--metric-basis), 100%), 1fr))`，`gap: var(--space-compact)`。
+- 普通子项占 1 列，`.metric-card--featured` / `.gauge-card--featured` 跨 2 列。
+- 每列等宽；末行条目不足时右侧留空列，**不再由 flex-grow 把剩余卡拉成上一行的 2 倍宽**（#3272）。
+- `--metric-basis` 三档：默认 `200px`、`<1024px` → `240px`、`<640px` → `100%`（每行一张卡）。featured 在手机档、或容器窄于 `496px`（放不下两列）时收回为跨 1 列；响应式块必须写在基础声明之后（#1576）。
 
 ## PnlDualLine · 盈亏双线（#1104）
 
@@ -598,15 +637,18 @@ logo、头像、卡片等需要品牌轮廓的容器，**必须复用** `Superel
 
 ### 布局（`index.vue`）
 
-- **页高钉在视口内**：`height: calc(100vh - var(--layout-topbar-height))`。**不能写 `min-height`**——那只是下限，内容一多页面就跟着长高，`.chat-list` 永远撑开不产生滚动，最后一条答案被 sticky dock 压住（改版前实测：内容底 879 / dock 顶 819）。钉死后外层 `el-scrollbar` 不滚（实测 `scrollHeight === clientHeight`），全页只有消息区一条滚动条。
+- **页高按视口算 `min-height`、页面自己滚**（2026-11 修正，勿改回钉死 `height`）：`min-height: calc(100dvh - 顶栏 - 页脚 - 横幅)`，内容多时交给外层 `el-scrollbar` 唯一那条滚动条；`.chat-list` 保持 `overflow: visible`，**输入 dock 用 `position: sticky; bottom: 0` 贴底**（底色 `--bg-surface` 必须不透明，消息会从下方穿过）。
 - **左栏 `.agent-rail`**（232px，右侧 1px `--border-subtle`）：`新对话` 按钮 + `SessionHistory`。≥lg 常驻，**用 `v-if`（`useMediaQuery("(min-width: 64rem)")`）而非 CSS 隐藏**——隐藏后组件仍会 mount 并白拉一次 `GET /api/agent/sessions/`。
-- **会话列 `.chat-main`**：`.chat-list` 是唯一滚动容器（`flex: 1; min-height: 0; overflow-y: auto`，`min-height: 0` 必写，否则 flex 子项按内容撑高）；输入 dock 在列底。消息列上限 760px 居中，与 dock 同宽。
+- **内容岛 = 左栏 + 列间距 + 对话列**：`.agent-body` 的 `max-width` 按 `232px + --space-6 + 880px + 2×页边距` 计算并居中，宽屏时三者作为一个整体，左栏紧邻对话列；对话列一超过 880px 就只长左右留白，不再出现「左栏贴最左、对话列在剩余空间里单独居中」的割裂。
+- **页头挂在对话列内**（`.chat-column > .agent-page__header`，横向内边距清零）：标题 / 副标题 / 页头操作与消息、输入区共用同一条左边缘。此前页头横跨「左栏 + 对话」两块，宽屏下标题与对话错开最多 300px。
+- **对话列 `.chat-column`**：页头 + `.chat-list` + dock 同宽（上限 880px），dock 的 `border-top` 因而只属于对话列。`.chat-list` 用 `flex: 1 0 auto` 吃掉剩余高度（dock 位置不随内容量漂移）；有对话时加 `.chat-list--filled`（`justify-content: flex-end`），一两轮消息紧邻输入区，空态能力目录仍从顶部开始。
 - **<lg**：左栏不渲染；页头操作槽出现「历史 / 新对话」，历史走 `el-drawer`（标题「会话记录」），内容 `v-if` 只在打开时挂载。
 - **滚动到底**：`scrollChat` 用末尾锚点 `bottomRef.scrollIntoView({ block: "end" })`，**不再**写 `el.scrollTop`——后者要求调用方确知哪一层才是滚动容器，改版前就是写给了 `overflow: visible` 的元素、赋值静默无效。
 
 ### 空态：能力目录（`AgentHero.vue`）
 
 - 标题「问一句，我把账户里的事实查给你」+ 一句合规声明（不预测涨跌 / 不给建议）；**不再用品牌渐变口号**。
+- 合规声明用**第一人称自述**（「我只读你的账本，不改动一个数字；只讲已经发生的事，涨跌不猜，买卖建议也不给。」），不写「只读查询，不改任何数据；不预测涨跌，不给买卖建议。」这类无主语条款罗列——后者读起来像后台备注贴上了页面（2026-12 文案检查）。信息量不变，只换说话人。
 - 「试着问一句」小标签（`--text-label` + `--text-tertiary`，**E2E 锚点文案不得改**）+ 10 项能力目录（`agentQuickActions.ts` 的 `AGENT_CAPABILITIES`，与后端 14 个工具对应：`TOOLS_METADATA` 10 个账户级 + `tools_fund.py` 4 个基金级）。
 - 每项 = 图标 + 能力名（`--text-small` 600）+ 一句「能查到什么」（`--text-label` `--text-tertiary`），整块是 `button`（键盘可达、`--focus-ring`），点击即发问；`≥sm` 两列、`<sm` 单列。
 - **只列后端工具已支撑的能力**：新增条目必须先在工具注册表里有对应工具，否则是承诺没兑现的空入口。示范问句还须过 `intent_guard`：用**数据查询**句式（「按什么行业」），不要用「这只基金怎么样」——后者命中 B3 建议规则，点了必被拒。
@@ -629,6 +671,7 @@ logo、头像、卡片等需要品牌轮廓的容器，**必须复用** `Superel
 ### 输入 dock（`AgentComposer.vue`）
 
 - 只保留**胶囊输入**（`--radius-pill` 容器 + `--border-default`，`focus-within` 走 `--focus-ring`，内层 textarea 去边框透明）+ **44px 圆形发送/停止复合按钮**（`ArrowUp` → 12px 方块，`aria-label` 随态切换）。
+- **思考档位选择器 / 输入胶囊 / 发送按钮同高 44px**（`--composer-h`，2026-12）：原先是 24 / 41 / 44px，底边对齐而顶边参差，整行像三个控件硬拼；档位选择器需同时覆盖 `.el-select__wrapper` 的 `min-height`。
 - **不再放能力 chips**：与空态目录重复（空态 8 项、chips 3 项，同一批入口渲染两遍）。快捷键说明留在 placeholder「Enter 发送，Shift+Enter 换行」。
 - **状态文案只在思考中 / 刚被停止时出现**；空闲返回空串、不渲染那一行（旧版常驻「回车发送 · 信息不全会先确认」是噪音）。
 

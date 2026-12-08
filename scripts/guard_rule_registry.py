@@ -140,11 +140,15 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
         'covered': '提交信息层只扫**PR 提交**；PR 标题存在 GitHub 上，任何守卫都覆盖不到',
     },
     'scripts/guard_layout_widths.py': {
-        'rule': '禁止前端容器硬编码布局宽度（--layout-* 令牌）',
+        'rule': '禁止前端容器 / 弹窗硬编码宽度（--layout-* / --dialog-width-* 令牌）',
         'runner': 'both',
         'stage': 'default',
         'tests': 'scripts/tests/test_rule_registry_guard.py',
-        'covered': '只认 1280px / 1400px 两个历史值；新写的 1320px 不会命中',
+        'covered': (
+            '容器只认 1280px / 1400px 两个历史值；弹窗认 el-dialog 开标签内任意 px 字面量'
+            '（含跨行属性、:width="\'520px\'"）。不覆盖：el-drawer / el-popover 的宽度，'
+            '以及 width="40vw" 这类非 px 表达式'
+        ),
     },
     'scripts/guard_sticky_table.py': {
         'rule': '自建 table 要表头吸顶时，必须迁 el-table 或加内部滚动容器（禁裸 overflow-x:auto）',
@@ -868,6 +872,23 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
             '已知不覆盖：非 .vue 的 .ts 构造函数（标题在 TS 里拼好再传进来）、'
             '运行时换名拼接的标题、script 段里的字符串拼接；'
             '编码经 reconSymbolCode / specialSymbolLabel 的次要事实展示属合法放行'
+        ),
+    },
+    'scripts/guard_nested_dialog_teleport.py': {
+        'rule': '抽屉内渲染的 <el-dialog> 必须 append-to-body：留在 .recon-detail__body 里会被'
+        ' .recon-detail--dimmed（opacity .3）连遮罩一起压成半透明（2026-12-02 用户截图）',
+        'runner': 'ci',
+        'tests': 'scripts/tests/guard_nested_dialog_teleport.test.js',
+        # 判据不是「本目录所有 <el-dialog>」，而是**抽屉闭包内**的：ReconBatchDialog /
+        # SupplementDialog / DanglingRefFixDialog 挂在 index.vue（页面层），不在抽屉身体里，
+        # 判红它们等于逼人加一个与缺陷无关的属性（第一版就是这么误报的）。
+        # 已知不覆盖：运行时 <component :is> / v-bind 展开的属性、跨目录中间层、
+        # 全局注册组件引起来的层级；el-drawer / el-popover 等其它浮层不在此判据内。
+        'covered': (
+            '只判 reconcile-workbench 里「从 ReconQueueDetail 按模板渲染可达」的 .vue'
+            '（两跳以上也跟）；页面层弹窗计数打印但不判。已知不覆盖：运行时组件解析'
+            '（<component :is>）、v-bind="attrs" 展开的属性、跨目录中间层与全局注册组件；'
+            '抽屉闭包内零弹窗时退 2（结论不可信），不退化成「零命中 = 通过」'
         ),
     },
 }

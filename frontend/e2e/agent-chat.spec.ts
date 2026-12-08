@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
 /**
@@ -207,14 +207,22 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
 
     // 第一轮 chat 请求挂起不响应（abort 后 playwright 连接即弃）；之后正常应答
     let calls = 0;
+    const chatBodies: Array<Record<string, unknown>> = [];
     await page.route(/\/api\/agent\/chat\/?$/, async route => {
       calls += 1;
+      chatBodies.push(
+        route.request().postDataJSON() as Record<string, unknown>
+      );
       if (calls === 1) return;
       await route.fulfill({ json: clarifyTurn });
     });
+    const cancelBodies: Array<Record<string, unknown>> = [];
     await page.route(/\/api\/agent\/chat\/cancel\/?$/, async route => {
+      cancelBodies.push(
+        route.request().postDataJSON() as Record<string, unknown>
+      );
       await route.fulfill({
-        json: { data: { session_id: "x" }, message: "ok" }
+        json: { data: { session_id: null, turn_id: "x" }, message: "ok" }
       });
     });
 
@@ -245,6 +253,14 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
     await stopBtn.click();
     await expect(stopBtn).toHaveCount(0);
     await expect(page.getByRole("button", { name: "发送" })).toBeVisible();
+
+    // 首轮也要真的通知服务端（2026-12-01）：此时还没有 session_id，只能按 turn_id
+    // 寻址——旧实现 `if (sessionId) agentCancel(...)` 在这里等于什么都不发，服务端
+    // 照跑两次模型调用并把整轮落库。断言的是「发了」且「带的是本轮 id」。
+    await expect.poll(() => cancelBodies.length).toBe(1);
+    expect(cancelBodies[0].turn_id).toEqual(expect.any(String));
+    expect(cancelBodies[0].turn_id).toBe(chatBodies[0].turn_id);
+    expect(cancelBodies[0].session_id).toBeUndefined();
     // 停止后有明确反馈（页头 hint）：该轮不留痕迹，不说话会像「点了没反应」
     await expect(page.getByText(/已停止本轮分析/)).toBeVisible();
     // 不弹错误气泡（CanceledError 与超时 / 失败分流；超时文案同为 0 条）

@@ -50,6 +50,26 @@ export interface RecognizerDraftPayload {
   candidates: RecognizerCandidate[];
 }
 
+/**
+ * 按「该 kind 内的第 index 条」删掉一条候选（纯函数，便于单测）。
+ *
+ * 为什么索引是 kind 内序号而不是全局下标：面板按 kind 过滤后渲染，用户点的
+ * 「第 2 行」是那种候选的第 2 行；把界面序号直接当全局下标会错删另一类候选。
+ * 混合列表里两类候选的相对顺序保持不变——只抽掉命中的那一条。
+ */
+export function dropCandidateAt(
+  candidates: RecognizerCandidate[],
+  kind: RecognizerCandidateKind,
+  index: number
+): RecognizerCandidate[] {
+  let seen = -1;
+  return candidates.filter(c => {
+    if (c.kind !== kind) return true;
+    seen += 1;
+    return seen !== index;
+  });
+}
+
 /** 对账行：导入解析结果/预览行均为异构键值对，用此类型替代裸 `any` */
 export interface ReconRow {
   [key: string]: unknown;
@@ -267,6 +287,33 @@ export function useReconDraft() {
     return (await getRecognizerCandidates()).length > 0;
   }
 
+  /**
+   * 移除一条候选（按 kind 内的第 index 条）。
+   *
+   * 为什么需要「逐条移除」而不是只有「丢弃整批」：候选面板是只读表，一旦某条
+   * 识别结果明显不对（缺代码、名称认错、金额离谱），用户唯一的选择是把这一批
+   * 全部扔掉重识别——为了删一行，赔上一整批。逐条移除收窄到这个行。
+   */
+  async function removeRecognizerCandidate(
+    kind: RecognizerCandidateKind,
+    index: number
+  ): Promise<void> {
+    const draft =
+      await localForage().getItem<RecognizerDraftPayload>(RECOGNIZER_KEY);
+    if (!draft) return;
+    const remaining = dropCandidateAt(draft.candidates, kind, index);
+    if (remaining.length === draft.candidates.length) return;
+    if (remaining.length === 0) {
+      await localForage().removeItem(RECOGNIZER_KEY);
+      return;
+    }
+    await localForage().setItem<RecognizerDraftPayload>(
+      RECOGNIZER_KEY,
+      { ...draft, candidates: remaining, savedAt: new Date().toISOString() },
+      TTL_MINUTES
+    );
+  }
+
   return {
     saveDraft,
     getDraft,
@@ -277,6 +324,7 @@ export function useReconDraft() {
     getRecognizerCandidates,
     getRecognizerDraft,
     clearRecognizerCandidates,
+    removeRecognizerCandidate,
     hasRecognizerCandidates
   };
 }

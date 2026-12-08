@@ -22,10 +22,14 @@ const props = defineProps<{
   loading: boolean;
   loadingMore: boolean;
   hasMore: boolean;
+  /** 正在定位轮次的行 id（父层持有）：只有那一行的入口按钮转 loading */
+  resolvingId?: number | null;
 }>();
 
 const emit = defineEmits<{
   edit: [row: TransactionRecord];
+  /** 卖出行点了「所属轮次」——定位与抽屉在父层（与表格视图同一份实现） */
+  cycle: [row: TransactionRecord];
   "load-more": [];
 }>();
 
@@ -155,7 +159,9 @@ function onLoadMoreClick() {
           v-for="txn in group.records"
           :key="txn.id"
           :txn="txn"
+          :resolving-id="resolvingId ?? null"
           @edit="emit('edit', $event)"
+          @cycle="emit('cycle', $event)"
         />
       </ul>
     </section>

@@ -88,6 +88,8 @@ from typing import Iterable, Optional
 from sqlalchemy.orm import Session
 
 from app.core.money import Money
+from app.core.notification_categories import NotificationCategory, NotificationSourceType
+from app.core.time_utils import today_shanghai
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import DividendTaxAck
 from app.domains.transactions.ledger_guard import dividend_tax_source_fields
@@ -127,8 +129,9 @@ __all__ = [
 ]
 
 # 通知来源标识（写入 notifications.source_type）
-SOURCE_TYPE = 'dividend_tax_pending'  # 有一笔分红还没记扣税
-SOURCE_TYPE_SUSPECT = 'dividend_tax_suspect'  # 已记扣税，但金额占分红比例异常
+# 真相源：app/core/notification_categories.py（category 收敛，#875）。
+SOURCE_TYPE = NotificationSourceType.DIVIDEND_TAX_PENDING.value  # 有一笔分红还没记扣税
+SOURCE_TYPE_SUSPECT = NotificationSourceType.DIVIDEND_TAX_SUSPECT.value  # 已记扣税，但金额占分红比例异常
 
 # 级别：P1（消息盒 + 首页未读计数）。钱的事值得看见，但不至于占首页横栏挤掉紧急项。
 REMINDER_LEVEL = 'P1'
@@ -145,7 +148,7 @@ def compute_import_hash(symbol: str, confirm_date: Optional[date]) -> str:
     用户改一次金额就能再生成一条，幂等就白做了。也不含持有份额——
     份额变了那笔税也不会变（同 `dividend_split_job` 的事件键口径）。
     """
-    day = (confirm_date or date.today()).isoformat()
+    day = (confirm_date or today_shanghai()).isoformat()
     return f'dividend_tax|{symbol}|{day}'
 
 
@@ -176,7 +179,7 @@ def build_notification_candidates(
             candidates.append(
                 {
                     'level': REMINDER_LEVEL,
-                    'category': 'system',
+                    'category': NotificationCategory.SYSTEM.value,
                     'title': f'扣税金额待核对：{label} {item.dividend_on or ""}'.strip(),
                     'body': (
                         f'{label}{account} 在 {_short(item.dividend_on)} 的现金分红 '
@@ -194,7 +197,7 @@ def build_notification_candidates(
         candidates.append(
             {
                 'level': REMINDER_LEVEL,
-                'category': 'system',
+                'category': NotificationCategory.SYSTEM.value,
                 'title': (f'分红未记扣税：{label} {_short(item.dividend_on)} 红利 {item.dividend_cents / 100:.2f} 元'),
                 'body': (
                     f'{label}{account} 在 {item.dividend_on.isoformat() if item.dividend_on else "—"} '
@@ -223,7 +226,7 @@ def refresh_reminders(
 
     为什么做成显式 refresh 而不是「查通知列表时顺带生成」：写副作用不该藏在 GET 里
     ——GET 会被预取 / 重试，把写放在 GET 上迟早会生成意料之外的消息
-    （与 `strategy_engine/allocation.py` 的 `refresh_reminders` 同一取舍）。
+    （与 `strategy_engine/allocation_reminders.py` 的 `refresh_reminders` 同一取舍）。
     触发点有两处：对账台域 E 的读取（用户主动查账）、导入完成后（刚记完必然要看）。
 
     导入置于函数内：`notification_service` 与本模块同属 services 层，顶层互引会在

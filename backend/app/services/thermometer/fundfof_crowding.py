@@ -9,15 +9,15 @@
   · 拿不到申万一级成分股（akshare 无 `sw_index_first_cons`，`sw_index_third_cons` 实测 0 行），
     故 60 日线上/新高占比无法自算；
   · 东财个股日线受限流（RemoteDisconnected）；PB 行业分位无免费源。
-而 `www.fundfof.com` 的公开接口恰好提供上述全部维度（申万代码 + 名称 + 分位），
-先接入把表补齐，等我方自有数据（付费源 / 自建成分股映射）就位后**直接切掉**。
+而 `www.fundfof.com` 的公开接口恰好提供上述全部维度（申万代码 + 名称 + 分位）——已接入把表补齐，
+但 **2026-12-07 起默认关闭**（#1502 止血，本仓 public 仓库），待自有数据就位后**彻底移除**。
 
 合规与风险（诚实交代）：
   · 该接口为其自家后端服务，**未授权**使用；对方随时可能加签名 / 限流 / 改结构 / 封 IP；
   · 因此本模块只做「低频 + 磁盘缓存 + 失败静默降级」，绝不重试轰炸，也绝不绕过任何鉴权；
   · 仅用于个人自用验证，**不应对外发布**；对外形态必须换成自有或授权数据源。
 
-开关：环境变量 `FUNDFOF_CROWDING_ENABLED`（默认开启；置 `0/false/no/off` 即关停 → 回落原三路径）。
+开关：环境变量 `FUNDFOF_CROWDING_ENABLED`（**默认关闭**；仅显式置 `1/true/yes/on` 才开启）。
       环境变量 `FUNDFOF_CROWDING_MERGE_SW_BIAS`（默认开启；置 `0/false/no/off` 即关停）：BIASn 补齐会调
       akshare `index_hist_sw`，已按 #1566 验收标准 4 恢复默认开启；关掉可省掉每次温度任务的这次额外请求。
       ⚠️ 归因更正（#1566）：原注释称该路径会触发 `py_mini_racer` 内嵌 V8 的原生 FATAL 崩溃
@@ -126,26 +126,25 @@ CATEGORY_SPECS: Dict[str, Dict[str, str]] = {
 
 _UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
 
+#: `_TRUTHY_OFF` = 黑名单（默认**开**的 `FUNDFOF_CROWDING_MERGE_SW_BIAS` 用）；`_TRUTHY_ON` = 白名单
+#: （`FUNDFOF_CROWDING_ENABLED` 用，#1502 止血，默认**关**）。⚠️ 后者**不能**写成「不在黑名单里就算开」：
+#: 空串 `''` 会被判成「开」——未授权源绝不能被空环境变量意外打开。
 _TRUTHY_OFF = {'0', 'false', 'no', 'off'}
+_TRUTHY_ON = {'1', 'true', 'yes', 'on'}
 
 
 def enabled() -> bool:
-    """外部源开关：默认开启，显式置 0/false/no/off 即关停（回落原三路径）。"""
-    return os.getenv('FUNDFOF_CROWDING_ENABLED', '1').strip().lower() not in _TRUTHY_OFF
+    """外部源开关：**默认关闭**，仅显式置 `1/true/yes/on` 才开启（#1502 止血）。"""
+    return os.getenv('FUNDFOF_CROWDING_ENABLED', '').strip().lower() in _TRUTHY_ON
 
 
 def _merge_sw_bias_enabled() -> bool:
     """是否用申万官网源补行业 BIASn（该接口无乖离率字段）。
 
-    默认开启，显式置 `0/false/no/off` 才关停（白名单逻辑保留：空值 / 乱值不改变默认，
-    避免误设空串意外关掉补齐路径）。
-
-    ⚠️ 归因更正（#1566）：本开关原注释称「akshare 在部分 Windows 环境会触发 `py_mini_racer`
-    （内嵌 V8）的原生 FATAL 崩溃」（#1512 / commit 73d052e05 据此默认关闭），**该归因不成立**——
-    `index_hist_sw` 实现在 `akshare/index/index_research_sw.py`，全程只有 `requests.get` +
-    `r.json()`，既不 import 也不调用 `py_mini_racer`。关掉它只丢功能、对崩溃零作用
-    （这正是 9/17 照崩的原因）。真因见 #1566，已由 `app/core/v8_guard.py` 进程级修复；
-    故本开关已按 #1566 验收标准 4 恢复默认开启（申万源可用性与数据质量仍按该标准另行核验）。
+    默认开启，显式置 `0/false/no/off` 才关停（**黑名单**：空值 / 乱值不改变默认）。⚠️ 与上面的
+    `enabled()` 语义相反——那个是**白名单**默认关（#1502 止血）。
+    ⚠️ 归因更正（#1566）：曾误判本路径触发 `py_mini_racer` V8 崩溃而默认关闭，**该归因不成立**
+    （`index_hist_sw` 全程只有 `requests.get`），真因见 `app/core/v8_guard.py`；故恢复默认开启。
     """
     return os.getenv('FUNDFOF_CROWDING_MERGE_SW_BIAS', '1').strip().lower() not in _TRUTHY_OFF
 
@@ -391,7 +390,7 @@ def fetch_fundfof_crowding(category: str = 'sw') -> List[dict]:
         （由调用方回落原路径，行为与接入前一致，**不抛异常**）。
     """
     if not enabled():
-        _log('fundfof 外部源已关闭（FUNDFOF_CROWDING_ENABLED=0）')
+        _log('fundfof 外部源已关闭（未显式开启 FUNDFOF_CROWDING_ENABLED=1）')
         return []
     if not HAS_REQUESTS:
         return []

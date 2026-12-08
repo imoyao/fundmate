@@ -43,6 +43,7 @@ from app.core.database import user_session
 from app.services import dangling_ref_mislink_service as mislink_svc
 from app.services import dangling_ref_unowned_service as unowned_svc
 from app.services import orphan_coverage_service as coverage_svc
+from app.services import unowned_reattach_service as unowned_reattach_svc
 from app.services.dangling_ref_rebuild_service import (
     preview_rebuild,
     preview_rebuild_batch,
@@ -538,13 +539,64 @@ def list_unowned_flows():
 
     检出 = position_id 为空 + 账本非空 + 数量非零 + 非账外类现金（money_fund /
     reverse_repo 归「归置」域）。组的形状与 ``/dangling-refs/`` 兼容，另带
-    ``unowned`` 标记；``fixable`` 恒为 false——本类**只读、不含挂回/重建动作**：
-    唯一的两条出路是「补全标的」（``/dangling-refs/enrich/``，补完由夜间回填自动
-    挂回同账本同标的持仓）与「删除」（``/dangling-refs/delete/``）。
+    ``unowned`` 标记；``fixable`` 恒为 false（不进域 F 的通用挂回）。唯一候选组可走
+    ``/unowned/preview/`` + ``/unowned/reattach/`` 核对后立即挂回并重算；其余仍只能
+    补全标的（``/enrich/``）或删除（``/delete/``），夜间回填照常运行。
     """
     family_id = get_family_id()
     with user_session() as db:
         return jsonify({'data': unowned_svc.scan_unowned_flows(db, family_id), 'message': 'ok'})
+
+
+@bp.get('/dangling-refs/unowned/preview/')
+def preview_unowned_reattach():
+    """无归属组核对预览（只读）：query ``transaction_ids=1,2&target_position_id=9``。
+
+    形状与域 F 的 ``/preview/`` 完全一致；目标持仓由服务层现算，前端传来的 id
+    必须等于唯一候选，否则 400。
+    """
+    raw_ids = request.args.get('transaction_ids', '')
+    target_position_id = request.args.get('target_position_id', type=int)
+    if target_position_id is None:
+        abort(400, description='缺少或非法的 target_position_id')
+    family_id = get_family_id()
+    with user_session() as db:
+        try:
+            data = unowned_reattach_svc.preview_unowned_reattach(
+                db, family_id, _parse_transaction_ids_arg(raw_ids), target_position_id
+            )
+        except ValueError as e:
+            abort(400, description=str(e))
+        return jsonify({'data': data, 'message': 'ok'})
+
+
+@bp.post('/dangling-refs/unowned/reattach/')
+def reattach_unowned_flows():
+    """核对后把无归属流水挂回唯一候选持仓，并按流水重算份额（写操作，可凭 log_id 撤销）。
+
+    body: ``{ transaction_ids: int[], target_position_id: int, reason?: str }``。
+    重算带「不许把有正份额的持仓算到 0」闸门，被拒则整批 400、不写任何东西。
+    """
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        abort(400, description='请求体必须是 JSON 对象')
+    family_id = get_family_id()
+    with user_session() as db:
+        try:
+            data = unowned_reattach_svc.reattach_unowned(
+                db,
+                family_id,
+                body.get('transaction_ids'),
+                body.get('target_position_id'),
+                reason=body.get('reason'),
+                operator=body.get('operator'),
+            )
+        except ValueError as e:
+            # 闸门可能在写完指针后才抛；显式回滚，绝不把半写入的状态留给后续请求
+            db.rollback()
+            abort(400, description=str(e))
+        db.flush()
+        return jsonify({'data': data, 'message': 'ok'})
 
 
 # ── #2875 缺账本孤儿流水（域 G）：只读暴露 / 显式回填 / 可撤销 ──────────────────

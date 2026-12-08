@@ -1102,12 +1102,16 @@ class TestTransactionSummary:
         assert s['net_invested'] == 3.0
 
     def test_empty_range_returns_zeros_not_none(self, client, db):
-        """无命中行时四个数都是 0（不是 None）：前端要直接渲染，不该在这做空值判断。"""
+        """无命中行时各桶都是 0（不是 None）：前端要直接渲染，不该在这做空值判断。"""
         s = _summary(client, time_range='custom', start_date='2099-01-01', end_date='2099-12-31')
         assert s == {
             'buy': {'count': 0, 'amount': 0.0},
             'sell': {'count': 0, 'amount': 0.0},
             'dividend': {'count': 0, 'amount': 0.0},
+            'convert': {'count': 0, 'amount': 0.0},
+            # 转托管一等桶（D150 成组流水）：零现金流，amount 恒 0，count 报组数。
+            # 与 convert 同一条契约演进路径——新增桶必须在这里同步钉形状。
+            'transfer': {'count': 0, 'amount': 0.0},
             'fee': 0.0,
             'net_invested': 0.0,
         }

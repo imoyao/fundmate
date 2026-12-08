@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./fixtures/test";
 
 import { injectSupabaseSession } from "./support/session";
 
@@ -179,15 +179,10 @@ async function openWorkbench(page: Page) {
 }
 
 /**
- * 打开识别弹窗。2026-11-19 起「AI 识别」不再放页头，回归到「导入交割单」队列项的
- * 抽屉内（owner 拍板）：先切到「要你判断」分段（入口动作只落在该段），点「导入交割单」
- * 打开抽屉，再点抽屉里的「AI 识别」。
+ * 打开识别弹窗。入口已统一收进页头下方 ReconActionHero 的次级操作区，
+ * 各分段都常驻可见，不必再切分段、点队列卡、开抽屉。
  */
 async function openDialog(page: Page) {
-  await page.getByRole("tab", { name: /要你判断/ }).click();
-  // 全空态下页头主行动区也会给一枚「导入交割单」直达按钮，故这里必须锁到队列项标题，
-  // 否则 getByRole("button", { name: "导入交割单" }) 会命中两枚按钮触发 strict mode。
-  await page.locator(".recon-queue__title", { hasText: "导入交割单" }).click();
   await page.getByRole("button", { name: "AI 识别" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();

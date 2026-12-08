@@ -26,20 +26,27 @@ interface SelectionForm {
  */
 export function useBuySecuritySelection(deps: {
   form: SelectionForm;
-  selectedSecurityOption: Ref<SecurityOption | null>;
+  /**
+   * 搜索原形（**不是**实际交易身份）：本模块只负责「用户选了哪个搜索候选」，
+   * 场内/场外的改写由 `venueOption` + `useBuyVenueSync` 派生，故这里写回原形。
+   */
+  searchOption: Ref<SecurityOption | null>;
   navMissing: Ref<boolean>;
   applyFeePreset: () => void;
   refreshStockRange: RefreshRange;
+  /** 新选标的＝新交易，场所回到默认的场内（否则上一笔的场外口径会串过来） */
+  resetVenue?: () => void;
 }) {
-  const { form, selectedSecurityOption, navMissing, applyFeePreset } = deps;
+  const { form, searchOption, navMissing, applyFeePreset } = deps;
 
   async function onSecuritySelected(option: SecurityOption | null) {
+    deps.resetVenue?.();
     if (!option) {
       form.symbol = "";
       form.name = "";
       form.market = "CN_A";
       form.type = "stock";
-      selectedSecurityOption.value = null;
+      searchOption.value = null;
       form.buyAmount = undefined;
       form.shares = undefined;
       navMissing.value = false;
@@ -49,7 +56,7 @@ export function useBuySecuritySelection(deps: {
     form.name = option.name;
     form.market = option.market || "CN_A";
     form.type = option.type;
-    selectedSecurityOption.value = option;
+    searchOption.value = option;
 
     // 股票：拉取价格区间并回填默认价（#948；基金净值由净值同步链路处理）
     if (option.type === "stock") {

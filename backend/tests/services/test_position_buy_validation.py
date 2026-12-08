@@ -39,6 +39,50 @@ def test_normal_stock_lot_failure_keeps_original_message():
         )
 
 
+def test_nav_basis_skips_lot_check_for_lof_subscription():
+    """场内 LOF 申购（净值口径）的 390 份碎股不该被整手拦（2026-12-04）。
+
+    真实场景：SZ161715 场外/场内申购确认净值 2.561，份额 390 份 —— 份额由
+    「金额 ÷ 净值」决定，本来就不是按手申报出来的。整手是「申报」规则（D139）。
+    """
+    _validate_buy_inputs(
+        {'symbol': 'SZ161715', 'market': 'SZ', 'op_type': 'buy', 'price_basis': 'nav'},
+        'etf',
+        'SZ161715',
+        390,
+        2.561,
+        998.79,
+    )
+
+
+def test_market_basis_same_quantity_still_blocked():
+    """同一笔若声明为撮合价口径，整手照拦——证明上一条不是「关掉了整手校验」。"""
+    with pytest.raises(ValueError, match='整数倍'):
+        _validate_buy_inputs(
+            {'symbol': 'SZ161715', 'market': 'SZ', 'op_type': 'buy'},
+            'etf',
+            'SZ161715',
+            390,
+            2.561,
+            998.79,
+        )
+
+
+def test_deposit_defaults_to_cost_basis_and_skips_lot_check():
+    """股份划转（deposit）缺省按成本结转，1591 股碎股不再被「一手起买」拦。
+
+    对应 D139 的真实失败行：SH603327 转托管转入 1591 股。
+    """
+    _validate_buy_inputs(
+        {'symbol': 'SH603327', 'market': 'SH', 'op_type': 'deposit'},
+        'stock',
+        'SH603327',
+        1591,
+        10.0,
+        15910.0,
+    )
+
+
 def test_bond_ten_lots_pass_validation():
     """可转债 10 张（1 手）本来就合法——中签行的正确形态是解析成 12x 段走这里。"""
     _validate_buy_inputs(
@@ -49,6 +93,43 @@ def test_bond_ten_lots_pass_validation():
         100.0,
         1000.0,
     )
+
+
+def test_star_market_rule_survives_exchange_prefix():
+    """库内 symbol 带交易所前缀时，科创板仍是 200 股起、步长 1 股。
+
+    2026-11-30 真机：590 股科创买入被判「须为 100 股/张的整数倍」——`_get_rule` 直接
+    对 ``SH688223`` 做 ``startswith('688')``，带前缀时永远是假命题，规则静默降级成主板。
+    """
+    _validate_buy_inputs(
+        {'symbol': 'SH688223', 'market': 'CN_A'},
+        'stock',
+        'SH688223',
+        590,
+        5.8,
+        3422.0,
+    )
+
+
+def test_beijing_rule_uses_step_one_with_prefix():
+    """北交所（BJ830799）100 股起、步长 1 股：150 股合法；主板同样是 150 股则非法。"""
+    _validate_buy_inputs(
+        {'symbol': 'BJ830799', 'market': 'CN_A'},
+        'stock',
+        'BJ830799',
+        150,
+        10.0,
+        1500.0,
+    )
+    with pytest.raises(ValueError, match='整数倍'):
+        _validate_buy_inputs(
+            {'symbol': 'SH600001', 'market': 'CN_A'},
+            'stock',
+            'SH600001',
+            150,
+            10.0,
+            1500.0,
+        )
 
 
 def test_maturity_date_allowed_for_reverse_repo_and_bank_wealth():

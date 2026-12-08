@@ -43,3 +43,20 @@ export function buildSellPayload(input: {
     isAfter15: form.isAfter15
   };
 }
+
+/**
+ * 预览用载荷（「本次变更」条的数据源）：只组装、不校验、不提交。
+ *
+ * 关键字段没填够时返回 `null` —— 预览条据此显示「计算中」，而不是把一份半成品
+ * 载荷发给后端换一条 400。校验本身（超卖 / 价格超区间）由预览接口用同一份写
+ * 路径回答，这里不做第二套判断。
+ */
+export function buildSellPreviewPayload(
+  form: SellFormModel,
+  accountName: string
+): SellPositionPayload | null {
+  if (!form.positionId || !form.quantity || !form.price || !form.trade_date) {
+    return null;
+  }
+  return buildSellPayload({ form, accountName, quantity: form.quantity });
+}

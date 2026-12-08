@@ -13,6 +13,7 @@
  *     后端只产出**客观事实**（「趋势成立」「偏离 6.2 个百分点」），不含投资建议。
  *     前端只陈列，不得把 `reason` 加工成建议语气。
  */
+import { REPEAT_ARRAY_SERIALIZER } from "@/utils/http/repeatParams";
 import { http } from "@/utils/http";
 
 /** 策略引擎端点前缀（与 allocation 共用 `/api/strategy/` 前缀，故 BASE_URL 不带 engine） */
@@ -88,6 +89,13 @@ export interface EngineSignal {
   metrics: Record<string, unknown>;
   /** 数据日期 YYYY-MM-DD；无数据时为 null */
   as_of: string | null;
+  /**
+   * 该状态自哪天起（后端快照 `changed_on`，P1-2）。
+   *
+   * `null` = 没有快照记录（首次运行前、或该标的长期 `watch`）——**此时不渲染「自 X 日起」
+   * 这句话**，不为用户猜一个起始日出来。
+   */
+  state_since?: string | null;
 }
 
 /** 单个标的的诊断结果 */
@@ -140,6 +148,26 @@ export interface BehaviorData {
     avg_chase_buy_ratio: number | null;
     dominant_style: string;
     dominant_label: string;
+    /**
+     * 账户实际收益 vs「每笔买入后拿到今天」的**完整对照**（P1-1）。
+     *
+     * 后端 `account_actual_vs_hold` 返回的是对象而非裸数字：
+     * `diff_pct` 才是「拿住不动差多少」的百分点值，`sample` 给出可复算样本。
+     * 这里若写成 `number`，真机上 `.toFixed()` 会抛错并让整张诊断卡停止渲染
+     * （2026-12-07 真机复现），所以类型必须如实描述契约。
+     */
+    actual_vs_hold?: {
+      actual_return_pct: number;
+      hold_to_end_pct: number;
+      diff_pct: number;
+      sample: {
+        trade_count: number;
+        symbol_count: number;
+        buy_cost: number;
+        end_value: number;
+        window_end: string;
+      };
+    } | null;
   };
 }
 
@@ -147,12 +175,13 @@ export interface BehaviorData {
  * 目标配比：当前占比 vs 目标占比（对齐 `GET /api/strategy/allocation/`）。
  *
  * @param threshold 偏离阈值（百分点，0~100）；不传用后端默认 5
+ * @param portfolioId 组合作用域；`null` / 不传 = 家庭级默认目标
  */
-export function getAllocation(threshold?: number) {
+export function getAllocation(threshold?: number, portfolioId?: number | null) {
   return http.request<{ data: AllocationData; message: string }>(
     "get",
     `${BASE_URL}allocation/`,
-    { params: { threshold } }
+    { params: { threshold, portfolio_id: portfolioId ?? undefined } }
   );
 }
 
@@ -160,20 +189,26 @@ export function getAllocation(threshold?: number) {
  * 整体覆盖式保存目标配比（对齐 `PUT /api/strategy/allocation/`）。
  *
  * 提交列表即最终状态：未出现在列表里的旧目标会被后端移除，`items: []` 等价清空。
+ * `portfolio_id` 走 query：作用是「这次覆盖的是哪一套目标」，与列表内容无关，
+ * 放进 body 会让「空列表 = 清空这一档」和「切档」两个语义混在一个字段里。
  */
-export function saveAllocation(items: AllocationTargetInput[]) {
+export function saveAllocation(
+  items: AllocationTargetInput[],
+  portfolioId?: number | null
+) {
   return http.request<{ data: AllocationData; message: string }>(
     "put",
     `${BASE_URL}allocation/`,
-    { data: { items } }
+    { params: { portfolio_id: portfolioId ?? undefined }, data: { items } }
   );
 }
 
 /** 清空目标配比（对齐 `DELETE /api/strategy/allocation/`），幂等 */
-export function clearAllocation() {
+export function clearAllocation(portfolioId?: number | null) {
   return http.request<{ data: { cleared_count: number }; message: string }>(
     "delete",
-    `${BASE_URL}allocation/`
+    `${BASE_URL}allocation/`,
+    { params: { portfolio_id: portfolioId ?? undefined } }
   );
 }
 
@@ -188,11 +223,25 @@ export function getEngineStrategies() {
   );
 }
 
-/** 持仓诊断（对齐 `GET /api/strategy/engine/diagnosis/`），只读、实时计算 */
-export function getEngineDiagnosis() {
+/**
+ * 持仓诊断（对齐 `GET /api/strategy/engine/diagnosis/`），只读、实时计算。
+ *
+ * @param codes 策略 code 列表；**不传 = 后端「当前可运行的全部策略」**。
+ *
+ * 三条刻意的口径：
+ * 1. `codes` 为 `undefined` 时不带 `strategy` 参数——「全选」是 UI 概念，传全部 code
+ *    要先等 `GET /strategies/` 回来，首屏会变成两次串行请求；
+ * 2. `codes` 为**空数组**时同样不带参数，且调用方（composable）根本不会走到这里：
+ *    后端 `getlist('strategy') or None` 会把空数组翻成「全量」，语义正好相反，
+ *    所以「用户清空勾选」必须在前端短路上处理成「筛选后无匹配」；
+ * 3. 数组必须按 `repeat` 序列化（见 `REPEAT_ARRAY_SERIALIZER`）。
+ */
+export function getEngineDiagnosis(codes?: string[]) {
+  const params = codes && codes.length > 0 ? { strategy: codes } : {};
   return http.request<{ data: DiagnosisData; message: string }>(
     "get",
-    `${BASE_URL}engine/diagnosis/`
+    `${BASE_URL}engine/diagnosis/`,
+    { params, paramsSerializer: REPEAT_ARRAY_SERIALIZER }
   );
 }
 
@@ -205,16 +254,23 @@ export function getEngineBehavior() {
 }
 
 /**
- * 跑一次偏离扫描并写入站内通知（对齐 `POST /api/strategy/engine/reminders/refresh/`）。
+ * 跑一次提醒扫描并写入站内通知（对齐 `POST /api/strategy/engine/reminders/refresh/`）。
+ *
+ * 一次调用内部跑两段扫描：**配比偏离** + **策略状态跃迁**。
+ * 响应三键：`created = allocation_created + signal_created`（`created` 保持向后兼容，
+ * 老调用方读它仍得总数）；两个分项互不串味，提示文案要分开说。
  *
  * 幂等：后端按 `dedup_key`（含日期）去重，同一天重复调用不会刷屏。
  *
- * @param threshold 偏离阈值（百分点，0~100）；不传用后端默认 5
+ * @param threshold 偏离阈值（百分点，0~100）；**只作用于配比段**，信号段不吃阈值。
  */
 export function refreshStrategyReminders(threshold?: number) {
-  return http.request<{ data: { created: number }; message: string }>(
-    "post",
-    `${BASE_URL}engine/reminders/refresh/`,
-    { params: { threshold } }
-  );
+  return http.request<{
+    data: {
+      created: number;
+      allocation_created: number;
+      signal_created: number;
+    };
+    message: string;
+  }>("post", `${BASE_URL}engine/reminders/refresh/`, { params: { threshold } });
 }

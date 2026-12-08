@@ -21,7 +21,7 @@
         </template>
       </SoftBanner>
 
-      <!-- ① 主行动引导：能一键处理 → 一键 CTA；否则引导去判断；全空给清空态 -->
+      <!-- ① 主行动引导：能一键处理 → 一键 CTA；否则引导去判断；全空给清空态；导入 / 识别入口常驻 -->
       <ReconActionHero
         :ready-count="readyCount"
         :judge-count="judgeCount"
@@ -29,6 +29,7 @@
         @batch="openBatchAll"
         @go-judge="setSegment('judge')"
         @go-import="goTo('/inventory/investment/import')"
+        @recognize="recognizerVisible = true"
       />
 
       <!-- 待入库草稿：折叠成一行，展开包两个候选面板 -->
@@ -37,6 +38,7 @@
         :committing="committing"
         @discard="discardCandidates"
         @commit="commitCandidates"
+        @remove="removeCandidate"
       />
 
       <ShareIntegrityPanel
@@ -121,7 +123,6 @@
         @ghost-delete-txn="handleGhostDeleteTxn"
         @go-to="goTo"
         @fix-orphan="openOrphanFix"
-        @recognize="recognizerVisible = true"
       />
 
       <SupplementDialog
@@ -205,7 +206,8 @@ const {
   handleGhostUndoIgnore,
   handleGhostDeleteTxn,
   commitCandidates,
-  discardCandidates
+  discardCandidates,
+  removeCandidate
 } = domains;
 
 /** 任何写操作（本页或其它页）之后全量重拉七个域：旧实现只刷命中的那一域，

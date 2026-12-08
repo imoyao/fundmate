@@ -36,7 +36,14 @@ const PAGE_FILES = [
   "../components/LedgerDetailOverview.vue",
   "../components/LedgerDepthAnalysis.vue",
   "../components/LedgerCashLikeCard.vue",
-  "../components/LedgerAssetList.vue"
+  "../components/LedgerAssetList.vue",
+  // 2026-12-07：数据同步不再是独立区块（原 LedgerSyncCard 自带 nav-sync 锚点），
+  // 收成概览卡内的对照条 ⇒ 不再有锚点。仍纳入扫描：它是本页唯一的「上游 vs 本地」
+  // 对照处，若将来有人给它挂锚点却忘了登记标签，这条判据要能当场报红。
+  "../components/LedgerSyncStrip.vue",
+  // 清仓轮次区块自带 nav-cleared 锚点（property 账户整块不渲染），
+  // 同一理由纳入扫描
+  "../components/LedgerDetailClearedSection.vue"
 ];
 
 /** 区块标题所在处（含共享面板）——标签必须与这里的 SectionHeader 标题逐字一致。 */
@@ -97,11 +104,11 @@ describe("账户详情页深度分析（#2739）", () => {
   });
 
   it("深度分析真的接上了（真开标签，不是注释掉的一行）", () => {
-    // 组件存在但没人引用 = 用户看到的还是空白
-    expect(overview).toMatch(/^\s*<LedgerDepthAnalysis\b/m);
-    expect(overview).toMatch(
-      /<LedgerDepthAnalysis[^>]*:ledger-id="p\.ledgerIdNum"/
-    );
+    // 组件存在但没人引用 = 用户看到的还是空白。
+    // 2026-12-07：深度分析从概览组件上提到页面壳（区块顺序由页面决定），
+    // 判据随之改扫 detail.vue——扫描面收窄成「某文件」就会在搬家后假绿。
+    expect(detail).toMatch(/^\s*<LedgerDepthAnalysis\b/m);
+    expect(detail).toMatch(/<LedgerDepthAnalysis[^>]*:ledger-id="ledgerIdNum"/);
     // 两个面板都在
     expect(depth).toContain("PositionStructurePanel");
     expect(depth).toContain("PenetrationPanel");
@@ -120,11 +127,11 @@ describe("账户详情页深度分析（#2739）", () => {
   it("账户 id 解不出来时不展示深度分析（不许退化成家庭级）", () => {
     // 判据只有「有限数字的 id」一条：少了它 → 面板拿到 undefined → 退化成全家庭档，
     // 而页面标题写着账户详情，面板口径标签也写着「账户」。
-    expect(overview).toMatch(
-      /showDepthAnalysis = computed\([\s\S]{0,120}ledgerIdNum != null/
+    expect(detail).toMatch(
+      /showDepthAnalysis = computed\([\s\S]{0,160}ledgerIdNum\.value != null/
     );
-    expect(overview).toMatch(
-      /<LedgerDepthAnalysis[\s\S]{0,120}v-if="showDepthAnalysis"/
+    expect(detail).toMatch(
+      /<LedgerDepthAnalysis[\s\S]{0,160}v-if="showDepthAnalysis"/
     );
     // #2951：可选的 `!isUnclassified` 前提已随「未归置持仓」伪账户页删除，不许回来
     expect(overview).not.toContain("isUnclassified");

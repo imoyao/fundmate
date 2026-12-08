@@ -12,7 +12,7 @@
   <el-dialog
     v-model="visible"
     title="持仓全景海报"
-    width="440px"
+    :width="'var(--dialog-width-compact)'"
     align-center
     class="poster-dialog"
     destroy-on-close

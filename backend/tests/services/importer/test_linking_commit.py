@@ -131,7 +131,9 @@ class TestConsumedRowIsSkipped:
         data = client.post('/api/importers/confirm', json=rows).get_json()['data']
         assert data['imported'] == 0
         assert len(data['errors']) == 1
-        assert '账本' in data['errors'][0]['error']
+        # 文案用界面词「账户」：导入向导里账户在第 0 步就选好了，出现本错误只会是
+        # 该行没带上归属，「请选择账本后重试」是让用户重做刚做过的事（误导）。
+        assert '账户' in data['errors'][0]['error']
         assert db.query(Transaction).count() == 0
 
     def test_cash_withdraw_after_redeem_is_not_consumed(self, client, db):

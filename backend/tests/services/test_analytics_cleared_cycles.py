@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.services.analytics.cleared_cycles import (
+    _aggregate,
     build_cleared_cycles,
     compute_cleared_cycles,
     filter_cycles_by_sell_date,
@@ -36,11 +37,13 @@ def _txn(
     position_name=None,
     trade_date=None,
     asset_type='stock',
+    ledger_id=None,
 ):
     """合成一条流水（字段形态对齐 Transaction；金额已是分）。
 
     `asset_type` 默认 'stock'：分组键走 `symbol_identity(symbol, asset_type)`
     （#1662），与真实写入一致（流水快照带 asset_type）。
+    `ledger_id` 默认 None：存量迁移 / 未归档持仓的流水确实没有账户归属。
     """
     return SimpleNamespace(
         txn_type=txn_type,
@@ -52,6 +55,7 @@ def _txn(
         symbol=symbol,
         position_name=position_name,
         asset_type=asset_type,
+        ledger_id=ledger_id,
     )
 
 
@@ -177,6 +181,20 @@ class TestMultiCycleAndSymbols:
         )
         cycles = compute_cleared_cycles(txns)
         assert [c['last_sell_date'] for c in cycles] == ['2026-04-01', '2026-02-01']
+
+    def test_cycle_collects_distinct_ledger_ids(self):
+        """周期收集涉及账户 id：去重、丢弃 NULL（未归档持仓的流水没有账户）。"""
+        txns = [
+            _txn('buy', quantity=5000, amount=50000, confirm_date=date(2026, 1, 1), ledger_id=7),
+            _txn('buy', quantity=5000, amount=50000, confirm_date=date(2026, 1, 10), ledger_id=7),
+            _txn('buy', quantity=5000, amount=50000, confirm_date=date(2026, 1, 15), ledger_id=3),
+            _txn('buy', quantity=5000, amount=50000, confirm_date=date(2026, 1, 20)),  # ledger_id=None
+            _txn('sell', quantity=20000, amount=210000, confirm_date=date(2026, 2, 1), ledger_id=7),
+        ]
+        cycles = compute_cleared_cycles(txns)
+        assert len(cycles) == 1
+        # 升序（id 序）而不是出现序：同 id 集合在任意输入顺序下稳定
+        assert cycles[0]['ledger_ids'] == [3, 7]
 
 
 class TestDegradation:
@@ -356,6 +374,82 @@ class TestBuildClearedCycles:
         assert c['realized_pnl'] == 50.0
         assert c['avg_holding_days'] == 31.0
         assert data['summary']['win_rate'] == 100.0
+
+    def test_ledger_names_attached(self, db, make_position, make_transaction):
+        """回填涉及账户名（第 4 条）：多账户买同一只产品仍是一轮，名字按账户 id 序。
+
+        这条是「周期不按账户拆分」的守门：拆开会把产品数、胜率分母一起改掉，
+        与账户管理页的口径打架。表格只展示「首个账户 + 其余数量」。
+        """
+        pos_a = make_position(
+            symbol='110022',
+            name='易方达消费行业',
+            account_name='账户A',
+            asset_type='bond',
+            quantity=1000,
+            current_price=1.2,
+        )
+        pos_b = make_position(
+            symbol='110022',
+            name='易方达消费行业',
+            account_name='账户B',
+            asset_type='bond',
+            quantity=1000,
+            current_price=1.2,
+        )
+        for pos, day in ((pos_a, date(2026, 1, 1)), (pos_b, date(2026, 1, 10))):
+            make_transaction(
+                pos.id,
+                pos.ledger_id,
+                txn_type='buy',
+                quantity=1000,
+                price=1.0,
+                amount=1000.0,
+                confirm_date=day,
+                symbol='110022',
+            )
+        make_transaction(
+            pos_a.id,
+            pos_a.ledger_id,
+            txn_type='sell',
+            quantity=2000,
+            price=1.05,
+            amount=2100.0,
+            confirm_date=date(2026, 2, 1),
+            symbol='110022',
+        )
+        data = build_cleared_cycles(db, family_id=1)
+        assert len(data['cycles']) == 1
+        c = data['cycles'][0]
+        assert c['ledger_names'] == ['账户A', '账户B']
+        # 内部 id 不进 API 出参：前端只消费名字（排序也按名）
+        assert 'ledger_ids' not in c
+
+    def test_ledger_names_empty_without_ledger_id(self, db, make_transaction):
+        """流水没有 ledger_id（存量迁移 / 未归档持仓）→ 空列表，不是「未知」也不是省略字段。"""
+        make_transaction(
+            None,
+            None,
+            txn_type='buy',
+            quantity=1000,
+            price=1.0,
+            amount=1000.0,
+            confirm_date=date(2026, 1, 1),
+            symbol='110022',
+        )
+        make_transaction(
+            None,
+            None,
+            txn_type='sell',
+            quantity=1000,
+            price=1.05,
+            amount=1050.0,
+            confirm_date=date(2026, 2, 1),
+            symbol='110022',
+        )
+        data = build_cleared_cycles(db, family_id=1)
+        assert len(data['cycles']) == 1
+        assert data['cycles'][0]['ledger_names'] == []
 
     def test_cash_equivalents_excluded_by_default(self, db, make_position, make_transaction):
         """类现金资产（货基）默认排除；include_cash_equivalents=True 才纳入。
@@ -595,3 +689,145 @@ class TestProductCount:
 
     def test_empty_summary_product_count_zero(self):
         assert summarize_cycles([])['product_count'] == 0
+
+
+class TestLegs:
+    """轮内逐笔：操作名、单价、以及「逐笔盈亏之和 == 周期盈亏」这条恒等式。
+
+    份额一律写库里的最小单位（0.0001 份），与 `_txn` 的既有约定一致；出参再换成份。
+    """
+
+    def test_legs_ops_and_sum_matches_cycle(self):
+        """建仓/加仓/减仓/清仓四态齐备，且逐笔盈亏加总等于周期盈亏。
+
+        恒等式不成立就说明两处 FIFO 摊销口径漂了——这是 bug，不是取整误差，
+        故直接等值断言而不是近似比较。
+        """
+        txns = [
+            _txn('buy', quantity=10_000_000, amount=100_000, confirm_date=date(2026, 1, 1), symbol='A'),
+            _txn('buy', quantity=10_000_000, amount=120_000, confirm_date=date(2026, 1, 10), symbol='A'),
+            _txn('sell', quantity=5_000_000, amount=70_000, confirm_date=date(2026, 2, 1), symbol='A'),
+            _txn('sell', quantity=15_000_000, amount=200_000, confirm_date=date(2026, 3, 1), symbol='A'),
+        ]
+        closed, opened = _aggregate(txns, include_legs=True)
+        assert opened == []
+        c = closed[0]
+        assert [leg['op'] for leg in c['legs']] == ['建仓', '加仓', '减仓', '清仓']
+        assert [leg['shares'] for leg in c['legs']] == [1000.0, 1000.0, 500.0, 1500.0]
+        assert c['legs'][0]['price'] == 1.0
+        assert c['legs'][1]['price'] == 1.2
+        assert c['legs'][2]['is_final'] is False
+        assert c['legs'][3]['is_final'] is True
+        assert sum(leg['realized_pnl'] for leg in c['legs'] if leg['realized_pnl'] is not None) == c['realized_pnl']
+
+    def test_legs_absent_by_default(self):
+        """默认不出 legs：逐笔会把响应放大一个量级，不能白送。"""
+        closed, _ = _aggregate(_closed_cycle())
+        assert 'legs' not in closed[0]
+
+    def test_sell_leg_pnl_unknown_when_partially_matched(self):
+        """卖出份额 > 可配份额：该笔盈亏算不出 → None（不编造成本）。"""
+        txns = [
+            _txn('buy', quantity=5_000_000, amount=50_000, confirm_date=date(2026, 1, 1), symbol='B'),
+            _txn('sell', quantity=10_000_000, amount=105_000, confirm_date=date(2026, 2, 1), symbol='B'),
+        ]
+        closed, _ = _aggregate(txns, include_legs=True)
+        leg = closed[0]['legs'][-1]
+        assert leg['op'] == '清仓'
+        assert leg['realized_pnl'] is None
+        assert leg['pnl_pct'] is None
+
+
+class TestOpenCycles:
+    """进行中的轮次：只收「卖过但没卖完」，且不进汇总样本。"""
+
+    def test_partial_sell_produces_open_cycle(self):
+        txns = [
+            _txn('buy', quantity=10_000_000, amount=100_000, confirm_date=date(2026, 1, 1), symbol='B'),
+            _txn('sell', quantity=4_000_000, amount=48_000, confirm_date=date(2026, 2, 1), symbol='B'),
+        ]
+        closed, opened = _aggregate(txns, include_legs=True)
+        assert closed == []
+        assert len(opened) == 1
+        o = opened[0]
+        assert o['is_open'] is True
+        assert o['last_sell_date'] is None
+        # 已落袋部分：480 − 400 = 80 元（整轮收益要等清仓才算得出）
+        assert o['realized_pnl'] == 80.0
+        assert o['open_shares'] == 600.0
+        assert o['legs'][-1]['op'] == '减仓'
+
+    def test_never_sold_is_not_an_open_cycle(self):
+        """只买没卖 = 纯持仓，属于持仓页，不是减仓记录。"""
+        txns = [_txn('buy', quantity=10_000_000, amount=100_000, confirm_date=date(2026, 1, 1), symbol='C')]
+        closed, opened = _aggregate(txns)
+        assert closed == [] and opened == []
+
+    def test_open_cycle_excluded_from_summary(self, db, make_position, make_transaction):
+        """汇总只吃已关闭周期：进行中轮次若混进分母，胜率与累计盈亏都会被改掉。"""
+        pos = make_position(
+            symbol='110022',
+            name='易方达消费行业',
+            account_name='账户A',
+            asset_type='bond',
+            quantity=600,
+            current_price=1.2,
+        )
+        make_transaction(
+            pos.id,
+            pos.ledger_id,
+            txn_type='buy',
+            quantity=1000,
+            price=1.0,
+            amount=1000.0,
+            confirm_date=date(2026, 1, 1),
+            symbol='110022',
+        )
+        make_transaction(
+            pos.id,
+            pos.ledger_id,
+            txn_type='sell',
+            quantity=400,
+            price=1.2,
+            amount=480.0,
+            confirm_date=date(2026, 2, 1),
+            symbol='110022',
+        )
+        data = build_cleared_cycles(db, family_id=1, include_legs=True, include_open=True)
+        assert data['cycles'] == []
+        assert len(data['open_cycles']) == 1
+        assert data['open_cycles'][0]['open_shares'] == 600.0
+        assert data['summary']['cycle_count'] == 0
+        assert data['summary']['realized_pnl_total'] is None
+
+    def test_open_cycles_empty_when_not_requested(self, db, make_position, make_transaction):
+        pos = make_position(
+            symbol='110022',
+            name='易方达消费行业',
+            account_name='账户A',
+            asset_type='bond',
+            quantity=600,
+            current_price=1.2,
+        )
+        make_transaction(
+            pos.id,
+            pos.ledger_id,
+            txn_type='buy',
+            quantity=1000,
+            price=1.0,
+            amount=1000.0,
+            confirm_date=date(2026, 1, 1),
+            symbol='110022',
+        )
+        make_transaction(
+            pos.id,
+            pos.ledger_id,
+            txn_type='sell',
+            quantity=400,
+            price=1.2,
+            amount=480.0,
+            confirm_date=date(2026, 2, 1),
+            symbol='110022',
+        )
+        data = build_cleared_cycles(db, family_id=1)
+        assert data['open_cycles'] == []

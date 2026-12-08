@@ -9,7 +9,9 @@
     :before-close="onBeforeClose"
     @update:model-value="emit('update:visible', $event)"
   >
-    <el-form :model="editForm" label-width="100px">
+    <!-- 与「创建账户」同一张表单：数字/日期框宽度由全局类收口（docs §4.1）；
+         标签宽同步收到 88（原 100）——同一张表单两处内容列宽不同（472 vs 460）。 -->
+    <el-form :model="editForm" label-width="88px" class="form-controls-full">
       <el-form-item label="账户名称" required>
         <el-input v-model="editForm.name" />
       </el-form-item>

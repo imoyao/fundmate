@@ -16,9 +16,10 @@ import { computed, ref } from "vue";
 import type { Ref } from "vue";
 import { ElMessage } from "element-plus";
 import { parseImportText, recognizeImage } from "@/api/ocr";
-import type { OcrImportItem } from "@/api/ocr";
+import type { OcrImportItem, OcrRecognizeMeta } from "@/api/ocr";
 import { getWatchlistItems } from "@/api/watchlist";
 import { buildCandidates } from "../ocrImportModel";
+import { duplicateNoticeOf } from "../recognizerImport/recognizerImportModel";
 import type { OcrCandidate } from "../ocrImportModel";
 
 type OcrTab = "image" | "text";
@@ -49,6 +50,8 @@ export function useOcrRecognize(options: UseOcrRecognizeOptions) {
 
   const recognizing = ref(false);
   const candidates = ref<OcrCandidate[]>([]);
+  /** 识别元信息（截断/重复提示），透传给结果区明示 */
+  const recognizeMeta = ref<OcrRecognizeMeta>({});
 
   const canRecognize = computed(() => {
     if (occupied.value || remaining.value <= 0) return false;
@@ -67,6 +70,13 @@ export function useOcrRecognize(options: UseOcrRecognizeOptions) {
 
   function clearCandidates(): void {
     candidates.value = [];
+    recognizeMeta.value = {};
+  }
+
+  /** 同图短时窗重复识别：前端明示「刚识别过」+ 本次仍扣配额 */
+  function warnIfDuplicate(meta: OcrRecognizeMeta): void {
+    const msg = duplicateNoticeOf(meta);
+    if (msg) ElMessage.warning(msg);
   }
 
   function fileToBase64(file: File): Promise<string> {
@@ -113,6 +123,7 @@ export function useOcrRecognize(options: UseOcrRecognizeOptions) {
     recognizing.value = true;
     try {
       let items: OcrImportItem[] = [];
+      let meta: OcrRecognizeMeta = {};
       if (activeTab.value === "image") {
         if (!imageFile.value) {
           ElMessage.warning("请先选择图片");
@@ -120,8 +131,18 @@ export function useOcrRecognize(options: UseOcrRecognizeOptions) {
         }
         const base64 = await fileToBase64(imageFile.value);
         const res = await recognizeImage(base64);
-        items =
-          (res.data as { items: OcrImportItem[]; usage: unknown }).items ?? [];
+        const data = res.data as {
+          items: OcrImportItem[];
+          usage: unknown;
+        } & OcrRecognizeMeta;
+        items = data.items ?? [];
+        meta = {
+          total: data.total,
+          returned: data.returned,
+          limit: data.limit,
+          truncated: data.truncated,
+          duplicate_hint: data.duplicate_hint
+        };
       } else {
         const text = textContent.value.trim();
         if (!text) {
@@ -129,9 +150,21 @@ export function useOcrRecognize(options: UseOcrRecognizeOptions) {
           return;
         }
         const res = await parseImportText(text);
-        items =
-          (res.data as { items: OcrImportItem[]; usage: unknown }).items ?? [];
+        const data = res.data as {
+          items: OcrImportItem[];
+          usage: unknown;
+        } & OcrRecognizeMeta;
+        items = data.items ?? [];
+        meta = {
+          total: data.total,
+          returned: data.returned,
+          limit: data.limit,
+          truncated: data.truncated,
+          duplicate_hint: data.duplicate_hint
+        };
       }
+      recognizeMeta.value = meta;
+      warnIfDuplicate(meta);
 
       if (items.length === 0) {
         // 文本：行内错误提示（不弹全局）；图片：无行内锚点，保留全局轻提示
@@ -185,6 +218,7 @@ export function useOcrRecognize(options: UseOcrRecognizeOptions) {
   return {
     recognizing,
     candidates,
+    recognizeMeta,
     canRecognize,
     selectedCount,
     toggleCandidate,

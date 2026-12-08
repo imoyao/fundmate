@@ -19,18 +19,14 @@
   <el-dialog
     v-model="visible"
     :title="cashAssetId ? '修改账户现金' : '录入账户现金'"
-    width="420px"
+    :width="'var(--dialog-width-compact)'"
     destroy-on-close
     :before-close="onBeforeClose"
   >
-    <el-form label-width="96px">
+    <!-- 金额是 el-input-number（EP 写死 150px），同列备注是全宽：单列表单在根上收口 -->
+    <el-form label-width="96px" class="form-controls-full">
       <el-form-item :label="cashAssetId ? '本次变动量' : '现金余额'">
-        <el-input-number
-          v-model="form.amount"
-          :precision="2"
-          :step="1000"
-          class="w-full"
-        />
+        <el-input-number v-model="form.amount" :precision="2" :step="1000" />
         <p class="entry-hint">
           {{
             cashAssetId

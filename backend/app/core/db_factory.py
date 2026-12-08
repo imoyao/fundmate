@@ -453,16 +453,13 @@ def _needs_sqlite_pragmas(url: str) -> bool:
 # 归属判定见 AGENTS.md「多引擎数据域约束」决策树。
 #
 # 边界先例（已固化，勿凭"公开=Turso"一刀切）：
-#  - sales_institutions：公开名录，但被 user 域表 (ledgers) 外键引用 → 随 user 域，
-#    避反向跨域 FK。
+#  - sales_institutions：公开名录但被 user 域 ledgers 外键引用 → 随 user 域，避反向跨域 FK。
 #  - fund_companies：公司主数据，被 market 域表 (funds/managers) 外键引用 →
 #    随 market 域。AMAC 基金管理人公示信息 enrich 进本表（2026-09-10 合并），
 #    曾有独立的 fund_management_companies（user 域）——实测零读者/零外键/零接口，
 #    已删除。注意别再把它登记回来。
-#  - managers / fund_managers：被 market 域表 (funds) 外键引用 → 随 market 域。
-#  - manager_tenures（#2239）：与 fund_managers 同源同写方（SyncJob）、同样外键引用
-#    funds/managers，且读方是 market 域的经理读服务 → 随 market 域。它是
-#    fund_managers 拆出来的任期表，两张表放不同域会制造跨域 FK 与跨域事务。
+#  - managers / fund_managers / manager_tenures（#2239）：被 market 域 funds 外键引用、
+#    同源同写方（SyncJob）→ 随 market 域，拆不同域会制造跨域 FK 与跨域事务。
 DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     # ── market 域（Turso）：公开、读多写少、无限膨胀的市场数据 ──
     'funds': DOMAIN_MARKET,
@@ -513,9 +510,21 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'market_multi_items': DOMAIN_MARKET,
     'sync_logs': DOMAIN_MARKET,  # 系统同步审计（随市场同步任务）
     'mcp_call_logs': DOMAIN_MARKET,  # MCP 调用审计（与 sync_logs 同域、同写方，S2 #2490）
+    # 银行理财全市场产品目录（#3407 二期）：公开产品主数据、无家庭字段，且体积大（11.4 万行），
+    # 与 funds/securities 同属「读多写少的公开市场目录」⇒ market 域。
+    'bank_wealth_products': DOMAIN_MARKET,
     # ── user 域（Supabase）：含 family_id/user_id 的用户私有数据 ──
     'families': DOMAIN_USER,
     'users': DOMAIN_USER,
+    'user_mcp_credentials': DOMAIN_USER,  # 用户 MCP 凭据（S5）：含 user_id + 密文，绝不落市场库
+    'mcp_oauth_states': DOMAIN_USER,  # OAuth 一次性 state（S5b）：含 user_id + 加密 verifier
+    'mcp_oauth_clients': DOMAIN_USER,  # DCR 注册结果（服务级，provider 唯一；重启复用）
+    'mcp_provider_tools': DOMAIN_USER,
+    'mcp_providers': DOMAIN_USER,
+    'mcp_provider_actions': DOMAIN_USER,  # 三张服务级 MCP 表（工具目录 / 服务信息 / 动作定义）
+    'mcp_sync_audits': DOMAIN_USER,  # 数据同步审计（#3304；含 user_id，账户选择与置信度留痕）
+    'mcp_account_links': DOMAIN_USER,  # 账户绑定（#3315 阶段②；含 user_id，上游账户 ↔ 本地账本）
+    'mcp_sync_tasks': DOMAIN_USER,  # 异步同步任务（含 user_id；跨请求轮询读同一行）
     'family_members': DOMAIN_USER,  # 家庭成员档案（#1173，含 family_id；与 users 登录账号解耦）
     'user_preferences': DOMAIN_USER,  # 用户私有偏好键值（#1337，按 user_id，非 family）
     'auth_audit': DOMAIN_USER,  # 身份类事件审计台账（D76 / #2780；Supabase 侧 auth.users 触发器同库写入）
@@ -540,17 +549,18 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'watchlist_alerts': DOMAIN_USER,
     'watchlist_alert_settings': DOMAIN_USER,
     'cleared_positions': DOMAIN_USER,
-    'strategy_tags': DOMAIN_USER,
-    'position_strategy_tags': DOMAIN_USER,
     'dividend_targets': DOMAIN_USER,  # 家庭股息目标（#872）：用户私有配置，一家庭一条
     'family_financial_plans': DOMAIN_USER,  # 家庭财务规划（晴雨表 v2）：含 family_id，一家庭一条
     'notifications': DOMAIN_USER,  # 站内通知（#2236）：含 family_id，家庭级消息盒
     'target_allocations': DOMAIN_USER,  # 目标配比（#2237）：含 family_id，用户自定的目标占比
+    'strategy_signal_states': DOMAIN_USER,  # 策略状态快照（#2225 P1）：含 family_id，跃迁判定的唯一记忆
     'asset_snapshots': DOMAIN_USER,
     'pnl_daily_snapshots': DOMAIN_USER,  # 收益日历逐日物化快照（#1926）：含 family_id
+    'periodic_review_reports': DOMAIN_USER,  # 定期复盘报告快照（#875）：含 family_id，家庭/账户级
     'user_usage': DOMAIN_USER,
     'agent_session': DOMAIN_USER,  # 账本精灵会话（#1121 S2：状态/原文/轮次，含 user_id）
     'agent_trace': DOMAIN_USER,  # 账本精灵单轮决策 trace（#1736 S4：回放/评估，经 session_id 同族）
+    'agent_memory': DOMAIN_USER,  # 账本精灵跨会话长期记忆（D149：偏好/约束，含 user_id）
     # ── 统一对账框架三表（#1232 §8.1 / P1）──
     'discrepancies': DOMAIN_USER,  # 活跃对账差异（含 family_id）
     'reconciliation_runs': DOMAIN_USER,  # 对账运行记录

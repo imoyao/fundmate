@@ -25,6 +25,23 @@
       </p>
 
       <div class="chat-input-row">
+        <!-- 思考档位（D145）：逐轮可选。放在胶囊**外面**而不是里面——胶囊是
+             「写一句话」的主体，档位是参数控件，混进胶囊会让输入区显得拥挤。
+             档位名只有三个字，解释挂 title（悬停可见），不占常驻空间。 -->
+        <el-select
+          v-model="thinking"
+          class="chat-thinking"
+          aria-label="思考档位"
+          :title="THINKING_HINTS[thinking]"
+        >
+          <el-option
+            v-for="mode in THINKING_MODES"
+            :key="mode"
+            :label="THINKING_LABELS[mode]"
+            :value="mode"
+            :title="THINKING_HINTS[mode]"
+          />
+        </el-select>
         <div class="chat-input-pill">
           <el-input
             ref="taRef"
@@ -63,10 +80,20 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { ArrowUp } from "@element-plus/icons-vue";
+import type { AgentThinkingMode } from "@/api/agent";
+import {
+  THINKING_HINTS,
+  THINKING_LABELS,
+  THINKING_MODES
+} from "../agentThinking";
 
 defineOptions({ name: "AgentComposer" });
 
 const model = defineModel<string>({ required: true });
+/** 本轮思考档位（D145）：v-model:thinking-mode，逐轮生效 */
+const thinking = defineModel<AgentThinkingMode>("thinkingMode", {
+  required: true
+});
 
 const props = defineProps<{
   /** 思考中：复合按钮换成停止态 */
@@ -118,19 +145,26 @@ defineExpose({ focus });
 </script>
 
 <style lang="scss" scoped>
-/* 输入 dock：列底的一根横条，**不再 sticky**——消息区改成内部滚动后（见 index.vue），
-   它本来就永远停在列底，sticky 已无意义；而叠加的底色反而在暗色下露出色差
-   （实测：页面实测底色 != --bg-page，dock 涂 --bg-page 会在列底切出一条亮带）。
-   border-top 只画分隔线，底色交给页面。
+/* 输入 dock：贴底常驻。
+   2026-11 回到「页面级单一滚动」后重新 sticky（此前页面不滚、dock 自然停在列底，
+   sticky 无意义）。⚠️ 现在消息会从 dock 下方穿过，底色**必须不透明**，否则字从
+   输入框底下透出来。用 --bg-surface：它就是内容区当前主题下的表面色
+   （浅色 #faf6f0 = .main-container 的 --bg-warm，暗色 #020409 = .app-main），
+   写 --bg-page 或 --bg-warm 都只在一半主题下对（2026-11 双主题实测各切出一条带）。
+   只保留 border-top 做分隔，不加阴影（页面上唯一浮层是 FAB）。
 
    ⚠️ 本页在 FAB 隐藏清单内（constants/fab.ts 的 /agent），故不预留 --layout-fab-safe。
    若将来把它从清单摘掉，必须同时恢复 `padding-right: var(--layout-fab-safe)`，
    否则发送按钮会被 FAB 压住（#1773 实测）。 */
 .chat-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
   padding: var(--space-3) 0 var(--space-standard);
+  background-color: var(--bg-surface);
   border-top: 1px solid var(--border-subtle);
 }
 
@@ -139,7 +173,7 @@ defineExpose({ focus });
   flex-direction: column;
   gap: var(--space-2);
   width: 100%;
-  max-width: 760px;
+  max-width: var(--agent-col-w, 880px);
   margin: 0 auto;
 }
 
@@ -149,10 +183,28 @@ defineExpose({ focus });
   color: var(--text-tertiary);
 }
 
+/* 输入行三件套同高（2026-12 UI 复核）：原来档位是 size=small 的 24px、
+   胶囊 41px、发送按钮 44px，底边对齐而顶边参差，看着像三个控件硬拼在一行。
+   统一到 --composer-h 后整行只有一条水平基线。 */
 .chat-input-row {
+  --composer-h: 44px;
+
   display: flex;
   gap: var(--space-2);
   align-items: flex-end;
+}
+
+/* 思考档位：固定窄宽（三个字够放），高度跟随输入行；
+   Element Plus 的 select 高度由 __wrapper 的 min-height 决定，需一并覆盖。 */
+.chat-thinking {
+  flex: 0 0 auto;
+  width: 88px;
+  height: var(--composer-h);
+
+  :deep(.el-select__wrapper) {
+    min-height: var(--composer-h);
+    padding-block: 0;
+  }
 }
 
 .chat-input-pill {
@@ -167,7 +219,8 @@ defineExpose({ focus });
   --input-textarea-resize: none;
 
   flex: 1;
-  padding: 5px 8px 5px 18px;
+  min-height: var(--composer-h);
+  padding: 6px 8px 6px 18px;
   background-color: var(--bg-card);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
@@ -187,8 +240,8 @@ defineExpose({ focus });
 
 .chat-send {
   flex: 0 0 auto;
-  width: 44px;
-  height: 44px;
+  width: var(--composer-h);
+  height: var(--composer-h);
 
   // 主按钮物理反馈（design.md「按钮物理反馈」）：按下有「被吸进去」的手感。
   // 发送 / 停止两态共用同一按钮：只换图标，不换底色、不换尺寸、不换位置（#1714 UI 复核）

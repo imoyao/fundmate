@@ -42,6 +42,15 @@ export interface PreviewRow extends ImportPreviewRow {
   /** 被系统自动填充过的字段名清单——**唯一**的「已自动填充」判据（#2902） */
   _autoFilled?: string[];
   /**
+   * 「行的身份字段已被人工改动，服务端指纹作废」。
+   *
+   * 写入口只有一个：`markHashStale()`（调用点：补码 / 清码 / 债券别名手填 /
+   * 批量填码 / 原地改数量单价）。为什么前端不直接重算哈希——算法在服务端
+   * （`compute_record_hash`），前端复制一份必然漂移；`confirm` 端见到本标记会
+   * 按改后的值重算（`orchestrator_commit`）。
+   */
+  hash_stale?: boolean;
+  /**
    * 旧版「已自动补价」标记（#2902 起判据搬到 `_autoFilled`，本字段仅由
    * `cellEditLogic.smartFill` / `smartFillPrice.fillSmartPrice` 兼容写入）。
    */
@@ -90,4 +99,20 @@ export function asPreviewRow(row: unknown): PreviewRow {
  */
 export function asPreviewRows<T extends object>(rows: T[]): PreviewRow[] {
   return rows as unknown as PreviewRow[];
+}
+
+/**
+ * 标记「这些行的身份字段被改过，服务端指纹作废」（见 `PreviewRow.hash_stale`）。
+ *
+ * 不用「改了就顺手删 import_hash」：`commit_from_preview` 对 `import_hash=None`
+ * 不补算，删掉等于把一行送进 `NOT NULL` 约束；置标才是唯一被支持的信号。
+ *
+ * 也不在这里重算：前端没有 `compute_record_hash` 的实现，抄一份必有第二处口径。
+ *
+ * 形参放宽到 `PreviewRowLike`：`recalcAfterEdit` 这类纯计算函数手里的行是
+ * `Partial<PreviewRow>`（它只需要读写几个数字字段），强制它们先断言成完整行
+ * 等于为了置一个标志做一次假断言。
+ */
+export function markHashStale(...rows: PreviewRowLike[]): void {
+  for (const row of rows) row.hash_stale = true;
 }

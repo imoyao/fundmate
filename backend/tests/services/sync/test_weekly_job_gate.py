@@ -159,6 +159,8 @@ class TestExecutionPlanOrder:
                 'fund_manager',
                 'fund_company_backfill',
                 'orphan_backfill',
+                # #2225 P1：纯本地信号 job，目标池是家庭表（不在代码池常量里）
+                'strategy_signal',
                 'advisor_portfolio',
                 # #2817：投顾组合净值序列（详情页走势底数），与快照同属投顾域
                 'advisor_portfolio_nav',

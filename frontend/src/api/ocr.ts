@@ -49,6 +49,10 @@ export interface OcrTxnRow {
   amount: number;
   fee: number;
   trade_date: string;
+  /** 目标账本（后端 enrich 按请求里的 ledger_id 回填；confirm 靠它落库） */
+  ledger_id?: number | null;
+  /** 账户名（后端同一阶段按 ledger_id 反查；前端第 0 步选中的账户） */
+  account_name?: string;
   import_hash: string;
   source: string;
   is_duplicate: boolean;
@@ -56,6 +60,8 @@ export interface OcrTxnRow {
   warnings: string[];
   /** 资产配置（liquid/longterm，预览表格回填） */
   allocation?: string | null;
+  /** 用户在预览表补选代码后置 true：confirm 时后端必须按新 symbol 重算 import_hash */
+  hash_stale?: boolean;
 }
 
 /** 持仓导入场景预览行（holding_import）：确认时走 /api/importers/holdings/confirm/，不建流水 */
@@ -76,14 +82,35 @@ export interface OcrHoldingRow {
   warnings?: string[];
 }
 
+/** 识别响应的元信息：截断与重复提示（后端 ocr/views.py::_result_data 下发） */
+export interface OcrRecognizeMeta {
+  /** 后端识别出的总条数（切片前） */
+  total?: number;
+  /** 本次实际返回条数（切片后，= min(total, max_items)） */
+  returned?: number;
+  /** 本次识别器上限（= max_items），供前端解释「为何只展示这些」 */
+  limit?: number;
+  /** true = total > returned，前端必须明示「还有 N 条未展示」 */
+  truncated?: boolean;
+  /** 同图短时窗重复识别提示；无历史时后端不下发此字段 */
+  duplicate_hint?: {
+    /** 含本次在内的识别次数 */
+    count: number;
+    /** 距上次识别的秒数 */
+    seconds_ago: number;
+  };
+}
+
 type RecognizeResponse = {
-  data:
+  data: (
     | { items: OcrImportItem[]; usage: unknown }
     | {
         scenario: OcrScenario;
         rows: (OcrTxnRow | OcrHoldingRow)[];
         usage: unknown;
-      };
+      }
+  ) &
+    OcrRecognizeMeta;
   message: string;
 };
 

@@ -68,6 +68,21 @@ from app.core.migrations import (
     migrate_watchlist_user_domain_columns,
     migrate_watchlist_venue_not_null,
 )
+from app.core.migrations_agent import migrate_agent_session_title
+from app.core.migrations_ledgers import migrate_ledger_visibility
+from app.core.migrations_mcp import (
+    migrate_mcp_sync_audit_ledger,
+    migrate_mcp_sync_task_running_index,
+    migrate_mcp_sync_task_started_at,
+)
+from app.core.migrations_mcp_ledger_sync import (
+    migrate_mcp_account_snapshots_cleanup,
+    migrate_mcp_sync_audit_statement,
+)
+from app.core.migrations_mcp_sync_task import migrate_mcp_sync_task_drop_force
+from app.core.migrations_snapshots import migrate_asset_snapshots_portfolio_scope
+from app.core.migrations_strategy_cleanup import migrate_strategy_domain_schema
+from app.core.migrations_transactions import ensure_index as ensure_txn_import_hash_index
 
 # 保留历史符号：部分模块（如 sync/orchestrator 备份路径）仍引用，
 # 指向当前应用运行库的 URL，供文件库路径推断使用。
@@ -635,12 +650,30 @@ def init_db():
     # 存量 'current' 行否则仍是隐形行（钱在库里、页面读不到）。只改数据不改结构、幂等。
     migrate_asset_major_category_current_to_cash(user_eng)
     migrate_sales_institution_pinyin_full(user_eng)
+    # agent_session.title 会话标题列（#1719 历史栏检索）：同上须先于结构校验
+    migrate_agent_session_title(user_eng)
+    # ledgers 可见性两列（#3246 / D125）：存量回填 shared（默认 private 会让 4 个同家庭
+    # 账号升级后彼此看不见账户）；同上须先于结构校验，否则模型有列、库没列会拒绝启动
+    migrate_ledger_visibility(user_eng)
     # assets/positions 配置目标来源标记（#3031 / G1）：create_all 不替存量表加列，
     # 须先于下面 _validate_schema，否则「模型有列、库没列」直接拒绝启动。
     migrate_allocation_source_columns(user_eng)
     # watchlist.name 名称快照列（#1508）：create_all 不替存量表加列，迁移须先于结构校验，
     # 否则 _validate_schema 会因模型列多于库表而报错阻断启动（与下方投顾列同因）。
     migrate_watchlist_name_snapshot(user_eng)
+    # mcp_sync_audits.ledger_id 落点列（#3315 阶段②）：同上须先于结构校验
+    migrate_mcp_sync_audit_ledger(user_eng)
+    # mcp_sync_audits 上游声明两列（D140）：账本页按账户取最近声明；存量行留 NULL
+    migrate_mcp_sync_audit_statement(user_eng)
+    # D140 初版建的旁路表（已被 D141 推翻）：空表删除，非空保留并报错（不静默销毁证据）
+    migrate_mcp_account_snapshots_cleanup(user_eng)
+    # mcp_sync_tasks.started_at（#3320 worker CAS 认领列）：同上须先于结构校验；
+    # 存量行留 NULL = 未认领，不回填（硬塞 created_at 会把排队伪装成认领）
+    migrate_mcp_sync_task_started_at(user_eng)
+    # mcp_sync_tasks.force 删列（存量库那列还是 NOT NULL ⇒ 建任务必 500）
+    migrate_mcp_sync_task_drop_force(user_eng)
+    # mcp_sync_tasks 同账户 running 唯一索引：create_all 不给存量表建索引，缺它去重退回「先查后插」
+    migrate_mcp_sync_task_running_index(user_eng)
     # positions.symbol_norm 归一身份列 + 唯一索引（#1662 后续）：同上须先于结构校验
     migrate_positions_symbol_norm(user_eng)
     # positions.is_money_fund 存量重算（#1661 收尾）：读写路径已修，历史标记不会自己变；
@@ -669,6 +702,9 @@ def init_db():
     migrate_transaction_fee_breakdown(user_eng)
     # transactions.plan_id（#2138）：定投计划与流水的关联列 + 索引，同上须先于结构校验
     migrate_transaction_plan_id(user_eng)
+    # uq_txn_import_hash（D136 后续）：create_all 只给新表建索引，存量库必须显式补。
+    # fail-closed——有冲突抛错让运维先跑清理脚本，不在启动路径静默删流水。
+    ensure_txn_import_hash_index(user_eng)
     # transactions.covered_position_id（#3089）：孤儿流水「已由某持仓体现」的归置列。
     # 只加列不回填（哪些行该归置只能由人指认），须先于结构校验。
     migrate_transaction_covered_position(user_eng)
@@ -693,6 +729,10 @@ def init_db():
     # 取不到价的日子要能记 NULL，与「真归零」分开。SQLite 走整表重建、PG 走
     # ALTER COLUMN，两侧都在迁移函数里，幂等。
     migrate_pnl_snapshot_net_worth_nullable(user_eng)
+    # asset_snapshots 组合维度（D135）：加列 + 重建唯一键（旧键下同日两个组合行会撞）
+    migrate_asset_snapshots_portfolio_scope(user_eng)
+    # 策略域结构（2026-11-30 配比作用域 + 2026-12-01 标签表 DROP，详见 cleanup 模块）
+    migrate_strategy_domain_schema(user_eng)
     # 组合名唯一（2026-10-30）：portfolios 建表以来无唯一约束，同家庭可有同名组合，
     # 而列表卡片标题就是组合名。建**部分**唯一索引（只约束未删除行，软删除后可复用名字），
     # 存量重名按「保留最早一条、其余加（2）（3）」去冲突并打 WARNING 留痕。
@@ -795,6 +835,10 @@ def init_db_split():
         # assets.major_category 归一 current→cash（#2136）：只改数据、幂等，同上须先于结构校验
         migrate_asset_major_category_current_to_cash(user_eng)
         migrate_sales_institution_pinyin_full(user_eng)
+        # agent_session.title 会话标题列（#1719 历史栏检索）：同上须先于结构校验
+        migrate_agent_session_title(user_eng)
+        # ledgers 可见性两列（#3246 / D125）：同上，须先于结构校验
+        migrate_ledger_visibility(user_eng)
         # assets/positions 配置目标来源标记（#3031 / G1）：同上，须先于结构校验
         migrate_allocation_source_columns(user_eng)
         # watchlist.name 名称快照列（#1508）：同上，须先于结构校验
@@ -821,6 +865,8 @@ def init_db_split():
         migrate_transaction_fee_breakdown(user_eng)
         # transactions.plan_id（#2138）：与单库模式同口径，双库模式也必须补
         migrate_transaction_plan_id(user_eng)
+        # uq_txn_import_hash：与单库模式同口径，双库路径也必须补索引（fail-closed）
+        ensure_txn_import_hash_index(user_eng)
         # transactions.symbol_norm + asset_type 回填（#1662 遗留项）：与单库模式同口径
         migrate_transactions_symbol_norm(user_eng)
         # transactions.symbol 按持仓回填（#2855）：与单库模式同口径，幂等
@@ -832,9 +878,20 @@ def init_db_split():
         migrate_family_members_ownership(user_eng)
         # net_worth_cents 解除 NOT NULL（#2733 C）：与单库模式同口径，双库模式也必须改
         migrate_pnl_snapshot_net_worth_nullable(user_eng)
+        # asset_snapshots 组合维度（D135）：与单库模式同口径（PG 侧唯一键只能由迁移重建）
+        migrate_asset_snapshots_portfolio_scope(user_eng)
+        # 策略域结构（2026-11-30 配比作用域 + 2026-12-01 标签表）与单库模式同口径
+        migrate_strategy_domain_schema(user_eng)
         # 登录标识唯一（#2764）：与单库模式同口径。双库模式下 user 引擎可能真是
         # Supabase PG，索引由本迁移补（create_all 只给新表建索引，不给存量表补）。
         migrate_users_username_unique_lower(user_eng)
+        # MCP 迁移与单库模式同口径：缺列会挡住结构校验，缺索引会让去重退回「先查后插」
+        migrate_mcp_sync_audit_ledger(user_eng)
+        migrate_mcp_sync_audit_statement(user_eng)
+        migrate_mcp_account_snapshots_cleanup(user_eng)
+        migrate_mcp_sync_task_started_at(user_eng)
+        migrate_mcp_sync_task_drop_force(user_eng)
+        migrate_mcp_sync_task_running_index(user_eng)
         _validate_schema(user_eng, user_meta, label='user')
         # 存量库回归迁移（#1286 / #1362 评审 #3）：watchlist 唯一键回归基线，
         # 双库模式同样按 user 域引擎自动执行，幂等。

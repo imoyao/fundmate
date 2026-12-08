@@ -43,6 +43,14 @@ export interface ReconciliationRunResult {
   created: boolean;
 }
 
+/** 对账新鲜度（GET /api/reconciliation/freshness/ 响应 data） */
+export interface ReconciliationFreshness {
+  /** 数据在上次域 B 对账之后改过（或从未跑过）⇒ 首屏需补跑一次 */
+  stale: boolean;
+  last_run_at: string | null;
+  data_changed_at: string | null;
+}
+
 /** 触发一次对账（域 B 默认；域 C 为导入后自动触发） */
 export function runReconciliation(
   domain = "B"
@@ -50,6 +58,21 @@ export function runReconciliation(
   return http.post<ApiResponse<ReconciliationRunResult>, unknown>(
     "/api/reconciliation/run/",
     { data: { domain } }
+  );
+}
+
+/**
+ * 域 B 差异是否已过期（数据在上次对账之后改过）。
+ *
+ * 差异是「算出来落库」的，GET /discrepancies/ 只读 stored 行；不在对账台内发生的写入
+ * （导入交割单、别的页面编辑流水）不会自动刷新。首屏据 `stale` 决定是否先跑一次对账，
+ * 避免「每次打开都无条件跑」（reconciliation_runs 无清理策略，会线性膨胀）。
+ */
+export function getReconciliationFreshness(): Promise<
+  ApiResponse<ReconciliationFreshness>
+> {
+  return http.get<ApiResponse<ReconciliationFreshness>, unknown>(
+    "/api/reconciliation/freshness/"
   );
 }
 
@@ -328,6 +351,8 @@ export interface DividendTaxPendingItem {
   symbol: string;
   name: string;
   account_name: string;
+  /** 分红流水所在的账本 id；抽屉据此显示真实账本名（老后端可能未下发） */
+  ledger_id?: number | null;
   /** 分红所属自然年 */
   year: number;
   status: DividendTaxStatus;
@@ -405,8 +430,12 @@ export interface ShareIntegrityItem {
   diff: number;
   /** 名下流水净额（份） */
   flow_net: number;
-  /** oversold = 净额为负（多半缺买入腿，重算会直接清仓） */
-  flow_state: "oversold" | "netted_out";
+  /**
+   * oversold = 净额为负（多半缺买入腿，重算会直接清仓）；
+   * netted_out = 净额归零但账上还有份额；
+   * oversold_cleared = 账上已清仓、流水仍欠份额（份额被重算钳成 0 后原判据看不见）
+   */
+  flow_state: "oversold" | "netted_out" | "oversold_cleared";
   /** 对账补录流水；非空时 remedy 一定被改成先核对 */
   adjustment_txns: ShareIntegrityAdjustmentTxn[];
   remedy: ShareIntegrityRemedy;
@@ -643,7 +672,12 @@ export interface DanglingRefShareCheck {
 export interface DanglingRefReattachResult {
   log_id: number;
   updated: number;
+  /** 本次是否真的执行了份额重算（#3384）；false 时 quantity_after === quantity_before */
   recompute: boolean;
+  /** 随行重算的审计日志编号；撤销时凭它成对回退份额 */
+  recompute_log_id: number | null;
+  /** 用户要求了重算但该持仓不满足条件时的原因：cleared / no_quantity / refused */
+  recompute_skipped: string | null;
   quantity_before: number;
   quantity_after: number;
   /** #3127：挂回只改归属，份额可能因此与流水不自洽，必须当场回报 */
@@ -684,7 +718,10 @@ export function reattachDanglingRefs(payload: {
   transaction_ids: number[];
   target_position_id: number;
   reason?: string;
-  /** 后端仍接受但会拒绝 true（自动重算改份额、不可逆）；前端不再提供该选项，故不传。 */
+  /**
+   * #3384：为 true 时在同一事务里按流水重算份额（带「不许把有份额的持仓算到 0」闸门），
+   * 失败则整批 400、一个字节都不写。默认 false 仅为兼容旧调用，UI 一律显式传。
+   */
   recompute?: boolean;
 }): Promise<ApiResponse<DanglingRefReattachResult>> {
   return http.post<ApiResponse<DanglingRefReattachResult>, unknown>(
@@ -963,11 +1000,12 @@ export function undoMislinkedRefFix(
 // 这些流水既没有标的代码归属、也没挂到任何持仓上：不进任何持仓视图，全库扫描
 // 之外一处都看不见。修法按组判定（`unownedOutcome`，其余端点仍不适用）：
 // - 补全标的（enrich）；
+// - 同账本唯一候选 → 核对并挂回 + 受闸门重算（/unowned/preview|reattach）；
 // - 按流水重建持仓（rebuild）——仅当字段齐、净额 > 0 且同账本无同标的持仓；
 // - 显式删除（净额 ≤ 0 或同账本有多条同标的持仓时只剩这一条）。
-// reattach / mislink 对这类行仍一律 400（position_id 为空，没有指针可修、没有持仓可挂）。
-// 组形状与悬空组兼容，额外只有 unowned 标记；fixable 恒 false、live_position 为 null、
-// candidates / dangling_position_ids 均为空 —— 前端照抄，不二次推导。
+// reattach / mislink 的通用端点仍一律 400（position_id 为空）；唯一候选走专用端点。
+// 组形状与悬空组兼容，额外只有 unowned 标记；fixable 恒 false、live_position 为 null，
+// candidates 仅在唯一候选时给出 —— 前端照抄，不二次推导归属。
 
 /** 无归属分组（GET /api/reconciliation/dangling-refs/unowned/ 的 groups 元素） */
 export interface UnownedRefGroup extends DanglingRefGroup {
@@ -991,6 +1029,34 @@ export interface UnownedRefList {
 export function listUnownedRefs(): Promise<ApiResponse<UnownedRefList>> {
   return http.get<ApiResponse<UnownedRefList>, unknown>(
     "/api/reconciliation/dangling-refs/unowned/"
+  );
+}
+
+/** 无归属组核对预览（只读）：形状与域 F 的 preview 一致，目标由后端现算并校验 */
+export function previewUnownedReattach(params: {
+  transaction_ids: number[];
+  target_position_id: number;
+}): Promise<ApiResponse<DanglingRefPreview>> {
+  return http.get<
+    ApiResponse<DanglingRefPreview>,
+    { transaction_ids: string; target_position_id: number }
+  >("/api/reconciliation/dangling-refs/unowned/preview/", {
+    params: {
+      transaction_ids: params.transaction_ids.join(","),
+      target_position_id: params.target_position_id
+    }
+  });
+}
+
+/** 核对后挂回唯一候选持仓：同一事务清 orphan 标记、按流水重算并写审计 */
+export function reattachUnowned(payload: {
+  transaction_ids: number[];
+  target_position_id: number;
+  reason?: string;
+}): Promise<ApiResponse<DanglingRefReattachResult>> {
+  return http.post<ApiResponse<DanglingRefReattachResult>, unknown>(
+    "/api/reconciliation/dangling-refs/unowned/reattach/",
+    { data: payload }
   );
 }
 

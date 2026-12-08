@@ -75,6 +75,11 @@ export function reconTrailQuery(
     case "discrepancy":
       return { symbol: payload.row.symbol, ledgerId: payload.row.ledger_id };
     case "tax":
+      // 红利税待办带分红流水的真实账本，按账本 + 代码查轨迹
+      return {
+        symbol: payload.row.symbol,
+        ledgerId: payload.row.ledger_id ?? null
+      };
     case "eaccount":
     case "ghost":
       return { symbol: payload.row.symbol, ledgerId: null };

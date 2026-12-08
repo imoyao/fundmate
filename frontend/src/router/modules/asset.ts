@@ -48,14 +48,17 @@ const createAssetRoutes = (routeConfig: RouteConfigWithChildren) => {
 //      （「组合策略」「账户成员」都解释不了为什么这几项在一起）。
 //
 // 顺序即语义相近度，成对相邻（不靠目录层也读得出分组）：
-//   投资组合 · 策略分析 · 定投计划  —— 一篮子的做法
+//   投资组合 · 策略配置 · 定投计划  —— 一篮子的做法
 //   账户管理 · 家庭成员            —— 钱放在哪、算谁的
+// （2026-12-01：「持仓标签」（/asset/tags）已下线——按用户自定标签分组的持仓表，
+//   唯一消费方就是那一页自己，不参与收益率、不可加总，真库有效覆盖 1/258。
+//   分组看持仓由「投资组合」承接。）
 // （#3232：原「贵金属 · 房产」两个线下资产汇总页已删除——它们本质是固定资产的子类，
 //   应收敛进固定资产，而非作为「资产」顶级平级页面。线下资产经「账户管理 → 实物资产
 //   账户」进入详情页，或经「全面盘点」的固定资产页签管理。）
 //
 // ⚠️ 只放**配置与档案**。凡是「把事实录进来」的页面（全面盘点 / 各类导入 /
-// 对账单）一律归 record.ts；纯净的读页面（复盘 / 持仓分析）归 home.ts。
+// 对账单）一律归 record.ts；纯净的读页面（复盘）归 home.ts。
 const AssetRouteConfig = {
   path: "/asset",
   name: "Asset",
@@ -74,15 +77,15 @@ const AssetRouteConfig = {
       meta: { title: "投资组合", icon: "ep:collection", rank: 1 }
     },
     {
+      // 2026-11-30：原「策略分析」正名为「策略配置」。旧名字承诺的是「策略引擎」，
+      // 而那时页面里只有按标签分组的持仓表（真策略引擎在记账页的折叠区里，
+      // 已一并迁到本页）。现在这一页 = 目标配比（写） + 策略诊断（读）。
+      // 2026-12-01：当时另立的「持仓标签」页已下线（准入四问前三问答不出），
+      // 本页与它不再存在分工关系。
       path: "/asset/strategies",
-      name: "Strategies",
-      component: () => import("@/views/asset/strategies/index.vue"),
-      meta: {
-        title: "策略分析",
-        icon: "ep:data-analysis",
-        rank: 2,
-        showLink: true
-      }
+      name: "StrategyConfig",
+      component: () => import("@/views/asset/strategy-config/index.vue"),
+      meta: { title: "策略配置", icon: "ep:set-up", rank: 2 }
     },
     {
       // #2138：账本能力的「计划层」——先有计划，再有流水。
@@ -90,13 +93,13 @@ const AssetRouteConfig = {
       path: "/asset/recurring",
       name: "AssetRecurring",
       component: () => import("@/views/asset/recurring/index.vue"),
-      meta: { title: "定投计划", icon: "ep:calendar", rank: 3 }
+      meta: { title: "定投计划", icon: "ep:calendar", rank: 4 }
     },
     {
       path: "/asset/ledgers",
       name: "AssetLedgers",
       component: () => import("@/views/asset/ledgers/index.vue"),
-      meta: { title: "账户管理", icon: "ep:wallet", rank: 4 }
+      meta: { title: "账户管理", icon: "ep:wallet", rank: 5 }
     },
     {
       // #1173：账户归属维度——「这笔钱是谁的」的档案与维护入口。
@@ -105,7 +108,7 @@ const AssetRouteConfig = {
       path: "/asset/family",
       name: "AssetFamilyMembers",
       component: () => import("@/views/asset/family/index.vue"),
-      meta: { title: "家庭成员", icon: "ep:user", rank: 5 }
+      meta: { title: "家庭成员", icon: "ep:user", rank: 6 }
     },
     // ── 隐藏下钻页（不进菜单，但保留在 /asset 直接子级以维持面包屑锚点）──
     {

@@ -1,8 +1,9 @@
-import type { Ref } from "vue";
+import { watch, type Ref } from "vue";
 import {
   useSharesLinkage,
   type SharesLinkageMode
 } from "@/composables/useSharesLinkage";
+import { amountFromShares } from "@/utils/tradeAmountMath";
 
 interface SharesLinkageForm {
   buyAmount: number | undefined;
@@ -30,7 +31,7 @@ export function useBuySharesLinkage(deps: {
   mode?: () => SharesLinkageMode;
 }) {
   const { form, navMissing } = deps;
-  return useSharesLinkage({
+  const linkage = useSharesLinkage({
     navMissing,
     mode: deps.mode,
     fields: {
@@ -46,4 +47,24 @@ export function useBuySharesLinkage(deps: {
       fee: () => form.fee
     }
   });
+
+  // 净值从「缺失」恢复可用（典型：用户手填成交价）时补算一次金额。
+  // 份额可能在缺失期间就由用户填好，那次 shares watch 被 navMissing 挡住没反算金额；
+  // 若不补，提交时 buyAmount 会是 0 而份额是 871 —— 金额凭空消失。
+  watch(navMissing, (missing, wasMissing) => {
+    if (!wasMissing || missing || (deps.mode?.() ?? "fund") !== "fund") return;
+    const qty = form.shares;
+    const price = form.price;
+    if (
+      qty != null &&
+      qty > 0 &&
+      price != null &&
+      price > 0 &&
+      form.buyAmount == null
+    ) {
+      form.buyAmount = amountFromShares(qty, price, form.fee);
+    }
+  });
+
+  return linkage;
 }

@@ -3,7 +3,9 @@
        卡片上的「理论 0 / 实际 1000」只报差额，说不出这 1000 从哪来——这里把成因
        （含对账补录流水）和下一步摆出来，否则用户唯一想得到的就是再补录一笔。
        2026-11-16 起不再提供「按流水重算份额」：净额 ≤ 0 时流水缺腿与真清仓无法区分，
-       按流水清仓会把一条可能是对的持仓清零（用户定调「只把错的改对」）。 -->
+       按流水清仓会把一条可能是对的持仓清零（用户定调「只把错的改对」）。
+       #3441 增补 oversold_cleared：账上已被钳到 0 清仓、流水却仍欠份额的那批，
+       原来被 active + quantity>0 两道边界整批漏掉；它们已经清仓，故不给「按账单清仓」。 -->
   <section class="share-integrity" aria-label="份额与流水不自洽">
     <button
       type="button"
@@ -25,7 +27,8 @@
           份额与流水不自洽 · {{ items.length }} 条
         </h3>
         <p class="share-integrity__desc">
-          这些持仓账上还有份额，但名下流水已经卖掉。系统不会按流水替你清仓：
+          这些持仓的份额与交易记录对不上：有的是账上还有份额、流水已经卖光；
+          有的是已经清仓、流水却显示卖出多于买入。系统不会按流水替你改份额：
           先核对流水有没有缺腿；账单确认已经没有这只了，用「改成账单份额」填 0。
         </p>
       </header>
@@ -56,6 +59,13 @@
               size="small"
             >
               超卖
+            </el-tag>
+            <el-tag
+              v-else-if="item.flow_state === 'oversold_cleared'"
+              type="danger"
+              size="small"
+            >
+              已清仓 · 流水仍欠份额
             </el-tag>
           </div>
 
@@ -101,6 +111,7 @@
                二次确认在 composable 里（判据/文案/载荷同源，见 clearSharePayload.ts）；
                清仓是人的结论，只有账单确认已没有这只才点。 -->
             <el-button
+              v-if="item.flow_state !== 'oversold_cleared'"
               size="small"
               type="danger"
               plain
@@ -108,7 +119,10 @@
             >
               按账单清仓
             </el-button>
-            <span class="share-integrity__action-hint">
+            <span
+              v-if="item.flow_state !== 'oversold_cleared'"
+              class="share-integrity__action-hint"
+            >
               流水确认记全、账单确认已没有这只，才点清仓
             </span>
           </div>

@@ -2,10 +2,8 @@
 # Author : imoyao
 # Date : 2026/6/17 22:16
 # File : ledger_service.py
-# -*- coding: utf-8 -*-
 """账户业务逻辑服务层"""
 
-from loguru import logger
 from sqlalchemy import desc, func, or_
 from sqlalchemy.orm import Session
 
@@ -18,14 +16,14 @@ from app.domains.assets.models import Asset
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
+from app.services import money_fund_pending
+from app.services.conversion_meta import group_fields
 from app.services.fund_utils import should_exclude_from_investment
 from app.services.nav_service import NavService
 from app.services.pnl_settle import is_settled_today
+from app.services.position_diluted_cost import attach_diluted_cost
 from app.services.position_scope import active_holdings, exclude_cleared
-from app.services.summary_service import (
-    orphan_cash_like_breakdown,
-    orphan_money_fund_totals_by_ledger,
-)
+from app.services.summary_service import orphan_cash_like_breakdown, orphan_money_fund_totals_by_ledger
 from app.services.transaction_service import order_by_effective_day
 from app.services.txn_name_resolver import (
     display_asset_name,
@@ -75,42 +73,10 @@ class LedgerService:
     def get_pending_money_fund_estimate(db: Session, ledger_id: int, family_id: int) -> dict:
         """#863 2-A：账户「确认中」货基申购预估（展示用，非账本口径，不参与聚合）。
 
-        数据源：该账户 money_fund/reverse_repo 的 buy/deposit 成功流水，确认日在未来
-        （confirm_date > 今日）。二期 B1 在途状态机上线后数据源切到 pending 表，
-        返回字段与路径保持不变，前端无需改动。
+        实现已迁至 `money_fund_pending`（#3453 第 4 处：confirm_date 缺失按
+        交易日历预期确认窗口拆「未确认 / 未知」两态），此处保留委托入口。
         """
-        from app.services.fund_utils import CASH_EQUIVALENT_ASSET_TYPES
-
-        try:
-            # 聚合查询避免 .all() 全量加载：金额合计 + 最早的未来确认日（AI review #…）
-            total_amount, earliest_confirm = (
-                db.query(
-                    func.coalesce(func.sum(Transaction.amount), 0),
-                    func.min(Transaction.confirm_date),
-                )
-                .filter(
-                    Transaction.ledger_id == ledger_id,
-                    Transaction.family_id == family_id,
-                    Transaction.asset_type.in_(CASH_EQUIVALENT_ASSET_TYPES),
-                    Transaction.txn_type.in_(('buy', 'deposit')),
-                    Transaction.status == 'success',
-                    Transaction.confirm_date > today_shanghai(),
-                )
-                .one()
-            )
-        except Exception:  # noqa: BLE001
-            # 查询失败（如连接异常）不中断请求，降级返回空预估，与 _batch_fund_latest_navs 一致
-            logger.exception('货基「确认中」申购预估查询失败（ledger_id=%s）', ledger_id)
-            return {
-                'pending_amount_cents': 0,
-                'estimated_confirm_date': None,
-                'note': '预估金额获取失败，请稍后重试',
-            }
-        return {
-            'pending_amount_cents': total_amount or 0,
-            'estimated_confirm_date': earliest_confirm.isoformat() if earliest_confirm else None,
-            'note': '预估金额，待基金公司确认后计入总资产',
-        }
+        return money_fund_pending.get_pending_money_fund_estimate(db, ledger_id, family_id)
 
     @staticmethod
     def get_overview_stats(db: Session, family_id: int) -> dict:
@@ -567,8 +533,7 @@ class LedgerService:
                 return Money.yuan_to_price_units(entry[0])
             return snapshot_units
 
-        # 总市值：Python 聚合（分）。逐行 ROUND_HALF_UP 语义必须保留（tech-debt §13，
-        # SQL 聚合 sum(price×qty)/10000 与逐行四舍五入有分位差异），仅轻量加载列避免全量 ORM 实体（#911 M4）
+        # 总市值：Python 聚合（分），逐行 ROUND_HALF_UP 语义必须保留（tech-debt §13：SQL 聚合有分位差异）
         total_mv_cents = sum(
             Money.multiply_price_quantity(_effective_price_units(atype, sym, cp), qty)
             for cp, qty, atype, sym in (
@@ -643,7 +608,7 @@ class LedgerService:
                 }
             )
 
-        return items, total
+        return attach_diluted_cost(db, items, positions), total
 
     @staticmethod
     def get_transactions_paginated(
@@ -679,6 +644,7 @@ class LedgerService:
                     'confirm_date': iso_date_only(t.confirm_date),
                     'trade_date': iso_date_only(t.trade_date),
                     'txn_type': t.txn_type,
+                    **group_fields(t),
                     'asset_type': t.asset_type or asset_types.get(t.id),
                     'position_name': display_asset_name(
                         position_name=t.position_name or pos_names.get(t.id),

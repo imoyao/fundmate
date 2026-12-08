@@ -1,7 +1,12 @@
 import { errorMessageOf, errorStatusOf } from "@/utils/errorMessage";
 import { ref } from "vue";
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import { createPosition } from "@/api/positions";
+import {
+  duplicateSellMessage,
+  findDuplicateSell,
+  type DuplicateSellHit
+} from "@/composables/useDuplicateSellGuard";
 import type { PositionCreate } from "@/api/types";
 import { venueOfAssetType } from "@/constants/market";
 import { genIdempotencyKey } from "@/utils/idempotency";
@@ -66,6 +71,31 @@ export function usePositionSubmit() {
       // 避免网络抖动下「已写入却重发」产生重复流水。
       if (!idempotencyKey.value) {
         idempotencyKey.value = genIdempotencyKey();
+      }
+      // 卖出防呆：提交前查库，疑似同笔（账本+标的+类型+归属日+数量，不比手填价格）
+      // 先让用户确认。查库失败不拦记账——这是软提示而非硬闸门，拦住等于替用户删账。
+      if (body.op_type === "sell") {
+        let hit: DuplicateSellHit | null = null;
+        try {
+          hit = await findDuplicateSell(body);
+        } catch {
+          hit = null;
+        }
+        if (hit) {
+          const ok = await ElMessageBox.confirm(
+            duplicateSellMessage(hit),
+            "重复卖出确认",
+            {
+              confirmButtonText: "继续记录",
+              cancelButtonText: "取消",
+              type: "warning",
+              distinguishCancelAndClose: true
+            }
+          )
+            .then(() => true)
+            .catch(() => false);
+          if (!ok) return false;
+        }
       }
       // venue 显式入参（#1662）：本层是全部持仓写入口的唯一通道，在此统一补齐。
       // 后端据此把 symbol 归一到该场所的唯一形态（场内带 SH/SZ 前缀 / 场外裸 6 位码），

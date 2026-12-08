@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures/test";
 
 import { injectSupabaseSession } from "./support/session";
 
@@ -30,7 +30,7 @@ import { injectSupabaseSession } from "./support/session";
 const CASES: Array<{ path: string; crumbs: string[] }> = [
   // 各顶级各自的正常页面
   { path: "/welcome", crumbs: ["概览", "投资概览"] },
-  { path: "/asset/strategies", crumbs: ["资产", "策略分析"] },
+  { path: "/asset/strategies", crumbs: ["资产", "策略配置"] },
   { path: "/watchlist", crumbs: ["自选", "我的自选"] },
   { path: "/inventory", crumbs: ["记账", "全面盘点"] },
   // 单页模块：路由两级、菜单与面包屑都只有一级
@@ -87,7 +87,7 @@ test("面包屑当前项带底部品牌色指示条（选中态可辨）", async
   });
 
   // 末项（当前页）才有指示条，且必须有下划线 + 主题色
-  expect(styled.text).toBe("策略分析");
+  expect(styled.text).toBe("策略配置");
   expect(styled.decoration).toContain("underline");
   expect(parseFloat(styled.thickness)).toBeGreaterThanOrEqual(2);
   expect(styled.color).toMatch(/^rgb/);

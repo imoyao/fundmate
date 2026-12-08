@@ -24,15 +24,17 @@ from app.core.constants import ALLOCATION_LABELS, MARKET_LABELS, TYPE_LABELS
 from app.core.money import Money
 from app.core.utils import iso_date_only, paginate
 from app.domains.ledgers.models import Ledger
+from app.domains.ledgers.visibility import restrict_visible
 from app.domains.portfolios.models import Portfolio
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
+from app.services.conversion_meta import group_fields
 from app.services.family_member_service import ledger_ids_for_member
+from app.services.portfolio_service import portfolio_position_conditions
 from app.services.position_presenter import enrich_position_dict
 from app.services.position_scope import active_holdings
-from app.services.symbol_scope import (
-    build_position_symbol_conditions,
-)
+from app.services.scope import member_ledger_ids as portfolio_member_ledger_ids
+from app.services.symbol_scope import build_position_symbol_conditions
 
 
 def serialize_position_transaction(txn: Transaction, position: Optional[Position] = None) -> dict:
@@ -54,6 +56,7 @@ def serialize_position_transaction(txn: Transaction, position: Optional[Position
         'trade_date': iso_date_only(txn.trade_date),
         'confirm_date': iso_date_only(txn.confirm_date),
         'txn_type': txn.txn_type,
+        **group_fields(txn),
         'asset_type': txn.asset_type or (position.asset_type if position else None),
         'quantity': Money.min_unit_to_shares(txn.quantity),
         'price': Money.price_units_to_yuan(txn.price),
@@ -127,6 +130,8 @@ def build_position_list_impl(
     symbol: str = '',
     market: str = '',
     member_id_raw: str = '',
+    visible_ids: Optional[set] = None,
+    portfolio_id_raw: str = '',
 ) -> dict:
     """list_positions 的核心：过滤 + 按账户分组 / 分页组装（#1642 B 块，从 views 下沉）。
 
@@ -144,22 +149,26 @@ def build_position_list_impl(
     成员名下」的矛盾账。过滤同样**下推 SQL**（``ledger_id IN (子查询)``）。
     注意：未绑定账户的持仓（``ledger_id IS NULL``）不属于任何成员，不会被命中。
 
-    ``ownership_status``：只要 ``active``。``shadow`` 是 E账户导入写下的**对账镜像行**
-    （``ledger_id`` 恒为 NULL、``account_name`` 恒为「基金E账户」），它表示「E账户说有这笔、
-    系统还没认领」，不是用户持有的账户，也不是可买卖的账户。放进这里会以「基金E账户」
-    的名义凭空多出一组持仓：本地库实测 021180 因此显示两个渠道（基金E账户 3,421.96 份 +
-    微众银行 3,421.9622 份），市值翻倍。镜像行的归宿只有对账工作台
-    （``get_reconciliation``），那边直接查 ``ownership_status='shadow'``，不依赖本接口。
+    ``ownership_status``：只要 ``active``。``shadow`` / ``cleared`` 为何一并排掉、
+    以及「基金E账户凭空多一组、市值翻倍」的实测证据，见 ``position_scope.active_holdings``
+    与 ``active_holdings`` 的模块注释——那里是唯一真相，此处不重复（重复的注释迟早分叉）。
+
+    ``visible_ids``（#3246 第三段）：可见账户 id 集合，``None`` = 不按可见性筛（仅离线调用）。
+    ``portfolio_id_raw``（组合档）：按组合归属筛（显式覆盖继承），与 ``ledger_id`` 同时传
+    则取交集——正常调用方只传一个。
     """
     query = db.query(Position).filter(Position.family_id == family_id)
-    # 只要真实持仓：同时排掉 `cleared`（已清仓，行保留作锚点）与 `shadow`
-    # （E账户对账镜像行）。见 services/position_scope.py。
-    query = active_holdings(query)
+    query = restrict_visible(active_holdings(query), Position.ledger_id, visible_ids)
     # 未归档过滤：ledger_id 显式传 'null' 时仅返回未绑定账户的持仓
     if ledger_id_raw == 'null':
         query = query.filter(Position.ledger_id.is_(None))
     elif ledger_id_raw:
         query = query.filter(Position.ledger_id == int(ledger_id_raw))
+    if portfolio_id_raw:
+        # 组合档：显式归属优先于账户继承（与组合详情 / 收益日历同一口径）；组合
+        # 不存在 / 非本家庭由 `member_ledger_ids` 抛 ValueError，视图转 400。
+        member_ids = portfolio_member_ledger_ids(db, family_id, int(portfolio_id_raw))
+        query = query.filter(or_(*portfolio_position_conditions(int(portfolio_id_raw), sorted(member_ids))))
     if member_id_raw:
         # 成员 → 账户 → 持仓：下推过滤，避免取全表后内存筛。
         # 账户集合口径收口在 `family_member_service.ledger_ids_for_member`

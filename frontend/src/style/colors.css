@@ -410,6 +410,25 @@
      min-height: calc(100vh - 86px) 同源；那边是 JS 内联字符串、暂未引用本令牌，
      收敛属独立小改，不在本次范围。 */
   --layout-topbar-height: 85px;
+  /* 全站页脚（AppFooter / SiteLegalBar）的高度：**唯一来源**。
+     页脚在 el-scrollbar 的内容流里，整屏高的页面若只减顶栏高度，
+     就会多出这一截 → 外层长出第二条滚动条（agent 对话页实测：scrollHeight 比
+     clientHeight 多 40px）。整屏高页面必须写成
+     calc(100dvh - var(--layout-topbar-height) - var(--layout-footer-height))。
+     lay-footer 的 min-height 引用本令牌，两边不会漂。
+
+     ⚠️ 内容流里还有**运行时**高度：全局对账横幅（DiscrepancyBanner）。
+     它不是静态令牌 —— 文案换行会变高（宽屏 55px / 窄屏 80+），
+     由 lay-content 用 ResizeObserver 实测后写成 `--app-banner-height`（不显示时 0px）。
+     整屏高页面要一并减掉：... - var(--layout-footer-height) - var(--app-banner-height, 0px)，
+     漏减 ⇒ 横幅一出现外层立刻多一条滚动条、贴底输入区被顶到折线以下（2026-11 实测溢出 56px）。 */
+  --layout-footer-height: 40px;
+  /* 内容区「表面色」：页面里需要与底层同色的贴底 / 浮层元素（对话页输入 dock）用它。
+     浅色下内容区由 .main-container 涂 --bg-warm（实测像素 #faf6f0），
+     暗色下由 dark.scss 的 .app-main 涂 #020409 —— 两者不同源，
+     直接写 --bg-page 必然在一个主题里切出色带（2026-11 实测：浅色 #fdfbf7 vs #faf6f0，
+     暗色 #1f1d1a vs #020409，两块矩形边界肉眼可见）。 */
+  --bg-surface: var(--bg-warm);
   /* 右下角「记一笔」FAB 的安全区宽度（#1714 复核新增）：FAB 固定为
      `bottom-24 right-8`（距底 96px、距右 32px）+ 48px 直径 ⇒ 占据右侧 [32, 80]px。
      贴底 / 固定在右下角的操作区（如对话页输入行）必须用本令牌预留横向空间，
@@ -423,17 +442,21 @@
      组件内禁止再写字面量 720px（外壳 `:size="'var(--drawer-width)'"`）。 */
   --drawer-width: min(720px, 100vw);
 
-  /* 表单弹窗宽度档位（唯一来源，docs/design/account-dialog-form.md §3）。
-     账户族四个弹窗改前为 560/420/480/420 四种形状、无令牌；「编辑账户」的 420px
-     塞 10 个字段，控件区只剩 ~260px，说明文案被折成三行，正是用户报的「太窄、
-     高度特别高」。按字段数分两档，窄屏回退写进 min()，组件内禁止再写
+  /* 弹窗宽度档位（唯一来源，docs/design/account-dialog-form.md §3）。
+     45 个弹窗原先是 300/400/420/440/460/480/520/560/600/620/640/680/720/800
+     十四个互不相干的数字，同一个「短确认」在三个页面是三种宽度。现按**内容**收口
+     为四档，判据见 §3.1；窄屏回退一律写进 min()，组件内禁止再写
      `max-width: calc(100vw - 32px)` 之类的兜底。
-     用法与 --drawer-width 同源：`:width="'var(--dialog-width-form)'"`。 */
-  --dialog-width-form: min(
-    600px,
-    calc(100vw - 32px)
-  ); /* 长表单：字段 ≥5（创建 / 编辑 / 导入建账户） */
-  --dialog-width-compact: 440px; /* 短表单：字段 ≤3（资产录入新增账户） */
+     用法与 --drawer-width 同源：`:width="'var(--dialog-width-form)'"`。
+     新增弹窗只挑一档，不再新增数字；确实装不下的先改内容结构，再考虑提档。 */
+  /* 纯确认：零输入控件（删除 / 移除 / 退出 / 离开拦截） */
+  --dialog-width-confirm: min(400px, calc(100vw - 32px));
+  /* 短表单：单列、输入控件 ≤3、每行一个不需要并排（回款 / 到期日 / 提醒默认值） */
+  --dialog-width-compact: min(440px, calc(100vw - 32px));
+  /* 长表单：输入控件 ≥4，或字段需要并排 / 需要并排阅读多段说明 */
+  --dialog-width-form: min(600px, calc(100vw - 32px));
+  /* 宽版：表格、左导航双栏、批量预览清单、列表管理 */
+  --dialog-width-wide: min(720px, calc(100vw - 32px));
 
   /* ===== 圆角 ===== */
   --radius-sm: 6px;

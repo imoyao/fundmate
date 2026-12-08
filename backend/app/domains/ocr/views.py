@@ -14,8 +14,6 @@
                       复用 /api/importers/holdings/confirm 入库，绝不建交易流水）——见 #1018
 """
 
-from datetime import date
-
 from apiflask import APIBlueprint
 from flask import g, jsonify, request
 from loguru import logger
@@ -27,16 +25,31 @@ from app.core.exceptions import SBException
 from app.core.validation import parse_body
 from app.domains.ledgers.models import Ledger
 from app.domains.ocr.schemas import OCRParseTextRequest, OCRRecognizeRequest
-from app.services.ai_recognizer import guards
+from app.services.ai_recognizer import guards, image_dedup
 from app.services.ai_recognizer.registry import get_recognizer
-from app.services.import_records import StandardHoldingRecord
+from app.services.importer import holding_candidates
 from app.services.importer.candidates import apply_row_display_fields, txn_candidates_to_records
 from app.services.importer.orchestrator import ImportOrchestrator
 
 ocr_bp = APIBlueprint('ocr', __name__, url_prefix='/api/ocr')
 
-# 单次最多返回多少条（防单次调用爆量）
-OCR_MAX_ITEMS = 30
+
+def _result_data(rows: list, recognizer, usage: dict, *, duplicate_hint: dict | None = None) -> dict:
+    """按 recognizer.max_items 切片并回传 total/returned/limit/truncated，杜绝静默截断。"""
+    limit = recognizer.max_items
+    total, returned = len(rows), rows[:limit]
+    data = {
+        'scenario': recognizer.key,
+        'rows': returned,
+        'usage': usage,
+        'total': total,
+        'returned': len(returned),
+        'limit': limit,
+        'truncated': total > len(returned),
+    }
+    if duplicate_hint is not None:
+        data['duplicate_hint'] = duplicate_hint
+    return data
 
 
 def _current_user_id() -> int:
@@ -88,37 +101,12 @@ def _holding_candidates_to_rows(items: list, ledger_id) -> list:
     POST /api/importers/holdings/confirm（commit_holdings）落库，绝不经过
     process_buy_or_deposit 交易管线——修复 #1018（AI 持仓识别误建流水）。
 
-    候选行字段（HoldingRecognizer 输出，已 enrich）：
-        code / symbol / asset_type / name / shares / avg_cost / market_value / snapshot_date
+    候选行 → 记录的字段映射在 `services/importer/holding_candidates.py`（视图只留编排）。
     """
     if not items:
         return []
 
-    records = []
-    for it in items:
-        snap_raw = it.get('snapshot_date') or ''
-        snap = None
-        if snap_raw:
-            try:
-                snap = date.fromisoformat(snap_raw)
-            except ValueError:
-                snap = None
-        records.append(
-            StandardHoldingRecord(
-                symbol=it.get('symbol') or it.get('code', ''),
-                name=it.get('name') or '',
-                asset_type=it.get('asset_type') or '',
-                shares=it.get('shares') or 0,
-                nav=it.get('avg_cost') or 0,
-                market_value=it.get('market_value') or 0,
-                snapshot_date=snap,
-                currency='CNY',
-                source=PositionSource.AI_HOLDING.value,
-                ledger_id=ledger_id,
-                account_name='',
-                import_hash='',
-            )
-        )
+    records = holding_candidates.records_from_candidates(items, ledger_id)
 
     from app.core.database import get_session
 
@@ -128,7 +116,7 @@ def _holding_candidates_to_rows(items: list, ledger_id) -> list:
             records, _ledger_name(ledger_id), ledger_id, source=PositionSource.AI_HOLDING.value
         )
 
-    return result['rows']
+    return holding_candidates.apply_candidate_display_fields(result['rows'], items)
 
 
 @ocr_bp.post('/recognize/', strict_slashes=False)
@@ -158,24 +146,17 @@ def ocr_recognize():
         guards.record_failure(user_id)
         raise
     guards.record_success(user_id)
+    duplicate_hint = image_dedup.check_and_record(user_id, image_bytes)
     logger.info('AI 图片识别完成 user={} scenario={} items={}', user_id, recognizer.key, len(items))
     if recognizer.key == 'txn_import':
         rows = _txn_candidates_to_rows(items, request.args.get('ledger_id', type=int))
-        return jsonify(
-            {
-                'data': {'scenario': recognizer.key, 'rows': rows[:OCR_MAX_ITEMS], 'usage': usage},
-                'message': 'ok',
-            }
-        )
+        return jsonify({'data': _result_data(rows, recognizer, usage, duplicate_hint=duplicate_hint), 'message': 'ok'})
     if recognizer.key == 'holding_import':
         rows = _holding_candidates_to_rows(items, request.args.get('ledger_id', type=int))
-        return jsonify(
-            {
-                'data': {'scenario': recognizer.key, 'rows': rows[:OCR_MAX_ITEMS], 'usage': usage},
-                'message': 'ok',
-            }
-        )
-    return jsonify({'data': {'items': items[:OCR_MAX_ITEMS], 'usage': usage}, 'message': 'ok'})
+        return jsonify({'data': _result_data(rows, recognizer, usage, duplicate_hint=duplicate_hint), 'message': 'ok'})
+    data = _result_data(items, recognizer, usage, duplicate_hint=duplicate_hint)
+    data['items'] = data.pop('rows')  # watchlist 历史键名 items，前端兼容
+    return jsonify({'data': data, 'message': 'ok'})
 
 
 @ocr_bp.post('/parse/', strict_slashes=False)
@@ -197,18 +178,10 @@ def ocr_parse_text():
     logger.info('AI 文本识别完成 user={} scenario={} items={}', user_id, recognizer.key, len(items))
     if recognizer.key == 'txn_import':
         rows = _txn_candidates_to_rows(items, request.args.get('ledger_id', type=int))
-        return jsonify(
-            {
-                'data': {'scenario': recognizer.key, 'rows': rows[:OCR_MAX_ITEMS], 'usage': usage},
-                'message': 'ok',
-            }
-        )
+        return jsonify({'data': _result_data(rows, recognizer, usage), 'message': 'ok'})
     if recognizer.key == 'holding_import':
         rows = _holding_candidates_to_rows(items, request.args.get('ledger_id', type=int))
-        return jsonify(
-            {
-                'data': {'scenario': recognizer.key, 'rows': rows[:OCR_MAX_ITEMS], 'usage': usage},
-                'message': 'ok',
-            }
-        )
-    return jsonify({'data': {'items': items[:OCR_MAX_ITEMS], 'usage': usage}, 'message': 'ok'})
+        return jsonify({'data': _result_data(rows, recognizer, usage), 'message': 'ok'})
+    data = _result_data(items, recognizer, usage)
+    data['items'] = data.pop('rows')  # watchlist 历史键名 items，前端兼容
+    return jsonify({'data': data, 'message': 'ok'})

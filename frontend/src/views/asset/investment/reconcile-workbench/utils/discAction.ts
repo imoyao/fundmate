@@ -23,12 +23,16 @@
 
 import type { DiscrepancyItem } from "@/api/reconciliation";
 
+/** 份额量级失衡阈值，与后端 reconciliation_theory.SHARE_SCALE_MISMATCH_RATIO 同源。 */
+const SHARE_SCALE_MISMATCH_RATIO = 1000;
+
 /** 差异类型 → 唯一可用动作 */
 export type DiscAction = "supplement" | "anchor" | "recompute" | "set";
 
-/** 判据需要的字段（`expected_value` 只在 `quantity` 上用得到） */
+/** 判据需要的字段（`expected_value` / `actual_value` 在 `quantity` / `no_anchor` 上用） */
 type DiscActionRow = Pick<DiscrepancyItem, "discrepancy_type"> & {
   expected_value?: number | null;
+  actual_value?: number | null;
 };
 
 /**
@@ -46,11 +50,46 @@ type DiscActionRow = Pick<DiscrepancyItem, "discrepancy_type"> & {
 export function discActionOf(row: DiscActionRow): DiscAction {
   if (row.discrepancy_type === "no_anchor") return "anchor";
   if (row.discrepancy_type === "quantity") {
-    return typeof row.expected_value === "number" && row.expected_value > 0
-      ? "recompute"
-      : "set";
+    return isShortfall(row) ? "set" : "recompute";
   }
   return "supplement";
+}
+
+/**
+ * 理论份额 ≤ 0 的「卖出多于买入」形态（与 `discActionOf` 的 set 分支同源）。
+ *
+ * 真库 162411：一笔场外买入 132、两笔场内卖出 132 + 257 都是孤儿 ⇒ 理论 −257。
+ * 对账算得没错，错在只给「改成账单份额」而不说真因——用户被引导去重记一笔卖出。
+ * 这条判据让列表和抽屉都能点明「先查未挂接流水 / 缺买入腿」，不再误导。
+ */
+export function isShortfall(row: DiscActionRow): boolean {
+  if (row.discrepancy_type !== "quantity") return false;
+  return !(typeof row.expected_value === "number" && row.expected_value > 0);
+}
+
+/**
+ * `no_anchor` 的次选动作判据：账上份额与流水推算份额**量级失衡**时，「以此为准」
+ * 会把错误的份额固化成基准，多给一条用户自选的「按流水重算份额」出路。
+ *
+ * 两个方向都要给（与后端 `share_scale_mismatch` 同一口径）：
+ * - 账上远大于流水（118001：2436 份 / 0.27 份）——最小单位当成份；
+ * - 账上远小于流水（015916：1.4891 份 / 14888.15 份）——份写进最小单位列。
+ *
+ * 旧判据 `Math.abs(actual - expected) > expected` 只覆盖第一种：它要求账上至少是
+ * 流水的 2 倍，015916 的 actual 只有 expected 的万分之一，恒为 false ⇒ 界面上
+ * 「以此为准」是唯一按钮，而那条路会把错误值写成人工锚点。阈值 1000 与后端同源
+ * （份 ↔ 最小单位差 10000 倍），普通漏记/尾差远小于此，不会误伤。
+ *
+ * 写不写仍由用户决定；主判据（no_anchor → anchor）不因此改。
+ */
+export function hasUnanchoredRecomputeChoice(row: DiscActionRow): boolean {
+  if (row.discrepancy_type !== "no_anchor") return false;
+  const expected = row.expected_value ?? 0;
+  const actual = row.actual_value ?? 0;
+  if (expected <= 0 || actual <= 0) return false;
+  const high = Math.max(actual, expected);
+  const low = Math.min(actual, expected);
+  return high >= low * SHARE_SCALE_MISMATCH_RATIO;
 }
 
 /**
@@ -96,5 +135,5 @@ export const DISC_ACTION_HINTS: Record<DiscAction, string> = {
   supplement: "补一笔漏记的买卖，会同时记流水并重算持仓",
   anchor: "把当前份额固定为基准，之后只核对新流水",
   recompute: "只改持仓、不动流水；确认这只的流水确实记得全再点",
-  set: "按券商账单上的份额改持仓，不走流水；账单上没有这只了就填 0"
+  set: "按券商账单份额改持仓（不走流水）。若理论份额≤0，说明卖出多于买入：先到「修正数据·悬空流水」挂接已在库的卖出，或补上缺失的买入腿，别再记一笔卖出"
 };

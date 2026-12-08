@@ -17,6 +17,8 @@ from loguru import logger  # noqa: E402
 from werkzeug.exceptions import HTTPException  # noqa: E402
 from werkzeug.serving import BaseWSGIServer  # noqa: E402
 
+# 银行理财产品目录（#3407 二期）：无路由引用它，只靠 create_all 建表 ⇒ 必须显式导入
+import app.models.bank_wealth_product  # noqa: F401, E402
 from app.core.auth import auth_before_request, register_user_identity  # noqa: E402
 from app.core.database import init_db, teardown_request_session  # noqa: E402
 from app.core.db_factory import validate_supabase_project_alignment  # noqa: E402
@@ -30,22 +32,29 @@ from app.domains.families.member_views import member_bp  # noqa: E402
 from app.domains.families.views import families_bp  # noqa: E402
 from app.domains.feedlog.views import feedlog_bp  # noqa: E402
 from app.domains.financial_plan.views import financial_plan_bp  # noqa: E402
+from app.domains.funds.advisor_comparison_views import advisor_comparison_bp  # noqa: E402
+from app.domains.funds.advisor_style_views import advisor_style_bp  # noqa: E402
 from app.domains.funds.overlap_views import overlap_bp  # noqa: E402
 from app.domains.funds.views import bp as funds_bp  # noqa: E402
 from app.domains.health import bp as health_bp  # noqa: E402
 from app.domains.importers.e_account_views import e_account_bp  # noqa: E402
+from app.domains.importers.sell_gap_views import bp as importers_sell_gap_bp  # noqa: E402
 from app.domains.importers.views import importers_bp  # noqa: E402
 from app.domains.indices import models  # noqa: F401, E402  # 确保 index_constituents 表随 init_db 建表
 from app.domains.insight.views import insight_bp  # noqa: E402
 from app.domains.ledgers.views import ledgers_bp  # noqa: E402
 from app.domains.market.views import market_bp  # noqa: E402
+from app.domains.mcp.catalog_views import mcp_catalog_bp  # noqa: E402
+from app.domains.mcp.views import mcp_bp  # noqa: E402
 from app.domains.notification.views import notification_bp  # noqa: E402
 from app.domains.ocr.views import ocr_bp  # noqa: E402
 from app.domains.performance.views import bp as performance_bp  # noqa: E402
 from app.domains.portfolios.views import portfolios_bp  # noqa: E402
 from app.domains.positions.recompute_views import bp as positions_recompute_bp  # noqa: E402
+from app.domains.positions.transfer_views import bp as positions_transfer_bp  # noqa: E402
 from app.domains.positions.views import bp as positions_bp  # noqa: E402
 from app.domains.products.views import bp as products_bp  # noqa: E402
+from app.domains.reconciliation.freshness_views import bp as reconciliation_freshness_bp  # noqa: E402
 from app.domains.reconciliation.integrity_views import bp as reconciliation_integrity_bp  # noqa: E402
 from app.domains.reconciliation.views import bp as reconciliation_bp  # noqa: E402
 from app.domains.recurring.views import recurring_bp  # noqa: E402
@@ -54,7 +63,6 @@ from app.domains.securities.views import bp as securities_bp  # noqa: E402
 from app.domains.stocks.views import bp as stocks_bp  # noqa: E402
 from app.domains.strategy.allocation.views import allocation_bp  # noqa: E402
 from app.domains.strategy.engine.views import strategy_engine_bp  # noqa: E402
-from app.domains.strategy.views import strategy_bp  # noqa: E402
 from app.domains.summary.views import bp as summary_bp  # noqa: E402
 from app.domains.temperature.views import thermometer_bp  # noqa: E402
 from app.domains.transactions.views import bp as transactions_bp  # noqa: E402
@@ -68,8 +76,15 @@ from app.domains.utils.views import utils_bp  # noqa: E402
 from app.domains.watchlist.alert_views import watchlist_alert_bp  # noqa: E402
 from app.domains.watchlist.views import watchlist_bp  # noqa: E402
 from app.models.mcp_call_log import McpCallLog  # noqa: F401, E402  # 确保 mcp_call_logs 表随 init_db 建表
+from app.models.mcp_oauth_client import McpOAuthClient  # noqa: F401, E402  # DCR 注册结果随 init_db 建表
+from app.models.mcp_oauth_state import McpOAuthState  # noqa: F401, E402  # OAuth 一次性 state 随 init_db 建表
+from app.models.mcp_provider import McpProvider  # noqa: F401, E402  # 服务基本信息随 init_db 建表
+from app.models.mcp_provider_action import McpProviderAction  # noqa: F401, E402  # 动作定义随 init_db 建表
+from app.models.mcp_sync_task import McpSyncTask  # noqa: F401, E402  # 异步同步任务随 init_db 建表
 from app.models.sync_log import SyncLog  # noqa: F401, E402  # 确保 sync_logs 表随 init_db 建表
+from app.models.user_mcp_credential import UserMcpCredential  # noqa: F401, E402  # 用户 MCP 凭据（S5）随 init_db 建表
 from app.services.daily_scheduler import start_daily_scheduler  # noqa: E402
+from app.services.mcp.provider_catalog import seed_provider_catalog  # noqa: E402
 
 # —— 关掉 werkzeug 开发服务器的地址复用（#1816，配合 #1809 单实例守门）——
 # WHY：Windows 的 `SO_REUSEADDR` 语义与 POSIX 不同，**两个都带该选项的 socket 可以
@@ -111,16 +126,24 @@ def create_app() -> APIFlask:
     # ✅ 启用 CORS，允许前端跨域访问
     # 默认收紧为本地前端 dev 地址；生产环境通过 CORS_ORIGINS 环境变量指定（逗号分隔）
     allowed_origins = os.getenv('CORS_ORIGINS', 'http://localhost:8848')
+    # OAuth begin 下发浏览器绑定 cookie（HttpOnly）：跨源 app → api 必须允许凭据，
+    # 否则浏览器不会存下这枚 cookie，回调的浏览器绑定校验会一律失败。
     if allowed_origins == '*':
-        CORS(app, resources={r'/*': {'origins': '*'}})
+        CORS(app, resources={r'/*': {'origins': '*'}}, supports_credentials=True)
     else:
-        CORS(app, resources={r'/*': {'origins': allowed_origins.split(',')}})
+        CORS(
+            app,
+            resources={r'/*': {'origins': allowed_origins.split(',')}},
+            supports_credentials=True,
+        )
 
     # 注册蓝图
     app.register_blueprint(health_bp)
     app.register_blueprint(positions_bp)
     # #3127「按流水重算份额」：单独蓝图，避免把手动重算入口塞回已顶满体量基线的 views.py
     app.register_blueprint(positions_recompute_bp)
+    # 2026-12-04 转托管：同样单独蓝图，不把手动入口塞回已顶满体量基线的 views.py
+    app.register_blueprint(positions_transfer_bp)
     app.register_blueprint(products_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(assets_bp)
@@ -133,10 +156,13 @@ def create_app() -> APIFlask:
     app.register_blueprint(search_bp)
     app.register_blueprint(funds_bp)
     app.register_blueprint(overlap_bp)
+    app.register_blueprint(advisor_comparison_bp)
+    app.register_blueprint(advisor_style_bp)
     app.register_blueprint(watchlist_bp)
     app.register_blueprint(watchlist_alert_bp)
     app.register_blueprint(ocr_bp)
     app.register_blueprint(importers_bp)
+    app.register_blueprint(importers_sell_gap_bp)
     app.register_blueprint(e_account_bp)
     app.register_blueprint(ledgers_bp)
     app.register_blueprint(market_bp)
@@ -144,7 +170,6 @@ def create_app() -> APIFlask:
     app.register_blueprint(utils_bp)
     app.register_blueprint(performance_bp)
     app.register_blueprint(portfolios_bp)
-    app.register_blueprint(strategy_bp)
     app.register_blueprint(allocation_bp)
     app.register_blueprint(strategy_engine_bp)
     app.register_blueprint(insight_bp)
@@ -154,10 +179,13 @@ def create_app() -> APIFlask:
     app.register_blueprint(member_bp)
     app.register_blueprint(feedlog_bp)
     app.register_blueprint(reconciliation_bp)
+    app.register_blueprint(reconciliation_freshness_bp)
     app.register_blueprint(reconciliation_integrity_bp)
     app.register_blueprint(recurring_bp)
     app.register_blueprint(agent_bp)
     app.register_blueprint(usage_bp)
+    app.register_blueprint(mcp_bp)
+    app.register_blueprint(mcp_catalog_bp)
 
     # 依赖注入（#1607）：core 不 import 领域层，用户身份读写（查用户 / JIT 建号 / 邮箱回写）
     # 实现在 domains.users.identity，由本组合根注入；漏注入时鉴权中间件会显式报错而非静默放行。
@@ -192,6 +220,7 @@ def create_app() -> APIFlask:
     with app.app_context():
         init_db()
         seed_default_identity()
+        seed_provider_catalog()
 
     # 本机每日数据抓取（#1467）：自选/持仓净值 + 温度计，进程内按 cron 触发。
     # 仅在 SCHEDULER_ENABLED 打开、且当前不是测试/CI/重载父进程时启动；启动失败只记

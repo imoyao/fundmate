@@ -3,7 +3,7 @@
   <el-dialog
     v-model="visibleProxy"
     title="批量迁移持仓"
-    width="400px"
+    :width="'var(--dialog-width-compact)'"
     destroy-on-close
   >
     <p class="mb-4" :style="{ color: 'var(--text-secondary)' }">
