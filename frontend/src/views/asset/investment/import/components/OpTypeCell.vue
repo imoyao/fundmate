@@ -3,6 +3,10 @@ import { computed } from "vue";
 import { useImportWizardContext } from "../composables/useImportWizardContext";
 import type { PreviewRow } from "../composables/previewRow";
 import { markHashStale } from "../composables/previewRow";
+import {
+  isVenuePickable,
+  venueLabelOf
+} from "../composables/importPresentation";
 import { ASSET_TYPE_LABELS } from "@/constants/assetType";
 
 const props = defineProps<{ row: PreviewRow }>();
@@ -10,26 +14,17 @@ const props = defineProps<{ row: PreviewRow }>();
 const { getTypeColor } = useImportWizardContext();
 
 /**
- * 场所切换只对**场内外都能买**的品种开放（#1662）。
+ * 场所切换只对**场内外都能买**的品种开放（#1662，判据在 importPresentation）。
  *
  * 为什么放在「操作类型」列而不是单开一列：LOF 的「场外申购 / 场内买入」不是产品属性，
  * 而是**操作属性**——同一个 160222，场外申购落裸码 `160222`、场内买入落 `SZ160222`，
  * 两者是不同的交易路径。而本列对 fund 行本来就不显示类型标签（见下），104px 里只有
  * 「申购」两字，正好有位置放一枚可点的场所徽标，不必动列数（列宽预算 1060px 是硬的，
  * 加一列会把整表顶成横向滚动，见 feeColumnLayout.spec.ts）。
- *
- * 为什么只对 fund / money_fund 开放：stock / etf / bond 只可能场内撮合，给出场外选项
- * 等于让用户制造一条不可能的交易；真正两栖的只有场外公募（含 LOF）与场内货基。
  */
-const venuePickable = computed(
-  () => props.row.type === "fund" || props.row.type === "money_fund"
-);
+const venuePickable = computed(() => isVenuePickable(props.row.type));
 
-const venueLabel = computed(() => {
-  if (props.row.venue === "EXCHANGE") return "场内";
-  if (props.row.venue === "OTC") return "场外";
-  return "—";
-});
+const venueLabel = computed(() => venueLabelOf(props.row.venue));
 
 /**
  * 改写行的场所。落库形态由它决定（后端 `resolve_venue` → `normalize_by_venue`），

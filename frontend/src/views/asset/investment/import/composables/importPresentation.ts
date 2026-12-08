@@ -45,6 +45,37 @@ export const ledgerTypeMap: Record<string, string> = {
   family: "家庭账户"
 };
 
+/**
+ * 交易场所（venue）的展示与可编辑判据（#1662 / D165）。
+ *
+ * 场所决定落库形态（场外裸码 `160222` / 场内带前缀 `SZ160222`），所以它既是一个
+ * 展示字段，也是一个**可被用户改写的事实** —— 只有预览页能表达「这笔在场内买」。
+ * 判据放这里而不是塞进 SFC：`vitest` 是 node 环境、挂载 .vue 会拖起 element-plus，
+ * 与 `importResultModel` 同套路——能算的都抽成纯函数才测得到。
+ */
+export const venueLabelMap: Record<string, string> = {
+  OTC: "场外",
+  EXCHANGE: "场内"
+};
+
+/** 场所未知时的占位：AI 识别无来源、解析器也没声明的行。 */
+export const VENUE_UNKNOWN_LABEL = "—";
+
+export function venueLabelOf(venue?: string | null): string {
+  return venueLabelMap[venue || ""] || VENUE_UNKNOWN_LABEL;
+}
+
+/**
+ * 场所是否允许用户切换 —— 只对**场内外两栖**的品种开放。
+ *
+ * `stock` / `etf` / `bond` 只可能场内撮合，给出「场外」选项等于让用户造一笔不可能
+ * 发生的交易；真正两栖的只有场外公募（含 LOF：场外申赎 + 场内买卖 + 转托管）与
+ * 场内货基（`money_fund` 既能在券商买也能在基金平台申购）。
+ */
+export function isVenuePickable(assetType?: string | null): boolean {
+  return assetType === "fund" || assetType === "money_fund";
+}
+
 export function getTemplateKeyForLedger(ledger: LedgerItem | null): string {
   if (!ledger) return "";
   switch (ledger.ledger_type) {
