@@ -794,7 +794,10 @@ def migrate_positions_symbol_norm(engine: Engine) -> str:
             actions.append('加列 symbol_norm')
 
         rows = conn.execute(text('SELECT id, symbol, type, symbol_norm FROM positions')).fetchall()
-        pending = [(r[0], r[1], r[2]) for r in rows if not r[3]]
+        # 比对**期望值**而非「是否为空」，与 transactions 同口径：identity 的 venue 判据
+        # 会随口径演进而变（如 2026-12-08 加入「symbol 已落形态自证场内」），只补空值的话
+        # 存量行会永远停在旧口径上，与新增行算出两个不同的键 —— 唯一索引对这批行形同虚设。
+        pending = [(r[0], r[1], r[2]) for r in rows if (r[3] or '') != symbol_identity(r[1], r[2])]
         for rid, sym, atype in pending:
             conn.execute(
                 text('UPDATE positions SET symbol_norm = :n WHERE id = :i'),

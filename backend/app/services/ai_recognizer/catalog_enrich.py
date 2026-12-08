@@ -10,6 +10,11 @@ import re
 import unicodedata
 from typing import List
 
+from app.core.venues import EXCHANGE, OTC, is_etf_code, resolve_venue
+from app.core.venues import (
+    is_exchange_listed_fund_code as is_listed_fund_code,  # noqa: F401  (对外导出名沿用，实现只在 core)
+)
+
 _CODE6_RE = re.compile(r'^\d{6}$')
 
 
@@ -31,18 +36,6 @@ def name_hits(name: str, table_name: str) -> bool:
     if n and t and (n in t or t in n):
         return True
     return len(n) >= 4 and len(t) >= 4 and n[:4] == t[:4]
-
-
-def is_listed_fund_code(code: str) -> bool:
-    """6 位数字代码是否符合「场内基金」模式（无需查表即可判定）。
-
-    - 5 开头：沪市 ETF/LOF/Reits/货币（510xxx-589xxx）
-    - 159 开头：深市 ETF
-    - 16x 开头：深市 LOF（160xxx-169xxx）
-
-    场外开放式基金（110011、005827、270xxx 等）不落入上述区段。
-    """
-    return code.startswith('5') or code.startswith('159') or code.startswith('16')
 
 
 def normalize_code(code: str):
@@ -93,7 +86,7 @@ def enrich_item(db, it: dict) -> dict:
                 'symbol': '',
                 'type': info.get('type') or 'fund',
                 'market': info.get('market') or 'CN_A',
-                'venue': info.get('venue') or 'OTC',
+                'venue': resolve_venue(info.get('venue'), info.get('type') or 'fund'),
             }
         )
         return info
@@ -119,7 +112,7 @@ def _enrich_with_code(db, info: dict, code: str, name: str) -> dict:
                     'name': sec.name or info['name'],
                     'type': sec.type,
                     'market': sec.market,
-                    'venue': 'EXCHANGE',
+                    'venue': EXCHANGE,
                 }
             )
         else:
@@ -130,7 +123,7 @@ def _enrich_with_code(db, info: dict, code: str, name: str) -> dict:
                     'name': fund.name or info['name'],
                     'type': 'fund',
                     'market': 'CN_A',
-                    'venue': 'OTC',
+                    'venue': OTC,
                 }
             )
         return info
@@ -142,24 +135,31 @@ def _enrich_with_code(db, info: dict, code: str, name: str) -> dict:
                 'name': sec.name or info['name'],
                 'type': sec.type,
                 'market': sec.market,
-                'venue': 'EXCHANGE',
+                'venue': EXCHANGE,
             }
         )
         return info
-    # 4) 场内基金（ETF/LOF）：场内代码模式优先于 Funds 表——
-    #    基金主表会收录 ETF（如 510300 沪深300ETF华泰柏瑞），仅凭 Funds 命中会误判为 OTC
-    if is_listed_fund_code(code):
-        fund_type = 'etf' if (code.startswith('5') or code.startswith('159')) else 'fund'
+    # 4) ETF：代码段即场所事实（场外没有同代码标的，ETF 联接基金是另一只基金）。
+    #    必须排在 Funds 表之前——基金主表也收录 ETF（510300 沪深300ETF华泰柏瑞），
+    #    仅凭 Funds 命中会把它误判成场外。
+    if is_etf_code(code):
         info.update(
             {
                 'symbol': normalized or code,
                 'name': fund.name if fund else info['name'],
-                'type': fund_type,
+                'type': 'etf',
                 'market': market or 'CN_A',
-                'venue': 'EXCHANGE',
+                'venue': EXCHANGE,
             }
         )
         return info
+    # 4b) LOF（16x / 501 / 502 / 506）：**不判场所**，继续往下走。
+    #     同一只 LOF 场内外都能买（场外申赎 / 场内买卖 / 转托管），代码段只说得清
+    #     「具备场内能力」，说不清「这笔在哪买」。历史上这里一律盖 EXCHANGE + 前缀，
+    #     于是场外申购的 160222 预览显示 SZ160222、落库却是裸码 160222（2026-12-08 实测）。
+    #     场所由预览页「场所」列交用户确认；缺省落到下面「仅 Funds 命中 → OTC」，
+    #     即默认场外——与基金直销/代销平台是主流来源的现实一致。type 保持 fund
+    #     （LOF 是开放式基金，不是 ETF）。
     # 2) 仅 Funds 命中 → 场外基金
     if fund:
         info.update(
@@ -168,12 +168,12 @@ def _enrich_with_code(db, info: dict, code: str, name: str) -> dict:
                 'name': fund.name or info['name'],
                 'type': 'fund',
                 'market': 'CN_A',
-                'venue': 'OTC',
+                'venue': OTC,
             }
         )
         return info
     # 5) 兜底：默认场外基金
-    info.update({'symbol': code, 'type': 'fund', 'market': 'CN_A', 'venue': 'OTC'})
+    info.update({'symbol': code, 'type': 'fund', 'market': 'CN_A', 'venue': OTC})
     return info
 
 

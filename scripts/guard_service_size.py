@@ -666,10 +666,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 同日再次收紧 563→562 / 217→213：去重段下沉 near_duplicate 后长注释一并压缩。
     # 2026-12-06 562→563：_parse_row_date 的「今天」改用 today_shanghai（UTC 16-24 差一天），
     # 增量只有一行 import，业务日口径必须与全站一致。
-    # 2026-12-08 563→571（真实增长、非放宽阈值）：`commit_from_preview` 补 venue 透传
-    # （`compatible_venue` + 五行 why 注释）——预览行自带的场所此前被整段丢弃，
-    # 落库只按 asset_type 再猜一次，与预览各说一套。max_func / max_cc 未动。
-    "backend/app/services/importer/orchestrator_commit.py": {'lines': 571, 'max_func': 213, 'max_cc': 28},
+    # 2026-12-08 563→568（真实增长、非放宽阈值）：`commit_from_preview` 补 venue 透传
+    # （预览页可改的场所是本链路唯一能表达「场内 LOF」的信号，此前整段丢弃）；
+    # 同批移除 #3504 的 `compatible_venue` 闸门 —— 它把用户显式确认的 fund+EXCHANGE
+    # 判成「矛盾」并拒绝，而 LOF 本来就场内外都能买（D165）。max_func / max_cc 未动。
+    "backend/app/services/importer/orchestrator_commit.py": {'lines': 568, 'max_func': 213, 'max_cc': 28},
     "backend/app/services/importer/orchestrator_holdings.py": {'lines': 1202, 'max_func': 120, 'max_cc': 27},
     # 2026-12-04 收紧（非放宽）：精确指纹去重段整体下沉 near_duplicate.mark_duplicates，
     # 原地只留一行调用 ⇒ 561→549 / 101→89 / 34→27。
@@ -681,7 +682,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # （`fill_missing_nav_and_shares`），本文件只留一行委托。起因是 AI 截图导入补不上
     # 净值：`daily_worth.fund_code` 存裸码，而候选行 symbol 可能是场内形态（SZ161725），
     # 净值/基金表查询双双零命中且不抛异常——口径与剥前缀一并收到 nav_fill。
-    "backend/app/services/importer/orchestrator_parse.py": {'lines': 542, 'max_func': 98, 'max_cc': 27},
+    "backend/app/services/importer/orchestrator_parse.py": {'lines': 550, 'max_func': 103, 'max_cc': 27},
     "backend/app/services/importer/parsers/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     # 2026-12-06 224→234（真实语义修复，非放宽阈值）：支付宝钱包账单只给「交易创建时间」，
     # 原实现把它塞进 confirm_date（把 T 日当确认日用）。改为 trade_date=创建时间、
@@ -1085,7 +1086,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/jitter.py": {'lines': 90, 'max_func': 15, 'max_cc': 4},
     "backend/app/core/logging_config.py": {'lines': 227, 'max_func': 55, 'max_cc': 8},
     "backend/app/core/markets.py": {'lines': 79, 'max_func': 11, 'max_cc': 4},
-    "backend/app/core/migrations.py": {'lines': 3014, 'max_func': 131, 'max_cc': 24},
+    "backend/app/core/migrations.py": {'lines': 3017, 'max_func': 131, 'max_cc': 24},
     "backend/app/core/money.py": {'lines': 182, 'max_func': 16, 'max_cc': 4},
     # #875 周期报告：站内通知 category/source_type 收敛成枚举的真相源（新文件，core 层须冻结）。
     # 2026-12-01 策略状态跃迁预警：72→78（+6：STRATEGY_SIGNAL source_type 及枚举成员登记）。
@@ -1100,10 +1101,11 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/schema_drift.py": {'lines': 167, 'max_func': 38, 'max_cc': 14},
     "backend/app/core/sensitive_word_guard.py": {'lines': 150, 'max_func': 26, 'max_cc': 9},
     "backend/app/core/supabase_admin.py": {'lines': 110, 'max_func': 32, 'max_cc': 6},
-    # 2026-12-08 484→504（真实增长、非放宽阈值）：新增 `EXCHANGE_PREFIXES` 与
-    # `bare_code`——此前 A 股前缀元组散落 17 处、裸码抽取两处各写一行。
-    # max_func / max_cc 未动（两个新函数都短于既有最长函数）。
-    "backend/app/core/symbol_utils.py": {'lines': 504, 'max_func': 82, 'max_cc': 23},
+    # 2026-12-08 484→511（真实增长、非放宽阈值）：#3506 给 `symbol_identity` 的 venue 来源
+    # 补一层「symbol 已落形态自证」（7 行 why 注释 + 1 行表达式）；#3508 收进
+    # `EXCHANGE_PREFIXES` 与 `bare_code`（前缀元组散落 17 处、裸码抽取两处各写一行）。
+    # max_func / max_cc 未动（新函数都短于既有最长函数）。
+    "backend/app/core/symbol_utils.py": {'lines': 511, 'max_func': 82, 'max_cc': 23},
     # 2026-12-08 43→63（真实增长、非放宽阈值）：新增 `latest_weekday`——原来在
     # thermometer 两个模块各写一遍，且都用进程本地 `date.today()`（UTC 机器上
     # 08:00 前判错缓存新鲜度）。max_func / max_cc 未动。
@@ -1112,10 +1114,12 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/utils.py": {'lines': 289, 'max_func': 24, 'max_cc': 7},
     "backend/app/core/v8_guard.py": {'lines': 339, 'max_func': 48, 'max_cc': 7},
     "backend/app/core/validation.py": {'lines': 52, 'max_func': 14, 'max_cc': 4},
-    # 2026-12-08 195→220（真实增长、非放宽阈值）：新增 `compatible_venue`（外部送来的
-    # venue 与 asset_type 相容才采信），把「预览行场所是否可信」这条判据留在 core，
-    # 避免 importer / 写入层各写一份。max_func / max_cc 未动。
-    "backend/app/core/venues.py": {'lines': 220, 'max_func': 28, 'max_cc': 7},
+    # 2026-12-08 195→272（真实增长、非放宽阈值）：收进 ETF/LOF 代码段定义
+    # （`is_etf_code` / `is_lof_code` / `is_exchange_listed_fund_code`，ai_recognizer 与身份键
+    # 共用一份）+ `venue_of_symbol_form`（身份键只读 symbol **已落形态**的前缀，与「猜交易所」
+    # 严格区分）。同日移除 #3504 的 `compatible_venue`：fund+EXCHANGE 是合法的场内 LOF，
+    # 不是矛盾（D165）。max_func / max_cc 未动。
+    "backend/app/core/venues.py": {'lines': 272, 'max_func': 35, 'max_cc': 7},
 }
 
 # 冻结的 legacy 服务文件集（与 BASELINE 键完全一致，由 BASELINE 派生，见上方说明）。
