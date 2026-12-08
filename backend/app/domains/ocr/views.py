@@ -25,7 +25,7 @@ from app.core.exceptions import SBException
 from app.core.validation import parse_body
 from app.domains.ledgers.models import Ledger
 from app.domains.ocr.schemas import OCRParseTextRequest, OCRRecognizeRequest
-from app.services.ai_recognizer import guards
+from app.services.ai_recognizer import guards, image_dedup
 from app.services.ai_recognizer.registry import get_recognizer
 from app.services.importer import holding_candidates
 from app.services.importer.candidates import apply_row_display_fields, txn_candidates_to_records
@@ -33,8 +33,30 @@ from app.services.importer.orchestrator import ImportOrchestrator
 
 ocr_bp = APIBlueprint('ocr', __name__, url_prefix='/api/ocr')
 
-# 单次最多返回多少条（防单次调用爆量）
-OCR_MAX_ITEMS = 30
+def _result_data(rows: list, recognizer, usage: dict, *, duplicate_hint: dict | None = None) -> dict:
+    """统一组装识别响应：按识别器 max_items 切片，并如实回传截断元信息。
+
+    历史缺陷：本层曾写死 ``OCR_MAX_ITEMS = 30``，60 条截图只回 30 条且前端
+    无从感知——用户以为识别完整，实际少了 30 条。现在：
+    - 上限唯一真相源 = ``recognizer.max_items``（BaseRecognizer，默认 200）；
+    - ``total`` 是识别出的总条数，``returned`` 是本次实际返回条数，
+      ``truncated`` 为是否发生截断——前端据此明示，绝不静默丢弃。
+    """
+    limit = recognizer.max_items
+    total = len(rows)
+    returned = rows[:limit]
+    data = {
+        'scenario': recognizer.key,
+        'rows': returned,
+        'usage': usage,
+        'total': total,
+        'returned': len(returned),
+        'limit': limit,
+        'truncated': total > len(returned),
+    }
+    if duplicate_hint is not None:
+        data['duplicate_hint'] = duplicate_hint
+    return data
 
 
 def _current_user_id() -> int:
@@ -131,24 +153,19 @@ def ocr_recognize():
         guards.record_failure(user_id)
         raise
     guards.record_success(user_id)
+    # 成功后登记图片指纹：失败调用已返还配额，不算「识别过」（见 image_dedup 模块注释）
+    duplicate_hint = image_dedup.check_and_record(user_id, image_bytes)
     logger.info('AI 图片识别完成 user={} scenario={} items={}', user_id, recognizer.key, len(items))
     if recognizer.key == 'txn_import':
         rows = _txn_candidates_to_rows(items, request.args.get('ledger_id', type=int))
-        return jsonify(
-            {
-                'data': {'scenario': recognizer.key, 'rows': rows[:OCR_MAX_ITEMS], 'usage': usage},
-                'message': 'ok',
-            }
-        )
+        return jsonify({'data': _result_data(rows, recognizer, usage, duplicate_hint=duplicate_hint), 'message': 'ok'})
     if recognizer.key == 'holding_import':
         rows = _holding_candidates_to_rows(items, request.args.get('ledger_id', type=int))
-        return jsonify(
-            {
-                'data': {'scenario': recognizer.key, 'rows': rows[:OCR_MAX_ITEMS], 'usage': usage},
-                'message': 'ok',
-            }
-        )
-    return jsonify({'data': {'items': items[:OCR_MAX_ITEMS], 'usage': usage}, 'message': 'ok'})
+        return jsonify({'data': _result_data(rows, recognizer, usage, duplicate_hint=duplicate_hint), 'message': 'ok'})
+    # watchlist 场景历史返回键为 items（前端兼容），元信息同口径
+    data = _result_data(items, recognizer, usage, duplicate_hint=duplicate_hint)
+    data['items'] = data.pop('rows')
+    return jsonify({'data': data, 'message': 'ok'})
 
 
 @ocr_bp.post('/parse/', strict_slashes=False)
@@ -170,18 +187,11 @@ def ocr_parse_text():
     logger.info('AI 文本识别完成 user={} scenario={} items={}', user_id, recognizer.key, len(items))
     if recognizer.key == 'txn_import':
         rows = _txn_candidates_to_rows(items, request.args.get('ledger_id', type=int))
-        return jsonify(
-            {
-                'data': {'scenario': recognizer.key, 'rows': rows[:OCR_MAX_ITEMS], 'usage': usage},
-                'message': 'ok',
-            }
-        )
+        return jsonify({'data': _result_data(rows, recognizer, usage), 'message': 'ok'})
     if recognizer.key == 'holding_import':
         rows = _holding_candidates_to_rows(items, request.args.get('ledger_id', type=int))
-        return jsonify(
-            {
-                'data': {'scenario': recognizer.key, 'rows': rows[:OCR_MAX_ITEMS], 'usage': usage},
-                'message': 'ok',
-            }
-        )
-    return jsonify({'data': {'items': items[:OCR_MAX_ITEMS], 'usage': usage}, 'message': 'ok'})
+        return jsonify({'data': _result_data(rows, recognizer, usage), 'message': 'ok'})
+    # watchlist 场景历史返回键为 items（前端兼容），元信息同口径
+    data = _result_data(items, recognizer, usage)
+    data['items'] = data.pop('rows')
+    return jsonify({'data': data, 'message': 'ok'})

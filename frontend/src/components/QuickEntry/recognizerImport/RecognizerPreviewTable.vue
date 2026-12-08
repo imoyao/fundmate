@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import type { OcrTxnRow } from "@/api/ocr";
+import type { OcrTxnRow, OcrRecognizeMeta } from "@/api/ocr";
 import type { AssetSearchItem } from "@/composables/useAssetSearch";
 import CodeMatchSelect from "./CodeMatchSelect.vue";
-import type { PreviewRow } from "./recognizerImportModel";
+import { truncationNoticeOf, type PreviewRow } from "./recognizerImportModel";
 
 defineProps<{
   rows: PreviewRow[];
   scenario: "txn_import" | "holding_import";
+  /** 后端识别元信息：total/returned/truncated + 重复提示 */
+  meta?: OcrRecognizeMeta;
 }>();
 
 const emit = defineEmits<{
@@ -24,6 +26,13 @@ const emit = defineEmits<{
     <div class="result-head">
       识别到 {{ rows.length }} 条，核对无误后「确认进草稿」
     </div>
+    <p
+      v-if="truncationNoticeOf(rows.length, meta)"
+      class="result-truncated"
+      role="status"
+    >
+      {{ truncationNoticeOf(rows.length, meta) }}
+    </p>
     <div class="preview-scroll">
       <!-- table-col-allow: 10 列合计 1140 > 720 弹窗，已横滚，名称列只取自身 min-width 120（#3210） -->
       <el-table :data="rows" size="small" stripe class="preview-table">
@@ -105,6 +114,16 @@ const emit = defineEmits<{
   font-size: var(--text-small);
   font-weight: 500;
   color: var(--text-primary);
+}
+
+.result-truncated {
+  padding: var(--space-2) var(--space-3);
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-small);
+  color: var(--text-primary);
+  background: var(--bg-soft);
+  border-left: 3px solid var(--color-warning, var(--brand-solid));
+  border-radius: var(--radius-md);
 }
 
 .preview-scroll {

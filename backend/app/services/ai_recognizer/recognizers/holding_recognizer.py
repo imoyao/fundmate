@@ -23,7 +23,7 @@ from app.services.ai_recognizer.schemas import HoldingCandidateDict
 class HoldingRecognizer(BaseRecognizer):
     key = 'holding_import'
     feature = 'holding_import'
-    max_items = 50
+    # 上限统一由 BaseRecognizer.max_items 提供（200）；不再各自设值造成口径漂移
     system_prompt = holding_fields.SYSTEM_PROMPT
 
     # ── 正则层 ──

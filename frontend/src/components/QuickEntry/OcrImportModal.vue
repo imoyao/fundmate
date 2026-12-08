@@ -65,6 +65,7 @@
       v-model="selectedGroupIds"
       v-model:group-form-visible="groupFormVisible"
       :candidates="candidates"
+      :meta="recognizeMeta"
       :groups="availableGroups"
       @toggle="toggleCandidate"
       @group-created="onGroupCreated"
@@ -161,6 +162,7 @@ const {
 const {
   recognizing,
   candidates,
+  recognizeMeta,
   canRecognize,
   selectedCount,
   toggleCandidate,

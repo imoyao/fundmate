@@ -12,6 +12,8 @@ import {
   canRecognizeOf,
   countMissingCode,
   domainOf,
+  duplicateNoticeOf,
+  truncationNoticeOf,
   fileToBase64,
   recognizeFailureOf,
   scenarioLabelOf,
@@ -355,5 +357,41 @@ describe("补码（识别不确定时用户可修正）", () => {
         type: "fund"
       })
     ).toEqual([]);
+  });
+});
+
+describe("识别元信息提示", () => {
+  it("truncationNoticeOf：truncated=true 时明确告知总数/展示数/上限", () => {
+    const msg = truncationNoticeOf(30, {
+      total: 60,
+      returned: 30,
+      limit: 200,
+      truncated: true
+    });
+    expect(msg).toContain("共识别到 60 条");
+    expect(msg).toContain("仅展示前 30 条");
+    expect(msg).toContain("剩余 30 条");
+  });
+
+  it("truncationNoticeOf：未截断或缺字段时静默（兼容旧后端）", () => {
+    expect(truncationNoticeOf(35, { total: 35, returned: 35, truncated: false })).toBe("");
+    expect(truncationNoticeOf(35, {})).toBe("");
+    expect(truncationNoticeOf(35)).toBe("");
+  });
+
+  it("duplicateNoticeOf：有重复提示时说明次数与配额仍消耗", () => {
+    const msg = duplicateNoticeOf({
+      duplicate_hint: { count: 2, seconds_ago: 125 }
+    });
+    expect(msg).toContain("第 2 次");
+    expect(msg).toContain("消耗 1 次额度");
+  });
+
+  it("duplicateNoticeOf：无提示时静默，秒数为 0 也至少显示 1 分钟", () => {
+    expect(duplicateNoticeOf({})).toBe("");
+    expect(duplicateNoticeOf()).toBe("");
+    expect(
+      duplicateNoticeOf({ duplicate_hint: { count: 2, seconds_ago: 0 } })
+    ).toContain("约 1 分钟前");
   });
 });
