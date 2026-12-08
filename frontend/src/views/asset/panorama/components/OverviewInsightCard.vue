@@ -91,7 +91,7 @@
          PnlCalendar 的下钻里挡，用户就会掉进一个本卡装不下、且没有控件能切回来的形态。 -->
     <div class="overview-card__body">
       <div v-if="calendarMode" class="h-full">
-        <PnlCalendar host-header :granularities="PANORAMA_GRANULARITIES" />
+        <PnlCalendar host-header fill :granularities="PANORAMA_GRANULARITIES" />
       </div>
       <div v-else ref="compositionChartRef" class="h-full" />
     </div>
