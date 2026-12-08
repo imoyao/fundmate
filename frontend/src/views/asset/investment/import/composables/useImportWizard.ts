@@ -18,7 +18,7 @@ import {
   reactive,
   nextTick
 } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import {
   getLedgers,
@@ -30,6 +30,14 @@ import type { LedgerItem, SalesInstitution } from "@/api/ledger";
 import type { OcrTxnRow } from "@/api/ocr";
 import { ALLOCATION_OPTIONS } from "@/constants";
 import { useReconDraft, type ReconDomain } from "@/composables/useReconDraft";
+
+/**
+ * Step 1 输入档位：上传文件 / 上传截图 / 粘贴文本。
+ *
+ * 三档只切换**输入区**，识别完成后统一进 Step 2 预览核对——批量录入只保留一个
+ * 核对界面。AI 两档拆开（而非「AI」一档内部再分段）是为了避免两层分段嵌套。
+ */
+export type ImportSource = "file" | "ai-image" | "ai-text";
 import {
   classifyFixMode,
   snapshotRows,
@@ -145,8 +153,10 @@ export function useImportWizard(
   } = {}
 ) {
   const router = useRouter();
+  const route = useRoute();
   // #1239 草稿层：交易/交割单导入 = 域 C
-  const { saveDraft, getDraftWithSet, discardDraft } = useReconDraft();
+  const { saveDraft, getDraftWithSet, discardDraft, migrateLegacyDrafts } =
+    useReconDraft();
   const draftDomain: ReconDomain = "C";
   /** 当前页面是否正处于草稿恢复的可用状态（仅同域恢复） */
   const draftBannerVisible = ref(false);
@@ -196,14 +206,22 @@ export function useImportWizard(
 
   const showMatchDrawer = ref(false);
 
-  const showAiModal = ref(false);
+  /**
+   * Step 1 的输入档位：上传文件 / 上传截图 / 粘贴文本。
+   *
+   * 2026-12-08 前「AI 识别」是弹窗（第三条路：既不站内也不离站），与「上传文件」
+   * 走 `currentStep = 1`、「手动批量录入」走 `router.push` 并列成三种语义。
+   * 现在 AI 也进 Step 1，三档只切换输入区，核对仍在 Step 2 —— 批量录入只保留
+   * 一个核对界面。
+   */
+  const importSource = ref<ImportSource>("file");
 
   function openAiImport() {
     if (!selectedLedgerId.value) {
       ElMessage.warning("请先选择要导入的账户");
       return;
     }
-    showAiModal.value = true;
+    goToUploadStep("ai-image");
   }
 
   // AI 识别成功后：把 txn 预览行并入既有预览表格与确认流程（与 handleUpload 同构）
@@ -1056,7 +1074,7 @@ export function useImportWizard(
       // 不阻塞导入完成流程；孤儿流水 → 工作台差异，用户可后续处理。
       triggerDomainCReconciliation();
       // #1239 草稿层：导入完成即丢弃草稿，避免残留
-      await discardDraft().catch(() => {});
+      await discardDraft(draftDomain).catch(() => {});
       // #1789：导入已完成、无物可存——清脏标，避免结果页离开时误提示「未保存」
       draftDirty.value = false;
     } catch (e) {
@@ -1104,7 +1122,7 @@ export function useImportWizard(
   /** 检查是否存在同域（C）草稿；存在则返回草稿元数据供 Banner 展示 */
   async function checkDraft(): Promise<boolean> {
     try {
-      const draft = await getDraftWithSet();
+      const draft = await getDraftWithSet(draftDomain);
       if (!draft) return false;
       // 仅同域（C）直接恢复；跨域草稿交由组件弹窗处理（§5.8）
       if (draft.domain !== draftDomain) return false;
@@ -1123,7 +1141,7 @@ export function useImportWizard(
   /** 恢复草稿：回填 previewData / selectedKeys / selectedLedgerId，跳至 Step 2 预览修正 */
   async function restoreDraft(): Promise<void> {
     try {
-      const draft = await getDraftWithSet();
+      const draft = await getDraftWithSet(draftDomain);
       if (!draft || draft.domain !== draftDomain) return;
       // 回填账本上下文（Step 0 产出，否则预览页丢失账本上下文）
       if (draft.selectedLedgerId != null) {
@@ -1136,7 +1154,7 @@ export function useImportWizard(
           ledgers.value.length > 0 &&
           !ledgers.value.some(l => l.id === draft.selectedLedgerId)
         ) {
-          await discardDraft().catch(() => {});
+          await discardDraft(draftDomain).catch(() => {});
           draftBannerVisible.value = false;
           pendingDraftMeta.value = null;
           ElMessage.warning(
@@ -1180,7 +1198,7 @@ export function useImportWizard(
 
   /** 丢弃草稿（Banner「丢弃」入口） */
   async function discardCurrentDraft(): Promise<void> {
-    await discardDraft().catch(() => {});
+    await discardDraft(draftDomain).catch(() => {});
     draftBannerVisible.value = false;
     pendingDraftMeta.value = null;
   }
@@ -1204,7 +1222,7 @@ export function useImportWizard(
 
   /** 【全部跳过，返回上一步】（#783 §十）：丢弃草稿 + 清空预览，退回上传步骤重选文件 */
   async function skipAllDuplicatesAndBack() {
-    await discardDraft().catch(() => {});
+    await discardDraft(draftDomain).catch(() => {});
     draftBannerVisible.value = false;
     pendingDraftMeta.value = null;
     clearImportState();
@@ -1947,11 +1965,12 @@ export function useImportWizard(
     router.push("/transactions");
   }
 
-  function goToUploadStep() {
+  function goToUploadStep(source: ImportSource = "file") {
     if (!selectedLedgerId.value) {
       ElMessage.warning("请先在第一步选择导入账户");
       return;
     }
+    importSource.value = source;
     currentStep.value = 1;
   }
 
@@ -2386,8 +2405,18 @@ export function useImportWizard(
 
   onMounted(async () => {
     await fetchLedgers();
-    // #1239 草稿层：页面加载后检查是否有同域草稿可恢复
+    // #1239 草稿层：先把旧版单槽草稿迁到域槽，再检查同域草稿可恢复
+    await migrateLegacyDrafts();
     await checkDraft();
+    // 「记一笔」抽屉 / 对账中心的 AI 入口带 `?ai=1`：预置 Step 1 的 AI 档。
+    // 账户上下文已就绪（例如草稿恢复带上来的 ledgerId）就直接落到输入步，
+    // 否则停在 Step 0 选账户——AI 识别同样必须先把 ledgerId 传给后端，
+    // 否则识别出的行没有账本归属，确认入库时会被 ledger_guard 整批跳过。
+    if (route.query.ai === "1") {
+      importSource.value = "ai-image";
+      if (selectedLedgerId.value && currentStep.value === 0)
+        currentStep.value = 1;
+    }
     // #1789：30s 自动保存随页面挂载启动（真实卸载时由 onUnmounted 停止；
     // keep-alive 激活态下继续跑也无害——脏标为假时每 tick 只读三个 ref）
     startAutosave();
@@ -2404,7 +2433,7 @@ export function useImportWizard(
   return {
     router,
     showMatchDrawer,
-    showAiModal,
+    importSource,
     formatGuides,
     steps,
     currentStep,

@@ -4,7 +4,9 @@
     - 有 ready：给全量一键 CTA + 要你判断的次级引导；
     - 无 ready 有 judge：给判断引导（此时分段已自动落到 judge）；
     - 全空：给清空态，不堆三张统计卡。
-    导入交割单 / AI 识别是动作入口，不是待办，统一收口在本区，不进待办队列。
+    导入交割单是动作入口，不是待办，统一收口在本区，不进待办队列。
+    2026-12-08：本区的「AI 识别」入口已撤销——AI 识别是导入向导 Step 1 的一种输入方式，
+    不再是独立通道。对账中心的职责是「处理账上已有但对不上的」，不在原地开第二条录入链。
   -->
   <section class="recon-action-hero">
     <div v-if="loading" class="recon-action-hero__loading">
@@ -58,13 +60,6 @@
         >
           导入交割单
         </button>
-        <button
-          type="button"
-          class="recon-action-hero__shortcut"
-          @click="emit('recognize')"
-        >
-          AI 识别
-        </button>
       </div>
       <p
         v-if="readyCount > 0 && judgeCount > 0"
@@ -101,8 +96,6 @@ const emit = defineEmits<{
   goJudge: [];
   /** 直达导入交割单页面（全空态为主 CTA，其余态为次级文字链） */
   goImport: [];
-  /** 打开 AI 识别弹窗 */
-  recognize: [];
 }>();
 </script>
 

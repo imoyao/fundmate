@@ -705,7 +705,7 @@ issue #1600 的现象是 `.el-button--primary > span` 白字 3.85:1（亮）/ 3.
 收敛点（11 处）：`theme.scss` 的 `.el-button--primary`；`AssetManagement.vue` 的 `.action-button` / `.btn-primary`；
 `welcome/index.vue` 的 `.hover-card-btn:hover` / `.btn-welcome-cta`；`watchlist/index.vue` 的 `.icon-tool-btn.is-active`；
 `WatchlistFilterBar.vue` 两处计数徽标；`RoadCard.vue` 的 `.road-check.is-on`；
-`OcrImportModal.vue` / `RecognizerImportModal.vue` 的 `.ocr-primary-btn`。
+`OcrImportModal.vue` 的 `.ocr-primary-btn`（原并列的 `RecognizerImportModal.vue` 已于 2026-12-08 退役，其同名收敛点随之消失）。
 配套文字统一 `--text-inverse`（`colors.css` 定义、暗色**未覆盖** → 两套主题恒为 `#fff`）。
 
 ### 顺带查实并修掉的 3 个连带缺陷

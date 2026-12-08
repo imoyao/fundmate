@@ -197,18 +197,22 @@ function goToManualEntry() {
 }
 
 /**
- * AI 识别出口：跳对账中心完整页（带 `?recognize=1` 自动打开识别弹窗）。
+ * AI 识别出口：跳**导入向导**（带 `?ai=1` 直接落在 Step 1 的 AI 档）。
  *
  * 此前在 480px 抽屉上叠 width=min(720px,100vw-32px) 的弹窗，弹窗比抽屉还宽；
  * 10 列预览表合计 1140px > 720px 必然横滚，而逐行核对金额/日期正是这流程的核心。
  * 抽屉职责是「快」，识别+核对是重任务，交给完整页。
+ *
+ * 落点为何是导入向导而不是对账中心：AI 识别是**录入**（把外部数据搬进来），
+ * 对账中心是**处理待办**（把账上已有但对不上的修好）。识别完的行要进预览核对、
+ * 再确认入库——这条路径在导入向导里是完整的（可编辑 / 批修 / 基金匹配 / 勾选）。
  *
  * 与 goToManualEntry / goToInventory 同构：走 `visible.value = false` 触发守卫，
  * 填了一半的表单先问「放弃吗」，不能绕过 setter 静默丢用户数据。
  */
 function goToAiRecognize() {
   visible.value = false;
-  router.push({ name: "ReconcileWorkbench", query: { recognize: "1" } });
+  router.push({ name: "InvestmentImport", query: { ai: "1" } });
 }
 </script>
 

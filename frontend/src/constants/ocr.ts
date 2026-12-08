@@ -1,21 +1,21 @@
 /**
  * AI 识别（OCR）文案与判定的**唯一来源**。
  *
- * 全站有四处 AI 识别入口：
- * ① 对账中心弹窗、② 手动记账抽屉弹窗（①② 是同一个组件
- * `RecognizerImportModal`，只是 ② 锁定了场景）、③ 导入向导「AI 识别」弹窗
- * （`AiImportModal`）、④ E账户「AI 识别」面板（`EaccountAiPanel`）。
+ * 全站有三处 AI 识别入口（2026-12-08 收敛，识别弹窗已退役）：
+ * ① 导入向导 Step 1 的 AI 档（`AiInputPanel`，识别交易）、② E账户「AI 识别」面板
+ * （`EaccountAiPanel`，识别持仓）、③ 自选页（`OcrImportModal`，加自选）。
  *
- * 四处的**结果去向**本来就不同（对账草稿 / 导入预览 / 持仓预览），必须分开；
+ * 三处的**结果去向**本来就不同（导入预览 / 持仓预览 / 自选直加），必须分开；
  * 但用户看到的「还剩几次、为什么失败、什么都没识别到」这三类提示必须是同一句。
  * 此前各写一套，漂移出的问题很具体：交易识别的弹窗顶着「今日**持仓**识别额度」，
  * E账户面板失败时只说「AI 识别失败，请稍后重试」——而 503 / 超时其实**不消耗次数**，
  * 不说清楚用户会以为额度被白扣了。
  *
- * 本文件只管文案与判定，不碰任何 UI 结构/样式：弹窗、面板各自决定怎么摆。
+ * 本文件只管文案与判定，不碰任何 UI 结构/样式：面板、页面各自决定怎么摆。
  */
 
 import { apiErrorMessage } from "@/utils/apiError";
+import type { OcrRecognizeMeta } from "@/api/ocr";
 
 /** 额度条标签。不写「持仓 / 交易」——额度按 feature 独立计，入口本身已表明场景 */
 export const OCR_USAGE_LABEL = "今日 AI 识别额度剩余";
@@ -92,6 +92,18 @@ export function duplicateRowsNoticeOf(
   return count > 0
     ? `其中 ${count} 条与已有记录重复，默认跳过入库；如需保留请在预览中逐行勾选`
     : "";
+}
+
+/**
+ * 重复识别提示：同一份内容短时窗内再次识别时明示「刚识别过」+ 本次仍扣配额。
+ * 后端只提示不拦截（模型输出有波动，硬拦会破坏合理重试）；图片与文本两条通道
+ * 都下发 duplicate_hint，故措辞用「这份内容」而非「这张图片」。
+ */
+export function duplicateNoticeOf(meta?: OcrRecognizeMeta): string {
+  const hint = meta?.duplicate_hint;
+  if (!hint) return "";
+  const minutes = Math.max(1, Math.round(hint.seconds_ago / 60));
+  return `这份内容约 ${minutes} 分钟前刚识别过（第 ${hint.count} 次）；本次识别已正常消耗 1 次额度，如需重试请确认结果是否有误`;
 }
 
 /** 识别失败的错误对象形态（axios 响应 + 可能的业务码） */

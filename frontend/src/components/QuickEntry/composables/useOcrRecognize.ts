@@ -18,8 +18,8 @@ import { ElMessage } from "element-plus";
 import { parseImportText, recognizeImage } from "@/api/ocr";
 import type { OcrImportItem, OcrRecognizeMeta } from "@/api/ocr";
 import { getWatchlistItems } from "@/api/watchlist";
+import { duplicateNoticeOf } from "@/constants/ocr";
 import { buildCandidates } from "../ocrImportModel";
-import { duplicateNoticeOf } from "../recognizerImport/recognizerImportModel";
 import type { OcrCandidate } from "../ocrImportModel";
 
 type OcrTab = "image" | "text";

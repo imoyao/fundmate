@@ -9,7 +9,9 @@ WHY
 - #3442 ``OcrImportModal``：底栏 ``v-if="candidates.length === 0"`` 显示「开始识别」，
   ``v-else`` 只剩「导入选中」——识别成功后输入区还在、还能改，但清结果只能切 tab
   走副作用；
-- 对照 ``RecognizerImportModal`` 结果态显式有「重新识别」，说明这是漏接而非语义差异；
+- 对照当时的识别弹窗 ``RecognizerImportModal``（已于 2026-12-08 退役，见
+  ``docs/working-notes/ai-import-unification-plan-2026-12-08.md``）结果态显式有
+  「重新识别」，说明这是漏接而非语义差异；
 - 更早的 #3438 / #3440 是同一原则的另外两面：解锁入口的动作不能把入口移走。
 
 判据（刻意窄：只认同一按钮组里的 v-if ↔ v-else 配对，宁可漏报不可错判）
