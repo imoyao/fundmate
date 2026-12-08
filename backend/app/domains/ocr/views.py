@@ -33,6 +33,7 @@ from app.services.importer.orchestrator import ImportOrchestrator
 
 ocr_bp = APIBlueprint('ocr', __name__, url_prefix='/api/ocr')
 
+
 def _result_data(rows: list, recognizer, usage: dict, *, duplicate_hint: dict | None = None) -> dict:
     """统一组装识别响应：按识别器 max_items 切片，并如实回传截断元信息。
 
