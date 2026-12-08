@@ -26,7 +26,7 @@ from app.services.ai_recognizer.schemas import TransactionCandidateDict
 class TxnRecognizer(BaseRecognizer):
     key = 'txn_import'
     feature = 'txn_import'
-    max_items = 30
+    # 上限统一由 BaseRecognizer.max_items 提供（200）；不再各自设值造成口径漂移
     system_prompt = txn_fields.SYSTEM_PROMPT
 
     def regex_extract(self, text: str) -> List[TransactionCandidateDict]:

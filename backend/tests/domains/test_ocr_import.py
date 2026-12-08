@@ -8,6 +8,7 @@
 不依赖真实火山方舟 Key——通过 monkeypatch 替换 ocr_service 的底层调用。
 """
 
+import base64
 from datetime import date
 
 import pytest
@@ -15,6 +16,7 @@ import pytest
 from app.domains.usage.models import UserUsage
 from app.services import ocr_service
 from app.services.ai_recognizer import guards as ai_guards
+from app.services.ai_recognizer import image_dedup
 from app.services.ai_recognizer import llm as llm_module
 
 
@@ -29,9 +31,11 @@ def _reset_ocr_guards(monkeypatch):
     monkeypatch.setattr(ai_guards, 'OCR_MELTDOWN_THRESHOLD', 1000)
     ai_guards._RATE_LIMIT_BUCKETS.clear()
     ai_guards._MELTDOWN_STATE.clear()
+    image_dedup.reset_for_test()
     yield
     ai_guards._RATE_LIMIT_BUCKETS.clear()
     ai_guards._MELTDOWN_STATE.clear()
+    image_dedup.reset_for_test()
 
 
 def _post(client, url, data):
@@ -315,6 +319,97 @@ class TestTxnImportNavFill:
         assert row['price'] == 0.6588
         assert row['quantity'] == 1000.0
         assert row['amount'] == 658.8
+
+
+class TestTruncationMeta:
+    """识别结果截断必须显式告知（2026-12-08 用户反馈：60 条只回 30 条且无提示）。"""
+
+    def test_no_silent_truncation_at_default_cap(self, client, db, monkeypatch):
+        """识别 35 条 < 默认上限 200：全部返回，truncated=False，total=returned=35。"""
+        codes = [f'{110000 + i}' for i in range(35)]
+        payload = '[' + ','.join(f'{{"code":"{c}","name":"基金{c}"}}' for c in codes) + ']'
+        monkeypatch.setattr(llm_module, 'call_llm', _fake_llm_json(payload))
+        resp = _post(client, '/api/ocr/parse', {'text': ' '.join(codes)})
+        assert resp.status_code == 200
+        data = resp.get_json()['data']
+        assert data['total'] == 35
+        assert data['returned'] == 35
+        assert data['truncated'] is False
+        assert len(data['items']) == 35
+
+    def test_truncation_reports_total_and_returned(self, client, db, monkeypatch):
+        """超过识别器 max_items：按上限返回 + truncated=True（上限取识别器，不再写死 30）。"""
+        from app.services.ai_recognizer.registry import get_recognizer
+
+        recognizer = get_recognizer('watchlist_import')
+        monkeypatch.setattr(recognizer, 'max_items', 3)
+        codes = ['110011', '110012', '110013', '110014', '110015']
+        payload = '[' + ','.join(f'{{"code":"{c}","name":"基金{c}"}}' for c in codes) + ']'
+        monkeypatch.setattr(llm_module, 'call_llm', _fake_llm_json(payload))
+        resp = _post(client, '/api/ocr/parse', {'text': ' '.join(codes)})
+        assert resp.status_code == 200
+        data = resp.get_json()['data']
+        assert data['total'] == 5
+        assert data['returned'] == 3
+        assert data['truncated'] is True
+        assert [it['code'] for it in data['items']] == codes[:3]
+
+
+class TestDuplicateImageHint:
+    """同一图片短时窗重复识别：提示不拦截，配额照常消耗。"""
+
+    def test_same_image_second_call_gets_hint(self, client, db, monkeypatch):
+        """同图第二次识别返回 duplicate_hint，且 usage 仍 +1（不拦截）。"""
+        monkeypatch.setattr(
+            llm_module,
+            'call_llm',
+            lambda content, system_prompt, **kw: '[{"code":"510300","name":"沪深300ETF"}]',
+        )
+        img_b64 = base64.b64encode(b'same-image-bytes').decode('ascii')
+        first = _post(client, '/api/ocr/recognize', {'image_base64': img_b64}).get_json()['data']
+        assert 'duplicate_hint' not in first
+        assert first['usage']['used'] == 1
+
+        second = _post(client, '/api/ocr/recognize', {'image_base64': img_b64}).get_json()['data']
+        assert second['duplicate_hint']['count'] == 2
+        assert second['duplicate_hint']['seconds_ago'] >= 0
+        assert second['usage']['used'] == 2  # 提示但不拦截，配额照常扣
+
+    def test_different_image_no_hint(self, client, db, monkeypatch):
+        """不同图片不命中重复提示（指纹按图片内容）。"""
+        monkeypatch.setattr(
+            llm_module,
+            'call_llm',
+            lambda content, system_prompt, **kw: '[{"code":"510300","name":"沪深300ETF"}]',
+        )
+        a = base64.b64encode(b'image-a').decode('ascii')
+        b = base64.b64encode(b'image-b').decode('ascii')
+        _post(client, '/api/ocr/recognize', {'image_base64': a})
+        second = _post(client, '/api/ocr/recognize', {'image_base64': b}).get_json()['data']
+        assert 'duplicate_hint' not in second
+
+    def test_failed_recognition_not_recorded(self, client, db, monkeypatch):
+        """识别失败返还配额，不应登记为「识别过」：重试成功时无提示。"""
+        from app.core.exceptions import ErrorCode, SBException
+
+        def _fail(content, system_prompt, **kw):
+            raise SBException(
+                code=ErrorCode.OCR_SERVICE_UNAVAILABLE.code,
+                message='识别服务暂时不可用',
+                status_code=ErrorCode.OCR_SERVICE_UNAVAILABLE.http_status,
+            )
+
+        monkeypatch.setattr(llm_module, 'call_llm', _fail)
+        img_b64 = base64.b64encode(b'failed-image').decode('ascii')
+        assert _post(client, '/api/ocr/recognize', {'image_base64': img_b64}).status_code == 503
+
+        monkeypatch.setattr(
+            llm_module,
+            'call_llm',
+            lambda content, system_prompt, **kw: '[{"code":"510300","name":"沪深300ETF"}]',
+        )
+        retry = _post(client, '/api/ocr/recognize', {'image_base64': img_b64}).get_json()['data']
+        assert 'duplicate_hint' not in retry
 
 
 class TestRateLimit:

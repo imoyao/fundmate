@@ -1,4 +1,9 @@
-import type { OcrHoldingRow, OcrScenario, OcrTxnRow } from "@/api/ocr";
+import type {
+  OcrHoldingRow,
+  OcrRecognizeMeta,
+  OcrScenario,
+  OcrTxnRow
+} from "@/api/ocr";
 import type { RecognizerCandidate } from "@/composables/useReconDraft";
 
 /** 预览行：交易行与持仓行的并集，表格按场景取不同列 */
@@ -14,6 +19,35 @@ export interface CodeMatchAsset {
 /** 缺码行数：>0 时禁止进草稿，避免把无身份键的行带到确认端点。 */
 export function countMissingCode(rows: PreviewRow[]): number {
   return rows.filter(row => !row.symbol).length;
+}
+
+/**
+ * 识别结果截断提示（两个识别弹窗共用，避免文案/口径漂移）。
+ *
+ * 只用后端下发的 total/returned/limit，不自己猜；字段缺失时静默（兼容旧后端）。
+ * 用户曾反馈「60 条只识别到 30 条且无提示」——这条提示是数据完整性的最后一道可见性。
+ */
+export function truncationNoticeOf(
+  displayedCount: number,
+  meta?: OcrRecognizeMeta
+): string {
+  if (!meta?.truncated) return "";
+  const total = meta.total ?? displayedCount;
+  const returned = meta.returned ?? displayedCount;
+  const limit = meta.limit ?? returned;
+  const omitted = Math.max(0, total - returned);
+  return `本次共识别到 ${total} 条，仅展示前 ${returned} 条（单次上限 ${limit} 条）——如需处理剩余 ${omitted} 条，请缩小截图范围后重新识别`;
+}
+
+/**
+ * 重复识别提示：同图短时窗内再次识别时明示「刚识别过」+ 本次仍扣配额。
+ * 后端只提示不拦截（模型输出有波动，硬拦会破坏合理重试）。
+ */
+export function duplicateNoticeOf(meta?: OcrRecognizeMeta): string {
+  const hint = meta?.duplicate_hint;
+  if (!hint) return "";
+  const minutes = Math.max(1, Math.round(hint.seconds_ago / 60));
+  return `这张图片约 ${minutes} 分钟前刚识别过（第 ${hint.count} 次）；本次识别已正常消耗 1 次额度，如需重试请确认结果是否有误`;
 }
 
 /**

@@ -33,7 +33,7 @@ _REGEX_ITEM_RE = re.compile(r'(\d{6})\s*([\u4e00-\u9fa5A-Za-z]{2,12})')
 class WatchlistRecognizer(BaseRecognizer):
     key = 'watchlist_import'
     feature = 'ocr_import'
-    max_items = 30
+    # 上限统一由 BaseRecognizer.max_items 提供（200）；不再各自设值造成口径漂移
     system_prompt = _SYSTEM_PROMPT
 
     # ── 正则层（零成本）──

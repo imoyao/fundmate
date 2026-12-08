@@ -315,11 +315,14 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-04 收紧（**非放宽**）：持仓候选 → 记录的字段映射下沉到
     # `services/importer/holding_candidates.py`（名称反查的 type 归并、告警随行、
     # 快照日解析都属业务规则），视图只留编排 ⇒ 214→187、max_func 48→44
+    # 2026-12-08 收紧（**非放宽**）：#3499 修 AI 识别静默截断，响应元信息组装
+    # 收敛为 _result_data 单一出口（docstring 与重复注释一并精简），视图函数
+    # 最长函数 44 → 37，行数维持 187。按 --report 实测回写，只减不增。
     "backend/app/domains/ocr/views.py": {
         "lines": 187,
         "orm_queries": 1,
         "commits": 0,
-        "max_func": 44,
+        "max_func": 37,
     },
     # 2026-10-24 重取（#871 / #2133 收敛，**方案 C**，非放宽）：TWR 两套实现二选一，
     # 保留 `#2133` 的日因子引擎（pnl_calendar daily_pnl 连乘，与收益日历同源），

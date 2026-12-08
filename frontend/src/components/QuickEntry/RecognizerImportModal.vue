@@ -77,6 +77,7 @@
       v-if="previewRows.length > 0"
       :rows="previewRows"
       :scenario="scenario"
+      :meta="recognizeMeta"
       @code-selected="applyCodeMatch"
     />
 
@@ -157,6 +158,7 @@ const {
   recognizing,
   saving,
   previewRows,
+  recognizeMeta,
   remaining,
   quota,
   occupied,

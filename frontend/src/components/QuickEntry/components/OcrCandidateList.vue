@@ -6,6 +6,13 @@
 <template>
   <div class="result-section">
     <div class="result-head">识别到 {{ candidates.length }} 条，可勾选导入</div>
+    <p
+      v-if="truncationNoticeOf(candidates.length, meta)"
+      class="result-truncated"
+      role="status"
+    >
+      {{ truncationNoticeOf(candidates.length, meta) }}
+    </p>
     <div class="candidate-list">
       <!-- a11y-allow 容器内首行就是 el-checkbox，整行点击只是它的热区扩展；
            补 role=button 会把整行读成一个按钮、盖住 checkbox 的语义 -->
@@ -88,8 +95,10 @@
 
 <script setup lang="ts">
 import { Icon as IconifyIconOffline } from "@iconify/vue";
+import type { OcrRecognizeMeta } from "@/api/ocr";
 import type { WatchlistGroup } from "@/api/watchlist";
 import type { OcrCandidate } from "../ocrImportModel";
+import { truncationNoticeOf } from "../recognizerImport/recognizerImportModel";
 
 defineOptions({ name: "OcrCandidateList" });
 
@@ -97,6 +106,8 @@ defineProps<{
   candidates: OcrCandidate[];
   /** 可选的自定义分组（系统分组已由父层滤掉） */
   groups: WatchlistGroup[];
+  /** 识别元信息：截断提示（后端 views.py 下发）；缺字段时不提示，兼容旧后端 */
+  meta?: OcrRecognizeMeta;
 }>();
 
 const emit = defineEmits<{
@@ -124,6 +135,16 @@ const groupFormVisible = defineModel<boolean>("groupFormVisible", {
   font-size: var(--text-small);
   font-weight: 500;
   color: var(--text-primary);
+}
+
+.result-truncated {
+  padding: var(--space-2) var(--space-3);
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-small);
+  color: var(--text-primary);
+  background: var(--bg-soft);
+  border-left: 3px solid var(--color-warning, var(--brand-solid));
+  border-radius: var(--radius-md);
 }
 
 /* 候选列表：去容器背景与边框，改用行间细分隔线（--border-light 极浅暖灰）保持清爽 */

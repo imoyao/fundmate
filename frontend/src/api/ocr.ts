@@ -82,14 +82,35 @@ export interface OcrHoldingRow {
   warnings?: string[];
 }
 
+/** 识别响应的元信息：截断与重复提示（后端 ocr/views.py::_result_data 下发） */
+export interface OcrRecognizeMeta {
+  /** 后端识别出的总条数（切片前） */
+  total?: number;
+  /** 本次实际返回条数（切片后，= min(total, max_items)） */
+  returned?: number;
+  /** 本次识别器上限（= max_items），供前端解释「为何只展示这些」 */
+  limit?: number;
+  /** true = total > returned，前端必须明示「还有 N 条未展示」 */
+  truncated?: boolean;
+  /** 同图短时窗重复识别提示；无历史时后端不下发此字段 */
+  duplicate_hint?: {
+    /** 含本次在内的识别次数 */
+    count: number;
+    /** 距上次识别的秒数 */
+    seconds_ago: number;
+  };
+}
+
 type RecognizeResponse = {
-  data:
+  data: (
     | { items: OcrImportItem[]; usage: unknown }
     | {
         scenario: OcrScenario;
         rows: (OcrTxnRow | OcrHoldingRow)[];
         usage: unknown;
-      };
+      }
+  ) &
+    OcrRecognizeMeta;
   message: string;
 };
 
