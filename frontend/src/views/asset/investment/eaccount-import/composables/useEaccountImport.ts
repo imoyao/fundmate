@@ -19,11 +19,10 @@ import { confirmHoldingImport } from "@/api/importer";
 import { getLedgers, type LedgerItem } from "@/api/ledger";
 import {
   RECOGNIZE_EMPTY_HINT,
+  duplicateNoticeOf,
   duplicateRowsNoticeOf,
   recognizeFailureOf
 } from "@/constants/ocr";
-// duplicateNoticeOf 住在识别弹窗的共享 model（与四处弹窗共用），不在 constants/ocr
-import { duplicateNoticeOf } from "@/components/QuickEntry/recognizerImport/recognizerImportModel";
 import type { AssetSearchItem } from "@/composables/useAssetSearch";
 import { useReconDraft, type ReconDomain } from "@/composables/useReconDraft";
 
@@ -71,7 +70,8 @@ export function useEaccountImport() {
   // #1239 草稿层：导入持仓快照 = 域 A（E账户对账域，域名沿用工作台口径）；恢复落回步骤 0「上传与预览」——
   // result 不随草稿保存，落步骤 1 会因 v-else-if="result" 不成立而内容区空白（#1694）
   const draftDomain: ReconDomain = "A";
-  const { saveDraft, getDraftWithSet, discardDraft } = useReconDraft();
+  const { saveDraft, getDraftWithSet, discardDraft, migrateLegacyDrafts } =
+    useReconDraft();
   const draftBannerVisible = ref(false);
   const pendingDraftMeta = ref<{ savedAt: string; rowCount: number } | null>(
     null
@@ -505,7 +505,7 @@ export function useEaccountImport() {
       result.value = unwrap<ReconcileResult>(res);
       currentStep.value = 1;
       // #1239 草稿层：进入对账结果即丢弃草稿（数据已落库）
-      await discardDraft().catch(() => {});
+      await discardDraft(draftDomain).catch(() => {});
     } catch (e) {
       ElMessage.error(errMsg(e, "对账失败"));
     } finally {
@@ -572,7 +572,7 @@ export function useEaccountImport() {
   /** 检查是否存在同域（A）草稿；存在则返回元数据供 Banner 展示 */
   async function checkDraft(): Promise<boolean> {
     try {
-      const draft = await getDraftWithSet();
+      const draft = await getDraftWithSet(draftDomain);
       if (!draft || draft.domain !== draftDomain) return false;
       pendingDraftMeta.value = {
         savedAt: draft.savedAt,
@@ -589,7 +589,7 @@ export function useEaccountImport() {
    *  落步骤 1 会因模板 v-else-if="result" 不成立而只剩页头与步骤条） */
   async function restoreDraft(): Promise<void> {
     try {
-      const draft = await getDraftWithSet();
+      const draft = await getDraftWithSet(draftDomain);
       if (!draft || draft.domain !== draftDomain) return;
       previewRows.value = draft.rows;
       // 草稿只会来自文件 / AI（persistDraft 对 manual 已早退）。若用户先切到手动分段
@@ -614,14 +614,15 @@ export function useEaccountImport() {
 
   /** 丢弃草稿（Banner「丢弃」入口） */
   async function discardCurrentDraft(): Promise<void> {
-    await discardDraft().catch(() => {});
+    await discardDraft(draftDomain).catch(() => {});
     draftBannerVisible.value = false;
     pendingDraftMeta.value = null;
   }
 
-  // 页面加载后检查同域草稿
-  onMounted(() => {
-    checkDraft();
+  // 页面加载后先把旧版单槽草稿迁到域槽，再检查同域草稿
+  onMounted(async () => {
+    await migrateLegacyDrafts();
+    await checkDraft();
   });
 
   return {

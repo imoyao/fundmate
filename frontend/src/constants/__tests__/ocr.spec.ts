@@ -5,16 +5,20 @@ import {
   LOW_QUOTA,
   OCR_USAGE_LABEL,
   RECOGNIZE_EMPTY_HINT,
+  duplicateNoticeOf,
   duplicateRowsNoticeOf,
   recognizeFailureOf,
   usageHintOf
 } from "../ocr";
 
 /**
- * 口径守卫：四处 AI 识别入口（对账中心弹窗、手动记账抽屉弹窗、导入向导弹窗、
- * E账户面板）共用 `@/constants/ocr`，**不得各自手写一份**。
+ * 口径守卫：AI 识别入口共用 `@/constants/ocr`，**不得各自手写一份**。
  *
- * 判据是源码契约而不是渲染：这四处分散在弹窗、抽屉、面板、composable 里，靠单测
+ * 2026-12-08 起入口收敛为三处（车轱辘式弹窗已退役）：
+ * ① 导入向导 Step 1 的 AI 档（`AiInputPanel`）、② E账户「AI 识别」面板
+ * （`EaccountAiPanel`）、③ 自选页（`OcrImportModal` + `useOcrRecognize`）。
+ *
+ * 判据是源码契约而不是渲染：这几处分散在面板、页面、composable 里，靠单测
  * 挂完整 Vue 实例成本太高；而漂移的形态恰恰是「某处又写死了自己那句话」——
  * 直接在源码里查这些死字符串，比渲染断言更贴得住。
  *
@@ -40,14 +44,11 @@ function codeOnly(src: string): string {
 /** 四处入口的相对路径（相对本 spec） */
 const SURFACES = {
   importWizard:
-    "../../views/asset/investment/import/components/AiImportModal.vue",
+    "../../views/asset/investment/import/components/AiInputPanel.vue",
   eaccountPanel:
     "../../views/asset/investment/eaccount-import/components/EaccountAiPanel.vue",
   eaccountComposable:
-    "../../views/asset/investment/eaccount-import/composables/useEaccountImport.ts",
-  /** 抽屉 / 对账中心共用的识别 composable */
-  drawerComposable:
-    "../../components/QuickEntry/recognizerImport/useRecognizerImport.ts"
+    "../../views/asset/investment/eaccount-import/composables/useEaccountImport.ts"
 } as const;
 
 describe("额度标签：不写场景名", () => {
@@ -136,13 +137,23 @@ describe("已入库重复行：识别完成就要显式提醒", () => {
     expect(notice).toContain("勾选");
   });
 
-  it("四处识别入口都消费同一提醒函数，没各自手写一份", () => {
+  it("识别入口都消费同一提醒函数，没各自手写一份", () => {
     const wizard = codeOnly(read(SURFACES.importWizard));
     const eaccount = codeOnly(read(SURFACES.eaccountComposable));
-    const drawer = codeOnly(read(SURFACES.drawerComposable));
     expect(wizard).toContain("duplicateRowsNoticeOf");
     expect(eaccount).toContain("duplicateRowsNoticeOf");
-    expect(drawer).toContain("duplicateRowsNoticeOf");
+  });
+
+  it("导入向导 Step 1 用三档分段承载 AI，不再有独立弹窗组件", () => {
+    const step = codeOnly(
+      read("../../views/asset/investment/import/components/UploadStep.vue")
+    );
+    // 文件 / 截图 / 文本三档并列：AI 不是独立通道，而是输入区的一种选择
+    expect(step).toContain("INPUT_SOURCES");
+    expect(step).toContain("AiInputPanel");
+    expect(step).not.toContain("AiImportModal");
+    // 三档都要显示账户上下文——AI 识别同样必须带 ledgerId 给后端
+    expect(step).toContain("selectedLedgerId");
   });
 
   it("E账户 AI 识别必须 unwrap 信封，且透传 is_duplicate——否则提醒是死代码", () => {
@@ -152,11 +163,33 @@ describe("已入库重复行：识别完成就要显式提醒", () => {
   });
 });
 
-describe("同内容重复识别提示：图片与文本两条通道都下发、四处都消费", () => {
-  it("导入向导与 E账户都消费 duplicate_hint（此前两处 grep 零命中）", () => {
+describe("同内容重复识别提示：图片与文本两条通道都下发", () => {
+  it("导入向导与 E账户都消费 duplicate_hint", () => {
     const wizard = codeOnly(read(SURFACES.importWizard));
     const eaccount = codeOnly(read(SURFACES.eaccountComposable));
     expect(wizard).toContain("duplicateNoticeOf");
     expect(eaccount).toContain("duplicateNoticeOf");
+  });
+
+  it("措辞用「这份内容」——文本通道不是图片，不能写「这张图片」", () => {
+    const msg = duplicateNoticeOf({
+      duplicate_hint: { count: 2, seconds_ago: 60 }
+    });
+    expect(msg).toContain("这份内容");
+    expect(msg).not.toContain("这张图片");
+  });
+
+  it("明示本次仍消耗 1 次额度，秒数为 0 也至少显示 1 分钟", () => {
+    const msg = duplicateNoticeOf({
+      duplicate_hint: { count: 2, seconds_ago: 0 }
+    });
+    expect(msg).toContain("消耗 1 次额度");
+    expect(msg).toContain("第 2 次");
+    expect(msg).toContain("约 1 分钟前");
+  });
+
+  it("无提示时静默", () => {
+    expect(duplicateNoticeOf(undefined)).toBe("");
+    expect(duplicateNoticeOf({})).toBe("");
   });
 });

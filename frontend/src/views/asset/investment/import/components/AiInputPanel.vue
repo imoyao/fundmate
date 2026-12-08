@@ -1,12 +1,15 @@
 <template>
-  <el-dialog
-    v-model="visible"
-    class="ai-import-dialog"
-    title="AI 识别交易记录"
-    :width="'var(--dialog-width-wide)'"
-    destroy-on-close
-    :close-on-click-modal="false"
-  >
+  <!--
+    AI 识别输入面板（内联形态，2026-12-08）。
+
+    从 `AiImportModal` 的 `el-dialog` 里搬出来：核对动作（10 列、可编辑、批修、
+    基金匹配、勾选）全部交给 Step 2 的 `PreviewStep`，这里只负责「把图片/文本变成行」。
+    原来弹窗把「输入 + 只读预览 + 直接入库」塞在一个 720px 的浮层里，10 列合计 1140px
+    必然横滚，且没有可编辑控件——识别错一行只能删行或整批丢弃。
+
+    形态对齐持仓域已跑通的 `EaccountAiPanel`（内联面板，非弹窗），不引入新的浮层模式。
+  -->
+  <div class="ai-input-panel">
     <!-- 顶部：剩余次数提示（三态：正常 / 紧张 / 用尽，feature 独立限次）。
          #2724 起壳由 SoftBanner 承担：三态配色本就与 info/warning/danger 一一对应 -->
     <SoftBanner class="usage-banner" :variant="usageVariant" :icon="usageIcon">
@@ -21,27 +24,23 @@
       </template>
     </SoftBanner>
 
-    <el-tabs v-model="activeTab" class="ai-tabs" @tab-change="handleTabChange">
-      <!-- ── 图片识别 ── -->
-      <el-tab-pane name="image" label="上传截图">
-        <ImageUploader
-          v-model="imageFile"
-          tip="支持券商 / 基金 App 的持仓或交易截图（含买卖/日期/金额），文件不超过 5MB"
-        />
-      </el-tab-pane>
+    <!-- 介质由父级的一个三档分段决定（上传文件 / 上传截图 / 粘贴文本），
+         面板内部不再套第二层 tabs——两层分段叠在一起，用户要在两个维度里各选一次 -->
+    <ImageUploader
+      v-if="mode === 'image'"
+      v-model="imageFile"
+      tip="支持券商 / 基金 App 的持仓或交易截图（含买卖/日期/金额），文件不超过 5MB"
+    />
 
-      <!-- ── 文本识别 ── -->
-      <el-tab-pane name="text" label="粘贴文本">
-        <el-input
-          v-model="textContent"
-          type="textarea"
-          :rows="8"
-          resize="vertical"
-          class="ai-textarea"
-          placeholder="粘贴交易记录，例如：&#10;易方达中小盘 110011 申购 5000 元 2026-08-01&#10;沪深300ETF 510300 卖出 100 股 2026-07-30"
-        />
-      </el-tab-pane>
-    </el-tabs>
+    <el-input
+      v-else
+      v-model="textContent"
+      type="textarea"
+      :rows="8"
+      resize="vertical"
+      class="ai-textarea"
+      placeholder="粘贴交易记录，例如：&#10;易方达中小盘 110011 申购 5000 元 2026-08-01&#10;沪深300ETF 510300 卖出 100 股 2026-07-30"
+    />
 
     <div v-if="recognitionHint" class="recognition-hint">
       <IconifyIconOffline icon="ep:info-filled" />
@@ -50,8 +49,7 @@
       >
     </div>
 
-    <template #footer>
-      <el-button size="large" @click="visible = false">取消</el-button>
+    <div class="ai-input-panel__footer">
       <el-button
         type="primary"
         size="large"
@@ -62,26 +60,25 @@
         <IconifyIconOffline icon="ep:magic-stick" class="mr-1" />
         开始识别
       </el-button>
-    </template>
-  </el-dialog>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { ElMessage } from "element-plus";
 import { Icon as IconifyIconOffline } from "@iconify/vue";
 import ImageUploader from "@/components/ImageUploader/index.vue";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import { parseImportText, recognizeImage, getOcrUsage } from "@/api/ocr";
 import type { OcrRecognizeMeta, OcrTxnRow } from "@/api/ocr";
-// duplicateNoticeOf 住在识别弹窗的共享 model（与四处弹窗共用），不在 constants/ocr
-import { duplicateNoticeOf } from "@/components/QuickEntry/recognizerImport/recognizerImportModel";
 import {
   EMPTY_QUOTA_HINT,
   LOW_QUOTA,
   OCR_USAGE_LABEL,
   RECOGNIZE_EMPTY_HINT,
   canRecognizeOf,
+  duplicateNoticeOf,
   duplicateRowsNoticeOf,
   recognizeFailureOf,
   usageHintOf,
@@ -89,22 +86,17 @@ import {
 } from "@/constants/ocr";
 
 const props = defineProps<{
-  modelValue: boolean;
   /** 交易账户 id（后端据此回填账户名） */
   ledgerId: number | null;
+  /** 输入介质：截图 / 文本。由导入向导的三档分段控制，面板不自己存切换态 */
+  mode: "image" | "text";
 }>();
+
 const emit = defineEmits<{
-  "update:modelValue": [value: boolean];
-  /** 识别完成，向父组件移交预览行（父组件负责并入既有预览表格与确认流程） */
+  /** 识别完成，向父组件移交预览行（父组件负责并入 Step 2 预览与确认流程） */
   "rows-found": [rows: OcrTxnRow[]];
 }>();
 
-const visible = computed({
-  get: () => props.modelValue,
-  set: val => emit("update:modelValue", val)
-});
-
-const activeTab = ref<"image" | "text">("image");
 const imageFile = ref<File | null>(null);
 const textContent = ref("");
 const recognizing = ref(false);
@@ -114,7 +106,7 @@ const quota = ref(5);
 const occupied = ref(false);
 
 // 文案与图标口径统一走 @/constants/ocr（四处 AI 识别入口唯一来源）：
-// 这里原来手写了一份「今日持仓识别额度」——本弹窗做的是**交易**识别（scenario 固定
+// 这里原来手写了一份「今日持仓识别额度」——本面板做的是**交易**识别（scenario 固定
 // txn_import），标签却写着持仓，用户据此以为次数被别的功能占了。
 const remainingText = computed(() =>
   usageHintOf(remaining.value, occupied.value)
@@ -128,23 +120,19 @@ const usageVariant = computed<"info" | "warning" | "danger">(() => {
 });
 const usageIcon = computed(() => usageIconOf(remaining.value, occupied.value));
 
-// 是否可点 / 为什么不可点与四处入口共用同一判定（额度门槛、图片或文本二选一），
+// 是否可点 / 为什么不可点与其余入口共用同一判定（额度门槛、图片或文本二选一），
 // 这里不再自己写一遍 `remaining <= 0`——那种重复迟早和公共判定错开一档。
 const canRecognize = computed(() =>
   canRecognizeOf({
     remaining: remaining.value,
     occupied: occupied.value,
-    tab: activeTab.value,
+    tab: props.mode,
     hasImage: !!imageFile.value,
     text: textContent.value
   })
 );
 
 const recognitionHint = computed(() => remaining.value > 0);
-
-const handleTabChange = () => {
-  /* 切换输入源时无需清理，识别结果只在点击「开始识别」后产生 */
-};
 
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -173,7 +161,7 @@ const handleRecognize = async () => {
     // `_txn_candidates_to_rows(items, ledger_id)` 在 enrich 阶段回填
     // `ledger_id` / `account_name`，不带则整批行没有账本归属，确认入库时
     // 会被 ledger_guard 全数跳过（「缺少目标账本」）。
-    if (activeTab.value === "image") {
+    if (props.mode === "image") {
       if (!imageFile.value) {
         ElMessage.warning("请先选择图片");
         return;
@@ -220,7 +208,6 @@ const handleRecognize = async () => {
     if (dupNotice) ElMessage.warning(dupNotice);
     const warningCount = rows.filter(r => (r.warnings ?? []).length > 0).length;
     emit("rows-found", rows);
-    visible.value = false;
     reset();
     if (warningCount > 0) {
       ElMessage.warning(
@@ -258,12 +245,10 @@ const reset = () => {
   textContent.value = "";
 };
 
-watch(
-  () => props.modelValue,
-  val => {
-    if (val) void fetchUsage();
-  }
-);
+// 内联面板按档位条件渲染（v-if），每次切到 AI 档都是新挂载，onMounted 足够
+onMounted(() => {
+  void fetchUsage();
+});
 </script>
 
 <!-- lang="scss" 必须保留：本文件使用 &__block 嵌套拼接语法，原生 CSS 嵌套不支持该写法，
@@ -278,6 +263,14 @@ watch(
    仅 3.17:1，紧张态 `--color-warning-ink` 4.68:1 也只是勉强；改为
    --text-primary（12.99~12.39:1）/ --text-secondary（5.24~4.99:1）后均达标。
    语义由 variant 的底色 + 图标 + 边框承担，不染正文（#2726 口径）。 */
+.ai-input-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-standard);
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
 .usage-banner__main {
   display: flex;
   flex: 1;
@@ -313,7 +306,6 @@ watch(
   gap: 6px;
   align-items: flex-start;
   padding: 8px 12px;
-  margin-top: 14px;
   font-size: var(--text-label);
   color: var(--text-secondary);
   background: var(--bg-soft);
@@ -324,6 +316,11 @@ watch(
        且属 tech-debt 的 --brand-* 直调违规。强调靠字重，不靠染色。 */
     color: var(--text-primary);
   }
+}
+
+.ai-input-panel__footer {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .ai-textarea {

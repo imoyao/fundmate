@@ -28,7 +28,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("vue-router", () => ({
-  useRouter: () => ({ push: vi.fn() })
+  useRouter: () => ({ push: vi.fn() }),
+  useRoute: () => ({ query: {} })
 }));
 
 vi.mock("element-plus", () => ({
@@ -40,7 +41,8 @@ vi.mock("@/composables/useReconDraft", () => ({
   useReconDraft: () => ({
     saveDraft: mocks.saveDraft,
     getDraftWithSet: mocks.getDraftWithSet,
-    discardDraft: mocks.discardDraft
+    discardDraft: mocks.discardDraft,
+    migrateLegacyDrafts: vi.fn().mockResolvedValue(undefined)
   })
 }));
 

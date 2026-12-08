@@ -1,185 +1,38 @@
-import type {
-  OcrHoldingRow,
-  OcrRecognizeMeta,
-  OcrScenario,
-  OcrTxnRow
-} from "@/api/ocr";
-import type { RecognizerCandidate } from "@/composables/useReconDraft";
+import type { OcrHoldingRow, OcrRecognizeMeta, OcrTxnRow } from "@/api/ocr";
+
+/**
+ * 识别预览的共享类型与提示。
+ *
+ * 2026-12-08 大幅瘦身：`RecognizerImportModal`（对账中心 / 记一笔抽屉共用的识别弹窗）
+ * 退役后，场景路由、候选组装、补码、失败文案等全部失去调用方——场景已固定为
+ * `txn_import`（识别只发生在导入向导 Step 1），候选组装由 `onAiRowsFound` 负责，
+ * 文案与判定统一收口到 `@/constants/ocr`。
+ *
+ * 这里只剩两样还有活口的东西：
+ * - `PreviewRow`：交易行与持仓行的并集，自选页 `OcrCandidateList` 用；
+ * - `truncationNoticeOf`：截断提示，自选页候选列表用。
+ *
+ * 新增用途前先想清楚：AI 识别的**结果去向**现在只有三条（导入预览 / 持仓预览 /
+ * 自选直加），不要再往这里加第四条通道的专用逻辑。
+ */
 
 /** 预览行：交易行与持仓行的并集，表格按场景取不同列 */
 export type PreviewRow = OcrTxnRow | OcrHoldingRow;
 
-/** 代码匹配结果：只取回填需要的字段，避免模型层依赖搜索组件的完整类型 */
-export interface CodeMatchAsset {
-  code: string;
-  name: string;
-  type: string;
-}
-
-/** 缺码行数：>0 时禁止进草稿，避免把无身份键的行带到确认端点。 */
-export function countMissingCode(rows: PreviewRow[]): number {
-  return rows.filter(row => !row.symbol).length;
-}
-
 /**
- * 识别结果截断提示（两个识别弹窗共用，避免文案/口径漂移）。
+ * 截断提示：识别到的行数多于单次上限时，明示「只展示了多少、还剩多少没展示」。
  *
- * 只用后端下发的 total/returned/limit，不自己猜；字段缺失时静默（兼容旧后端）。
- * 用户曾反馈「60 条只识别到 30 条且无提示」——这条提示是数据完整性的最后一道可见性。
+ * 后端曾经静默截断——界面只显示前 N 条、也不说还有剩下的，用户以为识别全了。
+ * 缺字段（旧后端不返回 total/returned）一律静默，避免把 undefined 拼进文案。
  */
 export function truncationNoticeOf(
-  displayedCount: number,
+  returned: number,
   meta?: OcrRecognizeMeta
 ): string {
-  if (!meta?.truncated) return "";
-  const total = meta.total ?? displayedCount;
-  const returned = meta.returned ?? displayedCount;
-  const limit = meta.limit ?? returned;
-  const omitted = Math.max(0, total - returned);
-  return `本次共识别到 ${total} 条，仅展示前 ${returned} 条（单次上限 ${limit} 条）——如需处理剩余 ${omitted} 条，请缩小截图范围后重新识别`;
-}
-
-/**
- * 重复识别提示：同一份内容短时窗内再次识别时明示「刚识别过」+ 本次仍扣配额。
- * 后端只提示不拦截（模型输出有波动，硬拦会破坏合理重试）；图片与文本两条通道
- * 都下发 duplicate_hint，故措辞用「这份内容」而非「这张图片」。
- */
-export function duplicateNoticeOf(meta?: OcrRecognizeMeta): string {
-  const hint = meta?.duplicate_hint;
-  if (!hint) return "";
-  const minutes = Math.max(1, Math.round(hint.seconds_ago / 60));
-  return `这份内容约 ${minutes} 分钟前刚识别过（第 ${hint.count} 次）；本次识别已正常消耗 1 次额度，如需重试请确认结果是否有误`;
-}
-
-/**
- * 把用户选中的代码回填到所有同名且仍缺码的行。
- *
- * 只改「同一只标的」的缺码行：已有代码的行不覆盖，名称不同的行不串改。
- * 返回实际改动的行，调用方据此标记 hash_stale / 提示条数。
- */
-export function applyCodeToRows(
-  rows: PreviewRow[],
-  targetName: string,
-  asset: CodeMatchAsset
-): PreviewRow[] {
-  const changed: PreviewRow[] = [];
-  for (const row of rows) {
-    if (row.symbol || row.name !== targetName) continue;
-    row.symbol = asset.code;
-    row.name = asset.name;
-    row.type = asset.type;
-    row.warnings = (row.warnings ?? []).filter(
-      w => !w.includes("未识别到基金代码")
-    );
-    changed.push(row);
-  }
-  return changed;
-}
-
-/** 输入方式 */
-export type ImportTab = "image" | "text";
-
-/** 场景切换（决定落入域 C / 域 A）；scenarioLock 时整组隐藏 */
-export type ScenarioOption = Extract<
-  OcrScenario,
-  "txn_import" | "holding_import"
->;
-
-/** 显式标注取值类型，供 SegmentedControl 泛型推断（数组字面量会把 value 拓宽成 string） */
-export const SCENARIO_OPTIONS: { label: string; value: ScenarioOption }[] = [
-  { label: "交易识别", value: "txn_import" },
-  { label: "持仓识别", value: "holding_import" }
-];
-
-export const IMPORT_TAB_OPTIONS: { label: string; value: ImportTab }[] = [
-  { label: "上传图片", value: "image" },
-  { label: "粘贴文本", value: "text" }
-];
-
-/** 场景展示名：锁定态与可切换态共用，避免两个入口各写一份文案 */
-export const SCENARIO_LABELS: Record<ScenarioOption, string> = {
-  txn_import: "交易识别",
-  holding_import: "持仓识别"
-};
-
-export function scenarioLabelOf(scenario: ScenarioOption): string {
-  return SCENARIO_LABELS[scenario];
-}
-
-/** 保存草稿成功文案：两个入口共用，避免同一操作弹两条近似 toast */
-export const SAVED_DRAFT_MESSAGE = "已存入对账草稿，请在统一对账中心确认入库";
-
-/**
- * 额度三态 / 「开始识别」可点 / 识别失败文案 —— 这四项是**四处 AI 识别入口共用**的
- * 口径，定义在 `@/constants/ocr`（唯一来源）。此处原样再导出，保持既有引用不变，
- * 也避免「弹窗在这里、面板在那里」各留一份。
- */
-export {
-  DEFAULT_QUOTA,
-  EMPTY_QUOTA_HINT,
-  LOW_QUOTA,
-  RECOGNIZE_EMPTY_HINT,
-  canRecognizeOf,
-  duplicateRowsNoticeOf,
-  recognizeFailureOf,
-  usageHintOf,
-  usageIconOf,
-  usageStateClassOf,
-  type RecognizeError
-} from "@/constants/ocr";
-
-/** 场景 → 用量统计的 feature key */
-export function usageFeatureOf(scenario: ScenarioOption): string {
-  return scenario === "txn_import" ? "txn_import" : "holding_import";
-}
-
-/** 场景 → 对账域：交易进域 C（对账单），持仓进域 A（E账户） */
-export function domainOf(scenario: ScenarioOption): "A" | "C" {
-  return scenario === "txn_import" ? "C" : "A";
-}
-
-/** 场景 → 候选行 kind 标记（工作台按 kind 路由） */
-function kindOf(scenario: ScenarioOption): "txn" | "holding" {
-  return scenario === "txn_import" ? "txn" : "holding";
-}
-
-/**
- * 预览行 → 草稿候选行。
- * 交易场景把关联账户 id 直接打入候选行，提交时无需再次选择（域 C 按账本隔离）。
- */
-export function buildCandidates(
-  rows: PreviewRow[],
-  scenario: ScenarioOption,
-  ledgerId: number | null
-): RecognizerCandidate[] {
-  const kind = kindOf(scenario);
-  return rows.map(r => {
-    // 深拷贝成纯对象：预览行存在 `ref` 里，嵌套数组（如 warnings）会被 Vue 包成 Proxy，
-    // 而 IndexedDB 的 structured clone 不接受 Proxy —— 带 warnings 的交易行会在
-    // 「确认进草稿」时抛 DataCloneError，表现为点了没反应（持仓行无嵌套字段，故不发作）。
-    const base = JSON.parse(JSON.stringify({ ...r, kind })) as Record<
-      string,
-      unknown
-    >;
-    if (scenario === "txn_import" && ledgerId) {
-      base.ledger_id = ledgerId;
-    }
-    return base as unknown as RecognizerCandidate;
-  });
-}
-
-/** 额度为 0 时点「开始识别」的提示已随其余口径移入 `@/constants/ocr`（此文件再导出） */
-
-/** 图片 → base64（去掉 `data:...;base64,` 前缀） */
-export function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = reader.result as string;
-      const base64 = result.split(",")[1] ?? result;
-      resolve(base64);
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
+  const total = meta?.total;
+  const limit = meta?.limit;
+  const shown = meta?.returned ?? returned;
+  if (!meta?.truncated || !total || !limit) return "";
+  const omitted = Math.max(0, total - shown);
+  return `本次共识别到 ${total} 条，仅展示前 ${shown} 条（单次上限 ${limit} 条）——如需处理剩余 ${omitted} 条，请缩小截图范围后重新识别`;
 }
