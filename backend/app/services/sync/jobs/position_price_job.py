@@ -53,6 +53,7 @@ from typing import Any, Dict, List, Optional
 
 from app.core.constants import ValuationMode
 from app.core.money import Money
+from app.core.symbol_utils import strip_exchange_prefix
 from app.core.time_utils import now_shanghai, today_shanghai
 from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
@@ -89,35 +90,10 @@ SKIP_OTHER_TYPE = 'unsupported_asset_type'
 def refresh_position_prices_after_import(db) -> Dict[str, Any]:
     """导入提交后**静默**回写一次持仓现价（#2232 项 3）。
 
-    ## 为什么必须做
-
-    导入落库时持仓的 ``current_price`` 系用成本价初始化（``orchestrator_commit`` 多处
-    ``price=0`` / ``avg_price``），而**真正的现价**由**每日 22:15** 的 ``position_price``
-    才回写（``DEFAULT_POSITION_PRICE_CRON = '15 22 * * *'``）。于是白天导入的用户，会在
-    「我的持仓」看到**盈亏恒为 0**（市值等于成本）——最坏一直错到次日 22:15。
-    该 job 自己的注释就写着这个后果：*「否则「导入时 avg_price == current_price」会让
-    盈亏恒为 0」*。用户据此会判断「导入没生效 / 这个 App 算错了」。
-
-    ## 为什么能在这里跑
-
-    本 job **纯本地读、不联网**（``NullAdapter``，只读 ``daily_worth`` / ``price_history``），
-    幂等、无上游请求、无限流风险；开销是 1~2 次批查询 + 若干 UPDATE —— 导入路径多花的
-    是**毫秒级**，不值得为它引入后台任务机制（仓库当前也没有）。
-
-    ## 为什么「静默」而不是给用户一个按钮
-
-    这是**数据正确性的收尾**，不是用户要做的决定：让用户去点「更新市价」，等于把系统
-    该做的事变成他的作业（#2232 卡里用户的原话：*「3 是否应该后台静默做，而不是让用户
-    告知？」*）。
-
-    ## 边界
-
-    - **失败不得影响导入**：调用方必须 ``try/except`` 记日志 —— 导入此时已经提交成功，
-      回写失败只是价格暂时陈旧，下次调度会补；
-    - **只覆盖「库里已有价源」的标的**：场外看 ``daily_worth``（当天已落库的确认净值），
-      场内看 ``price_history``（当日收盘价由 17:30 的 ``price_history`` job 落库）。
-      新导入的场内标的若还没行情行，这里写不进去 —— 那属另一个窗口（当日盘后补齐），
-      不是本函数的目标。
+    为什么要做、为什么必须静默、失败边界，见调用方
+    ``importer/orchestrator_commit.refresh_prices_best_effort`` 的 docstring——本函数
+    只负责「跑哪个 job」，不重述一遍理由。本 job 纯本地读、不联网、幂等，导入路径
+    多花的是毫秒级开销。
     """
     return PositionPriceSyncJob(db).run()
 
@@ -355,7 +331,15 @@ class PositionPriceSyncJob(SyncJob):
 
     @staticmethod
     def _fund_code(pos: Position) -> str:
-        code = (pos.symbol or '').strip()
+        """持仓 symbol → `daily_worth` 用的裸 6 位基金代码（查不到返回空串）。
+
+        ⚠️ 必须先剥交易所前缀：`daily_worth.fund_code` / `funds.fund_code` 恒为裸码，
+        而存量里存在 `SZ160222` 这类形态（`catalog_enrich` 把 16x 代码一律判成场内，
+        实际 160222 是场外基金；审计见 `scripts/audit_symbol_venue_conformance.py`）。
+        只按「6 位纯数字」判断会让这类行静默落进 `no_nav_in_market_db`：现价永不更新、
+        盈亏恒为 0，且不报错——正是本 job 最该防的那种失败。
+        """
+        code = strip_exchange_prefix(pos.symbol or '')
         return code if len(code) == 6 and code.isdigit() else ''
 
     def _classify(self, pos: Position) -> str:

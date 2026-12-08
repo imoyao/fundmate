@@ -86,6 +86,27 @@ def test_writes_confirmed_nav_in_price_units(job, db, make_position):
     assert pos.current_price != pos.avg_price
 
 
+def test_prefixed_symbol_still_hits_bare_nav(job, db, make_position):
+    """持仓 symbol 带交易所前缀（`SZ160222`）时仍要能查到裸码净值。
+
+    为什么会有这种行：`catalog_enrich` 把 16x 代码一律判成场内形态（`SZ160222` +
+    venue=EXCHANGE），而 160222 实为**场外**基金（`daily_worth.fund_code='160222'`）。
+    历史库里这类形态债由 `scripts/audit_symbol_venue_conformance.py` 兜出（本机 83 行）。
+    若不剥前缀，`_fund_code` 只认「6 位纯数字」→ 返回空串 → 该持仓永远落进
+    `no_nav_in_market_db`，现价停在成本价、盈亏恒为 0，且**不报错**。
+    """
+    pos = make_position(
+        symbol='SZ160222', name='国泰国证食品饮料行业指数A', asset_type='fund', quantity=1000, avg_price=0.69
+    )
+    _add_nav(db, '160222', 0.7105, days_ago=1)
+
+    result = job.run()
+
+    assert result['stats']['success'] == 1
+    db.refresh(pos)
+    assert Money.price_units_to_yuan(pos.current_price) == pytest.approx(0.7105)
+
+
 def test_unchanged_price_is_not_rewritten(job, db, make_position):
     """同价不写：避免每次调度都把 updated_at 刷成今天，让「何时真正更新过」失真。
 

@@ -11,7 +11,7 @@ from datetime import date
 from pathlib import Path
 
 from app.domains.ledgers.models import Ledger
-from app.domains.positions.models import Position
+from app.domains.positions.models import FundCompanyObservation, Position
 from app.domains.transactions.models import Transaction
 from app.services.importer.orchestrator import ImportOrchestrator
 
@@ -174,3 +174,39 @@ def test_commit_holdings_skips_snapshot_without_cleared_at(db, make_position):
     assert result['skipped'] == 1
     db.refresh(pos)
     assert pos.ownership_status == 'cleared'
+
+
+def test_commit_holdings_stores_bare_code_for_prefixed_fund_symbol(db):
+    """AI 识别给出的 `SZ160222` 形态：持仓与基金公司观察值都必须落成裸码。
+
+    为什么：`catalog_enrich` 把 16x 代码一律判成场内（`symbol=SZ160222` +
+    `venue=EXCHANGE`），而 160222 实为**场外**指数基金（`funds.fund_code='160222'`）。
+    持仓侧 `resolve_snapshot_intent` 会按 venue（这里 asset_type='fund' → OTC）归一成
+    裸码，但 `record_fund_company_observations` 直接拿预览行 symbol 当 `fund_code`——
+    不剥前缀就写成 `SZ160222`，`fund_company_backfill` 用裸码 `in_` 查 `funds` 零命中，
+    观察值静默丢失（不报错、不计数，只体现在覆盖率不涨）。
+    """
+    orch = _orch(db)
+    ledger = orch.get_or_create_e_account_ledger()
+    row = {
+        'symbol': 'SZ160222',
+        'name': '国泰国证食品饮料行业指数A',
+        'type': 'fund',
+        'quantity': 3213.765,
+        'price': 0.7105,
+        'amount': 2283.32,
+        'snapshot_date': '2026-12-05',
+        'ledger_id': ledger.id,
+        'account_name': '基金E账户',
+        'source': 'ai_holding',
+        'fund_manager': '国泰基金管理有限公司',
+    }
+
+    result = orch.commit_holdings([row])
+
+    assert result['imported'] == 1
+    # 持仓按 OTC 约定存裸码（与既有 160222 行同形，不产生重复持仓）
+    assert [p.symbol for p in db.query(Position).all()] == ['160222']
+    # 观察值同样必须是裸码，否则 market 域 job 按 fund_code 反查不到这只基金
+    observations = db.query(FundCompanyObservation).all()
+    assert [o.fund_code for o in observations] == ['160222']
