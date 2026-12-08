@@ -41,7 +41,7 @@ from app.services.import_records import StandardTransactionRecord, compute_recor
 from app.services.importer.orchestrator import ImportOrchestrator
 from app.services.job_base import SyncJob
 from app.services.position_scope import active_holdings
-from app.services.sync.dividend_holding_guard import was_held_on
+from app.services.sync.dividend_holding_guard import held_shares_on
 
 # 事件回看窗口：全 history 抓取，但只有最近的事件才可能有对应持仓变动；400 天覆盖年报 + 中期。
 EVENT_LOOKBACK_DAYS = 400
@@ -298,10 +298,10 @@ class DividendSplitSyncJob(SyncJob):
         股票混合方案（「10送3股派0.6元」）会拆成两条：现金分红 + 送转股（#541）。
         此前折叠成一条，现金那半分被整笔吞掉。
 
-        同一事件按持仓行**逐户**发出（#2372）：每条记录携带该持仓行的
-        ``ledger_id`` / ``account_name``——账户 ID 才是归属权威键；份额/金额按
-        **该行自己的持仓**测算（家庭汇总口径会把 A 账户的分红记到 B 账户头上）。
-        0 份额持仓行跳过（不写 0 金额流水）。
+        同一事件按持仓行**逐户**发出（#2372）：记录携带该行的 ``ledger_id`` /
+        ``account_name``（归属权威键）；份额/金额按**该行在除息日的净份额**测算
+        （家庭汇总口径会把 A 账户的分红记到 B 账户头上），净份额为 0 的行跳过。
+        不取 ``p.quantity``：400 天窗口下用今天的份额算历史除息日会随买卖漂移。
 
         **没有归属账本的持仓行不产生记录**（2026-11-28）：账本是分红归属的唯一权威，
         `ledger_id IS NULL` 意味着这笔钱还没被认领到任何账户。此时补一个「默认账本」
@@ -336,12 +336,12 @@ class DividendSplitSyncJob(SyncJob):
 
         records: List[StandardTransactionRecord] = []
         for p in assigned:
+            # 份额取除息日净额（None=无份额证据→沿用现状）；不用今天的 quantity，见 held_shares_on。
             # Decimal(str(...)) 不能丢：min_unit_to_shares 返回 float（#2372 实测 TypeError）。
-            held = Decimal(str(Money.min_unit_to_shares(p.quantity)))
+            units = held_shares_on(self.db, p, ex_date)
+            held = Decimal(str(Money.min_unit_to_shares(p.quantity if units is None else units)))
             if held <= 0:
-                continue  # 0 份额持仓行：不写 0 金额流水
-            if not was_held_on(self.db, p, ex_date):
-                continue  # 除息日已清仓：悬空流水 reattach 后持仓行可能仍是 active
+                continue  # 除息日当天没有份额（已清仓 / 当时还没建仓）：不写 0 金额流水
             acct = {'account_name': p.account_name or '', 'ledger_id': p.ledger_id}
             records.extend(
                 self._position_records(
