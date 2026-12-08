@@ -62,6 +62,7 @@ from app.core.symbol_utils import strip_exchange_prefix, symbol_identity
 from app.core.time_utils import now_shanghai
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
+from app.services.dangling_identity import venue_compatible
 from app.services.job_base import IN_CHUNK_SIZE, JobStatus, SyncJob
 from app.services.position_recompute_entry import recompute_if_safe
 
@@ -250,13 +251,10 @@ class OrphanBackfillJob(SyncJob):
     def _load_literal_index(
         self, identities: set, families: set
     ) -> Dict[tuple, Tuple[Tuple[int, Optional[str], str], ...]]:
-        """按字面量批量取持仓，建 `(family_id, ledger_id, 去前缀symbol) ->
-        (position_id, asset_type, symbol_norm)` 索引。
+        """按字面量批量取持仓，建 `(family_id, ledger_id, 去前缀symbol) -> 持仓元组` 索引。
 
-        用于身份路径未命中时的回退匹配。**不按 `symbol_norm` 过滤**——因为回退要兜的正是
-        「孤儿 `asset_type` 缺失 / 与持仓不一致、导致身份键错位」的那类：此时候选持仓的
-        `symbol_norm` 并不在孤儿身份集合里，若按 `symbol_norm.in_(identities)` 过滤会直接漏掉它。
-        改为按 `family_id` 取该 family 全部持仓（持仓量级远小于流水，可接受），再在内存里按字面量建键。
+        用于身份路径未命中时的回退。**不按 `symbol_norm` 过滤**：回退要兜的正是身份键错位的
+        legacy 行，按身份集合过滤会直接漏掉；改取该 family 全部持仓（量级远小于流水）。
         """
         index: Dict[tuple, List[tuple]] = {}
         for pos in self.db.query(Position).filter(Position.family_id.in_(families)).all():
@@ -278,6 +276,7 @@ class OrphanBackfillJob(SyncJob):
         通过才挂。这样既不凭空发明身份键，也不会因孤儿 `asset_type` 缺失而漏挂本可挂的持仓
         （真实库实测：大量 legacy 流水 `asset_type` 为 NULL，但同 (family, ledger) 下确有字面量
         相同的持仓；而 `SZ011341` 这类带错前缀的脏 symbol，其真实 venue 只能由持仓侧定）。
+        但校验用的是**持仓侧** `asset_type`，等于替流水改判场所：场内外同码（163208）会把场内卖出挂进场外申购仓，故先过 `venue_compatible`。
 
         返回挂上的 `position_id`（未挂返回 None），供调用方纳入份额重算集合。
         """
@@ -290,7 +289,8 @@ class OrphanBackfillJob(SyncJob):
         valid = [
             pos_id
             for (pos_id, pos_asset_type, pos_symbol_norm) in cands
-            if symbol_identity(txn.symbol, pos_asset_type) == pos_symbol_norm
+            if venue_compatible(txn.asset_type, pos_asset_type)
+            and symbol_identity(txn.symbol, pos_asset_type) == pos_symbol_norm
         ]
         if len(valid) == 1:
             txn.position_id = valid[0]

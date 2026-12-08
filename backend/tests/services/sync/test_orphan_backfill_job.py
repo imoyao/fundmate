@@ -368,6 +368,55 @@ def test_literal_fallback_no_position_when_no_matching_holder(db):
     assert result['stats']['attached'] == 0
 
 
+def test_exchange_flow_never_attaches_to_otc_position_of_same_code(db):
+    """场内成交不得按字面量挂进场外同码持仓（2026-12-07 真库 4 只 LOF）。
+
+    场内外用**同一数字代码**但是两本份额账（`SZ163208` 场内 vs `163208` 场外）。
+    旧实现：身份 `EXCHANGE:SZ163208` 未命中（场内无仓）→ 字面量回退 → 用**持仓侧**
+    `asset_type='fund'` 复算 `symbol_identity('SZ163208', 'fund') == 'OTC:163208'`
+    通过校验 → 场内卖出挂进场外申购仓，之后永远扣不出份额（重算闸门拒绝净额 ≤ 0），
+    对账恒报「券商流水应剩 −69 份 / 账本现记 68 份」。
+
+    修复后：流水 venue 明确为 EXCHANGE，场外持仓被排除 → 留作孤儿，交域 C / 人工。
+    """
+    otc = _position(db, '163208', asset_type='fund')
+    txn = _orphan(db, 'SZ163208', txn_type='sell', asset_type='etf')
+
+    result = _job(db).run()
+
+    db.refresh(txn)
+    assert txn.position_id is None, '场内卖出不得挂到场外同码持仓'
+    assert txn.entry_status is None  # 未挂回不得清 orphan 标记
+    assert result['stats']['attached'] == 0
+    assert result['stats']['no_position'] == 1
+    db.refresh(otc)
+    assert otc.ownership_status == 'active'
+
+
+def test_exchange_flow_still_attaches_to_exchange_position(db):
+    """同场所（场内）持仓存在时回退照常生效——修复只掐跨场所，不放宽成「一律不挂」。"""
+    etf = _position(db, 'SZ163208', asset_type='etf')
+    txn = _orphan(db, 'SZ163208', txn_type='sell', asset_type='etf', quantity=100)
+
+    result = _job(db).run()
+
+    db.refresh(txn)
+    assert txn.position_id == etf.id
+    assert result['stats']['attached'] == 1
+
+
+def test_otc_flow_never_attaches_to_exchange_position_of_same_code(db):
+    """反向同理：场外流水不得回退挂进场内同码持仓（场内外双向都要拦）。"""
+    _position(db, 'SZ162411', asset_type='etf')
+    txn = _orphan(db, '162411', txn_type='buy', asset_type='fund')
+
+    result = _job(db).run()
+
+    db.refresh(txn)
+    assert txn.position_id is None
+    assert result['stats']['attached'] == 0
+
+
 # ── 挂回后必须重算派生份额（017074 幽灵持仓回归）──
 
 

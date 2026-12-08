@@ -47,20 +47,33 @@ def symbol_forms(symbol: str | None) -> set[str]:
     return {value, code, f'SH{code}', f'SZ{code}', f'BJ{code}'}
 
 
+def venue_compatible(asset_type_a, asset_type_b) -> bool:
+    """两侧都判得出交易场所时，必须是**同一场所**；任一侧判不出则放行。
+
+    场内（stock/etf/bond）与场外（fund/money_fund）可能共用同一个数字代码——``163208``
+    既是场内 LOF，也是场外基金，两本份额账互不相通。只比归一码会把它们当同一标的，
+    把场内卖出挂进场外申购仓（2026-12-07 真库实测 4 只 LOF）。
+
+    放行「一侧判不出」是 #1947 的既有兜底：legacy 流水的 ``asset_type`` 为 NULL 时，
+    场所只能由持仓侧定，此时拒绝等于永久漏挂。
+    """
+    venue_a = venue_of_asset_type(asset_type_a)
+    venue_b = venue_of_asset_type(asset_type_b)
+    return not (venue_a and venue_b) or venue_a == venue_b
+
+
 def same_identity(symbol_a, asset_type_a, symbol_b, asset_type_b) -> bool:
     """两个「代码 + 资产类型」是否指向同一标的：场所必须相容、归一码必须有交集。
 
     只看归一码不够：``000001`` 既是场外基金（华夏成长），也是 ``SZ000001`` 平安银行。
-    场所（``asset_type → venue``）两侧都判得出且不同 → 直接判「不是同一标的」；
+    场所判据见 ``venue_compatible``（两侧都判得出且不同 → 直接判「不是同一标的」）；
     任一侧判不出场所时退回「同归一码即同标的」，与 ``_find_existing_position`` 同口径。
     """
     if not symbol_a or not symbol_b:
         return False
     if symbol_a.strip().upper() == symbol_b.strip().upper():
         return True
-    venue_a = venue_of_asset_type(asset_type_a)
-    venue_b = venue_of_asset_type(asset_type_b)
-    if venue_a and venue_b and venue_a != venue_b:
+    if not venue_compatible(asset_type_a, asset_type_b):
         return False
     return bool(symbol_forms(symbol_a) & symbol_forms(symbol_b))
 
