@@ -5,6 +5,7 @@ import {
   LOW_QUOTA,
   OCR_USAGE_LABEL,
   RECOGNIZE_EMPTY_HINT,
+  duplicateRowsNoticeOf,
   recognizeFailureOf,
   usageHintOf
 } from "../ocr";
@@ -43,7 +44,10 @@ const SURFACES = {
   eaccountPanel:
     "../../views/asset/investment/eaccount-import/components/EaccountAiPanel.vue",
   eaccountComposable:
-    "../../views/asset/investment/eaccount-import/composables/useEaccountImport.ts"
+    "../../views/asset/investment/eaccount-import/composables/useEaccountImport.ts",
+  /** 抽屉 / 对账中心共用的识别 composable */
+  drawerComposable:
+    "../../components/QuickEntry/recognizerImport/useRecognizerImport.ts"
 } as const;
 
 describe("额度标签：不写场景名", () => {
@@ -115,5 +119,44 @@ describe("判定本身", () => {
     expect(recognizeFailureOf({ code: "ECONNABORTED" }).message).toContain(
       "不消耗次数"
     );
+  });
+});
+
+describe("已入库重复行：识别完成就要显式提醒", () => {
+  it("无重复行静默；有重复行报条数 + 默认跳过 + 可勾选保留口径", () => {
+    expect(duplicateRowsNoticeOf([])).toBe("");
+    expect(duplicateRowsNoticeOf([{ is_duplicate: false }])).toBe("");
+    const notice = duplicateRowsNoticeOf([
+      { is_duplicate: true },
+      { is_duplicate: false },
+      { is_duplicate: true }
+    ]);
+    expect(notice).toContain("2 条");
+    expect(notice).toContain("默认跳过");
+    expect(notice).toContain("勾选");
+  });
+
+  it("四处识别入口都消费同一提醒函数，没各自手写一份", () => {
+    const wizard = codeOnly(read(SURFACES.importWizard));
+    const eaccount = codeOnly(read(SURFACES.eaccountComposable));
+    const drawer = codeOnly(read(SURFACES.drawerComposable));
+    expect(wizard).toContain("duplicateRowsNoticeOf");
+    expect(eaccount).toContain("duplicateRowsNoticeOf");
+    expect(drawer).toContain("duplicateRowsNoticeOf");
+  });
+
+  it("E账户 AI 识别必须 unwrap 信封，且透传 is_duplicate——否则提醒是死代码", () => {
+    const src = codeOnly(read(SURFACES.eaccountComposable));
+    expect(src).toContain("unwrap<{");
+    expect(src).toContain("is_duplicate: r.is_duplicate");
+  });
+});
+
+describe("同内容重复识别提示：图片与文本两条通道都下发、四处都消费", () => {
+  it("导入向导与 E账户都消费 duplicate_hint（此前两处 grep 零命中）", () => {
+    const wizard = codeOnly(read(SURFACES.importWizard));
+    const eaccount = codeOnly(read(SURFACES.eaccountComposable));
+    expect(wizard).toContain("duplicateNoticeOf");
+    expect(eaccount).toContain("duplicateNoticeOf");
   });
 });

@@ -22,6 +22,7 @@ import {
   countMissingCode,
   domainOf,
   duplicateNoticeOf,
+  duplicateRowsNoticeOf,
   fileToBase64,
   recognizeFailureOf,
   usageFeatureOf,
@@ -216,6 +217,12 @@ export function useRecognizerImport(opts: {
       const { rows, meta } = await requestRows();
       recognizeMeta.value = meta;
       warnIfDuplicate(meta);
+      // 已入库重复行显式汇总：后端 preview_records 已按 import_hash 精确指纹 +
+      // 跨来源近似命中查库打 is_duplicate，但此前只在预览表角落的「重复」小标签里，
+      // 识别完成那一刻只报条数——用户据此反馈「有重复却没提醒」。这里补齐一句话；
+      // 措辞与 #1882 一致：默认跳过、可勾选保留，不承诺「已拦截」（那是落库阶段的事）。
+      const dupNotice = duplicateRowsNoticeOf(rows);
+      if (dupNotice) ElMessage.warning(dupNotice);
       if (rows.length === 0) {
         // 文本通道把错误落在输入框下方（用户视线在文本域上），图片通道走全局提示
         if (activeTab.value === "text") {

@@ -387,6 +387,9 @@ describe("识别元信息提示", () => {
     });
     expect(msg).toContain("第 2 次");
     expect(msg).toContain("消耗 1 次额度");
+    // 文本通道也下发 duplicate_hint，措辞不能说「这张图片」
+    expect(msg).toContain("这份内容");
+    expect(msg).not.toContain("这张图片");
   });
 
   it("duplicateNoticeOf：无提示时静默，秒数为 0 也至少显示 1 分钟", () => {

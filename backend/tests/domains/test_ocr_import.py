@@ -126,6 +126,36 @@ class TestParseText:
             ocr_service.parse_text('   ')
         assert exc.value.status_code == 400
 
+    def test_parse_text_duplicate_hint_on_same_content(self, client, db, monkeypatch):
+        """同一段文本重复识别：第二次下发 duplicate_hint（图片通道早有，文本此前完全没有）。"""
+        monkeypatch.setattr(
+            llm_module,
+            'call_llm',
+            lambda content, system_prompt, **kw: '[{"code":"110011","name":"易方达中小盘"}]',
+        )
+        text = '我的持仓：易方达中小盘 110011'
+        first = _post(client, '/api/ocr/parse', {'text': text})
+        assert first.status_code == 200
+        assert 'duplicate_hint' not in first.get_json()['data']
+
+        second = _post(client, '/api/ocr/parse', {'text': text})
+        assert second.status_code == 200
+        hint = second.get_json()['data']['duplicate_hint']
+        assert hint['count'] == 2
+        assert hint['seconds_ago'] >= 0
+
+    def test_parse_text_duplicate_hint_ignores_whitespace(self, client, db, monkeypatch):
+        """换行/空格差异不影响文本指纹：规范化后同一段内容仍算重复。"""
+        monkeypatch.setattr(
+            llm_module,
+            'call_llm',
+            lambda content, system_prompt, **kw: '[{"code":"110011","name":"易方达中小盘"}]',
+        )
+        assert _post(client, '/api/ocr/parse', {'text': '110011  易方达'}).status_code == 200
+        resp = _post(client, '/api/ocr/parse', {'text': '  110011\n易方达  '})
+        assert resp.status_code == 200
+        assert 'duplicate_hint' in resp.get_json()['data']
+
 
 class TestRecognize:
     def test_recognize_empty_image_rejected(self, client, db):
