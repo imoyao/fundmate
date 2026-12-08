@@ -13,10 +13,10 @@ import {
   getCategoryDesc,
   getCategoryTagType,
   isVenuePickable,
-  venueLabelMap,
   venueLabelOf,
   VENUE_UNKNOWN_LABEL
 } from "../importPresentation";
+import { VENUE_LABELS } from "@/constants/market";
 import type { LedgerItem } from "@/api/ledger";
 
 const ledger = (ledger_type: string) =>
@@ -361,8 +361,12 @@ describe("getCategoryTagType", () => {
 });
 
 describe("交易场所（venue）展示与可编辑判据（#1662 / D165）", () => {
-  it("venueLabelMap 只有场内 / 场外两个键（枚举封闭，防第三态混入）", () => {
-    expect(venueLabelMap).toEqual({ OTC: "场外", EXCHANGE: "场内" });
+  it("标签表唯一来源是 @/constants/market（模板不再私藏副本）", () => {
+    // 前端曾有三份场所标签（constants/market、favorites/constants、手动转账页内联三元），
+    // 本断言钉住「导入页用的是那一份」——改标签只改 market.ts。
+    expect(VENUE_LABELS).toEqual({ OTC: "场外", EXCHANGE: "场内" });
+    expect(venueLabelOf("OTC")).toBe(VENUE_LABELS.OTC);
+    expect(venueLabelOf("EXCHANGE")).toBe(VENUE_LABELS.EXCHANGE);
   });
 
   it("venueLabelOf：两种合法场所直译，缺失 / 未知值一律占位", () => {

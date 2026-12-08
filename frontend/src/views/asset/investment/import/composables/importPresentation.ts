@@ -6,6 +6,7 @@
  */
 
 import type { LedgerItem } from "@/api/ledger";
+import { VENUE_LABELS, VENUE_OTC, venueOfAssetType } from "@/constants/market";
 import { isMissingAmount } from "./cellEditLogic";
 import { isFeeExplained, isRowBlocked } from "./previewPredicates";
 
@@ -53,16 +54,18 @@ export const ledgerTypeMap: Record<string, string> = {
  * 判据放这里而不是塞进 SFC：`vitest` 是 node 环境、挂载 .vue 会拖起 element-plus，
  * 与 `importResultModel` 同套路——能算的都抽成纯函数才测得到。
  */
-export const venueLabelMap: Record<string, string> = {
-  OTC: "场外",
-  EXCHANGE: "场内"
-};
-
 /** 场所未知时的占位：AI 识别无来源、解析器也没声明的行。 */
 export const VENUE_UNKNOWN_LABEL = "—";
 
+/**
+ * 场所 → 中文标签，未知落占位。
+ *
+ * 标签表**不在这里再抄一份**：唯一来源是 `@/constants/market` 的 `VENUE_LABELS`
+ * （`getVenueLabel` 对未知值原样回显，而预览页要的是「—」这个明确占位，
+ * 故此处直接查表而不是调 `getVenueLabel`）。
+ */
 export function venueLabelOf(venue?: string | null): string {
-  return venueLabelMap[venue || ""] || VENUE_UNKNOWN_LABEL;
+  return VENUE_LABELS[venue || ""] || VENUE_UNKNOWN_LABEL;
 }
 
 /**
@@ -73,7 +76,9 @@ export function venueLabelOf(venue?: string | null): string {
  * 场内货基（`money_fund` 既能在券商买也能在基金平台申购）。
  */
 export function isVenuePickable(assetType?: string | null): boolean {
-  return assetType === "fund" || assetType === "money_fund";
+  // 判据复用既有「品种 → 缺省场所」表，不另列一遍 fund/money_fund：
+  // 缺省落场外 = 该品种天然存在场外形态 = 场内外两栖。表变了这里自动跟上。
+  return venueOfAssetType(assetType) === VENUE_OTC;
 }
 
 export function getTemplateKeyForLedger(ledger: LedgerItem | null): string {
