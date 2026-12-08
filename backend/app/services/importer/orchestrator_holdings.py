@@ -18,6 +18,7 @@ from sqlalchemy import func
 from app.core.constants import PositionSource
 from app.core.exceptions import ErrorCode, SBException
 from app.core.money import Money
+from app.core.symbol_utils import strip_exchange_prefix
 from app.core.time_utils import today_shanghai
 from app.core.venues import resolve_venue
 from app.domains.ledgers.constants import (
@@ -310,17 +311,16 @@ class HoldingsMixin:
     def record_fund_company_observations(self, rows: list) -> int:
         """把导入行里观察到的「基金管理人」幂等落到 user 域观察表，返回涉及基金数。
 
-        为什么要落：E账户文件（及 OCR 结果）里的「基金管理人」是中国结算给出的法人全称，
-        是补 `funds.company_id` 覆盖率最权威的来源。但导入路径**不得直写 market 域**
-        （双库边界 + 单一写者原则：funds.company_id 的写权只归 market 域 job），
-        故这里只落本域观察表，由 market 域 job（fund_company_backfill）统一消费回填。
+        导入侧**不得直写 market 域**（双库边界 + 单一写者）：这里只落观察值，由
+        `fund_company_backfill` 消费回填 `funds.company_id`（why 见模型 docstring）。
+        幂等：按 (family_id, fund_code) upsert，与持仓生命周期解耦。
 
-        幂等：按 (family_id, fund_code) upsert，同一基金多次导入只保留末次观察值；
-        与持仓生命周期解耦——影子行被删、归因覆盖都不会丢观察值（详见模型 docstring）。
+        ⚠️ `fund_code` 必须**剥交易所前缀**：它对齐 `funds.fund_code`（恒裸 6 位），而
+        `catalog_enrich` 把 16x 代码判成 `SZ160222`（实为场外基金），不剥则回填静默零命中。
         """
         observed: dict = {}
         for row in rows or []:
-            symbol = (row.get('symbol') or '').strip()
+            symbol = strip_exchange_prefix((row.get('symbol') or '').strip())
             company = (row.get('fund_manager') or '').strip()
             if symbol and company:
                 observed[symbol] = (company, (row.get('source') or '').strip())

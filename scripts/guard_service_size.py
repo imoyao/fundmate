@@ -950,7 +950,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/sync/jobs/market_asset_daily_job.py": {'lines': 80, 'max_func': 10, 'max_cc': 7},
     "backend/app/services/sync/jobs/nav_backfill_job.py": {'lines': 227, 'max_func': 53, 'max_cc': 15},
     "backend/app/services/sync/jobs/orphan_backfill_job.py": {'lines': 304, 'max_func': 64, 'max_cc': 11},
-    "backend/app/services/sync/jobs/position_price_job.py": {'lines': 414, 'max_func': 152, 'max_cc': 39},
+    # 2026-12-08 收紧 414→398：`refresh_position_prices_after_import` 的 docstring 与调用方
+    # `orchestrator_commit.refresh_prices_best_effort` 逐条重复（同一份「为什么必须做 /
+    # 为什么静默 / 边界」），改为指向调用方，删掉重复段。
+    "backend/app/services/sync/jobs/position_price_job.py": {'lines': 398, 'max_func': 152, 'max_cc': 39},
     "backend/app/services/sync/jobs/price_history_job.py": {'lines': 563, 'max_func': 125, 'max_cc': 21},
     "backend/app/services/sync/jobs/security_industry_map_job.py": {'lines': 237, 'max_func': 40, 'max_cc': 11},
     "backend/app/services/sync/jobs/stock_list_job.py": {'lines': 104, 'max_func': 41, 'max_cc': 14},
