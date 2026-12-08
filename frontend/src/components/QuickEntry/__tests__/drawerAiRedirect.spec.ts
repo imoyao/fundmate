@@ -26,7 +26,7 @@ const WORKBENCH_ACTIONS =
 describe("记一笔抽屉 AI 识别改为跳完整页", () => {
   it("抽屉按钮走 goToAiRecognize，不再打开内嵌弹窗", () => {
     const src = codeOnly(read(DRAWER));
-    expect(src).toContain("@click=\"goToAiRecognize\"");
+    expect(src).toContain('@click="goToAiRecognize"');
     expect(src).not.toContain("openRecognizer");
     expect(src).not.toContain("recognizerVisible");
     expect(src).not.toContain("RecognizerImportModal");
@@ -34,8 +34,8 @@ describe("记一笔抽屉 AI 识别改为跳完整页", () => {
 
   it("跳转目标是 ReconcileWorkbench，带 recognize=1 入站参数", () => {
     const src = codeOnly(read(DRAWER));
-    expect(src).toContain("router.push({ name: \"ReconcileWorkbench\"");
-    expect(src).toContain("recognize: \"1\"");
+    expect(src).toContain('router.push({ name: "ReconcileWorkbench"');
+    expect(src).toContain('recognize: "1"');
   });
 
   it("跳转前先关抽屉触发未保存守卫，不绕过 setter", () => {
@@ -50,7 +50,7 @@ describe("记一笔抽屉 AI 识别改为跳完整页", () => {
 
   it("工作台读 recognize=1 自动打开识别弹窗（入站寻址）", () => {
     const src = codeOnly(read(WORKBENCH_ACTIONS));
-    expect(src).toContain("route.query.recognize === \"1\"");
+    expect(src).toContain('route.query.recognize === "1"');
     expect(src).toContain("recognizerVisible.value = true");
   });
 });
