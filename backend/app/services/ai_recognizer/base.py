@@ -66,11 +66,7 @@ class BaseRecognizer(ABC):
 
     key: str = 'unknown'  # 注册标识：watchlist_import / txn_import
     feature: str = 'ocr_import'  # 用量表 feature：按场景独立限次
-    #: 单次最多返回条数（防单次调用爆量）。**唯一上限真相源**：OCR API 层
-    #  读取本值切片并回传 total/returned/truncated，不得再另设硬编码上限
-    #  （历史缺陷：views.py 曾写死 30，导致 60 条截图只回 30 条且前端无提示）。
-    #  200 覆盖常见整页持仓/交易截图；超过则显式告知用户截断，不静默丢弃。
-    max_items: int = 200
+    max_items: int = 200  # 唯一上限真相源；API 回传 total/returned/truncated，超限明示
     system_prompt: str = ''  # 场景化系统指令（约束输出 JSON schema）
     # 识别为空文本/空图片时是否允许走 LLM（子类可按场景收紧）
     allow_empty_text: bool = False
