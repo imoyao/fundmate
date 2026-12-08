@@ -49,8 +49,14 @@ const CREATED_LEDGER = {
 
 type Call = { method: string; path: string; body: Record<string, unknown> };
 
+/** 待转托管待办 + 它对应的场外持仓（「点转场内要预填」这条用例的输入） */
+interface TodoFixture {
+  todo: Record<string, unknown>;
+  position: Record<string, unknown>;
+}
+
 /** 只打桩 /api/：vite 源码模块请求不能碰，否则整页白屏 */
-async function mockApis(page: Page): Promise<Call[]> {
+async function mockApis(page: Page, fixture?: TodoFixture): Promise<Call[]> {
   const calls: Call[] = [];
   let created = false;
   await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
@@ -77,7 +83,29 @@ async function mockApis(page: Page): Promise<Call[]> {
         }
       });
     }
+    // 待办派生接口：必须在通用 /api/positions 分支之前拦，否则会被 `{data: []}` 吃掉
+    if (url.pathname.startsWith("/api/positions/transfer-todos/")) {
+      return route.fulfill({
+        json: {
+          data: {
+            pending_transfer: fixture ? [fixture.todo] : [],
+            ready_to_sell: [],
+            as_of: "2026-12-08"
+          },
+          message: ""
+        }
+      });
+    }
     if (url.pathname.startsWith("/api/positions")) {
+      // 记账页按账户拉持仓（group_by=account）：键是 ledger_id 字符串
+      if (fixture && url.searchParams.get("group_by") === "account") {
+        return route.fulfill({
+          json: {
+            data: { [String(fixture.position.ledger_id)]: [fixture.position] },
+            message: ""
+          }
+        });
+      }
       return route.fulfill({ json: { data: [], message: "" } });
     }
     // 证券搜索：股票账户里搜到一只场内 LOF（场外申购开关只对这类标的显示）
@@ -154,9 +182,78 @@ test.describe("完整记账页（#980 拆分后的接线判据）", () => {
     await expect(opSwitch.locator(".el-radio-button")).toHaveCount(6);
     await expect(page.getByRole("button", { name: "确认记账" })).toBeVisible();
 
-    // 证券账户 5 颗（买入/卖出/现金分红/送股拆分/转托管——末颗由转托管设计 §4 加入）
+    // 证券账户 6 颗（买入/卖出/现金分红/送股拆分/转托管/债券兑付）
     await pickAccount(page, "华泰证券");
-    await expect(opSwitch.locator(".el-radio-button")).toHaveCount(5);
+    await expect(opSwitch.locator(".el-radio-button")).toHaveCount(6);
+  });
+
+  /**
+   * 2026-12-08 实测的断链：待办卡点「转场内」后页面回到**买入**表单、产品也没预填。
+   *
+   * 根因在页面「首次选定账户 → 操作类型初始化」的 watch：待办卡是「先设账户、再设
+   * 操作类型」，而 watch 下一帧才跑，无条件回 `buy` 把刚点的 `transfer` 覆盖掉了。
+   * 这条用例钉的是「点完是不是真的落在转托管表单，并且持仓已选中」。
+   */
+  test("套利待办默认折叠；点「转场内」进转托管表单并预填持仓", async ({
+    page
+  }) => {
+    test.setTimeout(240_000);
+    await mockApis(page, {
+      todo: {
+        position_id: 77,
+        symbol: "162411",
+        name: "华宝油气LOF",
+        exchange_symbol: "SZ162411",
+        quantity: 132,
+        ledger_id: 2,
+        ledger_name: "华泰证券",
+        last_buy_date: "2026-11-30",
+        estimated_ready_date: null,
+        transferable_now: true,
+        reason: "new_buy"
+      },
+      position: {
+        id: 77,
+        symbol: "162411",
+        name: "华宝油气LOF",
+        type: "fund",
+        quantity: 132,
+        ledger_id: 2,
+        account_name: "华泰证券"
+      }
+    });
+    await openManualPage(page);
+
+    // 判据 1：默认只留一条 banner——明细（.todo-row）不渲染
+    const card = page.locator(".todo-card").first();
+    await expect(card).toBeVisible();
+    await expect(card.locator(".todo-head")).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
+    await expect(card.locator(".todo-row")).toHaveCount(0);
+
+    // 判据 2：点标题栏展开，明细出来
+    await card.locator(".todo-head").click();
+    await expect(card.locator(".todo-head")).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
+    await expect(card.locator(".todo-row")).toHaveCount(1);
+    await expect(card.locator(".todo-row").first()).toContainText("162411");
+
+    // 判据 3：点「转场内」→ 账户切到待办所属账户、操作类型是转托管、持仓已预填。
+    // 注意 el-select 的选中值渲染在 .el-select__selected-item 文本节点里，
+    // <input> 只是过滤输入框（value 恒空）——断言必须落在文本上。
+    await card.getByRole("button", { name: "转场内" }).click();
+    await expect(
+      page.getByRole("button", { name: "确认转托管" })
+    ).toBeVisible();
+    const accountSelect = page.locator(".account-select").first();
+    await expect(accountSelect).toContainText("华泰证券");
+    // 持仓下拉的选中值也是文本节点（combobox 旁的 generic）；选中值与下拉选项
+    // 标签同串，取 first
+    await expect(page.getByText("162411 华宝油气LOF").first()).toBeVisible();
   });
 
   test("切换操作类型：切到「转换」隐藏底部操作条，切回「申购」恢复", async ({

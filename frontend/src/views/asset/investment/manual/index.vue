@@ -1,19 +1,15 @@
 <template>
   <div
-    class="manual-entry-page p-4 md:p-8 min-h-full"
+    class="manual-entry-page min-h-full"
     :style="{ backgroundColor: 'var(--bg-page)' }"
   >
-    <!-- 页头与卡片**同列**：此前标题贴页面左缘、卡片 mx-auto 居中，1440+ 屏上
-         两者左缘差出几百像素，读起来像「一个页面 + 一张飘在中间的卡」。 -->
-    <div
-      class="mx-auto flex flex-col"
-      :class="fundOpType === 'convert' ? 'max-w-5xl' : 'max-w-3xl'"
-    >
+    <!-- 页头与卡片同列：2026-12-08 收口到全站统一宽度（--layout-content-width /
+         --space-standard），此前 768px 定宽让页头比其它页左移半个屏。 -->
+    <div class="manual-shell flex flex-col">
       <!-- 顶部导航与标题（右上角带当前上下文）→ ManualPageHeader -->
       <ManualPageHeader :context="pageContext" @back="router.back()" />
 
-      <!-- 主体录入卡片：转换是唯一的两栏表单，768px 装两栏会把转入侧压到 279px
-           （实测 #2348），所以转换时放开到 1024px；其余表单是单列，维持 768px。 -->
+      <!-- 主体录入卡片：宽度跟随 .manual-shell，单一列表单不再另封定宽 -->
       <div
         class="rounded-xl p-6 sm:p-8 flex flex-col gap-6"
         :style="{
@@ -22,9 +18,7 @@
           boxShadow: 'var(--shadow-raised)'
         }"
       >
-        <!-- ===== 模块零：套利待办（场外申购 → 转场内 → 卖出 的中间步骤）=====
-           跨几天到几周，忘掉第二步是必然；摆在这里让「还有一步没完」可见。
-           判据与派生都在后端（services/lof_transfer_todo），本卡只呈现与预填。 -->
+        <!-- 模块零：套利待办（默认折叠，点标题栏展开——常驻展开会顶掉半屏表单） -->
         <TransferTodoCard
           :pending="pendingTransfer"
           :ready="readyToSell"
@@ -153,9 +147,7 @@
         />
 
         <!-- ===== 模块四：底部操作区 → ManualActionBar =====
-           转换不走全局「确认记账」：它的提交发生在步骤条第 3 步（确认转换），
-           且第 4 步是结果页——全局按钮在那里没有可提交的对象，故整条隐藏。
-           转托管同理：表单自带提交按钮（份额/费用校验在表单内闭环）。 -->
+           转换与转托管都自带提交（向导第 3 步 / 表单内按钮），全局「确认记账」整条隐藏。 -->
         <ManualActionBar
           v-if="canSubmitGlobally"
           :submitting="submitting"
@@ -212,6 +204,8 @@ const { ledgers, loadLedgers } = useQuickEntry({ autoLoad: true });
 
 // ── 本地状态 ──
 const selectedLedgerId = ref<number | null>(null);
+/** 待办卡「先设账户、再设操作类型」，而 watch 下一帧才跑：靠它把意图带到首次初始化里 */
+const prefillOp = ref<"transfer" | "sell" | null>(null);
 const sellableLedgerIds = ref<number[]>([]);
 
 const currentLedgerType = computed(() => {
@@ -266,6 +260,7 @@ const {
     selectedLedgerId.value = id;
   },
   setStockOp: op => {
+    prefillOp.value = op;
     stockOpType.value = op;
   }
 });
@@ -350,12 +345,11 @@ const { onSubmitSuccess, onConversionDone } = useManualSubmitActions({
 
 // ── 方法 ──
 watch(selectedLedgerId, (newVal, oldVal) => {
-  if (oldVal == null && newVal != null) {
-    // 走 raw 而非 computed：这是首次选定账户后的**初始化**，不是用户主动切换操作类型。
-    // 走 computed 会在极端时序下（表单刚挂载就被判脏）弹一个莫名其妙的确认框。
-    stockOpTypeRaw.value = "buy";
-    fundOpTypeRaw.value = "subscribe";
-  }
+  if (oldVal != null || newVal == null) return;
+  // 无条件回「买入」会把待办卡刚点的转托管/卖出覆盖掉（点转场内却出买入表单）
+  stockOpTypeRaw.value = prefillOp.value ?? "buy";
+  prefillOp.value = null;
+  fundOpTypeRaw.value = "subscribe";
 });
 
 // ── 生命周期 ──
@@ -378,6 +372,7 @@ onMounted(() => {
 
 <style scoped>
 .manual-entry-page {
+  padding-bottom: var(--space-section);
   font-family: var(
     --font-sans,
     "PingFang SC",
@@ -385,6 +380,13 @@ onMounted(() => {
     "Microsoft YaHei",
     sans-serif
   );
+}
+
+/* 页头、卡片与其它页面同宽同内边距（#1501 / #1506 的单一来源） */
+.manual-shell {
+  max-width: var(--layout-content-width);
+  padding: 0 var(--space-standard);
+  margin: 0 auto;
 }
 
 /* 账户下拉回到输入基线契约的常规外观（design.md #1772）：
