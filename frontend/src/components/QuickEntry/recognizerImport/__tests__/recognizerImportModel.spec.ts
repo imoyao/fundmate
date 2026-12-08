@@ -108,10 +108,12 @@ describe("两个入口共用同一识别弹窗（源码契约）", () => {
   const composableSource = read("../useRecognizerImport.ts");
   const modalSource = read("../../RecognizerImportModal.vue");
 
-  it("手动记账与对账中心都渲染 RecognizerImportModal，只有前者锁 txn_import", () => {
-    expect(drawerSource).toContain("RecognizerImportModal");
+  it("AI 识别弹窗只在对账中心渲染；抽屉改为跳转完整页（不再内嵌弹窗）", () => {
+    // 抽屉上叠宽弹窗 + 10 列预览表横滚 ⇒ 交互改跳对账中心（单独 PR），
+    // 抽屉不再渲染 RecognizerImportModal，也不自建识别请求。
+    expect(drawerSource).not.toContain("RecognizerImportModal");
+    expect(drawerSource).toContain("goToAiRecognize");
     expect(workbenchSource).toContain("RecognizerImportModal");
-    expect(drawerSource).toContain('scenario-lock="txn_import"');
     expect(workbenchSource).not.toContain("scenario-lock");
   });
 
