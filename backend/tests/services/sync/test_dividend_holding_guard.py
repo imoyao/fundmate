@@ -17,6 +17,9 @@
 - 把 ``return 0 if rows else None`` 改成无条件 ``return 0``
   ⇒ ``test_no_share_evidence_returns_none`` 转红（纯快照持仓会被误判成未持有，
   吞掉真实分红）；
+- 把 ``has_share_qty`` 判据改成 ``True`` ⇒
+  ``test_amount_only_buy_without_shares_returns_none`` 转红（001010 形态：买入流水
+  只有金额、没有份额，被误判成未持有）；
 - job 里把 ``held_units`` 换回 ``p.quantity``
   ⇒ ``test_job_amount_uses_shares_at_ex_date`` 转红。
 """
@@ -104,6 +107,23 @@ def test_returns_shares_at_ex_date_not_today(db, make_position, make_transaction
     )
     make_transaction(p.id, p.ledger_id, txn_type='buy', quantity=100, price=10, confirm_date=BUY_AFTER, symbol=p.symbol)
     assert held_shares_on(db, p, EX) == Money.shares_to_min_unit(Decimal('100'))
+
+
+def test_amount_only_buy_without_shares_returns_none(db, make_position, make_transaction):
+    """买入流水有金额但 quantity=0（份额没记）⇒ 无法判定，返回 None。
+
+    真库实测 001010：三条买入全是 amount 有值、quantity=0，持仓份额只来自 E 账户
+    锚点。若把「流水全在除息日之后」一律判 0，就会把它的真实分红吞掉——这是本
+    判据唯一要放行的形态。
+    """
+    p = _make_position(make_position, quantity=70.4)
+    make_transaction(
+        p.id, p.ledger_id, txn_type='buy', quantity=0, amount=11256.6, confirm_date=BUY_BEFORE, symbol=p.symbol
+    )
+    make_transaction(
+        p.id, p.ledger_id, txn_type='buy', quantity=0, amount=11697.92, confirm_date=BUY_AFTER, symbol=p.symbol
+    )
+    assert held_shares_on(db, p, EX) is None
 
 
 def test_stale_anchor_does_not_revive_cleared_position(db, make_position, make_transaction):

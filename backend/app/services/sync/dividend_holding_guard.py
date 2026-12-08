@@ -49,6 +49,16 @@ _SHARE_IN = ('buy', 'deposit', 'split', 'dividend_reinvest')
 _SHARE_OUT = ('sell', 'withdraw')
 
 
+def _has_share_quantity(rows) -> bool:
+    """这批份额流水里是否有任何一条真的带份额（``quantity > 0``）。
+
+    金额型买入（只记 amount、quantity=0）在真库存在（001010 三条买入全如此），
+    它证明不了「当时持有」，但也证明不了「当时没持有」——只能算「无份额证据」。
+    单独成函数是为了不把分支堆进 ``held_shares_on``（体量守卫按函数算复杂度）。
+    """
+    return any(int(q or 0) > 0 for _t, q, _c, _d in rows)
+
+
 def held_shares_on(db, position, day: date) -> Optional[int]:
     """``day`` 当天该持仓行的净持有份额（最小单位）；无法判定返回 ``None``。
 
@@ -92,9 +102,9 @@ def held_shares_on(db, position, day: date) -> Optional[int]:
 
     if not events:
         # 有份额流水、但每一条都晚于 day ⇒ 本地账本明确显示当天还没建仓。
-        # 这与「完全没有任何份额流水」（纯快照导入，rows 为空）是两回事：
-        # 后者无法判定，返回 None 让调用方沿用持仓行现状。
-        return 0 if rows else None
+        # 但「完全没有份额证据」必须返回 None，否则会吞掉真实分红，它有两种形态：
+        # rows 为空（纯快照导入），或流水的 quantity 全为 0（金额型买入，见 _has_share_quantity）。
+        return 0 if _has_share_quantity(rows) else None
 
     net = 0
     cleared = False
