@@ -196,6 +196,11 @@ export function useWorkbenchActions(
   /* 切任务 / 切筛选刻意不写回 URL：布局层以 route.fullPath 作 <component :key>，
    * 改写 query 会整页重建并重跑所有加载器（#2706）。`?domain=` 仅作入站寻址。 */
   onMounted(() => {
+    // `?recognize=1` 入站直达：从「记一笔」抽屉跳来时自动打开 AI 识别弹窗。
+    // 抽屉里 480px 抽屉上叠 width=min(720px,100vw-32px) 的弹窗，弹窗比抽屉还宽，
+    // 且 10 列预览表横滚——识别+核对是重任务，放到完整页做。不清理 query：
+    // 改写 query 会整页重建并重复跑加载器（见上方注释），留着仅表示「直达识别」。
+    if (route.query.recognize === "1") recognizerVisible.value = true;
     void domains.loadAll();
   });
 
