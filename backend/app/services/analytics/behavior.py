@@ -51,10 +51,12 @@
 """
 
 import statistics
-from datetime import date, datetime
+from datetime import date
 from typing import Any, Dict, List, Optional, Sequence
 
 from loguru import logger
+
+from app.domains.transactions.dates import txn_day
 
 _BUY_LOT_TYPES = frozenset({'buy', 'dividend_reinvest'})
 _SELL_TYPE = 'sell'
@@ -65,14 +67,6 @@ _CAVEATS = [
     '手续费不单独摊销（买入 amount 为含费总投入、卖出为回款，费用已内含于近似口径）',
     '平均持仓周期按份额加权；导入前已有的持仓无买入流水，不参与',
 ]
-
-
-def _txn_date(txn: Any) -> Optional[date]:
-    """确认日优先、交易日兜底的日期部分（与 XIRR 用 confirm_date 同一语义）。"""
-    d = getattr(txn, 'confirm_date', None) or getattr(txn, 'trade_date', None)
-    if isinstance(d, datetime):
-        d = d.date()
-    return d
 
 
 def _is_income_row(txn: Any) -> bool:
@@ -145,7 +139,7 @@ def compute_behavior_stats(
     # 按交易日升序：FIFO 依赖时间序，不信任调用方给的顺序（同日买卖次序不影响周期=0）
     ordered = sorted(
         (t for t in (transactions or []) if not _is_income_row(t) and getattr(t, 'txn_type', None)),
-        key=lambda t: _txn_date(t) or date.min,
+        key=lambda t: txn_day(t) or date.min,
     )
 
     buy_count = 0
@@ -180,7 +174,7 @@ def compute_behavior_stats(
 
         if txn_type in _BUY_LOT_TYPES:
             key = getattr(txn, 'symbol', None) or ''
-            d = _txn_date(txn)
+            d = txn_day(txn)
             in_window = _in_window(d)
             if in_window:
                 buy_count += 1
@@ -201,14 +195,14 @@ def compute_behavior_stats(
             shares = int(getattr(txn, 'quantity', None) or 0)
             if shares > 0:
                 lots.setdefault(key, []).append(
-                    {'date': _txn_date(txn), 'shares': shares, 'cost': int(getattr(txn, 'amount', None) or 0)}
+                    {'date': txn_day(txn), 'shares': shares, 'cost': int(getattr(txn, 'amount', None) or 0)}
                 )
 
         if txn_type != _SELL_TYPE:
             continue
 
         sell_shares = abs(int(getattr(txn, 'quantity', None) or 0))
-        d = _txn_date(txn)
+        d = txn_day(txn)
         key = getattr(txn, 'symbol', None) or ''
         in_window = _in_window(d)
         last_was_buy[key] = False

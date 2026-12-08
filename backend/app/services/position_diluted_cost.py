@@ -36,23 +36,17 @@ from sqlalchemy.orm import Session
 from app.core.constants import OwnershipStatus
 from app.core.money import Money
 from app.domains.positions.models import Position
+from app.domains.transactions.dates import txn_day
 from app.domains.transactions.models import Transaction
 
 #: 计入「净投入」的现金流方向：买入/存入流出、卖出/取出流入。
 _BUY_FLOWS = ('buy', 'deposit')
 _SELL_FLOWS = ('sell', 'withdraw')
 
-
-def _flow_day(txn) -> object:
-    """流水的归属日：优先 `confirm_date`，缺失降级 `trade_date`。
-
-    与 `position_write_support._txn_effective_date` 同一优先级（份额哪天变动），
-    不是排序用的 `COALESCE(trade_date, confirm_date)`——两处侧重不同，勿顺手统一。
-    """
-    if txn.confirm_date is not None:
-        return txn.confirm_date
-    trade_date = txn.trade_date
-    return trade_date.date() if hasattr(trade_date, 'date') else trade_date
+# 归属日一律用 `domains.transactions.dates.txn_day`（confirm_date 优先、trade_date 兜底）。
+# 本模块原先自带 `_flow_day` 同语义实现，是那批「六份副本」之一，已删除；
+# 与排序用的 `COALESCE(trade_date, confirm_date)` 优先级相反是**刻意的**：
+# 排序要「用户看到的那天」，本模块问「份额哪天变动」。
 
 
 def _cash_cents(txn) -> int:
@@ -75,7 +69,7 @@ def _has_anchor(pos: Position) -> bool:
 
 def _is_covered(flow, anchor_day) -> bool:
     """该流水是否已被快照包含（归属日 ≤ 锚点日 ⇒ 不计）。"""
-    day = _flow_day(flow)
+    day = txn_day(flow)
     return day is not None and day <= anchor_day
 
 

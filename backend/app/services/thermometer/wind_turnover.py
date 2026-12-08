@@ -37,6 +37,7 @@ import pandas as pd
 from loguru import logger
 
 from app.core.cache import resolve_cache_subdir
+from app.core.time_utils import latest_weekday
 from app.services.adapters.wind_edb import TURNOVER_INDICATOR, fetch_edb_series, is_available
 
 #: 全历史起点：与行业拥挤度的分位窗口对齐（2010-06 起，见 industry_crowding 模块头）。
@@ -76,18 +77,10 @@ def _save_cache(code: str, df: pd.DataFrame) -> None:
     df.to_csv(_cache_path(code), index_label='date')
 
 
-def _recent_trading_day() -> date:
-    """最近交易日（节假日由调用方「今天-3 天」兜底放宽，与东财缓存同规矩）。"""
-    today = date.today()
-    if today.weekday() < 5:
-        return today
-    return today - timedelta(days=today.weekday() - 4)
-
-
 def _is_fresh(df: pd.DataFrame) -> bool:
     """缓存最新日期 >= 最近交易日，或落在 3 天内（长假兜底）。"""
     last = df.index[-1].date()
-    return last >= max(_recent_trading_day(), date.today() - timedelta(days=3))
+    return last >= max(latest_weekday(), date.today() - timedelta(days=3))
 
 
 def wind_turnover_hist(code: str, name: str) -> Optional[pd.DataFrame]:

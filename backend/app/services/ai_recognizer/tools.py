@@ -21,14 +21,13 @@ from datetime import date, datetime
 from typing import Any, Callable, Dict, List, Optional
 
 from loguru import logger
-from sqlalchemy import func
 
 from app.core import database  # 模块级引用，禁止 from-import get_session（#1608 晚绑定守卫）
 from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.domains.ledgers.visibility import restrict_visible
 from app.domains.positions.models import Position
-from app.domains.transactions.models import Transaction
+from app.domains.transactions.dates import earliest_confirm_day
 from app.services.ai_recognizer import position_pnl, time_scope, tool_errors
 from app.services.ai_recognizer.tools_domain import install_domain_tools
 from app.services.ai_recognizer.visibility_gate import partial_visibility_payload
@@ -210,17 +209,6 @@ def _tool_get_portfolio_vs_benchmark(params: dict) -> dict:
         )
 
 
-def _earliest_confirm_date(db, family_id: int) -> Optional[str]:
-    """本家庭最早一笔流水的确认日（归因「缺省全期」的起点）。
-
-    用 `confirm_date` 而不是 `trade_date`：真库实测 trade_date 有 63% 为空
-    （2026-10-25 核对 1927 笔中 1211 笔无发起日），confirm_date 100% 填充，
-    且 pnl 引擎本身按确认日结算。
-    """
-    earliest = db.query(func.min(Transaction.confirm_date)).filter(Transaction.family_id == family_id).scalar()
-    return earliest.isoformat() if earliest else None
-
-
 def _tool_get_return_attribution(params: dict) -> dict:
     """收益贡献归因（#2618）：区间收益按标的 / 账户拆到贡献占比。
 
@@ -250,7 +238,7 @@ def _tool_get_return_attribution(params: dict) -> dict:
         blocked = partial_visibility_payload(db, family_id, _server_visible_ids(params))
         if blocked:
             return blocked
-        start_date = params.get('start_date') or _earliest_confirm_date(db, family_id)
+        start_date = params.get('start_date') or earliest_confirm_day(db, family_id)
         attr = compute_range_attribution(
             db,
             family_id=family_id,
