@@ -1323,3 +1323,107 @@ def test_preview_flags_contradictory_amount_and_shares(db):
     assert row['price'] == pytest.approx(1.0)
     assert row['nav_warning']
     assert '请核对' in row['nav_warning']
+
+
+def _seed_position(db, *, symbol, symbol_norm, asset_type, ledger_id, quantity=1_000_000):
+    """建一条既有持仓（够断言身份键即可，金额口径不是本组用例的被测对象）。"""
+    pos = Position(
+        symbol=symbol,
+        symbol_norm=symbol_norm,
+        name='测试持仓',
+        market='CN_A',
+        asset_type=asset_type,
+        ledger_id=ledger_id,
+        family_id=1,
+        quantity=quantity,
+        avg_price=10000,
+        ownership_status='active',
+        source='manual',
+    )
+    db.add(pos)
+    db.commit()
+    return pos
+
+
+def _capture_records(monkeypatch, orch):
+    """拦在 `commit` 前抓 StandardTransactionRecord，只验「预览行 → 记录」这段口径。"""
+    captured = []
+
+    def _fake_commit(records):
+        captured.extend(records)
+        return {'imported': 0, 'skipped': 0, 'orphan_count': 0, 'errors': []}
+
+    monkeypatch.setattr(orch, 'commit', _fake_commit)
+    return captured
+
+
+def test_commit_from_preview_passes_venue_to_record(db, monkeypatch):
+    """#1662：预览行自带的 venue 必须透传到记录（此前被整段丢弃、只按 type 推断）。
+
+    丢了这一步，落库阶段就只剩 `venue_of_asset_type(type)` 这一个信号，凡是「品种推不出
+    场所」的标的（场内货基 / 场内 LOF）都会被推成缺省值，于是预览与落库各说一套形态。
+    这条用例钉住的是**连线本身**：记录里必须带着来源声明的场所。
+
+    变异探针：把 `venue=` 改成 `None`，本用例转红。
+    """
+    orch = ImportOrchestrator(db, family_id=1)
+    captured = _capture_records(monkeypatch, orch)
+    orch.commit_from_preview(
+        [
+            {
+                'symbol': 'SH970164',
+                'name': '银河水星现金添利',
+                'type': 'money_fund',
+                'venue': 'EXCHANGE',
+                'op_type': 'buy',
+                'amount': 100.0,
+                'trade_date': '2026-12-08',
+                'ledger_id': 1,
+                'source': 'ths_stock',
+                'import_hash': 'h-venue-pass-1',
+            }
+        ]
+    )
+    assert [r.venue for r in captured] == ['EXCHANGE']
+
+
+def test_commit_from_preview_ignores_venue_contradicting_asset_type(db):
+    """预览行 venue 与品种矛盾（`fund` + `EXCHANGE`）**不采信**：仍按场外落裸码、不裂仓。
+
+    现场（2026-12-08）：`catalog_enrich` 对 16x 代码一律给 `EXCHANGE`，于是场外申购的
+    160222 在预览里是 `SZ160222` + `EXCHANGE` + `type=fund` —— 三处信息自相矛盾。
+    采信这条 venue，落库要么撞 `UNIQUE(ledger_id, symbol_norm)` 让整批导入失败，
+    要么在无同码场外行的账本里落成「symbol 带前缀、身份键却是 OTC」的不一致行。
+
+    变异探针：把 `compatible_venue(...)` 换成 `row.get('venue')`，本用例转红。
+    """
+    ledger = Ledger(name='腾讯理财通', ledger_type='fund', family_id=1)
+    db.add(ledger)
+    db.commit()
+    _seed_position(
+        db, symbol='160222', symbol_norm='OTC:160222', asset_type='fund', ledger_id=ledger.id, quantity=3_213_765
+    )
+
+    orch = ImportOrchestrator(db, family_id=1)
+    row = {
+        'symbol': 'SZ160222',
+        'name': '国泰国证食品饮料行业指数A',
+        'type': 'fund',
+        'venue': 'EXCHANGE',
+        'op_type': 'buy',
+        'amount': 10000.0,
+        'quantity': 1558712,
+        'price': 0.6416,
+        'fee': 0.0,
+        'trade_date': '2026-06-10',
+        'confirm_date': '2026-06-11',
+        'account_name': '腾讯理财通',
+        'ledger_id': ledger.id,
+        'source': 'ai_txn',
+        'import_hash': 'h-venue-contradict',
+    }
+
+    orch.commit_from_preview([row])
+
+    assert [p.symbol for p in db.query(Position).all()] == ['160222']
+    assert [p.symbol_norm for p in db.query(Position).all()] == ['OTC:160222']
