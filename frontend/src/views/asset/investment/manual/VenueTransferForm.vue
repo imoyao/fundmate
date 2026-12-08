@@ -28,6 +28,11 @@
           </div>
         </el-option>
       </el-select>
+      <!-- 预填落空必须说话：待办里那只是持仓派生出来的，若它已清仓 / 不在本账户，
+           下拉里就没有这一项。静默留空时用户只会看到「点了没反应」。 -->
+      <p v-if="prefillMissed" class="prefill-miss text-xs">
+        待办里这只持仓已不在可选列表（可能已清仓或不在该账户），请手动选择。
+      </p>
     </el-form-item>
 
     <!-- 迁移方向（由持仓场所派生，只读） -->
@@ -219,6 +224,17 @@ function onPositionChange() {
  */
 const pendingPrefill = ref<number | null>(null);
 
+/** 预填 id 已交出、持仓列表也到了，却不在可选列表里 ⇒ 需要一句人话解释 */
+const prefillMissed = computed(() => {
+  const id = pendingPrefill.value;
+  return Boolean(
+    id &&
+    !loadingPositions.value &&
+    !form.positionId &&
+    !transferablePositions.value.some(p => p.id === id)
+  );
+});
+
 watch(
   () => props.prefillPositionId,
   id => {
@@ -294,6 +310,11 @@ void loadPositions();
 .opt-meta,
 .all-quantity {
   color: var(--text-tertiary-ink);
+}
+
+.prefill-miss {
+  margin-top: 4px;
+  color: var(--color-warning, var(--text-secondary));
 }
 
 .transfer-hint {
