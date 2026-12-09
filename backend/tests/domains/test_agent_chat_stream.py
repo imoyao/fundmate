@@ -59,9 +59,11 @@ def stream_stub(monkeypatch):
     blocks = []
     gate = threading.Event()
 
-    def fake_run_agent(*, user_input, session, server_ctx, turn_id, thinking_mode, on_block):
+    def fake_run_agent(*, user_input, session, server_ctx, turn_id, thinking_mode, on_block, checkpoint=None):
         for block in blocks:
             on_block(block)
+        if checkpoint is not None:
+            checkpoint()  # 真实实现在本轮首个写点调它（写锁边界，见 run_agent docstring）
         gate.wait(timeout=2)
         return {
             'type': 'result',

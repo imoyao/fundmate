@@ -161,9 +161,15 @@ def stream_chat_turn(
                     turn_id=turn_id,
                     thinking_mode=thinking_mode,
                     on_block=_push_block,
+                    # 本轮首个写点由 run_agent 打点、提交动作留在这里（见其 checkpoint
+                    # 说明）：新会话 INSERT 一 flush 就拿着 SQLite 写锁，而这之后就是
+                    # 秒级到分钟级的模型调用——不在写点让出锁，别人的写会排队到
+                    # busy_timeout=30s 后报 locked（2026-12-09 真机）。
+                    checkpoint=db.commit,
                 )
                 # 成功才提交：异常路径下 close() 即回滚 → 「该轮从未发生」，
-                # 与请求路径 teardown 的回滚口径一致。
+                # 与请求路径 teardown 的回滚口径一致。（本轮开始那次提交已落库，
+                # 取消 / 异常时由 restore_session 还原为原值后再提交，见其 docstring。）
                 db.commit()
             finished['done'] = True
             events.put({'event': EVENT_TURN, 'data': turn})

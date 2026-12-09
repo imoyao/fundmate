@@ -129,9 +129,10 @@ def snapshot_session(session) -> tuple:
 def restore_session(session, snap: tuple) -> None:
     """把会话还原到快照状态（取消收尾用）。
 
-    赋回的是**内容副本**：与库里的原值相等 → SQLAlchemy 看不到净变化 → teardown
-    commit 落空——这就是「该轮从未发生」的实现方式（不是靠回滚事务：本轮已经写过
-    trace / 预算记账等旁路，回滚不了那些）。
+    「该轮从未发生」靠**写回原值**实现，不靠回滚（trace / 记忆 / 预算记账是旁路，
+    回滚不了）。未中途提交过 → 还原后无净变化、收尾 commit 落空；已提交过
+    （`run_agent` 的 checkpoint，2026-12-09 起 HTTP 路径）→ 还原即产生净变化，
+    由收尾 commit UPDATE 回原值。旁路数据（记忆 / trace）照常落库。
     """
     snap_turns, snap_msgs, snap_state, snap_facts, snap_summary = snap
     session.turn_count = snap_turns

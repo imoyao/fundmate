@@ -463,6 +463,14 @@ NEW_FILE_LIMITS = {
 # - `services/ai_recognizer/agent_loop.py` 800→796 / max_func 302→298：失败分支那段
 #   「9 行 write_traces 调用」下沉为 `plan_executor.write_failure_traces` 一行调用；
 #   失败轮为什么也要按步落 trace 的口径说明随之搬到该函数 docstring。
+# 2026-12-09 单轮事务边界（agent 回合自锁，真机 `database is locked`）按 `--report` 放宽两条：
+# - `services/ai_recognizer/agent_loop.py` 796→833 / max_func 298→314 / max_cc 37→38：
+#   `run_agent` 新增 `checkpoint` 契约（本轮首个写点可提交、把 SQLite 写锁还回去），
+#   `_run_agent_impl` 多一个 `_write_checkpoint` 内嵌函数（含 8 行 docstring）+ 一个
+#   None 判断。**增加的全是事务边界打点与说明，决策链一行没动**（决策/工具/叙事/
+#   落库的顺序与分支不变），故不做下沉：拆出去只会让「事务边界」离调用点更远。
+# - `services/ai_recognizer/cancellation.py` 166→167：`restore_session` docstring 补上
+#   「中途提交过时靠写回原值」的第二条路径——取消语义不再依赖「整轮不提交」。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -495,9 +503,9 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/advisor_position.py": {'lines': 90, 'max_func': 45, 'max_cc': 7},
     "backend/app/services/advisor_profile.py": {'lines': 175, 'max_func': 59, 'max_cc': 6},
     "backend/app/services/ai_recognizer/__init__.py": {'lines': 34, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 796, 'max_func': 298, 'max_cc': 37},
+    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 833, 'max_func': 314, 'max_cc': 38},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
-    "backend/app/services/ai_recognizer/cancellation.py": {'lines': 166, 'max_func': 16, 'max_cc': 5},
+    "backend/app/services/ai_recognizer/cancellation.py": {'lines': 167, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 35, 'max_func': 6, 'max_cc': 2},
     "backend/app/services/ai_recognizer/guards.py": {'lines': 194, 'max_func': 21, 'max_cc': 6},
     "backend/app/services/ai_recognizer/llm.py": {'lines': 211, 'max_func': 86, 'max_cc': 5},
