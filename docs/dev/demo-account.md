@@ -1,0 +1,243 @@
+# 演示账户（200 万）设计与实现方案
+
+> 目标：一条命令生成/重置一个可登录、可遍历全部投资链路的演示账户。
+> 状态：**已实现**（2026-12-09；文档先行，代码随后落地，§9 与实物一致）。
+> 落点决策：同库独立家庭（用户 2026-12-09 选定）；登录方式：本地免登录旁路（同上）。
+
+---
+
+## 1. 口径先定死，否则数字永远吵不清
+
+| 术语 | 本方案的定义 | 为什么这么定 |
+|---|---|---|
+| **投资资产 200 万** | **当前市值合计 = 2,000,000 元**（不含房产/保险/负债） | 「资产」在用户语境里是现在值多少钱，不是花了多少钱。成本合计会落在 185 万上下，浮动盈亏约 +15 万——这恰恰是演示要展示的东西 |
+| 演示账户 | 一个新的 `families` 行（名 `演示账户·200万`）+ 一个 `users` 行（`username=demo`）+ 7 个 `ledgers` | 全部业务表都带 `family_id`，隔离靠它，不靠库文件 |
+| 「一键重置」 | 删除该家庭在 **30 张 family 表** + 用户级表的全部行，再重新播种 | 白名单删除，永不使用 `DELETE FROM <表>` 无 where |
+
+**为什么不种房产/保险**：首页「总资产」= 投资持仓 + `assets` 表通用资产。再种一套房子，页面顶端就不再是 200 万，演示时每次都要解释一遍口径。需要时用 `--with-family-assets` 单独开。
+
+---
+
+## 2. 落点与隔离（为什么不是独立库）
+
+实测：全库 95 张表里 **30 张带 `family_id`**，`users` / `families` 也在其中：
+
+```
+assets transactions ledgers watchlist_groups watchlist_tag_defs cleared_positions
+portfolios users position_import_meta asset_snapshots discrepancies reconciliation_runs
+adjustment_logs fund_company_observations watchlist dividend_targets notifications
+ghost_duplicate_ignores entitlements family_members recurring_plans pnl_daily_snapshots
+positions dividend_tax_acks watchlist_alert_settings asset_value_events
+family_financial_plans periodic_review_reports target_allocations strategy_signal_states
+```
+
+选同库的三个理由：
+
+1. **市场数据不用搬**。`funds`(26975) / `securities`(8367) / `daily_worth`(71.8 万行) / `price_history`(29.8 万行) / `money_fund_daily_worth`(16.4 万行) / `bank_wealth_products`(985) 都不带 `family_id`，是共享名录。独立库要么拷一份（体积+漂移），要么演示时全是 `no_price`。
+2. **重置是行级删除，不是文件级操作**。不会因为删库文件失手，也不会把市场数据一起干掉。
+3. **代价可控**：只需证明「家庭 1 的数字不因 demo 而变」，这是一条可机器化的判据（§7）。
+
+**#1982 教训必须写进代码约束**：历史演示数据是直接插进真库的，复用了真实基金代码（`012345`/`023456`）却配了「示例」假名，最后要专门写 `clean_demo_fund_data.py` 去清。所以本次：
+
+- 名称**一律从 `funds` / `securities` / `bank_wealth_products` / `advisor_portfolios` 实读**，禁止手写；
+- 代码**一律先用 SQL 校验有行情**（`daily_worth` / `price_history` / `money_fund_daily_worth` 覆盖到最近交易日），无数据直接报错退出，不静默跳过；
+- 所有行 `family_id` = 演示家庭 id，写入前断言 `demo_family_id != 1`。
+
+---
+
+## 3. 演示账户的 200 万结构
+
+单位：元。目标市值合计 **2,000,000**。
+
+### 3.1 账户（ledgers）
+
+| 账户 | `ledger_type` | 承载 |
+|---|---|---|
+| 招商证券 | `stock` | 股票 / ETF / 可转债 |
+| 天天基金 | `fund` | 场外基金 |
+| 支付宝 | `fund` | 场外基金（QDII） |
+| 腾讯理财通 | `fund` | 货币基金 |
+| 招商银行 | `bank` | 银行理财 |
+| 微众银行 | `bank` | 银行理财 + 活期 |
+| 且慢 | `fund` | 投顾组合（平台原生码，`balance` 计价） |
+
+### 3.2 持仓（20 只，全部用库里有行情数据的代码）
+
+| 代码 | 名称（实读） | 类别 | 账户 | 目标市值 |
+|---|---|---|---|---|
+| SH600036 | 招商银行 | 股票 | 招商证券 | 220,000 |
+| SH600519 | 贵州茅台 | 股票 | 招商证券 | 151,000 |
+| SH601012 | 隆基绿能 | 股票 | 招商证券 | 99,000 |
+| SH513130 | 恒生科技ETF | ETF | 招商证券 | 100,000 |
+| SH512400 | 有色金属ETF | ETF | 招商证券 | 80,000 |
+| SH515120 | 创新药ETF | ETF | 招商证券 | 50,000 |
+| SH113048 | 晶科转债 | 可转债 | 招商证券 | 50,000 |
+| 090013 | 大成竞争优势混合A | 基金 | 天天基金 | 180,000 |
+| 377240 | 摩根新兴动力混合A | 基金 | 天天基金 | 120,000 |
+| 000960 | 招商医药健康产业股票 | 基金 | 天天基金 | 90,000 |
+| 161115 | 易方达岁丰添利债券(LOF)A | 债基 | 天天基金 | 200,000 |
+| 161725 | 招商中证白酒指数(LOF)A | 指数 | 天天基金 | 45,000 |
+| 160222 | 国泰估值优势混合(LOF)A | 基金 | 天天基金 | 45,000（由 161725 转换转入，无独立买入） |
+| 118001 | 易方达亚洲精选股票 | QDII | 支付宝 | 100,000 |
+| 003003 | 华夏现金增利货币A | 货基 | 理财通 | 150,000 |
+| 80000247 | 浙银理财聚鑫赢A一年定开1号 | 银行理财 | 招商银行 | 120,000 |
+| 80000248 | 浙银理财聚鑫赢A半年定开1号 | 银行理财 | 微众银行 | 80,000 |
+| ZH012926 | 远足 | 投顾组合 | 且慢 | 50,000 |
+| XCOVSEX | 越海 | 投顾组合 | 且慢 | 30,000 |
+| —（活期） | 微众活期 | 银行存款 | 微众银行 | 40,000 |
+| | | | **合计** | **2,000,000** |
+
+> 茅台的 151,000 是**整手约束的产物**：1502 元/股 × 100 股/手，目标 180,000 只能
+> 落到 100 股（150,200），多出的 29,000 挪给股价精度高的隆基绿能。数量换算按
+> **买入当日**的价格（非最新价），合计仍以 verify 判据 1（±2%）兜底。
+
+数量换算规则（脚本内）：
+- 场内（股票/ETF）→ `floor(目标市值 / 最新收盘价 / 100) × 100` 股（整手约束，`price_basis=market` 会校验）；
+- 场外 → `目标市值 / 最新净值` 份；
+- `balance` 类（银行理财/投顾/活期）→ 直接 `market_value_override = 目标市值`，`quantity=0`。
+
+### 3.3 交易剧本（18 个月，覆盖各链路）
+
+| 链路 | 笔数 | 具体 |
+|---|---|---|
+| 场内买入/加仓 | 11 | 招商银行 2、茅台 1、隆基 2（左侧分批）、ETF 5、晶科转债 1 |
+| 场内卖出（部分） | 1 | 恒生科技 ETF 卖 40%（2026-08-12，带印花税/过户费拆分） |
+| 场外申购（分批建仓） | 14 | 090013 三期定投节奏（2025-06/12、2026-06）+ 其余 4 只权益/债基各 2 期 + QDII 2 期 |
+| 货基申赎 | 3 | 003003 申购 2 + 赎回 1，其中 1 笔刻意 `confirm_date` 为空 → 演示「确认中」 |
+| 场外赎回（部分） | 1 | 090013 赎回 20%（2026-09-09） |
+| 基金转换 | 1 | 161725 → 160222（2026-05-13，走 `ConversionService.submit_conversion`，转入腿由服务按净额建仓） |
+| 现金分红 | 2 | 招商银行股息 8,600 元（2026-07-10）、161115 债基分红 3,200 元（2026-09-16） |
+| 红利再投 | 1 | 090013（2026-06-18，`op_type=dividend_reinvest`） |
+| 红利税补缴 | 1 | 招商银行 2026-02 加仓后年内卖出补偿缴 860 元（2026-07-10） |
+| 银行理财买入 | 2 | `valuation_mode=balance` + `maturity_date` |
+| 投顾组合买入 | 2 | `asset_type=portfolio`、`valuation_mode=balance`、`symbol` 用平台原生码 |
+| 活期存入 | 1 | 微众活期（`bank`，balance 计价） |
+| 定投计划 | 2 | `recurring_plans` 绑定 090013 / 161725 |
+| 目标配置 | 8 | `target_allocations`，权重合计 100% |
+| 组合 | 3 | 成长 / 稳健 / 现金，持仓挂 `portfolio_id` |
+| 自选 | 5 | 含 2 只未持仓标的（演示「观察中」；买入路径已静默建行，脚本先查后改） |
+| 家庭成员 | 2 | 本人 + 配偶 |
+| 对账 | 1 run + 1 差异 | `run_reconciliation()` 真跑；差异样本是**一条孤儿买入流水**（SZ000002，未挂持仓）——孤儿判据要求「净额>0 且无持仓」，用卖出造样本会被 `_find_holding` 早退、pending 恒 0 |
+| 收益曲线 | 0 | **不种**。`pnl_daily_snapshots` 缺行时 as-of 现算（`services/pnl_snapshot_store.py` 明确保证），历史流水一落库曲线自然就有 |
+
+流水合计以 `seed` 输出为准（当前 45 笔）。
+
+**明确不做**：逆回购（`cash_like_settle.settle_reverse_repo` 有独立的配对/回款口径，硬凑会造假数据，列二期）；`asset_snapshots` 回填（`summary_service.py:1129-1135` 明令禁止，标签 ≠ 时点）。
+
+---
+
+## 4. 写入路径：只走服务层，绝不直插持仓
+
+持仓份额是**流水派生**的（`services/position_service.compute_anchored_state`），直插 `positions` 会立刻造出「有持仓无流水」的失真数据——正是 #3127 里 104 条不自洽流水的成因。
+
+脚本的每一步都走现有命令：
+
+```
+PositionCreate(dict) → PositionService.dispatch_position_op(db, data, op_type)
+```
+
+覆盖 `buy / sell / dividend / dividend_reinvest / deposit / withdraw`；转换走
+`ConversionService.submit_conversion`；银行理财/投顾的 `balance` 约束由
+`services/position_buy_command._BALANCE_ONLY_ASSET_TYPES` 强制（nav 模式会被拒，正好自证数据合法）。
+
+写入后统一跑一次 `run_reconciliation(db, demo_family_id)`：**零差异**说明「持仓与流水自洽」，这是脚本的自检，也是演示时对账页的真实内容。
+
+---
+
+## 5. 一键重置的实现语义
+
+```bash
+python backend/scripts/demo_account.py reset --yes     # 删干净
+python backend/scripts/demo_account.py seed            # 播种（自带 reset）
+python backend/scripts/demo_account.py verify          # 断言
+```
+
+删除顺序（先子后父，全程 `family_id = demo_id` 限定）：
+
+1. 30 张 family 表按依赖倒序删（positions/transactions → … → portfolios/ledgers）；
+2. 用户级表按 `user_id` 删：`user_preferences` / `user_usage` / `agent_memory` / `agent_session`；
+3. `users` → `families`；
+4. 事务边界：单个 `db.commit()`，失败整体回滚，不留半残家庭。
+
+**硬守卫**（写在代码里，不是写在文档里）：
+- `demo_id == 1` → 直接 `SystemExit`（1 是真实主家庭）；
+- 家庭名不匹配 `演示账户·200万` → 拒绝删除（防止手滑传错 id）。
+
+---
+
+## 6. 登录：编译期门禁的免登录旁路
+
+后端 `core/auth.py:222-233` **已有** `X-User-Id` 旁路，且只在 `APP_ENV=development` 生效。本方案不新增后端免登录逻辑，只做两件事：
+
+| 位置 | 改动 | 门禁 |
+|---|---|---|
+| `frontend/src/router/index.ts` | 演示模式下跳过 `supabase.auth.getSession()` 的登录分支 | `import.meta.env.DEV && VITE_DEMO_MODE === "1"` |
+| `frontend/src/utils/http/index.ts` | 请求头注入 `X-User-Id: <VITE_DEMO_USER_ID>` | 同上门禁 |
+
+为什么这样是安全的：`import.meta.env.DEV` 在 production 构建里是**编译期常量 false**，整段分支被 tree-shake 掉；再加 `scripts/check_demo_mode_guard.mjs` 在 CI 里断言「production 配置不得出现 `VITE_DEMO_MODE=1`」，双保险。
+
+为什么不建 Supabase 账号（用户已选此路）：不需要在云端留账号，也不依赖网络；代价是演示只能在本地跑——如果后面要对外演示，再补 §6 的可选分支（admin API 建号）即可，两者不冲突。
+
+---
+
+## 7. 验证判据（必须能红）
+
+`verify` 子命令逐条断言（当前 17 条），任何一条不过就以非零退出。实测输出见 §9：
+
+| # | 判据 | 反例会怎样 |
+|---|---|---|
+| 1 | 演示家庭存在（按名称找，id ≠ 1） | 名称改了 reset 就认不出 |
+| 2 | 投资资产合计 ∈ 200 万 ±2%（`total_assets_cny`） | 目标值算错/漏一只持仓 |
+| 3 | 落库持仓数 = 20，覆盖 stock/etf/fund/bond/money_fund/bank_wealth/portfolio/bank 八类 | 某类没种上 |
+| 4 | 每笔持仓 `compute_anchored_state` 份额 = `positions.quantity`（balance 模式除外） | 直插了持仓 → 断裂 |
+| 5 | 对账 pending 差异 = 1（仅那条孤儿买入流水） | 流水与持仓不自洽 |
+| 6 | **家庭 1 不受影响**：播种前后对家庭 1 取 count + sum 指纹，必须逐位相等。指纹**不含 updated_at**——价格回写会改时间戳但不改金额，拿时间戳当判据会天天假红 | 隔离失效——这条是 #1982 的机器化版本 |
+| 7 | `GET /api/auth/me`（带 `X-User-Id`）返回 `username=demo` | 旁路映射错 |
+| 8 | 10 个关键 GET 接口非空：总览 / 资产快照 / 持仓 / 交易流水 / 分红 / 对账差异 / 定投计划 / 组合 / 目标配比 / 自选（用 `app.test_client()` 真跑 HTTP，比直接调服务更接近用户看到的页面） | 某页空白 |
+
+幂等性不单列判据：`seed` 的第一动作就是 `reset`（找不到演示家庭时是空操作），
+连续跑两次 seed 的结果由结构保证；`reset --yes` 可单独清空。
+
+spec / reset 的静态不变量（目标合计 = 常量、buys 权重和 = 1、转换目标存在、
+重置清单无重复、拒删家庭 1）钉在 `backend/tests/scripts/test_demo_account_spec.py`。
+
+---
+
+## 8. 已知风险
+
+| 风险 | 处理 |
+|---|---|
+| 某页面用全表聚合而不带 `family_id`，导致 demo 数字混进真实视图 | 判据 6 兜底；发现即单开卡修那个接口（不是改演示脚本） |
+| 行情没同步到最新，`balance` 类以外的持仓估值为空 | `seed` 前预检行情覆盖，缺失则报错并提示先跑 sync |
+| 免登录旁路被误开在线上 | 编译期常量 + CI 守卫脚本（§6） |
+| 演示数据被用户当真账记进家庭 1 | 账户名带「演示」，且演示模式页面顶部挂横幅（`--app-banner-height` 已有变量） |
+
+---
+
+## 9. 交付物
+
+```
+backend/scripts/demo_account.py             # CLI 入口：seed / reset / verify
+backend/scripts/demo/spec.py                # 200 万配置（账户/标的/剧本），纯数据
+backend/scripts/demo/store.py               # 名录实读：名称/价格/净值（禁止手写假名）
+backend/scripts/demo/seed.py                # 播种（全部走服务层，绝不直插持仓）
+backend/scripts/demo/reset.py               # 一键重置（30 张 family 表白名单删除）
+backend/scripts/demo/verify.py              # 17 条判据（§7）
+backend/scripts/demo/cli.py                 # 子命令编排
+backend/tests/scripts/test_demo_account_spec.py  # spec/reset 静态不变量回归（15 条）
+frontend/src/utils/demoMode.ts              # 演示模式判定（唯一出口，DEV 编译期门禁）
+frontend/types/index.d.ts                   # VITE_DEMO_MODE / VITE_DEMO_USER_ID 类型声明
+scripts/check_demo_mode_guard.mjs           # CI：production 配置不得开演示模式（含 --self-check 四态变异）
+scripts/tests/check_demo_mode_guard.test.js # 守卫回归网（真实仓库探针 + 3 条沙箱变异）
+```
+
+用法：
+
+```bash
+# 后端（APP_ENV 必须 development，X-User-Id 才生效）
+cd backend && APP_ENV=development pdm run python scripts/demo_account.py seed
+# 前端
+cd frontend && VITE_DEMO_MODE=1 VITE_DEMO_USER_ID=<打印出来的 id> pnpm dev
+```
+
+重置后再次 `seed`，前端刷新即可；不需要重启后端（数据在同一库，连接池无需重建）。

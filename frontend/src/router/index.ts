@@ -37,6 +37,7 @@ import { getMe, type MeResult } from "@/api/auth";
 // 🔥 Supabase 集成
 // ============================================
 import { supabase } from "@/utils/supabase";
+import { demoUserProfile, isDemoMode } from "@/utils/demoMode";
 
 /** 自动导入全部静态路由，无需再手动引入！匹配 src/router/modules 目录（任何嵌套级别）中具有 .ts 扩展名的所有文件，除了 remaining.ts 文件
  * 如何匹配所有文件请看：https://github.com/mrmlnc/fast-glob#basic-syntax
@@ -158,10 +159,18 @@ router.beforeEach(async (to: ToRouteType, _from, next) => {
   // 🔥 核心改动：使用 Supabase 验证登录状态
   // ============================================
   const { data } = await supabase.auth.getSession();
-  const isAuthenticated = !!data.session;
+  // 演示模式（仅 vite dev 生效，见 utils/demoMode）：没有 Supabase 会话也算已登录，
+  // 后端靠 X-User-Id 头解析成演示家庭。生产构建里 DEV 恒为 false，此分支不存在。
+  const isAuthenticated = !!data.session || isDemoMode;
 
   // 获取本地存储的用户信息（用于角色/权限判断）
-  const userInfo = storageLocal().getItem<DataInfo<number>>(userKey);
+  let userInfo = storageLocal().getItem<DataInfo<number>>(userKey);
+
+  // 演示模式没有 Supabase 用户：用固定档案填充，否则下方 roles 判断会把演示账号踢去 403
+  if (isDemoMode && !userInfo) {
+    userInfo = demoUserProfile as unknown as DataInfo<number>;
+    storageLocal().setItem(userKey, userInfo);
+  }
 
   // 同步状态：如果 Supabase 有 session 但本地没有 userInfo，则从后端拉取权威资料
   if (isAuthenticated && !userInfo && data.session?.user) {
@@ -201,7 +210,8 @@ router.beforeEach(async (to: ToRouteType, _from, next) => {
   }
 
   // 如果 Supabase 没有 session，但本地有 cookie，清理掉
-  if (!isAuthenticated && Cookies.get(multipleTabsKey)) {
+  // 演示模式例外：它本来就没有 session，清理会把上面填好的档案一起抹掉
+  if (!isAuthenticated && !isDemoMode && Cookies.get(multipleTabsKey)) {
     removeToken();
   }
 

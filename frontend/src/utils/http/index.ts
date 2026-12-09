@@ -13,6 +13,7 @@ import type {
 import { stringify } from "qs";
 import { formatToken } from "@/utils/auth";
 import { supabase } from "@/utils/supabase";
+import { demoUserId, isDemoMode } from "@/utils/demoMode";
 import { message } from "@/utils/message";
 import { PRO_NOT_ENTITLED_CODE } from "@/constants/errorCodes";
 import { emitter } from "@/utils/mitt";
@@ -74,6 +75,12 @@ class PureHttp {
         const accessToken = data.session?.access_token;
         if (accessToken) {
           config.headers["Authorization"] = formatToken(accessToken);
+        }
+        // 演示模式（仅 vite dev）：没有 Supabase 会话，用 X-User-Id 指定演示用户。
+        // 后端只在 APP_ENV=development 认这个头（core/auth.py 的 _resolve_user），
+        // 生产环境会忽略它并继续走 JWT 验签，因此这里不可能成为线上免密入口。
+        if (isDemoMode && demoUserId && !accessToken) {
+          config.headers["X-User-Id"] = demoUserId;
         }
         return config as InternalAxiosRequestConfig;
       },
