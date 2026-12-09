@@ -112,7 +112,7 @@
     "eslint": "^9.39.5",
     "eslint-config-prettier": "^10.1.9",
     "eslint-plugin-prettier": "^5.5.7",
-    "eslint-plugin-vue": "^10.12.1",
+    "eslint-plugin-vue": "^10.13.0",
     "fast-vite-plugins": "^1.0.21",
     "gradient-string": "^3.0.0",
     "husky": "^9.1.7",
