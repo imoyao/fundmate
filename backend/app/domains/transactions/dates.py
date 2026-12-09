@@ -247,6 +247,18 @@ def txn_day(txn) -> Optional[date]:
     return d if isinstance(d, date) else None
 
 
+def preview_row_day(row) -> Optional[date]:
+    """**预览行**（``dict``，日期常是字符串）的有效日：确认日优先、申请日兜底。
+
+    与 :func:`txn_day` 同序，差别只在输入形态：预览行来自 JSON / 表单，先走
+    :func:`as_day` 解析；``txn_day`` 只认 ``date`` / ``datetime`` 对象、不做格式猜测。
+    两列优先级必须与归属口径一致，否则「判重用的日期」与「落库后的归属日」会错位，
+    同一天的两笔既能躲过判重、又算进两天（``importer.batch_duplicate`` /
+    ``near_duplicate`` 曾各写一份，2026-12 收在此处）。
+    """
+    return as_day(row.get('confirm_date')) or as_day(row.get('trade_date'))
+
+
 def earliest_confirm_day(db, family_id: int) -> Optional[str]:
     """本家庭最早一笔流水的**确认日**（ISO 字符串），「缺省全期」类统计的起点。
 

@@ -12,6 +12,9 @@
    不会报错，只会让数据看起来缺失。
 2. `EXCHANGE_PREFIXES` —— A 股三所前缀。此前是散落 17 处的字面量元组，
    新增/调整交易所时逐个改漏一处，就等于某条数据源单独把 `BJ` 当裸码处理。
+3. `position_identity` —— 持仓行**读侧**的身份键。此前 `analytics.unrealized_losses`
+   （去重计数）与 `reconciliation_buckets`（分桶）各写一份，兜底写法还不同；
+   收成一份后这里钉住三条分支：库内 `symbol_norm` 优先、缺失现算、归一失败退空串。
 
 ⚠️ `bare_code` 与 `strip_exchange_prefix` **不是**可互换的：
 前者是「我只要数字」（`000300.SH` → `000300`），后者保证其余字符不变
@@ -23,6 +26,7 @@ from app.core.symbol_utils import (
     bare_code,
     strip_exchange_prefix,
 )
+from app.domains.positions.identity import position_identity
 
 
 class TestBareCode:
@@ -60,3 +64,36 @@ class TestExchangePrefixes:
         # 常量与实际剥前缀行为必须同步：从常量里删掉一项，这条就转红
         for prefix in EXCHANGE_PREFIXES:
             assert strip_exchange_prefix(f'{prefix}600519') == '600519'
+
+
+class TestPositionIdentity:
+    """持仓身份键的三条分支——两条调用点（计数 / 分桶）共用的唯一实现。"""
+
+    def test_prefers_stored_symbol_norm_over_recompute(self):
+        # LOF 场内外两栖：库内 `EXCHANGE:SZ160222` 是用户显式选的场内份额，
+        # 现算（裸码 + fund）只会得到 `OTC:160222` —— 两者是**同一只基金的两种份额**，
+        # 读侧若丢开库内值去现算，就把场内份额并进了场外那只。
+        from types import SimpleNamespace
+
+        pos = SimpleNamespace(symbol='160222', asset_type='fund', symbol_norm='EXCHANGE:SZ160222')
+        assert position_identity(pos) == 'EXCHANGE:SZ160222'
+
+    def test_recomputes_when_symbol_norm_missing(self):
+        # fund 无前缀、也无 venue ⇒ 折回场外（#3506：品种不构成场所证据，
+        # LOF/ETF 两栖，裸码默认场外）。不是这里「猜场内」。
+        from types import SimpleNamespace
+
+        pos = SimpleNamespace(symbol='159915', asset_type='fund', symbol_norm=None)
+        assert position_identity(pos) == 'OTC:159915'
+
+    def test_unresolvable_symbol_returns_empty_string(self):
+        # 非字符串 symbol 让 symbol_identity 抛错：此处必须吞掉并退空串
+        # （空串 = 不参与身份分组），而不是把异常抛给调用方。
+        from types import SimpleNamespace
+
+        pos = SimpleNamespace(symbol=123, asset_type=None, symbol_norm='')
+        assert position_identity(pos) == ''
+
+    def test_object_without_attributes_is_tolerated(self):
+        # 夹具/鸭子类型对象没有这仨属性时也不能炸（getattr 写法就是为此）
+        assert position_identity(object()) == ''

@@ -79,6 +79,7 @@ from loguru import logger
 from app.core.money import Money
 from app.core.symbol_utils import strip_exchange_prefix, symbol_identity
 from app.domains.transactions.dates import txn_day
+from app.services.analytics.behavior import is_income_row
 from app.services.analytics.cleared_cycle_ledgers import attach_ledger_names
 from app.services.analytics.post_clear import attach_post_clear
 from app.services.analytics.unrealized_losses import count_unrealized_losses
@@ -98,11 +99,6 @@ _CAVEATS = [
     '现金分红单列不计入盈亏样本；symbol 按归一身份键分组（#1662，吃流水 asset_type 快照）',
     '胜率只统计已清仓周期：套牢未卖的浮亏不在分母里，故与 unrealized_count 并列看才不失真',
 ]
-
-
-def _is_income_row(txn: Any) -> bool:
-    # #863 收益行标记：NULL = 未标记（历史数据），仅 True 才排除
-    return bool(getattr(txn, 'is_income', None))
 
 
 def _group_key(txn: Any) -> str:
@@ -268,7 +264,7 @@ def _aggregate(
         ``sell_count > 0`` 的轮次，见模块 docstring「进行中的轮次」。
     """
     ordered = sorted(
-        (t for t in (transactions or []) if not _is_income_row(t) and getattr(t, 'txn_type', None)),
+        (t for t in (transactions or []) if not is_income_row(t) and getattr(t, 'txn_type', None)),
         key=lambda t: txn_day(t) or date.min,
     )
 

@@ -10,6 +10,7 @@ import re
 from datetime import datetime
 from typing import List
 
+from app.core.coerce import to_float_or_zero as _to_float
 from app.services.ai_recognizer.base import is_valid_code
 from app.services.ai_recognizer.schemas import HoldingCandidateDict
 
@@ -40,14 +41,6 @@ def parse_date(value):
         return datetime(int(m.group(1)), int(m.group(2)), int(m.group(3))).date()
     except ValueError:
         return None
-
-
-def _to_float(value) -> float:
-    """数值化；缺失/非法一律 0（持仓侧的判据是「至少一个为正」，不做逐字段告警）。"""
-    try:
-        return float(value or 0)
-    except (TypeError, ValueError):
-        return 0.0
 
 
 def validate(items: List[HoldingCandidateDict]) -> List[HoldingCandidateDict]:

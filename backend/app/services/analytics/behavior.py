@@ -69,8 +69,8 @@ _CAVEATS = [
 ]
 
 
-def _is_income_row(txn: Any) -> bool:
-    # #863 收益行标记：NULL = 未标记（历史数据），仅 True 才排除
+def is_income_row(txn: Any) -> bool:
+    """#863：仅 ``True`` 排除（``NULL`` = 历史未标记，仍算本金；两个统计共用此判据）。"""
     return bool(getattr(txn, 'is_income', None))
 
 
@@ -138,7 +138,7 @@ def compute_behavior_stats(
 
     # 按交易日升序：FIFO 依赖时间序，不信任调用方给的顺序（同日买卖次序不影响周期=0）
     ordered = sorted(
-        (t for t in (transactions or []) if not _is_income_row(t) and getattr(t, 'txn_type', None)),
+        (t for t in (transactions or []) if not is_income_row(t) and getattr(t, 'txn_type', None)),
         key=lambda t: txn_day(t) or date.min,
     )
 

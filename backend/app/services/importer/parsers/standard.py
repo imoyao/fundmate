@@ -21,8 +21,8 @@ from app.services.importer.utils import (
     clean_amount,
     clean_nav,
     clean_shares,
-    normalize_fund_code,
     normalize_stock_code,
+    pad_fund_code,
     parse_date,
 )
 
@@ -269,7 +269,7 @@ class FundStandardParser(StandardTemplateParser):
         return ['确认日期', '基金代码', '业务类型', '金额']
 
     def _normalize_code(self, raw: str) -> Optional[str]:
-        return normalize_fund_code(raw)
+        return pad_fund_code(raw)
 
     def _map_business_type(self, raw: str) -> str:
         return FUND_OP_MAP.get(raw, raw)

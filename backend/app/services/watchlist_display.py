@@ -29,6 +29,7 @@ from typing import Optional
 from loguru import logger
 from sqlalchemy import func, or_, text
 
+from app.core.coerce import to_float_or_none as _to_float
 from app.core.constants import ALLOCATION_LABELS, MANAGER_SYMBOL_PREFIX, TYPE_LABELS
 from app.core.money import Money
 from app.core.symbol_utils import bare_code
@@ -57,20 +58,6 @@ DRAWDOWN_FIXED_WINDOW_DAYS = 365 * 3  # 固定窗口档：近 3 年
 DRAWDOWN_FIXED_WINDOW_LABEL = '近3年'
 # 样本不足（次新基金/净值稀疏）时不下发数字，只标 basis=insufficient，前端显示 `—`
 DRAWDOWN_MIN_SAMPLES = 60
-
-
-def _to_float(value):
-    """Decimal/数值 → float（None 安全）。
-
-    SafeNumeric 落库为 Decimal，若直接塞进响应 dict 会把 Decimal 带进 JSON
-    （Flask 默认编码器不认识 Decimal）。统一在此转换。
-    """
-    if value is None:
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _fetch_latest_navs(db, fund_codes: list) -> list:

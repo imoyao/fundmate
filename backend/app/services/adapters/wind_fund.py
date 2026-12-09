@@ -44,6 +44,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import requests
 from loguru import logger
 
+from app.core.coerce import column_float as _to_float
 from app.core.constants import DEFAULT_REQUEST_TIMEOUT, USER_AGENT
 from app.services.mcp import get_provider
 from app.services.mcp.credentials import is_configured, resolve_token
@@ -143,17 +144,6 @@ def _pick(record: Dict[str, Any], *predicates: str, exclude: Tuple[str, ...] = (
             if predicate in text and not any(blocked in text for blocked in exclude):
                 return value
     return None
-
-
-def _to_float(value: Any) -> Optional[float]:
-    """列值 → ``float``；空 / 非数字返回 ``None``（**不写 0**，0 会被下游当成真实值）。"""
-    text = str(value if value is not None else '').strip()
-    if not text:
-        return None
-    try:
-        return float(text)
-    except ValueError:
-        return None
 
 
 def _strip_exchange(code: Any) -> Optional[str]:

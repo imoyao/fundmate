@@ -87,7 +87,14 @@ def outstanding_cents(db, family_id: int, ledger_id: int, symbol: str) -> int:
 
 
 def _flow_day(trade_date, confirm_date) -> str | None:
-    """单笔流水的日期：交易日优先、确认日兜底（导入普遍只填确认日）。"""
+    """单笔流水的日期：**交易日优先**、确认日兜底（导入普遍只填确认日）。
+
+    与 `app.domains.transactions.dates.txn_day`（确认日优先）**方向相反，是刻意的**：
+    这里的日期只用于 `cash_like_lots.build_lots` 的 **FIFO 排序**——逆回购哪笔先到期
+    取决于「哪天下单」，交易日才是合约起点，确认日只是记账日。归属口径（份额哪天变动）
+    才用 `txn_day`。两个都只在另一列缺失时兜底，故双缺行返回 `None`（lot 排序把它排
+    最后），**不回落今天**——但这也意味着这类行会被排斥在按日窗口之外，属既有边界。
+    """
     moment = trade_date or confirm_date
     return moment.strftime('%Y-%m-%d') if moment else None
 

@@ -30,6 +30,7 @@ import json
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.core.coerce import iso_or_none as _iso
 from app.core.database import user_session
 from app.domains.ledgers.models import Ledger
 from app.models.mcp_account_link import McpAccountLink
@@ -68,10 +69,6 @@ def _yuan(cents: Optional[int]) -> Optional[float]:
     if cents is None:
         return None
     return round(cents / 100.0, 2)
-
-
-def _iso(value: Optional[datetime]) -> Optional[str]:
-    return value.isoformat() if value is not None else None
 
 
 def statement_digest(upstream: Dict[str, Any], local: Dict[str, Any], family: str) -> Dict[str, Any]:

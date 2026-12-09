@@ -50,7 +50,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from loguru import logger
 
-from app.domains.transactions.dates import as_day, filter_by_confirm_range
+from app.domains.transactions.dates import filter_by_confirm_range
+from app.domains.transactions.dates import preview_row_day as _row_day
 from app.domains.transactions.models import Transaction
 
 #: 确认日容差（天）：T 日申请、T+1 确认的记法差异
@@ -92,11 +93,6 @@ def _to_decimal(value: Any) -> Optional[Decimal]:
         return Decimal(str(value))
     except Exception:  # noqa: BLE001 — 脏值一律当缺失，不让判重把导入打挂
         return None
-
-
-def _row_day(row: Dict[str, Any]) -> Optional[date]:
-    """预览行的「有效日」：确认日优先（份额与资金真正落定的事实），其次申请日。"""
-    return as_day(row.get('confirm_date')) or as_day(row.get('trade_date'))
 
 
 def _row_key(row: Dict[str, Any]) -> Optional[Tuple[int, str, str]]:

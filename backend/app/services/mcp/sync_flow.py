@@ -39,6 +39,7 @@
 import json
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from app.core.coerce import to_float_or_none as _to_float
 from app.core.database import user_session
 from app.core.time_utils import now_shanghai
 from app.models.mcp_sync_audit import PAYLOAD_MAX_CHARS, McpSyncAudit
@@ -210,14 +211,6 @@ def build_tool_args(tool: str, accounts: List[Dict[str, Any]]) -> Dict[str, str]
 
 
 # ── 置信度判定 ──
-def _to_float(value: Any) -> Optional[float]:
-    """上游数值字段全是字符串（"369847.963000000"），解析失败返回 None。"""
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _digits(code: Any) -> str:
     """代码归一：只留数字（本地持仓 symbol 是带市场前缀的展示形态）。"""
     return ''.join(ch for ch in str(code or '') if ch.isdigit())
