@@ -1038,6 +1038,10 @@ def build_daily_pnl_series(
 
     物化窗口比 `start` 多带一天 `start - 1`：`range_rate` 的分母是**区间前一天**
     的净资产，全量命中时若不存它，分母就无处可取。
+
+    **只读调用方可以不物化**：会话上 `pnl_snapshot_store.disable_materialize(db)`
+    后本函数照常现算、只是不写回（工具面即如此，理由见 `materialize_enabled`）。
+    数值逐位不变，代价是下次还得再算。
     """
     start, end = _resolve_range(start_date, end_date)
     # #2793：未来日不进计算。放在**所有派生之前**——下面的 coverage / 物化取行 /
@@ -1112,7 +1116,7 @@ def build_daily_pnl_series(
             shares,
             txns,
         )
-        if not portfolio_id:
+        if not portfolio_id and pnl_snapshot_store.materialize_enabled(db):
             pnl_snapshot_store.save_days(
                 db,
                 family_id,
