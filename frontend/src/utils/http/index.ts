@@ -13,6 +13,7 @@ import type {
 import { stringify } from "qs";
 import { formatToken } from "@/utils/auth";
 import { supabase } from "@/utils/supabase";
+import { getActiveDemoUserId } from "@/utils/demoMode";
 import { message } from "@/utils/message";
 import { PRO_NOT_ENTITLED_CODE } from "@/constants/errorCodes";
 import { emitter } from "@/utils/mitt";
@@ -72,7 +73,14 @@ class PureHttp {
         // 探市/健康等免登录接口不强求带 token，未登录请求也直接放行。
         const { data } = await supabase.auth.getSession();
         const accessToken = data.session?.access_token;
-        if (accessToken) {
+        // 演示身份激活（仅 vite dev + localStorage 有身份）时用 X-User-Id 指定身份，
+        // 且**优先于** Authorization：后端 development 下本来就先认 X-User-Id
+        // （core/auth.py 的 _resolve_user），演示中即使带着真实 token 也不会串号。
+        // 生产环境忽略该头并走 JWT 验签，且演示分支被编译期 tree-shake，线上不存在。
+        const demoId = getActiveDemoUserId();
+        if (demoId) {
+          config.headers["X-User-Id"] = demoId;
+        } else if (accessToken) {
           config.headers["Authorization"] = formatToken(accessToken);
         }
         return config as InternalAxiosRequestConfig;

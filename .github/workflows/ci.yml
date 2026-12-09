@@ -985,6 +985,17 @@ jobs:
       - name: CI 真 Postgres 迁移验证接线（阻断）
         run: python scripts/guard_pg_migration_ci.py
 
+      # 演示模式门禁（2026-12-09，演示账户落地）：前端「免登录」只允许在
+      # import.meta.env.DEV 编译期门禁下生效，判定唯一出口是 src/utils/demoMode.ts。
+      # 判据两条：A. production/staging/.env 不得出现 VITE_DEMO_MODE=1；
+      # B. VITE_DEMO_MODE 的读取只能出现在 demoMode.ts 且必须带 DEV 门禁。
+      # `--self-check` 在临时目录跑四态变异矩阵（合法 / prod 开闸 / 判定散落 /
+      # 丢 DEV 门禁），验「守卫真的会红」；回归网
+      # scripts/tests/check_demo_mode_guard.test.js（含真实仓库探针 + 3 条沙箱变异）
+      # 由本 job 顶部的 `node --test` 统一收。
+      - name: 演示模式门禁（阻断）
+        run: node scripts/check_demo_mode_guard.mjs --self-check && node scripts/check_demo_mode_guard.mjs
+
       - name: 设计文档索引守卫回归网
         if: ${{ always() }}
         run: python -m unittest scripts.tests.test_check_design_doc_index -v
