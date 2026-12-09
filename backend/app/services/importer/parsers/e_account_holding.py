@@ -27,7 +27,7 @@ from app.core.constants import PositionSource
 from app.core.venues import OTC
 from app.services.import_records import SBImportError, StandardHoldingRecord
 from app.services.importer.base import BaseHoldingParser
-from app.services.importer.utils import clean_amount, clean_nav, clean_shares, normalize_fund_code, parse_date
+from app.services.importer.utils import clean_amount, clean_nav, clean_shares, pad_fund_code, parse_date
 
 # 表头定位关键列：必须同时出现才认定为真正的表头行
 HEADER_KEY_COLUMNS = ('基金代码', '持有份额')
@@ -154,7 +154,7 @@ class EAccountHoldingParser(BaseHoldingParser):
         if not symbol_raw:
             return None
 
-        symbol = normalize_fund_code(symbol_raw)
+        symbol = pad_fund_code(symbol_raw)
         if not symbol:
             raise ValueError(f'无法识别基金代码: {symbol_raw}')
 

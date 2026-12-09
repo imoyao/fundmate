@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from loguru import logger
 from sqlalchemy.orm import Session
 
+from app.core.coerce import to_float_or_none as _to_float
 from app.domains.funds.models import AdvisorPortfolio, AdvisorPortfolioNav
 from app.domains.positions.models import Position
 from app.domains.watchlist.models import WatchlistItem
@@ -318,11 +319,4 @@ def _parse_date(raw: Any) -> Optional[dt.date]:
     try:
         return dt.date.fromisoformat(text[:10])
     except ValueError:
-        return None
-
-
-def _to_float(raw: Any) -> Optional[float]:
-    try:
-        return float(raw)
-    except (TypeError, ValueError):
         return None

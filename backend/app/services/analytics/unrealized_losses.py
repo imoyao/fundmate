@@ -28,20 +28,9 @@ WHY 这个数字必须和胜率同时出现
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Optional
+from typing import Optional
 
-from app.core.symbol_utils import symbol_identity
-
-
-def _position_identity(position: Any) -> str:
-    """持仓的身份键：优先读库内 `symbol_norm`，缺失时现算（#1662 单一真相源）。"""
-    norm = getattr(position, 'symbol_norm', None)
-    if norm:
-        return norm
-    try:
-        return symbol_identity(getattr(position, 'symbol', None), getattr(position, 'asset_type', None))
-    except Exception:  # noqa: BLE001 — 归一失败退空串，不参与计数
-        return ''
+from app.domains.positions.identity import position_identity
 
 
 def count_unrealized_losses(
@@ -82,7 +71,7 @@ def count_unrealized_losses(
     if not positions:
         return 0
 
-    identities = [_position_identity(p) for p in positions]
+    identities = [position_identity(p) for p in positions]
     otc_codes = sorted({i.split(':', 1)[1] for i in identities if i.startswith('OTC:')})
     navs = NavService.get_navs_at_or_before(db, otc_codes, date.today()) if otc_codes else {}
 

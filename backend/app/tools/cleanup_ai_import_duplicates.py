@@ -66,6 +66,10 @@ def _connect(path: str) -> sqlite3.Connection:
 
 
 def _day(row: sqlite3.Row) -> str:
+    """确认日优先——与 `domains.transactions.dates.txn_day` 同向（AI 导入普遍只填确认日）。
+
+    勿与 `cleanup_ledger_flow_duplicates._day`（交易优先）互换：那份是**去重键**的一部分。
+    """
     return str(row['confirm_date'] or row['trade_date'] or '')[:10]
 
 

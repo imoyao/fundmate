@@ -38,6 +38,7 @@ venue 的底线），与持仓的 `OTC:` / `EXCHANGE:` 身份不等——不救�
 from sqlalchemy.orm import Session
 
 from app.core.symbol_utils import symbol_identity
+from app.domains.positions.identity import position_identity
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 
@@ -50,14 +51,6 @@ def _plain_symbol(symbol: str) -> str:
         if symbol.startswith(prefix):
             return symbol[len(prefix) :]
     return symbol
-
-
-def _position_identity(position: Position) -> str:
-    """持仓行的身份键：`symbol_norm` 优先，历史行按 symbol + asset_type 现算。"""
-    try:
-        return position.symbol_norm or symbol_identity(position.symbol, position.asset_type)
-    except Exception:  # noqa: BLE001 — 归一失败不拦对账：落不进身份桶就走字面量 / 兜底
-        return position.symbol_norm or ''
 
 
 def _row_identities(symbol: str, symbol_norm: str, asset_type: str | None) -> list[str]:
@@ -109,7 +102,7 @@ def build_detection_buckets(db: Session, family_id: int) -> tuple[dict[tuple, li
     pos_by_id = {p.id: p for p in positions}
     pos_by_identity: dict[tuple, Position] = {}
     for p in positions:
-        ident = _position_identity(p)
+        ident = position_identity(p)
         if ident and (p.ledger_id, ident) not in pos_by_identity:
             pos_by_identity[(p.ledger_id, ident)] = p
 

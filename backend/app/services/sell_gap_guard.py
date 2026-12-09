@@ -55,6 +55,7 @@ from typing import Optional
 from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
+from app.core.coerce import to_float_or_zero as _to_float
 from app.core.money import Money
 from app.core.symbol_utils import normalize_by_venue, strip_exchange_prefix
 from app.core.time_utils import today_shanghai
@@ -274,13 +275,6 @@ def _suggest_transfer_date(sell_day: date) -> date:
 
 def _units_to_shares(units: int) -> float:
     return Money.min_unit_to_shares(int(units or 0))
-
-
-def _to_float(value) -> float:
-    try:
-        return float(value or 0)
-    except (TypeError, ValueError):
-        return 0.0
 
 
 def _as_date(value) -> Optional[date]:

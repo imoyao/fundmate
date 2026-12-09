@@ -66,6 +66,8 @@ from typing import Any, Dict, Optional
 
 from sqlalchemy.orm import Session
 
+from app.core.coerce import iso_or_none as _iso
+
 # 需要 float() 化的数值列（Decimal → float，前端直接渲染）。
 # 全部为 None 时也保留 key —— 见模块 docstring「固定契约」。
 _NUMERIC_FIELDS = (
@@ -105,13 +107,6 @@ def _excess(nav: Optional[float], bench: Optional[float]) -> Optional[float]:
     if nav is None or bench is None:
         return None
     return round(nav - bench, 2)
-
-
-def _iso(value) -> Optional[str]:
-    """date/datetime → ISO 字符串；空值返回 None（前端降级为「—」）。"""
-    if value is None:
-        return None
-    return value.isoformat()
 
 
 def _num(value) -> Optional[float]:

@@ -57,6 +57,11 @@ def _connect(path: str) -> sqlite3.Connection:
 
 
 def _day(row: sqlite3.Row) -> str:
+    """**交易优先**——与 `dates.effective_day_expr` 同向，与 `txn_day` 相反。
+
+    它是 `_group_key` 的一部分（去重键），换方向会把「同日只有确认日」的行拆成两组、
+    改掉整个去重结果。**不可**为「统一口径」改成确认优先。
+    """
     value = row['trade_date'] or row['confirm_date'] or ''
     return str(value)[:10]
 

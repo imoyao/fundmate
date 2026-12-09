@@ -99,6 +99,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.coerce import iso_or_none as _iso
 from app.services.manager_code import bare_manager_code
 from app.services.tenure_display import (
     build_return_display,
@@ -109,13 +110,6 @@ from app.services.tenure_display import (
 # 列表默认返回条数。经理最多管 42 只基金，但那是极端值；20 条足够覆盖绝大多数，
 # 且前端不做分页（详情页是「看一眼」的定位，不是列表页）。
 DEFAULT_FUND_LIMIT = 20
-
-
-def _iso(value) -> Optional[str]:
-    """date/datetime → ISO 字符串；空值返回 None（前端降级为「—」）。"""
-    if value is None:
-        return None
-    return value.isoformat()
 
 
 def _fund_company(db: Session, company_id: Optional[int]) -> Optional[str]:

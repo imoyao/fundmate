@@ -39,6 +39,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.coerce import iso_or_none as _iso
 from app.services.manager_code import bare_manager_code
 from app.services.penetration import BASIS_FULL
 
@@ -347,12 +348,6 @@ def _load_latest_holdings(db: Session, fund_code: str):
     chosen = full or same_period
     basis = BASIS_FULL if full else (chosen[0].holding_basis or 'unknown')
     return basis, chosen
-
-
-def _iso(value) -> Optional[str]:
-    if value is None:
-        return None
-    return value.isoformat()
 
 
 #: ``holding_basis`` → 中文标签。**必须下发给前端**（理由见函数 docstring）。

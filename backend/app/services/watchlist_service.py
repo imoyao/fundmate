@@ -12,6 +12,7 @@ from loguru import logger
 from sqlalchemy import distinct, func, or_, select
 from sqlalchemy.orm import Query, Session
 
+from app.core.coerce import to_float_or_none as _to_float
 from app.core.constants import MANAGER_SYMBOL_PREFIX, TYPE_LABELS
 from app.core.money import Money
 from app.core.symbol_utils import get_normalizer
@@ -102,19 +103,6 @@ def _build_quote(trade_date, close, prev_close) -> Optional[dict]:
         'change_pct': change_pct,
         'prev_close': prev_value if prev_value else None,
     }
-
-
-def _to_float(value) -> Optional[float]:
-    """Decimal / 数值 → float（None 与非法值安全）。
-
-    SafeNumeric 落库为 Decimal，直接塞进响应 dict 会让 Flask 编码器报错（同 display 层约定）。
-    """
-    if value is None:
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def build_groups_data(db: Session, family_id: int) -> list[dict]:

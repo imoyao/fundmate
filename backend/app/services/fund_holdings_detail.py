@@ -36,6 +36,8 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
+from app.core.coerce import iso_or_none as _iso
+from app.core.coerce import to_float_or_none as _to_float
 from app.core.data_sources import data_source_label
 from app.services.manager_holdings import _BASIS_LABELS, _load_latest_holdings
 from app.services.penetration import DEFAULT_SCHEME, SCHEME_LABELS
@@ -52,18 +54,6 @@ _OTHER_LABEL = '其他'
 # ⚠️ **不是** ``FUND_NAV_SOURCE_LABEL``（那是净值链路的「天天基金」）—— 标错来源
 # 比不标更糟，用户会拿它当数据溯源依据。
 _HOLDING_SOURCE = 'eastmoney'
-
-
-def _iso(value) -> Optional[str]:
-    """日期 → ISO 字符串；``None`` 原样返回。"""
-    if value is None:
-        return None
-    return value.isoformat()
-
-
-def _to_float(value) -> Optional[float]:
-    """``SafeNumeric`` → ``float``；空值返回 ``None``（不编造 0）。"""
-    return float(value) if value is not None else None
 
 
 def _industry_buckets(db: Session, fund_code: str, top_n: int = 0) -> List[Dict[str, Any]]:

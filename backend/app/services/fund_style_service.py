@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
+from app.core.coerce import to_float_or_none as _to_float
 from app.core.constants import EXCHANGE_RATES
 from app.domains.funds.models import Fund, FundStyleExposure
 from app.domains.positions.models import Position
@@ -95,13 +96,6 @@ def _qdii_codes(db: Session, fund_codes: List[str]) -> set[str]:
 def _has_qdii(db: Session, fund_codes: List[str]) -> bool:
     """持仓基金里是否含 QDII（风格分类口径存疑，消费方需要能标注出来）。"""
     return bool(_qdii_codes(db, fund_codes))
-
-
-def _to_float(value: Any) -> Optional[float]:
-    """SafeNumeric/Decimal → float；None 直传（「未设置」不退化成 0）。"""
-    if value is None:
-        return None
-    return float(value)
 
 
 def _style_sort_key(name: str) -> tuple[int, str]:

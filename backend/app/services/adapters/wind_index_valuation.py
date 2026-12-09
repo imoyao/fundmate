@@ -39,6 +39,7 @@ from typing import Any, Dict, List, Optional, Sequence
 import requests
 from loguru import logger
 
+from app.core.coerce import column_float as _to_float
 from app.core.constants import DEFAULT_REQUEST_TIMEOUT, USER_AGENT
 from app.services.mcp import get_provider
 from app.services.mcp.credentials import is_configured, resolve_token
@@ -77,17 +78,6 @@ def _post_factory(provider: Any, token: str):
         return session.post(provider.base_url(), data=body, headers=headers, timeout=DEFAULT_REQUEST_TIMEOUT * 2)
 
     return post
-
-
-def _to_float(value: Any) -> Optional[float]:
-    """列值 → ``float``；空 / 非数字返回 ``None``（不写 0）。"""
-    text = str(value if value is not None else '').strip()
-    if not text:
-        return None
-    try:
-        return float(text)
-    except ValueError:
-        return None
 
 
 def _pick(record: Dict[str, Any], *predicates: str, exclude: Sequence[str] = ()) -> Any:
