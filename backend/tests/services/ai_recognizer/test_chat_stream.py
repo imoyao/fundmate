@@ -107,13 +107,18 @@ def stream_env(monkeypatch):
     store = _FakeSessionStore()
     fake_db = _FakeDatabase()
 
-    def fake_run_agent(*, user_input, session, server_ctx, turn_id, thinking_mode, on_block):
+    def fake_run_agent(*, user_input, session, server_ctx, turn_id, thinking_mode, on_block, checkpoint=None):
         calls['input'] = user_input
         calls['server_ctx'] = server_ctx
         calls['turn_id'] = turn_id
         calls['thinking_mode'] = thinking_mode
+        # 进入 agent 时还没提交过：写点由 run_agent 打点（此刻提交会白拿一次写锁）
+        calls['committed_before_agent'] = fake_db.db.committed
         for block in calls['blocks']:
             on_block(block)
+        if checkpoint is not None:
+            checkpoint()  # 模拟 run_agent 的写点（真实实现在首个必须落库的写之后调它）
+            calls['checkpoint_calls'] = calls.get('checkpoint_calls', 0) + 1
         # 卡住：让「客户端断开」这条路径有机会在跑完之前触发
         gate.wait(timeout=2)
         return {'type': 'result', 'content': '正文', 'session_id': session.session_id}
@@ -197,10 +202,24 @@ def test_no_blocks_still_emits_meta_and_turn(stream_env):
 
 
 def test_worker_commits_its_own_transaction(stream_env):
-    """工作线程在非请求上下文里开会话 → **自行提交**（请求级 teardown 管不到）。"""
+    """工作线程在非请求上下文里开会话 → **自行提交**（请求级 teardown 管不到）。
+
+    两次提交，都不是「攒到轮末」那一锤子买卖（2026-12-09 事务边界）：
+    ① run_agent 的写点（checkpoint）——新会话 INSERT 一 flush 就拿着 SQLite 写锁
+       （BEGIN IMMEDIATE），必须在这里让出，否则整轮模型调用期间都占着锁；
+    ② 轮末（本轮原文回填 / trace / 记忆命中计数）。
+    """
     stream_env['gate'].set()
     _run()
-    assert stream_env['db'].committed == 1
+    assert stream_env['db'].committed == 2
+
+
+def test_worker_hands_checkpoint_to_agent(stream_env):
+    """提交动作必须真的**交给** run_agent 在写点执行——不交就等于锁握到轮末。"""
+    stream_env['gate'].set()
+    _run()
+    assert stream_env['committed_before_agent'] == 0
+    assert stream_env['checkpoint_calls'] == 1
 
 
 def test_server_context_is_authoritative(stream_env):

@@ -425,6 +425,7 @@ def run_agent(
     turn_id: Optional[str] = None,
     thinking_mode: str = 'auto',
     on_block=None,
+    checkpoint: Optional[Callable[[], None]] = None,
 ) -> dict:
     """单次对话决策：返回 clarify / result / error / cancelled（各态均携带 session_id）。
 
@@ -448,6 +449,25 @@ def run_agent(
     映射在唯一出口 thinking.param_for_mode：auto → 不传参数（服务端默认 / 运维兜底
     ARK_AGENT_THINKING）、fast → disabled、deep → enabled。档位是**对外契约**，
     thinking 是**上游两态**——两者分层，前端改档位名不必动上游参数。
+
+    checkpoint（2026-12-09，SQLite 写锁边界）
+    ----------------------------------------
+    可选回调：在**本轮首个必须落库的写点之后**调用一次（当前 = 长期记忆写 + 轮次/
+    原文占位 flush 之后、第一次模型调用之前）。传了它，调用方就在此刻提交并把
+    SQLite 写锁还回去；不传（离线直调 / 单测）则一切照旧，由调用方自己决定提交时机。
+
+    为什么需要它：本机的写事务是 `BEGIN IMMEDIATE`（`core/db_factory.py`），
+    **一开始就拿写锁**。而 `run_agent` 一轮要跑 1~N 次模型调用（本机实测 34s/次）。
+    若把「本轮开始」的写攒到轮末提交，这 30s+ 里整库只有一个写者能活——工具自己的
+    会话、token 记账、浏览器里的任何写操作都会排队到 `busy_timeout=30s` 后报
+    `database is locked`（2026-12-09 真机：`get_portfolio_vs_benchmark` 两次 30s
+    后失败，重试也必然失败，因为锁在**同一请求**手里）。
+
+    checkpoint 之后本轮其余写（persist 的原文回填 / trace / 记忆命中计数）仍是
+    内存态，由调用方在轮末**一次短提交**落库——那段没有网络调用，持锁毫秒级。
+    取消语义不受影响：中途提交过的「本轮开始」状态，取消时由
+    `cancellation.restore_session` 还原成快照值、随同一次轮末提交写回原值
+    （见该函数 docstring）。
     """
     started_at = time.perf_counter()
 
@@ -469,6 +489,7 @@ def run_agent(
             cancel_check=_cancelled,
             llm_call=llm_call,
             on_block=on_block,
+            checkpoint=checkpoint,
         )
     finally:
         # 回收本轮消费的标志，防残留误伤后续轮
@@ -503,6 +524,7 @@ def _run_agent_impl(
     cancel_check: Callable[[], bool] = _never_cancelled,
     llm_call=None,
     on_block=None,
+    checkpoint: Optional[Callable[[], None]] = None,
 ) -> dict:
     """run_agent 主体（单轮决策 + 工具 + 叙事）；取消语义见内 _cancel_checkpoint.
 
@@ -602,6 +624,18 @@ def _run_agent_impl(
             return None
         return _cancel_now()
 
+    def _write_checkpoint() -> None:
+        """把「本轮开始」的写落库并让出写锁；只在调用方给了 checkpoint 时生效.
+
+        位置与理由见 run_agent docstring：本机 SQLite 写事务 `BEGIN IMMEDIATE`
+        一开始就拿写锁，而本函数之后立刻要发起模型调用（秒级到分钟级）。
+        不在这里提交，整轮都在持锁——别人的写只能排队到 busy_timeout 后失败。
+        这是**事务边界**问题，不是重试能解决的：持锁者就是本请求自己。
+        """
+        if checkpoint is None:
+            return
+        checkpoint()
+
     # G4 轮次闸（软化，2026-12-02）：超限不再封死会话——轮次照常 +1（观测指标），本轮压缩强制执行；防打转由 loop_guard 兜底
     turns = session.turn_count or 0
     session.turn_count = turns + 1
@@ -613,6 +647,9 @@ def _run_agent_impl(
     maintain_key_facts(session)
     # 长期记忆（D149）：prepare 内部先写后读（本轮刚说的偏好本轮生效）；旁路失败降级为空。
     memory_rows = agent_memory.prepare(session, user_input)
+    # 首个必须落库的写点到此为止（新会话行由调用方先提交；这里含记忆写 + 轮次/原文
+    # 占位）。立刻提交把写锁还回去，下面紧接着就是模型调用（见 run_agent docstring）。
+    _write_checkpoint()
     _maybe_compress(session, llm_call, force=turns >= guards.get_agent_max_turns())
 
     def build_prompt() -> str:
