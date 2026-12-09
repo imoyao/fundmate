@@ -24,7 +24,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { agentCancel, agentChat, getAgentSession } from "@/api/agent";
 import { AgentStreamError, agentChatStream } from "@/api/agentStream";
-import type { AgentThinkingMode, AgentTurn } from "@/api/agent";
+import type { AgentTurn } from "@/api/agent";
 import {
   describeError,
   isCancelled,
@@ -34,7 +34,11 @@ import {
   turnToMessage
 } from "./agentChatFormat";
 import type { ChatMessage } from "./agentChatFormat";
-import { loadThinkingMode, saveThinkingMode } from "./agentThinking";
+import {
+  loadDeepThinking,
+  modeForDeep,
+  saveDeepThinking
+} from "./agentThinking";
 
 /**
  * 本轮请求 id（随机且唯一）。
@@ -60,14 +64,20 @@ export function useAgentChat() {
   const stopped = ref(false);
   const sessionId = ref<string | null>(null);
   /**
-   * 本轮思考档位（D145）：auto / fast / deep，缺省 auto（= 引入前的行为）。
+   * 本轮是否开启深度思考（D168 修订 D145）：**二态**，不是三档。
+   *
+   * 用户在输入区要做的决策只有一个——这轮要不要它多想一会儿（见 agentThinking.ts
+   * 的模块注释）。`thinkingMode` 是派生的接口值：开 → `deep`，关 → `fast`，
+   * 前端**不再产生 `auto`**（旧客户端仍可按 auto 调用，服务端契约不变）。
    *
    * 逐轮可选：用户随时改，改完下一轮就用新档；记在 localStorage 里只为省掉
    * 「每次开页面重选一遍」，不是会话级设置（会话级要落库字段，本期不做）。
    */
-  const thinkingMode = ref<AgentThinkingMode>(loadThinkingMode());
-  // 记住上次的选择（写盘失败静默，见 agentThinking.saveThinkingMode）
-  watch(thinkingMode, mode => saveThinkingMode(mode));
+  const deepThinking = ref<boolean>(loadDeepThinking());
+  // 记住上次的选择（写盘失败静默，见 agentThinking.saveDeepThinking）
+  watch(deepThinking, on => saveDeepThinking(on));
+  /** 派生的接口档位：本轮请求真正带出去的值（唯一映射点） */
+  const thinkingMode = computed(() => modeForDeep(deepThinking.value));
   /** 历史栏默认折叠（#1719）：未展开时不发任何列表请求 */
   const historyOpen = ref(false);
   /** 每完成一轮 / 新对话 +1，通知历史栏重拉列表 */
@@ -115,12 +125,17 @@ export function useAgentChat() {
    * 状态一句话：**只在需要时出现**（思考中 / 刚被停止）。空闲返回空串，
    * 调用方据此不渲染那一行——常驻的「回车发送 · 信息不全会先确认」是噪音，
    * 快捷键说明留在输入框 placeholder 里。
+   *
+   * 2026-12（D168）：等待文案跟着开关走。同一条「约 10~60 秒」在快档下是错的
+   * （实测整轮 3s 级），在深度档下又是低估（首字就可能 50s）——用户刚点的那个开关
+   * 就是他此时最想确认的东西，文案必须认它。
    */
   const statusText = computed(() => {
     if (pending.value) {
-      return streaming.value
-        ? "正在生成中，已给出的部分可以先看"
-        : "正在整理分析结果，约 10~60 秒";
+      if (streaming.value) return "正在生成中，已给出的部分可以先看";
+      return deepThinking.value
+        ? "深度思考中：先想再答，首字可能要 20~50 秒"
+        : "正在整理分析结果，约 2~5 秒";
     }
     if (stopped.value) return "已停止本轮分析，可直接再问";
     return "";
@@ -177,7 +192,8 @@ export function useAgentChat() {
       session_id: sessionId.value ?? undefined,
       // 本轮 id：首轮也能被取消（session_id 此时还不存在）
       turn_id: currentTurnId ?? undefined,
-      // 本轮思考档位（D145）：auto=服务端默认 / fast=关思考 / deep=开思考
+      // 本轮思考档位（D168）：由「深度思考」开关派生——开=deep / 关=fast，
+      // 前端不再产生 auto（接口契约仍保留 auto 给旧客户端）
       thinking: thinkingMode.value
     };
     // 助手消息在消息列表里的下标：**首个块到达时**才建（-1 = 还没建）。
@@ -331,7 +347,7 @@ export function useAgentChat() {
     bottomRef,
     sendDisabled,
     statusText,
-    thinkingMode,
+    deepThinking,
     streaming,
     send,
     stopPending,
