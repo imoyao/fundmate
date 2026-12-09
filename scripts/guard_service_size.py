@@ -1081,12 +1081,13 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
     "backend/app/core/file_lock.py": {'lines': 63, 'max_func': 26, 'max_cc': 4},
+    "backend/app/core/identity_duplicates.py": {'lines': 65, 'max_func': 22, 'max_cc': 10},
     "backend/app/core/instance_guard.py": {'lines': 259, 'max_func': 50, 'max_cc': 8},
     "backend/app/core/investment_tiers.py": {'lines': 154, 'max_func': 13, 'max_cc': 3},
     "backend/app/core/jitter.py": {'lines': 90, 'max_func': 15, 'max_cc': 4},
     "backend/app/core/logging_config.py": {'lines': 227, 'max_func': 55, 'max_cc': 8},
     "backend/app/core/markets.py": {'lines': 79, 'max_func': 11, 'max_cc': 4},
-    "backend/app/core/migrations.py": {'lines': 3017, 'max_func': 131, 'max_cc': 24},
+    "backend/app/core/migrations.py": {'lines': 3014, 'max_func': 131, 'max_cc': 24},
     "backend/app/core/money.py": {'lines': 182, 'max_func': 16, 'max_cc': 4},
     # #875 周期报告：站内通知 category/source_type 收敛成枚举的真相源（新文件，core 层须冻结）。
     # 2026-12-01 策略状态跃迁预警：72→78（+6：STRATEGY_SIGNAL source_type 及枚举成员登记）。
