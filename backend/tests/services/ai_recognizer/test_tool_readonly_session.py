@@ -16,7 +16,7 @@ import pathlib
 from app.services import pnl_snapshot_store
 from app.services.ai_recognizer import tools
 
-_TOOLS_SRC = pathlib.Path(__file__).resolve().parents[3] / 'app' / 'services' / 'ai_recognizer' / 'tools.py'
+_AI_DIR = pathlib.Path(__file__).resolve().parents[3] / 'app' / 'services' / 'ai_recognizer'
 
 
 def _get_session_call_lines(path: pathlib.Path):
@@ -44,11 +44,33 @@ def test_工具会话关闭物化(db):
         assert pnl_snapshot_store.materialize_enabled(db) is True
 
 
-def test_所有工具体只经_tool_session开库():
-    """`tools.py` 里裸 `database.get_session()` 只允许出现一次（在 `_tool_session` 内）。
+def test_工具模块只允许_advisor_那一处裸会话():
+    """所有 `tools*.py` 里裸 `database.get_session()` 至多 1 处，且只能是 `tools_advisor`。
 
     防的是**新增工具**：图省事写回裸会话，物化就立刻复活，而它照样「只读」
     （结果留不下），没人会怀疑——直到再锁一次。
+
+    `tools_advisor` 为什么豁免：`build_rebalance_interpretation` 只查投顾名录，
+    零写路径、不碰 pnl 引擎，开关对它没有意义；要让它也走 `tool_session` 得把
+    该上下文管理器下移到独立模块（`tools_advisor` ← `tools_domain` ← `tools`，
+    反向导入会成环），属结构调整，不在本卡范围。它若哪天引入 pnl 依赖，
+    这条判据的豁免理由就不成立了。
     """
-    lines = _get_session_call_lines(_TOOLS_SRC)
-    assert len(lines) == 1, f'工具模块里有 {len(lines)} 处裸会话（第 {lines} 行）：物化会绕过只读开关'
+    # `tools.py` 自己：恰好 1 处，即 `_tool_session` 里那次（工具体多开一次就会变 2）。
+    tool_lines = _get_session_call_lines(_AI_DIR / 'tools.py')
+    assert len(tool_lines) == 1, (
+        f'tools.py 里有 {len(tool_lines)} 处裸会话（第 {tool_lines} 行）：工具体必须走 _tool_session'
+    )
+
+    # 其余 tools*.py：至多 1 处，且只能是 advisor（理由见 docstring）。
+    others = {}
+    for path in sorted(_AI_DIR.glob('tools*.py')):
+        if path.name == 'tools.py':
+            continue
+        lines = _get_session_call_lines(path)
+        if lines:
+            others[path.name] = lines
+    total = sum(len(v) for v in others.values())
+    assert total <= 1, f'工具模块出现 {total} 处裸会话（{others}）：物化会绕过只读开关'
+    if total == 1:
+        assert list(others) == ['tools_advisor.py'], f'豁免只给 tools_advisor，实际是 {list(others)}'
