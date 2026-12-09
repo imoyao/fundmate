@@ -41,7 +41,19 @@ export default defineConfig({
     trace: "on-first-retry",
     screenshot: "only-on-failure"
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  // E2E_BROWSER_CHANNEL：本地缺 playwright 下载版浏览器时，可借系统浏览器跑
+  // （如 E2E_BROWSER_CHANNEL=msedge 用系统 Edge，免 ~130MB 下载）；不设 = 默认 chromium。
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(process.env.E2E_BROWSER_CHANNEL
+          ? { channel: process.env.E2E_BROWSER_CHANNEL }
+          : {})
+      }
+    }
+  ],
   webServer: {
     command: `pnpm exec vite --port ${PORT} --strictPort`,
     url: BASE_URL,
@@ -62,7 +74,11 @@ export default defineConfig({
       VITE_ROUTER_HISTORY: "hash",
       // 关付费墙遮罩（#994 Phase 2）：e2e 断言 Pro 模块内容渲染；本地 .env.local
       // 被 gitignore（CI 上不存在），不定这个值会让内容断言在遮罩下时有时无
-      VITE_PRO_PAYWALL_ENABLED: "false"
+      VITE_PRO_PAYWALL_ENABLED: "false",
+      // 演示账户能力开关（demo-mode-switch.spec）：仅提供登录页入口按钮，
+      // 不改变既有用例行为——是否以演示身份运行由 localStorage 决定
+      // （utils/demoMode.ts 的 demoActive），其他用例不写该键即完全不受影响
+      VITE_DEMO_MODE: process.env.E2E_DEMO_MODE ?? "1"
     }
   }
 });

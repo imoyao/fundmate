@@ -167,14 +167,21 @@ python backend/scripts/demo_account.py verify          # 断言
 
 ## 6. 登录：编译期门禁的免登录旁路
 
-后端 `core/auth.py:222-233` **已有** `X-User-Id` 旁路，且只在 `APP_ENV=development` 生效。本方案不新增后端免登录逻辑，只做两件事：
+后端 `core/auth.py:222-233` **已有** `X-User-Id` 旁路，且只在 `APP_ENV=development` 生效（且优先于 JWT：演示中即使带着真实 token 也不会串号）。本方案不新增后端免登录逻辑，只做两件事：
 
 | 位置 | 改动 | 门禁 |
 |---|---|---|
-| `frontend/src/router/index.ts` | 演示模式下跳过 `supabase.auth.getSession()` 的登录分支 | `import.meta.env.DEV && VITE_DEMO_MODE === "1"` |
-| `frontend/src/utils/http/index.ts` | 请求头注入 `X-User-Id: <VITE_DEMO_USER_ID>` | 同上门禁 |
+| `frontend/src/router/index.ts` | 演示**身份激活**时跳过 `supabase.auth.getSession()` 的登录分支 | `import.meta.env.DEV && VITE_DEMO_MODE === "1"` + localStorage |
+| `frontend/src/utils/http/index.ts` | 演示身份激活时请求头注入 `X-User-Id`（并让位给 X-User-Id，不发 Authorization） | 同上门禁 |
+| `frontend/src/views/login/index.vue` | 登录页 dev-only 按钮「演示账户进入」 | `isDemoMode` |
+| `frontend/src/layout/components/lay-navbar/index.vue` | 顶栏「演示账户」徽章，点击退出回真实登录态 | `demoActive` |
 
-为什么这样是安全的：`import.meta.env.DEV` 在 production 构建里是**编译期常量 false**，整段分支被 tree-shake 掉；再加 `scripts/check_demo_mode_guard.mjs` 在 CI 里断言「production 配置不得出现 `VITE_DEMO_MODE=1`」，双保险。
+**双态切换（不需要重启 `pnpm dev`）**：`VITE_DEMO_MODE=1` 只是**能力开关**；是否以演示身份运行由 localStorage（`fm-demo-active-user`）决定——
+
+- 进演示：登录页点「演示账户进入」→ 写 localStorage + reload，此后请求带 `X-User-Id`；
+- 出演示：顶栏点「演示账户」徽章 → 清 localStorage + reload，回到 Supabase 登录态。
+
+为什么这样是安全的：`import.meta.env.DEV` 在 production 构建里是**编译期常量 false**，整段分支被 tree-shake 掉；再加 `scripts/check_demo_mode_guard.mjs` 在 CI 里断言「production 配置不得出现 `VITE_DEMO_MODE=1`」「判定唯一出口 demoMode.ts」，双保险。
 
 为什么不建 Supabase 账号（用户已选此路）：不需要在云端留账号，也不依赖网络；代价是演示只能在本地跑——如果后面要对外演示，再补 §6 的可选分支（admin API 建号）即可，两者不冲突。
 
@@ -234,10 +241,12 @@ scripts/tests/check_demo_mode_guard.test.js # 守卫回归网（真实仓库探�
 用法：
 
 ```bash
-# 后端（APP_ENV 必须 development，X-User-Id 才生效）
+# 后端（APP_ENV 必须 development，X-User-Id 才生效）；seed 只需跑一次，之后数据一直在库里
 cd backend && APP_ENV=development pdm run python scripts/demo_account.py seed
-# 前端
+# 前端：带演示能力开关启动（也可以常开，不影响真实账户使用）
 cd frontend && VITE_DEMO_MODE=1 VITE_DEMO_USER_ID=<打印出来的 id> pnpm dev
 ```
+
+之后在页面里随时切换，无需重启前端：登录页点「演示账户进入」进演示；顶栏点「演示账户」徽章退出，回到 Supabase 真实登录。重置数据与登录无关（`seed` = 清空重播），只影响演示家庭的数据内容。
 
 重置后再次 `seed`，前端刷新即可；不需要重启后端（数据在同一库，连接池无需重建）。
