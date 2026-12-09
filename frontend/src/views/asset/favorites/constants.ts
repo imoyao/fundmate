@@ -66,10 +66,8 @@ export const HOLDING_STATE_LABEL: Record<RoadHoldingState, string> = {
   cleared: "已清仓"
 };
 
-export const VENUE_LABEL: Record<string, string> = {
-  EXCHANGE: "场内",
-  OTC: "场外"
-};
+/** 场所中文标签的唯一来源在 `@/constants/market`（此处只是转发，勿再抄一份）。 */
+export { VENUE_LABELS as VENUE_LABEL } from "@/constants/market";
 
 /**
  * 资产类型 → 一级胶囊归类（ETF/可转债归入股票，与其交易属性一致）。

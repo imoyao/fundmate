@@ -467,7 +467,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/advisor_source.py": {'lines': 304, 'max_func': 16, 'max_cc': 4},
-    "backend/app/services/adapters/akshare_adapter.py": {'lines': 2023, 'max_func': 90, 'max_cc': 23},
+    # 2026-12-08 2023→2024：改用 core.EXCHANGE_PREFIXES（多一行导入），去字面量。
+    "backend/app/services/adapters/akshare_adapter.py": {'lines': 2024, 'max_func': 90, 'max_cc': 23},
     "backend/app/services/adapters/base.py": {'lines': 78, 'max_func': 8, 'max_cc': 1},
     "backend/app/services/adapters/contract.py": {'lines': 120, 'max_func': 42, 'max_cc': 9},
     "backend/app/services/adapters/direct_feeds.py": {'lines': 311, 'max_func': 51, 'max_cc': 12},
@@ -486,7 +487,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/adapters/wind_fund.py": {'lines': 354, 'max_func': 74, 'max_cc': 11},
     "backend/app/services/adapters/wind_index.py": {'lines': 147, 'max_func': 40, 'max_cc': 6},
     "backend/app/services/adapters/wind_index_valuation.py": {'lines': 237, 'max_func': 98, 'max_cc': 22},
-    "backend/app/services/adapters/wind_stock.py": {'lines': 278, 'max_func': 69, 'max_cc': 18},
+    # 2026-12-08 278→279：改用 core.EXCHANGE_PREFIXES（多一行导入），去字面量。
+    "backend/app/services/adapters/wind_stock.py": {'lines': 279, 'max_func': 69, 'max_cc': 18},
     "backend/app/services/adapters/xalpha_adapter.py": {'lines': 557, 'max_func': 65, 'max_cc': 19},
     "backend/app/services/adj_close_lookup.py": {'lines': 116, 'max_func': 70, 'max_cc': 12},
     "backend/app/services/advisor_nav.py": {'lines': 328, 'max_func': 51, 'max_cc': 14},
@@ -522,10 +524,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 纯计算与取数已下沉到 services/analytics/rebalance_reference*.py（新文件走
     # NEW_FILE_LIMITS），max_func 91 / max_cc 17 不变——没有放大任何既有函数职责。
     # 理由与实施边界见 docs/spec/agent-rebalance-reference-tool.md §12.6。
-    "backend/app/services/ai_recognizer/tools.py": {'lines': 688, 'max_func': 99, 'max_cc': 18},
+    "backend/app/services/ai_recognizer/tools.py": {'lines': 676, 'max_func': 99, 'max_cc': 18},
     "backend/app/services/analytics/__init__.py": {'lines': 39, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/analytics/behavior.py": {'lines': 340, 'max_func': 194, 'max_cc': 62},
-    "backend/app/services/analytics/benchmark_comparison.py": {'lines': 307, 'max_func': 108, 'max_cc': 23},
+    "backend/app/services/analytics/behavior.py": {'lines': 334, 'max_func': 194, 'max_cc': 62},
+    "backend/app/services/analytics/benchmark_comparison.py": {'lines': 296, 'max_func': 108, 'max_cc': 23},
     # #3107 收紧（409/130/29 → 407/128/28）：组合成员规范化下沉到
     # analytics/excess_members.py，`build_scope_excess` 的成员循环缩成一次调用。
     "backend/app/services/analytics/benchmark_excess.py": {'lines': 407, 'max_func': 128, 'max_cc': 28},
@@ -549,9 +551,9 @@ BASELINE: dict[str, dict[str, int]] = {
     #   只因「胜率要跟它并列读」才寄居在此。
     # 两次都只搬「不同表 / 不同源」的职责，FIFO 聚合主体一行没动，
     # 故 max_func / max_cc 仍是 155 / 49（逐笔助手与 `_aggregate` 同一条队列，不拆）。
-    "backend/app/services/analytics/cleared_cycles.py": {'lines': 679, 'max_func': 155, 'max_cc': 49},
+    "backend/app/services/analytics/cleared_cycles.py": {'lines': 672, 'max_func': 155, 'max_cc': 49},
     "backend/app/services/analytics/correlation.py": {'lines': 119, 'max_func': 44, 'max_cc': 9},
-    "backend/app/services/analytics/trading_behavior.py": {'lines': 263, 'max_func': 99, 'max_cc': 21},
+    "backend/app/services/analytics/trading_behavior.py": {'lines': 247, 'max_func': 99, 'max_cc': 21},
     "backend/app/services/analytics/var.py": {'lines': 138, 'max_func': 35, 'max_cc': 9},
     "backend/app/services/asset_class.py": {'lines': 63, 'max_func': 3, 'max_cc': 2},
     "backend/app/services/asset_search.py": {'lines': 259, 'max_func': 66, 'max_cc': 9},
@@ -848,7 +850,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 三期 D：build_position_list 透传 portfolio_id，639→650（+11：11 个入参只能一参一行）
     "backend/app/services/position_service.py": {'lines': 650, 'max_func': 61, 'max_cc': 13},
     "backend/app/services/position_snapshot_command.py": {'lines': 322, 'max_func': 63, 'max_cc': 14},
-    "backend/app/services/position_write_support.py": {'lines': 365, 'max_func': 67, 'max_cc': 13},
+    # 2026-12-08 365→368：`_txn_effective_date` 改为委托 core 的 `txn_day`（实现只剩
+    # 一处），docstring 记下「名字保留的原因」。max_func / max_cc 未动。
+    "backend/app/services/position_write_support.py": {'lines': 368, 'max_func': 67, 'max_cc': 13},
     "backend/app/services/position_structure.py": {'lines': 259, 'max_func': 152, 'max_cc': 23},
     "backend/app/services/position_valuation.py": {'lines': 235, 'max_func': 95, 'max_cc': 16},
     "backend/app/services/price_depth.py": {'lines': 211, 'max_func': 72, 'max_cc': 18},
@@ -867,7 +871,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/product_trend.py": {'lines': 386, 'max_func': 116, 'max_cc': 15},
     "backend/app/services/reconciliation_service.py": {'lines': 270, 'max_func': 87, 'max_cc': 11},
     "backend/app/services/recurring_service.py": {'lines': 289, 'max_func': 33, 'max_cc': 12},
-    "backend/app/services/related_symbols.py": {'lines': 141, 'max_func': 57, 'max_cc': 7},
+    "backend/app/services/related_symbols.py": {'lines': 132, 'max_func': 57, 'max_cc': 7},
     # 2026-11-09 全周期复盘 +44 行（INCEPTION 哨兵 + first_investment_date 及口径注释），
     # 增长理由见 cash_flow_service.py 上方的本轮回写说明。
     # 2026-11-27 再 +11 行：`family_ledger_ids`（家庭级作用域的成员集合出口），
@@ -923,10 +927,12 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/sync/jobs/advisor_portfolio_nav_job.py": {'lines': 190, 'max_func': 51, 'max_cc': 14},
     "backend/app/services/sync/jobs/amac_institution_job.py": {'lines': 275, 'max_func': 37, 'max_cc': 8},
     "backend/app/services/sync/jobs/asset_snapshot_job.py": {'lines': 84, 'max_func': 31, 'max_cc': 4},
-    "backend/app/services/sync/jobs/bond_adjust_log_job.py": {'lines': 224, 'max_func': 49, 'max_cc': 14},
+    # 2026-12-08 224→225：改用 core.EXCHANGE_PREFIXES（多一行导入），去字面量。
+    "backend/app/services/sync/jobs/bond_adjust_log_job.py": {'lines': 225, 'max_func': 49, 'max_cc': 14},
     "backend/app/services/sync/jobs/channel_link_job.py": {'lines': 213, 'max_func': 42, 'max_cc': 9},
     "backend/app/services/sync/jobs/convertible_bond_job.py": {'lines': 219, 'max_func': 46, 'max_cc': 14},
-    "backend/app/services/sync/jobs/dividend_split_job.py": {'lines': 554, 'max_func': 126, 'max_cc': 15},
+    # 2026-12-08 554→555：改用 core.EXCHANGE_PREFIXES（多一行导入），去字面量。
+    "backend/app/services/sync/jobs/dividend_split_job.py": {'lines': 555, 'max_func': 126, 'max_cc': 15},
     "backend/app/services/sync/jobs/fund_company_backfill_job.py": {'lines': 153, 'max_func': 40, 'max_cc': 6},
     "backend/app/services/sync/jobs/fund_detail_enrich_job.py": {'lines': 275, 'max_func': 113, 'max_cc': 24},
     "backend/app/services/sync/jobs/fund_list_job.py": {'lines': 115, 'max_func': 52, 'max_cc': 12},
@@ -970,11 +976,11 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/thermometer/constants.py": {'lines': 119, 'max_func': 17, 'max_cc': 8},
     "backend/app/services/thermometer/fetchers.py": {'lines': 524, 'max_func': 86, 'max_cc': 18},
     "backend/app/services/thermometer/fundfof_crowding.py": {'lines': 539, 'max_func': 81, 'max_cc': 22},
-    "backend/app/services/thermometer/industry_crowding.py": {'lines': 1121, 'max_func': 105, 'max_cc': 19},
+    "backend/app/services/thermometer/industry_crowding.py": {'lines': 1111, 'max_func': 105, 'max_cc': 19},
     "backend/app/services/thermometer/jobs.py": {'lines': 386, 'max_func': 287, 'max_cc': 32},
     "backend/app/services/thermometer/service.py": {'lines': 677, 'max_func': 99, 'max_cc': 17},
     "backend/app/services/thermometer/sw_industry_source.py": {'lines': 238, 'max_func': 30, 'max_cc': 12},
-    "backend/app/services/thermometer/wind_turnover.py": {'lines': 152, 'max_func': 40, 'max_cc': 9},
+    "backend/app/services/thermometer/wind_turnover.py": {'lines': 145, 'max_func': 40, 'max_cc': 9},
     "backend/app/services/thermometer/wind_valuation.py": {'lines': 122, 'max_func': 36, 'max_cc': 7},
     "backend/app/services/today_pnl.py": {'lines': 553, 'max_func': 182, 'max_cc': 37},
     "backend/app/services/trade_timeline.py": {'lines': 497, 'max_func': 235, 'max_cc': 35},
@@ -983,7 +989,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/transaction_summary.py": {'lines': 136, 'max_func': 76, 'max_cc': 4},
     "backend/app/services/txn_name_resolver.py": {'lines': 258, 'max_func': 64, 'max_cc': 31},
     "backend/app/services/user_profile.py": {'lines': 88, 'max_func': 49, 'max_cc': 9},
-    "backend/app/services/watchlist_display.py": {'lines': 1772, 'max_func': 239, 'max_cc': 68},
+    "backend/app/services/watchlist_display.py": {'lines': 1764, 'max_func': 239, 'max_cc': 68},
     "backend/app/services/watchlist_service.py": {'lines': 1024, 'max_func': 124, 'max_cc': 28},
     # ── core 层（2026-11-21 并入，全部按首次实测冻结；见 CORE_DIR 注释）─────────────
     # 为什么整层进基线而不是只挑超标的三个：判据要覆盖**全体**（新增 core 文件同样受
@@ -1090,8 +1096,14 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/schema_drift.py": {'lines': 167, 'max_func': 38, 'max_cc': 14},
     "backend/app/core/sensitive_word_guard.py": {'lines': 150, 'max_func': 26, 'max_cc': 9},
     "backend/app/core/supabase_admin.py": {'lines': 110, 'max_func': 32, 'max_cc': 6},
-    "backend/app/core/symbol_utils.py": {'lines': 484, 'max_func': 82, 'max_cc': 23},
-    "backend/app/core/time_utils.py": {'lines': 43, 'max_func': 19, 'max_cc': 3},
+    # 2026-12-08 484→504（真实增长、非放宽阈值）：新增 `EXCHANGE_PREFIXES` 与
+    # `bare_code`——此前 A 股前缀元组散落 17 处、裸码抽取两处各写一行。
+    # max_func / max_cc 未动（两个新函数都短于既有最长函数）。
+    "backend/app/core/symbol_utils.py": {'lines': 504, 'max_func': 82, 'max_cc': 23},
+    # 2026-12-08 43→63（真实增长、非放宽阈值）：新增 `latest_weekday`——原来在
+    # thermometer 两个模块各写一遍，且都用进程本地 `date.today()`（UTC 机器上
+    # 08:00 前判错缓存新鲜度）。max_func / max_cc 未动。
+    "backend/app/core/time_utils.py": {'lines': 63, 'max_func': 19, 'max_cc': 3},
     "backend/app/core/trading_calendar.py": {'lines': 170, 'max_func': 34, 'max_cc': 5},
     "backend/app/core/utils.py": {'lines': 289, 'max_func': 24, 'max_cc': 7},
     "backend/app/core/v8_guard.py": {'lines': 339, 'max_func': 48, 'max_cc': 7},

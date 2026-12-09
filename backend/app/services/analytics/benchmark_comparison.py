@@ -37,11 +37,10 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.domains.indices.models import IndexDaily
-from app.domains.transactions.models import Transaction
+from app.domains.transactions.dates import earliest_confirm_day
 from app.services.analytics.benchmark_excess import (
     build_scope_excess,
     interval_benchmark_return,
@@ -160,16 +159,6 @@ def _coverage_gaps(
     return gaps
 
 
-def _earliest_confirm_date(db: Session, family_id: int) -> Optional[str]:
-    """本家庭最早一笔流水的确认日（「缺省全期」的起点）。
-
-    用 `confirm_date` 而非 `trade_date`：真库实测 1927 笔中 1211 笔
-    `trade_date` 为空，`confirm_date` 100% 填充，且 pnl 引擎按确认日结算。
-    """
-    earliest = db.query(func.min(Transaction.confirm_date)).filter(Transaction.family_id == family_id).scalar()
-    return earliest.isoformat() if earliest else None
-
-
 def _resolve_dates(
     db: Session,
     family_id: int,
@@ -187,7 +176,7 @@ def _resolve_dates(
     end = end_date or dt.date.today().isoformat()
     if start_date:
         return start_date, end
-    earliest = _earliest_confirm_date(db, family_id)
+    earliest = earliest_confirm_day(db, family_id)
     if not earliest:
         return end, end
     start = dt.date.fromisoformat(earliest) + dt.timedelta(days=1)

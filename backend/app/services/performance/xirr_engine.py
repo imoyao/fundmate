@@ -35,8 +35,8 @@ from app.core.asset_types import EXCLUDED_ASSET_TYPES
 from app.core.money import Money
 from app.domains.portfolios.models import Portfolio
 from app.domains.positions.models import Position
+from app.domains.transactions.dates import txn_day as _txn_date  # 归属日唯一口径（勿另写一份）
 from app.domains.transactions.models import Transaction
-from app.services.analytics.behavior import _txn_date  # 与行为画像共用同一份日期兜底口径
 from app.services.importer.mappings import BusinessType
 from app.services.performance import cashflow_layers
 from app.services.performance.fee_cash import Cashflows, fee_yuan, flow_fee_yuan, signed_cash

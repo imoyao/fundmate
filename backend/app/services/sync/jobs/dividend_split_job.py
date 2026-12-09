@@ -34,6 +34,7 @@ from typing import List, Optional
 
 from app.core.exceptions import ErrorCode, SBException
 from app.core.money import Money
+from app.core.symbol_utils import EXCHANGE_PREFIXES
 from app.core.venues import EXCHANGE, OTC
 from app.domains.positions.models import Position, PositionImportMeta
 from app.domains.transactions.models import Transaction
@@ -163,7 +164,7 @@ class DividendSplitSyncJob(SyncJob):
         norm, mkt, kind = get_normalizer().normalize(raw)
         if kind in ('fund', 'money_fund', 'bond', 'reverse_repo'):
             return False
-        if mkt not in ('SH', 'SZ', 'BJ'):
+        if mkt not in EXCHANGE_PREFIXES:
             return False
         bare = norm[-6:] if norm else ''
         market, _ = split_symbol(norm or raw)

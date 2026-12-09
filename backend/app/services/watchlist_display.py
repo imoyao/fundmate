@@ -31,6 +31,7 @@ from sqlalchemy import func, or_, text
 
 from app.core.constants import ALLOCATION_LABELS, MANAGER_SYMBOL_PREFIX, TYPE_LABELS
 from app.core.money import Money
+from app.core.symbol_utils import bare_code
 from app.domains.funds.models import AdvisorHolding, AdvisorPortfolio, ChannelLink, DailyWorth, Fund, Manager
 from app.domains.indices.models import IndexCatalog, IndexValuation
 from app.domains.positions.models import Position
@@ -428,7 +429,7 @@ class BatchContext:
                 agg['last'] = r
 
         # 8b. 指数估值
-        bare_codes = [_bare_code(s) for s in self.symbols if _bare_code(s)]
+        bare_codes = [bare_code(s) for s in self.symbols if bare_code(s)]
         if bare_codes:
             idx_rows = (
                 self.db.query(IndexValuation)
@@ -461,7 +462,7 @@ class BatchContext:
         )
         fund_syms = {s for s, t in wl_types.items() if (t or '').lower() == 'fund'}
         fund_syms |= {s for s, t in pos_types.items() if (t or '').lower() == 'fund'}
-        bare_fund_codes = sorted({c for c in (_bare_code(s) for s in fund_syms) if c})
+        bare_fund_codes = sorted({c for c in (bare_code(s) for s in fund_syms) if c})
         if bare_fund_codes:
             since = date.today() - timedelta(days=DRAWDOWN_FIXED_WINDOW_DAYS)
             # 只取计算所需 4 列（load_nav_points 按属性名取值，列元组同样满足），
@@ -589,25 +590,16 @@ class BatchContext:
         return self._bond_adjust.get(symbol)
 
     def get_index_valuation(self, symbol: str) -> Optional[IndexValuation]:
-        code = _bare_code(symbol)
+        code = bare_code(symbol)
         return self._index_valuations.get(code) if code else None
 
     def get_fund_drawdown(self, symbol: str) -> Optional[dict]:
-        code = _bare_code(symbol)
+        code = bare_code(symbol)
         return self._fund_drawdowns.get(code) if code else None
 
     def get_channel_links(self, symbol: str) -> list[ChannelLink]:
-        code = _bare_code(symbol)
+        code = bare_code(symbol)
         return self._channel_links.get(code, []) if code else []
-
-
-def _bare_code(symbol: str) -> str:
-    """'SH000300' / 'CSI930950' / 'OF000001' → '000300' / '930950' / '000001'。
-
-    指数估值表（index_valuations）与基金净值表（daily_worth）都按**裸代码**存储，
-    故统一在此抽取数字部分。
-    """
-    return ''.join(ch for ch in (symbol or '') if ch.isdigit())
 
 
 # ────────────────────────── 展示专用 enrich（可延后补算） ──────────────────────────
@@ -677,7 +669,7 @@ def _apply_index_valuation_fields(out: dict, symbol: str, db) -> None:
     取该指数**最新一期**估值（历史序列留给后续的估值详情页）；表为空或该指数没有
     官方估值文件时保持 None —— 前端显示 `—`，不编造数据。
     """
-    code = _bare_code(symbol)
+    code = bare_code(symbol)
     if not code:
         return
     row = (
@@ -708,7 +700,7 @@ def _apply_fund_drawdown_fields(out: dict, symbol: str, asset_type: str, db) -> 
     # 仅场外基金：daily_worth 按 6 位基金代码存净值；货基用万份收益口径，不适用本算法
     if (asset_type or '').lower() != 'fund':
         return
-    code = _bare_code(symbol)
+    code = bare_code(symbol)
     if not code:
         return
 
@@ -737,7 +729,7 @@ def _apply_channel_link_fields(out: dict, symbol: str, db) -> None:
     都返回「另一侧」清单：指数行看到 ETF、ETF 行看到指数，前端无需判断方向。
     无关联时不写字段（前端渲染 `—`）。
     """
-    code = _bare_code(symbol)
+    code = bare_code(symbol)
     if not code:
         return
     rows = db.query(ChannelLink).filter(or_(ChannelLink.from_symbol == code, ChannelLink.to_symbol == code)).all()
@@ -808,7 +800,7 @@ def _apply_channel_link_fields_cached(out: dict, symbol: str, ctx: BatchContext)
     rows = ctx.get_channel_links(symbol)
     if not rows:
         return
-    code = _bare_code(symbol)
+    code = bare_code(symbol)
     links = []
     for r in rows:
         if r.from_symbol == code:

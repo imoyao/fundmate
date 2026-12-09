@@ -218,20 +218,49 @@ def txn_day(txn) -> Optional[date]:
     """单条流水的**归属日**（Python 版）：``confirm_date`` 优先、``trade_date`` 兜底。
 
     与 :func:`confirm_day_expr` 同序——问的是「份额哪天真正变动」，而不是「用户看到
-    的是哪天」。这条语义在库里被实现了四份（``analytics.behavior._txn_date`` /
-    ``position_write_support._txn_effective_date`` / ``pnl_calendar._effective_day`` /
-    ``reconciliation_theory.txn_date``），新代码一律走这里，别再加第五份。
+    的是哪天」。这条语义曾被实现了五份（``analytics.behavior._txn_date`` /
+    ``analytics.cleared_cycles._txn_date`` / ``analytics.trading_behavior._txn_date`` /
+    ``position_write_support._txn_effective_date`` / ``reconciliation_theory.txn_date``），
+    现已全部改为调用本函数。**别再加第六份**。
 
-    只认 ORM 属性（或同形态 duck-type 对象）。两列都缺 ⇒ ``None``：时间线上无处
-    安放，由调用方决定「跳过」还是「告警」——**不得**回落到今天，那会把历史流水
-    伪装成今天的交易。
+    接受两种流水表示（历史包袱）：
+    - ORM 对象（或同形态 duck-type 对象）：读 ``confirm_date`` / ``trade_date`` 属性；
+    - ``dict``：读同名键（``reconciliation_theory`` 的理论值核对按字典传流水）。
+
+    只认 date / datetime —— **字符串不解析**。调用方拿到的是 ORM 列或已解析的值；
+    真要解析字符串用 :func:`as_day`（它容错、会返回 None）。两者别混用：`as_day`
+    对 ``''`` 与垃圾串返回 None，而本函数对它们同样返回 None，但**不做格式猜测**。
+
+    两列都缺 ⇒ ``None``：时间线上无处安放，由调用方决定「跳过」还是「告警」——
+    **不得**回落到今天，那会把历史流水伪装成今天的交易。
     """
-    d = getattr(txn, 'confirm_date', None)
-    if d is None:
-        d = getattr(txn, 'trade_date', None)
+    if isinstance(txn, dict):
+        d = txn.get('confirm_date')
+        if d is None:
+            d = txn.get('trade_date')
+    else:
+        d = getattr(txn, 'confirm_date', None)
+        if d is None:
+            d = getattr(txn, 'trade_date', None)
     if isinstance(d, datetime):
         return d.date()
     return d if isinstance(d, date) else None
+
+
+def earliest_confirm_day(db, family_id: int) -> Optional[str]:
+    """本家庭最早一笔流水的**确认日**（ISO 字符串），「缺省全期」类统计的起点。
+
+    为什么用 ``confirm_date`` 而不是 ``trade_date``：真实库 1927 笔里 1211 笔
+    ``trade_date`` 为空（历史导入只落确认日），拿它求最小值会把起点推到「第一笔
+    有交易日的流水」，区间凭空少一段；``confirm_date`` 100% 填充，且盈亏引擎本身
+    就按确认日结算。
+
+    这条查询曾在 ``ai_recognizer/tools``、``analytics/benchmark_comparison``、
+    ``analytics/trading_behavior`` 各写一遍（三处逐字相同）。收在这里的理由与
+    :func:`confirm_day_expr` 相同：**归属日只有一个口径**，求边界也得用它。
+    """
+    earliest = db.query(func.min(Transaction.confirm_date)).filter(Transaction.family_id == family_id).scalar()
+    return earliest.isoformat() if earliest else None
 
 
 def patch_txn_dates(txn, data: dict) -> bool:
@@ -294,6 +323,7 @@ __all__ = [
     'as_day',
     'confirm_day_expr',
     'confirm_day_matches',
+    'earliest_confirm_day',
     'effective_day_expr',
     'filter_by_confirm_range',
     'filter_by_effective_range',

@@ -33,7 +33,7 @@ import datetime as dt
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from sqlalchemy import func, or_
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.asset_types import EXCLUDED_ASSET_TYPES
@@ -41,6 +41,7 @@ from app.core.money import Money
 from app.domains.ledgers.visibility import restrict_visible
 from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
+from app.domains.transactions.dates import earliest_confirm_day, txn_day
 from app.domains.transactions.models import Transaction
 from app.services.analytics.behavior import compute_behavior_stats
 from app.services.position_scope import active_holdings
@@ -55,26 +56,9 @@ _BUY_TYPES = frozenset({'buy', 'dividend_reinvest'})
 _SELL_TYPES = frozenset({'sell'})
 
 
-def _txn_date(txn: Any) -> Optional[dt.date]:
-    """确认日优先、交易日兜底（与 `analytics.behavior` 同一语义）。"""
-    value = getattr(txn, 'confirm_date', None) or getattr(txn, 'trade_date', None)
-    if isinstance(value, dt.datetime):
-        return value.date()
-    return value if isinstance(value, dt.date) else None
-
-
-def _earliest_confirm_date(db: Session, family_id: int) -> Optional[str]:
-    """本家庭最早一笔流水的确认日（「缺省全期」的起点）。
-
-    用 `confirm_date` 而非 `trade_date`：真库 1927 笔中 1211 笔 `trade_date` 为空。
-    """
-    earliest = db.query(func.min(Transaction.confirm_date)).filter(Transaction.family_id == family_id).scalar()
-    return earliest.isoformat() if earliest else None
-
-
 def _resolve_window(db: Session, family_id: int, start_date: Optional[str], end_date: Optional[str]) -> Tuple[str, str]:
     end = end_date or dt.date.today().isoformat()
-    start = start_date or _earliest_confirm_date(db, family_id) or end
+    start = start_date or earliest_confirm_day(db, family_id) or end
     return start, end
 
 
@@ -198,7 +182,7 @@ def build_trading_behavior(
 
     win_start = dt.date.fromisoformat(start_date)
     win_end = dt.date.fromisoformat(end_date)
-    window_txns = [t for t in transactions if (d := _txn_date(t)) is not None and win_start <= d <= win_end]
+    window_txns = [t for t in transactions if (d := txn_day(t)) is not None and win_start <= d <= win_end]
 
     traded_cents = 0
     buys: List[Tuple[str, dt.date, float]] = []
@@ -208,7 +192,7 @@ def build_trading_behavior(
             traded_cents += abs(int(getattr(txn, 'amount', None) or 0))
         if txn_type in _BUY_TYPES:
             price_units = int(getattr(txn, 'price', None) or 0)
-            buy_date = _txn_date(txn)
+            buy_date = txn_day(txn)
             if price_units > 0 and buy_date is not None:
                 buys.append((getattr(txn, 'symbol', None) or '', buy_date, Money.price_units_to_yuan(price_units)))
 

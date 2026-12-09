@@ -26,6 +26,26 @@ from loguru import logger
 # 交易场所唯一权威定义（#1662）：归一化器不得猜 venue，必须由调用方显式传入。
 from app.core.venues import NO_VENUE, OTC, normalize_venue, venue_of_row
 
+# A 股三家交易所的前缀：`SH600519` / `SZ000001` / `BJ920185`。
+#
+# **唯一一份**。此前这是散落 17 处的字面量元组 `('SH', 'SZ', 'BJ')`（适配器、同步
+# job、导入器、修复工具各写一遍），加北交所时逐个改漏一处就是「某个数据源把 BJ 代码
+# 当裸码处理」。凡是要判「这个 symbol 带不带交易所前缀」的地方都从这里取。
+EXCHANGE_PREFIXES: Tuple[str, ...] = ('SH', 'SZ', 'BJ')
+
+
+def bare_code(symbol: str) -> str:
+    """抽掉**全部非数字字符**，只留数字：`SH000300` / `CSI930950` / `OF000001` → 裸码。
+
+    与 `strip_exchange_prefix` 是两件事：后者只剥已知交易所前缀、保证其余不变（`HK00700`
+    仍是 `HK00700`），本函数是「我只要那串数字」的粗暴提取，给**按裸码存储的索引表**
+    用（`channel_links` / `index_valuations` / `daily_worth` 都这么存）。
+
+    为什么必须有一份：这两处（`related_symbols` / `watchlist_display`）原本各写一行
+    `''.join(ch for ch in s if ch.isdigit())`，改一处漏一处就会「关联查得到、估值查不到」。
+    """
+    return ''.join(ch for ch in (symbol or '') if ch.isdigit())
+
 
 def strip_exchange_prefix(symbol: str) -> str:
     """剥掉**已存在**的交易所前缀 / 后缀（`SZ004369` → `004369`、`510300.SH` → `510300`）。
@@ -35,7 +55,7 @@ def strip_exchange_prefix(symbol: str) -> str:
     （如历史库里误存的 `SZ004369`）会被原样写回去，永远清不掉。
     """
     s = (symbol or '').strip().upper()
-    if len(s) > 6 and s[:2] in ('SH', 'SZ', 'BJ'):
+    if len(s) > 6 and s[:2] in EXCHANGE_PREFIXES:
         s = s[2:]
     elif len(s) > 7 and s[-3] == '.':
         s = s[:-3]
@@ -267,7 +287,7 @@ class StockCodeNormalizer:
             num = numbers[0]
             if market == 'HK' and len(num) <= 5:
                 return self._build_normalized('HK', num.zfill(5)), 'HK'
-            if market in ('SH', 'SZ', 'BJ') and len(num) <= 6:
+            if market in EXCHANGE_PREFIXES and len(num) <= 6:
                 return self._build_normalized(market, num.zfill(6)), market
             # 新增：纯数字代码也可以强制转换为美股/加密货币
             if market in ('US', 'CRYPTO'):
@@ -298,7 +318,7 @@ class StockCodeNormalizer:
         market, code = self._split_normalized(normalized_code)
         if market == 'HK':
             return f'HK{code}'
-        if market in ('SH', 'SZ', 'BJ'):
+        if market in EXCHANGE_PREFIXES:
             return f'{market}{code}'
         # 美股、加密货币直接用代码
         return code
@@ -310,7 +330,7 @@ class StockCodeNormalizer:
         market, code = self._split_normalized(normalized_code)
         if market == 'HK':
             return f'{code}.HK'
-        if market in ('SH', 'SZ', 'BJ'):
+        if market in EXCHANGE_PREFIXES:
             return code
         return code  # US, CRYPTO
 
@@ -410,7 +430,7 @@ def split_symbol(symbol: str) -> tuple[Optional[str], Optional[str]]:
     11xxxx（沪转债）一律判不出市场，进而 `derive_security_type` 也定不了类（#1104）。
     """
     s = symbol or ''
-    if s[:2] in ('SH', 'SZ', 'BJ'):
+    if s[:2] in EXCHANGE_PREFIXES:
         return s[:2], s[2:]
     if len(s) == 6 and s.isdigit():
         return market_of_cn_a_code(s), s

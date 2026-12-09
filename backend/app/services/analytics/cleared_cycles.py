@@ -78,6 +78,7 @@ from loguru import logger
 
 from app.core.money import Money
 from app.core.symbol_utils import strip_exchange_prefix, symbol_identity
+from app.domains.transactions.dates import txn_day
 from app.services.analytics.cleared_cycle_ledgers import attach_ledger_names
 from app.services.analytics.post_clear import attach_post_clear
 from app.services.analytics.unrealized_losses import count_unrealized_losses
@@ -97,14 +98,6 @@ _CAVEATS = [
     '现金分红单列不计入盈亏样本；symbol 按归一身份键分组（#1662，吃流水 asset_type 快照）',
     '胜率只统计已清仓周期：套牢未卖的浮亏不在分母里，故与 unrealized_count 并列看才不失真',
 ]
-
-
-def _txn_date(txn: Any) -> Optional[date]:
-    """确认日优先、交易日兜底（与 behavior/XIRR 同一语义）。"""
-    d = getattr(txn, 'confirm_date', None) or getattr(txn, 'trade_date', None)
-    if isinstance(d, datetime):
-        d = d.date()
-    return d
 
 
 def _is_income_row(txn: Any) -> bool:
@@ -276,7 +269,7 @@ def _aggregate(
     """
     ordered = sorted(
         (t for t in (transactions or []) if not _is_income_row(t) and getattr(t, 'txn_type', None)),
-        key=lambda t: _txn_date(t) or date.min,
+        key=lambda t: txn_day(t) or date.min,
     )
 
     queues: Dict[str, List[Dict[str, Any]]] = {}  # group → FIFO 批次 [{'date','shares','cost'}]
@@ -289,7 +282,7 @@ def _aggregate(
         key = _group_key(txn)
         if not key:
             continue  # symbol 缺失无法归属，跳过（不静默计入任何组）
-        d = _txn_date(txn)
+        d = txn_day(txn)
         cycle = open_cycle.get(key)
 
         if txn_type in _DIVIDEND_TYPES:

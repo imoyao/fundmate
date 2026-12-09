@@ -15,6 +15,7 @@ import requests
 from loguru import logger
 
 from app.core.symbol_utils import (
+    EXCHANGE_PREFIXES,
     derive_security_type,
     get_normalizer,
     market_of_cn_a_code,
@@ -940,7 +941,7 @@ class AkshareAdapter(DataSourceAdapter):
         # 报错还写成 `'实施方案公告日期'`（KeyError），完全指不到「代码带了前缀」这个真因
         # ——#541 实测踩到，表现为「这只股票的历年分红一条都抓不到」。
         bare_code = str(symbol or '').strip().upper()
-        bare_code = bare_code[2:] if bare_code[:2] in ('SH', 'SZ', 'BJ') else bare_code
+        bare_code = bare_code[2:] if bare_code[:2] in EXCHANGE_PREFIXES else bare_code
         try:
             df = ak.stock_dividend_cninfo(symbol=bare_code)
             if df is None or df.empty:
