@@ -13,6 +13,15 @@ export interface ImportPreviewRow {
   display_name: string;
   /** 资产类型（stock/fund/cash 等） */
   type: string;
+  /**
+   * 交易场所（`EXCHANGE` 场内 / `OTC` 场外）：后端按 `core.venues.resolve_venue`
+   * 给出的**即将落库**的场所，预览显示什么、落库就是什么（#1662）。
+   *
+   * 只有它能让 LOF 这类「场内外都能买」的品种区分开：同一个 160222，场外申购落
+   * `160222`、场内买入落 `SZ160222`，代码段判不出来，必须由这一列承载事实。
+   * 预览页可对 fund / money_fund 行改写（OpTypeCell 的场所徽标），改写值随行回传。
+   */
+  venue?: string;
   /** 产品细分类型（如「混合型」「货币型」，仅展示用） */
   display_type: string;
   /** 标准化交易类型（小写） */
@@ -87,6 +96,12 @@ export interface ImportConfirmRow {
   symbol: string;
   name?: string;
   type?: string;
+  /**
+   * 交易场所（`EXCHANGE` / `OTC`）：预览页确认过的值**原样回传**。
+   * 缺了它，`commit_from_preview` 只剩 `type` 一个信号 —— 场内买入的 LOF 会被
+   * 当场外落成裸码（#1662，2026-12-08 160222 实测）。
+   */
+  venue?: string;
   op_type?: string;
   quantity?: number;
   price?: number;

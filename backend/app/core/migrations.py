@@ -781,6 +781,7 @@ def migrate_positions_symbol_norm(engine: Engine) -> str:
     if not _table_exists(engine, 'positions'):
         return '[SKIP] positions 表不存在（空库，init_db 将按新模型建表）'
 
+    from app.core.identity_duplicates import identity_duplicate_error, planned_identity_updates
     from app.core.symbol_utils import symbol_identity
 
     actions: list[str] = []
@@ -793,8 +794,11 @@ def migrate_positions_symbol_norm(engine: Engine) -> str:
             conn.execute(text(_add_column_sql('positions', 'symbol_norm', "VARCHAR(64) NOT NULL DEFAULT ''", is_pg)))
             actions.append('加列 symbol_norm')
 
-        rows = conn.execute(text('SELECT id, symbol, type, symbol_norm FROM positions')).fetchall()
-        pending = [(r[0], r[1], r[2]) for r in rows if not r[3]]
+        rows = conn.execute(text('SELECT id, symbol, type, symbol_norm, ledger_id FROM positions')).fetchall()
+        # 比对**期望值**而非「是否为空」：判据演进后存量行不能停在旧口径，否则唯一索引对它们
+        # 形同虚设。折叠预检必须是**同一份**期望值且发生在 UPDATE 之前——库若已带唯一索引，
+        # 折叠的两行会撞索引抛裸 IntegrityError、事务里还留下半改的行（见 core/identity_duplicates）。
+        pending = planned_identity_updates(rows)
         for rid, sym, atype in pending:
             conn.execute(
                 text('UPDATE positions SET symbol_norm = :n WHERE id = :i'),
@@ -814,14 +818,10 @@ def migrate_positions_symbol_norm(engine: Engine) -> str:
             )
         ).fetchall()
         if dupes:
-            detail = '\n'.join(
-                f'  - ledger_id={d[0]} symbol_norm={d[1]!r} 共 {d[2]} 行（symbol: {d[3]}）' for d in dupes
-            )
-            raise RuntimeError(
-                f'positions 存在 {len(dupes)} 组「同账户同归一身份」的重复行，唯一索引无法建立：\n{detail}\n'
-                '修复路径（会先自动备份）：\n'
-                '  python scripts/audit_symbol_venue_conformance.py --apply --merge\n'
-                '合并口径：份额相加、成交均价按份额加权重算，跨账户同码**不合并**（那是正常业务）。'
+            # 兜底：首次迁移（索引还不存在）与方言差异下的「库内实际」重复，与上面的期望值
+            # 预检共用同一份措辞（同一类缺陷给出两条不同的修复指引，运维只会照其中一条做）。
+            raise identity_duplicate_error(
+                [((d[0], d[1]), str(d[3]).split(',')) for d in dupes], phase='唯一索引无法建立'
             )
 
         conn.execute(

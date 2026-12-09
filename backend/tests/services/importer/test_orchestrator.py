@@ -1345,6 +1345,29 @@ def _seed_position(db, *, symbol, symbol_norm, asset_type, ledger_id, quantity=1
     return pos
 
 
+def _seed_fund_position(db, *, symbol, ledger_id, quantity=3_213_765):
+    """既有场外持仓（160222 国泰食品饮料 LOF，走腾讯理财通场外申购）。
+
+    `symbol_norm` 不手填：由 `Position` 的 mapper 事件按 `symbol_identity` 算，
+    正是本组用例要验证的那条链路。
+    """
+    pos = Position(
+        symbol=symbol,
+        name='国泰国证食品饮料行业(LOF)A',
+        market='CN_A',
+        asset_type='fund',
+        ledger_id=ledger_id,
+        family_id=1,
+        quantity=quantity,
+        avg_price=6416,
+        ownership_status='active',
+        source='manual',
+    )
+    db.add(pos)
+    db.commit()
+    return pos
+
+
 def _capture_records(monkeypatch, orch):
     """拦在 `commit` 前抓 StandardTransactionRecord，只验「预览行 → 记录」这段口径。"""
     captured = []
@@ -1387,43 +1410,94 @@ def test_commit_from_preview_passes_venue_to_record(db, monkeypatch):
     assert [r.venue for r in captured] == ['EXCHANGE']
 
 
-def test_commit_from_preview_ignores_venue_contradicting_asset_type(db):
-    """预览行 venue 与品种矛盾（`fund` + `EXCHANGE`）**不采信**：仍按场外落裸码、不裂仓。
+def test_commit_from_preview_honours_user_chosen_exchange_venue(db):
+    """用户在预览页把 160222 改成「场内」→ 落 `EXCHANGE:SZ160222`，与场外行**并存**。
 
-    现场（2026-12-08）：`catalog_enrich` 对 16x 代码一律给 `EXCHANGE`，于是场外申购的
-    160222 在预览里是 `SZ160222` + `EXCHANGE` + `type=fund` —— 三处信息自相矛盾。
-    采信这条 venue，落库要么撞 `UNIQUE(ledger_id, symbol_norm)` 让整批导入失败，
-    要么在无同码场外行的账本里落成「symbol 带前缀、身份键却是 OTC」的不一致行。
+    为什么这必须成立：LOF 场外可申赎、场内可买卖、还能转托管，同一个 160222 在
+    同一账户下**本来就可能同时有场外份额与场内份额**。身份键带 venue 正是为了让
+    这两条持仓各算各的份额；把场内买入错记到场外行上，等于把两种可交易性不同的
+    份额混成一个数。
 
-    变异探针：把 `compatible_venue(...)` 换成 `row.get('venue')`，本用例转红。
+    ## 为什么「`fund` + `EXCHANGE`」不再被判为矛盾（撤销 #3504 的 `compatible_venue`）
+
+    #3504 把这对组合当自相矛盾拒绝采信，前提是「这条 venue 是 `catalog_enrich` 猜的」
+    —— 当时它对 16x 一律给 EXCHANGE，确实是猜。但 LOF 的本质就是同一只 `fund` 可以在
+    场内交易，那道闸门把**用户显式确认的场内买入**一并挡掉了（D165）。本 PR 改的是
+    猜测的源头（16x 不再判场所），采信规则回到唯一一条：**显式 venue 优先**。
+
+    变异探针：删掉 `orchestrator_commit` 里的 `venue=row.get('venue')`，本用例转红
+    （positions 只剩 1 条：场内买入被并进场外行）。
     """
     ledger = Ledger(name='腾讯理财通', ledger_type='fund', family_id=1)
     db.add(ledger)
     db.commit()
-    _seed_position(
-        db, symbol='160222', symbol_norm='OTC:160222', asset_type='fund', ledger_id=ledger.id, quantity=3_213_765
-    )
+    _seed_fund_position(db, symbol='160222', ledger_id=ledger.id)
 
     orch = ImportOrchestrator(db, family_id=1)
-    row = {
-        'symbol': 'SZ160222',
-        'name': '国泰国证食品饮料行业指数A',
-        'type': 'fund',
-        'venue': 'EXCHANGE',
-        'op_type': 'buy',
-        'amount': 10000.0,
-        'quantity': 1558712,
-        'price': 0.6416,
-        'fee': 0.0,
-        'trade_date': '2026-06-10',
-        'confirm_date': '2026-06-11',
-        'account_name': '腾讯理财通',
-        'ledger_id': ledger.id,
-        'source': 'ai_txn',
-        'import_hash': 'h-venue-contradict',
-    }
+    orch.commit_from_preview(
+        [
+            {
+                'symbol': '160222',
+                'name': '国泰国证食品饮料行业(LOF)A',
+                'type': 'fund',
+                'venue': 'EXCHANGE',  # 用户在预览页选「场内」
+                'op_type': 'buy',
+                'amount': 10000.0,
+                'quantity': 1558712,
+                'price': 0.6416,
+                'fee': 0.0,
+                'trade_date': '2026-06-10',
+                'confirm_date': '2026-06-11',
+                'account_name': '腾讯理财通',
+                'ledger_id': ledger.id,
+                'source': 'ai_txn',
+                'import_hash': 'h-venue-exchange-lof',
+            }
+        ]
+    )
 
-    orch.commit_from_preview([row])
+    rows = sorted((p.symbol, p.symbol_norm) for p in db.query(Position).all())
+    assert rows == [('160222', 'OTC:160222'), ('SZ160222', 'EXCHANGE:SZ160222')], (
+        '场内买入的 LOF 必须落成 EXCHANGE:SZ160222，且不得与场外裸码行合并'
+    )
 
-    assert [p.symbol for p in db.query(Position).all()] == ['160222']
-    assert [p.symbol_norm for p in db.query(Position).all()] == ['OTC:160222']
+
+def test_commit_from_preview_defaults_lof_to_otc_when_venue_absent(db):
+    """预览行没有 venue（AI 识别无来源）→ 按 type 缺省**场外**：加仓既有 OTC 行、不新建。
+
+    这是默认口径：LOF 场内外都能买，代码段判不出这一笔在哪买，缺省取场外——
+    与基金直销/代销是主流来源的现实一致，也让场内货基之外的历史路径行为不变。
+
+    变异探针：把 `resolve_venue` 换成「按代码段判场内」（旧 `is_listed_fund_code`），
+    本用例转红（16x 被当 ETF 判 EXCHANGE，新建出第二条持仓）。
+    """
+    ledger = Ledger(name='腾讯理财通', ledger_type='fund', family_id=1)
+    db.add(ledger)
+    db.commit()
+    _seed_fund_position(db, symbol='160222', ledger_id=ledger.id)
+
+    orch = ImportOrchestrator(db, family_id=1)
+    orch.commit_from_preview(
+        [
+            {
+                'symbol': '160222',
+                'name': '国泰国证食品饮料行业(LOF)A',
+                'type': 'fund',
+                # venue 缺省：真实 AI 路径没有来源信号
+                'op_type': 'buy',
+                'amount': 10000.0,
+                'quantity': 1558712,
+                'price': 0.6416,
+                'fee': 0.0,
+                'trade_date': '2026-06-10',
+                'confirm_date': '2026-06-11',
+                'account_name': '腾讯理财通',
+                'ledger_id': ledger.id,
+                'source': 'ai_txn',
+                'import_hash': 'h-venue-default-otc',
+            }
+        ]
+    )
+
+    rows = [(p.symbol, p.symbol_norm) for p in db.query(Position).all()]
+    assert rows == [('160222', 'OTC:160222')], '无来源时必须加仓既有场外行，不得新建场内仓'

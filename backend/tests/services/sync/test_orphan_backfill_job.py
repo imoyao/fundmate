@@ -338,14 +338,20 @@ def test_literal_fallback_skips_ambiguous_venues(db):
     """同一去前缀字面量映射出两个不同 venue 的持仓（stock + fund）→ 歧义，跳过而非随机挂。
 
     `positions` 上有 `UNIQUE(ledger_id, symbol)` 字面量唯一约束，故两条持仓必须用**不同字面量**
-    存储（`159915` vs `SZ159915`）；但它们剥前缀后都落到 `159915`，且各自 `asset_type` 都能让孤儿
-    `symbol_identity('159915', pos.asset_type)` 复算出自己的 `symbol_norm`（stock→`EXCHANGE:SZ159915`、
-    fund→`OTC:159915`）→ 校验都通过。身份路径未命中后走字面量回退，两候选都有效 → 视为歧义，
+    存储（`160222` vs `SZ160222`）；但剥前缀后都落到 `160222`，且各自 `asset_type` 都能让孤儿
+    `symbol_identity('160222', pos.asset_type)` 复算出自己的 `symbol_norm`（stock→`EXCHANGE:SZ160222`、
+    fund→`OTC:160222`）→ 校验都通过。身份路径未命中后走字面量回退，两候选都有效 → 视为歧义，
     不挂（与身份路径的歧义处理口径一致：宁可不挂，也不挂错）。
+
+    标的必须选 **LOF 段**（16x），不能沿用 `159915`（ETF 段）：2026-12-08 起「带前缀 + ETF 段」
+    会自证场内，`SZ159915`+fund 与 `159915`+stock 折叠成同一身份、直接撞
+    `UNIQUE(ledger_id, symbol_norm)` —— 那正是真实语义（ETF 无场外份额，两者本就该是一行），
+    夹具在这种情况下建不出来。LOF 场内外两栖，`SZ160222` 场内仓与 `160222` 场外仓**应该**并存，
+    正是本条要覆盖的歧义形态。
     """
-    _position(db, '159915', asset_type='stock')  # 字面量 159915 → EXCHANGE:SZ159915
-    _position(db, 'SZ159915', asset_type='fund')  # 字面量 SZ159915 → 剥前缀 159915 → OTC:159915
-    txn = _orphan(db, '159915', asset_type=None)
+    _position(db, '160222', asset_type='fund')  # 裸码 160222 → OTC:160222
+    _position(db, 'SZ160222', asset_type='stock')  # 带前缀 → EXCHANGE:SZ160222
+    txn = _orphan(db, '160222', asset_type=None)
 
     result = _job(db).run()
 

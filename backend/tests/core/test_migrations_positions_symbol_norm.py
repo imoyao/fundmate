@@ -57,6 +57,35 @@ def _engine_for(path):
     return create_engine(f'sqlite:///{path.as_posix()}')
 
 
+def _make_db_with_index(path, rows) -> None:
+    """造一个「已带 symbol_norm 列与唯一索引」的库（模拟上一版迁移已跑完）。
+
+    判据演进类缺陷只能在这个形态下暴露：无索引的旧库 UPDATE 不会报错，重复检测照样能兜住。
+    """
+    conn = sqlite3.connect(str(path))
+    conn.executescript(
+        """
+        CREATE TABLE positions (
+            id INTEGER PRIMARY KEY,
+            symbol VARCHAR(30) NOT NULL,
+            type VARCHAR(20),
+            ledger_id INTEGER,
+            family_id INTEGER,
+            quantity INTEGER DEFAULT 0,
+            symbol_norm VARCHAR(64) NOT NULL DEFAULT ''
+        );
+        CREATE UNIQUE INDEX uq_positions_ledger_symbol_norm ON positions (ledger_id, symbol_norm);
+        """
+    )
+    conn.executemany(
+        'INSERT INTO positions(id, symbol, type, ledger_id, family_id, quantity, symbol_norm) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?)',
+        rows,
+    )
+    conn.commit()
+    conn.close()
+
+
 def _norms(engine) -> dict:
     with engine.connect() as conn:
         return dict(conn.execute(text('SELECT symbol, symbol_norm FROM positions')).fetchall())
@@ -134,6 +163,34 @@ def test_duplicate_identity_raises_with_remediation(tmp_path):
     assert 'audit_symbol_venue_conformance.py --apply --merge' in msg
     # 抛错后不得留下半成品索引（否则下次启动会带着「约束已存在但数据仍重复」的错觉）
     assert INDEX_NAME not in {i['name'] for i in inspect(engine).get_indexes('positions')}
+
+
+def test_identity_folding_on_existing_index_raises_before_writing(tmp_path):
+    """判据演进让两行折叠时，必须在 UPDATE **之前**拦下（不能撞已存在的唯一索引）。
+
+    真实形态：旧口径下 `SZ159915`+fund 记 `OTC:159915`，与 `159915`+stock 的
+    `EXCHANGE:SZ159915` 互不冲突，两行能共存；2026-12-08 起「带前缀 + ETF 段」自证场内
+    ⇒ 两者折叠到同一身份。此时库已带唯一索引（上版启动建好的），若先 UPDATE 再检测，
+    抛的是裸 `IntegrityError` —— 用户看不到修复命令，且事务里已有行被改写。
+    """
+    db = tmp_path / 'invest.db'
+    _make_db_with_index(
+        db,
+        [
+            (1, '159915', 'stock', 1, 1, 100, 'EXCHANGE:SZ159915'),
+            (2, 'SZ159915', 'fund', 1, 1, 200, 'OTC:159915'),
+        ],
+    )
+    engine = _engine_for(db)
+
+    with pytest.raises(RuntimeError) as exc:
+        migrate_positions_symbol_norm(engine)
+
+    msg = str(exc.value)
+    assert 'EXCHANGE:SZ159915' in msg
+    assert 'audit_symbol_venue_conformance.py --apply --merge' in msg
+    # 不写库：两行都停在原值 —— 证明拦在 UPDATE 之前，而不是靠索引把它撞回来
+    assert _norms(engine) == {'159915': 'EXCHANGE:SZ159915', 'SZ159915': 'OTC:159915'}
 
 
 def test_same_code_in_different_ledgers_is_not_a_duplicate(tmp_path):

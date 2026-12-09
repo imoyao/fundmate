@@ -17,7 +17,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.constants import PositionSource
 from app.core.money import Money
 from app.core.time_utils import today_shanghai
-from app.core.venues import compatible_venue
 from app.domains.ledgers.models import Ledger
 from app.domains.transactions import ledger_guard
 from app.domains.transactions.dates import as_day
@@ -144,6 +143,11 @@ class CommitMixin:
                 # 旧预览行没有 confirm_date 键（历史行为按 trade_date/今天兜底），保持兼容
                 confirm_date=as_day(row.get('confirm_date')) or self._parse_row_date(row),
                 asset_type=row.get('type', 'fund'),
+                # venue（#1662）：预览行自带的场所**原样透传**，不在此处决议。
+                # 决议只在 `_build_import_data` 一处（resolve_venue），本层负责把事实带过去。
+                # WHY 不能丢：预览页的场所列由用户确认，是本链路唯一能表达「场内 LOF」的信号；
+                # 丢掉它，落库只剩 asset_type 一个信号，场内买入的 160222 会被当场外落成裸码。
+                venue=row.get('venue'),
                 symbol=row['symbol'],
                 name=row.get('name', ''),
                 business_type=row.get('op_type') or '',  # 缺方向留空→跳过，不默认 buy（022365 事故）
@@ -163,13 +167,6 @@ class CommitMixin:
                 import_hash=row.get('import_hash'),
                 source=row.get('source', ''),
                 ledger_id=row.get('ledger_id'),
-                # venue（#1662）：预览行自带的场所原样透传 —— 它是**来源事实**（券商交割单=场内 /
-                # 基金平台账单=场外）。此前这里整段丢弃，落库只按 asset_type 再猜一次，于是
-                # 「预览带前缀、落库变裸码」两套口径并存（2026-12-08 160222 实测）。
-                # `compatible_venue` 只拦与品种自相矛盾的 venue：`catalog_enrich` 对 16x 一律给
-                # EXCHANGE 而同一行 type 写着 fund，采信它会撞 UNIQUE(ledger_id, symbol_norm)
-                # 让整批导入失败，故这类行退回「按类型推断」。
-                venue=compatible_venue(row.get('venue'), row.get('type')),
                 # B2 修复：透传净发生金额（同花顺专用），现金/扣税/兑付分支按净额入账；
                 # 前端 row 为 JSON 浮点，经 str 桥接收口为 Decimal（#1375 阶段二）
                 net_amount=Decimal(str(row.get('net_amount') or 0)),

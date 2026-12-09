@@ -24,7 +24,7 @@ from typing import Dict, Optional, Tuple
 from loguru import logger
 
 # 交易场所唯一权威定义（#1662）：归一化器不得猜 venue，必须由调用方显式传入。
-from app.core.venues import NO_VENUE, OTC, normalize_venue, venue_of_row
+from app.core.venues import NO_VENUE, OTC, normalize_venue, venue_of_row, venue_of_symbol_form
 
 # A 股三家交易所的前缀：`SH600519` / `SZ000001` / `BJ920185`。
 #
@@ -393,9 +393,16 @@ def symbol_identity(symbol: str, asset_type: str | None = None, venue: str | Non
         NO_VENUE → `NO_VENUE:MGR_xxx`（无交易场所实体：经理 / 投顾组合 / 指数）
 
     venue 来源（优先级，与 `scripts/audit_symbol_venue_conformance.py` 同口径，
-    两者共用 `core.venues.venue_of_row`）：显式 `venue` 参数 > `asset_type` 推断
+    两者共用 `core.venues.venue_of_row`）：显式 `venue` 参数 > **symbol 已落形态**
+    （`venue_of_symbol_form`：带 `SH`/`SZ`/`BJ` 前缀即场内）> `asset_type` 推断
     （含场内货基 `SH97xxxx` 特例）。**这里不做任何市场推断**，`EXCHANGE` 下的
     `{MARKET}` 前缀由 `normalize_by_venue` 负责（那是它的职责，见 core/venues）。
+
+    「形态自证」这一层为什么必需：`SZ160222` 是场内买入的 LOF，`asset_type` 却只能是
+    `fund` —— 只按 asset_type 推会把身份算成 `OTC:SZ160222`，既与符号形态自相矛盾，
+    也与场外裸码行的 `OTC:160222` 分不到同一个键，写入层查重于是永远落空。
+    ⚠️ 这一层**只服务于身份键**，不能拿去判「形态该不该带前缀」（那是审计的事，
+    否则脏行 `SZ004369` 会假绿，见 `venue_of_symbol_form` 的说明）。
 
     `asset_type` 是必需的第二入参而不是可选项：`SH970164`（场内货基）与 `970164`
     （场外货基）**代码段相同、场所不同**，只看 symbol 无法区分 —— 而 #1665 起
@@ -406,7 +413,7 @@ def symbol_identity(symbol: str, asset_type: str | None = None, venue: str | Non
     s = (symbol or '').strip().upper()
     if not s:
         return ''
-    resolved = venue_of_row(s, asset_type, venue)
+    resolved = venue_of_row(s, asset_type, venue or venue_of_symbol_form(s, asset_type))
     code = strip_exchange_prefix(s) if resolved == OTC else s
     if resolved == OTC:
         # 场外形态即裸码，剥前缀后无需再过归一化器（OTC 下 market 恒 CN_A）

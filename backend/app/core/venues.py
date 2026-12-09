@@ -142,6 +142,83 @@ def venue_of_asset_type(asset_type: str | None) -> str:
     return NO_VENUE
 
 
+# 已落形态的交易所前缀（`SH600519` / `SZ159915` / `BJ430047`）。注意与下面的
+# `SH_EXCHANGE_MONEY_FUND_RE` 分工：那个判「未带前缀的沪市场内货基」，这个读「已带前缀」。
+_EXCHANGE_SYMBOL_FORM_RE = re.compile(r'^(SH|SZ|BJ)\d{6}$')
+
+
+# 「可在场内交易的基金」代码段 —— 本仓唯一一份定义，`ai_recognizer.catalog_enrich`
+# 与身份键（下文 `venue_of_symbol_form`）共用，避免两处各写一份、口径漂移。
+# - ETF：场外没有同代码标的（联接基金是另一只基金、另一个代码）⇒ 代码段即场所事实；
+# - LOF：**场内外两栖**，代码段只说明「能在场内买」，不说明「这笔在场内买」。
+_ETF_PREFIXES = ('159', '5')
+_LOF_PREFIXES = ('16', '501', '502', '506')
+
+
+def is_lof_code(code: str | None) -> bool:
+    """是否 LOF 代码段（深市 16x / 沪市 501·502·506）。
+
+    语义是**同一只基金、同一个代码，场外可申赎、场内可买卖、还能转托管**。
+    只可用于「识别它具备场内交易能力」，**不得据此判定某笔交易的场所** ——
+    场外申购的 160222 与场内买入的 160222 是两笔不同场所的交易，代码段区分不了。
+    """
+    return (code or '').strip().startswith(_LOF_PREFIXES)
+
+
+def is_etf_code(code: str | None) -> bool:
+    """是否 ETF 代码段（沪市 5xxxxx / 深市 159xxx，LOF 段除外）。
+
+    **只有这一类可以按代码段判场内**：ETF 只能交易所撮合，场外的「ETF 联接基金」
+    是另一只基金、另一个代码。
+    """
+    c = (code or '').strip()
+    if c.startswith('159'):
+        return True
+    return c.startswith('5') and not is_lof_code(c)
+
+
+def is_exchange_listed_fund_code(code: str | None) -> bool:
+    """是否属于「可场内交易的基金」代码段（ETF ∪ LOF）。"""
+    return is_etf_code(code) or is_lof_code(code)
+
+
+def venue_of_symbol_form(symbol: str | None, asset_type: str | None = None) -> str:
+    """从符号**已落形态**读 venue：带交易所前缀且与品种/代码段相容 ⇒ EXCHANGE；否则空串。
+
+    与「靠 6 位数字猜交易所」是反过来的两件事：后者从裸码推测一个**还不存在**的前缀
+    （本模块 docstring 已证必然误判，`004369` → `SZ004369`），本函数只读**已经带上**的
+    前缀 —— 那是库内事实。
+
+    **但「带了前缀」本身不足以自证场内**，否则脏行会被当成真持仓（2026-12-08 实测：
+    场外基金误加前缀的 `SZ000638` 若直接自证 EXCHANGE，其身份键就与裸码行 `000638`
+    分家，`UNIQUE(ledger_id, symbol_norm)` 再也抓不到这对重复）。故要求下面三条之一成立：
+
+    1. `asset_type` 本身缺省就是场内（stock / etf / bond / reverse_repo）；
+    2. 代码段属 ETF（只可能场内）；
+    3. 代码段属 LOF（场内外两栖，允许以场内形态存在）。
+       另加场内货基特例 `SH97xxxx`（见 `SH_EXCHANGE_MONEY_FUND_RE`）。
+
+    三条都不成立（如 `SZ000638` + `fund`）⇒ 返回空串，**交回 `asset_type` 推断**，
+    由审计脚本按「该不该带前缀」处置。判据只有一处，别在调用方另写。
+
+    唯一用途是**身份键**（`symbol_identity`）：身份必须与形态一致，否则场内买入的
+    `SZ160222` 会被按 `asset_type=fund` 算成 `OTC:SZ160222`，与裸码行分家、写入层
+    按 `EXCHANGE:SZ160222` 查重永远落空（2026-12-08 实测）。
+
+    ⚠️ **不要**用它做审计判据。审计要判「这个形态该不该带前缀」，必须只看
+    `asset_type`（`venue_of_row`）—— 用本函数会让「形态自证形态」循环成立、恒报合规。
+    """
+    s = (symbol or '').strip().upper()
+    if not _EXCHANGE_SYMBOL_FORM_RE.match(s):
+        return NO_VENUE
+    if venue_of_asset_type(asset_type) == EXCHANGE:
+        return EXCHANGE
+    code = s[2:]
+    if is_exchange_listed_fund_code(code) or SH_EXCHANGE_MONEY_FUND_RE.match(s):
+        return EXCHANGE
+    return NO_VENUE
+
+
 def resolve_venue(venue: str | None, asset_type: str | None) -> str:
     """确定一笔写入的 venue：显式 venue 优先，缺失时按 asset_type 推断。
 
@@ -155,31 +232,6 @@ def resolve_venue(venue: str | None, asset_type: str | None) -> str:
 def asset_types_of_venue(venue: str | None) -> tuple[str, ...]:
     """venue → 该场所的 asset_type 集合（读侧反查存量行用；空串返回四类实体之外的集合）。"""
     return VENUE_ASSET_TYPES.get(normalize_venue(venue) if is_valid_venue(venue) else NO_VENUE, ())
-
-
-def compatible_venue(venue: str | None, asset_type: str | None) -> str:
-    """**外部送来的 venue 是否可采信**：合法且与 asset_type 相容才返回规范值，否则空串。
-
-    场所与品种是两个事实：场所来自数据来源（券商交割单=场内 / 基金平台账单=场外），
-    品种来自代码与名称。两者**自相矛盾**时那条 venue 只可能是猜的 ——
-    `catalog_enrich` 对 16x 代码一律给 `EXCHANGE`，而同一行 `type` 写着 `fund`
-    （2026-12-08 实测：场外申购的 160222 被识别成 `SZ160222` + `EXCHANGE`）。
-
-    采信它的后果不是「多一条场内持仓」那么轻（`symbol_identity` 用的是 asset_type，
-    这里仍算 OTC）：要么撞上 `UNIQUE(ledger_id, symbol_norm)` 让整批导入失败，
-    要么在无同码场外行的账本里落成「symbol 带前缀、身份键却是 OTC」的不一致行 ——
-    后者更糟：写入层按身份键找不到它，读侧按 symbol 又看得见。
-
-    此时返回空串，由调用方按 asset_type 推断 —— 与 `venue_of_asset_type` 的缺省同源，
-    也与 `symbol_identity` 的「不猜」一致。真的场内 LOF 不会落进这个矛盾组合：
-    券商解析器按 venue 归一后给的是 `etf`（`symbol_utils._get_asset_type`）。
-    """
-    if not is_valid_venue(venue):
-        return NO_VENUE
-    normalized = normalize_venue(venue)
-    if asset_type and asset_type.strip().lower() not in asset_types_of_venue(normalized):
-        return NO_VENUE
-    return normalized
 
 
 def venue_of_row(symbol: str | None, asset_type: str | None, declared_venue: str | None = None) -> str:

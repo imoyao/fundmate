@@ -20,7 +20,7 @@ from app.core.exceptions import ErrorCode, SBException
 from app.core.symbol_utils import normalize_by_venue, strip_exchange_prefix
 from app.core.time_utils import today_shanghai
 from app.core.utils import iso_date_only, show_time
-from app.core.venues import venue_of_asset_type
+from app.core.venues import resolve_venue
 from app.domains.funds.models import Fund, FundVariety
 from app.domains.positions.models import Position
 from app.domains.securities.models import Security
@@ -168,6 +168,11 @@ class ParsingMixin:
                         txn_type=rec.business_type,
                     ),
                     'type': rec.asset_type,
+                    # venue（#1662）：预览页「场所」列初值，与落库**同一判据**
+                    # （`resolve_venue`）——预览显示什么，落库就是什么。
+                    # 前端此行还可由用户改写（LOF 场内外都能买，代码判不出），
+                    # 改写值经 confirm 原样回传，是这个链路唯一能表达「场内 LOF」的信号。
+                    'venue': resolve_venue(rec.venue, rec.asset_type),
                     'display_type': rec.display_type,
                     'op_type': rec.business_type.lower() if not rec.error else '',
                     'op_type_label': OP_TYPE_LABEL.get(rec.business_type, '') if not rec.error else '',
@@ -462,9 +467,12 @@ class ParsingMixin:
         fee_val = record.fee
         net_amount_val = record.net_amount if record.net_amount else record.amount
 
-        # venue（#1662）：解析器声明 / 逐行判定优先，缺失时按 asset_type 推断；
+        # venue（#1662）：写侧决议统一走 `core.venues.resolve_venue`（显式 venue 优先、
+        # 缺失按 asset_type 缺省），不在此手写 `record.venue or venue_of_asset_type(...)`。
+        # WHY：同一句三元曾在持仓导入（`orchestrator_holdings` 已用 resolve_venue）、
+        # 交易导入、AI 反查三处各写一遍且缺省值不同 —— 改口径要满仓找，必漏一处。
         # 落库前把 symbol 收敛到该场所的唯一形态（场内带前缀 / 场外裸码）。
-        venue = record.venue or venue_of_asset_type(record.asset_type)
+        venue = resolve_venue(record.venue, record.asset_type)
         symbol = record.symbol
         if venue and symbol:
             symbol, _, _ = normalize_by_venue(symbol, venue)

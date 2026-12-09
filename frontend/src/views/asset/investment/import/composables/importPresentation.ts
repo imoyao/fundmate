@@ -6,6 +6,7 @@
  */
 
 import type { LedgerItem } from "@/api/ledger";
+import { VENUE_LABELS, VENUE_OTC, venueOfAssetType } from "@/constants/market";
 import { isMissingAmount } from "./cellEditLogic";
 import { isFeeExplained, isRowBlocked } from "./previewPredicates";
 
@@ -44,6 +45,41 @@ export const ledgerTypeMap: Record<string, string> = {
   general: "综合账户",
   family: "家庭账户"
 };
+
+/**
+ * 交易场所（venue）的展示与可编辑判据（#1662 / D165）。
+ *
+ * 场所决定落库形态（场外裸码 `160222` / 场内带前缀 `SZ160222`），所以它既是一个
+ * 展示字段，也是一个**可被用户改写的事实** —— 只有预览页能表达「这笔在场内买」。
+ * 判据放这里而不是塞进 SFC：`vitest` 是 node 环境、挂载 .vue 会拖起 element-plus，
+ * 与 `importResultModel` 同套路——能算的都抽成纯函数才测得到。
+ */
+/** 场所未知时的占位：AI 识别无来源、解析器也没声明的行。 */
+export const VENUE_UNKNOWN_LABEL = "—";
+
+/**
+ * 场所 → 中文标签，未知落占位。
+ *
+ * 标签表**不在这里再抄一份**：唯一来源是 `@/constants/market` 的 `VENUE_LABELS`
+ * （`getVenueLabel` 对未知值原样回显，而预览页要的是「—」这个明确占位，
+ * 故此处直接查表而不是调 `getVenueLabel`）。
+ */
+export function venueLabelOf(venue?: string | null): string {
+  return VENUE_LABELS[venue || ""] || VENUE_UNKNOWN_LABEL;
+}
+
+/**
+ * 场所是否允许用户切换 —— 只对**场内外两栖**的品种开放。
+ *
+ * `stock` / `etf` / `bond` 只可能场内撮合，给出「场外」选项等于让用户造一笔不可能
+ * 发生的交易；真正两栖的只有场外公募（含 LOF：场外申赎 + 场内买卖 + 转托管）与
+ * 场内货基（`money_fund` 既能在券商买也能在基金平台申购）。
+ */
+export function isVenuePickable(assetType?: string | null): boolean {
+  // 判据复用既有「品种 → 缺省场所」表，不另列一遍 fund/money_fund：
+  // 缺省落场外 = 该品种天然存在场外形态 = 场内外两栖。表变了这里自动跟上。
+  return venueOfAssetType(assetType) === VENUE_OTC;
+}
 
 export function getTemplateKeyForLedger(ledger: LedgerItem | null): string {
   if (!ledger) return "";

@@ -270,12 +270,20 @@ class TestEnrichItems:
         assert items[0]['venue'] == 'EXCHANGE'
         assert items[0]['symbol'] == 'SZ159915'
 
-    def test_enrich_lof_by_code_rule(self, db):
-        """深市 LOF 161725：16x 开头 → fund / EXCHANGE（可场内交易）。"""
+    def test_enrich_lof_does_not_infer_exchange(self, db):
+        """深市 LOF 161725：16x 代码段**不构成场所事实** ⇒ 缺省场外、裸码。
+
+        LOF 场内外都能买（场外申赎 / 场内买卖 / 转托管），代码段只说得清「具备场内
+        能力」，说不清「这笔在哪买」。曾经这里断言 `SZ161725` + EXCHANGE，等于把
+        「能力」当「事实」，场外申购的 LOF 因此在预览显示带前缀、落库却是裸码
+        （2026-12-08 160222 实测）。场所改由预览页「场所」列确认。
+
+        变异探针：把 `is_etf_code` 换回 `is_listed_fund_code`，本用例转红。
+        """
         items = ocr_service._enrich_items([{'code': '161725', 'name': '招商中证白酒'}])
         assert items[0]['type'] == 'fund'
-        assert items[0]['venue'] == 'EXCHANGE'
-        assert items[0]['symbol'] == 'SZ161725'
+        assert items[0]['venue'] == 'OTC'
+        assert items[0]['symbol'] == '161725'
 
     def test_enrich_fallback_default_otc(self, db):
         """两表都未命中且非场内模式 → 兜底 type=fund / venue=OTC（6 位代码大概率场外基金）。"""
@@ -615,8 +623,12 @@ class TestRegexExtract:
         assert ocr_service._name_hits('庄园牧场', '庄园牧场')
 
 
-class TestListedFundPrefersExchange:
-    """场内基金代码模式优先于 Funds 表：基金主表会收录 ETF（510300），仅凭 Funds 命中会误判 OTC。"""
+class TestEtfCodeSegmentImpliesExchange:
+    """**只有 ETF** 的代码段能直接判场内：ETF 只能在交易所买卖，场外的联接基金是另一只基金。
+
+    LOF（16x / 501 / 502 / 506）不在此列 —— 同一只 LOF 场内外都能买，代码段判不出场所，
+    见下面 `test_lof_in_funds_table_stays_otc_by_default`。
+    """
 
     def test_etf_in_funds_table_still_exchange(self, db):
         from app.domains.funds.models import Fund
@@ -629,11 +641,20 @@ class TestListedFundPrefersExchange:
         assert items[0]['venue'] == 'EXCHANGE'
         assert items[0]['symbol'] == 'SH510300'
 
-    def test_lof_in_funds_table_still_exchange(self, db):
+    def test_lof_in_funds_table_stays_otc_by_default(self, db):
+        """Funds 表命中 LOF 161725 也只给场外缺省 —— 表里有没有它，都不改变这一判据。
+
+        曾经这条叫 `..._still_exchange`，断言 `SZ161725` + EXCHANGE，理由是「它在
+        funds 表里也能场内交易」。这是把「名录收录」当成「场所事实」：同一只 LOF 的
+        场外申购与场内买入是两笔不同场所的交易，名录对两者一视同仁。
+        判据只看来源（账单 / 用户确认），不看表。
+
+        变异探针：`is_etf_code` → `is_listed_fund_code`，本用例转红。
+        """
         from app.domains.funds.models import Fund
 
         db.add(Fund(fund_code='161725', name='招商中证白酒指数(LOF)A'))
         db.commit()
         items = ocr_service._enrich_items([{'code': '161725', 'name': '招商中证白酒'}])
-        assert items[0]['venue'] == 'EXCHANGE'
-        assert items[0]['symbol'] == 'SZ161725'
+        assert items[0]['venue'] == 'OTC'
+        assert items[0]['symbol'] == '161725'
