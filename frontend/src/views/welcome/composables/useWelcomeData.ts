@@ -351,7 +351,11 @@ export function useWelcomeData() {
   const fetchSummary = async () => {
     try {
       const res = await getSummary();
-      summary.value = res.data;
+      // #3513：data 若是数组（e2e 万能桩 / 异常网关的「200 + data: []」），
+      // 数组是真值，会让下面所有 `if (summary.value)` 判断误通过，
+      // 随后 total_assets_cny 等字段访问炸成未捕获异常、连坐 pageerror 夹具。
+      // 只认「非空且非数组」的对象形态，其余一律按「没加载」处理。
+      summary.value = res.data && !Array.isArray(res.data) ? res.data : null;
       summaryError.value = false;
     } catch (e) {
       console.error("Failed to fetch summary:", e);

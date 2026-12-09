@@ -24,14 +24,6 @@
       />
     </div>
 
-    <!-- 演示账户入口：仅 vite dev + VITE_DEMO_MODE=1（见 utils/demoMode）。
-         production 构建里 isDemoMode 恒为 false，整个分支被 tree-shake。 -->
-    <div v-if="isDemoMode" class="absolute left-5 top-3 z-30">
-      <el-button size="small" plain type="primary" @click="enterDemo">
-        演示账户进入
-      </el-button>
-    </div>
-
     <div
       class="login-container relative z-10 grid min-h-screen w-full grid-cols-1 min-[969px]:grid-cols-[1.12fr_0.88fr]"
     >
@@ -48,7 +40,6 @@ import dayIcon from "@/assets/svg/day.svg?component";
 import darkIcon from "@/assets/svg/dark.svg?component";
 import LoginBrandAside from "./components/LoginBrandAside.vue";
 import LoginFormPanel from "./components/LoginFormPanel.vue";
-import { enterDemo, isDemoMode } from "@/utils/demoMode";
 import { useLogin } from "./composables/useLogin";
 
 defineOptions({ name: "Login" });

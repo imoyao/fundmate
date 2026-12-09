@@ -224,6 +224,19 @@ export async function agentChatStream(
   if (!resp.body) {
     throw new AgentStreamError(resp.status, "当前浏览器不支持流式响应");
   }
+  // #3513：200 但 content-type 不是 event-stream（坏代理把 SSE 换成了 JSON/HTML）
+  // 绝不能按 SSE 静默读到底——帧解析出来是空，页面表现为「发了消息永远转圈」。
+  // 抛错走 onError 气泡；注意**不进 404/405/501 降级名单**：上游可能已在处理
+  // 这条消息，降级重发会造成同一问题问两遍。
+  const respType = resp.headers.get("content-type") || "";
+  if (!respType.includes("text/event-stream")) {
+    throw new AgentStreamError(
+      resp.status,
+      "服务响应格式异常（非流式），请稍后重试",
+      undefined,
+      false
+    );
+  }
   const reader = resp.body.getReader();
   const decoder = new TextDecoder("utf-8");
   const parser = new SseParser();
