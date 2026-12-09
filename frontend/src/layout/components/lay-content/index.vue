@@ -106,8 +106,8 @@ onBeforeUnmount(() => {
 
 const getSectionStyle = computed(() => {
   return [
-    hideTabs.value && layout ? "padding-top: 48px;" : "",
-    !hideTabs.value && layout
+    hideTabs.value && layout.value ? "padding-top: 48px;" : "",
+    !hideTabs.value && layout.value
       ? showModel.value == "chrome"
         ? "padding-top: 85px;"
         : "padding-top: 81px;"
