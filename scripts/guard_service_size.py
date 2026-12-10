@@ -542,7 +542,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-10 agent MCP 工具桥（design/agent-mcp-tool-bridge.md）：tool_catalog 全量
     # 口径适配懒加载（自有段预渲染 + MCP 段动态拼装），117→130 / max_func 14→15 /
     # max_cc 5→7；真实增长，非放宽阈值。桥本体在新文件 tools_mcp.py（走 NEW_FILE_LIMITS）。
-    "backend/app/services/ai_recognizer/tools_mcp.py": {'lines': 349, 'max_func': 34, 'max_cc': 19},
+    # B2（2026-12-10）：349→445——白名单 +26 条目（且慢扩容 10 + 万得直连三域 16，
+    # 压缩单行条目）+ McpToolSpec.upstream 字段 + 执行器翻译 + 采样行按 upstream 名
+    # 匹配（冒烟抓出的 bug 修复）；max_func/max_cc 未变。
+    "backend/app/services/ai_recognizer/tools_mcp.py": {'lines': 445, 'max_func': 34, 'max_cc': 19},
     # 2026-11-11 Q3 再平衡参考工具（#3049/#3050）按 --report 实测回写一项：
     # tools.py 619→644（import / TOOLS_METADATA 一项 / register 一行，共 25 行必要接线）。
     # 纯计算与取数已下沉到 services/analytics/rebalance_reference*.py（新文件走
@@ -614,7 +617,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/cross_domain.py": {'lines': 221, 'max_func': 54, 'max_cc': 15},
     # 2026-12-01 策略状态跃迁预警：1160→1188（`_JOB_TEMPLATES` / `REST_DAY_JOB_NAMES` 各加
     # 一条 + 三行注释，max_func/max_cc 未变），理由见文件头 2026-12-01 那段。
-    "backend/app/services/daily_scheduler.py": {'lines': 1188, 'max_func': 39, 'max_cc': 10},
+    # B2（2026-12-10）MCP 采样目录刷新轻量 cron：1188→1232（env 常量 + config 字段 +
+    # _register_jobs 一段 + run/_run runner；非编排器 SyncJob，理由见文件头 B2 注释），
+    # max_func/max_cc 未变。
+    "backend/app/services/daily_scheduler.py": {'lines': 1232, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开

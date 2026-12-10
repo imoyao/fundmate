@@ -128,6 +128,12 @@ ENV_ORPHAN_BACKFILL_ENABLED = 'SCHEDULER_ORPHAN_BACKFILL_ENABLED'
 ENV_ORPHAN_BACKFILL_CRON = 'SCHEDULER_ORPHAN_BACKFILL_CRON'
 ENV_VALUATION_ENABLED = 'SCHEDULER_VALUATION_ENABLED'
 ENV_VALUATION_CRON = 'SCHEDULER_VALUATION_CRON'
+# --- B2（agent MCP 工具桥）：MCP 工具采样目录刷新。**不是**编排器 SyncJob（无目标池、
+# 无 SyncLog 审计——它的产出是 mcp_provider_tools 表，verify/CLI 同表同口径），只是挂在
+# 同一调度器上的轻量 cron（每天 4 次上游 tools/list）。休市日照跑：目录与行情无关。
+ENV_MCP_CATALOG_ENABLED = 'SCHEDULER_MCP_CATALOG_ENABLED'
+ENV_MCP_CATALOG_CRON = 'SCHEDULER_MCP_CATALOG_CRON'
+DEFAULT_MCP_CATALOG_CRON = '40 8 * * *'
 ENV_VALUATION_RECONCILE_ENABLED = 'SCHEDULER_VALUATION_RECONCILE_ENABLED'
 ENV_VALUATION_RECONCILE_CRON = 'SCHEDULER_VALUATION_RECONCILE_CRON'
 ENV_NAV_BACKFILL_ENABLED = 'SCHEDULER_NAV_BACKFILL_ENABLED'
@@ -301,6 +307,9 @@ class DailySchedulerConfig:
     startup_delay_seconds: int
     # 本地巡检（#3078）：与 `jobs` 并列，但**不是** SyncJob，准入判据见 `local_checks`。
     checks: Tuple[LocalCheckSpec, ...] = ()
+    # MCP 工具采样目录刷新（B2）：与 `jobs` 并列的轻量 cron，不走编排器（见 env 常量处注释）。
+    mcp_catalog_enabled: bool = True
+    mcp_catalog_cron: str = DEFAULT_MCP_CATALOG_CRON
     lock_file: Path = DEFAULT_LOCK_FILE
 
     def job_names(self) -> List[str]:
@@ -686,6 +695,8 @@ def load_config(env: Optional[Mapping[str, str]] = None) -> DailySchedulerConfig
         skip_non_trading_day=_truthy(source.get(ENV_SKIP_NON_TRADING_DAY), True),
         run_on_start=_truthy(source.get(ENV_RUN_ON_START), True),
         startup_delay_seconds=_int_or(source.get(ENV_STARTUP_DELAY), DEFAULT_STARTUP_DELAY_SECONDS),
+        mcp_catalog_enabled=_truthy(source.get(ENV_MCP_CATALOG_ENABLED), True),
+        mcp_catalog_cron=(source.get(ENV_MCP_CATALOG_CRON) or DEFAULT_MCP_CATALOG_CRON).strip(),
         checks=build_checks(source),
     )
 
@@ -927,6 +938,30 @@ def run_sync_job(spec: DailyJobSpec, jitter_seconds: int = 0) -> Dict[str, Any]:
         return {'job_name': spec.job_name, 'status': 'error', 'error': str(exc)}
 
 
+def run_mcp_catalog_refresh() -> Dict[str, Dict[str, str]]:
+    """刷新 MCP 工具采样目录（agent 工具桥 B2；调度线程与 CLI 共用入口）。
+
+    惰性导入：应用启动路径不得加载 MCP 传输链（同 `_build_orchestrator` 的惰性纪律）。
+    """
+    from app.services.mcp.connection_check import refresh_catalog
+
+    return refresh_catalog()
+
+
+def _run_mcp_catalog_refresh() -> None:
+    """调度线程入口：结果收敛为日志（同 `_run_job` 的兜底纪律，不向线程外抛）。"""
+    try:
+        results = run_mcp_catalog_refresh()
+    except Exception as exc:  # noqa: BLE001 - 调度线程必须兜住一切
+        logger.exception(f'[每日调度] MCP 工具目录刷新异常：{exc}')
+        return
+    failed = {name: outcome for name, outcome in results.items() if 'error' in outcome}
+    if failed:
+        logger.warning(f'[每日调度] MCP 工具目录刷新完成（{len(failed)} 个域失败）：{results}')
+    else:
+        logger.info(f'[每日调度] MCP 工具目录刷新完成：{results}')
+
+
 # ── 调度器 ──────────────────────────────────────────────────────────────
 
 
@@ -1025,6 +1060,15 @@ class DailyScheduler:
 
         # 巡检的注册细节（cron / id / 为何不受休市跳过）在 `local_checks`：本模块只管起停。
         register_checks(scheduler, tzinfo, self.config.checks)
+
+        if self.config.mcp_catalog_enabled:
+            scheduler.add_job(
+                _run_mcp_catalog_refresh,
+                trigger=CronTrigger.from_crontab(self.config.mcp_catalog_cron, timezone=tzinfo),
+                id='mcp_catalog',
+                name=f'MCP 工具目录刷新（{self.config.mcp_catalog_cron}，agent 工具桥采样）',
+                replace_existing=True,
+            )
 
         if self.config.run_on_start:
             # 启动补跑：应用一起就开始更新（当天已过点却没成功时），而不是干等到明天

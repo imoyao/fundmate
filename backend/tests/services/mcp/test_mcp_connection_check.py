@@ -222,3 +222,55 @@ def test_tzzb_oauth_credential_falls_back_to_default_endpoint(fake_upstream_tool
 
     assert fake_upstream_tools[0]['route'] is None
     assert fake_upstream_tools[0]['token'] == 'tzzb-token-1'
+
+
+# ── refresh_catalog（B2 采样目录定期刷新）────────────────────────────────
+
+
+def _system_tokens(monkeypatch, qieman='sys-key', wind='sys-wind'):
+    """refresh_catalog 走系统级凭据（无用户上下文）：直接给 env。"""
+    monkeypatch.setenv('QIEMAN_API_KEY', qieman)
+    monkeypatch.setenv('WIND_MCP_TOKEN', wind)
+
+
+def test_refresh_catalog_syncs_all_registered_domains(fake_upstream_tools, db, monkeypatch):
+    _system_tokens(monkeypatch)
+    from app.services.mcp.connection_check import CATALOG_REFRESH_PROVIDERS, refresh_catalog
+
+    results = refresh_catalog()
+    assert set(results) == set(CATALOG_REFRESH_PROVIDERS)
+    assert all('synced' in r for r in results.values()), results
+    # 采样真的落库（含 input_schema 列——'{}' 也是列存在，桥按 schema 暴露）
+    from app.models.mcp_provider_tool import McpProviderTool
+
+    rows = db.query(McpProviderTool).filter(McpProviderTool.provider == 'wind_stock').all()
+    assert {r.tool_name for r in rows} == {'list_accounts', 'get_positions'}
+
+
+def test_refresh_catalog_skips_domains_without_system_token(fake_upstream_tools, db, monkeypatch):
+    _system_tokens(monkeypatch, qieman='')
+    monkeypatch.delenv('QIEMAN_API_KEY', raising=False)
+    from app.services.mcp.connection_check import refresh_catalog
+
+    results = refresh_catalog(['qieman', 'wind_stock'])
+    assert 'skipped' in results['qieman'], '凭据缺失 = skip（warn 留痕），不是 error 也不是故障'
+    assert 'synced' in results['wind_stock']
+
+
+def test_refresh_catalog_isolates_single_domain_failure(fake_upstream_tools, db, monkeypatch):
+    _system_tokens(monkeypatch)
+
+    original = connection_check._tools_from_response
+
+    def flaky(resp, provider_name):
+        if provider_name == 'wind_fund':
+            raise McpError('上游 500（已脱敏）', provider=provider_name)
+        return original(resp, provider_name)
+
+    monkeypatch.setattr(connection_check, '_tools_from_response', flaky)
+    from app.services.mcp.connection_check import refresh_catalog
+
+    results = refresh_catalog()
+    assert 'synced' in results['qieman'], '单域失败不得拖垮其余域'
+    assert 'error' in results['wind_fund']
+    assert 'synced' in results['wind_stock']

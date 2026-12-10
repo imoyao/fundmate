@@ -34,6 +34,8 @@ def _config(**overrides) -> ds.DailySchedulerConfig:
         'skip_non_trading_day': True,
         'run_on_start': False,
         'startup_delay_seconds': 180,
+        # MCP 目录刷新默认关：job 注册测试钉的是编排器 job 全集，B2 的轻量 cron 单独测
+        'mcp_catalog_enabled': False,
     }
     base.update(overrides)
     return ds.DailySchedulerConfig(**base)
@@ -88,6 +90,12 @@ class TestLoadConfig:
         assert cfg.skip_non_trading_day is True
         assert cfg.run_on_start is True
         assert cfg.startup_delay_seconds == ds.DEFAULT_STARTUP_DELAY_SECONDS
+        # B2：MCP 目录刷新默认开（env 可关），默认 cron 每日 08:40
+        assert cfg.mcp_catalog_enabled is True
+        assert cfg.mcp_catalog_cron == ds.DEFAULT_MCP_CATALOG_CRON
+        env_cfg = ds.load_config({'SCHEDULER_MCP_CATALOG_ENABLED': '0', 'SCHEDULER_MCP_CATALOG_CRON': '10 9 * * *'})
+        assert env_cfg.mcp_catalog_enabled is False
+        assert env_cfg.mcp_catalog_cron == '10 9 * * *'
         crons = {spec.job_name: spec.cron for spec in cfg.jobs}
         assert crons['temperature'] == ds.DEFAULT_TEMPERATURE_CRON
         assert crons['fund_nav'] == ds.DEFAULT_NAV_CRON
@@ -673,6 +681,27 @@ class TestSingleInstanceLock:
         finally:
             scheduler.shutdown()
         assert ids == {'temperature', 'fund_nav'}
+
+    def test_mcp_catalog_job_registration_and_switch(self, tmp_path):
+        """B2：MCP 目录刷新是独立轻量 cron（非编排器 job），受配置开关控制。"""
+        cfg = _config(lock_file=tmp_path / 'mcp1.lock', mcp_catalog_enabled=True, mcp_catalog_cron='40 8 * * *')
+        scheduler = ds.DailyScheduler(cfg)
+        assert scheduler.start() is True
+        try:
+            job = next(j for j in scheduler._scheduler.get_jobs() if j.id == 'mcp_catalog')
+        finally:
+            scheduler.shutdown()
+        # cron 生效：下次触发对准 08:40（不随 job_defaults 的补跑语义漂移）
+        assert (job.next_run_time.hour, job.next_run_time.minute) == (8, 40)
+
+        off = _config(lock_file=tmp_path / 'mcp2.lock', mcp_catalog_enabled=False)
+        scheduler_off = ds.DailyScheduler(off)
+        assert scheduler_off.start() is True
+        try:
+            ids = {job.id for job in scheduler_off._scheduler.get_jobs()}
+        finally:
+            scheduler_off.shutdown()
+        assert 'mcp_catalog' not in ids, '关闭后不得注册'
 
     def test_start_daily_scheduler_is_noop_in_test_process(self, tmp_path):
         assert ds.start_daily_scheduler(_config(lock_file=tmp_path / 's3.lock')) is None

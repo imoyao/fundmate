@@ -18,7 +18,7 @@ import requests
 
 from app.core.constants import DEFAULT_REQUEST_TIMEOUT, USER_AGENT
 from app.services.mcp.credentials import DataScope, resolve_token
-from app.services.mcp.errors import McpBadResponse, classify_http, classify_payload
+from app.services.mcp.errors import McpBadResponse, McpError, classify_http, classify_payload
 from app.services.mcp.oauth_connection_routes import resolve_connection_route
 from app.services.mcp.registry import get_provider
 from app.services.mcp.transport import McpTransport, _response_text, _sse_payloads
@@ -93,6 +93,23 @@ def _tools_from_response(resp: requests.Response, provider_name: str) -> List[Di
     raise McpBadResponse('上游工具清单响应不是可解析的 SSE 帧', provider=provider_name)
 
 
+def _normalize_tools(tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """``tools/list`` 原始条目 → sync_tools / 响应共用的归一化形状。
+
+    inputSchema 原文随采样落库（#3326 教训：参数只信上游 schema）；
+    agent 工具桥按 schema 暴露工具，缺失（'{}'）即不暴露。
+    """
+    return [
+        {
+            'name': str(tool.get('name') or ''),
+            'description': str(tool.get('description') or ''),
+            'input_schema': json.dumps(tool.get('inputSchema') or {}, ensure_ascii=False),
+        }
+        for tool in tools
+        if tool.get('name')
+    ]
+
+
 def check_connection(provider: str, user_id: Any) -> Dict[str, Any]:
     """校验用户的 provider 连接：握手 → ``tools/list`` → 归一化工具清单。
 
@@ -110,19 +127,66 @@ def check_connection(provider: str, user_id: Any) -> Dict[str, Any]:
     sid = transport._ensure_session(token)
     resp = transport._post({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/list'}, sid)
     tools = _tools_from_response(resp, provider_obj.name)
-    normalized = [
-        {
-            'name': str(tool.get('name') or ''),
-            'description': str(tool.get('description') or ''),
-            # inputSchema 原文随采样落库（#3326 教训：参数只信上游 schema）；
-            # agent 工具桥按 schema 暴露工具，缺失（'{}'）即不暴露。
-            'input_schema': json.dumps(tool.get('inputSchema') or {}, ensure_ascii=False),
-        }
-        for tool in tools
-        if tool.get('name')
-    ]
+    normalized = _normalize_tools(tools)
     return {
         'provider': provider,
         'tool_count': len(normalized),
         'tools': normalized,
     }
+
+
+# ── 采样目录定期刷新（B2，2026-12-10）────────────────────────────────────
+
+#: 刷新范围与凭据 scope。判据：agent 白名单（``tools_mcp.MCP_TOOLS``）涉及、
+#: 且系统级凭据可解析（无需用户在线）。scope 跟随各 provider ``scope_of`` 的登记口径。
+#: 万得聚合网关（wind）**不在列**：tools/list 只有 2 个网关工具且无 schema，采样无收益。
+CATALOG_REFRESH_PROVIDERS: Dict[str, DataScope] = {
+    'qieman': DataScope.PLATFORM_PUBLIC,
+    'wind_stock': DataScope.PUBLIC_MARKET,
+    'wind_fund': DataScope.PUBLIC_MARKET,
+    'wind_index': DataScope.PUBLIC_MARKET,
+}
+
+
+def refresh_catalog(provider_names: Optional[Tuple[str, ...]] = None) -> Dict[str, Dict[str, str]]:
+    """刷新 MCP 工具采样目录（tools/list → ``mcp_provider_tools`` 全量对齐）。
+
+    与 :func:`check_connection` 的差别：**系统级凭据、无用户上下文**——由每日调度
+    （``SCHEDULER_MCP_CATALOG_*``）或 ``python -m app.tools.mcp_catalog_refresh``
+    手动触发，替代「用户去连接页点一次校验」（B1 遗留：存量采样行 schema 为空，
+    不重新校验就不装载）。
+
+    逐 provider 独立 try：一个域挂了不影响其余；凭据缺失按 skip 处理（warn，
+    不算故障——目录是可选组件）。返回 ``{provider: {'synced': n} | {'skipped': 原因} | {'error': 原因}}``。
+    """
+    from loguru import logger
+
+    from app.services.mcp.tools_catalog import sync_tools  # 函数级导入：同包初始化序安全
+
+    results: Dict[str, Dict[str, str]] = {}
+    for name in provider_names or tuple(CATALOG_REFRESH_PROVIDERS):
+        scope = CATALOG_REFRESH_PROVIDERS.get(name)
+        if scope is None:
+            results[name] = {'error': f'provider {name} 未登记刷新范围（见 CATALOG_REFRESH_PROVIDERS）'}
+            continue
+        try:
+            token = resolve_token(name, scope)
+        except McpError as exc:
+            logger.warning('[mcp.catalog] {} 凭据不可用，跳过: {}', name, exc.user_message)
+            results[name] = {'skipped': exc.user_message}
+            continue
+        try:
+            provider_obj = get_provider(name)
+            transport = provider_obj.build_transport(_post_factory(provider_obj, token, None))
+            sid = transport._ensure_session(token)
+            resp = transport._post({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/list'}, sid)
+            tools = _tools_from_response(resp, name)
+            results[name] = {'synced': str(sync_tools(name, _normalize_tools(tools)))}
+            logger.info('[mcp.catalog] {} 采样刷新完成：{} 个工具', name, results[name]['synced'])
+        except McpError as exc:
+            logger.warning('[mcp.catalog] {} 刷新失败: {}', name, exc.user_message)
+            results[name] = {'error': exc.user_message}
+        except Exception as exc:  # noqa: BLE001  单域失败不拖垮其余域
+            logger.warning('[mcp.catalog] {} 刷新异常: {}', name, exc)
+            results[name] = {'error': f'{type(exc).__name__}: {exc}'}
+    return results

@@ -30,10 +30,11 @@
 4. 筛选不失真：MCP 工具进域表（新域 `mcp`）+ 能力全景，沿用 fail-open 契约。
 
 **非目标（B2 起，另开卡）**
-- 定期采样刷新 job（B1 靠 verify 时刷新 + 懒加载 TTL，陈旧可接受）。
-- 万得 provider 接入桥（`read_only_tool_names` 机制现成，但需先探针核实 tools/list 形态）。
-- USER_PRIVATE 作用域工具（需用户凭据在线，B1 只暴露平台公开工具）。
-- 且慢 71 个工具全量准入（白名单渐进扩容）。
+- ~~定期采样刷新 job~~（**B2 已做**：`connection_check.refresh_catalog` + 每日调度 `SCHEDULER_MCP_CATALOG_*` + `python -m app.tools.mcp_catalog_refresh`）。
+- ~~万得 provider 接入桥~~（**B2 已做**：直连三域 wind_stock/wind_fund/wind_index 16 工具；聚合网关域 wind 不接——其数据工具不在 tools/list、无上游 schema，#3326 教训下不暴露，且指数 K 线等需求直连域已覆盖）。
+- USER_PRIVATE 作用域工具（需用户凭据在线，B1/B2 只暴露平台公开与公开市场工具）。
+- ~~且慢 71 个工具全量准入~~（**B2 扩容 10 个**：组合诊断/风险分析/资产穿透/组合净值/策略风险/热点/关联策略/分红记录/确认日窗口等；仍非全量，渐进）。
+- 万得聚合网关域（wind）的网关数据工具（get_index_kline 等）：schema 无上游出处，留 B3 评估（若做需 hand-verified schema 并注明出处）。
 
 ## 3. 架构
 

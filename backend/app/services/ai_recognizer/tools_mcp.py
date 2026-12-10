@@ -50,16 +50,21 @@ SURFACE_TTL = 600.0
 
 
 class McpToolSpec(NamedTuple):
-    """白名单条目：上游工具名 → 准入元数据。
+    """白名单条目：表面名 → 准入元数据。
 
-    ``scope`` 声明数据归属（B1 全部平台公开）；``label`` 进能力全景短标签；
-    ``summary`` 是给模型的一句话语义（拼在 description 首部，上游原文在后）。
+    ``scope`` 声明数据归属；``label`` 进能力全景短标签；``summary`` 是给模型的
+    一句话语义（拼在 description 首部，上游原文在后）。
+
+    ``upstream``：上游真名（缺省 = 与表面名相同）。B2 起万得直连域的工具是
+    snake_case，其中 ``get_fund_performance`` / ``get_fund_holdings`` 与**自有**工具
+    同名——表面名加 ``wind_`` 前缀避免覆盖自有执行器，分发时翻译回上游真名。
     """
 
     provider: str
     label: str
     scope: DataScope
     summary: str
+    upstream: str = ''
 
 
 #: 白名单（准入真源）。增删条目只改这里：域表（tool_domains.DOMAIN_TOOLS['mcp']）、
@@ -161,6 +166,94 @@ MCP_TOOLS: Dict[str, McpToolSpec] = {
         DataScope.PLATFORM_PUBLIC,
         '查询投顾组合策略的业绩基准信息',
     ),
+    # ── B2 扩容（2026-12-10）：且慢 10 + 万得直连三域 16。──
+    # 入选判据与 B1 相同：高价值只读、产品线通用、对照 tools/list 实测签名逐条过目。
+    # 万得聚合网关域（wind）**不接**：数据工具不在 tools/list、无上游 schema（#3326
+    # 教训下不暴露），且指数 K 线等需求已由 wind_index 直连域覆盖（实测 2026-12-10）。
+    'DiagnoseFundPortfolio': McpToolSpec(
+        'qieman', '持仓组合诊断', DataScope.PLATFORM_PUBLIC, '按基金列表诊断持仓组合的配置与风险'
+    ),
+    'AnalyzeFundRisk': McpToolSpec('qieman', '基金风险分析', DataScope.PLATFORM_PUBLIC, '按基金代码分析风险指标'),
+    'GetFundAssetClassAnalysis': McpToolSpec(
+        'qieman', '基金资产穿透', DataScope.PLATFORM_PUBLIC, '按持仓列表穿透分析单基金资产类别构成'
+    ),
+    'GetStrategyAssetClassAnalysis': McpToolSpec(
+        'qieman', '策略资产穿透', DataScope.PLATFORM_PUBLIC, '分析投顾策略的资产类别构成'
+    ),
+    'GetPortfolioNavHistoryV2': McpToolSpec(
+        'qieman', '投顾组合净值', DataScope.PLATFORM_PUBLIC, '查投顾组合策略区间净值历史'
+    ),
+    'BatchGetStrategyRiskInfo': McpToolSpec(
+        'qieman', '策略风险指标', DataScope.PLATFORM_PUBLIC, '批量查投顾策略的风险指标'
+    ),
+    'SearchHotTopic': McpToolSpec('qieman', '市场热点', DataScope.PLATFORM_PUBLIC, '按关键词搜索当前市场热点话题'),
+    'GetFundRelatedStrategies': McpToolSpec(
+        'qieman', '基金关联策略', DataScope.PLATFORM_PUBLIC, '查某基金可关联的投顾组合策略'
+    ),
+    'BatchGetFundsDividendRecord': McpToolSpec(
+        'qieman', '基金分红记录', DataScope.PLATFORM_PUBLIC, '批量查基金历史分红记录'
+    ),
+    'GetTxnDayRange': McpToolSpec(
+        'qieman', '申赎确认日窗口', DataScope.PLATFORM_PUBLIC, '按基金与时间查申赎确认日窗口（货基预估同源口径）'
+    ),
+    # 万得股票域（直连，实测 10 工具取 7）
+    'get_stock_kline': McpToolSpec(
+        'wind_stock', '个股K线', DataScope.PUBLIC_MARKET, '查个股区间日K量价序列（开盘/收盘/最高/最低/成交量）'
+    ),
+    'get_stock_basicinfo': McpToolSpec(
+        'wind_stock', '个股档案', DataScope.PUBLIC_MARKET, '查个股公司身份与分类档案（简称/板块/行业）'
+    ),
+    'get_stock_fundamentals': McpToolSpec(
+        'wind_stock', '个股基本面', DataScope.PUBLIC_MARKET, '查个股财务原始指标与衍生指标（三大报表/盈利/成长）'
+    ),
+    'get_stock_events': McpToolSpec(
+        'wind_stock', '公司事件', DataScope.PUBLIC_MARKET, '查个股公司行动与事件记录（结构化，非公告文本）'
+    ),
+    'get_stock_technicals': McpToolSpec(
+        'wind_stock', '个股技术指标', DataScope.PUBLIC_MARKET, '查个股区间涨跌幅/均线等派生指标（日频）'
+    ),
+    'get_risk_metrics': McpToolSpec(
+        'wind_stock', '个股风险指标', DataScope.PUBLIC_MARKET, '查个股 Beta 等风险与波动性指标'
+    ),
+    'search_stocks': McpToolSpec('wind_stock', '选股反查', DataScope.PUBLIC_MARKET, '按自然语言条件反查股票代码列表'),
+    # 万得基金域（直连，实测 10 工具取 5）
+    # 与自有工具同名的两个：表面名加 wind_ 前缀，分发时翻译回上游真名（防覆盖自有执行器）
+    'wind_get_fund_performance': McpToolSpec(
+        'wind_fund',
+        '万得基金业绩',
+        DataScope.PUBLIC_MARKET,
+        '查基金净值/业绩度量/评价（场内外均可）',
+        upstream='get_fund_performance',
+    ),
+    'wind_get_fund_holdings': McpToolSpec(
+        'wind_fund',
+        '万得基金持仓',
+        DataScope.PUBLIC_MARKET,
+        '查基金披露持仓与资产类别构成（重仓股/重仓债/FOF）',
+        upstream='get_fund_holdings',
+    ),
+    'get_fund_kline': McpToolSpec(
+        'wind_fund', 'ETF/LOF日K', DataScope.PUBLIC_MARKET, '查场内基金（ETF/LOF）区间日K价格序列'
+    ),
+    'get_fund_info': McpToolSpec(
+        'wind_fund', '万得基金档案', DataScope.PUBLIC_MARKET, '查基金产品档案（类型风格/跟踪指数/费率/经理）'
+    ),
+    'search_funds': McpToolSpec(
+        'wind_fund', '万得选基反查', DataScope.PUBLIC_MARKET, '按自然语言条件从全市场反查基金代码'
+    ),
+    # 万得指数域（直连，实测 6 工具取 4）
+    'get_index_kline': McpToolSpec(
+        'wind_index', '指数日K', DataScope.PUBLIC_MARKET, '查指数区间日K点位序列（行业指数/宽基均可）'
+    ),
+    'get_index_technicals': McpToolSpec(
+        'wind_index', '指数技术指标', DataScope.PUBLIC_MARKET, '查指数区间涨跌幅/均线等派生指标'
+    ),
+    'get_index_fundamentals': McpToolSpec(
+        'wind_index', '指数估值', DataScope.PUBLIC_MARKET, '查指数成份股加权 PE/PB/股息率与历史分位'
+    ),
+    'get_index_basicinfo': McpToolSpec(
+        'wind_index', '指数档案', DataScope.PUBLIC_MARKET, '查指数基本档案（名称/发布机构/基日基点/成份股）'
+    ),
 }
 
 #: 传输实例缓存：provider → (构造时 token, transport)。token 变了必须重建
@@ -235,9 +328,11 @@ def _build_surface() -> List[dict]:
     rows = _read_sampled_rows(tuple({spec.provider for spec in MCP_TOOLS.values()}))
     metas: List[dict] = []
     for name, spec in MCP_TOOLS.items():
+        # 采样表存的是**上游真名**（tools/list 原文）；表面名 ≠ 真名时按 upstream 匹配
+        upstream_name = spec.upstream or name
         row = None
         for candidate in rows:
-            if candidate.provider == spec.provider and candidate.tool_name == name:
+            if candidate.provider == spec.provider and candidate.tool_name == upstream_name:
                 row = candidate
                 break
         if row is None:
@@ -309,11 +404,12 @@ def _make_executor(name: str) -> Callable[[dict], str]:
         spec = MCP_TOOLS[name]
         token = resolve_token(spec.provider, spec.scope)
         transport = _transport_for(spec.provider, token)
+        upstream = spec.upstream or name  # 表面名 ≠ 上游真名时翻译（见 McpToolSpec.upstream）
         text = transport.call_tool(
-            name,
+            upstream,
             dict(merged),
             token=token,
-            capability=name,  # 传了才落 mcp_call_logs 审计（现成机制）
+            capability=upstream,  # 传了才落 mcp_call_logs 审计（现成机制）
             scope=spec.scope,
         )
         if isinstance(text, str) and len(text) > RESULT_CAP:
