@@ -27,7 +27,7 @@ tools/call = 3 个 HTTP 请求），于是 111×2 = 222 次工具调用 = 666 �
 import json
 import re
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import requests
@@ -63,6 +63,28 @@ _TOOL_CAPABILITY: Dict[str, str] = {
     QIEMAN_STRATEGY_COMPOSITION_TOOL: 'strategy_composition',
     QIEMAN_PORTFOLIO_NAV_TOOL: 'portfolio_nav',
 }
+
+
+def _normalize_portfolio_nav_date(raw: Any) -> str:
+    """净值序列日期归一：V2 给毫秒时间戳，旧版给 ``YYYY-MM-DD``，统一成后者。"""
+    if raw is None or isinstance(raw, bool):
+        return ''
+    if isinstance(raw, (int, float)):
+        value = float(raw)
+    else:
+        text = str(raw).strip()
+        if not text:
+            return ''
+        if text.isdigit() and len(text) in (10, 13):
+            value = float(int(text))
+        else:
+            return text
+    seconds = value / 1000 if abs(value) >= 1e11 else value
+    try:
+        return datetime.fromtimestamp(seconds, tz=timezone.utc).date().isoformat()
+    except (ValueError, OverflowError, OSError):
+        return ''
+
 
 # 且慢组合概览（GetStrategyDetails）中文字段 → 归一化英文键（实测 2026-09）。
 # 集中在此便于接口扩字段时只改一处，勿散落到 fetcher / job。
@@ -534,12 +556,12 @@ class QiemanFetcher(SingleValueFetcher):
         return out
 
     def fetch_portfolio_nav_history(self, strategy_code: str) -> List[dict]:
-        """且慢组合历史净值序列：``GetPortfolioNavHistory``（投顾详情页走势图）。
+        """且慢组合历史净值序列：``GetPortfolioNavHistoryV2``（投顾详情页走势图）。
 
-        真实返回结构（实测 2026-11-01，ZH012926）：
-            [{"navDate": "2017-07-24", "nav": 1, "dailyReturn": null},
-             {"navDate": "2026-10-30", "nav": 2.8105711229, "dailyReturn": -0.0149...},
-             …]   # 2250 行，成立至今全量，**无分页、无区间参数**
+        真实返回结构（实测 2026-12-10，V2，ZH013136）：
+            [{"navDate": 1484841600000, "nav": 1, "dailyReturn": null},
+             {"navDate": 1796745600000, "nav": 1.5419763196, "dailyReturn": 0.00001411},
+             …]   # navDate 是毫秒时间戳；旧版 ``YYYY-MM-DD`` 仍兼容
 
         与概览（:meth:`fetch_strategy_details`）的区别：那边 ``策略净值`` 只是**当日一个点**，
         这边才是序列。图要画线就必须走这条，不能拿概览值拼。
@@ -578,7 +600,7 @@ class QiemanFetcher(SingleValueFetcher):
         for raw in parsed or []:
             if not isinstance(raw, dict):
                 continue
-            nav_date = str(raw.get('navDate') or raw.get('nav_date') or '').strip()
+            nav_date = _normalize_portfolio_nav_date(raw.get('navDate') or raw.get('nav_date'))
             nav = _to_float(raw.get('nav'))
             if not nav_date or nav is None or nav <= 0:
                 continue

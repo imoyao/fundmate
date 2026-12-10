@@ -663,7 +663,7 @@ class AdvisorPortfolioNav(Base, PrimaryKeyMixin, TimestampMixin):
     详情页 `/trend/` 的其它品类都有序列底座（``daily_worth`` / ``price_history`` /
     ``index_daily``），唯独投顾组合没有——``product_trend._NO_SERIES_TYPES`` 直接把
     ``portfolio`` 判成「无序列数据源」，走势卡整块不渲染。事实并非没有数据源：
-    且慢 MCP 的 ``GetPortfolioNavHistory`` 一次调用就能返回该组合**成立至今**的
+    且慢 MCP 的 ``GetPortfolioNavHistoryV2`` 一次调用就能返回该组合**成立至今**的
     日频净值（实测 ZH012926 = 2250 行，2017-07-24 → 2026-10-30）。缺的是落库。
 
     ## 为什么落库而不是每次现拉
@@ -693,7 +693,7 @@ class AdvisorPortfolioNav(Base, PrimaryKeyMixin, TimestampMixin):
     )
     nav_date = Column(Date, nullable=False, index=True, comment='净值日期')
     nav = Column(SafeNumeric(12, 6), nullable=False, comment='组合单位净值')
-    source = Column(String(20), nullable=False, comment='数据来源: qieman(MCP GetPortfolioNavHistory)')
+    source = Column(String(20), nullable=False, comment='数据来源: qieman(MCP GetPortfolioNavHistoryV2)')
 
     __table_args__ = (
         UniqueConstraint('portfolio_id', 'nav_date', name='uq_advisor_nav_p_d'),

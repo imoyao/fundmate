@@ -230,3 +230,29 @@ def test_fetch_temperature_still_works(monkeypatch):
     rec = f.fetch()
     assert rec is not None
     assert rec['value'] == 42.0  # 主指数 000985
+
+
+def test_fetch_portfolio_nav_history_uses_v2_and_normalizes_epoch_ms(monkeypatch):
+    """V2 工具名 + 毫秒时间戳日期都要钉住，否则会退回旧名或把时间戳写进 nav_date。"""
+    payload = json.dumps(
+        [
+            {'navDate': 1484841600000, 'nav': 1, 'dailyReturn': None},
+            {'navDate': '2026-10-30', 'nav': 2.8105711229, 'dailyReturn': -0.0149},
+            {'navDate': 1484841600000, 'nav': 0, 'dailyReturn': None},
+        ]
+    )
+    calls = []
+
+    def _fake_call(api_key, tool, args):
+        calls.append((tool, args))
+        return payload
+
+    f = QiemanFetcher()
+    monkeypatch.setattr(f, '_call_tool', _fake_call)
+    out = f.fetch_portfolio_nav_history('ZH013136')
+
+    assert calls == [('GetPortfolioNavHistoryV2', {'poCode': 'ZH013136'})]
+    assert out == [
+        {'nav_date': '2017-01-19', 'nav': 1.0},
+        {'nav_date': '2026-10-30', 'nav': 2.8105711229},
+    ]

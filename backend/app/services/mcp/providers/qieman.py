@@ -32,7 +32,9 @@ QIEMAN_STRATEGY_COMPOSITION_TOOL = 'BatchGetStrategiesComposition'  # 投顾组�
 #: 投顾组合**历史净值序列**（详情页走势图）。一次调用返回成立至今全量日频净值
 #: （实测 ZH012926 = 2250 行，2017-07-24 至今），无需分页、也无需按档位传区间——
 #: 与「概览只给当日净值」是两件事，别复用 ``GetStrategyDetails``。
-QIEMAN_PORTFOLIO_NAV_TOOL = 'GetPortfolioNavHistory'
+#: 2026-12-10 上游把旧名 ``GetPortfolioNavHistory`` 下架，改用 V2；V2 的 ``navDate``
+#: 返回毫秒时间戳（由适配器归一成 ``YYYY-MM-DD``），入参仍只需 ``poCode``。
+QIEMAN_PORTFOLIO_NAV_TOOL = 'GetPortfolioNavHistoryV2'
 
 #: 能力名 → 工具名（能力名是业务侧的稳定词，工具名可能随上游变化）
 _CAPABILITY_TOOLS: Dict[str, str] = {

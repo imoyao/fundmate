@@ -42,7 +42,7 @@ from app.services.mcp.errors import McpError, McpTokenMissing
 
 
 class AdvisorPortfolioNavSyncJob(SyncJob):
-    """投顾组合净值序列同步（且慢 MCP ``GetPortfolioNavHistory``）。"""
+    """投顾组合净值序列同步（且慢 MCP ``GetPortfolioNavHistoryV2``）。"""
 
     #: 每批组合数。每只组合一次 MCP 调用、返回可达 3000+ 行，10 只是「单事务不过大」与
     #: 「失败重试面不过宽」之间的折中。
@@ -93,7 +93,7 @@ class AdvisorPortfolioNavSyncJob(SyncJob):
         """逐只取净值序列，失败按组合隔离。
 
         与 ``AdvisorPortfolioSyncJob`` 的差别：那边按平台**批量**（概览 / 持仓接口都收
-        多个 code），而 ``GetPortfolioNavHistory`` 的入参只有单个 ``poCode``，没有批量
+        多个 code），而 ``GetPortfolioNavHistoryV2`` 的入参只有单个 ``poCode``，没有批量
         语义（也不该为了省请求去拼——上游没承诺，猜错就是整批空序列）。
 
         失败语义：
