@@ -17,6 +17,7 @@ from app.core.db_factory import user_session_factory
 from app.models.mcp_oauth_client import McpOAuthClient
 from app.services.mcp import oauth
 from app.services.mcp.oauth_client_store import read_client_id, save_client_id
+from app.services.mcp.oauth_registry import save_registration
 
 
 @pytest.fixture
@@ -57,9 +58,9 @@ def test_client_id_for_reuses_persisted_registration(keys, monkeypatch, db):
         raise AssertionError('库里已有注册时不应调用上游 DCR')
 
     monkeypatch.setattr(oauth, '_http_post', exploding_post)
-    save_client_id('tzzb', 'persisted-cid')
-
     config = oauth.provider_config('tzzb')
+    save_registration('tzzb', 'persisted-cid', config.redirect_uris())
+
     assert oauth.client_id_for(config) == 'persisted-cid'
 
     # env 预置优先于库（运维改绑注册身份的逃生门）。

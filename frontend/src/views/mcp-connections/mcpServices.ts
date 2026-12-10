@@ -266,6 +266,16 @@ export function connectButtonLabel(
   return authType === "oauth2" ? "重新授权" : "重新连接";
 }
 
+/** 发起授权失败：只露后端已脱敏且带动作指令的文案，其余一律兜底。
+ *
+ * 上游错误页不在我们域名下，拦不到；能做的是回到本站后给出下一步动作。
+ * 后端文案若含「请」就是可执行指令（如「请点重新连接重试」），可直接展示。
+ */
+export function oauthStartFailureText(name: string, message?: string): string {
+  const text = (message ?? "").trim();
+  return text.includes("请") ? `${name}${text}` : "发起授权失败，请稍后重试";
+}
+
 /** expires_at 是否已过；空值 / 不可解析一律视为未过期（API Key 无过期概念）。
  *
  * ``nowMs`` 可选注入当前时间：过期徽章由页面的心跳钟驱动（useMcpConnections

@@ -29,7 +29,6 @@ from app.services.mcp.oauth import (
     begin,
     callback,
     callback_param_error,
-    client_id_for,
     provider_config,
     resolve_callback_provider,
     revoke,
@@ -346,8 +345,6 @@ def begin_oauth():
     data = parse_body(OAuthBeginIn)
     if data.provider not in supported_providers():
         abort(422, description='该服务不支持浏览器授权')
-    # DCR 失败要在跳浏览器之前暴露，而不是等用户授权完才在回调里炸。
-    client_id_for(provider_config(data.provider))
     existing = request.cookies.get(BROWSER_COOKIE, '')
     token = _browser_token()
     origin = (request.headers.get('Origin') or '').strip()

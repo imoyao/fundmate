@@ -216,9 +216,11 @@ token 就会写到攻击者的 `user_id` 下。
 - 候选地址配在 `MCP_OAUTH_REDIRECT_URIS`（逗号分隔，兼容旧的单值
   `MCP_OAUTH_REDIRECT_URI`）；`begin` 按请求的 `Origin` 挑**同源**那一条，
   挑不到当场 400 列出白名单，绝不"先跳过去再说"。
-- DCR 注册时把**全部**候选写进 `redirect_uris`；之后改这份配置必须让
-  `mcp_oauth_clients` 里该 provider 的行失效（删行重注册），否则上游按
-  redirect_uri 不一致拒换 token。
+- DCR 注册时把**全部**候选写进 `redirect_uris`，并把注册时的集合随 client_id
+  一起落库（`mcp_oauth_clients.registered_redirect_uris`）。之后改配置由
+  `services/mcp/oauth_registry.py` 比对集合并**自动重新 DCR**、原子更新同一行，
+  不再要求人工删库；旧凭据同步标为 `oauth_registry_drift`（需重连），因为
+  refresh_token 绑定原 client_id。上游未提供 RFC 7592 更新端点，这是唯一解。
 - 选定的地址随 state 一起加密落库，`callback` 换 token 时**原样复用**——
   RFC 6749 §4.1.3 要求 authorize 与 token 两处一致，按"当前配置"重算会让
   存量 state 全部 `invalid_grant`。
