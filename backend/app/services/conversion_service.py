@@ -286,17 +286,7 @@ class ConversionService:
         幂等：同 ``idempotency_key`` 重复提交时，任一流水的 import_hash 撞唯一
         约束 → IntegrityError 上传导（视图转 409「已记录，请勿重复提交」）。
         """
-        # 幂等预检（先于任何持仓查询/校验）：全部转出会删持仓行且 rowid 可能被
-        # 复用，不预检会让重试请求拿着已失效的 position_id 走进错位的校验分支。
-        dup = db.query(Transaction).filter_by(import_hash=f'{idempotency_key}#conv-out', family_id=family_id).first()
-        if dup:
-            group_id = dup.link_group_id or str(idempotency_key)
-            raise SBException(
-                code=ErrorCode.DUPLICATE_ENTRY.code,
-                message=f'该笔转换已记录（组 {group_id}），请勿重复提交',
-                status_code=409,
-                detail={'link_group_id': group_id, 'duplicated': True},
-            )
+        ConversionService._assert_not_duplicated(db, idempotency_key, family_id)
         c = ConversionService._compute_conversion(
             db,
             out_position_id=out_position_id,
@@ -309,6 +299,94 @@ class ConversionService:
             fee_override=fee_override,
             trade_date=trade_date,
         )
+        refund_amount, mode = ConversionService._resolve_refund(db, c, family_id, refund_mode)
+
+        position: Position = c['position']
+        ledger: Ledger = c['ledger']
+        trade_d = c['trade_date']
+        link_group_id = str(idempotency_key)
+        group_no = f'C{trade_d.strftime("%Y%m%d")}{link_group_id[:6].upper()}'
+        confirm_d = get_confirm_date(trade_d, fund_type='domestic', is_after_15=False)
+
+        # ── OUT 腿：卖出（显式关闭自动申购，退款由 REFUND 腿显式落账） ──
+        # 并发竞态兜底：两个相同幂等键的请求同时穿过预检时，任一流水的 import_hash
+        # 撞唯一约束即在此收敛为 409（与预检同一信封），避免冒到全局 500。
+        try:
+            out_data = ConversionService._build_out_leg(
+                c,
+                position,
+                group_no=group_no,
+                link_group_id=link_group_id,
+                trade_d=trade_d,
+                confirm_d=confirm_d,
+                family_id=family_id,
+                mode=mode,
+            )
+            PositionService.process_sell_or_withdraw(db, out_data, auto_purchase=False)
+
+            in_data = ConversionService._build_in_leg(
+                c,
+                position,
+                group_no=group_no,
+                link_group_id=link_group_id,
+                trade_d=trade_d,
+                confirm_d=confirm_d,
+                family_id=family_id,
+            )
+            in_position = PositionService.process_buy_or_deposit(db, in_data, force_create_position=True)
+
+            refund_txn_id = ConversionService._create_refund_leg(
+                db,
+                c,
+                ledger,
+                mode=mode,
+                refund_amount=refund_amount,
+                group_no=group_no,
+                link_group_id=link_group_id,
+                trade_d=trade_d,
+                confirm_d=confirm_d,
+                family_id=family_id,
+            )
+        except IntegrityError as e:
+            logger.warning('转换落库唯一约束冲突（疑似同键并发重复提交）: %s', e)
+            raise SBException(
+                code=ErrorCode.DUPLICATE_ENTRY.code,
+                message='该笔转换已记录，请勿重复提交',
+                status_code=409,
+                detail={'link_group_id': link_group_id, 'duplicated': True},
+            ) from e
+
+        db.flush()
+        return ConversionService._submit_response(
+            c,
+            link_group_id=link_group_id,
+            group_no=group_no,
+            trade_d=trade_d,
+            confirm_d=confirm_d,
+            refund_amount=refund_amount,
+            mode=mode,
+            refund_txn_id=refund_txn_id,
+            in_position=in_position,
+        )
+
+    @staticmethod
+    def _assert_not_duplicated(db: Session, idempotency_key: str, family_id: int) -> None:
+        """幂等预检：同键的 OUT 腿已存在即 409（先于任何持仓查询/校验）。"""
+        # 幂等预检（先于任何持仓查询/校验）：全部转出会删持仓行且 rowid 可能被
+        # 复用，不预检会让重试请求拿着已失效的 position_id 走进错位的校验分支。
+        dup = db.query(Transaction).filter_by(import_hash=f'{idempotency_key}#conv-out', family_id=family_id).first()
+        if dup:
+            group_id = dup.link_group_id or str(idempotency_key)
+            raise SBException(
+                code=ErrorCode.DUPLICATE_ENTRY.code,
+                message=f'该笔转换已记录（组 {group_id}），请勿重复提交',
+                status_code=409,
+                detail={'link_group_id': group_id, 'duplicated': True},
+            )
+
+    @staticmethod
+    def _resolve_refund(db: Session, c: dict, family_id: int, refund_mode: Optional[str]):
+        """校验垫资、镜像买入与退款去向，返回 ``(refund_amount, mode)``。"""
         if c['supplement_amount'] > 0:
             raise ValueError(
                 f'转入金额超过可用净额 {float(c["supplement_amount"]):.2f} 元，暂不支持垫资；'
@@ -322,193 +400,232 @@ class ConversionService:
             if mode == _REFUND_MODE_MONEY_FUND and not c['linked_money_fund']:
                 raise ValueError('该账户未绑定类现金产品，退款只能退回账户现金')
 
-        position: Position = c['position']
-        ledger: Ledger = c['ledger']
-        trade_d = c['trade_date']
-        link_group_id = str(idempotency_key)
-        group_no = f'C{trade_d.strftime("%Y%m%d")}{link_group_id[:6].upper()}'
-        confirm_d = get_confirm_date(trade_d, fund_type='domestic', is_after_15=False)
+        return refund_amount, mode
 
-        # ── OUT 腿：卖出（显式关闭自动申购，退款由 REFUND 腿显式落账） ──
-        # 并发竞态兜底：两个相同幂等键的请求同时穿过预检时，任一流水的 import_hash
-        # 撞唯一约束即在此收敛为 409（与预检同一信封），避免冒到全局 500。
-        try:
-            extra_out = json.dumps(
-                {
-                    'conversion': {
-                        'v': 1,
-                        'group_no': group_no,
-                        'role': 'out',
-                        'status': 'pending',
-                        'nav_date': trade_d.isoformat(),
-                        'counter_symbol': c['in_code'],
-                        'fee_breakdown': {
-                            'redeem': float(c['redeem_fee']),
-                            'compensate': float(c['compensate']),
-                        },
-                        # 人工修正留痕（#2348）：估算值与应用值都存，
-                        # 事后能看出哪笔费用不是算法给的
-                        'fee_estimated': {
-                            'redeem': float(c['fee_estimated']['redeem']),
-                            'compensate': float(c['fee_estimated']['compensate']),
-                        },
-                        'fee_override_applied': c['fee_overridden'],
-                        'refund_mode': mode or None,
-                        'estimated': True,
-                    }
-                },
-                ensure_ascii=False,
-            )
-            out_data = {
-                'position_id': position.id,
-                'op_type': 'sell',
-                'symbol': position.symbol,
-                'asset_type': 'fund',
-                'quantity': float(c['qty']),
-                'avg_price': float(c['out_nav']),
-                'fee': float(c['total_fee']),
-                'trade_date': trade_d,
-                'confirm_date': confirm_d,
-                'link_group_id': link_group_id,
-                'import_hash': f'{link_group_id}#conv-out',
-                'notes': '基金转换-转出',
-                'ledger_id': position.ledger_id,
-                'family_id': family_id,
-                'extra': extra_out,
-                'source': PositionSource.MANUAL.value,
-            }
-            PositionService.process_sell_or_withdraw(db, out_data, auto_purchase=False)
-
-            # ── IN 腿：买入（份额 4 位入库，保证 净值×份额 ≈ 净额） ──
-            extra_in = json.dumps(
-                {
-                    'conversion': {
-                        'v': 1,
-                        'group_no': group_no,
-                        'role': 'in',
-                        'status': 'pending',
-                        'nav_date': trade_d.isoformat(),
-                        'counter_symbol': c['out_symbol'],
-                        'estimated': True,
-                    }
-                },
-                ensure_ascii=False,
-            )
-            in_data = {
-                'symbol': c['in_code'],
-                'op_type': 'buy',
-                'asset_type': 'fund',
-                'quantity': float(c['in_quantity']),
-                'avg_price': float(c['in_nav']),
-                'fee': 0.0,
-                'trade_date': trade_d,
-                'confirm_date': confirm_d,
-                'link_group_id': link_group_id,
-                'import_hash': f'{link_group_id}#conv-in',
-                'notes': '基金转换-转入',
-                'ledger_id': position.ledger_id,
-                # account_name 是 ledger 的冗余快照，必须与 ledger_id 一起落库：
-                # 只传 ledger_id 会让 positions.account_name 落成 NULL，按账户分组
-                # 时以 None 作字典键 → jsonify(sort_keys=True) 抛 TypeError（实测
-                # position 618 / transaction 3001）。模型层另有 mapper 事件兜底，
-                # 这里显式传入是为了让意图在调用点可见，也不依赖兜底。
-                'account_name': c['ledger'].name,
-                # #2406：name / market 与 account_name 同属「必须显式传」的展示快照。
-                # 缺 name 时 process_buy_or_deposit 退回 `name=data.get('name') or symbol`
-                # ——持仓明细显示 6 位编码而非基金名；缺 market 时该列落 NULL，展示层
-                # position_presenter 兜 'UNKNOWN'，MARKET_LABELS 查不到 → 前端「未知资产」
-                # （本地库实证 position 618：name=NULL / market='UNKNOWN'，转入腿所建）。
-                # name 取 _compute_conversion 已查到的 in_name（funds 名录权威）；
-                # market 按场外基金项目惯例取 'CN_A'（导入路径 _build_import_data 同值，
-                # 全库 151/152 行实证），不新造枚举。
-                'name': c['in_name'],
-                'market': 'CN_A',
-                'family_id': family_id,
-                'venue': 'OTC',
-                'extra': extra_in,
-                'source': PositionSource.MANUAL.value,
-            }
-            in_position = PositionService.process_buy_or_deposit(db, in_data, force_create_position=True)
-
-            # ── REFUND 腿（可选）：真实流水，金额唯一真相在流水不在 extra（§3.1） ──
-            refund_txn_id = None
-            if refund_amount > 0:
-                extra_refund = json.dumps(
-                    {
-                        'conversion': {
-                            'v': 1,
-                            'group_no': group_no,
-                            'role': 'refund',
-                            'refund_mode': mode,
-                            'estimated': True,
-                        }
+    @staticmethod
+    def _build_out_leg(
+        c: dict,
+        position: Position,
+        *,
+        group_no: str,
+        link_group_id: str,
+        trade_d: date,
+        confirm_d: date,
+        family_id: int,
+        mode: str,
+    ) -> dict:
+        """组装 OUT 卖出腿（费用只记这一腿，extra 存转换元数据与费用留痕）。"""
+        extra_out = json.dumps(
+            {
+                'conversion': {
+                    'v': 1,
+                    'group_no': group_no,
+                    'role': 'out',
+                    'status': 'pending',
+                    'nav_date': trade_d.isoformat(),
+                    'counter_symbol': c['in_code'],
+                    'fee_breakdown': {
+                        'redeem': float(c['redeem_fee']),
+                        'compensate': float(c['compensate']),
                     },
-                    ensure_ascii=False,
+                    # 人工修正留痕（#2348）：估算值与应用值都存，
+                    # 事后能看出哪笔费用不是算法给的
+                    'fee_estimated': {
+                        'redeem': float(c['fee_estimated']['redeem']),
+                        'compensate': float(c['fee_estimated']['compensate']),
+                    },
+                    'fee_override_applied': c['fee_overridden'],
+                    'refund_mode': mode or None,
+                    'estimated': True,
+                }
+            },
+            ensure_ascii=False,
+        )
+        out_data = {
+            'position_id': position.id,
+            'op_type': 'sell',
+            'symbol': position.symbol,
+            'asset_type': 'fund',
+            'quantity': float(c['qty']),
+            'avg_price': float(c['out_nav']),
+            'fee': float(c['total_fee']),
+            'trade_date': trade_d,
+            'confirm_date': confirm_d,
+            'link_group_id': link_group_id,
+            'import_hash': f'{link_group_id}#conv-out',
+            'notes': '基金转换-转出',
+            'ledger_id': position.ledger_id,
+            'family_id': family_id,
+            'extra': extra_out,
+            'source': PositionSource.MANUAL.value,
+        }
+
+        return out_data
+
+    @staticmethod
+    def _build_in_leg(
+        c: dict,
+        position: Position,
+        *,
+        group_no: str,
+        link_group_id: str,
+        trade_d: date,
+        confirm_d: date,
+        family_id: int,
+    ) -> dict:
+        """组装 IN 买入腿（份额 4 位入库；name / market / account_name 显式传）。"""
+        # ── IN 腿：买入（份额 4 位入库，保证 净值×份额 ≈ 净额） ──
+        extra_in = json.dumps(
+            {
+                'conversion': {
+                    'v': 1,
+                    'group_no': group_no,
+                    'role': 'in',
+                    'status': 'pending',
+                    'nav_date': trade_d.isoformat(),
+                    'counter_symbol': c['out_symbol'],
+                    'estimated': True,
+                }
+            },
+            ensure_ascii=False,
+        )
+        in_data = {
+            'symbol': c['in_code'],
+            'op_type': 'buy',
+            'asset_type': 'fund',
+            'quantity': float(c['in_quantity']),
+            'avg_price': float(c['in_nav']),
+            'fee': 0.0,
+            'trade_date': trade_d,
+            'confirm_date': confirm_d,
+            'link_group_id': link_group_id,
+            'import_hash': f'{link_group_id}#conv-in',
+            'notes': '基金转换-转入',
+            'ledger_id': position.ledger_id,
+            # account_name 是 ledger 的冗余快照，必须与 ledger_id 一起落库：
+            # 只传 ledger_id 会让 positions.account_name 落成 NULL，按账户分组
+            # 时以 None 作字典键 → jsonify(sort_keys=True) 抛 TypeError（实测
+            # position 618 / transaction 3001）。模型层另有 mapper 事件兜底，
+            # 这里显式传入是为了让意图在调用点可见，也不依赖兜底。
+            'account_name': c['ledger'].name,
+            # #2406：name / market 与 account_name 同属「必须显式传」的展示快照。
+            # 缺 name 时 process_buy_or_deposit 退回 `name=data.get('name') or symbol`
+            # ——持仓明细显示 6 位编码而非基金名；缺 market 时该列落 NULL，展示层
+            # position_presenter 兜 'UNKNOWN'，MARKET_LABELS 查不到 → 前端「未知资产」
+            # （本地库实证 position 618：name=NULL / market='UNKNOWN'，转入腿所建）。
+            # name 取 _compute_conversion 已查到的 in_name（funds 名录权威）；
+            # market 按场外基金项目惯例取 'CN_A'（导入路径 _build_import_data 同值，
+            # 全库 151/152 行实证），不新造枚举。
+            'name': c['in_name'],
+            'market': 'CN_A',
+            'family_id': family_id,
+            'venue': 'OTC',
+            'extra': extra_in,
+            'source': PositionSource.MANUAL.value,
+        }
+
+        return in_data
+
+    @staticmethod
+    def _create_refund_leg(
+        db: Session,
+        c: dict,
+        ledger: Ledger,
+        *,
+        mode: str,
+        refund_amount,
+        group_no: str,
+        link_group_id: str,
+        trade_d: date,
+        confirm_d: date,
+        family_id: int,
+    ):
+        """按退款去向落 REFUND 腿（类现金产品 / 账户现金），返回流水 id 或 None。"""
+        # ── REFUND 腿（可选）：真实流水，金额唯一真相在流水不在 extra（§3.1） ──
+        refund_txn_id = None
+        if refund_amount > 0:
+            extra_refund = json.dumps(
+                {
+                    'conversion': {
+                        'v': 1,
+                        'group_no': group_no,
+                        'role': 'refund',
+                        'refund_mode': mode,
+                        'estimated': True,
+                    }
+                },
+                ensure_ascii=False,
+            )
+            if mode == _REFUND_MODE_MONEY_FUND:
+                linked: Fund = c['linked_money_fund']
+                txn = TransactionService.create(
+                    db=db,
+                    position_id=None,
+                    symbol=linked.fund_code,
+                    txn_type='buy',
+                    trade_date=trade_d,
+                    confirm_date=confirm_d,
+                    asset_type='money_fund',
+                    quantity=0,
+                    price=0,
+                    fee=0,
+                    amount=Money.yuan_to_cents(refund_amount),
+                    status='success',
+                    position_name=linked.name,
+                    ledger_id=ledger.id,
+                    account_name=ledger.name,
+                    notes='基金转换退款-转入类现金产品',
+                    link_group_id=link_group_id,
+                    import_hash=f'{link_group_id}#conv-refund',
+                    entry_status='orphan',
+                    extra=extra_refund,
+                    family_id=family_id,
+                    source=PositionSource.MANUAL.value,
                 )
-                if mode == _REFUND_MODE_MONEY_FUND:
-                    linked: Fund = c['linked_money_fund']
-                    txn = TransactionService.create(
-                        db=db,
-                        position_id=None,
-                        symbol=linked.fund_code,
-                        txn_type='buy',
-                        trade_date=trade_d,
-                        confirm_date=confirm_d,
-                        asset_type='money_fund',
-                        quantity=0,
-                        price=0,
-                        fee=0,
-                        amount=Money.yuan_to_cents(refund_amount),
-                        status='success',
-                        position_name=linked.name,
-                        ledger_id=ledger.id,
-                        account_name=ledger.name,
-                        notes='基金转换退款-转入类现金产品',
-                        link_group_id=link_group_id,
-                        import_hash=f'{link_group_id}#conv-refund',
-                        entry_status='orphan',
-                        extra=extra_refund,
-                        family_id=family_id,
-                        source=PositionSource.MANUAL.value,
-                    )
-                else:
-                    txn = TransactionService.create(
-                        db=db,
-                        position_id=None,
-                        symbol=CASH_SYMBOL,
-                        txn_type='deposit',
-                        trade_date=trade_d,
-                        confirm_date=confirm_d,
-                        asset_type='cash',
-                        quantity=0,
-                        price=0,
-                        fee=0,
-                        amount=Money.yuan_to_cents(refund_amount),
-                        status='success',
-                        position_name='账户现金',
-                        ledger_id=ledger.id,
-                        account_name=ledger.name,
-                        notes='基金转换退款-退回账户现金',
-                        link_group_id=link_group_id,
-                        import_hash=f'{link_group_id}#conv-refund',
-                        entry_status='orphan',
-                        extra=extra_refund,
-                        family_id=family_id,
-                        source=PositionSource.MANUAL.value,
-                    )
-                db.flush()
-                refund_txn_id = txn.id
+            else:
+                txn = TransactionService.create(
+                    db=db,
+                    position_id=None,
+                    symbol=CASH_SYMBOL,
+                    txn_type='deposit',
+                    trade_date=trade_d,
+                    confirm_date=confirm_d,
+                    asset_type='cash',
+                    quantity=0,
+                    price=0,
+                    fee=0,
+                    amount=Money.yuan_to_cents(refund_amount),
+                    status='success',
+                    position_name='账户现金',
+                    ledger_id=ledger.id,
+                    account_name=ledger.name,
+                    notes='基金转换退款-退回账户现金',
+                    link_group_id=link_group_id,
+                    import_hash=f'{link_group_id}#conv-refund',
+                    entry_status='orphan',
+                    extra=extra_refund,
+                    family_id=family_id,
+                    source=PositionSource.MANUAL.value,
+                )
+            db.flush()
+            refund_txn_id = txn.id
 
-        except IntegrityError as e:
-            logger.warning('转换落库唯一约束冲突（疑似同键并发重复提交）: %s', e)
-            raise SBException(
-                code=ErrorCode.DUPLICATE_ENTRY.code,
-                message='该笔转换已记录，请勿重复提交',
-                status_code=409,
-                detail={'link_group_id': link_group_id, 'duplicated': True},
-            ) from e
+        return refund_txn_id
 
-        db.flush()
+    @staticmethod
+    def _submit_response(
+        c: dict,
+        *,
+        link_group_id: str,
+        group_no: str,
+        trade_d: date,
+        confirm_d: date,
+        refund_amount,
+        mode: str,
+        refund_txn_id,
+        in_position,
+    ) -> dict:
+        """组装 submit 响应体（字段与 estimate 同源，金额/份额为输出单位）。"""
         return {
             'link_group_id': link_group_id,
             'group_no': group_no,
