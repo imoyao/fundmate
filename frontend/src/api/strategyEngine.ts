@@ -19,6 +19,16 @@ import { http } from "@/utils/http";
 /** 策略引擎端点前缀（与 allocation 共用 `/api/strategy/` 前缀，故 BASE_URL 不带 engine） */
 const BASE_URL = "/api/strategy/";
 
+/**
+ * 诊断页三个端点的单独超时（毫秒）。
+ *
+ * 真库 157 个持仓 / 588 笔流水实测：strategies≈0s、diagnosis≈2s、behavior 6～13s，
+ * 全局默认 10s（utils/http/index.ts）会把慢的那次误报成「诊断信号加载失败」——
+ * 后端其实返回 200（2026-12-10 日志实测）。这里按接口放宽；失败仍由 composable
+ * 按字段降级，绝不把超时伪装成 0 / 空。
+ */
+const DIAGNOSIS_TIMEOUT_MS = 30000;
+
 /** 信号动作：规则被触发的**客观状态**，不是投资建议 */
 export type SignalAction = "buy" | "hold" | "reduce" | "sell" | "watch";
 
@@ -219,7 +229,9 @@ export function clearAllocation(portfolioId?: number | null) {
 export function getEngineStrategies() {
   return http.request<{ data: EngineStrategyMeta[]; message: string }>(
     "get",
-    `${BASE_URL}engine/strategies/`
+    `${BASE_URL}engine/strategies/`,
+    undefined,
+    { timeout: DIAGNOSIS_TIMEOUT_MS }
   );
 }
 
@@ -241,7 +253,8 @@ export function getEngineDiagnosis(codes?: string[]) {
   return http.request<{ data: DiagnosisData; message: string }>(
     "get",
     `${BASE_URL}engine/diagnosis/`,
-    { params, paramsSerializer: REPEAT_ARRAY_SERIALIZER }
+    { params, paramsSerializer: REPEAT_ARRAY_SERIALIZER },
+    { timeout: DIAGNOSIS_TIMEOUT_MS }
   );
 }
 
@@ -249,7 +262,9 @@ export function getEngineDiagnosis(codes?: string[]) {
 export function getEngineBehavior() {
   return http.request<{ data: BehaviorData; message: string }>(
     "get",
-    `${BASE_URL}engine/behavior/`
+    `${BASE_URL}engine/behavior/`,
+    undefined,
+    { timeout: DIAGNOSIS_TIMEOUT_MS }
   );
 }
 

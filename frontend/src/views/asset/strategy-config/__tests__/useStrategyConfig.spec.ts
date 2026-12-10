@@ -205,6 +205,37 @@ describe("请求竞态：只采纳最后一次（PRD 6.3 / 验收 12）", () => 
   });
 });
 
+describe("行为画像失败：局部降级，不拖垮诊断信号（2026-12-10）", () => {
+  it("行为接口超时时诊断信号照常可见，且 diagnosisError 为 false", async () => {
+    mocks.getEngineBehavior.mockRejectedValueOnce(
+      new Error("timeout of 10000ms exceeded")
+    );
+    const {
+      loadDiagnosis,
+      diagnosis,
+      diagnosisError,
+      behaviorError,
+      visibleItems
+    } = useStrategyDiagnosis();
+    await loadDiagnosis();
+
+    expect(diagnosisError.value).toBe(false);
+    expect(behaviorError.value).toBe(true);
+    expect(diagnosis.value?.items).toHaveLength(1);
+    expect(visibleItems.value).toHaveLength(1);
+  });
+
+  it("诊断接口自身失败时仍进入失败态", async () => {
+    mocks.getEngineDiagnosis.mockRejectedValueOnce(new Error("500"));
+    const { loadDiagnosis, diagnosisError, behaviorError } =
+      useStrategyDiagnosis();
+    await loadDiagnosis();
+
+    expect(diagnosisError.value).toBe(true);
+    expect(behaviorError.value).toBe(false);
+  });
+});
+
 describe("用户清空勾选：不发请求 + 视图为空（设计 §2.4 最容易写错处）", () => {
   it("清空勾选不请求，visibleItems 为空", async () => {
     const { loadDiagnosis, onStrategyChange, visibleItems, selectionEmpty } =
