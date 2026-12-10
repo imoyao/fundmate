@@ -1200,6 +1200,410 @@ def build_daily_pnl_series(
     }
 
 
+class _PriceBook:
+    """预解析的价格序列 + 当日取价缓存（同日值循环/判定循环共用同一份缓存）。"""
+
+    def __init__(self, last_known, exchange_ids, trading_days):
+        self.last_known = last_known
+        self.exchange_ids = exchange_ids
+        self.trading_days = trading_days
+        self.price_cache: Dict[int, Optional[int]] = {}
+
+    def clear_cache(self) -> None:
+        self.price_cache.clear()
+
+    def price_of(self, pos: Position, day: dt.date) -> Optional[int]:
+        key = pos.id
+        cache = self.price_cache
+        if key not in cache:
+            levels = self.last_known.get(key)
+            if levels is None:
+                # 整段没有价格序列：不是「今天没价」，是「从来没有价」⇒ 不出数
+                cache[key] = None
+            else:
+                dates, unit_prices = levels
+                i = bisect_right(dates, day) - 1
+                if i < 0:
+                    cache[key] = None
+                elif key not in self.exchange_ids and _is_stale(dates[i], day, self.trading_days):
+                    # 场外且已陈旧（超过 `_STALE_TRADING_DAYS` 个开盘日没出新净值）
+                    # ⇒ 不再采信这条旧价，交回状态链报 no_price / partial。
+                    # 场内不判陈旧：停牌期间最后成交价就是当前价（#2277）。
+                    cache[key] = None
+                else:
+                    cache[key] = unit_prices[i]
+        return cache[key]
+
+
+def _prepare_price_book(db, decision_positions, family_id, scan_start, end):
+    """取价窗口预解析（跨域两步法 + 场内/场外统一 bisect 取价）。
+
+    前扩 `_STALE_CARRY_DAYS` 只为给区间首日建立差分基准：#1953 口径与 #1926
+    等价性都要求回看窗口完整，窗口长度不得成为隐含输入。`now_shanghai()` 在
+    本模块解析（测试按 `app.services.pnl_calendar.now_shanghai` 打桩）。
+    """
+    otc_codes, ex_symbols = _price_code_sets(decision_positions)
+    fetch_start = scan_start - dt.timedelta(days=_STALE_CARRY_DAYS)
+    fund_nav = _collect_fund_nav(db, fetch_start, end, otc_codes)
+    today = now_shanghai().date()
+    estimated_codes = _merge_today_estimates(db, fund_nav, otc_codes) if end >= today else set()
+    ek = ('prices', family_id, fetch_start, end, len(decision_positions))
+    exchange_prices = memoized(db, ek, lambda: _collect_price_history(db, ex_symbols, fetch_start, end))
+    price_series = {p.id: _price_series_of(p, fund_nav, exchange_prices) for p in decision_positions}
+    trading_days = _trading_days_between(fetch_start, end)
+    last_known: Dict[int, Tuple[List[dt.date], List[int]]] = {}
+    exchange_ids = set()
+    for p in decision_positions:
+        s = price_series.get(p.id)
+        if not s:
+            continue
+        ordered = sorted(s)
+        last_known[p.id] = (ordered, [s[d] for d in ordered])
+        if venue_of_row((p.symbol or '').strip(), p.asset_type) == EXCHANGE:
+            exchange_ids.add(p.id)
+    return _PriceBook(last_known, exchange_ids, trading_days), price_series, today, estimated_codes
+
+
+def _advance_per_pos(per_pos_sets, day) -> None:
+    """按日推进份额/建仓标记/已实现与手续费累计（原地改 per_pos 状态）。"""
+    for per_pos in per_pos_sets:
+        for state in per_pos.values():
+            # 建仓日标记：份额由 0 变正的那一天；当日市值不计盈亏，只锚基准。
+            prev = state['shares']
+            state['shares'] += state['share_days'].get(day, 0)
+            state['is_opening'] = prev <= 0 < state['shares']
+            state['realized'] += state['txn_days'].get(day, 0)
+            # 手续费与 realized 分开累计：前者进盈亏水平值、不进 net_worth
+            state['fee_cum'] += state['fee_days'].get(day, 0)
+
+
+def _value_positions(
+    *,
+    value_per_pos,
+    price_book,
+    day,
+    today,
+    estimated_codes,
+    collect,
+    split,
+    bucket_key,
+    attribution,
+    prev_total_pnl,
+    day_level,
+    day_opening_level,
+    day_class_level,
+    day_class_mv,
+    day_class_opening_level,
+    day_estimated_classes,
+    day_split_rows,
+):
+    """仅值集持仓的当日估值与差分；就地写归因/分桶累加器。"""
+    day_total_pnl = 0
+    day_net_worth = 0
+    opening_pnl = 0
+    # 当天真被计进市值的持仓数：0 时 net_worth 是「缺输入」而非「账户归零」。
+    day_valued_count = 0
+    day_uses_estimate = False
+    residual_book = ResidualBook(day_level, attribution, day_class_level, bucket_key, split)
+    for state in value_per_pos.values():
+        pos: Position = state['pos']
+        held_shares = state['shares']
+        if held_shares <= 0:
+            # 份额归零不退场：`市值 − 成本` 归零，残值 `已实现 − 买入费` 留下
+            day_total_pnl += residual_book.add(state, pos)
+            continue
+        price = price_book.price_of(pos, day)
+        if price is None:
+            if collect:
+                attribution['unpriced'].add(pos.id)
+            continue
+        # #2141：该持仓当日价来自估值定格（merge 后 series[today] 即估值行）
+        used_estimate = bool(day == today and estimated_codes and (pos.symbol or '').strip() in estimated_codes)
+        if used_estimate:
+            day_uses_estimate = True
+        market_value = Money.multiply_price_quantity(price, held_shares)
+        cost = Money.multiply_price_quantity(pos.avg_price or 0, held_shares)
+        rate = state['rate']
+        if rate != 1.0:
+            market_value = int(Decimal(market_value) * Decimal(str(rate)))
+            cost = int(Decimal(cost) * Decimal(str(rate)))
+        level = market_value - cost + state['realized'] - state['fee_cum']
+        day_total_pnl += level
+        day_net_worth += market_value + state['realized']
+        day_valued_count += 1
+        # 建仓日成本可用时照常计入当日差分；只有成本缺失才剔除。
+        opening_uncosted = state['is_opening'] and not _has_usable_cost(pos)
+        if opening_uncosted:
+            opening_pnl += level
+        if collect:
+            day_level[pos.id] = level
+            attribution['priced'].add(pos.id)
+            if opening_uncosted:
+                day_opening_level[pos.id] = level
+        if split:
+            cls = class_of_position(pos)
+            bucket = bucket_key(pos)
+            # bucket=None：水平值仍计入 daily_pnl，但不进任何分桶（用户口径）。
+            if bucket is not None:
+                day_class_level[bucket] = day_class_level.get(bucket, 0) + level
+                day_class_mv[bucket] = day_class_mv.get(bucket, 0) + market_value
+                if opening_uncosted:
+                    day_class_opening_level[bucket] = day_class_opening_level.get(bucket, 0) + level
+                if used_estimate:
+                    day_estimated_classes.add(bucket)
+            # 明细恒按真实大类写出，与分桶维度无关（前端价格替换依赖）。
+            day_split_rows.append(
+                {
+                    'position_id': pos.id,
+                    'symbol': (pos.symbol or '').strip(),
+                    'class': cls,
+                    'quantity': held_shares,
+                    'price': price,
+                    'currency': pos.currency,
+                    'fx': state['rate'],
+                }
+            )
+
+    daily_pnl = None
+    if prev_total_pnl is not None:
+        daily_pnl = day_total_pnl - prev_total_pnl - opening_pnl
+    return day_total_pnl, day_net_worth, day_valued_count, day_uses_estimate, daily_pnl
+
+
+def _scan_status(
+    *,
+    decision_per_pos,
+    price_series,
+    no_price_ids,
+    price_book,
+    day,
+    today,
+    split,
+    bucket_key,
+    value_per_pos,
+    day_class_held,
+    day_class_present,
+):
+    """家庭级决策集上的当日状态计数器（缺席/在场/建仓/持有）。"""
+    day_has_price = False
+    day_priced_count = 0
+    day_unpriced_count = 0
+    day_opening = False
+    day_missing_ids: set = set()
+    day_present_count = 0
+    day_held_count = 0
+    for state in decision_per_pos.values():
+        pos: Position = state['pos']
+        series = price_series.get(pos.id)
+        held = state['shares'] > 0
+        if held:
+            day_held_count += 1
+        fresh_today = False
+        if held and pos.id not in no_price_ids:
+            if pos.id in price_book.exchange_ids and pos.id in price_book.last_known:
+                # 场内停牌冻结在最后成交价；`day <= today` 门防未来日前伸。
+                dates, _unit_prices = price_book.last_known[pos.id]
+                if day <= today and bisect_right(dates, day) > 0:
+                    day_present_count += 1
+                    fresh_today = dates[bisect_right(dates, day) - 1] == day
+                else:
+                    day_missing_ids.add(pos.id)
+            elif day in (series or {}):
+                day_present_count += 1
+                fresh_today = True
+            else:
+                # 场外当天没出真净值：值照常 carry，但仍记「缺席」。
+                day_missing_ids.add(pos.id)
+
+        # 状态统计在决策集，分桶只统计本作用域值集（scope=ledger 不被污染）。
+        if split and held and pos.id in value_per_pos:
+            bucket = bucket_key(pos)
+            if bucket is not None:
+                day_class_held[bucket] = day_class_held.get(bucket, 0) + 1
+                if fresh_today:
+                    day_class_present[bucket] = day_class_present.get(bucket, 0) + 1
+
+        price = price_book.price_of(pos, day)
+        if price is None:
+            if pos.id in no_price_ids:
+                day_unpriced_count += 1
+            continue
+        day_has_price = True
+        if state['shares'] <= 0:
+            continue
+        if state['is_opening']:
+            # 建仓日：水平值照常进基准；成本可用时已参与当日差分。
+            day_opening = True
+            if not _has_usable_cost(pos):
+                continue
+        day_priced_count += 1
+    return (
+        day_has_price,
+        day_priced_count,
+        day_unpriced_count,
+        day_opening,
+        day_missing_ids,
+        day_present_count,
+        day_held_count,
+    )
+
+
+def _classify_state(
+    *,
+    trading_today,
+    day_held_count,
+    day_opening,
+    daily_pnl,
+    day_priced_count,
+    day_unpriced_count,
+    day_has_price,
+    day_present_count,
+    day_missing_ids,
+    day,
+    forced_zero,
+):
+    """七态判定链：分支顺序即优先级（休市 → 残值 → no_price → …）。"""
+    if not trading_today:
+        # 休市日不出数：水平值照常推进（货基周末估值等仍进基准）。
+        state_code = STATE_CLOSED
+        daily_pnl = None
+    elif cleared_residual_day(day_held_count, day_opening, daily_pnl):
+        state_code = STATE_UPDOWN
+    elif day_priced_count == 0 and day_unpriced_count > 0:
+        state_code = STATE_NO_PRICE
+        daily_pnl = None
+    elif day_held_count == 0 and not day_opening:
+        state_code = STATE_NO_POSITION
+        daily_pnl = None
+    elif day_priced_count == 0 and day_opening:
+        # 全建仓日且成本都不可用：水平值已计入，但按买入成本起算不成立 ⇒ 强制 0。
+        state_code = STATE_ZERO
+        daily_pnl = 0
+        forced_zero = True
+    elif not day_has_price or (day_present_count == 0 and day_missing_ids):
+        # 一个可用价都没有：开盘日 no_data / 非开盘日 closed（唯一权威日历）。
+        state_code = STATE_NO_DATA if is_trading_day(day) else STATE_CLOSED
+        daily_pnl = None
+    elif day_missing_ids and day_present_count > 0:
+        # 部分断档：照常出数，另标 partial（丢值就是丢钱）。
+        state_code = STATE_PARTIAL
+    elif daily_pnl is None:
+        # 扫描首日（无基准），不进输出。
+        state_code = STATE_NO_DATA if is_trading_day(day) else STATE_CLOSED
+        daily_pnl = None
+    elif daily_pnl > 0 or daily_pnl < 0:
+        state_code = STATE_UPDOWN
+    else:
+        state_code = STATE_ZERO
+    return state_code, daily_pnl, forced_zero
+
+
+def _emit_day(
+    *,
+    day,
+    daily_pnl,
+    state_code,
+    day_uses_estimate,
+    collect,
+    loop_start,
+    forced_zero,
+    day_level,
+    prev_level,
+    day_opening_level,
+    attribution,
+    split,
+    class_breakdown,
+    emit_keys,
+    day_estimated_classes,
+    day_class_level,
+    prev_class_level,
+    day_class_opening_level,
+    day_class_mv,
+    prev_class_mv,
+    day_class_held,
+    day_class_present,
+    day_split_rows,
+    day_valued_count,
+    day_net_worth,
+    prev_net_worth,
+):
+    """归因折叠 + 存储形态行/分桶条目构造（调用方负责 append 与写 dict）。"""
+    if collect and day >= loop_start and daily_pnl is not None:
+        attribution['days'] += 1
+        if not forced_zero:
+            pos_pnl = attribution['pnl']
+            for pid in day_level.keys() | prev_level.keys():
+                diff = day_level.get(pid, 0) - prev_level.get(pid, 0) - day_opening_level.get(pid, 0)
+                pos_pnl[pid] = pos_pnl.get(pid, 0) + diff
+
+    rate_pct = None
+    if daily_pnl is not None and prev_net_worth not in (None, 0):
+        rate_pct = round(daily_pnl / abs(prev_net_worth) * 100, 2)
+    net_worth_cents = None if day_valued_count == 0 and state_code != STATE_NO_POSITION else day_net_worth
+
+    row = {
+        'date': day.isoformat(),
+        'daily_pnl_cents': daily_pnl,
+        'net_worth_cents': net_worth_cents,
+        'rate_bp': None if rate_pct is None else int(Decimal(str(rate_pct)) * 100),
+        'state': state_code,
+    }
+    if day_uses_estimate:
+        row['estimated'] = True
+
+    breakdown = None
+    if split and daily_pnl is not None:
+        breakdown = {
+            'state': state_code,
+            'daily_pnl_cents': daily_pnl,
+            'rate_bp': row['rate_bp'],
+            'estimated': sorted(day_estimated_classes),
+            'pnl': {
+                c: 0
+                if forced_zero
+                else day_class_level.get(c, 0) - prev_class_level.get(c, 0) - day_class_opening_level.get(c, 0)
+                for c in emit_keys
+            },
+            'mv': {c: day_class_mv.get(c, 0) for c in emit_keys},
+            'prev_mv': {c: prev_class_mv.get(c, 0) for c in emit_keys},
+            'held': {c: day_class_held.get(c, 0) for c in emit_keys},
+            'present': {c: day_class_present.get(c, 0) for c in emit_keys},
+            'holdings': day_split_rows,
+        }
+    return row, breakdown, net_worth_cents
+
+
+def _freeze_baselines(
+    *,
+    trading_today,
+    prev_total_pnl,
+    day_opening,
+    day_total_pnl,
+    net_worth_cents,
+    prev_net_worth,
+    collect,
+    day_level,
+    prev_level,
+    split,
+    day_class_level,
+    prev_class_level,
+    day_class_mv,
+    prev_class_mv,
+):
+    """开盘日推进 / 非开盘日冻结；扫描首日与建仓日为例外。"""
+    if trading_today or prev_total_pnl is None or day_opening:
+        prev_total_pnl = day_total_pnl
+        if net_worth_cents is not None:
+            prev_net_worth = net_worth_cents
+        if collect:
+            prev_level = dict(day_level)
+        if split:
+            prev_class_level = dict(day_class_level)
+            if net_worth_cents is not None:
+                prev_class_mv = dict(day_class_mv)
+    return prev_total_pnl, prev_net_worth, prev_level, prev_class_level, prev_class_mv
+
+
 def _compute_days(
     db: Session,
     family_id: int,
@@ -1243,111 +1647,11 @@ def _compute_days(
     归因镜像同一循环、同一条基准推进、同一套状态门控，故
     `Σ attribution['pnl'] ≡ month_total`（同窗全现算下）由构造保证，不是对账出来的。
     """
-    # 往前多取一天，**只为给区间首日建立差分基准**。
-    # 否则每月 1 号都因「无前一日」而不可算（#1942 起报 no_data，而不是「休市」，
-    # 因为成因是基准缺失而非市场关门）。该日不进入输出（见下方 emit 条件）。
+    # 往前多取一天，只为给区间首日建立差分基准（#1942）；该日不进入输出。
     scan_start = loop_start - dt.timedelta(days=1)
-
-    # ── 价格批量取回（跨域两步法：先按键分组，再 in_ 一次取回）──
-    # 判定集是家庭级全量，价格按全量取（账户级调用也一样）。
-    otc_codes, ex_symbols = _price_code_sets(decision_positions)
-    # 价格窗口起点从 `scan_start` 再往前扩 `_STALE_CARRY_DAYS` 天。两条独立理由，
-    # 缺一条都会踩到：
-    #
-    # · #1953（口径）：`scan_start`（区间前一天）当天若无净值行（周末/节假日/基金
-    #   当日没出净值），`_price_for` 会向前回溯至多 7 天取前值回填；窗口若从
-    #   `scan_start` 起，回溯到的那些日期不在窗口内 ⇒ 取不到价 ⇒ `scan_start`
-    #   净资产被低估（甚至按 0 计）⇒ 首个区间日的差分把整笔累计浮盈吞成当日盈亏
-    #   （单月合计虚增，违反区间无关性）。
-    # · #1926（等价性）：`_price_for` 在某天要回看 `[day-7, day]`，窗口不前扩则
-    #   区间首日的回看被窗口起点截断 ⇒ **同一笔持仓换个月份看会算出不同的首日盈亏**
-    #   （结果取决于查询区间），物化读与现算读必然分叉。
-    #
-    # 前扩后回看完整，窗口长度既不再是口径的一部分、也不再是结果的隐含输入。
-    # 多取这 7 天只让 SQL 区间加宽 7 天（IN 过滤下增量可忽略）。
-    fetch_start = scan_start - dt.timedelta(days=_STALE_CARRY_DAYS)
-    fund_nav = _collect_fund_nav(db, fetch_start, end, otc_codes)
-    # #2141 当日预估回退：官方净值未落的基金用收盘估值定格补「今天」，严格 date==today
-    # （详见 `_merge_today_estimates` docstring）；区间不含今日则整段跳过，历史读路径零额外查询。
-    today = now_shanghai().date()
-    estimated_codes = _merge_today_estimates(db, fund_nav, otc_codes) if end >= today else set()
-    # 判定集恒家庭级全量 ⇒ 场内代码集/窗口只随 (fetch_start, end, 判定集大小) 变；逐成员重取重拉 N 遍（12 次 ≈ 1.5s）。
-    ek = ('prices', family_id, fetch_start, end, len(decision_positions))
-    exchange_prices = memoized(db, ek, lambda: _collect_price_history(db, ex_symbols, fetch_start, end))
-
-    # ── as-of 份额 / 成本 / 已实现盈亏 ──
-    # `shares`/`txns` 已按 `end` 截断后传入（而非按 `scan_start`）：`_as_of_shares`
-    # 内部按 `eff > <参数>` 截断，按 `scan_start` 截会把「建仓当天正好落在
-    # scan_start 之后」的流水整条丢掉（实测：买在窗口第 1 天 ⇒ 份额恒为 0 ⇒ 整月 closed）。
-
-    # ── 价格序列按持仓解析一次（#1925 性能）──
-    # 日循环里每笔持仓每天要问两次「你属于哪个场所 / 你有哪条序列」，每次
-    # `venue_of_row` 都要跑正则（实测 3.23µs），5 年窗口 55 万次 ≈ 1.8 秒纯浪费。
-    # 持仓集合在整个区间内不变 ⇒ 结果是不变量。判定用家庭级全集
-    # （账户级的价值集是它的子集）；coverage 诊断按本作用域报。
-    price_series = {p.id: _price_series_of(p, fund_nav, exchange_prices) for p in decision_positions}
-
-    # 交易日索引（#2733 的陈旧判定用）：窗口内所有 A 股开盘日，升序。
-    # 为什么按**交易日**数而不是自然日数判陈旧：节假日和「基金停发净值」在自然日历上
-    # 长得一样，但在交易日历上完全不同——国庆 8 天假里一个开盘日都没有，而一只
-    # 停发净值的基金每过一个开盘日就多加一天。用自然日当阈值，要么误伤长假
-    # （7 天窗掉 8 天假 ⇒ 市值归零，这正是本卡要修的 bug），要么放过真停更。
-    trading_days = _trading_days_between(fetch_start, end)
-
-    # 取价预解析（#2277 场内 → #2733 全量）：把每笔持仓的价格序列排成升序数组，
-    # 取价退化为「≤ 当日的最后已知价」（`bisect`，O(log n)）。
-    #
-    # 过去只有场内走这条路，场外仍吃 `_price_for` 的 7 天硬回填窗。分叉的代价是
-    # 国庆 / 春节这类长假之后，场外那部分市值计 0 ——净值曲线掉到地板再弹回
-    # （实测 2025-10-08 −8,458.78、次日 +8,870.50，#2733）。现在两边统一：
-    # 「当天没出价」一律沿用最后已知价；是不是「已经不能算数」改由**交易日**
-    # 距离判定（见 `_is_stale`），长假不再被误伤。
-    #
-    # 序列为空的持仓（balance 模式 / 从未有过报价 / 无场所判定）不进 `last_known`，
-    # `price_of` 返回 None ⇒ 计入 no_price，与「整段无价格序列」的语义一致。
-    last_known: Dict[int, Tuple[List[dt.date], List[int]]] = {}
-    exchange_ids = set()
-    for p in decision_positions:
-        s = price_series.get(p.id)
-        if not s:
-            continue
-        ordered = sorted(s)
-        last_known[p.id] = (ordered, [s[d] for d in ordered])
-        # 场所判定在这里做一次（原本在日循环里每天每笔重算，55 万次正则）；
-        # 它只影响「停牌冻结」与「陈旧判定」这两处，不影响基础取价。
-        if venue_of_row((p.symbol or '').strip(), p.asset_type) == EXCHANGE:
-            exchange_ids.add(p.id)
-    # 整段无价格序列的持仓（balance 模式 / 无场所判定）——整段区间都不可能有日收益。
-    # `no_price_ids` 由调用方按**原始窗口**注入（见 `_price_presence`），刻意不在这里
-    # 从 `price_series` 推：本函数的取价窗口已前扩 `_STALE_CARRY_DAYS`，推出来的集合
-    # 会把前扩进来的行也算成「有序列」，与缓存命中路径的答案分叉。
-
-    # 当日价缓存：只在**同一天内**复用（值循环与判定循环各查一次），故每天清空。
-    # 键取 `pos.id` 而非 `(id, iso日期)`：热路径上每次省掉 2.31µs 的字符串构造，
-    # 也不会随区间长度累积出百万级条目（5 年窗口 = 55 万次查价）。
-    price_cache: Dict[int, Optional[int]] = {}
-
-    def price_of(pos: Position, day: dt.date) -> Optional[int]:
-        key = pos.id
-        if key not in price_cache:
-            levels = last_known.get(key)
-            if levels is None:
-                # 整段没有价格序列：不是「今天没价」，是「从来没有价」⇒ 不出数
-                price_cache[key] = None
-            else:
-                dates, unit_prices = levels
-                i = bisect_right(dates, day) - 1
-                if i < 0:
-                    price_cache[key] = None
-                elif key not in exchange_ids and _is_stale(dates[i], day, trading_days):
-                    # 场外且已陈旧（超过 `_STALE_TRADING_DAYS` 个开盘日没出新净值）
-                    # ⇒ 不再采信这条旧价，交回状态链报 no_price / partial。
-                    # 场内不判陈旧：停牌期间最后成交价**就是**当前价（券商 App 同款），
-                    # 冻结是事实而不是缺数据（#2277）。
-                    price_cache[key] = None
-                else:
-                    price_cache[key] = unit_prices[i]
-        return price_cache[key]
+    price_book, price_series, today, estimated_codes = _prepare_price_book(
+        db, decision_positions, family_id, scan_start, end
+    )
 
     # ── 逐日推进：维护每笔持仓的 as-of 份额与累计已实现 ──
     decision_per_pos = _build_per_pos(decision_positions, shares, txns, scan_start)
@@ -1409,19 +1713,13 @@ def _compute_days(
     per_pos_sets = (value_per_pos,) if value_per_pos is decision_per_pos else (decision_per_pos, value_per_pos)
 
     while day <= end:
-        price_cache.clear()
-        # 当日是否 A 股开盘日（唯一权威 `core/trading_calendar`，#1217）。
-        # 状态判定（休市前置）与差分基准冻结共用同一次调用——每天一次，
-        # µs 级；年视图 5 年 ≈1800 次，相对整窗 DB 取价可忽略。
+        price_book.clear_cache()
+        # 当日是否 A 股开盘日（唯一权威 `core/trading_calendar`，#1217）；
+        # 状态判定与差分基准冻结共用同一次调用。
         trading_today = is_trading_day(day)
-        # #2141：本日是否有持仓用上收盘估值（仅 day==today 可能为 True），
-        # 有则当日行附 estimated 标记——前端徽标/开关据此展示，不再前端猜。
         day_uses_estimate = False
-        # 归因三件套按日重建；`forced_zero` 标记状态链把 daily_pnl **改写成 0**
-        # 的全建仓日**且成本缺失**（其逐笔原始差分之和是 −prev_total_pnl，与强制值不等）。
-        # 成本可用的建仓日不算 forced_zero——它已按买入成本正常计差。
-        day_level = {}
-        day_opening_level = {}
+        day_level: Dict[int, int] = {}
+        day_opening_level: Dict[int, int] = {}
         forced_zero = False
         if split:
             day_class_level = {}
@@ -1430,460 +1728,126 @@ def _compute_days(
             day_class_held = {}
             day_class_present = {}
             day_estimated_classes = set()
-            day_split_rows = []
-        for per_pos in per_pos_sets:
-            for state in per_pos.values():
-                # 建仓日标记：份额由 0 变正的那一天。前一日基准是「未持有」，
-                # 若当日就计入市值，差额会把整笔成本算成当日盈利（实测 1/5 建仓
-                # 当天冒出等于全部市值−成本的假盈亏）。建仓当日不计盈亏。
-                prev = state['shares']
-                state['shares'] += state['share_days'].get(day, 0)
-                state['is_opening'] = prev <= 0 < state['shares']
-                state['realized'] += state['txn_days'].get(day, 0)
-                # 手续费与 realized 分开累计：前者进盈亏水平值、不进 net_worth
-                state['fee_cum'] += state['fee_days'].get(day, 0)
+        day_split_rows: List[dict] = []
+        _advance_per_pos(per_pos_sets, day)
 
-        # ── 值计算（仅本作用域持仓；家庭级调用时与决策集同一套）──
-        day_total_pnl = 0
-        day_net_worth = 0
-        opening_pnl = 0
-        # 当天**真被计进市值**的持仓数（有份额 + 取得到价）。它是「净资产这个数
-        # 有没有输入」的唯一判据：`day_net_worth` 从 0 起累加，一笔都没加上去时
-        # 它仍是 0——那个 0 是**缺省值**，不是「账户归零」（#2733 C）。
-        day_valued_count = 0
+        (
+            day_total_pnl,
+            day_net_worth,
+            day_valued_count,
+            used_estimate,
+            daily_pnl,
+        ) = _value_positions(
+            value_per_pos=value_per_pos,
+            price_book=price_book,
+            day=day,
+            today=today,
+            estimated_codes=estimated_codes,
+            collect=collect,
+            split=split,
+            bucket_key=bucket_key,
+            attribution=attribution,
+            prev_total_pnl=prev_total_pnl,
+            day_level=day_level,
+            day_opening_level=day_opening_level,
+            day_class_level=day_class_level,
+            day_class_mv=day_class_mv,
+            day_class_opening_level=day_class_opening_level,
+            day_estimated_classes=day_estimated_classes,
+            day_split_rows=day_split_rows,
+        )
+        day_uses_estimate = used_estimate
 
-        # 清仓残值记账器：归因 / 分桶样板在 `pnl_cleared_residual`
-        residual_book = ResidualBook(day_level, attribution, day_class_level, bucket_key, split)
-        for state in value_per_pos.values():
-            pos: Position = state['pos']
-            held_shares = state['shares']
-            if held_shares <= 0:
-                # 份额归零不退场：`市值 − 成本` 归零，残值 `已实现 − 买入费` 留下
-                day_total_pnl += residual_book.add(state, pos)
-                continue
-            price = price_of(pos, day)
-            if price is None:
-                if collect:
-                    # 持有但当日无价：进降级清单（输出时与「曾有价」集合做差，
-                    # 只留**整窗无价**的持仓，见 compute_range_attribution）。
-                    attribution['unpriced'].add(pos.id)
-                continue
-            # #2141：该持仓当日价来自估值定格（merge 后 series[today] 即估值行）
-            used_estimate = bool(day == today and estimated_codes and (pos.symbol or '').strip() in estimated_codes)
-            if used_estimate:
-                day_uses_estimate = True
-            market_value = Money.multiply_price_quantity(price, held_shares)
-            # 成本基数与 pnl_service.cost_basis_cents 同口径：nav 模式用成本均价×份额。
-            # as-of 份额变了，故成本也必须按当日份额重算，不能用当下的 avg_price。
-            cost = Money.multiply_price_quantity(pos.avg_price or 0, held_shares)
-            rate = state['rate']
-            if rate != 1.0:
-                market_value = int(Decimal(market_value) * Decimal(str(rate)))
-                cost = int(Decimal(cost) * Decimal(str(rate)))
-            level = market_value - cost + state['realized'] - state['fee_cum']
-            day_total_pnl += level
-            day_net_worth += market_value + state['realized']
-            day_valued_count += 1
-            # 建仓日：成本可用时**照常计入当日差分**（用户 2026-11-04 裁定）——
-            # 前值水平值是「未持有」的 0，`level = 市值 − 买入成本`，正好是
-            # 「今天买的、今天涨跌」那笔收益。只有成本缺失时才退回旧行为剔除，
-            # 否则整笔市值会被当成盈利（实测 1/5 建仓日假盈亏）。
-            opening_uncosted = state['is_opening'] and not _has_usable_cost(pos)
-            if opening_uncosted:
-                opening_pnl += level
-            if collect:
-                day_level[pos.id] = level
-                attribution['priced'].add(pos.id)
-                if opening_uncosted:
-                    day_opening_level[pos.id] = level
-            if split:
-                cls = class_of_position(pos)
-                bucket = bucket_key(pos)
-                # bucket=None 表示「不进任何桶」（其它类资产 / 组合未归属持仓）：
-                # 它的水平值仍计入 daily_pnl，但分桶合计只覆盖可估值、已归属的部分，
-                # 这是用户 2026-11-06 拍板的「只显示已归属部分，不含未归属」口径。
-                if bucket is not None:
-                    day_class_level[bucket] = day_class_level.get(bucket, 0) + level
-                    day_class_mv[bucket] = day_class_mv.get(bucket, 0) + market_value
-                    if opening_uncosted:
-                        day_class_opening_level[bucket] = day_class_opening_level.get(bucket, 0) + level
-                    if used_estimate:
-                        day_estimated_classes.add(bucket)
-                # 逐持仓当日价：供首页卡在前端用实时行情做**价格替换**（不重算盈亏）。
-                # 明细恒按真实大类写出，与分桶维度无关（前端 `_merge_holdings` 依赖）。
-                # 单位保持引擎内部尺度（价 0.0001 元 / 份额 0.0001 份），换算在出口一次做完。
-                day_split_rows.append(
-                    {
-                        'position_id': pos.id,
-                        'symbol': (pos.symbol or '').strip(),
-                        'class': cls,
-                        'quantity': held_shares,
-                        'price': price,
-                        'currency': pos.currency,
-                        'fx': state['rate'],
-                    }
-                )
+        (
+            day_has_price,
+            day_priced_count,
+            day_unpriced_count,
+            day_opening,
+            day_missing_ids,
+            day_present_count,
+            day_held_count,
+        ) = _scan_status(
+            decision_per_pos=decision_per_pos,
+            price_series=price_series,
+            no_price_ids=no_price_ids,
+            price_book=price_book,
+            day=day,
+            today=today,
+            split=split,
+            bucket_key=bucket_key,
+            value_per_pos=value_per_pos,
+            day_class_held=day_class_held,
+            day_class_present=day_class_present,
+        )
 
-        daily_pnl = None
-        if prev_total_pnl is not None:
-            daily_pnl = day_total_pnl - prev_total_pnl - opening_pnl
+        # 状态判定顺序即优先级：休市 → 清仓残值 → no_price → no_position →
+        # 全建仓强制 0 → no_data/closed → partial → 首日 → updown/zero。
+        # 详细口径与每条规则的来源见 `_classify_state`。
+        state_code, daily_pnl, forced_zero = _classify_state(
+            trading_today=trading_today,
+            day_held_count=day_held_count,
+            day_opening=day_opening,
+            daily_pnl=daily_pnl,
+            day_priced_count=day_priced_count,
+            day_unpriced_count=day_unpriced_count,
+            day_has_price=day_has_price,
+            day_present_count=day_present_count,
+            day_missing_ids=day_missing_ids,
+            day=day,
+            forced_zero=forced_zero,
+        )
 
-        # ── 状态判定（家庭级决策集，#1916：各作用域丢同一批天、同步推进基准）──
-        day_has_price = False
-        # 当日参与判定的可计价持仓（balance 模式 / 无场所判定的一律不算）
-        day_priced_count = 0
-        day_unpriced_count = 0
-        day_opening = False
-        # 当天**彻底缺席**（连前值回填都取不到价）的标的 id 集合（#1917）。
-        #
-        # 判据从「当天有无断档」改为「缺席集合相对前一日是否变化」。原因：
-        # 同一批标的连续两天都缺席时，它们对 Σmv 与 Σcost 的影响**相互抵消**，
-        # 差分仍然正确；只有集合**变了**（某标的从缺席转为出席或反之），
-        # 差分里才混入一次性跳变。
-        #
-        # 旧判据的实测危害：判为数据不全的日子不写入差分基准，基准因而停留在
-        # 更早的日子，次日拿跨多天的差分当单日值 ⇒ 同一日的结果取决于查询
-        # 区间（实测 2026-09-19 在整月区间得 4756.40、在小区间得 0.00）。
-        #
-        # 缺席身份在 `decision_per_pos`（家庭级全量，#1922）上统计，与
-        # 「值按各作用域持仓算」正交——谁缺席是全局事实，不该随作用域变化。
-        day_missing_ids: set = set()
-        # 当天**有**真报价的在场标的数。与 day_missing_ids 合起来区分两种「没出报价」：
-        #   present==0 ⇒ 全体标的当天都没出真报价：可能是非开盘日（回填后价格未变，
-        #     差分恰为 0），也可能是开盘日但净值/快照没同步。**两者必须分开**——
-        #     前者是「休市」，后者是「没数据」（#1942）。区分靠
-        #     `core/trading_calendar.is_trading_day()`，不靠「有没有价格」。
-        #   present>0 且 missing>0 ⇒ **部分断档**：有真报价、只是不全 ⇒ `partial`
-        #     照常出数（#1917 的 C 方案，值不能丢），与「一个价都没有」分开。
-        day_present_count = 0
-        # 当天**持有中**的标的数（含 balance 模式等无价序列的持仓）。
-        # 恒为 0 只有一种解释：当天没有持仓（建仓前 / 清仓后）⇒ 与「休市」「缺数据」
-        # 都无关，是一种独立状态（no_position）。不单独判的话，建仓前的一个月
-        # 会整月显示「休市」，同样是把「不是交易日」错报成「当天没有仓位」。
-        #
-        # 注：原 `day_complete`（「本日总额是否完整可用于差分基准」）已随 #1917 的
-        # A 方案删除——开盘日推进基准（非开盘日冻结），见循环末尾。
-        day_held_count = 0
-
-        for state in decision_per_pos.values():
-            pos: Position = state['pos']
-            series = price_series.get(pos.id)
-            held = state['shares'] > 0
-            # 「当日缺席」= 该标的这一天**没有真报价**（即使回填成功也不算数）。
-            # 沿用前值只是让市值不跳空，并不代表「价格没变」这个事实。
-            #
-            # 新鲜度判定改用预解析的价格序列（#1925）：`no_price_ids` 由调用方按
-            # **原始窗口**给出（见 `_price_presence`），与 `series` 非空在整窗现算时
-            # 等价；`day in series` 与旧 `_has_fresh_price` 末尾的
-            # `bool(series) and day in series` 同义，免去每笔每天的 `venue_of_row`
-            # 正则解析（5 年窗口 55 万次 ≈1.8s）。
-            #
-            # `series or {}`：部分重算时取价窗口只到尾段，某标的可能在原始窗口内
-            # 有序列、而尾段窗口里一条都没有（`_price_series_of` 回 None）。
-            # 整窗现算下 `not in no_price_ids` 已保证 `series` 非空，加 `or {}`
-            # 对它是无操作——只补上窗口变窄后会踩的 `None` 下标。
-            if held:
-                day_held_count += 1
-            # `fresh_today`：这一天**真有当天报价**（场内 = 最后一条报价就落在当日；
-            # 场外 = 当日有净值行或当日估值定格）。与 `day_present_count` 不同——
-            # 后者对场内「有历史价就算在场」（停牌 / 收盘价未同步都算），够用于状态链，
-            # 但不足以回答首页卡的「这个大类今天确认了没有」。
-            fresh_today = False
-            if held and pos.id not in no_price_ids:
-                if pos.id in exchange_ids and pos.id in last_known:
-                    # 场内（#2277）：有价格水平即「在场」。停牌期间价格冻结在最后
-                    # 成交价（`price_of` 的 bisect 分支），市值不缺席、差分贡献为 0，
-                    # 不再日复一日地报 partial——停牌是市场事实，不是数据缺口。
-                    # 代价：场内同步任务整体停摆会被冻结价掩盖（各持仓日收益恒 0），
-                    # 由 sync_logs 与 `latest_price_date` 诊断字段兜底暴露。
-                    # `day <= today` 门：未来日既没有真报价也没有「停牌」可言，
-                    # 冻结判据不得前伸——否则未来日会因「场内在场 + OTC 缺席」
-                    # 变成带值的 partial（实测 2026-10 未来周日报出 +4889 假盈利：
-                    # OTC 市值跌出总额被当成了当日收益）。
-                    # #2793 起区间已在入口截到 `today`（`_clamp_to_today`），本门
-                    # 恒真，降级为防御：任何人绕过入口直接调本函数时仍不会前伸。
-                    dates, _unit_prices = last_known[pos.id]
-                    if day <= today and bisect_right(dates, day) > 0:
-                        day_present_count += 1
-                        # 最后一条报价恰落在当日 ⇒ 今日收盘价已入库（不是 carry）
-                        fresh_today = dates[bisect_right(dates, day) - 1] == day
-                    else:
-                        day_missing_ids.add(pos.id)
-                elif day in (series or {}):
-                    day_present_count += 1
-                    fresh_today = True
-                else:
-                    # 场外当天没出真净值：**值照常 carry**（#2733，市值不再归零），
-                    # 但这里仍记「缺席」——`partial` 表达的是「今天的数不是今天的」。
-                    # carry 只解决「别把节假日画成归零」，不代表价格是新鲜事实；
-                    # 基金真停发净值同样靠这条被标出来，不必再靠 7 天上限去误伤长假。
-                    day_missing_ids.add(pos.id)
-
-            # 状态统计在**决策集**（家庭全量）上判定，但分桶只统计本作用域值集：
-            # 否则 scope=ledger 时家庭里其它账户的持仓会污染这个账户桶的 status。
-            # 家庭级调用 value_per_pos is decision_per_pos，故 `in` 恒真 ⇒ 逐位等价。
-            if split and held and pos.id in value_per_pos:
-                bucket = bucket_key(pos)
-                if bucket is not None:
-                    day_class_held[bucket] = day_class_held.get(bucket, 0) + 1
-                    if fresh_today:
-                        day_class_present[bucket] = day_class_present.get(bucket, 0) + 1
-
-            price = price_of(pos, day)
-            if price is None:
-                # 按 `no_price_ids` 而非 `not series` 判（#1926）：`series` 是尾段
-                # 窗口的，可能因窗口变窄而空，那不等于「这个标的根本没有价格序列」
-                # ——整段区间都不可能有日收益的只有后者，判错了会把部分重算的
-                # 结果算成 no_price，与缓存命中路径分叉。
-                if pos.id in no_price_ids:
-                    day_unpriced_count += 1
-                continue
-            day_has_price = True
-            if state['shares'] <= 0:
-                continue
-            if state['is_opening']:
-                # 建仓日：水平值照常进基准（否则次日差分失去锚点）。
-                # 当日盈亏是否计入，取决于成本是否可用——与值循环**同一条判据**
-                # （`_has_usable_cost`）。成本可用时它已参与当日差分，这里计入
-                # `day_priced_count`；缺失时才落到下方的「全建仓强制 0」分支。
-                day_opening = True
-                if not _has_usable_cost(pos):
-                    continue
-            day_priced_count += 1
-
-        # 状态判定（顺序即优先级）：
-        #  0. **非 A 股开盘日一律 `closed`**（2026-10-17 用户拍板「周六、周日固定休市」，
-        #     判定前移到状态链最顶，见下方注释）
-        #  1. 全部可计价持仓当天都无价、且存在无价格序列的持仓 → no_price
-        #     （balance 模式账户的整月空白，必须与「0 收益」区分）
-        #  2. 当天没有持仓（建仓前 / 清仓后）→ no_position
-        #  3. 当日全部是建仓日 → zero（建仓那一刻浮盈本就是 0）
-        #  4. 一个可用价都没有（含「全体都没出真报价、全靠前值回填」）→ 看
-        #     **A 股开盘日历**：开盘日 no_data / 非开盘日 closed
-        #  5. 部分标的断档 → partial（#1917 C 方案：照常出数，另标不完整）
-        #  6. 区间首日无前一日基准 → 同 4（首日不进输出，仅防御）
-        #  7. 其余按盈亏正负分 updown / zero
-        #
-        # 4 与 5 互斥：4 要求 `present == 0`，5 要求 `present > 0`。故「有值但
-        # 不完整」永远不会被日历改判成「休市 / 未同步」——丢值就是丢钱。
-        #
-        # ── 为什么「休市」必须排在状态链最顶（2026-10-17，#2277）──
-        # 原顺序把 no_price / partial 排在交易日判定之前，周末因此可能拿到
-        # 非 `closed` 的态，前端「周末出现非 closed ⇒ 切回 7 列」的兜底随之
-        # 触发——10 月日历又排出周六周日两列，用户观感「定好的周六周日固定
-        # 休市没生效」。实测两种真实形态：
-        #   · **未来周末日**：前值回填窗（7 天）耗尽后，全部可计价持仓取不到价，
-        #     而 balance 模式持仓恒在 ⇒ 命中 no_price 分支。真实库 2026-10-17
-        #     实测 10/24、10/25、10/31 三个周末日均为 `no_price`；
-        #   · **周末发布估值的标的**（货基周末也有净值行）：`present > 0` 且
-        #     其余标的当日无行 ⇒ 命中 partial 分支。
-        # 两者都不是「周末有 A 股交易」，而是判定顺序让数据quirks压过了日历。
-        # 交易日判定只有一份权威：`core/trading_calendar.is_trading_day()`
-        # （#1217，含「调休补班的周末照常休市」）。成本：正常出数的日子也
-        # 每天调一次（µs 级，年视图 5 年 ≈1800 次，相对整窗 DB 取价可忽略）。
-        if not trading_today:
-            # 休市日不出数：水平值照常推进（货基周末估值等仍进基准），
-            # 但当日不显示盈亏——「固定休市」是展示口径，不是把收益抹掉。
-            state_code = STATE_CLOSED
-            daily_pnl = None
-        elif cleared_residual_day(day_held_count, day_opening, daily_pnl):
-            # 账户已无份额，但清仓残值这天动了（最后一笔卖出 / 迟到的分红）⇒ 是真收益。
-            state_code = STATE_UPDOWN
-        elif day_priced_count == 0 and day_unpriced_count > 0:
-            state_code = STATE_NO_PRICE
-            daily_pnl = None
-        elif day_held_count == 0 and not day_opening:
-            # 当日无任何持仓（尚未建仓 / 已清仓）⇒ 无从计算盈亏。
-            # 这里**不能**报「休市」：那天市场可能正常开盘，只是你没有仓位。
-            state_code = STATE_NO_POSITION
-            daily_pnl = None
-        elif day_priced_count == 0 and day_opening:
-            # 当日持仓全部是建仓日、且**成本都不可用**：水平值已计入，
-            # 但「按买入成本起算」不成立（level 会是整笔市值），只能强制 0。
-            # 成本可用的建仓日已在值循环里正常计差，不会走到这个分支。
-            state_code = STATE_ZERO
-            daily_pnl = 0
-            # 归因跳过该日：逐笔原始差分之和 = −prev_total_pnl，与强制值 0 不等，
-            # 照折会破坏 Σ品种 ≡ month_total（见下方折叠门控）。
-            forced_zero = True
-        elif not day_has_price or (day_present_count == 0 and day_missing_ids):
-            # 「当天一个可用价都没有」的两种情形（全部标的都取不到价 / 全体标的
-            # 当天都没出真报价，全靠前值回填）在这里合流，一律按 **A 股开盘日历**分派：
-            #   开盘日   → no_data（净值未发布 / 快照任务没跑 / 断档超出回填窗）
-            #   非开盘日 → closed（周末 / 法定节假日 / 调休补班的周末）
-            #
-            # #1942 的根因就在这一步之前：休市判据原本是「当天取不到价格」，
-            # 于是净值同步滞后与市场关门被压成同一种 `closed`，UI 上一律显示
-            # 「休市」。用户的直接观感是「9 月一半都是休市，与实际不符」——
-            # 日历没错，是判据把「数据没同步」说成了「市场关门」。
-            # 判据必须走 `core/trading_calendar.is_trading_day()`（#1217 唯一出口）：
-            # 它含「调休补班的周末照常休市」这条修正，绕过它直接调 chinese_calendar
-            # 会把 2026-09-20 这类补班日算成开盘日。
-            # 成本：只在「拿不到价」的日子调用，正常出数的日子一次都不调。
-            state_code = STATE_NO_DATA if is_trading_day(day) else STATE_CLOSED
-            daily_pnl = None
-        elif day_missing_ids and day_present_count > 0:
-            # **部分断档**（当天有标的有真报价、也有标的没有）⇒ 当日总额缺了缺席
-            # 那几笔的当日市值（回填只能沿用前值）。
-            #
-            # 这里刻意**不要求缺席集合相对前一日发生变化**：断档可能连续持续多日
-            # （真实库某基金整周未出净值），集合稳定 ≠ 数据完整。
-            # 若按「集合是否变化」判，第二、三天就会照常出数，
-            # 而那几笔的市值一直靠前值沿用——与断档日根本不是同一口径。
-            #
-            # #1917 的 C 方案：**照常给出数值**，另用 `partial` 标明完整性。
-            # 此前判 `closed`（不出数）会让真实盈亏凭空消失，并被下一个可算日
-            # 一次性错位吸收——实测真实库 09-18 的真实盈利 +5,744.06 就这样丢失，
-            # 09-19 反而报出一个跨 4 天的假值 4756.40。
-            #
-            # **本分支不按开 / 闭盘再拆**（#1942 与 #1917 的接缝）：`partial` 是
-            # 「有真报价、只是不全」，值必须给出来——若因为「数据不全」就改成
-            # closed 并丢掉这个数，那几笔真发生的净值变动就永远不进任何一天。
-            # 按日历分派只发生在**一个可用价都没有**的分支（上面那条）。
-            # #2277 起周末整列不占格（非开盘日已前置判 closed），「周末有真报价」
-            # 的形态不再产生 partial 行；那两天的估值变动由基准冻结并入下一
-            # 开盘日，同样不会丢。
-            state_code = STATE_PARTIAL
-        elif daily_pnl is None:
-            # 只有**扫描首日**会走到这里（`prev_total_pnl` 尚无值）；它不进输出。
-            # 开盘日的基准必推进（含断档开盘日，#1917 的 A 方案），故后续任何
-            # 一天都有基准，不会因为「前一天数据不全」而整段不可算。
-            # #1942 起同样按开 / 闭盘分派，不再一律报「休市」。
-            state_code = STATE_NO_DATA if is_trading_day(day) else STATE_CLOSED
-            daily_pnl = None
-        elif daily_pnl > 0 or daily_pnl < 0:
-            state_code = STATE_UPDOWN
-        else:
-            state_code = STATE_ZERO
-
-        # ── 归因折叠（#2135）：仅在**进入月合计**的日产上累加逐持仓差分 ──
-        # 门控与 month_total 的求和口径逐位对齐：
-        #   · `daily_pnl is None` 的日（休市 / 无价 / 无持仓 / 无数据 / 扫描首日）
-        #     不进月合计 ⇒ 这里同样不折；
-        #   · 全建仓强制 0 日（forced_zero）跳过——那天的逐笔原始差分之和是
-        #     −prev_total_pnl，与状态链强制的 0 不等，照折 Σ 就对不上；
-        #   · 其余日（updown / 自然 0 / partial）`daily_pnl` 即原始差分，
-        #     Σ逐笔 diff = day_total − prev_total − opening = daily_pnl，
-        #     由「同一批水平值、同一条基准」构造保证，不是对账出来的。
-        if collect and day >= loop_start and daily_pnl is not None:
-            attribution['days'] += 1
-            if not forced_zero:
-                pos_pnl = attribution['pnl']
-                for pid in day_level.keys() | prev_level.keys():
-                    diff = day_level.get(pid, 0) - prev_level.get(pid, 0) - day_opening_level.get(pid, 0)
-                    pos_pnl[pid] = pos_pnl.get(pid, 0) + diff
-
-        rate_pct = None
-        if daily_pnl is not None and prev_net_worth not in (None, 0):
-            rate_pct = round(daily_pnl / abs(prev_net_worth) * 100, 2)
-
-        # 输出条件用 `loop_start` 而非 `start`（#1926 部分重算）：`loop_start > start`
-        # 时若仍按 `start` 判，`loop_start - 1` 会被写进结果、与前段的物化行重复。
-        # 两者在整窗现算下等价——`scan_start = start - 1` 本就被原条件排除。
-        #
-        # `range_baseline`（`range_rate` 的分母 = 区间前一天净资产）刻意**不在这里
-        # 捕获**：它要的是 `start - 1` 的净资产，而部分重算的循环是从 `loop_start - 1`
-        # 才起的，`loop_start > start` 时首轮 `prev_net_worth` 还是 None——捕出来会
-        # 变成 None 或锚到错误的某天。改由 `build_daily_pnl_series` 从物化行取
-        # `start - 1` 的 `net_worth_cents`，与取数窗口无关。
-        # ── 净资产：把「缺输入」与「真归零」分开（#2733 C）──
-        # 判据挂在**状态**上而不是「份额 > 0」：
-        #   · `no_position` = 当天压根没有持仓（建仓前 / 清仓后）⇒ 0 是事实；
-        #   · 其余状态（no_price / no_data / closed / partial …）都是「应该有钱、
-        #     但一笔都没计进市值」⇒ 累加器的初值 0 会被读成「账户归零」，记 NULL。
-        # 为什么不用份额：balance 模式（银行理财 / 投顾 / 实物）份额恒 0，市值来自
-        # 单值 `market_value_override`，本就无历史序列——它们的净资产同样是
-        # 「不知道」，不能因为份额是 0 就当成「没有持仓」。
-        net_worth_cents = None if day_valued_count == 0 and state_code != STATE_NO_POSITION else day_net_worth
-
+        row, breakdown, net_worth_cents = _emit_day(
+            day=day,
+            daily_pnl=daily_pnl,
+            state_code=state_code,
+            day_uses_estimate=day_uses_estimate,
+            collect=collect,
+            loop_start=loop_start,
+            forced_zero=forced_zero,
+            day_level=day_level,
+            prev_level=prev_level,
+            day_opening_level=day_opening_level,
+            attribution=attribution,
+            split=split,
+            class_breakdown=class_breakdown,
+            emit_keys=emit_keys,
+            day_estimated_classes=day_estimated_classes,
+            day_class_level=day_class_level,
+            prev_class_level=prev_class_level,
+            day_class_opening_level=day_class_opening_level,
+            day_class_mv=day_class_mv,
+            prev_class_mv=prev_class_mv,
+            day_class_held=day_class_held,
+            day_class_present=day_class_present,
+            day_split_rows=day_split_rows,
+            day_valued_count=day_valued_count,
+            day_net_worth=day_net_worth,
+            prev_net_worth=prev_net_worth,
+        )
+        # 输出条件用 loop_start 而非 start（#1926 部分重算），基准推进则在其外。
         if day >= loop_start:
-            # 这里出的是**存储形态**（整数分 / 整数基点），不是 API 形态：
-            # `daily_pnl`/`day_net_worth` 本来就是分，`Money` 换算挪到 `_day_to_api`
-            # 一次做完——热路径上少一轮 float 往返，物化行与现算结果也就共用同一个
-            # 转换出口，不可能各算各的。
-            row = {
-                'date': day.isoformat(),
-                'daily_pnl_cents': daily_pnl,
-                # 有持仓却一笔都没计进市值 ⇒ 这个「0」是累加器的初值，不是账户
-                # 真归零，写 NULL（#2733 C）。当天压根没持仓（建仓前 / 清仓后）
-                # 照旧写 0：那时的 0 是事实。
-                'net_worth_cents': net_worth_cents,
-                'rate_bp': None if rate_pct is None else int(Decimal(str(rate_pct)) * 100),
-                'state': state_code,
-            }
-            if day_uses_estimate:
-                # #2141：今日行的价含估值定格。该行必在新鲜窗内、永不物化
-                # （save_days 的 max_date 截止在窗左端），故此键不会进快照表。
-                row['estimated'] = True
             days.append(row)
+            if breakdown is not None:
+                class_breakdown[day.isoformat()] = breakdown
 
-            # ── 大类拆分（首页「最新收益」卡）──
-            # 只在**当日盈亏可算**时记：`daily_pnl is None` 的日子（休市 / 无数据 /
-            # 无持仓）没有「分项收益」可言，记下去只会让调用方误当成 0。
-            if split and daily_pnl is not None:
-                class_breakdown[day.isoformat()] = {
-                    'state': state_code,
-                    'daily_pnl_cents': daily_pnl,
-                    'rate_bp': row['rate_bp'],
-                    'estimated': sorted(day_estimated_classes),
-                    # 与 daily_pnl 同一条基准推进、同一次 opening 扣除（forced_zero
-                    # 的日子整体为 0，逐类也必须是 0——否则 Σ 分项 ≠ 合计）
-                    'pnl': {
-                        c: 0
-                        if forced_zero
-                        else day_class_level.get(c, 0) - prev_class_level.get(c, 0) - day_class_opening_level.get(c, 0)
-                        for c in emit_keys
-                    },
-                    'mv': {c: day_class_mv.get(c, 0) for c in emit_keys},
-                    'prev_mv': {c: prev_class_mv.get(c, 0) for c in emit_keys},
-                    'held': {c: day_class_held.get(c, 0) for c in emit_keys},
-                    'present': {c: day_class_present.get(c, 0) for c in emit_keys},
-                    'holdings': day_split_rows,
-                }
-
-        # ── 差分基准的推进规则（#2277：非开盘日冻结）──
-        # 开盘日推进；**非开盘日冻结**（基准停在上一开盘日的水平值）。
-        #
-        # 为什么不是 #1917 A 方案的「无条件推进」：「周六、周日固定休市」
-        # 只规定当日**不出数**，不规定那两天的估值变动消失。货基周末确有净值
-        # 行、当日预估也可能落在非交易日（#2141 的 est_date == 今天，今天未必
-        # 是开盘日）——基准一旦照旧推进，这些变动就永远不进任何一天，month_total
-        # 与「净资产这段时间的变动」对不上。冻结后它们并入**下一开盘日**的差分：
-        #   周一盈亏 = level(周一) − level(上一开盘日)
-        # 与「周一收盘 vs 周五收盘」的直觉一致；周末 / 节假日水平值本就持平
-        # （前值回填）的普通组合，两种规则逐位相等。
-        #
-        # ⚠️ 冻结只适用于**非开盘日**，绝不能再推广到「断档 / 缺数据」的开盘日：
-        # 那正是 #1917 修掉的基准漂移（基准停在更早的开盘日 ⇒ 释放跨多天的
-        # 差分 ⇒ 同一日两个答案）。区别在于：非开盘日的水平值是**完整**的
-        # （该有的价都有，只是市场关门），断档日的水平值缺东西。
-        #
-        # 两个必须推进的例外：
-        #   · 基准尚未播种（`prev_total_pnl is None`，扫描首日）：必须先锚一个
-        #     水平值，否则区间首日永远无基准。月 / 年粒度的 `scan_start` 常落在
-        #     周日（区间首日的前一天），不播这一年视图每周一都不可算；
-        #   · 建仓日（`day_opening`，哪怕落在周末——场外基金周末可确认）：
-        #     水平值必须锚进基准，否则下一开盘日会把建仓浮盈当成当日盈利。
-        #     成本可用时建仓日已经正常出数（差分里含它），推进基准是同一动作；
-        #     成本缺失时当天不出数，推进基准则保证下一日只算增量
-        #     （实测 1/5 建仓当天冒出过等于全部市值−成本的假盈亏）。
-        if trading_today or prev_total_pnl is None or day_opening:
-            prev_total_pnl = day_total_pnl
-            # 净资产基准只在**当天真有净值**时前进（#2733 C）：NULL 是「缺输入」，
-            # 拿它当基准等于把「不知道」记成 0，次日的 `rate` 又得靠 `not in (None, 0)`
-            # 兜底。冻结在上一有效净值上，与「非开盘日冻结」同一条纪律。
-            if net_worth_cents is not None:
-                prev_net_worth = net_worth_cents
-            if collect:
-                # 归因基准与 scope 基准**同一时刻、同一条件**冻结 / 前进——
-                # 两套基准一旦分叉，逐笔差分与 daily_pnl 就错位了。
-                prev_level = dict(day_level)
-            if split:
-                # 大类基准同理：与 `prev_level` 同一门控，否则分类收益率的分母
-                # 会与 `daily_pnl` 的基准错位（分项之和仍对，比率会跳）。
-                prev_class_level = dict(day_class_level)
-                if net_worth_cents is not None:
-                    prev_class_mv = dict(day_class_mv)
+        # 开盘日推进 / 非开盘日冻结，扫描首日与建仓日为例外（详见 `_freeze_baselines`）。
+        prev_total_pnl, prev_net_worth, prev_level, prev_class_level, prev_class_mv = _freeze_baselines(
+            trading_today=trading_today,
+            prev_total_pnl=prev_total_pnl,
+            day_opening=day_opening,
+            day_total_pnl=day_total_pnl,
+            net_worth_cents=net_worth_cents,
+            prev_net_worth=prev_net_worth,
+            collect=collect,
+            day_level=day_level,
+            prev_level=prev_level,
+            split=split,
+            day_class_level=day_class_level,
+            prev_class_level=prev_class_level,
+            day_class_mv=day_class_mv,
+            prev_class_mv=prev_class_mv,
+        )
         day += dt.timedelta(days=1)
 
     return days

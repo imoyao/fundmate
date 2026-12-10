@@ -857,7 +857,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 新文件，走 NEW_FILE_LIMITS）。
     # 2026-11-30 D140 返工：账户声明改为「审计行 + 摘要列」，**没有新增表**，
     # 故 db_factory.py 回到 1083（曾因 mcp_account_snapshots 短暂 +1，已撤回）。
-    "backend/app/services/pnl_calendar.py": {'lines': 2329, 'max_func': 687, 'max_cc': 106},
+    # 2026-12-10 架构审计批次 2（P1）：_compute_days 拆为同模块 6 个辅助函数 +
+    # _PriceBook 状态对象；按 --report 实测收紧 2329→2293 / 687→247 / 106→28，
+    # 三个维度全部下降，口径与对外契约不变（121 项盈亏测试全绿）。
+    "backend/app/services/pnl_calendar.py": {'lines': 2293, 'max_func': 247, 'max_cc': 28},
     "backend/app/services/pnl_cleared_residual.py": {'lines': 113, 'max_func': 18, 'max_cc': 5},
     "backend/app/services/pnl_fees.py": {'lines': 97, 'max_func': 17, 'max_cc': 6},
     "backend/app/services/pnl_service.py": {'lines': 211, 'max_func': 36, 'max_cc': 7},
