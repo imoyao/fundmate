@@ -45,7 +45,7 @@ CLONE_FILES = (
     'docs/working-notes/amac-encoding-incident-2026-08-17.md',
     'backend/app/services/money_fund_income.py',
     'frontend/src/style/dark.scss',
-    'backend/app/services/today_pnl.py',
+    'backend/app/services/pnl/today_pnl.py',
     'backend/app/services/position_display.py',
     'backend/app/services/ledger/ledger_service.py',
     'frontend/src/api/summary.ts',

@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 from app.services.fund_style_service import portfolio_style_exposure
 from app.services.insight.rules import evaluate
 from app.services.penetration import build_penetration
-from app.services.pnl_calendar import build_daily_pnl_series
+from app.services.pnl.pnl_calendar import build_daily_pnl_series
 from app.services.position_aggregation import get_fund_aggregation, get_securities_aggregation
 
 # 行业集中度看主口径（证监会门类）。GICS / 申万是「同一批基金的另一块敞口」，

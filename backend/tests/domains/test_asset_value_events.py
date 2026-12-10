@@ -80,7 +80,7 @@ def test_a3_system_backfill_rejected(client):
 
 def test_a3_static_assets_stay_out_of_pnl_calendar():
     """静态资产不进收益日历（设计 §10）：_WATCHED 继续排除 Asset。"""
-    from app.services.pnl_snapshot_store import _WATCHED
+    from app.services.pnl.pnl_snapshot_store import _WATCHED
 
     assert Asset not in _WATCHED
 

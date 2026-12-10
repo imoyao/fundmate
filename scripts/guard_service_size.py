@@ -476,12 +476,12 @@ NEW_FILE_LIMITS = {
 # - `services/ai_recognizer/tools.py` 676→699：新增 `_tool_session()` 上下文管理器
 #   （14 行，含「为什么不能裸开会话」的口径说明），9 个工具体各换成一行调用；
 #   新增工具一律走它，否则物化会绕过只读开关。
-# - `services/pnl_snapshot_store.py` 455→491：新增 `disable_materialize` /
+# - `services/pnl/pnl_snapshot_store.py` 455→491：新增 `disable_materialize` /
 #   `materialize_enabled` 与会话级键——物化的持久化归会话，开关必须覆盖
 #   `build_scope_excess` / `twr` / `insight` 等所有间接调用点，逐层透传参数
 #   漏一处即静默常错（#1926 教训）；`load_days` 的口径换版自愈在只读会话里
 #   跳过（清表也是写，一样抢锁）。
-# - `services/pnl_calendar.py` 2325→2329：`build_daily_pnl_series` 的写回条件
+# - `services/pnl/pnl_calendar.py` 2325→2329：`build_daily_pnl_series` 的写回条件
 #   多一个开关判断（1 行）+ docstring 说明（3 行），口径与算法零变化。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
@@ -864,12 +864,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-10 架构审计批次 2（P1）：_compute_days 拆为同模块 6 个辅助函数 +
     # _PriceBook 状态对象；按 --report 实测收紧 2329→2293 / 687→247 / 106→28，
     # 三个维度全部下降，口径与对外契约不变（121 项盈亏测试全绿）。
-    "backend/app/services/pnl_calendar.py": {'lines': 2293, 'max_func': 247, 'max_cc': 28},
-    "backend/app/services/pnl_cleared_residual.py": {'lines': 113, 'max_func': 18, 'max_cc': 5},
-    "backend/app/services/pnl_fees.py": {'lines': 97, 'max_func': 17, 'max_cc': 6},
-    "backend/app/services/pnl_service.py": {'lines': 211, 'max_func': 36, 'max_cc': 7},
-    "backend/app/services/pnl_settle.py": {'lines': 34, 'max_func': 11, 'max_cc': 3},
-    "backend/app/services/pnl_snapshot_store.py": {'lines': 491, 'max_func': 61, 'max_cc': 22},
+    "backend/app/services/pnl/pnl_calendar.py": {'lines': 2293, 'max_func': 247, 'max_cc': 28},
+    "backend/app/services/pnl/pnl_cleared_residual.py": {'lines': 113, 'max_func': 18, 'max_cc': 5},
+    "backend/app/services/pnl/pnl_fees.py": {'lines': 97, 'max_func': 17, 'max_cc': 6},
+    "backend/app/services/pnl/pnl_service.py": {'lines': 211, 'max_func': 36, 'max_cc': 7},
+    "backend/app/services/pnl/pnl_settle.py": {'lines': 34, 'max_func': 11, 'max_cc': 3},
+    "backend/app/services/pnl/pnl_snapshot_store.py": {'lines': 491, 'max_func': 61, 'max_cc': 22},
     "backend/app/services/portfolio_service.py": {'lines': 520, 'max_func': 118, 'max_cc': 19},
     "backend/app/services/position_aggregation.py": {'lines': 624, 'max_func': 163, 'max_cc': 47},
     "backend/app/core/price_basis.py": {'lines': 84, 'max_func': 10, 'max_cc': 4},
@@ -1031,7 +1031,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/thermometer/sw_industry_source.py": {'lines': 238, 'max_func': 30, 'max_cc': 12},
     "backend/app/services/thermometer/wind_turnover.py": {'lines': 145, 'max_func': 40, 'max_cc': 9},
     "backend/app/services/thermometer/wind_valuation.py": {'lines': 122, 'max_func': 36, 'max_cc': 7},
-    "backend/app/services/today_pnl.py": {'lines': 553, 'max_func': 182, 'max_cc': 37},
+    "backend/app/services/pnl/today_pnl.py": {'lines': 553, 'max_func': 182, 'max_cc': 37},
     "backend/app/services/trade_timeline.py": {'lines': 497, 'max_func': 235, 'max_cc': 35},
     "backend/app/services/trading.py": {'lines': 147, 'max_func': 34, 'max_cc': 10},
     "backend/app/services/transaction_service.py": {'lines': 457, 'max_func': 66, 'max_cc': 11},

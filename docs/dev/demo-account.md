@@ -127,7 +127,7 @@ family_financial_plans periodic_review_reports target_allocations strategy_signa
 | 自选 | 5 | 含 2 只未持仓标的（演示「观察中」；买入路径已静默建行，脚本先查后改） |
 | 家庭成员 | 2 | 本人 + 配偶 |
 | 对账 | 1 run + 1 差异 | `run_reconciliation()` 真跑；差异样本是**一条孤儿买入流水**（SZ000002，未挂持仓）——孤儿判据要求「净额>0 且无持仓」，用卖出造样本会被 `_find_holding` 早退、pending 恒 0 |
-| 收益曲线 | 0 | **不种**。`pnl_daily_snapshots` 缺行时 as-of 现算（`services/pnl_snapshot_store.py` 明确保证），历史流水一落库曲线自然就有 |
+| 收益曲线 | 0 | **不种**。`pnl_daily_snapshots` 缺行时 as-of 现算（`services/pnl/pnl_snapshot_store.py` 明确保证），历史流水一落库曲线自然就有 |
 | Pro 权益 | 4 | `entitlements` 四行全开（`pro-status` / `pro-risk` / `pro-allocation` / `pro-insight`），`expires_at` 留空（永久），`source=demo` |
 
 流水合计以 `seed` 输出为准（当前 45 笔）。

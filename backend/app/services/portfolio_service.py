@@ -25,7 +25,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.portfolios.models import Portfolio
 from app.domains.positions.models import Position
 from app.services.fund_utils import should_exclude_from_investment
-from app.services.pnl_settle import is_settled_today
+from app.services.pnl.pnl_settle import is_settled_today
 
 
 def portfolio_ledger_ids(db, family_id: int, portfolio_id: int) -> list[int]:

@@ -66,7 +66,7 @@ con.close()
 
 # 5) 引擎验证：微众银行账本（ledger_id=3）11 月现算，11-02/03/04 应为 updown
 eng = create_engine(f'sqlite:///{DB}', connect_args={'check_same_thread': False})
-from app.services import pnl_calendar as P  # noqa: E402  必须先改 sys.path 才能 import app
+from app.services.pnl import pnl_calendar as P  # noqa: E402  必须先改 sys.path 才能 import app
 
 with Session(eng) as db:
     start, end = P._resolve_range('2026-11-01', None)

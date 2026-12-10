@@ -46,7 +46,7 @@ from app.services.analytics.benchmark_excess import (
     interval_benchmark_return,
 )
 from app.services.bias.constants import BENCHMARK_INDICES
-from app.services.pnl_calendar import build_daily_pnl_series
+from app.services.pnl.pnl_calendar import build_daily_pnl_series
 
 # 基准日收益的前扩天数（覆盖春节等长假；只为拿到区间首日的前一个收盘）
 _BENCH_LOOKBACK_DAYS = 30

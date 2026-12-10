@@ -17,7 +17,7 @@
 from contextlib import contextmanager
 
 from app.core import database  # 模块级引用，禁止 from-import（#1608 晚绑定守卫）
-from app.services import pnl_snapshot_store
+from app.services.pnl import pnl_snapshot_store
 
 
 @contextmanager

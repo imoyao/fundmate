@@ -40,7 +40,7 @@ from app.services.family_member_service import (
     update_member,
 )
 from app.services.ledger.ledger_write_service import LedgerWriteError, create_ledger, update_ledger
-from app.services.pnl_service import family_realized_pnl_cents, realized_pnl_by_position
+from app.services.pnl.pnl_service import family_realized_pnl_cents, realized_pnl_by_position
 from app.services.position_service import PositionService
 from app.services.summary_service import family_totals, get_summary_data
 

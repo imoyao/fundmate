@@ -13,8 +13,8 @@
 import ast
 import pathlib
 
-from app.services import pnl_snapshot_store
 from app.services.ai_recognizer import tools
+from app.services.pnl import pnl_snapshot_store
 
 _AI_DIR = pathlib.Path(__file__).resolve().parents[3] / 'app' / 'services' / 'ai_recognizer'
 

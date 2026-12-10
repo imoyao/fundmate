@@ -355,7 +355,7 @@ def _fill_position_account_name(mapper, connection, target: Position) -> None:
     「库被锁 / 连接坏了」混成一类一起吞掉；`has_table` 先问清楚，
     真正的查询失败仍然照常抛出。
 
-    同一先例：`services/pnl_snapshot_store.py:306` 的 `_snapshot_table_missing`
+    同一先例：`services/pnl/pnl_snapshot_store.py:306` 的 `_snapshot_table_missing`
     —— 它也挂在 flush 事件里，也先 `inspect(session.connection()).has_table(...)`
     再决定动不动，理由相同（脚本自建 sessionmaker + 夹具的部分表库）。
     """
