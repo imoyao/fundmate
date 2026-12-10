@@ -21,6 +21,8 @@
               此时才知道会话 id（否则中途失败就丢了对话上下文）。
 ``block``     ``{type, text}``——已定稿的叙事小节（``summary`` /
               ``text`` / ``risk``）。结论块先到，这就是流式的收益。
+``thinking``  ``{type: "thinking", text}``——模型思考增量（句级、已过护栏，
+              #3518）。与正文分离、默认折叠；不参与叙事块结构。
 ``turn``      完整的一轮信封（``clarify`` / ``result`` / ``error`` /
               ``cancelled``），与 ``POST /api/agent/chat/`` 的 ``data``
               **同构**——这是**权威**结果：``blocks`` 含行级表格块，
@@ -52,12 +54,13 @@ from loguru import logger
 
 from app.core import database
 from app.core.exceptions import ErrorCode, SBException
-from app.services.ai_recognizer import cancellation, session_store
+from app.services.ai_recognizer import cancellation, session_store, thinking_stream
 from app.services.ai_recognizer.agent_loop import run_agent
 
 # 事件名（前端按此分派；改名字即改契约）
 EVENT_META = 'meta'
 EVENT_BLOCK = 'block'
+EVENT_THINKING = 'thinking'
 EVENT_TURN = 'turn'
 EVENT_ERROR = 'error'
 
@@ -90,6 +93,19 @@ def encode_keepalive() -> str:
     也不会因为漏处理而把心跳当成一条消息渲染出来。
     """
     return ': keepalive\n\n'
+
+
+def _event_name(block: dict) -> str:
+    """块 → SSE 事件名。
+
+    思考块（#3518）走**独立事件**而不是 ``block`` 的一种 type：老客户端按
+    ``event`` 名分派、未知事件一律忽略（``agentStream.ts`` 的 default 分支），
+    塞进 block 则会被旧前端当正文渲染——思考会污染答案。
+
+    放在模块级而不是 ``stream_chat_turn`` 里：那个函数已贴着 NEW_FILE_LIMITS 的
+    ``max_func`` 120 行，多一行就红（``scripts/guard_service_size.py``）。
+    """
+    return EVENT_THINKING if block.get('type') == thinking_stream.BLOCK_TYPE else EVENT_BLOCK
 
 
 def stream_chat_turn(
@@ -134,7 +150,7 @@ def stream_chat_turn(
 
     def _push_block(block: dict) -> None:
         """叙事块的出口（``narrative_runner`` 的 ``on_block`` 回调）。"""
-        events.put({'event': EVENT_BLOCK, 'data': block})
+        events.put({'event': _event_name(block), 'data': block})
 
     def _worker() -> None:
         """工作线程：开会话 → 跑一轮 → 提交 → 产出终态事件。"""

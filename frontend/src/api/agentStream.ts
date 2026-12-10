@@ -14,6 +14,9 @@
  *   此时才知道会话 id。
  * - `event: block` → `{"type": "summary|text|risk", "text": "..."}`：已定稿的
  *   叙事小节，**结论块先到**——这就是流式的收益。
+ * - `event: thinking` → `{"type": "thinking", "text": "..."}`：模型思考增量
+ *   （句级、已过服务端护栏；#3518）。**与正文分离**、默认折叠展示——它不是答案，
+ *   但能让首字等待期（深度档中位 27.7s）有内容可看。
  * - `event: turn`  → 完整的一轮信封（clarify / result / error / cancelled），
  *   与 `POST /api/agent/chat/` 的 `data` 同构，**这是权威结果**（含行级表格块）。
  * - `event: error` → `{"message": "...", "error_code": 5004}`：服务端异常。
@@ -160,6 +163,8 @@ export type AgentStreamHandlers = {
   onMeta?: (sessionId: string) => void;
   /** 已定稿的叙事小节（结论块先到） */
   onBlock?: (block: { type: string; text: string }) => void;
+  /** 模型思考增量（句级、已过护栏；#3518）——与正文分离，默认折叠展示 */
+  onThinking?: (text: string) => void;
   /** 完整的一轮信封（权威结果） */
   onTurn?: (turn: AgentTurn) => void;
   /** 服务端异常（上游 503 等） */
@@ -291,6 +296,11 @@ function dispatch(
       if (typeof data?.text === "string") {
         handlers.onBlock?.({ type: data.type ?? "text", text: data.text });
       }
+      break;
+    }
+    case "thinking": {
+      const data = frame.data as { text?: string };
+      if (typeof data?.text === "string") handlers.onThinking?.(data.text);
       break;
     }
     case "turn": {

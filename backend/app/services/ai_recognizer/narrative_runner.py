@@ -34,11 +34,13 @@ from loguru import logger
 from app.services.ai_recognizer import (
     continuity,
     llm,
+    llm_stream,
     narrative_projection,
     narrative_stream,
     plan_executor,
     safety,
     thinking,
+    thinking_stream,
 )
 from app.services.ai_recognizer import narrative_prompt as narrative_prompt_mod
 
@@ -184,14 +186,19 @@ def _stream_narrative(
         for marker, text in splitter.feed(piece):
             _push(marker, text)
 
-    narrative = llm_call(
-        content=[{'type': 'text', 'text': prompt}],
-        system_prompt=system_prompt,
-        usage_sink=usage,
-        model=llm.ARK_MODEL_AGENT,
-        should_abort=cancel_check,
-        on_delta=_on_delta,
-    )
+    # 思考外发（#3518）：句级过护栏后作为独立块类型推给前端；作用域只覆盖本次调用
+    # （sink 是线程局部的，见 llm_stream.reasoning_sink 的取舍说明）。
+    thought = thinking_stream.ThinkingStream(lambda text: on_block({'type': thinking_stream.BLOCK_TYPE, 'text': text}))
+    with llm_stream.reasoning_sink(thought.feed):
+        narrative = llm_call(
+            content=[{'type': 'text', 'text': prompt}],
+            system_prompt=system_prompt,
+            usage_sink=usage,
+            model=llm.ARK_MODEL_AGENT,
+            should_abort=cancel_check,
+            on_delta=_on_delta,
+        )
+    thought.flush()
     for marker, text in splitter.flush():
         _push(marker, text)
     return narrative

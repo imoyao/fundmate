@@ -292,6 +292,21 @@ def test_client_disconnect_requests_cancel(stream_env):
     stream_env['gate'].set()
 
 
+def test_thinking_block_becomes_thinking_event(stream_env):
+    """思考块走**独立事件**（#3518）：老客户端按 event 分派、未知事件忽略。
+
+    若把思考塞进 ``block`` 的一种 type，旧前端会把它当正文渲染——答案是错的。
+    """
+    stream_env['blocks'] = [
+        {'type': 'thinking', 'text': '先看持仓。'},
+        {'type': 'summary', 'text': '结论'},
+    ]
+    stream_env['gate'].set()
+    _raw, events = _run()
+    assert [e[0] for e in events] == ['meta', 'thinking', 'block', 'turn']
+    assert events[1][1] == {'type': 'thinking', 'text': '先看持仓。'}
+
+
 def test_normal_completion_does_not_request_cancel(stream_env):
     """正常跑完**不**置位取消（否则留下一条无主的取消标志）。"""
     stream_env['gate'].set()
