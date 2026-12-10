@@ -11,8 +11,9 @@
 | 术语 | 本方案的定义 | 为什么这么定 |
 |---|---|---|
 | **投资资产 200 万** | **当前市值合计 = 2,000,000 元**（不含房产/保险/负债） | 「资产」在用户语境里是现在值多少钱，不是花了多少钱。成本合计会落在 185 万上下，浮动盈亏约 +15 万——这恰恰是演示要展示的东西 |
-| 演示账户 | 一个新的 `families` 行（名 `演示账户·200万`）+ 一个 `users` 行（`username=demo`）+ 7 个 `ledgers` | 全部业务表都带 `family_id`，隔离靠它，不靠库文件 |
-| 「一键重置」 | 删除该家庭在 **30 张 family 表** + 用户级表的全部行，再重新播种 | 白名单删除，永不使用 `DELETE FROM <表>` 无 where |
+| **演示账户** | 一个新的 `families` 行（名 `演示账户·200万`）+ 一个 `users` 行（`username=demo`）+ 7 个 `ledgers` | 全部业务表都带 `family_id`，隔离靠它，不靠库文件。**它是一个真实账户**：能独立记账、跑分析、留下对话记录，不是一次性演示壳 |
+| 「一键重置」 | 默认**回初始状态**：先清 27 张业务表（`reset_ledger`）再立刻重播、跑判据；身份 / Pro 权益 / 家庭成员 / 对话与偏好**原样保留**；`reset --purge` 才是整户清除（不重播） | 「账回到初始」不等于「人回到初始」。删 `users` 行再重建会换 id：前端 `VITE_DEMO_USER_ID` 失效、历史会话与长期记忆永远读不回来。清完不播会留一个空账户，所以默认路径必须带重播 |
+| 「seed」 | `reset`（账目）+ 身份 find-or-create + 重播 45 笔流水 | 身份复用 ⇒ 重播前后 `users.id` 不变，前端不用跟着改；`family_members` 幂等，不会攒出两个「本人」 |
 
 **为什么不种房产/保险**：首页「总资产」= 投资持仓 + `assets` 表通用资产。再种一套房子，页面顶端就不再是 200 万，演示时每次都要解释一遍口径。需要时用 `--with-family-assets` 单独开。
 
@@ -119,8 +120,17 @@ family_financial_plans periodic_review_reports target_allocations strategy_signa
 | 家庭成员 | 2 | 本人 + 配偶 |
 | 对账 | 1 run + 1 差异 | `run_reconciliation()` 真跑；差异样本是**一条孤儿买入流水**（SZ000002，未挂持仓）——孤儿判据要求「净额>0 且无持仓」，用卖出造样本会被 `_find_holding` 早退、pending 恒 0 |
 | 收益曲线 | 0 | **不种**。`pnl_daily_snapshots` 缺行时 as-of 现算（`services/pnl_snapshot_store.py` 明确保证），历史流水一落库曲线自然就有 |
+| Pro 权益 | 4 | `entitlements` 四行全开（`pro-status` / `pro-risk` / `pro-allocation` / `pro-insight`），`expires_at` 留空（永久），`source=demo` |
 
 流水合计以 `seed` 输出为准（当前 45 笔）。
+
+**为什么 Pro 权益要种**：`entitlements` 是权益的唯一真相（`services/entitlement_check.py`），
+且作用域是 `family_id`——演示家庭是新起的 `families` 行，**不会继承家庭 1 的任何权益**；
+`reset` 又会把演示家庭的 entitlements 一并删掉。不种的结果是「播种完的演示账户点开高级洞察
+就是付费墙」，而且会被误读成「功能坏了」。写入走 `seed.py::_grant_pro`（表内 upsert），
+**不加任何 dev 运行时分支**：真实家庭与演示家庭走同一个 `@require_pro_feature` 校验，
+差别只在表里有没有行。`expires_at` 留空是刻意的——演示账户某天突然变付费墙，
+那天没人会想到是权益过期。
 
 **明确不做**：逆回购（`cash_like_settle.settle_reverse_repo` 有独立的配对/回款口径，硬凑会造假数据，列二期）；`asset_snapshots` 回填（`summary_service.py:1129-1135` 明令禁止，标签 ≠ 时点）。
 
@@ -144,24 +154,60 @@ PositionCreate(dict) → PositionService.dispatch_position_op(db, data, op_type)
 
 ---
 
-## 5. 一键重置的实现语义
+## 5. 重置的实现语义（回到初始状态 / 整户清除）
 
 ```bash
-python backend/scripts/demo_account.py reset --yes     # 删干净
-python backend/scripts/demo_account.py seed            # 播种（自带 reset）
-python backend/scripts/demo_account.py verify          # 断言
+python backend/scripts/demo_account.py reset --yes              # 重置到初始状态（默认）
+python backend/scripts/demo_account.py reset --yes --purge      # 整户清除（含身份与留痕，不重播）
+python backend/scripts/demo_account.py seed                     # 首次生成 / 重建（结果同 reset 默认）
+python backend/scripts/demo_account.py verify                   # 断言
 ```
 
-删除顺序（先子后父，全程 `family_id = demo_id` 限定）：
+**默认路径 = 清账目 + 立刻重播 + 跑判据**。对外只有一个语义：**重置 = 回到可演示的初始状态**。
+「只清不播」会交付一个空账户，谁也不知道下一步该干什么（旧 `reset` 就是这个坑，现已去掉）：
 
-1. 30 张 family 表按依赖倒序删（positions/transactions → … → portfolios/ledgers）；
-2. 用户级表按 `user_id` 删：`user_preferences` / `user_usage` / `agent_memory` / `agent_session`；
-3. `users` → `families`；
-4. 事务边界：单个 `db.commit()`，失败整体回滚，不留半残家庭。
+| 阶段 | 做什么 | 代码 |
+|---|---|---|
+| 1. 清 | 删 27 张业务表（`BUSINESS_TABLES`），按依赖倒序 | `reset.reset_ledger()` |
+| 2. 播 | 重播 45 笔流水 / 20 笔持仓 / 7 个账户 / Pro 权益 / 自选 / 对账样本 | `seed.seed()` |
+| 3. 验 | 18 条判据（含 HTTP 真请求）；任一条红即非零退出 | `verify.verify()` |
+
+清空范围（只有阶段 1 动数据，且只按 `family_id = <演示家庭>` 删）：
+
+| 处理 | 表 | 理由 |
+|---|---|---|
+| **删**（27 张） | `BUSINESS_TABLES` = `FAMILY_TABLES` − `KEPT_ON_RESET`，按依赖倒序（positions/transactions → … → portfolios/ledgers） | seed 剧本会重播它们，留着就是重复行 |
+| **留**（账户级） | `families` / `users` / `family_members` / `entitlements` | 身份 id、家庭成员档案、Pro 权益属于「这个账户是谁」；删了重建会换 id，前端 `VITE_DEMO_USER_ID` 失效 |
+| **留**（用户留痕） | `agent_session` / `agent_memory` / `user_preferences` / `user_usage` / `auth_audit` / `mcp_*`（`USER_TABLES`） | 对话与偏好是用户产生的，重置账目不该抹掉 |
+
+- 事务边界：清空与重播各自 `db.commit()`，失败整体回滚，不留半残家庭；
+- 自选三张子表没有 `family_id`，按父行 `item_id` 先删（`_WATCHLIST_CHILD_SQL`）；
+- **`--purge` 是唯一不重播的路径**：`FAMILY_TABLES` + `USER_TABLES` + `users` + `families` 全删，
+  下次 `seed` 会建新 id——只在「演示账户被改乱、要从零重来」时用。
+
+**seed 的身份是 find-or-create**（`_create_identity`）：有同名家庭就复用，`users.id` 不变；
+`family_members` 幂等，重复播种不会攒出第二个「本人」。
 
 **硬守卫**（写在代码里，不是写在文档里）：
 - `demo_id == 1` → 直接 `SystemExit`（1 是真实主家庭）；
-- 家庭名不匹配 `演示账户·200万` → 拒绝删除（防止手滑传错 id）。
+- 家庭名不匹配 `演示账户·200万` → 拒绝删除（防止手滑传错 id）；
+- 静态不变量钉在 `test_demo_account_spec.py`：账目清单与保留清单必须严丝合缝、且不得含 `users` / `families` / `agent_session` / `entitlements`（漏一张留孤儿行，多一张删掉账户属性）。
+
+### 5.1 对话记录：一个真实账户该有的样子
+
+`agent_session` 的作用域是 **`user_id`**、不是 `family_id`（`domains/agent/models.py` 注释写明「越权校验唯一依据」）。
+所以演示账户的对话记录遵循三条事实，不需要任何特判：
+
+| 现象 | 是不是 bug |
+|---|---|
+| 演示身份看不到真实账户的对话 | ❌ 不是。跨 `user_id` 天然不可见，与「家庭偏好不共享」（D125）同一取舍 |
+| 演示身份第一次进对话页，历史栏是空的 | ❌ 不是。空是因为**还没聊过**；聊完就落库，刷新可见。实测：以 `user_id=5` 建会话 → `GET /api/agent/sessions/` 返回 1 条、详情 200 |
+| 以前聊过、重置后不见了 | ✅ **曾是 bug，已修**。旧 `reset` 把 `agent_session` 一起删了；现在默认只清账目并重播，会话与长期记忆不动 |
+
+⚠️ 一个容易踩反的坑：`demoMode.ts::enterDemo()` 的兜底是 `demoUserId || "1"`。
+只设 `VITE_DEMO_MODE=1` 而不设 `VITE_DEMO_USER_ID`，演示身份指向**真实用户 1**——
+那时历史栏会冒出真实账户的对话（看起来「正常」，其实是串号）。启动参数必须带 id，
+`seed` 的输出会打印正确的 `VITE_DEMO_USER_ID`。
 
 ---
 
@@ -189,7 +235,7 @@ python backend/scripts/demo_account.py verify          # 断言
 
 ## 7. 验证判据（必须能红）
 
-`verify` 子命令逐条断言（当前 17 条），任何一条不过就以非零退出。实测输出见 §9：
+`verify` 子命令逐条断言（当前 18 条），任何一条不过就以非零退出。实测输出见 §9：
 
 | # | 判据 | 反例会怎样 |
 |---|---|---|
@@ -201,12 +247,14 @@ python backend/scripts/demo_account.py verify          # 断言
 | 6 | **家庭 1 不受影响**：播种前后对家庭 1 取 count + sum 指纹，必须逐位相等。指纹**不含 updated_at**——价格回写会改时间戳但不改金额，拿时间戳当判据会天天假红 | 隔离失效——这条是 #1982 的机器化版本 |
 | 7 | `GET /api/auth/me`（带 `X-User-Id`）返回 `username=demo` | 旁路映射错 |
 | 8 | 10 个关键 GET 接口非空：总览 / 资产快照 / 持仓 / 交易流水 / 分红 / 对账差异 / 定投计划 / 组合 / 目标配比 / 自选（用 `app.test_client()` 真跑 HTTP，比直接调服务更接近用户看到的页面） | 某页空白 |
+| 9 | 四项 Pro 权益全部 granted，且用运行时同一个 `check_entitlement` 判定 | 高级洞察/风险等页面 403、显示付费墙；自写判据只看 `granted=True` 会漏掉 `expires_at` 过期分支（假绿） |
 
 幂等性不单列判据：`seed` 的第一动作就是 `reset`（找不到演示家庭时是空操作），
-连续跑两次 seed 的结果由结构保证；`reset --yes` 可单独清空。
+连续跑两次 seed 的结果由结构保证；`reset --yes` 是同一个结果（清 + 播 + 验），
+`--purge` 才整户清除且**不重播**（留一个空库，下次 seed 从零建）。
 
 spec / reset 的静态不变量（目标合计 = 常量、buys 权重和 = 1、转换目标存在、
-重置清单无重复、拒删家庭 1）钉在 `backend/tests/scripts/test_demo_account_spec.py`。
+重置清单无重复且不含账户级表、拒删家庭 1）钉在 `backend/tests/scripts/test_demo_account_spec.py`。
 
 ---
 
@@ -218,6 +266,7 @@ spec / reset 的静态不变量（目标合计 = 常量、buys 权重和 = 1、�
 | 行情没同步到最新，`balance` 类以外的持仓估值为空 | `seed` 前预检行情覆盖，缺失则报错并提示先跑 sync |
 | 免登录旁路被误开在线上 | 编译期常量 + CI 守卫脚本（§6） |
 | 演示数据被用户当真账记进家庭 1 | 账户名带「演示」，且演示模式页面顶部挂横幅（`--app-banner-height` 已有变量） |
+| 演示账户被改乱（乱改持仓、资料），想回到干净状态 | `reset --yes`（回到初始状态，保留身份与对话）或 `--purge` + `seed`（连身份重来，`users.id` 会变，前端启动参数要同步改） |
 
 ---
 
@@ -228,8 +277,8 @@ backend/scripts/demo_account.py             # CLI 入口：seed / reset / verify
 backend/scripts/demo/spec.py                # 200 万配置（账户/标的/剧本），纯数据
 backend/scripts/demo/store.py               # 名录实读：名称/价格/净值（禁止手写假名）
 backend/scripts/demo/seed.py                # 播种（全部走服务层，绝不直插持仓）
-backend/scripts/demo/reset.py               # 一键重置（30 张 family 表白名单删除）
-backend/scripts/demo/verify.py              # 17 条判据（§7）
+backend/scripts/demo/reset.py               # 账目重置（27 张业务表）/ purge 整户清除
+backend/scripts/demo/verify.py              # 18 条判据（§7）
 backend/scripts/demo/cli.py                 # 子命令编排
 backend/tests/scripts/test_demo_account_spec.py  # spec/reset 静态不变量回归（15 条）
 frontend/src/utils/demoMode.ts              # 演示模式判定（唯一出口，DEV 编译期门禁）

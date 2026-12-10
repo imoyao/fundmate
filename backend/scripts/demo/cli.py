@@ -2,9 +2,10 @@
 """演示账户 CLI：`seed` / `reset` / `verify`。
 
 用法（在 backend/ 下）：
-    pdm run python scripts/demo_account.py seed          # 清空并重建演示账户
-    pdm run python scripts/demo_account.py reset --yes   # 只清空
-    pdm run python scripts/demo_account.py verify         # 跑全部判据
+    pdm run python scripts/demo_account.py seed                # 首次生成 / 重建（等价于重建到初始状态）
+    pdm run python scripts/demo_account.py reset --yes         # 重置到初始状态（清账目 + 重播）
+    pdm run python scripts/demo_account.py reset --yes --purge # 整户删除（连身份与留痕）
+    pdm run python scripts/demo_account.py verify              # 跑全部判据
 
 环境：必须 `APP_ENV=development`（`.env` 已如此）。演示登录靠 `X-User-Id` 旁路，
 后端只在 development 认这个头（`core/auth.py` 的 `_resolve_user`），其他环境不会生效。
@@ -42,7 +43,12 @@ def _print_seed_summary(summary: dict) -> None:
     print('  然后直接打开页面即可，无需登录。')
 
 
-def _cmd_seed(args) -> int:
+def _run_seed(*, dry_run: bool = False, keep_existing: bool = False, no_http: bool = False) -> int:
+    """清账目 → 重播剧本 → 跑判据。`seed` 与 `reset` 共用这一条编排。
+
+    `reset` 直接复用它，是为了让「重置」只有一个含义：**回到可演示的初始状态**。
+    只清不播会留下一个空账户，谁也不知道下一步该干什么（旧 `reset` 就是这个坑）。
+    """
     os.environ.setdefault('APP_ENV', 'development')
     with _open_db() as db:
         problems = seed_mod.preflight(db)
@@ -56,14 +62,14 @@ def _cmd_seed(args) -> int:
         baseline = verify_mod.save_baseline(1)
         print(f'[demo] 已记录家庭 1 基线：{len(baseline)} 项指纹')
 
-        if args.dry_run:
+        if dry_run:
             print(
                 f'[demo] dry-run：将写入 {len(spec.INSTRUMENTS)} 只标的，合计目标市值 '
                 f'{spec.TOTAL_TARGET_YUAN:,} 元；未改动数据库。'
             )
             return 0
 
-        summary = seed_mod.seed(db, keep_existing=args.keep_existing)
+        summary = seed_mod.seed(db, keep_existing=keep_existing)
 
         # 现价回写（#1104 的同一 job）：让 current_price 与最新净值/收盘价对齐，
         # 否则首页市值会停在建仓成本价上，演示看起来「一年没涨过」。
@@ -78,7 +84,7 @@ def _cmd_seed(args) -> int:
     _print_seed_summary(summary)
 
     with _open_db() as db:
-        checks, meta = verify_mod.verify(db, with_http=not args.no_http)
+        checks, meta = verify_mod.verify(db, with_http=not no_http)
     print()
     for check in checks:
         print('  ' + str(check))
@@ -86,22 +92,40 @@ def _cmd_seed(args) -> int:
     return 0 if meta.get('failed', 0) == 0 else 1
 
 
+def _cmd_seed(args) -> int:
+    return _run_seed(dry_run=args.dry_run, keep_existing=args.keep_existing, no_http=args.no_http)
+
+
 def _cmd_reset(args) -> int:
     os.environ.setdefault('APP_ENV', 'development')
-    if not args.yes:
-        print('[demo] 这会删除演示家庭的**全部**数据（家庭 1 不受影响）。确认后加 --yes 重跑。')
-        print('  将被清理的表：')
-        for table in reset_mod.describe_tables():
-            print(f'    - {table}')
-        return 1
-    with _open_db() as db:
-        deleted = reset_mod.reset(db)
-    if not deleted:
-        print('[demo] 没有找到演示家庭，无需清理')
+    if args.purge:
+        if not args.yes:
+            print('[demo] 这会删除演示家庭的**整户**（身份 + 账目 + 用户留痕），家庭 1 不受影响。')
+            print('  将被清理的表：')
+            for table in reset_mod.describe_tables(purge=True):
+                print(f'    - {table}')
+            print('  下次 seed 会重建身份，users.id 可能变化，前端 VITE_DEMO_USER_ID 要同步改。确认后加 --yes 重跑。')
+            return 1
+        with _open_db() as db:
+            deleted = reset_mod.reset(db, purge=True)
+        if not deleted:
+            print('[demo] 没有找到演示家庭，无需清理')
+            return 0
+        total = sum(deleted.values())
+        print(f'[demo] 已清除整户 {sum(1 for v in deleted.values() if v)} 张表，共 {total} 行；下次 seed 会重建')
         return 0
-    total = sum(deleted.values())
-    print(f'[demo] 已清理 {sum(1 for v in deleted.values() if v)} 张表，共 {total} 行')
-    return 0
+
+    # 默认路径：**重置 = 回到初始状态**。清账目只是第一步，重播才是交付物。
+    if not args.yes:
+        print('[demo] 重置会把演示账户的**账目**清空并重播到初始状态，家庭 1 不受影响。')
+        print('  保留：身份（users.id）/ 昵称 / Pro 权益 / 家庭成员 / 对话记录与长期记忆。')
+        print('  先清空、随后重播的表：')
+        for table in reset_mod.describe_tables(purge=False):
+            print(f'    - {table}')
+        print('  确认后加 --yes 重跑。要连身份一起删，用 --purge。')
+        return 1
+    print('[demo] 重置：清空账目 → 重播初始剧本 → 校验（身份与对话记录保留）')
+    return _run_seed(no_http=args.no_http)
 
 
 def _cmd_verify(args) -> int:
@@ -121,14 +145,20 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description='演示账户：生成 / 重置 / 验证')
     sub = parser.add_subparsers(dest='command', required=True)
 
-    seed = sub.add_parser('seed', help='清空并重建演示账户')
+    seed = sub.add_parser('seed', help='生成 / 重建演示账户到初始状态')
     seed.add_argument('--dry-run', action='store_true', help='只做预检与基线，不写库')
     seed.add_argument('--keep-existing', action='store_true', help='不清空，直接追加（调试用）')
     seed.add_argument('--no-http', action='store_true', help='跳过 HTTP 判据（不起应用）')
     seed.set_defaults(func=_cmd_seed)
 
-    reset = sub.add_parser('reset', help='只清空演示家庭')
-    reset.add_argument('--yes', action='store_true', help='确认删除')
+    reset = sub.add_parser('reset', help='重置到初始状态（清账目 + 重播；身份与对话记录保留）')
+    reset.add_argument('--yes', action='store_true', help='确认执行')
+    reset.add_argument('--no-http', action='store_true', help='跳过重播后的 HTTP 判据（不起应用）')
+    reset.add_argument(
+        '--purge',
+        action='store_true',
+        help='不重播，连身份与用户留痕一起删（会话 / 偏好 / 记忆 / 凭证），下次 seed 会重建新 id',
+    )
     reset.set_defaults(func=_cmd_reset)
 
     verify = sub.add_parser('verify', help='跑验证判据')
