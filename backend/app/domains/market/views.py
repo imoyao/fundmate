@@ -2,7 +2,7 @@
 """探市（大类资产观察）API 路由（#1436 / #1444 收口实现）。
 
 薄视图：仅做参数解析与信封封装。读库优先 + 兜底回写的编排在
-`app.services.market_snapshot_store.resolve_overview` 完成（#1460 / #1606）。
+`app.services.market.market_snapshot_store.resolve_overview` 完成（#1460 / #1606）。
 """
 
 from apiflask import APIBlueprint
@@ -12,8 +12,8 @@ from app.core.database import get_db
 from app.core.exceptions import ErrorCode, SBException
 from app.services.industry_emotion_service import get_latest_industry_emotion
 from app.services.industry_pbroe_service import get_latest_industry_pbroe
-from app.services.market_history_service import DEFAULT_DAYS, resolve_asset_history
-from app.services.market_snapshot_store import resolve_overview
+from app.services.market.market_history_service import DEFAULT_DAYS, resolve_asset_history
+from app.services.market.market_snapshot_store import resolve_overview
 
 market_bp = APIBlueprint('market', __name__, url_prefix='/api/market')
 

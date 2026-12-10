@@ -20,7 +20,7 @@ from datetime import date
 
 from app.core.db_factory import market_session_factory
 from app.domains.funds.models import Fund, FundCompany, FundHolding, FundManager, Manager, ManagerTenure
-from app.services.manager_holdings import build_manager_holdings
+from app.services.manager.manager_holdings import build_manager_holdings
 
 
 def _seed_company(name='重仓测试基金公司', code='T9100'):

@@ -30,8 +30,8 @@ from sqlalchemy.orm import Session
 from app.core.database import market_session
 from app.core.exceptions import ErrorCode, SBException
 from app.core.time_utils import now_shanghai
-from app.services import market_history_store
-from app.services.market_service import ASSET_CONFIG, fetch_asset_series, invalidate_asset_series
+from app.services.market import market_history_store
+from app.services.market.market_service import ASSET_CONFIG, fetch_asset_series, invalidate_asset_series
 
 #: 详情曲线的默认回看交易日数（与相对位置分位窗口一致）
 DEFAULT_DAYS = 500

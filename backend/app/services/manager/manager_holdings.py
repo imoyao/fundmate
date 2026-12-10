@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/10/10
 # File : manager_holdings.py
-# app/services/manager_holdings.py
+# app/services/manager/manager_holdings.py
 """基金经理代表作的前十大重仓（#1970 扩展 · 详情页经理区块）。
 
 ## 回答什么问题
@@ -40,7 +40,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.coerce import iso_or_none as _iso
-from app.services.manager_code import bare_manager_code
+from app.services.manager.manager_code import bare_manager_code
 from app.services.penetration import BASIS_FULL
 
 # 前十大重仓展示条数上限。重仓表本身按 rank 最多 10 条（全量口径可能更多，
@@ -152,7 +152,7 @@ def build_manager_holdings(
     from app.domains.funds.models import Fund, FundManager, Manager
 
     # 与 `manager_profile` 同一口径：归一（去 `MGR_` 前缀 + 小写）后大小写不敏感匹配，
-    # 否则带 watchlist symbol 形态进来必 404（见 services/manager_code.py 的实测表）。
+    # 否则带 watchlist symbol 形态进来必 404（见 services/manager/manager_code.py 的实测表）。
     code = bare_manager_code(mgr_code)
     if not code:
         raise ValueError('缺少 mgr_code')
@@ -234,7 +234,7 @@ def _build_style_labels(
     """
     from app.domains.funds.models import FundIndustryAlloc
     from app.domains.indices.models import IndexConstituent
-    from app.services.manager_style import FundStyleMetrics, judge_style
+    from app.services.manager.manager_style import FundStyleMetrics, judge_style
 
     # ── 集中度：同最新期持仓按 ratio 降序取前 10 求和 ──
     ratios = sorted((float(h.ratio) for h in holdings if h.ratio is not None), reverse=True)

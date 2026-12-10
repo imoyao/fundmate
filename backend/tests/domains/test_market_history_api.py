@@ -21,7 +21,7 @@ def _weekday_series(end: date, n: int):
 
 def _patch_fetch(monkeypatch):
     dates, closes = _weekday_series(date(2026, 10, 28), 3)
-    monkeypatch.setattr('app.services.market_history_service.fetch_asset_series', lambda asset: (dates, closes))
+    monkeypatch.setattr('app.services.market.market_history_service.fetch_asset_series', lambda asset: (dates, closes))
 
 
 def test_history_endpoint_returns_series(client, monkeypatch):
@@ -60,7 +60,7 @@ def test_history_endpoint_503_when_source_fails_without_history(client, monkeypa
     def _fail(asset):
         raise ConnectionError('源端不可达（模拟）')
 
-    monkeypatch.setattr('app.services.market_history_service.fetch_asset_series', _fail)
+    monkeypatch.setattr('app.services.market.market_history_service.fetch_asset_series', _fail)
 
     resp = client.get('/api/market/asset/sh000300/history/')
     assert resp.status_code == 503

@@ -22,9 +22,9 @@ import pytest
 
 from app.core.db_factory import DATA_DOMAIN_REGISTRY, DOMAIN_MARKET
 from app.core.exceptions import SBException
-from app.services import market_history_service, market_history_store
-from app.services.market_history_service import expected_latest_date, resolve_asset_history
-from app.services.market_service import ASSET_CONFIG
+from app.services.market import market_history_service, market_history_store
+from app.services.market.market_history_service import expected_latest_date, resolve_asset_history
+from app.services.market.market_service import ASSET_CONFIG
 
 #: 2026-10-28 是周三；20:00 已过 A 股 / 港股收盘 ⇒ 当日日线应已可取
 NOW_AFTER_CLOSE = datetime(2026, 10, 28, 20, 0)

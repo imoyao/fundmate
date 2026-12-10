@@ -48,8 +48,8 @@ from app.services.fund_risk_ranking import (
 )
 from app.services.index_metrics import build_index_returns, build_index_weights
 from app.services.index_profile import build_index_profile
-from app.services.manager_holdings import build_manager_holdings
-from app.services.manager_profile import build_manager_profile
+from app.services.manager.manager_holdings import build_manager_holdings
+from app.services.manager.manager_profile import build_manager_profile
 from app.services.pro_allocation import build_symbol_pro_allocation
 from app.services.pro_insight import build_symbol_pro_insight
 from app.services.pro_risk import build_symbol_pro_risk

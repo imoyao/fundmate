@@ -39,7 +39,7 @@ from sqlalchemy.orm import Session
 from app.core.coerce import iso_or_none as _iso
 from app.core.coerce import to_float_or_none as _to_float
 from app.core.data_sources import data_source_label
-from app.services.manager_holdings import _BASIS_LABELS, _load_latest_holdings
+from app.services.manager.manager_holdings import _BASIS_LABELS, _load_latest_holdings
 from app.services.penetration import DEFAULT_SCHEME, SCHEME_LABELS
 
 # 行业配置表格展示上限。csrc 门类最多 19 个（S~Z 实际用不满），全展示也不会撑爆；
