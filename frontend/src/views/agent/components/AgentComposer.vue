@@ -200,6 +200,15 @@ defineExpose({ focus });
   --input-textarea-padding: 4px 2px;
   --input-textarea-resize: none;
 
+  /* ⚠️ hover 也必须掐掉（2026-12 用户反馈「框线难看」的真凶）：
+     输入基线（element-plus.scss:206）给输入框的 hover 反馈是「1px 品牌色内描边」，
+     在 46px 高的表单框里是合理的提示，但套进 880px 宽的胶囊后，它被画成
+     **一个只包住文字区的直角矩形**，与圆角胶囊打架 —— 实测计算值
+     `rgb(246, 153, 136) 0 0 0 1px inset`（= --brand-500），截图上就是一条
+     从「深度思考」右侧拉到发送按钮左侧的红线。
+     hover 表达统一收到胶囊这一层（下方 :hover），「一个形状只画一次」。 */
+  --input-hover-border-color: transparent;
+
   display: flex;
   gap: 6px;
   align-items: flex-end;
@@ -211,6 +220,17 @@ defineExpose({ focus });
   transition:
     border-color 0.15s ease,
     box-shadow 0.15s ease;
+
+  /* hover：只在胶囊**自己的边框**上做（整圈圆角、一根线），不再让内层描第二圈。
+     用 40% 品牌色而不是实底品牌色：hover 是「可以点这里」的弱提示，实底
+     --brand-500 在 880px 周长上会盖过 focus，层级就倒了（hover 弱 → focus 强）。
+
+     ⚠️ 必须 `:not(:has(textarea:focus))`，不能靠书写顺序：`:hover` 与
+     `:has(textarea:focus)` 的特异性同为 (0,2,0)，顺序一变焦点态就被 hover 边色
+     覆盖，「border 让位给柔光环」的前提失效，两圈叠一起。 */
+  &:hover:not(:has(textarea:focus)) {
+    border-color: color-mix(in srgb, var(--brand-500) 40%, transparent);
+  }
 
   /* 焦点样式**只画一次**：border 让位给焦点环（透明），只留干净的一环。
      内部 textarea 的静态描边 / :focus 描边由上面的令牌清空，

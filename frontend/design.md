@@ -520,17 +520,24 @@ sessionStorage，其生命周期仅单标签页会话，重启浏览器 / 新开
 |------|--------|----------------------|
 | `--input-bg` | `var(--bg-card)` | agent 输入药丸设 `transparent`（药丸自带底色） |
 | `--input-border-color` | `var(--border-default)` | agent 设 `transparent` |
-| `--input-hover-border-color` | `var(--brand-500)` | —— |
+| `--input-hover-border-color` | `var(--brand-500)` | agent 输入药丸设 `transparent`（hover 反馈改在药丸边框上，内层不许描第二圈） |
 | `--input-focus-border-color` | `var(--brand-700)` | 改焦点色时**必须与 `--input-focus-shadow` 同时覆盖** |
 | `--input-focus-shadow` | `inset 1px 品牌色 + 3px 12% 品牌柔光`（**单环**） | OCR / 识别导入柔环（40% 品牌 400）、agent `none` |
-| `--input-radius` | `var(--radius-sm)` | 标签搜索框 `--radius-pill` |
+| `--input-radius` | `var(--radius-sm)` | 标签搜索框 `--radius-pill`、agent 药丸 `0` |
 | `--input-height` | `auto`（= EP 原生 32px） | QuickEntry 三表单 / 流水编辑弹窗 `40px` |
-| `--input-textarea-padding` | `5px 11px` | 添加自选弹窗 `8px 12px`、agent `4px 8px` |
+| `--input-textarea-padding` | `5px 11px` | 添加自选弹窗 `8px 12px`、agent `4px 2px` |
 | `--input-textarea-resize` | `vertical` | agent `none` |
 | `--input-transition` | `var(--el-transition-box-shadow)` | 柔光类用 `box-shadow 0.4s ease` 等放慢呼吸 |
 
 > **坑**：CSS 自定义属性的 `var()` 在**声明处**替换 —— 页面只改 `--input-focus-border-color`
 > 不会传导进默认的 `--input-focus-shadow`，要改焦点观感请直接覆盖 `--input-focus-shadow` 本身。
+
+> **agent 输入药丸的 hover**（2026-12 用户截图反馈）：`--input-hover-border-color` 必须覆盖成
+> `transparent`，否则 hover 时会冒出一个**只包住文字区的直角品牌色矩形**
+> （实测 `rgb(246,153,136) 0 0 0 1px inset`）—— 在 40px 高的表单框里它是「可以输入」的提示，
+> 铺到 880px 宽的胶囊里就成了一条从开关右侧拉到发送按钮的红线，与圆角形状直接打架。
+> hover 反馈改由药丸自身的 `:hover` 边框承担（40% 品牌色，整圈圆角），
+> 与 focus 环（`--input-focus-shadow`）共用同一个形状：**一个形状只画一次**。
 
 #### 2. 焦点表达（亮 / 暗完全一致，**只有一环**）
 
