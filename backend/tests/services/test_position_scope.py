@@ -22,7 +22,7 @@ from app.core.constants import OwnershipStatus
 from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
-from app.services.ledger_service import LedgerService
+from app.services.ledger.ledger_service import LedgerService
 from app.services.position_scope import active_holdings, exclude_cleared
 
 

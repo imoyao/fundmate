@@ -19,7 +19,7 @@ from app.domains.assets.models import Asset
 from app.domains.funds.models import Fund
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
-from app.services.ledger_service import LedgerService
+from app.services.ledger.ledger_service import LedgerService
 
 
 def _make_ledger(db, name='华泰证券', ledger_type='fund'):

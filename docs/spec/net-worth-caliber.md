@@ -70,7 +70,7 @@ db.query(func.sum(Asset.amount)).filter(
 ).scalar()
 ```
 
-参考实现：`ledger_service.get_cash_balance`（`ledger_service.py:288-304`）。
+参考实现：`ledger_service.get_cash_balance`（`services/ledger/ledger_service.py:288-304`）。
 
 ### 3.2 `linked_cash_ledger_id` 只做展示，**禁止**用于累加
 

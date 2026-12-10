@@ -203,10 +203,10 @@ core  ←  domains.<域>.models / schemas  ←  services  ←  domains.<域>.vie
 | **规模** | 单函数 ≤ 60 行；视图文件行数 / DB 调用数**只减不增** | `scripts/check_view_thickness.py`（pre-commit + CI backend job） |
 
 存量超标**按批次收敛**（不一次性推平：131 个端点批量改写风险大于收益），先立边界、堵新增。
-批次 1 已落地：`ledgers` 账户迁移域 → `services/ledger_migration_service.py`；
+批次 1 已落地：`ledgers` 账户迁移域 → `services/ledger/ledger_migration_service.py`；
 `watchlist` 展示增强 → `services/watchlist_display.py`（与 `watchlist_service` 的查询/写入/状态机分层）。
 批次 2（#1642）：A 块 `ledgers` 余下视图内业务规则（活期+ 绑定换绑、改名快照刷新、类型变更校验）
-→ `services/ledger_write_service.py`（1210/30/150 → 723/16/60）；B 块其余 8 个视图的超长函数
+→ `services/ledger/ledger_write_service.py`（1210/30/150 → 723/16/60）；B 块其余 8 个视图的超长函数
 （`portfolios` / `strategy` / `funds` / `positions` / `transactions` / `importers` / `ocr` / `watchlist`
 的展示增强、行组装、分页前置）→ 各自 domain 服务，全部 max_func ≤ 60（基线见 `check_view_thickness.py`）。
 

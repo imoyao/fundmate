@@ -338,7 +338,7 @@ def test_孤儿归入与清理的bulk写后显式作废(db, make_position):
     **不报错**——只会在下一次因别的原因失效时才暴露，事后极难归因到这一步。
     """
     from app.domains.ledgers.models import Ledger
-    from app.services import ledger_migration_service as svc
+    from app.services.ledger import ledger_migration_service as svc
 
     def _snapshot():
         db.add(

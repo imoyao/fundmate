@@ -262,7 +262,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # services；顺带删除 `_ymd` 闭包与 10 字段字典。orm_queries / commits 不动
     # （10/0），lines 701 → 679、max_func 60 → 44。按 `--report` 实测回写。
     # 2026-10-24 收紧（#1173，**非放宽**）：把 `_ledger_to_dict`（出参序列化口径）整体下沉到
-    # 新增的 `services/ledger_presenter.py::ledger_to_dict`——与既有
+    # 新增的 `services/ledger/ledger_presenter.py::ledger_to_dict`——与既有
     # `services/position_presenter.py`（`enrich_position_dict`）同构：展示层序列化属
     # 「展示口径」，不是 HTTP 编排，留在视图里只会让账户域视图随字段增长持续变厚。
     # 本次顺带加了两个归属字段（`owner_member_id` / `owner_member_name`），

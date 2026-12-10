@@ -11,7 +11,7 @@
 import pytest
 
 from app.core.asset_types import MAJOR_CATEGORY_CASH
-from app.services.ledger_service import LedgerService
+from app.services.ledger.ledger_service import LedgerService
 
 
 @pytest.fixture

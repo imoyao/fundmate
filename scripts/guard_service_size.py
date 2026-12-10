@@ -746,17 +746,24 @@ BASELINE: dict[str, dict[str, int]] = {
     #   trading.py 137→140 与 orchestrator_commit.py 557→559（写入汇点校验
     #   账本引用、现金分支不写悬空 id）。
     # 逐项相等仍由 test_baseline_matches_current_metrics 守住。
-    "backend/app/services/ledger_migration_service.py": {'lines': 806, 'max_func': 97, 'max_cc': 18},
-    "backend/app/services/ledger_presenter.py": {'lines': 82, 'max_func': 57, 'max_cc': 10},
+    "backend/app/services/ledger/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},
+    "backend/app/services/ledger/ledger_category_guard.py": {'lines': 39, 'max_func': 14, 'max_cc': 5},
+    "backend/app/services/ledger/ledger_cumulative_pnl.py": {'lines': 100, 'max_func': 25, 'max_cc': 6},
+    "backend/app/services/ledger/ledger_fund_swap.py": {'lines': 116, 'max_func': 92, 'max_cc': 4},
+    # 2026-12-10 services 按域目录化第二批：ledger_* 八文件纯搬入 services/ledger/，
+    # 按 --report 实测回写，legacy 四项三项指标原样保留，未放宽阈值。
+    "backend/app/services/ledger/ledger_migration_service.py": {'lines': 806, 'max_func': 97, 'max_cc': 18},
+    "backend/app/services/ledger/ledger_presenter.py": {'lines': 82, 'max_func': 57, 'max_cc': 10},
     # 2026-12-02 D147 按 --report 实测收紧一项：接入摊薄成本时把总市值聚合的注释
     # 压回一行，max_func 120→119（只减不增，非放宽）。
     # 2026-12-06 #3455：货基「确认中」预估迁出至 money_fund_pending.py，697→665 收紧。
-    "backend/app/services/ledger_service.py": {'lines': 665, 'max_func': 119, 'max_cc': 23},
+    "backend/app/services/ledger/ledger_service.py": {'lines': 665, 'max_func': 119, 'max_cc': 23},
+    "backend/app/services/ledger/ledger_summary_payload.py": {'lines': 81, 'max_func': 28, 'max_cc': 3},
     # 2026-11-07 收紧（非放宽）：P0 派生上移 + 压注释 665→664；随后把「分组↔口径
     # 一致性守卫」抽到 services/ledger_category_guard.py（新文件走 NEW_FILE_LIMITS），
     # update_ledger 由 4 行分支收成 1 行调用 ⇒ 664→663 / 154→152 / 49→48。
     # 按 `--report` 实测回写，三个维度都只减不增。
-    "backend/app/services/ledger_write_service.py": {'lines': 591, 'max_func': 152, 'max_cc': 48},
+    "backend/app/services/ledger/ledger_write_service.py": {'lines': 591, 'max_func': 152, 'max_cc': 48},
     "backend/app/services/login_identifier.py": {'lines': 62, 'max_func': 38, 'max_cc': 10},
     # 2026-12-10 services 按域目录化试点（批次 6 第一步）：market_* / manager_* 八文件纯搬移，
     # 路径改为 services/market/ 与 services/manager/，按 --report 实测回写，三项指标均未变。

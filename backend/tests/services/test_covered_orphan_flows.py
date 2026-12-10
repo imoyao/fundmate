@@ -8,7 +8,7 @@
 
 from app.domains.ledgers.models import Ledger
 from app.services.cash_like_settle import outstanding_cents
-from app.services.ledger_service import LedgerService
+from app.services.ledger.ledger_service import LedgerService
 from app.services.money_fund_income import _collect_orphan_flows
 from app.services.position_orphan_flows import find_orphan_cash_flows
 from app.services.position_valuation import market_value_cents

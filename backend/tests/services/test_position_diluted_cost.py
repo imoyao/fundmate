@@ -96,7 +96,7 @@ def test_持仓分页接口带上摊薄成本(db, ledger, make_position, make_tr
     前三个用例测的是纯函数，即使接线漏了也全绿——用户看到的页面仍然没有副列。
     这条走真正的分页入口，钉住「字段确实出现在响应结构里」。
     """
-    from app.services.ledger_service import LedgerService
+    from app.services.ledger.ledger_service import LedgerService
 
     pos = make_position(symbol='SH600004', quantity=150, avg_price=11, ledger_id=ledger.id)
     make_transaction(pos.id, ledger.id, txn_type='buy', quantity=100, price=10, fee=500, confirm_date=date(2026, 1, 5))
