@@ -706,7 +706,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 同批移除 #3504 的 `compatible_venue` 闸门 —— 它把用户显式确认的 fund+EXCHANGE
     # 判成「矛盾」并拒绝，而 LOF 本来就场内外都能买（D165）。max_func / max_cc 未动。
     "backend/app/services/importer/orchestrator_commit.py": {'lines': 568, 'max_func': 213, 'max_cc': 28},
-    "backend/app/services/importer/orchestrator_holdings.py": {'lines': 1202, 'max_func': 120, 'max_cc': 27},
+    # 2026-12-10 架构审计批次 5：E 账户对账族（reconcile_holdings / _execute_cover /
+    # attribute_holdings / get_reconciliation / _find_channel_position_id /
+    # _build_conflict_item）整体搬到 orchestrator_reconcile.HoldingsReconcileMixin，
+    # HoldingsMixin 改为继承它；按 --report 实测 1202→734 / 120→116 / 27→24。
+    "backend/app/services/importer/orchestrator_holdings.py": {'lines': 734, 'max_func': 116, 'max_cc': 24},
     # 2026-12-04 收紧（非放宽）：精确指纹去重段整体下沉 near_duplicate.mark_duplicates，
     # 原地只留一行调用 ⇒ 561→549 / 101→89 / 34→27。
     # 2026-12-06 549→547：净值补齐改走 importer/nav_fill.navs_on_or_before（成交净值落在
