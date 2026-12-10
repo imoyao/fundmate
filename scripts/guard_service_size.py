@@ -1032,7 +1032,11 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/thermometer/wind_turnover.py": {'lines': 145, 'max_func': 40, 'max_cc': 9},
     "backend/app/services/thermometer/wind_valuation.py": {'lines': 122, 'max_func': 36, 'max_cc': 7},
     "backend/app/services/pnl/today_pnl.py": {'lines': 553, 'max_func': 182, 'max_cc': 37},
-    "backend/app/services/trade_timeline.py": {'lines': 497, 'max_func': 235, 'max_cc': 35},
+    # 2026-12-10 架构审计批次 H：build_trade_timeline 235 行 / cc35 拆为状态对象
+    # _ReplayState + 取流水 / 推进资金流 / 写输出 / 汇总四个辅助函数，按 --report
+    # 实测 max_func 235→87、max_cc 35→12；lines 497→587 为函数签名、解包与空行的
+    # 结构成本（与 penetration 同口径留痕），口径与字段零变化（61 项相关测试全绿）。
+    "backend/app/services/trade_timeline.py": {'lines': 587, 'max_func': 87, 'max_cc': 12},
     "backend/app/services/trading.py": {'lines': 147, 'max_func': 34, 'max_cc': 10},
     "backend/app/services/transaction_service.py": {'lines': 457, 'max_func': 66, 'max_cc': 11},
     "backend/app/services/transaction_summary.py": {'lines': 136, 'max_func': 76, 'max_cc': 4},
