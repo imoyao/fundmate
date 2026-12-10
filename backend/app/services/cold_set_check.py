@@ -21,7 +21,7 @@ from datetime import date
 from math import ceil
 from typing import Any, Dict, Optional
 
-from app.services import cold_set_guard as guard
+from app.services.common import cold_set_guard as guard
 
 # 阈值的基准周期：`max_growth` 按 7 天的量理解，实际阈值按间隔天数折算。
 WEEKLY_BASIS_DAYS = 7

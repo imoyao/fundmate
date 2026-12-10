@@ -28,13 +28,13 @@ from app.domains.ledgers.visibility import restrict_visible
 from app.domains.portfolios.models import Portfolio
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
+from app.services.common.position_presenter import enrich_position_dict
+from app.services.common.position_scope import active_holdings
+from app.services.common.symbol_scope import build_position_symbol_conditions
 from app.services.conversion_meta import group_fields
 from app.services.family_member_service import ledger_ids_for_member
 from app.services.portfolio_service import portfolio_position_conditions
-from app.services.position_presenter import enrich_position_dict
-from app.services.position_scope import active_holdings
 from app.services.scope import member_ledger_ids as portfolio_member_ledger_ids
-from app.services.symbol_scope import build_position_symbol_conditions
 
 
 def serialize_position_transaction(txn: Transaction, position: Optional[Position] = None) -> dict:
@@ -183,7 +183,7 @@ def build_position_list_impl(
     if symbol:
         # symbol 同时匹配「展示形态」与 #1662 的「归一身份键」，取并集：存量行
         # symbol_norm 可能为空、只有新写入行保证有值，只用其一都会漏命中。
-        # 判定收口在 `services/symbol_scope.py`（三种 venue 归一候选的详细理由见其模块注释），
+        # 判定收口在 `services/common/symbol_scope.py`（三种 venue 归一候选的详细理由见其模块注释），
         # 与产品级 XIRR（#1972 `scope=symbol`）**共用同一份口径**——两边各写一份，
         # 迟早漂移成「列表里有三行、年化只算了两行」的自相矛盾详情页。
         query = query.filter(or_(*build_position_symbol_conditions(symbol)))

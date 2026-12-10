@@ -315,7 +315,7 @@ def build_symbol_behavior(
 
     from app.core.asset_types import EXCLUDED_ASSET_TYPES
     from app.domains.transactions.models import Transaction
-    from app.services.symbol_scope import build_transaction_symbol_conditions, query_positions_by_symbol
+    from app.services.common.symbol_scope import build_transaction_symbol_conditions, query_positions_by_symbol
 
     if not symbol:
         raise ValueError('缺少 symbol 参数')

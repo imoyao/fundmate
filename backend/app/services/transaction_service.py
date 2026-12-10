@@ -31,13 +31,13 @@ from app.domains.transactions.dates import (
     order_by_effective_day as _order_by_effective_day,
 )
 from app.domains.transactions.models import Transaction
+from app.services.common.symbol_scope import build_transaction_symbol_conditions
 from app.services.conversion_meta import (
     conversion_leg_condition,
     group_fields,
     non_grouped_leg_condition,
     transfer_leg_condition,
 )
-from app.services.symbol_scope import build_transaction_symbol_conditions
 from app.services.trade_timeline import build_contribution_map
 from app.services.txn_name_resolver import (
     POSITION_STATE_CLEARED,

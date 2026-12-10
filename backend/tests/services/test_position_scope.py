@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""持仓可见性口径（`services/position_scope.py`）的回归网 —— issue #2343 第一步。
+"""持仓可见性口径（`services/common/position_scope.py`）的回归网 —— issue #2343 第一步。
 
 ## 锁的是什么
 
@@ -22,8 +22,8 @@ from app.core.constants import OwnershipStatus
 from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
+from app.services.common.position_scope import active_holdings, exclude_cleared
 from app.services.ledger.ledger_service import LedgerService
-from app.services.position_scope import active_holdings, exclude_cleared
 
 
 @pytest.fixture

@@ -12,7 +12,7 @@ import pytest
 from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
-from app.services.sell_gap_guard import REASON_NO_BUY, REASON_PARTIAL, evaluate_sell_gaps
+from app.services.common.sell_gap_guard import REASON_NO_BUY, REASON_PARTIAL, evaluate_sell_gaps
 
 TODAY = date(2026, 12, 6)
 

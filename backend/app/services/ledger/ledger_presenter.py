@@ -7,7 +7,7 @@
   `app/services/`，视图只做 HTTP 编排」。出参序列化（字段名、label 兜底、
   单位换算）属于**口径**，不是 HTTP 编排——留在视图里会让账户域视图随字段增长
   持续变厚，而这类变厚没有任何收益。
-- **既有先例**：`services/position_presenter.py`（`enrich_position_dict`）已经把
+- **既有先例**：`services/common/position_presenter.py`（`enrich_position_dict`）已经把
   持仓侧的同类序列化下沉到 services，两侧视图各自 import。本模块与它同构。
 - **成员归属字段（#1173）**：账户要带出「归属家庭成员」的 ID 与称谓。称谓映射
   由调用方**一次性查好**传入（`family_member_service.member_name_map`），

@@ -24,7 +24,7 @@ from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import ConvertibleBondTerm, Security
 from app.domains.watchlist.models import WatchlistGroup, WatchlistItem, WatchlistItemGroup, WatchlistItemTag
 from app.services import async_backfill
-from app.services.position_scope import active_holdings
+from app.services.common.position_scope import active_holdings
 
 GROUP_COLORS = {
     'all': '#999',

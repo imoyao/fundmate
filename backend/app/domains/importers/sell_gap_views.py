@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """卖出前兜底检查（D152 第 4 点）：只看不写，回答「要不要问用户一句」。
 
-判据与实现全在 :mod:`app.services.sell_gap_guard`；本文件只做 HTTP 编排与可见性收口。
+判据与实现全在 :mod:`app.services.common.sell_gap_guard`；本文件只做 HTTP 编排与可见性收口。
 放在导入域下是因为**孤儿卖出只在导入路径产生**（手动卖出必须选已有持仓，
 `prepare_sell` 直接拒绝不存在的持仓），所以兜底只能挂在这条链路提交之前。
 """
@@ -12,7 +12,7 @@ from flask import abort, jsonify, request
 from app.core.auth import get_family_id
 from app.core.database import get_db
 from app.domains.ledgers.access import visible_ledger_id_set
-from app.services.sell_gap_guard import evaluate_sell_gaps
+from app.services.common.sell_gap_guard import evaluate_sell_gaps
 
 bp = APIBlueprint('importers_sell_gap', __name__, url_prefix='/api/importers')
 

@@ -39,11 +39,11 @@ from sqlalchemy.orm import Session
 
 from app.domains.reconciliation.models import ReconciliationDiscrepancy
 from app.domains.transactions.models import Transaction
+from app.services.common.transaction_symbol_scope import symbol_identity_candidates
 from app.services.position_recompute_entry import assert_recompute_keeps_position, recompute_with_audit
 from app.services.position_write_support import _find_existing_position
 from app.services.reconciliation_adjustment import recompute_linked_discrepancy
 from app.services.reconciliation_theory import has_anchor
-from app.services.transaction_symbol_scope import symbol_identity_candidates
 
 DEFAULT_REASON = '对账工作台：按流水重算份额'
 

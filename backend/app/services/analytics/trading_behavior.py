@@ -44,9 +44,9 @@ from app.domains.price_history.models import PriceHistory
 from app.domains.transactions.dates import earliest_confirm_day, txn_day
 from app.domains.transactions.models import Transaction
 from app.services.analytics.behavior import compute_behavior_stats
-from app.services.position_scope import active_holdings
+from app.services.common.position_scope import active_holdings
+from app.services.common.symbol_scope import build_transaction_symbol_conditions
 from app.services.position_valuation import market_value_cents
-from app.services.symbol_scope import build_transaction_symbol_conditions
 
 # 买点分位的回看窗口（自然日）与最小样本：低于 20 个交易日的分位没有意义
 PRICE_LOOKBACK_DAYS = 365

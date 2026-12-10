@@ -40,8 +40,8 @@ from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import ConvertibleBondAdjustLog, ConvertibleBondTerm, Security
 from app.domains.watchlist.models import WatchlistGroup, WatchlistItem, WatchlistItemGroup, WatchlistItemTag
 from app.domains.watchlist.schemas import WatchlistItemOut
+from app.services.common.position_scope import active_holdings
 from app.services.fund_metrics import compute_max_drawdown, load_nav_points
-from app.services.position_scope import active_holdings
 from app.services.watchlist_service import (
     _build_quote,
     bare_code_of,

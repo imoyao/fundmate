@@ -31,11 +31,11 @@ from app.domains.funds.models import DailyWorth, Fund
 from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.transactions.models import Transaction
-from app.services.position_scope import exclude_shadow
+from app.services.common.position_scope import exclude_shadow
+from app.services.common.symbol_scope import build_transaction_symbol_conditions
+from app.services.common.transaction_symbol_scope import build_transaction_scope
 from app.services.strategy_engine.behavior_profile import TradeRecord
 from app.services.strategy_engine.contracts import SeriesPoint
-from app.services.symbol_scope import build_transaction_symbol_conditions
-from app.services.transaction_symbol_scope import build_transaction_scope
 
 #: 场内/场外都可能出现的前缀形态；取数字尾部 6 位作为基金裸码
 _FUND_CODE_RE = re.compile(r'\d+')
