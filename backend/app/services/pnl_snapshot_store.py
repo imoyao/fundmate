@@ -149,6 +149,10 @@ def load_days(
     发现区间内有旧版本行 ⇒ 先 `purge_all` 再回 `{}`（口径换版自愈）。
     这一步刻意**不做**「按版本过滤就完事」：不清理的话，从未被重新读到的日期
     会永远留着旧版本行占盘，且下次换版又要重新判一次。
+
+    **只读会话（`materialize_enabled` 为 False）不清表**：清表同样是写、同样抢锁，
+    换来的「自愈」也得靠后续提交才成立。这类会话直接当作没有缓存，等下一次
+    可提交流程（HTTP / job）读到旧版本行时照常整表作废并回填。
     """
     rows = (
         _scope(db.query(PnlDailySnapshot), family_id, ledger_id)
@@ -159,6 +163,8 @@ def load_days(
         .all()
     )
     stale = [r for r in rows if r.caliber_version != CALIBER_VERSION]
+    if stale and not materialize_enabled(db):  # 前向引用：开关段在本函数下方
+        return {}
     if stale:
         purged = purge_all(db)
         logger.info(
@@ -169,6 +175,36 @@ def load_days(
         )
         return {}
     return {r.date: r for r in rows}
+
+
+# ── 物化开关（只读调用方专用）──────────────────────────────────────────────
+#: 会话级开关键：置 True 后 `build_daily_pnl_series` 只现算、不 upsert 快照行。
+#: 用 `Session.info` 而不是函数参数：物化的持久化本来就归**会话**（谁提交谁负责），
+#: 而开关要覆盖 `build_scope_excess` / `twr` / `insight` 等所有间接调用点——逐个
+#: 透传参数漏一处就是静默常错（本仓 #1926 的教训），挂会话上是构造性覆盖。
+_MATERIALIZE_OFF = 'pnl_materialize_off'
+
+
+def disable_materialize(db: Session) -> None:
+    """在该会话上关掉逐日快照物化（只读调用方用，见 `materialize_enabled`）。"""
+    db.info[_MATERIALIZE_OFF] = True
+
+
+def materialize_enabled(db: Session) -> bool:
+    """本会话是否该把现算出的缺口行 upsert 回 `pnl_daily_snapshots`。
+
+    WHY 需要这个开关（2026-12-09 真机）
+    ----------------------------------
+    物化的**持久化归调用方**：`save_days` 只 flush，落库靠请求 teardown 的 commit。
+    Agent 工具面（`ai_recognizer.tools`）用的是 `database.get_session()`，退出即
+    `close()`，未提交的写被回滚。于是工具路径上的物化**从来没真正生效过**，却付了
+    两笔账：① flush 先触发 `BEGIN IMMEDIATE`，工具执行期间抢着写锁；② 算出的行随
+    会话丢弃，下次仍全量现算（基准对比每次都重跑就是这个原因）。
+
+    只读调用方显式关掉它，既不抢锁、也不再假装有缓存。**默认开启** —— HTTP 路径
+    （teardown 提交）行为逐位不变；数值口径也不受开关影响，只影响「下次是否复用」。
+    """
+    return not db.info.get(_MATERIALIZE_OFF, False)
 
 
 def save_days(

@@ -608,3 +608,86 @@ def test_方言按本表的bind解析而非无参回落应用域(db, monkeypatch
         [{'date': dt.date(2026, 1, 5), 'daily_pnl_cents': 1, 'net_worth_cents': 100, 'rate_bp': 1, 'state': 'updown'}],
     )
     assert PnlDailySnapshot in spies, f'方言解析没用本表 bind（实际收到：{spies}）'
+
+
+# ─────────────────────── 只读调用方：只算不写 ───────────────────────
+
+
+def test_只读会话算得出同一份数但一次都不写(db, make_position, make_transaction, monkeypatch):
+    """关掉物化后：数字逐位不变，`save_days` **零调用**。
+
+    为什么「写完随会话回滚」不够：`save_days` 的 flush 已经拿走
+    `BEGIN IMMEDIATE` 写锁，回滚只抹数据、抹不掉持锁期间别人的排队
+    （2026-12-09 真机：工具路径与发起本轮对话的请求互锁，各等 33s）。
+    故判据必须是「没进写路径」，不是「最终没留下行」。
+    """
+    start, end = '2026-01-05', '2026-01-25'
+    _seed(db, make_position, make_transaction)
+    db.commit()
+    reference = _full_recompute(db, start, end)
+
+    calls = []
+    real_save = pnl_snapshot_store.save_days
+
+    def _spy(*args, **kwargs):
+        calls.append(len(args))
+        return real_save(*args, **kwargs)
+
+    monkeypatch.setattr(pnl_snapshot_store, 'save_days', _spy)
+
+    from app.services.ai_recognizer import tools
+
+    with tools._tool_session() as tdb:
+        payload = _payload(build_daily_pnl_series(tdb, 1, start, end))
+        assert _snapshot_count(tdb) == 0, '只读会话仍写了快照行'
+
+    assert calls == [], f'只读会话进了写路径（save_days 被调 {len(calls)} 次）'
+    assert payload == reference, '关掉物化后数字变了：开关不该碰口径'
+
+
+def test_默认会话照常物化(db, make_position, make_transaction, monkeypatch):
+    """对照组：不关开关就必须写——否则上一条的「零调用」可能只是没走到缺口分支。"""
+    _seed(db, make_position, make_transaction)
+    db.commit()
+    pnl_snapshot_store.purge_all(db)
+    db.commit()
+
+    calls = []
+    real_save = pnl_snapshot_store.save_days
+
+    def _spy(*args, **kwargs):
+        calls.append(len(args))
+        return real_save(*args, **kwargs)
+
+    monkeypatch.setattr(pnl_snapshot_store, 'save_days', _spy)
+
+    build_daily_pnl_series(db, 1, '2026-01-05', '2026-01-25')
+
+    assert calls, '默认会话没有物化：这条对照失效了，物化本身可能已被改坏'
+    db.commit()
+    assert _snapshot_count(db) > 0
+
+
+def test_只读会话碰到旧版本口径行也不清表(db, make_position, make_transaction):
+    """口径换版自愈（`purge_all`）在只读会话里必须跳过：**清表同样是写、同样抢锁**。
+
+    不清也不影响出数——旧版本行一律当作没有缓存，照常现算；可提交流程下次读到
+    它们时再整表作废（既有用例 `test_口径版本不符时整表作废并回填` 钉的那条路径）。
+    """
+    start, end = '2026-01-05', '2026-01-25'
+    _seed(db, make_position, make_transaction)
+    db.commit()
+    build_daily_pnl_series(db, 1, start, end)
+    db.commit()
+    assert _snapshot_count(db) > 0, '前置条件：先要有物化行，否则「不清理」无从判别'
+
+    db.query(PnlDailySnapshot).update({'caliber_version': pnl_snapshot_store.CALIBER_VERSION - 1})
+    db.commit()
+
+    from app.services.ai_recognizer import tools
+
+    with tools._tool_session() as tdb:
+        payload = build_daily_pnl_series(tdb, 1, start, end)
+        assert _snapshot_count(tdb) > 0, '只读会话把旧版本行清了：清表也是写'
+
+    assert payload['days'], '跳过清理后仍要照常出数（旧版本行当无缓存处理）'
