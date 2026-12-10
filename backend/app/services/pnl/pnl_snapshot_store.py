@@ -377,7 +377,7 @@ def _txn_invalid_from(txn: Transaction, kind: str) -> Optional[_date]:
       ⇒ 取两者较小者，保证 `[D, ∞)` 覆盖并集。
     """
     # 惰性导入：`pnl_calendar` 模块级 import 了本模块，此处再顶层导入即成环。
-    from app.services.pnl_calendar import _effective_date
+    from app.services.pnl.pnl_calendar import _effective_date
 
     dates: List[Optional[_date]] = [_effective_date(txn)]
     if kind == 'dirty':

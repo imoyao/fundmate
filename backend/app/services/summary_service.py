@@ -49,8 +49,8 @@ from app.services.ledger.ledger_cumulative_pnl import buy_fee_by_ledger, realize
 
 # 🔄 市值口径收口（#1174）：仪表盘市值统一委托唯一口径，override / balance / nav 一并覆盖
 from app.services.nav_service import NavService
-from app.services.pnl_fees import family_buy_fee_cents
-from app.services.pnl_service import (
+from app.services.pnl.pnl_fees import family_buy_fee_cents
+from app.services.pnl.pnl_service import (
     family_realized_pnl_cents,
     net_invested_by_position,
     position_pnl_cents,
@@ -622,7 +622,7 @@ def get_summary_data(
     口径（D127 双口径）：**顶层 = 当前用户可见账户**；``family_scope`` 是家庭对照块，
     只在金额真的不同时下发（判据与边界见 ``_family_scope_block``）。
 
-    盈亏口径见 `services/pnl_service.py`（#1183）：
+    盈亏口径见 `services/pnl/pnl_service.py`（#1183）：
     - realized   已实现：卖出结转盈亏 + 现金分红，以**流水**为事实源（清仓后仍可查）
     - unrealized 未实现：持仓浮动盈亏 = 市值 − 成本基数
     - total      总盈亏 = realized + unrealized − buy_fee（费用口径见 `pnl_fees`）

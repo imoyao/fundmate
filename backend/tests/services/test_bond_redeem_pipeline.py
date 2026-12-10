@@ -19,7 +19,7 @@ from datetime import datetime
 import pytest
 
 from app.domains.positions.models import Position
-from app.services.pnl_service import (
+from app.services.pnl.pnl_service import (
     compute_redeem_realized_cents,
     compute_sell_realized_cents,
     net_invested_by_position,

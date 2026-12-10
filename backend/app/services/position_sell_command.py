@@ -65,7 +65,7 @@ from app.domains.funds.models import Fund
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.positions.state import is_backfill_of_past, mark_position_cleared
-from app.services.pnl_service import compute_sell_realized_cents
+from app.services.pnl.pnl_service import compute_sell_realized_cents
 from app.services.position_write_support import (
     _fee_breakdown_kwargs,
     _get_asset_type,

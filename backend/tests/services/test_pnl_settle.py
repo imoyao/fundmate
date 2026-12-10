@@ -14,7 +14,7 @@
 from datetime import date, datetime, timedelta
 
 from app.core.time_utils import today_shanghai
-from app.services.pnl_settle import is_settled_today
+from app.services.pnl.pnl_settle import is_settled_today
 
 
 def test_today_yields_true():

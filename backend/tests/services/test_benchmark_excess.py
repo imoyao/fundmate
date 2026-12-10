@@ -26,7 +26,7 @@ from app.services.analytics.interval_rate_guard import (
     BASELINE_NOT_REPRESENTATIVE,
     unrepresentative_rate_reason,
 )
-from app.services.pnl_calendar import build_daily_pnl_series
+from app.services.pnl.pnl_calendar import build_daily_pnl_series
 
 D1 = dt.date(2026, 1, 5)  # 买入日（基线前一日的资产从这天起有值）
 D2 = dt.date(2026, 1, 6)  # 区间首日

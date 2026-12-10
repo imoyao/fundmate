@@ -45,7 +45,7 @@ from typing import List, Optional, Sequence, Tuple
 from sqlalchemy.orm import Session
 
 from app.domains.ledgers.models import Ledger
-from app.services.pnl_calendar import build_daily_pnl_series
+from app.services.pnl.pnl_calendar import build_daily_pnl_series
 from app.services.scope import ERR_MUTEX, family_ledger_ids, member_ledger_ids
 
 #: 支持的作用域（顺序即报错文案里的顺序）
