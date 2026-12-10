@@ -200,15 +200,10 @@ defineExpose({ focus });
   --input-textarea-padding: 4px 2px;
   --input-textarea-resize: none;
 
-  /* ⚠️ hover 也必须掐掉（2026-12 用户反馈「框线难看」的真凶）：
-     输入基线（element-plus.scss:206）给输入框的 hover 反馈是「1px 品牌色内描边」，
-     在 46px 高的表单框里是合理的提示，但套进 880px 宽的胶囊后，它被画成
-     **一个只包住文字区的直角矩形**，与圆角胶囊打架 —— 实测计算值
-     `rgb(246, 153, 136) 0 0 0 1px inset`（= --brand-500），截图上就是一条
-     从「深度思考」右侧拉到发送按钮左侧的红线。
-     hover 表达统一收到胶囊这一层（下方 :hover），「一个形状只画一次」。 */
-  --input-hover-border-color: transparent;
-
+  /* hover 的内层描边由下方 `.chat-input-field` 掐掉（不在这一层写，原因同
+     --input-focus-shadow：自定义属性在声明处替换，写在这里胶囊读到的也会是 transparent）。
+     胶囊的 hover 反馈直接读**全局令牌** --input-hover-border-color —— 与全站表单
+     同一个表达式，颜色只在基线里定义一次（D169）。 */
   display: flex;
   gap: 6px;
   align-items: flex-end;
@@ -221,15 +216,15 @@ defineExpose({ focus });
     border-color 0.15s ease,
     box-shadow 0.15s ease;
 
-  /* hover：只在胶囊**自己的边框**上做（整圈圆角、一根线），不再让内层描第二圈。
-     用 40% 品牌色而不是实底品牌色：hover 是「可以点这里」的弱提示，实底
-     --brand-500 在 880px 周长上会盖过 focus，层级就倒了（hover 弱 → focus 强）。
+  /* hover：只在胶囊**自己的边框**上做（整圈圆角、一根线），内层不描第二圈。
+     颜色读全局 --input-hover-border-color，不在这里另配一份 —— 全站输入框的
+     hover 强弱只在 element-plus.scss 定义一次（D169）。
 
      ⚠️ 必须 `:not(:has(textarea:focus))`，不能靠书写顺序：`:hover` 与
      `:has(textarea:focus)` 的特异性同为 (0,2,0)，顺序一变焦点态就被 hover 边色
      覆盖，「border 让位给柔光环」的前提失效，两圈叠一起。 */
   &:hover:not(:has(textarea:focus)) {
-    border-color: color-mix(in srgb, var(--brand-500) 40%, transparent);
+    border-color: var(--input-hover-border-color);
   }
 
   /* 焦点样式**只画一次**：border 让位给焦点环（透明），只留干净的一环。
@@ -308,13 +303,15 @@ defineExpose({ focus });
 /* 输入区吃满中间剩余宽度；min-width: 0 是 flex 子项默认 auto 的必需补丁，
    否则长 placeholder / 长文本会把胶囊撑破（同 .agent-rail 的坑）。
 
-   ⚠️ `--input-focus-shadow: none` **写在字段上、不写在胶囊上**（2026-12 实测）：
-   自定义属性在声明处就完成替换，写在外层会让胶囊自己读到的值也变成 none
-   （`box-shadow: var(--input-focus-shadow)` 直接失效、聚焦时毫无反馈）。写在字段上
-   只掐掉内部 textarea 自己那一圈（EP 的 `.el-textarea__inner:focus`），胶囊仍能读到
-   `:root` 基线的柔光环——焦点样式全页仍只有一个来源。 */
+   ⚠️ `--input-focus-shadow: none` 与 `--input-hover-border-color: transparent`
+   **都写在字段上、不写在胶囊上**（2026-12 实测）：自定义属性在声明处就完成替换，
+   写在外层会让胶囊自己读到的值也变成 none / transparent（`box-shadow: var(...)`
+   直接失效、hover 边也不亮）。写在字段上只掐掉内部 textarea 自己那一圈
+   （EP 的 `.el-textarea__inner:focus` / hover 内描边），胶囊仍能读到 `:root`
+   基线的柔光环与 hover 边——样式全页仍只有一个来源。 */
 .chat-input-field {
   --input-focus-shadow: none;
+  --input-hover-border-color: transparent;
 
   flex: 1;
   min-width: 0;

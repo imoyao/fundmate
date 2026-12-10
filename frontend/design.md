@@ -520,7 +520,7 @@ sessionStorage，其生命周期仅单标签页会话，重启浏览器 / 新开
 |------|--------|----------------------|
 | `--input-bg` | `var(--bg-card)` | agent 输入药丸设 `transparent`（药丸自带底色） |
 | `--input-border-color` | `var(--border-default)` | agent 设 `transparent` |
-| `--input-hover-border-color` | `var(--brand-500)` | agent 输入药丸设 `transparent`（hover 反馈改在药丸边框上，内层不许描第二圈） |
+| `--input-hover-border-color` | `color-mix(in srgb, var(--brand-500) 45%, var(--border-default))` | agent 输入药丸在内层设 `transparent`（hover 反馈改在药丸边框上，且直接读本令牌，不另配色） |
 | `--input-focus-border-color` | `var(--brand-700)` | 改焦点色时**必须与 `--input-focus-shadow` 同时覆盖** |
 | `--input-focus-shadow` | `inset 1px 品牌色 + 3px 12% 品牌柔光`（**单环**） | OCR / 识别导入柔环（40% 品牌 400）、agent `none` |
 | `--input-radius` | `var(--radius-sm)` | 标签搜索框 `--radius-pill`、agent 药丸 `0` |
@@ -532,12 +532,46 @@ sessionStorage，其生命周期仅单标签页会话，重启浏览器 / 新开
 > **坑**：CSS 自定义属性的 `var()` 在**声明处**替换 —— 页面只改 `--input-focus-border-color`
 > 不会传导进默认的 `--input-focus-shadow`，要改焦点观感请直接覆盖 `--input-focus-shadow` 本身。
 
-> **agent 输入药丸的 hover**（2026-12 用户截图反馈）：`--input-hover-border-color` 必须覆盖成
-> `transparent`，否则 hover 时会冒出一个**只包住文字区的直角品牌色矩形**
-> （实测 `rgb(246,153,136) 0 0 0 1px inset`）—— 在 40px 高的表单框里它是「可以输入」的提示，
-> 铺到 880px 宽的胶囊里就成了一条从开关右侧拉到发送按钮的红线，与圆角形状直接打架。
-> hover 反馈改由药丸自身的 `:hover` 边框承担（40% 品牌色，整圈圆角），
-> 与 focus 环（`--input-focus-shadow`）共用同一个形状：**一个形状只画一次**。
+> **hover 为什么不是纯品牌色**（D169，2026-12 全站输入框审计）：`--brand-500`（`#F69988`）
+> 与 `--color-danger`（`#E34F38`）同色系，1px 铺在 900px 宽的下拉上（手工录入页实测）会被
+> 读成「校验失败」；在 132px 的筛选器上则是一条刺眼的粉线。故 hover 降为「品牌 45% + 边框色」
+> 的混合暖粉——仍属品牌色系，是静态暖边框（`--border-default`）同一条色带上的强档。
+> **hover 弱提示 / focus 强提示**的层级由此成立。颜色只在 `:root` 定义一次，全站（含 agent
+> 胶囊）读同一个变量。
+
+> **agent 输入药丸的 hover**（2026-12 用户截图反馈）：`--input-hover-border-color` 必须在
+> **内层字段**（`.chat-input-field`）覆盖成 `transparent`，否则 hover 时会冒出一个**只包住
+> 文字区的直角品牌色矩形**（实测 `rgb(246,153,136) 0 0 0 1px inset`）——在 40px 高的表单框里
+> 它是「可以输入」的提示，铺到 880px 宽的胶囊里就成了一条从开关右侧拉到发送按钮的红线，
+> 与圆角形状直接打架。
+>
+> 覆盖必须写在**内层**而不是胶囊上：自定义属性在声明处完成替换，写在胶囊上会让胶囊自己读到的
+> 值也变成 `transparent`（hover 边静默失效）。hover 反馈改由药丸自身的 `:hover` 边框承担，
+> 值直接取 `var(--input-hover-border-color)` —— **不在页面里另配色**，与 focus 环
+> （`--input-focus-shadow`）共用同一个形状：**一个形状只画一次**。
+
+**把输入框嵌进圆柱容器（药丸 / 胶囊）的标准配方** —— 别自己发明五个令牌：
+
+```scss
+.pill {                      /* 容器：自己承担底色、边框、hover、focus */
+  --input-bg: transparent;
+  --input-border-color: transparent;
+  --input-radius: 0;         /* 内框不画圆角：它本来就不该被看见 */
+  /* …容器自身的 border/radius/hover/focus 用全局令牌 */
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+
+  &:hover:not(:has(input:focus, textarea:focus)) { border-color: var(--input-hover-border-color); }
+  &:has(input:focus, textarea:focus) { border-color: transparent; box-shadow: var(--input-focus-shadow); }
+}
+.field {                     /* 内层：掐掉控件自己那一圈，写在**这一层** */
+  --input-focus-shadow: none;
+  --input-hover-border-color: transparent;
+}
+```
+
+判据：容器 hover / focus 时**只有一圈**，且形状等于容器圆角；内层控件的 `box-shadow`
+在任何状态下都不含不透明色。
 
 #### 2. 焦点表达（亮 / 暗完全一致，**只有一环**）
 
