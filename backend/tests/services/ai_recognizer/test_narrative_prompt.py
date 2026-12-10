@@ -73,6 +73,17 @@ def test_contract_keeps_gap_disclosure_for_asked_points():
     assert '不要回避' in prompt
 
 
+def test_contract_bans_numbered_subquestion_layout():
+    """2026-12-10 用户实测：四连问被答成「子问一/子问二」编号排布，逐条塞缺口。
+
+    语气规则必须与 D106 分段要求兼容：数据点仍按段分开（数字归属判据依赖分段），
+    禁的是编号式排布与逐条重复缺口话术。
+    """
+    prompt = _prompt()
+    assert '不要用「子问一/子问二」这类编号' in prompt
+    assert '合并成一句话' in prompt
+
+
 def test_old_unconditional_gap_sentence_is_gone():
     """回归锁：旧句式被加回来时，上面两条仍可能命中，bug 会静默复活。"""
     assert '如数据来源、未包含的指标' not in narrative_prompt.OUTPUT_CONTRACT

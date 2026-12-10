@@ -15,6 +15,8 @@ KEY_PHRASES = (
     '宁可说「我不知道」，不可编造答案',  # §4 标注的最管用一句：给模型安全出口
     '自查三问',  # 回复前三条逐条确认
     '不能：预测涨跌；评判基金经理好坏；给出买卖建议；保证任何策略有效',  # can/cannot 清单
+    '穷尽后才如实说明「这份数据里没有」',  # 2026-12-10：缺口≠终局，先换工具/口径再取证
+    '属于分析框架，应当主动给',  # 2026-12-10：合规约束的是指令，不是分析
 )
 
 
@@ -51,3 +53,15 @@ def test_l1_is_single_constant_reused_by_decision_prompt():
     """决策轮拼的是常量本体（而非复制的相似文本）——两轮只能通过改这一处同步。"""
     assert agent_loop._L1_DATA_TRUTH in agent_loop._decision_system_prompt()
     assert agent_loop._L1_DATA_TRUTH.count('宁可说「我不知道」') == 1
+
+
+def test_decision_prompt_routes_multi_subquestion_to_plan():
+    """2026-12-10 用户实测：四连问只调了一个工具，其余子问被判「数据里没有」。
+
+    旧决策提示「执行能覆盖其中核心问题的那个工具作答」与 plan_executor 的多步
+    编排打架，模型照旧句挑了单工具。改后必须指路 plan，并回归锁旧句不复活。
+    """
+    prompt = agent_loop.AGENT_SYSTEM_PROMPT
+    assert '优先输出 plan 数组' in prompt
+    assert '不要只挑一个工具' in prompt
+    assert '执行能覆盖其中核心问题的那个工具作答' not in prompt
