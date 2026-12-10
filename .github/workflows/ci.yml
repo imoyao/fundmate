@@ -1443,6 +1443,21 @@ jobs:
         run: python -m unittest scripts.tests.test_supabase_env_separation -v
         working-directory: ${{ github.workspace }}
 
+      # env 键集合一致性：任一 env 文件出现模板没登记的键，本地明文配置就会
+      # 在换机器/换环境时缺一项。实证 2026-12-10：后端真实 .env 的 35 个键里有
+      # 20 个模板完全没有，四个既有守卫全绿——没有一条管键集合。
+      # 判据边界（只查文件键 ⊆ 对应模板，不查代码读取集/模板键使用率）见脚本 docstring；
+      # 回归网 scripts/tests/test_env_key_consistency.py（9 条，3 个变异探针已实测转红）。
+      # 不新增 job：并入本 job，也就不必动 gate.needs。
+      - name: 检查 env 文件键是否都在 .env.example 登记（阻断）
+        run: python scripts/guard_env_key_consistency.py
+        working-directory: ${{ github.workspace }}
+
+      - name: env 键一致性守门回归网（阻断）
+        if: ${{ always() }}
+        run: python -m unittest scripts.tests.test_env_key_consistency -v
+        working-directory: ${{ github.workspace }}
+
   gate:
     name: 质量门禁汇总
     if: ${{ always() && github.event_name == 'pull_request' }}
