@@ -22,7 +22,7 @@ from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.models import Transaction
-from app.services.ledger_write_service import update_ledger_transaction
+from app.services.ledger.ledger_write_service import update_ledger_transaction
 
 
 @pytest.fixture
@@ -114,7 +114,7 @@ def test_import_hash_clearing_is_not_audited_as_user_field(db, ledger):
 
 def test_edit_confirm_date_earlier_than_trade_date_rejected(db, ledger):
     """确认日早于交易日 ⇒ 400（口径错乱，不允许落库）。"""
-    from app.services.ledger_write_service import LedgerWriteError
+    from app.services.ledger.ledger_write_service import LedgerWriteError
 
     txn = _txn(db, ledger, trade_date=date(2026, 1, 6))
     with pytest.raises(LedgerWriteError, match='确认日不能早于交易日期'):
@@ -123,7 +123,7 @@ def test_edit_confirm_date_earlier_than_trade_date_rejected(db, ledger):
 
 def test_edit_trade_date_earlier_than_existing_confirm_date_rejected(db, ledger):
     """只改交易日、把既有确认日落在过去 ⇒ 同样 400（终值把关，不区分改的是哪列）。"""
-    from app.services.ledger_write_service import LedgerWriteError
+    from app.services.ledger.ledger_write_service import LedgerWriteError
 
     txn = _txn(db, ledger, confirm_date=date(2026, 1, 8))
     with pytest.raises(LedgerWriteError, match='确认日不能早于交易日期'):

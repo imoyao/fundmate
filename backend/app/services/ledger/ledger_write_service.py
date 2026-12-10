@@ -34,7 +34,6 @@ from app.domains.ledgers.visibility import VISIBILITY_PRIVATE
 from app.domains.positions.models import Position, PositionImportMeta, SalesInstitution
 from app.domains.transactions.dates import patch_txn_dates
 from app.domains.transactions.models import Transaction
-from app.services import ledger_category_guard as guard
 from app.services import transaction_edit
 from app.services.family_member_service import (
     FamilyMemberError,
@@ -42,7 +41,8 @@ from app.services.family_member_service import (
     resolve_owner_member,
 )
 from app.services.fund_service import FundService
-from app.services.ledger_fund_swap import swap_linked_money_fund
+from app.services.ledger import ledger_category_guard as guard
+from app.services.ledger.ledger_fund_swap import swap_linked_money_fund
 from app.services.position_service import PositionService
 
 

@@ -2,7 +2,7 @@
 """账本迁移 / 孤儿治理的服务层单测（#1606）。
 
 存在的意义：这些**业务规则**（三分类与决议、去重/合并、守恒校验、单事务回滚、
-孤儿归入与清理）下沉到 `services/ledger_migration_service.py` 后，**不必起 HTTP 栈**
+孤儿归入与清理）下沉到 `services/ledger/ledger_migration_service.py` 后，**不必起 HTTP 栈**
 即可直接测——这正是 #1606 的收益之一（此前跨账户迁移这种高风险操作没有服务层测试入口）。
 
 分工：本文件钉**服务层语义**（含异常类型与状态码）；对外 API 契约（端点、状态码、
@@ -17,7 +17,7 @@ from app.domains.assets.models import Asset
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position, SalesInstitution
 from app.domains.transactions.models import Transaction
-from app.services import ledger_migration_service as svc
+from app.services.ledger import ledger_migration_service as svc
 
 
 def _ledger(db, name, ledger_type='fund', **kwargs):

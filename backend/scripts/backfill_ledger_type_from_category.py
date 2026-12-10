@@ -25,7 +25,7 @@
 
 ## 后果（为什么必须修，而不是「反正徽标已经读 channel_category 了」）
 
-``LedgerService._apply_ledger_stats``（``app/services/ledger_service.py``）按
+``LedgerService._apply_ledger_stats``（``app/services/ledger/ledger_service.py``）按
 ``ledger.ledger_type`` 分发统计口径：
 
 - ``stock / fund / e_account`` → ``get_portfolio_stats``；

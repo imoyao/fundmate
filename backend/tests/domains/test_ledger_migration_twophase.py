@@ -307,7 +307,7 @@ class TestMigrationConflictResolution:
         注入点随 #1606 从 `domains.ledgers.views` 迁到 `services.ledger_migration_service`
         （守恒校验是业务规则，已下沉服务层）。
         """
-        from app.services import ledger_migration_service as migration_svc
+        from app.services.ledger import ledger_migration_service as migration_svc
 
         src_id, tgt_id = _make_pair(client)
         db.add(_pos('000001', '基金一', src_id, '基金源', 100, 10.0))

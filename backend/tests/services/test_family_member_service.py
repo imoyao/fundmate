@@ -5,7 +5,7 @@
 
 1. **成员档案 CRUD 的业务规则**（`services/family_member_service.py`）：
    称谓非空/限长、角色词表校验、成员必须属同一家庭、删除是软删。
-2. **账户归属的写路径**（`services/ledger_write_service.py`）：
+2. **账户归属的写路径**（`services/ledger/ledger_write_service.py`）：
    `owner_member_id` 必须在白名单里显式处理——该模块用 `if 'X' in data:` 逐字段
    过滤，**未列出的键被静默忽略**。漏写这个分支的症状是「前端传了成员、
    保存成功、但归属没变」，且**不报任何错**。本文件用「传了就生效」反向钉死。
@@ -39,7 +39,7 @@ from app.services.family_member_service import (
     resolve_owner_member,
     update_member,
 )
-from app.services.ledger_write_service import LedgerWriteError, create_ledger, update_ledger
+from app.services.ledger.ledger_write_service import LedgerWriteError, create_ledger, update_ledger
 from app.services.pnl_service import family_realized_pnl_cents, realized_pnl_by_position
 from app.services.position_service import PositionService
 from app.services.summary_service import family_totals, get_summary_data

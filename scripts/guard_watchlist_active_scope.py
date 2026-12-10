@@ -36,7 +36,7 @@ R6 **目标清单不许漏**：``backend/app/services/watchlist*.py`` 若出现�
 ----------
 - **不判运行时行为**：``shadow`` / ``cleared`` 真的不进统计由
   ``backend/tests/domains/test_watchlist_holding_scope.py`` 钉住；本守卫只保证接线在。
-- **不扫别的模块**：``position_display.py`` / ``ledger_service.py`` 等已各自走统一入口，
+- **不扫别的模块**：``position_display.py`` / ``ledger/ledger_service.py`` 等已各自走统一入口，
   各自有测试；本守卫的边界就是 watchlist 两个模块（新增模块走 R6 显式登记）。
 - **不判 SQL 语义**：``active_holdings(select(...))`` 在 SQLAlchemy 里未必合法，
   本守卫只认 AST 包装形态；2.x ``select()`` 的刻意全量例外已列进白名单。
