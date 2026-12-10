@@ -6,6 +6,7 @@
 （orchestrator_holdings.HoldingsMixin）经 ImportOrchestrator 组合复用。
 """
 
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from decimal import InvalidOperation as decimal_InvalidOperation
@@ -80,6 +81,17 @@ def refresh_prices_best_effort(db) -> Optional[dict]:
     except Exception as e:  # noqa: BLE001 - 回写失败不阻断导入
         logger.warning(f'导入后现价回写失败（不影响导入，待下次调度补齐）: {e}')
         return None
+
+
+@dataclass
+class _CommitOutcome:
+    """单条记录落库结果：各计数位独立（一条记录可同时「入库 + 保留 + 孤儿」）。"""
+
+    imported: bool = False
+    skipped: bool = False
+    orphan: bool = False
+    keep_blocked: bool = False
+    error: Optional[Dict[str, Any]] = None
 
 
 class CommitMixin:
@@ -312,164 +324,7 @@ class CommitMixin:
                 # 已 flush 的部分写入后继续（与 E6 对账侧口径一致）；SQLAlchemyError 仍保持
                 # 整体失败语义（数据库级错误，回滚全部并 raise，见下方 except 分支）。
                 with self.db.begin_nested():
-                    if record.keep_duplicate and record.import_hash:
-                        # #1882 决策 (a) 真插入：原件仍在 → 换确定性后缀绕开复合唯一约束；
-                        # 原件已被删 → 它已非重复，保持原 hash 走正常去重（保持再导入语义）。
-                        original_exists = (
-                            self.db.query(Transaction)
-                            .filter_by(
-                                import_hash=record.import_hash,
-                                ledger_id=record.ledger_id,
-                                family_id=self.family_id,
-                            )
-                            .first()
-                        )
-                        if original_exists:
-                            record.import_hash = record.import_hash + KEEP_HASH_SUFFIX
-                    if record.import_hash:
-                        existing = (
-                            self.db.query(Transaction)
-                            .filter_by(
-                                import_hash=record.import_hash,
-                                ledger_id=record.ledger_id,
-                                family_id=self.family_id,
-                            )
-                            .first()
-                        )
-                        if existing:
-                            if record.keep_duplicate:
-                                # 保留行命中去重 = 此前已勾选保留过（后缀自幂等，不叠第三份）
-                                kept_duplicates_blocked += 1
-                            else:
-                                skipped += 1
-                            continue
-
-                    # ---- 现金管理类产品 ----
-                    if record.asset_type in ('cash', 'money_fund'):
-                        data = self._build_import_data(record)
-                        entry_status = None
-                        if not data.get('ledger_id'):
-                            logger.warning('现金管理产品缺少 ledger_id，跳过')
-                            skipped += 1  # B4 修复：缺 ledger_id 跳过时计入 skipped（原漏计数）
-                            continue
-                        ledger_id = data['ledger_id']
-                        target_ledger = self.db.query(Ledger).filter_by(id=ledger_id, family_id=self.family_id).first()
-                        if not target_ledger:
-                            # 账本不存在时不写悬空 id（汇点会拦）：保留 pending_cash，
-                            # 流水以无账本形态落库，再由「未归置数据」归置。
-                            entry_status = 'pending_cash'
-                            data['account_name'] = data.get('account_name', '')
-                            data['ledger_id'] = None
-                        else:
-                            # #1067 现金归属：卖出/赎回/分红/货基回款一律留在投资账本本身，
-                            # 不改写 ledger_id 到绑定的现金账户（系统自动搬账 = 凭空生成一笔银证转账）。
-                            # 仅 #1010 的显式转账行（is_cash_transfer）才在银行侧生成反向流水；
-                            # 跨账本重导由 #1065 的 (ledger_id, import_hash) 复合约束自然去重。
-                            data['account_name'] = target_ledger.name
-                        # net_amount 转换为分
-                        amount_cents = Money.yuan_to_cents(abs(data['net_amount']))
-                        TransactionService.create(
-                            db=self.db,
-                            txn_type=data['op_type'],
-                            trade_date=data.get('trade_date'),
-                            confirm_date=data.get('confirm_date'),
-                            asset_type=data.get('type'),
-                            quantity=0,
-                            price=0,
-                            fee=0,
-                            amount=amount_cents,
-                            status='success',
-                            position_name=data.get('name', ''),
-                            ledger_id=data['ledger_id'],
-                            account_name=data.get('account_name', ''),
-                            notes=data.get('notes', ''),
-                            import_hash=data.get('import_hash'),
-                            entry_status=entry_status,
-                            family_id=self.family_id,
-                        )
-                        imported += 1
-                        if record.keep_duplicate:  # #1882：勾选保留行入库单独计数
-                            kept_duplicates += 1
-                        orphan_count += 1
-                        continue
-
-                    # ---- 常规投资品种 ----
-                    data = self._build_import_data(record)
-                    if not data.get('ledger_id'):
-                        commit_errors.append(ledger_guard.missing_ledger_error(record))
-                        continue
-                    bt = record.business_type
-
-                    # 基本校验
-                    if bt in (
-                        BusinessType.BUY.code,
-                        BusinessType.DEPOSIT.code,
-                        BusinessType.SELL.code,
-                        BusinessType.WITHDRAW.code,
-                    ):
-                        err = ledger_guard.regular_field_error(
-                            data, bt in (BusinessType.BUY.code, BusinessType.DEPOSIT.code)
-                        )
-                        if err:
-                            commit_errors.append(ledger_guard.commit_error(record, err))
-                            continue
-
-                    # 特殊操作：扣税
-                    if bt == BusinessType.TAX.code:
-                        # net_amount 是元，转为分，扣税为负值
-                        tax_cents = -Money.yuan_to_cents(abs(data['net_amount']))
-                        TransactionService.create(
-                            db=self.db,
-                            position_id=None,
-                            txn_type='dividend_tax',
-                            trade_date=data.get('trade_date'),
-                            confirm_date=data.get('confirm_date'),
-                            asset_type=data.get('type'),
-                            quantity=0,
-                            price=0,
-                            fee=0,
-                            amount=tax_cents,
-                            status='success',
-                            position_name=data.get('name', data['symbol']),
-                            account_name=data.get('account_name', ''),
-                            ledger_id=data.get('ledger_id'),
-                            notes=data.get('notes') or '股息红利扣税',
-                            import_hash=data.get('import_hash'),
-                            entry_status='orphan',
-                            link_group_id=data.get('link_group_id'),
-                            family_id=self.family_id,
-                        )
-                        orphan_count += 1
-                        imported += 1
-                        if record.keep_duplicate:  # #1882：勾选保留行入库单独计数
-                            kept_duplicates += 1
-                        continue
-
-                    # 特殊操作：债券兑付（#2832：关联持仓扣份额，不再是孤儿）
-                    # 金额取交割单「发生金额」（到账净额，含应计利息），不是「成交均价 × 数量」；
-                    # 兑付量 > 持仓量时该方法抛 ValueError → 本行进 commit_errors，其余行照常入库。
-                    if bt == BusinessType.BOND_REDEEM.code:
-                        outcome = PositionService.process_orphan_bond_redeem(self.db, data)
-                        # 用 is_orphan 而不是 `position is None`：兑付清仓也返回 None，
-                        # 那一条是正常业务结果，不是「没归位」。
-                        if outcome.is_orphan:
-                            orphan_count += 1
-                        imported += 1
-                        if record.keep_duplicate:  # #1882：勾选保留行入库单独计数
-                            kept_duplicates += 1
-                        continue
-
-                    # 常规操作派发（why 见 importer/operation_dispatch.py）
-                    result, is_orphan = dispatch_standard_operation(self.db, data, bt)
-                    if result is UNSUPPORTED:
-                        skipped += 1
-                        continue
-                    if is_orphan:
-                        orphan_count += 1
-                    imported += 1
-                    if record.keep_duplicate:  # #1882：勾选保留行入库单独计数
-                        kept_duplicates += 1
-
+                    outcome = self._commit_one_record(record)
             except SQLAlchemyError as e:
                 # 数据库级错误：保持整体失败语义（savepoint 已随 with 退出回滚，此处再全量回滚兜底）
                 self.db.rollback()
@@ -479,6 +334,20 @@ class CommitMixin:
                 # 普通异常：savepoint 已回滚该条部分写入，仅记错误继续（B3 修复，2026-08-17）
                 logger.exception(f'入库单条记录失败: symbol={record.symbol}, business_type={record.business_type}')
                 commit_errors.append(ledger_guard.commit_error(record, e))
+                continue
+
+            if outcome.error is not None:
+                commit_errors.append(outcome.error)
+            if outcome.keep_blocked:
+                kept_duplicates_blocked += 1
+            if outcome.skipped:
+                skipped += 1
+            if outcome.imported:
+                imported += 1
+                if record.keep_duplicate:  # #1882：勾选保留行入库单独计数
+                    kept_duplicates += 1
+            if outcome.orphan:
+                orphan_count += 1
 
         self._safe_commit()
         # #541：导入完成是「用户刚刚面对过交割单」的时刻，也是红利税提醒最该出现的时刻
@@ -498,6 +367,156 @@ class CommitMixin:
             'kept_duplicates': kept_duplicates,
             'kept_duplicates_blocked': kept_duplicates_blocked,
         }
+
+    def _commit_one_record(self, record: StandardTransactionRecord) -> _CommitOutcome:
+        """单条记录落库（调用方已开 SAVEPOINT）：只返回计数位与错误，不抛业务异常。"""
+        if record.keep_duplicate and record.import_hash:
+            # #1882 决策 (a) 真插入：原件仍在 → 换确定性后缀绕开复合唯一约束；
+            # 原件已被删 → 它已非重复，保持原 hash 走正常去重（保持再导入语义）。
+            original_exists = (
+                self.db.query(Transaction)
+                .filter_by(
+                    import_hash=record.import_hash,
+                    ledger_id=record.ledger_id,
+                    family_id=self.family_id,
+                )
+                .first()
+            )
+            if original_exists:
+                record.import_hash = record.import_hash + KEEP_HASH_SUFFIX
+        if record.import_hash:
+            existing = (
+                self.db.query(Transaction)
+                .filter_by(
+                    import_hash=record.import_hash,
+                    ledger_id=record.ledger_id,
+                    family_id=self.family_id,
+                )
+                .first()
+            )
+            if existing:
+                if record.keep_duplicate:
+                    # 保留行命中去重 = 此前已勾选保留过（后缀自幂等，不叠第三份）
+                    return _CommitOutcome(keep_blocked=True)
+                return _CommitOutcome(skipped=True)
+
+        data = self._build_import_data(record)
+
+        # ---- 现金管理类产品 ----
+        if record.asset_type in ('cash', 'money_fund'):
+            return self._commit_cash_like_record(record, data)
+
+        # ---- 常规投资品种 ----
+        if not data.get('ledger_id'):
+            return _CommitOutcome(error=ledger_guard.missing_ledger_error(record))
+        bt = record.business_type
+
+        # 基本校验
+        if bt in (
+            BusinessType.BUY.code,
+            BusinessType.DEPOSIT.code,
+            BusinessType.SELL.code,
+            BusinessType.WITHDRAW.code,
+        ):
+            err = ledger_guard.regular_field_error(data, bt in (BusinessType.BUY.code, BusinessType.DEPOSIT.code))
+            if err:
+                return _CommitOutcome(error=ledger_guard.commit_error(record, err))
+
+        # 特殊操作：扣税
+        if bt == BusinessType.TAX.code:
+            return self._commit_tax_record(record, data)
+
+        # 特殊操作：债券兑付（#2832：关联持仓扣份额，不再是孤儿）
+        if bt == BusinessType.BOND_REDEEM.code:
+            return self._commit_bond_redeem_record(record, data)
+
+        # 常规操作派发（why 见 importer/operation_dispatch.py）
+        result, is_orphan = dispatch_standard_operation(self.db, data, bt)
+        if result is UNSUPPORTED:
+            return _CommitOutcome(skipped=True)
+        return _CommitOutcome(imported=True, orphan=is_orphan)
+
+    def _commit_cash_like_record(self, record: StandardTransactionRecord, data: Dict[str, Any]) -> _CommitOutcome:
+        """现金管理类产品（cash / money_fund）：落无持仓流水，缺账本时仍入库为待归置。"""
+        entry_status = None
+        if not data.get('ledger_id'):
+            logger.warning('现金管理产品缺少 ledger_id，跳过')
+            # B4 修复：缺 ledger_id 跳过时计入 skipped（原漏计数）
+            return _CommitOutcome(skipped=True)
+        ledger_id = data['ledger_id']
+        target_ledger = self.db.query(Ledger).filter_by(id=ledger_id, family_id=self.family_id).first()
+        if not target_ledger:
+            # 账本不存在时不写悬空 id（汇点会拦）：保留 pending_cash，
+            # 流水以无账本形态落库，再由「未归置数据」归置。
+            entry_status = 'pending_cash'
+            data['account_name'] = data.get('account_name', '')
+            data['ledger_id'] = None
+        else:
+            # #1067 现金归属：卖出/赎回/分红/货基回款一律留在投资账本本身，
+            # 不改写 ledger_id 到绑定的现金账户（系统自动搬账 = 凭空生成一笔银证转账）。
+            # 仅 #1010 的显式转账行（is_cash_transfer）才在银行侧生成反向流水；
+            # 跨账本重导由 #1065 的 (ledger_id, import_hash) 复合约束自然去重。
+            data['account_name'] = target_ledger.name
+        # net_amount 转换为分
+        amount_cents = Money.yuan_to_cents(abs(data['net_amount']))
+        TransactionService.create(
+            db=self.db,
+            txn_type=data['op_type'],
+            trade_date=data.get('trade_date'),
+            confirm_date=data.get('confirm_date'),
+            asset_type=data.get('type'),
+            quantity=0,
+            price=0,
+            fee=0,
+            amount=amount_cents,
+            status='success',
+            position_name=data.get('name', ''),
+            ledger_id=data['ledger_id'],
+            account_name=data.get('account_name', ''),
+            notes=data.get('notes', ''),
+            import_hash=data.get('import_hash'),
+            entry_status=entry_status,
+            family_id=self.family_id,
+        )
+        return _CommitOutcome(imported=True, orphan=True)
+
+    def _commit_tax_record(self, record: StandardTransactionRecord, data: Dict[str, Any]) -> _CommitOutcome:
+        """股息红利扣税：负值流水、记孤儿（无持仓归属）。"""
+        # net_amount 是元，转为分，扣税为负值
+        tax_cents = -Money.yuan_to_cents(abs(data['net_amount']))
+        TransactionService.create(
+            db=self.db,
+            position_id=None,
+            txn_type='dividend_tax',
+            trade_date=data.get('trade_date'),
+            confirm_date=data.get('confirm_date'),
+            asset_type=data.get('type'),
+            quantity=0,
+            price=0,
+            fee=0,
+            amount=tax_cents,
+            status='success',
+            position_name=data.get('name', data['symbol']),
+            account_name=data.get('account_name', ''),
+            ledger_id=data.get('ledger_id'),
+            notes=data.get('notes') or '股息红利扣税',
+            import_hash=data.get('import_hash'),
+            entry_status='orphan',
+            link_group_id=data.get('link_group_id'),
+            family_id=self.family_id,
+        )
+        return _CommitOutcome(imported=True, orphan=True)
+
+    def _commit_bond_redeem_record(self, record: StandardTransactionRecord, data: Dict[str, Any]) -> _CommitOutcome:
+        """债券兑付（#2832）：关联持仓扣份额，不再是孤儿。
+
+        金额取交割单「发生金额」（到账净额，含应计利息），不是「成交均价 × 数量」；
+        兑付量 > 持仓量时该方法抛 ValueError → 本行进 commit_errors，其余行照常入库。
+        """
+        outcome = PositionService.process_orphan_bond_redeem(self.db, data)
+        # 用 is_orphan 而不是 `position is None`：兑付清仓也返回 None，
+        # 那一条是正常业务结果，不是「没归位」。
+        return _CommitOutcome(imported=True, orphan=outcome.is_orphan)
 
     # ── 红利税提醒（#541）──
 
