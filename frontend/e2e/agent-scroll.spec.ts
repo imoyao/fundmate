@@ -425,3 +425,68 @@ test("页头与对话列同轴、列宽 880、输入区单胶囊（2026-12 比�
   //    按集合判定；若有人改成 flex-start / center，这里仍然会红。
   expect(["flex-end", "flow-end"]).toContain(justify);
 });
+
+/**
+ * 输入区悬停的「一个形状只画一次」（2026-12 用户反馈「框线难看」的回归网）。
+ *
+ * 缺陷形态：输入基线给 el-textarea 的 hover 反馈是「1px 品牌色内描边」
+ * （`element-plus.scss` 的 `--input-hover-border-color` → `--brand-500`）。
+ * 那一圈在 40px 高的表单框里是对的，但套进 880px 宽的输入胶囊后，它被画成
+ * **只包住文字区的直角矩形**（实测 `rgb(246,153,136) 0 0 0 1px inset`），
+ * 与圆角胶囊打架——截图上就是一条从开关右侧拉到发送按钮左侧的红线。
+ *
+ * 判据不看截图、不比对具体色值（色值随主题变），只断两条语义：
+ * 1. 内层 textarea 在 hover 前后**完全一致**，且始终没画出可见的圈；
+ * 2. 胶囊自己的边框在 hover 时确实变了（反馈没被一起删掉）。
+ */
+test("输入区悬停只在胶囊边框上表达：内层 textarea 不得再描一圈", async ({
+  page,
+  context,
+  baseURL
+}) => {
+  await injectSupabaseSession(context, baseURL!);
+  await mockNoBanner(page);
+  await page.route(/\/api\/agent\/chat\/stream\/?$/, route =>
+    route.fulfill({ status: 501, json: { data: null, message: "no stream" } })
+  );
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/#/agent/chat");
+  await expect(page.getByPlaceholder(/Enter 发送/)).toBeVisible();
+  await settle(page);
+
+  /** 抽 box-shadow 里所有颜色的 alpha：有一个不透明就说明真画了一圈 */
+  const paintsRing = (shadow: string) =>
+    [...shadow.matchAll(/rgba?\(([^)]+)\)/g)].some(m => {
+      const parts = m[1].split(",").map(s => s.trim());
+      return parts.length < 4 || Number(parts[3]) > 0;
+    });
+
+  const read = () =>
+    page.evaluate(() => {
+      const ta = document.querySelector(
+        ".chat-input-pill textarea"
+      ) as HTMLElement;
+      const pill = document.querySelector(".chat-input-pill") as HTMLElement;
+      return {
+        taShadow: getComputedStyle(ta).boxShadow,
+        pillBorder: getComputedStyle(pill).borderColor
+      };
+    });
+
+  // 先把鼠标移出输入区，取静止态基线
+  await page.mouse.move(5, 5);
+  await settle(page);
+  const idle = await read();
+  expect(paintsRing(idle.taShadow)).toBe(false);
+
+  await page.locator(".chat-input-pill textarea").hover();
+  await settle(page);
+  const hovered = await read();
+
+  // ① 内层不得因 hover 变出描边（回归时这里会从 rgba(0,0,0,0) 变成品牌色）
+  expect(hovered.taShadow).toBe(idle.taShadow);
+  expect(paintsRing(hovered.taShadow)).toBe(false);
+  // ② 反馈仍要在：胶囊自己的边框变了
+  expect(hovered.pillBorder).not.toBe(idle.pillBorder);
+});
