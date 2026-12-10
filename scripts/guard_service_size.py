@@ -471,6 +471,18 @@ NEW_FILE_LIMITS = {
 #   落库的顺序与分支不变），故不做下沉：拆出去只会让「事务边界」离调用点更远。
 # - `services/ai_recognizer/cancellation.py` 166→167：`restore_session` docstring 补上
 #   「中途提交过时靠写回原值」的第二条路径——取消语义不再依赖「整轮不提交」。
+# 2026-12-09 工具面「只算不写」按 `--report` 回写三项，理由留痕（真实代码增长，
+# 不是放宽阈值）：
+# - `services/ai_recognizer/tools.py` 676→699：新增 `_tool_session()` 上下文管理器
+#   （14 行，含「为什么不能裸开会话」的口径说明），9 个工具体各换成一行调用；
+#   新增工具一律走它，否则物化会绕过只读开关。
+# - `services/pnl_snapshot_store.py` 455→491：新增 `disable_materialize` /
+#   `materialize_enabled` 与会话级键——物化的持久化归会话，开关必须覆盖
+#   `build_scope_excess` / `twr` / `insight` 等所有间接调用点，逐层透传参数
+#   漏一处即静默常错（#1926 教训）；`load_days` 的口径换版自愈在只读会话里
+#   跳过（清表也是写，一样抢锁）。
+# - `services/pnl_calendar.py` 2325→2329：`build_daily_pnl_series` 的写回条件
+#   多一个开关判断（1 行）+ docstring 说明（3 行），口径与算法零变化。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -532,7 +544,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 纯计算与取数已下沉到 services/analytics/rebalance_reference*.py（新文件走
     # NEW_FILE_LIMITS），max_func 91 / max_cc 17 不变——没有放大任何既有函数职责。
     # 理由与实施边界见 docs/spec/agent-rebalance-reference-tool.md §12.6。
-    "backend/app/services/ai_recognizer/tools.py": {'lines': 676, 'max_func': 99, 'max_cc': 18},
+    "backend/app/services/ai_recognizer/tools.py": {'lines': 699, 'max_func': 99, 'max_cc': 18},
     "backend/app/services/analytics/__init__.py": {'lines': 39, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/analytics/behavior.py": {'lines': 334, 'max_func': 194, 'max_cc': 62},
     "backend/app/services/analytics/benchmark_comparison.py": {'lines': 296, 'max_func': 108, 'max_cc': 23},
@@ -824,12 +836,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # 新文件，走 NEW_FILE_LIMITS）。
     # 2026-11-30 D140 返工：账户声明改为「审计行 + 摘要列」，**没有新增表**，
     # 故 db_factory.py 回到 1083（曾因 mcp_account_snapshots 短暂 +1，已撤回）。
-    "backend/app/services/pnl_calendar.py": {'lines': 2325, 'max_func': 687, 'max_cc': 106},
+    "backend/app/services/pnl_calendar.py": {'lines': 2329, 'max_func': 687, 'max_cc': 106},
     "backend/app/services/pnl_cleared_residual.py": {'lines': 113, 'max_func': 18, 'max_cc': 5},
     "backend/app/services/pnl_fees.py": {'lines': 97, 'max_func': 17, 'max_cc': 6},
     "backend/app/services/pnl_service.py": {'lines': 211, 'max_func': 36, 'max_cc': 7},
     "backend/app/services/pnl_settle.py": {'lines': 34, 'max_func': 11, 'max_cc': 3},
-    "backend/app/services/pnl_snapshot_store.py": {'lines': 455, 'max_func': 61, 'max_cc': 22},
+    "backend/app/services/pnl_snapshot_store.py": {'lines': 491, 'max_func': 61, 'max_cc': 22},
     "backend/app/services/portfolio_service.py": {'lines': 520, 'max_func': 118, 'max_cc': 19},
     "backend/app/services/position_aggregation.py": {'lines': 624, 'max_func': 163, 'max_cc': 47},
     "backend/app/core/price_basis.py": {'lines': 84, 'max_func': 10, 'max_cc': 4},
