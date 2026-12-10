@@ -114,6 +114,9 @@ def check_connection(provider: str, user_id: Any) -> Dict[str, Any]:
         {
             'name': str(tool.get('name') or ''),
             'description': str(tool.get('description') or ''),
+            # inputSchema 原文随采样落库（#3326 教训：参数只信上游 schema）；
+            # agent 工具桥按 schema 暴露工具，缺失（'{}'）即不暴露。
+            'input_schema': json.dumps(tool.get('inputSchema') or {}, ensure_ascii=False),
         }
         for tool in tools
         if tool.get('name')

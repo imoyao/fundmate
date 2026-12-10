@@ -17,14 +17,18 @@ from typing import Callable, List
 from app.services.ai_recognizer.tools_advisor import install_advisor_tools
 from app.services.ai_recognizer.tools_fund import install_fund_tools
 from app.services.ai_recognizer.tools_macro import install_macro_tools
+from app.services.ai_recognizer.tools_mcp import install_mcp_tools
 from app.services.ai_recognizer.tools_transactions import install_transaction_tools
 
-#: 装配顺序：账户级工具由 tools.py 自带，这里只排「域」工具
+#: 装配顺序：账户级工具由 tools.py 自带，这里只排「域」工具。
+#: MCP 段是占位装配（import 期不读库）：真正的注册发生在首决策轮
+#: ``tools_mcp.ensure_mcp_tools``，见其模块头「装载时机与缓存」。
 _DOMAIN_INSTALLERS: tuple = (
     install_fund_tools,
     install_macro_tools,
     install_advisor_tools,
     install_transaction_tools,
+    install_mcp_tools,
 )
 
 

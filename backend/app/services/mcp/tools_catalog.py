@@ -26,19 +26,28 @@ def sync_tools(provider: str, tools: List[Dict[str, Any]]) -> int:
     """
     if not provider:
         raise ValueError('provider 不能为空')
-    valid = [(str(t['name']), str(t.get('description') or '')) for t in tools if t.get('name')]
+    valid = [
+        (str(t['name']), str(t.get('description') or ''), str(t.get('input_schema') or '{}'))
+        for t in tools
+        if t.get('name')
+    ]
     db = user_session_factory()()
     try:
         existing = {
             row.tool_name: row for row in db.query(McpProviderTool).filter(McpProviderTool.provider == provider)
         }
         now = now_shanghai().replace(tzinfo=None)
-        for name, desc in valid:
+        for name, desc, schema in valid:
             row = existing.pop(name, None)
             if row is None:
-                db.add(McpProviderTool(provider=provider, tool_name=name, description=desc, fetched_at=now))
-            elif row.description != desc:
+                db.add(
+                    McpProviderTool(
+                        provider=provider, tool_name=name, description=desc, input_schema=schema, fetched_at=now
+                    )
+                )
+            elif row.description != desc or getattr(row, 'input_schema', '') != schema:
                 row.description = desc
+                row.input_schema = schema
                 row.fetched_at = now
             else:
                 row.fetched_at = now

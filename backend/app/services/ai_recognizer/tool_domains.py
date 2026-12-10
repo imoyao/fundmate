@@ -24,6 +24,8 @@
 import re
 from typing import Dict, Tuple
 
+from app.services.ai_recognizer.tools_mcp import MCP_TOOLS
+
 #: 常驻工具（不参与域判断）：账户总览 + 组合绩效，任何提问都保留。
 CORE_TOOLS: Tuple[str, ...] = (
     'get_assets_overview',
@@ -54,6 +56,10 @@ DOMAIN_TOOLS: Dict[str, Tuple[str, ...]] = {
     'market': ('get_market_temperature',),
     # 宏观环境维度（国家级指标，不是我的账户也不是某只基金）
     'macro': ('query_macro_indicator',),
+    # MCP 外部能力（白名单派生：tools_mcp.MCP_TOOLS 是唯一真源）。
+    # 注册表里的 MCP 部分是「白名单 ∩ 已采样 ∩ Token 可用」，域表声明的是**上限**——
+    # 预筛按 TOOLS_METADATA 过滤，未装载的工具自然缺席（fail-open 语义不受影响）。
+    'mcp': tuple(MCP_TOOLS),
 }
 
 #: 域线索（顺序无关，可多域同时命中）。
@@ -76,10 +82,23 @@ DOMAIN_CUES: Dict[str, 're.Pattern[str]'] = {
         r'|LPR|MLF|逆回购|存款准备金|降准|降息|汇率|美元指数|国债收益率|通胀|通缩|经济增速|国民经济',
         re.IGNORECASE,
     ),
+    # MCP 外部能力：窄而准的**能力名词**（回测/模拟/相关性这类词只出现在问外部
+    # 分析能力时）。「基金 / 收益 / 新闻」这类高频词刻意不收——MCP 域工具多（16 个），
+    # 误命中 = 每轮白装 16 条 schema；漏判由 fail-open 全量 + 能力全景兜底。
+    'mcp': re.compile(
+        r'回测|蒙特卡洛|相关性|组合诊断|基金诊断|财经资讯|市场热点|资讯解读'
+        r'|基金经理观点|主理人观点|行业观点|资产配置方案|调仓记录|业绩基准|收益概率|配置方案'
+    ),
 }
 
 #: 域 → 中文名（日志 / 测试可读性）
-DOMAIN_LABELS: Dict[str, str] = {'fund': '基金', 'account': '账户', 'market': '市场', 'macro': '宏观'}
+DOMAIN_LABELS: Dict[str, str] = {
+    'fund': '基金',
+    'account': '账户',
+    'market': '市场',
+    'macro': '宏观',
+    'mcp': 'MCP外部能力',
+}
 
 #: 工具 → 能力全景短标签。为什么集中在这里而不是各工具元数据里：全景是**派生**的
 #: （``catalog_render.render_capability_panorama``），标签与域表同处一处，新增工具
@@ -108,6 +127,8 @@ TOOL_LABELS: Dict[str, str] = {
     'get_market_temperature': '市场温度与估值分位',
     'query_macro_indicator': 'GDP/CPI/PPI/PMI/M2/LPR/汇率等宏观指标',
 }
+# MCP 白名单工具的短标签派生自 tools_mcp.MCP_TOOLS（唯一真源，不手抄第二份）
+TOOL_LABELS.update({name: spec.label + f'（MCP/{spec.provider}）' for name, spec in MCP_TOOLS.items()})
 
 #: 能力全景的分段序（``catalog_render`` 派生渲染用，见 ``render_capability_panorama``）。
 #: 逐项引用上面的常量**拼出来**而非另抄一份名单——新增域只要进 DOMAIN_LABELS/DOMAIN_TOOLS，
@@ -117,6 +138,7 @@ PANORAMA_ORDER: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ('基金', DOMAIN_TOOLS['fund']),
     ('市场', DOMAIN_TOOLS['market']),
     ('宏观', DOMAIN_TOOLS['macro']),
+    ('投研增强（MCP外部能力）', DOMAIN_TOOLS['mcp']),
 )
 
 __all__ = ['CORE_TOOLS', 'DOMAIN_CUES', 'DOMAIN_LABELS', 'DOMAIN_TOOLS', 'PANORAMA_ORDER', 'TOOL_LABELS']
