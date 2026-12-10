@@ -15,11 +15,13 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.money import Money
 from app.core.time_utils import today_shanghai
 from app.domains.families.models import Family
 from app.domains.positions.models import Position
 from app.services.entitlement_check import PRO_FEATURES, check_entitlement
 from app.services.position_service import compute_anchored_state
+from app.services.position_valuation import market_value_cents
 from app.services.summary_service import get_summary_data
 from scripts.demo import reset, spec
 
@@ -115,6 +117,34 @@ def _check_total_value(db: Session, demo_id: int) -> Check:
     if low <= total <= high:
         return check.pass_(detail)
     return check.fail(detail)
+
+
+def _check_positive_pnl(db: Session, demo_id: int) -> Check:
+    """持仓浮盈必须为正——用户看演示账户第一眼看到的就是这个数字。
+
+    口径与持仓页 / ``list_position_pnl`` 同源：成本 = 成本均价 × 份额，市值走
+    ``market_value_cents``（balance 类人工余额也算成本，收益 0）。不能拿「总价
+    接近 200 万」当代理——市值对了、成本更高照样是负收益（旧剧本就是这样漏过的）。
+    """
+    check = Check('持仓浮盈为正')
+    cost_cents = value_cents = 0
+    rows = db.query(Position).filter(Position.family_id == demo_id).all()
+    for row in rows:
+        value = market_value_cents(row)
+        value_cents += value
+        if row.valuation_mode == 'balance':
+            # 人工余额类（银行理财 / 投顾 / 活期）没有份额成本均价；余额本身就是成本，
+            # 收益记 0。漏掉它们会把 24 万本金当成白赚，收益率从 2.6% 虚高到 17%。
+            cost_cents += value
+        elif row.avg_price:
+            cost_cents += Money.multiply_price_quantity(row.avg_price, row.quantity)
+    pnl_cents = value_cents - cost_cents
+    rate = pnl_cents / cost_cents * 100 if cost_cents else 0
+    detail = (
+        f'浮盈 {Money.cents_to_yuan(pnl_cents):,.2f} 元'
+        f'（成本 {Money.cents_to_yuan(cost_cents):,.2f}，收益率 {rate:.2f}%）'
+    )
+    return check.pass_(detail) if pnl_cents > 0 else check.fail(detail)
 
 
 def _check_positions(db: Session, demo_id: int) -> Check:
@@ -255,6 +285,7 @@ def verify(db: Session, *, with_http: bool = True) -> Tuple[List[Check], Dict[st
     checks.append(family_check)
 
     checks.append(_check_total_value(db, demo_id))
+    checks.append(_check_positive_pnl(db, demo_id))
     checks.append(_check_positions(db, demo_id))
     checks.append(_check_anchor(db, demo_id))
     checks.append(_check_reconciliation(db, demo_id))
