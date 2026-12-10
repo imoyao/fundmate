@@ -119,7 +119,7 @@ def build_member_payloads(
     """
     # 延迟导入：`pnl_calendar` 会连带载入日历引擎与快照存储，模块级导入拉长冷启动
     from app.core.request_memo import request_memo
-    from app.services.pnl_calendar import build_daily_pnl_series
+    from app.services.pnl.pnl_calendar import build_daily_pnl_series
 
     anchors = _anchor_dates(db, family_id, member_ids)
     with request_memo(db):

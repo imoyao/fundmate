@@ -16,7 +16,7 @@ title: 技术债务与开口项明细（tech-debt）
 |---|---|---|---|
 | §79 / §128 货币基金每日收益链路 | 🔴 上线前必查「无任何代码读取 `nav_per_10k`」 | `money_fund_income.py:19` 等 13 个文件已消费 | TD-001 `done` |
 | §80 暗黑模式 | 🔴 上线前必查「前端未实际接入」 | `style/dark.scss:4` + `useDataThemeChange.ts` | TD-002 `done` |
-| §84 账户卡片当日盈亏 | 「前后端均无能力」 | `services/today_pnl.py` + 首页 `TodayPnlCard.vue` | TD-003 `done` |
+| §84 账户卡片当日盈亏 | 「前后端均无能力」 | `services/pnl/today_pnl.py` + 首页 `TodayPnlCard.vue` | TD-003 `done` |
 | §121–127 五张高红旗 | 「完全未落地」 | #937/#933/#934/#825 全部 CLOSED，#913 于 08-12 关闭 | TD-004 `done` |
 | §81 H2 `group_by=account` 手写 dict | 「待排期」 | 已下沉 `services/position_display.py` | TD-005 `done` |
 | §985 U+FFFD 自证文件被守卫硬拦 | 「任何 PR 触碰即红灯」 | 该文件字面替换符已清零 | TD-006 `done` |

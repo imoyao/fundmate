@@ -509,7 +509,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 「互斥参数 / 诚实降级不造数」口径，同 #2141「口径 docstring 值得写清」之例）。
     # 同 #2131（账本对齐 A'，上一张同系列卡）先例：无可下沉的业务规则，按 `--report` 实测回写。
     # 2026-10-24 重取（#2135，**新增端点**，非放宽）：加 `GET /summary/pnl-attribution/`
-    # （区间收益归因）——业务逻辑全在 `services/pnl_calendar.py`（`compute_range_attribution`），
+    # （区间收益归因）——业务逻辑全在 `services/pnl/pnl_calendar.py`（`compute_range_attribution`），
     # 视图侧只有「入参解析 + 互斥校验 + 调服务 + 信封」，`orm_queries` / `commits` 仍 **0**、
     # `max_func` 不变（31）。含 #2134 端点在内按 `--report` 实测回写（rebase 两卡叠加后重测）。
     # 同 #2131 先例：新增端点但纯 HTTP 编排，按 `--report` 实测回写基线。
@@ -579,21 +579,21 @@ BASELINE: dict[str, dict[str, int]] = {
         # `max_func` 43 不动。与 #2774 / #2681 同先例。
         # 2026-11-03 重取（首页「最新收益」卡，**新增只读端点**，非放宽）：423 → 441。
         # 新增 `GET /summary/today-pnl/`——只做 `get_family_id()` + 调
-        # `services/today_pnl.py` + 异常→HTTP 信封；当日盈亏口径（`Σ 分项 ≡ 合计`、
+        # `services/pnl/today_pnl.py` + 异常→HTTP 信封；当日盈亏口径（`Σ 分项 ≡ 合计`、
         # 估值定格 / 官方净值的状态判定）全部在服务层复用 `pnl_calendar._compute_days`，
         # 视图零 ORM 查询、零事务，`max_func` 43 不动（新端点函数体 14 行 ≤ 60）。
         # 与 #2616 / #2617 / #2685 同先例。
         # 2026-11-07 收紧（D92 通用当日估值，**非放宽**）：441 → 438。
         # `GET /summary/today-pnl/` 补 `dimension` / `ledger_id` / `portfolio_id`
         # 三个可选入参，但端点 docstring 由 6 行压到 1 行、参数白名单下沉
-        # `TodayPnlQuery`、分组与作用域解析全在 `services/today_pnl.py`，视图
+        # `TodayPnlQuery`、分组与作用域解析全在 `services/pnl/today_pnl.py`，视图
         # 净减 3 行。orm_queries / commits / max_func 实测仍 0 / 0 / 43。
         # 2026-11-09 重取（资金流动 / 收益归因全周期复盘，**补 API 契约说明**，非放宽）：
         # 438 → 443。两个既有端点的 docstring 补 `start_date=inception`（投资以来）的
         # 起点解析、响应新增 `first_txn_date`，以及全周期归因强制逐日现算的耗时提示；
         # 视图零新增入参、零 ORM 查询、零事务，`orm_queries` / `commits` / `max_func`
         # 实测仍 0 / 0 / 43。口径实现全在 `services/cash_flow_service.py` 与
-        # `services/pnl_calendar.py`。与 #2774 / #2681 同先例。
+        # `services/pnl/pnl_calendar.py`。与 #2774 / #2681 同先例。
         # 2026-12-07 重取（清仓轮次可下钻，**给既有端点补两个可选布尔参数**，非放宽）：
         # 448 → 450。`GET /summary/cleared-cycles/` 增加 `include_legs` / `include_open`，
         # 视图侧增量就是 **2 行布尔解析 + 2 行实参**，而 docstring 同时压缩了 5 行

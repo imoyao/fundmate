@@ -15,7 +15,7 @@ import pytest
 
 from app.core.money import Money
 from app.domains.funds.models import DailyWorth
-from app.services.pnl_calendar import build_daily_pnl_series, compute_range_attribution
+from app.services.pnl.pnl_calendar import build_daily_pnl_series, compute_range_attribution
 
 
 def _add_nav(db, fund_code, date, unit_nav):

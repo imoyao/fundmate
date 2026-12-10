@@ -18,8 +18,8 @@ from app.domains.funds.models import DailyWorth
 from app.domains.positions.models import Position
 from app.domains.summary.models import PnlDailySnapshot
 from app.domains.transactions.models import Transaction
-from app.services import pnl_calendar, pnl_snapshot_store
-from app.services.pnl_calendar import build_daily_pnl_series
+from app.services.pnl import pnl_calendar, pnl_snapshot_store
+from app.services.pnl.pnl_calendar import build_daily_pnl_series
 
 START = dt.date(2026, 1, 5)
 END = dt.date(2026, 1, 25)

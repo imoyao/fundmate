@@ -2,7 +2,7 @@
  * PnlAttribution 的纯计算（#980 从 `index.vue` 抽出）。
  *
  * 这里只做**展示层的型变换**：载荷 → 行、行 → 盈亏分组、行的贡献条宽度归一。
- * 盈亏本身一律由后端算（`services/pnl_calendar.py: compute_range_attribution`），
+ * 盈亏本身一律由后端算（`services/pnl/pnl_calendar.py: compute_range_attribution`），
  * 前端**不二次计算、不对账**——`Σ positions[].pnl ≡ 同窗 pnl-calendar 的 month_total`
  * 是后端构造保证的。
  *

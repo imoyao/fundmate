@@ -54,7 +54,7 @@ from sqlalchemy.orm import Session
 from app.domains.ledgers.models import Ledger
 from app.domains.portfolios.models import Portfolio
 from app.services.performance.calculators import XirrScopeParameterError
-from app.services.pnl_calendar import build_daily_pnl_series
+from app.services.pnl.pnl_calendar import build_daily_pnl_series
 
 # 年化基数：与 XIRR 一致用 365 天（非 252 交易日），避免同一页面两个年化口径打架。
 DAYS_PER_YEAR = Decimal(365)

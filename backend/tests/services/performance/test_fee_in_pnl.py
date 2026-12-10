@@ -34,7 +34,7 @@ from app.core.money import Money
 from app.domains.funds.models import DailyWorth
 from app.services.cash_flow_service import build_cash_flow
 from app.services.performance import calculate_portfolio_xirr
-from app.services.pnl_calendar import build_pnl_series
+from app.services.pnl.pnl_calendar import build_pnl_series
 from app.services.summary_service import get_summary_data
 
 BUY_DATE = dt.date(2026, 1, 5)

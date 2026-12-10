@@ -40,7 +40,7 @@ class TodayPnlQuery(BaseModel):
       `scope` **不作为入参**：它由这两个 id 推导，响应回带即可；让调用方再传
       一个可能与之矛盾的 `scope` 只会制造第三种真相。
 
-    `dimension` 白名单与 `services/today_pnl.py::DIMENSIONS` 必须一致；service
+    `dimension` 白名单与 `services/pnl/today_pnl.py::DIMENSIONS` 必须一致；service
     侧仍再校验一次，因为测试与内部调用可以绕过 schema。
     """
 

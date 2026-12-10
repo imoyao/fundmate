@@ -263,7 +263,7 @@ def _two_member_portfolio(db, make_position, make_transaction):
 
 
 def test_逐成员聚合_家庭级查询只算一遍且数值不变(db, make_position, make_transaction):
-    from app.services.pnl_calendar import build_daily_pnl_series
+    from app.services.pnl.pnl_calendar import build_daily_pnl_series
 
     _pf, ids = _two_member_portfolio(db, make_position, make_transaction)
     s, e = D2.isoformat(), D3.isoformat()

@@ -19,7 +19,7 @@ from app.core.utils import iso_date_only
 from app.domains.positions.models import Position
 from app.domains.positions.schemas import PositionOut
 from app.services.fund_utils import should_exclude_from_investment
-from app.services.pnl_settle import is_settled_today
+from app.services.pnl.pnl_settle import is_settled_today
 from app.services.position_valuation import market_value_cents
 
 

@@ -92,11 +92,11 @@ from app.domains.funds.models import DailyWorth, FundValuationDaily
 from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.transactions.models import Transaction
-from app.services import pnl_snapshot_store
 from app.services.asset_class import CLASS_ORDER, class_of_position
-from app.services.pnl_cleared_residual import ResidualBook, cleared_residual_day
-from app.services.pnl_fees import fee_delta_cents
-from app.services.pnl_service import (
+from app.services.pnl import pnl_snapshot_store
+from app.services.pnl.pnl_cleared_residual import ResidualBook, cleared_residual_day
+from app.services.pnl.pnl_fees import fee_delta_cents
+from app.services.pnl.pnl_service import (
     _DIVEST_TXN_TYPES,
     _INVEST_TXN_TYPES,
 )
@@ -1240,7 +1240,7 @@ def _prepare_price_book(db, decision_positions, family_id, scan_start, end):
 
     前扩 `_STALE_CARRY_DAYS` 只为给区间首日建立差分基准：#1953 口径与 #1926
     等价性都要求回看窗口完整，窗口长度不得成为隐含输入。`now_shanghai()` 在
-    本模块解析（测试按 `app.services.pnl_calendar.now_shanghai` 打桩）。
+    本模块解析（测试按 `app.services.pnl.pnl_calendar.now_shanghai` 打桩）。
     """
     otc_codes, ex_symbols = _price_code_sets(decision_positions)
     fetch_start = scan_start - dt.timedelta(days=_STALE_CARRY_DAYS)
@@ -1629,7 +1629,7 @@ def _compute_days(
     零额外分配。分桶只改「按什么键累加」，不改任何差分、状态、基准推进逻辑。
     桶函数返回 None 表示「不进任何桶」（其它类资产 / 组合未归属持仓）：其水平值
     仍计入 `daily_pnl`，此时 `Σ 分桶 pnl` 只是**已覆盖部分**的合计，调用方必须以
-    分桶和作为 `total_pnl`，不能取 `daily_pnl`（见 `services/today_pnl.py`）。
+    分桶和作为 `total_pnl`，不能取 `daily_pnl`（见 `services/pnl/today_pnl.py`）。
 
     `loop_start > start` 时只重算尾段，前段由调用方拿物化行拼（部分重算）。
     `shares` / `txns` 由调用方一次取好传入——`first_txn_date` 在全量命中路径上

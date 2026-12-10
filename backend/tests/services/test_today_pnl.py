@@ -22,8 +22,8 @@ from app.domains.ledgers.models import Ledger
 from app.domains.portfolios.models import Portfolio
 from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import Security
+from app.services.pnl.today_pnl import build_today_pnl
 from app.services.scope import ERR_MUTEX, ERR_NO_PORTFOLIO
-from app.services.today_pnl import build_today_pnl
 
 TODAY = dt.date(2026, 11, 3)  # 周二
 PREV = dt.date(2026, 11, 2)  # 周一
@@ -37,8 +37,8 @@ def frozen_today(monkeypatch):
     两处都要打：`today_pnl` 与 `pnl_calendar` 各自 `from ... import now_shanghai`，
     只打一处会得到「服务认为今天是 A、引擎认为今天是 B」的错位。
     """
-    import app.services.pnl_calendar as calendar
-    import app.services.today_pnl as service
+    import app.services.pnl.pnl_calendar as calendar
+    import app.services.pnl.today_pnl as service
 
     fixed = dt.datetime(2026, 11, 3, 16, 0, tzinfo=dt.timezone(dt.timedelta(hours=8)))
     monkeypatch.setattr(calendar, 'now_shanghai', lambda: fixed)
@@ -325,7 +325,7 @@ def test_家庭聚合失败只降级占比不拖垮整卡(db, make_position, mak
     家庭总资产只是它的一个注解。若这里跟着抛 500，用户会看到「当日收益加载失败」，
     而实际上收益一分不差地算得出来。
     """
-    import app.services.today_pnl as service
+    import app.services.pnl.today_pnl as service
 
     sec, _ = _seed_stock(db, make_position, make_transaction)
     _seed_fund(db, make_position, make_transaction)
@@ -636,7 +636,7 @@ def test_无估值口径资产不进任何分组但计入其他类市值(db, mak
 
 def test_一次请求只遍历一次收益引擎(db, make_position, make_transaction, frozen_today, monkeypatch):
     """四个页面共用一个资源的前提：分组不靠第二次遍历（第二次必然对不上基准）。"""
-    import app.services.today_pnl as service
+    import app.services.pnl.today_pnl as service
 
     original = service._compute_days
     calls = []
@@ -655,7 +655,7 @@ def test_一次请求只遍历一次收益引擎(db, make_position, make_transac
 
 def test_动态桶键下仍能选中最近有价日():
     """`_pick_target` 不能写死三大类：分桶后键是账户 / 组合 id。"""
-    from app.services.today_pnl import _pick_target
+    from app.services.pnl.today_pnl import _pick_target
 
     breakdown = {
         PREV.isoformat(): {'present': {'1': 2, '2': 0}},

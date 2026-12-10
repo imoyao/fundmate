@@ -103,7 +103,7 @@ from app.services.asset_class import (
     class_of_position,
 )
 from app.services.nav_service import NavService
-from app.services.pnl_calendar import (
+from app.services.pnl.pnl_calendar import (
     STATE_NO_POSITION,
     STATE_NO_PRICE,
     _as_of_shares,
