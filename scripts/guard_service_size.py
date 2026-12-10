@@ -982,10 +982,14 @@ BASELINE: dict[str, dict[str, int]] = {
     # 只做「措辞 / 去重 key / 落库」。拆分理由见文件头 2026-11-30 那段。
     "backend/app/services/strategy_engine/allocation_weights.py": {'lines': 105, 'max_func': 37, 'max_cc': 14},
     "backend/app/services/strategy_engine/allocation_reminders.py": {'lines': 151, 'max_func': 46, 'max_cc': 7},
-    "backend/app/services/strategy_engine/behavior_profile.py": {'lines': 453, 'max_func': 103, 'max_cc': 36},
+    # 2026-12-10 卖出时机拆分（docs/design/strategy-behavior-metrics-redesign.md §2.1/§4）
+    # 按 --report 实测回写，理由留痕：behavior_profile 新增躲过/少赚 4 字段（第 4 项
+    # 计算原地分桶，不新增循环）+ 总览聚合纯函数 early_exit_split_summary（diagnosis.py
+    # 零余量冻结，拆分计算必须外置到这里）；diagnosis.py 仅 +2 行（update 一行 + 空表键）。
+    "backend/app/services/strategy_engine/behavior_profile.py": {'lines': 513, 'max_func': 116, 'max_cc': 46},
     "backend/app/services/strategy_engine/contracts.py": {'lines': 175, 'max_func': 12, 'max_cc': 5},
     "backend/app/services/strategy_engine/data_provider.py": {'lines': 360, 'max_func': 75, 'max_cc': 16},
-    "backend/app/services/strategy_engine/diagnosis.py": {'lines': 299, 'max_func': 59, 'max_cc': 20},
+    "backend/app/services/strategy_engine/diagnosis.py": {'lines': 302, 'max_func': 59, 'max_cc': 20},
     "backend/app/services/strategy_engine/indicators.py": {'lines': 75, 'max_func': 17, 'max_cc': 8},
     "backend/app/services/strategy_engine/registry.py": {'lines': 56, 'max_func': 6, 'max_cc': 3},
     "backend/app/services/strategy_engine/strategies/__init__.py": {'lines': 13, 'max_func': 0, 'max_cc': 0},
