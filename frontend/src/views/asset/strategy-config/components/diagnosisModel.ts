@@ -128,6 +128,8 @@ export const FILTER_LABELS = {
 export const EMPTY_TEXTS = {
   loading: "诊断信号加载中…",
   error: "诊断信号加载失败",
+  /** 行为画像失败是局部降级：信号列表照常渲染，这句话只出现在横条位置 */
+  behaviorUnavailable: "行为画像暂不可用，诊断信号不受影响。",
   noHolding: "还没有持仓，暂无可诊断的标的。",
   noMatch: "当前筛选下没有匹配的信号。可以把状态切回「全部」，或把策略都选上。"
 } as const;

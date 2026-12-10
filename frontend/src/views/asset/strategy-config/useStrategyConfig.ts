@@ -149,7 +149,7 @@ export function useAllocationTargets(portfolioId?: Ref<number | null>) {
  *     理由：`loading` 与请求序号必须在**同一处**持有，否则会出现「旧响应关掉了新请求
  *     的 loading」——那是把两件互相关联的事拆到两个文件里的必然结果。
  *
- * 三条刻意的口径（都容易写错，且写错不报错）
+ * 四条刻意的口径（都容易写错，且写错不报错）
  * 1. **默认全选 = 不传 `strategy`**：`selectedStrategyCodes` 为 `null` 表示「未初始化 /
  *    全选」。`strategies` 到达后回填成全选**只为让选择器显示成已选中**，不触发请求
  *    （事件驱动，不用 `watch`——用 `watch` 绑选中值的话，回填那一刻就会发一次请求）。
@@ -157,6 +157,9 @@ export function useAllocationTargets(portfolioId?: Ref<number | null>) {
  *    语义正好相反。空勾选在前端短路上处理成 `visibleItems = []`（走「筛选后无匹配」）。
  * 3. **只采纳最后一次响应**：序号是闭包变量（不放响应式），旧响应整段丢弃、连 loading
  *    都不碰。
+ * 4. **行为画像失败不阻断诊断信号**：三个端点并发但按字段各自判定成败——真库上
+ *    behavior 端 6～13s（诊断仅 2s），曾因它超时把整卡打成「加载失败」（2026-12-10）。
+ *    它只降级自己的横条；`diagnosisError` 只由诊断请求决定。
  */
 export function useStrategyDiagnosis() {
   const diagnosis = ref<DiagnosisData | null>(null);
@@ -165,6 +168,8 @@ export function useStrategyDiagnosis() {
   const strategies = ref<EngineStrategyMeta[]>([]);
   const diagnosisLoading = ref(false);
   const diagnosisError = ref(false);
+  /** 行为画像失败：只降级总览横条，诊断信号照常渲染 */
+  const behaviorError = ref(false);
 
   /** 当前勾选的策略 code；`null` = 未初始化/全选（此时请求不传 `strategy`） */
   const selectedStrategyCodes = ref<string[] | null>(null);
@@ -243,31 +248,45 @@ export function useStrategyDiagnosis() {
   /**
    * 首屏 / 页面刷新：三个端点一次并发，**只有一次**诊断请求（默认全选 = 不传 strategy）。
    * `strategies` 回来后回填全选，不触发第二次请求（PRD 6.2）。
+   *
+   * 用 `allSettled` 而不是 `all`：三份数据彼此独立，行为画像慢/失败是局部降级，
+   * 不能一笔带过把整个诊断卡打成「加载失败」（2026-12-10 真库超时实测）。
    */
   async function loadDiagnosis() {
     const mySeq = ++requestSeq;
     diagnosisLoading.value = true;
-    try {
-      const [strategyRes, diagnosisRes, behaviorRes] = await Promise.all([
+    const [strategyResult, diagnosisResult, behaviorResult] =
+      await Promise.allSettled([
         getEngineStrategies(),
         getEngineDiagnosis(),
         getEngineBehavior()
       ]);
-      if (mySeq !== requestSeq) return;
-      strategies.value = strategyRes.data ?? [];
-      diagnosis.value = diagnosisRes.data ?? null;
-      behavior.value = behaviorRes.data ?? null;
-      diagnosisError.value = false;
-      // 回填「全选」——只是让选择器显示成已选中，**不发请求**
-      syncSelection(allStrategyCodes());
-    } catch (e) {
-      if (mySeq === requestSeq) {
-        console.error("加载策略诊断失败", e);
-        diagnosisError.value = true;
-      }
-    } finally {
-      if (mySeq === requestSeq) diagnosisLoading.value = false;
+    if (mySeq !== requestSeq) return;
+
+    if (strategyResult.status === "fulfilled") {
+      strategies.value = strategyResult.value.data ?? [];
+    } else {
+      // 元信息只用于把 code 翻成人话；失败就原样显示 code，不阻断诊断
+      console.error("加载策略列表失败", strategyResult.reason);
     }
+    if (diagnosisResult.status === "fulfilled") {
+      diagnosis.value = diagnosisResult.value.data ?? null;
+      diagnosisError.value = false;
+    } else {
+      console.error("加载策略诊断失败", diagnosisResult.reason);
+      diagnosisError.value = true;
+    }
+    if (behaviorResult.status === "fulfilled") {
+      behavior.value = behaviorResult.value.data ?? null;
+      behaviorError.value = false;
+    } else {
+      console.error("加载行为画像失败", behaviorResult.reason);
+      behaviorError.value = true;
+    }
+
+    // 回填「全选」——只是让选择器显示成已选中，**不发请求**
+    syncSelection(allStrategyCodes());
+    diagnosisLoading.value = false;
   }
 
   /**
@@ -310,6 +329,7 @@ export function useStrategyDiagnosis() {
     strategies,
     diagnosisLoading,
     diagnosisError,
+    behaviorError,
     selectedStrategyCodes,
     statusFilter,
     selectionEmpty,

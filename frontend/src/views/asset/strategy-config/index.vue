@@ -77,6 +77,7 @@
       <StrategyDiagnosisCard
         :diagnosis="diagnosis"
         :behavior="behavior"
+        :behavior-error="behaviorError"
         :strategies="strategies"
         :visible-items="visibleItems"
         :selected-codes="selectedStrategyCodes"
@@ -138,6 +139,7 @@ const {
   strategies,
   diagnosisLoading,
   diagnosisError,
+  behaviorError,
   selectedStrategyCodes,
   statusFilter,
   visibleItems,

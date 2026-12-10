@@ -55,6 +55,9 @@
 
         <!-- ⑤ 列表：总览横条（全量口径）+ 逐标的信号 -->
         <template v-else>
+          <p v-if="behaviorError" class="diagnosis-card__hint" role="status">
+            {{ EMPTY_TEXTS.behaviorUnavailable }}
+          </p>
           <BehaviorOverviewBar :summary="behavior?.summary ?? null" />
           <DiagnosisSignalList
             :items="filteredItems"
@@ -112,13 +115,16 @@ const props = withDefaults(
     status?: StatusFilter;
     loading?: boolean;
     error?: boolean;
+    /** 行为画像单独失败：只降级横条，不进入整卡失败态 */
+    behaviorError?: boolean;
   }>(),
   {
     strategies: () => [],
     selectedCodes: null,
     status: "all",
     loading: false,
-    error: false
+    error: false,
+    behaviorError: false
   }
 );
 
