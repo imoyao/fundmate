@@ -58,6 +58,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
 from sqlalchemy import String, cast, func, or_
@@ -223,6 +224,243 @@ def empty_trade_timeline(symbol: str) -> Dict:
     }
 
 
+@dataclass
+class _ReplayState:
+    """重放过程中的累计状态（份额 / 成本 / 计数 / 输出序列）。"""
+
+    qty_units: int = 0
+    cost_cents: int = 0
+    buy_count: int = 0
+    sell_count: int = 0
+    dividend_count: int = 0
+    total_buy_cents: int = 0
+    total_sell_cents: int = 0
+    total_fee_cents: int = 0
+    total_dividend_cents: int = 0
+    invested_cents: int = 0
+    realized_cents: int = 0
+    points: List[Dict] = field(default_factory=list)
+    cost_line: List[Dict] = field(default_factory=list)
+    contributions: List[Dict] = field(default_factory=list)
+    profit_line: List[Dict] = field(default_factory=list)
+    ignored_types: Dict[str, int] = field(default_factory=dict)
+
+
+def _load_replay_transactions(
+    db: Session,
+    code: str,
+    family_id: int,
+    ledger_id: Optional[int],
+) -> List[Transaction]:
+    """按交易身份键取出参与重放的流水（含清仓行），按有效交易日升序。"""
+    # 身份键匹配（#1662 遗留项）：原先走「两步读」——先用持仓侧拿真实写法、再对交易表 IN。
+    # 该前提是「持仓与流水写法一致」，而实测持仓 `001937`、流水 `SZ001937`，`IN` 一条也命中
+    # 不了，正是「历轮买卖」薄数据的成因。现两侧都有符号身份，直接在同一口径上判定。
+    # 不过滤 quantity——清仓行的流水同样是重放对象（#2171「历轮买卖」）。
+    query = db.query(Transaction).filter(
+        Transaction.family_id == family_id,
+        or_(*build_transaction_symbol_conditions(code)),
+    )
+    if ledger_id is not None:
+        query = query.filter(Transaction.ledger_id == ledger_id)
+    # 排序键 = 有效交易日（trade_date 兜底 confirm_date，与 _trade_day 同口径）：
+    # 只按 trade_date 排会把「只有确认日」的流水整批沉底，而重放/屏上用的却是确认日
+    # （两列类型不同，转文本再 COALESCE，理由同 transaction_service 的 effective_day——
+    # SQLite 对 DATETIME CAST 走 NUMERIC 亲和性会把日期排错位）。
+    effective_day = func.coalesce(cast(Transaction.trade_date, String), cast(Transaction.confirm_date, String))
+    return query.order_by(effective_day.asc(), Transaction.id.asc()).all()
+
+
+def _apply_money_flow(
+    state: _ReplayState,
+    txn_type: str,
+    *,
+    qty: int,
+    amount_cents: int,
+    fee_cents: int,
+    cost_before_cents: int,
+) -> Optional[int]:
+    """按类型推进份额 / 成本 / 累计量，返回该笔的已实现贡献（分）。
+
+    返回 ``None`` 表示该类型不参与重放（跳过本笔的贡献点、买卖点与曲线），
+    与「参与但贡献为 0」区分开。
+    """
+    contribution_cents = 0
+
+    if txn_type == 'buy':
+        state.qty_units += qty
+        state.cost_cents += amount_cents + fee_cents
+        state.invested_cents += amount_cents + fee_cents
+        state.total_buy_cents += amount_cents
+        state.total_fee_cents += fee_cents
+        state.buy_count += 1
+    elif txn_type == 'deposit':
+        # 转入视同买入：增份额、增成本、增累计投入，但不是「买卖决策」
+        state.qty_units += qty
+        state.cost_cents += amount_cents + fee_cents
+        state.invested_cents += amount_cents + fee_cents
+        state.total_fee_cents += fee_cents
+    elif txn_type == 'dividend_reinvest':
+        # 红利再投：分红已实现（+金额），所得当即转为份额与成本
+        state.qty_units += qty
+        state.cost_cents += amount_cents + fee_cents
+        state.invested_cents += amount_cents + fee_cents
+        state.realized_cents += amount_cents
+        state.dividend_count += 1
+        state.total_dividend_cents += amount_cents
+        state.total_fee_cents += fee_cents
+    elif txn_type in _DIVEST_TYPES:
+        # 卖出 / 取出 / 债券兑付：移动加权——剩余成本按剩余份额**比例缩减**（成本率不变），
+        # 全部清空则成本归零（否则新一轮建仓会续上前轮成本，#2171 实测教训）。
+        # 注意「成本总额不变」是错的：那会让成本率随减持被动抬升。
+        #
+        # 兑付与卖出共用这一段是因为会计语义相同（份额减少、成本按比例释放），
+        # 差异只在金额口径——兑付的 amount 是到账净额（含应计利息），卖出的是
+        # 价格×数量毛额。两者都用「amount − fee − 释放成本」这一个算式，
+        # 前提是 amount 的口径各自成立（兑付见 pnl_service.compute_redeem_realized_cents）。
+        remaining = state.qty_units - qty
+        if remaining > 0:
+            state.cost_cents = int(state.cost_cents * remaining / state.qty_units)
+        else:
+            state.cost_cents = 0
+        # 释放成本 = 该笔之前成本 − 之后成本（比例缩减的差额）
+        released_cents = cost_before_cents - state.cost_cents
+        # 已实现 = 净回款（金额 − 费）− 释放成本
+        contribution_cents = (amount_cents - fee_cents) - released_cents
+        state.realized_cents += contribution_cents
+        state.qty_units = remaining
+        if txn_type in ('sell', 'bond_redeem'):
+            # 兑付计入「累计卖出金额」（它确实是回款），但不计入 sell_count：
+            # 兑付是被动退出，不是用户的卖出决策，混进决策计数会让「卖出 N 笔」
+            # 与买卖点个数对不上。
+            state.total_sell_cents += amount_cents
+            state.total_fee_cents += fee_cents
+            if txn_type == 'sell':
+                state.sell_count += 1
+        else:
+            state.total_fee_cents += fee_cents
+    elif txn_type in _DIVIDEND_TYPES:
+        # 现金分红：份额与成本均不变；分红即已实现收益
+        contribution_cents = amount_cents
+        state.realized_cents += amount_cents
+        state.dividend_count += 1
+        state.total_dividend_cents += amount_cents
+    elif txn_type in _IGNORED_TYPES:
+        state.ignored_types[txn_type] = state.ignored_types.get(txn_type, 0) + 1
+        return None
+    else:
+        # 未识别类型：不猜语义，计数跳过
+        key = txn_type or 'empty'
+        state.ignored_types[key] = state.ignored_types.get(key, 0) + 1
+        return None
+
+    return contribution_cents
+
+
+def _append_replay_outputs(
+    state: _ReplayState,
+    txn: Transaction,
+    day: dt.date,
+    txn_type: str,
+    *,
+    amount_cents: int,
+    fee_cents: int,
+    qty: int,
+    price: int,
+    qty_before_units: int,
+    cost_before_cents: int,
+    contribution_cents: int,
+) -> None:
+    """把本笔流水落到贡献明细 / 买卖点 / 成本线 / 累计收益线。"""
+    state.contributions.append(
+        {
+            'txn_id': txn.id,
+            'kind': txn_type,
+            'date': day.isoformat(),
+            'cost_after_yuan': _to_yuan(state.cost_cents),
+            'profit_contribution_yuan': _to_yuan(contribution_cents),
+        }
+    )
+
+    if txn_type in _DECISION_TYPES:
+        state.points.append(
+            {
+                'txn_id': txn.id,
+                'date': day.isoformat(),
+                'side': txn_type,
+                'amount_yuan': _to_yuan(amount_cents),
+                'quantity': _to_qty(qty),
+                'price_yuan': _to_price_yuan(price),
+                'fee_yuan': _to_yuan(fee_cents),
+                'confirm_date': txn.confirm_date.isoformat() if txn.confirm_date else None,
+                'account_name': txn.account_name or None,
+                # 该笔之前的持仓均价（元/份）；首笔前无持仓为 None——
+                # 前端据此做「低于当时成本线」的空心编码，无参照时不判
+                'cost_before_avg_yuan': _avg_cost_yuan(cost_before_cents, qty_before_units),
+                # 该笔之后的成本线值；清仓笔为 0（前端在此断线）
+                'cost_after_yuan': _to_yuan(state.cost_cents) if state.qty_units > 0 else 0.0,
+                'closed': state.qty_units <= 0,
+            }
+        )
+
+    # 成本线只由**改变持仓**的类型产出（buy/sell/deposit/withdraw/红利再投）：
+    # 现金分红当日成本不变，产线只会得到与上一条等值的重复点；成本线的「延续」由
+    # 前端折线自然完成，不需要在这里补点。
+    # 按日去重：同日多笔只保留当日最后一笔后的值。
+    if txn_type in _SHARE_TYPES and state.qty_units > 0:
+        point = {
+            'date': day.isoformat(),
+            # 单位成本（元/份）——**走势图画的就是它**，与净值同量纲、同轴可比
+            'avg_cost_yuan': _avg_cost_yuan(state.cost_cents, state.qty_units),
+            # 持仓总成本（元）——金额口径，供交易明细「当时成本」列；**不要画进净值图**
+            'cost_yuan': _to_yuan(state.cost_cents),
+        }
+        if state.cost_line and state.cost_line[-1]['date'] == day.isoformat():
+            state.cost_line[-1] = point
+        else:
+            state.cost_line.append(point)
+
+    # 累计收益线：每笔参与重放的流水都推进一次（同日多笔去重留当日末值）。
+    # realized = 累计已实现盈亏；invested = 累计投入成本（含费）。
+    if state.profit_line and state.profit_line[-1]['date'] == day.isoformat():
+        state.profit_line[-1]['realized_yuan'] = _to_yuan(state.realized_cents)
+        state.profit_line[-1]['invested_yuan'] = _to_yuan(state.invested_cents)
+    else:
+        state.profit_line.append(
+            {
+                'date': day.isoformat(),
+                'realized_yuan': _to_yuan(state.realized_cents),
+                'invested_yuan': _to_yuan(state.invested_cents),
+            }
+        )
+
+
+def _build_timeline_summary(
+    state: _ReplayState,
+    first_day: Optional[dt.date],
+    last_day: Optional[dt.date],
+) -> Dict:
+    """汇总计数与当前持仓口径（输出单位元 / 份）。"""
+    return {
+        'buy_count': state.buy_count,
+        'sell_count': state.sell_count,
+        'dividend_count': state.dividend_count,
+        'total_buy_amount_yuan': _to_yuan(state.total_buy_cents),
+        'total_sell_amount_yuan': _to_yuan(state.total_sell_cents),
+        'total_dividend_yuan': _to_yuan(state.total_dividend_cents),
+        'total_fee_yuan': _to_yuan(state.total_fee_cents),
+        'total_invested_yuan': _to_yuan(state.invested_cents),
+        'realized_pnl_yuan': _to_yuan(state.realized_cents),
+        'first_trade_date': first_day.isoformat() if first_day else None,
+        'last_trade_date': last_day.isoformat() if last_day else None,
+        'current_quantity': _to_qty(state.qty_units),
+        'current_cost_yuan': _to_yuan(state.cost_cents),
+        'current_avg_cost_yuan': _avg_cost_yuan(state.cost_cents, state.qty_units),
+        'ignored_count': sum(state.ignored_types.values()),
+        'ignored_types': state.ignored_types,
+    }
+
+
 def build_trade_timeline(
     db: Session,
     *,
@@ -248,35 +486,9 @@ def build_trade_timeline(
     if not code:
         raise ValueError('缺少 symbol 参数')
 
-    # 身份键匹配（#1662 遗留项）：原先走「两步读」——先用持仓侧拿真实写法、再对交易表 IN。
-    # 该前提是「持仓与流水写法一致」，而实测持仓 `001937`、流水 `SZ001937`，`IN` 一条也命中
-    # 不了，正是「历轮买卖」薄数据的成因。现两侧都有符号身份，直接在同一口径上判定。
-    # 不过滤 quantity——清仓行的流水同样是重放对象（#2171「历轮买卖」）。
-    query = db.query(Transaction).filter(
-        Transaction.family_id == family_id,
-        or_(*build_transaction_symbol_conditions(code)),
-    )
-    if ledger_id is not None:
-        query = query.filter(Transaction.ledger_id == ledger_id)
-    # 排序键 = 有效交易日（trade_date 兜底 confirm_date，与 _trade_day 同口径）：
-    # 只按 trade_date 排会把「只有确认日」的流水整批沉底，而重放/屏上用的却是确认日
-    # （两列类型不同，转文本再 COALESCE，理由同 transaction_service 的 effective_day——
-    # SQLite 对 DATETIME CAST 走 NUMERIC 亲和性会把日期排错位）。
-    effective_day = func.coalesce(cast(Transaction.trade_date, String), cast(Transaction.confirm_date, String))
-    transactions = query.order_by(effective_day.asc(), Transaction.id.asc()).all()
+    transactions = _load_replay_transactions(db, code, family_id, ledger_id)
 
-    qty_units = 0  # 份额（最小单位）
-    cost_cents = 0  # 持仓成本（分）
-    points: List[Dict] = []
-    cost_line: List[Dict] = []
-    contributions: List[Dict] = []
-    profit_line: List[Dict] = []
-    ignored_types: Dict[str, int] = {}
-    buy_count = sell_count = dividend_count = 0
-    total_buy_cents = total_sell_cents = total_fee_cents = 0
-    total_dividend_cents = 0
-    invested_cents = 0  # 累计投入成本（含费）：buy / deposit / 红利再投
-    realized_cents = 0  # 累计已实现盈亏
+    state = _ReplayState()
     first_day: Optional[dt.date] = None
     last_day: Optional[dt.date] = None
 
@@ -284,7 +496,7 @@ def build_trade_timeline(
         day = _trade_day(txn)
         if day is None:
             # 没有交易日期的流水无法定位到曲线，跳过并计数（不静默）
-            ignored_types['no_date'] = ignored_types.get('no_date', 0) + 1
+            state.ignored_types['no_date'] = state.ignored_types.get('no_date', 0) + 1
             continue
         if first_day is None:
             first_day = day
@@ -297,165 +509,43 @@ def build_trade_timeline(
         price = txn.price or 0
 
         # 该笔之前的持仓状态（「低于成本线」编码与释放成本的参照）
-        qty_before_units = qty_units
-        cost_before_cents = cost_cents
+        qty_before_units = state.qty_units
+        cost_before_cents = state.cost_cents
 
-        contribution_cents = 0
-
-        if txn_type == 'buy':
-            qty_units += qty
-            cost_cents += amount_cents + fee_cents
-            invested_cents += amount_cents + fee_cents
-            total_buy_cents += amount_cents
-            total_fee_cents += fee_cents
-            buy_count += 1
-        elif txn_type == 'deposit':
-            # 转入视同买入：增份额、增成本、增累计投入，但不是「买卖决策」
-            qty_units += qty
-            cost_cents += amount_cents + fee_cents
-            invested_cents += amount_cents + fee_cents
-            total_fee_cents += fee_cents
-        elif txn_type == 'dividend_reinvest':
-            # 红利再投：分红已实现（+金额），所得当即转为份额与成本
-            qty_units += qty
-            cost_cents += amount_cents + fee_cents
-            invested_cents += amount_cents + fee_cents
-            realized_cents += amount_cents
-            dividend_count += 1
-            total_dividend_cents += amount_cents
-            total_fee_cents += fee_cents
-        elif txn_type in _DIVEST_TYPES:
-            # 卖出 / 取出 / 债券兑付：移动加权——剩余成本按剩余份额**比例缩减**（成本率不变），
-            # 全部清空则成本归零（否则新一轮建仓会续上前轮成本，#2171 实测教训）。
-            # 注意「成本总额不变」是错的：那会让成本率随减持被动抬升。
-            #
-            # 兑付与卖出共用这一段是因为会计语义相同（份额减少、成本按比例释放），
-            # 差异只在金额口径——兑付的 amount 是到账净额（含应计利息），卖出的是
-            # 价格×数量毛额。两者都用「amount − fee − 释放成本」这一个算式，
-            # 前提是 amount 的口径各自成立（兑付见 pnl_service.compute_redeem_realized_cents）。
-            remaining = qty_units - qty
-            if remaining > 0:
-                cost_cents = int(cost_cents * remaining / qty_units)
-            else:
-                cost_cents = 0
-            # 释放成本 = 该笔之前成本 − 之后成本（比例缩减的差额）
-            released_cents = cost_before_cents - cost_cents
-            # 已实现 = 净回款（金额 − 费）− 释放成本
-            contribution_cents = (amount_cents - fee_cents) - released_cents
-            realized_cents += contribution_cents
-            qty_units = remaining
-            if txn_type in ('sell', 'bond_redeem'):
-                # 兑付计入「累计卖出金额」（它确实是回款），但不计入 sell_count：
-                # 兑付是被动退出，不是用户的卖出决策，混进决策计数会让「卖出 N 笔」
-                # 与买卖点个数对不上。
-                total_sell_cents += amount_cents
-                total_fee_cents += fee_cents
-                if txn_type == 'sell':
-                    sell_count += 1
-            else:
-                total_fee_cents += fee_cents
-        elif txn_type in _DIVIDEND_TYPES:
-            # 现金分红：份额与成本均不变；分红即已实现收益
-            contribution_cents = amount_cents
-            realized_cents += amount_cents
-            dividend_count += 1
-            total_dividend_cents += amount_cents
-        elif txn_type in _IGNORED_TYPES:
-            ignored_types[txn_type] = ignored_types.get(txn_type, 0) + 1
-            continue
-        else:
-            # 未识别类型：不猜语义，计数跳过
-            ignored_types[txn_type or 'empty'] = ignored_types.get(txn_type or 'empty', 0) + 1
+        contribution_cents = _apply_money_flow(
+            state,
+            txn_type,
+            qty=qty,
+            amount_cents=amount_cents,
+            fee_cents=fee_cents,
+            cost_before_cents=cost_before_cents,
+        )
+        if contribution_cents is None:
             continue
 
-        contributions.append(
-            {
-                'txn_id': txn.id,
-                'kind': txn_type,
-                'date': day.isoformat(),
-                'cost_after_yuan': _to_yuan(cost_cents),
-                'profit_contribution_yuan': _to_yuan(contribution_cents),
-            }
+        _append_replay_outputs(
+            state,
+            txn,
+            day,
+            txn_type,
+            amount_cents=amount_cents,
+            fee_cents=fee_cents,
+            qty=qty,
+            price=price,
+            qty_before_units=qty_before_units,
+            cost_before_cents=cost_before_cents,
+            contribution_cents=contribution_cents,
         )
 
-        if txn_type in _DECISION_TYPES:
-            points.append(
-                {
-                    'txn_id': txn.id,
-                    'date': day.isoformat(),
-                    'side': txn_type,
-                    'amount_yuan': _to_yuan(amount_cents),
-                    'quantity': _to_qty(qty),
-                    'price_yuan': _to_price_yuan(price),
-                    'fee_yuan': _to_yuan(fee_cents),
-                    'confirm_date': txn.confirm_date.isoformat() if txn.confirm_date else None,
-                    'account_name': txn.account_name or None,
-                    # 该笔之前的持仓均价（元/份）；首笔前无持仓为 None——
-                    # 前端据此做「低于当时成本线」的空心编码，无参照时不判
-                    'cost_before_avg_yuan': _avg_cost_yuan(cost_before_cents, qty_before_units),
-                    # 该笔之后的成本线值；清仓笔为 0（前端在此断线）
-                    'cost_after_yuan': _to_yuan(cost_cents) if qty_units > 0 else 0.0,
-                    'closed': qty_units <= 0,
-                }
-            )
-
-        # 成本线只由**改变持仓**的类型产出（buy/sell/deposit/withdraw/红利再投）：
-        # 现金分红当日成本不变，产线只会得到与上一条等值的重复点；成本线的「延续」由
-        # 前端折线自然完成，不需要在这里补点。
-        # 按日去重：同日多笔只保留当日最后一笔后的值。
-        if txn_type in _SHARE_TYPES and qty_units > 0:
-            point = {
-                'date': day.isoformat(),
-                # 单位成本（元/份）——**走势图画的就是它**，与净值同量纲、同轴可比
-                'avg_cost_yuan': _avg_cost_yuan(cost_cents, qty_units),
-                # 持仓总成本（元）——金额口径，供交易明细「当时成本」列；**不要画进净值图**
-                'cost_yuan': _to_yuan(cost_cents),
-            }
-            if cost_line and cost_line[-1]['date'] == day.isoformat():
-                cost_line[-1] = point
-            else:
-                cost_line.append(point)
-
-        # 累计收益线：每笔参与重放的流水都推进一次（同日多笔去重留当日末值）。
-        # realized = 累计已实现盈亏；invested = 累计投入成本（含费）。
-        if profit_line and profit_line[-1]['date'] == day.isoformat():
-            profit_line[-1]['realized_yuan'] = _to_yuan(realized_cents)
-            profit_line[-1]['invested_yuan'] = _to_yuan(invested_cents)
-        else:
-            profit_line.append(
-                {
-                    'date': day.isoformat(),
-                    'realized_yuan': _to_yuan(realized_cents),
-                    'invested_yuan': _to_yuan(invested_cents),
-                }
-            )
-
-    summary = {
-        'buy_count': buy_count,
-        'sell_count': sell_count,
-        'dividend_count': dividend_count,
-        'total_buy_amount_yuan': _to_yuan(total_buy_cents),
-        'total_sell_amount_yuan': _to_yuan(total_sell_cents),
-        'total_dividend_yuan': _to_yuan(total_dividend_cents),
-        'total_fee_yuan': _to_yuan(total_fee_cents),
-        'total_invested_yuan': _to_yuan(invested_cents),
-        'realized_pnl_yuan': _to_yuan(realized_cents),
-        'first_trade_date': first_day.isoformat() if first_day else None,
-        'last_trade_date': last_day.isoformat() if last_day else None,
-        'current_quantity': _to_qty(qty_units),
-        'current_cost_yuan': _to_yuan(cost_cents),
-        'current_avg_cost_yuan': _avg_cost_yuan(cost_cents, qty_units),
-        'ignored_count': sum(ignored_types.values()),
-        'ignored_types': ignored_types,
-    }
+    summary = _build_timeline_summary(state, first_day, last_day)
 
     return {
         'symbol': code,
-        'points': points,
-        'cost_line': cost_line,
-        'contributions': contributions,
+        'points': state.points,
+        'cost_line': state.cost_line,
+        'contributions': state.contributions,
         # #2857：补齐为逐日阶梯（口径与 WHY 见 `_extend_profit_line_daily`）
-        'profit_line': _extend_profit_line_daily(profit_line, today_shanghai()),
+        'profit_line': _extend_profit_line_daily(state.profit_line, today_shanghai()),
         'summary': summary,
     }
 
