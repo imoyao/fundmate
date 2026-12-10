@@ -263,7 +263,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # （10/0），lines 701 → 679、max_func 60 → 44。按 `--report` 实测回写。
     # 2026-10-24 收紧（#1173，**非放宽**）：把 `_ledger_to_dict`（出参序列化口径）整体下沉到
     # 新增的 `services/ledger/ledger_presenter.py::ledger_to_dict`——与既有
-    # `services/position_presenter.py`（`enrich_position_dict`）同构：展示层序列化属
+    # `services/common/position_presenter.py`（`enrich_position_dict`）同构：展示层序列化属
     # 「展示口径」，不是 HTTP 编排，留在视图里只会让账户域视图随字段增长持续变厚。
     # 本次顺带加了两个归属字段（`owner_member_id` / `owner_member_name`），
     # 若不下沉就得让 `_ledger_to_dict` 再涨 11 行（max_func 44 → 55，越 60 的硬上限虽未破，
@@ -538,7 +538,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # （穿透端点自身 span 43 ≤ 硬上限 60）。同 #2134 / #2135 先例。
     # 2026-11-23 账户可见性读路径（#3246 第三段 / D127）：443 → 445。`/summary/` 与
     # `/summary/distributions/` 各补一个 `visible_ledger_id_set(db)` 实参（+1 import 行、
-    # +1 局部变量），聚合口径全在 `services/summary_service.py` 与 `services/summary_scope.py`，
+    # +1 局部变量），聚合口径全在 `services/summary_service.py` 与 `services/common/summary_scope.py`，
     # 视图仍零 ORM 查询、零事务（orm_queries / commits / max_func 三维实测不动）。
     "backend/app/domains/summary/views.py": {
         # 2026-11-28 重取（D135 组合快照，`/summary/snapshots/` 多一个可选 `portfolio_id`：

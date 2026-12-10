@@ -38,10 +38,10 @@ from app.core.symbol_utils import EXCHANGE_PREFIXES
 from app.core.venues import EXCHANGE, OTC
 from app.domains.positions.models import Position, PositionImportMeta
 from app.domains.transactions.models import Transaction
+from app.services.common.position_scope import active_holdings
 from app.services.import_records import StandardTransactionRecord, compute_record_hash
 from app.services.importer.orchestrator import ImportOrchestrator
 from app.services.job_base import SyncJob
-from app.services.position_scope import active_holdings
 from app.services.sync.dividend_holding_guard import held_shares_on
 
 # 事件回看窗口：全 history 抓取，但只有最近的事件才可能有对应持仓变动；400 天覆盖年报 + 中期。

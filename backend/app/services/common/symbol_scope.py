@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/10/9
 # File : symbol_scope.py
-# app/services/symbol_scope.py
+# app/services/common/symbol_scope.py
 """按 symbol 匹配「同一产品」的查询口径（单一真相源）。
 
 **为什么单独成模块**：「这个 symbol 指的是不是同一个标的」在两处必须完全一致——
@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 from app.core.symbol_utils import symbol_identity
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.position_scope import exclude_shadow
+from app.services.common.position_scope import exclude_shadow
 
 
 def build_position_symbol_conditions(symbol: str) -> list:

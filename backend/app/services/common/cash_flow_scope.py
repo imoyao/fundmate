@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/11/27
 # File : cash_flow_scope.py
-# backend/app/services/cash_flow_scope.py
+# backend/app/services/common/cash_flow_scope.py
 
 """资金流动的作用域解析（family / ledger / portfolio 三级）—— 唯一出口。
 

@@ -66,7 +66,7 @@ from sqlalchemy.orm import Session
 
 from app.core.time_utils import today_shanghai
 from app.domains.transactions.models import Transaction
-from app.services.symbol_scope import build_transaction_symbol_conditions
+from app.services.common.symbol_scope import build_transaction_symbol_conditions
 
 # 参与成本重放但**不作为买卖点**展示的类型：转入 / 取出 / 红利再投 / 债券兑付
 # 改变份额与成本，却不是用户的买卖决策（#2171 定稿：叠加层只画 buy/sell 决策点）。

@@ -584,7 +584,7 @@ def build_cleared_cycles(
         family_id: 家庭作用域（视图层经 ``get_family_id()`` 注入）。
         ledger_id: 可选，限定单账户；不传 = 家庭全部账户合并（产品级口径）。
         portfolio_id: 可选，限定单组合（与 ``ledger_id`` 互斥；归属按持仓判定，见
-            ``services/transaction_scope.py``）。
+            ``services/common/transaction_scope.py``）。
         symbol: 可选，单标的过滤。按**归一身份键**匹配（与周期分组口径一致）：
             查询 ``00700.HK`` 可命中存成 ``HK00700`` 的流水，反之亦然。
             在 Python 侧过滤而非 SQL——``transactions`` 只有字面量 symbol、
@@ -611,7 +611,7 @@ def build_cleared_cycles(
     """
     from app.core.asset_types import EXCLUDED_ASSET_TYPES
     from app.domains.transactions.models import Transaction
-    from app.services.transaction_scope import filter_transactions_by_scope
+    from app.services.common.transaction_scope import filter_transactions_by_scope
 
     # 入参校验先做：格式错在查库前就 400，不白跑一次全量流水
     lo = _parse_iso_date(start_date, 'start_date')

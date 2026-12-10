@@ -23,8 +23,9 @@ from datetime import datetime
 from sqlalchemy import event
 
 from app.models.sync_log import SyncLog, insert_audit_row
-from app.services import cold_set_guard, position_share_audit
-from app.services.cold_set_guard import GuardReport
+from app.services import position_share_audit
+from app.services.common import cold_set_guard
+from app.services.common.cold_set_guard import GuardReport
 
 #: libsql 驱动能绑定的标量类型；`bool` 刻意不在内（它是 int 子类，但不该靠子类过关）。
 _ALLOWED_TYPES = (str, int, float, bytes, type(None))

@@ -258,7 +258,7 @@ NEW_FILE_LIMITS = {
 #   `visible_ids` 入参；max_cc +1 来自 `_per_ledger_buckets` 里「孤儿流水跳过不可见账户」
 #   一处 `continue`——不跳过就是「持仓按可见算、孤儿现金按全家算」两种口径混在一个总资产里。
 #   真正吃行数的是「成员 ∩ 可见性」这套作用域判断，它被四个调用点共用，故整体下沉到新文件
-#   `services/summary_scope.py`（104/28/6，走 NEW_FILE_LIMITS 并登记基线），主文件只留
+#   `services/common/summary_scope.py`（104/28/6，走 NEW_FILE_LIMITS 并登记基线），主文件只留
 #   `_load_user_assets` 的两行 `apply_scope(...)` 调用。
 # - `services/ai_recognizer/tools.py` 644→675：`_INTERNAL_CTX_KEYS`（可见账户集合不进工具
 #   schema、由服务端强制注入、校验放行）+ `_server_visible_ids` + 两个工具接上过滤。
@@ -574,7 +574,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # analytics/excess_members.py，`build_scope_excess` 的成员循环缩成一次调用。
     "backend/app/services/analytics/benchmark_excess.py": {'lines': 407, 'max_func': 128, 'max_cc': 28},
     # 三期 D（组合档）：清仓周期 + 浮亏计数接 `portfolio_id`；流水归属收口到
-    # services/transaction_scope.py（新文件，走 NEW_FILE_LIMITS），本文件 747→754
+    # services/common/transaction_scope.py（新文件，走 NEW_FILE_LIMITS），本文件 747→754
     # 只是参数、作用域 kwargs 与两处调用；max_func / max_cc 不动。
     # 2026-12-07 重取（清仓轮次可下钻，**如实记账**）：754 → 953。
     # 增量三块，全在同一条 FIFO 流水线上，拆开会把「一个算法」切到多个文件：
@@ -625,8 +625,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-11-19 #3182 收紧 cold_set_guard.py 235→224：审计写入下沉到
     # `sync_log.insert_audit_row`（时间参数须先格式化，Turso libsql 拒收 datetime 对象），
     # `record()` 因此少 11 行、max_func / max_cc 未变 ⇒ 基线只降不升。
-    "backend/app/services/cold_set_guard.py": {'lines': 224, 'max_func': 52, 'max_cc': 8},
-    "backend/app/services/cold_set_write_scope.py": {'lines': 140, 'max_func': 42, 'max_cc': 8},
+    "backend/app/services/common/cold_set_guard.py": {'lines': 224, 'max_func': 52, 'max_cc': 8},
+    "backend/app/services/common/cold_set_write_scope.py": {'lines': 140, 'max_func': 42, 'max_cc': 8},
     # 2026-12-10 架构审计批次 H（两次同文件拆分）：① submit_conversion 282 行拆为
     # 幂等预检 / 退款校验 / 三腿组装 / 响应体（max_func 282→167、max_cc 32→32）；
     # ② _compute_conversion 167 行按阶段拆为转出腿校验 / 转入基金解析 / 净值 /
@@ -914,8 +914,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # max_cc 18→19（+1 个 if）。归属条件仍只来自 portfolio_service.portfolio_position_conditions，
     # 没有新写第二条归属规则。
     "backend/app/services/position_display.py": {'lines': 257, 'max_func': 135, 'max_cc': 19},
-    "backend/app/services/position_presenter.py": {'lines': 84, 'max_func': 59, 'max_cc': 9},
-    "backend/app/services/position_scope.py": {'lines': 103, 'max_func': 22, 'max_cc': 1},
+    "backend/app/services/common/position_presenter.py": {'lines': 84, 'max_func': 59, 'max_cc': 9},
+    "backend/app/services/common/position_scope.py": {'lines': 103, 'max_func': 22, 'max_cc': 1},
     # 2026-12-02：类现金「本金」口径修正（发生金额含手续费）在
     # `_create_cash_transfer_transaction` 内加了 11 行判据/注释，425→436；
     # 职责未增，仍只是「一笔现金转移流水怎么落库」。
@@ -991,8 +991,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # 1417 → 1415 为真实缩减，按 --report 回写（只减不增）。
     # D135：快照三级口径（读写两侧唯一出口）+ 组合市值聚合。summary_service 调用它，
     # 不再自己实现 scope 过滤与 upsert。
-    "backend/app/services/snapshot_scope.py": {'lines': 130, 'max_func': 31, 'max_cc': 11},
-    "backend/app/services/summary_scope.py": {'lines': 104, 'max_func': 28, 'max_cc': 6},
+    "backend/app/services/common/snapshot_scope.py": {'lines': 130, 'max_func': 31, 'max_cc': 11},
+    "backend/app/services/common/summary_scope.py": {'lines': 104, 'max_func': 28, 'max_cc': 6},
     # 三期 D 第二版（D135）：净值快照长出组合维度。新逻辑下沉 `snapshot_scope.py`
     # （新文件，走 NEW_FILE_LIMITS），本文件只留调用 ⇒ 1488→1473、max_func 102→99
     # 为真实收敛（`_upsert_snapshot` 一并下沉 + 压掉并发写说明里可查的细节），按 --report 回写。
@@ -1002,7 +1002,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-02：类现金明细改用 ORM 实体遍历（不再列 10 列元组），
     # 1522→1496（净减 26 行），同 PR 用 --report 收紧。
     "backend/app/services/summary_service.py": {'lines': 1496, 'max_func': 99, 'max_cc': 18},
-    "backend/app/services/symbol_scope.py": {'lines': 130, 'max_func': 36, 'max_cc': 4},
+    "backend/app/services/common/symbol_scope.py": {'lines': 130, 'max_func': 36, 'max_cc': 4},
     "backend/app/services/sync/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/sync/bulk_ops.py": {'lines': 302, 'max_func': 86, 'max_cc': 11},
     "backend/app/services/sync/company_resolver.py": {'lines': 457, 'max_func': 69, 'max_cc': 13},
@@ -1023,7 +1023,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/sync/jobs/fund_list_job.py": {'lines': 115, 'max_func': 52, 'max_cc': 12},
     "backend/app/services/sync/jobs/fund_manager_job.py": {'lines': 352, 'max_func': 114, 'max_cc': 31},
     # #2872：写入期冷集硬上限新增 1 处调用点（import + 注释 + 调用，共 4 行）。
-    # 规则本体在 services/cold_set_write_scope.py，本文件只多一行调用，职责未增加；
+    # 规则本体在 services/common/cold_set_write_scope.py，本文件只多一行调用，职责未增加；
     # 收紧方向仍成立——本文件的正常收敛不必因此停下。
     "backend/app/services/sync/jobs/fund_nav_job.py": {'lines': 190, 'max_func': 68, 'max_cc': 11},
     "backend/app/services/sync/jobs/fund_position_job.py": {'lines': 381, 'max_func': 73, 'max_cc': 12},

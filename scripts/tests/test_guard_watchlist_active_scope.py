@@ -130,7 +130,7 @@ class MutationProbeTest(unittest.TestCase):
             if rel.endswith('watchlist_service.py'):
                 return _replace(
                     rel, data,
-                    b'from app.services.position_scope import active_holdings\n', b'',
+                    b'from app.services.common.position_scope import active_holdings\n', b'',
                 )
             return data
 

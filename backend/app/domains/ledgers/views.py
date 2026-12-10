@@ -22,6 +22,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position, SalesInstitution
 from app.domains.transactions.models import Transaction
 from app.services import cash_like_settle as cash_like_svc
+from app.services.common.position_presenter import enrich_position_dict
 
 # #1132 场内证券聚合：与 #1101 基金聚合并列，纯 position 级聚合，零 schema 迁移。
 from app.services.family_member_service import member_name_map
@@ -40,7 +41,6 @@ from app.services.position_aggregation import (  # noqa: E402
     get_securities_aggregation as svc_get_securities_aggregation,
 )
 from app.services.position_edit_service import apply_position_edit
-from app.services.position_presenter import enrich_position_dict
 from app.services.transaction_service import transaction_edit_payload
 
 ledgers_bp = APIBlueprint('ledgers', __name__, url_prefix='/api/ledgers')

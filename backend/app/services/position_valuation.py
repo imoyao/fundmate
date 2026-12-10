@@ -54,7 +54,7 @@ from app.core.money import Money
 from app.core.trading_calendar import next_trading_day
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.symbol_scope import build_transaction_symbol_conditions
+from app.services.common.symbol_scope import build_transaction_symbol_conditions
 
 # 视为「资金进出」的流水类型（#1217）：申购/赎回与分红都会改变实际持有情况，
 # 但不会体现在 market_value_override 上，故据此判定分摊基数是否已经过期

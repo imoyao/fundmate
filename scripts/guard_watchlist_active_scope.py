@@ -4,7 +4,7 @@
 WHY（缺口是真实发生过的，不是假想）
 ------------------------------------
 ``positions.ownership_status`` 有三态：``active`` / ``shadow``（E账户对账镜像）/
-``cleared``（已清仓保留行）。「当前持仓」口径由 ``services/position_scope.py`` 的
+``cleared``（已清仓保留行）。「当前持仓」口径由 ``services/common/position_scope.py`` 的
 ``active_holdings(query)`` 统一定义，但 ``watchlist_service.py`` / ``watchlist_display.py``
 历史上散落着 17 处 ``Position.ownership_status == 'active'`` 字面量比较：
 
@@ -28,7 +28,7 @@ R3 **白名单不许陈旧**：``ALLOWLIST`` 里每一条都必须恰好命中�
    白名单同样红（与迁移守卫「收敛一个删一个」同规）。
 R4 **统一入口不许被掏空**：``position_scope.active_holdings`` 必须存在，且函数体内
    仍引用 ``OwnershipStatus.ACTIVE.value``。否则守卫全绿而语义已变，属假绿。
-R5 **导入接线**：两个目标模块必须从 ``app.services.position_scope`` 导入 ``active_holdings``。
+R5 **导入接线**：两个目标模块必须从 ``app.services.common.position_scope`` 导入 ``active_holdings``。
 R6 **目标清单不许漏**：``backend/app/services/watchlist*.py`` 若出现未列入 ``TARGETS``
    的模块即红（新增模块必须显式接进本守卫）。
 
@@ -69,9 +69,9 @@ TARGETS = (
     'backend/app/services/watchlist_display.py',
 )
 
-SCOPE_REL = 'backend/app/services/position_scope.py'
+SCOPE_REL = 'backend/app/services/common/position_scope.py'
 SCOPE_FUNC = 'active_holdings'
-SCOPE_MODULE = 'app.services.position_scope'
+SCOPE_MODULE = 'app.services.common.position_scope'
 
 #: 刻意「全量」的查询白名单：``(文件名, 函数名, 赋值目标, 调用形态) -> 理由``。
 #: 这些查询**不能**挂 active_holdings()，挂了反而错；新增条目必须写清理由。

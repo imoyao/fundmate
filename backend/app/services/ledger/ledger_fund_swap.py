@@ -18,7 +18,7 @@ from sqlalchemy import func, or_
 from app.domains.funds.models import Fund
 from app.domains.ledgers.models import Ledger
 from app.domains.transactions.models import Transaction
-from app.services.symbol_scope import build_transaction_symbol_conditions
+from app.services.common.symbol_scope import build_transaction_symbol_conditions
 from app.services.trading import TransactionService
 
 

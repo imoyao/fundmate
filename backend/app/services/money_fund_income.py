@@ -39,8 +39,8 @@ from app.domains.ledgers.models import Ledger
 from app.domains.portfolios.models import Portfolio
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
+from app.services.common.position_scope import exclude_shadow
 from app.services.importer.mappings import BusinessType
-from app.services.position_scope import exclude_shadow
 
 # 万份收益换算因子：持有金额(分) × 万份收益(元) ÷ 10000 → 当日收益(分)
 # （nav_per_10k 存储单位是元，见模块 docstring 单位说明）

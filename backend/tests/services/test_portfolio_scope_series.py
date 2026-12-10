@@ -23,8 +23,8 @@ from app.domains.portfolios.models import Portfolio
 from app.domains.summary.models import PnlDailySnapshot
 from app.domains.transactions.models import Transaction
 from app.services.analytics.cleared_cycles import build_cleared_cycles
+from app.services.common.transaction_scope import filter_transactions_by_scope
 from app.services.pnl.pnl_calendar import build_pnl_series
-from app.services.transaction_scope import filter_transactions_by_scope
 
 
 def _ledger(db, name, portfolio_id=None):

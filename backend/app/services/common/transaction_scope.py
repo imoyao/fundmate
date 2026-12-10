@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # File : transaction_scope.py
-# backend/app/services/transaction_scope.py
+# backend/app/services/common/transaction_scope.py
 
 """流水级三级口径过滤（family / ledger / portfolio）—— 组合档的唯一出口。
 
