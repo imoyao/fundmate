@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 from cryptography.fernet import Fernet
+from loguru import logger
 
 from app.core.database import user_session
 from app.domains.users.models import User
@@ -22,7 +23,7 @@ from app.models.user_mcp_credential import UserMcpCredential
 from app.services.mcp import oauth
 from app.services.mcp.errors import McpAuthError
 from app.services.mcp.oauth_client_store import read_client_id
-from app.services.mcp.user_credentials import decrypt_payload, load_credential
+from app.services.mcp.user_credentials import decrypt_payload, encrypt_payload, load_credential
 
 BROWSER_A = 'browser-a-' + 'a' * 32
 BROWSER_B = 'browser-b-' + 'b' * 32
@@ -316,3 +317,203 @@ def test_expired_credential_can_still_revoke(keys, fake_upstream, two_users):
 
     assert load_credential(user_id, 'tzzb', allow_expired=True) is None
     assert any(url.endswith('/revoke') for url, _data, _as_json in fake_upstream)
+
+
+# --- 2026-12-10 真机事故回归：跨源回调 + 报错不掩盖真因 ---------------------
+
+
+def test_redirect_uri_picked_by_access_origin(keys, fake_upstream, two_users, monkeypatch):
+    """回调地址必须与用户当前访问地址同源，否则绑定 Cookie 丢在跨源回跳上。
+
+    事故现场：前端 8848、回调写死 8000，浏览器把 Cookie 存在 localhost，
+    回调落到 127.0.0.1 —— 两次请求不同 host，Cookie 不随行，绑定校验必失败。
+    """
+    monkeypatch.setenv(
+        'MCP_OAUTH_REDIRECT_URIS',
+        'http://127.0.0.1:8000/api/mcp/oauth/callback/,http://localhost:8848/api/mcp/oauth/callback/',
+    )
+    user_id, _ = two_users
+    result = oauth.begin('tzzb', user_id, origin='http://localhost:8848')
+    params = parse_qs(urlparse(result['authorization_url']).query)
+    # 与第一条不同：证明是按 origin 选的，不是永远取第一条（变异探针）
+    assert params['redirect_uri'] == ['http://localhost:8848/api/mcp/oauth/callback/']
+
+    # 默认（无 origin）仍取第一条，服务直调 / 旧调用点行为不变
+    fallback = oauth.begin('tzzb', user_id)
+    assert parse_qs(urlparse(fallback['authorization_url']).query)['redirect_uri'] == [
+        'http://127.0.0.1:8000/api/mcp/oauth/callback/'
+    ]
+
+
+def test_redirect_uri_outside_whitelist_fails_before_leaving(keys, fake_upstream, two_users, monkeypatch):
+    """白名单外不跳授权页：把失败推迟到用户走完授权才炸，是最贵的失败。"""
+    monkeypatch.setenv('MCP_OAUTH_REDIRECT_URIS', 'http://localhost:8848/api/mcp/oauth/callback/')
+    user_id, _ = two_users
+    with pytest.raises(McpAuthError) as exc:
+        oauth.begin('tzzb', user_id, origin='https://evil.example.com')
+
+    assert '白名单' in exc.value.user_message
+    assert 'evil.example.com' in exc.value.user_message
+    # 不产生 state，也不打 token 端点
+    assert not [url for url, _data, _as_json in fake_upstream if url.endswith('/token')]
+    with user_session() as session:
+        assert session.query(McpOAuthState).count() == 0
+
+
+def test_callback_uses_redirect_uri_frozen_in_state(keys, fake_upstream, two_users, monkeypatch):
+    """换 token 的 redirect_uri 取发起时那条，不按「当前配置」重算。
+
+    RFC 6749 §4.1.3 要求 token 请求与 authorize 的 redirect_uri 一致；
+    配置改过之后重算会让存量 state 全部 invalid_grant。
+    """
+    monkeypatch.setenv('MCP_OAUTH_REDIRECT_URIS', 'http://localhost:8848/api/mcp/oauth/callback/')
+    user_id, _ = two_users
+    result = oauth.begin('tzzb', user_id, origin='http://localhost:8848')
+
+    monkeypatch.setenv('MCP_OAUTH_REDIRECT_URIS', 'https://prod.example.com/api/mcp/oauth/callback/')
+    oauth.callback('tzzb', result['state'], 'auth-code')
+
+    token_call = next(data for url, data, _as_json in fake_upstream if url.endswith('/token'))
+    assert token_call['redirect_uri'] == 'http://localhost:8848/api/mcp/oauth/callback/'
+
+
+def test_missing_browser_cookie_reports_real_reason(keys, fake_upstream, two_users):
+    """报错必须说真因：回调没带绑定 Cookie 时，文案要指向「地址不同源」。
+
+    修复前：所有 OAuth 失败都被压成「oauth 授权已失效，请更新 Token」，
+    用户既没有 Token 可更新，也不知道该改什么（2026-12-10 事故）。
+    """
+    user_id, _ = two_users
+    result = oauth.begin('tzzb', user_id, browser_token=BROWSER_A)
+
+    with pytest.raises(McpAuthError) as exc:
+        oauth.callback('tzzb', result['state'], 'auth-code')
+
+    message = exc.value.user_message
+    assert 'Cookie' in message
+    assert '地址' in message
+    # 变异探针：把 _consume_state 里传的 message 去掉（回落模板）本断言必红
+    assert '请更新 Token' not in message
+    assert load_credential(user_id, 'tzzb') is None
+
+
+def test_upstream_error_code_surfaces_to_user(monkeypatch):
+    """上游 4xx 的 error / error_description 必须进用户文案与 detail。
+
+    修复前只记「HTTP 400」并把文案写死，invalid_grant / invalid_client
+    在界面上长得一模一样，真因永久丢失。
+    """
+
+    class _Resp:
+        status_code = 400
+
+        def json(self):
+            return {'error': 'invalid_grant', 'error_description': 'refresh token expired'}
+
+    monkeypatch.setattr(oauth.requests, 'post', lambda *a, **k: _Resp())
+    with pytest.raises(McpAuthError) as exc:
+        oauth._http_post('https://tzzb.10jqka.com.cn/oauth2/token', {}, as_json=False)
+
+    assert 'invalid_grant' in exc.value.user_message
+    assert '请重新发起授权' in exc.value.user_message
+    assert exc.value.http_status == 400
+    assert 'refresh token expired' in exc.value.detail
+
+
+def test_revoke_survives_upstream_network_error(keys, fake_upstream, two_users, monkeypatch):
+    """上游撤销抖动不能被当成「解绑失败」：本地凭据必须删掉。
+
+    修复前只捕获 McpAuthError，revoke 端点超时/5xx 会冒成 500，
+    本地行还在 —— 用户以为已断开，重连拿到的还是旧授权。
+    """
+    user_id, _ = two_users
+    result = oauth.begin('tzzb', user_id)
+    oauth.callback('tzzb', result['state'], 'auth-code')
+
+    monkeypatch.setattr(oauth, '_http_post', lambda *a, **k: (_ for _ in ()).throw(OSError('reset')))
+    oauth.revoke('tzzb', user_id)
+
+    assert load_credential(user_id, 'tzzb', allow_expired=True) is None
+
+
+def test_state_failure_branches_emit_distinguishable_logs(keys, fake_upstream, two_users):
+    """每类 state 失败都要留下**能对得上号**的日志，且不许把完整 state 写进日志。
+
+    为什么这条必须有：2026-12-10 真机事故里界面只吐一句「授权已失效，请更新
+    Token」，真因（浏览器绑定 cookie 没随行）只能靠反查数据库才推出来。文案改成
+    分分支之后，日志是唯一的现场证据——但它没有回归网，重构时静默删除也没人
+    发现，下次事故照旧无从下手。
+
+    判据不是「有日志」（那只要一行 generic warning 就绿），而是**每个分支各自
+    对得上唯一关键词**、两种浏览器形态还能再分（没带 cookie vs 值不一致，修法
+    不同）。state 只留前 8 位：日志会进 CI / 工单，全量 state 等于泄露一次授权票据。
+    捕获用 loguru sink 而不是 caplog：本项目日志走 loguru，caplog 只挂 logging
+    handler，断言会恒空（实测：日志已在 stderr 里，caplog.text 仍是空串）。
+    """
+    captured: list = []
+    sink_id = logger.add(lambda message: captured.append(str(message)), level='WARNING')
+    user_id, _ = two_users
+
+    def text() -> str:
+        return ''.join(captured)
+
+    # ① 形态非法：超长（>100）与空串走同一分支
+    captured.clear()
+    with pytest.raises(McpAuthError):
+        oauth._consume_state('tzzb', 'x' * 101)
+    assert 'state 形态非法' in text()
+
+    # ② 查不到 / 已被消费
+    captured.clear()
+    with pytest.raises(McpAuthError):
+        oauth._consume_state('tzzb', 'Z' * 43)
+    assert '不存在或已消费' in text()
+
+    # ③ 超时（行在、used_at 为空、expires_at 已过）
+    expired = oauth.begin('tzzb', user_id)
+    with user_session() as session:
+        row = session.query(McpOAuthState).filter_by(state=expired['state']).one()
+        row.expires_at = oauth._now_naive() - timedelta(seconds=1)
+        session.commit()
+    captured.clear()
+    with pytest.raises(McpAuthError):
+        oauth._consume_state('tzzb', expired['state'])
+    assert '已超时' in text()
+
+    # ④ 密文可解但缺 verifier（密钥轮换/写入中断的形态）
+    broken_state = 'broken-' + 'v' * 30
+    with user_session() as session:
+        session.add(
+            McpOAuthState(
+                state=broken_state,
+                user_id=user_id,
+                provider='tzzb',
+                verifier_cipher=encrypt_payload({'browser_hash': 'x'}, oauth.current_version()),
+                key_version=oauth.current_version(),
+                expires_at=oauth._now_naive() + timedelta(minutes=5),
+            )
+        )
+        session.commit()
+    captured.clear()
+    with pytest.raises(McpAuthError):
+        oauth._consume_state('tzzb', broken_state)
+    assert '缺 verifier' in text()
+
+    # ⑤ 浏览器绑定失败：两种形态必须能分开（跨源没带 cookie / 换了浏览器）
+    bound = oauth.begin('tzzb', user_id, browser_token=BROWSER_A)
+    captured.clear()
+    with pytest.raises(McpAuthError):
+        oauth._consume_state('tzzb', bound['state'], BROWSER_B)
+    assert '绑定不匹配' in text()
+    assert 'has_cookie=True' in text()
+
+    captured.clear()
+    with pytest.raises(McpAuthError):
+        oauth._consume_state('tzzb', bound['state'])
+    assert '绑定不匹配' in text()
+    assert 'has_cookie=False' in text()
+
+    # ⑥ 脱敏 + 绑定失败不烧 state（两次失败后仍可用）
+    assert bound['state'] not in text()
+    assert oauth.callback('tzzb', bound['state'], 'auth-code', browser_token=BROWSER_A) == user_id
+    logger.remove(sink_id)

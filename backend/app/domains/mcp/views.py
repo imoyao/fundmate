@@ -28,9 +28,10 @@ from app.services.mcp.errors import McpAuthError, McpError, McpUserTokenMissing
 from app.services.mcp.oauth import (
     begin,
     callback,
+    callback_param_error,
     client_id_for,
     provider_config,
-    provider_for_state,
+    resolve_callback_provider,
     revoke,
     supported_providers,
 )
@@ -337,7 +338,11 @@ def _set_browser_cookie(response, token: str) -> None:
 
 @mcp_bp.post('/oauth/begin/')
 def begin_oauth():
-    """发起浏览器授权：返回授权 URL，前端直接跳转。"""
+    """发起浏览器授权：返回授权 URL，前端直接跳转。
+
+    ``Origin`` 是浏览器的真实访问地址（vite 代理会改写 Host，但不改 Origin）：
+    回调地址必须与它同源，否则跨源回跳时绑定 Cookie 会被丢掉。
+    """
     data = parse_body(OAuthBeginIn)
     if data.provider not in supported_providers():
         abort(422, description='该服务不支持浏览器授权')
@@ -345,7 +350,12 @@ def begin_oauth():
     client_id_for(provider_config(data.provider))
     existing = request.cookies.get(BROWSER_COOKIE, '')
     token = _browser_token()
-    result = begin(data.provider, _user_id(), browser_token=token)
+    origin = (request.headers.get('Origin') or '').strip()
+    try:
+        result = begin(data.provider, _user_id(), browser_token=token, origin=origin)
+    except McpError as exc:
+        # 回调白名单不匹配这类失败必须当场说清楚（此前会冒成 500 或静默跳转）
+        abort(400, description=exc.user_message)
     response = jsonify({'data': result, 'message': 'ok'})
     if token != existing:
         _set_browser_cookie(response, token)
@@ -355,25 +365,23 @@ def begin_oauth():
 @mcp_bp.get('/oauth/callback/')
 def oauth_callback():
     """OAuth 回调：免登录，凭一次性 state + 浏览器绑定 cookie 认领用户并落库。"""
+    host = request.host_url.rstrip('/')
     try:
         query = CallbackQuery.model_validate(dict(request.args))
-    except ValidationError:
-        abort(400, description='授权回调参数不完整')
-
-    # provider 只从 state 记录里读，不信查询参数（回调 URL 是用户可控的）；
-    # 上游回调只带 state/code，所以 provider 从发起时绑定的 state 行反查——
-    # 不能按登记顺序猜（#3304 起 OAuth provider 有两家，排序即事故）。
-    provider = request.args.get('provider') or provider_for_state(query.state)
-    if not provider:
-        abort(400, description='授权回调参数不完整')
-    try:
+        # provider 只信 state 行（回调 URL 用户可控，按参数选 provider = 让人指定用哪家 client）
+        provider = resolve_callback_provider(query.state, request.args, host)
         provider_config(provider)
         callback(
             provider,
             query.state,
             query.code,
             browser_token=request.cookies.get(BROWSER_COOKIE, ''),
+            # 只进日志：排查时肉眼比对「发起地址 vs 回调地址」是否同源
+            callback_host=host,
         )
+    # ValidationError 必须排在 ValueError 之前：pydantic v2 的 ValidationError 是 ValueError 子类
+    except ValidationError:
+        abort(400, description=callback_param_error(request.args, host))
     except McpError as exc:
         abort(400, description=exc.user_message)
     except ValueError:

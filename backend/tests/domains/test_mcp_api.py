@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 from cryptography.fernet import Fernet
+from loguru import logger
 
 from app.core.auth import _is_public
 from app.domains.users.models import User
@@ -117,6 +118,36 @@ def test_oauth_begin_callback_and_replay(client, fake_upstream):
     # 重放：state 已消费，必须 400 而不是再次写库
     replay = client.get(f'/api/mcp/oauth/callback/?state={state}&code=auth-code')
     assert replay.status_code == 400
+
+
+def test_callback_view_logs_why_state_is_unresolvable(client, fake_upstream):
+    """回调失败必须在**视图层**也留痕，且文案指向真实原因。
+
+    2026-12-10 事故里用户拿到的是「oauth 授权已失效，请更新 Token」；同一层的
+    另一句旧文案「授权回调参数不完整」同样是误导——参数是全的，只是 state 查不到
+    （已消费 / 已过期清理 / 伪造）。两句都会把人推向错误的排查方向，且不留一行
+    日志，事后只能靠反查数据库。
+    """
+    captured: list = []
+    sink_id = logger.add(lambda message: captured.append(str(message)), level='WARNING')
+    try:
+        # ① 参数齐全、但 state 在库里查不到
+        resp = client.get('/api/mcp/oauth/callback/?state=' + 'Q' * 43 + '&code=auth-code')
+        # ② 参数本身缺失（上游没把 code 带回来）
+        resp_partial = client.get('/api/mcp/oauth/callback/?state=' + 'Q' * 43)
+    finally:
+        logger.remove(sink_id)
+
+    text = ''.join(captured)
+
+    assert resp.status_code == 400
+    assert '已失效' in resp.get_json()['message']
+    assert '反查不到 provider' in text  # 变异：删掉 resolve_callback_provider 里的 logger.warning 即红
+
+    assert resp_partial.status_code == 400
+    assert '缺少 state 或 code' in resp_partial.get_json()['message']
+    assert '回调参数不完整' in text
+    assert 'has_code=False' in text
 
 
 def test_oauth_browser_binding_cookie_blocks_foreign_browser(client, app, fake_upstream):

@@ -200,16 +200,40 @@ if normalized is DataScope.USER_PRIVATE:
 
 | 阶段 | 动作 |
 |---|---|
-| `begin(provider, user_id, browser_token)` | DCR 注册（按 provider 缓存 client_id）→ 生成 PKCE verifier/challenge + state → state 行落库（含浏览器绑定因子哈希）→ 返回授权 URL；HTTP 入口同时下发绑定 cookie |
-| `callback(provider, state, code, browser_token)` | 校验 state + 浏览器绑定 → code 换 token → 加密入 `user_mcp_credentials` |
+| `begin(provider, user_id, browser_token, origin)` | DCR 注册（按 provider 缓存 client_id）→ 按 `origin` 选同源回调地址 → 生成 PKCE verifier/challenge + state → state 行落库（含浏览器绑定因子哈希与选定回调地址）→ 返回授权 URL；HTTP 入口同时下发绑定 cookie |
+| `callback(provider, state, code, browser_token, callback_host)` | 校验 state + 浏览器绑定 → 用 state 里冻结的回调地址换 token → 加密入 `user_mcp_credentials` |
 | `refresh(provider, user_id)` | 过期前刷新 → 更新密文；失败转 `McpAuthError` |
 | `revoke(provider, user_id)` | 调 `revocation_endpoint` + 标记本表 `revoked` |
 
-**回调地址**：后端固定一个 `/api/mcp/oauth/callback/`（provider 从 state 行反查，
+**回调地址**：后端固定 `/api/mcp/oauth/callback/`（provider 从 state 行反查，
 不信查询参数），不要每个用户一个。state 落库绑定 user_id、provider、`used_at`
 一次性标记与 5 分钟过期——这些只证明「哪次授权合法」，**不能单独防 CSRF**：
 回调是免登录的，攻击者可以把自己的 `authorization_url` 发给受害者完成授权，
 token 就会写到攻击者的 `user_id` 下。
+
+**回调地址必须与用户访问地址同源**（2026-12-10 事故，#3373 遗留项）：
+
+- 候选地址配在 `MCP_OAUTH_REDIRECT_URIS`（逗号分隔，兼容旧的单值
+  `MCP_OAUTH_REDIRECT_URI`）；`begin` 按请求的 `Origin` 挑**同源**那一条，
+  挑不到当场 400 列出白名单，绝不"先跳过去再说"。
+- DCR 注册时把**全部**候选写进 `redirect_uris`；之后改这份配置必须让
+  `mcp_oauth_clients` 里该 provider 的行失效（删行重注册），否则上游按
+  redirect_uri 不一致拒换 token。
+- 选定的地址随 state 一起加密落库，`callback` 换 token 时**原样复用**——
+  RFC 6749 §4.1.3 要求 authorize 与 token 两处一致，按"当前配置"重算会让
+  存量 state 全部 `invalid_grant`。
+
+为什么必须同源：绑定因子是 host-only cookie（`path=/api/mcp/oauth`），
+Cookie 不隔离端口、但**隔离 host**。从 `localhost:8848` 发起、回调落在
+`127.0.0.1:8000` 时浏览器不会带上它，绑定校验必然失败——用户会反复重授权、
+解绑重连都没用，因为失败发生在凭据落库之前。
+
+**失败文案必须给真因**（同一次事故的第二处缺陷）：`McpError` 的
+`user_message` 允许被调用点覆盖（`message=` 参数），OAuth 编排里每一类失败
+都有自己的文案与 warning 日志（state 缺失/超时/已用/浏览器不匹配分别一句，
+上游 4xx 带 RFC 6749 的 `error` 与脱敏后的 `error_description`）。此前所有失败
+都被压成「授权已失效，请更新 Token」——用户手里没有 Token 可更新，运维也只能
+反查数据库才知道卡在哪一步。
 
 **浏览器绑定（防 account-linking CSRF）**：`begin` 时 HTTP 入口下发随机
 `mcp_oauth_browser` cookie（HttpOnly + Secure + SameSite=Lax；`Strict` 会在上游
