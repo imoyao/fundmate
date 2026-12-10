@@ -705,7 +705,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # （预览页可改的场所是本链路唯一能表达「场内 LOF」的信号，此前整段丢弃）；
     # 同批移除 #3504 的 `compatible_venue` 闸门 —— 它把用户显式确认的 fund+EXCHANGE
     # 判成「矛盾」并拒绝，而 LOF 本来就场内外都能买（D165）。max_func / max_cc 未动。
-    "backend/app/services/importer/orchestrator_commit.py": {'lines': 568, 'max_func': 213, 'max_cc': 28},
+    # 2026-12-10 架构审计批次 H：commit 213 行拆为「循环 + 计数汇总」编排器 +
+    # _commit_one_record（去重/分流）+ 现金类 / 扣税 / 债券兑付三个分支方法，
+    # 用 _CommitOutcome 表达计数位；按 --report 实测 max_func 213→107、
+    # max_cc 28→27；lines 568→587 为方法签名与 dataclass 的结构成本
+    # （107 项导入落库测试全绿）。
+    "backend/app/services/importer/orchestrator_commit.py": {'lines': 587, 'max_func': 107, 'max_cc': 27},
     "backend/app/services/importer/orchestrator_holdings.py": {'lines': 1202, 'max_func': 120, 'max_cc': 27},
     # 2026-12-04 收紧（非放宽）：精确指纹去重段整体下沉 near_duplicate.mark_duplicates，
     # 原地只留一行调用 ⇒ 561→549 / 101→89 / 34→27。
