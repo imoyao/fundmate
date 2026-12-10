@@ -11,6 +11,9 @@ import { logout } from "@/api/auth";
 import { useMultiTagsStoreHook } from "./multiTags";
 import { type DataInfo, removeToken, userKey } from "@/utils/auth";
 import { supabase } from "@/utils/supabase";
+// 演示身份（仅 vite dev 生效，production 构建里 demoActive 恒 false，
+// 本分支被 tree-shake，见 utils/demoMode.ts 与 scripts/check_demo_mode_guard.mjs）
+import { demoActive, exitDemo } from "@/utils/demoMode";
 
 export const useUserStore = defineStore("pure-user", {
   state: (): userType => ({
@@ -71,6 +74,15 @@ export const useUserStore = defineStore("pure-user", {
     },
     /** 登出：统一走后端 /api/auth/logout/，由后端负责服务端作废会话 */
     async logOut() {
+      // 演示身份没有 Supabase 会话可作废，且 demoActive 是模块加载时读死的常量：
+      // 若照常走 forceLogout，路由守卫（router/index.ts isAuthenticated 判定）仍会
+      // 因 demoActive === true 判「已登录」，把 /login 弹回原页——表现为「退出无反应」。
+      // 出演示的唯一合法路径是 exitDemo（清 localStorage + 整页 reload 重估身份），
+      // 见 utils/demoMode.ts 顶部注释与 docs/dev/demo-account.md §「双态切换」。
+      if (demoActive) {
+        exitDemo();
+        return;
+      }
       try {
         const { data } = await supabase.auth.getSession();
         const token = data.session?.access_token ?? null;

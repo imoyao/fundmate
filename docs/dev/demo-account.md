@@ -233,7 +233,7 @@ python backend/scripts/demo_account.py verify                   # 断言
 **双态切换（不需要重启 `pnpm dev`）**：`VITE_DEMO_MODE=1` 只是**能力开关**；是否以演示身份运行由 localStorage（`fm-demo-active-user`）决定——
 
 - 进演示：登录页点「演示账户进入」→ 写 localStorage + reload，此后请求带 `X-User-Id`；
-- 出演示：顶栏点「演示账户」徽章 → 清 localStorage + reload，回到 Supabase 登录态。
+- 出演示：顶栏点「演示账户」徽章，或头像下拉「退出系统」（演示态下同样走 `exitDemo`）→ 清 localStorage + reload，回到 Supabase 登录态。
 
 为什么这样是安全的：`import.meta.env.DEV` 在 production 构建里是**编译期常量 false**，整段分支被 tree-shake 掉；再加 `scripts/check_demo_mode_guard.mjs` 在 CI 里断言「production 配置不得出现 `VITE_DEMO_MODE=1`」「判定唯一出口 demoMode.ts」，双保险。
 
