@@ -729,7 +729,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 用 _CommitOutcome 表达计数位；按 --report 实测 max_func 213→107、
     # max_cc 28→27；lines 568→587 为方法签名与 dataclass 的结构成本
     # （107 项导入落库测试全绿）。
-    "backend/app/services/importer/orchestrator_commit.py": {'lines': 587, 'max_func': 107, 'max_cc': 27},
+    # 2026-12-10 commit_from_preview 107 行 / cc 27 → 40 行 / cc 4：预览行分流（_split_preview_rows）、
+    # 转账闭环（_commit_transfer_rows）、行→记录映射（_preview_row_to_record）各成方法。
+    # lines 587→615 是三个 helper 的签名与「透传纪律」docstring（venue/净额/配对组的踩坑史），
+    # max_func 107→70、max_cc 27→16 均为实测收紧（导入落库 43 passed）。
+    "backend/app/services/importer/orchestrator_commit.py": {'lines': 615, 'max_func': 70, 'max_cc': 16},
     # 2026-12-10 架构审计批次 5：E 账户对账族（reconcile_holdings / _execute_cover /
     # attribute_holdings / get_reconciliation / _find_channel_position_id /
     # _build_conflict_item）整体搬到 orchestrator_reconcile.HoldingsReconcileMixin，

@@ -104,33 +104,11 @@ class CommitMixin:
         #1882 起携带 kept_duplicates / kept_duplicates_blocked，本轮起携带 dup_blocked
         （落库前疑似重复复核拦截数）——独立计数、如实回执，杜绝「前端放后端拦」的静默丢弃。
         """
-        cash_transfers_created = 0
-
-        # 行分流：错误行一律跳过；疑似重复行仅在用户勾选保留（keep_duplicate）时放行
-        # （#1882 决策 (a)，见 issue 评论留痕）；转账行走 #1010 闭环分支；其余为投资交易行
-        invest_rows = []
-        transfer_rows = []
-        for r in raw_rows:
-            keep = bool(r.get('keep_duplicate')) and bool(r.get('is_duplicate'))
-            stale_hash = bool(r.get('hash_stale'))  # 补选代码后旧「重复」判定失效（按空 symbol 算的）
-            if r.get('error') or (r.get('is_duplicate') and not keep and not stale_hash):
-                continue
-            if r.get('is_cash_transfer'):
-                transfer_rows.append(r)
-            else:
-                invest_rows.append(r)
-        filter_skipped = len(raw_rows) - len(invest_rows) - len(transfer_rows)
-        # 落库前复核（不信任前端 is_duplicate）：跨来源近似重复在此拦第二道
-        dup_blocked = drop_confirmed_duplicates(self.db, self.family_id, invest_rows)
-        filter_skipped += dup_blocked
+        invest_rows, transfer_rows, filter_skipped, dup_blocked = self._split_preview_rows(raw_rows)
 
         # ---- 银证转账闭环（#1010）：已关联现金账户时生成反向现金侧记录 ----
-        for row in transfer_rows:
-            if self._commit_cash_transfer_row(row):
-                cash_transfers_created += 1
-            else:
-                # 未关联 / 绑定无效 / 方向未知 / 重复：维持旧行为计入 skipped
-                filter_skipped += 1
+        cash_transfers_created, transfer_skipped = self._commit_transfer_rows(transfer_rows)
+        filter_skipped += transfer_skipped
 
         if not invest_rows:
             # 纯转账批次也要落库：commit() 的收尾提交只在有投资行时才会走到
@@ -147,52 +125,7 @@ class CommitMixin:
                 'dup_blocked': dup_blocked,
             }
 
-        # 转换为 StandardTransactionRecord
-        records = list()
-        for row in invest_rows:
-            record = StandardTransactionRecord(
-                trade_date=as_day(row.get('trade_date')),
-                # 旧预览行没有 confirm_date 键（历史行为按 trade_date/今天兜底），保持兼容
-                confirm_date=as_day(row.get('confirm_date')) or self._parse_row_date(row),
-                asset_type=row.get('type', 'fund'),
-                # venue（#1662）：预览行自带的场所**原样透传**，不在此处决议。
-                # 决议只在 `_build_import_data` 一处（resolve_venue），本层负责把事实带过去。
-                # WHY 不能丢：预览页的场所列由用户确认，是本链路唯一能表达「场内 LOF」的信号；
-                # 丢掉它，落库只剩 asset_type 一个信号，场内买入的 160222 会被当场外落成裸码。
-                venue=row.get('venue'),
-                symbol=row['symbol'],
-                name=row.get('name', ''),
-                business_type=row.get('op_type') or '',  # 缺方向留空→跳过，不默认 buy（022365 事故）
-                # B5 修复：row 值可能为 None（前端缺字段），str(None) 会让 Decimal 抛异常，
-                # 统一 or 0 兜底后再转 Decimal
-                amount=Decimal(str(row.get('amount') or 0)),
-                account_name=row.get('account_name', ''),
-                shares=Decimal(str(row.get('quantity') or 0)) if row.get('quantity') else None,
-                nav=Decimal(str(row.get('price') or 0)) if row.get('price') else None,
-                fee=Decimal(str(row.get('fee') or 0)),
-                # #2137 费用拆分（元）：预览行原样回传；None/缺键 = 未拆分
-                fee_commission=_opt_decimal(row.get('fee_commission')),
-                fee_stamp_duty=_opt_decimal(row.get('fee_stamp_duty')),
-                fee_transfer_fee=_opt_decimal(row.get('fee_transfer_fee')),
-                fee_other=_opt_decimal(row.get('fee_other')),
-                transaction_id=row.get('contract_id', ''),
-                import_hash=row.get('import_hash'),
-                source=row.get('source', ''),
-                ledger_id=row.get('ledger_id'),
-                # B2 修复：透传净发生金额（同花顺专用），现金/扣税/兑付分支按净额入账；
-                # 前端 row 为 JSON 浮点，经 str 桥接收口为 Decimal（#1375 阶段二）
-                net_amount=Decimal(str(row.get('net_amount') or 0)),
-                # #1882：疑似重复且勾选保留的行标记真插入（commit 内换 :keep 后缀）
-                keep_duplicate=bool(row.get('keep_duplicate')) and bool(row.get('is_duplicate')),
-                # 配对组（#2836）：parse 打了组、confirm 必须带回来，否则落库时
-                # 利息行与税行各自成孤儿，前端「按组折叠」在历史数据上永久失效。
-                link_group_id=row.get('link_group_id') or None,
-                consumed_by=row.get('consumed_by') or '',
-            )
-            if row.get('hash_stale'):  # 已补选代码：旧 hash 按空 symbol 算，须按新 symbol 重算
-                # commit() 不会为 None 补算；留着旧 hash 会让这条记录永远撞不上（重导即翻倍）
-                record.import_hash = compute_record_hash(record.source or PositionSource.AI_TXN.value, record)
-            records.append(record)
+        records = [self._preview_row_to_record(row) for row in invest_rows]
 
         result = self.commit(records)
         result['skipped'] += filter_skipped
@@ -204,6 +137,101 @@ class CommitMixin:
         if refreshed is not None:
             result['price_refresh'] = refreshed
         return result
+
+    def _split_preview_rows(self, raw_rows: list) -> tuple:
+        """按「投资交易 / 银证转账」分流，并做落库前重复复核。
+
+        返回 ``(invest_rows, transfer_rows, skipped, dup_blocked)``：
+
+        - 带 ``error`` 的行一律跳过；疑似重复行仅当用户勾选保留（``keep_duplicate``）
+          才放行（#1882 决策 (a)，见 issue 评论留痕）；
+        - ``hash_stale`` 的行是「补选代码后按空 symbol 算出的旧重复判定失效」，
+          必须放行，随后按新 symbol 重算 hash（否则这条永远撞不上、重导即翻倍）；
+        - **不信任前端 ``is_duplicate``**：跨来源近似重复在此拦第二道（``dup_blocked``）。
+        """
+        invest_rows = []
+        transfer_rows = []
+        for r in raw_rows:
+            keep = bool(r.get('keep_duplicate')) and bool(r.get('is_duplicate'))
+            stale_hash = bool(r.get('hash_stale'))
+            if r.get('error') or (r.get('is_duplicate') and not keep and not stale_hash):
+                continue
+            if r.get('is_cash_transfer'):
+                transfer_rows.append(r)
+            else:
+                invest_rows.append(r)
+        skipped = len(raw_rows) - len(invest_rows) - len(transfer_rows)
+        # 落库前复核（不信任前端 is_duplicate）：跨来源近似重复在此拦第二道
+        dup_blocked = drop_confirmed_duplicates(self.db, self.family_id, invest_rows)
+        return invest_rows, transfer_rows, skipped + dup_blocked, dup_blocked
+
+    def _commit_transfer_rows(self, transfer_rows: list) -> tuple:
+        """银证转账闭环（#1010）：已关联现金账户时生成反向现金侧记录。
+
+        返回 ``(created, skipped)``。未关联 / 绑定无效 / 方向未知 / 重复维持旧行为，
+        计入 skipped（由调用方并入统一回执，避免「前端放后端拦」）。
+        """
+        created = 0
+        skipped = 0
+        for row in transfer_rows:
+            if self._commit_cash_transfer_row(row):
+                created += 1
+            else:
+                skipped += 1
+        return created, skipped
+
+    def _preview_row_to_record(self, row: dict) -> StandardTransactionRecord:
+        """预览行 → ``StandardTransactionRecord``（预览页是唯一能表达「场内 LOF」的信号源）。
+
+        透传纪律（逐字段都有事故背景，改前先读注释）：
+
+        - ``venue``（#1662）**原样透传**，决议只在 ``_build_import_data`` 一处；
+          丢掉它，场内买入的 160222 会被当场外落成裸码；
+        - ``business_type`` 缺失留空 → 后续跳过，**不默认 buy**（022365 事故）；
+        - 金额/份额/净值可能为 ``None``（前端缺字段），统一 ``or 0`` 兜底再转 Decimal，
+          否则 ``Decimal(str(None))`` 直接抛异常（B5 修复）；
+        - ``net_amount``（B2）与费用拆分四列（#2137）原样回传，现金/扣税/兑付分支按净额入账；
+        - ``link_group_id``（#2836）必须带回来，否则利息行与税行落库时各自成孤儿。
+        """
+        record = StandardTransactionRecord(
+            trade_date=as_day(row.get('trade_date')),
+            # 旧预览行没有 confirm_date 键（历史行为按 trade_date/今天兜底），保持兼容
+            confirm_date=as_day(row.get('confirm_date')) or self._parse_row_date(row),
+            asset_type=row.get('type', 'fund'),
+            # venue（#1662）：预览行自带的场所**原样透传**，不在此处决议；
+            # 决议只在 `_build_import_data` 一处（resolve_venue），本层负责把事实带过去。
+            venue=row.get('venue'),
+            symbol=row['symbol'],
+            name=row.get('name', ''),
+            business_type=row.get('op_type') or '',  # 缺方向留空→跳过，不默认 buy（022365 事故）
+            amount=Decimal(str(row.get('amount') or 0)),
+            account_name=row.get('account_name', ''),
+            shares=Decimal(str(row.get('quantity') or 0)) if row.get('quantity') else None,
+            nav=Decimal(str(row.get('price') or 0)) if row.get('price') else None,
+            fee=Decimal(str(row.get('fee') or 0)),
+            # #2137 费用拆分（元）：预览行原样回传；None/缺键 = 未拆分
+            fee_commission=_opt_decimal(row.get('fee_commission')),
+            fee_stamp_duty=_opt_decimal(row.get('fee_stamp_duty')),
+            fee_transfer_fee=_opt_decimal(row.get('fee_transfer_fee')),
+            fee_other=_opt_decimal(row.get('fee_other')),
+            transaction_id=row.get('contract_id', ''),
+            import_hash=row.get('import_hash'),
+            source=row.get('source', ''),
+            ledger_id=row.get('ledger_id'),
+            # B2 修复：透传净发生金额（同花顺专用），现金/扣税/兑付分支按净额入账；
+            # 前端 row 为 JSON 浮点，经 str 桥接收口为 Decimal（#1375 阶段二）
+            net_amount=Decimal(str(row.get('net_amount') or 0)),
+            # #1882：疑似重复且勾选保留的行标记真插入（commit 内换 :keep 后缀）
+            keep_duplicate=bool(row.get('keep_duplicate')) and bool(row.get('is_duplicate')),
+            # 配对组（#2836）：parse 打了组、confirm 必须带回来，否则落库时
+            # 利息行与税行各自成孤儿，前端「按组折叠」在历史数据上永久失效。
+            link_group_id=row.get('link_group_id') or None,
+            consumed_by=row.get('consumed_by') or '',
+        )
+        if row.get('hash_stale'):  # 已补选代码：旧 hash 按空 symbol 算，须按新 symbol 重算
+            # commit() 不会为 None 补算；留着旧 hash 会让这条记录永远撞不上（重导即翻倍）
+            record.import_hash = compute_record_hash(record.source or PositionSource.AI_TXN.value, record)
+        return record
 
     @staticmethod
     def _parse_row_date(row: dict) -> date:
