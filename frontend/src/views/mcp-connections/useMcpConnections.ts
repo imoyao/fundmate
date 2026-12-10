@@ -25,6 +25,7 @@ import {
   isExpired,
   isMcpAuthError,
   MCP_SERVICES,
+  oauthStartFailureText,
   registerProviderCatalog,
   serviceName,
   type McpAuthType
@@ -312,8 +313,11 @@ export function useMcpConnections() {
           : `${name}授权未完成，若浏览器拦截了弹窗请允许弹出后重试`
       );
       await load();
-    } catch {
-      fail("发起授权失败，请稍后重试");
+    } catch (error) {
+      const backendMessage = (
+        error as { response?: { data?: { message?: string } } }
+      )?.response?.data?.message;
+      fail(oauthStartFailureText(name, backendMessage));
     } finally {
       track(provider, false);
     }

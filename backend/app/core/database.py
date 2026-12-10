@@ -79,19 +79,13 @@ from app.core.migrations_mcp_ledger_sync import (
     migrate_mcp_account_snapshots_cleanup,
     migrate_mcp_sync_audit_statement,
 )
+from app.core.migrations_mcp_oauth_registry import migrate_mcp_oauth_client_redirect_uris
 from app.core.migrations_mcp_sync_task import migrate_mcp_sync_task_drop_force
 from app.core.migrations_snapshots import migrate_asset_snapshots_portfolio_scope
 from app.core.migrations_strategy_cleanup import migrate_strategy_domain_schema
 from app.core.migrations_transactions import ensure_index as ensure_txn_import_hash_index
 
-# 保留历史符号：部分模块（如 sync/orchestrator 备份路径）仍引用，
-# 指向当前应用运行库的 URL，供文件库路径推断使用。
-#
-# #2344 起它**不再自己读一遍环境变量**，改走 db_factory 的唯一解析入口
-# （`app_database_url()`），与引擎真实连接的目标一致。旧写法
-# `os.getenv('DATABASE_URL', 'sqlite:///./invest.db')` 与引擎解析**并行且不一致**：
-# development 下引擎只看 `DEV_DATABASE_URL`、压根不看 `DATABASE_URL`，于是读这个
-# 符号的人可能拿到一个根本没在用的库——实测排查时被它带偏过。
+# 历史符号：指向引擎实际连接的库；不再自行读环境变量，避免与引擎解析漂移（#2344）。
 SQLALCHEMY_DATABASE_URL = app_database_url()
 
 # ⚠️ engine / user_engine **不再在导入期构造**（#1513）。
@@ -667,13 +661,13 @@ def init_db():
     migrate_mcp_sync_audit_statement(user_eng)
     # D140 初版建的旁路表（已被 D141 推翻）：空表删除，非空保留并报错（不静默销毁证据）
     migrate_mcp_account_snapshots_cleanup(user_eng)
-    # mcp_sync_tasks.started_at（#3320 worker CAS 认领列）：同上须先于结构校验；
-    # 存量行留 NULL = 未认领，不回填（硬塞 created_at 会把排队伪装成认领）
+    # mcp_sync_tasks.started_at（#3320 CAS 认领列）：NULL = 未认领，不回填
     migrate_mcp_sync_task_started_at(user_eng)
     # mcp_sync_tasks.force 删列（存量库那列还是 NOT NULL ⇒ 建任务必 500）
     migrate_mcp_sync_task_drop_force(user_eng)
     # mcp_sync_tasks 同账户 running 唯一索引：create_all 不给存量表建索引，缺它去重退回「先查后插」
     migrate_mcp_sync_task_running_index(user_eng)
+    migrate_mcp_oauth_client_redirect_uris(user_eng)
     # positions.symbol_norm 归一身份列 + 唯一索引（#1662 后续）：同上须先于结构校验
     migrate_positions_symbol_norm(user_eng)
     # positions.is_money_fund 存量重算（#1661 收尾）：读写路径已修，历史标记不会自己变；
@@ -892,6 +886,7 @@ def init_db_split():
         migrate_mcp_sync_task_started_at(user_eng)
         migrate_mcp_sync_task_drop_force(user_eng)
         migrate_mcp_sync_task_running_index(user_eng)
+        migrate_mcp_oauth_client_redirect_uris(user_eng)
         _validate_schema(user_eng, user_meta, label='user')
         # 存量库回归迁移（#1286 / #1362 评审 #3）：watchlist 唯一键回归基线，
         # 双库模式同样按 user 域引擎自动执行，幂等。

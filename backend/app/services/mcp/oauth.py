@@ -35,8 +35,8 @@ from sqlalchemy import and_
 from app.core.db_factory import user_session_factory
 from app.core.time_utils import now_shanghai
 from app.models.mcp_oauth_state import McpOAuthState
+from app.services.mcp import oauth_registry
 from app.services.mcp.errors import McpAuthError, McpUserTokenMissing, sanitize
-from app.services.mcp.oauth_client_store import read_client_id, save_client_id
 from app.services.mcp.user_credentials import (
     DEFAULT_STATE_TTL,
     decrypt_payload,
@@ -184,6 +184,7 @@ _UPSTREAM_ERROR_TEXT: Dict[str, str] = {
     'invalid_client': '客户端注册信息失效（client_id 与注册时不一致）',
     'unauthorized_client': '该客户端无权使用此授权方式',
     'invalid_request': '授权请求参数不合法（常见原因：redirect_uri 与注册时不一致）',
+    'invalid_redirect_uri': '授权回调地址未登记，请点「重新连接」重试（会自动更新注册）',
     'invalid_target': '资源参数被上游拒绝',
     'unsupported_grant_type': '上游不支持该授权方式',
 }
@@ -262,40 +263,12 @@ def _http_post(url: str, data: Dict[str, Any], as_json: bool = False) -> Dict[st
 
 
 def client_id_for(config: OAuthProviderConfig) -> str:
-    """client_id 的真相源：env 预置 > 库（上次注册结果）> DCR 注册并落库。
+    """取 id 前保证当前配置的回调集合已注册（漂移由 registry 自愈）。
 
-    为什么必须持久化：``refresh_token`` 绑定注册时的 client_id（``none``
-    客户端刷新必须携带原 id）——重启后换新 id 会让存量 refresh_token
-    全部失效，等价于每次发版强制全体用户重连。存取细节在
-    :mod:`app.services.mcp.oauth_client_store`（唯一约束兜并发注册）。
+    refresh_token 绑定注册时的 id：缺集合比对时改配置会被上游拒跳，
+    而用户只能看到一个无法自救的错误页（2026-12-10 事故）。
     """
-    preset = (os.getenv(f'MCP_{config.name.upper()}_CLIENT_ID') or '').strip()
-    if preset:
-        return preset
-    stored = read_client_id(config.name)
-    if stored:
-        return stored
-    payload = _http_post(
-        config.registration_endpoint,
-        {
-            # 全量候选一次注册：DCR 之后新增地址要么重注册（清 mcp_oauth_clients
-            # 那一行），要么上游按 redirect_uri 不一致拒绝换 token。
-            'redirect_uris': list(config.redirect_uris()),
-            'client_name': '多多贝投资账本',
-            'grant_types': ['authorization_code', 'refresh_token'],
-            'response_types': ['code'],
-            'token_endpoint_auth_method': 'none',
-        },
-        as_json=True,
-    )
-    client_id = payload.get('client_id')
-    if not isinstance(client_id, str) or not client_id:
-        raise McpAuthError(
-            'DCR 响应里没有 client_id',
-            provider='oauth',
-            message='授权服务未返回 client_id（动态注册未完成），请稍后重试',
-        )
-    return save_client_id(config.name, client_id)
+    return oauth_registry.ensure_registration(config, _http_post)
 
 
 @contextmanager
@@ -353,8 +326,9 @@ def begin(
     """
     config = provider_config(provider)
     validate_token_endpoint(config.token_endpoint, provider)
-    client_id = client_id_for(config)
+    # 先挑回调再取 id：源不对就当场失败，别为一次发不出去的授权先改注册
     redirect_uri = pick_redirect_uri(config, origin)
+    client_id = client_id_for(config)
     verifier, challenge = pkce_pair()
     state = secrets.token_urlsafe(32)
     expires_at = _now_naive() + DEFAULT_STATE_TTL

@@ -14,7 +14,7 @@ provider 返回 ``client_secret``，届时再加密落列——按需存，不�
 数据域：``user``（与 OAuth 编排同域），登记见 ``app.core.db_factory.DATA_DOMAIN_REGISTRY``。
 """
 
-from sqlalchemy import Column, DateTime, String
+from sqlalchemy import Column, DateTime, String, Text
 
 from app.core.database import Base, PrimaryKeyMixin, TimestampMixin
 from app.core.time_utils import now_shanghai
@@ -33,3 +33,5 @@ class McpOAuthClient(Base, PrimaryKeyMixin, TimestampMixin):
         nullable=False,
         default=lambda: now_shanghai().replace(tzinfo=None),
     )
+    #: 注册时的回调地址集合 JSON；NULL = 老行（集合未知，按漂移重新注册）
+    registered_redirect_uris = Column(Text, nullable=True, comment='DCR 注册时的回调集合')
