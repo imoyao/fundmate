@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/10/11
 # File : manager_code.py
-# app/services/manager_code.py
+# app/services/manager/manager_code.py
 """``managers.mgr_code`` 入参归一化（唯一实现）。
 
 ## 为什么需要它（2026-10-11 实测：**每一张经理详情页都是空白**）

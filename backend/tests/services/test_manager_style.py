@@ -10,7 +10,7 @@ import math
 
 import pytest
 
-from app.services.manager_style import (
+from app.services.manager.manager_style import (
     DEFAULT_THRESHOLDS,
     DIM_CONCENTRATION,
     DIM_INDUSTRY,

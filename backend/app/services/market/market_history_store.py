@@ -2,7 +2,7 @@
 """探市大类资产「长历史日线」读写层（#1460 P2）。
 
 职责边界：本模块是 ``market_asset_history`` 的**唯一读写口**，只做持久化，不含取数。
-取数编排（何时回填、失败如何兜底）在 ``services/market_history_service.py``，两者分层
+取数编排（何时回填、失败如何兜底）在 ``services/market/market_history_service.py``，两者分层
 是为了避免 ``market_service`` 与历史存储互相 import 成环。
 
 为什么单独一张表而不是复用 ``market_asset_daily.close``：见 ``domains/market/models.py``

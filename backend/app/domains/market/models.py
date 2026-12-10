@@ -11,7 +11,7 @@
   分位与 σ 由同步任务在后台算好后入库，接口读库直接组装（毫秒级）。
 - ``market_asset_history``（P2）：**长历史日线收盘价序列**，按品种**按需回填**。
   首次查看某个资产时拉一次全历史并落库，此后只补缺失日期（见
-  ``services/market_history_service.py``）；分位与 σ 将来可完全离线复算。
+  ``services/market/market_history_service.py``）；分位与 σ 将来可完全离线复算。
 
 为什么不把历史塞进 ``market_asset_daily.close``：两张表的写入者与语义不同。历史行没有
 指标列，若与快照同表，历史行可能先把某个品种的 trade_date 顶到比快照更新的日期，

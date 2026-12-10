@@ -211,7 +211,7 @@ def _caller_hint() -> str:
     """取调用栈里第一个「非 py_mini_racer、非本模块」的帧，用于崩溃现场定位。
 
     典型输出 `akshare.index.index_stock_zh:304`（= 新浪指数取数）或
-    `app.services.market_service:351`，直接指向是哪个调用方在并发构造。
+    `app.services.market.market_service:351`，直接指向是哪个调用方在并发构造。
     """
     frame = sys._getframe(1)
     while frame is not None:

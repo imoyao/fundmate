@@ -2,7 +2,7 @@
 # Author : imoyao
 # Date : 2026/10/9
 # File : manager_profile.py
-# app/services/manager_profile.py
+# app/services/manager/manager_profile.py
 """基金经理资料聚合（#1970 · 产品详情页基金经理详情区块）。
 
 反向于 :mod:`app.services.fund_profile`（那只回答「某只基金有哪些经理」）：
@@ -100,7 +100,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.coerce import iso_or_none as _iso
-from app.services.manager_code import bare_manager_code
+from app.services.manager.manager_code import bare_manager_code
 from app.services.tenure_display import (
     build_return_display,
     build_scale_display,

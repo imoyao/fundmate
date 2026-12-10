@@ -11,7 +11,7 @@
 ``advisors/<code>/holdings/`` 与 ``advisors/<code>/adjusts/`` 两个端点，它们回答
 「持什么、调过什么」，回答不了「这是个什么组合」。而详情页首屏要的正是后者。
 
-照 :mod:`app.services.fund_profile`（#1968）/ :mod:`app.services.manager_profile`（#1970）
+照 :mod:`app.services.fund_profile`（#1968）/ :mod:`app.services.manager.manager_profile`（#1970）
 的惯例放在 products 域：它们服务的是**同一个详情页**，同族。
 
 持仓与调仓**不复用不了也没重写** —— 那两个端点已上线且被自选速览抽屉消费，本端点只补档案。

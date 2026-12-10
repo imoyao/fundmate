@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.core.database import market_session
 from app.core.time_utils import now_shanghai
 from app.domains.market.models import MarketAssetDaily, MarketBondYieldDaily
-from app.services.market_service import (
+from app.services.market.market_service import (
     ANOMALY_ABS_THRESHOLD,
     ANOMALY_SIGMA_MULTIPLE,
     ANOMALY_SIGMA_WINDOW,

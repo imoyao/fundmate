@@ -27,8 +27,8 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.db_factory import market_session_factory
 from app.domains.funds.models import Fund, FundCompany, FundManager, Manager, ManagerTenure
-from app.services.manager_code import bare_manager_code
-from app.services.manager_profile import build_manager_profile
+from app.services.manager.manager_code import bare_manager_code
+from app.services.manager.manager_profile import build_manager_profile
 
 PROFILE_URL = '/api/products/manager-profile/?mgr_code='
 

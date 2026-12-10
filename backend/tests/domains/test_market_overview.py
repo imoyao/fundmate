@@ -13,8 +13,8 @@
 import pandas as pd
 import pytest
 
-from app.services import market_service
-from app.services.market_service import MarketOverviewService
+from app.services.market import market_service
+from app.services.market.market_service import MarketOverviewService
 
 
 def _make_series_df(n: int = 520, base: float = 3000.0, kind: str = 'stock'):
