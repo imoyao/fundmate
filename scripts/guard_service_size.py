@@ -613,11 +613,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # `record()` 因此少 11 行、max_func / max_cc 未变 ⇒ 基线只降不升。
     "backend/app/services/cold_set_guard.py": {'lines': 224, 'max_func': 52, 'max_cc': 8},
     "backend/app/services/cold_set_write_scope.py": {'lines': 140, 'max_func': 42, 'max_cc': 8},
-    # 2026-12-10 架构审计批次 H：submit_conversion 282 行拆为「幂等预检 / 试算 /
-    # 退款校验 / 三条腿组装 / 响应体」六个静态辅助方法，按 --report 实测
-    # max_func 282→167、max_cc 32→32（剩余最长函数是试算 _compute_conversion，
-    # 属下一批）；lines 796→913 为方法签名与解包的结构成本（51 项转换测试全绿）。
-    "backend/app/services/conversion_service.py": {'lines': 913, 'max_func': 167, 'max_cc': 32},
+    # 2026-12-10 架构审计批次 H（两次同文件拆分）：① submit_conversion 282 行拆为
+    # 幂等预检 / 退款校验 / 三腿组装 / 响应体（max_func 282→167、max_cc 32→32）；
+    # ② _compute_conversion 167 行按阶段拆为转出腿校验 / 转入基金解析 / 净值 /
+    # 费用估算 / 退款选项（167→106，现最长是 submit_conversion）、max_cc 32→17；
+    # lines 796→971 为方法签名与解包的结构成本（94 项转换测试全绿）。
+    "backend/app/services/conversion_service.py": {'lines': 971, 'max_func': 106, 'max_cc': 17},
     "backend/app/services/convertible_bond_ytm.py": {'lines': 219, 'max_func': 50, 'max_cc': 15},
     "backend/app/services/cross_domain.py": {'lines': 221, 'max_func': 54, 'max_cc': 15},
     # 2026-12-01 策略状态跃迁预警：1160→1188（`_JOB_TEMPLATES` / `REST_DAY_JOB_NAMES` 各加

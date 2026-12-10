@@ -681,6 +681,87 @@ class ConversionService:
         """校验 + 费用/份额/净额的 Decimal 精确计算（试算与落库的唯一入口）。"""
         warnings: list[str] = []
 
+        position, ledger, out_symbol, qty = ConversionService._resolve_out_leg(
+            db,
+            out_position_id=out_position_id,
+            family_id=family_id,
+            ledger_id=ledger_id,
+            out_quantity=out_quantity,
+        )
+        in_code, in_fund = ConversionService._resolve_in_fund(db, in_symbol, out_symbol)
+        d = trade_date or today_shanghai()  # 业务日东八区：UTC 16-24 用 date.today() 会差一天
+        out_nav, in_nav = ConversionService._resolve_navs(db, out_symbol, in_code, d)
+        redeem_fee, compensate, estimate_redeem, estimate_compensate, total_fee = ConversionService._estimate_fees(
+            db,
+            position=position,
+            ledger=ledger,
+            family_id=family_id,
+            qty=qty,
+            d=d,
+            out_nav=out_nav,
+            out_symbol=out_symbol,
+            in_code=in_code,
+            warnings=warnings,
+            fee_override=fee_override,
+        )
+
+        # ── 6. 金额 / 份额 / 差额（纯算术，#2348 抽出：可用真实确认单校准） ──
+        maths = compute_conversion_maths(
+            qty=qty,
+            out_nav=out_nav,
+            in_nav=in_nav,
+            total_fee=total_fee,
+            in_amount=_positive_decimal(in_amount),
+            in_quantity=_positive_decimal(in_quantity),
+        )
+        out_amount = maths.out_amount
+        net_amount = maths.net_amount
+        in_amount_used = maths.in_amount_used
+        in_quantity_store = maths.in_quantity
+        refund_amount = maths.refund_amount
+        supplement_amount = maths.supplement_amount
+
+        # ── 7. 已实现盈亏预估（与卖出落库同公式，保证试算=落库） ──
+        realized_cents = compute_sell_realized_cents(
+            price_units=Money.yuan_to_price_units(out_nav),
+            avg_price_units=position.avg_price or 0,
+            qty_units=Money.shares_to_min_unit(float(qty)),
+            fee_cents=Money.yuan_to_cents(total_fee),
+        )
+
+        linked_money_fund, refund_options = ConversionService._refund_options(db, ledger)
+
+        return {
+            'position': position,
+            'ledger': ledger,
+            'linked_money_fund': linked_money_fund,
+            'out_symbol': out_symbol,
+            'out_name': position.name,
+            'in_code': in_code,
+            'in_name': in_fund.name,
+            'trade_date': d,
+            'qty': qty,
+            'out_nav': out_nav,
+            'in_nav': in_nav,
+            'out_amount': out_amount,
+            'redeem_fee': redeem_fee,
+            'compensate': compensate,
+            'total_fee': total_fee,
+            'fee_estimated': {'redeem': estimate_redeem, 'compensate': estimate_compensate},
+            'fee_overridden': (redeem_fee, compensate) != (estimate_redeem, estimate_compensate),
+            'net_amount': net_amount,
+            'in_amount_used': in_amount_used,
+            'in_quantity': in_quantity_store,
+            'refund_amount': refund_amount,
+            'supplement_amount': supplement_amount,
+            'refund_options': refund_options,
+            'realized_cents': realized_cents,
+            'warnings': warnings,
+        }
+
+    @staticmethod
+    def _resolve_out_leg(db: Session, *, out_position_id: int, family_id: int, ledger_id: Optional[int], out_quantity):
+        """校验转出持仓与账户，解析转出份额（全部转出取持仓精确值）。"""
         # ── 1. 转出持仓与账户校验（§4.4） ──
         position = db.query(Position).filter_by(id=out_position_id, family_id=family_id).first()
         if not position:
@@ -708,7 +789,11 @@ class ConversionService:
             raise ValueError('转出份额必须大于 0')
         if qty > available:
             raise ValueError(f'转出份额超过可用份额（持有 {float(available)} 份）')
+        return position, ledger, out_symbol, qty
 
+    @staticmethod
+    def _resolve_in_fund(db: Session, in_symbol: str, out_symbol: str):
+        """校验转入基金（存在、非同一只、非货基），返回代码与名录行。"""
         # ── 2. 转入基金校验（§4.4） ──
         in_code = strip_exchange_prefix(str(in_symbol or '').strip())
         if not in_code:
@@ -722,9 +807,12 @@ class ConversionService:
         # 判定走写入链路同款函数（名录优先、代码段兜底），不猜 Fund 行的类型关系。
         if is_money_fund_symbol(in_code):
             raise ValueError('不能转换至货币基金（货币基金请直接记一笔申购）')
+        return in_code, in_fund
 
+    @staticmethod
+    def _resolve_navs(db: Session, out_symbol: str, in_code: str, d: date):
+        """取两只基金在业务日的单位净值（缺失即报错，不给占位价）。"""
         # ── 3. 净值（T 日缺失不给占位价：占位价算出的预估份额会误导用户） ──
-        d = trade_date or today_shanghai()  # 业务日东八区：UTC 16-24 用 date.today() 会差一天
         out_nav_raw = _lookup_unit_nav(db, out_symbol, d, exact=False)
         in_nav_raw = _lookup_unit_nav(db, in_code, d, exact=False)
         if not out_nav_raw:
@@ -733,7 +821,24 @@ class ConversionService:
             raise ValueError(f'转入基金 {in_code} 在 {d} 之前无净值，暂无法试算')
         out_nav = Money.parse_nav(out_nav_raw)
         in_nav = Money.parse_nav(in_nav_raw)
+        return out_nav, in_nav
 
+    @staticmethod
+    def _estimate_fees(
+        db: Session,
+        *,
+        position: Position,
+        ledger: Ledger,
+        family_id: int,
+        qty: Decimal,
+        d: date,
+        out_nav: Decimal,
+        out_symbol: str,
+        in_code: str,
+        warnings: list,
+        fee_override: Optional[dict],
+    ):
+        """赎回费（FIFO）+ 补差费（申购费差额 × 折扣），返回估算值与人工修正后的合计。"""
         # ── 4. 赎回费（FIFO，§4.2 注 1：复用唯一实现） ──
         try:
             redeem_result = FundService.estimate_redeem_fee(
@@ -769,31 +874,11 @@ class ConversionService:
         estimate_redeem, estimate_compensate = redeem_fee, compensate
         redeem_fee, compensate = ConversionService._apply_fee_override(redeem_fee, compensate, fee_override, out_amount)
         total_fee = redeem_fee + compensate
+        return redeem_fee, compensate, estimate_redeem, estimate_compensate, total_fee
 
-        # ── 6. 金额 / 份额 / 差额（纯算术，#2348 抽出：可用真实确认单校准） ──
-        maths = compute_conversion_maths(
-            qty=qty,
-            out_nav=out_nav,
-            in_nav=in_nav,
-            total_fee=total_fee,
-            in_amount=_positive_decimal(in_amount),
-            in_quantity=_positive_decimal(in_quantity),
-        )
-        out_amount = maths.out_amount
-        net_amount = maths.net_amount
-        in_amount_used = maths.in_amount_used
-        in_quantity_store = maths.in_quantity
-        refund_amount = maths.refund_amount
-        supplement_amount = maths.supplement_amount
-
-        # ── 7. 已实现盈亏预估（与卖出落库同公式，保证试算=落库） ──
-        realized_cents = compute_sell_realized_cents(
-            price_units=Money.yuan_to_price_units(out_nav),
-            avg_price_units=position.avg_price or 0,
-            qty_units=Money.shares_to_min_unit(float(qty)),
-            fee_cents=Money.yuan_to_cents(total_fee),
-        )
-
+    @staticmethod
+    def _refund_options(db: Session, ledger: Ledger):
+        """退款去向选项（D7：优先账户绑定的类现金产品，恒有「退回账户现金」）。"""
         # ── 8. 退款去向选项（D7：优先账户绑定的类现金产品） ──
         linked_money_fund = None
         if ledger.linked_money_fund_id:
@@ -804,34 +889,7 @@ class ConversionService:
                 {'type': _REFUND_MODE_MONEY_FUND, 'symbol': linked_money_fund.fund_code, 'name': linked_money_fund.name}
             )
         refund_options.append({'type': _REFUND_MODE_ACCOUNT_CASH, 'symbol': None, 'name': '退回账户现金'})
-
-        return {
-            'position': position,
-            'ledger': ledger,
-            'linked_money_fund': linked_money_fund,
-            'out_symbol': out_symbol,
-            'out_name': position.name,
-            'in_code': in_code,
-            'in_name': in_fund.name,
-            'trade_date': d,
-            'qty': qty,
-            'out_nav': out_nav,
-            'in_nav': in_nav,
-            'out_amount': out_amount,
-            'redeem_fee': redeem_fee,
-            'compensate': compensate,
-            'total_fee': total_fee,
-            'fee_estimated': {'redeem': estimate_redeem, 'compensate': estimate_compensate},
-            'fee_overridden': (redeem_fee, compensate) != (estimate_redeem, estimate_compensate),
-            'net_amount': net_amount,
-            'in_amount_used': in_amount_used,
-            'in_quantity': in_quantity_store,
-            'refund_amount': refund_amount,
-            'supplement_amount': supplement_amount,
-            'refund_options': refund_options,
-            'realized_cents': realized_cents,
-            'warnings': warnings,
-        }
+        return linked_money_fund, refund_options
 
     # ── 内部工具 ────────────────────────────────────
 
