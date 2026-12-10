@@ -37,6 +37,7 @@
  */
 
 import { formatToken } from "@/utils/auth";
+import { getActiveDemoUserId } from "@/utils/demoMode";
 import { supabase } from "@/utils/supabase";
 import type { AgentTurn } from "./agent";
 import { SseParser, type AgentStreamFrame } from "./sseParser";
@@ -149,6 +150,10 @@ async function readErrorEnvelope(
  * 401/403 返回空串（不弹气泡），于是**屏幕上什么都不出**，像卡住了。
  */
 async function handleUnauthorized(): Promise<void> {
+  // 演示身份下没有 Supabase 会话，401 不是「token 过期」——强制登出会把演示
+  // 用户踢回登录页（与 axios 拦截器同一类误判）。演示态的 401 只需让上层
+  // 抛错展示，不清理会话。
+  if (getActiveDemoUserId()) return;
   const { message } = await import("@/utils/message");
   message("登录已过期，请重新登录", { type: "warning" });
   // 延迟导入，避免与 store 产生循环依赖（同 utils/http/index.ts）
@@ -194,6 +199,11 @@ export async function agentChatStream(
 ): Promise<void> {
   const { data } = await supabase.auth.getSession();
   const accessToken = data.session?.access_token;
+  // 身份头必须与 axios 拦截器同源（utils/http/index.ts:80-85）：演示身份下带
+  // X-User-Id，且**优先于** Authorization。后端 development 下 X-User-Id 优先于
+  // JWT（core/auth.py 的 _resolve_user），流式路径此前只带 token，导致提问落进
+  // 真实用户、历史栏按演示用户查——会话看起来「没存下来」。两条路径不能分叉。
+  const demoId = getActiveDemoUserId();
   // 内部控制器：把「外部 abort」与「超时 abort」合成一个信号传给 fetch
   const controller = new AbortController();
   const onExternalAbort = (): void => controller.abort();
@@ -206,7 +216,11 @@ export async function agentChatStream(
     headers: {
       "Content-Type": "application/json",
       Accept: "text/event-stream",
-      ...(accessToken ? { Authorization: formatToken(accessToken) } : {})
+      ...(demoId
+        ? { "X-User-Id": demoId }
+        : accessToken
+          ? { Authorization: formatToken(accessToken) }
+          : {})
     },
     body: JSON.stringify(payload),
     signal: controller.signal

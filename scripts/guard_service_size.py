@@ -544,7 +544,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 纯计算与取数已下沉到 services/analytics/rebalance_reference*.py（新文件走
     # NEW_FILE_LIMITS），max_func 91 / max_cc 17 不变——没有放大任何既有函数职责。
     # 理由与实施边界见 docs/spec/agent-rebalance-reference-tool.md §12.6。
-    "backend/app/services/ai_recognizer/tools.py": {'lines': 699, 'max_func': 99, 'max_cc': 18},
+    "backend/app/services/ai_recognizer/tools.py": {'lines': 680, 'max_func': 99, 'max_cc': 18},
     "backend/app/services/analytics/__init__.py": {'lines': 39, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/analytics/behavior.py": {'lines': 334, 'max_func': 194, 'max_cc': 62},
     "backend/app/services/analytics/benchmark_comparison.py": {'lines': 296, 'max_func': 108, 'max_cc': 23},

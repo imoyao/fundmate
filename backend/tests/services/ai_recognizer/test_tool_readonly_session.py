@@ -45,27 +45,34 @@ def test_工具会话关闭物化(db):
 
 
 def test_工具模块只允许_advisor_那一处裸会话():
-    """所有 `tools*.py` 里裸 `database.get_session()` 至多 1 处，且只能是 `tools_advisor`。
+    """所有 `tools*.py` 里裸 `database.get_session()` 只有两处合法：会话模块本身 + advisor。
 
     防的是**新增工具**：图省事写回裸会话，物化就立刻复活，而它照样「只读」
     （结果留不下），没人会怀疑——直到再锁一次。
 
+    `tool_session.py` 是唯一合法的会话工厂：上下文管理器从 `tools.py` 下沉到这里
+    后，`tools.py` 与所有域工具都从它取会话（逐笔流水工具亦然）。它若不再有裸
+    会话，说明守卫被架空——故用 `== 1` 而不是 `<= 1`。
+
     `tools_advisor` 为什么豁免：`build_rebalance_interpretation` 只查投顾名录，
-    零写路径、不碰 pnl 引擎，开关对它没有意义；要让它也走 `tool_session` 得把
-    该上下文管理器下移到独立模块（`tools_advisor` ← `tools_domain` ← `tools`，
-    反向导入会成环），属结构调整，不在本卡范围。它若哪天引入 pnl 依赖，
+    零写路径、不碰 pnl 引擎，开关对它没有意义；它若哪天引入 pnl 依赖，
     这条判据的豁免理由就不成立了。
     """
-    # `tools.py` 自己：恰好 1 处，即 `_tool_session` 里那次（工具体多开一次就会变 2）。
-    tool_lines = _get_session_call_lines(_AI_DIR / 'tools.py')
-    assert len(tool_lines) == 1, (
-        f'tools.py 里有 {len(tool_lines)} 处裸会话（第 {tool_lines} 行）：工具体必须走 _tool_session'
+    # 会话工厂：恰好 1 处（它自己就是唯一允许开会话的地方）。
+    session_lines = _get_session_call_lines(_AI_DIR / 'tool_session.py')
+    assert len(session_lines) == 1, (
+        f'tool_session.py 里有 {len(session_lines)} 处裸会话（第 {session_lines} 行）：'
+        '它是唯一会话工厂，多一处就说明守卫被架空'
     )
+
+    # tools.py 自己：零裸会话，全部走 re-export 的 tool_session。
+    tool_lines = _get_session_call_lines(_AI_DIR / 'tools.py')
+    assert not tool_lines, f'tools.py 里有 {len(tool_lines)} 处裸会话（第 {tool_lines} 行）：工具体必须走 _tool_session'
 
     # 其余 tools*.py：至多 1 处，且只能是 advisor（理由见 docstring）。
     others = {}
     for path in sorted(_AI_DIR.glob('tools*.py')):
-        if path.name == 'tools.py':
+        if path.name in ('tools.py', 'tool_session.py'):
             continue
         lines = _get_session_call_lines(path)
         if lines:

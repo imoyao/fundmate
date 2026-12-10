@@ -37,6 +37,7 @@ MIN_ROWS_TO_PROJECT = 24
 #: 工具专属的追问话术：投影把中间行拿掉了，得告诉模型「用户追问时怎么接」。
 _FOLLOWUP_HINTS = {
     'list_position_pnl': '用户问起没列出的那只时，请他给出标的名称或代码，下一轮能按代码精确查这一只。',
+    'list_transactions': '逐笔流水只摘录了首尾；用户问起中间某笔时，请他给出标的或日期，下一轮按 symbol / 区间精确查。总笔数读 total，不要数 items。',
 }
 
 
