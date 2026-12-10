@@ -458,7 +458,7 @@ class QiemanAdvisorAdapter(AdvisorPortfolioSource):
         return {'adjust_date': adjust_date, 'reason': comment, 'funds': funds}
 
     def fetch_nav_history(self, strategy_code: str) -> list:
-        """组合历史净值序列 ``[{nav_date, nav}]``（``GetPortfolioNavHistory``）。
+        """组合历史净值序列 ``[{nav_date, nav}]``（``GetPortfolioNavHistoryV2``）。
 
         且慢是**唯一**提供组合净值序列的平台：MCP 一次调用返回成立至今全量日频净值
         （实测 ZH012926 = 2250 行）。天天基金与好买的投顾接口只给当日净值，

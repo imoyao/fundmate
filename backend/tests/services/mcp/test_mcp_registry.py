@@ -15,6 +15,7 @@ from app.services.mcp import UnknownMcpProvider, get_provider, provider_names
 from app.services.mcp.providers.qieman import (
     QIEMAN_CLIENT_INFO,
     QIEMAN_MCP_URL,
+    QIEMAN_PORTFOLIO_NAV_TOOL,
     QIEMAN_PROTOCOL_VERSION,
     QIEMAN_STRATEGY_COMPOSITION_TOOL,
     QIEMAN_STRATEGY_DETAIL_TOOL,
@@ -31,6 +32,7 @@ def test_qieman_provider_is_registered_with_matching_metadata():
     assert provider.tool_for('latest_quotations') == QIEMAN_TOOL
     assert provider.tool_for('strategy_details') == QIEMAN_STRATEGY_DETAIL_TOOL
     assert provider.tool_for('strategy_composition') == QIEMAN_STRATEGY_COMPOSITION_TOOL
+    assert provider.tool_for('portfolio_nav') == QIEMAN_PORTFOLIO_NAV_TOOL
     assert 'qieman' in provider_names()
 
 
@@ -70,4 +72,5 @@ def test_fetcher_reexports_provider_constants():
     assert qieman_fetcher.QIEMAN_PROTOCOL_VERSION == QIEMAN_PROTOCOL_VERSION
     assert qieman_fetcher.QIEMAN_STRATEGY_DETAIL_TOOL == QIEMAN_STRATEGY_DETAIL_TOOL
     assert qieman_fetcher.QIEMAN_STRATEGY_COMPOSITION_TOOL == QIEMAN_STRATEGY_COMPOSITION_TOOL
+    assert qieman_fetcher.QIEMAN_PORTFOLIO_NAV_TOOL == QIEMAN_PORTFOLIO_NAV_TOOL
     assert qieman_fetcher.QIEMAN_TOOL == QIEMAN_TOOL

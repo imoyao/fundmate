@@ -143,7 +143,7 @@ title: 调仓提醒 + 调仓解读（付费功能）设计
 |---|---|---|
 | 好买 HOWBUY | ✅ 直接抓（`clcphbzst.json` 已抓） | ✅ `clcplshb.json` 实测可用，Port 没接 |
 | 天天 TIANTIAN | ✅ **直接抓，已落库**（`getTGQuoteByFavor` 的 `MAXRETRA_LN`/`SHARPE_LN`，2026-10-29 适配器已修） | ❌ 无公开净值序列端点 |
-| 且慢 QIEMAN | ✅ 有净值序列 + 已抓回撤/夏普 | ✅ MCP `GetPortfolioNavHistory` 已跑通（2384 行/只） |
+| 且慢 QIEMAN | ✅ 有净值序列 + 已抓回撤/夏普 | ✅ MCP `GetPortfolioNavHistoryV2` 已跑通（2384 行/只） |
 
 **实测数据（`backend/invest.db`，2026-11-24 探针 + 库内核查）：**
 

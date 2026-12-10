@@ -5,7 +5,7 @@
 
 详情页 `/api/products/trend/?asset_type=portfolio&symbol=ZH012926` 此前恒为「无序列」，
 原因是 ``product_trend._NO_SERIES_TYPES`` 把 ``portfolio`` 直接判死。事实并非没有数据源
-——且慢 MCP 的 ``GetPortfolioNavHistory`` 一次调用就能返回该组合成立至今的日频净值
+——且慢 MCP 的 ``GetPortfolioNavHistoryV2`` 一次调用就能返回该组合成立至今的日频净值
 （实测 ZH012926 = 2250 行）。缺的是「取 → 存 → 读」这条链。
 
 ## 三条边界（都是被既有教训逼出来的）

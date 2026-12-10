@@ -430,7 +430,7 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         ENV_ADVISOR_NAV_CRON,
         DEFAULT_ADVISOR_NAV_CRON,
         None,
-        '投顾组合净值序列（详情页走势图底数；且慢 MCP GetPortfolioNavHistory）',
+        '投顾组合净值序列（详情页走势图底数；且慢 MCP GetPortfolioNavHistoryV2）',
     ),
     (
         # 基金持仓明细 + 行业配置（#870）。#1983 起 target_kind=('fund', 'etf')：
