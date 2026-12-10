@@ -25,7 +25,7 @@ import secrets
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, Iterator, Optional, Tuple
+from typing import Any, Dict, Iterator, Mapping, Optional, Tuple
 from urllib.parse import urlsplit
 
 import requests
@@ -524,6 +524,41 @@ def provider_for_state(state: str) -> Optional[str]:
             .first()
         )
         return row[0] if row else None
+
+
+def callback_param_error(args: Mapping[str, str], host: str = '') -> str:
+    """回调入参校验失败：留痕 + 返回给用户看的文案（视图只负责 abort）。
+
+    两种来源必须能分开：上游没把 code 带回来（授权流程中断）与用户手改 URL。
+    此前共用一个不带日志的 400，事后无法区分（2026-12-10 事故）。
+    """
+    logger.warning(
+        f'MCP OAuth 回调参数不完整 host={host or "-"} '
+        f'has_state={bool(args.get("state"))} has_code={bool(args.get("code"))}'
+    )
+    return '授权回调参数不完整（缺少 state 或 code），请重新发起连接'
+
+
+def resolve_callback_provider(state: str, args: Mapping[str, str], host: str = '') -> str:
+    """回调认领 provider：查不到就留痕并抛 ``McpAuthError``。
+
+    provider 只信发起时绑定的 state 行——回调 URL 用户可控，按查询参数选
+    provider 等于让人指定「用哪家的 client 去消费这个 state」（#3304 起有两家）。
+    ``args`` 里的 provider 仅进日志做对照，便于判断「是参数给错了还是 state 没了」。
+    """
+    explicit = str(args.get('provider') or '')
+    provider = explicit or provider_for_state(state)
+    if provider:
+        return provider
+    logger.warning(
+        f'MCP OAuth 回调 state 反查不到 provider state={(state or "")[:8]} '
+        f'host={host or "-"} explicit_provider={explicit or "-"}'
+    )
+    raise McpAuthError(
+        'state 反查不到 provider',
+        provider='oauth',
+        message='授权链接已失效（state 已使用或已过期），请重新发起连接',
+    )
 
 
 def callback(

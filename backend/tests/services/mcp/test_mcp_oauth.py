@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 from cryptography.fernet import Fernet
+from loguru import logger
 
 from app.core.database import user_session
 from app.domains.users.models import User
@@ -22,7 +23,7 @@ from app.models.user_mcp_credential import UserMcpCredential
 from app.services.mcp import oauth
 from app.services.mcp.errors import McpAuthError
 from app.services.mcp.oauth_client_store import read_client_id
-from app.services.mcp.user_credentials import decrypt_payload, load_credential
+from app.services.mcp.user_credentials import decrypt_payload, encrypt_payload, load_credential
 
 BROWSER_A = 'browser-a-' + 'a' * 32
 BROWSER_B = 'browser-b-' + 'b' * 32
@@ -433,3 +434,86 @@ def test_revoke_survives_upstream_network_error(keys, fake_upstream, two_users, 
     oauth.revoke('tzzb', user_id)
 
     assert load_credential(user_id, 'tzzb', allow_expired=True) is None
+
+
+def test_state_failure_branches_emit_distinguishable_logs(keys, fake_upstream, two_users):
+    """每类 state 失败都要留下**能对得上号**的日志，且不许把完整 state 写进日志。
+
+    为什么这条必须有：2026-12-10 真机事故里界面只吐一句「授权已失效，请更新
+    Token」，真因（浏览器绑定 cookie 没随行）只能靠反查数据库才推出来。文案改成
+    分分支之后，日志是唯一的现场证据——但它没有回归网，重构时静默删除也没人
+    发现，下次事故照旧无从下手。
+
+    判据不是「有日志」（那只要一行 generic warning 就绿），而是**每个分支各自
+    对得上唯一关键词**、两种浏览器形态还能再分（没带 cookie vs 值不一致，修法
+    不同）。state 只留前 8 位：日志会进 CI / 工单，全量 state 等于泄露一次授权票据。
+    捕获用 loguru sink 而不是 caplog：本项目日志走 loguru，caplog 只挂 logging
+    handler，断言会恒空（实测：日志已在 stderr 里，caplog.text 仍是空串）。
+    """
+    captured: list = []
+    sink_id = logger.add(lambda message: captured.append(str(message)), level='WARNING')
+    user_id, _ = two_users
+
+    def text() -> str:
+        return ''.join(captured)
+
+    # ① 形态非法：超长（>100）与空串走同一分支
+    captured.clear()
+    with pytest.raises(McpAuthError):
+        oauth._consume_state('tzzb', 'x' * 101)
+    assert 'state 形态非法' in text()
+
+    # ② 查不到 / 已被消费
+    captured.clear()
+    with pytest.raises(McpAuthError):
+        oauth._consume_state('tzzb', 'Z' * 43)
+    assert '不存在或已消费' in text()
+
+    # ③ 超时（行在、used_at 为空、expires_at 已过）
+    expired = oauth.begin('tzzb', user_id)
+    with user_session() as session:
+        row = session.query(McpOAuthState).filter_by(state=expired['state']).one()
+        row.expires_at = oauth._now_naive() - timedelta(seconds=1)
+        session.commit()
+    captured.clear()
+    with pytest.raises(McpAuthError):
+        oauth._consume_state('tzzb', expired['state'])
+    assert '已超时' in text()
+
+    # ④ 密文可解但缺 verifier（密钥轮换/写入中断的形态）
+    broken_state = 'broken-' + 'v' * 30
+    with user_session() as session:
+        session.add(
+            McpOAuthState(
+                state=broken_state,
+                user_id=user_id,
+                provider='tzzb',
+                verifier_cipher=encrypt_payload({'browser_hash': 'x'}, oauth.current_version()),
+                key_version=oauth.current_version(),
+                expires_at=oauth._now_naive() + timedelta(minutes=5),
+            )
+        )
+        session.commit()
+    captured.clear()
+    with pytest.raises(McpAuthError):
+        oauth._consume_state('tzzb', broken_state)
+    assert '缺 verifier' in text()
+
+    # ⑤ 浏览器绑定失败：两种形态必须能分开（跨源没带 cookie / 换了浏览器）
+    bound = oauth.begin('tzzb', user_id, browser_token=BROWSER_A)
+    captured.clear()
+    with pytest.raises(McpAuthError):
+        oauth._consume_state('tzzb', bound['state'], BROWSER_B)
+    assert '绑定不匹配' in text()
+    assert 'has_cookie=True' in text()
+
+    captured.clear()
+    with pytest.raises(McpAuthError):
+        oauth._consume_state('tzzb', bound['state'])
+    assert '绑定不匹配' in text()
+    assert 'has_cookie=False' in text()
+
+    # ⑥ 脱敏 + 绑定失败不烧 state（两次失败后仍可用）
+    assert bound['state'] not in text()
+    assert oauth.callback('tzzb', bound['state'], 'auth-code', browser_token=BROWSER_A) == user_id
+    logger.remove(sink_id)
