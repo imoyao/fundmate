@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.core.time_utils import today_shanghai
 from app.domains.families.models import Family
 from app.domains.positions.models import Position
+from app.services.entitlement_check import PRO_FEATURES, check_entitlement
 from app.services.position_service import compute_anchored_state
 from app.services.summary_service import get_summary_data
 from scripts.demo import reset, spec
@@ -161,6 +162,20 @@ def _check_reconciliation(db: Session, demo_id: int) -> Check:
     return check.fail(f'pending 差异 {count} 条')
 
 
+def _check_pro(db: Session, demo_id: int) -> Check:
+    """四项 Pro 权益必须全部 granted——否则演示时点开高级洞察就是付费墙。
+
+    判据刻意复用 ``check_entitlement``（运行时同一个函数），而不是自己查表比字段：
+    自写一套「granted=True 就算过」会漏掉 ``expires_at`` 过期分支，等到某天判据仍绿、
+    页面已经 403——假绿比不查更糟。
+    """
+    check = Check('Pro 权益全部开通')
+    missing = [feature for feature in sorted(PRO_FEATURES) if not check_entitlement(db, demo_id, feature).granted]
+    if missing:
+        return check.fail(f'未开通 {missing}（Pro 页面会 403 / 显示付费墙）')
+    return check.pass_(f'{len(PRO_FEATURES)} 项均 granted（无限期）')
+
+
 def _check_pages(db: Session, demo_id: int) -> List[Check]:
     """用真 HTTP 跑一遍（含 `X-User-Id` 旁路）——比直接调服务更接近用户看到的页面。"""
     checks: List[Check] = []
@@ -243,6 +258,7 @@ def verify(db: Session, *, with_http: bool = True) -> Tuple[List[Check], Dict[st
     checks.append(_check_positions(db, demo_id))
     checks.append(_check_anchor(db, demo_id))
     checks.append(_check_reconciliation(db, demo_id))
+    checks.append(_check_pro(db, demo_id))
     checks.append(_check_family1())
     if with_http:
         checks.extend(_check_pages(db, demo_id))

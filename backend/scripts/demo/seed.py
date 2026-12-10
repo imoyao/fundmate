@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db  # noqa: F401  (类型提示用途，实际由 cli 传入)
 from app.core.money import Money
+from app.domains.entitlements.models import Entitlement
 from app.domains.families.models import Family, FamilyMember
 from app.domains.ledgers.models import Ledger
 from app.domains.portfolios.models import Portfolio
@@ -26,6 +27,7 @@ from app.domains.transactions.models import Transaction
 from app.domains.users.models import User
 from app.domains.watchlist.models import WatchlistItem
 from app.services.dividend_tax_service import record_tax
+from app.services.entitlement_check import PRO_FEATURES
 from app.services.position_service import PositionService
 from app.services.reconciliation_service import run_reconciliation
 from app.services.summary_service import write_asset_snapshot
@@ -82,23 +84,50 @@ def _confirm_date(trade: date, asset_type: str) -> date:
 
 
 def _create_identity(db: Session) -> Tuple[Family, User]:
-    family = Family(name=spec.DEMO_FAMILY_NAME)
-    db.add(family)
-    db.flush()
-    user = User(
-        family_id=family.id,
-        username=spec.DEMO_USERNAME,
-        nickname=spec.DEMO_NICKNAME,
-        email=spec.DEMO_EMAIL,
-        role='admin',
-        is_active=1,
+    """拿到演示身份：已有就复用，没有才建（**不删了重建**）。
+
+    为什么必须复用：演示账户是一个**真实账户**，用户会在里面聊出会话、被记住偏好、
+    改昵称。这些都挂在 `users.id` 上——重建会换 id，前端 `VITE_DEMO_USER_ID` 随即
+    失效（进演示进了「另一个人」），旧 id 下的对话与记忆永远读不回来。
+
+    与 `reset.reset_ledger` 的分工：那边只清账目，这边保证身份存在且不变。
+    """
+    family = db.query(Family).filter(Family.name == spec.DEMO_FAMILY_NAME).order_by(Family.id).first()
+    if family is None:
+        family = Family(name=spec.DEMO_FAMILY_NAME)
+        db.add(family)
+        db.flush()
+
+    user = (
+        db.query(User)
+        .filter(User.family_id == family.id, User.username == spec.DEMO_USERNAME)
+        .order_by(User.id)
+        .first()
     )
-    db.add(user)
-    db.flush()
-    db.add(FamilyMember(family_id=family.id, name='本人', role='self', user_id=user.id, is_active=True))
-    db.add(FamilyMember(family_id=family.id, name='配偶', role='spouse', is_active=True))
-    db.flush()
+    if user is None:
+        user = User(
+            family_id=family.id,
+            username=spec.DEMO_USERNAME,
+            nickname=spec.DEMO_NICKNAME,
+            email=spec.DEMO_EMAIL,
+            role='admin',
+            is_active=1,
+        )
+        db.add(user)
+        db.flush()
+
+    _ensure_members(db, family.id, user.id)
     return family, user
+
+
+def _ensure_members(db: Session, family_id: int, user_id: int) -> None:
+    """家庭成员幂等：成员档案在账目重置时被保留，重复插入会多出第二个「本人」。"""
+    existing = {row.name for row in db.query(FamilyMember).filter(FamilyMember.family_id == family_id).all()}
+    if '本人' not in existing:
+        db.add(FamilyMember(family_id=family_id, name='本人', role='self', user_id=user_id, is_active=True))
+    if '配偶' not in existing:
+        db.add(FamilyMember(family_id=family_id, name='配偶', role='spouse', is_active=True))
+    db.flush()
 
 
 def _create_portfolios(db: Session, family_id: int) -> Dict[str, Portfolio]:
@@ -348,7 +377,14 @@ def _plan_quantities(item: spec.Instrument, current_price: float) -> List[Tuple[
         pre_qty /= 1 - item.conversion['out_fraction']
     pre_qty = _round_qty(pre_qty, item.asset_type)
     if pre_qty <= 0:
-        raise ValueError(f'{item.symbol} 目标市值 {item.target_value} 元买不到一个最小单位')
+        # 场内「目标市值不足一手」不等于配置错了：茅台 151,000 在 1502 元/股时正好一手，
+        # 行情涨到 1523 就 floor 成 0 股——**整手约束优先**，买一手即可（差额由总市值
+        # ±2% 容差吸收，§7 判据 1）。场外 0.0001 份都凑不出则是 spec 写错了，仍然报错：
+        # 那种情况兜底买 1 份会把「配置错误」伪装成「一个几乎为零的持仓」。
+        lot = _lot(item.asset_type)
+        if lot <= 1:
+            raise ValueError(f'{item.symbol} 目标市值 {item.target_value} 元买不到一个最小单位')
+        pre_qty = float(lot)
 
     quantities: List[Tuple[date, float]] = []
     remaining = pre_qty
@@ -611,6 +647,47 @@ def _seed_recon_sample(db: Session, family_id: int, ledgers: Dict[str, Ledger]) 
     return 1 if created else 0
 
 
+def _grant_pro(db: Session, family_id: int) -> int:
+    """给演示家庭开通全部 Pro 权益（否则 Pro 页面必然 403 / 显示付费墙）。
+
+    为什么必须种：``entitlements`` 表是权益的唯一真相（``services/entitlement_check``），
+    演示家庭是一个全新的 ``families`` 行，**不会继承家庭 1 的任何权益**；而 reset 会把
+    演示家庭的 entitlements 一并删掉。于是「播种完的演示账户点开高级洞察就是付费墙」。
+
+    写入方式刻意不做「dev 绕过」：运行时零分支，两条路径（真实家庭 / 演示家庭）
+    走同一个 ``@require_pro_feature`` 校验，差别只在表里有没有行。``source='demo'``
+    与 CLI 授予的 ``'cli'`` 分开，事后审计能一眼看出权益来源。
+
+    ``expires_at`` 留空 = 永久有效：演示账户不该在某天突然变成付费墙，
+    而那天的现象（Pro 页 403）会被误读成「功能坏了」。
+    """
+    now = datetime.utcnow()
+    for feature in sorted(PRO_FEATURES):
+        row = (
+            db.query(Entitlement)
+            .filter(Entitlement.family_id == family_id, Entitlement.feature == feature)
+            .one_or_none()
+        )
+        if row is None:
+            db.add(
+                Entitlement(
+                    family_id=family_id,
+                    feature=feature,
+                    granted=True,
+                    granted_at=now,
+                    expires_at=None,
+                    source='demo',
+                )
+            )
+            continue
+        row.granted = True
+        row.granted_at = now
+        row.expires_at = None
+        row.source = 'demo'
+    db.flush()
+    return len(PRO_FEATURES)
+
+
 def preflight(db: Session) -> List[str]:
     """写库之前的预检：缺行情/缺名录直接列出来，由调用方决定是否中止。"""
     problems: List[str] = []
@@ -645,6 +722,7 @@ def seed(db: Session, *, keep_existing: bool = False) -> Dict[str, object]:
     targets = _seed_targets(db, family.id)
     watch = _seed_watchlist(db, family.id)
     recon = _seed_recon_sample(db, family.id, ledgers)
+    pro = _grant_pro(db, family.id)
 
     # 资产快照：只记「现在」这一条（历史序列由 pnl_daily_snapshots as-of 现算，禁止回填）
     write_asset_snapshot(db, family.id)
@@ -663,6 +741,7 @@ def seed(db: Session, *, keep_existing: bool = False) -> Dict[str, object]:
         'targets': targets,
         'watchlist': watch,
         'recon_runs': recon,
+        'pro_features': pro,
         'rows': rows,
     }
     logger.info('[demo] 播种完成：{}', summary)
