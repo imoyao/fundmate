@@ -51,11 +51,27 @@ class TemperatureJob(SyncJob):
           单值: {'kind': 'single', 'source': ..., 'value': ..., 'label': ..., 'unit': ..., 'collected_at': ...}
           复合: {'kind': 'composite', 'source': ..., 'data': ..., 'collected_at': ...}
           多维: {'kind': 'multi', 'source': ..., 'items': [...], 'collected_at': ...}
+
+        各数据源按原顺序串行执行；单源失败只记录 error，不中断其余源。
         """
         records: List[dict] = []
         collected_at = now_shanghai()
         errors = []
 
+        self._fetch_single_sources(records, errors, collected_at)
+        self._fetch_jiucaishuo(records, errors, collected_at)
+        self._fetch_industry_emotion(records, errors, collected_at)
+        self._fetch_composite_sources(records, errors, collected_at)
+        self._fetch_bias(records, errors)
+        self._fetch_industry_crowding(records, errors)
+        self._fetch_track_crowding(records, errors)
+        self._fetch_wind_valuation(records, errors, collected_at)
+
+        self.stats['errors'] = errors
+        return records
+
+    def _fetch_single_sources(self, records: List[dict], errors: List[dict], collected_at=None) -> None:
+        """单值指标（SINGLE_FETCHERS）：成功/失败/异常都产一条记录，失败进 errors。"""
         # ---- 1. 单值指标 ----
         for source, fetcher in SINGLE_FETCHERS.items():
             try:
@@ -104,6 +120,8 @@ class TemperatureJob(SyncJob):
                 )
                 errors.append({'source': source, 'error': str(e)})
 
+    def _fetch_jiucaishuo(self, records: List[dict], errors: List[dict], collected_at=None) -> None:
+        """韭圈儿恐贪与中长期温度（API 优先 + Playwright 降级）。"""
         # ---- 2. 韭圈儿（特殊：API 优先 + Playwright 降级） ----
         try:
             jc = JiucaishuoFetcher().fetch()
@@ -156,6 +174,8 @@ class TemperatureJob(SyncJob):
             logger.error(f'韭圈儿异常: {e}')
             errors.append({'source': 'jiucaishuo', 'error': str(e)})
 
+    def _fetch_industry_emotion(self, records: List[dict], errors: List[dict], collected_at=None) -> None:
+        """行业恐贪（ins-emotion）：落 single 保历史（cleanup 只清理 composite/multi）。"""
         # ---- 2b. 韭圈儿·行业恐贪 PH/TF（ins-emotion，免登录；落 single 保历史） ----
         # 落 single（每行业一条）而非 multi：cleanup_old_data 只清理 composite/multi 的
         # 超 1 年数据，single 无限保留，后续才能做行业恐贪历史分位（设计文档见
@@ -193,6 +213,8 @@ class TemperatureJob(SyncJob):
             logger.error(f'行业恐贪异常: {e}')
             errors.append({'source': 'jiucaishuo_industry', 'error': str(e)})
 
+    def _fetch_composite_sources(self, records: List[dict], errors: List[dict], collected_at=None) -> None:
+        """复合指标（COMPOSITE_FETCHERS）：失败与异常都记 composite(stale) 并进 errors。"""
         # ---- 3. 复合指标 ----
         for source, fetcher in COMPOSITE_FETCHERS.items():
             try:
@@ -232,6 +254,8 @@ class TemperatureJob(SyncJob):
                 )
                 errors.append({'source': source, 'error': str(e)})
 
+    def _fetch_bias(self, records: List[dict], errors: List[dict], collected_at=None) -> None:
+        """乖离率（午间/盘后双次）；逐标的失败聚合成一条 summary 进 errors。"""
         # ---- 5. 多维列表（预留，如乖离度、行业拥挤度等） ----
         # 此处可添加 bias、industry_crowding 等
         # ---- 乖离率（午间/盘后双次） ----
@@ -281,6 +305,8 @@ class TemperatureJob(SyncJob):
                 logger.error(f'乖离率计算异常: {e}')
                 errors.append({'source': 'bias', 'error': str(e)})
 
+    def _fetch_industry_crowding(self, records: List[dict], errors: List[dict], collected_at=None) -> None:
+        """行业拥挤度（外部临时源优先，申万官网兜底；失败进 errors）。"""
         # ---- 行业拥挤度（外部临时源优先，申万官网单源兜底，失败整组标灰） ----
         try:
             from app.services.thermometer.industry_crowding import fetch_industry_crowding
@@ -295,6 +321,8 @@ class TemperatureJob(SyncJob):
             logger.error(f'行业拥挤度计算异常: {e}')
             errors.append({'source': 'industry_crowding', 'error': str(e)})
 
+    def _fetch_track_crowding(self, records: List[dict], errors: List[dict], collected_at=None) -> None:
+        """热门赛道拥挤度（附加维度，失败只记日志、不并入 errors）。"""
         # ---- 热门赛道拥挤度（同一外部源，category=track，18 条；可选维度） ----
         # 失败/关停只记日志、不并入 errors：赛道是附加维度，不应把整个温度任务判为失败；
         # 前端在赛道视图下拿不到数据时显示「暂不可用」提示而非报错。
@@ -312,6 +340,8 @@ class TemperatureJob(SyncJob):
         except Exception as e:
             logger.warning(f'赛道拥挤度获取异常（已忽略，不影响其它维度）: {e}')
 
+    def _fetch_wind_valuation(self, records: List[dict], errors: List[dict], collected_at=None) -> None:
+        """指数/申万一级行业估值（Wind，按块取数、块级失败隔离）。"""
         # ---- 指数/申万一级行业估值（Wind 指数域，#2749）----
         # Token 未配置 → 静默跳过；分块失败 → 该块记 errors，其余块照常落库。
         # 不像复合指标那样整组标 stale：本维度按块取数、块间独立，
@@ -327,9 +357,6 @@ class TemperatureJob(SyncJob):
         except Exception as e:
             logger.error(f'Wind 指数/行业估值异常: {e}')
             errors.append({'source': 'wind_valuation', 'error': str(e)})
-
-        self.stats['errors'] = errors
-        return records
 
     def _validate_data(self, raw_data: List[dict]) -> List[dict]:
         """过滤失效数据：single/composite 源 stale=完全失败丢弃；multi(乖离率) stale=滞后但可用，保留。"""

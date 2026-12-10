@@ -1026,7 +1026,12 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/thermometer/fetchers.py": {'lines': 524, 'max_func': 86, 'max_cc': 18},
     "backend/app/services/thermometer/fundfof_crowding.py": {'lines': 539, 'max_func': 81, 'max_cc': 22},
     "backend/app/services/thermometer/industry_crowding.py": {'lines': 1111, 'max_func': 105, 'max_cc': 19},
-    "backend/app/services/thermometer/jobs.py": {'lines': 386, 'max_func': 287, 'max_cc': 32},
+    # 2026-12-10 架构审计批次 H：_fetch_data 287 行 / cc32 拆为编排器 + 8 个 _fetch_*
+    # 方法（单值 / 韭圈儿 / 行业恐贪 / 复合 / 乖离率 / 行业拥挤 / 赛道拥挤 / Wind 估值），
+    # 按 --report 实测 max_func 287→53、max_cc 32→9；lines 386→413 为方法签名与空行的
+    # 结构成本（与 penetration / trade_timeline 同口径留痕），取数顺序与 errors 累积
+    # 零变化（199 项测温相关测试全绿）。
+    "backend/app/services/thermometer/jobs.py": {'lines': 413, 'max_func': 53, 'max_cc': 9},
     "backend/app/services/thermometer/service.py": {'lines': 677, 'max_func': 99, 'max_cc': 17},
     "backend/app/services/thermometer/sw_industry_source.py": {'lines': 238, 'max_func': 30, 'max_cc': 12},
     "backend/app/services/thermometer/wind_turnover.py": {'lines': 145, 'max_func': 40, 'max_cc': 9},
