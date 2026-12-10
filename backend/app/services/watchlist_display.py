@@ -156,6 +156,30 @@ class BatchContext:
             if self.need_display_fields:
                 self._prefetch_display_fields()
             return
+        self._prefetch_positions()
+
+        self._prefetch_avg_price()
+
+        self._prefetch_position_meta()
+
+        self._prefetch_quotes()
+
+        items = self._prefetch_watchlist_items()
+
+        self._prefetch_group_tag_links(items)
+
+        self._prefetch_advisors()
+
+        self._prefetch_managers()
+
+        self._prefetch_names()
+
+        # 8. 展示专用字段（仅 need_display_fields 时；实现抽成独立方法，
+        #    供页级展示 ctx 在 need_base_fields=False 时单独执行）
+        if self.need_display_fields:
+            self._prefetch_display_fields()
+
+    def _prefetch_positions(self):
         # 1. positions 聚合统计（qty_units, cost_raw, value_raw）
         # 「当前持仓」口径统一走 `position_scope.active_holdings()`：E账户 `shadow`
         # 镜像行只是对账用快照，`cleared` 是已清仓保留行，二者都不能进
@@ -198,6 +222,7 @@ class BatchContext:
             }
             self._position_market_value[r.symbol] = round(value_yuan, 2)
 
+    def _prefetch_avg_price(self):
         # 2. 平均市价（同样只取 active：shadow 行的 current_price 是导入时的旧净值，
         #    混进均价会把兜底路径的展示价一起带偏）
         avg_rows = (
@@ -213,6 +238,7 @@ class BatchContext:
             if avg_units:
                 self._avg_current_price[sym] = Money.price_units_to_yuan(avg_units)
 
+    def _prefetch_position_meta(self):
         # 3. 代表持仓行（market / asset_type / name）：替代 _build_holding_row 里
         #    逐 symbol 的 `Position...first()`。order_by(id) 取首行，与 .first() 的
         #    「任意一行」语义一致（SQLite 默认按 rowid 返回，id 升序即首行）。
@@ -228,6 +254,7 @@ class BatchContext:
         for r in meta_rows:
             self._position_meta.setdefault(r.symbol, r)
 
+    def _prefetch_quotes(self):
         # 4. 最新行情：窗口函数一次取每 symbol 最近 2 根，替代逐 symbol 的
         #    compute_latest_quote（每次 1~2 条查询 × 158 行 = 主要残留 N+1）。
         rn = (
@@ -266,6 +293,7 @@ class BatchContext:
                 if q:
                     self._latest_quote[code] = q
 
+    def _prefetch_watchlist_items(self):
         # 5. WatchlistItem（自选记录 + 添加日价格 cutoff）
         items = (
             self.db.query(WatchlistItem)
@@ -298,7 +326,9 @@ class BatchContext:
             for r in self.db.execute(sql, params):
                 if r.close is not None:
                     self._price_at_added[r.sym] = round(float(r.close), 4)
+        return items
 
+    def _prefetch_group_tag_links(self, items: list):
         # 5b. 分组 / 标签链接 + 分组名：替代逐 item 的 group_links / tag_links
         #     relationship 懒加载（每 item 2 条查询 × 158 行）。
         item_ids = [it.id for it in items]
@@ -322,6 +352,7 @@ class BatchContext:
                 ):
                     self._group_names[gid] = gname
 
+    def _prefetch_advisors(self):
         # 5. AdvisorPortfolio + AdvisorHolding
         advisors = self.db.query(AdvisorPortfolio).filter(AdvisorPortfolio.code.in_(self.symbols)).all()
         for adv in advisors:
@@ -334,6 +365,7 @@ class BatchContext:
             if ratios:
                 self._advisor_ratios[adv.code] = ratios
 
+    def _prefetch_managers(self):
         # 6. Manager（watchlist symbol 为 MGR_<mgr_code>，需去前缀；symbol 已在入库时归一为大写）
         manager_codes = []
         for sym in self.symbols:
@@ -348,6 +380,7 @@ class BatchContext:
                 full_sym = MANAGER_SYMBOL_PREFIX + m.mgr_code.upper()
                 self._manager[full_sym] = m
 
+    def _prefetch_names(self):
         # 7. 展示名反查链的名称映射（Security / 可转债 / Fund / IndexCatalog）：
         #    resolve_display_name 原本逐行最多 6 条查询，这里一次性按 IN 查齐，
         #    由 ctx.resolve_display_name 按**同一优先级链**纯内存组装（见下方方法）。
@@ -382,11 +415,6 @@ class BatchContext:
                 .all()
             )
             self._index_names = {c: n for c, n in idx_rows if n}
-
-        # 8. 展示专用字段（仅 need_display_fields 时；实现抽成独立方法，
-        #    供页级展示 ctx 在 need_base_fields=False 时单独执行）
-        if self.need_display_fields:
-            self._prefetch_display_fields()
 
     def _prefetch_display_fields(self):
         """展示专用字段预取（section 8，独立成段）。
