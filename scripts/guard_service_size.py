@@ -1031,7 +1031,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/transaction_summary.py": {'lines': 136, 'max_func': 76, 'max_cc': 4},
     "backend/app/services/txn_name_resolver.py": {'lines': 258, 'max_func': 64, 'max_cc': 31},
     "backend/app/services/user_profile.py": {'lines': 88, 'max_func': 49, 'max_cc': 9},
-    "backend/app/services/watchlist_display.py": {'lines': 1751, 'max_func': 239, 'max_cc': 68},
+    # 2026-12-10 架构审计批次 3（P1）：_prefetch_all 拆成 9 个同文件 _prefetch_* 方法，
+    # 按 --report 实测：max_func 239→174、max_cc 68→66 收紧；lines 1751→1779 为 9 个
+    # 方法签名与分隔空行的结构成本，非逻辑膨胀（182 项 watchlist 测试全绿）。
+    "backend/app/services/watchlist_display.py": {'lines': 1779, 'max_func': 174, 'max_cc': 66},
     "backend/app/services/watchlist_service.py": {'lines': 1012, 'max_func': 124, 'max_cc': 28},
     # ── core 层（2026-11-21 并入，全部按首次实测冻结；见 CORE_DIR 注释）─────────────
     # 为什么整层进基线而不是只挑超标的三个：判据要覆盖**全体**（新增 core 文件同样受
