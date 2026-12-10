@@ -124,3 +124,84 @@ def test_token_missing_tool_skipped_with_warning(mcp_env, monkeypatch):
     monkeypatch.setattr(tools_mcp, 'resolve_token', raise_missing)
     metas = tools_mcp.ensure_mcp_tools()
     assert metas == [], 'Token 不可用的工具不上工具面（避免模型调了必报错），但不静默——log warning 留痕'
+
+
+# ── B2（万得直连域接桥 + 白名单扩容）────────────────────────────────────
+
+
+def test_whitelist_names_do_not_collide_with_builtin():
+    """表面名与自有工具撞名 = 执行器映射被覆盖（B2 实测踩过）。
+
+    碰撞的两条（get_fund_performance / get_fund_holdings）必须用 wind_ 前缀表面名
+    + upstream 字段翻译回上游真名。新增白名单条目撞名 → 红。
+    """
+    builtin = {m['name'] for m in tools_mod.TOOLS_METADATA}
+    for name, spec in tools_mcp.MCP_TOOLS.items():
+        assert name not in builtin, f'白名单表面名 {name} 与自有工具撞名，执行器映射会被覆盖'
+        if spec.upstream:
+            assert spec.upstream != name, f'{name} 声明了 upstream 却与表面名相同，翻译形同虚设'
+
+
+def test_wind_entries_provider_and_scope():
+    """万得条目全部指向直连三域、公开市场 scope；聚合网关域（wind）不接（无上游 schema）。"""
+    wind_keys = [n for n, s in tools_mcp.MCP_TOOLS.items() if s.provider.startswith('wind')]
+    assert wind_keys, '万得直连域条目缺失'
+    for name in wind_keys:
+        spec = tools_mcp.MCP_TOOLS[name]
+        assert spec.provider in ('wind_stock', 'wind_fund', 'wind_index'), name
+        assert spec.scope == DataScope.PUBLIC_MARKET, name
+    assert all(s.provider != 'wind' for s in tools_mcp.MCP_TOOLS.values()), '聚合网关域不得接桥'
+
+
+def test_renamed_tool_matches_sampled_row_by_upstream_name(mcp_env, monkeypatch):
+    """采样表存上游真名（tools/list 原文）：表面名 ≠ 真名时必须按 upstream 匹配。
+
+    B2 冒烟实测：按表面名匹配会让 wind_ 前缀的两条工具静默不装载（38/40 假象）。
+    """
+    schema = json.dumps({'type': 'object', 'properties': {'question': {'type': 'string'}}, 'required': ['question']})
+    rows = [
+        type(
+            'Row',
+            (),
+            {'provider': 'wind_fund', 'tool_name': 'get_fund_performance', 'description': 'x', 'input_schema': schema},
+        )(),
+    ]
+    monkeypatch.setattr(tools_mcp, '_read_sampled_rows', lambda names: rows)
+    metas = tools_mcp.ensure_mcp_tools()
+    assert [m['name'] for m in metas] == ['wind_get_fund_performance'], '表面名装载、按上游真名匹配采样行'
+
+
+def test_executor_translates_upstream_name(mcp_env, monkeypatch):
+    """表面名 ≠ 上游真名时，派发与审计都用上游真名（tools/call 才能命中）。"""
+    schema = json.dumps({'type': 'object', 'properties': {'question': {'type': 'string'}}, 'required': ['question']})
+    rows = [
+        type(
+            'Row',
+            (),
+            {
+                'provider': 'wind_fund',
+                'tool_name': 'get_fund_performance',  # 采样表存上游真名（见 test_renamed_tool_*）
+                'description': 'x',
+                'input_schema': schema,
+            },
+        )(),
+    ]
+    monkeypatch.setattr(tools_mcp, '_read_sampled_rows', lambda names: rows)
+    tools_mcp.ensure_mcp_tools()
+    result = tools_mod.ToolExecutor.run('wind_get_fund_performance', {'question': '110011 近一年业绩'})
+    assert result['status'] == 'success'
+    assert mcp_env[-1]['tool'] == 'get_fund_performance', '派发必须翻译回上游真名'
+    assert mcp_env[-1]['capability'] == 'get_fund_performance', '审计 capability 用上游真名'
+
+
+def test_market_cues_hit_mcp_domain():
+    """B2 行情族线索：个股/指数/估值类提问命中 mcp 域（协鑫集成 vs 行业类归因入口）。"""
+    for question in (
+        '协鑫集成基本面怎么样',
+        '光伏产业指数估值分位多少',
+        '002506 近三月日K',
+        '它和行业指数的涨跌幅差多少',
+    ):
+        assert 'mcp' in tool_budget.matched_domains(question), question
+    # 与行情无关的提问不误命中（线索窄而准）
+    assert 'mcp' not in tool_budget.matched_domains('帮我看看这个月的餐饮预算')
