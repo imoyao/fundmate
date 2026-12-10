@@ -501,7 +501,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/adapters/manager_tenure.py": {'lines': 232, 'max_func': 32, 'max_cc': 9},
     "backend/app/services/adapters/null_adapter.py": {'lines': 19, 'max_func': 2, 'max_cc': 1},
     "backend/app/services/adapters/qieman_advisor_adapter.py": {'lines': 474, 'max_func': 50, 'max_cc': 16},
-    "backend/app/services/adapters/qieman_fetcher.py": {'lines': 651, 'max_func': 63, 'max_cc': 18},
+    # 2026-12-10：V2 日期归一工具下沉到 app/utils/qieman_nav_dates.py，本文件 651→645（只减不增）。
+    "backend/app/services/adapters/qieman_fetcher.py": {'lines': 645, 'max_func': 63, 'max_cc': 18},
     "backend/app/services/adapters/tiantian_advisor_adapter.py": {'lines': 434, 'max_func': 43, 'max_cc': 11},
     "backend/app/services/adapters/wind_edb.py": {'lines': 152, 'max_func': 52, 'max_cc': 15},
     "backend/app/services/adapters/wind_fund.py": {'lines': 344, 'max_func': 74, 'max_cc': 11},
