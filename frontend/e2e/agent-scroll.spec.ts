@@ -335,10 +335,14 @@ test("对账横幅出现时：外层不多出滚动条，贴底输入区不位�
  * 2. 对话列固定 760px，1920 宽下左栏与对话列之间空 350px；
  * 3. 输入区三件套高度不一（档位 24 / 胶囊 41 / 按钮 44），底边对齐而顶边参差。
  *
- * 判据只量几何，不看截图：标题 / 对话列左边缘相差 ≤1px；1440 视口下对话列 = 880px；
- * 三件套高度均 = 44px；有对话时消息块贴到输入区上方（justify-content: flex-end）。
+ * 2026-12-09 二次复核（D168）：第 3 条已不是「调高度」能解决的——档位控件当时摆在
+ * 胶囊**外面**（88×44 r6 的下拉盒 + 44 胶囊 + 44 正圆按钮），一行三种形状、三种圆角、
+ * 两套焦点环。改成「一个胶囊装下三件」之后，本条判据随之改写：
+ * **开关与发送都在胶囊内部**（右缘不越界、左缘在胶囊内），且二者与胶囊内容区同高 32。
+ * 判据仍只量几何，不看截图：标题 / 对话列左边缘相差 ≤1px；1440 视口下对话列 = 880px；
+ * 胶囊 44 = 6 + 32 + 6；有对话时消息块贴到输入区上方（justify-content: flex-end）。
  */
-test("页头与对话列同轴、列宽 880、输入区同高（2026-12 比例复核）", async ({
+test("页头与对话列同轴、列宽 880、输入区单胶囊（2026-12 比例复核）", async ({
   page,
   context,
   baseURL
@@ -371,6 +375,8 @@ test("页头与对话列同轴、列宽 880、输入区同高（2026-12 比例�
       return {
         left: Math.round(r.left),
         right: Math.round(r.right),
+        top: Math.round(r.top),
+        bottom: Math.round(r.bottom),
         height: Math.round(r.height)
       };
     };
@@ -390,10 +396,20 @@ test("页头与对话列同轴、列宽 880、输入区同高（2026-12 比例�
   expect(box.column.right - box.column.left).toBe(880);
   expect(box.dock.left).toBe(box.column.left);
   expect(box.dock.right).toBe(box.column.right);
-  // 三件套同高
-  expect(box.thinking.height).toBe(44);
+
+  // 胶囊 44 = 6 + 32 + 6；开关与发送同高 32，且都落在胶囊内部
   expect(box.pill.height).toBe(44);
-  expect(box.send.height).toBe(44);
+  expect(box.thinking.height).toBe(32);
+  expect(box.send.height).toBe(32);
+  expect(box.thinking.left).toBeGreaterThan(box.pill.left);
+  expect(box.send.right).toBeLessThan(box.pill.right);
+  // 三件在同一行同一条底边（±1px 给亚像素）——上一版的「顶边参差」就是这个判据缺位
+  expect(Math.abs(box.thinking.bottom - box.send.bottom)).toBeLessThanOrEqual(
+    1
+  );
+  expect(box.thinking.bottom).toBeLessThanOrEqual(box.pill.bottom);
+  // 开关在左、发送在右（顺序被样式或 DOM 改动打乱时这里先红）
+  expect(box.thinking.right).toBeLessThan(box.send.left);
 
   // 有对话时消息贴底（不再悬在页面上半部、与输入框隔一整屏空白）
   await page.getByPlaceholder(/Enter 发送/).fill("现在市场温度是多少?");
@@ -404,5 +420,8 @@ test("页头与对话列同轴、列宽 880、输入区同高（2026-12 比例�
       getComputedStyle(document.querySelector(".chat-list") as HTMLElement)
         .justifyContent
   );
-  expect(justify).toBe("flex-end");
+  // ⚠️ Chromium 158+ 把 `justify-content: flex-end` 序列化成 "flow-end"（本机 Edge 158
+  //    实测：`getComputedStyle` 返回 "flow-end"，裸 flex-end 会假红）。两者是同一个值，
+  //    按集合判定；若有人改成 flex-start / center，这里仍然会红。
+  expect(["flex-end", "flow-end"]).toContain(justify);
 });
