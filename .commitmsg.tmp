@@ -1,0 +1,24 @@
+refactor(adapters): akshare 适配器按域拆包，去掉 1826 行上帝类
+
+`akshare_adapter.py`（2024 行、单类 52 个方法）改成同名包：core（身份 /
+东财 K 线熔断器 / 共用助手 / 契约常量）、price、fund、index、
+corporate_action、convertible_bond 六个文件，`AkshareAdapter` 只做 Mixin
+组合。调用方导入路径不变（`from app.services.adapters.akshare_adapter
+import AkshareAdapter`），eastmoney_adapter 等 8 处调用零改动。
+
+顺手做三件必要配套：
+- `fetch_security_catalog`（cc21）拆出名录行采集与归一化三个方法，压到
+  cc20；`_parse_em_industry_payload`（cc23）拆出选期 / 条目解析，压到
+  cc19——拆出的新文件必须满足 NEW_FILE_LIMITS（cc ≤ 20），不能靠基线开后门。
+- 测试打桩点随模块迁移：`requests.get` → `...akshare_adapter.fund.requests`、
+  `get_normalizer` → `...akshare_adapter.price.get_normalizer`；`conftest`
+  里的死 fixture 改打 `app.core.akshare_lazy.get_akshare`（真实接缝）。
+- `guard_upstream_column_contract` 的契约登记表指向 `fund.py`（规模列常量
+  与 `fetch_fund_scale` 同文件，保持「一个契约一个文件」的模型）。
+
+验证：同步链路 + 适配器 923 passed；关键适配器用例 66 passed；
+脚本守卫回归 17 passed；guard_service_size / guard_layer_direction /
+guard_upstream_column_contract 全绿。
+
+[AI 自动提交]
+AI-Committed-By: CodeBuddy AI

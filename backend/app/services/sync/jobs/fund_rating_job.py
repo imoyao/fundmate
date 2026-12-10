@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """晨星星级评级回填任务（#1440 · L3 参考展示）。
 
-链路：`akshare_adapter.fetch_fund_rating()`（东财评级总汇页自写解析，3 年期口径）
+链路：`akshare_adapter.fund.fetch_fund_rating()`（东财评级总汇页自写解析，3 年期口径）
 → `funds` 当期值三列（`morningstar_rating` / `morningstar_rating_delta` /
 `morningstar_rating_asof`）。
 

@@ -45,7 +45,7 @@ from typing import Any, Dict, List
 CONTRACTS: List[Dict[str, str]] = [
     {
         'name': 'fund_scale',
-        'file': 'backend/app/services/adapters/akshare_adapter.py',
+        'file': 'backend/app/services/adapters/akshare_adapter/fund.py',
         'func': 'fetch_fund_scale',
         'required_const': 'FUND_SCALE_REQUIRED_COLUMNS',
         'known_const': 'FUND_SCALE_KNOWN_COLUMNS',

@@ -487,8 +487,22 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/advisor_source.py": {'lines': 304, 'max_func': 16, 'max_cc': 4},
-    # 2026-12-08 2023→2024：改用 core.EXCHANGE_PREFIXES（多一行导入），去字面量。
-    "backend/app/services/adapters/akshare_adapter.py": {'lines': 2024, 'max_func': 90, 'max_cc': 23},
+    # 2026-12-10 按域拆包：原单文件 2024 行 / 最长函数 90 / cc 23 → 同名包
+    # `akshare_adapter/`（5 个域 Mixin + core）。`__init__.py` 只做组合与既有导入面
+    # 的再导出，调用方 `from app.services.adapters.akshare_adapter import AkshareAdapter`
+    # 不变。拆出的两个超 20 的函数顺带收敛：`fetch_security_catalog` 21→20（名录行
+    # 采集与归一化各成方法）、`_parse_em_industry_payload` 23→19（选期与条目解析分家）。
+    "backend/app/services/adapters/akshare_adapter/__init__.py": {'lines': 57, 'max_func': 0, 'max_cc': 0},
+    "backend/app/services/adapters/akshare_adapter/convertible_bond.py": {'lines': 197, 'max_func': 88, 'max_cc': 14},
+    "backend/app/services/adapters/akshare_adapter/core.py": {'lines': 281, 'max_func': 21, 'max_cc': 7},
+    "backend/app/services/adapters/akshare_adapter/corporate_action.py": {
+        'lines': 251,
+        'max_func': 55,
+        'max_cc': 16,
+    },
+    "backend/app/services/adapters/akshare_adapter/fund.py": {'lines': 705, 'max_func': 73, 'max_cc': 19},
+    "backend/app/services/adapters/akshare_adapter/index.py": {'lines': 266, 'max_func': 49, 'max_cc': 11},
+    "backend/app/services/adapters/akshare_adapter/price.py": {'lines': 443, 'max_func': 90, 'max_cc': 20},
     "backend/app/services/adapters/base.py": {'lines': 78, 'max_func': 8, 'max_cc': 1},
     "backend/app/services/adapters/contract.py": {'lines': 120, 'max_func': 42, 'max_cc': 9},
     "backend/app/services/adapters/direct_feeds.py": {'lines': 311, 'max_func': 51, 'max_cc': 12},

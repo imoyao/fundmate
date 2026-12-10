@@ -39,7 +39,7 @@
 东财 `EXECUTE_PRICE_HS/SH` **不是**下修触发价，而是**历史赎回执行价**
 （按 `EXECUTE_REASON` 分组为到期赎回价 / 强赎线，`EXECUTE_START_DATESH`
 是 2009/2010 一类历史日期）。该报表**根本没有**下修触发价字段。
-详见 `akshare_adapter.fetch_convertible_bond_terms` 的警示与
+详见 `akshare_adapter.convertible_bond.fetch_convertible_bond_terms` 的警示与
 `docs/spec/decisions.md` D66——本期故不落该列。
 
 下修历史（每次下修的记录）在集思录 `adj_logs` 逐只接口（免 cookie GET），
