@@ -56,7 +56,7 @@ export const ACTION_EXPLAINS: Record<SignalAction, string> = {
 
 /** 行为画像指标 → 人话显示名（PRD 4.1）。`trade_count` 见 `tradeCountLabel`（带数字） */
 export const METRIC_LABELS = {
-  early_exit_cost: "早卖的得失",
+  early_exit_cost: "卖出时机",
   chase_buy_ratio: "追高买入的比例",
   avg_hold_days: "平均拿了几天",
   actual_vs_hold: "拿住不动差多少",
@@ -66,13 +66,14 @@ export const METRIC_LABELS = {
 } as const;
 
 /**
- * 行为画像指标 → 一句可复算的解释（≤40 字，PRD 4.1）。
+ * 行为画像指标 → 一句可复算的解释（卖出时机按设计文档 §3.1 放宽到 ≤60 字）。
  *
  * 阈值与口径必须与后端 `behavior_profile.py` 逐字一致：分类 20 / 90 / 250 天、
  * 追涨回看 20 个净值日。
  */
 export const METRIC_EXPLAINS = {
-  early_exit_cost: "每笔卖出到今天的涨跌×份额加总；负数=卖后跌了，躲过损失",
+  early_exit_cost:
+    "按买入-卖出 FIFO 配对，逐笔比卖出价与基准日净值：卖后更低=躲过下跌，更高=少赚",
   chase_buy_ratio: "买入日前 20 个净值日上涨的买入笔数 ÷ 全部买入笔数",
   avg_hold_days: "每笔买入到卖出的天数取平均；没卖出的算到今天",
   actual_vs_hold: "账户实际收益率减「每笔买入后拿到今天」的收益率，单位百分点",
@@ -265,6 +266,81 @@ export function formatSignedMoney(value: number | null | undefined): string {
 export function formatSignedPct(value: number | null | undefined): string {
   if (value === null || value === undefined) return "—";
   return `${value > 0 ? "+" : ""}${round(value)} 个百分点`;
+}
+
+/**
+ * 卖出时机拆分的方向词与动态注记（2026-12-10 重设计，设计文档 §3.1）。
+ * 「躲过下跌 / 少赚」是**历史事实陈述**（已经发生），不构成建议（合规红线不变）。
+ */
+export const EARLY_EXIT_LABELS = {
+  dodge: "躲过下跌",
+  gain: "少赚",
+  netPrefix: "净效果",
+  basisNote: (day: string): string => `基准日 ${day} 净值`,
+  /** 该标的全无已配对卖出（或 split 为 null）时的空态：不显示 ¥0、不下结论 */
+  empty: "还没有已配对的卖出记录",
+  pairsTotal: (n: number): string => `共 ${n} 笔已配对卖出`
+} as const;
+
+/**
+ * 恒正金额（元）：≥10 万用「万」一位小数，否则千分位全数；null = 数据不足显「—」。
+ * 中文语境「万」比六位数字直观，而 `-435871.36` 这种"长负数"正是误读的放大器——
+ * 本函数**只收正数**（拆分两桶恒 ≥ 0），调用方不得把带符号值传进来。
+ */
+export function formatCnyAmount(value: number | null | undefined): string {
+  if (value === null || value === undefined) return "—";
+  if (value >= 100000) return `¥${(value / 10000).toFixed(1)} 万`;
+  return `¥${Math.round(value).toLocaleString("zh-CN")}`;
+}
+
+/** 单侧方向数：`躲过下跌 ¥43.6 万（14 笔）`。count 为 0 / 字段缺失 ⇒ 该侧不渲染（返回 null） */
+export function earlyExitSideText(
+  label: string,
+  amount: number | null | undefined,
+  count: number | null | undefined
+): string | null {
+  if (
+    amount === null ||
+    amount === undefined ||
+    count === null ||
+    count === undefined ||
+    count === 0
+  ) {
+    return null;
+  }
+  return `${label} ${formatCnyAmount(amount)}（${count} 笔）`;
+}
+
+/**
+ * 净效果（元，带符号入参）：`gain_amount − dodge_amount`。
+ * 正 = 整体少赚；负 = 整体少亏；0 = 整体持平。展示文案仍恒正（方向在词里）。
+ */
+export function earlyExitNetText(
+  net: number | null | undefined
+): string | null {
+  if (net === null || net === undefined) return null;
+  if (net === 0) return "整体持平";
+  return net > 0
+    ? `整体少赚 ${formatCnyAmount(net)}`
+    : `整体少亏 ${formatCnyAmount(-net)}`;
+}
+
+/**
+ * 双桶合并成一行：`躲过下跌 ¥X（n 笔）· 少赚 ¥Y（m 笔）`。
+ * 某侧为 0 / 缺失就不渲染该侧；两侧皆空 ⇒ null（调用方显「—」+ 空态注记）。
+ * 总览（`early_exit_split`）与逐标的（profile 四字段）共用，口径只此一处。
+ */
+export function earlyExitSidesText(
+  dodgeAmount: number | null | undefined,
+  dodgeCount: number | null | undefined,
+  gainAmount: number | null | undefined,
+  gainCount: number | null | undefined
+): string | null {
+  const sides = [
+    earlyExitSideText(EARLY_EXIT_LABELS.dodge, dodgeAmount, dodgeCount),
+    earlyExitSideText(EARLY_EXIT_LABELS.gain, gainAmount, gainCount)
+  ].filter((s): s is string => s !== null);
+  return sides.length ? sides.join(" · ") : null;
 }
 
 /**
