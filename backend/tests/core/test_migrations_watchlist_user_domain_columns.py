@@ -20,8 +20,8 @@ import pytest
 import sqlalchemy
 from sqlalchemy import create_engine, inspect, text
 
-from app.core.migrations import (
-    _add_column_sql,
+from app.core.migrations import _add_column_sql
+from app.core.migrations_watchlist import (
     _add_id_serial_sql,
     migrate_watchlist_user_domain_columns,
 )
@@ -149,8 +149,12 @@ def test_self_check_raises_when_columns_not_added(tmp_path, monkeypatch):
 
     做法：把加列 SQL 换成无害语句 ⇒ 列没加上 ⇒ 收尾自校验必须发现并抛错。
     没有这条，收尾自校验就只是个「看起来在检查」的摆设。
+
+    打桩点是**迁移模块自己的名字空间**（``migrations_watchlist._add_column_sql``）：
+    它 ``from app.core.migrations import ...`` 拿到的是绑定后的引用，
+    改 ``migrations._add_column_sql`` 不影响已导入的这份。
     """
-    import app.core.migrations as mig
+    import app.core.migrations_watchlist as mig
 
     db = tmp_path / 'invest.db'
     _make_old_db(db)
@@ -163,7 +167,7 @@ def test_self_check_raises_when_columns_not_added(tmp_path, monkeypatch):
 
 def test_self_check_raises_when_id_not_added(tmp_path, monkeypatch):
     """id 没补上时同样必须抛错（重建路径被换掉的情形）。"""
-    import app.core.migrations as mig
+    import app.core.migrations_watchlist as mig
 
     db = tmp_path / 'invest.db'
     _make_old_db(db)

@@ -1117,7 +1117,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 不能塞进 `migrations_mcp.py`，它冻结在 121 行。真实代码增长，不是放宽阈值。
     # 2026-12-10 agent MCP 工具桥：init_db 两条路径各注册一个迁移调用（+1 行导入），
     # 949→953 / max_func 181→183。真实接线增长，不是放宽阈值。
-    "backend/app/core/database.py": {'lines': 953, 'max_func': 183, 'max_cc': 14},
+    # 2026-12-10 watchlist 迁移族搬到 `core/migrations_watchlist.py`：原 `from app.core.migrations`
+    # 分组导入里挪走 6 个名字（-6），新增一组 6 个名字的括号导入（+8），953→955。
+    # 调用点与 init_db 函数体一行没动，不是新增职责。
+    "backend/app/core/database.py": {'lines': 955, 'max_func': 183, 'max_cc': 14},
     "backend/app/core/migrations_agent.py": {'lines': 89, 'max_func': 26, 'max_cc': 9},
     # 2026-11-30 目标配比组合作用域：target_allocations 加 portfolio_id + 唯一键扩三列。
     # 独立成模块（migrations.py 冻结在 3014）与 snapshots / ledgers 同范式；实测 {161, 60, 15}。
@@ -1133,6 +1136,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 本体独立成模块（migrations.py 已 3000+ 行冻结）。实测 {168, 49, 10}，远低于
     # NEW_FILE_LIMITS {800, 120, 20}；登记只为让「只减不增」立刻生效。
     "backend/app/core/migrations_transactions.py": {'lines': 168, 'max_func': 49, 'max_cc': 10},
+    # 2026-12-10 watchlist 域迁移归口（#2469 / #1286 / #1362 / #1491 / #1508 / #2689 一批）。
+    # 从 `migrations.py` 搬出（后者 3014→2525），与 ledgers / snapshots / transactions 同范式；
+    # 实测 {542, 73, 15}，低于 NEW_FILE_LIMITS {800, 120, 20}。注释里的行号与调用顺序
+    # 语义一并搬走，`init_db` 的登记次序不变。
+    "backend/app/core/migrations_watchlist.py": {'lines': 542, 'max_func': 73, 'max_cc': 15},
     # #3315：mcp_sync_audits.ledger_id 落点列（加列走 _add_columns_if_missing 通道）。
     # 39→99 / 21→25：mcp_sync_tasks 唯一索引迁移（`_ensure_index` 通道 + 建索引前
     # 合并重复 running 行）。同一域、同一归口，不新开文件；拆成独立模块只会让
@@ -1171,7 +1179,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/jitter.py": {'lines': 90, 'max_func': 15, 'max_cc': 4},
     "backend/app/core/logging_config.py": {'lines': 227, 'max_func': 55, 'max_cc': 8},
     "backend/app/core/markets.py": {'lines': 79, 'max_func': 11, 'max_cc': 4},
-    "backend/app/core/migrations.py": {'lines': 3014, 'max_func': 131, 'max_cc': 24},
+    # 2026-12-10 watchlist 一族（补列 / 唯一键两步升级 / venue 回填 / 名称快照 / 提醒索引）
+    # 整体搬到 `core/migrations_watchlist.py`，本文件 3014→2525。归置不新增职责：
+    # 语义与调用顺序都没变，`database.py` 改为从新模块导入。max_func/max_cc 未变（131/24）。
+    "backend/app/core/migrations.py": {'lines': 2525, 'max_func': 131, 'max_cc': 24},
     "backend/app/core/money.py": {'lines': 182, 'max_func': 16, 'max_cc': 4},
     # #875 周期报告：站内通知 category/source_type 收敛成枚举的真相源（新文件，core 层须冻结）。
     # 2026-12-01 策略状态跃迁预警：72→78（+6：STRATEGY_SIGNAL source_type 及枚举成员登记）。

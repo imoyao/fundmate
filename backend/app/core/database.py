@@ -61,12 +61,6 @@ from app.core.migrations import (
     migrate_transaction_symbol_from_position,
     migrate_transactions_symbol_norm,
     migrate_users_username_unique_lower,
-    migrate_watchlist_alert_indexes,
-    migrate_watchlist_family_scoped_unique_key,
-    migrate_watchlist_name_snapshot,
-    migrate_watchlist_unique_key,
-    migrate_watchlist_user_domain_columns,
-    migrate_watchlist_venue_not_null,
 )
 from app.core.migrations_agent import migrate_agent_session_title
 from app.core.migrations_ledgers import migrate_ledger_visibility
@@ -85,6 +79,14 @@ from app.core.migrations_mcp_sync_task import migrate_mcp_sync_task_drop_force
 from app.core.migrations_snapshots import migrate_asset_snapshots_portfolio_scope
 from app.core.migrations_strategy_cleanup import migrate_strategy_domain_schema
 from app.core.migrations_transactions import ensure_index as ensure_txn_import_hash_index
+from app.core.migrations_watchlist import (
+    migrate_watchlist_alert_indexes,
+    migrate_watchlist_family_scoped_unique_key,
+    migrate_watchlist_name_snapshot,
+    migrate_watchlist_unique_key,
+    migrate_watchlist_user_domain_columns,
+    migrate_watchlist_venue_not_null,
+)
 
 # 历史符号：指向引擎实际连接的库；不再自行读环境变量，避免与引擎解析漂移（#2344）。
 SQLALCHEMY_DATABASE_URL = app_database_url()
