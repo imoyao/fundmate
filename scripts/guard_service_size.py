@@ -801,7 +801,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # {465, 48, 9}，远低于新增上限 {800, 120, 20}；登记是为了让「只减不增」立刻生效，
     # 而不是靠上限留 800 行的余量给未来堆职责。
     "backend/app/services/orphan_ledger_service.py": {'lines': 465, 'max_func': 48, 'max_cc': 9},
-    "backend/app/services/penetration.py": {'lines': 729, 'max_func': 404, 'max_cc': 96},
+    # 2026-12-10 架构审计批次 4（P1）：build_penetration 拆为 8 个同模块辅助函数，
+    # 按 --report 实测：max_func 404→180、max_cc 96→21 大幅收紧；lines 729→844
+    # 来自 8 个函数签名、返回解包与分隔空行的结构成本（84 项穿透测试全绿）。
+    "backend/app/services/penetration.py": {'lines': 844, 'max_func': 180, 'max_cc': 21},
     # `#3287 B0`：门面两支共用的作用域参数收成 `**common` 字典（原先逐个写两遍，
     # 于是「新增 scope 维度」= 两处改动，漏一处就是静默错口径——`scope=ledger` 正是
     # 这样永远回家庭级的）。行数与最长函数都随之回落，按 --report 收紧。
