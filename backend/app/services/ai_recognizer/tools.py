@@ -17,20 +17,18 @@ family_id 回退 1（与 core.auth.get_family_id 单用户口径一致）；HTTP
 
 import re
 import time
-from contextlib import contextmanager
 from datetime import date, datetime
 from typing import Any, Callable, Dict, List, Optional
 
 from loguru import logger
 
-from app.core import database  # 模块级引用，禁止 from-import get_session（#1608 晚绑定守卫）
 from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.domains.ledgers.visibility import restrict_visible
 from app.domains.positions.models import Position
 from app.domains.transactions.dates import earliest_confirm_day
-from app.services import pnl_snapshot_store
 from app.services.ai_recognizer import position_pnl, time_scope, tool_errors
+from app.services.ai_recognizer.tool_session import tool_session as _tool_session
 from app.services.ai_recognizer.tools_domain import install_domain_tools
 from app.services.ai_recognizer.visibility_gate import partial_visibility_payload
 from app.services.analytics.benchmark_comparison import build_benchmark_comparison
@@ -120,25 +118,8 @@ def _jsonable(value: Any) -> Any:
     return value
 
 
-@contextmanager
-def _tool_session():
-    """工具面统一 DB 会话：**只读语义**（关闭收益日历快照物化）。
-
-    为什么不是裸 `database.get_session()`（2026-12-09 真机）
-    ------------------------------------------------------
-    工具全部声明只读（见模块 docstring），而 `get_session()` 退出即 `close()`，
-    未提交的写一律回滚。但 `pnl_calendar.build_daily_pnl_series` 会在缺口时
-    `save_days` 物化逐日快照 —— 在工具路径上这笔写注定作废，却先 flush 走了
-    `BEGIN IMMEDIATE`：工具执行期间抢着写锁，同进程的其它写者只能排队。
-    实测 `get_portfolio_vs_benchmark` 因此与发起本轮对话的请求互锁，两次各等
-    33s 后报 `database is locked`。
-
-    故工具面统一走这里：会话上关掉物化 ⇒ 不写、不抢锁。读路径不受影响（已物化
-    的行照常命中），数值口径也不受影响，只是每次都要现算。
-    """
-    with database.get_session() as db:
-        pnl_snapshot_store.disable_materialize(db)
-        yield db
+# `_tool_session` 从 tool_session 模块 re-export（见该模块 docstring 的拆分理由）：
+# 唯一裸会话点下沉后，新增域工具也复用同一只读守卫，不再各自开会话抢写锁。
 
 
 # ── 工具实现（全部只读，复用既有 service，零裸 SQL） ────────────────────────

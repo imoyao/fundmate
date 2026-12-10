@@ -36,6 +36,7 @@ DATE_TOOLS = frozenset(
         'get_portfolio_vs_benchmark',
         'get_trading_behavior',
         'get_return_attribution',
+        'list_transactions',
     }
 )
 
