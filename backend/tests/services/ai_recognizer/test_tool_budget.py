@@ -18,8 +18,10 @@ from app.services.ai_recognizer import (
     time_scope,
     tool_budget,
     tool_domains,
+    tools_mcp,
 )
 from app.services.ai_recognizer import tools as tools_mod
+from app.services.mcp import registry as mcp_registry
 
 #: 代表性问句 → 该问句**必须**能看见的工具。线索改了也要全绿，否则就是漏能力。
 GOLDEN = (
@@ -66,13 +68,50 @@ def _registered_names() -> set:
 
 
 def test_every_registered_tool_is_classified():
-    """集合相等：注册表 = 常驻 ∪ 各域。新增工具漏归类 → 红。"""
+    """集合相等：注册表 = 常驻 ∪ 各域。新增工具漏归类 → 红。
+
+    MCP 段是「白名单为上限」的动态域：注册表里可能只有白名单的**子集**
+    （采样为空 / Token 缺失时零装载，见 conftest 钉空），故等价断言只对自有部分
+    成立；MCP 部分钉两条结构性事实：域表 == 白名单（派生不断链）、
+    白名单声明的 provider 必须真实注册（写错 provider 名 = 装载期静默零工具）。
+    """
     grouped = set(tool_budget._CORE_TOOLS)
     for names in tool_budget._DOMAIN_TOOLS.values():
         grouped |= set(names)
-    missing = _registered_names() - grouped
+    registered = _registered_names()
+    missing = registered - grouped
     assert not missing, f'这些工具没归类，窄域提问里会永久看不见：{sorted(missing)}'
-    assert not grouped - _registered_names(), f'归类里有不存在的工具：{sorted(grouped - _registered_names())}'
+    assert not (grouped - set(tools_mcp.MCP_TOOLS)) - registered, (
+        f'归类里有不存在的工具：{sorted((grouped - set(tools_mcp.MCP_TOOLS)) - registered)}'
+    )
+    # MCP 结构断言（不依赖采样状态，任何环境下确定）
+    assert set(tool_budget._DOMAIN_TOOLS['mcp']) == set(tools_mcp.MCP_TOOLS), 'mcp 域表必须派生自白名单'
+    for spec in tools_mcp.MCP_TOOLS.values():
+        mcp_registry.get_provider(spec.provider)  # 未注册 provider 会抛 KeyError → 红
+
+
+def test_mcp_domain_cues_are_narrow():
+    """MCP 域线索窄而准：能力名词命中，高频词不误伤。
+
+    误命中不会报错、只会把 16 条 MCP schema 白装进与 MCP 无关的提问——
+    悄悄变贵，比漏判更隐蔽（漏判有 fail-open 兜底，误判没有）。
+    """
+    for question in (
+        '帮我回测一下这个组合',
+        '这几只基金的相关性怎么样',
+        '做个蒙特卡洛模拟看看收益概率',
+        '最近有什么财经资讯',
+        '协鑫集成跌是行业问题还是它自己的问题，看看基金经理观点',
+    ):
+        assert 'mcp' in tool_budget.matched_domains(question), question
+    for question in (
+        '帮我看下 000001 的净值',
+        '我的账户总盈亏多少',
+        '最近 GDP 增速多少',
+        '市场温度多少',
+        '我哪些持仓在亏钱',
+    ):
+        assert 'mcp' not in tool_budget.matched_domains(question), question
 
 
 def test_domain_cues_cover_every_domain():

@@ -119,3 +119,21 @@ def migrate_mcp_sync_task_running_index(engine: Engine) -> str:
         logger.info(f'[OK] mcp_sync_tasks 建立同账户 running 唯一索引（合并并行任务 {collapsed} 条）')
         return f'[OK] 建索引 {RUNNING_INDEX}（合并并行任务 {collapsed} 条）'
     return f'[SKIP] {RUNNING_INDEX} 已存在'
+
+
+def migrate_mcp_provider_tool_input_schema(engine: Engine) -> str:
+    """mcp_provider_tools 补 input_schema 列（agent MCP 工具桥，2026-12-10）。
+
+    背景：采样表原本只存 name / description，上游 inputSchema 在采样时被丢弃——
+    agent 工具桥要按 #3326 教训「参数只信上游 schema」，schema 缺失的工具不暴露。
+    存量行该列为 ``'{}'``：桥的装载逻辑对空 schema 不暴露，下次 verify 全量对齐后
+    自然补齐，不回填、不猜。
+    """
+    if not _table_exists(engine, 'mcp_provider_tools'):
+        return '[SKIP] mcp_provider_tools 表不存在（空库，init_db 将按新模型建表）'
+
+    added = _add_columns_if_missing(engine, 'mcp_provider_tools', [('input_schema', "TEXT NOT NULL DEFAULT '{}'")])
+    if added:
+        logger.info('[OK] mcp_provider_tools 增加 input_schema 列（agent MCP 工具桥）')
+        return f'[OK] 增加列 {added}'
+    return '[SKIP] mcp_provider_tools.input_schema 已存在'

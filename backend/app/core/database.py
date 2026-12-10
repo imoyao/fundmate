@@ -71,6 +71,7 @@ from app.core.migrations import (
 from app.core.migrations_agent import migrate_agent_session_title
 from app.core.migrations_ledgers import migrate_ledger_visibility
 from app.core.migrations_mcp import (
+    migrate_mcp_provider_tool_input_schema,
     migrate_mcp_sync_audit_ledger,
     migrate_mcp_sync_task_running_index,
     migrate_mcp_sync_task_started_at,
@@ -655,6 +656,8 @@ def init_db():
     # watchlist.name 名称快照列（#1508）：create_all 不替存量表加列，迁移须先于结构校验，
     # 否则 _validate_schema 会因模型列多于库表而报错阻断启动（与下方投顾列同因）。
     migrate_watchlist_name_snapshot(user_eng)
+    # mcp_provider_tools.input_schema（agent MCP 工具桥）：缺列挡结构校验，同上先于校验
+    migrate_mcp_provider_tool_input_schema(user_eng)
     # mcp_sync_audits.ledger_id 落点列（#3315 阶段②）：同上须先于结构校验
     migrate_mcp_sync_audit_ledger(user_eng)
     # mcp_sync_audits 上游声明两列（D140）：账本页按账户取最近声明；存量行留 NULL
@@ -880,6 +883,7 @@ def init_db_split():
         # Supabase PG，索引由本迁移补（create_all 只给新表建索引，不给存量表补）。
         migrate_users_username_unique_lower(user_eng)
         # MCP 迁移与单库模式同口径：缺列会挡住结构校验，缺索引会让去重退回「先查后插」
+        migrate_mcp_provider_tool_input_schema(user_eng)
         migrate_mcp_sync_audit_ledger(user_eng)
         migrate_mcp_sync_audit_statement(user_eng)
         migrate_mcp_account_snapshots_cleanup(user_eng)

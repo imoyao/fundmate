@@ -63,6 +63,7 @@ title: 设计哲学与决策记录 (ADR)
 | [#782](https://github.com/imoyao/fundmate/issues/782) | 资产简记和投资记录页面设计 | Ⅱ 重要不紧急 | 设计文档基线 | 设计正文在 issue 内；关联 `docs/features/holding-record.md` |
 | [#808](https://github.com/imoyao/fundmate/issues/808) | 「探市」体验版设计文档与任务计划 | Ⅱ 重要不紧急 | 设计文档基线 | 设计正文在 issue 内；关联 `docs/spec/temperature-architecture-plan.md` |
 | [#817](https://github.com/imoyao/fundmate/issues/817) | 鹦鹉螺 nautilus 作为 logo | Ⅳ 不重要不紧急 | 部分实现（正式稿未产出、清晰度待验证、跨站未统一） | `brand-v1.7.md` §5 / §实现对齐清单 |
+| `agent-mcp-tool-bridge.md` | 账本精灵 × MCP 工具桥：白名单只读工具接入 agent 工具面（真源=采样表、inputSchema 落库、懒加载+TTL、审计与截断），策展目录/能力映射与 agent 能力面解耦 | B1 已实施（2026-12-10，PR #3530）；B2（万得接入/定期刷新/白名单扩容）另开卡 |
 
 > **维护约定（文档↔issue 双向交叉引用）**：设计文档须回链其跟踪 issue，issue 评论区须标注对应文档路径；两侧描述不一致时按「文档↔历史差异必须拉平」处理——要么改文档、要么开 issue 跟踪，不留悬空描述。反链总表见 `docs/spec/roadmap.md` §3。
 >

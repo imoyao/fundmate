@@ -140,6 +140,8 @@ def verify_connection(provider: str):
         sync_tools(provider, result['tools'])
     except Exception:  # noqa: BLE001  # 目录是旁路缓存，任何库异常都不阻断校验响应
         current_app.logger.exception(f'工具目录落库失败 provider={provider}')
+    # input_schema 只服务落库（agent 工具桥），不回给前端：71 个 schema 约 100KB 纯冗余
+    result['tools'] = [{'name': t['name'], 'description': t['description']} for t in result['tools']]
     return jsonify({'data': result, 'message': 'ok'})
 
 
