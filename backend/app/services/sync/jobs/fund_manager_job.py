@@ -129,7 +129,7 @@ class FundManagerSyncJob(SyncJob):
 
         **规模类字段在此写入**（#1970 扩展）：``sum_scale`` / ``best_return`` 来自
         ``fund_manager_em`` 的「现任基金资产总规模 / 现任基金最佳回报」两列 ——
-        这两列此前在 ``akshare_adapter._filter_managers`` 就被丢弃，故填充率恒为 0%
+        这两列此前在 ``akshare_adapter.fund._filter_managers`` 就被丢弃，故填充率恒为 0%
         （**是写入侧裁剪，不是数据源缺失**）。
 
         **必须按 ``mgr_code`` 聚合后再写单行**：这两列是「该经理全部在管基金的合计」，

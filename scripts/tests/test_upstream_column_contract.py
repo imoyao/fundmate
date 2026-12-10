@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 GUARD = ROOT / 'scripts' / 'guard_upstream_column_contract.py'
-ADAPTER_REL = Path('backend/app/services/adapters/akshare_adapter.py')
+ADAPTER_REL = Path('backend/app/services/adapters/akshare_adapter/fund.py')
 CONTRACT_REL = Path('backend/app/services/adapters/contract.py')
 
 # ── 变异探针：每条对应守卫里的一条判据 ──
@@ -56,8 +56,8 @@ MUT_HARDCODE = (
 
 # 失败态探针：语法破坏 ⇒ 必须 exit 2，不得退化成「通过」
 MUT_SYNTAX = (
-    'class AkshareAdapter(DataSourceAdapter):',
-    'class AkshareAdapter(DataSourceAdapter:',
+    'class AkshareFundMixin:',
+    'class AkshareFundMixin(:',
 )
 
 
