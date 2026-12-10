@@ -316,3 +316,120 @@ def test_expired_credential_can_still_revoke(keys, fake_upstream, two_users):
 
     assert load_credential(user_id, 'tzzb', allow_expired=True) is None
     assert any(url.endswith('/revoke') for url, _data, _as_json in fake_upstream)
+
+
+# --- 2026-12-10 真机事故回归：跨源回调 + 报错不掩盖真因 ---------------------
+
+
+def test_redirect_uri_picked_by_access_origin(keys, fake_upstream, two_users, monkeypatch):
+    """回调地址必须与用户当前访问地址同源，否则绑定 Cookie 丢在跨源回跳上。
+
+    事故现场：前端 8848、回调写死 8000，浏览器把 Cookie 存在 localhost，
+    回调落到 127.0.0.1 —— 两次请求不同 host，Cookie 不随行，绑定校验必失败。
+    """
+    monkeypatch.setenv(
+        'MCP_OAUTH_REDIRECT_URIS',
+        'http://127.0.0.1:8000/api/mcp/oauth/callback/,http://localhost:8848/api/mcp/oauth/callback/',
+    )
+    user_id, _ = two_users
+    result = oauth.begin('tzzb', user_id, origin='http://localhost:8848')
+    params = parse_qs(urlparse(result['authorization_url']).query)
+    # 与第一条不同：证明是按 origin 选的，不是永远取第一条（变异探针）
+    assert params['redirect_uri'] == ['http://localhost:8848/api/mcp/oauth/callback/']
+
+    # 默认（无 origin）仍取第一条，服务直调 / 旧调用点行为不变
+    fallback = oauth.begin('tzzb', user_id)
+    assert parse_qs(urlparse(fallback['authorization_url']).query)['redirect_uri'] == [
+        'http://127.0.0.1:8000/api/mcp/oauth/callback/'
+    ]
+
+
+def test_redirect_uri_outside_whitelist_fails_before_leaving(keys, fake_upstream, two_users, monkeypatch):
+    """白名单外不跳授权页：把失败推迟到用户走完授权才炸，是最贵的失败。"""
+    monkeypatch.setenv('MCP_OAUTH_REDIRECT_URIS', 'http://localhost:8848/api/mcp/oauth/callback/')
+    user_id, _ = two_users
+    with pytest.raises(McpAuthError) as exc:
+        oauth.begin('tzzb', user_id, origin='https://evil.example.com')
+
+    assert '白名单' in exc.value.user_message
+    assert 'evil.example.com' in exc.value.user_message
+    # 不产生 state，也不打 token 端点
+    assert not [url for url, _data, _as_json in fake_upstream if url.endswith('/token')]
+    with user_session() as session:
+        assert session.query(McpOAuthState).count() == 0
+
+
+def test_callback_uses_redirect_uri_frozen_in_state(keys, fake_upstream, two_users, monkeypatch):
+    """换 token 的 redirect_uri 取发起时那条，不按「当前配置」重算。
+
+    RFC 6749 §4.1.3 要求 token 请求与 authorize 的 redirect_uri 一致；
+    配置改过之后重算会让存量 state 全部 invalid_grant。
+    """
+    monkeypatch.setenv('MCP_OAUTH_REDIRECT_URIS', 'http://localhost:8848/api/mcp/oauth/callback/')
+    user_id, _ = two_users
+    result = oauth.begin('tzzb', user_id, origin='http://localhost:8848')
+
+    monkeypatch.setenv('MCP_OAUTH_REDIRECT_URIS', 'https://prod.example.com/api/mcp/oauth/callback/')
+    oauth.callback('tzzb', result['state'], 'auth-code')
+
+    token_call = next(data for url, data, _as_json in fake_upstream if url.endswith('/token'))
+    assert token_call['redirect_uri'] == 'http://localhost:8848/api/mcp/oauth/callback/'
+
+
+def test_missing_browser_cookie_reports_real_reason(keys, fake_upstream, two_users):
+    """报错必须说真因：回调没带绑定 Cookie 时，文案要指向「地址不同源」。
+
+    修复前：所有 OAuth 失败都被压成「oauth 授权已失效，请更新 Token」，
+    用户既没有 Token 可更新，也不知道该改什么（2026-12-10 事故）。
+    """
+    user_id, _ = two_users
+    result = oauth.begin('tzzb', user_id, browser_token=BROWSER_A)
+
+    with pytest.raises(McpAuthError) as exc:
+        oauth.callback('tzzb', result['state'], 'auth-code')
+
+    message = exc.value.user_message
+    assert 'Cookie' in message
+    assert '地址' in message
+    # 变异探针：把 _consume_state 里传的 message 去掉（回落模板）本断言必红
+    assert '请更新 Token' not in message
+    assert load_credential(user_id, 'tzzb') is None
+
+
+def test_upstream_error_code_surfaces_to_user(monkeypatch):
+    """上游 4xx 的 error / error_description 必须进用户文案与 detail。
+
+    修复前只记「HTTP 400」并把文案写死，invalid_grant / invalid_client
+    在界面上长得一模一样，真因永久丢失。
+    """
+
+    class _Resp:
+        status_code = 400
+
+        def json(self):
+            return {'error': 'invalid_grant', 'error_description': 'refresh token expired'}
+
+    monkeypatch.setattr(oauth.requests, 'post', lambda *a, **k: _Resp())
+    with pytest.raises(McpAuthError) as exc:
+        oauth._http_post('https://tzzb.10jqka.com.cn/oauth2/token', {}, as_json=False)
+
+    assert 'invalid_grant' in exc.value.user_message
+    assert '请重新发起授权' in exc.value.user_message
+    assert exc.value.http_status == 400
+    assert 'refresh token expired' in exc.value.detail
+
+
+def test_revoke_survives_upstream_network_error(keys, fake_upstream, two_users, monkeypatch):
+    """上游撤销抖动不能被当成「解绑失败」：本地凭据必须删掉。
+
+    修复前只捕获 McpAuthError，revoke 端点超时/5xx 会冒成 500，
+    本地行还在 —— 用户以为已断开，重连拿到的还是旧授权。
+    """
+    user_id, _ = two_users
+    result = oauth.begin('tzzb', user_id)
+    oauth.callback('tzzb', result['state'], 'auth-code')
+
+    monkeypatch.setattr(oauth, '_http_post', lambda *a, **k: (_ for _ in ()).throw(OSError('reset')))
+    oauth.revoke('tzzb', user_id)
+
+    assert load_credential(user_id, 'tzzb', allow_expired=True) is None

@@ -761,7 +761,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/mcp/base.py": {'lines': 89, 'max_func': 12, 'max_cc': 1},
     "backend/app/services/mcp/call_log.py": {'lines': 202, 'max_func': 57, 'max_cc': 10},
     "backend/app/services/mcp/credentials.py": {'lines': 106, 'max_func': 23, 'max_cc': 3},
-    "backend/app/services/mcp/errors.py": {'lines': 261, 'max_func': 34, 'max_cc': 6},
+    "backend/app/services/mcp/errors.py": {'lines': 274, 'max_func': 34, 'max_cc': 6},
     "backend/app/services/mcp/providers/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/mcp/providers/qieman.py": {'lines': 80, 'max_func': 10, 'max_cc': 2},
     "backend/app/services/mcp/providers/wind.py": {'lines': 328, 'max_func': 41, 'max_cc': 9},

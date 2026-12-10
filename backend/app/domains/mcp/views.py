@@ -337,7 +337,11 @@ def _set_browser_cookie(response, token: str) -> None:
 
 @mcp_bp.post('/oauth/begin/')
 def begin_oauth():
-    """发起浏览器授权：返回授权 URL，前端直接跳转。"""
+    """发起浏览器授权：返回授权 URL，前端直接跳转。
+
+    ``Origin`` 是浏览器的真实访问地址（vite 代理会改写 Host，但不改 Origin）：
+    回调地址必须与它同源，否则跨源回跳时绑定 Cookie 会被丢掉。
+    """
     data = parse_body(OAuthBeginIn)
     if data.provider not in supported_providers():
         abort(422, description='该服务不支持浏览器授权')
@@ -345,7 +349,12 @@ def begin_oauth():
     client_id_for(provider_config(data.provider))
     existing = request.cookies.get(BROWSER_COOKIE, '')
     token = _browser_token()
-    result = begin(data.provider, _user_id(), browser_token=token)
+    origin = (request.headers.get('Origin') or '').strip()
+    try:
+        result = begin(data.provider, _user_id(), browser_token=token, origin=origin)
+    except McpError as exc:
+        # 回调白名单不匹配这类失败必须当场说清楚（此前会冒成 500 或静默跳转）
+        abort(400, description=exc.user_message)
     response = jsonify({'data': result, 'message': 'ok'})
     if token != existing:
         _set_browser_cookie(response, token)
@@ -373,6 +382,8 @@ def oauth_callback():
             query.state,
             query.code,
             browser_token=request.cookies.get(BROWSER_COOKIE, ''),
+            # 只进日志：排查时肉眼比对「发起地址 vs 回调地址」是否同源
+            callback_host=request.host_url.rstrip('/'),
         )
     except McpError as exc:
         abort(400, description=exc.user_message)
