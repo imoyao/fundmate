@@ -29,6 +29,13 @@
     <div v-if="pending" class="msg__bubble msg__bubble--pending">分析中</div>
 
     <template v-else-if="message">
+      <!-- 思考过程（#3518）：默认折叠，排在正文之上（时间顺序即思考在前）。
+           streaming 由「正文/块是否已到」推断——turn 一到就定格，不必多传一层 prop。 -->
+      <AgentThinkingPanel
+        v-if="message.thinking"
+        :text="message.thinking"
+        :streaming="!message.blocks?.length && !message.content"
+      />
       <!-- 结构化块（#1712）：结论 / 明细 / 行级表格 / 风险提示。
            流式中间态（D144）下 blocks 已有内容但正文尚未定稿，
            此时**不**再渲染下面的纯文本气泡（正文是空的，会多出一个空气泡）。 -->
@@ -84,6 +91,7 @@ import { computed } from "vue";
 import { MagicStick, WarningFilled } from "@element-plus/icons-vue";
 import { cellClass, formatCell, roleLabel } from "../agentChatFormat";
 import type { ChatMessage } from "../agentChatFormat";
+import AgentThinkingPanel from "./AgentThinkingPanel.vue";
 
 defineOptions({ name: "AgentMessageItem" });
 

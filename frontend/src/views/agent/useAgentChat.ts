@@ -105,11 +105,14 @@ export function useAgentChat() {
   }
 
   /**
-   * 本轮是否已经收到**首个流式小节**（D144）。
+   * 本轮是否已经收到**首个流式片段**（D144 / #3518）。
    *
    * 用途：收到内容后就不再显示「分析中」气泡——两者同时出现会让用户以为
    * 下面那段是「正在分析的中间态」，而不是答案本身。结论块先到正是流式的
    * 收益，那个气泡恰好会盖掉它。
+   *
+   * #3518 起**思考增量也算**：深度档的思考面板本身就是「在跑」的反馈，
+   * 再叠一个「分析中」气泡反而重复；快档没有思考，气泡照旧（逻辑自洽）。
    */
   const streaming = ref(false);
 
@@ -210,6 +213,30 @@ export function useAgentChat() {
       messages.value[assistantIdx] = msg;
       scrollChat();
     };
+    /**
+     * 本轮已收到的思考（#3518，句级累积）。
+     *
+     * 必须留在闭包里而不是塞进 ref 数组元素：`turn` 到达时 `writeAssistant`
+     * 会用权威信封**整条替换**消息，只有这里的副本能把它带过去。
+     */
+    let thinkingText = "";
+    /** 思考增量：先建消息承载，后续片段追加（与 onBlock 的建消息口径一致） */
+    const writeThinking = (piece: string): void => {
+      thinkingText += stripEmoji(piece);
+      streaming.value = true;
+      if (assistantIdx < 0) {
+        writeAssistant({
+          role: "assistant",
+          content: "",
+          blocks: [],
+          thinking: thinkingText
+        });
+        return;
+      }
+      const cur = messages.value[assistantIdx];
+      messages.value[assistantIdx] = { ...cur, thinking: thinkingText };
+      scrollChat();
+    };
     try {
       await agentChatStream(
         payload,
@@ -230,10 +257,16 @@ export function useAgentChat() {
             };
             scrollChat();
           },
+          onThinking: piece => {
+            writeThinking(piece);
+          },
           onTurn: turn => {
             sessionId.value = turn.session_id;
             // 权威结果：整篇过滤后的正文 + 行级表格块（前端以它为准）
-            writeAssistant(turnToMessage(turn));
+            const msg = turnToMessage(turn);
+            // 思考不随 turn 下发（不落库）：把本轮已收到的带过去，否则面板整块消失
+            if (thinkingText) msg.thinking = thinkingText;
+            writeAssistant(msg);
           },
           onError: err => {
             writeAssistant({ role: "error", content: err.message });
