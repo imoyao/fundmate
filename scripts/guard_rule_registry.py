@@ -356,10 +356,13 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
         'covered': '按选择器 + 属性组合判；运行时继承导致的裁切看不见',
     },
     'scripts/guard_input_focus.py': {
-        'rule': '输入框焦点不得用 --focus-ring',
+        'rule': '输入框焦点不得用 --focus-ring；hover 色只在基线定义一次（D169）',
         'runner': 'ci',
         'tests': 'scripts/tests/test_rule_registry_guard.py',
-        'covered': '只扫样式文件字面量；EP 内部主题变量改写管不到',
+        'covered': (
+            '只扫样式文件字面量；EP 内部主题变量改写管不到；'
+            'hover 判据只拦「写死颜色 / 复制 --brand-*」，var(--语义令牌) 放行'
+        ),
     },
     'scripts/guard_rule_registry.py': {
         'rule': 'Rule 的生命周期：每条可机械化的规则都必须指向一个真在跑的判据',

@@ -203,7 +203,19 @@
   /* 底色 / 边框三态（design.md「Input」表：bg-card + border-default + 品牌色） */
   --input-bg: var(--bg-card);
   --input-border-color: var(--border-default);
-  --input-hover-border-color: var(--brand-500);
+
+  /* hover 边：品牌色**降到 45% 与边框色混合**，不是纯 --brand-500。
+     纯品牌色（#F69988）与 --color-danger（#E34F38）同色系，1px 铺在 900px 宽的
+     下拉上（手工录入页实测）会被读成「校验失败」而不是「可以点这里」；
+     在 132px 的筛选器上则是一条刺眼的粉线。混合后仍是品牌色系、但退成暖粉，
+     与静态的暖边框（--border-default）是同一条色带上的强弱两档。
+     hover 是弱提示、focus 才是强提示（--input-focus-shadow），层级由此成立。
+     实测与决策：D169。 */
+  --input-hover-border-color: color-mix(
+    in srgb,
+    var(--brand-500) 45%,
+    var(--border-default)
+  );
   --input-focus-border-color: var(--brand-700);
 
   /* 几何：圆角走设计令牌；高度默认交给 EP 自身尺寸（= 不显式指定） */
