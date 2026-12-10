@@ -161,10 +161,24 @@ class PgFake:
         self.engine = _Engine(self)
 
     def install(self, monkeypatch) -> None:
-        """把 ``app.core.migrations.inspect`` 换成假 inspect。"""
-        import app.core.migrations as migrations_mod
+        """把 ``app.core.migrations*`` 里的 ``inspect`` 换成假 inspect。
 
-        monkeypatch.setattr(migrations_mod, 'inspect', lambda _engine: _Inspector(self))
+        迁移按域拆成多个模块（``migrations_agent`` / ``migrations_ledgers`` /
+        ``migrations_watchlist`` ...）后，每个模块都在**导入期**绑定自己的 ``inspect``
+        名字：只打桩主模块的话，拆出去的迁移仍走真 SQLAlchemy inspect，在假引擎上报
+        ``NoInspectionAvailable``。故按前缀发现全部迁移模块，逐个打桩。
+        """
+        import importlib
+        import pkgutil
+
+        import app.core as core_pkg
+
+        for info in pkgutil.iter_modules(core_pkg.__path__, 'app.core.'):
+            if not info.name.startswith('app.core.migrations'):
+                continue
+            module = importlib.import_module(info.name)
+            if hasattr(module, 'inspect'):
+                monkeypatch.setattr(module, 'inspect', lambda _engine: _Inspector(self))
 
     def _apply_ddl(self, sql: str) -> None:
         m = _DROP_NOT_NULL_RE.search(sql)

@@ -4,7 +4,7 @@
 只读的原因
 ----------
 ``init_db()`` 里那一批 ``migrate_*`` 存量迁移**只对 SQLite 生效**，Postgres 路径一律
-``[SKIP]``（见 ``migrations.migrate_watchlist_name_snapshot`` 的注释：「非 SQLite 引擎由 ORM
+``[SKIP]``（见 ``migrations_watchlist.migrate_watchlist_name_snapshot`` 的注释：「非 SQLite 引擎由 ORM
 模型 / 迁移工具负责，直接跳过」）。于是生产的 user 域（Supabase）**永远不会被补列**——
 ``_validate_schema`` 每次启动都报同一处漂移，而报错只说「缺列」，说不出修复要付什么代价。
 
