@@ -20,6 +20,7 @@ from app.core.trading_calendar import is_trading_day
 from app.domains.temperature.models import MarketComposite, MarketMultiItem, MarketSingleValue
 from app.services.thermometer.constants import LINKS as THERMOMETER_LINKS
 from app.services.thermometer.constants import label_temp
+from app.services.thermometer.record_date import as_date
 
 # 注意：这里需要根据新的三表设计，从旧表迁移到新表
 # 本 service 同时兼容旧表，但优先使用新表
@@ -38,14 +39,16 @@ class TemperatureService:
         db = database.get_session()
         try:
             count = 0
-            today = today_shanghai()
             for item in items:
                 source = item.get('source')
-                # 删除当天旧数据（避免重复）
+                collected_at = item.get('collected_at')
+                # 删除同源同名同日旧数据（避免重复）。
+                # 按**本条记录自己的日期**删：数据日期≠采集日的源（红利温度滞后 1 个
+                # 交易日）按「今天」删会漏删、重跑撞 uq_single_source_name_date。
                 db.query(MarketSingleValue).filter(
                     MarketSingleValue.source == source,
                     MarketSingleValue.name == item.get('name'),
-                    func.date(MarketSingleValue.collected_at) == today,
+                    func.date(MarketSingleValue.collected_at) == as_date(collected_at),
                 ).delete()
 
                 record = MarketSingleValue(
@@ -54,7 +57,7 @@ class TemperatureService:
                     value=item.get('value'),
                     label=item.get('label'),
                     unit=item.get('unit'),
-                    collected_at=item.get('collected_at'),
+                    collected_at=collected_at,
                     stale=item.get('stale', False),
                 )
                 db.add(record)
@@ -146,13 +149,12 @@ class TemperatureService:
         db = database.get_session()
         try:
             count = 0
-            today = today_shanghai()
             for item in items:
                 source = item.get('source')
-                # 删除当天旧数据
+                # 删除同源同日旧数据（按本条记录自身日期，理由同 save_singles）
                 db.query(MarketComposite).filter(
                     MarketComposite.source == source,
-                    func.date(MarketComposite.collected_at) == today,
+                    func.date(MarketComposite.collected_at) == as_date(item.get('collected_at')),
                 ).delete()
 
                 record = MarketComposite(
@@ -421,7 +423,7 @@ class TemperatureService:
 
         # 2. 获取复合指标
         composites = {}
-        for source in ['jisilu_indicator', 'self_calc']:
+        for source in ['jisilu_indicator', 'self_calc', 'southern_bonus_detail']:
             data = cls.get_latest_composite(source)
             if data:
                 composites[source] = data['data']
