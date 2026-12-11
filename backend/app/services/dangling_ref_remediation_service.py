@@ -343,8 +343,6 @@ def _restore_payload(row: dict) -> dict:
             continue
         value = row.get(key)
         if isinstance(value, str):
-            # 2026-12-11：Date 列已被全局守卫换成 TolerantDate（TypeDecorator，
-            # 不再是 Date 子类），故按 python_type 判断，两种列类型都成立。
             if col.type.python_type is date:
                 value = coerce_date(value)
             elif col.type.python_type is datetime:
