@@ -22,6 +22,7 @@ from app.services.thermometer.fetchers import (
     SINGLE_FETCHERS,
     JiucaishuoFetcher,
 )
+from app.services.thermometer.history_store import save_single_series
 from app.services.thermometer.service import TemperatureService
 
 # 乖离率数据源已改为直连（腾讯/东财，见 adapters/direct_feeds.py），不再依赖 akshare/东财限流；
@@ -61,6 +62,7 @@ class TemperatureJob(SyncJob):
         self._fetch_single_sources(records, errors, collected_at)
         self._fetch_jiucaishuo(records, errors, collected_at)
         self._fetch_industry_emotion(records, errors, collected_at)
+        self._fetch_southern_bonus(records, errors, collected_at)
         self._fetch_composite_sources(records, errors, collected_at)
         self._fetch_bias(records, errors)
         self._fetch_industry_crowding(records, errors)
@@ -69,6 +71,12 @@ class TemperatureJob(SyncJob):
 
         self.stats['errors'] = errors
         return records
+
+    def _fetch_southern_bonus(self, records: List[dict], errors: List[dict], collected_at=None) -> None:
+        """南方基金红利温度计（取数/回填策略见 ``southern_bonus.collect_records``）。"""
+        from app.services.thermometer.southern_bonus import collect_records
+
+        collect_records(self.db, records, errors, collected_at)
 
     def _fetch_single_sources(self, records: List[dict], errors: List[dict], collected_at=None) -> None:
         """单值指标（SINGLE_FETCHERS）：成功/失败/异常都产一条记录，失败进 errors。"""
@@ -384,15 +392,18 @@ class TemperatureJob(SyncJob):
         singles = []
         composites = []
         multi_items = []
+        history_items = []
 
+        buckets = {
+            'single': singles,
+            'composite': composites,
+            'multi': multi_items,
+            'single_history': history_items,
+        }
         for item in new_data:
-            kind = item.get('kind')
-            if kind == 'single':
-                singles.append(item)
-            elif kind == 'composite':
-                composites.append(item)
-            elif kind == 'multi':
-                multi_items.append(item)
+            bucket = buckets.get(item.get('kind'))
+            if bucket is not None:
+                bucket.append(item)
 
         # 保存单值
         if singles:
@@ -408,6 +419,11 @@ class TemperatureJob(SyncJob):
         if multi_items:
             count = self.service.save_multi_items(multi_items)
             logger.info(f'保存多维列表: {count} 条')
+
+        # 历史序列回填（带历史日期的单值，按 (source,name,日期) 幂等批量写）
+        if history_items:
+            count = save_single_series(history_items)
+            logger.info(f'保存历史序列: {count} 条')
 
         # 清理超过 1 年的复合指标和多维列表数据
         self.service.cleanup_old_data()

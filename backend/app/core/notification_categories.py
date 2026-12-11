@@ -38,6 +38,7 @@ class NotificationSourceType(str, Enum):
     DIVIDEND_TAX_SUSPECT = 'dividend_tax_suspect'
     ADVISOR_REBALANCE = 'advisor_rebalance'
     PERIODIC_REPORT = 'periodic_report'  # 周期报告已生成（#875）
+    THERMOMETER_SHIFT = 'thermometer_shift'  # 温度计跨档（仅极端档 + 有持仓时发）
 
 
 # 大类 → 细类归属映射（层级关系：每个 source_type 恰好属于一个 category）。
@@ -53,6 +54,7 @@ CATEGORY_SOURCE_TYPES: dict[NotificationCategory, frozenset[NotificationSourceTy
         {
             NotificationSourceType.ALLOCATION_DEVIATION,
             NotificationSourceType.STRATEGY_SIGNAL,
+            NotificationSourceType.THERMOMETER_SHIFT,
         }
     ),
     NotificationCategory.WATCHLIST: frozenset({NotificationSourceType.WATCHLIST_ALERT}),
