@@ -112,35 +112,22 @@
  * 状态起始日、样本量与行为画像。这里不构造任何倾向性措辞，
  * 也不对 null 值做 0 兜底（null = 数据不足，显示「—」）。
  *
- * 为什么先把条目摊平成 `rows` 再渲染：模板里反复 `profileOf(item.symbol)?.xxx`
- * 会逼出非空断言（`!`）或一堆 `??`，而行级视图模型让「哪个字段来自哪个口径」
- * 在脚本里一眼可见，模板只负责摆位置。
+ * 派生逻辑的住处：行级视图模型（翻译/摊平）在 `useSignalRows`，
+ * 深链定位的 DOM 副作用在 `useRowHighlight`——本组件只剩「摆位置」。
  */
-import { computed } from "vue";
 import type {
   BehaviorData,
-  BehaviorProfile,
   DiagnosisItem,
   EngineStrategyMeta
 } from "@/api/strategyEngine";
 import MetricLabel from "./MetricLabel.vue";
 import { useRowHighlight } from "./useRowHighlight";
+import { useSignalRows } from "./useSignalRows";
 import {
   EARLY_EXIT_LABELS,
   FILTER_LABELS,
   METRIC_EXPLAINS,
-  METRIC_LABELS,
-  actionDisplay,
-  actionExplain,
-  buildProfileMap,
-  classifiedExplain,
-  classifiedLabel,
-  earlyExitSidesText,
-  formatNullable,
-  humanizeReason,
-  stateSinceText,
-  strategyName,
-  tradeCountLabel
+  METRIC_LABELS
 } from "./diagnosisModel";
 
 defineOptions({ name: "DiagnosisSignalList" });
@@ -169,74 +156,11 @@ const { registerRow } = useRowHighlight(
   () => props.items
 );
 
-/** 单个信号行的展示字段（全部已翻译，模板不再调函数） */
-interface SignalRow {
-  strategy_code: string;
-  action: string;
-  strategy: string;
-  display: string;
-  explain: string;
-  since: string;
-  reason: string;
-}
-
-/** 行为画像行的展示字段 */
-interface ProfileRow {
-  classification: string;
-  classificationExplain: string;
-  tradeCount: string;
-  avgHoldDays: string;
-  chaseBuyRatio: string;
-  /** 躲过/少赚双桶方向词；两侧皆空（无已配对卖出）为 null，模板显空态注记 */
-  earlyExitSides: string | null;
-}
-
-interface ItemRow {
-  symbol: string;
-  title: string;
-  /** 该标的是否处于「样本不够」状态（任一信号的 action 是 watch） */
-  watching: boolean;
-  signals: SignalRow[];
-  profile: ProfileRow | null;
-}
-
-const profileMap = computed(() => buildProfileMap(props.behavior ?? null));
-
-function toProfileRow(profile: BehaviorProfile): ProfileRow {
-  return {
-    classification: classifiedLabel(profile.classified_label),
-    classificationExplain: classifiedExplain(profile.classified_label),
-    tradeCount: tradeCountLabel(profile.trade_count),
-    avgHoldDays: formatNullable(profile.avg_hold_days, "天"),
-    chaseBuyRatio: formatNullable(profile.chase_buy_ratio, "%"),
-    earlyExitSides: earlyExitSidesText(
-      profile.early_exit_dodge_amount,
-      profile.early_exit_dodge_count,
-      profile.early_exit_gain_amount,
-      profile.early_exit_gain_count
-    )
-  };
-}
-
-const rows = computed<ItemRow[]>(() =>
-  props.items.map(item => {
-    const profile = profileMap.value[item.symbol];
-    return {
-      symbol: item.symbol,
-      title: item.name || item.symbol,
-      watching: item.signals.some(signal => signal.action === "watch"),
-      signals: item.signals.map(signal => ({
-        strategy_code: signal.strategy_code,
-        action: signal.action,
-        strategy: strategyName(props.strategies, signal.strategy_code),
-        display: actionDisplay(signal.action),
-        explain: actionExplain(signal.action),
-        since: stateSinceText(signal.state_since, signal.action),
-        reason: humanizeReason(signal.reason)
-      })),
-      profile: profile ? toProfileRow(profile) : null
-    };
-  })
+/** 行级视图模型（信号翻译 + 行为画像翻译）：派生逻辑住 useSignalRows */
+const rows = useSignalRows(
+  () => props.items,
+  () => props.strategies,
+  () => props.behavior
 );
 </script>
 

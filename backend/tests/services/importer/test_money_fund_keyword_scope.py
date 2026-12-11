@@ -54,9 +54,7 @@ def test_catalog_known_money_fund_is_money_fund():
 def test_catalog_known_money_fund_keeps_subtype():
     """已判货基时兜底不得把细分类型覆盖成笼统的「货币型」。"""
     r = _record('华夏财富宝货币A', '000343')
-    resolve_fund_asset_type(
-        r, '000343', {'000343': '华夏财富宝货币A'}, {'000343': '货币型-普通货币'}
-    )
+    resolve_fund_asset_type(r, '000343', {'000343': '华夏财富宝货币A'}, {'000343': '货币型-普通货币'})
     assert r.asset_type == 'money_fund'
     assert r.display_type == '货币型-普通货币'
 
