@@ -14,11 +14,10 @@
 符合 SPEC §2.7 全局命名规范（带领域前缀）
 """
 
-from sqlalchemy import JSON, Boolean, Column, Index, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Column, Date, Index, String, UniqueConstraint
 
 from app.core.database import Base, PrimaryKeyMixin, TimestampMixin
 from app.core.db_utils import SafeNumeric
-from app.services.thermometer.date_types import TolerantDate
 
 
 class MarketSingleValue(Base, PrimaryKeyMixin, TimestampMixin):
@@ -41,7 +40,7 @@ class MarketSingleValue(Base, PrimaryKeyMixin, TimestampMixin):
     value = Column(SafeNumeric(16, 4), nullable=True, comment='数值')
     label = Column(String(30), nullable=True, comment='文字标签（数据源原始标签）')
     unit = Column(String(10), nullable=True, comment='单位：%/亿/无')
-    collected_at = Column(TolerantDate, nullable=False, index=True, comment='数据日期')
+    collected_at = Column(Date, nullable=False, index=True, comment='数据日期')
     stale = Column(Boolean, default=False, comment='是否失效')
 
     __table_args__ = (
@@ -65,7 +64,7 @@ class MarketComposite(Base, PrimaryKeyMixin, TimestampMixin):
     __tablename__ = 'market_composites'
 
     source = Column(String(30), nullable=False, index=True, comment='数据源标识')
-    collected_at = Column(TolerantDate, nullable=False, index=True, comment='数据日期')
+    collected_at = Column(Date, nullable=False, index=True, comment='数据日期')
     data = Column(JSON, nullable=False, comment='完整原始数据（JSON）')
     stale = Column(Boolean, default=False, comment='是否失效')
 
@@ -95,7 +94,7 @@ class MarketMultiItem(Base, PrimaryKeyMixin, TimestampMixin):
     item_code = Column(String(20), nullable=False, comment='品种代码')
     item_name = Column(String(50), nullable=False, comment='品种名称')
     data = Column(JSON, nullable=False, comment='该品种的完整数据')
-    collected_at = Column(TolerantDate, nullable=False, index=True, comment='数据日期')
+    collected_at = Column(Date, nullable=False, index=True, comment='数据日期')
     stale = Column(Boolean, default=False, comment='是否失效')
 
     __table_args__ = (

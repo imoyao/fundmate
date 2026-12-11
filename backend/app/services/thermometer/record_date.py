@@ -20,22 +20,21 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date
 from typing import Any
 
+from app.core.date_column_guard import coerce_date
 from app.core.time_utils import today_shanghai
 
 
 def as_date(value: Any) -> date:
-    """把一条记录的 ``collected_at`` 归一到 python ``date``。"""
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    if isinstance(value, str):
-        # 库内历史脏值带时间戳；不能回退到今天，否则 7 月的数据会被算到 12 月。
-        try:
-            return date.fromisoformat(value[:10])
-        except ValueError:
-            pass
+    """把一条记录的 ``collected_at`` 归一到 python ``date``。
+
+    解析口径复用全库共用的 :func:`coerce_date`（ISO 日期/时间戳 → date），
+    本函数只额外叠一层温度计业务规则：缺失或无法解析时回退业务日。别在这里
+    再写第二份 `date.fromisoformat`——全库 Date 列可读性已由列类型守卫兜住。
+    """
+    parsed = coerce_date(value)
+    if isinstance(parsed, date):
+        return parsed
     return today_shanghai()
