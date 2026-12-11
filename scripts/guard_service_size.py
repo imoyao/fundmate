@@ -527,6 +527,17 @@ NEW_FILE_LIMITS = {
 #   `_overall_status` / `_invested_ratio`，主函数只留编排。桶循环的「Σ 分项 ≡ 合计」
 #   仍由同一轮累加保证（`_build_groups` 一次返回 groups 与三个分子），口径零变化。
 #   行数增量＝6 个新函数的签名、docstring 与空行，逻辑一行未加。
+# 2026-12-11 `services/penetration.py` 出参组装拆出四个 helper，按 `--report` 回写一条
+# （max_func 收紧、lines 增长，逻辑零变化）：
+# - `services/penetration.py` 844→950 / max_func 180→**112** / max_cc 21（不变）。
+#   `build_penetration` 的 180 行里约 100 行是一个大 dict 字面量（coverage /
+#   direct_view / unpenetrated / notes 四段）+ 两处「7~9 元组解包」。拆成
+#   `_industry_sections`（基金侧聚合 → 直持腿并入，一次返回后半段要用的中间量）、
+#   `_coverage_block`（三层守恒金额 + coverage 段，附 `_Amounts` 一次性带出三个
+#   共用金额，避免重复求和）、`_direct_view_block`、`_unpenetrated_rows`、`_notes`。
+#   顺带删掉 `_accumulate_mapped_direct_and_build_industries` 返回值里**唯一调用方
+#   从未使用**的 `direct_counts`（该计数在函数内部已写进 `industries[].direct_count`）。
+#   行数增量＝新函数的签名、docstring 与函数间空行；口径、守恒关系与出参字段零变化。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -889,7 +900,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-10 架构审计批次 4（P1）：build_penetration 拆为 8 个同模块辅助函数，
     # 按 --report 实测：max_func 404→180、max_cc 96→21 大幅收紧；lines 729→844
     # 来自 8 个函数签名、返回解包与分隔空行的结构成本（84 项穿透测试全绿）。
-    "backend/app/services/penetration.py": {'lines': 844, 'max_func': 180, 'max_cc': 21},
+    "backend/app/services/penetration.py": {'lines': 950, 'max_func': 112, 'max_cc': 21},
     # `#3287 B0`：门面两支共用的作用域参数收成 `**common` 字典（原先逐个写两遍，
     # 于是「新增 scope 维度」= 两处改动，漏一处就是静默错口径——`scope=ledger` 正是
     # 这样永远回家庭级的）。行数与最长函数都随之回落，按 --report 收紧。
