@@ -568,7 +568,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 理由与实施边界见 docs/spec/agent-rebalance-reference-tool.md §12.6。
     "backend/app/services/ai_recognizer/tools.py": {'lines': 680, 'max_func': 99, 'max_cc': 18},
     "backend/app/services/analytics/__init__.py": {'lines': 39, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/analytics/behavior.py": {'lines': 334, 'max_func': 194, 'max_cc': 62},
+    # 2026-12-11 行为画像拆事件流：`compute_behavior_stats` 194 行 / cc62 → 49 / 11，
+    # 事件消费（FIFO 配对 + 窗口计数）下沉 `analytics/behavior_events.py`
+    # （178/31/13，走 NEW_FILE_LIMITS）；lines 334→218，出参字段表与口径零变化
+    # （19 项行为画像测试全绿）。
+    "backend/app/services/analytics/behavior.py": {'lines': 218, 'max_func': 49, 'max_cc': 11},
     "backend/app/services/analytics/benchmark_comparison.py": {'lines': 296, 'max_func': 108, 'max_cc': 23},
     # #3107 收紧（409/130/29 → 407/128/28）：组合成员规范化下沉到
     # analytics/excess_members.py，`build_scope_excess` 的成员循环缩成一次调用。
