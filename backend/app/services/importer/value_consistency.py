@@ -132,6 +132,8 @@ def reconcile_amount_share_nav(records: List[StandardTransactionRecord]) -> int:
         if rel <= tol:
             # 源列精度不足：提精度，但不改数值方向（Δ 已受 tol 约束）
             if implied_q != nav.quantize(NAV_QUANT, rounding=ROUND_HALF_UP):
+                # #3565 溯源：先记下被覆盖前的源列净值（2 位原值），落 extra 供核对
+                rec.nav_source = nav
                 rec.nav = implied_q
                 rec.nav_basis = 'implied'
             continue

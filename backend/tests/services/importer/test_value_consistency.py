@@ -44,6 +44,8 @@ def test_two_decimal_nav_is_refined_by_implied_value():
     assert reconcile_amount_share_nav([rec]) == 0
     assert rec.nav == Decimal('0.9316')
     assert rec.nav_basis == 'implied'
+    # #3565 溯源：nav_source 记下被覆盖前的源列 2 位原值
+    assert rec.nav_source == Decimal('0.9300')
     assert rec.nav_warning == ''
 
 
@@ -80,6 +82,18 @@ def test_missing_nav_is_filled_from_amount_and_shares():
     assert reconcile_amount_share_nav([rec]) == 0
     assert rec.nav == Decimal('0.9316')
     assert rec.nav_basis == 'implied'
+    # nav 原本缺失 ⇒ 没有「被覆盖的源值」，nav_source 保持 None
+    assert rec.nav_source is None
+
+
+def test_nav_source_stays_none_when_source_nav_already_accurate():
+    """源列净值已经等于反推值（4 位对齐）时不改写，nav_source 保持 None。"""
+    rec = _rec(nav=Decimal('0.9316'))
+
+    assert reconcile_amount_share_nav([rec]) == 0
+    assert rec.nav == Decimal('0.9316')
+    assert rec.nav_basis == ''
+    assert rec.nav_source is None
 
 
 def test_calculated_shares_are_skipped():

@@ -6,6 +6,7 @@
 经 ImportOrchestrator 组合复用；方法体自原 orchestrator.py 逐字搬运，逻辑零改动。
 """
 
+import json
 import re
 import time
 import uuid
@@ -213,6 +214,9 @@ class ParsingMixin:
                     # 净值来源（'implied' = 金额÷份额反推）与三值矛盾提示；
                     # 与 link_warning 分开：配对税额存疑 ≠ 金额份额对不上，前端分档展示
                     'nav_basis': rec.nav_basis,
+                    # #3565 溯源：被覆盖前的源列净值（None = 未覆盖），预览行原样回传，
+                    # commit 侧经 nav_source 带回 _build_import_data 落 extra
+                    'nav_source': float(rec.nav_source) if rec.nav_source is not None else None,
                     'nav_warning': rec.nav_warning,
                 }
             )
@@ -471,6 +475,20 @@ class ParsingMixin:
         if venue and symbol:
             symbol, _, _ = normalize_by_venue(symbol, venue)
 
+        # #3565 净值溯源：容差提精度落库的是反推修正值，把「净值来源 + 被覆盖前的
+        # 源列原值」写进 transactions.extra（零迁移）。只对基金类且有溯源信息的行写，
+        # 不碰既有消费方；写入层（position_buy/sell_command 的 extra 透传）已支持。
+        extra = None
+        if record.nav_basis and record.asset_type in ('fund', 'money_fund'):
+            extra = json.dumps(
+                {
+                    'nav_basis': record.nav_basis,
+                    # 此刻 record.nav 已是修正值，源值必须经 nav_source 带过来
+                    'nav_source': str(record.nav_source) if record.nav_source is not None else None,
+                },
+                ensure_ascii=False,
+            )
+
         return {
             'symbol': symbol,
             'name': record.name,
@@ -501,6 +519,8 @@ class ParsingMixin:
             'op_type': record.business_type,
             'link_group_id': record.link_group_id,
             'dividend_amount': record.amount if is_dividend else Decimal('0'),  # 原始元
+            # #3565 净值溯源（仅基金类且 nav_basis 非空时非 None）：随数据字典带到写入层
+            'extra': extra,
             'net_amount': net_amount_val,  # 原始元
             'family_id': self.family_id,
             # 导入是**回放已成交的历史**，不是下单申报：整手 / 起买单位由券商在成交

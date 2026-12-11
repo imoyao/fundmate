@@ -3,6 +3,7 @@
 # Date : 2026/6/3 23:21
 # File : test_orchestrator.py
 # tests/services/importer/test_orchestrator.py
+import json
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -245,6 +246,76 @@ def test_commit_from_preview_without_breakdown_stays_unsplit(db):
     assert txn.stamp_duty is None
     assert txn.transfer_fee is None
     assert txn.other_fee is None
+
+
+def test_commit_from_preview_lands_nav_provenance_extra(db):
+    """#3565：预览行带 nav_basis/nav_source → 落库 extra JSON 存净值溯源。
+
+    容差提精度落库的是反推修正值（0.9316），extra 里必须保留被覆盖前的
+    源列 2 位原值（0.93），用户核对时才看得到「这笔净值原来是多少」。
+    """
+    ledger = Ledger(name='天天基金', ledger_type='fund', family_id=1)
+    db.add(ledger)
+    db.commit()
+
+    orch = ImportOrchestrator(db, family_id=1)
+    row = {
+        'symbol': '014330',
+        'name': '国联优势产业混合C',
+        'type': 'fund',
+        'op_type': 'buy',
+        'amount': 40.88,
+        'quantity': 43.88,
+        'price': 0.9316,
+        'fee': 0.0,
+        'trade_date': '2026-08-01',
+        'account_name': '天天基金',
+        'ledger_id': ledger.id,
+        'contract_id': 'TXN-NAV-PROV',
+        # #3565 净值溯源：parse 阶段容差提精度后随预览行回传的两个键
+        'nav_basis': 'implied',
+        'nav_source': 0.93,
+        'source': 'standard_fund',
+        'import_hash': 'h-nav-prov',
+    }
+    result = orch.commit_from_preview([row])
+    assert result['imported'] == 1
+    txn = db.query(Transaction).filter_by(import_hash='h-nav-prov').first()
+    assert txn is not None
+    assert txn.extra is not None
+    extra = json.loads(txn.extra)
+    assert extra['nav_basis'] == 'implied'
+    assert float(Decimal(extra['nav_source'])) == pytest.approx(0.93, abs=1e-6)
+
+
+def test_commit_from_preview_without_nav_keys_lands_no_extra(db):
+    """#3565：预览行不带溯源键（存量前端）→ extra 不落净值溯源字段。"""
+    ledger = Ledger(name='天天基金', ledger_type='fund', family_id=1)
+    db.add(ledger)
+    db.commit()
+
+    orch = ImportOrchestrator(db, family_id=1)
+    row = {
+        'symbol': '014330',
+        'name': '国联优势产业混合C',
+        'type': 'fund',
+        'op_type': 'buy',
+        'amount': 40.88,
+        'quantity': 43.88,
+        'price': 0.9316,
+        'fee': 0.0,
+        'trade_date': '2026-08-01',
+        'account_name': '天天基金',
+        'ledger_id': ledger.id,
+        'contract_id': 'TXN-NAV-NO-PROV',
+        'source': 'standard_fund',
+        'import_hash': 'h-nav-no-prov',
+    }
+    result = orch.commit_from_preview([row])
+    assert result['imported'] == 1
+    txn = db.query(Transaction).filter_by(import_hash='h-nav-no-prov').first()
+    assert txn is not None
+    assert not txn.extra or 'nav_basis' not in json.loads(txn.extra)
 
 
 def test_commit_cash_missing_ledger_counts_skipped(db):
