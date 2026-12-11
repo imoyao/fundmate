@@ -322,8 +322,9 @@ class TestShouldStart:
     def test_skipped_in_test_process(self):
         """本用例就跑在 pytest 里。
 
-        conftest 的 app fixture 每个用例都调 create_app()，因此这条守卫必须生效——
-        否则测试会真的拉起后台抓取线程并发起网络请求。
+        本用例跑在 pytest 进程里，should_start 的测试进程守卫必须生效——
+        否则会真的拉起后台抓取线程并发起网络请求。
+        （app fixture 现只对显式依赖它的用例构建；不构建也不影响这条守卫。）
         """
         assert ds.should_start(_config()) is False
 
