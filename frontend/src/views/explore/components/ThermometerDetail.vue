@@ -19,7 +19,10 @@
       </div>
     </div>
 
-    <table v-if="card.extra.backtest?.length" class="matrix-detail__table">
+    <table
+      v-if="card.extra.backtest?.length"
+      class="detail-table matrix-detail__table"
+    >
       <caption>
         历史同档位测算（上游口径，仅作参考，不构成投资建议）
       </caption>
@@ -33,8 +36,8 @@
       <tbody>
         <tr v-for="row in card.extra.backtest" :key="row.period">
           <th scope="row">{{ row.period_label || row.period }}</th>
-          <td>{{ row.avg_return }}%</td>
-          <td>{{ row.win_rate }}%</td>
+          <td class="detail-table__num">{{ row.avg_return }}%</td>
+          <td class="detail-table__num">{{ row.win_rate }}%</td>
         </tr>
       </tbody>
     </table>
@@ -137,11 +140,10 @@ const breakdownRows = computed(() =>
   color: var(--text-primary);
 }
 
+/* 表格基线（宽度 / 单元格间距 / 分隔线 / 数字列对齐）一律来自 `.detail-table`
+   共享约定，本组件只补这张表自己的两件事：列宽上限、说明性质的 caption。 */
 .matrix-detail__table {
-  width: 100%;
   max-width: 420px;
-  font-size: var(--text-label);
-  border-collapse: collapse;
 
   caption {
     margin-bottom: 6px;
@@ -150,32 +152,8 @@ const breakdownRows = computed(() =>
     text-align: left;
   }
 
-  th,
-  td {
-    padding: 4px 0;
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-  }
-
-  th[scope="row"],
-  thead th:first-child {
-    font-weight: 400;
+  tbody th {
     color: var(--text-secondary);
-    text-align: left;
-  }
-
-  thead th {
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  td {
-    color: var(--text-primary);
-  }
-
-  tbody tr + tr th,
-  tbody tr + tr td {
-    border-top: 1px solid var(--border-light);
   }
 }
 
