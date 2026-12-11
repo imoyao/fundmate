@@ -98,8 +98,14 @@ from tests._template_cache import copy_template_into as _copy_template_into  # n
 from tests._template_cache import save_template as _save_template  # noqa: E402
 
 
-@pytest.fixture
-def app(monkeypatch, tmp_path):
+def _prepare_db_env(monkeypatch, tmp_path):
+    """准备隔离的双库引擎与工厂重定向（不含 create_app / seed）。
+
+    从 ``app`` fixture 拆出的原因（CI 慢归因 2026-12-11）：setup 占测试耗时 71%，
+    其中 ``create_app()`` 独占 79%（~0.43s/例）；而 services 下 4990 个测试函数里
+    仅 221 用 client、58 用 app，绝大多数纯业务用例根本不需要 Flask app。
+    拆开后 ``db`` / ``clean_db`` 只依赖本函数，跳过 app 构建。
+    """
     from_template = _copy_template_into(tmp_path)
     test_engine = _make_file_engine(tmp_path / '_fixture_app.db')
     TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
@@ -143,26 +149,45 @@ def app(monkeypatch, tmp_path):
 
     if from_template:
         # #1722：模板已是 create_all + init_db（10+ migrations x2 引擎 + seed）完成态，
-        # 跳过 init_db 重活（#1608 引擎为查询期解析，patch 此名即可；app 每测试仍新建，
-        # 不存在 config/路由状态跨测试泄漏）。
+        # 跳过 init_db 重活（#1608 引擎为查询期解析，patch 此名即可）。
         monkeypatch.setattr('app.main.init_db', lambda: None)
     else:
         Base.metadata.create_all(bind=test_engine)
         Base.metadata.create_all(bind=market_engine)
+        # 首测试建模板时 seed 仍要跑（模板须含默认家庭/用户）——但不必构建 Flask app。
+        from app.core.database import init_db
+        from app.domains.users.seed import seed_default_identity
+        from app.services.mcp.provider_catalog import seed_provider_catalog
 
-    app = create_app()
-    app.config['TESTING'] = True
-    if not from_template:
-        # 首测试：完成态即模板——必须在测试体写入任何业务数据之前，
-        # 且先 dispose 断开连接（回滚未提交页）再复制，否则脏数据污染全部后续测试。
+        init_db()
+        seed_default_identity()
+        seed_provider_catalog()
+        # 完成态即模板——必须在测试体写入任何业务数据之前，先 dispose 断开连接。
         test_engine.dispose()
         market_engine.dispose()
         _save_template(tmp_path)
-    yield app
-    # #1721：归还文件库全部连接（文件由 tmp_path 统一清理；不 dispose 会在进程内
-    # 累积每测试 2 个引擎 × 池连接数的句柄）。
+    return test_engine, market_engine
+
+
+@pytest.fixture
+def db_env(monkeypatch, tmp_path):
+    """隔离的双库环境（引擎 + 工厂重定向 + 模板），**不构建 Flask app**。
+
+    供 db / clean_db 使用：纯业务用例不碰路由，付 app 构建成本是纯浪费。
+    """
+    test_engine, market_engine = _prepare_db_env(monkeypatch, tmp_path)
+    yield test_engine, market_engine
+    # #1721：归还文件库全部连接（文件由 tmp_path 统一清理）。
     test_engine.dispose()
     market_engine.dispose()
+
+
+@pytest.fixture
+def app(db_env):
+    """Flask app —— 只有真正需要 client / 路由的用例才付这份成本。"""
+    _app = create_app()
+    _app.config['TESTING'] = True
+    yield _app
 
 
 @pytest.fixture
@@ -173,8 +198,8 @@ def client(app):
 
 
 @pytest.fixture
-def db(app):
-    """提供测试专用数据库会话（已绑定内存引擎）"""
+def db(db_env):
+    """提供测试专用数据库会话（已绑定隔离库，无需 Flask app）"""
     from app.core.database import SessionLocal  # 延迟导入，确保使用 patched 版本
 
     session = SessionLocal()
@@ -251,8 +276,10 @@ def _isolate_cache_file_dir(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def clean_db(app):
+def clean_db(db_env):
     """每个测试结束后自动清空所有表，保证隔离。
+
+    依赖 db_env 而非 app：纯业务用例不必为了清表而构建 Flask app。
 
     只删当前会话引擎**实际存在**的表——#1608 后 SessionLocal 统一走路由 maker，clean_db
     也可能落在被重定向到无表内存库的引擎上（部分 DB 内部单测），避免 NoSuchTableError；
