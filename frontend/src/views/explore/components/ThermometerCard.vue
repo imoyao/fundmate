@@ -17,11 +17,20 @@
       <span v-if="card.value !== null" class="thermo__unit">{{
         card.unit
       }}</span>
-      <TemperatureLevelBadge :tone="tone" :label="card.level" size="sm" />
+      <!-- zone_scheme=none：语义未实证（如 PH/TF），不贴档，只显示裸值 -->
+      <TemperatureLevelBadge
+        v-if="card.zone_scheme !== 'none'"
+        :tone="tone"
+        :label="card.level"
+        size="sm"
+      />
+      <span v-else class="thermo__no-zone">不解读</span>
     </div>
 
+    <!-- 能力声明（#3571）：无历史显示「无历史」而非留一块空白让人以为图坏了；
+         有历史但 trend 不足 2 点（如首日 / #3568 前 composite）显示「历史暂不可用」。 -->
     <svg
-      v-if="card.trend.length > 1"
+      v-if="historyDisplayText(card) === null"
       class="thermo__spark"
       viewBox="0 0 100 26"
       preserveAspectRatio="none"
@@ -29,6 +38,9 @@
     >
       <polyline :points="sparkPoints(card.trend)" />
     </svg>
+    <span v-else class="thermo__history-na">{{
+      historyDisplayText(card)
+    }}</span>
 
     <dl class="thermo__meta">
       <div>
@@ -65,6 +77,7 @@ import TemperatureLevelBadge from "@/components/TemperatureLevelBadge/index.vue"
 import type { ThermometerCard as ThermometerCardData } from "@/api/thermometers";
 import {
   deltaText,
+  historyDisplayText,
   percentileText,
   sparkPoints,
   toneOf,
@@ -140,6 +153,19 @@ const tone = computed(() => toneOf(props.card));
 .thermo__unit {
   font-size: var(--text-label);
   color: var(--text-secondary);
+}
+
+/* 能力降级的占位与 spark 等高（26px），避免有/无历史切换时卡片高度跳动 */
+.thermo__history-na,
+.thermo__no-zone {
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+.thermo__history-na {
+  display: flex;
+  align-items: center;
+  height: 26px;
 }
 
 .thermo__spark {

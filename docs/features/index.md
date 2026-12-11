@@ -16,4 +16,5 @@ title: 功能设计
 - [会话窗口恢复指南](./recover-from-ai.md)：会话达到上限时如何向新会话续传项目上下文。
 - [市场温度（Explore）重设计](./temperature-redesign.md)：探索页市场温度功能的视觉与交互重设计方案。
 - [温度计矩阵与产品绑定](./thermometer-matrix.md)：红利温度计的数据口径与边界、温度计→产品的三级绑定（含「判定不明确」的兜底）、矩阵/提醒的落点，以及与南方基金温度计的方法论比较。
+- [温度计信息架构（准入 + 分层）](./thermometer-information-architecture.md)：L0~L3 四层、三条准入规则、`has_history`/`zone_scheme`/`bindable` 能力字段清单，以及「行业情绪要不要独立页」的判断。
 - [探市（大类资产观察）设计](./market-explorer.md)：20 个大类资产的源映射（含真接口实测的通道健康度）、跨市场口径规则、数据分层，以及探市页 / 温度计页的界面设计。
