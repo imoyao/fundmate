@@ -74,7 +74,9 @@
         >
         <template v-if="netText && basisNote"> · </template>
         <template v-if="basisNote">{{ basisNote }}</template>
-        <span class="overview-bar__scope">{{ FILTER_LABELS.overviewScope }}</span>
+        <span class="overview-bar__scope">{{
+          FILTER_LABELS.overviewScope
+        }}</span>
       </p>
     </div>
   </div>

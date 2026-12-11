@@ -146,7 +146,10 @@ function toggle(): void {
   closeActive = close;
   document.addEventListener("pointerdown", onOutside, true);
   document.addEventListener("keydown", onEscape, true);
-  window.addEventListener("scroll", onCloseScroll, { capture: true, passive: true });
+  window.addEventListener("scroll", onCloseScroll, {
+    capture: true,
+    passive: true
+  });
   void nextTick(position);
 }
 
