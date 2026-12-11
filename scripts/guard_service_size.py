@@ -415,6 +415,22 @@ NEW_FILE_LIMITS = {
 #   登记到 user 域。这是新表的必要接线（与 `periodic_review_reports` / `mcp_sync_tasks`
 #   同款理由），无业务逻辑。
 #   新表由 `create_all()` 建出，**没有**迁移条目，`core/migrations_strategy.py` 保持 161 行不动。
+# 2026-12-11 温度计矩阵 / 红利温度计接入（#3600）按 `--report` 回写三项，共 +20 行：
+# - `services/thermometer/jobs.py` 413→429（+16）：`_fetch_data` 增加一个数据源的调用位、
+#   `_save_data` 增加 `single_history` 分桶与批量写。取数/回填策略已下沉到
+#   `services/thermometer/southern_bonus.collect_records` 与 `history_store.save_single_series`
+#   （两个**新文件**），jobs 只留接线——没有新增业务逻辑，涨的是「多一个源」的必然行数；
+#   顺带把 `if/elif` 链改成字典分桶，`max_cc` 9→8（向下收紧）。
+#   `thermometer/service.py` 677→679（+2）：同一天重跑时按「本条记录自己的日期」删旧行
+#   （`as_date`），使「数据日期 ≠ 采集日」的源（红利温度滞后 1 个交易日）不撞唯一键。
+#   历史序列批量写另走 `history_store.save_single_series`（新文件），没有再往本文件堆。
+# - `core/auth.py` 322→327（+5）：`/api/thermometers` 进 `OPTIONAL_AUTH_PREFIXES`。
+#   该白名单是「公共可读 + 登录后追加家庭数据」的唯一入口，不能放到 `PUBLIC_PREFIXES`
+#   （那里一律匿名，登录用户也拿不到绑定，功能等于砍半），也不能下沉到别处。
+#   `max_func` / `max_cc` 不变。
+# - `core/notification_categories.py` 78→80（+2）：新增 `THERMOMETER_SHIFT` source_type
+#   及其在 `STRATEGY` 域的归属登记。与 `STRATEGY_SIGNAL` 同款理由：枚举真相源单点登记，
+#   全仓只此一处。
 # - `core/notification_categories.py` 72→78（+6）：`STRATEGY` 域下新增 `STRATEGY_SIGNAL`
 #   source_type（含「策略状态跃迁」单行注释）与 `CATEGORY_SOURCE_TYPES` 的枚举成员。
 #   这是枚举真相源的单点登记，全仓库只此一处，不能下沉到别处。
@@ -500,6 +516,17 @@ NEW_FILE_LIMITS = {
 #   **分支顺序、检查点位置、落库时机逐行等价**（原 `for...else` 的两次失败分支改为
 #   成功即 return、落到函数尾部，语义不变）。行数涨的是 6 个新函数的签名、docstring
 #   与函数间空行——真实逻辑一行没加，故不做「为压行数而合并函数」的倒退。
+# 2026-12-11 `services/pnl/today_pnl.py` 按阶段拆分，按 `--report` 回写一条
+# （max_func / max_cc 大幅收紧，行数小幅增长全是签名与 docstring）：
+# - `services/pnl/today_pnl.py` 553→622 / max_func 182→**108** / max_cc 37→21。
+#   `build_today_pnl` 原是 182 行 / cc37 的单函数：作用域裁剪、无价集合、
+#   `_compute_days` 十参调用、「最近有价日」选取、逐桶出 groups、整卡状态、
+#   classes 占比、家庭总资产占比、信封组装全在一条直线上。拆出
+#   `_resolve_value_positions` / `_ordered_keys` / `_day_record`（含 `_compute_days`
+#   十参调用与 target/rec 选取）/ `_build_groups`（逐桶遍历 + 三个分子同轮累加）/
+#   `_overall_status` / `_invested_ratio`，主函数只留编排。桶循环的「Σ 分项 ≡ 合计」
+#   仍由同一轮累加保证（`_build_groups` 一次返回 groups 与三个分子），口径零变化。
+#   行数增量＝6 个新函数的签名、docstring 与空行，逻辑一行未加。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -999,10 +1026,14 @@ BASELINE: dict[str, dict[str, int]] = {
     # 只做「措辞 / 去重 key / 落库」。拆分理由见文件头 2026-11-30 那段。
     "backend/app/services/strategy_engine/allocation_weights.py": {'lines': 105, 'max_func': 37, 'max_cc': 14},
     "backend/app/services/strategy_engine/allocation_reminders.py": {'lines': 151, 'max_func': 46, 'max_cc': 7},
-    "backend/app/services/strategy_engine/behavior_profile.py": {'lines': 453, 'max_func': 103, 'max_cc': 36},
+    # 2026-12-10 卖出时机拆分（docs/design/strategy-behavior-metrics-redesign.md §2.1/§4）
+    # 按 --report 实测回写，理由留痕：behavior_profile 新增躲过/少赚 4 字段（第 4 项
+    # 计算原地分桶，不新增循环）+ 总览聚合纯函数 early_exit_split_summary（diagnosis.py
+    # 零余量冻结，拆分计算必须外置到这里）；diagnosis.py 仅 +2 行（update 一行 + 空表键）。
+    "backend/app/services/strategy_engine/behavior_profile.py": {'lines': 513, 'max_func': 116, 'max_cc': 46},
     "backend/app/services/strategy_engine/contracts.py": {'lines': 175, 'max_func': 12, 'max_cc': 5},
     "backend/app/services/strategy_engine/data_provider.py": {'lines': 360, 'max_func': 75, 'max_cc': 16},
-    "backend/app/services/strategy_engine/diagnosis.py": {'lines': 299, 'max_func': 59, 'max_cc': 20},
+    "backend/app/services/strategy_engine/diagnosis.py": {'lines': 302, 'max_func': 59, 'max_cc': 20},
     "backend/app/services/strategy_engine/indicators.py": {'lines': 75, 'max_func': 17, 'max_cc': 8},
     "backend/app/services/strategy_engine/registry.py": {'lines': 56, 'max_func': 6, 'max_cc': 3},
     "backend/app/services/strategy_engine/strategies/__init__.py": {'lines': 13, 'max_func': 0, 'max_cc': 0},
@@ -1093,12 +1124,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # 按 --report 实测 max_func 287→53、max_cc 32→9；lines 386→413 为方法签名与空行的
     # 结构成本（与 penetration / trade_timeline 同口径留痕），取数顺序与 errors 累积
     # 零变化（199 项测温相关测试全绿）。
-    "backend/app/services/thermometer/jobs.py": {'lines': 413, 'max_func': 53, 'max_cc': 9},
-    "backend/app/services/thermometer/service.py": {'lines': 677, 'max_func': 99, 'max_cc': 17},
+    "backend/app/services/thermometer/jobs.py": {'lines': 429, 'max_func': 53, 'max_cc': 8},
+    "backend/app/services/thermometer/service.py": {'lines': 679, 'max_func': 99, 'max_cc': 17},
     "backend/app/services/thermometer/sw_industry_source.py": {'lines': 238, 'max_func': 30, 'max_cc': 12},
     "backend/app/services/thermometer/wind_turnover.py": {'lines': 145, 'max_func': 40, 'max_cc': 9},
     "backend/app/services/thermometer/wind_valuation.py": {'lines': 122, 'max_func': 36, 'max_cc': 7},
-    "backend/app/services/pnl/today_pnl.py": {'lines': 553, 'max_func': 182, 'max_cc': 37},
+    "backend/app/services/pnl/today_pnl.py": {'lines': 622, 'max_func': 108, 'max_cc': 21},
     # 2026-12-10 架构审计批次 H：build_trade_timeline 235 行 / cc35 拆为状态对象
     # _ReplayState + 取流水 / 推进资金流 / 写输出 / 汇总四个辅助函数，按 --report
     # 实测 max_func 235→87、max_cc 35→12；lines 497→587 为函数签名、解包与空行的
@@ -1130,7 +1161,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # FIXED_CATEGORIES 常量、normalize 增 fixed 分支、expand_major_category() 展开 helper。
     # lines 198→222、max_func 12→15、max_cc 3→7（两处父大类展开分支 + 去重推导是功能本身复杂度）。
     "backend/app/core/asset_types.py": {'lines': 222, 'max_func': 15, 'max_cc': 7},
-    "backend/app/core/auth.py": {'lines': 322, 'max_func': 47, 'max_cc': 10},
+    "backend/app/core/auth.py": {'lines': 327, 'max_func': 47, 'max_cc': 10},
     "backend/app/core/cache.py": {'lines': 255, 'max_func': 22, 'max_cc': 8},
     # 2026-12-09 #3507 后续：`_to_float`（14 份）/ `_iso`（6 份）收成 core 里唯一的
     # 值转换入口，本文件是那批实现的新家（86 行，无业务逻辑）。它不是「放宽阈值」，
@@ -1233,7 +1264,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/money.py": {'lines': 182, 'max_func': 16, 'max_cc': 4},
     # #875 周期报告：站内通知 category/source_type 收敛成枚举的真相源（新文件，core 层须冻结）。
     # 2026-12-01 策略状态跃迁预警：72→78（+6：STRATEGY_SIGNAL source_type 及枚举成员登记）。
-    "backend/app/core/notification_categories.py": {'lines': 78, 'max_func': 6, 'max_cc': 3},
+    "backend/app/core/notification_categories.py": {'lines': 80, 'max_func': 6, 'max_cc': 3},
     "backend/app/core/ratelimit.py": {'lines': 51, 'max_func': 21, 'max_cc': 7},
     # 相对时间口径唯一定义处（D151）：resolve 纯函数 + PERIOD_KEYS/LABELS。
     "backend/app/core/relative_time.py": {'lines': 253, 'max_func': 63, 'max_cc': 19},

@@ -25,6 +25,7 @@ from app.services.strategy_engine.behavior_profile import (
     TradeRecord,
     account_actual_vs_hold,
     build_behavior_profile,
+    early_exit_split_summary,
 )
 from app.services.strategy_engine.contracts import SeriesPoint, StrategyContext
 from app.services.strategy_engine.data_provider import DataProvider, extract_fund_code
@@ -256,6 +257,7 @@ def _empty_summary() -> dict:
     return {
         'symbol_count': 0,
         'total_early_exit_cost': 0.0,
+        'early_exit_split': None,
         'avg_hold_days': None,
         'avg_chase_buy_ratio': None,
         'dominant_style': 'unknown',
@@ -287,6 +289,7 @@ def _summarize(profiles: Sequence[Mapping[str, object]]) -> dict:
     return {
         'symbol_count': len(scored),
         'total_early_exit_cost': round(sum(costs), 2) if costs else None,
+        'early_exit_split': early_exit_split_summary(scored),
         'avg_hold_days': round(sum(holds) / len(holds), 1) if holds else None,
         'avg_chase_buy_ratio': round(sum(chases) / len(chases), 1) if chases else None,
         'avg_buy_percentile': round(sum(pcts) / len(pcts), 1) if pcts else None,

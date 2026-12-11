@@ -36,8 +36,12 @@ import {
 import { usePageRefresh } from "@/composables/usePageRefresh";
 import {
   filterDiagnosisItems,
+  type DiagnosisFocus,
   type StatusFilter
 } from "./components/diagnosisModel";
+
+/** 深链焦点的类型真源在 `diagnosisModel.ts`（纯函数模块），这里只为调用方便转出 */
+export type { DiagnosisFocus };
 
 /**
  * 目标配比（读写）。
@@ -141,6 +145,8 @@ export function useAllocationTargets(portfolioId?: Ref<number | null>) {
 /**
  * 策略引擎诊断 / 行为反推（只读，**家庭级口径**），并承担筛选态与请求竞态。
  *
+ * @param focus 深链焦点（可写）：`resetFilters` 会把它清空，提示条与高亮随之消失。
+ *
  * 引擎接口不带作用域参数：规则在全部持仓上跑。要在页面上说清这一点，
  * 否则「切到组合却看到全家的信号」就是一次静默错口径（#2595 形态）。
  *
@@ -149,7 +155,7 @@ export function useAllocationTargets(portfolioId?: Ref<number | null>) {
  *     理由：`loading` 与请求序号必须在**同一处**持有，否则会出现「旧响应关掉了新请求
  *     的 loading」——那是把两件互相关联的事拆到两个文件里的必然结果。
  *
- * 四条刻意的口径（都容易写错，且写错不报错）
+ * 五条刻意的口径（都容易写错，且写错不报错）
  * 1. **默认全选 = 不传 `strategy`**：`selectedStrategyCodes` 为 `null` 表示「未初始化 /
  *    全选」。`strategies` 到达后回填成全选**只为让选择器显示成已选中**，不触发请求
  *    （事件驱动，不用 `watch`——用 `watch` 绑选中值的话，回填那一刻就会发一次请求）。
@@ -160,8 +166,10 @@ export function useAllocationTargets(portfolioId?: Ref<number | null>) {
  * 4. **行为画像失败不阻断诊断信号**：三个端点并发但按字段各自判定成败——真库上
  *    behavior 端 6～13s（诊断仅 2s），曾因它超时把整卡打成「加载失败」（2026-12-10）。
  *    它只降级自己的横条；`diagnosisError` 只由诊断请求决定。
+ * 5. **焦点只在首屏与重置时生效**：有 `focus.strategy` 时首屏直接带 code 请求，
+ *    不再「先全量再筛一次」——真库上全量诊断要读遍持仓净值序列，白跑一遍很贵。
  */
-export function useStrategyDiagnosis() {
+export function useStrategyDiagnosis(focus?: Ref<DiagnosisFocus | null>) {
   const diagnosis = ref<DiagnosisData | null>(null);
   const behavior = ref<BehaviorData | null>(null);
   /** 策略元信息：把 `strategy_code` 翻成策略名，避免直接把英文码甩给用户 */
@@ -177,6 +185,15 @@ export function useStrategyDiagnosis() {
   const statusFilter = ref<StatusFilter>("all");
   /** 请求序号：只放闭包，不放响应式（它不是视图状态） */
   let requestSeq = 0;
+
+  /** 深链带来的策略 code（无则 null）——决定首屏请求带不带 `strategy` */
+  const focusStrategy = computed<string | null>(
+    () => focus?.value?.strategy || null
+  );
+  /** 深链带来的标的（无则 null）——只影响高亮与滚动，不影响请求 */
+  const highlightSymbol = computed<string | null>(
+    () => focus?.value?.symbol || null
+  );
 
   /** 用户把勾选清空了：不发请求，视图按「筛选后无匹配」处理 */
   const selectionEmpty = computed(
@@ -246,8 +263,9 @@ export function useStrategyDiagnosis() {
   }
 
   /**
-   * 首屏 / 页面刷新：三个端点一次并发，**只有一次**诊断请求（默认全选 = 不传 strategy）。
-   * `strategies` 回来后回填全选，不触发第二次请求（PRD 6.2）。
+   * 首屏 / 页面刷新：三个端点一次并发，**只有一次**诊断请求。
+   * 默认全选 = 不传 strategy；有深链焦点时只按焦点的策略请求（见口径 5）。
+   * `strategies` 回来后回填选择，不触发第二次请求（PRD 6.2）。
    *
    * 用 `allSettled` 而不是 `all`：三份数据彼此独立，行为画像慢/失败是局部降级，
    * 不能一笔带过把整个诊断卡打成「加载失败」（2026-12-10 真库超时实测）。
@@ -255,10 +273,11 @@ export function useStrategyDiagnosis() {
   async function loadDiagnosis() {
     const mySeq = ++requestSeq;
     diagnosisLoading.value = true;
+    const requested = focusStrategy.value;
     const [strategyResult, diagnosisResult, behaviorResult] =
       await Promise.allSettled([
         getEngineStrategies(),
-        getEngineDiagnosis(),
+        getEngineDiagnosis(requested ? [requested] : undefined),
         getEngineBehavior()
       ]);
     if (mySeq !== requestSeq) return;
@@ -284,8 +303,10 @@ export function useStrategyDiagnosis() {
       behaviorError.value = true;
     }
 
-    // 回填「全选」——只是让选择器显示成已选中，**不发请求**
-    syncSelection(allStrategyCodes());
+    // 回填选择：有焦点策略就只选它（选择器必须与「这次请求实际用了什么」一致，
+    // 否则页面显示「全选」却只有一条策略的信号，是另一种静默错口径）；
+    // 无焦点时回填全选——只是让选择器显示成已选中，**不发请求**
+    syncSelection(requested ? [requested] : allStrategyCodes());
     diagnosisLoading.value = false;
   }
 
@@ -306,7 +327,10 @@ export function useStrategyDiagnosis() {
   }
 
   /**
-   * 重置筛选（P1-3）：状态回「全部」、策略回全选。
+   * 重置筛选（P1-3）：状态回「全部」、策略回全选、深链焦点清空。
+   *
+   * 清焦点是 #3557 的配套：不清的话提示条与高亮会留在页面上，而筛选已经回到全量，
+   * 用户看到的提示与实际筛选不一致。焦点只在首屏与重置时生效（口径 5）。
    *
    * 只有「原来不是全选」时才需要重新拉一次全量——否则为空操作，白打一次诊断
    * （它在真库上要读全持仓净值序列）。
@@ -314,6 +338,7 @@ export function useStrategyDiagnosis() {
   function resetFilters() {
     const wasAll = isAllSelected();
     statusFilter.value = "all";
+    if (focus) focus.value = null;
     const codes = allStrategyCodes();
     selectedStrategyCodes.value = codes.length ? codes : null;
     if (!wasAll && codes.length > 0) void fetchDiagnosis();
@@ -334,6 +359,8 @@ export function useStrategyDiagnosis() {
     statusFilter,
     selectionEmpty,
     visibleItems,
+    focusStrategy,
+    highlightSymbol,
     loadDiagnosis,
     fetchDiagnosis,
     onStrategyChange,

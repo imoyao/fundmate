@@ -3,12 +3,13 @@ import type { ImportErrorItem, ImportParseError } from "@/api/importer";
 import { runReconciliation } from "@/api/reconciliation";
 import { navCache } from "@/composables/useNavCache";
 import type { UploadRequestOptions } from "element-plus";
+import { asPreviewRows, type EditField, type PreviewRow } from "./previewRow";
 import {
-  asPreviewRows,
-  markHashStale,
-  type EditField,
-  type PreviewRow
-} from "./previewRow";
+  bulkCodeRejectMessage,
+  canBulkFillSingleCode,
+  fillNavForRows,
+  setRowsCode
+} from "./codeBinding";
 import {
   ref,
   onMounted,
@@ -1311,55 +1312,7 @@ export function useImportWizard(
   }
 
   async function fillNavForRecords(rows: PreviewRow[]) {
-    // 过滤出需要净值的记录：非货币、有代码、有日期、缺少价格或份额
-    const needed = rows.filter(
-      row =>
-        row.type === "fund" &&
-        row.symbol &&
-        row.symbol !== "__CASH__" &&
-        row.trade_date &&
-        (!row.price || !row.quantity || row.price === 0)
-    );
-    if (!needed.length) return;
-
-    // 按**交易日**分组，收集唯一的 symbol（理由同 fetchAndFillFundNav：确认日净值是 T+1）
-    const dateGroups: Record<string, string[]> = {};
-    needed.forEach(row => {
-      const dt = row.trade_date;
-      if (!dt) return;
-      if (!dateGroups[dt]) dateGroups[dt] = [];
-      if (!dateGroups[dt].includes(row.symbol)) {
-        dateGroups[dt].push(row.symbol);
-      }
-    });
-
-    // 逐日请求
-    for (const [date, symbols] of Object.entries(dateGroups)) {
-      try {
-        // 经 useNavCache：本地缓存优先，未命中再 JSONP 直连（#1133）
-        const navMap = await navCache.getNavs(symbols, date);
-
-        // 更新所有相关行
-        needed.forEach(row => {
-          if (row.trade_date === date && symbols.includes(row.symbol)) {
-            const nav = navMap[row.symbol];
-            if (nav && nav > 0) {
-              row.price = nav;
-              // 修边口径同 fetchAndFillFundNav：toFixed(4) 后 parseFloat，
-              // 避免长浮点直接进表格
-              row.quantity = parseFloat((row.amount / nav).toFixed(4));
-              row.is_calculated = true;
-            } else {
-              row.price = 0;
-              row.is_calculated = false;
-              row._dataMissing = true;
-            }
-          }
-        });
-      } catch {
-        // 静默失败，不影响主流程
-      }
-    }
+    await fillNavForRows(rows);
     // 刷新表格视图
     previewData.value = [...previewData.value];
   }
@@ -1426,10 +1379,13 @@ export function useImportWizard(
   // ── 批量修正 ──
   async function batchFillCode(rows: PreviewRow[], code: string) {
     if (!code.trim()) return ElMessage.warning("请输入有效的证券代码");
+    // 一次只补同一产品：多产品账单（理财通 / 支付宝 / 券商月结单）在同一个输入框里
+    // 填一个代码，会把几十个产品写成同一只基金（改错了只能靠撤销一层救回）。
+    const scope = canBulkFillSingleCode(rows);
+    if (!scope.ok) return ElMessage.warning(bulkCodeRejectMessage(scope.names));
     pushUndo("code", `填充证券代码 ${code.trim()}`, rows);
-    rows.forEach(r => (r.symbol = code.trim()));
-    // 批量填码改的是身份键：这些行的预览 hash 是按原 symbol（多为空）算的
-    markHashStale(...rows);
+    // 写码 + 作废指纹的唯一实现（见 codeBinding.ts）
+    setRowsCode(rows, code);
     recalcValidRowsCount();
     // #2836：补代码的目的就是「这些行要导入」。而「代码未匹配」的行原先默认不入选、
     // 也不可勾（没产品可落），补完代码后如果还要用户再勾一次，等于修完还得记着去点一下。

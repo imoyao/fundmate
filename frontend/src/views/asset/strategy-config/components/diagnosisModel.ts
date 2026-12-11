@@ -56,7 +56,7 @@ export const ACTION_EXPLAINS: Record<SignalAction, string> = {
 
 /** 行为画像指标 → 人话显示名（PRD 4.1）。`trade_count` 见 `tradeCountLabel`（带数字） */
 export const METRIC_LABELS = {
-  early_exit_cost: "早卖的得失",
+  early_exit_cost: "卖出时机",
   chase_buy_ratio: "追高买入的比例",
   avg_hold_days: "平均拿了几天",
   actual_vs_hold: "拿住不动差多少",
@@ -66,13 +66,14 @@ export const METRIC_LABELS = {
 } as const;
 
 /**
- * 行为画像指标 → 一句可复算的解释（≤40 字，PRD 4.1）。
+ * 行为画像指标 → 一句可复算的解释（卖出时机按设计文档 §3.1 放宽到 ≤60 字）。
  *
  * 阈值与口径必须与后端 `behavior_profile.py` 逐字一致：分类 20 / 90 / 250 天、
  * 追涨回看 20 个净值日。
  */
 export const METRIC_EXPLAINS = {
-  early_exit_cost: "每笔卖出到今天的涨跌×份额加总；负数=卖后跌了，躲过损失",
+  early_exit_cost:
+    "按买入-卖出 FIFO 配对，逐笔比卖出价与基准日净值：卖后更低=躲过下跌，更高=少赚",
   chase_buy_ratio: "买入日前 20 个净值日上涨的买入笔数 ÷ 全部买入笔数",
   avg_hold_days: "每笔买入到卖出的天数取平均；没卖出的算到今天",
   actual_vs_hold: "账户实际收益率减「每笔买入后拿到今天」的收益率，单位百分点",
@@ -111,8 +112,14 @@ export const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
   alerting: "只看需关注"
 };
 
-/** 筛选区附注：明示「只看需关注」到底等于哪些状态 */
-export const STATUS_FILTER_HINT = "只看需关注 = 减仓区间 + 离场区间";
+/**
+ * 筛选区附注：明示「只看需关注」到底等于哪些状态。
+ *
+ * 用**显示名**而不是契约词（「减仓区间 + 离场区间」）：消息正文已改成显示名
+ * （#3556），筛选区若还写契约词，用户在同一页面上又要对一次号——
+ * 而「页面搜不到消息里的词」正是这次要修的病。
+ */
+export const STATUS_FILTER_HINT = "只看需关注 = 跌破短期线 / 跌破长期线";
 
 /** 筛选区与空态的交互文案 */
 export const FILTER_LABELS = {
@@ -121,8 +128,82 @@ export const FILTER_LABELS = {
   /** 总览横条末尾的注记：它恒为全量口径，不随筛选重算（PRD 6.5） */
   overviewScope: "（全量口径）",
   insufficientPill: "样本不够",
-  insufficientRow: "这只标的净值点少于 60 个，这一行不给结论"
+  insufficientRow: "这只标的净值点少于 60 个，这一行不给结论",
+  /** 深链提示条上的出口（#3557）：把筛选恢复成全量 */
+  showAll: "查看全部"
 } as const;
+
+/**
+ * 深链焦点提示（#3557）：筛选被 URL 改变时**必须显性告知**。
+ *
+ * WHY 不能静默：PRD §6.2 明确反对「筛选后信号悄悄变少」——用户会以为持仓丢了。
+ * 从消息点进来是**用户主动要求缩小范围**，它属于那个原则的合法例外，
+ * 但前提是页面上写着「这是被提醒筛过的」。一句话不给，例外就成了漏洞。
+ */
+export const FOCUS_LABELS = {
+  /** 只带策略（或策略 + 标的）：限定到该策略 */
+  onlyStrategy: (strategy: string): string =>
+    `来自提醒：只显示「${strategy}」下的信号`,
+  /** 只带标的：策略仍是全部，只把这一行指出来 */
+  symbolOnly: (symbol: string): string => `来自提醒：正在定位 ${symbol}`,
+  /** 带标的但该标的已无信号（清仓 / 该策略下无信号）：说明去哪了，而不是空着一块 */
+  noSignal: (symbol: string): string =>
+    `${symbol} 当前没有信号，下面显示的是全部标的`
+} as const;
+
+/**
+ * 深链焦点：从站内消息跳过来时携带的「看哪只标的、按哪条策略」。
+ *
+ * 两个字段都可单独缺省：
+ * - 只有 `symbol` ⇒ 全策略下高亮这一行（用户想知道「刚才那条说的是哪个」）；
+ * - 只有 `strategy` ⇒ 只看这条策略（用户想知道「这条策略现在都有谁」）；
+ * - 两个都有 ⇒ 只显示这条策略 + 高亮该标的（消息卡片给的就是这一种）。
+ *
+ * 定义在文案模块里而不是 composable 里：`parseFocusQuery` / `focusNote` 都是纯函数，
+ * 单测要能直接调；composable 反过来 import 它，不产生第二个定义。
+ */
+export interface DiagnosisFocus {
+  symbol: string | null;
+  strategy: string | null;
+}
+
+/**
+ * 从路由 query 读出焦点。非法 / 缺失一律 `null`，**不猜**。
+ *
+ * query 值可能是数组（`?symbol=a&symbol=b`），只取第一个：一个提醒只指向一只标的，
+ * 拿第二个去高亮等于点错了行。
+ */
+export function parseFocusQuery(
+  query: Record<string, unknown>
+): DiagnosisFocus | null {
+  const pick = (value: unknown): string | null => {
+    const raw = Array.isArray(value) ? value[0] : value;
+    return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+  };
+  const symbol = pick(query.symbol);
+  const strategy = pick(query.strategy);
+  return symbol || strategy ? { symbol, strategy } : null;
+}
+
+/**
+ * 深链提示条文案（`null` = 不渲染提示条）。
+ *
+ * `hasSymbolRow = false` 时先说「该标的当前没有信号」：这是最容易被误读成
+ * 「数据丢了」的情况——消息里的标的刚好清仓，或在该策略下已无信号。
+ */
+export function focusNote(
+  focus: DiagnosisFocus | null,
+  strategyLabel: string,
+  hasSymbolRow: boolean
+): string | null {
+  if (!focus) return null;
+  if (focus.symbol && !hasSymbolRow) return FOCUS_LABELS.noSignal(focus.symbol);
+  if (focus.strategy) {
+    return FOCUS_LABELS.onlyStrategy(strategyLabel || focus.strategy);
+  }
+  if (focus.symbol) return FOCUS_LABELS.symbolOnly(focus.symbol);
+  return null;
+}
 
 /** 四态文案（PRD 6.6）：**四种情形不得混用**，尤其「筛选后无匹配」≠「还没有持仓」 */
 export const EMPTY_TEXTS = {
@@ -265,6 +346,81 @@ export function formatSignedMoney(value: number | null | undefined): string {
 export function formatSignedPct(value: number | null | undefined): string {
   if (value === null || value === undefined) return "—";
   return `${value > 0 ? "+" : ""}${round(value)} 个百分点`;
+}
+
+/**
+ * 卖出时机拆分的方向词与动态注记（2026-12-10 重设计，设计文档 §3.1）。
+ * 「躲过下跌 / 少赚」是**历史事实陈述**（已经发生），不构成建议（合规红线不变）。
+ */
+export const EARLY_EXIT_LABELS = {
+  dodge: "躲过下跌",
+  gain: "少赚",
+  netPrefix: "净效果",
+  basisNote: (day: string): string => `基准日 ${day} 净值`,
+  /** 该标的全无已配对卖出（或 split 为 null）时的空态：不显示 ¥0、不下结论 */
+  empty: "还没有已配对的卖出记录",
+  pairsTotal: (n: number): string => `共 ${n} 笔已配对卖出`
+} as const;
+
+/**
+ * 恒正金额（元）：≥10 万用「万」一位小数，否则千分位全数；null = 数据不足显「—」。
+ * 中文语境「万」比六位数字直观，而 `-435871.36` 这种"长负数"正是误读的放大器——
+ * 本函数**只收正数**（拆分两桶恒 ≥ 0），调用方不得把带符号值传进来。
+ */
+export function formatCnyAmount(value: number | null | undefined): string {
+  if (value === null || value === undefined) return "—";
+  if (value >= 100000) return `¥${(value / 10000).toFixed(1)} 万`;
+  return `¥${Math.round(value).toLocaleString("zh-CN")}`;
+}
+
+/** 单侧方向数：`躲过下跌 ¥43.6 万（14 笔）`。count 为 0 / 字段缺失 ⇒ 该侧不渲染（返回 null） */
+export function earlyExitSideText(
+  label: string,
+  amount: number | null | undefined,
+  count: number | null | undefined
+): string | null {
+  if (
+    amount === null ||
+    amount === undefined ||
+    count === null ||
+    count === undefined ||
+    count === 0
+  ) {
+    return null;
+  }
+  return `${label} ${formatCnyAmount(amount)}（${count} 笔）`;
+}
+
+/**
+ * 净效果（元，带符号入参）：`gain_amount − dodge_amount`。
+ * 正 = 整体少赚；负 = 整体少亏；0 = 整体持平。展示文案仍恒正（方向在词里）。
+ */
+export function earlyExitNetText(
+  net: number | null | undefined
+): string | null {
+  if (net === null || net === undefined) return null;
+  if (net === 0) return "整体持平";
+  return net > 0
+    ? `整体少赚 ${formatCnyAmount(net)}`
+    : `整体少亏 ${formatCnyAmount(-net)}`;
+}
+
+/**
+ * 双桶合并成一行：`躲过下跌 ¥X（n 笔）· 少赚 ¥Y（m 笔）`。
+ * 某侧为 0 / 缺失就不渲染该侧；两侧皆空 ⇒ null（调用方显「—」+ 空态注记）。
+ * 总览（`early_exit_split`）与逐标的（profile 四字段）共用，口径只此一处。
+ */
+export function earlyExitSidesText(
+  dodgeAmount: number | null | undefined,
+  dodgeCount: number | null | undefined,
+  gainAmount: number | null | undefined,
+  gainCount: number | null | undefined
+): string | null {
+  const sides = [
+    earlyExitSideText(EARLY_EXIT_LABELS.dodge, dodgeAmount, dodgeCount),
+    earlyExitSideText(EARLY_EXIT_LABELS.gain, gainAmount, gainCount)
+  ].filter((s): s is string => s !== null);
+  return sides.length ? sides.join(" · ") : null;
 }
 
 /**

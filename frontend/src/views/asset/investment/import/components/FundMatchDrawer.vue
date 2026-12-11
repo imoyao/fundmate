@@ -80,8 +80,7 @@ import { IconifyIconOffline } from "@/components/ReIcon";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import { searchFunds } from "@/api/funds";
 import type { FundSearchItem } from "@/api/funds";
-import { navCache } from "@/composables/useNavCache";
-import { markHashStale } from "../composables/previewRow";
+import { fillNavForRows, setRowsCode } from "../composables/codeBinding";
 import type { PreviewRow } from "../composables/previewRow";
 
 interface MissingItem {
@@ -144,53 +143,14 @@ async function applyMatch(fundName: string, code: string) {
   const selected = (searchResults[fundName] || []).find(f => f.code === code);
   if (!selected) return;
 
-  // 1. 批量更新 previewData 中同名的记录，并收集需要填充净值的行
-  const matchedRows: PreviewRow[] = [];
-  props.previewData.forEach(row => {
-    if (row.name === fundName && !row.symbol) {
-      row.symbol = code;
-      // 这一步改的正是指纹的身份键：预览 hash 是按「空 symbol」算的，不置标就
-      // 会把一条与标的无关的指纹写进库（且同形状的两只基金撞同一个键，见 #3432）
-      markHashStale(row);
-      matchedRows.push(row);
-    }
-  });
+  // 1. 收集同名缺码行；写码与作废指纹走同一实现（见 codeBinding.ts）
+  const matchedRows = props.previewData.filter(
+    row => row.name === fundName && !row.symbol
+  );
+  setRowsCode(matchedRows, code);
 
-  // 2. 为这些行自动填充净值（如果日期和金额有效）
-  if (matchedRows.length) {
-    // 按日期分组
-    const dateGroups: Record<string, string[]> = {};
-    matchedRows.forEach(row => {
-      const dt = row.trade_date;
-      if (!dt || !row.amount || row.amount <= 0) return; // 无日期或无金额无法计算
-      if (!dateGroups[dt]) dateGroups[dt] = [];
-      if (!dateGroups[dt].includes(row.symbol)) {
-        dateGroups[dt].push(row.symbol);
-      }
-    });
-
-    // 逐日请求净值
-    for (const [date, symbols] of Object.entries(dateGroups)) {
-      try {
-        // 经 useNavCache：本地缓存优先，未命中再 JSONP 直连（#1133）
-        const navMap = await navCache.getNavs(symbols, date);
-
-        // 填回行数据
-        matchedRows.forEach(row => {
-          if (row.trade_date === date && symbols.includes(row.symbol)) {
-            const nav = navMap[row.symbol];
-            if (nav && nav > 0) {
-              row.price = nav;
-              row.quantity = row.amount / nav;
-              row.is_calculated = true;
-            }
-          }
-        });
-      } catch {
-        // 静默失败，不影响匹配
-      }
-    }
-  }
+  // 2. 为这些行回填净值 / 份额（缺金额或无日期由共享实现自己跳过）
+  await fillNavForRows(matchedRows);
 
   matchedMap[fundName] = { code: selected.code, name: selected.name };
   ElMessage.success(
@@ -209,14 +169,12 @@ async function applyMatch(fundName: string, code: string) {
 }
 // 清除匹配
 function clearMatch(fundName: string) {
-  props.previewData.forEach(row => {
-    if (row.name === fundName && row.symbol) {
-      row.symbol = "";
-      // 清码同样改了身份键；若这张已被前一次补码标记过，标记必须留着——
-      // 否则「补了又清」会让行回到「旧 hash 看起来仍然有效」的假象
-      markHashStale(row);
-    }
-  });
+  // 清码同样改了身份键：若这张已被前一次补码标记过，标记必须留着——
+  // 否则「补了又清」会让行回到「旧 hash 看起来仍然有效」的假象（见 codeBinding.ts）
+  setRowsCode(
+    props.previewData.filter(row => row.name === fundName && row.symbol),
+    ""
+  );
   delete matchedMap[fundName];
   searchInputs[fundName] = fundName;
   ElMessage.info(`已清除「${fundName}」的匹配`);

@@ -1,6 +1,13 @@
 <template>
   <ul class="diagnosis-card__list">
-    <li v-for="row in rows" :key="row.symbol" class="diagnosis-card__item">
+    <li
+      v-for="row in rows"
+      :key="row.symbol"
+      :ref="el => registerRow(row.symbol, el)"
+      class="diagnosis-card__item"
+      :class="{ 'is-highlighted': row.symbol === highlightSymbol }"
+      :tabindex="row.symbol === highlightSymbol ? -1 : undefined"
+    >
       <div class="diagnosis-card__head">
         <span class="diagnosis-card__name">{{ row.title }}</span>
         <span class="diagnosis-card__symbol">{{ row.symbol }}</span>
@@ -41,42 +48,55 @@
         {{ FILTER_LABELS.insufficientRow }}
       </p>
 
-      <!-- 行为反推：只陈述用户自己的历史事实（数值口径不随筛选变） -->
-      <p v-if="row.profile" class="diagnosis-card__behavior">
-        <MetricLabel
-          :label="row.profile.classification"
-          :explain="row.profile.classificationExplain"
-          :toggle-aria-label="`查看「${row.profile.classification}」的归档口径`"
-        />
-        <span class="diagnosis-card__figure">{{ row.profile.tradeCount }}</span>
-        <span class="diagnosis-card__dot" aria-hidden="true">·</span>
-        <MetricLabel
-          :label="METRIC_LABELS.avg_hold_days"
-          :explain="METRIC_EXPLAINS.avg_hold_days"
-          toggle-aria-label="查看「平均拿了几天」的口径说明"
-        />
-        <span class="diagnosis-card__figure">{{
-          row.profile.avgHoldDays
-        }}</span>
-        <span class="diagnosis-card__dot" aria-hidden="true">·</span>
-        <MetricLabel
-          :label="METRIC_LABELS.chase_buy_ratio"
-          :explain="METRIC_EXPLAINS.chase_buy_ratio"
-          toggle-aria-label="查看「追高买入的比例」的口径说明"
-        />
-        <span class="diagnosis-card__figure">{{
-          row.profile.chaseBuyRatio
-        }}</span>
-        <span class="diagnosis-card__dot" aria-hidden="true">·</span>
-        <MetricLabel
-          :label="METRIC_LABELS.early_exit_cost"
-          :explain="METRIC_EXPLAINS.early_exit_cost"
-          toggle-aria-label="查看「早卖的得失」的口径说明"
-        />
-        <span class="diagnosis-card__figure">{{
-          row.profile.earlyExitCost
-        }}</span>
-      </p>
+      <!-- 行为反推：只陈述用户自己的历史事实（数值口径不随筛选变）。
+           2026-12-10 重设计：点号连缀的长条改 4 列小网格，卖出时机用躲过/少赚双桶方向词 -->
+      <div v-if="row.profile" class="diagnosis-card__behavior">
+        <div class="diagnosis-card__cell">
+          <MetricLabel
+            :label="row.profile.classification"
+            :explain="row.profile.classificationExplain"
+            :toggle-aria-label="`查看「${row.profile.classification}」的归档口径`"
+          />
+          <span class="diagnosis-card__figure">{{
+            row.profile.tradeCount
+          }}</span>
+        </div>
+        <div class="diagnosis-card__cell">
+          <MetricLabel
+            :label="METRIC_LABELS.avg_hold_days"
+            :explain="METRIC_EXPLAINS.avg_hold_days"
+            toggle-aria-label="查看「平均拿了几天」的口径说明"
+          />
+          <span class="diagnosis-card__figure">{{
+            row.profile.avgHoldDays
+          }}</span>
+        </div>
+        <div class="diagnosis-card__cell">
+          <MetricLabel
+            :label="METRIC_LABELS.chase_buy_ratio"
+            :explain="METRIC_EXPLAINS.chase_buy_ratio"
+            toggle-aria-label="查看「追高买入的比例」的口径说明"
+          />
+          <span class="diagnosis-card__figure">{{
+            row.profile.chaseBuyRatio
+          }}</span>
+        </div>
+        <div class="diagnosis-card__cell">
+          <MetricLabel
+            :label="METRIC_LABELS.early_exit_cost"
+            :explain="METRIC_EXPLAINS.early_exit_cost"
+            toggle-aria-label="查看「卖出时机」的口径说明"
+          />
+          <span
+            v-if="row.profile.earlyExitSides"
+            class="diagnosis-card__figure"
+            >{{ row.profile.earlyExitSides }}</span
+          >
+          <span v-else class="diagnosis-card__figure">{{
+            EARLY_EXIT_LABELS.empty
+          }}</span>
+        </div>
+      </div>
     </li>
   </ul>
 </template>
@@ -104,7 +124,9 @@ import type {
   EngineStrategyMeta
 } from "@/api/strategyEngine";
 import MetricLabel from "./MetricLabel.vue";
+import { useRowHighlight } from "./useRowHighlight";
 import {
+  EARLY_EXIT_LABELS,
   FILTER_LABELS,
   METRIC_EXPLAINS,
   METRIC_LABELS,
@@ -113,8 +135,8 @@ import {
   buildProfileMap,
   classifiedExplain,
   classifiedLabel,
+  earlyExitSidesText,
   formatNullable,
-  formatSignedMoney,
   humanizeReason,
   stateSinceText,
   strategyName,
@@ -130,8 +152,21 @@ const props = withDefaults(
     behavior?: BehaviorData | null;
     /** `GET /api/strategy/engine/strategies/` 的列表，用于把 code 翻成策略名 */
     strategies?: EngineStrategyMeta[];
+    /** 深链要定位的标的（#3557）：渲染高亮并把该行滚进视野 */
+    highlightSymbol?: string | null;
   }>(),
-  { items: () => [], behavior: null, strategies: () => [] }
+  {
+    items: () => [],
+    behavior: null,
+    strategies: () => [],
+    highlightSymbol: null
+  }
+);
+
+/** 深链定位（滚动 + 焦点）：DOM 副作用放进 composable，组件只交出 ref */
+const { registerRow } = useRowHighlight(
+  () => props.highlightSymbol,
+  () => props.items
 );
 
 /** 单个信号行的展示字段（全部已翻译，模板不再调函数） */
@@ -152,7 +187,8 @@ interface ProfileRow {
   tradeCount: string;
   avgHoldDays: string;
   chaseBuyRatio: string;
-  earlyExitCost: string;
+  /** 躲过/少赚双桶方向词；两侧皆空（无已配对卖出）为 null，模板显空态注记 */
+  earlyExitSides: string | null;
 }
 
 interface ItemRow {
@@ -173,7 +209,12 @@ function toProfileRow(profile: BehaviorProfile): ProfileRow {
     tradeCount: tradeCountLabel(profile.trade_count),
     avgHoldDays: formatNullable(profile.avg_hold_days, "天"),
     chaseBuyRatio: formatNullable(profile.chase_buy_ratio, "%"),
-    earlyExitCost: formatSignedMoney(profile.early_exit_cost)
+    earlyExitSides: earlyExitSidesText(
+      profile.early_exit_dodge_amount,
+      profile.early_exit_dodge_count,
+      profile.early_exit_gain_amount,
+      profile.early_exit_gain_count
+    )
   };
 }
 
@@ -229,6 +270,14 @@ const rows = computed<ItemRow[]>(() =>
   &:last-child {
     padding-bottom: 0;
     border-bottom: none;
+  }
+
+  /* 深链定位行（#3557）：用 outline 而不是背景色——outline 不参与布局，
+     高亮出现/消失不会让整列跳动；品牌色也避开了涨跌红绿的数据语义。 */
+  &.is-highlighted {
+    outline: 2px solid var(--brand-700);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
   }
 }
 
@@ -297,21 +346,27 @@ const rows = computed<ItemRow[]>(() =>
 }
 
 .diagnosis-card__behavior {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  align-items: baseline;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
   margin-top: var(--space-2);
+
+  /* 窄屏：4 格折 2×2，与总览指标卡同节奏 */
+  @include bp.below("md") {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.diagnosis-card__cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
 }
 
 .diagnosis-card__figure {
   font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
-}
-
-.diagnosis-card__dot {
-  color: var(--border-default);
 }
 
 /* 状态胶囊：中性底色 + 文字级语义色，靠色相区分「落在哪个区间」

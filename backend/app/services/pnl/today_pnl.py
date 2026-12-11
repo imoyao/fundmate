@@ -366,92 +366,41 @@ def _empty_payload(
     }
 
 
-def build_today_pnl(
+def _resolve_value_positions(
     db: Session,
-    family_id: int = 1,
-    *,
-    dimension: str = DIMENSION_CLASS,
-    ledger_id: Optional[int] = None,
-    portfolio_id: Optional[int] = None,
-) -> dict:
-    """当日估值的唯一数据出口：单资源 + `dimension` 分组 + 可选作用域。
-
-    Args:
-        dimension: `class`（默认，首页股票 / 基金）/ `ledger` / `portfolio`。
-        ledger_id / portfolio_id: 作用域，互斥；均不传 = 家庭级。`scope` 由
-            这两个 id 推导后回带，不作为入参。
-
-    Returns:
-        不传参时与首页既有出参**逐位等价**，另加 `scope` / `dimension` /
-        `ledger_id` / `portfolio_id` / `groups[]` / `excludes_unassigned`。
-        `total_pnl = Σ groups[].pnl` 由构造保证；`classes[]` 仅在
-        `dimension=class` 时与 groups 同源，其他维度为空数组。
-    """
-    if dimension not in DIMENSIONS:
-        raise ValueError(ERR_DIMENSION.format(dimension))
-
-    today = now_shanghai().date()
-    all_positions = _positions(db, family_id, None)
-    # 作用域解析走唯一出口；family 级直接复用原列表对象，保持
-    # `_compute_days` 的「值集 is 决策集」身份，首页路径逐位等价。
+    family_id: int,
+    all_positions: List,
+    ledger_id: Optional[int],
+    portfolio_id: Optional[int],
+) -> Tuple[List, str]:
+    """值集 + `scope` 标签。family 级直接复用原列表对象（值集 is 决策集）。"""
     if ledger_id is not None or portfolio_id is not None:
         value_positions = filter_positions_by_scope(
             db, family_id, all_positions, ledger_id=ledger_id, portfolio_id=portfolio_id
         )
     else:
         value_positions = all_positions
-    scope = resolve_scope_label(ledger_id, portfolio_id)
+    return value_positions, resolve_scope_label(ledger_id, portfolio_id)
 
-    labels, bucket_keys, bucket_of, unassigned_count = _dimension_buckets(db, family_id, value_positions, dimension)
-    excludes_unassigned = dimension == DIMENSION_PORTFOLIO and unassigned_count > 0
-    if not value_positions:
-        return _empty_payload(
-            today,
-            STATE_NO_POSITION,
-            scope=scope,
-            dimension=dimension,
-            ledger_id=ledger_id,
-            portfolio_id=portfolio_id,
-            excludes_unassigned=excludes_unassigned,
-        )
 
-    window_start = today - dt.timedelta(days=LOOKBACK_DAYS)
-    shares, txns = _as_of_shares(db, family_id, today)
-    # 无价集合按家庭全量判定（与收益日历同源）：scope 缩小不改变
-    # 「这笔持仓有没有价格序列」这个事实；市值与无报价诊断只遍历值集。
-    no_price_ids, _latest = _price_presence(db, all_positions, window_start, today)
-    market_by_bucket, other_cents, frozen_count, frozen_cents = _market_value_by_bucket(
-        db, value_positions, no_price_ids, bucket_of
-    )
-
-    breakdown: Dict[str, dict] = {}
-    _compute_days(
-        db,
-        family_id,
-        value_positions,  # 值集：只算本作用域持仓的当日盈亏
-        all_positions,  # 决策集：恒为家庭全量（D80）
-        window_start,
-        today,
-        None,
-        window_start,
-        no_price_ids,
-        shares,
-        txns,
-        class_breakdown=breakdown,
-        bucket_of=bucket_of,
-        bucket_keys=bucket_keys,
-    )
-    target = _pick_target(breakdown, today) if breakdown else today.isoformat()
-    # 全部持仓都无当日报价时不再返回空态：市值仍要照常显示（与账户页同源），
-    # 只是「当日收益」这一流量没有数（total_pnl=None）。
-    rec = breakdown.get(target) if breakdown else None
-
-    # 品类按「股票 / 基金」固定顺序；账户 / 组合按 id 数值升序（稳定输出）。
+def _ordered_keys(dimension: str, labels: Dict[str, str]) -> Tuple[str, ...]:
+    """品类按「股票 / 基金」固定顺序；账户 / 组合按 id 数值升序（稳定输出）。"""
     if dimension == DIMENSION_CLASS:
-        ordered_keys: Tuple[str, ...] = CARD_CLASSES
-    else:
-        ordered_keys = tuple(sorted(labels, key=lambda k: int(k) if k.isdigit() else 0))
+        return CARD_CLASSES
+    return tuple(sorted(labels, key=lambda k: int(k) if k.isdigit() else 0))
 
+
+def _build_groups(
+    ordered_keys: Tuple[str, ...],
+    labels: Dict[str, str],
+    market_by_bucket: Dict[str, int],
+    rec: Optional[dict],
+) -> Tuple[List[dict], int, int, int]:
+    """逐桶出 `groups[]`，并汇总三个分子：投资类市值 / 覆盖盈亏 / 覆盖前值。
+
+    返回 `(groups, invested_cents, covered_pnl_cents, covered_prev_cents)`。
+    `covered_*` 只累加「今天真有报价」的桶——前值回填出来的 0 不是收益。
+    """
     groups: List[dict] = []
     invested_cents = 0
     covered_pnl_cents = 0
@@ -481,16 +430,144 @@ def build_today_pnl(
                 'status': status,
             }
         )
+    return groups, invested_cents, covered_pnl_cents, covered_prev_cents
 
-    estimated = rec['estimated'] if rec else []
-    if estimated:
-        status = STATUS_ESTIMATED
-    elif frozen_count or any(g['status'] == STATUS_PARTIAL for g in groups):
-        status = STATUS_PARTIAL
-    elif groups:
-        status = STATUS_CONFIRMED
-    else:
-        status = STATUS_EMPTY
+
+def _overall_status(rec: Optional[dict], frozen_count: int, groups: List[dict]) -> str:
+    """整卡状态：估值定格 > 任一桶 partial > 有桶即 confirmed > 空。
+
+    `rec['estimated']` 非空表示引擎真的用了估值行（不按日期推断，与收益日历同源）。
+    """
+    if rec and rec['estimated']:
+        return STATUS_ESTIMATED
+    if frozen_count or any(g['status'] == STATUS_PARTIAL for g in groups):
+        return STATUS_PARTIAL
+    if groups:
+        return STATUS_CONFIRMED
+    return STATUS_EMPTY
+
+
+def _invested_ratio(
+    db: Session,
+    family_id: int,
+    invested_value: Optional[float],
+    dimension: str,
+) -> Optional[float]:
+    """投资类资产 ÷ 家庭总资产；非 class 维度不出（省一次全家庭聚合）。
+
+    分母取 `family_totals` 那一个数（与 /summary/ 同源）。失败只降级、不抛出：
+    占比是展示派生，整卡失败不可接受（同原口径）。
+    """
+    if dimension != DIMENSION_CLASS:
+        return None
+    try:
+        household_assets = family_totals(db, family_id)['total_assets']
+    except Exception:  # noqa: BLE001 —— 见上：占比缺失可接受，整卡失败不可接受
+        logger.warning('家庭总资产聚合失败，投资占比降级为 None', exc_info=True)
+        household_assets = None
+    return ratio_pct(invested_value, household_assets)
+
+
+def _day_record(
+    db: Session,
+    family_id: int,
+    value_positions: List,
+    all_positions: List,
+    today: dt.date,
+    window_start: dt.date,
+    bucket_of: Callable[[object], Optional[str]],
+    bucket_keys: Tuple[str, ...],
+) -> Tuple[str, Optional[dict], Set[int]]:
+    """同日遍历：取「最近一个真有当日报价」的日期与该日的分桶记录。
+
+    Returns:
+        `(target, rec, no_price_ids)`。`rec` 为 None 表示窗口内一天都算不出数——
+        此时市值仍要照常显示（与账户页同源），只是「当日收益」没有数。
+    """
+    shares, txns = _as_of_shares(db, family_id, today)
+    # 无价集合按家庭全量判定（与收益日历同源）：scope 缩小不改变
+    # 「这笔持仓有没有价格序列」这个事实；市值与无报价诊断只遍历值集。
+    no_price_ids, _latest = _price_presence(db, all_positions, window_start, today)
+    breakdown: Dict[str, dict] = {}
+    _compute_days(
+        db,
+        family_id,
+        value_positions,  # 值集：只算本作用域持仓的当日盈亏
+        all_positions,  # 决策集：恒为家庭全量（D80）
+        window_start,
+        today,
+        None,
+        window_start,
+        no_price_ids,
+        shares,
+        txns,
+        class_breakdown=breakdown,
+        bucket_of=bucket_of,
+        bucket_keys=bucket_keys,
+    )
+    target = _pick_target(breakdown, today) if breakdown else today.isoformat()
+    return target, (breakdown.get(target) if breakdown else None), no_price_ids
+
+
+def build_today_pnl(
+    db: Session,
+    family_id: int = 1,
+    *,
+    dimension: str = DIMENSION_CLASS,
+    ledger_id: Optional[int] = None,
+    portfolio_id: Optional[int] = None,
+) -> dict:
+    """当日估值的唯一数据出口：单资源 + `dimension` 分组 + 可选作用域。
+
+    Args:
+        dimension: `class`（默认，首页股票 / 基金）/ `ledger` / `portfolio`。
+        ledger_id / portfolio_id: 作用域，互斥；均不传 = 家庭级。`scope` 由
+            这两个 id 推导后回带，不作为入参。
+
+    Returns:
+        不传参时与首页既有出参**逐位等价**，另加 `scope` / `dimension` /
+        `ledger_id` / `portfolio_id` / `groups[]` / `excludes_unassigned`。
+        `total_pnl = Σ groups[].pnl` 由构造保证；`classes[]` 仅在
+        `dimension=class` 时与 groups 同源，其他维度为空数组。
+    """
+    if dimension not in DIMENSIONS:
+        raise ValueError(ERR_DIMENSION.format(dimension))
+
+    today = now_shanghai().date()
+    all_positions = _positions(db, family_id, None)
+    # 作用域解析走唯一出口；family 级复用原列表对象，保持
+    # `_compute_days` 的「值集 is 决策集」身份，首页路径逐位等价。
+    value_positions, scope = _resolve_value_positions(db, family_id, all_positions, ledger_id, portfolio_id)
+
+    labels, bucket_keys, bucket_of, unassigned_count = _dimension_buckets(db, family_id, value_positions, dimension)
+    excludes_unassigned = dimension == DIMENSION_PORTFOLIO and unassigned_count > 0
+    if not value_positions:
+        return _empty_payload(
+            today,
+            STATE_NO_POSITION,
+            scope=scope,
+            dimension=dimension,
+            ledger_id=ledger_id,
+            portfolio_id=portfolio_id,
+            excludes_unassigned=excludes_unassigned,
+        )
+
+    window_start = today - dt.timedelta(days=LOOKBACK_DAYS)
+    target, rec, no_price_ids = _day_record(
+        db, family_id, value_positions, all_positions, today, window_start, bucket_of, bucket_keys
+    )
+    market_by_bucket, other_cents, frozen_count, frozen_cents = _market_value_by_bucket(
+        db, value_positions, no_price_ids, bucket_of
+    )
+
+    # 品类按「股票 / 基金」固定顺序；账户 / 组合按 id 数值升序（稳定输出）。
+    ordered_keys = _ordered_keys(dimension, labels)
+    # 整卡三个数（合计 / 投资类资产 / 收益率分母）由同一轮逐桶遍历产出，
+    # 保证 `total_pnl ≡ Σ groups[].pnl` 是构造出来的，不是对账对出来的。
+    groups, invested_cents, covered_pnl_cents, covered_prev_cents = _build_groups(
+        ordered_keys, labels, market_by_bucket, rec
+    )
+    status = _overall_status(rec, frozen_count, groups)
 
     invested_value = _yuan(invested_cents)
     # `classes` 是首页既有字段：只在品类维度与 groups 同源，占比分母恒为
@@ -503,15 +580,7 @@ def build_today_pnl(
 
     # 家庭总资产只用作占比分母：**非 class 维度的批量请求不需要它**，
     # 省一次全家庭聚合（列表页一次请求要出 N 个账户 / N 个组合）。
-    # 失败只降级、不抛出：占比是展示派生，整卡失败不可接受（同原口径）。
-    invested_ratio = None
-    if dimension == DIMENSION_CLASS:
-        try:
-            household_assets = family_totals(db, family_id)['total_assets']
-        except Exception:  # noqa: BLE001 —— 见上：占比缺失可接受，整卡失败不可接受
-            logger.warning('家庭总资产聚合失败，投资占比降级为 None', exc_info=True)
-            household_assets = None
-        invested_ratio = ratio_pct(invested_value, household_assets)
+    invested_ratio = _invested_ratio(db, family_id, invested_value, dimension)
 
     payload = {
         'date': target,

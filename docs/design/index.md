@@ -54,6 +54,7 @@ title: 设计哲学与决策记录 (ADR)
 | `rebalance-interpretation-paid-feature.md` | 调仓解读付费功能：L1 聚合提醒 → L3 跨组合对比 → L4 LLM 深度解读（「说的 vs 做的」分歧识别）；对比口径=基金代码级重合（非股票穿透）、权益边界按 fund_type 剔货基/债基、合规只陈述客观事实；§7.1 L3 设计已对齐 | L3 已实施（PR #3257），L1/L4 待实现 |
 | `strategy-signal-alert-design.md` | 策略状态跃迁预警（增量）：新表 `strategy_signal_states` 与「跃迁才通知」判定表（8 条不通知场景）、`strategy_signal` job 走每日调度 22:45 的准入论证与四处注册点、多家庭 keyset 遍历 + 逐家庭事务、请求/调度两条事务边界与「先通知后快照」顺序、诊断页策略多选与「只看需关注」的竞态与行显示规则 | 设计定稿（2026-12-01），待实现 |
 | `agent-relative-time.md` | Agent 相对时间归一化：相对时间词由模型只选 `period` 枚举、服务端纯函数算绝对区间；口径表（`last_3_months` 日历月 vs `last_90_days`、自然月/季度/年、ISO 周、月末钳位）；四条裁决（period 优先、只给日期降级 custom、缺一端保留全期、非法不静默截断）；缓存契约（区间表在日期行之前）与 4 个变异探针 | 已实现（feat/relative-time-normalization） |
+| `strategy-behavior-metrics-redesign.md` | 卖出时机重设计：early_exit 逐笔分桶（躲过/少赚双正数）+ 总览聚合纯函数 `early_exit_split_summary`、`window_end` 基准日显性化、前端双桶方向词展示（带符号契约保留不删）、`MetricLabel` 口径解释 Teleport 浮层（单例互斥 + Escape/点外/滚动三关闭通道）、总览横条改指标卡网格；守卫基线增量申报与验收判据 7 条 | 已实现（feat/strategy-metrics-redesign，PR #3549） |
 
 ### 设计文档 ↔ issue 反链（2026-08-08 triage）
 
