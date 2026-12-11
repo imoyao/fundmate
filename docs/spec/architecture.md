@@ -204,7 +204,7 @@ core  ←  domains.<域>.models / schemas  ←  services  ←  domains.<域>.vie
 
 存量超标**按批次收敛**（不一次性推平：131 个端点批量改写风险大于收益），先立边界、堵新增。
 批次 1 已落地：`ledgers` 账户迁移域 → `services/ledger/ledger_migration_service.py`；
-`watchlist` 展示增强 → `services/watchlist_display.py`（与 `watchlist_service` 的查询/写入/状态机分层）。
+`watchlist` 展示增强 → `services/watchlist_display/`（与 `watchlist_service` 的查询/写入/状态机分层）。
 批次 2（#1642）：A 块 `ledgers` 余下视图内业务规则（活期+ 绑定换绑、改名快照刷新、类型变更校验）
 → `services/ledger/ledger_write_service.py`（1210/30/150 → 723/16/60）；B 块其余 8 个视图的超长函数
 （`portfolios` / `strategy` / `funds` / `positions` / `transactions` / `importers` / `ocr` / `watchlist`
