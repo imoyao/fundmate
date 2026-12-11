@@ -18,13 +18,17 @@
         card.unit
       }}</span>
       <!-- zone_scheme=none：语义未实证（如 PH/TF），不贴档，只显示裸值 -->
+      <!-- 无值（value=null）连档位一起省掉：值位已有「—」，再并一个「暂无数据」
+           是两个空态词打架，且会让无数据的卡带上温度色（toneOf → none） -->
       <TemperatureLevelBadge
-        v-if="card.zone_scheme !== 'none'"
-        :tone="tone"
+        v-if="card.value !== null && card.zone_scheme !== 'none'"
+        :tone="badgeTone"
         :label="card.level"
         size="sm"
       />
-      <span v-else class="thermo__no-zone">不解读</span>
+      <span v-else-if="card.zone_scheme === 'none'" class="thermo__no-zone"
+        >不解读</span
+      >
     </div>
 
     <!-- 能力声明（#3571）：无历史显示「无历史」而非留一块空白让人以为图坏了；
@@ -92,6 +96,8 @@ const props = defineProps<{
 const emit = defineEmits<{ toggle: [key: string] }>();
 
 const tone = computed(() => toneOf(props.card));
+/** 徽章仍只认 low/mid/high：无值时徽章整个不渲染，这里的窄化只为满足类型 */
+const badgeTone = computed(() => (tone.value === "none" ? "mid" : tone.value));
 </script>
 
 <style lang="scss" scoped>
@@ -99,6 +105,7 @@ const tone = computed(() => toneOf(props.card));
   display: flex;
   flex-direction: column;
   gap: 8px;
+  height: 100%;
   padding: 12px 14px;
   border-left: 3px solid var(--temp-mid);
 }
@@ -109,6 +116,11 @@ const tone = computed(() => toneOf(props.card));
 
 .thermo--high {
   border-left-color: var(--temp-high);
+}
+
+/* 无值：不参与温度语义，回到中性边框（与 CardBlock 同色） */
+.thermo--none {
+  border-left-color: var(--border-light);
 }
 
 .thermo__head {
@@ -188,15 +200,20 @@ const tone = computed(() => toneOf(props.card));
   stroke: var(--temp-high);
 }
 
+/* 三列指标（#3599）：此前 dt 与 dd 同行横排，220px 卡宽下每组只剩 ~50px，
+   「区间 / 历史分位 / 近30日」被压成竖排单字换行。改为「标签在上、值在下」的
+   自适应栅格：宽卡 3 列、窄卡自动落 2 列，任何宽度都不会把汉字拆行。 */
 .thermo__meta {
-  display: flex;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+  gap: 8px;
   font-size: var(--text-label);
   color: var(--text-secondary);
 
   div {
     display: flex;
-    gap: 4px;
+    flex-direction: column;
+    gap: 2px;
   }
 
   dt {
@@ -212,6 +229,7 @@ const tone = computed(() => toneOf(props.card));
 }
 
 .thermo__bound {
+  margin-top: auto;
   font-size: var(--text-label);
   line-height: 1.5;
   color: var(--text-secondary);
