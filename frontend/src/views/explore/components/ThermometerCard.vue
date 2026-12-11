@@ -17,7 +17,7 @@
       <span v-if="card.value !== null" class="thermo__unit">{{
         card.unit
       }}</span>
-      <TemperatureLevelBadge :tone="tone" :label="card.label" size="sm" />
+      <TemperatureLevelBadge :tone="tone" :label="card.level" size="sm" />
     </div>
 
     <svg
