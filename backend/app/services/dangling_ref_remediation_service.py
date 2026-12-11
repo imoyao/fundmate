@@ -45,10 +45,10 @@
 import json
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 
+from app.core.date_column_guard import coerce_date
 from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog
@@ -343,9 +343,9 @@ def _restore_payload(row: dict) -> dict:
             continue
         value = row.get(key)
         if isinstance(value, str):
-            if isinstance(col.type, Date) and not isinstance(col.type, DateTime):
-                value = date.fromisoformat(value)
-            elif isinstance(col.type, DateTime):
+            if col.type.python_type is date:
+                value = coerce_date(value)
+            elif col.type.python_type is datetime:
                 value = datetime.fromisoformat(value)
         out[key] = value
     return out

@@ -44,17 +44,11 @@ COMPOSITE_SOURCES = ('self_calc', 'jisilu_indicator')
 
 
 def _normalize_day(value: Any) -> date:
-    """归一 collected_at 到 date；库内历史脏值可能是带时间戳的字符串。
+    """归一 collected_at 到 date——解析统一走 `as_date`，别再抄第四份。
 
-    `as_date` 对字符串会回退业务日（会把 7 月的老数据算到今天），故先按
-    ISO 前 10 位解析；解析不了再交给 as_date。ORM 读到的是 date/datetime
-    时走 as_date 分支（datetime 取 .date()）。
+    字符串（含带时间戳的存量脏行）由 `as_date` 内的 `coerce_date` 按 ISO
+    前 10 位解析；全库 Date 列的可读性另由 `date_column_guard` 兜底。
     """
-    if isinstance(value, str):
-        try:
-            return date.fromisoformat(value[:10])
-        except ValueError:
-            pass
     return as_date(value)
 
 

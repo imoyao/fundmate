@@ -1202,6 +1202,9 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/config.py": {'lines': 20, 'max_func': 0, 'max_cc': 0},
     "backend/app/core/constants.py": {'lines': 333, 'max_func': 0, 'max_cc': 0},
     "backend/app/core/data_sources.py": {'lines': 73, 'max_func': 10, 'max_cc': 3},
+    # 2026-12-11 #3581：Date 列写入口全局守卫（TolerantDate + coerce_date），
+    # 新文件按实测量登记进基线，防 #2873 类上帝模块复发。
+    "backend/app/core/date_column_guard.py": {'lines': 86, 'max_func': 14, 'max_cc': 5},
     # D135 唯一一处「因接线而增」：`init_db` 的单库 / 双库两条路径各多一行迁移调用
     # （+ 按字母序的 import）。迁移本体在 `core/migrations_snapshots.py`（新文件）——
     # 不能再往 `migrations.py` 里塞（它已 3000+ 行冻结在基线）。908→913 / 161→163。
