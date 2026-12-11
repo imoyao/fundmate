@@ -153,15 +153,15 @@ const breakdownRows = computed(() =>
   th,
   td {
     padding: 4px 0;
-    text-align: right;
     font-variant-numeric: tabular-nums;
+    text-align: right;
   }
 
   th[scope="row"],
   thead th:first-child {
-    text-align: left;
     font-weight: 400;
     color: var(--text-secondary);
+    text-align: left;
   }
 
   thead th {
@@ -184,8 +184,8 @@ const breakdownRows = computed(() =>
   color: var(--text-secondary);
 
   ul {
-    margin: 4px 0 0;
     padding-left: 18px;
+    margin: 4px 0 0;
   }
 }
 
