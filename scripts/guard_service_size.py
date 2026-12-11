@@ -538,6 +538,18 @@ NEW_FILE_LIMITS = {
 #   顺带删掉 `_accumulate_mapped_direct_and_build_industries` 返回值里**唯一调用方
 #   从未使用**的 `direct_counts`（该计数在函数内部已写进 `industries[].direct_count`）。
 #   行数增量＝新函数的签名、docstring 与函数间空行；口径、守恒关系与出参字段零变化。
+# 2026-12-11 `core/database.py` 两条建库路径的存量迁移序列拆出共享 helper，按 `--report`
+# 回写一条（max_func 大幅收紧，lines 净减）：
+# - `core/database.py` 955→949 / max_func 183→**104** / max_cc 14（不变）。
+#   `init_db` 183 行、`init_db_split` 147 行，各自内联一整段「create_all 之后的存量迁移
+#   调用列表 + 为什么必须先于结构校验」的注释，且 market 段在两条路径**逐字重复**（13 个
+#   调用两次登记）。拆出 `_migrate_market_schema`（两条路径共用，消掉重复登记）、
+#   `_migrate_user_schema` / `_migrate_user_schema_split`（单库 / 双库各自一段，次序
+#   不可调）、`_migrate_user_watchlist_keys`（结构校验后的唯一键回归，两条路径共用）。
+#   用 AST 比对确认：两条路径实际执行的迁移调用**名称与顺序逐位一致**（52 / 50 个）。
+#   已知漂移保持现状未动：`migrate_transaction_covered_position` 与
+#   `migrate_portfolios_unique_name` 目前只在单库路径登记（`_migrate_user_schema_split`
+#   docstring 已注明），收敛它们是行为变更，留待单独决策。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -1209,7 +1221,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-10 watchlist 迁移族搬到 `core/migrations_watchlist.py`：原 `from app.core.migrations`
     # 分组导入里挪走 6 个名字（-6），新增一组 6 个名字的括号导入（+8），953→955。
     # 调用点与 init_db 函数体一行没动，不是新增职责。
-    "backend/app/core/database.py": {'lines': 955, 'max_func': 183, 'max_cc': 14},
+    "backend/app/core/database.py": {'lines': 949, 'max_func': 104, 'max_cc': 14},
     "backend/app/core/migrations_agent.py": {'lines': 89, 'max_func': 26, 'max_cc': 9},
     # 2026-11-30 目标配比组合作用域：target_allocations 加 portfolio_id + 唯一键扩三列。
     # 独立成模块（migrations.py 冻结在 3014）与 snapshots / ledgers 同范式；实测 {161, 60, 15}。

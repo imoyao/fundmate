@@ -570,37 +570,12 @@ def _validate_schema(bind, metadata, label: str = 'app') -> None:
         )
 
 
-def init_db():
-    """创建所有表（按数据域分建）——只做「结构」，不写业务种子数据。
+def _migrate_market_schema(app_eng) -> None:
+    """market 域存量迁移：`create_all` 之后的补列 / 补索引（**必须在结构校验之前**）。
 
-    双库就绪（#1085）：按数据域把表分别建到对应引擎——
-    market 域 → engine（应用运行库），user 域 → user_engine（Supabase / 本地回退）。
-    单库模式下两引擎指向同一库，等价于旧单库建表；双库模式下自然分离。
-
-    边界（#1607）：core 是业务无关的基础设施层，**不 import 领域层**，故
-    「默认家庭 1 + 默认用户 1」这类 user 域业务数据的播种已移到
-    `app.domains.users.seed.seed_default_identity()`，由调用方（应用组合根 / CLI 入口）
-    在建表之后自行调用。同理，表集合取决于**调用方已 import 的模型**：本函数不再代为
-    导入顶层模型（`app.models.sync_log`），入口须自行保证模型注册齐全，否则缺表。
+    `create_all` 只建新表、不给存量表加列或加索引，而 `_validate_schema` 会因
+    「模型有列、库没列」直接拒绝启动 —— 故这些迁移是启动路径的前置条件，不是可选项。
     """
-    from sqlalchemy.schema import MetaData
-
-    from app.core.db_factory import (
-        DOMAIN_MARKET,
-        DOMAIN_USER,
-        DatabaseFactory,
-    )
-
-    DatabaseFactory.validate_domain_labels(Base.metadata)
-    grouped = DatabaseFactory.tables_by_domain(Base.metadata)
-    # 引擎在此才真正构造（#1513）：导入期不建，故只跑 market 域的入口不受 user 域驱动缺失牵连
-    app_eng = _engine_for(DOMAIN_APP)
-    user_eng = _engine_for(DOMAIN_USER)
-    # market 域表 → 应用引擎
-    market_meta = MetaData()
-    for t in grouped[DOMAIN_MARKET]:
-        t.to_metadata(market_meta)
-    market_meta.create_all(bind=app_eng)
     # 投顾组合指标列（#1392）：create_all 不替存量表加列，迁移须在结构校验前补齐，
     # 否则 _validate_schema 会因模型列多于库表而报错阻断启动
     migrate_advisor_portfolio_metrics(app_eng)
@@ -637,12 +612,14 @@ def init_db():
     # create_all 不替存量表加列，同上须先于结构校验；两列都是当期快照值、不回填
     # （回填等于用今天的数贴到历史行），存量行留 NULL 由下次调度补齐。
     migrate_convertible_bond_enhanced_columns(app_eng)
-    _validate_schema(app_eng, market_meta, label='market')
-    # user 域表 → 用户引擎
-    user_meta = MetaData()
-    for t in grouped[DOMAIN_USER]:
-        t.to_metadata(user_meta)
-    user_meta.create_all(bind=user_eng)
+
+
+def _migrate_user_schema(user_eng) -> None:
+    """user 域存量迁移（`init_db` 单库路径）：补列 / 补索引 / 存量数据收编。
+
+    与 `_migrate_user_schema_split` 的差异见两函数注释；两条路径的调用次序都**不可调**：
+    `_validate_schema` 只看「模型有列、库没列」，漏跑的迁移不会报错，会带着旧结构一直跑下去。
+    """
     # assets.major_category 归一 current→cash（#2136）：读侧已改回词表里的 'cash'，
     # 存量 'current' 行否则仍是隐形行（钱在库里、页面读不到）。只改数据不改结构、幂等。
     migrate_asset_major_category_current_to_cash(user_eng)
@@ -741,7 +718,81 @@ def init_db():
     # ⇒ 后注册的人能把先注册的人顶掉。存量重名时 fail closed（用户名是登录标识，
     # 不静默改名），迁移函数里给出重名清单与修复方式。
     migrate_users_username_unique_lower(user_eng)
-    _validate_schema(user_eng, user_meta, label='user')
+
+
+def _migrate_user_schema_split(user_eng) -> None:
+    """user 域存量迁移（`init_db_split` 双库路径）。
+
+    与单库路径同口径，但不含 `migrate_transaction_covered_position` 与
+    `migrate_portfolios_unique_name`（两者目前只在单库路径登记，属已知漂移，
+    收敛前先保持现状以免改变双库模式的启动行为）。
+    """
+    # assets.major_category 归一 current→cash（#2136）：只改数据、幂等，同上须先于结构校验
+    migrate_asset_major_category_current_to_cash(user_eng)
+    migrate_sales_institution_pinyin_full(user_eng)
+    # agent_session.title 会话标题列（#1719 历史栏检索）：同上须先于结构校验
+    migrate_agent_session_title(user_eng)
+    # ledgers 可见性两列（#3246 / D125）：同上，须先于结构校验
+    migrate_ledger_visibility(user_eng)
+    # assets/positions 配置目标来源标记（#3031 / G1）：同上，须先于结构校验
+    migrate_allocation_source_columns(user_eng)
+    # watchlist.name 名称快照列（#1508）：同上，须先于结构校验
+    migrate_watchlist_name_snapshot(user_eng)
+    # positions.symbol_norm 归一身份列 + 唯一索引（#1662 后续）：create_all 不替存量表加列，
+    # 迁移须先于结构校验（否则「模型有列、库没列」直接拒绝启动）
+    migrate_positions_symbol_norm(user_eng)
+    # positions.is_money_fund 存量重算（#1661 收尾）：同上，先于结构校验、幂等
+    migrate_positions_money_fund_flag(user_eng)
+    # positions.prev_close / price_date（#2007）：当日盈亏基准列，同上须先于结构校验
+    migrate_positions_price_columns(user_eng)
+    # positions 快照锚点四列：只加列 + 回填 snapshot_date，份额列留空（见迁移 docstring）
+    migrate_positions_snapshot_anchor(user_eng)
+    # positions.cleared_at（#2343）：只加列不回填，幂等（见迁移 docstring）
+    migrate_positions_cleared_at(user_eng)
+    # positions 状态一致性 CHECK（#2875 切片 A）：与单库模式同口径，双库模式也必须加
+    # （生产 user 域是 Postgres，SQLite 专用路径覆盖不到，故迁移自身双引擎）
+    migrate_positions_state_check_constraints(user_eng)
+    # account_name 冗余快照空值回填：与单库模式同口径，双库模式也必须收编存量行
+    migrate_account_name_snapshot(user_eng)
+    # 转入腿 name / market 漏传的存量收编（#2406），与单库模式同口径
+    migrate_conversion_in_leg_snapshot(user_eng)
+    # transactions 费用拆分四列（#2137）：与单库模式同口径，只加列不回填
+    migrate_transaction_fee_breakdown(user_eng)
+    # transactions.plan_id（#2138）：与单库模式同口径，双库模式也必须补
+    migrate_transaction_plan_id(user_eng)
+    # uq_txn_import_hash：与单库模式同口径，双库路径也必须补索引（fail-closed）
+    ensure_txn_import_hash_index(user_eng)
+    # transactions.symbol_norm + asset_type 回填（#1662 遗留项）：与单库模式同口径
+    migrate_transactions_symbol_norm(user_eng)
+    # transactions.symbol 按持仓回填（#2855）：与单库模式同口径，幂等
+    migrate_transaction_symbol_from_position(user_eng)
+    # watchlist 三表补模型列（#2469）：与单库模式同口径，双库模式也必须补
+    # （生产 user 域是 Postgres，旧结构会挡住结构校验 → 拒绝启动）
+    migrate_watchlist_user_domain_columns(user_eng)
+    # 家庭成员档案表 + 账户归属列（#1173）：与单库模式同口径，双库模式也必须建
+    migrate_family_members_ownership(user_eng)
+    # net_worth_cents 解除 NOT NULL（#2733 C）：与单库模式同口径，双库模式也必须改
+    migrate_pnl_snapshot_net_worth_nullable(user_eng)
+    # asset_snapshots 组合维度（D135）：与单库模式同口径（PG 侧唯一键只能由迁移重建）
+    migrate_asset_snapshots_portfolio_scope(user_eng)
+    # 策略域结构（2026-11-30 配比作用域 + 2026-12-01 标签表）与单库模式同口径
+    migrate_strategy_domain_schema(user_eng)
+    # 登录标识唯一（#2764）：与单库模式同口径。双库模式下 user 引擎可能真是
+    # Supabase PG，索引由本迁移补（create_all 只给新表建索引，不给存量表补）。
+    migrate_users_username_unique_lower(user_eng)
+    # MCP 迁移与单库模式同口径：缺列会挡住结构校验，缺索引会让去重退回「先查后插」
+    migrate_mcp_provider_tool_input_schema(user_eng)
+    migrate_mcp_sync_audit_ledger(user_eng)
+    migrate_mcp_sync_audit_statement(user_eng)
+    migrate_mcp_account_snapshots_cleanup(user_eng)
+    migrate_mcp_sync_task_started_at(user_eng)
+    migrate_mcp_sync_task_drop_force(user_eng)
+    migrate_mcp_sync_task_running_index(user_eng)
+    migrate_mcp_oauth_client_redirect_uris(user_eng)
+
+
+def _migrate_user_watchlist_keys(user_eng) -> None:
+    """结构校验之后的 watchlist 唯一键回归基线（两条路径共用，幂等可重复跑）。"""
     # 存量库回归迁移（#1286 / #1362 评审 #3）：watchlist 唯一键 (symbol, venue)
     # → (symbol, market, venue) 防跨市场同码冲突。create_all 只增表不改表，旧库
     # 仍停留旧约束会静默失效，故启动期按 user 域自动执行，幂等可重复跑。
@@ -753,6 +804,49 @@ def init_db():
     # watchlist_alerts 唯一索引（2026-11-08 自选提醒启用）：死表转正，存量库需补
     # (item_id, alert_type) 唯一索引，否则并发 upsert 会插出重复规则 → 重复通知。
     migrate_watchlist_alert_indexes(user_eng)
+
+
+def init_db():
+    """创建所有表（按数据域分建）——只做「结构」，不写业务种子数据。
+
+    双库就绪（#1085）：按数据域把表分别建到对应引擎——
+    market 域 → engine（应用运行库），user 域 → user_engine（Supabase / 本地回退）。
+    单库模式下两引擎指向同一库，等价于旧单库建表；双库模式下自然分离。
+
+    边界（#1607）：core 是业务无关的基础设施层，**不 import 领域层**，故
+    「默认家庭 1 + 默认用户 1」这类 user 域业务数据的播种已移到
+    `app.domains.users.seed.seed_default_identity()`，由调用方（应用组合根 / CLI 入口）
+    在建表之后自行调用。同理，表集合取决于**调用方已 import 的模型**：本函数不再代为
+    导入顶层模型（`app.models.sync_log`），入口须自行保证模型注册齐全，否则缺表。
+    """
+    from sqlalchemy.schema import MetaData
+
+    from app.core.db_factory import (
+        DOMAIN_MARKET,
+        DOMAIN_USER,
+        DatabaseFactory,
+    )
+
+    DatabaseFactory.validate_domain_labels(Base.metadata)
+    grouped = DatabaseFactory.tables_by_domain(Base.metadata)
+    # 引擎在此才真正构造（#1513）：导入期不建，故只跑 market 域的入口不受 user 域驱动缺失牵连
+    app_eng = _engine_for(DOMAIN_APP)
+    user_eng = _engine_for(DOMAIN_USER)
+    # market 域表 → 应用引擎
+    market_meta = MetaData()
+    for t in grouped[DOMAIN_MARKET]:
+        t.to_metadata(market_meta)
+    market_meta.create_all(bind=app_eng)
+    _migrate_market_schema(app_eng)
+    _validate_schema(app_eng, market_meta, label='market')
+    # user 域表 → 用户引擎
+    user_meta = MetaData()
+    for t in grouped[DOMAIN_USER]:
+        t.to_metadata(user_meta)
+    user_meta.create_all(bind=user_eng)
+    _migrate_user_schema(user_eng)
+    _validate_schema(user_eng, user_meta, label='user')
+    _migrate_user_watchlist_keys(user_eng)
 
 
 def init_db_split():
@@ -791,39 +885,7 @@ def init_db_split():
     for t in grouped[DOMAIN_MARKET]:
         t.to_metadata(market_meta)
     market_meta.create_all(bind=app_eng)
-    # 投顾组合指标列（#1392）：迁移须在结构校验前补齐，否则 _validate_schema 报错阻断启动
-    migrate_advisor_portfolio_metrics(app_eng)
-    # 投顾组合策展元数据列（#1468）：波动率/夏普/配置目标/产品类型，同上须先于结构校验
-    migrate_advisor_portfolio_metadata(app_eng)
-    # 投顾组合来历列（#1392）：source 来源标记 + extra 平台特有字段，同上须先于结构校验
-    migrate_advisor_portfolio_provenance(app_eng)
-    # 投顾详情页 P0（2026-10-29）：return_2y/3y + 8 个基准区间收益列，同上须先于结构校验
-    migrate_advisor_portfolio_perf_columns(app_eng)
-    # channel_links.to_symbol 索引（#1491 评审）
-    migrate_channel_link_indexes(app_eng)
-    # 费率三表唯一约束（2026-10-18）：与上方同理只补存量；重复行存在时 fail closed
-    migrate_fee_unique_indexes(app_eng)
-    # funds.equity_position_period 列（#870）：create_all 不替存量表加列，同上须先于结构校验
-    migrate_fund_equity_position_period(app_eng)
-    # fund_valuation_daily 对照三列（#2142）：create_all 不替存量表加列，同上须先于结构校验
-    migrate_fund_valuation_official_columns(app_eng)
-    # fund_risk_metrics 区间收益三列（#2284）：同上，create_all 不替存量表加列；
-    # 迁移只加列不回填，值由 job 按 bump 后的口径（v2）重算写入。
-    migrate_fund_risk_metrics_period_returns(app_eng)
-    # fund_managers 拆分任期表（#2239）：本表属 **market** 域，故挂 market 引擎、
-    # 且必须早于下面这行结构校验 —— 校验只查「模型有列、库没列」，而本次是
-    # 「库多两列 + 缺唯一约束」，漏挂在库上不会报错，表会带着重复行一直跑下去。
-    migrate_fund_managers_split_tenures(app_eng)
-    # funds.dominant_style / style_period 列（#2478）：create_all 不替存量表加列，
-    # 同上须先于结构校验；fund_style_exposures 新表由 create_all 建，无需迁移。
-    migrate_fund_style_columns(app_eng)
-    # funds 晨星星级评级当期值三列（#1440）：同上须先于结构校验；解析契约与
-    # 口径实证见 docs/dev/fund-rating-collection.md，job 为 FundRatingSyncJob。
-    migrate_fund_rating_columns(app_eng)
-    # convertible_bond_terms 条款增强两列（#1400 / #2575）：正股 PB / YTM。
-    # create_all 不替存量表加列，同上须先于结构校验；两列都是当期快照值、不回填
-    # （回填等于用今天的数贴到历史行），存量行留 NULL 由下次调度补齐。
-    migrate_convertible_bond_enhanced_columns(app_eng)
+    _migrate_market_schema(app_eng)
     _validate_schema(app_eng, market_meta, label='market')
     # user 域表 → 用户引擎（若已配置）
     if user_eng is not None:
@@ -831,77 +893,9 @@ def init_db_split():
         for t in grouped[DOMAIN_USER]:
             t.to_metadata(user_meta)
         user_meta.create_all(bind=user_eng)
-        # assets.major_category 归一 current→cash（#2136）：只改数据、幂等，同上须先于结构校验
-        migrate_asset_major_category_current_to_cash(user_eng)
-        migrate_sales_institution_pinyin_full(user_eng)
-        # agent_session.title 会话标题列（#1719 历史栏检索）：同上须先于结构校验
-        migrate_agent_session_title(user_eng)
-        # ledgers 可见性两列（#3246 / D125）：同上，须先于结构校验
-        migrate_ledger_visibility(user_eng)
-        # assets/positions 配置目标来源标记（#3031 / G1）：同上，须先于结构校验
-        migrate_allocation_source_columns(user_eng)
-        # watchlist.name 名称快照列（#1508）：同上，须先于结构校验
-        migrate_watchlist_name_snapshot(user_eng)
-        # positions.symbol_norm 归一身份列 + 唯一索引（#1662 后续）：create_all 不替存量表加列，
-        # 迁移须先于结构校验（否则「模型有列、库没列」直接拒绝启动）
-        migrate_positions_symbol_norm(user_eng)
-        # positions.is_money_fund 存量重算（#1661 收尾）：同上，先于结构校验、幂等
-        migrate_positions_money_fund_flag(user_eng)
-        # positions.prev_close / price_date（#2007）：当日盈亏基准列，同上须先于结构校验
-        migrate_positions_price_columns(user_eng)
-        # positions 快照锚点四列：只加列 + 回填 snapshot_date，份额列留空（见迁移 docstring）
-        migrate_positions_snapshot_anchor(user_eng)
-        # positions.cleared_at（#2343）：只加列不回填，幂等（见迁移 docstring）
-        migrate_positions_cleared_at(user_eng)
-        # positions 状态一致性 CHECK（#2875 切片 A）：与单库模式同口径，双库模式也必须加
-        # （生产 user 域是 Postgres，SQLite 专用路径覆盖不到，故迁移自身双引擎）
-        migrate_positions_state_check_constraints(user_eng)
-        # account_name 冗余快照空值回填：与单库模式同口径，双库模式也必须收编存量行
-        migrate_account_name_snapshot(user_eng)
-        # 转入腿 name / market 漏传的存量收编（#2406），与单库模式同口径
-        migrate_conversion_in_leg_snapshot(user_eng)
-        # transactions 费用拆分四列（#2137）：与单库模式同口径，只加列不回填
-        migrate_transaction_fee_breakdown(user_eng)
-        # transactions.plan_id（#2138）：与单库模式同口径，双库模式也必须补
-        migrate_transaction_plan_id(user_eng)
-        # uq_txn_import_hash：与单库模式同口径，双库路径也必须补索引（fail-closed）
-        ensure_txn_import_hash_index(user_eng)
-        # transactions.symbol_norm + asset_type 回填（#1662 遗留项）：与单库模式同口径
-        migrate_transactions_symbol_norm(user_eng)
-        # transactions.symbol 按持仓回填（#2855）：与单库模式同口径，幂等
-        migrate_transaction_symbol_from_position(user_eng)
-        # watchlist 三表补模型列（#2469）：与单库模式同口径，双库模式也必须补
-        # （生产 user 域是 Postgres，旧结构会挡住结构校验 → 拒绝启动）
-        migrate_watchlist_user_domain_columns(user_eng)
-        # 家庭成员档案表 + 账户归属列（#1173）：与单库模式同口径，双库模式也必须建
-        migrate_family_members_ownership(user_eng)
-        # net_worth_cents 解除 NOT NULL（#2733 C）：与单库模式同口径，双库模式也必须改
-        migrate_pnl_snapshot_net_worth_nullable(user_eng)
-        # asset_snapshots 组合维度（D135）：与单库模式同口径（PG 侧唯一键只能由迁移重建）
-        migrate_asset_snapshots_portfolio_scope(user_eng)
-        # 策略域结构（2026-11-30 配比作用域 + 2026-12-01 标签表）与单库模式同口径
-        migrate_strategy_domain_schema(user_eng)
-        # 登录标识唯一（#2764）：与单库模式同口径。双库模式下 user 引擎可能真是
-        # Supabase PG，索引由本迁移补（create_all 只给新表建索引，不给存量表补）。
-        migrate_users_username_unique_lower(user_eng)
-        # MCP 迁移与单库模式同口径：缺列会挡住结构校验，缺索引会让去重退回「先查后插」
-        migrate_mcp_provider_tool_input_schema(user_eng)
-        migrate_mcp_sync_audit_ledger(user_eng)
-        migrate_mcp_sync_audit_statement(user_eng)
-        migrate_mcp_account_snapshots_cleanup(user_eng)
-        migrate_mcp_sync_task_started_at(user_eng)
-        migrate_mcp_sync_task_drop_force(user_eng)
-        migrate_mcp_sync_task_running_index(user_eng)
-        migrate_mcp_oauth_client_redirect_uris(user_eng)
+        _migrate_user_schema_split(user_eng)
         _validate_schema(user_eng, user_meta, label='user')
-        # 存量库回归迁移（#1286 / #1362 评审 #3）：watchlist 唯一键回归基线，
-        # 双库模式同样按 user 域引擎自动执行，幂等。
-        migrate_watchlist_venue_not_null(user_eng)
-        migrate_watchlist_unique_key(user_eng)
-        migrate_watchlist_family_scoped_unique_key(user_eng)
-        # watchlist_alerts 唯一索引：与单库模式同口径（生产 user 域是 Postgres，
-        # create_all 不给存量表补索引，故双库路径也必须跑）
-        migrate_watchlist_alert_indexes(user_eng)
+        _migrate_user_watchlist_keys(user_eng)
 
 
 def _new_market_session() -> Session:
