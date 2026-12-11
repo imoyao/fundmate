@@ -18,6 +18,10 @@ from app.core import database  # 晚绑定：属性在调用时解析，勿改�
 from app.core.time_utils import today_shanghai
 from app.core.trading_calendar import is_trading_day
 from app.domains.temperature.models import MarketComposite, MarketMultiItem, MarketSingleValue
+from app.services.thermometer.composite_history import (
+    build_composite_history,
+    compute_composite_temperature,
+)
 from app.services.thermometer.constants import LINKS as THERMOMETER_LINKS
 from app.services.thermometer.constants import label_temp
 from app.services.thermometer.record_date import as_date
@@ -371,19 +375,8 @@ class TemperatureService:
         db = database.get_session()
         try:
             if source == 'composite_temperature':
-                records = (
-                    db.query(MarketComposite)
-                    .filter(MarketComposite.source == 'composite_temperature')
-                    .filter(MarketComposite.stale.is_(False))
-                    .order_by(MarketComposite.collected_at.desc())
-                    .limit(days)
-                    .all()
-                )
-                records.reverse()
-                dates = [r.collected_at.strftime('%Y-%m-%d') for r in records]
-                values = [r.data.get('value') if r.data else None for r in records]
-                levels = [r.data.get('level') if r.data else None for r in records]
-                return {'source': source, 'dates': dates, 'values': values, 'levels': levels}
+                # 综合温度从不落库：按 6 个分项源逐日回算（#3568）
+                return build_composite_history(days)
             else:
                 records = (
                     db.query(MarketSingleValue)
@@ -520,39 +513,17 @@ class TemperatureService:
         self_calc = composites.get('self_calc') or {}
         jisilu = composites.get('jisilu_indicator') or {}
 
-        # 各源取值
-        fear = _get_single('jiucaishuo_fear')  # 0-100
-        medium = _get_single('jiucaishuo_medium')  # 0-100
-        qieman = _get_single('qieman')  # 0-100
-        youzhi = _get_single('youzhiyouxing')  # 0-100
-        self_calc_val = self_calc.get('percent')  # 0-100
-        jisilu_pe_temp = jisilu.get('median_pe_temperature')  # 0-100
-
-        # 归一化：股债利差是反向指标（高=冷）
-        self_calc_norm = (100 - self_calc_val) if self_calc_val is not None else None
-
-        parts = [
-            ('fear', 0.25, fear),
-            ('qieman', 0.20, qieman),
-            ('self_calc', 0.25, self_calc_norm),
-            ('jisilu_pe', 0.10, jisilu_pe_temp),
-            ('youzhi', 0.10, youzhi),
-            ('medium', 0.10, medium),
-        ]
-
-        acc, total_w = 0.0, 0.0
-        for name, w, v in parts:
-            if v is not None and 0 <= v <= 100:
-                acc += w * v
-                total_w += w
-
-        if total_w <= 0:
-            return None
-
-        value = round(acc / total_w, 1)
-        level = label_temp(value)
-
-        return {'value': value, 'level': level}
+        # 各源取值，交给纯函数按唯一权重表合成（概览与历史回算共用口径，#3568）
+        return compute_composite_temperature(
+            {
+                'fear': _get_single('jiucaishuo_fear'),
+                'qieman': _get_single('qieman'),
+                'self_calc': self_calc.get('percent'),
+                'jisilu_pe': jisilu.get('median_pe_temperature'),
+                'youzhi': _get_single('youzhiyouxing'),
+                'medium': _get_single('jiucaishuo_medium'),
+            }
+        )
 
     @classmethod
     def _compute_temperature_bands(cls, singles: List[dict], composites: dict) -> Optional[dict]:
