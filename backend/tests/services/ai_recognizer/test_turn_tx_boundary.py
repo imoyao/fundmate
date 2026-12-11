@@ -95,8 +95,8 @@ def _llm_that_probes(engine, probes: dict):
 def test_checkpoint_releases_write_lock_before_llm(tmp_path, monkeypatch):
     """checkpoint 之后（模型调用期间）另一条连接必须能写。
 
-    反向验证：删掉 agent_loop 里的 ``_write_checkpoint()`` 调用，本用例转红
-    （probe 等满 0.5s 后 locked）——2026-12-09 的现场正是这个红。
+    反向验证：删掉 agent_loop 里那个「记忆写之后、压缩之前」的 ``checkpoint()`` 调用，
+    本用例转红（probe 等满 0.5s 后 locked）——2026-12-09 的现场正是这个红。
     """
     engine = _engine(tmp_path)
     db = Session(bind=engine)

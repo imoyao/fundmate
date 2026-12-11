@@ -483,6 +483,17 @@ NEW_FILE_LIMITS = {
 #   跳过（清表也是写，一样抢锁）。
 # - `services/pnl/pnl_calendar.py` 2325→2329：`build_daily_pnl_series` 的写回条件
 #   多一个开关判断（1 行）+ docstring 说明（3 行），口径与算法零变化。
+# 2026-12-11 `_run_agent_impl`（314 行单函数）按阶段拆分，按 `--report` 回写一条
+# （**lines 增长、max_func / max_cc 大幅收紧**，代码总量未变）：
+# - `services/ai_recognizer/agent_loop.py` 833→915 / max_func 314→**97** / max_cc 38→14。
+#   单函数 314 行时「取消三检查点」与「决策重试窗口」各自埋在一条 300 行直线上，
+#   改任一段都要通读全函数。拆成 `_TurnContext`（持有本轮可变状态，取消原语读对象
+#   上的当前值——保留闭包会让重试窗口的 cancelled trace 读到旧 `tool_name` /
+#   `llm_ms`）+ `_precheck_turn` / `_build_agent_prompt` / `_persist_reply` /
+#   `_decide_and_execute` / `_narrative_tail` 五段，`_run_agent_impl` 只留编排。
+#   **分支顺序、检查点位置、落库时机逐行等价**（原 `for...else` 的两次失败分支改为
+#   成功即 return、落到函数尾部，语义不变）。行数涨的是 6 个新函数的签名、docstring
+#   与函数间空行——真实逻辑一行没加，故不做「为压行数而合并函数」的倒退。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -530,7 +541,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/advisor_position.py": {'lines': 90, 'max_func': 45, 'max_cc': 7},
     "backend/app/services/advisor_profile.py": {'lines': 175, 'max_func': 59, 'max_cc': 6},
     "backend/app/services/ai_recognizer/__init__.py": {'lines': 34, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 833, 'max_func': 314, 'max_cc': 38},
+    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 915, 'max_func': 97, 'max_cc': 14},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
     "backend/app/services/ai_recognizer/cancellation.py": {'lines': 167, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 35, 'max_func': 6, 'max_cc': 2},
