@@ -1,6 +1,13 @@
 <template>
   <ul class="diagnosis-card__list">
-    <li v-for="row in rows" :key="row.symbol" class="diagnosis-card__item">
+    <li
+      v-for="row in rows"
+      :key="row.symbol"
+      :ref="el => registerRow(row.symbol, el)"
+      class="diagnosis-card__item"
+      :class="{ 'is-highlighted': row.symbol === highlightSymbol }"
+      :tabindex="row.symbol === highlightSymbol ? -1 : undefined"
+    >
       <div class="diagnosis-card__head">
         <span class="diagnosis-card__name">{{ row.title }}</span>
         <span class="diagnosis-card__symbol">{{ row.symbol }}</span>
@@ -104,6 +111,7 @@ import type {
   EngineStrategyMeta
 } from "@/api/strategyEngine";
 import MetricLabel from "./MetricLabel.vue";
+import { useRowHighlight } from "./useRowHighlight";
 import {
   FILTER_LABELS,
   METRIC_EXPLAINS,
@@ -130,8 +138,21 @@ const props = withDefaults(
     behavior?: BehaviorData | null;
     /** `GET /api/strategy/engine/strategies/` 的列表，用于把 code 翻成策略名 */
     strategies?: EngineStrategyMeta[];
+    /** 深链要定位的标的（#3557）：渲染高亮并把该行滚进视野 */
+    highlightSymbol?: string | null;
   }>(),
-  { items: () => [], behavior: null, strategies: () => [] }
+  {
+    items: () => [],
+    behavior: null,
+    strategies: () => [],
+    highlightSymbol: null
+  }
+);
+
+/** 深链定位（滚动 + 焦点）：DOM 副作用放进 composable，组件只交出 ref */
+const { registerRow } = useRowHighlight(
+  () => props.highlightSymbol,
+  () => props.items
 );
 
 /** 单个信号行的展示字段（全部已翻译，模板不再调函数） */
@@ -229,6 +250,14 @@ const rows = computed<ItemRow[]>(() =>
   &:last-child {
     padding-bottom: 0;
     border-bottom: none;
+  }
+
+  /* 深链定位行（#3557）：用 outline 而不是背景色——outline 不参与布局，
+     高亮出现/消失不会让整列跳动；品牌色也避开了涨跌红绿的数据语义。 */
+  &.is-highlighted {
+    outline: 2px solid var(--brand-700);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
   }
 }
 
