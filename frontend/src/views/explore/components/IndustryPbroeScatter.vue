@@ -55,7 +55,11 @@ import {
   type IndustryPbroePoint
 } from "@/api/market";
 import { getCssVar, useThemeTick } from "@/composables/echarts/theme";
-import { toScatterPoints, hasScatterPoints } from "./pbroeChartMetrics";
+import {
+  toScatterPoints,
+  hasScatterPoints,
+  toScatterSeriesData
+} from "./pbroeChartMetrics";
 
 defineOptions({ name: "IndustryPbroeScatter" });
 
@@ -119,7 +123,8 @@ const chartOption = computed(() => {
     series: [
       {
         type: "scatter",
-        data: points.value,
+        // ECharts 散点只认 value:[x,y]；扁平字段保留给 tooltip/label formatter（#3569）
+        data: toScatterSeriesData(points.value),
         symbolSize: 14,
         itemStyle: { color: pointColor, opacity: 0.85 },
         emphasis: {
