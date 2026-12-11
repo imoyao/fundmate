@@ -18,9 +18,10 @@
  *     node scripts/pr_create_checked.mjs \
  *       --body-file /tmp/pr.md --base dev --head fix/xxx --title "fix: ..."
  *
- * `--body-file` 必填；其余参数原样透传给 `gh pr create`（`--author` 是本命令自用，
- * 不透传，因为 gh 不认它）。退出码：2=本地校验未过（未调用 gh）、3=gh 启动失败，
- * 其余透传 gh 的退出码。
+ * `--body-file` 必填，且**原样透传**给 `gh pr create`（gh 本身支持该参数）——
+ * 2026-12-11 dogfooding 实测：若把它剥离，gh 收到没有 body 的创建命令，
+ * 在非交互终端只打印帮助文本而不创建 PR。只有 `--author` 是本命令自用、不透传。
+ * 退出码：2=本地校验未过（未调用 gh）、3=gh 启动失败，其余透传 gh 的退出码。
  *
  * 只校验形式，不判断内容质量——与 CI 守卫共用同一份 `checkFourQuestions`，
  * 避免本地绿灯、CI 红灯两套口径。
@@ -73,8 +74,9 @@ export function preparePrCreate(argv, readBody = (p) => readFileSync(p, 'utf8'))
     return { ok: false, ghArgs: null, message: verdict.message, verdict };
   }
 
-  // 只剥掉本命令自用的参数；索引一次性算好，避免 authorIdx=-1 时误删第 0 项。
-  const drop = new Set([i, i + 1]);
+  // 只剥掉本命令自用的 --author；--body-file 必须留给 gh（它原生支持）。
+  // 索引一次性算好，避免 authorIdx=-1 时误删第 0 项。
+  const drop = new Set();
   if (authorIdx >= 0) {
     drop.add(authorIdx);
     drop.add(authorIdx + 1);

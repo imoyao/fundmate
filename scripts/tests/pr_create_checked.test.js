@@ -121,7 +121,7 @@ test('坏 body：验收节内 Refs 无判据时绝不产出 ghArgs', () => {
   assert.match(r.message, /Refs #3569/);
 });
 
-test('好 body：透传 gh 参数并剥掉 --body-file', () => {
+test('好 body：原样透传全部 gh 参数（含 --body-file）', () => {
   const argv = [
     '--body-file',
     '/tmp/pr.md',
@@ -137,6 +137,8 @@ test('好 body：透传 gh 参数并剥掉 --body-file', () => {
   assert.deepEqual(r.ghArgs, [
     'pr',
     'create',
+    '--body-file',
+    '/tmp/pr.md',
     '--base',
     'dev',
     '--head',
@@ -159,7 +161,14 @@ test('--author 自用参数被剥离，且不误删首个 gh 参数', () => {
     read(GOOD)
   );
   assert.equal(r.ok, true);
-  assert.deepEqual(r.ghArgs, ['pr', 'create', '--base', 'dev']);
+  assert.deepEqual(r.ghArgs, [
+    'pr',
+    'create',
+    '--body-file',
+    '/tmp/pr.md',
+    '--base',
+    'dev',
+  ]);
 });
 
 test('draft 走豁免：校验放行但不改变参数透传', () => {
@@ -168,5 +177,13 @@ test('draft 走豁免：校验放行但不改变参数透传', () => {
     read('只有标题，没有四问')
   );
   assert.equal(r.ok, true);
-  assert.deepEqual(r.ghArgs, ['pr', 'create', '--draft', '--base', 'dev']);
+  assert.deepEqual(r.ghArgs, [
+    'pr',
+    'create',
+    '--body-file',
+    '/tmp/pr.md',
+    '--draft',
+    '--base',
+    'dev',
+  ]);
 });
