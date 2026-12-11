@@ -5,7 +5,7 @@ WHY（缺口是真实发生过的，不是假想）
 ------------------------------------
 ``positions.ownership_status`` 有三态：``active`` / ``shadow``（E账户对账镜像）/
 ``cleared``（已清仓保留行）。「当前持仓」口径由 ``services/common/position_scope.py`` 的
-``active_holdings(query)`` 统一定义，但 ``watchlist_service.py`` / ``watchlist_display.py``
+``active_holdings(query)`` 统一定义，但 ``watchlist_service.py`` / ``watchlist_display/``
 历史上散落着 17 处 ``Position.ownership_status == 'active'`` 字面量比较：
 
 - 2026-11-04 用户报 023887 自选页显示 **84,282.0222 份 / ¥59,720.99**，
@@ -22,15 +22,21 @@ WHY（缺口是真实发生过的，不是假想）
 ----------------------------------
 R1 **禁止裸状态字面量**：``Position.ownership_status`` 与字符串常量直接比较即红。
    必须走 ``active_holdings()``，或用 ``OwnershipStatus.ACTIVE.value`` 枚举。
-R2 **查询全覆盖**：两个 watchlist 模块里每个 ``query(Position...)`` / ``select(Position...)``
+R2 **查询全覆盖**：目标模块里每个 ``query(Position...)`` / ``select(Position...)``
    都必须被 ``active_holdings(...)`` 直接包装，否则须命中 ``ALLOWLIST`` 精确白名单。
 R3 **白名单不许陈旧**：``ALLOWLIST`` 里每一条都必须恰好命中一次；代码收敛了却留着
    白名单同样红（与迁移守卫「收敛一个删一个」同规）。
 R4 **统一入口不许被掏空**：``position_scope.active_holdings`` 必须存在，且函数体内
    仍引用 ``OwnershipStatus.ACTIVE.value``。否则守卫全绿而语义已变，属假绿。
-R5 **导入接线**：两个目标模块必须从 ``app.services.common.position_scope`` 导入 ``active_holdings``。
-R6 **目标清单不许漏**：``backend/app/services/watchlist*.py`` 若出现未列入 ``TARGETS``
-   的模块即红（新增模块必须显式接进本守卫）。
+R5 **导入接线**：``TARGETS`` 里的模块必须从 ``app.services.common.position_scope``
+   导入 ``active_holdings``。
+R6 **目标清单不许漏**：``backend/app/services/watchlist*.py`` 与
+   ``backend/app/services/watchlist_display/*.py`` 若出现未登记的模块即红
+   （新增模块必须显式接进 ``TARGETS`` 或 ``NO_FETCH_MODULES``）。
+
+``watchlist_display/`` 内不直接取 positions 的模块（纯字段填充 / 排序 / 再导出）列进
+``NO_FETCH_MODULES``：它们不要求 import ``active_holdings``，但**仍被 R1/R2 扫描**——
+否则「往 fields.py 塞一条 query(Position)」就能绕开整条判据。
 
 刻意不覆盖
 ----------
@@ -63,10 +69,22 @@ from pathlib import Path
 
 SERVICES_DIR = 'backend/app/services'
 
-#: 本守卫覆盖的 watchlist 模块（新增模块须同步登记，R6 会兜底）。
+#: 本守卫覆盖的 watchlist 模块（直接查 positions 的；新增模块须同步登记，R6 会兜底）。
 TARGETS = (
     'backend/app/services/watchlist_service.py',
-    'backend/app/services/watchlist_display.py',
+    # 2026-12-11 `watchlist_display.py`（1779 行）拆成同名包，三处取 positions 的模块
+    # 各自接进本守卫（预取 / 持仓行 / 列表编排），判据不变。
+    'backend/app/services/watchlist_display/batch.py',
+    'backend/app/services/watchlist_display/holdings.py',
+    'backend/app/services/watchlist_display/rows.py',
+)
+
+#: 同包内**不直接取 positions**的模块：不要求 import active_holdings，但仍被 R1/R2
+#: 扫描（防止悄悄加查询绕开 TARGETS），且新增同类模块须在此登记（R6）。
+NO_FETCH_MODULES = (
+    'backend/app/services/watchlist_display/__init__.py',
+    'backend/app/services/watchlist_display/fields.py',
+    'backend/app/services/watchlist_display/sort.py',
 )
 
 SCOPE_REL = 'backend/app/services/common/position_scope.py'
@@ -91,7 +109,7 @@ ALLOWLIST: dict[tuple[str, str, str, str], str] = {
         '按 positions.name 反查 symbol 的名称搜索，属身份反查不是持仓统计；'
         '多算无害，漏算会让搜索结果缺失。'
     ),
-    ('watchlist_display.py', '_prefetch_display_fields', 'pos_types', 'query'): (
+    ('batch.py', '_prefetch_fund_drawdowns', 'pos_types', 'query'): (
         '基金回撤的 asset_type 并集反查，源码注释已写明「多算无害，少算会让基金行误报 '
         'insufficient」；刻意全量。'
     ),
@@ -272,7 +290,7 @@ def run(root: Path) -> int:
     findings: list[str] = []
     used: set[tuple[str, str, str, str]] = set()
 
-    for rel in TARGETS:
+    for rel in (*TARGETS, *NO_FETCH_MODULES):
         path = root / rel
         if not path.is_file():
             raise InputError(f'缺少目标文件：{rel}')
@@ -281,7 +299,9 @@ def run(root: Path) -> int:
         file_findings, file_used = check_query_scope(source, rel)
         findings += file_findings
         used |= file_used
-        findings += check_imports(source, rel)
+        # R5 只约束真正取 positions 的模块（NO_FETCH_MODULES 里没有要接的入口）
+        if rel in TARGETS:
+            findings += check_imports(source, rel)
 
     # R3：白名单必须条条命中，否则说明代码已收敛而白名单没跟着删。
     for key, reason in ALLOWLIST.items():
@@ -293,13 +313,17 @@ def run(root: Path) -> int:
         raise InputError(f'缺少统一入口文件：{SCOPE_REL}')
     findings += check_scope_source(scope_path.read_text(encoding='utf-8'), SCOPE_REL)
 
-    # R6：新增 watchlist 服务模块必须显式登记。
+    # R6：新增 watchlist 服务模块必须显式登记（含 watchlist_display/ 包内新文件）。
     services = root / SERVICES_DIR
     if services.is_dir():
-        for path in sorted(services.glob('watchlist*.py')):
-            rel = f'{SERVICES_DIR}/{path.name}'
-            if rel not in TARGETS:
-                findings.append(f'{rel}: 新的 watchlist 模块未登记进守卫 TARGETS')
+        candidates = sorted(services.glob('watchlist*.py'))
+        display_pkg = services / 'watchlist_display'
+        if display_pkg.is_dir():
+            candidates += sorted(display_pkg.glob('*.py'))
+        for path in candidates:
+            rel = path.relative_to(root).as_posix()
+            if rel not in TARGETS and rel not in NO_FETCH_MODULES:
+                findings.append(f'{rel}: 新的 watchlist 模块未登记进守卫 TARGETS/NO_FETCH_MODULES')
 
     for item in findings:
         print(f'[违规] {item}', file=sys.stderr)

@@ -36,11 +36,11 @@ def _load_guard():
 
 
 Patch = Callable[[str, bytes], bytes]
-FILES = (*_load_guard().TARGETS, _load_guard().SCOPE_REL)
+FILES = (*_load_guard().TARGETS, *_load_guard().NO_FETCH_MODULES, _load_guard().SCOPE_REL)
 
 
 def _build_root(tmp: pathlib.Path, patch: Patch | None = None, extra: dict[str, bytes] | None = None) -> pathlib.Path:
-    """把守卫依赖的 3 个真实文件按字节复制进临时 root（保留各自 CRLF/LF）。"""
+    """把守卫依赖的真实文件按字节复制进临时 root（保留各自 CRLF/LF）。"""
     for rel in FILES:
         dst = tmp / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -67,7 +67,7 @@ class RealRepoTest(unittest.TestCase):
         """白名单 5 条必须条条在真实代码里命中，否则 R3 会误报陈旧。"""
         module = _load_guard()
         used: set[tuple[str, str, str, str]] = set()
-        for rel in module.TARGETS:
+        for rel in (*module.TARGETS, *module.NO_FETCH_MODULES):
             _findings, keys = module.check_query_scope((REPO / rel).read_text(encoding='utf-8'), rel)
             used |= keys
         self.assertEqual(used, set(module.ALLOWLIST), '白名单与真实代码对不上')
@@ -151,6 +151,11 @@ class MutationProbeTest(unittest.TestCase):
 
     def test_new_watchlist_module_unregistered_turns_red(self):
         extra = {'backend/app/services/watchlist_extra.py': b'# new module\n'}
+        self.assertEqual(self._run_patched(lambda _rel, data: data, extra), 1)
+
+    def test_new_package_module_unregistered_turns_red(self):
+        """拆包后新文件同样要登记，不能靠「不在 watchlist*.py 通配里」绕开 R6。"""
+        extra = {'backend/app/services/watchlist_display/extra_rows.py': b'# new module\n'}
         self.assertEqual(self._run_patched(lambda _rel, data: data, extra), 1)
 
     def test_syntax_error_is_input_error(self):
