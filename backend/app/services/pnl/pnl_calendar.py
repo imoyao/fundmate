@@ -1010,7 +1010,7 @@ def build_daily_pnl_series(
          （两者同分母口径，单位均为 %）。**前端禁止二次计算**，一切数值出口在此。
 
      恒等式（#1916）：**家庭级 month_total ≡ Σ 各账户级 month_total**，成立条件有三，
-    缺一不可：
+     缺一不可：
      1. 份额/已实现按**持仓**归集、流水不按 ledger 过滤（口径先例 `get_ledger_pnl` #1220）；
      2. 状态判定（丢天/覆盖不全/无持仓）恒用**家庭级全量决策集**——各作用域丢同一批天、
         同步推进差分基准，否则 month_total 的差分链错位、不可加（实测差 3502.91）；
@@ -1055,20 +1055,9 @@ def build_daily_pnl_series(
     if not positions:
         return _empty_payload(ledger_id, start, end, inception, portfolio_id)
 
-    # ── 状态判定集恒为家庭级全量（#1916）──
-    # 丢天判定（覆盖不全 / 全无价 / 无持仓）若按账户各自计算，家庭级与各账户丢的
-    # 天数不同 ⇒ 差分基准（prev_total_pnl）错位 ⇒ month_total 不可加：
-    # 真实库实测「家庭级 -11561.76 vs Σ账户 -12091.66，差 529.90」，份额口径修正后
-    # 缺口放大到 3502.91。判定集统一取家庭级全量后，各作用域丢同一批天、同步推进
-    # 基准；而 day_total 按持仓可加（份额/已实现均按持仓归集），故
-    # Σ账户级 month_total ≡ 家庭级 month_total。家庭级调用时两者为同一集合。
-    # 决策集与值集同区间（#1916）：各作用域按同一个 `start` 决定纳入哪些已清仓
-    # 持仓，丢同一批天、同步推进差分基准 ⇒ 「家庭级 = Σ 账户级」加性成立。
-    # 试过把决策集固定成「家庭全量 active」以求状态稳定，但全清仓账户的决策集
-    # 会变成空集，所有交易日被判 no_data、收益全 NULL；固定成「全量含已清仓」
-    # 又会让当下视图被无行情老标的拖成满屏 partial。故保持与值集同源。
-    # 已知限制：state 徽标随请求区间略有差异（真库副本实测年视图 243 天全 partial、单月现算 43 天 updown），
-    # 但 daily_pnl 数字一致；`has_any_price` 已改判「有可算日」，不受该差异影响。
+    # 决策集恒为家庭级全量（#1916）：按账户各自判定会让各作用域丢不同天数的数据，
+    # 差分基准错位 ⇒ month_total 不可加（真库实测差 3502.91）。决策集与值集同区间，
+    # 家庭级调用时两者本就是同一集合。
     family_scope = ledger_id is None and portfolio_id is None
     decision_positions = positions if family_scope else _positions(db, family_id, None, start)
     # 覆盖率诊断按**原始窗口**算（见 `_price_presence`）；`memoized` 只在 `request_memo()` 里生效，其余直算。
@@ -1078,55 +1067,15 @@ def build_daily_pnl_series(
     # as-of 份额/流水在此取一次：全量命中路径也要用 `first_txn_date`，留在 `_compute_days` 里取会白查一次。
     shares, txns = memoized(db, ('shares', family_id, end), lambda: _as_of_shares(db, family_id, end))
 
-    # ── 取物化行（含 `start - 1`：`range_rate` 的分母要区间前一天的净资产）──
-    baseline_day = start - dt.timedelta(days=1)
-    cached = {} if portfolio_id else pnl_snapshot_store.load_days(db, family_id, ledger_id, baseline_day, end)
-    fresh_start = _fresh_window_start()
-    for d in [d for d in cached if d >= fresh_start]:
-        cached.pop(d)  # 新鲜窗内的行即使存量里有也当作没有（读时恒现算）
-
-    first_missing: Optional[dt.date] = None
-    for d in _date_range(baseline_day, end):
-        if d not in cached:
-            first_missing = d
-            break
-
-    computed_by_date: Dict[dt.date, dict] = {}
-    metas: Dict[dt.date, dict] = {}
-    loop_start: Optional[dt.date] = None
-    if first_missing is None:
-        metas = {d: _row_meta(cached[d]) for d in _date_range(baseline_day, end)}
-        recomputed = 0
-    else:
-        # 起点就是第一个缺口，不必再回退找「可用的基准日」：`_build_per_pos` 先注入
-        # `scan_start` 之前的累计、循环再补 `[scan_start, A]`，故 `first_missing - 1`
-        # 的水平值与从哪天起算无关（开盘日基准必推进、非开盘日冻结但首日播种，
-        # 断档日照常当基准，#1917/#2277）。回退逻辑连同 `baseline_ok` 列一并移除，见 docstring。
-        loop_start = first_missing
-        computed = _compute_days(
-            db,
-            family_id,
-            positions,
-            decision_positions,
-            start,
-            end,
-            ledger_id,
-            loop_start,
-            no_price_ids,
-            shares,
-            txns,
+    def _recompute(loop_start: dt.date):
+        return _compute_days(
+            db, family_id, positions, decision_positions, start, end, ledger_id, loop_start, no_price_ids, shares, txns
         )
-        if not portfolio_id and pnl_snapshot_store.materialize_enabled(db):
-            pnl_snapshot_store.save_days(
-                db,
-                family_id,
-                ledger_id,
-                computed,
-                max_date=fresh_start - dt.timedelta(days=1),
-            )
-        computed_by_date = {dt.date.fromisoformat(m['date']): m for m in computed}
-        metas = {d: _row_meta(cached[d]) for d in _date_range(baseline_day, loop_start) if d in cached}
-        recomputed = len(computed)
+
+    baseline_day = start - dt.timedelta(days=1)
+    metas, computed_by_date, loop_start, recomputed = _materialized_metas(
+        db, family_id, ledger_id, portfolio_id, start, end, _recompute
+    )
 
     def _meta_of(d: dt.date) -> dict:
         """某日的存储形态：缺口之后现算、之前用物化行，与取数窗口无关。"""
@@ -1135,19 +1084,72 @@ def build_daily_pnl_series(
         return metas[d]
 
     days = [_day_to_api(d, _meta_of(d)) for d in _date_range(start, end)]
+    return _daily_payload(
+        ledger_id=ledger_id,
+        portfolio_id=portfolio_id,
+        start=start,
+        end=end,
+        days=days,
+        positions=positions,
+        no_price_ids=no_price_ids,
+        latest_price_date=latest_price_date,
+        inception=inception,
+        baseline_day=baseline_day,
+        computed_by_date=computed_by_date,
+        metas=metas,
+        recomputed=recomputed,
+    )
 
+
+def _materialized_metas(db, family_id: int, ledger_id, portfolio_id, start: dt.date, end: dt.date, recompute) -> tuple:
+    """取物化行并定位首个缺口；缺口起交给 `recompute(loop_start)` 现算。
+
+    返回 `(metas, computed_by_date, loop_start, recomputed)`；全量命中时
+    `loop_start=None`、`computed_by_date={}`、`recomputed=0`。
+    """
+    baseline_day = start - dt.timedelta(days=1)
+    cached = {} if portfolio_id else pnl_snapshot_store.load_days(db, family_id, ledger_id, baseline_day, end)
+    fresh_start = _fresh_window_start()
+    for d in [d for d in cached if d >= fresh_start]:
+        cached.pop(d)  # 新鲜窗内的行即使存量里有也当作没有（读时恒现算）
+
+    first_missing = next((d for d in _date_range(baseline_day, end) if d not in cached), None)
+    if first_missing is None:
+        return {d: _row_meta(cached[d]) for d in _date_range(baseline_day, end)}, {}, None, 0
+
+    # 起点就是第一个缺口，不必再回退找「可用的基准日」：`_build_per_pos` 先注入
+    # `scan_start` 之前的累计、循环再补 `[scan_start, A]`，故 `first_missing - 1`
+    # 的水平值与从哪天起算无关（#1917 / #2277，回退逻辑连同 `baseline_ok` 已移除）。
+    computed = recompute(first_missing)
+    if not portfolio_id and pnl_snapshot_store.materialize_enabled(db):
+        pnl_snapshot_store.save_days(db, family_id, ledger_id, computed, max_date=fresh_start - dt.timedelta(days=1))
+    metas = {d: _row_meta(cached[d]) for d in _date_range(baseline_day, first_missing) if d in cached}
+    return metas, {dt.date.fromisoformat(m['date']): m for m in computed}, first_missing, len(computed)
+
+
+def _daily_payload(
+    *,
+    ledger_id,
+    portfolio_id,
+    start: dt.date,
+    end: dt.date,
+    days: List[dict],
+    positions: List[Position],
+    no_price_ids: set,
+    latest_price_date,
+    inception,
+    baseline_day: dt.date,
+    computed_by_date: Dict[dt.date, dict],
+    metas: Dict[dt.date, dict],
+    recomputed: int,
+) -> dict:
+    """拼最终 payload：区间合计 / 收益率 / 覆盖率诊断 / 「投资以来」起点。"""
     total_cents = sum(int(Decimal(str(d['daily_pnl'])) * 100) for d in days if d['daily_pnl'] is not None)
 
     # ── 区间收益率（#1942）：分母 = 区间前一天的净资产 ──
     # 与首个期间的 `rate` 同分母口径（不是把日收益率相加——那会算错复利）。
-    # `range_baseline` 与 `total_cents` 同为分，比值与单位无关。
-    #
     # 三个「不可算」都要回 None，**不能借 0.0 兜底**（「缺数据绝不画成 0」这条红线
-    # 在区间层同样成立）：
-    #   · 无基准 / 基准为 0（区间首日就无前值）
-    #   · 区间内**没有任何可算日**（整段 no_price / no_data / closed），
-    #     此时 total_cents 恒为 0，若报 0.00% 会被读成「这段时间没涨没跌」。
-    #   · 基准日那行本身取不到（罕见，如落在未物化的新鲜窗内）——宁可不报也不猜。
+    # 在区间层同样成立）：无基准 / 基准为 0、区间内**没有任何可算日**、基准日那行取不到。
     baseline_meta = computed_by_date.get(baseline_day, metas.get(baseline_day))
     range_baseline = None if baseline_meta is None else baseline_meta['net_worth_cents']
     has_computable = _has_computable_days(days)
@@ -1157,12 +1159,6 @@ def build_daily_pnl_series(
         else None
     )
 
-    # ── 「投资以来」的起点（#1942 年视图）──
-    # 按作用域内**全部持仓**（含 cleared）的最早份额流水取，与空载荷同源，
-    # 不随请求区间变化。旧实现从 `shares` 按本次 `positions` 归组取最小值：
-    # 历史复盘让 `positions` 随 `start` 裁剪 ⇒ 同一账户当月返回 2021-06-01、
-    # 年视图返回 2020-08-28（真库副本实测），前端按当月那个展开年视图会丢掉
-    # 2020 年。年视图是「投资以来」，起点必须是作用域级的唯一事实。
     logger.info(
         '收益日历派生完成 scope={} 区间={}~{} 天数={} 合计={} 物化补算={}',
         resolve_scope_label(ledger_id, portfolio_id),
@@ -1188,10 +1184,8 @@ def build_daily_pnl_series(
         # 仍会走空态，不违背「绝不补 0」。
         'has_any_price': has_computable,
         # ── 覆盖率诊断（前端据此区分「你的标的无估值」与「这个月没数据」）──
-        # 这两件事对用户完全不同的处置：前者是持仓属性（本来就不该有日估值），
-        # 后者是数据缺口（该有却没有，多半是每日快照任务没跑）。
-        # 不区分就会像 #1812 上线首日那样，一律显示「无历史价格序列」——
-        # 而真实原因是当月一条价格数据都没有。
+        # 前者是持仓属性（本来就不该有日估值），后者是数据缺口（该有却没有，
+        # 多半是每日快照任务没跑）；不区分就会像 #1812 那样一律显示「无历史价格序列」。
         'coverage': _coverage(positions, no_price_ids),
         'latest_price_date': latest_price_date,
         # 「投资以来」起点：最早一笔改变份额的流水生效日；无持仓 / 无流水时 None
@@ -1604,6 +1598,238 @@ def _freeze_baselines(
     return prev_total_pnl, prev_net_worth, prev_level, prev_class_level, prev_class_mv
 
 
+class _DayLoopState:
+    """逐日循环的跨日状态：差分基准 + 归因 / 分桶累加器。
+
+    `prev_*` 必须跨日保留（冻结 / 推进由 `_freeze_baselines` 决定）；`day_*` 容器
+    每天开始时清空。集中成对象，是为了不让 `_compute_one_day` 的签名背 15 个 dict，
+    同时保证「哪些状态跨日」在类定义处一眼可见。
+    """
+
+    def __init__(self, *, split: bool, collect: bool):
+        self.split = split
+        self.collect = collect
+        self.prev_total_pnl: Optional[int] = None
+        self.prev_net_worth: Optional[int] = None
+        # 归因差分基准：与 prev_total_pnl **同一推进条件**冻结 / 前进
+        self.prev_level: Dict[int, int] = {}
+        self.prev_class_level: Dict[str, int] = {}
+        self.prev_class_mv: Dict[str, int] = {}
+        self.reset_day()
+
+    def reset_day(self) -> None:
+        """清空「当日」容器（跨日的 prev_* 不动）。"""
+        # 归因：当日计入 day_total_pnl 的逐持仓水平值 / 成本缺失建仓持仓的水平值
+        self.day_level: Dict[int, int] = {}
+        self.day_opening_level: Dict[int, int] = {}
+        self.day_split_rows: List[dict] = []
+        # 分桶容器：split=False 时下游不写也不读，但仍须存在（helper 的签名要求）
+        self.day_class_level: Dict[str, int] = {}
+        self.day_class_mv: Dict[str, int] = {}
+        self.day_class_opening_level: Dict[str, int] = {}
+        self.day_class_held: Dict[str, int] = {}
+        self.day_class_present: Dict[str, int] = {}
+        self.day_estimated_classes: set = set()
+
+
+def _compute_one_day(
+    *,
+    day: dt.date,
+    state: _DayLoopState,
+    decision_per_pos: dict,
+    value_per_pos: dict,
+    price_book: '_PriceBook',
+    price_series: dict,
+    today: dt.date,
+    estimated_codes: set,
+    no_price_ids: set,
+    bucket_key: Callable[[Position], Optional[str]],
+    emit_keys: tuple,
+    attribution: Optional[dict],
+    class_breakdown: Optional[dict],
+    loop_start: dt.date,
+) -> tuple:
+    """推进一天：估值 → 状态判定 → 出行 → 冻结 / 推进差分基准。
+
+    返回 `(存储形态行, 分桶明细)`；基准的读写全部落在 `state` 上，调用方只负责
+    「是否输出该日」与「整段日期推进」。
+    """
+    price_book.clear_cache()
+    # 当日是否 A 股开盘日（唯一权威 `core/trading_calendar`，#1217）；
+    # 状态判定与差分基准冻结共用同一次调用。
+    trading_today = is_trading_day(day)
+    state.reset_day()
+    # 账户级调用时决策集（家庭全集）与值集（本账户）是两套；家庭级调用时同一套。
+    per_pos_sets = (value_per_pos,) if value_per_pos is decision_per_pos else (decision_per_pos, value_per_pos)
+    _advance_per_pos(per_pos_sets, day)
+
+    (
+        day_total_pnl,
+        day_net_worth,
+        day_valued_count,
+        used_estimate,
+        daily_pnl,
+    ) = _value_positions(
+        value_per_pos=value_per_pos,
+        price_book=price_book,
+        day=day,
+        today=today,
+        estimated_codes=estimated_codes,
+        collect=state.collect,
+        split=state.split,
+        bucket_key=bucket_key,
+        attribution=attribution,
+        prev_total_pnl=state.prev_total_pnl,
+        day_level=state.day_level,
+        day_opening_level=state.day_opening_level,
+        day_class_level=state.day_class_level,
+        day_class_mv=state.day_class_mv,
+        day_class_opening_level=state.day_class_opening_level,
+        day_estimated_classes=state.day_estimated_classes,
+        day_split_rows=state.day_split_rows,
+    )
+
+    (
+        day_has_price,
+        day_priced_count,
+        day_unpriced_count,
+        day_opening,
+        day_missing_ids,
+        day_present_count,
+        day_held_count,
+    ) = _scan_status(
+        decision_per_pos=decision_per_pos,
+        price_series=price_series,
+        no_price_ids=no_price_ids,
+        price_book=price_book,
+        day=day,
+        today=today,
+        split=state.split,
+        bucket_key=bucket_key,
+        value_per_pos=value_per_pos,
+        day_class_held=state.day_class_held,
+        day_class_present=state.day_class_present,
+    )
+
+    # 状态判定顺序即优先级：休市 → 清仓残值 → no_price → no_position →
+    # 全建仓强制 0 → no_data/closed → partial → 首日 → updown/zero。
+    state_code, daily_pnl, forced_zero = _classify_day(
+        day=day,
+        trading_today=trading_today,
+        day_held_count=day_held_count,
+        day_opening=day_opening,
+        daily_pnl=daily_pnl,
+        day_priced_count=day_priced_count,
+        day_unpriced_count=day_unpriced_count,
+        day_has_price=day_has_price,
+        day_present_count=day_present_count,
+        day_missing_ids=day_missing_ids,
+    )
+
+    row, breakdown, net_worth_cents = _emit_day(
+        day=day,
+        daily_pnl=daily_pnl,
+        state_code=state_code,
+        day_uses_estimate=used_estimate,
+        collect=state.collect,
+        loop_start=loop_start,
+        forced_zero=forced_zero,
+        day_level=state.day_level,
+        prev_level=state.prev_level,
+        day_opening_level=state.day_opening_level,
+        attribution=attribution,
+        split=state.split,
+        class_breakdown=class_breakdown,
+        emit_keys=emit_keys,
+        day_estimated_classes=state.day_estimated_classes,
+        day_class_level=state.day_class_level,
+        prev_class_level=state.prev_class_level,
+        day_class_opening_level=state.day_class_opening_level,
+        day_class_mv=state.day_class_mv,
+        prev_class_mv=state.prev_class_mv,
+        day_class_held=state.day_class_held,
+        day_class_present=state.day_class_present,
+        day_split_rows=state.day_split_rows,
+        day_valued_count=day_valued_count,
+        day_net_worth=day_net_worth,
+        prev_net_worth=state.prev_net_worth,
+    )
+
+    _freeze_day_baselines(
+        state=state,
+        trading_today=trading_today,
+        day_opening=day_opening,
+        day_total_pnl=day_total_pnl,
+        net_worth_cents=net_worth_cents,
+    )
+    return row, breakdown
+
+
+def _classify_day(
+    *,
+    day: dt.date,
+    trading_today: bool,
+    day_held_count: int,
+    day_opening: bool,
+    daily_pnl: Optional[int],
+    day_priced_count: int,
+    day_unpriced_count: int,
+    day_has_price: bool,
+    day_present_count: int,
+    day_missing_ids: set,
+) -> tuple:
+    """七态判定链的薄封装（分支顺序即优先级，口径见 `_classify_state`）。
+
+    调用方传 ``forced_zero=False``：该标志只由判定链自己置位，传入值不留痕。
+    """
+    return _classify_state(
+        trading_today=trading_today,
+        day_held_count=day_held_count,
+        day_opening=day_opening,
+        daily_pnl=daily_pnl,
+        day_priced_count=day_priced_count,
+        day_unpriced_count=day_unpriced_count,
+        day_has_price=day_has_price,
+        day_present_count=day_present_count,
+        day_missing_ids=day_missing_ids,
+        day=day,
+        forced_zero=False,
+    )
+
+
+def _freeze_day_baselines(
+    *,
+    state: _DayLoopState,
+    trading_today: bool,
+    day_opening: bool,
+    day_total_pnl: Optional[int],
+    net_worth_cents: Optional[int],
+) -> None:
+    """把当日基准写回 `state`：开盘日推进 / 非开盘日冻结（口径见 `_freeze_baselines`）。"""
+    (
+        state.prev_total_pnl,
+        state.prev_net_worth,
+        state.prev_level,
+        state.prev_class_level,
+        state.prev_class_mv,
+    ) = _freeze_baselines(
+        trading_today=trading_today,
+        prev_total_pnl=state.prev_total_pnl,
+        day_opening=day_opening,
+        day_total_pnl=day_total_pnl,
+        net_worth_cents=net_worth_cents,
+        prev_net_worth=state.prev_net_worth,
+        collect=state.collect,
+        day_level=state.day_level,
+        prev_level=state.prev_level,
+        split=state.split,
+        day_class_level=state.day_class_level,
+        prev_class_level=state.prev_class_level,
+        day_class_mv=state.day_class_mv,
+        prev_class_mv=state.prev_class_mv,
+    )
+
+
 def _compute_days(
     db: Session,
     family_id: int,
@@ -1663,35 +1889,11 @@ def _compute_days(
         decision_per_pos if positions is decision_positions else _build_per_pos(positions, shares, txns, scan_start)
     )
 
-    days: List[dict] = []
-    day = scan_start
-    prev_net_worth: Optional[int] = None
-    prev_total_pnl: Optional[int] = None
-
-    # ── 归因收集（#2135）：与 scope 差分同构的逐持仓水平值链 ──
-    # `attribution` 非 None 时启用；日历主路径（None）不写一个键。三件套与
-    # scope 严格同口径：
-    #   · `day_level`        当日计入 day_total_pnl 的逐持仓水平值（无价 / 份额≤0
-    #                          的持仓不进，与值循环的 continue 同步 ⇒ 缺席 = 0）；
-    #   · `day_opening_level` **成本缺失**的建仓持仓水平值（`opening_pnl` 的
-    #                          逐笔拆分；成本可用的建仓持仓已计入当日差分，不在此列）；
-    #   · `prev_level`        差分基准，与 `prev_total_pnl` **同一推进条件**冻结 /
-    #                          前进（循环末尾一处收口，见 `if trading_today ...`）。
+    # ── 归因 / 分桶收集开关 ──
+    # `attribution`（#2135）非 None 时收集逐持仓水平值链；`class_breakdown`（首页
+    # 「最新收益」卡）非 None 时按大类累加。两个开关都为 None 时（日历主路径）
+    # 不写一个键、不存一条明细，零额外分配。
     collect = attribution is not None
-    prev_level: Dict[int, int] = {}
-    day_level: Dict[int, int] = {}
-    day_opening_level: Dict[int, int] = {}
-
-    # ── 大类拆分收集（首页「最新收益」卡）：与归因同构，但按 asset_class 聚合 ──
-    # 只按大类累加（O(3)/天），不保存逐持仓明细；`class_breakdown is None` 时
-    # 整块不执行——日历主路径零额外开销。
-    #
-    # 每个**有 daily_pnl 的日子**写一条：
-    #   pnl      各大类当日盈亏（与 daily_pnl 同一基准推进、同一 opening 扣除）
-    #   mv       各大类当日市值（已折 CNY）
-    #   prev_mv  各大类前一基准日市值（收益率分母，与 prev_total_pnl 同步冻结）
-    #   held / present  该大类持有笔数 / 当日有**真报价**的笔数（判断 confirmed/stale）
-    #   estimated 该大类当日价是否含收盘估值定格（#2141）
     split = class_breakdown is not None
     # 分桶键：默认资产大类（首页逐位等价）；调用方可换成账户 / 组合。
     # 注意 `day_split_rows` 的 `class` 字段仍是**真实大类**（前端价格替换依赖它），
@@ -1700,154 +1902,32 @@ def _compute_days(
     # 写出时遍历的键集合：默认三类（首页逐位等价）；分桶时由调用方给出，
     # 保证「没有当日值但有前值」的桶也写出正确的差分（卖出 / 清仓当日）。
     emit_keys = tuple(bucket_keys) if bucket_keys is not None else tuple(CLASS_ORDER)
-    prev_class_level: Dict[str, int] = {}
-    prev_class_mv: Dict[str, int] = {}
-    day_class_level: Dict[str, int] = {}
-    day_class_mv: Dict[str, int] = {}
-    day_class_opening_level: Dict[str, int] = {}
-    day_class_held: Dict[str, int] = {}
-    day_class_present: Dict[str, int] = {}
-    day_estimated_classes: set = set()
 
-    # 账户级调用时决策集（家庭全集）与值集（本账户）是两套；家庭级调用时同一套。
-    per_pos_sets = (value_per_pos,) if value_per_pos is decision_per_pos else (decision_per_pos, value_per_pos)
-
+    state = _DayLoopState(split=split, collect=collect)
+    days: List[dict] = []
+    day = scan_start
     while day <= end:
-        price_book.clear_cache()
-        # 当日是否 A 股开盘日（唯一权威 `core/trading_calendar`，#1217）；
-        # 状态判定与差分基准冻结共用同一次调用。
-        trading_today = is_trading_day(day)
-        day_uses_estimate = False
-        day_level: Dict[int, int] = {}
-        day_opening_level: Dict[int, int] = {}
-        forced_zero = False
-        if split:
-            day_class_level = {}
-            day_class_mv = {}
-            day_class_opening_level = {}
-            day_class_held = {}
-            day_class_present = {}
-            day_estimated_classes = set()
-        day_split_rows: List[dict] = []
-        _advance_per_pos(per_pos_sets, day)
-
-        (
-            day_total_pnl,
-            day_net_worth,
-            day_valued_count,
-            used_estimate,
-            daily_pnl,
-        ) = _value_positions(
+        row, breakdown = _compute_one_day(
+            day=day,
+            state=state,
+            decision_per_pos=decision_per_pos,
             value_per_pos=value_per_pos,
             price_book=price_book,
-            day=day,
+            price_series=price_series,
             today=today,
             estimated_codes=estimated_codes,
-            collect=collect,
-            split=split,
-            bucket_key=bucket_key,
-            attribution=attribution,
-            prev_total_pnl=prev_total_pnl,
-            day_level=day_level,
-            day_opening_level=day_opening_level,
-            day_class_level=day_class_level,
-            day_class_mv=day_class_mv,
-            day_class_opening_level=day_class_opening_level,
-            day_estimated_classes=day_estimated_classes,
-            day_split_rows=day_split_rows,
-        )
-        day_uses_estimate = used_estimate
-
-        (
-            day_has_price,
-            day_priced_count,
-            day_unpriced_count,
-            day_opening,
-            day_missing_ids,
-            day_present_count,
-            day_held_count,
-        ) = _scan_status(
-            decision_per_pos=decision_per_pos,
-            price_series=price_series,
             no_price_ids=no_price_ids,
-            price_book=price_book,
-            day=day,
-            today=today,
-            split=split,
             bucket_key=bucket_key,
-            value_per_pos=value_per_pos,
-            day_class_held=day_class_held,
-            day_class_present=day_class_present,
-        )
-
-        # 状态判定顺序即优先级：休市 → 清仓残值 → no_price → no_position →
-        # 全建仓强制 0 → no_data/closed → partial → 首日 → updown/zero。
-        # 详细口径与每条规则的来源见 `_classify_state`。
-        state_code, daily_pnl, forced_zero = _classify_state(
-            trading_today=trading_today,
-            day_held_count=day_held_count,
-            day_opening=day_opening,
-            daily_pnl=daily_pnl,
-            day_priced_count=day_priced_count,
-            day_unpriced_count=day_unpriced_count,
-            day_has_price=day_has_price,
-            day_present_count=day_present_count,
-            day_missing_ids=day_missing_ids,
-            day=day,
-            forced_zero=forced_zero,
-        )
-
-        row, breakdown, net_worth_cents = _emit_day(
-            day=day,
-            daily_pnl=daily_pnl,
-            state_code=state_code,
-            day_uses_estimate=day_uses_estimate,
-            collect=collect,
-            loop_start=loop_start,
-            forced_zero=forced_zero,
-            day_level=day_level,
-            prev_level=prev_level,
-            day_opening_level=day_opening_level,
-            attribution=attribution,
-            split=split,
-            class_breakdown=class_breakdown,
             emit_keys=emit_keys,
-            day_estimated_classes=day_estimated_classes,
-            day_class_level=day_class_level,
-            prev_class_level=prev_class_level,
-            day_class_opening_level=day_class_opening_level,
-            day_class_mv=day_class_mv,
-            prev_class_mv=prev_class_mv,
-            day_class_held=day_class_held,
-            day_class_present=day_class_present,
-            day_split_rows=day_split_rows,
-            day_valued_count=day_valued_count,
-            day_net_worth=day_net_worth,
-            prev_net_worth=prev_net_worth,
+            attribution=attribution,
+            class_breakdown=class_breakdown,
+            loop_start=loop_start,
         )
         # 输出条件用 loop_start 而非 start（#1926 部分重算），基准推进则在其外。
         if day >= loop_start:
             days.append(row)
             if breakdown is not None:
                 class_breakdown[day.isoformat()] = breakdown
-
-        # 开盘日推进 / 非开盘日冻结，扫描首日与建仓日为例外（详见 `_freeze_baselines`）。
-        prev_total_pnl, prev_net_worth, prev_level, prev_class_level, prev_class_mv = _freeze_baselines(
-            trading_today=trading_today,
-            prev_total_pnl=prev_total_pnl,
-            day_opening=day_opening,
-            day_total_pnl=day_total_pnl,
-            net_worth_cents=net_worth_cents,
-            prev_net_worth=prev_net_worth,
-            collect=collect,
-            day_level=day_level,
-            prev_level=prev_level,
-            split=split,
-            day_class_level=day_class_level,
-            prev_class_level=prev_class_level,
-            day_class_mv=day_class_mv,
-            prev_class_mv=prev_class_mv,
-        )
         day += dt.timedelta(days=1)
 
     return days
