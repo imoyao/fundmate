@@ -45,9 +45,11 @@ export interface PreviewRow extends ImportPreviewRow {
    * 「行的身份字段已被人工改动，服务端指纹作废」。
    *
    * 写入口只有一个：`markHashStale()`（调用点：补码 / 清码 / 债券别名手填 /
-   * 批量填码 / 原地改数量单价）。为什么前端不直接重算哈希——算法在服务端
-   * （`compute_record_hash`），前端复制一份必然漂移；`confirm` 端见到本标记会
-   * 按改后的值重算（`orchestrator_commit`）。
+   * 批量填码 / 原地改数量单价）。补码与清码的 `symbol` 写入另收口在
+   * `codeBinding.setRowsCode()`——预览表里只有它写 `symbol`，两处各写一份必然
+   * 一处漏标。为什么前端不直接重算哈希——算法在服务端（`compute_record_hash`），
+   * 前端复制一份必然漂移；`confirm` 端见到本标记会按改后的值重算
+   * （`orchestrator_commit`）。
    */
   hash_stale?: boolean;
   /**

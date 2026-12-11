@@ -228,6 +228,37 @@ describe("「暂不导入」与可勾选同源", () => {
     expect(r.symbol).toBe("600000");
     expect(w.isRowSelected(r)).toBe(true);
   });
+
+  /**
+   * 「应用到全部」原先不看产品名：理财通 / 支付宝这类多产品账单缺码几十行，
+   * 一个输入框填一个代码会把它们全绑成同一只基金（写进去是错误持仓，只能靠
+   * 撤销一层救回）。多产品时必须拒绝，让用户走按名分组的「匹配基金代码」。
+   */
+  it("缺码行含多个产品时拒绝一次补同一个代码", async () => {
+    const w = setup([
+      row({ symbol: "", name: "国泰国证食品饮料行业指数A" }),
+      row({ symbol: "", name: "宏利消费红利指数A" })
+    ]);
+
+    await w.batchFillCode([...w.previewData.value], "001631");
+
+    expect(w.previewData.value.map(r => r.symbol)).toEqual(["", ""]);
+    expect(mocks.elMessage.warning).toHaveBeenCalled();
+  });
+
+  it("同一产品的多行仍可一次补码", async () => {
+    const w = setup([
+      row({ symbol: "", name: "宏利消费红利指数A" }),
+      row({ symbol: "", name: "宏利消费红利指数A" })
+    ]);
+
+    await w.batchFillCode([...w.previewData.value], "008928");
+
+    expect(w.previewData.value.map(r => r.symbol)).toEqual([
+      "008928",
+      "008928"
+    ]);
+  });
 });
 
 /**

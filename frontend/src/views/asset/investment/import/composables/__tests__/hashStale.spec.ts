@@ -114,20 +114,46 @@ describe("recalcAfterEdit 同时置标（份额/净值也是指纹输入）", ()
 });
 
 describe("源码契约：改 symbol 的写入点必须置标", () => {
-  const WRITE_SITES: Array<[string, string, string]> = [
+  /**
+   * 补码 / 清码只有一个实现（`codeBinding.setRowsCode`）：写 `symbol` 与
+   * `markHashStale` 必须在同一个函数里。此前抽屉与批量入口各写一份，抽屉那份
+   * 漏了份额修边，两处已经开始漂移。
+   */
+  it("唯一写码实现 setRowsCode 同时置标", () => {
+    const body = bodyOf(codeOnly(read("../codeBinding.ts")), "setRowsCode");
+    expect(body).toMatch(/\.symbol\s*=(?!=)/);
+    expect(body).toContain("markHashStale(");
+  });
+
+  /**
+   * 旧写入点必须**委托**给共享实现，不许自己再写一遍 `row.symbol = ...`：
+   * 直接写会绕过「只给真正变了的行置标」与净值回填口径。
+   */
+  const DELEGATED: Array<[string, string, string]> = [
     [
       "补码（名称 → 代码 + 补净值）",
       "../../components/FundMatchDrawer.vue",
       "applyMatch"
     ],
     ["清码（撤销匹配）", "../../components/FundMatchDrawer.vue", "clearMatch"],
-    ["债券别名手填代码", "../../components/ProductCell.vue", "saveSymbolEdit"],
     ["批量填充证券代码", "../useImportWizard.ts", "batchFillCode"]
   ];
 
-  it.each(WRITE_SITES)("%s：%s 的 %s 内有置标", (_label, file, fnName) => {
+  it.each(DELEGATED)("%s：%s 的 %s 委托共享实现", (_label, file, fnName) => {
     const body = bodyOf(codeOnly(read(file)), fnName);
-    // 先确认这确实是个写点：函数体里改了 symbol
+    expect(body).toContain("setRowsCode(");
+    expect(body).not.toMatch(/\.symbol\s*=(?!=)/);
+  });
+
+  /**
+   * 行内改码（打新中签别名 → 上市代码）只有单行、没有产品名分组，仍由单元格
+   * 自己写；但置标不能少（旧指纹是按别名算的）。
+   */
+  it("债券别名手填代码：ProductCell 的 saveSymbolEdit 内有置标", () => {
+    const body = bodyOf(
+      codeOnly(read("../../components/ProductCell.vue")),
+      "saveSymbolEdit"
+    );
     expect(body).toMatch(/\.symbol\s*=(?!=)/);
     expect(body).toContain("markHashStale(");
   });

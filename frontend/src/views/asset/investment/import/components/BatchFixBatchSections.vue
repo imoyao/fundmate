@@ -9,6 +9,7 @@ import { useImportWizardContext } from "../composables/useImportWizardContext";
 import type { FixSectionKey } from "../composables/batchFixLogic";
 import BatchFixSection from "./BatchFixSection.vue";
 import { SECTION_LABELS } from "./batchFixPanelModel";
+import { productNamesOf } from "../composables/codeBinding";
 
 const emit = defineEmits<{ "open-filled": []; "open-repo": [] }>();
 
@@ -46,6 +47,14 @@ function enterSingle(section: FixSectionKey) {
 
 /** 错误行条数（批量模式的提示条与 table 模式引导共用） */
 const errorRowCount = computed(() => fixSectionCounts.value.error);
+
+/** 缺码基金的**产品**数：匹配抽屉按产品名分组，按行数报「只」会报出 62 只 */
+const missingFundProductCount = computed(
+  () =>
+    productNamesOf(
+      getMissingRowsByType(fixSectionRows.value.missingCode, "fund")
+    ).length
+);
 
 /** 逆回购分区【撤销】的可撤目标：解析期自动置的「活钱」，手动设置过的不动 */
 const repoRevertable = computed(() =>
@@ -122,9 +131,7 @@ function viewProblemRows() {
               size="small"
               @click="showMatchDrawer = true"
             >
-              匹配基金代码（{{
-                getMissingRowsByType(fixSectionRows.missingCode, "fund").length
-              }}只）
+              匹配基金代码（{{ missingFundProductCount }}只）
             </el-button>
             <el-input
               v-model="batchCodeInput"
