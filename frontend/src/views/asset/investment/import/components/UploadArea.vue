@@ -84,6 +84,11 @@ const {
           2. 确认日期、基金代码、业务类型、确认金额等关键列是否存在<br />
           3. 文件编码是否为 UTF-8
         </template>
+        <template v-else-if="selectedMode === 'licaitong_fund'">
+          1. 是否为理财通「交易明细」导出的原始 CSV<br />
+          2. 表头是否为：时间、交易方式、来源/去处、产品、金额(元)、当前状态<br />
+          3. 文件是否完整，没有被 Excel 删改过
+        </template>
         <template v-else>
           1. 是否为纯CSV格式（不是.xlsx直接改后缀）<br />
           2. 表头是否与下载的模板完全一致<br />

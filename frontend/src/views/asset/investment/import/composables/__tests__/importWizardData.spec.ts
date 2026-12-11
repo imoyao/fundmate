@@ -14,7 +14,8 @@ const GUIDE_KEYS = [
   "cms_stock",
   "tiantian_fund",
   "alipay_fund",
-  "alipay_pdf"
+  "alipay_pdf",
+  "licaitong_fund"
 ];
 
 const PROPS = [
@@ -30,7 +31,7 @@ const PROPS = [
 ];
 
 describe("createFormatGuides", () => {
-  it("恰好 7 个格式 key，多一个少一个都要红", () => {
+  it("恰好 8 个格式 key，多一个少一个都要红", () => {
     expect(Object.keys(createFormatGuides()).sort()).toEqual(
       [...GUIDE_KEYS].sort()
     );

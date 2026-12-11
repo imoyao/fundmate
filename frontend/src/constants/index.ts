@@ -14,6 +14,7 @@ export const POSITION_SOURCE = {
   BROKER_STD_STOCK: "standard_stock",
   BROKER_ALIPAY: "alipay_fund",
   BROKER_ALIPAY_PDF: "alipay_pdf",
+  BROKER_LICAITONG: "licaitong_fund",
   BROKER_STD_TEMPLATE: "standard_template",
   AI_TXN: "ai_txn",
   AI_HOLDING: "ai_holding",

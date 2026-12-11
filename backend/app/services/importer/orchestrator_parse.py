@@ -30,6 +30,7 @@ from app.services.import_records import (
     StandardTransactionRecord,
     compute_record_hash,
 )
+from app.services.importer.asset_type_scope import resolve_fund_asset_type
 from app.services.importer.batch_duplicate import mark_batch_duplicates
 from app.services.importer.linking import apply_linking_rules
 from app.services.importer.mappings import OP_TYPE_LABEL
@@ -372,17 +373,10 @@ class ParsingMixin:
                 elif r.asset_type in ('stock', 'etf', 'bond'):
                     r.name = stock_map.get(r.symbol, r.symbol)
 
-            if r.asset_type == 'fund' and not r.display_type:
-                r.display_type = fund_type_map.get(fund_code, '')
-                if '货币' in r.display_type:
-                    r.asset_type = 'money_fund'
-
-            # 临时方案：名称关键词兜底（后续依赖元数据同步，届时移除）
-            if r.asset_type == 'fund' and r.name:
-                name_lower = r.name.lower()
-                if any(kw in name_lower for kw in ['货币', '现金', '宝', '增利', '天天益']):
-                    r.asset_type = 'money_fund'
-                    r.display_type = '货币型'
+            # 名录认出这只基金就不按名字改写类型（宝盈系列 133 只名字都含「宝」，
+            # 按「宝」判货基会让它们只记流水、不建持仓）——规则与生效范围见
+            # `asset_type_scope.resolve_fund_asset_type`（2026-12-11 用户裁定收窄）。
+            resolve_fund_asset_type(r, fund_code, fund_name_map, fund_type_map)
 
     def _fill_missing_nav_and_shares(self, records):
         """三件套补齐（金额 / 份额 / 净值，缺哪个补哪个）——口径与边界见 importer/nav_fill。"""

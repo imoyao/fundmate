@@ -454,7 +454,12 @@ export function useImportWizard(
         value: "alipay_pdf",
         logo: "/logos/alipay.svg"
       },
-      { label: "支付宝", value: "alipay_fund", logo: "/logos/alipay.svg" }
+      { label: "支付宝", value: "alipay_fund", logo: "/logos/alipay.svg" },
+      {
+        label: "腾讯理财通",
+        value: "licaitong_fund",
+        logo: "/logos/tencentwm.svg"
+      }
     ];
     if (ledgerType.value === "stock")
       return allModes.filter(
@@ -469,7 +474,8 @@ export function useImportWizard(
           m.value === "standard_fund" ||
           m.value === "tiantian_fund" ||
           m.value === "alipay_fund" ||
-          m.value === "alipay_pdf"
+          m.value === "alipay_pdf" ||
+          m.value === "licaitong_fund"
       );
     return allModes;
   });
@@ -503,13 +509,15 @@ export function useImportWizard(
     if (selectedMode.value === "cms_stock") return "招商证券";
     if (selectedMode.value === "standard_fund") return "基金标准模板";
     if (selectedMode.value === "tiantian_fund") return "天天基金";
+    if (selectedMode.value === "licaitong_fund") return "腾讯理财通";
     return "股票标准模板";
   });
 
   const isFundMode = computed(
     () =>
       selectedMode.value === "standard_fund" ||
-      selectedMode.value === "tiantian_fund"
+      selectedMode.value === "tiantian_fund" ||
+      selectedMode.value === "licaitong_fund"
   );
 
   /** 列定义、宽度预算与取舍理由见 importWizardData.ts */

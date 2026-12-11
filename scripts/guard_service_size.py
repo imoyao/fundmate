@@ -294,6 +294,12 @@ NEW_FILE_LIMITS = {
 # 无法下沉。聚合 / 通知 / watchlist 分组 / 日期集合查询全部下沉到新文件
 # `services/rebalance_alert.py`（走 NEW_FILE_LIMITS），job 只留 8 行接线（1 import +
 # before 快照 + after diff + 一行分发）。max_func/max_cc 未变 = 纯接线增量，非职责膨胀。
+# 2026-12-11 理财通接入 + 货基判定收窄（用户裁定「已确定是基金的不要改」），按 --report 回写：
+# - 新文件 `importer/parsers/licaitong_fund.py`（274 行）与 `importer/asset_type_scope.py`
+#   （55 行，基金类型判定从编排器整段摘出，走新增上限）；
+# - orchestrator_parse.py 550→544：类型判定摘出后**净减** 6 行；
+# - registry.py 65→67（import + register_parser 各一行：新来源注册是必要增量）；
+# - core/constants.py 331→333（PositionSource 枚举 + 中文 label 各一行，来源单一真相源）。
 # 2026-12-06 交易日 / 确认日口径统一：**以净减体量为主**，逐项留痕。
 # - `importer/mcp_flow.py` 800→692：加到 819 就会撞「新增文件 800 行」硬上限，故把
 #   「本地对齐判重」整簇（local_hashes / near_local_index / is_near_duplicate /
@@ -791,7 +797,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # （`fill_missing_nav_and_shares`），本文件只留一行委托。起因是 AI 截图导入补不上
     # 净值：`daily_worth.fund_code` 存裸码，而候选行 symbol 可能是场内形态（SZ161725），
     # 净值/基金表查询双双零命中且不抛异常——口径与剥前缀一并收到 nav_fill。
-    "backend/app/services/importer/orchestrator_parse.py": {'lines': 550, 'max_func': 103, 'max_cc': 27},
+    "backend/app/services/importer/orchestrator_parse.py": {'lines': 544, 'max_func': 103, 'max_cc': 27},
     "backend/app/services/importer/parsers/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     # 2026-12-06 224→234（真实语义修复，非放宽阈值）：支付宝钱包账单只给「交易创建时间」，
     # 原实现把它塞进 confirm_date（把 T 日当确认日用）。改为 trade_date=创建时间、
@@ -803,7 +809,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/importer/parsers/standard.py": {'lines': 320, 'max_func': 66, 'max_cc': 20},
     "backend/app/services/importer/parsers/ths_stock.py": {'lines': 511, 'max_func': 108, 'max_cc': 19},
     "backend/app/services/importer/parsers/tiantian_fund.py": {'lines': 131, 'max_func': 67, 'max_cc': 21},
-    "backend/app/services/importer/registry.py": {'lines': 65, 'max_func': 6, 'max_cc': 3},
+    "backend/app/services/importer/registry.py": {'lines': 67, 'max_func': 6, 'max_cc': 3},
     "backend/app/services/importer/template_config.py": {'lines': 46, 'max_func': 6, 'max_cc': 2},
     "backend/app/services/importer/utils.py": {'lines': 195, 'max_func': 35, 'max_cc': 8},
     "backend/app/services/index_metrics.py": {'lines': 411, 'max_func': 69, 'max_cc': 14},
@@ -1162,7 +1168,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 而是把散在各服务的同族实现搬进一个可被守卫看见的位置。
     "backend/app/core/coerce.py": {'lines': 86, 'max_func': 15, 'max_cc': 4},
     "backend/app/core/config.py": {'lines': 20, 'max_func': 0, 'max_cc': 0},
-    "backend/app/core/constants.py": {'lines': 331, 'max_func': 0, 'max_cc': 0},
+    "backend/app/core/constants.py": {'lines': 333, 'max_func': 0, 'max_cc': 0},
     "backend/app/core/data_sources.py": {'lines': 73, 'max_func': 10, 'max_cc': 3},
     # D135 唯一一处「因接线而增」：`init_db` 的单库 / 双库两条路径各多一行迁移调用
     # （+ 按字母序的 import）。迁移本体在 `core/migrations_snapshots.py`（新文件）——
