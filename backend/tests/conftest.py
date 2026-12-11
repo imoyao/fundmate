@@ -277,35 +277,26 @@ def _isolate_cache_file_dir(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def clean_db(db_env):
-    """每个测试结束后自动清空所有表，保证隔离。
+    """重置进程级状态（限流计数）；DB 隔离由 db_env 的 tmp_path 私有库保证。
 
-    依赖 db_env 而非 app：纯业务用例不必为了清表而构建 Flask app。
+    历史：本夹具曾在 teardown 逐表 DELETE（95 张表 × 全量用例，CI 实测 ~0.14s/次）。
+    2026-12-11 实测确认这段清理是冗余的：
 
-    只删当前会话引擎**实际存在**的表——#1608 后 SessionLocal 统一走路由 maker，clean_db
-    也可能落在被重定向到无表内存库的引擎上（部分 DB 内部单测），避免 NoSuchTableError；
-    若引擎被重定向为非连接对象（如单测用 sentinel），跳过清理。
+    - db_env 每例独占 tmp_path，两份库文件（_fixture_app.db / _fixture_market.db）
+      从模板复制而来，用例结束随 tmp_path 一起丢弃 —— teardown 清的是「本例马上要
+      被删掉的数据」，下例拿到的是全新副本；
+    - 跨用例污染探针实测：前例写入哨兵行、后例读同表，禁用 DELETE 后两例均通过
+      （app 域与 market 域各测一遍），证明隔离不依赖这段清理；
+    - 反而是误伤面：`test_hot_codes_dual_domain.py` 曾踩到它删掉测试自己 patch 的
+      「全局可见 user 表」，导致该测试 teardown 报 no such table。
+
+    注意 **不要** 顺手删掉本夹具：ratelimit 是进程级状态，不随库隔离而重置 ——
+    `/api/auth/resolve/` 每例都打同一 IP，累计到阈值会让后续用例莫名 429。
     """
-    # 限流计数是**进程级**状态，不随库清空而重置：`/api/auth/resolve/` 每个用例都打
-    # 同一个来源 IP，累计到阈值会让后续用例莫名 429（顺序依赖的 flaky）。每个用例前清空。
     from app.core import ratelimit
 
     ratelimit.reset_all()
     yield
-    from sqlalchemy import inspect
-
-    from app.core.database import SessionLocal  # 延迟导入
-
-    session = SessionLocal()
-    try:
-        existing = set(inspect(session.bind).get_table_names())
-    except Exception:
-        existing = set()
-    # 按依赖逆序删除，避免外键错误
-    for table in reversed(Base.metadata.sorted_tables):
-        if table.name in existing:
-            session.execute(table.delete())
-    session.commit()
-    session.close()
 
 
 # -------------------- 测试辅助 fixtures --------------------
