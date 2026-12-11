@@ -494,6 +494,17 @@ NEW_FILE_LIMITS = {
 #   **分支顺序、检查点位置、落库时机逐行等价**（原 `for...else` 的两次失败分支改为
 #   成功即 return、落到函数尾部，语义不变）。行数涨的是 6 个新函数的签名、docstring
 #   与函数间空行——真实逻辑一行没加，故不做「为压行数而合并函数」的倒退。
+# 2026-12-11 `services/pnl/today_pnl.py` 按阶段拆分，按 `--report` 回写一条
+# （max_func / max_cc 大幅收紧，行数小幅增长全是签名与 docstring）：
+# - `services/pnl/today_pnl.py` 553→622 / max_func 182→**108** / max_cc 37→21。
+#   `build_today_pnl` 原是 182 行 / cc37 的单函数：作用域裁剪、无价集合、
+#   `_compute_days` 十参调用、「最近有价日」选取、逐桶出 groups、整卡状态、
+#   classes 占比、家庭总资产占比、信封组装全在一条直线上。拆出
+#   `_resolve_value_positions` / `_ordered_keys` / `_day_record`（含 `_compute_days`
+#   十参调用与 target/rec 选取）/ `_build_groups`（逐桶遍历 + 三个分子同轮累加）/
+#   `_overall_status` / `_invested_ratio`，主函数只留编排。桶循环的「Σ 分项 ≡ 合计」
+#   仍由同一轮累加保证（`_build_groups` 一次返回 groups 与三个分子），口径零变化。
+#   行数增量＝6 个新函数的签名、docstring 与空行，逻辑一行未加。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -1092,7 +1103,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/thermometer/sw_industry_source.py": {'lines': 238, 'max_func': 30, 'max_cc': 12},
     "backend/app/services/thermometer/wind_turnover.py": {'lines': 145, 'max_func': 40, 'max_cc': 9},
     "backend/app/services/thermometer/wind_valuation.py": {'lines': 122, 'max_func': 36, 'max_cc': 7},
-    "backend/app/services/pnl/today_pnl.py": {'lines': 553, 'max_func': 182, 'max_cc': 37},
+    "backend/app/services/pnl/today_pnl.py": {'lines': 622, 'max_func': 108, 'max_cc': 21},
     # 2026-12-10 架构审计批次 H：build_trade_timeline 235 行 / cc35 拆为状态对象
     # _ReplayState + 取流水 / 推进资金流 / 写输出 / 汇总四个辅助函数，按 --report
     # 实测 max_func 235→87、max_cc 35→12；lines 497→587 为函数签名、解包与空行的
