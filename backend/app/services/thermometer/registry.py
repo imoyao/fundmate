@@ -32,6 +32,13 @@ from sqlalchemy import func
 from app.domains.temperature.models import MarketSingleValue
 from app.services.thermometer.southern_bonus import ZONE_RANGES, zone_of
 
+# ── 能力声明取值（#3571 信息架构准入规则①）──
+# 每个温度计必须声明它能提供什么，UI 按声明降级，不许出现「图是空的但没人知道为什么」。
+# 取值集中在此，禁止在 spec 里裸写字符串。
+ZONE_GENERIC = 'generic'  # 通用五档（zone_of），可直接贴 TemperatureLevelBadge
+ZONE_CUSTOM = 'custom'  # 有自定义区间说明（如红利的 zone_distribution），仍可贴档
+ZONE_NONE = 'none'  # 语义未实证，不贴档——只显示裸值 + 来源（如 PH/TF）
+
 #: 少于此天数的序列不算「有历史分位」（不足口径时宁可不显示，也不给假精度）
 MIN_PERCENTILE_DAYS = 20
 #: 走势/涨跌比较窗口（交易日）
@@ -56,6 +63,10 @@ class ThermometerSpec:
     topic_keywords: Tuple[str, ...] = ()
     #: 是否参与「产品 → 温度计」绑定（综合温度作为兜底，始终可选）
     bindable: bool = False
+    #: 是否具备可回看的历史序列（无历史时 UI 显示「无历史」而非画空图，#3571）
+    has_history: bool = True
+    #: 档位方案：generic / custom / none（none=语义未实证不贴档，#3571）
+    zone_scheme: str = ZONE_GENERIC
     extra: Dict[str, Any] = field(default_factory=dict)
 
 
@@ -72,6 +83,7 @@ SPECS: Tuple[ThermometerSpec, ...] = (
         source='composite_temperature',
         item_name='',
         bindable=True,
+        has_history=False,  # 从不落库：概览实时算，历史接口按分项回算（#3568）后才具备
         extra={'fallback': True},
     ),
     ThermometerSpec(
@@ -111,6 +123,7 @@ SPECS: Tuple[ThermometerSpec, ...] = (
         link='https://wap.southernfund.com/new/#/micro/bonusThermometer/index',
         topic_keywords=('红利', '股息', '低波'),
         bindable=True,
+        zone_scheme=ZONE_CUSTOM,
     ),
     ThermometerSpec(
         key='military',
@@ -125,6 +138,7 @@ SPECS: Tuple[ThermometerSpec, ...] = (
         link='https://app.jiucaishuo.com/',
         topic_keywords=('军工', '国防', '航天', '航空'),
         bindable=True,
+        zone_scheme=ZONE_NONE,  # PH 值语义未实证，五档贴档是伪解读（#3570）
     ),
     ThermometerSpec(
         key='fear',
@@ -249,6 +263,10 @@ def build_card(
         'signal': spec.signal,
         'unit': spec.unit,
         'link': spec.link,
+        # 能力声明（#3571）：UI 据此降级，不再靠 trend/extra 空数组猜「有没有历史」
+        'has_history': spec.has_history,
+        'zone_scheme': spec.zone_scheme,
+        'bindable': spec.bindable,
         'value': value,
         'level': zone or ('暂无数据' if value is None else ''),
         'zone': zone,

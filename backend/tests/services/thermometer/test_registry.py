@@ -45,6 +45,29 @@ def test_build_card_delta_uses_thirty_day_base():
     assert card['bound'] == {'count': 0, 'names': []}
 
 
+def test_specs_declare_capabilities():
+    """#3571：每个指标必须声明三项能力，取值合法（准入规则①）。"""
+    schemes = {registry.ZONE_GENERIC, registry.ZONE_CUSTOM, registry.ZONE_NONE}
+    for spec in registry.SPECS:
+        assert isinstance(spec.has_history, bool), spec.key
+        assert isinstance(spec.bindable, bool), spec.key
+        assert spec.zone_scheme in schemes, spec.key
+    # 语义未实证的军工 PH 值不贴档；从不落库的 composite 无历史
+    assert registry.SPECS_BY_KEY['military'].zone_scheme == registry.ZONE_NONE
+    assert registry.SPECS_BY_KEY['composite'].has_history is False
+
+
+def test_build_card_exposes_capabilities():
+    """#3571：能力字段必须透出到 card，UI 才能按声明降级。"""
+    spec = registry.SPECS_BY_KEY['military']
+    card = registry.build_card(spec, value=42, as_of=date(2026, 12, 10), series=_series([40, 42]))
+    assert card['has_history'] is True
+    assert card['zone_scheme'] == 'none'
+    assert card['bindable'] is True
+    composite = registry.build_card(registry.SPECS_BY_KEY['composite'], value=55, as_of=None, series=[])
+    assert composite['has_history'] is False
+
+
 def test_build_card_without_value_is_explicit_not_zero():
     spec = registry.SPECS_BY_KEY['dividend']
     card = registry.build_card(spec, value=None, as_of=None, series=[])

@@ -27,9 +27,22 @@ export function percentileText(card: ThermometerCard): string {
   if (card.percentile !== null && card.percentile !== undefined) {
     return `${card.percentile}%`;
   }
-  if (card.extra.no_history) return "不落历史";
+  if (!card.has_history || card.extra.no_history) return "无历史";
   if (card.extra.partial_history) return "历史不足";
   return "—";
+}
+
+/**
+ * 迷你走势区的降级文案（#3571）：返回 null 表示可画 spark。
+ *
+ * 能力声明优先于数据长度——`has_history=false` 的指标显示「无历史」而不是
+ * 留一块空白让人以为图坏了；声明有历史但 trend 不足 2 点（首日 / 回算未就绪）
+ * 显示「历史暂不可用」。旧口径靠 `trend.length` 猜能力，正是空图长期无人发现的根因。
+ */
+export function historyDisplayText(card: ThermometerCard): string | null {
+  if (!card.has_history || card.extra.no_history) return "无历史";
+  if (card.trend.length <= 1) return "历史暂不可用";
+  return null;
 }
 
 /**
