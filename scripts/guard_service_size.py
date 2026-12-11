@@ -904,7 +904,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-10 架构审计批次 2（P1）：_compute_days 拆为同模块 6 个辅助函数 +
     # _PriceBook 状态对象；按 --report 实测收紧 2329→2293 / 687→247 / 106→28，
     # 三个维度全部下降，口径与对外契约不变（121 项盈亏测试全绿）。
-    "backend/app/services/pnl/pnl_calendar.py": {'lines': 2293, 'max_func': 247, 'max_cc': 28},
+    # 2026-12-11 批次 5：逐日循环再拆出 `_DayLoopState`（跨日基准 + 当日容器）与
+    # `_compute_one_day`（估值→判定→出行→冻结），`build_daily_pnl_series` 的物化取行
+    # 与 payload 拼装拆成 `_materialized_metas` / `_daily_payload`；按 --report 实测
+    # max_func 247→165、max_cc 28→22，lines 2293→2373 为 5 个新函数签名 + 状态类的
+    # 结构成本，非逻辑膨胀（124 项盈亏测试全绿）。
+    "backend/app/services/pnl/pnl_calendar.py": {'lines': 2373, 'max_func': 165, 'max_cc': 22},
     "backend/app/services/pnl/pnl_cleared_residual.py": {'lines': 113, 'max_func': 18, 'max_cc': 5},
     "backend/app/services/pnl/pnl_fees.py": {'lines': 97, 'max_func': 17, 'max_cc': 6},
     "backend/app/services/pnl/pnl_service.py": {'lines': 211, 'max_func': 36, 'max_cc': 7},
