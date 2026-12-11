@@ -115,15 +115,17 @@ jobs:
     needs: changes
     if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.backend == 'true' }}
     runs-on: ubuntu-latest
-    # 分片并行 + xdist（激进试跑，源 PR #2266）：2 片 × 每片 -n auto（4 worker）≈ 8 路。
-    # 线上 runner 4C/16G/14G盘：两片各在独立 runner（独立内存/磁盘）+ 每片 4 worker 跑不相交子集；
+    # 分片并行 + xdist（激进试跑，源 PR #2266）：3 片 × 每片 -n auto（4 worker）≈ 12 路。
+    # 线上 runner 4C/16G/14G盘：三片各在独立 runner（独立内存/磁盘）+ 每片 4 worker 跑不相交子集；
     # 磁盘合计≈单跑（#1821 的 TEMP 爆盘是「保留全部×3 会话」所致，已被 retention 治住，非 xdist 之过）。
     # 本地 OOM/磁盘顾虑 ≠ 线上成立——先激进跑通，有报错再按实际调（真 OOM 就 -n 2 / 加细片）。
-    # 用 matrix 而非新增 job：**job 数不变 ⇒ 不用动下面 gate.needs**（#1559/#1560 两次都是
-    # 合并冲突把 gate.needs 里的 job 弄丢）。fail-fast:false 让另一片跑完再判，别早停。
+    # 切分按实测单例成本而非用例数：services 5372 例/136s（0.025s/例）vs 原 rest 3153 例/236s
+    # （0.075s/例，差 3 倍）⇒ 把原 rest 按 domains/misc 再切一刀；只按用例数均分会让重片继续拖住墙钟。
+    # 用 matrix 扩值而非新增 job 定义：**job 定义不变 ⇒ 不用动下面 gate.needs**（#1559/#1560 两次都是
+    # 合并冲突把 gate.needs 里的 job 弄丢）。fail-fast:false 让其它片跑完再判，别早停。
     strategy:
       matrix:
-        shard: [services, rest]
+        shard: [services, domains, misc]
       fail-fast: false
     # 防 pytest 偶发 hang 卡满 GitHub 默认 6h 兜底：单进程后端测试正常 ~19min，给 30min 余量（#1596 排查 CI 卡死）
     timeout-minutes: 30
@@ -267,21 +269,28 @@ jobs:
       - name: 守卫:资产分布图统一复用
         run: python ../scripts/guard_no_duplicate_pie.py
 
-      # 排除需联网的 slow 测试；按 matrix.shard 只跑本片（两片不相交），片内 -n auto 多 worker 并行
+      # 排除需联网的 slow 测试；按 matrix.shard 只跑本片（三片不相交），片内 -n auto 多 worker 并行
+      # 三片：services=tests/services；domains=tests/domains；misc=其余（含 core/tools/根目录单测）。
       - name: 运行测试 (${{ matrix.shard }})
         run: |
-          if [ "${{ matrix.shard }}" = "services" ]; then
-            pdm run python -m pytest -n auto -m "not slow" tests/services
-          else
-            pdm run python -m pytest -n auto -m "not slow" tests --ignore=tests/services
-          fi
+          case "${{ matrix.shard }}" in
+            services)
+              pdm run python -m pytest -n auto -m "not slow" tests/services
+              ;;
+            domains)
+              pdm run python -m pytest -n auto -m "not slow" tests/domains
+              ;;
+            misc)
+              pdm run python -m pytest -n auto -m "not slow" tests --ignore=tests/services --ignore=tests/domains
+              ;;
+          esac
 
       # TD-012 真 PG 迁移验证：必须**串行**（-n 0）。_pg_add_check_constraints 先
-      # inspect 反射判重再发 ALTER，两步非原子；上面常规测试是 2 片 × -n auto ≈ 8 worker，
+      # inspect 反射判重再发 ALTER，两步非原子；上面常规测试是 3 片 × -n auto ≈ 12 worker，
       # 并发跑同一个 PG 会互相撞 "already exists"（#2986 模板并发写坏是同源教训）。
-      # 只在 services 分片跑一次，避免两个 matrix 实例重复执行。
+      # 只在 services 分片跑一次，避免多个 matrix 实例重复执行。
       # ⚠️ TEST_POSTGRES_URL 必须**只挂本 step**：挂到 job 级会让上面常规
-      # `pytest -n auto ... tests --ignore=tests/services` 也收集这份用例且不 skip，
+      # `pytest -n auto ... tests --ignore=tests/services --ignore=tests/domains` 也收集这份用例且不 skip，
       # 4 worker 并发撞反射判重（"already exists"）。step 级注入 ⇒ 常规分片自然 skip。
       # 无该变量时用例自己 skip（本机开发），语义结论只以本步骤的 CI 日志为准。
       - name: PG 真库迁移验证
