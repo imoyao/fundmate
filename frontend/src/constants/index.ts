@@ -264,6 +264,7 @@ export type AllocationType =
 export const TEMP_SOURCE_LABELS: Record<string, string> = {
   jiucaishuo_fear: "韭圈儿",
   jiucaishuo_medium: "韭圈儿",
+  jiucaishuo_industry: "韭圈儿",
   qieman: "且慢",
   youzhiyouxing: "有知有行",
   jisilu_cb: "集思录",
