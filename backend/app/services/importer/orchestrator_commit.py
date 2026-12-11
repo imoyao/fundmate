@@ -227,6 +227,10 @@ class CommitMixin:
             # 利息行与税行各自成孤儿，前端「按组折叠」在历史数据上永久失效。
             link_group_id=row.get('link_group_id') or None,
             consumed_by=row.get('consumed_by') or '',
+            # #3565 净值溯源：预览行原样带回（nav_source 为被覆盖前的源列净值），
+            # 缺键/None = 未覆盖，落到 _build_import_data 后 extra 不写 nav_source
+            nav_basis=row.get('nav_basis') or '',
+            nav_source=_opt_decimal(row.get('nav_source')),
         )
         if row.get('hash_stale'):  # 已补选代码：旧 hash 按空 symbol 算，须按新 symbol 重算
             # commit() 不会为 None 补算；留着旧 hash 会让这条记录永远撞不上（重导即翻倍）

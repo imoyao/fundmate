@@ -773,7 +773,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # - orchestrator_parse 547→557 / 89→98：_rows_from_records 增「算 hash 之后、
     #   构造预览行之前」的校验调用与两列下发；顺序不可调（指纹含 nav），注释必须留在原地。
     # 三项复杂度只有 max_func 升，max_cc 持平——新增的是顺序与赋值，不是分支。
-    "backend/app/services/import_records.py": {'lines': 196, 'max_func': 30, 'max_cc': 4},
+    # 2026-12-11 196→200（#3565 净值溯源，真实契约扩展）：同 dataclass 增 nav_source
+    # （被容差覆盖前的源列净值），与 nav_basis 同族；max_func / max_cc 未动。
+    "backend/app/services/import_records.py": {'lines': 200, 'max_func': 30, 'max_cc': 4},
     "backend/app/services/importer/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/importer/base.py": {'lines': 215, 'max_func': 32, 'max_cc': 6},
     "backend/app/services/importer/candidates.py": {'lines': 120, 'max_func': 49, 'max_cc': 15},
@@ -804,7 +806,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 转账闭环（_commit_transfer_rows）、行→记录映射（_preview_row_to_record）各成方法。
     # lines 587→615 是三个 helper 的签名与「透传纪律」docstring（venue/净额/配对组的踩坑史），
     # max_func 107→70、max_cc 27→16 均为实测收紧（导入落库 43 passed）。
-    "backend/app/services/importer/orchestrator_commit.py": {'lines': 615, 'max_func': 70, 'max_cc': 16},
+    # 2026-12-11 615→619（#3565 净值溯源）：_preview_row_to_record 增 nav_basis /
+    # nav_source 透传（预览行是唯一信号源，commit 侧必须带回）；max_func / max_cc 未动。
+    "backend/app/services/importer/orchestrator_commit.py": {'lines': 619, 'max_func': 70, 'max_cc': 16},
     # 2026-12-10 架构审计批次 5：E 账户对账族（reconcile_holdings / _execute_cover /
     # attribute_holdings / get_reconciliation / _find_channel_position_id /
     # _build_conflict_item）整体搬到 orchestrator_reconcile.HoldingsReconcileMixin，
@@ -820,7 +824,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # （`fill_missing_nav_and_shares`），本文件只留一行委托。起因是 AI 截图导入补不上
     # 净值：`daily_worth.fund_code` 存裸码，而候选行 symbol 可能是场内形态（SZ161725），
     # 净值/基金表查询双双零命中且不抛异常——口径与剥前缀一并收到 nav_fill。
-    "backend/app/services/importer/orchestrator_parse.py": {'lines': 544, 'max_func': 103, 'max_cc': 27},
+    # 2026-12-11 544→564 / 103→106 / 27→28（#3565 净值溯源落库）：_rows_from_records
+    # 增 nav_source 下发（与 nav_basis/nav_warning 同位）；_build_import_data 增 extra
+    # 构造（nav_basis 非空的基金类行写 {'nav_basis', 'nav_source'} JSON，经写入层既有
+    # extra 透传落库）。新增是一条 if 分支 + 一个 json.dumps，max_cc +1 与之对应。
+    "backend/app/services/importer/orchestrator_parse.py": {'lines': 564, 'max_func': 106, 'max_cc': 28},
     "backend/app/services/importer/parsers/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     # 2026-12-06 224→234（真实语义修复，非放宽阈值）：支付宝钱包账单只给「交易创建时间」，
     # 原实现把它塞进 confirm_date（把 T 日当确认日用）。改为 trade_date=创建时间、
