@@ -9,7 +9,8 @@
 规则本身很短：
 - ``datetime`` → 取 ``.date()``
 - ``date`` → 原样
-- ``None`` → 回退业务日（``today_shanghai()``）
+- ISO 字符串（含 ``YYYY-MM-DD HH:MM:SS.ffffff``）→ 取前 10 位解析
+- ``None`` / 解析不了 → 回退业务日（``today_shanghai()``）
 
 为什么需要它：红利温度的数据日期是上游交易日（比采集日晚 1 天），
 按「今天」删同日旧行会漏删、重跑撞唯一键（``uq_single_source_name_date``）；
@@ -31,4 +32,10 @@ def as_date(value: Any) -> date:
         return value.date()
     if isinstance(value, date):
         return value
+    if isinstance(value, str):
+        # 库内历史脏值带时间戳；不能回退到今天，否则 7 月的数据会被算到 12 月。
+        try:
+            return date.fromisoformat(value[:10])
+        except ValueError:
+            pass
     return today_shanghai()
