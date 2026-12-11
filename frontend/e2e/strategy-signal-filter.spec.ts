@@ -87,6 +87,14 @@ const SIGNALS = {
 const SUMMARY = {
   symbol_count: 2,
   total_early_exit_cost: -1240.5,
+  // 2026-12-10 契约：躲过/少赚双桶恒正 + 基准日（桩必须比真实契约更严格）
+  early_exit_split: {
+    dodge_amount: 435871.36,
+    dodge_count: 14,
+    gain_amount: 82300,
+    gain_count: 3,
+    window_end: "2026-12-04"
+  },
   avg_hold_days: 128.4,
   avg_chase_buy_ratio: 33.3,
   dominant_style: "trend",
