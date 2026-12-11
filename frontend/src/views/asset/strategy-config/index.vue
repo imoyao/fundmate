@@ -84,10 +84,13 @@
         :status="statusFilter"
         :loading="diagnosisLoading"
         :error="diagnosisError"
+        :focus-note="focusMessage"
+        :highlight-symbol="highlightSymbol"
         @retry="loadDiagnosis"
         @strategy-change="onStrategyChange"
         @status-change="onStatusChange"
         @reset-filters="resetFilters"
+        @clear-focus="clearFocus"
       />
     </div>
   </div>
@@ -100,18 +103,36 @@
  * 页面只做编排：两段区块 + 作用域选择器。取数、编辑态、失败态分别由
  * `useStrategyConfig` 与两个卡片组件自己承担（页面规模门禁 #980）。
  */
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import { getPortfolios, type PortfolioItem } from "@/api/portfolio";
 import AllocationTargetCard from "./components/AllocationTargetCard.vue";
 import StrategyDiagnosisCard from "./components/StrategyDiagnosisCard.vue";
 import {
+  focusNote,
+  parseFocusQuery,
+  strategyName
+} from "./components/diagnosisModel";
+import {
   useAllocationTargets,
   useStrategyDiagnosis
 } from "./useStrategyConfig";
 
 defineOptions({ name: "StrategyConfig" });
+
+const route = useRoute();
+const router = useRouter();
+
+/**
+ * 深链焦点（#3557）：站内消息点进来时带 `?symbol=&strategy=`。
+ *
+ * 为什么焦点放在页面这一层而不是 composable 里：它有两个来源——URL（首次进入、
+ * 以及页面已打开时再点一条消息）与用户动作（「查看全部」清空）。`useRoute` 只有在
+ * 组件里调用才是响应式的，composable 里拿不到「同一路由参数变了」这个事件。
+ */
+const focus = ref(parseFocusQuery(route.query));
 
 /** 0 = 家庭级（后端用 `portfolio_id` 缺省表达）；组合 id 原样透传 */
 const scopeValue = ref(0);
@@ -143,11 +164,62 @@ const {
   selectedStrategyCodes,
   statusFilter,
   visibleItems,
+  focusStrategy,
+  highlightSymbol,
   loadDiagnosis,
   onStrategyChange,
   onStatusChange,
   resetFilters
-} = useStrategyDiagnosis();
+} = useStrategyDiagnosis(focus);
+
+/** 提示条里的策略名：注册表里有就用中文名，没有就原样显示 code（不猜） */
+const focusStrategyLabel = computed(() =>
+  strategyName(strategies.value, focusStrategy.value ?? "")
+);
+
+/**
+ * 焦点标的是否真的在渲染出来的列表里。
+ *
+ * 用 `visibleItems`（已过节流与状态档）而不是 `diagnosis.items`：
+ * 用户看到的是前者，判断「他在页面上能不能找到这一行」必须以它为准。
+ */
+const hasFocusedRow = computed(() => {
+  const symbol = highlightSymbol.value;
+  if (!symbol) return true;
+  return visibleItems.value.some(item => item.symbol === symbol);
+});
+
+/** 提示条文案（null = 不是深链进入，不渲染） */
+const focusMessage = computed(() =>
+  focusNote(focus.value, focusStrategyLabel.value, hasFocusedRow.value)
+);
+
+/**
+ * 深链出口（#3557）：筛选回全量、焦点清空，地址栏一并去掉 query。
+ *
+ * 只清筛选不清 URL，会让用户刷新后又落回被筛过的视图——「我明明点了查看全部」。
+ */
+function clearFocus() {
+  resetFilters();
+  if (Object.keys(route.query).length > 0) {
+    void router.replace({ path: route.path, query: {} });
+  }
+}
+
+/**
+ * 页面已打开时再点一条消息 ⇒ 只变了 query，组件不会重建。
+ * 按「解析结果是否变化」判断，避免 `replace` 清 query 后自己触发一次多余重载
+ * （那会把刚拉到的全量结果再拉一遍，真库上这一下要读遍持仓净值序列）。
+ */
+watch(
+  () => route.query,
+  next => {
+    const parsed = parseFocusQuery(next);
+    if (JSON.stringify(parsed) === JSON.stringify(focus.value)) return;
+    focus.value = parsed;
+    void loadDiagnosis();
+  }
+);
 
 const currentPortfolioName = computed(
   () => portfolioOptions.value.find(p => p.id === scopeValue.value)?.name ?? ""

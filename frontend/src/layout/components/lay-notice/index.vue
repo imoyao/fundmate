@@ -10,6 +10,7 @@ import {
   type NotificationItem
 } from "@/api/notification";
 import { noticeTabs, toListItem, type ListItem } from "./data";
+import { deeplinkTarget } from "./deeplink";
 import NoticeList from "./components/NoticeList.vue";
 import BellIcon from "~icons/ep/bell";
 
@@ -85,34 +86,28 @@ const onVisibleChange = (visible: boolean) => {
   if (visible) void fetchList();
 };
 
-/** 点击单条 → 深链目标：调仓类 → 组合详情/自选页；报告类 → 投资复盘页；其余仅已读。 */
-function deeplinkTarget(item: ListItem): string | null {
-  if (item.category === "report") return "/analysis";
-  if (item.category !== "rebalance") return null;
-  const codes = (item.sourceKey ?? "")
-    .split(",")
-    .map(s => s.trim())
-    .filter(Boolean);
-  if (codes.length === 1) {
-    return `/portfolio/${encodeURIComponent(codes[0])}`;
-  }
-  return "/watchlist";
-}
-
-/** 点击单条 → 乐观置为已读，失败回滚并提示；调仓/报告类同时深链 */
+/**
+ * 点击单条 → 乐观置为已读，失败回滚并提示；随后按类别深链。
+ *
+ * 跳转放在「是否刚变已读」之外（#3558）。此前 `is_read` 为真就整段 `return`，
+ * 把跳转一起短路了：用户第一次点只是消红点，想去页面核对时再点就毫无反应。
+ * 「别重复打已读接口」和「能不能去现场」是两件事，不该共用一个 return。
+ */
 const onRead = async (item: ListItem) => {
   const target = items.value.find(row => row.id === item.id);
-  if (!target || target.is_read) return;
-  target.is_read = true;
-  unreadCount.value = Math.max(0, unreadCount.value - 1);
-  try {
-    await markNotificationRead(item.id);
-  } catch (e) {
-    target.is_read = false;
-    unreadCount.value += 1;
-    console.debug("[lay-notice] 标记已读失败，已回滚", e);
-    ElMessage.warning("标记已读失败，请稍后重试");
-    return;
+  if (!target) return;
+  if (!target.is_read) {
+    target.is_read = true;
+    unreadCount.value = Math.max(0, unreadCount.value - 1);
+    try {
+      await markNotificationRead(item.id);
+    } catch (e) {
+      target.is_read = false;
+      unreadCount.value += 1;
+      console.debug("[lay-notice] 标记已读失败，已回滚", e);
+      ElMessage.warning("标记已读失败，请稍后重试");
+      return;
+    }
   }
   const path = deeplinkTarget(item);
   if (path) void router.push(path);

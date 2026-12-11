@@ -28,6 +28,16 @@
       </div>
 
       <template v-else>
+        <!-- 深链提示条（#3557）：从站内消息跳进来时筛选被 URL 改过，必须明写出来，
+             否则「信号怎么变少了」会被当成数据问题。排在筛选条**上方**：
+             它解释的是「下面这个筛选为什么不是全选」。 -->
+        <div v-if="focusNote" class="diagnosis-card__focus" role="status">
+          <span class="diagnosis-card__focus-text">{{ focusNote }}</span>
+          <el-button text size="small" @click="emit('clear-focus')">{{
+            FILTER_LABELS.showAll
+          }}</el-button>
+        </div>
+
         <!-- 筛选区只在「有持仓」时出现：没有标的可选的时候摆一个选择器是空控件。
              但「筛选后无匹配」必须保留它——否则用户没有任何入口把范围改回来。 -->
         <StrategyFilterBar
@@ -63,6 +73,7 @@
             :items="filteredItems"
             :behavior="behavior"
             :strategies="strategies"
+            :highlight-symbol="highlightSymbol"
           />
         </template>
       </template>
@@ -117,6 +128,10 @@ const props = withDefaults(
     error?: boolean;
     /** 行为画像单独失败：只降级横条，不进入整卡失败态 */
     behaviorError?: boolean;
+    /** 深链提示文案（null = 不是从消息跳进来的，不渲染提示条） */
+    focusNote?: string | null;
+    /** 深链要定位的标的代码（null = 不定位），用于滚动与高亮 */
+    highlightSymbol?: string | null;
   }>(),
   {
     strategies: () => [],
@@ -124,7 +139,9 @@ const props = withDefaults(
     status: "all",
     loading: false,
     error: false,
-    behaviorError: false
+    behaviorError: false,
+    focusNote: null,
+    highlightSymbol: null
   }
 );
 
@@ -133,6 +150,7 @@ const emit = defineEmits<{
   (e: "strategy-change", codes: string[]): void;
   (e: "status-change", status: StatusFilter): void;
   (e: "reset-filters"): void;
+  (e: "clear-focus"): void;
 }>();
 
 /** 转发筛选事件：组件只转达，要不要发请求由 composable 决定 */
@@ -169,6 +187,20 @@ const filteredItems = computed<DiagnosisItem[]>(() =>
     font-size: var(--text-label);
     line-height: 1.6;
     color: var(--text-tertiary-ink);
+  }
+
+  /* 深链提示条：与筛选区左对齐、同一行内给出「查看全部」出口 */
+  &__focus {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: center;
+  }
+
+  &__focus-text {
+    font-size: var(--text-label);
+    line-height: 1.6;
+    color: var(--text-secondary);
   }
 
   &__empty {

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ref } from "vue";
 import type { DiagnosisData } from "@/api/strategyEngine";
+import type { DiagnosisFocus } from "../components/diagnosisModel";
 
 /**
  * `useStrategyConfig` 的筛选态与请求竞态（设计 §2.4 / §7.1，PRD 6.2 / 6.3）。
@@ -319,6 +321,66 @@ describe("重置筛选（P1-3）", () => {
     expect(statusFilter.value).toBe("alerting");
     resetFilters();
     expect(statusFilter.value).toBe("all");
+  });
+});
+
+describe("深链焦点（#3557）", () => {
+  it("带 strategy 焦点：首屏只按该策略请求，并把选择回填成它", async () => {
+    const focus = ref<DiagnosisFocus | null>({
+      symbol: "000001",
+      strategy: "swing"
+    });
+    const { loadDiagnosis, selectedStrategyCodes, highlightSymbol } =
+      useStrategyDiagnosis(focus);
+    await loadDiagnosis();
+
+    // 一次请求、直接带 code（不是「先全量再筛一次」——真库全量要读遍净值序列）
+    expect(mocks.getEngineDiagnosis).toHaveBeenCalledTimes(1);
+    expect(mocks.getEngineDiagnosis).toHaveBeenCalledWith(["swing"]);
+    // 选择器必须与「这次请求实际用了什么」一致，否则页面显示全选却只有一条策略的信号
+    expect(selectedStrategyCodes.value).toEqual(["swing"]);
+    expect(highlightSymbol.value).toBe("000001");
+  });
+
+  it("只有 symbol 焦点：策略仍是全量，不传 strategy", async () => {
+    const focus = ref<DiagnosisFocus | null>({
+      symbol: "000001",
+      strategy: null
+    });
+    const { loadDiagnosis, highlightSymbol } = useStrategyDiagnosis(focus);
+    await loadDiagnosis();
+
+    const [firstArg] = mocks.getEngineDiagnosis.mock.calls[0];
+    expect(firstArg).toBeUndefined();
+    expect(highlightSymbol.value).toBe("000001");
+  });
+
+  it("resetFilters 清空焦点：高亮与提示条随之消失", async () => {
+    const focus = ref<DiagnosisFocus | null>({
+      symbol: "000001",
+      strategy: "swing"
+    });
+    const { loadDiagnosis, resetFilters, highlightSymbol, focusStrategy } =
+      useStrategyDiagnosis(focus);
+    await loadDiagnosis();
+    expect(focusStrategy.value).toBe("swing");
+
+    resetFilters();
+
+    expect(focus.value).toBeNull();
+    expect(highlightSymbol.value).toBeNull();
+    expect(focusStrategy.value).toBeNull();
+  });
+
+  it("无焦点时行为与改造前一致（回归）", async () => {
+    const { loadDiagnosis, selectedStrategyCodes, highlightSymbol } =
+      useStrategyDiagnosis();
+    await loadDiagnosis();
+
+    const [firstArg] = mocks.getEngineDiagnosis.mock.calls[0];
+    expect(firstArg).toBeUndefined();
+    expect(selectedStrategyCodes.value).toEqual(["trend_following", "swing"]);
+    expect(highlightSymbol.value).toBeNull();
   });
 });
 

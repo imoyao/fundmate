@@ -11,9 +11,14 @@ WHY 与 `diagnosis.py` / `signal_state.py` 分家
 
 口径契约
     1. **只在跃迁那天说一句**：`reduce` 持续 10 天仍然只有 1 条；状态没变就不再提。
-    2. **措辞只陈述事实**：「按 D 的净值判定，由『持有区间』变为『减仓区间』」。
+    2. **措辞只陈述事实**：「按 D 的净值 1.1234（60 日线 1.1567），由『站上短期线、趋势待确认』
+       变为『跌破长期线』——净值跌破 60 日线，该规则认定原趋势结束」。
        全链路禁止「建议买入 / 建议卖出 / 应该买 / 应该卖 / 赶紧」类祈使表达；
-       正文固定含「这是规则触发的状态变化，不是买卖建议」。
+       正文固定含「不是买卖建议」。
+       状态词用 `ACTION_DISPLAY`（页面同一套人话），**不用 `ACTION_LABELS`**——
+       后者是契约词（「离场区间」），用户在 `/asset/strategies` 上搜不到，
+       会认为消息与页面不是一件事（2026-12-11 实测反馈）。数值取 `signal['metrics']`，
+       消息层不重算（重算 = 第二个真相源）。
     3. **一个标的两个策略 = 两条提醒**：`source_key = f'{symbol}:{strategy_code}'`，
        共用 `symbol` 会让第二个策略的消息被按日去重静默吞掉（验收 3）。
     4. **先写消息、后推快照**：任一步失败整体回滚 ⇒ 快照仍是旧值 ⇒ 下一轮重算仍会
@@ -64,8 +69,42 @@ ACTION_LABELS: dict[str, str] = {
     'watch': '观望',
 }
 
+#: 动作 → 页面上的显示名（人话）。与前端 `diagnosisModel.ts` 的 `ACTION_DISPLAY`
+#: **必须逐字一致**（同一条契约测试比对）。
+#:
+#: WHY 消息里要用显示名而不是 `ACTION_LABELS`
+#:     `ACTION_LABELS` 是**契约词**（「离场区间」），页面胶囊上显示的是**显示名**
+#:     （「跌破长期线」）。用户在消息里看到「离场区间」，到 `/asset/strategies` 上
+#:     搜不到这个词，会认为消息与页面说的不是一件事——2026-12-11 实测反馈。
+#:     契约词留在 `ACTION_LABELS`（筛选标签、跨语言比对仍用它），消息改用显示名。
+ACTION_DISPLAY: dict[str, str] = {
+    'buy': '强于两条均线',
+    'hold': '站上短期线、趋势待确认',
+    'reduce': '跌破短期线、长期线上方',
+    'sell': '跌破长期线',
+    'watch': '暂不判定',
+}
+
+#: 动作 → 一句可复算的解释（页面同一句）。逐字对齐前端 `ACTION_EXPLAINS`。
+#:
+#: 维度提示：这两张表按「动作」而不是「策略 × 动作」建，是因为当前只有
+#: `trend_following` 一条策略。多策略上线后解释随规则变，必须改成
+#: `(strategy_code, action)` 二维——否则第二个策略的 `sell` 会继承这条解释。
+ACTION_EXPLAINS: dict[str, str] = {
+    'buy': '净值在 20 日线上，且 20 日线高于 60 日线（趋势成立）',
+    'hold': '净值回到 20 日线上，但 20 日线仍低于 60 日线',
+    'reduce': '净值跌破 20 日线，但仍高于 60 日线（走弱）',
+    'sell': '净值跌破 60 日线，该规则认定原趋势结束',
+    'watch': '净值样本不足 60 个交易日，不下结论',
+}
+
 #: 正文里固定的合规声明（PRD 5.2 逐字）。
-_DISCLAIMER = '这是规则触发的状态变化，不是买卖建议；该状态持续期间不会重复提醒。'
+#:
+#: 「不重复提醒」原来与「不是买卖建议」挤在一个分号里，读起来像同一句免责话术；
+#: 现在拆成独立一句，并指向页面——用户收到消息时至少知道去哪看现场。
+_DISCLAIMER = (
+    '这是规则按阈值算出的状态变化，不是买卖建议。同一状态持续期间不再重复提醒；当前状态与起始日可在「策略配置」页查看。'
+)
 
 
 def strategy_names(db: Session | None = None) -> dict[str, str]:
@@ -106,6 +145,46 @@ def _as_date(value: Any, fallback: date) -> date:
     return fallback
 
 
+def _display(action: str) -> str:
+    """动作 → 显示名；未收录退回契约词，再退回原值。"""
+    return ACTION_DISPLAY.get(action) or _label(action)
+
+
+def _nav_facts(metrics: Mapping[str, Any] | None) -> str:
+    """从 `metrics` 里拼出可复算的事实句：` 1.1234（60 日线 1.1567）`。
+
+    WHY 只认 `nav` + `ma{window}` 这一种形态
+        `trend.py` 的 metrics 键就是这个约定（净值 + 各窗口均线）。消息层不按
+        `strategy_code` 分支——那等于把「谁的指标长什么样」硬编码进消息层，
+        第二个策略上线就要回来改一次（模块头对策略名硬编码的同一条批评）。
+        取不到就返回空串，正文退回不带数字的旧句式：**宁可少一句，不猜一个数**。
+
+    `bool` 必须排除：`isinstance(True, int)` 为真，否则 `metrics={'nav': True}`
+    会渲染成「净值 1.0000」——一个看着很正常、实际是脏数据的数。
+    """
+    if not metrics:
+        return ''
+    nav = metrics.get('nav')
+    if not _is_number(nav):
+        return ''
+    windows: list[tuple[int, float]] = []
+    for key in metrics:
+        if not isinstance(key, str) or not key.startswith('ma') or not key[2:].isdigit():
+            continue
+        value = metrics[key]
+        if _is_number(value):
+            windows.append((int(key[2:]), float(value)))
+    if not windows:
+        return f' {float(nav):.4f}'
+    slow_window, slow_value = max(windows, key=lambda pair: pair[0])
+    return f' {float(nav):.4f}（{slow_window} 日线 {slow_value:.4f}）'
+
+
+def _is_number(value: Any) -> bool:
+    """真数字（排除 bool、字符串数字）——脏值一律不渲染。"""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def build_signal_message(
     *,
     name: str,
@@ -114,20 +193,28 @@ def build_signal_message(
     from_action: str,
     to_action: str,
     as_of: date,
+    facts: str = '',
 ) -> tuple[str, str]:
     """产出 `(title, body)`。标题 ≤120 字、正文 ≤500 字（两列列宽）。
 
     措辞只陈述「规则把这只标的从哪个区间挪到了哪个区间」，不出现任何方向性动词。
     标的名可能为空（老持仓无名称）：退回 symbol，绝不拼出「（）：」这种残句。
+
+    `facts` 是 `_nav_facts()` 的产物（「净值 + 最长均线」），由调用方从
+    `signal['metrics']` 取；不传时正文走「按 D 的净值判定」的无数字形态。
+    两个状态词都用 `ACTION_DISPLAY`（页面同一套人话），不是 `ACTION_LABELS`
+    （契约词）——用户在消息里读到「离场区间」、在页面上找不到这个词，是本卡要修的。
     """
     display = name or symbol
-    from_label = _label(from_action)
-    to_label = _label(to_action)
-    title = f'{strategy_name}：{display} 进入{to_label}'
+    title = f'{strategy_name}：{display} {_display(to_action)}'
+    head = f'按 {as_of.isoformat()} 的净值{facts}' if facts else f'按 {as_of.isoformat()} 的净值判定'
+    explain = ACTION_EXPLAINS.get(to_action) or ''
     body = (
-        f'按 {as_of.isoformat()} 的净值判定，「{display}（{symbol}）」在「{strategy_name}」规则下'
-        f'由「{from_label}」变为「{to_label}」。{_DISCLAIMER}'
+        f'{head}，「{display}（{symbol}）」在「{strategy_name}」规则下'
+        f'由「{_display(from_action)}」变为「{_display(to_action)}」'
     )
+    body += f'——{explain}。' if explain else '。'
+    body += _DISCLAIMER
     return title, body
 
 
@@ -144,6 +231,7 @@ def _candidate_for(
     symbol = str(item.get('symbol') or '')
     code = str(signal.get('strategy_code') or '')
     source_key = f'{symbol}:{code}'
+    metrics = signal.get('metrics')
     title, body = build_signal_message(
         name=str(item.get('name') or ''),
         symbol=symbol,
@@ -151,6 +239,7 @@ def _candidate_for(
         from_action=from_action,
         to_action=decision.resolved_action,
         as_of=_as_date(signal.get('as_of'), run_day),
+        facts=_nav_facts(metrics if isinstance(metrics, Mapping) else None),
     )
     return {
         'level': REMINDER_LEVEL,

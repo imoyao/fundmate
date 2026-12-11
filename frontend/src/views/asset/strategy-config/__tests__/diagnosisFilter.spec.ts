@@ -285,10 +285,13 @@ describe("四态文案（PRD 6.6）：四者不得混用", () => {
 });
 
 describe("状态筛选两档的标签（PRD 6.1）", () => {
-  it("文案与附注明示「只看需关注」等于哪两个区间", () => {
+  it("文案与附注明示「只看需关注」等于哪两个区间（用显示名，不用契约词）", () => {
     expect(STATUS_FILTER_LABELS.all).toBe("全部");
     expect(STATUS_FILTER_LABELS.alerting).toBe("只看需关注");
-    expect(STATUS_FILTER_HINT).toBe("只看需关注 = 减仓区间 + 离场区间");
+    expect(STATUS_FILTER_HINT).toBe("只看需关注 = 跌破短期线 / 跌破长期线");
+    // 契约词不得出现在筛选附注里：消息正文已换成显示名（#3556），
+    // 这里若还写「减仓区间 / 离场区间」，用户在同一页面上要再对一次号
+    expect(STATUS_FILTER_HINT).not.toContain("离场区间");
   });
 });
 
