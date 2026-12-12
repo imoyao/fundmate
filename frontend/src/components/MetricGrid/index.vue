@@ -68,6 +68,13 @@
 :deep(.gauge-card--featured) {
   grid-column: span 2;
 
+  /* 跨 2 列的卡必须填满栅格轨道：TemperatureGaugeCard 自带 `max-width: 520px`
+     是给独立使用（非栅格）时的兜底，放到这里会与轨道宽度打架——宽屏下轨道
+     实测 668px（326 × 2 + gap 16），卡被裁到 520px，左侧大卡与右侧指标卡
+     之间就多出 148px 空档，三卡间距不再一致。栅格场景由轨道决定宽度，
+     故在此覆盖为 none；组件自身的 max-width 仍对其余调用方生效。 */
+  max-width: none;
+
   @include bp.below("sm") {
     grid-column: span 1;
   }
