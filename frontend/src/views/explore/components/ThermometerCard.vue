@@ -1,7 +1,12 @@
 <!-- frontend/src/views/explore/components/ThermometerCard.vue -->
 <!-- 单个温度计卡：值 + 五档 + 迷你走势 + 与我有关系的产品数。 -->
 <template>
-  <CardBlock class="thermo" :class="`thermo--${tone}`">
+  <CardBlock
+    class="thermo"
+    :class="[`thermo--${tone}`, { 'thermo--dim': dimmed }]"
+    @mouseenter="emit('hover', card.group)"
+    @mouseleave="emit('hover', null)"
+  >
     <button
       type="button"
       class="thermo__head"
@@ -9,6 +14,8 @@
       @click="emit('toggle', card.key)"
     >
       <span class="thermo__name">{{ card.name }}</span>
+      <!-- 组角标只出现在组首卡（#3586）：单栅格不再按组切断，组边界只剩这一处文字提示 -->
+      <span v-if="groupLabel" class="thermo__group">{{ groupLabel }}</span>
     </button>
 
     <div class="thermo__value-row">
@@ -99,9 +106,16 @@ import {
 const props = defineProps<{
   card: ThermometerCardData;
   expanded?: boolean;
+  /** 组名：仅组首卡有值，其余为空串（空串不渲染角标，避免一屏重复 3 次「大盘」） */
+  groupLabel?: string;
+  /** 悬停他组时的淡化态：让当前组在视野里成块出现 */
+  dimmed?: boolean;
 }>();
 
-const emit = defineEmits<{ toggle: [key: string] }>();
+const emit = defineEmits<{
+  toggle: [key: string];
+  hover: [group: string | null];
+}>();
 
 const tone = computed(() => toneOf(props.card));
 /** 徽章仍只认 low/mid/high：无值时徽章整个不渲染，这里的窄化只为满足类型 */
@@ -123,6 +137,12 @@ const boundTitle = computed(() => {
   height: 100%;
   padding: 12px 14px;
   border-left: 3px solid var(--temp-mid);
+  transition: opacity 0.12s ease;
+}
+
+/* 悬停某组时，异组卡淡化——分组信息交给交互，而不是版式留白（#3586） */
+.thermo--dim {
+  opacity: 0.4;
 }
 
 .thermo--low {
@@ -156,6 +176,19 @@ const boundTitle = computed(() => {
   font-size: var(--text-body);
   font-weight: 600;
   color: var(--text-primary);
+}
+
+/* 组角标：中性胶囊，不上组色——颜色通道已交给左条的温度语义，
+   第二套色相会稀释「红=热 / 绿=冷」的读法。 */
+.thermo__group {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  font-size: var(--text-label);
+  line-height: 1.5;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  background: var(--bg-soft);
+  border-radius: 4px;
 }
 
 .thermo__value-row {
