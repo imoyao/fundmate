@@ -5,11 +5,12 @@
 但沪深交易所休市，必须判为**非开盘日**。
 """
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from chinese_calendar import is_workday
 
+import app.core.trading_calendar as tc
 from app.core.trading_calendar import (
     CalendarCoverageError,
     calendar_coverage,
@@ -79,9 +80,9 @@ class TestNextTradingDay:
 class TestCalendarCoverage:
     """日历**覆盖年份**的显式判定（#2139 的 2027 陷阱）。
 
-    背景：`chinese_calendar` 按年发布数据（实测 1.11.0 覆盖 2004~2026），
-    查未覆盖年份抛 `NotImplementedError`；旧实现一律吞掉并按休市处理
-    ⇒ 未覆盖年份**整年**被判休市（调度整天跳过、收益日历整年显示休市）。
+    背景：`chinese_calendar` 按年发布数据（1.11.0 覆盖 2004~2026，1.12.1 覆盖
+    2004~2027），查未覆盖年份抛 `NotImplementedError`；旧实现一律吞掉并按休市
+    处理 ⇒ 断档年份**整年**被判休市（调度整天跳过、收益日历整年显示休市）。
     本组用例锁住「覆盖不足时必须显式喊出来」。
     """
 
@@ -121,6 +122,58 @@ class TestCalendarCoverage:
         _, high = calendar_coverage()
         with pytest.raises(CalendarCoverageError):
             next_trading_day(date(high + 1, 6, 1))
+
+
+class TestCalendarCoverageWindow:
+    """覆盖窗口必须够用到**下一个月**（#2139 复发的 CI 判据）。
+
+    上游在每年 11 月前后发布次年数据；一旦漏掉，1 月 1 日零点起
+    `is_trading_day` 对整年返回 False ⇒ 调度整天跳过、收益日历整年显示休市，
+    而代码本身不会报错。这里把「断档」提前一个月变成红灯，窗口内不误伤：
+    只要「今天 + 30 天」还在已覆盖年份内就不响。
+
+    反向验证：把依赖退回 `chinese-calendar==1.11.0`（覆盖到 2026）后，
+    本用例在 2026-12 起转红（30 天后进入 2027）。
+    """
+
+    def test_coverage_reaches_into_next_month(self):
+        _, high = calendar_coverage()
+        horizon = date.today() + timedelta(days=30)
+        assert high >= horizon.year, (
+            f'交易日历只覆盖到 {high} 年，但 30 天后（{horizon}）已进入 {horizon.year} 年：'
+            f'请升级 chinese-calendar 到含 {horizon.year} 年节假日数据的版本'
+            f'（或改用市场日历，见 #2139）'
+        )
+
+
+class TestNextTradingDayCoverageAccuracy:
+    """覆盖判定只看**真实落点**，不按 delta_days*7 预估（#2139 误报）。
+
+    旧写法 `ensure_calendar_covers(d + delta_days*7)` 在每年 12 月必误报：
+    `2026-12-11 + 3 个交易日` 实际落到 12-16（覆盖范围内），预估却算成
+    12-11+21 天 = 2027-01-01，凭空抛「未覆盖 2027」。后果是货基预估在年末
+    整段降级成「未知金额」（`money_fund_pending` 捕 `CalendarCoverageError`）。
+    """
+
+    def test_short_delta_near_year_end_does_not_false_positive(self, monkeypatch):
+        monkeypatch.setattr(tc, 'calendar_coverage', lambda: (2004, 2026))
+        assert next_trading_day(date(2026, 12, 11), delta_days=3) == date(2026, 12, 16)
+
+    def test_long_delta_that_really_crosses_still_raises(self, monkeypatch):
+        """真跨到断档年份时必须照旧喊出来——修误报不能把真报也修掉。"""
+        monkeypatch.setattr(tc, 'calendar_coverage', lambda: (2004, 2026))
+        with pytest.raises(CalendarCoverageError) as exc:
+            next_trading_day(date(2026, 12, 30), delta_days=3)
+        assert '未覆盖 2027' in str(exc.value)
+
+    def test_real_data_crosses_year_end(self):
+        """升级到覆盖 2027 的数据后，真跨年顺延能算出 2027 的开盘日。"""
+        _, high = calendar_coverage()
+        if high < 2027:
+            pytest.skip(f'当前日历只覆盖到 {high} 年，跨年用例不适用')
+        # 2026-12-31(周四) → 2027-01-01 元旦休市、01-02/03 周末 → 01-04(周一)
+        assert next_trading_day(date(2026, 12, 31)) == date(2027, 1, 4)
+        assert is_trading_day(date(2027, 1, 4)) is True
 
 
 class TestConfirmDateUsesTradingDay:
