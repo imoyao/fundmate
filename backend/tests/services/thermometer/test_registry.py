@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """温度计目录：分位、五档、卡片拼装、综合温度不落历史的口径。"""
 
+from dataclasses import replace
 from datetime import date, timedelta
 
 import pytest
@@ -52,9 +53,9 @@ def test_specs_declare_capabilities():
         assert isinstance(spec.has_history, bool), spec.key
         assert isinstance(spec.bindable, bool), spec.key
         assert spec.zone_scheme in schemes, spec.key
-    # 语义未实证的军工 PH 值不贴档；从不落库的 composite 无历史
+    # 语义未实证的军工 PH 值不贴档；#3568 起 composite 有回算历史（#3590）
     assert registry.SPECS_BY_KEY['military'].zone_scheme == registry.ZONE_NONE
-    assert registry.SPECS_BY_KEY['composite'].has_history is False
+    assert registry.SPECS_BY_KEY['composite'].has_history is True
 
 
 def test_build_card_exposes_capabilities():
@@ -65,7 +66,45 @@ def test_build_card_exposes_capabilities():
     assert card['zone_scheme'] == 'none'
     assert card['bindable'] is True
     composite = registry.build_card(registry.SPECS_BY_KEY['composite'], value=55, as_of=None, series=[])
-    assert composite['has_history'] is False
+    assert composite['has_history'] is True
+    assert composite['trend'] == []
+    assert 'no_history' not in composite['extra']
+
+
+def test_history_capability_is_single_source():
+    """#3590：声明 / 空态理由 / 趋势序列出自同一函数，反向改声明即整体翻转。"""
+    spec = registry.SPECS_BY_KEY['composite']
+    series = _series([50, 60, 70])
+    cap = registry.history_capability(spec, series)
+    assert cap['has_history'] is True
+    assert cap['no_history'] is False
+    assert cap['trend'] == [50.0, 60.0, 70.0]
+    assert cap['history_days'] == 3
+
+    off = replace(spec, has_history=False)
+    off_cap = registry.history_capability(off, series)
+    assert off_cap['has_history'] is False
+    assert off_cap['no_history'] is True
+    card = registry.build_card(off, value=70, as_of=date(2026, 1, 3), series=series)
+    assert card['has_history'] is False
+    assert card['extra']['no_history'] is True
+
+
+def test_load_all_series_includes_composite_via_recompute(monkeypatch):
+    """#3590：composite 序列由 #3568 的回算统一补齐，调用方无需特判来源。"""
+    monkeypatch.setattr(registry, 'load_series', lambda db, spec: [])
+    monkeypatch.setattr(
+        registry,
+        'build_composite_history',
+        lambda days, db=None: {
+            'dates': ['2026-12-10', '2026-12-11'],
+            'values': [55.0, 56.0],
+            'levels': ['中温', '中温'],
+        },
+    )
+    out = registry.load_all_series(object())
+    assert out['composite'] == [(date(2026, 12, 10), 55.0), (date(2026, 12, 11), 56.0)]
+    assert all(not out[s.key] for s in registry.SPECS if s.key != 'composite')
 
 
 def test_build_card_without_value_is_explicit_not_zero():
@@ -90,6 +129,7 @@ def test_resolve_cards_reads_composite_from_overview_and_others_from_series():
         },
     }
     series = {
+        'composite': _series([58, 59, 60, 61]),
         'dividend': _series([50] * 20 + [90]),
         'military': _series([25] * 20),
     }
@@ -97,7 +137,10 @@ def test_resolve_cards_reads_composite_from_overview_and_others_from_series():
     by_key = {c['key']: c for c in cards}
 
     assert by_key['composite']['value'] == 61.5
-    assert by_key['composite']['extra']['no_history'] is True
+    assert by_key['composite']['has_history'] is True
+    assert 'no_history' not in by_key['composite']['extra']
+    assert by_key['composite']['trend'] == [58.0, 59.0, 60.0, 61.0]
+    assert by_key['composite']['history_days'] == 4
     assert by_key['dividend']['value'] == 90.0
     assert by_key['dividend']['zone'] == '超高温'
     assert by_key['dividend']['bound']['count'] == 2
