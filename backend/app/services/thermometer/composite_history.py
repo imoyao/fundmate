@@ -79,7 +79,7 @@ def compute_composite_temperature(values: Dict[str, Optional[float]]) -> Optiona
     return {'value': value, 'level': label_temp(value)}
 
 
-def build_composite_history(days: int) -> Dict[str, Any]:
+def build_composite_history(days: int, db=None) -> Dict[str, Any]:
     """按日回算综合温度历史（读库 + 逐日调用纯函数）。
 
     对窗口内每个日期，取 6 个分项源当日非 stale 的值合成；某源当日缺行则该
@@ -88,11 +88,14 @@ def build_composite_history(days: int) -> Dict[str, Any]:
 
     Args:
         days: 最近天数（调用方已将 >365 截断为 365）
+        db: 可选会话——传入时复用调用方连接且不关闭，未传时自开自关（#3590：
+            矩阵概览已持有 db，不应为同一份回算再开一个连接）
     Returns:
         {'source': 'composite_temperature', 'dates': [...], 'values': [...], 'levels': [...]}
     """
     start = today_shanghai() - timedelta(days=days)
-    db = database.get_session()
+    own_session = db is None
+    db = db if db is not None else database.get_session()
     try:
         singles = (
             db.query(MarketSingleValue)
@@ -151,4 +154,5 @@ def build_composite_history(days: int) -> Dict[str, Any]:
             'levels': levels,
         }
     finally:
-        db.close()
+        if own_session:
+            db.close()

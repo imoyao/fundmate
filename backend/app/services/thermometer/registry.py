@@ -30,6 +30,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from sqlalchemy import func
 
 from app.domains.temperature.models import MarketSingleValue
+from app.services.thermometer.composite_history import build_composite_history
 from app.services.thermometer.southern_bonus import ZONE_RANGES, zone_of
 
 # ── 能力声明取值（#3571 信息架构准入规则①）──
@@ -83,7 +84,7 @@ SPECS: Tuple[ThermometerSpec, ...] = (
         source='composite_temperature',
         item_name='',
         bindable=True,
-        has_history=False,  # 从不落库：概览实时算，历史接口按分项回算（#3568）后才具备
+        has_history=True,  # #3568 起按分项回算历史；矩阵卡亦由 load_all_series 补齐序列（#3590）
         extra={'fallback': True},
     ),
     ThermometerSpec(
@@ -220,8 +221,15 @@ def load_series(db, spec: ThermometerSpec) -> List[Tuple[date, float]]:
 
 
 def load_all_series(db) -> Dict[str, List[Tuple[date, float]]]:
-    """一次取齐所有 spec 的序列（每 spec 一条查询，共 7 条，避免按需 N+1 反复）。"""
-    return {spec.key: load_series(db, spec) for spec in SPECS}
+    """一次取齐所有 spec 的序列（每 spec 一条查询，避免按需 N+1 反复）。
+
+    composite 不落库，但 #3568 已能按日回算；这里用同一份逻辑补进序列表，
+    下游只需判断「有没有序列」，不必为某个 spec 特判来源（#3590）。
+    """
+    out = {spec.key: load_series(db, spec) for spec in SPECS}
+    hist = build_composite_history(TREND_DAYS * 3, db=db)
+    out['composite'] = [(date.fromisoformat(day), float(value)) for day, value in zip(hist['dates'], hist['values'])]
+    return out
 
 
 def _latest_from_series(series: Sequence[Tuple[date, float]]) -> Tuple[Optional[float], Optional[date]]:
@@ -236,6 +244,22 @@ def _latest_from_series(series: Sequence[Tuple[date, float]]) -> Tuple[Optional[
 
 def _trend(series: Sequence[Tuple[date, float]], days: int = TREND_DAYS) -> List[float]:
     return [round(v, 1) for _, v in series[-days:]]
+
+
+def history_capability(spec: ThermometerSpec, series: Sequence[Tuple[date, float]]) -> Dict[str, Any]:
+    """历史能力的唯一产出点（#3590）。
+
+    能力声明（has_history）、空态理由（no_history）、趋势序列（trend）与天数
+    在这里一次算清；新增指标只填 spec 并提供序列，三处不会再各写各的。
+    纯函数：不读库、不依赖 overview，便于单测与反向验证。
+    """
+    return {
+        'has_history': spec.has_history,
+        'no_history': not spec.has_history,
+        'trend': _trend(series),
+        'history_days': len(series),
+        'history_from': series[0][0].isoformat() if series else None,
+    }
 
 
 def build_card(
@@ -254,6 +278,7 @@ def build_card(
     if len(history_values) >= 2 and value is not None:
         base = history_values[-TREND_DAYS - 1] if len(history_values) > TREND_DAYS else history_values[0]
         delta = round(value - base, 1)
+    cap = history_capability(spec, series)
     return {
         'key': spec.key,
         'name': spec.name,
@@ -263,8 +288,8 @@ def build_card(
         'signal': spec.signal,
         'unit': spec.unit,
         'link': spec.link,
-        # 能力声明（#3571）：UI 据此降级，不再靠 trend/extra 空数组猜「有没有历史」
-        'has_history': spec.has_history,
+        # 能力声明（#3571 / #3590）：三处同源，UI 据此降级，不再靠 trend 空数组猜
+        'has_history': cap['has_history'],
         'zone_scheme': spec.zone_scheme,
         'bindable': spec.bindable,
         'value': value,
@@ -273,12 +298,13 @@ def build_card(
         'zone_range': zone_range(zone),
         'as_of': as_of.isoformat() if as_of else None,
         'percentile': percentile_of(history_values, value),
-        'history_days': len(history_values),
-        'history_from': series[0][0].isoformat() if series else None,
+        'history_days': cap['history_days'],
+        'history_from': cap['history_from'],
         'delta_30d': delta,
-        'trend': _trend(series),
+        'trend': cap['trend'],
         'bound': bound or {'count': 0, 'names': []},
-        'extra': extra or {},
+        # no_history 由能力声明派生，调用方不再各塞一份（#3590）
+        'extra': {**(extra or {}), **({'no_history': True} if cap['no_history'] else {})},
     }
 
 
@@ -301,7 +327,7 @@ def resolve_cards(
         if spec.source == 'composite_temperature':
             value = composite.get('value')
             as_of = _parse_date(overview.get('updated_at'))
-            extra: Dict[str, Any] = {'fallback': True, 'no_history': True}
+            extra: Dict[str, Any] = {'fallback': True}
         else:
             value, as_of = _latest_from_series(series)
             extra = {}
