@@ -9,6 +9,7 @@ import { describe, it, expect } from "vitest";
 import type { ThermometerCard } from "@/api/thermometers";
 import {
   boundNamesText,
+  flatGrouped,
   groupCards,
   historyDisplayText,
   percentileText,
@@ -126,6 +127,33 @@ describe("groupCards 分段", () => {
     const flat = groupCards(cards).flatMap(g => g.cards);
     expect(flat).toHaveLength(cards.length);
     expect(new Set(flat.map(c => c.key)).size).toBe(cards.length);
+  });
+});
+
+/**
+ * 单栅格摊平（#3586）：分组从「版式边界」降级为「组首卡角标 + 同组高亮」。
+ * 判据是三条易错边界：卡不丢不重、每组恰好一个角标、角标跟随组首而不是首张卡。
+ */
+describe("flatGrouped 摊平", () => {
+  const input = [
+    card({ key: "a", group: "broad", group_name: "大盘" }),
+    card({ key: "b", group: "broad", group_name: "大盘" }),
+    card({ key: "c", group: "bond", group_name: "债性" })
+  ];
+
+  it("摊平后每张卡恰好一次，顺序沿用分组结果", () => {
+    const flat = flatGrouped(input);
+    expect(flat.map(f => f.card.key)).toEqual(["a", "b", "c"]);
+  });
+
+  it("每组只有第一张带组名，其余为空判据", () => {
+    const flat = flatGrouped(input);
+    expect(flat.map(f => f.isGroupFirst)).toEqual([true, false, true]);
+    expect(flat.map(f => f.groupName)).toEqual(["大盘", "大盘", "债性"]);
+  });
+
+  it("空输入不产出任何「组首卡」", () => {
+    expect(flatGrouped([])).toEqual([]);
   });
 });
 

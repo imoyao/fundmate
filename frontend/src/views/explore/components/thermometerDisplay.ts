@@ -68,6 +68,32 @@ export function groupCards(cards: ThermometerCard[]): ThermometerCardGroup[] {
   return groups;
 }
 
+/** 摊平后的一张卡：携带所属组名与「是否组首卡」，供单栅格渲染直接使用 */
+export interface FlatGroupedCard {
+  card: ThermometerCard;
+  groupName: string;
+  /** 组首卡：栅格连续排列后，组边界只能靠这一张的角标提示 */
+  isGroupFirst: boolean;
+}
+
+/**
+ * 摊平成单栅格序列（#3586）：卡片连续填满每一行，不按组切断。
+ *
+ * 取舍动机：分组栅格下每组末行必然留白（8 张=8 格空白、24 张仍是 8 格），
+ * 而价债类组只有 1 张就吃掉一整行。实测 24 张时单栅格比分组栅格矮 511px。
+ * 代价是组起点随流布局漂移，因此组信息只剩「组首卡角标」一个通道 +
+ * 交互层的同组高亮（矩阵组件负责）。
+ */
+export function flatGrouped(cards: ThermometerCard[]): FlatGroupedCard[] {
+  return groupCards(cards).flatMap(group =>
+    group.cards.map((card, index) => ({
+      card,
+      groupName: group.name,
+      isGroupFirst: index === 0
+    }))
+  );
+}
+
 /**
  * 相关产品名文案（#3585 矩阵改版后续）：`首只 等 N 只`，全文交给 `title`。
  *
