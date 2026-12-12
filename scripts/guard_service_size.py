@@ -762,7 +762,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # FundAdvisorPayloadMixin，FundService 改为继承；按 --report 实测 1060→788
     # （max_func / max_cc 未变：余下最长仍是 estimate_redeem_fee 126）。
     "backend/app/services/fund_service.py": {'lines': 788, 'max_func': 126, 'max_cc': 22},
-    "backend/app/services/fund_style_service.py": {'lines': 397, 'max_func': 150, 'max_cc': 32},
+    "backend/app/services/fund_style_service.py": {'lines': 383, 'max_func': 150, 'max_cc': 32},
     "backend/app/services/fund_utils.py": {'lines': 371, 'max_func': 53, 'max_cc': 16},
     "backend/app/services/ghost_duplicate_service.py": {'lines': 145, 'max_func': 50, 'max_cc': 6},
     "backend/app/services/holding_correlation.py": {'lines': 203, 'max_func': 78, 'max_cc': 14},

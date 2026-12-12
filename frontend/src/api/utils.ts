@@ -17,6 +17,8 @@ export interface FundConfirmDateResponse {
     actual_trade_date: string;
     /** T+1/T+2 确认日（用于前端展示） */
     confirm_date: string;
+    /** 后端最终采用的口径（domestic / qdii），便于核对；#3592 */
+    fund_type?: string;
   };
   message: string;
 }
@@ -29,9 +31,10 @@ export function checkTradingDay(date: string) {
   );
 }
 
-/** 计算场外基金确认日 */
+/** 计算场外基金确认日（传 symbol 时后端按 funds 官方简称自动判定 QDII / #3592） */
 export function calcFundConfirmDate(params: {
   trade_date: string;
+  symbol?: string;
   fund_type?: string;
   is_after_15?: boolean;
 }) {

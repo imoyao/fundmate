@@ -34,11 +34,12 @@ from sqlalchemy.orm import Session
 
 from app.core.coerce import to_float_or_none as _to_float
 from app.core.constants import EXCHANGE_RATES
-from app.domains.funds.models import Fund, FundStyleExposure
+from app.domains.funds.models import FundStyleExposure
 from app.domains.positions.models import Position
 from app.services.fund_utils import normalize_fund_code
 from app.services.nav_service import NavService
 from app.services.position_valuation import market_value_cents
+from app.services.qdii_classifier import resolve_qdii_fund_types
 from app.services.scope import filter_positions_by_scope
 
 # 8 分类展示顺序（晨星式）。上游顺序确定，但读取侧自持一份固定序，
@@ -66,31 +67,16 @@ ELIGIBLE_COVERAGE_ASSET_TYPES = ('fund', 'etf')
 HISTORY_DEFAULT_LIMIT = 60
 HISTORY_MAX_LIMIT = 500
 
-# QDII 的判定特征。上游**无结构化 QDII 字段**（东财/同花顺基金档案都没有），
-# 既有做法是按名称特征判定（见 `services/fund_benchmark.py` 的同名关键词表）。
-QDII_NAME_MARKERS = ('QDII', '海外')
-
+# QDII 判定统一走 `qdii_classifier`（#3592）：本模块原来自持 `QDII_NAME_MARKERS`
+# 与 `_qdii_codes`，漏掉 118001「易方达亚洲精选股票」等名字不含 QDII/海外的基金；
+# 确认日接口（T+2）也需要同一份判定，两处各写必然漂移。改为共用唯一真相源。
 STYLE_SOURCE = 'jiucaishuo_style'
 
 
 def _qdii_codes(db: Session, fund_codes: List[str]) -> set[str]:
-    """返回这批基金里被判为 QDII 的代码集合。
-
-    查 `funds` 表取**基金官方简称**而不是持仓录入名——用户可能把持仓命名为
-    「老婆的纳指基金」，按录入名判会漏检。
-
-    判不出来时返回空集（按「不含 QDII」处理）：QDII 只影响展示层的口径说明与
-    「可覆盖分母」的取数，不影响风格数值本身；误判为「有」会让每条提示都挂一句
-    无关警告，也会平白把一只基金从分母里摘掉。
-    """
-    codes = [code for code in fund_codes if code]
-    if not codes:
-        return set()
-    try:
-        rows = db.query(Fund.fund_code, Fund.name).filter(Fund.fund_code.in_(codes)).all()
-    except Exception:
-        return set()
-    return {code for code, name in rows if any(marker in (name or '') for marker in QDII_NAME_MARKERS)}
+    """返回这批基金里被判为 QDII 的代码集合（判定委托 qdii_classifier）。"""
+    flags = resolve_qdii_fund_types(fund_codes, db)
+    return {code for code, is_qdii in flags.items() if is_qdii}
 
 
 def _has_qdii(db: Session, fund_codes: List[str]) -> bool:
