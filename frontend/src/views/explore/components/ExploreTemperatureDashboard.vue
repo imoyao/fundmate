@@ -1,15 +1,20 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, watch, onMounted } from "vue";
 import { Icon as IconifyIconOffline } from "@iconify/vue";
-import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import RiseFallText from "@/components/RiseFallText/index.vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import TemperatureGaugeCard from "@/components/TemperatureGaugeCard/index.vue";
 import MetricCard from "@/components/MetricCard/index.vue";
 import MetricGrid from "@/components/MetricGrid/index.vue";
-import { batchFetchQuotes } from "@/utils/realtimeDataSources";
+import { fetchTencentIndexQuotes } from "@/utils/realtimeDataSources";
 import { useTemperatureOverview } from "@/composables/temperature/useTemperatureOverview";
 import { useCoreMetrics } from "@/composables/temperature/useCoreMetrics";
+import { useIndexBarSelection } from "@/views/asset/watchlist/composables/useIndexBarSelection";
+import {
+  DEFAULT_INDEX_KEYS,
+  INDEX_CATALOG_BY_KEY,
+  type IndexCatalogEntry
+} from "@/views/asset/watchlist/composables/indexCatalog";
 
 /**
  * 探市·概览档温度锚点（#984 拆分；2026-09-12 方案 D 精简）。
@@ -61,8 +66,27 @@ const progressColor = computed(() => {
 });
 
 // ================================================================
-// 指数快照
+// 指数快照：与自选页「大盘指数条」共用码表、行情与用户偏好
 // ================================================================
+/**
+ * 有机结合而非硬编码第二份：码表取 indexCatalog（含正确的指数外部码），
+ * 指数条目取 useIndexBarSelection（与自选页同一份本地持久化偏好），
+ * 行情取 fetchTencentIndexQuotes（指数专用，裸码 000300 会被当股票 sz000300）。
+ *
+ * 快照只占用一行表格的空间，故最多取前 3 个自选指数；用户调整自选顺序/条目后，
+ * 这里随之更新（watch selectedEntries）。默认值仍由 indexCatalog 单一来源给出。
+ */
+const SNAPSHOT_MAX = 3;
+const { selectedEntries } = useIndexBarSelection();
+
+const snapshotEntries = computed<IndexCatalogEntry[]>(() =>
+  selectedEntries.value.length > 0
+    ? selectedEntries.value.slice(0, SNAPSHOT_MAX)
+    : DEFAULT_INDEX_KEYS.slice(0, SNAPSHOT_MAX).map(
+        key => INDEX_CATALOG_BY_KEY[key]
+      )
+);
+
 interface IndexInfo {
   code: string;
   name: string;
@@ -70,47 +94,44 @@ interface IndexInfo {
   changePercent: number;
 }
 
-const indexCodes = [
-  { symbol: "000300", type: "stock" as const },
-  { symbol: "000905", type: "stock" as const },
-  { symbol: "399006", type: "stock" as const }
-];
+/** 指数点位是「点」而非金额：千分位 + 两位小数，不套 MoneyDisplay 的 ¥ 前缀 */
+const formatIndexPrice = (v: number): string =>
+  v.toLocaleString("zh-CN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
 
-const indexData = ref<IndexInfo[]>([
-  { code: "000300", name: "沪深300", price: null, changePercent: 0 },
-  { code: "000905", name: "中证500", price: null, changePercent: 0 },
-  { code: "399006", name: "创业板指", price: null, changePercent: 0 }
-]);
-
-const indexLoading = ref(false);
+const indexData = ref<IndexInfo[]>([]);
 
 const fetchIndexData = async () => {
-  indexLoading.value = true;
+  const entries = snapshotEntries.value;
   try {
-    const result = await batchFetchQuotes(indexCodes);
-    indexData.value = indexData.value.map(idx => {
-      const quote = result.get(idx.code);
-      if (quote) {
-        const price = quote.currentPrice || 0;
-        const change = quote.changePct || 0;
-        return {
-          ...idx,
-          price: price > 0 ? price : null,
-          changePercent: change
-        };
-      }
-      return idx;
+    const result = await fetchTencentIndexQuotes(
+      entries.map(meta => meta.tencentCode)
+    );
+    indexData.value = entries.map(meta => {
+      const quote = result.get(meta.tencentCode);
+      const price = quote?.currentPrice ?? 0;
+      return {
+        code: meta.key,
+        name: meta.name,
+        price: price > 0 ? price : null,
+        changePercent: quote?.changePct ?? 0
+      };
     });
   } catch {
-    // 静默失败
-  } finally {
-    indexLoading.value = false;
+    // 静默失败：保留上一轮数据；表头不误报为 0
   }
 };
 
+// 自选偏好变化（含异步读盘完成）→ 重新取数，保持两页同一份清单
+watch(snapshotEntries, () => {
+  void fetchIndexData();
+});
+
 onMounted(() => {
   fetchTemperature();
-  fetchIndexData();
+  void fetchIndexData();
 });
 </script>
 
@@ -185,7 +206,7 @@ onMounted(() => {
             <th scope="row" class="snapshot-name">{{ idx.name }}</th>
             <td class="snapshot-price">
               <span v-if="idx.price === null">--</span>
-              <MoneyDisplay v-else :value="idx.price" :precision="2" />
+              <span v-else>{{ formatIndexPrice(idx.price) }}</span>
             </td>
             <td class="snapshot-change">
               <RiseFallText :value="idx.changePercent" />
