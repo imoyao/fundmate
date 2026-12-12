@@ -658,11 +658,14 @@ BASELINE: dict[str, dict[str, int]] = {
     # 拼成响应体）下沉到 `services/enums_service.build_enums_payload`，视图只留
     # jsonify 信封。lines 128 → 107。
     # 不收紧会静默失效：基线停在 128 时，后续再加行也不会红。
+    # 2026-12-12 收紧（#3592，下沉而非放宽）：确认日的 QDII 判定 + 日期计算 +
+    # 净值日反推整块搬进 `services/fund_confirm_date_service`，视图只留参数解析与信封。
+    # lines 107 → 102 / max_func 38 → 32。
     "backend/app/domains/utils/views.py": {
-        "lines": 107,
+        "lines": 103,
         "orm_queries": 0,
         "commits": 0,
-        "max_func": 38,
+        "max_func": 33,
     },
     # 2026-10-28 收紧（#2720，**下沉**而非放宽）：清仓「特别关注」的条件判定
     # （180 天 / 6 笔阈值 + 有效日期兜底）下沉到
