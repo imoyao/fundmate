@@ -1,20 +1,14 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from "vue";
+import { computed, onMounted } from "vue";
 import { Icon as IconifyIconOffline } from "@iconify/vue";
-import RiseFallText from "@/components/RiseFallText/index.vue";
-import CardBlock from "@/components/CardBlock/index.vue";
 import TemperatureGaugeCard from "@/components/TemperatureGaugeCard/index.vue";
 import MetricCard from "@/components/MetricCard/index.vue";
 import MetricGrid from "@/components/MetricGrid/index.vue";
-import { fetchTencentIndexQuotes } from "@/utils/realtimeDataSources";
 import { useTemperatureOverview } from "@/composables/temperature/useTemperatureOverview";
 import { useCoreMetrics } from "@/composables/temperature/useCoreMetrics";
-import { useIndexBarSelection } from "@/views/asset/watchlist/composables/useIndexBarSelection";
-import {
-  DEFAULT_INDEX_KEYS,
-  INDEX_CATALOG_BY_KEY,
-  type IndexCatalogEntry
-} from "@/views/asset/watchlist/composables/indexCatalog";
+// 大盘指数条整条复用自选页组件：跑马灯 / 分时缩略图 / 个性化设置 / 点详情
+// 一律随组件走，本页不再维护第二份码表、偏好或取数逻辑。
+import IndexMarketBar from "@/views/asset/watchlist/components/IndexMarketBar.vue";
 
 /**
  * 探市·概览档温度锚点（#984 拆分；2026-09-12 方案 D 精简）。
@@ -65,73 +59,8 @@ const progressColor = computed(() => {
   return "var(--temp-mid)";
 });
 
-// ================================================================
-// 指数快照：与自选页「大盘指数条」共用码表、行情与用户偏好
-// ================================================================
-/**
- * 有机结合而非硬编码第二份：码表取 indexCatalog（含正确的指数外部码），
- * 指数条目取 useIndexBarSelection（与自选页同一份本地持久化偏好），
- * 行情取 fetchTencentIndexQuotes（指数专用，裸码 000300 会被当股票 sz000300）。
- *
- * 快照只占用一行表格的空间，故最多取前 3 个自选指数；用户调整自选顺序/条目后，
- * 这里随之更新（watch selectedEntries）。默认值仍由 indexCatalog 单一来源给出。
- */
-const SNAPSHOT_MAX = 3;
-const { selectedEntries } = useIndexBarSelection();
-
-const snapshotEntries = computed<IndexCatalogEntry[]>(() =>
-  selectedEntries.value.length > 0
-    ? selectedEntries.value.slice(0, SNAPSHOT_MAX)
-    : DEFAULT_INDEX_KEYS.slice(0, SNAPSHOT_MAX).map(
-        key => INDEX_CATALOG_BY_KEY[key]
-      )
-);
-
-interface IndexInfo {
-  code: string;
-  name: string;
-  price: number | null;
-  changePercent: number;
-}
-
-/** 指数点位是「点」而非金额：千分位 + 两位小数，不套 MoneyDisplay 的 ¥ 前缀 */
-const formatIndexPrice = (v: number): string =>
-  v.toLocaleString("zh-CN", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  });
-
-const indexData = ref<IndexInfo[]>([]);
-
-const fetchIndexData = async () => {
-  const entries = snapshotEntries.value;
-  try {
-    const result = await fetchTencentIndexQuotes(
-      entries.map(meta => meta.tencentCode)
-    );
-    indexData.value = entries.map(meta => {
-      const quote = result.get(meta.tencentCode);
-      const price = quote?.currentPrice ?? 0;
-      return {
-        code: meta.key,
-        name: meta.name,
-        price: price > 0 ? price : null,
-        changePercent: quote?.changePct ?? 0
-      };
-    });
-  } catch {
-    // 静默失败：保留上一轮数据；表头不误报为 0
-  }
-};
-
-// 自选偏好变化（含异步读盘完成）→ 重新取数，保持两页同一份清单
-watch(snapshotEntries, () => {
-  void fetchIndexData();
-});
-
 onMounted(() => {
   fetchTemperature();
-  void fetchIndexData();
 });
 </script>
 
@@ -195,26 +124,9 @@ onMounted(() => {
       />
     </MetricGrid>
 
-    <!-- 指数快照（独立一行）：容器改走 CardBlock（#1549 T3.1），
-         内部改真表格（#1549 T4.2）——原裸 flex 下指数名长度不同，
-         三个数值不成列、换行后更错位。 -->
-    <CardBlock class="index-snapshot">
-      <div class="snapshot-title">指数快照</div>
-      <table class="snapshot-table">
-        <tbody>
-          <tr v-for="idx in indexData" :key="idx.code">
-            <th scope="row" class="snapshot-name">{{ idx.name }}</th>
-            <td class="snapshot-price">
-              <span v-if="idx.price === null">--</span>
-              <span v-else>{{ formatIndexPrice(idx.price) }}</span>
-            </td>
-            <td class="snapshot-change">
-              <RiseFallText :value="idx.changePercent" />
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </CardBlock>
+    <!-- 大盘指数条：整条复用自选页组件（同一份自选偏好 / 跑马灯 / 分时缩略图 /
+         个性化设置 / 点进详情），本页不再自绘静态表格，避免两处形态与逻辑漂移。 -->
+    <IndexMarketBar />
   </section>
 </template>
 
@@ -283,56 +195,5 @@ onMounted(() => {
   color: var(--color-rise-ink);
   white-space: nowrap;
   cursor: pointer;
-}
-
-/* ---- 指数快照 ----
-   卡片外观（bg-card / border-light / radius-lg / shadow-raised / padding）
-   统一由 CardBlock 承载，本类不再自定义外壳。 */
-.snapshot-title {
-  margin-bottom: 8px;
-  font-size: var(--text-label);
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-/* 真表格：三行共用同一组列宽 + 数值列右对齐 + 等宽数字
-   → 三个数值严格成列，修掉「指数名长度不同导致数值不对齐」（#1549 T4.2） */
-.snapshot-table {
-  width: 100%;
-  max-width: 420px;
-  border-collapse: collapse;
-
-  th,
-  td {
-    padding: 5px 0;
-    font-size: var(--text-small);
-    line-height: 1.5;
-    vertical-align: baseline;
-  }
-}
-
-.snapshot-name {
-  font-weight: 400;
-  color: var(--text-secondary);
-  text-align: left;
-}
-
-.snapshot-price,
-.snapshot-change {
-  text-align: right;
-  white-space: nowrap;
-}
-
-.snapshot-price {
-  width: 120px;
-  font-family: var(--font-mono);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
-}
-
-.snapshot-change {
-  width: 88px;
-  font-size: var(--text-label);
 }
 </style>
