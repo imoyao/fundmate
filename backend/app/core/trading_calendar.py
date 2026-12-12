@@ -49,11 +49,11 @@ class CalendarCoverageError(ValueError):
 
     WHY 单独一个异常类型
     --------------------
-    `chinese_calendar` 的数据按年发布（实测 1.11.0 覆盖 2004~2026），
-    查未覆盖年份会抛 `NotImplementedError`。旧实现把它当成「普通异常」
-    一律吞掉并按休市处理 ⇒ **2027 年起，每个工作日都会被静默判成休市**：
-    调度器整天跳过、收益日历整年显示「休市」、场外基金 T+1/T+2 确认日
-    顺延时扫满 730 天后抛一个看不懂的 ValueError。
+    `chinese_calendar` 的数据按年发布（1.11.0 覆盖 2004~2026，1.12.1 覆盖
+    2004~2027），查未覆盖年份会抛 `NotImplementedError`。旧实现把它当成
+    「普通异常」一律吞掉并按休市处理 ⇒ **数据断档的那一年，每个工作日都会被
+    静默判成休市**：调度器整天跳过、收益日历整年显示「休市」、场外基金
+    T+1/T+2 确认日顺延时扫满 730 天后抛一个看不懂的 ValueError。
 
     这就是「拿不到输入 ⇒ 结论看起来正常」那一类失败（CNB #171 同族）：
     数据源缺数据时，**必须显式喊出来**，不能退化成一个看起来合理的答案。
@@ -111,10 +111,9 @@ def is_trading_day(d: date) -> bool:
     保守降级：chinese_calendar 无该年份数据时抛异常，按**休市**处理
     （与既有 `/api/utils/trading-days/` 的兜底一致，避免给用户错误指引）。
 
-    但「未覆盖年份」不是普通异常：它意味着**整年**都判休市（实测 1.11.0
-    只覆盖 2004~2026 ⇒ 2027 年每个工作日都判休市，调度器整天跳过、
-    收益日历整年显示休市）。因此这里按 **ERROR** 级别留痕并写清覆盖范围，
-    让「静默停摆」变成「看得见的红灯」（#2139 跟进换市场日历）。
+    但「未覆盖年份」不是普通异常：它意味着**整年**都判休市（调度整天跳过、
+    收益日历整年显示休市）。因此按 **ERROR** 留痕并写清覆盖范围，把「静默
+    停摆」变成「看得见的红灯」（#2139；2027 断档已由 `>=1.12.1` 补上）。
     """
     try:
         return d.weekday() < 5 and is_workday(d)
@@ -147,15 +146,15 @@ def next_trading_day(d: date, delta_days: int = 1) -> date:
     delta_days=1 → 下一个开盘日。用于「下一个开盘日应更新其他存量持仓」提示
     （#1217）与场外基金 T+1/T+2 确认日顺延（`core/utils.get_confirm_date`）。
 
-    日历未覆盖目标年份时**立刻**抛 `CalendarCoverageError`：否则会在 730 天
-    扫描后抛一个「730 个自然日内未找到第 N 个交易日」的 ValueError，
-    读者完全看不出真正原因是「日历缺 2027 年数据」。
+    日历未覆盖目标年份时**立刻**抛 `CalendarCoverageError`，而不是扫满 730 天
+    后抛一个看不懂的 ValueError（真正原因「日历缺该年份数据」被藏起来）。
+
+    覆盖判定只看**真正要走到的日期**：旧写法按 `delta_days*7` 预估前瞻天数，
+    每年 12 月必然误报——`next_trading_day(2026-12-11, 3)` 的落点是 12-16，
+    预估却算成 2027-01-01 ⇒ 年末货基预估整段降级成「未知金额」（见 #2139）。
     """
     if delta_days < 1:
         raise ValueError(f'delta_days 必须 >= 1，收到 {delta_days}')
-
-    # 先看日历覆盖到哪一年：顺延目标必然落在 d 之后，覆盖不足时直接说清楚
-    ensure_calendar_covers(d + timedelta(days=min(delta_days * 7, _MAX_LOOKAHEAD_DAYS)))
 
     result = d
     remaining = delta_days
@@ -165,6 +164,7 @@ def next_trading_day(d: date, delta_days: int = 1) -> date:
         scanned += 1
         if scanned > _MAX_LOOKAHEAD_DAYS:
             raise ValueError(f'{_MAX_LOOKAHEAD_DAYS} 个自然日内未找到第 {delta_days} 个交易日（起始 {d}）')
+        ensure_calendar_covers(result)  # 逐日判覆盖：覆盖够就照常走，断档才喊
         if is_trading_day(result):
             remaining -= 1
     return result

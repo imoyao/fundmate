@@ -1319,7 +1319,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # thermometer 两个模块各写一遍，且都用进程本地 `date.today()`（UTC 机器上
     # 08:00 前判错缓存新鲜度）。max_func / max_cc 未动。
     "backend/app/core/time_utils.py": {'lines': 63, 'max_func': 19, 'max_cc': 3},
-    "backend/app/core/trading_calendar.py": {'lines': 170, 'max_func': 34, 'max_cc': 5},
+    # 2026-12-12 #2139 按 `--report` **收紧**一项：max_func 34→33（`next_trading_day`
+    # 去掉按 `delta_days*7` 预估覆盖的前置判定，改为循环内逐日判，函数变短）。
+    # lines 保持 170（新增说明与删除的预估调用等量交换），max_cc 5 未动。
+    "backend/app/core/trading_calendar.py": {'lines': 170, 'max_func': 33, 'max_cc': 5},
     "backend/app/core/utils.py": {'lines': 289, 'max_func': 24, 'max_cc': 7},
     "backend/app/core/v8_guard.py": {'lines': 339, 'max_func': 48, 'max_cc': 7},
     "backend/app/core/validation.py": {'lines': 52, 'max_func': 14, 'max_cc': 4},
