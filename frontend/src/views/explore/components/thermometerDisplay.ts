@@ -36,6 +36,51 @@ export function percentileText(card: ThermometerCard): string {
   return "—";
 }
 
+/** 按 `group` 分段后的一组卡（组名来自后端，顺序取后端返回的首次出现顺序） */
+export interface ThermometerCardGroup {
+  key: string;
+  name: string;
+  cards: ThermometerCard[];
+}
+
+/**
+ * 按组切分矩阵卡（#3585 矩阵改版后续）。
+ *
+ * 为什么不在前端写死 `broad/theme/emotion/bond` 的次序：指标清单与分组是后端
+ * `registry` 的事（#3568 的立卡理由就是「新增指标不该改前端映射」）。这里只做
+ * 「按出现顺序聚合」，后端插入新组或调整组内次序都能直接透出。
+ *
+ * 为什么必须分段而不是只删掉卡内的组名：同一屏里 3 张「大盘」重复标注，
+ * 用户拿不到「这几张是一类」的信号；分段后组标题只说一次，卡内让位给温度本身。
+ */
+export function groupCards(cards: ThermometerCard[]): ThermometerCardGroup[] {
+  const groups: ThermometerCardGroup[] = [];
+  const index = new Map<string, ThermometerCardGroup>();
+  for (const card of cards) {
+    let group = index.get(card.group);
+    if (!group) {
+      group = { key: card.group, name: card.group_name, cards: [] };
+      index.set(card.group, group);
+      groups.push(group);
+    }
+    group.cards.push(card);
+  }
+  return groups;
+}
+
+/**
+ * 相关产品名文案（#3585 矩阵改版后续）：`首只 等 N 只`，全文交给 `title`。
+ *
+ * 拼接基金全名实测能占 3 行（单只 26 字），把卡撑到不等高。总数用后端 `count`
+ * 而不是 `names.length`——names 只保留前 3 只，用 names.length 会把「32 只」
+ * 说成「3 只」。
+ */
+export function boundNamesText(count: number, names: string[]): string {
+  if (!names.length) return "";
+  if (count <= 1) return names[0];
+  return `${names[0]} 等 ${count} 只`;
+}
+
 /**
  * 迷你走势区的降级文案（#3571）：返回 null 表示可画 spark。
  *

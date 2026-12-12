@@ -29,14 +29,29 @@
       <div v-for="i in 4" :key="i" class="skeleton-card" />
     </div>
 
-    <div v-else class="matrix-grid">
-      <ThermometerCard
-        v-for="card in cards"
-        :key="card.key"
-        :card="card"
-        :expanded="selectedKey === card.key"
-        @toggle="toggle"
-      />
+    <div v-else class="matrix-body">
+      <!-- 按组分段：同一组只在段首标一次名，卡内不再重复「大盘/主题/情绪」。
+           组的次序与成员一律来自后端返回（前端不维护指标清单）。 -->
+      <section
+        v-for="group in groups"
+        :key="group.key"
+        class="matrix-group"
+        :aria-label="`${group.name}类温度计`"
+      >
+        <h3 class="matrix-group__title">
+          {{ group.name }}
+          <span class="matrix-group__count">{{ group.cards.length }}</span>
+        </h3>
+        <div class="matrix-grid">
+          <ThermometerCard
+            v-for="card in group.cards"
+            :key="card.key"
+            :card="card"
+            :expanded="selectedKey === card.key"
+            @toggle="toggle"
+          />
+        </div>
+      </section>
     </div>
 
     <ThermometerDetail
@@ -56,12 +71,15 @@ import {
 } from "@/api/thermometers";
 import ThermometerCard from "./ThermometerCard.vue";
 import ThermometerDetail from "./ThermometerDetail.vue";
+import { groupCards } from "./thermometerDisplay";
 
 const cards = ref<ThermometerCardData[]>([]);
 const products = ref<BoundProduct[]>([]);
 const loading = ref(false);
 const alertError = ref<string | null>(null);
 const selectedKey = ref<string | null>(null);
+
+const groups = computed(() => groupCards(cards.value));
 
 const selected = computed(
   () => cards.value.find(card => card.key === selectedKey.value) ?? null
@@ -127,7 +145,37 @@ onMounted(fetchMatrix);
   border-radius: 8px;
 }
 
-/* 250px：220px 时三组指标只剩 ~50px/组，汉字被压成竖排（#3599）；
+/* 组与组之间留 16px，段内标题贴住自己的卡；组标题只说一次组名，
+   卡内不再重复（此前一屏 3 张「大盘」并排，用户读不到「同类」这件事）。 */
+.matrix-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.matrix-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.matrix-group__title {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  font-size: var(--text-label);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.matrix-group__count {
+  font-size: var(--text-label);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary-ink);
+}
+
+/* 250px：220px 时三组指标只剩 ~50px/组，汉字被压成竖排（#3585）；
    250px 在 1080 宽下稳定落到 4 列，卡内指标仍有 ~73px/列。 */
 .matrix-grid,
 .matrix-skeleton {

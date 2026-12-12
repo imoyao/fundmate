@@ -9,7 +9,6 @@
       @click="emit('toggle', card.key)"
     >
       <span class="thermo__name">{{ card.name }}</span>
-      <span class="thermo__group">{{ card.group_name }}</span>
     </button>
 
     <div class="thermo__value-row">
@@ -61,13 +60,21 @@
       </div>
     </dl>
 
-    <div class="thermo__bound" :class="{ 'is-empty': !card.bound.count }">
+    <div
+      class="thermo__bound"
+      :class="{ 'is-empty': !card.bound.count }"
+      :title="boundTitle"
+    >
       <template v-if="card.bound.count">
-        相关产品 {{ card.bound.count }}
-        <span v-if="card.bound.holding_count">
-          （持仓 {{ card.bound.holding_count }}）
-        </span>
-        · {{ card.bound.names.join("、") }}
+        <span class="thermo__bound-meta"
+          >相关产品 {{ card.bound.count }}
+          <span v-if="card.bound.holding_count"
+            >（持仓 {{ card.bound.holding_count }}）</span
+          ></span
+        >
+        <span class="thermo__bound-name"
+          >· {{ boundNamesText(card.bound.count, card.bound.names) }}</span
+        >
       </template>
       <template v-else>未绑定产品</template>
     </div>
@@ -80,6 +87,7 @@ import CardBlock from "@/components/CardBlock/index.vue";
 import TemperatureLevelBadge from "@/components/TemperatureLevelBadge/index.vue";
 import type { ThermometerCard as ThermometerCardData } from "@/api/thermometers";
 import {
+  boundNamesText,
   deltaText,
   historyDisplayText,
   percentileText,
@@ -98,6 +106,13 @@ const emit = defineEmits<{ toggle: [key: string] }>();
 const tone = computed(() => toneOf(props.card));
 /** 徽章仍只认 low/mid/high：无值时徽章整个不渲染，这里的窄化只为满足类型 */
 const badgeTone = computed(() => (tone.value === "none" ? "mid" : tone.value));
+/** 截断文案的全文兜底：后端最多给 3 只名，总数用 count，超出部分用省略号暗示 */
+const boundTitle = computed(() => {
+  const names = props.card.bound.names;
+  if (!names.length) return "";
+  const rest = props.card.bound.count > names.length ? "…" : "";
+  return names.join("、") + rest;
+});
 </script>
 
 <style lang="scss" scoped>
@@ -141,11 +156,6 @@ const badgeTone = computed(() => (tone.value === "none" ? "mid" : tone.value));
   font-size: var(--text-body);
   font-weight: 600;
   color: var(--text-primary);
-}
-
-.thermo__group {
-  font-size: var(--text-label);
-  color: var(--text-secondary);
 }
 
 .thermo__value-row {
@@ -200,7 +210,7 @@ const badgeTone = computed(() => (tone.value === "none" ? "mid" : tone.value));
   stroke: var(--temp-high);
 }
 
-/* 三列指标（#3599）：此前 dt 与 dd 同行横排，220px 卡宽下每组只剩 ~50px，
+/* 三列指标（#3585）：此前 dt 与 dd 同行横排，220px 卡宽下每组只剩 ~50px，
    「区间 / 历史分位 / 近30日」被压成竖排单字换行。改为「标签在上、值在下」的
    自适应栅格：宽卡 3 列、窄卡自动落 2 列，任何宽度都不会把汉字拆行。 */
 .thermo__meta {
@@ -228,15 +238,32 @@ const badgeTone = computed(() => (tone.value === "none" ? "mid" : tone.value));
   }
 }
 
+/* 产品行（#3585 矩阵改版后续）：此前直接把基金全名 `names.join("、")` 铺进 250px 卡内，
+   单只 26 字能撑到 3 行，同排卡片被其中一张顶高。改为「计数 + 首只名」，
+   名字单行省略、全文进 title；整行保持一行，卡高才可预测。 */
 .thermo__bound {
+  display: flex;
+  gap: 4px;
+  align-items: baseline;
   margin-top: auto;
   font-size: var(--text-label);
   line-height: 1.5;
   color: var(--text-secondary);
-  overflow-wrap: anywhere;
 
   &.is-empty {
     opacity: 0.7;
   }
+}
+
+.thermo__bound-meta {
+  flex: 0 0 auto;
+}
+
+.thermo__bound-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>
