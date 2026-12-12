@@ -23,7 +23,10 @@ dependencies = [
     "openpyxl>=3.1.5",
     "xlrd>=2.0.2",
     "charset-normalizer>=3.4.7",
-    "chinese-calendar>=1.11.0",
+    # 下限 1.12.1：1.11.0 的节假日数据止于 2026 年，查 2027 年抛 NotImplementedError
+    # ⇒ 次年每个工作日都被判休市（调度整年跳过、收益日历整年显示休市，见 #2139）。
+    # 1.12.1 覆盖 2004~2027，且 2004~2026 的节假日集合与 1.11.0 逐日一致（已核对）。
+    "chinese-calendar>=1.12.1",
     "pendulum>=3.2.0",
     "dotenv>=0.9.9",
     "python-dotenv>=1.2.2",

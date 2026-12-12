@@ -76,9 +76,19 @@ def test_resolve_miss_recorded(client):
     assert rows[0].identifier == 'no***@example.com'
 
 
-def test_resolve_ratelimited_recorded(client):
-    """超限的那次也要入账：否则「有人被限过」这件事在台账里不存在。"""
+def test_resolve_ratelimited_recorded(client, monkeypatch):
+    """超限的那次也要入账：否则「有人被限过」这件事在台账里不存在。
+
+    时钟必须冻结：`ratelimit` 是**固定窗口**（`time.time() // 60` 分桶），
+    真实时钟一旦在 N+1 次请求之间跨过整分钟，计数的桶就被换掉 ⇒ 末次请求
+    不再超限、返回 404 而不是 429。这在 CI（`-n auto`，时序漂移）上随机复现，
+    曾把 #3591 的 misc job 拖红。冻结后判据与时钟相位无关。
+    """
+    from app.core import ratelimit
     from app.domains.auth.views import RESOLVE_RATE_LIMIT_PER_MINUTE
+
+    monkeypatch.setattr(ratelimit.time, 'time', lambda: 1_700_000_000)
+    ratelimit.reset_all()
 
     for _ in range(RESOLVE_RATE_LIMIT_PER_MINUTE):
         client.post('/api/auth/resolve', json={'identifier': 'nobody'})
