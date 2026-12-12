@@ -8,6 +8,8 @@
 import { describe, it, expect } from "vitest";
 import type { ThermometerCard } from "@/api/thermometers";
 import {
+  boundNamesText,
+  groupCards,
   historyDisplayText,
   percentileText,
   sparkPoints,
@@ -71,7 +73,7 @@ describe("sparkPoints", () => {
 });
 
 /**
- * 视觉权重判据（#3599）：无数据的卡不该比有数据的卡更抢眼。
+ * 视觉权重判据（#3585）：无数据的卡不该比有数据的卡更抢眼。
  *
  * 截图实测：红利温度（value=null）仍带温度色左边框，与「暂无数据」文案
  * 自相矛盾；同屏里它成了最醒目的一张。
@@ -91,5 +93,58 @@ describe("toneOf 无值边界", () => {
 
   it("0 是有效温度：value=0 不能走无值分支", () => {
     expect(toneOf(card({ value: 0, zone: "超低温" }))).toBe("low");
+  });
+});
+
+/**
+ * 分组渲染（#3585 矩阵改版后续）：一屏 3 张「大盘」各自标组名，读者拿不到「同类」信号。
+ * 组次序必须跟随后端返回，而不是前端写死一份 broad/theme/emotion/bond 清单——
+ * 否则后端新增组时前端会静默漏渲染。
+ */
+describe("groupCards 分段", () => {
+  it("按后端首现顺序聚合，不重排组", () => {
+    const groups = groupCards([
+      card({ key: "a", group: "theme", group_name: "主题" }),
+      card({ key: "b", group: "broad", group_name: "大盘" }),
+      card({ key: "c", group: "theme", group_name: "主题" })
+    ]);
+    expect(groups.map(g => g.key)).toEqual(["theme", "broad"]);
+    expect(groups.map(g => g.name)).toEqual(["主题", "大盘"]);
+    expect(groups[0].cards.map(c => c.key)).toEqual(["a", "c"]);
+  });
+
+  it("空输入不产出空段（不渲染空标题）", () => {
+    expect(groupCards([])).toEqual([]);
+  });
+
+  it("每张卡只出现一次（分段不能复制或丢卡）", () => {
+    const cards = [
+      card({ key: "a", group: "broad" }),
+      card({ key: "b", group: "emotion" }),
+      card({ key: "c", group: "broad" })
+    ];
+    const flat = groupCards(cards).flatMap(g => g.cards);
+    expect(flat).toHaveLength(cards.length);
+    expect(new Set(flat.map(c => c.key)).size).toBe(cards.length);
+  });
+});
+
+/**
+ * 产品名截断（#3585 矩阵改版后续）：后端 names 只保留前 3 只，count 才是全量。
+ * 用 names.length 当总数会把「32 只」说成「3 只」——这是错的数字，不是粗糙。
+ */
+describe("boundNamesText 截断", () => {
+  it("单只给全名（不需要「等 1 只」）", () => {
+    expect(boundNamesText(1, ["华夏红利混合"])).toBe("华夏红利混合");
+  });
+
+  it("多只用 count 而非 names.length", () => {
+    expect(
+      boundNamesText(32, ["华夏红利混合", "易方达蓝筹精选", "招商中证红利"])
+    ).toBe("华夏红利混合 等 32 只");
+  });
+
+  it("无绑定返回空串（卡内另有「未绑定产品」文案兜底）", () => {
+    expect(boundNamesText(0, [])).toBe("");
   });
 });
