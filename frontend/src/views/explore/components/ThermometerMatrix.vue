@@ -127,11 +127,14 @@ onMounted(fetchMatrix);
   border-radius: 8px;
 }
 
+/* 250px：220px 时三组指标只剩 ~50px/组，汉字被压成竖排（#3599）；
+   250px 在 1080 宽下稳定落到 4 列，卡内指标仍有 ~73px/列。 */
 .matrix-grid,
 .matrix-skeleton {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
   gap: 12px;
+  align-items: stretch;
 }
 
 .skeleton-card {

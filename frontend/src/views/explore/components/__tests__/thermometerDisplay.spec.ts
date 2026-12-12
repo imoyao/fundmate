@@ -10,7 +10,8 @@ import type { ThermometerCard } from "@/api/thermometers";
 import {
   historyDisplayText,
   percentileText,
-  sparkPoints
+  sparkPoints,
+  toneOf
 } from "../thermometerDisplay";
 
 const card = (over: Partial<ThermometerCard> = {}): ThermometerCard => ({
@@ -66,5 +67,29 @@ describe("historyDisplayText 能力降级", () => {
 describe("sparkPoints", () => {
   it("无历史/单点不产出点串（空图有文案兜底）", () => {
     expect(sparkPoints([])).toBe("");
+  });
+});
+
+/**
+ * 视觉权重判据（#3599）：无数据的卡不该比有数据的卡更抢眼。
+ *
+ * 截图实测：红利温度（value=null）仍带温度色左边框，与「暂无数据」文案
+ * 自相矛盾；同屏里它成了最醒目的一张。
+ */
+describe("toneOf 无值边界", () => {
+  it("value=null ⇒ none，即便 level 写成「暂无数据」、zone 为空串", () => {
+    const c = card({ value: null, zone: "", level: "暂无数据" });
+    expect(toneOf(c)).toBe("none");
+  });
+
+  it("有值仍按五档映射（不因新增分支改变旧行为）", () => {
+    expect(toneOf(card({ zone: "超高温" }))).toBe("high");
+    expect(toneOf(card({ zone: "高温" }))).toBe("high");
+    expect(toneOf(card({ zone: "超低温" }))).toBe("low");
+    expect(toneOf(card({ zone: "中温" }))).toBe("mid");
+  });
+
+  it("0 是有效温度：value=0 不能走无值分支", () => {
+    expect(toneOf(card({ value: 0, zone: "超低温" }))).toBe("low");
   });
 });

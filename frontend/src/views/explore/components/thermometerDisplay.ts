@@ -4,10 +4,14 @@
 // 且这些函数可直接单测（不依赖组件挂载）。
 import type { ThermometerCard } from "@/api/thermometers";
 
-/** 与 TemperatureLevelBadge 的 tone 契约一致：不新造色，只做五档→三色调映射 */
-export type ThermometerTone = "low" | "mid" | "high";
+/** 与 TemperatureLevelBadge 的 tone 契约一致：不新造色，只做五档→三色调映射。
+ * `none` 表示「没有值」：无数据不该着温度色，否则「暂无数据」的卡反而比
+ * 有数据的卡更抢眼（视觉权重与信息量成反比）。
+ */
+export type ThermometerTone = "low" | "mid" | "high" | "none";
 
 export function toneOf(card: ThermometerCard): ThermometerTone {
+  if (card.value === null) return "none";
   if (card.zone === "超低温" || card.zone === "低温") return "low";
   if (card.zone === "高温" || card.zone === "超高温") return "high";
   return "mid";
