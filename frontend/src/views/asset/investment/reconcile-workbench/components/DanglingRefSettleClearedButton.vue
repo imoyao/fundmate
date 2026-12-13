@@ -41,8 +41,7 @@
           </p>
           <ul v-else class="dsc__facts">
             <li>
-              标的：{{ preview.symbol }}
-              <template v-if="preview.name">（{{ preview.name }}）</template>
+              标的：{{ reconGroupTitle(preview.symbol, preview.name, true) }}
             </li>
             <li>清仓日：{{ preview.cleared_at }}（组内最后一条流水归属日）</li>
             <li>
