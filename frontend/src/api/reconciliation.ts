@@ -1060,6 +1060,91 @@ export function reattachUnowned(payload: {
   );
 }
 
+// ── 无归属组第 5 个出口：建清仓持仓并挂回（净额 ≤ 0）───────────────────────
+// 为什么不是删除：这类组（买入腿来自只带金额的旧导入、卖出腿齐全）是**有成本凭据的
+// 历史交易**；真库既有的清仓转债标准形态就是「0 份额持仓 + 全部流水挂其名下」。
+// 后端补的就是这个形态：只新建承接口，不改任何既有持仓份额。
+//
+// `sibling_count` 是同账本同标的的**零份额**流水数：`unowned_condition` 刻意排除
+// `quantity = 0`（避免百来条货基/分红噪声），所以那批买入在清单里看不见，
+// 但会随组一起挂回 —— 成本凭据正是它们。
+
+/** 建清仓持仓的只读预演（GET .../settle-cleared/preview/ 的 data） */
+export interface SettleClearedPreview {
+  settleable: boolean;
+  block_reason: string | null;
+  transaction_ids: number[];
+  /** 组内流水条数（清单里能看见的那部分） */
+  txn_count: number;
+  net_units: number;
+  ledger_id: number | null;
+  symbol: string | null;
+  name: string | null;
+  /** 清仓日 = 组内最后一条流水的归属日（与锚点同日） */
+  cleared_at: string | null;
+  anchor_date: string | null;
+  avg_price: number;
+  /** 买入腿缺份额 ⇒ 成本未知（后端不拿金额反推张数） */
+  avg_price_unknown: boolean;
+  sibling_ids: number[];
+  sibling_count: number;
+  /** 实际会挂回的条数 = txn_count + sibling_count */
+  attach_count: number;
+}
+
+/** 建清仓持仓的写入结果 */
+export interface SettleClearedResult {
+  position_id: number;
+  log_id: number;
+  /** 实际挂回条数（含零份额兄弟流水） */
+  txn_count: number;
+  group_txn_count: number;
+  sibling_count: number;
+  net_units: number;
+  avg_price: number;
+  avg_price_unknown: boolean;
+  cleared_at: string;
+}
+
+/** 只读预演：这组能不能建清仓持仓、锚点落在哪天、会承接几条 */
+export function previewSettleCleared(
+  transactionIds: number[]
+): Promise<ApiResponse<SettleClearedPreview>> {
+  return http.get<ApiResponse<SettleClearedPreview>, unknown>(
+    "/api/reconciliation/dangling-refs/unowned/settle-cleared/preview/",
+    { params: { transaction_ids: transactionIds.join(",") } }
+  );
+}
+
+/** 建清仓持仓并挂回整组（写操作，凭 log_id 可撤销） */
+export function settleClearedUnowned(payload: {
+  transaction_ids: number[];
+  reason?: string;
+}): Promise<ApiResponse<SettleClearedResult>> {
+  return http.post<ApiResponse<SettleClearedResult>, unknown>(
+    "/api/reconciliation/dangling-refs/unowned/settle-cleared/",
+    { data: payload }
+  );
+}
+
+/** 撤销一次建清仓持仓（流水回原位，持仓行删除；期间动过则整体拒绝） */
+export function undoSettleCleared(
+  logId: number
+): Promise<
+  ApiResponse<{ log_id: number; deleted_position_id: number; restored: number }>
+> {
+  return http.post<
+    ApiResponse<{
+      log_id: number;
+      deleted_position_id: number;
+      restored: number;
+    }>,
+    unknown
+  >("/api/reconciliation/dangling-refs/unowned/settle-cleared/undo/", {
+    data: { log_id: logId }
+  });
+}
+
 // ── 域 G：缺账本孤儿流水（#2875）─────────────────────────────────────────────
 // 这些流水 ledger_id / position_id 都是 NULL：不进任何账本视图，只能全表扫描发现。
 // 后端只在「同 family 下按 account_name 精确同名且唯一」时才允许回填，**只改
