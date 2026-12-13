@@ -17,6 +17,8 @@
     - 展开态是**网格换行**（auto-fill minmax 150px）：卡片尺寸恒定，不再被
       `flex: 1 1 0` 压到 132px 下限后溢出（那是「挤压在一块」的根因）。
       8 个指数约两行，故不会把下方「我的持仓」汇总条与表格推出首屏。
+      卡头是**上下两排**（名称一行、行情时刻一行）：150px 卡宽下左右并排
+      会把名称和时刻各挤成两行，形态比换行网格更糟。
     - 折叠/展开状态本地记忆：用户展开过，下次进入沿用（useCollapsedState）。
     - 指数可个性化：齿轮按钮打开「指数个性化设置」弹窗，用户自选 + 排序
       （见 IndexPersonalizationDialog / useIndexBarSelection / indexCatalog），
@@ -272,11 +274,15 @@ const tickerItems = computed<IndexTickerItem[]>(() =>
   }
 }
 
+// 卡片头：名称一行、行情时刻一行（上下两排，不是左右两栏）。
+// 左右并排在 minmax(150px) 的卡宽下会把「名称」和「2026-12-13 16:14」各挤成
+// 两行（深证成/指 + 日期/时刻），既不整齐也读不出主次；改为纵向堆叠后
+// 两者都各占一整行，名称恒单行、时刻不再与名称争宽。
 .index-card__head {
   display: flex;
-  gap: 6px;
-  align-items: baseline;
-  justify-content: space-between;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
 }
 
 .index-card__name {
@@ -287,7 +293,12 @@ const tickerItems = computed<IndexTickerItem[]>(() =>
 
 .index-card__time {
   font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
   color: var(--text-disabled, #bbb);
+
+  // 时刻是「日期 + 时分」一条完整语义，不折行：折成「日期 / 时刻」两行
+  // 会让卡片头变成三排，反而比原来的左右挤更乱。
+  white-space: nowrap;
 }
 
 .index-card__price {
