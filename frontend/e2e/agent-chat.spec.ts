@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/test";
+import { createAgentChatStub, stubAgentChat } from "./support/agent-chat";
 import { injectSupabaseSession } from "./support/session";
 
 /**
@@ -85,16 +86,12 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
   }) => {
     await injectSupabaseSession(context, baseURL!);
 
-    // 按调用序返回 clarify → result → 429 信封；正则精确匹配尾斜杠端点
-    const turns: Array<unknown> = [clarifyTurn, resultTurn];
-    let call = 0;
-    await page.route(/\/api\/agent\/chat\/?$/, async route => {
-      const index = call++;
-      if (index < turns.length) {
-        await route.fulfill({ json: turns[index] });
-      } else {
-        await route.fulfill({ status: 429, json: turnLimitEnvelope });
-      }
+    // 按调用序回放 clarify → result，第三轮拿轮次闸信封。走**流式主路径**（SSE 帧）：
+    // 只桩非流式端点的话，CI 上没有后端、vite 的 /api 代理回 5xx，前端按设计**不会**
+    // 降级（只认 404/405/501）⇒ 一轮都渲染不出来。桩的两种形态见 support/agent-chat.ts。
+    await stubAgentChat(page, {
+      turns: [clarifyTurn.data, resultTurn.data],
+      overflow: { status: 429, json: turnLimitEnvelope }
     });
 
     await page.goto("/#/agent/chat");
@@ -157,9 +154,7 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
     baseURL
   }) => {
     await injectSupabaseSession(context, baseURL!);
-    await page.route(/\/api\/agent\/chat\/?$/, async route => {
-      await route.fulfill({ json: structuredTurn });
-    });
+    await stubAgentChat(page, { turns: [structuredTurn.data] });
 
     await page.goto("/#/agent/chat");
     await page.getByPlaceholder(/Enter 发送/).fill("我的持仓盈亏怎么样？");
@@ -206,16 +201,11 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
     await injectSupabaseSession(context, baseURL!);
 
     // 第一轮 chat 请求挂起不响应（abort 后 playwright 连接即弃）；之后正常应答
-    let calls = 0;
-    const chatBodies: Array<Record<string, unknown>> = [];
-    await page.route(/\/api\/agent\/chat\/?$/, async route => {
-      calls += 1;
-      chatBodies.push(
-        route.request().postDataJSON() as Record<string, unknown>
-      );
-      if (calls === 1) return;
-      await route.fulfill({ json: clarifyTurn });
+    const chat = createAgentChatStub({
+      turns: [clarifyTurn.data],
+      hangFirst: true
     });
+    await chat.install(page);
     const cancelBodies: Array<Record<string, unknown>> = [];
     await page.route(/\/api\/agent\/chat\/cancel\/?$/, async route => {
       cancelBodies.push(
@@ -258,7 +248,10 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
     // 寻址——旧实现 `if (sessionId) agentCancel(...)` 在这里等于什么都不发，服务端
     // 照跑两次模型调用并把整轮落库。断言的是「发了」且「带的是本轮 id」。
     await expect.poll(() => cancelBodies.length).toBe(1);
-    expect(cancelBodies[0].turn_id).toEqual(expect.any(String));
+    const chatBodies = chat.payloads.map(
+      p => JSON.parse(p) as Record<string, unknown>
+    );
+    expect(chatBodies[0].turn_id).toEqual(expect.any(String));
     expect(cancelBodies[0].turn_id).toBe(chatBodies[0].turn_id);
     expect(cancelBodies[0].session_id).toBeUndefined();
     // 停止后有明确反馈（页头 hint）：该轮不留痕迹，不说话会像「点了没反应」
