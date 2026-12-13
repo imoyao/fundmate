@@ -148,33 +148,24 @@ class AdvisorPortfolioNavSyncJob(SyncJob):
             reasons.append(reason)
 
     def _decide_final_status(self) -> JobStatus:
-        """**有 ``errors`` 且一条都没落库 ⇒ FAILED**；部分失败 / 空序列 / 全空仍 SUCCESS。
+        """**有 ``errors`` 且零落库 ⇒ FAILED**；部分失败 / 空序列 / 全空仍 SUCCESS。
 
-        与同族 :class:`AdvisorPortfolioSyncJob`（``advisor_portfolio_job.py``）同口径。
-        为什么要自己兜这一层：基类判据是 ``failed >= total``，而本 job 的 ``total`` 由
-        ``_count_total`` 按「抓到 + 失败」推出——**抓到了但上游给空序列（``empty_series``）
-        的组合会把分母抬高一格**，于是「4 个组合里 3 个取数失败、1 个返回空」变成
-        ``failed(3) >= total(4)`` 不成立 ⇒ 假绿（#3547 实测 id=1418）。
+        与同族 :class:`AdvisorPortfolioSyncJob` 同口径。必须自己兜一层的原因：基类判据
+        ``failed >= total`` 在本 job 会漏判 —— 「抓到了但上游给空序列」（``empty_series``）
+        的组合也计进 ``total``，把分母抬高。4 个组合 = 3 个取数失败 + 1 个空序列时
+        ``3 >= 4`` 不成立 ⇒ 假绿（#3547 实测 id=1418）。``index_daily_job`` 覆盖同因
+        （它的 ``_count_total`` 把源侧未收录也算进分母）。
 
-        与 ``index_daily_job`` 的覆盖同因：它的 ``_count_total`` 也把「源侧未收录」算进
-        分母，导致基类那句永不成立。**分母不可靠的 job 必须自己判**，这是基类 docstring
-        里「子类知道自己分母的口径更细时仍可覆盖」的适用场景。
+        为什么零落库等于故障：净值序列每条都是新数据点，抓到就该有行；抓到 0 行只可能
+        是上游给空或全被去重，而后者需要成功抓取（会计入 ``success``）。区别于分红 job
+        的「确实没分红」—— 那是业务上合法的零新增。
 
-        为什么零落库在这类 job 里等于故障：净值序列每一条都是新数据点，抓到就该有行；
-        「抓到 0 行」只可能是上游给了空（``empty_series``）或全被去重，而后者需要成功
-        抓取——成功抓取计入 ``success``。所以 ``success == 0`` + 有 ``errors`` = 这轮
-        真的什么都没拿到。这与分红 job 的「确实没分红」不同：那是业务上合法的零新增。
+        刻意不动：部分失败（``success > 0``）仍 SUCCESS（每天跑，挂一个就红会让红灯常态
+        化，真故障被淹没）；纯空序列轮次（``errors`` 为空）也仍 SUCCESS（计划型 / 钱包型
+        组合上游本就返回 ``[]``，见 :meth:`_validate_data`）。
 
-        刻意不动的两条（同 #1179 / #171 的教训）：
-
-        - **部分失败仍 SUCCESS**：跨多个组合、每天跑，「挂一个就红」会让红灯常态化，
-          真故障被淹没；失败明细照旧落 ``stats['failed']`` 与 ``errors``。
-        - **纯空序列轮次仍 SUCCESS**：``errors`` 为空（计划型 / 钱包型组合上游返回
-          ``[]``，见 :meth:`_validate_data`），不触发本判据。
-
-        已知边界（接受并钉进测试）：``errors`` 非空但失败占比很小（如 1 个失败 + 3 个
-        空序列）也会判 FAILED。这是与兄弟 job 保持同一口径的代价——那种形态本轮同样
-        零产出，判红是保守方向；真觉得误伤再单独收紧，别在这里加比例阈值（魔法数）。
+        已知边界（已钉进测试）：``errors`` 非空但失败占比很小（如 1 失败 + 1 空）也判红。
+        那种形态本轮同样零产出，判红是保守方向；若确认误伤应单独收紧，不加比例阈值。
         """
         if self.stats.get('errors') and not self.stats.get('success'):
             failed = self._failed_target_count()
