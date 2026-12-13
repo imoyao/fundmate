@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -77,7 +78,7 @@ async function stubProductApis(
   const deletedIds: number[] = [];
 
   // 兜底：未打桩的接口一律 404，避免请求经 vite 代理打到本机真后端
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({
       status: 404,
       json: { data: null, message: "e2e 未打桩", error_code: 40400 }

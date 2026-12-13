@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page, type Locator } from "./fixtures/test";
 
 import { injectSupabaseSession } from "./support/session";
@@ -67,7 +68,7 @@ const POSITIONS_BY_ACCOUNT = {
 
 /** 只桩本轮关心的两个接口，其余 API 一律空响应（与既有 e2e 同一手法） */
 async function mockApis(page: Page) {
-  await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
+  await page.route(API_ROUTE, async route => {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith("/api/ledgers/")) {
       return route.fulfill({ json: { data: LEDGERS, message: "" } });

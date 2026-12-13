@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -30,17 +31,17 @@ const BANK_LEDGER = {
 
 async function stubSingleBankLedger(page: Page): Promise<void> {
   // 兜底放最前（Playwright route 后注册先匹配）
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({ status: 404, json: { data: null, message: "e2e 未打桩" } })
   );
-  await page.route(/^https?:\/\/[^/]+\/api\/ledgers\/(\?.*)?$/, route =>
+  await page.route(new RegExp(API_ROUTE.source + "ledgers/(\\?.*)?$"), route =>
     route.fulfill({ status: 200, json: { data: [BANK_LEDGER], total: 1 } })
   );
-  await page.route(/^https?:\/\/[^/]+\/api\/portfolios\//, route =>
+  await page.route(new RegExp(API_ROUTE.source + "portfolios/"), route =>
     route.fulfill({ status: 200, json: { data: [] } })
   );
   await page.route(
-    /^https?:\/\/[^/]+\/api\/ledgers\/sales-institutions\//,
+    new RegExp(API_ROUTE.source + "ledgers/sales-institutions/"),
     route => route.fulfill({ status: 200, json: { data: [] } })
   );
 }

@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -73,7 +74,7 @@ const SHORT_SANKEY = {
 };
 
 async function mockPanorama(page: Page, sankey: unknown) {
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({ status: 404, json: { data: null, message: "e2e 未打桩" } })
   );
   await page.route(SANKEY_URL, route =>

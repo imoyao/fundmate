@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Locator, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -246,7 +247,7 @@ interface StubOpts {
 
 async function stubApis(page: Page, opts: StubOpts = {}) {
   // 兜底：未打桩的接口一律 404，避免用例静默依赖真实后端
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({
       status: 404,
       json: { data: null, message: "e2e 未打桩", error_code: 40400 }

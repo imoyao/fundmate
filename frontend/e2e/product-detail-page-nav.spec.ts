@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 import { fundProfileFixture, withoutFields } from "./fixtures/productDetail";
@@ -184,7 +185,7 @@ async function lineResidual(page: Page, id: string) {
 
 async function stubProductApis(page: Page, opts?: { hasPosition?: boolean }) {
   const hasPosition = opts?.hasPosition ?? true;
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({
       status: 404,
       json: { data: null, message: "e2e 未打桩", error_code: 40400 }

@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 
 import { injectSupabaseSession } from "./support/session";
@@ -132,7 +133,7 @@ async function stubApi(
 ): Promise<StubHandle> {
   const rankingQueries: URLSearchParams[] = [];
 
-  await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
+  await page.route(API_ROUTE, async route => {
     const url = new URL(route.request().url());
     const path = url.pathname;
 

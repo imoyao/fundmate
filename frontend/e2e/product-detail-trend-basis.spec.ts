@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 import { fundProfileFixture } from "./fixtures/productDetail";
@@ -73,7 +74,7 @@ async function stubApis(
   opts?: { withOhlc?: boolean; withTimeline?: boolean }
 ) {
   // 未打桩的一律 404（组件走降级），后注册的 route 优先
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({
       status: 404,
       json: { data: null, message: "e2e 未打桩", error_code: 40400 }

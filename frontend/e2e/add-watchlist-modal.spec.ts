@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 
 import { injectSupabaseSession } from "./support/session";
@@ -65,7 +66,7 @@ async function stubApi(
 ): Promise<StubHandle> {
   const createdBodies: string[] = [];
 
-  await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
+  await page.route(API_ROUTE, async route => {
     const req = route.request();
     const url = new URL(req.url());
     const path = url.pathname;

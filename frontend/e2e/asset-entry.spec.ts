@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 
 import { injectSupabaseSession } from "./support/session";
@@ -39,7 +40,7 @@ type Call = { method: string; path: string; body: Record<string, unknown> };
 async function mockApis(page: Page): Promise<Call[]> {
   const calls: Call[] = [];
   let created = false;
-  await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
+  await page.route(API_ROUTE, async route => {
     const url = new URL(route.request().url());
     const method = route.request().method();
 

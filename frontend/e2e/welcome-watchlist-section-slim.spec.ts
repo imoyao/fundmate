@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -23,7 +24,7 @@ test.use({ viewport: { width: 1440, height: 1000 } });
 async function mockApis(page: Page) {
   // 首页会打一圈接口（summary / xirr / temperature / watchlist / 通知），
   // 本文件不关心它们的数据，统一 404 让页面进空态/错误态即可
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({ status: 404, json: { data: null, message: "e2e 未打桩" } })
   );
 }

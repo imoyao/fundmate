@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -135,7 +136,7 @@ async function mockApis(
   let calendarHits = 0;
   const state = { fails: opts.calendarFails === true };
 
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({ json: { data: null, message: "" } })
   );
 

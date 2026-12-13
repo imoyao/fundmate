@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -83,13 +84,15 @@ const INSTITUTION_GROUPS = [
 /**
  * 打桩聚合接口；`dimension` 记录每次请求的维度，供「真的重发了请求」断言。
  *
- * ⚠️ 路由必须锚定 host（`/^https?:\/\/[^/]+\/api\//`）：宽 glob 会把 vite 的
- * 源码模块请求（`/src/api/ledger.ts`）一起拦掉，页面直接白屏。
+ * ⚠️ 路由必须锚定 host（用 `support/api-route` 的 `API_ROUTE` 或 `API_ROUTE.source + …`）：
+ * 宽 host 的 `/api/` 桩会把 vite 的源码模块请求（`/src/api/ledger.ts`）和第三方行情的
+ * `/api/...`（东财 `push2his.eastmoney.com/api/qt/...`）一起拦掉，页面直接白屏或报
+ * `Unexpected token ':'`（源 #3513）。
  */
 async function stubAggregation(page: Page): Promise<() => string[]> {
   const dimensions: string[] = [];
 
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({
       status: 404,
       json: { data: null, message: "e2e 未打桩", error_code: 40400 }
@@ -97,7 +100,7 @@ async function stubAggregation(page: Page): Promise<() => string[]> {
   );
 
   await page.route(
-    /^https?:\/\/[^/]+\/api\/ledgers\/fund-aggregation\//,
+    new RegExp(API_ROUTE.source + "ledgers/fund-aggregation/"),
     async route => {
       const url = new URL(route.request().url());
       const dimension = url.searchParams.get("dimension") ?? "product";

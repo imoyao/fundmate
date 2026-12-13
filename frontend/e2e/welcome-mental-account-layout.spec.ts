@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -51,7 +52,7 @@ const DIST = {
 
 async function mockApis(page: Page) {
   // Playwright 的 route 后注册者优先 ⇒ 具体桩必须写在兜底 404 之后
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({ status: 404, json: { data: null, message: "e2e 未打桩" } })
   );
   await page.route(/\/api\/summary\/distributions\//, route =>
