@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page, type Route } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -90,7 +91,7 @@ async function mockApis(
   const track = (route: Route): void => {
     paths.push(new URL(route.request().url()).pathname);
   };
-  await page.route(/^https?:\/\/[^/]+\/api\//, route => {
+  await page.route(API_ROUTE, route => {
     track(route);
     return route.fulfill({
       status: 404,

@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 
 import { injectSupabaseSession } from "./support/session";
@@ -71,7 +72,7 @@ const SUMMARY = {
 };
 
 async function stubApi(page: Page): Promise<void> {
-  await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
+  await page.route(API_ROUTE, async route => {
     const path = new URL(route.request().url()).pathname;
     const json = (data: unknown) =>
       route.fulfill({ json: { data, message: "ok", error_code: 0 } });

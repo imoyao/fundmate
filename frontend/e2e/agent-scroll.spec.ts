@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -40,7 +41,7 @@ const LONG_TURNS = 12;
  * 后注册的桩优先匹配，所以本函数必须在各用例的具体桩**之前**调用。
  */
 async function mockNoBanner(page: Page): Promise<void> {
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({ status: 404, json: { data: null, message: "e2e 未打桩" } })
   );
 }
@@ -225,7 +226,7 @@ test("对账横幅出现时：外层不多出滚动条，贴底输入区不位�
   const staleAt = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T06:06:39`;
 
   // 兜底先注册（后注册的优先匹配）：除会话列表外一律 404 ⇒ 首屏不该有横幅
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({ status: 404, json: { data: null, message: "e2e 未打桩" } })
   );
   await page.route(/\/api\/agent\/sessions\/?(?:\?.*)?$/, route =>

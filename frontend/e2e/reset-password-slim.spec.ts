@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -25,7 +26,7 @@ const NARROW = { width: 800, height: 900 };
 
 async function stubApi(page: Page) {
   // 本页不调业务接口，但兜底一层，避免请求经 vite 代理打到本机真后端
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({ status: 404, json: { data: null, message: "e2e 未打桩" } })
   );
 }

@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -48,17 +49,18 @@ async function stubApis(page: Page): Promise<string[]> {
     if (u.includes("/api/")) urls.push(u);
   });
 
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({
       status: 404,
       json: { data: null, message: "e2e 未打桩", error_code: 40400 }
     })
   );
-  await page.route(/^https?:\/\/[^/]+\/api\/ledgers\/?(\?.*)?$/, route =>
+  await page.route(new RegExp(API_ROUTE.source + "ledgers/?(\\?.*)?$"), route =>
     route.fulfill({ status: 200, json: { data: LEDGERS } })
   );
-  await page.route(/^https?:\/\/[^/]+\/api\/portfolios\/?(\?.*)?$/, route =>
-    route.fulfill({ status: 200, json: { data: PORTFOLIOS } })
+  await page.route(
+    new RegExp(API_ROUTE.source + "portfolios/?(\\?.*)?$"),
+    route => route.fulfill({ status: 200, json: { data: PORTFOLIOS } })
   );
   return urls;
 }

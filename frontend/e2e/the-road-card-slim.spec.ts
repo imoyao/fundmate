@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -86,7 +87,7 @@ const STOCK = {
 
 async function mockFavorites(page: Page) {
   // 兜底最宽、最先注册（Playwright 后注册先匹配）
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({ status: 404, json: { data: null, message: "e2e 未打桩" } })
   );
   await page.route(CLEARED_URL, route =>

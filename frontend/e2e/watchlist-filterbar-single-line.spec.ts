@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -94,7 +95,7 @@ async function stubWatchlist(page: Page) {
   // 兜底：未打桩的接口一律 404，避免经 vite 代理打到本机 8000 的真后端。
   // ⚠️ 必须用**锚定 host 的正则**（见 section-header-action-overflow 的教训）：
   // `**/api/**` 会把 vite 的源码模块请求（如 /src/api/watchlist.ts）一并匹配掉。
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({
       status: 404,
       json: { data: null, message: "e2e 未打桩", error_code: 40400 }

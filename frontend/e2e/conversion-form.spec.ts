@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Locator, type Page } from "./fixtures/test";
 
 import { injectSupabaseSession } from "./support/session";
@@ -109,7 +110,7 @@ type Call = { path: string; body: Record<string, unknown> };
 /** 记录转换相关的请求体，供「发了什么」类断言使用 */
 async function mockApis(page: Page): Promise<Call[]> {
   const calls: Call[] = [];
-  await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
+  await page.route(API_ROUTE, async route => {
     const url = new URL(route.request().url());
     const body = () =>
       (route.request().postDataJSON() ?? {}) as Record<string, unknown>;

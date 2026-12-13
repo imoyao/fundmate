@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -41,7 +42,7 @@ function healthy(overrides: Record<string, unknown> = {}) {
 }
 
 async function mockHealth(page: Page, body: unknown, status = 200) {
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({ status: 404, json: { data: null, message: "e2e 未打桩" } })
   );
   await page.route(HEALTH_URL, route => route.fulfill({ status, json: body }));
@@ -137,7 +138,7 @@ test.describe("系统状态页拆分后回归（#980 批 B9）", () => {
   });
 
   test("首屏取数中显示骨架屏，而不是空白", async ({ page }) => {
-    await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+    await page.route(API_ROUTE, route =>
       route.fulfill({
         status: 404,
         json: { data: null, message: "e2e 未打桩" }

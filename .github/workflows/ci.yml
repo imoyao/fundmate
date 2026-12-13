@@ -96,6 +96,10 @@ jobs:
               # frontend/e2e/**，但「改守卫让判据变松」那一次必须也被唤起。
               - 'scripts/guard_e2e_pageerror_fixture.mjs'
               - 'scripts/tests/guard_e2e_pageerror_fixture.test.js'
+              # e2e API 桩作用域守卫（#3513）：同上——判据与回归网都在 scripts/ 下，
+              # 「改守卫让判据变松」那一次不碰 frontend/**，不登记就静默不跑。
+              - 'scripts/guard_e2e_api_stub_host.mjs'
+              - 'scripts/tests/guard_e2e_api_stub_host.test.js'
               - '.github/workflows/ci.yml'
             # 导航区可见性巡检（2026-10-31）：只有改动「导航/布局/样式/store」的 PR
             # 才付费跑浏览器。命中才跑，不命中 skipped —— gate 把 skipped 视为通过，
@@ -970,6 +974,16 @@ jobs:
       # 的 `node --test "scripts/tests/*.test.js"` 统一收（含 5 个变异探针）。
       - name: e2e pageerror 夹具接线守卫（阻断）
         run: node scripts/guard_e2e_pageerror_fixture.mjs
+
+      # e2e API 桩作用域守卫（阻断，源 #3513）：`page.route(/^https?:\/\/[^/]+\/api\//)`
+      # 这种 host 通配的兜底桩会把第三方 `*/api/*`（东财 push2his、天天基金）也抢走，
+      # 回 JSON 后被浏览器当 `<script>` 执行 ⇒ `Unexpected token ':'` ⇒ pageerror 夹具
+      # 连坐。夹具的外部行情拦截因此**永远轮不到生效**（page 级路由优先于 context 级）。
+      # 冻结前实测：52 个 spec / 79 处同形，本地复现 7 条报错 = 7 个被抢的东财请求。
+      # 回归网 scripts/tests/guard_e2e_api_stub_host.test.js 同样由本 job 顶部的
+      # `node --test "scripts/tests/*.test.js"` 统一收（含 4 个变异探针 + 1 条灵敏度）。
+      - name: e2e API 桩 host 作用域守卫（阻断）
+        run: node scripts/guard_e2e_api_stub_host.mjs
 
       # 设计文档索引守卫（#2981）：docs/design/ 顶层 16 篇文档里有 10 篇没登记在
       # index.md 的「设计资产索引」表里（account-dialog-form / reconcile-workbench-* /

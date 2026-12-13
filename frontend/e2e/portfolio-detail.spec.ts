@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -119,14 +120,14 @@ async function stubPortfolio(
   const patchBodies: unknown[] = [];
   const holdings = opts.holdings ?? HOLDING_ROWS;
 
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({
       status: 404,
       json: { data: null, message: "e2e 未打桩", error_code: 40400 }
     })
   );
 
-  await page.route(/^https?:\/\/[^/]+\/api\/utils\/enums\/?$/, route =>
+  await page.route(new RegExp(API_ROUTE.source + "utils/enums/?$"), route =>
     route.fulfill({
       status: 200,
       json: {
@@ -137,12 +138,12 @@ async function stubPortfolio(
     })
   );
 
-  await page.route(/^https?:\/\/[^/]+\/api\/portfolios\/7\/$/, route =>
+  await page.route(new RegExp(API_ROUTE.source + "portfolios/7/$"), route =>
     route.fulfill({ status: 200, json: { data: PORTFOLIO, message: "ok" } })
   );
 
   await page.route(
-    /^https?:\/\/[^/]+\/api\/portfolios\/7\/holdings\/$/,
+    new RegExp(API_ROUTE.source + "portfolios/7/holdings/$"),
     route =>
       route.fulfill({
         status: 200,
@@ -150,34 +151,42 @@ async function stubPortfolio(
       })
   );
 
-  await page.route(/^https?:\/\/[^/]+\/api\/portfolios\/7\/xirr\/$/, route =>
-    route.fulfill({
-      status: 200,
-      json: { data: { xirr: null, message: "e2e 暂无 XIRR" } }
-    })
+  await page.route(
+    new RegExp(API_ROUTE.source + "portfolios/7/xirr/$"),
+    route =>
+      route.fulfill({
+        status: 200,
+        json: { data: { xirr: null, message: "e2e 暂无 XIRR" } }
+      })
   );
 
-  await page.route(/^https?:\/\/[^/]+\/api\/ledgers\/\?/, route =>
+  await page.route(new RegExp(API_ROUTE.source + "ledgers/\\?"), route =>
     route.fulfill({ status: 200, json: { data: LEDGERS, message: "ok" } })
   );
 
-  await page.route(/^https?:\/\/[^/]+\/api\/positions\/\?/, async route => {
-    positionsCalls += 1;
-    const url = new URL(route.request().url());
-    const unfiled = url.searchParams.get("ledger_id") === "null";
-    await route.fulfill({
-      status: 200,
-      json: { data: unfiled ? UNARCHIVED : [], message: "ok" }
-    });
-  });
-
-  await page.route(/^https?:\/\/[^/]+\/api\/positions\/\d+\/$/, async route => {
-    patchBodies.push(route.request().postDataJSON());
-    await route.fulfill({ status: 200, json: { data: {}, message: "ok" } });
-  });
+  await page.route(
+    new RegExp(API_ROUTE.source + "positions/\\?"),
+    async route => {
+      positionsCalls += 1;
+      const url = new URL(route.request().url());
+      const unfiled = url.searchParams.get("ledger_id") === "null";
+      await route.fulfill({
+        status: 200,
+        json: { data: unfiled ? UNARCHIVED : [], message: "ok" }
+      });
+    }
+  );
 
   await page.route(
-    /^https?:\/\/[^/]+\/api\/summary\/benchmark-excess\//,
+    new RegExp(API_ROUTE.source + "positions/\\d+/$"),
+    async route => {
+      patchBodies.push(route.request().postDataJSON());
+      await route.fulfill({ status: 200, json: { data: {}, message: "ok" } });
+    }
+  );
+
+  await page.route(
+    new RegExp(API_ROUTE.source + "summary/benchmark-excess/"),
     route =>
       route.fulfill({ status: 200, json: { data: EXCESS, message: "ok" } })
   );
