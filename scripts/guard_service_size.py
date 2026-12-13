@@ -213,6 +213,14 @@ NEW_FILE_LIMITS = {
 # 整体下沉到新文件 `ai_recognizer/tool_budget.py`（157/14/5，走 NEW_FILE_LIMITS），
 # 主文件只留 `_decision_system_prompt` 一行委托；没有借此放大任何既有函数职责
 # （max_func 294 / max_cc 39 未变）。基线向下收紧，不是放宽阈值。
+#
+# 2026-12-13 「有失败零产出仍 success」假绿（#3547）按 `--report` **放大**一项：
+# `advisor_portfolio_nav_job.py` 190→216（max_func 51 / max_cc 14 未变）。补
+# `_decide_final_status`——基类 `failed >= total` 在本 job 漏判：抓到了但上游给空序列的
+# 组合（empty_series）也计进 total，把分母抬高，4 个组合 3 个全挂变成 `3 >= 4` 不成立 ⇒
+# 报绿；与同族 `advisor_portfolio_job` / `index_daily_job` 同口径。这是**放大**的少数情形：
+# 判据只严不松（有 errors 且零落库才红），涨的 26 行里 20 行是 WHY 注释——同一段理由若
+# 删掉，下一个人会把「与兄弟 job 同口径」当成随意约定而改回去。
 # 2026-11-23 关键信息卡分层修复按 `--report` 收紧一项，理由留痕：`ai_recognizer/
 # agent_loop.py` 的 max_cc 39→38——压缩成功后不再有 `if facts:` 分支（空 dict /
 # 半空 dict 统一走 `merge_key_facts` 的「缺键保留、空值忽略、非空覆盖」），行数仍 726
@@ -1097,7 +1105,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/sync/fund_type_resolution.py": {'lines': 126, 'max_func': 23, 'max_cc': 9},
     "backend/app/services/sync/jobs/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/sync/jobs/advisor_portfolio_job.py": {'lines': 677, 'max_func': 95, 'max_cc': 23},
-    "backend/app/services/sync/jobs/advisor_portfolio_nav_job.py": {'lines': 190, 'max_func': 51, 'max_cc': 14},
+    "backend/app/services/sync/jobs/advisor_portfolio_nav_job.py": {'lines': 216, 'max_func': 51, 'max_cc': 14},
     "backend/app/services/sync/jobs/amac_institution_job.py": {'lines': 275, 'max_func': 37, 'max_cc': 8},
     "backend/app/services/sync/jobs/asset_snapshot_job.py": {'lines': 84, 'max_func': 31, 'max_cc': 4},
     # 2026-12-08 224→225：改用 core.EXCHANGE_PREFIXES（多一行导入），去字面量。
