@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/test";
+import { stubAgentChat } from "./support/agent-chat";
 import { injectSupabaseSession } from "./support/session";
 
 /**
@@ -85,9 +86,8 @@ test("常用位记住最近点击：点过的进首位，刷新后仍在", async
   baseURL
 }) => {
   await injectSupabaseSession(context, baseURL!);
-  await page.route(/\/api\/agent\/chat\/?$/, route =>
-    route.fulfill({ json: clarifyTurn })
-  );
+  // 点能力卡会真发一轮请求：走流式主路径的桩，回 clarify 信封（见 support/agent-chat.ts）
+  await stubAgentChat(page, { turns: [clarifyTurn.data] });
   await page.route(/\/api\/agent\/sessions\/?(?:\?.*)?$/, route =>
     route.fulfill({ json: emptyList })
   );
