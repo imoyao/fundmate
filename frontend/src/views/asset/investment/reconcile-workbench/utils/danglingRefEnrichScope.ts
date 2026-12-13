@@ -127,7 +127,7 @@ export function danglingNextStep(input: NextStepInput): DanglingNextStep {
  *
  * `unowned`（无归属，#3126）同理：组上**没有任何持仓指针**（`dangling_position_ids`
  * 与 `candidates` 均为空、`fixable` 恒 false）。**必须短路**：阶段只表示「这一组是哪一类」，
- * 具体能做什么由 `unownedOutcome` 按组判定（补字段 / 重建 / 等夜间回填 / 只能删除）；
+ * 具体能做什么由 `unownedOutcome` 按组判定（补字段 / 重建 / 等夜间回填 / 建清仓持仓 / 只能删除）；
  * 若交给派生规则，「代码齐 + fixable=false → rebuild」会把一个净额 ≤ 0 的组也派生成
  * rebuild，等于给用户一条点了就红的路。它的归属由组上的 `unowned` 标记直接给出，
  * 补全之后也永远停在 `unowned`（列表重拉后该组要么已挂回、要么仍无归属）。
@@ -180,7 +180,7 @@ export function groupStage(
   // （有同标的持仓可改挂），照派生规则会被判成 `reattach`，点进去却做「改挂」。
   if (group.mislinked) return "mislink";
   // 无归属组同理**必须短路**：阶段只表示类别，动作由 `unownedOutcome` 按组判定
-  // （补字段 / 重建 / 等夜间回填 / 只能删除）。若交给派生规则，「代码齐 +
+  // （补字段 / 重建 / 等夜间回填 / 建清仓持仓 / 只能删除）。若交给派生规则，「代码齐 +
   // fixable=false → rebuild」会把净额 ≤ 0 的组也派生成 rebuild——一条点了就红的路。
   if (group.unowned) return "unowned";
   return danglingStageOf({
@@ -235,18 +235,24 @@ export function bucketByStage<T extends DanglingStageGroupLike>(
  * 已齐的组就得到一个空弹窗 + 禁用按钮（owner 2026-11-19 截图：只剩一句「这些
  * 交易没有挂到任何持仓上」）。死胡同不是文案问题，是**没有出口**。
  *
- * 四种出口（每一种都必须有按钮或一句原因）：
+ * 五种出口（每一种都必须有按钮或一句原因）：
  * - `fill`：组内还有缺字段 → 补全信息（仍是最轻的一步）
  * - `rebuild`：字段齐、同账本无同标的持仓、净额为正 → 按流水重建持仓
  * - `wait`：同账本已有唯一对应持仓 → 可核对后挂回并重算，或等夜间回填自动处理
- * - `deleteOnly`：净额 ≤ 0（重建不出有效持仓）或候选持仓多于一条（系统不替你选）
- *   → 只能删除
+ * - `settle`：净额 ≤ 0（重建不出有效持仓）→ 可补建一条「已清仓」持仓把整组承接，
+ *   交易记录留在账本里（真库清仓转债的标准形态：0 份额 + 全部流水挂其名下）
+ * - `deleteOnly`：候选持仓多于一条（系统不替你选）→ 只能删除
  *
  * `actionLabel` 为 `null` 表示「没有可点的主动作」，此时 `reason` 必须说清为什么
  * ——删除按钮始终在，这是本阶段唯一的兜底出口，不是被藏起来的第二条路。
+ *
+ * 为什么把 `settle` 从 `deleteOnly` 里拆出来：那一格此前把「真实交易」和「无主碎数据」
+ * 混在一起，唯一按钮是删除。可 SH113672 那类组（买入腿来自只带金额的旧导入、卖出腿
+ * 齐全）是**有成本凭据的历史交易**，删掉就再没有原始记录；而真库既有的清仓转债本来
+ * 就是「0 份额持仓 + 流水全部挂回」。缺的不是数据，是一个出口。
  */
 export type UnownedOutcome =
-  "fill" | "rebuild" | "wait" | "deleteOnly" | "empty";
+  "fill" | "rebuild" | "wait" | "settle" | "deleteOnly" | "empty";
 
 export interface UnownedOutcomeInput {
   /** 组内缺什么：调用方传 `inspectGroupNeeds(group.transactions)` 的结果 */
@@ -314,9 +320,10 @@ export function unownedOutcome(input: UnownedOutcomeInput): UnownedDecision {
       };
     }
     return {
-      outcome: "deleteOnly",
-      actionLabel: null,
-      reason: "这批流水买卖已对冲（净额 ≤ 0），重建不出有效持仓；只能删除"
+      outcome: "settle",
+      actionLabel: "建清仓持仓并挂回",
+      reason:
+        "净额 ≤ 0（买卖已对冲，或买入腿缺份额）：可补建一条「已清仓」持仓把这组承接住，交易记录留在账本里，不必删除"
     };
   }
   // 字段齐、也没有 `no_candidate` 标签：同账本有多条同标的持仓（后端只给单候选
@@ -381,7 +388,7 @@ export function decideDanglingAction(
  * ⚠️ 这是**队列导航名**（队列卡 / 阶段小节标题），不是单组动作名：一个阶段
  * 里不同组能做的事可以不同，导航名不能预设某一组能做什么。单组动作由
  * `unownedOutcome` 按组给出（`unowned` 阶段尤其如此：补字段 / 重建 / 等回填 /
- * 只能删除四种出口）。
+ * 建清仓持仓 / 只能删除五种出口）。
  */
 export const DANGLING_ACTION_LABEL: Record<DanglingStage, string> = {
   fill: "补全信息",
@@ -414,12 +421,14 @@ const UNOWNED_OUTCOME_ORDER: readonly UnownedOutcome[] = [
   "fill",
   "rebuild",
   "wait",
+  "settle",
   "deleteOnly"
 ];
 const UNOWNED_OUTCOME_PHRASE: Record<UnownedOutcome, string> = {
   fill: "补字段",
   rebuild: "重建",
   wait: "等夜间回填",
+  settle: "建清仓持仓",
   deleteOnly: "删除",
   empty: ""
 };
@@ -427,7 +436,8 @@ const UNOWNED_OUTCOME_REASON: Record<UnownedOutcome, string> = {
   fill: "按组补齐字段后才能判断归属",
   rebuild: "按组的字段与净额重建持仓",
   wait: "同账本已有唯一持仓，可核对挂回或等夜间回填",
-  deleteOnly: "按组的字段与净额只能删除",
+  settle: "净额 ≤ 0 的组可补建已清仓持仓，保留交易记录",
+  deleteOnly: "同账本同标的不止一条持仓，系统不替你选，只能删除",
   empty: ""
 };
 

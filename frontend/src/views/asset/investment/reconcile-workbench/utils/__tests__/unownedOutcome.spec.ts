@@ -19,6 +19,7 @@ const OUTCOMES: readonly UnownedOutcome[] = [
   "fill",
   "rebuild",
   "wait",
+  "settle",
   "deleteOnly",
   "empty"
 ];
@@ -33,7 +34,7 @@ function needsOf(
 const completeNeeds = () =>
   needsOf([{ symbol: "118001", trade_date: "2026-04-16" }]);
 
-describe("unownedOutcome：四种出口各就各位", () => {
+describe("unownedOutcome：五种出口各就各位", () => {
   it("缺标的代码 / 缺日期 → 补全信息，原因写明缺多少条", () => {
     const noSymbol = unownedOutcome({
       needs: needsOf([
@@ -78,16 +79,18 @@ describe("unownedOutcome：四种出口各就各位", () => {
     expect(d.reason).toContain("净额为正");
   });
 
-  it("字段齐 + 无候选 + 净额 ≤ 0 → 只能删除，原因说清买卖已对冲", () => {
+  it("字段齐 + 无候选 + 净额 ≤ 0 → 建清仓持仓并挂回（不是只能删）", () => {
     for (const netUnits of [-2436, 0]) {
       const d = unownedOutcome({
         needs: completeNeeds(),
         netUnits,
         flags: ["no_candidate"]
       });
-      expect(d.outcome).toBe("deleteOnly");
-      expect(d.actionLabel).toBeNull();
+      expect(d.outcome).toBe("settle");
+      expect(d.actionLabel).toBe("建清仓持仓并挂回");
       expect(d.reason).toContain("净额 ≤ 0");
+      // 关键判据：删除仍然可用，但不能再被写成「唯一出口」
+      expect(d.reason).toContain("不必删除");
     }
   });
 
@@ -152,7 +155,7 @@ describe("每个阶段 × 字段状态都有出口", () => {
           expect(OUTCOMES, at).toContain(d.outcome);
           expect(d.reason.trim(), `${at} 没有原因`).not.toBe("");
           // 有动作 ⇒ 有按钮文字；没动作 ⇒ 按钮为空但原因已在上一行断过
-          if (["fill", "rebuild", "wait"].includes(d.outcome)) {
+          if (["fill", "rebuild", "wait", "settle"].includes(d.outcome)) {
             expect(d.actionLabel, at).toBeTruthy();
           } else {
             expect(d.actionLabel, at).toBeNull();
@@ -168,7 +171,7 @@ describe("每个阶段 × 字段状态都有出口", () => {
     );
   });
 
-  it("只有 fill / rebuild / wait 给出主动作（其余靠删除，不假装有别的路）", () => {
+  it("只有 fill / rebuild / wait / settle 给出主动作（其余靠删除，不假装有别的路）", () => {
     const labels = new Set<string | null>();
     for (const txns of Object.values(fieldStates)) {
       for (const flags of Object.values(flagStates)) {
@@ -184,6 +187,7 @@ describe("每个阶段 × 字段状态都有出口", () => {
       }
     }
     expect([...labels].filter(Boolean).sort()).toEqual([
+      "建清仓持仓并挂回",
       "按流水重建持仓",
       "核对并挂回",
       "补全信息"
@@ -199,7 +203,7 @@ describe("净额门槛与后端同一口径（最小单位）", () => {
       netUnits: 0.00005,
       flags: ["no_candidate"]
     });
-    expect(d.outcome).toBe("deleteOnly");
+    expect(d.outcome).toBe("settle");
   });
 
   it("恰好 1 个最小单位可以重建（边界不抖动）", () => {
@@ -244,7 +248,7 @@ describe("decideDanglingAction：执行区分派（导航名 vs 单组判据）"
       { ...group, net_units: -100 },
       "逐组处理"
     );
-    expect(negative.primaryLabel).toBeNull();
+    expect(negative.primaryLabel).toBe("建清仓持仓并挂回");
     expect(negative.rebuildTarget).toBe(false);
     expect(negative.unowned?.reason).toContain("净额");
   });

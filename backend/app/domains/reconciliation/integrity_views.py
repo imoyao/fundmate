@@ -41,6 +41,7 @@ from flask import abort, jsonify, request
 from app.core.auth import get_family_id
 from app.core.database import user_session
 from app.services import dangling_ref_mislink_service as mislink_svc
+from app.services import dangling_ref_settle_service as settle_svc
 from app.services import dangling_ref_unowned_service as unowned_svc
 from app.services import orphan_coverage_service as coverage_svc
 from app.services import unowned_reattach_service as unowned_reattach_svc
@@ -597,6 +598,73 @@ def reattach_unowned_flows():
             abort(400, description=str(e))
         db.flush()
         return jsonify({'data': data, 'message': 'ok'})
+
+
+# ── 无归属组「建清仓持仓并挂回」（净额 ≤ 0 的第 5 个出口）────────────────────
+
+
+@bp.get('/dangling-refs/unowned/settle-cleared/preview/')
+def preview_settle_cleared():
+    """只读预演：这组能不能建清仓持仓、锚点落在哪天、会承接几条（**绝不写库**）。
+
+    query: ``transaction_ids=1,2``（组内流水 id，可只给一条）
+    返回 ``settleable`` / ``block_reason`` / ``anchor_date`` / ``sibling_count`` 等；
+    ``sibling_count`` 是同账本同标的的**零份额**流水数——它们在无归属清单里看不见
+    （`unowned_condition` 排除 `quantity = 0`），但会随组一起挂回（成本凭据就在这里）。
+    """
+    raw_ids = request.args.get('transaction_ids', '')
+    family_id = get_family_id()
+    with user_session() as db:
+        try:
+            data = settle_svc.plan_settle_cleared(db, family_id, _parse_transaction_ids_arg(raw_ids))
+        except ValueError as e:
+            abort(400, description=str(e))
+        return jsonify({'data': data, 'message': 'ok'})
+
+
+@bp.post('/dangling-refs/unowned/settle-cleared/')
+def settle_cleared_unowned():
+    """为净额 ≤ 0 的无归属组补建「已清仓」持仓行并挂回整组（写操作，可凭 log_id 撤销）。
+
+    body: ``{ transaction_ids: int[], reason?: str, operator?: int }``。
+    服务层硬校验：仍是无归属流水 / 同账本单一标的 / 字段齐 / 净额 ≤ 0 /
+    同账本同标的尚无持仓；任一不满足整体 400、零写入。建出的持仓 quantity=0、
+    锚点 = (0, 0, 组内最后一条流水归属日, manual)，与既有清仓行同形。
+    """
+    body = _json_object()
+    family_id = get_family_id()
+    with user_session() as db:
+        try:
+            data = settle_svc.settle_cleared(
+                db,
+                family_id,
+                body.get('transaction_ids'),
+                reason=body.get('reason'),
+                operator=body.get('operator'),
+            )
+        except ValueError as e:
+            db.rollback()
+            abort(400, description=str(e))
+        db.flush()
+        return jsonify({'data': data, 'message': 'ok'})
+
+
+@bp.post('/dangling-refs/unowned/settle-cleared/undo/')
+def undo_settle_cleared_unowned():
+    """撤销一次「建清仓持仓」（body: ``{ log_id: int }``）。
+
+    仅当该持仓仍为 0 份额、且名下没有新挂入的流水时成立；否则整体拒绝并提示人工核对。
+    撤销后流水回到原状（``position_id=NULL``、``entry_status`` 原值），持仓行删除。
+    """
+    body = _json_object()
+    family_id = get_family_id()
+    with user_session() as db:
+        try:
+            data = settle_svc.undo_settle_cleared(db, family_id, body.get('log_id'))
+        except ValueError as e:
+            abort(400, description=str(e))
+        db.flush()
+        return jsonify({'data': data, 'message': f'已撤销：删除持仓 {data["deleted_position_id"]}'})
 
 
 # ── #2875 缺账本孤儿流水（域 G）：只读暴露 / 显式回填 / 可撤销 ──────────────────

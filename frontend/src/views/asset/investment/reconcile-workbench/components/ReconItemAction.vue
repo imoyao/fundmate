@@ -35,8 +35,13 @@
         {{ action.unowned.reason }}
       </p>
       <div class="recon-item-action__buttons">
+        <DanglingRefSettleClearedButton
+          v-if="settleTarget"
+          :group="settleTarget"
+          @settled="emit('refresh', 'dangling')"
+        />
         <el-button
-          v-if="action.primaryLabel"
+          v-else-if="action.primaryLabel"
           type="primary"
           plain
           @click="runPrimary"
@@ -133,6 +138,7 @@ import RecordTaxDialog from "./RecordTaxDialog.vue";
 import DanglingRefRemediationDialog from "./DanglingRefRemediationDialog.vue";
 import DanglingRefRebuildDialog from "./DanglingRefRebuildDialog.vue";
 import DanglingRefMislinkDialog from "./DanglingRefMislinkDialog.vue";
+import DanglingRefSettleClearedButton from "./DanglingRefSettleClearedButton.vue";
 
 defineOptions({ name: "ReconItemAction" });
 
@@ -213,6 +219,10 @@ const action = computed(() =>
     stageGroup.value,
     props.item.actionLabel
   )
+);
+/** 净额 ≤ 0 的无归属组：主动作是自包含的「建清仓持仓并挂回」，不走 runPrimary */
+const settleTarget = computed(() =>
+  action.value.unowned?.outcome === "settle" ? stageGroup.value : null
 );
 function openRemediation(mode: "enrich" | "delete"): void {
   remediationMode.value = mode;
