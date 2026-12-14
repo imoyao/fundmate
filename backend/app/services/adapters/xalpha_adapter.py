@@ -99,8 +99,8 @@ def validate_redemption_schedule(schedule: List[dict]) -> List[str]:
 
 # 东财历史净值 JSON 接口：支持 pageIndex/pageSize 分页与 startDate/endDate 日期过滤
 _LSJZ_API_URL = 'https://api.fund.eastmoney.com/f10/lsjz'
-# 全量净值/货币基金收益脚本（单次请求返回全部历史）
-_PINGZHONG_URL = 'http://fund.eastmoney.com/pingzhongdata/{code}.js'
+# 全量净值/货币基金收益脚本（单次请求返回全部历史）；须 https——http 会被 301 跳转多跑一次
+_PINGZHONG_URL = 'https://fund.eastmoney.com/pingzhongdata/{code}.js'
 # 费率页（申购状态 + 赎回费率阶梯）
 _FEE_URL = 'https://fund.eastmoney.com/f10/jjfl_{code}.html'
 

@@ -176,6 +176,7 @@ def _create_dividend_cash_txn(
     """
     base_hash = data.get('import_hash')
     dividend_amount = data.get('dividend_amount', data.get('avg_price', 0))
+    # 品种以持仓兜底（#3627，同 #2773 卖出路径）；用 fallback 而非硬覆盖，显式具体品种仍优先
     TransactionService.create(
         db=db,
         position_id=position.id if position else None,
@@ -183,7 +184,7 @@ def _create_dividend_cash_txn(
         symbol=position.symbol if position else data.get('symbol'),
         trade_date=data.get('trade_date'),
         confirm_date=data.get('confirm_date'),
-        asset_type=_get_asset_type(data),
+        asset_type=_get_asset_type(data, fallback=position.asset_type if position else None),
         link_group_id=link_group_id,
         quantity=0,
         price=0,
@@ -493,7 +494,8 @@ class PositionService:
                 symbol=data.get('symbol') or existing.symbol,
                 trade_date=data.get('trade_date'),
                 confirm_date=data.get('confirm_date'),
-                asset_type=_get_asset_type(data),
+                # 品种同理以持仓兜底（#3627）：这是「对既有持仓的分红」，品种不是本笔的独立信息
+                asset_type=_get_asset_type(data, fallback=existing.asset_type or None),
                 link_group_id=data.get('link_group_id'),
                 quantity=0,
                 price=0,

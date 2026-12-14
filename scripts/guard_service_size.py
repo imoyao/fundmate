@@ -558,6 +558,16 @@ NEW_FILE_LIMITS = {
 #   已知漂移保持现状未动：`migrate_transaction_covered_position` 与
 #   `migrate_portfolios_unique_name` 目前只在单库路径登记（`_migrate_user_schema_split`
 #   docstring 已注明），收敛它们是行为变更，留待单独决策。
+# 2026-12-14 场外基金分红品种（#3627）按 `--report` 回写两条，理由留痕：
+# - `services/position_service.py` 650→652 / max_func 61 / max_cc 13（均不变）：
+#   两处分红落库的 `_get_asset_type(data)` 换成 `_get_asset_type(data, fallback=<持仓品种>)`
+#   （`_create_dividend_cash_txn` 与 `PositionService.process_dividend` 的既有持仓分支），
+#   每个调用点各带一行「为什么以持仓为准」注释（口径只在 `_get_asset_type` docstring 写全）。
+#   改的是**入参来源**，没有新增分支或函数。
+# - `services/price_depth.py` 211→217 / max_func 72 / max_cc 18（均不变）：
+#   `held_symbols` 新增 kwargs-only `require_shares`（只看 `quantity > 0` 的流水）——名录缺口
+#   问的是「该不该有场内行情」，而场外基金分红流水恰好 0 份额，`asset_type` 一旦落错成
+#   `stock` 就把整只基金算成缺口（本机 14 个假缺口）。增量为签名参数 + 4 行 docstring + 1 行 filter。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -1033,14 +1043,14 @@ BASELINE: dict[str, dict[str, int]] = {
     # 原 2025-07-23 被覆盖成 2026-12-04），持有天数与清仓日全错。max_cc 仍为 9。
     "backend/app/services/position_recompute.py": {'lines': 204, 'max_func': 46, 'max_cc': 9},
     # 三期 D：build_position_list 透传 portfolio_id，639→650（+11：11 个入参只能一参一行）
-    "backend/app/services/position_service.py": {'lines': 650, 'max_func': 61, 'max_cc': 13},
+    "backend/app/services/position_service.py": {'lines': 652, 'max_func': 61, 'max_cc': 13},
     "backend/app/services/position_snapshot_command.py": {'lines': 322, 'max_func': 63, 'max_cc': 14},
     # 2026-12-08 365→368：`_txn_effective_date` 改为委托 core 的 `txn_day`（实现只剩
     # 一处），docstring 记下「名字保留的原因」。max_func / max_cc 未动。
     "backend/app/services/position_write_support.py": {'lines': 368, 'max_func': 67, 'max_cc': 13},
     "backend/app/services/position_structure.py": {'lines': 259, 'max_func': 152, 'max_cc': 23},
     "backend/app/services/position_valuation.py": {'lines': 235, 'max_func': 95, 'max_cc': 16},
-    "backend/app/services/price_depth.py": {'lines': 211, 'max_func': 72, 'max_cc': 18},
+    "backend/app/services/price_depth.py": {'lines': 217, 'max_func': 72, 'max_cc': 18},
     "backend/app/services/price_range_service.py": {'lines': 209, 'max_func': 42, 'max_cc': 11},
     "backend/app/services/pro_allocation.py": {'lines': 203, 'max_func': 91, 'max_cc': 11},
     "backend/app/services/pro_insight.py": {'lines': 68, 'max_func': 36, 'max_cc': 3},

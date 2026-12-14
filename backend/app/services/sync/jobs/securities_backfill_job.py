@@ -33,7 +33,27 @@
 
 from typing import List
 
+from app.services.adapters.eastmoney_security_lookup import (
+    NOT_LISTED,
+    UNAVAILABLE,
+    UNMAPPABLE,
+)
 from app.services.sync.jobs.stock_list_job import StockListSyncJob
+
+#: 失败原因 → 给 owner 看的文案（#3627）。
+#:
+#: 旧实现把**所有** None 统一写成「名录查不到（未上市 / 已退市 / 代码不存在）」，
+#: 于是「上游断连」与「这个代码本来就不在场内」在 `sync_logs` 里长得一模一样 ——
+#: 本机 14/14 全失败排查时，日志读起来完全像数据边界，链路故障被白白放过去了。
+_FAILURE_MESSAGES = {
+    NOT_LISTED: '名录查不到（上游无此代码：未上市 / 已退市 / 代码不存在），缺口保留',
+    UNMAPPABLE: '代码无法判定市场 / 品类（非沪深北场内代码），缺口保留',
+    UNAVAILABLE: '名录查询失败（上游不可达 / 超时 / 响应异常），缺口保留 —— 链路故障，不是数据边界',
+}
+
+
+def _failure_message(reason) -> str:
+    return _FAILURE_MESSAGES.get(reason, f'名录查询失败（未知原因 {reason!r}），缺口保留')
 
 
 class SecuritiesBackfillJob(StockListSyncJob):
@@ -59,18 +79,17 @@ class SecuritiesBackfillJob(StockListSyncJob):
         """
         records: List[dict] = []
         for symbol in targets:
-            record = self.adapter.fetch_security_by_symbol(symbol)
+            record, reason = self.adapter.lookup_security_by_symbol(symbol)
             if record:
                 records.append(record)
                 continue
-            # 未上市 / 已退市 / 代码不存在：上游明确没有，保留缺口并让它可见。
+            # 未上市 / 已退市 / 代码不存在 / 请求失败：保留缺口并让它可见。
             # 只写 errors、**不自己加 failed** —— 基类尾部按
             # `max(stats['failed'], len(errors))` 收口（#2475），两处各记一次
             # 会得到两种口径，且哪一处漏改都不会报错，只会静默少算。
-            self.stats['errors'].append(
-                {
-                    'symbol': symbol,
-                    'error': '名录查不到（未上市 / 已退市 / 代码不存在），缺口保留',
-                }
-            )
+            #
+            # 文案按 reason 分流（#3627）：三种「查不到」的处置完全不同 ——
+            # NOT_LISTED 是数据边界（可以留缺口等下轮），UNAVAILABLE 是我们这边的
+            # 链路故障（要去看网络 / WAF），UNMAPPABLE 是判据缺口（要补代码段规则）。
+            self.stats['errors'].append({'symbol': symbol, 'error': _failure_message(reason)})
         return records

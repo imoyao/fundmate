@@ -39,7 +39,7 @@
 """
 
 import threading
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 import requests
 from loguru import logger
@@ -121,6 +121,72 @@ def _normalize_symbol(raw_code: str, requested_symbol: str) -> Optional[str]:
     return f'{market}{code}' if market else None
 
 
+#: 查询失败的**原因标记**（#3627）。`fetch_security_by_symbol` 只回「记录 / None」，
+#: 读不出「为什么没有」；而补录 job 必须把下面三种分开记 —— 旧实现把三者统称
+#: 「未上市 / 已退市 / 代码不存在」，于是**上游断连也会伪装成业务边界**（本机
+#: 14/14 全失败排查时，日志看着像「这些代码本来就不存在」，白查了半天）。
+NOT_LISTED = 'not_listed'  # 上游明确没有：data 为空 / 字段不全 / 归一失败
+UNMAPPABLE = 'unmappable'  # 查到了，但市场或品类判不出（我们这边判不了，不是上游的事）
+UNAVAILABLE = 'unavailable'  # 请求压根没通：超时 / 断连 / 非 JSON
+
+
+def lookup_security(symbol: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """查单只证券，返回 `(record, reason)` —— 成功时 ``reason`` 为 None。
+
+    reason 取值见本模块 ``NOT_LISTED`` / ``UNMAPPABLE`` / ``UNAVAILABLE``。
+
+    与 `fetch_security_by_symbol` 的分工：那个是「只要记录」的旧契约（十余处调用方与
+    测试都按 Optional 用），本函数多回一个原因，供**需要把失败讲清楚**的路径使用
+    （目前只有名录补录 job）。两者共用同一份解析，不存在两套口径。
+
+    **绝不编造**：任何拿不准的分支都返回 None + 原因，不返回半条记录。
+    """
+    secid = to_secid(symbol)
+    if not secid:
+        # 判不出市场就不打上游：`ABC` / 5 位码之类发出去也只会拿到空
+        return None, UNMAPPABLE
+
+    try:
+        resp = _get_session().get(
+            _QUOTE_URL,
+            params={'secid': secid, 'fields': 'f57,f58'},
+            timeout=_QUOTE_TIMEOUT,
+        )
+        payload = resp.json()
+    except Exception as exc:  # noqa: BLE001 — 单只失败不阻断整批补录，但要留原因
+        logger.warning(f'名录补录：{symbol} 查询失败（按缺口保留）：{exc}')
+        return None, UNAVAILABLE
+
+    data = (payload or {}).get('data')
+    if not data:
+        # 未上市 / 已退市 / 代码不存在，上游明确没有
+        return None, NOT_LISTED
+
+    code = str(data.get('f57') or '').strip()
+    name = str(data.get('f58') or '').strip()
+    if not code or not name:
+        return None, NOT_LISTED
+
+    normalized = _normalize_symbol(code, symbol)
+    if not normalized:
+        return None, UNMAPPABLE
+
+    # 交易所直接取归一结果的前缀（与落库形态同源），不再从代码反推一次：
+    # 两处各判一次就会分叉，理由见 `_normalize_symbol` 的 docstring。
+    sec_type = derive_security_type(code, normalized[:2])
+    if not sec_type:
+        logger.warning(f'名录补录：{normalized} 品类无法判定，跳过（保留缺口）')
+        return None, UNMAPPABLE
+
+    return {
+        'symbol': normalized,
+        'name': name[:100],
+        'market': 'CN_A',
+        'type': sec_type,
+        'currency': 'CNY',
+    }, None
+
+
 def fetch_security_by_symbol(symbol: str) -> Optional[Dict[str, Any]]:
     """查单只证券的规范记录；查不到或出错返回 None（**绝不编造**）。
 
@@ -133,50 +199,10 @@ def fetch_security_by_symbol(symbol: str) -> Optional[Dict[str, Any]]:
         `StockListSyncJob._save_data` 的 upsert。
         `type` 无法判定（如深市 11xxxx 这种既非转债也非 ETF 的边角）时返回 None，
         由调用方按「补不了」处理 —— 宁可留着缺口让它可见，也不写一条错品类的记录。
+
+    需要知道「为什么没有」的调用方用 `lookup_security`（本函数即它的薄包装）。
     """
-    secid = to_secid(symbol)
-    if not secid:
-        return None
-
-    try:
-        resp = _get_session().get(
-            _QUOTE_URL,
-            params={'secid': secid, 'fields': 'f57,f58'},
-            timeout=_QUOTE_TIMEOUT,
-        )
-        payload = resp.json()
-    except Exception as exc:  # noqa: BLE001 — 单只失败不阻断整批补录
-        logger.warning(f'名录补录：{symbol} 查询失败（按缺口保留）：{exc}')
-        return None
-
-    data = (payload or {}).get('data')
-    if not data:
-        # 未上市 / 已退市 / 代码不存在，上游明确没有
-        return None
-
-    code = str(data.get('f57') or '').strip()
-    name = str(data.get('f58') or '').strip()
-    if not code or not name:
-        return None
-
-    normalized = _normalize_symbol(code, symbol)
-    if not normalized:
-        return None
-
-    # 交易所直接取归一结果的前缀（与落库形态同源），不再从代码反推一次：
-    # 两处各判一次就会分叉，理由见 `_normalize_symbol` 的 docstring。
-    sec_type = derive_security_type(code, normalized[:2])
-    if not sec_type:
-        logger.warning(f'名录补录：{normalized} 品类无法判定，跳过（保留缺口）')
-        return None
-
-    return {
-        'symbol': normalized,
-        'name': name[:100],
-        'market': 'CN_A',
-        'type': sec_type,
-        'currency': 'CNY',
-    }
+    return lookup_security(symbol)[0]
 
 
 class EastmoneySecurityLookupAdapter:
@@ -203,3 +229,8 @@ class EastmoneySecurityLookupAdapter:
     @staticmethod
     def fetch_security_by_symbol(symbol: str) -> Optional[Dict[str, Any]]:
         return fetch_security_by_symbol(symbol)
+
+    @staticmethod
+    def lookup_security_by_symbol(symbol: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+        """带失败原因的查询（#3627）：补录 job 靠它把「上游没有」与「没连上」分开记。"""
+        return lookup_security(symbol)

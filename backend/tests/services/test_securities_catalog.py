@@ -14,8 +14,13 @@ from app.services.adapters import eastmoney_security_lookup as lookup
 from app.services.securities_catalog import missing_catalog_symbols
 
 
-def _seed_txn(db, symbol, asset_type='stock'):
-    db.add(Transaction(symbol=symbol, asset_type=asset_type, family_id=1))
+def _seed_txn(db, symbol, asset_type='stock', quantity=100):
+    """种一条**有份额变动**的流水（`held_symbols(require_shares=True)` 的前提）。
+
+    默认 quantity=100：`missing_catalog_symbols` 只认「份额真的动过」的流水
+    （#3627 —— 0 份额的分红行不证明这是场内标的），0 值要显式传。
+    """
+    db.add(Transaction(symbol=symbol, asset_type=asset_type, family_id=1, quantity=quantity))
 
 
 class TestMissingCatalogSymbols:
@@ -68,6 +73,32 @@ class TestMissingCatalogSymbols:
         db.commit()
 
         assert missing_catalog_symbols(db) == []
+
+    def test_dividend_only_symbol_is_not_a_gap(self, db):
+        """**0 份额的分红行不证明「这是场内标的」**（#3627 的 14 个假缺口）。
+
+        场外基金分红就是这种行：`quantity=0`，一旦 `asset_type` 落错成 `stock`，
+        整只基金就会被算进场内名录缺口，然后被补录 job 拿场内接口反复查、反复失败。
+        """
+        db.add(
+            Transaction(
+                symbol='003834',
+                asset_type='stock',  # 落错的品种：本卡修代码后不会再出现，存量靠脚本刷
+                txn_type='dividend',
+                quantity=0,
+                family_id=1,
+            )
+        )
+        db.commit()
+
+        assert missing_catalog_symbols(db) == []
+
+    def test_share_bearing_symbol_is_still_a_gap(self, db):
+        """收窄不能把**真缺口**一起挡掉：买过的场内标的照旧进缺口。"""
+        _seed_txn(db, 'SH501018')  # 默认 quantity=100
+        db.commit()
+
+        assert missing_catalog_symbols(db) == ['SH501018']
 
 
 class TestToSecid:
@@ -173,6 +204,53 @@ class TestFetchSecurityBySymbol:
 
         patch_session({'data': {'f57': '162411', 'f58': '华宝油气LOF'}})
         assert lookup.fetch_security_by_symbol('SZ162411')['type'] == 'etf'
+
+
+class TestLookupSecurityReason:
+    """`lookup_security` 必须把三种「查不到」分开（#3627）。
+
+    为什么值得单独立用例：旧实现的 `fetch_security_by_symbol` 只回 None，补录 job
+    只能把一律写成「未上市 / 已退市 / 代码不存在」——**上游断连也伪装成数据边界**，
+    本机 14/14 全失败排查时白查半天。判据是「原因能区分」，不是「日志更好看」。
+    """
+
+    def test_upstream_null_is_not_listed(self, patch_session):
+        patch_session({'data': None})
+        record, reason = lookup.lookup_security('SH732543')
+        assert record is None
+        assert reason == lookup.NOT_LISTED
+
+    def test_network_error_is_unavailable(self, monkeypatch):
+        class _Boom:
+            def get(self, *a, **kw):
+                raise ConnectionError('boom')
+
+        monkeypatch.setattr(lookup, '_get_session', lambda: _Boom())
+        record, reason = lookup.lookup_security('SH600519')
+        assert record is None
+        assert reason == lookup.UNAVAILABLE, (
+            f'请求异常必须报 unavailable，实际 {reason!r}（报成 not_listed 就是把链路故障伪装成「代码不存在」）'
+        )
+
+    def test_unmappable_symbol_skips_network(self, patch_session):
+        session = patch_session({'data': {'f57': '600519', 'f58': '贵州茅台'}})
+        record, reason = lookup.lookup_security('ABC')
+        assert record is None
+        assert reason == lookup.UNMAPPABLE
+        assert session.calls == [], '判不出市场就不该打上游'
+
+    def test_undecidable_type_is_unmappable(self, patch_session):
+        """抓到但品类测不出（深市 11xxxx）：是判据缺口，不是上游没有这只。"""
+        patch_session({'data': {'f57': '110001', 'f58': '某品种'}})
+        record, reason = lookup.lookup_security('SZ110001')
+        assert record is None
+        assert reason == lookup.UNMAPPABLE
+
+    def test_success_has_no_reason(self, patch_session):
+        patch_session({'data': {'f57': '600519', 'f58': '贵州茅台'}})
+        record, reason = lookup.lookup_security('SH600519')
+        assert record['symbol'] == 'SH600519'
+        assert reason is None
 
 
 class TestTriggerGuard:
