@@ -538,7 +538,7 @@ def _create_position_row(
         position_data['market_value_override'] = intent.amount_cents
         position_data['value_override_at'] = datetime.now()
     # issue #928: 生成持仓去重哈希（source|ledger_id|symbol|snapshot_date）
-    src = data.get('source', PositionSource.MANUAL.value)
+    src = data.get('source') or PositionSource.MANUAL.value
     position_data['source'] = src
     position_data['import_hash'] = compute_position_hash(
         source=src, ledger_id=intent.ledger_id, symbol=intent.symbol, snapshot_date=_snapshot_date(data)
@@ -598,7 +598,7 @@ def _adopt_on_import_hash_conflict(
         existing.quantity = total_qty_units
 
     # 溯源字段跟随末次导入来源（交割单覆盖手动录）
-    existing.source = data.get('source', PositionSource.MANUAL.value)
+    existing.source = data.get('source') or PositionSource.MANUAL.value
     existing.source_broker = data.get('source_broker')
     db.flush()
     return existing
