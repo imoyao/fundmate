@@ -25,6 +25,7 @@ from app.domains.transactions.models import Transaction
 from app.services import async_backfill
 from app.services.import_records import StandardTransactionRecord, compute_record_hash
 from app.services.importer.mappings import BusinessType
+from app.services.importer.name_alias import record_import_aliases
 from app.services.importer.near_duplicate import drop_confirmed_duplicates
 from app.services.importer.operation_dispatch import UNSUPPORTED, dispatch_standard_operation
 from app.services.importer.replay_order import sort_records_for_replay
@@ -128,6 +129,9 @@ class CommitMixin:
         records = [self._preview_row_to_record(row) for row in invest_rows]
 
         result = self.commit(records)
+        # 记忆链③写回（#3643）：本批非错误行的 (名称→代码) 落别名表；SAVEPOINT
+        # 包裹、失败自吞——别名是加速器，写不进去只损失下次导入的自动命中。
+        record_import_aliases(self.db, records)
         result['skipped'] += filter_skipped
         result['cash_transfers_created'] = cash_transfers_created
         result['dup_blocked'] = dup_blocked

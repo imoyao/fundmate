@@ -69,6 +69,14 @@
               >
                 银行理财
               </span>
+              <!-- #3643：候选来自持久别名表（用户上次导入确认过的映射），
+                   与名录命中区分——用户能看到「这是我自己的记忆」而不是系统猜测 -->
+              <span
+                v-if="fund.extra?.alias"
+                class="match-opt-class match-opt-alias"
+              >
+                历史记忆
+              </span>
             </div>
           </el-option>
         </el-select>
@@ -308,5 +316,12 @@ function onSearch(keyword: string) {
   background: var(--bg-subtle);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xs);
+}
+
+/* #3643「历史记忆」chip：信息色（区别于份额/渠道的中性 chip） */
+.match-opt-alias {
+  color: var(--status-info);
+  background: var(--status-info-surface);
+  border-color: var(--status-info);
 }
 </style>

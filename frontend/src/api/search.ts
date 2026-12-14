@@ -29,6 +29,9 @@ export interface AssetSearchExtra {
   /** 该产品详情是否已补全（后端 detail_fetched_at 非空）。
    *  前端据此决定「距到期 N 天」能不能显示，避免把「没补过」画成「无到期日」。 */
   detail_ready?: boolean;
+  /** #3643 补码记忆层：候选来自持久别名表（历史导入确认过的映射），
+   *  前端画「历史记忆」chip——提示用户这条映射是自己上次确认过的。 */
+  alias?: boolean;
 }
 
 /** 聚合搜索统一信封条目（#1286）：code 即 watchlist.symbol 的取值

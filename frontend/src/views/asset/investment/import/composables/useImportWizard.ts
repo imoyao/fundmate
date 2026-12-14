@@ -564,6 +564,11 @@ export function useImportWizard(
   /** 按显示单元计数的口径与 #2836 教训见 previewPipeline.ts 的 countByCategory */
   const summaryCounts = computed(() => countByCategory(previewData.value));
 
+  /** #3643 记忆链①：本批由持久别名表命中补码的行数（汇总条报「已按历史匹配 N 行」） */
+  const aliasMatchedCount = computed(
+    () => previewData.value.filter(row => row.alias_matched).length
+  );
+
   /** #2281 口径见 previewPipeline.ts 的 countCompleteTransfers */
   const completeTransferCount = computed(() =>
     countCompleteTransfers(previewData.value)
@@ -2487,6 +2492,7 @@ export function useImportWizard(
     tableStatusFilter,
     // #1791 问题摘要三卡片
     summaryCounts,
+    aliasMatchedCount,
     fixBreakdown,
     isCategoryExpanded,
     toggleCategoryFilter,
