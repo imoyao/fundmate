@@ -34,6 +34,7 @@ from app.services.position_orphan_flows import (
     _create_cash_transfer_transaction,
     _create_orphan_transaction,
 )
+from app.services.position_sell_oversell import sell_beyond_holding
 from app.services.position_write_support import (
     _find_position_by_identity,
     _get_asset_type,
@@ -114,9 +115,12 @@ def process_sell_or_withdraw_import(db: Session, data: dict) -> SellOutcome:
         except ValueError as e:
             if '持仓数量不足' not in str(e):
                 raise
-            logger.warning(f'持仓 {existing.symbol} 数量不足，转为孤儿交易')
+            # 账面份额不足以覆盖这笔卖出：**仍然按账单份额落账并清仓**，不再降级成孤儿。
+            # 孤儿不参与任何持仓派生 ⇒ 份额一点不减 ⇒ 页面永远显示「还持有」。
+            # 判据与留痕见 `position_sell_oversell`（含「为什么这里可以清仓」）。
+            return SellOutcome(position=sell_beyond_holding(db, data, existing), is_orphan=False)
 
-    # 无持仓或数量不足，统一创建孤儿流水
+    # 没有匹配到持仓才创建孤儿流水
     _create_orphan_transaction(
         db,
         data,
