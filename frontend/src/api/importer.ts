@@ -46,6 +46,10 @@ export interface ImportPreviewRow {
   error: string | null;
   import_hash: string;
   is_duplicate: boolean;
+  /** 重复原因：hash=精确指纹命中 / near=跨来源近似命中（手动刷新判重时下发） */
+  duplicate_reason?: string;
+  /** 命中的本地流水摘要（id / 确认日 / 金额），供结果页说明「和哪一笔重复」 */
+  duplicate_of?: { id: number; confirm_date: string; amount: number };
   /** 配置目标（现金类默认 liquid，其余 null） */
   allocation: string | null;
   /** 关联交易组 id（同一笔交易的配对行共享） */
@@ -173,6 +177,22 @@ export interface ImportCommitResult {
   kept_duplicates: number;
   /** 勾选保留但被去重规则拦截数（此前已保留过，幂等跳过，#1882） */
   kept_duplicates_blocked: number;
+  /**
+   * 落库前复核拦截的近似重复条数：预览判重后字段又变 / 草稿过期所致。
+   * 前端在预览可交互阶段已调 refresh-duplicates 尽力前移判重，这里是最后一道防线——
+   * 非 0 必须在结果页如实呈现，不能静默塞进 skipped（2026-12-14 导入 0 条事故）。
+   */
+  dup_blocked: number;
+}
+
+/** 预览行判重刷新响应（POST /api/importers/refresh-duplicates/） */
+export interface RefreshDuplicatesResponse {
+  data: {
+    /** 已就地更新 is_duplicate / duplicate_reason / duplicate_of / import_hash 的预览行 */
+    rows: ImportPreviewRow[];
+    duplicate_count: number;
+  };
+  message: string;
 }
 
 /** 确认导入响应 */
@@ -211,6 +231,17 @@ export function parseFile(
       data: formData,
       headers: { "Content-Type": "multipart/form-data" },
       timeout: 10000
+    }
+  );
+}
+
+/** 预览行判重刷新（补码 / 改关键字段后调用，把重复判定前移到用户可见阶段） */
+export function refreshDuplicates(rows: ImportPreviewRow[]) {
+  return http.request<RefreshDuplicatesResponse>(
+    "post",
+    "/api/importers/refresh-duplicates/",
+    {
+      data: { rows }
     }
   );
 }

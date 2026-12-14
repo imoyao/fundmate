@@ -22,6 +22,8 @@ const skippedCount = computed(() => ctx.skippedCount.value);
 const keptCount = computed(() => ctx.keptCount.value);
 const keptBlockedCount = computed(() => ctx.keptBlockedCount.value);
 const duplicateCount = computed(() => ctx.duplicateCount.value);
+// 2026-12-14：落库前复核拦截的近似重复数（最后一道防线的如实回执）
+const dupBlockedCount = computed(() => ctx.dupBlockedCount.value);
 const errorCount = computed(() => ctx.errorCount.value);
 const orphanCount = computed(() => ctx.orphanCount.value);
 const cashTransfersCreated = computed(() => ctx.cashTransfersCreated.value);
@@ -164,6 +166,17 @@ const hasSupplements = computed(() => calcHasSupplements(resultState.value));
         <h2 class="result-title">处理完成</h2>
         <p class="result-caption">
           本次无新增交易，共跳过 {{ skippedCount }} 条记录
+        </p>
+        <!-- 2026-12-14：全部落在「重复」上时把原因说清楚，不再只报一个孤零零的 0 -->
+        <p v-if="dupBlockedCount > 0" class="result-caption">
+          其中
+          {{ dupBlockedCount }} 条与已有交易重复，已自动跳过（不会重复入账）
+        </p>
+        <p
+          v-else-if="duplicateCount > skippedCount && skippedCount > 0"
+          class="result-caption"
+        >
+          重复记录已在预览时标出并排除，未参与本次导入
         </p>
         <p v-if="keptBlockedCount > 0" class="result-caption">
           勾选保留的 {{ keptBlockedCount }} 条此前已入库，本次未重复叠加
