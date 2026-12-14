@@ -1405,3 +1405,151 @@ export function undoDanglingRefDelete(
     { data: { log_id: logId } }
   );
 }
+
+// ── 转股候选（#3644）────────────────────────────────────────────────────────
+//
+// #3607 把「可转债转股」的入账口径定为 `book_value_carryover`（账面价值结转、
+// 转换日不确认损益），但入口只有 CLI。这组端点让用户看到候选并回答一句
+// 「是转股 / 不是转股」：
+//
+// - 候选**不落库**，每次列表都是实时派生（流水金额、持仓均价一改就跟着变）；
+// - 「不是转股」落一条忽略记录，幂等键是两条腿的流水 id 有序对；
+// - 金额一律整数分（展示走 `centsToYuan`），价格是 4 位小数的最小单位
+//   （`*_price_after_units` ÷ 1e4 得元）。
+
+/** 下游卖出行的已实现重述（Δ 成本按份额摊到股腿之后的卖出上） */
+export interface BondConversionDownstreamRow {
+  transaction_id: number;
+  type: string;
+  quantity: number;
+  realized_before_cents: number;
+  realized_after_cents: number;
+  absorbed_cents: number;
+}
+
+/** 一对转股候选（债腿 `withdraw` + 股腿 `deposit`，同日同账本、两个不同标的） */
+export interface BondConversionCandidate {
+  /** 两腿有序对 `bond_id:stock_id`：忽略与定位的幂等键 */
+  pair_key: string;
+  ledger_id: number;
+  /** 入账口径，恒为 `book_value_carryover`（后端唯一口径，前端只展示不判断） */
+  policy: string;
+  bond_transaction_id: number;
+  stock_transaction_id: number;
+  bond_symbol: string;
+  stock_symbol: string;
+  /** 标的展示名（后端取 positions.name，回退 position_name）；null 时前端退回代码 */
+  bond_name: string | null;
+  stock_name: string | null;
+  day: string | null;
+  /** 债腿张数（份额已由后端转成「张」） */
+  bond_quantity: number;
+  bond_face_cents: number;
+  bond_amount_before_cents: number;
+  /** 结转后债腿金额 = 账面成本 ⇒ 转换日已实现恒为 0 */
+  bond_book_cost_cents: number;
+  bond_amount_after_cents: number;
+  bond_price_after_units: number;
+  stock_quantity: number;
+  stock_amount_before_cents: number;
+  stock_amount_after_cents: number;
+  stock_price_after_units: number;
+  /** 碎股现金（面值 − 股腿原金额），结转后它成为唯一的净现金流入 */
+  fractional_cash_cents: number;
+  face_diff_cents: number;
+  face_tolerance_cents: number;
+  /** 面值守恒是否通过；列表只返回通过的配对，故通常为 true */
+  face_match: boolean;
+  /** Δ 成本（结转后股腿金额 − 结转前），下游已实现的减少量严格等于它 */
+  delta_cents: number;
+  downstream: BondConversionDownstreamRow[];
+}
+
+/** 转股候选列表（GET /api/reconciliation/bond-conversions/ 的 data） */
+export interface BondConversionCandidateList {
+  candidates: BondConversionCandidate[];
+  ignored_count: number;
+}
+
+/** 已忽略记录（写时快照；快照解析失败时标量字段降级为 null） */
+export interface BondConversionIgnore {
+  id: number;
+  pair_key: string;
+  bond_transaction_id: number | null;
+  stock_transaction_id: number | null;
+  bond_symbol: string | null;
+  stock_symbol: string | null;
+  bond_name: string | null;
+  stock_name: string | null;
+  day: string | null;
+  reason: string | null;
+  ignored_at: string | null;
+}
+
+/** 列出待确认的转股候选（已减掉忽略项；只读，不写任何表） */
+export function listBondConversionCandidates(): Promise<
+  ApiResponse<BondConversionCandidateList>
+> {
+  return http.get<ApiResponse<BondConversionCandidateList>, unknown>(
+    "/api/reconciliation/bond-conversions/"
+  );
+}
+
+/** 列出已忽略清单（撤销入口的数据源） */
+export function listBondConversionIgnores(): Promise<
+  ApiResponse<BondConversionIgnore[]>
+> {
+  return http.get<ApiResponse<BondConversionIgnore[]>, unknown>(
+    "/api/reconciliation/bond-conversions/ignored/"
+  );
+}
+
+/** 确认「是转股」→ 按账面价值结转（成组后该对不再出现在候选里） */
+export function applyBondConversion(payload: {
+  bond_transaction_id: number;
+  stock_transaction_id: number;
+  reason?: string;
+}): Promise<
+  ApiResponse<{
+    log_id: number;
+    group_no: string;
+    bond_book_cost_cents: number;
+    fractional_cash_cents: number;
+    realized_delta_cents: number;
+  }>
+> {
+  return http.post<
+    ApiResponse<{
+      log_id: number;
+      group_no: string;
+      bond_book_cost_cents: number;
+      fractional_cash_cents: number;
+      realized_delta_cents: number;
+    }>,
+    unknown
+  >("/api/reconciliation/bond-conversions/apply/", { data: payload });
+}
+
+/** 确认「不是转股」→ 记幂等忽略（同一对重复点不报错） */
+export function ignoreBondConversion(
+  bondTxnId: number,
+  stockTxnId: number,
+  payload?: { reason?: string }
+): Promise<ApiResponse<{ id: number; pair_key: string; created: boolean }>> {
+  return http.post<
+    ApiResponse<{ id: number; pair_key: string; created: boolean }>,
+    unknown
+  >(`/reconciliation/bond-conversions/${bondTxnId}/${stockTxnId}/ignore/`, {
+    data: payload ?? {}
+  });
+}
+
+/** 撤销忽略（按记录 id；幂等：已不存在返回 deleted=false） */
+export function undoBondConversionIgnore(
+  ignoreId: number
+): Promise<ApiResponse<{ deleted: boolean }>> {
+  return http.request<ApiResponse<{ deleted: boolean }>>(
+    "delete",
+    `/reconciliation/bond-conversions/ignored/${ignoreId}/`
+  );
+}

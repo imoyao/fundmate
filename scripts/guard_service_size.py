@@ -1321,7 +1321,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-02 dev（D149）：1081→1082（+1：`agent_memory` 登记到 user 域）。
     # 2026-12-01（PR #3399，变基后）：1082→1083（+1：strategy_signal_states 登记到
     # user 域，新表由 create_all() 建出、无迁移条目；--report 实测 1083/63/15）。
-    "backend/app/core/db_factory.py": {'lines': 1089, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-14 转股候选（#3644）：1089→1090（dev 侧 #3646 已 +3，本 PR +1：把
+    # `bond_conversion_ignores` 登记到 user 域，FamilyScopedMixin 含 family_id）。
+    # 与上面几条同款——新表必须登记，否则 `_validate_schema` 拒绝建库；纯接线，
+    # 无业务逻辑。新服务 `services/bond_conversion_candidates.py` 走 NEW_FILE_LIMITS
+    # （实测 267/45/13）。
+    "backend/app/core/db_factory.py": {'lines': 1090, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

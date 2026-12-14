@@ -44,6 +44,10 @@
         @clear="clearShareByBill"
       />
 
+      <!-- 转股候选（#3644）：确认后按账面价值结转，会改动金额与已实现，
+           故成功后整页重拉（不只刷本面板）。 -->
+      <BondConversionPanel @refresh="loadAll" />
+
       <!-- ② 状态分段 + ③ 列表 -->
       <section class="recon-queue">
         <SectionHeader
@@ -160,6 +164,7 @@ import ReconBatchDialog from "./components/ReconBatchDialog.vue";
 import SupplementDialog from "./components/SupplementDialog.vue";
 import DanglingRefFixDialog from "./components/DanglingRefFixDialog.vue";
 import ShareIntegrityPanel from "./components/ShareIntegrityPanel.vue";
+import BondConversionPanel from "./components/BondConversionPanel.vue";
 import { taskMeta } from "./constants/reconTasks";
 import type { ReconQueueSource } from "./utils/reconQueue";
 import { useWorkbenchDomains } from "./composables/useWorkbenchDomains";
