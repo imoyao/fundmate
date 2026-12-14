@@ -272,7 +272,7 @@ function arrow(k: SortKey): string {
 }
 
 .nt-table {
-  width: 100%;
+  min-width: 100%;
   font-size: var(--text-small);
   border-collapse: collapse;
 

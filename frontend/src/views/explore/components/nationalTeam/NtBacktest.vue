@@ -79,7 +79,7 @@ function avgPct(s: ConyNStat): string {
 }
 
 .nt-bt-table {
-  width: 100%;
+  min-width: 100%;
   font-size: var(--text-small);
   border-collapse: collapse;
 
