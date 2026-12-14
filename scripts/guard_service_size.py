@@ -916,7 +916,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 压回一行，max_func 120→119（只减不增，非放宽）。
     # 2026-12-06 #3455：货基「确认中」预估迁出至 money_fund_pending.py，697→665 收紧。
     "backend/app/services/ledger/ledger_service.py": {'lines': 665, 'max_func': 119, 'max_cc': 23},
-    "backend/app/services/ledger/ledger_summary_payload.py": {'lines': 81, 'max_func': 28, 'max_cc': 3},
+    # 2026-12-14 账户页净值 N+1 修复按 --report 收紧一项：逐账户净值预热抽到
+    # nav_prewarm.py（新文件走 NEW_FILE_LIMITS），本文件 81→65 / max_func 28→27，
+    # 只减不增、非放宽阈值。
+    "backend/app/services/ledger/ledger_summary_payload.py": {'lines': 65, 'max_func': 27, 'max_cc': 3},
     # 2026-11-07 收紧（非放宽）：P0 派生上移 + 压注释 665→664；随后把「分组↔口径
     # 一致性守卫」抽到 services/ledger_category_guard.py（新文件走 NEW_FILE_LIMITS），
     # update_ledger 由 4 行分支收成 1 行调用 ⇒ 664→663 / 154→152 / 49→48。

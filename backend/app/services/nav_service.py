@@ -91,22 +91,22 @@ class NavService:
         allow_remote: bool = True,
         stale_threshold_days: int = 3,
     ) -> Dict[str, float]:
-        """批量获取多只基金的**最新**单位净值（元）。
-
-        这是持仓市值计算的标准口径。返回 ``{fund_code: unit_nav_float}``，
-        库中无数据且远程也拉取失败的基金不在结果中。
-
-        Args:
-            db: 数据库会话
-            fund_codes: 基金代码列表（6 位数字字符串）
-            allow_remote: 是否在库中数据缺失/过旧时尝试远程拉取（默认 True）
-            stale_threshold_days: "过旧"的判定阈值（默认 3 天）。
-                库中最新净值日期 < 今天 - 此值 → 触发远程拉取。
-                设 0 或负数可强制全部远程刷新。
-
-        Returns:
-            {fund_code: unit_nav} 映射，无数据的基金不在其中
+        """批量取最新单位净值 `{code: nav}`；无数据/远程失败的 code 不入结果。
+        账户页性能：同步只读路径（allow_remote=False + 默认阈值 + HTTP）按 code 复用同请求
+        查询结果，消除账户列表/详情的 DailyWorth N+1；CLI/远程调用走原路径。
         """
+        if fund_codes and not allow_remote and stale_threshold_days == 3:
+            from flask import has_request_context
+
+            if has_request_context():
+                cache = db.info.setdefault('_nav_latest_cache', {})
+                missing = [code for code in fund_codes if code not in cache]
+                if missing:
+                    dated = NavService.get_latest_navs_with_dates(db, missing, allow_remote=False)
+                    for code in missing:
+                        cache[code] = dated.get(code, (None, None))[0]
+                return {code: cache[code] for code in fund_codes if cache.get(code) is not None}
+
         dated = NavService.get_latest_navs_with_dates(
             db,
             fund_codes,
