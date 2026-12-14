@@ -166,4 +166,134 @@ test.describe("匹配产品代码抽屉（#3614）", () => {
       "3"
     );
   });
+
+  /**
+   * #3624：抽屉开关曾是「只读 visible prop + 转发 update:modelValue」，父级只绑
+   * `:visible`、没人接事件 ⇒ 抽屉自己关了，父级 showMatchDrawer 仍为 true；
+   * 再点按钮赋的还是 true，值没变化不触发更新，抽屉永远打不开。
+   *
+   * 真机连开三次钉住「关掉还能再开」；再匹配一只后关掉，面板本身不能被一起收走
+   * （旧实现 onMatchComplete 里无条件 `showFixPanel = false`，关掉抽屉就没了入口）。
+   * 注意：匹配后剩余问题行降到 10 以下时面板会按 §4 判据切成「逐条修正」，
+   * 批量分区不再渲染——所以重开断言放在匹配之前，匹配后只断言面板仍在。
+   */
+  test("关闭抽屉后能再次打开，匹配后修正面板不被一起收走", async ({ page }) => {
+    await openPreview(page);
+    const panel = page.locator("[data-fix-panel]");
+    const openBtn = panel
+      .locator('.bf-section[data-section="missingCode"]')
+      .getByRole("button", { name: /匹配产品代码/ });
+    const drawerVisible = page.locator(".el-drawer:visible");
+    const closeDrawer = async () =>
+      await page.locator(".el-drawer__close-btn").first().click();
+
+    // 1) 第一次打开
+    await openBtn.click();
+    await expect(drawerVisible).toHaveCount(1);
+
+    // 2) 关掉再点：必须重新打开（旧实现从这一步起就彻底失效）
+    await closeDrawer();
+    await expect(drawerVisible).toHaveCount(0);
+    await openBtn.click();
+    await expect(drawerVisible).toHaveCount(1);
+    await expect(drawerVisible.locator(".match-card")).toHaveCount(3);
+
+    // 3) 第三次往返，确认不是偶发
+    await closeDrawer();
+    await expect(drawerVisible).toHaveCount(0);
+    await openBtn.click();
+    await expect(drawerVisible).toHaveCount(1);
+
+    // 4) 补一只后关掉抽屉：修正面板本身仍在（补码中途不该被收起）
+    const input = drawerVisible.locator(".el-select input").first();
+    await input.fill("000356");
+    await page
+      .locator(".el-select-dropdown:visible .el-select-dropdown__item")
+      .first()
+      .click();
+    await expect(drawerVisible.locator(".match-card")).toHaveCount(2);
+    await closeDrawer();
+    await expect(drawerVisible).toHaveCount(0);
+    await expect(panel).toBeVisible();
+  });
+
+  /**
+   * #3624 第二半：草稿落盘曾是 30s 轮询，补完 47 只产品立刻关页 = 这次匹配白做。
+   * 断言「匹配后 1.5s 内 savedAt 已变化且行内 symbol 已写入」。
+   */
+  test("匹配后草稿立即落盘，不等 30s 轮询", async ({ page }) => {
+    await openPreview(page);
+
+    const readDraft = async () =>
+      await page.evaluate(async () => {
+        // localForage 落 IndexedDB（库名随应用实例，故按 key 找而不是写死库名）
+        const dbs = await indexedDB.databases();
+        for (const info of dbs) {
+          const db = await new Promise<IDBDatabase>((res, rej) => {
+            const r = indexedDB.open(info.name!);
+            r.onsuccess = () => res(r.result);
+            r.onerror = () => rej(r.error);
+          });
+          for (const storeName of Array.from(db.objectStoreNames)) {
+            const rec = await new Promise<
+              { data?: Record<string, unknown> } | undefined
+            >(res => {
+              const rq = db
+                .transaction(storeName, "readonly")
+                .objectStore(storeName)
+                .get("recon-draft:C");
+              rq.onsuccess = () => res(rq.result);
+            });
+            if (rec?.data) {
+              db.close();
+              return {
+                savedAt: rec.data.savedAt as string,
+                rows: (
+                  (rec.data.rows ?? []) as {
+                    name?: string;
+                    symbol?: string;
+                  }[]
+                ).map(r => ({ name: r.name ?? "", symbol: r.symbol ?? "" }))
+              };
+            }
+          }
+          db.close();
+        }
+        return null;
+      });
+
+    await page
+      .locator("[data-fix-panel]")
+      .getByRole("button", { name: /匹配产品代码/ })
+      .click();
+    const drawer = page.locator(".el-drawer:visible");
+    const input = drawer.locator(".el-select input").first();
+    await input.fill("000356");
+    await page
+      .locator(".el-select-dropdown:visible .el-select-dropdown__item")
+      .first()
+      .click();
+
+    const matched = "汇添富科技创新混合C";
+    const sameFund = (rows: { name: string; symbol: string }[]) =>
+      rows.filter(r => r.name === matched).map(r => r.symbol);
+
+    // 30s 轮询来不及：1.5s 内必须已经写盘，且这只产品的行已换成新码
+    await expect
+      .poll(async () => sameFund((await readDraft())?.rows ?? []), {
+        timeout: 1500
+      })
+      .toEqual(["000356", "000356"]);
+
+    const after = await readDraft();
+    expect(after).not.toBeNull();
+    // 落盘时间就是刚才这一下（不是上一个 30s tick 的旧快照）
+    expect(Date.now() - Date.parse(after!.savedAt)).toBeLessThan(10_000);
+    // 未匹配的产品仍保持缺码：这次只写了自己那只，没有连带改坏别人
+    expect(
+      after!.rows
+        .filter(r => r.name !== matched)
+        .every(r => r.symbol === "" || r.symbol === "UNKNOWN")
+    ).toBe(true);
+  });
 });
