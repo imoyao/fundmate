@@ -777,7 +777,10 @@ class TestCatalogBackfillRealChain:
 
     def test_backfill_queries_the_imported_symbol(self, client, db, monkeypatch):
         from app.services import securities_catalog
-        from app.services.adapters.eastmoney_security_lookup import EastmoneySecurityLookupAdapter
+        from app.services.adapters.eastmoney_security_lookup import (
+            NOT_LISTED,
+            EastmoneySecurityLookupAdapter,
+        )
 
         csv_content = TestStandardCSVParse.STOCK_HEADER + (
             '2025-01-10,2025-01-10,601318,中国平安,买入,200,50.00,10000.00,5.00,华泰证券,\n'
@@ -790,9 +793,13 @@ class TestCatalogBackfillRealChain:
 
         def _probe(symbol):
             fetched.append(symbol)
-            return None  # 上游查不到：job 会记进 errors 并保留缺口，不影响本用例判据
+            # 上游查不到：job 会记进 errors 并保留缺口，不影响本用例判据。
+            # 必须返回 `(None, reason)` 形态（#3627）—— job 走 `lookup_security_by_symbol`
+            # 才能把「上游没有」与「没连上」分开记；只桩 `fetch_security_by_symbol`
+            # 会拦不住任何东西（用例会真的打网络、`fetched` 恒空 ⇒ 假绿/假红各一次）。
+            return None, NOT_LISTED
 
-        monkeypatch.setattr(EastmoneySecurityLookupAdapter, 'fetch_security_by_symbol', staticmethod(_probe))
+        monkeypatch.setattr(EastmoneySecurityLookupAdapter, 'lookup_security_by_symbol', staticmethod(_probe))
 
         securities_catalog._run_backfill()
 

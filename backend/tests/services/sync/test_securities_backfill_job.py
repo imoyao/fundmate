@@ -6,14 +6,16 @@
 """
 
 from app.domains.securities.models import Security
+from app.services.adapters import eastmoney_security_lookup as lookup
 from app.services.sync.jobs.securities_backfill_job import SecuritiesBackfillJob
 
 
 class _FakeLookupAdapter:
-    """假数据源：按 symbol 回放固定记录，其余视为「查不到」。"""
+    """假数据源：按 symbol 回放固定记录 / 失败原因，其余视为「上游没有」。"""
 
-    def __init__(self, mapping):
+    def __init__(self, mapping, reasons=None):
         self.mapping = mapping
+        self.reasons = reasons or {}
         self.asked = []
 
     def get_name(self):
@@ -22,13 +24,17 @@ class _FakeLookupAdapter:
     def get_version(self):
         return 'fake-v1'
 
-    def fetch_security_by_symbol(self, symbol):
+    def lookup_security_by_symbol(self, symbol):
         self.asked.append(symbol)
-        return self.mapping.get(symbol)
+        return self.mapping.get(symbol), self.reasons.get(symbol)
+
+    def fetch_security_by_symbol(self, symbol):
+        """旧契约（其它调用方仍按 Optional 用），与上面同源。"""
+        return self.lookup_security_by_symbol(symbol)[0]
 
 
-def _make_job(db, mapping):
-    return SecuritiesBackfillJob(_FakeLookupAdapter(mapping), db)
+def _make_job(db, mapping, reasons=None):
+    return SecuritiesBackfillJob(_FakeLookupAdapter(mapping, reasons), db)
 
 
 class TestBackfillJob:
@@ -83,6 +89,29 @@ class TestBackfillJob:
         job = _make_job(db, {})
         result = job.run(full_sync=False, targets=[])
         assert result['stats']['success'] == 0
+
+    def test_link_failure_is_not_reported_as_missing_code(self, db):
+        """链路故障不能写成「未上市 / 已退市」（#3627）：文案误导会让人查错方向。
+
+        旧实现把所有 None 统一成一句「名录查不到（未上市 / 已退市 / 代码不存在）」，
+        于是「上游根本没连上」在 `sync_logs` 里与「这个代码本来就不存在」一模一样。
+        """
+        job = _make_job(db, {}, {'SH999999': lookup.UNAVAILABLE})
+
+        result = job.run(full_sync=False, targets=['SH999999'])
+
+        message = result['stats']['errors'][0]['error']
+        assert '链路故障' in message, f'链路故障要显性写出来，实际文案 {message!r}'
+        assert '未上市' not in message, f'链路故障不得伪装成数据边界，实际文案 {message!r}'
+
+    def test_not_listed_keeps_data_boundary_wording(self, db):
+        """上游明确没有（未上市 / 已退市）仍按数据边界记，不要被上面的分流带跑。"""
+        job = _make_job(db, {}, {'SH999999': lookup.NOT_LISTED})
+
+        result = job.run(full_sync=False, targets=['SH999999'])
+
+        message = result['stats']['errors'][0]['error']
+        assert '未上市' in message, f'上游确认不存在时应保留数据边界文案，实际 {message!r}'
 
     def test_existing_record_updated_not_duplicated(self, db):
         """upsert 语义（继承自 StockListSyncJob）：名称/品类变化要更新，不能插第二行。"""

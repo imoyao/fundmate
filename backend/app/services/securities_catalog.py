@@ -74,8 +74,19 @@ def missing_catalog_symbols(db: Session) -> List[str]:
 
     分批查询（`IN_CHUNK_SIZE`）防 SQLite 变量上限：流水里出现过的场内标的
     本机实测 213 个，远未触顶，但它会随使用年限增长，不值得赌。
+
+    ## 为什么取 `require_shares=True`（#3627）
+
+    名录只收**场内**标的，而「场外基金代码」与「深市代码」共用 6 位数字空间
+    （`core/venues` 的 `000651` 双重身份教训）。一条 0 份额的流水（典型：基金分红，
+    `quantity=0`）只证明「收过钱」，不证明「这是场内标的」——它一旦 `asset_type`
+    落错成 `stock`，整只场外基金就会变成这里的一个缺口，然后被补录 job 拿场内接口
+    反复查、反复失败（本机 14 个假缺口 ⇒ `securities_backfill` 每轮 14/14 FAILED）。
+
+    所以缺口候选**必须有份额变动**：场外基金的分红行从此进不来，而真正的场内缺口
+    （买过 / 卖过的标的）一条都不会少 —— 它们的流水本来就带份额。
     """
-    held = held_symbols(db)
+    held = held_symbols(db, require_shares=True)
     if not held:
         return []
 
