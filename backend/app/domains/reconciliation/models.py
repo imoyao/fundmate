@@ -110,6 +110,37 @@ class GhostDuplicateIgnore(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMi
     )
 
 
+class BondConversionIgnore(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin):
+    """「这一对不是转股，别再提示」的用户确认记录（#3644）。
+
+    WHY 单独一张表，而不是复用 `discrepancies` / `ghost_duplicate_ignores`：
+
+    - 转股候选是**实时派生**的（`services.bond_conversion_candidates` 现扫同日
+      `withdraw` + `deposit`，再逐对跑 `plan_carryover`），没有「本期 run 重建」这一步，
+      `discrepancies` 的业务键（按账本 + 标的 + 差异类型）与 pending/cleared 状态机都用不上；
+    - `ghost_duplicate_ignores` 的键是**内容指纹**（金额 / 账本集合参与哈希），
+      而这里的幂等键必须是**两条腿的流水身份**：用户说的是「这一对业务不是转股」，
+      它不会因为后来金额被修正、或者均价被补录就变成转股。
+
+    撤销 = 删行（与 `GhostDuplicateIgnore` / `DividendTaxAck` 同形态，不引入状态列）。
+    """
+
+    __tablename__ = 'bond_conversion_ignores'
+
+    pair_key = Column(String(64), nullable=False, comment='两腿有序对：bond_id:stock_id')
+    ignored_reason = Column(Text, nullable=True, comment='忽略原因')
+    ignored_at = Column(DateTime, nullable=True, comment='忽略时间')
+    ignored_by = Column(Integer, nullable=True, comment='操作用户ID')
+    # 建记录时快照的候选摘要，供「已忽略清单」在流水变动后仍能解释「当初忽略的是什么」
+    snapshot_json = Column(Text, nullable=True, comment='忽略时的候选快照(JSON)')
+
+    __table_args__ = (
+        # 同一家庭内一对流水只有一条忽略记录（ignore 幂等；撤销 = 删行，故无状态列）
+        UniqueConstraint('family_id', 'pair_key', name='uq_bond_conversion_ignore_pair'),
+        Index('idx_bond_conversion_ignore_family', 'family_id', 'created_at'),
+    )
+
+
 class DividendTaxAck(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin):
     """「这笔分红确实没有税，别再提醒」的用户确认记录（域 E，2026-11-08）。
 
