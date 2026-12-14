@@ -1572,3 +1572,46 @@ def test_commit_from_preview_defaults_lof_to_otc_when_venue_absent(db):
 
     rows = [(p.symbol, p.symbol_norm) for p in db.query(Position).all()]
     assert rows == [('160222', 'OTC:160222')], '无来源时必须加仓既有场外行，不得新建场内仓'
+
+
+def test_commit_from_preview_keeps_parser_source(db):
+    """批量导入的来源必须落到流水与新建持仓上（2026-12-14 ledger 15 事故）。
+
+    事故：303 笔理财通批量导入全落成 ``source='manual'``——``_build_import_data``
+    没把 ``record.source`` 放进数据字典，``position_buy_command`` 的
+    ``data.get('source') or MANUAL`` 就恒取 manual。后果不只是账面看不出数据从哪来：
+    ``compute_record_hash`` 的 source 维度也随之漂移，跨来源判重少一个锚点。
+
+    变异探针：删掉 ``_build_import_data`` 返回字典里的 ``'source'`` 键 ⇒ 本用例转红
+    （流水与持仓都会退回 manual）。
+    """
+    ledger = Ledger(name='腾讯理财通', ledger_type='fund', family_id=1)
+    db.add(ledger)
+    db.commit()
+
+    orch = ImportOrchestrator(db, family_id=1)
+    orch.commit_from_preview(
+        [
+            {
+                'symbol': '160222',
+                'name': '国泰国证食品饮料行业指数证券投资基金A类',
+                'type': 'fund',
+                'op_type': 'buy',
+                'amount': 1000.0,
+                'quantity': 869.0362,
+                'price': 1.1507,
+                'fee': 0.0,
+                'trade_date': '2026-12-11',
+                'confirm_date': '2026-12-12',
+                'account_name': '腾讯理财通',
+                'ledger_id': ledger.id,
+                'source': 'licaitong_fund',
+                'import_hash': 'h-licaitong-source',
+            }
+        ]
+    )
+
+    txn = db.query(Transaction).filter(Transaction.import_hash == 'h-licaitong-source').one()
+    assert txn.source == 'licaitong_fund', '流水来源必须保留解析器来源，不得退回 manual'
+    position = db.query(Position).filter(Position.ledger_id == ledger.id, Position.symbol == '160222').one()
+    assert position.source == 'licaitong_fund', '新建持仓与流水同源（#1232 决策 11）'

@@ -793,7 +793,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # orchestrator_parse / orchestrator_commit 各抽走一段去重逻辑（两个冻结文件
     # 因此收紧：parse 561→549 / 101→89 / 34→27，commit 563→562 / 217→213）。
     # 新增文件按 NEW_FILE_LIMITS 登记，max_cc 19 已贴近上限，后续再加分支需另拆。
-    "backend/app/services/importer/near_duplicate.py": {'lines': 264, 'max_func': 46, 'max_cc': 19},
+    # 2026-12-14 导入来源透传 + 同额份额容差（ledger 15 重复导入）按 --report 回写两项，
+    # 理由留痕：near_duplicate 264→270（判据 4 分档 + 常量）、orchestrator_parse 509→515
+    # （来源白名单 + 条件下发，防空串/未知值被模型校验拒收整条记录）。
+    "backend/app/services/importer/near_duplicate.py": {'lines': 270, 'max_func': 46, 'max_cc': 19},
     "backend/app/services/importer/orchestrator.py": {'lines': 35, 'max_func': 4, 'max_cc': 1},
     # 2026-12-04 按 --report 实测回写（559→563，真实代码增长、非放宽阈值）：AI 识别在预览
     # 表里补选代码后必须按新 symbol 重算 import_hash（旧 hash 是按空 symbol 算的），
@@ -841,7 +844,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 的批量版 match_funds_by_names，本文件只留一行委托；_fill_account_and_match_codes
     # 的 match_cache 逐条循环也换成一次批量调用。max_func/max_cc 未变（最大函数仍在
     # _rows_from_records / _build_import_data）。按 --report 收紧，只减不增。
-    "backend/app/services/importer/orchestrator_parse.py": {'lines': 509, 'max_func': 106, 'max_cc': 28},
+    "backend/app/services/importer/orchestrator_parse.py": {'lines': 515, 'max_func': 106, 'max_cc': 28},
     "backend/app/services/importer/parsers/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     # 2026-12-06 224→234（真实语义修复，非放宽阈值）：支付宝钱包账单只给「交易创建时间」，
     # 原实现把它塞进 confirm_date（把 T 日当确认日用）。改为 trade_date=创建时间、

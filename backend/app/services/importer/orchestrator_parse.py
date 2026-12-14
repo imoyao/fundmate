@@ -40,6 +40,8 @@ from app.services.importer.registry import get_parser
 from app.services.importer.value_consistency import reconcile_amount_share_nav
 from app.services.txn_name_resolver import display_asset_name
 
+_KNOWN_SOURCES = frozenset(source.value for source in PositionSource)  # 已登记来源值（未登记者透传会被校验拒收）
+
 # 资金划转 = 钱在银行与证券账户之间搬动，方向由 business_type 的存入/取出表达。
 # 它与「资产类型是现金」不是一回事：利息归本（asset_type='cash'、
 # business_type='dividend_cash'）同属现金资产，却是投资收益，并没有搬钱。
@@ -477,6 +479,10 @@ class ParsingMixin:
             # 豁免」是同一判断的特例，这里收口成一条。数量 > 0 / 价格 > 0 仍然把关
             # （`ledger_guard.regular_field_error` + `_validate_buy_inputs`），
             # 放弃的只是「是否符合申报单位」。
+            # 来源仅在下发时登记过才带：写入层 `data.get('source')` 不会把 '' 兜成缺省，
+            # 未知值会被 Position/Transaction 来源校验拒收整条记录；缺键 = 旧缺省 manual。
+            # （2026-12-14 ledger 15：303 笔批量导入全被记成 manual，跨来源判重也少一维。）
+            **({'source': record.source} if record.source in _KNOWN_SOURCES else {}),
             'skip_lot_check': True,
         }
 

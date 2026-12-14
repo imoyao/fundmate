@@ -109,6 +109,38 @@ def test_near_duplicate_rejects_share_mismatch(db):
     assert row['is_duplicate'] is False
 
 
+def test_near_duplicate_matches_exact_amount_with_nav_precision_share_drift(db):
+    """金额完全相同、份额差 1.5%：同一笔因两次净值口径不同（2 位 vs 4 位）。
+
+    2026-12-14 ledger 15 实测 21/30 组落在这个缝隙：金额完全一致，份额只因一次按
+    2 位净值、一次按 4 位确认净值换算而差 1%~2%。同一天同一基金确认净值只有一个，
+    同额却份额不同只可能是净值来源不同 ⇒ 是同一笔，不是两笔真实申购。
+    """
+    ledger = _ledger(db)
+    _existing(db, ledger)  # 657.12 份 / 1000.01 元
+    row = _row(ledger.id, quantity=667.0)  # 差 1.48%，金额仍 1000.01
+
+    mark_duplicates(db, 1, [row])
+
+    assert row['is_duplicate'] is True
+    assert row['duplicate_reason'] == 'near'
+
+
+def test_near_duplicate_keeps_tight_share_tol_when_amount_only_close(db):
+    """金额只差 0.5%（未精确相同）时份额仍按 0.5% 判：两笔真交易不能被吞。
+
+    放宽份额容差只对「金额完全相同」生效；金额只落在 1% 容差里时，份额差异
+    才可能是另一笔交易，保持原 0.5% 档（#3448：判不出真两笔就不许拦）。
+    """
+    ledger = _ledger(db)
+    _existing(db, ledger)
+    row = _row(ledger.id, amount=1005.01, quantity=667.0)  # 金额差 0.5%、份额差 1.5%
+
+    mark_duplicates(db, 1, [row])
+
+    assert row['is_duplicate'] is False
+
+
 def test_near_duplicate_consumes_local_row_once(db):
     """本地 1 条、批内 2 条相同：只剔 1 条，第二条放行（宁可少剔，不可错杀）。"""
     ledger = _ledger(db)
@@ -215,6 +247,8 @@ def test_tool_thresholds_match_service():
     assert tool.DATE_WINDOW == near_duplicate.DATE_WINDOW
     assert Decimal(str(tool.AMOUNT_TOL)) == near_duplicate.AMOUNT_TOL
     assert Decimal(str(tool.SHARES_TOL)) == near_duplicate.SHARES_TOL
+    assert Decimal(str(tool.EXACT_AMOUNT_TOL)) == near_duplicate.EXACT_AMOUNT_TOL
+    assert Decimal(str(tool.SHARES_TOL_EXACT)) == near_duplicate.SHARES_TOL_EXACT
 
 
 def test_trade_date_only_local_flow_is_matchable(db):
