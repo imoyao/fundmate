@@ -798,6 +798,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/importer/base.py": {'lines': 215, 'max_func': 32, 'max_cc': 6},
     "backend/app/services/importer/candidates.py": {'lines': 120, 'max_func': 49, 'max_cc': 15},
     "backend/app/services/importer/linking.py": {'lines': 226, 'max_func': 50, 'max_cc': 16},
+    "backend/app/services/importer/missing_symbols.py": {'lines': 20, 'max_func': 3, 'max_cc': 2},
     "backend/app/services/importer/mappings.py": {'lines': 306, 'max_func': 3, 'max_cc': 1},
     # 2026-12-04 新增（010710 重复导入）：跨来源近似判重 + 落库前复核，从
     # orchestrator_parse / orchestrator_commit 各抽走一段去重逻辑（两个冻结文件
@@ -854,7 +855,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 的批量版 match_funds_by_names，本文件只留一行委托；_fill_account_and_match_codes
     # 的 match_cache 逐条循环也换成一次批量调用。max_func/max_cc 未变（最大函数仍在
     # _rows_from_records / _build_import_data）。按 --report 收紧，只减不增。
-    "backend/app/services/importer/orchestrator_parse.py": {'lines': 515, 'max_func': 106, 'max_cc': 28},
+    # 2026-12-14 缺码判据统一（导入重复匹配根因修复）：515→517（+2）——is_missing_symbol
+    # 判据下沉到新文件 importer/missing_symbols.py（20/3/2，走 NEW_FILE_LIMITS 登记），
+    # 本文件只留 1 行 import 与 1 行注释；base.py 原型实现整体撤回（215 不变），不重取基线。
+    "backend/app/services/importer/orchestrator_parse.py": {'lines': 517, 'max_func': 106, 'max_cc': 28},
     "backend/app/services/importer/parsers/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     # 2026-12-06 224→234（真实语义修复，非放宽阈值）：支付宝钱包账单只给「交易创建时间」，
     # 原实现把它塞进 confirm_date（把 T 日当确认日用）。改为 trade_date=创建时间、

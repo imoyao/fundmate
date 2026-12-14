@@ -34,6 +34,7 @@ from app.services.importer.batch_duplicate import mark_batch_duplicates
 from app.services.importer.fund_name_match import match_funds_by_names
 from app.services.importer.linking import apply_linking_rules
 from app.services.importer.mappings import OP_TYPE_LABEL
+from app.services.importer.missing_symbols import is_missing_symbol
 from app.services.importer.nav_fill import fill_missing_nav_and_shares
 from app.services.importer.near_duplicate import mark_duplicates
 from app.services.importer.registry import get_parser
@@ -330,10 +331,11 @@ class ParsingMixin:
             if not r.account_name and frontend_account:
                 r.account_name = frontend_account
         # 批量反查：固定 3 条 SQL，与记录数无关；逐条版会撞穿 axios 10s 超时（#3611）。
-        pending = [r.name for r in records if r.asset_type == 'fund' and not r.symbol and r.name]
+        pending = [r.name for r in records if r.asset_type == 'fund' and is_missing_symbol(r.symbol) and r.name]
         matched_by_name = match_funds_by_names(self.db, pending)
         for r in records:
-            if r.asset_type == 'fund' and not r.symbol and r.name:
+            if r.asset_type == 'fund' and is_missing_symbol(r.symbol) and r.name:
+                # 匹配不到保留 UNKNOWN 占位，别洗成空串（两者对前端同义缺码）
                 r.symbol = matched_by_name.get(r.name) or r.symbol
 
     def _batch_query_asset_info(self, records):
