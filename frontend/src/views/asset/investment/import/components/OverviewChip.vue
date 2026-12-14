@@ -70,7 +70,7 @@ const emit = defineEmits<{
   padding: 0 10px 0 8px;
   background: var(--bg-subtle);
   border: 1px solid var(--border-default);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   transition:
     border-color 0.15s,
     background 0.15s;

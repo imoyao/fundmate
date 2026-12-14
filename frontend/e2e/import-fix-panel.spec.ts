@@ -321,11 +321,20 @@ test.describe("批量修正内联面板（#1792）", () => {
     await expect(qtySection).toContainText("可自动填充 3 条");
     await expect(filledBtn).toBeDisabled();
 
-    // ── missingCode 分区：输入代码 + 应用到全部 → 分区消失 ──
+    // ── missingCode 分区：多产品账单里填同一个代码必须被拒 ──
+    // 规则见 `codeBinding.canBulkFillSingleCode`（一次只补同一产品）：本 fixture 的缺码行
+    // 覆盖多个不同产品，把「600000」应用到全部会把多只基金/股票写成同一只，故拒绝 + 分区保留。
+    // 旧断言写的是「分区消失」——那是规则收紧之前的行为，已作废（不要改回）。
     const codeSection = section(page, "missingCode");
     await codeSection.locator(".bf-input input").fill("600000");
     await codeSection.getByRole("button", { name: "应用到全部" }).click();
-    await expect(section(page, "missingCode")).toHaveCount(0);
+    // 同屏常驻「解析完成」提示，故按文案唯一定位，不要用裸 `.el-message`（会命中第一条）
+    const rejectMsg = page.locator(".el-message", {
+      hasText: "一次只能给同一产品补码"
+    });
+    await expect(rejectMsg).toHaveCount(1);
+    await expect(section(page, "missingCode")).toHaveCount(1);
+    await expect(codeSection.locator(".el-tag")).toHaveText("4 条");
 
     // ── 面板底部【收起批量修正】→ 面板收起，摘要仍在 ──
     await panel.getByRole("button", { name: "收起批量修正" }).click();

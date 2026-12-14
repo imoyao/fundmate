@@ -56,6 +56,10 @@
   --radius-button: var(--radius-sm);
   --radius-card: var(--radius-md);
   --radius-modal: var(--radius-lg);
+  /* 面板 / 分区这一层（介于控件 6 与卡片 12 之间）。components.md 的
+     「批量修正面板」节把该层写作字面量 `8px`，与同文件「禁字面量圆角」冲突，
+     故补此令牌承载同一个值，组件侧不再写字面量。 */
+  --radius-panel: 8px;
 
   /* 字体语义 */
   --font-hero: var(--font-sans);
