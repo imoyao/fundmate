@@ -30,6 +30,7 @@ from app.services.import_records import (
     compute_record_hash,
 )
 from app.services.importer.asset_type_scope import resolve_fund_asset_type
+from app.services.importer.base import is_missing_symbol
 from app.services.importer.batch_duplicate import mark_batch_duplicates
 from app.services.importer.fund_name_match import match_funds_by_names
 from app.services.importer.linking import apply_linking_rules
@@ -330,10 +331,17 @@ class ParsingMixin:
             if not r.account_name and frontend_account:
                 r.account_name = frontend_account
         # 批量反查：固定 3 条 SQL，与记录数无关；逐条版会撞穿 axios 10s 超时（#3611）。
-        pending = [r.name for r in records if r.asset_type == 'fund' and not r.symbol and r.name]
+        #
+        # 判据必须用 `is_missing_symbol`（空串 **和** `UNKNOWN`）：通用 CSV parser 给
+        # 缺码行的就是字面量 `UNKNOWN`（domains/importers/parser.py），它 truthy，
+        # 写 `not r.symbol` 会让这批行静默跳过反查 ⇒ 用户每导入一次同一份文件就要
+        # 从头匹配一遍（2026-12-14 实测，前端 #3614 同款事故）。
+        pending = [r.name for r in records if r.asset_type == 'fund' and is_missing_symbol(r.symbol) and r.name]
         matched_by_name = match_funds_by_names(self.db, pending)
         for r in records:
-            if r.asset_type == 'fund' and not r.symbol and r.name:
+            if r.asset_type == 'fund' and is_missing_symbol(r.symbol) and r.name:
+                # 匹配不到时保留原占位值（`UNKNOWN` 仍要让前端认成「缺码」，
+                # 不能洗成空串——两者在预览分区里同义，但在别的口径里不一定）
                 r.symbol = matched_by_name.get(r.name) or r.symbol
 
     def _batch_query_asset_info(self, records):
