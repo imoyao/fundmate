@@ -26,7 +26,7 @@ export interface NotificationItem {
   category: NotificationCategory;
   /** 消息标题（后端限长 120） */
   title: string;
-  /** 消息正文（后端限长 500，可为空） */
+  /** 消息正文（后端限长 500，可为空）。**列表与浮层不渲染它**，只在详情/落地页出现 */
   body: string | null;
   /** 产生来源：allocation_deviation（配比偏离）/ strategy_signal（策略状态跃迁）等 */
   source_type: string;
@@ -37,6 +37,16 @@ export interface NotificationItem {
   created_at: string | null;
   /** ISO 字符串；未读时为 null */
   read_at: string | null;
+  /** 待办（需动手，不进「全部已读」）/ 提醒（读到即完） */
+  kind: "todo" | "fyi";
+  /** 落地页按钮文案；空串表示这条没有动作 */
+  action_label: string;
+  /** 落地页路径；null 表示没有可去的地方（后端契约上不应出现，防御分支） */
+  action_path: string | null;
+  /** 本条代表了几条（同一业务键的多次提醒已折叠） */
+  collapse_count: number;
+  /** 是否已超过 ttl（过期不计未读，只在归档可见） */
+  expired: boolean;
 }
 
 /** 列表查询参数（对齐后端 `list_notifications` 的 query） */
@@ -52,8 +62,10 @@ export interface NotificationListData {
   items: NotificationItem[];
   /** 本家庭通知总条数（分页用） */
   total: number;
-  /** 未读条数：随列表一起返回，省去红点单独再发一次请求 */
+  /** 未读**组数**：已扣过期、已按业务键折叠。红点、分段数字、列表共用这一个口径 */
   unread_count: number;
+  /** 三段计数：待办 / 提醒 / 归档。分段标签上的数字必须用它，不在本地 filter */
+  counts?: { todo: number; fyi: number; archive: number };
   /** 首页横栏候选：最高优先级的 1 条未读，无未读时为 null */
   banner: NotificationItem | null;
 }

@@ -21,7 +21,7 @@ from flask import abort, jsonify, request
 from app.core.auth import get_family_id
 from app.core.database import get_db
 from app.domains.notification.schemas import NotificationListOut
-from app.services import notification_service
+from app.services import notification_presenter, notification_service
 
 notification_bp = APIBlueprint('notification', __name__, url_prefix='/api/notifications')
 
@@ -40,29 +40,31 @@ def list_notifications():
         limit:       单页条数（1~200，默认 50）。
 
     响应同时给出 `unread_count` 与 `banner`，省去前端为红点和首页横栏再发两次请求。
+
+    `items` 走 `notification_presenter.collapse`：同一业务键的多条已折叠为一条并带
+    `collapse_count`。红点、分段数字与列表条数因此同源（设计文档 §5）。
     """
     unread_only = _as_bool(request.args.get('unread_only'))
     limit = request.args.get('limit', type=int) or notification_service.DEFAULT_LIMIT
     with get_db() as db:
         family_id = get_family_id()
         rows = notification_service.list_notifications(db, family_id, unread_only=unread_only, limit=limit)
-        items = [notification_service.to_dict(r) for r in rows]
-        banner = notification_service.banner_notification(db, family_id)
         payload = NotificationListOut(
-            items=items,
+            items=notification_presenter.collapse(rows),
             total=notification_service.total_count(db, family_id),
-            unread_count=notification_service.unread_count(db, family_id),
-            banner=notification_service.to_dict(banner) if banner else None,
+            unread_count=notification_presenter.unread_count(db, family_id),
+            counts=notification_presenter.segment_counts(db, family_id),
+            banner=notification_presenter.banner_notification(db, family_id),
         )
         return jsonify({'data': payload.model_dump(), 'message': 'ok'})
 
 
 @notification_bp.get('/unread-count/')
 def get_unread_count():
-    """未读条数。铃铛红点每开一次页面都要问，故独立成最轻的一个端点。"""
+    """未读**组数**（已扣过期、已按业务键合并）。铃铛红点只需这一个数字。"""
     with get_db() as db:
         return jsonify(
-            {'data': {'unread_count': notification_service.unread_count(db, get_family_id())}, 'message': 'ok'}
+            {'data': {'unread_count': notification_presenter.unread_count(db, get_family_id())}, 'message': 'ok'}
         )
 
 

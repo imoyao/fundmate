@@ -72,3 +72,54 @@ def test_未登记的细类抛错():
     """未知 source_type 反向查询应显式报错，而非静默回某个默认大类。"""
     with pytest.raises(ValueError):
         category_of(NotificationSourceType('nonexistent_source'))
+
+
+# ===== 消息契约注册表（app/core/message_specs.py，notifications-ia.md §3）=====
+#
+# 这四条是「新增一种消息不需要重新设计」的机器化保证：注册表与分类表必须一一对应，
+# 每个 spec 都必须能回答「点去哪 / 算不算待办」。
+
+
+def test_每个细类都有消息契约():
+    """枚举里每个 source_type 都必须登记 spec（漏登记在导入期就抛 RuntimeError）。"""
+    from app.core import message_specs
+
+    assert set(message_specs.MESSAGE_SPECS) == set(NotificationSourceType)
+
+
+def test_契约的_category_与分类表一致():
+    """两张表描述同一件事，分叉就会出现「登记是策略、生产方写系统」的静默错。"""
+    from app.core import message_specs
+
+    for source_type, spec in message_specs.MESSAGE_SPECS.items():
+        assert spec.category is category_of(source_type), f'{source_type.value} 的 category 与分类表分叉'
+
+
+def _dummy_key(source_type: NotificationSourceType) -> str:
+    """占位业务键：只为让「路径构造器能不能返回非空」可被断言。"""
+    return {
+        NotificationSourceType.STRATEGY_SIGNAL: '000300:trend_following',
+        NotificationSourceType.PERIODIC_REPORT: '2026-W50',
+        NotificationSourceType.ADVISOR_REBALANCE: 'demo',
+    }.get(source_type, '000300')
+
+
+def test_每个契约都有落地页与动作文案():
+    """没有可去的地方的消息不允许产生未读——这里把「可去」钉在测试里。"""
+    from app.core import message_specs
+
+    for source_type, spec in message_specs.MESSAGE_SPECS.items():
+        assert spec.action_label.strip(), f'{source_type.value} 缺少 action_label'
+        assert spec.path(_dummy_key(source_type)) is not None, f'{source_type.value} 构造不出落地页'
+
+
+def test_待办类不允许一键已读():
+    """待办的终态是「处理完」：它的 source_type 必须从全部已读里排除（notifications-ia.md §4）。"""
+    from app.core import message_specs
+
+    todos = set(message_specs.todo_source_types())
+    assert todos == {
+        NotificationSourceType.ADVISOR_REBALANCE.value,
+        NotificationSourceType.DIVIDEND_TAX_PENDING.value,
+        NotificationSourceType.DIVIDEND_TAX_SUSPECT.value,
+    }
