@@ -182,10 +182,10 @@ const srcOp = computed(() => visibleSourceOp(props.row));
   padding: 0 4px;
   font-size: var(--text-label);
   line-height: 16px;
-  color: var(--status-info);
+  color: var(--color-info-ink);
   cursor: help;
-  background: var(--status-info-surface);
-  border: 1px solid var(--status-info);
+  background: var(--color-info-10);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-xs);
 }
 

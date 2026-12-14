@@ -308,8 +308,8 @@ const cardCheckStates = computed(() => ({
 
 /* #3643「已按历史匹配 N 行」：信息色（来源告知，非警示非主操作） */
 .ov-note--alias {
-  color: var(--status-info);
-  background: var(--status-info-surface);
+  color: var(--color-info-ink);
+  background: var(--color-info-10);
 }
 
 /* 转账行批量勾选：跟在提示胶囊后面，做成同一条句子的一部分（不留独立按钮的边框感） */

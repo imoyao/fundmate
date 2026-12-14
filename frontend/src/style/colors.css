@@ -129,6 +129,9 @@
 
   --color-primary-10: rgba(122, 127, 168, 0.1);
 
+  /* #3643 信息色柔底（导入预览「记忆」tag /「历史记忆」chip /「已按历史匹配」条）：
+     与 primary-10 / warning-20 同范式，rgba 亮暗共用（暗侧 info 主色已单独调） */
+  --color-info-10: rgba(111, 143, 157, 0.1);
   --color-primary-20: rgba(122, 127, 168, 0.2);
   --color-warning-20: rgba(212, 200, 152, 0.2);
   --color-danger-20: rgba(212, 54, 74, 0.2);

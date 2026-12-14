@@ -320,8 +320,8 @@ function onSearch(keyword: string) {
 
 /* #3643「历史记忆」chip：信息色（区别于份额/渠道的中性 chip） */
 .match-opt-alias {
-  color: var(--status-info);
-  background: var(--status-info-surface);
-  border-color: var(--status-info);
+  color: var(--color-info-ink);
+  background: var(--color-info-10);
+  border-color: var(--color-info-ink);
 }
 </style>
