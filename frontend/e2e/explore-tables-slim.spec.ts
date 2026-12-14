@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -69,7 +70,7 @@ const EMPTY = item("801020", "行业乙", {
 
 async function mockCrowding(page: Page, items: CrowdingItem[]) {
   // 兜底最宽，最先注册（Playwright **后注册先匹配**）
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({ status: 404, json: { data: null, message: "e2e 未打桩" } })
   );
   await page.route(MULTI_URL, route =>

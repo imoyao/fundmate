@@ -56,7 +56,8 @@ def agent_chat():
 
     闸门分工：第 1~3 道（限流 / 熔断 / token 预算）在 assert_available；
     第 4 道（轮次上限）在 run_agent 内按 agent_session.turn_count 计数（S2 落库），
-    视图不得再计数，否则重复。会话行经请求级会话加载，提交由 teardown 统一执行（§2.13）。
+    视图不得再计数，否则重复。会话行经请求级会话加载，提交仍归 teardown（§2.13），
+    唯一例外是 `run_agent` 的 checkpoint 回调（见该参数说明：写锁不得跨模型调用）。
     """
     user_id = _current_user_id()
     payload = parse_body(AgentChatRequest)
@@ -82,6 +83,9 @@ def agent_chat():
             turn_id=payload.turn_id,
             # 深度思考档位（D145）：auto / fast / deep，缺省 auto（= 引入前的行为）
             thinking_mode=payload.thinking or 'auto',
+            # 本轮首个写点由 run_agent 打点、提交动作仍由**请求边界**执行（§2.13 不破例）：
+            # 视图只把「提交这一动作」作为回调交出去，自己不 commit。
+            checkpoint=db.commit,
         )
     return jsonify({'data': out, 'message': 'ok'})
 

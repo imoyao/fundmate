@@ -61,6 +61,10 @@ interface WheelEvent {
 
 interface ImportMetaEnv extends ViteEnv {
   __: unknown;
+  /** 演示模式开关（仅 .env.development / .env.local 允许 =1，守卫 scripts/check_demo_mode_guard.mjs） */
+  VITE_DEMO_MODE?: string;
+  /** 演示用户的 users.id，随 X-User-Id 头发给后端（仅 development 生效） */
+  VITE_DEMO_USER_ID?: string;
 }
 
 interface Fn<T = any, R = T> {

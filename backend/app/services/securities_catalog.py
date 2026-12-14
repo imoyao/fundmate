@@ -38,6 +38,7 @@ from loguru import logger
 from sqlalchemy.orm import Session
 
 from app.core.symbol_utils import (
+    EXCHANGE_PREFIXES,
     SUBSCRIPTION_CODE_PREFIXES,
     get_normalizer,
     market_of_cn_a_code,
@@ -107,7 +108,7 @@ def _looks_like_listed_code(symbol: str) -> bool:
     后者与 `fetch_security_catalog` 落库时用的是同一把尺子，口径不另立。
     """
     text = (symbol or '').strip().upper()
-    code = text[2:] if len(text) == 8 and text[:2] in ('SH', 'SZ', 'BJ') else text
+    code = text[2:] if len(text) == 8 and text[:2] in EXCHANGE_PREFIXES else text
     if len(code) != 6 or not code.isdigit():
         return False
     if code.startswith(SUBSCRIPTION_CODE_PREFIXES):

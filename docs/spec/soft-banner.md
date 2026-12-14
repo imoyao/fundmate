@@ -19,12 +19,12 @@
 |---|---|
 | `StatusBanner` | 系统状态页**大卡**（bg-card 底、左 4px 色条、radius-lg、阴影），形态不同 |
 | `ExploreConvBanner` | 匿名转化**营销卡**（品牌渐变底 + 大 CTA），不是警示 |
-| `RecognizerUsageBanner` / `OcrUsageBanner` | 额度**纯文字行**（作者注释明确「无背景无边框、用空间代替色块、弱化存在感」） |
+| `OcrUsageBanner`（原 `RecognizerUsageBanner`，2026-12-08 随旧识别弹窗退役） | 额度**纯文字行**（作者注释明确「无背景无边框、用空间代替色块、弱化存在感」） |
 | `WelcomeGreeting` 状态三「N 条未读消息」 | 首页欢迎语**纯文字行 + 行内文字按钮**（`welcome-unread`，2026-11-03 v1.5）。入选理由同上一行，且更硬：它位于首屏最顶部、正上方就是 24px 的「你已记账 N 天」，加底色/边框会让 1 条弱提醒的视觉权重压过主数据。**不做迁移**；它的缺陷（裸 button 露出 UA 灰底、emoji 当图标、告警色表意）由 `welcome-greeting-spec.md` v1.5 就地修正，与本组件无关 |
 | el-alert ×12 | **已全部迁移**（#2723）。原「按 axe/对比度守卫判定、达标处不强求迁移」的前提不成立：真机取 computed style 实测 12 处**四型全部不达标**（info 2.80 / success 2.08 / warning 2.04 / error 2.61:1），无一处可豁免，见 §5.2 |
 | import/ledgers 页内零散 banner 块 | **已迁 3 处**（#2724：`draft-banner` / `usage-banner` / `cash-binding-banner`），见 §5 |
 | import/ledgers 剩余 3 处（`.conflict-banner` / `.soft-reconcile-banner` / `.orphan-banner`） | **已迁 3 处**（#2730）：前两者是 `brand-100` 品牌色底，第 3 处带 `border-left: 3px` 语义条。裁决见 §5.3——组件补 `brand` 档承载品牌色态；左语义条判为**冗余装饰**随壳删除，不加 `accent` prop |
-| `AiImportModal` 的 `.recognition-hint` | 弹窗内**行内提示行**（`padding: 8px 12px`、无边框，紧凑是有意的），迁成提示条会撑大弹窗。**不迁**，但其 `strong` 原用 `--brand-700`（#e34f38 在 `--bg-soft` 上仅 3.41:1，文字级不达标）已就地改为 `--text-primary` |
+| `AiInputPanel`（原 `AiImportModal`，2026-12-08 去弹窗壳后改名）的 `.recognition-hint` | 识别区内**行内提示行**（`padding: 8px 12px`、无边框，紧凑是有意的），迁成提示条会撑大版面。**不迁**，但其 `strong` 原用 `--brand-700`（#e34f38 在 `--bg-soft` 上仅 3.41:1，文字级不达标）已就地改为 `--text-primary` |
 
 **本轮迁移 5 处**：DiscrepancyBanner（warning）、GhostDuplicateBanner（danger）、WorkbenchBanner（info）、EaccountDraftBanner（info）、RealtimeWarningBanner（warning + dense）。
 
@@ -107,7 +107,7 @@ Ghost 内部元素样式保留原类名与显式色（`--color-rise-ink`），�
 | EaccountDraftBanner | 全壳 → SoftBanner info；actions 走 `#actions` slot；`class="draft-banner"` 保留 | icon `--brand-700` → `--color-info-ink`（同上） |
 | RealtimeWarningBanner | 全壳 → SoftBanner warning + dense；localStorage 持久 dismiss 逻辑原地保留 | el-button「关闭」文字按钮 → 统一 × 图标按钮（aria-label 保留）；内联 style 三色 → variant 类 |
 | `import/index.vue` `.draft-banner` | 壳 → SoftBanner info；actions 走 `#actions` slot；`class="draft-banner"` 保留（e2e 锚点） | icon `--brand-700` → info 档图标；`align-items: center` → `flex-start`；删除 `.draft-banner-icon` |
-| `AiImportModal` `.usage-banner` | 壳 → SoftBanner，**三态配色映射为 `variant`**（正常 info / 紧张 warning / 用尽 danger）；`#actions` 承载右侧提示语 | padding 10/14 → 12/16；radius-md → radius-sm；用尽态底 `--color-danger-20` → `--color-danger-10`；额度数字补 `tabular-nums`（原实现未声明）；数字与提示语由 `--brand-700`/`--color-danger` 改中性档（原两处 3.41:1 / 3.17:1 均不达 4.5） |
+| `AiInputPanel`（原 `AiImportModal`）`.usage-banner` | 壳 → SoftBanner，**三态配色映射为 `variant`**（正常 info / 紧张 warning / 用尽 danger）；`#actions` 承载右侧提示语 | padding 10/14 → 12/16；radius-md → radius-sm；用尽态底 `--color-danger-20` → `--color-danger-10`；额度数字补 `tabular-nums`（原实现未声明）；数字与提示语由 `--brand-700`/`--color-danger` 改中性档（原两处 3.41:1 / 3.17:1 均不达 4.5） |
 | `PreviewStep` `.cash-binding-banner` | 壳 → SoftBanner info；`el-select` 与「新建现金账户」按钮走 `#actions` slot；`class` 保留 | padding 10/14 → 12/16；原 `flex-wrap: wrap` 不再需要（文字区 `flex: 1 1 auto` 自行换行）；`margin: 12px 16px 0` → `12px 16px 16px`；warning 图标 → info 档图标 |
 
 ### 5.2 el-alert ×12（#2723，实测定案 2026-10-29）

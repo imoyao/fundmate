@@ -9,6 +9,9 @@ import LaySidebarBreadCrumb from "../lay-sidebar/components/SidebarBreadCrumb.vu
 import LaySidebarTopCollapse from "../lay-sidebar/components/SidebarTopCollapse.vue";
 import Superellipse from "@/components/Superellipse/index.vue";
 
+// 演示身份徽章（dev + 演示开关 + localStorage 激活才渲染，见 utils/demoMode）
+import { demoActive, exitDemo } from "@/utils/demoMode";
+
 // 🆕 新增
 import { useTheme } from "@/utils/theme";
 
@@ -71,6 +74,18 @@ const router = useRouter();
       <LaySidebarFullScreen id="full-screen" />
       <!-- 消息通知 -->
       <LayNotice id="header-notice" />
+      <!-- 演示身份徽章：点击退出演示，回到 Supabase 真实登录态（仅本地 dev 存在） -->
+      <span
+        v-if="demoActive"
+        class="navbar-bg-hover cursor-pointer select-none px-2 text-xs flex items-center"
+        title="当前为演示账户（仅本地开发生效），点击退出"
+        role="button"
+        tabindex="0"
+        @keydown.enter="exitDemo"
+        @click="exitDemo"
+      >
+        演示账户
+      </span>
       <!-- 退出登录 -->
       <el-dropdown trigger="click">
         <span class="el-dropdown-link navbar-bg-hover select-none">

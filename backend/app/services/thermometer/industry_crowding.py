@@ -56,6 +56,7 @@ from typing import List, Optional
 from loguru import logger
 
 from app.core.cache import resolve_cache_subdir
+from app.core.time_utils import latest_weekday
 
 try:
     import pandas as pd
@@ -456,21 +457,10 @@ def _em_cache_save(code: str, df: pd.DataFrame) -> None:
         _log(f'  [warn] 东财历史缓存写入失败({code}):', str(e)[:60])
 
 
-def _recent_trading_day() -> datetime.date:
-    """最近交易日：今天若非周末则为今天，否则上一个工作日（周五）。
-
-    节假日无法精确判断，由 _em_cache_fresh 以「今天-3天」兜底放宽。
-    """
-    today = datetime.date.today()
-    if today.weekday() < 5:
-        return today
-    return today - datetime.timedelta(days=today.weekday() - 4)
-
-
 def _em_cache_fresh(cached: pd.DataFrame) -> bool:
     """缓存是否新鲜：最新日期 >= 最近交易日；节假日兜底放宽为 >= 今天-3天。"""
     last = cached.index[-1].date()
-    if last >= _recent_trading_day():
+    if last >= latest_weekday():
         return True
     # 节假日（长假）无法精确判断最近交易日：缓存落在 3 天内视为新鲜，避免无谓请求
     return last >= datetime.date.today() - datetime.timedelta(days=3)

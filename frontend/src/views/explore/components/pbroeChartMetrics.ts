@@ -26,3 +26,27 @@ export function hasScatterPoints(
 ): boolean {
   return toScatterPoints(series).length > 0;
 }
+
+/** ECharts 散点数据项：value 是唯一定坐标的字段，扁平字段供 tooltip/label 读取 */
+export interface PbroeScatterDatum extends IndustryPbroePoint {
+  value: [number, number];
+}
+
+/**
+ * 把有效点转成 ECharts 散点数据项（#3569）。
+ *
+ * 只传 `{ industry, roe, pb }` 时 ECharts 认不出坐标、静默不画点（既不报错也不走
+ * 空态）——必须补 `value: [roe, pb]`。保留扁平字段是有意的：tooltip.formatter 读
+ * `p.data.industry/roe/pb`，label.formatter 读 `p.data.industry`，改成纯数组会一起打断。
+ * 这里再过滤一次 null 是防御性的（调用方通常已过 toScatterPoints）。
+ */
+export function toScatterSeriesData(
+  points: IndustryPbroePoint[]
+): PbroeScatterDatum[] {
+  const out: PbroeScatterDatum[] = [];
+  for (const p of points) {
+    if (p.roe == null || p.pb == null) continue;
+    out.push({ ...p, roe: p.roe, pb: p.pb, value: [p.roe, p.pb] });
+  }
+  return out;
+}

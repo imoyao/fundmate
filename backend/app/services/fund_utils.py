@@ -33,7 +33,7 @@ from datetime import date
 from loguru import logger
 
 # 市场消歧唯一入口（#1661）：代码段兜底必须先拿到交易所，不能只看裸 6 位数字。
-from app.core.symbol_utils import split_symbol
+from app.core.symbol_utils import EXCHANGE_PREFIXES, split_symbol
 
 # 现金等价物资产类型（聚合桶：货基 + 逆回购；逆回购拆出时只改这里）
 CASH_EQUIVALENT_ASSET_TYPES = ('money_fund', 'reverse_repo')
@@ -74,9 +74,9 @@ def normalize_fund_code(symbol: str) -> str:
     if '.' in s:
         s = s.replace('.', '')
     # 去掉首尾交易所代码（SH/SZ/BJ），保留中间 6 位代码
-    if len(s) > 6 and s[:2] in ('SH', 'SZ', 'BJ'):
+    if len(s) > 6 and s[:2] in EXCHANGE_PREFIXES:
         s = s[2:]
-    if len(s) > 6 and s[-2:] in ('SH', 'SZ', 'BJ'):
+    if len(s) > 6 and s[-2:] in EXCHANGE_PREFIXES:
         s = s[:-2]
     return s[-6:] if len(s) >= 6 and s[-6:].isdigit() else ''
 

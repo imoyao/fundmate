@@ -14,7 +14,7 @@ from datetime import date, datetime
 import pytest
 
 from app.core.exceptions import SBException
-from app.services.conversion_duplicate_guard import assert_no_mirror_buy, find_mirror_buy
+from app.services.common.conversion_duplicate_guard import assert_no_mirror_buy, find_mirror_buy
 
 TRADE_DATE = date(2026, 10, 15)
 

@@ -60,7 +60,12 @@ PUBLIC_PREFIXES = (
 #   登出，把「widget 探测登录态」变成「用户被踢下线」。
 #   同样**不能放 PUBLIC_PREFIXES**：那样 g.current_user 永远不存在，登录用户
 #   也拿不到令牌，等于把 SSO 砍了。
-OPTIONAL_AUTH_PREFIXES = ('/api/products/resolve', '/api/feedlog-token')
+# 可选登录端点：**不强制登录**，但若请求带了有效身份（Bearer token 或 X-User-Id），
+# 仍注入 g.current_user / g.family_id，由端点据此决定是否回家庭私有字段。
+# - /api/thermometers（温度计矩阵）：公共温度人人可看；「哪个温度计和我的产品
+#   有关」与跨档提醒必须有家庭身份。**不能放 PUBLIC_PREFIXES**——那里一律匿名，
+#   登录用户也拿不到绑定，功能等于砍半。
+OPTIONAL_AUTH_PREFIXES = ('/api/products/resolve', '/api/feedlog-token', '/api/thermometers')
 # 免登录精确路径
 # - logout：允许无有效 token 也返回成功（由前端清理本地会话）
 # - auth/resolve：登录前的"标识→邮箱"解析，帮助 Supabase 完成用户名登录（D10）

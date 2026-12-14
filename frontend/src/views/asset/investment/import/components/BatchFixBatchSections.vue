@@ -9,6 +9,7 @@ import { useImportWizardContext } from "../composables/useImportWizardContext";
 import type { FixSectionKey } from "../composables/batchFixLogic";
 import BatchFixSection from "./BatchFixSection.vue";
 import { SECTION_LABELS } from "./batchFixPanelModel";
+import { productNamesOf } from "../composables/codeBinding";
 
 const emit = defineEmits<{ "open-filled": []; "open-repo": [] }>();
 
@@ -46,6 +47,14 @@ function enterSingle(section: FixSectionKey) {
 
 /** 错误行条数（批量模式的提示条与 table 模式引导共用） */
 const errorRowCount = computed(() => fixSectionCounts.value.error);
+
+/** 缺码基金的**产品**数：匹配抽屉按产品名分组，按行数报「只」会报出 62 只 */
+const missingFundProductCount = computed(
+  () =>
+    productNamesOf(
+      getMissingRowsByType(fixSectionRows.value.missingCode, "fund")
+    ).length
+);
 
 /** 逆回购分区【撤销】的可撤目标：解析期自动置的「活钱」，手动设置过的不动 */
 const repoRevertable = computed(() =>
@@ -122,9 +131,7 @@ function viewProblemRows() {
               size="small"
               @click="showMatchDrawer = true"
             >
-              匹配基金代码（{{
-                getMissingRowsByType(fixSectionRows.missingCode, "fund").length
-              }}只）
+              匹配产品代码（{{ missingFundProductCount }}只）
             </el-button>
             <el-input
               v-model="batchCodeInput"
@@ -135,7 +142,6 @@ function viewProblemRows() {
               class="bf-input"
             />
             <el-button
-              type="primary"
               size="small"
               @click="
                 batchFillCode(
@@ -148,13 +154,14 @@ function viewProblemRows() {
             </el-button>
           </template>
         </template>
-        <el-button
-          size="small"
-          class="bf-btn-right"
-          @click="skipCategory(fixSectionRows.missingCode)"
-        >
-          全部跳过
-        </el-button>
+        <template #head-actions>
+          <el-button
+            size="small"
+            @click="skipCategory(fixSectionRows.missingCode)"
+          >
+            全部跳过
+          </el-button>
+        </template>
       </BatchFixSection>
 
       <!-- 分区二：单价/数量缺失 -->
@@ -195,13 +202,14 @@ function viewProblemRows() {
         <el-button size="small" @click="enterSingle('missingQtyPrice')">
           逐条修正
         </el-button>
-        <el-button
-          size="small"
-          class="bf-btn-right"
-          @click="skipCategory(fixSectionRows.missingQtyPrice)"
-        >
-          全部跳过
-        </el-button>
+        <template #head-actions>
+          <el-button
+            size="small"
+            @click="skipCategory(fixSectionRows.missingQtyPrice)"
+          >
+            全部跳过
+          </el-button>
+        </template>
       </BatchFixSection>
 
       <!-- 分区三：数据不一致 -->
@@ -225,13 +233,14 @@ function viewProblemRows() {
         <el-button size="small" @click="enterSingle('mismatch')">
           逐条修正
         </el-button>
-        <el-button
-          size="small"
-          class="bf-btn-right"
-          @click="skipCategory(fixSectionRows.mismatch)"
-        >
-          全部跳过
-        </el-button>
+        <template #head-actions>
+          <el-button
+            size="small"
+            @click="skipCategory(fixSectionRows.mismatch)"
+          >
+            全部跳过
+          </el-button>
+        </template>
       </BatchFixSection>
     </template>
 
@@ -263,7 +272,7 @@ function viewProblemRows() {
 .bf-sections {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -278,17 +287,13 @@ function viewProblemRows() {
 .bf-alert-actions {
   display: flex;
   gap: 8px;
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
-/* 以下三条作用于**插槽内容**（分区里的按钮与输入框）：它们由本组件渲染、带本组件的
+/* 以下两条作用于**插槽内容**（分区里的按钮与输入框）：它们由本组件渲染、带本组件的
    scopeId，`BatchFixSection` 的 scoped 样式命中不了，必须留在这一层。 */
 .bf-section-actions .el-button + .el-button {
   margin-left: 0;
-}
-
-.bf-btn-right {
-  margin-left: auto;
 }
 
 .bf-input {

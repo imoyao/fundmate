@@ -10,7 +10,7 @@
 
 import json
 
-from app.services.cold_set_guard import (
+from app.services.common.cold_set_guard import (
     DEFAULT_MAX_GROWTH,
     GUARD_JOB_NAME,
     GuardReport,

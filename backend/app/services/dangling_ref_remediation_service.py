@@ -45,10 +45,10 @@
 import json
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 
+from app.core.date_column_guard import coerce_date
 from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog
@@ -220,16 +220,16 @@ def _candidate_positions(db: Session, family_id: int, txns, symbol) -> list[dict
 
 
 def _enrichment_warnings(plan, cands, symbol) -> list[str]:
-    """如实说明口径限制，不粉饰「补全 ≠ 能挂回」。"""
+    """面向普通用户说明口径限制：不念数据库字段名，也不粉饰「补全 ≠ 能挂回」。"""
     warnings = [
-        '本次只补 symbol / trade_date 的空值，已有值不会被覆盖；份额、金额、已实现盈亏一律不动。',
-        '补全标的代码后仍未必能补上关联：还需要同账本存在同标的的现存持仓行，系统不会替你猜测归属。',
-        'symbol_norm 会由系统按标的代码与资产类型自动重算，不需要也不允许手工填写。',
+        '本次只填写还没填的「标的代码」和「交易日期」；已经填好的不会被改，份额、金额和已算好的盈亏都不动。',
+        '填上代码也不一定能自动归入持仓：只有同一个账本里已经有这个产品的持仓，系统才会自动挂上；系统不会替你猜这笔该算到哪里。',
+        '系统会自动算好用于匹配的内部编号，不用填，也不能手工修改。',
     ]
     if any(p['asset_type'] is None for p in plan):
-        warnings.append('组内存在缺 asset_type 的流水，身份键会降级，补全后仍可能无法与现存持仓匹配。')
+        warnings.append('有几笔交易没填「资产类型」，补全后系统可能仍然找不到能对应上的持仓。')
     if symbol is not None and not cands:
-        warnings.append('当前没有同账本同标的的现存持仓行；补全后仍需先补建持仓或补录流水。')
+        warnings.append('目前这个账本里没有这个产品的持仓；补全后还要先建持仓或补录交易，才能挂上。')
     return warnings
 
 
@@ -343,9 +343,9 @@ def _restore_payload(row: dict) -> dict:
             continue
         value = row.get(key)
         if isinstance(value, str):
-            if isinstance(col.type, Date) and not isinstance(col.type, DateTime):
-                value = date.fromisoformat(value)
-            elif isinstance(col.type, DateTime):
+            if col.type.python_type is date:
+                value = coerce_date(value)
+            elif col.type.python_type is datetime:
                 value = datetime.fromisoformat(value)
         out[key] = value
     return out

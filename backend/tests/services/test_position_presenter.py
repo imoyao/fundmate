@@ -25,7 +25,7 @@ from datetime import date
 from app.core.money import Money
 from app.core.time_utils import today_shanghai
 from app.domains.positions.models import Position
-from app.services.position_presenter import enrich_position_dict
+from app.services.common.position_presenter import enrich_position_dict
 
 
 def _pos(**overrides) -> Position:

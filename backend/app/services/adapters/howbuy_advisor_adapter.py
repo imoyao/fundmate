@@ -39,6 +39,7 @@ from typing import Any, Dict, List, Optional
 import requests
 from loguru import logger
 
+from app.core.coerce import to_float_or_none as _to_float
 from app.core.constants import ADVISOR_ADJUST_OP_NAME as ADJUST_OP_NAME
 from app.services.adapters.advisor_source import (
     EXTRA_KEY,
@@ -116,16 +117,6 @@ def _to_iso_date(v: Any) -> Optional[str]:
     if len(s) == 8 and s.isdigit():
         return f'{s[0:4]}-{s[4:6]}-{s[6:8]}'
     return s or None
-
-
-def _to_float(v: Any) -> Optional[float]:
-    """平台用空字符串表示「无数据」（持仓的 ``sccczb`` 常见），必须转成 None 而不是 0。"""
-    try:
-        if v in (None, ''):
-            return None
-        return float(v)
-    except (TypeError, ValueError):
-        return None
 
 
 @register_advisor_source

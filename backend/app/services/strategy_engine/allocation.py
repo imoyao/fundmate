@@ -31,6 +31,7 @@ from typing import Any, Optional, Sequence
 
 from sqlalchemy.orm import Session
 
+from app.core.coerce import to_float_or_none as _to_float
 from app.domains.strategy.models import FAMILY_DEFAULT_PORTFOLIO_ID, TargetAllocation
 from app.services.strategy_engine.allocation_weights import (
     build_items,
@@ -40,13 +41,6 @@ from app.services.strategy_engine.allocation_weights import (
 # 偏离阈值（百分点）：超出即视为「越过了你自己定的线」。
 # 5 个百分点是再平衡实践里最常见的容忍带，保守到不至于天天提醒。
 DEFAULT_THRESHOLD_PCT = 5.0
-
-
-def _to_float(value: Any) -> Optional[float]:
-    """Numeric/Decimal → float；None 直传（「未设置」是合法状态，不退化成 0）。"""
-    if value is None:
-        return None
-    return float(value)
 
 
 def _scope_id(portfolio_id: Optional[int]) -> int:

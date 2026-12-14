@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -14,10 +15,10 @@ import { injectSupabaseSession } from "./support/session";
 
 /** 打桩：profile 页只需 /me 有值就能整页渲染，其余 API 一律兜底 */
 async function stubProfileApis(page: Page) {
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({ status: 200, json: { data: null, message: "ok" } })
   );
-  await page.route(/^https?:\/\/[^/]+\/api\/auth\/me\/$/, route =>
+  await page.route(new RegExp(API_ROUTE.source + "auth/me/$"), route =>
     route.fulfill({
       status: 200,
       json: {

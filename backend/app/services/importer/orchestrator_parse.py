@@ -6,6 +6,7 @@
 经 ImportOrchestrator 组合复用；方法体自原 orchestrator.py 逐字搬运，逻辑零改动。
 """
 
+import json
 import re
 import time
 import uuid
@@ -19,18 +20,18 @@ from app.core.constants import PositionSource
 from app.core.exceptions import ErrorCode, SBException
 from app.core.symbol_utils import normalize_by_venue, strip_exchange_prefix
 from app.core.time_utils import today_shanghai
-from app.core.utils import iso_date_only, show_time
-from app.core.venues import venue_of_asset_type
+from app.core.utils import iso_date_only
+from app.core.venues import resolve_venue
 from app.domains.funds.models import Fund, FundVariety
-from app.domains.positions.models import Position
 from app.domains.securities.models import Security
-from app.domains.watchlist.models import WatchlistItem
 from app.services.import_records import (
     SBImportError,
     StandardTransactionRecord,
     compute_record_hash,
 )
+from app.services.importer.asset_type_scope import resolve_fund_asset_type
 from app.services.importer.batch_duplicate import mark_batch_duplicates
+from app.services.importer.fund_name_match import match_funds_by_names
 from app.services.importer.linking import apply_linking_rules
 from app.services.importer.mappings import OP_TYPE_LABEL
 from app.services.importer.nav_fill import fill_missing_nav_and_shares
@@ -38,6 +39,8 @@ from app.services.importer.near_duplicate import mark_duplicates
 from app.services.importer.registry import get_parser
 from app.services.importer.value_consistency import reconcile_amount_share_nav
 from app.services.txn_name_resolver import display_asset_name
+
+_KNOWN_SOURCES = frozenset(source.value for source in PositionSource)  # 已登记来源值（未登记者透传会被校验拒收）
 
 # 资金划转 = 钱在银行与证券账户之间搬动，方向由 business_type 的存入/取出表达。
 # 它与「资产类型是现金」不是一回事：利息归本（asset_type='cash'、
@@ -168,6 +171,11 @@ class ParsingMixin:
                         txn_type=rec.business_type,
                     ),
                     'type': rec.asset_type,
+                    # venue（#1662）：预览页「场所」列初值，与落库**同一判据**
+                    # （`resolve_venue`）——预览显示什么，落库就是什么。
+                    # 前端此行还可由用户改写（LOF 场内外都能买，代码判不出），
+                    # 改写值经 confirm 原样回传，是这个链路唯一能表达「场内 LOF」的信号。
+                    'venue': resolve_venue(rec.venue, rec.asset_type),
                     'display_type': rec.display_type,
                     'op_type': rec.business_type.lower() if not rec.error else '',
                     'op_type_label': OP_TYPE_LABEL.get(rec.business_type, '') if not rec.error else '',
@@ -207,6 +215,9 @@ class ParsingMixin:
                     # 净值来源（'implied' = 金额÷份额反推）与三值矛盾提示；
                     # 与 link_warning 分开：配对税额存疑 ≠ 金额份额对不上，前端分档展示
                     'nav_basis': rec.nav_basis,
+                    # #3565 溯源：被覆盖前的源列净值（None = 未覆盖），预览行原样回传，
+                    # commit 侧经 nav_source 带回 _build_import_data 落 extra
+                    'nav_source': float(rec.nav_source) if rec.nav_source is not None else None,
                     'nav_warning': rec.nav_warning,
                 }
             )
@@ -314,19 +325,16 @@ class ParsingMixin:
         logger.info(f'enrich 总耗时: {time.time() - start:.3f}s')
 
     def _fill_account_and_match_codes(self, records, frontend_account, ledger_id):
-        match_cache = {}
         for r in records:
             r.ledger_id = ledger_id
             if not r.account_name and frontend_account:
                 r.account_name = frontend_account
+        # 批量反查：固定 3 条 SQL，与记录数无关；逐条版会撞穿 axios 10s 超时（#3611）。
+        pending = [r.name for r in records if r.asset_type == 'fund' and not r.symbol and r.name]
+        matched_by_name = match_funds_by_names(self.db, pending)
+        for r in records:
             if r.asset_type == 'fund' and not r.symbol and r.name:
-                if r.name in match_cache:
-                    r.symbol = match_cache[r.name]
-                else:
-                    matched = self._match_fund_by_name(r.name)
-                    if matched:
-                        r.symbol = matched
-                        match_cache[r.name] = matched
+                r.symbol = matched_by_name.get(r.name) or r.symbol
 
     def _batch_query_asset_info(self, records):
         """批量查询基金和股票的名称、类型"""
@@ -367,76 +375,18 @@ class ParsingMixin:
                 elif r.asset_type in ('stock', 'etf', 'bond'):
                     r.name = stock_map.get(r.symbol, r.symbol)
 
-            if r.asset_type == 'fund' and not r.display_type:
-                r.display_type = fund_type_map.get(fund_code, '')
-                if '货币' in r.display_type:
-                    r.asset_type = 'money_fund'
-
-            # 临时方案：名称关键词兜底（后续依赖元数据同步，届时移除）
-            if r.asset_type == 'fund' and r.name:
-                name_lower = r.name.lower()
-                if any(kw in name_lower for kw in ['货币', '现金', '宝', '增利', '天天益']):
-                    r.asset_type = 'money_fund'
-                    r.display_type = '货币型'
+            # 名录认出这只基金就不按名字改写类型（宝盈系列 133 只名字都含「宝」，
+            # 按「宝」判货基会让它们只记流水、不建持仓）——规则与生效范围见
+            # `asset_type_scope.resolve_fund_asset_type`（2026-12-11 用户裁定收窄）。
+            resolve_fund_asset_type(r, fund_code, fund_name_map, fund_type_map)
 
     def _fill_missing_nav_and_shares(self, records):
         """三件套补齐（金额 / 份额 / 净值，缺哪个补哪个）——口径与边界见 importer/nav_fill。"""
         fill_missing_nav_and_shares(self.db, records)
 
-    @show_time
     def _match_fund_by_name(self, fund_name: str) -> Optional[str]:
-        clean_input = self._clean_fund_name(fund_name)
-        search_pattern = f'%{clean_input}%'
-
-        # 跨域约束（#1605）：Fund 属 market 域，Position / WatchlistItem 属 user 域。
-        # 双库模式下两域不在同一库，禁止出现在同一条 SQL —— 按表路由会把「含 user 域表」
-        # 的 join 整体发往 user 引擎，而 user 库没有 funds 表，直接
-        # OperationalError: no such table: funds（单库开发环境结构上测不出）。
-        # 故一律走「两步法」：先取 user 域的 symbol 集合，再回 market 域用 in_ 匹配。
-        def _first_matching_code(symbols: List[str]) -> Optional[str]:
-            """在给定 symbol 集合内按名称模糊匹配，返回首个命中的基金代码。"""
-            if not symbols:
-                return None
-            row = (
-                self.db.query(Fund.fund_code)
-                .filter(Fund.fund_code.in_(symbols), Fund.name.ilike(search_pattern))
-                .first()
-            )
-            return row[0] if row else None
-
-        # 1. 持仓优先
-        holding_symbols = [s for (s,) in self.db.query(Position.symbol).filter(Position.symbol.isnot(None)).all()]
-        matched = _first_matching_code(holding_symbols)
-        if matched:
-            return matched
-
-        # 2. 自选
-        watch_symbols = [
-            s for (s,) in self.db.query(WatchlistItem.symbol).filter(WatchlistItem.symbol.isnot(None)).all()
-        ]
-        matched = _first_matching_code(watch_symbols)
-        if matched:
-            return matched
-
-        # 3. 全库搜索，限制 10 条
-        candidates = self.db.query(Fund.fund_code, Fund.name).filter(Fund.name.ilike(search_pattern)).limit(10).all()
-        if not candidates:
-            return None
-
-        # 相似度选择
-        # 相似度算法粗糙（仅长度差），SequenceMatcher 比率会改变既有匹配结果（用户已
-        # 习惯的导入行为），2026-08-17 评估后暂缓，保持现状。
-        # 注：本函数现已由 tests/services/importer/test_cross_domain_fund_match.py
-        # 锁定当前口径，替换算法前须先评估对既有导入行为的影响。
-        scored = []
-        for code, name in candidates:
-            clean_name = self._clean_fund_name(name)
-            similarity = abs(len(clean_input) - len(clean_name))
-            scored.append((similarity, code))
-        scored.sort(key=lambda x: x[0])
-        if len(scored) > 1 and scored[0][0] == scored[1][0]:
-            return None  # 多个最佳匹配，放弃自动匹配
-        return scored[0][1]
+        """单条兼容入口；enrich 热路径已改走批量版，本方法仅供既有测试/外部调用。"""
+        return match_funds_by_names(self.db, [fund_name]).get(fund_name)
 
     def _clean_fund_name(self, name: str) -> str:
         for word in ['LOF', 'ETF', '联接', '发起', '指数']:
@@ -462,12 +412,29 @@ class ParsingMixin:
         fee_val = record.fee
         net_amount_val = record.net_amount if record.net_amount else record.amount
 
-        # venue（#1662）：解析器声明 / 逐行判定优先，缺失时按 asset_type 推断；
+        # venue（#1662）：写侧决议统一走 `core.venues.resolve_venue`（显式 venue 优先、
+        # 缺失按 asset_type 缺省），不在此手写 `record.venue or venue_of_asset_type(...)`。
+        # WHY：同一句三元曾在持仓导入（`orchestrator_holdings` 已用 resolve_venue）、
+        # 交易导入、AI 反查三处各写一遍且缺省值不同 —— 改口径要满仓找，必漏一处。
         # 落库前把 symbol 收敛到该场所的唯一形态（场内带前缀 / 场外裸码）。
-        venue = record.venue or venue_of_asset_type(record.asset_type)
+        venue = resolve_venue(record.venue, record.asset_type)
         symbol = record.symbol
         if venue and symbol:
             symbol, _, _ = normalize_by_venue(symbol, venue)
+
+        # #3565 净值溯源：容差提精度落库的是反推修正值，把「净值来源 + 被覆盖前的
+        # 源列原值」写进 transactions.extra（零迁移）。只对基金类且有溯源信息的行写，
+        # 不碰既有消费方；写入层（position_buy/sell_command 的 extra 透传）已支持。
+        extra = None
+        if record.nav_basis and record.asset_type in ('fund', 'money_fund'):
+            extra = json.dumps(
+                {
+                    'nav_basis': record.nav_basis,
+                    # 此刻 record.nav 已是修正值，源值必须经 nav_source 带过来
+                    'nav_source': str(record.nav_source) if record.nav_source is not None else None,
+                },
+                ensure_ascii=False,
+            )
 
         return {
             'symbol': symbol,
@@ -499,6 +466,8 @@ class ParsingMixin:
             'op_type': record.business_type,
             'link_group_id': record.link_group_id,
             'dividend_amount': record.amount if is_dividend else Decimal('0'),  # 原始元
+            # #3565 净值溯源（仅基金类且 nav_basis 非空时非 None）：随数据字典带到写入层
+            'extra': extra,
             'net_amount': net_amount_val,  # 原始元
             'family_id': self.family_id,
             # 导入是**回放已成交的历史**，不是下单申报：整手 / 起买单位由券商在成交
@@ -510,6 +479,10 @@ class ParsingMixin:
             # 豁免」是同一判断的特例，这里收口成一条。数量 > 0 / 价格 > 0 仍然把关
             # （`ledger_guard.regular_field_error` + `_validate_buy_inputs`），
             # 放弃的只是「是否符合申报单位」。
+            # 来源仅在下发时登记过才带：写入层 `data.get('source')` 不会把 '' 兜成缺省，
+            # 未知值会被 Position/Transaction 来源校验拒收整条记录；缺键 = 旧缺省 manual。
+            # （2026-12-14 ledger 15：303 笔批量导入全被记成 manual，跨来源判重也少一维。）
+            **({'source': record.source} if record.source in _KNOWN_SOURCES else {}),
             'skip_lot_check': True,
         }
 

@@ -18,8 +18,13 @@ from app.core import database  # 晚绑定：属性在调用时解析，勿改�
 from app.core.time_utils import today_shanghai
 from app.core.trading_calendar import is_trading_day
 from app.domains.temperature.models import MarketComposite, MarketMultiItem, MarketSingleValue
+from app.services.thermometer.composite_history import (
+    build_composite_history,
+    compute_composite_temperature,
+)
 from app.services.thermometer.constants import LINKS as THERMOMETER_LINKS
 from app.services.thermometer.constants import label_temp
+from app.services.thermometer.record_date import as_date
 
 # 注意：这里需要根据新的三表设计，从旧表迁移到新表
 # 本 service 同时兼容旧表，但优先使用新表
@@ -38,14 +43,16 @@ class TemperatureService:
         db = database.get_session()
         try:
             count = 0
-            today = today_shanghai()
             for item in items:
                 source = item.get('source')
-                # 删除当天旧数据（避免重复）
+                collected_at = item.get('collected_at')
+                # 删除同源同名同日旧数据（避免重复）。
+                # 按**本条记录自己的日期**删：数据日期≠采集日的源（红利温度滞后 1 个
+                # 交易日）按「今天」删会漏删、重跑撞 uq_single_source_name_date。
                 db.query(MarketSingleValue).filter(
                     MarketSingleValue.source == source,
                     MarketSingleValue.name == item.get('name'),
-                    func.date(MarketSingleValue.collected_at) == today,
+                    func.date(MarketSingleValue.collected_at) == as_date(collected_at),
                 ).delete()
 
                 record = MarketSingleValue(
@@ -54,7 +61,7 @@ class TemperatureService:
                     value=item.get('value'),
                     label=item.get('label'),
                     unit=item.get('unit'),
-                    collected_at=item.get('collected_at'),
+                    collected_at=collected_at,
                     stale=item.get('stale', False),
                 )
                 db.add(record)
@@ -146,13 +153,12 @@ class TemperatureService:
         db = database.get_session()
         try:
             count = 0
-            today = today_shanghai()
             for item in items:
                 source = item.get('source')
-                # 删除当天旧数据
+                # 删除同源同日旧数据（按本条记录自身日期，理由同 save_singles）
                 db.query(MarketComposite).filter(
                     MarketComposite.source == source,
-                    func.date(MarketComposite.collected_at) == today,
+                    func.date(MarketComposite.collected_at) == as_date(item.get('collected_at')),
                 ).delete()
 
                 record = MarketComposite(
@@ -369,19 +375,8 @@ class TemperatureService:
         db = database.get_session()
         try:
             if source == 'composite_temperature':
-                records = (
-                    db.query(MarketComposite)
-                    .filter(MarketComposite.source == 'composite_temperature')
-                    .filter(MarketComposite.stale.is_(False))
-                    .order_by(MarketComposite.collected_at.desc())
-                    .limit(days)
-                    .all()
-                )
-                records.reverse()
-                dates = [r.collected_at.strftime('%Y-%m-%d') for r in records]
-                values = [r.data.get('value') if r.data else None for r in records]
-                levels = [r.data.get('level') if r.data else None for r in records]
-                return {'source': source, 'dates': dates, 'values': values, 'levels': levels}
+                # 综合温度从不落库：按 6 个分项源逐日回算（#3568）
+                return build_composite_history(days)
             else:
                 records = (
                     db.query(MarketSingleValue)
@@ -421,7 +416,7 @@ class TemperatureService:
 
         # 2. 获取复合指标
         composites = {}
-        for source in ['jisilu_indicator', 'self_calc']:
+        for source in ['jisilu_indicator', 'self_calc', 'southern_bonus_detail']:
             data = cls.get_latest_composite(source)
             if data:
                 composites[source] = data['data']
@@ -518,39 +513,17 @@ class TemperatureService:
         self_calc = composites.get('self_calc') or {}
         jisilu = composites.get('jisilu_indicator') or {}
 
-        # 各源取值
-        fear = _get_single('jiucaishuo_fear')  # 0-100
-        medium = _get_single('jiucaishuo_medium')  # 0-100
-        qieman = _get_single('qieman')  # 0-100
-        youzhi = _get_single('youzhiyouxing')  # 0-100
-        self_calc_val = self_calc.get('percent')  # 0-100
-        jisilu_pe_temp = jisilu.get('median_pe_temperature')  # 0-100
-
-        # 归一化：股债利差是反向指标（高=冷）
-        self_calc_norm = (100 - self_calc_val) if self_calc_val is not None else None
-
-        parts = [
-            ('fear', 0.25, fear),
-            ('qieman', 0.20, qieman),
-            ('self_calc', 0.25, self_calc_norm),
-            ('jisilu_pe', 0.10, jisilu_pe_temp),
-            ('youzhi', 0.10, youzhi),
-            ('medium', 0.10, medium),
-        ]
-
-        acc, total_w = 0.0, 0.0
-        for name, w, v in parts:
-            if v is not None and 0 <= v <= 100:
-                acc += w * v
-                total_w += w
-
-        if total_w <= 0:
-            return None
-
-        value = round(acc / total_w, 1)
-        level = label_temp(value)
-
-        return {'value': value, 'level': level}
+        # 各源取值，交给纯函数按唯一权重表合成（概览与历史回算共用口径，#3568）
+        return compute_composite_temperature(
+            {
+                'fear': _get_single('jiucaishuo_fear'),
+                'qieman': _get_single('qieman'),
+                'self_calc': self_calc.get('percent'),
+                'jisilu_pe': jisilu.get('median_pe_temperature'),
+                'youzhi': _get_single('youzhiyouxing'),
+                'medium': _get_single('jiucaishuo_medium'),
+            }
+        )
 
     @classmethod
     def _compute_temperature_bands(cls, singles: List[dict], composites: dict) -> Optional[dict]:

@@ -1,16 +1,18 @@
 <!-- frontend/src/views/asset/investment/import/components/FundMatchDrawer.vue -->
 <template>
+  <!-- 开关必须是真 v-model（#3624）：旧写法是「只读 visible prop + 转发 update:modelValue」，
+       父级只绑 :visible、没人接事件 ⇒ 抽屉自己关了、父级 showMatchDrawer 仍停在 true，
+       再点按钮赋的还是 true，值没变化就不触发更新——关过一次就永远打不开。 -->
   <el-drawer
-    :model-value="visible"
-    title="匹配基金代码"
+    v-model="modelValue"
+    :title="DRAWER_TITLE"
     size="540px"
     direction="rtl"
     destroy-on-close
-    @update:model-value="$emit('update:modelValue', $event)"
   >
     <div class="fund-match-body">
       <p class="match-desc">
-        以下基金缺少代码，请根据名称搜索匹配。选中后将自动应用到所有同名记录。
+        {{ DRAWER_DESC }}
       </p>
 
       <div v-for="item in missingFundNames" :key="item.name" class="match-card">
@@ -26,20 +28,34 @@
             filterable
             remote
             reserve-keyword
-            placeholder="输入代码或名称搜索"
+            :placeholder="MATCH_SEARCH_PLACEHOLDER"
             :remote-method="(keyword: string) => searchFund(keyword, item.name)"
             :loading="searchLoading[item.name]"
             default-first-option
             class="match-select"
-            @change="(code: string) => applyMatch(item.name, code)"
           >
+            <!-- 不能只靠 el-select 的 change：用户直接搜代码时，关键字与选项
+                 value 相同，change 不会触发，选了跟没选一样（#3614）。 -->
             <el-option
               v-for="fund in searchResults[item.name] || []"
-              :key="fund.code"
-              :label="`${fund.name} (${fund.code})`"
+              :key="`${fund.asset_type}:${fund.code}`"
+              :label="`${fund.name} (${fund.code})${fund.asset_type === 'bank_wealth' ? ' · 银行理财' : ''}`"
               :value="fund.code"
+              @click="applyMatch(item.name, fund.code)"
             />
           </el-select>
+          <!-- 搜过且 0 条才提示：静默空结果会被读成「搜索坏了 / 系统支持这类产品」 -->
+          <p
+            v-if="
+              shouldShowNoMatchHint(
+                searchResults[item.name],
+                !!searchedNames[item.name]
+              )
+            "
+            class="match-no-result"
+          >
+            {{ NO_MATCH_HINT_TEXT }}
+          </p>
         </div>
 
         <!-- 已匹配状态：显示结果和清除按钮 -->
@@ -66,22 +82,38 @@
 
       <div v-if="allMatched" class="all-matched-tip">
         <SoftBanner variant="success" icon="ep:circle-check-filled" dense>
-          所有基金已匹配完成
+          所有产品已匹配完成
         </SoftBanner>
       </div>
+      <!-- 未全部匹配时常驻：把「不填」的真实后果说在前面，而不是让用户以为只是少几个标记 -->
+      <p v-else class="match-skip-hint">
+        {{ UNMATCHED_SKIP_HINT }}
+      </p>
     </div>
   </el-drawer>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch } from "vue";
+import { reactive, computed, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import SoftBanner from "@/components/SoftBanner/index.vue";
-import { searchFunds } from "@/api/funds";
-import type { FundSearchItem } from "@/api/funds";
-import { navCache } from "@/composables/useNavCache";
-import { markHashStale } from "../composables/previewRow";
+import { searchAssets } from "@/api/search";
+import type { AssetSearchResult } from "@/api/search";
+import {
+  DRAWER_DESC,
+  DRAWER_TITLE,
+  MATCH_SEARCH_PLACEHOLDER,
+  NO_MATCH_HINT_TEXT,
+  UNMATCHED_SKIP_HINT,
+  shouldShowNoMatchHint
+} from "../composables/matchHints";
+import {
+  fillNavForRows,
+  setRowsCode,
+  setRowsProductType
+} from "../composables/codeBinding";
+import { isMissingCode } from "../composables/previewPredicates";
 import type { PreviewRow } from "../composables/previewRow";
 
 interface MissingItem {
@@ -90,22 +122,30 @@ interface MissingItem {
 }
 
 const props = defineProps<{
-  visible: boolean;
   missingFundNames: MissingItem[];
   previewData: PreviewRow[];
 }>();
 
 const emit = defineEmits<{
-  "update:modelValue": [value: boolean];
   "match-complete": [];
 }>();
 
+/**
+ * 抽屉开关。用 `defineModel` 而不是 `visible` prop + 转发事件：
+ * 关闭动作（X / 遮罩 / ESC / 匹配完自动关）必须能写回父级状态，
+ * 否则父级一直以为抽屉是开的，下次点击赋同一个 true = 无变化 = 打不开（#3624）。
+ */
+const modelValue = defineModel<boolean>({ required: true });
+
 // 搜索状态
-const searchResults = reactive<Record<string, FundSearchItem[]>>({});
+const searchResults = reactive<Record<string, AssetSearchResult[]>>({});
 const searchLoading = reactive<Record<string, boolean>>({});
 const searchInputs = reactive<Record<string, string>>({});
+// 「这次真的搜过并拿到结果」——与「刚打开、搜索框还预填着产品名」区分开。
+// 不区分就会一进抽屉就满屏「未搜到」，把「什么都没发生」说成「搜过了没有」。
+const searchedNames = reactive<Record<string, boolean>>({});
 
-// 已匹配状态: { 基金名称 → 匹配到的基金对象 }
+// 已匹配状态: { 产品名 → 匹配到的产品对象 }
 const matchedMap = reactive<
   Record<string, { code: string; name: string } | null>
 >({});
@@ -115,13 +155,11 @@ const allMatched = computed(() => {
   return props.missingFundNames.every(item => matchedMap[item.name]);
 });
 
-// 使用 computed 双向绑定
-const drawerVisible = computed({
-  get: () => props.visible,
-  set: val => emit("update:modelValue", val)
-});
+// 匹配抽屉接纳的品类：基金（nav）+ 银行理财/养老保障/资管（balance）。
+// 聚合搜索还会返回股票/指数等，理财通缺码行不该被绑到那些品类上，故在此收窄。
+const MATCHABLE_ASSET_TYPES = new Set(["fund", "money_fund", "bank_wealth"]);
 
-// 搜索基金
+// 搜索产品（聚合端点：本地基金 + 银行理财目录）
 async function searchFund(keyword: string, fundName: string) {
   searchInputs[fundName] = keyword;
   if (!keyword || keyword.length < 1) {
@@ -130,10 +168,17 @@ async function searchFund(keyword: string, fundName: string) {
   }
   searchLoading[fundName] = true;
   try {
-    const res = await searchFunds(keyword);
-    searchResults[fundName] = res?.data ?? [];
+    const res = await searchAssets(keyword);
+    searchResults[fundName] = (res?.data ?? []).filter(item =>
+      MATCHABLE_ASSET_TYPES.has(item.asset_type)
+    );
+    // 只有「请求成功返回」才算搜过。失败时不置位，否则会对用户说
+    // 「不在名录里」——而实际是搜索坏了，两者处理方式完全不同。
+    searchedNames[fundName] = true;
   } catch {
     searchResults[fundName] = [];
+    searchedNames[fundName] = false;
+    ElMessage.warning("搜索失败，请稍后重试");
   } finally {
     searchLoading[fundName] = false;
   }
@@ -144,79 +189,56 @@ async function applyMatch(fundName: string, code: string) {
   const selected = (searchResults[fundName] || []).find(f => f.code === code);
   if (!selected) return;
 
-  // 1. 批量更新 previewData 中同名的记录，并收集需要填充净值的行
-  const matchedRows: PreviewRow[] = [];
-  props.previewData.forEach(row => {
-    if (row.name === fundName && !row.symbol) {
-      row.symbol = code;
-      // 这一步改的正是指纹的身份键：预览 hash 是按「空 symbol」算的，不置标就
-      // 会把一条与标的无关的指纹写进库（且同形状的两只基金撞同一个键，见 #3432）
-      markHashStale(row);
-      matchedRows.push(row);
-    }
-  });
+  // 1. 收集同名缺码行；写码与作废指纹走同一实现（见 codeBinding.ts）
+  const matchedRows = props.previewData.filter(
+    row => row.name === fundName && isMissingCode(row)
+  );
+  setRowsCode(matchedRows, code);
 
-  // 2. 为这些行自动填充净值（如果日期和金额有效）
-  if (matchedRows.length) {
-    // 按日期分组
-    const dateGroups: Record<string, string[]> = {};
-    matchedRows.forEach(row => {
-      const dt = row.trade_date;
-      if (!dt || !row.amount || row.amount <= 0) return; // 无日期或无金额无法计算
-      if (!dateGroups[dt]) dateGroups[dt] = [];
-      if (!dateGroups[dt].includes(row.symbol)) {
-        dateGroups[dt].push(row.symbol);
-      }
-    });
-
-    // 逐日请求净值
-    for (const [date, symbols] of Object.entries(dateGroups)) {
-      try {
-        // 经 useNavCache：本地缓存优先，未命中再 JSONP 直连（#1133）
-        const navMap = await navCache.getNavs(symbols, date);
-
-        // 填回行数据
-        matchedRows.forEach(row => {
-          if (row.trade_date === date && symbols.includes(row.symbol)) {
-            const nav = navMap[row.symbol];
-            if (nav && nav > 0) {
-              row.price = nav;
-              row.quantity = row.amount / nav;
-              row.is_calculated = true;
-            }
-          }
-        });
-      } catch {
-        // 静默失败，不影响匹配
-      }
-    }
+  const isBankWealth = selected.asset_type === "bank_wealth";
+  // 2. 品类分流：银行理财/养老保障走 balance（份额恒 0、市值靠金额），
+  //    不改 type 会让后端落库按 nav 判、直接 ValueError（见 bank-wealth 导入口径文档）
+  if (isBankWealth) {
+    setRowsProductType(matchedRows, "bank_wealth");
   }
-
+  // 3. 先落「已匹配」态并刷新向导。净值回填走网络（JSONP），弱网下可能挂很久；
+  //    若把成功态压在 await 后面，用户点完选项只会看到输入框变了、卡片没反应。
   matchedMap[fundName] = { code: selected.code, name: selected.name };
   ElMessage.success(
-    `已为「${fundName}」匹配 ${selected.code}，应用 ${matchedRows.length} 条`
+    `已为「${fundName}」匹配 ${selected.code}，应用 ${matchedRows.length} 条` +
+      (isBankWealth ? "；银行理财按余额记账，市值需手动更新" : "")
   );
+  emit("match-complete");
 
-  // 检查是否所有缺失基金都已匹配，如果是则自动关闭抽屉
-  if (props.missingFundNames.every(item => matchedMap[item.name])) {
-    ElMessage.success("所有基金已匹配完成，抽屉即将关闭");
-    setTimeout(() => {
-      drawerVisible.value = false;
-    }, 800);
+  // 3. 净值 / 份额回填是后续补强：写完再刷一次向导，让依赖价格的行回到可勾选态。
+  //    balance 品类（银行理财 / 养老保障）没有净值可取，跳过——否则会白打一轮网络
+  //    再把行标成「缺净值」，反而把正确的余额口径弄脏。
+  if (!isBankWealth) {
+    void fillNavForRows(matchedRows).then(() => emit("match-complete"));
   }
 
-  emit("match-complete");
+  // 检查是否所有缺失产品都已匹配，如果是则自动关闭抽屉
+  if (props.missingFundNames.every(item => matchedMap[item.name])) {
+    ElMessage.success("所有产品已匹配完成，抽屉即将关闭");
+    setTimeout(() => {
+      modelValue.value = false;
+    }, 800);
+  }
 }
 // 清除匹配
 function clearMatch(fundName: string) {
-  props.previewData.forEach(row => {
-    if (row.name === fundName && row.symbol) {
-      row.symbol = "";
-      // 清码同样改了身份键；若这张已被前一次补码标记过，标记必须留着——
-      // 否则「补了又清」会让行回到「旧 hash 看起来仍然有效」的假象
-      markHashStale(row);
-    }
-  });
+  // 只撤本抽屉刚写进去的那个代码：同名行里原本就带码的（用户手工补过、
+  // 或券商本来就给了代码）不属于本次匹配，一并清掉会静默改坏身份键。
+  const assigned = matchedMap[fundName]?.code;
+  // 清码同样改了身份键：若这张已被前一次补码标记过，标记必须留着——
+  // 否则「补了又清」会让行回到「旧 hash 看起来仍然有效」的假象（见 codeBinding.ts）
+  const clearedRows = props.previewData.filter(
+    row => row.name === fundName && assigned && row.symbol === assigned
+  );
+  setRowsCode(clearedRows, "");
+  // 清码必须一并复原品类：理财行清码后若仍留 bank_wealth，落库仍按 balance 判，
+  // 而此时 symbol 已空——把它还原成解析时的 fund 缺省，回到「待匹配」初始态
+  setRowsProductType(clearedRows, "fund");
   delete matchedMap[fundName];
   searchInputs[fundName] = fundName;
   ElMessage.info(`已清除「${fundName}」的匹配`);
@@ -224,29 +246,27 @@ function clearMatch(fundName: string) {
 }
 
 // 打开抽屉时初始化：预填搜索框、清空旧状态
-watch(
-  () => props.visible,
-  val => {
-    if (val) {
-      // 重置搜索状态
-      Object.keys(searchResults).forEach(k => delete searchResults[k]);
-      Object.keys(searchLoading).forEach(k => delete searchLoading[k]);
-      Object.keys(matchedMap).forEach(k => delete matchedMap[k]);
+watch(modelValue, val => {
+  if (val) {
+    // 重置搜索状态
+    Object.keys(searchResults).forEach(k => delete searchResults[k]);
+    Object.keys(searchLoading).forEach(k => delete searchLoading[k]);
+    Object.keys(searchedNames).forEach(k => delete searchedNames[k]);
+    Object.keys(matchedMap).forEach(k => delete matchedMap[k]);
 
-      // 预填搜索框
-      props.missingFundNames.forEach(item => {
-        searchInputs[item.name] = item.name;
-      });
-    }
+    // 预填搜索框
+    props.missingFundNames.forEach(item => {
+      searchInputs[item.name] = item.name;
+    });
   }
-);
+});
 
 watch(allMatched, val => {
   if (val) {
-    ElMessage.success("所有基金已匹配完成");
+    ElMessage.success("所有产品已匹配完成");
     // 稍微延迟后关闭，让用户看到所有卡片都已完成
     setTimeout(() => {
-      drawerVisible.value = false;
+      modelValue.value = false;
     }, 800);
   }
 });
@@ -264,12 +284,28 @@ watch(allMatched, val => {
   color: var(--text-secondary);
 }
 
+/* 「搜过且 0 条」：用警示色，与「搜索框还有候选」区分开；不写裸 font-size（stylelint 禁） */
+.match-no-result {
+  margin: 8px 2px 0;
+  font-size: var(--text-label);
+  line-height: 1.6;
+  color: var(--el-color-warning);
+}
+
+/* 未全部匹配时常驻的后果说明：中性色，不与错误提示抢注意力 */
+.match-skip-hint {
+  margin: 16px 2px 0;
+  font-size: var(--text-label);
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
 .match-card {
   padding: 16px;
   margin-bottom: 14px;
   background: var(--bg-card);
   border: 1px solid var(--border-default);
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
 }
 
 .match-card-header {
@@ -299,7 +335,7 @@ watch(allMatched, val => {
   justify-content: space-between;
   padding: 8px 12px;
   background: var(--bg-muted);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .matched-info {

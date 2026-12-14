@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -30,7 +31,7 @@ test.describe("SectionHeader 操作槽在窄容器下不溢出（#2039）", () =
     // 兜底：未打桩的接口一律 404，避免请求经 vite 代理打到本机 8000 端口的真后端，
     // 让用例失去自洽性。⚠️ 必须用**锚定 host 的正则**：`**/api/**` 会把 vite 的
     // 源码模块请求（如 /src/api/summary.ts）也一并匹配掉（见 product-detail-dedup 的教训）。
-    await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+    await page.route(API_ROUTE, route =>
       route.fulfill({
         status: 404,
         json: { data: null, message: "e2e 未打桩", error_code: 40400 }

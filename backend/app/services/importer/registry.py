@@ -20,6 +20,7 @@ from app.services.importer.parsers.alipay_fund import AlipayFundParser
 from app.services.importer.parsers.alipay_pdf import AlipayPDFParser
 from app.services.importer.parsers.cms_stock import CMSStockParser
 from app.services.importer.parsers.e_account_holding import EAccountHoldingParser
+from app.services.importer.parsers.licaitong_fund import LicaitongFundParser
 from app.services.importer.parsers.standard import FundStandardParser, StockStandardParser
 from app.services.importer.parsers.ths_stock import THSStockParser
 from app.services.importer.parsers.tiantian_fund import TiantianFundParser
@@ -61,5 +62,6 @@ register_parser(PositionSource.BROKER_CMS.value, CMSStockParser())  # 招商证�
 register_parser('tiantian_fund', TiantianFundParser())
 register_parser('alipay_fund', AlipayFundParser())
 register_parser('alipay_pdf', AlipayPDFParser())
+register_parser(PositionSource.BROKER_LICAITONG.value, LicaitongFundParser())  # 腾讯理财通交易明细
 # 持仓解析器（#1012）
 register_parser(PositionSource.E_ACCOUNT.value, EAccountHoldingParser())

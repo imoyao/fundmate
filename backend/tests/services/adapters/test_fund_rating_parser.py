@@ -46,7 +46,7 @@ def adapter():
 
 class TestFetchFundRating:
     def _run(self, adapter, html, status_ok=True):
-        with patch('app.services.adapters.akshare_adapter.requests.get') as g:
+        with patch('app.services.adapters.akshare_adapter.fund.requests.get') as g:
             resp = MagicMock()
             resp.text = html
             resp.raise_for_status = MagicMock()
@@ -106,6 +106,6 @@ class TestFetchFundRating:
 
     def test_request_error_not_swallowed(self, adapter):
         """网络异常必须上抛（#1179 同族：空 ≠ 没拿到，失败不得吞成 success）。"""
-        with patch('app.services.adapters.akshare_adapter.requests.get', side_effect=OSError('conn reset')):
+        with patch('app.services.adapters.akshare_adapter.fund.requests.get', side_effect=OSError('conn reset')):
             with pytest.raises(OSError):
                 adapter.fetch_fund_rating()

@@ -34,7 +34,7 @@ import pytest
 
 from app.core.db_factory import market_session_factory
 from app.domains.funds.models import Manager
-from app.services.manager_profile import build_manager_profile
+from app.services.manager.manager_profile import build_manager_profile
 from app.services.sync.jobs import fund_manager_job as fm_job
 from app.services.sync.jobs.fund_manager_job import FundManagerSyncJob
 

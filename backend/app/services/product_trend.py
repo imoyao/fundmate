@@ -28,7 +28,7 @@
   前端诚实降级「该品类暂无走势序列」，不假装有数据（#2028 拍板口径结论）；
 - 投顾组合（portfolio）：``advisor_portfolio_navs`` 的组合单位净值序列。此前与基金经理
   一起被 ``_NO_SERIES_TYPES`` 判成「无序列」——**那是数据源缺失，不是品类没有数据**：
-  且慢 MCP 的 ``GetPortfolioNavHistory`` 一次调用就给成立至今全量日频净值（实测
+  且慢 MCP 的 ``GetPortfolioNavHistoryV2`` 一次调用就给成立至今全量日频净值（实测
   ZH012926 = 2250 行）。落库链路见 :mod:`app.services.advisor_nav`，本模块只负责读；
 - 基金经理：仍**无历史序列数据源**，返回 ``None`` 由调用方降级为 ``—``。
 """

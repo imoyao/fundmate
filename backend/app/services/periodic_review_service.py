@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 from app.domains.summary.models import PeriodicReviewReport
 from app.services.analytics.benchmark_excess import build_scope_excess
 from app.services.analytics.period_key import PERIOD_KINDS, period_bounds
-from app.services.pnl_calendar import compute_range_attribution
+from app.services.pnl.pnl_calendar import compute_range_attribution
 
 # 报告口径版本号：归因/超额算法一改，这里 +1，旧快照全部作废重算。
 # 与 PeriodicReviewReport.caliber_version 对照，不符即读侧现算覆盖。

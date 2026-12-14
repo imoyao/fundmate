@@ -21,7 +21,7 @@
         </template>
       </SoftBanner>
 
-      <!-- ① 主行动引导：能一键处理 → 一键 CTA；否则引导去判断；全空给清空态；导入 / 识别入口常驻 -->
+      <!-- ① 主行动引导：能一键处理 → 一键 CTA；否则引导去判断；全空给清空态 -->
       <ReconActionHero
         :ready-count="readyCount"
         :judge-count="judgeCount"
@@ -29,16 +29,12 @@
         @batch="openBatchAll"
         @go-judge="setSegment('judge')"
         @go-import="goTo('/inventory/investment/import')"
-        @recognize="recognizerVisible = true"
       />
 
-      <!-- 待入库草稿：折叠成一行，展开包两个候选面板 -->
+      <!-- 待入库草稿：只留一句跳转（2026-12-08 起对账中心不再原地确认入库） -->
       <ReconDraftSummary
-        :candidates="recognizerCandidates"
-        :committing="committing"
-        @discard="discardCandidates"
-        @commit="commitCandidates"
-        @remove="removeCandidate"
+        :count="pendingDraftCount"
+        @go-import="goTo('/inventory/investment/import')"
       />
 
       <ShareIntegrityPanel
@@ -135,10 +131,6 @@
         :group="danglingFixGroup"
         @submitted="reload('dangling')"
       />
-      <RecognizerImportModal
-        v-model="recognizerVisible"
-        @saved="reload('candidates')"
-      />
       <ReconBatchDialog
         v-model="batchVisible"
         :items="batchItems"
@@ -154,7 +146,6 @@ import { usePageRefresh } from "@/composables/usePageRefresh";
 import type { ShareIntegrityItem } from "@/api/reconciliation";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
-import RecognizerImportModal from "@/components/QuickEntry/RecognizerImportModal.vue";
 import WorkbenchHead from "./components/WorkbenchHead.vue";
 import ReconActionHero from "./components/ReconActionHero.vue";
 import ReconDraftSummary from "./components/ReconDraftSummary.vue";
@@ -191,8 +182,7 @@ const {
   orphanLedgers,
   shareItems,
   clearShareByBill,
-  recognizerCandidates,
-  committing,
+  pendingDraftCount,
   dataDateLabel,
   loadErrors,
   reload,
@@ -204,10 +194,7 @@ const {
   handleEAccountIgnore,
   handleGhostIgnore,
   handleGhostUndoIgnore,
-  handleGhostDeleteTxn,
-  commitCandidates,
-  discardCandidates,
-  removeCandidate
+  handleGhostDeleteTxn
 } = domains;
 
 /** 任何写操作（本页或其它页）之后全量重拉七个域：旧实现只刷命中的那一域，
@@ -264,7 +251,6 @@ const {
   activeDomain,
   activeItem,
   activeStage,
-  recognizerVisible,
   supplementVisible,
   supplementTarget,
   danglingFixVisible,

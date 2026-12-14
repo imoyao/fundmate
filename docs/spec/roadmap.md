@@ -101,7 +101,7 @@ title: 项目路线图与进度表（roadmap）
 | [#820](https://github.com/imoyao/fundmate/issues/820) | FeeRatio 增加币种字段并落库 | Ⅱ | `docs/dev/fund-fee-ratio.md`；`backend/app/domains/funds/models.py` |
 | [#273](https://github.com/imoyao/fundmate/issues/273) | 自选基金拖拽排序 | Ⅳ | `frontend/src/views/asset/watchlist/index.vue` |
 | [#817](https://github.com/imoyao/fundmate/issues/817) | 鹦鹉螺 nautilus 作为 logo | Ⅳ | `docs/design/brand-v1.7.md` |
-| [#911](https://github.com/imoyao/fundmate/issues/911) | 后端持仓身份统一键与列表性能整改 | Ⅱ | `backend/app/services/position_service.py`；`ledger_service.py` |
+| [#911](https://github.com/imoyao/fundmate/issues/911) | 后端持仓身份统一键与列表性能整改 | Ⅱ | `backend/app/services/position_service.py`；`services/ledger/ledger_service.py` |
 | [#898](https://github.com/imoyao/fundmate/issues/898) | 文档与代码误差追踪（会议纪要） | — | `docs/spec/tech-debt.md` §14-B |
 | [#937](https://github.com/imoyao/fundmate/issues/937) | 导入持仓快照（position_import） | Ⅰ | `frontend/src/views/asset/inventory/index.vue` |
 | [#933](https://github.com/imoyao/fundmate/issues/933) | 前端统一提交层（ImportOrchestrator） | Ⅰ | `composables/useQuickEntry.ts` |

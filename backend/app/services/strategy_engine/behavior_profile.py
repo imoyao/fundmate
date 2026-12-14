@@ -82,6 +82,12 @@ class BehaviorProfile:
     chase_buy_ratio: float | None = None  # 追涨买入占比 %
     profitable_sell_ratio: float | None = None  # 盈利卖出占比 %
     early_exit_cost: float | None = None  # 提前卖出的机会成本（元，可为负）
+    # 卖出时机拆分（docs/design/strategy-behavior-metrics-redesign.md §2.1）：
+    # 两桶恒 ≥ 0，方向语义由字段名承载，展示层不再消费带符号的 early_exit_cost
+    early_exit_dodge_amount: float | None = None  # 卖后净值更低的金额合计（正数=躲过下跌）
+    early_exit_dodge_count: int | None = None  # 卖后净值更低的笔数
+    early_exit_gain_amount: float | None = None  # 卖后净值更高的金额合计（正数=少赚）
+    early_exit_gain_count: int | None = None  # 卖后净值更高的笔数
     forward_return: Mapping[str, object] | None = None  # 买点质量（#2382）：{'h20': {...}, ...}
     buy_percentile: float | None = None  # 买入时点同类分位（#2382，编排层填充）
     classified_as: str = 'unknown'
@@ -96,6 +102,10 @@ class BehaviorProfile:
             'chase_buy_ratio': self.chase_buy_ratio,
             'profitable_sell_ratio': self.profitable_sell_ratio,
             'early_exit_cost': self.early_exit_cost,
+            'early_exit_dodge_amount': self.early_exit_dodge_amount,
+            'early_exit_dodge_count': self.early_exit_dodge_count,
+            'early_exit_gain_amount': self.early_exit_gain_amount,
+            'early_exit_gain_count': self.early_exit_gain_count,
             'forward_return': dict(self.forward_return) if self.forward_return is not None else None,
             'buy_percentile': self.buy_percentile,
             'classified_as': self.classified_as,
@@ -389,10 +399,19 @@ def build_behavior_profile(
     profit_flags = [s.price > b.price for b, s in pairs]
     profit_ratio = round(sum(profit_flags) / len(profit_flags) * 100.0, 1) if profit_flags else None
 
-    # 4) 提前卖出的机会成本：卖出的份额持有到最后一个净值日能多赚/少亏多少
-    early_cost = None
-    if last_nav is not None:
-        early_cost = round(sum((last_nav - s.price) * s.quantity for _, s in pairs), 2)
+    # 4) 卖出时机：按「卖出价 vs 最后净值」逐笔分桶（正=卖后涨=少赚；负=卖后跌=躲过）。
+    #    delta == 0（卖价恰等于基准净值）不计入任何一侧，两侧 count 之和可以小于
+    #    closed_pairs——这是口径而非 bug。early_exit_cost 本身保持旧口径不变：
+    #    无配对卖出且净值存在时仍为 0.0（契约字段，前端类型注释依赖「可能为负」语义）。
+    deltas = [(last_nav - s.price) * s.quantity for _, s in pairs] if last_nav is not None else []
+    early_cost = round(sum(deltas), 2) if last_nav is not None else None
+    if deltas:
+        dodge_amount = round(-sum(d for d in deltas if d < 0), 2)
+        gain_amount = round(sum(d for d in deltas if d > 0), 2)
+        dodge_count = sum(1 for d in deltas if d < 0)
+        gain_count = sum(1 for d in deltas if d > 0)
+    else:
+        dodge_amount = gain_amount = dodge_count = gain_count = None
 
     # 5) 买点质量（#2382）：各前瞻窗口的收益统计
     forward = forward_return_metrics(buys, mapping)
@@ -435,6 +454,10 @@ def build_behavior_profile(
         chase_buy_ratio=chase_ratio,
         profitable_sell_ratio=profit_ratio,
         early_exit_cost=early_cost,
+        early_exit_dodge_amount=dodge_amount,
+        early_exit_dodge_count=dodge_count,
+        early_exit_gain_amount=gain_amount,
+        early_exit_gain_count=gain_count,
         forward_return=forward,
         buy_percentile=buy_pct,
         classified_as=classified_as,
@@ -451,3 +474,40 @@ def build_behavior_profile(
             'forward_uncovered_buys': uncovered_buys,
         },
     )
+
+
+def early_exit_split_summary(profiles: Sequence[Mapping[str, object]]) -> dict | None:
+    """总览「卖出时机」拆分：躲过 / 少赚两桶各自求和与计笔（设计文档 §2.2）。
+
+    输入是 `diagnosis._summarize` 已筛好的 scored 列表（profile dict）：
+
+    - `dodge_amount` / `gain_amount` **恒 ≥ 0**——方向语义由字段名承载，
+      总览层不再出现「带符号负数金额」这种需要解释符号的数（2026-12-10 用户定调）；
+    - `window_end` 取**有配对卖出**标的的 `evidence.last_nav_date` 最大值。
+      「从什么时候不卖」的答案就是它：基准日必须显性透出，用户才能逐笔复算；
+    - 全部标的都没有已配对卖出 ⇒ 返回 `None`（诚实降级），不伪造 0——
+      与 `build_behavior_profile` 对空样本的处理同口径。
+
+    前端「净效果」= `gain_amount − dodge_amount`，与 `total_early_exit_cost`
+    恒等（等值性由 `test_early_exit_split_summary` 钉住，勿让两处口径分叉）。
+    """
+    scored = [
+        p for p in profiles if p.get('early_exit_dodge_count') is not None or p.get('early_exit_gain_count') is not None
+    ]
+    if not scored:
+        return None
+
+    def _total(key: str) -> float:
+        return round(sum(float(p[key]) for p in scored if p.get(key) is not None), 2)
+
+    def _count(key: str) -> int:
+        return sum(int(p[key]) for p in scored if p.get(key) is not None)
+
+    days = [str(p['evidence']['last_nav_date']) for p in scored if (p.get('evidence') or {}).get('last_nav_date')]
+    return {
+        'dodge_amount': _total('early_exit_dodge_amount'),
+        'dodge_count': _count('early_exit_dodge_count'),
+        'gain_amount': _total('early_exit_gain_amount'),
+        'gain_count': _count('early_exit_gain_count'),
+        'window_end': max(days) if days else None,
+    }

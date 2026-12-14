@@ -65,9 +65,13 @@ import { pct1, rateClass, signedRate } from "../composables/pnlFormat";
 
 defineOptions({ name: "TodayPnlClassColumns" });
 
-const props = defineProps<{
-  classes: TodayPnlClass[];
-}>();
+const props = withDefaults(
+  defineProps<{
+    /** #3513：上游 data 缺 classes 字段时 prop 为 undefined，兜底空数组走空态。 */
+    classes?: TodayPnlClass[];
+  }>(),
+  { classes: () => [] }
+);
 
 const pnlOf = (key: TodayPnlClass["key"]) =>
   props.classes.find(item => item.key === key)?.pnl ?? null;

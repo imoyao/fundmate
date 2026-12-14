@@ -48,6 +48,7 @@ from app.services.mcp.providers.qieman import (  # noqa: F401  兼容再导出�
     QIEMAN_STRATEGY_DETAIL_TOOL,
     QIEMAN_TOOL,
 )
+from app.utils.qieman_nav_dates import normalize_portfolio_nav_date
 
 # ─── 且慢 MCP（Streamable HTTP）───
 # 服务地址 / 协议版本 / 客户端信息 / 工具名已搬去 ``app/services/mcp/providers/qieman.py``
@@ -63,6 +64,7 @@ _TOOL_CAPABILITY: Dict[str, str] = {
     QIEMAN_STRATEGY_COMPOSITION_TOOL: 'strategy_composition',
     QIEMAN_PORTFOLIO_NAV_TOOL: 'portfolio_nav',
 }
+
 
 # 且慢组合概览（GetStrategyDetails）中文字段 → 归一化英文键（实测 2026-09）。
 # 集中在此便于接口扩字段时只改一处，勿散落到 fetcher / job。
@@ -534,19 +536,11 @@ class QiemanFetcher(SingleValueFetcher):
         return out
 
     def fetch_portfolio_nav_history(self, strategy_code: str) -> List[dict]:
-        """且慢组合历史净值序列：``GetPortfolioNavHistory``（投顾详情页走势图）。
+        """且慢组合历史净值序列：``GetPortfolioNavHistoryV2``（投顾详情页走势图）。
 
-        真实返回结构（实测 2026-11-01，ZH012926）：
-            [{"navDate": "2017-07-24", "nav": 1, "dailyReturn": null},
-             {"navDate": "2026-10-30", "nav": 2.8105711229, "dailyReturn": -0.0149...},
-             …]   # 2250 行，成立至今全量，**无分页、无区间参数**
-
-        与概览（:meth:`fetch_strategy_details`）的区别：那边 ``策略净值`` 只是**当日一个点**，
-        这边才是序列。图要画线就必须走这条，不能拿概览值拼。
-
-        返回 ``[{nav_date, nav}]``（升序由调用方保证；本方法按上游顺序原样返回）。
-        **无法解析的行一律丢弃而不是补 0**：净值 0 会让走势图出现一根假暴跌，
-        而「少一个点」在图上只是一段略疏的线，代价不对称。
+        真实返回结构（实测 2026-12-10，V2，ZH013136）：``navDate`` 为毫秒时间戳，
+        旧版 ``YYYY-MM-DD`` 仍兼容；与概览的单点 ``策略净值`` 不同，这里才是可画线的序列。
+        返回 ``[{nav_date, nav}]``；无法解析的行丢弃而非补 0，避免假暴跌。
 
         Raises:
             McpTokenMissing: 未配置 Token（该平台功能关闭，不是故障）。
@@ -578,7 +572,7 @@ class QiemanFetcher(SingleValueFetcher):
         for raw in parsed or []:
             if not isinstance(raw, dict):
                 continue
-            nav_date = str(raw.get('navDate') or raw.get('nav_date') or '').strip()
+            nav_date = normalize_portfolio_nav_date(raw.get('navDate') or raw.get('nav_date'))
             nav = _to_float(raw.get('nav'))
             if not nav_date or nav is None or nav <= 0:
                 continue

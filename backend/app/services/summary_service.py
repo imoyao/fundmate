@@ -38,6 +38,8 @@ from app.domains.summary.models import AssetSnapshot
 from app.domains.transactions.models import Transaction
 from app.services.allocation_breakdown import allocation_group_items, allocation_payload
 from app.services.cash_like_lots import build_lots, lots_payload
+from app.services.common.snapshot_scope import apply_snapshot_scope, portfolio_totals, upsert_snapshot
+from app.services.common.summary_scope import apply_scope, effective_scope, family_scope_payload, ledger_visible
 
 # 成员切片的账户集合唯一出口（#1173）
 from app.services.family_member_service import ledger_ids_for_member
@@ -45,12 +47,12 @@ from app.services.family_member_service import ledger_ids_for_member
 # #863 口径 A：现金等价物（货基/逆回购）持仓聚合分类单点工具
 from app.services.fund_utils import CASH_EQUIVALENT_ASSET_TYPES, is_cash_equivalent_position
 from app.services.ghost_display_name import first_display_name, ghost_display_names
-from app.services.ledger_cumulative_pnl import buy_fee_by_ledger, realized_pnl_by_ledger
+from app.services.ledger.ledger_cumulative_pnl import buy_fee_by_ledger, realized_pnl_by_ledger
 
 # 🔄 市值口径收口（#1174）：仪表盘市值统一委托唯一口径，override / balance / nav 一并覆盖
 from app.services.nav_service import NavService
-from app.services.pnl_fees import family_buy_fee_cents
-from app.services.pnl_service import (
+from app.services.pnl.pnl_fees import family_buy_fee_cents
+from app.services.pnl.pnl_service import (
     family_realized_pnl_cents,
     net_invested_by_position,
     position_pnl_cents,
@@ -58,8 +60,6 @@ from app.services.pnl_service import (
 )
 from app.services.position_valuation import market_value_cents
 from app.services.scope import ensure_portfolio
-from app.services.snapshot_scope import apply_snapshot_scope, portfolio_totals, upsert_snapshot
-from app.services.summary_scope import apply_scope, effective_scope, family_scope_payload, ledger_visible
 
 # ---------------------------------------------------------------------------
 # 业务常量集中定义（消除魔法字符串）
@@ -622,7 +622,7 @@ def get_summary_data(
     口径（D127 双口径）：**顶层 = 当前用户可见账户**；``family_scope`` 是家庭对照块，
     只在金额真的不同时下发（判据与边界见 ``_family_scope_block``）。
 
-    盈亏口径见 `services/pnl_service.py`（#1183）：
+    盈亏口径见 `services/pnl/pnl_service.py`（#1183）：
     - realized   已实现：卖出结转盈亏 + 现金分红，以**流水**为事实源（清仓后仍可查）
     - unrealized 未实现：持仓浮动盈亏 = 市值 − 成本基数
     - total      总盈亏 = realized + unrealized − buy_fee（费用口径见 `pnl_fees`）
@@ -1259,7 +1259,7 @@ def get_snapshots(
     档位（`ledger_id` #1181 / `portfolio_id` D135，互斥、同传抛 `ValueError`）：
     - 传 `ledger_id` → 该**账户级**序列；传 `portfolio_id` → 该**组合级**序列
     - 都不传 → **家庭级**序列（两个维度皆 NULL），保持既有行为不变
-    - 组合行只含持仓市值（通用资产 / 孤儿流水没有组合归属，见 `services/snapshot_scope.py`）
+    - 组合行只含持仓市值（通用资产 / 孤儿流水没有组合归属，见 `services/common/snapshot_scope.py`）
 
     基准取「对应基准日当天或之前最近一条」快照，找不到则为 None：
     - monthly_change_pct：以上月同日为基准

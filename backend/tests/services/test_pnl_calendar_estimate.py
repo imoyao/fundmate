@@ -13,7 +13,7 @@ from unittest.mock import patch
 import pytest
 
 from app.domains.funds.models import DailyWorth, FundValuationDaily
-from app.services.pnl_calendar import build_daily_pnl_series
+from app.services.pnl.pnl_calendar import build_daily_pnl_series
 
 # 固定"今天"为 2026-10-14（周三），确保是交易日
 TODAY = dt.date(2026, 10, 14)
@@ -74,7 +74,7 @@ class TestEstimateFallback:
         _seed_nav(db, '000001', dt.date(2026, 10, 12), 1.0)
         _seed_estimate(db, '000001', TODAY, nav='1.0500')
 
-        with patch('app.services.pnl_calendar.now_shanghai', return_value=TODAY_DT):
+        with patch('app.services.pnl.pnl_calendar.now_shanghai', return_value=TODAY_DT):
             result = build_daily_pnl_series(
                 db,
                 family_id=1,
@@ -95,7 +95,7 @@ class TestEstimateFallback:
         _seed_nav(db, '000001', TODAY, 1.03)
         _seed_estimate(db, '000001', TODAY, nav='1.0500')
 
-        with patch('app.services.pnl_calendar.now_shanghai', return_value=TODAY_DT):
+        with patch('app.services.pnl.pnl_calendar.now_shanghai', return_value=TODAY_DT):
             result = build_daily_pnl_series(
                 db,
                 family_id=1,
@@ -116,7 +116,7 @@ class TestEstimateFallback:
         _seed_nav(db, '000001', dt.date(2026, 10, 12), 1.0)
         _seed_estimate(db, '000001', hist_day, nav='1.1000')
 
-        with patch('app.services.pnl_calendar.now_shanghai', return_value=TODAY_DT):
+        with patch('app.services.pnl.pnl_calendar.now_shanghai', return_value=TODAY_DT):
             result = build_daily_pnl_series(
                 db,
                 family_id=1,
@@ -138,7 +138,7 @@ class TestEstimateFallback:
         _seed_nav(db, '000001', dt.date(2026, 10, 13), 1.02)
         _seed_estimate(db, '000001', TODAY, nav='1.0500')
 
-        with patch('app.services.pnl_calendar.now_shanghai', return_value=TODAY_DT):
+        with patch('app.services.pnl.pnl_calendar.now_shanghai', return_value=TODAY_DT):
             result = build_daily_pnl_series(
                 db,
                 family_id=1,

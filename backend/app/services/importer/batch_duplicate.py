@@ -33,14 +33,9 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.domains.transactions.dates import as_day
+from app.domains.transactions.dates import preview_row_day as _row_day
 
 _CENT = Decimal('0.01')
-
-
-def _row_day(row: Dict[str, Any]) -> Optional[date]:
-    """预览行的「有效日」：确认日优先（份额与资金真正落定的事实），其次申请日。"""
-    return as_day(row.get('confirm_date')) or as_day(row.get('trade_date'))
 
 
 def _row_amount(row: Dict[str, Any]) -> Optional[Decimal]:

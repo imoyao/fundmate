@@ -7,6 +7,7 @@ import {
   ACTION_LABELS,
   CLASSIFIED_EXPLAINS,
   CLASSIFIED_LABELS,
+  EARLY_EXIT_LABELS,
   EMPTY_TEXTS,
   FILTER_LABELS,
   METRIC_EXPLAINS,
@@ -17,7 +18,10 @@ import {
   actionExplain,
   classifiedExplain,
   classifiedLabel,
+  earlyExitNetText,
+  earlyExitSidesText,
   filterDiagnosisItems,
+  formatCnyAmount,
   humanizeReason,
   stateSinceText,
   tradeCountLabel
@@ -85,8 +89,8 @@ describe("PRD 4.2：区间状态词（5 行）", () => {
 });
 
 describe("PRD 4.1：行为画像指标（6 行名称 + 5 行解释）", () => {
-  it("显示名逐行与 PRD 一致", () => {
-    expect(METRIC_LABELS.early_exit_cost).toBe("早卖的得失");
+  it("显示名逐行与重设计一致（2026-12-10：「早卖的得失」→「卖出时机」）", () => {
+    expect(METRIC_LABELS.early_exit_cost).toBe("卖出时机");
     expect(METRIC_LABELS.chase_buy_ratio).toBe("追高买入的比例");
     expect(METRIC_LABELS.avg_hold_days).toBe("平均拿了几天");
     expect(METRIC_LABELS.actual_vs_hold).toBe("拿住不动差多少");
@@ -99,10 +103,53 @@ describe("PRD 4.1：行为画像指标（6 行名称 + 5 行解释）", () => {
     expect(tradeCountLabel(null)).toBe("—");
   });
 
-  it("每条解释 ≤40 字", () => {
+  it("每条解释 ≤60 字（卖出时机因含基准日口径放宽，设计文档 §3.1）", () => {
     for (const [key, text] of Object.entries(METRIC_EXPLAINS)) {
-      expect(text.length, `${key} 的解释过长`).toBeLessThanOrEqual(40);
+      expect(text.length, `${key} 的解释过长`).toBeLessThanOrEqual(60);
     }
+    // 卖出时机的口径必须含可复算的配对方式与基准日，禁止「综合考虑」式空话
+    expect(METRIC_EXPLAINS.early_exit_cost).toContain("FIFO");
+    expect(METRIC_EXPLAINS.early_exit_cost).toContain("基准日");
+    expect(METRIC_EXPLAINS.early_exit_cost).toContain("躲过下跌");
+  });
+
+  it("卖出时机：恒正金额格式化（≥10 万用「万」，否则千分位）", () => {
+    expect(formatCnyAmount(435871.36)).toBe("¥43.6 万");
+    expect(formatCnyAmount(82300)).toBe("¥82,300");
+    expect(formatCnyAmount(0)).toBe("¥0");
+    expect(formatCnyAmount(null)).toBe("—");
+    expect(formatCnyAmount(undefined)).toBe("—");
+  });
+
+  it("卖出时机：单侧为 0 不渲染该侧；两侧皆空返回 null（显「—」而非 ¥0）", () => {
+    expect(earlyExitSidesText(435871.36, 14, 82300, 3)).toBe(
+      "躲过下跌 ¥43.6 万（14 笔） · 少赚 ¥82,300（3 笔）"
+    );
+    expect(earlyExitSidesText(300, 1, null, null)).toBe(
+      "躲过下跌 ¥300（1 笔）"
+    );
+    expect(earlyExitSidesText(null, null, 100, 1)).toBe("少赚 ¥100（1 笔）");
+    expect(earlyExitSidesText(0, 0, 0, 0)).toBeNull();
+    expect(earlyExitSidesText(null, null, null, null)).toBeNull();
+  });
+
+  it("卖出时机：净效果方向在词里，金额恒正", () => {
+    // net = gain − dodge：正 = 少赚占优；负 = 躲过占优（整体少亏）
+    expect(earlyExitNetText(82300 - 435871.36)).toBe("整体少亏 ¥35.4 万");
+    expect(earlyExitNetText(5000)).toBe("整体少赚 ¥5,000");
+    expect(earlyExitNetText(0)).toBe("整体持平");
+    expect(earlyExitNetText(null)).toBeNull();
+  });
+
+  it("卖出时机：方向词与空态文案有契约，且不含祈使表达", () => {
+    expect(EARLY_EXIT_LABELS.dodge).toBe("躲过下跌");
+    expect(EARLY_EXIT_LABELS.gain).toBe("少赚");
+    expect(EARLY_EXIT_LABELS.netPrefix).toBe("净效果");
+    expect(EARLY_EXIT_LABELS.basisNote("2026-12-10")).toBe(
+      "基准日 2026-12-10 净值"
+    );
+    expect(EARLY_EXIT_LABELS.empty).toBe("还没有已配对的卖出记录");
+    expect(EARLY_EXIT_LABELS.pairsTotal(17)).toBe("共 17 笔已配对卖出");
   });
 
   it("分类档位显示名与边界解释逐行与 PRD 一致", () => {
@@ -285,10 +332,13 @@ describe("四态文案（PRD 6.6）：四者不得混用", () => {
 });
 
 describe("状态筛选两档的标签（PRD 6.1）", () => {
-  it("文案与附注明示「只看需关注」等于哪两个区间", () => {
+  it("文案与附注明示「只看需关注」等于哪两个区间（用显示名，不用契约词）", () => {
     expect(STATUS_FILTER_LABELS.all).toBe("全部");
     expect(STATUS_FILTER_LABELS.alerting).toBe("只看需关注");
-    expect(STATUS_FILTER_HINT).toBe("只看需关注 = 减仓区间 + 离场区间");
+    expect(STATUS_FILTER_HINT).toBe("只看需关注 = 跌破短期线 / 跌破长期线");
+    // 契约词不得出现在筛选附注里：消息正文已换成显示名（#3556），
+    // 这里若还写「减仓区间 / 离场区间」，用户在同一页面上要再对一次号
+    expect(STATUS_FILTER_HINT).not.toContain("离场区间");
   });
 });
 

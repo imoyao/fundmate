@@ -5,7 +5,7 @@
 groups = ["default", "dev", "test"]
 strategy = []
 lock_version = "4.5.0"
-content_hash = "sha256:368432775f72d08e1e4172897cd21ca06a548001cd20c51beba2345ef5b08528"
+content_hash = "sha256:01fdf3aa7738aa3955a55533a841b094bc2d6ebad1bb49b206198faaa4bcb7a0"
 
 [[metadata.targets]]
 requires_python = ">=3.12"
@@ -463,11 +463,11 @@ files = [
 
 [[package]]
 name = "chinese-calendar"
-version = "1.11.0"
+version = "1.12.1"
 summary = ""
 files = [
-    {file = "chinese_calendar-1.11.0-py2.py3-none-any.whl", hash = "sha256:6800bf53bd011a8b3e9fbb91805d16210f59648c2d86130dc43c2aa7708207ec"},
-    {file = "chinese_calendar-1.11.0.tar.gz", hash = "sha256:931d9187cbf7bb1dc09685dedb5013e74678bbe03a173d71d46b76afc37f2597"},
+    {file = "chinese_calendar-1.12.1-py3-none-any.whl", hash = "sha256:201168423c879a9584b5cd13054f039a2ff34dad9cf5f822dd1133379983a79e"},
+    {file = "chinese_calendar-1.12.1.tar.gz", hash = "sha256:9355e6398cd360100fab75262971dd28e1ca61cac994ccb3768cfb84b77466fe"},
 ]
 
 [[package]]

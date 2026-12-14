@@ -37,12 +37,12 @@ from app.services.adapters.advisor_source import (
     AdvisorSourceRegistry,
     UnknownAdvisorPlatform,
 )
-from app.services.job_base import SyncJob
+from app.services.job_base import JobStatus, SyncJob
 from app.services.mcp.errors import McpError, McpTokenMissing
 
 
 class AdvisorPortfolioNavSyncJob(SyncJob):
-    """投顾组合净值序列同步（且慢 MCP ``GetPortfolioNavHistory``）。"""
+    """投顾组合净值序列同步（且慢 MCP ``GetPortfolioNavHistoryV2``）。"""
 
     #: 每批组合数。每只组合一次 MCP 调用、返回可达 3000+ 行，10 只是「单事务不过大」与
     #: 「失败重试面不过宽」之间的折中。
@@ -93,7 +93,7 @@ class AdvisorPortfolioNavSyncJob(SyncJob):
         """逐只取净值序列，失败按组合隔离。
 
         与 ``AdvisorPortfolioSyncJob`` 的差别：那边按平台**批量**（概览 / 持仓接口都收
-        多个 code），而 ``GetPortfolioNavHistory`` 的入参只有单个 ``poCode``，没有批量
+        多个 code），而 ``GetPortfolioNavHistoryV2`` 的入参只有单个 ``poCode``，没有批量
         语义（也不该为了省请求去拼——上游没承诺，猜错就是整批空序列）。
 
         失败语义：
@@ -146,6 +146,32 @@ class AdvisorPortfolioNavSyncJob(SyncJob):
         self.stats['degraded'] = int(self.stats.get('degraded') or 0) + 1
         if reason not in reasons:
             reasons.append(reason)
+
+    def _decide_final_status(self) -> JobStatus:
+        """**有 ``errors`` 且零落库 ⇒ FAILED**；部分失败 / 空序列 / 全空仍 SUCCESS。
+
+        与同族 :class:`AdvisorPortfolioSyncJob` 同口径。必须自己兜一层的原因：基类判据
+        ``failed >= total`` 在本 job 会漏判 —— 「抓到了但上游给空序列」（``empty_series``）
+        的组合也计进 ``total``，把分母抬高。4 个组合 = 3 个取数失败 + 1 个空序列时
+        ``3 >= 4`` 不成立 ⇒ 假绿（#3547 实测 id=1418）。``index_daily_job`` 覆盖同因
+        （它的 ``_count_total`` 把源侧未收录也算进分母）。
+
+        为什么零落库等于故障：净值序列每条都是新数据点，抓到就该有行；抓到 0 行只可能
+        是上游给空或全被去重，而后者需要成功抓取（会计入 ``success``）。区别于分红 job
+        的「确实没分红」—— 那是业务上合法的零新增。
+
+        刻意不动：部分失败（``success > 0``）仍 SUCCESS（每天跑，挂一个就红会让红灯常态
+        化，真故障被淹没）；纯空序列轮次（``errors`` 为空）也仍 SUCCESS（计划型 / 钱包型
+        组合上游本就返回 ``[]``，见 :meth:`_validate_data`）。
+
+        已知边界（已钉进测试）：``errors`` 非空但失败占比很小（如 1 失败 + 1 空）也判红。
+        那种形态本轮同样零产出，判红是保守方向；若确认误伤应单独收紧，不加比例阈值。
+        """
+        if self.stats.get('errors') and not self.stats.get('success'):
+            failed = self._failed_target_count()
+            self.logger.error(f'{failed} 个投顾组合取数失败，本轮没有任何净值落库 ⇒ FAILED')
+            return JobStatus.FAILED
+        return JobStatus.SUCCESS
 
     # ── 校验 / 去重 ──
 

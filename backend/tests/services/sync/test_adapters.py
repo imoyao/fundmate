@@ -243,7 +243,7 @@ class TestAkshareAdapter:
         assert records[0]['fund_code'] == '000001'
 
     @patch('app.core.akshare_lazy._AKSHARE')
-    @patch('app.services.adapters.akshare_adapter.get_normalizer')
+    @patch('app.services.adapters.akshare_adapter.price.get_normalizer')
     def test_fetch_stock_list(self, mock_norm, mock_ak, adapter):
         df = pd.DataFrame({'code': ['600519', '000001'], 'name': ['茅台', '平安']})
         mock_ak.stock_info_a_code_name.return_value = df
@@ -258,7 +258,7 @@ class TestAkshareAdapter:
         assert records[0]['symbol'] == 'SH600519'
 
     @patch('app.core.akshare_lazy._AKSHARE')
-    @patch('app.services.adapters.akshare_adapter.get_normalizer')
+    @patch('app.services.adapters.akshare_adapter.price.get_normalizer')
     def test_fetch_stock_price(self, mock_norm, mock_ak, adapter):
         normalizer_mock = MagicMock()
         normalizer_mock.to_sina_code.return_value = 'sh600519'

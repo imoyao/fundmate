@@ -14,7 +14,7 @@ import sqlite3
 
 from sqlalchemy import create_engine, inspect, text
 
-from app.core.migrations import migrate_watchlist_name_snapshot
+from app.core.migrations_watchlist import migrate_watchlist_name_snapshot
 
 from .migrations_pg_fake import PgFake
 

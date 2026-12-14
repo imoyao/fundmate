@@ -48,6 +48,33 @@ def test_get_history_single_value(db):
 
 
 def test_get_history_composite_temperature(db):
+    """#3568：综合温度从不落库，history 改为按 6 分项源当日值回算。
+
+    插两天的分项值：第一天 6 源齐全=50，第二天缺 4 源仅 fear=80 → 80。
+    验证按日回算、日期升序、缺源归一（不再查 market_composites 的落库行）。
+    """
+    base = date.today()
+    for day, fear in ((base - timedelta(days=1), 50.0), (base, 80.0)):
+        db.add(MarketSingleValue(source='jiucaishuo_fear', name='恐贪', value=fear, collected_at=day))
+        if fear == 50.0:  # 仅第一天给齐全分项，综合温度 = 50
+            for src in ('qieman', 'youzhiyouxing', 'jiucaishuo_medium'):
+                db.add(MarketSingleValue(source=src, name=src, value=50.0, collected_at=day))
+            db.add(MarketComposite(source='self_calc', collected_at=day, data={'percent': 50.0}))
+            db.add(MarketComposite(source='jisilu_indicator', collected_at=day, data={'median_pe_temperature': 50.0}))
+    db.commit()
+
+    result = TemperatureService.get_history('composite_temperature', days=90)
+    assert result['source'] == 'composite_temperature'
+    assert result['dates'] == [
+        (base - timedelta(days=1)).strftime('%Y-%m-%d'),
+        base.strftime('%Y-%m-%d'),
+    ]
+    assert result['values'] == [50.0, 80.0]
+    assert result['levels'] == ['适中', '偏高']
+
+
+def test_get_history_composite_ignores_legacy_stored_rows(db):
+    """#3568：即便库里残留旧的 composite_temperature 行，也不再被读取。"""
     db.add(
         MarketComposite(
             source='composite_temperature',
@@ -58,10 +85,7 @@ def test_get_history_composite_temperature(db):
     db.commit()
 
     result = TemperatureService.get_history('composite_temperature', days=90)
-    assert result['source'] == 'composite_temperature'
-    assert result['dates'] == [date.today().strftime('%Y-%m-%d')]
-    assert result['values'] == [55.0]
-    assert result['levels'] == ['适中']
+    assert result['dates'] == []  # 无分项源 → 回算不出点，旧行不出现
 
 
 def test_get_history_days_capped_at_365(db):

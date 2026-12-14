@@ -37,6 +37,7 @@ from loguru import logger
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
+from app.core.coerce import iso_or_none as _iso
 from app.core.database import user_session
 from app.core.time_utils import now_shanghai
 from app.models.mcp_sync_task import STATUS_ERROR, STATUS_RUNNING, STATUS_SUCCESS, McpSyncTask
@@ -191,10 +192,6 @@ def _snapshot(task: Dict[str, Any], *, reused: bool = False) -> Dict[str, Any]:
         'started_at': _iso(task.get('started_at')),
         'finished_at': _iso(task.get('finished_at')),
     }
-
-
-def _iso(value: Optional[datetime]) -> Optional[str]:
-    return value.isoformat() if value is not None else None
 
 
 # ── 去重 / 幂等 ──

@@ -46,8 +46,8 @@ priority = "P1"
 doc_ref = "docs/spec/tech-debt.md:84"
 issue = 0
 verified_at = "2026-11-10"
-evidence = "backend/app/services/today_pnl.py（553 行）+ 首页 views/welcome/components/TodayPnlCard.vue（2026-11-03 上线）"
-criterion = { type = "file", path = "backend/app/services/today_pnl.py", present = true }
+evidence = "backend/app/services/pnl/today_pnl.py（553 行）+ 首页 views/welcome/components/TodayPnlCard.vue（2026-11-03 上线）"
+criterion = { type = "file", path = "backend/app/services/pnl/today_pnl.py", present = true }
 
 [[debt]]
 id = "TD-004"

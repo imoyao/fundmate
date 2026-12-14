@@ -128,6 +128,7 @@ import {
 } from "@/api/positions";
 import type { Position } from "@/api/types";
 import { EXCHANGE_PREFIX_RE } from "./manualView/manualEntryModel";
+import { getVenueLabel } from "@/constants/market";
 
 defineOptions({ name: "VenueTransferForm" });
 
@@ -185,7 +186,7 @@ const toSymbol = computed(() => {
 });
 
 function venueLabel(venue: string): string {
-  return venue === "EXCHANGE" ? "场内" : "场外";
+  return getVenueLabel(venue);
 }
 
 const inputValid = computed(() => {

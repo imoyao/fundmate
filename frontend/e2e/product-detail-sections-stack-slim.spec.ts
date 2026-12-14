@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -20,7 +21,7 @@ import { injectSupabaseSession } from "./support/session";
 
 const SYMBOL = "000961";
 const NAME = "沪深300ETF联接A";
-const HOST_API = /^https?:\/\/[^/]+\/api\//;
+const HOST_API = API_ROUTE;
 
 const PERF_STUB = {
   fund_kind: "fund",

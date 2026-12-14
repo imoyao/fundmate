@@ -21,6 +21,8 @@ from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import Security
 from app.domains.transactions.models import Transaction
+from app.services.common.position_scope import exclude_shadow
+from app.services.common.symbol_scope import build_transaction_symbol_conditions, query_positions_by_symbol
 from app.services.nav_service import NavService
 from app.services.performance.xirr_engine import (
     calculate_modified_dietz,
@@ -29,8 +31,6 @@ from app.services.performance.xirr_engine import (
     generate_portfolio_cashflows,
 )
 from app.services.performance.xirr_outcome import xirr_fields
-from app.services.position_scope import exclude_shadow
-from app.services.symbol_scope import build_transaction_symbol_conditions, query_positions_by_symbol
 
 
 class XirrScopeParameterError(ValueError):
@@ -358,7 +358,7 @@ def calculate_symbol_xirr(
 
     口径要点：
 
-    - 持仓匹配与详情页「我的持仓」区块**同一口径**（`services/symbol_scope.py`，#1966），
+    - 持仓匹配与详情页「我的持仓」区块**同一口径**（`services/common/symbol_scope.py`，#1966），
       否则会出现「列表有三行、年化只算了两行」的自相矛盾页面；
     - 流水匹配走 `symbol_norm` 身份键（`build_transaction_symbol_conditions`）：
       **不再**先取持仓拿真实写法再 `IN`（两步法的前提「持仓与流水写法一致」不成立，

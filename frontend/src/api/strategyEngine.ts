@@ -19,6 +19,16 @@ import { http } from "@/utils/http";
 /** 策略引擎端点前缀（与 allocation 共用 `/api/strategy/` 前缀，故 BASE_URL 不带 engine） */
 const BASE_URL = "/api/strategy/";
 
+/**
+ * 诊断页三个端点的单独超时（毫秒）。
+ *
+ * 真库 157 个持仓 / 588 笔流水实测：strategies≈0s、diagnosis≈2s、behavior 6～13s，
+ * 全局默认 10s（utils/http/index.ts）会把慢的那次误报成「诊断信号加载失败」——
+ * 后端其实返回 200（2026-12-10 日志实测）。这里按接口放宽；失败仍由 composable
+ * 按字段降级，绝不把超时伪装成 0 / 空。
+ */
+const DIAGNOSIS_TIMEOUT_MS = 30000;
+
 /** 信号动作：规则被触发的**客观状态**，不是投资建议 */
 export type SignalAction = "buy" | "hold" | "reduce" | "sell" | "watch";
 
@@ -131,6 +141,16 @@ export interface BehaviorProfile {
   profitable_sell_ratio: number | null;
   /** 提前卖出的机会成本（元）。**可能为负**：负数表示提前卖出反而躲过了下跌，须如实显示 */
   early_exit_cost: number | null;
+  /**
+   * 卖出时机拆分（2026-12-10 重设计）：两桶**恒 ≥ 0**，方向语义由字段名承载，
+   * 展示层不再消费带符号的 `early_exit_cost`。无已配对卖出时四个字段都为 null。
+   */
+  early_exit_dodge_amount: number | null;
+  /** 卖后净值更低的笔数（躲过下跌） */
+  early_exit_dodge_count: number | null;
+  early_exit_gain_amount: number | null;
+  /** 卖后净值更高的笔数（少赚） */
+  early_exit_gain_count: number | null;
   classified_as: string;
   /** 分类中文标签，如「趋势交易」「长期持有」；样本不足时后端给「样本不足，暂不判定」 */
   classified_label: string;
@@ -144,6 +164,18 @@ export interface BehaviorData {
   summary: {
     symbol_count: number;
     total_early_exit_cost: number;
+    /**
+     * 卖出时机拆分（躲过下跌 / 少赚两桶，恒 ≥ 0）+ 基准日。
+     * 全部标的都没有已配对卖出 ⇒ null，前端显「—」而非 ¥0。
+     * `window_end` 就是「从什么时候不卖」的答案：口径说明必须显性展示它。
+     */
+    early_exit_split: {
+      dodge_amount: number;
+      dodge_count: number;
+      gain_amount: number;
+      gain_count: number;
+      window_end: string | null;
+    } | null;
     avg_hold_days: number | null;
     avg_chase_buy_ratio: number | null;
     dominant_style: string;
@@ -219,7 +251,9 @@ export function clearAllocation(portfolioId?: number | null) {
 export function getEngineStrategies() {
   return http.request<{ data: EngineStrategyMeta[]; message: string }>(
     "get",
-    `${BASE_URL}engine/strategies/`
+    `${BASE_URL}engine/strategies/`,
+    undefined,
+    { timeout: DIAGNOSIS_TIMEOUT_MS }
   );
 }
 
@@ -241,7 +275,8 @@ export function getEngineDiagnosis(codes?: string[]) {
   return http.request<{ data: DiagnosisData; message: string }>(
     "get",
     `${BASE_URL}engine/diagnosis/`,
-    { params, paramsSerializer: REPEAT_ARRAY_SERIALIZER }
+    { params, paramsSerializer: REPEAT_ARRAY_SERIALIZER },
+    { timeout: DIAGNOSIS_TIMEOUT_MS }
   );
 }
 
@@ -249,7 +284,9 @@ export function getEngineDiagnosis(codes?: string[]) {
 export function getEngineBehavior() {
   return http.request<{ data: BehaviorData; message: string }>(
     "get",
-    `${BASE_URL}engine/behavior/`
+    `${BASE_URL}engine/behavior/`,
+    undefined,
+    { timeout: DIAGNOSIS_TIMEOUT_MS }
   );
 }
 

@@ -42,6 +42,7 @@ import requests
 from loguru import logger
 
 from app.core.constants import DEFAULT_REQUEST_TIMEOUT, USER_AGENT
+from app.core.symbol_utils import EXCHANGE_PREFIXES
 from app.services.mcp import get_provider
 from app.services.mcp.credentials import is_configured, resolve_token
 
@@ -106,7 +107,7 @@ def to_wind_code(symbol: str) -> Optional[str]:
     raw = (symbol or '').strip().upper()
     if '.' in raw:
         code, _, suffix = raw.partition('.')
-        if len(code) == 6 and code.isdigit() and suffix in ('SH', 'SZ', 'BJ'):
+        if len(code) == 6 and code.isdigit() and suffix in EXCHANGE_PREFIXES:
             return f'{code}.{suffix}'
         return None
     if len(raw) != 6 or not raw.isdigit():

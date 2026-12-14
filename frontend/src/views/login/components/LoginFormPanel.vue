@@ -60,6 +60,16 @@
         </span>
       </el-button>
 
+      <!-- 演示账户入口：仅 vite dev + VITE_DEMO_MODE=1（见 utils/demoMode）。
+           放在登录方式列表的末位（用户 2026-12-09 定位：左上角悬浮钮太突兀）；
+           link 形态保持 button 语义，demo-mode-switch.spec 按 role 定位不受影响。
+           production 构建里 isDemoMode 恒为 false，整个分支被 tree-shake。 -->
+      <div v-if="isDemoMode" class="mt-3 flex justify-center">
+        <el-button link size="small" type="primary" @click="enterDemo">
+          演示账户进入
+        </el-button>
+      </div>
+
       <!-- 注册成功提示 -->
       <div
         v-if="!p.isRegisterMode && p.showRegisterSuccess"
@@ -79,6 +89,7 @@ import Motion from "../utils/motion";
 import BrandLogo from "@/components/BrandLogo/index.vue";
 import LoginFormFields from "./LoginFormFields.vue";
 import SoftBanner from "@/components/SoftBanner/index.vue";
+import { enterDemo, isDemoMode } from "@/utils/demoMode";
 import type { useLogin } from "../composables/useLogin";
 
 defineOptions({ name: "LoginFormPanel" });

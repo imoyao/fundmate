@@ -66,7 +66,7 @@ def _signal(code='trend_following', action='reduce', as_of='2026-11-28', symbol=
 
 
 def test_build_signal_message_fields():
-    """标题含标的名 + 策略名 + 目标区间；正文含 as_of、前后状态与合规声明。"""
+    """标题含标的名 + 策略名 + 目标状态（显示名）；正文含 as_of、前后状态与合规声明。"""
     title, body = sa.build_signal_message(
         name='沪深300',
         symbol='000300',
@@ -75,20 +75,54 @@ def test_build_signal_message_fields():
         to_action='reduce',
         as_of=D1,
     )
-    assert title == '趋势跟踪：沪深300 进入减仓区间'
+    assert title == '趋势跟踪：沪深300 跌破短期线、长期线上方'
     assert '按 2026-11-28 的净值判定' in body
     assert '沪深300（000300）' in body
     assert '「趋势跟踪」规则下' in body
-    assert '由「持有区间」变为「减仓区间」' in body
-    assert '这是规则触发的状态变化，不是买卖建议' in body
-    assert '该状态持续期间不会重复提醒' in body
+    assert '由「站上短期线、趋势待确认」变为「跌破短期线、长期线上方」' in body
+    # 规则解释（与页面 ACTION_EXPLAINS 同一句）必须带出来，用户才能自己复算
+    assert '净值跌破 20 日线，但仍高于 60 日线' in body
+    assert '不是买卖建议' in body
+    assert '同一状态持续期间不再重复提醒' in body
+    # 页面指路：消息点不进去时，至少告诉用户去哪看现场
+    assert '「策略配置」页查看' in body
     # 列宽约束：title 120 / body 500
     assert len(title) <= 120
     assert len(body) <= 500
 
 
-def test_build_signal_message_sell_wording():
-    """sell 的通知措辞（PRD 5.2 的第二个示例）。"""
+def test_build_signal_message_carries_nav_and_slow_ma():
+    """带 metrics 时正文写出净值与最长均线两个数——用户能拿页面上的数字对上。"""
+    title, body = sa.build_signal_message(
+        name='中证500',
+        symbol='000905',
+        strategy_name='趋势跟踪',
+        from_action='reduce',
+        to_action='sell',
+        as_of=D1,
+        facts=' 1.1234（60 日线 1.1567）',
+    )
+    assert '按 2026-11-28 的净值 1.1234（60 日线 1.1567）' in body
+    # 带 facts 时不再出现「净值判定」这种不含数字的句式
+    assert '净值判定' not in body
+    assert len(body) <= 500
+
+
+def test_nav_facts_picks_longest_window_and_rejects_dirty_values():
+    """`_nav_facts`：取最大窗口的均线；缺净值/全脏值返回空串，不渲染任何数字。"""
+    assert sa._nav_facts({'nav': 1.1234, 'ma20': 1.2, 'ma60': 1.1567}) == ' 1.1234（60 日线 1.1567）'
+    # 只有净值、没有任何均线：仍给出净值，但不说「X 日线」
+    assert sa._nav_facts({'nav': 1.1234}) == ' 1.1234'
+    # 脏值：bool 是 int 子类，最容易被静默渲染成 1.0000
+    assert sa._nav_facts({'nav': True, 'ma60': 1.1567}) == ''
+    assert sa._nav_facts({'nav': '1.12', 'ma60': 1.1567}) == ''
+    assert sa._nav_facts({'nav': 1.1234, 'ma60': True}) == ' 1.1234'
+    assert sa._nav_facts(None) == ''
+    assert sa._nav_facts({}) == ''
+
+
+def test_sell_title_uses_display_name_not_contract_word():
+    """标题用显示名「跌破长期线」，不是契约词「离场区间」（后者页面搜不到）。"""
     title, body = sa.build_signal_message(
         name='中证500',
         symbol='000905',
@@ -97,8 +131,9 @@ def test_build_signal_message_sell_wording():
         to_action='sell',
         as_of=D1,
     )
-    assert title == '趋势跟踪：中证500 进入离场区间'
-    assert '由「减仓区间」变为「离场区间」' in body
+    assert title == '趋势跟踪：中证500 跌破长期线'
+    assert '离场区间' not in title and '离场区间' not in body
+    assert '由「跌破短期线、长期线上方」变为「跌破长期线」' in body
 
 
 def test_build_signal_message_falls_back_to_symbol_when_name_missing():
@@ -175,7 +210,10 @@ def test_two_strategies_on_same_symbol_yield_two_candidates():
     assert all(c['source_type'] == NotificationSourceType.STRATEGY_SIGNAL.value for c in candidates)
     # 标题必须带各自的策略名，否则两条消息看起来一模一样
     titles = {c['title'] for c in candidates}
-    assert titles == {'趋势跟踪：沪深300 进入减仓区间', '波段交易：沪深300 进入减仓区间'}
+    assert titles == {
+        '趋势跟踪：沪深300 跌破短期线、长期线上方',
+        '波段交易：沪深300 跌破短期线、长期线上方',
+    }
 
 
 def test_duplicate_signal_for_same_key_is_deduped():
@@ -341,6 +379,10 @@ def test_module_constants_match_design():
         'sell': '离场区间',
         'watch': '观望',
     }
+    # 消息用的是显示名（与前端 ACTION_DISPLAY/ACTION_EXPLAINS 逐字一致，由跨语言测试钉住）
+    assert sa.ACTION_DISPLAY['sell'] == '跌破长期线'
+    assert sa.ACTION_DISPLAY['reduce'] == '跌破短期线、长期线上方'
+    assert '60 日线' in sa.ACTION_EXPLAINS['sell']
 
 
 def test_strategy_names_are_not_hardcoded():

@@ -54,6 +54,7 @@ title: 设计哲学与决策记录 (ADR)
 | `rebalance-interpretation-paid-feature.md` | 调仓解读付费功能：L1 聚合提醒 → L3 跨组合对比 → L4 LLM 深度解读（「说的 vs 做的」分歧识别）；对比口径=基金代码级重合（非股票穿透）、权益边界按 fund_type 剔货基/债基、合规只陈述客观事实；§7.1 L3 设计已对齐 | L3 已实施（PR #3257），L1/L4 待实现 |
 | `strategy-signal-alert-design.md` | 策略状态跃迁预警（增量）：新表 `strategy_signal_states` 与「跃迁才通知」判定表（8 条不通知场景）、`strategy_signal` job 走每日调度 22:45 的准入论证与四处注册点、多家庭 keyset 遍历 + 逐家庭事务、请求/调度两条事务边界与「先通知后快照」顺序、诊断页策略多选与「只看需关注」的竞态与行显示规则 | 设计定稿（2026-12-01），待实现 |
 | `agent-relative-time.md` | Agent 相对时间归一化：相对时间词由模型只选 `period` 枚举、服务端纯函数算绝对区间；口径表（`last_3_months` 日历月 vs `last_90_days`、自然月/季度/年、ISO 周、月末钳位）；四条裁决（period 优先、只给日期降级 custom、缺一端保留全期、非法不静默截断）；缓存契约（区间表在日期行之前）与 4 个变异探针 | 已实现（feat/relative-time-normalization） |
+| `strategy-behavior-metrics-redesign.md` | 卖出时机重设计：early_exit 逐笔分桶（躲过/少赚双正数）+ 总览聚合纯函数 `early_exit_split_summary`、`window_end` 基准日显性化、前端双桶方向词展示（带符号契约保留不删）、`MetricLabel` 口径解释 Teleport 浮层（单例互斥 + Escape/点外/滚动三关闭通道）、总览横条改指标卡网格；守卫基线增量申报与验收判据 7 条 | 已实现（feat/strategy-metrics-redesign，PR #3549） |
 
 ### 设计文档 ↔ issue 反链（2026-08-08 triage）
 
@@ -63,6 +64,7 @@ title: 设计哲学与决策记录 (ADR)
 | [#782](https://github.com/imoyao/fundmate/issues/782) | 资产简记和投资记录页面设计 | Ⅱ 重要不紧急 | 设计文档基线 | 设计正文在 issue 内；关联 `docs/features/holding-record.md` |
 | [#808](https://github.com/imoyao/fundmate/issues/808) | 「探市」体验版设计文档与任务计划 | Ⅱ 重要不紧急 | 设计文档基线 | 设计正文在 issue 内；关联 `docs/spec/temperature-architecture-plan.md` |
 | [#817](https://github.com/imoyao/fundmate/issues/817) | 鹦鹉螺 nautilus 作为 logo | Ⅳ 不重要不紧急 | 部分实现（正式稿未产出、清晰度待验证、跨站未统一） | `brand-v1.7.md` §5 / §实现对齐清单 |
+| `agent-mcp-tool-bridge.md` | 账本精灵 × MCP 工具桥：白名单只读工具接入 agent 工具面（真源=采样表、inputSchema 落库、懒加载+TTL、审计与截断），策展目录/能力映射与 agent 能力面解耦 | B1 已实施（2026-12-10，PR #3530）；B2（万得接入/定期刷新/白名单扩容）另开卡 |
 
 > **维护约定（文档↔issue 双向交叉引用）**：设计文档须回链其跟踪 issue，issue 评论区须标注对应文档路径；两侧描述不一致时按「文档↔历史差异必须拉平」处理——要么改文档、要么开 issue 跟踪，不留悬空描述。反链总表见 `docs/spec/roadmap.md` §3。
 >

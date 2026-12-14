@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ref } from "vue";
 import type { DiagnosisData } from "@/api/strategyEngine";
+import type { DiagnosisFocus } from "../components/diagnosisModel";
 
 /**
  * `useStrategyConfig` 的筛选态与请求竞态（设计 §2.4 / §7.1，PRD 6.2 / 6.3）。
@@ -205,6 +207,37 @@ describe("请求竞态：只采纳最后一次（PRD 6.3 / 验收 12）", () => 
   });
 });
 
+describe("行为画像失败：局部降级，不拖垮诊断信号（2026-12-10）", () => {
+  it("行为接口超时时诊断信号照常可见，且 diagnosisError 为 false", async () => {
+    mocks.getEngineBehavior.mockRejectedValueOnce(
+      new Error("timeout of 10000ms exceeded")
+    );
+    const {
+      loadDiagnosis,
+      diagnosis,
+      diagnosisError,
+      behaviorError,
+      visibleItems
+    } = useStrategyDiagnosis();
+    await loadDiagnosis();
+
+    expect(diagnosisError.value).toBe(false);
+    expect(behaviorError.value).toBe(true);
+    expect(diagnosis.value?.items).toHaveLength(1);
+    expect(visibleItems.value).toHaveLength(1);
+  });
+
+  it("诊断接口自身失败时仍进入失败态", async () => {
+    mocks.getEngineDiagnosis.mockRejectedValueOnce(new Error("500"));
+    const { loadDiagnosis, diagnosisError, behaviorError } =
+      useStrategyDiagnosis();
+    await loadDiagnosis();
+
+    expect(diagnosisError.value).toBe(true);
+    expect(behaviorError.value).toBe(false);
+  });
+});
+
 describe("用户清空勾选：不发请求 + 视图为空（设计 §2.4 最容易写错处）", () => {
   it("清空勾选不请求，visibleItems 为空", async () => {
     const { loadDiagnosis, onStrategyChange, visibleItems, selectionEmpty } =
@@ -288,6 +321,66 @@ describe("重置筛选（P1-3）", () => {
     expect(statusFilter.value).toBe("alerting");
     resetFilters();
     expect(statusFilter.value).toBe("all");
+  });
+});
+
+describe("深链焦点（#3557）", () => {
+  it("带 strategy 焦点：首屏只按该策略请求，并把选择回填成它", async () => {
+    const focus = ref<DiagnosisFocus | null>({
+      symbol: "000001",
+      strategy: "swing"
+    });
+    const { loadDiagnosis, selectedStrategyCodes, highlightSymbol } =
+      useStrategyDiagnosis(focus);
+    await loadDiagnosis();
+
+    // 一次请求、直接带 code（不是「先全量再筛一次」——真库全量要读遍净值序列）
+    expect(mocks.getEngineDiagnosis).toHaveBeenCalledTimes(1);
+    expect(mocks.getEngineDiagnosis).toHaveBeenCalledWith(["swing"]);
+    // 选择器必须与「这次请求实际用了什么」一致，否则页面显示全选却只有一条策略的信号
+    expect(selectedStrategyCodes.value).toEqual(["swing"]);
+    expect(highlightSymbol.value).toBe("000001");
+  });
+
+  it("只有 symbol 焦点：策略仍是全量，不传 strategy", async () => {
+    const focus = ref<DiagnosisFocus | null>({
+      symbol: "000001",
+      strategy: null
+    });
+    const { loadDiagnosis, highlightSymbol } = useStrategyDiagnosis(focus);
+    await loadDiagnosis();
+
+    const [firstArg] = mocks.getEngineDiagnosis.mock.calls[0];
+    expect(firstArg).toBeUndefined();
+    expect(highlightSymbol.value).toBe("000001");
+  });
+
+  it("resetFilters 清空焦点：高亮与提示条随之消失", async () => {
+    const focus = ref<DiagnosisFocus | null>({
+      symbol: "000001",
+      strategy: "swing"
+    });
+    const { loadDiagnosis, resetFilters, highlightSymbol, focusStrategy } =
+      useStrategyDiagnosis(focus);
+    await loadDiagnosis();
+    expect(focusStrategy.value).toBe("swing");
+
+    resetFilters();
+
+    expect(focus.value).toBeNull();
+    expect(highlightSymbol.value).toBeNull();
+    expect(focusStrategy.value).toBeNull();
+  });
+
+  it("无焦点时行为与改造前一致（回归）", async () => {
+    const { loadDiagnosis, selectedStrategyCodes, highlightSymbol } =
+      useStrategyDiagnosis();
+    await loadDiagnosis();
+
+    const [firstArg] = mocks.getEngineDiagnosis.mock.calls[0];
+    expect(firstArg).toBeUndefined();
+    expect(selectedStrategyCodes.value).toEqual(["trend_following", "swing"]);
+    expect(highlightSymbol.value).toBeNull();
   });
 });
 

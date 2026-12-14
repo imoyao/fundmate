@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 from app.core import database  # 晚绑定：属性在调用时解析，勿改成 from-import（#1608）
-from app.core.symbol_utils import derive_security_type
+from app.core.symbol_utils import EXCHANGE_PREFIXES, derive_security_type
 from app.domains.positions.models import Position
 from app.domains.securities.models import Security
 
@@ -45,7 +45,7 @@ def _ensure_all_models():
 def _split_symbol(symbol: str):
     """SH/SZ/BJ 前缀代码 → (market, code)；纯 6 位数字按首位推断市场；否则 (None, symbol)。"""
     s = symbol or ''
-    if s[:2] in ('SH', 'SZ', 'BJ'):
+    if s[:2] in EXCHANGE_PREFIXES:
         return s[:2], s[2:]
     if len(s) == 6 and s.isdigit():
         if s[0] in '69':

@@ -64,7 +64,7 @@ from app.core.constants import PositionSource
 from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.positions.state import is_covered_by_anchor, mark_position_cleared
-from app.services.pnl_service import compute_redeem_realized_cents
+from app.services.pnl.pnl_service import compute_redeem_realized_cents
 from app.services.position_write_support import (
     _fee_breakdown_kwargs,
     _get_asset_type,

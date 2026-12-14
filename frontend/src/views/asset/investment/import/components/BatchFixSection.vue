@@ -44,6 +44,15 @@ function onSelect() {
       <el-tag size="small" effect="dark" :type="tagType">
         {{ count }} 条
       </el-tag>
+      <!-- 整类动作（如「全部跳过」）属于分区头，不属于「填入代码」那一行：
+           放在动作行会让四个分区动作换行成两行、卡片高低不齐（同屏读取碎裂）。 -->
+      <div
+        v-if="$slots['head-actions']"
+        class="bf-section-head-actions"
+        @click.stop
+      >
+        <slot name="head-actions" />
+      </div>
     </div>
     <p v-if="metaText" class="bf-section-meta">
       {{ metaText }}
@@ -60,11 +69,11 @@ function onSelect() {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 12px;
   cursor: pointer;
   background: var(--bg-subtle);
   border: 1px solid var(--border-default);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
   transition: border-color 0.2s;
 }
 
@@ -80,8 +89,15 @@ function onSelect() {
 .bf-section-header {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
+}
+
+.bf-section-head-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-left: auto;
 }
 
 .bf-section-label {
@@ -110,7 +126,7 @@ function onSelect() {
 .bf-section-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
 }
 

@@ -3,6 +3,7 @@
 # Date : 2026/6/3 23:21
 # File : test_orchestrator.py
 # tests/services/importer/test_orchestrator.py
+import json
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -245,6 +246,76 @@ def test_commit_from_preview_without_breakdown_stays_unsplit(db):
     assert txn.stamp_duty is None
     assert txn.transfer_fee is None
     assert txn.other_fee is None
+
+
+def test_commit_from_preview_lands_nav_provenance_extra(db):
+    """#3565：预览行带 nav_basis/nav_source → 落库 extra JSON 存净值溯源。
+
+    容差提精度落库的是反推修正值（0.9316），extra 里必须保留被覆盖前的
+    源列 2 位原值（0.93），用户核对时才看得到「这笔净值原来是多少」。
+    """
+    ledger = Ledger(name='天天基金', ledger_type='fund', family_id=1)
+    db.add(ledger)
+    db.commit()
+
+    orch = ImportOrchestrator(db, family_id=1)
+    row = {
+        'symbol': '014330',
+        'name': '国联优势产业混合C',
+        'type': 'fund',
+        'op_type': 'buy',
+        'amount': 40.88,
+        'quantity': 43.88,
+        'price': 0.9316,
+        'fee': 0.0,
+        'trade_date': '2026-08-01',
+        'account_name': '天天基金',
+        'ledger_id': ledger.id,
+        'contract_id': 'TXN-NAV-PROV',
+        # #3565 净值溯源：parse 阶段容差提精度后随预览行回传的两个键
+        'nav_basis': 'implied',
+        'nav_source': 0.93,
+        'source': 'standard_fund',
+        'import_hash': 'h-nav-prov',
+    }
+    result = orch.commit_from_preview([row])
+    assert result['imported'] == 1
+    txn = db.query(Transaction).filter_by(import_hash='h-nav-prov').first()
+    assert txn is not None
+    assert txn.extra is not None
+    extra = json.loads(txn.extra)
+    assert extra['nav_basis'] == 'implied'
+    assert float(Decimal(extra['nav_source'])) == pytest.approx(0.93, abs=1e-6)
+
+
+def test_commit_from_preview_without_nav_keys_lands_no_extra(db):
+    """#3565：预览行不带溯源键（存量前端）→ extra 不落净值溯源字段。"""
+    ledger = Ledger(name='天天基金', ledger_type='fund', family_id=1)
+    db.add(ledger)
+    db.commit()
+
+    orch = ImportOrchestrator(db, family_id=1)
+    row = {
+        'symbol': '014330',
+        'name': '国联优势产业混合C',
+        'type': 'fund',
+        'op_type': 'buy',
+        'amount': 40.88,
+        'quantity': 43.88,
+        'price': 0.9316,
+        'fee': 0.0,
+        'trade_date': '2026-08-01',
+        'account_name': '天天基金',
+        'ledger_id': ledger.id,
+        'contract_id': 'TXN-NAV-NO-PROV',
+        'source': 'standard_fund',
+        'import_hash': 'h-nav-no-prov',
+    }
+    result = orch.commit_from_preview([row])
+    assert result['imported'] == 1
+    txn = db.query(Transaction).filter_by(import_hash='h-nav-no-prov').first()
+    assert txn is not None
+    assert not txn.extra or 'nav_basis' not in json.loads(txn.extra)
 
 
 def test_commit_cash_missing_ledger_counts_skipped(db):
@@ -1323,3 +1394,224 @@ def test_preview_flags_contradictory_amount_and_shares(db):
     assert row['price'] == pytest.approx(1.0)
     assert row['nav_warning']
     assert '请核对' in row['nav_warning']
+
+
+def _seed_position(db, *, symbol, symbol_norm, asset_type, ledger_id, quantity=1_000_000):
+    """建一条既有持仓（够断言身份键即可，金额口径不是本组用例的被测对象）。"""
+    pos = Position(
+        symbol=symbol,
+        symbol_norm=symbol_norm,
+        name='测试持仓',
+        market='CN_A',
+        asset_type=asset_type,
+        ledger_id=ledger_id,
+        family_id=1,
+        quantity=quantity,
+        avg_price=10000,
+        ownership_status='active',
+        source='manual',
+    )
+    db.add(pos)
+    db.commit()
+    return pos
+
+
+def _seed_fund_position(db, *, symbol, ledger_id, quantity=3_213_765):
+    """既有场外持仓（160222 国泰食品饮料 LOF，走腾讯理财通场外申购）。
+
+    `symbol_norm` 不手填：由 `Position` 的 mapper 事件按 `symbol_identity` 算，
+    正是本组用例要验证的那条链路。
+    """
+    pos = Position(
+        symbol=symbol,
+        name='国泰国证食品饮料行业(LOF)A',
+        market='CN_A',
+        asset_type='fund',
+        ledger_id=ledger_id,
+        family_id=1,
+        quantity=quantity,
+        avg_price=6416,
+        ownership_status='active',
+        source='manual',
+    )
+    db.add(pos)
+    db.commit()
+    return pos
+
+
+def _capture_records(monkeypatch, orch):
+    """拦在 `commit` 前抓 StandardTransactionRecord，只验「预览行 → 记录」这段口径。"""
+    captured = []
+
+    def _fake_commit(records):
+        captured.extend(records)
+        return {'imported': 0, 'skipped': 0, 'orphan_count': 0, 'errors': []}
+
+    monkeypatch.setattr(orch, 'commit', _fake_commit)
+    return captured
+
+
+def test_commit_from_preview_passes_venue_to_record(db, monkeypatch):
+    """#1662：预览行自带的 venue 必须透传到记录（此前被整段丢弃、只按 type 推断）。
+
+    丢了这一步，落库阶段就只剩 `venue_of_asset_type(type)` 这一个信号，凡是「品种推不出
+    场所」的标的（场内货基 / 场内 LOF）都会被推成缺省值，于是预览与落库各说一套形态。
+    这条用例钉住的是**连线本身**：记录里必须带着来源声明的场所。
+
+    变异探针：把 `venue=` 改成 `None`，本用例转红。
+    """
+    orch = ImportOrchestrator(db, family_id=1)
+    captured = _capture_records(monkeypatch, orch)
+    orch.commit_from_preview(
+        [
+            {
+                'symbol': 'SH970164',
+                'name': '银河水星现金添利',
+                'type': 'money_fund',
+                'venue': 'EXCHANGE',
+                'op_type': 'buy',
+                'amount': 100.0,
+                'trade_date': '2026-12-08',
+                'ledger_id': 1,
+                'source': 'ths_stock',
+                'import_hash': 'h-venue-pass-1',
+            }
+        ]
+    )
+    assert [r.venue for r in captured] == ['EXCHANGE']
+
+
+def test_commit_from_preview_honours_user_chosen_exchange_venue(db):
+    """用户在预览页把 160222 改成「场内」→ 落 `EXCHANGE:SZ160222`，与场外行**并存**。
+
+    为什么这必须成立：LOF 场外可申赎、场内可买卖、还能转托管，同一个 160222 在
+    同一账户下**本来就可能同时有场外份额与场内份额**。身份键带 venue 正是为了让
+    这两条持仓各算各的份额；把场内买入错记到场外行上，等于把两种可交易性不同的
+    份额混成一个数。
+
+    ## 为什么「`fund` + `EXCHANGE`」不再被判为矛盾（撤销 #3504 的 `compatible_venue`）
+
+    #3504 把这对组合当自相矛盾拒绝采信，前提是「这条 venue 是 `catalog_enrich` 猜的」
+    —— 当时它对 16x 一律给 EXCHANGE，确实是猜。但 LOF 的本质就是同一只 `fund` 可以在
+    场内交易，那道闸门把**用户显式确认的场内买入**一并挡掉了（D165）。本 PR 改的是
+    猜测的源头（16x 不再判场所），采信规则回到唯一一条：**显式 venue 优先**。
+
+    变异探针：删掉 `orchestrator_commit` 里的 `venue=row.get('venue')`，本用例转红
+    （positions 只剩 1 条：场内买入被并进场外行）。
+    """
+    ledger = Ledger(name='腾讯理财通', ledger_type='fund', family_id=1)
+    db.add(ledger)
+    db.commit()
+    _seed_fund_position(db, symbol='160222', ledger_id=ledger.id)
+
+    orch = ImportOrchestrator(db, family_id=1)
+    orch.commit_from_preview(
+        [
+            {
+                'symbol': '160222',
+                'name': '国泰国证食品饮料行业(LOF)A',
+                'type': 'fund',
+                'venue': 'EXCHANGE',  # 用户在预览页选「场内」
+                'op_type': 'buy',
+                'amount': 10000.0,
+                'quantity': 1558712,
+                'price': 0.6416,
+                'fee': 0.0,
+                'trade_date': '2026-06-10',
+                'confirm_date': '2026-06-11',
+                'account_name': '腾讯理财通',
+                'ledger_id': ledger.id,
+                'source': 'ai_txn',
+                'import_hash': 'h-venue-exchange-lof',
+            }
+        ]
+    )
+
+    rows = sorted((p.symbol, p.symbol_norm) for p in db.query(Position).all())
+    assert rows == [('160222', 'OTC:160222'), ('SZ160222', 'EXCHANGE:SZ160222')], (
+        '场内买入的 LOF 必须落成 EXCHANGE:SZ160222，且不得与场外裸码行合并'
+    )
+
+
+def test_commit_from_preview_defaults_lof_to_otc_when_venue_absent(db):
+    """预览行没有 venue（AI 识别无来源）→ 按 type 缺省**场外**：加仓既有 OTC 行、不新建。
+
+    这是默认口径：LOF 场内外都能买，代码段判不出这一笔在哪买，缺省取场外——
+    与基金直销/代销是主流来源的现实一致，也让场内货基之外的历史路径行为不变。
+
+    变异探针：把 `resolve_venue` 换成「按代码段判场内」（旧 `is_listed_fund_code`），
+    本用例转红（16x 被当 ETF 判 EXCHANGE，新建出第二条持仓）。
+    """
+    ledger = Ledger(name='腾讯理财通', ledger_type='fund', family_id=1)
+    db.add(ledger)
+    db.commit()
+    _seed_fund_position(db, symbol='160222', ledger_id=ledger.id)
+
+    orch = ImportOrchestrator(db, family_id=1)
+    orch.commit_from_preview(
+        [
+            {
+                'symbol': '160222',
+                'name': '国泰国证食品饮料行业(LOF)A',
+                'type': 'fund',
+                # venue 缺省：真实 AI 路径没有来源信号
+                'op_type': 'buy',
+                'amount': 10000.0,
+                'quantity': 1558712,
+                'price': 0.6416,
+                'fee': 0.0,
+                'trade_date': '2026-06-10',
+                'confirm_date': '2026-06-11',
+                'account_name': '腾讯理财通',
+                'ledger_id': ledger.id,
+                'source': 'ai_txn',
+                'import_hash': 'h-venue-default-otc',
+            }
+        ]
+    )
+
+    rows = [(p.symbol, p.symbol_norm) for p in db.query(Position).all()]
+    assert rows == [('160222', 'OTC:160222')], '无来源时必须加仓既有场外行，不得新建场内仓'
+
+
+def test_commit_from_preview_keeps_parser_source(db):
+    """批量导入的来源必须落到流水与新建持仓上（2026-12-14 ledger 15 事故）。
+
+    事故：303 笔理财通批量导入全落成 ``source='manual'``——``_build_import_data``
+    没把 ``record.source`` 放进数据字典，``position_buy_command`` 的
+    ``data.get('source') or MANUAL`` 就恒取 manual。后果不只是账面看不出数据从哪来：
+    ``compute_record_hash`` 的 source 维度也随之漂移，跨来源判重少一个锚点。
+
+    变异探针：删掉 ``_build_import_data`` 返回字典里的 ``'source'`` 键 ⇒ 本用例转红
+    （流水与持仓都会退回 manual）。
+    """
+    ledger = Ledger(name='腾讯理财通', ledger_type='fund', family_id=1)
+    db.add(ledger)
+    db.commit()
+
+    orch = ImportOrchestrator(db, family_id=1)
+    orch.commit_from_preview(
+        [
+            {
+                'symbol': '160222',
+                'name': '国泰国证食品饮料行业指数证券投资基金A类',
+                'type': 'fund',
+                'op_type': 'buy',
+                'amount': 1000.0,
+                'quantity': 869.0362,
+                'price': 1.1507,
+                'fee': 0.0,
+                'trade_date': '2026-12-11',
+                'confirm_date': '2026-12-12',
+                'account_name': '腾讯理财通',
+                'ledger_id': ledger.id,
+                'source': 'licaitong_fund',
+                'import_hash': 'h-licaitong-source',
+            }
+        ]
+    )
+
+    txn = db.query(Transaction).filter(Transaction.import_hash == 'h-licaitong-source').one()
+    assert txn.source == 'licaitong_fund', '流水来源必须保留解析器来源，不得退回 manual'
+    position = db.query(Position).filter(Position.ledger_id == ledger.id, Position.symbol == '160222').one()
+    assert position.source == 'licaitong_fund', '新建持仓与流水同源（#1232 决策 11）'

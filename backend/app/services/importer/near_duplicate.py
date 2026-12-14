@@ -29,7 +29,9 @@ amount       1000.01 元                  1000.01 元（相同）
    本例两边 confirm_date 完全相同、trade_date 反而差一天；按 trade_date 比对
    （``importer.flow_dedup.is_near_duplicate`` 的口径）在这种数据上必然漏判；
 3. 金额差 ≤ 1% —— 跨来源的四舍五入与手续费口径差；
-4. 两边都有份额时，份额差 ≤ 0.5% —— 份额比金额稳，能挡住「同日同额但真是两笔」；
+4. 两边都有份额时份额差 ≤ 0.5%；**金额完全相同（≤0.01%）时放宽到 2%**——同一笔因
+   两次录入净值口径不同（2 位 / 4 位）会差 1%~2%，同日同基金净值只有一个 ⇒ 同额却
+   份额不同正是重复信号（2026-12-14 ledger 15：30 组重复里 21 组落在这个缝隙）；
 5. **一对一消费**：一条本地流水只能抵掉一条待判行。本地只有 1 条、批内来 2 条时，
    第 2 条必须放行 —— 同一天分两笔申购是真实现象，静默吞掉等于让账变少。
 
@@ -50,7 +52,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from loguru import logger
 
-from app.domains.transactions.dates import as_day, filter_by_confirm_range
+from app.domains.transactions.dates import filter_by_confirm_range
+from app.domains.transactions.dates import preview_row_day as _row_day
 from app.domains.transactions.models import Transaction
 
 #: 确认日容差（天）：T 日申请、T+1 确认的记法差异
@@ -59,6 +62,8 @@ DATE_WINDOW = 1
 AMOUNT_TOL = Decimal('0.01')
 #: 份额相对容差
 SHARES_TOL = Decimal('0.005')
+#: 金额「完全相同」容差 / 同额时的份额容差（净值口径差 1%~2%，判据 4）
+EXACT_AMOUNT_TOL, SHARES_TOL_EXACT = Decimal('0.0001'), Decimal('0.02')
 
 _CENTS = Decimal('100')
 _UNITS = Decimal('10000')
@@ -92,11 +97,6 @@ def _to_decimal(value: Any) -> Optional[Decimal]:
         return Decimal(str(value))
     except Exception:  # noqa: BLE001 — 脏值一律当缺失，不让判重把导入打挂
         return None
-
-
-def _row_day(row: Dict[str, Any]) -> Optional[date]:
-    """预览行的「有效日」：确认日优先（份额与资金真正落定的事实），其次申请日。"""
-    return as_day(row.get('confirm_date')) or as_day(row.get('trade_date'))
 
 
 def _row_key(row: Dict[str, Any]) -> Optional[Tuple[int, str, str]]:
@@ -175,8 +175,10 @@ def _match(row: Dict[str, Any], candidates: Sequence[LocalFlow]) -> Optional[Loc
             continue
         if not _within(amount, unit.amount, AMOUNT_TOL):
             continue
-        # 两边都有份额才比份额：AI 常只给金额，缺一头时退回纯金额判据
-        if shares is not None and unit.shares is not None and not _within(shares, unit.shares, SHARES_TOL):
+        # 两边都有份额才比份额：AI 常只给金额，缺一头时退回纯金额判据。
+        # 同额（≤0.01%）时份额放宽到 2%（净值口径差），其余仍 0.5%（判据 4）。
+        tol = SHARES_TOL_EXACT if _within(amount, unit.amount, EXACT_AMOUNT_TOL) else SHARES_TOL
+        if shares is not None and unit.shares is not None and not _within(shares, unit.shares, tol):
             continue
         return unit
     return None

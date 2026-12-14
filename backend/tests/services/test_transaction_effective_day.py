@@ -283,3 +283,55 @@ def test_txn_day_falls_back_to_trade_date_part():
 def test_txn_day_returns_none_when_both_missing():
     """两列都缺返回 None，**不得**回落今天——那会把历史流水伪装成今天的交易。"""
     assert txn_day(_stub()) is None
+
+
+def test_txn_day_accepts_dict_rows():
+    """dict 形态的流水也要能算归属日（`reconciliation_theory` 的理论值核对按字典传）。
+
+    这条曾经是第五份副本的**唯一**理由：「本地那份支持 dict，公共那份不支持」。
+    支持方式必须是**读同名键**，而不是把 dict 当无属性对象直接返回 None ——
+    后者会让对账的理论份额静默少掉一笔卖出。
+    """
+    assert txn_day({'confirm_date': date(2026, 1, 5), 'trade_date': date(2026, 1, 2)}) == date(2026, 1, 5)
+    assert txn_day({'trade_date': datetime(2026, 1, 2, 15, 30)}) == date(2026, 1, 2)
+    assert txn_day({}) is None
+    # 键在但值为 None 时同样回落，不能因「键存在」就认它
+    assert txn_day({'confirm_date': None, 'trade_date': date(2026, 1, 2)}) == date(2026, 1, 2)
+
+
+def test_txn_day_does_not_parse_strings():
+    """字符串**不解析**（返回 None，不是猜一个日期）。
+
+    边界是刻意的：ORM 列读出来已经是 date/datetime，字符串只可能来自未解析的原始行；
+    替它猜格式会让「缺日期」与「格式坏」混成一件事。要解析字符串请用 `as_day`。
+    """
+    assert txn_day(_stub(confirm_date='2026-01-05')) is None
+    assert txn_day({'trade_date': '2026-01-02'}) is None
+
+
+class TestEarliestConfirmDay:
+    def test_uses_confirm_date_and_ignores_null_trade_dates(self, db, make_transaction, make_position):
+        """起点取**最早确认日**，不受「大量流水 trade_date 为 NULL」影响。
+
+        用 trade_date 求最小值会跳过只有确认日的历史行，把区间起点推到第一笔有交易日的
+        流水，区间凭空少一段（真实库 1927 笔里 1211 笔 trade_date 为空）。
+        """
+        from app.domains.transactions.dates import earliest_confirm_day
+
+        assert earliest_confirm_day(db, family_id=1) is None
+        pos = make_position(symbol='000001', quantity=100, avg_price=10, account_name='测试账户')
+        make_transaction(
+            position_id=pos.id,
+            ledger_id=pos.ledger_id,
+            symbol='000001',
+            confirm_date=date(2026, 3, 4),
+            allow_null_trade_date=True,
+        )
+        make_transaction(
+            position_id=pos.id,
+            ledger_id=pos.ledger_id,
+            symbol='000001',
+            trade_date=datetime(2025, 1, 2, 9, 30),
+            confirm_date=date(2025, 1, 3),
+        )
+        assert earliest_confirm_day(db, family_id=1) == '2025-01-03'

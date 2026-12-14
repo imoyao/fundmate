@@ -14,7 +14,7 @@ import pytest
 
 from app.core.money import Money
 from app.domains.funds.models import DailyWorth
-from app.services.pnl_calendar import (
+from app.services.pnl.pnl_calendar import (
     GRANULARITY_DAY,
     GRANULARITY_MONTH,
     GRANULARITY_QUARTER,
@@ -1729,7 +1729,7 @@ def test_有可算日判据不把partial当成空态():
     真库副本实测：物化缓存命中时 243 天全被判 partial，has_any_price=False
     ⇒ 前端把有数字的日历整卡替换成空态占位。
     """
-    from app.services.pnl_calendar import _has_computable_days
+    from app.services.pnl.pnl_calendar import _has_computable_days
 
     days = [
         {'date': '2026-01-06', 'state': STATE_PARTIAL, 'daily_pnl': 100.0},

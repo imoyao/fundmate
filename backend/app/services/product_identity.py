@@ -55,7 +55,7 @@ from app.domains.positions.models import Position
 from app.domains.securities.models import ConvertibleBondTerm, Security
 from app.domains.transactions.models import Transaction
 from app.domains.watchlist.models import WatchlistItem
-from app.services.symbol_scope import build_position_symbol_conditions, build_transaction_symbol_conditions
+from app.services.common.symbol_scope import build_position_symbol_conditions, build_transaction_symbol_conditions
 from app.services.watchlist_service import (
     bare_code_of,
     looks_like_exchange_code,

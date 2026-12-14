@@ -48,7 +48,7 @@ from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
 from loguru import logger
 
-from app.services import cold_set_guard
+from app.services.common import cold_set_guard
 
 ENV_COLD_SET_GUARD_ENABLED = 'SCHEDULER_COLD_SET_GUARD_ENABLED'
 ENV_COLD_SET_GUARD_CRON = 'SCHEDULER_COLD_SET_GUARD_CRON'

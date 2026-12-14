@@ -91,7 +91,7 @@ test("放行：修复后结果态补了「重新识别」", () => {
   assert.equal(status, 0, `应放行，实际 exit=${status}\n${out}`);
 });
 
-test("放行：对照组件 RecognizerImportModal 形态（重新识别 + 确认进草稿）", () => {
+test("放行：对照样本「重新识别 + 确认进草稿」（组件已退役，样本作历史参照）", () => {
   const sample = footerSample(
     `${START}\n      <el-button @click="resetPreview">重新识别</el-button>\n` +
       `      <el-button type="primary" @click="saveDraft">确认进草稿（2）</el-button>`

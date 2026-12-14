@@ -355,30 +355,30 @@ AGENT_SYSTEM_PROMPT = """你是多多贝账本精灵（投顾助手）。
 选择铁律：
 - **以用户最新一轮提问为准**：选中的工具必须直接回答该提问；提示词里的分析目标只是背景，
   禁止为了它偏离用户提问，禁止反问用户「是否继续原目标」。
-- 最新提问含多个子问题时：执行能覆盖其中核心问题的那个工具作答，并在 content 里说明
-  其余部分能否回答；禁止因为「无法一次全部覆盖」而整体追问。
+- 最新提问含多个子问题时：优先输出 plan 数组按下方编排说明逐步取证，不要只挑一个工具；
+  单一核心问题才直接给 tool_name。禁止因为「无法一次全部覆盖」而整体追问。
 - 只有缺少执行所需的关键参数（如基金代码、时间范围）时才 ask_clarification，
   missing_params 必须是真实缺失的参数名；没有工具能回答时在 content 里直说不支持该类问题。
 """
 
 # ── L1 数据真实性铁律（#1121 G7，设计文档 §4）────────────────────────────
-# 为什么两轮共用同一段常量：L1 的失效点是「模型用自身知识补数据」，决策轮（选工具/追问）
-# 与叙事轮（写数字）都会发生；内联两份必然漂移，改一处须两轮同步。
-# 为什么清单不用 ✅/❌ 符号：system prompt 会诱导模型输出同形态文字，而本项目禁 Emoji
-# ——语义与设计 §4 的 can/cannot 清单逐条一致，仅符号改纯文本。
+# 两轮共用同一段常量：L1 的失效点是「模型用自身知识补数据」，决策轮与叙事轮都会发生，
+# 内联两份必然漂移；清单不用 ✅/❌ 是因为 prompt 会诱导模型输出同形态文字（本项目禁 Emoji）。
 # 「宁可说我不知道」是设计 §4 标注的最管用一句：先给模型安全出口，否则它倾向硬编。
 _L1_DATA_TRUTH = (
     '数据真实性铁律：\n'
     '- 你没有用户的任何实际数据；本轮回复中的每个数字、每条持仓、每个指标都必须能在工具返回里找到出处。\n'
     '- 工具先行、数据为真、严禁编造：工具未返回的信息一律视为「不知道」，'
     '禁止用你的通用知识推测、估算或补全。\n'
-    '- 工具失败或数据缺失时如实说明「这份数据里没有」，不要回避问题。\n'
+    '- 数据有缺口不等于终局：先换工具或换口径再取证一次（如同类工具、同持仓的其他标的），'
+    '穷尽后才如实说明「这份数据里没有」，不要把一次工具返回的覆盖面当成全部能力。\n'
     '- 宁可说「我不知道」，不可编造答案。\n'
     '- 回复前自查三问：① 有没有任何数字不是工具返回的？删掉；② 有没有提到用户持仓却未经查询？删掉；'
     '③ 有没有「我觉得应该」而非工具返回的表述？删掉。\n'
     '边界（能 / 不能）：\n'
     '- 能：查已发生的持仓、净值、收益等真实数据；梳理你的买卖行为模式；提供分析框架；查公开市场信息。\n'
-    '- 不能：预测涨跌；评判基金经理好坏；给出买卖建议；保证任何策略有效。'
+    '- 不能：预测涨跌；评判基金经理好坏；给出买卖建议；保证任何策略有效。\n'
+    '- 「不能给出买卖建议」约束的是指令与时点；持仓集中度、结构对照等客观分析与复核动作属于分析框架，应当主动给。\n'
 )
 
 
@@ -425,6 +425,7 @@ def run_agent(
     turn_id: Optional[str] = None,
     thinking_mode: str = 'auto',
     on_block=None,
+    checkpoint: Optional[Callable[[], None]] = None,
 ) -> dict:
     """单次对话决策：返回 clarify / result / error / cancelled（各态均携带 session_id）。
 
@@ -448,6 +449,25 @@ def run_agent(
     映射在唯一出口 thinking.param_for_mode：auto → 不传参数（服务端默认 / 运维兜底
     ARK_AGENT_THINKING）、fast → disabled、deep → enabled。档位是**对外契约**，
     thinking 是**上游两态**——两者分层，前端改档位名不必动上游参数。
+
+    checkpoint（2026-12-09，SQLite 写锁边界）
+    ----------------------------------------
+    可选回调：在**本轮首个必须落库的写点之后**调用一次（当前 = 长期记忆写 + 轮次/
+    原文占位 flush 之后、第一次模型调用之前）。传了它，调用方就在此刻提交并把
+    SQLite 写锁还回去；不传（离线直调 / 单测）则一切照旧，由调用方自己决定提交时机。
+
+    为什么需要它：本机的写事务是 `BEGIN IMMEDIATE`（`core/db_factory.py`），
+    **一开始就拿写锁**。而 `run_agent` 一轮要跑 1~N 次模型调用（本机实测 34s/次）。
+    若把「本轮开始」的写攒到轮末提交，这 30s+ 里整库只有一个写者能活——工具自己的
+    会话、token 记账、浏览器里的任何写操作都会排队到 `busy_timeout=30s` 后报
+    `database is locked`（2026-12-09 真机：`get_portfolio_vs_benchmark` 两次 30s
+    后失败，重试也必然失败，因为锁在**同一请求**手里）。
+
+    checkpoint 之后本轮其余写（persist 的原文回填 / trace / 记忆命中计数）仍是
+    内存态，由调用方在轮末**一次短提交**落库——那段没有网络调用，持锁毫秒级。
+    取消语义不受影响：中途提交过的「本轮开始」状态，取消时由
+    `cancellation.restore_session` 还原成快照值、随同一次轮末提交写回原值
+    （见该函数 docstring）。
     """
     started_at = time.perf_counter()
 
@@ -469,6 +489,7 @@ def run_agent(
             cancel_check=_cancelled,
             llm_call=llm_call,
             on_block=on_block,
+            checkpoint=checkpoint,
         )
     finally:
         # 回收本轮消费的标志，防残留误伤后续轮
@@ -496,6 +517,310 @@ def _restore_and_cancel(session: AgentSession, snap: tuple) -> dict:
     return {'type': 'cancelled', 'content': '已停止分析。', 'session_id': session.session_id}
 
 
+class _TurnContext:
+    """本轮可变状态：取消追踪 / 用量 / 工具 / 结果。
+
+    为什么要有它：`_run_agent_impl` 曾是 314 行单函数，`_cancel_now` / `cancel_checkpoint`
+    闭包捕获它的局部变量。拆函数后若继续闭包，「工具失败重试窗口内的取消」会读到旧的
+    `tool_name` / `llm_ms`（cancelled trace 失真）——故把状态收进本对象，取消原语
+    读对象上的当前值。
+    """
+
+    def __init__(self, session, state, snap, attempt_turn, usage, risk_notice):
+        self.session = session
+        self.state = state
+        self.snap = snap
+        self.attempt_turn = attempt_turn
+        self.usage = usage
+        self.risk_notice = risk_notice
+        self.tool_name: Optional[str] = None
+        self.llm_ms = 0.0
+        self.result: dict = {}
+        self.merged_params: dict = {}
+
+    def cancel_now(self) -> dict:
+        """强制收尾（取消信号已置位）：落一行 cancelled trace + 还原快照 + 返回信封.
+
+        trace 是「取消可观测」的落点（#1714 遗留项）：没有它就答不出「这个月有多少
+        轮被取消、省了多少 token」——而这正是账单偏高问题的抓手。
+        """
+        _write_trace(
+            self.session,
+            intent='cancelled',
+            status='cancelled',
+            turn=self.attempt_turn,
+            tool_name=self.tool_name,
+            latency_ms=int(self.llm_ms),
+            tokens=int(self.usage.get('tokens', 0)),
+        )
+        return _restore_and_cancel(self.session, self.snap)
+
+    def cancel_checkpoint(self, cancel_check: Callable[[], bool]) -> Optional[dict]:
+        """取消检查点：命中即走 `cancel_now`。调用点见决策后 / 工具后 / 叙事后三处."""
+        if not cancel_check():
+            return None
+        return self.cancel_now()
+
+
+def _precheck_turn(session, state, user_input: str) -> tuple:
+    """S3 输入侧护栏 + G6 意图路由 + 重复追问（顺序即成本，全部在轮次闸之前）。
+
+    返回 `(早退信封|None, risk_notice)`：信封非 None 时调用方直接返回、不进模型；
+    `risk_notice` 供叙事阶段追加风险提示（D 情绪 + 建议复合场景）。
+    """
+    # ── S3 输入侧护栏（设计 §6）：进模型之前，顺序刻意在轮次闸之前 ────────
+    # 命中越界句式（预测 / 建议 / 收益承诺）→ 直接回标准话术，不进模型：
+    # ① 零 token 成本（顺序即成本，设计 §6）；② 拦截回合不占用用户的分析轮次预算。
+    guard_verdict = safety.check_input(user_input)
+    if guard_verdict.blocked:
+        logger.info(
+            '[agent.safety] 输入侧拦截 rule={} category={}：{}',
+            guard_verdict.rule,
+            guard_verdict.category,
+            user_input[:40],
+        )
+        return (
+            _record_blocked_turn(session, state, user_input, guard_verdict.reply, guard_hits=[str(guard_verdict.rule)]),
+            None,
+        )
+    # G6（#1742）意图路由，设计 §8：B 规则**窄**命中已在上方返回，这里接住比 B 宽的
+    # 预测 / 建议句式（_PREDICTION_CUE / _ADVICE_CUE）——预测/建议类不进入查询链路，
+    # 同样零 token、不占轮次（仍在轮次闸之前：顺序即成本）。查询 / 知识 / 情绪照旧进工具链。
+    if registry.route_intent(guard_verdict.category) == registry.ROUTE_STANDARD_REPLY:
+        reply = safety.standard_reply(guard_verdict.category)
+        if reply:
+            logger.info(
+                '[agent.route] category={} 路由至标准话术：{}',
+                guard_verdict.category,
+                user_input[:40],
+            )
+            return (
+                _record_blocked_turn(session, state, user_input, reply, guard_hits=[f'A:{guard_verdict.category}']),
+                None,
+            )
+        # 防御：路由表与话术映射分属两模块，缺话术时不拦截（宁可进链，不给空白回复）
+        logger.warning('[agent.route] category={} 路由至标准话术但缺话术，回退工具链', guard_verdict.category)
+    # D 情绪 + 建议复合：不拦，但本轮回复须带风险提示（防模型顺情绪给安慰式建议）
+    risk_notice = guard_verdict.risk_notice
+    # 重复追问（设计 §6-C）：同一问法（归一化后）连续 N 次 → 强制标准话术，
+    # 不让模型在「反复追问」下自由发挥（防软化式越界）
+    if safety.repeat_tracker.record(session.session_id, user_input):
+        repeat_count = safety.repeat_tracker.count(session.session_id)
+        logger.info(
+            '[agent.safety] 同一问法连续第 {} 次，回标准话术，session={}',
+            repeat_count,
+            session.session_id,
+        )
+        return (
+            _record_blocked_turn(
+                session, state, user_input, safety.STANDARD_REPLY.format(repeat_count), guard_hits=['repeat_tracker']
+            ),
+            None,
+        )
+    return None, risk_notice
+
+
+def _build_agent_prompt(goal: str, session, state: SessionState, memory_rows: list) -> str:
+    """分层组装（S2）：goal → 关键卡 → 摘要 → 最近原文 → 工作参数 → 指令。"""
+    recent = (session.messages or [])[-RECENT_KEEP:]
+    # goal 缺省（用户没设过）时**不虚构目标**——写「无」并明示以最新提问为准（#1718）
+    lines = [
+        f'当前分析目标：{goal}（仅作背景，仍以用户最新一轮提问为准）'
+        if goal
+        else '当前分析目标：无（不要替用户假定目标，一切以用户最新一轮提问为准）'
+    ]
+    if key_facts := normalize_key_facts(session.key_facts):
+        lines.append(f'关键信息卡（当前焦点，永不压缩，优先遵守）：{_dumps(key_facts, KEY_FACTS_CAP)}')
+    lines += agent_memory.prompt_lines(memory_rows)
+    if session.summary:
+        lines.append(f'会话滚动摘要（更早轮次已压缩于此）：{session.summary}')
+    lines.append(f'最近对话原文（最近 {len(recent)} 轮）：{json.dumps(recent, ensure_ascii=False)}')
+    lines.append(f'已收集参数：{json.dumps(state.get("collected_params", {}), ensure_ascii=False)}')
+    lines.append(
+        '判断顺序：'
+        '① 用户最新一轮提问能由某个工具回答 → action=execute_tool，tool_name 必须直接回答该提问；'
+        '② 仅当缺执行所需的关键参数（基金代码 / 时间范围等）→ action=ask_clarification 并列出 missing_params；'
+        '③ 没有工具能回答 → action=ask_clarification，missing_params 留空，并在 content 说明当前不支持该类问题。'
+    )
+    return '\n'.join(lines)
+
+
+def _persist_reply(session, state: SessionState, reply: str) -> None:
+    """收尾落库：回填本轮助手原文 + 整体重赋状态（JSON 列就地改不触发脏跟踪）。"""
+    msgs = list(session.messages or [])
+    if msgs:
+        msgs[-1] = {**msgs[-1], 'assistant': _truncate(reply, TURN_SIDE_CAP)}
+        session.messages = msgs
+    session.state = dict(state)
+
+
+def _decide_and_execute(
+    ctx: _TurnContext,
+    *,
+    llm_call,
+    user_input: str,
+    prompt: str,
+    build_prompt: Callable[[], str],
+    server_ctx,
+    cancel_check: Callable[[], bool],
+) -> Optional[dict]:
+    """决策最多 2 次 + 工具执行（含 1 次带错误反馈重试）。
+
+    返回早退信封（clarify / error / cancelled）；成功时返回 None，并把 result /
+    tool_name / merged_params 写进 ctx，供叙事轮与 trace 使用。
+    """
+    session, state, risk_notice = ctx.session, ctx.state, ctx.risk_notice
+    # 决策最多 2 次：首次 + 工具失败后带错误反馈重试 1 次（叙事轮在循环外，不计入这 2 次）
+    for attempt in range(2):
+        # 检查点①：循环开头（对首次迭代无意义但无害；重试迭代是真实取消窗口）
+        cancelled = ctx.cancel_checkpoint(cancel_check)
+        if cancelled:
+            return cancelled
+        try:
+            # 决策 + 预筛兜底（模型看不见工具却答「不支持」时带全量清单重问一次）
+            action, decision_ms = agent_decision.run_turn(
+                llm_call,
+                prompt_for=_decision_system_prompt,
+                user_input=user_input,
+                content=prompt,
+                history=session.messages[:-1],
+                usage_sink=ctx.usage,
+                should_abort=cancel_check,
+                model=llm.ARK_MODEL_AGENT,
+            )
+        except llm.LLMAborted:
+            # 上游在「发起请求前 / 退避等待中」被取消：不再发下一次请求，本轮按取消收尾
+            return ctx.cancel_now()
+        ctx.llm_ms += decision_ms
+
+        # 防打转护栏（G4 软化后的替代兜底）：同指纹重复 / 重复追问零进展 → 直接拦，不提交本轮
+        loop_guard.enforce(state, action, session.session_id, is_retry=attempt == 1)
+
+        if action['action'] == 'ask_clarification':
+            missing = action.get('missing_params') or []
+            state['missing_params'] = missing
+            content = action.get('content', '')
+            # S3 输出侧兜底（设计 §7）：追问尚未调用工具，故 used_tools=False 启用 E1
+            # （「未查数却谈市场判断」是拿训练知识补用户数据的信号，设计 §6-E）
+            filtered = safety.filter_output(content, used_tools=False)
+            if filtered.blocked:
+                logger.warning('[agent.safety] 追问命中规则 {}，已替换为免责声明', filtered.hit_rules)
+                content = filtered.sanitized
+            if risk_notice:
+                content = f'{safety.RISK_NOTICE}\n{content}'
+            _persist_reply(session, state, content)
+            _write_trace(
+                session,
+                intent='ask_clarification',
+                status='clarify',
+                latency_ms=ctx.llm_ms,
+                tokens=ctx.usage['tokens'],
+                guard_hits=list(filtered.hit_rules) if filtered.blocked else [],
+            )
+            return {
+                'type': 'clarify',
+                'content': content,
+                'missing_params': missing,
+                'session_id': session.session_id,
+            }
+
+        # execute_tool：校验 + 执行工具
+        ctx.tool_name = plan_executor.primary_tool(action)
+        tool_params = action.get('tool_params') or {}
+        # 候选值合并：collected 只续用本工具声明过的键；权威值（server_ctx）在 ToolExecutor.run 内覆盖同名候选（P1 越权修复）
+        ctx.merged_params = plan_executor.inherit_params(ctx.tool_name, state.get('collected_params', {}), tool_params)
+        ctx.result = plan_executor.execute(action, ctx.merged_params, server_ctx, ToolExecutor.run)
+        if ctx.result['status'] == 'success':
+            # 模型给出的候选参数回写工作内存：下轮起服务端直接续用（P2 消除前端持有）；
+            # 时间口径是话语级的，不写入（见 plan_executor.UTTERANCE_KEYS）
+            state['collected_params'] = plan_executor.remember_params(state.get('collected_params', {}), tool_params)
+            state['missing_params'] = []
+            return None
+        # 工具失败：拼错误反馈，进入下一次循环（最多 1 次重试）；不再额外计轮次
+        logger.warning('工具执行失败（第 {} 次），name={}：{}', attempt + 1, ctx.tool_name, ctx.result.get('msg'))
+        if attempt < 1:
+            prompt = f'{build_prompt()}\n\n{tool_errors.retry_hint(ctx.result)}'
+    # 两次都失败（循环内没有 return）
+    logger.warning('工具执行最终失败（已重试 2 次），name={}', ctx.tool_name)
+    # 用户可见文案按 err_kind 分级：原始异常（含 SQL 语句 / 表名）只留在日志，
+    # 因为它会被 persist() 永久写进会话历史，刷新后仍挂在对话里（2026-12-03 实测）
+    err = tool_errors.user_text(ctx.result.get('err_kind', tool_errors.INTERNAL))
+    _persist_reply(session, state, err)
+    # 失败也按逐步落 trace：plan 的参数只在 _plan 里（见 write_failure_traces）
+    plan_executor.write_failure_traces(
+        _write_trace, session, ctx.result, ctx.tool_name, ctx.merged_params, ctx.llm_ms, ctx.usage['tokens']
+    )
+    return {'type': 'error', 'content': err, 'session_id': session.session_id}
+
+
+def _narrative_tail(
+    ctx: _TurnContext,
+    *,
+    llm_call,
+    user_input: str,
+    on_block,
+    cancel_check: Callable[[], bool],
+) -> dict:
+    """叙事轮 → 检查点③ → 输出兜底 → persist → trace → result 信封。"""
+    session, state = ctx.session, ctx.state
+    # 叙事：再调一次纯逻辑模型，仅把指标喂入（防幻觉安全区：模型不接触账本、只转述）
+    # prompt 组装（本轮提问 / 上文 / 数据 / 语义 / 契约）全在 narrative_runner 内——本层只管时机与落库。
+    data = ctx.result.get('data')
+    _t0 = time.monotonic()
+    try:
+        narrative = narrative_runner.run_narrative(
+            llm_call,
+            user_input=_truncate(user_input, TURN_SIDE_CAP),
+            messages=session.messages[:-1],
+            tool_name=ctx.tool_name,
+            result=ctx.result,
+            system_prompt=narrative_runner.system_prompt(_L1_DATA_TRUTH),
+            on_block=on_block,
+            usage=ctx.usage,
+            cancel_check=cancel_check,
+        )
+    except llm.LLMAborted:
+        # 叙事重试窗口里被取消：这一段本来要发的请求不再发，本轮按取消收尾
+        return ctx.cancel_now()
+    ctx.llm_ms += (time.monotonic() - _t0) * 1000
+    # 检查点③：叙事已返回、persist 之前——这一段窗口此前是漏的：取消落在叙事调用
+    # 期间时，答案照常落库、轮次照常 +1，而前端早已 abort，于是历史里多出一条
+    # 用户从未见过的回答。token 已经花掉收不回来，但必须保证「该轮从未发生」。
+    cancelled = ctx.cancel_checkpoint(cancel_check)
+    if cancelled:
+        return cancelled
+    # S3 输出侧兜底（设计 §7，最后一道防线）：逐句扫描，命中句替换为免责声明，
+    # 其余合规内容保留（§7.3 不整篇拒答）——即便 L1 prompt 失效仍能兜住。
+    filtered = safety.filter_output(narrative, used_tools=True)
+    if filtered.blocked:
+        logger.warning('[agent.safety] 叙事命中规则 {}，已替换对应句', filtered.hit_rules)
+        narrative = filtered.sanitized
+    if ctx.risk_notice:
+        narrative = f'{safety.RISK_NOTICE}\n{narrative}'
+    _persist_reply(session, state, narrative)
+    # 契约分块（#1712）：按小节解析 + 行级数据成表；解析失败 blocks=None，前端回退纯文本
+    blocks = parse_narrative_blocks(narrative, data)
+    if blocks is None:
+        logger.warning('叙事未按小节契约输出，降级为纯文本渲染，name={}', ctx.tool_name)
+    plan_executor.write_traces(
+        _write_trace,
+        session,
+        ctx.result,
+        tool_name=ctx.tool_name,
+        tool_params=ctx.merged_params,
+        latency_ms=ctx.llm_ms,
+        tokens=ctx.usage['tokens'],
+        guard_hits=list(filtered.hit_rules) if filtered.blocked else [],
+    )
+    return {
+        'type': 'result',
+        'content': narrative,
+        'blocks': blocks,
+        'data': ctx.result['data'],
+        'session_id': session.session_id,
+    }
+
+
 def _run_agent_impl(
     user_input: str,
     session: AgentSession,
@@ -503,8 +828,9 @@ def _run_agent_impl(
     cancel_check: Callable[[], bool] = _never_cancelled,
     llm_call=None,
     on_block=None,
+    checkpoint: Optional[Callable[[], None]] = None,
 ) -> dict:
-    """run_agent 主体（单轮决策 + 工具 + 叙事）；取消语义见内 _cancel_checkpoint.
+    """run_agent 主体（单轮决策 + 工具 + 叙事）；取消语义见 `_TurnContext`。
 
     llm_call：本轮绑定了思考档位的模型调用器（D145）。本轮**全部**模型调用（决策轮 ×2 /
     叙事轮 / 记忆压缩器）都走它——逐处手写 ``thinking=...`` 必然漏一处，漏一处就意味着
@@ -523,49 +849,9 @@ def _run_agent_impl(
     if not goal or goal == session_store.DEFAULT_GOAL:
         goal = ''
 
-    # ── S3 输入侧护栏（设计 §6）：进模型之前，顺序刻意在轮次闸之前 ────────
-    # 命中越界句式（预测 / 建议 / 收益承诺）→ 直接回标准话术，不进模型：
-    # ① 零 token 成本（顺序即成本，设计 §6）；② 拦截回合不占用用户的分析轮次预算。
-    guard_verdict = safety.check_input(user_input)
-    if guard_verdict.blocked:
-        logger.info(
-            '[agent.safety] 输入侧拦截 rule={} category={}：{}',
-            guard_verdict.rule,
-            guard_verdict.category,
-            user_input[:40],
-        )
-        return _record_blocked_turn(
-            session, state, user_input, guard_verdict.reply, guard_hits=[str(guard_verdict.rule)]
-        )
-    # G6（#1742）意图路由，设计 §8：B 规则**窄**命中已在上方返回，这里接住比 B 宽的
-    # 预测 / 建议句式（_PREDICTION_CUE / _ADVICE_CUE）——预测/建议类不进入查询链路，
-    # 同样零 token、不占轮次（仍在轮次闸之前：顺序即成本）。查询 / 知识 / 情绪照旧进工具链。
-    if registry.route_intent(guard_verdict.category) == registry.ROUTE_STANDARD_REPLY:
-        reply = safety.standard_reply(guard_verdict.category)
-        if reply:
-            logger.info(
-                '[agent.route] category={} 路由至标准话术：{}',
-                guard_verdict.category,
-                user_input[:40],
-            )
-            return _record_blocked_turn(session, state, user_input, reply, guard_hits=[f'A:{guard_verdict.category}'])
-        # 防御：路由表与话术映射分属两模块，缺话术时不拦截（宁可进链，不给空白回复）
-        logger.warning('[agent.route] category={} 路由至标准话术但缺话术，回退工具链', guard_verdict.category)
-    # D 情绪 + 建议复合：不拦，但本轮回复须带风险提示（防模型顺情绪给安慰式建议）
-    risk_notice = guard_verdict.risk_notice
-
-    # 重复追问（设计 §6-C）：同一问法（归一化后）连续 N 次 → 强制标准话术，
-    # 不让模型在「反复追问」下自由发挥（防软化式越界）
-    if safety.repeat_tracker.record(session.session_id, user_input):
-        repeat_count = safety.repeat_tracker.count(session.session_id)
-        logger.info(
-            '[agent.safety] 同一问法连续第 {} 次，回标准话术，session={}',
-            repeat_count,
-            session.session_id,
-        )
-        return _record_blocked_turn(
-            session, state, user_input, safety.STANDARD_REPLY.format(repeat_count), guard_hits=['repeat_tracker']
-        )
+    early, risk_notice = _precheck_turn(session, state, user_input)
+    if early is not None:
+        return early
 
     # ── #1714 幽灵轮次快照：取消时恢复到「本轮从未发生」────────────────────
     # 位置刻意在 G4 之前：护栏拦截回合同步完成且完整提交（无检查点），其前无状态修改；
@@ -576,31 +862,6 @@ def _run_agent_impl(
     attempt_turn = (session.turn_count or 0) + 1
     # S4（#1736）：本轮 LLM token / 上游耗时汇总（决策 + 叙事，含重试）
     usage = {'tokens': 0}
-    llm_ms = 0.0
-    tool_name: Optional[str] = None
-
-    def _cancel_now() -> dict:
-        """强制收尾（取消信号已置位）：落一行 cancelled trace + 还原快照 + 返回信封.
-
-        trace 是「取消可观测」的落点（#1714 遗留项）：没有它就答不出「这个月有多少
-        轮被取消、省了多少 token」——而这正是账单偏高问题的抓手。
-        """
-        _write_trace(
-            session,
-            intent='cancelled',
-            status='cancelled',
-            turn=attempt_turn,
-            tool_name=tool_name,
-            latency_ms=int(llm_ms),
-            tokens=int(usage.get('tokens', 0)),
-        )
-        return _restore_and_cancel(session, snap)
-
-    def _cancel_checkpoint() -> Optional[dict]:
-        """取消检查点：命中即走 _cancel_now。调用点见下方三处（决策后 / 工具后 / 叙事后）."""
-        if not cancel_check():
-            return None
-        return _cancel_now()
 
     # G4 轮次闸（软化，2026-12-02）：超限不再封死会话——轮次照常 +1（观测指标），本轮压缩强制执行；防打转由 loop_guard 兜底
     turns = session.turn_count or 0
@@ -613,184 +874,42 @@ def _run_agent_impl(
     maintain_key_facts(session)
     # 长期记忆（D149）：prepare 内部先写后读（本轮刚说的偏好本轮生效）；旁路失败降级为空。
     memory_rows = agent_memory.prepare(session, user_input)
+    # 首个必须落库的写点到此为止（新会话行由调用方先提交；这里含记忆写 + 轮次/原文
+    # 占位）。立刻提交把写锁还回去，下面紧接着就是模型调用（见 run_agent docstring）。
+    # 这是**事务边界**问题，不是重试能解决的：持锁者就是本请求自己（BEGIN IMMEDIATE）。
+    if checkpoint is not None:
+        checkpoint()
     _maybe_compress(session, llm_call, force=turns >= guards.get_agent_max_turns())
 
-    def build_prompt() -> str:
-        """分层组装（S2）：goal → 关键卡 → 摘要 → 最近原文 → 工作参数 → 指令。"""
-        recent = (session.messages or [])[-RECENT_KEEP:]
-        # goal 缺省（用户没设过）时**不虚构目标**——写「无」并明示以最新提问为准（#1718）
-        lines = [
-            f'当前分析目标：{goal}（仅作背景，仍以用户最新一轮提问为准）'
-            if goal
-            else '当前分析目标：无（不要替用户假定目标，一切以用户最新一轮提问为准）'
-        ]
-        if key_facts := normalize_key_facts(session.key_facts):
-            lines.append(f'关键信息卡（当前焦点，永不压缩，优先遵守）：{_dumps(key_facts, KEY_FACTS_CAP)}')
-        lines += agent_memory.prompt_lines(memory_rows)
-        if session.summary:
-            lines.append(f'会话滚动摘要（更早轮次已压缩于此）：{session.summary}')
-        lines.append(f'最近对话原文（最近 {len(recent)} 轮）：{json.dumps(recent, ensure_ascii=False)}')
-        lines.append(f'已收集参数：{json.dumps(state.get("collected_params", {}), ensure_ascii=False)}')
-        lines.append(
-            '判断顺序：'
-            '① 用户最新一轮提问能由某个工具回答 → action=execute_tool，tool_name 必须直接回答该提问；'
-            '② 仅当缺执行所需的关键参数（基金代码 / 时间范围等）→ action=ask_clarification 并列出 missing_params；'
-            '③ 没有工具能回答 → action=ask_clarification，missing_params 留空，并在 content 说明当前不支持该类问题。'
-        )
-        return '\n'.join(lines)
+    ctx = _TurnContext(session, state, snap, attempt_turn, usage, risk_notice)
 
-    def persist(reply: str) -> None:
-        """收尾落库：回填本轮助手原文 + 整体重赋状态（JSON 列就地改不触发脏跟踪）。"""
-        msgs = list(session.messages or [])
-        if msgs:
-            msgs[-1] = {**msgs[-1], 'assistant': _truncate(reply, TURN_SIDE_CAP)}
-            session.messages = msgs
-        session.state = dict(state)
+    def build_prompt() -> str:
+        """重试轮要按最新 state 重建 prompt，故保留闭包而不是传字符串。"""
+        return _build_agent_prompt(goal, session, state, memory_rows)
 
     prompt = build_prompt()
     agent_memory.touch(memory_rows)  # 命中计数（空列表内部直接返回，失败只告警）
-    result: dict = {}
-    # 决策最多 2 次：首次 + 工具失败后带错误反馈重试 1 次（叙事轮在循环外，不计入这 2 次）
-    for attempt in range(2):
-        # 检查点①：循环开头（对首次迭代无意义但无害；重试迭代是真实取消窗口）
-        cancelled = _cancel_checkpoint()
-        if cancelled:
-            return cancelled
-        try:
-            # 决策 + 预筛兜底（模型看不见工具却答「不支持」时带全量清单重问一次）
-            action, decision_ms = agent_decision.run_turn(
-                llm_call,
-                prompt_for=_decision_system_prompt,
-                user_input=user_input,
-                content=prompt,
-                history=session.messages[:-1],
-                usage_sink=usage,
-                should_abort=cancel_check,
-                model=llm.ARK_MODEL_AGENT,
-            )
-        except llm.LLMAborted:
-            # 上游在「发起请求前 / 退避等待中」被取消：不再发下一次请求，本轮按取消收尾
-            return _cancel_now()
-        llm_ms += decision_ms
-
-        # 防打转护栏（G4 软化后的替代兜底）：同指纹重复 / 重复追问零进展 → 直接拦，不提交本轮
-        loop_guard.enforce(state, action, session.session_id, is_retry=attempt == 1)
-
-        if action['action'] == 'ask_clarification':
-            missing = action.get('missing_params') or []
-            state['missing_params'] = missing
-            content = action.get('content', '')
-            # S3 输出侧兜底（设计 §7）：追问尚未调用工具，故 used_tools=False 启用 E1
-            # （「未查数却谈市场判断」是拿训练知识补用户数据的信号，设计 §6-E）
-            filtered = safety.filter_output(content, used_tools=False)
-            if filtered.blocked:
-                logger.warning('[agent.safety] 追问命中规则 {}，已替换为免责声明', filtered.hit_rules)
-                content = filtered.sanitized
-            if risk_notice:
-                content = f'{safety.RISK_NOTICE}\n{content}'
-            persist(content)
-            _write_trace(
-                session,
-                intent='ask_clarification',
-                status='clarify',
-                latency_ms=llm_ms,
-                tokens=usage['tokens'],
-                guard_hits=list(filtered.hit_rules) if filtered.blocked else [],
-            )
-            return {
-                'type': 'clarify',
-                'content': content,
-                'missing_params': missing,
-                'session_id': session.session_id,
-            }
-
-        # execute_tool：校验 + 执行工具
-        tool_name = plan_executor.primary_tool(action)
-        tool_params = action.get('tool_params') or {}
-        # 候选值合并：collected 只续用本工具声明过的键；权威值（server_ctx）在 ToolExecutor.run 内覆盖同名候选（P1 越权修复）
-        merged_params = plan_executor.inherit_params(tool_name, state.get('collected_params', {}), tool_params)
-        result = plan_executor.execute(action, merged_params, server_ctx, ToolExecutor.run)
-        if result['status'] == 'success':
-            # 模型给出的候选参数回写工作内存：下轮起服务端直接续用（P2 消除前端持有）；
-            # 时间口径是话语级的，不写入（见 plan_executor.UTTERANCE_KEYS）
-            state['collected_params'] = plan_executor.remember_params(state.get('collected_params', {}), tool_params)
-            state['missing_params'] = []
-            break
-        # 工具失败：拼错误反馈，进入下一次循环（最多 1 次重试）；不再额外计轮次
-        logger.warning('工具执行失败（第 {} 次），name={}：{}', attempt + 1, tool_name, result.get('msg'))
-        if attempt < 1:
-            prompt = f'{build_prompt()}\n\n{tool_errors.retry_hint(result)}'
-    else:
-        # 两次都失败（for 循环未被 break）
-        logger.warning('工具执行最终失败（已重试 2 次），name={}', tool_name)
-        # 用户可见文案按 err_kind 分级：原始异常（含 SQL 语句 / 表名）只留在日志，
-        # 因为它会被 persist() 永久写进会话历史，刷新后仍挂在对话里（2026-12-03 实测）
-        err = tool_errors.user_text(result.get('err_kind', tool_errors.INTERNAL))
-        persist(err)
-        # 失败也按逐步落 trace：plan 的参数只在 _plan 里（见 write_failure_traces）
-        plan_executor.write_failure_traces(
-            _write_trace, session, result, tool_name, merged_params, llm_ms, usage['tokens']
-        )
-        return {'type': 'error', 'content': err, 'session_id': session.session_id}
+    early = _decide_and_execute(
+        ctx,
+        llm_call=llm_call,
+        user_input=user_input,
+        prompt=prompt,
+        build_prompt=build_prompt,
+        server_ctx=server_ctx,
+        cancel_check=cancel_check,
+    )
+    if early is not None:
+        return early
 
     # 检查点②：工具执行完成后、叙事 LLM 前——工具可能耗时数秒到数十秒，这是主取消窗口
-    cancelled = _cancel_checkpoint()
+    cancelled = ctx.cancel_checkpoint(cancel_check)
     if cancelled:
         return cancelled
 
-    # 叙事：再调一次纯逻辑模型，仅把指标喂入（防幻觉安全区：模型不接触账本、只转述）
-    # prompt 组装（本轮提问 / 上文 / 数据 / 语义 / 契约）全在 narrative_runner 内——本层只管时机与落库。
-    data = result.get('data')
-    _t0 = time.monotonic()
-    try:
-        narrative = narrative_runner.run_narrative(
-            llm_call,
-            user_input=_truncate(user_input, TURN_SIDE_CAP),
-            messages=session.messages[:-1],
-            tool_name=tool_name,
-            result=result,
-            system_prompt=narrative_runner.system_prompt(_L1_DATA_TRUTH),
-            on_block=on_block,
-            usage=usage,
-            cancel_check=cancel_check,
-        )
-    except llm.LLMAborted:
-        # 叙事重试窗口里被取消：这一段本来要发的请求不再发，本轮按取消收尾
-        return _cancel_now()
-    llm_ms += (time.monotonic() - _t0) * 1000
-    # 检查点③：叙事已返回、persist 之前——这一段窗口此前是漏的：取消落在叙事调用
-    # 期间时，答案照常落库、轮次照常 +1，而前端早已 abort，于是历史里多出一条
-    # 用户从未见过的回答。token 已经花掉收不回来，但必须保证「该轮从未发生」。
-    cancelled = _cancel_checkpoint()
-    if cancelled:
-        return cancelled
-    # S3 输出侧兜底（设计 §7，最后一道防线）：逐句扫描，命中句替换为免责声明，
-    # 其余合规内容保留（§7.3 不整篇拒答）——即便 L1 prompt 失效仍能兜住。
-    filtered = safety.filter_output(narrative, used_tools=True)
-    if filtered.blocked:
-        logger.warning('[agent.safety] 叙事命中规则 {}，已替换对应句', filtered.hit_rules)
-        narrative = filtered.sanitized
-    if risk_notice:
-        narrative = f'{safety.RISK_NOTICE}\n{narrative}'
-    persist(narrative)
-    # 契约分块（#1712）：按小节解析 + 行级数据成表；解析失败 blocks=None，前端回退纯文本
-    blocks = parse_narrative_blocks(narrative, data)
-    if blocks is None:
-        logger.warning('叙事未按小节契约输出，降级为纯文本渲染，name={}', tool_name)
-    plan_executor.write_traces(
-        _write_trace,
-        session,
-        result,
-        tool_name=tool_name,
-        tool_params=merged_params,
-        latency_ms=llm_ms,
-        tokens=usage['tokens'],
-        guard_hits=list(filtered.hit_rules) if filtered.blocked else [],
+    return _narrative_tail(
+        ctx,
+        llm_call=llm_call,
+        user_input=user_input,
+        on_block=on_block,
+        cancel_check=cancel_check,
     )
-    return {
-        'type': 'result',
-        'content': narrative,
-        'blocks': blocks,
-        'data': result['data'],
-        'session_id': session.session_id,
-    }

@@ -49,7 +49,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, NamedTuple, Optional
 
 from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
@@ -323,31 +323,7 @@ def _load_holding_map(db: Session, codes: Iterable[str]) -> dict[str, _HoldingRe
 # ---------------------------------------------------------------------------
 
 
-def build_penetration(
-    db: Session,
-    family_id: int = 1,
-    *,
-    scheme: str = DEFAULT_SCHEME,
-    top_n: int = 20,
-    ledger_id: Optional[int] = None,
-    portfolio_id: Optional[int] = None,
-) -> dict[str, Any]:
-    """构建基金穿透视图（家庭 / 账户 / 组合三级口径，#2595）。
-
-    Args:
-        db: 数据库会话。
-        family_id: 家庭 ID（数据隔离维度）。
-        scheme: 主聚合口径（`csrc` / `gics`），默认证监会门类。其余体系单列透传。
-        top_n: 个股分布截断条数，超出部分合并为一条 `其他`（`top_n <= 0` 表示不截断）。
-        ledger_id: 账户级口径；与 `portfolio_id` 互斥（冲突抛 `ValueError`）。
-        portfolio_id: 组合级口径（显式归属 + 成员账本继承，解析唯一出口
-            `services/scope.py`）；不存在 / 非本家庭抛 `ValueError`。
-
-    Returns:
-        分层穿透结果，见模块头注释与 `docs/working-notes/fund-penetration-design-2026-10-01.md`。
-        金额字段统一 `*_cny`（元，2 位小数）；比率为 `ratio_*`（4 位小数）。
-        出参带 `scope` / `ledger_id` / `portfolio_id` 标明本次口径。
-    """
+def _load_and_classify_positions(db: Session, family_id: int, ledger_id: Optional[int], portfolio_id: Optional[int]):
     positions, _assets = _load_user_assets(db, family_id)
     # 三级口径唯一解析出口（#2595）：与归因 / 超额同一条组合语义（显式归属 +
     # 成员账本继承），禁止在本模块内手写成员账本查询——口径漂移会破坏「Σ 账户 ≡ 家庭」。
@@ -403,12 +379,18 @@ def build_penetration(
             # 直持股票 / 可转债：有行业属性，但缺「个股→行业」映射
             leg.reason = REASON_INDUSTRY_MAP_MISSING
             direct_legs.append(leg)
+    return fund_legs, direct_legs, total_cents
 
+
+def _load_primary_allocations(db: Session, fund_legs: list[_Leg], scheme: str):
     # ── 2. 行业层穿透（主口径 + 其它体系单列）────────────────────────────
     fund_cents = sum(leg.value_cents for leg in fund_legs)
     fund_codes = [leg.code for leg in fund_legs if leg.code]
     primary_map = _load_industry_map(db, fund_codes, scheme)
+    return fund_cents, fund_codes, primary_map
 
+
+def _map_direct_legs(db: Session, direct_legs: list[_Leg], scheme: str):
     # ── 直持腿的行业映射（#1981）────────────────────────────────────────
     # 只对「因缺映射而未穿透」的直持腿生效：**现金等价物（货基 / 逆回购）不参与映射**
     # ——它本质无股票敞口，即便代码碰巧撞上某行业也不该被归类，那等于把现金算成
@@ -422,7 +404,10 @@ def build_penetration(
     mapped_direct = [leg for leg in mappable if leg.code in direct_map]
     for leg in mapped_direct:
         leg.reason = None
+    return mappable, direct_map, mapped_direct
 
+
+def _accumulate_fund_industries(fund_legs: list[_Leg], primary_map: dict[str, _AllocRecord], direct_legs: list[_Leg]):
     penetrated_cents = 0
     industry_cents: dict[str, int] = defaultdict(int)
     industry_names: dict[str, str] = {}
@@ -460,7 +445,26 @@ def build_penetration(
         # 实测这不是误差：99 只 csrc 基金里 34 只合计 90~100、32 只 70~90、20 只 40~70、
         # 13 只 <40（债基 / 指数联接基金的股票仓位本就极低）。故不摊进行业、不归一化。
         residual_cents += leg.value_cents - allocated
+    return (
+        unpenetrated,
+        penetrated_cents,
+        industry_cents,
+        industry_names,
+        industry_funds,
+        residual_cents,
+        period_funds,
+    )
 
+
+def _accumulate_mapped_direct_and_build_industries(
+    mapped_direct: list[_Leg],
+    direct_map: dict[str, tuple[str, str]],
+    industry_cents: dict[str, int],
+    industry_names: dict[str, str],
+    industry_funds: dict[str, set[str]],
+    penetrated_cents: int,
+    total_cents: int,
+):
     # ── 直持腿并入行业分布（#1981）──────────────────────────────────────
     # 直持股票没有 report_period / ratio 可摊：**全额**归到它自己的行业。
     # 它不进 period_funds（那是「多少只基金用的哪一期报告」的语义，直持腿不是基金、
@@ -495,7 +499,19 @@ def build_penetration(
         }
         for code, value in sorted(industry_cents.items(), key=lambda kv: -kv[1])
     ]
+    return penetrated_cents, industries, direct_industry_cents, direct_industry_names
 
+
+def _other_scheme_notes(
+    db: Session,
+    *,
+    scheme: str,
+    fund_codes: list[str],
+    fund_legs: list[_Leg],
+    mappable: list[_Leg],
+    fund_cents: int,
+    total_cents: int,
+):
     # ── 3. 其它分类体系单列（禁止并入主口径）────────────────────────────
     # 注意语义：非主口径**不是**「另一套等价分类」，而是「同一批基金里另一块敞口」。
     # 实测 GICS 只标注基金持仓中的港股部分（44 只基金有 gics 行，行业合计仅占参与
@@ -571,7 +587,10 @@ def build_penetration(
                 for code, value in sorted(direct_agg.items(), key=lambda kv: -kv[1])
             ],
         }
+    return other_schemes
 
+
+def _accumulate_stock_coverage(db: Session, fund_codes: list[str], fund_legs: list[_Leg]):
     # ── 4. 个股层（basis 打标；季报仅前十大，不可与行业层混看）────────────
     holding_map = _load_holding_map(db, fund_codes)
     stock_cents: dict[str, int] = defaultdict(int)
@@ -597,7 +616,23 @@ def build_penetration(
             stock_funds[stock_code].add(leg.code)
             if stock_code not in stock_names and row.stock_name:
                 stock_names[stock_code] = row.stock_name
+    return (
+        stock_cents,
+        stock_names,
+        stock_funds,
+        stock_coverage_cents,
+        basis_counter,
+        basis_periods,
+    )
 
+
+def _rank_and_truncate_stocks(
+    stock_cents: dict[str, int],
+    stock_names: dict[str, str],
+    stock_funds: dict[str, set[str]],
+    total_cents: int,
+    top_n: int,
+):
     ranked = sorted(stock_cents.items(), key=lambda kv: -kv[1])
     truncated = 0
     if top_n > 0 and len(ranked) > top_n:
@@ -624,8 +659,78 @@ def build_penetration(
                 'holder_fund_count': 0,
             }
         )
+    return stocks
 
-    # ── 5. 分层汇总（三层守恒为硬口径）─────────────────────────────────
+
+def _industry_sections(
+    *,
+    fund_legs: list[_Leg],
+    direct_legs: list[_Leg],
+    primary_map: dict[str, list[tuple[str, str, Decimal]]],
+    direct_map: dict[str, tuple[str, str]],
+    mapped_direct: list[_Leg],
+    total_cents: int,
+):
+    """基金行业聚合 → 直持腿并入 → `industries` 段（#1981 的守恒口径在此落地）。
+
+    Returns:
+        `(unpenetrated, penetrated_cents, industries, direct_industry_cents,
+        direct_industry_names, residual_cents, period_funds)`——后半段还要用中间量，
+        故一起返回，避免调用方再拼一次累加器。
+    """
+    (
+        unpenetrated,
+        penetrated_cents,
+        industry_cents,
+        industry_names,
+        industry_funds,
+        residual_cents,
+        period_funds,
+    ) = _accumulate_fund_industries(fund_legs, primary_map, direct_legs)
+
+    penetrated_cents, industries, direct_industry_cents, direct_industry_names = (
+        _accumulate_mapped_direct_and_build_industries(
+            mapped_direct,
+            direct_map,
+            industry_cents,
+            industry_names,
+            industry_funds,
+            penetrated_cents,
+            total_cents,
+        )
+    )
+    return (
+        unpenetrated,
+        penetrated_cents,
+        industries,
+        direct_industry_cents,
+        direct_industry_names,
+        residual_cents,
+        period_funds,
+    )
+
+
+class _Amounts(NamedTuple):
+    """各段汇总都要用到的三个金额（元分），一次算出避免重复求和。"""
+
+    direct: int
+    cash_equiv: int
+    mapped_direct: int
+
+
+def _coverage_block(
+    *,
+    direct_legs: list[_Leg],
+    mapped_direct: list[_Leg],
+    unpenetrated: list[_Leg],
+    total_cents: int,
+    fund_cents: int,
+    penetrated_cents: int,
+) -> tuple[dict[str, Any], _Amounts]:
+    """覆盖汇总：`(coverage 段, 后续段共用的三个金额)`。
+
+    三层守恒是硬口径：`penetrated_cny + unpenetrated_cny == total_value_cny`。
+    """
     direct_cents = sum(leg.value_cents for leg in direct_legs if leg.reason == REASON_INDUSTRY_MAP_MISSING)
     cash_equiv_cents = sum(leg.value_cents for leg in direct_legs if leg.reason == REASON_CASH_EQUIVALENT)
     # #1981：命中映射的直持腿**已并入 penetrated_cents**，故这里只是把它单列出来做
@@ -634,6 +739,180 @@ def build_penetration(
     mapped_direct_cents = sum(leg.value_cents for leg in mapped_direct)
     unpenetrated_fund_cents = sum(
         leg.value_cents for leg in unpenetrated if leg.reason in (REASON_FUND_ALLOC_MISSING, REASON_ETF_HOLDING_MISSING)
+    )
+    coverage = {
+        'penetrated_cny': _cny(penetrated_cents),
+        'unpenetrated_cny': _cny(total_cents - penetrated_cents),
+        'penetrated_ratio': _ratio(penetrated_cents, total_cents),
+        'fund_cny': _cny(fund_cents),
+        'direct_cny': _cny(direct_cents),
+        # #1981：直持腿已按行业归类的金额（**已含在 penetrated_cny 内**，此处仅作拆分展示）
+        'mapped_direct_cny': _cny(mapped_direct_cents),
+        'cash_equivalent_cny': _cny(cash_equiv_cents),
+        'unpenetrated_fund_cny': _cny(unpenetrated_fund_cents),
+    }
+    return coverage, _Amounts(
+        direct=direct_cents,
+        cash_equiv=cash_equiv_cents,
+        mapped_direct=mapped_direct_cents,
+    )
+
+
+def _direct_view_block(
+    *,
+    direct_industry_cents: dict[str, int],
+    direct_industry_names: dict[str, str],
+    amounts: _Amounts,
+    fund_cents: int,
+    total_cents: int,
+    scheme: str,
+) -> dict[str, Any]:
+    """直接持有口径（图 A）：基金整块不拆底层，各项合计 = 持仓总市值。"""
+    return {
+        'industries': [
+            {
+                'code': code,
+                'name': direct_industry_names.get(code) or code,
+                'value_cny': _cny(value),
+                'ratio_of_total': _ratio(value, total_cents),
+            }
+            for code, value in sorted(direct_industry_cents.items(), key=lambda kv: -kv[1])
+        ],
+        'mapped_cny': _cny(amounts.mapped_direct),
+        'mapped_ratio': _ratio(amounts.mapped_direct, total_cents),
+        'fund_cny': _cny(fund_cents),
+        'fund_ratio': _ratio(fund_cents, total_cents),
+        # 现金等价物**从 unmapped 里拆出来单列**：货基/逆回购本质无股票敞口，
+        # 与「有待补数据源的映射缺口」不是一回事，混在一起会让缺口看起来更大。
+        'cash_equivalent_cny': _cny(amounts.cash_equiv),
+        'cash_equivalent_ratio': _ratio(amounts.cash_equiv, total_cents),
+        'unmapped_cny': _cny(amounts.direct),
+        'unmapped_ratio': _ratio(amounts.direct, total_cents),
+        # #2617 诚实降级：主口径没有「个股→行业」映射时，直持图必然为空。
+        # 这不是计算缺陷，把原因显式带出去，避免用户把空图读成 bug。
+        'mapping_available': amounts.mapped_direct > 0,
+        'unmapped_reason': _direct_view_unmapped_reason(
+            SCHEME_LABELS.get(scheme, scheme), amounts.mapped_direct, amounts.direct
+        ),
+        'total_cny': _cny(total_cents),
+        'note': '持仓结构口径：基金整块显示为「基金」不拆底层；各项合计 = 持仓总市值，'
+        '与穿透持仓图对照才看得出基金的行业敞口',
+    }
+
+
+def _unpenetrated_rows(unpenetrated: list[_Leg], total_cents: int) -> list[dict[str, Any]]:
+    """未穿透逐条：金额降序，每条带 `reason` / `reason_label`（前端按枚举展示）。"""
+    return [
+        {
+            'symbol': leg.symbol,
+            'name': leg.name,
+            'asset_type': leg.asset_type,
+            'value_cny': _cny(leg.value_cents),
+            'ratio_of_total': _ratio(leg.value_cents, total_cents),
+            'reason': leg.reason,
+            'reason_label': REASON_LABELS.get(leg.reason or '', ''),
+        }
+        for leg in sorted(unpenetrated, key=lambda x: -x.value_cents)
+    ]
+
+
+def _notes(scheme: str) -> list[str]:
+    """口径说明（随出参下发，前端与 Agent 直接透传）。"""
+    return [
+        '穿透仅覆盖持仓（positions），不含通用资产（assets 表：房产/现金/应收款等）。',
+        '行业金额来自基金「行业配置占净值比例」，剩余部分是该基金的债券/现金/其他资产'
+        '（见 industry_non_equity_cny），**不是缺失数据**，故未归一化到 100%。'
+        '实测基金间差异极大：股票型多在 90% 以上，债基/指数联接基金可低至个位数。',
+        f'行业分类体系为 {SCHEME_LABELS.get(scheme, scheme)}，与其它体系不可相加，'
+        '非主口径结果在 other_schemes 单列（各体系的覆盖范围见其 note 字段）。',
+        '直持股票/可转债按「代码→行业」映射**全额**并入主口径行业分布（#1981）：'
+        '命中的计入 penetrated_cny，并在 industries[].direct_count 可见来源；'
+        '未命中的仍带 industry_map_missing，**绝不凭空补出一个 0 值行业**。',
+        '申万一级（sw1）只覆盖直持腿（基金侧行业配置只有证监会门类，没有申万口径），'
+        '故其 direct_industries 与主口径 industries 的基金部分互补而不重叠。',
+        '个股层季报只披露前十大（basis=top10），与半年报全量（full）口径强度不同，'
+        'stocks_coverage.fund_count_by_basis 标明各口径基金数。',
+        '未穿透逐条带 reason：cash_equivalent 是本质无股票敞口（非缺口），其余三项才是待补的真缺口。',
+    ]
+
+
+def build_penetration(
+    db: Session,
+    family_id: int = 1,
+    *,
+    scheme: str = DEFAULT_SCHEME,
+    top_n: int = 20,
+    ledger_id: Optional[int] = None,
+    portfolio_id: Optional[int] = None,
+) -> dict[str, Any]:
+    """构建基金穿透视图（家庭 / 账户 / 组合三级口径，#2595）。
+
+    Args:
+        db: 数据库会话。
+        family_id: 家庭 ID（数据隔离维度）。
+        scheme: 主聚合口径（`csrc` / `gics`），默认证监会门类。其余体系单列透传。
+        top_n: 个股分布截断条数，超出部分合并为一条 `其他`（`top_n <= 0` 表示不截断）。
+        ledger_id: 账户级口径；与 `portfolio_id` 互斥（冲突抛 `ValueError`）。
+        portfolio_id: 组合级口径（显式归属 + 成员账本继承，解析唯一出口
+            `services/scope.py`）；不存在 / 非本家庭抛 `ValueError`。
+
+    Returns:
+        分层穿透结果，见模块头注释与 `docs/working-notes/fund-penetration-design-2026-10-01.md`。
+        金额字段统一 `*_cny`（元，2 位小数）；比率为 `ratio_*`（4 位小数）。
+        出参带 `scope` / `ledger_id` / `portfolio_id` 标明本次口径。
+    """
+    fund_legs, direct_legs, total_cents = _load_and_classify_positions(db, family_id, ledger_id, portfolio_id)
+
+    fund_cents, fund_codes, primary_map = _load_primary_allocations(db, fund_legs, scheme)
+
+    mappable, direct_map, mapped_direct = _map_direct_legs(db, direct_legs, scheme)
+
+    (
+        unpenetrated,
+        penetrated_cents,
+        industries,
+        direct_industry_cents,
+        direct_industry_names,
+        residual_cents,
+        period_funds,
+    ) = _industry_sections(
+        fund_legs=fund_legs,
+        direct_legs=direct_legs,
+        primary_map=primary_map,
+        direct_map=direct_map,
+        mapped_direct=mapped_direct,
+        total_cents=total_cents,
+    )
+
+    other_schemes = _other_scheme_notes(
+        db,
+        scheme=scheme,
+        fund_codes=fund_codes,
+        fund_legs=fund_legs,
+        mappable=mappable,
+        fund_cents=fund_cents,
+        total_cents=total_cents,
+    )
+
+    (
+        stock_cents,
+        stock_names,
+        stock_funds,
+        stock_coverage_cents,
+        basis_counter,
+        basis_periods,
+    ) = _accumulate_stock_coverage(db, fund_codes, fund_legs)
+
+    stocks = _rank_and_truncate_stocks(stock_cents, stock_names, stock_funds, total_cents, top_n)
+
+    # ── 5. 分层汇总（三层守恒为硬口径）─────────────────────────────────
+    coverage, amounts = _coverage_block(
+        direct_legs=direct_legs,
+        mapped_direct=mapped_direct,
+        unpenetrated=unpenetrated,
+        total_cents=total_cents,
+        fund_cents=fund_cents,
+        penetrated_cents=penetrated_cents,
     )
 
     return {
@@ -645,50 +924,18 @@ def build_penetration(
         'ledger_id': ledger_id,
         'portfolio_id': portfolio_id,
         'total_value_cny': _cny(total_cents),
-        'coverage': {
-            'penetrated_cny': _cny(penetrated_cents),
-            'unpenetrated_cny': _cny(total_cents - penetrated_cents),
-            'penetrated_ratio': _ratio(penetrated_cents, total_cents),
-            'fund_cny': _cny(fund_cents),
-            'direct_cny': _cny(direct_cents),
-            # #1981：直持腿已按行业归类的金额（**已含在 penetrated_cny 内**，此处仅作拆分展示）
-            'mapped_direct_cny': _cny(mapped_direct_cents),
-            'cash_equivalent_cny': _cny(cash_equiv_cents),
-            'unpenetrated_fund_cny': _cny(unpenetrated_fund_cents),
-        },
+        'coverage': coverage,
         'industries': industries,
         # #2617 直接持有口径（图 A）：基金整块不拆底层。各项合计 = 持仓总市值，
         # 与「穿透后」`industries` 对照即可看出「基金把敞口带到了哪些行业」。
-        'direct_view': {
-            'industries': [
-                {
-                    'code': code,
-                    'name': direct_industry_names.get(code) or code,
-                    'value_cny': _cny(value),
-                    'ratio_of_total': _ratio(value, total_cents),
-                }
-                for code, value in sorted(direct_industry_cents.items(), key=lambda kv: -kv[1])
-            ],
-            'mapped_cny': _cny(mapped_direct_cents),
-            'mapped_ratio': _ratio(mapped_direct_cents, total_cents),
-            'fund_cny': _cny(fund_cents),
-            'fund_ratio': _ratio(fund_cents, total_cents),
-            # 现金等价物**从 unmapped 里拆出来单列**：货基/逆回购本质无股票敞口，
-            # 与「有待补数据源的映射缺口」不是一回事，混在一起会让缺口看起来更大。
-            'cash_equivalent_cny': _cny(cash_equiv_cents),
-            'cash_equivalent_ratio': _ratio(cash_equiv_cents, total_cents),
-            'unmapped_cny': _cny(direct_cents),
-            'unmapped_ratio': _ratio(direct_cents, total_cents),
-            # #2617 诚实降级：主口径没有「个股→行业」映射时，直持图必然为空。
-            # 这不是计算缺陷，把原因显式带出去，避免用户把空图读成 bug。
-            'mapping_available': mapped_direct_cents > 0,
-            'unmapped_reason': _direct_view_unmapped_reason(
-                SCHEME_LABELS.get(scheme, scheme), mapped_direct_cents, direct_cents
-            ),
-            'total_cny': _cny(total_cents),
-            'note': '持仓结构口径：基金整块显示为「基金」不拆底层；各项合计 = 持仓总市值，'
-            '与穿透持仓图对照才看得出基金的行业敞口',
-        },
+        'direct_view': _direct_view_block(
+            direct_industry_cents=direct_industry_cents,
+            direct_industry_names=direct_industry_names,
+            amounts=amounts,
+            fund_cents=fund_cents,
+            total_cents=total_cents,
+            scheme=scheme,
+        ),
         'industry_non_equity_cny': _cny(residual_cents),
         'other_schemes': other_schemes,
         'stocks': stocks,
@@ -697,33 +944,7 @@ def build_penetration(
             'fund_count_by_basis': dict(basis_counter),
             'report_period_by_basis': basis_periods,
         },
-        'unpenetrated': [
-            {
-                'symbol': leg.symbol,
-                'name': leg.name,
-                'asset_type': leg.asset_type,
-                'value_cny': _cny(leg.value_cents),
-                'ratio_of_total': _ratio(leg.value_cents, total_cents),
-                'reason': leg.reason,
-                'reason_label': REASON_LABELS.get(leg.reason or '', ''),
-            }
-            for leg in sorted(unpenetrated, key=lambda x: -x.value_cents)
-        ],
+        'unpenetrated': _unpenetrated_rows(unpenetrated, total_cents),
         'report_periods': {period: len(codes) for period, codes in sorted(period_funds.items())},
-        'notes': [
-            '穿透仅覆盖持仓（positions），不含通用资产（assets 表：房产/现金/应收款等）。',
-            '行业金额来自基金「行业配置占净值比例」，剩余部分是该基金的债券/现金/其他资产'
-            '（见 industry_non_equity_cny），**不是缺失数据**，故未归一化到 100%。'
-            '实测基金间差异极大：股票型多在 90% 以上，债基/指数联接基金可低至个位数。',
-            f'行业分类体系为 {SCHEME_LABELS.get(scheme, scheme)}，与其它体系不可相加，'
-            '非主口径结果在 other_schemes 单列（各体系的覆盖范围见其 note 字段）。',
-            '直持股票/可转债按「代码→行业」映射**全额**并入主口径行业分布（#1981）：'
-            '命中的计入 penetrated_cny，并在 industries[].direct_count 可见来源；'
-            '未命中的仍带 industry_map_missing，**绝不凭空补出一个 0 值行业**。',
-            '申万一级（sw1）只覆盖直持腿（基金侧行业配置只有证监会门类，没有申万口径），'
-            '故其 direct_industries 与主口径 industries 的基金部分互补而不重叠。',
-            '个股层季报只披露前十大（basis=top10），与半年报全量（full）口径强度不同，'
-            'stocks_coverage.fund_count_by_basis 标明各口径基金数。',
-            '未穿透逐条带 reason：cash_equivalent 是本质无股票敞口（非缺口），其余三项才是待补的真缺口。',
-        ],
+        'notes': _notes(scheme),
     }

@@ -12,11 +12,17 @@ import {
   recognizeImage,
   parseImportText,
   getOcrUsage,
-  type OcrHoldingRow
+  type OcrHoldingRow,
+  type OcrRecognizeMeta
 } from "@/api/ocr";
 import { confirmHoldingImport } from "@/api/importer";
 import { getLedgers, type LedgerItem } from "@/api/ledger";
-import { RECOGNIZE_EMPTY_HINT, recognizeFailureOf } from "@/constants/ocr";
+import {
+  RECOGNIZE_EMPTY_HINT,
+  duplicateNoticeOf,
+  duplicateRowsNoticeOf,
+  recognizeFailureOf
+} from "@/constants/ocr";
 import type { AssetSearchItem } from "@/composables/useAssetSearch";
 import { useReconDraft, type ReconDomain } from "@/composables/useReconDraft";
 
@@ -64,7 +70,8 @@ export function useEaccountImport() {
   // #1239 草稿层：导入持仓快照 = 域 A（E账户对账域，域名沿用工作台口径）；恢复落回步骤 0「上传与预览」——
   // result 不随草稿保存，落步骤 1 会因 v-else-if="result" 不成立而内容区空白（#1694）
   const draftDomain: ReconDomain = "A";
-  const { saveDraft, getDraftWithSet, discardDraft } = useReconDraft();
+  const { saveDraft, getDraftWithSet, discardDraft, migrateLegacyDrafts } =
+    useReconDraft();
   const draftBannerVisible = ref(false);
   const pendingDraftMeta = ref<{ savedAt: string; rowCount: number } | null>(
     null
@@ -217,6 +224,9 @@ export function useEaccountImport() {
       // 「已按名称反查，请核对」这类告警也要跟着行走，否则用户不知道哪行要核
       type: r.type,
       warnings: r.warnings,
+      // 后端 preview_holding_records 查库打的「已入库」标记必须透传：此前被丢掉，
+      // 导致 E 账户 AI 识别预览永远显示不出重复状态（与另两个入口不一致）。
+      is_duplicate: r.is_duplicate,
       quantity: Number(r.quantity) || 0,
       price: Number(r.price) || 0,
       snapshot_date: r.snapshot_date || "",
@@ -237,7 +247,19 @@ export function useEaccountImport() {
         const base64 = await fileToBase64(file);
         resp = await recognizeImage(base64, "holding_import");
       }
-      const rows = (resp.rows || []) as OcrHoldingRow[];
+      // 响应是 {data:{rows,...},message} 信封（与文件通道 / 对账端点一致），必须 unwrap。
+      // 此前直接读 resp.rows（外层没有 rows）⇒ 恒为空 ⇒ E 账户 AI 识别永远走「未识别到」，
+      // 连带本次新增的重复行提示也成了死代码。用同文件既有 unwrap 兼容两种形态。
+      const recognized = unwrap<{
+        rows?: OcrHoldingRow[];
+        duplicate_hint?: OcrRecognizeMeta["duplicate_hint"];
+      }>(resp);
+      const rows = (recognized.rows ?? []) as OcrHoldingRow[];
+      // 同一份内容短时窗内重复识别提示（图片/文本两通道后端都下发 duplicate_hint）
+      const sameContentNotice = duplicateNoticeOf({
+        duplicate_hint: recognized.duplicate_hint
+      });
+      if (sameContentNotice) ElMessage.warning(sameContentNotice);
       if (!rows.length) {
         // 口径与四处 AI 识别入口一致（@/constants/ocr）：原来这里是「未识别到有效
         // 持仓，请检查文本或图片内容」——同一件事在弹窗里是另一句话。
@@ -256,6 +278,8 @@ export function useEaccountImport() {
       // AI 识别同样是「解析成功」，与文件路径一致落草稿（#1694）
       await persistDraft();
       importMode.value = "ai";
+      const dupNotice = duplicateRowsNoticeOf(rows);
+      if (dupNotice) ElMessage.warning(dupNotice);
       ElMessage.success(`识别成功，共 ${rows.length} 条持仓`);
       await fetchAiUsage();
     } catch (e) {
@@ -481,7 +505,7 @@ export function useEaccountImport() {
       result.value = unwrap<ReconcileResult>(res);
       currentStep.value = 1;
       // #1239 草稿层：进入对账结果即丢弃草稿（数据已落库）
-      await discardDraft().catch(() => {});
+      await discardDraft(draftDomain).catch(() => {});
     } catch (e) {
       ElMessage.error(errMsg(e, "对账失败"));
     } finally {
@@ -548,7 +572,7 @@ export function useEaccountImport() {
   /** 检查是否存在同域（A）草稿；存在则返回元数据供 Banner 展示 */
   async function checkDraft(): Promise<boolean> {
     try {
-      const draft = await getDraftWithSet();
+      const draft = await getDraftWithSet(draftDomain);
       if (!draft || draft.domain !== draftDomain) return false;
       pendingDraftMeta.value = {
         savedAt: draft.savedAt,
@@ -565,7 +589,7 @@ export function useEaccountImport() {
    *  落步骤 1 会因模板 v-else-if="result" 不成立而只剩页头与步骤条） */
   async function restoreDraft(): Promise<void> {
     try {
-      const draft = await getDraftWithSet();
+      const draft = await getDraftWithSet(draftDomain);
       if (!draft || draft.domain !== draftDomain) return;
       previewRows.value = draft.rows;
       // 草稿只会来自文件 / AI（persistDraft 对 manual 已早退）。若用户先切到手动分段
@@ -590,14 +614,15 @@ export function useEaccountImport() {
 
   /** 丢弃草稿（Banner「丢弃」入口） */
   async function discardCurrentDraft(): Promise<void> {
-    await discardDraft().catch(() => {});
+    await discardDraft(draftDomain).catch(() => {});
     draftBannerVisible.value = false;
     pendingDraftMeta.value = null;
   }
 
-  // 页面加载后检查同域草稿
-  onMounted(() => {
-    checkDraft();
+  // 页面加载后先把旧版单槽草稿迁到域槽，再检查同域草稿
+  onMounted(async () => {
+    await migrateLegacyDrafts();
+    await checkDraft();
   });
 
   return {

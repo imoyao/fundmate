@@ -11,7 +11,7 @@
 - 落库复用 market_snapshot_store.save_overview_to_db：写入语义（upsert、软占位
   处理）只有一处实现，接口兜底回写走同一条路径。
 - 长历史日线序列**不在这里落库**（#1460 P2）：本 job 只写「当日结论」快照；
-  原始日线按需回填（`services/market_history_service.py`，首次查看某资产时拉一次、
+  原始日线按需回填（`services/market/market_history_service.py`，首次查看某资产时拉一次、
   之后只补缺失日期）。定时任务不碰历史序列——那是「每天把 20 个品种全量翻一遍」，
   与数据策略「按需存」相反。
 """
@@ -21,8 +21,8 @@ from typing import Any, Dict, List
 from loguru import logger
 
 from app.services.job_base import SyncJob
-from app.services.market_service import MarketOverviewService
-from app.services.market_snapshot_store import save_overview_to_db
+from app.services.market.market_service import MarketOverviewService
+from app.services.market.market_snapshot_store import save_overview_to_db
 
 
 def _filter_overview(overview: Dict[str, Any], keys: List[str]) -> Dict[str, Any]:

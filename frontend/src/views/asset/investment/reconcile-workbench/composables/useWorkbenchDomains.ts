@@ -34,12 +34,7 @@ import {
 } from "@/api/eaccount";
 import { useEaccountActions } from "@/components/EaccountReconcilePanel/useActions";
 import type { Acting } from "@/components/EaccountReconcilePanel/model";
-import { confirmImport, confirmHoldingImport } from "@/api/importer";
-import type { OcrHoldingRow, OcrTxnRow } from "@/api/ocr";
-import {
-  useReconDraft,
-  type RecognizerCandidate
-} from "@/composables/useReconDraft";
+import { useReconDraft } from "@/composables/useReconDraft";
 import { mergeDanglingLists } from "../utils/danglingRefMerge";
 import { withoutRebuildOnly } from "../utils/rebuildOnly";
 import {
@@ -59,20 +54,21 @@ import { ACTION_RISK_HINTS } from "../utils/reconLabels";
  *
  * - 域 B：持仓快照差异（discrepancies）加载 / 运行对账 / 忽略 / 就地补充后的刷新；
  * - 域 A：E账户对账（eaccount）加载 / 归因覆盖 / 忽略；
- * - 识别候选草稿（#1250）：加载 / 确认入库（跨域触发对账）/ 丢弃。
+ * - 待入库草稿计数（只读）：域 C / 域 A 草稿的行数之和，仅用于提示「去导入页核对」。
  *
  * 三域动作存在交叉调用（确认入库后须同时刷新域 A/B/C），故合并为单一 composable，
  * 避免为消除表面耦合而引入回调注入的间接层（抽象克制原则 §3.5）。
  */
 export function useWorkbenchDomains() {
-  /** 识别候选草稿（P3-1 / #1250）：AI 识别结果落 recon-draft:recognizer，由工作台加载 */
-  const {
-    getRecognizerCandidates,
-    clearRecognizerCandidates,
-    removeRecognizerCandidate
-  } = useReconDraft();
-  const recognizerCandidates = ref<RecognizerCandidate[]>([]);
-  const committing = ref(false);
+  /**
+   * 待入库草稿计数（只读）。
+   *
+   * 2026-12-08 起对账中心不再确认入库：AI 识别与文件导入共用按域分槽的草稿
+   * （`recon-draft:C` / `recon-draft:A`），这里只统计「有多少行还没提交」，
+   * 具体核对与入库一律去导入向导 Step 2。
+   */
+  const { getDraft } = useReconDraft();
+  const pendingDraftCount = ref(0);
 
   /** 差异数据 */
   const discs = ref<DiscrepancyItem[]>([]);
@@ -146,7 +142,7 @@ export function useWorkbenchDomains() {
       dangling: loadDanglingRefs,
       orphan: loadOrphanLedgers,
       shareIntegrity: loadShareIntegrity,
-      candidates: loadRecognizerCandidates,
+      candidates: loadPendingDraft,
       trail: reloadAfterTrailChange,
       // 重建持仓（单组 / 批量）同样改了持仓行与流水归属 ⇒ 必须与「轨迹改动」
       // 走同一条重算路径：域 B 的差异是算出来落库的，只重拉 dangling 会让
@@ -217,7 +213,7 @@ export function useWorkbenchDomains() {
       loadDanglingRefs(),
       loadOrphanLedgers(),
       loadShareIntegrity(),
-      loadRecognizerCandidates()
+      loadPendingDraft()
     ]);
   }
 
@@ -297,84 +293,15 @@ export function useWorkbenchDomains() {
     ).length;
   }
 
-  /** 加载识别候选草稿（P3-1 / #1250）：AI 识别结果落 recon-draft:recognizer，跨页/刷新承接不丢 */
-  async function loadRecognizerCandidates(): Promise<void> {
+  /** 统计待入库草稿行数（域 C 交易 + 域 A 持仓） */
+  async function loadPendingDraft(): Promise<void> {
     try {
-      recognizerCandidates.value = await getRecognizerCandidates();
+      const [c, a] = await Promise.all([getDraft("C"), getDraft("A")]);
+      pendingDraftCount.value = (c?.rows.length ?? 0) + (a?.rows.length ?? 0);
       clearError("candidates");
     } catch {
-      recognizerCandidates.value = [];
-      markError("candidates", "识别草稿没能读取，重试一次即可继续");
-    }
-  }
-
-  /** 确认入库（#1251 / #1252）：剥离 kind → 既有导入确认端点，再触发对应域对账 */
-  async function commitCandidates(kind: "txn" | "holding"): Promise<void> {
-    const list = recognizerCandidates.value.filter(c => c.kind === kind);
-    if (list.length === 0) return;
-    committing.value = true;
-    try {
-      // 候选行即 OCR 预览行，剥离 kind 后原样回传确认端点（txn/holding 各自落库管线）。
-      // 分支内用类型守卫收窄 discriminated union：`c.kind === kind`（变量比较）TS 推不动
-      // 收窄，不收窄会把 OcrHoldingRow（quantity/price 为 string|number）混进 txn 分支。
-      if (kind === "txn") {
-        const rows: OcrTxnRow[] = list
-          .filter((c): c is OcrTxnRow & { kind: "txn" } => c.kind === "txn")
-          .map(({ kind: _k, ...row }) => row);
-        const res = await confirmImport(rows);
-        ElMessage.success(
-          `已入库 ${res?.data?.imported ?? rows.length} 条交易，已触发域 C 对账`
-        );
-      } else {
-        const rows: OcrHoldingRow[] = list
-          .filter(
-            (c): c is OcrHoldingRow & { kind: "holding" } =>
-              c.kind === "holding"
-          )
-          .map(({ kind: _k, ...row }) => row);
-        const res = await confirmHoldingImport(rows);
-        ElMessage.success(
-          `已入库 ${res?.data?.imported ?? rows.length} 条持仓，已刷新域 A 对账`
-        );
-      }
-      await clearRecognizerCandidates(kind);
-      await loadRecognizerCandidates();
-      if (kind === "txn") {
-        await runReconciliation("C");
-      } else {
-        await loadEAccount();
-      }
-      await loadDiscrepancies();
-    } catch (e: unknown) {
-      const err = e as { response?: { data?: { message?: string } } };
-      ElMessage.error(err.response?.data?.message || "入库失败");
-    } finally {
-      committing.value = false;
-    }
-  }
-
-  /** 丢弃识别草稿 */
-  async function discardCandidates(): Promise<void> {
-    await clearRecognizerCandidates();
-    await loadRecognizerCandidates();
-    ElMessage.info("已丢弃识别草稿");
-  }
-
-  /**
-   * 移除一条识别候选（kind 内第 index 条）。
-   *
-   * 面板是只读表，此前「有一条识别错了」只能连整批一起丢弃；补上逐条移除后，
-   * 缺代码/名称认错的那一行可以单独拿掉，剩下的照常入库。
-   */
-  async function removeCandidate(
-    kind: "txn" | "holding",
-    index: number
-  ): Promise<void> {
-    try {
-      await removeRecognizerCandidate(kind, index);
-      await loadRecognizerCandidates();
-    } catch {
-      ElMessage.error("移除失败，重试一次即可");
+      pendingDraftCount.value = 0;
+      markError("candidates", "草稿没能读取，重试一次即可继续");
     }
   }
 
@@ -723,8 +650,7 @@ export function useWorkbenchDomains() {
     eItems,
     eLoading,
     eActing,
-    recognizerCandidates,
-    committing,
+    pendingDraftCount,
     totalPending,
     hasPending,
     dataDateLabel,
@@ -758,10 +684,7 @@ export function useWorkbenchDomains() {
     handleGhostIgnore,
     handleGhostUndoIgnore,
     handleGhostDeleteTxn,
-    loadRecognizerCandidates,
-    commitCandidates,
-    discardCandidates,
-    removeCandidate,
+    loadPendingDraft,
     handleRun,
     handleIgnore,
     handleRecompute,

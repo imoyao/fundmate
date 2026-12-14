@@ -119,7 +119,9 @@ def record_tokens(used: int) -> None:
     try:
         _persist(used)
     except Exception:  # noqa: BLE001  见 docstring：记账失败不阻断主流程
-        logger.warning('token 用量记账失败，本次 {} token 未计入', used)
+        # 必须带栈：2026-12-09 排障时这四次失败只留下「未计入」一句话，连是不是
+        # `database is locked` 都判断不了（同请求另有长事务时正是它被吞掉）。
+        logger.opt(exception=True).warning('token 用量记账失败，本次 {} token 未计入', used)
 
 
 def _exceeded() -> bool:

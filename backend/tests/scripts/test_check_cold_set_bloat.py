@@ -17,7 +17,7 @@ import math
 from datetime import date, timedelta
 from types import SimpleNamespace
 
-from app.services import cold_set_guard
+from app.services.common import cold_set_guard
 
 # 按 CLI 入口 import：这是下游实际会用的路径，走它才能守住「再导出」没被删。
 from scripts.check_cold_set_bloat import WEEKLY_BASIS_DAYS, growth_limit, resolve_baseline

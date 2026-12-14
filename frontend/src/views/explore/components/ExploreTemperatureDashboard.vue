@@ -1,15 +1,14 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from "vue";
+import { computed, onMounted } from "vue";
 import { Icon as IconifyIconOffline } from "@iconify/vue";
-import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
-import RiseFallText from "@/components/RiseFallText/index.vue";
-import CardBlock from "@/components/CardBlock/index.vue";
 import TemperatureGaugeCard from "@/components/TemperatureGaugeCard/index.vue";
 import MetricCard from "@/components/MetricCard/index.vue";
 import MetricGrid from "@/components/MetricGrid/index.vue";
-import { batchFetchQuotes } from "@/utils/realtimeDataSources";
 import { useTemperatureOverview } from "@/composables/temperature/useTemperatureOverview";
 import { useCoreMetrics } from "@/composables/temperature/useCoreMetrics";
+// 大盘指数条整条复用自选页组件：跑马灯 / 分时缩略图 / 个性化设置 / 点详情
+// 一律随组件走，本页不再维护第二份码表、偏好或取数逻辑。
+import IndexMarketBar from "@/views/asset/watchlist/components/IndexMarketBar.vue";
 
 /**
  * 探市·概览档温度锚点（#984 拆分；2026-09-12 方案 D 精简）。
@@ -60,57 +59,8 @@ const progressColor = computed(() => {
   return "var(--temp-mid)";
 });
 
-// ================================================================
-// 指数快照
-// ================================================================
-interface IndexInfo {
-  code: string;
-  name: string;
-  price: number | null;
-  changePercent: number;
-}
-
-const indexCodes = [
-  { symbol: "000300", type: "stock" as const },
-  { symbol: "000905", type: "stock" as const },
-  { symbol: "399006", type: "stock" as const }
-];
-
-const indexData = ref<IndexInfo[]>([
-  { code: "000300", name: "沪深300", price: null, changePercent: 0 },
-  { code: "000905", name: "中证500", price: null, changePercent: 0 },
-  { code: "399006", name: "创业板指", price: null, changePercent: 0 }
-]);
-
-const indexLoading = ref(false);
-
-const fetchIndexData = async () => {
-  indexLoading.value = true;
-  try {
-    const result = await batchFetchQuotes(indexCodes);
-    indexData.value = indexData.value.map(idx => {
-      const quote = result.get(idx.code);
-      if (quote) {
-        const price = quote.currentPrice || 0;
-        const change = quote.changePct || 0;
-        return {
-          ...idx,
-          price: price > 0 ? price : null,
-          changePercent: change
-        };
-      }
-      return idx;
-    });
-  } catch {
-    // 静默失败
-  } finally {
-    indexLoading.value = false;
-  }
-};
-
 onMounted(() => {
   fetchTemperature();
-  fetchIndexData();
 });
 </script>
 
@@ -174,26 +124,9 @@ onMounted(() => {
       />
     </MetricGrid>
 
-    <!-- 指数快照（独立一行）：容器改走 CardBlock（#1549 T3.1），
-         内部改真表格（#1549 T4.2）——原裸 flex 下指数名长度不同，
-         三个数值不成列、换行后更错位。 -->
-    <CardBlock class="index-snapshot">
-      <div class="snapshot-title">指数快照</div>
-      <table class="snapshot-table">
-        <tbody>
-          <tr v-for="idx in indexData" :key="idx.code">
-            <th scope="row" class="snapshot-name">{{ idx.name }}</th>
-            <td class="snapshot-price">
-              <span v-if="idx.price === null">--</span>
-              <MoneyDisplay v-else :value="idx.price" :precision="2" />
-            </td>
-            <td class="snapshot-change">
-              <RiseFallText :value="idx.changePercent" />
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </CardBlock>
+    <!-- 大盘指数条：整条复用自选页组件（同一份自选偏好 / 跑马灯 / 分时缩略图 /
+         个性化设置 / 点进详情），本页不再自绘静态表格，避免两处形态与逻辑漂移。 -->
+    <IndexMarketBar />
   </section>
 </template>
 
@@ -262,56 +195,5 @@ onMounted(() => {
   color: var(--color-rise-ink);
   white-space: nowrap;
   cursor: pointer;
-}
-
-/* ---- 指数快照 ----
-   卡片外观（bg-card / border-light / radius-lg / shadow-raised / padding）
-   统一由 CardBlock 承载，本类不再自定义外壳。 */
-.snapshot-title {
-  margin-bottom: 8px;
-  font-size: var(--text-label);
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-/* 真表格：三行共用同一组列宽 + 数值列右对齐 + 等宽数字
-   → 三个数值严格成列，修掉「指数名长度不同导致数值不对齐」（#1549 T4.2） */
-.snapshot-table {
-  width: 100%;
-  max-width: 420px;
-  border-collapse: collapse;
-
-  th,
-  td {
-    padding: 5px 0;
-    font-size: var(--text-small);
-    line-height: 1.5;
-    vertical-align: baseline;
-  }
-}
-
-.snapshot-name {
-  font-weight: 400;
-  color: var(--text-secondary);
-  text-align: left;
-}
-
-.snapshot-price,
-.snapshot-change {
-  text-align: right;
-  white-space: nowrap;
-}
-
-.snapshot-price {
-  width: 120px;
-  font-family: var(--font-mono);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
-}
-
-.snapshot-change {
-  width: 88px;
-  font-size: var(--text-label);
 }
 </style>

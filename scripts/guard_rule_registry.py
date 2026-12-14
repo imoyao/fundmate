@@ -356,10 +356,13 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
         'covered': '按选择器 + 属性组合判；运行时继承导致的裁切看不见',
     },
     'scripts/guard_input_focus.py': {
-        'rule': '输入框焦点不得用 --focus-ring',
+        'rule': '输入框焦点不得用 --focus-ring；hover 色只在基线定义一次（D169）',
         'runner': 'ci',
         'tests': 'scripts/tests/test_rule_registry_guard.py',
-        'covered': '只扫样式文件字面量；EP 内部主题变量改写管不到',
+        'covered': (
+            '只扫样式文件字面量；EP 内部主题变量改写管不到；'
+            'hover 判据只拦「写死颜色 / 复制 --brand-*」，var(--语义令牌) 放行'
+        ),
     },
     'scripts/guard_rule_registry.py': {
         'rule': 'Rule 的生命周期：每条可机械化的规则都必须指向一个真在跑的判据',
@@ -497,6 +500,23 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
         'runner': 'ci',
         'tests': 'scripts/tests/check_router_links.test.js',
         'covered': '只认字面量路径；拼接出来的 to= 看不见',
+    },
+    'scripts/guard_e2e_api_stub_host.mjs': {
+        'rule': 'e2e 的 page.route API 桩必须锚定本机 host，禁止 host 通配（源 #3513）',
+        # #3513 定位实测：`/^https?:\/\/[^/]+\/api\//` 这个「兜底桩」把第三方
+        # `https://push2his.eastmoney.com/api/qt/...` 也抢走，回 JSON 后被当 `<script>`
+        # 执行 ⇒ `Unexpected token ':'` ⇒ pageerror 夹具连坐。夹具的外部行情拦截
+        # 因此永远轮不到生效（page 级路由优先于 context 级）。52 spec / 79 处同形。
+        'runner': 'ci',
+        'tests': 'scripts/tests/guard_e2e_api_stub_host.test.js',
+        'covered': (
+            '只查两种客观形态：正则字面量里 host 段为 `[^/]+`（含 `/api/`），'
+            '以及裸 `**/api/**` catch-all glob。不判 glob 带具体路径的桩'
+            '（`**/api/products/trend/**`，`**/` 理论上也跨 host 但与外部行情 URL 不重叠，'
+            '拦它要改 60+ 处且属推测性风险）；不判封装函数内部拼出来的正则；'
+            '不判夹具的外部行情拦截是否还在（那是 guard_e2e_pageerror_fixture.mjs）；'
+            '扫不到 .ts 即 exit 2，不产出结论。'
+        ),
     },
     'scripts/guard_ts_any.mjs': {
         'rule': ('TS/Vue 显式 any 类型注解冻结基线、只减不增；新文件含 any 必须同步进基线'

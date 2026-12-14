@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
 
-from app.core.symbol_utils import split_symbol
+from app.core.symbol_utils import EXCHANGE_PREFIXES, split_symbol
 
 T = TypeVar('T')
 K = TypeVar('K')
@@ -71,7 +71,7 @@ def to_security_key(market: str, symbol: str) -> Optional[Tuple[str, str]]:
     if not sec_market:
         return None
     code = (symbol or '').strip().upper()
-    if market in ('SH', 'SZ', 'BJ'):
+    if market in EXCHANGE_PREFIXES:
         _prefix, number = split_symbol(code)
         if number and number.isdigit():
             return sec_market, number

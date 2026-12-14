@@ -19,7 +19,7 @@ from app.core.constants import PositionSource
 from app.services.import_records import SBImportError, StandardTransactionRecord
 from app.services.importer.mappings import TIANTIAN_OP_MAP
 from app.services.importer.parsers.standard import FundStandardParser
-from app.services.importer.utils import normalize_fund_code
+from app.services.importer.utils import pad_fund_code
 
 
 class TiantianFundParser(FundStandardParser):
@@ -50,7 +50,7 @@ class TiantianFundParser(FundStandardParser):
         return TIANTIAN_OP_MAP.get(raw, raw)
 
     def _normalize_code(self, raw: str) -> Optional[str]:
-        return normalize_fund_code(raw)
+        return pad_fund_code(raw)
 
     # parse 方法保持不变（已在上次提供）
 

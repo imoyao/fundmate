@@ -44,7 +44,7 @@ from typing import Any, Dict, Optional
 import requests
 from loguru import logger
 
-from app.core.symbol_utils import derive_security_type, market_of_cn_a_code
+from app.core.symbol_utils import EXCHANGE_PREFIXES, derive_security_type, market_of_cn_a_code
 
 #: 单只行情接口。`fields` 只要代码与名称：
 #: - `f57` 代码、`f58` 名称。其余字段（价格等）本模块不消费，不请求即为最省。
@@ -84,7 +84,7 @@ def to_secid(symbol: str) -> Optional[str]:
     if not text:
         return None
 
-    if len(text) == 8 and text[:2] in ('SH', 'SZ', 'BJ') and text[2:].isdigit():
+    if len(text) == 8 and text[:2] in EXCHANGE_PREFIXES and text[2:].isdigit():
         return ('1.' if text[:2] == 'SH' else '0.') + text[2:]
 
     if len(text) == 6 and text.isdigit():
@@ -113,7 +113,7 @@ def _normalize_symbol(raw_code: str, requested_symbol: str) -> Optional[str]:
         return None
 
     requested = (requested_symbol or '').strip().upper()
-    if len(requested) == 8 and requested[:2] in ('SH', 'SZ', 'BJ') and requested[2:].isdigit():
+    if len(requested) == 8 and requested[:2] in EXCHANGE_PREFIXES and requested[2:].isdigit():
         if requested[2:] == code:
             return f'{requested[:2]}{code}'
 

@@ -7,7 +7,7 @@ from app.core.money import Money
 from app.core.time_utils import today_shanghai
 from app.domains.ledgers.models import Ledger
 from app.domains.transactions.models import Transaction
-from app.services.ledger_service import LedgerService
+from app.services.ledger.ledger_service import LedgerService
 
 
 def _make_ledger(db, name='货基账户', family_id=1):

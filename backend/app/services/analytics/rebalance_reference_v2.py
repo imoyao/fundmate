@@ -39,7 +39,7 @@ from app.core.constants import EXCHANGE_RATES
 from app.core.time_utils import now_shanghai
 from app.domains.temperature.models import MarketMultiItem
 from app.services.penetration import DEFAULT_SCHEME, build_penetration
-from app.services.pnl_calendar import (
+from app.services.pnl.pnl_calendar import (
     _as_of_shares,
     _collect_fund_nav,
     _collect_price_history,

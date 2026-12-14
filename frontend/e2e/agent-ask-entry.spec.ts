@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/test";
+import { createAgentChatStub } from "./support/agent-chat";
 import { injectSupabaseSession } from "./support/session";
 
 /**
@@ -34,6 +35,10 @@ const WATCH_ROW = {
   change_pct: 1.05
 };
 
+/** 外部行情 JSONP 域名（腾讯批量估值 / 天天基金 / 东财分时与板块资金流） */
+const EXTERNAL_QUOTE_RE =
+  /qt\.gtimg\.cn|fundcomapi\.tiantianfunds\.com|fundgz\.1234567|eastmoney\.(com|cn)/;
+
 /** 持仓行（盘点页 · 持仓明细表） */
 const POSITION_ROW = {
   id: 11,
@@ -60,12 +65,26 @@ test.describe("「问这个」行内入口（#1764）", () => {
 
   /** catch-all 桩：agentHits 记录对话接口命中数（验收「未发出任何请求」）；
    *  POST 对话分支另存载荷（验收「发送后首轮与标的严格对应」：载荷必须含代码） */
-  function stubApi(
+  async function stubApi(
     page: import("@playwright/test").Page,
     rows: { items?: unknown[]; positions?: unknown[] }
   ) {
     let agentHits = 0;
-    const chatPayloads: string[] = [];
+    /** 对话接口的两个端点（流式主路径 + 非流式降级）统一交给共用桩 */
+    const chat = createAgentChatStub({
+      turns: [
+        {
+          type: "result",
+          content: "已根据所问标的整理完毕（E2E 桩响应）。",
+          data: {},
+          session_id: "sess-e2e-ask-1"
+        }
+      ],
+      // 降级模式：流式端点回 404（端点不存在），前端按设计回落到 POST
+      // /api/agent/chat/。**不能**让流式落到 catch-all 的 200 JSON——客户端按 SSE
+      // 读出空帧流后既不报错也不渲染，用例会在「等 E2E 桩响应」上挂死。
+      fallback: true
+    });
     page.on("request", req => {
       if (/\/api\/agent\/chat\/?$/.test(new URL(req.url()).pathname)) {
         agentHits++;
@@ -73,26 +92,24 @@ test.describe("「问这个」行内入口（#1764）", () => {
     });
     return page
       .route(
-        url => new URL(url).pathname.startsWith("/api/"),
+        url =>
+          new URL(url).pathname.startsWith("/api/") ||
+          EXTERNAL_QUOTE_RE.test(url.href),
         async route => {
-          const p = new URL(route.request().url()).pathname;
-          if (
-            /\/api\/agent\/chat\/?$/.test(p) &&
-            route.request().method() === "POST"
-          ) {
-            chatPayloads.push(route.request().postData() ?? "");
+          const full = route.request().url();
+          // #3513：外部行情 JSONP 一律回可执行且无害的空 JS。不能单独再注册
+          // 一个窄路由去拦——本机实测「多 route 并存时窄路由不命中」会被穿透
+          // （JSON 被当 <script> 执行 → `Unexpected token ':'` pageerror 连坐），
+          // 只有并入这唯一的 handler 才拦得住。
+          if (EXTERNAL_QUOTE_RE.test(full)) {
             return route.fulfill({
-              json: {
-                data: {
-                  type: "result",
-                  content: "已根据所问标的整理完毕（E2E 桩响应）。",
-                  data: {},
-                  session_id: "sess-e2e-ask-1"
-                },
-                message: "ok"
-              }
+              contentType: "application/javascript",
+              body: ""
             });
           }
+          // 对话链路（含「发出去的载荷是什么」的记录）交给共用桩
+          if (await chat.handle(route)) return;
+          const p = new URL(route.request().url()).pathname;
           if (p === "/api/watchlist/items/") {
             const isFirst =
               Number(
@@ -130,7 +147,10 @@ test.describe("「问这个」行内入口（#1764）", () => {
           return route.fulfill({ json: { data: [], total: 0, message: "" } });
         }
       )
-      .then(() => ({ agentHits: () => agentHits, chatPayloads }));
+      .then(() => ({
+        agentHits: () => agentHits,
+        chatPayloads: chat.payloads
+      }));
   }
 
   test("自选行入口：预填 + 轻提示 + 零发送；刷新无残留", async ({ page }) => {

@@ -25,6 +25,9 @@
     <!-- 综合仪表盘 + 温度解读 + 市场机会 -->
     <ExploreDashboardSection :gauge-visible="gaugeVisible" />
 
+    <!-- 温度计矩阵：全部温度计 + 与家庭产品的绑定（#3600） -->
+    <ThermometerMatrix />
+
     <!-- 综合温度趋势（自带标题栏、周期切换与取数） -->
     <TemperatureTrendChart />
 
@@ -57,6 +60,7 @@ import IndustryPbroeScatter from "./IndustryPbroeScatter.vue";
 import ExploreAssetOverview from "./ExploreAssetOverview.vue";
 import MetricDetailTable from "./detail/MetricDetailTable.vue";
 import ExploreDashboardSection from "./detail/ExploreDashboardSection.vue";
+import ThermometerMatrix from "./ThermometerMatrix.vue";
 import ExploreRankSection from "./detail/ExploreRankSection.vue";
 
 defineOptions({

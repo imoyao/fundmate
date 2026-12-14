@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.symbol_scope import build_transaction_symbol_conditions
+from app.services.common.symbol_scope import build_transaction_symbol_conditions
 from app.services.transaction_service import order_by_effective_day
 
 

@@ -43,8 +43,15 @@ from app.services.ai_recognizer.tool_domains import CORE_TOOLS as _CORE_TOOLS
 from app.services.ai_recognizer.tool_domains import DOMAIN_CUES as _DOMAIN_CUES
 from app.services.ai_recognizer.tool_domains import DOMAIN_TOOLS as _DOMAIN_TOOLS
 from app.services.ai_recognizer.tools import TOOLS_METADATA
+from app.services.ai_recognizer.tools_mcp import MCP_TOOLS, ensure_mcp_tools
 
-_FULL_CATALOG: str = render_catalog(TOOLS_METADATA)  # 预渲染：零重复序列化成本，fail-open 逐字可比
+#: MCP 工具名集合（白名单真源）。TOOLS_METADATA 里凡在此集合内的条目都来自
+#: 懒加载的 MCP 桥，渲染「全量」时单独成段（自有段预渲染 + MCP 段随缓存刷新）。
+_MCP_NAMES = frozenset(MCP_TOOLS)
+
+#: 自有工具段的预渲染。import 期 TOOLS_METADATA 尚无 MCP 条目（懒加载未触发），
+#: 过滤只是防御；MCP 条目永远追加在尾部，自有段相对顺序不变，故可预渲染。
+_FULL_CATALOG: str = render_catalog([m for m in TOOLS_METADATA if m['name'] not in _MCP_NAMES])
 
 
 def decision_prompt(agent_prompt: str, l1_truth: str, plan_instruction: str, user_input: str = '') -> str:
@@ -71,6 +78,7 @@ def select_tools(user_input: str) -> List[dict]:
     有域命中 → 常驻工具 + 命中域工具，按 ``TOOLS_METADATA`` 原顺序输出
     （顺序不变，测试与人工核对都按原表读）。
     """
+    ensure_mcp_tools()  # 懒装载：首次调用读采样表并同步注册表（TTL 缓存）
     domains = matched_domains(user_input)
     if not domains:
         return list(TOOLS_METADATA)
@@ -84,11 +92,15 @@ def tool_catalog(user_input: str) -> str:
     """决策轮 prompt 里的工具清单（签名式文本）。
 
     这是 ``agent_loop`` 的唯一入口：预筛只改这里序列化出来的内容。
-    全量走预渲染常量：零重复渲染成本，且逐字可比。
+    全量走预渲染常量：零重复渲染成本，且逐字可比。MCP 段单独追加在自有段之后
+    （懒加载内容不进 import 期预渲染，随缓存刷新）；零 MCP 工具时全量口径与
+    旧实现**逐字一致**（自有段 = 旧全量）。
     """
     tools = select_tools(user_input)
-    if len(tools) == len(TOOLS_METADATA):
-        return _FULL_CATALOG
+    all_names = {m['name'] for m in TOOLS_METADATA}
+    if {m['name'] for m in tools} == all_names:
+        mcp = [m for m in TOOLS_METADATA if m['name'] in _MCP_NAMES]
+        return _FULL_CATALOG + ('\n' + render_catalog(mcp) if mcp else '')
     return render_catalog(tools)
 
 
@@ -96,12 +108,13 @@ def budget_stats(user_input: str) -> dict:
     """预筛效果（留痕 / 测试用）：命中域、工具数、字符数与相对全量的压缩比。"""
     tools = select_tools(user_input)
     chars = len(tool_catalog(user_input))
+    full_chars = len(tool_catalog(''))
     return {
         'domains': matched_domains(user_input),
         'tools': len(tools),
         'chars': chars,
-        'full_chars': len(_FULL_CATALOG),
-        'saved_ratio': round(1 - chars / len(_FULL_CATALOG), 4) if _FULL_CATALOG else 0.0,
+        'full_chars': full_chars,
+        'saved_ratio': round(1 - chars / full_chars, 4) if full_chars else 0.0,
     }
 
 

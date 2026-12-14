@@ -42,6 +42,8 @@ from app.core.migrations import (
     migrate_positions_money_fund_flag,
     migrate_positions_price_columns,
     migrate_positions_snapshot_anchor,
+)
+from app.core.migrations_watchlist import (
     migrate_watchlist_family_scoped_unique_key,
     migrate_watchlist_name_snapshot,
     migrate_watchlist_unique_key,

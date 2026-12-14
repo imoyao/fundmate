@@ -19,7 +19,7 @@ from app.domains.positions.models import Position
 from app.domains.watchlist.models import WatchlistItem
 from app.services.adapters import wind_stock_valuation as adapter
 from app.services.adapters.wind_stock import to_wind_code
-from app.services.position_scope import active_holdings
+from app.services.common.position_scope import active_holdings
 from app.services.watchlist_service import bare_code_of, looks_like_exchange_code
 
 #: 单次请求最多问多少只（显式参数与用户触达集合共用）。防止一次打爆上游问句长度。

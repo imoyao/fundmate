@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 import { fundProfileFixture } from "./fixtures/productDetail";
@@ -21,7 +22,7 @@ async function stubProductApis(page: Page) {
   // 否则这些请求会经 vite 代理打到本机 8000 端口的真后端，用例就不再自洽。
   // ⚠️ 必须用**锚定到 host 的正则**而不是 `**/api/**`：后者连 vite 的源码模块请求
   // `/src/api/auth.ts` 也一起匹配掉（首版就是这么把应用壳打死在加载页上的）。
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({
       status: 404,
       json: { data: null, message: "e2e 未打桩", error_code: 40400 }

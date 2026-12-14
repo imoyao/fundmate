@@ -24,7 +24,8 @@ from app.services.analytics.excess_range import resolve_scope_start
 from app.services.bias.constants import BENCHMARK_INDICES
 from app.services.cash_flow_service import build_cash_flow
 from app.services.penetration import SCHEME_LABELS, build_penetration
-from app.services.pnl_calendar import GRANULARITY_DAY, build_pnl_series, compute_range_attribution
+from app.services.pnl.pnl_calendar import GRANULARITY_DAY, build_pnl_series, compute_range_attribution
+from app.services.pnl.today_pnl import build_today_pnl
 from app.services.position_structure import build_position_structure
 from app.services.sankey_service import get_sankey_data
 from app.services.summary_service import (
@@ -38,7 +39,6 @@ from app.services.summary_service import (
     scan_cross_ledger_duplicates,
     write_asset_snapshot,
 )
-from app.services.today_pnl import build_today_pnl
 
 bp = APIBlueprint('summary', __name__, url_prefix='/api')
 
@@ -234,7 +234,7 @@ def list_snapshots():
 
 @bp.get('/summary/pnl-calendar/')
 def pnl_calendar():
-    """#1812 每日收益日历（as-of 派生逐日盈亏；口径与六态定义见 services/pnl_calendar.py）。
+    """#1812 每日收益日历（as-of 派生逐日盈亏；口径与六态定义见 services/pnl/pnl_calendar.py）。
     与 snapshots 的区别：快照记的是落库当时的状态，改持仓后历史不更新、回填还会把今天
     的值贴到历史日期上；本接口现算。`ledger_id` 同 snapshots（不传=家庭级）；#1925 加
     `granularity`（day 缺省回 `days`，month/year 回 `periods`，聚合下推），非法值回 400。
@@ -257,7 +257,7 @@ def pnl_calendar():
 
 @bp.get('/summary/today-pnl/')
 def today_pnl():
-    """最新收益（单资源 + `dimension` 分组 + scope）；口径见 `services/today_pnl.py`。"""
+    """最新收益（单资源 + `dimension` 分组 + scope）；口径见 `services/pnl/today_pnl.py`。"""
     query = parse_query(TodayPnlQuery)  # try 外：abort(422) 不能被 except 吞成 500
     try:
         with get_db() as db:
@@ -307,7 +307,7 @@ def pnl_attribution():
     响应另带 `first_txn_date`（无流水为 null）。注意全周期归因强制逐日现算、
     不读物化行，首次耗时明显高于近 1 月。
     `ledger_id` 与 `portfolio_id` 互斥（同时传 400）。Σ positions[].pnl ≡
-    同窗 pnl-calendar 的 month_total（构造保证，见 services/pnl_calendar.py）。
+    同窗 pnl-calendar 的 month_total（构造保证，见 services/pnl/pnl_calendar.py）。
     """
     try:
         start_date = request.args.get('start_date')

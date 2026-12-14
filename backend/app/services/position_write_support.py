@@ -41,12 +41,18 @@ from sqlalchemy.orm import Session
 
 from app.core.constants import OwnershipStatus
 from app.core.money import Money
-from app.core.symbol_utils import derive_security_type, split_symbol, strip_exchange_prefix
+from app.core.symbol_utils import (
+    EXCHANGE_PREFIXES,
+    derive_security_type,
+    split_symbol,
+    strip_exchange_prefix,
+)
 from app.core.utils import get_confirm_date
 from app.core.venues import asset_types_of_venue
 from app.domains.funds.models import DailyWorth, Fund
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
+from app.domains.transactions.dates import txn_day
 from app.domains.transactions.models import Transaction
 from app.services.fund_utils import normalize_fund_code
 
@@ -271,20 +277,17 @@ def _lookup_unit_nav(db: Session, symbol: str, nav_date, *, exact: bool):
 def _txn_effective_date(txn: Transaction):
     """流水的「归属日」：优先 confirm_date，缺失降级 trade_date 的日期部分。
 
+    实现只有一处 —— ``domains.transactions.dates.txn_day``（那里收掉了五份同语义副本）。
+    本函数保留**名字**是因为 ``position_service`` 与 ``tools/repair_snapshot_double_count``
+    都从这里导入它，且模块 docstring 关于「与 ``effective_day_expr`` 优先级相反是刻意的」
+    那段说明指向这个名字；改名会让 4 处引用同时失锚，属无收益的破坏。
+
     WHY 需要降级：锚点判定必须给每条流水一个可比较的日期。`confirm_date` 为 NULL 的
     份额类流水（部分导入格式 / 手工补录）若直接跳过，会在锚点重算里**静默丢掉份额**；
     若无条件计入，又会与快照重复。用 trade_date 兜底是两者之间唯一可解释的选择。
     两者都没有 → 返回 None，由调用方决定（当前口径：排除并告警，宁可少算不重复计）。
-
-    与 `domains/transactions/dates.py` 的 `COALESCE(trade_date, confirm_date)` **优先级
-    相反**，这是刻意的：排序要的是「用户看到的那一天」，锚点问的是「份额哪天变动」。
-    详见模块 docstring 最后一节，勿顺手统一。
     """
-    if txn.confirm_date is not None:
-        return txn.confirm_date
-    if txn.trade_date is not None:
-        return txn.trade_date.date() if hasattr(txn.trade_date, 'date') else txn.trade_date
-    return None
+    return txn_day(txn)
 
 
 def _find_existing_position(
@@ -312,7 +315,7 @@ def _find_existing_position(
     venue 为空（判定不出场所）时不做场所过滤，退回「同归一码即同标的」。
     """
     code = normalize_fund_code(symbol)
-    forms = {symbol} if not code else {symbol, code, *(f'{m}{code}' for m in ('SH', 'SZ', 'BJ'))}
+    forms = {symbol} if not code else {symbol, code, *(f'{m}{code}' for m in EXCHANGE_PREFIXES)}
     query = db.query(Position).filter(
         Position.ledger_id == ledger_id,
         Position.family_id == family_id,

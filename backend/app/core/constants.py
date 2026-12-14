@@ -230,6 +230,7 @@ class PositionSource(str, Enum):
     BROKER_STD_STOCK = 'standard_stock'  # 标准模板-股票导入
     BROKER_ALIPAY = 'alipay_fund'  # 支付宝基金导出导入
     BROKER_ALIPAY_PDF = 'alipay_pdf'  # 支付宝 PDF 导入
+    BROKER_LICAITONG = 'licaitong_fund'  # 腾讯理财通交易明细导出导入
     BROKER_STD_TEMPLATE = 'standard_template'  # 通用标准模板导入
     AI_TXN = 'ai_txn'  # AI 交易流水识别（ocr，最终合并进持仓）
     AI_HOLDING = 'ai_holding'  # AI 持仓识别
@@ -248,6 +249,7 @@ POSITION_SOURCE_LABELS: dict[str, str] = {
     PositionSource.BROKER_STD_STOCK.value: '标准模板-股票',
     PositionSource.BROKER_ALIPAY.value: '支付宝基金导入',
     PositionSource.BROKER_ALIPAY_PDF.value: '支付宝PDF导入',
+    PositionSource.BROKER_LICAITONG.value: '腾讯理财通导入',
     PositionSource.BROKER_STD_TEMPLATE.value: '标准模板导入',
     PositionSource.AI_TXN.value: 'AI交易识别',
     PositionSource.AI_HOLDING.value: 'AI持仓识别',

@@ -84,7 +84,7 @@ class Transaction(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin):
         default=0,
         comment='该笔流水结转的已实现盈亏(分)：卖出/取出=(成交价−成本均价)×份额−手续费；现金分红=分红金额。'
         '记在流水而非持仓上，因清仓会删除持仓行、记在持仓上会随之丢失。'
-        '汇总口径唯一出口见 services/pnl_service.py（#1183）',
+        '汇总口径唯一出口见 services/pnl/pnl_service.py（#1183）',
     )
     status = Column(String(20), default='success')
     entry_status = Column(String(20), nullable=True)

@@ -230,3 +230,35 @@ def test_fetch_temperature_still_works(monkeypatch):
     rec = f.fetch()
     assert rec is not None
     assert rec['value'] == 42.0  # 主指数 000985
+
+
+def test_fetch_portfolio_nav_history_uses_v2_and_normalizes_epoch_ms(monkeypatch):
+    """V2 工具名 + 毫秒时间戳日期都要钉住，否则会退回旧名或把时间戳写进 nav_date。
+
+    1484841600000 是 2017-01-20 00:00 **东八区**（= 2017-01-19T16:00Z）：V2 的 epoch
+    是交易日北京午夜，锚点真值 = 旧字符串接口同序列首行 ``2017-01-20``（nav=1 精确
+    对齐，见 advisor_portfolio_navs portfolio 6）。按 UTC 转换会整体倒退一天——
+    PR #3534 的验收「首行 2017-01-19」正是这个错的产物，2026-12-10 交叉对齐定案。
+    """
+    payload = json.dumps(
+        [
+            {'navDate': 1484841600000, 'nav': 1, 'dailyReturn': None},
+            {'navDate': '2026-10-30', 'nav': 2.8105711229, 'dailyReturn': -0.0149},
+            {'navDate': 1484841600000, 'nav': 0, 'dailyReturn': None},
+        ]
+    )
+    calls = []
+
+    def _fake_call(api_key, tool, args):
+        calls.append((tool, args))
+        return payload
+
+    f = QiemanFetcher()
+    monkeypatch.setattr(f, '_call_tool', _fake_call)
+    out = f.fetch_portfolio_nav_history('ZH013136')
+
+    assert calls == [('GetPortfolioNavHistoryV2', {'poCode': 'ZH013136'})]
+    assert out == [
+        {'nav_date': '2017-01-20', 'nav': 1.0},
+        {'nav_date': '2026-10-30', 'nav': 2.8105711229},
+    ]

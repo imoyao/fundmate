@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """全市场规模回填任务（#1286 数据底座 · L3 参考展示）。
 
-链路：`akshare_adapter.fetch_fund_scale()` → `ak.fund_scale_open_sina()`，**单次 HTTP
+链路：`akshare_adapter.fund.fetch_fund_scale()` → `ak.fund_scale_open_sina()`，**单次 HTTP
 返回全市场开放式基金列表**（实测 ≈37s / 6,976 只）。规模 = 最近总份额 × 单位净值（亿元）。
 
 **为何允许走全量**：`data-strategy.md` §4.3.3 规定「`__full__` 仅当该 job 单次调用

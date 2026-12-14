@@ -3,12 +3,14 @@ import type { ImportErrorItem, ImportParseError } from "@/api/importer";
 import { runReconciliation } from "@/api/reconciliation";
 import { navCache } from "@/composables/useNavCache";
 import type { UploadRequestOptions } from "element-plus";
+import { asPreviewRows, type EditField, type PreviewRow } from "./previewRow";
 import {
-  asPreviewRows,
-  markHashStale,
-  type EditField,
-  type PreviewRow
-} from "./previewRow";
+  bulkCodeRejectMessage,
+  canBulkFillSingleCode,
+  fillNavForRows,
+  missingFundGroupsOf,
+  setRowsCode
+} from "./codeBinding";
 import {
   ref,
   onMounted,
@@ -18,7 +20,7 @@ import {
   reactive,
   nextTick
 } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import {
   getLedgers,
@@ -30,6 +32,14 @@ import type { LedgerItem, SalesInstitution } from "@/api/ledger";
 import type { OcrTxnRow } from "@/api/ocr";
 import { ALLOCATION_OPTIONS } from "@/constants";
 import { useReconDraft, type ReconDomain } from "@/composables/useReconDraft";
+
+/**
+ * Step 1 输入档位：上传文件 / 上传截图 / 粘贴文本。
+ *
+ * 三档只切换**输入区**，识别完成后统一进 Step 2 预览核对——批量录入只保留一个
+ * 核对界面。AI 两档拆开（而非「AI」一档内部再分段）是为了避免两层分段嵌套。
+ */
+export type ImportSource = "file" | "ai-image" | "ai-text";
 import {
   classifyFixMode,
   snapshotRows,
@@ -145,8 +155,10 @@ export function useImportWizard(
   } = {}
 ) {
   const router = useRouter();
+  const route = useRoute();
   // #1239 草稿层：交易/交割单导入 = 域 C
-  const { saveDraft, getDraftWithSet, discardDraft } = useReconDraft();
+  const { saveDraft, getDraftWithSet, discardDraft, migrateLegacyDrafts } =
+    useReconDraft();
   const draftDomain: ReconDomain = "C";
   /** 当前页面是否正处于草稿恢复的可用状态（仅同域恢复） */
   const draftBannerVisible = ref(false);
@@ -196,14 +208,22 @@ export function useImportWizard(
 
   const showMatchDrawer = ref(false);
 
-  const showAiModal = ref(false);
+  /**
+   * Step 1 的输入档位：上传文件 / 上传截图 / 粘贴文本。
+   *
+   * 2026-12-08 前「AI 识别」是弹窗（第三条路：既不站内也不离站），与「上传文件」
+   * 走 `currentStep = 1`、「手动批量录入」走 `router.push` 并列成三种语义。
+   * 现在 AI 也进 Step 1，三档只切换输入区，核对仍在 Step 2 —— 批量录入只保留
+   * 一个核对界面。
+   */
+  const importSource = ref<ImportSource>("file");
 
   function openAiImport() {
     if (!selectedLedgerId.value) {
       ElMessage.warning("请先选择要导入的账户");
       return;
     }
-    showAiModal.value = true;
+    goToUploadStep("ai-image");
   }
 
   // AI 识别成功后：把 txn 预览行并入既有预览表格与确认流程（与 handleUpload 同构）
@@ -435,7 +455,12 @@ export function useImportWizard(
         value: "alipay_pdf",
         logo: "/logos/alipay.svg"
       },
-      { label: "支付宝", value: "alipay_fund", logo: "/logos/alipay.svg" }
+      { label: "支付宝", value: "alipay_fund", logo: "/logos/alipay.svg" },
+      {
+        label: "腾讯理财通",
+        value: "licaitong_fund",
+        logo: "/logos/tencentwm.svg"
+      }
     ];
     if (ledgerType.value === "stock")
       return allModes.filter(
@@ -450,7 +475,8 @@ export function useImportWizard(
           m.value === "standard_fund" ||
           m.value === "tiantian_fund" ||
           m.value === "alipay_fund" ||
-          m.value === "alipay_pdf"
+          m.value === "alipay_pdf" ||
+          m.value === "licaitong_fund"
       );
     return allModes;
   });
@@ -484,13 +510,15 @@ export function useImportWizard(
     if (selectedMode.value === "cms_stock") return "招商证券";
     if (selectedMode.value === "standard_fund") return "基金标准模板";
     if (selectedMode.value === "tiantian_fund") return "天天基金";
+    if (selectedMode.value === "licaitong_fund") return "腾讯理财通";
     return "股票标准模板";
   });
 
   const isFundMode = computed(
     () =>
       selectedMode.value === "standard_fund" ||
-      selectedMode.value === "tiantian_fund"
+      selectedMode.value === "tiantian_fund" ||
+      selectedMode.value === "licaitong_fund"
   );
 
   /** 列定义、宽度预算与取舍理由见 importWizardData.ts */
@@ -1056,7 +1084,7 @@ export function useImportWizard(
       // 不阻塞导入完成流程；孤儿流水 → 工作台差异，用户可后续处理。
       triggerDomainCReconciliation();
       // #1239 草稿层：导入完成即丢弃草稿，避免残留
-      await discardDraft().catch(() => {});
+      await discardDraft(draftDomain).catch(() => {});
       // #1789：导入已完成、无物可存——清脏标，避免结果页离开时误提示「未保存」
       draftDirty.value = false;
     } catch (e) {
@@ -1101,10 +1129,31 @@ export function useImportWizard(
     }
   }
 
+  /**
+   * 立即安排一次落盘（合并抖动，默认 300ms 后写一次）。
+   *
+   * 30s 周期是兜底节奏，但「补码 / 逐条修完」这类动作是**一次性的高价值编辑**：
+   * 用户补完 47 只产品就关页，等不到下个 tick，这次匹配就白做（#3624 实测
+   * T+23s 才落盘）。所以高价值动作做完立刻 flush，把最长滞后从 30s 压到 ~0.3s。
+   *
+   * 不直接 `void persistDraft()` 的原因：一次批量补码会连发 N 次 match-complete，
+   * 逐次序列化整份 previewData（可达上千行）是无谓开销——合并成一个尾部写。
+   */
+  let draftFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  function flushDraftSoon(delay = 300): void {
+    if (draftFlushTimer) clearTimeout(draftFlushTimer);
+    draftFlushTimer = setTimeout(() => {
+      draftFlushTimer = null;
+      // 已到结果页 / 无行可存时不必写：导入成功后草稿本就要丢弃
+      if (currentStep.value >= 3 || previewData.value.length === 0) return;
+      void persistDraft();
+    }, delay);
+  }
+
   /** 检查是否存在同域（C）草稿；存在则返回草稿元数据供 Banner 展示 */
   async function checkDraft(): Promise<boolean> {
     try {
-      const draft = await getDraftWithSet();
+      const draft = await getDraftWithSet(draftDomain);
       if (!draft) return false;
       // 仅同域（C）直接恢复；跨域草稿交由组件弹窗处理（§5.8）
       if (draft.domain !== draftDomain) return false;
@@ -1123,7 +1172,7 @@ export function useImportWizard(
   /** 恢复草稿：回填 previewData / selectedKeys / selectedLedgerId，跳至 Step 2 预览修正 */
   async function restoreDraft(): Promise<void> {
     try {
-      const draft = await getDraftWithSet();
+      const draft = await getDraftWithSet(draftDomain);
       if (!draft || draft.domain !== draftDomain) return;
       // 回填账本上下文（Step 0 产出，否则预览页丢失账本上下文）
       if (draft.selectedLedgerId != null) {
@@ -1136,7 +1185,7 @@ export function useImportWizard(
           ledgers.value.length > 0 &&
           !ledgers.value.some(l => l.id === draft.selectedLedgerId)
         ) {
-          await discardDraft().catch(() => {});
+          await discardDraft(draftDomain).catch(() => {});
           draftBannerVisible.value = false;
           pendingDraftMeta.value = null;
           ElMessage.warning(
@@ -1180,7 +1229,7 @@ export function useImportWizard(
 
   /** 丢弃草稿（Banner「丢弃」入口） */
   async function discardCurrentDraft(): Promise<void> {
-    await discardDraft().catch(() => {});
+    await discardDraft(draftDomain).catch(() => {});
     draftBannerVisible.value = false;
     pendingDraftMeta.value = null;
   }
@@ -1204,7 +1253,7 @@ export function useImportWizard(
 
   /** 【全部跳过，返回上一步】（#783 §十）：丢弃草稿 + 清空预览，退回上传步骤重选文件 */
   async function skipAllDuplicatesAndBack() {
-    await discardDraft().catch(() => {});
+    await discardDraft(draftDomain).catch(() => {});
     draftBannerVisible.value = false;
     pendingDraftMeta.value = null;
     clearImportState();
@@ -1285,55 +1334,7 @@ export function useImportWizard(
   }
 
   async function fillNavForRecords(rows: PreviewRow[]) {
-    // 过滤出需要净值的记录：非货币、有代码、有日期、缺少价格或份额
-    const needed = rows.filter(
-      row =>
-        row.type === "fund" &&
-        row.symbol &&
-        row.symbol !== "__CASH__" &&
-        row.trade_date &&
-        (!row.price || !row.quantity || row.price === 0)
-    );
-    if (!needed.length) return;
-
-    // 按**交易日**分组，收集唯一的 symbol（理由同 fetchAndFillFundNav：确认日净值是 T+1）
-    const dateGroups: Record<string, string[]> = {};
-    needed.forEach(row => {
-      const dt = row.trade_date;
-      if (!dt) return;
-      if (!dateGroups[dt]) dateGroups[dt] = [];
-      if (!dateGroups[dt].includes(row.symbol)) {
-        dateGroups[dt].push(row.symbol);
-      }
-    });
-
-    // 逐日请求
-    for (const [date, symbols] of Object.entries(dateGroups)) {
-      try {
-        // 经 useNavCache：本地缓存优先，未命中再 JSONP 直连（#1133）
-        const navMap = await navCache.getNavs(symbols, date);
-
-        // 更新所有相关行
-        needed.forEach(row => {
-          if (row.trade_date === date && symbols.includes(row.symbol)) {
-            const nav = navMap[row.symbol];
-            if (nav && nav > 0) {
-              row.price = nav;
-              // 修边口径同 fetchAndFillFundNav：toFixed(4) 后 parseFloat，
-              // 避免长浮点直接进表格
-              row.quantity = parseFloat((row.amount / nav).toFixed(4));
-              row.is_calculated = true;
-            } else {
-              row.price = 0;
-              row.is_calculated = false;
-              row._dataMissing = true;
-            }
-          }
-        });
-      } catch {
-        // 静默失败，不影响主流程
-      }
-    }
+    await fillNavForRows(rows);
     // 刷新表格视图
     previewData.value = [...previewData.value];
   }
@@ -1400,10 +1401,13 @@ export function useImportWizard(
   // ── 批量修正 ──
   async function batchFillCode(rows: PreviewRow[], code: string) {
     if (!code.trim()) return ElMessage.warning("请输入有效的证券代码");
+    // 一次只补同一产品：多产品账单（理财通 / 支付宝 / 券商月结单）在同一个输入框里
+    // 填一个代码，会把几十个产品写成同一只基金（改错了只能靠撤销一层救回）。
+    const scope = canBulkFillSingleCode(rows);
+    if (!scope.ok) return ElMessage.warning(bulkCodeRejectMessage(scope.names));
     pushUndo("code", `填充证券代码 ${code.trim()}`, rows);
-    rows.forEach(r => (r.symbol = code.trim()));
-    // 批量填码改的是身份键：这些行的预览 hash 是按原 symbol（多为空）算的
-    markHashStale(...rows);
+    // 写码 + 作废指纹的唯一实现（见 codeBinding.ts）
+    setRowsCode(rows, code);
     recalcValidRowsCount();
     // #2836：补代码的目的就是「这些行要导入」。而「代码未匹配」的行原先默认不入选、
     // 也不可勾（没产品可落），补完代码后如果还要用户再勾一次，等于修完还得记着去点一下。
@@ -1737,9 +1741,13 @@ export function useImportWizard(
     // 补完代码 = 这些行要导入；转账行同理回到默认勾选态（与新预览一致）
     preselectTransferRows();
     updateSelectAllState();
-    showFixPanel.value = false;
+    // 抽屉还开着 = 用户正在逐只补码，身后的面板不能收：收掉之后关掉抽屉就
+    // 找不到「匹配产品代码」入口了（47 只要分几次补时直接卡死，见 #3624）
+    if (!showMatchDrawer.value) showFixPanel.value = false;
     tableStatusFilter.value = "";
     activeCategoryFilter.value = "";
+    // 补码是「改了身份键」的高价值编辑：不等 30s 轮询，立刻落一次草稿（#3624）
+    flushDraftSoon();
   }
 
   function batchSetAllocation(target: string) {
@@ -1947,11 +1955,12 @@ export function useImportWizard(
     router.push("/transactions");
   }
 
-  function goToUploadStep() {
+  function goToUploadStep(source: ImportSource = "file") {
     if (!selectedLedgerId.value) {
       ElMessage.warning("请先在第一步选择导入账户");
       return;
     }
+    importSource.value = source;
     currentStep.value = 1;
   }
 
@@ -2237,15 +2246,10 @@ export function useImportWizard(
     currentPage.value = val;
   }
 
-  const missingFundNames = computed(() => {
-    const groups: Record<string, number> = {};
-    previewData.value.forEach(row => {
-      if (!row.symbol && row.name && row.type === "fund") {
-        groups[row.name] = (groups[row.name] || 0) + 1;
-      }
-    });
-    return Object.entries(groups).map(([name, count]) => ({ name, count }));
-  });
+  // 与「代码未匹配」分区同源（UNKNOWN 与空串都算缺码），见 codeBinding.ts
+  const missingFundNames = computed(() =>
+    missingFundGroupsOf(previewData.value)
+  );
 
   function handleSelectionChange() {}
 
@@ -2386,8 +2390,18 @@ export function useImportWizard(
 
   onMounted(async () => {
     await fetchLedgers();
-    // #1239 草稿层：页面加载后检查是否有同域草稿可恢复
+    // #1239 草稿层：先把旧版单槽草稿迁到域槽，再检查同域草稿可恢复
+    await migrateLegacyDrafts();
     await checkDraft();
+    // 「记一笔」抽屉 / 对账中心的 AI 入口带 `?ai=1`：预置 Step 1 的 AI 档。
+    // 账户上下文已就绪（例如草稿恢复带上来的 ledgerId）就直接落到输入步，
+    // 否则停在 Step 0 选账户——AI 识别同样必须先把 ledgerId 传给后端，
+    // 否则识别出的行没有账本归属，确认入库时会被 ledger_guard 整批跳过。
+    if (route.query.ai === "1") {
+      importSource.value = "ai-image";
+      if (selectedLedgerId.value && currentStep.value === 0)
+        currentStep.value = 1;
+    }
     // #1789：30s 自动保存随页面挂载启动（真实卸载时由 onUnmounted 停止；
     // keep-alive 激活态下继续跑也无害——脏标为假时每 tick 只读三个 ref）
     startAutosave();
@@ -2395,6 +2409,10 @@ export function useImportWizard(
 
   onUnmounted(() => {
     stopAutosave();
+    if (draftFlushTimer) {
+      clearTimeout(draftFlushTimer);
+      draftFlushTimer = null;
+    }
     if (draftSavedHintTimer) {
       clearTimeout(draftSavedHintTimer);
       draftSavedHintTimer = null;
@@ -2404,7 +2422,7 @@ export function useImportWizard(
   return {
     router,
     showMatchDrawer,
-    showAiModal,
+    importSource,
     formatGuides,
     steps,
     currentStep,

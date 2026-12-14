@@ -16,7 +16,7 @@ title: 技术债务与开口项明细（tech-debt）
 |---|---|---|---|
 | §79 / §128 货币基金每日收益链路 | 🔴 上线前必查「无任何代码读取 `nav_per_10k`」 | `money_fund_income.py:19` 等 13 个文件已消费 | TD-001 `done` |
 | §80 暗黑模式 | 🔴 上线前必查「前端未实际接入」 | `style/dark.scss:4` + `useDataThemeChange.ts` | TD-002 `done` |
-| §84 账户卡片当日盈亏 | 「前后端均无能力」 | `services/today_pnl.py` + 首页 `TodayPnlCard.vue` | TD-003 `done` |
+| §84 账户卡片当日盈亏 | 「前后端均无能力」 | `services/pnl/today_pnl.py` + 首页 `TodayPnlCard.vue` | TD-003 `done` |
 | §121–127 五张高红旗 | 「完全未落地」 | #937/#933/#934/#825 全部 CLOSED，#913 于 08-12 关闭 | TD-004 `done` |
 | §81 H2 `group_by=account` 手写 dict | 「待排期」 | 已下沉 `services/position_display.py` | TD-005 `done` |
 | §985 U+FFFD 自证文件被守卫硬拦 | 「任何 PR 触碰即红灯」 | 该文件字面替换符已清零 | TD-006 `done` |
@@ -705,7 +705,7 @@ issue #1600 的现象是 `.el-button--primary > span` 白字 3.85:1（亮）/ 3.
 收敛点（11 处）：`theme.scss` 的 `.el-button--primary`；`AssetManagement.vue` 的 `.action-button` / `.btn-primary`；
 `welcome/index.vue` 的 `.hover-card-btn:hover` / `.btn-welcome-cta`；`watchlist/index.vue` 的 `.icon-tool-btn.is-active`；
 `WatchlistFilterBar.vue` 两处计数徽标；`RoadCard.vue` 的 `.road-check.is-on`；
-`OcrImportModal.vue` / `RecognizerImportModal.vue` 的 `.ocr-primary-btn`。
+`OcrImportModal.vue` 的 `.ocr-primary-btn`（原并列的 `RecognizerImportModal.vue` 已于 2026-12-08 退役，其同名收敛点随之消失）。
 配套文字统一 `--text-inverse`（`colors.css` 定义、暗色**未覆盖** → 两套主题恒为 `#fff`）。
 
 ### 顺带查实并修掉的 3 个连带缺陷

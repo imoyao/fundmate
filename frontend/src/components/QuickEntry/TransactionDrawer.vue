@@ -25,14 +25,14 @@
           </el-button>
         </el-tooltip>
         <el-tooltip
-          content="识别交易截图/文本，结果进对账草稿"
+          content="前往对账中心做 AI 识别（完整页核对），结果进对账草稿"
           placement="bottom"
         >
           <el-button
             link
             size="small"
             class="text-gray-400 hover:text-primary"
-            @click="openRecognizer"
+            @click="goToAiRecognize"
           >
             AI 识别 >
           </el-button>
@@ -81,13 +81,6 @@
       </el-button>
     </template>
   </el-drawer>
-
-  <!-- AI 识别截图导入（接 txn_import）→ 候选落 recon-draft，由统一对账中心确认入库（#934） -->
-  <RecognizerImportModal
-    v-model="recognizerVisible"
-    scenario-lock="txn_import"
-    @saved="onRecognizerSaved"
-  />
 </template>
 
 <script setup lang="ts">
@@ -96,7 +89,6 @@ import { useRouter } from "vue-router";
 import { useUnsavedChangesGuard } from "@/composables/useUnsavedChangesGuard";
 import BuyForm from "./BuyForm.vue";
 import SellForm from "./SellForm.vue";
-import RecognizerImportModal from "./RecognizerImportModal.vue";
 import {
   useQuickEntry,
   useQuickEntrySubmit
@@ -204,15 +196,23 @@ function goToManualEntry() {
   router.push("/investment/manual");
 }
 
-// 截图导入（#934）：打开 AI 识别模态（锁定 txn_import），候选落 recon-draft 后由工作台确认入库
-const recognizerVisible = ref(false);
-function openRecognizer() {
-  recognizerVisible.value = true;
-}
-function onRecognizerSaved() {
-  // 成功文案由识别弹窗统一发出（两个入口共用一份），这里只负责收尾关闭。
-  recognizerVisible.value = false;
+/**
+ * AI 识别出口：跳**导入向导**（带 `?ai=1` 直接落在 Step 1 的 AI 档）。
+ *
+ * 此前在 480px 抽屉上叠 width=min(720px,100vw-32px) 的弹窗，弹窗比抽屉还宽；
+ * 10 列预览表合计 1140px > 720px 必然横滚，而逐行核对金额/日期正是这流程的核心。
+ * 抽屉职责是「快」，识别+核对是重任务，交给完整页。
+ *
+ * 落点为何是导入向导而不是对账中心：AI 识别是**录入**（把外部数据搬进来），
+ * 对账中心是**处理待办**（把账上已有但对不上的修好）。识别完的行要进预览核对、
+ * 再确认入库——这条路径在导入向导里是完整的（可编辑 / 批修 / 基金匹配 / 勾选）。
+ *
+ * 与 goToManualEntry / goToInventory 同构：走 `visible.value = false` 触发守卫，
+ * 填了一半的表单先问「放弃吗」，不能绕过 setter 静默丢用户数据。
+ */
+function goToAiRecognize() {
   visible.value = false;
+  router.push({ name: "InvestmentImport", query: { ai: "1" } });
 }
 </script>
 

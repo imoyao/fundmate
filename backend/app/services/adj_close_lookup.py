@@ -10,7 +10,7 @@ WHY 单独成模块
 
 WHY 必须用 ``adj_close`` 而不是 ``close``
     `price_history.close` 是**未复权**收盘价，`adj_close` 是**前复权**（#1104 拍板，
-    见 `adapters/akshare_adapter.fetch_stock_price` 的 docstring）。跨分红除权时
+    见 `adapters/akshare_adapter.price.fetch_stock_price` 的 docstring）。跨分红除权时
     未复权价会向下跳一个等于分红幅度的台阶，于是「卖出后跌了 5%」可能纯属除权——
     那是把分红算成亏损，方向都错了。区间收益一律用前复权，这条没有例外。
 

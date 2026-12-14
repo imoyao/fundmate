@@ -11,8 +11,8 @@ call_llm 会顶破基线，而这里的逻辑与 call_llm 的非流式路径只�
   按 ISO-8859-1 解码，中文必乱码。本模块**自己按 UTF-8 解码**（见 ``_consume``），
   绝不用 ``iter_lines(decode_unicode=True)``。
 - 每行 ``data: {json}``；正文增量在 ``choices[0].delta.content``。开思考时先来
-  ``choices[0].delta.reasoning_content``——**不推给用户**（思考内容不是答案），
-  只用来确认上游还在生成。
+  ``choices[0].delta.reasoning_content``——**默认丢弃**（思考内容不是答案）；
+  叙事轮需要展示思考时由 ``reasoning_sink`` 接管（见下 #3518）。
 - 终态两帧：``finish_reason`` 帧 + ``data: [DONE]``。
 - **token 账在最后一帧**：必须显式传 ``stream_options: {include_usage: true}``，
   否则整条流没有 usage，账本会记 0 token（#1736 S4 的 trace 随之失真）。
@@ -25,7 +25,9 @@ call_llm 会顶破基线，而这里的逻辑与 call_llm 的非流式路径只�
 """
 
 import json
+import threading
 import time
+from contextlib import contextmanager
 from typing import Callable, Dict, List, Optional, Tuple
 
 import requests
@@ -38,6 +40,31 @@ from app.services.ai_recognizer.llm_retry import LLMAborted, RetryExhausted, run
 # SSE 行前缀与终态哨兵（OpenAI 兼容协议）
 _DATA_PREFIX = 'data:'
 _DONE = '[DONE]'
+
+# 思考增量的**旁路出口**（#3518）。为什么不是 call_llm 的参数：
+# ``llm.py`` 冻结在 211 行（``scripts/guard_service_size.py`` 的 BASELINE，只减不增），
+# 加一个形参就破基线；而 reasoning 只有叙事轮要展示，不值得为它拓宽公共签名。
+# 用线程局部而非模块全局：``chat_stream`` 每轮一个工作线程、线程内模型调用串行，
+# 作用域由 ``reasoning_sink`` 的 with 块兜住，异常路径也能还原。
+_REASONING = threading.local()
+
+
+@contextmanager
+def reasoning_sink(callback: Optional[Callable[[str], None]]):
+    """在 with 块内接管思考增量（``None`` = 丢弃，回到默认行为）。
+
+    嵌套时按栈语义还原上一个回调——叙事轮外面若还有更外层的观察者，不会被吃掉。
+    """
+    previous = getattr(_REASONING, 'callback', None)
+    _REASONING.callback = callback
+    try:
+        yield
+    finally:
+        _REASONING.callback = previous
+
+
+def _reasoning_callback() -> Optional[Callable[[str], None]]:
+    return getattr(_REASONING, 'callback', None)
 
 
 def _decode_line(raw) -> str:
@@ -64,6 +91,7 @@ def _consume(
 
     「是否吐过字」决定失败后**能不能重试**：已经推给用户的内容无法撤回，
     重试从头再来会让用户看到同一段话两遍（见 stream_text 的重试裁决）。
+    挂了 ``reasoning_sink`` 时，**已外发的思考也算吐过字**（同一段思考同样撤不回）。
 
     ``usage_out``：**本次尝试**的 token 明细。与 ``usage_sink`` 分工——sink 是
     「本轮全部调用累计」（给 trace），槽是「这一次」（给 ``[llm.stream]`` 日志）；
@@ -96,7 +124,16 @@ def _consume(
                 usage_out['tokens'] = usage_out.get('tokens', 0) + total
                 usage_out['cached'] = usage_out.get('cached', 0) + cached
         for choice in obj.get('choices') or []:
-            piece = (choice.get('delta') or {}).get('content')
+            delta = choice.get('delta') or {}
+            # 思考增量（#3518）：默认丢弃；叙事轮挂了 sink 才外发。
+            # 外发过就计「吐过字」——否则断流重试会让用户看到同一段思考两遍。
+            # 没有 sink 时思考不落地，不该因此放弃重试（决策轮仍按原口径退避）。
+            reasoning = delta.get('reasoning_content')
+            sink = _reasoning_callback() if reasoning else None
+            if reasoning and sink is not None:
+                emitted = True
+                sink(reasoning)
+            piece = delta.get('content')
             if not piece:
                 continue
             parts.append(piece)

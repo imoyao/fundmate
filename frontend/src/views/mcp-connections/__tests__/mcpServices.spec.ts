@@ -15,6 +15,7 @@ import {
   isExpiringSoon,
   isMcpAuthError,
   MCP_SERVICES,
+  oauthStartFailureText,
   registerProviderCatalog,
   syncSupported,
   serviceName,
@@ -354,5 +355,25 @@ describe("isMcpAuthError（verify / 同步兜底，#3303）", () => {
       })
     ).toBe(false);
     expect(isMcpAuthError(new Error("验证失败，请稍后重试"))).toBe(false);
+  });
+});
+
+describe("oauthStartFailureText", () => {
+  it("上游拒绝时给出可执行的重连指令，不裸抛错误", () => {
+    expect(
+      oauthStartFailureText(
+        "且慢",
+        "授权回调地址未登记，请点「重新连接」重试（会自动更新注册）"
+      )
+    ).toBe("且慢授权回调地址未登记，请点「重新连接」重试（会自动更新注册）");
+  });
+
+  it("无可行动指令的报文一律兜底（不回显上游原文）", () => {
+    expect(oauthStartFailureText("且慢", "500 Internal Server Error")).toBe(
+      "发起授权失败，请稍后重试"
+    );
+    expect(oauthStartFailureText("且慢", undefined)).toBe(
+      "发起授权失败，请稍后重试"
+    );
   });
 });

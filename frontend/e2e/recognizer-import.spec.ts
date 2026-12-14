@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Locator, type Page } from "./fixtures/test";
 
 import { injectSupabaseSession } from "./support/session";
@@ -117,7 +118,7 @@ async function mockApis(
   usage: { remaining: number; quota: number }
 ) {
   const calls: Call[] = [];
-  await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
+  await page.route(API_ROUTE, async route => {
     const url = new URL(route.request().url());
     const method = route.request().method();
     const body = (route.request().postDataJSON() ?? null) as Record<

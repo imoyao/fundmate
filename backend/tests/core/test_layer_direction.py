@@ -78,7 +78,7 @@ _PROBES = [
     ('services/mcp/transport.py', 'from app.services.adapters.fetcher_base import SingleValueFetcher\n', 'R7'),
     ('services/mcp/providers/probe.py', 'from app.services.thermometer.constants import X\n', 'R7'),
     # ── 合法边（反向保护）：以下写法必须放行 ──
-    ('domains/ledgers/views.py', 'from app.services.position_presenter import enrich_position_dict\n', None),
+    ('domains/ledgers/views.py', 'from app.services.common.position_presenter import enrich_position_dict\n', None),
     ('domains/positions/views.py', 'from app.domains.positions.schemas import PositionOut\n', None),
     ('services/probe_src.py', 'from app.domains.positions.models import Position\n', None),
     ('domains/positions/models.py', 'from app.core.database import Base\n', None),

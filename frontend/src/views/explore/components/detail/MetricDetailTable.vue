@@ -53,7 +53,15 @@
 
       <el-table-column label="等级" min-width="150" align="right">
         <template #default="{ row }">
-          <TemperatureLevelBadge :level="row.label" size="sm" />
+          <!-- PH/TF 语义未实证（#3570）：不套通用温度阈值贴档，显示「—」+ 说明 -->
+          <TemperatureLevelBadge
+            v-if="hasVerifiedLevel(row.source, row.label)"
+            :level="row.label"
+            size="sm"
+          />
+          <el-tooltip v-else content="上游语义未实证，暂不解读" placement="top">
+            <span class="level-unverified">—</span>
+          </el-tooltip>
         </template>
       </el-table-column>
 
@@ -73,6 +81,7 @@ import { InfoFilled } from "@element-plus/icons-vue";
 import {
   displaySource,
   formatValue,
+  hasVerifiedLevel,
   valueColorClass
 } from "@/utils/temperatureFormat";
 
@@ -139,6 +148,12 @@ const rowClassName = ({ row }: { row: MetricItem }) =>
 .metric-value {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+/* 语义未实证指标的等级占位：弱化显示，不伪装成有效档位（#3570） */
+.level-unverified {
+  color: var(--text-tertiary-ink);
+  cursor: help;
 }
 
 /* ===== 指标数值颜色（val-* 令牌） ===== */

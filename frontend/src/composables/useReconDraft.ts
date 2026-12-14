@@ -5,11 +5,15 @@ import type { OcrTxnRow, OcrHoldingRow } from "@/api/ocr";
  * 统一对账中心草稿层（#1232 P0-B / #1239）。
  *
  * 设计（对齐 docs/working-notes/reconciliation-framework-design-2026-08-31.md §5.7）：
- * - **导入草稿全局单槽**：key = `recon-draft`（前端当前无 familyId 暴露，localforage 本身
- *   已按浏览器实例隔离，故退化为固定 key；后续多家庭需在此拼接家庭标识）。
- *   真正"只存一份"，靠 payload.domain + ledgerId 路由恢复。
- * - **识别候选草稿独立槽**：key = `recon-draft:recognizer`（P3-1 / #1250），与导入草稿
- *   **按 key 隔离互不覆盖**；识别候选行（AI 识图/文本产出）落入此槽，由工作台三域 Tab 加载。
+ * - **按域分槽**：key = `recon-draft:<domain>`（`C` 交易 / `A` 持仓 / `B` 快照一致性）。
+ *   2026-12-08 起取代旧版「全局单槽 `recon-draft`」——旧版 domain 只在 payload 里、
+ *   不进 key，而交易导入（域 C）与持仓导入（域 A）两处 `persistDraft` 写的是同一个
+ *   key，读取时各自按 `draft.domain !== draftDomain` 过滤 ⇒ **后保存的覆盖先保存的，
+ *   被覆盖那份既看不见、也不能恢复、且零提示**。按域分槽直接消掉这个窗口。
+ * - **旧版识别候选槽退役**：`recon-draft:recognizer`（P3-1 / #1250）原本是为绕开上面
+ *   那个覆盖窗口开的补丁槽，逐字段比对并无独有能力（缺 `currentStep` / `selectedKeys` /
+ *   `selectedMode`），且 AI 识别已统一走导入向导预览步，故由 `migrateLegacyDrafts()`
+ *   一次性迁到域槽后不再写入。
  * - **payload 必须带 domain 标记**（A/E账户、B/快照一致性、C/对账单交割单导入），
  *   避免跨域恢复时类型错乱（§5.8）。
  * - **TTL 7 天**（localforage 单位为分钟，7×24×60=10080）；过期仅影响未提交编辑态。
@@ -19,10 +23,9 @@ import type { OcrTxnRow, OcrHoldingRow } from "@/api/ocr";
  *
  * Set 序列化：`selectedKeys` 是 `Set`（不可 JSON 序列化），写入转数组、读取转回 Set。
  *
- * 识别候选契约（#1250 / P3-1）：AI 识别结果（txn_import / holding_import 场景）经预览核对后，
- * 序列化为 `RecognizerCandidate` 落入 `recon-draft:recognizer` 草稿，与导入向导共享
- * `recon-draft` 命名空间，但 key 不同故互不覆盖；工作台按 `kind`（txn→域 C / holding→域 A）
- * 加载并参与对账。
+ * 域间不对称是**设计**，不要为了"结构统一"强行拉平：域 A（持仓）预览无勾选态、全量
+ * 提交，`currentStep` 恒 0（#1694：result 不随草稿保存，写 1 会让恢复后内容区空白）；
+ * 域 C（交易）有 `selectedKeys`、`currentStep >= 2 → 2`、错误行可跳过。
  */
 
 export type ReconDomain = "A" | "B" | "C";
@@ -48,26 +51,6 @@ export interface RecognizerDraftPayload {
   savedAt: string;
   /** 候选行（交易/持仓混合，按 kind 区分） */
   candidates: RecognizerCandidate[];
-}
-
-/**
- * 按「该 kind 内的第 index 条」删掉一条候选（纯函数，便于单测）。
- *
- * 为什么索引是 kind 内序号而不是全局下标：面板按 kind 过滤后渲染，用户点的
- * 「第 2 行」是那种候选的第 2 行；把界面序号直接当全局下标会错删另一类候选。
- * 混合列表里两类候选的相对顺序保持不变——只抽掉命中的那一条。
- */
-export function dropCandidateAt(
-  candidates: RecognizerCandidate[],
-  kind: RecognizerCandidateKind,
-  index: number
-): RecognizerCandidate[] {
-  let seen = -1;
-  return candidates.filter(c => {
-    if (c.kind !== kind) return true;
-    seen += 1;
-    return seen !== index;
-  });
 }
 
 /** 对账行：导入解析结果/预览行均为异构键值对，用此类型替代裸 `any` */
@@ -108,10 +91,21 @@ export function isDraftExpired(savedAt: string | null | undefined): boolean {
   return Date.now() - t > DRAFT_MAX_AGE_MS;
 }
 
-/** 导入草稿 key（全局单槽，与识别候选草稿按 key 隔离，互不覆盖） */
-const draftKey = (): string => `${KEY_PREFIX}`;
+/** 合法对账域——迁移旧数据时用于校验，避免损坏的 payload 建出野槽 */
+const RECON_DOMAINS: readonly ReconDomain[] = ["A", "B", "C"];
 
-/** 识别候选草稿 key（P3-1 / #1250）：独立槽，避免覆盖导入草稿 */
+/**
+ * 域槽 key：`recon-draft:<domain>`。
+ *
+ * domain 进 key 是有意的：旧版 domain 只在 payload 里，域 A / 域 C 两处写入共用同一个
+ * key 且各自按 domain 过滤读取 ⇒ 后保存的覆盖先保存的，被覆盖那份零提示消失。
+ */
+const draftKey = (domain: ReconDomain): string => `${KEY_PREFIX}:${domain}`;
+
+/** 旧版全局单槽 key——**仅供迁移读取**，迁移完成后即删，不再写入 */
+const LEGACY_DRAFT_KEY = `${KEY_PREFIX}`;
+
+/** 旧版识别候选槽 key（P3-1 / #1250）——**仅供迁移读取**，退役中 */
 const RECOGNIZER_KEY = `${KEY_PREFIX}:recognizer`;
 
 /** 序列化前清洗 rows：剥离不可 JSON 化的字段（函数/循环引用），保留行内编辑所需字段 */
@@ -160,10 +154,40 @@ function buildPayload(partial: {
 }
 
 /**
- * 草稿层统一入口。全局单槽：saveDraft 覆盖旧草稿，getDraft 返回唯一一份。
+ * 把旧识别候选行转成草稿行（迁移用）。
+ *
+ * `_rowKey` 不在这里补——`restoreDraft` 回填时会走 `addRowKeys(draft.rows)` 统一补，
+ * 迁移里再补一次是重复造轮子。这里只补「缺了会导致提交被跳过」的业务字段：
+ * `ledger_id` 缺失时后端 `ledger_guard` 会把整批行判成「缺少目标账本」全部跳过
+ * （`orchestrator_commit.py:160` 按 `row.ledger_id` 落库），即便用户当时已选好账户。
+ */
+function toDraftRows(
+  candidates: RecognizerCandidate[],
+  ledgerId: number | null
+): ReconRow[] {
+  return candidates.map(c => {
+    const { kind: _kind, ...rest } = c;
+    const row = rest as Record<string, unknown>;
+    return {
+      ...row,
+      ledger_id: row.ledger_id ?? ledgerId ?? null,
+      account_name: row.account_name ?? "",
+      allocation: row.allocation ?? "longterm",
+      op_type: row.op_type || "buy",
+      quantity: row.quantity || 0,
+      price: row.price || 0
+    };
+  });
+}
+
+/**
+ * 草稿层统一入口。**按域分槽**：每个 domain 一份，互不覆盖。
+ *
+ * 调用纪律：`saveDraft` 的 key 由 `payload.domain` 决定，所以调用方不需要额外传
+ * domain——但传错 domain 就会写进别人的槽，`draftDomain` 必须是模块级常量而非可变状态。
  */
 export function useReconDraft() {
-  /** 写入草稿（覆盖旧草稿；TTL 7 天） */
+  /** 写入草稿（覆盖**同域**旧草稿；TTL 7 天） */
   async function saveDraft(payload: {
     domain: ReconDomain;
     ledgerId: number | null;
@@ -174,144 +198,145 @@ export function useReconDraft() {
     selectedMode?: string;
   }): Promise<void> {
     await localForage().setItem<ReconDraftPayload>(
-      draftKey(),
+      draftKey(payload.domain),
       buildPayload(payload),
       TTL_MINUTES
     );
   }
 
-  /** 读取草稿；不存在或已过期（存储层 expires 或 savedAt>7 天，#1789）返回 null */
-  async function getDraft(): Promise<ReconDraftPayload | null> {
-    const draft = await localForage().getItem<ReconDraftPayload>(draftKey());
+  /** 读取指定域的草稿；不存在或已过期（存储层 expires 或 savedAt>7 天，#1789）返回 null */
+  async function getDraft(
+    domain: ReconDomain
+  ): Promise<ReconDraftPayload | null> {
+    const draft = await localForage().getItem<ReconDraftPayload>(
+      draftKey(domain)
+    );
     if (!draft) return null;
     if (isDraftExpired(draft.savedAt)) {
       // 懒 GC：过期即清，避免残留草稿反复参与判定
-      await localForage().removeItem(draftKey());
+      await localForage().removeItem(draftKey(domain));
       return null;
     }
     return draft;
   }
 
-  /** 丢弃草稿（「丢弃草稿」入口） */
-  async function discardDraft(): Promise<void> {
-    await localForage().removeItem(draftKey());
+  /** 丢弃指定域的草稿（「丢弃草稿」入口） */
+  async function discardDraft(domain: ReconDomain): Promise<void> {
+    await localForage().removeItem(draftKey(domain));
   }
 
-  /** 是否存在有效草稿 */
-  async function hasDraft(): Promise<boolean> {
-    return (await getDraft()) !== null;
+  /** 指定域是否存在有效草稿 */
+  async function hasDraft(domain: ReconDomain): Promise<boolean> {
+    return (await getDraft(domain)) !== null;
   }
 
-  /** 读取并把 selectedKeys 数组还原为 Set（交易导入专用） */
-  async function getDraftWithSet(): Promise<
-    (ReconDraftPayload & { selectedKeySet: Set<string> }) | null
-  > {
-    const draft = await getDraft();
+  /** 读取指定域草稿并把 selectedKeys 数组还原为 Set（交易导入专用） */
+  async function getDraftWithSet(
+    domain: ReconDomain
+  ): Promise<(ReconDraftPayload & { selectedKeySet: Set<string> }) | null> {
+    const draft = await getDraft(domain);
     if (!draft) return null;
     return { ...draft, selectedKeySet: new Set(draft.selectedKeys ?? []) };
   }
 
-  // ── 识别候选草稿（P3-1 / #1250）：独立槽，与导入草稿按 key 隔离 ──
-
-  /** 写入识别候选草稿（覆盖旧候选；TTL 7 天）。domain 决定工作台路由：txn→C / holding→A */
-  async function saveRecognizerCandidates(payload: {
-    domain: ReconDomain;
-    ledgerId: number | null;
-    candidates: RecognizerCandidate[];
-  }): Promise<void> {
-    // 防御校验：domain 必须与候选 kind 对应，txn 必带 ledgerId，避免按错误域加载/入库
-    const kinds = new Set<RecognizerCandidateKind>(
-      payload.candidates.map(c => c.kind)
-    );
-    if (kinds.has("txn") && payload.domain !== "C") {
-      throw new Error("txn 候选必须落在域 C（对账单交割单导入）");
-    }
-    if (kinds.has("holding") && payload.domain !== "A") {
-      throw new Error("holding 候选必须落在域 A（E账户）");
-    }
-    if (kinds.has("txn") && payload.ledgerId == null) {
-      throw new Error("txn 候选必须携带 ledgerId 以关联账户");
-    }
-    await localForage().setItem<RecognizerDraftPayload>(
-      RECOGNIZER_KEY,
-      {
-        domain: payload.domain,
-        ledgerId: payload.ledgerId,
-        savedAt: new Date().toISOString(),
-        candidates: payload.candidates
-      },
-      TTL_MINUTES
-    );
-  }
-
-  /** 读取识别候选草稿的候选行；不存在或已过期返回空数组 */
-  async function getRecognizerCandidates(): Promise<RecognizerCandidate[]> {
-    const draft =
-      await localForage().getItem<RecognizerDraftPayload>(RECOGNIZER_KEY);
-    return draft?.candidates ?? [];
-  }
-
-  /** 读取完整识别候选草稿 payload（含 domain/ledgerId/savedAt）；无则返回 null */
-  async function getRecognizerDraft(): Promise<RecognizerDraftPayload | null> {
-    return (
-      (await localForage().getItem<RecognizerDraftPayload>(RECOGNIZER_KEY)) ??
-      null
-    );
-  }
-
-  /** 丢弃识别候选草稿；传 kind 时仅移除该类型候选，避免误删另一类尚未提交的候选 */
-  async function clearRecognizerCandidates(
-    kind?: RecognizerCandidateKind
-  ): Promise<void> {
-    if (kind == null) {
-      await localForage().removeItem(RECOGNIZER_KEY);
-      return;
-    }
-    const draft =
-      await localForage().getItem<RecognizerDraftPayload>(RECOGNIZER_KEY);
-    if (!draft) return;
-    const remaining = draft.candidates.filter(c => c.kind !== kind);
-    if (remaining.length === 0) {
-      await localForage().removeItem(RECOGNIZER_KEY);
-    } else {
-      await localForage().setItem<RecognizerDraftPayload>(
-        RECOGNIZER_KEY,
-        { ...draft, candidates: remaining, savedAt: new Date().toISOString() },
-        TTL_MINUTES
-      );
-    }
-  }
-
-  /** 是否存在有效识别候选草稿 */
-  async function hasRecognizerCandidates(): Promise<boolean> {
-    return (await getRecognizerCandidates()).length > 0;
-  }
+  // ── 旧版草稿迁移（2026-12-08 按域分槽） ──
 
   /**
-   * 移除一条候选（按 kind 内的第 index 条）。
+   * 把旧版单槽草稿迁进按域槽。幂等：已迁过就是空操作，可每次进导入页调用。
    *
-   * 为什么需要「逐条移除」而不是只有「丢弃整批」：候选面板是只读表，一旦某条
-   * 识别结果明显不对（缺代码、名称认错、金额离谱），用户唯一的选择是把这一批
-   * 全部扔掉重识别——为了删一行，赔上一整批。逐条移除收窄到这个行。
+   * 两条来源：
+   * 1. `recon-draft`（旧全局单槽，domain 在 payload 里）→ `recon-draft:<domain>`
+   * 2. `recon-draft:recognizer`（旧识别候选补丁槽）→ 按候选 `kind` 拆成域 C / 域 A 两份
+   *
+   * **顺序纪律（localForage 无事务）**：先写新槽、**写成功后才**删旧键。任一步失败只
+   * warn 不删任何东西——宁可下次重试，不能把用户未提交的行弄丢。
+   *
+   * **不覆盖更新的一份**：目标域槽已有未过期草稿时，旧槽是更早的一份，直接作废删除
+   * （用户既然在新版本里存过，说明旧的那份已被取代）。
    */
-  async function removeRecognizerCandidate(
-    kind: RecognizerCandidateKind,
-    index: number
-  ): Promise<void> {
-    const draft =
-      await localForage().getItem<RecognizerDraftPayload>(RECOGNIZER_KEY);
-    if (!draft) return;
-    const remaining = dropCandidateAt(draft.candidates, kind, index);
-    if (remaining.length === draft.candidates.length) return;
-    if (remaining.length === 0) {
-      await localForage().removeItem(RECOGNIZER_KEY);
-      return;
+  async function migrateLegacyDrafts(): Promise<void> {
+    await migrateLegacyMainDraft();
+    await migrateLegacyRecognizerDraft();
+  }
+
+  async function migrateLegacyMainDraft(): Promise<void> {
+    try {
+      const legacy =
+        await localForage().getItem<ReconDraftPayload>(LEGACY_DRAFT_KEY);
+      if (!legacy) return;
+      // 损坏的 domain 不建野槽，但也不能删——留给人工排查，只 warn 跳过
+      if (!RECON_DOMAINS.includes(legacy.domain)) {
+        console.warn("旧草稿 domain 非法，跳过迁移", legacy.domain);
+        return;
+      }
+      const existing = await getDraft(legacy.domain);
+      if (!existing) {
+        await localForage().setItem<ReconDraftPayload>(
+          draftKey(legacy.domain),
+          legacy,
+          TTL_MINUTES
+        );
+      }
+      await localForage().removeItem(LEGACY_DRAFT_KEY);
+    } catch (e) {
+      console.warn("迁移旧导入草稿失败（保留旧草稿，下次重试）", e);
     }
-    await localForage().setItem<RecognizerDraftPayload>(
-      RECOGNIZER_KEY,
-      { ...draft, candidates: remaining, savedAt: new Date().toISOString() },
-      TTL_MINUTES
-    );
+  }
+
+  async function migrateLegacyRecognizerDraft(): Promise<void> {
+    try {
+      const legacy =
+        await localForage().getItem<RecognizerDraftPayload>(RECOGNIZER_KEY);
+      if (!legacy) return;
+      if (!legacy.candidates?.length) {
+        await localForage().removeItem(RECOGNIZER_KEY);
+        return;
+      }
+      // 候选按 kind 分域：txn→C（对账单交割单导入）/ holding→A（E账户）。
+      // 旧槽声称支持"混合"，实际 saveRecognizerCandidates 有互斥校验（txn 必须域 C、
+      // holding 必须域 A），所以这里拆出来的两组最多只有一组非空。
+      const txn = legacy.candidates.filter(c => c.kind === "txn");
+      const holding = legacy.candidates.filter(c => c.kind === "holding");
+      const groups: Array<{
+        domain: ReconDomain;
+        ledgerId: number | null;
+        currentStep: number;
+        rows: ReconRow[];
+      }> = [];
+      if (txn.length) {
+        groups.push({
+          domain: "C",
+          ledgerId: legacy.ledgerId,
+          currentStep: 2,
+          rows: toDraftRows(txn, legacy.ledgerId)
+        });
+      }
+      if (holding.length) {
+        // 域 A 无勾选态、恒回上传与预览步（#1694），ledgerId 恒 null（后端按快照域聚合）
+        groups.push({
+          domain: "A",
+          ledgerId: null,
+          currentStep: 0,
+          rows: toDraftRows(holding, null)
+        });
+      }
+      for (const g of groups) {
+        if (await getDraft(g.domain)) continue; // 已有更新的一份，不覆盖
+        await localForage().setItem<ReconDraftPayload>(
+          draftKey(g.domain),
+          buildPayload({
+            domain: g.domain,
+            ledgerId: g.ledgerId,
+            currentStep: g.currentStep,
+            rows: g.rows
+          }),
+          TTL_MINUTES
+        );
+      }
+      await localForage().removeItem(RECOGNIZER_KEY);
+    } catch (e) {
+      console.warn("迁移旧识别候选草稿失败（保留旧草稿，下次重试）", e);
+    }
   }
 
   return {
@@ -320,11 +345,6 @@ export function useReconDraft() {
     getDraftWithSet,
     discardDraft,
     hasDraft,
-    saveRecognizerCandidates,
-    getRecognizerCandidates,
-    getRecognizerDraft,
-    clearRecognizerCandidates,
-    removeRecognizerCandidate,
-    hasRecognizerCandidates
+    migrateLegacyDrafts
   };
 }

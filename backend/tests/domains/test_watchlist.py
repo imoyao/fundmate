@@ -1586,21 +1586,24 @@ class TestListItemsDeferredDisplayEnrich:
 
         `apply_deferred_display_fields` 正是耗时归属处，用它当观测点——一旦退化成
         「全量行都算」（本次改造前的行为），本用例立即失败。
+
+        打桩点随拆包迁移：页级补算的调用点在 `watchlist_display.rows`，
+        包级 `__init__` 只是再导出，patch 那里观察不到内部调用。
         """
-        import app.services.watchlist_display as wd
+        from app.services.watchlist_display import rows as display_rows
 
         for i in range(3):
             db.add(WatchlistItem(symbol=f'SH60000{i}', market='SH', asset_type='stock', status='WATCHING'))
         db.commit()
 
         calls: list[str] = []
-        original = wd.apply_deferred_display_fields
+        original = display_rows.apply_deferred_display_fields
 
         def spy(out, symbol, asset_type, db_, ctx=None):
             calls.append(symbol)
             return original(out, symbol, asset_type, db_, ctx)
 
-        monkeypatch.setattr(wd, 'apply_deferred_display_fields', spy)
+        monkeypatch.setattr(display_rows, 'apply_deferred_display_fields', spy)
 
         body = _get(client, '/api/watchlist/items/', {'page': 2, 'per_page': 1}).get_json()
         assert len(body['data']) == 1

@@ -25,9 +25,9 @@ from app.domains.positions.schemas import (
 )
 from app.domains.transactions.models import Transaction
 from app.services.advisor_position import build_advisor_context, parse_adjust_limit
+from app.services.common.position_presenter import enrich_position_dict
 from app.services.conversion_service import ConversionService
 from app.services.position_entry_normalize import KNOWN_OP_TYPES, normalize_money_fund_type
-from app.services.position_presenter import enrich_position_dict
 from app.services.position_preview import build_preview
 from app.services.position_service import (
     PositionService,

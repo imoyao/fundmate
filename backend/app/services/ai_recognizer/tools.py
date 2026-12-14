@@ -21,25 +21,24 @@ from datetime import date, datetime
 from typing import Any, Callable, Dict, List, Optional
 
 from loguru import logger
-from sqlalchemy import func
 
-from app.core import database  # 模块级引用，禁止 from-import get_session（#1608 晚绑定守卫）
 from app.core.money import Money
 from app.domains.ledgers.models import Ledger
 from app.domains.ledgers.visibility import restrict_visible
 from app.domains.positions.models import Position
-from app.domains.transactions.models import Transaction
+from app.domains.transactions.dates import earliest_confirm_day
 from app.services.ai_recognizer import position_pnl, time_scope, tool_errors
+from app.services.ai_recognizer.tool_session import tool_session as _tool_session
 from app.services.ai_recognizer.tools_domain import install_domain_tools
 from app.services.ai_recognizer.visibility_gate import partial_visibility_payload
 from app.services.analytics.benchmark_comparison import build_benchmark_comparison
 from app.services.analytics.rebalance_reference import BROAD_INDEX_TARGETS, build_rebalance_reference
 from app.services.analytics.trading_behavior import build_trading_behavior
 from app.services.bias.constants import BENCHMARK_INDICES
+from app.services.common.position_scope import active_holdings
 from app.services.nav_service import NavService
 from app.services.performance.calculators import calculate_portfolio_xirr
-from app.services.pnl_calendar import compute_range_attribution
-from app.services.position_scope import active_holdings
+from app.services.pnl.pnl_calendar import compute_range_attribution
 from app.services.summary_service import get_summary_data
 from app.services.thermometer.service import TemperatureService
 from app.services.watchlist_service import build_home_summary
@@ -119,10 +118,14 @@ def _jsonable(value: Any) -> Any:
     return value
 
 
+# `_tool_session` 从 tool_session 模块 re-export（见该模块 docstring 的拆分理由）：
+# 唯一裸会话点下沉后，新增域工具也复用同一只读守卫，不再各自开会话抢写锁。
+
+
 # ── 工具实现（全部只读，复用既有 service，零裸 SQL） ────────────────────────
 def _tool_get_assets_overview(params: dict) -> dict:
     """家庭资产总览：总资产 / 负债 / 净资产 / 已实现与未实现盈亏（元）。"""
-    with database.get_session() as db:
+    with _tool_session() as db:
         return get_summary_data(db, family_id=_server_family_id(params), visible_ids=_server_visible_ids(params))
 
 
@@ -133,7 +136,7 @@ def _tool_get_portfolio_performance(params: dict) -> dict:
     分子分母不错配。它**不是**双口径指标——不附带家庭对照，因为部分可见下两套
     现金流分期不可比（D127）。
     """
-    with database.get_session() as db:
+    with _tool_session() as db:
         return calculate_portfolio_xirr(
             db,
             family_id=_server_family_id(params),
@@ -149,7 +152,7 @@ def _tool_list_position_pnl(params: dict) -> dict:
     与持仓页同源的**口径说明也写在那儿**——这里只留「取哪些持仓」这一层：
     ``active_holdings``（只 active，消费方清单见 ``position_scope``）+ 可见账户收窄。
     """
-    with database.get_session() as db:
+    with _tool_session() as db:
         query = active_holdings(db.query(Position).filter(Position.family_id == _server_family_id(params)))
         positions = restrict_visible(query, Position.ledger_id, _server_visible_ids(params)).all()
     return position_pnl.narrow(position_pnl.build_items(positions), params)
@@ -168,7 +171,7 @@ def _tool_get_trading_behavior(params: dict) -> dict:
     - `holding.samples` 是分位数样本量，为 0/1 时分位数无意义（None）；
       `trading.buy_sell_ratio` 在零卖出时为 None（不是 0）。
     """
-    with database.get_session() as db:
+    with _tool_session() as db:
         return build_trading_behavior(
             db,
             family_id=_server_family_id(params),
@@ -197,7 +200,7 @@ def _tool_get_portfolio_vs_benchmark(params: dict) -> dict:
       「全家庭组合」的收益、超额是它减基准，引擎只接受 family 或单个 ledger，
       没有账户集合这一档（D127）。给部分口径数会比基准更误导，所以不给数。
     """
-    with database.get_session() as db:
+    with _tool_session() as db:
         blocked = partial_visibility_payload(db, _server_family_id(params), _server_visible_ids(params))
         if blocked:
             return blocked
@@ -208,17 +211,6 @@ def _tool_get_portfolio_vs_benchmark(params: dict) -> dict:
             end_date=params.get('end_date'),
             benchmark_code=params.get('benchmark'),
         )
-
-
-def _earliest_confirm_date(db, family_id: int) -> Optional[str]:
-    """本家庭最早一笔流水的确认日（归因「缺省全期」的起点）。
-
-    用 `confirm_date` 而不是 `trade_date`：真库实测 trade_date 有 63% 为空
-    （2026-10-25 核对 1927 笔中 1211 笔无发起日），confirm_date 100% 填充，
-    且 pnl 引擎本身按确认日结算。
-    """
-    earliest = db.query(func.min(Transaction.confirm_date)).filter(Transaction.family_id == family_id).scalar()
-    return earliest.isoformat() if earliest else None
 
 
 def _tool_get_return_attribution(params: dict) -> dict:
@@ -245,12 +237,12 @@ def _tool_get_return_attribution(params: dict) -> dict:
     原样返回则占比里混着看不见的钱。故进门控，不给数。
     """
     dimension = params.get('dimension') or 'instrument'
-    with database.get_session() as db:
+    with _tool_session() as db:
         family_id = _server_family_id(params)
         blocked = partial_visibility_payload(db, family_id, _server_visible_ids(params))
         if blocked:
             return blocked
-        start_date = params.get('start_date') or _earliest_confirm_date(db, family_id)
+        start_date = params.get('start_date') or earliest_confirm_day(db, family_id)
         attr = compute_range_attribution(
             db,
             family_id=family_id,
@@ -325,7 +317,7 @@ def _tool_get_return_attribution(params: dict) -> dict:
 def _tool_get_fund_nav(params: dict) -> dict:
     """基金最新净值（只读本地已同步净值；allow_remote=False，工具自身不出网）。"""
     fund_codes: List[str] = params.get('fund_codes') or []
-    with database.get_session() as db:
+    with _tool_session() as db:
         dated = NavService.get_latest_navs_with_dates(db, fund_codes, allow_remote=False)
     return {
         'navs': [
@@ -354,7 +346,7 @@ def _tool_get_watchlist_overview(params: dict) -> dict:
     标的行是家庭共享的（自选表无 owner / ledger），但**持仓市值是钱**：同一只票的
     合计市值会含别人账户的份额，故按可见账户收窄（#3246）。
     """
-    with database.get_session() as db:
+    with _tool_session() as db:
         items = build_home_summary(db, _server_family_id(params), _server_visible_ids(params))
     return {'items': _jsonable(items)}
 
@@ -366,7 +358,7 @@ def _tool_get_rebalance_reference(params: dict) -> dict:
     「全家庭持仓」相对目标配置算的，行业穿透走 `build_penetration(db, family_id)`，
     都绑死家庭全量。基于不完整持仓给出的调仓方向会指向错误的地方，比不给更糟。
     """
-    with database.get_session() as db:
+    with _tool_session() as db:
         blocked = partial_visibility_payload(db, _server_family_id(params), _server_visible_ids(params))
     if blocked:
         return blocked

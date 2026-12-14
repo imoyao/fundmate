@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 
 import { injectSupabaseSession } from "./support/session";
@@ -85,7 +86,7 @@ type Call = { method: string; path: string; body: Record<string, unknown> };
 /** 只打桩 /api/：vite 源码模块请求不能碰，否则整页白屏 */
 async function mockApis(page: Page): Promise<Call[]> {
   const calls: Call[] = [];
-  await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
+  await page.route(API_ROUTE, async route => {
     const url = new URL(route.request().url());
     const method = route.request().method();
 

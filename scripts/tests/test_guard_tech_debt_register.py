@@ -45,9 +45,9 @@ CLONE_FILES = (
     'docs/working-notes/amac-encoding-incident-2026-08-17.md',
     'backend/app/services/money_fund_income.py',
     'frontend/src/style/dark.scss',
-    'backend/app/services/today_pnl.py',
+    'backend/app/services/pnl/today_pnl.py',
     'backend/app/services/position_display.py',
-    'backend/app/services/ledger_service.py',
+    'backend/app/services/ledger/ledger_service.py',
     'frontend/src/api/summary.ts',
     # TD-012 的 done 判据是 guard 类型，会在最小仓库里真跑一遍接线守卫；
     # 这三份缺一，探针就会把「脚本/文件不存在」误读成守卫逻辑生效。

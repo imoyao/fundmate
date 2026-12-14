@@ -96,6 +96,10 @@ jobs:
               # frontend/e2e/**，但「改守卫让判据变松」那一次必须也被唤起。
               - 'scripts/guard_e2e_pageerror_fixture.mjs'
               - 'scripts/tests/guard_e2e_pageerror_fixture.test.js'
+              # e2e API 桩作用域守卫（#3513）：同上——判据与回归网都在 scripts/ 下，
+              # 「改守卫让判据变松」那一次不碰 frontend/**，不登记就静默不跑。
+              - 'scripts/guard_e2e_api_stub_host.mjs'
+              - 'scripts/tests/guard_e2e_api_stub_host.test.js'
               - '.github/workflows/ci.yml'
             # 导航区可见性巡检（2026-10-31）：只有改动「导航/布局/样式/store」的 PR
             # 才付费跑浏览器。命中才跑，不命中 skipped —— gate 把 skipped 视为通过，
@@ -115,15 +119,17 @@ jobs:
     needs: changes
     if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.backend == 'true' }}
     runs-on: ubuntu-latest
-    # 分片并行 + xdist（激进试跑，源 PR #2266）：2 片 × 每片 -n auto（4 worker）≈ 8 路。
-    # 线上 runner 4C/16G/14G盘：两片各在独立 runner（独立内存/磁盘）+ 每片 4 worker 跑不相交子集；
+    # 分片并行 + xdist（激进试跑，源 PR #2266）：3 片 × 每片 -n auto（4 worker）≈ 12 路。
+    # 线上 runner 4C/16G/14G盘：三片各在独立 runner（独立内存/磁盘）+ 每片 4 worker 跑不相交子集；
     # 磁盘合计≈单跑（#1821 的 TEMP 爆盘是「保留全部×3 会话」所致，已被 retention 治住，非 xdist 之过）。
     # 本地 OOM/磁盘顾虑 ≠ 线上成立——先激进跑通，有报错再按实际调（真 OOM 就 -n 2 / 加细片）。
-    # 用 matrix 而非新增 job：**job 数不变 ⇒ 不用动下面 gate.needs**（#1559/#1560 两次都是
-    # 合并冲突把 gate.needs 里的 job 弄丢）。fail-fast:false 让另一片跑完再判，别早停。
+    # 切分按实测单例成本而非用例数：services 5372 例/136s（0.025s/例）vs 原 rest 3153 例/236s
+    # （0.075s/例，差 3 倍）⇒ 把原 rest 按 domains/misc 再切一刀；只按用例数均分会让重片继续拖住墙钟。
+    # 用 matrix 扩值而非新增 job 定义：**job 定义不变 ⇒ 不用动下面 gate.needs**（#1559/#1560 两次都是
+    # 合并冲突把 gate.needs 里的 job 弄丢）。fail-fast:false 让其它片跑完再判，别早停。
     strategy:
       matrix:
-        shard: [services, rest]
+        shard: [services, domains, misc]
       fail-fast: false
     # 防 pytest 偶发 hang 卡满 GitHub 默认 6h 兜底：单进程后端测试正常 ~19min，给 30min 余量（#1596 排查 CI 卡死）
     timeout-minutes: 30
@@ -267,21 +273,28 @@ jobs:
       - name: 守卫:资产分布图统一复用
         run: python ../scripts/guard_no_duplicate_pie.py
 
-      # 排除需联网的 slow 测试；按 matrix.shard 只跑本片（两片不相交），片内 -n auto 多 worker 并行
+      # 排除需联网的 slow 测试；按 matrix.shard 只跑本片（三片不相交），片内 -n auto 多 worker 并行
+      # 三片：services=tests/services；domains=tests/domains；misc=其余（含 core/tools/根目录单测）。
       - name: 运行测试 (${{ matrix.shard }})
         run: |
-          if [ "${{ matrix.shard }}" = "services" ]; then
-            pdm run python -m pytest -n auto -m "not slow" tests/services
-          else
-            pdm run python -m pytest -n auto -m "not slow" tests --ignore=tests/services
-          fi
+          case "${{ matrix.shard }}" in
+            services)
+              pdm run python -m pytest -n auto -m "not slow" tests/services
+              ;;
+            domains)
+              pdm run python -m pytest -n auto -m "not slow" tests/domains
+              ;;
+            misc)
+              pdm run python -m pytest -n auto -m "not slow" tests --ignore=tests/services --ignore=tests/domains
+              ;;
+          esac
 
       # TD-012 真 PG 迁移验证：必须**串行**（-n 0）。_pg_add_check_constraints 先
-      # inspect 反射判重再发 ALTER，两步非原子；上面常规测试是 2 片 × -n auto ≈ 8 worker，
+      # inspect 反射判重再发 ALTER，两步非原子；上面常规测试是 3 片 × -n auto ≈ 12 worker，
       # 并发跑同一个 PG 会互相撞 "already exists"（#2986 模板并发写坏是同源教训）。
-      # 只在 services 分片跑一次，避免两个 matrix 实例重复执行。
+      # 只在 services 分片跑一次，避免多个 matrix 实例重复执行。
       # ⚠️ TEST_POSTGRES_URL 必须**只挂本 step**：挂到 job 级会让上面常规
-      # `pytest -n auto ... tests --ignore=tests/services` 也收集这份用例且不 skip，
+      # `pytest -n auto ... tests --ignore=tests/services --ignore=tests/domains` 也收集这份用例且不 skip，
       # 4 worker 并发撞反射判重（"already exists"）。step 级注入 ⇒ 常规分片自然 skip。
       # 无该变量时用例自己 skip（本机开发），语义结论只以本步骤的 CI 日志为准。
       - name: PG 真库迁移验证
@@ -962,6 +975,16 @@ jobs:
       - name: e2e pageerror 夹具接线守卫（阻断）
         run: node scripts/guard_e2e_pageerror_fixture.mjs
 
+      # e2e API 桩作用域守卫（阻断，源 #3513）：`page.route(/^https?:\/\/[^/]+\/api\//)`
+      # 这种 host 通配的兜底桩会把第三方 `*/api/*`（东财 push2his、天天基金）也抢走，
+      # 回 JSON 后被浏览器当 `<script>` 执行 ⇒ `Unexpected token ':'` ⇒ pageerror 夹具
+      # 连坐。夹具的外部行情拦截因此**永远轮不到生效**（page 级路由优先于 context 级）。
+      # 冻结前实测：52 个 spec / 79 处同形，本地复现 7 条报错 = 7 个被抢的东财请求。
+      # 回归网 scripts/tests/guard_e2e_api_stub_host.test.js 同样由本 job 顶部的
+      # `node --test "scripts/tests/*.test.js"` 统一收（含 4 个变异探针 + 1 条灵敏度）。
+      - name: e2e API 桩 host 作用域守卫（阻断）
+        run: node scripts/guard_e2e_api_stub_host.mjs
+
       # 设计文档索引守卫（#2981）：docs/design/ 顶层 16 篇文档里有 10 篇没登记在
       # index.md 的「设计资产索引」表里（account-dialog-form / reconcile-workbench-* /
       # trade-rules …）。写新文档不需要改任何被 CI 覆盖的文件，所以「顺手补一行索引」
@@ -984,6 +1007,17 @@ jobs:
 
       - name: CI 真 Postgres 迁移验证接线（阻断）
         run: python scripts/guard_pg_migration_ci.py
+
+      # 演示模式门禁（2026-12-09，演示账户落地）：前端「免登录」只允许在
+      # import.meta.env.DEV 编译期门禁下生效，判定唯一出口是 src/utils/demoMode.ts。
+      # 判据两条：A. production/staging/.env 不得出现 VITE_DEMO_MODE=1；
+      # B. VITE_DEMO_MODE 的读取只能出现在 demoMode.ts 且必须带 DEV 门禁。
+      # `--self-check` 在临时目录跑四态变异矩阵（合法 / prod 开闸 / 判定散落 /
+      # 丢 DEV 门禁），验「守卫真的会红」；回归网
+      # scripts/tests/check_demo_mode_guard.test.js（含真实仓库探针 + 3 条沙箱变异）
+      # 由本 job 顶部的 `node --test` 统一收。
+      - name: 演示模式门禁（阻断）
+        run: node scripts/check_demo_mode_guard.mjs --self-check && node scripts/check_demo_mode_guard.mjs
 
       - name: 设计文档索引守卫回归网
         if: ${{ always() }}
@@ -1430,6 +1464,21 @@ jobs:
       - name: 前端 env 凭证守门回归网（阻断）
         if: ${{ always() }}
         run: python -m unittest scripts.tests.test_supabase_env_separation -v
+        working-directory: ${{ github.workspace }}
+
+      # env 键集合一致性：任一 env 文件出现模板没登记的键，本地明文配置就会
+      # 在换机器/换环境时缺一项。实证 2026-12-10：后端真实 .env 的 35 个键里有
+      # 20 个模板完全没有，四个既有守卫全绿——没有一条管键集合。
+      # 判据边界（只查文件键 ⊆ 对应模板，不查代码读取集/模板键使用率）见脚本 docstring；
+      # 回归网 scripts/tests/test_env_key_consistency.py（9 条，3 个变异探针已实测转红）。
+      # 不新增 job：并入本 job，也就不必动 gate.needs。
+      - name: 检查 env 文件键是否都在 .env.example 登记（阻断）
+        run: python scripts/guard_env_key_consistency.py
+        working-directory: ${{ github.workspace }}
+
+      - name: env 键一致性守门回归网（阻断）
+        if: ${{ always() }}
+        run: python -m unittest scripts.tests.test_env_key_consistency -v
         working-directory: ${{ github.workspace }}
 
   gate:

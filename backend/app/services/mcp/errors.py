@@ -91,11 +91,24 @@ class McpError(RuntimeError):
     action: str = 'report'
     _TEMPLATE: str = '{who} 调用返回异常'
 
-    def __init__(self, detail: object = '', *, provider: str = '', http_status: Optional[int] = None) -> None:
+    def __init__(
+        self,
+        detail: object = '',
+        *,
+        provider: str = '',
+        http_status: Optional[int] = None,
+        message: str = '',
+    ) -> None:
+        """``message`` 非空则覆盖类模板：给用户看**真实原因**（2026-12-10 事故）。
+
+        模板按类固定时，OAuth 编排里 8 种不同失败（state 超时 / 已使用 /
+        浏览器不匹配 / 上游 invalid_grant …）全长成「授权已失效，请更新 Token」，
+        用户既没有 Token 可更新，也无从判断该改什么。归类仍由类决定。
+        """
         self.provider = provider or ''
         self.http_status = http_status
         who = display_name(self.provider)
-        self.user_message = self._TEMPLATE.format(who=who)
+        self.user_message = (message or '').strip() or self._TEMPLATE.format(who=who)
         self.detail = sanitize(detail)
         text = f'{who} MCP[{self.kind}] {self.user_message}'
         if self.detail:

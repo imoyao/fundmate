@@ -45,8 +45,8 @@ from loguru import logger
 
 from app.core.money import Money
 from app.domains.transactions.dates import filter_by_confirm_range
+from app.domains.transactions.dates import txn_day as _txn_date  # 归属日唯一口径（勿另写一份）
 from app.domains.transactions.models import Transaction
-from app.services.analytics.behavior import _txn_date  # 归属日兜底口径与行为画像同源
 from app.services.importer.mappings import BusinessType
 from app.services.performance.fee_cash import FEE_SEPARATE_CASH_TYPES, fee_yuan
 

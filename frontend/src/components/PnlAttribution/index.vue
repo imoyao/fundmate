@@ -4,7 +4,7 @@
   卡面要求：区间收益按品种 / 大类拆解贡献，入口在账本 / 组合的分析区块；
   复用 pnl 引擎唯一盈亏口径（同一次现算、同一条基准推进），前端**只展示、不计算**。
 
-  三处口径约定（改前先读 services/pnl_calendar.py 的 compute_range_attribution）：
+  三处口径约定（改前先读 services/pnl/pnl_calendar.py 的 compute_range_attribution）：
   - `Σ positions[].pnl ≡ 同窗 pnl-calendar 的 month_total`（后端构造保证，前端不做对账）；
   - `total_pnl === null` = 整窗无可算日，显示「—」而不是 0——0 会被读成「没赚没赔」；
   - `unpriced_positions` 持有但整窗无价，不进合计，折叠提示列出（诚实降级，卡面验收②）。

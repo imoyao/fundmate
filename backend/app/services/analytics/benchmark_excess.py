@@ -50,7 +50,7 @@ from app.domains.positions.models import Position
 from app.services.analytics.excess_members import build_member_payloads
 from app.services.analytics.interval_rate_guard import apply_rate_floor
 from app.services.bias.constants import BENCHMARK_INDICES
-from app.services.pnl_calendar import build_daily_pnl_series
+from app.services.pnl.pnl_calendar import build_daily_pnl_series
 
 DEFAULT_BENCHMARK_CODE = '000300.SH'
 # 非 A股市场：宽基表没有对应序列 ⇒ 诚实降级，不拿沪深300 顶替（未知/历史形态同降级）。

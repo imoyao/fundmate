@@ -78,6 +78,8 @@ from loguru import logger
 
 from app.core.money import Money
 from app.core.symbol_utils import strip_exchange_prefix, symbol_identity
+from app.domains.transactions.dates import txn_day
+from app.services.analytics.behavior import is_income_row
 from app.services.analytics.cleared_cycle_ledgers import attach_ledger_names
 from app.services.analytics.post_clear import attach_post_clear
 from app.services.analytics.unrealized_losses import count_unrealized_losses
@@ -97,19 +99,6 @@ _CAVEATS = [
     '现金分红单列不计入盈亏样本；symbol 按归一身份键分组（#1662，吃流水 asset_type 快照）',
     '胜率只统计已清仓周期：套牢未卖的浮亏不在分母里，故与 unrealized_count 并列看才不失真',
 ]
-
-
-def _txn_date(txn: Any) -> Optional[date]:
-    """确认日优先、交易日兜底（与 behavior/XIRR 同一语义）。"""
-    d = getattr(txn, 'confirm_date', None) or getattr(txn, 'trade_date', None)
-    if isinstance(d, datetime):
-        d = d.date()
-    return d
-
-
-def _is_income_row(txn: Any) -> bool:
-    # #863 收益行标记：NULL = 未标记（历史数据），仅 True 才排除
-    return bool(getattr(txn, 'is_income', None))
 
 
 def _group_key(txn: Any) -> str:
@@ -275,8 +264,8 @@ def _aggregate(
         ``sell_count > 0`` 的轮次，见模块 docstring「进行中的轮次」。
     """
     ordered = sorted(
-        (t for t in (transactions or []) if not _is_income_row(t) and getattr(t, 'txn_type', None)),
-        key=lambda t: _txn_date(t) or date.min,
+        (t for t in (transactions or []) if not is_income_row(t) and getattr(t, 'txn_type', None)),
+        key=lambda t: txn_day(t) or date.min,
     )
 
     queues: Dict[str, List[Dict[str, Any]]] = {}  # group → FIFO 批次 [{'date','shares','cost'}]
@@ -289,7 +278,7 @@ def _aggregate(
         key = _group_key(txn)
         if not key:
             continue  # symbol 缺失无法归属，跳过（不静默计入任何组）
-        d = _txn_date(txn)
+        d = txn_day(txn)
         cycle = open_cycle.get(key)
 
         if txn_type in _DIVIDEND_TYPES:
@@ -595,7 +584,7 @@ def build_cleared_cycles(
         family_id: 家庭作用域（视图层经 ``get_family_id()`` 注入）。
         ledger_id: 可选，限定单账户；不传 = 家庭全部账户合并（产品级口径）。
         portfolio_id: 可选，限定单组合（与 ``ledger_id`` 互斥；归属按持仓判定，见
-            ``services/transaction_scope.py``）。
+            ``services/common/transaction_scope.py``）。
         symbol: 可选，单标的过滤。按**归一身份键**匹配（与周期分组口径一致）：
             查询 ``00700.HK`` 可命中存成 ``HK00700`` 的流水，反之亦然。
             在 Python 侧过滤而非 SQL——``transactions`` 只有字面量 symbol、
@@ -622,7 +611,7 @@ def build_cleared_cycles(
     """
     from app.core.asset_types import EXCLUDED_ASSET_TYPES
     from app.domains.transactions.models import Transaction
-    from app.services.transaction_scope import filter_transactions_by_scope
+    from app.services.common.transaction_scope import filter_transactions_by_scope
 
     # 入参校验先做：格式错在查库前就 400，不白跑一次全量流水
     lo = _parse_iso_date(start_date, 'start_date')

@@ -196,7 +196,7 @@ PROVIDER_CATALOG: List[Dict[str, Any]] = [
                 'summary': '组合成立以来的日频净值序列',
                 'capability_group': '投顾组合',
                 'capability_tag': '',
-                'tool_name': 'GetPortfolioNavHistory',
+                'tool_name': 'GetPortfolioNavHistoryV2',
             },
         ],
     },

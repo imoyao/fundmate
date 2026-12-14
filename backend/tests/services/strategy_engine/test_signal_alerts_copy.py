@@ -18,7 +18,11 @@ from pathlib import Path
 
 import pytest
 
-from app.services.strategy_engine.signal_alerts import ACTION_LABELS
+from app.services.strategy_engine.signal_alerts import (
+    ACTION_DISPLAY,
+    ACTION_EXPLAINS,
+    ACTION_LABELS,
+)
 
 #: `backend/tests/services/strategy_engine/` 上溯四级才是仓库根
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -49,6 +53,22 @@ def test_action_labels_match_frontend():
     assert frontend == ACTION_LABELS, '前后端状态词已漂移：改文案必须同改两处（消息正文用后端、页面胶囊用前端）'
 
 
+def test_action_display_and_explains_match_frontend():
+    """消息用的显示名与解释，必须与页面上那一套逐字相同。
+
+    这是 #3556 的核心判据：消息说「跌破长期线」，页面胶囊写的也必须是「跌破长期线」。
+    允许两份实现（后端拼消息不能依赖前端在线），但不允许两份**内容**漂移——
+    漂移的那天，用户会读到「消息说离场区间、页面找不到这个词」。
+    """
+    source = _read_model_ts()
+    assert _extract_block(source, 'ACTION_DISPLAY') == ACTION_DISPLAY, (
+        '显示名已漂移：改一处必须同改前端 diagnosisModel.ts / 后端 signal_alerts.py'
+    )
+    assert _extract_block(source, 'ACTION_EXPLAINS') == ACTION_EXPLAINS, (
+        '区间解释已漂移：消息正文会引用后端这一句，页面展开用的是前端那一句'
+    )
+
+
 def test_frontend_has_display_names_for_every_action():
     """每个 action 都要有显示名与解释——否则页面上会出现一个没有解释的胶囊。"""
     source = _read_model_ts()
@@ -73,6 +93,11 @@ def test_copy_is_compliant_on_both_sides():
     for key, text in ACTION_LABELS.items():
         for word in banned:
             assert word not in text, f'后端 ACTION_LABELS.{key} 含禁词「{word}」'
+    # 消息正文用的是显示名与解释，两张表同样要过禁词扫描
+    for table_name, table in (('ACTION_DISPLAY', ACTION_DISPLAY), ('ACTION_EXPLAINS', ACTION_EXPLAINS)):
+        for key, text in table.items():
+            for word in banned:
+                assert word not in text, f'后端 {table_name}.{key} 含禁词「{word}」'
 
 
 def test_metric_thresholds_match_backend():

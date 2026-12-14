@@ -20,9 +20,10 @@ from sqlalchemy.orm import Session
 
 from app.core import database
 from app.models.sync_log import SyncLog
-from app.services import cold_set_check, cold_set_guard, local_checks, position_share_audit
+from app.services import cold_set_check, local_checks, position_share_audit
 from app.services.cold_set_check import CheckOutcome
-from app.services.cold_set_guard import GuardReport
+from app.services.common import cold_set_guard
+from app.services.common.cold_set_guard import GuardReport
 from app.services.daily_scheduler import _JOB_TEMPLATES, load_config
 
 _DDL = """

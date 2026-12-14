@@ -21,6 +21,8 @@
               此时才知道会话 id（否则中途失败就丢了对话上下文）。
 ``block``     ``{type, text}``——已定稿的叙事小节（``summary`` /
               ``text`` / ``risk``）。结论块先到，这就是流式的收益。
+``thinking``  ``{type: "thinking", text}``——模型思考增量（句级、已过护栏，
+              #3518）。与正文分离、默认折叠；不参与叙事块结构。
 ``turn``      完整的一轮信封（``clarify`` / ``result`` / ``error`` /
               ``cancelled``），与 ``POST /api/agent/chat/`` 的 ``data``
               **同构**——这是**权威**结果：``blocks`` 含行级表格块，
@@ -52,12 +54,13 @@ from loguru import logger
 
 from app.core import database
 from app.core.exceptions import ErrorCode, SBException
-from app.services.ai_recognizer import cancellation, session_store
+from app.services.ai_recognizer import cancellation, session_store, thinking_stream
 from app.services.ai_recognizer.agent_loop import run_agent
 
 # 事件名（前端按此分派；改名字即改契约）
 EVENT_META = 'meta'
 EVENT_BLOCK = 'block'
+EVENT_THINKING = 'thinking'
 EVENT_TURN = 'turn'
 EVENT_ERROR = 'error'
 
@@ -90,6 +93,19 @@ def encode_keepalive() -> str:
     也不会因为漏处理而把心跳当成一条消息渲染出来。
     """
     return ': keepalive\n\n'
+
+
+def _event_name(block: dict) -> str:
+    """块 → SSE 事件名。
+
+    思考块（#3518）走**独立事件**而不是 ``block`` 的一种 type：老客户端按
+    ``event`` 名分派、未知事件一律忽略（``agentStream.ts`` 的 default 分支），
+    塞进 block 则会被旧前端当正文渲染——思考会污染答案。
+
+    放在模块级而不是 ``stream_chat_turn`` 里：那个函数已贴着 NEW_FILE_LIMITS 的
+    ``max_func`` 120 行，多一行就红（``scripts/guard_service_size.py``）。
+    """
+    return EVENT_THINKING if block.get('type') == thinking_stream.BLOCK_TYPE else EVENT_BLOCK
 
 
 def stream_chat_turn(
@@ -134,7 +150,7 @@ def stream_chat_turn(
 
     def _push_block(block: dict) -> None:
         """叙事块的出口（``narrative_runner`` 的 ``on_block`` 回调）。"""
-        events.put({'event': EVENT_BLOCK, 'data': block})
+        events.put({'event': _event_name(block), 'data': block})
 
     def _worker() -> None:
         """工作线程：开会话 → 跑一轮 → 提交 → 产出终态事件。"""
@@ -161,9 +177,15 @@ def stream_chat_turn(
                     turn_id=turn_id,
                     thinking_mode=thinking_mode,
                     on_block=_push_block,
+                    # 本轮首个写点由 run_agent 打点、提交动作留在这里（见其 checkpoint
+                    # 说明）：新会话 INSERT 一 flush 就拿着 SQLite 写锁，而这之后就是
+                    # 秒级到分钟级的模型调用——不在写点让出锁，别人的写会排队到
+                    # busy_timeout=30s 后报 locked（2026-12-09 真机）。
+                    checkpoint=db.commit,
                 )
                 # 成功才提交：异常路径下 close() 即回滚 → 「该轮从未发生」，
-                # 与请求路径 teardown 的回滚口径一致。
+                # 与请求路径 teardown 的回滚口径一致。（本轮开始那次提交已落库，
+                # 取消 / 异常时由 restore_session 还原为原值后再提交，见其 docstring。）
                 db.commit()
             finished['done'] = True
             events.put({'event': EVENT_TURN, 'data': turn})

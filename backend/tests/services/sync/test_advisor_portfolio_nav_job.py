@@ -289,6 +289,58 @@ def test_job_all_failed_becomes_failed(db):
     assert len(result['stats']['errors']) == 1
 
 
+def test_job_partial_failure_with_no_output_becomes_failed(db):
+    """3 个失败 + 1 个空序列 ⇒ 零产出，必须 FAILED（#3547 的 id=1418 形态）。
+
+    钉住基类 `failed >= total` 漏判的那一格：空序列组合「抓取成功」但不产出，
+    把分母从 3 抬到 4，于是 `3 >= 4` 不成立 ⇒ 旧口径报 success 的假绿。
+    净值序列每条都是新数据点，「抓到 0 行」在本 job 里不是合法终态，
+    故与同族 `AdvisorPortfolioSyncJob` 同口径判红。
+    """
+    for code in ('ZH012926', 'ZH013136', 'ZH030684', 'XCOVSEX'):
+        _seed_portfolio(db, code=code)
+    job = _make_job(
+        db,
+        QIEMAN=_FakeNavSource(
+            per_code={
+                'ZH012926': McpUnavailable('且慢 返回结构异常'),
+                'ZH013136': McpUnavailable('且慢 返回结构异常'),
+                'ZH030684': McpUnavailable('且慢 返回结构异常'),
+                'XCOVSEX': [],
+            }
+        ),
+    )
+    result = job.run(full_sync=True, targets=['ZH012926', 'ZH013136', 'ZH030684', 'XCOVSEX'])
+
+    assert result['status'] == 'failed'
+    assert result['stats']['total'] == 4
+    assert result['stats']['failed'] == 3
+    assert result['stats']['success'] == 0
+    assert result['stats']['empty_series'] == ['XCOVSEX']
+    assert db.query(AdvisorPortfolioNav).count() == 0
+
+
+def test_job_single_failure_with_empty_series_also_failed(db):
+    """已知边界：1 个失败 + 1 个空序列 ⇒ 同样零产出，判 FAILED。
+
+    这是与兄弟 job 保持同一口径（`errors and not success`）的代价：失败占比很小
+    也判红。那种形态本轮同样一条都没落库，判红是保守方向；若将来确认误伤，
+    应单独收紧判据，不要在这里塞比例阈值（魔法数）。
+    """
+    _seed_portfolio(db, code='ZH012926')
+    _seed_portfolio(db, code='LONG_WIN')
+    job = _make_job(
+        db,
+        QIEMAN=_FakeNavSource(per_code={'ZH012926': McpUnavailable('upstream 502'), 'LONG_WIN': []}),
+    )
+    result = job.run(full_sync=True, targets=['ZH012926', 'LONG_WIN'])
+
+    assert result['status'] == 'failed'
+    assert result['stats']['failed'] == 1
+    assert result['stats']['success'] == 0
+    assert result['stats']['empty_series'] == ['LONG_WIN']
+
+
 def test_job_token_missing_counts_as_degraded_not_error(db):
     """未配置 Token = 该平台功能关闭：**不进 errors**（不制造假红灯），但 degraded 可见。"""
     _seed_portfolio(db, code='ZH012926')

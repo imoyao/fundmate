@@ -31,6 +31,7 @@ from typing import Any, List, Optional
 import requests
 from loguru import logger
 
+from app.core.coerce import to_float_or_none as _to_float
 from app.core.constants import ADVISOR_ADJUST_OP_NAME as ADJUST_OP_NAME
 from app.core.time_utils import SHANGHAI_TZ, now_shanghai
 from app.services.adapters.advisor_source import EXTRA_KEY, AdvisorPortfolioSource, register_advisor_source
@@ -59,15 +60,6 @@ TIMEOUT = 20
 # 模块级节流：同一进程内所有请求共享（适配器可能被多 job 实例化）
 _throttle_lock = threading.Lock()
 _last_request_ts = 0.0
-
-
-def _to_float(v: Any) -> Optional[float]:
-    try:
-        if v in (None, ''):
-            return None
-        return float(v)
-    except (TypeError, ValueError):
-        return None
 
 
 def _to_int(v: Any) -> Optional[int]:

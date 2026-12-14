@@ -8,7 +8,7 @@ title: 净资产口径（net_worth）与现金腿
 >
 > 「口径生效」指本文件是**唯一事实标准**，后续改动必须照此收敛；**不**代表
 > `pnl_calendar` 已经按此实现——它目前仍是 `Σ市值 + Σrealized`（见 §7）。
-> 实现：`backend/app/services/pnl_calendar.py`（收益日历分母）、`backend/app/services/summary_service.py`（账户 / 家庭汇总）
+> 实现：`backend/app/services/pnl/pnl_calendar.py`（收益日历分母）、`backend/app/services/summary_service.py`（账户 / 家庭汇总）
 > 口径同源：[`cashflow-layers.md`](./cashflow-layers.md)（L1 外部资金流 / L2 资产转换 / 内部划转配对）
 
 ## 1. 为什么需要这一份口径
@@ -70,7 +70,7 @@ db.query(func.sum(Asset.amount)).filter(
 ).scalar()
 ```
 
-参考实现：`ledger_service.get_cash_balance`（`ledger_service.py:288-304`）。
+参考实现：`ledger_service.get_cash_balance`（`services/ledger/ledger_service.py:288-304`）。
 
 ### 3.2 `linked_cash_ledger_id` 只做展示，**禁止**用于累加
 

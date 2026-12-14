@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Optional
 
 from loguru import logger
 
+from app.core.symbol_utils import EXCHANGE_PREFIXES
 from app.domains.securities.models import ConvertibleBondAdjustLog
 from app.services.adapters.jsl_bond_adjust_adapter import ROW_ADJUSTED, ROW_PENDING, SOURCE
 from app.services.job_base import SyncJob
@@ -53,7 +54,7 @@ def _bare_bond_code(target: str) -> Optional[str]:
     （`convertible_bond_job._bond_symbol` 踩过，故那里也是手写映射）。
     """
     s = (target or '').strip().upper()
-    for prefix in ('SH', 'SZ', 'BJ'):
+    for prefix in EXCHANGE_PREFIXES:
         if s.startswith(prefix):
             s = s[len(prefix) :]
             break

@@ -54,6 +54,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
+from app.core.coerce import to_float_or_none as _to_float
 from app.core.constants import USER_AGENT
 from app.core.time_utils import now_shanghai
 from app.models.bank_wealth_product import DETAIL_COLUMNS, BankWealthProduct
@@ -357,16 +358,6 @@ def _detail_row_to_values(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     values['detail_json'] = json.dumps(row, ensure_ascii=False)
     values['detail_fetched_at'] = now_shanghai()
     return values
-
-
-def _to_float(value: Any) -> Optional[float]:
-    """数值列宽容转换：上游混用 ``0.0709`` / ``"0.0709"`` / ``null``，非法值一律 ``None``。"""
-    if value is None or value == '':
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _escape_like(text: str) -> str:

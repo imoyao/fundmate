@@ -11,7 +11,7 @@
 ``advisors/<code>/holdings/`` 与 ``advisors/<code>/adjusts/`` 两个端点，它们回答
 「持什么、调过什么」，回答不了「这是个什么组合」。而详情页首屏要的正是后者。
 
-照 :mod:`app.services.fund_profile`（#1968）/ :mod:`app.services.manager_profile`（#1970）
+照 :mod:`app.services.fund_profile`（#1968）/ :mod:`app.services.manager.manager_profile`（#1970）
 的惯例放在 products 域：它们服务的是**同一个详情页**，同族。
 
 持仓与调仓**不复用不了也没重写** —— 那两个端点已上线且被自选速览抽屉消费，本端点只补档案。
@@ -66,6 +66,8 @@ from typing import Any, Dict, Optional
 
 from sqlalchemy.orm import Session
 
+from app.core.coerce import iso_or_none as _iso
+
 # 需要 float() 化的数值列（Decimal → float，前端直接渲染）。
 # 全部为 None 时也保留 key —— 见模块 docstring「固定契约」。
 _NUMERIC_FIELDS = (
@@ -105,13 +107,6 @@ def _excess(nav: Optional[float], bench: Optional[float]) -> Optional[float]:
     if nav is None or bench is None:
         return None
     return round(nav - bench, 2)
-
-
-def _iso(value) -> Optional[str]:
-    """date/datetime → ISO 字符串；空值返回 None（前端降级为「—」）。"""
-    if value is None:
-        return None
-    return value.isoformat()
 
 
 def _num(value) -> Optional[float]:

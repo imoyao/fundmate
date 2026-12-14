@@ -32,5 +32,7 @@ def mock_xalpha():
 
 @pytest.fixture
 def mock_akshare():
-    with patch('app.services.adapters.akshare_adapter.ak') as mock:
+    # 适配器在方法体内 `from app.core.akshare_lazy import get_akshare`，打桩点是惰性加载器；
+    # 按域拆成 Mixin 后更不存在模块级 `ak` 属性。
+    with patch('app.core.akshare_lazy.get_akshare') as mock:
         yield mock

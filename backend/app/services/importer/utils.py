@@ -130,7 +130,16 @@ def parse_date(raw: str) -> Optional[date]:
 # ── 代码标准化 ──
 
 
-def normalize_fund_code(raw: str) -> Optional[str]:
+def pad_fund_code(raw: str) -> Optional[str]:
+    """表格里的**裸数字码** → 6 位补零（``'4305'`` → ``'004305'``、``'4305.0'`` → ``'004305'``）。
+
+    **不是** `fund_utils.normalize_fund_code`：那个剥交易所前缀（``SZ159857`` → ``159857``），
+    输入是已带（或可能带）场所的字符串；本函数只认纯数字与 Excel 截断出来的 ``.0`` 尾巴，出现
+    任何字母或超过 6 位一律返回 ``None``（让解析层报「代码无法识别」，不猜、不截断）。
+
+    两者此前**同名**，调用方在 import 行里根本看不出选错，本次改名就是为了消除这个歧义
+    （#3507 后续）。
+    """
     if not raw or not isinstance(raw, str):
         return None
     cleaned = raw.strip()

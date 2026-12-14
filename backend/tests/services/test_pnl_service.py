@@ -10,7 +10,7 @@ from datetime import date
 from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
-from app.services.pnl_service import (
+from app.services.pnl.pnl_service import (
     compute_sell_realized_cents,
     family_realized_pnl_cents,
     net_invested_by_position,

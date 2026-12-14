@@ -19,7 +19,7 @@
 `_theoretical_qty` 的原 docstring 已在此处保留完整版（含为何不能只用全量净额的推导）。
 """
 
-from datetime import datetime
+from app.domains.transactions.dates import txn_day
 
 _ADD_TYPES = ('buy', 'deposit', 'split')
 _SELL_TYPES = ('sell', 'withdraw')
@@ -41,17 +41,13 @@ def txn_date(t):
     为什么必须有兜底（002340 真实库实测，2026-12-05 用户报告）：渠道导入的
     清仓卖出可能 confirm_date=NULL、只有 trade_date。锚点口径若把无 confirm_date
     的流水整笔跳过，快照后的卖出就不参与轧差——理论份额停在快照值 4119.36 份、
-    账上 0，报出「差 -4119.36 份」的假差异。与 XIRR `generate_cashflows`、
-    `analytics/behavior._txn_date` 同一兜底口径（#3451 同族）：**同页多服务的
-    日期语义必须同源**。两个日期都缺失才返回 None（时间线上无处安放）。
+    账上 0，报出「差 -4119.36 份」的假差异（#3451 同族：**同页多服务的日期语义
+    必须同源**）。
+
+    实现直接复用 ``domains.transactions.dates.txn_day``（那里收过五份副本），本函数
+    只保留历史名字给本模块的调用方；**不要在本地另写一份兜底**。
     """
-    if isinstance(t, dict):
-        d = t.get('confirm_date') or t.get('trade_date')
-    else:
-        d = getattr(t, 'confirm_date', None) or getattr(t, 'trade_date', None)
-    if isinstance(d, datetime):
-        d = d.date()
-    return d
+    return txn_day(t)
 
 
 def txn_confirm_date(t):

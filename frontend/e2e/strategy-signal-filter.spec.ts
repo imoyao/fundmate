@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 
 import { injectSupabaseSession } from "./support/session";
@@ -87,6 +88,14 @@ const SIGNALS = {
 const SUMMARY = {
   symbol_count: 2,
   total_early_exit_cost: -1240.5,
+  // 2026-12-10 契约：躲过/少赚双桶恒正 + 基准日（桩必须比真实契约更严格）
+  early_exit_split: {
+    dodge_amount: 435871.36,
+    dodge_count: 14,
+    gain_amount: 82300,
+    gain_count: 3,
+    window_end: "2026-12-04"
+  },
   avg_hold_days: 128.4,
   avg_chase_buy_ratio: 33.3,
   dominant_style: "trend",
@@ -129,7 +138,7 @@ function itemsFor(codes: string[]) {
 async function stubApi(page: Page): Promise<StubHandle> {
   const handle: StubHandle = { strategyParams: [], diagnosisCalls: 0 };
 
-  await page.route(/^https?:\/\/[^/]+\/api\//, async route => {
+  await page.route(API_ROUTE, async route => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     const json = (data: unknown) =>
@@ -313,6 +322,29 @@ test.describe("策略诊断：筛选与四态（#2225 P1）", () => {
     await expect(rows(page)).toHaveCount(2);
     await expect(card(page)).toContainText("趋势跟踪");
     await expect(card(page)).not.toContainText("波段交易");
+  });
+
+  test("行为画像失败只降级横条：诊断信号仍渲染（2026-12-10）", async ({
+    page
+  }) => {
+    test.setTimeout(240_000);
+    await stubApi(page);
+    // 更具体的路由后注册 ⇒ 优先命中：模拟 behavior 端 500 / 超时后的失败态
+    await page.route(/\/api\/strategy\/engine\/behavior\//, route =>
+      route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ message: "boom" })
+      })
+    );
+    await openPage(page);
+
+    await expect(rows(page)).toHaveCount(2);
+    await expect(card(page)).not.toContainText("诊断信号加载失败");
+    await expect(card(page)).toContainText(
+      "行为画像暂不可用，诊断信号不受影响。"
+    );
+    await expect(overview(page)).toHaveCount(0);
   });
 
   test("「立即检查提醒」提示含「新增」与两个分项", async ({ page }) => {

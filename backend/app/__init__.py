@@ -34,9 +34,17 @@ if __name__ != 'app':
         __name__,
     )
 
+# 全库 Date 列的写入口约束（2026-12-11）：早于任何模型定义注册，把原生
+# Column(Date) 统一换成 TolerantDate——ORM / Core insert / bulk 三条写入路径
+# 都经 bind processor，读侧同时兼容存量时间戳脏行。逐列换类型拦不住下次复发。
+# 规则与「不回退今天」的理由见 app/core/date_column_guard.py 模块 docstring。
+from app.core.date_column_guard import install_date_column_guard  # noqa: E402
+
+install_date_column_guard()
+
 # 全局请求补丁：进程启动时让所有 akshare/requests 调用自动走「浏览器头 + 连接复用 + 重试」会话，
 # 缓解东方财富按 IP 限流/临时封导致的 RemoteDisconnected（详见 app/core/requests_patch.py；根因仍待退出代理后 diag 验收）。
-from app.core.requests_patch import install_requests_patch
+from app.core.requests_patch import install_requests_patch  # noqa: E402
 
 install_requests_patch()
 
@@ -93,7 +101,7 @@ setup_file_logging()
 # 「哪些快照行该作废」。挂在这里而不是各写入口，与上文两条 install 同源——
 # 写流水/持仓的入口有十余处，逐个打补丁漏一处就是静默错数字（#1812 的
 # `asset_snapshots` 正是这么烂掉的），事件则「无论怎么绕都会经过」。
-# 失效规则见 app/services/pnl_snapshot_store.py 模块 docstring。
-from app.services.pnl_snapshot_store import install_invalidation  # noqa: E402
+# 失效规则见 app/services/pnl/pnl_snapshot_store.py 模块 docstring。
+from app.services.pnl.pnl_snapshot_store import install_invalidation  # noqa: E402
 
 install_invalidation()

@@ -53,6 +53,9 @@ from app.tools.cleanup_ledger_flow_duplicates import apply_cleanup, backup_db, p
 DATE_WINDOW = 1
 AMOUNT_TOL = 0.01
 SHARES_TOL = 0.005
+#: 金额「完全相同」的容差；同额时份额放宽到 2%（同 services/importer/near_duplicate）
+EXACT_AMOUNT_TOL = 0.0001
+SHARES_TOL_EXACT = 0.02
 
 #: 账本「卖出回款自动申购」写出的现金行标记（position_sell_command.py）
 AUTO_CASH_NOTE = '卖出回款自动申购类现金产品'
@@ -66,6 +69,10 @@ def _connect(path: str) -> sqlite3.Connection:
 
 
 def _day(row: sqlite3.Row) -> str:
+    """确认日优先——与 `domains.transactions.dates.txn_day` 同向（AI 导入普遍只填确认日）。
+
+    勿与 `cleanup_ledger_flow_duplicates._day`（交易优先）互换：那份是**去重键**的一部分。
+    """
     return str(row['confirm_date'] or row['trade_date'] or '')[:10]
 
 
@@ -90,7 +97,14 @@ def _is_near(new: sqlite3.Row, old: sqlite3.Row) -> bool:
     if not _close(float(new['amount'] or 0), float(old['amount'] or 0), AMOUNT_TOL):
         return False
     if new['quantity'] and old['quantity']:
-        return _close(float(new['quantity']), float(old['quantity']), SHARES_TOL)
+        # 金额精确相同时放宽份额容差：同额却因两次净值口径不同（2 位 vs 4 位）
+        # 算出差 1%~2% 的份额，是同一笔的已知形态（2026-12-14 ledger 15 实测 21/30 组）。
+        tol = (
+            SHARES_TOL_EXACT
+            if _close(float(new['amount'] or 0), float(old['amount'] or 0), EXACT_AMOUNT_TOL)
+            else SHARES_TOL
+        )
+        return _close(float(new['quantity']), float(old['quantity']), tol)
     return True
 
 

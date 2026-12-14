@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -178,7 +179,7 @@ async function stubTransactions(
 ): Promise<string[]> {
   const calls: string[] = [];
 
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({
       status: 404,
       json: { data: null, message: "e2e 未打桩", error_code: 40400 }
@@ -186,7 +187,7 @@ async function stubTransactions(
   );
 
   await page.route(
-    /^https?:\/\/[^/]+\/api\/transactions(\?|$)/,
+    new RegExp(API_ROUTE.source + "transactions(\\?|$)"),
     async route => {
       const url = new URL(route.request().url());
       calls.push(url.search);

@@ -16,9 +16,9 @@ from datetime import date, datetime
 from sqlalchemy import or_
 
 from app.domains.transactions.models import Transaction
+from app.services.common.symbol_scope import build_transaction_symbol_conditions
+from app.services.common.transaction_symbol_scope import build_transaction_scope, symbol_identity_candidates
 from app.services.strategy_engine.data_provider import DataProvider
-from app.services.symbol_scope import build_transaction_symbol_conditions
-from app.services.transaction_symbol_scope import build_transaction_scope, symbol_identity_candidates
 
 _SAMPLES = ('000001', 'SZ000001', '016462', 'SH600519', '00700.HK')
 
@@ -123,7 +123,7 @@ def test_normalization_failure_keeps_literal_only(monkeypatch):
     def _boom(*_args, **_kwargs):
         raise RuntimeError('归一模拟失败')
 
-    monkeypatch.setattr('app.services.transaction_symbol_scope.symbol_identity', _boom)
+    monkeypatch.setattr('app.services.common.transaction_symbol_scope.symbol_identity', _boom)
 
     assert symbol_identity_candidates('000001') == set()
     compiled = str(build_transaction_scope(['000001']).compile(compile_kwargs={'literal_binds': True}))

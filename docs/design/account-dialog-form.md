@@ -86,7 +86,7 @@
 |---|---|
 | 表格列显示 `ColumnSettingsModal` | 800（左导航 + 勾选网格，内部 flex） |
 | 管理分组 `GroupManagerDialog` / 管理标签 `TagManagerDialog` | 640 / 640 |
-| AI 批量导入 `OcrImportModal` / AI 识别入库 `RecognizerImportModal` / AI 识别交易 `AiImportModal` | 640 / 720 / 680 |
+| AI 批量导入 `OcrImportModal` | 640（原并列的 AI 识别入库 `RecognizerImportModal` 720 / AI 识别交易 `AiImportModal` 680，已于 2026-12-08 改为页面内联面板，不再是弹窗） |
 | 已填充数据 / 逆回购转换结果 `BatchFixDialogs` ×2 | 720 / 720 |
 | 确认迁移 `MigrationResolveDialog` | 720 |
 | 未归置数据明细 `OrphanCleanupDialogs`（14 张表） | 640 |

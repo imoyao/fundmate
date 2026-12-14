@@ -512,21 +512,38 @@ StrategyDiagnosisCard.vue（105 → ~135 行，只做四态分派与布局）
 
 | 常量 | 键 → 值 | 用途 |
 |---|---|---|
-| `ACTION_LABELS` | `buy→买入区间` … `watch→观望` | 状态词（**中性，不改**，后端契约） |
-| `ACTION_DISPLAY` | `reduce→跌破短期线、长期线上方` 等 5 行 | 状态词的人话显示名（4.2 表） |
-| `ACTION_EXPLAINS` | 5 行 ≤40 字解释 | 点击展开 |
+| `ACTION_LABELS` | `buy→买入区间` … `watch→观望` | 状态词（**中性，不改**，后端契约）；2026-12-11 起**只用于筛选标签与跨语言比对**，站内消息改用显示名（#3556） |
+| `ACTION_DISPLAY` | `reduce→跌破短期线、长期线上方` 等 5 行 | 状态词的人话显示名（4.2 表）；后端 `signal_alerts.py` 有同内容第二份，由 `test_signal_alerts_copy.py` 逐字比对 |
+| `ACTION_EXPLAINS` | 5 行 ≤40 字解释 | 点击展开；消息正文的破折号解释句也取它 |
 | `METRIC_LABELS` | `early_exit_cost→早卖的得失`、`chase_buy_ratio→追高买入的比例`、`avg_hold_days→平均拿了几天`、`actual_vs_hold→拿住不动差多少`、`trade_count→N 笔买卖`、`dominant_style→你实际在怎么做` | 4.1 表 |
 | `METRIC_EXPLAINS` | 同上 11 行解释 | 点击展开 |
 | `CLASSIFIED_LABELS` | 短线频繁交易→拿得短、换手快 … 样本不足→样本不够，先不下结论 | 4.1 后 5 行 |
-| `STATUS_FILTER_LABELS` | `all→全部`、`alerting→只看需关注`，附注「= 减仓区间 + 离场区间」 | 筛选区 |
+| `STATUS_FILTER_LABELS` | `all→全部`、`alerting→只看需关注`，附注「= 跌破短期线 / 跌破长期线」 | 筛选区；附注 2026-12-11 改显示名（原「减仓区间 + 离场区间」是契约词，会与消息新措辞二次错位） |
 
 `DiagnosisSignalList`/`MetricLabel` 里**不写裸中文字符串**（PRD 4.3 明文要求）。
 
 ### 7.3 通知中心深链（回应主理人审查意见 3）
 
-**不做，理由**：`lay-notice/index.vue:90` 的 `deeplinkTarget()` 只覆盖 `report`/`rebalance`。给 `strategy` 加一条深链，最小形态是 `return "/asset/strategies"`（1 行 + 1 单测），但那是 PRD §八 明确否掉的「半成品跳转」：跳到页面后用户仍要自己找那只标的，且页面默认「全策略 + 全部状态」，点击不会带来任何定位收益。**要做成有用**的深链需要：路由 query `?symbol=&strategy=` + 诊断页读 query 当初始筛选（与「默认全选」冲突，要新定「一次性深链参数」语义）+ `useStrategyConfig` 增加入参 + 2 个测试，属 P2 范围外。
+> **2026-12-11 改判，已实现（#3557）**。本节原结论是「不做」，理由是「最小形态只跳不筛＝半成品」。
+> 用户实测反馈（收到 011452 的跃迁提醒、点开只能标已读）把「不做」的代价摆了出来：
+> 提醒与页面之间没有可追溯的链接，用户核对成本 = 进页面 + 选策略 + 列表里找行。
+> 保留原文作决策轨迹，实现在下方。
 
-缓解（零成本）：消息 `source_key = f'{symbol}:{strategy_code}'`、标题写标的、正文写策略名与前后状态，用户点开后按标的顺扫即可定位；快照的 `state_since` 让「这个状态从哪天开始」在页面上可查。
+**当初不做，理由**：`lay-notice/index.vue:90` 的 `deeplinkTarget()` 只覆盖 `report`/`rebalance`。给 `strategy` 加一条深链，最小形态是 `return "/asset/strategies"`（1 行 + 1 单测），但那是 PRD §八 明确否掉的「半成品跳转」：跳到页面后用户仍要自己找那只标的，且页面默认「全策略 + 全部状态」，点击不会带来任何定位收益。**要做成有用**的深链需要：路由 query `?symbol=&strategy=` + 诊断页读 query 当初始筛选（与「默认全选」冲突，要新定「一次性深链参数」语义）+ `useStrategyConfig` 增加入参 + 2 个测试。
+
+**2026-12-11 的实现（#3557）**——正是把上面那四件事一次做完：
+
+| 要素 | 落点 | 关键口径 |
+|---|---|---|
+| 目标 URL | `frontend/src/layout/components/lay-notice/deeplink.ts` | `/asset/strategies?symbol=<symbol>&strategy=<code>`；`source_key` 用 `lastIndexOf(':')` 切，缺一侧返回 `null`（不带着半截参数跳） |
+| 读 query | `strategy-config/index.vue` | `parseFocusQuery(route.query)`；**同路由再点一条消息**（只变 query）也要跟上：`watch(route.query)` 且按解析结果比较，避免 `replace` 后自触发重载 |
+| 一次性深链参数语义 | `useStrategyDiagnosis(focus)` | `focus.strategy` 首屏**直接带 code 请求**（不先全量再筛）；`focus` 只在首屏与 `resetFilters` 生效，后者同时清焦点 |
+| 可发现性 | `StrategyDiagnosisCard` 的提示条 | 筛选被 URL 改动**必须明写**「来自提醒：只显示『X』」+「查看全部」——这是 PRD §6.2「反对信号悄悄变少」的合法例外，不是豁免 |
+| 定位 | `useRowHighlight.ts` | `scrollIntoView({block:'center'})` + `focus({preventScroll:true})`；只在**换标的**时执行一次，刷新不抢用户滚动位置 |
+| 回归 | e2e `strategy-deeplink.spec.ts` 3 条 + 单测 4 条 | 含「不带 query 打开行为与改造前一致」 |
+
+**仍未做（刻意）**：`system` / `watchlist` 类没有落地页，点击只标已读——用户 2026-12-11 明确认可
+「没有跳转目标的，UI 上标记已读就可以了」。不要把「无目标」实现成「跳到首页」。
 
 ---
 
@@ -640,10 +657,11 @@ def attach_state_since(db, family_id: int, data: dict) -> dict   # P1-2，只改
 SOURCE_TYPE = NotificationSourceType.STRATEGY_SIGNAL.value          # 'strategy_signal'
 REMINDER_LEVEL = 'P1'
 ACTION_LABELS = {'buy': '买入区间', 'hold': '持有区间', 'reduce': '减仓区间',
-                 'sell': '离场区间', 'watch': '观望'}
+                 'sell': '离场区间', 'watch': '观望'}     # 契约词；消息层另用 ACTION_DISPLAY / ACTION_EXPLAINS（2026-12-11，#3556）
 
 def build_signal_message(*, name: str, symbol: str, strategy_name: str,
-                         from_action: str, to_action: str, as_of: date) -> tuple[str, str]
+                         from_action: str, to_action: str, as_of: date,
+                         facts: str = '') -> tuple[str, str]   # facts 形如 ' 1.1234（60 日线 1.1567）'，取不到则省略
 def collect_transitions(*, items: list[dict], decisions, states, strategy_names: dict[str, str],
                         run_day: date) -> list[dict]
 def refresh_signal_alerts(db, family_id: int, *, data: dict | None = None,
@@ -736,8 +754,8 @@ def refresh_reminders():
 5. **`watch` 永不入表**：`LAST_ACTIONS` 不含 `watch`；`decide_transition` 第 1 条即短路。
 6. **写入顺序不可换**：`emit_many(flush)` → `upsert_state(flush)` →（请求 teardown / job 逐家庭）`commit`。
 7. **服务层禁止 `commit()`**（`core/database.py:427` 明文）；只有 job 与请求收尾可以提交。
-8. **文案唯一出口**：页面文案全部在 `diagnosisModel.ts`，消息文案全部在 `signal_alerts.py`，组件里禁裸中文串。改文案必须同改两处（后端 `ACTION_LABELS` ↔ 前端 `ACTION_LABELS`）并跑 `test_signal_alerts_copy.py`。
-9. **合规禁词**：标题/正文/解释禁「建议买入 / 建议卖出 / 应该买 / 应该卖 / 赶紧 / 赶快」；预警正文固定含「这是规则触发的状态变化，不是买卖建议」。
+8. **文案唯一出口**：页面文案全部在 `diagnosisModel.ts`，消息文案全部在 `signal_alerts.py`，组件里禁裸中文串。改文案必须同改两处并跑 `test_signal_alerts_copy.py`——**三对**都要一致（2026-12-11 起）：`ACTION_LABELS`（契约词，筛选标签与比对用）、`ACTION_DISPLAY`（消息与页面胶囊都显示它）、`ACTION_EXPLAINS`（页面展开句，消息正文引用同一句）。
+9. **合规禁词**：标题/正文/解释禁「建议买入 / 建议卖出 / 应该买 / 应该卖 / 赶紧 / 赶快」；预警正文固定含「不是买卖建议」与「同一状态持续期间不再重复提醒」（2026-12-11 起后者独立成句并附指向页面的说明）。
 10. **前端请求**：`strategy` 走重复 query 参数；`codes` 为空数组时**不发请求**；程序回填选择不触发请求（事件驱动，不用 `watch`）。
 11. **不许新增 `any`**（`guard_ts_any.mjs`）、不许裸 `font-size` 数字（`check_css_vars.mjs`）。
 
@@ -759,6 +777,6 @@ def refresh_reminders():
 |---|---|---|
 | 1 | §6.4「signals 为空 → 整行不渲染」与后端行为不符 | 已按真实行为重写（§7.1 表）：主路径**永不为空**（每个 code 都 `evaluate()`，含 `watch`）；空数组只在传入不可运行 code 时出现，保留为兜底；「只看需关注」下 `watch` 与 `buy`/`hold` 一视同仁被筛掉、整行消失；「全部」档正常显示并带「样本不够」胶囊 |
 | 2 | `{created}` 三键变更破坏前端类型与文案 | §6.1 列了 5 个改动点（视图 / API 类型 / composable 文案 / 组件不动 / 3 类回归测试），并明确「`created` = 两项之和」保持向后兼容；`created==0` 的提示文案必须改（原文案提配比，已不准确） |
-| 3 | 通知中心无策略类深链 | §7.3 明确**不做**并给出理由与零成本缓解；若改判，最小实现 = `lay-notice` 1 行 + 1 单测，但属「半成品跳转」，PRD §八 已否 |
+| 3 | 通知中心无策略类深链 | ~~§7.3 明确**不做**~~ **2026-12-11 改判，已实现（#3557）**：用户实测「点开只能标已读」证明「不做」的代价比「半成品」更高。§7.3 已改写为「做了什么 / 缺哪一半就补哪一半」，原决策轨迹保留 |
 | 4 | `notification_categories.py` 是枚举唯一出口；`source_type` 注释要对齐 | §3.3 + T01 步骤 3/4：枚举、`CATEGORY_SOURCE_TYPES[STRATEGY]` 同步；`notification/models.py` 与 `frontend/src/api/notification.ts` 的注释示例统一改为 `strategy_signal` |
 | 5 | `watch` 不覆盖快照会不会让快照永久停旧值 | **不会**。只要出现一次真实判定（非 `watch`），第 6 条分支就会更新快照（含 `buy`/`hold`），下一轮 `last_as_of` 也随之推进。真正的残留风险是「长期 `watch` 期间 `changed_on` 停在很旧的日期」，处置：P1-2 的「自 X 日起」在 `state_since` 为 `null`（无快照）或当前诊断 `action === 'watch'` 时**不渲染**该句，避免展示可能过期的起始日（不猜、不编） |

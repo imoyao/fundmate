@@ -11,8 +11,12 @@ import {
   getRowClassName,
   getCellClassName,
   getCategoryDesc,
-  getCategoryTagType
+  getCategoryTagType,
+  isVenuePickable,
+  venueLabelOf,
+  VENUE_UNKNOWN_LABEL
 } from "../importPresentation";
+import { VENUE_LABELS } from "@/constants/market";
 import type { LedgerItem } from "@/api/ledger";
 
 const ledger = (ledger_type: string) =>
@@ -353,5 +357,37 @@ describe("getCategoryTagType", () => {
     ]) {
       expect(getCategoryTagType(key)).not.toBe("success");
     }
+  });
+});
+
+describe("交易场所（venue）展示与可编辑判据（#1662 / D165）", () => {
+  it("标签表唯一来源是 @/constants/market（模板不再私藏副本）", () => {
+    // 前端曾有三份场所标签（constants/market、favorites/constants、手动转账页内联三元），
+    // 本断言钉住「导入页用的是那一份」——改标签只改 market.ts。
+    expect(VENUE_LABELS).toEqual({ OTC: "场外", EXCHANGE: "场内" });
+    expect(venueLabelOf("OTC")).toBe(VENUE_LABELS.OTC);
+    expect(venueLabelOf("EXCHANGE")).toBe(VENUE_LABELS.EXCHANGE);
+  });
+
+  it("venueLabelOf：两种合法场所直译，缺失 / 未知值一律占位", () => {
+    expect(venueLabelOf("OTC")).toBe("场外");
+    expect(venueLabelOf("EXCHANGE")).toBe("场内");
+    expect(venueLabelOf(undefined)).toBe(VENUE_UNKNOWN_LABEL);
+    expect(venueLabelOf(null)).toBe(VENUE_UNKNOWN_LABEL);
+    expect(venueLabelOf("")).toBe(VENUE_UNKNOWN_LABEL);
+    // 大小写不再模糊匹配：后端只发规范值，前端若做「宽松归一」会把脏值显示成合法场所
+    expect(venueLabelOf("exchange")).toBe(VENUE_UNKNOWN_LABEL);
+  });
+
+  it("isVenuePickable：只有场内外两栖的品种给开关", () => {
+    // 真正两栖：场外公募（含 LOF 场外申赎 + 场内买卖）与场内货基
+    expect(isVenuePickable("fund")).toBe(true);
+    expect(isVenuePickable("money_fund")).toBe(true);
+    // 只可能场内撮合：给出「场外」选项等于让用户造一笔不可能发生的交易
+    for (const t of ["stock", "etf", "bond", "reverse_repo", "cash"]) {
+      expect(isVenuePickable(t)).toBe(false);
+    }
+    expect(isVenuePickable(undefined)).toBe(false);
+    expect(isVenuePickable("")).toBe(false);
   });
 });

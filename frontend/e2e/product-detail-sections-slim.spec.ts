@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -31,7 +32,7 @@ const NAME = "沪深300ETF联接A";
  * 返回假 JSON ⇒ 模块加载失败 ⇒ **整页白屏**，而且报错只出现在浏览器控制台里，
  * Playwright 只报「元素找不到」，非常难查。
  */
-const HOST_API = /^https?:\/\/[^/]+\/api\//;
+const HOST_API = API_ROUTE;
 
 const PERF_FUND_STUB = {
   fund_kind: "fund",

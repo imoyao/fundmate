@@ -14,6 +14,7 @@ export const POSITION_SOURCE = {
   BROKER_STD_STOCK: "standard_stock",
   BROKER_ALIPAY: "alipay_fund",
   BROKER_ALIPAY_PDF: "alipay_pdf",
+  BROKER_LICAITONG: "licaitong_fund",
   BROKER_STD_TEMPLATE: "standard_template",
   AI_TXN: "ai_txn",
   AI_HOLDING: "ai_holding",
@@ -264,6 +265,7 @@ export type AllocationType =
 export const TEMP_SOURCE_LABELS: Record<string, string> = {
   jiucaishuo_fear: "韭圈儿",
   jiucaishuo_medium: "韭圈儿",
+  jiucaishuo_industry: "韭圈儿",
   qieman: "且慢",
   youzhiyouxing: "有知有行",
   jisilu_cb: "集思录",

@@ -21,6 +21,15 @@ export type ChatMessage = {
   content: string;
   data?: Record<string, unknown>;
   blocks?: AgentBlock[];
+  /**
+   * 本轮模型思考（#3518）：句级流式、已过服务端护栏，默认折叠展示。
+   *
+   * **只在本轮内存里存在**——服务端 `agent_session.messages` 只存 `{user, assistant}`
+   * 两段原文，思考不落库，刷新页面后消失（刻意的：思考不是答案，不该成为可回放的
+   * 历史资产，也省掉一次迁移）。`turn` 到达覆盖正文时必须把已收到的思考带过去，
+   * 否则权威结果一到面板就整块消失（见 useAgentChat 的 onTurn）。
+   */
+  thinking?: string;
 };
 
 /**

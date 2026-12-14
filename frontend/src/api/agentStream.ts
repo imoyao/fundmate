@@ -14,6 +14,9 @@
  *   此时才知道会话 id。
  * - `event: block` → `{"type": "summary|text|risk", "text": "..."}`：已定稿的
  *   叙事小节，**结论块先到**——这就是流式的收益。
+ * - `event: thinking` → `{"type": "thinking", "text": "..."}`：模型思考增量
+ *   （句级、已过服务端护栏；#3518）。**与正文分离**、默认折叠展示——它不是答案，
+ *   但能让首字等待期（深度档中位 27.7s）有内容可看。
  * - `event: turn`  → 完整的一轮信封（clarify / result / error / cancelled），
  *   与 `POST /api/agent/chat/` 的 `data` 同构，**这是权威结果**（含行级表格块）。
  * - `event: error` → `{"message": "...", "error_code": 5004}`：服务端异常。
@@ -34,6 +37,7 @@
  */
 
 import { formatToken } from "@/utils/auth";
+import { getActiveDemoUserId } from "@/utils/demoMode";
 import { supabase } from "@/utils/supabase";
 import type { AgentTurn } from "./agent";
 import { SseParser, type AgentStreamFrame } from "./sseParser";
@@ -146,6 +150,10 @@ async function readErrorEnvelope(
  * 401/403 返回空串（不弹气泡），于是**屏幕上什么都不出**，像卡住了。
  */
 async function handleUnauthorized(): Promise<void> {
+  // 演示身份下没有 Supabase 会话，401 不是「token 过期」——强制登出会把演示
+  // 用户踢回登录页（与 axios 拦截器同一类误判）。演示态的 401 只需让上层
+  // 抛错展示，不清理会话。
+  if (getActiveDemoUserId()) return;
   const { message } = await import("@/utils/message");
   message("登录已过期，请重新登录", { type: "warning" });
   // 延迟导入，避免与 store 产生循环依赖（同 utils/http/index.ts）
@@ -160,6 +168,8 @@ export type AgentStreamHandlers = {
   onMeta?: (sessionId: string) => void;
   /** 已定稿的叙事小节（结论块先到） */
   onBlock?: (block: { type: string; text: string }) => void;
+  /** 模型思考增量（句级、已过护栏；#3518）——与正文分离，默认折叠展示 */
+  onThinking?: (text: string) => void;
   /** 完整的一轮信封（权威结果） */
   onTurn?: (turn: AgentTurn) => void;
   /** 服务端异常（上游 503 等） */
@@ -189,6 +199,11 @@ export async function agentChatStream(
 ): Promise<void> {
   const { data } = await supabase.auth.getSession();
   const accessToken = data.session?.access_token;
+  // 身份头必须与 axios 拦截器同源（utils/http/index.ts:80-85）：演示身份下带
+  // X-User-Id，且**优先于** Authorization。后端 development 下 X-User-Id 优先于
+  // JWT（core/auth.py 的 _resolve_user），流式路径此前只带 token，导致提问落进
+  // 真实用户、历史栏按演示用户查——会话看起来「没存下来」。两条路径不能分叉。
+  const demoId = getActiveDemoUserId();
   // 内部控制器：把「外部 abort」与「超时 abort」合成一个信号传给 fetch
   const controller = new AbortController();
   const onExternalAbort = (): void => controller.abort();
@@ -201,7 +216,11 @@ export async function agentChatStream(
     headers: {
       "Content-Type": "application/json",
       Accept: "text/event-stream",
-      ...(accessToken ? { Authorization: formatToken(accessToken) } : {})
+      ...(demoId
+        ? { "X-User-Id": demoId }
+        : accessToken
+          ? { Authorization: formatToken(accessToken) }
+          : {})
     },
     body: JSON.stringify(payload),
     signal: controller.signal
@@ -223,6 +242,19 @@ export async function agentChatStream(
   }
   if (!resp.body) {
     throw new AgentStreamError(resp.status, "当前浏览器不支持流式响应");
+  }
+  // #3513：200 但 content-type 不是 event-stream（坏代理把 SSE 换成了 JSON/HTML）
+  // 绝不能按 SSE 静默读到底——帧解析出来是空，页面表现为「发了消息永远转圈」。
+  // 抛错走 onError 气泡；注意**不进 404/405/501 降级名单**：上游可能已在处理
+  // 这条消息，降级重发会造成同一问题问两遍。
+  const respType = resp.headers.get("content-type") || "";
+  if (!respType.includes("text/event-stream")) {
+    throw new AgentStreamError(
+      resp.status,
+      "服务响应格式异常（非流式），请稍后重试",
+      undefined,
+      false
+    );
   }
   const reader = resp.body.getReader();
   const decoder = new TextDecoder("utf-8");
@@ -278,6 +310,11 @@ function dispatch(
       if (typeof data?.text === "string") {
         handlers.onBlock?.({ type: data.type ?? "text", text: data.text });
       }
+      break;
+    }
+    case "thinking": {
+      const data = frame.data as { text?: string };
+      if (typeof data?.text === "string") handlers.onThinking?.(data.text);
       break;
     }
     case "turn": {

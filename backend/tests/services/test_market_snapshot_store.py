@@ -12,8 +12,8 @@ from datetime import date
 
 from app.core.db_factory import DATA_DOMAIN_REGISTRY, DOMAIN_MARKET
 from app.domains.market.models import MarketAssetDaily
-from app.services.market_service import ASSET_CONFIG
-from app.services.market_snapshot_store import load_overview_from_db, save_overview_to_db
+from app.services.market.market_service import ASSET_CONFIG
+from app.services.market.market_snapshot_store import load_overview_from_db, save_overview_to_db
 
 TRADE_DATE = '2026-09-23'
 

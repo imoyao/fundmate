@@ -36,19 +36,10 @@ from typing import Any, Dict, List
 
 from sqlalchemy.orm import Session
 
+from app.core.symbol_utils import bare_code
+
 # 裸代码最大长度：ETF / 联接基金 6 位，指数可能带后缀（如 931637），留余量到 10
 MAX_BARE_CODE_LEN = 10
-
-
-def _bare_code(symbol: str) -> str:
-    """``SH000300`` / ``CSI930950`` / ``OF000001`` → ``000300`` / ``930950`` / ``000001``。
-
-    ``channel_links`` 按**裸代码**存储（自选行symbol 前缀形态不统一：SH/CSI/SZ/OF…），
-    故统一抽数字部分。
-
-    注意不能用 ``str.isdigit()`` 之外的花样：混了 ``NDX``、``.WI`` 之类会引入脏匹配。
-    """
-    return ''.join(ch for ch in (symbol or '') if ch.isdigit())
 
 
 def _label_for(link_type: str, self_is: str) -> str:
@@ -87,7 +78,7 @@ def build_related_symbols(db: Session, symbol: str) -> Dict[str, Any]:
 
     from app.domains.funds.models import ChannelLink
 
-    code = _bare_code(symbol)
+    code = bare_code(symbol)
     if not code or len(code) > MAX_BARE_CODE_LEN:
         return {'links': [], 'groups': []}
 

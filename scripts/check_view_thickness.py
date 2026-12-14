@@ -262,8 +262,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # services；顺带删除 `_ymd` 闭包与 10 字段字典。orm_queries / commits 不动
     # （10/0），lines 701 → 679、max_func 60 → 44。按 `--report` 实测回写。
     # 2026-10-24 收紧（#1173，**非放宽**）：把 `_ledger_to_dict`（出参序列化口径）整体下沉到
-    # 新增的 `services/ledger_presenter.py::ledger_to_dict`——与既有
-    # `services/position_presenter.py`（`enrich_position_dict`）同构：展示层序列化属
+    # 新增的 `services/ledger/ledger_presenter.py::ledger_to_dict`——与既有
+    # `services/common/position_presenter.py`（`enrich_position_dict`）同构：展示层序列化属
     # 「展示口径」，不是 HTTP 编排，留在视图里只会让账户域视图随字段增长持续变厚。
     # 本次顺带加了两个归属字段（`owner_member_id` / `owner_member_name`），
     # 若不下沉就得让 `_ledger_to_dict` 再涨 11 行（max_func 44 → 55，越 60 的硬上限虽未破，
@@ -318,8 +318,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-08 收紧（**非放宽**）：#3499 修 AI 识别静默截断，响应元信息组装
     # 收敛为 _result_data 单一出口（docstring 与重复注释一并精简），视图函数
     # 最长函数 44 → 37，行数维持 187。按 --report 实测回写，只减不增。
+    # 2026-12-08 再取（**真实增长**）：文本通道补 duplicate_hint（识别成功后
+    # 登记内容指纹 + 三个返回分支透传），并把 parse 的三分支响应组装收敛为
+    # 字典分派单一出口。lines 187→189（+2 为必要功能增长），max_func 仍 37、
+    # orm_queries/commits 均未变。按 --report 实测回写。
     "backend/app/domains/ocr/views.py": {
-        "lines": 187,
+        "lines": 189,
         "orm_queries": 1,
         "commits": 0,
         "max_func": 37,
@@ -505,7 +509,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 「互斥参数 / 诚实降级不造数」口径，同 #2141「口径 docstring 值得写清」之例）。
     # 同 #2131（账本对齐 A'，上一张同系列卡）先例：无可下沉的业务规则，按 `--report` 实测回写。
     # 2026-10-24 重取（#2135，**新增端点**，非放宽）：加 `GET /summary/pnl-attribution/`
-    # （区间收益归因）——业务逻辑全在 `services/pnl_calendar.py`（`compute_range_attribution`），
+    # （区间收益归因）——业务逻辑全在 `services/pnl/pnl_calendar.py`（`compute_range_attribution`），
     # 视图侧只有「入参解析 + 互斥校验 + 调服务 + 信封」，`orm_queries` / `commits` 仍 **0**、
     # `max_func` 不变（31）。含 #2134 端点在内按 `--report` 实测回写（rebase 两卡叠加后重测）。
     # 同 #2131 先例：新增端点但纯 HTTP 编排，按 `--report` 实测回写基线。
@@ -534,7 +538,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # （穿透端点自身 span 43 ≤ 硬上限 60）。同 #2134 / #2135 先例。
     # 2026-11-23 账户可见性读路径（#3246 第三段 / D127）：443 → 445。`/summary/` 与
     # `/summary/distributions/` 各补一个 `visible_ledger_id_set(db)` 实参（+1 import 行、
-    # +1 局部变量），聚合口径全在 `services/summary_service.py` 与 `services/summary_scope.py`，
+    # +1 局部变量），聚合口径全在 `services/summary_service.py` 与 `services/common/summary_scope.py`，
     # 视图仍零 ORM 查询、零事务（orm_queries / commits / max_func 三维实测不动）。
     "backend/app/domains/summary/views.py": {
         # 2026-11-28 重取（D135 组合快照，`/summary/snapshots/` 多一个可选 `portfolio_id`：
@@ -575,21 +579,21 @@ BASELINE: dict[str, dict[str, int]] = {
         # `max_func` 43 不动。与 #2774 / #2681 同先例。
         # 2026-11-03 重取（首页「最新收益」卡，**新增只读端点**，非放宽）：423 → 441。
         # 新增 `GET /summary/today-pnl/`——只做 `get_family_id()` + 调
-        # `services/today_pnl.py` + 异常→HTTP 信封；当日盈亏口径（`Σ 分项 ≡ 合计`、
+        # `services/pnl/today_pnl.py` + 异常→HTTP 信封；当日盈亏口径（`Σ 分项 ≡ 合计`、
         # 估值定格 / 官方净值的状态判定）全部在服务层复用 `pnl_calendar._compute_days`，
         # 视图零 ORM 查询、零事务，`max_func` 43 不动（新端点函数体 14 行 ≤ 60）。
         # 与 #2616 / #2617 / #2685 同先例。
         # 2026-11-07 收紧（D92 通用当日估值，**非放宽**）：441 → 438。
         # `GET /summary/today-pnl/` 补 `dimension` / `ledger_id` / `portfolio_id`
         # 三个可选入参，但端点 docstring 由 6 行压到 1 行、参数白名单下沉
-        # `TodayPnlQuery`、分组与作用域解析全在 `services/today_pnl.py`，视图
+        # `TodayPnlQuery`、分组与作用域解析全在 `services/pnl/today_pnl.py`，视图
         # 净减 3 行。orm_queries / commits / max_func 实测仍 0 / 0 / 43。
         # 2026-11-09 重取（资金流动 / 收益归因全周期复盘，**补 API 契约说明**，非放宽）：
         # 438 → 443。两个既有端点的 docstring 补 `start_date=inception`（投资以来）的
         # 起点解析、响应新增 `first_txn_date`，以及全周期归因强制逐日现算的耗时提示；
         # 视图零新增入参、零 ORM 查询、零事务，`orm_queries` / `commits` / `max_func`
         # 实测仍 0 / 0 / 43。口径实现全在 `services/cash_flow_service.py` 与
-        # `services/pnl_calendar.py`。与 #2774 / #2681 同先例。
+        # `services/pnl/pnl_calendar.py`。与 #2774 / #2681 同先例。
         # 2026-12-07 重取（清仓轮次可下钻，**给既有端点补两个可选布尔参数**，非放宽）：
         # 448 → 450。`GET /summary/cleared-cycles/` 增加 `include_legs` / `include_open`，
         # 视图侧增量就是 **2 行布尔解析 + 2 行实参**，而 docstring 同时压缩了 5 行
@@ -654,11 +658,14 @@ BASELINE: dict[str, dict[str, int]] = {
     # 拼成响应体）下沉到 `services/enums_service.build_enums_payload`，视图只留
     # jsonify 信封。lines 128 → 107。
     # 不收紧会静默失效：基线停在 128 时，后续再加行也不会红。
+    # 2026-12-12 收紧（#3592，下沉而非放宽）：确认日的 QDII 判定 + 日期计算 +
+    # 净值日反推整块搬进 `services/fund_confirm_date_service`，视图只留参数解析与信封。
+    # lines 107 → 102 / max_func 38 → 32。
     "backend/app/domains/utils/views.py": {
-        "lines": 107,
+        "lines": 103,
         "orm_queries": 0,
         "commits": 0,
-        "max_func": 38,
+        "max_func": 33,
     },
     # 2026-10-28 收紧（#2720，**下沉**而非放宽）：清仓「特别关注」的条件判定
     # （180 天 / 6 笔阈值 + 有效日期兜底）下沉到

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import FundMatchDrawer from "./components/FundMatchDrawer.vue";
-import AiImportModal from "./components/AiImportModal.vue";
 import LedgerSelectStep from "./components/LedgerSelectStep.vue";
 import UploadStep from "./components/UploadStep.vue";
 import PreviewStep from "./components/PreviewStep.vue";
@@ -38,7 +37,6 @@ const {
   missingFundNames,
   previewData,
   onMatchComplete,
-  showAiModal,
   selectedLedgerId,
   onAiRowsFound,
   devMode,
@@ -180,17 +178,11 @@ const isWorkingStep = computed(() => currentStep.value >= 2);
     </div>
 
     <FundMatchDrawer
-      :visible="showMatchDrawer"
+      v-model="showMatchDrawer"
       :missing-fund-names="missingFundNames"
       :preview-data="previewData"
       @match-complete="onMatchComplete"
     />
-    <AiImportModal
-      v-model="showAiModal"
-      :ledger-id="selectedLedgerId"
-      @rows-found="onAiRowsFound"
-    />
-
     <CreateLedgerDialog />
 
     <!-- D152 第 4 点：卖出前兜底（关掉 = 不导入；两个按钮各自明确语义） -->
@@ -299,7 +291,7 @@ const isWorkingStep = computed(() => currentStep.value >= 2);
   cursor: pointer;
   background: var(--bg-card);
   border: 1px solid var(--border-default);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   opacity: 0.6;
 }
 

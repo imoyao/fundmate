@@ -141,7 +141,7 @@ class TestWatchlistUniqueKeyMigration:
         from sqlalchemy import create_engine, text
         from sqlalchemy.orm import sessionmaker
 
-        from app.core.migrations import migrate_watchlist_unique_key
+        from app.core.migrations_watchlist import migrate_watchlist_unique_key
         from app.domains.watchlist.models import WatchlistItem
 
         eng = create_engine('sqlite:///:memory:', connect_args={'check_same_thread': False})
@@ -214,7 +214,7 @@ class TestWatchlistUniqueKeyMigration:
     def test_migrate_idempotent_when_new_constraint_present(self):
         from sqlalchemy import create_engine
 
-        from app.core.migrations import migrate_watchlist_unique_key
+        from app.core.migrations_watchlist import migrate_watchlist_unique_key
         from app.domains.watchlist.models import WatchlistItem
 
         eng = create_engine('sqlite:///:memory:', connect_args={'check_same_thread': False})
@@ -231,7 +231,7 @@ class TestWatchlistFamilyScopedUniqueKeyMigration:
         from sqlalchemy import create_engine, text
         from sqlalchemy.orm import sessionmaker
 
-        from app.core.migrations import migrate_watchlist_family_scoped_unique_key
+        from app.core.migrations_watchlist import migrate_watchlist_family_scoped_unique_key
         from app.domains.watchlist.models import WatchlistItem
 
         eng = create_engine('sqlite:///:memory:', connect_args={'check_same_thread': False})
@@ -292,7 +292,7 @@ class TestWatchlistFamilyScopedUniqueKeyMigration:
     def test_migrate_idempotent_when_family_constraint_present(self):
         from sqlalchemy import create_engine
 
-        from app.core.migrations import migrate_watchlist_family_scoped_unique_key
+        from app.core.migrations_watchlist import migrate_watchlist_family_scoped_unique_key
         from app.domains.watchlist.models import WatchlistItem
 
         eng = create_engine('sqlite:///:memory:', connect_args={'check_same_thread': False})

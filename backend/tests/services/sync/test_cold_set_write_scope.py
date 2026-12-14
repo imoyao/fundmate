@@ -16,8 +16,8 @@ from datetime import date, timedelta
 import pytest
 
 from app.domains.funds.models import DailyWorth, Fund
-from app.services import cold_set_write_scope as scope
-from app.services.cold_set_write_scope import (
+from app.services.common import cold_set_write_scope as scope
+from app.services.common.cold_set_write_scope import (
     count_cold_out_of_window,
     enforce_cold_write_cap,
     load_hot_codes,

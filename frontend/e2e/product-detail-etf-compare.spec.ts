@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -26,7 +27,7 @@ async function stubCompareApis(
   page: import("@playwright/test").Page,
   opts?: { compareStatus?: number }
 ) {
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({
       status: 404,
       json: { data: null, message: "e2e 未打桩", error_code: 40400 }

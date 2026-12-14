@@ -1,3 +1,4 @@
+import { API_ROUTE } from "./support/api-route";
 import { expect, test, type Page } from "./fixtures/test";
 import { injectSupabaseSession } from "./support/session";
 
@@ -47,23 +48,23 @@ async function stubLedgers(page: Page): Promise<void> {
   // 所以从宽到窄依次注册——兜底最宽排第一，`/api/ledgers/` 的列表 stub 必须
   // 排在 sales-institutions / aggregation 之前，否则那两条具体 stub 会被它吃掉
   // （表现：机构列表为空、下拉没有选项，但不报任何错）。
-  await page.route(/^https?:\/\/[^/]+\/api\//, route =>
+  await page.route(API_ROUTE, route =>
     route.fulfill({
       status: 404,
       json: { data: null, message: "e2e 未打桩", error_code: 40400 }
     })
   );
 
-  await page.route(/^https?:\/\/[^/]+\/api\/ledgers\//, route =>
+  await page.route(new RegExp(API_ROUTE.source + "ledgers/"), route =>
     route.fulfill({ status: 200, json: { data: [], total: 0 } })
   );
 
-  await page.route(/^https?:\/\/[^/]+\/api\/portfolios\//, route =>
+  await page.route(new RegExp(API_ROUTE.source + "portfolios/"), route =>
     route.fulfill({ status: 200, json: { data: [] } })
   );
 
   await page.route(
-    /^https?:\/\/[^/]+\/api\/ledgers\/(fund|securities)-aggregation\//,
+    new RegExp(API_ROUTE.source + "ledgers/(fund|securities)-aggregation/"),
     route =>
       route.fulfill({
         status: 200,
@@ -82,7 +83,7 @@ async function stubLedgers(page: Page): Promise<void> {
   );
 
   await page.route(
-    /^https?:\/\/[^/]+\/api\/ledgers\/sales-institutions\//,
+    new RegExp(API_ROUTE.source + "ledgers/sales-institutions/"),
     route =>
       route.fulfill({ status: 200, json: { data: [COMMON_INST, OTHER_INST] } })
   );
@@ -202,14 +203,17 @@ test.describe("账户表单拆分回归（#980 批 B1）", () => {
     const dialog = await openCreateDialog(page);
 
     const captured: { payload?: Record<string, unknown> } = {};
-    await page.route(/^https?:\/\/[^/]+\/api\/ledgers\/$/, async route => {
-      if (route.request().method() !== "POST") return route.fallback();
-      captured.payload = route.request().postDataJSON();
-      return route.fulfill({
-        status: 200,
-        json: { data: { id: 99, name: "招商证券" }, message: "ok" }
-      });
-    });
+    await page.route(
+      new RegExp(API_ROUTE.source + "ledgers/$"),
+      async route => {
+        if (route.request().method() !== "POST") return route.fallback();
+        captured.payload = route.request().postDataJSON();
+        return route.fulfill({
+          status: 200,
+          json: { data: { id: 99, name: "招商证券" }, message: "ok" }
+        });
+      }
+    );
 
     const nameItem = dialog
       .locator(".el-form-item")

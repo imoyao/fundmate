@@ -122,7 +122,7 @@ function onDraft(field: keyof CardDraft, value: string) {
   background: var(--bg-subtle);
   border: 1px solid var(--border-default);
   border-left: 3px solid var(--color-warning);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
 }
 
 .bf-card-header {

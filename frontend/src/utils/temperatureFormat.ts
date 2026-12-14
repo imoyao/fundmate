@@ -85,3 +85,24 @@ export function crowdingBarStyle(pct: number | null | undefined) {
 export function displaySource(source?: string): string {
   return tempSourceLabel(source);
 }
+
+/**
+ * 语义未实证、不得按通用温度阈值贴档的来源（#3570）。
+ *
+ * 韭圈儿行业情绪的 PH/TF 是上游原文后缀，语义未经实证——把它当 0-100 温度贴
+ * 「偏低/适中/偏高」等于替用户下一个没依据的结论。这类来源只显示裸数值 + 来源，
+ * 等级列显示「—」并给出 tooltip 说明，不复用 TemperatureLevelBadge 的档位。
+ */
+export const UNVERIFIED_LEVEL_SOURCES: ReadonlySet<string> = new Set([
+  "jiucaishuo_industry"
+]);
+
+/** 该行是否可展示温度档位徽章：无 label 或来源语义未实证时都不贴档（#3570） */
+export function hasVerifiedLevel(
+  source?: string,
+  label?: string | null
+): boolean {
+  if (!label) return false;
+  if (source && UNVERIFIED_LEVEL_SOURCES.has(source)) return false;
+  return true;
+}
