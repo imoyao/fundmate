@@ -208,6 +208,23 @@ def test_preview_enrichment_changes_and_counts(db, ledger):
     assert ch[t4.id]['trade_date_before'] == ch[t4.id]['trade_date_after']
 
 
+def test_preview_enrichment_warnings_speak_user_language(db, ledger):
+    """补全提示给普通用户看：不念数据库字段名，同时三条关键事实一条不少。"""
+    t1 = _seed_enrichable(db, ledger.id)
+
+    data = svc.preview_enrichment(db, _FAMILY, [t1.id], symbol=_NEW_SYMBOL, trade_date=_DATE_STR)
+    text = ' '.join(data['warnings'])
+
+    # 实现视角的词一律不许漏到界面上（含两条条件提示的术语）
+    for jargon in ('symbol', 'trade_date', 'symbol_norm', 'asset_type', '空值', '覆盖', '身份键', '现存持仓行'):
+        assert jargon not in text, f'提示里出现了内部术语：{jargon}'
+    # 三条事实：只填空、补全不等于自动挂回、内部编号不用填
+    assert '标的代码' in text and '交易日期' in text
+    assert '不会替你猜' in text
+    assert '不用填' in text
+    assert len(data['warnings']) >= 3
+
+
 def test_preview_enrichment_candidate_positions_scope(db, ledger, ledger2):
     """candidate_positions 只列同账本 + 同新标的 + 本 family 的现存持仓，数量 ≤20、份额是份。"""
     gid, g2id = ledger.id, ledger2.id
