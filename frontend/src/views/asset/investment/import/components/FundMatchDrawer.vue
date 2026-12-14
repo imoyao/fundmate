@@ -36,8 +36,8 @@
                  value 相同，change 不会触发，选了跟没选一样（#3614）。 -->
             <el-option
               v-for="fund in searchResults[item.name] || []"
-              :key="fund.code"
-              :label="`${fund.name} (${fund.code})`"
+              :key="`${fund.asset_type}:${fund.code}`"
+              :label="`${fund.name} (${fund.code})${fund.asset_type === 'bank_wealth' ? ' · 银行理财' : ''}`"
               :value="fund.code"
               @click="applyMatch(item.name, fund.code)"
             />
@@ -80,9 +80,13 @@ import { ref, reactive, computed, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import SoftBanner from "@/components/SoftBanner/index.vue";
-import { searchFunds } from "@/api/funds";
-import type { FundSearchItem } from "@/api/funds";
-import { fillNavForRows, setRowsCode } from "../composables/codeBinding";
+import { searchAssets } from "@/api/search";
+import type { AssetSearchResult } from "@/api/search";
+import {
+  fillNavForRows,
+  setRowsCode,
+  setRowsProductType
+} from "../composables/codeBinding";
 import { isMissingCode } from "../composables/previewPredicates";
 import type { PreviewRow } from "../composables/previewRow";
 
@@ -103,7 +107,7 @@ const emit = defineEmits<{
 }>();
 
 // 搜索状态
-const searchResults = reactive<Record<string, FundSearchItem[]>>({});
+const searchResults = reactive<Record<string, AssetSearchResult[]>>({});
 const searchLoading = reactive<Record<string, boolean>>({});
 const searchInputs = reactive<Record<string, string>>({});
 
@@ -123,7 +127,11 @@ const drawerVisible = computed({
   set: val => emit("update:modelValue", val)
 });
 
-// 搜索基金
+// 匹配抽屉接纳的品类：基金（nav）+ 银行理财/养老保障/资管（balance）。
+// 聚合搜索还会返回股票/指数等，理财通缺码行不该被绑到那些品类上，故在此收窄。
+const MATCHABLE_ASSET_TYPES = new Set(["fund", "money_fund", "bank_wealth"]);
+
+// 搜索产品（聚合端点：本地基金 + 银行理财目录）
 async function searchFund(keyword: string, fundName: string) {
   searchInputs[fundName] = keyword;
   if (!keyword || keyword.length < 1) {
@@ -132,8 +140,10 @@ async function searchFund(keyword: string, fundName: string) {
   }
   searchLoading[fundName] = true;
   try {
-    const res = await searchFunds(keyword);
-    searchResults[fundName] = res?.data ?? [];
+    const res = await searchAssets(keyword);
+    searchResults[fundName] = (res?.data ?? []).filter(item =>
+      MATCHABLE_ASSET_TYPES.has(item.asset_type)
+    );
   } catch {
     searchResults[fundName] = [];
   } finally {
@@ -152,16 +162,27 @@ async function applyMatch(fundName: string, code: string) {
   );
   setRowsCode(matchedRows, code);
 
-  // 2. 先落「已匹配」态并刷新向导。净值回填走网络（JSONP），弱网下可能挂很久；
+  const isBankWealth = selected.asset_type === "bank_wealth";
+  // 2. 品类分流：银行理财/养老保障走 balance（份额恒 0、市值靠金额），
+  //    不改 type 会让后端落库按 nav 判、直接 ValueError（见 bank-wealth 导入口径文档）
+  if (isBankWealth) {
+    setRowsProductType(matchedRows, "bank_wealth");
+  }
+  // 3. 先落「已匹配」态并刷新向导。净值回填走网络（JSONP），弱网下可能挂很久；
   //    若把成功态压在 await 后面，用户点完选项只会看到输入框变了、卡片没反应。
   matchedMap[fundName] = { code: selected.code, name: selected.name };
   ElMessage.success(
-    `已为「${fundName}」匹配 ${selected.code}，应用 ${matchedRows.length} 条`
+    `已为「${fundName}」匹配 ${selected.code}，应用 ${matchedRows.length} 条` +
+      (isBankWealth ? "；银行理财按余额记账，市值需手动更新" : "")
   );
   emit("match-complete");
 
   // 3. 净值 / 份额回填是后续补强：写完再刷一次向导，让依赖价格的行回到可勾选态。
-  void fillNavForRows(matchedRows).then(() => emit("match-complete"));
+  //    balance 品类（银行理财 / 养老保障）没有净值可取，跳过——否则会白打一轮网络
+  //    再把行标成「缺净值」，反而把正确的余额口径弄脏。
+  if (!isBankWealth) {
+    void fillNavForRows(matchedRows).then(() => emit("match-complete"));
+  }
 
   // 检查是否所有缺失基金都已匹配，如果是则自动关闭抽屉
   if (props.missingFundNames.every(item => matchedMap[item.name])) {
@@ -178,12 +199,13 @@ function clearMatch(fundName: string) {
   const assigned = matchedMap[fundName]?.code;
   // 清码同样改了身份键：若这张已被前一次补码标记过，标记必须留着——
   // 否则「补了又清」会让行回到「旧 hash 看起来仍然有效」的假象（见 codeBinding.ts）
-  setRowsCode(
-    props.previewData.filter(
-      row => row.name === fundName && assigned && row.symbol === assigned
-    ),
-    ""
+  const clearedRows = props.previewData.filter(
+    row => row.name === fundName && assigned && row.symbol === assigned
   );
+  setRowsCode(clearedRows, "");
+  // 清码必须一并复原品类：理财行清码后若仍留 bank_wealth，落库仍按 balance 判，
+  // 而此时 symbol 已空——把它还原成解析时的 fund 缺省，回到「待匹配」初始态
+  setRowsProductType(clearedRows, "fund");
   delete matchedMap[fundName];
   searchInputs[fundName] = fundName;
   ElMessage.info(`已清除「${fundName}」的匹配`);

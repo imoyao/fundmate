@@ -20,7 +20,8 @@ import {
   fillNavForRows,
   missingFundGroupsOf,
   productNamesOf,
-  setRowsCode
+  setRowsCode,
+  setRowsProductType
 } from "../codeBinding";
 import type { PreviewRow } from "../previewRow";
 
@@ -132,6 +133,35 @@ describe("写码 = 改 symbol + 作废指纹", () => {
     expect(setRowsCode(rows, "")).toBe(1);
 
     expect(rows[0].symbol).toBe("");
+    expect(rows[0].hash_stale).toBe(true);
+  });
+});
+
+describe("品类改写 = 改 type + 作废指纹（银行理财导入分流）", () => {
+  it("选中银行理财候选：同名行 type 改 bank_wealth 并标脏", () => {
+    const rows = [row(), row({ name: "光大理财阳光碧悦活1号" })];
+
+    expect(setRowsProductType(rows, "bank_wealth")).toBe(2);
+
+    expect(rows.every(r => r.type === "bank_wealth")).toBe(true);
+    expect(rows.every(r => r.hash_stale === true)).toBe(true);
+  });
+
+  it("反向判据：type 已是目标值时不改动、不标脏", () => {
+    const rows = [row({ type: "bank_wealth" }), row({ type: "fund" })];
+
+    expect(setRowsProductType(rows, "bank_wealth")).toBe(1);
+
+    expect(rows[0].hash_stale).toBeUndefined();
+    expect(rows[1].type).toBe("bank_wealth");
+  });
+
+  it("清码后复原 fund：回到待匹配初始态", () => {
+    const rows = [row({ type: "bank_wealth", symbol: "Z7001" })];
+
+    setRowsProductType(rows, "fund");
+
+    expect(rows[0].type).toBe("fund");
     expect(rows[0].hash_stale).toBe(true);
   });
 });

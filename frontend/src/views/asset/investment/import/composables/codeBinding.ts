@@ -91,6 +91,25 @@ export function setRowsCode(rows: PreviewRow[], code: string): number {
 }
 
 /**
+ * 把目标行的品类（`type`）改写成 `productType`（空串即复原 fund），返回改动行数。
+ *
+ * 为什么与 {@link setRowsCode} 分开而不是合成一个「绑定」函数：品类改写只发生在
+ * 「匹配产品」抽屉选中银行理财候选时，而基金候选只写码、type 本就是 fund；两个
+ * 动作的发生条件不同，合在一起会让基金路径也去碰 type。但**指纹作废纪律相同**——
+ * type 是落库身份口径的一部分（后端 `asset_type=row.get('type')`），改了不标脏
+ * 会让 confirm 端按旧 hash 落库（同 #3432）。
+ */
+export function setRowsProductType(
+  rows: PreviewRow[],
+  productType: string
+): number {
+  const changed = rows.filter(row => row.type !== productType);
+  for (const row of changed) row.type = productType;
+  if (changed.length) markHashStale(...changed);
+  return changed.length;
+}
+
+/**
  * 按交易日回填净值与份额（金额 ÷ 净值），取不到就归零并标 `_dataMissing`。
  *
  * 只改行字段、不刷新视图：`previewData` 属于向导，刷新由调用方决定（抽屉改的是
