@@ -1,12 +1,14 @@
 <!-- frontend/src/views/asset/investment/import/components/FundMatchDrawer.vue -->
 <template>
+  <!-- 开关必须是真 v-model（#3624）：旧写法是「只读 visible prop + 转发 update:modelValue」，
+       父级只绑 :visible、没人接事件 ⇒ 抽屉自己关了、父级 showMatchDrawer 仍停在 true，
+       再点按钮赋的还是 true，值没变化就不触发更新——关过一次就永远打不开。 -->
   <el-drawer
-    :model-value="visible"
+    v-model="modelValue"
     :title="DRAWER_TITLE"
     size="540px"
     direction="rtl"
     destroy-on-close
-    @update:model-value="$emit('update:modelValue', $event)"
   >
     <div class="fund-match-body">
       <p class="match-desc">
@@ -92,7 +94,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch } from "vue";
+import { reactive, computed, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import SoftBanner from "@/components/SoftBanner/index.vue";
@@ -120,15 +122,20 @@ interface MissingItem {
 }
 
 const props = defineProps<{
-  visible: boolean;
   missingFundNames: MissingItem[];
   previewData: PreviewRow[];
 }>();
 
 const emit = defineEmits<{
-  "update:modelValue": [value: boolean];
   "match-complete": [];
 }>();
+
+/**
+ * 抽屉开关。用 `defineModel` 而不是 `visible` prop + 转发事件：
+ * 关闭动作（X / 遮罩 / ESC / 匹配完自动关）必须能写回父级状态，
+ * 否则父级一直以为抽屉是开的，下次点击赋同一个 true = 无变化 = 打不开（#3624）。
+ */
+const modelValue = defineModel<boolean>({ required: true });
 
 // 搜索状态
 const searchResults = reactive<Record<string, AssetSearchResult[]>>({});
@@ -146,12 +153,6 @@ const matchedMap = reactive<
 const allMatched = computed(() => {
   if (!props.missingFundNames.length) return false;
   return props.missingFundNames.every(item => matchedMap[item.name]);
-});
-
-// 使用 computed 双向绑定
-const drawerVisible = computed({
-  get: () => props.visible,
-  set: val => emit("update:modelValue", val)
 });
 
 // 匹配抽屉接纳的品类：基金（nav）+ 银行理财/养老保障/资管（balance）。
@@ -220,7 +221,7 @@ async function applyMatch(fundName: string, code: string) {
   if (props.missingFundNames.every(item => matchedMap[item.name])) {
     ElMessage.success("所有产品已匹配完成，抽屉即将关闭");
     setTimeout(() => {
-      drawerVisible.value = false;
+      modelValue.value = false;
     }, 800);
   }
 }
@@ -245,30 +246,27 @@ function clearMatch(fundName: string) {
 }
 
 // 打开抽屉时初始化：预填搜索框、清空旧状态
-watch(
-  () => props.visible,
-  val => {
-    if (val) {
-      // 重置搜索状态
-      Object.keys(searchResults).forEach(k => delete searchResults[k]);
-      Object.keys(searchLoading).forEach(k => delete searchLoading[k]);
-      Object.keys(searchedNames).forEach(k => delete searchedNames[k]);
-      Object.keys(matchedMap).forEach(k => delete matchedMap[k]);
+watch(modelValue, val => {
+  if (val) {
+    // 重置搜索状态
+    Object.keys(searchResults).forEach(k => delete searchResults[k]);
+    Object.keys(searchLoading).forEach(k => delete searchLoading[k]);
+    Object.keys(searchedNames).forEach(k => delete searchedNames[k]);
+    Object.keys(matchedMap).forEach(k => delete matchedMap[k]);
 
-      // 预填搜索框
-      props.missingFundNames.forEach(item => {
-        searchInputs[item.name] = item.name;
-      });
-    }
+    // 预填搜索框
+    props.missingFundNames.forEach(item => {
+      searchInputs[item.name] = item.name;
+    });
   }
-);
+});
 
 watch(allMatched, val => {
   if (val) {
     ElMessage.success("所有产品已匹配完成");
     // 稍微延迟后关闭，让用户看到所有卡片都已完成
     setTimeout(() => {
-      drawerVisible.value = false;
+      modelValue.value = false;
     }, 800);
   }
 });

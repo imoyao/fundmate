@@ -178,7 +178,7 @@ const isWorkingStep = computed(() => currentStep.value >= 2);
     </div>
 
     <FundMatchDrawer
-      :visible="showMatchDrawer"
+      v-model="showMatchDrawer"
       :missing-fund-names="missingFundNames"
       :preview-data="previewData"
       @match-complete="onMatchComplete"

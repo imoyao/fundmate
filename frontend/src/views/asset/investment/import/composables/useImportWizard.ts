@@ -1129,6 +1129,27 @@ export function useImportWizard(
     }
   }
 
+  /**
+   * 立即安排一次落盘（合并抖动，默认 300ms 后写一次）。
+   *
+   * 30s 周期是兜底节奏，但「补码 / 逐条修完」这类动作是**一次性的高价值编辑**：
+   * 用户补完 47 只产品就关页，等不到下个 tick，这次匹配就白做（#3624 实测
+   * T+23s 才落盘）。所以高价值动作做完立刻 flush，把最长滞后从 30s 压到 ~0.3s。
+   *
+   * 不直接 `void persistDraft()` 的原因：一次批量补码会连发 N 次 match-complete，
+   * 逐次序列化整份 previewData（可达上千行）是无谓开销——合并成一个尾部写。
+   */
+  let draftFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  function flushDraftSoon(delay = 300): void {
+    if (draftFlushTimer) clearTimeout(draftFlushTimer);
+    draftFlushTimer = setTimeout(() => {
+      draftFlushTimer = null;
+      // 已到结果页 / 无行可存时不必写：导入成功后草稿本就要丢弃
+      if (currentStep.value >= 3 || previewData.value.length === 0) return;
+      void persistDraft();
+    }, delay);
+  }
+
   /** 检查是否存在同域（C）草稿；存在则返回草稿元数据供 Banner 展示 */
   async function checkDraft(): Promise<boolean> {
     try {
@@ -1720,9 +1741,13 @@ export function useImportWizard(
     // 补完代码 = 这些行要导入；转账行同理回到默认勾选态（与新预览一致）
     preselectTransferRows();
     updateSelectAllState();
-    showFixPanel.value = false;
+    // 抽屉还开着 = 用户正在逐只补码，身后的面板不能收：收掉之后关掉抽屉就
+    // 找不到「匹配产品代码」入口了（47 只要分几次补时直接卡死，见 #3624）
+    if (!showMatchDrawer.value) showFixPanel.value = false;
     tableStatusFilter.value = "";
     activeCategoryFilter.value = "";
+    // 补码是「改了身份键」的高价值编辑：不等 30s 轮询，立刻落一次草稿（#3624）
+    flushDraftSoon();
   }
 
   function batchSetAllocation(target: string) {
@@ -2384,6 +2409,10 @@ export function useImportWizard(
 
   onUnmounted(() => {
     stopAutosave();
+    if (draftFlushTimer) {
+      clearTimeout(draftFlushTimer);
+      draftFlushTimer = null;
+    }
     if (draftSavedHintTimer) {
       clearTimeout(draftSavedHintTimer);
       draftSavedHintTimer = null;
