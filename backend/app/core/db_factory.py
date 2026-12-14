@@ -533,6 +533,9 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'positions': DOMAIN_USER,
     'transactions': DOMAIN_USER,
     'position_import_meta': DOMAIN_USER,  # 导入溯源（含 family_id）
+    # 产品名称别名（#3643 补码记忆层）：导入 commit 写入的确认映射。系统级共享
+    # （owner 裁定不绑用户），但写入方与消费方都在导入/交易链路 → 随 user 域。
+    'product_name_aliases': DOMAIN_USER,
     # 导入侧观察值（基金→基金管理人原始证据，含 family_id）。含 family_id 故归 user 域：
     # 它记录「某家庭导入的样本里出现某基金」，属用户私有数据，不落共享市场库。
     # 消费方是 market 域 job（fund_company_backfill），按 AGENTS.md 规则 3「应用层两步法」

@@ -25,6 +25,7 @@ import type { SummaryCategory } from "../composables/useImportWizard";
 const {
   showAllocationGroupPanel,
   summaryCounts,
+  aliasMatchedCount,
   fixBreakdown,
   completeTransferCount,
   selectedLedgerLinkedCash,
@@ -158,6 +159,18 @@ const cardCheckStates = computed(() => ({
           :class="{ 'ov-note--warn': transferNote.warn }"
           >{{ transferNote.text }}</span
         >
+
+        <!-- #3643 记忆链①：本批有行由持久别名表自动补码。显要位置告知来源
+             （owner 裁定「命中后直接返回，显要位置确认」），改码走补码抽屉 -->
+        <span
+          v-if="aliasMatchedCount > 0"
+          class="ov-note ov-note--alias"
+          title="这些行的代码来自上次导入时你确认过的匹配记忆；在补码抽屉里可换可撤，改完下次导入自动生效"
+        >
+          已按历史匹配
+          <strong>{{ aliasMatchedCount }}</strong>
+          行
+        </span>
         <!-- #2838：一行「含 131 条银证转账」却要逐条点勾，等于把活推回给用户。
              未关联现金账户时（warn 态）不出按钮——那些行本就不可勾。
              作用域与左边这个数字同源（见 toggleAllTransferRows）。 -->
@@ -291,6 +304,12 @@ const cardCheckStates = computed(() => ({
 .ov-note--warn {
   color: var(--color-warning-ink);
   background: var(--color-warning-20);
+}
+
+/* #3643「已按历史匹配 N 行」：信息色（来源告知，非警示非主操作） */
+.ov-note--alias {
+  color: var(--color-info-ink);
+  background: var(--color-info-10);
 }
 
 /* 转账行批量勾选：跟在提示胶囊后面，做成同一条句子的一部分（不留独立按钮的边框感） */

@@ -687,7 +687,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/analytics/trading_behavior.py": {'lines': 247, 'max_func': 99, 'max_cc': 21},
     "backend/app/services/analytics/var.py": {'lines': 138, 'max_func': 35, 'max_cc': 9},
     "backend/app/services/asset_class.py": {'lines': 63, 'max_func': 3, 'max_cc': 2},
-    "backend/app/services/asset_search.py": {'lines': 259, 'max_func': 66, 'max_cc': 9},
+    "backend/app/services/asset_search.py": {'lines': 264, 'max_func': 66, 'max_cc': 9},
     "backend/app/services/async_backfill.py": {'lines': 314, 'max_func': 65, 'max_cc': 13},
     "backend/app/services/bias/__init__.py": {'lines': 32, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/bias/calculator.py": {'lines': 506, 'max_func': 57, 'max_cc': 15},
@@ -793,12 +793,18 @@ BASELINE: dict[str, dict[str, int]] = {
     # 三项复杂度只有 max_func 升，max_cc 持平——新增的是顺序与赋值，不是分支。
     # 2026-12-11 196→200（#3565 净值溯源，真实契约扩展）：同 dataclass 增 nav_source
     # （被容差覆盖前的源列净值），与 nav_basis 同族；max_func / max_cc 未动。
-    "backend/app/services/import_records.py": {'lines': 200, 'max_func': 30, 'max_cc': 4},
+    "backend/app/services/import_records.py": {'lines': 203, 'max_func': 30, 'max_cc': 4},
     "backend/app/services/importer/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/importer/base.py": {'lines': 215, 'max_func': 32, 'max_cc': 6},
     "backend/app/services/importer/candidates.py": {'lines': 120, 'max_func': 49, 'max_cc': 15},
     "backend/app/services/importer/linking.py": {'lines': 226, 'max_func': 50, 'max_cc': 16},
     "backend/app/services/importer/missing_symbols.py": {'lines': 20, 'max_func': 3, 'max_cc': 2},
+    # 2026-12-14 新增（#3643 补码记忆层）：产品名称别名表读写收口。三级记忆链
+    # （①别名表→②账本反查→③人工写回）的唯一实现处，orchestrator_parse /
+    # orchestrator_commit / asset_search 各留 1~3 行接线（基线按下述条目回写）；
+    # 模型在 domains/importers/models.py（不在本守卫扫描范围）。142/46/14 走
+    # NEW_FILE_LIMITS 登记，max_func 46 是 record_import_aliases 的 upsert 主体。
+    "backend/app/services/importer/name_alias.py": {'lines': 142, 'max_func': 46, 'max_cc': 14},
     "backend/app/services/importer/mappings.py": {'lines': 306, 'max_func': 3, 'max_cc': 1},
     # 2026-12-04 新增（010710 重复导入）：跨来源近似判重 + 落库前复核，从
     # orchestrator_parse / orchestrator_commit 各抽走一段去重逻辑（两个冻结文件
@@ -830,7 +836,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # max_func 107→70、max_cc 27→16 均为实测收紧（导入落库 43 passed）。
     # 2026-12-11 615→619（#3565 净值溯源）：_preview_row_to_record 增 nav_basis /
     # nav_source 透传（预览行是唯一信号源，commit 侧必须带回）；max_func / max_cc 未动。
-    "backend/app/services/importer/orchestrator_commit.py": {'lines': 619, 'max_func': 70, 'max_cc': 16},
+    "backend/app/services/importer/orchestrator_commit.py": {'lines': 623, 'max_func': 70, 'max_cc': 16},
     # 2026-12-10 架构审计批次 5：E 账户对账族（reconcile_holdings / _execute_cover /
     # attribute_holdings / get_reconciliation / _find_channel_position_id /
     # _build_conflict_item）整体搬到 orchestrator_reconcile.HoldingsReconcileMixin，
@@ -858,7 +864,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-14 缺码判据统一（导入重复匹配根因修复）：515→517（+2）——is_missing_symbol
     # 判据下沉到新文件 importer/missing_symbols.py（20/3/2，走 NEW_FILE_LIMITS 登记），
     # 本文件只留 1 行 import 与 1 行注释；base.py 原型实现整体撤回（215 不变），不重取基线。
-    "backend/app/services/importer/orchestrator_parse.py": {'lines': 517, 'max_func': 106, 'max_cc': 28},
+    "backend/app/services/importer/orchestrator_parse.py": {'lines': 523, 'max_func': 108, 'max_cc': 28},
     "backend/app/services/importer/parsers/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     # 2026-12-06 224→234（真实语义修复，非放宽阈值）：支付宝钱包账单只给「交易创建时间」，
     # 原实现把它塞进 confirm_date（把 T 日当确认日用）。改为 trade_date=创建时间、
@@ -1315,7 +1321,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-02 dev（D149）：1081→1082（+1：`agent_memory` 登记到 user 域）。
     # 2026-12-01（PR #3399，变基后）：1082→1083（+1：strategy_signal_states 登记到
     # user 域，新表由 create_all() 建出、无迁移条目；--report 实测 1083/63/15）。
-    "backend/app/core/db_factory.py": {'lines': 1086, 'max_func': 63, 'max_cc': 15},
+    "backend/app/core/db_factory.py": {'lines': 1089, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

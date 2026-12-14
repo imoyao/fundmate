@@ -57,6 +57,9 @@ export interface ImportPreviewRow {
   link_warning: string;
   /** 被配对规则消费（非空 = 不入账：效果已由同组主记录覆盖） */
   consumed_by: string;
+  /** #3643 记忆链①：本行代码由持久别名表命中补上（预览页标「记忆补码」，
+   *  汇总条报「已按历史匹配 N 行」）。只是来源标记，回传 confirm 不影响落库。 */
+  alias_matched?: boolean;
   /**
    * 批内「同日同标同额」疑似重复的提示文案（**只提醒，不拦导入**）。
    * 与 `is_duplicate` 严格分开：后者在 commit 里等于「跳过不落库」，而这条

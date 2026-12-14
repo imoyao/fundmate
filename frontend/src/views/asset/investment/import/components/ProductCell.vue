@@ -98,6 +98,15 @@ const srcOp = computed(() => visibleSourceOp(props.row));
       <span class="product-name">{{
         row.display_name || row.name || row.symbol || "--"
       }}</span>
+      <!-- #3643 记忆链①：代码由持久别名表命中补上。tag 提示来源，
+           hover 说明这是上次导入自己确认过的映射（改码会在下次导入时生效） -->
+      <span
+        v-if="row.alias_matched"
+        class="alias-tag"
+        title="代码来自上次导入的匹配记忆（可在补码抽屉里改，改完下次导入自动生效）"
+      >
+        记忆
+      </span>
       <span
         v-if="srcOp"
         class="product-notes"
@@ -165,6 +174,19 @@ const srcOp = computed(() => visibleSourceOp(props.row));
   font-weight: 500;
   color: var(--text-primary);
   white-space: nowrap;
+}
+
+/* #3643「记忆」tag：信息色小徽标，与产品名同行基线对齐 */
+.alias-tag {
+  flex: none;
+  padding: 0 4px;
+  font-size: var(--text-label);
+  line-height: 16px;
+  color: var(--color-info-ink);
+  cursor: help;
+  background: var(--color-info-10);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
 }
 
 .product-code-row {

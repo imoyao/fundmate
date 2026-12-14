@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.services.bank_wealth_catalog import search_catalog_provider
 from app.services.bank_wealth_search import search_bank_wealth
+from app.services.importer.name_alias import search_alias_provider
 
 # 单源返回条数上限（避免单源刷屏淹没其他品种）
 _PER_PROVIDER_LIMIT = 10
@@ -209,12 +210,14 @@ def _search_managers(db: Session, q: str) -> List[Dict]:
 
 
 # 除 funds 外的六类**本地**源（#2218）：均为本地表查询，供外部兜底的有条件跳过判定复用
+# name_alias（#3643 补码记忆层）也算本地源：别名命中就不该再打外部兜底
 _OTHER_LOCAL_PROVIDERS: List[Callable[[Session, str], List[Dict]]] = [
     _search_securities,
     _search_indices,
     _search_advisor_portfolios,
     _search_managers,
     search_bank_wealth,
+    search_alias_provider,
 ]
 
 
@@ -245,6 +248,8 @@ SEARCH_PROVIDERS: List[Callable[[Session, str], List[Dict]]] = [
     search_bank_wealth,
     # 全市场理财目录（金牛 MCP，外部源 #3407）：本地方案搜不到的首次录入产品靠它
     search_catalog_provider,
+    # 产品名称别名（#3643 补码记忆层）：历史导入确认过的映射，抽屉搜索直出「历史匹配」
+    search_alias_provider,
 ]
 
 
