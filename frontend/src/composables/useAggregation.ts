@@ -1,4 +1,4 @@
-import { errorMessageOf } from "@/utils/errorMessage";
+import { errorMessageOf, isTimeoutError } from "@/utils/errorMessage";
 import { computed, ref } from "vue";
 import type {
   AggregationDimension,
@@ -174,9 +174,10 @@ export function useAggregation(
         (res as { data?: AggregationResult | null } | null)?.data ?? null;
     } catch (e) {
       if (token !== loadToken) return;
-      // 技术错误映射为用户友好文案，不暴露原始信息
+      // 技术错误映射为用户友好文案，不暴露原始信息。
+      // 超时改判 isTimeoutError：传输层已把 message 换成中文，旧的 /timeout/i 会失效。
       const msg = errorMessageOf(e) || String(e ?? "");
-      if (/timeout/i.test(msg)) {
+      if (isTimeoutError(e)) {
         errorMsg.value = "请求超时，请稍后重试";
       } else if (/network|fetch|abort/i.test(msg)) {
         errorMsg.value = "网络连接异常，请检查网络后重试";

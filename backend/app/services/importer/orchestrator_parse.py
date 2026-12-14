@@ -20,12 +20,10 @@ from app.core.constants import PositionSource
 from app.core.exceptions import ErrorCode, SBException
 from app.core.symbol_utils import normalize_by_venue, strip_exchange_prefix
 from app.core.time_utils import today_shanghai
-from app.core.utils import iso_date_only, show_time
+from app.core.utils import iso_date_only
 from app.core.venues import resolve_venue
 from app.domains.funds.models import Fund, FundVariety
-from app.domains.positions.models import Position
 from app.domains.securities.models import Security
-from app.domains.watchlist.models import WatchlistItem
 from app.services.import_records import (
     SBImportError,
     StandardTransactionRecord,
@@ -33,6 +31,7 @@ from app.services.import_records import (
 )
 from app.services.importer.asset_type_scope import resolve_fund_asset_type
 from app.services.importer.batch_duplicate import mark_batch_duplicates
+from app.services.importer.fund_name_match import match_funds_by_names
 from app.services.importer.linking import apply_linking_rules
 from app.services.importer.mappings import OP_TYPE_LABEL
 from app.services.importer.nav_fill import fill_missing_nav_and_shares
@@ -324,19 +323,16 @@ class ParsingMixin:
         logger.info(f'enrich 总耗时: {time.time() - start:.3f}s')
 
     def _fill_account_and_match_codes(self, records, frontend_account, ledger_id):
-        match_cache = {}
         for r in records:
             r.ledger_id = ledger_id
             if not r.account_name and frontend_account:
                 r.account_name = frontend_account
+        # 批量反查：固定 3 条 SQL，与记录数无关；逐条版会撞穿 axios 10s 超时（#3611）。
+        pending = [r.name for r in records if r.asset_type == 'fund' and not r.symbol and r.name]
+        matched_by_name = match_funds_by_names(self.db, pending)
+        for r in records:
             if r.asset_type == 'fund' and not r.symbol and r.name:
-                if r.name in match_cache:
-                    r.symbol = match_cache[r.name]
-                else:
-                    matched = self._match_fund_by_name(r.name)
-                    if matched:
-                        r.symbol = matched
-                        match_cache[r.name] = matched
+                r.symbol = matched_by_name.get(r.name) or r.symbol
 
     def _batch_query_asset_info(self, records):
         """批量查询基金和股票的名称、类型"""
@@ -386,60 +382,9 @@ class ParsingMixin:
         """三件套补齐（金额 / 份额 / 净值，缺哪个补哪个）——口径与边界见 importer/nav_fill。"""
         fill_missing_nav_and_shares(self.db, records)
 
-    @show_time
     def _match_fund_by_name(self, fund_name: str) -> Optional[str]:
-        clean_input = self._clean_fund_name(fund_name)
-        search_pattern = f'%{clean_input}%'
-
-        # 跨域约束（#1605）：Fund 属 market 域，Position / WatchlistItem 属 user 域。
-        # 双库模式下两域不在同一库，禁止出现在同一条 SQL —— 按表路由会把「含 user 域表」
-        # 的 join 整体发往 user 引擎，而 user 库没有 funds 表，直接
-        # OperationalError: no such table: funds（单库开发环境结构上测不出）。
-        # 故一律走「两步法」：先取 user 域的 symbol 集合，再回 market 域用 in_ 匹配。
-        def _first_matching_code(symbols: List[str]) -> Optional[str]:
-            """在给定 symbol 集合内按名称模糊匹配，返回首个命中的基金代码。"""
-            if not symbols:
-                return None
-            row = (
-                self.db.query(Fund.fund_code)
-                .filter(Fund.fund_code.in_(symbols), Fund.name.ilike(search_pattern))
-                .first()
-            )
-            return row[0] if row else None
-
-        # 1. 持仓优先
-        holding_symbols = [s for (s,) in self.db.query(Position.symbol).filter(Position.symbol.isnot(None)).all()]
-        matched = _first_matching_code(holding_symbols)
-        if matched:
-            return matched
-
-        # 2. 自选
-        watch_symbols = [
-            s for (s,) in self.db.query(WatchlistItem.symbol).filter(WatchlistItem.symbol.isnot(None)).all()
-        ]
-        matched = _first_matching_code(watch_symbols)
-        if matched:
-            return matched
-
-        # 3. 全库搜索，限制 10 条
-        candidates = self.db.query(Fund.fund_code, Fund.name).filter(Fund.name.ilike(search_pattern)).limit(10).all()
-        if not candidates:
-            return None
-
-        # 相似度选择
-        # 相似度算法粗糙（仅长度差），SequenceMatcher 比率会改变既有匹配结果（用户已
-        # 习惯的导入行为），2026-08-17 评估后暂缓，保持现状。
-        # 注：本函数现已由 tests/services/importer/test_cross_domain_fund_match.py
-        # 锁定当前口径，替换算法前须先评估对既有导入行为的影响。
-        scored = []
-        for code, name in candidates:
-            clean_name = self._clean_fund_name(name)
-            similarity = abs(len(clean_input) - len(clean_name))
-            scored.append((similarity, code))
-        scored.sort(key=lambda x: x[0])
-        if len(scored) > 1 and scored[0][0] == scored[1][0]:
-            return None  # 多个最佳匹配，放弃自动匹配
-        return scored[0][1]
+        """单条兼容入口；enrich 热路径已改走批量版，本方法仅供既有测试/外部调用。"""
+        return match_funds_by_names(self.db, [fund_name]).get(fund_name)
 
     def _clean_fund_name(self, name: str) -> str:
         for word in ['LOF', 'ETF', '联接', '发起', '指数']:
