@@ -12,7 +12,7 @@ parser 的「无代码」分支，见 ``app/domains/importers/parser.py``）。
 
 from typing import Optional
 
-MISSING_SYMBOLS = frozenset({"", "UNKNOWN"})
+MISSING_SYMBOLS = frozenset({'', 'UNKNOWN'})
 
 
 def is_missing_symbol(symbol: Optional[str]) -> bool:
