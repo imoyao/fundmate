@@ -44,14 +44,16 @@ title: 理财通非基金产品导入口径（银行理财 / 养老保障 / 资�
 
 `position_buy_command.py:174` 的 `mode = data.get('valuation_mode') or ValuationMode.NAV.value` 默认 nav；导入链路（`_build_import_data` / `operation_dispatch`）**全程不传 valuation_mode**。若只把 type 改成 `bank_wealth`，`:287-291` 的 `_assert_balance_only_asset_type` 直接抛 `ValueError`——导入当场失败。
 
-落点（不改冻结文件行数）：在 `run_buy_or_deposit` 里让 balance-only 品类的 `mode` **从 `asset_type` 推导**，而不是要求调用方传：
+落点：导入派发层 `operation_dispatch.py`（非冻结文件）的 `_inject_balance_mode_for_import`——buy/deposit 派发前，若品类在 balance-only 集合且调用方未显式传 mode，就注入 `valuation_mode='balance'`：
 
-```
-mode = (data.get('valuation_mode') or
-        (BALANCE.value if asset_type in _BALANCE_ONLY_ASSET_TYPES else NAV.value))
+```python
+if not data.get('valuation_mode'):
+    asset_type = data.get('asset_type') or data.get('type')
+    if asset_type in _BALANCE_ONLY_ASSET_TYPES:
+        data['valuation_mode'] = ValuationMode.BALANCE.value
 ```
 
-理由：`_BALANCE_ONLY_ASSET_TYPES` 是后端权威集合（D70），导入侧不该复制一份判断到前端；这样任何走 `process_buy_or_deposit` 的入口（导入 / 快速记账 / 手工）自动同口径。落库结果 `quantity=0`、`amount → market_value_override`（`position_buy_command.py:211-213,536-537`）。
+为什么不改通用的 `run_buy_or_deposit`（`position_buy_command.py`，冻结 691 行）：① 它是所有买入入口的汇合点，改它影响面大；② 冻结文件净增一行即红，单行表达式又超 ruff 120 字符。放在导入派发层则只影响导入路径，显式传 mode 的快速记账/手工入口零影响。判据仍取后端权威集合 `_BALANCE_ONLY_ASSET_TYPES`（D70），不在前端复制。落库结果 `quantity=0`、`amount → market_value_override`（`position_buy_command.py:211-213,536-537`）。
 
 ### 2.5 预览页：balance 行按"无份额也完整"处理
 
@@ -81,7 +83,7 @@ balance 意味着净值波动靠人工更新市值。匹配成功的提示里必
 | 前端 | `FundMatchDrawer.vue` | 搜索 `searchFunds` → `searchAssets`；结果按 asset_type 标注；选中理财候选时写 symbol + 改 type + 提示 balance |
 | 前端 | `codeBinding.ts` | 补码入口支持同时改 type（与 symbol 一起作废指纹） |
 | 前端 | `previewPredicates.ts` | `isRowBlocked` 加 bank_wealth 豁免 |
-| 后端 | `position_buy_command.py` | `mode` 对 balance-only 品类从 asset_type 推导 |
+| 后端 | `operation_dispatch.py` | 导入派发前对 balance-only 品类注入 `valuation_mode='balance'` |
 | 测试 | 前端 `codeBinding.spec.ts` / 新 `FundMatchDrawer` 逻辑用例 | 反向验证：选基金候选必须保持 `type='fund'` + 走 nav |
 | 测试 | 后端 `test_position_buy_validation.py` 或新用例 | 反向验证：非 balance 品类不传 valuation_mode 仍为 nav |
 
@@ -99,6 +101,7 @@ balance 意味着净值波动靠人工更新市值。匹配成功的提示里必
 
 - **目录搜不到**：金牛目录可能不收录个人养老保障管理产品。替代=用户手填登记编码（2.3），仍可正确落 `bank_wealth`+balance；不做产品名临时码。
 - **balance 市值不自动更新**：用户须手动维护余额。这是 D70 既定口径，非本次退化；已在提示中告知。
-- **改 mode 推导影响面**：`run_buy_or_deposit` 是所有买入入口的汇合点。仅对 `asset_type in _BALANCE_ONLY_ASSET_TYPES` 且调用方未显式传 valuation_mode 时改变行为（原本会抛 ValueError，现在自动 balance）；其它品类逐字不变。反向用例钉住。
+- **改 mode 的影响面**：落点选在导入派发层 `operation_dispatch.py`（非冻结文件），不动冻结的 `position_buy_command.py` / `orchestrator_parse.py`。仅对 `asset_type in _BALANCE_ONLY_ASSET_TYPES` 且调用方未显式传 valuation_mode 时注入 balance；快速记账等显式传 mode 的路径不覆盖，其它品类逐字不变。反向用例（变异探针已验证转红）钉住。
+- **同 symbol 跨品类冲突**：若账户下已有一条同 symbol 的 `fund` 持仓（用户此前手动误导过），本次按 `bank_wealth` 导入会触发 `position_buy_command.py:292` 的 ValueError——这是防串账的设计保护（不静默把钱并进基金持仓）。用户须先清理/更正旧持仓再导；不在导入侧绕过该校验。
 
 [wbs-reply-done]: #
