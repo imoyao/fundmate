@@ -131,7 +131,7 @@ function viewProblemRows() {
               size="small"
               @click="showMatchDrawer = true"
             >
-              匹配基金代码（{{ missingFundProductCount }}只）
+              匹配产品代码（{{ missingFundProductCount }}只）
             </el-button>
             <el-input
               v-model="batchCodeInput"

@@ -113,7 +113,7 @@ async function openPreview(page: Page) {
   await page.locator('.ov-chip[data-category="fix"] .ov-chip-btn').click();
 }
 
-test.describe("匹配基金代码抽屉（#3614）", () => {
+test.describe("匹配产品代码抽屉（#3614）", () => {
   test.setTimeout(180_000);
 
   test.beforeEach(async ({ context, baseURL }) => {
@@ -137,7 +137,7 @@ test.describe("匹配基金代码抽屉（#3614）", () => {
     // 一个分区只留一个主按钮，避免「匹配置信度」与「手工填码」互相抢焦点
     await expect(section.locator(".el-button--primary")).toHaveCount(1);
 
-    await section.getByRole("button", { name: /匹配基金代码/ }).click();
+    await section.getByRole("button", { name: /匹配产品代码/ }).click();
 
     const drawer = page.locator(".el-drawer:visible").first();
     await expect(drawer).toBeVisible();
