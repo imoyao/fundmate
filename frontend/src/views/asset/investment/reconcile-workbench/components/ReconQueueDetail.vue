@@ -38,8 +38,8 @@
         @changed="emit('refresh', 'trail')"
       />
 
-      <!-- ③ 处理动作：域 F 的阶段面板自带阶段标题，此 header 只服务单条/单组 -->
-      <SectionHeader v-if="!isStageNav" title="处理动作" />
+      <!-- ③ 处理动作：域 F 的阶段面板自带阶段标题与「返回阶段列表」，此 header 只服务单条/单组 -->
+      <SectionHeader v-if="!isStageNav && !focusItem" title="处理动作" />
 
       <SoftBanner v-if="detailError" variant="warning" icon="ep:warning">
         {{ detailError }}

@@ -155,6 +155,8 @@ const emit = defineEmits<{
   ghostUndoIgnore: [item: GhostDuplicateIgnore];
   goTo: [to: string | { name: string }];
   fixOrphan: [item: ReconQueueItem];
+  /** 无归属组的「核对并挂回」：弹窗归域 F 阶段面板（`ReconStagePanel`）持有 */
+  reattach: [group: DanglingRefGroup];
   refresh: [key: string];
 }>();
 
@@ -239,7 +241,7 @@ function runPrimary(): void {
       onRebuild: () => {
         rebuildVisible.value = true;
       },
-      onDone: () => emit("refresh", "dangling")
+      onReattach: group => emit("reattach", group)
     });
   if (payload.stage === "reattach") {
     emit("fixDangling", payload.groups[0]!);

@@ -1,20 +1,29 @@
 <template>
   <div class="recon-stage">
-    <!-- 单组执行区（漏斗 §3.4）：返回路径 + 动作。动作唯一入口在执行区，
-         面板自身不做任何写操作；弹窗由 ReconItemAction 自包含。 -->
+    <!-- 单组执行区（漏斗 §3.4）：区块标题 + 返回路径 + 动作。动作唯一入口在执行区，
+         面板自身不做任何写操作；差异 / 重建 / 改挂的弹窗由 ReconItemAction 自包含，
+         无归属组的「核对并挂回」由本面板持有（`@reattach` 递组进来）。
+         返回控件进 `SectionHeader` 的操作槽（与「投资轨迹」的「刷新流水」同一位置）：
+         旧写法是标题下方一枚裸文字按钮，读起来像正文断了一行。 -->
     <template v-if="focusedItem">
-      <el-button
-        class="recon-stage__back"
-        size="small"
-        text
-        @click="clearFocus"
-      >
-        返回阶段列表
-      </el-button>
+      <SectionHeader title="处理动作">
+        <template #action>
+          <el-button size="small" type="primary" link @click="clearFocus">
+            <IconifyIconOffline icon="ep:arrow-left" class="mr-1" />
+            返回阶段列表
+          </el-button>
+        </template>
+      </SectionHeader>
       <ReconItemAction
         :item="focusedItem"
         @fix-dangling="emit('fixDangling', $event)"
+        @reattach="openReattach"
         @refresh="emit('refresh', $event)"
+      />
+      <UnownedReattachDialog
+        v-model="reattachVisible"
+        :group="reattachGroup"
+        @done="emit('refresh', 'dangling')"
       />
     </template>
 
@@ -62,6 +71,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import type { DanglingRefGroup } from "@/api/reconciliation";
+import { IconifyIconOffline } from "@/components/ReIcon";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import type { DanglingStage } from "../utils/danglingRefEnrichScope";
 import {
@@ -74,6 +84,7 @@ import type { ReconQueueItem } from "../utils/reconQueue";
 import DomainFDanglingRefs from "./DomainFDanglingRefs.vue";
 import ReconItemAction from "./ReconItemAction.vue";
 import ReconRebuildBatchDialog from "./ReconRebuildBatchDialog.vue";
+import UnownedReattachDialog from "./UnownedReattachDialog.vue";
 
 defineOptions({ name: "ReconStagePanel" });
 
@@ -136,6 +147,15 @@ function clearFocus(): void {
   emit("update:focusItem", null);
 }
 
+/** 核对挂回弹窗：目标持仓与份额预览都在弹窗里现算，这里只持有「给哪一组开」 */
+const reattachVisible = ref(false);
+const reattachGroup = ref<DanglingRefGroup | null>(null);
+
+function openReattach(group: DanglingRefGroup): void {
+  reattachGroup.value = group;
+  reattachVisible.value = true;
+}
+
 /** rebuild 段顶部只露一次场景句：这批流水缺的是持仓行，账本现记为 0 */
 function rebuildScene(groups: DanglingRefGroup[]): string {
   const total = groups.reduce((sum, g) => sum + g.net_units, 0);
@@ -158,10 +178,6 @@ watch(segments, segs => {
 <style scoped>
 .recon-stage__seg + .recon-stage__seg {
   margin-top: var(--space-standard);
-}
-
-.recon-stage__back {
-  margin-bottom: var(--space-compact);
 }
 
 .recon-stage__scene {
