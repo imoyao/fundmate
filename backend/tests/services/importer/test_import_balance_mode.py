@@ -8,8 +8,9 @@
 的根因），再断言新函数补成 balance——若有人把调用点删掉，转红。
 """
 
-import pytest
 from decimal import Decimal
+
+import pytest
 
 from app.core.constants import ValuationMode
 from app.services.importer.operation_dispatch import _inject_balance_mode_for_import

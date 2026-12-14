@@ -22,8 +22,6 @@
 from datetime import date
 from decimal import Decimal
 
-import pytest
-
 from app.core.constants import ValuationMode
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
