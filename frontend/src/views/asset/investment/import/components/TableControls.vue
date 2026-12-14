@@ -117,6 +117,7 @@ const showHelp = ref(false);
           <el-button
             v-if="duplicateCount > 0"
             size="small"
+            plain
             :type="duplicatesHandled ? 'warning' : ''"
             :disabled="!showProblemOnly"
             @click="deselectAllDuplicates"
@@ -140,7 +141,6 @@ const showHelp = ref(false);
       <el-tooltip :content="fixHint" placement="bottom">
         <el-button
           v-if="fixCount > 0"
-          round
           size="small"
           type="warning"
           :plain="!showFixPanel"

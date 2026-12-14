@@ -18,6 +18,7 @@ import {
   bulkCodeRejectMessage,
   canBulkFillSingleCode,
   fillNavForRows,
+  missingFundGroupsOf,
   productNamesOf,
   setRowsCode
 } from "../codeBinding";
@@ -75,6 +76,34 @@ describe("批量补码的范围判据", () => {
     expect(message).toContain("5 个不同产品");
     expect(message).toContain("甲、乙、丙 等 5 个");
     expect(message).toContain("匹配基金代码");
+  });
+});
+
+describe("匹配抽屉的候选清单", () => {
+  it("UNKNOWN 与空串同为缺码，按基金名分组（回归 #3614）", () => {
+    const groups = missingFundGroupsOf([
+      row({ name: "宏利消费红利", symbol: "UNKNOWN" }),
+      row({ name: "宏利消费红利", symbol: "" }),
+      row({ name: "汇添富科技创新", symbol: "UNKNOWN" }),
+      row({ name: "已有代码", symbol: "000356" }),
+      row({ name: "股票缺码", symbol: "UNKNOWN", type: "stock" })
+    ]);
+    expect(groups).toEqual([
+      { name: "宏利消费红利", count: 2 },
+      { name: "汇添富科技创新", count: 1 }
+    ]);
+  });
+
+  it("反向探针：只认空串的旧口径会漏掉 UNKNOWN（证明本用例非恒真）", () => {
+    const rows = [
+      row({ name: "宏利消费红利", symbol: "UNKNOWN" }),
+      row({ name: "宏利消费红利", symbol: "" })
+    ];
+    const legacy = rows.filter(r => !r.symbol);
+    expect(legacy).toHaveLength(1);
+    expect(missingFundGroupsOf(rows)).toEqual([
+      { name: "宏利消费红利", count: 2 }
+    ]);
   });
 });
 

@@ -124,18 +124,18 @@ const showRepoDialog = ref(false);
       <el-button
         v-if="autoFixableCount > 0"
         type="primary"
-        size="default"
+        size="small"
         :loading="enrichingNav"
         @click="autoFix"
       >
         <IconifyIconOffline icon="ep:magic-stick" class="mr-1" />
         自动修复可处理项
       </el-button>
-      <el-button size="default" :disabled="!canUndo" @click="undoLastFix()">
+      <el-button size="small" :disabled="!canUndo" @click="undoLastFix()">
         <IconifyIconOffline icon="ep:refresh-left" class="mr-1" />
         撤销上一步
       </el-button>
-      <el-button class="bf-close-btn" size="default" @click="toggleFixPanel">
+      <el-button class="bf-close-btn" size="small" text @click="toggleFixPanel">
         收起批量修正
       </el-button>
     </div>

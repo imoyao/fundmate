@@ -142,7 +142,6 @@ function viewProblemRows() {
               class="bf-input"
             />
             <el-button
-              type="primary"
               size="small"
               @click="
                 batchFillCode(

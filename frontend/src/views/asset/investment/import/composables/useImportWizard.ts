@@ -8,6 +8,7 @@ import {
   bulkCodeRejectMessage,
   canBulkFillSingleCode,
   fillNavForRows,
+  missingFundGroupsOf,
   setRowsCode
 } from "./codeBinding";
 import {
@@ -2220,15 +2221,10 @@ export function useImportWizard(
     currentPage.value = val;
   }
 
-  const missingFundNames = computed(() => {
-    const groups: Record<string, number> = {};
-    previewData.value.forEach(row => {
-      if (!row.symbol && row.name && row.type === "fund") {
-        groups[row.name] = (groups[row.name] || 0) + 1;
-      }
-    });
-    return Object.entries(groups).map(([name, count]) => ({ name, count }));
-  });
+  // 与「代码未匹配」分区同源（UNKNOWN 与空串都算缺码），见 codeBinding.ts
+  const missingFundNames = computed(() =>
+    missingFundGroupsOf(previewData.value)
+  );
 
   function handleSelectionChange() {}
 
