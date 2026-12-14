@@ -836,7 +836,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # 增 nav_source 下发（与 nav_basis/nav_warning 同位）；_build_import_data 增 extra
     # 构造（nav_basis 非空的基金类行写 {'nav_basis', 'nav_source'} JSON，经写入层既有
     # extra 透传落库）。新增是一条 if 分支 + 一个 json.dumps，max_cc +1 与之对应。
-    "backend/app/services/importer/orchestrator_parse.py": {'lines': 564, 'max_func': 106, 'max_cc': 28},
+    # 2026-12-14 564→509（#3611 按名称反查代码 N+1 治理）：逐条版 _match_fund_by_name
+    # （持仓/自选/全库各查一次 + 逐条 @show_time）整体迁出至 importer/fund_name_match
+    # 的批量版 match_funds_by_names，本文件只留一行委托；_fill_account_and_match_codes
+    # 的 match_cache 逐条循环也换成一次批量调用。max_func/max_cc 未变（最大函数仍在
+    # _rows_from_records / _build_import_data）。按 --report 收紧，只减不增。
+    "backend/app/services/importer/orchestrator_parse.py": {'lines': 509, 'max_func': 106, 'max_cc': 28},
     "backend/app/services/importer/parsers/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     # 2026-12-06 224→234（真实语义修复，非放宽阈值）：支付宝钱包账单只给「交易创建时间」，
     # 原实现把它塞进 confirm_date（把 T 日当确认日用）。改为 trade_date=创建时间、

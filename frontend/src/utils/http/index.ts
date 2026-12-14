@@ -15,6 +15,7 @@ import { formatToken } from "@/utils/auth";
 import { supabase } from "@/utils/supabase";
 import { getActiveDemoUserId } from "@/utils/demoMode";
 import { message } from "@/utils/message";
+import { isTimeoutError, TIMEOUT_ERROR_TEXT } from "@/utils/errorMessage";
 import { PRO_NOT_ENTITLED_CODE } from "@/constants/errorCodes";
 import { emitter } from "@/utils/mitt";
 
@@ -118,6 +119,13 @@ class PureHttp {
       (error: PureHttpError) => {
         const $error = error;
         $error.isCancelRequest = Axios.isCancel($error);
+        // 超时：axios 原文 `timeout of 10000ms exceeded` 是英文技术细节，就地换成
+        // 中文友好文案（#3611）。只改 message、**保留 code=ECONNABORTED**，这样
+        // OCR / agent 等靠 code 判超时的既有逻辑继续工作。在传输层统一替换，
+        // 比要求每个组件各自兜底可靠——组件是逐个写的，会漏。
+        if (isTimeoutError($error)) {
+          $error.message = TIMEOUT_ERROR_TEXT;
+        }
         // 未授权/登录过期 → 清理本地会话并跳转登录
         if ($error.response?.status === 401) {
           message("登录已过期，请重新登录", { type: "warning" });
