@@ -80,157 +80,27 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
-import { ElMessageBox } from "element-plus";
-import {
-  getNotifications,
-  markAllNotificationsRead,
-  markNotificationRead
-} from "@/api/notification";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import CheckIcon from "~icons/ep/check";
-import {
-  noticeSegments,
-  segmentOf,
-  toListItem,
-  type ListItem,
-  type NoticeSegment
-} from "@/utils/notificationDisplay";
+import { useNotificationCenter } from "./composables/useNotificationCenter";
 
 defineOptions({ name: "Notifications" });
 
-const route = useRoute();
-const router = useRouter();
-
-// 单栏列表页，一次取满：家庭级消息在折叠后只有十几条，分页只会让人多滚一次。
-const LIST_LIMIT = 200;
-const FOCUS_MS = 1200;
-
-const loading = ref(false);
-const error = ref(false);
-const items = ref<ListItem[]>([]);
-const activeKey = ref<NoticeSegment>("fyi");
-const counts = ref({ todo: 0, fyi: 0, archive: 0 });
-const initialized = ref(false);
-const focusId = ref<number | null>(null);
-
-const segmentOptions = computed(() =>
-  noticeSegments.map(seg => ({
-    label:
-      (counts.value[seg.key] ?? 0) > 0
-        ? `${seg.name} ${counts.value[seg.key]}`
-        : seg.name,
-    value: seg.key
-  }))
-);
-
-const activeSegment = computed(
-  () =>
-    noticeSegments.find(seg => seg.key === activeKey.value) ?? noticeSegments[1]
-);
-
-const visible = computed(() =>
-  items.value.filter(item => segmentOf(item) === activeKey.value)
-);
-
-const readableCount = computed(() => counts.value.fyi);
-const todoCount = computed(() => counts.value.todo);
-
-const fetchList = async () => {
-  loading.value = true;
-  error.value = false;
-  try {
-    const res = await getNotifications({ limit: LIST_LIMIT });
-    const data = res.data;
-    items.value = (data?.items ?? []).map(toListItem);
-    counts.value = data?.counts ?? { todo: 0, fyi: 0, archive: 0 };
-    // 只在首次进入时给默认分段：之后刷新（如批量已读后重拉）不能把用户从他选的分段拽走。
-    if (!initialized.value) {
-      if (todoCount.value > 0) activeKey.value = "todo";
-      initialized.value = true;
-    }
-  } catch (e) {
-    items.value = [];
-    error.value = true;
-    console.debug("[notifications] 列表加载失败", e);
-  } finally {
-    loading.value = false;
-  }
-};
-
-/** 标已读：不跳转。这是浮层与页面共用的唯一「手动已读」入口。 */
-const markRead = async (item: ListItem) => {
-  if (item.isRead) return;
-  item.isRead = true;
-  counts.value = { ...counts.value, fyi: Math.max(0, counts.value.fyi - 1) };
-  try {
-    await markNotificationRead(item.id);
-  } catch (e) {
-    item.isRead = false;
-    counts.value = { ...counts.value, fyi: counts.value.fyi + 1 };
-    console.debug("[notifications] 标记已读失败，已回滚", e);
-  }
-};
-
-/**
- * 打开一条：提醒点击即已读（读到就算完），待办只跳现场、不自动已读。
- * 两个动作分开写，是因为「别重复打接口」和「能不能去现场」不是同一件事（#3558）。
- */
-const onOpen = (item: ListItem) => {
-  if (item.kind === "fyi") void markRead(item);
-  if (item.actionPath) void router.push(item.actionPath);
-};
-
-const onReadAll = async () => {
-  const tip = todoCount.value
-    ? `清掉当前全部提醒。${todoCount.value} 件事待办不会被动。`
-    : "清掉当前全部提醒。";
-  try {
-    await ElMessageBox.confirm(tip, "全部标为已读", {
-      confirmButtonText: "清掉提醒",
-      cancelButtonText: "取消",
-      type: "warning"
-    });
-  } catch {
-    return; // 用户取消
-  }
-  try {
-    await markAllNotificationsRead();
-  } catch (e) {
-    console.debug("[notifications] 全部标记已读失败", e);
-  }
-  await fetchList();
-};
-
-/** `?focus=<id>`：从首页或落地页回来时定位到那一条（并自动切到它所在的分段）。 */
-const applyFocus = () => {
-  const raw = Number(route.query.focus);
-  if (!Number.isFinite(raw) || raw <= 0) return;
-  const target = items.value.find(item => item.id === raw);
-  if (!target) return;
-  activeKey.value = segmentOf(target);
-  focusId.value = raw;
-  void nextTick(() => {
-    document
-      .getElementById(`notice-row-${raw}`)
-      ?.scrollIntoView({ block: "center", behavior: "smooth" });
-    window.setTimeout(() => {
-      focusId.value = null;
-    }, FOCUS_MS);
-  });
-};
-
-watch(
-  () => route.query.focus,
-  () => applyFocus()
-);
-
-onMounted(async () => {
-  await fetchList();
-  applyFocus();
-});
+const {
+  loading,
+  error,
+  activeKey,
+  focusId,
+  segmentOptions,
+  activeSegment,
+  visible,
+  readableCount,
+  fetchList,
+  markRead,
+  onOpen,
+  onReadAll
+} = useNotificationCenter();
 </script>
 
 <style lang="scss" scoped>
@@ -280,7 +150,7 @@ onMounted(async () => {
     gap: var(--space-2);
     align-items: center;
     justify-content: center;
-    padding: var(--space-8) 0;
+    padding: var(--space-loose) 0;
     font-size: var(--text-label);
     color: var(--text-tertiary-ink);
   }
