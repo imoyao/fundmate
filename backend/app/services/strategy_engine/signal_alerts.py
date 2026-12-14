@@ -42,6 +42,7 @@ from typing import Any, Mapping, Sequence
 
 from sqlalchemy.orm import Session
 
+from app.core.message_specs import subject_label
 from app.core.notification_categories import NotificationCategory, NotificationSourceType
 from app.core.time_utils import today_shanghai
 from app.services.notification_service import build_dedup_key, emit_many
@@ -205,7 +206,7 @@ def build_signal_message(
     两个状态词都用 `ACTION_DISPLAY`（页面同一套人话），不是 `ACTION_LABELS`
     （契约词）——用户在消息里读到「离场区间」、在页面上找不到这个词，是本卡要修的。
     """
-    display = name or symbol
+    display = subject_label(name, symbol)
     title = f'{strategy_name}：{display} {_display(to_action)}'
     head = f'按 {as_of.isoformat()} 的净值{facts}' if facts else f'按 {as_of.isoformat()} 的净值判定'
     explain = ACTION_EXPLAINS.get(to_action) or ''

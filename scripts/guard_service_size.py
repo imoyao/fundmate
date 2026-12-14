@@ -956,7 +956,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/money_fund_income.py": {'lines': 303, 'max_func': 63, 'max_cc': 13},
     "backend/app/services/money_fund_yield.py": {'lines': 195, 'max_func': 84, 'max_cc': 19},
     "backend/app/services/nav_service.py": {'lines': 430, 'max_func': 71, 'max_cc': 12},
-    "backend/app/services/notification_service.py": {'lines': 160, 'max_func': 22, 'max_cc': 8},
+    "backend/app/services/notification_presenter.py": {'lines': 192, 'max_func': 30, 'max_cc': 8},
+    "backend/app/services/notification_service.py": {'lines': 120, 'max_func': 22, 'max_cc': 8},
     "backend/app/services/ocr_service.py": {'lines': 100, 'max_func': 6, 'max_cc': 1},
     # #2875 缺账本孤儿流水服务（只读暴露 / 显式回填 / 可撤销）。新增文件实测
     # {465, 48, 9}，远低于新增上限 {800, 120, 20}；登记是为了让「只减不增」立刻生效，
@@ -1353,6 +1354,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/money.py": {'lines': 182, 'max_func': 16, 'max_cc': 4},
     # #875 周期报告：站内通知 category/source_type 收敛成枚举的真相源（新文件，core 层须冻结）。
     # 2026-12-01 策略状态跃迁预警：72→78（+6：STRATEGY_SIGNAL source_type 及枚举成员登记）。
+    "backend/app/core/message_specs.py": {'lines': 269, 'max_func': 15, 'max_cc': 6},
     "backend/app/core/notification_categories.py": {'lines': 80, 'max_func': 6, 'max_cc': 3},
     "backend/app/core/ratelimit.py": {'lines': 51, 'max_func': 21, 'max_cc': 7},
     # 相对时间口径唯一定义处（D151）：resolve 纯函数 + PERIOD_KEYS/LABELS。

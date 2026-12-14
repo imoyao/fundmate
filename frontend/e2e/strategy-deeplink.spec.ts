@@ -112,7 +112,14 @@ const NOTIFICATION = {
   source_key: "000300:trend_following",
   is_read: true,
   created_at: "2026-12-09T22:45:00",
-  read_at: "2026-12-10T08:00:00"
+  read_at: "2026-12-10T08:00:00",
+  // 四要素由后端按 message_specs 派生下发（notifications-ia.md §3.2）：
+  // 前端不认识业务类别，桩必须给出真实的 action_path，否则点消息不会跳。
+  kind: "fyi",
+  action_label: "去策略配置",
+  action_path: "/asset/strategies?symbol=000300&strategy=trend_following",
+  collapse_count: 1,
+  expired: false
 };
 
 interface StubHandle {
@@ -154,6 +161,7 @@ async function stubApi(page: Page): Promise<StubHandle> {
         items: [NOTIFICATION],
         total: 1,
         unread_count: 0,
+        counts: { todo: 0, fyi: 0, archive: 1 },
         banner: null
       });
     }
@@ -252,12 +260,10 @@ test.describe("策略提醒深链（#3557 / #3558）", () => {
     await page.goto("/#/asset/strategies", { waitUntil: "commit" });
     await expect(card(page)).toBeVisible({ timeout: 150_000 });
 
-    // 打开铃铛 → 切到「消息」Tab（策略类通知落在这个 Tab，首屏默认是「通知」）→ 点那条**已读**消息
+    // 打开铃铛 → 点那条**已读**消息。
+    // 不必切换分段：这条是 fyi 且 counts.todo = 0，浮层首屏默认就落在「提醒」段。
     await page.locator(".dropdown-badge").click();
-    await page
-      .locator(".notice-panel .el-tabs__item", { hasText: "消息" })
-      .click();
-    const notice = page.locator(".notice-container").first();
+    const notice = page.locator(".notice-item").first();
     await expect(notice).toBeVisible({ timeout: 60_000 });
     await notice.click();
 

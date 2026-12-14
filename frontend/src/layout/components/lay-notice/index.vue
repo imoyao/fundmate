@@ -1,66 +1,85 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
-import { ElMessage } from "element-plus";
+import { ElMessageBox } from "element-plus";
 import {
   getNotifications,
   getUnreadCount,
   markAllNotificationsRead,
-  markNotificationRead,
-  type NotificationItem
+  markNotificationRead
 } from "@/api/notification";
-import { noticeTabs, toListItem, type ListItem } from "./data";
-import { deeplinkTarget } from "./deeplink";
+import SegmentedControl from "@/components/SegmentedControl/index.vue";
+import {
+  noticeSegments,
+  segmentOf,
+  toListItem,
+  type ListItem,
+  type NoticeSegment
+} from "@/utils/notificationDisplay";
 import NoticeList from "./components/NoticeList.vue";
 import BellIcon from "~icons/ep/bell";
 
 defineOptions({ name: "LayNotice" });
 
 const router = useRouter();
+const dropdownRef = ref();
 
-// 下拉浮层不套 CardBlock / SectionHeader：那两个是页面区块容器（自带 padding、
-// radius-lg 与 shadow-raised），塞进 popper 等于在浮层里再画一张卡。浮层的描边与
-// 阴影由 el-dropdown-menu 自带，这里只做内容排布。
-
-// 单次最多要 50 条：铃铛是个下拉，超过这个量也不会有人翻，再多只是拖慢首开。
+// 单次最多要 50 条：铃铛是下拉，超过这个量也不会有人翻，再多只拖慢首开。
 const LIST_LIMIT = 50;
+// 一个分段在浮层里最多露 6 条：露满就是一块滚动区，用户不如直接进「查看全部」。
+const SEGMENT_PREVIEW = 6;
 
 const loading = ref(false);
 const error = ref(false);
-const items = ref<NotificationItem[]>([]);
-const activeKey = ref(noticeTabs[0]?.key);
-
-/**
- * 红点计数取自后端 `unread_count`（此前是静态数组长度，等于假数据的条目数）。
- * 初值 0 表示「还不知道」，拉取失败时保留上一次的值——把「取不到」显示成
- * 「0 条未读」会让用户以为消息都被处理掉了。
- */
+const items = ref<ListItem[]>([]);
+const activeKey = ref<NoticeSegment>("fyi");
+const firstLoad = ref(true);
 const unreadCount = ref(0);
+/** 三段计数全部来自后端，与红点、列表同源（见 data.ts 的分段说明） */
+const counts = ref({ todo: 0, fyi: 0, archive: 0 });
 
-/** 三个 Tab 的列表由同一份数据按后端 category 分流（映射理由见 data.ts） */
-const notices = computed(() =>
-  noticeTabs.map(tab => ({
-    ...tab,
-    list: items.value
-      .filter(item => item.category === tab.category)
-      .map(toListItem)
+/** 分段标签上的数字来自后端 `counts`，不在本地 filter——本地算的是「当前这一页」，
+ *  和红点对不上时用户会以为消息丢了。0 不显示，避免「归档 0」这种噪音。 */
+const segmentOptions = computed(() =>
+  noticeSegments.map(seg => ({
+    label:
+      (counts.value?.[seg.key] ?? 0) > 0
+        ? `${seg.name} ${counts.value?.[seg.key]}`
+        : seg.name,
+    value: seg.key
   }))
 );
 
-const getLabel = computed(
-  () => item =>
-    item.name + (item.list.length > 0 ? `(${item.list.length})` : "")
+const activeSegment = computed(
+  () =>
+    noticeSegments.find(seg => seg.key === activeKey.value) ?? noticeSegments[1]
 );
+
+const visible = computed(() =>
+  items.value
+    .filter(item => segmentOf(item) === activeKey.value)
+    .slice(0, SEGMENT_PREVIEW)
+);
+
+const readableCount = computed(() => counts.value?.fyi ?? 0);
+const todoCount = computed(() => counts.value?.todo ?? 0);
 
 const fetchList = async () => {
   loading.value = true;
   error.value = false;
   try {
     const res = await getNotifications({ limit: LIST_LIMIT });
-    items.value = res.data?.items ?? [];
-    unreadCount.value = res.data?.unread_count ?? 0;
+    const data = res.data;
+    items.value = (data?.items ?? []).map(toListItem);
+    unreadCount.value = data?.unread_count ?? 0;
+    counts.value = data?.counts ?? { todo: 0, fyi: 0, archive: 0 };
+    // 首次展开：有待办先看待办（那是有事要做的），否则看提醒
+    if (firstLoad.value) {
+      activeKey.value = todoCount.value > 0 ? "todo" : "fyi";
+      firstLoad.value = false;
+    }
   } catch (e) {
-    // 失败态不落到「0 条」：整块换成错误提示（模板里的 role="alert" 分支），
+    // 失败态不落到「0 条」：整块换成错误提示（模板 role="alert" 分支），
     // 与首页「资产加载失败不显示 ¥0」同一原则。
     items.value = [];
     error.value = true;
@@ -80,57 +99,84 @@ const fetchUnreadCount = async () => {
   }
 };
 
-const onVisibleChange = (visible: boolean) => {
-  // 每次展开都重拉：本地没有任何失效通知机制，缓存住就会让「这次会话途中新增的消息」
-  // 在铃铛里始终不出现，而红点（走另一个端点）已经涨了。
-  if (visible) void fetchList();
+const onVisibleChange = (visiblePanel: boolean) => {
+  // 每次展开都重拉：本地没有失效机制，缓存住会让「本次会话新增的消息」始终不出现，
+  // 而红点（走另一个端点）已经涨了。
+  if (visiblePanel) void fetchList();
+};
+
+const close = () => dropdownRef.value?.handleClose?.();
+
+/** 标已读：乐观更新 + 失败回滚。不跳转——「读过」与「去现场」是两个动作。 */
+const markRead = async (item: ListItem) => {
+  if (item.isRead) return;
+  item.isRead = true;
+  unreadCount.value = Math.max(0, unreadCount.value - 1);
+  counts.value = { ...counts.value, fyi: Math.max(0, counts.value.fyi - 1) };
+  try {
+    await markNotificationRead(item.id);
+  } catch (e) {
+    item.isRead = false;
+    unreadCount.value += 1;
+    counts.value = { ...counts.value, fyi: counts.value.fyi + 1 };
+    console.debug("[lay-notice] 标记已读失败，已回滚", e);
+  }
 };
 
 /**
- * 点击单条 → 乐观置为已读，失败回滚并提示；随后按类别深链。
- *
- * 跳转放在「是否刚变已读」之外（#3558）。此前 `is_read` 为真就整段 `return`，
- * 把跳转一起短路了：用户第一次点只是消红点，想去页面核对时再点就毫无反应。
- * 「别重复打已读接口」和「能不能去现场」是两件事，不该共用一个 return。
+ * 打开一条。已读规则按 kind 分（设计文档 §4）：
+ * - 提醒：读到就算完，点击即已读；
+ * - 待办：点开只是去了现场，事情还没做完，**不**自动已读（否则缺口从界面上消失而事情仍在）。
  */
-const onRead = async (item: ListItem) => {
-  const target = items.value.find(row => row.id === item.id);
-  if (!target) return;
-  if (!target.is_read) {
-    target.is_read = true;
-    unreadCount.value = Math.max(0, unreadCount.value - 1);
-    try {
-      await markNotificationRead(item.id);
-    } catch (e) {
-      target.is_read = false;
-      unreadCount.value += 1;
-      console.debug("[lay-notice] 标记已读失败，已回滚", e);
-      ElMessage.warning("标记已读失败，请稍后重试");
-      return;
-    }
-  }
-  const path = deeplinkTarget(item);
-  if (path) void router.push(path);
+const onOpen = (item: ListItem) => {
+  close();
+  if (item.kind === "fyi") void markRead(item);
+  if (item.actionPath) void router.push(item.actionPath);
 };
 
-/** 全部已读 → 同样先本地生效，失败整批还原 */
+const onRead = (item: ListItem) => {
+  void markRead(item);
+};
+
+/** 全部已读：只清提醒，待办不动。确认文案把两件事分开写，避免用户以为缺口被清掉了。 */
 const onReadAll = async () => {
-  const before = unreadCount.value;
-  const snapshot = items.value.map(row => row.is_read);
+  const tip = todoCount.value
+    ? `清掉当前全部提醒。${todoCount.value} 件事待办不会被动。`
+    : "清掉当前全部提醒。";
+  try {
+    await ElMessageBox.confirm(tip, "全部标为已读", {
+      confirmButtonText: "清掉提醒",
+      cancelButtonText: "取消",
+      type: "warning"
+    });
+  } catch {
+    return; // 用户取消
+  }
+  const snapshot = items.value.map(row => row.isRead);
   items.value.forEach(row => {
-    row.is_read = true;
+    if (row.kind === "fyi") row.isRead = true;
   });
-  unreadCount.value = 0;
+  unreadCount.value = todoCount.value;
+  counts.value = {
+    ...counts.value,
+    fyi: 0,
+    archive: (counts.value?.archive ?? 0) + readableCount.value
+  };
   try {
     await markAllNotificationsRead();
   } catch (e) {
     items.value.forEach((row, index) => {
-      row.is_read = snapshot[index];
+      row.isRead = snapshot[index];
     });
-    unreadCount.value = before;
+    await fetchUnreadCount();
+    await fetchList();
     console.debug("[lay-notice] 全部标记已读失败，已回滚", e);
-    ElMessage.warning("全部标记已读失败，请稍后重试");
   }
+};
+
+const goAll = () => {
+  close();
+  void router.push("/notifications");
 };
 
 onMounted(() => {
@@ -140,6 +186,7 @@ onMounted(() => {
 
 <template>
   <el-dropdown
+    ref="dropdownRef"
     trigger="click"
     placement="bottom-end"
     @visible-change="onVisibleChange"
@@ -162,51 +209,55 @@ onMounted(() => {
       <el-dropdown-menu>
         <div class="notice-panel">
           <div class="notice-panel__head">
-            <span class="notice-panel__title">站内通知</span>
-            <button
-              v-if="!loading && !error && unreadCount > 0"
-              type="button"
-              class="notice-panel__action"
-              @click="onReadAll"
-            >
-              全部已读
-            </button>
+            <span class="notice-panel__title">消息</span>
           </div>
 
           <!-- 三态：加载 / 失败 / 数据。失败态不显示 0 条，只说取不到。 -->
           <p v-if="loading" class="notice-panel__state" role="status">
-            通知加载中…
+            消息加载中…
           </p>
           <div v-else-if="error" class="notice-panel__state" role="alert">
-            <span>暂时无法加载通知</span>
-            <button
-              type="button"
-              class="notice-panel__action"
-              @click="fetchList"
-            >
+            <span>暂时无法加载消息</span>
+            <button type="button" class="notice-panel__link" @click="fetchList">
               重试
             </button>
           </div>
-          <el-tabs
-            v-else
-            v-model="activeKey"
-            :stretch="true"
-            class="notice-panel__tabs"
-          >
-            <template v-for="item in notices" :key="item.key">
-              <el-tab-pane :label="getLabel(item)" :name="`${item.key}`">
-                <el-scrollbar max-height="330px">
-                  <div class="notice-panel__list">
-                    <NoticeList
-                      :list="item.list"
-                      :empty-text="item.emptyText"
-                      @read="onRead"
-                    />
-                  </div>
-                </el-scrollbar>
-              </el-tab-pane>
-            </template>
-          </el-tabs>
+          <template v-else>
+            <div class="notice-panel__segments">
+              <SegmentedControl
+                v-model="activeKey"
+                :options="segmentOptions"
+                size="small"
+                block
+              />
+            </div>
+            <el-scrollbar max-height="320px">
+              <div class="notice-panel__list">
+                <NoticeList
+                  :list="visible"
+                  :empty-text="activeSegment.emptyText"
+                  @open="onOpen"
+                  @read="onRead"
+                />
+              </div>
+            </el-scrollbar>
+            <!-- 底部工具行：列表翻到底是决策点（与 Gmail 底部批量条同理）。
+                 放标题右侧时它会被当成 Tab 的一部分，这也是旧版「全部已读」没人看见的原因。 -->
+            <div class="notice-panel__foot">
+              <button
+                v-if="readableCount > 0"
+                type="button"
+                class="notice-panel__link"
+                @click="onReadAll"
+              >
+                全部已读 {{ readableCount }}
+              </button>
+              <span v-else />
+              <button type="button" class="notice-panel__link" @click="goAll">
+                查看全部 ›
+              </button>
+            </div>
+          </template>
         </div>
       </el-dropdown-menu>
     </template>
@@ -230,14 +281,12 @@ onMounted(() => {
 }
 
 .notice-panel {
-  width: 330px;
+  width: 380px;
 
-  /* 窄屏留出左右余量，330px 在 375 视口会贴住屏幕边缘。
-     ⚠️ 位置必须压在 `width` 之后、嵌套规则之前：媒体查询不改变特异性，靠「后写的胜出」
-     覆盖上面的 330px；挪到 `width` 之前这条覆盖会静默失效（同理 MetricGrid 那次，
-     见 stylelint.config.js 的 order/order 注解）。 */
+  /* 窄屏留出左右余量。位置必须压在 `width` 之后、嵌套规则之前：
+     媒体查询不改变特异性，靠「后写的胜出」覆盖上面的 380px。 */
   @include bp.below("sm") {
-    width: 300px;
+    width: 320px;
   }
 
   &__head {
@@ -249,11 +298,27 @@ onMounted(() => {
 
   &__title {
     font-size: var(--text-small);
-    font-weight: 600;
+    font-weight: 500;
     color: var(--text-primary);
   }
 
-  &__action {
+  &__segments {
+    padding: var(--space-3) var(--space-standard) 0;
+  }
+
+  &__list {
+    padding: 0 var(--space-standard);
+  }
+
+  &__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-2) var(--space-standard);
+    border-top: 1px solid var(--border-light);
+  }
+
+  &__link {
     padding: 0;
     font-size: var(--text-label);
     color: var(--brand-ink);
@@ -262,11 +327,11 @@ onMounted(() => {
     border: none;
   }
 
-  &__action:hover {
+  &__link:hover {
     opacity: 0.8;
   }
 
-  &__action:focus-visible {
+  &__link:focus-visible {
     outline: none;
     box-shadow: var(--focus-ring);
   }
@@ -279,25 +344,6 @@ onMounted(() => {
     padding: var(--space-6) var(--space-standard);
     font-size: var(--text-label);
     color: var(--text-secondary);
-  }
-
-  &__tabs {
-    :deep(.el-tabs__header) {
-      margin: 0;
-    }
-
-    /* 留白与上方标题、下方列表同为一个 --space-standard，三者左边对齐 */
-    :deep(.el-tabs__nav-wrap) {
-      padding: 0 var(--space-standard);
-    }
-
-    :deep(.el-tabs__nav-wrap)::after {
-      height: 1px;
-    }
-  }
-
-  &__list {
-    padding: var(--space-3) var(--space-standard) 0;
   }
 }
 </style>

@@ -1,0 +1,237 @@
+# 站内消息：四层信息架构与可继承的消息契约
+
+- 日期：2026-12-14
+- 分支：`feat/notification-ia`，基线 `dev@5d49ac472`
+- 范围：站内消息（`notifications` 表）的**呈现层与契约**重做。不改表结构、不新增迁移。
+- 上游反馈：2026-12-14 用户三次反馈（首页横幅展开正文、铃铛 hover 叠全文、58 条未读读不完）
+
+---
+
+## 0. 关键结论（先看这张表）
+
+| # | 问题 | 结论 | 一句话理由 |
+|---|---|---|---|
+| 1 | 首页横幅要不要就地展开正文 | **不要**。首页只有一行状态，永不展开 | 正文属于详情层，铺在首屏会把「你已记账 N 天」挤到第二屏 |
+| 2 | 消息详情做成双栏面板吗 | **不做**。详情 = 落地页本身 | 消息正文说的就是「去策略配置看状态」，正文与现场是同一件事，再排一次版只是多一层 |
+| 3 | 已读由谁触发 | **系统推断为主**：打开详情 / 到达现场；手动勾选只用于清理 | 已读是副作用，不是任务。把它做成任务，58 条就是 58 次点击 |
+| 4 | 要不要按重要等级分区 | **不分区**。等级只当「曝光预算」 | 现在 5 个按来源分的 Tab 已证明分区维度选错就找不到东西；分区只留「待办 / 提醒 / 归档」 |
+| 5 | 一条消息没有落地页怎么办 | **拒发**（`emit_many` 直接抛错） | 没有可去的地方 = 没有可做的事 = 它只会在未读里等着被点掉 |
+| 6 | 新增一种消息要不要改前端 | **不要**。注册表加一行即可 | 见 §3，这是本次的核心目标 |
+| 7 | 折叠与过期要不要写库 | **不写库**。查询时派生 | 家庭级数据量在几十条量级，派生省掉一次迁移与一套后台任务 |
+
+---
+
+## 1. 问题陈述（均有代码位置）
+
+| 现象 | 位置 | 根因 |
+|---|---|---|
+| 首页首屏一大块正文 | `views/welcome/components/WelcomeGreeting.vue` 的 `expanded` 展开区 | 「查看」被实现成就地展开 `body`（后端上限 500 字） |
+| 鼠标悬停后消息叠消息 | `layout/components/lay-notice/components/NoticeItem.vue` 两个 `el-tooltip` | 列表已 `line-clamp: 2` 显示正文，tooltip 再弹一次完整 `body`，同段话出现两遍并盖住下面三条 |
+| 58 条未读读不完 | `services/strategy_engine/signal_alerts.py` | 每标的每次跃迁写 1 条 P1，`dedup_key` 按天去重、跨日不聚合，且无过期 |
+| 消息盒里不能单条已读 | `lay-notice/index.vue` 的 `onRead` | 「标已读」与「跳转」焊在同一 handler，想做前者必然触发后者 |
+| 红点 58、列表 50 | `lay-notice/index.vue` 的 `LIST_LIMIT = 50` | 红点与列表两个口径，用户不再信任任何数字 |
+| 点了没反应 | `lay-notice/deeplink.ts` 的 `return null` 分支 | `system` / `watchlist` 无落点，只标已读、无反馈 |
+| 近期动态是死数据 | `views/welcome/composables/useWelcomeData.ts` 的 `homeFeed` | 由 summary / xirr / temperature 拼的当前值快照：无时间、不可点、不会消失 |
+
+---
+
+## 2. 四层架构
+
+| 层 | 位置 | 只做一件事 | 密度 | 已读 |
+|---|---|---|---|---|
+| L0 | 首页 `WelcomeGreeting` | 一行状态；只露 P0 与待办 | 单行 28px | 不涉及 |
+| L1 | 铃铛浮层 `lay-notice` | 6 条摘要 + 底部两个出口 | 52px/条 | 不涉及 |
+| L2 | `/notifications` 单栏页 | 全量列表 + 待办/提醒/归档 分段 | 单栏 720px | 行内勾选、批量 |
+| L3 | 落地页（策略配置/对账/自选/分析） | 事情本身 | — | 到达即已读 |
+
+**L3 是详情。** 因此不存在「详情面板」「右侧抽屉」这一层，也不存在「下拉才看得到详情」的问题：
+点一条就是离开这个列表。
+
+---
+
+## 3. 消息契约：`MessageSpec`
+
+`source_type` 从「自由字符串」升级为**注册表主键**。新增一种消息 = 在
+`backend/app/core/message_specs.py` 的 `MESSAGE_SPECS` 加一条，前端零改动。
+
+```python
+@dataclass(frozen=True)
+class MessageSpec:
+    source_type: NotificationSourceType
+    category: NotificationCategory
+    kind: Literal['todo', 'fyi']          # todo 不进批量已读
+    level: str                             # 默认级别 P0/P1/P2
+    action_label: str                      # 落地页按钮文案
+    action_path: Callable[[str | None], str | None]   # 返回 None 即拒发
+    collapse_key: Callable[[str | None], str]         # 同键只留最新一条
+    ttl_days: int | None                   # None = 永不过期
+```
+
+**落点只由 `source_key` 派生，不落库**；因此改落点只改这张表，历史行自动跟随。
+正文摘要不新增字段：列表取 `body` 首句（`line-clamp: 1`），全文只在落地页出现。
+
+### 3.1 八个 `source_type` 的填表（与 `MESSAGE_SPECS` 逐行一致）
+
+| source_type | kind | level | action_label | action_path | collapse_key | ttl |
+|---|---|---|---|---|---|---|
+| `strategy_signal` | fyi | P1 | 去策略配置 | `/asset/strategies?symbol=&strategy=` | `symbol:strategy` | 7 |
+| `allocation_deviation` | fyi | P1 | 去策略配置 | `/asset/strategies?symbol=` | `symbol` | 7 |
+| `thermometer_shift` | fyi | P2 | 看市场温度 | `/explore?view=detail` | `global` | 3 |
+| `watchlist_alert` | fyi | P1 | 去自选 | `/watchlist` | `symbol` | 7 |
+| `advisor_rebalance` | todo | P0 | 去组合详情 | `/portfolio/<code>` 或 `/watchlist` | 排序后 `codes` | None |
+| `dividend_tax_pending` | todo | P0 | 去对账中心 | `/investment/reconcile-workbench` | `symbol` | None |
+| `dividend_tax_suspect` | todo | P0 | 去对账中心 | `/investment/reconcile-workbench` | `symbol` | None |
+| `periodic_report` | fyi | P2 | 看报告 | `/analysis` | `period` | 30 |
+
+> 两个页面当前**不读 query**，所以路径不带 `?symbol=` / `?focus=`：带了也定位不到，
+> 那是假落点（"跳过去找不到那一条"比不跳更糟）。要给它们定位能力时，先让页面读参数，
+> 再来本表加查询串——顺序不能反。
+
+### 3.2 三处强制点
+
+1. **导入期校验**：`MESSAGE_SPECS` 必须覆盖 `NotificationSourceType` 全部取值，漏一个就在 import 时
+   抛 `RuntimeError`（"加消息类型必须同时声明契约"）。
+2. **写入口校验**：`emit_many` 先过 `validate_candidates`——`source_type` 未登记、`category`
+   与注册表分叉、**构造不出落地页**，一律拒发（丢弃并记 `error` 日志）。
+   不抛异常是有意的：它在导入编排 / 每日调度 / 请求路径上都会被调用，抛错会让一次措辞失误
+   连累已完成的业务动作。
+3. **契约测试**（`tests/core/test_notification_categories.py`）：枚举覆盖、两表 category 一致、
+   每个 spec 都有非空 `action_label` 与可构造的落地页、待办清单与注册表一致。
+   这四条是"新增消息不需要重新设计"的机器化保证——改漏了 CI 直接红。
+
+### 3.3 新增一种消息的填空清单
+
+写在 `docs/spec/`，作者照着填，不需要再来问设计：
+
+1. 它是 `todo` 还是 `fyi`？（用户看完要不要动手）
+2. 动手的话去哪？（`action_path` 填不出 ⇒ 这条不该发）
+3. 同一件事反复发生怎么折叠？（`collapse_key`）
+4. 标题主体取名称还是 `名称（代码）`？（见 §6）
+5. 多久后没意义？（`ttl_days`，不填 = 永久）
+
+填完五行，标题、摘要、按钮文案、红点归属、批量行为、过期策略全部自动继承。
+
+---
+
+## 4. 已读：三个入口，零个「标记」
+
+| 入口 | 触发条件 | 是否 toast | 适用 |
+|---|---|---|---|
+| 打开详情 | 在 `/notifications` 展开一条，停留 300ms | 否 | 全部 |
+| 到达现场 | 落地页数据渲染成功后回调（`?from=notification&nid=`） | 否 | fyi |
+| 行内勾选 | hover 出现 `✓`，可单选可批量 | 是（一行轻提示） | 全部 |
+
+**待办（`kind='todo'`）不参与「全部标为已读」。** 它的终态不是「已读」，是「处理完」：
+业务数据变了它自动不再产生。批量入口的文案必须把两件事分开写：
+「清掉 7 条提醒。2 件事待办不会被动。」
+
+界面上**不出现「已读」二字**：未读只有两处表征——标题前的圆点、标题的 `--text-primary`；
+已读则是圆点消失 + 标题降到 `--text-secondary`。
+
+---
+
+## 5. 折叠与过期（不写库，查询时派生）
+
+1. **折叠**：同 `collapse_key` 只返回最新一条，附 `collapse_count`。列表摘要位写
+   「上次跃迁 12-09，已折叠 3 次」。原因：`dedup_key` 按天去重，同一标的反复穿越均线会攒出几十条。
+   折叠键**带 `is_read`**：否则「同标的 12-10 未读、12-11 已读」会被并成一条已读，未读凭空消失。
+   待办（`kind='todo'`）不折叠——合并会藏掉其中一件。
+2. **过期**：`now - created_at > ttl_days` 的不计入未读、不进浮层与首页，只在「归档」分段可见。
+   语义即「过期自动归档」，不需要写库、不需要定时任务。
+3. **未读口径唯一**：红点、分段数字、列表条数全部来自同一个 `unread_count`（已扣掉过期与折叠）。
+   三段数字由 `presenter.segment_counts` 一次算出，前端不在本地 `filter`——本地算的是「当前这一页」。
+
+> 58 条在一次折叠 + 一次过期之后，实测口径预期降到个位数。这不是「以后会变好」，是这两个规则**直接**让它变小。
+
+---
+
+## 6. 标题里的名称与代码
+
+标题是给人扫的，代码是给人核的，混在一起每条都变长。
+
+| 条件 | 标题形态 | 例 |
+|---|---|---|
+| 名称 ≥ 4 字 | 只放名称 | `交银优择 C 跌破长期线` |
+| 名称缺失 / < 4 字 | `名称（代码）` | `纳指（513100）跌破长期线` |
+| 任意 | 代码常驻正文（序列化时拼进 `body`，摘要行可见） | `净值 3.8228 低于 60 日线 4.5282 · 519690` |
+
+规则实现在 `message_specs.subject_label(name, symbol)`，由生产方拼标题时调用
+（当前唯一调用方是 `signal_alerts.build_signal_message`）。代码不新增字段：
+`source_key` 已是 `symbol:strategy`，`symbol` 即代码。
+
+---
+
+## 7. 布局规格
+
+### 7.1 L0 首页一行
+
+- 高 28px，`--text-label`，`--text-secondary`，单行 `nowrap` + 省略。
+- 三态：`2 件事等你处理 ›` / `1 条新提醒 ·<标题> ›` / **不渲染**（全清）。
+- 从不渲染 `body`，从不出现「你有 58 条未读」。
+- 整行可点 → `/notifications?focus=<id>`。
+
+### 7.2 L1 铃铛浮层
+
+- 面板宽 380（`below("sm")` 时 320）。
+- 条目两行 52px：标题 13px/500 单行省略；摘要 12px 单行省略；右侧时间 11px `--text-tertiary-ink`。
+- **删除**两个 `el-tooltip` 与 `hoverTitle` / `hoverDescription`（含往 `body` 插临时 `span` 量宽度的写法）。
+  标题保留原生 `title` 属性：浏览器原生 tooltip 单行、不叠卡片。
+- 分段控件（待办 / 提醒 / 归档）替代 5 个来源 Tab。
+- 底部工具行：左 `全部已读 N`（ghost，Popconfirm 拆分文案），右 `查看全部 ›`。
+  顶部标题右侧不再放该按钮。
+
+### 7.3 L2 `/notifications`
+
+- 单栏 `max-width: 720px`，无右侧面板。
+- 行：两行 56px，hover 右侧浮出 `✓ 标为已读` / `↺ 标为未读` / `⋯`。
+- 选中行左侧 2px `--brand-700` 竖条 + `--bg-soft`。
+- `?focus=<id>` 进入时滚动定位并高亮 1.2s。
+
+---
+
+## 8. 文案全表
+
+| 场景 | 文案 |
+|---|---|
+| 首页有待办 | `2 件事等你处理` |
+| 首页有 fyi | `1 条新提醒 · {title}` |
+| 浮层空态（某分段） | `暂无待办` / `暂无提醒` / `暂无归档` |
+| 批量按钮 | `全部已读 {n}` |
+| 批量确认 | `清掉 {n} 条提醒。{m} 件事待办不会被动。`（m=0 时省略后半句） |
+| 无落地页（理论不可达，防御分支） | 不应出现；出现即视为契约违例，日志告警 |
+| 折叠后缀 | `已折叠 {n} 次` |
+| 已读回执 | `已标为已读` |
+
+---
+
+## 9. 判据
+
+### 9.1 后端单测
+
+| 用例 | 判据 |
+|---|---|
+| 未注册 source_type | `emit_many` 抛 `ValueError`，且**未写入任何行** |
+| `action_path` 返回 None | 同上 |
+| 折叠 | 同 `collapse_key` 三条 → 列表 1 条且 `collapse_count == 3` |
+| 过期 | `ttl_days=7` 的第 8 天 → 不计入 `unread_count`、不在 `items` |
+| 待办批量 | `mark_all_read` 后 todo 仍计未读（或不被标记） |
+| 取名 | 名称 < 4 字 → 标题含 `（代码）` |
+
+### 9.2 前端 / e2e
+
+- 首页：`body` 文本**不出现**在首屏 DOM（断言 `page.locator('text=不是买卖建议').count() === 0`，负向判据）。
+- 浮层：hover 条目不产生任何新增浮层节点（`document.querySelectorAll('.el-popper:not([style*="display: none"])')` 数量不增）。
+- 单条已读：点击 `✓` 后圆点消失，且 **URL 未变化**（证明已读与跳转已解耦）。
+- 落地页回写：带 `?from=notification&nid=<id>` 打开策略页 → 该条变已读。
+
+---
+
+## 10. 落地顺序与不做的事
+
+1. 后端注册表 + presenter + emit 校验 + 视图四要素（本次）
+2. 前端删 tooltip / 浮层底部工具行 / 首页一行 / `/notifications` 页（本次）
+3. 待办卡（`/api/todos/` 聚合）替换「近期动态」——**本次不做**，另行开卡
+4. 站外推送（#508）——不在本设计范围
+
+**明确不做**：改 `notifications` 表结构；新增迁移；把详情做成双栏工作台；按等级分区；
+给待办加「已读」（它只有「处理完」和「稍后」两种）。
