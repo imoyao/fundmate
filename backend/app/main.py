@@ -54,6 +54,7 @@ from app.domains.positions.recompute_views import bp as positions_recompute_bp  
 from app.domains.positions.transfer_views import bp as positions_transfer_bp  # noqa: E402
 from app.domains.positions.views import bp as positions_bp  # noqa: E402
 from app.domains.products.views import bp as products_bp  # noqa: E402
+from app.domains.reconciliation.bond_conversion_views import bp as reconciliation_bond_conversion_bp  # noqa: E402
 from app.domains.reconciliation.freshness_views import bp as reconciliation_freshness_bp  # noqa: E402
 from app.domains.reconciliation.integrity_views import bp as reconciliation_integrity_bp  # noqa: E402
 from app.domains.reconciliation.views import bp as reconciliation_bp  # noqa: E402
@@ -181,6 +182,7 @@ def create_app() -> APIFlask:
     app.register_blueprint(member_bp)
     app.register_blueprint(feedlog_bp)
     app.register_blueprint(reconciliation_bp)
+    app.register_blueprint(reconciliation_bond_conversion_bp)
     app.register_blueprint(reconciliation_freshness_bp)
     app.register_blueprint(reconciliation_integrity_bp)
     app.register_blueprint(recurring_bp)
