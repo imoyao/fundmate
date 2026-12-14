@@ -15,9 +15,10 @@ import {
 } from "../usePanelSwitch";
 
 describe("normalizePanel：?view= → 档位", () => {
-  it("认识的两档原样透传", () => {
+  it("认识的档位原样透传", () => {
     expect(normalizePanel("detail")).toBe("detail");
     expect(normalizePanel("emotion")).toBe("emotion");
+    expect(normalizePanel("etf")).toBe("etf");
   });
 
   it("overview 与缺失值都落回概览", () => {
@@ -62,11 +63,12 @@ describe("nextTabIndex：ARIA tabs 的键盘导航", () => {
 });
 
 describe("档位常量", () => {
-  it("顺序即 Tab 顺序：概览 → 深度 → 行业情绪", () => {
+  it("顺序即 Tab 顺序：概览 → 深度 → 行业情绪 → 国家队ETF", () => {
     expect(PANEL_TABS.map(t => t.key)).toEqual([
       "overview",
       "detail",
-      "emotion"
+      "emotion",
+      "etf"
     ]);
   });
 

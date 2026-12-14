@@ -35,6 +35,14 @@ export default ({ mode }: ConfigEnv): UserConfigExport => {
           // 如果后端没有 /api 前缀，可以 rewrite 去掉
           // rewrite: (path) => path.replace(/^\/api/, '')
         },
+        // 探市「国家队ETF」档：da.cony.fun 未开放 CORS（无 ACAO + connect-src 'self'），
+        // 浏览器无法直连，故用同源转发取它的静态 JSON。仅开发期代理；
+        // 生产由根 vercel.json 的外部 rewrite 承接（纯转发，不写业务后端、不落库）。
+        "/ext-cony": {
+          target: "https://da.cony.fun",
+          changeOrigin: true,
+          rewrite: path => path.replace(/^\/ext-cony/, "/etf"),
+        },
       },
       // 预热文件以提前转换和缓存结果，降低启动期间的初始页面加载时长并防止转换瀑布
       // 必须用 ** 递归到子目录：路由实际位于 src/views/asset/ledgers/ 这类嵌套目录下，

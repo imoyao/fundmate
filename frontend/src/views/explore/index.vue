@@ -117,6 +117,17 @@
     />
 
     <!-- ============================================================ -->
+    <!-- 国家队ETF 档：汪汪队宽基ETF份额跟踪（funddb 主源 + da.cony.fun 兜底） -->
+    <!-- ============================================================ -->
+    <ExploreNationalTeamEtfPanel
+      v-if="etfMounted"
+      v-show="activePanel === 'etf'"
+      id="panel-etf"
+      role="tabpanel"
+      aria-labelledby="panel-tab-etf"
+    />
+
+    <!-- ============================================================ -->
     <!-- 底部（公共组件）：数据来源 + 免责声明                         -->
     <!-- ============================================================ -->
     <PageFooter
@@ -148,6 +159,7 @@ import { useTemperatureOverview } from "@/composables/temperature/useTemperature
 import ExploreTemperatureDashboard from "./components/ExploreTemperatureDashboard.vue";
 import ExploreDetailPanel from "./components/ExploreDetailPanel.vue";
 import ExploreIndustryEmotionPanel from "./components/ExploreIndustryEmotionPanel.vue";
+import ExploreNationalTeamEtfPanel from "./components/ExploreNationalTeamEtfPanel.vue";
 import { useExploreWatchlist } from "./composables/useExploreWatchlist";
 import { usePanelSwitch } from "./exploreView/usePanelSwitch";
 import ExplorePanelSwitch from "./exploreView/ExplorePanelSwitch.vue";
@@ -201,9 +213,16 @@ const detailMounted = ref(activePanel.value === "detail");
  */
 const emotionMounted = ref(activePanel.value === "emotion");
 
+/**
+ * 「国家队ETF」档同样懒挂载（etfMounted）：它要打第三方公开源（funddb 每日看板 + da.cony.fun
+ * 兜底），用户不进该档就不该产生这些跨域请求；首次进入才挂载、之后常驻只切显示（v-show）。
+ */
+const etfMounted = ref(activePanel.value === "etf");
+
 watch(activePanel, val => {
   if (val === "detail") detailMounted.value = true;
   if (val === "emotion") emotionMounted.value = true;
+  if (val === "etf") etfMounted.value = true;
 });
 
 // ================================================================
