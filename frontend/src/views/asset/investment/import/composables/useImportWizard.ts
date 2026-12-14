@@ -1,4 +1,8 @@
-import { parseFile, confirmImport as confirmImportApi } from "@/api/importer";
+import {
+  parseFile,
+  confirmImport as confirmImportApi,
+  refreshDuplicates
+} from "@/api/importer";
 import type { ImportErrorItem, ImportParseError } from "@/api/importer";
 import { runReconciliation } from "@/api/reconciliation";
 import { navCache } from "@/composables/useNavCache";
@@ -30,6 +34,10 @@ import {
 } from "@/api/ledger";
 import type { LedgerItem, SalesInstitution } from "@/api/ledger";
 import type { OcrTxnRow } from "@/api/ocr";
+import {
+  convergeBeforeSubmit,
+  mergeRefreshedDuplicates
+} from "./duplicateRefresh";
 import { ALLOCATION_OPTIONS } from "@/constants";
 import { useReconDraft, type ReconDomain } from "@/composables/useReconDraft";
 
@@ -293,6 +301,8 @@ export function useImportWizard(
   // #1882：勾选保留的疑似重复行——入库 / 去重拦截计数（回执如实展示）
   const keptCount = ref(0);
   const keptBlockedCount = ref(0);
+  // 2026-12-14：落库前复核拦截的近似重复数（预览判重后字段又变时的最后防线）
+  const dupBlockedCount = ref(0);
   const orphanCount = ref(0);
   const importing = ref(false);
   const parsing = ref(false);
@@ -538,11 +548,15 @@ export function useImportWizard(
     )
   );
 
+  // 2026-12-14：只要本批没有任何东西真正入库，就走「无新增」分支。
+  // 旧判据要求 errors.length > 0，导致「39 条全被去重静默拦下、errors=0」时
+  // 误走「导入完成」分支，弹出荒谬的「0 笔交易已入库」。
   const nothingImported = computed(
     () =>
       importedCount.value === 0 &&
       orphanCount.value === 0 &&
-      importErrors.value.length > 0
+      cashTransfersCreated.value === 0 &&
+      keptCount.value === 0
   );
 
   const showPriceUpdateTip = computed(() =>
@@ -1052,17 +1066,26 @@ export function useImportWizard(
     // 用户显式勾选保留的随集合提交；解析错误 / 已忽略 / 数量价格缺失行仍剔除。
     // #1882（决策 (a)）：勾选保留行随行携带 keep_duplicate 标记，后端真插入
     // （import_hash 加 :keep 后缀绕开唯一约束），回执按 kept_duplicates 如实计数。
-    const rowsToImport = previewData.value
-      .filter(
-        row =>
-          selectedKeys.value.has(row._rowKey) &&
-          !row.error &&
-          !row._ignored &&
-          !isRowBlocked(row)
-      )
-      .map(row => (row.is_duplicate ? { ...row, keep_duplicate: true } : row));
+    // 提交前按最新字段再判一次重：补码 / 改日期份额后，勾选集里可能有行已变成
+    // 重复。先刷新标记并收敛掉，避免它们进后台被静默拦下、最终「成功 0 条」。
+    await refreshDedup(previewData.value, true);
+    const selected = previewData.value.filter(row =>
+      selectedKeys.value.has(row._rowKey)
+    );
+    const convergence = convergeBeforeSubmit(selected, isRowBlocked);
+    if (convergence.blocked.length) {
+      for (const row of convergence.blocked)
+        selectedKeys.value.delete(row._rowKey);
+      updateSelectAllState();
+      ElMessage.warning(
+        `${convergence.blocked.length} 条与已有记录重复，已从本次导入中剔除（不会重复入账）`
+      );
+    }
+    const rowsToImport = convergence.rows;
     if (rowsToImport.length === 0)
-      return ElMessage.warning("没有可导入的有效记录");
+      return ElMessage.warning(
+        "本次所选记录均与已有记录重复或数据不完整，没有可导入的新记录"
+      );
 
     // D152 第 4 点：提交前先问一句「这些卖出是从场外转来的吗」。用户确认后由该守卫
     // **先补真实转托管两腿**再放行——否则这批卖出会在 commit 里落成孤儿（4556 就是这样来的）。
@@ -1082,6 +1105,7 @@ export function useImportWizard(
       cashTransfersCreated.value = result.cash_transfers_created ?? 0;
       keptCount.value = result.kept_duplicates ?? 0;
       keptBlockedCount.value = result.kept_duplicates_blocked ?? 0;
+      dupBlockedCount.value = result.dup_blocked ?? 0;
       orphanCount.value = result.orphan_count ?? 0;
       importErrors.value = result.errors ?? [];
       currentStep.value = 3;
@@ -1403,6 +1427,49 @@ export function useImportWizard(
     return true;
   }
 
+  /**
+   * 补码 / 改关键字段后，按最新字段重新判重（2026-12-14 导入 0 条事故）。
+   * 把后端判重结果合并回预览行，并取消新标重复行的勾选——让用户点导入前
+   * 就能看见「这几条重复、不会导」，而不是提交后被后台静默拦掉。
+   */
+  async function refreshDedup(
+    rows: PreviewRow[],
+    silent: boolean = false
+  ): Promise<number> {
+    if (!rows.length) return 0;
+    try {
+      const res = await refreshDuplicates(rows);
+      const changed = mergeRefreshedDuplicates(
+        previewData.value,
+        res.data.rows
+      );
+      let newlyBlocked = 0;
+      for (const row of changed) {
+        if (row.is_duplicate && selectedKeys.value.has(row._rowKey)) {
+          selectedKeys.value.delete(row._rowKey);
+          newlyBlocked += 1;
+        }
+      }
+      if (changed.length) {
+        previewData.value = [...previewData.value];
+        duplicateCount.value = previewData.value.filter(
+          r => r.is_duplicate
+        ).length;
+        recalcValidRowsCount();
+        updateSelectAllState();
+      }
+      if (!silent && newlyBlocked > 0)
+        ElMessage.warning(
+          `按最新信息重新核对后，${newlyBlocked} 条与已有记录重复，已取消勾选（不会重复入账）`
+        );
+      return newlyBlocked;
+    } catch {
+      // 判重刷新失败不阻断导入：后端 confirm 仍有落库前复核兜底，
+      // 失败只意味着这次没法把重复提示前移到预览。
+      return 0;
+    }
+  }
+
   // ── 批量修正 ──
   async function batchFillCode(rows: PreviewRow[], code: string) {
     if (!code.trim()) return ElMessage.warning("请输入有效的证券代码");
@@ -1428,6 +1495,8 @@ export function useImportWizard(
 
     previewData.value = [...previewData.value];
     ElMessage.success(`已为 ${rows.length} 条记录设置代码「${code}」`);
+    // 补码改变了判重身份键：立即按新代码重判，重复行当场标出并取消勾选。
+    await refreshDedup(rows);
   }
 
   async function batchFixAmount(rows?: PreviewRow[]) {
@@ -2446,6 +2515,7 @@ export function useImportWizard(
     cashTransfersCreated,
     keptCount,
     keptBlockedCount,
+    dupBlockedCount,
     orphanCount,
     importing,
     parsing,

@@ -7,8 +7,8 @@ import { useImportWizard } from "../useImportWizard";
  * 被测不变量（修复的核心契约）：
  * 1. 隐藏/恢复重复行只改显隐，绝不清空 selectedKeys——导入载荷与
  *    「已选择 N 条」均以 selectedKeys 为唯一真相源；
- * 2. 隐藏但仍勾选的重复行继续进入导入载荷（keep_duplicate 真插入），
- *    并由 hiddenSelectedDuplicateCount 暴露给 UI；
+ * 2. 【2026-12-14 新契约】隐藏且勾选的重复行在提交前被收敛剔除，绝不进入
+ *    导入载荷（逃生门已关闭）；仍由 hiddenSelectedDuplicateCount 暴露给 UI；
  * 3. 草稿恢复后 duplicatesHandled 开关与行级隐藏标记一致（按钮不撒谎）。
  */
 
@@ -188,7 +188,7 @@ describe("#2274 hiddenSelectedDuplicateCount", () => {
 });
 
 describe("#2274 导入载荷：隐藏不丢行", () => {
-  it("隐藏的已勾选重复行仍进入导入载荷，并带 keep_duplicate 标记", async () => {
+  it("2026-12-14 新契约：隐藏且勾选的重复行不得进入导入载荷（逃生门已关闭）", async () => {
     const w = useImportWizard();
     w.ledgers.value.push({
       id: 1,
@@ -200,8 +200,8 @@ describe("#2274 导入载荷：隐藏不丢行", () => {
 
     const rows = setupPreview(w);
     w.selectAllValid(); // 选中正常行
-    w.handleRowCheckboxChange(rows[1], true); // 手动保留重复行
-    w.deselectAllDuplicates(); // 隐藏（修复后勾选保留）
+    w.handleRowCheckboxChange(rows[1], true); // 旧世界里这是「手动保留重复行」
+    w.deselectAllDuplicates(); // 隐藏
 
     await w.confirmImport();
 
@@ -209,13 +209,13 @@ describe("#2274 导入载荷：隐藏不丢行", () => {
     const payload = mocks.confirmImportApi.mock.calls[0][0] as Array<
       Record<string, unknown>
     >;
-    // 两行都在载荷里：正常行 + 隐藏但已勾选的重复行
-    expect(payload).toHaveLength(2);
+    // 重复行即使被勾选/隐藏，提交前也一律被收敛剔除——用户明确要求「重复的直接拦住」
+    expect(payload).toHaveLength(1);
     const kept = payload.find(r => r._rowKey === rows[1]._rowKey);
-    expect(kept).toBeDefined();
-    expect(kept?.keep_duplicate).toBe(true);
-    // 正常行不带 keep_duplicate
+    expect(kept).toBeUndefined();
+    // 正常行照常进入载荷，且不带 keep_duplicate
     const normal = payload.find(r => r._rowKey === rows[0]._rowKey);
+    expect(normal).toBeDefined();
     expect(normal?.keep_duplicate).toBeUndefined();
   });
 });

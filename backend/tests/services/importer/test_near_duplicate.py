@@ -15,6 +15,7 @@ from app.services.importer.near_duplicate import (
     drop_confirmed_duplicates,
     mark_duplicates,
 )
+from app.services.importer.preview_dedup_refresh import refresh_preview_duplicates
 
 #: 2026-06-11 那条真实旧流水：657.12 份 / 1000.01 元 / 净值 1.5200
 _OLD = dict(
@@ -267,3 +268,53 @@ def test_trade_date_only_local_flow_is_matchable(db):
     assert row['is_duplicate'] is True
     assert row['duplicate_reason'] == 'near'
     assert row['duplicate_of']['id'] == txn.id
+
+
+def test_refresh_preview_duplicates_marks_row_after_code_fill(db):
+    """补码后预览判重前移：旧行是 is_duplicate=False，按新字段重判后应标重复。
+
+    2026-12-14 事故：预览阶段 symbol=UNKNOWN 判不出重复、默认勾选；用户补码后
+    前端没重判，提交时后台用新代码判出重复静默拦掉 → 成功 0 条。本测试钉住
+    「刷新后当场标重复」这个前移行为。
+    """
+    ledger = _ledger(db)
+    _existing(db, ledger)
+    # 模拟补码后的预览行：hash_stale=True、旧 hash 是按空 symbol 算的
+    row = _row(ledger.id, import_hash='old-stale-hash')
+    row['hash_stale'] = True
+
+    marked = refresh_preview_duplicates(db, 1, [row])
+
+    assert len(marked) == 1
+    assert row['is_duplicate'] is True
+    assert row['duplicate_reason'] == 'near'
+    # 指纹按新 symbol 重算后不再是旧值，hash_stale 已消费
+    assert row['import_hash'] != 'old-stale-hash'
+    assert row['hash_stale'] is False
+
+
+def test_refresh_preview_duplicates_unmarks_when_code_cleared(db):
+    """反向：清码后（symbol 变空）原重复行应被洗回干净，不该继续挂着旧重复标。"""
+    ledger = _ledger(db)
+    _existing(db, ledger)
+    row = _row(ledger.id, symbol='', is_duplicate=True, duplicate_reason='near', hash_stale=True)
+
+    marked = refresh_preview_duplicates(db, 1, [row])
+
+    assert marked == []
+    assert row['is_duplicate'] is False
+
+
+def test_refresh_preview_duplicates_respects_keep_override(db):
+    """用户勾保留的逃生门行：重判仍可标记，但不计入「本次新拦截」回执。"""
+    ledger = _ledger(db)
+    _existing(db, ledger)
+    row = _row(ledger.id)
+    row['keep_duplicate'] = True
+
+    marked = refresh_preview_duplicates(db, 1, [row])
+
+    # 2026-12-14 关闭逃生门：keep 标被清、行照常判重并计入受影响集合
+    assert row['is_duplicate'] is True
+    assert len(marked) == 1
+    assert 'keep_duplicate' not in row
