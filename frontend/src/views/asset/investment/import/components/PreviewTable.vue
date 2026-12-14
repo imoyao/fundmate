@@ -241,6 +241,15 @@ function handleToggleIgnore(row: unknown): void {
   margin-left: 0;
 }
 
+/* 命中区补到 24×24（WCAG 2.5.8 / #3622 实测原为 18px）：行操作是 link 按钮，
+   视觉就是文字本身、没有底色——补内边距只是扩大透明可点区，字号/字距/位置都不变。
+   不改 height 是刻意的：link 按钮若被当成「有框的按钮」撑高，表格行高会跟着跳。 */
+.row-actions :deep(.el-button) {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 4px;
+}
+
 .el-table__row:hover .row-actions,
 .el-table__row.row-blocked .row-actions,
 /* 触屏 / 键盘也要能看到行操作（#1834） */
