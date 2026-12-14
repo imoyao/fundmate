@@ -22,9 +22,16 @@ import pytest
 
 from app.core.money import Money
 from app.domains.transactions.models import Transaction
-from app.services.position_sell_oversell import OVERSOLD_KEY, recompute_after_attach
+from app.services.position_sell_oversell import (
+    FULL_EXIT_KEY,
+    OVERSOLD_KEY,
+    is_full_redemption,
+    recompute_after_attach,
+)
 from app.services.position_service import PositionService
 from app.tools.attach_orphan_sells import apply_plans, scan
+from app.tools.snap_sell_dust import apply_plans as apply_dust_plans
+from app.tools.snap_sell_dust import scan as scan_dust
 
 SYMBOL = '070009'
 
@@ -212,3 +219,108 @@ def test_修复工具对没有持仓的孤儿不动手(db, make_position, make_t
     assert apply_plans(db, 1, plans) == {'attached': 0, 'positions': 0, 'cleared': 0, 'errors': []}
     db.refresh(orphan)
     assert orphan.position_id is None
+
+
+def test_全仓赎回残留按账面份额落账并清仓(db, make_position):
+    """尘埃方向：账单份额比账面少 0.4%，扣得动，但会留下一笔永远清不掉的残留。"""
+    pos = _position(make_position, quantity=100, avg_price=1.2)
+
+    outcome = _sell(db, pos.ledger_id, 99.6, price=1.3)
+
+    assert outcome is None, '清仓仍返回 None（既有契约）'
+    txn = _last_sell(db)
+    assert txn.position_id == pos.id, '尘埃分支必须挂账，不能落孤儿'
+    assert txn.quantity == Money.shares_to_min_unit(100), '份额对齐到账面，残留不留在持仓上'
+    extra = json.loads(txn.extra or '{}')
+    assert FULL_EXIT_KEY in extra, '对齐这件事必须留痕（与超卖用不同的键）'
+    assert extra[FULL_EXIT_KEY]['statement_quantity'] == pytest.approx(99.6)
+    assert extra[FULL_EXIT_KEY]['gap'] == pytest.approx(-0.4), 'gap 一律是「账单 − 账面」，负数即尘埃'
+    # (1.3 − 1.2) × 100 份 = 10 元：按对齐后的份额结转
+    assert txn.realized_pnl == Money.yuan_to_cents(10)
+
+    db.refresh(pos)
+    assert pos.quantity == 0
+    assert pos.ownership_status == 'cleared'
+
+
+def test_真实的部分卖出不会被当成全仓(db, make_position):
+    """容差边界：卖 97% 属于真部分赎回（同批真库数据里最小差额 2.68%），必须保持 active。"""
+    pos = _position(make_position, quantity=100)
+
+    _sell(db, pos.ledger_id, 97)
+
+    txn = _last_sell(db)
+    assert FULL_EXIT_KEY not in json.loads(txn.extra or '{}')
+    db.refresh(pos)
+    assert pos.ownership_status == 'active'
+    assert pos.quantity == Money.shares_to_min_unit(3)
+
+
+@pytest.mark.parametrize(
+    'sold, expected',
+    [(99.6, True), (99.5, True), (99.4, False), (100, False), (100.5, False), (0, False)],
+)
+def test_全仓判定容差边界(sold, expected):
+    """0.5% 是唯一容差口径：略少算全仓，正好卖光 / 超卖 / 差得远都不归它管。"""
+    assert is_full_redemption(Money.shares_to_min_unit(sold), Money.shares_to_min_unit(100)) is expected
+
+
+def test_尘埃修复工具把残留对齐到账面并清仓(db, make_position, make_transaction):
+    """存量入口：扫描→补份额→重算，计数与审计都要对得上。"""
+    pos = _position(make_position, quantity=0.4)
+    make_transaction(
+        pos.id,
+        pos.ledger_id,
+        txn_type='buy',
+        quantity=100,
+        price=1.2,
+        symbol=SYMBOL,
+        asset_type='fund',
+        confirm_date=dt.date(2026, 12, 1),
+    )
+    sell = make_transaction(
+        pos.id,
+        pos.ledger_id,
+        txn_type='sell',
+        quantity=99.6,
+        price=1.3,
+        symbol=SYMBOL,
+        asset_type='fund',
+        confirm_date=dt.date(2026, 12, 9),
+    )
+
+    plans = scan_dust(db, 1, pos.ledger_id)
+    assert [p['transaction_id'] for p in plans] == [sell.id]
+    assert plans[0]['gap_quantity'] == pytest.approx(0.4)
+
+    result = apply_dust_plans(db, 1, plans)
+    db.commit()
+
+    assert result == {'snapped': 1, 'positions': 1, 'cleared': 1, 'errors': []}
+    db.refresh(sell)
+    assert sell.quantity == Money.shares_to_min_unit(100), '卖出份额补到正好卖光'
+    db.refresh(pos)
+    assert pos.quantity == 0
+    assert pos.ownership_status == 'cleared'
+
+
+def test_尘埃修复工具不碰后面还有买入的持仓(db, make_position, make_transaction):
+    """最后一笔不是卖出 ⇒ 残留可能是真的持仓，一个都不许动。"""
+    pos = _position(make_position, quantity=1.4)
+    for txn_type, qty, day in (
+        ('buy', 100, dt.date(2026, 12, 1)),
+        ('sell', 99.6, dt.date(2026, 12, 9)),
+        ('buy', 1, dt.date(2026, 12, 12)),
+    ):
+        make_transaction(
+            pos.id,
+            pos.ledger_id,
+            txn_type=txn_type,
+            quantity=qty,
+            price=1.2,
+            symbol=SYMBOL,
+            asset_type='fund',
+            confirm_date=day,
+        )
+
+    assert scan_dust(db, 1, pos.ledger_id) == []
