@@ -116,7 +116,7 @@ function onVenueChange(value: string | number | object) {
   cursor: pointer;
   background: none;
   border: 1px dashed var(--text-tertiary-ink);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 
 .venue-badge:hover {

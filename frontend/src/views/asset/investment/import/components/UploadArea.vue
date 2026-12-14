@@ -115,7 +115,7 @@ const {
   padding: 40px;
   background: var(--bg-card);
   border: 1px solid transparent;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-raised);
   transition:
     border-color 0.25s ease,

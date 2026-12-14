@@ -166,7 +166,7 @@ const stats = computed(() => [
   font-size: var(--text-label);
   line-height: 18px;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 /* 「已对齐」是中性事实，不是成就：走灰阶，避免成功绿与旁边的「未能识别 N」抢注意力 */

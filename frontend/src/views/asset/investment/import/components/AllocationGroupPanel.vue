@@ -112,7 +112,7 @@ const hasContent = computed(
   justify-content: space-between;
   padding: 8px;
   border: 1px solid var(--border-default);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   transition: border-color 0.2s;
 }
 

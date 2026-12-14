@@ -291,7 +291,7 @@ const isWorkingStep = computed(() => currentStep.value >= 2);
   cursor: pointer;
   background: var(--bg-card);
   border: 1px solid var(--border-default);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   opacity: 0.6;
 }
 

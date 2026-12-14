@@ -232,7 +232,7 @@ const showHelp = ref(false);
   flex-shrink: 0;
   width: 10px;
   height: 10px;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
 }
 
 .help-swatch--duplicate {
@@ -264,6 +264,6 @@ const showHelp = ref(false);
   line-height: 1;
   color: var(--text-primary);
   background: var(--color-warning);
-  border-radius: 8px;
+  border-radius: var(--radius-pill);
 }
 </style>

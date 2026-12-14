@@ -116,14 +116,19 @@ const showRepoDialog = ref(false);
 
 <template>
   <div class="batch-fix-panel" data-fix-panel>
-    <!-- 顶部动作行：形态标签 + 一键自动修复 + 全局撤销 + 收起（收起原先独占一行，收到这里省一整行） -->
+    <!-- 顶部动作行：形态标签 + 一键自动修复 + 全局撤销 + 收起（收起原先独占一行，收到这里省一整行）。
+         层级规则：顶部是指挥区，不放实心 primary；实心主按钮每张分区卡最多一个。
+         否则「自动修复」（面板级、作用面最大）会和分区里的「匹配基金代码」在 1cm 内
+         争同一个注意力，两个饱和红并排＝没有主次。
+         中间档本可用 `type="primary" plain`，但 theme.scss 为了 AA 对比度把
+         `.el-button.el-button--primary` 提到 (0,2,0) 写死 `--el-button-bg-color`，
+         把 EP 的 `is-plain` 压成实心（全站 24 处同样渲染成实心，见 issue），故此处不用 plain。 -->
     <div class="bf-actions bf-actions--top">
       <span v-if="modeLabel" class="bf-mode" :data-fix-mode="activeFixMode">
         {{ modeLabel }}
       </span>
       <el-button
         v-if="autoFixableCount > 0"
-        type="primary"
         size="small"
         :loading="enrichingNav"
         @click="autoFix"
@@ -220,12 +225,12 @@ const showRepoDialog = ref(false);
 .batch-fix-panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   padding: 12px;
   background: var(--bg-card);
   border: 1px solid var(--border-default);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
 }
 
 .bf-actions {
@@ -235,13 +240,17 @@ const showRepoDialog = ref(false);
   align-items: center;
 }
 
+/* 形态标签：与同行动作按钮同高（24px），否则一行里 28px 胶囊 + 24px 按钮会出现两种节奏 */
 .bf-mode {
-  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
   font-size: var(--text-label);
   color: var(--text-secondary);
   background: var(--bg-subtle);
   border: 1px solid var(--border-default);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 /* 收起贴右：它是退出动作，不该和修复动作混在一起被误点 */
@@ -275,7 +284,7 @@ const showRepoDialog = ref(false);
 .bf-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 10px;
+  gap: 8px;
 }
 
 .bf-empty {

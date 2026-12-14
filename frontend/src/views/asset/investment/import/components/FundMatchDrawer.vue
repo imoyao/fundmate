@@ -236,7 +236,7 @@ watch(allMatched, val => {
   margin-bottom: 14px;
   background: var(--bg-card);
   border: 1px solid var(--border-default);
-  border-radius: 10px;
+  border-radius: var(--radius-panel);
 }
 
 .match-card-header {
@@ -266,7 +266,7 @@ watch(allMatched, val => {
   justify-content: space-between;
   padding: 8px 12px;
   background: var(--bg-muted);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .matched-info {
