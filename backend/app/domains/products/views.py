@@ -58,7 +58,7 @@ from app.services.product_pro_status import build_pro_status
 from app.services.product_trend import empty_product_trend, fetch_product_trend
 from app.services.related_symbols import build_related_symbols
 from app.services.stock_profile import build_stock_profile
-from app.services.trade_timeline import build_trade_timeline, empty_trade_timeline
+from app.services.trade_timeline import build_trade_timeline_for_request, empty_trade_timeline
 
 bp = APIBlueprint('products', __name__, url_prefix='/api/products')
 
@@ -530,11 +530,10 @@ def product_trade_timeline():
     if not _is_authenticated():
         return jsonify({'data': empty_trade_timeline(symbol), 'message': 'ok'})
 
-    with closing(db_f.user_session_factory()()) as db:
-        try:
-            data = build_trade_timeline(db, symbol=symbol, family_id=get_family_id(), ledger_id=ledger_id)
-        except ValueError as e:
-            abort(400, str(e))
+    try:
+        data = build_trade_timeline_for_request(symbol, family_id=get_family_id(), ledger_id=ledger_id)
+    except ValueError as e:
+        abort(400, str(e))
     return jsonify({'data': data, 'message': 'ok'})
 
 

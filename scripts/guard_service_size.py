@@ -1182,7 +1182,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # _ReplayState + 取流水 / 推进资金流 / 写输出 / 汇总四个辅助函数，按 --report
     # 实测 max_func 235→87、max_cc 35→12；lines 497→587 为函数签名、解包与空行的
     # 结构成本（与 penetration 同口径留痕），口径与字段零变化（61 项相关测试全绿）。
-    "backend/app/services/trade_timeline.py": {'lines': 587, 'max_func': 87, 'max_cc': 12},
+    # 2026-12-14 详情页口径错位（#3625）把「单位换算 / 复权换算」与「回放编排」
+    # 下沉成 trade_timeline_values.py / trade_timeline_replay.py 两个模块，本文件只剩
+    # 取数 + 顶层编排；按 --report 实测收紧：lines 587→380、max_func 87→63、max_cc 12→10。
+    # 两个新文件均远低于绝对上限（158/27/6 与 288/93/13），不额外登记基线。
+    "backend/app/services/trade_timeline.py": {'lines': 380, 'max_func': 63, 'max_cc': 10},
     "backend/app/services/trading.py": {'lines': 147, 'max_func': 34, 'max_cc': 10},
     "backend/app/services/transaction_service.py": {'lines': 457, 'max_func': 66, 'max_cc': 11},
     "backend/app/services/transaction_summary.py": {'lines': 136, 'max_func': 76, 'max_cc': 4},

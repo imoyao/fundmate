@@ -454,8 +454,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-10-31 收紧（**非放宽**）：`product_trend` 的「降级品类」docstring 更正口径
     # （指数有独立 `index_daily` 分支，不再误列为「无序列数据源」），顺手把同段说明压到
     # 原有行数——lines 639 → 638，`orm_queries` / `commits` / `max_func` 不动（0/0/30）。
+    # 2026-12-14 #3625 收紧 638 → 637：走势叠加层的「累计分红折算」不在视图层做，
+    # 编排下沉到 `services.trade_timeline.build_trade_timeline_for_request`（market 域取
+    # 分红序列 + user 域取流水），视图只留 `_is_authenticated` 判定 + 调服务 + ValueError→400。
+    # 明细浮动成因（不手工倒推）：import 由两行合成一行、服务调用改单行后净减 1 行。
     "backend/app/domains/products/views.py": {
-        "lines": 638,
+        "lines": 637,
         "orm_queries": 0,
         "commits": 0,
         "max_func": 30,
