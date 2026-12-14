@@ -90,7 +90,10 @@ const BUY_MARKER: MarkerPoint = {
   confirm: null,
   account: null,
   costRef: 1.1,
+  costRefAcc: 1.1,
+  accPriceSum: 1200,
   avgPrice: 10,
+  avgAccPrice: 12,
   below: false,
   deviation: 9.09,
   symbolSize: 14
@@ -140,7 +143,7 @@ function makeCtx(o: CtxOverrides = {}): Ctx {
     markersActive: computed(() => o.markersActive ?? false),
     clearingMarksList: computed(() => [{ date: "2026-10-03", round: 1 }]),
     costPlotSeries: computed(() => [1.1, 1.1, 1.1]),
-    costSeriesData: computed(() => [1.1, 1.1, 1.1]),
+    costUnitSeriesData: computed(() => [1.1, 1.1, 1.1]),
     sizedMarkers: computed(() => ({
       buy: [BUY_MARKER],
       sell: [SELL_MARKER]

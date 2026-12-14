@@ -14,7 +14,8 @@ import {
   sumUp,
   pnlRate,
   dayPnlRate,
-  daysText
+  daysText,
+  xirrPercent
 } from "../productPositionMetrics";
 import type { Position } from "@/api/types";
 
@@ -246,5 +247,29 @@ describe("daysText：持仓天数展示", () => {
 
   it("无值时给占位，不显示成「0 天」", () => {
     expect(daysText(null)).toBe("—");
+  });
+});
+
+describe("xirrPercent：持有年化的小数 → 百分数（#3625）", () => {
+  it("0.0951 显示成 9.51%，不是 0.10%（旧实现直接喂小数给 RiseFallText）", () => {
+    // 真机 160222：「我的持仓」曾显示 +0.10%，同页「高级洞察」显示 +9.51%
+    expect(xirrPercent(0.0951)).toBeCloseTo(9.51, 10);
+    expect(`${xirrPercent(0.0951)?.toFixed(2)}%`).toBe("9.51%");
+  });
+
+  it("负年化保留符号（跌色由 RiseFallText 按值的正负决定）", () => {
+    expect(xirrPercent(-0.2345)).toBeCloseTo(-23.45, 10);
+  });
+
+  it("无数据 / 非有限值 → null（走「—」），不是 0", () => {
+    // 0 会被读成「不赚不亏」这个结论，我们没有依据下它
+    expect(xirrPercent(null)).toBeNull();
+    expect(xirrPercent(undefined)).toBeNull();
+    expect(xirrPercent(Number.NaN)).toBeNull();
+    expect(xirrPercent(Number.POSITIVE_INFINITY)).toBeNull();
+  });
+
+  it("零年化保留 0（那是真实的「刚好持平」，与「没有数据」区分）", () => {
+    expect(xirrPercent(0)).toBe(0);
   });
 });

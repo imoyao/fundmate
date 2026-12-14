@@ -191,3 +191,78 @@ describe("买卖点落不下时必须说话（#2857）", () => {
     expect(state.markersHint.value).toBe("");
   });
 });
+
+describe("叠加层与主曲线同量纲（#3625）", () => {
+  /** 分红型场外基金：净值 2.45，单位成本 0.82（160222 真机量级） */
+  async function bootDividendFund() {
+    const dates = ["2026-09-01", "2026-09-02", "2026-09-03"];
+    const base = trendPayload(dates);
+    mocks.getProductTrend.mockResolvedValue({
+      data: { ...base.data, values: dates.map(() => 2.45) }
+    });
+    const tl = timelinePayload(dates);
+    mocks.getTradeTimeline.mockResolvedValue({
+      data: {
+        ...tl.data,
+        points: dates.map((d, i) => ({
+          txn_id: i + 1,
+          date: d,
+          side: "buy" as const,
+          amount_yuan: 82,
+          quantity: 100,
+          price_yuan: 0.82,
+          fee_yuan: 0,
+          confirm_date: d,
+          account_name: "测试账户",
+          // 单位口径：0.82 < 0.9 → 旧判据会判「低于成本」
+          cost_before_avg_yuan: 0.9,
+          // 累计口径：2.46 > 2.45 → 图上实际在成本线上方
+          cost_before_acc_yuan: 2.45,
+          price_acc_yuan: 2.46,
+          cost_after_yuan: 82,
+          closed: false
+        })),
+        cost_line: dates.map(d => ({
+          date: d,
+          avg_cost_yuan: 0.82,
+          avg_cost_acc_yuan: 2.45,
+          cost_yuan: 82
+        }))
+      }
+    });
+    const state = useProductTrend({
+      symbol: ref("160222"),
+      hasPosition: ref(true),
+      assetType: ref("fund")
+    });
+    await flush();
+    return state;
+  }
+
+  it("成本线取累计净值口径：与净值同量级（旧实现 0.82 / 2.45 = 0.33）", async () => {
+    const state = await bootDividendFund();
+    const cost = state.costSeriesData.value.filter(
+      (v): v is number => v !== null
+    );
+    const values = state.trend.value?.values ?? [];
+
+    expect(cost.length).toBe(3);
+    const ratio = Math.max(...cost) / Math.max(...values);
+    expect(ratio).toBeGreaterThan(0.8);
+    expect(ratio).toBeLessThan(1.2);
+    // 真实单位成本另路可取（tooltip 双显不能把「我花多少钱买的」藏掉）
+    expect(state.costUnitSeriesData.value[0]).toBe(0.82);
+  });
+
+  it("空心判定走累计口径：图上的相对位置与编码一致", async () => {
+    const state = await bootDividendFund();
+    const buy = state.sizedMarkers.value.buy;
+
+    expect(buy.length).toBe(3);
+    // 单位口径会判 below=true（0.82 < 0.9），但图上点在成本线上方 —— 编码要跟图走
+    expect(buy[0].below).toBe(false);
+    expect(buy[0].avgAccPrice).toBeCloseTo(2.46, 6);
+    // 偏离度仍按单位口径给数：那是「我花的钱 vs 当时成本」，用户能手算复核
+    expect(buy[0].deviation).toBeCloseTo(-8.89, 2);
+  });
+});

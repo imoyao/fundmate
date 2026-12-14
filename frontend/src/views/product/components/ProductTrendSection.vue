@@ -138,7 +138,7 @@ const {
   useCandle,
   clearingMarksList,
   costPlotSeries,
-  costSeriesData,
+  costUnitSeriesData,
   sizedMarkers
 } = useProductTrend({
   symbol: toRef(props, "symbol"),
@@ -160,7 +160,7 @@ const chartOption = computed(() =>
     markersActive,
     clearingMarksList,
     costPlotSeries,
-    costSeriesData,
+    costUnitSeriesData,
     sizedMarkers,
     assetType: props.assetType
   })

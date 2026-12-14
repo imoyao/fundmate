@@ -30,7 +30,7 @@ export type TrendChartContext = Pick<
   | "markersActive"
   | "clearingMarksList"
   | "costPlotSeries"
-  | "costSeriesData"
+  | "costUnitSeriesData"
   | "sizedMarkers"
 > & {
   /** 品类（股价 2 位 / 净值 4 位） */
@@ -77,7 +77,7 @@ export function buildTrendChartOption(ctx: TrendChartContext) {
     markersActive,
     clearingMarksList,
     costPlotSeries,
-    costSeriesData,
+    costUnitSeriesData,
     sizedMarkers,
     assetType
   } = ctx;
@@ -260,7 +260,7 @@ export function buildTrendChartOption(ctx: TrendChartContext) {
         const idx = Number(p.dataIndex ?? -1);
         const plotted = Number(rawValue);
         const isCost = seriesName === "成本线";
-        const orig = isCost ? costSeriesData.value[idx] : values[idx];
+        const orig = isCost ? costUnitSeriesData.value[idx] : values[idx];
         const origLabel = isCost ? "成本" : isCandle.value ? "收盘价" : "净值";
         const origText =
           orig === null || orig === undefined || !Number.isFinite(orig)
@@ -274,9 +274,21 @@ export function buildTrendChartOption(ctx: TrendChartContext) {
         const rawValue = Array.isArray(p.value) ? p.value[1] : p.value;
         if (rawValue === null || rawValue === undefined) continue;
         const v = Number(rawValue);
-        rows.push(
-          `${p.marker ?? ""}${seriesName}：${formatPrice(v, assetType)}`
-        );
+        const idx = Number(p.dataIndex ?? -1);
+        // #3625：成本线画在累计净值口径上（与主曲线同空间），但 tooltip 要先把
+        // 真实单位成本给出来——换算可以改坐标，不能把「我花多少钱买的」藏掉，
+        // 否则用户对不上持仓页的成本、也验证不了空心编码。
+        const unit =
+          seriesName === "成本线" ? costUnitSeriesData.value[idx] : null;
+        if (unit !== null && unit !== undefined && Number.isFinite(unit)) {
+          rows.push(
+            `${p.marker ?? ""}${seriesName}：${formatPrice(unit, assetType)}（累计口径 ${formatPrice(v, assetType)}）`
+          );
+        } else {
+          rows.push(
+            `${p.marker ?? ""}${seriesName}：${formatPrice(v, assetType)}`
+          );
+        }
       }
     }
     return rows.join("<br/>");
