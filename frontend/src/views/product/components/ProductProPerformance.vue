@@ -7,6 +7,7 @@ import {
   type ProInsightXirr
 } from "@/api/products";
 import { formatAmount } from "@/utils/currency";
+import { xirrPercent } from "./productPositionMetrics";
 import ProductProEntitlementNotice from "./ProductProEntitlementNotice.vue";
 import {
   classifyProPanelFailure,
@@ -59,12 +60,8 @@ const behavior = computed<ProInsightBehavior | null>(
 
 const hasData = computed(() => data.value?.has_account_data === true);
 
-/** XIRR 后端是小数（0.20 = +20%）→ 展示层转百分比 */
-const xirrPct = computed<number | null>(() => {
-  const v = xirr.value?.xirr;
-  if (v == null || !Number.isFinite(v)) return null;
-  return v * 100;
-});
+/** XIRR 后端是小数（0.20 = +20%）→ 展示层转百分比（#3625：与「我的持仓」同一函数） */
+const xirrPct = computed<number | null>(() => xirrPercent(xirr.value?.xirr));
 
 const metrics = computed(() => {
   const b = behavior.value;

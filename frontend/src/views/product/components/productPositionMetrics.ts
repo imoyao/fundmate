@@ -134,3 +134,24 @@ export function dayPnlRate(
 export function daysText(days: number | null): string {
   return days == null ? "—" : `${days} 天`;
 }
+
+/**
+ * 持有年化（XIRR，**小数**）→ **百分数**，供 `RiseFallText` 直接渲染（#3625）。
+ *
+ * ## 这条为什么必须收口
+ *
+ * `/api/performance/xirr/` 的 `xirr` 是小数（`api/performance.ts`：0.1234 表示
+ * 12.34%），而 `RiseFallText` 的 `value` 是**百分数**（默认后缀 `%`，内部只做
+ * `toFixed`，不做单位换算）。直接把小数喂进去，屏上就是 `+0.10%` —— 与同页
+ * 「高级洞察」的 `+9.51%` 差 95 倍（真机 160222 实测），用户无从判断该信哪个。
+ *
+ * 这是 `pnlRate` 那条 100× 教训在同一屏的第 2 次复发，故同样在这里 ×100 收口，
+ * 且**两处调用（我的持仓 / 高级洞察）共用本函数**，不再各自换算。
+ *
+ * 返回 `null`（不是 0）：无数据 / 非有限值走「—」，`0.00%` 是「不赚不亏」这个
+ * **结论**，我们没有依据下它。
+ */
+export function xirrPercent(value: number | null | undefined): number | null {
+  if (value == null || !Number.isFinite(value)) return null;
+  return value * 100;
+}
