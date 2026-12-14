@@ -34,7 +34,11 @@ from app.services.position_orphan_flows import (
     _create_cash_transfer_transaction,
     _create_orphan_transaction,
 )
-from app.services.position_sell_oversell import sell_beyond_holding
+from app.services.position_sell_oversell import (
+    is_full_redemption,
+    sell_beyond_holding,
+    snap_full_redemption,
+)
 from app.services.position_write_support import (
     _find_position_by_identity,
     _get_asset_type,
@@ -93,6 +97,11 @@ def process_sell_or_withdraw_import(db: Session, data: dict) -> SellOutcome:
             )
 
     if existing:
+        # 全仓赎回的「尘埃」：账单反推的份额比账面少零点几个百分点时，原路径会**扣得动**
+        # （不抛错），于是留下一笔永远清不掉的残留，页面上仍显示「持有」。判据与容差依据见
+        # `position_sell_oversell.is_full_redemption`；这里必须先判，不能等 prepare_sell 抛错。
+        if is_full_redemption(Money.shares_to_min_unit(qty or 0), int(existing.quantity or 0)):
+            return SellOutcome(position=snap_full_redemption(db, data, existing), is_orphan=False)
         try:
             position = PositionService.process_sell_or_withdraw(
                 db,
