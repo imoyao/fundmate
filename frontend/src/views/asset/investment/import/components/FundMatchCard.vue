@@ -9,25 +9,26 @@
       <el-tag v-else size="small" type="info"> {{ card.count }} 条记录 </el-tag>
     </div>
 
-    <!-- 手填态：搜不到的产品（银行理财 / 养老保障 / 私募）唯一的出口 -->
+    <!-- 手填态：搜不到的产品（银行理财 / 养老保障 / 私募）唯一的出口；
+         #3647 起兼作「记为投顾组合」输入态，占位 / 校验 / 文案随 manualMode 切换 -->
     <div v-if="card.manualOpen" class="match-row">
       <el-input
         v-model="manualCode"
-        :placeholder="MANUAL_INPUT_PLACEHOLDER"
-        :maxlength="MANUAL_CODE_MAX"
+        :placeholder="manualPlaceholder"
+        :maxlength="manualMaxLen"
         clearable
         class="match-input"
         @keyup.enter="emit('confirm-manual')"
       />
       <el-button type="primary" size="small" @click="emit('confirm-manual')">
-        填入
+        {{ isPortfolioMode ? "记为组合" : "填入" }}
       </el-button>
       <el-button text size="small" @click="emit('cancel-manual')">
         取消
       </el-button>
     </div>
     <p v-if="card.manualOpen" class="match-manual-hint">
-      {{ MANUAL_HINT_TEXT }}
+      {{ manualHint }}
     </p>
 
     <!-- 未匹配状态：显示搜索框（「换一个」时也走这里，但旧码保留在 matchedMap 里） -->
@@ -50,7 +51,11 @@
             v-for="fund in card.results"
             :key="`${fund.asset_type}:${fund.code}`"
             :label="`${fund.name} (${fund.code})${
-              fund.asset_type === 'bank_wealth' ? ' · 银行理财' : ''
+              fund.asset_type === 'bank_wealth'
+                ? ' · 银行理财'
+                : fund.asset_type === 'portfolio'
+                  ? ' · 投顾组合'
+                  : ''
             }`"
             :value="fund.code"
             @click="emit('apply', fund.code)"
@@ -62,6 +67,12 @@
               <span class="match-opt-name">{{ fund.name }}</span>
               <span v-if="shareClassOf(fund.name)" class="match-opt-class">
                 {{ shareClassOf(fund.name) }}类
+              </span>
+              <span
+                v-if="fund.asset_type === 'portfolio'"
+                class="match-opt-class"
+              >
+                投顾组合
               </span>
               <span
                 v-else-if="fund.asset_type === 'bank_wealth'"
@@ -95,6 +106,16 @@
           <IconifyIconOffline icon="ep:edit-pen" class="mr-1" />
           {{ MANUAL_ENTRY_TEXT }}
         </el-button>
+        <!-- #3647：理财通「一起投」这类组合不在任何名录里，第二个出口 -->
+        <el-button
+          text
+          size="small"
+          class="manual-entry"
+          @click="emit('open-portfolio')"
+        >
+          <IconifyIconOffline icon="ep:coin" class="mr-1" />
+          {{ PORTFOLIO_ENTRY_TEXT }}
+        </el-button>
       </div>
     </template>
 
@@ -108,6 +129,13 @@
         />
         <span class="matched-code">{{ card.matched.code }}</span>
         <span class="matched-name">{{ card.matched.name }}</span>
+        <span
+          v-if="card.matched.portfolio"
+          class="match-opt-class match-opt-portfolio"
+          title="投顾组合按余额记账：买入累加市值、卖出扣减市值"
+        >
+          组合
+        </span>
         <span
           v-if="card.matched.manual"
           class="match-opt-class"
@@ -146,6 +174,10 @@ import {
   MANUAL_INPUT_PLACEHOLDER,
   MATCH_SEARCH_PLACEHOLDER,
   NO_MATCH_HINT_TEXT,
+  PORTFOLIO_CODE_MAX,
+  PORTFOLIO_ENTRY_TEXT,
+  PORTFOLIO_HINT_TEXT,
+  PORTFOLIO_INPUT_PLACEHOLDER,
   shareClassOf,
   shouldShowNoMatchHint
 } from "../composables/matchHints";
@@ -158,6 +190,7 @@ const emit = defineEmits<{
   rebind: [];
   clear: [];
   "open-manual": [];
+  "open-portfolio": [];
   "cancel-manual": [];
   "confirm-manual": [];
   "update:manualCode": [value: string];
@@ -167,6 +200,20 @@ const manualCode = computed({
   get: () => props.card.manualCode,
   set: value => emit("update:manualCode", value)
 });
+
+const isPortfolioMode = computed(() => props.card.manualMode === "portfolio");
+
+const manualPlaceholder = computed(() =>
+  isPortfolioMode.value ? PORTFOLIO_INPUT_PLACEHOLDER : MANUAL_INPUT_PLACEHOLDER
+);
+
+const manualHint = computed(() =>
+  isPortfolioMode.value ? PORTFOLIO_HINT_TEXT : MANUAL_HINT_TEXT
+);
+
+const manualMaxLen = computed(() =>
+  isPortfolioMode.value ? PORTFOLIO_CODE_MAX : MANUAL_CODE_MAX
+);
 
 const showNoMatch = computed(() => {
   // 手填态下不再喊「未搜到」：用户已经走到出口，提示只会变成噪音
@@ -323,5 +370,11 @@ function onSearch(keyword: string) {
   color: var(--color-info-ink);
   background: var(--color-info-10);
   border-color: var(--color-info-ink);
+}
+
+/* #3647「组合」chip：成功色文字 + 中性底，提示这是余额记账品类 */
+.match-opt-portfolio {
+  color: var(--color-success-ink);
+  background: var(--bg-subtle);
 }
 </style>

@@ -162,12 +162,13 @@ export function isRowBlocked(row: PreviewRow): boolean {
   // #2836：豁免清单收敛到 QTY_PRICE_OPTIONAL_OPS（原先是就地写死的 5 个 op_type，
   // 加 bond_redeem 时漏改就会让「兑付无价格」被判待补全——而这已是常态）
   if (QTY_PRICE_OPTIONAL_OPS.has(row.op_type)) return false;
-  // bank_wealth：balance 直接余额品类，份额恒 0、市值靠金额，不要求数量价格齐全
-  // bank_wealth：balance 直接余额品类，份额恒 0、市值靠金额，不要求数量价格齐全
+  // balance 直接余额品类（bank_wealth / portfolio #3647）：份额恒 0、市值靠金额，
+  // 不要求数量价格齐全——豁免的是「缺字段」，有 error 照样拦（见用例口径）
   if (
     row.type === "money_fund" ||
     row.type === "reverse_repo" ||
-    row.type === "bank_wealth"
+    row.type === "bank_wealth" ||
+    row.type === "portfolio"
   )
     return false;
   const qty = Number(row.quantity),

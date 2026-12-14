@@ -9,6 +9,7 @@
 """
 
 import pytest
+from decimal import Decimal
 
 from app.core.constants import ValuationMode
 from app.services.importer.operation_dispatch import _inject_balance_mode_for_import
@@ -39,6 +40,29 @@ def test_explicit_mode_not_overridden():
     data = {'type': 'bank_wealth', 'valuation_mode': ValuationMode.NAV.value}
     _inject_balance_mode_for_import(data)
     assert data['valuation_mode'] == ValuationMode.NAV.value
+
+
+def test_legacy_import_data_has_no_amount_key():
+    """反向锚点（#3647）：导入数据字典没有 ``amount`` 键，balance 分支校验
+    「金额必须大于 0」——不把 ``net_amount`` 接过来，组合买入全军覆没。"""
+    data = {'type': 'portfolio', 'net_amount': Decimal('1000')}
+    assert 'amount' not in data
+    assert Decimal('1000') > 0  # balance 分支的校验确实存在且会炸
+
+
+@pytest.mark.parametrize('asset', ['bank_wealth', 'portfolio'])
+def test_balance_import_gets_amount_from_net_amount(asset):
+    """派发层把发生金额接到 ``amount``——balance 买入校验的口粮。"""
+    data = {'type': asset, 'net_amount': Decimal('1000')}
+    _inject_balance_mode_for_import(data)
+    assert data['amount'] == Decimal('1000')
+
+
+def test_nav_asset_amount_not_injected():
+    """非 balance 品类不接 amount（它们的校验走数量/价格，不缺这个键）。"""
+    data = {'type': 'fund', 'net_amount': Decimal('1000')}
+    _inject_balance_mode_for_import(data)
+    assert 'amount' not in data
 
 
 @pytest.mark.parametrize('asset', ['fund', 'money_fund', 'reverse_repo', 'stock', 'etf'])

@@ -51,8 +51,12 @@ def fill_symbols_from_memory(db: Session, records: List[StandardTransactionRecor
 
     命中行置 ``r.alias_matched = True``，预览行据此标「记忆补码」、汇总条
     报「已按历史匹配 N 行」。返回命中行数。
+
+    #3647 起接纳投顾组合行：别名行记了 ``asset_type='portfolio'`` 时，命中的
+    缺码行连品类一起改写（fund → portfolio）——组合没有公开代码可反查，
+    账本反查（记忆链②）帮不了它，别名是它唯一的自动识别来源。
     """
-    pending = [r for r in records if r.asset_type == 'fund' and is_missing_symbol(r.symbol) and r.name]
+    pending = [r for r in records if r.asset_type in ('fund', 'portfolio') and is_missing_symbol(r.symbol) and r.name]
     hits = lookup_aliases(db, (r.name for r in pending))
     if not hits:
         return 0
@@ -61,6 +65,8 @@ def fill_symbols_from_memory(db: Session, records: List[StandardTransactionRecor
         hit = hits.get(normalize_product_name(r.name))
         if hit:
             r.symbol = hit.symbol
+            if hit.asset_type and hit.asset_type != r.asset_type:
+                r.asset_type = hit.asset_type
             r.alias_matched = True
             filled += 1
     return filled
@@ -69,16 +75,17 @@ def fill_symbols_from_memory(db: Session, records: List[StandardTransactionRecor
 def record_import_aliases(db: Session, records: Iterable[StandardTransactionRecord]) -> int:
     """记忆链③写回：导入 commit 成功后，把本批 (名称 → 代码) 落别名表。
 
-    - 只记 ``fund`` 且名称 / 代码齐全的行（v1 口径，投顾组合等另立卡）；
+    - 记 ``fund`` / ``portfolio`` 且名称 / 代码齐全的行（#3647：组合行一并入表，
+      ``asset_type`` 落列——自建组合与名录组合靠它区分，命中时连品类一起回放）；
     - upsert 撞 ``uq_product_name_aliases_norm`` 回查（防「先查后插」并发窗口）；
     - 同名改码 = 替换旧确认，旧码留 ``prev_symbol``，不静默删（#3448 口径）；
     - 全程 SAVEPOINT 包裹、异常自吞：别名是加速器，写不进去只损失下次的自动命中。
     """
     seen: Dict[str, tuple] = {}
     for r in records:
-        if r.asset_type != 'fund' or r.error or not r.name or is_missing_symbol(r.symbol):
+        if r.asset_type not in ('fund', 'portfolio') or r.error or not r.name or is_missing_symbol(r.symbol):
             continue
-        seen[normalize_product_name(r.name)] = (r.name, r.symbol, getattr(r, 'source', '') or '')
+        seen[normalize_product_name(r.name)] = (r.name, r.symbol, getattr(r, 'source', '') or '', r.asset_type)
     if not seen:
         return 0
     written = 0
@@ -88,7 +95,7 @@ def record_import_aliases(db: Session, records: Iterable[StandardTransactionReco
                 e.normalized_name: e
                 for e in db.query(ProductNameAlias).filter(ProductNameAlias.normalized_name.in_(seen.keys())).all()
             }
-            for norm, (raw_name, symbol, source) in seen.items():
+            for norm, (raw_name, symbol, source, asset_type) in seen.items():
                 row = existing.get(norm)
                 if row is None:
                     db.add(
@@ -96,15 +103,17 @@ def record_import_aliases(db: Session, records: Iterable[StandardTransactionReco
                             normalized_name=norm,
                             name=raw_name,
                             symbol=symbol,
+                            asset_type=asset_type,
                             source_hint=source[:30],
                         )
                     )
                     written += 1
-                elif row.symbol != symbol:
-                    # 同名不同码：以最新确认为准，旧码留痕（prev_symbol）
+                elif row.symbol != symbol or row.asset_type != asset_type:
+                    # 同名不同码（或品类变了）：以最新确认为准，旧码留痕（prev_symbol）
                     row.prev_symbol = row.symbol
                     row.symbol = symbol
                     row.name = raw_name
+                    row.asset_type = asset_type
                     row.source_hint = source[:30]
                     written += 1
         db.flush()

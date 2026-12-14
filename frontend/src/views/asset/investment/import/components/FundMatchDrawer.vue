@@ -24,6 +24,7 @@
         @rebind="startRebind(card.name)"
         @clear="clearMatch(card.name)"
         @open-manual="openManual(card.name)"
+        @open-portfolio="openPortfolioManual(card.name)"
         @cancel-manual="closeManual(card.name)"
         @confirm-manual="confirmManual(card.name)"
         @update:manual-code="value => setManualInput(card.name, value)"
@@ -100,6 +101,7 @@ const {
   confirmManual,
   startRebind,
   openManual,
+  openPortfolioManual,
   closeManual,
   setManualInput,
   clearMatch

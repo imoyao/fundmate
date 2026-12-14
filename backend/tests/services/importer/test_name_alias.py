@@ -203,3 +203,46 @@ def test_full_memory_cycle(db):
 
 def test_lookup_returns_empty_for_blank_names(db):
     assert lookup_aliases(db, ['', None]) == {}
+
+
+# ── #3647：组合行进别名表 ─────────────────────────────────────────────
+
+
+def test_record_writes_portfolio_asset_type(db):
+    """组合行确认后写回别名表，asset_type 落列——命中时连品类一起回放。"""
+    recs = [_rec('华夏90后浪养老', 'LCT-90后浪', asset_type='portfolio')]
+    assert record_import_aliases(db, recs) == 1
+    row = lookup_aliases(db, ['华夏90后浪养老'])[normalize_product_name('华夏90后浪养老')]
+    assert row.symbol == 'LCT-90后浪'
+    assert row.asset_type == 'portfolio'
+
+
+def test_fill_retypes_fund_row_from_portfolio_alias(db):
+    """组合没有公开代码可反查，别名是它唯一的自动识别来源：
+    fund 缺码行命中 portfolio 别名 → 补码 + 品类改写 + 标记。"""
+    _seed(db, '华夏90后浪养老', 'LCT-90后浪', asset_type='portfolio')
+    recs = [_rec('华夏90后浪养老', 'UNKNOWN')]
+    filled = fill_symbols_from_memory(db, recs)
+    assert filled == 1
+    assert recs[0].symbol == 'LCT-90后浪'
+    assert recs[0].asset_type == 'portfolio'
+    assert recs[0].alias_matched is True
+
+
+def test_fill_keeps_fund_type_on_fund_alias(db):
+    """fund 别名命中 fund 行：品类不动（回归锚点，防品类改写误伤基金链路）。"""
+    _seed(db, '汇添富全额宝', '000397')
+    recs = [_rec('汇添富全额宝', 'UNKNOWN')]
+    fill_symbols_from_memory(db, recs)
+    assert recs[0].symbol == '000397'
+    assert recs[0].asset_type == 'fund'
+
+
+def test_portfolio_memory_cycle(db):
+    """组合完整记忆环：确认 → 落表 → 下次导入直接识别成组合行。"""
+    assert record_import_aliases(db, [_rec('华夏90后浪养老', 'LCT-90后浪', asset_type='portfolio')]) == 1
+    recs = [_rec('华夏90后浪养老', 'UNKNOWN')]
+    fill_symbols_from_memory(db, recs)
+    assert recs[0].symbol == 'LCT-90后浪'
+    assert recs[0].asset_type == 'portfolio'
+    assert recs[0].alias_matched is True
