@@ -179,6 +179,30 @@ html[data-theme="showbuy"] .sidebar-logo-container .sidebar-title {
     "Microsoft YaHei",
     sans-serif
   );
+
+  /* 控件圆角刻度（#3622）：EP 的圆角由 --el-border-radius-base 自己推，于是同一屏
+     出现三档——small 按钮 calc(base-1px)=3px、默认按钮 base=4px、输入框
+     --input-radius=6px。设计侧以为按钮是 6px，实测 4/3，判据与实现分离
+     （`--radius-button` 声明在 design-tokens.css:56 却**无人消费**，同 #1606 的空转类问题）。
+     这里把 EP 的基座接到自绘层同一个令牌上，让「控件层」只有一条刻度：
+       --radius-sm(6px) === --radius-button → 按钮 / 输入 / tag 同值；
+     --el-border-radius-small 是 EP 另一条隐线（默认 2px，用于 badge 之类），
+     接到 --radius-xs(4px)，免得它变成第四档。
+     影响面是全站控件（alert / autocomplete 面板 / check-tag / cascader 均读 base），
+     这正是「收口」的本意；自绘层不受影响（它们用 --radius-* 而不读 --el-*）。 */
+  --el-border-radius-base: var(--radius-button);
+  --el-border-radius-small: var(--radius-xs);
+
+  /* tag 的半径是 EP 的独立变量（默认 4px），不跟 base ⇒ 单独接到同一条刻度，
+     否则「标签 4px + 按钮 6px」又是两种圆角同屏 */
+  --el-tag-border-radius: var(--radius-button);
+}
+
+/* 抹掉 EP 的 size 圆角档差（#3622）：只有 small 走 `calc(base - 1px)`（large 与默认
+   同值），于是 6px 基座下仍会得到 5px。按钮圆角表达的是「层级」，与尺寸无关。
+   特异性 (0,1,0) 与 EP 同权重，靠后加载取胜——不提高权重，避免以后有人再叠 !important。 */
+.el-button--small {
+  border-radius: var(--radius-button);
 }
 
 /* 确保按钮等组件使用品牌色 */
@@ -214,6 +238,31 @@ html[data-theme="showbuy"] .sidebar-logo-container .sidebar-title {
   --el-button-hover-text-color: var(--brand-ink);
   --el-button-hover-link-text-color: var(--brand-ink);
   --el-button-active-text-color: var(--brand-ink);
+}
+
+/* 淡底（plain）的主色按钮：#3621 实测 `type="primary" plain` 全站渲染成**实心红**，
+   `plain` 等于没写——24 处按「次级主按钮」意图写的按钮全被抹成主色实底，
+   页面里就出现两个实心红并排、没有主次（用户反复说的「拼凑感」来源之一）。
+   成因与上面 is-link 同源：本文件 `.el-button.el-button--primary`(0,2,0) 与 EP 的
+   `.el-button--primary.is-plain`(0,2,0) **同权重**，项目样式后加载 ⇒ 把 EP 专门给
+   plain 设的浅底变量又刷成了 `--brand-solid`。这里按同权重补回，不用 !important。
+   - 底色 light-9（= --brand-100，亮 #fff5f3 / 暗 #2d1612）：只是「同一品牌的浅一档」，
+     不是中性灰——否则与 `default` 按钮（暖灰描边）撞成同一档，主次又没了；
+   - 文字用 --brand-ink（亮 5.47:1 / 暗 6.55:1，见 colors.css:171）：plain 没有实底，
+     对比度只能由文字承担，直接用 --el-color-primary(#e34f38) 只有 3.73:1 不够 AA；
+   - hover/active 回到实底三态（--brand-solid 系列），与实心主按钮共用同一套 AA 结论。
+   顺序要求：本段**必须在下面 is-disabled 之前**——两者特异性同为 (0,3,0)，
+   后写的 `is-disabled` 才能把禁用态按本仓规范置灰（#2335），否则禁用按钮会变回淡底淡字。 */
+.el-button.el-button--primary.is-plain {
+  --el-button-bg-color: var(--el-color-primary-light-9);
+  --el-button-border-color: var(--el-color-primary-light-5);
+  --el-button-text-color: var(--brand-ink);
+  --el-button-hover-bg-color: var(--brand-solid);
+  --el-button-hover-border-color: var(--brand-solid-hover);
+  --el-button-hover-text-color: var(--text-inverse);
+  --el-button-active-bg-color: var(--brand-solid-active);
+  --el-button-active-border-color: var(--brand-solid-active);
+  --el-button-active-text-color: var(--text-inverse);
 }
 
 /* 禁用态主按钮：design.md「交互状态映射」把 Disabled 定义为「不透明度 50% + 灰度 30%」。

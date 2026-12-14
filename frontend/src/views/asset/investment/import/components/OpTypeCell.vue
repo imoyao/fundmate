@@ -103,6 +103,7 @@ function onVenueChange(value: string | number | object) {
    焦点环，与 ProductCell 里打新代码补全同体例）。视觉上压成小标签，
    dashed 边框说明「这是可改的」——实线会被读成既成事实。 */
 .venue-badge {
+  position: relative;
   display: inline-flex;
   gap: 2px;
   align-items: center;
@@ -117,6 +118,16 @@ function onVenueChange(value: string | number | object) {
   background: none;
   border: 1px dashed var(--text-tertiary-ink);
   border-radius: var(--radius-xs);
+}
+
+/* 命中区补到 24×24（WCAG 2.5.8 / #3622）：徽标视觉就是 20px 高的虚线小标签，
+   改 height 会把虚线框一起撑大、整行节奏跟着变。用伪元素把可点区域往外扩
+   上下各 2px、左右各 3px（容器 gap 是 `2px 6px`，正好吃掉间距、不与相邻徽标重叠）。
+   伪元素仍属于 button，点击照常触发。 */
+.venue-badge::after {
+  position: absolute;
+  inset: -2px -3px;
+  content: "";
 }
 
 .venue-badge:hover {
