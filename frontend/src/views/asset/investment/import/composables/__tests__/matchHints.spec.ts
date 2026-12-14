@@ -5,9 +5,13 @@ import {
   MANUAL_HINT_TEXT,
   MATCH_SEARCH_PLACEHOLDER,
   NO_MATCH_HINT_TEXT,
+  PORTFOLIO_CODE_MAX,
+  PORTFOLIO_HINT_TEXT,
   UNMATCHED_SKIP_HINT,
+  defaultPortfolioCode,
   manualCodeError,
   normalizeManualCode,
+  portfolioCodeError,
   shareClassOf,
   shouldShowNoMatchHint
 } from "../matchHints";
@@ -102,5 +106,34 @@ describe("份额类别识别", () => {
   it("品种后缀不算份额类别（ETF/LOF/QDII 的末字母会被误判成 F/D/I）", () => {
     expect(shareClassOf("华夏沪深300ETF")).toBe("");
     expect(shareClassOf("华夏沪深300ETF联接A")).toBe("A");
+  });
+});
+
+describe("#3647 投顾组合自建码", () => {
+  it("默认码 = LCT- 前缀 + 名称去空白大写，截到列宽", () => {
+    expect(defaultPortfolioCode("华夏 90后浪养老")).toBe("LCT-华夏90后浪养老");
+    const long = defaultPortfolioCode("一".repeat(40));
+    expect(long.length).toBe(PORTFOLIO_CODE_MAX);
+    expect(long.startsWith("LCT-")).toBe(true);
+  });
+
+  it("合法形态：中英文与横线混排（组合码带中文才有辨识度）", () => {
+    expect(portfolioCodeError("LCT-90后浪")).toBe("");
+    expect(portfolioCodeError("lct 90后浪")).toBe("");
+  });
+
+  it("空值 / 过短 / UNKNOWN 被拒", () => {
+    expect(portfolioCodeError("")).toContain("请填写");
+    expect(portfolioCodeError("LCT")).toContain("至少 4 位");
+    expect(portfolioCodeError("unknown")).toContain("不是有效编码");
+  });
+
+  it("超长被拒（与后端 symbol 列宽 30 对齐）", () => {
+    expect(portfolioCodeError("LCT-一".repeat(10))).toContain("最长");
+  });
+
+  it("组合说明讲清余额口径（用户不能等着净值自动刷新）", () => {
+    expect(PORTFOLIO_HINT_TEXT).toContain("余额记账");
+    expect(PORTFOLIO_HINT_TEXT).toContain("没有公开净值");
   });
 });

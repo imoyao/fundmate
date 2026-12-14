@@ -29,4 +29,10 @@ describe("isRowBlocked：balance 品类不要求数量价格齐全", () => {
   it("bank_wealth 有 error 仍归问题行（豁免只针对缺字段，不掩盖错误）", () => {
     expect(isRowBlocked(row({ error: "解析失败" }))).toBe(false);
   });
+
+  it("#3647 portfolio 无份额无价格：不拦（组合按余额记账）", () => {
+    expect(isRowBlocked(row({ type: "portfolio", symbol: "LCT-90后浪" }))).toBe(
+      false
+    );
+  });
 });

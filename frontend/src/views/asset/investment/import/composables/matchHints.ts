@@ -46,6 +46,46 @@ export const MANUAL_HINT_TEXT =
 /** 手填代码的最长长度（银行理财登记编码 14 位 + 余量） */
 export const MANUAL_CODE_MAX = 20;
 
+/** 投顾组合自建码上限：与后端 positions.symbol 列宽（30）对齐 */
+export const PORTFOLIO_CODE_MAX = 30;
+
+/**
+ * 投顾组合自建码前缀。名录前缀（且慢 ZH / 天天 combo 等）**永不使用**——
+ * 将来理财通组合若升格进 advisor_portfolios，以同码为关联键（#3647 风险项约定）。
+ */
+export const PORTFOLIO_CODE_PREFIX = "LCT-";
+
+/** 「记为投顾组合」入口按钮文案（与「手动填代码」并排的第二个出口） */
+export const PORTFOLIO_ENTRY_TEXT = "记为投顾组合";
+
+/** 组合态输入框占位：预填默认码，让用户知道可以改 */
+export const PORTFOLIO_INPUT_PLACEHOLDER = "组合编码，如 LCT-90后浪";
+
+/** 组合态后果说明：讲清余额口径，避免用户等着净值自动刷新 */
+export const PORTFOLIO_HINT_TEXT =
+  "投顾组合（如理财通「一起投」）没有公开净值，按余额记账：买入累加市值、卖出扣减市值，导入后可随时手动改市值。";
+
+/** 生成自建码默认值：LCT- + 名称去空白大写，截到列宽 */
+export function defaultPortfolioCode(name: string): string {
+  const stem = (name ?? "").replace(/\s+/g, "").toUpperCase();
+  return (PORTFOLIO_CODE_PREFIX + stem).slice(0, PORTFOLIO_CODE_MAX);
+}
+
+/**
+ * 组合自建码校验（与 manualCodeError 同基线，另放行中文）：
+ * 组合码带中文才有辨识度（「LCT-90后浪」），名录校验不存在也正是这条路的意义。
+ * 同样必须挡住 `UNKNOWN`（isMissingCode 会把它判成缺码）。
+ */
+export function portfolioCodeError(input: string): string {
+  const code = normalizeManualCode(input);
+  if (!code) return "请填写组合编码";
+  if (code === "UNKNOWN" || code === "__CASH__") return "这不是有效编码";
+  if (!/^[0-9A-Z\u4e00-\u9fff][0-9A-Z\u4e00-\u9fff._-]{3,}$/.test(code))
+    return "至少 4 位，只能用中文、数字、字母、点、横线";
+  if (code.length > PORTFOLIO_CODE_MAX) return `最长 ${PORTFOLIO_CODE_MAX} 位`;
+  return "";
+}
+
 /**
  * 归一化手填代码：去空白、转大写。
  *

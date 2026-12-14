@@ -804,7 +804,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # orchestrator_commit / asset_search 各留 1~3 行接线（基线按下述条目回写）；
     # 模型在 domains/importers/models.py（不在本守卫扫描范围）。142/46/14 走
     # NEW_FILE_LIMITS 登记，max_func 46 是 record_import_aliases 的 upsert 主体。
-    "backend/app/services/importer/name_alias.py": {'lines': 142, 'max_func': 46, 'max_cc': 14},
+    # 2026-12-14 #3647：142→151 / max_func 46→49 / max_cc 15。组合行进别名表：
+    # record 写回带 asset_type（组合行 fund/portfolio 都记）、fill 命中组合别名时
+    # 连品类一起改写——投顾组合没有公开代码可反查，别名是它唯一的自动识别来源。
+    "backend/app/services/importer/name_alias.py": {'lines': 151, 'max_func': 49, 'max_cc': 15},
     "backend/app/services/importer/mappings.py": {'lines': 306, 'max_func': 3, 'max_cc': 1},
     # 2026-12-04 新增（010710 重复导入）：跨来源近似判重 + 落库前复核，从
     # orchestrator_parse / orchestrator_commit 各抽走一段去重逻辑（两个冻结文件
@@ -836,7 +839,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # max_func 107→70、max_cc 27→16 均为实测收紧（导入落库 43 passed）。
     # 2026-12-11 615→619（#3565 净值溯源）：_preview_row_to_record 增 nav_basis /
     # nav_source 透传（预览行是唯一信号源，commit 侧必须带回）；max_func / max_cc 未动。
-    "backend/app/services/importer/orchestrator_commit.py": {'lines': 623, 'max_func': 70, 'max_cc': 16},
+    # 2026-12-14 #3647：623→628 / max_func 70→71。balance-only 品类（投顾组合 /
+    # 银行理财）豁免常规数量/价格校验（份额恒 0、市值靠金额），判据取
+    # position_buy_command._BALANCE_ONLY_ASSET_TYPES，真正把关在写入侧。
+    "backend/app/services/importer/orchestrator_commit.py": {'lines': 628, 'max_func': 71, 'max_cc': 16},
     # 2026-12-10 架构审计批次 5：E 账户对账族（reconcile_holdings / _execute_cover /
     # attribute_holdings / get_reconciliation / _find_channel_position_id /
     # _build_conflict_item）整体搬到 orchestrator_reconcile.HoldingsReconcileMixin，

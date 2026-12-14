@@ -35,20 +35,29 @@ import {
 } from "./codeBinding";
 import { isMissingCode } from "./previewPredicates";
 import type { PreviewRow } from "./previewRow";
-import { manualCodeError, normalizeManualCode } from "./matchHints";
+import {
+  defaultPortfolioCode,
+  manualCodeError,
+  normalizeManualCode,
+  portfolioCodeError
+} from "./matchHints";
 
 export interface MissingItem {
   name: string;
   count: number;
 }
 
-/** 一张卡片的一条匹配记录（`manual` = 手填，没有名录名称） */
+/** 一张卡片的一条匹配记录（`manual` = 手填，没有名录名称；`portfolio` = 记为组合） */
 export interface MatchedInfo {
   code: string;
   name: string;
   applied: number;
   manual: boolean;
+  portfolio: boolean;
 }
+
+/** 手填态的模式：填普通代码 / 记为投顾组合（占位、校验、后果说明都不同） */
+export type ManualMode = "code" | "portfolio";
 
 /** 卡片视图模型：子组件只吃这个，不再自己算状态 */
 export interface MatchCardView {
@@ -61,6 +70,7 @@ export interface MatchCardView {
   loading: boolean;
   searched: boolean;
   manualOpen: boolean;
+  manualMode: ManualMode;
   manualCode: string;
 }
 
@@ -75,9 +85,17 @@ export interface UseFundMatchDrawerOptions {
   isOpen: () => boolean;
 }
 
-/** 匹配抽屉接纳的品类：基金（nav）+ 银行理财/养老保障/资管（balance）。
- *  聚合搜索还会返回股票/指数等，理财通缺码行不该被绑到那些品类上，故在此收窄。 */
-const MATCHABLE_ASSET_TYPES = new Set(["fund", "money_fund", "bank_wealth"]);
+/** 匹配抽屉接纳的品类：基金（nav）+ 银行理财/养老保障/资管/投顾组合（balance）。
+ *  聚合搜索还会返回股票/指数等，缺码行不该被绑到那些品类上，故在此收窄。 */
+const MATCHABLE_ASSET_TYPES = new Set([
+  "fund",
+  "money_fund",
+  "bank_wealth",
+  "portfolio"
+]);
+
+/** balance 记账品类：无净值可回填、类型分流写 balance 口径（#3647 加入组合） */
+const BALANCE_PRODUCT_TYPES = new Set(["bank_wealth", "portfolio"]);
 
 export function useFundMatchDrawer(opts: UseFundMatchDrawerOptions) {
   // 搜索状态
@@ -107,9 +125,11 @@ export function useFundMatchDrawer(opts: UseFundMatchDrawerOptions) {
    */
   const rebinding = reactive<Record<string, boolean>>({});
 
-  // 手填态：搜不到的产品只能填代码（银行理财 / 养老保障 / 私募不在名录里）
+  // 手填态：搜不到的产品只能填代码（银行理财 / 养老保障 / 私募不在名录里），
+  // 或走「记为投顾组合」（#3647）。manualMode 区分两种态：占位 / 校验 / 文案各自一套。
   const manualOpen = reactive<Record<string, boolean>>({});
   const manualInputs = reactive<Record<string, string>>({});
+  const manualModes = reactive<Record<string, ManualMode>>({});
 
   /**
    * 抽屉自己的列表（#3625）。
@@ -139,6 +159,7 @@ export function useFundMatchDrawer(opts: UseFundMatchDrawerOptions) {
       loading: !!searchLoading[item.name],
       searched: !!searchedNames[item.name],
       manualOpen: !!manualOpen[item.name],
+      manualMode: manualModes[item.name] ?? "code",
       manualCode: manualInputs[item.name] ?? ""
     }))
   );
@@ -194,7 +215,8 @@ export function useFundMatchDrawer(opts: UseFundMatchDrawerOptions) {
     code: string,
     displayName: string,
     productType: string | null,
-    manual: boolean
+    manual: boolean,
+    portfolio = false
   ): number | null {
     const targetRows = targetRowsOf(fundName);
     if (!targetRows.length) {
@@ -216,17 +238,19 @@ export function useFundMatchDrawer(opts: UseFundMatchDrawerOptions) {
       code,
       name: displayName,
       applied: targetRows.length,
-      manual
+      manual,
+      portfolio
     };
     delete rebinding[fundName];
     delete manualOpen[fundName];
     delete manualInputs[fundName];
+    delete manualModes[fundName];
     opts.onChanged();
 
     // 净值 / 份额回填是后续补强：写完再刷一次向导，让依赖价格的行回到可勾选态。
-    // balance 品类（银行理财 / 养老保障）没有净值可取，跳过——否则会白打一轮网络
-    // 再把行标成「缺净值」，反而把正确的余额口径弄脏。
-    if (productType !== "bank_wealth") {
+    // balance 品类（银行理财 / 养老保障 / 投顾组合）没有净值可取，跳过——否则会
+    // 白打一轮网络再把行标成「缺净值」，反而把正确的余额口径弄脏。
+    if (!productType || !BALANCE_PRODUCT_TYPES.has(productType)) {
       void fillNavForRows(targetRows).then(() => opts.onChanged());
     }
     return targetRows.length;
@@ -237,21 +261,22 @@ export function useFundMatchDrawer(opts: UseFundMatchDrawerOptions) {
     const selected = (searchResults[fundName] || []).find(f => f.code === code);
     if (!selected) return;
 
-    // 品类分流：银行理财/养老保障走 balance（份额恒 0、市值靠金额），
-    // 不改 type 会让后端落库按 nav 判、直接 ValueError（见 bank-wealth 导入口径文档）。
-    // 反向也要管：理财候选换成基金候选时把 type 还原，否则余额口径带进基金行。
-    const isBankWealth = selected.asset_type === "bank_wealth";
+    // 品类分流：balance 品类（银行理财/养老保障/投顾组合）走 balance（份额恒 0、
+    // 市值靠金额），不改 type 会让后端落库按 nav 判、直接 ValueError（见
+    // bank-wealth 导入口径文档；组合同判据见 position_buy_command._BALANCE_ONLY）。
+    // 反向也要管：balance 候选换成基金候选时把 type 还原，否则余额口径带进基金行。
+    const isBalance = BALANCE_PRODUCT_TYPES.has(selected.asset_type);
     const applied = bindRows(
       fundName,
       selected.code,
       selected.name,
-      isBankWealth ? "bank_wealth" : "fund",
+      isBalance ? selected.asset_type : "fund",
       false
     );
     if (applied === null) return;
     ElMessage.success(
       `已为「${fundName}」匹配 ${selected.code}，应用 ${applied} 条` +
-        (isBankWealth ? "；银行理财按余额记账，市值需手动更新" : "")
+        (isBalance ? "；按余额记账，市值需手动更新" : "")
     );
   }
 
@@ -263,18 +288,30 @@ export function useFundMatchDrawer(opts: UseFundMatchDrawerOptions) {
    */
   function confirmManual(fundName: string) {
     const raw = manualInputs[fundName] ?? "";
-    const error = manualCodeError(raw);
+    const isPortfolio = (manualModes[fundName] ?? "code") === "portfolio";
+    const error = isPortfolio ? portfolioCodeError(raw) : manualCodeError(raw);
     if (error) {
       ElMessage.warning(error);
       return;
     }
-    const applied = bindRows(
-      fundName,
-      normalizeManualCode(raw),
-      fundName,
-      null,
-      true
-    );
+    const code = normalizeManualCode(raw);
+    if (isPortfolio) {
+      // 记为投顾组合（#3647）：本地自建身份，type 改 portfolio 走 balance 落库
+      const applied = bindRows(
+        fundName,
+        code,
+        fundName,
+        "portfolio",
+        true,
+        true
+      );
+      if (applied === null) return;
+      ElMessage.success(
+        `「${fundName}」已记为投顾组合（${code}），应用 ${applied} 条；按余额记账，市值可手动更新`
+      );
+      return;
+    }
+    const applied = bindRows(fundName, code, fundName, null, true);
     if (applied === null) return;
     ElMessage.success(
       `已手填「${fundName}」的代码，应用 ${applied} 条；该代码未经名录校验`
@@ -295,6 +332,7 @@ export function useFundMatchDrawer(opts: UseFundMatchDrawerOptions) {
     rebinding[fundName] = true;
     if (current?.manual) {
       manualOpen[fundName] = true;
+      manualModes[fundName] = current.portfolio ? "portfolio" : "code";
       manualInputs[fundName] = current.code;
       return;
     }
@@ -306,7 +344,20 @@ export function useFundMatchDrawer(opts: UseFundMatchDrawerOptions) {
   function openManual(fundName: string) {
     const current = matchedMap[fundName];
     manualOpen[fundName] = true;
-    manualInputs[fundName] = current?.manual ? current.code : "";
+    manualModes[fundName] = "code";
+    manualInputs[fundName] =
+      current?.manual && !current.portfolio ? current.code : "";
+  }
+
+  /** 打开「记为投顾组合」态：预填默认自建码（LCT- 名称缩略），可改 */
+  function openPortfolioManual(fundName: string) {
+    const current = matchedMap[fundName];
+    manualOpen[fundName] = true;
+    manualModes[fundName] = "portfolio";
+    manualInputs[fundName] =
+      current?.manual && current.portfolio
+        ? current.code
+        : defaultPortfolioCode(fundName);
   }
 
   /**
@@ -318,6 +369,7 @@ export function useFundMatchDrawer(opts: UseFundMatchDrawerOptions) {
   function closeManual(fundName: string) {
     delete manualOpen[fundName];
     delete manualInputs[fundName];
+    delete manualModes[fundName];
     if (matchedMap[fundName]) delete rebinding[fundName];
   }
 
@@ -351,6 +403,7 @@ export function useFundMatchDrawer(opts: UseFundMatchDrawerOptions) {
     delete rebinding[fundName];
     delete manualOpen[fundName];
     delete manualInputs[fundName];
+    delete manualModes[fundName];
     // 回到可搜索态：把关键字复位成产品名，并清掉上一次的候选与「搜过」标
     searchInputs[fundName] = fundName;
     delete searchResults[fundName];
@@ -398,6 +451,7 @@ export function useFundMatchDrawer(opts: UseFundMatchDrawerOptions) {
         delete rebinding[name];
         delete manualOpen[name];
         delete manualInputs[name];
+        delete manualModes[name];
       }
     }
 
@@ -423,6 +477,7 @@ export function useFundMatchDrawer(opts: UseFundMatchDrawerOptions) {
     confirmManual,
     startRebind,
     openManual,
+    openPortfolioManual,
     closeManual,
     setManualInput,
     clearMatch
