@@ -23,16 +23,39 @@
 
 from typing import Any, Tuple
 
+from app.core.constants import ValuationMode
 from app.services.importer.mappings import BusinessType
+from app.services.position_buy_command import _BALANCE_ONLY_ASSET_TYPES
 from app.services.position_sell_import import process_sell_or_withdraw_import
 from app.services.position_service import PositionService
 
 UNSUPPORTED = object()
 
 
+def _inject_balance_mode_for_import(data: dict) -> None:
+    """导入侧给 balance-only 品类补 ``valuation_mode``（#理财通非基金产品导入）。
+
+    为什么在派发层补、而不是让导入链每一处都传：``run_buy_or_deposit`` 的
+    ``mode = data.get('valuation_mode') or NAV`` 缺省 nav，而导入链路
+    （``_build_import_data`` → 本模块）全程不带这个键。若用户把一行标成
+    ``bank_wealth``（理财通的非基金产品）却没补 mode，写入侧
+    ``_assert_balance_only_asset_type`` 会直接抛 ValueError，导入当场失败。
+
+    判据取后端的权威集合 ``_BALANCE_ONLY_ASSET_TYPES``（D70），不在前端复制一份；
+    调用方**显式**传了 mode 时不覆盖（快速记账的 balance 走那条路）。只作用于
+    buy/deposit——卖出/分红不建仓，无计价模式可言。
+    """
+    if data.get('valuation_mode'):
+        return
+    asset_type = data.get('asset_type') or data.get('type')
+    if asset_type in _BALANCE_ONLY_ASSET_TYPES:
+        data['valuation_mode'] = ValuationMode.BALANCE.value
+
+
 def dispatch_standard_operation(db, data: dict, business_type: str) -> Tuple[Any, bool]:
     """按业务类型派发到持仓命令，返回 ``(position, is_orphan)``。"""
     if business_type in (BusinessType.BUY.code, BusinessType.DEPOSIT.code):
+        _inject_balance_mode_for_import(data)
         return PositionService.process_buy_or_deposit(db, data), False
     if business_type in (BusinessType.SELL.code, BusinessType.WITHDRAW.code):
         outcome = process_sell_or_withdraw_import(db, data)
