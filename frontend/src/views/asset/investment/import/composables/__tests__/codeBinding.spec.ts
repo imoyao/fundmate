@@ -20,8 +20,10 @@ import {
   fillNavForRows,
   missingFundGroupsOf,
   productNamesOf,
+  restoreCodeBinding,
   setRowsCode,
-  setRowsProductType
+  setRowsProductType,
+  snapshotCodeBinding
 } from "../codeBinding";
 import type { PreviewRow } from "../previewRow";
 
@@ -163,6 +165,58 @@ describe("品类改写 = 改 type + 作废指纹（银行理财导入分流）",
 
     expect(rows[0].type).toBe("fund");
     expect(rows[0].hash_stale).toBe(true);
+  });
+});
+
+describe("撤回匹配 = 回到补码之前（不是清成空串）", () => {
+  it("原本是 UNKNOWN 的行撤回后仍是 UNKNOWN", () => {
+    const target = row({ symbol: "UNKNOWN" });
+    const snap = snapshotCodeBinding([target]);
+
+    setRowsCode([target], "000356");
+    expect(target.symbol).toBe("000356");
+
+    expect(restoreCodeBinding([target], snap)).toBe(1);
+    expect(target.symbol).toBe("UNKNOWN");
+    expect(target.hash_stale).toBe(true);
+  });
+
+  it("品类一起还原：银行理财候选撤回后回到 fund", () => {
+    const target = row({ symbol: "UNKNOWN", type: "fund" });
+    const snap = snapshotCodeBinding([target]);
+
+    setRowsCode([target], "Z7001");
+    setRowsProductType([target], "bank_wealth");
+
+    restoreCodeBinding([target], snap);
+    expect(target.symbol).toBe("UNKNOWN");
+    expect(target.type).toBe("fund");
+  });
+
+  it("不在快照里的行一个都不碰（同名行原本就带码）", () => {
+    const matched = row({ symbol: "UNKNOWN" });
+    const untouched = row({ symbol: "110011" });
+    const snap = snapshotCodeBinding([matched]);
+
+    setRowsCode([matched], "000356");
+    // 传「同名全部行」进来：手工补过码的那行不在快照里，不能被顺手改掉
+    expect(restoreCodeBinding([matched, untouched], snap)).toBe(1);
+
+    expect(matched.symbol).toBe("UNKNOWN");
+    expect(untouched.symbol).toBe("110011");
+    expect(untouched.hash_stale).toBeUndefined();
+  });
+
+  it("反向探针：旧的「清成空串」会丢掉 UNKNOWN 这个原值（证明本用例非恒真）", () => {
+    const target = row({ symbol: "UNKNOWN" });
+    const snap = snapshotCodeBinding([target]);
+
+    setRowsCode([target], "000356");
+    // 旧实现就是这一句：清成空串
+    setRowsCode([target], "");
+
+    expect(target.symbol).toBe("");
+    expect(target.symbol).not.toBe(snap[0].symbol);
   });
 });
 
