@@ -2,7 +2,7 @@
 <template>
   <el-drawer
     :model-value="visible"
-    title="匹配基金代码"
+    :title="DRAWER_TITLE"
     size="540px"
     direction="rtl"
     destroy-on-close
@@ -10,7 +10,7 @@
   >
     <div class="fund-match-body">
       <p class="match-desc">
-        以下基金缺少代码，请根据名称搜索匹配。选中后将自动应用到所有同名记录。
+        {{ DRAWER_DESC }}
       </p>
 
       <div v-for="item in missingFundNames" :key="item.name" class="match-card">
@@ -26,7 +26,7 @@
             filterable
             remote
             reserve-keyword
-            placeholder="输入代码或名称搜索"
+            :placeholder="MATCH_SEARCH_PLACEHOLDER"
             :remote-method="(keyword: string) => searchFund(keyword, item.name)"
             :loading="searchLoading[item.name]"
             default-first-option
@@ -42,6 +42,18 @@
               @click="applyMatch(item.name, fund.code)"
             />
           </el-select>
+          <!-- 搜过且 0 条才提示：静默空结果会被读成「搜索坏了 / 系统支持这类产品」 -->
+          <p
+            v-if="
+              shouldShowNoMatchHint(
+                searchResults[item.name],
+                !!searchedNames[item.name]
+              )
+            "
+            class="match-no-result"
+          >
+            {{ NO_MATCH_HINT_TEXT }}
+          </p>
         </div>
 
         <!-- 已匹配状态：显示结果和清除按钮 -->
@@ -68,9 +80,13 @@
 
       <div v-if="allMatched" class="all-matched-tip">
         <SoftBanner variant="success" icon="ep:circle-check-filled" dense>
-          所有基金已匹配完成
+          所有产品已匹配完成
         </SoftBanner>
       </div>
+      <!-- 未全部匹配时常驻：把「不填」的真实后果说在前面，而不是让用户以为只是少几个标记 -->
+      <p v-else class="match-skip-hint">
+        {{ UNMATCHED_SKIP_HINT }}
+      </p>
     </div>
   </el-drawer>
 </template>
@@ -82,6 +98,14 @@ import { IconifyIconOffline } from "@/components/ReIcon";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import { searchAssets } from "@/api/search";
 import type { AssetSearchResult } from "@/api/search";
+import {
+  DRAWER_DESC,
+  DRAWER_TITLE,
+  MATCH_SEARCH_PLACEHOLDER,
+  NO_MATCH_HINT_TEXT,
+  UNMATCHED_SKIP_HINT,
+  shouldShowNoMatchHint
+} from "../composables/matchHints";
 import {
   fillNavForRows,
   setRowsCode,
@@ -110,8 +134,11 @@ const emit = defineEmits<{
 const searchResults = reactive<Record<string, AssetSearchResult[]>>({});
 const searchLoading = reactive<Record<string, boolean>>({});
 const searchInputs = reactive<Record<string, string>>({});
+// 「这次真的搜过并拿到结果」——与「刚打开、搜索框还预填着产品名」区分开。
+// 不区分就会一进抽屉就满屏「未搜到」，把「什么都没发生」说成「搜过了没有」。
+const searchedNames = reactive<Record<string, boolean>>({});
 
-// 已匹配状态: { 基金名称 → 匹配到的基金对象 }
+// 已匹配状态: { 产品名 → 匹配到的产品对象 }
 const matchedMap = reactive<
   Record<string, { code: string; name: string } | null>
 >({});
@@ -144,8 +171,13 @@ async function searchFund(keyword: string, fundName: string) {
     searchResults[fundName] = (res?.data ?? []).filter(item =>
       MATCHABLE_ASSET_TYPES.has(item.asset_type)
     );
+    // 只有「请求成功返回」才算搜过。失败时不置位，否则会对用户说
+    // 「不在名录里」——而实际是搜索坏了，两者处理方式完全不同。
+    searchedNames[fundName] = true;
   } catch {
     searchResults[fundName] = [];
+    searchedNames[fundName] = false;
+    ElMessage.warning("搜索失败，请稍后重试");
   } finally {
     searchLoading[fundName] = false;
   }
@@ -184,9 +216,9 @@ async function applyMatch(fundName: string, code: string) {
     void fillNavForRows(matchedRows).then(() => emit("match-complete"));
   }
 
-  // 检查是否所有缺失基金都已匹配，如果是则自动关闭抽屉
+  // 检查是否所有缺失产品都已匹配，如果是则自动关闭抽屉
   if (props.missingFundNames.every(item => matchedMap[item.name])) {
-    ElMessage.success("所有基金已匹配完成，抽屉即将关闭");
+    ElMessage.success("所有产品已匹配完成，抽屉即将关闭");
     setTimeout(() => {
       drawerVisible.value = false;
     }, 800);
@@ -220,6 +252,7 @@ watch(
       // 重置搜索状态
       Object.keys(searchResults).forEach(k => delete searchResults[k]);
       Object.keys(searchLoading).forEach(k => delete searchLoading[k]);
+      Object.keys(searchedNames).forEach(k => delete searchedNames[k]);
       Object.keys(matchedMap).forEach(k => delete matchedMap[k]);
 
       // 预填搜索框
@@ -232,7 +265,7 @@ watch(
 
 watch(allMatched, val => {
   if (val) {
-    ElMessage.success("所有基金已匹配完成");
+    ElMessage.success("所有产品已匹配完成");
     // 稍微延迟后关闭，让用户看到所有卡片都已完成
     setTimeout(() => {
       drawerVisible.value = false;
@@ -248,6 +281,22 @@ watch(allMatched, val => {
 
 .match-desc {
   margin-bottom: 20px;
+  font-size: var(--text-label);
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+/* 「搜过且 0 条」：用警示色，与「搜索框还有候选」区分开；不写裸 font-size（stylelint 禁） */
+.match-no-result {
+  margin: 8px 2px 0;
+  font-size: var(--text-label);
+  line-height: 1.6;
+  color: var(--el-color-warning);
+}
+
+/* 未全部匹配时常驻的后果说明：中性色，不与错误提示抢注意力 */
+.match-skip-hint {
+  margin: 16px 2px 0;
   font-size: var(--text-label);
   line-height: 1.6;
   color: var(--text-secondary);
