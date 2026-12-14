@@ -23,7 +23,7 @@ from decimal import Decimal
 import pytest
 
 from app.services.import_records import StandardTransactionRecord
-from app.services.importer.base import is_missing_symbol
+from app.services.importer.missing_symbols import is_missing_symbol
 from app.services.importer.orchestrator_parse import ParsingMixin
 
 
