@@ -29,6 +29,10 @@
     <!-- ✅ 核心修复：在外层增加一个 div，保证 <Transition> 动画时只有一个根节点 -->
     <div class="w-full">
       <!-- 加载状态：结构匹配的骨架屏。阈值控制（200ms）在 script 侧：请求太快则不显示，避免闪屏 -->
+      <!-- 重复请求修复：内容块用 v-if="!loading" 而非骨架的 v-else。
+           loading 只 true→false 翻一次，showSkeleton 的 200ms 阈值翻转只管骨架、
+           不再卸载内容区——否则内容区会被「先挂载发请求→销毁→再挂载发请求」，
+           真机实测 cash-flow / cleared-cycles / benchmark-excess 各请求两次。 -->
       <PageSkeleton
         v-if="loading && showSkeleton"
         :cards="3"
@@ -36,7 +40,7 @@
         :table-rows="6"
       />
 
-      <template v-else>
+      <template v-if="!loading">
         <!-- 页内导航（#2739）：<xl 顶部锚点胶囊；xl+ 由正文右侧的目录 rail
              （PageToc）接管。两级互斥，条目由 usePageNav 按 DOM 里真实渲染的
              nav-* 锚点动态生成——整块不渲染的区块（如类现金为 0）自动不留死链。
