@@ -31,13 +31,15 @@
             :loading="searchLoading[item.name]"
             default-first-option
             class="match-select"
-            @change="(code: string) => applyMatch(item.name, code)"
           >
+            <!-- 不能只靠 el-select 的 change：用户直接搜代码时，关键字与选项
+                 value 相同，change 不会触发，选了跟没选一样（#3614）。 -->
             <el-option
               v-for="fund in searchResults[item.name] || []"
               :key="fund.code"
               :label="`${fund.name} (${fund.code})`"
               :value="fund.code"
+              @click="applyMatch(item.name, fund.code)"
             />
           </el-select>
         </div>
@@ -81,6 +83,7 @@ import SoftBanner from "@/components/SoftBanner/index.vue";
 import { searchFunds } from "@/api/funds";
 import type { FundSearchItem } from "@/api/funds";
 import { fillNavForRows, setRowsCode } from "../composables/codeBinding";
+import { isMissingCode } from "../composables/previewPredicates";
 import type { PreviewRow } from "../composables/previewRow";
 
 interface MissingItem {
@@ -145,17 +148,20 @@ async function applyMatch(fundName: string, code: string) {
 
   // 1. 收集同名缺码行；写码与作废指纹走同一实现（见 codeBinding.ts）
   const matchedRows = props.previewData.filter(
-    row => row.name === fundName && !row.symbol
+    row => row.name === fundName && isMissingCode(row)
   );
   setRowsCode(matchedRows, code);
 
-  // 2. 为这些行回填净值 / 份额（缺金额或无日期由共享实现自己跳过）
-  await fillNavForRows(matchedRows);
-
+  // 2. 先落「已匹配」态并刷新向导。净值回填走网络（JSONP），弱网下可能挂很久；
+  //    若把成功态压在 await 后面，用户点完选项只会看到输入框变了、卡片没反应。
   matchedMap[fundName] = { code: selected.code, name: selected.name };
   ElMessage.success(
     `已为「${fundName}」匹配 ${selected.code}，应用 ${matchedRows.length} 条`
   );
+  emit("match-complete");
+
+  // 3. 净值 / 份额回填是后续补强：写完再刷一次向导，让依赖价格的行回到可勾选态。
+  void fillNavForRows(matchedRows).then(() => emit("match-complete"));
 
   // 检查是否所有缺失基金都已匹配，如果是则自动关闭抽屉
   if (props.missingFundNames.every(item => matchedMap[item.name])) {
@@ -164,15 +170,18 @@ async function applyMatch(fundName: string, code: string) {
       drawerVisible.value = false;
     }, 800);
   }
-
-  emit("match-complete");
 }
 // 清除匹配
 function clearMatch(fundName: string) {
+  // 只撤本抽屉刚写进去的那个代码：同名行里原本就带码的（用户手工补过、
+  // 或券商本来就给了代码）不属于本次匹配，一并清掉会静默改坏身份键。
+  const assigned = matchedMap[fundName]?.code;
   // 清码同样改了身份键：若这张已被前一次补码标记过，标记必须留着——
   // 否则「补了又清」会让行回到「旧 hash 看起来仍然有效」的假象（见 codeBinding.ts）
   setRowsCode(
-    props.previewData.filter(row => row.name === fundName && row.symbol),
+    props.previewData.filter(
+      row => row.name === fundName && assigned && row.symbol === assigned
+    ),
     ""
   );
   delete matchedMap[fundName];

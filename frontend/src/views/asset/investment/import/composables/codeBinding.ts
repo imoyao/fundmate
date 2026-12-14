@@ -21,10 +21,34 @@
 
 import { navCache } from "@/composables/useNavCache";
 import { markHashStale, type PreviewRow } from "./previewRow";
+import { isMissingCode } from "./previewPredicates";
 
 /** 目标行覆盖的产品名（去重、去空白；空名称自成一组「未命名」）。 */
 export function productNamesOf(rows: PreviewRow[]): string[] {
   return [...new Set(rows.map(row => (row.name ?? "").trim()))];
+}
+
+export interface MissingFundGroup {
+  name: string;
+  count: number;
+}
+
+/**
+ * 基金匹配抽屉的候选清单。
+ *
+ * 与「代码未匹配」分区共用 {@link isMissingCode}：券商解析出的缺码既有空串，
+ * 也有字面量 `UNKNOWN`。抽屉早先只认空串，于是分区报 47 只、抽屉却一张
+ * 卡片都没有——用户看到的就是「按钮点了没反应」。
+ */
+export function missingFundGroupsOf(rows: PreviewRow[]): MissingFundGroup[] {
+  const groups = new Map<string, number>();
+  rows.forEach(row => {
+    if (row.type !== "fund" || !isMissingCode(row)) return;
+    const name = (row.name ?? "").trim();
+    if (!name) return;
+    groups.set(name, (groups.get(name) ?? 0) + 1);
+  });
+  return [...groups].map(([name, count]) => ({ name, count }));
 }
 
 export interface BulkCodeScope {
