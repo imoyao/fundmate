@@ -41,6 +41,7 @@ from loguru import logger
 from sqlalchemy.orm import Session
 
 from app.core.constants import OwnershipStatus
+from app.core.markets import market_currency
 from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.positions.state import derive_state_from_txns, mark_position_cleared
@@ -178,14 +179,16 @@ def rebuild_position_from_txns(
     from app.services.position_service import _silent_reconcile_watchlist  # noqa: PLC0415
 
     first = txns[0]
+    # market/currency 按流水 symbol 推导（此前写死 CN_A/CNY，HK 持仓重建即错口径）
+    market, currency = market_currency(first.symbol or '')
     new_pos = Position(
         ledger_id=first.ledger_id,
         family_id=first.family_id,
         symbol=first.symbol or '',
         name=first.position_name or first.symbol or '',
         asset_type=first.asset_type,
-        market='CN_A',
-        currency='CNY',
+        market=market,
+        currency=currency,
         quantity=net_qty,
         avg_price=avg_price_units,
         current_price=avg_price_units,

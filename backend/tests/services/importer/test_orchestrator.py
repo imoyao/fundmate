@@ -1615,3 +1615,76 @@ def test_commit_from_preview_keeps_parser_source(db):
     assert txn.source == 'licaitong_fund', '流水来源必须保留解析器来源，不得退回 manual'
     position = db.query(Position).filter(Position.ledger_id == ledger.id, Position.symbol == '160222').one()
     assert position.source == 'licaitong_fund', '新建持仓与流水同源（#1232 决策 11）'
+
+
+def test_commit_hk_stock_position_lands_cn_hk_hkd(db):
+    """港股流水建仓 → 持仓 (CN_HK, HKD)：此前写死 CN_A/CNY，市值汇率恒 1:1 失真。
+
+    真库实证 positions 1041/1129（HK03690 美团）；推导唯一真相源 `core.markets.market_currency`。
+    """
+    ledger = Ledger(name='港股', ledger_type='stock', family_id=1)
+    db.add(ledger)
+    db.commit()
+
+    orch = ImportOrchestrator(db, family_id=1)
+    row = {
+        'symbol': 'HK03690',
+        'name': '美团-W',
+        'type': 'stock',
+        'op_type': 'buy',
+        'amount': 14800.0,
+        'quantity': 200.0,
+        'price': 74.0,
+        'fee': 0.0,
+        'trade_date': '2026-09-14',
+        'account_name': '',
+        'ledger_id': ledger.id,
+        'source': 'ths_stock',
+        'import_hash': 'hk-h1',
+    }
+    result = orch.commit_from_preview([row])
+    assert result['imported'] == 1, result
+
+    position = db.query(Position).filter_by(symbol='HK03690').one()
+    assert position.market == 'CN_HK'
+    assert position.currency == 'HKD'
+
+
+def test_build_import_data_a_share_keeps_cn_a_cny(db):
+    """A 股默认口径不回归：CN_A/CNY（全量存量同口径）。"""
+    orch = ImportOrchestrator(db, family_id=1)
+    record = StandardTransactionRecord(
+        symbol='600519',
+        name='贵州茅台',
+        asset_type='stock',
+        business_type='buy',
+        account_name='测试账户',
+        trade_date=date(2026, 9, 14),
+        confirm_date=date(2026, 9, 14),
+        shares=Decimal('100'),
+        nav=Decimal('1500'),
+        amount=Decimal('150000'),
+    )
+    data = orch._build_import_data(record)
+    assert data['market'] == 'CN_A'
+    assert data['currency'] == 'CNY'
+
+
+def test_build_import_data_hk_symbol_derives_cn_hk_hkd(db):
+    """解析层（AI/文件导入的 data 构造点）同样按 symbol 推导。"""
+    orch = ImportOrchestrator(db, family_id=1)
+    record = StandardTransactionRecord(
+        symbol='HK03690',
+        name='美团-W',
+        asset_type='stock',
+        business_type='buy',
+        account_name='测试账户',
+        trade_date=date(2026, 9, 14),
+        confirm_date=date(2026, 9, 14),
+        shares=Decimal('200'),
+        nav=Decimal('74'),
+        amount=Decimal('14800'),
+    )
+    data = orch._build_import_data(record)
+    assert data['market'] == 'CN_HK'
+    assert data['currency'] == 'HKD'

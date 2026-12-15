@@ -16,6 +16,7 @@ from sqlalchemy import func
 
 from app.core.constants import PositionSource
 from app.core.exceptions import ErrorCode, SBException
+from app.core.markets import market_currency
 from app.core.money import Money
 from app.core.symbol_utils import strip_exchange_prefix
 from app.core.time_utils import today_shanghai
@@ -444,17 +445,18 @@ class HoldingsMixin(HoldingsReconcileMixin):
             meta.market_value = Money.yuan_to_cents(row['amount']) if row.get('amount') else None
             meta.source_import_id = row.get('source_import_id')
         else:
+            _mk, _cur = market_currency(symbol)
             position = Position(
                 symbol=symbol,
                 name=row.get('name') or symbol,
-                market='CN_A',
+                market=_mk,
                 asset_type=row.get('type', 'fund'),
                 ledger_id=None,  # §12.2：影子记录不挂任何 Ledger
                 account_name=row.get('account_name', ''),
                 quantity=qty_units,
                 avg_price=price_units,
                 current_price=price_units,
-                currency=row.get('currency', 'CNY'),
+                currency=row.get('currency') or _cur,
                 confirm_date=snapshot_date,
                 allocation='longterm',
                 import_hash=import_hash,

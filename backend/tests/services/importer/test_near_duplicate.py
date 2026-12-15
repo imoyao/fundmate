@@ -77,6 +77,40 @@ def test_near_duplicate_matches_across_source_and_nav_precision(db):
     assert row['duplicate_of'] == {'id': old.id, 'confirm_date': '2025-09-24', 'amount': 1000.01}
 
 
+def test_near_duplicate_matches_dividend_cash_against_old_dividend(db):
+    """#142 派息重复（家庭级链路）：库内旧口径 ``dividend`` vs AI 导入行
+    ``dividend_cash``——归一键（:func:`mappings.dup_type_key`）两侧共用。"""
+    ledger = _ledger(db)
+    old = _existing(
+        db,
+        ledger,
+        symbol='OF017787',
+        txn_type='dividend',
+        trade_date=datetime(2026, 12, 10),
+        confirm_date=date(2026, 12, 10),
+        quantity=0,
+        price=0,
+        amount=25000,
+        import_hash='old-dividend',
+    )
+    row = _row(
+        ledger.id,
+        symbol='OF017787',
+        op_type='dividend_cash',
+        trade_date='2026-12-10',
+        confirm_date='2026-12-10',
+        amount=250.0,
+        quantity=0.0,
+        price=0,
+        import_hash='new-dividend',
+    )
+
+    mark_duplicates(db, 1, [row])
+
+    assert row['is_duplicate'] is True
+    assert row['duplicate_of']['id'] == old.id
+
+
 def test_near_duplicate_ignores_trade_date_drift(db):
     """申请日差一天不算不同：各来源对 T / T+1 的记法不一致，只有确认日可比。"""
     ledger = _ledger(db)

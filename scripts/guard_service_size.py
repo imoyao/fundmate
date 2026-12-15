@@ -823,7 +823,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # record 写回带 asset_type（组合行 fund/portfolio 都记）、fill 命中组合别名时
     # 连品类一起改写——投顾组合没有公开代码可反查，别名是它唯一的自动识别来源。
     "backend/app/services/importer/name_alias.py": {'lines': 151, 'max_func': 49, 'max_cc': 15},
-    "backend/app/services/importer/mappings.py": {'lines': 306, 'max_func': 3, 'max_cc': 1},
+    "backend/app/services/importer/mappings.py": {'lines': 330, 'max_func': 10, 'max_cc': 2},
     # 2026-12-04 新增（010710 重复导入）：跨来源近似判重 + 落库前复核，从
     # orchestrator_parse / orchestrator_commit 各抽走一段去重逻辑（两个冻结文件
     # 因此收紧：parse 561→549 / 101→89 / 34→27，commit 563→562 / 217→213）。
@@ -831,7 +831,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-14 导入来源透传 + 同额份额容差（ledger 15 重复导入）按 --report 回写两项，
     # 理由留痕：near_duplicate 264→270（判据 4 分档 + 常量）、orchestrator_parse 509→515
     # （来源白名单 + 条件下发，防空串/未知值被模型校验拒收整条记录）。
-    "backend/app/services/importer/near_duplicate.py": {'lines': 270, 'max_func': 46, 'max_cc': 19},
+    "backend/app/services/importer/near_duplicate.py": {'lines': 271, 'max_func': 46, 'max_cc': 19},
     "backend/app/services/importer/orchestrator.py": {'lines': 35, 'max_func': 4, 'max_cc': 1},
     # 2026-12-04 按 --report 实测回写（559→563，真实代码增长、非放宽阈值）：AI 识别在预览
     # 表里补选代码后必须按新 symbol 重算 import_hash（旧 hash 是按空 symbol 算的），
@@ -862,7 +862,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # attribute_holdings / get_reconciliation / _find_channel_position_id /
     # _build_conflict_item）整体搬到 orchestrator_reconcile.HoldingsReconcileMixin，
     # HoldingsMixin 改为继承它；按 --report 实测 1202→734 / 120→116 / 27→24。
-    "backend/app/services/importer/orchestrator_holdings.py": {'lines': 734, 'max_func': 116, 'max_cc': 24},
+    "backend/app/services/importer/orchestrator_holdings.py": {'lines': 736, 'max_func': 116, 'max_cc': 24},
     # 2026-12-04 收紧（非放宽）：精确指纹去重段整体下沉 near_duplicate.mark_duplicates，
     # 原地只留一行调用 ⇒ 561→549 / 101→89 / 34→27。
     # 2026-12-06 549→547：净值补齐改走 importer/nav_fill.navs_on_or_before（成交净值落在
@@ -885,7 +885,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-14 缺码判据统一（导入重复匹配根因修复）：515→517（+2）——is_missing_symbol
     # 判据下沉到新文件 importer/missing_symbols.py（20/3/2，走 NEW_FILE_LIMITS 登记），
     # 本文件只留 1 行 import 与 1 行注释；base.py 原型实现整体撤回（215 不变），不重取基线。
-    "backend/app/services/importer/orchestrator_parse.py": {'lines': 523, 'max_func': 108, 'max_cc': 28},
+    "backend/app/services/importer/orchestrator_parse.py": {'lines': 526, 'max_func': 108, 'max_cc': 28},
     "backend/app/services/importer/parsers/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     # 2026-12-06 224→234（真实语义修复，非放宽阈值）：支付宝钱包账单只给「交易创建时间」，
     # 原实现把它塞进 confirm_date（把 T 日当确认日用）。改为 trade_date=创建时间、
@@ -1054,7 +1054,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/portfolio_service.py": {'lines': 520, 'max_func': 118, 'max_cc': 19},
     "backend/app/services/position_aggregation.py": {'lines': 624, 'max_func': 163, 'max_cc': 47},
     "backend/app/core/price_basis.py": {'lines': 84, 'max_func': 10, 'max_cc': 4},
-    "backend/app/services/position_buy_command.py": {'lines': 691, 'max_func': 79, 'max_cc': 11},
+    "backend/app/services/position_buy_command.py": {'lines': 697, 'max_func': 79, 'max_cc': 11},
     # 三期 D：/positions/ 接 `portfolio_id`（显式覆盖继承），247→257、max_func 127→135、
     # max_cc 18→19（+1 个 if）。归属条件仍只来自 portfolio_service.portfolio_position_conditions，
     # 没有新写第二条归属规则。
@@ -1076,7 +1076,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # `_settle_non_positive` 补清仓日参数——份额归零时取「最后一笔流水确认日」，
     # 不再退墙钟。否则补录历史后重算会把已清仓的标的改成「今天清仓」（007450 实测：
     # 原 2025-07-23 被覆盖成 2026-12-04），持有天数与清仓日全错。max_cc 仍为 9。
-    "backend/app/services/position_recompute.py": {'lines': 204, 'max_func': 46, 'max_cc': 9},
+    "backend/app/services/position_recompute.py": {'lines': 207, 'max_func': 46, 'max_cc': 9},
     # 三期 D：build_position_list 透传 portfolio_id，639→650（+11：11 个入参只能一参一行）
     "backend/app/services/position_service.py": {'lines': 652, 'max_func': 61, 'max_cc': 13},
     "backend/app/services/position_snapshot_command.py": {'lines': 322, 'max_func': 63, 'max_cc': 14},
@@ -1298,7 +1298,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-10 watchlist 迁移族搬到 `core/migrations_watchlist.py`：原 `from app.core.migrations`
     # 分组导入里挪走 6 个名字（-6），新增一组 6 个名字的括号导入（+8），953→955。
     # 调用点与 init_db 函数体一行没动，不是新增职责。
-    "backend/app/core/database.py": {'lines': 949, 'max_func': 104, 'max_cc': 14},
+    "backend/app/core/database.py": {'lines': 955, 'max_func': 107, 'max_cc': 14},
     "backend/app/core/migrations_agent.py": {'lines': 89, 'max_func': 26, 'max_cc': 9},
     # 2026-11-30 目标配比组合作用域：target_allocations 加 portfolio_id + 唯一键扩三列。
     # 独立成模块（migrations.py 冻结在 3014）与 snapshots / ledgers 同范式；实测 {161, 60, 15}。
@@ -1361,7 +1361,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/investment_tiers.py": {'lines': 154, 'max_func': 13, 'max_cc': 3},
     "backend/app/core/jitter.py": {'lines': 90, 'max_func': 15, 'max_cc': 4},
     "backend/app/core/logging_config.py": {'lines': 227, 'max_func': 55, 'max_cc': 8},
-    "backend/app/core/markets.py": {'lines': 79, 'max_func': 11, 'max_cc': 4},
+    "backend/app/core/markets.py": {'lines': 110, 'max_func': 11, 'max_cc': 4},
+    "backend/app/core/migrations_positions_market.py": {'lines': 51, 'max_func': 15, 'max_cc': 5},
     # 2026-12-10 watchlist 一族（补列 / 唯一键两步升级 / venue 回填 / 名称快照 / 提醒索引）
     # 整体搬到 `core/migrations_watchlist.py`，本文件 3014→2525。归置不新增职责：
     # 语义与调用顺序都没变，`database.py` 改为从新模块导入。max_func/max_cc 未变（131/24）。

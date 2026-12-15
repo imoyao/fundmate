@@ -55,6 +55,7 @@ from loguru import logger
 from app.domains.transactions.dates import filter_by_confirm_range
 from app.domains.transactions.dates import preview_row_day as _row_day
 from app.domains.transactions.models import Transaction
+from app.services.importer.mappings import dup_type_key
 
 #: 确认日容差（天）：T 日申请、T+1 确认的记法差异
 DATE_WINDOW = 1
@@ -102,7 +103,7 @@ def _to_decimal(value: Any) -> Optional[Decimal]:
 def _row_key(row: Dict[str, Any]) -> Optional[Tuple[int, str, str]]:
     ledger_id = row.get('ledger_id')
     symbol = str(row.get('symbol') or '').strip()
-    op_type = str(row.get('op_type') or '').strip().lower()
+    op_type = dup_type_key(row.get('op_type'))
     if not ledger_id or not symbol or not op_type:
         return None
     return int(ledger_id), symbol, op_type
@@ -147,7 +148,7 @@ def _load_local(
                 id=t.id,
                 ledger_id=t.ledger_id,
                 symbol=str(t.symbol or ''),
-                op_type=str(t.txn_type or '').lower(),
+                op_type=dup_type_key(t.txn_type),
                 day=day,
                 amount=Decimal(int(t.amount or 0)) / _CENTS,
                 shares=(Decimal(int(t.quantity)) / _UNITS) if t.quantity else None,

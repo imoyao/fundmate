@@ -41,6 +41,7 @@ from datetime import date, datetime
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.markets import market_currency
 from app.core.money import Money
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog
@@ -212,12 +213,13 @@ def _build_position(
     # 成本只按**有份数的组内流水**摊：零份额兄弟行的金额没有对应张数，
     # 混进分母会把均价抬成「金额 / 较少的份额」——那是另一种伪造。
     avg_units = _avg_price_units(txns)
+    _mk, _cur = market_currency(plan['symbol'] or '')
     return Position(
         symbol=plan['symbol'],
         name=plan['name'] or plan['symbol'],
-        market='CN_A',
+        market=_mk,
         asset_type=asset_type or 'stock',
-        currency='CNY',
+        currency=_cur,
         confirm_date=min(days),
         notes=(
             f'对账工作台补建已清仓持仓：承接 {len(attached)} 条历史流水（净额 {plan["net_units"]:g}，买入腿可能缺份额）'

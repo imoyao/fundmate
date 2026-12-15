@@ -258,7 +258,7 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 | **P1 连接与凭据层（含前端扫码）** | `cli_login` 凭据扩展、会话表、扫码 API、应用市场目录派生、前端扫码弹窗与轮询 | ✅ 已完成（提交 `ce366616c` + 前端本轮）：多用户隔离、未登录返回可读文案、OAuth 既有流程不受影响；后端 391 passed / 前端 157 passed / 守卫全绿 |
 | **P2 天天基金取数与解析** | `ttfund` 适配器、能力声明 tier、流水全历史取数、详情缓存/批次并发、映射预览与落库、账户发现 | ✅ 已完成（提交 `5fb95800b`）：全映射无静默丢行；未知/不可用带原始数据或计数；提交幂等；来源强制 `tiantian_fund` |
 | **P2.5 连接器对账闭环** | 能力执行层（`connectors/actions.py`）、`ttfund` 持仓归一化、`market_value` 对账口径与审计、`connector` 组绑定修复、目录 `supports_sync=True` | ✅ 已完成：`run_reconcile` 对连接器分派并可产出「匹配/市值不一致/仅上游/仅本地」；上游异常写 error 审计；对账页可展示市值口径 |
-| **P3 解析契约统一** | 泛化 parser 入参（`bytes \| dict`）；`mcp_flow` 接入 registry；统一指纹/幂等键；修复 142 派息重复、同形行折叠、港股币种口径 | 待做；现有 52+39 用例全绿或按新契约更新；重复导入零新增；对账差异归零或可解释 |
+| **P3 解析契约统一** | 统一行原语/预览收尾/提交闸门（`importer/flow_pipeline.py`）；判重键归一（`dup_type_key`）修复 142 派息重复；同形折叠改标注可见；港股 market/currency 按符号推导 + 存量迁移 | ✅ 已完成（2026-12-15）：`mcp_flow` 780→673 / `connector_flow` 715→642，行原语与收尾单实现；826 passed；「泛化 parser 入参 / mcp_flow 接入 registry」**降级不并入**——两套指纹契约刻意分离（内容指纹 vs 交易号），强行参数化造上帝模块，见 `connector_flow` docstring |
 | **P4 导入前端合并** | 两套导入页共用组件与样式 token；错误行原始数据展示与补录入口；按钮/字阶守卫进 CI | 待做；两套页面共享组件；a11y/几何/守卫通过；截图目视一致 |
 
 **下一阶段接入项（按价值排序）**：
@@ -276,7 +276,8 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 - `user_mcp_credentials` 是否改名 / 拆连接器语义表（当前复用，迁移窗口另议）；
 - 期初建仓是否改走持仓快照通道（`upsert_from_holding`）还是保留流水 + 互斥硬闸（当前连接器预览拒绝 opening 行）；
 - 公共数据（盈米/万得重复项）价值与质量评估标准；
-- 投顾详情是否有其他合规取得路径。
+- 投顾详情是否有其他合规取得路径；
+- **多币种汇率机制（技术债，2026-12-15 拍板）**：本卡只修「口径写错」（HK 持仓 → `CN_HK`/`HKD`，读侧 `EXCHANGE_RATES` 静态表 HKD 0.92 已可换算）；动态汇率源、历史汇率、按日估值换算与 #2139（多市场交易日历与时区）同属「非 CN_A 市场全链路」问题域，合并设计、单独排期；CRYPTO 计价口径未定（推导函数保守记 CNY），勿扩枚举。
 
 ## 6. 与既有文档的关系
 
@@ -290,3 +291,4 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 - **2026-12-15（续）**：补本机真机扫码与业务包抽样（§2.3b）：token 30 天无 refresh；`ACCOUNT_HOLDING` 仅市值/收益缺份额成本；`TRADE_QUERY` 列表字段为展示态字符串、参数契约待确认。
 - **2026-12-15（夜间续）**：补 43 包全量评估与只读能力 tier 口径；记录 P1（连接器框架 + 服务端 `cli_login` 扫码认证 + 目录派生 + 前端扫码弹窗）与 P2（`ttfund` 取数/详情缓存/流水映射与落库/账户发现）落地结果；更新 §1.4 / §3 / §4 / §5：只读能力不写死按 tier 排期、写操作不接入、公共数据作远期评估、投顾详情搁置；明确连接器对账为下一阶段接入项。
 - **2026-12-15（深夜）**：第一步落地（P2.5 连接器能力执行层与对账闭环）：`connectors/actions.py` 能力注册与只读门禁、`HoldingSnapshot` 契约、`ttfund_holdings` 归一化、`market_value` 对账口径与 `market_value_diff` 状态、`connector_reconcile` 编排与审计、`connector` 组绑定 422 修复（`ACCOUNT_GROUPS` + `AUTHORITY_BY_GROUP`）、目录 `supports_sync=True`、`sync_capabilities` 连接器分派、前端市值口径展示；更新 §4 状态与 §5 未决项。
+- **2026-12-15（凌晨续）**：P3 落地：① `importer/flow_pipeline.py` 共享管道（行原语 `flow_row`/`fingerprint`/`iso_date`/`bad_flow_row`、预览收尾 `finalize_preview` 同序同口径、提交闸门 `prepare_commit` 收口账本归属/批内指纹/opening 空账本/history 闸/already_recorded/来源强制），`mcp_flow` 780→673、`connector_flow` 715→642；指纹**内容**策略与映射层留在两文件（契约刻意分离）；② 判重键归一 `mappings.dup_type_key`（`dividend_cash→dividend`、`tax→dividend_tax`；`dividend_reinvest` 不归一）修复 #142 派息重复，`flow_dedup` 与 `near_duplicate` 两链路共用（真库实证 dividend 459/dividend_cash 39/dividend_tax 205/tax 20 并存）；③ 同形折叠由静默删改**标注可见**（`is_duplicate` + `duplicate_reason`，保留 hash；默认不落库，勾选保留走 `:keep` 后缀，对齐 #3448「判据分不清只标注不拦」）；④ 港股口径：`core/markets.py` 新增 `market_currency`/`currency_for_market`（写入侧唯一入口），`orchestrator_parse`/`position_buy_command`/`position_recompute`/`dangling_ref_settle`/影子持仓全部收口推导（此前写死 `CN_A`/`CNY`，真库 HK03690 两行市值汇率失真），存量迁移 `migrations_positions_market.py`（HK 前缀 → `CN_HK`/`HKD`，幂等）；⑤ 汇率债登记 §5（关联 #2139，不扩本卡）。
