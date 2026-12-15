@@ -94,8 +94,8 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 |---|---|---|
 | 服务端接受非 localhost 回调地址 | **是** | `POST /openapi/cli-login/session/start` 传 `callback_url=https://example.com/ttfund-callback` 返回 200，`verification_uri_complete` 原样携带该回调地址 |
 | 前端回调是否限制域名 | **否** | bundle `bL()` 只校验 `http:`/`https:`，然后 `fetch(callback_url, POST JSON)`，6s 超时；错误文案 `local_callback_unreachable` |
-| 真实浏览器跨域 POST 到外部 HTTPS 回调 | 待真机扫码验证 | 需我方回调端点处理 CORS 预检（`Access-Control-Allow-Origin`、`Access-Control-Allow-Headers: content-type`） |
-| token 有效期 / 过期行为 | **expires_in=2592000（30 天）**，无 refresh | 真机登录返回 `expires_at=2027-01-14`、`scope=skill.invoke`；`http-client.js` 401 只提示重登 |
+| 真实浏览器跨域 POST 到外部 HTTPS 回调 | **通过** | App 扫码确认后跨域 POST `https://httpbin.org/post` 成功（该端点返回 `Access-Control-Allow-Origin: https://skills.tiantianfunds.com`）；详见 §2.3d |
+| token 有效期 / 过期行为 | **expires_in=2592000（30 天）**，返回 `refresh_token`（刷新接口待验） | 服务端签名换 token 返回 `expires_at` 约 30 天、`scope=skill.invoke`；`http-client.js` 401 只提示重登 |
 | 业务包数据可用性（`ACCOUNT_HOLDING` / `TRADE_QUERY`） | **部分可用，字段偏展示态** | 见 §2.3b 抽样；缺份额/成本，数量金额是带单位字符串 |
 | 多用户同出口 IP 调上游 | 待评估 | 风控/限流未知 |
 
@@ -128,6 +128,20 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
   不能按页面访问实时打上游，需要按 `(user_id, connector)` 的每日调用预算 + 本地缓存/快照 +
   增量拉取（差量时间窗）+ 定时任务；超预算时回落到本地缓存并显性提示。配额计数与调用日志
   需落在服务端（复用调用审计表），`session/start`、`session/token`、`skill/invoke` 是否统一计数待实测确认。
+
+### 2.3d 服务端全链路实测：通过（2026-12-15）
+
+用服务端自行生成的 Ed25519 设备密钥完成了一次完整 SaaS 登录链路（**全程无本机 CLI**）：
+
+1. `POST /openapi/cli-login/session/start`（`callback_url=https://httpbin.org/post`，自生成 `device_public_key`）→ 得到 `session_id/device_code` 与 `verification_uri_complete`；
+2. 把 `verification_uri_complete` 生成二维码，用户**用天天基金 App 扫码**打开 `/cli-approve`（App 内 WebView 有登录态，页面显示脱敏账号）→ 点「确认登录」→ 页面跨域 POST 到 `httpbin.org/post`（实测返回 `Access-Control-Allow-Origin: https://skills.tiantianfunds.com`，CORS 通过）；
+3. `POST /openapi/cli-login/session/detail` 轮询到 `status=approved`；
+4. 用我方设备私钥签名 `POST /openapi/cli-login/session/token`（`{session_id, device_code}`）→ **200**，返回 `access_token`、**`refresh_token`**、`expires_in=2592000`、`scope=skill.invoke`、`account_summary`（脱敏）；
+5. 服务端直接调 `POST /openapi/skill/invoke`：`Authorization: Bearer <access_token>` + `X-TTSkill-Env: prod` + 设备签名头（`X-Session-Id/X-Timestamp/X-Nonce/X-Body-SHA256/X-Signature`，签名原文 `METHOD\nsignPath\nsha256(body)\ntimestamp\nnonce\nsession_id`，`signPath` 去掉 `/ai-smart-skill-service` 前缀）→ **200**，`ACCOUNT_HOLDING/holding_total` 返回真实数据（total 7131.13）。
+
+- 结论：**纯服务端 SaaS 登录与取数可行（方案 A 成立）**，不依赖用户本机 CLI 与 127.0.0.1 回调；
+- 关键约束：① 扫码必须用天天基金 App（桌面浏览器打开授权页无登录态且无 fundH5 桥，报 `user_not_logged_in`）；② 登录会话 10 分钟有效，需在前端展示二维码并提示时效；③ 服务端必须按 `(user, connector)` 生成并加密保存 device key，`session_id` + `access_token` + `device key` 绑定同一用户；
+- 待验：`refresh_token` 的刷新接口/有效期（CLI 无自动刷新逻辑）；`session/detail`、`session/start`、`skill/invoke` 哪些计入每日配额。
 
 ### 2.4 服务端自建登录客户端的可行性
 
@@ -287,14 +301,15 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 ## 5. 未决问题
 
 - 多用户同出口 IP 调上游接口的限流/封禁风险与配额治理（当前 300 次/天，缓存 + 批次上限已缓解）；
-- `refresh_token` 上游是否支持刷新端点 / 轮转，过期前提醒策略（到期前提醒 vs 失效后引导重扫）；
+- `refresh_token` 上游是否支持刷新端点 / 轮转，过期前提醒策略（到期前提醒 vs 失效后引导重扫）；`session/token` 已实测返回 `refresh_token`（§2.3d），刷新端点与是否轮转待验；
 - 连接器对账已落 `market_value` 口径（上游无份额/成本，本地市值 = 持仓数量 × 最新价）；差异原因归因（缺行情 / 成本口径）与对账页「一键去导流水」引导待定；
 - `user_mcp_credentials` 是否改名 / 拆连接器语义表（当前复用，迁移窗口另议）；
 - 期初建仓是否改走持仓快照通道（`upsert_from_holding`）还是保留流水 + 互斥硬闸（当前连接器预览拒绝 opening 行）；
 - 公共数据（盈米/万得重复项）价值与质量评估标准；
 - 投顾详情是否有其他合规取得路径；
 - **多币种汇率机制（技术债，2026-12-15 拍板）**：本卡只修「口径写错」（HK 持仓 → `CN_HK`/`HKD`，读侧 `EXCHANGE_RATES` 静态表 HKD 0.92 已可换算）；动态汇率源、历史汇率、按日估值换算与 #2139（多市场交易日历与时区）同属「非 CN_A 市场全链路」问题域，合并设计、单独排期；CRYPTO 计价口径未定（推导函数保守记 CNY），勿扩枚举；
-- 调用配额（300 次/天，会员 500 次/天）的计数口径（`session/start`、`session/token`、`skill/invoke` 哪些计次）、超限返回码，以及缓存/增量同步的预算模型。
+- 调用配额（300 次/天，会员 500 次/天）的计数口径（`session/start`、`session/token`、`skill/invoke` 哪些计次）、超限返回码，以及缓存/增量同步的预算模型；
+- 回调端点幂等（登录会话只能被消费一次）与 CORS 预检的边界细节。
 
 ## 6. 与既有文档的关系
 
@@ -307,6 +322,7 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 - **2026-12-15**：初稿。记录 P0 协议分析结论（回调 URL 不限 localhost、服务端可自建登录客户端待真机验证）；统一三层连接/认证/凭据模型与分期计划；列出已知差异根因（142 派息重复、同形行折叠、美团港股币种）。
 - **2026-12-15（续）**：补本机真机扫码与业务包抽样（§2.3b）：token 30 天无 refresh；`ACCOUNT_HOLDING` 仅市值/收益缺份额成本；`TRADE_QUERY` 列表字段为展示态字符串、参数契约待确认。
 - **2026-12-15（续 2）**：记录授权页「请先登录后再确认授权」根因（需 App 内登录态/桌面浏览器无 fundH5 桥，与设备名无关）；补 43 个业务包与自选（`TTFUND_FAVOR_ZX`）能力、每日 300/500 次调用配额对缓存与预算模型的约束（§2.3c）。
+- **2026-12-15（续 3）**：**服务端全链路实测通过**（§2.3d）：自生成设备密钥 + App 扫码确认 + 外部 HTTPS 回调（CORS 通过）+ 签名换 token（含 `refresh_token`）+ 服务端直接 `skill/invoke` 成功，确认纯 SaaS 可行；待验 refresh 接口与配额计数口径。PR #3669。
 - **2026-12-15（夜间续）**：补 43 包全量评估与只读能力 tier 口径；记录 P1（连接器框架 + 服务端 `cli_login` 扫码认证 + 目录派生 + 前端扫码弹窗）与 P2（`ttfund` 取数/详情缓存/流水映射与落库/账户发现）落地结果；更新 §1.4 / §3 / §4 / §5：只读能力不写死按 tier 排期、写操作不接入、公共数据作远期评估、投顾详情搁置；明确连接器对账为下一阶段接入项。
 - **2026-12-15（深夜）**：第一步落地（P2.5 连接器能力执行层与对账闭环）：`connectors/actions.py` 能力注册与只读门禁、`HoldingSnapshot` 契约、`ttfund_holdings` 归一化、`market_value` 对账口径与 `market_value_diff` 状态、`connector_reconcile` 编排与审计、`connector` 组绑定 422 修复（`ACCOUNT_GROUPS` + `AUTHORITY_BY_GROUP`）、目录 `supports_sync=True`、`sync_capabilities` 连接器分派、前端市值口径展示；更新 §4 状态与 §5 未决项。
 - **2026-12-15（凌晨续）**：P3 落地：① `importer/flow_pipeline.py` 共享管道（行原语 `flow_row`/`fingerprint`/`iso_date`/`bad_flow_row`、预览收尾 `finalize_preview` 同序同口径、提交闸门 `prepare_commit` 收口账本归属/批内指纹/opening 空账本/history 闸/already_recorded/来源强制），`mcp_flow` 780→673、`connector_flow` 715→642；指纹**内容**策略与映射层留在两文件（契约刻意分离）；② 判重键归一 `mappings.dup_type_key`（`dividend_cash→dividend`、`tax→dividend_tax`；`dividend_reinvest` 不归一）修复 #142 派息重复，`flow_dedup` 与 `near_duplicate` 两链路共用（真库实证 dividend 459/dividend_cash 39/dividend_tax 205/tax 20 并存）；③ 同形折叠由静默删改**标注可见**（`is_duplicate` + `duplicate_reason`，保留 hash；默认不落库，勾选保留走 `:keep` 后缀，对齐 #3448「判据分不清只标注不拦」）；④ 港股口径：`core/markets.py` 新增 `market_currency`/`currency_for_market`（写入侧唯一入口），`orchestrator_parse`/`position_buy_command`/`position_recompute`/`dangling_ref_settle`/影子持仓全部收口推导（此前写死 `CN_A`/`CNY`，真库 HK03690 两行市值汇率失真），存量迁移 `migrations_positions_market.py`（HK 前缀 → `CN_HK`/`HKD`，幂等）；⑤ 汇率债登记 §5（关联 #2139，不扩本卡）。
