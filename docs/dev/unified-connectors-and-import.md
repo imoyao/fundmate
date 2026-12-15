@@ -113,6 +113,22 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
   - 尝试 `start_date/startDate/dateType` 均未改变结果；`trade_detail` 猜测参数返回空结果，**参数契约未确认**（SKILL.md 本地读取被审批拦截，需另找入口确认 `dateType` 枚举、历史跨度上限、`trade_detail` 入参与分页上限）。
 - 价值判断（暂定）：**持仓只有市值/收益，不足以直接建 FundMate 持仓（缺份额与成本）**；若交易流水能拉全历史并包含确认份额/金额，可用流水推导持仓；否则天天基金只适合做「市值对照/收益展示」，不适合作为主账本数据源。需在 P0 收尾确认流水历史范围与参数契约。
 
+### 2.3c 授权页登录态、能力范围与调用配额（2026-12-15 续测）
+
+- **授权页报「请先登录后再确认授权」的根因**（截图实测：页面「当前登录：未登录」）：
+  `/cli-approve` 页点「确认登录」前要求浏览器侧已有天天基金 H5 登录态（`passportId`）；
+  桌面普通浏览器没有 `window.fundH5` 桥，`yN({source:'cli-approve'})` 触发登录失败 →
+  页面报 `user_not_logged_in`。正确路径是**用天天基金 App 扫授权二维码**（App 内 WebView 自带登录态），
+  或先在同一个浏览器用已登录态的官方 `/cli-login` 页扫码。设备名（`machine_name`）仅展示，
+  与 session/device_code/device_public_key 签名校验无关，换设备名不会导致该错误。
+- **业务包面**：`skill-package/list` 当前 43 个包，除持仓/交易外还有自选（`TTFUND_FAVOR_ZX`）、
+  基金筛选/条件选基/净值/指数/宏观等；其中「自选管理」可作为**自选列表导入**（关注列表数据对象，
+  不同于持仓/流水），纳入连接器能力目录时按需登记，不暴露全量。
+- **调用配额（用户提供）**：单个用户每天 300 次调用，会员 500 次/天。设计含义：
+  不能按页面访问实时打上游，需要按 `(user_id, connector)` 的每日调用预算 + 本地缓存/快照 +
+  增量拉取（差量时间窗）+ 定时任务；超预算时回落到本地缓存并显性提示。配额计数与调用日志
+  需落在服务端（复用调用审计表），`session/start`、`session/token`、`skill/invoke` 是否统一计数待实测确认。
+
 ### 2.4 服务端自建登录客户端的可行性
 
 如果 §2.3 的外部回调实测通过，FundMate 后端可以按上述协议自行完成扫码登录：
@@ -277,7 +293,8 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 - 期初建仓是否改走持仓快照通道（`upsert_from_holding`）还是保留流水 + 互斥硬闸（当前连接器预览拒绝 opening 行）；
 - 公共数据（盈米/万得重复项）价值与质量评估标准；
 - 投顾详情是否有其他合规取得路径；
-- **多币种汇率机制（技术债，2026-12-15 拍板）**：本卡只修「口径写错」（HK 持仓 → `CN_HK`/`HKD`，读侧 `EXCHANGE_RATES` 静态表 HKD 0.92 已可换算）；动态汇率源、历史汇率、按日估值换算与 #2139（多市场交易日历与时区）同属「非 CN_A 市场全链路」问题域，合并设计、单独排期；CRYPTO 计价口径未定（推导函数保守记 CNY），勿扩枚举。
+- **多币种汇率机制（技术债，2026-12-15 拍板）**：本卡只修「口径写错」（HK 持仓 → `CN_HK`/`HKD`，读侧 `EXCHANGE_RATES` 静态表 HKD 0.92 已可换算）；动态汇率源、历史汇率、按日估值换算与 #2139（多市场交易日历与时区）同属「非 CN_A 市场全链路」问题域，合并设计、单独排期；CRYPTO 计价口径未定（推导函数保守记 CNY），勿扩枚举；
+- 调用配额（300 次/天，会员 500 次/天）的计数口径（`session/start`、`session/token`、`skill/invoke` 哪些计次）、超限返回码，以及缓存/增量同步的预算模型。
 
 ## 6. 与既有文档的关系
 
@@ -289,6 +306,7 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 
 - **2026-12-15**：初稿。记录 P0 协议分析结论（回调 URL 不限 localhost、服务端可自建登录客户端待真机验证）；统一三层连接/认证/凭据模型与分期计划；列出已知差异根因（142 派息重复、同形行折叠、美团港股币种）。
 - **2026-12-15（续）**：补本机真机扫码与业务包抽样（§2.3b）：token 30 天无 refresh；`ACCOUNT_HOLDING` 仅市值/收益缺份额成本；`TRADE_QUERY` 列表字段为展示态字符串、参数契约待确认。
+- **2026-12-15（续 2）**：记录授权页「请先登录后再确认授权」根因（需 App 内登录态/桌面浏览器无 fundH5 桥，与设备名无关）；补 43 个业务包与自选（`TTFUND_FAVOR_ZX`）能力、每日 300/500 次调用配额对缓存与预算模型的约束（§2.3c）。
 - **2026-12-15（夜间续）**：补 43 包全量评估与只读能力 tier 口径；记录 P1（连接器框架 + 服务端 `cli_login` 扫码认证 + 目录派生 + 前端扫码弹窗）与 P2（`ttfund` 取数/详情缓存/流水映射与落库/账户发现）落地结果；更新 §1.4 / §3 / §4 / §5：只读能力不写死按 tier 排期、写操作不接入、公共数据作远期评估、投顾详情搁置；明确连接器对账为下一阶段接入项。
 - **2026-12-15（深夜）**：第一步落地（P2.5 连接器能力执行层与对账闭环）：`connectors/actions.py` 能力注册与只读门禁、`HoldingSnapshot` 契约、`ttfund_holdings` 归一化、`market_value` 对账口径与 `market_value_diff` 状态、`connector_reconcile` 编排与审计、`connector` 组绑定 422 修复（`ACCOUNT_GROUPS` + `AUTHORITY_BY_GROUP`）、目录 `supports_sync=True`、`sync_capabilities` 连接器分派、前端市值口径展示；更新 §4 状态与 §5 未决项。
 - **2026-12-15（凌晨续）**：P3 落地：① `importer/flow_pipeline.py` 共享管道（行原语 `flow_row`/`fingerprint`/`iso_date`/`bad_flow_row`、预览收尾 `finalize_preview` 同序同口径、提交闸门 `prepare_commit` 收口账本归属/批内指纹/opening 空账本/history 闸/already_recorded/来源强制），`mcp_flow` 780→673、`connector_flow` 715→642；指纹**内容**策略与映射层留在两文件（契约刻意分离）；② 判重键归一 `mappings.dup_type_key`（`dividend_cash→dividend`、`tax→dividend_tax`；`dividend_reinvest` 不归一）修复 #142 派息重复，`flow_dedup` 与 `near_duplicate` 两链路共用（真库实证 dividend 459/dividend_cash 39/dividend_tax 205/tax 20 并存）；③ 同形折叠由静默删改**标注可见**（`is_duplicate` + `duplicate_reason`，保留 hash；默认不落库，勾选保留走 `:keep` 后缀，对齐 #3448「判据分不清只标注不拦」）；④ 港股口径：`core/markets.py` 新增 `market_currency`/`currency_for_market`（写入侧唯一入口），`orchestrator_parse`/`position_buy_command`/`position_recompute`/`dangling_ref_settle`/影子持仓全部收口推导（此前写死 `CN_A`/`CNY`，真库 HK03690 两行市值汇率失真），存量迁移 `migrations_positions_market.py`（HK 前缀 → `CN_HK`/`HKD`，幂等）；⑤ 汇率债登记 §5（关联 #2139，不扩本卡）。
