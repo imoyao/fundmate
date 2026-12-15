@@ -142,7 +142,8 @@ NEW_FILE_LIMITS = {
 #
 # 2026-12-16 天天基金只读连接器（feat/ttfund-connector）按 `--report` 回写两个存量文件：
 # auth.py 327→328（PUBLIC_EXACT 增加扫码回调应答路径 1 行，免 JWT 仅回执不落库）、
-# db_factory.py 1091→1092（DATA_DOMAIN_REGISTRY 登记新表 connector_login_sessions 归 user 域 1 行）。
+# db_factory.py 1091→1093（DATA_DOMAIN_REGISTRY 登记新表 connector_login_sessions 与
+# connector_trade_cache 归 user 域各 1 行；详情缓存表避免预览反复烧上游每日配额）。
 # 两处均为新表/新路由的必要接线，未新增函数或分支（max_func/max_cc 未变）；
 # 登录会话存取/协议客户端/适配器/能力目录全部落在新建 services/connectors/（走 NEW_FILE_LIMITS）。
 #
@@ -1350,7 +1351,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 与上面几条同款——新表必须登记，否则 `_validate_schema` 拒绝建库；纯接线，
     # 无业务逻辑。新服务 `services/bond_conversion_candidates.py` 走 NEW_FILE_LIMITS
     # （实测 267/45/13）。
-    "backend/app/core/db_factory.py": {'lines': 1092, 'max_func': 63, 'max_cc': 15},
+    "backend/app/core/db_factory.py": {'lines': 1093, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

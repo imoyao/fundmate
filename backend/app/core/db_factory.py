@@ -518,6 +518,7 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'users': DOMAIN_USER,
     'user_mcp_credentials': DOMAIN_USER,  # 用户 MCP 凭据（S5）：含 user_id + 密文，绝不落市场库
     'connector_login_sessions': DOMAIN_USER,  # 扫码登录临时会话（含 user_id + 加密设备私钥）
+    'connector_trade_cache': DOMAIN_USER,  # 连接器上游交易详情缓存（含 user_id + 个人交易明细）
     'mcp_oauth_states': DOMAIN_USER,  # OAuth 一次性 state（S5b）：含 user_id + 加密 verifier
     'mcp_oauth_clients': DOMAIN_USER,  # DCR 注册结果（服务级，provider 唯一；重启复用）
     'mcp_provider_tools': DOMAIN_USER,

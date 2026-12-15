@@ -13,6 +13,8 @@ from app.core.auth import get_family_id
 from app.core.validation import parse_body
 from app.domains.mcp.schemas import BindLinkIn, FlowCommitIn, FlowPreviewIn
 from app.domains.mcp.views import _known_provider, _sync_error_status, _user_id
+from app.services.connectors.registry import is_connector
+from app.services.importer.connector_flow import commit_connector_flows, preview_connector_flows
 from app.services.importer.mcp_flow import FlowPreviewError, commit_flows, flow_policy, preview_flows
 from app.services.mcp.account_link import BindError, bind
 from app.services.mcp.errors import McpError
@@ -37,7 +39,8 @@ def preview_provider_flows(provider: str):
     account = data.account.model_dump()
     account['name'] = data.account_name
     try:
-        result = preview_flows(
+        service = preview_connector_flows if is_connector(provider) else preview_flows
+        result = service(
             provider,
             _user_id(),
             account=account,
@@ -63,8 +66,12 @@ def commit_provider_flows(provider: str):
     """
     _known_provider(provider)
     data = parse_body(FlowCommitIn)
+    rows = [dict(row) for row in data.rows]
     try:
-        result = commit_flows([dict(row) for row in data.rows], get_family_id())
+        if is_connector(provider):
+            result = commit_connector_flows(provider, rows, get_family_id())
+        else:
+            result = commit_flows(rows, get_family_id())
     except FlowPreviewError as exc:
         abort(422, description=str(exc))
     return jsonify({'data': result, 'message': 'ok'})
