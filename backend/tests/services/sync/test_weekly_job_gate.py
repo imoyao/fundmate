@@ -161,6 +161,8 @@ class TestExecutionPlanOrder:
                 'orphan_backfill',
                 # #2225 P1：纯本地信号 job，目标池是家庭表（不在代码池常量里）
                 'strategy_signal',
+                # 国家队宽基申赎异动订阅：同为家庭表驱动的纯本地信号 job
+                'nt_signal',
                 'advisor_portfolio',
                 # #2817：投顾组合净值序列（详情页走势底数），与快照同属投顾域
                 'advisor_portfolio_nav',
