@@ -73,7 +73,7 @@ title: 连接器、认证与导入体系统一设计
 
 设备签名（`crypto-utils.js`）：
 
-```
+```text
 payload = METHOD \n requestPath \n sha256_hex(body) \n timestamp \n nonce \n sessionId
 X-Session-Id / X-Timestamp / X-Nonce / X-Body-SHA256 / X-Signature(base64url Ed25519)
 requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...）
@@ -86,9 +86,23 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 | 服务端接受非 localhost 回调地址 | **是** | `POST /openapi/cli-login/session/start` 传 `callback_url=https://example.com/ttfund-callback` 返回 200，`verification_uri_complete` 原样携带该回调地址 |
 | 前端回调是否限制域名 | **否** | bundle `bL()` 只校验 `http:`/`https:`，然后 `fetch(callback_url, POST JSON)`，6s 超时；错误文案 `local_callback_unreachable` |
 | 真实浏览器跨域 POST 到外部 HTTPS 回调 | 待真机扫码验证 | 需我方回调端点处理 CORS 预检（`Access-Control-Allow-Origin`、`Access-Control-Allow-Headers: content-type`） |
-| token 有效期 / 过期行为 | 待实测 | `http-client.js` 遇 401 `token_expired`/`invalid_token` 只提示重新 login，**无 refresh 逻辑** |
-| 业务包数据可用性（`ACCOUNT_HOLDING` / `TRADE_QUERY`） | 待实测 | 需本地 `ttskill login` 后 `install/invoke` 抽样 |
+| token 有效期 / 过期行为 | **expires_in=2592000（30 天）**，无 refresh | 真机登录返回 `expires_at=2027-01-14`、`scope=skill.invoke`；`http-client.js` 401 只提示重登 |
+| 业务包数据可用性（`ACCOUNT_HOLDING` / `TRADE_QUERY`） | **部分可用，字段偏展示态** | 见 §2.3b 抽样；缺份额/成本，数量金额是带单位字符串 |
 | 多用户同出口 IP 调上游 | 待评估 | 风控/限流未知 |
+
+### 2.3b 本机登录与业务包抽样（2026-12-15 实测）
+
+- `ttskill login` 真机扫码成功（约 50s），token 存 Windows DPAPI，`scope=skill.invoke`，30 天后过期；
+  `ttskill` 自带 Node 运行时，安装包 `install.ps1` 写入用户 PATH。
+- `ACCOUNT_HOLDING`：
+  - `holding_total` 返回总资产各分项（`total/fund/tg/hqb/gdlc/pension/gold`），抽样值约 7130.98 元；
+  - `holding_list` 返回 10 条，字段仅 `fundName/fundCode/assetValue/holdProfit/holdProfitRate/constantProfit/constantProfitRate/dailyProfit/ptype`，**没有份额、成本、持仓日期、净值**；
+  - 其余动作（`holding_hqb/holding_gold/holding_pension/holding_tg`）按资产类型分表。
+- `TRADE_QUERY`：
+  - `trade_list` 默认返回近约 30 天 8 条（`tradeType=fund|tg|hqb`），字段为 `tradeId/fundCode/fundName/businessType(中文)/businessCode/applyCount/confirmCount/statusText/tradeTime/onWay`；
+  - `applyCount`/`confirmCount` 是带单位的字符串（如 `0.56元`、`0.01份`、`--`），无单价、无份额/金额分列；
+  - 尝试 `start_date/startDate/dateType` 均未改变结果；`trade_detail` 猜测参数返回空结果，**参数契约未确认**（SKILL.md 本地读取被审批拦截，需另找入口确认 `dateType` 枚举、历史跨度上限、`trade_detail` 入参与分页上限）。
+- 价值判断（暂定）：**持仓只有市值/收益，不足以直接建 FundMate 持仓（缺份额与成本）**；若交易流水能拉全历史并包含确认份额/金额，可用流水推导持仓；否则天天基金只适合做「市值对照/收益展示」，不适合作为主账本数据源。需在 P0 收尾确认流水历史范围与参数契约。
 
 ### 2.4 服务端自建登录客户端的可行性
 
@@ -117,7 +131,7 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 
 | 层 | 职责 | 内容 |
 |---|---|---|
-| 连接定义（connector） | 上游是谁、支持哪些认证/动作 | `tzzb`、`ttfund`、`yingmi`… |
+| 连接定义（connector） | 上游是谁、支持哪些认证/动作 | `tzzb`、`ttfund`、`yingmi`... |
 | 认证方式（auth kind） | 怎么完成登录、怎么续期 | `oauth2`、`static_token`、`qr_login`（设备码/扫码） |
 | 凭据实例（credential） | 某用户在某连接上的加密凭据 + 状态 | access token、device key、refresh token、expires_at、status |
 
@@ -167,6 +181,7 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 ## 5. 未决问题
 
 - 外部 `callback_url` 在真实扫码下是否成功（CORS/PNA/上游会话风控）；
+- `TRADE_QUERY` 参数契约与历史跨度（`dateType` 枚举、分页、`trade_detail` 入参）及是否能拿到全历史确认份额/金额；
 - token 有效期；无 refresh 时的重登体验（到期前提醒 vs 失效后引导）；
 - 多用户同出口 IP 调上游接口的限流/封禁风险；
 - `user_mcp_credentials` → 统一表改名的迁移窗口与兼容；
@@ -182,3 +197,4 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 ## 7. 变更记录
 
 - **2026-12-15**：初稿。记录 P0 协议分析结论（回调 URL 不限 localhost、服务端可自建登录客户端待真机验证）；统一三层连接/认证/凭据模型与分期计划；列出已知差异根因（142 派息重复、同形行折叠、美团港股币种）。
+- **2026-12-15（续）**：补本机真机扫码与业务包抽样（§2.3b）：token 30 天无 refresh；`ACCOUNT_HOLDING` 仅市值/收益缺份额成本；`TRADE_QUERY` 列表字段为展示态字符串、参数契约待确认。
