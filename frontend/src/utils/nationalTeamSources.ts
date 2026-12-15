@@ -381,8 +381,13 @@ export function buildUnified(
     windows,
     backtest,
     trend,
-    sourceStatus: { funddb: hasF ? "ok" : "fail", cony: hasC ? "ok" : "fail" },
+    sourceStatus: {
+      funddb: hasF ? "ok" : "fail",
+      cony: hasC ? "ok" : "fail",
+      fundfof: "fail"
+    },
     degraded: !hasF,
-    note: hasF ? funddb!.shares_note || "" : cony?.share?.note || ""
+    note: hasF ? funddb!.shares_note || "" : cony?.share?.note || "",
+    fundfof: null
   };
 }
