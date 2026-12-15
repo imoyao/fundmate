@@ -36,6 +36,7 @@ from app.services.importer.mcp_flow import (
     opening_rows,
     preview_flows,
 )
+from app.services.importer.mcp_flow_redeem import fold_bond_redemptions
 from app.services.mcp import sync_flow
 from app.services.mcp.user_credentials import save_static_token
 
@@ -240,6 +241,98 @@ def test_unparsable_date_becomes_error_row():
     raw = dict(_STOCK_ROWS['买入'], entryDate='2026/11/20')
     row = map_stock_row(raw, account_name='股票账户', ledger_id=11, provider='tzzb')
     assert row['error'] and '2026/11/20' in row['error']
+
+
+def test_ruzhang_op_maps_to_buy_with_cost_from_face_value():
+    """「入账」= 新债中签/配售入账：数量 10、面值 100、金额 0，应记成买入（金额补齐 1000）。"""
+    raw = dict(
+        _STOCK_ROWS['买入'],
+        opName='入账',
+        stockCode='113691',
+        stockName='和邦转债',
+        entryDate='2024-11-18',
+        entryPrice='100.0000',
+        entryCount='10',
+        entryMoney='0.0000',
+        entryCost='0.0000',
+        feeTotal='0.0000',
+    )
+    row = map_stock_row(raw, account_name='股票账户', ledger_id=11, provider='tzzb')
+    assert row['error'] is None
+    assert row['op_type'] == 'buy'
+    assert (row['quantity'], row['price'], row['amount']) == (10.0, 100.0, 1000.0)
+
+
+def _redemption_pair():
+    share_leg = dict(
+        _STOCK_ROWS['卖出'],
+        opName='卖出',
+        stockCode='128119',
+        stockName='龙大转债',
+        entryDate='2026-07-16',
+        entryCount='110',
+        entryPrice='0.0000',
+        entryMoney='0.0000',
+        feeTotal='0',
+    )
+    cash_leg = dict(
+        share_leg,
+        entryCount='0',
+        entryPrice='0.0000',
+        entryMoney='12430.0000',
+        feeTotal='0.0000',
+    )
+    return share_leg, cash_leg
+
+
+def test_bond_redemption_pair_folds_to_one_bond_redeem_row():
+    """到期兑付：上游拆成「份额腿(110@0) + 现金腿(12430)」，合并成一条债券兑付。"""
+    share_leg, cash_leg = _redemption_pair()
+    folded = fold_bond_redemptions([share_leg, cash_leg])
+    assert len(folded) == 1
+    row = map_stock_row(folded[0], account_name='股票账户', ledger_id=11, provider='tzzb')
+    assert row['error'] is None
+    assert row['op_type'] == 'bond_redeem'
+    assert row['quantity'] == pytest.approx(110.0)
+    assert row['price'] == pytest.approx(113.0)
+    assert row['amount'] == pytest.approx(12430.0)
+
+
+def test_bond_share_leg_without_cash_leg_is_kept_as_is():
+    """配不上现金腿的零价份额腿（可能是转股）原样保留，不猜成兑付。"""
+    share_leg, _cash_leg = _redemption_pair()
+    folded = fold_bond_redemptions([share_leg])
+    assert len(folded) == 1
+    assert folded[0]['opName'] == '卖出'
+    row = map_stock_row(folded[0], account_name='股票账户', ledger_id=11, provider='tzzb')
+    assert row['op_type'] == 'sell'
+    assert row['quantity'] == pytest.approx(110.0)
+
+
+def test_error_row_carries_raw_upstream_fields():
+    """错误行要带出上游原始数据，用户才能查看「这条到底是什么数据」。"""
+    raw = dict(_STOCK_ROWS['买入'], opName='证券质押', entryCount='500', entryMoney='123.45')
+    row = map_stock_row(raw, account_name='股票账户', ledger_id=11, provider='tzzb')
+    assert row['raw']['opName'] == '证券质押'
+    assert row['raw']['entryCount'] == '500'
+    assert row['raw']['entryMoney'] == '123.45'
+    assert row['raw']['stockCode'] == '159316'
+
+
+def test_zero_quantity_zero_amount_row_explains_no_data_to_import():
+    """转入占位行（数量 0、金额 0）不是「零份额成交」，而是没有可导入的数据。"""
+    raw = dict(
+        _STOCK_ROWS['转入'],
+        stockCode='404002',
+        stockName='新代码',
+        entryDate='2023-10-16',
+        entryCount='0',
+        entryPrice='0.0000',
+        entryMoney='0.0000',
+    )
+    row = map_stock_row(raw, account_name='股票账户', ledger_id=11, provider='tzzb')
+    assert row['error'] and '数量与金额都是 0' in row['error']
+    assert row['raw']['stockCode'] == '404002'
 
 
 def test_fund_price_is_derived_from_amount_over_shares():
