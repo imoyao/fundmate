@@ -22,6 +22,7 @@ from typing import Any, Dict, Optional
 import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from loguru import logger
 
 from app.services.connectors.errors import ConnectorAuthError, ConnectorError
 
@@ -213,7 +214,8 @@ def unwrap_result(data: Dict[str, Any]) -> Dict[str, Any]:
     status = raw.get('status_code')
     body = raw.get('body')
     if status not in (None, 200):
-        raise ConnectorError(f'上游 skill 调用失败（status_code={status}）')
+        logger.warning('天天基金 skill 网关返回非成功状态（status_code={}）', status)
+        raise ConnectorError('天天基金服务暂时不可用，请稍后重试')
     if not isinstance(body, dict):
         raise ConnectorError('上游 skill 返回体格式异常')
     if body.get('success') is False:

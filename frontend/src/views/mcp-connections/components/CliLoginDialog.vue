@@ -9,7 +9,7 @@
 <template>
   <el-dialog
     :model-value="visible"
-    width="380px"
+    :width="'var(--dialog-width-compact)'"
     align-center
     destroy-on-close
     @update:model-value="onVisibleChange"
