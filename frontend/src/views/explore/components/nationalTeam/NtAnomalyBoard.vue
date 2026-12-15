@@ -11,6 +11,7 @@ import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import { fmtSigned } from "./format";
 import { zLevel } from "@/utils/fundfofSources";
+import { cellStyle, isAxisTick, levelText } from "./ntHeatmapModel";
 import type { NtFundfofDashboard } from "@/types/nationalTeam";
 
 const props = defineProps<{
@@ -70,18 +71,6 @@ const grid = computed(() => {
   });
   return { dates, rows, start };
 });
-
-function cellStyle(z: number | null): Record<string, string> {
-  if (z == null) return { background: "var(--border-light)" };
-  const a = Math.min(1, Math.abs(z) / 6);
-  const alpha = 0.25 + a * 0.6;
-  const rgb = z >= 0 ? "227, 79, 56" : "22, 160, 106";
-  return { background: `rgba(${rgb}, ${alpha.toFixed(2)})` };
-}
-function levelText(z: number | null): string {
-  if (z == null) return "无数据";
-  return `${z > 0 ? "+" : ""}${z.toFixed(1)}σ ${zLevel(z)}`;
-}
 </script>
 
 <template>
@@ -140,25 +129,29 @@ function levelText(z: number | null): string {
         </template>
       </SectionHeader>
       <p class="nt-heat-hint">
-        红＝申购脉冲、绿＝赎回脉冲，颜色越深越极端；深色竖线＝当前回放日。点击任意格回放该交易日。
+        颜色越深表示越极端；红框为当前回放日，点击任意格可回放该交易日。
       </p>
       <div class="nt-heat-scroll">
         <div
           class="nt-heat-grid"
           :style="{
-            gridTemplateColumns: `72px repeat(${grid.dates.length}, 5px)`
+            gridTemplateColumns: `72px repeat(${grid.dates.length}, minmax(3px, 1fr))`
           }"
         >
           <span />
           <span
-            v-for="d in grid.dates"
+            v-for="(d, k) in grid.dates"
             :key="'h' + d"
             class="nt-heat-col"
-            :class="{
-              'is-active': grid.start + grid.dates.indexOf(d) === dayIdx
-            }"
-            >{{ d.slice(5) }}</span
+            :class="{ 'is-active': grid.start + k === dayIdx }"
           >
+            <i
+              v-if="isAxisTick(k, grid.dates.length)"
+              class="nt-heat-col__label"
+              :class="{ 'is-last': k === grid.dates.length - 1 }"
+              >{{ d.slice(5) }}</i
+            >
+          </span>
           <template v-for="row in grid.rows" :key="row.id">
             <span class="nt-heat-label">{{ row.name }}</span>
             <span
@@ -289,18 +282,37 @@ function levelText(z: number | null): string {
   display: grid;
   gap: 1px;
   align-items: center;
+  width: 100%;
   min-width: max-content;
 }
 
 .nt-heat-col {
-  height: 42px;
-  font-size: var(--text-label);
-  color: var(--text-tertiary);
-  writing-mode: vertical-rl;
+  position: relative;
+  height: 32px;
 
-  &.is-active {
+  &.is-active .nt-heat-col__label {
     font-weight: 500;
     color: var(--brand-700, #e34f38);
+  }
+}
+
+/** 稀疏刻度：文字可以溢出窄列，但绝不参与列宽计算，避免把格子挤扁。 */
+.nt-heat-col__label {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  font-size: var(--text-label);
+  font-style: normal;
+  line-height: 1;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  transform: translateX(-50%);
+
+  /** 末列刻度右对齐，否则居中会被容器右边缘裁掉一半。 */
+  &.is-last {
+    right: 0;
+    left: auto;
+    transform: none;
   }
 }
 
@@ -312,8 +324,8 @@ function levelText(z: number | null): string {
 }
 
 .nt-heat-cell {
-  width: 5px;
-  height: 16px;
+  width: 100%;
+  height: 18px;
   cursor: pointer;
   border-radius: 1px;
 

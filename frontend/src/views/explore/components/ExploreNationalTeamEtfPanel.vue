@@ -8,6 +8,7 @@
 import { onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
+import { Icon as IconifyIconOffline } from "@iconify/vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import { useAuthState } from "@/composables/useAuthState";
@@ -86,7 +87,8 @@ onMounted(load);
         {{ data.asOf }} 行情 · {{ data.shareDate }} 份额
       </span>
       <button type="button" class="nt-panel__subscribe" @click="openSubscribe">
-        🔔 信号订阅
+        <IconifyIconOffline icon="ep:bell" />
+        信号订阅
       </button>
       <button
         type="button"
@@ -244,6 +246,9 @@ onMounted(load);
 }
 
 .nt-panel__subscribe {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
   padding: 4px 12px;
   margin-left: auto;
   font-size: var(--text-label);

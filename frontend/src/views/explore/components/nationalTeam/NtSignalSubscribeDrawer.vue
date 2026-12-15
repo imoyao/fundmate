@@ -14,6 +14,10 @@ import {
   type NtSignalLevel
 } from "@/api/ntSignal";
 import type { NtFundfofCategory } from "@/types/nationalTeam";
+import {
+  effectiveCategoryIds,
+  toggleCategorySelection
+} from "./ntSubscriptionModel";
 
 const props = defineProps<{
   modelValue: boolean;
@@ -37,14 +41,16 @@ const categoryIds = ref<string[]>([]);
 const coreCategories = computed(() =>
   props.categories.filter(c => !c.is_watch)
 );
+/** 后端空数组 = 全部核心类；UI 同样显示为全选，故展示集合要显式展开。 */
+const allCategoryIds = computed(() => coreCategories.value.map(c => c.id));
+const selectedCategoryIds = computed(() =>
+  effectiveCategoryIds(categoryIds.value, allCategoryIds.value)
+);
 
+// 阈值由判据固定（P1/P2 不可编辑），不向用户展示 |z| 数值，避免暗示可改。
 const LEVEL_OPTIONS = [
-  {
-    value: "P1",
-    label: "极端信号（|z|≥6）",
-    desc: "综合指数越界或极端异动，优先提醒"
-  },
-  { value: "P2", label: "异动信号（3≤|z|<6）", desc: "3σ 异动，次优先提醒" }
+  { value: "P1", label: "极端信号" },
+  { value: "P2", label: "异动信号" }
 ] as const;
 const DIRECTION_OPTIONS = [
   { value: "buy", label: "护盘（申购）" },
@@ -83,9 +89,16 @@ function toggleDirection(value: NtSignalDirection) {
   else directions.value.push(value);
 }
 function toggleCategory(id: string) {
-  const idx = categoryIds.value.indexOf(id);
-  if (idx >= 0) categoryIds.value.splice(idx, 1);
-  else categoryIds.value.push(id);
+  const current = selectedCategoryIds.value;
+  if (current.length === 1 && current.includes(id)) {
+    ElMessage.warning("至少保留一个关注类别");
+    return;
+  }
+  categoryIds.value = toggleCategorySelection(
+    categoryIds.value,
+    id,
+    allCategoryIds.value
+  );
 }
 
 async function save() {
@@ -127,38 +140,29 @@ async function save() {
     destroy-on-close
   >
     <div v-loading="loading" class="nt-sub">
-      <p class="nt-sub__lead">
-        订阅后，当宽基份额监控台出现新的护盘 /
-        减持异动时，会在站内消息盒收到一条客观提醒
-        （每日至多一次，同日同类不重复）。
-      </p>
-
-      <div class="nt-sub__group">
+      <!-- 主操作：开关 + 一句结果说明，不再铺陈长段导语 -->
+      <div class="nt-sub__group nt-sub__group--primary">
         <div class="nt-sub__head">
-          <span class="nt-sub__title">总开关</span>
+          <span class="nt-sub__title nt-sub__title--primary">订阅消息</span>
           <el-switch v-model="enabled" />
         </div>
-        <p class="nt-sub__hint">关闭后保留配置，但不再产生提醒。</p>
+        <p class="nt-sub__hint">命中信号时在消息盒提醒你，每日至多一次。</p>
       </div>
 
       <div class="nt-sub__group">
         <span class="nt-sub__title">提醒档位</span>
-        <label
-          v-for="opt in LEVEL_OPTIONS"
-          :key="opt.value"
-          class="nt-sub__option"
-          :class="{ 'is-on': levels.includes(opt.value) }"
-        >
-          <input
-            type="checkbox"
-            :checked="levels.includes(opt.value)"
-            @change="toggleLevel(opt.value)"
-          />
-          <span class="nt-sub__option-text">
-            <b>{{ opt.label }}</b>
-            <small>{{ opt.desc }}</small>
-          </span>
-        </label>
+        <div class="nt-sub__chips">
+          <button
+            v-for="opt in LEVEL_OPTIONS"
+            :key="opt.value"
+            type="button"
+            class="nt-sub__chip"
+            :class="{ 'is-on': levels.includes(opt.value) }"
+            @click="toggleLevel(opt.value)"
+          >
+            {{ opt.label }}
+          </button>
+        </div>
       </div>
 
       <div class="nt-sub__group">
@@ -178,17 +182,17 @@ async function save() {
       </div>
 
       <div class="nt-sub__group">
-        <span class="nt-sub__title">关注类别</span>
-        <p class="nt-sub__hint">不选＝全部 6 类核心宽基（观察层不纳入）。</p>
+        <div class="nt-sub__head">
+          <span class="nt-sub__title">关注类别</span>
+          <span class="nt-sub__hint">默认全选，可单独取消</span>
+        </div>
         <div class="nt-sub__chips">
           <button
             v-for="cat in coreCategories"
             :key="cat.id"
             type="button"
             class="nt-sub__chip"
-            :class="{
-              'is-on': !categoryIds.length || categoryIds.includes(cat.id)
-            }"
+            :class="{ 'is-on': selectedCategoryIds.includes(cat.id) }"
             @click="toggleCategory(cat.id)"
           >
             {{ cat.name }}
@@ -218,17 +222,17 @@ async function save() {
   min-height: 240px;
 }
 
-.nt-sub__lead {
-  margin: 0;
-  font-size: var(--text-small);
-  line-height: 1.7;
-  color: var(--text-secondary);
-}
-
 .nt-sub__group {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.nt-sub__group--primary {
+  padding: 12px 14px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
 }
 
 .nt-sub__head {
@@ -241,44 +245,17 @@ async function save() {
   font-size: var(--text-small);
   font-weight: 500;
   color: var(--text-primary);
+
+  &--primary {
+    font-size: var(--text-body);
+    font-weight: 600;
+  }
 }
 
 .nt-sub__hint {
   margin: 0;
   font-size: var(--text-label);
   color: var(--text-tertiary);
-}
-
-.nt-sub__option {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  padding: 10px 12px;
-  cursor: pointer;
-  background: var(--bg-soft);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
-
-  &.is-on {
-    border-color: var(--brand-700, #e34f38);
-  }
-}
-
-.nt-sub__option-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-
-  b {
-    font-size: var(--text-small);
-    font-weight: 500;
-    color: var(--text-primary);
-  }
-
-  small {
-    font-size: var(--text-label);
-    color: var(--text-tertiary);
-  }
 }
 
 .nt-sub__chips {
