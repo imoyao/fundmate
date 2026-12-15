@@ -244,7 +244,8 @@ function openLedger(): void {
   gap: var(--space-1);
   align-items: center;
   margin: var(--space-1) 0 0;
-  font-size: var(--text-label);
+  font-size: var(--text-small);
+  line-height: 1.6;
   color: var(--text-secondary);
 }
 

@@ -1,23 +1,33 @@
 <!--
-  连接信息页签：连接事实 + 验证结果 + 账本绑定 + 连接级动作。
-  独立组件是因为绑定区块要在抽屉里就地展开选择表单（上游账户 → 本地账本），
-  整块留在抽屉里会把单文件顶过 400 行闸门。
+  连接信息页签：连接状态 + 默认账本 + 连接级动作。
+
+  版式对齐（2026-12-15 重设计）：
+  - 抽屉内所有区块标题统一 14/600，正文/值 14，说明/标签 13；
+  - 「默认账本」只表达默认与快捷，对账不依赖绑定；
+  - 「断开连接」按 design.md 危险按钮做幽灵强调（危险描边 + 悬停实底），
+    与右侧常规动作拉开距离，避免误触。
 -->
 <template>
   <section class="mcp-info">
-    <McpConnectionFacts
-      :auth-types="service.authTypes"
-      :state-label="state.label"
-      :expiry="expiry"
-    />
-
-    <p
-      v-if="verify"
-      class="mcp-info__verify"
-      :class="{ 'is-fail': verify.status === 'fail' }"
-    >
-      {{ verify.text || "正在验证连接…" }}
-    </p>
+    <section class="mcp-info__block">
+      <h3 class="mcp-info__section-title">连接状态</h3>
+      <McpConnectionFacts
+        :auth-types="service.authTypes"
+        :state-label="state.label"
+        :expiry="expiry"
+      />
+      <SoftBanner
+        v-if="verify"
+        class="mcp-info__verify"
+        dense
+        :variant="verify.status === 'fail' ? 'danger' : 'info'"
+        :icon="
+          verify.status === 'fail' ? 'ep:warning-filled' : 'ep:info-filled'
+        "
+      >
+        {{ verify.text || "正在验证连接…" }}
+      </SoftBanner>
+    </section>
 
     <McpLedgerBindings
       v-if="hasConnection"
@@ -37,40 +47,46 @@
       @load-ledgers="emit('load-ledgers')"
     />
 
-    <div class="mcp-info__buttons">
-      <el-button
-        :loading="verify?.status === 'loading'"
-        :disabled="!hasConnection || pending"
-        @click="emit('verify')"
-      >
-        验证连接
-      </el-button>
-      <el-button
-        v-if="service.supportsSync && healthy"
-        type="primary"
-        plain
-        :disabled="pending"
-        @click="emit('reconcile')"
-      >
-        去对账
-      </el-button>
-      <el-button
-        v-if="hasConnection"
-        :loading="pending"
-        @click="emit('disconnect')"
-      >
-        断开连接
-      </el-button>
-    </div>
-    <p v-if="!hasConnection" class="mcp-info__empty">
-      在卡片上连接后即可验证与对账
-    </p>
-    <p class="mcp-info__footnote">断开不会删除你在第三方服务里的账户。</p>
+    <footer class="mcp-info__foot">
+      <div class="mcp-info__actions">
+        <el-button
+          v-if="hasConnection"
+          class="mcp-info__danger"
+          :loading="pending"
+          @click="emit('disconnect')"
+        >
+          断开连接
+        </el-button>
+        <div class="mcp-info__primary-actions">
+          <el-button
+            v-if="hasConnection"
+            :loading="verify?.status === 'loading'"
+            :disabled="pending"
+            @click="emit('verify')"
+          >
+            验证连接
+          </el-button>
+          <el-button
+            v-if="service.supportsSync && healthy"
+            type="primary"
+            :disabled="pending"
+            @click="emit('reconcile')"
+          >
+            去对账
+          </el-button>
+        </div>
+      </div>
+      <p v-if="!hasConnection" class="mcp-info__empty">
+        在卡片上连接后即可验证与对账
+      </p>
+      <p class="mcp-info__footnote">断开不会删除你在第三方服务里的账户。</p>
+    </footer>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
+import SoftBanner from "@/components/SoftBanner/index.vue";
 import type { McpAccountGroup, McpProviderLink } from "@/api/mcp";
 import type { LedgerListItem } from "@/api/ledger";
 import type { McpBindPayload } from "../bindingTypes";
@@ -138,33 +154,73 @@ const expiry = computed(() =>
 .mcp-info {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-5);
+}
+
+.mcp-info__block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.mcp-info__section-title {
+  margin: 0;
+  font-size: var(--text-small);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-primary);
 }
 
 .mcp-info__verify {
-  padding: var(--space-3);
-  margin: 0;
-  font-size: var(--text-label);
-  color: var(--text-secondary);
-  overflow-wrap: anywhere;
-  background-color: var(--bg-subtle);
-  border-radius: var(--radius-md);
+  margin-top: var(--space-1);
 }
 
-.mcp-info__verify.is-fail {
-  color: var(--color-warning-ink);
+.mcp-info__foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
 }
 
-.mcp-info__buttons {
+.mcp-info__actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mcp-info__primary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin-left: auto;
+}
+
+/* 危险按钮（design.md「Button · 危险按钮」）：幽灵描边 + 悬停危险色实底 */
+.mcp-info__danger {
+  --el-button-bg-color: transparent;
+  --el-button-border-color: var(--color-danger);
+  --el-button-text-color: var(--color-danger-ink);
+  --el-button-hover-bg-color: var(--color-danger);
+  --el-button-hover-border-color: var(--color-danger);
+  --el-button-hover-text-color: var(--text-inverse);
+  --el-button-active-bg-color: var(--color-danger);
+  --el-button-active-border-color: var(--color-danger);
+  --el-button-active-text-color: var(--text-inverse);
+}
+
+.mcp-info__danger:focus-visible {
+  box-shadow: var(--focus-ring);
 }
 
 .mcp-info__empty,
 .mcp-info__footnote {
-  margin: 4px 0 0;
+  margin: 0;
   font-size: var(--text-label);
+  line-height: 1.6;
   color: var(--text-tertiary-ink);
 }
 </style>

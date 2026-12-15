@@ -39,7 +39,6 @@
             :verify="verifyState(item.provider)"
             :now-ms="nowMs"
             :auth-expired="isAuthExpired(item.provider)"
-            :reconcile-count="linksOf(item.provider).length"
             @open-detail="openDetail"
             @reconcile="onReconcile"
             @connect-oauth="connectOAuth"
@@ -70,7 +69,6 @@
       :ledgers="ledgers"
       :ledgers-loading="ledgersLoading"
       :ledgers-error="ledgersError"
-      :initial-tab="detailTab"
       @verify="onVerify"
       @reconcile="onReconcile"
       @bind="onBind"
@@ -94,7 +92,6 @@ import type { McpBindPayload } from "./bindingTypes";
 import { useLedgerOptions } from "@/composables/useLedgerOptions";
 import { useMcpConnections } from "./useMcpConnections";
 import type { McpProviderLink } from "@/api/mcp";
-import { ElMessage } from "element-plus";
 
 defineOptions({ name: "McpConnections" });
 
@@ -161,21 +158,15 @@ function onVerify(provider: string): void {
 /** 详情抽屉：卡片和抽屉共用同一份 services，状态不会各算各的 */
 const detailVisible = ref(false);
 const detailProvider = ref("");
-const detailTab = ref<"actions" | "connection">("actions");
 const detailService = computed(
   () =>
     services.value.find(item => item.provider === detailProvider.value) ?? null
 );
 
-/** @param tab 打开时落在哪个页签（「绑定账本」直达连接信息，否则默认动作清单） */
-function openDetail(
-  provider: string,
-  tab: "actions" | "connection" = "actions"
-): void {
+function openDetail(provider: string): void {
   detailProvider.value = provider;
-  detailTab.value = tab;
   detailVisible.value = true;
-  // 绑定表是纯本地读，开销可忽略；每次打开都刷新，避免解绑后抽屉里还是旧数据
+  // 默认账本与账本清单是纯本地读，开销可忽略；每次打开都刷新，避免移除后抽屉里还是旧数据
   void loadLinks(provider);
   void loadLedgers();
 }
@@ -223,22 +214,19 @@ async function onBind(
   });
 }
 
-/** 去对账（#3328）：不再开「选类型 → 选账户 → 选账本」三层弹窗，直接进对账页。
+/** 去对账（2026-12-15 重设计）：对账不依赖默认账本，任何已连接服务都能直接进。
  *
- * 带 link 就只对这一个账户；不带 link 时，只有「恰好一个绑定」才敢直跳 ——
- * 多绑定时猜错就是对错账户，0 绑定时无账户可对：两者都打开抽屉的连接信息页签
- * （账本绑定就在那里，可直接选上游账户与本地账本）。 */
+ * 带 link = 直接对这一个账户的默认账本；不带 link 时，唯一默认账本直接按它开始
+ * （省一步选择），否则只带 provider 进对账页，由页内选择上游账户与本地账本。 */
 function onReconcile(provider: string, link?: McpProviderLink): void {
   const links = linksOf(provider);
   const chosen = link ?? (links.length === 1 ? links[0] : null);
   const ledgerId = chosen?.ledger_id ?? 0;
   if (!chosen || !ledgerId) {
-    openDetail(provider, "connection");
-    ElMessage.info(
-      links.length
-        ? "这个服务绑定了多个账户，在「账本绑定」里选要对账的那一个"
-        : "先绑定上游账户与本地账本，再开始对账"
-    );
+    void router.push({
+      path: "/investment/mcp-reconcile",
+      query: { provider }
+    });
     return;
   }
   const name = accountNameOf(
