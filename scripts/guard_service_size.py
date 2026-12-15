@@ -137,8 +137,16 @@ NEW_FILE_LIMITS = {
 # sync/jobs/orphan_backfill_job 302→304 / max_func 64→66、transaction_service 492→501
 # （列表行字段 + 详情按需查持仓名）。max_cc 全部未变。归置/撤销的全部新逻辑下沉到
 # 新文件 orphan_coverage_service.py（245/47/9，走 NEW_FILE_LIMITS），未放大存量函数职责。
-# 2026-12-02（#3394）：夜间回填重算改走 position_recompute_entry.recompute_if_safe，
+# 2026-12-02（#3394）：夜间回填重算改走 position_recompute_entry.recompute_if_safe,
 # 主函数瘦身，max_func 66→64 按 --report 实测收紧。
+#
+# 2026-12-15 国家队信号订阅按 `--report` 回写五个存量文件，全部是「新增一类通知 /
+# 一个新 job / 一张新表」的必要接线，未放大任何既有函数职责（max_func/max_cc 全未变）：
+# db_factory 1090→1091（表域注册 1 行）、message_specs 269→284（path builder + spec）、
+# notification_categories 80→82（source_type 枚举 + 大类映射）、
+# daily_scheduler 1232→1251（cron 常量 + 模板条目）、orchestrator 851→857（import +
+# 顺序表 + job 实例化各一行）。新逻辑全部落在 services/nt_signal/ 三个新文件
+# （source/derive/service，走 NEW_FILE_LIMITS），derive 初版 max_cc 32 已拆子函数降至 ≤20。
 #
 # 2026-11-14 补录后差异重算（#3106）按 `--report` **收紧**一项，理由留痕：
 # `reconciliation_service.py` 453→442（max_func 121 / max_cc 15 未变；变基到
@@ -729,7 +737,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # B2（2026-12-10）MCP 采样目录刷新轻量 cron：1188→1232（env 常量 + config 字段 +
     # _register_jobs 一段 + run/_run runner；非编排器 SyncJob，理由见文件头 B2 注释），
     # max_func/max_cc 未变。
-    "backend/app/services/daily_scheduler.py": {'lines': 1232, 'max_func': 39, 'max_cc': 10},
+    "backend/app/services/daily_scheduler.py": {'lines': 1251, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -1188,7 +1196,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/sync/name_match.py": {'lines': 351, 'max_func': 32, 'max_cc': 9},
     # 2026-12-01 策略状态跃迁预警：827→851，**max_func 120→107 向下收紧**——本地 job 注册
     # 拆到新函数 `_register_local_jobs()`，理由见文件头 2026-12-01 那段。
-    "backend/app/services/sync/orchestrator.py": {'lines': 851, 'max_func': 107, 'max_cc': 8},
+    "backend/app/services/sync/orchestrator.py": {'lines': 857, 'max_func': 107, 'max_cc': 8},
     "backend/app/services/sync/pinyin_utils.py": {'lines': 28, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/sync/snapshot.py": {'lines': 340, 'max_func': 83, 'max_cc': 16},
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
@@ -1336,7 +1344,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 与上面几条同款——新表必须登记，否则 `_validate_schema` 拒绝建库；纯接线，
     # 无业务逻辑。新服务 `services/bond_conversion_candidates.py` 走 NEW_FILE_LIMITS
     # （实测 267/45/13）。
-    "backend/app/core/db_factory.py": {'lines': 1090, 'max_func': 63, 'max_cc': 15},
+    "backend/app/core/db_factory.py": {'lines': 1091, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
@@ -1354,8 +1362,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/core/money.py": {'lines': 182, 'max_func': 16, 'max_cc': 4},
     # #875 周期报告：站内通知 category/source_type 收敛成枚举的真相源（新文件，core 层须冻结）。
     # 2026-12-01 策略状态跃迁预警：72→78（+6：STRATEGY_SIGNAL source_type 及枚举成员登记）。
-    "backend/app/core/message_specs.py": {'lines': 269, 'max_func': 15, 'max_cc': 6},
-    "backend/app/core/notification_categories.py": {'lines': 80, 'max_func': 6, 'max_cc': 3},
+    "backend/app/core/message_specs.py": {'lines': 284, 'max_func': 15, 'max_cc': 6},
+    "backend/app/core/notification_categories.py": {'lines': 82, 'max_func': 6, 'max_cc': 3},
     "backend/app/core/ratelimit.py": {'lines': 51, 'max_func': 21, 'max_cc': 7},
     # 相对时间口径唯一定义处（D151）：resolve 纯函数 + PERIOD_KEYS/LABELS。
     "backend/app/core/relative_time.py": {'lines': 253, 'max_func': 63, 'max_cc': 19},

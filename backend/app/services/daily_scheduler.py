@@ -153,6 +153,11 @@ ENV_PERIODIC_REVIEW_CRON = 'SCHEDULER_PERIODIC_REVIEW_CRON'
 # `SCHEDULER_SIGNAL_ALERT_MAX_FAMILIES`（默认 2000），与 cron 注册无关。
 ENV_SIGNAL_ALERT_ENABLED = 'SCHEDULER_SIGNAL_ALERT_ENABLED'
 ENV_SIGNAL_ALERT_CRON = 'SCHEDULER_SIGNAL_ALERT_CRON'
+# 国家队信号订阅（fundfof T+1 外部源）：数据收盘后生成，次日早间扫最稳妥（错开夜间
+# 净值/快照梯队）；源不可达时 job 内静默跳过。家庭上限由 job 读
+# `SCHEDULER_NT_SIGNAL_MAX_FAMILIES`，与 cron 注册无关。
+ENV_NT_SIGNAL_ENABLED = 'SCHEDULER_NT_SIGNAL_ENABLED'
+ENV_NT_SIGNAL_CRON = 'SCHEDULER_NT_SIGNAL_CRON'
 
 DEFAULT_TIMEZONE = 'Asia/Shanghai'
 # 温度计：集思录中位 PB / 韭圈儿 / 行业拥挤度盘后即出
@@ -195,6 +200,9 @@ DEFAULT_PERIODIC_REVIEW_CRON = '45 21 * * *'
 # 又**必须早于资产快照 23:45**：快照锁「当日最终账面值」，而本 job 只读净值、不改账面值，
 # 插在它前面既不影响口径，也不会让两条 job 抢同一个 DB 会话。
 DEFAULT_SIGNAL_ALERT_CRON = '45 22 * * *'
+# 国家队信号订阅：fundfof dashboard 为 T+1（收盘后生成），次日早间扫一次即可捕捉
+# 新异动；排在晨间类 job 之间，错开净值梯队。零写账面值，只读订阅表 + 写通知。
+DEFAULT_NT_SIGNAL_CRON = '50 8 * * *'
 # 场内日线（#1104）：A 股 15:00 收盘，日线数据盘后发布（ETF 两源当日 K 线常要次日才齐，
 # 由缺口回补在下一次运行时补齐）。**必须早于持仓现价回写**——后者读的就是这里落库的收盘价。
 DEFAULT_PRICE_HISTORY_CRON = '30 17 * * *'
@@ -544,6 +552,17 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         DEFAULT_SIGNAL_ALERT_CRON,
         None,
         '策略状态跃迁预警（纯本地：读当日净值写站内提醒 + 状态快照；#2225 P1）',
+    ),
+    (
+        # 国家队信号订阅：target_kind=None —— 目标池是订阅表（user 域），不是代码池。
+        # 外部 T+1 源（fundfof），共享拉一次后逐家庭扫描；只读订阅表 + 写通知，不改账面值，
+        # 排在晨间（08:50）。源不可达时 job 内静默跳过，不阻塞调度。
+        'nt_signal',
+        ENV_NT_SIGNAL_ENABLED,
+        ENV_NT_SIGNAL_CRON,
+        DEFAULT_NT_SIGNAL_CRON,
+        None,
+        '国家队宽基申赎信号订阅（fundfof T+1 源 → 站内提醒；逐家庭扫描）',
     ),
     (
         # 资产快照落账（#2132 / D63）：target_kind=None —— 与目标池无关，纯本地计算

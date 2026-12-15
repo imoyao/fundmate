@@ -49,6 +49,8 @@ from app.domains.market.views import market_bp  # noqa: E402
 from app.domains.mcp.catalog_views import mcp_catalog_bp  # noqa: E402
 from app.domains.mcp.flow_views import mcp_flow_bp  # noqa: E402
 from app.domains.mcp.views import mcp_bp  # noqa: E402
+from app.domains.national_team.models import NtSignalSubscription  # noqa: F401, E402  # 订阅表随 init_db 建表
+from app.domains.national_team.signal_views import nt_signal_bp  # noqa: E402
 from app.domains.notification.views import notification_bp  # noqa: E402
 from app.domains.ocr.views import ocr_bp  # noqa: E402
 from app.domains.performance.views import bp as performance_bp  # noqa: E402
@@ -196,6 +198,7 @@ def create_app() -> APIFlask:
     app.register_blueprint(mcp_bp)
     app.register_blueprint(mcp_catalog_bp)
     app.register_blueprint(mcp_flow_bp)
+    app.register_blueprint(nt_signal_bp)
 
     # 依赖注入（#1607）：core 不 import 领域层，用户身份读写（查用户 / JIT 建号 / 邮箱回写）
     # 实现在 domains.users.identity，由本组合根注入；漏注入时鉴权中间件会显式报错而非静默放行。

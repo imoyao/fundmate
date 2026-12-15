@@ -89,6 +89,11 @@ def _thermometer_path(_source_key: Optional[str]) -> Optional[str]:
     return '/explore?view=detail'
 
 
+def _nt_signal_path(_source_key: Optional[str]) -> Optional[str]:
+    """国家队信号 → 探市「国家队ETF」档（信号监控子视图）。"""
+    return '/explore?view=etf'
+
+
 def _report_path(_source_key: Optional[str]) -> Optional[str]:
     return '/analysis'
 
@@ -202,6 +207,16 @@ MESSAGE_SPECS: dict[NotificationSourceType, MessageSpec] = {
         path=_report_path,
         collapse=_same_source_key,
         ttl_days=30,
+    ),
+    NotificationSourceType.NT_SIGNAL: MessageSpec(
+        source_type=NotificationSourceType.NT_SIGNAL,
+        category=NotificationCategory.STRATEGY,
+        kind=KIND_FYI,
+        level='P2',
+        action_label='看国家队信号',
+        path=_nt_signal_path,
+        collapse=_same_source_key,
+        ttl_days=7,
     ),
 }
 

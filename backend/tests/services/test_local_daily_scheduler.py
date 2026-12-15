@@ -83,6 +83,8 @@ class TestLoadConfig:
             'periodic_review',
             # #2225 P1：纯本地 job，读当日净值写站内提醒，必须早于资产快照拍板
             'strategy_signal',
+            # 国家队信号订阅：外部 T+1 源 → 站内提醒，排在快照之前
+            'nt_signal',
             # #2132 / D63：资产快照纳回本机每日调度（此前只靠用户行为触发），排最后
             'asset_snapshot',
         ]
@@ -220,6 +222,7 @@ class TestLoadConfig:
             'periodic_review',
             # #2225 P1：纯本地 job，读当日净值写站内提醒，必须早于资产快照拍板
             'strategy_signal',
+            'nt_signal',
             'asset_snapshot',
         ]
 
@@ -264,6 +267,7 @@ class TestLoadConfig:
             'periodic_review',
             # #2225 P1：纯本地 job，读当日净值写站内提醒，必须早于资产快照拍板
             'strategy_signal',
+            'nt_signal',
             'asset_snapshot',
         ]
         assert cfg.jobs[0].cron == '5 22 * * 1-5'
