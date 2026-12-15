@@ -84,8 +84,37 @@ def family_of(group: str) -> str:
 
 
 def provider_display_name(provider: str) -> str:
-    """服务显示名；目录里没有时回退 provider 原名（不编造名字）。"""
-    return _PROVIDER_NAMES.get(provider, provider)
+    """服务显示名：静态目录优先；连接器从适配器取（未登记时回退 provider 原名）。"""
+    if provider in _PROVIDER_NAMES:
+        return _PROVIDER_NAMES[provider]
+    from app.services.connectors.registry import ConnectorNotFound, get_connector  # noqa: PLC0415
+
+    try:
+        return get_connector(provider).name
+    except ConnectorNotFound:
+        return provider
+
+
+#: 连接器能力 key → 同步能力展示（复用 MCP 同一条 ``SYNC_KINDS`` 文案）
+_CONNECTOR_SYNC_CAPABILITY = {
+    'position': 'ACCOUNT_HOLDING',
+    'flows': 'TRADE_QUERY',
+    'statement': 'ACCOUNT_HOLDING',
+}
+
+
+def _connector_capabilities(provider: str) -> List[Dict[str, Any]]:
+    from app.services.connectors.registry import get_connector  # noqa: PLC0415
+
+    enabled = {cap.key for cap in get_connector(provider).capabilities if cap.enabled}
+    kinds = {item[0]: item for item in SYNC_KINDS}
+    items: List[Dict[str, Any]] = []
+    for key, cap_key in _CONNECTOR_SYNC_CAPABILITY.items():
+        if cap_key not in enabled:
+            continue
+        _, label, detail, status, _ = kinds[key]
+        items.append({'key': key, 'label': label, 'detail': detail, 'status': status, 'tool': cap_key})
+    return items
 
 
 def capabilities_for(provider: str, group: str) -> List[Dict[str, Any]]:
@@ -95,6 +124,10 @@ def capabilities_for(provider: str, group: str) -> List[Dict[str, Any]]:
     列一堆「你不能做什么」只会稀释信息。``planned`` 是例外——它是我们自己还没做，
     上游确实有，值得让用户知道路线图。
     """
+    from app.services.connectors.registry import is_connector  # noqa: PLC0415
+
+    if is_connector(provider):
+        return _connector_capabilities(provider)
     family = family_of(group)
     if not family:
         return []

@@ -212,6 +212,7 @@ def _connector_entries() -> List[Dict[str, Any]]:
     """
     # 函数内导入：连接器包依赖 MCP 凭据层，放模块顶层容易在启动导入期互相拉起
     from app.services.connectors import connector_names, get_connector
+    from app.services.connectors.actions import supports_account_sync
 
     entries: List[Dict[str, Any]] = []
     for offset, provider in enumerate(connector_names()):
@@ -236,8 +237,8 @@ def _connector_entries() -> List[Dict[str, Any]]:
                 'icon_key': adapter.icon_key or adapter.provider,
                 'auth_types': [adapter.auth_kind],
                 'preferred_auth_type': adapter.auth_kind,
-                # 对账编排（sync_task）尚未接连接器：先不暴露「去对账」入口，流水预览/落库 API 就绪
-                'supports_sync': False,
+                # 对账编排已接连接器：仅当持仓能力已启用且注册了执行器才暴露「去对账」
+                'supports_sync': supports_account_sync(provider),
                 'sort_order': 30 + offset,
                 'actions': actions,
             }

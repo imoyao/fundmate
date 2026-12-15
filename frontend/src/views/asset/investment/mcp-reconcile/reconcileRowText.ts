@@ -27,6 +27,43 @@ export function sideText(
   return price ? `${qty} ${price}` : qty;
 }
 
+function money(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return `¥${value.toLocaleString("zh-CN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`;
+}
+
+/** 上游一侧：有数量/成本按原口径；只有市值（连接器）时展示市值，不伪造份数 */
+export function upstreamSideText(row: McpReconcileRow): string {
+  const up = row.upstream;
+  if (!up) return "—";
+  if (
+    typeof up.quantity !== "number" &&
+    typeof up.costPrice !== "number" &&
+    typeof up.marketValue === "number"
+  ) {
+    return `市值 ${money(up.marketValue)}`;
+  }
+  return sideText(up.quantity, up.costPrice);
+}
+
+/** 本地一侧：只有市值口径时追加市值，方便与上游直接对照 */
+export function localSideText(row: McpReconcileRow): string {
+  const local = row.local;
+  if (!local) return "—";
+  const base = sideText(local.quantity, local.avgPrice);
+  const marketOnly = row.upstream
+    ? typeof row.upstream.quantity !== "number" &&
+      typeof row.upstream.costPrice !== "number"
+    : false;
+  if (marketOnly && typeof local.marketValue === "number") {
+    return `${base} · 市值 ${money(local.marketValue)}`;
+  }
+  return base;
+}
+
 /** 行右侧的差异短语（语气随状态变：成本差多为口径差，不用警告色） */
 export function deltaText(row: McpReconcileRow): string {
   if (row.status === "only_upstream") return "上游有、本地没有";
@@ -37,6 +74,12 @@ export function deltaText(row: McpReconcileRow): string {
     if (typeof diff !== "number") return "数量不一致";
     const sign = diff > 0 ? "+" : "";
     return `差 ${sign}${diff.toLocaleString("zh-CN", QTY_FORMAT)} 份`;
+  }
+  if (row.status === "market_value_diff") {
+    const diff = row.diff.marketValue;
+    if (typeof diff !== "number") return "市值不一致";
+    const sign = diff > 0 ? "+" : "";
+    return `差 ${sign}${money(diff)}`;
   }
   const pct = row.diff.costPct;
   if (typeof pct !== "number") return "成本不一致";

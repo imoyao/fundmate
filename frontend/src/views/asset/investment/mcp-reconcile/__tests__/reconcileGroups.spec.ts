@@ -31,12 +31,14 @@ describe("buildReconcileGroups", () => {
       row("cost_diff", "B"),
       row("only_local", "C"),
       row("only_upstream", "D"),
+      row("market_value_diff", "F"),
       row("quantity_diff", "E")
     ]);
     expect(groups.map(group => group.status)).toEqual([
       "only_upstream",
       "only_local",
       "quantity_diff",
+      "market_value_diff",
       "cost_diff",
       "match"
     ]);

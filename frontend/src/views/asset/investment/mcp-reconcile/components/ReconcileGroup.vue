@@ -29,11 +29,11 @@
           <span class="recon-row__sides">
             <span class="recon-row__side">
               <span class="recon-row__tag">上游</span>
-              {{ sideText(row.upstream?.quantity, row.upstream?.costPrice) }}
+              {{ upstreamSideText(row) }}
             </span>
             <span class="recon-row__side">
               <span class="recon-row__tag">本地</span>
-              {{ sideText(row.local?.quantity, row.local?.avgPrice) }}
+              {{ localSideText(row) }}
             </span>
           </span>
         </router-link>
@@ -55,7 +55,12 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { ReconcileGroupDef } from "../reconcileGroups";
-import { deltaText, deltaTone, sideText } from "../reconcileRowText";
+import {
+  deltaText,
+  deltaTone,
+  localSideText,
+  upstreamSideText
+} from "../reconcileRowText";
 
 defineOptions({ name: "McpReconcileGroup" });
 

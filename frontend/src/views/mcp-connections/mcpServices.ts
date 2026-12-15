@@ -63,7 +63,7 @@ export const MCP_SERVICES: readonly McpService[] = [
     authLabel: "扫码登录",
     connectHint:
       "弹窗展示二维码，用天天基金 App 扫码确认后自动完成连接；设备密钥由后端加密保存。",
-    supportsSync: false
+    supportsSync: true
   }
 ];
 

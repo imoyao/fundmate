@@ -232,7 +232,12 @@ export type McpSyncAccount = { group: string; id: string };
 
 /** 对账行状态：顺序即展示优先级（有差异的在前，一致的压尾） */
 export type McpReconcileStatus =
-  "only_upstream" | "only_local" | "quantity_diff" | "cost_diff" | "match";
+  | "only_upstream"
+  | "only_local"
+  | "quantity_diff"
+  | "market_value_diff"
+  | "cost_diff"
+  | "match";
 
 /** 上游一侧的持仓（数值均为人类单位；缺字段为 null，不猜 0） */
 export type McpUpstreamHolding = {
@@ -275,6 +280,7 @@ export type McpReconcileCounts = {
   only_upstream: number;
   only_local: number;
   quantity_diff: number;
+  market_value_diff: number;
   cost_diff: number;
   /** 本地已清仓但还留着持仓行（只计数，不逐条列） */
   dormant_local: number;
@@ -286,6 +292,8 @@ export type McpReconcileResult = {
   wrote: false;
   tool: string;
   provider: string;
+  /** 连接器只有市值口径时为 market_value；MCP 缺省按数量+成本 */
+  compare_dimension?: "quantity" | "market_value";
   account: McpSyncAccount;
   ledger: { id: number; name: string | null };
   as_of: string;

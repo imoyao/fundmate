@@ -41,6 +41,7 @@ from app.core.coerce import iso_or_none as _iso
 from app.core.database import user_session
 from app.core.time_utils import now_shanghai
 from app.models.mcp_sync_task import STATUS_ERROR, STATUS_RUNNING, STATUS_SUCCESS, McpSyncTask
+from app.services.connectors.errors import ConnectorError
 from app.services.mcp.errors import McpError
 from app.services.mcp.sync_flow import run_reconcile, validate_sync_request
 
@@ -336,6 +337,9 @@ def _run(task_id: int) -> None:
         )
     except McpError as exc:
         # 上游 / 凭据类失败：user_message 已经脱敏，可直接给用户看
+        _finalize(task_id, status=STATUS_ERROR, error=exc.user_message)
+    except ConnectorError as exc:
+        # 连接器类失败（扫码过期 / 上游不可用），同样直接透出用户可读文案
         _finalize(task_id, status=STATUS_ERROR, error=exc.user_message)
     except ValueError as exc:
         # 选择类错误（账户类型错位、账本越权）——建任务后权限可能已变
