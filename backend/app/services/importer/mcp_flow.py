@@ -73,6 +73,7 @@ from app.core.venues import EXCHANGE
 from app.services.importer.flow_dedup import mark_already_recorded, mark_duplicates
 from app.services.importer.flow_errors import FlowPreviewError
 from app.services.importer.mappings import BusinessType
+from app.services.importer.mcp_flow_redeem import REDEEM_OP_NAME, fold_bond_redemptions
 from app.services.importer.mcp_opening_guard import (
     MODE_HISTORY,
     MODE_OPENING,
@@ -100,10 +101,15 @@ MODES = (MODE_HISTORY, MODE_OPENING)
 STOCK_OP_MAP = {
     '买入': BusinessType.BUY,
     '卖出': BusinessType.SELL,
+    # 新债中签/配售入账：上游给「数量 × 面值 100、金额 0」，语义是份额入账。
+    # 记成买入（金额由 数量×单价 补齐），否则后面的卖出会变成无买入的孤儿。
+    '入账': BusinessType.BUY,
     '派息': BusinessType.DIVIDEND_CASH,
     '缴税': BusinessType.TAX,
     '转入': BusinessType.DEPOSIT,
     '转出': BusinessType.WITHDRAW,
+    # 由 ``fold_bond_redemptions`` 合成的兑付行（不是上游原始 opName）
+    REDEEM_OP_NAME: BusinessType.BOND_REDEEM,
 }
 FUND_OP_MAP = {
     '申购': BusinessType.BUY,
@@ -181,9 +187,10 @@ def _row(
     confirm_date: Optional[str] = None,
     error: Optional[str] = None,
     flow_mode: str = MODE_HISTORY,
+    raw: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """预览行（字段与 ``domains/importers`` 的预览行同构，可直接回传给 confirm）。"""
-    return {
+    row = {
         'trade_date': trade_date or '',
         'confirm_date': confirm_date or '',
         'flow_mode': flow_mode,
@@ -202,6 +209,11 @@ def _row(
         'is_duplicate': False,
         'error': error,
     }
+    # 错误行带出上游原始字段：既让用户看清「这条是什么数据」，也便于判断
+    # 该手工补录还是本来就该忽略（正常行不带，避免预览载荷膨胀）。
+    if raw:
+        row['raw'] = raw
+    return row
 
 
 def _bad_row(source: Dict[str, Any], message: str, ledger_id: int, account_name: str = '') -> Dict[str, Any]:
@@ -220,6 +232,7 @@ def _bad_row(source: Dict[str, Any], message: str, ledger_id: int, account_name:
         ledger_id=ledger_id,
         import_hash='',
         error=message,
+        raw=dict(source),
     )
 
 
@@ -237,6 +250,8 @@ def _trade_field_problem(biz: BusinessType, q: Decimal, p: Decimal, a: Decimal) 
     if biz not in (BusinessType.BUY, BusinessType.SELL, BusinessType.DEPOSIT, BusinessType.WITHDRAW):
         return None
     if q <= 0:
+        if a <= 0:
+            return '上游这行的数量与金额都是 0，没有可导入的数据（无需手工补录）'
         return f'上游这行只有金额 {a:.2f}、没有成交数量，落库会变成零份额成交（不扣减持仓），请手工补一笔'
     if biz in (BusinessType.BUY, BusinessType.DEPOSIT) and p <= 0:
         return '上游这行没有成交单价（数量与金额也补不出来），无法计算持仓成本，未生成导入行'
@@ -586,7 +601,7 @@ def preview_flows(
         rows = [map_fund_row(r, account_name=account_name, ledger_id=ledger_id, provider=provider) for r in raw]
     else:
         start_day, end_day = _stock_range(start, end, as_of)
-        raw = fetch_stock_rows(transport, token, account, start_day, end_day)
+        raw = fold_bond_redemptions(fetch_stock_rows(transport, token, account, start_day, end_day))
         rows = [map_stock_row(r, account_name=account_name, ledger_id=ledger_id, provider=provider) for r in raw]
 
     # 基金按月拉取，起始月仍可能带出建仓日及以前的行：只保留建仓日之后的成交

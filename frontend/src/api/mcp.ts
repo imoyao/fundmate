@@ -375,6 +375,8 @@ export type McpFlowRow = {
   is_duplicate: boolean;
   /** 无法映射的原因（上游新增操作名 / 日期或代码不可解析）；有值即不可导入 */
   error: string | null;
+  /** 仅错误行携带：上游原始字段（展示「这条到底是什么数据」用） */
+  raw?: Record<string, string | null>;
 };
 
 export type McpFlowPreview = {

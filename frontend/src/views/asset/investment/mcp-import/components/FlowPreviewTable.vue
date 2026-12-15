@@ -69,7 +69,7 @@
           v-if="asRow(row).error"
           trigger="click"
           placement="top-start"
-          :width="300"
+          :width="340"
           popper-class="flow-error-popper"
         >
           <template #reference>
@@ -84,6 +84,22 @@
           </template>
           <p class="flow-error__title">无法导入的原因</p>
           <p class="flow-error__text">{{ asRow(row).error }}</p>
+          <template v-if="rawEntries(asRow(row)).length">
+            <p class="flow-error__title flow-error__title--sub">
+              上游原始数据{{
+                asRow(row).account_name ? `（${asRow(row).account_name}）` : ""
+              }}
+            </p>
+            <dl class="flow-error__raw">
+              <template
+                v-for="item in rawEntries(asRow(row))"
+                :key="item.label"
+              >
+                <dt>{{ item.label }}</dt>
+                <dd>{{ item.value }}</dd>
+              </template>
+            </dl>
+          </template>
         </el-popover>
         <span v-else-if="asRow(row).is_duplicate" class="flow-state is-dup">
           本地已有
@@ -174,6 +190,56 @@ function amountHint(row: KeyedFlowRow): string {
 function priceText(row: KeyedFlowRow): string {
   return row.price ? formatPrice(row.price, row.type) : PRICE_PLACEHOLDER;
 }
+
+/** 上游原始字段的展示顺序与中文名（错误行「这条是什么数据」用） */
+const RAW_FIELDS: [string, string][] = [
+  ["opName", "上游操作名"],
+  ["entryDate", "成交日期"],
+  ["confirmDate", "确认日期"],
+  ["stockCode", "证券代码"],
+  ["fundCode", "基金代码"],
+  ["stockName", "证券名称"],
+  ["fundName", "基金名称"],
+  ["entryCount", "数量"],
+  ["transCount", "份额"],
+  ["entryPrice", "单价"],
+  ["entryMoney", "金额"],
+  ["transAmount", "金额"],
+  ["entryCost", "成本金额"],
+  ["feeTotal", "费用合计"],
+  ["remark", "备注"]
+];
+
+/** 上游协议字段：对用户没有解释价值（状态位/费率空位），不列 */
+const RAW_HIDDEN = new Set([
+  "accountType",
+  "valid",
+  "future",
+  "transferFeeRate",
+  "commissionRate"
+]);
+
+type RawEntry = { label: string; value: string };
+
+function rawEntries(row: KeyedFlowRow): RawEntry[] {
+  const raw = row.raw;
+  if (!raw) return [];
+  const entries: RawEntry[] = [];
+  const listed = new Set<string>();
+  const push = (key: string, label: string): void => {
+    const value = raw[key];
+    if (value === null || value === undefined || String(value).trim() === "") {
+      return;
+    }
+    entries.push({ label, value: String(value) });
+    listed.add(key);
+  };
+  RAW_FIELDS.forEach(([key, label]) => push(key, label));
+  Object.keys(raw)
+    .filter(key => !listed.has(key) && !RAW_HIDDEN.has(key))
+    .forEach(key => push(key, key));
+  return entries;
+}
 </script>
 
 <style scoped>
@@ -217,6 +283,34 @@ function priceText(row: KeyedFlowRow): string {
   font-size: var(--text-label);
   line-height: 1.6;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.flow-error__title--sub {
+  padding-top: var(--space-2);
+  margin-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.flow-error__raw {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px var(--space-2);
+  max-height: 220px;
+  margin: 0;
+  overflow-y: auto;
+  font-size: var(--text-label);
+  line-height: 1.6;
+}
+
+.flow-error__raw dt {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.flow-error__raw dd {
+  margin: 0;
+  color: var(--text-primary);
   overflow-wrap: anywhere;
 }
 </style>
