@@ -132,6 +132,12 @@ def fetch_accounts(provider: str, user_id: int) -> Dict[str, Any]:
         SyncSelectionError: provider 没有账户发现工具（不支持同步）。
         McpError: 凭据缺失 / 上游失败 / 返回结构异常（均已脱敏）。
     """
+    from app.services.connectors.registry import is_connector  # noqa: PLC0415 - 避免顶层循环依赖
+
+    if is_connector(provider):
+        from app.services.connectors.accounts import fetch_connector_accounts  # noqa: PLC0415
+
+        return fetch_connector_accounts(provider, user_id)
     capabilities = getattr(get_provider(provider), 'tool_capabilities', None) or {}
     if ACCOUNT_TOOL not in capabilities:
         raise SyncSelectionError('该服务暂不支持账户选择，无法发起同步')

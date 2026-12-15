@@ -11,7 +11,7 @@
 // 不提供 URL 输入框：SSRF 红线（docs/dev/mcp-connection-management.md §7），
 // provider 只能是代码登记的常量，用户输入地址一概不接受。
 
-export type McpAuthType = "oauth2" | "static_token";
+export type McpAuthType = "oauth2" | "static_token" | "cli_login";
 
 export type McpService = {
   /** 与后端 provider 名逐字一致，大小写敏感 */
@@ -53,6 +53,17 @@ export const MCP_SERVICES: readonly McpService[] = [
     connectHint:
       "在弹窗中登录且慢账号并确认授权后自动回到本页；没有弹窗登录条件时，可改用 API Key 连接。",
     staticFallback: true
+  },
+  {
+    provider: "ttfund",
+    name: "天天基金",
+    description:
+      "扫码登录天天基金后，可拉取账户持仓与全历史交易流水（只读），用于对账与流水导入。",
+    authType: "cli_login",
+    authLabel: "扫码登录",
+    connectHint:
+      "弹窗展示二维码，用天天基金 App 扫码确认后自动完成连接；设备密钥由后端加密保存。",
+    supportsSync: false
   }
 ];
 
@@ -209,18 +220,27 @@ export function connectionState(
   expiresAt?: string | null,
   nowMs: number = Date.now(),
   authExpired = false,
-  canAutoRefresh = false
+  canAutoRefresh = false,
+  authType?: McpAuthType
 ): {
   label: string;
   tone: McpConnectionTone;
 } {
-  if (authExpired) return { label: "授权已过期", tone: "problem" };
+  if (authExpired) {
+    return {
+      label: authType === "cli_login" ? "登录已过期" : "授权已过期",
+      tone: "problem"
+    };
+  }
   if (status === "active") {
     if (isExpired(expiresAt, nowMs)) {
       // 能自愈就不报警：label 仍是「已连接」，tone 只用于把剩余寿命降级成弱提示
       return canAutoRefresh
         ? { label: "已连接", tone: "renewable" }
-        : { label: "需要重新授权", tone: "problem" };
+        : {
+            label: authType === "cli_login" ? "需要重新扫码" : "需要重新授权",
+            tone: "problem"
+          };
     }
     return { label: "已连接", tone: "connected" };
   }
@@ -263,7 +283,9 @@ export function connectButtonLabel(
   authType: McpAuthType
 ): string {
   if (tone !== "problem") return "连接";
-  return authType === "oauth2" ? "重新授权" : "重新连接";
+  if (authType === "oauth2") return "重新授权";
+  if (authType === "cli_login") return "重新扫码";
+  return "重新连接";
 }
 
 /** 发起授权失败：只露后端已脱敏且带动作指令的文案，其余一律兜底。
@@ -338,10 +360,14 @@ export function expiryHint(
   expiresAt?: string | null,
   nowMs: number = Date.now(),
   authExpired = false,
-  canAutoRefresh = false
+  canAutoRefresh = false,
+  authType?: McpAuthType
 ): string {
+  const scan = authType === "cli_login";
   // verify / 数据调用报授权失效但 expires_at 尚未到点：文案与主按钮同指一个动作
-  if (authExpired) return "授权已失效，需重新授权";
+  if (authExpired) {
+    return scan ? "登录已失效，需重新扫码" : "授权已失效，需重新授权";
+  }
   if (!expiresAt) return "";
   const date = new Date(expiresAt);
   if (Number.isNaN(date.getTime())) return "";
@@ -352,16 +378,18 @@ export function expiryHint(
     minute: "2-digit"
   });
   if (date.getTime() <= nowMs) {
+    if (scan) return `登录已于 ${at} 到期`;
     return canAutoRefresh
       ? `令牌已于 ${at} 到期，下次调用自动续期，无需操作`
       : `授权已于 ${at} 到期`;
   }
   if (isExpiringSoon(expiresAt, nowMs)) {
+    if (scan) return `登录将于 ${at} 到期`;
     return canAutoRefresh
       ? `令牌将于 ${at} 到期，调用时自动续期`
       : `授权将于 ${at} 到期`;
   }
-  return `授权有效期至 ${at}`;
+  return scan ? `登录有效期至 ${at}` : `授权有效期至 ${at}`;
 }
 
 /**
@@ -369,5 +397,7 @@ export function expiryHint(
  * 免得两处各写一遍三元表达式（改文案时漏掉一处就会自相矛盾）。
  */
 export function authLabel(type: string): string {
-  return type === "oauth2" ? "浏览器授权" : "API Key";
+  if (type === "oauth2") return "浏览器授权";
+  if (type === "cli_login") return "扫码登录";
+  return "API Key";
 }

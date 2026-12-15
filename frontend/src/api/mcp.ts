@@ -3,7 +3,7 @@ import { http } from "@/utils/http";
 /** 连接管理页可见的连接字段（后端 list_connections 不含任何 token / 密文） */
 export type McpConnection = {
   provider: string;
-  auth_type: "oauth2" | "static_token";
+  auth_type: "oauth2" | "static_token" | "cli_login";
   /**
    * 是否有 refresh_token（后端只回布尔，不含内容）。
    * 凭据健康度的判据：为 true 时 access_token 过期也只是一次自动续期的事，
@@ -103,6 +103,9 @@ export type McpVerifyResult = {
   provider: string;
   tool_count: number;
   tools: { name: string; description: string }[];
+  /** 连接器校验会带回上游账户快照 / 脱敏账号摘要；MCP 服务不返回 */
+  account?: Record<string, unknown>;
+  account_summary?: Record<string, unknown>;
 };
 
 /** 校验连接：向上游握手并拉工具清单（过期 / 失效在这一步暴露成明确文案） */
@@ -110,6 +113,49 @@ export function verifyMcpConnection(provider: string) {
   return http.request<McpEnvelope<McpVerifyResult>>(
     "post",
     `/api/mcp/connections/${encodeURIComponent(provider)}/verify/`
+  );
+}
+
+// ── 扫码登录（cli_login 连接器）：发起会话 → 轮询确认状态 ──────────────────
+
+/** 发起扫码登录返回的会话信息（设备私钥只在后端，绝不回给前端） */
+export type McpCliLoginStart = {
+  provider: string;
+  session_id: string;
+  /** 授权页完整 URL（二维码内容与「在浏览器打开」兜底链接共用） */
+  verification_uri_complete: string;
+  qr_code_url: string;
+  expires_in: number;
+  expires_at: string | null;
+  /** 轮询间隔（秒），由上游下发 */
+  interval: number;
+  status: string;
+};
+
+export type McpCliLoginStatus =
+  "pending" | "connected" | "rejected" | "expired" | "revoked" | "error";
+
+/** 轮询扫码状态；status=connected 时凭据已由后端加密落库 */
+export type McpCliLoginPoll = {
+  provider: string;
+  session_id: string;
+  status: McpCliLoginStatus;
+  expires_at?: string | null;
+  expires_in?: number;
+  account_summary?: Record<string, unknown>;
+};
+
+export function startMcpCliLogin(provider: string) {
+  return http.request<McpEnvelope<McpCliLoginStart>>(
+    "post",
+    `/api/mcp/connections/${encodeURIComponent(provider)}/cli-login/`
+  );
+}
+
+export function pollMcpCliLogin(provider: string, sessionId: string) {
+  return http.request<McpEnvelope<McpCliLoginPoll>>(
+    "get",
+    `/api/mcp/connections/${encodeURIComponent(provider)}/cli-login/${encodeURIComponent(sessionId)}/`
   );
 }
 

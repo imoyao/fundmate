@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  authLabel,
   connectButtonLabel,
   connectionState,
   expiryHint,
@@ -304,6 +305,58 @@ describe("connectButtonLabel（#3303 过期主按钮）", () => {
 
   it("API Key 型没有弹窗通道，过期态仍是「重新连接」", () => {
     expect(connectButtonLabel("problem", "static_token")).toBe("重新连接");
+  });
+
+  it("扫码登录型过期态点名「重新扫码」", () => {
+    expect(connectButtonLabel("problem", "cli_login")).toBe("重新扫码");
+    expect(connectButtonLabel("connected", "cli_login")).toBe("连接");
+  });
+});
+
+describe("扫码登录（cli_login）展示口径", () => {
+  it("认证方式中文名覆盖三种认证", () => {
+    expect(authLabel("oauth2")).toBe("浏览器授权");
+    expect(authLabel("static_token")).toBe("API Key");
+    expect(authLabel("cli_login")).toBe("扫码登录");
+  });
+
+  it("过期 / 授权失效的徽章与副文案按扫码登录措辞，不复用 OAuth 话术", () => {
+    const now = 5_000_000;
+    const expiredAt = new Date(now - 1_000).toISOString();
+    expect(
+      connectionState("active", expiredAt, now, false, false, "cli_login")
+    ).toEqual({ label: "需要重新扫码", tone: "problem" });
+    expect(
+      connectionState("active", iso(5), now, true, false, "cli_login")
+    ).toEqual({ label: "登录已过期", tone: "problem" });
+    expect(expiryHint(iso(5), now, true, false, "cli_login")).toBe(
+      "登录已失效，需重新扫码"
+    );
+    expect(
+      expiryHint(
+        new Date(now + 5 * 60_000).toISOString(),
+        now,
+        false,
+        false,
+        "cli_login"
+      )
+    ).toContain("登录有效期至");
+    expect(
+      expiryHint(
+        new Date(now + 30_000).toISOString(),
+        now,
+        false,
+        false,
+        "cli_login"
+      )
+    ).toContain("登录将于");
+  });
+
+  it("静态登记兜底包含 ttfund 扫码登录入口", () => {
+    const ttfund = MCP_SERVICES.find(item => item.provider === "ttfund");
+    expect(ttfund?.authType).toBe("cli_login");
+    expect(ttfund?.authLabel).toBe("扫码登录");
+    expect(ttfund?.supportsSync).toBe(false);
   });
 });
 

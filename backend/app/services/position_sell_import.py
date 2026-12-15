@@ -115,6 +115,9 @@ def process_sell_or_withdraw_import(db: Session, data: dict) -> SellOutcome:
                     'fee': data.get('fee', 0.0),
                     'notes': data.get('notes', ''),
                     'import_hash': data.get('import_hash'),
+                    # 来源透传（#1232 决策 11）：内层字典此前漏了 source，普通卖出导入的
+                    # 流水一律落成 manual（跨来源判重/来源筛选随之失真）
+                    'source': data.get('source') or '',
                     'family_id': _resolve_family_id(data),
                 },
                 skip_lot_check=True,

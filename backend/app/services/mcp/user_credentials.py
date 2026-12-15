@@ -44,9 +44,10 @@ from app.core.time_utils import now_shanghai
 from app.models.user_mcp_credential import UserMcpCredential
 from app.services.mcp.errors import McpAuthError, McpUserTokenMissing
 
-#: 本表支持的认证方式。CLI 登录型（天天基金 ttskill）**不进本表**——
-#: 它的登录态在 CLI 进程手里，写一行「已连接」是假连接（设计文档 §1.3）。
-AUTH_TYPES = ('oauth2', 'static_token')
+#: 本表支持的认证方式：浏览器 OAuth2 / 用户粘贴 API Key / CLI 扫码登录（cli_login）。
+#: 三者的 access_token 都在 ``cipher_text`` 的 ``token`` 字段；cli_login 额外保存
+#: 设备私钥与 session_id（``UserCredential.extra``），刷新策略由连接器自己负责。
+AUTH_TYPES = ('oauth2', 'static_token', 'cli_login')
 
 #: 允许写入 token_endpoint 的域名白名单（SSRF 边界）。
 #: 新增服务必须在这里显式登记 https 域名，不接受用户自带 URL。
@@ -80,6 +81,8 @@ class UserCredential:
     expires_at: Optional[datetime] = None
     token_endpoint: Optional[str] = None
     key_version: int = 1
+    #: cli_login 的设备私钥 / upstream session_id / 脱敏账号摘要等额外字段（repr=False）
+    extra: Dict[str, Any] = field(default_factory=dict, repr=False)
 
 
 def current_key_version() -> int:
@@ -205,11 +208,13 @@ def save_credential(
     refresh_token: Optional[str] = None,
     expires_at: Optional[datetime] = None,
     token_endpoint: Optional[str] = None,
+    extra: Optional[Dict[str, Any]] = None,
 ) -> UserMcpCredential:
     """按 ``(user_id, provider)`` upsert 一份加密凭据。
 
     ``auth_type`` 必须是 :data:`AUTH_TYPES` 之一；``static_token`` 不带 refresh / 过期，
-    传了也忽略（避免 API Key 被误当成会过期的 OAuth token）。
+    传了也忽略（避免 API Key 被误当成会过期的 OAuth token）。``extra`` 合并进明文
+    JSON（用于 cli_login 的设备私钥等），不允许覆盖 ``token`` / ``refresh_token``。
     """
     if auth_type not in AUTH_TYPES:
         raise ValueError(f'不支持的认证方式 {auth_type!r}（支持：{", ".join(AUTH_TYPES)}）')
@@ -220,12 +225,14 @@ def save_credential(
 
     version = current_key_version()
     endpoint = validate_token_endpoint(token_endpoint, provider) if auth_type == 'oauth2' else None
-    payload: Dict[str, Any] = {'token': token.strip()}
+    payload: Dict[str, Any] = {k: v for k, v in (extra or {}).items() if k not in ('token', 'refresh_token')}
+    payload['token'] = token.strip()
     cipher = encrypt_payload(payload, version)
     # refresh_token 单独加密：刷新时不必解密 access_token，
     # 也让「只有 access 泄漏」的场景不至于连长期凭据一起丢。
+    can_refresh = auth_type in ('oauth2', 'cli_login')
     refresh_cipher = (
-        encrypt_payload({'refresh_token': refresh_token}, version) if auth_type == 'oauth2' and refresh_token else None
+        encrypt_payload({'refresh_token': refresh_token}, version) if can_refresh and refresh_token else None
     )
 
     with _session_for_write() as db:
@@ -245,11 +252,11 @@ def save_credential(
         row.auth_type = auth_type
         row.cipher_text = cipher
         row.refresh_cipher = refresh_cipher
-        row.expires_at = expires_at if auth_type == 'oauth2' else None
+        row.expires_at = expires_at if can_refresh else None
         row.token_endpoint = endpoint
         row.key_version = version
         row.status = 'active'
-        row.last_refreshed_at = _naive_now() if auth_type == 'oauth2' else None
+        row.last_refreshed_at = _naive_now() if can_refresh else None
         row.last_error_kind = None
         db.flush()
         return row
@@ -280,6 +287,42 @@ def save_oauth_token(
 def save_static_token(user_id: int, provider: str, api_key: str) -> UserMcpCredential:
     """用户在连接管理页粘贴 API Key 的写入口（无过期、无刷新、无 URL）。"""
     return save_credential(user_id, provider, auth_type='static_token', token=api_key)
+
+
+def save_cli_login_credential(
+    user_id: int,
+    provider: str,
+    *,
+    access_token: str,
+    refresh_token: Optional[str] = None,
+    device_private_key_pem: str = '',
+    device_public_key: str = '',
+    session_id: str = '',
+    account_summary: Optional[Dict[str, Any]] = None,
+    expires_in: Optional[int] = None,
+) -> UserMcpCredential:
+    """扫码登录完成后的写入口（cli_login）：access/refresh 与设备私钥同库加密。
+
+    设备私钥必须与 access_token 同生命周期保存：后续每次 skill invoke 都要用
+    它做 Ed25519 请求签名，丢了等价于凭据失效。
+    """
+    expires_at = _naive_now() + timedelta(seconds=expires_in) if expires_in else None
+    extra = {
+        'device_private_key_pem': device_private_key_pem,
+        'device_public_key': device_public_key,
+        'session_id': session_id,
+    }
+    if account_summary:
+        extra['account_summary'] = account_summary
+    return save_credential(
+        user_id,
+        provider,
+        auth_type='cli_login',
+        token=access_token,
+        refresh_token=refresh_token,
+        expires_at=expires_at,
+        extra=extra,
+    )
 
 
 def credential_auth_type(user_id: Any, provider: str) -> Optional[str]:
@@ -352,6 +395,7 @@ def load_credential(user_id: Any, provider: str, allow_expired: bool = False) ->
             expires_at=row.expires_at,
             token_endpoint=row.token_endpoint,
             key_version=row.key_version,
+            extra={k: v for k, v in data.items() if k not in ('token', 'refresh_token')},
         )
 
 
@@ -390,9 +434,10 @@ def user_token_with_refresh(user_id: Any, provider: str) -> str:
     try:
         return user_token(user_id, provider)
     except McpAuthError:
-        # 只捞「可能靠刷新解决」的情况：有 refresh_token 才刷
+        # 只捞「可能靠刷新解决」的情况：有 refresh_token 才刷；cli_login 的刷新
+        # 协议由连接器自己负责，不走进 OAuth refresh()。
         expired = load_credential(user_id, provider, allow_expired=True)
-        if expired is None or not expired.refresh_token:
+        if expired is None or expired.auth_type != 'oauth2' or not expired.refresh_token:
             raise
         _refresh_credential(provider, user_id)
         return user_token(user_id, provider)

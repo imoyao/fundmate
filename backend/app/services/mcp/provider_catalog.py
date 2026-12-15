@@ -18,7 +18,7 @@ from app.models.mcp_provider import McpProvider
 from app.models.mcp_provider_action import McpProviderAction
 from app.services.mcp.tools_catalog import list_tools
 
-AUTH_TYPES = ('oauth2', 'static_token')
+AUTH_TYPES = ('oauth2', 'static_token', 'cli_login')
 _VALID_AUTH_TYPES = frozenset(AUTH_TYPES)
 
 #: 产品维护的目录常量；启动时幂等写入两张表。新增服务 / 动作只动这里。
@@ -203,6 +203,53 @@ PROVIDER_CATALOG: List[Dict[str, Any]] = [
 ]
 
 
+def _connector_entries() -> List[Dict[str, Any]]:
+    """把已注册连接器派生为目录条目（动作 = 当前已启用的只读能力）。
+
+    连接器展示元数据只登记一处：适配器字段 + ``ConnectorCapability`` 声明。新增一家
+    连接器或调整能力 tier，应用市场自动跟随，不必再改这份清单；写操作能力
+    （``read_only=False``）与未启用 tier 不进入动作面。
+    """
+    # 函数内导入：连接器包依赖 MCP 凭据层，放模块顶层容易在启动导入期互相拉起
+    from app.services.connectors import connector_names, get_connector
+
+    entries: List[Dict[str, Any]] = []
+    for offset, provider in enumerate(connector_names()):
+        adapter = get_connector(provider)
+        actions = [
+            {
+                'action_key': cap.key,
+                'name': cap.label,
+                'summary': cap.summary,
+                'capability_group': cap.group or cap.label,
+                'capability_tag': cap.tag,
+                'tool_name': cap.key,
+            }
+            for cap in adapter.capabilities
+            if cap.enabled
+        ]
+        entries.append(
+            {
+                'provider': adapter.provider,
+                'name': adapter.name,
+                'description': adapter.description,
+                'icon_key': adapter.icon_key or adapter.provider,
+                'auth_types': [adapter.auth_kind],
+                'preferred_auth_type': adapter.auth_kind,
+                # 对账编排（sync_task）尚未接连接器：先不暴露「去对账」入口，流水预览/落库 API 就绪
+                'supports_sync': False,
+                'sort_order': 30 + offset,
+                'actions': actions,
+            }
+        )
+    return entries
+
+
+def catalog_entries() -> List[Dict[str, Any]]:
+    """目录全集：静态登记（浏览器 OAuth / API Key 类）+ 连接器派生条目。"""
+    return [*PROVIDER_CATALOG, *_connector_entries()]
+
+
 def parse_auth_types(raw: str | None) -> List[str]:
     """读库里的 JSON 数组；非法值按空处理，绝不把原始字符串上屏。"""
     if not raw:
@@ -232,7 +279,7 @@ def seed_provider_catalog() -> int:
         providers = {row.provider: row for row in db.query(McpProvider).all()}
         actions = {(row.provider, row.action_key): row for row in db.query(McpProviderAction).all()}
         changed = 0
-        for item in PROVIDER_CATALOG:
+        for item in catalog_entries():
             provider = item['provider']
             row = providers.get(provider)
             if row is None:

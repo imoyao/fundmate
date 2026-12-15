@@ -1,0 +1,116 @@
+# -*- coding: utf-8 -*-
+"""ttskill 协议层回归：设备签名 / 请求形状 / 脱敏。"""
+
+import base64
+import hashlib
+import json
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from app.services.connectors import ttskill
+
+
+class _FakeResponse:
+    def __init__(self, status_code, payload):
+        self.status_code = status_code
+        self._payload = payload
+
+    def json(self):
+        return self._payload
+
+
+def test_sign_path_strips_gateway_prefix():
+    url = 'https://skills-api.tiantianfunds.com/ai-smart-skill-service/openapi/skill/invoke?x=1'
+    assert ttskill.sign_path(url) == '/openapi/skill/invoke'
+    other = 'https://example.com/openapi/foo'
+    assert ttskill.sign_path(other) == '/openapi/foo'
+
+
+def test_generate_device_key_is_valid_ed25519_pair():
+    key = ttskill.generate_device_key()
+    assert len(base64.urlsafe_b64decode(key['device_public_key'] + '==')) == 32
+    private = serialization.load_pem_private_key(key['device_private_key_pem'].encode('utf-8'), password=None)
+    assert isinstance(private, Ed25519PrivateKey)
+
+
+def test_signed_headers_match_protocol_message():
+    key = ttskill.generate_device_key()
+    url = 'https://skills-api.tiantianfunds.com/ai-smart-skill-service/openapi/skill/invoke'
+    body = b'{"a":1}'
+    headers = ttskill.build_signed_headers('POST', url, body, 'ses_1', key['device_private_key_pem'])
+    expected_sha = hashlib.sha256(body).hexdigest()
+    assert headers['X-Body-SHA256'] == expected_sha
+    assert headers['X-Session-Id'] == 'ses_1'
+    message = '\n'.join(
+        ['POST', ttskill.sign_path(url), expected_sha, headers['X-Timestamp'], headers['X-Nonce'], 'ses_1']
+    ).encode('utf-8')
+    signature = base64.urlsafe_b64decode(headers['X-Signature'] + '==')
+    private = serialization.load_pem_private_key(key['device_private_key_pem'].encode('utf-8'), password=None)
+    private.public_key().verify(signature, message)  # 验签失败会抛 InvalidSignature
+
+
+def test_invoke_skill_sends_nested_payload_and_signature(monkeypatch):
+    captured = {}
+
+    def fake_request(method, url, data=None, headers=None, timeout=None):
+        captured.update({'method': method, 'url': url, 'data': data, 'headers': headers})
+        return _FakeResponse(
+            200,
+            {'code': 0, 'message': 'success', 'data': {'raw_result': {'status_code': 200, 'body': {'success': True}}}},
+        )
+
+    monkeypatch.setattr(ttskill.requests, 'request', fake_request)
+    key = ttskill.generate_device_key()
+    data = ttskill.invoke_skill(
+        'access-token',
+        'ses_1',
+        key['device_private_key_pem'],
+        skill_id='TRADE_QUERY',
+        skill_version='1.1.0',
+        action='trade_list',
+        fields={'body': {'tradeType': 'all'}},
+    )
+    payload = json.loads(captured['data'].decode('utf-8'))
+    assert payload == {
+        'body': {'tradeType': 'all'},
+        'skill_id': 'TRADE_QUERY',
+        '_skill_version': '1.1.0',
+        'action': 'trade_list',
+    }
+    assert captured['headers']['Authorization'] == 'Bearer access-token'
+    assert captured['headers']['X-TTSkill-Env'] == 'prod'
+    assert captured['headers']['X-Signature']
+    assert data['raw_result']['body']['success'] is True
+
+
+def test_error_message_never_leaks_token(monkeypatch):
+    token = 'secret-' + 'token-value'
+
+    def fake_request(method, url, data=None, headers=None, timeout=None):
+        return _FakeResponse(401, {'detail': 'token_expired'})
+
+    monkeypatch.setattr(ttskill.requests, 'request', fake_request)
+    try:
+        ttskill.invoke_skill(
+            token,
+            'ses_1',
+            ttskill.generate_device_key()['device_private_key_pem'],
+            skill_id='ACCOUNT_HOLDING',
+            skill_version='1.2.7',
+            action='holding_total',
+        )
+    except Exception as exc:  # noqa: BLE001
+        assert token not in str(exc)
+        assert '重新扫码' in str(exc)
+    else:
+        raise AssertionError('应抛 ConnectorAuthError')
+
+
+def test_unwrap_result_rejects_business_failure():
+    try:
+        ttskill.unwrap_result({'raw_result': {'status_code': 200, 'body': {'success': False, 'firstError': 'bad'}}})
+    except Exception as exc:  # noqa: BLE001
+        assert '上游业务失败' in str(exc)
+    else:
+        raise AssertionError('应抛 ConnectorError')

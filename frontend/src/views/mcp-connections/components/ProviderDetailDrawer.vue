@@ -168,7 +168,8 @@ const state = computed(() =>
     props.service?.connection?.expires_at,
     props.nowMs,
     props.authExpired,
-    canAutoRefresh.value
+    canAutoRefresh.value,
+    props.service?.preferredAuthType
   )
 );
 const brandInitial = computed(() =>

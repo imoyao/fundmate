@@ -447,9 +447,15 @@ export function useMcpConnections() {
     try {
       const response = await verifyMcpConnection(provider);
       const data = response.data;
+      const service = services.value.find(item => item.provider === provider);
+      const labelOf = (toolName: string): string =>
+        service?.actions.find(
+          action =>
+            action.action_key === toolName || action.tool_name === toolName
+        )?.name ?? toolName;
       const names = data.tools
         .slice(0, 6)
-        .map(tool => tool.name)
+        .map(tool => labelOf(tool.name))
         .join("、");
       const more = data.tool_count > 6 ? ` 等 ${data.tool_count} 个` : "";
       setAuthExpired(provider, false);
@@ -473,17 +479,21 @@ export function useMcpConnections() {
           }
         )?.response?.data?.message || "验证失败，请稍后重试";
       // 后端对「凭据过期」的模板文案是「…请更新 Token」——对 API Key 型成立，
-      // 但对浏览器授权型是死胡同：用户手里没有 Token 可更新，正确动作是
-      // 点「重新授权」弹窗静默续期。4xx 授权错误（含上游提前撤销、expires_at
+      // 但对浏览器授权 / 扫码登录型是死胡同：用户手里没有 Token 可更新，正确动作是
+      // 点「重新授权」/「重新扫码」。4xx 授权错误（含上游提前撤销、expires_at
       // 尚未到点）与本地 expires_at 已过都切到同一卡片态与文案。
       const connection = byProvider.value.get(provider);
-      const oauthConnection = connection?.auth_type === "oauth2";
-      const authFailure = oauthConnection && isMcpAuthError(error);
+      const authType = connection?.auth_type;
+      const interactiveAuth = authType === "oauth2" || authType === "cli_login";
+      const authFailure = interactiveAuth && isMcpAuthError(error);
       if (authFailure) setAuthExpired(provider, true);
-      const text =
-        authFailure || (oauthConnection && isExpired(connection?.expires_at))
-          ? `${serviceName(provider)}授权已过期，点「重新授权」即可恢复连接`
-          : backendMessage;
+      const expired =
+        authFailure || (interactiveAuth && isExpired(connection?.expires_at));
+      const text = expired
+        ? authType === "cli_login"
+          ? `${serviceName(provider)}登录已过期，点「重新扫码」即可恢复连接`
+          : `${serviceName(provider)}授权已过期，点「重新授权」即可恢复连接`
+        : backendMessage;
       setVerifyState(provider, { status: "fail", text });
     }
   }

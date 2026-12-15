@@ -47,6 +47,7 @@ from app.domains.insight.views import insight_bp  # noqa: E402
 from app.domains.ledgers.views import ledgers_bp  # noqa: E402
 from app.domains.market.views import market_bp  # noqa: E402
 from app.domains.mcp.catalog_views import mcp_catalog_bp  # noqa: E402
+from app.domains.mcp.connector_views import mcp_connector_bp  # noqa: E402
 from app.domains.mcp.flow_views import mcp_flow_bp  # noqa: E402
 from app.domains.mcp.views import mcp_bp  # noqa: E402
 from app.domains.national_team.models import NtSignalSubscription  # noqa: F401, E402  # 订阅表随 init_db 建表
@@ -82,6 +83,8 @@ from app.domains.users.views import users_bp  # noqa: E402
 from app.domains.utils.views import utils_bp  # noqa: E402
 from app.domains.watchlist.alert_views import watchlist_alert_bp  # noqa: E402
 from app.domains.watchlist.views import watchlist_bp  # noqa: E402
+from app.models.connector_login_session import ConnectorLoginSession  # noqa: F401, E402  # 扫码登录会话随 init_db 建表
+from app.models.connector_trade_cache import ConnectorTradeCache  # noqa: F401, E402  # 连接器详情缓存随 init_db 建表
 from app.models.mcp_call_log import McpCallLog  # noqa: F401, E402  # 确保 mcp_call_logs 表随 init_db 建表
 from app.models.mcp_oauth_client import McpOAuthClient  # noqa: F401, E402  # DCR 注册结果随 init_db 建表
 from app.models.mcp_oauth_state import McpOAuthState  # noqa: F401, E402  # OAuth 一次性 state 随 init_db 建表
@@ -197,6 +200,7 @@ def create_app() -> APIFlask:
     app.register_blueprint(usage_bp)
     app.register_blueprint(mcp_bp)
     app.register_blueprint(mcp_catalog_bp)
+    app.register_blueprint(mcp_connector_bp)
     app.register_blueprint(mcp_flow_bp)
     app.register_blueprint(nt_signal_bp)
 

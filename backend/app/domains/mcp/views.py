@@ -19,7 +19,9 @@ from flask import abort, current_app, g, jsonify, redirect, request
 from pydantic import BaseModel, Field, ValidationError
 
 from app.core.validation import parse_body
+from app.domains.mcp.connector_views import connector_verify
 from app.domains.mcp.schemas import OAuthBeginIn, StaticTokenIn, SyncIn
+from app.services.connectors import is_connector
 from app.services.mcp.account_link import list_links, unbind
 from app.services.mcp.connection_check import check_connection
 from app.services.mcp.errors import McpAuthError, McpError, McpUserTokenMissing
@@ -64,7 +66,7 @@ def _user_id() -> int:
 
 def _known_provider(provider: str) -> None:
     """只接受代码登记的服务；未登记的 provider 不能写进凭据表。"""
-    if provider not in provider_names() and provider not in supported_providers():
+    if provider not in provider_names() and provider not in supported_providers() and not is_connector(provider):
         abort(422, description='不支持的服务')
 
 
@@ -121,6 +123,9 @@ def verify_connection(provider: str):
     变成用户点一下就看到的明确文案，并把上游工具清单直接展示给用户。
     """
     _known_provider(provider)
+    connector_result = connector_verify(provider, _user_id())
+    if connector_result is not None:
+        return jsonify({'data': connector_result, 'message': 'ok'})
     try:
         result = check_connection(provider, _user_id())
     except McpUserTokenMissing as exc:

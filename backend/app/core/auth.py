@@ -73,6 +73,7 @@ PUBLIC_EXACT = (
     '/api/auth/logout',
     '/api/auth/resolve',
     '/api/mcp/oauth/callback/',  # 浏览器回调无 JWT；一次性 state 负责归属校验
+    '/api/mcp/connectors/cli-callback/',  # 扫码授权页跨域回调应答（只回执不落库）
 )
 
 _WRITE_METHODS = ('POST', 'PUT', 'PATCH', 'DELETE')
