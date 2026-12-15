@@ -65,13 +65,26 @@
     </el-table-column>
     <el-table-column label="状态" width="92">
       <template #default="{ row }">
-        <span
+        <el-popover
           v-if="asRow(row).error"
-          class="flow-state is-err"
-          :title="asRow(row).error"
+          trigger="click"
+          placement="top-start"
+          :width="300"
+          popper-class="flow-error-popper"
         >
-          无法导入
-        </span>
+          <template #reference>
+            <button
+              type="button"
+              class="flow-state is-err"
+              :title="asRow(row).error || undefined"
+              :aria-label="`无法导入：${asRow(row).error}`"
+            >
+              无法导入
+            </button>
+          </template>
+          <p class="flow-error__title">无法导入的原因</p>
+          <p class="flow-error__text">{{ asRow(row).error }}</p>
+        </el-popover>
         <span v-else-if="asRow(row).is_duplicate" class="flow-state is-dup">
           本地已有
         </span>
@@ -177,7 +190,33 @@ function priceText(row: KeyedFlowRow): string {
 }
 
 .flow-state.is-err {
-  color: var(--color-danger);
-  cursor: help;
+  padding: 0;
+  font: inherit;
+  color: var(--color-danger-ink);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  background: none;
+  border: 0;
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+}
+
+.flow-error__title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-label);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.flow-error__text {
+  margin: 0;
+  font-size: var(--text-label);
+  line-height: 1.6;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 </style>

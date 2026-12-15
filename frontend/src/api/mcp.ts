@@ -385,6 +385,8 @@ export type McpFlowPreview = {
   ledger: { id: number; name: string };
   /** 对账基准时该账本是否真正为空（既无持仓行也无流水行） */
   ledger_empty: boolean;
+  /** 本次预览的账本是期初建仓账本时回显建仓日，否则 null */
+  opening_date?: string | null;
   as_of: string;
   counts: { total: number; new: number; duplicate: number; error: number };
   rows: McpFlowRow[];
@@ -500,6 +502,8 @@ export type McpFlowPolicy = {
   ledger: { id: number; name: string | null };
   /** 真正为空：既无持仓行也无流水行（全清仓但有历史流水的账本不是空账本） */
   ledger_empty: boolean;
+  /** 期初建仓账本的建仓日（YYYY-MM-DD）；非期初建仓账本为 null */
+  opening_date?: string | null;
   default_mode: "opening" | "history";
   /** 允许的导入方式：非空账本只有 history，不出现 opening */
   modes: ("opening" | "history")[];
