@@ -29,6 +29,7 @@ from app.services.importer.mcp_flow import (
     FlowPreviewError,
     assign_hashes,
     commit_flows,
+    flow_policy,
     map_fund_row,
     map_stock_row,
     mark_duplicates,
@@ -532,6 +533,92 @@ def test_opening_rows_are_deposits_at_upstream_cost():
     # 金额 = 份额 × 成本（元，两位小数）
     assert rows[0]['amount'] == 13635.0
     assert all(r['error'] is None for r in rows)
+    assert all(r['flow_mode'] == MODE_OPENING for r in rows)
+
+
+def test_flow_policy_offers_opening_only_for_empty_ledger(db):
+    """空账本默认期初建仓（历史流水可备选）；有流水或持仓的账本只剩历史流水。"""
+    empty = flow_policy(1, 11)
+    assert empty == {
+        'ledger': {'id': 11, 'name': '同花顺同步'},
+        'ledger_empty': True,
+        'default_mode': MODE_OPENING,
+        'modes': [MODE_OPENING, MODE_HISTORY],
+    }
+
+    db.add(
+        Transaction(
+            ledger_id=11,
+            family_id=1,
+            symbol='SZ159316',
+            asset_type='etf',
+            txn_type='buy',
+            trade_date=datetime(2026, 11, 20),
+            quantity=35000000,
+            price=9600,
+            amount=336000,
+        )
+    )
+    db.commit()
+
+    non_empty = flow_policy(1, 11)
+    assert non_empty['ledger_empty'] is False
+    assert non_empty['default_mode'] == MODE_HISTORY
+    assert non_empty['modes'] == [MODE_HISTORY]
+
+
+def test_flow_policy_returns_none_for_foreign_or_missing_ledger(db):
+    from app.domains.families.models import Family
+
+    db.add(Family(id=99, name='别家'))
+    db.commit()
+    assert flow_policy(1, 9999) is None
+
+
+def test_preview_opening_rejected_on_non_empty_ledger(fake_upstream, tzzb_key, db):
+    """非空账本不能期初建仓：deposit 会叠加到现有持仓，份额与成本被再记一遍。"""
+    db.add(
+        Transaction(
+            ledger_id=11,
+            family_id=1,
+            symbol='SZ159316',
+            asset_type='etf',
+            txn_type='buy',
+            trade_date=datetime(2026, 11, 20),
+            quantity=35000000,
+            price=9600,
+            amount=336000,
+        )
+    )
+    db.commit()
+    with pytest.raises(FlowPreviewError, match='已有流水或持仓'):
+        preview_flows('tzzb', 1, account=_STOCK_ACCOUNT, ledger_id=11, mode=MODE_OPENING, as_of='2026-11-29')
+    assert fake_upstream['calls'] == []
+
+
+def test_commit_rejects_opening_rows_on_non_empty_ledger(db, no_backfill):
+    """即使预览行被直接回传，非空账本上的期初建仓行也不得落库。"""
+    rows = opening_rows(_HOLDINGS, account_name='股票账户', ledger_id=11, as_of='2026-11-29', provider='tzzb')
+    assign_hashes(rows)
+    db.add(
+        Transaction(
+            ledger_id=11,
+            family_id=1,
+            symbol='SZ159316',
+            asset_type='etf',
+            txn_type='buy',
+            trade_date=datetime(2026, 11, 20),
+            quantity=35000000,
+            price=9600,
+            amount=336000,
+        )
+    )
+    db.commit()
+
+    with pytest.raises(FlowPreviewError, match='已有流水或持仓'):
+        _commit(rows)
+    db.expire_all()
+    assert db.query(Transaction).filter(Transaction.ledger_id == 11).count() == 1
 
 
 def test_opening_fingerprint_does_not_depend_on_as_of():
