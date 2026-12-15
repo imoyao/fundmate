@@ -9,6 +9,7 @@
 """
 
 import json
+from datetime import date
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -523,6 +524,60 @@ def test_list_links_shows_binding_with_ledger_name(client, tzzb_sync_key, sync_l
     assert links[0]['authority'] == 'upstream'
 
 
+def test_bind_link_creates_and_rebinds(client, tzzb_sync_key, sync_ledger, db):
+    """显式绑定入口：不怕「先有绑定才能对账」——没有绑定也能建，且同键再提交即换绑。"""
+    from app.domains.ledgers.models import Ledger
+
+    other = Ledger(name='换绑目标账本', ledger_type='stock', family_id=1)
+    db.add(other)
+    db.commit()
+    other_id = other.id
+
+    resp = client.post(
+        '/api/mcp/connections/tzzb/links/',
+        json={
+            'group': 'fund_key',
+            'upstream_account_id': '80381665',
+            'ledger_id': sync_ledger,
+        },
+    )
+    assert resp.status_code == 200
+    created = resp.get_json()['data']
+    assert created['ledger_id'] == sync_ledger
+    assert created['ledger_name'] == '同步落点测试账本'
+    assert created['authority'] == 'upstream'
+
+    rebind = client.post(
+        '/api/mcp/connections/tzzb/links/',
+        json={
+            'group': 'fund_key',
+            'upstream_account_id': '80381665',
+            'ledger_id': other_id,
+        },
+    )
+    assert rebind.status_code == 200
+    links = client.get('/api/mcp/connections/tzzb/links/').get_json()['data']['links']
+    assert [(row['upstream_account_id'], row['ledger_id'], row['ledger_name']) for row in links] == [
+        ('80381665', other_id, '换绑目标账本')
+    ]
+
+
+def test_bind_link_rejects_foreign_ledger(client, tzzb_sync_key, sync_ledger, db):
+    """落点校验照旧：不存在的账本 422（不写绑定），不泄露账本存在性。"""
+    for ledger_id in (999999, 0):
+        resp = client.post(
+            '/api/mcp/connections/tzzb/links/',
+            json={
+                'group': 'fund_key',
+                'upstream_account_id': '80381665',
+                'ledger_id': ledger_id,
+            },
+        )
+        assert resp.status_code == 422
+    links = client.get('/api/mcp/connections/tzzb/links/').get_json()['data']['links']
+    assert links == []
+
+
 def test_unbind_is_idempotent(client, tzzb_sync_key, sync_ledger, db):
     """解绑幂等：存在则删，不存在也 200。"""
     from app.core.database import user_session
@@ -689,6 +744,77 @@ def test_flow_commit_rejects_foreign_ledger(client, tzzb_sync_key, db):
 def test_flow_commit_rejects_row_without_ledger(client, tzzb_sync_key, db):
     resp = client.post('/api/mcp/connections/tzzb/flows/commit/', json={'rows': [_flow_row(0)]})
     assert resp.status_code == 422
+
+
+def test_ledger_flow_options_flips_after_ledger_has_data(client, tzzb_sync_key, sync_ledger, db):
+    """导入方式策略由账本真实状态决定：空账本默认期初建仓，有数据后只剩历史流水。"""
+    from app.domains.transactions.models import Transaction
+
+    resp = client.get(f'/api/mcp/ledgers/{sync_ledger}/flow-options/')
+    assert resp.status_code == 200
+    empty = resp.get_json()['data']
+    assert empty['ledger'] == {'id': sync_ledger, 'name': '同步落点测试账本'}
+    assert empty['ledger_empty'] is True
+    assert empty['default_mode'] == 'opening'
+    assert empty['modes'] == ['opening', 'history']
+
+    db.add(
+        Transaction(
+            ledger_id=sync_ledger,
+            family_id=1,
+            symbol='SZ159316',
+            asset_type='etf',
+            txn_type='buy',
+            trade_date=None,
+            confirm_date=date(2026, 11, 20),
+            quantity=35000000,
+            price=9600,
+            amount=336000,
+        )
+    )
+    db.commit()
+
+    non_empty = client.get(f'/api/mcp/ledgers/{sync_ledger}/flow-options/').get_json()['data']
+    assert non_empty['ledger_empty'] is False
+    assert non_empty['default_mode'] == 'history'
+    assert non_empty['modes'] == ['history']
+
+
+def test_ledger_flow_options_404_for_missing_ledger(client, sync_ledger):
+    resp = client.get('/api/mcp/ledgers/999999/flow-options/')
+    assert resp.status_code == 404
+
+
+def test_flow_preview_rejects_opening_on_non_empty_ledger(client, tzzb_sync_key, sync_ledger, db):
+    """硬闸在 API 层同样生效：非空账本的期初建仓预览直接 422，不触上游。"""
+    from app.domains.transactions.models import Transaction
+
+    db.add(
+        Transaction(
+            ledger_id=sync_ledger,
+            family_id=1,
+            symbol='SZ159316',
+            asset_type='etf',
+            txn_type='buy',
+            trade_date=None,
+            confirm_date=date(2026, 11, 20),
+            quantity=35000000,
+            price=9600,
+            amount=336000,
+        )
+    )
+    db.commit()
+
+    resp = client.post(
+        '/api/mcp/connections/tzzb/flows/preview/',
+        json={
+            'account': {'group': 'fund_key', 'id': '80381665'},
+            'ledger_id': sync_ledger,
+            'mode': 'opening',
+        },
+    )
+    assert resp.status_code == 422
+    assert '期初建仓' in resp.get_json()['message']
 
 
 # ── 账本详情页的同步概况（D140）──

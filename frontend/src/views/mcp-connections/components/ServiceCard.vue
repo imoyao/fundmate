@@ -75,6 +75,13 @@
           去对账
         </el-button>
         <el-button
+          v-else-if="service.supportsSync"
+          type="primary"
+          @click="emit('open-detail', service.provider, 'connection')"
+        >
+          绑定账本
+        </el-button>
+        <el-button
           type="primary"
           plain
           @click="emit('open-detail', service.provider)"
@@ -135,12 +142,13 @@ const props = defineProps<{
   /** 页面心跳钟：临期 / 过期徽章到点自动翻面 */
   nowMs: number;
   authExpired: boolean;
-  /** 该服务已绑定的账户数：为 0 时不显示「去对账」（没绑账本对不了） */
+  /** 该服务已绑定的账户数：为 0 且支持同步时给「绑定账本」入口（不再无路可走） */
   reconcileCount: number;
 }>();
 
 const emit = defineEmits<{
-  "open-detail": [provider: string];
+  /** tab='connection' 时抽屉直达连接信息（「绑定账本」入口） */
+  "open-detail": [provider: string, tab?: "actions" | "connection"];
   /** 去对账：卡片直跳；多绑定时由父层退回抽屉让用户选具体那条 */
   reconcile: [provider: string];
   "connect-oauth": [provider: string];

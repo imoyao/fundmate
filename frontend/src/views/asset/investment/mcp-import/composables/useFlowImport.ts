@@ -10,11 +10,13 @@
 // 后端算好的 `McpFlowRow`，提交走 `/flows/commit/`。两套行结构硬揉在一起，会让
 // 那条已经跑了 34 处测试的核心链路多一个分支（理由详见 #3328 卡面）。
 
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import {
   commitMcpFlows,
+  fetchMcpFlowOptions,
   previewMcpFlows,
   type McpFlowCommitResult,
+  type McpFlowPolicy,
   type McpFlowPreview
 } from "@/api/mcp";
 import { errorMessageOf } from "@/utils/errorMessage";
@@ -41,18 +43,19 @@ export interface FlowImportTarget {
   ledgerId: number;
 }
 
-export function useFlowImport(
-  currentTarget: () => FlowImportTarget | null,
-  /** 首屏模式：空账本从对账页跳过来时直接给「期初建仓」，少一次选择 */
-  defaultMode: FlowMode = "history"
-) {
+export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
   /** 0 = 选范围，1 = 预览勾选，2 = 结果 */
   const step = ref(0);
-  const mode = ref<FlowMode>(defaultMode);
+  const mode = ref<FlowMode>("history");
   const range = ref<[string, string] | null>(null);
   const loading = ref(false);
   const committing = ref(false);
   const preview = ref<McpFlowPreview | null>(null);
+  /** 账本导入方式策略（后端唯一真相）：决定默认方式与是否列期初建仓 */
+  const policy = ref<McpFlowPolicy | null>(null);
+  const policyLoading = ref(false);
+  const policyError = ref("");
+  let policySeq = 0;
   const checked = ref<Set<string>>(new Set());
   const page = ref(1);
   /** 预览表只显示本次已选（将写入账本）的行；默认关，避免漏勾新增行 */
@@ -60,6 +63,50 @@ export function useFlowImport(
   const result = ref<McpFlowCommitResult | null>(null);
   const errorText = ref("");
   const authFailed = ref(false);
+
+  /**
+   * 读账本策略并把默认方式对齐过来。
+   *
+   * 为什么不在页面里猜账本是否为空：全清仓账本没有持仓但有满页流水，猜成
+   * 「空账本」就会把期初建仓写进去；策略接口与后端 preview/commit 硬闸同源。
+   */
+  async function loadPolicy(): Promise<void> {
+    const target = currentTarget();
+    if (!target) {
+      policy.value = null;
+      policyError.value = "";
+      return;
+    }
+    const seq = ++policySeq;
+    policyLoading.value = true;
+    policyError.value = "";
+    try {
+      const response = await fetchMcpFlowOptions(target.ledgerId);
+      if (seq !== policySeq) return;
+      policy.value = response.data;
+      mode.value = response.data.default_mode;
+    } catch (error) {
+      if (seq !== policySeq) return;
+      policy.value = null;
+      policyError.value =
+        errorMessageOf(error) || "账本状态读取失败，请稍后重试";
+    } finally {
+      if (seq === policySeq) policyLoading.value = false;
+    }
+  }
+
+  watch(
+    currentTarget,
+    target => {
+      if (!target) {
+        policy.value = null;
+        policyError.value = "";
+        return;
+      }
+      void loadPolicy();
+    },
+    { immediate: true }
+  );
 
   const keyedRows = computed(() => keyFlowRows(preview.value?.rows ?? []));
 
@@ -100,16 +147,21 @@ export function useFlowImport(
   /** 拉一次预览（**不写库**）。成功即进第 2 步。 */
   async function load(): Promise<void> {
     const target = currentTarget();
-    if (!target) return;
+    if (!target || !policy.value) return;
     loading.value = true;
     errorText.value = "";
     authFailed.value = false;
+    // 固定方式（非空账本只有历史流水）以策略为准，不信任残留的本地 mode
+    const requestMode: FlowMode = policy.value.modes.includes(mode.value)
+      ? mode.value
+      : policy.value.default_mode;
+    mode.value = requestMode;
     try {
       const response = await previewMcpFlows(target.provider, {
         account: target.account,
         account_name: target.accountName,
         ledger_id: target.ledgerId,
-        mode: mode.value,
+        mode: requestMode,
         start: range.value?.[0],
         end: range.value?.[1]
       });
@@ -146,6 +198,8 @@ export function useFlowImport(
       const response = await commitMcpFlows(target.provider, rows);
       result.value = response.data;
       step.value = 2;
+      // 写库后账本不再是空账本：刷新策略，避免「再导一批」还挂着期初建仓
+      void loadPolicy();
     } catch (error) {
       authFailed.value = isMcpAuthError(error);
       errorText.value = authFailed.value
@@ -164,6 +218,7 @@ export function useFlowImport(
     onlyImportable.value = false;
     page.value = 1;
     step.value = 0;
+    void loadPolicy();
   }
 
   return {
@@ -173,6 +228,10 @@ export function useFlowImport(
     loading,
     committing,
     preview,
+    policy,
+    policyLoading,
+    policyError,
+    loadPolicy,
     checked,
     page,
     onlyImportable,

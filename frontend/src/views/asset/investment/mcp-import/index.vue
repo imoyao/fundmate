@@ -62,9 +62,13 @@
         :mode="mode"
         :range="range"
         :loading="loading"
+        :policy="policy"
+        :policy-loading="policyLoading"
+        :policy-error="policyError"
         @update:mode="setMode"
         @update:range="setRange"
         @load="load"
+        @retry-policy="loadPolicy"
       />
 
       <PreviewStep
@@ -99,9 +103,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { getLedgers } from "@/api/ledger";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import ImportSteps from "@/views/asset/investment/import/components/ImportSteps.vue";
 import { parseReconcileEntry, entryToQuery } from "../mcpSyncEntry";
@@ -124,30 +127,7 @@ const entry = computed(() =>
   parseReconcileEntry(route.query as Record<string, unknown>)
 );
 
-/** 空账本从对账页跳来时带 `state=empty`，首屏直接给「期初建仓」 */
 const target = computed(() => entry.value);
-const defaultMode = route.query.state === "empty" ? "opening" : "history";
-
-/** 账本名按 id 现查：链接只带 ledger=12，直接显示「账本 #12」不是用户要的名称 */
-const ledgerName = ref("");
-watch(
-  entry,
-  async value => {
-    if (!value) {
-      ledgerName.value = "";
-      return;
-    }
-    try {
-      const res = await getLedgers(true);
-      ledgerName.value =
-        res.data?.find(item => item.id === value.ledgerId)?.name ?? "";
-    } catch {
-      // 账本名只是页面上下文，取不到就回退 id，不阻断导入
-      ledgerName.value = "";
-    }
-  },
-  { immediate: true }
-);
 
 const {
   step,
@@ -156,6 +136,10 @@ const {
   loading,
   committing,
   preview,
+  policy,
+  policyLoading,
+  policyError,
+  loadPolicy,
   checked,
   page,
   onlyImportable,
@@ -171,7 +155,7 @@ const {
   toggleRow,
   togglePage,
   setOnlyImportable
-} = useFlowImport(() => target.value, defaultMode);
+} = useFlowImport(() => target.value);
 
 range.value = defaultFlowRange();
 
@@ -194,7 +178,9 @@ const accountLabel = computed(() =>
   entry.value ? entry.value.accountName || entry.value.account.id : "—"
 );
 const targetLabel = computed(() =>
-  entry.value ? ledgerLabel(ledgerName.value, entry.value.ledgerId) : "—"
+  entry.value
+    ? ledgerLabel(policy.value?.ledger.name, entry.value.ledgerId)
+    : "—"
 );
 const subtitle = computed(() => {
   if (!entry.value) return "缺少入口参数";

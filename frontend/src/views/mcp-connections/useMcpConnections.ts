@@ -2,19 +2,23 @@ import { computed, onScopeDispose, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   beginMcpOAuth,
+  bindMcpLink,
   connectMcpStaticToken,
   disconnectMcp,
+  fetchMcpAccounts,
   fetchMcpLinks,
   fetchMcpTools,
   listMcpConnections,
   listMcpProviders,
   unbindMcpLink,
   verifyMcpConnection,
+  type McpAccountGroup,
   type McpConnection,
   type McpProviderInfo,
   type McpProviderLink,
   type McpToolInfo
 } from "@/api/mcp";
+import { errorMessageOf } from "@/utils/errorMessage";
 import {
   notifyOpenerAndClose,
   reauthorizeViaPopup,
@@ -230,6 +234,86 @@ export function useMcpConnections() {
     return linksLoading.value[provider] === true;
   }
 
+  /**
+   * 上游账户清单（绑定表单用）：**按需**读——`promptAccountSelection` 要打上游，
+   * 不能因为用户只是点开抽屉看动作就悄悄发一次（token 过期时还会多出一条红字）。
+   *
+   * ``null`` = 还没读（表单首次展开才触发）；读失败保留上一次成功值并记 error
+   * 供表单内联重试，不翻整页 notice。
+   */
+  const accounts = ref<Record<string, McpAccountGroup[] | undefined>>({});
+  const accountsLoading = ref<Record<string, boolean>>({});
+  const accountsError = ref<Record<string, string>>({});
+
+  async function loadAccounts(provider: string): Promise<void> {
+    if (!provider) return;
+    accountsLoading.value = { ...accountsLoading.value, [provider]: true };
+    accountsError.value = { ...accountsError.value, [provider]: "" };
+    try {
+      const response = await fetchMcpAccounts(provider);
+      accounts.value = {
+        ...accounts.value,
+        [provider]: response.data?.groups ?? []
+      };
+    } catch (error) {
+      accountsError.value = {
+        ...accountsError.value,
+        [provider]: errorMessageOf(error) || "上游账户读取失败，请稍后重试"
+      };
+    } finally {
+      accountsLoading.value = { ...accountsLoading.value, [provider]: false };
+    }
+  }
+
+  function accountsOf(provider: string): McpAccountGroup[] | null {
+    return accounts.value[provider] ?? null;
+  }
+
+  function accountsLoadingOf(provider: string): boolean {
+    return accountsLoading.value[provider] === true;
+  }
+
+  function accountsErrorOf(provider: string): string {
+    return accountsError.value[provider] ?? "";
+  }
+
+  /**
+   * 绑定 / 换绑：保存「上游账户 → 本地账本」并就地刷新绑定列表。
+   *
+   * 返回值只表达成败：去对账的跳转由页面决定（抽屉关闭 + 路由带参），
+   * composable 不碰 router。
+   */
+  async function bindLink(
+    provider: string,
+    payload: { group: string; upstreamAccountId: string; ledgerId: number }
+  ): Promise<{ ok: boolean; ledgerName: string | null }> {
+    track(provider, true);
+    try {
+      const response = await bindMcpLink(provider, {
+        group: payload.group,
+        upstream_account_id: payload.upstreamAccountId,
+        ledger_id: payload.ledgerId
+      });
+      const ledgerName = response.data?.ledger_name ?? null;
+      notice.value = {
+        type: "success",
+        text: ledgerName
+          ? `账本已绑定到「${ledgerName}」`
+          : `账本 #${payload.ledgerId} 已绑定`
+      };
+      await loadLinks(provider);
+      return { ok: true, ledgerName };
+    } catch (error) {
+      notice.value = {
+        type: "error",
+        text: errorMessageOf(error) || "绑定失败，请稍后重试"
+      };
+      return { ok: false, ledgerName: null };
+    } finally {
+      track(provider, false);
+    }
+  }
+
   /** 解绑：成功后就地刷新该 provider 的绑定列表（不整页重载） */
   async function unbindLink(
     provider: string,
@@ -431,6 +515,11 @@ export function useMcpConnections() {
     loadLinks,
     linksOf,
     linksLoadingOf,
+    loadAccounts,
+    accountsOf,
+    accountsLoadingOf,
+    accountsErrorOf,
+    bindLink,
     unbindLink,
     isAuthExpired,
     setAuthExpired,
