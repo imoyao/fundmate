@@ -1,8 +1,8 @@
 <!--
   探市「行业情绪」档（#2479 · 韭圈儿行业恐贪 ins-emotion，免登录）。
 
-  与概览/深度两档平级的第三个 tab 的面板本体；数据契约见
-  api/market.ts 的 IndustryEmotionResponse 与 docs/working-notes/
+  2026-12-15 起作为「深度」档内的行业快照区块渲染（原为同级 tab，撤销）。
+  数据契约见 api/market.ts 的 IndustryEmotionResponse 与 docs/working-notes/
   （行业恐贪 PH/TF，免登录端点）。要点：
   · 上游每次只返回**轮换的少数行业**（2026-10-21 实测 4 条），快照日
     行业清单逐日可能不同——如实呈现当日返回的全部行，不假设全集；
@@ -126,19 +126,12 @@ onMounted(fetchData);
 </template>
 
 <style lang="scss" scoped>
-@use "@/style/breakpoints" as bp;
-
+/* 深度档内嵌区块：外层 ExploreDetailPanel 已有统一 max-width / padding，
+   这里不再重复，否则会二次收窄并出现双重内边距。 */
 .emotion-panel {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: var(--layout-content-width);
-  padding: var(--space-standard) 24px 16px;
-  margin: 0 auto;
-
-  @include bp.below("md") {
-    padding: 0 16px 12px;
-  }
 }
 
 .emotion-panel__head {

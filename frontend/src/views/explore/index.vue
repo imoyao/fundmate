@@ -3,7 +3,9 @@
   探市页（免登录沙盒，站点唯一市场入口，D4）。
 
   方案 D（2026-09-12）：原独立温度计页收敛为本页「深度」档，页内以胶囊 Tab 切换
-  「概览 / 深度 / 行业情绪」，档位与 ?view= 查询参数双向同步。
+  「概览 / 深度 / 国家队ETF」，档位与 ?view= 查询参数双向同步。
+  2026-12-15：原「行业情绪」一级 tab 撤销，行业恐贪快照并入深度档；
+  旧 ?view=emotion 链接由 usePanelSwitch 回落到深度，本页面滚动定位到该区块。
 
   本文件**只做编排**（#980）：档位切换收口在 usePanelSwitch，数据与列表行为收口在
   useExploreWatchlist，温度数据收口在 useTemperatureOverview（单例），
@@ -106,17 +108,6 @@
     />
 
     <!-- ============================================================ -->
-    <!-- 行业情绪档：韭圈儿行业恐贪快照（#2479，与深度档平级）          -->
-    <!-- ============================================================ -->
-    <ExploreIndustryEmotionPanel
-      v-if="emotionMounted"
-      v-show="activePanel === 'emotion'"
-      id="panel-emotion"
-      role="tabpanel"
-      aria-labelledby="panel-tab-emotion"
-    />
-
-    <!-- ============================================================ -->
     <!-- 国家队ETF 档：汪汪队宽基ETF份额跟踪（funddb 主源 + da.cony.fun 兜底） -->
     <!-- ============================================================ -->
     <ExploreNationalTeamEtfPanel
@@ -158,7 +149,6 @@ import { useAuthState } from "@/composables/useAuthState";
 import { useTemperatureOverview } from "@/composables/temperature/useTemperatureOverview";
 import ExploreTemperatureDashboard from "./components/ExploreTemperatureDashboard.vue";
 import ExploreDetailPanel from "./components/ExploreDetailPanel.vue";
-import ExploreIndustryEmotionPanel from "./components/ExploreIndustryEmotionPanel.vue";
 import ExploreNationalTeamEtfPanel from "./components/ExploreNationalTeamEtfPanel.vue";
 import { useExploreWatchlist } from "./composables/useExploreWatchlist";
 import { usePanelSwitch } from "./exploreView/usePanelSwitch";
@@ -192,7 +182,7 @@ const route = useRoute();
 const router = useRouter();
 
 // ================================================================
-// 档位切换：概览 / 深度 / 行业情绪，与 ?view= 查询参数双向同步（见 usePanelSwitch）
+// 档位切换：概览 / 深度 / 国家队ETF，与 ?view= 查询参数双向同步（见 usePanelSwitch）
 // ================================================================
 const { activePanel, switchPanel } = usePanelSwitch({ route, router });
 
@@ -208,12 +198,6 @@ const { activePanel, switchPanel } = usePanelSwitch({ route, router });
 const detailMounted = ref(activePanel.value === "detail");
 
 /**
- * 「行业情绪」档同样用懒挂载（emotionMounted）：它只打一个轻量端点，但用户从不进
- * 该档就不该产生这次请求；首次进入才挂载、之后常驻只切显示（v-show）。
- */
-const emotionMounted = ref(activePanel.value === "emotion");
-
-/**
  * 「国家队ETF」档同样懒挂载（etfMounted）：它要打第三方公开源（funddb 每日看板 + da.cony.fun
  * 兜底），用户不进该档就不该产生这些跨域请求；首次进入才挂载、之后常驻只切显示（v-show）。
  */
@@ -221,7 +205,6 @@ const etfMounted = ref(activePanel.value === "etf");
 
 watch(activePanel, val => {
   if (val === "detail") detailMounted.value = true;
-  if (val === "emotion") emotionMounted.value = true;
   if (val === "etf") etfMounted.value = true;
 });
 
@@ -305,10 +288,32 @@ const onLogoClick = () => {
   router.push(isAuthenticated.value ? "/welcome" : "/explore");
 };
 
+/**
+ * 旧 ?view=emotion 链接兼容（2026-12-15）：行业恐贪已并入深度档，
+ * usePanelSwitch 会把该 URL 归一到 detail；这里再改写 URL 并滚动定位到区块。
+ * 与 goAssetOverview 同款双次定位：深度档懒挂载可能晚一帧。
+ */
+const handleLegacyEmotionLink = () => {
+  if (route.query.view !== "emotion") return;
+  switchPanel("detail");
+  const scroll = () =>
+    document.getElementById("industry-emotion-anchor")?.scrollIntoView({
+      behavior: "smooth",
+      block: "start"
+    });
+  nextTick(() => {
+    scroll();
+    requestAnimationFrame(scroll);
+  });
+};
+
 // ================================================================
 // 生命周期
 // ================================================================
-onMounted(startRealtime);
+onMounted(() => {
+  startRealtime();
+  handleLegacyEmotionLink();
+});
 </script>
 
 <style lang="scss" scoped>
