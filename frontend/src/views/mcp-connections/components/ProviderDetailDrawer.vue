@@ -72,60 +72,29 @@
         </p>
       </section>
 
-      <section v-else class="mcp-detail__panel">
-        <McpConnectionFacts
-          :auth-types="service.authTypes"
-          :state-label="state.label"
-          :expiry="expiry"
-        />
-
-        <p
-          v-if="verify"
-          class="mcp-detail__verify"
-          :class="{ 'is-fail': verify.status === 'fail' }"
-        >
-          {{ verify.text || "正在验证连接…" }}
-        </p>
-
-        <McpLedgerBindings
-          v-if="hasConnection"
-          :links="links"
-          :loading="linksLoading"
-          :pending="pending"
-          @unbind="(group, id) => emit('unbind', service.provider, group, id)"
-          @reconcile="link => emit('reconcile', service.provider, link)"
-        />
-
-        <div class="mcp-detail__buttons">
-          <el-button
-            :loading="verify?.status === 'loading'"
-            :disabled="!hasConnection || pending"
-            @click="emit('verify', service.provider)"
-          >
-            验证连接
-          </el-button>
-          <el-button
-            v-if="service.supportsSync && healthy"
-            type="primary"
-            plain
-            :disabled="pending"
-            @click="emit('reconcile', service.provider)"
-          >
-            去对账
-          </el-button>
-          <el-button
-            v-if="hasConnection"
-            :loading="pending"
-            @click="emit('disconnect', service.provider)"
-          >
-            断开连接
-          </el-button>
-        </div>
-        <p v-if="!hasConnection" class="mcp-detail__empty">
-          在卡片上连接后即可验证与对账
-        </p>
-        <p class="mcp-detail__footnote">断开不会删除你在第三方服务里的账户。</p>
-      </section>
+      <ConnectionInfoPanel
+        v-else
+        :service="service"
+        :pending="pending"
+        :verify="verify"
+        :now-ms="nowMs"
+        :auth-expired="authExpired"
+        :links="links"
+        :links-loading="linksLoading"
+        :accounts="accounts"
+        :accounts-loading="accountsLoading"
+        :accounts-error="accountsError"
+        :ledgers="ledgers"
+        :ledgers-loading="ledgersLoading"
+        :ledgers-error="ledgersError"
+        @verify="emit('verify', service.provider)"
+        @reconcile="link => emit('reconcile', service.provider, link)"
+        @disconnect="emit('disconnect', service.provider)"
+        @unbind="(group, id) => emit('unbind', service.provider, group, id)"
+        @bind="payload => emit('bind', service.provider, payload)"
+        @load-accounts="emit('load-accounts', service.provider)"
+        @load-ledgers="emit('load-ledgers')"
+      />
     </div>
   </el-drawer>
 </template>
@@ -133,12 +102,17 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
-import type { McpProviderAction, McpProviderLink } from "@/api/mcp";
+import type {
+  McpAccountGroup,
+  McpProviderAction,
+  McpProviderLink
+} from "@/api/mcp";
+import type { LedgerListItem } from "@/api/ledger";
+import type { McpBindPayload } from "../bindingTypes";
 import type { McpServiceView, McpVerifyState } from "../useMcpConnections";
-import { authLabel, connectionState, expiryHint } from "../mcpServices";
+import { authLabel, connectionState } from "../mcpServices";
 import ConnectionBadge from "./ConnectionBadge.vue";
-import McpConnectionFacts from "./ConnectionFacts.vue";
-import McpLedgerBindings from "./LedgerBindings.vue";
+import ConnectionInfoPanel from "./ConnectionInfoPanel.vue";
 
 defineOptions({ name: "McpProviderDetailDrawer" });
 
@@ -152,7 +126,19 @@ const props = defineProps<{
   /** 该服务的账户 ↔ 账本绑定（对账差异可疑时来这里核对/解绑） */
   links: McpProviderLink[];
   linksLoading: boolean;
+  /** 上游账户清单（按需拉取） */
+  accounts: McpAccountGroup[] | null;
+  accountsLoading: boolean;
+  accountsError: string;
+  /** 本地账本候选（绑定落点） */
+  ledgers: LedgerListItem[];
+  ledgersLoading: boolean;
+  ledgersError: string;
+  /** 打开抽屉时落在哪个页签（卡片「绑定账本」直达连接信息） */
+  initialTab?: Tab;
 }>();
+
+type Tab = "actions" | "connection";
 
 const emit = defineEmits<{
   "update:visible": [value: boolean];
@@ -160,16 +146,18 @@ const emit = defineEmits<{
   /** 去对账（#3328）：不带 link = 由页面判断（只有一个绑定时直接进）；
    *  带 link = 直接对这一个账户，省掉「先选账户再选账本」两步 */
   reconcile: [provider: string, link?: McpProviderLink];
+  bind: [provider: string, payload: McpBindPayload];
+  "load-accounts": [provider: string];
+  "load-ledgers": [];
   disconnect: [provider: string];
   unbind: [provider: string, group: string, upstreamAccountId: string];
 }>();
 
-type Tab = "actions" | "connection";
 const tab = ref<Tab>("actions");
 watch(
   () => props.visible,
   open => {
-    if (open) tab.value = "actions";
+    if (open) tab.value = props.initialTab ?? "actions";
   }
 );
 
@@ -179,19 +167,6 @@ const canAutoRefresh = computed(
 const state = computed(() =>
   connectionState(
     props.service?.connection?.status,
-    props.service?.connection?.expires_at,
-    props.nowMs,
-    props.authExpired,
-    canAutoRefresh.value
-  )
-);
-/** 可自愈的过期仍是健康连接：不能让「去对账」在令牌到期后消失 */
-const healthy = computed(
-  () => state.value.tone === "connected" || state.value.tone === "renewable"
-);
-const hasConnection = computed(() => props.service?.connection != null);
-const expiry = computed(() =>
-  expiryHint(
     props.service?.connection?.expires_at,
     props.nowMs,
     props.authExpired,
@@ -339,8 +314,7 @@ function onVisibleChange(value: boolean): void {
 
 .mcp-detail__action-summary,
 .mcp-detail__action-auth,
-.mcp-detail__empty,
-.mcp-detail__footnote {
+.mcp-detail__empty {
   margin: 4px 0 0;
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
@@ -348,25 +322,5 @@ function onVisibleChange(value: boolean): void {
 
 .mcp-detail__action-auth {
   color: var(--text-secondary);
-}
-
-.mcp-detail__verify {
-  padding: var(--space-3);
-  margin: 0;
-  font-size: var(--text-label);
-  color: var(--text-secondary);
-  overflow-wrap: anywhere;
-  background-color: var(--bg-subtle);
-  border-radius: var(--radius-md);
-}
-
-.mcp-detail__verify.is-fail {
-  color: var(--color-warning-ink);
-}
-
-.mcp-detail__buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
 }
 </style>

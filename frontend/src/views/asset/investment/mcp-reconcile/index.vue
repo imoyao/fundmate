@@ -33,14 +33,11 @@
       </div>
     </header>
 
-    <SoftBanner v-if="!entry" variant="warning" icon="ep:warning">
-      这个地址缺少对账参数（连接 / 上游账户 / 落点账本），所以没有可展示的结果。
-      <template #actions>
-        <el-button size="small" @click="backToConnections"
-          >回到连接页</el-button
-        >
-      </template>
-    </SoftBanner>
+    <ReconcileEntryPicker
+      v-if="!entry"
+      @start="startWithEntry"
+      @go-connections="backToConnections"
+    />
 
     <SoftBanner v-else-if="errorText" variant="danger" icon="ep:circle-close">
       {{ errorText }}
@@ -80,8 +77,13 @@ import type { McpReconcileResult } from "@/api/mcp";
 import { errorMessageOf } from "@/utils/errorMessage";
 import { SyncTaskError, useMcpSyncTask } from "./useMcpSyncTask";
 import { isMcpAuthError } from "@/views/mcp-connections/mcpServices";
-import { entryToQuery, parseReconcileEntry } from "../mcpSyncEntry";
+import {
+  entryToQuery,
+  parseReconcileEntry,
+  type ReconcileEntry
+} from "../mcpSyncEntry";
 import { buildReconcileGroups } from "./reconcileGroups";
+import ReconcileEntryPicker from "./components/ReconcileEntryPicker.vue";
 import ReconcileSummary from "./components/ReconcileSummary.vue";
 import ReconcileGroup from "./components/ReconcileGroup.vue";
 
@@ -105,13 +107,21 @@ const result = ref<McpReconcileResult | null>(null);
 const groups = computed(() => buildReconcileGroups(result.value?.rows ?? []));
 
 const subtitle = computed(() => {
-  if (!entry.value) return "缺少入口参数";
+  if (!entry.value) return "选择上游账户与本地账本开始比对";
   const account = entry.value.accountName || entry.value.account.id;
   const ledger = result.value?.ledger.name
     ? `「${result.value.ledger.name}」`
     : `#${entry.value.ledgerId}`;
   return `上游账户「${account}」→ 本地账本 ${ledger}`;
 });
+
+/** 选择器补齐入口参数：写回 URL（可收藏 / 可分享），watch 会接着跑对账 */
+function startWithEntry(picked: ReconcileEntry): void {
+  void router.replace({
+    path: route.path,
+    query: entryToQuery(picked)
+  });
+}
 
 async function runReconcile(): Promise<void> {
   const target = entry.value;
@@ -156,9 +166,15 @@ onMounted(() => {
 
 // 同一个组件被复用换账户时（从连接页再点另一张卡）要重跑，否则看到的是上一个账户的结果
 watch(
-  () => [route.query.provider, route.query.account, route.query.ledger],
+  () => [
+    route.query.provider,
+    route.query.group,
+    route.query.account,
+    route.query.ledger
+  ],
   () => {
     result.value = null;
+    errorText.value = "";
     void runReconcile();
   }
 );
