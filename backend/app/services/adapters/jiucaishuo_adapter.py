@@ -360,7 +360,7 @@ class JiucaishuoAdapter:
         data = resp.get('data') or {}
         raw_series = data.get('series') or []
         if not raw_series:
-            raise ValueError('pbroe-sg2 响应无 series（接口形态可能已变更）')
+            raise ValueError('韭圈儿行业 PB-ROE（industry_pbroe）响应无 series（接口形态可能已变更）')
         points: List[Dict[str, Any]] = []
         for s in raw_series:
             name = s.get('name')
@@ -368,7 +368,7 @@ class JiucaishuoAdapter:
                 continue
             points.append({'industry': name, 'roe': _opt_float(s.get('x1')), 'pb': _opt_float(s.get('y1'))})
         if not points:
-            raise ValueError('pbroe-sg2 series 解析后为空（接口形态可能已变更）')
+            raise ValueError('韭圈儿行业 PB-ROE（industry_pbroe）series 解析后为空（接口形态可能已变更）')
         return {
             'title': data.get('title') or 'A股行业PB-ROE',
             'x_label': data.get('_x') or 'ROE(%)',
