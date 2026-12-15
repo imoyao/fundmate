@@ -143,6 +143,80 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 - 关键约束：① 扫码必须用天天基金 App（桌面浏览器打开授权页无登录态且无 fundH5 桥，报 `user_not_logged_in`）；② 登录会话 10 分钟有效，需在前端展示二维码并提示时效；③ 服务端必须按 `(user, connector)` 生成并加密保存 device key，`session_id` + `access_token` + `device key` 绑定同一用户；
 - 待验：`refresh_token` 的刷新接口/有效期（CLI 无自动刷新逻辑）；`session/detail`、`session/start`、`skill/invoke` 哪些计入每日配额。
 
+### 2.3e 全量 43 包评估与交易流水实测：能拿到流水，有条件接入（2026-12-15 晚）
+
+**认证口径**：`GET /openapi/skill/docs` 返回 43 个业务包的完整 `SKILL.md`（无需本机安装，同一 access_token 可读）。
+42 个包为「CLI 扫码登录，不需要 API Key」，仅 `TTFUND_DATA_VISUALIZATION` 为 `TTFUND_APIKEY`。
+即**公共投研类包同样绑定用户登录态**：已用同一 token 调 `TTFUND_NAV_INFO` 返回真实净值数据，说明不能把它当免登录公共行情 API。
+
+**请求形状（每包不同，P2 需按包适配）**：
+- `TRADE_QUERY` / `ACCOUNT_PROFIT` 等账户包参数须放嵌套 `body` 对象：
+  `{"skill_id":"TRADE_QUERY","_skill_version":"1.1.0","action":"trade_list","body":{...}}`；
+  平铺 `tradeType` 或点号键 `body.tradeType` 会被静默忽略并回退默认值（近 30 天 8 条）——此前「参数不生效」的根因。
+- 公共包如 `TTFUND_NAV_INFO` 用平铺字段（`{"fund_id":"001414","range":"n"}`）；
+  `TTFUND_FAVOR_ZX` 用顶层对象 `zx_query`/`zx_add`/`zx_del`/`zx_groups`/`tg_query`。
+
+**交易流水实测（`TRADE_QUERY`）**：
+- `action=trade_list` 参数：`tradeType=all|fund|tg|hqb`、`dateType=7`（自定义区间）配 `startDate`/`endDate`（`yyyy-MM-dd`）、
+  `pageSize=500`（BFF 自动分页汇总，单次最多返回 500 条；超过需按日期分段）、`busType/statu/account` 可选。
+- **全历史可得**：`body={tradeType:"all",dateType:"7",startDate:"2019-01-01",endDate:"2026-12-15",pageSize:500}`
+  → 446 条，时间跨度 **2022-08-04 08:29:10 ~ 2026-12-15 10:00:47**（账户首笔至今）：
+  `fund` 164 条、`hqb` 85 条、`tg` 197 条。
+- `action=trade_detail`（`body={tradeType,tradeId,fundCode?,workDay?}`）：
+  - `fund`/`hqb` 抽样 15/15 成功，返回结构化字段：
+    `confirmStatus/confirmed/applyAmount/confirmAmount/confirmVol/nav/confirmDate/charge/convertDetail/dividendLines`
+    （金额单位元、份额单位份；例：`活期宝转入基金` 001414 → confirmAmount `3,919.95`、confirmVol `3,440.97`、nav `1.1392`、confirmDate `2026-06-17`、charge `0.00`）。
+  - 转换单带 `convertDetail`（`redeemApplyVol/redeemConfirmAmount/redeemCharge/subscribeApplyAmount/subscribeConfirmVol/subscribeCharge`），可拆转出/转入两腿。
+  - `hqb` 每日分红（`businessCode=743`）**必须带 `workDay`（= tradeTime 日期）**，否则 `firstError=网络不给力，请稍后重试`；
+    详情 `dividendLines[]` 按子基金给 `fundCode/confirmVol/tradeTime`。
+  - `tg` 投顾详情大面失败：抽样 12/12 失败；按类型抽测「投顾分红」94 条、「投顾调仓」12 条全失败
+    （`未找到对应交易记录` / `投顾详情接口返回失败`），「投顾费收取」仅少数近期记录成功且无 `confirmVol/nav/confirmDate`；
+    列表只有展示态字符串。**投顾无法从流水还原份额/成本。**
+- 业务类型：列表出现 24 种 `businessType/businessCode`：普通基金（`22` 列表文案「活期宝转入基金」、详情 `businessType=买入`；
+  `815/8151/830/831/832/143/142/24` 等转换/卖出/分红/强赎）、投顾（`8T0/8T1/8T3/8T5/8T21/7T3`）、
+  活期宝（`743/704/802/801/831/832`）、活动发放（`861`，82 条 0.88 元级）。映射必须结合详情 `businessType` 与 `convertDetail`，
+  不能只靠列表中文文案。
+
+**持仓与可同步边界**：
+- `ACCOUNT_HOLDING/holding_total`：total `7130.98` = fund `5983.50` + tg `1147.15` + hqb `0.33`；
+  `holding_list` 10 条仅 `fundName/fundCode/assetValue/holdProfit/holdProfitRate/constantProfit/dailyProfit/ptype`，
+  **无份额、成本、确认日、净值** → 只能对账/展示，不能直接建仓。
+- 重建持仓必须全量流水 replay：`fund+hqb` 共 249 条（56% 交易、83% 资产）有结构化详情，可还原；
+  `tg` 197 条（44% 交易、16% 资产）详情缺失，一期不支持流水级同步（只可按市值快照展示或显式排除，不得伪造交易）。
+- 全历史自 2022-08-04 起（首两笔为 tg 银行卡支付转入，fund 首笔为活动发放 0.88 份）；P2 初始化须用
+  `holding_total`/`holding_list` 与流水推导持仓做市值对账，验证期初无遗漏。
+
+**配额约束**：一次初始全量同步 ≈ 1 次 `trade_list` + 249 次 `trade_detail` ≈ 250 次，逼近单用户 300 次/天上限
+（会员 500 次）；必须本地缓存 + 增量拉取（只拉新增交易/详情）+ 分批续拉，公共投研调用不能与初始化同日耗尽预算。
+
+**全量业务包清单与介入建议（43 包，7 组）**：
+
+| 组 | skill_id | 能力 | 建议 |
+|---|---|---|---|
+| 我的账户 | `ACCOUNT_HOLDING` | 总资产分项 + 各资产类持仓市值/收益 | **接入**（对账/展示） |
+| 我的账户 | `TRADE_QUERY` | 基金/投顾/活期宝交易列表、详情、银行卡、到账日历 | **接入**（流水主数据源，限定 fund+hqb） |
+| 我的账户 | `TTFUND_FAVOR_ZX` | 自选基金/投顾查询、分组、增删 | **按需接入**（只读 `zx_query`，已实测可用；写操作不做） |
+| 我的账户 | `ACCOUNT_PROFIT` | 区间总收益、单基金收益、贡献、日/月/年收益 | 暂缓（period 枚举未明，账本收益自算） |
+| 我的账户 | `SUBACCOUNT` | 组合简表/持仓/收益表现/走势对比 | 暂缓（组合概念与账本重叠） |
+| 我的账户 | `TTFUND_PORTFOLIO_ANALYSIS` | 组合 IRR、资产配置、牛熊表现分析 | 暂缓（与自有分析重叠） |
+| 我的交易 | `RATION_PLAN` | 定投计划查询/交易结果 | 可选（提醒类，非同步必需） |
+| 我的交易 | `CONDITION_ORDER` | 条件单查询/触发结果 | 可选（提醒类） |
+| 我的交易 | `FUND_TRADE_ENTRY` / `TTFUND_AI_FUND_TRADE` / `FUND_CONDITIONAL_TRADE_ENTRY` / `FUND_FIXED_INVEST_ENTRY` / `BANK_GOLD_TRADE_ENTRY` | 真实下单/撤单/定投/条件单/黄金交易 | **不接入**（只读记账，不代交易） |
+| 资产配置 | `TTFUND_SIM_TRADE` | 模拟组合买卖/收益/记录 | **不接入** |
+| 资产配置 | `TTFUND_GROUP_BACKTEST` | 组合回测管理/收益走势/相关性 | 暂缓 |
+| 详情诊断 | `TTFUND_BASE_INFOS` / `TTFUND_NAV_INFO` / `TTFUND_HOLDING_INFO` / `TTFUND_MANAGER_INFO` / `TTFUND_STRATEGY_INFO` / `TTFUND_PREMIUM_FINANCE` | 基金资料/净值/重仓/经理/投顾策略/高端理财 | 公共数据：不作为核心依赖；已登录后可按需挑 3~5 个给 agent（缓存+预算） |
+| 选基工具 | `TTFUND_SEARCH` / `TTFUND_CONDITION_SELECT` / `TTFUND_EVENT_SELECT` / `TTFUND_THEME_SELECT` / `TTFUND_SIMILAR_FUND_SELECT` / `TTFUND_HUOQIBAO_LIST` | 搜索/条件选基/事件选基/主题选基/相似选基/活期宝池 | 同上；条件选基/搜索价值较高 |
+| 行情观点 | `TTFUND_VALUATION_MAP` / `TTFUND_INDEX_INFO` / `TTFUND_INDEX_FUND_SELECTION` / `TTFUND_MACRO_DATA` / `TTFUND_STOCK_PRICE_QUERY` / `TTFUND_BOND_MARKET` / `TTFUND_GOLD_INFO` / `TTFUND_THEME_INFO` / `TTFUND_RESEARCH_VIEW` / `TTFUND_RESEARCH_SEARCH` / `TTFUND_DIVIDEND_TEMPERATURE` / `TTFUND_MARKET_OPPORTUNITY_SCANNER` / `TTFUND_CHIP_INDEX_QUOTE` / `TTFUND_NONFERROUS_INDEX_QUOTE` / `TTFUND_INNOVATIVE_PHARMA` | 估值地图/指数/宏观/股价/债市/黄金/主题/研报观点/新闻/红利温度/机会扫描/板块分析 | 公共数据：与 Wind/盈米重叠；按需挂 agent，不独立接入 |
+| 其他 | `TTFUND_DATA_VISUALIZATION` | 查询结果渲染本地 HTML+JSON 报告（唯一 API Key 包） | 不接入（UI 由 FundMate 自绘） |
+
+**结论**：
+1. **有必要介入，但走「只读账户连接器」窄口**：核心价值是 `TRADE_QUERY` 全历史流水（含结构化确认份额/净值/日期/费用/转换明细），
+   可支撑账户同步与账本重建；`ACCOUNT_HOLDING` 做对账；自选读接口可做导入。
+2. **不做全账户承诺**：投顾 tg 详情接口不可用，一期显式排除；交易执行、模拟盘、回测、公共投研都不纳入连接器目录。
+3. **公共投研不做独立立项**：42/43 包都要用户扫码登录、300 次/天配额、与既有数据源重叠；仅当账户连接已上线后，
+   再按 agent 场景挑少量包，走缓存与每日预算，不进入核心数据链路。
+4. 该结论推翻「天天基金只适合市值对照」的暂定判断（§2.3b）：**流水层面足以做同步，只是投顾覆盖不了**。
+
 ### 2.4 服务端自建登录客户端的可行性
 
 如果 §2.3 的外部回调实测通过，FundMate 后端可以按上述协议自行完成扫码登录：
@@ -309,7 +383,10 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 - 投顾详情是否有其他合规取得路径；
 - **多币种汇率机制（技术债，2026-12-15 拍板）**：本卡只修「口径写错」（HK 持仓 → `CN_HK`/`HKD`，读侧 `EXCHANGE_RATES` 静态表 HKD 0.92 已可换算）；动态汇率源、历史汇率、按日估值换算与 #2139（多市场交易日历与时区）同属「非 CN_A 市场全链路」问题域，合并设计、单独排期；CRYPTO 计价口径未定（推导函数保守记 CNY），勿扩枚举；
 - 调用配额（300 次/天，会员 500 次/天）的计数口径（`session/start`、`session/token`、`skill/invoke` 哪些计次）、超限返回码，以及缓存/增量同步的预算模型；
-- 回调端点幂等（登录会话只能被消费一次）与 CORS 预检的边界细节。
+- 回调端点幂等（登录会话只能被消费一次）与 CORS 预检的边界细节；
+- 天天基金接入的业务包范围：**已定**为只读三包 `ACCOUNT_HOLDING`/`TRADE_QUERY`/`TTFUND_FAVOR_ZX`（可选），不含交易执行/模拟盘/公共投研；`ACCOUNT_PROFIT` period 枚举与 `SUBACCOUNT` 组合口径未探明，暂不纳入（见 §2.3e 43 包评估）；
+- `TRADE_QUERY`：嵌套 `body` 传参、`dateType=7` 全历史 446 条（2022-08-04 起）、`trade_detail` 对 fund/hqb 可用；投顾（tg）详情是否另有入参可修复（`serialNo`/`fundCode` 已试无效）、`活动发放`/份额调增调减等业务类型的账本映射口径、超过 500 条按日期分段策略、`trade_detail` 成功率与失败重试；
+- 初始化全量约 250 次调用逼近单用户 300 次/天上限：分批续拉/缓存/增量同步的预算与退避策略。
 
 ## 6. 与既有文档的关系
 
@@ -323,6 +400,7 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 - **2026-12-15（续）**：补本机真机扫码与业务包抽样（§2.3b）：token 30 天无 refresh；`ACCOUNT_HOLDING` 仅市值/收益缺份额成本；`TRADE_QUERY` 列表字段为展示态字符串、参数契约待确认。
 - **2026-12-15（续 2）**：记录授权页「请先登录后再确认授权」根因（需 App 内登录态/桌面浏览器无 fundH5 桥，与设备名无关）；补 43 个业务包与自选（`TTFUND_FAVOR_ZX`）能力、每日 300/500 次调用配额对缓存与预算模型的约束（§2.3c）。
 - **2026-12-15（续 3）**：**服务端全链路实测通过**（§2.3d）：自生成设备密钥 + App 扫码确认 + 外部 HTTPS 回调（CORS 通过）+ 签名换 token（含 `refresh_token`）+ 服务端直接 `skill/invoke` 成功，确认纯 SaaS 可行；待验 refresh 接口与配额计数口径。PR #3669。
+- **2026-12-15（续 4）**：**43 包全量评估 + 流水可得性实测**（§2.3e）：`GET /openapi/skill/docs|catalog` 拿全量文档（42/43 为 CLI 扫码、仅数据可视化为 API Key）；确认 `TRADE_QUERY` 嵌套 `body` 传参、全历史 446 条（2022-08-04 起：fund 164 / hqb 85 / tg 197）、`trade_detail` 对 fund/hqb 可给确认份额/净值/日期/费用/转换明细，tg 投顾详情大面失败。结论：**有必要介入，但只做只读账户连接器**（流水+市值对账+可选自选）；tg 显式排除；交易执行/模拟盘/公共投研不纳入；配额 250/300 次约束需缓存+增量+分批。PR #3669。
 - **2026-12-15（夜间续）**：补 43 包全量评估与只读能力 tier 口径；记录 P1（连接器框架 + 服务端 `cli_login` 扫码认证 + 目录派生 + 前端扫码弹窗）与 P2（`ttfund` 取数/详情缓存/流水映射与落库/账户发现）落地结果；更新 §1.4 / §3 / §4 / §5：只读能力不写死按 tier 排期、写操作不接入、公共数据作远期评估、投顾详情搁置；明确连接器对账为下一阶段接入项。
 - **2026-12-15（深夜）**：第一步落地（P2.5 连接器能力执行层与对账闭环）：`connectors/actions.py` 能力注册与只读门禁、`HoldingSnapshot` 契约、`ttfund_holdings` 归一化、`market_value` 对账口径与 `market_value_diff` 状态、`connector_reconcile` 编排与审计、`connector` 组绑定 422 修复（`ACCOUNT_GROUPS` + `AUTHORITY_BY_GROUP`）、目录 `supports_sync=True`、`sync_capabilities` 连接器分派、前端市值口径展示；更新 §4 状态与 §5 未决项。
 - **2026-12-15（凌晨续）**：P3 落地：① `importer/flow_pipeline.py` 共享管道（行原语 `flow_row`/`fingerprint`/`iso_date`/`bad_flow_row`、预览收尾 `finalize_preview` 同序同口径、提交闸门 `prepare_commit` 收口账本归属/批内指纹/opening 空账本/history 闸/already_recorded/来源强制），`mcp_flow` 780→673、`connector_flow` 715→642；指纹**内容**策略与映射层留在两文件（契约刻意分离）；② 判重键归一 `mappings.dup_type_key`（`dividend_cash→dividend`、`tax→dividend_tax`；`dividend_reinvest` 不归一）修复 #142 派息重复，`flow_dedup` 与 `near_duplicate` 两链路共用（真库实证 dividend 459/dividend_cash 39/dividend_tax 205/tax 20 并存）；③ 同形折叠由静默删改**标注可见**（`is_duplicate` + `duplicate_reason`，保留 hash；默认不落库，勾选保留走 `:keep` 后缀，对齐 #3448「判据分不清只标注不拦」）；④ 港股口径：`core/markets.py` 新增 `market_currency`/`currency_for_market`（写入侧唯一入口），`orchestrator_parse`/`position_buy_command`/`position_recompute`/`dangling_ref_settle`/影子持仓全部收口推导（此前写死 `CN_A`/`CNY`，真库 HK03690 两行市值汇率失真），存量迁移 `migrations_positions_market.py`（HK 前缀 → `CN_HK`/`HKD`，幂等）；⑤ 汇率债登记 §5（关联 #2139，不扩本卡）。
