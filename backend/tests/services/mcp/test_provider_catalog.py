@@ -50,7 +50,7 @@ def test_seed_is_idempotent_and_catalog_has_both_auth_types(app):
     # 连接器条目不手写：由适配器元数据 + 已启用只读能力派生（写操作与未启用 tier 不出现）
     assert ttfund['auth_types'] == ['cli_login']
     assert ttfund['preferred_auth_type'] == 'cli_login'
-    assert ttfund['supports_sync'] is False
+    assert ttfund['supports_sync'] is True
     assert [action['action_key'] for action in ttfund['actions']] == [
         'ACCOUNT_HOLDING',
         'TRADE_QUERY',

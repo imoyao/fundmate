@@ -21,7 +21,8 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
 
 from app.core.time_utils import now_shanghai
-from app.services.connectors import login_sessions, ttskill
+from app.services.connectors import login_sessions, ttfund_data, ttfund_holdings, ttskill
+from app.services.connectors.actions import HOLDING_CAPABILITY, HoldingSnapshot, register_action
 from app.services.connectors.base import ConnectorAdapter, ConnectorCapability
 from app.services.connectors.capabilities import CAPABILITIES, assert_read_only, enabled_capabilities
 from app.services.connectors.errors import (
@@ -245,6 +246,22 @@ class TtfundConnector(ConnectorAdapter):
     def fetch_holding_total(self, user_id: int) -> Dict[str, Any]:
         """账户总资产分项（对账用）。"""
         return self.invoke(user_id, 'ACCOUNT_HOLDING', 'holding_total')
+
+
+@register_action('ttfund', HOLDING_CAPABILITY)
+def _holding_snapshot(connector: TtfundConnector, user_id: int) -> HoldingSnapshot:
+    """持仓能力执行器：拉总览+明细并归一化成统一快照契约。"""
+    total_block = ttfund_data.fetch_holding_total(connector, user_id)
+    raw_list = ttfund_data.fetch_holding_list(connector, user_id)
+    built = ttfund_holdings.build_holding_snapshot(total_block, raw_list)
+    return HoldingSnapshot(
+        provider=connector.provider,
+        capability=HOLDING_CAPABILITY,
+        summary=built['summary'],
+        items=built['items'],
+        payload=built['payload'],
+        reasons=built['reasons'],
+    )
 
 
 # 便于测试/脚本直接取原始 JSON 的辅助（不参与业务逻辑）

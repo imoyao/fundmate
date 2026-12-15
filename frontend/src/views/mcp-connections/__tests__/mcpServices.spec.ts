@@ -356,7 +356,7 @@ describe("扫码登录（cli_login）展示口径", () => {
     const ttfund = MCP_SERVICES.find(item => item.provider === "ttfund");
     expect(ttfund?.authType).toBe("cli_login");
     expect(ttfund?.authLabel).toBe("扫码登录");
-    expect(ttfund?.supportsSync).toBe(false);
+    expect(ttfund?.supportsSync).toBe(true);
   });
 });
 

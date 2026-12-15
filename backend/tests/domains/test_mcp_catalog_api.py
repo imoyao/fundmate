@@ -19,4 +19,5 @@ def test_provider_catalog_api_returns_capabilities_and_actions(client):
     # 扫码登录型连接器随目录下发，前端据此渲染「扫码登录」入口与二维码
     ttfund = providers[2]
     assert ttfund['auth_types'] == ['cli_login']
+    assert ttfund['supports_sync'] is True
     assert any(action['action_key'] == 'TRADE_QUERY' for action in ttfund['actions'])

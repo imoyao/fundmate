@@ -68,6 +68,7 @@ const RESULT = {
     only_upstream: 0,
     only_local: 0,
     quantity_diff: 0,
+    market_value_diff: 0,
     cost_diff: 0,
     dormant_local: 0
   },

@@ -39,6 +39,8 @@ AUTHORITY_BY_GROUP: Dict[str, str] = {
     'cust_id': 'upstream',
     'manual_id': 'local',
     'fund_id': 'local',
+    # 连接器（如天天基金只读账户）：真实交易发生在上游，权威方向为 upstream
+    'connector': 'upstream',
 }
 
 

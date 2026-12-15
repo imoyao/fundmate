@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, ValidationError
 from app.core.validation import parse_body
 from app.domains.mcp.connector_views import connector_verify
 from app.domains.mcp.schemas import OAuthBeginIn, StaticTokenIn, SyncIn
-from app.services.connectors import is_connector
+from app.services.connectors import ConnectorAuthError, ConnectorError, is_connector
 from app.services.mcp.account_link import list_links, unbind
 from app.services.mcp.connection_check import check_connection
 from app.services.mcp.errors import McpAuthError, McpError, McpUserTokenMissing
@@ -183,6 +183,10 @@ def list_sync_accounts(provider: str):
     except ValueError as exc:
         # 选择类错误（不支持账户选择）是客户端可自救的
         abort(422, description=str(exc))
+    except ConnectorAuthError as exc:
+        abort(400, description=exc.user_message)
+    except ConnectorError as exc:
+        abort(502, description=exc.user_message)
     except McpError as exc:
         abort(_sync_error_status(exc), description=exc.user_message)
     return jsonify({'data': result, 'message': 'ok'})

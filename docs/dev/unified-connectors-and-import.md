@@ -181,7 +181,25 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 - `McpConnection.auth_type` 支持 `cli_login`；卡片刻度按认证方式出「扫码登录 / 重新扫码」；
 - 新增扫码弹窗（`CliLoginDialog.vue`）：展示本地生成二维码（`qrcode-generator`，授权 URL 不发第三方）、
   `mm:ss` 倒计时、按 `interval` 轮询、网络抖动继续轮询、关闭/卸载停表、成功回调刷新连接列表；
-- 卡片目录由 `provider_catalog` 派生 `ttfund`（`auth_types=['cli_login']`，`supports_sync=False` 暂不暴露「去对账」）。
+- 卡片目录由 `provider_catalog` 派生 `ttfund`（`auth_types=['cli_login']`，`supports_sync=True` 暴露「去对账」）。
+
+**连接器能力执行层与对账闭环（第一步，2026-12-15 夜）**：
+- 能力执行层 `services/connectors/actions.py`：`@register_action(provider, capability)` 注册「能力 → 只读取数实现」，
+  `run_action(provider, capability, user_id)` 统一过 `assert_read_only` 门禁（写操作/未启用 → `ConnectorError('forbidden')`）；
+  产出契约 `HoldingSnapshot(provider, capability, summary, items, payload, reasons, family='connector', compare_dimension='market_value')`；
+- 统一账户发现 `connectors/accounts.py` 返回 `connector` 组，补齐 `sync_flow.ACCOUNT_GROUPS['connector']` 与
+  `account_link.AUTHORITY_BY_GROUP['connector']='upstream'`（修复用户关联系统内账号 422：此前该组不在白名单导致 `BindError`）；
+  `fetch_accounts` 改遍历 `MCP_ACCOUNT_GROUPS`，不把 `connector` 组当 MCP 五组之一；
+- `ttfund` 持仓归一化 `ttfund_holdings.build_holding_snapshot`：`holding_total` 取总资产/分项，`holding_list` 逐条换算
+  （`--`/无数字 → `None`），无代码条目丢弃并计数，缺总资产/明细为空写 `reasons`；`quantity/costPrice/currentPrice` 上游无值留 `None`；
+- 对账引擎泛化：`reconcile_rows(..., mode='market_value')` 新增 `market_value_diff` 状态（容差 `max(0.01, base×1%)`，任一侧缺市值即不一致），
+  `_code_key` 保留非数字代码（`XCOVSEX` / `hqb`）匹配；`run_reconcile` / `validate_sync_request` 对连接器分派到
+  `services/mcp/connector_reconcile.py`（绑定 → `run_action(ACCOUNT_HOLDING)` → 本地持仓对比 → 审计写入 `family='connector'`）；
+  上游取数失败写 `error` 审计并上抛可读文案，`sync_task` 增 `ConnectorError` 终态；
+- `sync_capabilities._connector_capabilities` 按已启用能力映射 `SYNC_KINDS`（`position/statement→ACCOUNT_HOLDING`、`flows→TRADE_QUERY`），
+  目录 `supports_sync` 由 `capability_available(provider, HOLDING_CAPABILITY)` 派生；
+- 前端对账页：`compare_dimension?: 'quantity' | 'market_value'`，新增「市值不一致」分组与文案（上游仅市值 `市值 ¥x`、本地追加 `· 市值 ¥x`、差值 `差 ±¥x`）；
+- 此步明确：连接器期初建仓仍拒绝 `opening` 行（统一流水口径，见 §5），持仓仅用于对账校验不直接落库。
 
 ## 3. 目标架构
 
@@ -239,12 +257,12 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 | **P0 Spike** | 本机跑通 `ttskill status/login/invoke`，抽样 `ACCOUNT_HOLDING` / `TRADE_QUERY`；实测外部 HTTPS 回调（CORS）与 token 有效期 | ✅ 已完成；结论见 §2 / §2.6 |
 | **P1 连接与凭据层（含前端扫码）** | `cli_login` 凭据扩展、会话表、扫码 API、应用市场目录派生、前端扫码弹窗与轮询 | ✅ 已完成（提交 `ce366616c` + 前端本轮）：多用户隔离、未登录返回可读文案、OAuth 既有流程不受影响；后端 391 passed / 前端 157 passed / 守卫全绿 |
 | **P2 天天基金取数与解析** | `ttfund` 适配器、能力声明 tier、流水全历史取数、详情缓存/批次并发、映射预览与落库、账户发现 | ✅ 已完成（提交 `5fb95800b`）：全映射无静默丢行；未知/不可用带原始数据或计数；提交幂等；来源强制 `tiantian_fund` |
+| **P2.5 连接器对账闭环** | 能力执行层（`connectors/actions.py`）、`ttfund` 持仓归一化、`market_value` 对账口径与审计、`connector` 组绑定修复、目录 `supports_sync=True` | ✅ 已完成：`run_reconcile` 对连接器分派并可产出「匹配/市值不一致/仅上游/仅本地」；上游异常写 error 审计；对账页可展示市值口径 |
 | **P3 解析契约统一** | 泛化 parser 入参（`bytes \| dict`）；`mcp_flow` 接入 registry；统一指纹/幂等键；修复 142 派息重复、同形行折叠、港股币种口径 | 待做；现有 52+39 用例全绿或按新契约更新；重复导入零新增；对账差异归零或可解释 |
 | **P4 导入前端合并** | 两套导入页共用组件与样式 token；错误行原始数据展示与补录入口；按钮/字阶守卫进 CI | 待做；两套页面共享组件；a11y/几何/守卫通过；截图目视一致 |
 
 **下一阶段接入项（按价值排序）**：
-1. 连接器对账入口：`sync_task`/`run_reconcile` 接 `holding_total/holding_list`（持仓市值/收益与本地流水推导持仓对账），
-   完成后把目录 `supports_sync` 打开，对账页自然出现 `ttfund` 并串起流水导入（`flows/preview` → `commit` 已就绪）；
+1. ~~连接器对账入口~~（已完成，见 §2.6 / P2.5）；后续串起「对账 → 流水预览 → 落库」整链路（`flows/preview` → `commit` 已就绪）；
 2. `TTFUND_FAVOR_ZX`（optional）只读自选查询端点接入；
 3. `refresh_token` 轮转 / 刷新端点验证（30 天有效期到期前体验）；
 4. 公共数据远期评估项：与盈米 / 万得重复的投研、行情、宏观包逐包做数据价值/质量对照，再决定是否接入；
@@ -254,7 +272,7 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 
 - 多用户同出口 IP 调上游接口的限流/封禁风险与配额治理（当前 300 次/天，缓存 + 批次上限已缓解）；
 - `refresh_token` 上游是否支持刷新端点 / 轮转，过期前提醒策略（到期前提醒 vs 失效后引导重扫）；
-- 连接器对账落点：本地持仓市值口径与上游「市值/收益」的差异解释、审计行投影；
+- 连接器对账已落 `market_value` 口径（上游无份额/成本，本地市值 = 持仓数量 × 最新价）；差异原因归因（缺行情 / 成本口径）与对账页「一键去导流水」引导待定；
 - `user_mcp_credentials` 是否改名 / 拆连接器语义表（当前复用，迁移窗口另议）；
 - 期初建仓是否改走持仓快照通道（`upsert_from_holding`）还是保留流水 + 互斥硬闸（当前连接器预览拒绝 opening 行）；
 - 公共数据（盈米/万得重复项）价值与质量评估标准；
@@ -271,3 +289,4 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 - **2026-12-15**：初稿。记录 P0 协议分析结论（回调 URL 不限 localhost、服务端可自建登录客户端待真机验证）；统一三层连接/认证/凭据模型与分期计划；列出已知差异根因（142 派息重复、同形行折叠、美团港股币种）。
 - **2026-12-15（续）**：补本机真机扫码与业务包抽样（§2.3b）：token 30 天无 refresh；`ACCOUNT_HOLDING` 仅市值/收益缺份额成本；`TRADE_QUERY` 列表字段为展示态字符串、参数契约待确认。
 - **2026-12-15（夜间续）**：补 43 包全量评估与只读能力 tier 口径；记录 P1（连接器框架 + 服务端 `cli_login` 扫码认证 + 目录派生 + 前端扫码弹窗）与 P2（`ttfund` 取数/详情缓存/流水映射与落库/账户发现）落地结果；更新 §1.4 / §3 / §4 / §5：只读能力不写死按 tier 排期、写操作不接入、公共数据作远期评估、投顾详情搁置；明确连接器对账为下一阶段接入项。
+- **2026-12-15（深夜）**：第一步落地（P2.5 连接器能力执行层与对账闭环）：`connectors/actions.py` 能力注册与只读门禁、`HoldingSnapshot` 契约、`ttfund_holdings` 归一化、`market_value` 对账口径与 `market_value_diff` 状态、`connector_reconcile` 编排与审计、`connector` 组绑定 422 修复（`ACCOUNT_GROUPS` + `AUTHORITY_BY_GROUP`）、目录 `supports_sync=True`、`sync_capabilities` 连接器分派、前端市值口径展示；更新 §4 状态与 §5 未决项。
