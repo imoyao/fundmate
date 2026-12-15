@@ -6,8 +6,11 @@
 -->
 <script setup lang="ts">
 import { onMounted, ref, watch } from "vue";
+import { useRouter } from "vue-router";
+import { ElMessage } from "element-plus";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
+import { useAuthState } from "@/composables/useAuthState";
 import NtSummaryCards from "./nationalTeam/NtSummaryCards.vue";
 import NtEtfTable from "./nationalTeam/NtEtfTable.vue";
 import NtShareTrend from "./nationalTeam/NtShareTrend.vue";
@@ -15,11 +18,25 @@ import NtSignalMatrix from "./nationalTeam/NtSignalMatrix.vue";
 import NtCompositeChart from "./nationalTeam/NtCompositeChart.vue";
 import NtAnomalyBoard from "./nationalTeam/NtAnomalyBoard.vue";
 import NtEventsAnchors from "./nationalTeam/NtEventsAnchors.vue";
+import NtSignalSubscribeDrawer from "./nationalTeam/NtSignalSubscribeDrawer.vue";
 import { useNationalTeamData } from "./nationalTeam/useNationalTeamData";
 
 defineOptions({ name: "ExploreNationalTeamEtfPanel" });
 
 const { loading, failed, data, load } = useNationalTeamData();
+const { isAuthenticated } = useAuthState();
+const router = useRouter();
+
+/** 信号订阅抽屉：仅信号监控档有意义；未登录引导去登录（订阅是家庭级能力）。 */
+const subscribeVisible = ref(false);
+function openSubscribe() {
+  if (!isAuthenticated.value) {
+    ElMessage.info("登录后即可订阅国家队信号提醒");
+    router.push("/login");
+    return;
+  }
+  subscribeVisible.value = true;
+}
 
 /** 第三源视图切换：信号监控（fundfof 增强） / ETF 明细（原有两源） */
 const VIEWS = [
@@ -68,6 +85,9 @@ onMounted(load);
       <span v-if="data" class="nt-panel__date">
         {{ data.asOf }} 行情 · {{ data.shareDate }} 份额
       </span>
+      <button type="button" class="nt-panel__subscribe" @click="openSubscribe">
+        🔔 信号订阅
+      </button>
       <button
         type="button"
         class="nt-panel__refresh"
@@ -181,6 +201,11 @@ onMounted(load);
 
       <p class="nt-panel__note">{{ FOOT_NOTE }}</p>
     </template>
+
+    <NtSignalSubscribeDrawer
+      v-model="subscribeVisible"
+      :categories="data?.fundfof?.categories || []"
+    />
   </section>
 </template>
 
@@ -218,9 +243,19 @@ onMounted(load);
   color: var(--text-tertiary);
 }
 
-.nt-panel__refresh {
+.nt-panel__subscribe {
   padding: 4px 12px;
   margin-left: auto;
+  font-size: var(--text-label);
+  color: var(--brand-700, #e34f38);
+  cursor: pointer;
+  background: var(--bg-soft);
+  border: 1px solid var(--brand-700, #e34f38);
+  border-radius: var(--radius-pill);
+}
+
+.nt-panel__refresh {
+  padding: 4px 12px;
   font-size: var(--text-label);
   color: var(--text-secondary);
   cursor: pointer;

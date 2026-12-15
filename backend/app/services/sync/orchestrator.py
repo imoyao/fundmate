@@ -77,6 +77,7 @@ from app.services.sync.jobs.industry_pbroe_job import IndustryPbroeSyncJob
 from app.services.sync.jobs.manager_tenure_job import ManagerTenureSyncJob
 from app.services.sync.jobs.market_asset_daily_job import MarketAssetDailySyncJob
 from app.services.sync.jobs.nav_backfill_job import NavBackfillJob
+from app.services.sync.jobs.nt_signal_job import NtSignalJob
 from app.services.sync.jobs.orphan_backfill_job import OrphanBackfillJob
 from app.services.sync.jobs.periodic_review_job import PeriodicReviewJob
 from app.services.sync.jobs.position_price_job import PositionPriceSyncJob
@@ -216,6 +217,8 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
         # 一次性进程（CI 的 `pdm run scheduler`）只认这张表——`periodic_review` 当年漏登记
         # 这里，于是「看起来在跑其实没跑」，本 job 两条入口都登记。
         ('strategy_signal', []),
+        # 国家队信号订阅（fundfof T+1 外部源 → 站内提醒）：目标池自订阅表，targets 空。
+        ('nt_signal', []),
         # #1182：资产快照落账放本梯队末尾，确保前面的净值/行情已刷新，快照取到最新值
         ('asset_snapshot', []),
         # ── 第二梯队：探市 / 指数快照（读库即回的数据底座）──
@@ -426,6 +429,9 @@ class DataSyncOrchestrator:
         # 入参 targets 被忽略。事务粒度是**每个家庭一次 commit**——非请求上下文的会话
         # 只关不提交，且一个家庭失败绝不能回滚别家（否则是静默漏报）。
         self.jobs['strategy_signal'] = StrategySignalJob(self.db)
+        # 国家队信号订阅：外部 T+1 源（共享拉一次）+ 逐家庭扫描投递，目标池自订阅表，
+        # 不吃 resolve_targets()，targets 被忽略；逐家庭独立 commit。
+        self.jobs['nt_signal'] = NtSignalJob(self.db)
 
     # ── 目标代码解析 ──
 
