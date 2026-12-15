@@ -167,8 +167,13 @@ function levelText(z: number | null): string {
               class="nt-heat-cell"
               :class="{ 'is-active': cell.idx === dayIdx }"
               :style="cellStyle(cell.z)"
+              role="button"
+              tabindex="-1"
+              :aria-label="`${grid.dates[cell.idx - grid.start]} ${row.name}: ${levelText(cell.z)}`"
               :title="`${grid.dates[cell.idx - grid.start]} ${row.name}: ${levelText(cell.z)}`"
               @click="emit('pick', cell.idx)"
+              @keydown.enter="emit('pick', cell.idx)"
+              @keydown.space.prevent="emit('pick', cell.idx)"
             />
           </template>
         </div>
