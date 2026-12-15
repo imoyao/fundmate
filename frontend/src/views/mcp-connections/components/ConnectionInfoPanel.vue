@@ -132,7 +132,8 @@ const state = computed(() =>
     props.service.connection?.expires_at,
     props.nowMs,
     props.authExpired,
-    canAutoRefresh.value
+    canAutoRefresh.value,
+    props.service.preferredAuthType
   )
 );
 /** 可自愈的过期仍是健康连接：不能让「去对账」在令牌到期后消失 */
@@ -145,7 +146,8 @@ const expiry = computed(() =>
     props.service.connection?.expires_at,
     props.nowMs,
     props.authExpired,
-    canAutoRefresh.value
+    canAutoRefresh.value,
+    props.service.preferredAuthType
   )
 );
 </script>

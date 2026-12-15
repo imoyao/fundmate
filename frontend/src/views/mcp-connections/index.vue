@@ -42,6 +42,7 @@
             @open-detail="openDetail"
             @reconcile="onReconcile"
             @connect-oauth="connectOAuth"
+            @connect-cli="openCliLogin"
             @connect-static="onConnectStatic"
           />
         </div>
@@ -77,6 +78,13 @@
       @disconnect="disconnect"
       @unbind="onUnbind"
     />
+
+    <CliLoginDialog
+      v-model:visible="cliVisible"
+      :provider="cliProvider"
+      :service-name="cliServiceName"
+      @connected="onCliConnected"
+    />
   </div>
 </template>
 
@@ -88,6 +96,7 @@ import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import ProviderDetailDrawer from "./components/ProviderDetailDrawer.vue";
 import ServiceCard from "./components/ServiceCard.vue";
+import CliLoginDialog from "./components/CliLoginDialog.vue";
 import type { McpBindPayload } from "./bindingTypes";
 import { useLedgerOptions } from "@/composables/useLedgerOptions";
 import { useMcpConnections } from "./useMcpConnections";
@@ -149,6 +158,28 @@ function reloadLedgers(): void {
 
 function onConnectStatic(payload: { provider: string; apiKey: string }): void {
   void connectStatic(payload.provider, payload.apiKey);
+}
+
+/** 扫码登录弹窗：一张卡同一时刻只开一个会话，关闭 / 卸载停表在弹窗内收口 */
+const cliVisible = ref(false);
+const cliProvider = ref("");
+const cliServiceName = computed(
+  () =>
+    services.value.find(item => item.provider === cliProvider.value)?.name ??
+    "该服务"
+);
+
+function openCliLogin(provider: string): void {
+  cliProvider.value = provider;
+  cliVisible.value = true;
+}
+
+async function onCliConnected(provider: string): Promise<void> {
+  const name =
+    services.value.find(item => item.provider === provider)?.name ?? "该服务";
+  setAuthExpired(provider, false);
+  notice.value = { type: "success", text: `${name}已扫码登录` };
+  await load({ silent: true });
 }
 
 function onVerify(provider: string): void {

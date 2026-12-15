@@ -63,7 +63,7 @@
           type="primary"
           plain
           :loading="pending"
-          @click="emit('connect-oauth', service.provider)"
+          @click="onRenew"
         >
           立即续期
         </el-button>
@@ -142,6 +142,7 @@ const emit = defineEmits<{
   /** 去对账：卡片直跳对账页（无默认账本时由对账页选择态接住，不再强制先绑定） */
   reconcile: [provider: string];
   "connect-oauth": [provider: string];
+  "connect-cli": [provider: string];
   "connect-static": [payload: { provider: string; apiKey: string }];
 }>();
 
@@ -156,7 +157,8 @@ const state = computed(() =>
     props.service.connection?.expires_at,
     props.nowMs,
     props.authExpired,
-    canAutoRefresh.value
+    canAutoRefresh.value,
+    props.service.preferredAuthType
   )
 );
 /** 可自愈的过期仍是健康连接：动作分支不能按 tone === "connected" 死判，
@@ -169,7 +171,8 @@ const expiry = computed(() =>
     props.service.connection?.expires_at,
     props.nowMs,
     props.authExpired,
-    canAutoRefresh.value
+    canAutoRefresh.value,
+    props.service.preferredAuthType
   )
 );
 const expiringSoon = computed(
@@ -186,29 +189,51 @@ const hiddenCapCount = computed(() =>
   Math.max(0, props.service.capabilities.length - visibleCaps.value.length)
 );
 const canSwitchAuth = computed(() => props.service.authTypes.length > 1);
-const switchAuthLabel = computed(() =>
-  props.service.preferredAuthType === "oauth2"
-    ? "改用 API Key"
-    : "改用浏览器授权"
-);
+const switchAuthLabel = computed(() => {
+  const alternate = props.service.authTypes.find(
+    type => type !== props.service.preferredAuthType
+  );
+  if (alternate === "oauth2") return "改用浏览器授权";
+  if (alternate === "cli_login") return "改用扫码登录";
+  return "改用 API Key";
+});
 const brandInitial = computed(() =>
   props.service.name.replace(/[（(].*$/, "").slice(0, 1)
 );
 
-function onPrimaryConnect(): void {
+function emitConnect(): void {
   if (props.service.preferredAuthType === "oauth2") {
     emit("connect-oauth", props.service.provider);
+    return;
+  }
+  if (props.service.preferredAuthType === "cli_login") {
+    emit("connect-cli", props.service.provider);
     return;
   }
   showKeyInput.value = true;
 }
 
+function onPrimaryConnect(): void {
+  emitConnect();
+}
+
+function onRenew(): void {
+  emitConnect();
+}
+
 function onSwitchAuth(): void {
-  if (props.service.preferredAuthType === "oauth2") {
-    showKeyInput.value = true;
+  const alternate = props.service.authTypes.find(
+    type => type !== props.service.preferredAuthType
+  );
+  if (alternate === "oauth2") {
+    emit("connect-oauth", props.service.provider);
     return;
   }
-  emit("connect-oauth", props.service.provider);
+  if (alternate === "cli_login") {
+    emit("connect-cli", props.service.provider);
+    return;
+  }
+  showKeyInput.value = true;
 }
 
 function onSaveKey(key: string): void {

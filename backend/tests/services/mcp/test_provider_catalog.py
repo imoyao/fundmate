@@ -11,7 +11,11 @@ from app.services.mcp.tools_catalog import sync_tools
 
 
 def test_auth_types_roundtrip_filters_unknown_values():
-    assert parse_auth_types(dump_auth_types(['oauth2', 'static_token'])) == ['oauth2', 'static_token']
+    assert parse_auth_types(dump_auth_types(['oauth2', 'static_token', 'cli_login'])) == [
+        'oauth2',
+        'static_token',
+        'cli_login',
+    ]
     # 非法 JSON / 非数组 / 未登记取值都按空处理，绝不把原始字符串上屏
     assert parse_auth_types('not json') == []
     assert parse_auth_types('{"oauth2": true}') == []
@@ -25,8 +29,8 @@ def test_seed_is_idempotent_and_catalog_has_both_auth_types(app):
     assert first == second
 
     catalog = list_provider_catalog()
-    assert [item['provider'] for item in catalog] == ['tzzb', 'qieman']
-    tzzb, qieman = catalog
+    assert [item['provider'] for item in catalog] == ['tzzb', 'qieman', 'ttfund']
+    tzzb, qieman, ttfund = catalog
 
     assert tzzb['auth_types'] == ['oauth2']
     assert len(tzzb['actions']) == 15
@@ -42,6 +46,22 @@ def test_seed_is_idempotent_and_catalog_has_both_auth_types(app):
     assert qieman['auth_types'] == ['oauth2', 'static_token']
     assert qieman['preferred_auth_type'] == 'oauth2'
     assert {group['group'] for group in qieman['capabilities']} == {'行情辅助', '投顾组合'}
+
+    # 连接器条目不手写：由适配器元数据 + 已启用只读能力派生（写操作与未启用 tier 不出现）
+    assert ttfund['auth_types'] == ['cli_login']
+    assert ttfund['preferred_auth_type'] == 'cli_login'
+    assert ttfund['supports_sync'] is False
+    assert [action['action_key'] for action in ttfund['actions']] == [
+        'ACCOUNT_HOLDING',
+        'TRADE_QUERY',
+        'TTFUND_FAVOR_ZX',
+    ]
+    assert all(action['auth_types'] == ['cli_login'] for action in ttfund['actions'])
+    assert {group['group'] for group in ttfund['capabilities']} == {
+        '账户与持仓',
+        '交易流水',
+        '自选基金',
+    }
 
 
 def test_sampled_flag_comes_from_tools_catalog_not_action_definition(app):

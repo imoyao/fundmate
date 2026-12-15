@@ -33,6 +33,9 @@ class ConnectorCapability:
     skill_id: str = ''
     skill_version: str = ''
     actions: Tuple[str, ...] = field(default_factory=tuple)
+    #: 应用市场展示分组 / 能力标签（为空时回退 ``label``）——目录从能力声明派生，不再单独维护
+    group: str = ''
+    tag: str = ''
 
     @property
     def enabled(self) -> bool:

@@ -58,6 +58,14 @@ _RAW = [
     ('BANK_GOLD_TRADE_ENTRY', '银行黄金交易', '0.1.12', 'excluded', False, '黄金买卖'),
 ]
 
+#: 应用市场胶囊分组 / 标签：工具能力声明自带展示元数据，目录侧不再抄第二份。
+#: 未登记的启用能力回退「能力名称」，不编造分组。
+_DISPLAY = {
+    'ACCOUNT_HOLDING': ('账户与持仓', '持仓对账'),
+    'TRADE_QUERY': ('交易流水', '交易对账'),
+    'TTFUND_FAVOR_ZX': ('自选基金', '自选管理'),
+}
+
 CAPABILITIES: Tuple[ConnectorCapability, ...] = tuple(
     ConnectorCapability(
         key=skill_id,
@@ -67,6 +75,8 @@ CAPABILITIES: Tuple[ConnectorCapability, ...] = tuple(
         tier=tier,
         skill_id=skill_id,
         skill_version=version,
+        group=_DISPLAY.get(skill_id, ('', ''))[0],
+        tag=_DISPLAY.get(skill_id, ('', ''))[1],
     )
     for skill_id, label, version, tier, read_only, summary in _RAW
 )

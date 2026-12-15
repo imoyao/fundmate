@@ -11,8 +11,14 @@ title: 连接器、认证与导入体系统一设计
 
 ## 0. 一句话结论
 
-**认证方式、连接实例、凭据存储三者拆开；Skill 是连接器的一种认证/取数方式，不是独立体系；解析导入复用现有策略模式；导入页共用一套组件与尺寸/字阶规范。**
+**认证方式、连接实例、凭据存储三者拆开；连接器用 Ports & Adapters（`ConnectorAdapter` + 声明式 `ConnectorCapability`）承接多源接入；Skill 只是连接器的一种认证/取数方式，不是独立体系；解析导入复用现有策略模式；导入页共用一套组件与尺寸/字阶规范。**
 服务端可以为用户各自完成扫码登录并加密持有凭据，ttskill 原版 CLI 只是桌面端参考实现，不是唯一形态。
+
+接入范围口径（2026-12-15 用户定调）：
+- **只读能力不写死**：43 个业务包全部登记为能力声明，按 `tier` 排期（`core`/`optional` 第一期启用，其余只读档位后期按价值分位接入）；写操作（真实交易执行 / 下单 / 撤单）不做接入，由 `read_only` 门禁硬拦；
+- **专属 / 特殊数据可直接使用**，不必等齐全部能力；
+- 与盈米 / 万得重复的公共数据作**远期评估项**（数据价值与质量对照后再决定自建还是复用）；
+- 投顾详情当前无可用取得路径，**先搁置**；已有全历史交易流水后，持仓对账以流水推导为主，账户持仓市值/收益用于对账校验。
 
 ## 1. 现状问题与已查明根因
 
@@ -48,9 +54,12 @@ title: 连接器、认证与导入体系统一设计
 
 ### 1.4 连接与凭据层现状
 
-- `mcp_providers.auth_types` 只有 `oauth2` / `static_token`；
-- `user_mcp_credentials` 表名与字段只覆盖 MCP OAuth，接入 Skill / 扫码登录后语义不成立；
-- `docs/dev/mcp-connection-management.md` §1.2–1.3 的原结论「不能绕过 CLI 直接持有 token / 登录态不存库」已按 P0 实测修订（见 §2.5）。
+- `user_mcp_credentials.auth_type` 已扩展为 `oauth2` / `static_token` / `cli_login`（P1 落地），
+  凭据表继续作为唯一加密存储（未另起第三套表）；`mcp_providers.auth_types` 白名单同步加入 `cli_login`；
+- 新增 `connector_login_sessions`（扫码会话：设备公钥/加密设备私钥、`device_code`、过期时间、归属用户）
+  与 `connector_trade_cache`（上游详情缓存：唯一键 `(provider, trade_id)`，负缓存 TTL 6h）；
+- 应用市场目录 `ttfund` 条目不再手写：由连接器注册表 + 已启用能力声明派生（见 §2.6 / §3.2）；
+- 对 `mcp-connection-management.md` 旧结论的修订见 §2.5。
 
 ## 2. ttskill 协议实测（P0 Spike，2026-12-15）
 
@@ -125,27 +134,82 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 - 原版 CLI 的桌面定位（OS 密钥链、本地 127.0.0.1 回调）使其无法直接当 SaaS 后端，但它作为本机执行器/兜底仍可用；
 - 具体实现方式在 P0 外部回调实测后定稿。
 
+### 2.6 落地结果（P1 / P2 / 前端，2026-12-15）
+
+**43 包评估结论**（2026-12-15 `GET /openapi/skill/docs` + 分组目录实测）：
+- 账户类 6 个、交易类 4 个、资产配置 2 个、诊断 6 个、选基 6 个、行情观点 15 个；
+- 42 包为 CLI 扫码登录态，仅 `TTFUND_DATA_VISUALIZATION` 为 API Key 包；公共包也绑定用户登录态；
+- 价值分层：`core` = `ACCOUNT_HOLDING` / `TRADE_QUERY`；`optional` = `TTFUND_FAVOR_ZX`；
+  其余只读包全部登记为 `evaluation`（公共投研观察池，远期评估是否与盈米/万得重复、数据质量如何）；
+  写操作（`TTFUND_AI_FUND_TRADE` / 各交易入口）`excluded` 且 `read_only=False`，门禁 `assert_read_only` 拒绝。
+- 投顾详情（`TTFUND_STRATEGY_INFO` 等）实测取不到预期字段，先搁置不投入。
+
+**服务端扫码登录（`cli_login`）**：
+- 协议：后端生成 Ed25519 设备密钥 → `session/start` 传外部 `callback_url` → App 扫码确认 →
+  服务端轮询 `session/detail` → `session/token` 设备签名换 `access_token/refresh_token`
+  （`expires_in≈2592000`，30 天）→ 加密落 `user_mcp_credentials`（`extra` 存设备私钥、`session_id`、账号摘要）；
+- 回调端点 `POST/OPTIONS /api/mcp/connectors/cli-callback/` 免登录 CORS 应答（仅回执，不落数据）；
+- 设备私钥绝不下发前端；`start_login` / `poll_login` 响应已脱敏；
+- 真实浏览器跨域回调与真机扫码已完成端到端验证（初版 P0 本地 CLI 扫码 + 服务端自建会话链路）。
+
+**交易流水（`TRADE_QUERY`）实测与取数层**：
+- `trade_list` 参数：`tradeType=all|fund|tg|hqb`、`dateType=7` + `startDate/endDate`（`yyyy-MM-dd`）、
+  `pageSize=500`（BFF 自动分页，单次最多 500，超出按日期二分）；
+- 全历史 446 条（2022-08-04 ~ 2026-12-15：fund 164 / hqb 85 / tg 197），列表行含
+  `tradeId/tradeType/fundCode/fundName/businessCode/applyCount/confirmCount/statusText/tradeTime`；
+- `trade_detail`：`body={tradeType, tradeId, workDay?(hqb 必传)}`，返回
+  `applyAmount/confirmAmount/confirmVol/nav/confirmDate/charge/convertDetail/dividendLines` 等；
+  - 超级转换 `convertDetail` 同时有赎回腿与申购腿（拆两腿入账，转出/转入基金各自 symbol）；
+  - `hqb 743` 每日分红 `dividendLines[]` 逐子基金生成再投行（nav 恒 1、amount = qty × 1）；
+  - `tg` 详情不可用、`hqb` 非 743 详情返回上游「网络不给力」（统一记 unsupported / 跳过，不刷错误行）；
+  - 失败申请（`confirmed=false` / `confirmStatus=failed`）跳过并计数，不生成可导入行。
+- 配额 300 次/天（会员 500），全量 ≈ 1 次列表 + 最多 ~250 次详情 ⇒ 必须缓存：
+  `connector_trade_cache` 按 `(provider, trade_id)` 永久缓存成功详情、失败负缓存 6h；
+  单批新拉上限 `DETAIL_BATCH_LIMIT=120`、并发 `DETAIL_FETCH_WORKERS=4`、`pending` 续拉。
+
+**流水映射与落库（`connector_flow.py`）**：
+- 业务码映射：22/39/830/831→BUY、24/142/8151/832→SELL、143→DIVIDEND_REINVEST、861→DEPOSIT；
+  转换拆两腿；未登记业务码进 `unsupported` 计数（不静默丢）；
+- 指纹 `md5(provider|tradeId|腿标识)`；错误行携带 `raw` 上游原始字段（供前端 popover 展示）；
+- 落库复用 `commit_import_rows`（`source=tiantian_fund`，强制来源、拒绝 opening 行与重复指纹、
+  校验账本归属、幂等由 `(ledger_id, import_hash)` 唯一约束兜底）；
+- 预览 / 落库 API：`POST /api/mcp/connections/<provider>/flows/preview/` 与 `/flows/commit/` 对连接器分派；
+  账户发现 `POST /connections/<provider>/accounts/` 返回单一 `connector` 组；
+- 普通卖出导入的 `source` 透传缺口已修（`position_sell_import.process_sell_or_withdraw_import`）。
+
+**前端连接页**：
+- `McpConnection.auth_type` 支持 `cli_login`；卡片刻度按认证方式出「扫码登录 / 重新扫码」；
+- 新增扫码弹窗（`CliLoginDialog.vue`）：展示本地生成二维码（`qrcode-generator`，授权 URL 不发第三方）、
+  `mm:ss` 倒计时、按 `interval` 轮询、网络抖动继续轮询、关闭/卸载停表、成功回调刷新连接列表；
+- 卡片目录由 `provider_catalog` 派生 `ttfund`（`auth_types=['cli_login']`，`supports_sync=False` 暂不暴露「去对账」）。
+
 ## 3. 目标架构
 
-### 3.1 连接与认证三层
+### 3.1 连接与认证三层（已落地）
 
-| 层 | 职责 | 内容 |
+| 层 | 职责 | 落点 |
 |---|---|---|
-| 连接定义（connector） | 上游是谁、支持哪些认证/动作 | `tzzb`、`ttfund`、`yingmi`... |
-| 认证方式（auth kind） | 怎么完成登录、怎么续期 | `oauth2`、`static_token`、`qr_login`（设备码/扫码） |
-| 凭据实例（credential） | 某用户在某连接上的加密凭据 + 状态 | access token、device key、refresh token、expires_at、status |
+| 连接定义（connector） | 上游是谁、支持哪些认证/动作 | `services/connectors/base.py` 的 `ConnectorAdapter` + `@register_connector`（`registry.py`）；`ttfund.py` 为第一家 |
+| 认证方式（auth kind） | 怎么完成登录、怎么续期 | `cli_login`（扫码设备密钥，`connector_views.py` + `login_sessions.py`）/ `oauth2` / `static_token` |
+| 凭据实例（credential） | 某用户在某连接上的加密凭据 + 状态 | 复用 `user_mcp_credentials`（`auth_type='cli_login'`，`extra` 存设备私钥/session/账号摘要）——不另起第三套表 |
 
-- 统一凭据服务与表：将 `user_mcp_credentials` 泛化为 `user_connector_credentials`（新增
-  `connector_id` / `auth_kind` / `upstream_account` 等，按 `(user_id, connector_id, upstream_account)` 唯一），
-  OAuth token 与扫码登录 token 共用加密与状态管理，按 `auth_kind` 走不同刷新/重登策略；
-- 每次讨论/接入新来源时，不允许再起第三套凭据表；
-- 连接状态统一枚举：`connected / needs_login / expired / not_installed / error`，前端按 `auth_kind` 渲染交互。
+- 能力声明集中在 `capabilities.py`：`ConnectorCapability(key,label,summary,read_only,tier,skill_id,skill_version,group,tag)`；
+  `enabled = read_only and tier in ('core','optional')`。只读能力不写死、不搞封闭枚举，后续调 tier 即可开放；
+- 应用市场目录 `provider_catalog.PROVIDER_CATALOG` 只保留非连接器静态条目；连接器条目由 `_connector_entries()`
+  从注册表 + 已启用能力派生（写操作/未启用档位不进动作面）；
+- 连接状态统一枚举沿用 `connectionState`，前端按 `auth_kind` 渲染交互（浏览器弹窗 / 扫码弹窗 / API Key 表单）；
+- 登录会话与业务凭据分表：`connector_login_sessions` 独立短事务，避免长流程占写锁；`trade_cache` 缓存读失败不阻断主链路，
+  `ConnectorAuthError` 必须上抛不被当单笔错误吞掉。
 
-### 3.2 Skill 接入通用层
+### 3.2 Skill 接入通用层（已落地 P1/P2）
 
-- 新增通用 Skill 执行器（服务端签名直调 HTTP 协议；本机 CLI 模式作为适配器）；
-- `connector` 目录只登记需要用的包与动作（如 `ACCOUNT_HOLDING`、`TRADE_QUERY`），不暴露 40+ 包；
-- 新接入一个 Skill 只加配置/目录条目与字段映射，不写新的登录流程。
+- 协议层 `ttskill.py`：设备签名头（`X-Session-Id/X-Timestamp/X-Nonce/X-Body-SHA256/X-Signature`），
+  `session_start/session_detail/exchange_token/invoke_skill` 收口在一处；
+- 取数层 `ttfund_data.py`：`trade_list` 二分分页、详情 batch+并发+缓存/负缓存、`holding_total/holding_list`；
+- 映射层 `importer/connector_flow.py`：声明式业务码映射（`_CODE_OPERATION`）、转换拆腿、hqb 分红子行，
+  预览复用 `assign_hashes`/`mark_duplicates`，落库复用 `commit_import_rows`；
+- 新接入一家只读连接器 = 新建 `ConnectorAdapter` 子类（`provider/auth_kind/name/description/icon_key/capabilities` +
+  `start_login/poll_login/verify`）+ 注册能力声明，目录/前端入口自动跟随，不写新登录协议。
 
 ### 3.3 解析与导入统一策略
 
@@ -170,23 +234,31 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 
 ## 4. 分期计划与验收判据
 
-| 阶段 | 内容 | 完成判据 |
+| 阶段 | 内容 | 状态 / 判据 |
 |---|---|---|
-| **P0 Spike（当前）** | 本机跑通 `ttskill status/login/install/invoke`，抽样 `ACCOUNT_HOLDING` 与 `TRADE_QUERY`；实测外部 HTTPS 回调（CORS）与 token 有效期 | 记录真实返回样本与字段缺口、回调是否可行、token 过期时间；本文档更新实测结论 |
-| **P1 连接与凭据层** | 泛化凭据表/服务与连接状态；实现 `qr_login` 认证方式（服务端生成登录链接/二维码 + 回调端点 + 换 token + 加密存）；前端连接页支持扫码卡片与状态轮询 | 不同用户登录态隔离；未登录时取数返回「需扫码登录」而非 500；OAuth 既有流程不受影响 |
-| **P2 天天基金取数与解析** | 注册 `ttfund` connector；实现持仓与流水取数；解析器（decoder+mapper）落库前预览可查 | 样本全量映射无丢行；未知行带原始数据；重复导入幂等；导入后可对账 |
-| **P3 解析契约统一** | 泛化 parser 入参；`mcp_flow` 接入 registry；统一指纹/幂等键；修复 142 派息重复、同形行折叠、港股币种口径 | 现有 52+39 用例全绿或按新契约更新；重复导入零新增；对账差异归零或可解释 |
-| **P4 导入前端合并** | 两套导入页共用组件与样式 token；错误行原始数据展示与补录入口；按钮/字阶守卫进 CI | 两套页面共享组件；a11y/几何/守卫通过；截图目视一致 |
+| **P0 Spike** | 本机跑通 `ttskill status/login/invoke`，抽样 `ACCOUNT_HOLDING` / `TRADE_QUERY`；实测外部 HTTPS 回调（CORS）与 token 有效期 | ✅ 已完成；结论见 §2 / §2.6 |
+| **P1 连接与凭据层（含前端扫码）** | `cli_login` 凭据扩展、会话表、扫码 API、应用市场目录派生、前端扫码弹窗与轮询 | ✅ 已完成（提交 `ce366616c` + 前端本轮）：多用户隔离、未登录返回可读文案、OAuth 既有流程不受影响；后端 391 passed / 前端 157 passed / 守卫全绿 |
+| **P2 天天基金取数与解析** | `ttfund` 适配器、能力声明 tier、流水全历史取数、详情缓存/批次并发、映射预览与落库、账户发现 | ✅ 已完成（提交 `5fb95800b`）：全映射无静默丢行；未知/不可用带原始数据或计数；提交幂等；来源强制 `tiantian_fund` |
+| **P3 解析契约统一** | 泛化 parser 入参（`bytes \| dict`）；`mcp_flow` 接入 registry；统一指纹/幂等键；修复 142 派息重复、同形行折叠、港股币种口径 | 待做；现有 52+39 用例全绿或按新契约更新；重复导入零新增；对账差异归零或可解释 |
+| **P4 导入前端合并** | 两套导入页共用组件与样式 token；错误行原始数据展示与补录入口；按钮/字阶守卫进 CI | 待做；两套页面共享组件；a11y/几何/守卫通过；截图目视一致 |
+
+**下一阶段接入项（按价值排序）**：
+1. 连接器对账入口：`sync_task`/`run_reconcile` 接 `holding_total/holding_list`（持仓市值/收益与本地流水推导持仓对账），
+   完成后把目录 `supports_sync` 打开，对账页自然出现 `ttfund` 并串起流水导入（`flows/preview` → `commit` 已就绪）；
+2. `TTFUND_FAVOR_ZX`（optional）只读自选查询端点接入；
+3. `refresh_token` 轮转 / 刷新端点验证（30 天有效期到期前体验）；
+4. 公共数据远期评估项：与盈米 / 万得重复的投研、行情、宏观包逐包做数据价值/质量对照，再决定是否接入；
+5. 投顾详情：保持搁置，无可用取得路径前不投入。
 
 ## 5. 未决问题
 
-- 外部 `callback_url` 在真实扫码下是否成功（CORS/PNA/上游会话风控）；
-- `TRADE_QUERY` 参数契约与历史跨度（`dateType` 枚举、分页、`trade_detail` 入参）及是否能拿到全历史确认份额/金额；
-- token 有效期；无 refresh 时的重登体验（到期前提醒 vs 失效后引导）；
-- 多用户同出口 IP 调上游接口的限流/封禁风险；
-- `user_mcp_credentials` → 统一表改名的迁移窗口与兼容；
-- 期初建仓是否改走持仓快照通道（`upsert_from_holding`）还是保留流水 + 互斥硬闸；
-- 天天基金接入的业务包范围（建议先 2~3 个）。
+- 多用户同出口 IP 调上游接口的限流/封禁风险与配额治理（当前 300 次/天，缓存 + 批次上限已缓解）；
+- `refresh_token` 上游是否支持刷新端点 / 轮转，过期前提醒策略（到期前提醒 vs 失效后引导重扫）；
+- 连接器对账落点：本地持仓市值口径与上游「市值/收益」的差异解释、审计行投影；
+- `user_mcp_credentials` 是否改名 / 拆连接器语义表（当前复用，迁移窗口另议）；
+- 期初建仓是否改走持仓快照通道（`upsert_from_holding`）还是保留流水 + 互斥硬闸（当前连接器预览拒绝 opening 行）；
+- 公共数据（盈米/万得重复项）价值与质量评估标准；
+- 投顾详情是否有其他合规取得路径。
 
 ## 6. 与既有文档的关系
 
@@ -198,3 +270,4 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 
 - **2026-12-15**：初稿。记录 P0 协议分析结论（回调 URL 不限 localhost、服务端可自建登录客户端待真机验证）；统一三层连接/认证/凭据模型与分期计划；列出已知差异根因（142 派息重复、同形行折叠、美团港股币种）。
 - **2026-12-15（续）**：补本机真机扫码与业务包抽样（§2.3b）：token 30 天无 refresh；`ACCOUNT_HOLDING` 仅市值/收益缺份额成本；`TRADE_QUERY` 列表字段为展示态字符串、参数契约待确认。
+- **2026-12-15（夜间续）**：补 43 包全量评估与只读能力 tier 口径；记录 P1（连接器框架 + 服务端 `cli_login` 扫码认证 + 目录派生 + 前端扫码弹窗）与 P2（`ttfund` 取数/详情缓存/流水映射与落库/账户发现）落地结果；更新 §1.4 / §3 / §4 / §5：只读能力不写死按 tier 排期、写操作不接入、公共数据作远期评估、投顾详情搁置；明确连接器对账为下一阶段接入项。
