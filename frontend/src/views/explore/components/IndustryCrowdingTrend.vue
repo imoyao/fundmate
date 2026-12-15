@@ -26,10 +26,16 @@
       </template>
     </SectionHeader>
 
-    <!-- 接口不可用 / 无数据：提示而非报错 -->
+    <!-- 接口不可用 / 无数据：提示而非报错。带上后端 message 作为原因，
+         避免「稍后自动恢复」那种误导——外部源是被关停的，不会自己恢复。 -->
     <div v-if="!loading && !hasData" class="trend-empty" role="status">
       <IconifyIconOffline icon="ep:info-filled" class="trend-empty__icon" />
-      <span>{{ notice }}</span>
+      <div class="trend-empty__body">
+        <span>{{ notice }}</span>
+        <span v-if="noticeReason" class="trend-empty__reason"
+          >原因：{{ noticeReason }}</span
+        >
+      </div>
     </div>
 
     <div v-else v-loading="loading" class="trend-chart">
@@ -88,6 +94,11 @@ const loading = ref(false);
 const chartRef = ref<ChartInstance | null>(null);
 const history = ref<CrowdingHistoryResponse["data"]>(null);
 const notice = ref("");
+/** 后端返回的可读原因（data:null 时 message 带「外部源关停或不可达」等）——单独展示，避免误导 */
+const noticeReason = ref("");
+
+/** 统一空态文案：外部源被关停后不会自愈，明确请用户稍后重试 */
+const DATA_UNAVAILABLE_NOTICE = "数据源暂不可用，请稍后重试";
 
 const hasData = computed(() => Boolean(history.value?.items?.length));
 
@@ -138,14 +149,20 @@ const fetchTrend = async () => {
     if (res.data) {
       history.value = res.data;
       notice.value = "";
+      noticeReason.value = "";
     } else {
       history.value = null;
-      notice.value = "拥挤度趋势暂不可用，稍后自动恢复";
+      notice.value = DATA_UNAVAILABLE_NOTICE;
+      // data:null 时后端 message 带可读原因（如「历史序列暂不可用（外部源关停或不可达）」）。
+      // 不再丢弃它，也不再暗示能自愈——那种说法误导用户以为数据源会自己恢复。
+      noticeReason.value =
+        res.message && res.message !== "success" ? res.message : "";
     }
   } catch (e) {
     console.error("获取拥挤度趋势失败:", e);
     history.value = null;
-    notice.value = "拥挤度趋势暂不可用，请稍后重试";
+    notice.value = DATA_UNAVAILABLE_NOTICE;
+    noticeReason.value = "";
   } finally {
     loading.value = false;
   }
@@ -262,5 +279,16 @@ watch([indicator, freq, () => props.category], fetchTrend);
 .trend-empty__icon {
   flex-shrink: 0;
   margin-top: 2px;
+}
+
+.trend-empty__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 后端可读原因：次级色 + 稍小字，不抢主文案（「请稍后重试」）的视觉落点 */
+.trend-empty__reason {
+  color: var(--text-tertiary-ink);
 }
 </style>
