@@ -6,6 +6,9 @@ title: MCP 连接管理与用户凭据设计
 
 > 状态：**设计待评审**（2026-11-27）。本文是 `mcp-integration.md` 的续篇，
 > 补的是 S5 缺口（用户私有凭据）与「连接管理页面」的边界。
+> 2026-12-15 起，连接/认证/Skill/导入的统一架构见
+> [`unified-connectors-and-import.md`](./unified-connectors-and-import.md)；本文 §1.2–1.3
+> 关于 ttskill 凭据归属的结论已按实测修订，以新文档为准。
 > 适用对象：给 Fund Mate 接第三方数据服务（同花顺投资账本、天天基金等）的开发者。
 
 ## 0. 一句话结论
