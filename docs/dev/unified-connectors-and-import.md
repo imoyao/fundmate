@@ -85,8 +85,8 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 |---|---|---|
 | 服务端接受非 localhost 回调地址 | **是** | `POST /openapi/cli-login/session/start` 传 `callback_url=https://example.com/ttfund-callback` 返回 200，`verification_uri_complete` 原样携带该回调地址 |
 | 前端回调是否限制域名 | **否** | bundle `bL()` 只校验 `http:`/`https:`，然后 `fetch(callback_url, POST JSON)`，6s 超时；错误文案 `local_callback_unreachable` |
-| 真实浏览器跨域 POST 到外部 HTTPS 回调 | 待真机扫码验证 | 需我方回调端点处理 CORS 预检（`Access-Control-Allow-Origin`、`Access-Control-Allow-Headers: content-type`） |
-| token 有效期 / 过期行为 | **expires_in=2592000（30 天）**，无 refresh | 真机登录返回 `expires_at=2027-01-14`、`scope=skill.invoke`；`http-client.js` 401 只提示重登 |
+| 真实浏览器跨域 POST 到外部 HTTPS 回调 | **通过** | App 扫码确认后跨域 POST `https://httpbin.org/post` 成功（该端点返回 `Access-Control-Allow-Origin: https://skills.tiantianfunds.com`）；详见 §2.3d |
+| token 有效期 / 过期行为 | **expires_in=2592000（30 天）**，返回 `refresh_token`（刷新接口待验） | 服务端签名换 token 返回 `expires_at` 约 30 天、`scope=skill.invoke`；`http-client.js` 401 只提示重登 |
 | 业务包数据可用性（`ACCOUNT_HOLDING` / `TRADE_QUERY`） | **部分可用，字段偏展示态** | 见 §2.3b 抽样；缺份额/成本，数量金额是带单位字符串 |
 | 多用户同出口 IP 调上游 | 待评估 | 风控/限流未知 |
 
@@ -119,6 +119,20 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
   不能按页面访问实时打上游，需要按 `(user_id, connector)` 的每日调用预算 + 本地缓存/快照 +
   增量拉取（差量时间窗）+ 定时任务；超预算时回落到本地缓存并显性提示。配额计数与调用日志
   需落在服务端（复用调用审计表），`session/start`、`session/token`、`skill/invoke` 是否统一计数待实测确认。
+
+### 2.3d 服务端全链路实测：通过（2026-12-15）
+
+用服务端自行生成的 Ed25519 设备密钥完成了一次完整 SaaS 登录链路（**全程无本机 CLI**）：
+
+1. `POST /openapi/cli-login/session/start`（`callback_url=https://httpbin.org/post`，自生成 `device_public_key`）→ 得到 `session_id/device_code` 与 `verification_uri_complete`；
+2. 把 `verification_uri_complete` 生成二维码，用户**用天天基金 App 扫码**打开 `/cli-approve`（App 内 WebView 有登录态，页面显示脱敏账号）→ 点「确认登录」→ 页面跨域 POST 到 `httpbin.org/post`（实测返回 `Access-Control-Allow-Origin: https://skills.tiantianfunds.com`，CORS 通过）；
+3. `POST /openapi/cli-login/session/detail` 轮询到 `status=approved`；
+4. 用我方设备私钥签名 `POST /openapi/cli-login/session/token`（`{session_id, device_code}`）→ **200**，返回 `access_token`、**`refresh_token`**、`expires_in=2592000`、`scope=skill.invoke`、`account_summary`（脱敏）；
+5. 服务端直接调 `POST /openapi/skill/invoke`：`Authorization: Bearer <access_token>` + `X-TTSkill-Env: prod` + 设备签名头（`X-Session-Id/X-Timestamp/X-Nonce/X-Body-SHA256/X-Signature`，签名原文 `METHOD\nsignPath\nsha256(body)\ntimestamp\nnonce\nsession_id`，`signPath` 去掉 `/ai-smart-skill-service` 前缀）→ **200**，`ACCOUNT_HOLDING/holding_total` 返回真实数据（total 7131.13）。
+
+- 结论：**纯服务端 SaaS 登录与取数可行（方案 A 成立）**，不依赖用户本机 CLI 与 127.0.0.1 回调；
+- 关键约束：① 扫码必须用天天基金 App（桌面浏览器打开授权页无登录态且无 fundH5 桥，报 `user_not_logged_in`）；② 登录会话 10 分钟有效，需在前端展示二维码并提示时效；③ 服务端必须按 `(user, connector)` 生成并加密保存 device key，`session_id` + `access_token` + `device key` 绑定同一用户；
+- 待验：`refresh_token` 的刷新接口/有效期（CLI 无自动刷新逻辑）；`session/detail`、`session/start`、`skill/invoke` 哪些计入每日配额。
 
 ### 2.4 服务端自建登录客户端的可行性
 
@@ -196,9 +210,9 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 
 ## 5. 未决问题
 
-- 外部 `callback_url` 在真实扫码下是否成功（CORS/PNA/上游会话风控）；
+- `callback_url` 在已登录态/App 扫码下已验证通过；仍需处理 CORS 预检与回调端点幂等（`session` 只消费一次）；
+- token 有效期 30 天，返回 `refresh_token`：刷新端点、是否轮转、过期前提醒 vs 失效后重登体验待确认；
 - `TRADE_QUERY` 参数契约与历史跨度（`dateType` 枚举、分页、`trade_detail` 入参）及是否能拿到全历史确认份额/金额；
-- token 有效期；无 refresh 时的重登体验（到期前提醒 vs 失效后引导）；
 - 多用户同出口 IP 调上游接口的限流/封禁风险；
 - `user_mcp_credentials` → 统一表改名的迁移窗口与兼容；
 - 期初建仓是否改走持仓快照通道（`upsert_from_holding`）还是保留流水 + 互斥硬闸；
@@ -216,3 +230,4 @@ requestPath = URL path 去掉 /ai-smart-skill-service 前缀（如 /openapi/...�
 - **2026-12-15**：初稿。记录 P0 协议分析结论（回调 URL 不限 localhost、服务端可自建登录客户端待真机验证）；统一三层连接/认证/凭据模型与分期计划；列出已知差异根因（142 派息重复、同形行折叠、美团港股币种）。
 - **2026-12-15（续）**：补本机真机扫码与业务包抽样（§2.3b）：token 30 天无 refresh；`ACCOUNT_HOLDING` 仅市值/收益缺份额成本；`TRADE_QUERY` 列表字段为展示态字符串、参数契约待确认。
 - **2026-12-15（续 2）**：记录授权页「请先登录后再确认授权」根因（需 App 内登录态/桌面浏览器无 fundH5 桥，与设备名无关）；补 43 个业务包与自选（`TTFUND_FAVOR_ZX`）能力、每日 300/500 次调用配额对缓存与预算模型的约束。
+- **2026-12-15（续 3）**：**服务端全链路实测通过**（§2.3d）：自生成设备密钥 + App 扫码确认 + 外部 HTTPS 回调（CORS 通过）+ 签名换 token（含 `refresh_token`）+ 服务端直接 `skill/invoke` 成功，确认纯 SaaS 可行；待验 refresh 接口与配额计数口径。PR #3669。
