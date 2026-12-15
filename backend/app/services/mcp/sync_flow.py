@@ -29,8 +29,9 @@
 置信度判定（现口径）：
 - ``high``：结构完整 且 本地账本非空 且「上游有本地无 + 本地有上游无」占比 < 50%；
 - ``low``：其余情况。低置信不等于「数据错」，而是「需要人确认」——尤其
-  ``ledger_state='empty'``（本地该账本还没有持仓，可能只是首次对账）必须与
-  「差异率过高，可能绑错账本」区分开，否则新账本会被误报成绑错。
+  ``ledger_state='empty'``（本地账本**真正为空**：既无持仓行也无流水行，可能只是
+  首次对账）必须与「差异率过高，可能绑错账本」区分开，否则新账本会被误报成绑错。
+  全清仓但仍留有历史流水的账本不是空账本（有历史就不能期初建仓，否则会叠加仓位）。
 
 上游异常（``isError`` / 非 JSON）由传输层类型化抛出（``McpError`` 家族），
 审计行记 ``confidence='error'`` 后原样上抛，不吞错。
@@ -262,6 +263,22 @@ def _local_positions(user_id: int, ledger_id: int) -> Dict[str, Dict[str, Any]]:
             'marketValue': held * price,
         }
     return positions
+
+
+def ledger_is_empty(ledger_id: int) -> bool:
+    """账本是否**真正为空**：既没有任何持仓行，也没有任何流水行。
+
+    为什么不能用「当前持仓 quantity > 0 是否为空」当判据：全清仓的账本当前持仓
+    为 0、但流水满页；按持仓判空会让期初建仓写进去，份额与成本在历史之上再叠一遍。
+    调用方负责先校验 ledger 归属（本函数只按 ledger_id 读，不判越权）。
+    """
+    from app.domains.positions.models import Position
+    from app.domains.transactions.models import Transaction
+
+    with user_session() as db:
+        if db.query(Position.id).filter(Position.ledger_id == ledger_id).first() is not None:
+            return False
+        return db.query(Transaction.id).filter(Transaction.ledger_id == ledger_id).first() is None
 
 
 def _item_field(item: Dict[str, Any], *keys: str) -> Optional[str]:
@@ -634,9 +651,9 @@ def run_reconcile(
         )
 
     local_positions = _local_positions(user_id, ledger_id)
-    # 「本地有持仓」按 quantity > 容差算：一堆 quantity=0 的僵尸行不等于账本有内容
+    # 空账本 = 既无持仓行也无流水行（全清仓账本仍有历史流水，不能当空账本）
+    ledger_state = LEDGER_EMPTY if ledger_is_empty(ledger_id) else LEDGER_OK
     held_local = {code: p for code, p in local_positions.items() if p['quantity'] > QUANTITY_TOLERANCE}
-    ledger_state = LEDGER_OK if held_local else LEDGER_EMPTY
     rows, counts = reconcile_rows(items, local_positions)
     confidence = assess_reconcile(reasons=reasons, counts=counts, ledger_state=ledger_state)
 

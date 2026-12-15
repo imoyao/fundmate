@@ -33,28 +33,32 @@
       </div>
     </header>
 
-    <SoftBanner v-if="!entry" variant="warning" icon="ep:warning">
-      这个地址缺少对账参数（连接 / 上游账户 / 落点账本），所以没有可展示的结果。
-      <template #actions>
-        <el-button size="small" @click="backToConnections"
-          >回到连接页</el-button
-        >
-      </template>
-    </SoftBanner>
+    <ReconcileEntryPicker
+      v-if="!entry"
+      :initial-provider="initialProvider"
+      @start="startWithEntry"
+      @go-connections="backToConnections"
+    />
 
     <SoftBanner v-else-if="errorText" variant="danger" icon="ep:circle-close">
       {{ errorText }}
       <template #actions>
-        <el-button size="small" @click="runReconcile">重试</el-button>
-        <el-button v-if="authFailed" size="small" @click="backToConnections">
+        <el-button @click="runReconcile">重试</el-button>
+        <el-button v-if="authFailed" @click="backToConnections">
           去重新授权
         </el-button>
       </template>
     </SoftBanner>
 
-    <div v-if="running" class="mcp-recon-waiting">
-      正在从上游拉取持仓（约 10~35
-      秒）。可以离开这一页，任务在后端继续，回来再点 「重新对账」即可看到结果。
+    <div v-if="running" class="mcp-recon-waiting" role="status">
+      <IconifyIconOffline icon="ep:loading" class="mcp-recon-waiting__icon" />
+      <div class="mcp-recon-waiting__text">
+        <p class="mcp-recon-waiting__title">正在从上游拉取持仓</p>
+        <p class="mcp-recon-waiting__desc">
+          约需 10~35
+          秒。可以离开这一页，任务在后端继续；回来点「重新对账」即可看到结果。
+        </p>
+      </div>
     </div>
 
     <template v-else-if="result">
@@ -76,12 +80,18 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import SoftBanner from "@/components/SoftBanner/index.vue";
+import { IconifyIconOffline } from "@/components/ReIcon";
 import type { McpReconcileResult } from "@/api/mcp";
 import { errorMessageOf } from "@/utils/errorMessage";
 import { SyncTaskError, useMcpSyncTask } from "./useMcpSyncTask";
 import { isMcpAuthError } from "@/views/mcp-connections/mcpServices";
-import { entryToQuery, parseReconcileEntry } from "../mcpSyncEntry";
+import {
+  entryToQuery,
+  parseReconcileEntry,
+  type ReconcileEntry
+} from "../mcpSyncEntry";
 import { buildReconcileGroups } from "./reconcileGroups";
+import ReconcileEntryPicker from "./components/ReconcileEntryPicker.vue";
 import ReconcileSummary from "./components/ReconcileSummary.vue";
 import ReconcileGroup from "./components/ReconcileGroup.vue";
 
@@ -95,6 +105,12 @@ const entry = computed(() =>
   parseReconcileEntry(route.query as Record<string, unknown>)
 );
 
+/** 只带 provider 进入时（卡片「去对账」）的选择态预选服务 */
+const initialProvider = computed(() => {
+  const raw = route.query.provider;
+  return typeof raw === "string" ? raw : "";
+});
+
 const { run, stop } = useMcpSyncTask(() => entry.value?.provider ?? "");
 
 const running = ref(false);
@@ -105,13 +121,21 @@ const result = ref<McpReconcileResult | null>(null);
 const groups = computed(() => buildReconcileGroups(result.value?.rows ?? []));
 
 const subtitle = computed(() => {
-  if (!entry.value) return "缺少入口参数";
+  if (!entry.value) return "选择上游账户与本地账本，查看持仓差异";
   const account = entry.value.accountName || entry.value.account.id;
   const ledger = result.value?.ledger.name
     ? `「${result.value.ledger.name}」`
     : `#${entry.value.ledgerId}`;
   return `上游账户「${account}」→ 本地账本 ${ledger}`;
 });
+
+/** 选择器补齐入口参数：写回 URL（可收藏 / 可分享），watch 会接着跑对账 */
+function startWithEntry(picked: ReconcileEntry): void {
+  void router.replace({
+    path: route.path,
+    query: entryToQuery(picked)
+  });
+}
 
 async function runReconcile(): Promise<void> {
   const target = entry.value;
@@ -156,9 +180,15 @@ onMounted(() => {
 
 // 同一个组件被复用换账户时（从连接页再点另一张卡）要重跑，否则看到的是上一个账户的结果
 watch(
-  () => [route.query.provider, route.query.account, route.query.ledger],
+  () => [
+    route.query.provider,
+    route.query.group,
+    route.query.account,
+    route.query.ledger
+  ],
   () => {
     result.value = null;
+    errorText.value = "";
     void runReconcile();
   }
 );
@@ -190,7 +220,8 @@ onBeforeUnmount(() => stop());
 
 .mcp-recon-head__sub {
   margin: var(--space-1) 0 0;
-  font-size: var(--text-label);
+  font-size: var(--text-small);
+  line-height: 1.6;
   color: var(--text-secondary);
 }
 
@@ -201,13 +232,52 @@ onBeforeUnmount(() => stop());
 }
 
 .mcp-recon-waiting {
-  padding: var(--space-5);
-  font-size: var(--text-label);
-  line-height: 1.7;
-  color: var(--text-secondary);
-  text-align: center;
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  padding: var(--space-4) var(--space-5);
   background-color: var(--bg-subtle);
   border-radius: var(--radius-md);
+}
+
+.mcp-recon-waiting__icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  font-size: var(--text-num-strong);
+  color: var(--brand-700);
+  animation: mcp-recon-spin 1s linear infinite;
+}
+
+.mcp-recon-waiting__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.mcp-recon-waiting__title {
+  margin: 0;
+  font-size: var(--text-small);
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.mcp-recon-waiting__desc {
+  margin: 0;
+  font-size: var(--text-label);
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+@keyframes mcp-recon-spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .mcp-recon-empty {

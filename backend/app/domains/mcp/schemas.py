@@ -53,6 +53,24 @@ class SyncIn(BaseModel):
     ledger_id: int = Field(..., gt=0)
 
 
+class BindLinkIn(BaseModel):
+    """绑定/换绑：上游账户 → 本地账本（连接详情抽屉的显式绑定入口）。
+
+    ``group`` 与 ``upstream_account_id`` 都是上游账户发现的真实返回，不收自由文本；
+    ``ledger_id`` 在服务层再校验家庭归属（越权 422，不给 403 泄露账本存在）。
+    同键再次提交即改绑（服务层唯一键 upsert 覆盖落点与权威方向）。
+    """
+
+    group: str = Field(..., min_length=1, max_length=30)
+    upstream_account_id: str = Field(..., min_length=1, max_length=100)
+    ledger_id: int = Field(..., gt=0)
+
+    @field_validator('group', 'upstream_account_id', mode='before')
+    @classmethod
+    def _strip(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
 class FlowPreviewIn(BaseModel):
     """流水同步预览（#3326）：一个账户 + 一个落点账本 + 一种模式。
 

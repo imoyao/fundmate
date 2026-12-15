@@ -50,6 +50,11 @@ adapters 依赖它，它不得反过来认识任何一家业务适配器（否�
 新账本要的不是「一年的流水」而是「这一仓怎么记进来的」。``MODE_OPENING`` 用上游
 持仓（数量 + 成本价）生成**一笔** ``deposit`` 行，日期取对账基准日：份额与成本等于
 上游，且不伪造现金流出。它与流水模式共用预览行格式与落库入口，份额不变量不被绕过。
+
+**只允许写进空账本**（用户 2026-12-15 定调）：非空账本上 ``deposit`` 会累加到现有
+持仓上（份额/成本翻倍），所以 ``preview_flows`` 与 ``commit_flows`` 都按
+``ledger_is_empty`` 硬拦（``flow_policy`` 同时下发只允许的方式给前端）。空账本仍
+保留历史流水为可选项——想把历史资金流/收益完整回放时只有流水做得到。
 """
 
 from __future__ import annotations
@@ -67,7 +72,7 @@ from app.core.time_utils import today_shanghai
 from app.core.venues import EXCHANGE
 from app.services.importer.flow_dedup import mark_already_recorded, mark_duplicates
 from app.services.importer.mappings import BusinessType
-from app.services.mcp.sync_flow import _parse_json_result, _transport_for
+from app.services.mcp.sync_flow import _parse_json_result, _transport_for, ledger_is_empty
 
 # ── 工具与参数形态（真机采样，见模块 docstring）──
 MONEY_TOOL = 'queryMoneyHistory'
@@ -171,11 +176,13 @@ def _row(
     import_hash: str,
     confirm_date: Optional[str] = None,
     error: Optional[str] = None,
+    flow_mode: str = MODE_HISTORY,
 ) -> Dict[str, Any]:
     """预览行（字段与 ``domains/importers`` 的预览行同构，可直接回传给 confirm）。"""
     return {
         'trade_date': trade_date or '',
         'confirm_date': confirm_date or '',
+        'flow_mode': flow_mode,
         'type': asset_type,
         'symbol': symbol,
         'name': name,
@@ -444,6 +451,7 @@ def opening_rows(
                 ledger_id=ledger_id,
                 import_hash=fp,
                 error=error,
+                flow_mode=MODE_OPENING,
             )
         )
     return rows
@@ -495,6 +503,19 @@ def _fetch_holdings(transport: Any, token: str, account: Dict[str, Any]) -> List
     return items
 
 
+def _ensure_opening_targets_empty(rows: List[Dict[str, Any]], *, whole_batch_opening: bool = False) -> None:
+    """期初建仓只允许写进**空账本**（硬闸，预览与落库共用）。
+
+    非空账本上 ``opening`` 行是 ``deposit``，会叠加到现有持仓（份额/成本再记一遍）；
+    且不能只靠前端隐藏入口——客户端可回传旧预览行，所以服务端按 ``ledger_is_empty``
+    （既无持仓行也无流水行）拦。``whole_batch_opening=True`` 时整批都是期初行
+    （预览阶段还没有行，只看 ``mode``）。
+    """
+    targets = {int(row['ledger_id']) for row in rows if whole_batch_opening or row.get('flow_mode') == MODE_OPENING}
+    if any(not ledger_is_empty(ledger_id) for ledger_id in targets):
+        raise FlowPreviewError('目标账本已有流水或持仓，不能按期初建仓写入；请改用历史流水，或换一个空账本')
+
+
 def preview_flows(
     provider: str,
     user_id: int,
@@ -542,6 +563,8 @@ def preview_flows(
         if ledger is None:
             raise FlowPreviewError('目标账本不存在或不属于当前账号')
         ledger_name = ledger.name
+    ledger_empty = ledger_is_empty(ledger_id)
+    _ensure_opening_targets_empty([{'ledger_id': ledger_id}], whole_batch_opening=mode == MODE_OPENING)
     # 落库行的 ``account_name`` 是**上游账户名**（「股票账户」/「招商证券」），不是账本名：
     # 账本是本地容器，账户是数据的出处，两栏混填之后「这个账户在本地哪个账本」反而查不出来。
     account_name = str(account.get('name') or '') or ledger_name
@@ -570,9 +593,41 @@ def preview_flows(
         'provider': provider,
         'account': account,
         'ledger': {'id': ledger_id, 'name': ledger_name},
+        'ledger_empty': ledger_empty,
         'as_of': as_of,
         'counts': _counts(rows),
         'rows': rows,
+    }
+
+
+def flow_policy(user_id: int, ledger_id: int) -> Optional[Dict[str, Any]]:
+    """账本的导入方式策略（导入页首屏与选择账本时的唯一真相）。
+
+    空账本：默认期初建仓，历史流水保留为可选项（想把历史资金流/收益完整回放时用）；
+    非空账本：只剩历史流水，``modes`` 里不出现 opening——前端据此不列该选项，
+    服务端 preview / commit 另有硬闸拒绝 ``mode=opening``。
+
+    返回 None = 账本不存在或不属于当前家庭（视图层转 404，与未绑定的空态分开）。
+    """
+    from app.core.database import user_session  # noqa: PLC0415
+    from app.domains.ledgers.models import Ledger  # noqa: PLC0415
+
+    with user_session() as db:
+        from app.domains.users.models import User  # noqa: PLC0415
+
+        user = db.get(User, user_id)
+        if user is None or not user.family_id:
+            return None
+        ledger = db.query(Ledger).filter(Ledger.id == ledger_id, Ledger.family_id == user.family_id).first()
+        if ledger is None:
+            return None
+        ledger_name = ledger.name
+    empty = ledger_is_empty(ledger_id)
+    return {
+        'ledger': {'id': ledger_id, 'name': ledger_name},
+        'ledger_empty': empty,
+        'default_mode': MODE_OPENING if empty else MODE_HISTORY,
+        'modes': [MODE_OPENING, MODE_HISTORY] if empty else [MODE_HISTORY],
     }
 
 
@@ -604,6 +659,9 @@ def commit_flows(rows: List[Dict[str, Any]], family_id: int) -> Dict[str, Any]:
         }
     if ledger_ids - owned:
         raise FlowPreviewError('目标账本不属于当前账户，已拒绝写入')
+    # 期初建仓只允许写进**空账本**：非空账本上它会作为 deposit 叠加到现有持仓，
+    # 份额与成本被再记一遍（不能只靠前端隐藏入口，客户端可回传旧预览行）。
+    _ensure_opening_targets_empty(rows)
     # 最后一道闸：库里已有的同一笔（含历史导入的无日期行）直接标重复，不再写第二遍
     mark_already_recorded(ledger_ids, rows)
     result = commit_import_rows(rows, family_id)
@@ -684,6 +742,7 @@ __all__ = [
     'commit_flows',
     'fetch_fund_rows',
     'fetch_stock_rows',
+    'flow_policy',
     'map_fund_row',
     'map_stock_row',
     'mark_duplicates',

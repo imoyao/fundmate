@@ -129,7 +129,7 @@ export function fetchMcpTools(provider: string) {
   );
 }
 
-/** 账户绑定状态（#3315 阶段②）：null = 未绑定过 */
+/** 账户绑定状态（#3315 阶段②）：null = 未绑定过。当前 UI 语义为「默认账本」 */
 export type McpAccountLink = {
   ledger_id: number;
   ledger_name: string | null;
@@ -323,6 +323,28 @@ export function unbindMcpLink(
   );
 }
 
+/** 保存默认账本：上游账户 → 本地账本（连接详情抽屉的默认账本入口）。
+ *
+ * 同键再次提交即改默认（后端唯一键 upsert 覆盖落点与权威方向）。
+ * 对账本身不要求先绑定：对账时选的账本会由后端记为默认。
+ */
+export function bindMcpLink(
+  provider: string,
+  data: { group: string; upstream_account_id: string; ledger_id: number }
+) {
+  return http.request<
+    McpEnvelope<{
+      group: string;
+      upstream_account_id: string;
+      ledger_id: number;
+      ledger_name: string | null;
+      authority: string;
+    }>
+  >("post", `/api/mcp/connections/${encodeURIComponent(provider)}/links/`, {
+    data
+  });
+}
+
 // ── 流水同步（#3326）：上游成交流水 → 预览行 → 勾选落库 ──────────────────
 //
 // 与对账的区别：对账产出「持仓对不对」的结论（不写库）；流水同步产出「具体哪几笔
@@ -335,6 +357,8 @@ export type McpFlowRow = {
   symbol: string;
   name: string;
   op_type: string;
+  /** 该行来自哪种导入方式（后端算好；opening 行只允许写进空账本） */
+  flow_mode?: "history" | "opening";
   /** 份（0 = 现金类，如派息/缴税） */
   quantity: number;
   /** 元 */
@@ -359,6 +383,8 @@ export type McpFlowPreview = {
   provider: string;
   account: { group: string; id: string; name?: string };
   ledger: { id: number; name: string };
+  /** 对账基准时该账本是否真正为空（既无持仓行也无流水行） */
+  ledger_empty: boolean;
   as_of: string;
   counts: { total: number; new: number; duplicate: number; error: number };
   rows: McpFlowRow[];
@@ -468,6 +494,24 @@ export type McpLedgerSync = {
   change: { previous_as_of: string | null; total_asset: number } | null;
   capabilities: McpSyncCapability[];
 };
+
+/** 账本的导入方式策略：前端不靠 URL 猜账本状态，首屏向这里要唯一真相 */
+export type McpFlowPolicy = {
+  ledger: { id: number; name: string | null };
+  /** 真正为空：既无持仓行也无流水行（全清仓但有历史流水的账本不是空账本） */
+  ledger_empty: boolean;
+  default_mode: "opening" | "history";
+  /** 允许的导入方式：非空账本只有 history，不出现 opening */
+  modes: ("opening" | "history")[];
+};
+
+/** 读账本导入方式策略（空账本默认期初建仓；非空账本只允许历史流水） */
+export function fetchMcpFlowOptions(ledgerId: number) {
+  return http.request<McpEnvelope<McpFlowPolicy>>(
+    "get",
+    `/api/mcp/ledgers/${ledgerId}/flow-options/`
+  );
+}
 
 /** 读账本级同步概况；账本不属于当前家庭时后端 404 */
 export function fetchLedgerSync(ledgerId: number) {
