@@ -1,20 +1,19 @@
 <!--
   连接事实表（#3322 从 ProviderDetailDrawer 拆出）：认证方式 / 连接状态 / 有效期。
 
-  为什么拆：抽屉加了「账本绑定」区块后顶到 402 行（页面规模阈值 400，只减不增）。
-  这张表是最独立的一块——三个只读字段、零交互，拆出去比压缩注释实在。
+  字阶与抽屉内其他区块统一：标签 13/400 次要色，值 14/500 主色。
 -->
 <template>
   <dl class="facts">
-    <div>
+    <div class="facts__row">
       <dt>认证方式</dt>
       <dd>{{ authTypes.map(authLabel).join(" / ") }}</dd>
     </div>
-    <div>
+    <div class="facts__row">
       <dt>连接状态</dt>
       <dd>{{ stateLabel }}</dd>
     </div>
-    <div v-if="expiry">
+    <div v-if="expiry" class="facts__row">
       <dt>有效期</dt>
       <dd>{{ expiry }}</dd>
     </div>
@@ -39,27 +38,34 @@ defineProps<{
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-3);
+  padding: var(--space-3) var(--space-4);
   margin: 0;
   background-color: var(--bg-subtle);
   border-radius: var(--radius-md);
 }
 
-.facts > div {
+.facts__row {
   display: flex;
   gap: var(--space-3);
+  align-items: baseline;
 }
 
 .facts dt {
   flex-shrink: 0;
-  width: 72px;
+  width: 64px;
   font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
+  line-height: 20px;
+  color: var(--text-secondary);
 }
 
 .facts dd {
+  flex: 1;
+  min-width: 0;
   margin: 0;
-  font-size: var(--text-body);
+  font-size: var(--text-small);
+  font-weight: 500;
+  line-height: 20px;
   color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 </style>

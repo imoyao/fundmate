@@ -201,11 +201,10 @@ export function useMcpConnections() {
   }
 
   /**
-   * 账户绑定（#3315 阶段② / #3322 入口）：provider → 上游账户 ↔ 本地账本。
+   * 默认账本（#3315 阶段② / #3322）：provider → 上游账户 ↔ 默认本地账本。
    *
-   * 为什么要单独拉到页面上：对账只输出差异，**不判断绑定对不对**。当差异大得
-   * 可疑时，用户唯一的自救动作就是来这里核对绑定、解绑或换绑；这条路径不能
-   * 藏在「同步数据 → 选账户」两步之后。纯读本地表，不打上游。
+   * 口径（2026-12-15 重设计）：对账不要求事先绑定，绑定只是「上次对账选的账本」
+   * 这个默认值；差异大得可疑时，用户可以来这里更换或移除。
    */
   const links = ref<Record<string, McpProviderLink[]>>({});
   const linksLoading = ref<Record<string, boolean>>({});
@@ -278,7 +277,7 @@ export function useMcpConnections() {
   }
 
   /**
-   * 绑定 / 换绑：保存「上游账户 → 本地账本」并就地刷新绑定列表。
+   * 保存默认账本：保存「上游账户 → 默认本地账本」并就地刷新默认列表。
    *
    * 返回值只表达成败：去对账的跳转由页面决定（抽屉关闭 + 路由带参），
    * composable 不碰 router。
@@ -298,15 +297,15 @@ export function useMcpConnections() {
       notice.value = {
         type: "success",
         text: ledgerName
-          ? `账本已绑定到「${ledgerName}」`
-          : `账本 #${payload.ledgerId} 已绑定`
+          ? `已设为默认账本「${ledgerName}」`
+          : `已设为默认账本 #${payload.ledgerId}`
       };
       await loadLinks(provider);
       return { ok: true, ledgerName };
     } catch (error) {
       notice.value = {
         type: "error",
-        text: errorMessageOf(error) || "绑定失败，请稍后重试"
+        text: errorMessageOf(error) || "设置默认账本失败，请稍后重试"
       };
       return { ok: false, ledgerName: null };
     } finally {
@@ -323,10 +322,10 @@ export function useMcpConnections() {
     track(provider, true);
     try {
       await unbindMcpLink(provider, group, upstreamAccountId);
-      notice.value = { type: "success", text: "已解除账本绑定" };
+      notice.value = { type: "success", text: "已移除默认账本" };
       await loadLinks(provider);
     } catch {
-      fail("解除绑定失败，请稍后重试");
+      fail("移除默认账本失败，请稍后重试");
     } finally {
       track(provider, false);
     }

@@ -123,19 +123,17 @@ const props = defineProps<{
   verify: McpVerifyState | null;
   nowMs: number;
   authExpired: boolean;
-  /** 该服务的账户 ↔ 账本绑定（对账差异可疑时来这里核对/解绑） */
+  /** 该服务的账户 ↔ 默认账本（对账差异可疑时来这里更换/移除） */
   links: McpProviderLink[];
   linksLoading: boolean;
   /** 上游账户清单（按需拉取） */
   accounts: McpAccountGroup[] | null;
   accountsLoading: boolean;
   accountsError: string;
-  /** 本地账本候选（绑定落点） */
+  /** 本地账本候选（默认账本落点） */
   ledgers: LedgerListItem[];
   ledgersLoading: boolean;
   ledgersError: string;
-  /** 打开抽屉时落在哪个页签（卡片「绑定账本」直达连接信息） */
-  initialTab?: Tab;
 }>();
 
 type Tab = "actions" | "connection";
@@ -143,8 +141,8 @@ type Tab = "actions" | "connection";
 const emit = defineEmits<{
   "update:visible": [value: boolean];
   verify: [provider: string];
-  /** 去对账（#3328）：不带 link = 由页面判断（只有一个绑定时直接进）；
-   *  带 link = 直接对这一个账户，省掉「先选账户再选账本」两步 */
+  /** 去对账（#3328）：带 link = 直接对这一个账户的默认账本；
+   *  不带 link = 由页面判断（有唯一默认账本就直接进，否则带 provider 进对账页选择态） */
   reconcile: [provider: string, link?: McpProviderLink];
   bind: [provider: string, payload: McpBindPayload];
   "load-accounts": [provider: string];
@@ -157,7 +155,7 @@ const tab = ref<Tab>("actions");
 watch(
   () => props.visible,
   open => {
-    if (open) tab.value = props.initialTab ?? "actions";
+    if (open) tab.value = "actions";
   }
 );
 
@@ -263,16 +261,21 @@ function onVisibleChange(value: boolean): void {
   gap: var(--space-2);
   align-items: center;
   margin: 0 0 var(--space-2);
-  font-size: var(--text-body);
+  font-size: var(--text-small);
   font-weight: 600;
+  line-height: 1.4;
   color: var(--text-primary);
 }
 
 .mcp-detail__group-count {
+  padding: 1px 8px;
   font-size: var(--text-label);
-  font-weight: 400;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: var(--text-tertiary-ink);
+  line-height: 18px;
+  color: var(--text-secondary);
+  background-color: var(--bg-soft);
+  border-radius: var(--radius-pill);
 }
 
 .mcp-detail__actions {
@@ -299,7 +302,7 @@ function onVisibleChange(value: boolean): void {
 }
 
 .mcp-detail__action-name {
-  font-size: var(--text-body);
+  font-size: var(--text-small);
   font-weight: 500;
   color: var(--text-primary);
 }
@@ -307,9 +310,10 @@ function onVisibleChange(value: boolean): void {
 .mcp-detail__sampled {
   padding: 1px 8px;
   font-size: var(--text-label);
+  line-height: 18px;
   color: var(--color-success-ink);
   border: 1px solid var(--color-success-ink);
-  border-radius: 10px;
+  border-radius: var(--radius-pill);
 }
 
 .mcp-detail__action-summary,

@@ -129,7 +129,7 @@ export function fetchMcpTools(provider: string) {
   );
 }
 
-/** 账户绑定状态（#3315 阶段②）：null = 未绑定过 */
+/** 账户绑定状态（#3315 阶段②）：null = 未绑定过。当前 UI 语义为「默认账本」 */
 export type McpAccountLink = {
   ledger_id: number;
   ledger_name: string | null;
@@ -323,10 +323,10 @@ export function unbindMcpLink(
   );
 }
 
-/** 绑定 / 换绑：上游账户 → 本地账本（连接详情抽屉的显式绑定入口）。
+/** 保存默认账本：上游账户 → 本地账本（连接详情抽屉的默认账本入口）。
  *
- * 同键再次提交即改绑（后端唯一键 upsert 覆盖落点与权威方向），所以不必等一次
- * 对账才产生绑定——0 条绑定也能从抽屉里选账户、选账本后直接去对账。
+ * 同键再次提交即改默认（后端唯一键 upsert 覆盖落点与权威方向）。
+ * 对账本身不要求先绑定：对账时选的账本会由后端记为默认。
  */
 export function bindMcpLink(
   provider: string,

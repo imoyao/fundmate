@@ -1,60 +1,67 @@
 <!--
-  账本绑定区块（#3322 / 绑定选择入口）：上游账户 → 本地账本。
+  默认账本区块：记录每个上游账户「默认和哪个本地账本对账」。
 
-  为什么绑定与选择必须在这里就有入口：绑定以前只在「对账顺手 bind()」里产生，
-  于是 0 条绑定时连接页既没有上游账户可选、也没有本地账本可选（对账入口又要求
-  先有绑定），成了死锁。现在区块直接展开「选上游账户 → 选本地账本 → 绑定并去对账」，
-  每条绑定行还能单独对账 / 换绑 / 解绑；上游账户清单只在表单展开时按需拉取。
+  口径（2026-12-15 重设计）：对账 = 选一个上游账户 × 选一个本地账本比对持仓，
+  不要求事先绑定；对账时选的账本会被后端记为这里的默认值，下次点「对账」直接
+  按它开始，仍可改选其他账本。所以这里的文案只解释「默认/快捷」，不写「只能」。
 -->
 <template>
-  <section class="bindings">
-    <div class="bindings__head">
-      <div class="bindings__heading">
-        <h3 class="bindings__title">账本绑定</h3>
-        <span class="bindings__count">{{ links.length }}</span>
+  <section class="dfl">
+    <div class="dfl__head">
+      <div class="dfl__heading">
+        <h3 class="dfl__title">默认账本</h3>
+        <span class="dfl__count">{{ links.length }}</span>
       </div>
       <el-button
         v-if="!formOpen"
-        size="small"
+        link
         type="primary"
-        plain
+        class="dfl__add"
         :disabled="pending"
         @click="openCreate"
       >
-        绑定上游账户
+        <IconifyIconOffline icon="ep:plus" class="dfl__add-icon" />
+        设置默认
       </el-button>
     </div>
-    <p class="bindings__hint">
-      每个上游账户对应一个本地账本；对账只和这里的账本比对。
+    <p class="dfl__desc">
+      对账时选过的账本会记在这里，下次可直接按它开始；每次对账仍可改选其他账本。
     </p>
 
-    <p v-if="loading" class="bindings__empty" role="status">正在读取绑定…</p>
-    <p v-else-if="!links.length && !formOpen" class="bindings__empty">
-      还没有绑定。选一个上游账户与本地账本，绑定后就能对账。
+    <p v-if="loading" class="dfl__state" role="status">正在读取默认账本…</p>
+    <p v-else-if="!links.length && !formOpen" class="dfl__empty">
+      还没有默认账本。点「去对账」并选好本地账本后会自动记下。
     </p>
-    <ul v-else-if="links.length" class="bindings__list">
+    <ul v-else-if="links.length" class="dfl__list">
       <li
         v-for="link in links"
         :key="`${link.group}:${link.upstream_account_id}`"
-        class="bindings__row"
+        class="dfl-row"
       >
-        <div class="bindings__account">
-          <span class="bindings__group">{{ link.group_label }}</span>
-          <span class="bindings__id">{{
-            accountLabelOf(link) || link.upstream_account_id
-          }}</span>
+        <div class="dfl-row__main">
+          <div class="dfl-row__line">
+            <span class="dfl-row__group">{{ link.group_label }}</span>
+            <span class="dfl-row__account">{{ displayAccount(link) }}</span>
+            <span v-if="accountIdOf(link)" class="dfl-row__id">{{
+              link.upstream_account_id
+            }}</span>
+          </div>
+          <div class="dfl-row__line dfl-row__line--ledger">
+            <span class="dfl-row__label">默认账本</span>
+            <AssetTypeBadge
+              v-if="ledgerOf(link)"
+              :channel-category="ledgerOf(link)?.channel_category ?? undefined"
+              :type="ledgerOf(link)?.ledger_type"
+              variant="light"
+            />
+            <span class="dfl-row__ledger">{{ ledgerNameOf(link) }}</span>
+          </div>
         </div>
-        <div class="bindings__ledger">
-          <span class="bindings__arrow" aria-hidden="true">→</span>
-          <span>{{
-            link.ledger_name || `账本 #${link.ledger_id ?? "?"}`
-          }}</span>
-        </div>
-        <div class="bindings__actions">
+        <div class="dfl-row__actions">
           <el-button
             link
             type="primary"
-            size="small"
+            class="dfl-row__action"
             :disabled="pending"
             @click="emit('reconcile', link)"
           >
@@ -62,20 +69,19 @@
           </el-button>
           <el-button
             link
-            size="small"
+            class="dfl-row__action dfl-row__action--muted"
             :disabled="pending"
             @click="openRebind(link)"
           >
-            换绑
+            更换
           </el-button>
           <el-button
             link
-            type="danger"
-            size="small"
+            class="dfl-row__action dfl-row__action--danger"
             :disabled="pending"
             @click="emit('unbind', link.group, link.upstream_account_id)"
           >
-            解绑
+            移除
           </el-button>
         </div>
       </li>
@@ -104,6 +110,8 @@
 
 <script setup lang="ts">
 import { ref } from "vue";
+import { IconifyIconOffline } from "@/components/ReIcon";
+import AssetTypeBadge from "@/components/AssetTypeBadge/index.vue";
 import type { McpAccountGroup, McpProviderLink } from "@/api/mcp";
 import type { LedgerListItem } from "@/api/ledger";
 import type { McpBindPayload } from "../bindingTypes";
@@ -143,16 +151,42 @@ const formSeed = ref<{
   ledgerId: number | null;
 } | null>(null);
 
-/** 账户名优先（上游账户名是用户认得的那串），没有名字回退 id */
-function accountLabelOf(link: McpProviderLink): string {
+function accountEntryOf(link: McpProviderLink) {
   for (const group of props.groups ?? []) {
     if (group.group !== link.group) continue;
     const found = group.accounts.find(
       account => account.id === link.upstream_account_id
     );
-    if (found) return found.name || found.id;
+    if (found) return found;
   }
+  return null;
+}
+
+/** 账户名优先（上游账户名是用户认得的那串）；没有名字回退 id */
+function displayAccount(link: McpProviderLink): string {
+  const entry = accountEntryOf(link);
+  const name = (entry?.name || "").trim();
+  if (name && name !== link.upstream_account_id) return name;
   return link.upstream_account_id;
+}
+
+/** 名称与 id 不同时把 id 作为弱化尾注补出，未被上游清单命中时不在行内重复 id */
+function accountIdOf(link: McpProviderLink): string {
+  return displayAccount(link) === link.upstream_account_id
+    ? ""
+    : link.upstream_account_id;
+}
+
+function ledgerOf(link: McpProviderLink): LedgerListItem | null {
+  if (link.ledger_id == null) return null;
+  return props.ledgers.find(item => item.id === link.ledger_id) ?? null;
+}
+
+function ledgerNameOf(link: McpProviderLink): string {
+  if (link.ledger_name) return link.ledger_name;
+  const ledger = ledgerOf(link);
+  if (ledger) return ledger.name;
+  return link.ledger_id == null ? "未指定账本" : `账本 #${link.ledger_id}`;
 }
 
 function openCreate(): void {
@@ -175,13 +209,11 @@ function openRebind(link: McpProviderLink): void {
 </script>
 
 <style scoped>
-.bindings {
-  padding: var(--space-3);
-  background-color: var(--bg-subtle);
-  border-radius: var(--radius-md);
+.dfl {
+  min-width: 0;
 }
 
-.bindings__head {
+.dfl__head {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
@@ -189,86 +221,178 @@ function openRebind(link: McpProviderLink): void {
   justify-content: space-between;
 }
 
-.bindings__heading {
+.dfl__heading {
   display: flex;
   gap: var(--space-2);
   align-items: center;
+  min-width: 0;
 }
 
-.bindings__title {
+.dfl__title {
   margin: 0;
-  font-size: var(--text-body);
+  font-size: var(--text-small);
   font-weight: 600;
+  line-height: 1.4;
   color: var(--text-primary);
 }
 
-.bindings__count {
+.dfl__count {
+  padding: 1px 8px;
   font-size: var(--text-label);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: var(--text-tertiary-ink);
+  line-height: 18px;
+  color: var(--text-secondary);
+  background-color: var(--bg-soft);
+  border-radius: var(--radius-pill);
 }
 
-.bindings__hint,
-.bindings__empty {
+.dfl__add {
+  font-size: var(--text-label);
+  font-weight: 500;
+}
+
+.dfl__add-icon {
+  margin-right: var(--space-1);
+}
+
+.dfl__desc,
+.dfl__state,
+.dfl__empty {
   margin: var(--space-1) 0 0;
   font-size: var(--text-label);
   line-height: 1.6;
   color: var(--text-tertiary-ink);
 }
 
-.bindings__list {
+.dfl__state {
+  color: var(--text-secondary);
+}
+
+.dfl__empty {
+  padding: var(--space-3) var(--space-4);
+  margin-top: var(--space-3);
+  background-color: var(--bg-subtle);
+  border-radius: var(--radius-md);
+}
+
+.dfl__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
   padding: 0;
-  margin: var(--space-2) 0 0;
+  margin: var(--space-3) 0 0;
   list-style: none;
 }
 
-.bindings__row {
+.dfl-row {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.dfl-row:hover {
+  border-color: var(--border-default);
+  box-shadow: var(--shadow-raised);
+}
+
+.dfl-row__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.dfl-row__line {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
-  padding: var(--space-2) 0;
-}
-
-.bindings__row + .bindings__row {
-  border-top: 1px solid var(--border-subtle);
-}
-
-.bindings__account {
-  display: flex;
-  gap: var(--space-1);
-  align-items: baseline;
   min-width: 0;
-  font-size: var(--text-label);
-  color: var(--text-primary);
 }
 
-.bindings__group {
+.dfl-row__group {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  font-size: var(--text-label);
   font-weight: 500;
-}
-
-.bindings__id {
-  font-variant-numeric: tabular-nums;
+  line-height: 18px;
   color: var(--text-secondary);
-  overflow-wrap: anywhere;
+  background-color: var(--bg-soft);
+  border-radius: var(--radius-pill);
 }
 
-.bindings__ledger {
-  display: flex;
-  gap: var(--space-1);
-  align-items: baseline;
-  margin-left: auto;
+.dfl-row__account {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-small);
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.dfl-row__id {
   font-size: var(--text-label);
-  color: var(--text-secondary);
-}
-
-.bindings__arrow {
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
   color: var(--text-tertiary-ink);
 }
 
-.bindings__actions {
+.dfl-row__label {
+  flex-shrink: 0;
+  font-size: var(--text-label);
+  line-height: 20px;
+  color: var(--text-tertiary-ink);
+}
+
+.dfl-row__ledger {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-small);
+  line-height: 20px;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.dfl-row__actions {
   display: flex;
+  flex-shrink: 0;
   gap: var(--space-1);
   align-items: center;
+}
+
+.dfl-row__action {
+  padding: 0 6px;
+  font-size: var(--text-label);
+  font-weight: 500;
+}
+
+.dfl-row__action--muted {
+  --el-button-text-color: var(--text-secondary);
+  --el-button-hover-link-text-color: var(--text-primary);
+
+  color: var(--text-secondary);
+}
+
+.dfl-row__action--muted:hover {
+  color: var(--text-primary);
+}
+
+.dfl-row__action--danger {
+  --el-button-text-color: var(--color-danger-ink);
+  --el-button-hover-link-text-color: var(--color-danger-ink);
+
+  color: var(--color-danger-ink);
 }
 </style>

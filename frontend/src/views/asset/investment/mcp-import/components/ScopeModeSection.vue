@@ -14,7 +14,7 @@
 
     <div v-else-if="error" class="scope-mode__error" role="alert">
       <span>{{ error }}</span>
-      <el-button link type="primary" size="small" @click="emit('retry')">
+      <el-button link type="primary" @click="emit('retry')">
         重新读取
       </el-button>
     </div>
