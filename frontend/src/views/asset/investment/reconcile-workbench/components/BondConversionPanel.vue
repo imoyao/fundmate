@@ -10,31 +10,17 @@
       :aria-expanded="open"
       @click="toggle"
     >
-      <span>
-        <template v-if="loading">正在检查转股候选…</template>
-        <template v-else-if="candidates.length === 0"
-          >没有待确认的转股</template
-        >
-        <template v-else>
-          还有
-          {{ candidates.length }} 对流水像「可转债转股」，确认后成本才会结转
-        </template>
-      </span>
-      <span
-        v-if="candidates.length > 0 || ignored.length > 0"
-        class="bond-conv__toggle-action"
+      <span v-if="loadError">转股候选没能加载</span>
+      <span v-else
+        >还有
+        {{ candidates.length }} 对流水像「可转债转股」，确认后成本才会结转</span
       >
+      <span class="bond-conv__toggle-action">
         {{ open ? "收起" : "去确认" }}
       </span>
     </button>
 
     <template v-if="open">
-      <p class="bond-conv__desc">
-        转股不是卖出：转债的账面成本应当原样承接到正股上，转换当天不产生盈亏。
-        若按「卖出 +
-        买入」记账，两腿差额会凭空变成现金、后续卖出还会把买债时付的溢价记成盈利。
-      </p>
-
       <p v-if="loadError" class="bond-conv__hint">
         {{ loadError }}
         <el-button size="small" text @click="load">重试</el-button>
@@ -110,10 +96,6 @@
         </li>
       </ul>
 
-      <p v-else class="bond-conv__hint">
-        当前没有需要确认的转股。系统每次打开都会重新扫描，新导入的转股会自动出现在这里。
-      </p>
-
       <div v-if="ignored.length > 0" class="bond-conv__ignored">
         <button
           type="button"
@@ -155,38 +137,54 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted } from "vue";
+import type {
+  BondConversionCandidate,
+  BondConversionIgnore
+} from "@/api/reconciliation";
 import { reconGroupTitle } from "../utils/reconDisplay";
-import {
-  formatCents,
-  formatShares,
-  useBondConversion
-} from "../composables/useBondConversion";
+import { formatCents, formatShares } from "../composables/useBondConversion";
 
 defineOptions({ name: "BondConversionPanel" });
 
-/** 写操作成功后通知页面重拉（金额与已实现都变了，别的域也要刷新）。 */
-const emit = defineEmits<{ (e: "refresh"): void }>();
+defineProps<{
+  candidates: BondConversionCandidate[];
+  ignored: BondConversionIgnore[];
+  loadError: string;
+  applyingKey: string | null;
+  busy: boolean;
+}>();
 
-const {
-  open,
-  ignoredOpen,
-  loading,
-  loadError,
-  candidates,
-  ignored,
-  applyingKey,
-  busy,
-  load,
-  toggle,
-  confirmApply,
-  markNotConversion,
-  undoIgnore
-} = useBondConversion(() => emit("refresh"));
+/** 面板只负责展示；状态与写操作由页面级 composable 持有。 */
+const emit = defineEmits<{
+  (e: "toggle"): void;
+  (e: "load"): void;
+  (e: "confirm", item: BondConversionCandidate): void;
+  (e: "not-conversion", item: BondConversionCandidate): void;
+  (e: "undo-ignore", row: BondConversionIgnore): void;
+}>();
 
-onMounted(() => {
-  void load();
-});
+const open = defineModel<boolean>("open", { default: false });
+const ignoredOpen = defineModel<boolean>("ignoredOpen", { default: false });
+
+function toggle(): void {
+  emit("toggle");
+}
+
+function load(): void {
+  emit("load");
+}
+
+function confirmApply(item: BondConversionCandidate): void {
+  emit("confirm", item);
+}
+
+function markNotConversion(item: BondConversionCandidate): void {
+  emit("not-conversion", item);
+}
+
+function undoIgnore(row: BondConversionIgnore): void {
+  emit("undo-ignore", row);
+}
 </script>
 
 <style scoped>

@@ -72,9 +72,6 @@ export function useBondConversion(onChanged?: () => void) {
 
   function toggle(): void {
     open.value = !open.value;
-    if (open.value && !loadError.value && candidates.value.length === 0) {
-      void load();
-    }
   }
 
   /** 结转会改金额与已实现，属于不可逆的账务动作，故二次确认并把数字摆出来。 */

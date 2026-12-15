@@ -45,8 +45,22 @@
       />
 
       <!-- 转股候选（#3644）：确认后按账面价值结转，会改动金额与已实现，
-           故成功后整页重拉（不只刷本面板）。 -->
-      <BondConversionPanel @refresh="loadAll" />
+            故成功后整页重拉。没有待确认/可撤销的转股时整段不渲染（不留空态占位）。 -->
+      <BondConversionPanel
+        v-if="bondHasItems"
+        v-model:open="bond.open.value"
+        v-model:ignored-open="bond.ignoredOpen.value"
+        :candidates="bond.candidates.value"
+        :ignored="bond.ignored.value"
+        :load-error="bond.loadError.value"
+        :applying-key="bond.applyingKey.value"
+        :busy="bond.busy.value"
+        @toggle="bond.toggle"
+        @load="bond.load"
+        @confirm="bond.confirmApply"
+        @not-conversion="bond.markNotConversion"
+        @undo-ignore="bond.undoIgnore"
+      />
 
       <!-- ② 状态分段 + ③ 列表 -->
       <section class="recon-queue">
@@ -170,12 +184,14 @@ import type { ReconQueueSource } from "./utils/reconQueue";
 import { useWorkbenchDomains } from "./composables/useWorkbenchDomains";
 import { useReconQueue } from "./composables/useReconQueue";
 import { useWorkbenchActions } from "./composables/useWorkbenchActions";
+import { useBondConversion } from "./composables/useBondConversion";
 
 defineOptions({ name: "ReconcileWorkbench" });
 
 /** 七个 loader 与写操作收口在 useWorkbenchDomains；队列状态收口在 useReconQueue；
  *  弹窗与寻址收口在 useWorkbenchActions。本文件只负责「摆组件 + 传值」。 */
 const domains = useWorkbenchDomains();
+
 const {
   running,
   discs,
@@ -202,9 +218,16 @@ const {
   handleGhostDeleteTxn
 } = domains;
 
+/** 转股面板的状态与写操作提到页面级：空态不渲染面板，但仍要在加载后才知道有没有候选。 */
+const bond = useBondConversion(() => void loadAll());
+void bond.load();
+
 /** 任何写操作（本页或其它页）之后全量重拉七个域：旧实现只刷命中的那一域，
  *  其余域的计数与队列仍是上一轮快照，用户会以为操作没生效。防抖 300ms 会自动合并。 */
-usePageRefresh(() => void loadAll());
+usePageRefresh(() => {
+  void loadAll();
+  void bond.load();
+});
 
 /** 七个后端域的原始快照 → 一条用户待办队列（纯函数，见 utils/reconQueue.ts） */
 const queueSource = computed<ReconQueueSource>(() => ({
@@ -283,6 +306,13 @@ const taskLabel = computed(() => {
   return task === "all" ? null : taskMeta(task).label;
 });
 const errorCount = computed(() => Object.keys(loadErrors.value).length);
+/** 转股面板只有在有候选或未确认忽略项时才出现；空态不渲染，避免用「没有待确认」占用视线。 */
+const bondHasItems = computed(
+  () =>
+    bond.candidates.value.length > 0 ||
+    bond.ignored.value.length > 0 ||
+    bond.loadError.value.length > 0
+);
 const updatedAt = computed(() =>
   dataDateLabel.value === "—" ? "" : `${dataDateLabel.value} 数据`
 );
