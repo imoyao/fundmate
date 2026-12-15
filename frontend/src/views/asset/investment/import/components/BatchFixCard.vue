@@ -1,14 +1,15 @@
 <script setup lang="ts">
-// 逐条修正的一张卡片（#783 §4 第 1 条：≤10 条问题自动进入卡片形态）。
+// 逐条修正的一张卡片（#783 §4 第 1 条；#3643 后续 起在右侧抽屉内渲染）。
 //
 // 四种分区共用同一张卡片，差异在「正文 + 表单」：
 // - error：只显示行内错误，没有可填项（面板内改不了解析结果）；
 // - missingCode：一个代码输入框 + 应用；
 // - missingQtyPrice：数量 / 单价两个输入框 + 应用；
-// - mismatch：显示差额算式 + 「修正此条」。
+// - mismatch：显示差额算式 + 「重算金额」。
 //
-// 草稿由父层持有（按 `_rowKey` 懒建），本组件只做受控输入：拆开写会让「撤销后
-// 再回到这条时草稿还在」这个既有行为丢掉。
+// #3643 后续 重排：抽屉宽 560px，输入区改为纵向字段组（标签在上、输入框占满宽度），
+// 不再把两个小输入框挤在一行——那是 180px 内联面板里「没法输入」的直接原因。
+// 草稿由抽屉层持有（按 `_rowKey` 懒建），本组件只做受控输入。
 import type { FixSectionKey } from "../composables/batchFixLogic";
 import type { PreviewRow } from "../composables/previewRow";
 import type { CardDraft } from "./batchFixPanelModel";
@@ -61,54 +62,68 @@ function onDraft(field: keyof CardDraft, value: string) {
       {{ mismatchDiffText(row) }}
     </p>
 
-    <!-- 操作行：输入框 + 主操作 + 跳过，同一行右对齐。
-         「跳过」原先独占一行（卡片最低处），既费高度又看着像主操作；按钮文案统一
-         为两字，三张卡片读起来是一个尺寸的东西。 -->
     <div class="bf-card-form">
       <template v-if="section === 'missingCode'">
-        <el-input
-          :model-value="draft.code"
-          placeholder="输入证券代码"
-          size="small"
-          class="bf-input"
-          @update:model-value="onDraft('code', $event)"
-        />
-        <el-button type="primary" size="small" @click="emit('apply-code')">
-          应用
-        </el-button>
+        <label class="bf-field">
+          <span class="bf-field-label">证券代码</span>
+          <el-input
+            :model-value="draft.code"
+            placeholder="输入证券代码"
+            class="bf-input"
+            @update:model-value="onDraft('code', $event)"
+          />
+        </label>
+        <div class="bf-card-actions">
+          <el-button type="primary" @click="emit('apply-code')">
+            应用
+          </el-button>
+          <el-button class="bf-skip" @click="emit('skip')">跳过</el-button>
+        </div>
       </template>
       <template v-else-if="section === 'missingQtyPrice'">
-        <el-input
-          :model-value="draft.quantity"
-          placeholder="数量"
-          size="small"
-          class="bf-input"
-          @update:model-value="onDraft('quantity', $event)"
-        />
-        <el-input
-          :model-value="draft.price"
-          placeholder="单价"
-          size="small"
-          class="bf-input"
-          @update:model-value="onDraft('price', $event)"
-        />
-        <el-button type="primary" size="small" @click="emit('apply-fill')">
-          应用
-        </el-button>
+        <div class="bf-field-grid">
+          <label class="bf-field">
+            <span class="bf-field-label">数量</span>
+            <el-input
+              :model-value="draft.quantity"
+              placeholder="输入数量"
+              class="bf-input"
+              @update:model-value="onDraft('quantity', $event)"
+            />
+          </label>
+          <label class="bf-field">
+            <span class="bf-field-label">单价</span>
+            <el-input
+              :model-value="draft.price"
+              placeholder="输入单价"
+              class="bf-input"
+              @update:model-value="onDraft('price', $event)"
+            />
+          </label>
+        </div>
+        <div class="bf-card-actions">
+          <el-button type="primary" @click="emit('apply-fill')">
+            应用
+          </el-button>
+          <el-button class="bf-skip" @click="emit('skip')">跳过</el-button>
+        </div>
       </template>
       <template v-else-if="section === 'mismatch'">
-        <el-tooltip
-          content="按「数量 × 单价」重算金额，让这一行自洽（原来的金额会被覆盖）"
-          placement="top"
-        >
-          <el-button type="primary" size="small" @click="emit('fix-amount')">
-            重算金额
-          </el-button>
-        </el-tooltip>
+        <div class="bf-card-actions bf-card-actions--end">
+          <el-tooltip
+            content="按「数量 × 单价」重算金额，让这一行自洽（原来的金额会被覆盖）"
+            placement="top"
+          >
+            <el-button type="primary" @click="emit('fix-amount')">
+              重算金额
+            </el-button>
+          </el-tooltip>
+          <el-button class="bf-skip" @click="emit('skip')">跳过</el-button>
+        </div>
       </template>
-      <el-button size="small" class="bf-skip" @click="emit('skip')">
-        跳过
-      </el-button>
+      <div v-else class="bf-card-actions bf-card-actions--end">
+        <el-button class="bf-skip" @click="emit('skip')">跳过</el-button>
+      </div>
     </div>
   </article>
 </template>
@@ -117,8 +132,8 @@ function onDraft(field: keyof CardDraft, value: string) {
 .bf-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 10px;
+  padding: 12px 14px;
   background: var(--bg-subtle);
   border: 1px solid var(--border-default);
   border-left: 3px solid var(--color-warning);
@@ -152,6 +167,7 @@ function onDraft(field: keyof CardDraft, value: string) {
 .bf-card-diff {
   margin: 0;
   font-size: var(--text-label);
+  line-height: 1.6;
   color: var(--text-secondary);
 }
 
@@ -162,24 +178,50 @@ function onDraft(field: keyof CardDraft, value: string) {
   color: var(--text-tertiary-ink);
 }
 
+/* 表单纵向排：字段占满卡片宽度，动作行右对齐；不再让两个输入框跟按钮挤一行 */
 .bf-card-form {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.bf-card-form .el-button + .el-button {
+.bf-field {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bf-field-label {
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+}
+
+.bf-field-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.bf-input {
+  width: 100%;
+}
+
+.bf-card-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+/* 动作行已用 gap 排布：清掉 EP 默认相邻按钮 margin-left，避免按钮间距变成双份 */
+.bf-card-actions .el-button + .el-button {
   margin-left: 0;
 }
 
-/* 「跳过」推到行末：它是这件事的出口，不该跟主操作挤在一起抢注意力 */
+/* 「跳过」是出口，放到动作行最右（与主按钮保持同高但视觉退后） */
 .bf-skip {
-  margin-left: auto;
-}
-
-/* 与 BatchFixSection 各持一份：scoped 样式不跨组件（同那里的注释） */
-.bf-input {
-  width: 132px;
+  color: var(--text-secondary);
 }
 </style>

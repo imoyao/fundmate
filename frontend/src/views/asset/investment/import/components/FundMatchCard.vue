@@ -80,13 +80,13 @@
               >
                 银行理财
               </span>
-              <!-- #3643：候选来自持久别名表（用户上次导入确认过的映射），
-                   与名录命中区分——用户能看到「这是我自己的记忆」而不是系统猜测 -->
+              <!-- #3643 后续：候选来自名称记忆（系统按上次确认过的映射补上），
+                   成功态 chip 表明这是自动匹配结果而非用户输入 -->
               <span
                 v-if="fund.extra?.alias"
                 class="match-opt-class match-opt-alias"
               >
-                历史记忆
+                曾自动匹配
               </span>
             </div>
           </el-option>
@@ -365,11 +365,11 @@ function onSearch(keyword: string) {
   border-radius: var(--radius-xs);
 }
 
-/* #3643「历史记忆」chip：信息色（区别于份额/渠道的中性 chip） */
+/* #3643 后续「曾自动匹配」chip：成功色（与系统自动匹配补码同一语义，区别于份额/渠道的中性 chip） */
 .match-opt-alias {
-  color: var(--color-info-ink);
-  background: var(--color-info-10);
-  border-color: var(--color-info-ink);
+  color: var(--color-success-ink);
+  background: var(--color-success-20);
+  border-color: var(--color-success-20);
 }
 
 /* #3647「组合」chip：成功色文字 + 中性底，提示这是余额记账品类 */

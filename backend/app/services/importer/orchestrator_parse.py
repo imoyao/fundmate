@@ -221,7 +221,7 @@ class ParsingMixin:
                     # commit 侧经 nav_source 带回 _build_import_data 落 extra
                     'nav_source': float(rec.nav_source) if rec.nav_source is not None else None,
                     'nav_warning': rec.nav_warning,
-                    # #3643 记忆链①：代码由持久别名表命中补上（预览页标「记忆补码」）
+                    # #3643 后续 记忆链①：代码由名称记忆自动补上（预览页标「自动匹配」）
                     'alias_matched': rec.alias_matched,
                 }
             )

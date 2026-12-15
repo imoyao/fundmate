@@ -15,6 +15,7 @@ const emit = defineEmits<{ "open-filled": []; "open-repo": [] }>();
 
 const {
   activeFixMode,
+  showFixDrawer,
   fixModeOverride,
   singleFixScope,
   fixSectionRows,
@@ -39,10 +40,11 @@ const {
   showProblemOnly
 } = useImportWizardContext();
 
-/** 分区级【逐条修正】：切到卡片形态并圈定该分区（可再返回分类批量） */
+/** 分区级【逐条修正】：切到逐条形态并直接展开抽屉（#3643 后续 起卡片在抽屉里） */
 function enterSingle(section: FixSectionKey) {
   singleFixScope.value = section;
   fixModeOverride.value = "single";
+  showFixDrawer.value = true;
 }
 
 /** 错误行条数（批量模式的提示条与 table 模式引导共用） */

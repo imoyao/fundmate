@@ -61,8 +61,8 @@ export interface ImportPreviewRow {
   link_warning: string;
   /** 被配对规则消费（非空 = 不入账：效果已由同组主记录覆盖） */
   consumed_by: string;
-  /** #3643 记忆链①：本行代码由持久别名表命中补上（预览页标「记忆补码」，
-   *  汇总条报「已按历史匹配 N 行」）。只是来源标记，回传 confirm 不影响落库。 */
+  /** #3643 后续 记忆链①：本行代码由名称记忆自动补上（预览页显示「自动匹配」成功态
+   *  tag，汇总条报「已自动匹配 N 行」）。只是来源标记，回传 confirm 不影响落库。 */
   alias_matched?: boolean;
   /**
    * 批内「同日同标同额」疑似重复的提示文案（**只提醒，不拦导入**）。
@@ -260,6 +260,30 @@ export function confirmHoldingImport(rows: OcrHoldingRow[]) {
     "/api/importers/holdings/confirm/",
     {
       data: rows
+    }
+  );
+}
+
+/** #3643 后续 补码抽屉「确认即记忆」的单项（名称 → 代码 + 落库品类） */
+export interface ProductAliasItem {
+  name: string;
+  symbol: string;
+  asset_type?: string;
+  source?: string;
+}
+
+/**
+ * #3643 后续 补码抽屉确认匹配后把「名称 → 代码」写进名称记忆表。
+ *
+ * 调用方**不 await**（fire-and-forget）：记忆是加速器，写不进去只损失下次解析的
+ * 自动命中，不能阻塞本次补码的成功态或导入。
+ */
+export function rememberProductAliases(items: ProductAliasItem[]) {
+  return http.request<ApiResponse<{ written: number }>>(
+    "post",
+    "/api/importers/aliases/",
+    {
+      data: { items }
     }
   );
 }

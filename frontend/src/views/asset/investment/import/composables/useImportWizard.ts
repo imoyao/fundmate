@@ -578,7 +578,7 @@ export function useImportWizard(
   /** 按显示单元计数的口径与 #2836 教训见 previewPipeline.ts 的 countByCategory */
   const summaryCounts = computed(() => countByCategory(previewData.value));
 
-  /** #3643 记忆链①：本批由持久别名表命中补码的行数（汇总条报「已按历史匹配 N 行」） */
+  /** #3643 后续 记忆链①：本批由名称记忆自动补码的行数（汇总条报「已自动匹配 N 行」） */
   const aliasMatchedCount = computed(
     () => previewData.value.filter(row => row.alias_matched).length
   );
@@ -614,6 +614,11 @@ export function useImportWizard(
   const fixModeOverride = ref<"single" | "batch" | null>(null);
   /** 逐条卡片范围：all = 全部问题行（阈值触发）；分区键 = 从该分区点入 */
   const singleFixScope = ref<FixSectionKey | "all">("all");
+  /**
+   * 逐条修正抽屉开关（#3643 后续）：卡片表单从 180px 内联面板挪进右侧抽屉
+   * （内联面板只留分类批量分区），避免输入框被压扁、根本没法输入。
+   */
+  const showFixDrawer = ref(false);
 
   const activeFixMode = computed<FixMode>(
     () => fixModeOverride.value ?? fixMode.value
@@ -857,6 +862,7 @@ export function useImportWizard(
     importErrors.value = [];
     validRowsCount.value = 0;
     showFixPanel.value = false;
+    showFixDrawer.value = false;
     fixModeOverride.value = null;
     singleFixScope.value = "all";
     fixUndoStack.value = [];
@@ -1743,6 +1749,7 @@ export function useImportWizard(
       showAllocationGroupPanel.value = false;
       fixModeOverride.value = null;
       singleFixScope.value = "all";
+      showFixDrawer.value = false;
     }
   }
 
@@ -1887,6 +1894,8 @@ export function useImportWizard(
     if (showFixPanel.value) {
       fixModeOverride.value = null;
       singleFixScope.value = "all";
+    } else {
+      showFixDrawer.value = false;
     }
   }
 
@@ -2610,6 +2619,7 @@ export function useImportWizard(
     fixModeOverride,
     activeFixMode,
     singleFixScope,
+    showFixDrawer,
     singleFixRows,
     reverseRepoRows,
     repoDetectBasis,
