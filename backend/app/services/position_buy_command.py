@@ -54,6 +54,7 @@ from sqlalchemy.orm import Session
 from app.core.asset_types import get_asset_type_label
 from app.core.constants import OwnershipStatus, PositionSource, ValuationMode
 from app.core.exceptions import ErrorCode, SBException
+from app.core.markets import market_currency
 from app.core.money import Money
 from app.core.price_basis import is_matched_price, resolve_price_basis
 from app.core.symbol_utils import is_subscription_code, normalize_by_venue
@@ -525,6 +526,11 @@ def _create_position_row(
     position_data['symbol'] = intent.symbol
     position_data['ledger_id'] = intent.ledger_id
     position_data['family_id'] = intent.family_id
+    # market/currency 兜底推导：导入链路已按 symbol 推导传入，手动/转换等
+    # 未传 market 的入口在此收口（写死 CN_A 曾把 HK03690 记成 A 股人民币口径）。
+    # 显式 currency 优先（快照导入等调用方自带），缺省跟随市场推导。
+    position_data['market'], _derived_currency = market_currency(intent.symbol, data.get('market'))
+    position_data['currency'] = data.get('currency') or _derived_currency
     # 快照回填（#2372）：调用方（如基金转换转入腿）只传 ledger_id 不传名称时，
     # 按 ID 反查补 name/account_name——它们是展示快照不是查询键，但空快照会让
     # 交易列表出「未知资产/未知账户」、持仓明细只剩 6 位编码。

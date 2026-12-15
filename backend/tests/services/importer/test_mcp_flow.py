@@ -37,6 +37,7 @@ from app.services.importer.mcp_flow import (
     preview_flows,
 )
 from app.services.importer.mcp_flow_redeem import fold_bond_redemptions
+from app.services.importer.orchestrator_commit import KEEP_HASH_SUFFIX
 from app.services.mcp import sync_flow
 from app.services.mcp.user_credentials import save_static_token
 
@@ -371,12 +372,30 @@ def test_fund_op_names_map_to_local_business_types(op_name, op_type):
 
 # ───────────────────────── 2. 幂等 ─────────────────────────
 def test_same_fingerprint_rows_are_collapsed():
-    """P0：上游同形行不能靠 #2 后缀变成两笔，否则同一笔在账本里记两遍。"""
+    """P0：上游同形行不能靠 #2 后缀变成两笔，也不能静默删——标注可见（#3448 语义）。
+
+    默认不落库（``is_duplicate``），但预览里能看见「这条被挡了、为什么」；
+    用户确认是两笔可勾选保留（``keep_duplicate``），落库走 ``:keep`` 后缀。
+    """
     rows = [_map_stock('买入') for _ in range(3)]
     base = rows[0]['import_hash']
     assign_hashes(rows)
-    assert len(rows) == 1
-    assert rows[0]['import_hash'] == base
+    assert [r['import_hash'] for r in rows] == [base, base, base]
+    assert rows[0]['is_duplicate'] is False
+    assert all(r['is_duplicate'] is True for r in rows[1:])
+    assert all(r.get('duplicate_reason') for r in rows[1:])
+
+
+def test_kept_fingerprint_sibling_commits_with_keep_suffix(db, no_backfill):
+    """同形折叠行被用户勾选保留：同批 fp 与 fp:keep 各落一笔，绕开唯一索引。"""
+    row = _map_stock('买入')
+    assign_hashes([row])
+    sibling = dict(row, is_duplicate=True, keep_duplicate=True)
+    result = _commit([row, sibling])
+    assert result['imported'] == 2, result
+    db.expire_all()
+    hashes = sorted(h for (h,) in db.query(Transaction.import_hash).filter(Transaction.ledger_id == 11).all())
+    assert hashes == [row['import_hash'], row['import_hash'] + KEEP_HASH_SUFFIX]
 
 
 def test_distinct_fingerprint_rows_are_kept():

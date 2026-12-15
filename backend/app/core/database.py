@@ -76,6 +76,7 @@ from app.core.migrations_mcp_ledger_sync import (
 )
 from app.core.migrations_mcp_oauth_registry import migrate_mcp_oauth_client_redirect_uris
 from app.core.migrations_mcp_sync_task import migrate_mcp_sync_task_drop_force
+from app.core.migrations_positions_market import migrate_positions_market_currency
 from app.core.migrations_snapshots import migrate_asset_snapshots_portfolio_scope
 from app.core.migrations_strategy_cleanup import migrate_strategy_domain_schema
 from app.core.migrations_transactions import ensure_index as ensure_txn_import_hash_index
@@ -655,6 +656,9 @@ def _migrate_user_schema(user_eng) -> None:
     # positions.is_money_fund 存量重算（#1661 收尾）：读写路径已修，历史标记不会自己变；
     # 与 symbol_norm 同处 user 域、同样须先于结构校验（幂等，名录不可达时保持原值）
     migrate_positions_money_fund_flag(user_eng)
+    # positions 港股口径收敛（2026-12-15）：HK 前缀持仓 → CN_HK/HKD，写入侧已按
+    # symbol 推导（此前写死 CN_A/CNY，HK03690 市值汇率失真）；幂等，先于结构校验
+    migrate_positions_market_currency(user_eng)
     # positions.prev_close / price_date（#2007）：当日盈亏的基准列，同上须先于结构校验
     migrate_positions_price_columns(user_eng)
     # positions 快照锚点四列：quantity 从「真相源」降级为「派生值」的前置列。
@@ -743,6 +747,8 @@ def _migrate_user_schema_split(user_eng) -> None:
     migrate_positions_symbol_norm(user_eng)
     # positions.is_money_fund 存量重算（#1661 收尾）：同上，先于结构校验、幂等
     migrate_positions_money_fund_flag(user_eng)
+    # positions 港股口径收敛：与单库模式同口径（见上方注释），双库模式也必须跑
+    migrate_positions_market_currency(user_eng)
     # positions.prev_close / price_date（#2007）：当日盈亏基准列，同上须先于结构校验
     migrate_positions_price_columns(user_eng)
     # positions 快照锚点四列：只加列 + 回填 snapshot_date，份额列留空（见迁移 docstring）

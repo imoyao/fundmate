@@ -32,7 +32,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import re
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -43,16 +42,22 @@ from app.services.connectors import ttfund_data
 from app.services.connectors.errors import ConnectorAuthError, ConnectorError
 from app.services.connectors.registry import get_connector
 from app.services.importer.flow_errors import FlowPreviewError
+from app.services.importer.flow_pipeline import (
+    bad_flow_row,
+    counts,
+    finalize_preview,
+    fingerprint,
+    flow_row,
+    iso_date,
+    prepare_commit,
+)
 from app.services.importer.mappings import BusinessType
 from app.services.importer.mcp_flow import (
     MODE_HISTORY,
     MODE_OPENING,
-    assign_hashes,
-    mark_duplicates,
     start_or_end,
 )
 from app.services.importer.mcp_opening_guard import (
-    filter_rows_after_opening,
     guard_history_preview,
 )
 
@@ -63,20 +68,10 @@ __all__ = [
 ]
 
 
-def _counts(rows: List[Dict[str, Any]]) -> Dict[str, int]:
-    errors = sum(1 for r in rows if r.get('error'))
-    duplicates = sum(1 for r in rows if r.get('is_duplicate') and not r.get('error'))
-    return {
-        'total': len(rows),
-        'new': len(rows) - errors - duplicates,
-        'duplicate': duplicates,
-        'error': errors,
-    }
-
-
-def _fingerprint(*parts: Any) -> str:
-    joined = '|'.join(str(p) for p in parts)
-    return hashlib.md5(joined.encode('utf-8')).hexdigest()[:32]
+# 行原语已下沉 ``flow_pipeline``：日期/指纹/计数与 mcp_flow 同一实现（历史调用点不动）。
+_counts = counts
+_fingerprint = fingerprint
+_day = iso_date
 
 
 def _num(value: Any) -> Decimal:
@@ -102,46 +97,9 @@ def _day(value: Any) -> Optional[str]:
         return None
 
 
-def _row(
-    *,
-    trade_date: Optional[str],
-    confirm_date: Optional[str],
-    asset_type: str,
-    symbol: str,
-    name: str,
-    op_type: str,
-    quantity: Decimal,
-    price: Decimal,
-    amount: Decimal,
-    fee: Decimal,
-    account_name: str,
-    ledger_id: int,
-    import_hash: str,
-    error: Optional[str] = None,
-    raw: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
-    row = {
-        'trade_date': trade_date or '',
-        'confirm_date': confirm_date or '',
-        'flow_mode': MODE_HISTORY,
-        'type': asset_type,
-        'symbol': symbol,
-        'name': name,
-        'op_type': op_type,
-        'quantity': float(quantity),
-        'price': float(price),
-        'amount': float(amount),
-        'fee': float(fee),
-        'account_name': account_name,
-        'ledger_id': ledger_id,
-        'import_hash': import_hash,
-        'source': PositionSource.BROKER_TIANTIAN.value,
-        'is_duplicate': False,
-        'error': error,
-    }
-    if raw:
-        row['raw'] = raw
-    return row
+def _row(**kwargs):
+    """预览行薄壳：本模块的来源固定 ``tiantian_fund``（天天基金连接器）。"""
+    return flow_row(source=PositionSource.BROKER_TIANTIAN.value, **kwargs)
 
 
 def _bad_row(
@@ -155,21 +113,14 @@ def _bad_row(
     raw = dict(trade)
     if detail_error:
         raw['detail_error'] = detail_error
-    return _row(
-        trade_date=_day(trade.get('tradeTime')),
-        confirm_date=None,
-        asset_type='fund',
+    return bad_flow_row(
+        source=PositionSource.BROKER_TIANTIAN.value,
         symbol=str(trade.get('fundCode') or ''),
         name=str(trade.get('fundName') or ''),
-        op_type='',
-        quantity=Decimal('0'),
-        price=Decimal('0'),
-        amount=Decimal('0'),
-        fee=Decimal('0'),
-        account_name=account_name,
+        trade_date=_day(trade.get('tradeTime')),
+        message=message,
         ledger_id=ledger_id,
-        import_hash='',
-        error=message,
+        account_name=account_name,
         raw=raw,
     )
 
@@ -645,14 +596,8 @@ def preview_connector_flows(
             continue
         rows.extend(trade_rows)
 
-    rows = filter_rows_after_opening(rows, opening_date)
-    assign_hashes(rows)
-    from app.core.database import user_session  # noqa: PLC0415
-
-    with user_session() as db:
-        mark_duplicates(db, ledger_id, rows)
-
-    counts = _counts(rows)
+    # 收尾与 mcp_flow 共用同一管道（同序同口径：建仓日过滤 → 指纹折叠 → 本地判重）
+    rows, preview_counts = finalize_preview(rows, ledger_id=ledger_id, opening_date=opening_date)
     return {
         'mode': mode,
         'provider': provider,
@@ -661,7 +606,7 @@ def preview_connector_flows(
         'ledger_empty': False,
         'opening_date': opening_date,
         'as_of': as_of_day,
-        'counts': counts,
+        'counts': preview_counts,
         'rows': rows,
         'connector': True,
         'unsupported': _unsupported_items(bundle.get('unsupported') or {}),
@@ -682,34 +627,16 @@ def commit_connector_flows(
     2. 行来源强制为 ``tiantian_fund``（不信任客户端回传的 source，也不在落库后
        把它改写成同花顺来源）。
     """
-    from app.core.database import user_session  # noqa: PLC0415
-    from app.domains.ledgers.models import Ledger  # noqa: PLC0415
-    from app.services.importer.flow_dedup import mark_already_recorded  # noqa: PLC0415
     from app.services.importer.import_entry import commit_import_rows  # noqa: PLC0415
-    from app.services.importer.mcp_opening_guard import guard_history_commit  # noqa: PLC0415
 
     if provider not in _FLOW_SOURCES:
         raise FlowPreviewError(f'连接器 {provider} 暂不支持流水同步')
     if not rows:
         raise FlowPreviewError('没有可提交的流水行')
-    targets = {int(row.get('ledger_id') or 0) for row in rows}
-    if 0 in targets:
-        raise FlowPreviewError('有流水行缺少目标账本（ledger_id）')
-    if any(row.get('flow_mode') == MODE_OPENING for row in rows):
-        raise FlowPreviewError('该连接器仅支持历史流水，不接受期初建仓行')
-    keys = [(int(row['ledger_id']), str(row['import_hash'])) for row in rows if row.get('import_hash')]
-    if len(keys) != len(set(keys)):
-        raise FlowPreviewError('提交中出现重复指纹的流水，已拒绝写入（防止同一笔记两遍）')
-
-    with user_session() as db:
-        owned = {
-            ledger_id
-            for (ledger_id,) in db.query(Ledger.id).filter(Ledger.id.in_(targets), Ledger.family_id == family_id)
-        }
-    if targets - owned:
-        raise FlowPreviewError('目标账本不属于当前账户，已拒绝写入')
-    guard_history_commit(rows, targets)
-    mark_already_recorded(targets, rows)
-    for row in rows:
-        row['source'] = PositionSource.BROKER_TIANTIAN.value
+    prepare_commit(
+        rows,
+        family_id,
+        allow_opening=False,
+        force_source=PositionSource.BROKER_TIANTIAN.value,
+    )
     return commit_import_rows(rows, family_id)

@@ -18,6 +18,7 @@ from loguru import logger
 
 from app.core.constants import PositionSource
 from app.core.exceptions import ErrorCode, SBException
+from app.core.markets import market_currency
 from app.core.symbol_utils import normalize_by_venue, strip_exchange_prefix
 from app.core.time_utils import today_shanghai
 from app.core.utils import iso_date_only
@@ -429,6 +430,8 @@ class ParsingMixin:
         symbol = record.symbol
         if venue and symbol:
             symbol, _, _ = normalize_by_venue(symbol, venue)
+        # market/currency 按 symbol 推导（此前写死 CN_A/CNY，HK03690 被记成 A 股口径）
+        market, currency = market_currency(symbol)
 
         # #3565 净值溯源：容差提精度落库的是反推修正值，把「净值来源 + 被覆盖前的
         # 源列原值」写进 transactions.extra（零迁移）。只对基金类且有溯源信息的行写，
@@ -447,7 +450,7 @@ class ParsingMixin:
         return {
             'symbol': symbol,
             'name': record.name,
-            'market': 'CN_A',
+            'market': market,
             'type': record.asset_type,
             'venue': venue,
             'ledger_id': record.ledger_id,
@@ -457,7 +460,7 @@ class ParsingMixin:
             # 净值须单列：is_dividend 时 avg_price 已被改写为分红金额（见上方赋值），
             # 而红利再投资要按净值申购份额，拿不到净值就无法加仓。
             'nav': record.nav if record.nav else Decimal('0'),  # 原始净值元
-            'currency': 'CNY',
+            'currency': currency,
             'confirm_date': confirm_date,
             'trade_date': trade_date,
             'fee': fee_val,  # 原始元

@@ -77,3 +77,34 @@ def market_aliases(contract_market: str) -> tuple:
     查询只用契约值会**静默漏掉**存量行（归一后「已自选」反而被判成未自选）。
     """
     return _MARKET_ALIASES.get(contract_market, (contract_market,))
+
+
+#: 契约市场 → 计价币种（对齐 `core/constants.EXCHANGE_RATES` 的键值域）。
+#: 只覆盖汇率表里**有**的币种；CRYPTO 保守记 CNY（计价口径未定，勿扩）。
+MARKET_CURRENCIES: dict[str, str] = {
+    'CN_A': 'CNY',
+    'CN_HK': 'HKD',
+    'US': 'USD',
+}
+
+
+def currency_for_market(market: str) -> str:
+    """契约市场 → 计价币种；未知市场回落 CNY（与存量全量 CNY 同口径，不编造）。
+
+    汇率换算本身不在本层（读侧统一走 `EXCHANGE_RATES.get(currency, 1.0)`）；
+    静态汇率、历史汇率、汇率源设计是已登记的技术债（关联 #2139 多市场日历，
+    2026-12-15 拍板不扩本卡范围）。
+    """
+    return MARKET_CURRENCIES.get((market or '').strip().upper(), 'CNY')
+
+
+def market_currency(symbol: str, market: str | None = None) -> tuple[str, str]:
+    """持仓行的 (契约市场, 币种) 推导——**写入侧唯一入口**，勿在调用点手写默认值。
+
+    显式 market 尊重入参（归一为契约值）；缺省按 symbol 前缀推断，识别不了回落
+    `CN_A`（与全量存量同口径，错误范围不扩大）。此前导入链路把两值写死
+    `CN_A`/`CNY`，`HK03690` 被记成 A 股人民币口径（2026-12-15 真库实测），市值
+    与收益的汇率换算从此失真——修复后写入即正确，存量行由迁移收敛。
+    """
+    resolved = to_contract_market(market, symbol) or 'CN_A'
+    return resolved, currency_for_market(resolved)
