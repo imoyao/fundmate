@@ -62,8 +62,8 @@ def two_users(db):
 
 
 def test_auth_types_cover_browser_and_api_key():
-    """浏览器 OAuth 与用户粘贴 API Key 必须同时 supported（契约用例）。"""
-    assert set(AUTH_TYPES) == {'oauth2', 'static_token'}
+    """浏览器 OAuth、用户粘贴 API Key 与 CLI 扫码登录必须同时 supported（契约用例）。"""
+    assert set(AUTH_TYPES) == {'oauth2', 'static_token', 'cli_login'}
 
 
 def test_static_token_roundtrip_without_plaintext(keys, two_users):

@@ -140,6 +140,12 @@ NEW_FILE_LIMITS = {
 # 2026-12-02（#3394）：夜间回填重算改走 position_recompute_entry.recompute_if_safe,
 # 主函数瘦身，max_func 66→64 按 --report 实测收紧。
 #
+# 2026-12-16 天天基金只读连接器（feat/ttfund-connector）按 `--report` 回写两个存量文件：
+# auth.py 327→328（PUBLIC_EXACT 增加扫码回调应答路径 1 行，免 JWT 仅回执不落库）、
+# db_factory.py 1091→1092（DATA_DOMAIN_REGISTRY 登记新表 connector_login_sessions 归 user 域 1 行）。
+# 两处均为新表/新路由的必要接线，未新增函数或分支（max_func/max_cc 未变）；
+# 登录会话存取/协议客户端/适配器/能力目录全部落在新建 services/connectors/（走 NEW_FILE_LIMITS）。
+#
 # 2026-12-15 国家队信号订阅按 `--report` 回写五个存量文件，全部是「新增一类通知 /
 # 一个新 job / 一张新表」的必要接线，未放大任何既有函数职责（max_func/max_cc 全未变）：
 # db_factory 1090→1091（表域注册 1 行）、message_specs 269→284（path builder + spec）、
@@ -1251,7 +1257,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # FIXED_CATEGORIES 常量、normalize 增 fixed 分支、expand_major_category() 展开 helper。
     # lines 198→222、max_func 12→15、max_cc 3→7（两处父大类展开分支 + 去重推导是功能本身复杂度）。
     "backend/app/core/asset_types.py": {'lines': 222, 'max_func': 15, 'max_cc': 7},
-    "backend/app/core/auth.py": {'lines': 327, 'max_func': 47, 'max_cc': 10},
+    "backend/app/core/auth.py": {'lines': 328, 'max_func': 47, 'max_cc': 10},
     "backend/app/core/cache.py": {'lines': 255, 'max_func': 22, 'max_cc': 8},
     # 2026-12-09 #3507 后续：`_to_float`（14 份）/ `_iso`（6 份）收成 core 里唯一的
     # 值转换入口，本文件是那批实现的新家（86 行，无业务逻辑）。它不是「放宽阈值」，
@@ -1344,7 +1350,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 与上面几条同款——新表必须登记，否则 `_validate_schema` 拒绝建库；纯接线，
     # 无业务逻辑。新服务 `services/bond_conversion_candidates.py` 走 NEW_FILE_LIMITS
     # （实测 267/45/13）。
-    "backend/app/core/db_factory.py": {'lines': 1091, 'max_func': 63, 'max_cc': 15},
+    "backend/app/core/db_factory.py": {'lines': 1092, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
