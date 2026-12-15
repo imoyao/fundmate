@@ -17,8 +17,11 @@ import {
 describe("normalizePanel：?view= → 档位", () => {
   it("认识的档位原样透传", () => {
     expect(normalizePanel("detail")).toBe("detail");
-    expect(normalizePanel("emotion")).toBe("emotion");
     expect(normalizePanel("etf")).toBe("etf");
+  });
+
+  it("旧 ?view=emotion 链接回落到深度档（内容已并入，不留死链）", () => {
+    expect(normalizePanel("emotion")).toBe("detail");
   });
 
   it("overview 与缺失值都落回概览", () => {
@@ -63,13 +66,8 @@ describe("nextTabIndex：ARIA tabs 的键盘导航", () => {
 });
 
 describe("档位常量", () => {
-  it("顺序即 Tab 顺序：概览 → 深度 → 行业情绪 → 国家队ETF", () => {
-    expect(PANEL_TABS.map(t => t.key)).toEqual([
-      "overview",
-      "detail",
-      "emotion",
-      "etf"
-    ]);
+  it("顺序即 Tab 顺序：概览 → 深度 → 国家队ETF（行业情绪已并入深度）", () => {
+    expect(PANEL_TABS.map(t => t.key)).toEqual(["overview", "detail", "etf"]);
   });
 
   it("每档都有提示文案，且 Tab 与提示的 key 集合一致", () => {
