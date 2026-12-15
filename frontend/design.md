@@ -924,7 +924,7 @@ EP 表格滚动条为覆盖式（`.el-scrollbar__bar`），默认 thumb 冷灰�
 
 ### 批量修正面板（内联展开，#1792）
 
-> 导入向导第 3 步的修正面板（`views/asset/investment/import/components/BatchFixPanel.vue`），源设计 #783 §4~§5。**由摘要面板下方内联展开（`.step3-fixpanel`），禁止改回右侧抽屉 / 覆盖层**——摘要、修正面板、表格三者同屏互不覆盖是验收硬项（`rg -e 'el-drawer' …/PreviewStep.vue` 须 0 命中）。
+> 导入向导第 3 步的修正面板（`views/asset/investment/import/components/BatchFixPanel.vue`），源设计 #783 §4~§5。**由摘要面板下方内联展开（`.step3-fixpanel`）**——摘要、内联修正面板、表格三者同屏互不覆盖是验收硬项（`rg -e 'el-drawer' …/PreviewStep.vue` 须 0 命中）。**#3643 后续 修订**：逐条填写的卡片表单不再挤在 180px 内联面板里（输入框被压扁、根本没法输入），改由 `BatchFixPanel` 内的子组件 `BatchFixDrawer.vue` 渲染在右侧 560px 抽屉（`[data-fix-drawer]`）；内联面板只保留分类批量分区 +【打开逐条修正】入口，进入 `single` 形态时自动展开抽屉。
 
 - **形态随阈值切换**（判定纯函数 `classifyFixMode`，`composables/batchFixLogic.ts`，边界由 vitest 单测钉住）：
 
@@ -933,14 +933,16 @@ EP 表格滚动条为覆盖式（`.el-scrollbar__bar`），默认 thumb 冷灰�
   | 无问题行 | `none` | 「本批数据校验通过」空态 |
   | 单一可批量分区（任意条数） | `batch` | §4-3：同类型固定走分类批量，≤10 也不进逐条 |
   | >10 条且含可批量分区 | `batch` | 纯解析错误则 `table` |
-  | ≤10 条混合 | `single` | 卡片式单条表单 |
+  | ≤10 条混合 | `single` | 卡片式单条表单（在右侧抽屉，内联面板只留入口） |
   | ≤10 条纯解析错误 | `table` | 引导去完整表格 +【跳过】 |
 
 - **四分区**（`batch` 形态，分区头点击即过滤表格）：代码未匹配（【应用到全部】【全部跳过】）、单价/数量缺失（【自动填充】【查看已填充数据】【撤销】【逐条修正】【全部跳过】）、数据不一致（【自动修正金额】【逐条修正】【全部跳过】）、**逆回购识别**（信息型，非问题分区：【查看转换结果】【撤销】）。
 - **撤销栈**：分区级【撤销】仅在栈顶作用域匹配时可点（`undoTopScope`），顶部【撤销上一步】逐层回滚任意最近操作，上限 20 层；回滚统一走 `UNDO_FIELDS` 快照（`snapshotRows/restoreRows`，单测覆盖）。
 - **逆回购**：解析期按代码模式识别（沪 204xxx / 深 1318xx → `reverse_repo` + 配置目标「活钱」）；**类型识别是解析事实不可撤**，配置目标可撤（回「长期增值」）。
 - **有界内滚**：面板 `flex: 0 1 auto; max-height: 42%; overflow-y: auto`——面板内部滚动，表格仍是主滚动区。
-- **测试锚点**（E2E 断言用，勿删）：`[data-fix-panel]` / `[data-fix-mode]` / `[data-section]` / `[data-fix-card]`。
+- **逐条卡片抽屉（#3643 后续）**：`BatchFixDrawer.vue`（`size="560px"`、`direction="rtl"`、`destroy-on-close`），标题「逐条修正 — {范围}（N 条）」；卡片表单改为纵向字段组（标签在上、输入框占满宽度，数量/单价并排 `minmax(0,1fr)` 两列），不再把输入框与按钮挤一行。关闭抽屉后内联面板保留【打开逐条修正】入口（空态显示「该范围内的问题已全部处理」）；面板内【收起批量修正】仍会一并收起抽屉。
+- **别名记忆成功态（#3643 后续）**：系统按持久别名表自动补上的行标「自动匹配」tag、汇总条报「已自动匹配 N 行」、搜索候选挂「曾自动匹配」chip——三处统一成功色（`--color-success-ink` / `--color-success-20`），表示系统自动匹配结果而非用户输入。补码抽屉点选是**乐观更新**：先同步落「已应用」成功态并渲染，整表重算推到下一事件循环；本次「名称 → 代码」同时 fire-and-forget 写别名表（`POST /api/importers/aliases/`），不等响应、失败不影响本次补码。
+- **测试锚点**（E2E 断言用，勿删）：`[data-fix-panel]` / `[data-fix-mode]` / `[data-section]` / `[data-fix-drawer]` / `[data-fix-card]`（`single` 卡片在抽屉内）。
 - 无硬编码 hex，全部走语义令牌；暗色适配见 `design.dark.md` 注记，组件结构见 `docs/design/components.md`「批量修正面板」。
 
 ### 分组胶囊 Tab（Group Tab）

@@ -160,14 +160,14 @@ const cardCheckStates = computed(() => ({
           >{{ transferNote.text }}</span
         >
 
-        <!-- #3643 记忆链①：本批有行由持久别名表自动补码。显要位置告知来源
-             （owner 裁定「命中后直接返回，显要位置确认」），改码走补码抽屉 -->
+        <!-- #3643 后续：本批有行由名称记忆自动补码。成功态（success 绿）表示「系统已替你匹配好」，
+             不是用户手动输入，也不与需要修正的警示色混用 -->
         <span
           v-if="aliasMatchedCount > 0"
           class="ov-note ov-note--alias"
-          title="这些行的代码来自上次导入时你确认过的匹配记忆；在补码抽屉里可换可撤，改完下次导入自动生效"
+          title="这些行由系统按上次确认过的产品名称自动匹配补上代码（无需手动填写）；可在匹配抽屉里换码或撤回，改完下次导入自动生效"
         >
-          已按历史匹配
+          已自动匹配
           <strong>{{ aliasMatchedCount }}</strong>
           行
         </span>
@@ -306,10 +306,10 @@ const cardCheckStates = computed(() => ({
   background: var(--color-warning-20);
 }
 
-/* #3643「已按历史匹配 N 行」：信息色（来源告知，非警示非主操作） */
+/* #3643 后续「已自动匹配 N 行」：成功色（系统已匹配好 = success 语义，不是警示也不是用户输入） */
 .ov-note--alias {
-  color: var(--color-info-ink);
-  background: var(--color-info-10);
+  color: var(--color-success-ink);
+  background: var(--color-success-20);
 }
 
 /* 转账行批量勾选：跟在提示胶囊后面，做成同一条句子的一部分（不留独立按钮的边框感） */

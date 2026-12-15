@@ -344,7 +344,7 @@ test.describe("批量修正内联面板（#1792）", () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test("逐条模式（≤10 混合）：卡片式单条表单可应用、可跳过、同屏常驻", async ({
+  test("逐条模式（≤10 混合）：卡片式单条表单进右侧抽屉（560px 可输入）、可应用、可跳过", async ({
     page
   }) => {
     const pageErrors: string[] = [];
@@ -357,25 +357,39 @@ test.describe("批量修正内联面板（#1792）", () => {
     await expect(panel).toBeVisible();
     await expect(page.locator(".summary-panel")).toBeVisible();
 
-    // 形态：≤10 混合 → 逐条修正（卡片式单条表单），4 张卡片对应 4 类问题行
+    // 形态：≤10 混合 → 逐条修正（#3643 后续：卡片表单在右侧 560px 抽屉里，不再挤 180px 内联面板）
     await expect(panel.locator('[data-fix-mode="single"]')).toContainText(
       "逐条修正模式"
     );
-    const cards = panel.locator("[data-fix-card]");
+    const drawer = page.locator(".el-drawer:visible");
+    await expect(drawer).toBeVisible();
+    const drawerBox = await drawer.boundingBox();
+    expect(drawerBox?.width ?? 0).toBeGreaterThanOrEqual(520);
+    // 内联面板只留入口：卡片计数归抽屉
+    await expect(panel.locator("[data-fix-card]")).toHaveCount(0);
+    const cards = drawer.locator("[data-fix-card]");
     await expect(cards).toHaveCount(4);
 
     // 错误卡片展示解析错误信息
     await expect(
-      panel.locator('[data-fix-card][data-section="error"]')
+      drawer.locator('[data-fix-card][data-section="error"]')
     ).toContainText("交易日期无法解析");
 
     // mismatch 卡片差额说明（100×10 − 900 = +100.00）
     await expect(
-      panel.locator('[data-fix-card][data-section="mismatch"]')
+      drawer.locator('[data-fix-card][data-section="mismatch"]')
     ).toContainText("差额 +100.00");
 
+    // 输入框不再被压扁：数量/单价并排字段各自的输入框宽度必须够用（旧面板 132px）
+    const qtyInput = drawer.locator(
+      '[data-fix-card][data-section="missingQtyPrice"] .bf-field input'
+    );
+    await expect(qtyInput).toHaveCount(2);
+    const inputBox = await qtyInput.first().boundingBox();
+    expect(inputBox?.width ?? 0).toBeGreaterThanOrEqual(180);
+
     // 代码未匹配卡片：输入代码 → 应用 → 行出问题集，卡片消失
-    const codeCard = panel.locator(
+    const codeCard = drawer.locator(
       '[data-fix-card][data-section="missingCode"]'
     );
     await codeCard.locator(".bf-input input").fill("600000");
@@ -389,7 +403,7 @@ test.describe("批量修正内联面板（#1792）", () => {
     ).toContainText("已选择 3 条");
     // 按钮文案 2026-11-03 从「跳过此条」收成「跳过」并挪到操作行右端（省一行高度），
     // exact 是刻意的：「跳过」两字太泛，不 exact 会命中同卡片里的其它按钮
-    await panel
+    await drawer
       .locator('[data-fix-card][data-section="mismatch"]')
       .getByRole("button", { name: "跳过", exact: true })
       .click();
@@ -397,7 +411,12 @@ test.describe("批量修正内联面板（#1792）", () => {
       page.locator(".action-summary .summary-primary")
     ).toContainText("已选择 2 条");
 
-    // 收起 → 面板关闭，摘要仍在
+    // 关掉抽屉 → 内联面板仍在（改正后可再点【打开逐条修正】）；收起面板 → 摘要仍在
+    await drawer.locator(".el-drawer__close-btn").first().click();
+    await expect(page.locator(".el-drawer:visible")).toHaveCount(0);
+    await expect(
+      panel.getByRole("button", { name: "打开逐条修正" })
+    ).toBeEnabled();
     await panel.getByRole("button", { name: "收起批量修正" }).click();
     await expect(panel).toHaveCount(0);
     await expect(page.locator(".summary-panel")).toBeVisible();

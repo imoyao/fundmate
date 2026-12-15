@@ -22,6 +22,7 @@
 import { computed, reactive, ref, watch, type ComputedRef } from "vue";
 import { ElMessage } from "element-plus";
 
+import { rememberProductAliases } from "@/api/importer";
 import { searchAssets } from "@/api/search";
 import type { AssetSearchResult } from "@/api/search";
 
@@ -190,6 +191,23 @@ export function useFundMatchDrawer(opts: UseFundMatchDrawerOptions) {
   }
 
   /**
+   * 合并一次点选里的向导刷新（#3643 后续 乐观更新）。
+   *
+   * 抽屉里的成功态（`matchedMap`）同步落定、立刻可渲染；但 `onChanged` 触发的是
+   * 整表数组替换 + 全量选中集重算，同步跑完会把「点选 → 成功态」的第一帧一起
+   * 挡住（表越大越卡）。推到下一轮事件循环：浏览器先画成功态，再做重活。
+   * 同一次动作里绑定与净值回填都会通知（回填命中缓存时几乎同时到达），合并成一次。
+   */
+  let changeTimer: ReturnType<typeof setTimeout> | null = null;
+  function notifyChangedSoon() {
+    if (changeTimer) return;
+    changeTimer = setTimeout(() => {
+      changeTimer = null;
+      opts.onChanged();
+    }, 0);
+  }
+
+  /**
    * 目标行 = 同名且「仍缺码」或「正绑着上一次选的码」。
    * 只认缺码行会让「A 换成 C」写不进去——换码时这些行已经有码了。
    */
@@ -245,13 +263,25 @@ export function useFundMatchDrawer(opts: UseFundMatchDrawerOptions) {
     delete manualOpen[fundName];
     delete manualInputs[fundName];
     delete manualModes[fundName];
-    opts.onChanged();
+    notifyChangedSoon();
+
+    // #3643 后续 确认即记忆：用户刚确认的「名称 → 代码」立即异步写回别名表（不 await）。
+    // 不能只等 commit 写回：补码行常因缺净值/缺数量默认不勾选，永不进入本次提交，
+    // 下次重新解析又会显示未匹配。写成失败只损失下次自动命中，不影响本次补码。
+    void rememberProductAliases([
+      {
+        name: fundName,
+        symbol: code,
+        asset_type: productType || targetRows[0]?.type || "fund",
+        source: "import_drawer"
+      }
+    ]).catch(() => {});
 
     // 净值 / 份额回填是后续补强：写完再刷一次向导，让依赖价格的行回到可勾选态。
     // balance 品类（银行理财 / 养老保障 / 投顾组合）没有净值可取，跳过——否则会
     // 白打一轮网络再把行标成「缺净值」，反而把正确的余额口径弄脏。
     if (!productType || !BALANCE_PRODUCT_TYPES.has(productType)) {
-      void fillNavForRows(targetRows).then(() => opts.onChanged());
+      void fillNavForRows(targetRows).then(() => notifyChangedSoon());
     }
     return targetRows.length;
   }
@@ -409,7 +439,7 @@ export function useFundMatchDrawer(opts: UseFundMatchDrawerOptions) {
     delete searchResults[fundName];
     searchedNames[fundName] = false;
     ElMessage.info(`已撤回「${fundName}」的匹配`);
-    opts.onChanged();
+    notifyChangedSoon();
   }
 
   /**

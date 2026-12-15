@@ -98,14 +98,14 @@ const srcOp = computed(() => visibleSourceOp(props.row));
       <span class="product-name">{{
         row.display_name || row.name || row.symbol || "--"
       }}</span>
-      <!-- #3643 记忆链①：代码由持久别名表命中补上。tag 提示来源，
-           hover 说明这是上次导入自己确认过的映射（改码会在下次导入时生效） -->
+      <!-- #3643 后续：代码由名称记忆自动补上。成功态 tag（success 绿）表明这是系统
+           自动匹配的结果，不是用户手填；hover 说明可去抽屉改码 -->
       <span
         v-if="row.alias_matched"
         class="alias-tag"
-        title="代码来自上次导入的匹配记忆（可在补码抽屉里改，改完下次导入自动生效）"
+        title="系统按上次确认过的产品名称自动匹配了代码（无需手动填写）；可在匹配抽屉里改码，改完下次导入自动生效"
       >
-        记忆
+        自动匹配
       </span>
       <span
         v-if="srcOp"
@@ -176,16 +176,16 @@ const srcOp = computed(() => visibleSourceOp(props.row));
   white-space: nowrap;
 }
 
-/* #3643「记忆」tag：信息色小徽标，与产品名同行基线对齐 */
+/* #3643 后续「自动匹配」tag：成功色小徽标（系统已匹配好，不是用户输入），与产品名同行基线对齐 */
 .alias-tag {
   flex: none;
   padding: 0 4px;
   font-size: var(--text-label);
   line-height: 16px;
-  color: var(--color-info-ink);
+  color: var(--color-success-ink);
   cursor: help;
-  background: var(--color-info-10);
-  border: 1px solid var(--border-default);
+  background: var(--color-success-20);
+  border: 1px solid transparent;
   border-radius: var(--radius-xs);
 }
 

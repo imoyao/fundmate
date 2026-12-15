@@ -4,7 +4,7 @@
 三级记忆链的唯一实现处（链序 ①→②→③）：
 
 1. **持久别名表**（本模块，解析期 ``fill_symbols_from_memory`` 先查）——
-   历史导入 commit 时由 :func:`record_import_aliases` 落下的确认映射，
+   历史导入 commit 或补码抽屉确认（alias_confirm）落下的确认映射，
    不可再推导、永不过期（owner 2026-12-14 裁定，见 #3643）；
 2. 账本名称反查（``fund_name_match.match_funds_by_names``，#3641 修好 UNKNOWN 口径）；
 3. 预览页人工补码（commit 时经第 1 步写回，劳动不白费）。
@@ -25,11 +25,11 @@ from app.domains.importers.models import ProductNameAlias
 from app.services.import_records import StandardTransactionRecord
 from app.services.importer.missing_symbols import is_missing_symbol
 
-#: 别名表检索 / 判重的归一化口径：NFKC 全半角归一 + 去除全部空白 + 大写。
-#: 空白全部去掉（不是折叠成一个）：中文产品名里的空格/全角空格不承载身份，
-#: 「工银瑞信 双利债券B」和「工银瑞信双利债券B」必须命中同一条别名。
-#: A/C 类尾巴不剥——A1/C2 差一个字就是不同份额，混同会把用户引到错的份额上
-#:（#3625 同款教训）。
+#: 可入别名表的品类（名称型导入：基金/货基/银行理财/投顾组合；自带代码的股票/债券不记）
+ALIASABLE_ASSET_TYPES = frozenset({'fund', 'portfolio', 'money_fund', 'bank_wealth'})
+#: 归一化口径：NFKC 全半角归一 + 去除全部空白 + 大写（空白不承载身份；空格全去掉，
+#: 故「工银瑞信 双利债券B」与「工银瑞信双利债券B」命中同一条）
+#: A/C 类尾巴不剥——A1/C2 差一个字就是不同份额，混同会把用户引到错的份额上（#3625 同款教训）
 
 
 def normalize_product_name(name: str) -> str:
@@ -49,14 +49,14 @@ def lookup_aliases(db: Session, names: Iterable[str]) -> Dict[str, ProductNameAl
 def fill_symbols_from_memory(db: Session, records: List[StandardTransactionRecord]) -> int:
     """记忆链①：别名表命中 → 写回缺码行（先于②账本反查调用）。
 
-    命中行置 ``r.alias_matched = True``，预览行据此标「记忆补码」、汇总条
-    报「已按历史匹配 N 行」。返回命中行数。
+    命中行置 ``r.alias_matched = True``，预览行据此标「自动匹配」成功态 tag、汇总条
+    报「已自动匹配 N 行」。返回命中行数。
 
-    #3647 起接纳投顾组合行：别名行记了 ``asset_type='portfolio'`` 时，命中的
-    缺码行连品类一起改写（fund → portfolio）——组合没有公开代码可反查，
-    账本反查（记忆链②）帮不了它，别名是它唯一的自动识别来源。
+    #3647 起接纳投顾组合行；#3643 后续 补 money_fund / bank_wealth（名称型导入的
+    全部品类，此前只记 fund/portfolio，导致匹配过的理财/货基下次仍缺码）：
+    命中时把别名行品类一起回放（如 fund → bank_wealth / portfolio）。
     """
-    pending = [r for r in records if r.asset_type in ('fund', 'portfolio') and is_missing_symbol(r.symbol) and r.name]
+    pending = [r for r in records if r.asset_type in ALIASABLE_ASSET_TYPES and is_missing_symbol(r.symbol) and r.name]
     hits = lookup_aliases(db, (r.name for r in pending))
     if not hits:
         return 0
@@ -75,7 +75,7 @@ def fill_symbols_from_memory(db: Session, records: List[StandardTransactionRecor
 def record_import_aliases(db: Session, records: Iterable[StandardTransactionRecord]) -> int:
     """记忆链③写回：导入 commit 成功后，把本批 (名称 → 代码) 落别名表。
 
-    - 记 ``fund`` / ``portfolio`` 且名称 / 代码齐全的行（#3647：组合行一并入表，
+    - 记 ``fund`` / ``portfolio`` / ``money_fund`` / ``bank_wealth`` 且名称 / 代码齐全的行（#3647：组合行一并入表，
       ``asset_type`` 落列——自建组合与名录组合靠它区分，命中时连品类一起回放）；
     - upsert 撞 ``uq_product_name_aliases_norm`` 回查（防「先查后插」并发窗口）；
     - 同名改码 = 替换旧确认，旧码留 ``prev_symbol``，不静默删（#3448 口径）；
@@ -83,7 +83,7 @@ def record_import_aliases(db: Session, records: Iterable[StandardTransactionReco
     """
     seen: Dict[str, tuple] = {}
     for r in records:
-        if r.asset_type not in ('fund', 'portfolio') or r.error or not r.name or is_missing_symbol(r.symbol):
+        if r.asset_type not in ALIASABLE_ASSET_TYPES or r.error or not r.name or is_missing_symbol(r.symbol):
             continue
         seen[normalize_product_name(r.name)] = (r.name, r.symbol, getattr(r, 'source', '') or '', r.asset_type)
     if not seen:
@@ -126,7 +126,7 @@ def record_import_aliases(db: Session, records: Iterable[StandardTransactionReco
 def search_alias_provider(db: Session, q: str) -> List[Dict]:
     """聚合搜索 provider（#1286 注册表模式）：别名表命中 → 「历史匹配」候选。
 
-    精确归一化命中优先，其次前缀；``extra.alias`` 供前端画「历史记忆」chip。
+    精确归一化命中优先，其次前缀；``extra.alias`` 供前端画「曾自动匹配」chip。
     """
     norm = normalize_product_name(q)
     if not norm:

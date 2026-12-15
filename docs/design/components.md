@@ -728,7 +728,7 @@ logo、头像、卡片等需要品牌轮廓的容器，**必须复用** `Superel
 
 ## 批量修正面板（#1792，导入向导页面级形态）
 
-> 位置：`src/views/asset/investment/import/components/BatchFixPanel.vue`，由 `PreviewStep.vue` 在摘要面板下方**内联展开**（`v-if="showFixPanel"`，布局 class `.step3-fixpanel`）。源设计 #783 §4~§5。**禁止改回右侧抽屉 / 覆盖层**——摘要、面板、表格同屏不覆盖是验收硬项（`rg -e 'el-drawer' …/PreviewStep.vue` 须 0 命中）。
+> 位置：`src/views/asset/investment/import/components/BatchFixPanel.vue`，由 `PreviewStep.vue` 在摘要面板下方**内联展开**（`v-if="showFixPanel"`，布局 class `.step3-fixpanel`）。源设计 #783 §4~§5。摘要、内联面板、表格同屏不覆盖是验收硬项（`rg -e 'el-drawer' …/PreviewStep.vue` 须 0 命中）。**#3643 后续 修订**：逐条卡片表单（`single` 形态）从 180px 内联面板挪进 `BatchFixDrawer.vue`（右侧 560px 抽屉，`[data-fix-drawer]`），内联面板只留分类批量分区与【打开逐条修正】入口；摘要 / 面板 / 表格仍同屏，抽屉只在逐条填写时覆盖。
 
 - **结构**（自上而下）：
   1. 顶部动作行：形态标签（`[data-fix-mode]`，文案「分类批量修正模式 / 逐条修正模式 / 请到完整表格处理」）+【自动修复可处理项】+【撤销上一步】（`canUndo` 控制禁用）。
@@ -742,8 +742,9 @@ logo、头像、卡片等需要品牌轮廓的容器，**必须复用** `Superel
      | 数据不一致 | `mismatch` | 【自动修正金额】【逐条修正】【全部跳过】 |
      | 逆回购识别（信息型） | `reverse_repo` | 【查看转换结果】(el-dialog：识别依据 + 配置目标) /【撤销】（liquid→longterm，`repoRevertable` 为空即禁用） |
 
-  4. `single` 形态：`[data-fix-card]` 卡片式单条表单（按分区渲染对应表单 +【跳过此条】；`fixModeOverride === 'single'` 时另有【返回分类批量】）。
-  5. 底部【收起批量修正】+ 两个 `el-dialog`（已填充数据 / 逆回购转换结果）。
+  4. `single` 形态：内联面板保留标题行（范围 + 条数）+【返回分类批量】（`fixModeOverride === 'single'` 时）+【打开逐条修正】；卡片式单条表单（`[data-fix-card]`，按分区渲染对应表单 +【应用】/【重算金额】+【跳过】）在右侧抽屉 `BatchFixDrawer.vue`（560px，`[data-fix-drawer]`）内渲染，进入 `single` 形态自动展开、关闭后可由入口按钮再开；字段纵向排布（标签在上、输入框 100% 宽，数量/单价两列 `minmax(0,1fr)`），修正原先输入框被压到 132px 不可用的问题。
+  5. 底部【收起批量修正】+ 两个 `el-dialog`（已填充数据 / 逆回购转换结果）；收起面板同时关闭逐条抽屉。
+- **补码抽屉与别名记忆（#3643 后续）**：`FundMatchDrawer` 点选候选先同步落「已应用 N 条」成功态（乐观更新），整表重算推到下一事件循环；本次确认的「名称 → 代码」同时 fire-and-forget `POST /api/importers/aliases/`（失败不阻塞本次补码），下次解析由名称记忆自动匹配（行列 `alias_matched`，三处 UI 统一成功色 `--color-success-ink` / `--color-success-20`：「自动匹配」tag、「已自动匹配 N 行」汇总、候选「曾自动匹配」chip）。
 - **形态判定**：纯函数 `classifyFixMode`（`composables/batchFixLogic.ts`）——无问题 `none` / 单一可批量分区固定 `batch` / >10 `batch` / ≤10 混合 `single` / ≤10 纯错误 `table`；与撤销快照 `snapshotRows / restoreRows` 同受 vitest 单测覆盖（`pnpm test:unit`）。
 - **撤销栈**：`fixUndoStack` 上限 20 层；分区【撤销】按 `undoTopScope` 与本分区作用域匹配才可点，顶部【撤销上一步】逐层回滚；`autoFix` 组合操作合成为单条入栈。
 - **令牌**：面板 `--bg-card`、分区 / 卡片 `--bg-subtle`、边框 `--border-default`、圆角 8px；计数警示 `--color-warning-ink`、错误 `--color-danger-ink`、形态标签 `--text-secondary`。无硬编码 hex（暗色见 `design.dark.md` 注记）。

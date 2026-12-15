@@ -1,25 +1,25 @@
 <script setup lang="ts">
-// 批量修正内联面板（#1792）。展开于摘要面板下方，与表格同屏。
+// 批量修正内联面板（#1792；#3643 后续 拆成「分区批量 + 抽屉逐条」）。
 //
 // 本文件只做「编排」：顶部形态标签与全局动作、table 模式的引导、四种形态的分支
-// （table / batch / single / none）、逐条卡片列表、两个附属弹窗的开关。
-// 四分区在 BatchFixBatchSections 里，分区外壳、卡片、弹窗各自成组件。
-import { computed, reactive, ref } from "vue";
+// （table / batch / single / none）、两个附属弹窗的开关。
+// 逐条填写卡片的表单已挪进 BatchFixDrawer（右侧 560px），内联面板只留分类批量分区
+// 与一个打开抽屉的入口——180px 内联高度里塞不下可用输入框是「没法输入」的根因。
+import { computed, ref, watch } from "vue";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import { useImportWizardContext } from "../composables/useImportWizardContext";
-import type { PreviewRow } from "../composables/previewRow";
 import BatchFixBatchSections from "./BatchFixBatchSections.vue";
-import BatchFixCard from "./BatchFixCard.vue";
 import BatchFixDialogs from "./BatchFixDialogs.vue";
+import BatchFixDrawer from "./BatchFixDrawer.vue";
 import {
   autoFixableCountOf,
   modeLabelOf,
-  singleScopeLabelOf,
-  type CardDraft
+  singleScopeLabelOf
 } from "./batchFixPanelModel";
 
 const {
   activeFixMode,
+  showFixDrawer,
   fixModeOverride,
   singleFixScope,
   singleFixRows,
@@ -30,12 +30,8 @@ const {
   filledRows,
   canUndo,
   undoLastFix,
-  applyManualFill,
   restoreOriginalPrice,
-  batchFillCode,
-  batchFixAmount,
   skipCategory,
-  getCategoryTagType,
   autoFix,
   enrichingNav,
   hasFundRecordsForNav,
@@ -74,32 +70,26 @@ const singleResolvedHint = computed(
 /** 错误行条数（table 模式引导用；批量态那条在 BatchFixBatchSections 内） */
 const errorRowCount = computed(() => fixSectionCounts.value.error);
 
-/** 逐条卡片的表单草稿：按 _rowKey 懒建，点「应用」才写回行数据 */
-const cardDrafts = reactive<Record<string, CardDraft>>({});
-
-function draftFor(row: PreviewRow): CardDraft {
-  if (!cardDrafts[row._rowKey]) {
-    cardDrafts[row._rowKey] = { quantity: "", price: "", code: "" };
-  }
-  return cardDrafts[row._rowKey];
-}
-
-function updateDraft(row: PreviewRow, field: keyof CardDraft, value: string) {
-  draftFor(row)[field] = value;
-}
-
-function applyCardCode(row: PreviewRow) {
-  batchFillCode([row], draftFor(row).code);
-}
-
-function applyCardFill(row: PreviewRow) {
-  const draft = draftFor(row);
-  applyManualFill(row, { quantity: draft.quantity, price: draft.price });
-}
+/** 进入逐条形态（≤10 条自动触发，或批量修完降到阈值以下）直接展开抽屉，不让用户再点一次入口。
+    只在「切入 single」时开：用户主动关掉抽屉后不能被 watch 又弹回来。 */
+watch(
+  activeFixMode,
+  (mode, prev) => {
+    if (
+      mode === "single" &&
+      prev !== "single" &&
+      singleFixRows.value.length > 0
+    ) {
+      showFixDrawer.value = true;
+    }
+  },
+  { immediate: true }
+);
 
 function backToBatch() {
   fixModeOverride.value = null;
   singleFixScope.value = "all";
+  showFixDrawer.value = false;
 }
 
 /** §4 第 4 条：把改动交回表格手动处理（table 态要顺手收起面板）。
@@ -171,43 +161,40 @@ const showRepoDialog = ref(false);
       @open-repo="showRepoDialog = true"
     />
 
-    <!-- 逐条修正：卡片式单条表单（§4 第 1 条，≤10 条自动进入） -->
+    <!-- 逐条修正：内联面板只留入口，填写在右侧抽屉（#3643 后续） -->
     <template v-if="activeFixMode === 'single'">
       <div class="bf-single-head">
         <span class="bf-single-title">
           逐条修正 — {{ singleScopeLabel }}（{{ singleFixRows.length }} 条）
         </span>
-        <el-button
-          v-if="fixModeOverride === 'single'"
-          size="small"
-          @click="backToBatch"
-        >
-          返回分类批量
-        </el-button>
+        <div class="bf-single-actions">
+          <el-button
+            v-if="fixModeOverride === 'single'"
+            size="small"
+            @click="backToBatch"
+          >
+            返回分类批量
+          </el-button>
+          <el-button
+            type="primary"
+            size="small"
+            :disabled="singleFixRows.length === 0"
+            @click="showFixDrawer = true"
+          >
+            打开逐条修正
+          </el-button>
+        </div>
       </div>
 
       <p v-if="singleResolvedHint" class="bf-empty">该范围内的问题已全部处理</p>
-
-      <div v-else class="bf-cards">
-        <BatchFixCard
-          v-for="{ row, section } in singleFixRows"
-          :key="row._rowKey"
-          :row="row"
-          :section="section"
-          :draft="draftFor(row)"
-          :tag-type="getCategoryTagType(section)"
-          @update-draft="
-            payload => updateDraft(row, payload.field, payload.value)
-          "
-          @apply-code="applyCardCode(row)"
-          @apply-fill="applyCardFill(row)"
-          @fix-amount="batchFixAmount([row])"
-          @skip="skipCategory([row])"
-        />
-      </div>
+      <p v-else class="bf-empty">
+        逐条填写数量 / 单价或补码请在右侧抽屉处理，不挤占表格高度
+      </p>
     </template>
 
     <p v-if="isEmptyState" class="bf-empty">本批数据校验通过，无需修正</p>
+
+    <BatchFixDrawer />
 
     <BatchFixDialogs
       v-model:filled-visible="showFilledDialog"
@@ -281,10 +268,14 @@ const showRepoDialog = ref(false);
   color: var(--text-primary);
 }
 
-.bf-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+.bf-single-actions {
+  display: flex;
   gap: 8px;
+  align-items: center;
+}
+
+.bf-single-actions .el-button + .el-button {
+  margin-left: 0;
 }
 
 .bf-empty {
