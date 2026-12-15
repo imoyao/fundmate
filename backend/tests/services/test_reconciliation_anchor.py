@@ -286,3 +286,82 @@ def test_anchor_decision_ignores_payload_symbol(db, ledger):
     db.refresh(pos)
     assert pos.snapshot_quantity == Money.shares_to_min_unit(60)
     assert db.query(Position).filter_by(symbol='SH999999').count() == 0, '不得因 payload 的标的另写一只持仓'
+
+
+def test_set_decision_keeps_confirm_date_and_current_price(db, ledger):
+    """「改份额」只写锚点四列 + 份额/成本：不动首次建仓确认日与现价。
+
+    2026-12-14 真库实测（SZ159316 / position 607）：一次 `kind='set'` 把
+    `confirm_date` 写成锚点日（持有天数 230 天 → 42 天，且无任何回写路径）、
+    `current_price` 写成锚点价（现价 1.078 → 1.0275，当日盈亏拿锚点价乘现价日算假）。
+    """
+    pos = _position(db, ledger.id, shares=60, anchor={'confirm_date': date(2024, 1, 2)})
+    db.commit()
+    price_before = pos.current_price
+
+    apply_decision(
+        db,
+        1,
+        {
+            'kind': 'set',
+            'symbol': 'SH600027',
+            'ledger_id': ledger.id,
+            'quantity': 80,
+            'avg_price': 11,
+            'snapshot_date': '2026-12-01',
+        },
+    )
+    db.commit()
+    db.refresh(pos)
+
+    # 锚点与份额/成本按用户填的写
+    assert pos.snapshot_quantity == Money.shares_to_min_unit(80)
+    assert pos.snapshot_date == date(2026, 12, 1)
+    assert pos.quantity == Money.shares_to_min_unit(80)
+    assert pos.avg_price == Money.yuan_to_price_units(11)
+    # 身份字段不被锚点值覆盖
+    assert pos.confirm_date == date(2024, 1, 2)
+    assert pos.current_price == price_before
+
+
+def test_anchor_decision_keeps_confirm_date_and_current_price(db, ledger):
+    """「以此为准」同样只写锚点（与 set 同一写入口，污染面相同）。"""
+    pos = _position(db, ledger.id, shares=60, anchor={'confirm_date': date(2024, 1, 2)})
+    pos.current_price = Money.yuan_to_price_units(12)
+    _buy(db, ledger.id, shares=100)
+    db.commit()
+
+    disc = _no_anchor_discrepancy(db, ledger.id)
+    apply_decision(db, 1, {'kind': 'anchor', 'discrepancy_id': disc.id})
+    db.commit()
+    db.refresh(pos)
+
+    assert pos.snapshot_date == today_shanghai()
+    assert pos.confirm_date == date(2024, 1, 2)
+    assert pos.current_price == Money.yuan_to_price_units(12)
+
+
+def test_import_snapshot_still_writes_confirm_date_and_current_price(db, ledger):
+    """反向探针：真正的快照导入仍按导入口径写这两个字段（别把守卫扩大化）。"""
+    from app.services.position_service import PositionService
+
+    pos = _position(db, ledger.id, shares=60, anchor={'confirm_date': date(2024, 1, 2)})
+    db.commit()
+
+    PositionService.upsert_from_holding(
+        db,
+        {
+            'symbol': 'SH600027',
+            'ledger_id': ledger.id,
+            'family_id': 1,
+            'quantity': 80,
+            'avg_price': 11,
+            'snapshot_date': '2026-12-01',
+        },
+        allow_anchor_rewind=True,
+    )
+    db.commit()
+    db.refresh(pos)
+
+    assert pos.confirm_date == date(2026, 12, 1)
+    assert pos.current_price == Money.yuan_to_price_units(11)
