@@ -182,10 +182,12 @@ function pickEvent(date: string) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin-top: 8px;
+
   @include bp.below("sm") {
     grid-template-columns: 1fr;
   }
 }
+
 .nt-anchor {
   display: flex;
   flex-direction: column;
@@ -197,39 +199,46 @@ function pickEvent(date: string) {
   border: 1px solid var(--border-light);
   border-left: 3px solid var(--color-rise);
   border-radius: var(--radius-md);
+
   &.is-sell {
     border-left-color: var(--color-fall);
   }
 }
+
 .nt-anchor__head {
   display: flex;
   gap: 8px;
   align-items: baseline;
 }
+
 .nt-anchor__head b {
   font-size: var(--text-small);
   color: var(--brand-700, #e34f38);
 }
+
 .nt-anchor__head span {
   font-size: var(--text-small);
   color: var(--text-primary);
 }
+
 .nt-anchor__date {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-label);
   color: var(--text-tertiary);
 }
+
 .nt-anchor__desc {
-  font-size: 11px;
+  font-size: var(--text-label);
   line-height: 1.5;
   color: var(--text-secondary);
 }
 
 .nt-ev-tabs {
   display: flex;
-  gap: 4px;
   flex-wrap: wrap;
+  gap: 4px;
 }
+
 .nt-ev-tabs button {
   padding: 3px 10px;
   font-size: var(--text-label);
@@ -238,23 +247,28 @@ function pickEvent(date: string) {
   background: var(--bg-soft);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
+
   &.is-active {
     color: var(--brand-700, #e34f38);
     border-color: var(--brand-700, #e34f38);
   }
 }
+
 .nt-ev-hint {
   margin: 8px 0;
   font-size: var(--text-label);
   color: var(--text-tertiary);
 }
+
 .nt-ev-table {
   font-size: var(--text-small);
 }
+
 .nt-ev-row {
   display: grid;
   grid-template-columns: repeat(2, 1fr) 1.1fr 0.7fr 0.6fr 0.5fr 1.1fr 0.6fr;
   gap: 6px;
+  align-items: center;
   width: 100%;
   padding: 8px 4px;
   color: var(--text-primary);
@@ -262,39 +276,46 @@ function pickEvent(date: string) {
   background: none;
   border: 0;
   border-bottom: 1px solid var(--border-light);
-  align-items: center;
-  &:not(.nt-ev-row--head):hover {
-    background: var(--bg-hover);
-    cursor: pointer;
-  }
+
   @include bp.below("md") {
     grid-template-columns: repeat(4, 1fr);
   }
+
+  &:not(.nt-ev-row--head):hover {
+    cursor: pointer;
+    background: var(--bg-hover);
+  }
 }
+
 .nt-ev-row--head {
   font-size: var(--text-label);
   color: var(--text-tertiary);
 }
+
 .num {
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+
 .is-buy {
   color: var(--color-rise-ink);
 }
+
 .is-sell {
   color: var(--color-fall-ink);
 }
+
 .nt-ev-empty {
   padding: 20px;
   font-size: var(--text-small);
   color: var(--text-tertiary);
   text-align: center;
 }
+
 .nt-ev-more {
   display: block;
-  margin: 12px auto 0;
   padding: 6px 14px;
+  margin: 12px auto 0;
   font-size: var(--text-label);
   color: var(--text-secondary);
   cursor: pointer;
@@ -304,22 +325,26 @@ function pickEvent(date: string) {
 }
 
 .nt-method {
-  margin: 8px 0 0;
   padding-left: 18px;
+  margin: 8px 0 0;
   font-size: var(--text-small);
   line-height: 1.8;
   color: var(--text-secondary);
+
   li {
     margin-bottom: 4px;
   }
+
   b {
-    color: var(--text-primary);
     font-weight: 500;
+    color: var(--text-primary);
   }
 }
+
 .nt-method__warn {
   color: var(--color-warning-ink);
 }
+
 .nt-method__gen {
   margin: 12px 0 0;
   font-size: var(--text-label);

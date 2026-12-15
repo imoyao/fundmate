@@ -167,6 +167,7 @@ function jumpLatest() {
   line-height: 1.7;
   color: var(--text-tertiary);
 }
+
 .nt-matrix__foot {
   margin-top: 12px;
 }
@@ -187,16 +188,19 @@ function jumpLatest() {
   align-items: center;
   margin: 16px 0;
 }
+
 .nt-machine__date {
   min-width: 92px;
   font-family: var(--font-mono);
   font-size: var(--text-small);
   color: var(--text-primary);
 }
+
 .nt-machine__range {
   flex: 1;
   accent-color: var(--brand-700, #e34f38);
 }
+
 .nt-machine__count {
   font-size: var(--text-label);
   color: var(--text-tertiary);
@@ -211,29 +215,36 @@ function jumpLatest() {
   background: var(--bg-soft);
   border-radius: var(--radius-md);
 }
+
 .nt-composite__value {
-  font-size: 28px;
+  font-size: var(--text-num-hero);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+
   &.is-buy {
     color: var(--color-rise-ink);
   }
+
   &.is-sell {
     color: var(--color-fall-ink);
   }
+
   &.is-neutral {
     color: var(--text-secondary);
   }
 }
+
 .nt-composite__meta {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
+
 .nt-composite__title {
   font-size: var(--text-small);
   color: var(--text-primary);
 }
+
 .nt-composite__label {
   font-size: var(--text-label);
   color: var(--text-tertiary);
@@ -243,58 +254,71 @@ function jumpLatest() {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
+
   @include bp.below("lg") {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
   @include bp.below("sm") {
     grid-template-columns: 1fr;
   }
 }
+
 .nt-signal {
   padding: 10px 12px;
   border: 1px solid var(--border-light);
   border-radius: var(--radius-md);
+
   &.is-watch {
     background: var(--bg-soft);
   }
 }
+
 .nt-signal__head {
   display: flex;
+  gap: 6px;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
 }
+
 .nt-signal__name {
   font-size: var(--text-small);
   color: var(--text-primary);
 }
+
 .nt-signal__level {
-  font-size: 11px;
   padding: 1px 6px;
-  border-radius: var(--radius-pill);
+  font-size: var(--text-label);
   color: var(--text-tertiary);
   background: var(--bg-soft);
+  border-radius: var(--radius-pill);
+
   &.level-watch {
     color: var(--color-warning-ink);
   }
+
   &.level-anomaly,
   &.level-extreme {
     color: #fff;
     background: var(--color-rise);
   }
 }
+
 .nt-signal__z {
   margin: 6px 0;
-  font-size: 18px;
+  font-size: var(--text-num-strong);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+
   &.is-buy {
     color: var(--color-rise-ink);
   }
+
   &.is-sell {
     color: var(--color-fall-ink);
   }
 }
+
 .nt-spectrum {
   position: relative;
   height: 8px;
@@ -302,6 +326,7 @@ function jumpLatest() {
   background: var(--border-light);
   border-radius: var(--radius-pill);
 }
+
 .nt-spectrum__mid {
   position: absolute;
   top: 0;
@@ -310,25 +335,30 @@ function jumpLatest() {
   width: 1px;
   background: var(--text-tertiary);
 }
+
 .nt-spectrum__fill {
   position: absolute;
   top: 0;
   bottom: 0;
+
   &.is-buy {
     background: var(--color-rise);
   }
+
   &.is-sell {
     background: var(--color-fall);
   }
 }
+
 .nt-signal__foot {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 6px;
-  font-size: 11px;
+  font-size: var(--text-label);
   color: var(--text-tertiary);
 }
+
 .nt-signal__streak {
   color: var(--color-rise-ink);
 }

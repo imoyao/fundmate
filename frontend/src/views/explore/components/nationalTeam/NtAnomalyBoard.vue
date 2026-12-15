@@ -200,43 +200,51 @@ function levelText(z: number | null): string {
 }
 
 .nt-anom-list {
-  font-size: var(--text-small);
   margin-top: 8px;
+  font-size: var(--text-small);
 }
+
 .nt-anom-row {
   display: grid;
   grid-template-columns: 1.2fr 0.6fr 0.8fr 1.1fr 0.9fr 0.8fr;
   gap: 8px;
+  align-items: center;
   padding: 8px 6px;
   border-bottom: 1px solid var(--border-light);
-  align-items: center;
+
   @include bp.below("md") {
     grid-template-columns: 1fr 0.6fr 0.8fr;
   }
 }
+
 .nt-anom-row--head {
   font-size: var(--text-label);
   color: var(--text-tertiary);
 }
+
 .nt-anom-name em {
   margin-left: 4px;
-  font-size: 11px;
+  font-size: var(--text-label);
   font-style: normal;
   color: var(--text-tertiary);
 }
+
 .num {
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+
 .is-buy {
   color: var(--color-rise-ink);
 }
+
 .is-sell {
   color: var(--color-fall-ink);
 }
+
 .nt-anom-empty {
-  margin: 16px 0 0;
   padding: 16px;
+  margin: 16px 0 0;
   font-size: var(--text-small);
   color: var(--text-tertiary);
   text-align: center;
@@ -246,9 +254,10 @@ function levelText(z: number | null): string {
 
 .nt-heat-tabs {
   display: flex;
-  gap: 4px;
   flex-wrap: wrap;
+  gap: 4px;
 }
+
 .nt-heat-tabs button {
   padding: 3px 10px;
   font-size: var(--text-label);
@@ -257,53 +266,63 @@ function levelText(z: number | null): string {
   background: var(--bg-soft);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
+
   &.is-active {
     color: var(--brand-700, #e34f38);
     border-color: var(--brand-700, #e34f38);
   }
 }
+
 .nt-heat-hint {
   margin: 8px 0;
   font-size: var(--text-label);
   line-height: 1.6;
   color: var(--text-tertiary);
 }
+
 .nt-heat-scroll {
-  overflow-x: auto;
   padding-bottom: 6px;
+  overflow-x: auto;
 }
+
 .nt-heat-grid {
   display: grid;
   gap: 1px;
   align-items: center;
   min-width: max-content;
 }
+
 .nt-heat-col {
-  font-size: 9px;
+  height: 42px;
+  font-size: var(--text-label);
   color: var(--text-tertiary);
   writing-mode: vertical-rl;
-  height: 42px;
+
   &.is-active {
-    color: var(--brand-700, #e34f38);
     font-weight: 500;
+    color: var(--brand-700, #e34f38);
   }
 }
+
 .nt-heat-label {
-  font-size: 11px;
+  padding-right: 6px;
+  font-size: var(--text-label);
   color: var(--text-secondary);
   white-space: nowrap;
-  padding-right: 6px;
 }
+
 .nt-heat-cell {
   width: 5px;
   height: 16px;
-  border-radius: 1px;
   cursor: pointer;
+  border-radius: 1px;
+
   &.is-active {
     outline: 1.5px solid var(--brand-700, #e34f38);
     outline-offset: 1px;
   }
 }
+
 .nt-heat-legend {
   display: flex;
   gap: 4px;
@@ -312,30 +331,38 @@ function levelText(z: number | null): string {
   font-size: var(--text-label);
   color: var(--text-tertiary);
 }
+
 .g {
+  display: inline-block;
   width: 12px;
   height: 10px;
   border-radius: 2px;
-  display: inline-block;
 }
+
 .g.is-buy-1 {
-  background: rgba(227, 79, 56, 0.35);
+  background: rgb(227 79 56 / 35%);
 }
+
 .g.is-buy-2 {
-  background: rgba(227, 79, 56, 0.6);
+  background: rgb(227 79 56 / 60%);
 }
+
 .g.is-buy-3 {
-  background: rgba(227, 79, 56, 0.85);
+  background: rgb(227 79 56 / 85%);
 }
+
 .g.is-sell-1 {
-  background: rgba(22, 160, 106, 0.35);
+  background: rgb(22 160 106 / 35%);
 }
+
 .g.is-sell-2 {
-  background: rgba(22, 160, 106, 0.6);
+  background: rgb(22 160 106 / 60%);
 }
+
 .g.is-sell-3 {
-  background: rgba(22, 160, 106, 0.85);
+  background: rgb(22 160 106 / 85%);
 }
+
 .g.is-neutral {
   background: var(--border-light);
 }

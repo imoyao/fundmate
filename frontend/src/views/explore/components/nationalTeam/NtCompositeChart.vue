@@ -126,26 +126,32 @@ function onPick(params: { dataIndex?: number }) {
   font-size: var(--text-label);
   color: var(--text-tertiary);
 }
+
 .nt-composite-chart__legend span {
   display: inline-flex;
   gap: 6px;
   align-items: center;
 }
+
 .dot {
+  display: inline-block;
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  display: inline-block;
 }
+
 .dot.is-buy {
   background: var(--color-rise);
 }
+
 .dot.is-sell {
   background: var(--color-fall);
 }
+
 .nt-composite-chart__note {
   margin-left: auto;
 }
+
 .nt-composite-chart__canvas {
   width: 100%;
 }

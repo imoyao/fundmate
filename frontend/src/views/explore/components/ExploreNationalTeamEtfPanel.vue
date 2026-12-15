@@ -242,9 +242,10 @@ onMounted(load);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
 }
+
 .nt-banner--info {
-  color: var(--text-secondary);
   line-height: 1.7;
+  color: var(--text-secondary);
 }
 
 .nt-panel__switch {
