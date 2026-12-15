@@ -2,8 +2,12 @@
 //
 // 第三源：fundfof「汪汪队跟踪」宽基申赎监控台（公开直调，不写后端、不落库）。
 //
-// GET https://www.fundfof.com/api/market/national-team/dashboard
-//   · CORS 全开（ACAO:*），无需鉴权；T+1 收盘后生成。
+// GET /ext-fundfof/api/market/national-team/dashboard（同源转发）
+//   · 直连 https://www.fundfof.com/api/market/national-team/dashboard 曾可行（ACAO:*），
+//     但上游 openresty 后来重复注入两个 Access-Control-Allow-Origin 头（'*, *'），
+//     浏览器 CORS 校验直接拒绝（net::ERR_FAILED）。故改走同源转发，与 /ext-cony 同款：
+//     dev 期 vite proxy、生产由根 vercel.json rewrite 承接（纯转发、不写后端、不落库）。
+//   · 无需鉴权；T+1 收盘后生成。
 //   · 服务端已算好 956 交易日全历史 z-score / 综合指数 / 锚点，前端只做展示切片，
 //     不在前端重算统计（判据唯一的纪律：算一次，别处只读）。
 //
@@ -16,10 +20,10 @@ import type {
   NtFundfofDaySlice
 } from "@/types/nationalTeam";
 
-/** 可由环境变量覆盖，便于测试 / 自建代理；默认直调官方公开端点 */
+/** 可由环境变量覆盖，便于测试 / 自建代理；默认走同源转发（绕开上游坏掉的 CORS） */
 const FUNDOF_DASHBOARD_URL =
   (import.meta.env?.VITE_FUNDOF_DASHBOARD_URL as string | undefined) ||
-  "https://www.fundfof.com/api/market/national-team/dashboard";
+  "/ext-fundfof/api/market/national-team/dashboard";
 
 async function fetchWithTimeout(
   url: string,

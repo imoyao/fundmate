@@ -5,6 +5,7 @@
   "outputDirectory": "frontend/dist",
   "rewrites": [
     { "source": "/ext-cony/:path*", "destination": "https://da.cony.fun/etf/:path*" },
+    { "source": "/ext-fundfof/:path*", "destination": "https://www.fundfof.com/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
