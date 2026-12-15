@@ -51,6 +51,9 @@
           <h2 class="preview-main__title">待导入流水</h2>
           <p class="preview-main__hint">
             默认只勾新增行；「本地已有」需你自己确认，取消勾选不会丢数据。
+            <template v-if="counts.error"
+              >点表格里的「无法导入」可查看具体原因。</template
+            >
           </p>
         </div>
         <div class="preview-main__tools">

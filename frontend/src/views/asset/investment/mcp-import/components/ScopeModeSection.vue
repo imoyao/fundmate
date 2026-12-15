@@ -23,7 +23,12 @@
       <div v-if="choices.fixed" class="scope-mode__fixed">
         <span class="scope-mode__fixed-body">
           <strong>历史流水</strong>
-          <small>账本已有流水或持仓，按成交逐笔导入。</small>
+          <small v-if="policy.opening_date">
+            {{
+              `账本已于 ${policy.opening_date} 期初建仓；建仓日及以前的成交已包含在持仓里，只能导入该日之后的成交。`
+            }}
+          </small>
+          <small v-else>账本已有流水或持仓，按成交逐笔导入。</small>
         </span>
       </div>
 

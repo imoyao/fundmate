@@ -542,6 +542,7 @@ def test_flow_policy_offers_opening_only_for_empty_ledger(db):
     assert empty == {
         'ledger': {'id': 11, 'name': '同花顺同步'},
         'ledger_empty': True,
+        'opening_date': None,
         'default_mode': MODE_OPENING,
         'modes': [MODE_OPENING, MODE_HISTORY],
     }
@@ -637,6 +638,57 @@ def test_opening_row_with_zero_cost_is_flagged():
         provider='tzzb',
     )
     assert rows[0]['error'] and '成本价为 0' in rows[0]['error']
+
+
+def test_opening_commit_marks_ledger_and_blocks_overlapping_history(fake_upstream, tzzb_key, db, no_backfill):
+    """期初建仓后不能回放建仓日及以前的历史流水（否则份额/成本再叠一倍）。
+
+    真库账本 34 实测：先导期初建仓（30 只持仓）再导 2023~2026 历史流水，持仓
+    数量翻倍。建仓日及以前的成交已经体现在期初持仓里，服务端必须按标记拦截；
+    建仓日之后的增量成交仍允许导入。
+    """
+    rows = opening_rows(_HOLDINGS, account_name='股票账户', ledger_id=11, as_of='2026-11-29', provider='tzzb')
+    assign_hashes(rows)
+    result = _commit(rows)
+    assert result['imported'] == 2, result
+
+    db.expire_all()
+    txns = db.query(Transaction).filter(Transaction.ledger_id == 11).all()
+    assert len(txns) == 2
+    assert all('"flow_mode": "opening"' in (t.extra or '') for t in txns)
+
+    policy = flow_policy(1, 11)
+    assert policy['ledger_empty'] is False
+    assert policy['opening_date'] == '2026-11-29'
+    assert policy['modes'] == [MODE_HISTORY]
+
+    # 预览：区间覆盖建仓日 → 直接拒绝，且不触上游
+    with pytest.raises(FlowPreviewError, match='期初建仓'):
+        preview_flows(
+            'tzzb', 1, account=_STOCK_ACCOUNT, ledger_id=11, start='2026-11-01', end='2026-11-29', as_of='2026-12-05'
+        )
+    assert fake_upstream['calls'] == []
+
+    # 落库：即使客户端绕过预览直接回传旧行，建仓日及以前的成交也拒绝
+    old_row = map_stock_row(
+        {**_STOCK_ROWS['买入'], 'entryDate': '2026-11-20'},
+        account_name='股票账户',
+        ledger_id=11,
+        provider='tzzb',
+    )
+    assign_hashes([old_row])
+    with pytest.raises(FlowPreviewError, match='期初建仓'):
+        _commit([old_row])
+
+    # 建仓日之后的增量成交允许导入
+    new_row = map_stock_row(
+        {**_STOCK_ROWS['买入'], 'entryDate': '2026-11-30'},
+        account_name='股票账户',
+        ledger_id=11,
+        provider='tzzb',
+    )
+    assign_hashes([new_row])
+    assert _commit([new_row])['imported'] == 1
 
 
 # ───────────────────────── 5. 预览入口（协议桩）─────────────────────────

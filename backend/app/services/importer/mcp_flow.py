@@ -71,7 +71,17 @@ from app.core.symbol_utils import StockCodeNormalizer
 from app.core.time_utils import today_shanghai
 from app.core.venues import EXCHANGE
 from app.services.importer.flow_dedup import mark_already_recorded, mark_duplicates
+from app.services.importer.flow_errors import FlowPreviewError
 from app.services.importer.mappings import BusinessType
+from app.services.importer.mcp_opening_guard import (
+    MODE_HISTORY,
+    MODE_OPENING,
+    filter_rows_after_opening,
+    guard_history_commit,
+    guard_history_preview,
+    ledger_opening_date,
+    mark_opening_rows,
+)
 from app.services.mcp.sync_flow import _parse_json_result, _transport_for, ledger_is_empty
 
 # ── 工具与参数形态（真机采样，见模块 docstring）──
@@ -82,9 +92,7 @@ STOCK_FLOW_KEYS = ('fundKey', 'rzrqFundKey', 'manualId')
 #: 一次最多翻多少页（count=200 时约 4000 行）。上限只为防上游异常，不当作分页策略。
 MAX_PAGES = 20
 
-#: 两种模式：历史流水 / 期初建仓
-MODE_HISTORY = 'history'
-MODE_OPENING = 'opening'
+#: 两种模式：历史流水 / 期初建仓（常量真源见 mcp_opening_guard，这里再导出）
 MODES = (MODE_HISTORY, MODE_OPENING)
 
 #: 上游操作名 → 本地业务类型。**只登记真机见过的名字**（上游新增名字会被标成
@@ -118,10 +126,6 @@ AMOUNT_ONLY_OPS = frozenset({BusinessType.DIVIDEND_CASH, BusinessType.TAX})
 FLOW_SOURCE = PositionSource.BROKER_THS.value
 
 _NORMALIZER = StockCodeNormalizer()
-
-
-class FlowPreviewError(ValueError):
-    """预览入参不合法（模式 / 区间 / 账本）。视图层转 422。"""
 
 
 # ── 基础转换 ──
@@ -563,14 +567,15 @@ def preview_flows(
         if ledger is None:
             raise FlowPreviewError('目标账本不存在或不属于当前账号')
         ledger_name = ledger.name
+    as_of = as_of or today_shanghai().isoformat()
     ledger_empty = ledger_is_empty(ledger_id)
     _ensure_opening_targets_empty([{'ledger_id': ledger_id}], whole_batch_opening=mode == MODE_OPENING)
+    opening_date = guard_history_preview(ledger_id, mode=mode, start=start, end=end, as_of=as_of)
     # 落库行的 ``account_name`` 是**上游账户名**（「股票账户」/「招商证券」），不是账本名：
     # 账本是本地容器，账户是数据的出处，两栏混填之后「这个账户在本地哪个账本」反而查不出来。
     account_name = str(account.get('name') or '') or ledger_name
 
     transport, token = _transport_for(provider, user_id)
-    as_of = as_of or today_shanghai().isoformat()
 
     if mode == MODE_OPENING:
         holdings = _fetch_holdings(transport, token, account)
@@ -584,6 +589,9 @@ def preview_flows(
         raw = fetch_stock_rows(transport, token, account, start_day, end_day)
         rows = [map_stock_row(r, account_name=account_name, ledger_id=ledger_id, provider=provider) for r in raw]
 
+    # 基金按月拉取，起始月仍可能带出建仓日及以前的行：只保留建仓日之后的成交
+    rows = filter_rows_after_opening(rows, opening_date)
+
     assign_hashes(rows)
     with user_session() as db:
         mark_duplicates(db, ledger_id, rows)
@@ -594,6 +602,7 @@ def preview_flows(
         'account': account,
         'ledger': {'id': ledger_id, 'name': ledger_name},
         'ledger_empty': ledger_empty,
+        'opening_date': opening_date,
         'as_of': as_of,
         'counts': _counts(rows),
         'rows': rows,
@@ -623,9 +632,11 @@ def flow_policy(user_id: int, ledger_id: int) -> Optional[Dict[str, Any]]:
             return None
         ledger_name = ledger.name
     empty = ledger_is_empty(ledger_id)
+    opening_date = ledger_opening_date(ledger_id)
     return {
         'ledger': {'id': ledger_id, 'name': ledger_name},
         'ledger_empty': empty,
+        'opening_date': opening_date,
         'default_mode': MODE_OPENING if empty else MODE_HISTORY,
         'modes': [MODE_OPENING, MODE_HISTORY] if empty else [MODE_HISTORY],
     }
@@ -662,10 +673,13 @@ def commit_flows(rows: List[Dict[str, Any]], family_id: int) -> Dict[str, Any]:
     # 期初建仓只允许写进**空账本**：非空账本上它会作为 deposit 叠加到现有持仓，
     # 份额与成本被再记一遍（不能只靠前端隐藏入口，客户端可回传旧预览行）。
     _ensure_opening_targets_empty(rows)
+    # 期初建仓账本不能再回放建仓日及以前的历史流水（同样会把份额/成本叠一倍）
+    guard_history_commit(rows, ledger_ids)
     # 最后一道闸：库里已有的同一笔（含历史导入的无日期行）直接标重复，不再写第二遍
     mark_already_recorded(ledger_ids, rows)
     result = commit_import_rows(rows, family_id)
     _mark_source(rows, ledger_ids)
+    mark_opening_rows(rows, ledger_ids)
     return result
 
 

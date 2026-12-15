@@ -46,7 +46,11 @@
             @update:model-value="onRange"
           />
           <p class="scope-hint">
-            默认今年，可按需收窄；上游一次最多翻 20 页（约 4000 行）。
+            {{
+              policy?.opening_date
+                ? `开始日期需晚于建仓日 ${policy.opening_date}；该日及以前的成交已包含在期初持仓里。`
+                : "默认今年，可按需收窄；上游一次最多翻 20 页（约 4000 行）。"
+            }}
           </p>
         </div>
       </div>
