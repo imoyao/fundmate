@@ -138,6 +138,7 @@ def test_upstream_error_log_records_fields_without_leaking_token(monkeypatch):
 
 def test_generic_401_still_raises_connector_error(monkeypatch):
     """非白名单错误码的 401 保持原行为（通用文案），不误判成授权过期。"""
+
     def fake_request(method, url, data=None, headers=None, timeout=None):
         return _FakeResponse(401, {'code': 10001, 'message': 'signature invalid'})
 
@@ -145,8 +146,12 @@ def test_generic_401_still_raises_connector_error(monkeypatch):
     monkeypatch.setattr(ttskill.logger, 'warning', lambda *a, **k: None)
     try:
         ttskill.invoke_skill(
-            'token', 'ses_1', ttskill.generate_device_key()['device_private_key_pem'],
-            skill_id='TRADE_QUERY', skill_version='1.1.0', action='trade_detail',
+            'token',
+            'ses_1',
+            ttskill.generate_device_key()['device_private_key_pem'],
+            skill_id='TRADE_QUERY',
+            skill_version='1.1.0',
+            action='trade_detail',
         )
     except ttskill.ConnectorAuthError:
         raise AssertionError('非白名单 401 不应误判为授权过期')
