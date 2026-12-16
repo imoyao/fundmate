@@ -166,7 +166,7 @@ watch(() => [props.symbol, props.assetType], load, { immediate: true });
 
 .market-context-section {
   &__link {
-    font-size: var(--text-sm);
+    font-size: var(--text-small);
     color: var(--brand-ink);
     text-decoration: none;
 
@@ -177,13 +177,13 @@ watch(() => [props.symbol, props.assetType], load, { immediate: true });
 
   &__hint {
     margin: 0;
-    font-size: var(--text-sm);
+    font-size: var(--text-small);
     color: var(--text-secondary);
   }
 
   &__note {
     margin-left: var(--space-2);
-    font-size: var(--text-xs);
+    font-size: var(--text-label);
   }
 
   &__rows {
@@ -207,7 +207,7 @@ watch(() => [props.symbol, props.assetType], load, { immediate: true });
   }
 
   &__name {
-    font-size: var(--text-sm);
+    font-size: var(--text-small);
     color: var(--text-primary);
   }
 
@@ -218,7 +218,7 @@ watch(() => [props.symbol, props.assetType], load, { immediate: true });
   }
 
   &__share {
-    font-size: var(--text-xs);
+    font-size: var(--text-label);
     color: var(--text-secondary);
   }
 
@@ -259,13 +259,13 @@ watch(() => [props.symbol, props.assetType], load, { immediate: true });
   }
 
   &__stale {
-    font-size: var(--text-xs);
+    font-size: var(--text-label);
     color: var(--text-secondary);
   }
 
   &__foot {
     margin: var(--space-3) 0 0;
-    font-size: var(--text-xs);
+    font-size: var(--text-label);
     color: var(--text-secondary);
   }
 }
