@@ -1,39 +1,17 @@
 # -*- coding: utf-8 -*-
-"""持仓跨账本聚合通用范式（#1101 场外基金 / #1132 场内证券 共用）。
+"""持仓跨账户聚合通用范式（#1101 场外基金 / #1132 场内证券 共用）。
 
-把家族内某类资产的全部持仓（ownership_status='active'）按维度聚合成统一视图，
-供资产概览聚合卡片与下钻页（/funds、/stocks）使用。
+把家族内 active 持仓按维度聚合成统一视图，供资产概览卡片与下钻页使用。设计要点：
+- 零 schema 迁移：虚拟视图，不建表加列；溯源字段（快照日/分红/基金账户）读
+  `position_import_meta`（#1012）。基金管理人例外：该列是影子记录匹配键、归因后为 NULL，
+  故按 `symbol → funds.company_id → fund_companies.name` 组装，`fund_manager` 仅兜底。
+- 数据日期取 `snapshot_date`（导入对账日/Excel 份额日），不取「最新更新日」（会被手改）。
+- 市值口径（#1133）：基金/货基走 NavService 最新净值、其余走快照价；`nav_date` 与
+  `snapshot_date` 可分叉，前端据此双日期展示。净值统一由 `NavService` 批量取，禁止各自查。
+- 维度 `product`（按产品）/ `institution`（按销售机构）；原 `app` 维度已随 #1133 去掉。
 
-设计要点（#1133 结论）：
-- **零 schema 迁移**：聚合视图是「品类维度」的虚拟视图，不新建物理账本、不加列。
-  产品信息（快照日期 / 分红方式 / 基金账户等）来自 #1012 已建的 `position_import_meta` 表，
-  **基金管理人例外**：该表同名列是「影子记录」的匹配键、归因到渠道后按设计置 NULL，
-  故改由 `symbol → funds.company_id → fund_companies.name` 组装（2026-09-10），
-  `position_import_meta.fund_manager` 仅作兜底。本服务只负责 join 出来。
-- **数据日期口径**：取持仓快照日（`position_import_meta.snapshot_date`，即导入
-  对账日期 / Excel「份额日期」），**不取**「持仓最新更新日期」——用户可能手动改过，
-  两边必须拉平到同一时间基准。页面顶部展示最早的一笔（最滞后、最诚实）。
-- **市值口径（#1133 修复）**：
-  基金/货基用 **NavService 最新净值** 计算市值（与 ledger_service 口径一致）；
-  其他类型仍用快照价。响应体新增 ``nav_date`` 字段表示净值日期，
-  与 ``snapshot_date``（份额日期）分叉时前端可双日期展示。
-- **净值获取统一入口**：通过 :mod:`app.services.nav_service.NavService` 批量取值，
-  禁止再各自实现查 DailyWorth / 调 xalpha 的逻辑。
-  （见 NavService 模块 docstring 的迁移指引表）
-- **维度**：`product`（按产品）/ `institution`（按销售机构）。
-  原 `app`（按交易前端）维度已于 #1133 收敛去掉——其本质就是销售机构，属重复维度。
-
-两品类共享本文件，避免两份逻辑漂移：
-
-- 通用范式：:func:`aggregate_positions`
-- 场外基金（#1101，含 E 账户）：:func:`get_fund_aggregation` / ``FUND_ASSET_TYPES``
-- 场内证券（#1132，股票 + ETF + 可转债）：:func:`get_securities_aggregation` /
-  ``SECURITIES_ASSET_TYPES``
-
-历史说明：上述两个品类入口原为独立文件 ``fund_aggregation.py`` /
-``securities_aggregation.py``，各自只是本文件的薄封装（34~36 行），且为兼容历史 import
-还从私有函数 ``_position_market_value_cents`` 互相转发——属典型的「过度拆分」，
-已于 2026-09-09 合并回本模块，对外函数名与行为不变。
+两品类共用 :func:`aggregate_positions`，经 :func:`get_fund_aggregation` /
+:func:`get_securities_aggregation` 分流，避免两份口径漂移（2026-09-09 由独立薄封装合并而来）。
 """
 
 from __future__ import annotations
@@ -52,6 +30,9 @@ from app.services.nav_service import NavService
 
 # 🔄 市值口径收口（#1174）：三处派生计算统一委托此唯一入口，禁止再各写一套
 from app.services.position_valuation import market_value_cents
+
+# 作用域过滤经唯一出口（#2595）；局部导入避开 scope → aggregation 的潜在环。
+from app.services.scope import filter_positions_by_scope
 
 # 合法聚合维度（app 维度已废弃，见模块 docstring）
 AGGREGATION_DIMENSIONS = ('product', 'institution')
@@ -113,23 +94,23 @@ def _iso_date(value) -> str | None:
     return value.isoformat() if value is not None else None
 
 
-def _collect_rows(session, family_id: int, asset_types: tuple) -> list[dict]:
-    """取出该类资产的全部在管持仓，并 join 出展示所需的溯源字段。
-
-    一次批量查 `position_import_meta`（position_id IN ...）后再内存映射，
-    避免逐笔查询造成 N+1。
-
-    🔄 市值口径（#1133 修复）：基金/货基通过 NavService 取最新净值计算市值，
-       与 ledger_service / XIRR 口径一致，消除「账本页和聚合页显示不同市值」的 bug。
+def _collect_rows(
+    session, family_id: int, asset_types: tuple, *, ledger_id: int | None = None,
+    portfolio_id: int | None = None,
+) -> list[dict]:
+    """取在管持仓并 join 溯源字段；批量读 meta 避免 N+1。
+    市值口径（#1133）基金/货基经 NavService 取最新净值，与 XIRR 同源。
+    三级作用域经 `filter_positions_by_scope` 唯一出口（互斥+显式覆盖继承+归属校验），
+    两参数皆空 = 家庭全量（默认不变）。
     """
-    positions = (
-        session.query(Position)
-        .filter(
-            Position.family_id == family_id,
-            Position.asset_type.in_(asset_types),
-            Position.ownership_status == 'active',
-        )
-        .all()
+    positions = session.query(Position).filter(
+        Position.family_id == family_id,
+        Position.asset_type.in_(asset_types),
+        Position.ownership_status == 'active',
+    ).all()
+    # 互斥 / 组合归属校验都委托唯一出口；不手写 SQL（否则双传各自过滤成空、绕过互斥）。
+    positions = filter_positions_by_scope(
+        session, family_id, positions, ledger_id=ledger_id, portfolio_id=portfolio_id
     )
     if not positions:
         return [], None
@@ -439,6 +420,8 @@ def aggregate_positions(
     fund_type: str | None = None,
     asset_type: str | None = None,
     breakdown_by: str = 'fund_type',
+    ledger_id: int | None = None,
+    portfolio_id: int | None = None,
 ) -> dict:
     """聚合某类资产的持仓（#1101 / #1132 共用入口）。
 
@@ -455,7 +438,8 @@ def aggregate_positions(
         asset_type: 证券类型精确筛选（stock/etf/bond）；基金侧不传此参数。
             与 fund_type 互斥地作用于行级过滤，配合证券侧类型 Tab（#1266 / #1264）。
         breakdown_by: 资产构成环形图的聚类维度（#1264）。
-            'fund_type'（默认，基金侧按小类名）/ 'asset_type'（证券侧按股票/ETF/可转债）。
+            'fund_type'（默认）/ 'asset_type'（证券侧）。
+        ledger_id / portfolio_id: 三级作用域（#2595）；互斥，组合级经唯一出口校验归属。
 
     Returns:
         {
@@ -475,7 +459,9 @@ def aggregate_positions(
     if dimension not in AGGREGATION_DIMENSIONS:
         dimension = 'product'
 
-    rows, nav_date_global = _collect_rows(session, family_id, asset_types)
+    rows, nav_date_global = _collect_rows(
+        session, family_id, asset_types, ledger_id=ledger_id, portfolio_id=portfolio_id
+    )
 
     # ── fund_type 分布统计（基于全量 rows，不受 keyword/fund_type 筛选影响，
     #    供前端动态生成类型 Tab：#1224）──

@@ -10,12 +10,27 @@ basis 隔离、两个重叠度算法、覆盖率与缺口清单、降级契约�
 """
 
 from apiflask import APIBlueprint
-from flask import jsonify
+from flask import jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import get_db
 from app.services.holding_correlation import portfolio_holding_correlation
 from app.services.holding_overlap import portfolio_holding_overlap
+from app.services.scope import ERR_MUTEX, ensure_portfolio
+
+
+def _scope_args(db, family_id: int) -> tuple[int | None, int | None]:
+    """读三级作用域 query 参数并校验归属（服务层吞异常降级，校验必须在视图层提前做）。
+
+    组合不存在 / 非本家庭 / 与账户档互斥 → ValueError，由各视图转 400。
+    """
+    ledger_id = request.args.get('ledger_id', type=int)
+    portfolio_id = request.args.get('portfolio_id', type=int)
+    if ledger_id is not None and portfolio_id is not None:
+        raise ValueError(ERR_MUTEX)
+    if portfolio_id is not None:
+        ensure_portfolio(db, family_id, portfolio_id)
+    return ledger_id, portfolio_id
 
 overlap_bp = APIBlueprint('fund_overlap', __name__, url_prefix='/api/funds/overlap')
 
@@ -49,8 +64,15 @@ def get_holding_overlap():
 
     无持仓 / 无持仓明细时返回空 ``pairs`` 列表（200），不 500。
     """
-    with get_db() as db:
-        data = portfolio_holding_overlap(db, get_family_id())
+    try:
+        with get_db() as db:
+            ledger_id, portfolio_id = _scope_args(db, get_family_id())
+            data = portfolio_holding_overlap(
+                db, get_family_id(), ledger_id=ledger_id, portfolio_id=portfolio_id
+            )
+    except ValueError as e:
+        # scope 参数冲突 / 组合不存在非本家庭（与 position_structure 端点同款 400）
+        return jsonify({'data': {}, 'message': str(e), 'error_code': 1001}), 400
     return jsonify({'data': data, 'message': 'ok'})
 
 
@@ -80,6 +102,12 @@ def get_holding_correlation():
     ``zero_variance``（净值无波动，Pearson 未定义）。``0`` 的意思是「无关」，
     与「无信息」天差地别。
     """
-    with get_db() as db:
-        data = portfolio_holding_correlation(db, get_family_id())
+    try:
+        with get_db() as db:
+            ledger_id, portfolio_id = _scope_args(db, get_family_id())
+            data = portfolio_holding_correlation(
+                db, get_family_id(), ledger_id=ledger_id, portfolio_id=portfolio_id
+            )
+    except ValueError as e:
+        return jsonify({'data': {}, 'message': str(e), 'error_code': 1001}), 400
     return jsonify({'data': data, 'message': 'ok'})
