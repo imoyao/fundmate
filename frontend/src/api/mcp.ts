@@ -455,6 +455,62 @@ export type McpFlowCommitResult = {
   errors: { symbol?: string; name?: string; error: string }[];
 };
 
+/** 异步流水预览任务（后端 POST 即 202 + 快照，前端按 task_id 轮询）。
+ *
+ * 为什么异步：天天基金详情拉取 120 条 × 0.6s ≈ 70s，超过本页旧同步请求的
+ * 60s 超时 ⇒「后端成功、前端报失败」。任务落在后端，刷新/离开页面结果不丢。
+ */
+export type McpFlowPreviewTask = {
+  task_id: number;
+  status: "running" | "success" | "error";
+  /** 仅建任务响应有意义：true = 复用了同账户正在跑的任务（连点/重试） */
+  reused: boolean;
+  provider: string;
+  account: { group: string; id: string; name?: string | null };
+  ledger_id: number;
+  mode: "history" | "opening";
+  /** 已拉详情条数 / 本批总数（缓存命中的不计入，用户无感）；success 时 done = total */
+  progress: { done: number; total: number };
+  /** 仅 success 时有值，结构同 McpFlowPreview */
+  result: McpFlowPreview | null;
+  /** 仅 error 时有值（后端已脱敏的中文原因，可直接展示） */
+  error: string | null;
+  created_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+};
+
+/** 发起一次异步流水预览：**立即返回 202 + 任务快照**，拉数在后台线程跑。
+ *
+ * 超时只覆盖「建任务」这一瞬间（15s），不覆盖实际取数——长等待交给轮询。
+ */
+export function startFlowPreviewTask(
+  provider: string,
+  data: {
+    account: { group: string; id: string };
+    account_name?: string;
+    ledger_id: number;
+    mode: "history" | "opening";
+    as_of?: string;
+    start?: string;
+    end?: string;
+  }
+) {
+  return http.request<McpEnvelope<McpFlowPreviewTask>>(
+    "post",
+    `/api/mcp/connections/${encodeURIComponent(provider)}/flows/preview/tasks/`,
+    { data, timeout: 15000 }
+  );
+}
+
+/** 查流水预览任务状态（轮询用）：含 progress；只读，超时保持全局 10s */
+export function fetchFlowPreviewTask(provider: string, taskId: number) {
+  return http.request<McpEnvelope<McpFlowPreviewTask>>(
+    "get",
+    `/api/mcp/connections/${encodeURIComponent(provider)}/flows/preview/tasks/${taskId}/`
+  );
+}
+
 /** 拉流水预览（**不写库**）。
  *
  * 单独放宽超时：股票流水一年 3 页（每页 200 行），实测 3~6 秒；全局 10 秒在
