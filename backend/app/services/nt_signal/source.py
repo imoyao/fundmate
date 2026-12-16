@@ -103,6 +103,16 @@ def _valid(data: Any) -> bool:
     )
 
 
+def read_cached_dashboard() -> Optional[Dict[str, Any]]:
+    """只读磁盘缓存（任何年龄），**绝不回源第三方**。
+
+    与 fetch_dashboard 的区别：不拉网络、不写缓存——探市概览是首屏，
+    不为一张锚点卡承担外部慢请求；缓存缺失（job 没跑过）返回 None，
+    由端点转 data=null 空态。
+    """
+    return _read_cache(max_age_hours=None)
+
+
 def fetch_dashboard(force: bool = False) -> Optional[Dict[str, Any]]:
     """取 dashboard（优先缓存，失败降级为任意旧缓存；不可用返回 None，绝不抛）。
 

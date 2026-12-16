@@ -42,3 +42,28 @@ export function updateNtSignalSubscription(data: NtSignalSubscriptionPayload) {
     { data }
   );
 }
+
+/**
+ * 探市概览锚点卡摘要（GET `/api/nt-signal/overview/`，免登录）。
+ * 后端只读磁盘缓存（不回源第三方），缓存缺失返回 data=null → 前端渲染空态。
+ */
+export interface NtSignalOverview {
+  /** 信号日（T+1 最新交易日，YYYY-MM-DD） */
+  signal_date: string;
+  /** 该日 |z| 最大的核心类别（不限阈值，|z|<3 由前端结论行区分）；无有效数据为 null */
+  top_mover: {
+    category: string;
+    name: string;
+    direction: NtSignalDirection;
+    z: number;
+  } | null;
+  /** top_mover 的档位（P1 极端 / P2 异动）；未及异动阈值为 null */
+  max_level: NtSignalLevel | null;
+}
+
+export function getNtSignalOverview() {
+  return http.request<ApiResponse<NtSignalOverview | null>>(
+    "get",
+    "/api/nt-signal/overview/"
+  );
+}

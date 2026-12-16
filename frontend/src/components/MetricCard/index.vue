@@ -19,6 +19,7 @@
       <TemperatureLevelBadge
         v-if="level"
         :level="level"
+        :tone="levelTone || undefined"
         :size="featured ? 'md' : 'sm'"
         class="metric-card__badge"
       />
@@ -47,6 +48,12 @@ const props = withDefaults(
     value?: number | string | null;
     unit?: string;
     level?: string;
+    /**
+     * 等级徽章色调：缺省按 level 文本推断（偏低/低估→绿，偏高/高估→红，其余→暖沙金）。
+     * 供「P1/P2」这类非温度语义的等级显式指定色调（如国家队锚点卡：护盘红/减持绿），
+     * 传了即覆盖文本推断；不传时行为与旧版完全一致。
+     */
+    levelTone?: "low" | "mid" | "high";
     caption?: string;
     featured?: boolean;
     /**
@@ -65,6 +72,7 @@ const props = withDefaults(
     value: null,
     unit: "",
     level: "",
+    levelTone: "" as "low" | "mid" | "high",
     caption: "",
     featured: false,
     valueColor: ""
