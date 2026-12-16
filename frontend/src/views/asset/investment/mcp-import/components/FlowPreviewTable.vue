@@ -100,15 +100,17 @@
               </template>
             </dl>
           </template>
-          <!-- P4 §2.3 补录出口：这一行不会自动导入，给「核对无误后人工补上」
-               的最低可用路径——原始数据一键复制（TSV，可贴 Excel/备注核对），
-               再跳手动记账。不做表单预填：manual 页预填是 position-id 语义，
-               与「凭空补一笔」不同构（见设计文档）。 -->
+          <!-- P4 §2.3 补录出口 + 独立卡「错误行补录预填」：这一行不会自动导入，
+               给「核对无误后人工补上」的路径——原始数据一键复制（TSV，可贴
+               Excel/备注核对），再跳手动记账并把上游 raw 带过去（一次性快照，
+               不猜操作类型、不自动提交，见 docs/design/error-row-prefill.md）。 -->
           <div class="flow-error__actions">
             <el-button plain @click="copyRaw(asRow(row))">
               复制原始数据
             </el-button>
-            <el-button plain @click="goManualEntry">去手动记账补录</el-button>
+            <el-button plain @click="goManualEntry(asRow(row))">
+              去手动记账补录
+            </el-button>
           </div>
         </el-popover>
         <ImportStatusTag v-else-if="asRow(row).is_duplicate" variant="info">
@@ -134,6 +136,7 @@ import {
   friendlyError,
   type RawEntry as RawEntryOf
 } from "./flowErrorCopy";
+import { buildErrorPrefill, saveErrorPrefill } from "./errorPrefill";
 import type { KeyedFlowRow } from "../mcpFlowTypes";
 
 defineOptions({ name: "McpFlowPreviewTable" });
@@ -234,7 +237,25 @@ async function copyRaw(row: KeyedFlowRow): Promise<void> {
 
 const router = useRouter();
 
-function goManualEntry(): void {
+/**
+ * 错误行 → 手动记账补录（设计 docs/design/error-row-prefill.md）。
+ *
+ * 只把「上游原始数据」写进一次性会话快照，不猜操作类型、不自动提交：
+ * 错误行最常见的原因就是上游操作名未映射，前端再猜一遍 = 第二套口径。
+ */
+function goManualEntry(row: KeyedFlowRow): void {
+  saveErrorPrefill(
+    buildErrorPrefill({
+      raw: row.raw,
+      opName: String(row.raw?.opName ?? row.op_type ?? ""),
+      ledgerId: row.ledger_id,
+      symbol: row.symbol,
+      name: row.name,
+      tradeDate: row.trade_date,
+      error: row.error
+    }),
+    window.sessionStorage
+  );
   router.push("/investment/manual");
 }
 </script>
