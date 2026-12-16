@@ -50,7 +50,7 @@
           }}
         </p>
 
-        <table class="fund-compare__table">
+        <table class="detail-table">
           <caption class="fund-compare__caption">
             {{
               pair.fund_name_a
@@ -63,20 +63,28 @@
           <thead>
             <tr>
               <th scope="col">指标</th>
-              <th scope="col">{{ pair.fund_name_a }}</th>
-              <th scope="col">{{ pair.fund_name_b }}</th>
+              <th scope="col" class="detail-table__num">
+                {{ pair.fund_name_a }}
+              </th>
+              <th scope="col" class="detail-table__num">
+                {{ pair.fund_name_b }}
+              </th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="row in COMPARE_METRIC_ROWS" :key="row.key">
               <th scope="row">{{ row.label }}</th>
-              <td>{{ cellValue(0, row) }}</td>
-              <td>{{ cellValue(1, row) }}</td>
+              <td class="detail-table__num">{{ cellValue(0, row) }}</td>
+              <td class="detail-table__num">{{ cellValue(1, row) }}</td>
             </tr>
             <tr>
               <th scope="row">持有年化 XIRR</th>
-              <td>{{ formatCompareXirr(data.funds[0]?.xirr) }}</td>
-              <td>{{ formatCompareXirr(data.funds[1]?.xirr) }}</td>
+              <td class="detail-table__num">
+                {{ formatCompareXirr(data.funds[0]?.xirr) }}
+              </td>
+              <td class="detail-table__num">
+                {{ formatCompareXirr(data.funds[1]?.xirr) }}
+              </td>
             </tr>
           </tbody>
         </table>
@@ -248,39 +256,11 @@ watch(
     color: var(--text-secondary);
   }
 
-  &__table {
-    width: 100%;
-    border-collapse: collapse;
-  }
-
   &__caption {
     padding-bottom: 6px;
     color: var(--text-tertiary-ink);
     text-align: left;
     caption-side: top;
-  }
-
-  &__table th,
-  &__table td {
-    padding: 8px 6px;
-    font-size: var(--text-small);
-    text-align: right;
-    border-bottom: 1px solid var(--divider-default);
-  }
-
-  &__table th:first-child {
-    color: var(--text-secondary);
-    text-align: left;
-  }
-
-  &__table td {
-    font-variant-numeric: tabular-nums;
-    color: var(--text-primary);
-  }
-
-  &__table thead th {
-    font-weight: 600;
-    color: var(--text-primary);
   }
 
   &__note {
