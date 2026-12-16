@@ -177,7 +177,6 @@ const cardCheckStates = computed(() => ({
         <el-button
           v-if="transferNote && !transferNote.warn"
           class="ov-note-action"
-          size="small"
           link
           type="primary"
           @click="toggleAllTransferRows"

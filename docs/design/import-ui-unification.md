@@ -1,6 +1,6 @@
 # 导入页 UI 统一（文件导入 × 连接器流水导入）
 
-> 状态：实施中（2026-12-16，P4 第一步）
+> 状态：实施中（2026-12-16，P4 第二步）
 > 上游文档：`docs/dev/unified-connectors-and-import.md` §1.3 / §3.4
 > 参照模式：`docs/design/account-dialog-form.md`（档位判定 + 量测基线）
 
@@ -33,10 +33,16 @@ Element Plus 高度映射：`large`=40px、`default`=32px、`small`=24px。
 
 ### 2.2 状态标签共享组件
 
-- 新组件 `import/components/ImportStatusTag.vue`：`variant: new | dup | error` + 默认 slot 文案；样式单一真相源（语义色、圆角、focus-visible）；
-- `mcp-import/FlowPreviewTable.vue` 三态（新增 / 本地已有 / 无法导入）换用；
-- `import/` 页状态列有交互语义（修正入口、代码匹配），**本期不动**，二期收敛到同一组件；
-- 放在 `import/components/` 而非全局 `components/`：两个消费方都在 `asset/investment/` 子树（`mcp-import` 已从这里导入 `ImportFlowCard`，先例成立），避免污染全局命名空间。
+- 新组件 `import/components/ImportStatusTag.vue`：`variant` 四语义色
+  `success | warning | info | danger`（二期起，与 EP type / colors.css 语义
+  token 对齐）+ `appearance` 双形态（`text`=纯文字，mcp-import 预览表既有视觉；
+  `pill`=胶囊，内部渲染 el-tag，import/ 页状态列既有视觉）；
+- 业务映射留各页，组件只管视觉：mcp-import 三态直传 variant；import/ 页
+  `StatusKind → variant` 唯一映射在 `composables/statusVariant.ts`
+  （`Record<StatusKind, …>`，状态种类漏配色即编译错，配套 `statusVariant.spec.ts`）；
+- `mcp-import/FlowPreviewTable.vue` 三态（new→success / dup→info / error→danger）
+  与 `import/StatusCell.vue` 11 分支（一期未动的交互列）二期均收敛到本组件，
+  tooltip / 交互语义原样保留在 usage 处。
 
 ### 2.3 错误行补录出口
 
@@ -53,15 +59,27 @@ popover 在「上游原始数据」之后追加两个动作：
 
 | 规则 | 判定 | 形态 |
 |---|---|---|
-| R1 `size="small"` 计数 | 按文件基线只减不增，新增即挂 PR | 基线 `scripts/import-ui-baseline.json`，`--report` 回写 |
+| R1 `size="small"` 计数（**仅 el-button 开标签内**） | 按文件基线只减不增，新增即挂 PR | 基线 `scripts/import-ui-baseline.json`，`--report` 回写 |
 | R2 `font-size: *em` 计数 | 同上（px 已由 stylelint 全局禁，不重复） | 同上 |
 | R3 el-button 高度覆盖（`height`/`min-height` 直接声明在 `.el-button` 选择器内） | 同上 | 同上 |
+
+**R1 口径修正（二期，2026-12-16）**：一期用字符串正则抓任意 `size="small"`，
+把 el-tag(21) / el-table(4) / el-input(3) / el-select(5) / el-date-picker(1) /
+SegmentedControl(2) 的 small 也误计入 84 处基线——这些是表格行密度语义
+（20px 紧凑标签、单元格输入框），**不是按钮档位债**。二期收窄为「el-button
+开标签内」（引号感知扫描，属性值含 `>` 如 `v-if="…length > 1"` 不截断），
+非按钮组件移出扫描；同期 48 处按钮档全部升至 `default`（删属性即缺省档），
+按钮档清零为终态达成。el-tag 的 small 不在两档判定管辖内（§2.1 只约束按钮）。
 
 基线策略照 `guard_service_size.py`：**只减不增**（当前计数即天花板），回归网 `scripts/tests/test_guard_import_ui.py` 含新增违规 GROW 探针与基线贴合校验。CI 接线：加进「前端设计语言回潮」守卫 job（不新增 job，`gate.needs` 不动），`changes.frontend` filter 登记 script + baseline + 回归网三件（不登记则「只改守卫」的 PR 静默不跑）。
 
 ## 三、验收判据
 
-- [ ] `ImportStatusTag` 两页语义一致；mcp-import 预览表三态视觉与改前等价（截图目视）
-- [ ] 错误行 popover：复制剪贴板内容为 TSV；跳转 `/investment/manual` 可达
-- [ ] 守卫：当前基线全绿；人为新增 `size="small"` 时挂 PR（回归网 GROW 探针证明）
-- [ ] CI：frontend job 唤起 filter 覆盖守卫三件；全部门禁绿
+- [x] `ImportStatusTag` 两页语义一致：variant 统一为四语义色词汇；mcp-import
+      预览表三态视觉与改前等价（text 形态样式原样迁出）；import/ 页状态列
+      pill 形态即 el-tag 壳（视觉等价），tooltip / 交互原样保留
+- [x] 错误行 popover：复制剪贴板内容为 TSV；跳转 `/investment/manual` 可达（一期）
+- [x] 守卫：R1 收窄到 el-button（回归网含 el-tag 不计数 / 多行 / 属性值含 `>`
+      探针）；按钮档 `size="small"` 清零（48→0），基线回写；人为新增
+      `size="small"` 时挂 PR（回归网 GROW 探针证明）
+- [x] CI：frontend job 唤起 filter 覆盖守卫三件（一期）；全部门禁绿

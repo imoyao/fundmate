@@ -154,7 +154,6 @@ function handleToggleIgnore(row: unknown): void {
                 v-if="missingField(row)"
                 link
                 type="primary"
-                size="small"
                 @click="handleStartEdit(row)"
                 >补全</el-button
               >
@@ -162,7 +161,6 @@ function handleToggleIgnore(row: unknown): void {
                 v-if="!row._ignored"
                 link
                 type="danger"
-                size="small"
                 @click="handleToggleIgnore(row)"
                 >忽略</el-button
               >
@@ -170,7 +168,6 @@ function handleToggleIgnore(row: unknown): void {
                 v-else
                 link
                 type="primary"
-                size="small"
                 @click="handleToggleIgnore(row)"
                 >恢复</el-button
               >

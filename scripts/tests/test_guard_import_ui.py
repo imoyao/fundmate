@@ -91,6 +91,79 @@ def test_grow_small_size_fails(sandbox: Path) -> None:
     assert "small: 1 > 基线 0" in out
 
 
+def test_non_button_small_not_counted(sandbox: Path) -> None:
+    """R1 收窄（二期）：el-tag / el-table / el-input 的 size="small" 是行内
+    密度语义，不是按钮档位债——不计数、不进基线（修正早期字符串正则误伤）。"""
+    body = (
+        '<el-tag size="small">重复</el-tag>\n'
+        '<el-table size="small" />\n'
+        '<el-input size="small" />\n'
+        '<el-button-group><el-button>a</el-button></el-button-group>\n'
+    )
+    p = _write_vue(sandbox, "tags.vue", body)
+    _seed_baseline(
+        sandbox,
+        {
+            p.relative_to(sandbox).as_posix(): {
+                "small": 0,
+                "em_font": 0,
+                "btn_height": 0,
+            }
+        },
+    )
+
+    code, out = _run([])
+    assert code == 0
+    assert "small" not in out  # 无计数漂移提示
+
+
+def test_multiline_el_button_small_counted(sandbox: Path) -> None:
+    """多行属性的 el-button 开标签也能命中（扫描器跨行匹配）。"""
+    p = _write_vue(
+        sandbox,
+        "multi.vue",
+        '<el-button\n  link\n  size="small"\n  @click="x">补全</el-button>',
+    )
+    _seed_baseline(
+        sandbox,
+        {
+            p.relative_to(sandbox).as_posix(): {
+                "small": 0,
+                "em_font": 0,
+                "btn_height": 0,
+            }
+        },
+    )
+
+    code, out = _run([])
+    assert code == 1
+    assert "small: 1 > 基线 0" in out
+
+
+def test_button_tag_with_gt_in_attr_value_counted(sandbox: Path) -> None:
+    """开标签属性值内含 ``>``（v-if 比较）不截断：裸 ``[^>]*>`` 会在
+    ``rows.length > 1`` 处提前收口、把 size 漏在匹配段外（二期修掉的盲区）。"""
+    p = _write_vue(
+        sandbox,
+        "gt.vue",
+        '<el-button\n  v-if="rows.length > 1"\n  size="small"\n  @click="x"\n>\n  批量\n</el-button>',
+    )
+    _seed_baseline(
+        sandbox,
+        {
+            p.relative_to(sandbox).as_posix(): {
+                "small": 0,
+                "em_font": 0,
+                "btn_height": 0,
+            }
+        },
+    )
+
+    code, out = _run([])
+    assert code == 1
+    assert "small: 1 > 基线 0" in out
+
+
 def test_grow_em_font_fails(sandbox: Path) -> None:
     """R2 GROW：新增 font-size em 必红；px/rem/% 不在判据内（stylelint 分工）。"""
     p = _write_vue(

@@ -45,7 +45,35 @@ BASELINE_PATH = REPO_ROOT / "scripts" / "import-ui-baseline.json"
 SCAN_SUFFIXES = {".vue", ".ts"}
 
 # R1：违规按钮档（24px）。`large` / `default` 是合法两档，不在扫描范围。
+# 只抓 el-button 开标签内的 size="small"（二期收窄）：el-tag / el-table /
+# el-input / el-select / el-date-picker / SegmentedControl 的 small 是表格行
+# 密度语义（20px 紧凑标签、单元格输入框等），不是按钮档位债——早期字符串
+# 正则把它们误计入基线（84 处里按钮只占 48），口径修正后移出扫描。
 SMALL_SIZE_RE = re.compile(r"size=[\"']small[\"']")
+
+
+def _iter_button_open_tags(text: str):
+    """逐个产出 ``<el-button …>`` 开标签全文。
+
+    不用 ``<el-button\\b[^>]*>``：开标签属性值里可以出现 ``>``（如
+    ``v-if=\"rows.length > 1\"``），裸 ``[^>]*`` 会在那里提前截断，把
+    size 属性漏在匹配段之外（守卫盲区）。这里逐字符扫描、跳过引号内的
+    ``>``，只认真正的标签收口。
+    """
+    for m in re.finditer(r"<el-button\b", text):
+        i = m.end()
+        quote = None
+        while i < len(text):
+            ch = text[i]
+            if quote:
+                if ch == quote:
+                    quote = None
+            elif ch in ("\"", "'"):
+                quote = ch
+            elif ch == ">":
+                yield text[m.start() : i + 1]
+                break
+            i += 1
 
 # R2：em 字号（px 已由 stylelint 全局禁，rem/% 是全仓放行惯用法不重复管）
 EM_FONT_RE = re.compile(r"font-size\s*:\s*[0-9]+(?:\.[0-9]+)?em\b")
@@ -59,7 +87,9 @@ HEIGHT_DECL_RE = re.compile(r"(?<![-\w])(?:min-height|max-height|height)\s*:")
 def _scan_file(path: Path) -> dict[str, int]:
     text = path.read_text(encoding="utf-8", errors="replace")
     metrics = {
-        "small": len(SMALL_SIZE_RE.findall(text)),
+        "small": sum(
+            1 for tag in _iter_button_open_tags(text) if SMALL_SIZE_RE.search(tag)
+        ),
         "em_font": len(EM_FONT_RE.findall(text)),
         "btn_height": 0,
     }

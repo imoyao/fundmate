@@ -73,7 +73,7 @@ function backToBatch() {
         <span class="bfd-top-hint">
           正在逐条处理该分区的问题行；输入后点【应用】生效
         </span>
-        <el-button size="small" @click="backToBatch">返回分类批量</el-button>
+        <el-button @click="backToBatch">返回分类批量</el-button>
       </div>
 
       <p v-if="singleResolvedHint" class="bf-empty">
