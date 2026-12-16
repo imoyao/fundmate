@@ -88,6 +88,18 @@ export function isStockAssetType(assetType: string): boolean {
   return STOCK_ASSET_TYPES.includes(assetType);
 }
 
+/**
+ * 金额是否允许为负（目前只有红利税：库里存负值，表格按展示口径取正）。
+ *
+ * `el-input-number` 传 `min=0` 时会把负的 `modelValue` **夹成 0 并回写**，
+ * 于是打开弹窗就把 −3.80 改写为 0，点保存后数据真的被抹掉（2026-12-16 实测）。
+ * 这里按「类型或原值」识别，避免只认类型时漏掉历史脏数据。
+ */
+export function allowsNegativeAmount(record: TxnRecordLike): boolean {
+  const type = (record?.txn_type || record?.type || "").toLowerCase();
+  return type === "dividend_tax" || Number(record?.amount) < 0;
+}
+
 /** 份额 / 数量的步进与精度：基金 4 位小数，股票 1 股 */
 export function quantityMeta(assetType: string): {
   precision: number;
