@@ -341,3 +341,45 @@ describe("懒加载接线：锚点常驻，内容懒挂", () => {
     }
   });
 });
+
+/**
+ * 2026-12-16 口径交互复盘：hint 说事实（不复述选中项）、对象切换读起来像
+ * 「当前是谁 + 切换」而不是表单下拉、从侧栏再进能恢复上次有效口径。
+ * vitest 跑在 node 环境不挂载组件，沿用本文件源码断言范式。
+ */
+describe("口径切换条交互回归（2026-12-16）", () => {
+  const scopeSource = read("../composables/useAnalysisPageScope.ts");
+  const barSource = read("../../../components/ScopeBar/index.vue");
+  const stripped = (src: string) =>
+    src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+
+  it("hint 只说实际取到的事实，不再复述下拉选中项", () => {
+    const body = stripped(scopeSource);
+    expect(body).not.toContain("只看 ${hit.name}");
+    expect(body).not.toContain("选择${noun}后取数");
+    expect(body).toContain("account_count");
+    expect(body).toContain("position_count");
+    expect(body).toContain("last_used_at");
+  });
+
+  it("记住上次口径但让 URL 深链优先，且恢复前校验 id 仍存在", () => {
+    const body = stripped(scopeSource);
+    expect(body).toContain("fundmate:analysis-scope");
+    expect(body).toContain("route.query.scope");
+    expect(body).toContain("restoreScope");
+    expect(body).toMatch(/list\.some\(o => o\.id === stored\.id\)/);
+  });
+
+  it("对象切换是 chip + 可搜索面板，不再是空占位 el-select", () => {
+    const body = stripped(barSource);
+    expect(body).not.toMatch(/<el-select\b/);
+    expect(body).toContain("scope-bar__chip");
+    expect(body).toContain("scope-bar__options");
+    expect(body).toContain("filteredOptions");
+  });
+
+  it("页头到口径条的间距不再叠成 64px", () => {
+    const body = stripped(page);
+    expect(body).toContain("padding: var(--space-2) 0 var(--space-compact)");
+  });
+});

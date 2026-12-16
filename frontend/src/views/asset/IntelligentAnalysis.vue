@@ -355,7 +355,9 @@ onMounted(async () => {
   position: sticky;
   top: 0;
   z-index: 10;
-  padding-block: var(--space-compact);
+
+  /* PageHeaderBar 已有 48px 下边距：上侧收到 8px，避免叠成 64px；下侧留 16px 给吸顶背景。 */
+  padding: var(--space-2) 0 var(--space-compact);
   background: var(--bg-surface);
 }
 
