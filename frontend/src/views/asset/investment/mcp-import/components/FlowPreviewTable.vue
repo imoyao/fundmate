@@ -73,14 +73,14 @@
           popper-class="flow-error-popper"
         >
           <template #reference>
-            <button
-              type="button"
-              class="flow-state is-err"
+            <ImportStatusTag
+              variant="error"
+              interactive
               :title="asRow(row).error || undefined"
               :aria-label="`无法导入：${asRow(row).error}`"
             >
               无法导入
-            </button>
+            </ImportStatusTag>
           </template>
           <p class="flow-error__title">无法导入的原因</p>
           <p class="flow-error__text">{{ asRow(row).error }}</p>
@@ -100,11 +100,21 @@
               </template>
             </dl>
           </template>
+          <!-- P4 §2.3 补录出口：这一行不会自动导入，给「核对无误后人工补上」
+               的最低可用路径——原始数据一键复制（TSV，可贴 Excel/备注核对），
+               再跳手动记账。不做表单预填：manual 页预填是 position-id 语义，
+               与「凭空补一笔」不同构（见设计文档）。 -->
+          <div class="flow-error__actions">
+            <el-button plain @click="copyRaw(asRow(row))">
+              复制原始数据
+            </el-button>
+            <el-button plain @click="goManualEntry">去手动记账补录</el-button>
+          </div>
         </el-popover>
-        <span v-else-if="asRow(row).is_duplicate" class="flow-state is-dup">
+        <ImportStatusTag v-else-if="asRow(row).is_duplicate" variant="dup">
           本地已有
-        </span>
-        <span v-else class="flow-state is-new">新增</span>
+        </ImportStatusTag>
+        <ImportStatusTag v-else variant="new">新增</ImportStatusTag>
       </template>
     </el-table-column>
   </el-table>
@@ -112,9 +122,13 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import { useRouter } from "vue-router";
+import { ElMessage } from "element-plus";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import ImportStatusTag from "@/views/asset/investment/import/components/ImportStatusTag.vue";
 import { useEnumLabels } from "@/composables/useEnumLabels";
 import { PRICE_PLACEHOLDER, formatPrice } from "@/utils/pricePrecision";
+import { buildRawCopyText, type RawEntry as RawEntryOf } from "./flowErrorCopy";
 import type { KeyedFlowRow } from "../mcpFlowTypes";
 
 defineOptions({ name: "McpFlowPreviewTable" });
@@ -219,7 +233,7 @@ const RAW_HIDDEN = new Set([
   "commissionRate"
 ]);
 
-type RawEntry = { label: string; value: string };
+type RawEntry = RawEntryOf;
 
 function rawEntries(row: KeyedFlowRow): RawEntry[] {
   const raw = row.raw;
@@ -240,36 +254,31 @@ function rawEntries(row: KeyedFlowRow): RawEntry[] {
     .forEach(key => push(key, key));
   return entries;
 }
+
+/** P4 §2.3：原始数据复制为 TSV（键\t值），可贴 Excel / 备注核对 */
+async function copyRaw(row: KeyedFlowRow): Promise<void> {
+  const text = buildRawCopyText(rawEntries(row));
+  if (text === null) {
+    ElMessage.warning("该行没有可复制的原始数据");
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    ElMessage.success("已复制原始数据，可粘贴到备注核对");
+  } catch {
+    ElMessage.error("复制失败，请手动摘录");
+  }
+}
+
+const router = useRouter();
+
+function goManualEntry(): void {
+  router.push("/investment/manual");
+}
 </script>
 
 <style scoped>
-.flow-state {
-  font-size: var(--text-label);
-}
-
-.flow-state.is-new {
-  color: var(--color-success);
-}
-
-.flow-state.is-dup {
-  color: var(--text-secondary);
-}
-
-.flow-state.is-err {
-  padding: 0;
-  font: inherit;
-  color: var(--color-danger-ink);
-  text-decoration: underline dotted;
-  text-underline-offset: 2px;
-  cursor: pointer;
-  background: none;
-  border: 0;
-
-  &:focus-visible {
-    outline: none;
-    box-shadow: var(--focus-ring);
-  }
-}
+/* 状态标签视觉已收敛到共享组件 ImportStatusTag（P4 §2.2），此处只留 popover 内部排版 */
 
 .flow-error__title {
   margin: 0 0 var(--space-1);
@@ -312,5 +321,13 @@ function rawEntries(row: KeyedFlowRow): RawEntry[] {
   margin: 0;
   color: var(--text-primary);
   overflow-wrap: anywhere;
+}
+
+.flow-error__actions {
+  display: flex;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  margin-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
 }
 </style>
