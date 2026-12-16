@@ -57,14 +57,19 @@
           </p>
         </div>
         <div class="preview-main__tools">
-          <el-button
-            plain
-            :type="onlyImportable ? 'primary' : 'default'"
-            :aria-pressed="onlyImportable"
-            @click="emit('update:only-importable', !onlyImportable)"
+          <el-radio-group
+            :model-value="viewFilter"
+            size="small"
+            @update:model-value="onFilterChange"
           >
-            只看导入数据（{{ checkedCount }}）
-          </el-button>
+            <el-radio-button value="all">全部</el-radio-button>
+            <el-radio-button value="selected"
+              >只看导入数据（{{ checkedCount }}）</el-radio-button
+            >
+            <el-radio-button v-if="counts.error" value="error"
+              >只看无法导入（{{ counts.error }}）</el-radio-button
+            >
+          </el-radio-group>
           <span class="preview-main__page"
             >第 {{ page }} / {{ pageCount }} 页</span
           >
@@ -129,14 +134,15 @@ defineProps<{
   visibleTotal: number;
   checkedCount: number;
   committing: boolean;
-  onlyImportable: boolean;
+  /** 表格筛选：全部 / 只看已选 / 只看无法导入 */
+  viewFilter: "all" | "selected" | "error";
 }>();
 
 const emit = defineEmits<{
   toggle: [row: KeyedFlowRow];
   "toggle-page": [value: boolean];
   "update:page": [value: number];
-  "update:only-importable": [value: boolean];
+  "update:view-filter": [value: "all" | "selected" | "error"];
   back: [];
   commit: [];
 }>();
@@ -153,6 +159,13 @@ function onTogglePage(value: boolean): void {
 
 function onPageChange(value: number): void {
   emit("update:page", value);
+}
+
+/** el-radio-group 回调是宽泛的 string|number|boolean，收窄到本组件的三态。 */
+function onFilterChange(value: string | number | boolean): void {
+  if (value === "all" || value === "selected" || value === "error") {
+    emit("update:view-filter", value);
+  }
 }
 </script>
 

@@ -59,7 +59,9 @@ export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
   const checked = ref<Set<string>>(new Set());
   const page = ref(1);
   /** 预览表只显示本次已选（将写入账本）的行；默认关，避免漏勾新增行 */
-  const onlyImportable = ref(false);
+  /** 表格筛选：全部 / 只看已选导入 / 只看无法导入。默认全部。 */
+  type FlowViewFilter = "all" | "selected" | "error";
+  const viewFilter = ref<FlowViewFilter>("all");
   const result = ref<McpFlowCommitResult | null>(null);
   const errorText = ref("");
   const authFailed = ref(false);
@@ -111,11 +113,13 @@ export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
   const keyedRows = computed(() => keyFlowRows(preview.value?.rows ?? []));
 
   /** 过滤只作用于展示与分页，不改变勾选集合——取消勾选才真正移出导入清单 */
-  const visibleRows = computed(() =>
-    onlyImportable.value
-      ? keyedRows.value.filter(row => checked.value.has(row._key))
-      : keyedRows.value
-  );
+  const visibleRows = computed(() => {
+    if (viewFilter.value === "selected")
+      return keyedRows.value.filter(row => checked.value.has(row._key));
+    if (viewFilter.value === "error")
+      return keyedRows.value.filter(row => Boolean(row.error));
+    return keyedRows.value;
+  });
 
   const pageRows = computed(() =>
     visibleRows.value.slice(
@@ -134,13 +138,13 @@ export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
 
   function resetSelection(): void {
     checked.value = defaultCheckedKeys(preview.value?.rows ?? []);
-    onlyImportable.value = false;
+    viewFilter.value = "all";
     page.value = 1;
   }
 
-  /** 切换「只看导入数据」时回到第一页，否则会停在新视图不存在的页码上 */
-  function setOnlyImportable(value: boolean): void {
-    onlyImportable.value = value;
+  /** 切换筛选时回到第一页，否则会停在新视图不存在的页码上 */
+  function setViewFilter(value: FlowViewFilter): void {
+    viewFilter.value = value;
     page.value = 1;
   }
 
@@ -224,7 +228,7 @@ export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
     preview.value = null;
     checked.value = new Set();
     result.value = null;
-    onlyImportable.value = false;
+    viewFilter.value = "all";
     page.value = 1;
     step.value = 0;
     void loadPolicy();
@@ -246,7 +250,7 @@ export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
     loadPolicy,
     checked,
     page,
-    onlyImportable,
+    viewFilter,
     pageRows,
     pageCount,
     visibleTotal: computed(() => visibleRows.value.length),
@@ -260,6 +264,6 @@ export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
     restart,
     toggleRow,
     togglePage,
-    setOnlyImportable
+    setViewFilter
   };
 }
