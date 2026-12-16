@@ -60,6 +60,17 @@
       >
         {{ detailOpen ? "收起明细" : "查看明细" }}
       </el-button>
+      <!-- 只有配置重复才给 1:1 对比入口：份额重复不是「买重了两只基金」，
+           给它开对比抽屉会诱导用户卖掉本来正常的份额 -->
+      <el-button
+        v-if="!isWeak && pair.overlap_level === 'duplicate'"
+        text
+        size="small"
+        class="overlap-panel__compare"
+        @click="emit('compare', pair)"
+      >
+        1:1 对比
+      </el-button>
     </p>
 
     <template v-if="showStocks">
@@ -109,6 +120,10 @@ const props = withDefaults(
   }>(),
   { variant: "primary" }
 );
+
+const emit = defineEmits<{
+  compare: [pair: OverlapPair];
+}>();
 
 /** 主列表最多露 5 只，弱提醒展开就全给——弱提醒的用户正是在核对细节 */
 const PRIMARY_STOCK_LIMIT = 5;

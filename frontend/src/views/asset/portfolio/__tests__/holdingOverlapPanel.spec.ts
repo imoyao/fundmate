@@ -14,14 +14,19 @@ import {
   describeBasis,
   describeCaveats,
   describeCoverage,
+  describeOverlapFilters,
   describeOverlapLevel,
   describeOverlapTally,
   describePeriodMismatch,
   describeSkipped,
   describeWeakHint,
   describeWeakReason,
+  filterAndSortPairs,
   filterWeakPairs,
   formatAmountCents,
+  formatCompareMetric,
+  formatComparePercentile,
+  formatCompareXirr,
   formatJaccard,
   formatWeightedOverlap,
   pairKey,
@@ -438,5 +443,101 @@ describe("条目 key（拆分组件后主列表与弱提醒区共用）", () => 
     const ab = pairKey(pair({ fund_code_a: "110011", fund_code_b: "005827" }));
     const ba = pairKey(pair({ fund_code_a: "005827", fund_code_b: "110011" }));
     expect(ab).not.toBe(ba);
+  });
+});
+
+describe("分档筛选与重复金额排序（#3702 一期）", () => {
+  const mixed = () =>
+    data({
+      pairs: [
+        pair({
+          fund_code_a: "a",
+          fund_code_b: "b",
+          overlap_level: "duplicate",
+          overlap_amount_cents: 100
+        }),
+        pair({
+          fund_code_a: "c",
+          fund_code_b: "d",
+          overlap_level: "watch",
+          overlap_amount_cents: 900
+        }),
+        pair({
+          fund_code_a: "e",
+          fund_code_b: "f",
+          overlap_level: "same-series",
+          overlap_amount_cents: 500
+        }),
+        pair({
+          fund_code_a: "g",
+          fund_code_b: "h",
+          overlap_level: "low",
+          overlap_amount_cents: 50
+        })
+      ]
+    });
+
+  it("同一基金份额独立成档，不混进配置重复", () => {
+    const options = describeOverlapFilters(mixed());
+    expect(options.find(item => item.key === "sameSeries")?.count).toBe(1);
+    expect(options.find(item => item.key === "duplicate")?.count).toBe(1);
+    const sameSeries = filterAndSortPairs(mixed().pairs, "sameSeries");
+    expect(sameSeries).toHaveLength(1);
+    expect(sameSeries[0].overlap_level).toBe("same-series");
+    expect(filterAndSortPairs(mixed().pairs, "duplicate")).toHaveLength(1);
+  });
+
+  it("弱提醒档含 low/trivial，不含其余三档", () => {
+    const weak = filterAndSortPairs(mixed().pairs, "weak");
+    expect(weak).toHaveLength(1);
+    expect(weak[0].overlap_level).toBe("low");
+  });
+
+  it("筛选后仍以重复投入金额为第一排序键", () => {
+    expect(
+      filterAndSortPairs(mixed().pairs, "all").map(
+        item => item.overlap_amount_cents
+      )
+    ).toEqual([900, 500, 100, 50]);
+  });
+});
+
+describe("1:1 对比展示口径（#3702 一期）", () => {
+  it("XIRR 算不出时一律「—」，绝不画成 0.00%", () => {
+    expect(
+      formatCompareXirr({
+        xirr: null,
+        xirr_reason: "insufficient_cashflows",
+        cashflow_count: 1
+      })
+    ).toBe("—");
+    expect(
+      formatCompareXirr({
+        xirr: 0,
+        xirr_reason: "no_solution",
+        cashflow_count: 3
+      })
+    ).toBe("—");
+    expect(
+      formatCompareXirr({ xirr: 0, xirr_reason: null, cashflow_count: 0 })
+    ).toBe("—");
+    expect(
+      formatCompareXirr({ xirr: 0, xirr_reason: null, cashflow_count: 2 })
+    ).toBe("0.00%");
+    expect(
+      formatCompareXirr({
+        xirr: 0.0823,
+        xirr_reason: null,
+        cashflow_count: 5
+      })
+    ).toBe("8.23%");
+  });
+
+  it("绝对指标与同类分位缺数都显示「—」", () => {
+    expect(formatCompareMetric(null, true)).toBe("—");
+    expect(formatCompareMetric(1.2, false)).toBe("1.20");
+    expect(formatCompareMetric(-3.45, true)).toBe("-3.45%");
+    expect(formatComparePercentile(95)).toBe("同类前 5%");
+    expect(formatComparePercentile(undefined)).toBe("—");
   });
 });

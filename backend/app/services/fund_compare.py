@@ -1,0 +1,201 @@
+# -*- coding: utf-8 -*-
+"""基金 1:1 对比数据组装（配置重复抽屉一期，#3702）。
+
+只回答「这两只基金各自的客观指标是什么」，**不做**「卖 A 留 B」的强结论。
+三块数据各有独立的诚实降级：
+
+- 风险指标：只读 ``FundRiskMetrics`` 快照，且必须 ``caliber_version`` 匹配、
+  ``basis='acc_nav'``；口径不符 / 没跑过快照 → ``None``（前端显「—」），
+  绝不拿旧口径数字硬比，也不现算（对比是「有则展示」的加分项）。
+- 同类分位：走 ``peer_percentiles_for``（同类样本 < 5 时该指标缺席）；分位已按
+  「越大越好」归一，跨类型只比分位、不比绝对值。
+- XIRR：加分项。只有 ``xirr_reason is None && cashflow_count > 0`` 才出值，
+  否则 ``xirr=None``，绝不把「算不出」渲染成 0.00%。
+
+作用域（family / ledger / portfolio）由视图层校验后传入；服务层沿用既有
+「吞异常降级」纪律，不让某一维度缺数打断整块对比。
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, Optional
+
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from app.core.asset_types import EXCLUDED_ASSET_TYPES
+from app.domains.transactions.models import Transaction
+from app.services.common.symbol_scope import (
+    build_transaction_symbol_conditions,
+    query_positions_by_symbol,
+)
+from app.services.performance.calculators import (
+    _batch_get_position_values,
+    _calculate_xirr_for_cashflows,
+    _is_money_fund_for_pricing,
+)
+from app.services.performance.xirr_engine import generate_cashflows
+from app.services.scope import filter_positions_by_scope, member_ledger_ids, resolve_scope_label
+
+#: 对比表展示的快照指标（顺序即前端列顺序）。
+COMPARE_METRICS = (
+    'annual_return',
+    'ret_1m',
+    'ret_3m',
+    'ret_1y',
+    'annual_volatility',
+    'max_drawdown',
+    'current_drawdown',
+    'sharpe',
+    'sortino',
+    'calmar',
+    'ulcer_index',
+    'upi',
+    'return_drawdown_ratio',
+    'win_rate',
+)
+
+#: 无现金流时的原因码（与 xirr_outcome 的原因码同族，语义为「无可算流水」）。
+REASON_NO_CASHFLOW = 'no_cashflow'
+
+CAVEATS = (
+    '风险指标来自基金风险快照（acc_nav 口径），仅口径一致时展示；缺失显示「—」',
+    '夏普 / 回撤等指标跨基金类型不可直接比绝对值，跨类请看同类分位',
+    '同类分位需同类样本 ≥5，样本不足显示「—」；分位已归一为越大越好',
+    'XIRR 仅在现金流可解时展示；算不出显示「—」，不代表收益为 0',
+    '份额不改变基金产品指标，但影响重复投入金额与实际收益，处置时请一并考虑',
+)
+
+
+def _number(value: Any) -> Optional[float]:
+    """Decimal / None → JSON 友好的 float / None；不把缺失伪装成 0。"""
+    return None if value is None else float(value)
+
+
+def _risk_snapshot(db: Session, code: str) -> Optional[Dict[str, Any]]:
+    """口径一致的最新风险快照；没有就 ``None``（不是全 0 的空壳）。"""
+    from app.domains.funds.models import FundRiskMetrics
+    from app.services.sync.jobs.fund_risk_metrics_job import CALIBER_VERSION
+
+    snap = (
+        db.query(FundRiskMetrics)
+        .filter(
+            FundRiskMetrics.fund_code == code,
+            FundRiskMetrics.caliber_version == CALIBER_VERSION,
+            FundRiskMetrics.basis == 'acc_nav',
+        )
+        .order_by(FundRiskMetrics.as_of.desc())
+        .first()
+    )
+    if snap is None:
+        return None
+    return {
+        'as_of': snap.as_of.isoformat(),
+        'fund_type_id': snap.fund_type_id,
+        'window_label': snap.window_label,
+        'sample_points': snap.sample_points,
+        'basis': snap.basis,
+        'metrics': {m: _number(getattr(snap, m, None)) for m in COMPARE_METRICS},
+    }
+
+
+def _scoped_xirr(
+    db: Session,
+    symbol: str,
+    family_id: int,
+    *,
+    ledger_id: Optional[int] = None,
+    portfolio_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """产品级 XIRR，按 ledger / portfolio 同时收敛现金流与市值。
+
+    ``calculate_symbol_xirr`` 没有 scope 入参，这里复用它的匹配条件、现金流
+    生成与求解器，只在持仓与流水两侧补作用域过滤，口径逐行对齐。
+    """
+    positions = query_positions_by_symbol(db, symbol, family_id=family_id)
+    positions = filter_positions_by_scope(db, family_id, positions, ledger_id=ledger_id, portfolio_id=portfolio_id)
+    txn_q = db.query(Transaction).filter(
+        Transaction.family_id == family_id,
+        or_(*build_transaction_symbol_conditions(symbol)),
+        Transaction.asset_type.is_(None) | Transaction.asset_type.not_in(EXCLUDED_ASSET_TYPES),
+    )
+    if ledger_id is not None:
+        txn_q = txn_q.filter(Transaction.ledger_id == ledger_id)
+    elif portfolio_id is not None:
+        txn_q = txn_q.filter(Transaction.ledger_id.in_(member_ledger_ids(db, family_id, portfolio_id)))
+    transactions = txn_q.all()
+
+    open_positions = [
+        p
+        for p in positions
+        if (p.quantity or 0) > 0 and p.asset_type not in EXCLUDED_ASSET_TYPES and not _is_money_fund_for_pricing(p)
+    ]
+    total_value = sum(_batch_get_position_values(db, open_positions).values())
+
+    if not transactions and total_value <= 1e-8:
+        return {'xirr': None, 'xirr_reason': REASON_NO_CASHFLOW, 'cashflow_count': 0}
+
+    cashflows = generate_cashflows(transactions, total_value)
+    result = _calculate_xirr_for_cashflows(cashflows, total_value, method='xirr')
+    count = int(result.get('cashflow_count') or 0)
+    if result.get('xirr') is None or count <= 0:
+        return {
+            'xirr': None,
+            'xirr_reason': result.get('xirr_reason') or REASON_NO_CASHFLOW,
+            'cashflow_count': count,
+        }
+    return {
+        'xirr': result['xirr'],
+        'xirr_reason': None,
+        'cashflow_count': count,
+        'net_invested': result.get('net_invested'),
+        'current_value': result.get('current_value'),
+        'total_return': result.get('total_return'),
+    }
+
+
+def compare_funds(
+    db: Session,
+    family_id: int,
+    code_a: str,
+    code_b: str,
+    *,
+    ledger_id: Optional[int] = None,
+    portfolio_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """组装两只基金的可比数据；任一块缺数各自降级，不拖垮整体。"""
+    codes = [code_a, code_b]
+    snapshots = [_risk_snapshot(db, code) for code in codes]
+    try:
+        from app.services.fund_risk_ranking import peer_percentiles_for
+
+        pcts = peer_percentiles_for(db, codes)
+    except Exception:  # noqa: BLE001 — 分位是加分项，失败不该让整块对比 500
+        pcts = {}
+
+    type_a = snapshots[0]['fund_type_id'] if snapshots[0] else None
+    type_b = snapshots[1]['fund_type_id'] if snapshots[1] else None
+    same_type = type_a is not None and type_a == type_b
+
+    funds = []
+    for code, snap in zip(codes, snapshots):
+        funds.append(
+            {
+                'fund_code': code,
+                'risk': snap,
+                'peer_percentiles': pcts.get(code) or {},
+                'xirr': _scoped_xirr(db, code, family_id, ledger_id=ledger_id, portfolio_id=portfolio_id),
+            }
+        )
+
+    return {
+        'scope': resolve_scope_label(ledger_id, portfolio_id),
+        'fund_type_ids': [type_a, type_b],
+        'same_type': same_type,
+        'comparison_basis': 'absolute' if same_type else 'percentile',
+        'funds': funds,
+        'caveats': list(CAVEATS),
+    }
+
+
+__all__ = ['compare_funds']
