@@ -67,7 +67,7 @@ title: 核心 API 端点清单（api）
 
 <!-- AUTO-ENDPOINTS:START（由 scripts/check_api_conventions.py --write 生成，勿手改） -->
 
-全量端点清单（共 **310** 条）：由 `scripts/check_api_conventions.py --write` 从
+全量端点清单（共 **311** 条）：由 `scripts/check_api_conventions.py --write` 从
 `backend/app/domains/**/views.py` 的 `@<bp>.<method>(...)` 装饰器静态生成，**禁止手改**——
 改路由后重跑该命令即可；CI 守卫会校验本段与实现逐条一致（不一致即红灯）。
 
@@ -172,6 +172,7 @@ title: 核心 API 端点清单（api）
 | POST | `/api/mcp/connections/<provider>/cli-login/` | `start_cli_login` |
 | GET | `/api/mcp/connections/<provider>/cli-login/<session_id>/` | `poll_cli_login` |
 | POST | `/api/mcp/connections/<provider>/flows/commit/` | `commit_provider_flows` |
+| POST | `/api/mcp/connections/<provider>/flows/detail/refresh/` | `refresh_provider_flow_detail` |
 | POST | `/api/mcp/connections/<provider>/flows/preview/` | `preview_provider_flows` |
 | POST | `/api/mcp/connections/<provider>/flows/preview/tasks/` | `preview_provider_flows_async` |
 | GET | `/api/mcp/connections/<provider>/flows/preview/tasks/<int:task_id>/` | `flow_preview_task_status` |
