@@ -62,6 +62,7 @@ class TemperatureJob(SyncJob):
         self._fetch_single_sources(records, errors, collected_at)
         self._fetch_jiucaishuo(records, errors, collected_at)
         self._fetch_industry_emotion(records, errors, collected_at)
+        self._fetch_qiangungun_guide(records, errors, collected_at)
         self._fetch_southern_bonus(records, errors, collected_at)
         self._fetch_composite_sources(records, errors, collected_at)
         self._fetch_bias(records, errors)
@@ -220,6 +221,54 @@ class TemperatureJob(SyncJob):
         except Exception as e:
             logger.error(f'行业恐贪异常: {e}')
             errors.append({'source': 'jiucaishuo_industry', 'error': str(e)})
+
+    def _fetch_qiangungun_guide(self, records: List[dict], errors: List[dict], collected_at=None) -> None:
+        """蛋卷/qiangungun 投资指南：行业投资分逐行业落 single + 周度信号留档。
+
+        语义纪律：``totalScore`` 是「投资价值分」（分高=更值得投），**不是估值温度**。
+        落 single 保历史（cleanup 只清 composite/multi），label 用上游七档建议文案，
+        ``zone_scheme=NONE`` 不贴通用温度档——避免把「值得投」误读成「温度高」。
+        周度信号是当日观点文本，落 composite 一份（读者=本周信号卡，见 #下一步 UI）。
+        """
+        try:
+            from app.services.adapters.qiangungun_guide_fetcher import QiangungunGuideFetcher
+
+            fetcher = QiangungunGuideFetcher()
+            rows = fetcher.fetch_industry_scores()
+            count = 0
+            for row in rows:
+                if not row.get('name') or row.get('score') is None:
+                    continue
+                records.append(
+                    {
+                        'kind': 'single',
+                        'source': 'qiangungun_guide',
+                        'name': row['name'],
+                        'value': float(row['score']),
+                        'label': row.get('advice') or '',
+                        'unit': '分',
+                        'collected_at': collected_at,
+                        'stale': False,
+                    }
+                )
+                count += 1
+            logger.info(f'qiangungun 行业投资分获取成功: {count} 个行业')
+
+            # 分档规则 + 周度信号落 composite（一次请求一份，读者=信号卡/分档说明）
+            param = fetcher.fetch_industry_param()
+            signal = fetcher.fetch_latest_signal()
+            if param or signal:
+                records.append(
+                    {
+                        'kind': 'composite',
+                        'source': 'qiangungun_guide_signal',
+                        'data': {'param': param, 'signal': signal},
+                        'collected_at': collected_at,
+                    }
+                )
+        except Exception as e:
+            logger.error(f'qiangungun guide 异常: {e}')
+            errors.append({'source': 'qiangungun_guide', 'error': str(e)})
 
     def _fetch_composite_sources(self, records: List[dict], errors: List[dict], collected_at=None) -> None:
         """复合指标（COMPOSITE_FETCHERS）：失败与异常都记 composite(stale) 并进 errors。"""
