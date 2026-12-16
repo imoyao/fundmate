@@ -1390,7 +1390,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 补一层「symbol 已落形态自证」（7 行 why 注释 + 1 行表达式）；#3508 收进
     # `EXCHANGE_PREFIXES` 与 `bare_code`（前缀元组散落 17 处、裸码抽取两处各写一行）。
     # max_func / max_cc 未动（新函数都短于既有最长函数）。
-    "backend/app/core/symbol_utils.py": {'lines': 511, 'max_func': 82, 'max_cc': 23},
+    # 2026-12-16 511→520（真实增长、非放宽阈值）：退市可转债 404xxx 归一特例
+    # （搜特退债 404002 保留裸码 + CN_A/bond），derive_security_type 同步认 bond。
+    # max_func 82 / max_cc 23 未动（--report 实测）。
+    "backend/app/core/symbol_utils.py": {'lines': 520, 'max_func': 82, 'max_cc': 23},
     # 2026-12-08 43→63（真实增长、非放宽阈值）：新增 `latest_weekday`——原来在
     # thermometer 两个模块各写一遍，且都用进程本地 `date.today()`（UTC 机器上
     # 08:00 前判错缓存新鲜度）。max_func / max_cc 未动。
