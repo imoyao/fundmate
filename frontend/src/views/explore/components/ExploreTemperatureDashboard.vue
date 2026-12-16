@@ -1,22 +1,27 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
+import { onMounted } from "vue";
 import { Icon as IconifyIconOffline } from "@iconify/vue";
 import TemperatureGaugeCard from "@/components/TemperatureGaugeCard/index.vue";
 import MetricCard from "@/components/MetricCard/index.vue";
 import MetricGrid from "@/components/MetricGrid/index.vue";
 import { useTemperatureOverview } from "@/composables/temperature/useTemperatureOverview";
 import { useCoreMetrics } from "@/composables/temperature/useCoreMetrics";
+// 国家队ETF锚点卡（2026-12-15 概览 L0 改版）：温度卡降格让出的版面放它，
+// 指标总数 3→4 仍在 #3571 的「3~5 个」区间内（裁决记录见 explore-overview-l0-v2.md §一）。
+import NtOverviewCard from "@/views/explore/components/nationalTeam/NtOverviewCard.vue";
 // 大盘指数条整条复用自选页组件：跑马灯 / 分时缩略图 / 个性化设置 / 点详情
 // 一律随组件走，本页不再维护第二份码表、偏好或取数逻辑。
 import IndexMarketBar from "@/views/asset/watchlist/components/IndexMarketBar.vue";
 
 /**
- * 探市·概览档温度锚点（#984 拆分；2026-09-12 方案 D 精简）。
+ * 探市·概览档温度锚点（#984 拆分；2026-09-12 方案 D 精简；2026-12-15 L0 改版）。
  *
- * 精简理由：原 L2（市场情绪 / 估值指标）与 L3（流动性）各卡，在「深度」档
- * （ExploreDetailPanel 的 coreMetrics 与 MetricDetailTable）已有更完整的同源呈现，
- * 留在概览档属于重复。概览档只保留一屏可读的温度锚点 + 指数快照，
- * 把版面让给观察列表（漏斗主体）。
+ * 改版（docs/design/explore-overview-l0-v2.md）：综合温度卡从「lg + featured 大卡」
+ * 降格为「sm 标准入口卡」——原大卡里数值 + 仪表盘 + 进度条三重表达同一信息，
+ * 只留前两个；让出的版面放入国家队ETF锚点卡（第 4 张，与恐贪/股债同规格）。
+ * 「深度」档仍是 lg+featured 英雄卡（TemperatureGaugeCard 本就支持两种形态，
+ * 组件级契约不变；#1549「两档同一张卡」的约束指同档内不出现两份仪表盘，
+ * 两档各自形态由组件 size prop 表达）。
  *
  * 详情去向：可转债/成交额 → 深度档 coreMetrics；且慢/有知有行/韭圈儿/中位PB/中位PE
  *          → 深度档 MetricDetailTable。
@@ -24,6 +29,8 @@ import IndexMarketBar from "@/views/asset/watchlist/components/IndexMarketBar.vu
 const emit = defineEmits<{
   /** 点击综合温度卡：切换到父页面的「深度」档 */
   "go-detail": [];
+  /** 点击国家队ETF锚点卡：切换到父页面的「国家队ETF」档 */
+  "go-etf": [];
 }>();
 
 /**
@@ -50,15 +57,6 @@ const { overviewMetrics } = useCoreMetrics();
 // 说明：数据来源链接（links）现由父页面直接从 useTemperatureOverview 读取，
 // 本组件不再 defineExpose —— 避免 footer 依赖概览档组件的挂载状态。
 
-// 综合温度进度条颜色：按温度档位取色，偏低时为绿色
-const progressColor = computed(() => {
-  const v = compositeTemperature.value?.value;
-  if (v == null || Number.isNaN(v)) return "var(--temp-mid)";
-  if (v < 40) return "var(--temp-low)";
-  if (v > 60) return "var(--temp-high)";
-  return "var(--temp-mid)";
-});
-
 onMounted(() => {
   fetchTemperature();
 });
@@ -66,7 +64,7 @@ onMounted(() => {
 
 <template>
   <!-- ============================================================ -->
-  <!-- 温度锚点：综合温度 + 恐惧贪婪 + 股债性价比（一屏一行）        -->
+  <!-- 温度锚点：综合温度 + 恐惧贪婪 + 股债性价比 + 国家队ETF（一屏一行） -->
   <!-- ============================================================ -->
   <section class="temperature-dashboard">
     <!-- 数据新鲜度守卫（#1431）：最新数据超阈值未更新时显式提示，不静默展示旧值 -->
@@ -80,35 +78,19 @@ onMounted(() => {
     </div>
 
     <MetricGrid>
-      <!-- 综合温度锚点 -->
-      <!-- 尺寸/外观（lg + featured）与标题/副标题/等级文案全部与深度档对齐，
-           禁止再手拼 class="gauge-card--featured" 旁路 —— 两档必须是逐字同一张卡，
-           否则切档时卡片会跳变（#1549 T4.1）。
-           gaugeVisible：只让当前档那份仪表盘留在 DOM 里，避免同一张英雄卡出现两份。 -->
+      <!-- 综合温度锚点：sm 入口卡（仪表盘 + 档位徽章 + 跳转），点击去深度档。
+           不再放进度条：数值 + 仪表盘 + 徽章已表达同一信息，三重冗余只留前两个。 -->
       <TemperatureGaugeCard
         v-if="gaugeVisible"
         :value="compositeTemperature?.value ?? null"
         title="综合市场温度"
         :level="compositeTemperature?.level || '暂无'"
         caption="基于多源市场数据计算"
-        size="lg"
-        featured
+        size="sm"
         clickable
         @click="emit('go-detail')"
       >
         <template #footer>
-          <div class="primary-bar">
-            <div
-              class="primary-fill"
-              :style="{
-                width:
-                  (compositeTemperature?.value != null
-                    ? Math.max(0, Math.min(100, compositeTemperature.value))
-                    : 0) + '%',
-                background: progressColor
-              }"
-            />
-          </div>
           <span class="primary-link">查看详细温度 ›</span>
         </template>
       </TemperatureGaugeCard>
@@ -122,6 +104,9 @@ onMounted(() => {
         :unit="metric.unit"
         :level="metric.level"
       />
+
+      <!-- 国家队ETF锚点卡：份额异动一句话结论，点击切到国家队ETF档 -->
+      <NtOverviewCard @go-etf="emit('go-etf')" />
     </MetricGrid>
 
     <!-- 大盘指数条：整条复用自选页组件（同一份自选偏好 / 跑马灯 / 分时缩略图 /
@@ -172,25 +157,9 @@ onMounted(() => {
   }
 }
 
-/* 「综合温度」卡内的进度条与跳转提示（来自 TemperatureGaugeCard 的 footer 插槽） */
-.primary-bar {
-  height: 3px;
-  overflow: hidden;
-  background: var(--bg-soft);
-  border-radius: 2px;
-}
-
-.primary-fill {
-  height: 100%;
-  border-radius: 2px;
-  transition:
-    width 0.8s ease,
-    background 0.6s ease;
-}
-
+/* 「综合温度」卡内的跳转提示（来自 TemperatureGaugeCard 的 footer 插槽） */
 .primary-link {
   display: inline-block;
-  margin-top: 6px;
   font-size: var(--text-label);
   color: var(--color-rise-ink);
   white-space: nowrap;

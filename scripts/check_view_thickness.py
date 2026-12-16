@@ -653,7 +653,7 @@ BASELINE: dict[str, dict[str, int]] = {
         "max_func": 27,
     },
     "backend/app/domains/users/views.py": {
-        "lines": 137,
+        "lines": 129,
         "orm_queries": 5,
         "commits": 0,
         "max_func": 35,

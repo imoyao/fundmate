@@ -57,6 +57,8 @@ title: 设计哲学与决策记录 (ADR)
 | `agent-relative-time.md` | Agent 相对时间归一化：相对时间词由模型只选 `period` 枚举、服务端纯函数算绝对区间；口径表（`last_3_months` 日历月 vs `last_90_days`、自然月/季度/年、ISO 周、月末钳位）；四条裁决（period 优先、只给日期降级 custom、缺一端保留全期、非法不静默截断）；缓存契约（区间表在日期行之前）与 4 个变异探针 | 已实现（feat/relative-time-normalization） |
 | `notifications-ia.md` | 站内消息四层信息架构（首页一行 / 铃铛浮层 / `/notifications` 单栏 / 落地页即详情）：`MessageSpec` 注册表把 `source_type` 升级为契约（拒绝无落地页的消息）、已读三入口且界面不出现「已读」二字、折叠 + TTL 过期在查询时派生（零迁移）、名称与代码的取名规则 | 已实施（feat/notification-ia） |
 | `strategy-behavior-metrics-redesign.md` | 卖出时机重设计：early_exit 逐笔分桶（躲过/少赚双正数）+ 总览聚合纯函数 `early_exit_split_summary`、`window_end` 基准日显性化、前端双桶方向词展示（带符号契约保留不删）、`MetricLabel` 口径解释 Teleport 浮层（单例互斥 + Escape/点外/滚动三关闭通道）、总览横条改指标卡网格；守卫基线增量申报与验收判据 7 条 | 已实现（feat/strategy-metrics-redesign，PR #3549） |
+| `user-prefs-cloud-sync.md` | 用户偏好云端同步（方案 B）：`useSyncedPreference` 骨架（本地先行 + pickNewer 合并 + 单向收敛 + 竞态守卫）、`preferenceKeys.ts` 云端键唯一登记表、四处偏好统一收口；通道两条契约（value 必须 JSON 对象、updated_at 补 +08:00 防 GMT 错位虚增 8h）与三种历史本地形态兼容 | 已实现（feat/prefs-cloud-sync，PR #3676） |
+| `explore-overview-l0-v2.md` | 探市概览 L0 改版：温度卡 featured → sm 入口卡（去冗余进度条）、新增国家队 ETF 锚点卡（护盘红/减持绿 + P1/P2 徽章 + 结论行，点击切 ?view=etf）、`GET /api/nt-signal/overview/` 只读缓存绝不回源、缓存缺失 data=null 空态 | 已实现（feat/prefs-cloud-sync，PR #3676） |
 
 ### 设计文档 ↔ issue 反链（2026-08-08 triage）
 

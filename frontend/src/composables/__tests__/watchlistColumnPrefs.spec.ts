@@ -64,12 +64,19 @@ describe("composable 接线守卫（源码断言）", () => {
     "utf-8"
   );
 
-  it("双写接线：loadSettings 拉云端、persistSettings 经 pushCloud 上云", () => {
-    expect(source).toContain("getUserPreference<ColumnSettings>(STORAGE_KEY)");
-    expect(source).toContain("putUserPreference(STORAGE_KEY,");
+  // 2026-12-15：本地 ↔ 云端同步流水线收口进 useSyncedPreference 共享骨架
+  // （旧守卫断言的 `getUserPreference<ColumnSettings>(STORAGE_KEY)` /
+  //  `putUserPreference(STORAGE_KEY,` / `pickNewer(local, cloudStamp)` 已随之搬走）。
+  // 守卫意图不变：双写必须走云端通道、合并必须用纯函数——但现在这条链路
+  // 全仓只有骨架一处实现，故守卫改为「接线必须委托骨架 + 本文件禁止手写」。
+  it("双写接线：走共享同步骨架，云端键来自登记表", () => {
+    expect(source).toContain("useSyncedPreference<ColumnSettings>");
+    expect(source).toContain("PREFERENCE_KEYS.WATCHLIST_COLUMN_SETTINGS");
   });
 
-  it("合并走 pickNewer 纯函数（不手写时间比较）", () => {
-    expect(source).toContain("pickNewer(local, cloudStamp)");
+  it("合并时序委托骨架：本文件不再手写 pickNewer / 云端调用", () => {
+    expect(source).not.toContain("pickNewer(");
+    expect(source).not.toContain("getUserPreference(");
+    expect(source).not.toContain("putUserPreference(");
   });
 });

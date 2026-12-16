@@ -1,5 +1,5 @@
 /**
- * 指数条本地偏好（#watchlist 指数个性化设置）的持久化契约测试。
+ * 指数条偏好（#watchlist 指数个性化设置）的持久化契约测试。
  *
  * 这组用例钉的是**「改得动」之外的那一半**：改动必须真的落盘，且**不依赖任何组件还活着**。
  *
@@ -13,6 +13,14 @@
  *
  * `按组件卸载后的 scope 停止` 那条用例就是这条回归的判据：把 `persist` 挪回 watcher、
  * 或把 watcher 建在调用方 scope 里，它必定转红（已用旧实现在本地验证过）。
+ *
+ * ## 2026-12-15 契约升级：本地格式改信封 + 云端 user_preferences 通道
+ *
+ * 指数条选择上云（方案 B，docs/design/user-prefs-cloud-sync.md）：本地格式从裸数组
+ * 升级为 `{ value, updated_at }` 信封（供「最近修改时间取胜」合并），落盘断言随之
+ * 改为信封形态；裸数组旧数据按 ts=0 兼容读取（下方「旧版裸值」用例钉住）。
+ * 云端通道（getUserPreference/putUserPreference）在本文件全部 mock：
+ * 云端不可达时本地行为必须与上云前完全一致，这是下面整组用例仍然成立的前提。
  */
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { effectScope } from "vue";
@@ -27,13 +35,24 @@ const m = vi.hoisted(() => {
     getItem: vi.fn(async (key: string) => store.get(key) ?? null),
     setItem: vi.fn(async (key: string, value: unknown) => {
       store.set(key, value);
-    })
+    }),
+    getPref: vi.fn(async () => ({ data: null })),
+    putPref: vi.fn(async () => ({ data: {} }))
   };
 });
 
 vi.mock("@/utils/localforage", () => ({
   localForage: () => ({ getItem: m.getItem, setItem: m.setItem })
 }));
+vi.mock("@/api/userPreference", () => ({
+  getUserPreference: m.getPref,
+  putUserPreference: m.putPref
+}));
+
+/** 本地信封（2026-12-15 起统一格式）；updated_at 由写盘时刻生成 */
+function envelope(value: unknown): { value: unknown; updated_at: number } {
+  return { value, updated_at: expect.any(Number) };
+}
 
 /** 让读盘的 then/catch 跑完（node 环境无假定时器需求） */
 function flush(): Promise<void> {
@@ -98,6 +117,18 @@ describe("指数选择：读盘", () => {
 
     expect(selected.value).toEqual(["sh000001"]);
   });
+
+  it("旧版裸值（信封升级前的数组）按 ts=0 兼容读取，老数据不丢", async () => {
+    m.store.set(KEY_SELECTION, ["sz399300"]);
+    const { useIndexBarSelection } = await loadSelectionModule();
+
+    const { selected } = useIndexBarSelection();
+    await flush();
+
+    expect(selected.value).toEqual(["sz399300"]);
+    // 兼容读取路径不该把裸值固化重写
+    expect(m.setItem).not.toHaveBeenCalled();
+  });
 });
 
 describe("指数选择：写盘与生命周期无关（回归根因）", () => {
@@ -115,10 +146,10 @@ describe("指数选择：写盘与生命周期无关（回归根因）", () => {
     setSelection(["sh000016", "sz399006"]);
     await flush();
 
-    expect(m.setItem).toHaveBeenCalledWith(KEY_SELECTION, [
-      "sh000016",
-      "sz399006"
-    ]);
+    expect(m.setItem).toHaveBeenCalledWith(
+      KEY_SELECTION,
+      envelope({ keys: ["sh000016", "sz399006"] })
+    );
   });
 
   it("增删改与排序都落盘（不再依赖 watcher 的 flush 时机）", async () => {
@@ -129,27 +160,22 @@ describe("指数选择：写盘与生命周期无关（回归根因）", () => {
     m.setItem.mockClear();
 
     api.addIndex("sz399300");
-    expect(m.setItem).toHaveBeenLastCalledWith(KEY_SELECTION, [
-      "sh000001",
-      "sz399001",
-      "sz399006",
-      "sz399300"
-    ]);
+    expect(m.setItem).toHaveBeenLastCalledWith(
+      KEY_SELECTION,
+      envelope({ keys: ["sh000001", "sz399001", "sz399006", "sz399300"] })
+    );
 
     api.moveIndex("sz399300", -1);
-    expect(m.setItem).toHaveBeenLastCalledWith(KEY_SELECTION, [
-      "sh000001",
-      "sz399001",
-      "sz399300",
-      "sz399006"
-    ]);
+    expect(m.setItem).toHaveBeenLastCalledWith(
+      KEY_SELECTION,
+      envelope({ keys: ["sh000001", "sz399001", "sz399300", "sz399006"] })
+    );
 
     api.removeIndex("sh000001");
-    expect(m.setItem).toHaveBeenLastCalledWith(KEY_SELECTION, [
-      "sz399001",
-      "sz399300",
-      "sz399006"
-    ]);
+    expect(m.setItem).toHaveBeenLastCalledWith(
+      KEY_SELECTION,
+      envelope({ keys: ["sz399001", "sz399300", "sz399006"] })
+    );
   });
 
   it("没有实际变化（重复增 / 越界移动 / 删不存在的）不写盘", async () => {
@@ -176,7 +202,62 @@ describe("指数选择：写盘与生命周期无关（回归根因）", () => {
     await flush();
 
     expect(api.selected.value).toEqual(["sz399006"]);
-    expect(m.setItem).toHaveBeenCalledWith(KEY_SELECTION, ["sz399006"]);
+    expect(m.setItem).toHaveBeenCalledWith(
+      KEY_SELECTION,
+      envelope({ keys: ["sz399006"] })
+    );
+  });
+});
+
+describe("指数选择：云端同步（2026-12-15 上云）", () => {
+  it("云端无值 + 本地有值 → 本地值上云迁移一次（老用户无感抢救）", async () => {
+    m.store.set(KEY_SELECTION, ["sh000001"]);
+    const { useIndexBarSelection } = await loadSelectionModule();
+    useIndexBarSelection();
+    await flush();
+
+    expect(m.putPref).toHaveBeenCalledWith("watchlist-index-bar-selection", {
+      keys: ["sh000001"]
+    });
+  });
+
+  it("云端较新 → 云端值胜出并回写本地信封", async () => {
+    m.store.set(KEY_SELECTION, {
+      value: { keys: ["sh000001"] },
+      updated_at: 1000
+    });
+    m.getPref.mockResolvedValueOnce({
+      data: {
+        key: KEY_SELECTION,
+        value: { keys: ["sz399006"] },
+        updated_at: "2026-12-15T00:00:00Z"
+      }
+    });
+    const { useIndexBarSelection } = await loadSelectionModule();
+
+    const { selected } = useIndexBarSelection();
+    await flush();
+
+    expect(selected.value).toEqual(["sz399006"]);
+    expect(m.setItem).toHaveBeenLastCalledWith(
+      KEY_SELECTION,
+      envelope({ keys: ["sz399006"] })
+    );
+    expect(m.putPref).not.toHaveBeenCalled();
+  });
+
+  it("云端不可达 / 未登录 → 本地配置照常生效，不上云", async () => {
+    m.store.set(KEY_SELECTION, ["sh000001"]);
+    m.getPref.mockRejectedValueOnce(new Error("401"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { useIndexBarSelection } = await loadSelectionModule();
+
+    const { selected } = useIndexBarSelection();
+    await flush();
+
+    expect(selected.value).toEqual(["sh000001"]);
+    expect(m.putPref).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });
 
