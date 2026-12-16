@@ -26,6 +26,7 @@ import type { KeyedFlowRow } from "../mcpFlowTypes";
 import { useFlowPreviewTask } from "./useFlowPreviewTask";
 import {
   defaultCheckedKeys,
+  isImportable,
   keyFlowRows,
   pickedRows,
   togglePageKeys,
@@ -208,8 +209,11 @@ export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
    * 错误行抽屉里的「重新拉取这条」：单笔绕过负缓存重拉，成功覆盖详情缓存后重跑
    * 预览，让这一行按新详情重新映射/判重。返回 ok=false + 文案时抽屉原样展示原因。
    *
-   * 重跑预览刻意保留勾选集合、筛选与页码（用户可能已勾好几笔）；刷新那行的旧 key
-   * 可能因 import_hash 变化而失效，pickedRows 只认当前存在的 key，不会误提交。
+   * 重跑预览后勾选要按**新行**重算，不能照搬旧集合：刷新那行从「无法导入」变成
+   * 可导入后本来该默认勾上，若沿用旧集合就成了「7 笔可导入、已选 0 笔」。做法是
+   * 用 defaultCheckedKeys 给新预览打底（勾上所有新增可导入行），再并回用户此前
+   * 手动勾的「本地已有」行——它们的 key 没变、仍是新预览里的可导入行。
+   * 筛选与页码保留，避免用户正在看「只看无法导入」时被弹回第一页。
    */
   async function refreshDetail(
     row: KeyedFlowRow
@@ -232,12 +236,23 @@ export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
         ElMessage.warning(message);
         return { ok: false, message };
       }
-      // 覆盖缓存已生效 → 重跑预览刷新这一行；保留用户当前的选择与视图位置
+      // 覆盖缓存已生效 → 重跑预览刷新这一行
       const keptChecked = new Set(checked.value);
       const keptFilter = viewFilter.value;
       const keptPage = page.value;
-      preview.value = await runPreview();
-      checked.value = keptChecked;
+      const next = await runPreview();
+      preview.value = next;
+      // 新预览打底：所有「新增可导入」行默认勾上（含刚修好的那行）；再并回用户
+      // 此前手动勾选、且在新预览里仍可导入的行。失效的旧 key 自然丢弃。
+      const nextKeyed = keyFlowRows(next.rows);
+      const importableKeys = new Set(
+        nextKeyed.filter(isImportable).map(r => r._key)
+      );
+      const merged = defaultCheckedKeys(next.rows);
+      for (const key of keptChecked) {
+        if (importableKeys.has(key)) merged.add(key);
+      }
+      checked.value = merged;
       viewFilter.value = keptFilter;
       page.value = keptPage;
       refreshedKey.value = row._key;

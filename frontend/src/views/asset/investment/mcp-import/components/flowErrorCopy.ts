@@ -45,13 +45,19 @@ const RAW_FIELD_LABELS: Record<string, string> = {
   remark: "备注"
 };
 
-/** 对用户没有解释价值的状态位/费率空位，不进展示也不进复制文本 */
+/**
+ * 对用户没有解释价值的字段，不进展示也不进复制文本。
+ *
+ * `detail_error` 单列隐藏：抽屉顶部「无法导入的原因」已经展示同一句（且经
+ * friendlyError 人话化），原始字段里再来一行「详情获取失败原因」只是重复。
+ */
 const RAW_HIDDEN = new Set([
   "accountType",
   "valid",
   "future",
   "transferFeeRate",
-  "commissionRate"
+  "commissionRate",
+  "detail_error"
 ]);
 
 /**

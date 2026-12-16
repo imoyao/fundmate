@@ -64,6 +64,7 @@ describe("buildRawEntries：原始数据业务键中文化", () => {
       onWay: false
     });
     const labels = entries.map(item => item.label);
+    // detail_error 已在顶部「无法导入的原因」展示，原始字段里不再重复一行
     expect(labels).toEqual([
       "业务类型",
       "业务代码",
@@ -72,10 +73,11 @@ describe("buildRawEntries：原始数据业务键中文化", () => {
       "交易号",
       "交易时间",
       "交易状态",
-      "在途",
-      "详情获取失败原因"
+      "在途"
     ]);
-    expect(labels.join()).not.toMatch(/business|onWay|tradeId|detail_error/);
+    expect(labels.join()).not.toMatch(
+      /business|onWay|tradeId|detail_error|详情获取失败原因/
+    );
     expect(entries.find(item => item.label === "在途")?.value).toBe("否");
   });
 
