@@ -14,7 +14,6 @@ import { computed, ref, watch } from "vue";
 import {
   commitMcpFlows,
   fetchMcpFlowOptions,
-  previewMcpFlows,
   type McpFlowCommitResult,
   type McpFlowPolicy,
   type McpFlowPreview
@@ -22,6 +21,7 @@ import {
 import { errorMessageOf } from "@/utils/errorMessage";
 import { isMcpAuthError } from "@/views/mcp-connections/mcpServices";
 import type { KeyedFlowRow } from "../mcpFlowTypes";
+import { useFlowPreviewTask } from "./useFlowPreviewTask";
 import {
   defaultCheckedKeys,
   keyFlowRows,
@@ -144,6 +144,10 @@ export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
     page.value = 1;
   }
 
+  // 异步预览：建任务 → 轮询进度 → 拿结果。任务落后端，刷新/离开页面不丢结果；
+  // 等待期间按钮旁的进度条显示「已拉 N / M 条」，不再白屏干等到 60s 超时假失败。
+  const previewTask = useFlowPreviewTask();
+
   /** 拉一次预览（**不写库**）。成功即进第 2 步。 */
   async function load(): Promise<void> {
     const target = currentTarget();
@@ -157,7 +161,8 @@ export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
       : policy.value.default_mode;
     mode.value = requestMode;
     try {
-      const response = await previewMcpFlows(target.provider, {
+      preview.value = await previewTask.run({
+        provider: target.provider,
         account: target.account,
         account_name: target.accountName,
         ledger_id: target.ledgerId,
@@ -165,7 +170,6 @@ export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
         start: range.value?.[0],
         end: range.value?.[1]
       });
-      preview.value = response.data;
       resetSelection();
       step.value = 1;
     } catch (error) {
@@ -176,6 +180,11 @@ export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
     } finally {
       loading.value = false;
     }
+  }
+
+  /** 离开本页时停止轮询（任务继续在后端跑，不会丢结果）。 */
+  function stopPolling(): void {
+    previewTask.stop();
   }
 
   function toggleRow(row: KeyedFlowRow): void {
@@ -227,6 +236,9 @@ export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
     range,
     loading,
     committing,
+    /** 预览拉取进度（详情条数），供范围步的进度条显示 */
+    previewDone: previewTask.done,
+    previewTotal: previewTask.total,
     preview,
     policy,
     policyLoading,
@@ -243,6 +255,7 @@ export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
     errorText,
     authFailed,
     load,
+    stopPolling,
     commit,
     restart,
     toggleRow,

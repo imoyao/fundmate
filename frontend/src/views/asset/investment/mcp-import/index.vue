@@ -58,6 +58,8 @@
         :mode="mode"
         :range="range"
         :loading="loading"
+        :preview-done="previewTaskDone"
+        :preview-total="previewTaskTotal"
         :policy="policy"
         :policy-loading="policyLoading"
         :policy-error="policyError"
@@ -99,7 +101,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onUnmounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import ImportSteps from "@/views/asset/investment/import/components/ImportSteps.vue";
@@ -132,6 +134,8 @@ const {
   loading,
   committing,
   preview,
+  previewDone: previewTaskDone,
+  previewTotal: previewTaskTotal,
   policy,
   policyLoading,
   policyError,
@@ -146,12 +150,16 @@ const {
   result,
   errorText,
   load,
+  stopPolling,
   commit,
   restart,
   toggleRow,
   togglePage,
   setOnlyImportable
 } = useFlowImport(() => target.value);
+
+// 离开页面时停止轮询（后端任务继续，不丢结果），避免组件卸载后定时器空转。
+onUnmounted(stopPolling);
 
 range.value = defaultFlowRange();
 

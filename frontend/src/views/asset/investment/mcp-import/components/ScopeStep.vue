@@ -60,10 +60,16 @@
       </p>
 
       <footer class="scope-actions">
-        <p class="scope-actions__note">
-          <IconifyIconOffline icon="ep:view" />
-          这一步只做预览，不会写入账本：拉取后逐笔勾选，点「导入」才落库。
-        </p>
+        <div class="scope-actions__left">
+          <p class="scope-actions__note">
+            <IconifyIconOffline icon="ep:view" />
+            这一步只做预览，不会写入账本：拉取后逐笔勾选，点「导入」才落库。
+          </p>
+          <p v-if="loading && previewTotal > 0" class="scope-actions__progress">
+            正在拉取交易明细 {{ previewDone }} /
+            {{ previewTotal }} 条，可放心等待，不会丢失进度
+          </p>
+        </div>
         <el-button
           type="primary"
           size="large"
@@ -97,6 +103,9 @@ const props = defineProps<{
   mode: FlowMode;
   range: [string, string] | null;
   loading: boolean;
+  /** 异步预览进度（详情条数）；total>0 且 loading 时显示进度文案 */
+  previewDone: number;
+  previewTotal: number;
   policy: McpFlowPolicy | null;
   policyLoading: boolean;
   policyError: string;
@@ -270,14 +279,27 @@ function onRange(value: unknown): void {
   border-top: 1px solid var(--divider-default);
 }
 
-.scope-actions__note {
+.scope-actions__left {
   display: flex;
   flex: 1 1 240px;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.scope-actions__note {
+  display: flex;
   gap: var(--space-1);
   align-items: center;
   margin: 0;
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
+}
+
+.scope-actions__progress {
+  margin: 0;
+  font-size: var(--text-label);
+  font-weight: 600;
+  color: var(--brand-ink);
 }
 
 .scope-actions__submit {
