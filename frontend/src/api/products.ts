@@ -4,6 +4,7 @@
 // 新增端点请写进对应子域模块，勿把实现搬回来——
 // scripts/guard_products_api.mjs 会拦住往 barrel 里堆代码的回潮。
 export * from "./products/resolve";
+export * from "./products/industryProfile";
 export * from "./products/fund";
 export * from "./products/fundRisk";
 export * from "./products/indices";

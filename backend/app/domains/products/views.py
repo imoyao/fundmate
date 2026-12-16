@@ -24,6 +24,7 @@ from app.domains.products.schemas import (
     FundRiskTypesRequest,
     IndexEtfCompareRequest,
     IndexProfileRequest,
+    IndustryProfileRequest,
     ManagerProfileRequest,
     ProAllocationRequest,
     ProductResolveRequest,
@@ -54,6 +55,7 @@ from app.services.pro_allocation import build_symbol_pro_allocation
 from app.services.pro_insight import build_symbol_pro_insight
 from app.services.pro_risk import build_symbol_pro_risk
 from app.services.product_identity import resolve_product_identity
+from app.services.product_industry_profile import build_industry_profile
 from app.services.product_pro_status import build_pro_status
 from app.services.product_trend import empty_product_trend, fetch_product_trend
 from app.services.related_symbols import build_related_symbols
@@ -426,6 +428,23 @@ def related_symbols():
     with closing(db_f.market_session_factory()()) as db:
         data = build_related_symbols(db, query.symbol)
 
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+@bp.get('/industry-profile/')
+def industry_profile():
+    """标的行业背景（详情页「市场背景」卡）：申万一级归属，供前端按代码对齐拥挤度。
+
+    股票 / ETF 直查 ``security_industry_maps(sw1)``；指数经 ``index_constituents``
+    聚合成分股归属（按只数、披露覆盖率，非指数官方行业权重）。口径与降级全在
+    ``services/product_industry_profile``，视图只做入参解析 + 调服务 + 组信封。
+
+    无映射 / 无成分数据 → 200 + ``data: null``（不是 404）：「没有申万行业背景」
+    与「标的不存在」是两件事，前端渲染诚实空态，不把「没数」显示成 0。
+    """
+    query: IndustryProfileRequest = parse_query(IndustryProfileRequest)
+    with closing(db_f.market_session_factory()()) as db:
+        data = build_industry_profile(db, query.symbol, asset_type=query.asset_type)
     return jsonify({'data': data, 'message': 'ok'})
 
 

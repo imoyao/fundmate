@@ -460,8 +460,14 @@ BASELINE: dict[str, dict[str, int]] = {
     # 编排下沉到 `services.trade_timeline.build_trade_timeline_for_request`（market 域取
     # 分红序列 + user 域取流水），视图只留 `_is_authenticated` 判定 + 调服务 + ValueError→400。
     # 明细浮动成因（不手工倒推）：import 由两行合成一行、服务调用改单行后净减 1 行。
+    # 2026-12-16 形态二「市场背景」（**新增端点**，非放宽）：给 products 加
+    # `GET /api/products/industry-profile/`（标的申万一级归属，股票/ETF 直查 sw1、
+    # 指数经成分股聚合），视图侧只有「parse_query + 调 product_industry_profile +
+    # 信封」；裸码对齐、覆盖率披露、「非指数官方行业权重」口径与空态全在 services，
+    # `orm_queries` / `commits` / `max_func` 仍为 **0 / 0 / 30**。按 `--report`
+    # 实测回写：products 637 → 656。
     "backend/app/domains/products/views.py": {
-        "lines": 637,
+        "lines": 656,
         "orm_queries": 0,
         "commits": 0,
         "max_func": 30,

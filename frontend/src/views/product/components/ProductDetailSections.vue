@@ -156,6 +156,20 @@
     :symbol="product.symbol"
   />
 
+  <!-- 市场背景（形态二 · 场景融合）：标的所在申万一级行业的拥挤度，一步下钻探市行业情绪。
+       股票/ETF 直查 sw1 归属、指数按成分股聚合，均按裸六位码与拥挤度精确对齐；
+       无归属 / 无拥挤度时由组件自己渲染诚实空态，这里不做额外门控。 -->
+  <ProductMarketContextSection
+    v-if="
+      product.asset_type === 'stock' ||
+      product.asset_type === 'etf' ||
+      product.asset_type === 'index'
+    "
+    id="nav-market-context"
+    :symbol="product.symbol"
+    :asset-type="product.asset_type"
+  />
+
   <!-- 基金经理（#1970）：仅经理品类渲染。入参是 mgr_code 而非姓名——库内实测
        119 组重名（最多「吴昊」6 位），姓名不是唯一键。注意 `product.symbol` 不是
        `managers.mgr_code` 原值：自选/搜索进来带 `MGR_` 前缀，且会被
@@ -223,6 +237,7 @@ import ProductHoldingsSections from "./ProductHoldingsSections.vue";
 import ProductIdentityCard from "./ProductIdentityCard.vue";
 import ProductIndexSection from "./ProductIndexSection.vue";
 import ProductManagerSection from "./ProductManagerSection.vue";
+import ProductMarketContextSection from "./ProductMarketContextSection.vue";
 import ProductPerformanceSection from "./ProductPerformanceSection.vue";
 import ProductPositionSection from "./ProductPositionSection.vue";
 import ProductProSection from "./ProductProSection.vue";
