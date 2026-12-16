@@ -87,7 +87,7 @@ function ascending<T>(arr: T[]): T[] {
  * multiTags 只拦 showLink，均不受 filterTree 影响）。
  *
  * 隐藏标记选用约定（#1797 固化——两个字段语义不同，同一意图只打一个，禁止混用）：
- * - 不进菜单且不进标签页 → showLink:false（全屏页默认：/login、/explore、/status…）；
+ * - 不进菜单且不进标签页 → showLink:false（全屏页默认：/login、/status…；/explore 自 2026-12-16 起进侧栏，故 showLink:true）；
  * - 不进菜单但保留标签页/面包屑 → hidden:true（如「个人中心」；error.ts 的异常页
  *   也用它，系 6484c665b 的定向修复：当时仅父级 showLink:false、子级无标记，
  *   可见子项把父级整棵保留在侧边栏——父子必须同打才能整棵移除）；

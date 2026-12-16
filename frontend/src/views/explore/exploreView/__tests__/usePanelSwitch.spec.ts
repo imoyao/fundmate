@@ -8,10 +8,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  FOCUS_ANCHORS,
   PANEL_HINTS,
   PANEL_TABS,
   nextTabIndex,
-  normalizePanel
+  normalizePanel,
+  resolveFocus
 } from "../usePanelSwitch";
 
 describe("normalizePanel：?view= → 档位", () => {
@@ -62,6 +64,34 @@ describe("nextTabIndex：ARIA tabs 的键盘导航", () => {
     expect(nextTabIndex("Enter", 0, len)).toBe(-1);
     expect(nextTabIndex(" ", 0, len)).toBe(-1);
     expect(nextTabIndex("Tab", 0, len)).toBe(-1);
+  });
+});
+
+describe("resolveFocus：?focus= → 深度档区块锚点（场景融合）", () => {
+  it("两个已知 focus 值映射到深度档的正确锚点", () => {
+    expect(resolveFocus("emotion")).toEqual({
+      panel: "detail",
+      anchorId: "industry-emotion-anchor"
+    });
+    expect(resolveFocus("asset")).toEqual({
+      panel: "detail",
+      anchorId: "asset-overview-anchor"
+    });
+  });
+
+  it("锚点 id 与实际 DOM id 一致（FOCUS_ANCHORS 是单一来源）", () => {
+    expect(
+      Object.values(FOCUS_ANCHORS)
+        .map(t => t.anchorId)
+        .sort()
+    ).toEqual(["asset-overview-anchor", "industry-emotion-anchor"]);
+  });
+
+  it("未知值 / 缺失值返回 null，不报错不白屏（URL 用户可改）", () => {
+    expect(resolveFocus(undefined)).toBeNull();
+    expect(resolveFocus("")).toBeNull();
+    expect(resolveFocus("nonsense")).toBeNull();
+    expect(resolveFocus(["emotion"])).toBeNull();
   });
 });
 

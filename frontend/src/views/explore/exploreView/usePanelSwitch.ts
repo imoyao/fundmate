@@ -43,6 +43,27 @@ export function normalizePanel(raw: unknown): PanelKey {
 }
 
 /**
+ * `?focus=` → 深度档内的区块锚点（2026-12-16 场景融合）。
+ *
+ * 背景：系统侧（自选/产品页）需要一点直达探市的具体区块，而非甩到页面顶部。
+ * 探市现只有两个可定位区块，都在深度档；focus 值用短语义名而非 DOM id，
+ * 避免把内部 id 泄漏到 URL。未知值返回 null（URL 用户可改，不报错不白屏）。
+ */
+export type FocusKey = "emotion" | "asset";
+export type FocusTarget = { panel: PanelKey; anchorId: string };
+
+export const FOCUS_ANCHORS: Record<FocusKey, FocusTarget> = {
+  emotion: { panel: "detail", anchorId: "industry-emotion-anchor" },
+  asset: { panel: "detail", anchorId: "asset-overview-anchor" }
+};
+
+export function resolveFocus(raw: unknown): FocusTarget | null {
+  if (raw === "emotion") return FOCUS_ANCHORS.emotion;
+  if (raw === "asset") return FOCUS_ANCHORS.asset;
+  return null;
+}
+
+/**
  * 键盘事件 → 目标 Tab 下标；不处理的键返回 -1。
  *
  * ←/→ 循环（首项左键到末项、末项右键到首项），Home/End 直达首尾。

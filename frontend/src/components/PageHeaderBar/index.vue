@@ -14,7 +14,12 @@
 <template>
   <header class="page-header">
     <div class="page-header__text">
-      <h1 class="page-header__title" :class="titleClass">{{ title }}</h1>
+      <h1
+        class="page-header__title"
+        :class="[titleClass, { 'page-header__title--sr-only': hideTitle }]"
+      >
+        {{ title }}
+      </h1>
       <p v-if="subtitle" class="page-header__subtitle" :class="subtitleClass">
         {{ subtitle }}
       </p>
@@ -47,13 +52,20 @@ withDefaults(
      */
     titleClass?: string;
     subtitleClass?: string;
+    /**
+     * 视觉隐藏 H1 但保留其语义（读屏器 / 文档大纲 / SEO）。
+     * 用于页面身份已由上方导航 badge 表达、再显示大标题会重复的页面（如探市）。
+     * 用 sr-only 而非 v-if：删掉 H1 会让页面失去唯一主标题。
+     */
+    hideTitle?: boolean;
   }>(),
   {
     title: "",
     subtitle: "",
     updatedAt: "",
     titleClass: "",
-    subtitleClass: ""
+    subtitleClass: "",
+    hideTitle: false
   }
 );
 </script>
@@ -120,6 +132,20 @@ withDefaults(
     line-height: 1.35;
     color: var(--text-primary);
     letter-spacing: -0.3px;
+
+    /* 视觉隐藏但保留语义：页面身份已由上方导航 badge 表达时，避免大标题重复。
+       标准 sr-only 手法，不占布局空间、读屏器仍可读。 */
+    &--sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      white-space: nowrap;
+      border: 0;
+      clip-path: inset(50%);
+    }
   }
 
   &__subtitle {
