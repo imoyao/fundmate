@@ -86,6 +86,7 @@ from app.domains.watchlist.views import watchlist_bp  # noqa: E402
 from app.models.connector_login_session import ConnectorLoginSession  # noqa: F401, E402  # 扫码登录会话随 init_db 建表
 from app.models.connector_trade_cache import ConnectorTradeCache  # noqa: F401, E402  # 连接器详情缓存随 init_db 建表
 from app.models.mcp_call_log import McpCallLog  # noqa: F401, E402  # 确保 mcp_call_logs 表随 init_db 建表
+from app.models.mcp_flow_preview_task import McpFlowPreviewTask  # noqa: F401, E402  # 异步流水预览任务随 init_db 建表
 from app.models.mcp_oauth_client import McpOAuthClient  # noqa: F401, E402  # DCR 注册结果随 init_db 建表
 from app.models.mcp_oauth_state import McpOAuthState  # noqa: F401, E402  # OAuth 一次性 state 随 init_db 建表
 from app.models.mcp_provider import McpProvider  # noqa: F401, E402  # 服务基本信息随 init_db 建表

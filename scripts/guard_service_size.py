@@ -1355,7 +1355,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 与上面几条同款——新表必须登记，否则 `_validate_schema` 拒绝建库；纯接线，
     # 无业务逻辑。新服务 `services/bond_conversion_candidates.py` 走 NEW_FILE_LIMITS
     # （实测 267/45/13）。
-    "backend/app/core/db_factory.py": {'lines': 1093, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-16 异步流水预览（本 PR）：1093→1094（+1：把 `mcp_flow_preview_tasks`
+    # 登记到 user 域，含 user_id）。与上面新表登记同款——纯接线、无业务逻辑；
+    # 新模型 `models/mcp_flow_preview_task.py` 与新服务 `importer/flow_preview_task.py`
+    # 走 NEW_FILE_LIMITS。
+    "backend/app/core/db_factory.py": {'lines': 1094, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

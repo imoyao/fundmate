@@ -190,6 +190,7 @@ def load_details(
     *,
     limit: Optional[int] = None,
     max_workers: Optional[int] = None,
+    progress_cb: Optional[Any] = None,
 ) -> Dict[str, Any]:
     """批量取详情：先读缓存，仅对缺失/过期条目按批次新拉（默认最多 ``limit`` 条）。
 
@@ -228,7 +229,13 @@ def load_details(
     new_entries: List[Dict[str, Any]] = []
     if to_fetch:
         fetched = _fetch_batch(
-            connector, user_id, to_fetch, max_workers=effective_workers, details=details, errors=errors
+            connector,
+            user_id,
+            to_fetch,
+            max_workers=effective_workers,
+            details=details,
+            errors=errors,
+            progress_cb=progress_cb,
         )
         for trade in to_fetch:
             trade_id = str(trade.get('tradeId') or '')
@@ -267,17 +274,23 @@ def _fetch_batch(
     max_workers: int,
     details: Dict[str, Dict[str, Any]],
     errors: Dict[str, str],
+    progress_cb: Optional[Any] = None,
 ) -> int:
     workers = max(1, min(int(max_workers or 1), len(trades)))
+    results: List[Tuple[str, Optional[Dict[str, Any]], str]] = []
     if workers <= 1:
-        results = [_fetch_one(connector, user_id, trade) for trade in trades]
+        for trade in trades:
+            results.append(_fetch_one(connector, user_id, trade))
+            if progress_cb:
+                progress_cb(len(results), len(trades))
     else:
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='ttfund-detail') as pool:
             futures = [pool.submit(_fetch_one, connector, user_id, trade) for trade in trades]
-            results = []
             for future in futures:
                 try:
                     results.append(future.result())
+                    if progress_cb:
+                        progress_cb(len(results), len(trades))
                 except ConnectorAuthError:
                     raise
     for trade_id, detail, error in results:
