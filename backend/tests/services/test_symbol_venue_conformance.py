@@ -19,7 +19,12 @@ from decimal import Decimal
 import pytest
 
 from app.core.money import Money
-from app.core.symbol_utils import normalize_by_venue, strip_exchange_prefix
+from app.core.symbol_utils import (
+    derive_security_type,
+    normalize_by_venue,
+    strip_exchange_prefix,
+    symbol_identity,
+)
 from app.core.venues import (
     EXCHANGE,
     NO_VENUE,
@@ -170,6 +175,18 @@ def test_exchange_symbol_gets_market_prefix():
     # 已带前缀 → 幂等
     assert normalize_by_venue('SH600519', EXCHANGE)[0] == 'SH600519'
     assert normalize_by_venue('SZ159915', EXCHANGE)[0] == 'SZ159915'
+
+
+@pytest.mark.parametrize('raw', ['404001', '404002', '404003', '404004'])
+def test_delisted_convertible_bond_keeps_bare_code(raw):
+    """正向：退市可转债（股转系统 404xxx）保留裸码 + CN_A + bond，不再告警。
+
+    404002 搜特退债原是深市 128100 搜特转债，退市后在股转系统退市板块挂牌；
+    它不属于沪深北三家交易所，硬套前缀会改变身份键，故只认裸码。
+    """
+    assert normalize_by_venue(raw, EXCHANGE) == (raw, 'CN_A', 'bond')
+    assert derive_security_type(raw) == 'bond'
+    assert symbol_identity(raw, 'bond') == f'EXCHANGE:{raw}'
 
 
 def test_strip_exchange_prefix_handles_prefix_and_separators():

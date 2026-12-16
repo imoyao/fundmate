@@ -120,6 +120,10 @@ class StockCodeNormalizer:
         (r'^1318\d{2}$', 'SZ', 'reverse_repo'),  # 深市逆回购
         (r'^204\d{3}$', 'SH', 'reverse_repo'),  # 沪市逆回购
         (r'^12\d{4}$', 'SZ', 'bond'),  # 深市可转债
+        # 退市可转债（股转系统退市板块 404xxx）：404002 搜特退债（原深市 128100 搜特转债）。
+        # 该号段由股转系统分配，不属于沪深北三家交易所，故保留裸码、market=CN_A；
+        # 套 SH/SZ/BJ 前缀会把身份键改成错误市场，也违背 #1662 的「不猜」原则。
+        (r'^404\d{3}$', 'CN_A', 'bond'),
     ]
 
     def __init__(self):
@@ -304,6 +308,9 @@ class StockCodeNormalizer:
             return f'{market}:{code}'
         if market == 'HK':
             return f'HK{code.zfill(5)}'
+        if market == 'CN_A':
+            # 退市板块等无交易所归属的 A 股代码：保留裸码（见 SPECIAL_CODES 的 404xxx）。
+            return code
         else:  # SH, SZ, BJ
             return f'{market}{code.zfill(6)}'
 
@@ -492,6 +499,8 @@ def derive_security_type(code: str, market: str | None = None) -> Optional[str]:
     if code[:2] == '11':
         return 'bond' if market == 'SH' else None
     if code[:2] == '12':
+        return 'bond'
+    if code[:3] == '404':  # 股转系统退市可转债（404002 搜特退债等）
         return 'bond'
     if code[:2] in ('50', '51', '52', '53', '55', '56', '58', '15', '16'):
         return 'etf'
