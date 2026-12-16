@@ -14,6 +14,7 @@ from app.core.validation import parse_body
 from app.domains.mcp.schemas import BindLinkIn, FlowCommitIn, FlowPreviewIn
 from app.domains.mcp.views import _known_provider, _sync_error_status, _user_id
 from app.services.connectors.registry import is_connector
+from app.services.importer import flow_preview_task
 from app.services.importer.connector_flow import commit_connector_flows, preview_connector_flows
 from app.services.importer.mcp_flow import FlowPreviewError, commit_flows, flow_policy, preview_flows
 from app.services.mcp.account_link import BindError, bind
@@ -55,6 +56,45 @@ def preview_provider_flows(provider: str):
     except McpError as exc:
         abort(_sync_error_status(exc), description=exc.user_message)
     return jsonify({'data': result, 'message': 'ok'})
+
+
+@mcp_flow_bp.post('/connections/<provider>/flows/preview/tasks/')
+def preview_provider_flows_async(provider: str):
+    """流水预览（异步）：立即返回 202 + 任务快照，拉数在后台线程跑。
+
+    为什么新增异步端点而不替换同步那个（2026-12-16）：天天基金详情拉取 120 条
+    × 0.6s ≈ 70s，前端 ``previewMcpFlows`` 超时只有 60s ⇒「后端成功、前端报失败」。
+    与 ``/sync/`` 异步化同因（见 ``services/mcp/sync_task`` 的 WHY）。保留同步端点
+    供脚本/调试调用；导入页改走这里 + 轮询 ``GET .../preview/tasks/<id>/``，
+    进度（已拉详情条数）随快照返回，用户不再对着转圈干等。
+    """
+    _known_provider(provider)
+    data = parse_body(FlowPreviewIn)
+    try:
+        task = flow_preview_task.dispatch(
+            provider,
+            _user_id(),
+            account=data.account.model_dump(),
+            ledger_id=data.ledger_id,
+            mode=data.mode,
+            as_of=data.as_of,
+            start=data.start,
+            end=data.end,
+            account_name=data.account_name,
+        )
+    except FlowPreviewError as exc:
+        abort(422, description=str(exc))
+    return jsonify({'data': task, 'message': 'ok'}), 202
+
+
+@mcp_flow_bp.get('/connections/<provider>/flows/preview/tasks/<int:task_id>/')
+def flow_preview_task_status(provider: str, task_id: int):
+    """查询流水预览任务状态（前端轮询）：含进度 / running / success / error。"""
+    _known_provider(provider)
+    task = flow_preview_task.get_task(_user_id(), provider, task_id)
+    if task is None:
+        abort(404, description='流水预览任务不存在')
+    return jsonify({'data': task, 'message': 'ok'})
 
 
 @mcp_flow_bp.post('/connections/<provider>/flows/commit/')

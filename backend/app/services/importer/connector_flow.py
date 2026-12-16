@@ -479,6 +479,7 @@ def _collect_ttfund(
     start: Optional[str],
     end: Optional[str],
     as_of: str,
+    progress_cb: Any = None,
 ) -> Dict[str, Any]:
     connector = get_connector('ttfund')
     today = as_of[:10]
@@ -496,7 +497,7 @@ def _collect_ttfund(
             failed += 1
         else:
             unsupported[kind] = unsupported.get(kind, 0) + 1
-    loaded = ttfund_data.load_details(connector, user_id, eligible)
+    loaded = ttfund_data.load_details(connector, user_id, eligible, progress_cb=progress_cb)
     return {
         'trades_total': len(trades),
         'eligible': eligible,
@@ -547,6 +548,7 @@ def preview_connector_flows(
     as_of: Optional[str] = None,
     start: Optional[str] = None,
     end: Optional[str] = None,
+    progress_cb: Any = None,
 ) -> Dict[str, Any]:
     """连接器流水预览（与 ``mcp_flow.preview_flows`` 返回同构 + 连接器扩展字段）。"""
     source = _FLOW_SOURCES.get(provider)
@@ -563,7 +565,7 @@ def preview_connector_flows(
     opening_date = guard_history_preview(ledger_id, mode=mode, start=start, end=end, as_of=as_of_day)
     account_name = str(account.get('name') or '').strip() or ledger_name
     try:
-        bundle = source(user_id, start=start, end=end, as_of=as_of_day)
+        bundle = source(user_id, start=start, end=end, as_of=as_of_day, progress_cb=progress_cb)
     except ConnectorAuthError as exc:
         raise FlowPreviewError(exc.user_message) from exc
     except ConnectorError as exc:
