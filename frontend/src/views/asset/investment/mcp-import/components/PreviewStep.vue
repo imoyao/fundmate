@@ -103,7 +103,7 @@
         多记一笔会带偏持仓与成本；漏勾只需再导一次。
       </p>
       <div class="preview-actions__buttons">
-        <el-button @click="emit('back')">重新选范围</el-button>
+        <el-button size="large" @click="emit('back')">重新选范围</el-button>
         <el-button
           type="primary"
           size="large"

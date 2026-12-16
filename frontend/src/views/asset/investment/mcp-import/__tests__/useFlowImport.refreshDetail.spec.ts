@@ -68,8 +68,17 @@ const PREVIEW = {
   ledger: { id: 12, name: "测试账本" },
   ledger_empty: false,
   as_of: "2026-12-16",
-  counts: { total: 1, new: 1, duplicate: 0, error: 0 },
-  rows: [{ ...ERROR_ROW, error: null, import_hash: "rt1", quantity: 100 }]
+  counts: { total: 2, new: 1, duplicate: 1, error: 0 },
+  rows: [
+    { ...ERROR_ROW, error: null, import_hash: "rt1", quantity: 100 },
+    {
+      ...ERROR_ROW,
+      _key: "1:dup1",
+      error: null,
+      import_hash: "dup1",
+      is_duplicate: true
+    }
+  ]
 };
 
 function makeFlow() {
@@ -91,14 +100,15 @@ beforeEach(() => {
 });
 
 describe("useFlowImport.refreshDetail", () => {
-  it("成功：覆盖缓存后重跑预览，保留勾选/筛选/页码", async () => {
+  it("成功：重跑预览后按新行重算勾选（修好的行默认勾上），保留手动勾选与视图位置", async () => {
     mocks.refreshMcpFlowDetail.mockResolvedValue({
       data: { detail: { tradeId: "rt1" }, error: "" }
     });
     mocks.run.mockResolvedValue(PREVIEW);
 
     const flow = makeFlow();
-    flow.checked.value = new Set(["keep:key"]);
+    // 用户此前手动勾了一笔「本地已有」；另有已失效的旧 key 应被丢弃
+    flow.checked.value = new Set(["1:dup1", "stale:key"]);
     flow.viewFilter.value = "error";
     flow.page.value = 3;
 
@@ -111,7 +121,9 @@ describe("useFlowImport.refreshDetail", () => {
     );
     expect(mocks.run).toHaveBeenCalledTimes(1);
     expect(flow.preview.value).toEqual(PREVIEW);
-    expect([...flow.checked.value]).toEqual(["keep:key"]);
+    // 新行的 key 是 index:import_hash；修好的新增行 0:rt1 默认勾上，
+    // 手动勾的本地已有 1:dup1 保留，失效的 stale:key 丢弃
+    expect([...flow.checked.value].sort()).toEqual(["0:rt1", "1:dup1"]);
     expect(flow.viewFilter.value).toBe("error");
     expect(flow.page.value).toBe(3);
     expect(flow.refreshingKey.value).toBe("");

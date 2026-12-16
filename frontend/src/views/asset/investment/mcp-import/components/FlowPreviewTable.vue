@@ -99,9 +99,6 @@
         <p class="flow-error__text">
           {{ friendlyError(activeErrorRow.error) }}
         </p>
-        <p class="flow-error__hint">
-          这一行不参与导入。核对下方原始字段，可复制后人工补录。
-        </p>
       </section>
       <section
         v-if="rawEntries(activeErrorRow).length"
@@ -124,23 +121,28 @@
           </template>
         </dl>
       </section>
-      <!-- 自动重拉（#3694）：只对天天基金这类带交易号的行出现。单笔直连上游、成功
-           覆盖详情缓存后重跑预览，不触发批量拉取的分钟限流；失败如实展示原因 -->
+      <!-- 出口引导与方法并列：先重拉（成功率最高），仍失败才人工补录。文案紧贴按钮，
+           不另起一段放远处——用户在按钮旁就能判断该点哪个。 -->
       <section class="flow-error__section flow-error__actions">
-        <el-button
-          v-if="canRefresh(activeErrorRow)"
-          type="primary"
-          :loading="refreshingKey === activeErrorRow._key"
-          @click="refreshOne(activeErrorRow)"
-        >
-          重新拉取这条
-        </el-button>
-        <el-button plain @click="copyRaw(activeErrorRow)"
-          >复制原始数据</el-button
-        >
-        <el-button plain @click="goManualEntry(activeErrorRow)">
-          去手动记账补录
-        </el-button>
+        <p class="flow-error__guide">
+          先试「重新拉取这条」；若上游持续失败，再复制数据手动补录。
+        </p>
+        <div class="flow-error__actions-row">
+          <el-button
+            v-if="canRefresh(activeErrorRow)"
+            type="primary"
+            :loading="refreshingKey === activeErrorRow._key"
+            @click="refreshOne(activeErrorRow)"
+          >
+            重新拉取这条
+          </el-button>
+          <el-button plain @click="copyRaw(activeErrorRow)"
+            >复制原始数据</el-button
+          >
+          <el-button plain @click="goManualEntry(activeErrorRow)">
+            去手动记账补录
+          </el-button>
+        </div>
       </section>
     </template>
   </el-drawer>
@@ -352,11 +354,11 @@ function goManualEntry(row: KeyedFlowRow): void {
   overflow-wrap: anywhere;
 }
 
-.flow-error__hint {
-  margin: var(--space-2) 0 0;
+.flow-error__guide {
+  margin: 0 0 var(--space-3);
   font-size: var(--text-label);
   line-height: 1.6;
-  color: var(--text-tertiary-ink);
+  color: var(--text-secondary);
 }
 
 .flow-error__raw {
@@ -379,8 +381,9 @@ function goManualEntry(row: KeyedFlowRow): void {
   overflow-wrap: anywhere;
 }
 
-.flow-error__actions {
+.flow-error__actions-row {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 </style>
