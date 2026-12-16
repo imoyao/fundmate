@@ -11,7 +11,11 @@ const PRICE_FORMAT = {
   maximumFractionDigits: 4
 } as const;
 
-/** 一侧的持仓文案：数量 + 成本价；缺值一律「—」，不补 0 */
+/**
+ * 一侧的持仓文案：数量 + 明确标注的成本价。
+ * 不写 `@`（券商账单简写，用户看不懂它指成本/均价/现价），等号关系用「· 成本 ¥」直述。
+ * 缺值一律「—」，不补 0。
+ */
 export function sideText(
   quantity: number | null | undefined,
   cost: number | null | undefined
@@ -20,11 +24,11 @@ export function sideText(
     typeof quantity === "number"
       ? `${quantity.toLocaleString("zh-CN", QTY_FORMAT)} 份`
       : "—";
-  const price =
+  const costText =
     typeof cost === "number"
-      ? `@ ¥${cost.toLocaleString("zh-CN", PRICE_FORMAT)}`
+      ? `成本 ¥${cost.toLocaleString("zh-CN", PRICE_FORMAT)}`
       : "";
-  return price ? `${qty} ${price}` : qty;
+  return costText ? `${qty} · ${costText}` : qty;
 }
 
 function money(value: number | null | undefined): string {
