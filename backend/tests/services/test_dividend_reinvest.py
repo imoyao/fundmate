@@ -185,3 +185,26 @@ def test_reinvest_rolls_back_atomically_when_buy_step_fails(db, make_position, m
     refreshed = db.get(Position, pos.id)
     assert Money.min_unit_to_shares(refreshed.quantity) == before_qty  # 份额未被改动
     assert Money.price_units_to_yuan(refreshed.avg_price) == before_cost  # 成本均价未被改动
+
+
+def test_reinvest_fractional_shares_skip_lot_check(db, make_position):
+    """货币基金红利再投的碎股份额（<1 份）不得被「一手起买」拒收。
+
+    2026-12-16 真机：天天基金活期宝每日分红再投到 001821（兴全天添益货币B），
+    每日份额 0.14~0.42 份，39 行全被 `_validate_buy_inputs` 的整手校验拒收、
+    导入 0 笔。根因：`_build_reinvest_buy_data` 重建申购腿 data 时丢了上游
+    导入回放带的 `skip_lot_check=True`。修复后碎股再投正常增加份额。
+    """
+    pos = _make_holding(make_position, symbol='001821', account='天天基金', quantity=1000, avg_price=1.0)
+
+    # 份额 0.19 份、净值 1.0、分红 0.19 元，且带导入回放的整手豁免
+    data = _base_data(
+        symbol='001821', account_name='天天基金', quantity=0.19, nav=1.0, dividend_amount=0.19, skip_lot_check=True
+    )
+    PositionService.process_orphan_dividend(db, data)
+    db.refresh(pos)
+
+    # 份额 1000 + 0.19：碎股再投成功入账，而非被一手起买拦下
+    assert round(Money.min_unit_to_shares(pos.quantity), 2) == 1000.19
+    txns = db.query(Transaction).filter_by(position_id=pos.id).all()
+    assert len(txns) == 2  # 分红 + 申购两笔都落库
