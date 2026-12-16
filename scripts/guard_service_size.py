@@ -1066,7 +1066,9 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/portfolio_service.py": {'lines': 520, 'max_func': 118, 'max_cc': 19},
     # 2026-12-16 #IA 三档作用域：_collect_rows 接 scope 唯一出口，docstring 收紧，
     # 624→610（max_func 163 未变 / max_cc 未变）。按 --report 收紧，只减不增。
-    "backend/app/services/position_aggregation.py": {'lines': 610, 'max_func': 163, 'max_cc': 47},
+    # 同日 Ruff 格式化后按 --report 再收紧：610→607 / 163→160（签名保持 Ruff 单行
+    # 展开、压缩 NavService 注释块），max_cc 未变。只减不增。
+    "backend/app/services/position_aggregation.py": {'lines': 607, 'max_func': 160, 'max_cc': 47},
     "backend/app/core/price_basis.py": {'lines': 84, 'max_func': 10, 'max_cc': 4},
     "backend/app/services/position_buy_command.py": {'lines': 697, 'max_func': 79, 'max_cc': 11},
     # 三期 D：/positions/ 接 `portfolio_id`（显式覆盖继承），247→257、max_func 127→135、

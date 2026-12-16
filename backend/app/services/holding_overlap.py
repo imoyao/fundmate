@@ -551,22 +551,22 @@ def _build_pairs(funds: List[_Fund]) -> tuple[List[Dict[str, Any]], int]:
 
 
 def portfolio_holding_overlap(
-    db: Session, family_id: int = 1, *, ledger_id: int | None = None,
+    db: Session,
+    family_id: int = 1,
+    *,
+    ledger_id: int | None = None,
     portfolio_id: int | None = None,
 ) -> Dict[str, Any]:
     """基金重叠度（#2604；#IA 三档）；出参见模块 docstring。
-    ``ledger_id`` / ``portfolio_id`` 三级作用域（#2595）互斥，由聚合层唯一出口过滤校验。
-    ``pairs`` 按 ``weighted_overlap`` 降序；``funds`` 是全体可比基金（矩阵铺满行列）；
-    ``coverage_pct`` = 有明细基金市值占比，``uncovered`` 列无明细持仓（含货基等本质无
-    股票敞口者，覆盖率天然偏低是口径事实）。失败 → 该维度置空 + ``degraded=True``，不拿 0 冒充。
+    ``ledger_id`` / ``portfolio_id`` 三级作用域（#2595）互斥，由聚合层唯一出口校验。
+    ``pairs`` 按 ``weighted_overlap`` 降序；``funds`` 全体可比基金（铺满矩阵行列）；
+    ``coverage_pct`` 有明细市值占比；``uncovered`` 无明细持仓；失败 → 置空 + ``degraded=True``，不拿 0 冒充。
     """
     result = _empty_result()
 
     # ── 1) 持仓（市值口径 + 多账户合并的载体）──
     try:
-        payload = get_fund_aggregation(
-            db, family_id, page_size=0, ledger_id=ledger_id, portfolio_id=portfolio_id
-        )
+        payload = get_fund_aggregation(db, family_id, page_size=0, ledger_id=ledger_id, portfolio_id=portfolio_id)
         groups = payload.get('groups') or []
     except Exception as exc:  # noqa: BLE001 - 展示接口不该因取数失败整体挂掉
         logger.warning(f'持仓重叠度：持仓聚合失败（降级回空）: {exc}')

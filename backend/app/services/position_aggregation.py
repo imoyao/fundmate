@@ -95,23 +95,28 @@ def _iso_date(value) -> str | None:
 
 
 def _collect_rows(
-    session, family_id: int, asset_types: tuple, *, ledger_id: int | None = None,
+    session,
+    family_id: int,
+    asset_types: tuple,
+    *,
+    ledger_id: int | None = None,
     portfolio_id: int | None = None,
 ) -> list[dict]:
     """取在管持仓并 join 溯源字段；批量读 meta 避免 N+1。
-    市值口径（#1133）基金/货基经 NavService 取最新净值，与 XIRR 同源。
-    三级作用域经 `filter_positions_by_scope` 唯一出口（互斥+显式覆盖继承+归属校验），
-    两参数皆空 = 家庭全量（默认不变）。
+    市值经 NavService 取最新净值（#1133，与 XIRR 同源）；三级作用域经
+    `filter_positions_by_scope` 唯一出口过滤，两参数皆空 = 家庭全量（默认不变）。
     """
-    positions = session.query(Position).filter(
-        Position.family_id == family_id,
-        Position.asset_type.in_(asset_types),
-        Position.ownership_status == 'active',
-    ).all()
-    # 互斥 / 组合归属校验都委托唯一出口；不手写 SQL（否则双传各自过滤成空、绕过互斥）。
-    positions = filter_positions_by_scope(
-        session, family_id, positions, ledger_id=ledger_id, portfolio_id=portfolio_id
+    positions = (
+        session.query(Position)
+        .filter(
+            Position.family_id == family_id,
+            Position.asset_type.in_(asset_types),
+            Position.ownership_status == 'active',
+        )
+        .all()
     )
+    # 互斥 / 组合归属校验都委托唯一出口；不手写 SQL（否则双传各自过滤成空、绕过互斥）。
+    positions = filter_positions_by_scope(session, family_id, positions, ledger_id=ledger_id, portfolio_id=portfolio_id)
     if not positions:
         return [], None
 
@@ -138,18 +143,10 @@ def _collect_rows(
             if inst.display_name and inst.display_name != inst.org_name:
                 institution_aliases[inst.id] = inst.display_name
 
-    # ── 🔄 NavService：批量取基金/货基最新净值（与 ledger_service 口径统一）──
-    # 注意：聚合接口是用户触发的同步请求，必须 allow_remote=False 避免阻塞。
-    # 远程净值拉取由定时任务（grab.job fund_nav）异步完成。
-    #
-    # 货基口径收口说明（#863 §6 + #1233 decision 5，消除"双计"误判）：
-    # 本聚合把 asset_type='money_fund' 的持仓一并算市值（货基单位净值恒 1.0，走 NavService）。
-    # 但货基本金主口径是「孤儿流水净额」——summary_service.orphan_money_fund_totals_by_ledger
-    # 按 position_id IS NULL 聚合。两者按 position_id 互斥，不会重复计入：
-    #   - 导入路径 → 只记孤儿流水（position_id=None）→ 计入孤儿净额，不在此聚合；
-    #   - 手动「记一笔」(#1233) → force_create_position 建持仓（position_id 非空）→ 在此聚合。
-    # 故同一货基本金不会被两边同时计入，不存在双计。设计文档 §6「统一流水式」是针对
-    # 导入口径与历史持仓清理(L3)的意图，手动路径经 #1233 有意保留为建持仓，属已收口决策。
+    # 🔄 NavService：基金/货基最新净值，同步请求必须 allow_remote=False 避免阻塞
+    # （远程拉取交给 grab.job fund_nav 异步）。货基单位净值恒 1.0。
+    # 货基口径（#863 §6 + #1233 decision 5）：本金主口径是「孤儿流水净额」，
+    # 按 position_id IS NULL 聚合；这里只算建了持仓的（position_id 非空），两者互斥不双计。
     fund_symbols = [p.symbol for p in positions if p.symbol and p.asset_type in ('fund', 'money_fund')]
     latest_navs: Dict[str, float] = {}
     nav_date_global: str | None = None

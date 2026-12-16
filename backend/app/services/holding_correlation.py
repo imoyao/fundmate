@@ -121,20 +121,20 @@ def _asset_type_map(db: Session, family_id: int, symbols: List[str]) -> Dict[str
 
 
 def portfolio_holding_correlation(
-    db: Session, family_id: int = 1, *, ledger_id: int | None = None,
+    db: Session,
+    family_id: int = 1,
+    *,
+    ledger_id: int | None = None,
     portfolio_id: int | None = None,
 ) -> Dict[str, Any]:
     """基金两两相关性矩阵（#2686；#IA 三档）；出参见模块 docstring。
-    ``ledger_id`` / ``portfolio_id`` 三级作用域（#2595）互斥，由聚合层唯一出口过滤校验。
-    ``funds`` 已截断成员（市值降序），``cells`` 成员内两两（上三角），``fund_count``
-    截断前总数。失败 → ``degraded=True`` + 空矩阵，不拿 0 冒充「不相关」。
+    ``ledger_id`` / ``portfolio_id`` 三级作用域（#2595）互斥，由聚合层唯一出口校验。
+    ``funds`` 截断成员、``cells`` 两两（上三角）、``fund_count`` 截断前总数；失败 → ``degraded=True`` 空矩阵，不拿 0 冒充「不相关」。
     """
     result = _empty_result()
 
     try:
-        payload = get_fund_aggregation(
-            db, family_id, page_size=0, ledger_id=ledger_id, portfolio_id=portfolio_id
-        )
+        payload = get_fund_aggregation(db, family_id, page_size=0, ledger_id=ledger_id, portfolio_id=portfolio_id)
         groups = payload.get('groups') or []
     except Exception as exc:  # noqa: BLE001 - 展示接口不该因取数失败整体挂掉
         logger.warning(f'相关性矩阵：持仓聚合失败（降级回空）: {exc}')

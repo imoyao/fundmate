@@ -32,6 +32,7 @@ def _scope_args(db, family_id: int) -> tuple[int | None, int | None]:
         ensure_portfolio(db, family_id, portfolio_id)
     return ledger_id, portfolio_id
 
+
 overlap_bp = APIBlueprint('fund_overlap', __name__, url_prefix='/api/funds/overlap')
 
 
@@ -67,9 +68,7 @@ def get_holding_overlap():
     try:
         with get_db() as db:
             ledger_id, portfolio_id = _scope_args(db, get_family_id())
-            data = portfolio_holding_overlap(
-                db, get_family_id(), ledger_id=ledger_id, portfolio_id=portfolio_id
-            )
+            data = portfolio_holding_overlap(db, get_family_id(), ledger_id=ledger_id, portfolio_id=portfolio_id)
     except ValueError as e:
         # scope 参数冲突 / 组合不存在非本家庭（与 position_structure 端点同款 400）
         return jsonify({'data': {}, 'message': str(e), 'error_code': 1001}), 400
@@ -105,9 +104,7 @@ def get_holding_correlation():
     try:
         with get_db() as db:
             ledger_id, portfolio_id = _scope_args(db, get_family_id())
-            data = portfolio_holding_correlation(
-                db, get_family_id(), ledger_id=ledger_id, portfolio_id=portfolio_id
-            )
+            data = portfolio_holding_correlation(db, get_family_id(), ledger_id=ledger_id, portfolio_id=portfolio_id)
     except ValueError as e:
         return jsonify({'data': {}, 'message': str(e), 'error_code': 1001}), 400
     return jsonify({'data': data, 'message': 'ok'})

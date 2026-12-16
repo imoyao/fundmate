@@ -27,9 +27,14 @@ REPORT_DATE = date(2026, 6, 30)
 def _holding(db, fund_code, ratio=10.0):
     db.add(
         FundHolding(
-            fund_code=fund_code, report_period='2026Q2', report_date=REPORT_DATE,
-            holding_basis='full', stock_code='600519', stock_name='贵州茅台',
-            ratio=ratio, source='eastmoney',
+            fund_code=fund_code,
+            report_period='2026Q2',
+            report_date=REPORT_DATE,
+            holding_basis='full',
+            stock_code='600519',
+            stock_name='贵州茅台',
+            ratio=ratio,
+            source='eastmoney',
         )
     )
 
@@ -40,12 +45,15 @@ def three_funds(db, make_position):
     pf = Portfolio(family_id=1, name='测试组合', is_deleted=False)
     db.add(pf)
     db.commit()
-    a = make_position(symbol='000001', name='甲基金', quantity=1000, current_price=2.0,
-                      asset_type='fund', account_name='甲账户')
-    b = make_position(symbol='000002', name='乙基金', quantity=500, current_price=3.0,
-                      asset_type='fund', account_name='乙账户')
-    c = make_position(symbol='000003', name='丙基金', quantity=300, current_price=1.0,
-                      asset_type='fund', account_name='丙账户')
+    a = make_position(
+        symbol='000001', name='甲基金', quantity=1000, current_price=2.0, asset_type='fund', account_name='甲账户'
+    )
+    b = make_position(
+        symbol='000002', name='乙基金', quantity=500, current_price=3.0, asset_type='fund', account_name='乙账户'
+    )
+    c = make_position(
+        symbol='000003', name='丙基金', quantity=300, current_price=1.0, asset_type='fund', account_name='丙账户'
+    )
     db.query(Ledger).filter(Ledger.id.in_([a.ledger_id, b.ledger_id])).update({'portfolio_id': pf.id})
     for code in ('000001', '000002', '000003'):
         _holding(db, code)
@@ -85,7 +93,7 @@ def test_作用域互斥与非本家庭组合在视图层报错(db, three_funds)
 
     app = create_app()
     with app.test_request_context(
-        f"/api/funds/overlap/?ledger_id={three_funds['a'].ledger_id}&portfolio_id={three_funds['pf'].id}"
+        f'/api/funds/overlap/?ledger_id={three_funds["a"].ledger_id}&portfolio_id={three_funds["pf"].id}'
     ):
         with pytest.raises(ValueError, match=ERR_MUTEX):
             _scope_args(db, 1)
