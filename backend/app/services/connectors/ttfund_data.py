@@ -32,8 +32,9 @@ PAGE_SIZE = 500
 EARLIEST_DATE = '2015-01-01'
 #: 单次预览最多新拉多少条详情（缓存命中的不算）；批次用完后再次预览继续拉
 DETAIL_BATCH_LIMIT = 120
-#: 详情并发度（每个线程独立短会话/HTTP 连接；SQLite 写入在批次结束后统一落盘）
-DETAIL_FETCH_WORKERS = 4
+#: 详情并发度（实测 4 并发易撞上游 429 限流，且限流会被全局 retry 重放成假 401；
+#: 降到 2 + ttskill 层 429 重新签名退避重试，兼顾速度与稳定性）。SQLite 写入批次末统一落盘。
+DETAIL_FETCH_WORKERS = 2
 #: 详情失败（如偶发网络不给力）的负缓存 TTL，避免每次预览重复撞同一个失败
 DETAIL_ERROR_TTL_HOURS = 6
 #: 单次 trade_list 区间二分的递归上限（防劣化数据导致无限拆分）
