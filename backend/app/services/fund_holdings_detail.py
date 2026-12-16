@@ -39,6 +39,7 @@ from sqlalchemy.orm import Session
 from app.core.coerce import iso_or_none as _iso
 from app.core.coerce import to_float_or_none as _to_float
 from app.core.data_sources import data_source_label
+from app.services.fund_profile_on_demand import safe_ensure_fund_base_row
 from app.services.manager.manager_holdings import _BASIS_LABELS, _load_latest_holdings
 from app.services.penetration import DEFAULT_SCHEME, SCHEME_LABELS
 
@@ -211,6 +212,7 @@ def build_fund_holdings_detail(
     if not code:
         raise ValueError('缺少 fund_code')
 
+    safe_ensure_fund_base_row(db, code)  # 首访按需建基础行，失败静默
     fund = db.query(Fund).filter(Fund.fund_code == code).first()
     if fund is None:
         return None

@@ -3,7 +3,7 @@
   探市页（免登录沙盒，站点唯一市场入口，D4）。
 
   方案 D（2026-09-12）：原独立温度计页收敛为本页「深度」档，页内以胶囊 Tab 切换
-  「概览 / 深度 / 国家队ETF」，档位与 ?view= 查询参数双向同步。
+  「概览 / 深度 / 国家队ETF / 基金池优选」，档位与 ?view= 查询参数双向同步。
   2026-12-15：原「行业情绪」一级 tab 撤销，行业恐贪快照并入深度档；
   旧 ?view=emotion 链接由 usePanelSwitch 回落到深度，本页面滚动定位到该区块。
   2026-12-16：新增 ?focus=emotion|asset 区块深链，供系统侧（自选/产品页）一点
@@ -124,6 +124,15 @@
       aria-labelledby="panel-tab-etf"
     />
 
+    <!-- 基金池优选档：第三方公开榜单只读呈现，首次进入才挂载 -->
+    <ExploreFundPoolPanel
+      v-if="fundpoolMounted"
+      v-show="activePanel === 'fundpool'"
+      id="panel-fundpool"
+      role="tabpanel"
+      aria-labelledby="panel-tab-fundpool"
+    />
+
     <!-- ============================================================ -->
     <!-- 底部（公共组件）：数据来源 + 免责声明                         -->
     <!-- ============================================================ -->
@@ -163,6 +172,7 @@ import ExplorePanelSwitch from "./exploreView/ExplorePanelSwitch.vue";
 import ExploreConvBanner from "./exploreView/ExploreConvBanner.vue";
 import ExploreAuthGuide from "./exploreView/ExploreAuthGuide.vue";
 import ExploreAssetEntry from "./exploreView/ExploreAssetEntry.vue";
+import ExploreFundPoolPanel from "./exploreView/ExploreFundPoolPanel.vue";
 
 defineOptions({
   name: "ExplorePage"
@@ -221,7 +231,7 @@ const route = useRoute();
 const router = useRouter();
 
 // ================================================================
-// 档位切换：概览 / 深度 / 国家队ETF，与 ?view= 查询参数双向同步（见 usePanelSwitch）
+// 档位切换：概览 / 深度 / 国家队ETF / 基金池优选，与 ?view= 双向同步（见 usePanelSwitch）
 // ================================================================
 const { activePanel, switchPanel } = usePanelSwitch({ route, router });
 
@@ -241,10 +251,12 @@ const detailMounted = ref(activePanel.value === "detail");
  * 兜底），用户不进该档就不该产生这些跨域请求；首次进入才挂载、之后常驻只切显示（v-show）。
  */
 const etfMounted = ref(activePanel.value === "etf");
+const fundpoolMounted = ref(activePanel.value === "fundpool");
 
 watch(activePanel, val => {
   if (val === "detail") detailMounted.value = true;
   if (val === "etf") etfMounted.value = true;
+  if (val === "fundpool") fundpoolMounted.value = true;
 });
 
 // ================================================================

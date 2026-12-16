@@ -23,6 +23,7 @@ from sqlalchemy.orm import relationship
 
 from app.core.database import Base, PrimaryKeyMixin, TimestampMixin
 from app.core.db_utils import SafeNumeric
+from app.core.time_utils import now_shanghai
 
 
 class FundCompany(Base, PrimaryKeyMixin, TimestampMixin):
@@ -884,4 +885,63 @@ class FundRiskMetrics(Base, PrimaryKeyMixin, TimestampMixin):
         Index('ix_fund_risk_metrics_basis_sharpe', 'basis', 'sharpe'),
         Index('ix_fund_risk_metrics_type', 'fund_type_id'),
         Index('ix_fund_risk_metrics_caliber', 'caliber_version'),
+    )
+
+
+class FundLeaderboardSnapshot(Base, PrimaryKeyMixin):
+    """基金池优选：第三方榜单的**每日快照**（探市页，2026-12 产品决策）。
+
+    数据来源（谁的数据）
+    --------------------
+    `GET https://www.fundfof.com/api/fund-rankings/all`（免鉴权，实测 200、约 24KB）。
+    返回 13 个榜单：recovery / aggressive / excess / defensive / sentiment / newhigh /
+    rebalance / highfall / upi / hk_stock / overseas_qdii / rolling_upi / stepwise_rising。
+    这是**第三方算好的榜单结果**，不是我们的净值计算结果。
+
+    为什么只存快照、不抓全市场历史净值（为什么借数据）
+    --------------------------------------------------
+    产品决策：抓全市场历史净值再自行复现 13 套榜单口径，成本过高（请求量/存储/口径对齐
+    都是另一张卡的量级）；探市页要的只是「今天第三方怎么看」的结果快照。因此本表只落
+    「榜单 × 基金 × 日期」一行，不复制上游的净值历史，也不重算任何指标。
+
+    `payload` 的语义边界（严禁跨榜混算 / 统一染色）
+    ------------------------------------------------
+    `yield_value` 在不同榜含义完全不同：收益（aggressive / highfall）、新高天数（newhigh）、
+    情绪值（sentiment）、UPI（upi / rolling_upi）……所以整行原样存 JSON，**不抽数值列、
+    不跨榜排序、不按统一色阶染色**，由前端按 board_key 自行解释。只冗余 `fund_name` /
+    `rank` 两个通用展示列（且 rank 也只是名次，不是可比的业绩数值）。
+
+    降级与换源自实现条件
+    --------------------
+    - 上游失败 / 关停开关：job 不写库，读侧按 `as_of` 判 `stale`，无快照返回空榜（绝不造数）；
+    - 换源自实现触发条件：上游加鉴权 / 改结构 / 限流封禁，或我们要自定义榜单口径（自有净值
+      覆盖足够）时，按 `fund_leaderboard_provider.fetch_from_eastmoney_fallback` 的 TODO 口径
+      切到东财开放式基金排行（偏收益维度），或切自研计算；切换时保留 (board_key, fund_code,
+      as_of) 幂等键与 payload 原样语义，避免读侧契约跟着改。
+
+    字段读者（AGENTS.md 数据策略硬约束 §1）
+    ---------------------------------------
+    `board_key` / `fund_code` / `as_of` → 唯一约束 + 读侧分组；`fund_name` / `rank` → 榜单行
+    通用展示；`payload` → 前端按榜解释全部原始字段；`fetched_at` → 抓取审计 / 排障。
+    """
+
+    __tablename__ = 'fund_leaderboard_snapshots'
+
+    board_key = Column(String(40), nullable=False, comment='榜单 key（源端 board_key，13 个固定值）')
+    fund_code = Column(String(24), nullable=False, comment='基金代码，保留源端后缀（如 000001.OF / 513000.SH）')
+    fund_name = Column(
+        String(120), nullable=False, default='', comment='基金名称（冗余展示列，来自 payload 同名行字段）'
+    )
+    rank = Column(Integer, nullable=True, comment='源端名次（1 起；缺失为 NULL；仅榜内有序，跨榜不可比）')
+    # 源端绝大多数榜不带净值日期（实测仅 overseas_qdii 逐行有 nav_end）。优先取行内 nav_end，
+    # 缺失时取抓取日（上海时区）——那是**快照日**而非净值日，前端不得把它当净值日解读。
+    as_of = Column(Date, nullable=False, comment='榜单日期：优先行内 nav_end，缺失为抓取日（上海）')
+    payload = Column(JSON, nullable=False, comment='源端整行原样 JSON；yield_value 各榜口径不同，禁止跨榜混算/染色')
+    fetched_at = Column(DateTime, nullable=False, default=now_shanghai, comment='实际抓取时刻（东八区，审计用）')
+
+    __table_args__ = (
+        UniqueConstraint('board_key', 'fund_code', 'as_of', name='uq_fund_leaderboard_board_code_asof'),
+        # 读路径：先取 MAX(as_of)，再按 (as_of, board_key) 整批取回当前快照
+        Index('ix_fund_leaderboard_asof_board', 'as_of', 'board_key'),
+        Index('ix_fund_leaderboard_code', 'fund_code'),
     )

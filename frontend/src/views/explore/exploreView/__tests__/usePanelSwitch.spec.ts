@@ -18,8 +18,10 @@ import {
 
 describe("normalizePanel：?view= → 档位", () => {
   it("认识的档位原样透传", () => {
+    expect(normalizePanel("overview")).toBe("overview");
     expect(normalizePanel("detail")).toBe("detail");
     expect(normalizePanel("etf")).toBe("etf");
+    expect(normalizePanel("fundpool")).toBe("fundpool");
   });
 
   it("旧 ?view=emotion 链接回落到深度档（内容已并入，不留死链）", () => {
@@ -45,6 +47,7 @@ describe("nextTabIndex：ARIA tabs 的键盘导航", () => {
   it("→ 逐个右移", () => {
     expect(nextTabIndex("ArrowRight", 0, len)).toBe(1);
     expect(nextTabIndex("ArrowRight", 1, len)).toBe(2);
+    expect(nextTabIndex("ArrowRight", 2, len)).toBe(3);
   });
 
   it("→ 在末项循环回首项", () => {
@@ -53,6 +56,7 @@ describe("nextTabIndex：ARIA tabs 的键盘导航", () => {
 
   it("← 在首项循环到末项", () => {
     expect(nextTabIndex("ArrowLeft", 0, len)).toBe(len - 1);
+    expect(nextTabIndex("ArrowLeft", len - 1, len)).toBe(len - 2);
   });
 
   it("Home / End 直达首尾", () => {
@@ -96,8 +100,14 @@ describe("resolveFocus：?focus= → 深度档区块锚点（场景融合）", (
 });
 
 describe("档位常量", () => {
-  it("顺序即 Tab 顺序：概览 → 深度 → 国家队ETF（行业情绪已并入深度）", () => {
-    expect(PANEL_TABS.map(t => t.key)).toEqual(["overview", "detail", "etf"]);
+  it("顺序即 Tab 顺序：概览 → 深度 → 国家队ETF → 基金池优选（行业情绪已并入深度）", () => {
+    expect(PANEL_TABS.map(t => t.key)).toEqual([
+      "overview",
+      "detail",
+      "etf",
+      "fundpool"
+    ]);
+    expect(PANEL_TABS[3].label).toBe("基金池优选");
   });
 
   it("每档都有提示文案，且 Tab 与提示的 key 集合一致", () => {
@@ -107,5 +117,10 @@ describe("档位常量", () => {
     PANEL_TABS.forEach(t =>
       expect(PANEL_HINTS[t.key].length).toBeGreaterThan(0)
     );
+  });
+
+  it("基金池优选档的提示点明客观榜单与只读定位", () => {
+    expect(PANEL_HINTS.fundpool).toContain("榜单");
+    expect(PANEL_HINTS.fundpool).toContain("仅供查看");
   });
 });

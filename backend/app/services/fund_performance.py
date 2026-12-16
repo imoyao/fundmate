@@ -58,6 +58,7 @@ from app.services.fund_benchmark import BENCHMARK_LABELS, load_index_points
 from app.services.fund_benchmark import resolve as resolve_benchmark
 from app.services.fund_metrics import compute_max_drawdown, load_nav_points
 from app.services.fund_nav_on_demand import maybe_trigger_nav_backfill
+from app.services.fund_profile_on_demand import safe_ensure_fund_base_row
 from app.services.fund_risk_metrics import (
     RISK_FREE_RATE_ANNUAL,
     WINDOW_3Y,
@@ -542,6 +543,7 @@ def build_fund_performance(db: Session, fund_code: str) -> Optional[Dict[str, An
     if not code:
         raise ValueError('缺少 fund_code')
 
+    safe_ensure_fund_base_row(db, code)  # 首访按需建基础行，失败静默
     fund = db.query(Fund).filter(Fund.fund_code == code).first()
     if fund is None:
         return None

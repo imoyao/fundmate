@@ -750,7 +750,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # B2（2026-12-10）MCP 采样目录刷新轻量 cron：1188→1232（env 常量 + config 字段 +
     # _register_jobs 一段 + run/_run runner；非编排器 SyncJob，理由见文件头 B2 注释），
     # max_func/max_cc 未变。
-    "backend/app/services/daily_scheduler.py": {'lines': 1251, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-16 基金池优选榜快照：1251→1270（_JOB_TEMPLATES 加 1 条 + env/cron 常量与
+    # 理由注释；target_kind=None，整体拉取不逐标的）。纯接线，max_func/max_cc 未变。
+    "backend/app/services/daily_scheduler.py": {'lines': 1270, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -788,12 +790,16 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/feedlog.py": {'lines': 79, 'max_func': 46, 'max_cc': 12},
     "backend/app/services/fund_benchmark.py": {'lines': 201, 'max_func': 26, 'max_cc': 9},
     "backend/app/services/fund_company_backfill.py": {'lines': 187, 'max_func': 82, 'max_cc': 16},
-    "backend/app/services/fund_holdings_detail.py": {'lines': 242, 'max_func': 83, 'max_cc': 20},
+    # 2026-12-16 基金池优选：详情页首访按需补基金基础行，三处 build service 各加
+    # 1 行 import + 1 行 safe_ensure 调用（业务规则在 service，不回 view）；按 --report
+    # 实测 lines 242→244 / 551→553，fund_profile 的 max_func 69→70（函数体内那一行调用）。
+    # 仅为真实接线增量，max_cc 均不变（20/21/14），非放宽阈值。
+    "backend/app/services/fund_holdings_detail.py": {'lines': 244, 'max_func': 83, 'max_cc': 20},
     "backend/app/services/fund_metrics.py": {'lines': 92, 'max_func': 49, 'max_cc': 10},
     "backend/app/services/fund_nav_on_demand.py": {'lines': 159, 'max_func': 49, 'max_cc': 13},
     "backend/app/services/fund_peer_rank.py": {'lines': 119, 'max_func': 42, 'max_cc': 14},
-    "backend/app/services/fund_performance.py": {'lines': 551, 'max_func': 110, 'max_cc': 21},
-    "backend/app/services/fund_profile.py": {'lines': 171, 'max_func': 69, 'max_cc': 14},
+    "backend/app/services/fund_performance.py": {'lines': 553, 'max_func': 110, 'max_cc': 21},
+    "backend/app/services/fund_profile.py": {'lines': 171, 'max_func': 70, 'max_cc': 14},
     "backend/app/services/fund_risk_metrics.py": {'lines': 795, 'max_func': 130, 'max_cc': 25},
     "backend/app/services/fund_risk_ranking.py": {'lines': 359, 'max_func': 84, 'max_cc': 16},
     # 2026-12-10 架构审计批次 5：投顾四个只读载荷（持仓 / 行业配置 / 历史快照 /
@@ -1220,7 +1226,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/sync/name_match.py": {'lines': 351, 'max_func': 32, 'max_cc': 9},
     # 2026-12-01 策略状态跃迁预警：827→851，**max_func 120→107 向下收紧**——本地 job 注册
     # 拆到新函数 `_register_local_jobs()`，理由见文件头 2026-12-01 那段。
-    "backend/app/services/sync/orchestrator.py": {'lines': 857, 'max_func': 107, 'max_cc': 8},
+    # 2026-12-16 基金池优选榜快照：857→868 / max_func 107→111（import + 执行计划 1 条 +
+    # _register_jobs 注册段 + SYMBOL_BACKFILL_JOBS「刻意不加入」说明）。max_func 仍在新文件
+    # 上限 120 内，增加的全是接线注释，业务职责在新 job/provider/service 里。
+    "backend/app/services/sync/orchestrator.py": {'lines': 868, 'max_func': 111, 'max_cc': 8},
     "backend/app/services/sync/pinyin_utils.py": {'lines': 28, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/sync/snapshot.py": {'lines': 340, 'max_func': 83, 'max_cc': 16},
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
@@ -1375,7 +1384,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 登记到 user 域，含 user_id）。与上面新表登记同款——纯接线、无业务逻辑；
     # 新模型 `models/mcp_flow_preview_task.py` 与新服务 `importer/flow_preview_task.py`
     # 走 NEW_FILE_LIMITS。
-    "backend/app/core/db_factory.py": {'lines': 1094, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-16 基金池优选榜快照：1094→1097（+3：把 fund_leaderboard_snapshots 登记为
+    # market 域，含 2 行理由注释）；纯接线、无业务逻辑，max_func/max_cc 未变。
+    "backend/app/core/db_factory.py": {'lines': 1097, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

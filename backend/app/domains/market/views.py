@@ -10,6 +10,7 @@ from flask import jsonify, request
 
 from app.core.database import get_db
 from app.core.exceptions import ErrorCode, SBException
+from app.services.fund_leaderboard_service import resolve_fund_pool
 from app.services.industry_emotion_service import get_latest_industry_emotion
 from app.services.industry_pbroe_service import get_latest_industry_pbroe
 from app.services.market.market_history_service import DEFAULT_DAYS, resolve_asset_history
@@ -122,6 +123,26 @@ def get_industry_emotion():
     """
     with get_db() as db:
         data = get_latest_industry_emotion(db)
+    return jsonify({'data': data, 'message': 'success'})
+
+
+@market_bp.get('/fund-pool/', strict_slashes=False)
+def get_fund_pool():
+    """基金池优选：第三方 13 榜每日快照（探市页）。
+
+    GET /api/market/fund-pool
+
+    Response:
+      {"data": {"as_of": "2026-12-16", "stale": false,
+                "boards": [{"key": "recovery", "title": "回撤修复榜",
+                            "description": "...", "funds": [原始行 payload...]}]},
+       "message": "success"}
+
+    只读最新 as_of 的整批快照；无快照 boards=[]（前端空态，不造数），stale=true 表示
+    数据超过 3 天。yield_value 各榜口径不同，原样透出，由前端按 key 解释与染色。
+    """
+    with get_db() as db:
+        data = resolve_fund_pool(db)
     return jsonify({'data': data, 'message': 'success'})
 
 

@@ -1,7 +1,7 @@
 /**
  * 探市页的档位切换（#980 拆分自 views/explore/index.vue）。
  *
- * 三档（概览 / 深度 / 国家队ETF）与 `?view=` 查询参数双向同步。这里的规则本身是
+ * 四档（概览 / 深度 / 国家队ETF / 基金池优选）与 `?view=` 查询参数双向同步。这里的规则本身是
  * 纯映射，抽出来后可以逐条断言：未知 `?view=` 值要落回概览、←/→ 要循环、
  * Home/End 要跳首尾。
  *
@@ -12,20 +12,22 @@
 import type { RouteLocationNormalizedLoaded, Router } from "vue-router";
 import { computed, ref, watch } from "vue";
 
-export type PanelKey = "overview" | "detail" | "etf";
+export type PanelKey = "overview" | "detail" | "etf" | "fundpool";
 
 /** 档位顺序即 Tab 顺序，也决定 ←/→ 的循环方向 */
 export const PANEL_TABS: Array<{ key: PanelKey; label: string }> = [
   { key: "overview", label: "概览" },
   { key: "detail", label: "深度" },
-  { key: "etf", label: "国家队ETF" }
+  { key: "etf", label: "国家队ETF" },
+  { key: "fundpool", label: "基金池优选" }
 ];
 
 /** 每个档位给一句「这档在讲什么」，渲染在 Tab 右侧 */
 export const PANEL_HINTS: Record<PanelKey, string> = {
   overview: "一屏看懂市场冷热，并建立自己的观察列表",
   detail: "行业拥挤度、恐贪快照、趋势与全部指标明细",
-  etf: "追踪「汪汪队」宽基ETF的每日份额变化与净申赎（全市场份额口径，非官方持仓）"
+  etf: "追踪「汪汪队」宽基ETF的每日份额变化与净申赎（全市场份额口径，非官方持仓）",
+  fundpool: "全市场客观榜单交叉呈现，切榜即切列，仅供查看"
 };
 
 /**
@@ -39,6 +41,7 @@ export function normalizePanel(raw: unknown): PanelKey {
   // 旧「行业情绪」tab 已并入深度档：老链接不能白屏，落到深度再看定位。
   if (raw === "emotion") return "detail";
   if (raw === "etf") return "etf";
+  if (raw === "fundpool") return "fundpool";
   return "overview";
 }
 

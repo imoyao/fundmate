@@ -74,6 +74,8 @@ class TestLoadConfig:
             'fund_position',
             'fund_style',
             'market_asset_daily',
+            # 基金池优选：第三方 13 榜整体拉取，不吃 fund/stock 目标池
+            'fund_leaderboard',
             'industry_pbroe',
             'index_valuation',
             'convertible_bond',
@@ -112,6 +114,7 @@ class TestLoadConfig:
         assert crons['fund_position'] == ds.DEFAULT_FUND_HOLDING_CRON
         assert crons['fund_style'] == ds.DEFAULT_FUND_STYLE_CRON
         assert crons['market_asset_daily'] == ds.DEFAULT_MARKET_ASSET_DAILY_CRON
+        assert crons['fund_leaderboard'] == ds.DEFAULT_FUND_LEADERBOARD_CRON
         assert crons['industry_pbroe'] == ds.DEFAULT_INDUSTRY_PBROE_CRON
         assert crons['index_valuation'] == ds.DEFAULT_INDEX_VALUATION_CRON
         assert crons['convertible_bond'] == ds.DEFAULT_CONVERTIBLE_BOND_CRON
@@ -213,6 +216,8 @@ class TestLoadConfig:
             'fund_position',
             'fund_style',
             'market_asset_daily',
+            # 基金池优选：第三方 13 榜整体拉取，不吃 fund/stock 目标池
+            'fund_leaderboard',
             'industry_pbroe',
             'index_valuation',
             'convertible_bond',
@@ -259,6 +264,8 @@ class TestLoadConfig:
             'advisor_portfolio_nav',
             'fund_style',
             'market_asset_daily',
+            # 基金池优选：第三方 13 榜整体拉取，不吃 fund/stock 目标池
+            'fund_leaderboard',
             'industry_pbroe',
             'index_valuation',
             'convertible_bond',
@@ -293,6 +300,8 @@ class TestLoadConfig:
         cfg = ds.load_config({})
         for name in (
             'market_asset_daily',
+            # 榜单快照是单次 HTTP 整体拉取，套目标池会变成静默空跑
+            'fund_leaderboard',
             'industry_pbroe',
             'industry_pbroe',
             'index_valuation',

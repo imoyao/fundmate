@@ -57,6 +57,7 @@ from app.services.sync.jobs.convertible_bond_job import ConvertibleBondSyncJob
 from app.services.sync.jobs.dividend_split_job import DividendSplitSyncJob
 from app.services.sync.jobs.fund_company_backfill_job import FundCompanyBackfillJob
 from app.services.sync.jobs.fund_detail_enrich_job import FundDetailEnrichJob
+from app.services.sync.jobs.fund_leaderboard_job import FundLeaderboardSyncJob
 from app.services.sync.jobs.fund_list_job import FundListSyncJob
 from app.services.sync.jobs.fund_manager_job import FundManagerSyncJob
 from app.services.sync.jobs.fund_nav_job import FundNavSyncJob
@@ -123,6 +124,9 @@ SYMBOL_BACKFILL_JOBS = frozenset(
         'bond_adjust_log',
     }
 )
+# 注意：`fund_leaderboard` 刻意**不在**本集合——它一次 HTTP 整体拉取 13 榜（约 24KB），
+# 不含逐标的请求，裸 --full-sync 是其正常模式，不能被 require_full_sync_scope 拦。
+# 同理它也不吃 resolve_targets() 的 fund/stock 池（targets 传空）。
 
 # **会改历史价格表**的回填型 job（#1926）——收益日历物化快照的整表作废名单。
 #
@@ -225,6 +229,9 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
         # #1460：探市大类资产日频快照（20 资产 + 债券收益率轨）——每日落库一次，
         # 让 /api/market/overview 读库即回（毫秒级）；无外部目标池依赖，targets 传空。
         ('market_asset_daily', []),
+        # 基金池优选：第三方 13 榜单次整体拉取 → fund_leaderboard_snapshots（探市页读库即回）。
+        # 无逐标的 HTTP、不吃目标池；排在探市快照梯队即可，失败/关停时读侧标 stale。
+        ('fund_leaderboard', []),
         # #2481：行业 PB-ROE 日频快照（一次请求拿申万一级全行业矩阵），落 market_composites。
         ('industry_pbroe', []),
         ('index_daily', ['__full__']),  # 指数日线（万得全A 全量 10 年，#275）
@@ -379,6 +386,10 @@ class DataSyncOrchestrator:
         # 与 market_asset_daily 同范式：数据经 adapter 自取（不走 data_sources），
         # 无外部目标池依赖（targets 传空）；落 market_composites 供探市读库即回。
         self.jobs['industry_pbroe'] = IndustryPbroeSyncJob(JiucaishuoAdapter(), self.db)
+        # 基金池优选榜单快照：fundfof.com 免鉴权接口，一次请求换 13 榜（非 akshare/xalpha
+        # 数据源，NullAdapter 占位）。整体拉取、不逐标的，target_kind=None、不入
+        # SYMBOL_BACKFILL_JOBS；写入按 (board_key, fund_code, as_of) 幂等覆盖。
+        self.jobs['fund_leaderboard'] = FundLeaderboardSyncJob(self.db)
         self.jobs['temperature'] = TemperatureJob(NullAdapter(), self.db)
         # #2494：乖离率（31 个申万一级 + 6 个宽基，**固定清单**）——只注册、不调度。
         # 注册解决两件事：sync_logs 里有自己的一行（此前结果只以一条 summary 挂在

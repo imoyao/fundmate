@@ -145,6 +145,8 @@ class TestExecutionPlanOrder:
                 'dividend_split',
                 'position_price',
                 'fund_risk_metrics',
+                # 基金池优选榜单（探市第四档）：第三方榜单快照，整体拉取、不逐标的
+                'fund_leaderboard',
                 'asset_snapshot',
                 'market_asset_daily',
                 'industry_pbroe',

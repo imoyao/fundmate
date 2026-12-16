@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<!--
+  基金池优选 · 静态视觉稿（非功能页面）
+  ============================================================
+  【放置】探市 /explore 第四档胶囊 Tab；免登录可见。
+  【视觉依据】颜色/字阶/间距/圆角取 frontend/src/style/colors.css 与 design-tokens.css
+        真实 token；落地时把 :root 换成项目同名变量即可。
+  【数据来源 —— 本功能的设计地基，改动前必读】（用户 2026-12-16 拍板）
+    本页不自行计算。产品决策：个人产品不抓全市场历史净值（存储成本高、
+    多数基金无价值），只取第三方已算好的榜单结果，我们做「呈现 + 叠加持仓/自选」。
+    当前源：见基行事 fundfof.com 公开接口 GET /api/fund-rankings/all，
+    返回 13 个策略榜（琅琊/稳健超额/UPI/滚动UPI/步步高升/持续新高…），
+    字段口径以对方为准，不重新定义。东财开放式基金排行作互备（偏收益维度）。
+    表格列严格对齐接口字段：琅琊=上榜次数+上榜榜单；稳健超额=近1年/近1月超额；
+    UPI=收益+UPI；步步高升=近3年+YTD。切榜即切列，不画接口没有的指标。
+  【降级】接口失效读最近快照并标注数据日期；无快照则空态，绝不造数。
+  【自实现/换源】待自有全市场净值覆盖后才谈自算；换源只在 Provider 注册处切，页面不动。
+  【详情页】点基金名进自有 /fund/<code>；未关注基金首次访问走按需补基础资料，
+    允许稍慢但必须出数据，不得报错或空页。
+  【注】基金名与数值取自 fundfof 公开榜单，仅为排版示意，非我方实时数据。
+  ============================================================
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>基金池优选 · 视觉稿</title>
+<style>
+:root{
+  --bg-page:#FDFBF7; --bg-card:#FFFFFF; --bg-warm:#FAF6F0; --bg-soft:#F5F0EB;
+  --bg-subtle:#F7F3EE; --bg-hover:#F2EDE8; --bg-muted:#F5F7FA;
+  --brand-100:#FFF5F3; --brand-200:#FEEDE8; --brand-400:#FABDB0; --brand-700:#E34F38;
+  --color-rise-ink:#C0341F; --color-fall-ink:#1F6B43;
+  --color-info:#6F8F9D; --color-info-ink:#4E6F7D; --color-info-10:rgba(111,143,157,.1);
+  --text-primary:#2D2A24; --text-secondary:#6B655C; --text-tertiary-ink:#716A60;
+  --text-tertiary:#8C8478;
+  --border-default:#E5DDD4; --border-light:#F0EBE4; --border-subtle:rgba(229,221,212,.5);
+  --radius-sm:6px; --radius-md:12px; --radius-lg:16px; --radius-pill:9999px;
+  --shadow-raised:0 2px 16px rgba(180,150,130,.06);
+  --space-2:8px; --space-3:12px; --space-4:16px; --space-5:20px;
+  --space-standard:24px; --space-loose:32px; --space-section:48px;
+  --text-display:32px; --text-heading:20px; --text-body:16px;
+  --text-small:14px; --text-label:13px;
+  --font-latin:"Inter"; --font-cjk:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;
+  --font-mono:"SF Mono","JetBrains Mono",ui-monospace,"Microsoft YaHei",monospace;
+  --layout-content-width:1400px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg-page);color:var(--text-primary);font-family:var(--font-latin),var(--font-cjk);
+  font-size:var(--text-body);line-height:1.5;-webkit-font-smoothing:antialiased;padding-bottom:40px}
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+.inner{max-width:var(--layout-content-width);margin:0 auto;padding:0 24px}
+
+.market-header{background:var(--bg-card);border-bottom:1px solid var(--border-light)}
+.market-header__inner{height:64px;display:flex;align-items:center;gap:12px}
+.logo-dot{width:22px;height:22px;border-radius:7px;background:var(--color-rise-ink);
+  display:inline-flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:13px}
+.logo-text{font-size:18px;font-weight:700;letter-spacing:.5px}
+.badge{padding:2px 10px;font-size:var(--text-label);color:var(--color-rise-ink);
+  background:var(--brand-100);border:1px solid var(--brand-400);border-radius:var(--radius-pill);font-weight:500}
+.market-nav{margin-left:auto;display:flex;align-items:center;gap:28px;font-size:var(--text-small);color:var(--text-secondary)}
+.market-nav .active{color:var(--color-rise-ink);font-weight:600}
+.btn-login{padding:7px 18px;border-radius:var(--radius-sm);background:var(--color-rise-ink);color:#fff;font-weight:600;font-size:var(--text-small)}
+
+.page-header{padding-top:var(--space-section);padding-bottom:8px}
+.page-header h1{font-size:var(--text-display);font-weight:700;letter-spacing:-.5px}
+.page-header .sub{margin-top:8px;font-size:var(--text-small);color:var(--text-secondary)}
+.updated-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:var(--radius-pill);
+  background:var(--bg-soft);color:var(--text-tertiary-ink);font-size:var(--text-label);margin-top:12px}
+.updated-pill i{width:6px;height:6px;border-radius:50%;background:var(--color-fall-ink);display:inline-block}
+
+.panel-switch{padding-top:var(--space-standard)}
+.panel-switch__inner{display:flex;gap:8px;align-items:center;padding-bottom:12px;border-bottom:1px solid var(--border-subtle)}
+.panel-tab{height:32px;padding:0 16px;font-size:var(--text-label);font-weight:500;color:var(--text-secondary);
+  background:transparent;border:1px solid transparent;border-radius:var(--radius-pill);display:inline-flex;align-items:center}
+.panel-tab--active{color:var(--color-rise-ink);background:var(--brand-100);border-color:var(--brand-400)}
+.panel-switch__hint{margin-left:auto;font-size:var(--text-label);color:var(--text-tertiary-ink)}
+
+.card{margin-top:var(--space-standard);background:var(--bg-card);border:1px solid var(--border-light);
+  border-radius:var(--radius-lg);box-shadow:var(--shadow-raised);padding:var(--space-standard)}
+
+.toolbar{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding-bottom:var(--space-4);
+  border-bottom:1px solid var(--border-light)}
+.toolbar__title{font-size:var(--text-heading);font-weight:700}
+.segmented{display:inline-flex;background:var(--bg-soft);border-radius:var(--radius-sm);padding:3px;gap:2px;flex-wrap:wrap}
+.segmented__item{padding:5px 14px;font-size:var(--text-label);color:var(--text-secondary);border-radius:var(--radius-sm);white-space:nowrap}
+.segmented__item--on{background:var(--bg-card);color:var(--text-primary);font-weight:600;box-shadow:var(--shadow-raised)}
+.toolbar__right{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:var(--text-label);color:var(--text-tertiary-ink)}
+
+.btag{display:inline-block;padding:2px 9px;background:var(--bg-soft);color:var(--text-secondary);
+  border-radius:var(--radius-pill);font-size:12px;margin-right:6px;white-space:nowrap}
+
+/* 榜单切换（横向胶囊） */
+.board-tabs{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-bottom:var(--space-4);
+  border-bottom:1px solid var(--border-light)}
+.board-tabs__label{font-size:var(--text-label);color:var(--text-tertiary-ink);margin-right:4px}
+.board-tab{padding:5px 14px;font-size:var(--text-label);color:var(--text-secondary);background:var(--bg-soft);
+  border:1px solid transparent;border-radius:var(--radius-pill);white-space:nowrap}
+.board-tab--on{color:var(--color-rise-ink);background:var(--brand-100);border-color:var(--brand-400);font-weight:600}
+
+.notice{display:flex;align-items:flex-start;gap:9px;margin-top:var(--space-4);padding:11px 14px;
+  background:var(--color-info-10);border-radius:var(--radius-sm);font-size:var(--text-label);color:var(--color-info-ink);line-height:1.6}
+.notice .ic{flex:0 0 auto;width:16px;height:16px;border-radius:50%;border:1.5px solid var(--color-info);
+  display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;margin-top:1px}
+
+.board-head{margin-top:var(--space-5);display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.board-head h2{font-size:var(--text-heading);font-weight:700}
+.board-head .desc{font-size:var(--text-label);color:var(--text-tertiary-ink)}
+
+.table-wrap{margin-top:var(--space-4);overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:var(--text-small)}
+thead tr.metric th{background:var(--bg-muted);color:var(--text-secondary);font-size:var(--text-label);
+  font-weight:600;text-align:right;padding:10px;border-bottom:1px solid var(--border-default);white-space:nowrap}
+thead th.left{text-align:left} thead th.rank{text-align:center}
+tbody td{padding:12px 10px;text-align:right;border-bottom:1px solid var(--border-light);white-space:nowrap}
+tbody tr:hover{background:var(--bg-subtle)}
+tbody td.rank{text-align:center;width:52px}
+tbody td.fund{text-align:left;min-width:270px}
+.medal{display:inline-block;width:22px;height:22px;line-height:22px;text-align:center;border-radius:50%;
+  font-size:12px;font-weight:700;margin-right:9px;background:var(--bg-soft);color:var(--text-secondary)}
+.medal.g{background:#F6E7C6;color:#8A6A18}.medal.s{background:#ECE7E0;color:#6B655C}.medal.b{background:#F2DFCE;color:#9A6636}
+.fund-name{font-weight:600;color:var(--text-primary);border-bottom:1px dashed var(--brand-400);cursor:pointer;padding-bottom:1px}
+.fund-code{font-family:var(--font-mono);font-size:12px;color:var(--text-tertiary-ink);margin-left:8px}
+.tag{display:inline-block;padding:1px 7px;font-size:11px;border-radius:var(--radius-pill);margin-left:7px;font-weight:500}
+.tag--hold{background:var(--brand-100);color:var(--color-rise-ink)}
+.tag--watch{background:var(--bg-soft);color:var(--text-secondary)}
+td.neutral{color:var(--text-primary)}
+td.up{color:var(--color-rise-ink)}
+td.down{color:var(--color-fall-ink)}
+.count{font-size:var(--text-label);font-weight:600;color:var(--color-rise-ink)}
+.badge-list{display:inline-flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;max-width:320px}
+.badge-list span{padding:2px 8px;background:var(--bg-soft);color:var(--text-secondary);
+  border-radius:var(--radius-pill);font-size:12px;white-space:nowrap}
+.bar-cell{position:relative}
+.bar-cell .val{position:relative;z-index:2}
+.bar{position:absolute;left:10px;right:10px;bottom:6px;height:5px;border-radius:3px;background:var(--bg-soft);z-index:1}
+.bar>i{display:block;height:100%;border-radius:3px;background:var(--brand-400);opacity:.5}
+
+.footnote{margin-top:var(--space-4);padding-top:var(--space-4);border-top:1px solid var(--border-light);
+  font-size:var(--text-label);color:var(--text-tertiary-ink);line-height:1.9}
+.disclaimer{margin-top:8px;padding:9px 12px;background:var(--bg-warm);border-radius:var(--radius-sm);color:var(--text-secondary)}
+</style>
+</head>
+<body>
+
+<header class="market-header">
+  <div class="inner market-header__inner">
+    <span class="logo-dot">多</span>
+    <span class="logo-text">多多贝</span>
+    <span class="badge">探市</span>
+    <nav class="market-nav">
+      <span>首页</span><span>记账</span><span class="active">探市</span><span>自选</span>
+      <span class="btn-login">登录 / 注册</span>
+    </nav>
+  </div>
+</header>
+
+<main class="inner">
+  <section class="page-header">
+    <h1>探市</h1>
+    <div class="sub">汇总市场温度、行业冷热与全市场基金池，辅助判断当前的布局方向</div>
+    <div class="updated-pill"><i></i><span>榜单净值日期 2026-12-15 · 每日更新</span></div>
+  </section>
+
+  <nav class="panel-switch">
+    <div class="panel-switch__inner">
+      <span class="panel-tab">概览</span>
+      <span class="panel-tab">深度</span>
+      <span class="panel-tab">国家队ETF</span>
+      <span class="panel-tab panel-tab--active">基金池优选</span>
+      <span class="panel-switch__hint">全市场 · 客观榜单</span>
+    </div>
+  </nav>
+
+  <section class="card">
+    <div class="toolbar">
+      <span class="toolbar__title">基金池优选</span>
+      <div class="segmented">
+        <span class="segmented__item segmented__item--on">基金琅琊</span>
+        <span class="segmented__item">稳健超额</span>
+        <span class="segmented__item">UPI</span>
+        <span class="segmented__item">滚动UPI</span>
+        <span class="segmented__item">步步高升</span>
+        <span class="segmented__item">持续新高</span>
+      </div>
+      <div class="toolbar__right"><span>多榜单交叉，客观计数</span></div>
+    </div>
+
+    <div class="notice">
+      <span class="ic">i</span>
+      <span>综合统计基金出现在各榜单的次数，仅供查看，不构成投资建议。</span>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <colgroup>
+          <col style="width:52px"><col style="width:320px">
+          <col style="width:130px"><col style="width:520px">
+        </colgroup>
+        <thead>
+          <tr class="metric">
+            <th class="rank">#</th>
+            <th class="left">基金</th>
+            <th>上榜次数</th>
+            <th class="left">上榜榜单</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="rank"><span class="medal g">1</span></td>
+            <td class="fund"><span class="fund-name">易方达产业机遇混合A</span><span class="fund-code">021179</span><span class="tag tag--hold">持仓</span></td>
+            <td class="neutral num"><b>3</b></td>
+            <td class="left"><span class="btag">持续新高</span><span class="btag">滚动UPI</span><span class="btag">步步高升</span></td>
+          </tr>
+          <tr>
+            <td class="rank"><span class="medal s">2</span></td>
+            <td class="fund"><span class="fund-name">银华集成电路混合A</span><span class="fund-code">013840</span></td>
+            <td class="neutral num"><b>2</b></td>
+            <td class="left"><span class="btag">稳健超额</span><span class="btag">步步高升</span></td>
+          </tr>
+          <tr>
+            <td class="rank"><span class="medal b">3</span></td>
+            <td class="fund"><span class="fund-name">宏利领先中小盘混合</span><span class="fund-code">162214</span></td>
+            <td class="neutral num"><b>2</b></td>
+            <td class="left"><span class="btag">稳健超额</span><span class="btag">步步高升</span></td>
+          </tr>
+          <tr>
+            <td class="rank"><span class="medal">4</span></td>
+            <td class="fund"><span class="fund-name">易方达供给改革混合</span><span class="fund-code">002910</span><span class="tag tag--watch">自选</span></td>
+            <td class="neutral num"><b>2</b></td>
+            <td class="left"><span class="btag">持续新高</span><span class="btag">滚动UPI</span></td>
+          </tr>
+          <tr>
+            <td class="rank"><span class="medal">5</span></td>
+            <td class="fund"><span class="fund-name">华夏专精特新混合发起式A</span><span class="fund-code">018916</span></td>
+            <td class="neutral num"><b>2</b></td>
+            <td class="left"><span class="btag">滚动UPI</span><span class="btag">步步高升</span></td>
+          </tr>
+          <tr>
+            <td class="rank"><span class="medal">6</span></td>
+            <td class="fund"><span class="fund-name">工银智能制造股票</span><span class="fund-code">002861</span></td>
+            <td class="neutral num"><b>1</b></td>
+            <td class="left"><span class="btag">稳健超额</span></td>
+          </tr>
+          <tr>
+            <td class="rank"><span class="medal">7</span></td>
+            <td class="fund"><span class="fund-name">银华集成电路混合A</span><span class="fund-code">013840</span></td>
+            <td class="neutral num"><b>1</b></td>
+            <td class="left"><span class="btag">稳健超额</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="footnote">
+      <div>数据来源：见基行事公开榜单 · 每日更新。所有榜单为客观统计，不构成投资建议，不预测未来表现。投资有风险，决策请自行判断。</div>
+    </div>
+
+  </section>
+</main>
+</body>
+</html>
