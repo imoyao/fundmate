@@ -55,27 +55,26 @@ def register_tool(name: str, func: Callable) -> None:
 # ── P1：服务端权威上下文 ────────────────────────────────────────────────────
 #: 服务端**内部**上下文键：不进任何工具的 schema（模型看不到、也传不进来），
 #: 由 ``apply_server_context`` 强制注入、校验时放行。
-#: 为什么不让它进 schema：``visible_ledger_ids`` 是授权结果，模型若能填就等于自己发牌。
-#: 为什么需要单独的键集合：``_validate_params`` 对未知键一律报错，注入的内置键会被判非法。
-_INTERNAL_CTX_KEYS = frozenset({'visible_ledger_ids'})
+#: 不进 schema：``visible_ledger_ids``/``user_id`` 是授权结果，模型若能填就等于自己发牌
+#: （user_id 决定第三方 skill 用谁的凭证、烧谁额度，2026-12-16）；单独成集合是为校验放行。
+_INTERNAL_CTX_KEYS = frozenset({'visible_ledger_ids', 'user_id'})
 
 
 def apply_server_context(tool_name: str, params: dict, server_ctx: dict) -> dict:
-    """把服务端权威值覆盖进候选参数（只覆盖该工具 schema 声明过的键 + 内部键）。
-
-    候选参数 = 前端 collected_params + 模型 tool_params；权威值 = 鉴权上下文。
-    返回新 dict，不原地修改入参。
-    """
-    if not server_ctx:
-        return params
+    """服务端权威值覆盖候选参数（schema 声明键 + 内部键）；返回新 dict。
+    安全红线：内部键（``visible_ledger_ids``/``user_id``）只认 server_ctx——先剔除
+    候选里模型伪造的值再注入，否则伪造 user_id 就能借别人的凭证/额度（2026-12-16）。"""
     meta = next((t for t in TOOLS_METADATA if t['name'] == tool_name), None)
     if not meta:
         return params  # 未知工具：原样交给 _validate_params 报「未知工具」
     props = meta['parameters'].get('properties', {})
     merged = dict(params)
-    for key, value in server_ctx.items():
-        if key in props or key in _INTERNAL_CTX_KEYS:
-            merged[key] = value
+    for key in _INTERNAL_CTX_KEYS:
+        merged.pop(key, None)  # 内部键不进 schema；伪造值一律剔除
+        if server_ctx and key in server_ctx:
+            merged[key] = server_ctx[key]
+    if server_ctx:
+        merged.update({k: v for k, v in server_ctx.items() if k in props})
     return merged
 
 
