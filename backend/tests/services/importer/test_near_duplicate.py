@@ -352,3 +352,36 @@ def test_refresh_preview_duplicates_respects_keep_override(db):
     assert row['is_duplicate'] is True
     assert len(marked) == 1
     assert 'keep_duplicate' not in row
+
+
+def test_finalize_preview_marks_dup_when_apply_day_differs_from_confirm_day(db):
+    """2026-12-16「预览说新增、导入 0 笔」根因回归。
+
+    天天基金基金流水的申请日 T 与确认日 T+1~T+5 常年不同：预览旧判据按
+    trade_date 精确同日认不出库内已有同笔，判「新增」默认勾选；提交闸按
+    confirm_date ±1 天认出 → 全拦，用户看到「导入 0 笔」。
+    finalize_preview 追加 near 判据后，预览当场就能把它标为重复。
+    """
+    from app.services.importer.flow_pipeline import finalize_preview
+
+    ledger = _ledger(db)
+    # 库内已有：申请日 2025-09-24、确认日 2025-09-24（旧导入）
+    txn = _existing(db, ledger, trade_date=datetime(2025, 9, 24), confirm_date=date(2025, 9, 24))
+    # 预览行：申请日漂移 2 天（上游 T 记法），确认日相同 → 旧 flow_dedup 按申请日判不出
+    row = _row(ledger.id, trade_date='2025-09-22', confirm_date='2025-09-24', import_hash='drifted-hash')
+
+    # 不带 family_id（旧行为）：只有 flow_dedup 精确同日判据，申请日漂移 → 判新增。
+    rows_old, counts_old = finalize_preview(
+        [_row(ledger.id, trade_date='2025-09-22', confirm_date='2025-09-24', import_hash='drifted-hash')],
+        ledger_id=ledger.id,
+        opening_date=None,
+    )
+    assert counts_old['new'] == 1, '旧判据应漏判（对照组，证明新增 near 判据确有必要）'
+
+    # 带 family_id：near 判据前移，申请日漂移的重复行在预览即判出。
+    rows, counts = finalize_preview([row], ledger_id=ledger.id, opening_date=None, family_id=1)
+
+    marked = [r for r in rows if r.get('is_duplicate')]
+    assert len(marked) == 1, '申请日漂移的重复行应在预览就判出'
+    assert marked[0]['duplicate_of']['id'] == txn.id
+    assert counts['new'] == 0 and counts['duplicate'] == 1

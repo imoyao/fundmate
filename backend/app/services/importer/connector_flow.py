@@ -512,7 +512,7 @@ def _collect_ttfund(
 _FLOW_SOURCES = {'ttfund': _collect_ttfund}
 
 
-def _resolve_ledger(user_id: int, ledger_id: int) -> str:
+def _resolve_ledger(user_id: int, ledger_id: int) -> tuple[str, int]:
     from app.core.database import user_session  # noqa: PLC0415
     from app.domains.ledgers.models import Ledger  # noqa: PLC0415
     from app.domains.users.models import User  # noqa: PLC0415
@@ -524,7 +524,7 @@ def _resolve_ledger(user_id: int, ledger_id: int) -> str:
         ledger = db.query(Ledger).filter(Ledger.id == ledger_id, Ledger.family_id == user.family_id).first()
         if ledger is None:
             raise FlowPreviewError('目标账本不存在或不属于当前账号')
-        return str(ledger.name)
+        return str(ledger.name), int(user.family_id)
 
 
 def _unsupported_items(counts: Dict[str, int]) -> List[Dict[str, Any]]:
@@ -561,7 +561,7 @@ def preview_connector_flows(
     from app.core.time_utils import today_shanghai  # noqa: PLC0415
 
     as_of_day = as_of or today_shanghai().isoformat()
-    ledger_name = _resolve_ledger(user_id, ledger_id)
+    ledger_name, family_id = _resolve_ledger(user_id, ledger_id)
     opening_date = guard_history_preview(ledger_id, mode=mode, start=start, end=end, as_of=as_of_day)
     account_name = str(account.get('name') or '').strip() or ledger_name
     try:
@@ -599,7 +599,7 @@ def preview_connector_flows(
         rows.extend(trade_rows)
 
     # 收尾与 mcp_flow 共用同一管道（同序同口径：建仓日过滤 → 指纹折叠 → 本地判重）
-    rows, preview_counts = finalize_preview(rows, ledger_id=ledger_id, opening_date=opening_date)
+    rows, preview_counts = finalize_preview(rows, ledger_id=ledger_id, opening_date=opening_date, family_id=family_id)
     return {
         'mode': mode,
         'provider': provider,
