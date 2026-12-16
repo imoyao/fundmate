@@ -306,8 +306,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # services/market_history_service 内完成）——视图仍是「解析参数 → 调 service → 信封」，
     # 实测 orm_queries / commits 均为 0，max_func 21 → 34、lines 85 → 124，增长全部
     # 来自新端点的签名与口径 docstring（含错误码 400/404/503 的说明）。
+    # 2026-12-16 qiangungun guide 只读出口（+17）：行业投资分 / 周度信号两个薄 API，
+    # 纯调 service（orm_queries/commits/max_func 均不变）；契约说明下沉到 service docstring。
     "backend/app/domains/market/views.py": {
-        "lines": 124,
+        "lines": 141,
         "orm_queries": 0,
         "commits": 0,
         "max_func": 34,

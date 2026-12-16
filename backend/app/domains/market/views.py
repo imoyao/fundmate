@@ -127,19 +127,7 @@ def get_industry_emotion():
 
 @market_bp.get('/qiangungun-industry/', strict_slashes=False)
 def get_qiangungun_industry():
-    """蛋卷/qiangungun「本周值得投」行业投资分快照。
-
-    GET /api/market/qiangungun-industry
-
-    Response:
-      {"data": {"updated_at": "2026-12-16",
-                "items": [{"name": "国防军工", "score": 64.0, "advice": "中性",
-                           "history_days": 3, "change": 2.0}, ...],
-                "source": "qiangungun_guide"}, "message": "success"}
-
-    score 是**投资价值分**（高=相对更值得投），不是估值温度，前端不得套温度档色标。
-    快照 = 最新 collected_at 当日全部行；无数据 data=null。
-    """
+    """行业投资分快照（score=投资价值分非温度；契约见 qiangungun_guide_service）。"""
     with get_db() as db:
         data = get_latest_industry_score(db)
     return jsonify({'data': data, 'message': 'success'})
@@ -147,17 +135,7 @@ def get_qiangungun_industry():
 
 @market_bp.get('/qiangungun-signal/', strict_slashes=False)
 def get_qiangungun_signal():
-    """蛋卷/qiangungun 本周市场信号（周度观点 + 投资分档规则）。
-
-    GET /api/market/qiangungun-signal
-
-    Response:
-      {"data": {"updated_at": "2026-12-16", "title": "...", "abstract": "...",
-                "synthesize_view": "...", "param": {...}, "source": "..."},
-       "message": "success"}
-
-    观点文本属辅助参考，不构成投资建议；无数据 data=null。
-    """
+    """本周市场信号 + 投资分档规则（观点仅供参考；契约见 qiangungun_guide_service）。"""
     with get_db() as db:
         data = get_latest_signal(db)
     return jsonify({'data': data, 'message': 'success'})
