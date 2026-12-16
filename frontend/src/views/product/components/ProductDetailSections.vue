@@ -20,8 +20,20 @@
 -->
 <template>
   <!-- 识别卡（#1964）：只放事实项（代码 / 市场 / 场所 / 自选 / 持仓），
-       名称与品类由 PageHeaderBar 承担。独立组件见 ProductIdentityCard。 -->
-  <ProductIdentityCard :product="product" />
+       名称与品类由 PageHeaderBar 承担。独立组件见 ProductIdentityCard。
+       股票/ETF 的申万行业背景作为概览卡的一个指标注入（单行业，不独占整卡）；
+       基金/指数的多行业分布仍走下方完整「市场背景」卡。 -->
+  <ProductIdentityCard :product="product">
+    <template
+      v-if="product.asset_type === 'stock' || product.asset_type === 'etf'"
+    >
+      <ProductMarketContextSection
+        compact
+        :symbol="product.symbol"
+        :asset-type="product.asset_type"
+      />
+    </template>
+  </ProductIdentityCard>
 
   <!-- 投顾组合·概览（2026-11 重设计 §01）：**紧跟识别卡**，首屏先给结论——
        最新净值 + 四个关键指标 + 策略。此前净值与回撤埋在 `AdvisorFacts` 八格的
@@ -156,15 +168,11 @@
     :symbol="product.symbol"
   />
 
-  <!-- 市场背景（形态二 · 场景融合）：标的所在申万一级行业的拥挤度，一步下钻探市行业情绪。
-       股票/ETF 直查 sw1 归属、指数按成分股聚合，均按裸六位码与拥挤度精确对齐；
-       无归属 / 无拥挤度时由组件自己渲染诚实空态，这里不做额外门控。 -->
+  <!-- 市场背景完整卡（形态二）：只给**多行业**品类——基金（持仓穿透 sw1）与指数
+       （成分股聚合 sw1），展示行业分布 + 拥挤度 + 一步下钻探市行业情绪。
+       股票/ETF 是单申万行业，已降级为识别卡里的一个指标，不再独占整卡。 -->
   <ProductMarketContextSection
-    v-if="
-      product.asset_type === 'stock' ||
-      product.asset_type === 'etf' ||
-      product.asset_type === 'index'
-    "
+    v-if="product.asset_type === 'fund' || product.asset_type === 'index'"
     id="nav-market-context"
     :symbol="product.symbol"
     :asset-type="product.asset_type"

@@ -13,19 +13,23 @@ export interface IndustryProfileItem {
 
 /**
  * 后端 services/product_industry_profile.py 出参。
- * basis=direct（股票/ETF 直查 sw1）或 index_constituents（指数按成分股聚合）。
+ * basis=direct（股票/ETF 直查 sw1）/ index_constituents（指数按成分股聚合）/
+ * fund_holdings（基金按最新报告期持仓占净值比聚合）。
  */
 export interface IndustryProfile {
   symbol: string;
   asset_type: string;
   scheme: string;
-  basis: "direct" | "index_constituents";
+  basis: "direct" | "index_constituents" | "fund_holdings";
   industries: IndustryProfileItem[];
   primary: IndustryProfileItem | null;
   coverage: { mapped: number; total: number };
   effective_date: string | null;
-  /** 指数特有：按成分股只数统计，非指数官方行业权重 */
+  /** 指数 / 基金特有：聚合口径说明（非官方行业权重 / 非官方申万配置） */
   note: string | null;
+  /** 基金特有：持仓报告期与披露口径（full / top10） */
+  report_period?: string;
+  holding_basis?: string;
 }
 
 export interface IndustryProfileParams {
