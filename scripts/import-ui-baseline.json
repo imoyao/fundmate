@@ -113,7 +113,7 @@
     },
     "frontend/src/views/asset/investment/import/components/ImportSteps.vue": {
       "small": 0,
-      "em_font": 2,
+      "em_font": 0,
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/LeaveGuardDialog.vue": {
@@ -533,7 +533,7 @@
     },
     "frontend/src/views/asset/investment/mcp-import/index.vue": {
       "small": 0,
-      "em_font": 1,
+      "em_font": 0,
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/mcp-import/ledgerLabel.ts": {
