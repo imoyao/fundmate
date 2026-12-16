@@ -39,6 +39,16 @@
              对账 / 批量迁移 / 归档 / 删除这些低频或破坏性动作。
              每个入口带 `data-action`：读屏、e2e 与 Agent 按语义定位，不靠文案猜。 -->
         <div v-if="p.accountInfo" class="ledger-detail-header__actions">
+          <!-- #IA 2026-12-16：时间序列分析（日历 / 归因 / 结构 / 清仓）归投资复盘。
+               这里给的是**带账户档的深链**：点开即本账户口径，不再让用户去复盘页下拉选一次。 -->
+          <el-button
+            v-if="p.ledgerId"
+            data-action="view-analysis"
+            @click="goAnalysis"
+          >
+            <IconifyIconOffline icon="ep:data-analysis" class="mr-1" />
+            到投资复盘看完整分析
+          </el-button>
           <el-button data-action="edit-account" @click="p.openEditDialog">
             <IconifyIconOffline icon="ep:edit" class="mr-1" /> 编辑
           </el-button>
@@ -108,6 +118,14 @@ function goBack() {
     return;
   }
   p.router.push({ name: "AssetLedgers" });
+}
+
+/** 深链到复盘页的「单账户」档：scope / scope_id 是 useAnalysisScope 的 queryKeys。 */
+function goAnalysis() {
+  p.router.push({
+    path: "/analysis",
+    query: { scope: "ledger", scope_id: String(p.ledgerId) }
+  });
 }
 
 /**
