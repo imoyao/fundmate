@@ -9,7 +9,7 @@
 不贴通用温度档 —— 避免把「值得投」误读成「温度高」；不进综合温度权重。
 """
 
-from typing import Any, List, Optional
+from typing import List
 
 from loguru import logger
 

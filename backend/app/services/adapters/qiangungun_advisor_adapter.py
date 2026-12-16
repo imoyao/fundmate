@@ -42,7 +42,6 @@
 任一数据面失败返回空集合，由上层记 skipped，不炸整个 job。
 """
 
-import json
 import threading
 import time
 from typing import Any, Dict, List, Optional
@@ -189,8 +188,7 @@ class QiangungunAdvisorAdapter(AdvisorPortfolioSource):
             'strategy_summary': _clean_text(detail.get('recommendDesc')),
             'benchmark': _clean_text(detail.get('standardDesc')),
             'source_url': (
-                'https://galaxy.qiangungun.com/galaxy/share-react/build/index.html'
-                f'#/product/fof/dynamic/{code}'
+                f'https://galaxy.qiangungun.com/galaxy/share-react/build/index.html#/product/fof/dynamic/{code}'
             ),
         }
         for src_key, col in RATE_TO_INTERVAL.items():

@@ -62,8 +62,7 @@ QIANGUNGUN_SEED = [
         risk_level='中风险',
         product_type='权益(偏股)',
         source_url=(
-            'https://galaxy.qiangungun.com/galaxy/share-react/build/index.html'
-            '#/product/fof/dynamic/8100000078'
+            'https://galaxy.qiangungun.com/galaxy/share-react/build/index.html#/product/fof/dynamic/8100000078'
         ),
     ),
 ]

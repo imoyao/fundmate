@@ -13,8 +13,8 @@ from app.core.exceptions import ErrorCode, SBException
 from app.services.industry_emotion_service import get_latest_industry_emotion
 from app.services.industry_pbroe_service import get_latest_industry_pbroe
 from app.services.market.market_history_service import DEFAULT_DAYS, resolve_asset_history
-from app.services.qiangungun_guide_service import get_latest_industry_score, get_latest_signal
 from app.services.market.market_snapshot_store import resolve_overview
+from app.services.qiangungun_guide_service import get_latest_industry_score, get_latest_signal
 
 market_bp = APIBlueprint('market', __name__, url_prefix='/api/market')
 

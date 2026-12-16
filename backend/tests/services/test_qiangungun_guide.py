@@ -11,9 +11,6 @@
 
 from datetime import date, timedelta
 
-import pytest
-
-from app.domains.temperature.models import MarketSingleValue
 from app.services.adapters.qiangungun_guide_fetcher import (
     API_INDUSTRY_PARAM,
     API_LATEST_SIGNAL,
@@ -34,24 +31,35 @@ _WORTH_RESP = {
         'thisWeekIndustry': [
             {
                 'industryViewVo': {
-                    'industryName': '国防军工', 'totalScore': '64', 'investmentAdvice': '中性',
-                    'recommendedOperation': '正常买入', 'valuationMultiple': '50.2',
-                    'riseAndFallType': '02', 'tagList': [], 'productId': '8100000282',
-                    'productName': '中欧带你投国防军工', 'issueIndustryView': '军工上周走弱',
+                    'industryName': '国防军工',
+                    'totalScore': '64',
+                    'investmentAdvice': '中性',
+                    'recommendedOperation': '正常买入',
+                    'valuationMultiple': '50.2',
+                    'riseAndFallType': '02',
+                    'tagList': [],
+                    'productId': '8100000282',
+                    'productName': '中欧带你投国防军工',
+                    'issueIndustryView': '军工上周走弱',
                 },
                 'productId': '8100000282',
             },
             {
                 'industryViewVo': {
-                    'industryName': '碳中和', 'totalScore': '--', 'investmentAdvice': '中性',
+                    'industryName': '碳中和',
+                    'totalScore': '--',
+                    'investmentAdvice': '中性',
                 },
             },
         ],
         'otherIndustry': [
             {
                 'industryViewVo': {
-                    'industryName': '医疗健康', 'totalScore': '51', 'investmentAdvice': '中性',
-                    'recommendedOperation': '正常买入', 'tagList': ['低估值'],
+                    'industryName': '医疗健康',
+                    'totalScore': '51',
+                    'investmentAdvice': '中性',
+                    'recommendedOperation': '正常买入',
+                    'tagList': ['低估值'],
                 },
             },
         ],
@@ -62,12 +70,20 @@ _PARAM_RESP = {
     'code': '000000',
     'data': {
         'industryParamVoList': [
-            {'minScore': '45', 'maxScore': '64', 'investmentAdvice': '中性',
-             'recommendedOperation': '正常买入', 'investmentRatio': '1.0'},
+            {
+                'minScore': '45',
+                'maxScore': '64',
+                'investmentAdvice': '中性',
+                'recommendedOperation': '正常买入',
+                'investmentRatio': '1.0',
+            },
         ],
         'indexParamVoList': [
-            {'indexTypeCode': '03', 'indexTypeName': '估值',
-             'params': [{'minScore': '80.00', 'maxScore': '100.00', 'title': '低估'}]},
+            {
+                'indexTypeCode': '03',
+                'indexTypeName': '估值',
+                'params': [{'minScore': '80.00', 'maxScore': '100.00', 'title': '低估'}],
+            },
         ],
     },
 }
@@ -75,7 +91,9 @@ _PARAM_RESP = {
 _SIGNAL_RESP = {
     'code': '000000',
     'data': {
-        'departureDate': '20261216', 'currentWorkDay': '20261217', 'endDate': '20261222',
+        'departureDate': '20261216',
+        'currentWorkDay': '20261217',
+        'endDate': '20261222',
         'title': '算力硬件与高股息红利集中回吐',
         'abstractDesc': '风格上价值优于成长。',
         'issueSynthesizeView': '上周A股窄幅震荡。\r\n结构分化明显。',
@@ -139,12 +157,24 @@ def test_fetch_param_and_signal():
 def _records(today):
     return [
         {
-            'kind': 'single', 'source': GUIDE_SOURCE, 'name': '国防军工',
-            'value': 64.0, 'label': '中性', 'unit': '分', 'collected_at': today, 'stale': False,
+            'kind': 'single',
+            'source': GUIDE_SOURCE,
+            'name': '国防军工',
+            'value': 64.0,
+            'label': '中性',
+            'unit': '分',
+            'collected_at': today,
+            'stale': False,
         },
         {
-            'kind': 'single', 'source': GUIDE_SOURCE, 'name': '医疗健康',
-            'value': 51.0, 'label': '中性', 'unit': '分', 'collected_at': today, 'stale': False,
+            'kind': 'single',
+            'source': GUIDE_SOURCE,
+            'name': '医疗健康',
+            'value': 51.0,
+            'label': '中性',
+            'unit': '分',
+            'collected_at': today,
+            'stale': False,
         },
     ]
 
@@ -166,17 +196,28 @@ def test_change_vs_previous(db):
     TemperatureService.save_singles(
         [
             {
-                'kind': 'single', 'source': GUIDE_SOURCE, 'name': '国防军工',
-                'value': 60.0, 'label': '中性', 'unit': '分',
-                'collected_at': today - timedelta(days=7), 'stale': False,
+                'kind': 'single',
+                'source': GUIDE_SOURCE,
+                'name': '国防军工',
+                'value': 60.0,
+                'label': '中性',
+                'unit': '分',
+                'collected_at': today - timedelta(days=7),
+                'stale': False,
             }
         ]
     )
     TemperatureService.save_singles(
         [
             {
-                'kind': 'single', 'source': GUIDE_SOURCE, 'name': '国防军工',
-                'value': 64.0, 'label': '中性', 'unit': '分', 'collected_at': today, 'stale': False,
+                'kind': 'single',
+                'source': GUIDE_SOURCE,
+                'name': '国防军工',
+                'value': 64.0,
+                'label': '中性',
+                'unit': '分',
+                'collected_at': today,
+                'stale': False,
             }
         ]
     )
@@ -192,7 +233,8 @@ def test_signal_saved_and_read(db):
         TemperatureService.save_composites(
             [
                 {
-                    'kind': 'composite', 'source': SIGNAL_SOURCE,
+                    'kind': 'composite',
+                    'source': SIGNAL_SOURCE,
                     'data': {
                         'signal': {'title': '本周信号', 'abstract': '摘要', 'synthesize_view': '综述'},
                         'param': {'industry': []},

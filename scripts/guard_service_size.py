@@ -1224,8 +1224,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 结构成本（与 penetration / trade_timeline 同口径留痕），取数顺序与 errors 累积
     # 零变化（199 项测温相关测试全绿）。
     # 2026-12-16 qiangungun guide 接入：取数/记录编排下沉到新文件 qiangungun_guide_collection.py，
-    # jobs 只留 _fetch_data 的 2 行接线（局部 import + collect_records），无新函数 / 分支。
-    "backend/app/services/thermometer/jobs.py": {'lines': 431, 'max_func': 53, 'max_cc': 8},
+    # jobs 只留 _fetch_data 的 2 行接线（局部 import + collect_records），无新函数 / 分支；
+    # 432 为 ruff format 展开 1 行后的实测值。
+    "backend/app/services/thermometer/jobs.py": {'lines': 432, 'max_func': 53, 'max_cc': 8},
     # #3568：综合温度回算下沉至 composite_history.py，get_history / _compute_composite_temperature 改为委托，净减 29 行
     "backend/app/services/thermometer/service.py": {'lines': 650, 'max_func': 99, 'max_cc': 17},
     "backend/app/services/thermometer/sw_industry_source.py": {'lines': 238, 'max_func': 30, 'max_cc': 12},
