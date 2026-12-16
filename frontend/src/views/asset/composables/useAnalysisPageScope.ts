@@ -25,12 +25,19 @@
  */
 
 import { computed, ref } from "vue";
+import { useRoute } from "vue-router";
 import { useAnalysisScope } from "@/composables/analysisScope";
+import type { ScopeKind } from "@/composables/analysisScope/toScopeProps";
 import { getLedgers, type LedgerItem } from "@/api/ledger";
 import { getPortfolios, type PortfolioItem } from "@/api/portfolio";
 import { commonAnalysisKinds } from "../analysisScopeSupport";
 
+/** 上次有效口径：从侧栏再进 /analysis 时直接恢复，不用每次重新选账户 */
+const STORAGE_KEY = "fundmate:analysis-scope";
+type StoredScope = { kind: ScopeKind; id: number | null };
+
 export function useAnalysisPageScope() {
+  const route = useRoute();
   const scopeKinds = commonAnalysisKinds();
   const {
     kind: scopeKind,
@@ -55,20 +62,77 @@ export function useAnalysisPageScope() {
    */
   const toOptions = (list: Array<{ id: number; name: string }>) =>
     list.map(o => ({ id: o.id, name: o.name }));
-  const ledgerOptions = computed(() => toOptions(ledgers.value));
+  // 账户多时「最近有交易的排前面」：下拉第一屏就能看到常用账户，
+  // 与 LedgerItem.last_used_at 的既有口径一致，不另造「收藏」概念。
+  const usedAt = (v?: string | null) => {
+    const t = v ? Date.parse(v) : 0;
+    return Number.isFinite(t) ? t : 0;
+  };
+  const ledgerOptions = computed(() =>
+    toOptions(
+      [...ledgers.value].sort(
+        (a, b) => usedAt(b.last_used_at) - usedAt(a.last_used_at)
+      )
+    )
+  );
   const portfolioOptions = computed(() => toOptions(portfolios.value));
 
-  /** 当前档位对应的那一份（只供本文件的 hint 查名字用，不往模板下传） */
-  const scopeOptions = computed(() =>
-    scopeKind.value === "portfolio"
-      ? portfolioOptions.value
-      : ledgerOptions.value
-  );
+  /** 记住 / 恢复上次口径。深链带了 scope 时以 URL 为准，不覆盖 */
+  function saveScope() {
+    // 切档与选对象是两次事件：中途只写「ledger + 空 id」会让下次进来停在空态，
+    // 不如保留上一次完整口径，等用户真的选了对象再落盘。
+    if (scopeKind.value !== "family" && scopeId.value == null) return;
+    try {
+      const value: StoredScope = {
+        kind: scopeKind.value,
+        id: scopeId.value
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
+    } catch {
+      /* 隐私模式写不进去就算了，不影响本次使用 */
+    }
+  }
+
+  function readStoredScope(): StoredScope | null {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as StoredScope;
+      return parsed && typeof parsed.kind === "string" ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function restoreScope() {
+    // URL 深链（含从账户详情 / 组合详情点过来）优先；家庭档则保持默认。
+    if (route.query.scope != null) return;
+    if (scopeKind.value !== "family" || scopeId.value != null) return;
+    const stored = readStoredScope();
+    if (!stored || !scopeKinds.includes(stored.kind)) return;
+    if (stored.kind !== "family") {
+      const list = stored.kind === "ledger" ? ledgers.value : portfolios.value;
+      if (!list.some(o => o.id === stored.id)) return; // 账户已删 / id 过期
+    }
+    setScopeKind(stored.kind);
+    setScopeId(stored.id);
+  }
+
+  /** 宿主只用这两个包装后的 setter：用户主动切档才落盘 */
+  function chooseKind(next: ScopeKind) {
+    setScopeKind(next);
+    saveScope();
+  }
+
+  function chooseId(next: number | null) {
+    setScopeId(next);
+    saveScope();
+  }
 
   /**
    * 右侧一行小字：档位按钮说明「按什么看」，这里说明「实际取到了什么」。
-   * 未选对象时明说「选择账户后取数」——此时页面不渲染任何数字（见页面的
-   * `scopeReady` 分支），不能让人对着一片空白猜发生了什么。
+   * 未选对象时正文已有空态提示，这里不重复（见 IntelligentAnalysis.vue 的
+   * `scopeReady` 分支）；拿不到事实时同样留空，避免复述下拉选中项。
    */
   const scopeHint = computed(() => {
     if (scopeKind.value === "family") {
@@ -76,10 +140,26 @@ export function useAnalysisPageScope() {
         ? `全家庭 · ${ledgers.value.length} 个账户`
         : "";
     }
-    const noun = scopeKind.value === "portfolio" ? "组合" : "账户";
-    if (scopeId.value == null) return `选择${noun}后取数`;
-    const hit = scopeOptions.value.find(o => o.id === scopeId.value);
-    return hit ? `只看 ${hit.name}` : `${noun} #${scopeId.value}`;
+    // 未选对象：正文已有「在上方选择一个账户或组合后开始分析」，
+    // 这里不再复述一遍「选择XX后取数」（两处提示同一件事＝噪音）。
+    if (scopeId.value == null) return "";
+    // components.md §分析页口径：档位按钮说明「意图」，hint 说明「实际取到了什么」。
+    // 复述下拉里的名字（「只看 XX」）仍然只是意图，不是事实；拿不到事实就留空。
+    if (scopeKind.value === "portfolio") {
+      const item = portfolios.value.find(o => o.id === scopeId.value);
+      if (!item) return "";
+      const parts: string[] = [];
+      if (item.account_count != null)
+        parts.push(`${item.account_count} 个账户`);
+      if (item.position_count != null)
+        parts.push(`${item.position_count} 只持仓`);
+      return parts.length ? parts.join(" · ") : "";
+    }
+    const item = ledgers.value.find(o => o.id === scopeId.value);
+    if (!item?.last_used_at) return "";
+    const date = new Date(item.last_used_at);
+    if (Number.isNaN(date.getTime())) return "";
+    return `最近交易 ${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   });
 
   /**
@@ -99,6 +179,8 @@ export function useAnalysisPageScope() {
         portfolioRes.status === "fulfilled"
           ? (portfolioRes.value.data ?? [])
           : [];
+      // 选项回来后才敢恢复：既要校验 id 仍存在，也避免深链打开先按家庭级拉一遍。
+      restoreScope();
     } finally {
       optionsLoading.value = false;
     }
@@ -110,8 +192,8 @@ export function useAnalysisPageScope() {
     scopeId,
     scopeReady,
     scopeProps,
-    setScopeKind,
-    setScopeId,
+    setScopeKind: chooseKind,
+    setScopeId: chooseId,
     ledgerOptions,
     portfolioOptions,
     optionsLoading,

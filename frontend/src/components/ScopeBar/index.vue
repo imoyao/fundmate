@@ -37,29 +37,70 @@
       @change="onKindChange"
     />
 
-    <!-- `v-if` 必须带 `options.length`：深链（`?scope=ledger&scope_id=3`）时
-         modelValue 在 setup 阶段就有值，而账户列表要等接口回来。若先渲染一个
-         「有值但无对应 option」的 el-select，Element Plus 会把原始值当标签显示
-         —— 实测选择框里出现一个光秃秃的「3」而不是「微众银行」。等 options 到位
-         再渲染，两者同批匹配，标签才对得上。 -->
-    <el-select
+    <!-- 当前对象 chip：账户/组合多到平铺不下时，「当前是谁 + 可搜索切换」比
+         空占位下拉更像「切换看什么」而不是「填写是什么」（components.md #1731）。
+         `options.length` 守卫仍在：深链时 id 先于列表到位，等两者同批匹配后再显示
+         名字，避免把裸 id「3」当账户名展示。 -->
+    <el-popover
       v-if="kind !== 'family' && options.length > 0"
-      class="scope-bar__select"
-      :model-value="id ?? undefined"
-      :placeholder="placeholder"
-      :loading="loading"
-      :disabled="loading"
-      clearable
-      filterable
-      @update:model-value="onSelect"
+      v-model:visible="pickerVisible"
+      placement="bottom-start"
+      :width="260"
+      trigger="click"
     >
-      <el-option
-        v-for="opt in options"
-        :key="opt.id"
-        :label="opt.name"
-        :value="opt.id"
-      />
-    </el-select>
+      <template #reference>
+        <div class="scope-bar__chip">
+          <button
+            type="button"
+            class="scope-bar__chip-main"
+            :disabled="loading"
+            :aria-label="`切换${nounLabel}`"
+            @click="keyword = ''"
+          >
+            <span class="scope-bar__chip-label">
+              {{ id == null ? `切换${nounLabel}` : currentName }}
+            </span>
+            <IconifyIconOffline
+              icon="ep:arrow-down"
+              class="scope-bar__chip-arrow"
+            />
+          </button>
+          <button
+            v-if="id != null"
+            type="button"
+            class="scope-bar__chip-clear"
+            aria-label="清除选择"
+            @click.stop="onSelect(null)"
+          >
+            ×
+          </button>
+        </div>
+      </template>
+      <div class="scope-bar__picker">
+        <el-input
+          v-model="keyword"
+          size="small"
+          clearable
+          :placeholder="`搜索${nounLabel}`"
+        />
+        <div class="scope-bar__options">
+          <button
+            v-for="opt in filteredOptions"
+            :key="opt.id"
+            type="button"
+            class="scope-bar__option"
+            :class="{ 'scope-bar__option--active': opt.id === id }"
+            @click="choose(opt.id)"
+          >
+            <span>{{ opt.name }}</span>
+            <IconifyIconOffline v-if="opt.id === id" icon="ep:check" />
+          </button>
+          <p v-if="!filteredOptions.length" class="scope-bar__no-match">
+            没有匹配的{{ nounLabel }}
+          </p>
+        </div>
+      </div>
+    </el-popover>
 
     <span
       v-if="kind !== 'family' && !loading && options.length === 0"
@@ -73,7 +114,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
+import { Icon as IconifyIconOffline } from "@iconify/vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import {
   SCOPE_KIND_LABELS,
@@ -128,21 +170,40 @@ const options = computed<readonly ScopeOption[]>(() =>
   props.kind === "ledger" ? props.ledgers : props.portfolios
 );
 
-const placeholder = computed(() =>
-  props.kind === "ledger" ? "选择账户" : "选择组合"
+const nounLabel = computed(() => (props.kind === "ledger" ? "账户" : "组合"));
+const currentName = computed(
+  () => options.value.find(o => o.id === props.id)?.name ?? ""
 );
+
+const pickerVisible = ref(false);
+const keyword = ref("");
+const filteredOptions = computed(() => {
+  const q = keyword.value.trim().toLowerCase();
+  return q
+    ? options.value.filter(o => o.name.toLowerCase().includes(q))
+    : options.value;
+});
+
+/** 选中后关闭面板：连续切换时省掉「再点一次收起」的无谓动作 */
+function choose(next: number) {
+  pickerVisible.value = false;
+  keyword.value = "";
+  onSelect(next);
+}
 
 /**
  * 切档必须**同时清空对象**：`portfolio` 档带着上一档的账户 id 是脏口径，
  * 而面板对「档位与 id 不匹配」不做校验（它只看到 props），会照 id 取数。
  */
 function onKindChange(next: ScopeKind) {
+  pickerVisible.value = false;
+  keyword.value = "";
   emit("update:kind", next);
   emit("update:id", null);
   emit("change", { kind: next, id: null });
 }
 
-/** el-select 清空时给的是 `undefined`，统一成 `null`：面板侧只认一种「空」 */
+/** 清空走统一的 null：面板侧只认一种「空」 */
 function onSelect(value: unknown) {
   const next = typeof value === "number" ? value : null;
   emit("update:id", next);
@@ -165,12 +226,104 @@ function onSelect(value: unknown) {
   align-items: stretch;
 }
 
-/* el-select 的默认宽度是 100%（EP 2.4+ 的 `--el-select-width`），在 flex 行里会把
-   整行吃掉、把档位与说明挤到上下两行（2026-11-28 走查实测切换条变成 3 行、高 105px）。
-   固定 200px 并禁止伸缩：档位按钮的宽度由文案决定，账户名超出就靠下拉展开看全。 */
-.scope-bar__select {
+/* 当前对象 chip：胶囊形态与档位同族，但语义是「当前是谁 / 点此切换」，
+   不是表单里的「请选择一个值」。固定上限宽度，长名字在 chip 内省略、面板里看全。 */
+.scope-bar__chip {
+  display: flex;
   flex: 0 0 auto;
-  width: 200px;
+  align-items: center;
+  max-width: 240px;
+  overflow: hidden;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  transition: border-color 0.15s ease;
+}
+
+.scope-bar__chip:hover {
+  border-color: var(--brand-400);
+}
+
+.scope-bar__chip-main {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+  padding: 6px var(--space-3);
+  font-size: var(--text-label);
+  color: var(--text-primary);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.scope-bar__chip-main:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.scope-bar__chip-label {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scope-bar__chip-arrow {
+  flex: 0 0 auto;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+.scope-bar__chip-clear {
+  flex: 0 0 auto;
+  padding: 6px var(--space-2);
+  font-size: var(--text-small);
+  color: var(--text-tertiary-ink);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.scope-bar__picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.scope-bar__options {
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.scope-bar__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 8px var(--space-2);
+  font-size: var(--text-label);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.scope-bar__option:hover {
+  background: var(--bg-soft);
+}
+
+.scope-bar__option--active {
+  color: var(--brand-700);
+}
+
+.scope-bar__no-match {
+  padding: var(--space-2);
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+  text-align: center;
 }
 
 .scope-bar__empty {
