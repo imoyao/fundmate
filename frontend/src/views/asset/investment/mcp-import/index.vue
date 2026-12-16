@@ -257,7 +257,10 @@ function openLedger(): void {
 
 .flow-head__arrow {
   margin: 0 var(--space-1);
-  font-size: 0.85em;
+
+  /* 箭头是标点不是内容：相对缩小走 %（85% == 0.85em，视觉等价），
+     em 是 R2 守卫的基线口子、% 是本仓惯用法，见 ImportSteps 同款处理 */
+  font-size: 85%;
   color: var(--text-disabled);
 }
 

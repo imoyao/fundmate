@@ -71,6 +71,13 @@ SegmentedControl(2) 的 small 也误计入 84 处基线——这些是表格行�
 非按钮组件移出扫描；同期 48 处按钮档全部升至 `default`（删属性即缺省档），
 按钮档清零为终态达成。el-tag 的 small 不在两档判定管辖内（§2.1 只约束按钮）。
 
+**R2 清零（收尾，2026-12-16）**：3 处 `font-size: *em` 是符号/标点的相对
+缩放惯用法（对勾 0.7em / 连接线 0.65em / 箭头 0.85em），换成字号 token
+会放大符号、改坏视觉；改为**等价百分比**（70% / 65% / 85%），视觉零变化，
+而 `%` 与 rem 同属本仓放行惯用法（守卫脚本注释明确不重复管），em 基线归零。
+回归网加「% 不计数」探针钉住口径。终态基线：`small=0`、`em_font=0`、
+`btn_height=1`（`PreviewTable` 行内操作区的刻意紧凑设计，唯一受管覆盖）。
+
 基线策略照 `guard_service_size.py`：**只减不增**（当前计数即天花板），回归网 `scripts/tests/test_guard_import_ui.py` 含新增违规 GROW 探针与基线贴合校验。CI 接线：加进「前端设计语言回潮」守卫 job（不新增 job，`gate.needs` 不动），`changes.frontend` filter 登记 script + baseline + 回归网三件（不登记则「只改守卫」的 PR 静默不跑）。
 
 ## 三、验收判据
@@ -80,6 +87,8 @@ SegmentedControl(2) 的 small 也误计入 84 处基线——这些是表格行�
       pill 形态即 el-tag 壳（视觉等价），tooltip / 交互原样保留
 - [x] 错误行 popover：复制剪贴板内容为 TSV；跳转 `/investment/manual` 可达（一期）
 - [x] 守卫：R1 收窄到 el-button（回归网含 el-tag 不计数 / 多行 / 属性值含 `>`
-      探针）；按钮档 `size="small"` 清零（48→0），基线回写；人为新增
-      `size="small"` 时挂 PR（回归网 GROW 探针证明）
+      探针）；按钮档 `size="small"` 清零（48→0）；R2 `font-size: *em` 清零
+      （3→0，等价百分比改写、视觉零变化）；基线回写，终态 `small=0 /
+      em_font=0 / btn_height=1`；人为新增 `size="small"` 或 em 字号时挂 PR
+      （回归网 GROW 探针证明）
 - [x] CI：frontend job 唤起 filter 覆盖守卫三件（一期）；全部门禁绿

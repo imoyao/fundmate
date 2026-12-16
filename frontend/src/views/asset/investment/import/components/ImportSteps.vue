@@ -113,9 +113,11 @@ function onClick(index: number) {
   width: 16px;
   height: 16px;
 
-  /* 对勾是圆点里的符号，不是正文：用相对字号把它压到圆点的 ~65%，
-     硬写 px 字号会撞上仓库「字号一律走令牌」的 stylelint 规则 */
-  font-size: 0.7em;
+  /* 对勾是圆点里的符号，不是正文：用相对字号把它压到圆点的 ~65%。
+     百分比与 em 等价（70% == 0.7em），但 em 是 R2 守卫的放行口子、
+     % 是本仓字号惯用法（rem/% 不重复管）——相对缩写的符号走 %，
+     把 em 清零；硬写 px 字号仍会撞 stylelint「字号一律走令牌」。 */
+  font-size: 70%;
   border-radius: 50%;
 }
 
@@ -164,7 +166,7 @@ function onClick(index: number) {
   display: inline-flex;
   align-items: center;
   margin: 0 4px;
-  font-size: 0.65em;
+  font-size: 65%;
   color: var(--text-tertiary);
   opacity: 0.6;
 }

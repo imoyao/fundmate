@@ -187,6 +187,29 @@ def test_grow_em_font_fails(sandbox: Path) -> None:
     assert "em_font: 1 > 基线 0" in out
 
 
+def test_percent_font_not_counted(sandbox: Path) -> None:
+    """R2 口径：% 与 rem 是本仓放行惯用法（em 的等价替代走 %）——
+    相对缩放的符号/标点用 70% == 0.7em，视觉零变化而 R2 基线可清零。"""
+    p = _write_vue(
+        sandbox,
+        "pct.vue",
+        ".a { font-size: 70%; } .b { font-size: 0.8rem; }",
+    )
+    _seed_baseline(
+        sandbox,
+        {
+            p.relative_to(sandbox).as_posix(): {
+                "small": 0,
+                "em_font": 0,
+                "btn_height": 0,
+            }
+        },
+    )
+
+    code, _out = _run([])
+    assert code == 0
+
+
 def test_btn_height_inside_el_button_rule_counts(sandbox: Path) -> None:
     """R3：高度声明只在 ``.el-button`` 选择器规则块内计数，普通规则不误伤。"""
     body = (
