@@ -529,6 +529,8 @@ class CommitMixin:
             db=self.db,
             position_id=None,
             txn_type='dividend_tax',
+            # 红利税虽是孤儿流水，也要留标的代码：判重与对账都认它（2026-12-16 重复导入实测）
+            symbol=data.get('symbol'),
             trade_date=data.get('trade_date'),
             confirm_date=data.get('confirm_date'),
             asset_type=data.get('type'),

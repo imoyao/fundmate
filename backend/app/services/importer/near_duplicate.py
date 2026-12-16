@@ -51,6 +51,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from loguru import logger
+from sqlalchemy import and_, or_
 
 from app.domains.transactions.dates import filter_by_confirm_range
 from app.domains.transactions.dates import preview_row_day as _row_day
@@ -77,6 +78,7 @@ class LocalFlow:
     id: int
     ledger_id: Optional[int]
     symbol: str
+    name: str
     op_type: str
     day: date
     amount: Decimal
@@ -100,13 +102,25 @@ def _to_decimal(value: Any) -> Optional[Decimal]:
         return None
 
 
+def _identity(row: Dict[str, Any]) -> str:
+    """判重用标的身份：红利税没有证券代码（落库侧长期不写 symbol），只能按名称。
+
+    2026-12-16 实测：同花顺交割单的「股息红利扣税」在预览行里有代码，
+    但 `_commit_tax_record` 落库时没传 symbol，库里 symbol 全是 NULL；
+    判重又只按 symbol 建索引，于是同一笔扣税每次重导都算新行。
+    """
+    if dup_type_key(row.get('op_type')) == 'dividend_tax':
+        return str(row.get('name') or row.get('position_name') or '').strip()
+    return str(row.get('symbol') or '').strip()
+
+
 def _row_key(row: Dict[str, Any]) -> Optional[Tuple[int, str, str]]:
     ledger_id = row.get('ledger_id')
-    symbol = str(row.get('symbol') or '').strip()
+    identity = _identity(row)
     op_type = dup_type_key(row.get('op_type'))
-    if not ledger_id or not symbol or not op_type:
+    if not ledger_id or not identity or not op_type:
         return None
-    return int(ledger_id), symbol, op_type
+    return int(ledger_id), identity, op_type
 
 
 def _load_local(
@@ -114,6 +128,7 @@ def _load_local(
     family_id: int,
     ledger_ids: Sequence[int],
     symbols: Sequence[str],
+    names: Sequence[str],
     lo: date,
     hi: date,
 ) -> List[LocalFlow]:
@@ -125,6 +140,7 @@ def _load_local(
             Transaction.id,
             Transaction.ledger_id,
             Transaction.symbol,
+            Transaction.position_name,
             Transaction.txn_type,
             Transaction.confirm_date,
             Transaction.trade_date,
@@ -133,7 +149,13 @@ def _load_local(
         ).filter(
             Transaction.family_id == family_id,
             Transaction.ledger_id.in_(ledger_ids),
-            Transaction.symbol.in_(symbols),
+            or_(
+                Transaction.symbol.in_(symbols),
+                and_(
+                    Transaction.txn_type.in_(('dividend_tax', 'tax')),
+                    Transaction.position_name.in_(names),
+                ),
+            ),
         ),
         lo - timedelta(days=DATE_WINDOW),
         hi + timedelta(days=DATE_WINDOW),
@@ -148,6 +170,7 @@ def _load_local(
                 id=t.id,
                 ledger_id=t.ledger_id,
                 symbol=str(t.symbol or ''),
+                name=str(t.position_name or ''),
                 op_type=dup_type_key(t.txn_type),
                 day=day,
                 amount=Decimal(int(t.amount or 0)) / _CENTS,
@@ -160,7 +183,8 @@ def _load_local(
 def _index(flows: Sequence[LocalFlow]) -> Dict[Tuple[int, str, str], List[LocalFlow]]:
     index: Dict[Tuple[int, str, str], List[LocalFlow]] = {}
     for flow in flows:
-        index.setdefault((int(flow.ledger_id or 0), flow.symbol, flow.op_type), []).append(flow)
+        identity = flow.name.strip() if flow.op_type == 'dividend_tax' else flow.symbol
+        index.setdefault((int(flow.ledger_id or 0), identity, flow.op_type), []).append(flow)
     return index
 
 
@@ -219,9 +243,17 @@ def _mark_near_hits(db, family_id: int, rows: List[Dict[str, Any]]) -> None:
 
     keys = [_row_key(r) for r in pending]
     ledger_ids = sorted({k[0] for k in keys})
-    symbols = sorted({k[1] for k in keys})
+    symbols = sorted(
+        {
+            str(r.get('symbol') or '').strip()
+            for r in pending
+            if dup_type_key(r.get('op_type')) != 'dividend_tax'
+            and str(r.get('symbol') or '').strip()
+        }
+    )
+    names = sorted({_identity(r) for r in pending if dup_type_key(r.get('op_type')) == 'dividend_tax'})
     days = [d for d in (_row_day(r) for r in pending) if d is not None]
-    local = _load_local(db, family_id, ledger_ids, symbols, min(days), max(days))
+    local = _load_local(db, family_id, ledger_ids, symbols, names, min(days), max(days))
     index = _index(local)
 
     for row, key in zip(pending, keys):
