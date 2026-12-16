@@ -216,11 +216,9 @@ def _build_reinvest_buy_data(data: dict, position: Optional[Position], link_grou
     # 申购流水使用独立幂等键，避免与分红流水撞 UNIQUE(ledger_id, import_hash)；
     # 分红流水保留原始 import_hash 承担记录级去重（导入路径同键重导整体跳过）。
     buy_hash = None if not base_hash else f'{base_hash}#reinvest'
-    # 资产类型 / 场所**必须取自目标持仓**（#1662 修正）：本笔是「对既有持仓的红利再投资」，
-    # 品种与场所由持仓决定。原实现取 _get_asset_type(data)，而再投资请求体里没有 symbol /
-    # type，推断结果恒为默认 'stock' —— 于是这笔申购被当场内标的归一到 EXCHANGE，
-    # 与持仓（场外基金，OTC）场所不符 → _find_existing_position 查不到既有持仓 →
-    # 另建一条重复持仓，份额也不再增加。
+    # 资产类型 / 场所必须取自目标持仓（#1662）：再投资请求体无 symbol/type，原实现取
+    # _get_asset_type(data) 恒得默认 'stock'，被归一到 EXCHANGE 与持仓（场外 OTC）不符 →
+    # 查不到既有持仓 → 另建重复持仓、份额不再增加。
     asset_type = position.asset_type if position and position.asset_type else _get_asset_type(data)
     return {
         'symbol': position.symbol if position else data.get('symbol'),
@@ -245,6 +243,8 @@ def _build_reinvest_buy_data(data: dict, position: Optional[Position], link_grou
         # #1232 决策 11：红利再投资申购流水来源透传（走 process_buy_or_deposit 落库）。
         # 缺失时兜底 manual——Position.source 非空校验拒绝 None，而流水 source 缺省可空。
         'source': data.get('source') or PositionSource.MANUAL.value,
+        # 整手豁免透传：货基再投碎股（真机 001821 每日 0.14~0.42 份）漏带会被一手起买拒收。
+        'skip_lot_check': data.get('skip_lot_check', False),
     }
 
 
