@@ -171,3 +171,48 @@ export const getIndustryEmotion = () => {
     "/api/market/industry-emotion/"
   );
 };
+
+// ── 蛋卷/qiangungun 本周值得投（投资价值分，非估值温度）──
+export interface QiangungunIndustryItem {
+  name: string;
+  /** 投资价值分（高=相对更值得投），不是温度 */
+  score: number | null;
+  /** 上游七档建议文案（谨慎/观望/中性/中性乐观/看好/推荐） */
+  advice: string;
+  history_days: number;
+  /** 相对上一次快照的分数变化 */
+  change: number | null;
+}
+
+export interface QiangungunIndustryData {
+  updated_at: string;
+  items: QiangungunIndustryItem[];
+  source: string;
+}
+
+export const getQiangungunIndustry = () => {
+  return http.get<
+    { data: QiangungunIndustryData | null; message: string },
+    unknown
+  >("/api/market/qiangungun-industry/");
+};
+
+export interface QiangungunSignalData {
+  updated_at: string;
+  title: string | null;
+  abstract: string | null;
+  synthesize_view: string | null;
+  departure_date: string | null;
+  current_work_day: string | null;
+  end_date: string | null;
+  /** 投资分七档规则 */
+  param: Record<string, unknown>;
+  source: string;
+}
+
+export const getQiangungunSignal = () => {
+  return http.get<
+    { data: QiangungunSignalData | null; message: string },
+    unknown
+  >("/api/market/qiangungun-signal/");
+};

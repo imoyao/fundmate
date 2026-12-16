@@ -46,6 +46,9 @@
          无快照（job 失败日）显示「暂无数据」提示，不影响其它区块。 -->
     <IndustryPbroeScatter />
 
+    <!-- 本周值得投行业投资分（qiangungun 公开源，投资价值分非温度） -->
+    <ExploreIndustryScorePanel />
+
     <!-- 全部市场温度指标：紧凑表格 -->
     <MetricDetailTable :items="detailMetrics" />
 
@@ -64,6 +67,7 @@ import { useTemperatureOverview } from "@/composables/temperature/useTemperature
 import { CORE_SINGLE_SOURCES } from "@/constants/temperature";
 import TemperatureTrendChart from "./TemperatureTrendChart.vue";
 import IndustryPbroeScatter from "./IndustryPbroeScatter.vue";
+import ExploreIndustryScorePanel from "./ExploreIndustryScorePanel.vue";
 import ExploreAssetOverview from "./ExploreAssetOverview.vue";
 import MetricDetailTable from "./detail/MetricDetailTable.vue";
 import ExploreDashboardSection from "./detail/ExploreDashboardSection.vue";
