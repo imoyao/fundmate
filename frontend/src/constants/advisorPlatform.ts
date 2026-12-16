@@ -12,6 +12,7 @@
 export const ADVISOR_PLATFORM_LABELS: Record<string, string> = {
   QIEMAN: "且慢",
   DANJUAN: "蛋卷基金",
+  QIANGUNGUN: "蛋卷基金",
   TIANTIAN: "天天基金",
   YINGMI: "盈米"
 };

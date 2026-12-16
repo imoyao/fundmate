@@ -49,6 +49,7 @@ CANONICAL_OVERVIEW_COLUMNS: tuple[str, ...] = (
     'estab_date',
     'strategy_summary',
     'strategy_desc',
+    'benchmark',  # 业绩基准名称（qiangungun standardDesc 是首个写者；读者=详情页业绩表现表）
     'source_url',
     'nav',
     'nav_date',
@@ -243,6 +244,7 @@ def _ensure_builtin_sources() -> None:
     # 导入即注册（isort 会按字母序排列，此处保留 noqa 以防 ruff 误判未使用）
     from app.services.adapters import (  # noqa: F401
         howbuy_advisor_adapter,
+        qiangungun_advisor_adapter,
         qieman_advisor_adapter,
         tiantian_advisor_adapter,
     )

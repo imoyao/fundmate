@@ -377,6 +377,7 @@ class AdvisorPortfolioSyncJob(SyncJob):
         'risk_level': 20,
         'strategy_summary': 300,
         'strategy_desc': 500,
+        'benchmark': 50,
         'source_url': 120,
     }
 
