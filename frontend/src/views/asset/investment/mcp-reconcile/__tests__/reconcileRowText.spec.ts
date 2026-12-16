@@ -36,7 +36,7 @@ describe("连接器市值口径行文案", () => {
   it("上游只有市值时展示市值，不伪造份数", () => {
     const row = marketRow();
     expect(upstreamSideText(row)).toBe("市值 ¥2,000.00");
-    expect(localSideText(row)).toBe("1,000 份 @ ¥1.80 · 市值 ¥1,800.00");
+    expect(localSideText(row)).toBe("1,000 份 · 成本 ¥1.80 · 市值 ¥1,800.00");
   });
 
   it("市值差展示带方向金额，null 时不补 0", () => {

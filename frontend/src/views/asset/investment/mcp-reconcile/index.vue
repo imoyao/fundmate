@@ -27,7 +27,9 @@
         </el-button>
         <el-button v-if="entry && result" type="primary" @click="goImport">
           {{
-            result.ledger_state === "empty" ? "按期初建仓写入" : "去导入流水"
+            result.ledger_state === "empty"
+              ? "按期初建仓写入"
+              : "去导入页补齐差异"
           }}
         </el-button>
       </div>
