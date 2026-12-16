@@ -504,6 +504,7 @@ def preview_flows(
         if ledger is None:
             raise FlowPreviewError('目标账本不存在或不属于当前账号')
         ledger_name = ledger.name
+        family_id = int(user.family_id)
     as_of = as_of or today_shanghai().isoformat()
     ledger_empty = ledger_is_empty(ledger_id)
     _ensure_opening_targets_empty([{'ledger_id': ledger_id}], whole_batch_opening=mode == MODE_OPENING)
@@ -527,7 +528,7 @@ def preview_flows(
         rows = [map_stock_row(r, account_name=account_name, ledger_id=ledger_id, provider=provider) for r in raw]
 
     # 收尾与 connector_flow 共用同一管道（同序同口径：建仓日过滤 → 指纹折叠 → 本地判重）
-    rows, preview_counts = finalize_preview(rows, ledger_id=ledger_id, opening_date=opening_date)
+    rows, preview_counts = finalize_preview(rows, ledger_id=ledger_id, opening_date=opening_date, family_id=family_id)
 
     return {
         'mode': mode,

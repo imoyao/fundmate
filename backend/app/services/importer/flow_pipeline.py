@@ -38,6 +38,7 @@ from app.services.importer.mcp_opening_guard import (
     filter_rows_after_opening,
     guard_history_commit,
 )
+from app.services.importer.near_duplicate import mark_duplicates as mark_duplicates_near
 from app.services.mcp.sync_flow import ledger_is_empty
 
 __all__ = [
@@ -193,15 +194,33 @@ def assign_hashes(rows: List[Dict[str, Any]]) -> None:
 
 # ── 预览收尾（两入口必须同序同口径） ─────────────────────────────────
 def finalize_preview(
-    rows: List[Dict[str, Any]], *, ledger_id: int, opening_date: Optional[str]
+    rows: List[Dict[str, Any]],
+    *,
+    ledger_id: int,
+    opening_date: Optional[str],
+    family_id: Optional[int] = None,
 ) -> tuple[List[Dict[str, Any]], Dict[str, int]]:
-    """建仓日过滤 → 指纹折叠 → 本地判重 → 计数；返回 ``(过滤后的行, counts)``。"""
+    """建仓日过滤 → 指纹折叠 → 本地判重 → 计数；返回 ``(过滤后的行, counts)``。
+
+    ## 两套判据取并集（2026-12-16「预览说新增、导入被拦」）
+
+    预览此前只跑 :mod:`flow_dedup`（按 ``trade_date`` 精确同日），而提交阶段
+    ``drop_confirmed_duplicates`` 用 :mod:`near_duplicate`（``confirm_date`` ±1 天、
+    跨精度容差）。基金流水的申请日 T 与确认日 T+1 常年差 1~5 天，于是同一笔在预览
+    被判「新增」、默认勾选，点导入却被提交闸拦掉——用户看到「导入 0 笔」。
+
+    这里追加跑一次 :func:`near_duplicate.mark_duplicates`，与提交闸**同判据**，两套
+    标记取并集（near 段跳过已标行、hash 段 ``setdefault``，不会冲掉旧标记）。
+    ``family_id`` 缺省时（老调用方）退化为仅旧判据，保持向后兼容。
+    """
     from app.core.database import user_session  # noqa: PLC0415
 
     rows = filter_rows_after_opening(rows, opening_date)
     assign_hashes(rows)
     with user_session() as db:
         mark_duplicates(db, ledger_id, rows)
+        if family_id is not None:
+            mark_duplicates_near(db, family_id, rows)
     return rows, counts(rows)
 
 
