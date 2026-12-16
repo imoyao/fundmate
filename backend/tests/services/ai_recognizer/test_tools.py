@@ -181,6 +181,16 @@ def test_server_ctx_skips_undeclared_key():
     assert r['status'] == 'success'
 
 
+def test_internal_ctx_key_forgery_stripped():
+    """内部键 user_id 只认 server_ctx：模型伪造值被剔除（第三方 skill 额度红线）。"""
+    # server_ctx 带权威值时覆盖
+    out = tools_mod.apply_server_context('get_assets_overview', {'user_id': 999}, {'user_id': 42})
+    assert out['user_id'] == 42
+    # server_ctx 没带时删除，绝不留下模型伪造值
+    out = tools_mod.apply_server_context('get_assets_overview', {'user_id': 999}, {'family_id': 1})
+    assert 'user_id' not in out
+
+
 def test_frontend_family_id_rejected_on_scopeless_tool():
     # 反向堵死：对未声明 family_id 的工具塞 family_id → 未知参数 fail-closed
     r = ToolExecutor.run('get_fund_nav', {'fund_codes': ['110011'], 'family_id': 999})

@@ -173,6 +173,8 @@ def stream_chat_turn(
                     server_ctx={
                         'family_id': family_id,
                         'visible_ledger_ids': list(visible_ledger_ids),
+                        # 第三方 skill 工具按调用者身份走自己的凭证/额度（内部键，模型不可伪造）
+                        'user_id': user_id,
                     },
                     turn_id=turn_id,
                     thinking_mode=thinking_mode,

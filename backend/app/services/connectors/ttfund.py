@@ -24,7 +24,12 @@ from app.core.time_utils import now_shanghai
 from app.services.connectors import login_sessions, ttfund_data, ttfund_holdings, ttskill
 from app.services.connectors.actions import HOLDING_CAPABILITY, HoldingSnapshot, register_action
 from app.services.connectors.base import ConnectorAdapter, ConnectorCapability
-from app.services.connectors.capabilities import CAPABILITIES, assert_read_only, enabled_capabilities
+from app.services.connectors.capabilities import (
+    CAPABILITIES,
+    assert_read_only,
+    capability_for,
+    enabled_capabilities,
+)
 from app.services.connectors.errors import (
     ConnectorAuthError,
     ConnectorError,
@@ -205,6 +210,26 @@ class TtfundConnector(ConnectorAdapter):
             raise ConnectorError(str(exc), provider=self.provider, code='forbidden') from exc
         cred = self._credential(user_id)
         return self._invoke_with_cred(cred, cap.skill_id, action, cap=cap, fields=fields)
+
+    def invoke_analysis(
+        self,
+        user_id: int,
+        skill_id: str,
+        fields: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """给 Agent 用的只读分析能力调用入口（2026-12-16）。
+
+        与 :meth:`invoke` 的区别：分析类 skill 在能力目录里是 ``evaluation`` 档
+        （未纳入连接器一期同步），但都是 ``read_only=True`` 的公共投研能力。
+        Agent 场景只做只读分析，故这里**只守 read_only 红线、放开 tier 门禁**——
+        绝不碰写操作能力。凭证仍走 ``_credential(user_id)``：谁调用烧谁自己的
+        天天基金配额（300/500 每日），未接入直接抛 ConnectorAuthError。
+        """
+        cap = capability_for(skill_id)
+        if not cap.read_only:
+            raise ConnectorError(f'{skill_id} 是写操作能力，Agent 禁止调用', provider=self.provider, code='forbidden')
+        cred = self._credential(user_id)
+        return self._invoke_with_cred(cred, cap.skill_id, 'default', cap=cap, fields=fields)
 
     def _credential(self, user_id: int):
         try:

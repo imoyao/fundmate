@@ -24,6 +24,7 @@
 import re
 from typing import Dict, Tuple
 
+from app.services.ai_recognizer.tools_connector import CONNECTOR_TOOLS
 from app.services.ai_recognizer.tools_mcp import MCP_TOOLS
 
 #: 常驻工具（不参与域判断）：账户总览 + 组合绩效，任何提问都保留。
@@ -60,6 +61,8 @@ DOMAIN_TOOLS: Dict[str, Tuple[str, ...]] = {
     # 注册表里的 MCP 部分是「白名单 ∩ 已采样 ∩ Token 可用」，域表声明的是**上限**——
     # 预筛按 TOOLS_METADATA 过滤，未装载的工具自然缺席（fail-open 语义不受影响）。
     'mcp': tuple(MCP_TOOLS),
+    # 天天基金只读分析（走用户自己的授权与额度；白名单派生自 tools_connector）
+    'connector': tuple(CONNECTOR_TOOLS),
 }
 
 #: 域线索（顺序无关，可多域同时命中）。
@@ -93,6 +96,9 @@ DOMAIN_CUES: Dict[str, 're.Pattern[str]'] = {
         r'|个股|K线|日K|周K|月K|涨跌幅|复权|基本面|估值分位|市盈率|市净率|股息率'
         r'|Beta|贝塔|公司事件|股本|股东构成|行业指数|指数点位|指数估值'
     ),
+    # 天天基金分析能力：窄线索，命中才装 6 个只读工具（未命中由 fail-open 全量兜底）。
+    # 「天天」是强信号；基金/股票/净值等通用词归 fund/market 域，不在这里重复收。
+    'connector': re.compile(r'天天基金|天天|ttfund|天天自选'),
 }
 
 #: 域 → 中文名（日志 / 测试可读性）
@@ -102,6 +108,7 @@ DOMAIN_LABELS: Dict[str, str] = {
     'market': '市场',
     'macro': '宏观',
     'mcp': 'MCP外部能力',
+    'connector': '天天基金分析',
 }
 
 #: 工具 → 能力全景短标签。为什么集中在这里而不是各工具元数据里：全景是**派生**的
@@ -133,6 +140,8 @@ TOOL_LABELS: Dict[str, str] = {
 }
 # MCP 白名单工具的短标签派生自 tools_mcp.MCP_TOOLS（唯一真源，不手抄第二份）
 TOOL_LABELS.update({name: spec.label + f'（MCP/{spec.provider}）' for name, spec in MCP_TOOLS.items()})
+# 天天基金分析工具短标签派生自 tools_connector.CONNECTOR_TOOLS
+TOOL_LABELS.update({name: spec.label + '（天天基金）' for name, spec in CONNECTOR_TOOLS.items()})
 
 #: 能力全景的分段序（``catalog_render`` 派生渲染用，见 ``render_capability_panorama``）。
 #: 逐项引用上面的常量**拼出来**而非另抄一份名单——新增域只要进 DOMAIN_LABELS/DOMAIN_TOOLS，
@@ -143,6 +152,7 @@ PANORAMA_ORDER: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ('市场', DOMAIN_TOOLS['market']),
     ('宏观', DOMAIN_TOOLS['macro']),
     ('投研增强（MCP外部能力）', DOMAIN_TOOLS['mcp']),
+    ('天天基金分析（需授权）', DOMAIN_TOOLS['connector']),
 )
 
 __all__ = ['CORE_TOOLS', 'DOMAIN_CUES', 'DOMAIN_LABELS', 'DOMAIN_TOOLS', 'PANORAMA_ORDER', 'TOOL_LABELS']

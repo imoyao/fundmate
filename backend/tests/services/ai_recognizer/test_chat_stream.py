@@ -223,10 +223,14 @@ def test_worker_hands_checkpoint_to_agent(stream_env):
 
 
 def test_server_context_is_authoritative(stream_env):
-    """服务端权威上下文透传（family_id / 可见账户集合由服务端给）。"""
+    """服务端权威上下文透传（family_id / 可见账户集合 / user_id 由服务端给）。
+
+    user_id（2026-12-16）：天天基金分析工具按调用者身份走自己的凭证/额度，
+    必须随 server_ctx 下传；它不进工具 schema，模型无法伪造。
+    """
     stream_env['gate'].set()
     _run(family_id=7, visible_ledger_ids=[3, 4])
-    assert stream_env['server_ctx'] == {'family_id': 7, 'visible_ledger_ids': [3, 4]}
+    assert stream_env['server_ctx'] == {'family_id': 7, 'visible_ledger_ids': [3, 4], 'user_id': 1}
 
 
 # ── 心跳 ────────────────────────────────────────────────────────────────────

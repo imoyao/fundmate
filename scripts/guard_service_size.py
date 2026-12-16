@@ -666,7 +666,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 纯计算与取数已下沉到 services/analytics/rebalance_reference*.py（新文件走
     # NEW_FILE_LIMITS），max_func 91 / max_cc 17 不变——没有放大任何既有函数职责。
     # 理由与实施边界见 docs/spec/agent-rebalance-reference-tool.md §12.6。
-    "backend/app/services/ai_recognizer/tools.py": {'lines': 680, 'max_func': 99, 'max_cc': 18},
+    # 2026-12-16 天天基金只读分析工具桥按 --report **收紧**一项：
+    # tools.py 680→679（净减 1 行）——user_id 纳入内部上下文键、apply_server_context
+    # 改为「先剔除伪造的内部键再注入」；天天基金 6 个只读工具的执行/元数据/参数契约
+    # 全部落在新文件 tools_connector.py（走 NEW_FILE_LIMITS），max_func/max_cc 未变。
+    "backend/app/services/ai_recognizer/tools.py": {'lines': 679, 'max_func': 99, 'max_cc': 18},
     "backend/app/services/analytics/__init__.py": {'lines': 39, 'max_func': 0, 'max_cc': 0},
     # 2026-12-11 行为画像拆事件流：`compute_behavior_stats` 194 行 / cc62 → 49 / 11，
     # 事件消费（FIFO 配对 + 窗口计数）下沉 `analytics/behavior_events.py`

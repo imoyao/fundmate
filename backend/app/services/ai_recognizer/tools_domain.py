@@ -15,6 +15,7 @@
 from typing import Callable, List
 
 from app.services.ai_recognizer.tools_advisor import install_advisor_tools
+from app.services.ai_recognizer.tools_connector import install_connector_tools
 from app.services.ai_recognizer.tools_fund import install_fund_tools
 from app.services.ai_recognizer.tools_macro import install_macro_tools
 from app.services.ai_recognizer.tools_mcp import install_mcp_tools
@@ -29,6 +30,7 @@ _DOMAIN_INSTALLERS: tuple = (
     install_advisor_tools,
     install_transaction_tools,
     install_mcp_tools,
+    install_connector_tools,
 )
 
 
