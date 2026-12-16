@@ -29,7 +29,15 @@ export default [
     component: () => import("@/views/explore/index.vue"),
     meta: {
       title: "探市",
-      showLink: false, // 不在菜单中显示
+      // 2026-12-16 接入侧栏常驻入口：showLink 只管「进不进菜单」，与
+      // requiresAuth / 全屏布局无关（守卫按 to.path 放行，见 router/index.ts:259）。
+      // 点菜单项走 SidebarLinkItem 的站内 router-link → push('/explore') →
+      // 离开 Layout 进入全屏探市页；isRemaining('/explore') 命中不生成标签。
+      showLink: true,
+      icon: "ep:compass",
+      // 顶级 rank 显式钉在账本精灵(4)之后：概览0/资产1/自选2/记账3/账本精灵4/
+      // 探市5，error(9) 不可见。不写会靠 ascending 的数组序兜底，位置随模块顺序漂移。
+      rank: 5,
       requiresAuth: false // 探市免登录（D4），与 /temperature 写法统一（#822）
     }
   },
