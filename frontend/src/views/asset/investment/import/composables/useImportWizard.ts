@@ -1476,6 +1476,32 @@ export function useImportWizard(
     }
   }
 
+  /**
+   * 匹配抽屉补码后的二次判重入口（尾部防抖，2026-12-16）。
+   *
+   * 为什么防抖：抽屉里写码会连发 `match-complete`（bindRows 落定一次
+   * + fillNavForRows 回填后再一次），一份理财通账单几十只产品逐个补码会
+   * 连发上百次。逐次判重 = 上百次 POST + 上百次 toast，且中途行状态还在变，
+   * 结果无意义。合并到「最后一次编辑后 200ms」统一判一次，结果才稳定。
+   *
+   * 为什么不只靠提交前那次前移：提交前 `confirmImport` 的 `refreshDedup`
+   * 已是兜底，但用户在抽屉里补完码到点导入这段时间，界面仍把新重复行显示成
+   * 可导入（旧 `is_duplicate`），点下去才被剔除——正是「白忙一场」的来源。
+   * 这里把判定前移到用户看得见的预览阶段。
+   */
+  let dedupRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  function refreshDedupSoon(): void {
+    if (dedupRefreshTimer) clearTimeout(dedupRefreshTimer);
+    dedupRefreshTimer = setTimeout(() => {
+      dedupRefreshTimer = null;
+      void refreshDedup(previewData.value).then(() => {
+        // 判重改写了 is_duplicate / 勾选集，补一次落盘让草稿与界面一致
+        // （onMatchComplete 那次 300ms flush 可能早于判重返回）。
+        flushDraftSoon();
+      });
+    }, 200);
+  }
+
   // ── 批量修正 ──
   async function batchFillCode(rows: PreviewRow[], code: string) {
     if (!code.trim()) return ElMessage.warning("请输入有效的证券代码");
@@ -1829,6 +1855,10 @@ export function useImportWizard(
     activeCategoryFilter.value = "";
     // 补码是「改了身份键」的高价值编辑：不等 30s 轮询，立刻落一次草稿（#3624）
     flushDraftSoon();
+    // 补码改写了 symbol / type（判重身份键）：按新字段二次判重，把新出现的
+    // 重复行当场标出、取消勾选并提示，别等点导入才在落库前被静默剔除。
+    // 尾部防抖合并抽屉连发的 match-complete，见 refreshDedupSoon。
+    refreshDedupSoon();
   }
 
   function batchSetAllocation(target: string) {
