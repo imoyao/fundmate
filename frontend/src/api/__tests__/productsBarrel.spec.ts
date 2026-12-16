@@ -4,10 +4,10 @@
  * 拆分把 21 个端点从单文件搬到 `api/products/*.ts`，`products.ts` 只留 `export *`。
  * 这类「纯搬运」最怕两件事：某个子域漏了转发（只 import 类型的调用方可能静默丢类型），
  * 以及搬动时顺手改了 URL / 入参形态。这里把四件事钉住：
- * 1. barrel 的运行时导出恰好是拆分前的 21 个函数，一个不多一个不少；
+ * 1. barrel 的运行时导出恰好是契约清单里的 22 个函数（拆分前 21 + 形态二新增 1），一个不多一个不少；
  * 2. 九个子域各自只认领本域函数（防止声明被搬错模块）；
  * 3. 十个类型仍能从公共入口取到（编译期判据，漏一条 re-export 即 typecheck 红）；
- * 4. 21 个端点的 method / URL / params 逐条与拆分前一致（运行时判据）。
+ * 4. 22 个端点的 method / URL / params 逐条与契约一致（运行时判据）。
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,6 +21,7 @@ import * as products from "@/api/products";
 import * as advisor from "@/api/products/advisor";
 import * as fund from "@/api/products/fund";
 import * as fundRisk from "@/api/products/fundRisk";
+import * as industryProfile from "@/api/products/industryProfile";
 import * as indices from "@/api/products/indices";
 import * as manager from "@/api/products/manager";
 import * as pro from "@/api/products/pro";
@@ -47,7 +48,7 @@ const runtimeFns = (mod: Record<string, unknown>): string[] =>
     .filter(key => typeof mod[key] === "function")
     .sort();
 
-/** 拆分前 `api/products.ts` 的全部函数导出（21 个，字典序）。 */
+/** 产品域契约函数导出（22 个，字典序；拆分前 21 + 形态二新增 1）。 */
 const ALL_FUNCTIONS = [
   "fetchIndexEtfCompare",
   "fetchIndexReturns",
@@ -63,6 +64,7 @@ const ALL_FUNCTIONS = [
   "getFundRiskRanking",
   "getFundRiskTypes",
   "getIndexProfile",
+  "getIndustryProfile",
   "getManagerHoldings",
   "getManagerProfile",
   "getProductTrend",
@@ -91,6 +93,7 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
     ]
   ],
   ["stock", stock, ["getStockProfile"]],
+  ["industryProfile", industryProfile, ["getIndustryProfile"]],
   ["manager", manager, ["getManagerHoldings", "getManagerProfile"]],
   [
     "trend",
@@ -133,6 +136,14 @@ const ENDPOINTS: EndpointCase[] = [
     name: "getIndexProfile",
     args: [SYMBOL],
     expected: call("/api/products/index-profile/", { symbol: SYMBOL })
+  },
+  {
+    name: "getIndustryProfile",
+    args: [{ symbol: SYMBOL, asset_type: "stock" }],
+    expected: call("/api/products/industry-profile/", {
+      symbol: SYMBOL,
+      asset_type: "stock"
+    })
   },
   {
     name: "fetchIndexReturns",
@@ -246,13 +257,13 @@ describe("api/products barrel（#2878）", () => {
     requestMock.mockReset();
   });
 
-  it("运行时导出恰好是拆分前的 21 个函数", () => {
+  it("运行时导出恰好是契约里的 22 个函数", () => {
     expect(runtimeFns(products as unknown as Record<string, unknown>)).toEqual(
       ALL_FUNCTIONS
     );
   });
 
-  it("九个子域各自只认领本域函数，合计仍是 21 个", () => {
+  it("十个子域各自只认领本域函数，合计仍是 22 个", () => {
     const flat: string[] = [];
     for (const [, mod, expected] of SUBDOMAINS) {
       expect(runtimeFns(mod as Record<string, unknown>)).toEqual(expected);
