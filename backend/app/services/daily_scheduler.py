@@ -158,6 +158,10 @@ ENV_SIGNAL_ALERT_CRON = 'SCHEDULER_SIGNAL_ALERT_CRON'
 # `SCHEDULER_NT_SIGNAL_MAX_FAMILIES`，与 cron 注册无关。
 ENV_NT_SIGNAL_ENABLED = 'SCHEDULER_NT_SIGNAL_ENABLED'
 ENV_NT_SIGNAL_CRON = 'SCHEDULER_NT_SIGNAL_CRON'
+# 基金池优选榜单（探市页）：第三方 13 榜整体拉取，一次 HTTP、不逐标的、不吃目标池。
+# 外部源自身可一键关停（FUND_LEADERBOARD_ENABLED）；这里是调度层开关。
+ENV_FUND_LEADERBOARD_ENABLED = 'SCHEDULER_FUND_LEADERBOARD_ENABLED'
+ENV_FUND_LEADERBOARD_CRON = 'SCHEDULER_FUND_LEADERBOARD_CRON'
 
 DEFAULT_TIMEZONE = 'Asia/Shanghai'
 # 温度计：集思录中位 PB / 韭圈儿 / 行业拥挤度盘后即出
@@ -203,6 +207,10 @@ DEFAULT_SIGNAL_ALERT_CRON = '45 22 * * *'
 # 国家队信号订阅：fundfof dashboard 为 T+1（收盘后生成），次日早间扫一次即可捕捉
 # 新异动；排在晨间类 job 之间，错开净值梯队。零写账面值，只读订阅表 + 写通知。
 DEFAULT_NT_SIGNAL_CRON = '50 8 * * *'
+# 基金池优选榜单：源端为日更第三方榜单，晚间净值陆续落库后抓一次（21:50，错开 21:30
+# fund_nav 与 22:00 投顾组合）；不逐标的，单次请求换全部 13 榜。休市日照跑——榜单本身
+# 周末也可能更新，stale 交给读侧按 as_of 判断。
+DEFAULT_FUND_LEADERBOARD_CRON = '50 21 * * *'
 # 场内日线（#1104）：A 股 15:00 收盘，日线数据盘后发布（ETF 两源当日 K 线常要次日才齐，
 # 由缺口回补在下一次运行时补齐）。**必须早于持仓现价回写**——后者读的就是这里落库的收盘价。
 DEFAULT_PRICE_HISTORY_CRON = '30 17 * * *'
@@ -476,6 +484,17 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         DEFAULT_MARKET_ASSET_DAILY_CRON,
         None,
         '探市大类资产日频快照（overview 读库优先的库源；#1460）',
+    ),
+    (
+        # 基金池优选榜单快照：target_kind=None——一次 HTTP 整体拉取 13 榜（约 24KB），
+        # 不吃 fund/stock 目标池，也不是逐标的回填（不入 SYMBOL_BACKFILL_JOBS）。
+        # 失败/关停时保留旧快照，读侧用 stale 表达新鲜度，不造数。
+        'fund_leaderboard',
+        ENV_FUND_LEADERBOARD_ENABLED,
+        ENV_FUND_LEADERBOARD_CRON,
+        DEFAULT_FUND_LEADERBOARD_CRON,
+        None,
+        '基金池优选：第三方 13 榜每日快照（整体拉取；探市页读库即回）',
     ),
     # 行业 PB-ROE（#2481）：target_kind=None —— 目标池是「全行业矩阵」而非
     # fund/stock 代码池（一次请求拿申万一级全部行业），套 resolve_targets()

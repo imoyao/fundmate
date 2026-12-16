@@ -308,8 +308,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 来自新端点的签名与口径 docstring（含错误码 400/404/503 的说明）。
     # 2026-12-16 qiangungun guide 只读出口（+17）：行业投资分 / 周度信号两个薄 API，
     # 纯调 service（orm_queries/commits/max_func 均不变）；契约说明下沉到 service docstring。
+    # 2026-12-16 基金池优选榜单只读出口（+21）：GET /api/market/fund-pool/ 仍是薄编排
+    # （get_db → resolve_fund_pool → 信封），读库与 stale 判定全在 service，
+    # orm_queries/commits/max_func 三项不变。
     "backend/app/domains/market/views.py": {
-        "lines": 141,
+        "lines": 162,
         "orm_queries": 0,
         "commits": 0,
         "max_func": 34,

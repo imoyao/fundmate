@@ -492,6 +492,9 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'daily_worth': DOMAIN_MARKET,  # 基金净值（最大体积表）
     'fund_valuation_daily': DOMAIN_MARKET,  # 场外基金收盘估值定格（#2141）
     'fund_risk_metrics': DOMAIN_MARKET,  # 基金风险指标派生投影（#167 榜单/详情页；公开净值派生，无家庭私有字段）
+    # 基金池优选榜单快照：探市页只读的第三方榜单结果，公开数据、无家庭字段；
+    # 与 fund_risk_metrics 同域同读者（探市/产品域），按 (board_key, fund_code, as_of) 幂等覆盖。
+    'fund_leaderboard_snapshots': DOMAIN_MARKET,
     'money_fund_daily_worth': DOMAIN_MARKET,  # 货基净值
     'purchase_rules': DOMAIN_MARKET,
     'redeem_rules': DOMAIN_MARKET,

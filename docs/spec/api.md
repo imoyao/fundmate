@@ -164,6 +164,7 @@ title: 核心 API 端点清单（api）
 | GET | `/api/ledgers/sales-institutions/` | `list_sales_institutions` |
 | GET | `/api/ledgers/securities-aggregation/` | `get_securities_aggregation` |
 | GET | `/api/market/asset/<asset_key>/history/` | `get_market_asset_history` |
+| GET | `/api/market/fund-pool/` | `get_fund_pool` |
 | GET | `/api/market/industry-emotion/` | `get_industry_emotion` |
 | GET | `/api/market/industry-pbroe/` | `get_industry_pbroe` |
 | GET | `/api/market/overview/` | `get_market_overview` |

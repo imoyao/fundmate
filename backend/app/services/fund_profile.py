@@ -17,9 +17,7 @@
 故此处**一次查完**并返回，前端一次请求拿到首屏所需全部字段。字段缺失一律返回
 ``None`` 由前端降级为「—」，不编造占位值。
 
-**唯一例外是「基金公司」**：``company_id`` 覆盖率仅约 11.5%，缺失时走
-``fund_company_backfill.ensure_fund_company`` 按 symbol 单只回填（#2037 方案 A · L3 按需取）。
-故默认**不是纯只读**（末尾可能写一次库）；工具路径须传 ``allow_backfill=False``。
+**两处按需写库**：基础行（无 funds 行会 404）与公司均单只回填、失败静默；``allow_backfill=False`` 时都不写库、不出网。
 """
 
 from __future__ import annotations
@@ -30,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.core.data_sources import FUND_NAV_SOURCE_LABEL
 from app.services.fund_company_backfill import ensure_fund_company
+from app.services.fund_profile_on_demand import safe_ensure_fund_base_row
 
 
 def _latest_two_navs(db: Session, fund_code: str) -> List[Any]:
@@ -114,6 +113,7 @@ def build_fund_profile(db: Session, fund_code: str, *, allow_backfill: bool = Tr
     if not code:
         raise ValueError('缺少 fund_code')
 
+    safe_ensure_fund_base_row(db, code, enabled=allow_backfill)  # 首访建行；只读路径跳过
     fund = db.query(Fund).filter(Fund.fund_code == code).first()
     if fund is None:
         return None
