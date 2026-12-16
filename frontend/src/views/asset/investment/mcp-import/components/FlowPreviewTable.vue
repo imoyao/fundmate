@@ -124,12 +124,21 @@
           </template>
         </dl>
       </section>
-      <!-- 一次性快照：不猜操作类型、不自动提交，见 docs/design/error-row-prefill.md -->
+      <!-- 自动重拉（#3694）：只对天天基金这类带交易号的行出现。单笔直连上游、成功
+           覆盖详情缓存后重跑预览，不触发批量拉取的分钟限流；失败如实展示原因 -->
       <section class="flow-error__section flow-error__actions">
+        <el-button
+          v-if="canRefresh(activeErrorRow)"
+          type="primary"
+          :loading="refreshingKey === activeErrorRow._key"
+          @click="refreshOne(activeErrorRow)"
+        >
+          重新拉取这条
+        </el-button>
         <el-button plain @click="copyRaw(activeErrorRow)"
           >复制原始数据</el-button
         >
-        <el-button type="primary" plain @click="goManualEntry(activeErrorRow)">
+        <el-button plain @click="goManualEntry(activeErrorRow)">
           去手动记账补录
         </el-button>
       </section>
@@ -138,7 +147,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
@@ -159,13 +168,28 @@ defineOptions({ name: "McpFlowPreviewTable" });
 const props = defineProps<{
   rows: KeyedFlowRow[];
   checked: Set<string>;
+  /** 正在重拉详情的行 key（由 composable 持有，避免 emit 无法回传 Promise 的问题） */
+  refreshingKey: string;
+  /** 最近一次重拉成功的行 key（成功后关闭抽屉，避免展示已被替换的旧错误行） */
+  refreshedKey: string;
 }>();
 
 const emit = defineEmits<{
   toggle: [row: KeyedFlowRow];
   /** 本页全选 / 全不选 */
   "toggle-page": [value: boolean];
+  /** 手动重拉这一笔的上游详情（天天基金错误行专用） */
+  "refresh-detail": [row: KeyedFlowRow];
 }>();
+
+/** 只有带上游交易号的行能重拉（天天基金流水）；无交易号的错误行只能人工补录。 */
+function canRefresh(row: KeyedFlowRow): boolean {
+  return Boolean(row.raw?.tradeId);
+}
+
+function refreshOne(row: KeyedFlowRow): void {
+  emit("refresh-detail", row);
+}
 
 const { ensure } = useEnumLabels();
 const opLabels = ref<Record<string, string>>({});
@@ -263,6 +287,15 @@ function openError(row: KeyedFlowRow): void {
   activeErrorRow.value = row;
   errorDrawerOpen.value = true;
 }
+
+// 重拉成功那行的旧对象已被新预览替换：抽屉留着只会显示过期错误，直接关掉
+watch(
+  () => props.refreshedKey,
+  key => {
+    if (key && activeErrorRow.value?._key === key)
+      errorDrawerOpen.value = false;
+  }
+);
 
 const router = useRouter();
 

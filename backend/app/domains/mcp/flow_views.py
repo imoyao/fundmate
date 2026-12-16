@@ -11,9 +11,11 @@ from flask import abort, jsonify
 
 from app.core.auth import get_family_id
 from app.core.validation import parse_body
-from app.domains.mcp.schemas import BindLinkIn, FlowCommitIn, FlowPreviewIn
+from app.domains.mcp.schemas import BindLinkIn, FlowCommitIn, FlowDetailRefreshIn, FlowPreviewIn
 from app.domains.mcp.views import _known_provider, _sync_error_status, _user_id
-from app.services.connectors.registry import is_connector
+from app.services.connectors import ttfund_data
+from app.services.connectors.errors import ConnectorAuthError, ConnectorError
+from app.services.connectors.registry import get_connector, is_connector
 from app.services.importer import flow_preview_task
 from app.services.importer.connector_flow import commit_connector_flows, preview_connector_flows
 from app.services.importer.mcp_flow import FlowPreviewError, commit_flows, flow_policy, preview_flows
@@ -95,6 +97,35 @@ def flow_preview_task_status(provider: str, task_id: int):
     if task is None:
         abort(404, description='流水预览任务不存在')
     return jsonify({'data': task, 'message': 'ok'})
+
+
+@mcp_flow_bp.post('/connections/<provider>/flows/detail/refresh/')
+def refresh_provider_flow_detail(provider: str):
+    """手动重拉单笔详情（错误行抽屉的「重新拉取这条」）：绕过负缓存直连上游。
+
+    只支持天天基金连接器——只有它的详情走 ``trade_cache`` 负缓存、才有「上次
+    限流失败被缓存、下次预览仍报同一句」的问题；别的 provider 没有这条链路。
+    成功会把真实详情同键覆盖进缓存，失败一个字节不写（保留原 TTL 语义）；前端
+    据此重新跑一次预览，让这一行按新详情重新映射/判重，而不是在前端就地拼行。
+    """
+    _known_provider(provider)
+    if provider != 'ttfund':
+        abort(422, description='当前连接不支持单笔详情重拉')
+    data = parse_body(FlowDetailRefreshIn)
+    trade = data.trade
+    if not str(trade.get('tradeId') or '').strip():
+        abort(422, description='缺少上游交易号，无法重拉这条流水')
+    try:
+        detail, error = ttfund_data.refresh_detail(get_connector(provider), _user_id(), trade)
+    except ConnectorAuthError as exc:
+        abort(400, description=exc.user_message)
+    except ConnectorError as exc:
+        abort(502, description=exc.user_message)
+    if detail is None:
+        # 业务失败（如仍在限流窗口内）：200 + detail=false，让抽屉原样展示原因，
+        # 不覆盖缓存也不误报成系统错误；用户可稍后再点。
+        return jsonify({'data': {'detail': None, 'error': error}, 'message': 'ok'})
+    return jsonify({'data': {'detail': detail, 'error': ''}, 'message': 'ok'})
 
 
 @mcp_flow_bp.post('/connections/<provider>/flows/commit/')

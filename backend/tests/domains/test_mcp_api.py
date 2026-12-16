@@ -639,6 +639,45 @@ def _flow_row(ledger_id: int, **over) -> dict:
     return row
 
 
+def test_flow_detail_refresh_requires_ttfund_and_trade_id(client):
+    resp = client.post('/api/mcp/connections/tzzb/flows/detail/refresh/', json={'trade': {'tradeId': 'x'}})
+    assert resp.status_code == 422
+    resp = client.post('/api/mcp/connections/ttfund/flows/detail/refresh/', json={'trade': {'tradeType': 'fund'}})
+    assert resp.status_code == 422
+    assert '交易号' in resp.get_json()['message']
+
+
+def test_flow_detail_refresh_success_and_business_failure(client, db, monkeypatch):
+    from app.domains.mcp import flow_views
+
+    detail = {'tradeId': 'rt1', 'confirmVol': '3.00'}
+
+    class _Connector:
+        provider = 'ttfund'
+
+        def __init__(self):
+            self.fail = False
+
+        def invoke(self, user_id, skill_id, action, *, fields=None):
+            if self.fail:
+                return {'firstError': '天天基金查询太频繁，请稍后重试'}
+            return {'trade_detail_result': dict(detail)}
+
+    connector = _Connector()
+    monkeypatch.setattr(flow_views, 'get_connector', lambda provider: connector)
+
+    url = '/api/mcp/connections/ttfund/flows/detail/refresh/'
+    resp = client.post(url, json={'trade': {'tradeId': 'rt1', 'tradeType': 'fund'}})
+    assert resp.status_code == 200, resp.get_json()
+    assert resp.get_json()['data']['detail']['confirmVol'] == '3.00'
+
+    connector.fail = True
+    resp = client.post(url, json={'trade': {'tradeId': 'rt2', 'tradeType': 'fund'}})
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['detail'] is None
+    assert '太频繁' in resp.get_json()['data']['error']
+
+
 def test_flow_preview_requires_connection(client, sync_ledger):
     resp = client.post(
         '/api/mcp/connections/tzzb/flows/preview/',

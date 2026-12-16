@@ -79,8 +79,11 @@
       <FlowPreviewTable
         :rows="pageRows"
         :checked="checked"
+        :refreshing-key="refreshingKey"
+        :refreshed-key="refreshedKey"
         @toggle="onToggle"
         @toggle-page="onTogglePage"
+        @refresh-detail="onRefreshDetail"
       />
 
       <el-pagination
@@ -136,6 +139,10 @@ defineProps<{
   committing: boolean;
   /** 表格筛选：全部 / 只看已选 / 只看无法导入 */
   viewFilter: "all" | "selected" | "error";
+  /** 正在手动重拉详情的行 key（透传给表格按钮显示 loading） */
+  refreshingKey: string;
+  /** 最近一次重拉成功的行 key（表格据此关闭详情抽屉） */
+  refreshedKey: string;
 }>();
 
 const emit = defineEmits<{
@@ -145,6 +152,7 @@ const emit = defineEmits<{
   "update:view-filter": [value: "all" | "selected" | "error"];
   back: [];
   commit: [];
+  "refresh-detail": [row: KeyedFlowRow];
 }>();
 
 // 用具名函数而不是模板内联箭头：内联写法的 row 参数在 vue-tsc 里拿不到
@@ -155,6 +163,10 @@ function onToggle(row: KeyedFlowRow): void {
 
 function onTogglePage(value: boolean): void {
   emit("toggle-page", value);
+}
+
+function onRefreshDetail(row: KeyedFlowRow): void {
+  emit("refresh-detail", row);
 }
 
 function onPageChange(value: number): void {

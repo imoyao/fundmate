@@ -535,6 +535,25 @@ export function previewMcpFlows(
   );
 }
 
+/**
+ * 手动重拉单笔上游详情（错误行抽屉用）：绕过负缓存，成功覆盖缓存。
+ *
+ * 传整行 `raw`（含 tradeId/tradeType/tradeTime），后端据此精确点名一笔重拉；
+ * 返回的 detail 为 null 表示业务失败（如实展示 error），成功前端会重跑一次预览。
+ */
+export function refreshMcpFlowDetail(
+  provider: string,
+  trade: Record<string, string | null>
+) {
+  return http.request<
+    McpEnvelope<{ detail: Record<string, unknown> | null; error: string }>
+  >(
+    "post",
+    `/api/mcp/connections/${encodeURIComponent(provider)}/flows/detail/refresh/`,
+    { data: { trade }, timeout: 30000 }
+  );
+}
+
 /** 勾选后的预览行落库：幂等（重复提交只会 skip，不会多记） */
 export function commitMcpFlows(provider: string, rows: McpFlowRow[]) {
   return http.request<McpEnvelope<McpFlowCommitResult>>(

@@ -5,7 +5,7 @@
 （SSRF 红线，见 docs/dev/mcp-connection-management.md §7）。
 """
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -96,3 +96,13 @@ class FlowCommitIn(BaseModel):
     """
 
     rows: List[dict] = Field(..., min_length=1)
+
+
+class FlowDetailRefreshIn(BaseModel):
+    """手动重拉单笔流水详情：错误行携带的上游原始字段回传。
+
+    只收上游流水原始字段（``tradeId`` / ``tradeType`` / ``tradeTime`` 等，由预览行
+    ``raw`` 原样带回）；重拉走当前用户已连接的凭据，不收凭据本身，也没有账本落点。
+    """
+
+    trade: Dict[str, Any] = Field(..., min_length=1)

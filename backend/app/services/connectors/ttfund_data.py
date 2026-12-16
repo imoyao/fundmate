@@ -174,6 +174,35 @@ def fetch_detail_once(connector: Any, user_id: int, trade: Dict[str, Any]) -> Tu
     return None, error or '上游未返回交易详情'
 
 
+def refresh_detail(connector: Any, user_id: int, trade: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], str]:
+    """手动重拉单笔详情（绕过缓存）：成功覆盖错误缓存，失败保留原缓存不动。
+
+    与 ``load_details`` 的区别是**显式点名某一笔**：用户在「无法导入」抽屉里
+    点「重新拉取这条」时调用。直接走 ``fetch_detail_once`` 不看缓存，成功后用
+    ``save_many`` 同键覆盖（旧的错误条目被换成真实详情），下一次预览即能映射；
+    失败则一个字节都不写，保留原负缓存的 TTL 语义，不做无意义的重试。
+
+    返回 ``(detail, '')`` 成功 / ``(None, 错误文案)`` 业务失败。认证失效等
+    ``ConnectorError`` 原样上抛，由视图层映射成可重新授权的 HTTP 状态。
+    """
+    detail, error = fetch_detail_once(connector, user_id, trade)
+    trade_id = str(trade.get('tradeId') or '')
+    if detail is not None and trade_id:
+        trade_cache.save_many(
+            user_id,
+            str(getattr(connector, 'provider', '')),
+            [
+                {
+                    'trade_id': trade_id,
+                    'trade_type': str(trade.get('tradeType') or ''),
+                    'detail': detail,
+                    'error': '',
+                }
+            ],
+        )
+    return detail, error
+
+
 def _cache_usable(entry: Dict[str, Any], *, now: datetime) -> bool:
     if isinstance(entry.get('detail'), dict):
         return True
