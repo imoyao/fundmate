@@ -156,15 +156,18 @@ const display = (v: number | string | null | undefined): number | string =>
     padding: 9px 14px;
     cursor: pointer;
 
-    /* 竖分隔线：首条无左线；窄屏堆叠时改横线，避免左侧多出一条断线 */
-    & + & {
-      border-left: 1px solid var(--border-light);
+    /* 三条并列条目之间的分割线是「卡片内部降权分割」，用 --border-subtle，
+       不是页面级左右栏间的分割，故不走 .soft-col-divider（design.md §边框与分割线）。
+       md 以上画竖线、以下画横线，above/below 以断点互补，窄屏不会残留孤竖线。 */
+    @include bp.above("md") {
+      & + & {
+        border-left: 1px solid var(--border-subtle);
+      }
     }
 
     @include bp.below("md") {
       & + & {
-        border-top: 1px solid var(--border-light);
-        border-left: 0;
+        border-top: 1px solid var(--border-subtle);
       }
     }
 
@@ -210,9 +213,9 @@ const display = (v: number | string | null | undefined): number | string =>
   &__note {
     min-width: 0;
     overflow: hidden;
+    text-overflow: ellipsis;
     font-size: var(--text-label);
     color: var(--text-tertiary-ink);
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
 }
