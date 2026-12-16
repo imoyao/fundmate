@@ -33,6 +33,8 @@
       <CardBlock class="watchlist-card">
         <!-- 顶部大盘指数条（#watchlist banner）：常驻市场上下文，与下方「我的持仓」汇总条分层 -->
         <IndexMarketBar />
+        <!-- 市场速览锚点条（2026-12-16 场景融合）：一点直达探市 detail / etf / emotion -->
+        <WatchlistMarketBridge />
         <WatchlistFundFlowCard :sectors="fundFlow.sectorFlow.value" />
 
         <WatchlistHeadPrimary
@@ -139,6 +141,7 @@ import WatchlistFilterBar from "@/views/asset/watchlist/WatchlistFilterBar.vue";
 import WatchlistSummaryBar from "@/views/asset/watchlist/WatchlistSummaryBar.vue";
 import WatchlistHeadPrimary from "@/views/asset/watchlist/components/WatchlistHeadPrimary.vue";
 import IndexMarketBar from "@/views/asset/watchlist/components/IndexMarketBar.vue";
+import WatchlistMarketBridge from "@/views/asset/watchlist/components/WatchlistMarketBridge.vue";
 import WatchlistFundFlowCard from "@/views/asset/watchlist/components/WatchlistFundFlowCard.vue";
 import WatchlistTableSection from "@/views/asset/watchlist/components/WatchlistTableSection.vue";
 import WatchlistTableFooter from "@/views/asset/watchlist/components/WatchlistTableFooter.vue";
