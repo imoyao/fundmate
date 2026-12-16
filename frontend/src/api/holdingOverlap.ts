@@ -149,10 +149,14 @@ export interface HoldingOverlapData {
  * 2. `fund_count < 2` —— 可比基金不足 2 只，**算不出**；
  * 3. `fund_count >= 2` 且 pairs 为空 —— 算出来了，结论就是**确实不重叠**。
  */
-export function getHoldingOverlap() {
+export function getHoldingOverlap(params?: {
+  ledger_id?: number;
+  portfolio_id?: number;
+}) {
   return http.request<ApiResponse<HoldingOverlapData>>(
     "get",
-    "/api/funds/overlap/"
+    "/api/funds/overlap/",
+    { params }
   );
 }
 
@@ -230,9 +234,13 @@ export interface HoldingCorrelationData {
  * 与重叠度矩阵**同源**：成员来自同一份持仓聚合，截断规则同一个实现。相关性本身
  * 不需要持仓明细，但成员一致更重要——否则切换视图会「少了几只」。
  */
-export function getHoldingCorrelation() {
+export function getHoldingCorrelation(params?: {
+  ledger_id?: number;
+  portfolio_id?: number;
+}) {
   return http.request<ApiResponse<HoldingCorrelationData>>(
     "get",
-    "/api/funds/overlap/correlation/"
+    "/api/funds/overlap/correlation/",
+    { params }
   );
 }

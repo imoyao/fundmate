@@ -104,7 +104,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import {
   getHoldingOverlap,
   type HoldingOverlapData
@@ -128,6 +128,12 @@ import {
 } from "./holdingOverlapModel";
 
 defineOptions({ name: "HoldingOverlapPanel" });
+
+/** 三级作用域（#IA）：账户 / 组合档经 props 下发，缺省为家庭级。 */
+const props = defineProps<{
+  ledgerId?: number;
+  portfolioId?: number;
+}>();
 
 const data = ref<HoldingOverlapData | null>(null);
 const loading = ref(false);
@@ -163,7 +169,10 @@ const load = async () => {
   loading.value = true;
   error.value = false;
   try {
-    const res = await getHoldingOverlap();
+    const params: { ledger_id?: number; portfolio_id?: number } = {};
+    if (props.ledgerId != null) params.ledger_id = props.ledgerId;
+    if (props.portfolioId != null) params.portfolio_id = props.portfolioId;
+    const res = await getHoldingOverlap(params);
     data.value = res.data;
   } catch (e) {
     console.error("[holding-overlap] 重叠度数据加载失败", e);
@@ -174,6 +183,7 @@ const load = async () => {
 };
 
 onMounted(load);
+watch(() => [props.ledgerId, props.portfolioId], load);
 </script>
 
 <style scoped lang="scss">

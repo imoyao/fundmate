@@ -29,9 +29,7 @@
         </template>
       </PageHeaderBar>
 
-      <!-- 页内导航：<xl 顶部锚点胶囊；xl+ 由正文右侧的目录 rail（PageToc）接管。
-           两级互斥，条目由 usePageNav 按 DOM 里真实渲染的 nav-* 锚点动态生成，
-           v-if 整块消失的区块（如无货基数据）自动不留死链。 -->
+      <!-- 页内导航：<xl 顶部胶囊；xl+ 右侧 PageToc rail。条目由 usePageNav 扫真实 nav-* 锚点生成。 -->
       <PageNav
         v-if="navItems.length > 1"
         :items="navItems"
@@ -128,9 +126,10 @@
           <!-- 持仓明细（#1104：盈亏双线 —— 已确认 / 当日预估） -->
           <PortfolioHoldingsCard id="nav-holdings" :holdings="holdings" />
 
-          <!-- 持仓重合度（#2604 重叠度 / #2686 相关性）。
-               紧跟明细：先看买了什么，再看这些基金之间重不重、涨跌同不同步。 -->
-          <PortfolioFundMatrixSection />
+          <!-- #IA 2026-12-16：分析块归投资复盘，组合详情只留配置 / 明细 + 深链入口 -->
+          <el-button class="mb-6" plain @click="router.push(analysisRoute)">
+            到投资复盘看完整分析
+          </el-button>
 
           <!-- 未归档持仓（ledger_id=null，如探市录入）：就地归档到本组合账户 -->
           <PortfolioUnarchivedCard
@@ -197,7 +196,6 @@ import PortfolioReturnCard from "./PortfolioReturnCard.vue";
 import PortfolioMoneyFundCard from "./portfolioDetail/PortfolioMoneyFundCard.vue";
 import PortfolioHoldingsCard from "./portfolioDetail/PortfolioHoldingsCard.vue";
 import PortfolioUnarchivedCard from "./portfolioDetail/PortfolioUnarchivedCard.vue";
-import PortfolioFundMatrixSection from "./portfolioDetail/PortfolioFundMatrixSection.vue";
 import PortfolioLinkedLedgersCard from "./portfolioDetail/PortfolioLinkedLedgersCard.vue";
 import { usePortfolioExcess } from "./portfolioDetail/usePortfolioExcess";
 import {
@@ -207,16 +205,12 @@ import {
 } from "./portfolioDetail/portfolioDetailModel";
 
 /**
- * 组合详情页（/asset/portfolios/:id）。
- * #980 拆分后只留「页面骨架」：页头、四张指标卡、页内导航与十二个纵向区块
- * （收益 / 货基 / 资金流 / 归因 / 配置目标 / 结构 / 穿透 / 风格 / 明细 / 重叠 / 未归档 / 账户）。
- *
- * - `PortfolioHoldingsCard`：持仓明细（排序 + 分页 + 盈亏双线）；`PortfolioUnarchivedCard`：未归档持仓；
- * - `PortfolioLinkedLedgersCard`：关联账户；`PortfolioMoneyFundCard`：货基收益（自含取数）。
- *
- * 派生文案进 `usePortfolioExcess`，信封解包 / 排序分页 / 账户类型文案进 `portfolioDetailModel.ts`。
- * 结构段三个面板口径共享：`PositionStructurePanel`（大类占比 / Top N / 集中度）、`PenetrationPanel`
- * （行业穿透）、`PortfolioStylePanel`（风格构成）都收 `portfolio-id` 走组合口径（#2595 / #2617）。
+ * 组合详情页（/asset/portfolios/:id）：页头 + 指标卡 + 导航 + 纵向区块（收益 / 货基 /
+ * 资金流 / 归因 / 配置目标 / 结构 / 穿透 / 风格 / 明细 / 未归档 / 账户）。#980 只留骨架。
+ * #IA 2026-12-16：重叠度 / 相关性迁入 /analysis，本页保留深链入口。
+ * 明细 / 未归档 / 账户由 PortfolioHoldingsCard / PortfolioUnarchivedCard / PortfolioLinkedLedgersCard 自含。
+ * 派生文案进 usePortfolioExcess；信封解包 / 排序分页 / 账户文案进 portfolioDetailModel.ts。
+ * 结构三面板（PositionStructurePanel / PenetrationPanel / PortfolioStylePanel）收 portfolio-id 走组合口径。
  */
 defineOptions({ name: "PortfolioDetail" });
 
@@ -224,6 +218,12 @@ const route = useRoute();
 const router = useRouter();
 
 const portfolioId = computed(() => Number(route.params.id));
+
+/** #IA 深链：复盘页按组合档恢复到本组合（scope / scope_id 是 useAnalysisScope 的 queryKeys） */
+const analysisRoute = computed(() => ({
+  path: "/analysis",
+  query: { scope: "portfolio", scope_id: String(portfolioId.value) }
+}));
 
 const loading = ref(true);
 const portfolio = ref<PortfolioDetail | null>(null);
@@ -248,7 +248,6 @@ const NAV_LABELS: Record<string, string> = {
   "nav-penetration": "持仓穿透",
   "nav-style": "组合风格",
   "nav-holdings": "持仓明细",
-  "nav-overlap": "持仓重叠度",
   "nav-unarchived": "未归档持仓",
   "nav-ledgers": "关联账户"
 };

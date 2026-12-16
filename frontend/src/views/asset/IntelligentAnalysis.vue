@@ -22,20 +22,16 @@
   同源同组件）。
 
   档位：**家庭 / 账户 / 组合三档**（D134 + D135 补齐后端后，能力表交集自然放开）。
-  口径经 `v-bind="scopeProps"` 一次性下发给十个区块——不再逐块写 `:ledger-id`，
-  那样每加一档就是十处改动，漏一处就是「组合标签下摆着全家庭的钱」（#2595 形态）。
+  口径经 `v-bind="scopeProps"` 一次性下发给十二个区块——不再逐块写 `:ledger-id`，
+  那样每加一档就是十二处改动，漏一处就是「组合标签下摆着全家庭的钱」（#2595 形态）。
 -->
 <template>
   <div
     class="analysis-page min-h-full"
     :style="{ backgroundColor: 'var(--bg-page)' }"
   >
-    <!-- 页头必须挂在**块级**根节点下，不能塞进 .analysis-shell：后者是 flex 列容器，
-         而 .page-header 自带 `margin: 0 auto`——交叉轴上的 auto 外边距会让
-         `align-items: stretch` 失效，页头收缩成内容宽（实测 565px / 容器 1264px）
-         并被 auto 外边距居中，标题与下方小节左边缘错开 349px，「更新时间」胶囊
-         也浮在页面中部。与 dividends / TransactionList 的「页头在外、shell 只包内容」
-         口径一致（#1501 / #1506）。 -->
+    <!-- 页头挂在块级根节点下、不进 .analysis-shell：后者是 flex 列，会让
+         .page-header 的 `margin: 0 auto` 顶掉 stretch，页头收缩并居中（#1501/#1506）。 -->
     <PageHeaderBar
       title="投资复盘"
       subtitle="时间维度上的表现：净值怎么走、收益从哪来"
@@ -49,13 +45,9 @@
     </PageHeaderBar>
 
     <div class="analysis-shell">
-      <!-- 口径切换：**页级**主控（#3287），不是某个区块的控件——它决定整页 7 段
-           数据的作用域，切一次全页重取。
-           为什么吸附：滚到第 5 段时用户已经不记得选的是哪个账户，而口径错了整页
-           都是错的。「页头 action 槽」放不下这个要求——页头一滚就没了。
-           为什么是 shell 的第一个子元素：shell 用 `gap` 排子元素，gap **不作用于
-           第一个子元素的上方**；若放在中间，`top: 0` 停住时上方会留一条 48px 的
-           缝，页面内容从缝里穿过去（实测很显眼）。 -->
+      <!-- 口径切换：**页级**主控（#3287），决定整页数据作用域，切一次全页重取。
+           吸附：滚动后口径不能丢（错了整页都错）；是 shell 首子元素，因 gap 不作用于
+           首元素上方，放中间会在 sticky 停下时露出 48px 缝。 -->
       <div v-if="scopeKinds.length > 1" class="analysis-scope">
         <ScopeBar
           :id="scopeId"
@@ -188,6 +180,10 @@
             <PnlAttribution v-bind="scopeProps" />
           </LazySection>
 
+          <!-- 持仓重叠度 / 相关性（#IA 自组合详情迁入）：跟随页面三级作用域 -->
+          <HoldingOverlapPanel id="nav-overlap" v-bind="scopeProps" />
+          <HoldingCorrelationPanel id="nav-correlation" v-bind="scopeProps" />
+
           <!-- 货币基金收益（#947）：排最后——口径自成一套（万份收益 × 份额）且已计入
                总资产，属「补充解释」，不该占住首屏与 XIRR 抢注意力。
                取数自含（拆出 MoneyFundIncomeSection），父页只经 ref 联动刷新。 -->
@@ -222,6 +218,8 @@ import LazySection from "@/components/LazySection/index.vue";
 import ScopeBar from "@/components/ScopeBar/index.vue";
 import PnlCalendar from "@/components/PnlCalendar/index.vue";
 import PnlAttribution from "@/components/PnlAttribution/index.vue";
+import HoldingOverlapPanel from "./portfolio/HoldingOverlapPanel.vue";
+import HoldingCorrelationPanel from "./portfolio/HoldingCorrelationPanel.vue";
 import { useAnalysisPageScope } from "./composables/useAnalysisPageScope";
 import ClearedCyclesSection from "@/views/asset/cleared-cycles/ClearedCyclesSection.vue";
 import AnalysisStructureSection from "./AnalysisStructureSection.vue";
@@ -237,8 +235,8 @@ defineOptions({ name: "AssetAnalysis" });
 
 const router = useRouter();
 
-// 真实数据源：本页只剩「账户 / 组合两份清单」（供口径切换器的下拉）；其余 10 个区块全部自含取数
-// （收益 / 区间 / 净值 / 资金流 / 日历 / 清仓 / 浮亏 / 结构 / 归因 / 货基），
+// 真实数据源：本页只剩「账户 / 组合两份清单」（供口径切换器的下拉）；其余 12 个区块全部自含取数
+// （收益 / 区间 / 净值 / 资金流 / 日历 / 清仓 / 浮亏 / 结构 / 归因 / 重叠 / 相关 / 货基），
 // 父页只持 ref 做刷新联动。
 // 口径主控（档位 / 下拉 / 一行说明）收在 composable 里：本页已顶在 400 行闸门上，
 // 而这段与页面结构无关（详见 useAnalysisPageScope 文件头）。
@@ -266,7 +264,7 @@ const updatedAtLabel = computed(() =>
   latestSnapshotDate.value ? `${latestSnapshotDate.value} 更新` : ""
 );
 
-// 页内导航（2026-10-25）：10 个纵向区块，符合 components.md 的 PageToc 接入判据
+// 页内导航（2026-10-25）：12 个纵向区块，符合 components.md 的 PageToc 接入判据
 // （>6 就需要目录）。条目顺序由 DOM 实序决定（usePageNav 扫 nav-* 锚点），本表只管
 // id→标签且与各 SectionHeader 逐字一致；「浮亏回本」无浮亏时整块不渲染，标签随之隐没。
 // 2026-11-28 起下半页 5 块包了 LazySection（锚点常驻、内容懒挂，见该组件文件头）：
@@ -283,7 +281,9 @@ const NAV_LABELS: Record<string, string> = {
   "nav-structure": "持仓结构",
   "nav-excess": "区间表现",
   "nav-calendar": "收益日历",
-  "nav-attribution": "收益归因"
+  "nav-attribution": "收益归因",
+  "nav-overlap": "持仓重叠度",
+  "nav-correlation": "持仓相关性"
 };
 const nav = usePageNav(pageMain, { labels: NAV_LABELS });
 const { items: navItems, activeId: navActiveId } = nav;
