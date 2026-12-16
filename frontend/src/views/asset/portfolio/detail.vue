@@ -15,6 +15,10 @@
         :subtitle="portfolio.purpose || '未设定投资目的'"
       >
         <template #action>
+          <!-- #IA 2026-12-16：分析归投资复盘，深链是页面级跳转，放页头操作槽而不是插在正文卡片之间 -->
+          <el-button plain @click="router.push(analysisRoute)">
+            到投资复盘看完整分析
+          </el-button>
           <el-button @click="editVisible = true">编辑</el-button>
           <el-popconfirm
             title="确定删除此组合？关联账户将自动解绑。"
@@ -125,11 +129,6 @@
 
           <!-- 持仓明细（#1104：盈亏双线 —— 已确认 / 当日预估） -->
           <PortfolioHoldingsCard id="nav-holdings" :holdings="holdings" />
-
-          <!-- #IA 2026-12-16：分析块归投资复盘，组合详情只留配置 / 明细 + 深链入口 -->
-          <el-button class="mb-6" plain @click="router.push(analysisRoute)">
-            到投资复盘看完整分析
-          </el-button>
 
           <!-- 未归档持仓（ledger_id=null，如探市录入）：就地归档到本组合账户 -->
           <PortfolioUnarchivedCard
