@@ -244,3 +244,60 @@ export function getHoldingCorrelation(params?: {
     { params }
   );
 }
+
+/** ===== 配置重复 1:1 对比（#3702 一期） ===== */
+
+export interface FundCompareXirr {
+  xirr: number | null;
+  xirr_reason: string | null;
+  cashflow_count: number;
+  net_invested?: number | null;
+  current_value?: number | null;
+  total_return?: number | null;
+}
+
+export interface FundCompareRisk {
+  as_of: string;
+  fund_type_id: number | null;
+  window_label: string;
+  sample_points: number;
+  basis: string;
+  metrics: Record<string, number | null>;
+}
+
+export interface FundCompareFund {
+  fund_code: string;
+  /** 口径不符 / 未跑过快照 → null，不是全 0 空壳 */
+  risk: FundCompareRisk | null;
+  /** 同类分位（越大越好），样本不足时该指标缺席 */
+  peer_percentiles: Record<string, number>;
+  xirr: FundCompareXirr;
+}
+
+/** 与 `views/asset/portfolio/holdingOverlapModel.ts` 的同名类型保持一致 */
+export interface FundCompareData {
+  scope: string;
+  fund_type_ids: (number | null)[];
+  same_type: boolean;
+  /** absolute=同类可直比绝对值；percentile=跨类，只能比同类分位 */
+  comparison_basis: "absolute" | "percentile";
+  funds: FundCompareFund[];
+  caveats: string[];
+}
+
+/**
+ * 两只基金的 1:1 结构化对比。
+ * 只取客观指标，不出「卖 A 留 B」强结论；XIRR 算不出时后端下发 null + 原因码。
+ */
+export function getFundCompare(params: {
+  fund_code_a: string;
+  fund_code_b: string;
+  ledger_id?: number;
+  portfolio_id?: number;
+}) {
+  return http.request<ApiResponse<FundCompareData>>(
+    "get",
+    "/api/funds/compare/",
+    { params }
+  );
+}
