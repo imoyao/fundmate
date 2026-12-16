@@ -65,10 +65,17 @@
             <IconifyIconOffline icon="ep:view" />
             这一步只做预览，不会写入账本：拉取后逐笔勾选，点「导入」才落库。
           </p>
-          <p v-if="loading && previewTotal > 0" class="scope-actions__progress">
-            正在拉取交易明细 {{ previewDone }} /
-            {{ previewTotal }} 条，可放心等待，不会丢失进度
-          </p>
+          <div
+            v-if="loading && previewTotal > 0"
+            class="scope-actions__progress"
+          >
+            <el-progress
+              :percentage="previewPercent"
+              :stroke-width="10"
+              :format="progressLabel"
+            />
+            <p class="scope-actions__progress-note">可放心等待，不会丢失进度</p>
+          </div>
         </div>
         <el-button
           type="primary"
@@ -92,6 +99,7 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
 import type { McpFlowPolicy } from "@/api/mcp";
 import { rangePresets, type RangePreset } from "../flowRange";
 import type { FlowMode } from "../composables/useFlowImport";
@@ -121,6 +129,18 @@ const emit = defineEmits<{
 const openingHint = "份额与成本取上游持仓，日期取今天；不会生成历史买卖流水。";
 
 const presets = rangePresets();
+
+/** 详情拉取进度：整数百分比、封顶 100，避免上游多返回时越界。 */
+const previewPercent = computed(() =>
+  props.previewTotal > 0
+    ? Math.min(100, Math.round((props.previewDone / props.previewTotal) * 100))
+    : 0
+);
+
+/** 进度条内显示「已拉 N / 共 M 条」，比裸百分比更能说明在做什么。 */
+function progressLabel(): string {
+  return `正在拉取交易明细 ${props.previewDone} / ${props.previewTotal} 条`;
+}
 
 /** 快捷项高亮跟着当前区间走：手改日期后不再「假装还选中今年」 */
 function isPresetActive(preset: RangePreset): boolean {
@@ -296,10 +316,14 @@ function onRange(value: unknown): void {
 }
 
 .scope-actions__progress {
+  width: 100%;
+  max-width: 360px;
+}
+
+.scope-actions__progress-note {
   margin: 0;
   font-size: var(--text-label);
-  font-weight: 600;
-  color: var(--brand-ink);
+  color: var(--text-tertiary-ink);
 }
 
 .scope-actions__submit {

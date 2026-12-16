@@ -80,11 +80,11 @@
         :visible-total="visibleTotal"
         :checked-count="checkedRows.length"
         :committing="committing"
-        :only-importable="onlyImportable"
+        :view-filter="viewFilter"
         @toggle="toggleRow"
         @toggle-page="togglePage"
         @update:page="setPage"
-        @update:only-importable="setOnlyImportable"
+        @update:view-filter="setViewFilter"
         @back="backToScope"
         @commit="commit"
       />
@@ -142,7 +142,7 @@ const {
   loadPolicy,
   checked,
   page,
-  onlyImportable,
+  viewFilter,
   pageRows,
   pageCount,
   visibleTotal,
@@ -155,7 +155,7 @@ const {
   restart,
   toggleRow,
   togglePage,
-  setOnlyImportable
+  setViewFilter
 } = useFlowImport(() => target.value);
 
 // 离开页面时停止轮询（后端任务继续，不丢结果），避免组件卸载后定时器空转。

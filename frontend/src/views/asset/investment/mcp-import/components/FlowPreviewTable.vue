@@ -65,54 +65,16 @@
     </el-table-column>
     <el-table-column label="状态" width="92">
       <template #default="{ row }">
-        <el-popover
+        <ImportStatusTag
           v-if="asRow(row).error"
-          trigger="click"
-          placement="top-start"
-          :width="340"
-          popper-class="flow-error-popper"
+          variant="danger"
+          interactive
+          :title="friendlyError(asRow(row).error)"
+          :aria-label="`查看无法导入详情：${friendlyError(asRow(row).error)}`"
+          @activate="openError(asRow(row))"
         >
-          <template #reference>
-            <ImportStatusTag
-              variant="danger"
-              interactive
-              :title="friendlyError(asRow(row).error)"
-              :aria-label="`无法导入：${friendlyError(asRow(row).error)}`"
-            >
-              无法导入
-            </ImportStatusTag>
-          </template>
-          <p class="flow-error__title">无法导入的原因</p>
-          <p class="flow-error__text">{{ friendlyError(asRow(row).error) }}</p>
-          <template v-if="rawEntries(asRow(row)).length">
-            <p class="flow-error__title flow-error__title--sub">
-              上游原始数据{{
-                asRow(row).account_name ? `（${asRow(row).account_name}）` : ""
-              }}
-            </p>
-            <dl class="flow-error__raw">
-              <template
-                v-for="item in rawEntries(asRow(row))"
-                :key="item.label"
-              >
-                <dt>{{ item.label }}</dt>
-                <dd>{{ item.value }}</dd>
-              </template>
-            </dl>
-          </template>
-          <!-- P4 §2.3 补录出口 + 独立卡「错误行补录预填」：这一行不会自动导入，
-               给「核对无误后人工补上」的路径——原始数据一键复制（TSV，可贴
-               Excel/备注核对），再跳手动记账并把上游 raw 带过去（一次性快照，
-               不猜操作类型、不自动提交，见 docs/design/error-row-prefill.md）。 -->
-          <div class="flow-error__actions">
-            <el-button plain @click="copyRaw(asRow(row))">
-              复制原始数据
-            </el-button>
-            <el-button plain @click="goManualEntry(asRow(row))">
-              去手动记账补录
-            </el-button>
-          </div>
-        </el-popover>
+          无法导入
+        </ImportStatusTag>
         <ImportStatusTag v-else-if="asRow(row).is_duplicate" variant="info">
           本地已有
         </ImportStatusTag>
@@ -120,6 +82,59 @@
       </template>
     </el-table-column>
   </el-table>
+
+  <!-- 无法导入详情抽屉：表格里点「无法导入」打开。内容按「原因 → 原始字段 → 出口」
+       三段组织，比旧 popover 的 340px 浮层好读；上游原始字段用 flowErrorCopy 的
+       中文标签（就是用户在天天基金页面看到的业务类型/代码/基金/份额那套）。 -->
+  <el-drawer
+    v-model="errorDrawerOpen"
+    :title="errorDrawerTitle"
+    size="520px"
+    direction="rtl"
+    destroy-on-close
+  >
+    <template v-if="activeErrorRow">
+      <section class="flow-error__section">
+        <h3 class="flow-error__title">无法导入的原因</h3>
+        <p class="flow-error__text">
+          {{ friendlyError(activeErrorRow.error) }}
+        </p>
+        <p class="flow-error__hint">
+          这一行不参与导入。核对下方原始字段，可复制后人工补录。
+        </p>
+      </section>
+      <section
+        v-if="rawEntries(activeErrorRow).length"
+        class="flow-error__section"
+      >
+        <h3 class="flow-error__title">
+          上游原始数据{{
+            activeErrorRow.account_name
+              ? `（${activeErrorRow.account_name}）`
+              : ""
+          }}
+        </h3>
+        <dl class="flow-error__raw">
+          <template
+            v-for="item in rawEntries(activeErrorRow)"
+            :key="item.label"
+          >
+            <dt>{{ item.label }}</dt>
+            <dd>{{ item.value }}</dd>
+          </template>
+        </dl>
+      </section>
+      <!-- 一次性快照：不猜操作类型、不自动提交，见 docs/design/error-row-prefill.md -->
+      <section class="flow-error__section flow-error__actions">
+        <el-button plain @click="copyRaw(activeErrorRow)"
+          >复制原始数据</el-button
+        >
+        <el-button type="primary" plain @click="goManualEntry(activeErrorRow)">
+          去手动记账补录
+        </el-button>
+      </section>
+    </template>
+  </el-drawer>
 </template>
 
 <script setup lang="ts">
@@ -235,6 +250,20 @@ async function copyRaw(row: KeyedFlowRow): Promise<void> {
   }
 }
 
+/** 无法导入详情抽屉：点状态列的「无法导入」打开，承载该行的原因与原始字段。 */
+const errorDrawerOpen = ref(false);
+const activeErrorRow = ref<KeyedFlowRow | null>(null);
+const errorDrawerTitle = computed(() =>
+  activeErrorRow.value
+    ? `无法导入 · ${activeErrorRow.value.name || activeErrorRow.value.symbol || "这笔流水"}`
+    : "无法导入"
+);
+
+function openError(row: KeyedFlowRow): void {
+  activeErrorRow.value = row;
+  errorDrawerOpen.value = true;
+}
+
 const router = useRouter();
 
 /**
@@ -261,11 +290,23 @@ function goManualEntry(row: KeyedFlowRow): void {
 </script>
 
 <style scoped>
-/* 状态标签视觉已收敛到共享组件 ImportStatusTag（P4 §2.2），此处只留 popover 内部排版 */
+/* 状态标签视觉已收敛到共享组件 ImportStatusTag（P4 §2.2），此处只留抽屉内部排版 */
+
+.flow-error__section {
+  padding-bottom: var(--space-3);
+  margin-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.flow-error__section:last-child {
+  padding-bottom: 0;
+  margin-bottom: 0;
+  border-bottom: 0;
+}
 
 .flow-error__title {
-  margin: 0 0 var(--space-1);
-  font-size: var(--text-label);
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-small);
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -278,19 +319,18 @@ function goManualEntry(row: KeyedFlowRow): void {
   overflow-wrap: anywhere;
 }
 
-.flow-error__title--sub {
-  padding-top: var(--space-2);
-  margin-top: var(--space-2);
-  border-top: 1px solid var(--border-subtle);
+.flow-error__hint {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-label);
+  line-height: 1.6;
+  color: var(--text-tertiary-ink);
 }
 
 .flow-error__raw {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 2px var(--space-2);
-  max-height: 220px;
+  gap: var(--space-2);
   margin: 0;
-  overflow-y: auto;
   font-size: var(--text-label);
   line-height: 1.6;
 }
@@ -309,8 +349,5 @@ function goManualEntry(row: KeyedFlowRow): void {
 .flow-error__actions {
   display: flex;
   gap: var(--space-2);
-  padding-top: var(--space-2);
-  margin-top: var(--space-2);
-  border-top: 1px solid var(--border-subtle);
 }
 </style>
