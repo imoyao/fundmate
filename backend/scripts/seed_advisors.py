@@ -50,6 +50,23 @@ TIANTIAN_SEED = [
     dict(platform='TIANTIAN', code='UFPW1GJ', name='省心投步步盈', org_name='中欧财富'),
 ]
 
+#: 蛋卷 / qiangungun 上架的投顾组合（机构=中欧财富，来源链接见各条 source_url）。
+#: 概览/持仓/净值由 qiangungun_advisor_adapter 同步回填；此处只建档身份字段
+#: （接口 strategyProvider 为空，org_name 人工登记，抓取不覆盖）。
+QIANGUNGUN_SEED = [
+    dict(
+        platform='QIANGUNGUN',
+        code='8100000078',
+        name='超级股票全明星',
+        org_name='中欧财富',
+        risk_level='中风险',
+        product_type='权益(偏股)',
+        source_url=(
+            'https://galaxy.qiangungun.com/galaxy/share-react/build/index.html#/product/fof/dynamic/8100000078'
+        ),
+    ),
+]
+
 
 def _parse_date(value: Any) -> Optional[_dt.date]:
     """'2017-01-17' → date；空 / 非法返回 None。"""
@@ -98,7 +115,7 @@ def main() -> None:
         migrate_advisor_portfolio_metrics(engine)
         migrate_advisor_portfolio_metadata(engine)
 
-    seed = TIANTIAN_SEED + _qieman_seed()
+    seed = TIANTIAN_SEED + QIANGUNGUN_SEED + _qieman_seed()
     created = updated = 0
     with market_session() as db:
         for raw in seed:
@@ -115,7 +132,10 @@ def main() -> None:
                 updated += 1
         db.commit()
     n_qieman = len(QIEMAN_STRATEGIES)
-    print(f'完成：新建 {created}，更新 {updated}，共 {len(seed)} 只（且慢 {n_qieman} + 天天 {len(TIANTIAN_SEED)}）')
+    print(
+        f'完成：新建 {created}，更新 {updated}，共 {len(seed)} 只'
+        f'（且慢 {n_qieman} + 天天 {len(TIANTIAN_SEED)} + 蛋卷 {len(QIANGUNGUN_SEED)}）'
+    )
     print('提示：实时概览/持仓请跑 `pdm run sync --job advisor_portfolio`')
 
 

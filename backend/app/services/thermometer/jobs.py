@@ -62,6 +62,9 @@ class TemperatureJob(SyncJob):
         self._fetch_single_sources(records, errors, collected_at)
         self._fetch_jiucaishuo(records, errors, collected_at)
         self._fetch_industry_emotion(records, errors, collected_at)
+        from app.services.thermometer.qiangungun_guide_collection import collect_records
+
+        collect_records(records, errors, collected_at)
         self._fetch_southern_bonus(records, errors, collected_at)
         self._fetch_composite_sources(records, errors, collected_at)
         self._fetch_bias(records, errors)

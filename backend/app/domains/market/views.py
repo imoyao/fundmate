@@ -14,6 +14,7 @@ from app.services.industry_emotion_service import get_latest_industry_emotion
 from app.services.industry_pbroe_service import get_latest_industry_pbroe
 from app.services.market.market_history_service import DEFAULT_DAYS, resolve_asset_history
 from app.services.market.market_snapshot_store import resolve_overview
+from app.services.qiangungun_guide_service import get_latest_industry_score, get_latest_signal
 
 market_bp = APIBlueprint('market', __name__, url_prefix='/api/market')
 
@@ -121,4 +122,20 @@ def get_industry_emotion():
     """
     with get_db() as db:
         data = get_latest_industry_emotion(db)
+    return jsonify({'data': data, 'message': 'success'})
+
+
+@market_bp.get('/qiangungun-industry/', strict_slashes=False)
+def get_qiangungun_industry():
+    """行业投资分快照（score=投资价值分非温度；契约见 qiangungun_guide_service）。"""
+    with get_db() as db:
+        data = get_latest_industry_score(db)
+    return jsonify({'data': data, 'message': 'success'})
+
+
+@market_bp.get('/qiangungun-signal/', strict_slashes=False)
+def get_qiangungun_signal():
+    """本周市场信号 + 投资分档规则（观点仅供参考；契约见 qiangungun_guide_service）。"""
+    with get_db() as db:
+        data = get_latest_signal(db)
     return jsonify({'data': data, 'message': 'success'})

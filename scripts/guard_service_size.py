@@ -586,7 +586,9 @@ NEW_FILE_LIMITS = {
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/adapters/advisor_source.py": {'lines': 304, 'max_func': 16, 'max_cc': 4},
+    # 2026-12-16 qiangungun 投顾适配器接入：benchmark 加入 canonical（+1 行注释）+ 内置适配器
+    # import（+1 行）；`_ensure_builtin_sources` 因此 16→17 行。真实接线增长，非放宽阈值。
+    "backend/app/services/adapters/advisor_source.py": {'lines': 306, 'max_func': 17, 'max_cc': 4},
     # 2026-12-10 按域拆包：原单文件 2024 行 / 最长函数 90 / cc 23 → 同名包
     # `akshare_adapter/`（5 个域 Mixin + core）。`__init__.py` 只做组合与既有导入面
     # 的再导出，调用方 `from app.services.adapters.akshare_adapter import AkshareAdapter`
@@ -1161,7 +1163,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/sync/company_resolver.py": {'lines': 457, 'max_func': 69, 'max_cc': 13},
     "backend/app/services/sync/fund_type_resolution.py": {'lines': 126, 'max_func': 23, 'max_cc': 9},
     "backend/app/services/sync/jobs/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/sync/jobs/advisor_portfolio_job.py": {'lines': 677, 'max_func': 95, 'max_cc': 23},
+    # 2026-12-16 benchmark 纳入 canonical 后补一行长度截断（列 String(50)），无新函数 / 分支。
+    "backend/app/services/sync/jobs/advisor_portfolio_job.py": {'lines': 678, 'max_func': 95, 'max_cc': 23},
     "backend/app/services/sync/jobs/advisor_portfolio_nav_job.py": {'lines': 216, 'max_func': 51, 'max_cc': 14},
     "backend/app/services/sync/jobs/amac_institution_job.py": {'lines': 275, 'max_func': 37, 'max_cc': 8},
     "backend/app/services/sync/jobs/asset_snapshot_job.py": {'lines': 84, 'max_func': 31, 'max_cc': 4},
@@ -1220,7 +1223,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 按 --report 实测 max_func 287→53、max_cc 32→9；lines 386→413 为方法签名与空行的
     # 结构成本（与 penetration / trade_timeline 同口径留痕），取数顺序与 errors 累积
     # 零变化（199 项测温相关测试全绿）。
-    "backend/app/services/thermometer/jobs.py": {'lines': 429, 'max_func': 53, 'max_cc': 8},
+    # 2026-12-16 qiangungun guide 接入：取数/记录编排下沉到新文件 qiangungun_guide_collection.py，
+    # jobs 只留 _fetch_data 的 2 行接线（局部 import + collect_records），无新函数 / 分支；
+    # 432 为 ruff format 展开 1 行后的实测值。
+    "backend/app/services/thermometer/jobs.py": {'lines': 432, 'max_func': 53, 'max_cc': 8},
     # #3568：综合温度回算下沉至 composite_history.py，get_history / _compute_composite_temperature 改为委托，净减 29 行
     "backend/app/services/thermometer/service.py": {'lines': 650, 'max_func': 99, 'max_cc': 17},
     "backend/app/services/thermometer/sw_industry_source.py": {'lines': 238, 'max_func': 30, 'max_cc': 12},
