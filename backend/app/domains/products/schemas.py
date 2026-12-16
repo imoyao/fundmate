@@ -247,3 +247,19 @@ class ProRiskRequest(BaseModel):
 
     symbol: str = Field(..., min_length=1, max_length=50, description='产品代码（大小写不敏感）')
     asset_type: Optional[str] = Field(None, max_length=20, description='品类；决定乖离率品种类型与净值/价格序列口径')
+
+
+class IndustryProfileRequest(BaseModel):
+    """`GET /api/products/industry-profile/` 的查询参数（详情页「市场背景」卡）。
+
+    只要 symbol + asset_type：行业归属按**裸码**查，指数经成分股聚合；品类由详情页
+    resolver 判定后回传，前端不重复推断——与同族 `StockProfileRequest` /
+    `IndexProfileRequest` 的分工一致。`asset_type='index'` 以外一律按证券直查 sw1。
+    """
+
+    symbol: str = Field(..., min_length=1, max_length=50, description='产品代码（带前缀形态或裸码均可）')
+    asset_type: Optional[str] = Field(
+        None,
+        max_length=20,
+        description='品类；index 走成分股聚合，其余按证券直查申万一级映射',
+    )
