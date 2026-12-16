@@ -12,6 +12,14 @@
 - XIRR：加分项。只有 ``xirr_reason is None && cashflow_count > 0`` 才出值，
   否则 ``xirr=None``，绝不把「算不出」渲染成 0.00%。
 
+## 指标方向（重设计 #3702）
+
+每个指标下发 ``higher_is_better``，让前端能按**指标含义**判优劣，而不是粗暴比
+绝对值（波动/溃疡指数是「越小越好」，回撤存的是负数、「−8 优于 −25」）。
+方向**不在这里重抄**：直接读 ``fund_risk_ranking.SORTABLE_METRICS``——那是排行榜
+排序用的权威表，两处必须是同一份，否则「榜单说好、对比说差」用户无从判断。
+跨类比分位时该方向不参与（分位已统一为越大越好），前端按 ``comparison_basis`` 分流。
+
 作用域（family / ledger / portfolio）由视图层校验后传入；服务层沿用既有
 「吞异常降级」纪律，不让某一维度缺数打断整块对比。
 """
@@ -58,13 +66,16 @@ COMPARE_METRICS = (
 #: 无现金流时的原因码（与 xirr_outcome 的原因码同族，语义为「无可算流水」）。
 REASON_NO_CASHFLOW = 'no_cashflow'
 
+#: 备注只留「不写就会误读」的两条（重设计）：①「—」不是 0；②跨类只比分位。
+#: 删掉的：acc_nav 技术口径（非决策所需）、样本≥5（并入②）、份额说明（与本对比无关）。
 CAVEATS = (
-    '风险指标来自基金风险快照（acc_nav 口径），仅口径一致时展示；缺失显示「—」',
-    '夏普 / 回撤等指标跨基金类型不可直接比绝对值，跨类请看同类分位',
-    '同类分位需同类样本 ≥5，样本不足显示「—」；分位已归一为越大越好',
-    'XIRR 仅在现金流可解时展示；算不出显示「—」，不代表收益为 0',
-    '份额不改变基金产品指标，但影响重复投入金额与实际收益，处置时请一并考虑',
+    '「—」表示口径不一致、样本不足或算不出，不是 0',
+    '跨基金类型只比同类分位（已归一为越大越好）；同类基金才直比绝对值',
 )
+
+#: XIRR 单列一行：它是「你的持有收益」，取决于买入时点，不是基金本身好坏。
+#: 与 CAVEATS 分开下发，前端把它放在紧邻表格的一行小注，不混进脚注列表。
+XIRR_NOTE = '持有年化 XIRR 取决于你的买入时点，不代表基金本身好坏。'
 
 
 def _number(value: Any) -> Optional[float]:
@@ -166,12 +177,19 @@ def compare_funds(
     """组装两只基金的可比数据；任一块缺数各自降级，不拖垮整体。"""
     codes = [code_a, code_b]
     snapshots = [_risk_snapshot(db, code) for code in codes]
+    # 方向表是静态字典，import 必须在 try 外：分位计算失败时不能让方向一起退化成
+    # 全 True（那样波动率「越小越好」会被标反，等于给错误结论背书）。
+    from app.services.fund_risk_ranking import SORTABLE_METRICS
+
     try:
         from app.services.fund_risk_ranking import peer_percentiles_for
 
         pcts = peer_percentiles_for(db, codes)
     except Exception:  # noqa: BLE001 — 分位是加分项，失败不该让整块对比 500
         pcts = {}
+    # 方向读权威表；COMPARE_METRICS 里若有该表未收录的指标，默认按「越大越好」
+    # 只在下发时取一次，前端据此判优劣，不在对比模块重抄方向（重设计 #3702）。
+    metric_directions = {m: SORTABLE_METRICS.get(m, True) for m in COMPARE_METRICS}
 
     type_a = snapshots[0]['fund_type_id'] if snapshots[0] else None
     type_b = snapshots[1]['fund_type_id'] if snapshots[1] else None
@@ -193,8 +211,11 @@ def compare_funds(
         'fund_type_ids': [type_a, type_b],
         'same_type': same_type,
         'comparison_basis': 'absolute' if same_type else 'percentile',
+        #: 每个指标「数值越大是否越好」——前端按它判优劣，不自己抄方向表。
+        'metric_directions': metric_directions,
         'funds': funds,
         'caveats': list(CAVEATS),
+        'xirr_note': XIRR_NOTE,
     }
 
 

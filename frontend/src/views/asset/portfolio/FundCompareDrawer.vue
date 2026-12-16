@@ -1,8 +1,9 @@
 <template>
   <!--
-    配置重复基金的 1:1 结构化对比抽屉（#3702 一期）。
-    只把两只基金的客观指标并排列出来，不出「卖 A 留 B」的强结论：
-    同类可直比绝对值，跨类只能比同类分位（债基夏普系统性偏高，直接比会误导）。
+    配置重复基金的「重叠度分析」结构化对比抽屉（重设计 #3702）。
+    从裸数值表改成对决式：每行先按指标含义标方向，再用条长表达谁更优——
+    用户不必自己比大小，差得少的直接标「接近」，不硬选边。
+    仍不出「卖 A 留 B」强结论：这些都是客观指标，处置权在用户。
   -->
   <el-drawer
     :model-value="modelValue"
@@ -13,16 +14,33 @@
   >
     <div class="fund-compare">
       <div class="fund-compare__head">
-        <h2 class="fund-compare__title">配置重复 · 1:1 对比</h2>
+        <h2 class="fund-compare__title">重叠度分析</h2>
         <el-button text size="small" aria-label="关闭对比" @click="close"
           >关闭</el-button
         >
       </div>
 
-      <p class="fund-compare__pair">
-        {{ pair.fund_name_a }} <span class="fund-compare__vs">↔</span>
-        {{ pair.fund_name_b }}
-      </p>
+      <div class="fund-compare__versus">
+        <div class="fund-compare__side">
+          <p class="fund-compare__side-name">{{ pair.fund_name_a }}</p>
+          <p class="fund-compare__side-wins">
+            <span v-if="wins.a > 0" class="fund-compare__win-badge"
+              >胜出 {{ wins.a }} 项</span
+            >
+            <span v-else class="fund-compare__muted">胜出 0 项</span>
+          </p>
+        </div>
+        <span class="fund-compare__vs">VS</span>
+        <div class="fund-compare__side fund-compare__side--right">
+          <p class="fund-compare__side-name">{{ pair.fund_name_b }}</p>
+          <p class="fund-compare__side-wins">
+            <span v-if="wins.b > 0" class="fund-compare__win-badge"
+              >胜出 {{ wins.b }} 项</span
+            >
+            <span v-else class="fund-compare__muted">胜出 0 项</span>
+          </p>
+        </div>
+      </div>
 
       <p class="fund-compare__amount">
         <span class="fund-compare__amount-label"
@@ -42,61 +60,98 @@
       </div>
 
       <template v-else-if="data">
-        <p class="fund-compare__basis">
+        <p class="fund-compare__basis" :class="basisTone">
           {{
             data.comparison_basis === "absolute"
-              ? "同类基金：可直接比较绝对值"
-              : "跨基金类型：只比较同类分位，不直接比绝对值"
+              ? "同类基金 · 可直接比绝对值；条越长＝该项越优"
+              : "跨基金类型 · 只比同类分位；条越长＝该项越优"
           }}
         </p>
 
-        <table class="detail-table">
-          <caption class="fund-compare__caption">
-            {{
-              pair.fund_name_a
-            }}
-            /
-            {{
-              pair.fund_name_b
-            }}
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">指标</th>
-              <th scope="col" class="detail-table__num">
-                {{ pair.fund_name_a }}
-              </th>
-              <th scope="col" class="detail-table__num">
-                {{ pair.fund_name_b }}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in COMPARE_METRIC_ROWS" :key="row.key">
-              <th scope="row">{{ row.label }}</th>
-              <td class="detail-table__num">{{ cellValue(0, row) }}</td>
-              <td class="detail-table__num">{{ cellValue(1, row) }}</td>
-            </tr>
-            <tr>
-              <th scope="row">持有年化 XIRR</th>
-              <td class="detail-table__num">
+        <section
+          v-for="group in METRIC_GROUPS"
+          :key="group.title"
+          class="fund-compare__group"
+        >
+          <h3 class="fund-compare__group-title">
+            {{ group.title }}
+            <span v-if="group.hint" class="fund-compare__group-hint"
+              >· {{ group.hint }}</span
+            >
+          </h3>
+          <div
+            v-for="row in group.rows"
+            :key="row.key"
+            class="fund-compare__row"
+          >
+            <div class="fund-compare__metric">
+              <span>{{ row.label }}</span>
+              <span class="fund-compare__direction">{{
+                direction(row.key)
+              }}</span>
+            </div>
+            <div class="fund-compare__duel">
+              <span
+                class="fund-compare__value fund-compare__value--a"
+                :class="verdictClass(row.key, 'a')"
+                >{{ cellValue(0, row) }}</span
+              >
+              <span class="fund-compare__bar-side fund-compare__bar-side--a">
+                <span
+                  class="fund-compare__bar"
+                  :class="barClass(row.key, 'a')"
+                  :style="{ width: barWidth(row.key, 'a') }"
+                />
+              </span>
+              <span class="fund-compare__axis" />
+              <span class="fund-compare__bar-side fund-compare__bar-side--b">
+                <span
+                  class="fund-compare__bar"
+                  :class="barClass(row.key, 'b')"
+                  :style="{ width: barWidth(row.key, 'b') }"
+                />
+              </span>
+              <span
+                class="fund-compare__value fund-compare__value--b"
+                :class="verdictClass(row.key, 'b')"
+                >{{ cellValue(1, row) }}</span
+              >
+              <span v-if="verdictLabel(row.key)" class="fund-compare__verdict">
+                {{ verdictLabel(row.key) }}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <!-- XIRR 单列：它是「你的持有收益」，取决于买入时点，不参与上面的优劣判定 -->
+        <section class="fund-compare__group">
+          <h3 class="fund-compare__group-title">
+            持有年化 XIRR
+            <span class="fund-compare__group-hint">· 不参与优劣对比</span>
+          </h3>
+          <div class="fund-compare__row">
+            <div class="fund-compare__metric">
+              <span>你的实际收益</span>
+              <span class="fund-compare__direction">取决于买入时点</span>
+            </div>
+            <div class="fund-compare__duel">
+              <span class="fund-compare__value fund-compare__value--a">
                 {{ formatCompareXirr(data.funds[0]?.xirr) }}
-              </td>
-              <td class="detail-table__num">
+              </span>
+              <span class="fund-compare__bar-side fund-compare__bar-side--a" />
+              <span class="fund-compare__axis" />
+              <span class="fund-compare__bar-side fund-compare__bar-side--b" />
+              <span class="fund-compare__value fund-compare__value--b">
                 {{ formatCompareXirr(data.funds[1]?.xirr) }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
+              </span>
+            </div>
+          </div>
+        </section>
 
-        <p class="fund-compare__note">
-          仅列客观指标，不构成「卖 A 留
-          B」建议。「—」表示口径不一致、样本不足或算不出，不代表数值为 0。
-        </p>
-
-        <ul v-if="data.caveats.length" class="fund-compare__caveats">
-          <li v-for="(text, index) in data.caveats" :key="index">{{ text }}</li>
-        </ul>
+        <div class="fund-compare__footnote">
+          <p v-for="(text, index) in caveatList" :key="index">{{ text }}</p>
+          <p v-if="data.xirr_note">{{ data.xirr_note }}</p>
+        </div>
       </template>
     </div>
   </el-drawer>
@@ -106,14 +161,12 @@
 import { watch, ref } from "vue";
 import { getFundCompare } from "@/api/holdingOverlap";
 import {
-  COMPARE_METRIC_ROWS,
   formatAmountCents,
-  formatCompareMetric,
-  formatComparePercentile,
   formatCompareXirr,
   type FundCompareData,
   type OverlapPair
 } from "./holdingOverlapModel";
+import { useFundCompareDuel } from "./useFundCompareDuel";
 
 defineOptions({ name: "FundCompareDrawer" });
 
@@ -131,6 +184,19 @@ const emit = defineEmits<{
 const data = ref<FundCompareData | null>(null);
 const loading = ref(false);
 const error = ref(false);
+
+const {
+  METRIC_GROUPS,
+  wins,
+  basisTone,
+  caveatList,
+  cellValue,
+  direction,
+  verdictClass,
+  verdictLabel,
+  barWidth,
+  barClass
+} = useFundCompareDuel(data);
 
 const close = () => emit("update:modelValue", false);
 
@@ -160,18 +226,6 @@ const load = async () => {
   }
 };
 
-const cellValue = (
-  index: number,
-  row: (typeof COMPARE_METRIC_ROWS)[number]
-): string => {
-  const fund = data.value?.funds[index];
-  if (!fund) return "—";
-  if (data.value?.comparison_basis === "percentile") {
-    return formatComparePercentile(fund.peer_percentiles[row.key]);
-  }
-  return formatCompareMetric(fund.risk?.metrics[row.key], row.percent);
-};
-
 watch(
   () => props.modelValue,
   open => {
@@ -186,96 +240,4 @@ watch(
 );
 </script>
 
-<style scoped lang="scss">
-.fund-compare {
-  padding: var(--space-standard);
-
-  &__head {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  &__title {
-    margin: 0;
-    font-size: var(--text-title);
-    color: var(--text-primary);
-  }
-
-  &__pair {
-    margin: 8px 0 0;
-    font-size: var(--text-body);
-    color: var(--text-primary);
-  }
-
-  &__vs {
-    margin: 0 4px;
-    color: var(--text-tertiary-ink);
-  }
-
-  &__amount {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 10px 12px;
-    margin: 12px 0 0;
-    background: var(--bg-subtle);
-    border-radius: var(--radius-button);
-  }
-
-  &__amount-label {
-    font-size: var(--text-small);
-    color: var(--text-secondary);
-  }
-
-  &__amount-value {
-    font-size: var(--text-num-strong);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    color: var(--text-primary);
-  }
-
-  &__hint,
-  &__error {
-    padding: 12px 0;
-    margin: 0;
-    font-size: var(--text-small);
-    color: var(--text-secondary);
-  }
-
-  &__error {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-  }
-
-  &__basis {
-    margin: 14px 0 8px;
-    font-size: var(--text-small);
-    color: var(--text-secondary);
-  }
-
-  &__caption {
-    padding-bottom: 6px;
-    color: var(--text-tertiary-ink);
-    text-align: left;
-    caption-side: top;
-  }
-
-  &__note {
-    margin: 12px 0 0;
-    font-size: var(--text-small);
-    line-height: 1.6;
-    color: var(--text-secondary);
-  }
-
-  &__caveats {
-    padding-left: 1em;
-    margin: 12px 0 0;
-    font-size: var(--text-small);
-    line-height: 1.6;
-    color: var(--text-tertiary-ink);
-  }
-}
-</style>
+<style scoped src="./fundCompare.css"></style>

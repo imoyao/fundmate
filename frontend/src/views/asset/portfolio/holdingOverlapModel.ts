@@ -451,6 +451,84 @@ export function sliceWeakPairs(
   return { visible, remaining, hasMore: remaining > 0 };
 }
 
+/** ===== 1:1 对比的优劣判定（重设计 #3702） ===== */
+
+/** 单项对比结果：谁更优，还是差距小到不值得选边 */
+export type MetricVerdict = "a" | "b" | "close" | "unavailable";
+
+/** 相对差判定线：低于此值标「接近」，不硬选边（收益差 5% 以内不构成"更好"） */
+export const CLOSE_RATIO = 0.05;
+
+/** 方向文案：告诉用户这行是「越高越好」还是「越低越好」 */
+export function describeDirection(higherIsBetter: boolean | undefined): string {
+  return higherIsBetter === false ? "↓ 越低越好" : "↑ 越高越好";
+}
+
+/**
+ * 判定一行指标谁更优。
+ *
+ * 关键纪律：**按指标含义判，不比绝对值大小**——
+ * - `higherIsBetter=false`（波动率/溃疡指数）时数值小的才优；
+ * - 回撤存的是负数，方向表给的是「越大越好」（−8 优于 −25），照方向比即可；
+ * - 相对差 < 5% 标 `close`，避免把 −0.87/−0.83 这种噪音说成谁更好；
+ * - 任一侧缺数（null / NaN）→ `unavailable`，绝不拿 0 或缺失当结论。
+ *
+ * @param a A 侧数值（绝对值或分位，由调用方按 comparison_basis 选好）
+ * @param b B 侧数值
+ * @param higherIsBetter 该指标方向，来自后端权威表
+ */
+export function judgeMetric(
+  a: number | null | undefined,
+  b: number | null | undefined,
+  higherIsBetter: boolean | undefined
+): MetricVerdict {
+  if (a == null || b == null || Number.isNaN(a) || Number.isNaN(b)) {
+    return "unavailable";
+  }
+  if (a === b) return "close";
+  const scale = Math.max(Math.abs(a), Math.abs(b));
+  // 两侧都是 0 已被 a===b 拦下；scale>0 时才有相对差可言
+  if (scale > 0 && Math.abs(a - b) / scale < CLOSE_RATIO) return "close";
+  const aWins = higherIsBetter === false ? a < b : a > b;
+  return aWins ? "a" : "b";
+}
+
+/**
+ * 取某基金在某指标上的可比值：absolute 用风险快照绝对值，percentile 用同类分位。
+ * 分位已归一为「越大越好」，两种口径都不缺数时各自落到 judgeMetric。
+ */
+export function comparableValue(
+  data: FundCompareData | null | undefined,
+  fundIndex: number,
+  metricKey: string
+): number | null {
+  const fund = data?.funds[fundIndex];
+  if (!fund) return null;
+  if (data?.comparison_basis === "percentile") {
+    return fund.peer_percentiles[metricKey] ?? null;
+  }
+  return fund.risk?.metrics[metricKey] ?? null;
+}
+
+/** 统计 A/B 各自的胜出项数（`close` / `unavailable` 都不计入） */
+export function countWins(
+  data: FundCompareData,
+  metricKeys: string[]
+): { a: number; b: number; close: number } {
+  const tally = { a: 0, b: 0, close: 0 };
+  for (const key of metricKeys) {
+    const verdict = judgeMetric(
+      comparableValue(data, 0, key),
+      comparableValue(data, 1, key),
+      data.metric_directions?.[key]
+    );
+    if (verdict === "a") tally.a += 1;
+    else if (verdict === "b") tally.b += 1;
+    else if (verdict === "close") tally.close += 1;
+  }
+  return tally;
+}
+
 /** 口径声明（后端下发，原样展示）：空串项一律滤掉，避免渲染出空行 */
 export function describeCaveats(
   data: HoldingOverlapData | null | undefined
@@ -566,8 +644,12 @@ export interface FundCompareData {
   same_type: boolean;
   /** absolute=同类可直比绝对值；percentile=跨类，只能比同类分位 */
   comparison_basis: "absolute" | "percentile";
+  /** 每个指标「数值越大是否越好」，后端读权威方向表下发，前端不重抄 */
+  metric_directions: Record<string, boolean>;
   funds: CompareFund[];
   caveats: string[];
+  /** XIRR 是个人持有收益，单列一行，不混进脚注 */
+  xirr_note: string;
 }
 
 /** 指标行顺序与后端 `COMPARE_METRICS` 一致；`percent` 决定绝对值是否带 % */

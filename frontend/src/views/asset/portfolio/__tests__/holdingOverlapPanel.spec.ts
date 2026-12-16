@@ -29,6 +29,11 @@ import {
   formatCompareXirr,
   formatJaccard,
   formatWeightedOverlap,
+  judgeMetric,
+  countWins,
+  comparableValue,
+  describeDirection,
+  CLOSE_RATIO,
   pairKey,
   resolveOverlapPanelState,
   sliceWeakPairs,
@@ -36,7 +41,11 @@ import {
   tallyOverlap,
   WEAK_PAGE_SIZE
 } from "../holdingOverlapModel";
-import type { HoldingOverlapData, OverlapPair } from "../holdingOverlapModel";
+import type {
+  HoldingOverlapData,
+  OverlapPair,
+  FundCompareData
+} from "../holdingOverlapModel";
 
 const pair = (over: Partial<OverlapPair> = {}): OverlapPair => ({
   fund_code_a: "110011",
@@ -539,5 +548,135 @@ describe("1:1 对比展示口径（#3702 一期）", () => {
     expect(formatCompareMetric(-3.45, true)).toBe("-3.45%");
     expect(formatComparePercentile(95)).toBe("同类前 5%");
     expect(formatComparePercentile(undefined)).toBe("—");
+  });
+});
+
+describe("1:1 对比优劣判定（重设计 #3702）", () => {
+  it("按方向判：越高越好时大者胜，越低越好时小者胜", () => {
+    expect(judgeMetric(-3.86, -18.46, true)).toBe("a"); // 收益：−3.86 优于 −18.46
+    expect(judgeMetric(6.44, 22.94, false)).toBe("a"); // 波动：越小越好
+    expect(judgeMetric(22.94, 6.44, false)).toBe("b");
+  });
+
+  it("回撤存负数：越接近 0 越优，方向表给 true 照样成立", () => {
+    expect(judgeMetric(-14.41, -53.18, true)).toBe("a");
+    expect(judgeMetric(-53.18, -14.41, true)).toBe("b");
+  });
+
+  it("相对差小于 5% 标「接近」，不把噪音说成谁更好", () => {
+    // 夏普 −0.87 vs −0.83：相对差 4.6% < 5%，不该选边
+    expect(judgeMetric(-0.87, -0.83, true)).toBe("close");
+    expect(judgeMetric(1.0, 1.04, true)).toBe("close");
+    expect(CLOSE_RATIO).toBe(0.05);
+    // 刚好越线则选边（5.66% > 5%，1.06 更大 ⇒ 越大越好时 b 胜）
+    expect(judgeMetric(1.0, 1.06, true)).toBe("b");
+  });
+
+  it("缺数一律不可用，绝不拿 null/NaN 当 0 判胜负", () => {
+    expect(judgeMetric(null, 1, true)).toBe("unavailable");
+    expect(judgeMetric(1, undefined, false)).toBe("unavailable");
+    expect(judgeMetric(Number.NaN, 1, true)).toBe("unavailable");
+  });
+
+  it("相等标接近", () => {
+    expect(judgeMetric(2, 2, true)).toBe("close");
+    expect(judgeMetric(0, 0, false)).toBe("close");
+  });
+
+  it("方向文案对应高低", () => {
+    expect(describeDirection(true)).toContain("越高越好");
+    expect(describeDirection(false)).toContain("越低越好");
+    expect(describeDirection(undefined)).toContain("越高越好"); // 缺省按越大越好
+  });
+
+  const compareData = (
+    over: Partial<FundCompareData> = {}
+  ): FundCompareData => ({
+    scope: "家庭",
+    fund_type_ids: [7, 7],
+    same_type: true,
+    comparison_basis: "absolute",
+    metric_directions: {
+      annual_return: true,
+      annual_volatility: false,
+      sharpe: true
+    },
+    funds: [
+      {
+        fund_code: "000001",
+        risk: {
+          as_of: "2026-06-30",
+          fund_type_id: 7,
+          window_label: "近3年",
+          sample_points: 100,
+          basis: "acc_nav",
+          metrics: {
+            annual_return: -3.86,
+            annual_volatility: 22.94,
+            sharpe: -0.87
+          }
+        },
+        peer_percentiles: {},
+        xirr: { xirr: null, xirr_reason: "no_cashflow", cashflow_count: 0 }
+      },
+      {
+        fund_code: "000002",
+        risk: {
+          as_of: "2026-06-30",
+          fund_type_id: 7,
+          window_label: "近3年",
+          sample_points: 100,
+          basis: "acc_nav",
+          metrics: {
+            annual_return: -18.46,
+            annual_volatility: 6.44,
+            sharpe: -0.83
+          }
+        },
+        peer_percentiles: {},
+        xirr: { xirr: null, xirr_reason: "no_cashflow", cashflow_count: 0 }
+      }
+    ],
+    caveats: [],
+    xirr_note: "",
+    ...over
+  });
+
+  it("胜出计数：close 不计入任何一方", () => {
+    const wins = countWins(compareData(), [
+      "annual_return",
+      "annual_volatility",
+      "sharpe"
+    ]);
+    // A 收益胜、B 波动胜、夏普接近
+    expect(wins).toEqual({ a: 1, b: 1, close: 1 });
+  });
+
+  it("同类比绝对值，跨类改比分位（分位已归一越大越好）", () => {
+    const abs = comparableValue(compareData(), 0, "annual_return");
+    expect(abs).toBe(-3.86);
+    const percentileData = compareData({
+      comparison_basis: "percentile",
+      funds: [
+        {
+          ...compareData().funds[0],
+          peer_percentiles: { annual_return: 30 }
+        },
+        {
+          ...compareData().funds[1],
+          peer_percentiles: { annual_return: 85 }
+        }
+      ]
+    });
+    expect(comparableValue(percentileData, 0, "annual_return")).toBe(30);
+    expect(comparableValue(percentileData, 1, "annual_return")).toBe(85);
+    // 分位口径下同一行方向一致：85 胜 30
+    expect(
+      judgeMetric(
+        comparableValue(percentileData, 0, "annual_return"),
+        comparableValue(percentileData, 1, "annual_return"),
+        true
+      )
+    ).toBe("b");
   });
 });

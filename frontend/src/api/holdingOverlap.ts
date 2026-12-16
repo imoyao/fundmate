@@ -281,8 +281,12 @@ export interface FundCompareData {
   same_type: boolean;
   /** absolute=同类可直比绝对值；percentile=跨类，只能比同类分位 */
   comparison_basis: "absolute" | "percentile";
+  /** 每指标「数值越大是否越好」，后端读权威方向表下发 */
+  metric_directions: Record<string, boolean>;
   funds: FundCompareFund[];
   caveats: string[];
+  /** XIRR 是个人持有收益，单列一行 */
+  xirr_note: string;
 }
 
 /**
