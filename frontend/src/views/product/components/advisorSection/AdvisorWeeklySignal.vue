@@ -67,19 +67,19 @@ onMounted(fetchData);
 }
 
 .weekly-signal__title {
-  font-size: var(--text-lg, 16px);
+  font-size: var(--text-title);
   font-weight: 600;
 }
 
 .weekly-signal__period {
-  font-size: var(--text-xs, 12px);
+  font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
 
 .weekly-signal__headline {
   margin: 0 0 8px;
-  font-size: var(--text-base, 14px);
+  font-size: var(--text-body);
   font-weight: 600;
   line-height: 1.5;
   color: var(--text-primary);
@@ -87,14 +87,14 @@ onMounted(fetchData);
 
 .weekly-signal__view {
   margin: 0;
-  font-size: var(--text-sm, 13px);
+  font-size: var(--text-small);
   line-height: 1.7;
   color: var(--text-secondary);
 }
 
 .weekly-signal__foot {
   margin: 10px 0 0;
-  font-size: var(--text-xs, 12px);
+  font-size: var(--text-label);
   color: var(--text-tertiary-ink);
 }
 </style>

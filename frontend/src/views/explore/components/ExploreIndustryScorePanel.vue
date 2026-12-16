@@ -104,12 +104,12 @@ onMounted(fetchData);
 }
 
 .score-panel__title {
-  font-size: var(--text-lg, 16px);
+  font-size: var(--text-title);
   font-weight: 600;
 }
 
 .score-panel__date {
-  font-size: var(--text-xs, 12px);
+  font-size: var(--text-label);
   color: var(--text-secondary);
 }
 
@@ -136,12 +136,12 @@ onMounted(fetchData);
 }
 
 .score-card__industry {
-  font-size: var(--text-sm, 13px);
+  font-size: var(--text-small);
   color: var(--text-primary);
 }
 
 .score-card__change {
-  font-size: var(--text-xs, 12px);
+  font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
@@ -154,19 +154,19 @@ onMounted(fetchData);
 }
 
 .score-card__advice {
-  font-size: var(--text-xs, 12px);
+  font-size: var(--text-label);
   color: var(--text-secondary);
 }
 
 .score-card__meta {
   margin-top: 6px;
-  font-size: var(--text-xs, 12px);
+  font-size: var(--text-label);
   color: var(--text-tertiary, var(--text-secondary));
 }
 
 .score-panel__foot {
   margin-top: 12px;
-  font-size: var(--text-xs, 12px);
+  font-size: var(--text-label);
   line-height: 1.6;
   color: var(--text-secondary);
 }
