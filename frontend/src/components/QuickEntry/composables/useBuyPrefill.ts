@@ -5,13 +5,26 @@ import {
   snapshotToFormPatch,
   snapshotToSecurityOption
 } from "../buyLastSubmitted";
+import { useInjectedErrorPrefill } from "@/views/asset/investment/manual/manualView/useErrorPrefillFlow";
+import { applyErrorPrefillToBuy } from "./useErrorPrefillApply";
 import type { SecurityOption } from "./useSecuritySearch";
 
-/** 预填要写回的表单字段（与 snapshotToFormPatch / createBuyFormDefaults 对齐） */
+/**
+ * 预填要写回的表单字段（与 snapshotToFormPatch / createBuyFormDefaults 对齐）。
+ * 显式列出错误行补录要写的字段——原先用 `[key: string]: unknown` 宽松签名，
+ * 传给 `applyErrorPrefillToBuy(BuyFormLike)` 时 TS 认不出这些字段存在。
+ */
 export interface BuyPrefillForm {
   ledger_id: number | null;
   trade_date: string;
   isAfter15: boolean;
+  symbol: string;
+  name: string;
+  market: string;
+  type: string;
+  price: number | undefined;
+  fee: number | undefined;
+  buyAmount: number | undefined;
   [key: string]: unknown;
 }
 
@@ -36,8 +49,27 @@ export function useBuyPrefill(deps: {
   markFormClean: () => void;
 }) {
   const { form, searchOption, applyFeePreset, markFormClean } = deps;
+  const errorPrefill = useInjectedErrorPrefill();
 
   onMounted(() => {
+    // 错误行补录快照（用户显式点击出口）优先于 #2305 上次提交快照
+    const injected = errorPrefill?.value;
+    if (injected) {
+      applyErrorPrefillToBuy(form as BuyPrefillForm, injected);
+      searchOption.value = injected.symbol
+        ? {
+            symbol: injected.symbol,
+            name: injected.name,
+            type: form.type as string,
+            market: form.market as string
+          }
+        : null;
+      nextTick(() => {
+        applyFeePreset();
+        markFormClean();
+      });
+      return;
+    }
     const last = loadBuyLastSubmitted();
     if (!last) return;
     Object.assign(form, snapshotToFormPatch(last));

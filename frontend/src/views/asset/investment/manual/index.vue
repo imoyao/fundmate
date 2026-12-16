@@ -18,6 +18,13 @@
           boxShadow: 'var(--shadow-raised)'
         }"
       >
+        <!-- 错误行补录提示条：仅从连接器「去手动记账补录」跳来时出现 -->
+        <ErrorPrefillBanner
+          v-if="errorPrefill.visible.value && errorPrefill.data.value"
+          :data="errorPrefill.data.value"
+          @clear="errorPrefill.clear()"
+        />
+
         <!-- 模块零：套利待办（默认折叠，点标题栏展开——常驻展开会顶掉半屏表单） -->
         <TransferTodoCard
           :pending="pendingTransfer"
@@ -160,7 +167,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from "vue";
+import { ref, computed } from "vue";
 import { useRouter } from "vue-router";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import BuyForm from "@/components/QuickEntry/BuyForm.vue";
@@ -179,23 +186,26 @@ import ManualEntryEmpty from "./manualView/ManualEntryEmpty.vue";
 import ManualActionBar from "./manualView/ManualActionBar.vue";
 import ManualSectionTitle from "./manualView/ManualSectionTitle.vue";
 import ManualSavedReceipt from "./manualView/ManualSavedReceipt.vue";
+import ErrorPrefillBanner from "./manualView/ErrorPrefillBanner.vue";
 import ImpactPreviewStrip from "./manualView/ImpactPreviewStrip.vue";
 import { useManualForms } from "./manualView/useManualForms";
 import { useManualImpactPreview } from "./manualView/useManualImpactPreview";
 import { useManualSubmitActions } from "./manualView/useManualSubmitActions";
+import { useErrorPrefillFlow } from "./manualView/useErrorPrefillFlow";
 import {
   useQuickEntry,
   useQuickEntrySubmit
 } from "@/composables/useQuickEntry";
 import { useUnsavedChangesGuard } from "@/composables/useUnsavedChangesGuard";
 import { useManualOpDerived } from "./manualView/useManualOpDerived";
-import {
-  getFundOpLabel,
-  isFundLike,
-  opLabelOf
-} from "./manualView/manualEntryModel";
+import { useManualPageContext } from "./manualView/useManualPageContext";
+import { useManualPageWatchers } from "./manualView/useManualPageWatchers";
+import { getFundOpLabel, isFundLike } from "./manualView/manualEntryModel";
 
 defineOptions({ name: "ManualEntry" });
+
+/** 错误行补录：读一次性快照 + provide 给表单 composable（见 design/error-row-prefill.md） */
+const errorPrefill = useErrorPrefillFlow();
 
 const router = useRouter();
 
@@ -320,16 +330,13 @@ const {
   stockOpType
 });
 
-/** 页头右上角的上下文：哪个账户、在记什么（空串 = 还没选账户，不显示） */
-const pageContext = computed(() => {
-  if (!selectedLedgerId.value) return "";
-  const ledger = ledgers.value.find(l => l.id === selectedLedgerId.value);
-  const op = opLabelOf(
-    currentLedgerType.value,
-    stockOpType.value,
-    fundOpType.value
-  );
-  return `${ledger?.name ?? ""} · ${op}`;
+/** 页头右上角上下文（哪个账户、在记什么）→ useManualPageContext（腾 400 行门禁体量） */
+const pageContext = useManualPageContext({
+  selectedLedgerId,
+  ledgers,
+  currentLedgerType,
+  stockOpType,
+  fundOpType
 });
 
 /** 记完一笔的内联回执（替代模态二次确认，见 ManualSavedReceipt） */
@@ -343,30 +350,19 @@ const { onSubmitSuccess, onConversionDone } = useManualSubmitActions({
   resetConversion: () => conversionFormRef.value?.resetForm()
 });
 
-// ── 方法 ──
-watch(selectedLedgerId, (newVal, oldVal) => {
-  if (oldVal != null || newVal == null) return;
-  // 无条件回「买入」会把待办卡刚点的转托管/卖出覆盖掉（点转场内却出买入表单）
-  stockOpTypeRaw.value = prefillOp.value ?? "buy";
-  prefillOp.value = null;
-  fundOpTypeRaw.value = "subscribe";
-});
-
-// ── 生命周期 ──
-watch([stockOpType, fundOpType], () => {
-  if (!isSellLike.value && fundOpType.value !== "convert") {
-    sellableLedgerIds.value = [];
-  }
-});
-
-// 用户一开始填下一笔，回执横条就退场（它只解释「刚才那笔成功了」，
-// 不该在表单已被重新填写时还占着位置）。
-watch(previewPayload, payload => {
-  if (payload) justSaved.value = false;
-});
-
-onMounted(() => {
-  void reloadTodos();
+// ── 方法 / 生命周期 watch → useManualPageWatchers（腾 400 行门禁体量）──
+useManualPageWatchers({
+  selectedLedgerId,
+  stockOpTypeRaw,
+  fundOpTypeRaw,
+  prefillOp,
+  stockOpType,
+  fundOpType,
+  isSellLike,
+  sellableLedgerIds,
+  previewPayload,
+  justSaved,
+  reloadTodos: () => reloadTodos()
 });
 </script>
 
