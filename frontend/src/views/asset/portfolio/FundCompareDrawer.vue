@@ -254,10 +254,10 @@ watch(
   }
 
   &__caption {
-    caption-side: top;
     padding-bottom: 6px;
-    text-align: left;
     color: var(--text-tertiary-ink);
+    text-align: left;
+    caption-side: top;
   }
 
   &__table th,
@@ -269,8 +269,8 @@ watch(
   }
 
   &__table th:first-child {
-    text-align: left;
     color: var(--text-secondary);
+    text-align: left;
   }
 
   &__table td {
