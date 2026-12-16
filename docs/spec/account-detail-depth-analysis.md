@@ -1,6 +1,8 @@
 # 账户详情页「持仓集中度 / 行业分布」占位卡处置（#2739）
 
-> 状态：**已实现**（2026-10-29 owner 裁定后落地，PR #2745，分支 `feat/2739-ledger-depth-analysis`）。相关卡：#2739（占位卡处置）、#2595（持仓分析聚合页）、#2617（持仓结构 / 穿透）。
+> **⚠️ 2026-12-16 已被后续 IA 决策取代（历史记录，勿按本文结论开工）**：owner 重新裁定「分析归投资复盘、账户详情瘦身为配置 + 入口」——持仓结构 / 穿透、收益日历 / 归因、资金流动、清仓复盘全部归 `/analysis`；账户详情页头改为带账户档的深链 `/analysis?scope=ledger&scope_id=<id>`，点开即本账户口径。本文 §0「就地内嵌、不给聚合页加深链」及 `LedgerDepthAnalysis.vue` 等实现已随之废止并删除，回归网改为 `frontend/src/views/asset/ledgers/__tests__/ledgerAnalysisBoundaryGuard.spec.ts`。下文保留当时的取证与裁定过程，供追溯，不再代表当前设计。
+
+> 状态：已实现（2026-10-29 owner 裁定后落地，PR #2745，分支 `feat/2739-ledger-depth-analysis`；2026-12-16 起被上述决策取代）。相关卡：#2739（占位卡处置）、#2595（持仓分析聚合页）、#2617（持仓结构 / 穿透）。
 > 证据附录：`docs/spec/account-detail-depth-analysis-eval.md`（四页面分析块对照矩阵 + 独立冗余评估）。
 > 前置事实：`docs/working-notes/ledger-detail-info-redesign-plan-2026-08-27.md`（2026-08-27 账户详情页重构计划，本文是其 P1 段落的收尾）。
 

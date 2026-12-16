@@ -356,8 +356,7 @@ onMounted(async () => {
   top: 0;
   z-index: 10;
 
-  /* PageHeaderBar 自带 48px 下边距，这里再用 16px 上 padding 会叠成 64px。
-     上侧收到 8px（--space-2），下侧保留 16px 给吸顶后的背景呼吸空间。 */
+  /* PageHeaderBar 已有 48px 下边距：上侧收到 8px，避免叠成 64px；下侧留 16px 给吸顶背景。 */
   padding: var(--space-2) 0 var(--space-compact);
   background: var(--bg-surface);
 }

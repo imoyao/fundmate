@@ -771,7 +771,6 @@
     "views/asset/ledgers/components/LedgerAllocationCard.vue": 0,
     "views/asset/ledgers/components/LedgerCard.vue": 0,
     "views/asset/ledgers/components/LedgerCashLikeCard.vue": 0,
-    "views/asset/ledgers/components/LedgerDepthAnalysis.vue": 0,
     "views/asset/ledgers/components/LedgerDetailHoldingsPane.vue": 0,
     "views/asset/ledgers/components/LedgerDetailOverview.vue": 0,
     "views/asset/ledgers/components/LedgerDetailTransactionsPane.vue": 0,
