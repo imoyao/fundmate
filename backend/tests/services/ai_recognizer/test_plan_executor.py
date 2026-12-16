@@ -269,6 +269,30 @@ def test_forward_ref_in_params_is_rejected():
     assert result['status'] == 'error' and '引用步骤越界' in result['msg']
 
 
+def test_lazily_registered_tool_passes_whitelist(monkeypatch):
+    """懒加载工具（MCP / connector）在 import 后才进注册表，校验必须认它。
+
+    2026-12-16 实测 bug：``get_stock_basicinfo`` 由首决策轮的 ensure_mcp_tools
+    注册进 TOOLS_METADATA，模型在 prompt 里看得见、plan 选了它，但 _TOOL_NAMES
+    是 import 期快照，把它误判「不在白名单」。这里模拟同样的时机差。
+    """
+    late = 'tool_registered_after_import'
+    monkeypatch.setattr(
+        plan_executor,
+        'TOOLS_METADATA',
+        [*TOOLS_METADATA, {'name': late, 'description': 'late', 'parameters': {'properties': {}, 'required': []}}],
+    )
+    seen = []
+
+    def runner(name, params, server_ctx=None):
+        seen.append(name)
+        return _out()
+
+    result = plan_executor.execute({'action': 'execute_tool', 'plan': [{'tool': late}]}, {}, None, runner)
+    assert result['status'] == 'success', result
+    assert seen == [late]
+
+
 def test_missing_ref_path_is_reported_not_silently_none():
     def runner(name, params, server_ctx=None):
         return _out({'items': [{'symbol': 'A'}]})

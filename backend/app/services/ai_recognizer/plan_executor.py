@@ -22,7 +22,18 @@ from app.services.rebalance_interpretation import REBALANCE_NARRATIVE_GUIDE
 
 MAX_STEPS = 4
 _REF_KEY = '$from_step'
-_TOOL_NAMES = frozenset(m['name'] for m in TOOLS_METADATA)
+
+
+def _tool_names() -> frozenset:
+    """工具白名单必须在**执行时**读注册表，不能 import 期冻结。
+
+    WHY（2026-12-16 实测）：MCP 工具（如 ``get_stock_basicinfo``）由
+    ``tool_budget.select_tools`` 在首决策轮经 ``ensure_mcp_tools`` 懒加载进
+    ``TOOLS_METADATA``；模型在 prompt 里看得见它、plan 选了它，但 import 期
+    快照里没有它，于是被这里误判「不在白名单」，连错两轮、整轮 0 步成功。
+    注册表是运行时权威源，实时读才能与「模型看见的工具面」一致。
+    """
+    return frozenset(m['name'] for m in TOOLS_METADATA)
 
 #: **话语级**参数：只在提出这一问的那一轮里有意义，跨轮续用即错。
 #:
@@ -143,7 +154,7 @@ def _valid_steps(plan: Any):
         if not isinstance(step, dict):
             return None, f'第 {i + 1} 步必须是映射'
         tool = step.get('tool')
-        if tool not in _TOOL_NAMES:
+        if tool not in _tool_names():
             return None, f'第 {i + 1} 步工具不在白名单：{tool!r}'
         raw_params = step.get('tool_params')
         # 不用 `or {}`：空 list / 空串 / 0 这类 falsy 非映射会被它静默吞成合法值
