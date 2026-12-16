@@ -22,9 +22,9 @@ import {
 
 describe("allowsNegativeAmount", () => {
   it("红利税按类型识别负值（表格取正展示，库里是负数）", () => {
-    expect(
-      allowsNegativeAmount({ type: "dividend_tax", amount: -3.8 })
-    ).toBe(true);
+    expect(allowsNegativeAmount({ type: "dividend_tax", amount: -3.8 })).toBe(
+      true
+    );
     expect(
       allowsNegativeAmount({ txn_type: "dividend_tax", amount: -3.8 })
     ).toBe(true);
