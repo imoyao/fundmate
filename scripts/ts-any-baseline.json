@@ -839,7 +839,6 @@
     "views/asset/portfolio/index.vue": 0,
     "views/asset/portfolio/portfolioCardModel.ts": 0,
     "views/asset/portfolio/portfolioDetail/PortfolioExcessTrend.vue": 0,
-    "views/asset/portfolio/portfolioDetail/PortfolioFundMatrixSection.vue": 0,
     "views/asset/portfolio/portfolioDetail/PortfolioHoldingsCard.vue": 0,
     "views/asset/portfolio/portfolioDetail/PortfolioLinkedLedgersCard.vue": 0,
     "views/asset/portfolio/portfolioDetail/PortfolioMoneyFundCard.vue": 0,

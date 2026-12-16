@@ -13,7 +13,7 @@
  *
  * ## 当前结论（2026-11-28，三档全开）
  *
- * **十块全部支持家庭 / 账户 / 组合三档**，故交集是三档。补齐顺序（每一格都是一次
+ * **十二块全部支持家庭 / 账户 / 组合三档**，故交集是三档。补齐顺序（每一格都是一次
  * 「后端先能算、表才算数」）：
  *
  * - 区间表现 / 收益归因 / 持仓结构 / 资金流动 / 货基：本来就支持组合（`kinds` 如实写）；
@@ -55,7 +55,13 @@ export const ANALYSIS_SECTION_SCOPE: Record<string, SectionScope> = {
   breakEven: { label: "浮亏回本", kinds: ["family", "ledger", "portfolio"] },
   structure: { label: "持仓结构", kinds: ["family", "ledger", "portfolio"] },
   attribution: { label: "收益归因", kinds: ["family", "ledger", "portfolio"] },
-  moneyFund: { label: "货币基金收益", kinds: ["family", "ledger", "portfolio"] }
+  moneyFund: {
+    label: "货币基金收益",
+    kinds: ["family", "ledger", "portfolio"]
+  },
+  // 2026-12-16 #IA：重叠度 / 相关性从组合详情迁入，跟随三级作用域（后端已补 scope）
+  overlap: { label: "持仓重叠度", kinds: ["family", "ledger", "portfolio"] },
+  correlation: { label: "持仓相关性", kinds: ["family", "ledger", "portfolio"] }
 };
 
 /**

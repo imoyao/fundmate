@@ -75,16 +75,10 @@
 算起）；把它当 0 参与计算会**系统性低估**重叠度，同样是错误安心。排除后两个口径
 （jaccard / weighted）跑在**同一份可比较行集**上，二者才可比。
 
-## 空 ``pairs`` 的三种成因（消费方必须区分，不得一律当「重叠 0%」）
-
-1. ``degraded=True`` —— 取数失败，该维度置空（诚实降级，不是结论）；
-2. ``fund_count < 2`` —— 可比基金不足 2 只，**算不出**（样本不足，不是「不重叠」）；
-3. ``fund_count >= 2`` 且 ``pairs`` 为空 —— 算出来了，结论就是**确实无共同重仓股**。
-
-三者都表现为 ``pairs == []``，只能靠 ``degraded`` 与 ``fund_count`` 区分开——这也是
-本模块**不**把「样本不足」塞进 ``degraded`` 的原因：``degraded`` 的语义严格是
-「取数失败」（与 ``funds/views.py`` 的既有 ``degraded`` 用法一致），一旦混用，
-消费方就无法分辨「暂时取不到」与「算出来没有」。
+## 空 ``pairs`` 三成因（消费方须区分，不得当「重叠 0%」）：
+``degraded=True``（取数失败）/ ``fund_count<2``（样本不足，算不出）/ 两者皆非（确实不重叠）：
+三者都是 ``pairs==[]``，只能靠 ``degraded`` 与 ``fund_count`` 区分。故「样本不足」**不**塞进
+``degraded``——后者语义严格是「取数失败」（同 ``funds/views.py``），混用则消费方无从分辨。
 """
 
 from __future__ import annotations
@@ -105,7 +99,7 @@ from app.services.matrix_members import (
 from app.services.penetration import BASIS_FULL, BASIS_TOP10, _load_holding_map
 from app.services.position_aggregation import get_fund_aggregation
 
-#: 出参的数据来源标识（前端据此标注「数据来源：东财基金档案」）。
+#: 数据来源标识（前端据此标注「东财基金档案」）。
 SOURCE = 'fund_holdings'
 
 #: 可参与两两比较的披露口径。``full``（半年报/年报全量）与 ``top10``（季报前十大）是
@@ -556,30 +550,23 @@ def _build_pairs(funds: List[_Fund]) -> tuple[List[Dict[str, Any]], int]:
     return pairs, skipped_basis_mismatch
 
 
-def portfolio_holding_overlap(db: Session, family_id: int = 1) -> Dict[str, Any]:
-    """组合内基金持仓重叠度分析（#2604）。
-
-    Args:
-        db: 数据库会话（路由会话：持仓在 user 域、持仓明细在 market 域，跨域零 JOIN）。
-        family_id: 家庭 ID（数据隔离维度）。
-
-    Returns:
-        见模块 docstring 的出参结构。``pairs`` 按 ``weighted_overlap`` 降序；只含
-        ``weighted_overlap > 0`` 的基金对。``funds`` 是**参与比较的全体基金**
-        （市值降序、含彼此零重叠的成员），矩阵视图靠它铺满行列（#2686）。
-        ``coverage_pct`` = 有持仓明细的基金市值 / 全部持仓市值 * 100；
-        ``uncovered`` 列出无持仓明细的持仓（市值降序）。
-
-        注：``uncovered`` 里会包含货基等**本质无股票持仓**的标的（无持仓明细不等于
-        数据缺口），覆盖率因此天然偏低——这是口径事实，不是取数失败。
-
-    降级：任一取数环节失败 → 该维度置空 + ``degraded=True``，**不 500、不拿 0 冒充**。
+def portfolio_holding_overlap(
+    db: Session,
+    family_id: int = 1,
+    *,
+    ledger_id: int | None = None,
+    portfolio_id: int | None = None,
+) -> Dict[str, Any]:
+    """基金重叠度（#2604；#IA 三档）；出参见模块 docstring。
+    ``ledger_id`` / ``portfolio_id`` 三级作用域（#2595）互斥，由聚合层唯一出口校验。
+    ``pairs`` 按 ``weighted_overlap`` 降序；``funds`` 全体可比基金（铺满矩阵行列）；
+    ``coverage_pct`` 有明细市值占比；``uncovered`` 无明细持仓；失败 → 置空 + ``degraded=True``，不拿 0 冒充。
     """
     result = _empty_result()
 
     # ── 1) 持仓（市值口径 + 多账户合并的载体）──
     try:
-        payload = get_fund_aggregation(db, family_id, page_size=0)
+        payload = get_fund_aggregation(db, family_id, page_size=0, ledger_id=ledger_id, portfolio_id=portfolio_id)
         groups = payload.get('groups') or []
     except Exception as exc:  # noqa: BLE001 - 展示接口不该因取数失败整体挂掉
         logger.warning(f'持仓重叠度：持仓聚合失败（降级回空）: {exc}')

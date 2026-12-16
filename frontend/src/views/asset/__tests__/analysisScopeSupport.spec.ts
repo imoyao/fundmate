@@ -30,7 +30,7 @@ const read = (rel: string) =>
 const page = read("../IntelligentAnalysis.vue");
 
 describe("口径能力表（analysisScopeSupport）", () => {
-  it("三档全开：十块都支持组合档（D134 补 /positions/ 等 3 处、D135 补净值曲线）", () => {
+  it("三档全开：十二块都支持组合档（D134 补 /positions/ 等 3 处、D135 补净值曲线）", () => {
     // 这条断言就是「档位 = 能力表交集」的最后一道确认：任何一块退回两档，
     // 交集立刻掉成 ["family", "ledger"]，组合档在页面上消失。
     expect(commonAnalysisKinds()).toEqual(["family", "ledger", "portfolio"]);
@@ -77,14 +77,14 @@ describe("口径能力表（analysisScopeSupport）", () => {
   });
 });
 
-describe("接线守卫：10 个区块都必须收口径", () => {
-  // 收益日历与收益归因是面板直连（面板自带 SectionHeader，页面只挂锚点），
+describe("接线守卫：12 个区块都必须收口径", () => {
+  // 收益日历、收益归因、重叠度与相关性是面板直连（面板自带 SectionHeader，页面只挂锚点），
   // 故这里匹配的是面板标签而不是包裹元素——匹配 `<section id="nav-…">` 会漏掉
   // 真正的取数入参。
   const SECTION_TAGS =
-    /<(ReturnOverviewSection|ExcessSection|NetWorthTrendSection|CashFlowPanel|PnlCalendar|ClearedCyclesSection|BreakEvenSection|AnalysisStructureSection|PnlAttribution|MoneyFundIncomeSection)\b[^>]*>/g;
+    /<(ReturnOverviewSection|ExcessSection|NetWorthTrendSection|CashFlowPanel|PnlCalendar|ClearedCyclesSection|BreakEvenSection|AnalysisStructureSection|PnlAttribution|HoldingOverlapPanel|HoldingCorrelationPanel|MoneyFundIncomeSection)\b[^>]*>/g;
 
-  it("页面恰好渲染 10 个区块（与能力表条目数一致）", () => {
+  it("页面恰好渲染 12 个区块（与能力表条目数一致）", () => {
     const tags = page.match(SECTION_TAGS) ?? [];
     expect(tags.length).toBe(Object.keys(ANALYSIS_SECTION_SCOPE).length);
   });
@@ -130,7 +130,7 @@ describe("接线守卫：10 个区块都必须收口径", () => {
 /**
  * 「声明了 prop」≠「真的按它取数」（第 4 类失败模式）。
  *
- * `v-bind="scopeProps"` 只保证 `portfolioId` **落到**十个区块上。若某块在
+ * `v-bind="scopeProps"` 只保证 `portfolioId` **落到**十二个区块上。若某块在
  * `defineProps` 里写了这个字段、却没把它拼进请求参数，页面照常渲染、`vue-tsc`
  * 照常通过、上面两条守卫也照常通过——唯一的现象是「组合标签下摆着更宽口径的钱」。
  * 这正是 #2595 的形态，也正是本次改造要消灭的东西，所以补一条「真消费」判据。
@@ -203,6 +203,15 @@ const SECTION_SOURCES: Record<string, ScopeEvidence> = {
   },
   attribution: {
     files: ["../../../components/PnlAttribution/index.vue"],
+    evidence: "portfolio_id"
+  },
+  // #IA：两张矩阵同批迁入，面板各自把 portfolioId 拼进取数参数（api 层同名 snake_case）
+  overlap: {
+    files: ["../portfolio/HoldingOverlapPanel.vue"],
+    evidence: "portfolio_id"
+  },
+  correlation: {
+    files: ["../portfolio/HoldingCorrelationPanel.vue"],
     evidence: "portfolio_id"
   },
   moneyFund: {

@@ -12,19 +12,16 @@
 
 后三条都各只有一个实现，这是「同一对基金在矩阵与列表里数值必须相等」的前提。
 
-## 成员为什么与重叠度矩阵同源
-
+## 成员为何与重叠度矩阵同源
 owner 2026-10-28 拍板：两张矩阵共用同一条截断规则与同一份成员清单，切换视图时行列
 一致。相关性**本身不需要持仓明细**（只要有净值序列），同源在数据上是「多取一份」，
 但换来的是「不会换个视图少 8 只」——这个一致性比省一次查询重要。
 
 ## 三种「没有值」必须可区分（卡面验收第 5 条）
 
-- ``no_series``：该基金没有净值/价格序列（新成立、未入库）；
-- ``short_overlap``：同期交易日不足 ``MIN_OVERLAP``（净值披露日历不同、上市不足一季度）；
-- ``zero_variance``：净值长期不变（货基、长期停牌），Pearson 数学上未定义。
-
-三者都不许画成 ``0``：``0`` 的含义是「无关」，而它们是「无信息」，两者天差地别。
+``no_series``（无净值序列）/ ``short_overlap``（同期交易日不足 ``MIN_OVERLAP``）/
+``zero_variance``（净值不变、Pearson 未定义）——三者都不许画成 ``0``：``0`` 是「无关」，
+它们是「无信息」，天差地别。
 实测（2026-10-28 本地库）：96 只同源成员 100% 可算；把成员放宽到全部基金持仓时，
 失败 125 对里 124 对来自同一只净值披露日历不同的基金——**失败会成行成列地出现**，
 前端应按行/列整块降级，而不是散落灰格。
@@ -53,7 +50,7 @@ from app.services.pro_allocation import trend_points
 #: 序列窗口：1Y——与 ``pro_allocation._RANGE`` / ``pro_risk`` 同窗，三处不许有两个窗口。
 WINDOW = '1Y'
 
-#: 出参的数据来源标识（前端据此标注「净值/收盘价序列」）。
+#: 数据来源标识（前端标注「净值/收盘价序列」）。
 SOURCE = 'daily_worth/price_history'
 
 #: 百分比换算基数（与 ``holding_overlap._PERCENT_SCALE`` 同值，语义见该处注释）。
@@ -123,25 +120,21 @@ def _asset_type_map(db: Session, family_id: int, symbols: List[str]) -> Dict[str
     return mapping
 
 
-def portfolio_holding_correlation(db: Session, family_id: int = 1) -> Dict[str, Any]:
-    """组合内基金两两相关性矩阵（家庭作用域）。
-
-    Args:
-        db: 路由会话（持仓在 user 域、净值/收盘序列在 market 域，跨域零 JOIN）。
-        family_id: 家庭 ID（数据隔离维度）。
-
-    Returns:
-        见模块 docstring 的出参结构：``funds`` 是**已截断**的矩阵成员（市值降序），
-        ``cells`` 是成员内两两结果（上三角，``fund_code_a/b`` 无序），``truncated``
-        给出被折叠只数与市值占比。``fund_count`` 是**截断前**的成员总数，前端据此
-        区分「组合里只有 3 只基金」（无需截断提示）与「有 96 只但只展开 20 只」。
-
-    降级：持仓聚合失败 → ``degraded=True`` + 空矩阵，不 500、不拿 0 冒充「不相关」。
+def portfolio_holding_correlation(
+    db: Session,
+    family_id: int = 1,
+    *,
+    ledger_id: int | None = None,
+    portfolio_id: int | None = None,
+) -> Dict[str, Any]:
+    """基金两两相关性矩阵（#2686；#IA 三档）；出参见模块 docstring。
+    ``ledger_id`` / ``portfolio_id`` 三级作用域（#2595）互斥，由聚合层唯一出口校验。
+    ``funds`` 截断成员、``cells`` 两两（上三角）、``fund_count`` 截断前总数；失败 → ``degraded=True`` 空矩阵，不拿 0 冒充「不相关」。
     """
     result = _empty_result()
 
     try:
-        payload = get_fund_aggregation(db, family_id, page_size=0)
+        payload = get_fund_aggregation(db, family_id, page_size=0, ledger_id=ledger_id, portfolio_id=portfolio_id)
         groups = payload.get('groups') or []
     except Exception as exc:  # noqa: BLE001 - 展示接口不该因取数失败整体挂掉
         logger.warning(f'相关性矩阵：持仓聚合失败（降级回空）: {exc}')

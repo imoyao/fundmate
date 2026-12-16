@@ -70,7 +70,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import {
   getHoldingCorrelation,
   type HoldingCorrelationData
@@ -84,6 +84,12 @@ import {
 } from "./holdingCorrelationMatrix";
 
 defineOptions({ name: "HoldingCorrelationPanel" });
+
+/** 三级作用域（#IA）：账户 / 组合档经 props 下发，缺省为家庭级。 */
+const props = defineProps<{
+  ledgerId?: number;
+  portfolioId?: number;
+}>();
 
 const data = ref<HoldingCorrelationData | null>(null);
 const loading = ref(false);
@@ -123,7 +129,10 @@ async function load() {
   loading.value = true;
   error.value = false;
   try {
-    const resp = await getHoldingCorrelation();
+    const params: { ledger_id?: number; portfolio_id?: number } = {};
+    if (props.ledgerId != null) params.ledger_id = props.ledgerId;
+    if (props.portfolioId != null) params.portfolio_id = props.portfolioId;
+    const resp = await getHoldingCorrelation(params);
     data.value = resp.data ?? null;
   } catch {
     error.value = true;
@@ -133,6 +142,7 @@ async function load() {
 }
 
 onMounted(load);
+watch(() => [props.ledgerId, props.portfolioId], load);
 </script>
 
 <style scoped lang="scss">

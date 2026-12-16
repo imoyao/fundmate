@@ -804,8 +804,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/fund_style_service.py": {'lines': 383, 'max_func': 150, 'max_cc': 32},
     "backend/app/services/fund_utils.py": {'lines': 371, 'max_func': 53, 'max_cc': 16},
     "backend/app/services/ghost_duplicate_service.py": {'lines': 145, 'max_func': 50, 'max_cc': 6},
-    "backend/app/services/holding_correlation.py": {'lines': 203, 'max_func': 78, 'max_cc': 14},
-    "backend/app/services/holding_overlap.py": {'lines': 651, 'max_func': 93, 'max_cc': 22},
+    # 2026-12-16 #IA 三档作用域（重叠度/相关性跟随复盘页口径）按 --report 收紧三项：
+    # 函数签名收进一行 + docstring 压缩，行数/最长函数均下降，max_cc 未变。只减不增。
+    "backend/app/services/holding_correlation.py": {'lines': 196, 'max_func': 74, 'max_cc': 14},
+    "backend/app/services/holding_overlap.py": {'lines': 638, 'max_func': 86, 'max_cc': 22},
     # 2026-12-06 三值自洽校验（金额 ÷ 份额 ⇒ 成交净值）：
     # - import_records 189→196：StandardTransactionRecord 增 nav_basis / nav_warning
     #   两列（净值来源 + 三值矛盾提示），是记录契约的真实扩展，非放宽；
@@ -1062,7 +1064,11 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/pnl/pnl_settle.py": {'lines': 34, 'max_func': 11, 'max_cc': 3},
     "backend/app/services/pnl/pnl_snapshot_store.py": {'lines': 491, 'max_func': 61, 'max_cc': 22},
     "backend/app/services/portfolio_service.py": {'lines': 520, 'max_func': 118, 'max_cc': 19},
-    "backend/app/services/position_aggregation.py": {'lines': 624, 'max_func': 163, 'max_cc': 47},
+    # 2026-12-16 #IA 三档作用域：_collect_rows 接 scope 唯一出口，docstring 收紧，
+    # 624→610（max_func 163 未变 / max_cc 未变）。按 --report 收紧，只减不增。
+    # 同日 Ruff 格式化后按 --report 再收紧：610→607 / 163→160（签名保持 Ruff 单行
+    # 展开、压缩 NavService 注释块），max_cc 未变。只减不增。
+    "backend/app/services/position_aggregation.py": {'lines': 607, 'max_func': 160, 'max_cc': 47},
     "backend/app/core/price_basis.py": {'lines': 84, 'max_func': 10, 'max_cc': 4},
     "backend/app/services/position_buy_command.py": {'lines': 697, 'max_func': 79, 'max_cc': 11},
     # 三期 D：/positions/ 接 `portfolio_id`（显式覆盖继承），247→257、max_func 127→135、
