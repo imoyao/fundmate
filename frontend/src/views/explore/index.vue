@@ -21,10 +21,13 @@
       @logo-click="onLogoClick"
     />
 
-    <!-- 页面统一页头（PageHeaderBar）：H1 + 副标题 + 数据更新时间胶囊。
+    <!-- 页面统一页头（PageHeaderBar）：副标题 + 数据更新时间胶囊。
+         H1「探市」视觉隐藏（hide-title）但保留语义：页面身份已由上方 MarketHeader 的
+         badge「探市」表达，再显示 32px 大标题会重复（owner 2026-12-16 反馈）。
          更新时间与「综合温度」卡同源（temperature/overview 的 updated_at），不另取一份。 -->
     <PageHeaderBar
       title="探市"
+      hide-title
       subtitle="汇总市场温度、行业冷热与指数快照，辅助判断当前的布局方向"
       :updated-at="headerUpdatedAt"
     />
