@@ -266,6 +266,7 @@ def list_items_paginated(db, family_id: int, params: dict) -> tuple[list, int]:
             venue=params['venue'],
             search=params['search'],
             asset_types=params['asset_types'],
+            tag_ids_str=params['tag_ids_str'],
             defer_display=True,
             lite=lite,
             ctx=ctx,
@@ -323,7 +324,14 @@ def export_items_rows(db, family_id: int, params: dict) -> list:
     ``get_filtered_items_query``（与下沉前 ``**params`` 一致）。``ValueError`` 透传由视图转 400。
     """
     if params['status'] == 'HOLDING':
-        return list_holding_items(db, family_id, venue=params['venue'], search=params['search'])
+        return list_holding_items(
+            db,
+            family_id,
+            venue=params['venue'],
+            search=params['search'],
+            asset_types=params['asset_types'],
+            tag_ids_str=params['tag_ids_str'],
+        )
     if not params['status'] and not (params['symbol'] or params['market'] or params['tag_id'] or params['asset_types']):
         return build_all_items(
             db,

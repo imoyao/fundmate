@@ -144,12 +144,23 @@ def _iter_holding_rows(rows, venue_map: dict, venue, search, db):
         yield symbol, asset_type, market, row_venue
 
 
+def _parse_tag_ids(tag_ids_str: Optional[str]) -> set[int]:
+    """逗号分隔标签 id → 集合；与 get_filtered_items_query 同口径（任一命中即通过）。"""
+    if not tag_ids_str:
+        return set()
+    try:
+        return {int(tid.strip()) for tid in tag_ids_str.split(',') if tid.strip()}
+    except ValueError:
+        raise ValueError('tag_ids 参数格式错误')
+
+
 def list_holding_items(
     db,
     family_id,
     venue=None,
     search=None,
     asset_types=None,
+    tag_ids_str=None,
     defer_display=False,
     lite=False,
     ctx: Optional[BatchContext] = None,
@@ -158,7 +169,10 @@ def list_holding_items(
 
     与 watchlist.status 快照解耦：一个 symbol 可能多账户多行，distinct 后按 symbol 聚合；
     每行 id=None 表示「无自选记录」，前端据此禁用置顶/关注/标签/移除等行操作。
+    tag_ids_str 过滤挂在自选记录上的标签；持仓虚拟行经 _enrich_holding_with_watchlist
+    回填 tag_ids 后按同一集合过滤，口径与「全部」分组的标签筛选一致。
     """
+    tag_id_set = _parse_tag_ids(tag_ids_str)
     rows = (
         active_holdings(db.query(Position.symbol, Position.asset_type, Position.market, Position.name))
         .filter(Position.family_id == family_id)
@@ -197,6 +211,10 @@ def list_holding_items(
         )
         for symbol, asset_type, market, row_venue in selected
     ]
+    if tag_id_set:
+        # 标签存在自选记录上，而非 positions；此处按回填后**展示的** tag_ids 过滤，
+        # 与用户在列表里看到的标签一致，也避免与 ctx 的 symbol 匹配口径产生分歧。
+        data = [r for r in data if tag_id_set.intersection(r.get('tag_ids') or [])]
     if asset_types:
         type_set = {t.strip().lower() for t in asset_types.split(',') if t.strip()}
         if type_set:

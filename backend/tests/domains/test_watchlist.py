@@ -1173,6 +1173,65 @@ class TestHoldingGroupRealPositions:
         resp = _get(client, '/api/watchlist/items/', {'status': 'HOLDING', 'q': '0014'})
         assert {d['symbol'] for d in resp.get_json()['data']} == {'001414'}
 
+    def test_holding_group_tag_filter(self, client, db, make_position):
+        """持仓分组标签筛选生效：只留挂了所选标签的持仓行（与其余分组同口径）。"""
+        make_position(
+            symbol='SH600519',
+            name='茅台',
+            asset_type='stock',
+            market='SH',
+            account_name='华泰',
+            quantity=100,
+            avg_price=18,
+            current_price=18,
+        )
+        make_position(
+            symbol='HK00700',
+            name='腾讯',
+            asset_type='stock',
+            market='HK',
+            account_name='富途',
+            quantity=200,
+            avg_price=3,
+            current_price=3.1,
+        )
+        db.add_all(
+            [
+                WatchlistItem(symbol='SH600519', market='SH', status='HOLDING'),
+                WatchlistItem(symbol='HK00700', market='HK', status='HOLDING'),
+            ]
+        )
+        db.commit()
+        maotai_id = db.query(WatchlistItem).filter_by(symbol='SH600519').one().id
+        tencent_id = db.query(WatchlistItem).filter_by(symbol='HK00700').one().id
+        core_id = _post(client, '/api/watchlist/tags/', {'name': '核心'}).get_json()['data']['id']
+        watch_id = _post(client, '/api/watchlist/tags/', {'name': '观察'}).get_json()['data']['id']
+        _post(client, f'/api/watchlist/items/{maotai_id}/tags/{core_id}/', {})
+        _post(client, f'/api/watchlist/items/{tencent_id}/tags/{watch_id}/', {})
+
+        # 无标签条件：两行都在（基线）
+        resp = _get(client, '/api/watchlist/items/', {'status': 'HOLDING'})
+        assert {d['symbol'] for d in resp.get_json()['data']} == {'SH600519', 'HK00700'}
+
+        # 单选标签：只留茅台
+        resp = _get(client, '/api/watchlist/items/', {'status': 'HOLDING', 'tag_ids': core_id})
+        assert resp.status_code == 200
+        assert {d['symbol'] for d in resp.get_json()['data']} == {'SH600519'}
+
+        # 多选标签 OR 语义：两行都在
+        resp = _get(client, '/api/watchlist/items/', {'status': 'HOLDING', 'tag_ids': f'{core_id},{watch_id}'})
+        assert {d['symbol'] for d in resp.get_json()['data']} == {'SH600519', 'HK00700'}
+
+        # 导出同口径：导出当前筛选只含被选标签的行
+        resp = client.get('/api/watchlist/items/export/', query_string={'status': 'HOLDING', 'tag_ids': core_id})
+        assert resp.status_code == 200
+        assert b'SH600519' in resp.data
+        assert b'HK00700' not in resp.data
+
+        # 非法格式与其余分支一样回 400
+        resp = _get(client, '/api/watchlist/items/', {'status': 'HOLDING', 'tag_ids': 'x'})
+        assert resp.status_code == 400
+
     def test_holding_group_search_by_name(self, client, db, make_position):
         """持仓分组 / 全部视图支持按名称（非代码）搜索，命中持仓完整列表中的产品（#1244）"""
         make_position(
