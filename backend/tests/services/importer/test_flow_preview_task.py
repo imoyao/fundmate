@@ -131,6 +131,7 @@ def test_worker_progress_callback_written(ledger, inline_thread, monkeypatch):
 
 def test_worker_connector_error_surfaces(ledger, inline_thread, monkeypatch):
     """上游类失败 → error 用 user_message（脱敏），不静默死亡。"""
+
     def fake_preview(*a, **k):
         raise ConnectorError('上游不可用', provider='ttfund')
 
@@ -145,6 +146,7 @@ def test_worker_connector_error_surfaces(ledger, inline_thread, monkeypatch):
 
 def test_worker_unexpected_error_still_finalizes(ledger, inline_thread, monkeypatch):
     """未知异常也必须落 error，否则前端轮询到超时。"""
+
     def fake_preview(*a, **k):
         raise RuntimeError('boom')
 
