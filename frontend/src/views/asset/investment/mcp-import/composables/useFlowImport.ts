@@ -11,9 +11,11 @@
 // 那条已经跑了 34 处测试的核心链路多一个分支（理由详见 #3328 卡面）。
 
 import { computed, ref, watch } from "vue";
+import { ElMessage } from "element-plus";
 import {
   commitMcpFlows,
   fetchMcpFlowOptions,
+  refreshMcpFlowDetail,
   type McpFlowCommitResult,
   type McpFlowPolicy,
   type McpFlowPreview
@@ -65,6 +67,10 @@ export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
   const result = ref<McpFlowCommitResult | null>(null);
   const errorText = ref("");
   const authFailed = ref(false);
+  /** 正在手动重拉详情的行 key（同一时刻抽屉里只有一笔） */
+  const refreshingKey = ref("");
+  /** 最近一次重拉成功的行 key：抽屉据此关闭，避免展示已被替换的旧错误行 */
+  const refreshedKey = ref("");
 
   /**
    * 读账本策略并把默认方式对齐过来。
@@ -152,28 +158,40 @@ export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
   // 等待期间按钮旁的进度条显示「已拉 N / M 条」，不再白屏干等到 60s 超时假失败。
   const previewTask = useFlowPreviewTask();
 
-  /** 拉一次预览（**不写库**）。成功即进第 2 步。 */
-  async function load(): Promise<void> {
+  /** 真正发一次预览请求（建任务 + 轮询），返回后端算好的行。
+   *
+   * 抽出这一层是为了让「重拉单笔详情」也能复用同一条管道：刷新成功后必须重跑
+   * 预览而不是在前端就地换一行——映射/指纹/本地判重/稳定 key 全在后端算，就地
+   * 拼行会让勾选 key 与 counts 悄悄失去一致性。
+   */
+  async function runPreview(): Promise<McpFlowPreview> {
     const target = currentTarget();
-    if (!target || !policy.value) return;
-    loading.value = true;
-    errorText.value = "";
-    authFailed.value = false;
+    if (!target || !policy.value)
+      throw new Error("缺少连接或账本策略，无法预览");
     // 固定方式（非空账本只有历史流水）以策略为准，不信任残留的本地 mode
     const requestMode: FlowMode = policy.value.modes.includes(mode.value)
       ? mode.value
       : policy.value.default_mode;
     mode.value = requestMode;
+    return previewTask.run({
+      provider: target.provider,
+      account: target.account,
+      account_name: target.accountName,
+      ledger_id: target.ledgerId,
+      mode: requestMode,
+      start: range.value?.[0],
+      end: range.value?.[1]
+    });
+  }
+
+  /** 拉一次预览（**不写库**）。成功即进第 2 步。 */
+  async function load(): Promise<void> {
+    if (!currentTarget() || !policy.value) return;
+    loading.value = true;
+    errorText.value = "";
+    authFailed.value = false;
     try {
-      preview.value = await previewTask.run({
-        provider: target.provider,
-        account: target.account,
-        account_name: target.accountName,
-        ledger_id: target.ledgerId,
-        mode: requestMode,
-        start: range.value?.[0],
-        end: range.value?.[1]
-      });
+      preview.value = await runPreview();
       resetSelection();
       step.value = 1;
     } catch (error) {
@@ -183,6 +201,57 @@ export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
         : errorMessageOf(error) || "流水拉取失败，请稍后重试";
     } finally {
       loading.value = false;
+    }
+  }
+
+  /**
+   * 错误行抽屉里的「重新拉取这条」：单笔绕过负缓存重拉，成功覆盖详情缓存后重跑
+   * 预览，让这一行按新详情重新映射/判重。返回 ok=false + 文案时抽屉原样展示原因。
+   *
+   * 重跑预览刻意保留勾选集合、筛选与页码（用户可能已勾好几笔）；刷新那行的旧 key
+   * 可能因 import_hash 变化而失效，pickedRows 只认当前存在的 key，不会误提交。
+   */
+  async function refreshDetail(
+    row: KeyedFlowRow
+  ): Promise<{ ok: boolean; message: string }> {
+    const target = currentTarget();
+    const trade = row.raw;
+    if (!target) return { ok: false, message: "缺少连接信息，无法重新拉取" };
+    if (target.provider !== "ttfund")
+      return { ok: false, message: "当前连接不支持单笔详情重拉" };
+    if (!trade?.tradeId)
+      return { ok: false, message: "这一行没有上游交易号，无法重新拉取" };
+
+    refreshingKey.value = row._key;
+    refreshedKey.value = "";
+    try {
+      const response = await refreshMcpFlowDetail(target.provider, trade);
+      const { detail, error } = response.data;
+      if (!detail) {
+        const message = error || "上游仍未返回详情，请稍后再试";
+        ElMessage.warning(message);
+        return { ok: false, message };
+      }
+      // 覆盖缓存已生效 → 重跑预览刷新这一行；保留用户当前的选择与视图位置
+      const keptChecked = new Set(checked.value);
+      const keptFilter = viewFilter.value;
+      const keptPage = page.value;
+      preview.value = await runPreview();
+      checked.value = keptChecked;
+      viewFilter.value = keptFilter;
+      page.value = keptPage;
+      refreshedKey.value = row._key;
+      ElMessage.success("已重新拉取，这一行已更新");
+      return { ok: true, message: "已重新拉取，这一行已更新" };
+    } catch (error) {
+      authFailed.value = isMcpAuthError(error);
+      const message = authFailed.value
+        ? "连接授权已失效，需要重新授权后再拉取。"
+        : errorMessageOf(error) || "重新拉取失败，请稍后重试";
+      ElMessage.error(message);
+      return { ok: false, message };
+    } finally {
+      refreshingKey.value = "";
     }
   }
 
@@ -259,6 +328,9 @@ export function useFlowImport(currentTarget: () => FlowImportTarget | null) {
     errorText,
     authFailed,
     load,
+    refreshDetail,
+    refreshingKey,
+    refreshedKey,
     stopPolling,
     commit,
     restart,

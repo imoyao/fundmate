@@ -81,12 +81,15 @@
         :checked-count="checkedRows.length"
         :committing="committing"
         :view-filter="viewFilter"
+        :refreshing-key="refreshingKey"
+        :refreshed-key="refreshedKey"
         @toggle="toggleRow"
         @toggle-page="togglePage"
         @update:page="setPage"
         @update:view-filter="setViewFilter"
         @back="backToScope"
         @commit="commit"
+        @refresh-detail="refreshDetail"
       />
 
       <ResultStep
@@ -150,6 +153,9 @@ const {
   result,
   errorText,
   load,
+  refreshDetail,
+  refreshingKey,
+  refreshedKey,
   stopPolling,
   commit,
   restart,

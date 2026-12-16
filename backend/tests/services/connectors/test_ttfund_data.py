@@ -124,6 +124,37 @@ def test_load_details_negative_cache_ttl_and_auth_error(db, monkeypatch):
         raise AssertionError('认证失效必须原样上抛，不能被当成单笔错误吞掉')
 
 
+def test_refresh_detail_overwrites_error_cache_and_leaves_failure_untouched(db):
+    from app.services.connectors import trade_cache
+
+    # 先制造一条负缓存（上一轮限流失败）
+    def fail(skill_id, action, fields):
+        return {'firstError': '天天基金查询太频繁，请稍后重试', 'trade_detail_result': None}
+
+    connector = _FakeConnector(fail)
+    trade = {'tradeType': 'fund', 'tradeId': 'r1'}
+    ttfund_data.load_details(connector, 1, [trade], limit=5, max_workers=1)
+    assert trade_cache.load_many(1, 'ttfund', ['r1'])['r1']['error']
+
+    # 手动重拉成功：真实详情覆盖掉错误条目
+    def ok(skill_id, action, fields):
+        return {'trade_detail_result': {'tradeId': 'r1', 'confirmVol': '2.00', 'nav': '1.5'}}
+
+    connector.handler = ok
+    detail, error = ttfund_data.refresh_detail(connector, 1, trade)
+    assert error == '' and detail['confirmVol'] == '2.00'
+    cached = trade_cache.load_many(1, 'ttfund', ['r1'])['r1']
+    assert isinstance(cached['detail'], dict) and cached['detail']['confirmVol'] == '2.00'
+    assert cached['error'] == ''
+
+    # 换一笔不存在的交易号：失败时不能写出任何缓存条目
+    missing = {'tradeType': 'fund', 'tradeId': 'r2'}
+    connector.handler = fail
+    detail, error = ttfund_data.refresh_detail(connector, 1, missing)
+    assert detail is None and '太频繁' in error
+    assert 'r2' not in trade_cache.load_many(1, 'ttfund', ['r2'])
+
+
 def test_load_details_parallel_workers_preserve_results(db):
     def handler(skill_id, action, fields):
         tid = fields['body']['tradeId']
