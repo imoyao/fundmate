@@ -1,6 +1,6 @@
 ---
 title: 用户偏好云端同步设计（user_preferences 键登记 + 双层持久化收敛）
-status: draft
+status: implemented
 date: 2026-12-15
 source: 探市 banner 反复打扰 + 自选指数条配置「过几天失效」排查
 ---
@@ -129,7 +129,18 @@ useSyncedPreference<T>(opts: {
 应用启动（`main.ts`）调用一次 `navigator.storage.persist()`（失败静默）：
 降低磁盘压力下的驱逐概率。**不作为正确性保障**，只是缓冲。
 
-## 四、验收判据
+## 四、实施记录与通道契约（2026-12-15）
+
+已实现，落在 `feat/prefs-cloud-sync` 分支。骨架为 `frontend/src/composables/useSyncedPreference.ts`，云端键唯一登记表为 `frontend/src/api/preferenceKeys.ts`；两处既有重复实现（自选指数条、自选列设置）与新增的探市 banner 均收口到同一通道，自选快捷筛选一并迁移。
+
+实施过程中固化了两条通道契约（均为实测发现的缺陷根修，非设计变更）：
+
+1. **value 必须是 JSON 对象（dict）**：`PUT /api/users/preferences/<key>/` 对标量/数组一律 422 拒收。因此布尔偏好包装为 `{ "dismissed": true }`，数组偏好包装为 `{ "keys": [...] }`；骨架 `save()` 在 dev 环境对非对象值与超过 2KB 的值打告警。新增偏好键时必须先想好 dict 内的字段结构，不要依赖标量通道。
+2. **updated_at 时区序列化已根修**：原先东八区墙钟经 Flask 序列化成 RFC 1123 GMT 字符串（虚增 8 小时），导致「本地较新」合并恒偏向云端。后端 `_pref_to_dict` 现对 naive 时间补 `Asia/Shanghai` 后输出 ISO `+08:00` 字符串（`PreferenceOut.updated_at: Optional[str]`），前端 `Date.parse` 后时序正确。
+
+兼容性：本地三种历史形态（信封 `{value, updated_at}`、扁平对象自带 `updated_at`、裸布尔/裸数组）全部兼容读取，无数据迁移风险。另在应用启动时申请 `navigator.storage.persist()` 降低整站存储被驱逐的概率（拒绝不影响云端兜底）。
+
+## 五、验收判据
 
 - [ ] 关闭 banner → 清空 localStorage → 刷新 → banner 仍不出现（登录态）；
 - [ ] 指数条改选 → 清空 IndexedDB + localStorage → 刷新 → 配置从云端恢复；
@@ -139,7 +150,7 @@ useSyncedPreference<T>(opts: {
 - [ ] 共享 composable 单测：pickNewer 合并、迁移种子、PUT 失败静默；
 - [ ] 既有列配置/快捷筛选单测全绿（替换不回归）。
 
-## 五、不做的事
+## 六、不做的事
 
 - 不为偏好新建后端表/端点（复用 #1337）；
 - 不做实时双向同步、多设备冲突编辑 UI（last-write-wins 足够）；
