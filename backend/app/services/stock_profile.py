@@ -167,6 +167,7 @@ def build_stock_profile(
     Raises:
         ValueError: ``symbol`` 为空。
     """
+    from app.core.markets import market_aliases, to_contract_market
     from app.domains.securities.models import Security
 
     code = (symbol or '').strip().upper()
@@ -175,7 +176,12 @@ def build_stock_profile(
 
     query = db.query(Security).filter(Security.symbol == code)
     if market:
-        query = query.filter(Security.market == market)
+        # 详情页 resolve 回传的 market 是**契约值**（CN_A / CN_HK …），而 securities.market
+        # 存量混着交易所形态（SH / SZ / HK）与契约形态。精确等值会把 SH600029（market=SH）
+        # 这类标的误判成不存在 → 404 → 详情页「股票行情」空态（实测南方航空踩中）。
+        # 读侧按别名集合匹配，与 product_identity / watchlist 同口径；写入侧口径不动。
+        market_in = market_aliases(to_contract_market(market, code))
+        query = query.filter(Security.market.in_(market_in))
     security = query.first()
     if security is None:
         return None
