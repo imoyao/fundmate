@@ -36,15 +36,19 @@ _REFERER = _ORIGIN + '/ttfund-skills/cli-approve'
 _PREFIX = '/ai-smart-skill-service'
 _TIMEOUT = 30
 #: 上游限流(429)时的退避重试参数；签名一次性，重试必须重新签名（见 _request_session 注释）。
-#: 实测短窗口限流：13s 内 123 次 429，与 200 交替出现（非日配额、亚秒级恢复），
-#: 但旧逻辑 40ms 就重放旧签名 → 401，恶性循环把用户卡 13s。改为「主动限速 + 抖动退避」：
-_RATE_LIMIT_MAX_RETRIES = 6  # 最多 6 次退避（累计约 15s，覆盖限流窗口）
-_RATE_LIMIT_BACKOFF_SECONDS = 0.5  # 指数退避基数：0.5/1/2/4/8s
-_RATE_LIMIT_BACKOFF_CAP = 8.0  # 单次退避封顶，避免长尾
-_RATE_LIMIT_JITTER = 0.5  # 抖动比例：delay *= (1 + uniform(-j, j))，打散并发重试
-#: 主动限速：所有 skill 调用共享的最小请求间隔（秒）。2 并发 × 0.6s ≈ 3.3 req/s，
-#: 低于实测触发阈值；宁可慢一点，也不撞限流（用户全程无感，后台慢慢拉）。
-_MIN_REQUEST_INTERVAL = 0.6
+#: 实测上游是**分钟级配额**：每分钟恰好放行 30 次，第 31 次起全 429，响应体
+#: detail='skill 分钟调用次数已达上限'，无 Retry-After/reset 头。因此秒级退避无效
+#: （0.5~8s 远不够等配额窗口滚动），策略改为「主动限速压到配额以下 + 429 时长退避」。
+_RATE_LIMIT_MAX_RETRIES = 4  # 撞配额时最多重试 4 次（配合下面的长退避覆盖分钟窗口）
+_RATE_LIMIT_BACKOFF_SECONDS = 16.0  # 退避基数 16s：16/32/60/60s，累计 ≈168s 跨过分钟窗口
+_RATE_LIMIT_BACKOFF_CAP = 60.0  # 单次退避封顶 60s（≈一个分钟窗口）
+_RATE_LIMIT_JITTER = 0.25  # 抖动比例，打散并发重试的僧多粥少
+#: 主动限速：所有 skill 调用共享的最小请求间隔（秒）。
+#: 2026-12-16 日志实测（14:05~14:07 每分钟恰好 30×200 + 22~33×429）：上游配额 = 30 次/分钟。
+#: 旧值 0.6s ≈ 100 次/分钟，超配额 3 倍——把秒级突发摊平后仍撞分钟墙，是「异步后仍有
+#: 429/假 401」的真正根因。取 2.1s ⇒ 60/2.1 ≈ 28 次/分钟，留 2 次余量，从源头不撞配额。
+#: 2 并发共享这把全局锁，总速率仍受此上限约束；用户全程无感，后台慢慢拉。
+_MIN_REQUEST_INTERVAL = 2.1
 _THROTTLE_LOCK = threading.Lock()
 _last_request_at = 0.0
 

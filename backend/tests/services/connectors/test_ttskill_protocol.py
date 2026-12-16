@@ -263,10 +263,33 @@ def test_throttle_enforces_min_interval(monkeypatch):
     sleeps = []
     monkeypatch.setattr(ttskill.time, 'monotonic', lambda: clock['now'])
     monkeypatch.setattr(ttskill.time, 'sleep', lambda d: (sleeps.append(d), clock.__setitem__('now', clock['now'] + d)))
-    monkeypatch.setattr(ttskill, '_MIN_REQUEST_INTERVAL', 0.6)
+    monkeypatch.setattr(ttskill, '_MIN_REQUEST_INTERVAL', 2.1)
     # 重置全局状态，隔离其它用例
     monkeypatch.setattr(ttskill, '_last_request_at', 0.0)
     ttskill._throttle()
     clock['now'] += 0.1
     ttskill._throttle()
-    assert sleeps and sleeps[-1] >= 0.45, sleeps  # 约 0.5s 补齐到 0.6s 间隔
+    assert sleeps and sleeps[-1] >= 1.9, sleeps  # 约 2.0s 补齐到 2.1s 间隔
+
+
+def test_default_throttle_below_upstream_minute_quota():
+    """默认节流速率必须低于上游分钟配额（30 次/分钟，日志实测硬阈值）。
+
+    回归 2026-12-16「异步后仍有 429/假 401」：旧值 0.6s ≈ 100 次/分钟，
+    超配额 3 倍，秒级突发摊平后仍撞分钟墙。把配额约束固化成断言，防止再被调小。
+    注意 autouse fixture 会把运行期常量改成 0（测试不等节流），故从源码 AST 读默认值。
+    """
+    import ast
+    from pathlib import Path
+
+    source = Path(ttskill.__file__).read_text(encoding='utf-8')
+    tree = ast.parse(source)
+    interval = None
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == '_MIN_REQUEST_INTERVAL' for t in node.targets
+        ):
+            interval = ast.literal_eval(node.value)
+            break
+    assert interval is not None, '源码中未找到 _MIN_REQUEST_INTERVAL'
+    assert 60.0 / interval < 30, f'默认节流速率 {60.0 / interval:.1f} 次/分钟达到/超过上游 30/分钟配额'
