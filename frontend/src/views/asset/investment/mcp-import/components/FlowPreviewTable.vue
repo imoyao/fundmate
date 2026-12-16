@@ -74,7 +74,7 @@
         >
           <template #reference>
             <ImportStatusTag
-              variant="error"
+              variant="danger"
               interactive
               :title="asRow(row).error || undefined"
               :aria-label="`无法导入：${asRow(row).error}`"
@@ -111,10 +111,10 @@
             <el-button plain @click="goManualEntry">去手动记账补录</el-button>
           </div>
         </el-popover>
-        <ImportStatusTag v-else-if="asRow(row).is_duplicate" variant="dup">
+        <ImportStatusTag v-else-if="asRow(row).is_duplicate" variant="info">
           本地已有
         </ImportStatusTag>
-        <ImportStatusTag v-else variant="new">新增</ImportStatusTag>
+        <ImportStatusTag v-else variant="success">新增</ImportStatusTag>
       </template>
     </el-table-column>
   </el-table>

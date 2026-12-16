@@ -96,12 +96,10 @@ function viewProblemRows() {
       >
         <p>另有 {{ errorRowCount }} 条解析错误不支持批量修正。</p>
         <div class="bf-alert-actions">
-          <el-button size="small" @click="skipCategory(fixSectionRows.error)">
+          <el-button @click="skipCategory(fixSectionRows.error)">
             跳过这 {{ errorRowCount }} 条
           </el-button>
-          <el-button size="small" @click="viewProblemRows">
-            在表格中查看
-          </el-button>
+          <el-button @click="viewProblemRows"> 在表格中查看 </el-button>
         </div>
       </SoftBanner>
 
@@ -130,7 +128,6 @@ function viewProblemRows() {
                   .length > 1
               "
               type="primary"
-              size="small"
               @click="showMatchDrawer = true"
             >
               匹配产品代码（{{ missingFundProductCount }}只）
@@ -144,7 +141,6 @@ function viewProblemRows() {
               class="bf-input"
             />
             <el-button
-              size="small"
               @click="
                 batchFillCode(
                   getMissingRowsByType(fixSectionRows.missingCode, assetType),
@@ -157,10 +153,7 @@ function viewProblemRows() {
           </template>
         </template>
         <template #head-actions>
-          <el-button
-            size="small"
-            @click="skipCategory(fixSectionRows.missingCode)"
-          >
+          <el-button @click="skipCategory(fixSectionRows.missingCode)">
             全部跳过
           </el-button>
         </template>
@@ -181,34 +174,28 @@ function viewProblemRows() {
       >
         <el-button
           type="primary"
-          size="small"
           :disabled="autoFillableRows.length === 0"
           @click="autoFillMissing"
         >
           自动填充
         </el-button>
         <el-button
-          size="small"
           :disabled="filledRows.length === 0"
           @click="emit('open-filled')"
         >
           查看已填充数据
         </el-button>
         <el-button
-          size="small"
           :disabled="undoTopScope !== 'fill'"
           @click="undoLastFix('fill')"
         >
           撤销
         </el-button>
-        <el-button size="small" @click="enterSingle('missingQtyPrice')">
+        <el-button @click="enterSingle('missingQtyPrice')">
           逐条修正
         </el-button>
         <template #head-actions>
-          <el-button
-            size="small"
-            @click="skipCategory(fixSectionRows.missingQtyPrice)"
-          >
+          <el-button @click="skipCategory(fixSectionRows.missingQtyPrice)">
             全部跳过
           </el-button>
         </template>
@@ -227,19 +214,13 @@ function viewProblemRows() {
       >
         <el-button
           type="primary"
-          size="small"
           @click="batchFixAmount(fixSectionRows.mismatch)"
         >
           自动修正金额
         </el-button>
-        <el-button size="small" @click="enterSingle('mismatch')">
-          逐条修正
-        </el-button>
+        <el-button @click="enterSingle('mismatch')"> 逐条修正 </el-button>
         <template #head-actions>
-          <el-button
-            size="small"
-            @click="skipCategory(fixSectionRows.mismatch)"
-          >
+          <el-button @click="skipCategory(fixSectionRows.mismatch)">
             全部跳过
           </el-button>
         </template>
@@ -256,11 +237,8 @@ function viewProblemRows() {
       tag-type="info"
       info
     >
-      <el-button size="small" @click="emit('open-repo')">
-        查看转换结果
-      </el-button>
+      <el-button @click="emit('open-repo')"> 查看转换结果 </el-button>
       <el-button
-        size="small"
         :disabled="repoRevertable.length === 0"
         @click="revertRepoAllocation"
       >

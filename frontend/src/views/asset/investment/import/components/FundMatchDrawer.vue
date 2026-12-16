@@ -52,9 +52,7 @@
               : "已全部匹配，可核对后关闭"
           }}
         </span>
-        <el-button size="small" type="primary" @click="modelValue = false">
-          完成
-        </el-button>
+        <el-button type="primary" @click="modelValue = false"> 完成 </el-button>
       </div>
     </template>
   </el-drawer>

@@ -58,7 +58,6 @@
         </div>
         <div class="preview-main__tools">
           <el-button
-            size="small"
             plain
             :type="onlyImportable ? 'primary' : 'default'"
             :aria-pressed="onlyImportable"

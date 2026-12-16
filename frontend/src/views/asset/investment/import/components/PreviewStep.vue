@@ -105,7 +105,6 @@ const {
         </el-select>
         <el-button
           class="banner-create-btn"
-          size="small"
           link
           type="primary"
           @click="openCreateCashFromBanner"
@@ -124,7 +123,6 @@ const {
       </span>
       <el-button
         class="hint-close-btn"
-        size="small"
         text
         type="primary"
         @click="dismissCashBindingBanner"

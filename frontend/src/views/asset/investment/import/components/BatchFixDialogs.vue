@@ -49,7 +49,6 @@ const emit = defineEmits<{
             v-if="canRestoreSmartFilledPrice(row)"
             link
             type="primary"
-            size="small"
             @click="emit('restore-original', asPreviewRow(row))"
           >
             恢复原始值

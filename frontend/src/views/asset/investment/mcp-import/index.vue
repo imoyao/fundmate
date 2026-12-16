@@ -41,9 +41,7 @@
     <SoftBanner v-if="!target" variant="warning" icon="ep:warning">
       这个地址缺少参数（连接 / 上游账户 / 账本），所以不知道该往哪个账本导。
       <template #actions>
-        <el-button size="small" @click="backToConnections"
-          >回到连接页</el-button
-        >
+        <el-button @click="backToConnections">回到连接页</el-button>
       </template>
     </SoftBanner>
 
@@ -51,9 +49,7 @@
       <SoftBanner v-if="errorText" variant="danger" icon="ep:circle-close">
         {{ errorText }}
         <template #actions>
-          <el-button size="small" @click="backToConnections">
-            去重新授权
-          </el-button>
+          <el-button @click="backToConnections"> 去重新授权 </el-button>
         </template>
       </SoftBanner>
 

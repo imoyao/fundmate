@@ -3,6 +3,8 @@ import { computed } from "vue";
 import { useImportWizardContext } from "../composables/useImportWizardContext";
 import type { PreviewRow } from "../composables/previewRow";
 import { statusKindOf } from "../composables/statusKind";
+import { statusVariantOf } from "../composables/statusVariant";
+import ImportStatusTag from "./ImportStatusTag.vue";
 
 const props = defineProps<{ row: PreviewRow }>();
 
@@ -27,6 +29,9 @@ const kind = computed(() =>
     isMissingCode
   })
 );
+
+/** 语义色映射唯一真相源在 statusVariant.ts（Record 全覆盖，漏配即编译错）。 */
+const variant = computed(() => statusVariantOf(kind.value));
 
 /**
  * 警告态 tooltip：差额多少、为什么不算错。
@@ -68,21 +73,25 @@ const mismatchHint = computed(() => {
     content="同日的债券兑付已经把份额清掉了（兑付自动清仓），这行只是券商附带的份额转移记录，不会重复入账"
     placement="top"
   >
-    <el-tag type="info" size="small">已随兑付清仓</el-tag>
+    <ImportStatusTag appearance="pill" :variant="variant"
+      >已随兑付清仓</ImportStatusTag
+    >
   </el-tooltip>
   <el-tooltip
     v-else-if="kind === 'linkWarning'"
     :content="row.link_warning"
     placement="top"
   >
-    <el-tag type="warning" size="small">税有疑问</el-tag>
+    <ImportStatusTag appearance="pill" :variant="variant"
+      >税有疑问</ImportStatusTag
+    >
   </el-tooltip>
   <el-tooltip
     v-else-if="kind === 'duplicate'"
     content="该交易已存在于系统中，默认跳过。如需强制导入，请手动勾选"
     placement="top"
   >
-    <el-tag type="warning" size="small">重复</el-tag>
+    <ImportStatusTag appearance="pill" :variant="variant">重复</ImportStatusTag>
   </el-tooltip>
   <!-- 批内「同日同标同额」：判据分不清「同一笔导了两次」与「同一天真买了两笔
        等额」，所以只提醒、不替用户删——这行仍会正常导入（后端仅写
@@ -92,9 +101,16 @@ const mismatchHint = computed(() => {
     :content="row.duplicate_warning"
     placement="top"
   >
-    <el-tag type="warning" size="small">疑似重复</el-tag>
+    <ImportStatusTag appearance="pill" :variant="variant"
+      >疑似重复</ImportStatusTag
+    >
   </el-tooltip>
-  <el-tag v-else-if="kind === 'error'" type="danger" size="small">错误</el-tag>
+  <ImportStatusTag
+    v-else-if="kind === 'error'"
+    appearance="pill"
+    :variant="variant"
+    >错误</ImportStatusTag
+  >
   <!-- #2836：与「金额不符」同一批补上的分支。代码未匹配的行原先也一路落到
        「正常」——它是 fix 分类里最容易漏配标签的一档，因为行本身字段齐全。 -->
   <el-tooltip
@@ -102,10 +118,15 @@ const mismatchHint = computed(() => {
     content="券商给的标的代码不在你的产品库里，导入前需要先匹配到已有产品或新建"
     placement="top"
   >
-    <el-tag type="warning" size="small">代码未匹配</el-tag>
+    <ImportStatusTag appearance="pill" :variant="variant"
+      >代码未匹配</ImportStatusTag
+    >
   </el-tooltip>
-  <el-tag v-else-if="kind === 'blocked'" type="info" size="small"
-    >待补全</el-tag
+  <ImportStatusTag
+    v-else-if="kind === 'blocked'"
+    appearance="pill"
+    :variant="variant"
+    >待补全</ImportStatusTag
   >
   <!-- #2836：这个分支曾经不存在，于是金额对不上的行落到末尾的「正常」绿色标签，
        而概览条与修正面板都在说它有问题。 -->
@@ -114,7 +135,9 @@ const mismatchHint = computed(() => {
     :content="mismatchHint"
     placement="top"
   >
-    <el-tag type="warning" size="small">金额不符</el-tag>
+    <ImportStatusTag appearance="pill" :variant="variant"
+      >金额不符</ImportStatusTag
+    >
   </el-tooltip>
   <!-- #2836 后续（2026-11-08）：差额被手续费解释 = 数据是对的，只是解释
        「为什么金额 ≠ 数量×单价」。它归「数据完整」可导入（概览条不计入
@@ -126,7 +149,9 @@ const mismatchHint = computed(() => {
     :content="feeHint"
     placement="top"
   >
-    <el-tag type="info" size="small">含手续费</el-tag>
+    <ImportStatusTag appearance="pill" :variant="variant"
+      >含手续费</ImportStatusTag
+    >
   </el-tooltip>
   <!-- 推算出来的行（缺价格用净值补、缺数量用金额反算）：肯定不算「正常」，
        但也不缺字段，所以不能落进「待补全」。原先这枚标签挂在勾选列，与状态列
@@ -136,7 +161,11 @@ const mismatchHint = computed(() => {
     content="缺少的字段已按可得数据推算（如用确认净值补单价），导入前请确认一眼"
     placement="top"
   >
-    <el-tag type="warning" size="small">待确认</el-tag>
+    <ImportStatusTag appearance="pill" :variant="variant"
+      >待确认</ImportStatusTag
+    >
   </el-tooltip>
-  <el-tag v-else type="success" size="small">正常</el-tag>
+  <ImportStatusTag v-else appearance="pill" :variant="variant"
+    >正常</ImportStatusTag
+  >
 </template>

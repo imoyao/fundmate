@@ -17,37 +17,37 @@
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/AllocationGroupPanel.vue": {
-      "small": 4,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/AllocationSelect.vue": {
-      "small": 1,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/BatchFixBatchSections.vue": {
-      "small": 16,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/BatchFixCard.vue": {
-      "small": 1,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/BatchFixDialogs.vue": {
-      "small": 3,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/BatchFixDrawer.vue": {
-      "small": 1,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/BatchFixPanel.vue": {
-      "small": 7,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
@@ -57,7 +57,7 @@
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/BatchFixSection.vue": {
-      "small": 1,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
@@ -67,7 +67,7 @@
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/EditableCell.vue": {
-      "small": 2,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
@@ -77,12 +77,12 @@
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/FundMatchCard.vue": {
-      "small": 8,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/FundMatchDrawer.vue": {
-      "small": 1,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
@@ -132,7 +132,7 @@
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/OpTypeCell.vue": {
-      "small": 1,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
@@ -147,17 +147,17 @@
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/PreviewStep.vue": {
-      "small": 3,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/PreviewTable.vue": {
-      "small": 3,
+      "small": 0,
       "em_font": 0,
       "btn_height": 1
     },
     "frontend/src/views/asset/investment/import/components/ProductCell.vue": {
-      "small": 2,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
@@ -182,22 +182,22 @@
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/SellGapDialog.vue": {
-      "small": 2,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/StatusCell.vue": {
-      "small": 11,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/SummaryPanel.vue": {
-      "small": 1,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/TableControls.vue": {
-      "small": 5,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
@@ -212,7 +212,7 @@
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/components/UploadStep.vue": {
-      "small": 1,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
@@ -346,6 +346,11 @@
       "em_font": 0,
       "btn_height": 0
     },
+    "frontend/src/views/asset/investment/import/composables/__tests__/statusVariant.spec.ts": {
+      "small": 0,
+      "em_font": 0,
+      "btn_height": 0
+    },
     "frontend/src/views/asset/investment/import/composables/__tests__/uploadCompatibilityCancel.spec.ts": {
       "small": 0,
       "em_font": 0,
@@ -416,6 +421,11 @@
       "em_font": 0,
       "btn_height": 0
     },
+    "frontend/src/views/asset/investment/import/composables/statusVariant.ts": {
+      "small": 0,
+      "em_font": 0,
+      "btn_height": 0
+    },
     "frontend/src/views/asset/investment/import/composables/useFundMatchDrawer.ts": {
       "small": 0,
       "em_font": 0,
@@ -447,7 +457,7 @@
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/import/index.vue": {
-      "small": 6,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
@@ -482,12 +492,12 @@
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/mcp-import/components/FlowPreviewTable.vue": {
-      "small": 1,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/mcp-import/components/PreviewStep.vue": {
-      "small": 1,
+      "small": 0,
       "em_font": 0,
       "btn_height": 0
     },
@@ -522,7 +532,7 @@
       "btn_height": 0
     },
     "frontend/src/views/asset/investment/mcp-import/index.vue": {
-      "small": 2,
+      "small": 0,
       "em_font": 1,
       "btn_height": 0
     },

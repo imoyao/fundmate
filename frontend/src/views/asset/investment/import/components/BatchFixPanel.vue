@@ -119,18 +119,17 @@ const showRepoDialog = ref(false);
       </span>
       <el-button
         v-if="autoFixableCount > 0"
-        size="small"
         :loading="enrichingNav"
         @click="autoFix"
       >
         <IconifyIconOffline icon="ep:magic-stick" class="mr-1" />
         自动修复可处理项
       </el-button>
-      <el-button size="small" :disabled="!canUndo" @click="undoLastFix()">
+      <el-button :disabled="!canUndo" @click="undoLastFix()">
         <IconifyIconOffline icon="ep:refresh-left" class="mr-1" />
         撤销上一步
       </el-button>
-      <el-button class="bf-close-btn" size="small" text @click="toggleFixPanel">
+      <el-button class="bf-close-btn" text @click="toggleFixPanel">
         收起批量修正
       </el-button>
     </div>
@@ -146,10 +145,10 @@ const showRepoDialog = ref(false);
         {{ errorRowCount }} 条解析错误无法在面板内修正，请到完整表格手动处理。
       </p>
       <div class="bf-alert-actions">
-        <el-button size="small" @click="skipCategory(fixSectionRows.error)">
+        <el-button @click="skipCategory(fixSectionRows.error)">
           跳过这 {{ errorRowCount }} 条
         </el-button>
-        <el-button size="small" type="primary" @click="viewProblemRows">
+        <el-button type="primary" @click="viewProblemRows">
           在表格中查看
         </el-button>
       </div>
@@ -168,16 +167,11 @@ const showRepoDialog = ref(false);
           逐条修正 — {{ singleScopeLabel }}（{{ singleFixRows.length }} 条）
         </span>
         <div class="bf-single-actions">
-          <el-button
-            v-if="fixModeOverride === 'single'"
-            size="small"
-            @click="backToBatch"
-          >
+          <el-button v-if="fixModeOverride === 'single'" @click="backToBatch">
             返回分类批量
           </el-button>
           <el-button
             type="primary"
-            size="small"
             :disabled="singleFixRows.length === 0"
             @click="showFixDrawer = true"
           >

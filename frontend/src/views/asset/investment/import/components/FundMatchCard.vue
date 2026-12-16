@@ -20,12 +20,10 @@
         class="match-input"
         @keyup.enter="emit('confirm-manual')"
       />
-      <el-button type="primary" size="small" @click="emit('confirm-manual')">
+      <el-button type="primary" @click="emit('confirm-manual')">
         {{ isPortfolioMode ? "记为组合" : "填入" }}
       </el-button>
-      <el-button text size="small" @click="emit('cancel-manual')">
-        取消
-      </el-button>
+      <el-button text @click="emit('cancel-manual')"> 取消 </el-button>
     </div>
     <p v-if="card.manualOpen" class="match-manual-hint">
       {{ manualHint }}
@@ -97,22 +95,12 @@
         {{ NO_MATCH_HINT_TEXT }}
       </p>
       <div class="manual-entry-row">
-        <el-button
-          text
-          size="small"
-          class="manual-entry"
-          @click="emit('open-manual')"
-        >
+        <el-button text class="manual-entry" @click="emit('open-manual')">
           <IconifyIconOffline icon="ep:edit-pen" class="mr-1" />
           {{ MANUAL_ENTRY_TEXT }}
         </el-button>
         <!-- #3647：理财通「一起投」这类组合不在任何名录里，第二个出口 -->
-        <el-button
-          text
-          size="small"
-          class="manual-entry"
-          @click="emit('open-portfolio')"
-        >
+        <el-button text class="manual-entry" @click="emit('open-portfolio')">
           <IconifyIconOffline icon="ep:coin" class="mr-1" />
           {{ PORTFOLIO_ENTRY_TEXT }}
         </el-button>
@@ -151,8 +139,8 @@
         </span>
       </div>
       <div class="matched-actions">
-        <el-button text size="small" @click="emit('rebind')">换一个</el-button>
-        <el-button type="danger" text size="small" @click="emit('clear')">
+        <el-button text @click="emit('rebind')">换一个</el-button>
+        <el-button type="danger" text @click="emit('clear')">
           <IconifyIconOffline icon="ep:refresh-left" class="mr-1" />
           撤回
         </el-button>
