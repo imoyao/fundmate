@@ -15,6 +15,7 @@ import base64
 import hashlib
 import json
 import os
+import random
 import re
 import secrets
 import threading
@@ -35,8 +36,17 @@ _REFERER = _ORIGIN + '/ttfund-skills/cli-approve'
 _PREFIX = '/ai-smart-skill-service'
 _TIMEOUT = 30
 #: 上游限流(429)时的退避重试参数；签名一次性，重试必须重新签名（见 _request_session 注释）。
-_RATE_LIMIT_MAX_RETRIES = 3
-_RATE_LIMIT_BACKOFF_SECONDS = 1.0
+#: 实测短窗口限流：13s 内 123 次 429，与 200 交替出现（非日配额、亚秒级恢复），
+#: 但旧逻辑 40ms 就重放旧签名 → 401，恶性循环把用户卡 13s。改为「主动限速 + 抖动退避」：
+_RATE_LIMIT_MAX_RETRIES = 6  # 最多 6 次退避（累计约 15s，覆盖限流窗口）
+_RATE_LIMIT_BACKOFF_SECONDS = 0.5  # 指数退避基数：0.5/1/2/4/8s
+_RATE_LIMIT_BACKOFF_CAP = 8.0  # 单次退避封顶，避免长尾
+_RATE_LIMIT_JITTER = 0.5  # 抖动比例：delay *= (1 + uniform(-j, j))，打散并发重试
+#: 主动限速：所有 skill 调用共享的最小请求间隔（秒）。2 并发 × 0.6s ≈ 3.3 req/s，
+#: 低于实测触发阈值；宁可慢一点，也不撞限流（用户全程无感，后台慢慢拉）。
+_MIN_REQUEST_INTERVAL = 0.6
+_THROTTLE_LOCK = threading.Lock()
+_last_request_at = 0.0
 
 #: 线程本地无重试 session：全局 requests_patch 给所有 POST 挂了 429 自动重试，
 #: 而 skill 签名头（X-Timestamp/X-Nonce/X-Signature）是一次性的——重放会被上游判为
@@ -56,6 +66,22 @@ def _request_session():
         session.mount('http://', HTTPAdapter(max_retries=0, pool_connections=4, pool_maxsize=4))
         _NO_RETRY_LOCAL.session = session
     return session
+
+
+def _throttle():
+    """全局最小请求间隔：把所有 skill 调用压到上游限流阈值以下。
+
+    线程安全（详情拉取是多线程）：锁内记录上次放行时间，不足间隔则睡眠补齐。
+    这是「主动慢一点」——从源头不撞 429，比撞了再重试更稳，且用户全程无感。
+    """
+    global _last_request_at
+    with _THROTTLE_LOCK:
+        now = time.monotonic()
+        wait = _last_request_at + _MIN_REQUEST_INTERVAL - now
+        if wait > 0:
+            time.sleep(wait)
+            now = time.monotonic()
+        _last_request_at = now
 
 
 def api_base() -> str:
@@ -192,6 +218,7 @@ def _request_json(
         **(headers or {}),
     }
     try:
+        _throttle()
         response = _request_session().request(
             method, url, data=body if body else None, headers=request_headers, timeout=timeout
         )
@@ -286,9 +313,13 @@ def invoke_skill(
         except _RateLimited:
             if attempt == _RATE_LIMIT_MAX_RETRIES - 1:
                 raise
-            delay = _RATE_LIMIT_BACKOFF_SECONDS * (2**attempt)
+            delay = min(_RATE_LIMIT_BACKOFF_SECONDS * (2**attempt), _RATE_LIMIT_BACKOFF_CAP)
+            delay *= 1 + random.uniform(-_RATE_LIMIT_JITTER, _RATE_LIMIT_JITTER)
             logger.warning(
-                '天天基金 skill 限流，{}s 后重新签名重试（{}/{}）', delay, attempt + 1, _RATE_LIMIT_MAX_RETRIES - 1
+                '天天基金 skill 限流，{:.2f}s 后重新签名重试（{}/{}）',
+                delay,
+                attempt + 1,
+                _RATE_LIMIT_MAX_RETRIES - 1,
             )
             time.sleep(delay)
     body = data.get('data')
