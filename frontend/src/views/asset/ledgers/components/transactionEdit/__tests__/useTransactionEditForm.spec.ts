@@ -143,3 +143,60 @@ describe("确认日期编辑联动（trade_date → confirm_date 单向）", () 
     expect(payload.confirm_date).toBe("2026-06-08");
   });
 });
+
+describe("负值流水的金额不被联动改写", () => {
+  const taxTxn = () => ({
+    id: 9,
+    ledger_id: 1,
+    type: "dividend_tax",
+    asset_type: "stock",
+    trade_date: "2026-07-23",
+    confirm_date: "2026-07-23",
+    quantity: 0,
+    price: 0,
+    amount: -3.8,
+    fee: 0,
+    notes: "股息红利扣税"
+  });
+
+  function setupStock(transaction: Record<string, unknown>) {
+    const ctl = useTransactionEditForm({
+      transaction: () => transaction,
+      symbol: () => "SH601899",
+      assetTypeOverride: () => "stock",
+      onSaved: vi.fn(),
+      onClose: vi.fn()
+    });
+    ctl.initForm();
+    return ctl;
+  }
+
+  it("红利税打开后仍是负值，且 el-input-number 的 min 放开", async () => {
+    const ctl = setupStock(taxTxn());
+    await flush();
+
+    expect(ctl.form.value.amount).toBe(-3.8);
+    expect(ctl.amountMin.value).toBeUndefined();
+
+    // 用户碰到数量也不能用 数量 × 单价 把扣税额写成 0
+    ctl.form.value.quantity = 1;
+    await flush();
+    expect(ctl.form.value.amount).toBe(-3.8);
+  });
+
+  it("普通股票仍按数量 × 单价联动，min 仍为 0", async () => {
+    const ctl = setupStock({
+      ...taxTxn(),
+      type: "sell",
+      quantity: 2,
+      price: 10,
+      amount: 20
+    });
+    await flush();
+
+    expect(ctl.amountMin.value).toBe(0);
+    ctl.form.value.quantity = 3;
+    await flush();
+    expect(ctl.form.value.amount).toBe(30);
+  });
+});

@@ -84,7 +84,7 @@
           style="width: 100%"
           class="w-full"
           :controls="false"
-          :min="0"
+          :min="amountMin"
           :precision="2"
           :step="0.01"
           placeholder="0.00"
@@ -220,6 +220,7 @@ const {
   quantityPrecision,
   quantityStep,
   priceInput,
+  amountMin,
   disabledDate,
   rules,
   initForm,

@@ -34,6 +34,7 @@ import { ElMessage } from "element-plus";
 import { disabledTradeDate } from "@/utils/date";
 import { priceInputMeta } from "@/utils/pricePrecision";
 import {
+  allowsNegativeAmount,
   blankForm,
   buildUpdatePayload,
   formSnapshotOf,
@@ -113,6 +114,15 @@ export function useTransactionEditForm(opts: {
 
   // 是否手工编辑记录（未导入，import_hash 为空）：弹窗内展示对账提示，无需保存后弹窗
   const isManual = computed(() => opts.transaction()?.import_hash == null);
+
+  // 红利税一类负值流水不能套「数量 × 单价」：既不能被 min=0 夹成 0，
+  // 也不能在联动里被 0 × 0 覆盖成 0（见 transactionEditModel.allowsNegativeAmount）。
+  const negativeAmountAllowed = computed(() =>
+    allowsNegativeAmount(opts.transaction())
+  );
+  const amountMin = computed(() =>
+    negativeAmountAllowed.value ? undefined : 0
+  );
 
   /** 用户是否动过日期框（与打开时的值比，改回原值也算没动） */
   const dateEdited = computed(
@@ -252,7 +262,8 @@ export function useTransactionEditForm(opts: {
   watch(
     [() => form.value.quantity, () => form.value.price],
     ([quantity, price]) => {
-      if (isInitializing.value || isFund.value) return;
+      if (isInitializing.value || isFund.value || negativeAmountAllowed.value)
+        return;
       const next = recalcAmount(quantity, price);
       if (next == null) return;
       form.value.amount = next;
@@ -345,6 +356,7 @@ export function useTransactionEditForm(opts: {
     quantityPrecision,
     quantityStep,
     priceInput,
+    amountMin,
     disabledDate,
     rules,
     initForm,

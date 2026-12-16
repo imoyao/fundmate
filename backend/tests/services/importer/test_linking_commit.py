@@ -66,6 +66,10 @@ class TestLinkGroupSurvivesConfirm:
         assert interest.link_group_id == tax.link_group_id
         # #2875：TAX 分支不再漏传账本（真实库 25 笔 dividend_tax 落成 ledger NULL 的根源）
         assert tax.ledger_id == 1
+        # 2026-12-16：TAX 分支此前也不透传 symbol，导致近似判重按代码找不到旧税行、
+        # 同一份交割单重导就多一条红利税。预览行有代码，落库必须留住。
+        assert rows[1]['symbol']
+        assert tax.symbol == rows[1]['symbol']
 
     def test_ratio_warning_reaches_the_preview_row(self, client, db):
         """税率不符的提示要能到前端（只提示，不阻断、不拆组）。"""

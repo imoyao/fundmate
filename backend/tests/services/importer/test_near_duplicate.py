@@ -111,6 +111,87 @@ def test_near_duplicate_matches_dividend_cash_against_old_dividend(db):
     assert row['duplicate_of']['id'] == old.id
 
 
+def test_near_duplicate_matches_dividend_tax_without_symbol(db):
+    """2026-12-16 真实重复：红利税落库没存 symbol，同一份交割单重导必须被拦住。
+
+    旧判重要求 ``symbol`` 非空；红利税是「有名字、无代码」的孤儿流水，
+    于是每次重导都算新行（紫金矿业 2026-07-23 一天被写了三笔）。
+    """
+    ledger = _ledger(db, name='同花顺', ledger_type='stock')
+    old = _existing(
+        db,
+        ledger,
+        symbol=None,
+        symbol_norm='',
+        position_name='紫金矿业',
+        txn_type='dividend_tax',
+        trade_date=datetime(2026, 7, 23),
+        confirm_date=date(2026, 7, 23),
+        quantity=0,
+        price=0,
+        amount=-380,
+        import_hash='old-tax',
+    )
+    row = _row(
+        ledger.id,
+        symbol='SH601899',
+        name='紫金矿业',
+        op_type='dividend_tax',
+        trade_date='2026-07-23',
+        confirm_date='2026-07-23',
+        amount=-3.8,
+        quantity=0.0,
+        price=0,
+        import_hash='new-tax',
+    )
+
+    mark_duplicates(db, 1, [row])
+
+    assert row['is_duplicate'] is True
+    assert row['duplicate_reason'] == 'near'
+    assert row['duplicate_of']['id'] == old.id
+
+
+def test_near_duplicate_tax_consumes_local_row_once(db):
+    """同一天两笔一模一样的税只能抵掉一条旧行，第二条必须放行。"""
+    ledger = _ledger(db, name='同花顺', ledger_type='stock')
+    _existing(
+        db,
+        ledger,
+        symbol=None,
+        symbol_norm='',
+        position_name='紫金矿业',
+        txn_type='dividend_tax',
+        trade_date=datetime(2026, 7, 23),
+        confirm_date=date(2026, 7, 23),
+        amount=-380,
+        import_hash='old-tax',
+    )
+    first = _row(
+        ledger.id,
+        symbol='SH601899',
+        name='紫金矿业',
+        op_type='dividend_tax',
+        confirm_date='2026-07-23',
+        amount=-3.8,
+        import_hash='new-tax-1',
+    )
+    second = _row(
+        ledger.id,
+        symbol='SH601899',
+        name='紫金矿业',
+        op_type='dividend_tax',
+        confirm_date='2026-07-23',
+        amount=-3.8,
+        import_hash='new-tax-2',
+    )
+
+    mark_duplicates(db, 1, [first, second])
+
+    assert first['is_duplicate'] is True
+    assert second['is_duplicate'] is False
+
+
 def test_near_duplicate_ignores_trade_date_drift(db):
     """申请日差一天不算不同：各来源对 T / T+1 的记法不一致，只有确认日可比。"""
     ledger = _ledger(db)

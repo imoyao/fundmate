@@ -837,7 +837,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-14 导入来源透传 + 同额份额容差（ledger 15 重复导入）按 --report 回写两项，
     # 理由留痕：near_duplicate 264→270（判据 4 分档 + 常量）、orchestrator_parse 509→515
     # （来源白名单 + 条件下发，防空串/未知值被模型校验拒收整条记录）。
-    "backend/app/services/importer/near_duplicate.py": {'lines': 271, 'max_func': 46, 'max_cc': 19},
+    # 2026-12-16 红利税重复导入修复（PR #3697）：落库保留 symbol、判重对无代码流水
+    # 按标的名兜底并扩本地取数，实测 271→302 / 46→55 / 19→25（真实逻辑增长，按 --report 回写）。
+    "backend/app/services/importer/near_duplicate.py": {'lines': 302, 'max_func': 55, 'max_cc': 25},
     "backend/app/services/importer/orchestrator.py": {'lines': 35, 'max_func': 4, 'max_cc': 1},
     # 2026-12-04 按 --report 实测回写（559→563，真实代码增长、非放宽阈值）：AI 识别在预览
     # 表里补选代码后必须按新 symbol 重算 import_hash（旧 hash 是按空 symbol 算的），
@@ -863,7 +865,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-14 #3647：623→628 / max_func 70→71。balance-only 品类（投顾组合 /
     # 银行理财）豁免常规数量/价格校验（份额恒 0、市值靠金额），判据取
     # position_buy_command._BALANCE_ONLY_ASSET_TYPES，真正把关在写入侧。
-    "backend/app/services/importer/orchestrator_commit.py": {'lines': 628, 'max_func': 71, 'max_cc': 16},
+    # 2026-12-16 红利税重复导入修复（PR #3697）：628→630，TAX 落库补传 symbol，
+    # 让近似判重能按代码找到旧税行；max_func / max_cc 未动。
+    "backend/app/services/importer/orchestrator_commit.py": {'lines': 630, 'max_func': 71, 'max_cc': 16},
     # 2026-12-10 架构审计批次 5：E 账户对账族（reconcile_holdings / _execute_cover /
     # attribute_holdings / get_reconciliation / _find_channel_position_id /
     # _build_conflict_item）整体搬到 orchestrator_reconcile.HoldingsReconcileMixin，
