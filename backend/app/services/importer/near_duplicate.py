@@ -247,8 +247,7 @@ def _mark_near_hits(db, family_id: int, rows: List[Dict[str, Any]]) -> None:
         {
             str(r.get('symbol') or '').strip()
             for r in pending
-            if dup_type_key(r.get('op_type')) != 'dividend_tax'
-            and str(r.get('symbol') or '').strip()
+            if dup_type_key(r.get('op_type')) != 'dividend_tax' and str(r.get('symbol') or '').strip()
         }
     )
     names = sorted({_identity(r) for r in pending if dup_type_key(r.get('op_type')) == 'dividend_tax'})
