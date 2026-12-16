@@ -17,6 +17,7 @@ import json
 import os
 import re
 import secrets
+import threading
 import time
 from typing import Any, Dict, Optional
 
@@ -33,6 +34,28 @@ _ORIGIN = 'https://skills.tiantianfunds.com'
 _REFERER = _ORIGIN + '/ttfund-skills/cli-approve'
 _PREFIX = '/ai-smart-skill-service'
 _TIMEOUT = 30
+#: 上游限流(429)时的退避重试参数；签名一次性，重试必须重新签名（见 _request_session 注释）。
+_RATE_LIMIT_MAX_RETRIES = 3
+_RATE_LIMIT_BACKOFF_SECONDS = 1.0
+
+#: 线程本地无重试 session：全局 requests_patch 给所有 POST 挂了 429 自动重试，
+#: 而 skill 签名头（X-Timestamp/X-Nonce/X-Signature）是一次性的——重放会被上游判为
+#: 非法签名返回 401（实测 429→retry→401，用户看到的假 401 即此）。这里对 skill 请求
+#: 关闭 status 重试，429 交给 invoke_skill 重新签名后退避重试。
+_NO_RETRY_LOCAL = threading.local()
+
+
+def _request_session():
+    """当前线程专用 session：禁用 status/连接重试（保留连接池）。"""
+    session = getattr(_NO_RETRY_LOCAL, 'session', None)
+    if session is None:
+        from requests.adapters import HTTPAdapter
+
+        session = requests.Session()
+        session.mount('https://', HTTPAdapter(max_retries=0, pool_connections=4, pool_maxsize=4))
+        session.mount('http://', HTTPAdapter(max_retries=0, pool_connections=4, pool_maxsize=4))
+        _NO_RETRY_LOCAL.session = session
+    return session
 
 
 def api_base() -> str:
@@ -105,6 +128,16 @@ def _encode_body(payload: Optional[Dict[str, Any]]) -> bytes:
 
 #: 上游错误响应里可能承载「错误码」的字段（只记键名/码值，不记 token/密文）。
 _ERROR_CODE_KEYS = ('detail', 'msg', 'code', 'message', 'error', 'errcode', 'errno')
+
+
+class _RateLimited(ConnectorError):
+    """上游 429 限流：继承 ConnectorError 保证未特判的调用点也有友好文案；
+    签名调用方（invoke_skill）特判它做「重新签名 + 退避重试」。"""
+
+    def __init__(self):
+        super().__init__('天天基金查询太频繁，请稍后重试', code='rate_limited')
+
+
 _TOKEN_PATTERN = re.compile(r'(bearer\s+)\S+', re.IGNORECASE)
 _JWT_PATTERN = re.compile(r'^eyJ[A-Za-z0-9._-]+$')
 
@@ -159,7 +192,9 @@ def _request_json(
         **(headers or {}),
     }
     try:
-        response = requests.request(method, url, data=body if body else None, headers=request_headers, timeout=timeout)
+        response = _request_session().request(
+            method, url, data=body if body else None, headers=request_headers, timeout=timeout
+        )
     except requests.RequestException as exc:
         raise ConnectorError('上游 Skill 网关暂时不可用，请稍后重试') from exc
     if response.status_code >= 400:
@@ -172,6 +207,8 @@ def _request_json(
             detail = ''
             error_payload = None
         _log_upstream_error(response.status_code, error_payload)
+        if response.status_code == 429:
+            raise _RateLimited()
         if response.status_code == 401 and detail in ('token_expired', 'invalid_token', 'invalid_session'):
             raise ConnectorAuthError('授权已过期，请重新扫码登录')
         raise ConnectorError(f'上游 Skill 网关返回错误（HTTP {response.status_code}）')
@@ -234,13 +271,26 @@ def invoke_skill(
     """签名调用业务 skill，返回统一网关 ``data`` 节点（含 ``raw_result``）。"""
     url = f'{api_base()}/openapi/skill/invoke'
     payload = {**(fields or {}), 'skill_id': skill_id, '_skill_version': skill_version, 'action': action}
-    signed = build_signed_headers('POST', url, _encode_body(payload), session_id, private_key_pem)
-    headers = {
-        'Authorization': f'Bearer {access_token}',
-        'X-TTSkill-Env': 'prod',
-        **signed,
-    }
-    data = _request_json('POST', url, payload=payload, headers=headers)
+    body_bytes = _encode_body(payload)
+    for attempt in range(_RATE_LIMIT_MAX_RETRIES):
+        # 每次重签：签名含一次性 timestamp/nonce，429 后必须重新生成，不能重放旧头。
+        signed = build_signed_headers('POST', url, body_bytes, session_id, private_key_pem)
+        headers = {
+            'Authorization': f'Bearer {access_token}',
+            'X-TTSkill-Env': 'prod',
+            **signed,
+        }
+        try:
+            data = _request_json('POST', url, payload=payload, headers=headers)
+            break
+        except _RateLimited:
+            if attempt == _RATE_LIMIT_MAX_RETRIES - 1:
+                raise
+            delay = _RATE_LIMIT_BACKOFF_SECONDS * (2**attempt)
+            logger.warning(
+                '天天基金 skill 限流，{}s 后重新签名重试（{}/{}）', delay, attempt + 1, _RATE_LIMIT_MAX_RETRIES - 1
+            )
+            time.sleep(delay)
     body = data.get('data')
     if not isinstance(body, dict):
         raise ConnectorError('上游 skill 响应格式异常')

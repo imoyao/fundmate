@@ -60,7 +60,7 @@ def test_invoke_skill_sends_nested_payload_and_signature(monkeypatch):
             {'code': 0, 'message': 'success', 'data': {'raw_result': {'status_code': 200, 'body': {'success': True}}}},
         )
 
-    monkeypatch.setattr(ttskill.requests, 'request', fake_request)
+    monkeypatch.setattr(ttskill, '_request_session', lambda: _FakeSession(fake_request))
     key = ttskill.generate_device_key()
     data = ttskill.invoke_skill(
         'access-token',
@@ -90,7 +90,7 @@ def test_error_message_never_leaks_token(monkeypatch):
     def fake_request(method, url, data=None, headers=None, timeout=None):
         return _FakeResponse(401, {'detail': 'token_expired'})
 
-    monkeypatch.setattr(ttskill.requests, 'request', fake_request)
+    monkeypatch.setattr(ttskill, '_request_session', lambda: _FakeSession(fake_request))
     try:
         ttskill.invoke_skill(
             token,
@@ -142,7 +142,7 @@ def test_generic_401_still_raises_connector_error(monkeypatch):
     def fake_request(method, url, data=None, headers=None, timeout=None):
         return _FakeResponse(401, {'code': 10001, 'message': 'signature invalid'})
 
-    monkeypatch.setattr(ttskill.requests, 'request', fake_request)
+    monkeypatch.setattr(ttskill, '_request_session', lambda: _FakeSession(fake_request))
     monkeypatch.setattr(ttskill.logger, 'warning', lambda *a, **k: None)
     try:
         ttskill.invoke_skill(
@@ -159,3 +159,92 @@ def test_generic_401_still_raises_connector_error(monkeypatch):
         assert 'HTTP 401' in str(exc)
     else:
         raise AssertionError('应抛 ConnectorError')
+
+
+def _ok_skill_response():
+    return _FakeResponse(
+        200,
+        {
+            'code': 0,
+            'data': {'raw_result': {'status_code': 200, 'body': {'success': True}}},
+        },
+    )
+
+
+def test_429_raises_rate_limited_signal_not_generic_error(monkeypatch):
+    """429 抛专用 _RateLimited（含友好文案），非白名单 401 行为不变。"""
+    monkeypatch.setattr(
+        ttskill,
+        '_request_session',
+        lambda: _FakeSession(lambda *a, **k: _FakeResponse(429, {'detail': 'too many requests'})),
+    )
+    monkeypatch.setattr(ttskill.logger, 'warning', lambda *a, **k: None)
+    try:
+        ttskill._request_json('POST', 'https://x/openapi/skill/invoke', payload={'a': 1}, headers={})
+    except ttskill._RateLimited as exc:
+        assert '频繁' in str(exc)
+        assert 'HTTP 401' not in str(exc)
+    else:
+        raise AssertionError('429 应抛 _RateLimited')
+
+
+def test_invoke_skill_resigns_on_429_retry(monkeypatch):
+    """429 后重新签名重试：第二次请求的签名头与第一次不同（nonce/ts 重签），且成功返回。"""
+    seen_headers = []
+    responses = [_FakeResponse(429, {'detail': 'slow down'}), _ok_skill_response()]
+
+    def fake_request(method, url, data=None, headers=None, timeout=None):
+        seen_headers.append(dict(headers or {}))
+        return responses.pop(0)
+
+    monkeypatch.setattr(ttskill, '_request_session', lambda: _FakeSession(fake_request))
+    monkeypatch.setattr(ttskill, '_RATE_LIMIT_BACKOFF_SECONDS', 0)  # 测试不等退避
+    monkeypatch.setattr(ttskill.logger, 'warning', lambda *a, **k: None)
+    key = ttskill.generate_device_key()
+    data = ttskill.invoke_skill(
+        'tok',
+        'ses_1',
+        key['device_private_key_pem'],
+        skill_id='TRADE_QUERY',
+        skill_version='1.1.0',
+        action='trade_detail',
+    )
+    assert data['raw_result']['body']['success'] is True
+    assert len(seen_headers) == 2, '应请求两次（429 + 重签重试）'
+    h1, h2 = seen_headers
+    assert h1['X-Nonce'] != h2['X-Nonce'], '重试必须重新签名（nonce 不同）'
+    assert h1['Authorization'] == h2['Authorization'] == 'Bearer tok'
+
+
+class _FakeSession:
+    def __init__(self, request_fn):
+        self._request_fn = request_fn
+
+    def request(self, method, url, data=None, headers=None, timeout=None):
+        return self._request_fn(method, url, data=data, headers=headers, timeout=timeout)
+
+
+def test_invoke_skill_429_exhausts_retries(monkeypatch):
+    """持续 429 耗尽重试后抛 _RateLimited，不伪装成 401。"""
+    calls = []
+
+    def fake_request(method, url, data=None, headers=None, timeout=None):
+        calls.append(1)
+        return _FakeResponse(429, {'detail': 'slow down'})
+
+    monkeypatch.setattr(ttskill, '_request_session', lambda: _FakeSession(fake_request))
+    monkeypatch.setattr(ttskill, '_RATE_LIMIT_BACKOFF_SECONDS', 0)
+    monkeypatch.setattr(ttskill.logger, 'warning', lambda *a, **k: None)
+    try:
+        ttskill.invoke_skill(
+            'tok',
+            'ses_1',
+            ttskill.generate_device_key()['device_private_key_pem'],
+            skill_id='TRADE_QUERY',
+            skill_version='1.1.0',
+            action='trade_detail',
+        )
+    except ttskill._RateLimited:
+        assert len(calls) == ttskill._RATE_LIMIT_MAX_RETRIES
+    else:
+        raise AssertionError('持续 429 应抛 _RateLimited')
