@@ -45,6 +45,7 @@
       <ExploreTemperatureDashboard
         :gauge-visible="activePanel === 'overview'"
         @go-detail="switchPanel('detail')"
+        @go-etf="switchPanel('etf')"
       />
 
       <!-- 添加/观察栏（仅未登录渲染） -->
@@ -79,7 +80,7 @@
       <!-- 已登录：引导去自选页（探市只做展示与观察，管理能力收敛到登录后的自选） -->
       <!-- 可关闭且关闭后永久生效（localStorage）——避免常驻提示反复打扰 -->
       <ExploreAuthGuide
-        v-if="isAuthenticated && !authGuideDismissed"
+        v-if="isAuthenticated && !authGuidePref.dismissed"
         @watchlist="goToWatchlist"
         @dismiss="dismissAuthGuide"
       />
@@ -136,7 +137,8 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { useLocalStorage } from "@vueuse/core";
+import { PREFERENCE_KEYS } from "@/api/preferenceKeys";
+import { useSyncedPreference } from "@/composables/useSyncedPreference";
 import MarketHeader from "@/components/MarketHeader/index.vue";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import PageFooter from "@/components/PageFooter/index.vue";
@@ -165,17 +167,49 @@ defineOptions({
 const { isAuthenticated } = useAuthState();
 
 /**
- * 登录后引导条（「已登录，可前往自选页管理资产」）可手动关闭，关闭后永久生效。
- * 用 localStorage 持久化；key 带版本号——将来文案/引导目标改版时递增 v2，
- * 老用户的关闭状态自然失效，会重新看到一次新提示。
+ * 登录后引导条（「已登录，可前往自选页管理资产」）可手动关闭，关闭后不再打扰。
+ *
+ * 2026-12-15 上云（方案 B）：banner 是**登录后才显示**的，身份在服务端，
+ * 「我看过」却记在浏览器里——磁盘紧张时 Chromium 驱逐站点存储，关闭态丢失，
+ * 用户就反复被打扰（这就是 banner「频繁出现」的根因）。现在走
+ * useSyncedPreference：本地 localStorage 缓存（同步首读不闪现）+
+ * 云端 user_preferences（key 见 api/preferenceKeys.ts 登记表），
+ * 关闭动作即双写，换设备/换浏览器/本地被驱逐都不再复发。
+ *
+ * 本地键保留旧版 `explore:auth-guide-dismissed:v1`（裸布尔按 ts=0 兼容读取，
+ * 老用户已关闭的状态无感迁移）；云端键不带版本段，语义重置时才加 -v2。
  */
 const AUTH_GUIDE_DISMISS_KEY = "explore:auth-guide-dismissed:v1";
-const authGuideDismissed = useLocalStorage<boolean>(
-  AUTH_GUIDE_DISMISS_KEY,
-  false
-);
+
+/** 偏好值形态：user_preferences 通道契约要求 JSON 对象（标量会被 422 拒收），
+ *  故关闭态包一层 `{ dismissed }` 而不是裸布尔。 */
+interface AuthGuidePref {
+  dismissed: boolean;
+}
+
+const {
+  value: authGuidePref,
+  save: saveAuthGuidePref,
+  load: loadAuthGuidePref
+} = useSyncedPreference<AuthGuidePref>({
+  cloudKey: PREFERENCE_KEYS.EXPLORE_AUTH_GUIDE_DISMISSED,
+  localKey: AUTH_GUIDE_DISMISS_KEY,
+  store: "localStorage",
+  // 信封值 = { dismissed }；旧版 useLocalStorage 写的裸布尔兼容读取（ts=0，
+  // 云端有值必胜，云端无值则迁移上云）
+  normalize: raw => {
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      const d = (raw as AuthGuidePref).dismissed;
+      return typeof d === "boolean" ? { dismissed: d } : null;
+    }
+    if (typeof raw === "boolean") return { dismissed: raw };
+    return null;
+  },
+  defaultValue: { dismissed: false }
+});
+void loadAuthGuidePref();
 const dismissAuthGuide = () => {
-  authGuideDismissed.value = true;
+  saveAuthGuidePref({ dismissed: true });
 };
 
 const route = useRoute();

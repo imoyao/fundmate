@@ -146,6 +146,30 @@ class TestUserPreferences:
         got = client.get(f'/api/users/preferences/{self.KEY}/').get_json()['data']
         assert got['value'] == payload
 
+    def test_updated_at_is_iso_with_explicit_offset(self, client):
+        """updated_at 必须是显式 +08:00 偏移的 ISO 字符串（合并策略正确性的根基）。
+
+        TimestampMixin 存进 SQLite 的是东八区墙钟（naive）；若由 Flask JSON provider
+        序列化，会变成 RFC 1123 GMT 字符串——裸墙钟被贴上 GMT 标签，前端 Date.parse
+        把云端时间戳虚增 8 小时，「最近修改时间取胜」恒偏向云端（2026-12-15 实测定位）。
+        """
+        import re
+        from datetime import datetime
+
+        client.put(f'/api/users/preferences/{self.KEY}/', json={'value': {'hidden': ['a']}})
+        body = client.get(f'/api/users/preferences/{self.KEY}/').get_json()['data']
+        raw = body['updated_at']
+        # 形如 2026-12-16T00:09:35.500000+08:00：ISO 格式且带显式偏移
+        assert re.search(r'\+08:00$', raw), raw
+        parsed = datetime.fromisoformat(raw)
+        assert parsed.utcoffset() is not None
+
+    def test_rejects_non_dict_value(self, client):
+        """value 必须是 JSON 对象：标量/数组 422 拒收（通道契约，防调用方各自发明编码）"""
+        for bad in (True, [1, 2], 'x'):
+            resp = client.put(f'/api/users/preferences/{self.KEY}/', json={'value': bad})
+            assert resp.status_code == 422, bad
+
     def test_put_same_key_overwrites_single_row(self, client, db):
         """同 key 二次 PUT 覆盖同一行（唯一约束生效，不重复建行）"""
         client.put(f'/api/users/preferences/{self.KEY}/', json={'value': {'hidden': ['a']}})

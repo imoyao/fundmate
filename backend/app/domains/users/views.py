@@ -17,7 +17,8 @@ from app.core.database import get_db
 from app.core.validation import parse_body
 from app.domains.transactions.models import Transaction
 from app.domains.users.models import ROLE_LABELS, User, UserPreference
-from app.domains.users.schemas import PreferenceOut, PreferenceUpsert, ProfileUpdate, UserOut
+from app.domains.users.prefs import pref_to_dict
+from app.domains.users.schemas import PreferenceUpsert, ProfileUpdate, UserOut
 from app.services.user_profile import update_profile
 
 users_bp = APIBlueprint('users', __name__, url_prefix='/api/users')
@@ -93,15 +94,6 @@ def record_stats():
         )
 
 
-def _pref_to_dict(pref: UserPreference) -> dict:
-    """偏好行 → 响应体：value 由 JSON 文本还原为对象，updated_at 供合并策略比较。"""
-    return PreferenceOut(
-        key=pref.key,
-        value=json.loads(pref.value),
-        updated_at=pref.updated_at,
-    ).model_dump()
-
-
 @users_bp.get('/preferences/<key>/')
 def get_preference(key: str):
     """读取当前用户某偏好键（#1337 方案 B）。无值返回 data=null（非 404，前端按无偏好处理）。"""
@@ -111,7 +103,7 @@ def get_preference(key: str):
         pref = db.query(UserPreference).filter_by(user_id=g.current_user.id, key=key).first()
         if pref is None:
             return jsonify({'data': None, 'message': 'ok'})
-        return jsonify({'data': _pref_to_dict(pref), 'message': 'ok'})
+        return jsonify({'data': pref_to_dict(pref), 'message': 'ok'})
 
 
 @users_bp.put('/preferences/<key>/')
@@ -134,4 +126,4 @@ def upsert_preference(key: str):
             pref.value = payload
         db.flush()
         db.refresh(pref)
-        return jsonify({'data': _pref_to_dict(pref), 'message': 'ok'})
+        return jsonify({'data': pref_to_dict(pref), 'message': 'ok'})
