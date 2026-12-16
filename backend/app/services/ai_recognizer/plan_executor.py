@@ -35,6 +35,7 @@ def _tool_names() -> frozenset:
     """
     return frozenset(m['name'] for m in TOOLS_METADATA)
 
+
 #: **话语级**参数：只在提出这一问的那一轮里有意义，跨轮续用即错。
 #:
 #: WHY（2026-12-04 实测）：``period`` 与 ``fund_code`` 不是一类东西——后者是会话里
