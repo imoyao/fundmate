@@ -151,9 +151,9 @@ const {
 
   &__head {
     display: flex;
+    flex-wrap: wrap;
     gap: 12px;
     align-items: baseline;
-    flex-wrap: wrap;
   }
 
   &__title {
@@ -179,9 +179,9 @@ const {
 
 .fp-board__head {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: baseline;
-  flex-wrap: wrap;
   margin-top: var(--space-5);
 }
 
@@ -200,8 +200,8 @@ const {
   display: flex;
   gap: 9px;
   align-items: flex-start;
-  margin-top: var(--space-4);
   padding: 11px 14px;
+  margin-top: var(--space-4);
   font-size: var(--text-label);
   line-height: 1.6;
   color: var(--color-info-ink);
@@ -284,8 +284,8 @@ const {
   font-size: var(--text-label);
   font-weight: 700;
   line-height: 22px;
-  text-align: center;
   color: var(--text-secondary);
+  text-align: center;
   background: var(--bg-soft);
   border-radius: 50%;
 
@@ -333,8 +333,8 @@ const {
 
 .fp-tag {
   display: inline-block;
-  margin-right: 6px;
   padding: 1px 8px;
+  margin-right: 6px;
   font-size: var(--text-label);
   color: var(--text-secondary);
   background: var(--bg-soft);
@@ -361,8 +361,8 @@ const {
 }
 
 .fp-disclaimer {
-  margin-top: var(--space-4);
   padding-top: var(--space-4);
+  margin-top: var(--space-4);
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
   border-top: 1px solid var(--border-light);
