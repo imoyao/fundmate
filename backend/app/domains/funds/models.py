@@ -929,7 +929,9 @@ class FundLeaderboardSnapshot(Base, PrimaryKeyMixin):
 
     board_key = Column(String(40), nullable=False, comment='榜单 key（源端 board_key，13 个固定值）')
     fund_code = Column(String(24), nullable=False, comment='基金代码，保留源端后缀（如 000001.OF / 513000.SH）')
-    fund_name = Column(String(120), nullable=False, default='', comment='基金名称（冗余展示列，来自 payload 同名行字段）')
+    fund_name = Column(
+        String(120), nullable=False, default='', comment='基金名称（冗余展示列，来自 payload 同名行字段）'
+    )
     rank = Column(Integer, nullable=True, comment='源端名次（1 起；缺失为 NULL；仅榜内有序，跨榜不可比）')
     # 源端绝大多数榜不带净值日期（实测仅 overseas_qdii 逐行有 nav_end）。优先取行内 nav_end，
     # 缺失时取抓取日（上海时区）——那是**快照日**而非净值日，前端不得把它当净值日解读。

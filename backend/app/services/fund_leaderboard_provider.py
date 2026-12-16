@@ -67,7 +67,10 @@ BOARD_CATALOG: Dict[str, Dict[str, str]] = {
     },
     'recovery': {'title': '回撤修复榜', 'description': '别人恐慌我贪婪，专门捡漏带血的筹码，等风来，飞更远。'},
     'aggressive': {'title': '锐意进取榜', 'description': '风口的猪，抓住最强的那一头！顺势而为，赚钱不排队。'},
-    'excess': {'title': '稳健超额榜', 'description': '不比谁跑得快，只比谁跑得久。跑赢大盘才是真本事，时间的朋友在这里。'},
+    'excess': {
+        'title': '稳健超额榜',
+        'description': '不比谁跑得快，只比谁跑得久。跑赢大盘才是真本事，时间的朋友在这里。',
+    },
     'defensive': {'title': '极致抗跌榜', 'description': '不仅陪你赚钱，更陪你守钱。市场大跌时，你就知道它有多香了。'},
     'sentiment': {'title': '短线情绪榜', 'description': '市场的红绿灯，情绪的测温计。博弈就在一念间，快准狠！'},
     'newhigh': {'title': '持续新高榜', 'description': '悄悄努力惊艳所有人！不用看大盘脸色，每天都在偷偷创新高。'},
@@ -77,7 +80,10 @@ BOARD_CATALOG: Dict[str, Dict[str, str]] = {
     'hk_stock': {'title': '港股基金榜', 'description': '业绩基准为恒生指数的基金'},
     'overseas_qdii': {'title': '海外QDII榜', 'description': '投资海外的基金'},
     'rolling_upi': {'title': '滚动UPI榜', 'description': '近3年权益基金UPI排名'},
-    'stepwise_rising': {'title': '步步高升榜', 'description': '近三年 > 近两年 > 近一年，穿越周期验证实力，一眼锁定领涨龙头'},
+    'stepwise_rising': {
+        'title': '步步高升榜',
+        'description': '近三年 > 近两年 > 近一年，穿越周期验证实力，一眼锁定领涨龙头',
+    },
 }
 
 # 展示顺序：langya（默认榜）在最前，其余与 all 接口一致；未知榜追加在后，不丢数据。

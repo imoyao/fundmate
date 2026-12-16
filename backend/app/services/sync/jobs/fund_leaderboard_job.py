@@ -97,9 +97,7 @@ class FundLeaderboardSyncJob(SyncJob):
         self.logger.info(f'榜单快照完成：{len(boards)} 榜，写入 {len(records)} 行，跳过 {skipped} 行')
         return self._build_result()
 
-    def _to_records(
-        self, boards: List[Dict[str, Any]], fetched_at
-    ) -> Tuple[List[Dict[str, Any]], int]:
+    def _to_records(self, boards: List[Dict[str, Any]], fetched_at) -> Tuple[List[Dict[str, Any]], int]:
         """把解析结果摊成快照行；同批同键重复时后写覆盖（与 upsert 语义一致）。"""
         records: List[Dict[str, Any]] = []
         seen: Set[Tuple[str, str, Any]] = set()

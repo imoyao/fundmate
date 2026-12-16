@@ -229,7 +229,6 @@ const {
 .fp-table {
   width: 100%;
   font-size: var(--text-small);
-  border-collapse: collapse;
 
   th {
     padding: 10px;
