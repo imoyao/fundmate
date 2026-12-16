@@ -6,6 +6,8 @@
   「概览 / 深度 / 国家队ETF」，档位与 ?view= 查询参数双向同步。
   2026-12-15：原「行业情绪」一级 tab 撤销，行业恐贪快照并入深度档；
   旧 ?view=emotion 链接由 usePanelSwitch 回落到深度，本页面滚动定位到该区块。
+  2026-12-16：新增 ?focus=emotion|asset 区块深链，供系统侧（自选/产品页）一点
+  直达深度档具体区块（场景融合）；定位映射收口在 usePanelSwitch.resolveFocus。
 
   本文件**只做编排**（#980）：档位切换收口在 usePanelSwitch，数据与列表行为收口在
   useExploreWatchlist，温度数据收口在 useTemperatureOverview（单例），
@@ -156,7 +158,7 @@ import ExploreTemperatureDashboard from "./components/ExploreTemperatureDashboar
 import ExploreDetailPanel from "./components/ExploreDetailPanel.vue";
 import ExploreNationalTeamEtfPanel from "./components/ExploreNationalTeamEtfPanel.vue";
 import { useExploreWatchlist } from "./composables/useExploreWatchlist";
-import { usePanelSwitch } from "./exploreView/usePanelSwitch";
+import { usePanelSwitch, resolveFocus } from "./exploreView/usePanelSwitch";
 import ExplorePanelSwitch from "./exploreView/ExplorePanelSwitch.vue";
 import ExploreConvBanner from "./exploreView/ExploreConvBanner.vue";
 import ExploreAuthGuide from "./exploreView/ExploreAuthGuide.vue";
@@ -326,15 +328,16 @@ const onLogoClick = () => {
 };
 
 /**
- * 旧 ?view=emotion 链接兼容（2026-12-15）：行业恐贪已并入深度档，
- * usePanelSwitch 会把该 URL 归一到 detail；这里再改写 URL 并滚动定位到区块。
- * 与 goAssetOverview 同款双次定位：深度档懒挂载可能晚一帧。
+ * 区块深链定位（2026-12-16 场景融合）：`?focus=emotion|asset` 让系统侧一点
+ * 直达深度档的具体区块。同时兼容旧 `?view=emotion`（2026-12-15 恐贪并入深度档
+ * 前的链接）——它等价于 focus=emotion。
+ *
+ * 深度档懒挂载（detailMounted）可能晚一帧，故与 goAssetOverview 同款双次定位：
+ * nextTick + requestAnimationFrame，scrollIntoView 幂等，落空一次还有第二次。
  */
-const handleLegacyEmotionLink = () => {
-  if (route.query.view !== "emotion") return;
-  switchPanel("detail");
+const scrollToFocus = (anchorId: string) => {
   const scroll = () =>
-    document.getElementById("industry-emotion-anchor")?.scrollIntoView({
+    document.getElementById(anchorId)?.scrollIntoView({
       behavior: "smooth",
       block: "start"
     });
@@ -344,13 +347,26 @@ const handleLegacyEmotionLink = () => {
   });
 };
 
+const applyFocus = () => {
+  // 旧链接优先兼容：?view=emotion 归一到 detail 后由这里定位到情绪区块
+  const raw = route.query.view === "emotion" ? "emotion" : route.query.focus;
+  const target = resolveFocus(raw);
+  if (!target) return;
+  if (target.panel === "detail") assetAutoExpand.value = false;
+  switchPanel(target.panel);
+  scrollToFocus(target.anchorId);
+};
+
 // ================================================================
 // 生命周期
 // ================================================================
 onMounted(() => {
   startRealtime();
-  handleLegacyEmotionLink();
+  applyFocus();
 });
+
+// 同页 query 变化（如从系统标签带 ?focus= 进来、或在页内改 URL）也重新定位
+watch(() => route.query.focus, applyFocus);
 </script>
 
 <style lang="scss" scoped>
