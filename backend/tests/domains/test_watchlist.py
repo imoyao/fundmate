@@ -1195,10 +1195,12 @@ class TestHoldingGroupRealPositions:
             avg_price=3,
             current_price=3.1,
         )
-        db.add_all([
-            WatchlistItem(symbol='SH600519', market='SH', status='HOLDING'),
-            WatchlistItem(symbol='HK00700', market='HK', status='HOLDING'),
-        ])
+        db.add_all(
+            [
+                WatchlistItem(symbol='SH600519', market='SH', status='HOLDING'),
+                WatchlistItem(symbol='HK00700', market='HK', status='HOLDING'),
+            ]
+        )
         db.commit()
         maotai_id = db.query(WatchlistItem).filter_by(symbol='SH600519').one().id
         tencent_id = db.query(WatchlistItem).filter_by(symbol='HK00700').one().id
@@ -1217,15 +1219,11 @@ class TestHoldingGroupRealPositions:
         assert {d['symbol'] for d in resp.get_json()['data']} == {'SH600519'}
 
         # 多选标签 OR 语义：两行都在
-        resp = _get(
-            client, '/api/watchlist/items/', {'status': 'HOLDING', 'tag_ids': f'{core_id},{watch_id}'}
-        )
+        resp = _get(client, '/api/watchlist/items/', {'status': 'HOLDING', 'tag_ids': f'{core_id},{watch_id}'})
         assert {d['symbol'] for d in resp.get_json()['data']} == {'SH600519', 'HK00700'}
 
         # 导出同口径：导出当前筛选只含被选标签的行
-        resp = client.get(
-            '/api/watchlist/items/export/', query_string={'status': 'HOLDING', 'tag_ids': core_id}
-        )
+        resp = client.get('/api/watchlist/items/export/', query_string={'status': 'HOLDING', 'tag_ids': core_id})
         assert resp.status_code == 200
         assert b'SH600519' in resp.data
         assert b'HK00700' not in resp.data
