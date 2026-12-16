@@ -5,10 +5,17 @@ import base64
 import hashlib
 import json
 
+import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from app.services.connectors import ttskill
+
+
+@pytest.fixture(autouse=True)
+def _no_request_throttle(monkeypatch):
+    """单测不测节流本身（另有用例），全局关掉最小间隔避免每用例 sleep 0.6s。"""
+    monkeypatch.setattr(ttskill, '_MIN_REQUEST_INTERVAL', 0)
 
 
 class _FakeResponse:
@@ -248,3 +255,18 @@ def test_invoke_skill_429_exhausts_retries(monkeypatch):
         assert len(calls) == ttskill._RATE_LIMIT_MAX_RETRIES
     else:
         raise AssertionError('持续 429 应抛 _RateLimited')
+
+
+def test_throttle_enforces_min_interval(monkeypatch):
+    """主动限速：连续两次 _throttle 至少间隔 _MIN_REQUEST_INTERVAL（用假时钟，不等真实时间）。"""
+    clock = {'now': 100.0}
+    sleeps = []
+    monkeypatch.setattr(ttskill.time, 'monotonic', lambda: clock['now'])
+    monkeypatch.setattr(ttskill.time, 'sleep', lambda d: (sleeps.append(d), clock.__setitem__('now', clock['now'] + d)))
+    monkeypatch.setattr(ttskill, '_MIN_REQUEST_INTERVAL', 0.6)
+    # 重置全局状态，隔离其它用例
+    monkeypatch.setattr(ttskill, '_last_request_at', 0.0)
+    ttskill._throttle()
+    clock['now'] += 0.1
+    ttskill._throttle()
+    assert sleeps and sleeps[-1] >= 0.45, sleeps  # 约 0.5s 补齐到 0.6s 间隔
