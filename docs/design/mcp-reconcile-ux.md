@@ -33,7 +33,7 @@
 | 5 | `cost_diff` | 通常无需处理 | **收起**（露 1 条 + 展开） | 上游成本常含费用，未必记错 |
 | 6 | `match` | 无需处理 | **摘要 1 行**（不可展开） | 一致项不是待办 |
 
-旧顺序 `only_upstream → only_local → quantity_diff → ...` 是 #3328 初版按枚举写死的，
+旧顺序 `only_upstream → only_local → quantity_diff → ...` 是 GitHub #3328 初版按枚举写死的，
 `reconcileGroups.spec.ts` 里那条「按该先处理的顺序」断言实际钉的是旧枚举序。本次是**有意的
 产品决策变更**，同步更新该断言期望值——不是放宽用例，是契约本身改了。
 

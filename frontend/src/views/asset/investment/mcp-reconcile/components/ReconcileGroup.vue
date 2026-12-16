@@ -273,6 +273,7 @@ const ledgerLink = computed(() => ({
   margin-top: var(--space-2);
 }
 
+/* breakpoint-allow: 三列（标的｜上游→本地｜差异+去核对）收单列的布局级阈值，900 不在断点表；映射 lg(1024) 会让 901–1024 过早折行 */
 @media (width <= 900px) {
   .recon-row {
     grid-template-columns: minmax(0, 1fr);

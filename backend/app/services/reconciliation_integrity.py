@@ -167,7 +167,7 @@ def assert_supplement_is_new(db: Session, family_id: int, data: dict) -> None:
         dup_day = as_day(dup.confirm_date) or as_day(dup.trade_date)
         raise ValueError(
             f'这笔已经记过了：流水 #{dup.id}（{dup_day} {dup.txn_type} '
-            f'{Money.min_unit_to_shares(dup.quantity)} 份 @ {Money.price_units_to_yuan(dup.price)} 元）。'
+            f'{Money.min_unit_to_shares(dup.quantity)} 份 · 成交价 ¥{Money.price_units_to_yuan(dup.price)}）。'
             '重复录入会把同一笔经济事件记两遍（卖出双计、盈亏失真）；'
             '若那一笔本身有误，请到「交易记录」改它，不要在这里再录一笔。'
         )
