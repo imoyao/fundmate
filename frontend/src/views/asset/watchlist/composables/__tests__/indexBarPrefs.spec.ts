@@ -222,10 +222,10 @@ describe("指数选择：云端同步（2026-12-15 上云）", () => {
   });
 
   it("云端较新 → 云端值胜出并回写本地信封", async () => {
-    m.store.set(
-      KEY_SELECTION,
-      { value: { keys: ["sh000001"] }, updated_at: 1000 }
-    );
+    m.store.set(KEY_SELECTION, {
+      value: { keys: ["sh000001"] },
+      updated_at: 1000
+    });
     m.getPref.mockResolvedValueOnce({
       data: {
         key: KEY_SELECTION,

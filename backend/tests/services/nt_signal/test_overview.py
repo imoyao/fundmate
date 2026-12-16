@@ -14,10 +14,10 @@ from app.services.nt_signal import overview
 
 def _dashboard(z_by_cat, day='2026-12-12', watch=None):
     cats = [{'id': cid, 'name': cid, 'is_watch': False} for cid in z_by_cat]
-    for cid in (watch or []):
+    for cid in watch or []:
         cats.append({'id': cid, 'name': cid, 'is_watch': True})
     series = {cid: {'z': [z]} for cid, z in z_by_cat.items()}
-    for cid in (watch or []):
+    for cid in watch or []:
         series[cid] = {'z': [99.0]}  # 观察层类别即便 z 极大也不参与概览口径
     return {
         'dates': [day],
@@ -34,8 +34,10 @@ def test_summarize_anomaly_buy():
     out = overview.summarize(dash)
     assert out['signal_date'] == '2026-12-12'
     assert out['top_mover'] == {
-        'category': 'csi500', 'name': 'csi500',
-        'direction': 'buy', 'z': 3.2,
+        'category': 'csi500',
+        'name': 'csi500',
+        'direction': 'buy',
+        'z': 3.2,
     }
     assert out['max_level'] == 'P2'
 

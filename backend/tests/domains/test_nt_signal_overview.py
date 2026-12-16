@@ -38,7 +38,10 @@ def test_overview_returns_summary(client, monkeypatch):
     data = resp.get_json()['data']
     assert data['signal_date'] == '2026-12-12'
     assert data['top_mover'] == {
-        'category': 'hs300', 'name': '沪深300', 'direction': 'buy', 'z': 3.2,
+        'category': 'hs300',
+        'name': '沪深300',
+        'direction': 'buy',
+        'z': 3.2,
     }
     assert data['max_level'] == 'P2'
 
