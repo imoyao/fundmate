@@ -15,6 +15,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import secrets
 import time
 from typing import Any, Dict, Optional
@@ -102,6 +103,44 @@ def _encode_body(payload: Optional[Dict[str, Any]]) -> bytes:
     return json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
 
 
+#: 上游错误响应里可能承载「错误码」的字段（只记键名/码值，不记 token/密文）。
+_ERROR_CODE_KEYS = ('detail', 'msg', 'code', 'message', 'error', 'errcode', 'errno')
+_TOKEN_PATTERN = re.compile(r'(bearer\s+)\S+', re.IGNORECASE)
+_JWT_PATTERN = re.compile(r'^eyJ[A-Za-z0-9._-]+$')
+
+
+def _safe_error_code(value: Any) -> str:
+    """错误码值脱敏：Bearer/JWT token 形态打码后截断，避免回显凭据。"""
+    text = str(value)
+    text = _TOKEN_PATTERN.sub(r'\1[redacted]', text)
+    if _JWT_PATTERN.match(text.strip()):
+        return '[redacted]'
+    return text[:120]
+
+
+def _log_upstream_error(status_code: int, error_payload: Any) -> None:
+    """记录上游 4xx/5xx 的字段名与错误码值（凭据脱敏），供定位 401 根因。
+
+    上游 401 若把错误码放在 ``code``/``message`` 而非 ``detail``/``msg``，旧逻辑
+    取不到 detail → 落入通用 HTTP 401 文案且无日志，无法区分授权过期/风控/参数错误。
+    这里把「响应结构 + 码值」记下来；异常对象与对外文案仍不含原文。
+    """
+    if not isinstance(error_payload, dict):
+        logger.warning('上游 Skill 网关返回 HTTP {}（响应非 JSON 对象，无法提取错误码）', status_code)
+        return
+    codes = {
+        key: _safe_error_code(error_payload[key])
+        for key in _ERROR_CODE_KEYS
+        if key in error_payload and error_payload[key] not in (None, '')
+    }
+    logger.warning(
+        '上游 Skill 网关返回 HTTP {}：响应字段={}，错误码={}',
+        status_code,
+        sorted(str(key) for key in error_payload.keys()),
+        codes or '(未匹配到已知错误码字段)',
+    )
+
+
 def _request_json(
     method: str,
     url: str,
@@ -131,6 +170,8 @@ def _request_json(
                 detail = str(error_payload.get('detail') or error_payload.get('msg') or '')
         except ValueError:
             detail = ''
+            error_payload = None
+        _log_upstream_error(response.status_code, error_payload)
         if response.status_code == 401 and detail in ('token_expired', 'invalid_token', 'invalid_session'):
             raise ConnectorAuthError('授权已过期，请重新扫码登录')
         raise ConnectorError(f'上游 Skill 网关返回错误（HTTP {response.status_code}）')

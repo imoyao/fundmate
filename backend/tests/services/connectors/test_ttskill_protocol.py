@@ -114,3 +114,48 @@ def test_unwrap_result_rejects_business_failure():
         assert '上游业务失败' in str(exc)
     else:
         raise AssertionError('应抛 ConnectorError')
+
+
+def test_safe_error_code_redacts_tokens():
+    assert ttskill._safe_error_code('Bearer abcd1234secret') == 'Bearer [redacted]'
+    assert ttskill._safe_error_code('eyJhbGciOiJIUzI1NiJ9.abc.def') == '[redacted]'
+    assert ttskill._safe_error_code('invalid_session') == 'invalid_session'
+    assert ttskill._safe_error_code('x' * 200) == 'x' * 120
+
+
+def test_upstream_error_log_records_fields_without_leaking_token(monkeypatch):
+    captured = []
+    monkeypatch.setattr(ttskill.logger, 'warning', lambda fmt, *args: captured.append((fmt, args)))
+    # 上游把错误码放在 code/message（非 detail/msg）→ 日志应记录键名与码值
+    ttskill._log_upstream_error(401, {'code': 10001, 'message': 'Bearer leaked-token', 'traceId': 'abc'})
+    assert captured, '应记录一条上游错误日志'
+    fmt, args = captured[-1]
+    assert args[0] == 401
+    assert 'code' in args[1] and 'message' in args[1] and 'traceId' in args[1]
+    assert 'leaked-token' not in str(args)
+    assert '[redacted]' in str(args)
+
+
+def test_generic_401_still_raises_connector_error(monkeypatch):
+    """非白名单错误码的 401 保持原行为（通用文案），不误判成授权过期。"""
+
+    def fake_request(method, url, data=None, headers=None, timeout=None):
+        return _FakeResponse(401, {'code': 10001, 'message': 'signature invalid'})
+
+    monkeypatch.setattr(ttskill.requests, 'request', fake_request)
+    monkeypatch.setattr(ttskill.logger, 'warning', lambda *a, **k: None)
+    try:
+        ttskill.invoke_skill(
+            'token',
+            'ses_1',
+            ttskill.generate_device_key()['device_private_key_pem'],
+            skill_id='TRADE_QUERY',
+            skill_version='1.1.0',
+            action='trade_detail',
+        )
+    except ttskill.ConnectorAuthError:
+        raise AssertionError('非白名单 401 不应误判为授权过期')
+    except ttskill.ConnectorError as exc:
+        assert 'HTTP 401' in str(exc)
+    else:
+        raise AssertionError('应抛 ConnectorError')

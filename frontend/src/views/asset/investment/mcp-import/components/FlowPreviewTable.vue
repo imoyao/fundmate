@@ -76,14 +76,14 @@
             <ImportStatusTag
               variant="danger"
               interactive
-              :title="asRow(row).error || undefined"
-              :aria-label="`无法导入：${asRow(row).error}`"
+              :title="friendlyError(asRow(row).error)"
+              :aria-label="`无法导入：${friendlyError(asRow(row).error)}`"
             >
               无法导入
             </ImportStatusTag>
           </template>
           <p class="flow-error__title">无法导入的原因</p>
-          <p class="flow-error__text">{{ asRow(row).error }}</p>
+          <p class="flow-error__text">{{ friendlyError(asRow(row).error) }}</p>
           <template v-if="rawEntries(asRow(row)).length">
             <p class="flow-error__title flow-error__title--sub">
               上游原始数据{{
@@ -128,7 +128,12 @@ import ProductDisplay from "@/components/ProductDisplay/index.vue";
 import ImportStatusTag from "@/views/asset/investment/import/components/ImportStatusTag.vue";
 import { useEnumLabels } from "@/composables/useEnumLabels";
 import { PRICE_PLACEHOLDER, formatPrice } from "@/utils/pricePrecision";
-import { buildRawCopyText, type RawEntry as RawEntryOf } from "./flowErrorCopy";
+import {
+  buildRawCopyText,
+  buildRawEntries,
+  friendlyError,
+  type RawEntry as RawEntryOf
+} from "./flowErrorCopy";
 import type { KeyedFlowRow } from "../mcpFlowTypes";
 
 defineOptions({ name: "McpFlowPreviewTable" });
@@ -205,54 +210,11 @@ function priceText(row: KeyedFlowRow): string {
   return row.price ? formatPrice(row.price, row.type) : PRICE_PLACEHOLDER;
 }
 
-/** 上游原始字段的展示顺序与中文名（错误行「这条是什么数据」用） */
-const RAW_FIELDS: [string, string][] = [
-  ["opName", "上游操作名"],
-  ["entryDate", "成交日期"],
-  ["confirmDate", "确认日期"],
-  ["stockCode", "证券代码"],
-  ["fundCode", "基金代码"],
-  ["stockName", "证券名称"],
-  ["fundName", "基金名称"],
-  ["entryCount", "数量"],
-  ["transCount", "份额"],
-  ["entryPrice", "单价"],
-  ["entryMoney", "金额"],
-  ["transAmount", "金额"],
-  ["entryCost", "成本金额"],
-  ["feeTotal", "费用合计"],
-  ["remark", "备注"]
-];
-
-/** 上游协议字段：对用户没有解释价值（状态位/费率空位），不列 */
-const RAW_HIDDEN = new Set([
-  "accountType",
-  "valid",
-  "future",
-  "transferFeeRate",
-  "commissionRate"
-]);
-
 type RawEntry = RawEntryOf;
 
+/** 字段映射/过滤口径已抽到 flowErrorCopy.ts（可单测），这里只做行 → raw 的适配 */
 function rawEntries(row: KeyedFlowRow): RawEntry[] {
-  const raw = row.raw;
-  if (!raw) return [];
-  const entries: RawEntry[] = [];
-  const listed = new Set<string>();
-  const push = (key: string, label: string): void => {
-    const value = raw[key];
-    if (value === null || value === undefined || String(value).trim() === "") {
-      return;
-    }
-    entries.push({ label, value: String(value) });
-    listed.add(key);
-  };
-  RAW_FIELDS.forEach(([key, label]) => push(key, label));
-  Object.keys(raw)
-    .filter(key => !listed.has(key) && !RAW_HIDDEN.has(key))
-    .forEach(key => push(key, key));
-  return entries;
+  return buildRawEntries(row.raw);
 }
 
 /** P4 §2.3：原始数据复制为 TSV（键\t值），可贴 Excel / 备注核对 */

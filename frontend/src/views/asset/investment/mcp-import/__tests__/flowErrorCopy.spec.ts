@@ -7,7 +7,11 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { buildRawCopyText } from "../components/flowErrorCopy";
+import {
+  buildRawCopyText,
+  buildRawEntries,
+  friendlyError
+} from "../components/flowErrorCopy";
 
 describe("buildRawCopyText：错误行原始数据复制文本", () => {
   it("空 entries 返回 null（组件据此提示，不复制空串）", () => {
@@ -27,5 +31,69 @@ describe("buildRawCopyText：错误行原始数据复制文本", () => {
     expect(buildRawCopyText([{ label: "备注", value: "a\nb" }])).toBe(
       "备注\ta\nb"
     );
+  });
+});
+
+describe("friendlyError：技术错误文案人话化", () => {
+  it("HTTP 401 翻成可重试的中文引导，不暴露业务键/状态码", () => {
+    const text = friendlyError("上游 Skill 网关返回错误（HTTP 401）");
+    expect(text).not.toContain("HTTP");
+    expect(text).not.toContain("Skill");
+    expect(text).toContain("刷新重试");
+  });
+
+  it("未知文案原样返回，空值给兜底句", () => {
+    expect(friendlyError("上游详情缺少确认日期，未生成导入行")).toBe(
+      "上游详情缺少确认日期，未生成导入行"
+    );
+    expect(friendlyError(null)).toContain("请稍后重试");
+  });
+});
+
+describe("buildRawEntries：原始数据业务键中文化", () => {
+  it("天天基金业务键翻成中文，按映射表顺序优先展示", () => {
+    const entries = buildRawEntries({
+      statusText: "成功",
+      businessType: "卖出回活期宝(有调增)",
+      businessCode: "8151",
+      tradeId: "c3925a42",
+      detail_error: "上游 Skill 网关返回错误（HTTP 401）",
+      fundName: "易方达供给改革混合A",
+      confirmCount: "292.82元",
+      tradeTime: "2026-04-30 13:47:15",
+      onWay: false
+    });
+    const labels = entries.map(item => item.label);
+    expect(labels).toEqual([
+      "业务类型",
+      "业务代码",
+      "确认份额/金额",
+      "基金名称",
+      "交易号",
+      "交易时间",
+      "交易状态",
+      "在途",
+      "详情获取失败原因"
+    ]);
+    expect(labels.join()).not.toMatch(/business|onWay|tradeId|detail_error/);
+    expect(entries.find(item => item.label === "在途")?.value).toBe("否");
+  });
+
+  it("空占位符与隐私字段被过滤，未知键兜底键名", () => {
+    const entries = buildRawEntries({
+      fundCode: "002910",
+      confirmCount: "--",
+      accountType: "x",
+      someNewKey: "v"
+    });
+    expect(entries).toEqual([
+      { label: "基金代码", value: "002910" },
+      { label: "someNewKey", value: "v" }
+    ]);
+  });
+
+  it("非对象 raw 返回空数组", () => {
+    expect(buildRawEntries(null)).toEqual([]);
+    expect(buildRawEntries("x")).toEqual([]);
   });
 });
