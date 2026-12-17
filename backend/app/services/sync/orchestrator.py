@@ -51,6 +51,7 @@ from app.services.sync.jobs.advisor_portfolio_job import AdvisorPortfolioSyncJob
 from app.services.sync.jobs.advisor_portfolio_nav_job import AdvisorPortfolioNavSyncJob
 from app.services.sync.jobs.amac_institution_job import AmacInstitutionJob
 from app.services.sync.jobs.asset_snapshot_job import AssetSnapshotJob
+from app.services.sync.jobs.blackhorse_candidate_job import BlackhorseCandidateSyncJob
 from app.services.sync.jobs.bond_adjust_log_job import BondAdjustLogSyncJob
 from app.services.sync.jobs.channel_link_job import ChannelLinkSyncJob
 from app.services.sync.jobs.convertible_bond_job import ConvertibleBondSyncJob
@@ -390,6 +391,10 @@ class DataSyncOrchestrator:
         # 数据源，NullAdapter 占位）。整体拉取、不逐标的，target_kind=None、不入
         # SYMBOL_BACKFILL_JOBS；写入按 (board_key, fund_code, as_of) 幂等覆盖。
         self.jobs['fund_leaderboard'] = FundLeaderboardSyncJob(self.db)
+        # #3718：黑马经理候选池——本地粗筛后逐人调 fundfof 任期接口（季度刷新），
+        # 结果落 blackhorse_candidates 快照；请求路径只读该表。target_kind=None、
+        # 不入 SYMBOL_BACKFILL_JOBS（候选池由 job 自己按规模/入行年限粗筛限量）。
+        self.jobs['blackhorse_candidate'] = BlackhorseCandidateSyncJob(self.db)
         self.jobs['temperature'] = TemperatureJob(NullAdapter(), self.db)
         # #2494：乖离率（31 个申万一级 + 6 个宽基，**固定清单**）——只注册、不调度。
         # 注册解决两件事：sync_logs 里有自己的一行（此前结果只以一条 summary 挂在

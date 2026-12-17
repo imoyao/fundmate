@@ -171,6 +171,10 @@ ENV_NT_SIGNAL_CRON = 'SCHEDULER_NT_SIGNAL_CRON'
 # 外部源自身可一键关停（FUND_LEADERBOARD_ENABLED）；这里是调度层开关。
 ENV_FUND_LEADERBOARD_ENABLED = 'SCHEDULER_FUND_LEADERBOARD_ENABLED'
 ENV_FUND_LEADERBOARD_CRON = 'SCHEDULER_FUND_LEADERBOARD_CRON'
+# #3718：黑马候选池预计算（季度，逐人打 fundfof 任期接口）。外部源自身的
+# `BLACKHORSE_FUNDOF_ENABLED` 可一键停；这里是调度层开关。
+ENV_BLACKHORSE_CANDIDATE_ENABLED = 'SCHEDULER_BLACKHORSE_CANDIDATE_ENABLED'
+ENV_BLACKHORSE_CANDIDATE_CRON = 'SCHEDULER_BLACKHORSE_CANDIDATE_CRON'
 
 DEFAULT_TIMEZONE = 'Asia/Shanghai'
 # 温度计：集思录中位 PB / 韭圈儿 / 行业拥挤度盘后即出
@@ -292,6 +296,10 @@ DEFAULT_ORPHAN_BACKFILL_CRON = '30 23 * * *'
 DEFAULT_FUND_MANAGER_CRON = '5 2 2 1,4,7,10 *'
 DEFAULT_FUND_SCALE_CRON = '20 2 2 1,4,7,10 *'
 DEFAULT_MANAGER_TENURE_CRON = '35 2 2 1,4,7,10 *'
+# #3718：黑马候选池季度预计算，排在同一季度窗口最后（50 2 2 1,4,7,10 *），
+# 让 #3716 的 fund_manager / fund_scale / manager_tenure 三项先把本地数据补齐；
+# 候选粗筛读的就是 managers.sum_scale / appointment_date。休市照跑（理由见下）。
+DEFAULT_BLACKHORSE_CANDIDATE_CRON = '50 2 2 1,4,7,10 *'
 
 # backend/ 目录（app/services/daily_scheduler.py → parents[2]）
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -636,6 +644,17 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         '基金经理任期季度回填（持仓∪自选池逐只 F10，限量；#3716）',
     ),
     (
+        # #3718：黑马候选池，target_kind=None —— 候选由 job 自扫本地经理表按
+        # 规模/入行年限粗筛（最多 400 位），不是持仓∪自选代码池；也不吃 fund/etf
+        # 目标。排在 #3716 三项之后，读的正是它们刚补齐的规模/任职日。
+        'blackhorse_candidate',
+        ENV_BLACKHORSE_CANDIDATE_ENABLED,
+        ENV_BLACKHORSE_CANDIDATE_CRON,
+        DEFAULT_BLACKHORSE_CANDIDATE_CRON,
+        None,
+        '黑马经理候选池季度预计算（fundfof 任期年化 + 规模门槛，探市只读缓存；#3718）',
+    ),
+    (
         # 资产快照落账（#2132 / D63）：target_kind=None —— 与目标池无关，纯本地计算
         # （家庭/账户两级当日账面值 + 当日货基收益），零外部请求。
         # 纳回本机每日调度的理由（实测，2026-10-21）：此前 D21 把它排除在外、
@@ -911,6 +930,10 @@ REST_DAY_JOB_NAMES: frozenset = frozenset(
         'fund_manager',
         'fund_scale',
         'manager_tenure',
+        # #3718：季度触发日撞周末/节假日时若跳过，一年 4 次会漏 1~2 次，
+        # 下一次窗口要等 3 个月。候选池按 (mgr_id, as_of) 幂等覆盖，休市空跑也只是
+        # 一次粗筛查库，故休市照跑。
+        'blackhorse_candidate',
     }
 )
 
