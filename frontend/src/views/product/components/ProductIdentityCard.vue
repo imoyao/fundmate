@@ -92,6 +92,15 @@ const hasIdentity = computed(() => hasIdentityFacts(props.product));
         <dt class="product-detail__fact-label">持仓</dt>
         <dd class="product-detail__fact-value">已持有</dd>
       </div>
+      <!-- 申万行业背景指标（2026-12-16）：股票/ETF 单行业，作为概览卡的一个
+           事实项塞进来，不独占整行卡片；基金/指数多行业仍走完整「市场背景」卡。
+           取数与口径见 useMarketContext / ProductMarketContextSection(compact)。 -->
+      <div v-if="$slots.marketContext" class="product-detail__fact">
+        <dt class="product-detail__fact-label">申万行业</dt>
+        <dd class="product-detail__fact-value">
+          <slot name="marketContext" />
+        </dd>
+      </div>
     </dl>
   </CardBlock>
 </template>
