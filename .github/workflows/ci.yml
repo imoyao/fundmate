@@ -423,6 +423,14 @@ jobs:
       - name: 扫描裸栏间分割线回潮（阻断）
         run: python scripts/guard_col_divider.py
 
+      # 详情页身份去重守卫（2026-12-17 用户反馈「基金/投顾/股票/经理各页重复」）：
+      # 名称/品类/代码是页头与识别卡的职责，正文 facts-grid 再摆一格「指数名称
+      # profile.name」「品类 assetTypeLabel」就是同一身份说两次。本守卫扫全部品类，
+      # 防第 3 处长出来；判据边界（细粒度属性放行）见脚本 docstring。
+      # 同属「前端设计语言回潮」一类，并入本 job，不动 gate.needs。
+      - name: 详情页身份去重守卫（阻断）
+        run: python scripts/guard_detail_identity.py
+
       # 表头吸顶守卫（#3200）：自建 <table> + 表头 position:sticky + 容器裸 overflow-x:auto
       # 是结构性死冲突——x 轴 auto 已足够让该容器成为 sticky 的截断点，纵向写 visible / clip
       # 都救不回来（实测表头 top=494px 跟着页面滚走，样式全「写对了」）。同类优选已迁 el-table，

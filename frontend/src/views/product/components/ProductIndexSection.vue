@@ -109,13 +109,10 @@ watch(() => props.symbol, load, { immediate: true });
     </p>
 
     <template v-else>
+      <!-- 身份归页头（#2107 / 设计 §7.8）：指数名称与 headerTitle 同源，
+           正文再摆一格「指数名称 {{ profile.name }}」就是同一值说两次，删。
+           发布机构是细粒度属性，与页头品类不同值，保留。 -->
       <dl class="facts-grid">
-        <div class="facts-grid__cell">
-          <dt class="facts-grid__label">指数名称</dt>
-          <dd class="facts-grid__value facts-grid__value--strong">
-            {{ profile.name || DASH }}
-          </dd>
-        </div>
         <div class="facts-grid__cell">
           <dt class="facts-grid__label">发布机构</dt>
           <dd class="facts-grid__value">
