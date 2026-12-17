@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import RiseFallText from "@/components/RiseFallText/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
-import { assetTypeLabel, useEnumLabels } from "@/composables/useEnumLabels";
+import { useEnumLabels } from "@/composables/useEnumLabels";
 import { getStockProfile, type StockProfileResult } from "@/api/products";
 
 /**
@@ -215,14 +215,11 @@ watch(() => [props.symbol, props.market], load, { immediate: true });
 
       <p v-else class="section-footnote">暂无行情数据，区间统计不可用</p>
 
-      <!-- 基本资料：与行情独立，行情缺失也该看得到 -->
+      <!-- 基本资料：与行情独立，行情缺失也该看得到。
+           身份归页头（设计 §7.8）：「品类 {{ assetTypeLabel }}」与 headerSubtitle
+           同源同值，正文再摆一格就是复述，删。市场/币种/行业是细粒度属性，
+           与页头品类不同值，保留。 -->
       <dl class="facts-grid">
-        <div class="facts-grid__cell">
-          <dt class="facts-grid__label">品类</dt>
-          <dd class="facts-grid__value">
-            {{ assetTypeLabel(profile.asset_type) || DASH }}
-          </dd>
-        </div>
         <div class="facts-grid__cell">
           <dt class="facts-grid__label">市场</dt>
           <dd class="facts-grid__value">

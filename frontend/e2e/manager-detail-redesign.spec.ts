@@ -5,8 +5,8 @@ import { injectSupabaseSession } from "./support/session";
  * 基金经理详情页重设计（2026-12-17，方案 v5 路径 A）回归网。
  *
  * 钉住四件「看代码像改好了、真跑可能没改」的事：
- * 1. **去重**：姓名在整张经理卡里只出现一次；「最佳回报」数值只出现一次；
- *    基金名只在任职基金列表出现，重仓区标题不再重复它。
+ * 1. **去重**：姓名只由 PageHeaderBar 页头给出，经理卡内零次（#2107）；
+ *    「最佳回报」数值只出现一次；基金名只在任职基金列表出现，重仓区标题不再重复它。
  * 2. **风格标签上移**：风格胶囊渲染在指标条之前（头部），且重仓区不再有第二份。
  * 3. **问一问他**：头部按钮点击后落到 `/agent/chat`，query 带 from=manager、
  *    name=经理名；输入框预填经理语义问题（任职回报/回撤），不带 MGR_ 哈希。
@@ -15,7 +15,8 @@ import { injectSupabaseSession } from "./support/session";
  *
  * 接口全部 page.route 打桩（docs/dev/frontend-e2e.md §7），不依赖后端。
  * 反向验证：
- * - 恢复 Identity 里删掉的「{{name}} 的现任基金最佳回报」文案 → 去重用例红；
+ * - 在 Identity 卡内恢复姓名 span / 恢复「{{name}} 的现任基金最佳回报」文案 → 去重用例红；
+ * - 去掉标签区浅底或把 identity 间距改回 28px → 标签区用例红；
  * - 把风格胶囊移回 ManagerHoldings → 上移用例红；
  * - 把 from 改回 watchlist → 问一问他用例红；
  * - 去掉基金详情的经理 RouterLink → 反向跳转用例红。
@@ -248,14 +249,17 @@ test.describe("基金经理详情页重设计（方案 v5 路径 A）", () => {
     await stubApi(page);
   });
 
-  test("去重：姓名/最佳回报各一次，基金名不在重仓区重复", async ({ page }) => {
+  test("去重：姓名只在页头，卡内不重复；最佳回报/基金名各一次", async ({
+    page
+  }) => {
     await page.goto(`/#/manager/${MGR_SYMBOL}`);
     const card = page.locator(".mgr-section");
     await expect(card).toBeVisible({ timeout: 60_000 });
-    await expect(page.locator(".mgr-section__name")).toHaveText(MGR_NAME);
 
-    // 姓名只在身份行出现一次（旧版「{name} 的现任基金最佳回报」文案已删）
-    expect(await card.getByText(MGR_NAME, { exact: true }).count()).toBe(1);
+    // #2107：页头给名称+品类，卡内再排一次即纯重复。姓名只在页头出现
+    await expect(page.locator(".page-header__title")).toContainText(MGR_NAME);
+    await expect(page.locator(".mgr-section__name")).toHaveCount(0);
+    expect(await card.getByText(MGR_NAME, { exact: true }).count()).toBe(0);
     // 最佳回报数值只出现一次（旧版指标卡 + 文案各一次）
     expect(await card.getByText(BEST_RETURN, { exact: true }).count()).toBe(1);
     // 基金名只在任职基金列表出现；重仓区标题不再带基金名
@@ -284,6 +288,20 @@ test.describe("基金经理详情页重设计（方案 v5 路径 A）", () => {
     await expect(page.locator(".mgr-section__style-badge.is-key")).toHaveCount(
       1
     );
+
+    // UI 精修：标签区是独立浅底块；身份行与标签属同组（8px），
+    // 标签到指标才拉开（20px）——防「组内 28px / 组间 12px」节奏倒挂回潮
+    const stylesBg = await page
+      .locator(".mgr-section__styles")
+      .evaluate(e => getComputedStyle(e).backgroundColor);
+    expect(stylesBg).not.toBe("rgba(0, 0, 0, 0)");
+    const identityGap = await page
+      .locator(".mgr-section__identity")
+      .evaluate(e => parseFloat(getComputedStyle(e).marginBottom));
+    const metricsGap = await page
+      .locator(".mgr-section__metrics")
+      .evaluate(e => parseFloat(getComputedStyle(e).marginTop));
+    expect(identityGap).toBeLessThan(metricsGap);
 
     const stylesTop = await page
       .locator(".mgr-section__styles")

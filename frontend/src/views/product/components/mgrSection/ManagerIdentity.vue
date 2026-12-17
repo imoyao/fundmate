@@ -23,7 +23,8 @@ import {
  * 前端再写一次 ÷365 就是要消灭的那种重复，口径迟早漂移。
  *
  * 重设计要点（方案 v5 §5）：
- * - **去重**：姓名只在此出现一次，删掉旧版「{{name}} 的现任基金最佳回报 …」整行；
+ * - **去重**：姓名由 PageHeaderBar 页头承担（#2107：卡内再排一次即纯重复），
+ *   本卡只留公司消歧 + 问这个；删掉旧版「{{name}} 的现任基金最佳回报 …」整行；
  *   「最佳回报」数值只在指标条出现一次。
  * - **风格标签上移**：风格胶囊紧跟身份行，不再压在重仓区底部（style_labels 来自
  *   holdings 端点，由父组件透传；缺席即不渲染整行，不留空壳）。
@@ -110,9 +111,10 @@ function askAboutManager() {
 </script>
 
 <template>
-  <!-- 身份行：姓名 + 公司（重名靠公司消歧）+ 行内「问这个」操作 -->
+  <!-- 身份行：公司（重名消歧）+ 行内「问这个」操作。姓名不在这里重复：
+       #2107 已定「页头给出名称与品类，卡内再排一次是纯重复」，
+       页头 PageHeaderBar 已经渲染了经理名与「基金经理」副标。 -->
   <div class="mgr-section__identity">
-    <span class="mgr-section__name">{{ profile.name || DASH }}</span>
     <span class="mgr-section__company">{{ profile.company || DASH }}</span>
     <button
       type="button"

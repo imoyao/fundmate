@@ -5,27 +5,26 @@
 // 改一个字号只改这里，不会出现「改了两处漏一处」的局部漂移。
 // 引用写 `@use "./mgr-base";`（带下划线的 partial，引用时不写下划线、不写扩展名）。
 .mgr-section {
+  /* 身份行：姓名由页头给出，卡内只有公司（消歧）+ 问这个。
+     与紧随其后的风格标签属同一信息组，组距用 --space-2（8px），
+     不再用 --space-6(28px) 把同组内容劈成两截（design.md Spacing）。 */
   &__identity {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2) var(--space-6);
-    align-items: baseline;
-    margin-bottom: var(--space-6);
-  }
-
-  &__name {
-    font-size: var(--text-num-strong);
-    font-weight: 600;
-    color: var(--text-primary);
+    gap: var(--space-2) var(--space-4);
+    align-items: center;
+    margin-bottom: var(--space-2);
   }
 
   &__company {
-    font-size: var(--text-label);
-    color: var(--text-tertiary-ink);
+    font-size: var(--text-small);
+    font-weight: 500;
+    color: var(--text-secondary);
   }
 
+  /* 指标区与身份/标签组之间拉开一档：--space-5（20px，段落间距） */
   &__metrics {
-    margin-bottom: var(--space-3);
+    margin-top: var(--space-5);
   }
 
   /* 行内「问这个」（2026-12-17）：头部小按钮，跳精灵页并预填经理语义问题。
@@ -56,12 +55,15 @@
     color: var(--text-tertiary);
   }
 
-  /* 履历原文（FOF back_ground）：可追溯的定性文字，副文本层级 */
+  /* 履历原文（FOF back_ground）：可追溯的定性文字，副文本层级。
+     左侧细线建立「来源文本」层级，不靠加大字号/变色抢指标位的注意力。 */
   &__bio {
-    margin: var(--space-3) 0 0;
+    padding: var(--space-1) 0 var(--space-1) var(--space-3);
+    margin: var(--space-4) 0 0;
     font-size: var(--text-label);
-    line-height: 1.7;
+    line-height: 1.75;
     color: var(--text-secondary);
+    border-left: 2px solid var(--border-subtle);
   }
 
   /* FOF 出处行：工具契约 display_required，品牌名原样保留、页脚低调呈现 */
@@ -74,7 +76,7 @@
 
   &__note {
     padding: var(--space-2) var(--space-3);
-    margin: var(--space-3) 0 0;
+    margin: var(--space-compact) 0 0;
     font-size: var(--text-label);
     line-height: 1.6;
     color: var(--text-secondary);
@@ -82,9 +84,10 @@
     border-radius: var(--radius-sm);
   }
 
+  /* 任职基金 / 重仓是与画像不同的信息块，按 design.md「大块 32px」分隔 */
   &__funds,
   &__holdings {
-    margin-top: var(--space-5);
+    margin-top: var(--space-loose);
   }
 
   &__subtitle {
@@ -166,26 +169,49 @@
     justify-content: space-between;
   }
 
-  /* 风格标签块：对齐 HTML 原型 s-style（标题 + 来源副标 + 胶囊组） */
+  /* 风格标签块：对齐 HTML 原型 s-style（标题 + 来源徽标 + 胶囊组）。
+     浅底内嵌块让它成为独立信息组，而非「散落在卡片里的几个灰药丸」——
+     底色 --bg-subtle 是 design.md 指定的卡片内条目底纹。 */
   &__styles {
-    margin-top: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-md);
   }
 
   &__styles-title {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
-    align-items: baseline;
-    margin: 0 0 var(--space-2);
-    font-size: var(--text-label);
-    font-weight: 500;
+    align-items: center;
+    margin: 0 0 var(--space-3);
+    font-size: var(--text-small);
+    font-weight: 600;
     color: var(--text-primary);
   }
 
+  /* 来源徽标：HTML 原型 .src 的 pill 形态（品牌小圆点 + 灰底细边）。
+     口径说明是「这块数据从哪来」，不是标题的一部分，故弱一档且自带形状。 */
   &__styles-src {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 var(--space-2);
     font-size: var(--text-label);
     font-weight: 400;
-    color: var(--text-tertiary);
+    line-height: 20px;
+    color: var(--text-tertiary-ink);
+    background: var(--bg-card);
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius-pill);
+
+    &::before {
+      width: 4px;
+      height: 4px;
+      margin-right: var(--space-1);
+      content: "";
+      background: var(--brand-400);
+      border-radius: 50%;
+    }
   }
 
   &__styles-list {
@@ -203,26 +229,29 @@
   &__style-badge {
     display: inline-flex;
     align-items: center;
-    padding: 1px 8px;
+    padding: 2px 10px;
     font-size: var(--text-label);
-    line-height: 1.6;
+    line-height: 20px;
     color: var(--text-secondary);
     cursor: help;
     border: 1px solid transparent;
     border-radius: var(--radius-pill);
 
     &.is-low {
-      border-color: var(--border-subtle);
+      background: var(--bg-card);
+      border-color: var(--border-default);
     }
 
     &.is-mid {
       background: var(--bg-soft);
+      border-color: var(--border-light);
     }
 
     &.is-high {
       font-weight: 600;
       color: var(--text-primary);
       background: var(--bg-soft);
+      border-color: var(--border-default);
     }
 
     /* 主标签（信号最强档）：对齐 HTML 原型 .tag.key 品牌色。
