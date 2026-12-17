@@ -752,7 +752,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # max_func/max_cc 未变。
     # 2026-12-16 基金池优选榜快照：1251→1270（_JOB_TEMPLATES 加 1 条 + env/cron 常量与
     # 理由注释；target_kind=None，整体拉取不逐标的）。纯接线，max_func/max_cc 未变。
-    "backend/app/services/daily_scheduler.py": {'lines': 1270, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-17 #3716 基金经理画像三项季度回填：1270→1325（_JOB_TEMPLATES 加 3 条 +
+    # env/cron 常量 + REST_DAY_JOB_NAMES 各一条与理由注释；此前三项只在 _NOT_SCHEDULED
+    # 登记「季度/手动」却从未排期，真库 4309 位经理仅 14 行有规模/任期）。纯接线，
+    # fund_manager/fund_scale 单次 HTTP、manager_tenure 限持仓∪自选池，未放大任何函数职责，
+    # max_func/max_cc 未变。
+    "backend/app/services/daily_scheduler.py": {'lines': 1325, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
