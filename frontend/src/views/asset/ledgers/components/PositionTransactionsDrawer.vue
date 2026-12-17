@@ -51,8 +51,12 @@
 
     <!-- 键值网格：份额 / 成本 / 净值 / 时长 / 年化（市值与盈亏已升到锚点） -->
     <DrawerSection title="持仓概况">
-      <!-- 重算入口（#3127）：回补关联只改归属不改份额，这里是把两者对齐的唯一出口 -->
+      <!-- 重算入口（#3127）：回补关联只改归属不改份额，这里是把两者对齐的唯一出口
+           校准入口：份额被错误清仓/锚点写错时，用户按账单填真实份额即可改回来，无需改库 -->
       <template #action>
+        <el-button text size="small" @click="calibrationVisible = true">
+          按账单校准份额
+        </el-button>
         <el-button
           text
           size="small"
@@ -79,6 +83,14 @@
       @changed="handleTxnChanged"
     />
   </ProductDrawer>
+
+  <!-- 按账单校准份额：覆盖被错误写入的锚点（含 0 清仓锚点），无需数据库权限 -->
+  <ShareCalibrationDialog
+    v-model="calibrationVisible"
+    :position="positionData"
+    :ledger-id="ledgerId"
+    @calibrated="handleCalibrated"
+  />
 </template>
 
 <script setup lang="ts">
@@ -97,6 +109,7 @@ import { resolveDetailPath } from "@/utils/productDetailNav";
 import { isDetailAssetType } from "@/utils/productIdentity";
 import PositionSummaryGrid from "./PositionSummaryGrid.vue";
 import PositionTransactionsList from "./PositionTransactionsList.vue";
+import ShareCalibrationDialog from "./shareCalibration/ShareCalibrationDialog.vue";
 import {
   buildAnchor,
   formatXirr,
@@ -118,6 +131,8 @@ import {
 const props = defineProps<{
   visible: boolean;
   positionData: PositionLike | null;
+  /** 账户 id：按账单校准份额要按 ledger_id + symbol 定位持仓，缺它无法校准 */
+  ledgerId?: number | null;
 }>();
 
 const emit = defineEmits<{
@@ -130,6 +145,13 @@ const emit = defineEmits<{
 function handleTxnChanged(id: number | undefined) {
   fetchXirr();
   emit("changed", id);
+}
+
+/** 按账单校准份额成功：份额/成本已改写，与交易变更同源刷新（锚点、年化、持仓行） */
+const calibrationVisible = ref(false);
+function handleCalibrated() {
+  const id = Number(props.positionData?.id);
+  handleTxnChanged(Number.isFinite(id) ? id : undefined);
 }
 
 /**

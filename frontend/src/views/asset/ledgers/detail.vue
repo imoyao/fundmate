@@ -141,6 +141,7 @@
     <PositionTransactionsDrawer
       v-model:visible="drawerVisible"
       :position-data="selectedPosition"
+      :ledger-id="ledgerId"
       @changed="refreshAfterPositionTxnChange"
     />
   </div>
