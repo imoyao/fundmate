@@ -55,18 +55,57 @@ const profileData = {
   fof_fund_count: 10,
   fof_bio: "上海理工大学金融学硕士，曾任长江证券首席分析师。",
   fof_annual: [
-    { year: 2020, annual_yield: 0.0198, max_drawdown: -0.0628, return_rate: 0.0476 },
-    { year: 2021, annual_yield: 0.2016, max_drawdown: -0.0601, return_rate: 0.2097 },
-    { year: 2022, annual_yield: 0.0097, max_drawdown: -0.1021, return_rate: 0.0101 },
-    { year: 2023, annual_yield: 0.0406, max_drawdown: -0.0633, return_rate: 0.0432 },
-    { year: 2024, annual_yield: 0.1287, max_drawdown: -0.0929, return_rate: 0.1425 },
-    { year: 2025, annual_yield: 0.0911, max_drawdown: -0.0255, return_rate: 0.0958 },
-    { year: 2026, annual_yield: -0.009, max_drawdown: -0.0734, return_rate: -0.013 }
+    {
+      year: 2020,
+      annual_yield: 0.0198,
+      max_drawdown: -0.0628,
+      return_rate: 0.0476
+    },
+    {
+      year: 2021,
+      annual_yield: 0.2016,
+      max_drawdown: -0.0601,
+      return_rate: 0.2097
+    },
+    {
+      year: 2022,
+      annual_yield: 0.0097,
+      max_drawdown: -0.1021,
+      return_rate: 0.0101
+    },
+    {
+      year: 2023,
+      annual_yield: 0.0406,
+      max_drawdown: -0.0633,
+      return_rate: 0.0432
+    },
+    {
+      year: 2024,
+      annual_yield: 0.1287,
+      max_drawdown: -0.0929,
+      return_rate: 0.1425
+    },
+    {
+      year: 2025,
+      annual_yield: 0.0911,
+      max_drawdown: -0.0255,
+      return_rate: 0.0958
+    },
+    {
+      year: 2026,
+      annual_yield: -0.009,
+      max_drawdown: -0.0734,
+      return_rate: -0.013
+    }
   ],
   fof_tenure_annualized: 0.0742,
   fof_source: "见基行事MCP（fundfof.com）",
   fof_updated_at: "2026-07-23T08:00:34",
-  fof_as_of: { profile: "2026-12-17", annual: "2026-12-31", turnover: "2026-06-30" },
+  fof_as_of: {
+    profile: "2026-12-17",
+    annual: "2026-12-31",
+    turnover: "2026-06-30"
+  },
   fund_count: 1,
   active_fund_count: 1,
   funds: [
@@ -337,12 +376,18 @@ test.describe("基金经理详情页 B 阶段（FOF 真实画像）", () => {
     await expect(chart.getByText("分年度年化")).toBeVisible();
     // 7 根柱（2020-2026），正柱用涨色、负柱（2026）用跌色
     await expect(chart.locator(".annual-chart__bar")).toHaveCount(7);
-    const riseBars = chart.locator('.annual-chart__bar:not(.annual-chart__bar--down)');
+    const riseBars = chart.locator(
+      ".annual-chart__bar:not(.annual-chart__bar--down)"
+    );
     const fallBars = chart.locator(".annual-chart__bar--down");
     expect(await riseBars.count()).toBe(6);
     expect(await fallBars.count()).toBe(1);
-    const riseBg = await riseBars.first().evaluate(e => getComputedStyle(e).backgroundColor);
-    const fallBg = await fallBars.first().evaluate(e => getComputedStyle(e).backgroundColor);
+    const riseBg = await riseBars
+      .first()
+      .evaluate(e => getComputedStyle(e).backgroundColor);
+    const fallBg = await fallBars
+      .first()
+      .evaluate(e => getComputedStyle(e).backgroundColor);
     expect(riseBg).not.toBe(fallBg);
 
     // 履历原文（FOF back_ground）展示，非设计稿自拟定性判断
@@ -358,9 +403,13 @@ test.describe("基金经理详情页 B 阶段（FOF 真实画像）", () => {
   }) => {
     // 覆盖 manager-profile 桩为无 FOF 字段（模拟首次访问拉取失败）
     await page.route("**/api/products/manager-profile/**", route => {
-      const { fof_experience_years, fof_scale_yi, fof_fund_count, fof_bio, fof_annual,
-        fof_tenure_annualized, fof_source, fof_updated_at, fof_as_of, ...rest } = profileData;
-      return route.fulfill({ status: 200, json: { data: rest, message: "ok" } });
+      const rest = Object.fromEntries(
+        Object.entries(profileData).filter(([key]) => !key.startsWith("fof_"))
+      );
+      return route.fulfill({
+        status: 200,
+        json: { data: rest, message: "ok" }
+      });
     });
     await page.goto(`/#/manager/${MGR_SYMBOL}`);
     await expect(page.locator(".mgr-section")).toBeVisible({ timeout: 60_000 });
