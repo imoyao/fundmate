@@ -263,9 +263,13 @@ def _build_fund(db: Session, code: str) -> Optional[Dict[str, Any]]:
                 'share_pct': round(numerator * 100.0 / denominator, 2) if denominator else None,
             }
         )
-    note = FUND_NOTE if use_ratio else (
-        f'按基金披露持仓的申万一级归属统计（按持仓只数，占净值比例缺失），报告期 {report_period}；'
-        f'披露口径 {holding_basis}，非基金官方申万行业配置'
+    note = (
+        FUND_NOTE
+        if use_ratio
+        else (
+            f'按基金披露持仓的申万一级归属统计（按持仓只数，占净值比例缺失），报告期 {report_period}；'
+            f'披露口径 {holding_basis}，非基金官方申万行业配置'
+        )
     )
     return {
         'symbol': code,

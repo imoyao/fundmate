@@ -44,8 +44,20 @@ FH1 = '990611'
 FH2 = '990612'
 FH3 = '990613'
 ALL_CODES = [
-    STOCK, ETF, CSRC_ONLY, INDEX, C1, C2, C3, NO_MAP, EMPTY_INDEX,
-    FUND, FUND_NO_HOLD, FH1, FH2, FH3,
+    STOCK,
+    ETF,
+    CSRC_ONLY,
+    INDEX,
+    C1,
+    C2,
+    C3,
+    NO_MAP,
+    EMPTY_INDEX,
+    FUND,
+    FUND_NO_HOLD,
+    FH1,
+    FH2,
+    FH3,
 ]
 
 
@@ -197,12 +209,15 @@ def test_fund_aggregates_holdings_by_ratio_and_discloses_coverage():
     _seed_map(FH2, 'sw1', '801780', '银行')
     _seed_map(FH3, 'sw1', '801120', '食品饮料')
     # FH1+FH2 银行 60%，FH3 食品饮料 20%，另 1 只未映射 5%（不进分子分母）
-    _seed_holdings(FUND, [
-        (FH1, 30.0, 'full', '2026Q2'),
-        (FH2, 30.0, 'full', '2026Q2'),
-        (FH3, 20.0, 'full', '2026Q2'),
-        (NO_MAP, 5.0, 'full', '2026Q2'),
-    ])
+    _seed_holdings(
+        FUND,
+        [
+            (FH1, 30.0, 'full', '2026Q2'),
+            (FH2, 30.0, 'full', '2026Q2'),
+            (FH3, 20.0, 'full', '2026Q2'),
+            (NO_MAP, 5.0, 'full', '2026Q2'),
+        ],
+    )
 
     with closing(_db()) as db:
         out = build_industry_profile(db, FUND, asset_type='fund')
@@ -224,15 +239,18 @@ def test_fund_prefers_full_over_top10_and_latest_period():
     """最新报告期里 full 与 top10 并存时优先 full，且只取最新一期。"""
     _seed_map(FH1, 'sw1', '801780', '银行')
     _seed_map(FH2, 'sw1', '801120', '食品饮料')
-    _seed_holdings(FUND, [
-        # 旧报告期：不该参与
-        (FH1, 99.0, 'full', '2026Q1'),
-        # 最新期 top10
-        (FH1, 10.0, 'top10', '2026Q2'),
-        # 最新期 full（应优先，只有 FH1 命中映射）
-        (FH1, 40.0, 'full', '2026Q2'),
-        (FH2, 40.0, 'full', '2026Q2'),
-    ])
+    _seed_holdings(
+        FUND,
+        [
+            # 旧报告期：不该参与
+            (FH1, 99.0, 'full', '2026Q1'),
+            # 最新期 top10
+            (FH1, 10.0, 'top10', '2026Q2'),
+            # 最新期 full（应优先，只有 FH1 命中映射）
+            (FH1, 40.0, 'full', '2026Q2'),
+            (FH2, 40.0, 'full', '2026Q2'),
+        ],
+    )
 
     with closing(_db()) as db:
         out = build_industry_profile(db, FUND, asset_type='fund')
@@ -252,10 +270,13 @@ def test_fund_without_holdings_returns_none():
 
 def test_fund_without_sw1_maps_returns_none():
     """有持仓但没有任何一只命中 sw1 → None（诚实空态，不编造行业）。"""
-    _seed_holdings(FUND, [
-        (FH1, 40.0, 'full', '2026Q2'),
-        (NO_MAP, 30.0, 'full', '2026Q2'),
-    ])
+    _seed_holdings(
+        FUND,
+        [
+            (FH1, 40.0, 'full', '2026Q2'),
+            (NO_MAP, 30.0, 'full', '2026Q2'),
+        ],
+    )
     with closing(_db()) as db:
         out = build_industry_profile(db, FUND, asset_type='fund')
     assert out is None
