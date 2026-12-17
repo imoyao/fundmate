@@ -63,6 +63,12 @@ class BehaviorAccumulator:
         self.dividend_total = 0
         self.has_dividend = False
 
+        # 持仓周期边界（#013883）：首笔买入日 → 最晚卖出日（未清仓则用今天）。
+        # 与 avg_holding_days（份额加权的配对持有期）是两个正交口径：前者答
+        # 「这一轮从建仓到清仓共跨越多少自然日」，对齐支付宝的「持有天数」。
+        self.first_buy_day: Optional[date] = None
+        self.last_sell_day: Optional[date] = None
+
         self._last_was_buy: Dict[str, bool] = {}  # 同标的上一次成交是否买入（连续加仓）
         self._last_buy_date: Dict[str, Optional[date]] = {}  # 同标的上一次买入日（排除同日拆单）
         self._loss_pending_rebuy: Dict[str, bool] = {}  # 该标的上一次全额配对是亏损（待回补）
@@ -99,6 +105,9 @@ class BehaviorAccumulator:
         key = getattr(txn, 'symbol', None) or ''
         d = txn_day(txn)
         in_window = self.in_window(d)
+        # 持仓周期起点：最早的买入/再投归属日（全量，不受统计窗口影响）
+        if d is not None and (self.first_buy_day is None or d < self.first_buy_day):
+            self.first_buy_day = d
         if in_window:
             self.buy_count += 1
         # 连续加仓：上一笔也是买入（中间没有卖出）且**不是同一天**⇒ 记一次。
@@ -126,6 +135,9 @@ class BehaviorAccumulator:
         d = txn_day(txn)
         key = getattr(txn, 'symbol', None) or ''
         in_window = self.in_window(d)
+        # 持仓周期终点：最晚的卖出归属日（全量，不受统计窗口影响）
+        if d is not None and (self.last_sell_day is None or d > self.last_sell_day):
+            self.last_sell_day = d
         self._last_was_buy[key] = False
         if in_window:
             self.sell_count += 1

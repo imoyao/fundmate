@@ -353,3 +353,35 @@ class TestBuildSymbolBehavior:
         r = compute_behavior_stats([buy, sell])
         assert r['avg_holding_days'] == 90.0
         assert r['closed_count'] == 1
+
+
+class TestHoldingPeriod:
+    """持仓周期（holding_period_days）：首笔买入 → 末笔卖出的自然日跨度。"""
+
+    def test_clean_holding_period(self):
+        buy = _txn('buy', quantity=10000, amount=100000, confirm_date=date(2026, 1, 1))
+        sell = _txn('sell', quantity=10000, amount=105000, confirm_date=date(2026, 2, 1))
+        r = compute_behavior_stats([buy, sell])
+        assert r['holding_period_days'] == 31  # 1 月 1 日 → 2 月 1 日
+
+    def test_013883_multiple_buys_uses_first(self):
+        """多笔买入取最早那笔：013883 首买 2022-01-05 → 清仓 2025-12-24 = 1449 天。"""
+        txns = [
+            _txn('buy', quantity=100, amount=1000, confirm_date=date(2022, 1, 5)),
+            _txn('dividend_reinvest', quantity=10, amount=100, confirm_date=date(2022, 12, 19)),
+            _txn('buy', quantity=100, amount=1000, confirm_date=date(2025, 10, 20)),
+            _txn('sell', quantity=210, amount=2100, confirm_date=date(2025, 12, 24)),
+        ]
+        r = compute_behavior_stats(txns)
+        assert r['holding_period_days'] == (date(2025, 12, 24) - date(2022, 1, 5)).days == 1449
+
+    def test_open_position_uses_today(self):
+        """未清仓（无卖出）用今天作终点，表「持有至今」。"""
+        buy = _txn('buy', quantity=10000, amount=100000, confirm_date=date.today() - timedelta(days=10))
+        r = compute_behavior_stats([buy])
+        assert r['holding_period_days'] == 10
+
+    def test_sell_without_buy_has_no_period(self):
+        """只有卖出无买入（导入前老仓）：无起点，回 None 不编造。"""
+        r = compute_behavior_stats([_txn('sell', quantity=100, amount=1000, confirm_date=date(2026, 1, 1))])
+        assert r['holding_period_days'] is None
