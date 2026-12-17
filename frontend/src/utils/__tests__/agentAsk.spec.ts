@@ -71,6 +71,21 @@ describe("agentAsk 纯函数（#1764 单一真相源）", () => {
       agentAskHint({ symbol: "023887", name: "某某混合A", from: "watchlist" })
     ).toBe("已带上 某某混合A（023887）上下文");
   });
+
+  it("manager 入口：from 保留，预填走经理专属模板（只问客观数据）", () => {
+    expect(
+      parseAgentAskQuery({ symbol: "MGR_abc", name: "张三", from: "manager" })
+    ).toEqual({ symbol: "MGR_abc", name: "张三", from: "manager" });
+    const prefill = agentAskPrefill({
+      symbol: "MGR_abc",
+      name: "张三",
+      from: "manager"
+    });
+    expect(prefill).toContain("基金经理 张三");
+    expect(prefill).toContain("客观数据");
+    // 不引导主观评价 / 买卖建议
+    expect(prefill).not.toMatch(/好不好|买卖|值得买|推荐/);
+  });
 });
 
 function src(relFromSrc: string): string {
@@ -90,6 +105,9 @@ describe("「问这个」三处接线守卫（#1764 结构回退拦截）", () =
   );
   const inventoryPage = src("views/asset/inventory/index.vue");
   const agentPage = src("views/agent/index.vue");
+  const managerSection = src(
+    "views/product/components/ProductManagerSection.vue"
+  );
 
   it("自选表操作列有「问这个」按钮且回调到 actions.askAbout", () => {
     expect(watchlistRenderer).toContain('"问这个"');
@@ -121,5 +139,13 @@ describe("「问这个」三处接线守卫（#1764 结构回退拦截）", () =
     expect(agentPage).toContain("ElMessage.info(agentAskHint(ctx))");
     // lay-content 以 fullPath 为 router-view key：摘 query 会重挂载清空会话（#1764 踩过）
     expect(agentPage).not.toMatch(/route[Rr]outer\.replace/);
+  });
+
+  it("基金经理区块有「问 Agent」按钮，from=manager 接到 AgentChat", () => {
+    expect(managerSection).toContain("问 Agent");
+    expect(managerSection).toContain("askAbout");
+    expect(managerSection).toContain('name: "AgentChat"');
+    expect(managerSection).toContain("agentAskQuery({");
+    expect(managerSection).toContain('from: "manager"');
   });
 });

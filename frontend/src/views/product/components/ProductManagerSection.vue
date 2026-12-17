@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
+import { agentAskQuery } from "@/utils/agentAsk";
 import {
   getManagerHoldings,
   getManagerProfile,
@@ -85,6 +87,25 @@ async function load() {
 }
 
 watch(() => props.mgrCode, load, { immediate: true });
+
+const router = useRouter();
+
+/**
+ * 「问 Agent」（seefundgo 接入）：带经理编码 + 姓名跳账本精灵页，接收端只预填、
+ * 不自动发送。symbol 用 mgr_code（经理命名空间 `MGR_xxx`），from=manager 让预填句
+ * 走经理专属模板（客观数据，不引导评价好坏 / 买卖建议）。
+ */
+function askAbout() {
+  if (!props.mgrCode) return;
+  router.push({
+    name: "AgentChat",
+    query: agentAskQuery({
+      symbol: props.mgrCode,
+      name: profile.value?.name || props.mgrCode,
+      from: "manager"
+    })
+  });
+}
 </script>
 
 <template>
@@ -101,6 +122,11 @@ watch(() => props.mgrCode, load, { immediate: true });
       <ManagerIdentity :profile="profile" />
       <ManagerFundList :profile="profile" />
       <ManagerHoldings :holdings="holdings" :failed="holdingsFailed" />
+      <div class="mgr-section__ask">
+        <el-button size="small" text type="primary" @click="askAbout"
+          >问 Agent</el-button
+        >
+      </div>
     </template>
   </CardBlock>
 </template>
@@ -115,5 +141,10 @@ watch(() => props.mgrCode, load, { immediate: true });
   margin: 0;
   font-size: var(--text-label);
   color: var(--text-tertiary);
+}
+
+.mgr-section__ask {
+  display: flex;
+  justify-content: flex-end;
 }
 </style>

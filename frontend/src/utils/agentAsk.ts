@@ -7,7 +7,7 @@
  */
 
 /** 行来源标识（query.from）：区分入口页面，供提示文案与后续排查使用 */
-export type AgentAskFrom = "watchlist" | "inventory";
+export type AgentAskFrom = "watchlist" | "inventory" | "manager";
 
 export interface AgentAskContext {
   /** 标的代码（必填：缺了就没有「问这个」语义） */
@@ -39,8 +39,14 @@ export function parseAgentAskQuery(
   const symbol = firstString(query.symbol);
   if (!symbol) return null;
   const rawFrom = firstString(query.from);
+  // manager（基金经理详情页「问 Agent」）是已知入口，必须保留——否则预填句会
+  // 退化成「最近收益怎么样」，对经理不通。其它未知值仍归一 watchlist（#1764 兼容）。
   const from: AgentAskFrom =
-    rawFrom === "inventory" ? "inventory" : "watchlist";
+    rawFrom === "inventory"
+      ? "inventory"
+      : rawFrom === "manager"
+        ? "manager"
+        : "watchlist";
   return { symbol, name: firstString(query.name) || symbol, from };
 }
 
@@ -49,6 +55,10 @@ export function parseAgentAskQuery(
  * 用户可改再发。
  */
 export function agentAskPrefill(ctx: AgentAskContext): string {
+  if (ctx.from === "manager") {
+    // 经理入口：只问客观数据，不引导「评价好坏 / 买卖建议」（合规边界）
+    return `请基于客观数据分析一下基金经理 ${ctx.name} 的管理规模、代表业绩与风格特点`;
+  }
   return `${ctx.name}（${ctx.symbol}）最近的收益情况怎么样？`;
 }
 
