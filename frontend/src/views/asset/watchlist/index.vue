@@ -43,6 +43,7 @@
           :groups="groups"
           :toggle-btn-text="toggleBtnText"
           @toggle-realtime="realtime.toggle"
+          @open-checkup="router.push('/asset/fund-checkup')"
         />
 
         <WatchlistFilterBar
@@ -83,8 +84,6 @@
           @interval-change="onRefreshIntervalChange"
           @manual-refresh="handleManualRefresh"
         />
-        <FundCheckupCard />
-
         <WatchlistTableSection
           :loading="loading"
           :items="items"
@@ -135,6 +134,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { useRouter } from "vue-router";
 import CardBlock from "@/components/CardBlock/index.vue";
 import LayFooter from "@/layout/components/lay-footer/index.vue";
 import RealtimeWarningBanner from "@/components/RealtimeWarningBanner/index.vue";
@@ -148,7 +148,6 @@ import WatchlistTableSection from "@/views/asset/watchlist/components/WatchlistT
 import WatchlistTableFooter from "@/views/asset/watchlist/components/WatchlistTableFooter.vue";
 import WatchlistDialogs from "@/views/asset/watchlist/components/WatchlistDialogs.vue";
 import HoldingGapBanner from "@/views/asset/watchlist/components/HoldingGapBanner.vue";
-import FundCheckupCard from "@/views/asset/watchlist/components/FundCheckupCard.vue";
 import { useWatchlistGroups } from "@/composables/useWatchlistGroups";
 import { useWatchlistTags } from "@/composables/useWatchlistTags";
 import { useWatchlistData } from "@/composables/useWatchlistData";
@@ -163,6 +162,9 @@ import { useWatchlistPageInit } from "@/views/asset/watchlist/composables/useWat
 import type { SortMetric } from "@/views/asset/watchlist/sortMetric";
 
 defineOptions({ name: "Watchlist" });
+
+// 体检入口跳转（2026-12-17：从页内下拉卡迁到图标区 + 独立深度页）
+const router = useRouter();
 
 // 状态域装配（#980 拆分总纲）：分组 / 标签 / 数据 / 工具栏四类已有 composable
 // + 估值 / 布局吸顶 / 页面动作三个新 composable，本文件只做编排。
