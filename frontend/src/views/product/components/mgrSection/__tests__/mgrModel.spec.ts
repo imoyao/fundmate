@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ManagerProfileResult } from "@/api/products";
 import {
   bestReturnClass,
+  bestReturnValueColor,
   fundsTruncated,
   hasTenureData,
   styleTierClass,
@@ -25,6 +26,19 @@ describe("bestReturnClass：涨跌色由前端按符号决定", () => {
   it("正负分档", () => {
     expect(bestReturnClass(12.5)).toBe("is-rise");
     expect(bestReturnClass(-0.01)).toBe("is-fall");
+  });
+});
+
+describe("bestReturnValueColor：喂给 MetricCard.valueColor 的令牌", () => {
+  it("涨红跌绿用文字级令牌（AA 达标），与 class 判据同源", () => {
+    expect(bestReturnValueColor(12.5)).toBe("var(--color-rise-ink)");
+    expect(bestReturnValueColor(0)).toBe("var(--color-rise-ink)");
+    expect(bestReturnValueColor(-0.01)).toBe("var(--color-fall-ink)");
+  });
+
+  it("缺失返回 undefined（MetricCard 回退中性色，不误涂绿）", () => {
+    expect(bestReturnValueColor(null)).toBeUndefined();
+    expect(bestReturnValueColor(undefined)).toBeUndefined();
   });
 });
 

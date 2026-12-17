@@ -5,6 +5,7 @@ import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import RiseFallText from "@/components/RiseFallText/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import { getFundProfile, type FundProfileResult } from "@/api/products";
+import { productRoute } from "@/utils/productIdentity";
 import FundFeeGuide from "./FundFeeGuide.vue";
 import {
   purchaseFeeText,
@@ -137,9 +138,19 @@ watch(() => props.symbol, load, { immediate: true });
           <dd class="facts-grid__value facts-grid__value--wrap">
             <template v-if="managerList.length">
               <template v-for="(m, i) in managerList" :key="m.mgr_code">
-                <span v-if="i > 0" aria-hidden="true">、</span>{{ m.name
-                }}<span v-if="m.is_classic" class="fund-section__badge"
-                  >代表作</span
+                <span v-if="i > 0" aria-hidden="true">、</span>
+                <!-- 反向联动（2026-12-17）：基金详情 → 经理详情；经理页的任职基金
+                     列表已能跳回来，这里补上回程，消除两页孤岛。
+                     mgr_code 是库内裸码，经理页 URL 用 MGR_ 命名空间（#1286）。 -->
+                <RouterLink
+                  class="fund-section__manager-link"
+                  :to="
+                    productRoute({
+                      assetType: 'manager',
+                      symbol: `MGR_${m.mgr_code}`
+                    })
+                  "
+                  >{{ m.name }}</RouterLink
                 >
               </template>
             </template>
@@ -253,17 +264,21 @@ watch(() => props.symbol, load, { immediate: true });
   color: var(--text-tertiary-ink);
 }
 
-/* 代表作品徽标（#1968）：标记该经理在此基金上是代表作品，数据来自 fund_managers.is_classic。
-   #2314：对齐 design.md Badge 规范（pill + 11px），文字改 info 文字级令牌（原 --color-info
-   作文字仅 2.90:1，#1599 batch 3 已立 -ink）。 */
-.fund-section__badge {
-  padding: 0 var(--space-2);
-  margin-left: var(--space-1);
-  font-size: var(--text-label);
-  line-height: 18px;
-  color: var(--color-info-ink);
-  background: color-mix(in srgb, var(--color-info) 12%, transparent);
-  border-radius: var(--radius-pill);
+/* 经理名 → 经理详情（2026-12-17 双向联动）：与基金详情↔经理页互跳，消除页面孤岛。
+   去掉原「代表作」徽标（#1968）：fund_managers.is_classic 实测真实基金零标记，
+   显示它是假绿；代表作口径未定，降级技术债（方案 §4.0）。 */
+.fund-section__manager-link {
+  color: var(--brand-ink);
+  text-underline-offset: 2px;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--brand-700);
+    outline-offset: 2px;
+  }
 }
 
 /* 费率科普折叠（#1015）的样式在 `FundFeeGuide.vue` 里——它是独立的可点区块，

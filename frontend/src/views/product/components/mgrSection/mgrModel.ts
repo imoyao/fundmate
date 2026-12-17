@@ -20,6 +20,25 @@ export function bestReturnClass(v: number | null | undefined): string {
   return v >= 0 ? "is-rise" : "is-fall";
 }
 
+/**
+ * 最佳回报喂给 MetricCard.valueColor 的 CSS 变量（2026-12-17 重设计）。
+ *
+ * MetricCard 是 scoped 组件，父级传 class 穿不到内部数值元素；它有专门的
+ * `valueColor` prop。这里把同一套涨跌判定映射成令牌字符串，判据与 bestReturnClass
+ * 共用（0 归涨、缺失中性），不产生第二套口径。
+ * - 涨 → `--color-rise-ink`（白底 5.60:1 / 暗底 7.7:1，design.md 文字级）
+ * - 跌 → `--color-fall-ink`
+ * - 缺失 → undefined（MetricCard 回退默认 --text-primary，不误涂绿）
+ */
+export function bestReturnValueColor(
+  v: number | null | undefined
+): string | undefined {
+  const cls = bestReturnClass(v);
+  if (cls === "is-rise") return "var(--color-rise-ink)";
+  if (cls === "is-fall") return "var(--color-fall-ink)";
+  return undefined;
+}
+
 /** 从业年限副文案：点明口径，避免把「日历跨度」误读成「累计在任年数」 */
 export function tenureCaption(
   tenure: { basis?: string } | null | undefined
