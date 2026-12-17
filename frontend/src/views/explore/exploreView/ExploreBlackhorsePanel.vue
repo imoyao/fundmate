@@ -12,6 +12,8 @@ import {
   bareFundCode,
   formatAnnualized,
   formatDays,
+  formatHealthFlags,
+  formatPassedRatio,
   formatScale,
   useBlackhorseCandidates
 } from "./useBlackhorseCandidates";
@@ -19,7 +21,7 @@ import {
 defineOptions({ name: "ExploreBlackhorsePanel" });
 
 const DISCLAIMER =
-  "数据来源：fundfof 公开任期回报（第三方未授权源，可能调整）· 任期年化回报仅供查看，不构成投资建议";
+  "数据来源：fundfof 公开任期回报与健康度事实（第三方未授权源，可能调整）· 仅供自主判断，不构成投资建议";
 const {
   candidates,
   asOf,
@@ -60,6 +62,7 @@ const {
                 <th scope="col">任期年化回报</th>
                 <th scope="col">代表性基金</th>
                 <th scope="col">代表作任期年化</th>
+                <th scope="col">健康度关注</th>
               </tr>
             </thead>
             <tbody>
@@ -77,7 +80,10 @@ const {
                   :class="annualizedClass(row.median_annualized_return)"
                 >
                   {{ formatAnnualized(row.median_annualized_return) }}
-                  <span class="bh-samples">{{ row.tenure_count }} 段任期</span>
+                  <span class="bh-samples">
+                    {{ row.tenure_count }} 段任期 ·
+                    {{ formatPassedRatio(row.passed_tenure_ratio) }}
+                  </span>
                 </td>
                 <td class="bh-table__left">
                   <button
@@ -103,6 +109,9 @@ const {
                   <span class="bh-samples">{{
                     formatDays(row.representative?.days_in_office)
                   }}</span>
+                </td>
+                <td class="bh-health">
+                  {{ formatHealthFlags(row.representative?.health_flags) }}
                 </td>
               </tr>
             </tbody>
@@ -203,6 +212,14 @@ const {
 
 .bh-samples {
   display: block;
+}
+
+.bh-health {
+  max-width: 180px;
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+  text-align: left;
+  white-space: normal;
 }
 
 .bh-num {

@@ -58,7 +58,7 @@ class TestLocalPool:
     def test_filters_small_scale_and_experienced_only(self, db, monkeypatch):
         monkeypatch.setattr(service, 'today_shanghai', lambda: date(2026, 12, 17))
         _seed_manager(db, '合格', scale=12.0)
-        _seed_manager(db, '规模过大', scale=80.0)
+        _seed_manager(db, '规模过大', scale=150.0)
         _seed_manager(db, '入行太短', scale=5.0, appointment=date(2025, 1, 1))
         db.add(Manager(name='无规模', mgr_code='no_scale', sum_scale=None, appointment_date=date(2019, 1, 1)))
         db.commit()
@@ -71,6 +71,14 @@ class TestLocalPool:
     def test_empty_pool_is_skip_not_full_db(self, db):
         # 没有任何满足条件的经理 ⇒ 返回 []，不自动放大到全库
         assert service.select_local_pool(db) == []
+
+    def test_pool_samples_all_scale_tiers(self, db, monkeypatch):
+        monkeypatch.setattr(service, 'today_shanghai', lambda: date(2026, 12, 17))
+        for index, scale in enumerate([1.0, 12.0, 80.0]):
+            _seed_manager(db, f'层{index}', scale=scale)
+        pool = service.select_local_pool(db, limit=3)
+        assert sorted(m['sum_scale'] for m in pool) == [1.0, 12.0, 80.0]
+        assert sorted(m['scale_tier'] for m in pool) == [1, 2, 3]
 
 
 class TestReadCache:
@@ -128,6 +136,9 @@ class TestReadCache:
         assert result['candidates'][0]['representative']['fund_code'] == '000002'
         assert result['candidates'][0]['representative']['annualized_return'] == 0.21
         assert result['candidates'][1]['representative']['fund_code'] == '000001'
+        assert result['candidates'][0]['passed_tenure_ratio'] is None  # 旧快照无字段，不造 0
+        assert result['candidates'][0]['representative']['health_flags'] == []
+        assert result['candidates'][0]['representative']['max_drawdown_1y'] is None
 
     def test_stale_when_snapshot_older_than_refresh_window(self, db, monkeypatch):
         monkeypatch.setattr(service, 'today_shanghai', lambda: date(2026, 12, 17))
@@ -183,6 +194,18 @@ class TestSyncJob:
             _row('010715', -0.07, 1926),
         ]
         monkeypatch.setattr(job_module, 'fetch_manager_tenures', lambda *a: rows)
+        monkeypatch.setattr(
+            job_module,
+            'fetch_fund_health',
+            lambda code: {
+                'max_drawdown_1y': 0.31,
+                'current_drawdown': 0.2,
+                'latest_scale': 18.5,
+                'latest_report_date': '2026-09-30',
+                'scale_change_ratio': -0.25,
+                'health_flags': ['近一年回撤较大', '最新披露规模环比下降'],
+            },
+        )
 
         first = job.run()
         assert first['stats']['success'] == 1
@@ -191,10 +214,26 @@ class TestSyncJob:
         assert 0.08 < row.median_annualized_return < 0.12
         assert row.representative_fund_code == '005682'
         assert row.representative_annualized_return == 0.186
+        assert row.passed_tenure_ratio == 0.5
+        assert row.representative_max_drawdown_1y == 0.31
+        assert '近一年回撤较大' in row.representative_health_flags
 
+        # 同日旧行（本轮已落选）必须在整批替换时清掉，读侧 MAX(as_of) 才不会拿到混合快照
+        db.add(
+            BlackhorseCandidate(
+                mgr_id=99,
+                manager_name='上轮落选',
+                median_annualized_return=0.2,
+                as_of=first['stats'].get('as_of') or datetime.now().date(),
+                fetched_at=datetime.now(),
+            )
+        )
+        db.commit()
         second = job.run()
         assert second['stats']['success'] == 1
-        assert db.query(BlackhorseCandidate).count() == 1  # 同日重跑覆盖，不堆行
+        rows = db.query(BlackhorseCandidate).all()
+        assert len(rows) == 1  # 旧批残留被清掉，只剩本轮结果
+        assert rows[0].manager_name == '于洋'
 
     def test_no_candidate_keeps_old_snapshot(self, job, db, monkeypatch):
         _seed_manager(db, name='无可比任期', scale=9.0)
@@ -244,6 +283,7 @@ class TestCandidateThreshold:
         assert candidate['median_annualized_return'] >= MIN_MEDIAN_ANNUALIZED
         assert candidate['representative_fund_code'] == '005682'
         assert candidate['tenure_count'] == 4
+        assert candidate['passed_tenure_ratio'] == 0.5  # 四段可比任期中 0.09/0.186 两段达标
 
     def test_no_current_representative_means_no_candidate(self):
         manager = {'mgr_id': 3, 'manager_name': '已卸任', 'company_name': '某基金', 'sum_scale': 8.0}

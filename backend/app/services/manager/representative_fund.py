@@ -17,6 +17,7 @@
 - 按**任期年化回报**降序取第一，同值按任期更长者优先、再按基金码升序兜底，
   保证同一批输入永远得到同一只基金（可复现）。
   这里用的是任期年化回报，不是累计回报——累计值受任职时长影响，不可比。
+- 年化回报必须 **> 0**：黑马榜的代表作要拿得出手，负收益的在管基金不能当门面；
 - 没有满足条件的在任段就返回 ``None``，不硬凑一只：诚实降级。
 """
 
@@ -47,6 +48,7 @@ def pick_representative_fund(rows: List[Dict[str, Any]]) -> Optional[Dict[str, A
         and (row.get('days_in_office') or 0) >= MIN_REPRESENTATIVE_DAYS
         and isinstance(row.get('annualized_return'), (int, float))
         and not isinstance(row.get('annualized_return'), bool)
+        and float(row['annualized_return']) > 0
     ]
     if not eligible:
         return None

@@ -33,3 +33,15 @@ export function bareFundCode(code: string | null | undefined): string {
   const match = (code ?? "").match(/\d{6}/);
   return match?.[0] ?? "";
 }
+
+/** 达标任期占比：缺失为「—」，不把旧快照的无数据当 0%。 */
+export function formatPassedRatio(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return `${(value * 100).toFixed(0)}% 达标`;
+}
+
+/** 健康度关注标签只作为事实提醒，数据缺失时明确写「暂无健康度数据」。 */
+export function formatHealthFlags(flags: string[] | null | undefined): string {
+  if (!Array.isArray(flags) || flags.length === 0) return "暂无健康度数据";
+  return flags.join(" · ");
+}

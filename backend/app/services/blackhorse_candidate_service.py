@@ -25,10 +25,17 @@
   张坤 ~4.1% 落选——「业绩确实要好一点」是硬门槛，不凑数；
 - ``MAX_SUM_SCALE=50``（亿）：本地库中位数 23.5、p75 99.6，取中间档作中小规模上界；
 - ``MIN_APPOINTMENT_YEARS=3``：入行不足 3 年不足以形成可比轨迹。
+
+粗筛分层（2026-12-17 修正）：原来按规模升序只取 400 位，末位规模仅约 p9，
+等于把中高价档整段截掉，是**样本截断偏差**而非幸存者偏差。现在把符合上述
+基本条件的经理按规模三分位分成小/中/高三层，每层取相同名额、层内按
+``appointment_date asc, id asc`` 稳定抽样；同时把上界放宽到 100 亿，避免把
+杨宗昌（约 269 亿）这类高质量中大Managers误挡在门外。全档都无候选时仍诚实空态。
 """
 
 from __future__ import annotations
 
+import json
 import statistics
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
@@ -43,9 +50,10 @@ from app.services.manager.representative_fund import pick_representative_fund
 MIN_TENURE_DAYS = 365
 MIN_TENURE_COUNT = 3
 MIN_MEDIAN_ANNUALIZED = 0.08
-MAX_SUM_SCALE = 50.0
+MAX_SUM_SCALE = 100.0
 MIN_APPOINTMENT_YEARS = 3
 MAX_LOCAL_POOL = 400
+POOL_TIERS = 3
 MAX_DISPLAY = 300
 #: 季度刷新 + 一周缓冲；超过即标 stale，但旧快照仍展示（不误删、不造数）。
 STALE_DAYS = 100
@@ -53,16 +61,21 @@ STALE_DAYS = 100
 EMPTY_MESSAGE = '暂无候选'
 
 
-def median_annualized(rows: List[Dict[str, Any]]) -> Optional[float]:
-    """从规范化任期行取「满一年且有回报」的年化中位数；样本不足返回 None。"""
-    values = [
-        float(row['annualized_return'])
+def _comparable_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """满一年、年化可比（排除 bool）的任期行；中位数与占比共用同一口径。"""
+    return [
+        row
         for row in rows
         if isinstance(row, dict)
         and (row.get('days_in_office') or 0) >= MIN_TENURE_DAYS
         and isinstance(row.get('annualized_return'), (int, float))
         and not isinstance(row.get('annualized_return'), bool)
     ]
+
+
+def median_annualized(rows: List[Dict[str, Any]]) -> Optional[float]:
+    """从规范化任期行取「满一年且有回报」的年化中位数；样本不足返回 None。"""
+    values = [float(row['annualized_return']) for row in _comparable_rows(rows)]
     if len(values) < MIN_TENURE_COUNT:
         return None
     return statistics.median(values)
@@ -87,15 +100,10 @@ def build_candidate(manager: Dict[str, Any], rows: List[Dict[str, Any]]) -> Opti
         'company_name': manager.get('company_name') or '',
         'sum_scale': manager.get('sum_scale'),
         'median_annualized_return': median,
-        'tenure_count': len(
-            [
-                row
-                for row in rows
-                if isinstance(row, dict)
-                and (row.get('days_in_office') or 0) >= MIN_TENURE_DAYS
-                and isinstance(row.get('annualized_return'), (int, float))
-            ]
-        ),
+        'tenure_count': len(_comparable_rows(rows)),
+        'passed_tenure_ratio': sum(
+            1 for row in _comparable_rows(rows) if float(row['annualized_return']) >= MIN_MEDIAN_ANNUALIZED
+        ) / len(_comparable_rows(rows)),
         'representative_fund_code': representative['fund_code'],
         'representative_fund_name': representative['fund_name'],
         'representative_annualized_return': representative['annualized_return'],
@@ -104,10 +112,12 @@ def build_candidate(manager: Dict[str, Any], rows: List[Dict[str, Any]]) -> Opti
 
 
 def select_local_pool(db: Session, today: Optional[date] = None, limit: int = MAX_LOCAL_POOL) -> List[Dict[str, Any]]:
-    """本地粗筛：小规模 + 入行满 3 年 + 有规模数据的经理，按规模从小到大取前 N 位。
+    """本地粗筛：按管理规模分层抽样，避免过度偏向超小规模样本。
 
-    这一步**不联网**，把 4315 位经理压到最多 400 位，才是 fundfof 逐人请求的候选池；
-    空池的正确语义是「跳过」，不是「取全库」（数据策略硬约束 §3）。
+    符合「入行满 3 年 + 有规模数据」的经理按规模分成 ``POOL_TIERS`` 层，
+    每层各取 ``limit // POOL_TIERS`` 位（余数给高层），层内按入行日期、
+    id 排序保证稳定可复现。绝不按规模升序取满 400——那会让第 400 位只有
+    约 p9 规模，中高价档整段消失。空池语义仍是「跳过」，不取全库。
     """
     base = today or today_shanghai()
     cutoff = base - timedelta(days=MIN_APPOINTMENT_YEARS * 365)
@@ -122,18 +132,38 @@ def select_local_pool(db: Session, today: Optional[date] = None, limit: int = MA
             Manager.appointment_date <= cutoff,
         )
         .order_by(Manager.sum_scale.asc(), Manager.appointment_date.asc(), Manager.id.asc())
-        .limit(limit)
         .all()
     )
-    return [
-        {
-            'mgr_id': mgr_id,
-            'manager_name': name,
-            'sum_scale': sum_scale,
-            'company_name': company or '',
-        }
-        for mgr_id, name, sum_scale, company in rows
-    ]
+    if not rows:
+        return []
+    per_tier, remainder = divmod(limit, POOL_TIERS)
+    picked: List[Dict[str, Any]] = []
+    for tier in range(POOL_TIERS):
+        start = len(rows) * tier // POOL_TIERS
+        end = len(rows) * (tier + 1) // POOL_TIERS
+        quota = per_tier + (1 if tier == POOL_TIERS - 1 else 0) + (1 if tier < remainder else 0)
+        for mgr_id, name, sum_scale, company in rows[start:end][:quota]:
+            picked.append(
+                {
+                    'mgr_id': mgr_id,
+                    'manager_name': name,
+                    'sum_scale': sum_scale,
+                    'company_name': company or '',
+                    'scale_tier': tier + 1,
+                }
+            )
+    return picked
+
+
+def _parse_health_flags(raw: object) -> List[str]:
+    """快照中的 JSON 数组字符串 → 前端直接可用的标签数组；坏数据降级为空。"""
+    if not raw:
+        return []
+    try:
+        value = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return []
+    return [str(item) for item in value] if isinstance(value, list) else []
 
 
 def resolve_blackhorse_candidates(db: Session, today: Optional[date] = None) -> Dict[str, Any]:
@@ -164,11 +194,16 @@ def resolve_blackhorse_candidates(db: Session, today: Optional[date] = None) -> 
             'sum_scale': row.sum_scale,
             'median_annualized_return': row.median_annualized_return,
             'tenure_count': row.tenure_count,
+            'passed_tenure_ratio': getattr(row, 'passed_tenure_ratio', None),
             'representative': {
                 'fund_code': row.representative_fund_code,
                 'fund_name': row.representative_fund_name,
                 'annualized_return': row.representative_annualized_return,
                 'days_in_office': row.representative_days,
+                'max_drawdown_1y': getattr(row, 'representative_max_drawdown_1y', None),
+                'latest_scale': getattr(row, 'representative_latest_scale', None),
+                'scale_change_ratio': getattr(row, 'representative_scale_change', None),
+                'health_flags': _parse_health_flags(getattr(row, 'representative_health_flags', None)),
             },
         }
         for row in rows
@@ -187,6 +222,8 @@ def resolve_blackhorse_candidates(db: Session, today: Optional[date] = None) -> 
 __all__ = [
     'EMPTY_MESSAGE',
     'MAX_LOCAL_POOL',
+    'MAX_SUM_SCALE',
+    'POOL_TIERS',
     'STALE_DAYS',
     'build_candidate',
     'median_annualized',

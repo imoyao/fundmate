@@ -2523,3 +2523,25 @@ def migrate_transaction_covered_position(engine: Engine) -> str:
         logger.info('[OK] transactions 增加归置列 covered_position_id（#3089）')
         return f'[OK] transactions 增加 covered_position_id={added}'
     return '[SKIP] transactions.covered_position_id 已存在'
+
+
+def migrate_blackhorse_health_columns(engine: Engine) -> str:
+    """blackhorse_candidates 补样本透明度与健康度快照列（2026-12-17）。
+
+    ``create_all`` 不替存量表加列；这些列只由季度预计算 job 写入，不回填伪值，
+    存量行留 NULL 由下次刷新覆盖。SQLite / Postgres 都走 ``_add_columns_if_missing``。
+    """
+    if not _table_exists(engine, 'blackhorse_candidates'):
+        return '[SKIP] blackhorse_candidates 表不存在（空库，init_db 将按新模型建表）'
+    columns = [
+        ('passed_tenure_ratio', 'FLOAT'),
+        ('representative_max_drawdown_1y', 'FLOAT'),
+        ('representative_latest_scale', 'FLOAT'),
+        ('representative_scale_change', 'FLOAT'),
+        ('representative_health_flags', 'VARCHAR(200)'),
+    ]
+    added = _add_columns_if_missing(engine, 'blackhorse_candidates', columns)
+    if added:
+        logger.info(f'[OK] blackhorse_candidates 增加样本透明度/健康度列={added}')
+        return f'[OK] blackhorse_candidates 增加列={added}'
+    return '[SKIP] blackhorse_candidates 样本透明度/健康度列已存在'

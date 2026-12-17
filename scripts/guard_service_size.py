@@ -1345,7 +1345,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-10 watchlist 迁移族搬到 `core/migrations_watchlist.py`：原 `from app.core.migrations`
     # 分组导入里挪走 6 个名字（-6），新增一组 6 个名字的括号导入（+8），953→955。
     # 调用点与 init_db 函数体一行没动，不是新增职责。
-    "backend/app/core/database.py": {'lines': 955, 'max_func': 107, 'max_cc': 14},
+    # 2026-12-17 黑马候选表健康度迁移挂接（+3 行：import、调用、注释）。
+    "backend/app/core/database.py": {'lines': 958, 'max_func': 107, 'max_cc': 14},
     "backend/app/core/migrations_agent.py": {'lines': 89, 'max_func': 26, 'max_cc': 9},
     # 2026-11-30 目标配比组合作用域：target_allocations 加 portfolio_id + 唯一键扩三列。
     # 独立成模块（migrations.py 冻结在 3014）与 snapshots / ledgers 同范式；实测 {161, 60, 15}。
@@ -1421,7 +1422,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-10 watchlist 一族（补列 / 唯一键两步升级 / venue 回填 / 名称快照 / 提醒索引）
     # 整体搬到 `core/migrations_watchlist.py`，本文件 3014→2525。归置不新增职责：
     # 语义与调用顺序都没变，`database.py` 改为从新模块导入。max_func/max_cc 未变（131/24）。
-    "backend/app/core/migrations.py": {'lines': 2525, 'max_func': 131, 'max_cc': 24},
+    # 2026-12-17 黑马候选表健康度补列迁移（+22 行，仅加列；max_func/max_cc 未变）。
+    "backend/app/core/migrations.py": {'lines': 2547, 'max_func': 131, 'max_cc': 24},
     "backend/app/core/money.py": {'lines': 182, 'max_func': 16, 'max_cc': 4},
     # #875 周期报告：站内通知 category/source_type 收敛成枚举的真相源（新文件，core 层须冻结）。
     # 2026-12-01 策略状态跃迁预警：72→78（+6：STRATEGY_SIGNAL source_type 及枚举成员登记）。

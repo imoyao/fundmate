@@ -35,6 +35,7 @@ from app.core.migrations import (
     migrate_advisor_portfolio_provenance,
     migrate_allocation_source_columns,
     migrate_asset_major_category_current_to_cash,
+    migrate_blackhorse_health_columns,
     migrate_channel_link_indexes,
     migrate_conversion_in_leg_snapshot,
     migrate_convertible_bond_enhanced_columns,
@@ -613,6 +614,8 @@ def _migrate_market_schema(app_eng) -> None:
     # create_all 不替存量表加列，同上须先于结构校验；两列都是当期快照值、不回填
     # （回填等于用今天的数贴到历史行），存量行留 NULL 由下次调度补齐。
     migrate_convertible_bond_enhanced_columns(app_eng)
+    # blackhorse_candidates 样本透明度/健康度列：只由季度预计算 job 写入，不回填伪值。
+    migrate_blackhorse_health_columns(app_eng)
 
 
 def _migrate_user_schema(user_eng) -> None:

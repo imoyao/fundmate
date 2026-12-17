@@ -9,6 +9,14 @@ export interface BlackhorseRepresentative {
   /** 小数，0.113 = 11.3%（任期年化回报，不是累计收益） */
   annualized_return: number | null;
   days_in_office: number | null;
+  /** 近一年最大回撤绝对值（小数）；第三方源缺失为 null */
+  max_drawdown_1y: number | null;
+  /** 最新披露规模（亿元）；缺失为 null */
+  latest_scale: number | null;
+  /** 最新披露规模环比变化率；缺失为 null */
+  scale_change_ratio: number | null;
+  /** 客观关注标签；缺失或健康时为空数组 */
+  health_flags: string[];
 }
 
 export interface BlackhorseCandidate {
@@ -20,6 +28,8 @@ export interface BlackhorseCandidate {
   median_annualized_return: number;
   /** 参与中位数计算的任期段数 */
   tenure_count: number;
+  /** 可比任期中年化达到 8% 的占比；旧快照无此字段时为 null */
+  passed_tenure_ratio: number | null;
   representative: BlackhorseRepresentative;
 }
 
