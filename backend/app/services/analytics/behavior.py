@@ -57,7 +57,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from loguru import logger
 
 from app.domains.transactions.dates import txn_day
-from app.services.analytics.behavior_events import BehaviorAccumulator
+from app.services.analytics.behavior_events import BehaviorAccumulator, holding_period_days
 
 _CAVEATS = [
     '盈亏按 买入→卖出 FIFO 配对自算（卖出回款−配对买入成本），不依赖流水结转字段',
@@ -80,6 +80,9 @@ def _empty_stats() -> Dict[str, Any]:
         'avg_loss': None,
         'profit_loss_ratio': None,
         'avg_holding_days': None,
+        # 持仓周期（#013883）：首笔买入 → 末笔卖出（未清仓用今天）的自然日跨度，
+        # 对齐支付宝「持有天数」；与份额加权的 avg_holding_days 是两个正交口径。
+        'holding_period_days': None,
         # #2619 持有期分位数：样本 = 每笔卖出（份额加权天数），与 avg_holding_days
         # 的「全局份额加权」口径不同——一个答「平均拿多久」，一个答「拿得久的有多久」。
         'holding_days_p25': None,
@@ -141,6 +144,7 @@ def compute_behavior_stats(
         out['cash_dividend_total'] = round(acc.dividend_total / 100, 2)
     _write_pnl_stats(out, acc.closed_pnls)
     _write_holding_stats(out, acc)
+    out['holding_period_days'] = holding_period_days(acc.first_buy_day, acc.last_sell_day)
     out['consecutive_add_count'] = acc.consecutive_add_count
     out['rebuy_after_loss_count'] = acc.rebuy_after_loss_count
 

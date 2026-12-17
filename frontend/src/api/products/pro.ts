@@ -69,6 +69,8 @@ export interface ProInsightBehavior {
   profit_loss_ratio: number | null;
   /** 平均持有天数（按配对份额加权） */
   avg_holding_days: number | null;
+  /** 持仓周期（首笔买入→末笔卖出/今天的自然日跨度，对齐支付宝「持有天数」） */
+  holding_period_days: number | null;
   /** Σ 配对盈亏（元），仅全额配对的卖出笔 */
   realized_pnl_total: number | null;
   cash_dividend_total: number | null;

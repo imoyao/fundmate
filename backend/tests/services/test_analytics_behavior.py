@@ -118,6 +118,37 @@ class TestPairedPnl:
         assert r['unmatched_sell_count'] == 1
         assert r['avg_holding_days'] is None
 
+    def test_rounding_tail_sell_enters_sample(self):
+        """卖出略多于买入的份额尾差（渠道间小数位四舍五入差异）视为全额配对。
+
+        013883 实测：累计买入 253318000、卖出 253320000，差 2000（0.2 份 / 0.001%）。
+        此前整笔被判未配对 ⇒ 平仓笔数 0、胜率/盈亏比/实现盈亏全空。
+        回款按配对份额缩放，不把未配到份额的回款算进盈亏。
+        """
+        txns = [
+            _txn('buy', quantity=253318000, amount=367241200, confirm_date=date(2022, 1, 5)),
+            _txn('sell', quantity=253320000, amount=406080900, confirm_date=date(2025, 12, 24)),
+        ]
+        r = compute_behavior_stats(txns)
+        assert r['closed_count'] == 1
+        assert r['unmatched_sell_count'] == 0  # 尾差不算未配对
+        assert r['win_rate'] == 100.0
+        assert r['realized_pnl_total'] is not None
+        # 回款按 253318/253320 缩放后 − 成本；不缩放则虚增约 32 元（2000/253320×40608）
+        expected = round(406080900 * 253318000 // 253320000 - 367241200, 0) / 100
+        assert r['realized_pnl_total'] == round(expected, 2)
+
+    def test_tiny_buy_huge_sell_is_real_gap_not_tail(self):
+        """买入极少、卖出极多：相对缺口远超 0.1%，是真缺口，不因 matched>0 被误当尾差。"""
+        txns = [
+            _txn('buy', quantity=1000, amount=10000, confirm_date=date(2026, 1, 1)),
+            _txn('sell', quantity=100000, amount=500000, confirm_date=date(2026, 2, 1)),
+        ]
+        r = compute_behavior_stats(txns)
+        assert r['closed_count'] == 0
+        assert r['realized_pnl_total'] is None
+        assert r['unmatched_sell_count'] == 1
+
     def test_out_of_order_input(self):
         """乱序输入：内部按交易日重排，FIFO 不受调用方顺序影响。"""
         txns = list(reversed(_closed_trade()))
@@ -322,3 +353,35 @@ class TestBuildSymbolBehavior:
         r = compute_behavior_stats([buy, sell])
         assert r['avg_holding_days'] == 90.0
         assert r['closed_count'] == 1
+
+
+class TestHoldingPeriod:
+    """持仓周期（holding_period_days）：首笔买入 → 末笔卖出的自然日跨度。"""
+
+    def test_clean_holding_period(self):
+        buy = _txn('buy', quantity=10000, amount=100000, confirm_date=date(2026, 1, 1))
+        sell = _txn('sell', quantity=10000, amount=105000, confirm_date=date(2026, 2, 1))
+        r = compute_behavior_stats([buy, sell])
+        assert r['holding_period_days'] == 31  # 1 月 1 日 → 2 月 1 日
+
+    def test_013883_multiple_buys_uses_first(self):
+        """多笔买入取最早那笔：013883 首买 2022-01-05 → 清仓 2025-12-24 = 1449 天。"""
+        txns = [
+            _txn('buy', quantity=100, amount=1000, confirm_date=date(2022, 1, 5)),
+            _txn('dividend_reinvest', quantity=10, amount=100, confirm_date=date(2022, 12, 19)),
+            _txn('buy', quantity=100, amount=1000, confirm_date=date(2025, 10, 20)),
+            _txn('sell', quantity=210, amount=2100, confirm_date=date(2025, 12, 24)),
+        ]
+        r = compute_behavior_stats(txns)
+        assert r['holding_period_days'] == (date(2025, 12, 24) - date(2022, 1, 5)).days == 1449
+
+    def test_open_position_uses_today(self):
+        """未清仓（无卖出）用今天作终点，表「持有至今」。"""
+        buy = _txn('buy', quantity=10000, amount=100000, confirm_date=date.today() - timedelta(days=10))
+        r = compute_behavior_stats([buy])
+        assert r['holding_period_days'] == 10
+
+    def test_sell_without_buy_has_no_period(self):
+        """只有卖出无买入（导入前老仓）：无起点，回 None 不编造。"""
+        r = compute_behavior_stats([_txn('sell', quantity=100, amount=1000, confirm_date=date(2026, 1, 1))])
+        assert r['holding_period_days'] is None

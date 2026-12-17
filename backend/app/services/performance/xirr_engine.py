@@ -246,6 +246,7 @@ def generate_cashflows(
     inflow_types = {
         BusinessType.SELL.code,
         BusinessType.DIVIDEND_CASH.code,
+        BusinessType.DIVIDEND.code,  # 红利再投的分红入账（旧码 #1177）；组合级早已认，产品级此前漏了
     }
 
     for txn in transactions:

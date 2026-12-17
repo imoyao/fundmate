@@ -678,7 +678,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 事件消费（FIFO 配对 + 窗口计数）下沉 `analytics/behavior_events.py`
     # （178/31/13，走 NEW_FILE_LIMITS）；lines 334→218，出参字段表与口径零变化
     # （19 项行为画像测试全绿）。
-    "backend/app/services/analytics/behavior.py": {'lines': 218, 'max_func': 49, 'max_cc': 11},
+    # 2026-12-17 #013883 双口径持有天数：新增 holding_period_days 出参字段（2 行
+    # 注释 + 1 行字段）与 compute 里 1 行调用，lines 218→222 / max_func 49→50；
+    # 计算本体（持仓周期判定）下沉 `behavior_events.py` 的 holding_period_days，
+    # max_cc 仍 11。口径新增的必要最小增量，按 --report 实测回写（25 项行为测试全绿）。
+    "backend/app/services/analytics/behavior.py": {'lines': 222, 'max_func': 50, 'max_cc': 11},
     "backend/app/services/analytics/benchmark_comparison.py": {'lines': 296, 'max_func': 108, 'max_cc': 23},
     # #3107 收紧（409/130/29 → 407/128/28）：组合成员规范化下沉到
     # analytics/excess_members.py，`build_scope_excess` 的成员循环缩成一次调用。
@@ -1017,7 +1021,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/performance/cashflow_layers.py": {'lines': 381, 'max_func': 104, 'max_cc': 17},
     "backend/app/services/performance/fee_cash.py": {'lines': 100, 'max_func': 22, 'max_cc': 3},
     "backend/app/services/performance/twr.py": {'lines': 336, 'max_func': 76, 'max_cc': 15},
-    "backend/app/services/performance/xirr_engine.py": {'lines': 407, 'max_func': 109, 'max_cc': 13},
+    # 2026-12-17 #013883 产品级 XIRR 认回 dividend 旧码：inflow_types 增 1 行，
+    # lines 407→408 / max_func、max_cc 未变。红利再投分红入账此前被整笔丢弃
+    # （只出不进），补回后累计收益与支付宝对齐（新单测 + 全量 xirr 测试绿）。
+    "backend/app/services/performance/xirr_engine.py": {'lines': 408, 'max_func': 109, 'max_cc': 13},
     # 2026-11-09 收益日历历史复盘（已清仓账户）按 --report 实测回写两项，理由留痕：
     # pnl_calendar.py 2166→2274（新增按区间纳入 cleared 持仓的 _positions 分支、
     # _first_txn_date 起点归集、_has_computable_days 判据、空载荷携带起点及
