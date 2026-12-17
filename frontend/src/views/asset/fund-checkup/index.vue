@@ -157,7 +157,7 @@ function goDetail(code: string) {
 
 <style scoped>
 .checkup-page__shell {
-  max-width: 1400px;
+  max-width: var(--layout-content-width);
   padding: var(--space-4);
 }
 
@@ -186,9 +186,9 @@ function goDetail(code: string) {
   font: inherit;
   color: var(--text-secondary);
   cursor: pointer;
-  background: var(--secondary);
+  background: var(--bg-subtle);
   border: 1px solid var(--border);
-  border-radius: var(--border-radius-md);
+  border-radius: var(--radius-xs);
 }
 
 .checkup-page__chip.is-active {
