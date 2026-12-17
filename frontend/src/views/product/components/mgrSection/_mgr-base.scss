@@ -56,6 +56,22 @@
     color: var(--text-tertiary);
   }
 
+  /* 履历原文（FOF back_ground）：可追溯的定性文字，副文本层级 */
+  &__bio {
+    margin: var(--space-3) 0 0;
+    font-size: var(--text-label);
+    line-height: 1.7;
+    color: var(--text-secondary);
+  }
+
+  /* FOF 出处行：工具契约 display_required，品牌名原样保留、页脚低调呈现 */
+  &__source {
+    margin: var(--space-4) 0 0;
+    font-size: var(--text-label);
+    line-height: 1.6;
+    color: var(--text-tertiary-ink);
+  }
+
   &__note {
     padding: var(--space-2) var(--space-3);
     margin: var(--space-3) 0 0;

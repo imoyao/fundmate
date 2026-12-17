@@ -164,6 +164,11 @@ def build_manager_profile(
     sum_scale = float(manager.sum_scale) if manager.sum_scale is not None else None
     best_return = float(manager.best_return) if manager.best_return is not None else None
 
+    # FOF 画像按需懒加载（装配下沉 manager_profile_fof，失败静默降级不影响本地字段）。
+    from app.services.manager.manager_profile_fof import build_fof_profile
+
+    fof = build_fof_profile(db, manager.mgr_code, manager.name, manager.company_id)
+
     return {
         'mgr_code': manager.mgr_code,
         'name': manager.name,
@@ -197,6 +202,7 @@ def build_manager_profile(
         'fund_count': funds['total'],
         'active_fund_count': funds['active_in_list'],
         'funds': funds['items'],
+        **fof,  # FOF 画像（v5 §5.7，缺失字段由前端降级为「—」）
     }
 
 

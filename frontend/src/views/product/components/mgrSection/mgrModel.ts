@@ -80,6 +80,43 @@ export function hasTenureData(
   );
 }
 
+/**
+ * 小数收益率 → 带符号百分比文本（红涨绿跌由调用方按符号选令牌）。
+ * 后端给小数（0.09 = 9%），前端只做 ×100 + 定精度，不做二次口径换算。
+ */
+export function ratePercentText(
+  v: number | null | undefined,
+  digits = 2
+): string | undefined {
+  if (v == null || !Number.isFinite(v)) return undefined;
+  const pct = v * 100;
+  const sign = pct > 0 ? "+" : "";
+  return `${sign}${pct.toFixed(digits)}%`;
+}
+
+/**
+ * 分年度柱图的几何参数：以 0 为中线，正值向上、负值向下。
+ *
+ * 柱长与该年收益的**绝对值**成正比（从 0 起，见 design.md「柱状图可读性」）；
+ * `maxAbs` 是全体年份绝对值的最大值，由调用方算好后传入（纯函数无状态）。
+ * 返回百分比高度（0~50，因为 0 中线占 50%，正负各最多占半区）。
+ */
+export function annualBarHeight(
+  yieldValue: number | null | undefined,
+  maxAbs: number
+): number {
+  if (yieldValue == null || !Number.isFinite(yieldValue) || maxAbs <= 0)
+    return 0;
+  return (Math.abs(yieldValue) / maxAbs) * 50;
+}
+
+/** 年化收益的涨跌色令牌（与 bestReturnValueColor 同源判定，0 归涨） */
+export function rateValueColor(
+  v: number | null | undefined
+): string | undefined {
+  return bestReturnValueColor(v);
+}
+
 /** 任职基金是否被 fund_limit 截断（后端上限 20，实测最多 42 只） */
 export function fundsTruncated(
   p: ManagerProfileResult | null | undefined

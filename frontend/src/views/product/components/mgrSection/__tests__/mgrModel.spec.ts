@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ManagerProfileResult } from "@/api/products";
 import {
+  annualBarHeight,
   bestReturnClass,
   bestReturnValueColor,
   fundsTruncated,
   hasTenureData,
+  ratePercentText,
+  rateValueColor,
   styleTierClass,
   tenureCaption,
   tenureSpan
@@ -124,5 +127,43 @@ describe("tenureSpan", () => {
     expect(tenureSpan(null, "2021-07-15")).toBeUndefined();
     expect(tenureSpan(undefined, undefined)).toBeUndefined();
     expect(tenureSpan("", null)).toBeUndefined();
+  });
+});
+
+describe("ratePercentText", () => {
+  it("小数收益率转带符号百分比（红涨绿跌由调用方判）", () => {
+    expect(ratePercentText(0.09)).toBe("+9.00%");
+    expect(ratePercentText(-0.1602)).toBe("-16.02%");
+    expect(ratePercentText(0)).toBe("0.00%");
+  });
+
+  it("缺失/非有限值不显示（不把算不出当 0）", () => {
+    expect(ratePercentText(null)).toBeUndefined();
+    expect(ratePercentText(undefined)).toBeUndefined();
+    expect(ratePercentText(NaN)).toBeUndefined();
+  });
+});
+
+describe("annualBarHeight", () => {
+  it("柱长与绝对值成正比、上限半区 50%（0 中线起）", () => {
+    expect(annualBarHeight(0.2, 0.2)).toBe(50);
+    expect(annualBarHeight(0.1, 0.2)).toBe(25);
+    expect(annualBarHeight(-0.1, 0.2)).toBe(25); // 负值同高度，方向由模板决定
+    expect(annualBarHeight(0, 0.2)).toBe(0);
+  });
+
+  it("无最大值 / 无效值不画柱", () => {
+    expect(annualBarHeight(0.1, 0)).toBe(0);
+    expect(annualBarHeight(null, 0.2)).toBe(0);
+    expect(annualBarHeight(NaN, 0.2)).toBe(0);
+  });
+});
+
+describe("rateValueColor", () => {
+  it("涨跌色与 bestReturnValueColor 同源（0 归涨、缺失中性）", () => {
+    expect(rateValueColor(0.05)).toBe("var(--color-rise-ink)");
+    expect(rateValueColor(-0.05)).toBe("var(--color-fall-ink)");
+    expect(rateValueColor(0)).toBe("var(--color-rise-ink)");
+    expect(rateValueColor(null)).toBeUndefined();
   });
 });

@@ -583,6 +583,12 @@ NEW_FILE_LIMITS = {
 #   `held_symbols` 新增 kwargs-only `require_shares`（只看 `quantity > 0` 的流水）——名录缺口
 #   问的是「该不该有场内行情」，而场外基金分红流水恰好 0 份额，`asset_type` 一旦落错成
 #   `stock` 就把整只基金算成缺口（本机 14 个假缺口）。增量为签名参数 + 4 行 docstring + 1 行 filter。
+# - 经理详情页 B 阶段（seefundgo MCP 画像接入）四文件 lines 增长，max_func/max_cc 全未变：
+#   `core/db_factory.py` 1100→1102（新表 manager_profile_cache 登记 market 域）；
+#   `services/manager/manager_profile.py` 369→375（FOF 装配调用 + 出参展开，逻辑下沉新模块
+#   `manager_profile_fof.py`）；`services/mcp/credentials.py` 106→109（seefundgo → FUNDFOF_MCP_TOKEN
+#   映射）；`services/mcp/registry.py` 64→77（内置 provider 清单改为模块路径元组 + importlib 循环，
+#   登记 seefundgo）。均为「一张新表 / 一个新 provider / 一个新能力」的必要接线，未放大任何函数。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -976,7 +982,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/manager/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/manager/manager_code.py": {'lines': 68, 'max_func': 15, 'max_cc': 3},
     "backend/app/services/manager/manager_holdings.py": {'lines': 357, 'max_func': 98, 'max_cc': 30},
-    "backend/app/services/manager/manager_profile.py": {'lines': 369, 'max_func': 104, 'max_cc': 16},
+    "backend/app/services/manager/manager_profile.py": {'lines': 375, 'max_func': 104, 'max_cc': 16},
     "backend/app/services/manager/manager_style.py": {'lines': 225, 'max_func': 40, 'max_cc': 8},
     "backend/app/services/market/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/market/market_history_service.py": {'lines': 181, 'max_func': 83, 'max_cc': 18},
@@ -987,7 +993,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/mcp/__init__.py": {'lines': 27, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/mcp/base.py": {'lines': 89, 'max_func': 12, 'max_cc': 1},
     "backend/app/services/mcp/call_log.py": {'lines': 202, 'max_func': 57, 'max_cc': 10},
-    "backend/app/services/mcp/credentials.py": {'lines': 106, 'max_func': 23, 'max_cc': 3},
+    "backend/app/services/mcp/credentials.py": {'lines': 109, 'max_func': 23, 'max_cc': 3},
     "backend/app/services/mcp/errors.py": {'lines': 274, 'max_func': 34, 'max_cc': 6},
     "backend/app/services/mcp/providers/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/mcp/providers/qieman.py": {'lines': 80, 'max_func': 10, 'max_cc': 2},
@@ -996,7 +1002,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/mcp/providers/wind_fund_data.py": {'lines': 56, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/mcp/providers/wind_index_data.py": {'lines': 65, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/mcp/providers/wind_stock_data.py": {'lines': 61, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/mcp/registry.py": {'lines': 64, 'max_func': 16, 'max_cc': 3},
+    "backend/app/services/mcp/registry.py": {'lines': 77, 'max_func': 12, 'max_cc': 3},
     "backend/app/services/mcp/transport.py": {'lines': 369, 'max_func': 35, 'max_cc': 10},
     "backend/app/services/money_fund_income.py": {'lines': 303, 'max_func': 63, 'max_cc': 13},
     "backend/app/services/money_fund_yield.py": {'lines': 195, 'max_func': 84, 'max_cc': 19},
@@ -1408,7 +1414,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # market 域，含 2 行理由注释）；纯接线、无业务逻辑，max_func/max_cc 未变。
     # 2026-12-17 #3718 黑马候选池：1097→1100（+3：blackhorse_candidates 登记 market 域
     # 及理由注释）；纯接线，max_func/max_cc 未变。按 --report 实测回写。
-    "backend/app/core/db_factory.py": {'lines': 1100, 'max_func': 63, 'max_cc': 15},
+    "backend/app/core/db_factory.py": {'lines': 1102, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

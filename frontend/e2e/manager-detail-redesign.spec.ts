@@ -49,6 +49,24 @@ const profileData = {
   },
   scale_display: { text: "258.64", value: 258.64, unit: "亿元", basis: "" },
   best_return_display: { text: BEST_RETURN, value: 297.54, basis: "" },
+  // B 阶段：见基行事 FOF 画像（董辰真实数据）
+  fof_experience_years: 5.99,
+  fof_scale_yi: 258.64,
+  fof_fund_count: 10,
+  fof_bio: "上海理工大学金融学硕士，曾任长江证券首席分析师。",
+  fof_annual: [
+    { year: 2020, annual_yield: 0.0198, max_drawdown: -0.0628, return_rate: 0.0476 },
+    { year: 2021, annual_yield: 0.2016, max_drawdown: -0.0601, return_rate: 0.2097 },
+    { year: 2022, annual_yield: 0.0097, max_drawdown: -0.1021, return_rate: 0.0101 },
+    { year: 2023, annual_yield: 0.0406, max_drawdown: -0.0633, return_rate: 0.0432 },
+    { year: 2024, annual_yield: 0.1287, max_drawdown: -0.0929, return_rate: 0.1425 },
+    { year: 2025, annual_yield: 0.0911, max_drawdown: -0.0255, return_rate: 0.0958 },
+    { year: 2026, annual_yield: -0.009, max_drawdown: -0.0734, return_rate: -0.013 }
+  ],
+  fof_tenure_annualized: 0.0742,
+  fof_source: "见基行事MCP（fundfof.com）",
+  fof_updated_at: "2026-07-23T08:00:34",
+  fof_as_of: { profile: "2026-12-17", annual: "2026-12-31", turnover: "2026-06-30" },
   fund_count: 1,
   active_fund_count: 1,
   funds: [
@@ -278,5 +296,81 @@ test.describe("基金经理详情页重设计（方案 v5 路径 A）", () => {
     await expect(
       page.locator(".mgr-section__badge", { hasText: "代表作" })
     ).toHaveCount(0);
+  });
+});
+
+test.describe("基金经理详情页 B 阶段（FOF 真实画像）", () => {
+  test.setTimeout(180_000);
+
+  test.beforeEach(async ({ context, baseURL, page }) => {
+    await injectSupabaseSession(context, baseURL!);
+    await stubApi(page);
+  });
+
+  test("FOF 画像：从业年限/规模/在管数用真实值，任职年化与最佳回报分开", async ({
+    page
+  }) => {
+    await page.goto(`/#/manager/${MGR_SYMBOL}`);
+    const card = page.locator(".mgr-section");
+    await expect(card).toBeVisible({ timeout: 60_000 });
+
+    const metrics = card.locator(".mgr-section__metrics");
+    // 从业年限用 FOF experience_time（5.99），不是本地 tenure_display 的「9 年又 292 天」
+    await expect(metrics.getByText("5.99 年")).toBeVisible();
+    expect(await metrics.innerText()).not.toContain("9 年又 292 天");
+    // 管理规模用 FOF net_value 换算值
+    await expect(metrics.getByText("258.64")).toBeVisible();
+    // 任职以来年化（+7.42%）与最佳回报（+297.54%）是两个不同的数，各自成格
+    await expect(metrics.getByText("+7.42%")).toBeVisible();
+    await expect(metrics.getByText("+297.54%")).toBeVisible();
+    await expect(metrics.getByText("任职以来年化")).toBeVisible();
+  });
+
+  test("分年度年化柱图：红涨绿跌、7 年数据、来源行原样保留", async ({
+    page
+  }) => {
+    await page.goto(`/#/manager/${MGR_SYMBOL}`);
+    await expect(page.locator(".mgr-section")).toBeVisible({ timeout: 60_000 });
+
+    const chart = page.locator(".annual-chart");
+    await expect(chart).toBeVisible();
+    await expect(chart.getByText("分年度年化")).toBeVisible();
+    // 7 根柱（2020-2026），正柱用涨色、负柱（2026）用跌色
+    await expect(chart.locator(".annual-chart__bar")).toHaveCount(7);
+    const riseBars = chart.locator('.annual-chart__bar:not(.annual-chart__bar--down)');
+    const fallBars = chart.locator(".annual-chart__bar--down");
+    expect(await riseBars.count()).toBe(6);
+    expect(await fallBars.count()).toBe(1);
+    const riseBg = await riseBars.first().evaluate(e => getComputedStyle(e).backgroundColor);
+    const fallBg = await fallBars.first().evaluate(e => getComputedStyle(e).backgroundColor);
+    expect(riseBg).not.toBe(fallBg);
+
+    // 履历原文（FOF back_ground）展示，非设计稿自拟定性判断
+    await expect(page.locator(".mgr-section__bio")).toContainText("金融学硕士");
+    // FOF 出处行原样保留品牌名（工具契约 display_required）
+    await expect(page.locator(".mgr-section__source")).toContainText(
+      "数据来源：见基行事MCP（fundfof.com）"
+    );
+  });
+
+  test("无 FOF 数据时诚实降级：柱图/来源行不渲染，本地指标仍在", async ({
+    page
+  }) => {
+    // 覆盖 manager-profile 桩为无 FOF 字段（模拟首次访问拉取失败）
+    await page.route("**/api/products/manager-profile/**", route => {
+      const { fof_experience_years, fof_scale_yi, fof_fund_count, fof_bio, fof_annual,
+        fof_tenure_annualized, fof_source, fof_updated_at, fof_as_of, ...rest } = profileData;
+      return route.fulfill({ status: 200, json: { data: rest, message: "ok" } });
+    });
+    await page.goto(`/#/manager/${MGR_SYMBOL}`);
+    await expect(page.locator(".mgr-section")).toBeVisible({ timeout: 60_000 });
+
+    await expect(page.locator(".annual-chart")).toHaveCount(0);
+    await expect(page.locator(".mgr-section__source")).toHaveCount(0);
+    await expect(page.locator(".mgr-section__bio")).toHaveCount(0);
+    // 本地指标仍展示（回落 tenure_display / scale_display）
+    const metrics = page.locator(".mgr-section__metrics");
+    await expect(metrics.getByText("9 年又 292 天")).toBeVisible();
+    await expect(metrics.getByText("+297.54%")).toBeVisible();
   });
 });
