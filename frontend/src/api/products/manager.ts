@@ -56,6 +56,45 @@ export interface ReturnDisplay {
   basis: string;
 }
 
+/** 分年度业绩单行（见基行事 FOF MCP；小数，0.09 = 9%） */
+export interface ManagerAnnualRow {
+  year: number;
+  /** 该年度年化收益（小数，红涨绿跌由前端令牌决定） */
+  annual_yield: number;
+  /** 该年度最大回撤（源端为负，如 -0.06；展示取绝对值） */
+  max_drawdown: number | null;
+  /** 该年度累计收益（小数） */
+  return_rate: number | null;
+}
+
+/**
+ * 见基行事 FOF 画像（B 阶段按需懒加载；字段缺失一律 null/空，前端降级为「—」）。
+ *
+ * 出处契约：FOF 数据展示必须在显著位置原样保留
+ * 「数据来源：见基行事MCP（fundfof.com）」——由页脚来源行承担（见 design.md §5.8）。
+ */
+export interface ManagerFofProfile {
+  /** 从业年限（上游 experience_time，如董辰 5.99） */
+  fof_experience_years: number | null;
+  /** 在管规模（亿元，由上游 net_value 元换算） */
+  fof_scale_yi: number | null;
+  /** 实际在管基金数 */
+  fof_fund_count: number | null;
+  /** 履历原文（back_ground），替换设计稿自拟定性判断 */
+  fof_bio: string | null;
+  /** 分年度业绩（红涨绿跌柱图数据） */
+  fof_annual: ManagerAnnualRow[];
+  /**
+   * 任职以来年化 = (∏(1+annual_yield_i))^(1/n)−1，n = 收益覆盖年数（运行时算，
+   * 非从业年限）。分母口径见 design 文档 §4.2；与上「从业年限」窗口不同，勿混用。
+   */
+  fof_tenure_annualized: number | null;
+  /** 数据出处 / 上游更新时间 / 各块数据报告期（生命周期元数据） */
+  fof_source: string | null;
+  fof_updated_at: string | null;
+  fof_as_of: Record<string, string> | null;
+}
+
 export interface ManagerProfileFund {
   fund_code: string;
   name: string;
@@ -108,6 +147,16 @@ export interface ManagerProfileResult {
   /** **已列出条目中**的在任数（受 fund_limit 截断，不是全量在任数） */
   active_fund_count: number;
   funds: ManagerProfileFund[];
+  /** 见基行事 FOF 画像（B 阶段；平铺字段，缺失时全部为 null/空，A 阶段行为不变） */
+  fof_experience_years?: number | null;
+  fof_scale_yi?: number | null;
+  fof_fund_count?: number | null;
+  fof_bio?: string | null;
+  fof_annual?: ManagerAnnualRow[];
+  fof_tenure_annualized?: number | null;
+  fof_source?: string | null;
+  fof_updated_at?: string | null;
+  fof_as_of?: Record<string, string> | null;
 }
 
 /** 基金经理资料。入参是 mgr_code 而非姓名（库内重名，姓名不是唯一键）。 */

@@ -1003,3 +1003,48 @@ class BlackhorseCandidate(Base, PrimaryKeyMixin):
         # 读路径：先取 MAX(as_of)，再按 as_of + 年化倒序整批取回
         Index('ix_blackhorse_asof_return', 'as_of', 'median_annualized_return'),
     )
+
+
+class ManagerProfileCache(Base, PrimaryKeyMixin):
+    """基金经理画像快照（经理详情页按需懒加载，**请求路径只读本表**）。
+
+    谁在用 / 什么场景
+    -----------------
+    基金经理详情页（``/manager/MGR_xxx``）：首访某经理时若本表无快照或对应块过期，
+    才经 ``manager_profile_on_demand`` 单只调一次见基行事 MCP（``sfg_manager``），
+    把画像标量 + 分年度业绩 + 换手序列整块落这里。二次访问与长尾经理零外部请求。
+
+    ## 为什么不写进 managers 实体表 / connector_trade_cache
+
+    - ``managers`` 是实体主表，``sum_scale``/``best_return`` 把外部标量塞进实体列、
+      又无 ``source``/``fetched_at``，是反面教材；FOF 的大块 JSON（分年度+换手）
+      更不能撑宽主表。
+    - ``connector_trade_cache`` 是 ``user_id + trade_id`` 用户交易维度，经理画像是
+      全局共享、与用户无关，硬塞要伪造 user_id、语义崩坏。
+    故单独建本表，只照搬「unique key + payload + fetched_at」范式。
+
+    ## 数据生命周期（v5 分频，用户 2026-12-17 拍板）
+
+    ``payload_json`` 整块存，但每块自带 ``as_of`` / ``source``；读侧按块判 stale：
+    ``profile``(月) / ``annual``(月) / ``turnover``(季)。``upstream_updated_at`` 取上游
+    ``HUPDATETIME`` 做变更检测——未变则只更 ``fetched_at``、不重写 payload（省 token）。
+
+    字段读者：``mgr_code`` → 唯一键 + 读侧检索；``payload_json`` → 出参装配；
+    ``fetched_at`` / ``upstream_updated_at`` → stale 判定与变更检测；``status`` →
+    错误快照不覆盖好数据（``error`` 行不作快照）。
+    """
+
+    __tablename__ = 'manager_profile_cache'
+
+    mgr_code = Column(String(24), nullable=False, comment='managers.mgr_code（业务唯一键，大小写敏感归一后）')
+    #: JSON：{"profile": {...}, "annual": [...], "turnover": [...], "source": "...", "as_of": {...}}
+    payload_json = Column(JSON, nullable=False)
+    fetched_at = Column(DateTime, nullable=False, default=now_shanghai, comment='实际抓取时刻（审计 + stale 判定）')
+    upstream_updated_at = Column(String(40), nullable=True, comment='上游 HUPDATETIME（变更检测：未变只更 fetched_at）')
+    source = Column(String(30), nullable=False, default='seefundgo', comment='数据来源标识')
+    status = Column(String(16), nullable=False, default='ok', comment='ok / error；error 行不作为快照展示')
+
+    __table_args__ = (
+        UniqueConstraint('mgr_code', name='uq_manager_profile_cache_mgr'),
+        Index('ix_manager_profile_cache_fetched', 'mgr_code', 'fetched_at'),
+    )

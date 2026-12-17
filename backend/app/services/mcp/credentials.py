@@ -43,6 +43,9 @@ _TOKEN_ENV = {
     'wind_index': 'WIND_MCP_TOKEN',
     # 金牛银行理财数据（#3410）：公开市场数据，与基金净值同档，平台统一持有
     'jnami': 'JNAMI_API_KEY',
+    # 见基行事 MCP（经理画像/分年度业绩）：平台公开行情，系统 Token 共享。
+    # 复用 .env 既有的 FUNDFOF_MCP_TOKEN（sfg_ 前缀，与 fundfof 公开接口同源）。
+    'seefundgo': 'FUNDFOF_MCP_TOKEN',
 }
 
 

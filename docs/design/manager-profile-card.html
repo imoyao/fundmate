@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>基金经理画像 · 张坤</title>
+<style>
+  /* 设计令牌：取自 frontend/design.md v2.3.4，暖色基底 + 涨红跌绿 */
+  :root{
+    --bg-page:#FDFBF7; --bg-soft:#F5F0EB; --bg-subtle:#F7F3EE; --bg-card:#FFFFFF; --bg-hover:#F2EDE8;
+    --brand-100:#FFF5F3; --brand-300:#FDD9D0; --brand-400:#FABDB0; --brand-700:#E34F38; --brand-800:#CC3D27;
+    --rise:#E34F38; --rise-ink:#C5351F; --rise-soft:#FFF5F3;
+    --fall:#7BC49A; --fall-ink:#12724A; --fall-soft:#F0F9F2;
+    --ink:#2D2A24; --sub:#6B655C; --muted:#716A60; --line:#E5DDD4; --line-soft:#F0EBE4;
+    --radius:14px; --rad-sm:8px; --pill:9999px;
+    --shadow:0 1px 2px rgba(120,90,70,.04), 0 6px 20px rgba(180,150,130,.05);
+    --font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Inter,sans-serif;
+    --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{background:var(--bg-page);color:var(--ink);font-family:var(--font);line-height:1.6;-webkit-font-smoothing:antialiased;font-size:14px}
+  .num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+  .up{color:var(--rise-ink)} .down{color:var(--fall-ink)} .flat{color:var(--muted)}
+  .wrap{max-width:900px;margin:0 auto;padding:22px 18px 56px}
+
+  .topbar{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+  .brand{font-size:12.5px;color:var(--sub);letter-spacing:.2px}
+  .brand b{color:var(--brand-800)}
+  .stamp{font-size:12px;color:var(--muted)}
+
+  .card{background:var(--bg-card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:18px 22px;margin-bottom:12px;box-shadow:var(--shadow)}
+  h2{font-size:15px;font-weight:600;letter-spacing:.2px;margin-bottom:3px;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  h2::before{content:"";width:3px;height:15px;background:var(--brand-700);border-radius:2px;flex:none}
+  .sub{font-size:12px;color:var(--muted);margin-bottom:13px}
+  .src{font-size:10.5px;font-weight:400;color:var(--muted);background:var(--bg-soft);
+    border:1px solid var(--line-soft);border-radius:var(--pill);padding:1px 9px;letter-spacing:0}
+  .src::before{content:"";width:3px;height:3px;border-radius:50%;background:var(--brand-400);display:inline-block;vertical-align:middle;margin-right:6px}
+
+  /* 头部 */
+  .hero{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+  .who{display:flex;align-items:center;gap:14px;min-width:260px}
+  .avatar{width:60px;height:60px;border-radius:50%;background:var(--brand-700);color:#fff;flex:none;
+    display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:600}
+  .who h1{font-size:25px;line-height:1.2;letter-spacing:.5px;display:inline}
+  .ask{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--brand-800);text-decoration:none;
+    border:1px solid var(--brand-300);background:var(--brand-100);border-radius:var(--pill);
+    padding:3px 10px;margin-left:10px;vertical-align:middle;white-space:nowrap}
+  .ask:hover{background:var(--brand-300)}
+  .who .co{font-size:12.5px;color:var(--sub);margin-top:3px}
+  .kpis{display:grid;grid-template-columns:repeat(5,minmax(78px,1fr));gap:8px;flex:1}
+  .kpi{background:var(--bg-subtle);border-radius:10px;padding:10px 12px}
+  .kpi .v{font-size:18px;font-weight:600;letter-spacing:.2px}
+  .kpi .v small{font-size:11.5px;font-weight:500;color:var(--sub);margin-left:1px}
+  .kpi .l{font-size:10.5px;color:var(--muted);margin-top:2px}
+
+  /* 风格标签（上移） */
+  .tags{display:flex;gap:7px;flex-wrap:wrap}
+  .tag{font-size:11.5px;padding:4px 12px;border-radius:var(--pill);background:var(--bg-soft);
+    color:var(--sub);border:1px solid var(--line-soft)}
+  .tag.key{background:var(--brand-100);color:var(--brand-800);border-color:var(--brand-300);font-weight:500}
+
+  /* 一句话结论：用 FOF 履历原文提炼，非自拟 */
+  .verdict{background:linear-gradient(90deg,var(--brand-100),var(--bg-card) 70%);border-left:3px solid var(--brand-700)}
+  .verdict p{font-size:12.5px;line-height:1.85;color:var(--ink)}
+  .verdict b{color:var(--brand-800)}
+
+  /* 表格 */
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{padding:9px 8px;border-bottom:1px solid var(--line-soft);text-align:right;white-space:nowrap}
+  th:first-child,td:first-child{text-align:left}
+  th:nth-child(2),td:nth-child(2){text-align:left}
+  thead th{font-size:11px;font-weight:500;color:var(--muted);border-bottom:1px solid var(--line)}
+  tbody tr:last-child td{border-bottom:none}
+  .fund-table tbody tr{cursor:pointer;transition:background .15s}
+  .fund-table tbody tr:hover{background:var(--bg-hover)}
+  .fund-table tbody tr.sel{background:var(--brand-100)}
+  .fund-table tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--brand-700)}
+  .pcell{display:flex;flex-direction:column;gap:1px;line-height:1.35}
+  .pname{font-weight:500;color:var(--ink)}
+  .pmeta{font-size:10.5px;color:var(--muted)}
+  .pmeta .lnk{color:var(--brand-800);text-decoration:none;border-bottom:1px dashed var(--brand-400)}
+  .pmeta .lnk:hover{border-bottom-style:solid}
+  .pill{display:inline-block;font-size:10px;padding:1px 8px;border-radius:var(--pill);background:var(--bg-soft);color:var(--sub)}
+  .pill.on{background:var(--brand-100);color:var(--brand-800)}
+  .pill.off{background:var(--bg-soft);color:var(--muted)}
+  .tbl-note{font-size:11px;color:var(--muted);margin-top:10px;line-height:1.7}
+  .chip{font-size:11px;font-weight:500;color:var(--brand-800);background:var(--brand-100);
+    border:1px solid var(--brand-300);padding:2px 10px;border-radius:var(--pill);margin-left:auto}
+
+  /* 紧凑 KPI 条：替代竖排三卡 */
+  .kbar{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
+  .kbar .k{background:var(--bg-subtle);border:1px solid var(--line-soft);border-radius:10px;padding:10px 12px;text-align:center}
+  .kbar .k .v{font-size:19px;font-weight:600;letter-spacing:.2px}
+  .kbar .k .l{font-size:10.5px;color:var(--muted);margin-top:2px}
+  .block-title{font-size:12px;font-weight:600;color:var(--sub);margin-bottom:9px}
+
+  /* 分年度年化柱图：紧凑横排，红涨绿跌 */
+  .years{display:flex;align-items:flex-end;gap:5px;height:92px;padding-top:6px}
+  .yr{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:3px}
+  .yr .ybar{width:100%;border-radius:3px 3px 0 0;min-height:2px}
+  .yr .ylab{font-size:9.5px;color:var(--muted);white-space:nowrap}
+  .yr .yval{font-size:9px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .yr .zero{height:1px;background:var(--line);width:100%}
+
+  .bars{display:flex;flex-direction:column;gap:7px}
+  .brow{display:grid;grid-template-columns:64px 1fr 66px;align-items:center;gap:10px}
+  .brow .bk{font-size:11.5px;color:var(--sub)}
+  .track{position:relative;height:14px;background:var(--bg-soft);border-radius:5px}
+  .axis{position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--line)}
+  .fill{position:absolute;top:2px;bottom:2px;border-radius:4px}
+  .bval{font-size:12px;font-weight:600;text-align:right}
+
+  /* 重仓：带占比条 */
+  .holds{display:flex;flex-direction:column;gap:6px}
+  .hold{display:grid;grid-template-columns:22px 1fr 130px 78px;align-items:center;gap:10px}
+  .hold .rk{width:20px;height:20px;border-radius:6px;background:var(--brand-100);color:var(--brand-800);
+    font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center}
+  .hold .hn{font-size:12.5px;font-weight:500}
+  .hold .hbar{height:8px;background:var(--bg-soft);border-radius:4px;overflow:hidden}
+  .hold .hbar i{display:block;height:100%;background:var(--brand-400);border-radius:4px}
+  .hold .hv{font-size:11.5px;color:var(--sub);text-align:right;font-variant-numeric:tabular-nums}
+  .dchg{font-size:10px;margin-left:6px;padding:1px 5px;border-radius:4px;background:var(--bg-soft);color:var(--muted)}
+  .dchg.add{background:var(--rise-soft);color:var(--rise-ink)}
+  .dchg.cut{background:var(--fall-soft);color:var(--fall-ink)}
+
+  /* 口径（页脚，多源，不照抄） */
+  .notes{font-size:11.5px;color:var(--sub);line-height:1.85}
+  .notes li{margin-left:17px;margin-bottom:4px}
+  .notes b{color:var(--ink);font-weight:600}
+  .foot{text-align:center;font-size:11px;color:var(--muted);margin-top:18px;line-height:1.9;
+    border-top:1px solid var(--line-soft);padding-top:14px}
+
+  @media(max-width:680px){
+    .kpis{grid-template-columns:repeat(2,1fr)}
+    .kbar{grid-template-columns:repeat(2,1fr)}
+    .who h1{font-size:22px}
+    .card{padding:15px}
+    .hold{grid-template-columns:22px 1fr 70px}
+    .hold .hbar{display:none}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <div class="brand">基金经理画像 · 自有账本 <b>+</b> 见基行事 FOF <b>+</b> 天天基金 / 且慢 / Wind</div>
+    <div class="stamp">业绩与净值截至 2026-12-16 · 持仓截至最新季报 · T+1 缓存</div>
+  </div>
+
+  <!-- 画像头部 -->
+  <section class="card" id="s-profile">
+    <div class="hero">
+      <div class="who">
+        <div class="avatar" aria-hidden="true">张</div>
+        <div>
+          <h1>张坤 <a class="ask" href="#ask" title="带经理上下文跳账本精灵预填提问">✦ 问一问他</a></h1>
+          <div class="co">易方达基金管理有限公司 · 副总经理级高管 · 权益投资决策委员会委员</div>
+        </div>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><div class="v num">13.82<small>年</small></div><div class="l">从业年限</div></div>
+        <div class="kpi"><div class="v num">322.85<small>亿</small></div><div class="l">在管规模</div></div>
+        <div class="kpi"><div class="v num">4<small>只</small></div><div class="l">在任基金</div></div>
+        <div class="kpi"><div class="v num up">+0.93<small>%</small></div><div class="l">从业以来年化 · 派生</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 风格标签（上移） -->
+  <section class="card" id="s-style">
+    <h2>风格标签 <span class="src">见基行事 FOF · 持仓与季报观点归纳</span></h2>
+    <div class="tags">
+      <span class="tag key">价值投资</span>
+      <span class="tag key">长期持有</span>
+      <span class="tag key">集中持股</span>
+      <span class="tag">深度研究</span>
+      <span class="tag">消费白酒重仓</span>
+      <span class="tag">优质龙头</span>
+      <span class="tag">逆向布局</span>
+    </div>
+  </section>
+
+  <!-- 一句话结论：FOF 履历原文提炼 -->
+  <section class="card verdict" id="s-verdict">
+    <p><b>履历.</b> 理学硕士，曾任易方达行业研究员、基金经理助理、研究部总经理助理；现任副总经理级高管、权益投资决策委员会委员，管理蓝筹精选等 4 只基金。<b>业绩.</b> 2020 年从业年化 <span class="num up">+82.80%</span> 为峰值，2021 年起连续承压，代表作近 1 年收益 <span class="num down">-27.53%</span>、近 1 年最大回撤 <span class="num down">-33.18%</span>。<span class="src">见基行事 FOF</span></p>
+  </section>
+
+  <!-- 在管基金 + 代表作选择 -->
+  <section class="card" id="s-funds">
+    <h2>在管基金 · 任职年化 <span class="src">见基行事 FOF · T+1</span></h2>
+    <div class="sub">点选任意一行切换下方代表作；点基金名跳转基金详情，详情页可反跳回本页。年化 = 该基金经理任期内的年化回报。</div>
+    <table class="fund-table" id="fund-table">
+      <thead><tr>
+        <th style="width:40%">基金名称（ProductDisplay）</th><th>状态</th><th>任期</th><th>任职年化</th>
+      </tr></thead>
+      <tbody id="fund-body"></tbody>
+    </table>
+    <div class="tbl-note">「曾管」为历史任期，口径与在管不同。数据来源逐块标注，非单一来源。</div>
+  </section>
+
+  <!-- 分年度年化（现成字段，上页） -->
+  <section class="card" id="s-annual">
+    <h2>分年度年化 <span class="src">见基行事 FOF · 逐年现成值</span></h2>
+    <div class="sub">经理维度逐年收益，红涨绿跌；从业以来年化 = 各年收益几何连乘后按覆盖年数开方。</div>
+    <div class="years" id="years-chart"></div>
+  </section>
+
+  <!-- 代表作深挖：紧凑 KPI 条 + 区间小表 -->
+  <section class="card" id="s-deep">
+    <h2>代表作深挖 <span class="chip" id="deep-chip">当前：蓝筹精选</span> <span class="src">见基行事 FOF</span></h2>
+    <div class="kbar" id="deep-kbar"></div>
+    <div class="block-title">各区间累计收益</div>
+    <div id="deep-periods"></div>
+    <div class="tbl-note" id="deep-note"></div>
+  </section>
+
+  <!-- 前十大重仓 -->
+  <section class="card" id="s-hold">
+    <h2>前十大重仓 <span class="src">见基行事 FOF · 最新季报</span></h2>
+    <div class="sub" id="hold-sub">代表作持仓 · 占净值比与相对上期变动</div>
+    <div id="hold-body" class="holds"></div>
+  </section>
+
+  <!-- 口径与风险：项目自己的口径，页脚来源行 -->
+  <section class="card" id="s-notes">
+    <h2>口径与风险提示</h2>
+    <ul class="notes">
+      <li>数据来自<b>自有账本库</b>（持仓/交易）、<b>见基行事 FOF MCP</b>（履历/业绩/回撤/重仓，T+1 磁盘缓存、每日刷新）、以及<b>天天基金 / 且慢 / Wind</b> 等第三方跳转核对；各区块角标标来源，非单一来源。</li>
+      <li>从业年限、在管规模为 FOF 经理维度口径（规模原始单位元，展示换算为亿）；在任基金数 = 当前在管，不等于历史管理总数。</li>
+      <li>三个年化口径不同：<b>从业以来年化</b>=历年收益几何连乘按覆盖年数开方（窗口 2016–2026，非全部职业生涯，本例 +0.93%）；<b>分年度年化</b>=上游逐年现成值；<b>任职年化</b>=任期该基金口径。三者不混用。</li>
+      <li>重仓占净值比来自最新季报，增减持标记为相对上期变动；清仓条目占比为 0，仅作变动留痕。</li>
+      <li>历史业绩不代表未来表现，基金存在波动与回撤风险。本页仅为数据展示，<b>不构成投资建议</b>。</li>
+    </ul>
+  </section>
+
+  <div class="foot">
+    数据来源：见基行事MCP（fundfof.com）。数据 T+1 更新，仅供参考，不构成投资建议。<br>
+    本页为界面重设计原型 · 非最终产品 · 个人投资者数据展示
+  </div>
+
+</div>
+
+<script>
+  // 数据来自见基行事 FOF MCP 真实查询（2026-12-16），切换代表作读本地缓存快照，零实时请求。
+  // 每只基金：区间收益/回撤 = sfg_fund_performance；重仓 = sfg_fund_holdings；占比=占净值比。
+  const FUNDS = [
+    { name:'易方达优质精选混合(QDII)', code:'110011', short:'优质精选', status:'在管', period:'13年300天', ann:10.76 },
+    { name:'易方达亚洲精选股票(QDII)', code:'118001', short:'亚洲精选', status:'在管', period:'12年108天', ann:6.17 },
+    { name:'易方达蓝筹精选混合', code:'005827', short:'蓝筹精选', status:'在管', period:'7年322天', ann:5.58,
+      kbar:[ {v:'+5.58%',l:'任职年化',k:'ann'},{v:'-27.53%',l:'近1年收益',k:'r1'},{v:'-17.55%',l:'近3年收益',k:'r3'},{v:'-33.18%',l:'近1年最大回撤',k:'dd'} ],
+      periods:[ {k:'近3月',v:-6.62},{k:'近6月',v:-9.48},{k:'近1年',v:-27.53},{k:'近2年',v:-22.39},{k:'近3年',v:-17.55},{k:'近5年',v:-47.86} ],
+      ddNote:'最大回撤区间 2026-01-29 ~ 2026-11-25：近1年 -33.18%，近3年 -36.03%，近5年 -50.17%。',
+      holdings:[
+        ['贵州茅台','600519.SH',6.37,'减'],['中国海洋石油','00883.HK',6.22,'减'],
+        ['腾讯控股','00700.HK',6.06,'减'],['百胜中国','09987.HK',5.71,'减'],
+        ['泸州老窖','000568.SZ',4.58,'减'],['阿里巴巴-W','09988.HK',3.12,'增'],
+        ['山西汾酒','600809.SH',2.89,'减'],['五粮液','000858.SZ',2.79,'稳'],
+        ['新易盛','300502.SZ',2.33,'新'],['新产业','300832.SZ',1.81,'减']
+      ]
+    },
+    { name:'易方达优质企业三年持有期混合', code:'009342', short:'优质企业', status:'在管', period:'6年36天', ann:-4.14 },
+    { name:'易方达新丝路灵活配置混合', code:'001018', short:'新丝路', status:'曾管', period:'5年98天', ann:19.55 }
+  ];
+  const DEFAULT = 2;
+  // 分年度年化（sfg_manager 逐年 annual_yield，现成值不派生）
+  const YEARLY = [
+    [2016,-18.27],[2017,26.53],[2018,-22.48],[2019,49.86],[2020,82.80],
+    [2021,-9.97],[2022,-15.43],[2023,-19.31],[2024,2.91],[2025,2.82],[2026,-16.52]
+  ];
+
+  const cls = v => { const n = typeof v==='string'? parseFloat(v):v; return n>=0?'up':'down'; };
+  const $ = id => document.getElementById(id);
+
+  function renderYearly(){
+    const max = Math.max(...YEARLY.map(y=>Math.abs(y[1])));
+    $('years-chart').innerHTML = YEARLY.map(([yr,v])=>{
+      const h = Math.max(2, Math.abs(v)/max*70);
+      const color = v>=0 ? 'var(--rise)' : 'var(--fall)';
+      const label = (v>=0?'+':'')+v.toFixed(0);
+      return `<div class="yr" title="${yr} 年化 ${label}%">
+        <span class="yval ${cls(v)}">${label}</span>
+        <span class="ybar" style="height:${h}px;background:${color}"></span>
+        <span class="ylab">${String(yr).slice(2)}</span></div>`;
+    }).join('');
+  }
+
+  function renderFundTable(){
+    $('fund-body').innerHTML = FUNDS.map((f,i)=>{
+      const stCls = f.status==='在管' ? 'pill on' : 'pill off';
+      return `<tr data-i="${i}" role="radio" tabindex="0" aria-checked="false" class="${i===DEFAULT?'sel':''}">
+        <td><div class="pcell">
+          <span class="pname">${f.name}</span>
+          <span class="pmeta"><a class="lnk" href="#fund-${f.code}" data-go="${f.code}" title="跳基金详情页"># ${f.code} → 详情</a></span>
+        </div></td>
+        <td><span class="${stCls}">${f.status}</span></td>
+        <td class="num">${f.period}</td>
+        <td class="num ${cls(f.ann)}">${f.ann>=0?'+':''}${f.ann.toFixed(2)}%</td>
+      </tr>`;
+    }).join('');
+    $('fund-body').querySelectorAll('tr').forEach(tr=>{
+      const go = e => {
+        const link = e.target.closest('a[data-go]');
+        if(link){ e.stopPropagation(); alert('跳转基金详情页：/' + link.dataset.go + '（详情页可反跳回经理页）'); return; }
+        selectFund(Number(tr.dataset.i));
+      };
+      tr.addEventListener('click', go);
+      tr.addEventListener('keydown', e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); selectFund(Number(tr.dataset.i)); } });
+    });
+  }
+
+  function selectFund(i){
+    const f = FUNDS[i];
+    $('fund-body').querySelectorAll('tr').forEach((tr,j)=>{
+      const on = j===i; tr.classList.toggle('sel',on); tr.setAttribute('aria-checked',on?'true':'false');
+    });
+    $('deep-chip').textContent = '当前：' + f.short;
+    if(f.kbar){
+      $('deep-kbar').innerHTML = f.kbar.map(k=>{
+        const n = parseFloat(k.v);
+        return `<div class="k"><div class="v num ${cls(n)}">${k.v}</div><div class="l">${k.l}</div></div>`;
+      }).join('');
+      const max = Math.max(...f.periods.map(p=>Math.abs(p.v)));
+      $('deep-periods').innerHTML = `<div class="bars">` + f.periods.map(p=>{
+        const w = (Math.abs(p.v)/max*48).toFixed(1);
+        const style = p.v>=0 ? `left:50%;width:${w}%;background:var(--rise)`
+                             : `right:50%;width:${w}%;background:var(--fall)`;
+        return `<div class="brow"><div class="bk">${p.k}</div>
+          <div class="track"><div class="axis"></div><div class="fill" style="${style}"></div></div>
+          <div class="bval num ${cls(p.v)}">${p.v>=0?'+':''}${p.v.toFixed(2)}%</div></div>`;
+      }).join('') + `</div>`;
+      $('deep-note').textContent = f.ddNote;
+
+      const hmax = Math.max(...f.holdings.map(h=>h[2]));
+      $('hold-sub').textContent = `${f.name} · 最新季报 · 占净值比与相对上期变动`;
+      $('hold-body').innerHTML = f.holdings.map((h,i)=>{
+        const tag = h[3]==='增'?'add':(h[3]==='减'?'cut':'');
+        return `<div class="hold"><span class="rk">${i+1}</span>
+          <span class="hn">${h[0]}<span class="dchg ${tag}">${h[3]}</span></span>
+          <div class="hbar"><i style="width:${(h[2]/hmax*100).toFixed(0)}%"></i></div>
+          <span class="hv">${h[2].toFixed(2)}%</span></div>`;
+      }).join('');
+    } else {
+      $('deep-kbar').innerHTML = `<div class="k" style="grid-column:1/-1"><div class="v num ${cls(f.ann)}">${f.ann>=0?'+':''}${f.ann.toFixed(2)}%</div><div class="l">任职年化（区间收益/回撤尚无缓存快照）</div></div>`;
+      $('deep-periods').innerHTML = `<div class="tbl-note">该代表作暂无区间收益与回撤缓存，已列入下次每日刷新；可到第三方平台核对。</div>`;
+      $('deep-note').textContent = '';
+      $('hold-sub').textContent = '前十大重仓';
+      $('hold-body').innerHTML = `<div class="tbl-note">该代表作暂无重仓缓存，已列入下次每日刷新；可到第三方平台核对。</div>`;
+    }
+  }
+
+  renderYearly();
+  renderFundTable();
+  selectFund(DEFAULT);
+</script>
+</body>
+</html>

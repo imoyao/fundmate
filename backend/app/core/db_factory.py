@@ -498,6 +498,8 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     # 黑马经理候选池快照（#3718）：探市只读的预计算结果，公开市场数据、无家庭字段；
     # 与 fund_leaderboard_snapshots 同读者（探市），按 (mgr_id, as_of) 幂等覆盖。
     'blackhorse_candidates': DOMAIN_MARKET,
+    # 经理画像快照（基金详情页按需懒加载）：公开行情衍生、无家庭字段，与 managers 同域同读者。
+    'manager_profile_cache': DOMAIN_MARKET,
     'money_fund_daily_worth': DOMAIN_MARKET,  # 货基净值
     'purchase_rules': DOMAIN_MARKET,
     'redeem_rules': DOMAIN_MARKET,

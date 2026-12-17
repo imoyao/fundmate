@@ -64,6 +64,20 @@ export function styleTierClass(key: string): string {
 }
 
 /**
+ * 风格标签是否为主标签（对应 HTML 原型 `.tag.key` 品牌色强调档）。
+ *
+ * 主次判据用**信号强度**（high/large = 高集中/大规模 = 该经理最鲜明特征），
+ * 不用好坏评价——集中度高≠好，只是更值得先看。三档归一成两档：
+ * high/large→主（品牌色），low/small/mid→次（柔和灰底）。
+ *
+ * 与 `styleTierClass` 共用同一个 key 后缀解析，不产生第二套口径；二者只差
+ * 「三档强度」与「两档视觉权重」的表达粒度。
+ */
+export function styleIsKey(key: string): boolean {
+  return styleTierClass(key) === "is-high";
+}
+
+/**
  * 档案是否有可展示的任期类数据（决定是否还要给「尚未同步」说明）。
  *
  * 全空时不解释一句，用户会把「整块空白」读成加载失败。
@@ -78,6 +92,43 @@ export function hasTenureData(
     p.sum_scale != null ||
     (p.funds ?? []).some(f => f.start_date != null)
   );
+}
+
+/**
+ * 小数收益率 → 带符号百分比文本（红涨绿跌由调用方按符号选令牌）。
+ * 后端给小数（0.09 = 9%），前端只做 ×100 + 定精度，不做二次口径换算。
+ */
+export function ratePercentText(
+  v: number | null | undefined,
+  digits = 2
+): string | undefined {
+  if (v == null || !Number.isFinite(v)) return undefined;
+  const pct = v * 100;
+  const sign = pct > 0 ? "+" : "";
+  return `${sign}${pct.toFixed(digits)}%`;
+}
+
+/**
+ * 分年度柱图的几何参数：以 0 为中线，正值向上、负值向下。
+ *
+ * 柱长与该年收益的**绝对值**成正比（从 0 起，见 design.md「柱状图可读性」）；
+ * `maxAbs` 是全体年份绝对值的最大值，由调用方算好后传入（纯函数无状态）。
+ * 返回百分比高度（0~50，因为 0 中线占 50%，正负各最多占半区）。
+ */
+export function annualBarHeight(
+  yieldValue: number | null | undefined,
+  maxAbs: number
+): number {
+  if (yieldValue == null || !Number.isFinite(yieldValue) || maxAbs <= 0)
+    return 0;
+  return (Math.abs(yieldValue) / maxAbs) * 50;
+}
+
+/** 年化收益的涨跌色令牌（与 bestReturnValueColor 同源判定，0 归涨） */
+export function rateValueColor(
+  v: number | null | undefined
+): string | undefined {
+  return bestReturnValueColor(v);
 }
 
 /** 任职基金是否被 fund_limit 截断（后端上限 20，实测最多 42 只） */

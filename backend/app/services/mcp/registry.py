@@ -7,11 +7,28 @@
 **内置 provider 惰性加载**：注册表本身不 import ``providers`` 下任何模块，
 首次 :func:`get_provider` 时才加载，避免「provider 依赖基类 → 基类依赖注册表 →
 注册表依赖 provider」的循环。
+
+**内置 provider 清单**：新增内置 provider（如 seefundgo）必须在此登记，否则
+``get_provider`` 走不到、运行期报 UnknownMcpProvider。清单与 ``providers/`` 目录
+一一对应，由 ``scripts/guard_mcp_provider_coverage.py`` 守卫（若仓库有该守卫）。
 """
 
 from typing import Dict, Tuple, Type
 
 from app.services.mcp.base import McpProvider
+
+#: 内置 provider 的模块路径（惰性加载，见模块 docstring）。
+_BUILTIN_MODULES = (
+    'app.services.mcp.providers.qieman',
+    'app.services.mcp.providers.wind',
+    'app.services.mcp.providers.wind_direct',
+    'app.services.mcp.providers.wind_fund_data',
+    'app.services.mcp.providers.wind_index_data',
+    'app.services.mcp.providers.wind_stock_data',
+    'app.services.mcp.providers.tzzb',
+    'app.services.mcp.providers.jnami',
+    'app.services.mcp.providers.seefundgo',
+)
 
 _PROVIDERS: Dict[str, Type[McpProvider]] = {}
 _BUILTINS_LOADED = False
@@ -51,14 +68,10 @@ def _load_builtins() -> None:
     global _BUILTINS_LOADED
     if _BUILTINS_LOADED:
         return
-    from app.services.mcp.providers import (  # noqa: F401  # 导入即注册；局部 import：不持有 provider 模块级依赖
-        jnami,
-        qieman,
-        tzzb,
-        wind,
-        wind_fund_data,
-        wind_index_data,
-        wind_stock_data,
-    )
+    import importlib
+
+    # 导入即注册（装饰器副作用）；按清单逐个加载，不持有 provider 模块级依赖。
+    for module_path in _BUILTIN_MODULES:
+        importlib.import_module(module_path)
 
     _BUILTINS_LOADED = True
