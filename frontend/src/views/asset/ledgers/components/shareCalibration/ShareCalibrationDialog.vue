@@ -171,7 +171,7 @@ async function handleSubmit() {
   padding: 10px 12px;
   border-radius: 6px;
   background: var(--bg-subtle, var(--el-fill-color-light));
-  color: var(--text-secondary-ink, var(--el-text-color-secondary));
+  color: var(--text-secondary);
   font-size: 0.85rem;
   line-height: 1.6;
 }
