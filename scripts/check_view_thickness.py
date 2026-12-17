@@ -469,8 +469,14 @@ BASELINE: dict[str, dict[str, int]] = {
     # 信封」；裸码对齐、覆盖率披露、「非指数官方行业权重」口径与空态全在 services，
     # `orm_queries` / `commits` / `max_func` 仍为 **0 / 0 / 30**。按 `--report`
     # 实测回写：products 637 → 656。
+    # 2026-12-17 重取（#3719，**新增端点**，非放宽）：给 products 加只读
+    # `GET /api/products/manager-tenures/`（净值图经理任期色带；按 code 返回任期段，
+    # 本地优先 + fundfof 缺口兜底），视图侧只有「parse_query + 调
+    # services.manager_tenure_overlay + 信封」；本地/远端取舍、TTL 缓存、禁用、
+    # 失败降级、共管/在任判定全在 services，`orm_queries` / `commits` / `max_func`
+    # 仍为 **0 / 0 / 30**。按 `--report` 实测回写：products 656 → 672。
     "backend/app/domains/products/views.py": {
-        "lines": 656,
+        "lines": 672,
         "orm_queries": 0,
         "commits": 0,
         "max_func": 30,
