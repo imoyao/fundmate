@@ -352,8 +352,8 @@ const chartOption = computed(() =>
 
 .trend-section__tenure-legend .trend-section__tenure-item {
   display: inline-flex;
-  align-items: center;
   gap: 4px;
+  align-items: center;
 }
 
 .trend-section__tenure-swatch {
