@@ -23,16 +23,32 @@ from sqlalchemy.orm import Session
 from app.services.fund_compare import CAVEATS, COMPARE_METRICS, _number, _risk_snapshot
 from app.services.fund_risk_ranking import peer_percentiles_for
 
-#: 回撤绝对值超过此值标注「回撤较大」（与黑马健康度同一阈值）。
-DRAWDOWN_WARN = 0.30
+#: 回撤绝对值超过此值标注「回撤较大」。
+#: 单位=百分数：本地 fund_risk_metrics 快照存的是百分数（-22.82 表示 -22.82%，
+#: fund_risk_metrics.py 里 max_drawdown 由 `*100` 得出）。注意与黑马健康度的
+#: DRAWDOWN_WARN=0.30 **数值相同但单位不同**——那边读 FOF 源端小数（-0.308659），
+#: 这里读本地快照百分数，切勿以「同一阈值」为由互相照抄（2026-12-17 单位 bug 根因）。
+DRAWDOWN_WARN = 30.0
 #: 基金规模低于此值标注「规模偏小」（亿元）。
 SCALE_WARN = 2.0
-#: 同类分位低于此值标注「同类表现靠后」（分位已归一为越大越好）。
-PEER_WARN = 0.20
+#: 同类分位低于此值标注「同类表现靠后」。
+#: 单位=0~100：peer_percentiles.percentile_rank 返回 0~100（fund_peer_rank.py:63-72），
+#: 不是 0~1 小数；旧值 0.20 导致只有分位恰好为 0 才触发，标签形同虚设。
+PEER_WARN = 20.0
 #: 在管任期不足一年标注「经理在任时间短」。
 TENURE_WARN_DAYS = 365
 #: 一次最多体检的基金数（用户持仓+自选实测约 500，留余量）。
 MAX_ITEMS = 800
+
+#: 「事实异常」标签集：只有这四类算异常；「风险指标数据不足」是数据状态，
+#: 不是基金的问题，不进异常组（2026-12-17 重构：默认只列异常、其余折叠）。
+ABNORMAL_LABELS = (
+    '近三年最大回撤较大',
+    '最新规模偏小',
+    '同类表现靠后',
+    '在管经理任期较短',
+)
+DATA_MISSING_LABEL = '风险指标数据不足'
 
 
 def _bare_fund_code(symbol: str) -> str:
@@ -164,7 +180,7 @@ def build_checkup(
         return {
             'as_of': base.isoformat(),
             'items': [],
-            'coverage': {'requested': 0, 'with_metrics': 0, 'missing': 0},
+            'coverage': {'requested': 0, 'with_metrics': 0, 'missing': 0, 'abnormal': 0},
             'caveats': list(CAVEATS),
         }
 
@@ -183,6 +199,7 @@ def build_checkup(
         pct = percentiles.get(code, {})
         tenure_rows = managers.get(code, [])
         flags = _labels(metrics, fund, pct, tenure_rows, snapshot is not None)
+        abnormal_flags = [flag for flag in flags if flag in ABNORMAL_LABELS]
         items.append(
             {
                 'symbol': code,
@@ -199,9 +216,25 @@ def build_checkup(
                     'window_label': snapshot['window_label'] if snapshot else None,
                 },
                 'peer_percentile': pct,
+                'scale': fund.get('scale'),
                 'labels': flags,
+                # 分组字段：异常优先排序 + 前端默认视图/折叠区派生（2026-12-17）。
+                'is_abnormal': bool(abnormal_flags),
+                'abnormal_labels': abnormal_flags,
             }
         )
+
+    # 异常优先排序：异常在前、标签多的在前、有指标的在前、代码升序兜底。
+    # 修掉旧实现「按代码升序 + 前端截前 10」把 120 只有指标基金全埋掉的问题。
+    items.sort(
+        key=lambda item: (
+            -int(item['is_abnormal']),
+            -len(item['abnormal_labels']),
+            -int(item['data_status'] == 'ok'),
+            item['symbol'],
+        )
+    )
+    abnormal_count = sum(1 for item in items if item['is_abnormal'])
 
     return {
         'as_of': base.isoformat(),
@@ -210,6 +243,7 @@ def build_checkup(
             'requested': len(codes),
             'with_metrics': with_metrics,
             'missing': len(codes) - with_metrics,
+            'abnormal': abnormal_count,
         },
         'caveats': list(CAVEATS),
     }
