@@ -1,17 +1,10 @@
 <!-- frontend/src/views/explore/index.vue -->
 <!--
-  探市页（免登录沙盒，站点唯一市场入口，D4）。
-
-  方案 D（2026-09-12）：原独立温度计页收敛为本页「深度」档，页内以胶囊 Tab 切换
-  「概览 / 深度 / 国家队ETF / 基金池优选」，档位与 ?view= 查询参数双向同步。
-  2026-12-15：原「行业情绪」一级 tab 撤销，行业恐贪快照并入深度档；
-  旧 ?view=emotion 链接由 usePanelSwitch 回落到深度，本页面滚动定位到该区块。
-  2026-12-16：新增 ?focus=emotion|asset 区块深链，供系统侧（自选/产品页）一点
-  直达深度档具体区块（场景融合）；定位映射收口在 usePanelSwitch.resolveFocus。
-
-  本文件**只做编排**（#980）：档位切换收口在 usePanelSwitch，数据与列表行为收口在
-  useExploreWatchlist，温度数据收口在 useTemperatureOverview（单例），
-  三块提示卡片（转化区 / 已登录引导 / 大类资产入口）拆成 exploreView/ 下的片段组件。
+  探市页（免登录沙盒，站点唯一市场入口，D4）。方案 D：原独立温度计页收敛为档位切换，
+  档位与 ?view= 查询参数双向同步（usePanelSwitch）；旧 ?view=emotion 回落深度档，
+  2026-12-16 新增 ?focus=emotion|asset 区块深链、映射收口在 resolveFocus。
+  本文件只做编排（#980）：档位切换在 usePanelSwitch，观察列表在 useExploreWatchlist，
+  温度在 useTemperatureOverview，提示卡片拆成 exploreView/ 下的片段组件。
 -->
 <template>
   <div class="explore-page">
@@ -133,6 +126,15 @@
       aria-labelledby="panel-tab-fundpool"
     />
 
+    <!-- 黑马候选档：季度预计算缓存只读呈现，首次进入才挂载 -->
+    <ExploreBlackhorsePanel
+      v-if="blackhorseMounted"
+      v-show="activePanel === 'blackhorse'"
+      id="panel-blackhorse"
+      role="tabpanel"
+      aria-labelledby="panel-tab-blackhorse"
+    />
+
     <!-- ============================================================ -->
     <!-- 底部（公共组件）：数据来源 + 免责声明                         -->
     <!-- ============================================================ -->
@@ -173,6 +175,7 @@ import ExploreConvBanner from "./exploreView/ExploreConvBanner.vue";
 import ExploreAuthGuide from "./exploreView/ExploreAuthGuide.vue";
 import ExploreAssetEntry from "./exploreView/ExploreAssetEntry.vue";
 import ExploreFundPoolPanel from "./exploreView/ExploreFundPoolPanel.vue";
+import ExploreBlackhorsePanel from "./exploreView/ExploreBlackhorsePanel.vue";
 
 defineOptions({
   name: "ExplorePage"
@@ -252,11 +255,13 @@ const detailMounted = ref(activePanel.value === "detail");
  */
 const etfMounted = ref(activePanel.value === "etf");
 const fundpoolMounted = ref(activePanel.value === "fundpool");
+const blackhorseMounted = ref(activePanel.value === "blackhorse");
 
 watch(activePanel, val => {
   if (val === "detail") detailMounted.value = true;
   if (val === "etf") etfMounted.value = true;
   if (val === "fundpool") fundpoolMounted.value = true;
+  if (val === "blackhorse") blackhorseMounted.value = true;
 });
 
 // ================================================================

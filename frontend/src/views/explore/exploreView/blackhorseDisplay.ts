@@ -1,0 +1,35 @@
+/**
+ * 黑马候选池的**纯展示口径**（#3718）。不依赖 Vue / router / Supabase，
+ * 可单独跑单测；composable 与面板都从这里取同一份格式与语义色。
+ */
+
+/** 小数 → 带符号百分比；null / 非有限值一律「—」，不拿 0 冒充业绩。 */
+export function formatAnnualized(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return `${value > 0 ? "+" : ""}${(value * 100).toFixed(1)}%`;
+}
+
+/** 年化数字的颜色语义：正收益用涨色，负收益用跌色，缺失用中性色。 */
+export function annualizedClass(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value) || value === 0) {
+    return "bh-cell--neutral";
+  }
+  return value > 0 ? "bh-cell--up" : "bh-cell--down";
+}
+
+export function formatScale(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return `${value.toFixed(2)} 亿`;
+}
+
+export function formatDays(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
+    return "—";
+  return `${Math.round(value)} 天`;
+}
+
+/** 基金代码归一：源端可能是 005682.OF，展示与跳转都用 6 位裸码。 */
+export function bareFundCode(code: string | null | undefined): string {
+  const match = (code ?? "").match(/\d{6}/);
+  return match?.[0] ?? "";
+}

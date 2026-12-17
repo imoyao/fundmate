@@ -22,6 +22,7 @@ describe("normalizePanel：?view= → 档位", () => {
     expect(normalizePanel("detail")).toBe("detail");
     expect(normalizePanel("etf")).toBe("etf");
     expect(normalizePanel("fundpool")).toBe("fundpool");
+    expect(normalizePanel("blackhorse")).toBe("blackhorse");
   });
 
   it("旧 ?view=emotion 链接回落到深度档（内容已并入，不留死链）", () => {
@@ -100,14 +101,16 @@ describe("resolveFocus：?focus= → 深度档区块锚点（场景融合）", (
 });
 
 describe("档位常量", () => {
-  it("顺序即 Tab 顺序：概览 → 深度 → 国家队ETF → 基金池优选（行业情绪已并入深度）", () => {
+  it("顺序即 Tab 顺序：概览 → 深度 → 国家队ETF → 基金池优选 → 黑马候选（行业情绪已并入深度）", () => {
     expect(PANEL_TABS.map(t => t.key)).toEqual([
       "overview",
       "detail",
       "etf",
-      "fundpool"
+      "fundpool",
+      "blackhorse"
     ]);
     expect(PANEL_TABS[3].label).toBe("优选基金池");
+    expect(PANEL_TABS[4].label).toBe("黑马候选");
   });
 
   it("每档都有提示文案，且 Tab 与提示的 key 集合一致", () => {
@@ -122,5 +125,10 @@ describe("档位常量", () => {
   it("基金池优选档的提示点明客观榜单与只读定位", () => {
     expect(PANEL_HINTS.fundpool).toContain("榜单");
     expect(PANEL_HINTS.fundpool).toContain("仅供查看");
+  });
+
+  it("黑马候选档的提示点明年化口径与季度刷新定位", () => {
+    expect(PANEL_HINTS.blackhorse).toContain("任期年化回报");
+    expect(PANEL_HINTS.blackhorse).toContain("季度刷新");
   });
 });
