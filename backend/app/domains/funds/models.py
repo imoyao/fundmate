@@ -945,3 +945,52 @@ class FundLeaderboardSnapshot(Base, PrimaryKeyMixin):
         Index('ix_fund_leaderboard_asof_board', 'as_of', 'board_key'),
         Index('ix_fund_leaderboard_code', 'fund_code'),
     )
+
+
+class BlackhorseCandidate(Base, PrimaryKeyMixin):
+    """黑马基金经理候选池（#3718，预计算快照，**请求时只读本表**）。
+
+    谁在用 / 什么场景
+    -----------------
+    探市「黑马候选」面板：按任期年化回报排序展示候选经理、规模、代表作。
+    请求路径只读 ``MAX(as_of)`` 那一批快照，**不直连 fundfof**：
+    全市场 4309 位逐个实时调 API 要数小时，与 owner 约束冲突。
+
+    口径
+    ----
+    - ``median_annualized_return`` 是**主信号**：源端每段任期的
+      ``(1+RETURN_IN_OFFICE)^(365/DAYS_IN_OFFICE)-1`` 取中位数（实测于洋 ~11.3%、
+      张坤 ~4.1%）。**不用 managers.best_return**——那是累计值、口径不可比；
+    - 代表作取「在任（``END_DATE IS NULL``）且任期满一年」中年化最高的一只，
+      选择逻辑只在 ``services/manager/representative_fund.py`` 一份；
+    - ``as_of`` 是抓取日快照，季度刷新；无候选时表里没有该日行，前端显示「暂无候选」，
+      不写 0、不造数。
+
+    字段读者（数据策略硬约束 §1）
+    ------------------------------
+    ``mgr_id`` / ``as_of`` → 唯一键 + 读侧筛选；``manager_name`` / ``company_name`` /
+    ``sum_scale`` → 列表展示与规模门槛审计；``median_annualized_return`` /
+    ``tenure_count`` → 排序与「可比样本数」提示；``representative_*`` → 代表作展示；
+    ``fetched_at`` → 抓取审计。
+    """
+
+    __tablename__ = 'blackhorse_candidates'
+
+    mgr_id = Column(Integer, nullable=False, comment='managers.id（本地经理主键）')
+    manager_name = Column(String(60), nullable=False, default='', comment='经理姓名（快照冗余，避免展示时再联表）')
+    company_name = Column(String(80), nullable=False, default='', comment='公司名（fundfof 口径，只读展示）')
+    sum_scale = Column(Float, nullable=True, comment='管理规模(亿)，来自 managers.sum_scale；缺失为 NULL')
+    median_annualized_return = Column(Float, nullable=False, comment='主信号：全任期年化回报中位数（小数，0.08 = 8%）')
+    tenure_count = Column(Integer, nullable=False, default=0, comment='参与中位数计算的任期段数（样本量提示）')
+    representative_fund_code = Column(String(12), nullable=True, comment='代表作基金裸码（在管、满一年、年化最高）')
+    representative_fund_name = Column(String(120), nullable=True, comment='代表作基金简称')
+    representative_annualized_return = Column(Float, nullable=True, comment='代表作任期年化回报（小数）')
+    representative_days = Column(Integer, nullable=True, comment='代表作任期天数（口径透明）')
+    as_of = Column(Date, nullable=False, comment='候选池快照日（抓取日，东八区）')
+    fetched_at = Column(DateTime, nullable=False, default=now_shanghai, comment='实际抓取时刻（审计用）')
+
+    __table_args__ = (
+        UniqueConstraint('mgr_id', 'as_of', name='uq_blackhorse_mgr_asof'),
+        # 读路径：先取 MAX(as_of)，再按 as_of + 年化倒序整批取回
+        Index('ix_blackhorse_asof_return', 'as_of', 'median_annualized_return'),
+    )
