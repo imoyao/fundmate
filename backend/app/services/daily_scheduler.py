@@ -126,6 +126,15 @@ ENV_DIVIDEND_SPLIT_ENABLED = 'SCHEDULER_DIVIDEND_SPLIT_ENABLED'
 ENV_DIVIDEND_SPLIT_CRON = 'SCHEDULER_DIVIDEND_SPLIT_CRON'
 ENV_ORPHAN_BACKFILL_ENABLED = 'SCHEDULER_ORPHAN_BACKFILL_ENABLED'
 ENV_ORPHAN_BACKFILL_CRON = 'SCHEDULER_ORPHAN_BACKFILL_CRON'
+# #3716：基金经理画像数据季度回填。三项此前都注册在编排器、登记为「季度/手动」
+# 却从未真正排期（真库实测 managers 4309 行仅 14 行有规模/任期）。现将它们纳入
+# 季度 cron，避免再次出现「看起来做了、数据却永不自动更新」。
+ENV_FUND_MANAGER_ENABLED = 'SCHEDULER_FUND_MANAGER_ENABLED'
+ENV_FUND_MANAGER_CRON = 'SCHEDULER_FUND_MANAGER_CRON'
+ENV_FUND_SCALE_ENABLED = 'SCHEDULER_FUND_SCALE_ENABLED'
+ENV_FUND_SCALE_CRON = 'SCHEDULER_FUND_SCALE_CRON'
+ENV_MANAGER_TENURE_ENABLED = 'SCHEDULER_MANAGER_TENURE_ENABLED'
+ENV_MANAGER_TENURE_CRON = 'SCHEDULER_MANAGER_TENURE_CRON'
 ENV_VALUATION_ENABLED = 'SCHEDULER_VALUATION_ENABLED'
 ENV_VALUATION_CRON = 'SCHEDULER_VALUATION_CRON'
 # --- B2（agent MCP 工具桥）：MCP 工具采样目录刷新。**不是**编排器 SyncJob（无目标池、
@@ -274,6 +283,15 @@ DEFAULT_DIVIDEND_SPLIT_CRON = '45 21 * * *'
 # 回填看到的是当天最终状态，不会因「持仓尚未建好」把本可挂上的流水留在孤儿态。
 # 错开 30 分钟同样是为了不与fund_position 抢 DB 会话（与 position_price 的错峰同理）。
 DEFAULT_ORPHAN_BACKFILL_CRON = '30 23 * * *'
+
+# #3716：基金经理画像三项季度回填。错开在每季度首月（1/4/7/10 月）2 号凌晨依次跑：
+# fund_manager（单次 HTTP 拿全市场经理档案）→ fund_scale（单次 HTTP 全市场规模）
+# → manager_tenure（持仓∪自选池逐只 F10，限量）。选 2 号而非 1 号，给跨月/跨季
+# 的源侧数据发布留一天缓冲；三项均登记进 REST_DAY_JOB_NAMES —— 季度触发日若撞
+# 周末/节假日，skip_non_trading_day 会整日跳过，一年就漏掉一次，故必须休市照跑。
+DEFAULT_FUND_MANAGER_CRON = '5 2 2 1,4,7,10 *'
+DEFAULT_FUND_SCALE_CRON = '20 2 2 1,4,7,10 *'
+DEFAULT_MANAGER_TENURE_CRON = '35 2 2 1,4,7,10 *'
 
 # backend/ 目录（app/services/daily_scheduler.py → parents[2]）
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -583,6 +601,40 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         None,
         '国家队宽基申赎信号订阅（fundfof T+1 源 → 站内提醒；逐家庭扫描）',
     ),
+    # --- #3716：基金经理画像三项，季度 cron（此前只登记「不调度」却从未真正排期）---
+    # 排在资产快照之前：快照须保持末位（当日账面值拍在其他 job 全部落库之后）。
+    (
+        # 单次 HTTP 拿全市场经理档案（适配器进程内缓存），target_kind=None →
+        # targets=None → job 取库内全部基金代码逐只内存过滤，回填 4309 位经理的
+        # sum_scale/best_return/appointment_date（只补 NULL，不覆盖已有值）。
+        'fund_manager',
+        ENV_FUND_MANAGER_ENABLED,
+        ENV_FUND_MANAGER_CRON,
+        DEFAULT_FUND_MANAGER_CRON,
+        None,
+        '基金经理档案季度回填（规模/最佳回报/任职日，单次 HTTP 全市场；#3716）',
+    ),
+    (
+        # 单次 HTTP 拿全市场规模列表（≈37s / 6976 只），target_kind=None，
+        # 只更新库内已存在的基金、不新建，覆盖式写当期值。
+        'fund_scale',
+        ENV_FUND_SCALE_ENABLED,
+        ENV_FUND_SCALE_CRON,
+        DEFAULT_FUND_SCALE_CRON,
+        None,
+        '基金规模季度回填（全市场单次 HTTP，覆盖已入库基金；#3716）',
+    ),
+    (
+        # 任期逐只 F10（每只一次 HTTP），target_kind='fund' → 持仓∪自选池
+        # （真库实测去重 208 只、覆盖 256 位经理）。job 侧 targets 为空时静默跳过，
+        # 绝不自动放大到全库——漏斗的「候选黑马」扩池属后续卡，本期按关注池限量。
+        'manager_tenure',
+        ENV_MANAGER_TENURE_ENABLED,
+        ENV_MANAGER_TENURE_CRON,
+        DEFAULT_MANAGER_TENURE_CRON,
+        'fund',
+        '基金经理任期季度回填（持仓∪自选池逐只 F10，限量；#3716）',
+    ),
     (
         # 资产快照落账（#2132 / D63）：target_kind=None —— 与目标池无关，纯本地计算
         # （家庭/账户两级当日账面值 + 当日货基收益），零外部请求。
@@ -634,13 +686,9 @@ _NOT_SCHEDULED: Dict[str, Tuple[str, str]] = {
     ),
     'fund_list': ('全库列表型：同上；且东财/天天源对全库频抓敏感（限流）', '月度 / 手动'),
     'fund_detail_enrich': ('逐只详情（基金经理/费率/持仓等），成本高、日变更量小', '月度'),
-    'fund_manager': ('基金经理任期变更，季报级披露', '季度 / 事件驱动'),
-    # #2082：任期只存在于天天基金 F10 经理页，**每只基金一次 HTTP**（而基金数量在
-    # 34812 量级）。进每日调度等于每天把核心池挨个打一遍上游，故明确留在本表；
-    # 需要时按目标池手动跑：`pdm run sync --job manager_tenure --full-sync --targets <codes>`。
-    'manager_tenure': ('逐只基金抓 F10 经理任期（每只一次 HTTP），且季报级才变', '季度 / 手动（按目标池）'),
+    # #3716：fund_manager / fund_scale / manager_tenure 三项已从本表移入 _JOB_TEMPLATES，
+    # 以季度 cron 真正排期（此前只在本表登记「季度/手动」却从未跑起来，等于数据永不更新）。
     'fund_company_backfill': ('基金公司主数据回填；覆盖率演进慢，且与 #1386 遗留同源', '月度'),
-    'fund_scale': ('全库规模单次换全市场（__full__）；逐只抓是限流炸弹（#1403）', '季度 / 手动'),
     # #1440：全市场晨星星级评级。东财评级总汇页单次 HTTP 即全市场（3.1MB / 18,568 只），
     # 但**晨星评级本身按月调整**（季度生效、官方 lastUpdate 约 10 天一次），
     # 日跑 99.9% 的行无变化——只满足「用户看得见」不满足「日变」，按 #1934 判据留本表。
@@ -856,6 +904,13 @@ REST_DAY_JOB_NAMES: frozenset = frozenset(
         # 净值，若本 job 休市日不跑，周五的跃迁要等到周一才判。`as_of` 幂等保证补跑
         # 不产生重复消息（同一份净值第二轮直接跳过）。
         'strategy_signal',
+        # 基金经理画像三项（#3716）：季度触发日撞周末/节假日时，若按常规休市跳过，
+        # 一年 4 次里可能漏 1~2 次，而下一个季度窗口要到 3 个月后——数据会 stale 一整个
+        # 季度。三项均幂等（按唯一键覆盖/只补 NULL），休市日空跑也只是几次 HTTP，
+        # 故登记为休市照跑，保证季度 cron 无论落在哪天都触发。
+        'fund_manager',
+        'fund_scale',
+        'manager_tenure',
     }
 )
 

@@ -206,10 +206,15 @@ def test_job_is_covered_by_schedule_tables():
     assert 'manager_tenure' in scheduled | unscheduled, 'job 未登记进调度覆盖表'
 
 
-def test_unscheduled_entry_documents_real_reason():
-    """留在「明确不调度」表里必须写清理由与实际频率（表头就是这么要求的）。"""
-    _, unscheduled = _scheduled_and_unscheduled_names()
-    assert 'manager_tenure' in unscheduled, '本 job 是逐只 HTTP，不该进每日调度'
+def test_quarterly_scheduled_with_fund_pool():
+    """#3716：本 job 已从「不调度」改为季度排期，且必须限持仓∪自选池。
+
+    逐只 F10（每只一次 HTTP）不能进每日调度，但季度 1 次 + target_kind='fund'
+    限量是可以的；放任 targets 为空则静默跳过、绝不自动放大到全库。
+    """
+    scheduled, unscheduled = _scheduled_and_unscheduled_names()
+    assert 'manager_tenure' in scheduled, '本 job 应已排进季度调度'
+    assert 'manager_tenure' not in unscheduled, '已排期，不能同时登记为「不调度」'
 
 
 # ---------------------------------------------------------------------------

@@ -87,6 +87,10 @@ class TestLoadConfig:
             'strategy_signal',
             # 国家队信号订阅：外部 T+1 源 → 站内提醒，排在快照之前
             'nt_signal',
+            # #3716：基金经理画像三项季度回填（各自 env 开关，默认启用；排在快照之前）
+            'fund_manager',
+            'fund_scale',
+            'manager_tenure',
             # #2132 / D63：资产快照纳回本机每日调度（此前只靠用户行为触发），排最后
             'asset_snapshot',
         ]
@@ -228,6 +232,10 @@ class TestLoadConfig:
             # #2225 P1：纯本地 job，读当日净值写站内提醒，必须早于资产快照拍板
             'strategy_signal',
             'nt_signal',
+            # #3716：基金经理画像三项季度回填（各自 env 开关，默认启用；排在快照之前）
+            'fund_manager',
+            'fund_scale',
+            'manager_tenure',
             'asset_snapshot',
         ]
 
@@ -275,6 +283,10 @@ class TestLoadConfig:
             # #2225 P1：纯本地 job，读当日净值写站内提醒，必须早于资产快照拍板
             'strategy_signal',
             'nt_signal',
+            # #3716：三项季度 job 有各自开关，未被上面关掉，仍在列表里（排在快照之前）
+            'fund_manager',
+            'fund_scale',
+            'manager_tenure',
             'asset_snapshot',
         ]
         assert cfg.jobs[0].cron == '5 22 * * 1-5'
@@ -502,6 +514,11 @@ class TestCatchUpTargets:
                 'periodic_review',
                 # #2225 P1：休市日照跑「靠前一日净值发生跃迁」，不能等开盘才提醒
                 'strategy_signal',
+                # #3716：季度触发日撞周末/节假日时若跳过，一年 4 次会漏 1~2 次，
+                # 下一窗口要等 3 个月——三项幂等，故休市照跑
+                'fund_manager',
+                'fund_scale',
+                'manager_tenure',
             }
         )
         assert ds.runs_on_rest_day('price_history') is True
