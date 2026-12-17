@@ -982,10 +982,19 @@ class BlackhorseCandidate(Base, PrimaryKeyMixin):
     sum_scale = Column(Float, nullable=True, comment='管理规模(亿)，来自 managers.sum_scale；缺失为 NULL')
     median_annualized_return = Column(Float, nullable=False, comment='主信号：全任期年化回报中位数（小数，0.08 = 8%）')
     tenure_count = Column(Integer, nullable=False, default=0, comment='参与中位数计算的任期段数（样本量提示）')
-    representative_fund_code = Column(String(12), nullable=True, comment='代表作基金裸码（在管、满一年、年化最高）')
+    passed_tenure_ratio = Column(Float, nullable=True, comment='可比任期中年化>=8%的占比（样本透明度）')
+    representative_fund_code = Column(
+        String(12), nullable=True, comment='代表作基金裸码（在管、满一年、年化最高且为正）'
+    )
     representative_fund_name = Column(String(120), nullable=True, comment='代表作基金简称')
     representative_annualized_return = Column(Float, nullable=True, comment='代表作任期年化回报（小数）')
     representative_days = Column(Integer, nullable=True, comment='代表作任期天数（口径透明）')
+    representative_max_drawdown_1y = Column(Float, nullable=True, comment='代表作近一年最大回撤绝对值；缺失为 NULL')
+    representative_latest_scale = Column(Float, nullable=True, comment='代表作最新披露规模(亿)；缺失为 NULL')
+    representative_scale_change = Column(Float, nullable=True, comment='代表作最新规模环比变化率；缺失为 NULL')
+    representative_health_flags = Column(
+        String(200), nullable=True, default='', comment='代表作健康度关注标签（JSON 数组字符串）'
+    )
     as_of = Column(Date, nullable=False, comment='候选池快照日（抓取日，东八区）')
     fetched_at = Column(DateTime, nullable=False, default=now_shanghai, comment='实际抓取时刻（审计用）')
 

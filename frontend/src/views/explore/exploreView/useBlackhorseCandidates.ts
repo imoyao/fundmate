@@ -19,6 +19,8 @@ export {
   bareFundCode,
   formatAnnualized,
   formatDays,
+  formatHealthFlags,
+  formatPassedRatio,
   formatScale
 } from "./blackhorseDisplay";
 

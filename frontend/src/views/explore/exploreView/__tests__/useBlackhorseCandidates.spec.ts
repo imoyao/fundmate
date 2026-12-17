@@ -8,6 +8,8 @@ import {
   bareFundCode,
   formatAnnualized,
   formatDays,
+  formatHealthFlags,
+  formatPassedRatio,
   formatScale
 } from "../blackhorseDisplay";
 
@@ -42,6 +44,18 @@ describe("规模与任期展示", () => {
     expect(formatDays(null)).toBe("—");
     expect(formatDays(0)).toBe("—");
     expect(formatDays(1200)).toBe("1200 天");
+  });
+});
+
+describe("透明度与健康度展示", () => {
+  it("达标占比缺失时不冒充 0%", () => {
+    expect(formatPassedRatio(null)).toBe("—");
+    expect(formatPassedRatio(0.5)).toBe("50% 达标");
+  });
+
+  it("健康标签只陈述事实，缺失时明确写暂无数据", () => {
+    expect(formatHealthFlags([])).toBe("暂无健康度数据");
+    expect(formatHealthFlags(["近一年回撤较大"])).toBe("近一年回撤较大");
   });
 });
 

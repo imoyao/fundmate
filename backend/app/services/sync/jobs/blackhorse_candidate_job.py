@@ -23,6 +23,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Any, Dict, List, Optional
 
@@ -30,6 +31,7 @@ from app.core.time_utils import now_shanghai
 from app.domains.funds.models import BlackhorseCandidate
 from app.services.adapters.null_adapter import NullAdapter
 from app.services.blackhorse_candidate_service import build_candidate, select_local_pool
+from app.services.fundfof_fund_health import fetch_fund_health
 from app.services.fundfof_manager_tenure import enabled, fetch_manager_tenures
 from app.services.job_base import JobStatus, SyncJob
 
@@ -99,6 +101,12 @@ class BlackhorseCandidateSyncJob(SyncJob):
             candidate = build_candidate(manager, rows)
             if candidate is None:
                 continue
+            # 健康度只查最终入围的代表作，避免为整个粗筛池多发几百次请求。
+            health = fetch_fund_health(candidate['representative_fund_code'])
+            candidate['representative_max_drawdown_1y'] = health['max_drawdown_1y']
+            candidate['representative_latest_scale'] = health['latest_scale']
+            candidate['representative_scale_change'] = health['scale_change_ratio']
+            candidate['representative_health_flags'] = json.dumps(health['health_flags'], ensure_ascii=False)
             candidate['as_of'] = fetched_at.date()
             candidate['fetched_at'] = fetched_at
             records.append(candidate)
@@ -129,32 +137,23 @@ class BlackhorseCandidateSyncJob(SyncJob):
         }
 
     def _upsert(self, records: List[Dict[str, Any]]) -> int:
-        """按 (mgr_id, as_of) 覆盖式 upsert，分批提交。
+        """按 as_of 整批替换 + 分批提交。
 
-        覆盖而非忽略：上游任期回报会重算，同日多次运行应读到最近一次结果；
-        不同 as_of 的行保留，便于回溯某季候选。
+        读侧只取 ``MAX(as_of)``，故同一天重跑必须把该批旧行**整体换掉**，
+        否则上轮入选、本轮落选的经理会残留，读侧拿到的是两轮混合的快照。
+        不同 as_of 的行保留，便于回溯某季候选；本轮无候选时不进这里，旧快照留给读侧标 stale。
         """
         if not records:
             return 0
-        written = 0
+        as_of = records[0]['as_of']
+        self.db.query(BlackhorseCandidate).filter(BlackhorseCandidate.as_of == as_of).delete(
+            synchronize_session='fetch'
+        )
+        self.db.commit()
         for start in range(0, len(records), SAVE_CHUNK):
-            for rec in records[start : start + SAVE_CHUNK]:
-                existing = (
-                    self.db.query(BlackhorseCandidate)
-                    .filter(
-                        BlackhorseCandidate.mgr_id == rec['mgr_id'],
-                        BlackhorseCandidate.as_of == rec['as_of'],
-                    )
-                    .first()
-                )
-                if existing is None:
-                    self.db.add(BlackhorseCandidate(**rec))
-                else:
-                    for key, value in rec.items():
-                        setattr(existing, key, value)
-                written += 1
+            self.db.add_all([BlackhorseCandidate(**rec) for rec in records[start : start + SAVE_CHUNK]])
             self.db.commit()
-        return written
+        return len(records)
 
 
 __all__ = ['BlackhorseCandidateSyncJob']

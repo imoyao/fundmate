@@ -172,6 +172,11 @@ class TestRepresentativeFund:
         assert pick_representative_fund([_row('000001', 0.3, current=False)]) is None
         assert pick_representative_fund([]) is None
 
+    def test_negative_return_fund_is_not_representative(self):
+        rows = [_row('000001', -0.05, 1400), _row('000002', 0.04, 1200)]
+        assert pick_representative_fund(rows)['fund_code'] == '000002'
+        assert pick_representative_fund([_row('000001', -0.05, 1400)]) is None
+
     def test_tie_break_is_deterministic(self):
         rows = [_row('000002', 0.12, 1200), _row('000001', 0.12, 1200)]
         assert pick_representative_fund(rows)['fund_code'] == '000001'
