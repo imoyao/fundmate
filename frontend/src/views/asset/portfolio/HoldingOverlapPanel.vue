@@ -37,14 +37,23 @@
       </p>
 
       <template v-else>
-        <!-- 汇总用分档计数而不是一句话：四个数字并排，一眼能分出「要处理的 10 对」
-             和「可以先不管的 1817 对」；一句话在窄屏会折成三行，像免责声明 -->
+        <!-- 汇总改成「决策分层」（重设计）：第一屏先答「有多少要处理」，
+             其余分档降为次级筛选。原来五个等权药丸里最大的数字是「弱提醒 1176」，
+             真正要处置的「配置重复 1」反而最不起眼——主次颠倒。 -->
         <div
           v-if="filterOptions.length"
           class="overlap-panel__tally-bar"
           role="group"
           aria-label="重叠度分档筛选"
         >
+          <p v-if="actionableCount > 0" class="overlap-panel__actionable">
+            <span class="overlap-panel__actionable-num">{{
+              actionableCount
+            }}</span>
+            <span class="overlap-panel__actionable-text">
+              对需要处置 · 重复投入 {{ actionableAmount }}
+            </span>
+          </p>
           <ul class="overlap-panel__tally">
             <li v-for="chip in filterOptions" :key="chip.key">
               <button
@@ -52,14 +61,10 @@
                 class="overlap-panel__tally-item"
                 :class="{ 'is-active': filter === chip.key }"
                 :aria-pressed="filter === chip.key"
+                :disabled="chip.count === 0 && chip.key !== 'all'"
                 @click="filter = chip.key"
               >
-                <span
-                  class="overlap-panel__tally-count"
-                  :class="`is-${chip.tone}`"
-                >
-                  {{ chip.count }}
-                </span>
+                <span class="overlap-panel__tally-num">{{ chip.count }}</span>
                 <span class="overlap-panel__tally-label">{{ chip.label }}</span>
               </button>
             </li>
@@ -164,6 +169,28 @@ const caveatList = computed(() => describeCaveats(data.value));
 const filterOptions = computed(() => describeOverlapFilters(data.value));
 const filter = ref<OverlapFilterKey>("all");
 
+/** 需要处置的对数（配置重复 + 需留意），弱提醒/份额重复不算——
+ *  它们是「知道就好」，不是「要去处理」，混进来这个数字就说谎了。 */
+const actionableCount = computed(() => {
+  const tally = describeOverlapFilters(data.value);
+  return (
+    (tally.find(item => item.key === "duplicate")?.count ?? 0) +
+    (tally.find(item => item.key === "watch")?.count ?? 0)
+  );
+});
+/** 第一屏展示的金额：筛出真正要处置的对，取重复投入最大的那一对的金额，
+ *  让「1 对需要处置」有量级感，而不是一个孤零零的 1 */
+const actionableAmount = computed(() => {
+  const actionable = (data.value?.pairs ?? []).filter(pair =>
+    ["duplicate", "watch"].includes(pair.overlap_level)
+  );
+  if (!actionable.length) return "—";
+  const top = actionable.reduce((max, pair) =>
+    pair.overlap_amount_cents > max.overlap_amount_cents ? pair : max
+  );
+  return formatAmountCents(top.overlap_amount_cents);
+});
+
 /** 筛选后仍按重复金额降序；主列表与弱提醒区从同一份筛选结果拆分 */
 const filteredPairs = computed(() =>
   filterAndSortPairs(data.value?.pairs ?? [], filter.value)
@@ -256,7 +283,35 @@ watch(() => [props.ledgerId, props.portfolioId], load);
     list-style: none;
   }
 
-  /* 分档计数：四个数字并排，比一句话更快分辨「要处理的」与「可不管的」 */
+  /* 决策分层（重设计 #3702）：强调块在上，次级筛选在下 */
+  &__tally-bar {
+    margin-bottom: var(--space-standard);
+  }
+
+  &__actionable {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    padding: 10px 14px;
+    margin: 0 0 10px;
+    background: var(--bg-subtle);
+    border-left: 3px solid var(--color-danger);
+    border-radius: var(--radius-button);
+  }
+
+  &__actionable-num {
+    font-size: var(--text-num-strong);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-danger-ink);
+  }
+
+  &__actionable-text {
+    font-size: var(--text-body);
+    color: var(--text-primary);
+  }
+
+  /* 次级筛选：弱化到「可点但不抢眼」，0 值档禁用 */
   &__tally {
     display: flex;
     flex-wrap: wrap;
@@ -266,53 +321,38 @@ watch(() => [props.ledgerId, props.portfolioId], load);
     list-style: none;
   }
 
-  &__tally-bar {
-    margin-bottom: var(--space-standard);
-  }
-
   &__tally-item {
     display: inline-flex;
     gap: 6px;
     align-items: baseline;
     padding: 4px 10px;
     font: inherit;
-    color: var(--text-primary);
+    color: var(--text-secondary);
     cursor: pointer;
-    background: var(--bg-card);
+    background: transparent;
     border: 1px solid var(--border-default);
     border-radius: var(--radius-button);
 
     &.is-active {
+      color: var(--text-primary);
       background: var(--bg-subtle);
-      border-color: var(--brand-ink);
+      border-bottom: 2px solid var(--brand-ink);
+    }
+
+    &:disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
     }
   }
 
-  &__tally-count {
+  &__tally-num {
     font-size: var(--text-body);
-    font-weight: 600;
+    font-weight: 500;
     font-variant-numeric: tabular-nums;
-
-    &.is-danger {
-      color: var(--color-danger-ink);
-    }
-
-    &.is-warning {
-      color: var(--color-warning-ink);
-    }
-
-    &.is-info {
-      color: var(--color-info-ink);
-    }
-
-    &.is-muted {
-      color: var(--text-secondary);
-    }
   }
 
   &__tally-label {
     font-size: var(--text-small);
-    color: var(--text-secondary);
   }
 
   &__meta {

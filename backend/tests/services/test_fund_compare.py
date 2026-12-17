@@ -63,7 +63,9 @@ def test_旧口径快照不下发(db):
     assert data['funds'][1]['risk'] is None
     other = compare_funds(db, 1, '000001', '000003')
     assert other['funds'][1]['risk'] is None
-    assert '份额不改变基金产品指标' in ''.join(data['caveats'])
+    # 备注重设计后只留两条「不写就会误读」的：删掉的份额说明不再出现
+    assert '不是 0' in ''.join(data['caveats'])
+    assert '份额不改变' not in ''.join(data['caveats'])
 
 
 def test_无流水无市值_XIRR为None而非0(db):
@@ -141,3 +143,43 @@ def test_视图层作用域与必填参数校验(db):
 
     client = app.test_client()
     assert client.get('/api/funds/compare/').status_code == 400
+
+
+def test_方向表随对比下发且方向与排行榜同源(db):
+    """重设计：前端按含义判优劣，方向必须来自权威表 SORTABLE_METRICS。
+
+    反向压力测试的反面是「粗暴比绝对值」——波动率正数值越大越差、回撤负数越接近 0
+    越好，若方向标反，对比结论就是错的。这里逐项比对同源表，不硬编码方向清单。
+    """
+    from app.services.fund_risk_ranking import SORTABLE_METRICS
+
+    data = compare_funds(db, 1, '000001', '000002')
+    directions = data['metric_directions']
+    assert directions
+    for metric, higher_is_better in directions.items():
+        assert higher_is_better is SORTABLE_METRICS[metric]
+    assert directions['annual_volatility'] is False  # 越小越好
+    assert directions['ulcer_index'] is False
+    assert directions['max_drawdown'] is True  # 负数，越大越浅
+    assert directions['sharpe'] is True
+
+
+def test_分位取数失败也不让方向退化(db, monkeypatch):
+    """分位是加分项、失败降级；但方向表 import 在 try 外，不能一起变全 True。"""
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError('peer percentile down')
+
+    monkeypatch.setattr('app.services.fund_risk_ranking.peer_percentiles_for', _boom)
+    data = compare_funds(db, 1, '000001', '000002')
+    assert data['funds'][0]['peer_percentiles'] == {}
+    assert data['metric_directions']['annual_volatility'] is False
+
+
+def test_备注精简且XIRR单列(db):
+    """备注只留两条不写就会误读的；XIRR 说明单列，不混进脚注列表。"""
+    data = compare_funds(db, 1, '000001', '000002')
+    assert len(data['caveats']) == 2
+    assert '不是 0' in data['caveats'][0]
+    assert '分位' in data['caveats'][1]
+    assert '买入时点' in data['xirr_note']

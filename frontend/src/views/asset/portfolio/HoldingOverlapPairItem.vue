@@ -17,7 +17,24 @@
         <span class="overlap-panel__vs">↔</span>
         {{ pair.fund_name_b }}
       </span>
+      <div v-if="canCompare" class="overlap-panel__head-actions">
+        <span class="overlap-panel__value">
+          {{ formatWeightedOverlap(pair.weighted_overlap) }}
+        </span>
+        <!-- 对比入口从 meta 行灰字提升到这里：它是最该被看见的动作，
+             不是藏在口径说明末尾的次要链接（重设计 #3702） -->
+        <el-button
+          type="primary"
+          plain
+          size="small"
+          class="overlap-panel__compare"
+          @click="emit('compare', pair)"
+        >
+          重叠度分析 →
+        </el-button>
+      </div>
       <span
+        v-else
         :class="[
           'overlap-panel__value',
           { 'overlap-panel__value--weak': isWeak }
@@ -59,17 +76,6 @@
         @click="detailOpen = !detailOpen"
       >
         {{ detailOpen ? "收起明细" : "查看明细" }}
-      </el-button>
-      <!-- 只有配置重复才给 1:1 对比入口：份额重复不是「买重了两只基金」，
-           给它开对比抽屉会诱导用户卖掉本来正常的份额 -->
-      <el-button
-        v-if="!isWeak && pair.overlap_level === 'duplicate'"
-        text
-        size="small"
-        class="overlap-panel__compare"
-        @click="emit('compare', pair)"
-      >
-        1:1 对比
       </el-button>
     </p>
 
@@ -136,6 +142,20 @@ const badge = computed(() =>
   isWeak.value ? null : describeOverlapLevel(props.pair)
 );
 
+/**
+ * 是否给「重叠度分析」入口（重设计 #3702）：
+ * - `duplicate` / `watch` 都给——用户明确要求：「需留意」的也需要对比；
+ * - `same-series`（同一基金 A/C 份额）不给——那不是「买重了两只基金」，
+ *   开对比会诱导卖掉本来正常持有的份额；
+ * - 弱提醒区不给——折叠区里全是观察仓，对比无决策价值。
+ */
+const canCompare = computed(
+  () =>
+    !isWeak.value &&
+    (props.pair.overlap_level === "duplicate" ||
+      props.pair.overlap_level === "watch")
+);
+
 const showStocks = computed(() => !isWeak.value || detailOpen.value);
 const visibleStocks = computed(() =>
   isWeak.value
@@ -163,6 +183,15 @@ const hiddenStockCount = computed(() =>
     gap: var(--space-standard);
     align-items: baseline;
     justify-content: space-between;
+  }
+
+  /* 头部右侧：数值 + 对比入口并排。入口是要被看见的主动作，用描边按钮
+     而不是 meta 行里的灰字链接（重设计 #3702） */
+  &__head-actions {
+    display: flex;
+    flex-shrink: 0;
+    gap: var(--space-standard);
+    align-items: center;
   }
 
   &__funds {
@@ -269,6 +298,13 @@ const hiddenStockCount = computed(() =>
   &__detail-toggle {
     margin-left: 4px;
     vertical-align: baseline;
+  }
+
+  /* 对比入口：描边 + 主色文字，比原来的灰字 text 按钮显著一档。
+     文字级主色用 --brand-ink（在明暗底都过 AA），不用填充色按钮压过 34.9% 数值 */
+  &__compare {
+    flex-shrink: 0;
+    font-weight: 500;
   }
 }
 </style>
