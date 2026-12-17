@@ -13,7 +13,8 @@ import { nextTick, ref } from "vue";
 
 const mocks = vi.hoisted(() => ({
   updateLedgerTransaction: vi.fn(),
-  calcConfirmAndNav: vi.fn()
+  calcConfirmAndNav: vi.fn(),
+  confirm: vi.fn()
 }));
 
 vi.mock("@/api/ledger", () => ({
@@ -43,7 +44,10 @@ vi.mock("@/composables/useUnsavedChangesGuard", () => ({
 }));
 
 vi.mock("element-plus", () => ({
-  ElMessage: { error: vi.fn(), success: vi.fn() }
+  ElMessage: { error: vi.fn(), success: vi.fn() },
+  ElMessageBox: {
+    confirm: (...args: unknown[]) => mocks.confirm(...args)
+  }
 }));
 
 vi.mock("@/utils/date", () => ({ disabledTradeDate: vi.fn() }));
@@ -198,5 +202,114 @@ describe("负值流水的金额不被联动改写", () => {
     ctl.form.value.quantity = 3;
     await flush();
     expect(ctl.form.value.amount).toBe(30);
+  });
+});
+
+describe("基金金额/份额 Last-write-wins 联动", () => {
+  beforeEach(() => {
+    mocks.calcConfirmAndNav.mockReset();
+    mocks.confirm.mockReset().mockResolvedValue(undefined);
+    mocks.updateLedgerTransaction.mockReset().mockResolvedValue({ data: {} });
+  });
+
+  it("改金额 ⇒ 反算份额（无手续费）", async () => {
+    const ctl = setup(fundTxn());
+    await flush();
+    await flush();
+    // 净值 2，金额 1000 → 500 份；改成 1200 → 600 份
+    ctl.form.value.amount = 1200;
+    await flush();
+    await flush();
+    expect(ctl.form.value.quantity).toBe(600);
+  });
+
+  it("改份额 ⇒ 反算金额（份额权威，不再被永久锁死）", async () => {
+    const ctl = setup(fundTxn());
+    await flush();
+    await flush();
+    // 份额改成 700 → 金额 700 × 2 = 1400
+    ctl.form.value.quantity = 700;
+    await flush();
+    await flush();
+    expect(ctl.form.value.amount).toBe(1400);
+  });
+
+  it("先改份额再改金额 ⇒ 以最后改的金额为准（两边都动不打架）", async () => {
+    const ctl = setup(fundTxn());
+    await flush();
+    await flush();
+    ctl.form.value.quantity = 700;
+    await flush();
+    await flush();
+    expect(ctl.form.value.amount).toBe(1400); // 份额权威那一步
+
+    ctl.form.value.amount = 1000; // 用户随后改金额 ⇒ 权威切到金额
+    await flush();
+    await flush();
+    expect(ctl.form.value.quantity).toBe(500); // 份额跟随金额反算，不再停在 700
+  });
+
+  it("改手续费 ⇒ 按当前权威侧（金额）重算份额", async () => {
+    const ctl = setup({ ...fundTxn(), amount: 1000, fee: 0 });
+    await flush();
+    await flush();
+    // 金额 1000、净值 2、手续费 20 ⇒ 份额 (1000-20)/2 = 490
+    ctl.form.value.fee = 20;
+    await flush();
+    await flush();
+    expect(ctl.form.value.quantity).toBe(490);
+  });
+
+  it("净值缺失 ⇒ 不联动、不写 0，份额保留", async () => {
+    const ctl = setup({ ...fundTxn(), price: 0 });
+    await flush();
+    await flush();
+    ctl.form.value.amount = 1200;
+    await flush();
+    await flush();
+    expect(ctl.form.value.quantity).toBe(500); // 原值不动
+  });
+
+  it("保存时金额/份额偏差 > 0.5% ⇒ 弹确认，默认以金额为准改份额", async () => {
+    // 构造不自洽：金额 1000、净值 2 ⇒ 应 500 份，但份额填 600（差 20%）
+    const ctl = setup({ ...fundTxn(), quantity: 600, amount: 1000 });
+    await flush();
+    await flush();
+    await ctl.handleSave();
+
+    expect(mocks.confirm).toHaveBeenCalled();
+    expect(ctl.form.value.quantity).toBe(500); // 默认以金额为准
+    expect(mocks.updateLedgerTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("保存时选「以份额为准」⇒ 金额按份额重算", async () => {
+    mocks.confirm.mockRejectedValue("cancel");
+    const ctl = setup({ ...fundTxn(), quantity: 600, amount: 1000 });
+    await flush();
+    await flush();
+    await ctl.handleSave();
+
+    expect(ctl.form.value.amount).toBe(1200); // 600 × 2
+    expect(mocks.updateLedgerTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("保存时关闭确认框 ⇒ 不保存", async () => {
+    mocks.confirm.mockRejectedValue("close");
+    const ctl = setup({ ...fundTxn(), quantity: 600, amount: 1000 });
+    await flush();
+    await flush();
+    await ctl.handleSave();
+
+    expect(mocks.updateLedgerTransaction).not.toHaveBeenCalled();
+  });
+
+  it("金额/份额自洽（偏差在 0.5% 内）⇒ 不弹确认直接保存", async () => {
+    const ctl = setup(fundTxn()); // 500 × 2 = 1000，自洽
+    await flush();
+    await flush();
+    await ctl.handleSave();
+
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.updateLedgerTransaction).toHaveBeenCalledTimes(1);
   });
 });

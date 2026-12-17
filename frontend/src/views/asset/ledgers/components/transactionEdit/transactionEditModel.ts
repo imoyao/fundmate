@@ -134,6 +134,31 @@ export function recalcShares(
 }
 
 /**
+ * 基金：由份额正算金额 `份额 × 净值 + 手续费`，保留 2 位小数。
+ *
+ * 与 {@link recalcShares} 互为逆运算，供 Last-write-wins 的「份额权威」方向使用：
+ * 用户最后改的是份额时，金额必须跟着份额走（而不是反过来把份额盖掉）。
+ * 条件不满足返回 `null` 表示不该写回。
+ */
+export function recalcAmountFromShares(
+  quantity: number | null | undefined,
+  price: number | null | undefined,
+  fee: number | null | undefined
+): number | null {
+  if (
+    quantity == null ||
+    price == null ||
+    Number(price) <= 0 ||
+    Number(quantity) < 0
+  )
+    return null;
+  return (
+    Math.round((Number(quantity) * Number(price) + Number(fee || 0)) * 100) /
+    100
+  );
+}
+
+/**
  * 股票 / 可转债：由数量正算金额 `qty × price`（**毛额**），保留 2 位小数。
  *
  * 为什么**不把手续费加进去**（阶段 0 口径修正）：交易流水的 `amount` 全场统一是
@@ -162,6 +187,27 @@ export function recalcAmount(
   )
     return null;
   return Math.round(Number(quantity) * Number(price) * 100) / 100;
+}
+
+/**
+ * 提交前核对：按金额侧反算出的份额，与表单里份额的相对偏差。
+ *
+ * 返回 `null` 表示「这一对无法用金额/净值口径判定」（净值缺失、金额或份额非正），
+ * 此时调用方应跳过校验而不是拦截。Last-write-wins 下两侧通常已经自洽（偏差≈0），
+ * 这个函数只兜住异步净值回填等边界导致的最终不一致。
+ */
+export function shareMismatchRatio(
+  amount: number | null | undefined,
+  quantity: number | null | undefined,
+  price: number | null | undefined,
+  fee: number | null | undefined
+): number | null {
+  if (amount == null || quantity == null || price == null) return null;
+  if (Number(amount) <= 0 || Number(quantity) <= 0 || Number(price) <= 0)
+    return null;
+  const expected = recalcShares(amount, price, fee);
+  if (expected == null || expected <= 0) return null;
+  return Math.abs(Number(quantity) - expected) / expected;
 }
 
 /**
