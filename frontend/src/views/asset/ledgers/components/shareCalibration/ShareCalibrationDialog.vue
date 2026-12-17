@@ -40,8 +40,8 @@
           style="width: 100%"
           :controls="false"
           :min="0"
-          :precision="4"
-          :step="0.0001"
+          :precision="priceInput.precision"
+          :step="priceInput.step"
           placeholder="元/份"
         />
       </el-form-item>
@@ -69,11 +69,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { applyAdjustment } from "@/api/reconciliation";
 import { errorMessageOf } from "@/utils/errorMessage";
 import { formatDate } from "@/utils/date";
+import { priceInputMeta } from "@/utils/pricePrecision";
 import type { PositionLike } from "../positionSummaryModel";
 import {
   buildCalibrationPayload,
@@ -93,6 +94,10 @@ const emit = defineEmits<{
   /** 校准成功后通知外层刷新持仓与概览 */
   calibrated: [];
 }>();
+
+// 录入位数走统一出口：股票 2 位 / 可转债·ETF 3 位 / 基金净值 4 位，未知按 4 位兜底。
+// 写死 precision 会边输边四舍五入，真实成本价会被静默改写（#3120）。
+const priceInput = computed(() => priceInputMeta(props.position?.asset_type));
 
 const saving = ref(false);
 const form = ref<ShareCalibrationForm>(blankForm());
