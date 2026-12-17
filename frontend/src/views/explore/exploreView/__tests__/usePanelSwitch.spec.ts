@@ -107,7 +107,7 @@ describe("档位常量", () => {
       "etf",
       "fundpool"
     ]);
-    expect(PANEL_TABS[3].label).toBe("基金池优选");
+    expect(PANEL_TABS[3].label).toBe("优选基金池");
   });
 
   it("每档都有提示文案，且 Tab 与提示的 key 集合一致", () => {
