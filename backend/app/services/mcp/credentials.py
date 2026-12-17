@@ -43,6 +43,10 @@ _TOKEN_ENV = {
     'wind_index': 'WIND_MCP_TOKEN',
     # 金牛银行理财数据（#3410）：公开市场数据，与基金净值同档，平台统一持有
     'jnami': 'JNAMI_API_KEY',
+    # 见基行事（2026-12-17）：积分制、用户自付费源，正常路径走 user_token_with_refresh
+    # （USER_PRIVATE）。这里登记的 env 只是 health 端点探测与本地开发兜底，不代表
+    # 全体用户共享一份 Token —— 生产上每用户各自在「连接管理」里粘贴自己的 Token。
+    'seefundgo': 'SEEFUNDO_MCP_TOKEN',
 }
 
 
