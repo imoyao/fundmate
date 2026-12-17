@@ -91,9 +91,7 @@ def _managers(db: Session, codes: Sequence[str], today: date) -> Dict[str, List[
 
     if not codes:
         return {}
-    fund_ids = dict(
-        db.query(Fund.fund_code, Fund.id).filter(Fund.fund_code.in_(codes)).all()
-    )
+    fund_ids = dict(db.query(Fund.fund_code, Fund.id).filter(Fund.fund_code.in_(codes)).all())
     if not fund_ids:
         return {}
     reverse = {fid: code for code, fid in fund_ids.items()}
@@ -105,12 +103,12 @@ def _managers(db: Session, codes: Sequence[str], today: date) -> Dict[str, List[
     )
     tenures = {
         (fid, mgr_id): tenure_start
-        for fid, mgr_id, tenure_start in db.query(
-            ManagerTenure.fund_id, ManagerTenure.mgr_id, ManagerTenure.start_date
-        ).filter(
+        for fid, mgr_id, tenure_start in db.query(ManagerTenure.fund_id, ManagerTenure.mgr_id, ManagerTenure.start_date)
+        .filter(
             ManagerTenure.fund_id.in_(list(reverse)),
             ManagerTenure.current.is_(True),
-        ).all()
+        )
+        .all()
     }
     result: Dict[str, List[Dict[str, Any]]] = {code: [] for code in codes}
     for fid, mgr_id, name in pairs:
@@ -125,7 +123,13 @@ def _managers(db: Session, codes: Sequence[str], today: date) -> Dict[str, List[
     return result
 
 
-def _labels(metrics: Dict[str, Any], fund: Dict[str, Any], percentiles: Dict[str, float], tenure_rows: List[Dict[str, Any]], has_snapshot: bool) -> List[str]:
+def _labels(
+    metrics: Dict[str, Any],
+    fund: Dict[str, Any],
+    percentiles: Dict[str, float],
+    tenure_rows: List[Dict[str, Any]],
+    has_snapshot: bool,
+) -> List[str]:
     """把客观数值翻译成事实标签；没有数值就不下结论。"""
     flags: List[str] = []
     drawdown = metrics.get('max_drawdown')

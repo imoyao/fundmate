@@ -24,9 +24,7 @@ def _clean():
     def purge():
         with closing(market_session_factory()()) as db:
             db.query(FundRiskMetrics).delete()
-            db.query(Fund).filter(Fund.fund_code.in_(['000001', '000002', '999999'])).delete(
-                synchronize_session=False
-            )
+            db.query(Fund).filter(Fund.fund_code.in_(['000001', '000002', '999999'])).delete(synchronize_session=False)
             db.commit()
 
     purge()
@@ -67,9 +65,7 @@ class TestBuildCheckup:
 
     def test_only_six_digit_codes_and_source_merge(self):
         with closing(market_session_factory()()) as db:
-            result = build_checkup(
-                db, holding=['000001', 'MGR_x', 'SH600519'], watchlist=['000001.OF', '000002']
-            )
+            result = build_checkup(db, holding=['000001', 'MGR_x', 'SH600519'], watchlist=['000001.OF', '000002'])
         assert [item['symbol'] for item in result['items']] == ['000001', '000002']
         assert [item['source'] for item in result['items']] == ['both', 'watchlist']
         assert all(item['data_status'] == 'missing' for item in result['items'])

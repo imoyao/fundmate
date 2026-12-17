@@ -34,9 +34,7 @@ def fund_checkup():
         holding, watchlist = [], explicit
     elif hasattr(g, 'current_user'):
         with closing(db_f.user_session_factory()()) as user_db:
-            holding, watchlist = user_flags_for_codes(
-                user_db, family_id=get_family_id()
-            )
+            holding, watchlist = user_flags_for_codes(user_db, family_id=get_family_id())
     else:
         holding, watchlist = [], []
 

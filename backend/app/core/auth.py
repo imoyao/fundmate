@@ -67,7 +67,7 @@ PUBLIC_PREFIXES = (
 #   登录用户也拿不到绑定，功能等于砍半。
 OPTIONAL_AUTH_PREFIXES = (
     '/api/products/resolve',
-    #/ 自选体检：私有持仓/自选在登录后才返回，匿名访问给诚实空态（#3724）
+    # / 自选体检：私有持仓/自选在登录后才返回，匿名访问给诚实空态（#3724）
     '/api/products/fund-checkup',
     '/api/feedlog-token',
     '/api/thermometers',
