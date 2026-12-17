@@ -27,6 +27,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** 实时估值开关点击 → 页面转发 realtime.toggle()（realtime 不注入本组件） */
   (e: "toggle-realtime"): void;
+  /** 自选体检入口 → 页面 router.push（保持本组件纯展示 + 事件转发） */
+  (e: "open-checkup"): void;
 }>();
 
 // 状态注入模式：toolbar 内部 ref 经 computed get/set 桥接双向绑定（v-model）
@@ -110,7 +112,7 @@ const batchMoveGroupId = computed({
       </div>
       <div class="head-primary__actions">
         <!-- 快捷工具图标组（原 WatchlistFilterBar #actions，2026-09-05 上移本行）：
-             刷新 / 导出 / AI 导入 / 实时估值开关。实时开启态品牌色高亮见 .icon-tool-btn.is-active -->
+             刷新 / 导出 / AI 导入 / 自选体检 / 实时估值开关。实时开启态品牌色高亮见 .icon-tool-btn.is-active -->
         <div v-if="!toolbar.batchMode.value" class="header-actions">
           <el-tooltip content="刷新" placement="bottom">
             <el-button
@@ -145,6 +147,18 @@ const batchMoveGroupId = computed({
             </el-button>
           </el-tooltip>
 
+          <!-- 自选体检入口（2026-12-17 重构）：从下拉事实卡迁到图标区，一点直达深度页 -->
+          <el-tooltip content="自选体检" placement="bottom">
+            <el-button
+              circle
+              class="icon-tool-btn"
+              aria-label="自选体检"
+              @click="emit('open-checkup')"
+            >
+              <IconifyIconOffline icon="ep:data-analysis" />
+            </el-button>
+          </el-tooltip>
+
           <!-- 实时估值开关：开启 = 品牌色高亮（tooltip「关闭实时估值」），关闭 = 中性弱化 -->
           <el-tooltip :content="toggleBtnText" placement="bottom">
             <el-button
@@ -176,7 +190,7 @@ const batchMoveGroupId = computed({
 <style scoped>
 /* ======================================
    双行分区头部（#1281 第四轮修订，2026-09-05）
-   —— 第一行 .head-primary：搜索框 + 快捷工具图标（刷新/导出/AI导入/实时估值，
+   —— 第一行 .head-primary：搜索框 + 快捷工具图标（刷新/导出/AI导入/体检/实时估值，
       2026-09-05 从第二行上移）+ 核心操作（管理 / 添加自选，主 CTA 最右）；
       第二行由 WatchlistFilterBar 承载「分组 Tab（最左）+ 标签筛选/视图/新建」。
    两行各自 justify-between / 左紧右松，主次分离；控件同一垂直基线居中，
@@ -255,7 +269,7 @@ const batchMoveGroupId = computed({
   background-color: var(--border-light);
 }
 
-/* 轻量图标操作按钮（刷新/导出/AI导入/实时估值）
+/* 轻量图标操作按钮（刷新/导出/AI导入/体检/实时估值）
    尺寸规范：纯图标按钮统一 28×28（与主按钮 36、次级按钮 32 形成三级梯度）；
    默认中性弱化线框，hover 提亮；实时开关开启态填品牌实底
 

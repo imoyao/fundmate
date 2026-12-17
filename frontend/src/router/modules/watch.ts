@@ -77,6 +77,21 @@ const WatchRouteConfig = {
         showLink: true,
         keepAlive: true
       }
+    },
+    {
+      // 自选体检深度页（2026-12-17 重构）：替代自选页内下拉事实卡。
+      // 入口走自选页顶部图标区的「自选体检」按钮，不进侧边栏——
+      // 保持导航简洁，从自选上下文一个点击直达。
+      path: "/asset/fund-checkup",
+      name: "AssetFundCheckup",
+      component: () => import("@/views/asset/fund-checkup/index.vue"),
+      meta: {
+        title: "自选体检",
+        icon: "ep:data-analysis",
+        rank: 204,
+        showLink: false,
+        keepAlive: true
+      }
     }
   ]
 };

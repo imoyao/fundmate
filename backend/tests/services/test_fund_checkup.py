@@ -38,13 +38,18 @@ def _seed_fund(code, name, scale):
         db.commit()
 
 
-def _seed_metrics(code, *, max_drawdown=-0.35, sharpe=0.1, basis='acc_nav'):
+def _seed_metrics(code, *, max_drawdown=-35.0, sharpe=0.1, basis='acc_nav', fund_type_id=None):
+    """快照口径=百分数：max_drawdown=-35.0 表示 -35%（fund_risk_metrics.py `*100`）。
+
+    2026-12-17 前此默认是 -0.35（小数），配合旧阈值 DRAWDOWN_WARN=0.30 才通过；
+    那不是测试对，是测试固化了错口径。改阈值到 30（百分数）后必须同步改这里。
+    """
     with closing(market_session_factory()()) as db:
         db.add(
             FundRiskMetrics(
                 fund_code=code,
                 as_of=date(2026, 12, 16),
-                fund_type_id=None,
+                fund_type_id=fund_type_id,
                 sharpe=sharpe,
                 max_drawdown=max_drawdown,
                 sample_points=700,
@@ -60,7 +65,7 @@ class TestBuildCheckup:
     def test_empty_input_has_honest_coverage(self):
         result = build_checkup(None, holding=[], watchlist=[])
         assert result['items'] == []
-        assert result['coverage'] == {'requested': 0, 'with_metrics': 0, 'missing': 0}
+        assert result['coverage'] == {'requested': 0, 'with_metrics': 0, 'missing': 0, 'abnormal': 0}
         assert result['caveats']
 
     def test_only_six_digit_codes_and_source_merge(self):
@@ -78,12 +83,55 @@ class TestBuildCheckup:
             result = build_checkup(db, holding=['000001'], watchlist=[])
         item = result['items'][0]
         assert result['coverage']['with_metrics'] == 1
-        assert item['metrics']['max_drawdown'] == pytest.approx(-0.35)
+        assert item['metrics']['max_drawdown'] == pytest.approx(-35.0)
         assert '近三年最大回撤较大' in item['labels']
         assert '最新规模偏小' in item['labels']
         assert item['managers'] == []
         # 标签是事实提醒，不含任何交易建议
         assert all('建议' not in label for label in item['labels'])
+
+    def test_drawdown_threshold_uses_percent_not_fraction(self):
+        """回归：快照是百分数，-5% 不该触发「回撤较大」（旧阈值 0.30 会误亮）。
+
+        反向压测：把 fund_checkup.py 的 DRAWDOWN_WARN 换回 0.30，本例必败。
+        """
+        _seed_fund('000001', '小额回撤', 100.0)
+        _seed_metrics('000001', max_drawdown=-5.0)
+        with closing(market_session_factory()()) as db:
+            result = build_checkup(db, holding=['000001'], watchlist=[])
+        item = result['items'][0]
+        assert item['metrics']['max_drawdown'] == pytest.approx(-5.0)
+        assert '近三年最大回撤较大' not in item['labels']
+        assert not item['is_abnormal']
+        assert result['coverage']['abnormal'] == 0
+
+    def test_peer_threshold_uses_0to100_scale(self, monkeypatch):
+        """回归：同类分位是 0~100，分位 15 应触发「同类表现靠后」（旧阈值 0.20 不亮）。
+
+        反向压测：把 PEER_WARN 换回 0.20，本例必败。
+        """
+        _seed_fund('000001', '同类靠后', 100.0)
+        _seed_metrics('000001', max_drawdown=-5.0, fund_type_id=1)
+        import app.services.fund_checkup as fc
+
+        monkeypatch.setattr(fc, 'peer_percentiles_for', lambda db, codes: {'000001': {'sharpe': 15.0}})
+        with closing(market_session_factory()()) as db:
+            result = build_checkup(db, holding=['000001'], watchlist=[])
+        item = result['items'][0]
+        assert '同类表现靠后' in item['labels']
+        assert item['is_abnormal']
+
+    def test_abnormal_items_sorted_first(self):
+        """异常优先排序：代码在前但纯缺数据的基金，必须排在代码在后的异常基金之后。"""
+        _seed_fund('999999', '异常基金', 1.0)
+        _seed_metrics('999999', max_drawdown=-35.0)
+        with closing(market_session_factory()()) as db:
+            result = build_checkup(db, holding=['000001', '999999'], watchlist=[])
+        symbols = [item['symbol'] for item in result['items']]
+        assert symbols == ['999999', '000001']
+        assert result['items'][0]['is_abnormal'] is True
+        assert result['items'][1]['is_abnormal'] is False
+        assert result['coverage']['abnormal'] == 1
 
     def test_wrong_caliber_is_missing_not_zero(self):
         _seed_metrics('000001', basis='distorted')
