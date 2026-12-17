@@ -116,7 +116,7 @@ const metrics = computed<MetricCell[]>(() => {
   ];
 });
 
-const amounts = computed(() => {
+const amounts = computed<MetricCell[]>(() => {
   const x = xirr.value;
   const b = behavior.value;
   if (!x || !b) return [];
@@ -353,8 +353,7 @@ watch(() => props.symbol, load, { immediate: true });
   color: var(--text-primary);
 }
 
-/* #013883 持有天数双口径同屏：主值是持仓周期（与上），这里放份额加权口径。
-   次级墨色 + 小字号与主值拉开层级，数字突出但不突兀（用户 UI 原则）。 */
+/* #013883 持有天数双口径：次级墨色+小字号与主值拉开层级，数字突出但不突兀 */
 .pro-perf__sub {
   display: flex;
   flex-wrap: wrap;
@@ -363,7 +362,6 @@ watch(() => props.symbol, load, { immediate: true });
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
 }
-
 .pro-perf__sub-value {
   font-weight: 600;
   font-variant-numeric: tabular-nums;

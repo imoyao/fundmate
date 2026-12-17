@@ -149,12 +149,7 @@ class BehaviorAccumulator:
         # 视为全额配对（进胜率/盈亏样本）。必须是真配对到份额（matched>0）——
         # 否则「只有卖出没有买入」也会因缺口比例小被误算成平仓。
         # 真缺口（无买入流水 / 单位错 / 符号变体 / 成本缺失）仍进 unmatched，不编造成本。
-        tail_only = (
-            matched > 0
-            and fully_matched
-            and shortfall > 0
-            and shortfall * _TAIL_DENOM <= sell_shares
-        )
+        tail_only = matched > 0 and fully_matched and shortfall > 0 and shortfall * _TAIL_DENOM <= sell_shares
         closed = fully_matched and (matched >= sell_shares or tail_only)
 
         # 尾差已按平仓处理，它的零点几份缺口不计入 unmatched（否则一笔同时进两边）。
