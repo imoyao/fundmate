@@ -274,6 +274,16 @@ test.describe("基金经理详情页重设计（方案 v5 路径 A）", () => {
     await page.goto(`/#/manager/${MGR_SYMBOL}`);
     await expect(page.locator(".mgr-section__styles")).toBeVisible();
     await expect(page.locator(".mgr-section__style-badge")).toHaveCount(1);
+    // 视觉对齐 HTML 原型：标题 + 来源副标，主档标签走品牌色（is-key）
+    await expect(page.locator(".mgr-section__styles-title")).toContainText(
+      "风格标签"
+    );
+    await expect(page.locator(".mgr-section__styles-src")).toContainText(
+      "本地持仓归纳"
+    );
+    await expect(page.locator(".mgr-section__style-badge.is-key")).toHaveCount(
+      1
+    );
 
     const stylesTop = await page
       .locator(".mgr-section__styles")

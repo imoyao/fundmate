@@ -64,6 +64,20 @@ export function styleTierClass(key: string): string {
 }
 
 /**
+ * 风格标签是否为主标签（对应 HTML 原型 `.tag.key` 品牌色强调档）。
+ *
+ * 主次判据用**信号强度**（high/large = 高集中/大规模 = 该经理最鲜明特征），
+ * 不用好坏评价——集中度高≠好，只是更值得先看。三档归一成两档：
+ * high/large→主（品牌色），low/small/mid→次（柔和灰底）。
+ *
+ * 与 `styleTierClass` 共用同一个 key 后缀解析，不产生第二套口径；二者只差
+ * 「三档强度」与「两档视觉权重」的表达粒度。
+ */
+export function styleIsKey(key: string): boolean {
+  return styleTierClass(key) === "is-high";
+}
+
+/**
  * 档案是否有可展示的任期类数据（决定是否还要给「尚未同步」说明）。
  *
  * 全空时不解释一句，用户会把「整块空白」读成加载失败。

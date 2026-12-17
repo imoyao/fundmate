@@ -8,6 +8,7 @@ import {
   hasTenureData,
   ratePercentText,
   rateValueColor,
+  styleIsKey,
   styleTierClass,
   tenureCaption,
   tenureSpan
@@ -77,6 +78,32 @@ describe("styleTierClass：强度阶梯不是评价", () => {
 
   it("只看最后一段后缀：中间带 low 不影响", () => {
     expect(styleTierClass("low_turnover_high")).toBe("is-high");
+  });
+});
+
+describe("styleIsKey：主标签两档归一（对齐 HTML .tag.key）", () => {
+  it("high/large 是主标签（品牌色强调）", () => {
+    expect(styleIsKey("concentration_high")).toBe(true);
+    expect(styleIsKey("cap_size_large")).toBe(true);
+  });
+
+  it("low/small/mid 都是次标签（柔和灰底）", () => {
+    expect(styleIsKey("concentration_low")).toBe(false);
+    expect(styleIsKey("cap_size_small")).toBe(false);
+    expect(styleTierClass("turnover_balanced")).toBe("is-mid");
+    expect(styleIsKey("turnover_balanced")).toBe(false);
+  });
+
+  it("与 styleTierClass 同源：判据不产生第二套口径", () => {
+    for (const key of [
+      "concentration_high",
+      "concentration_mid",
+      "concentration_low",
+      "industry_high",
+      "weird"
+    ]) {
+      expect(styleIsKey(key)).toBe(styleTierClass(key) === "is-high");
+    }
   });
 });
 

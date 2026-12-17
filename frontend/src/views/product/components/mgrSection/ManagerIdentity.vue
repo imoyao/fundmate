@@ -10,6 +10,7 @@ import {
   bestReturnValueColor,
   hasTenureData,
   ratePercentText,
+  styleIsKey,
   styleTierClass,
   tenureCaption
 } from "./mgrModel";
@@ -90,7 +91,8 @@ const annualRows = computed(() => props.profile.fof_annual ?? []);
 const styleBadges = computed(() =>
   (props.styleLabels ?? []).map(lb => ({
     ...lb,
-    tierClass: styleTierClass(lb.key)
+    tierClass: styleTierClass(lb.key),
+    isKey: styleIsKey(lb.key)
   }))
 );
 
@@ -122,9 +124,14 @@ function askAboutManager() {
     </button>
   </div>
 
-  <!-- 风格标签上移：紧跟身份行；维度缺席即整行不渲染，不留空壳 -->
-  <div v-if="styleBadges.length" class="mgr-section__styles">
-    <span class="mgr-section__styles-label">风格</span>
+  <!-- 风格标签上移：紧跟身份行，独立成块；维度缺席即整块不渲染，不留空壳。
+       视觉对齐 HTML 原型的 s-style：标题 + 来源副标 + 主（key 品牌色）/次（灰底）两档。
+       标签来自本地持仓判据（basis 可追溯），来源如实标注，不冒充 FOF 定性标签。 -->
+  <section v-if="styleBadges.length" class="mgr-section__styles">
+    <h3 class="mgr-section__styles-title">
+      风格标签
+      <span class="mgr-section__styles-src">本地持仓归纳 · 季度更新</span>
+    </h3>
     <ul class="mgr-section__styles-list" aria-label="风格标签">
       <li
         v-for="lb in styleBadges"
@@ -134,7 +141,7 @@ function askAboutManager() {
         <el-tooltip :content="lb.basis" placement="top">
           <span
             class="mgr-section__style-badge"
-            :class="lb.tierClass"
+            :class="[lb.tierClass, { 'is-key': lb.isKey }]"
             tabindex="0"
           >
             {{ lb.label }}
@@ -142,7 +149,7 @@ function askAboutManager() {
         </el-tooltip>
       </li>
     </ul>
-  </div>
+  </section>
 
   <!-- 指标卡：FOF 值优先（更权威），缺失回落本地换算档；前端不做二次换算 -->
   <MetricGrid class="mgr-section__metrics">

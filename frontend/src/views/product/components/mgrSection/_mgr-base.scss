@@ -166,16 +166,25 @@
     justify-content: space-between;
   }
 
+  /* 风格标签块：对齐 HTML 原型 s-style（标题 + 来源副标 + 胶囊组） */
   &__styles {
+    margin-top: var(--space-3);
+  }
+
+  &__styles-title {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
-    align-items: center;
-    margin-top: var(--space-2);
+    align-items: baseline;
+    margin: 0 0 var(--space-2);
+    font-size: var(--text-label);
+    font-weight: 500;
+    color: var(--text-primary);
   }
 
-  &__styles-label {
+  &__styles-src {
     font-size: var(--text-label);
+    font-weight: 400;
     color: var(--text-tertiary);
   }
 
@@ -214,6 +223,15 @@
       font-weight: 600;
       color: var(--text-primary);
       background: var(--bg-soft);
+    }
+
+    /* 主标签（信号最强档）：对齐 HTML 原型 .tag.key 品牌色。
+       写在 is-high 之后以覆盖；暗色令牌 dark.scss 已定义，对比度随主题。 */
+    &.is-key {
+      font-weight: 500;
+      color: var(--brand-800);
+      background: var(--brand-100);
+      border-color: var(--brand-300);
     }
 
     /* 依据（basis）经 tooltip 展示，键盘 focus 也必须可见（#1838 可访问性） */
