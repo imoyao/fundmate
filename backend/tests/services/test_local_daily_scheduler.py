@@ -91,6 +91,8 @@ class TestLoadConfig:
             'fund_manager',
             'fund_scale',
             'manager_tenure',
+            # #3718：黑马候选池季度预计算（独立开关，默认启用；排在快照之前）
+            'blackhorse_candidate',
             # #2132 / D63：资产快照纳回本机每日调度（此前只靠用户行为触发），排最后
             'asset_snapshot',
         ]
@@ -236,6 +238,8 @@ class TestLoadConfig:
             'fund_manager',
             'fund_scale',
             'manager_tenure',
+            # #3718：黑马候选池季度预计算（独立开关，默认启用；排在快照之前）
+            'blackhorse_candidate',
             'asset_snapshot',
         ]
 
@@ -287,6 +291,8 @@ class TestLoadConfig:
             'fund_manager',
             'fund_scale',
             'manager_tenure',
+            # #3718：黑马候选池季度预计算（独立开关，默认启用；排在快照之前）
+            'blackhorse_candidate',
             'asset_snapshot',
         ]
         assert cfg.jobs[0].cron == '5 22 * * 1-5'
@@ -515,10 +521,12 @@ class TestCatchUpTargets:
                 # #2225 P1：休市日照跑「靠前一日净值发生跃迁」，不能等开盘才提醒
                 'strategy_signal',
                 # #3716：季度触发日撞周末/节假日时若跳过，一年 4 次会漏 1~2 次，
-                # 下一窗口要等 3 个月——三项幂等，故休市照跑
+                # 下一窗口要等 3 个月——四项幂等，故休市照跑
                 'fund_manager',
                 'fund_scale',
                 'manager_tenure',
+                # #3718：黑马候选季度预计算同样幂等，休市照跑（撞周末不漏一整个季度）
+                'blackhorse_candidate',
             }
         )
         assert ds.runs_on_rest_day('price_history') is True
