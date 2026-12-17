@@ -11,6 +11,9 @@ import {
   type FundPoolBoard,
   type FundPoolRow
 } from "@/api/fundPool";
+import { bareFundCode } from "./fundCode";
+
+export { bareFundCode } from "./fundCode";
 
 /** 琅琊是跨榜交叉榜，后端给了才出现；其余为主力策略榜。 */
 const PREFERRED_BOARDS = [
@@ -140,8 +143,9 @@ export function useFundPool() {
   onMounted(load);
 
   const openFund = (code?: string) => {
-    if (!code) return;
-    void router.push(`/fund/${code}`);
+    const bare = bareFundCode(code);
+    if (!bare) return;
+    void router.push(`/fund/${bare}`);
   };
 
   return {

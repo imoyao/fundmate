@@ -19,7 +19,7 @@ export const PANEL_TABS: Array<{ key: PanelKey; label: string }> = [
   { key: "overview", label: "概览" },
   { key: "detail", label: "深度" },
   { key: "etf", label: "国家队ETF" },
-  { key: "fundpool", label: "基金池优选" }
+  { key: "fundpool", label: "优选基金池" }
 ];
 
 /** 每个档位给一句「这档在讲什么」，渲染在 Tab 右侧 */
