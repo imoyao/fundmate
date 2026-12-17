@@ -35,6 +35,10 @@ export type TrendChartContext = Pick<
 > & {
   /** 品类（股价 2 位 / 净值 4 位） */
   assetType?: string;
+  /** 经理任期色带（#3719）：由 useManagerTenure 生成，已夹到当前日期轴 */
+  tenureMarkArea?: Array<[Record<string, unknown>, Record<string, unknown>]>;
+  /** 任期色带是否叠加（开关开 + 有数据） */
+  tenureActive?: boolean;
 };
 
 /** hex → rgba：面积渐变需要具体色值（CSS 变量不能直接给 alpha） */
@@ -79,7 +83,9 @@ export function buildTrendChartOption(ctx: TrendChartContext) {
     costPlotSeries,
     costUnitSeriesData,
     sizedMarkers,
-    assetType
+    assetType,
+    tenureMarkArea,
+    tenureActive
   } = ctx;
   void themeTick.value; // 主题切换时重算，让曲线重读 CSS 变量
   const dates = trend.value?.dates ?? [];
@@ -358,6 +364,17 @@ export function buildTrendChartOption(ctx: TrendChartContext) {
         symbol: "none",
         lineStyle: { color: lineColor, width: 2 },
         areaStyle: { color: hexToRgba(lineColor, 0.08) },
+        // 经理任期色带（#3719）：淡色底标出「这段净值是谁在管」，共管段标签写
+        // 「A / B · 共管」。`silent` 让色带不抢 tooltip（悬停仍读当日净值/成本/买卖）。
+        // 只在折线（场外基金）分支叠加：任期只对基金有意义，K 线是场内标的。
+        ...(tenureActive && tenureMarkArea?.length
+          ? {
+              markArea: {
+                silent: true,
+                data: tenureMarkArea
+              }
+            }
+          : {}),
         // 清仓轮次标记（#2171 P2）：每轮结束画一条点线竖线并编号。
         // `silent: true` —— 它只是刻度，不该抢 tooltip（悬停仍显示当日净值 / 成本 / 买卖）。
         // 业绩口径另含一条 0% 基准线（#2454，见 markLineData 构造处）。
