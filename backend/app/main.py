@@ -60,6 +60,7 @@ from app.domains.portfolios.views import portfolios_bp  # noqa: E402
 from app.domains.positions.recompute_views import bp as positions_recompute_bp  # noqa: E402
 from app.domains.positions.transfer_views import bp as positions_transfer_bp  # noqa: E402
 from app.domains.positions.views import bp as positions_bp  # noqa: E402
+from app.domains.products.fund_checkup_views import fund_checkup_bp  # noqa: E402
 from app.domains.products.views import bp as products_bp  # noqa: E402
 from app.domains.reconciliation.bond_conversion_views import bp as reconciliation_bond_conversion_bp  # noqa: E402
 from app.domains.reconciliation.freshness_views import bp as reconciliation_freshness_bp  # noqa: E402
@@ -157,6 +158,7 @@ def create_app() -> APIFlask:
     # 2026-12-04 转托管：同样单独蓝图，不把手动入口塞回已顶满体量基线的 views.py
     app.register_blueprint(positions_transfer_bp)
     app.register_blueprint(products_bp)
+    app.register_blueprint(fund_checkup_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(assets_bp)
     app.register_blueprint(transactions_bp)

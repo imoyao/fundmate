@@ -1305,7 +1305,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # FIXED_CATEGORIES 常量、normalize 增 fixed 分支、expand_major_category() 展开 helper。
     # lines 198→222、max_func 12→15、max_cc 3→7（两处父大类展开分支 + 去重推导是功能本身复杂度）。
     "backend/app/core/asset_types.py": {'lines': 222, 'max_func': 15, 'max_cc': 7},
-    "backend/app/core/auth.py": {'lines': 328, 'max_func': 47, 'max_cc': 10},
+    # 2026-12-17 自选体检登记可选登录前缀（+4 行：元组合拆多行 + 注释）。
+    "backend/app/core/auth.py": {'lines': 334, 'max_func': 47, 'max_cc': 10},
     "backend/app/core/cache.py": {'lines': 255, 'max_func': 22, 'max_cc': 8},
     # 2026-12-09 #3507 后续：`_to_float`（14 份）/ `_iso`（6 份）收成 core 里唯一的
     # 值转换入口，本文件是那批实现的新家（86 行，无业务逻辑）。它不是「放宽阈值」，

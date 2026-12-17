@@ -83,6 +83,7 @@
           @interval-change="onRefreshIntervalChange"
           @manual-refresh="handleManualRefresh"
         />
+        <FundCheckupCard />
 
         <WatchlistTableSection
           :loading="loading"
@@ -147,6 +148,7 @@ import WatchlistTableSection from "@/views/asset/watchlist/components/WatchlistT
 import WatchlistTableFooter from "@/views/asset/watchlist/components/WatchlistTableFooter.vue";
 import WatchlistDialogs from "@/views/asset/watchlist/components/WatchlistDialogs.vue";
 import HoldingGapBanner from "@/views/asset/watchlist/components/HoldingGapBanner.vue";
+import FundCheckupCard from "@/views/asset/watchlist/components/FundCheckupCard.vue";
 import { useWatchlistGroups } from "@/composables/useWatchlistGroups";
 import { useWatchlistTags } from "@/composables/useWatchlistTags";
 import { useWatchlistData } from "@/composables/useWatchlistData";
