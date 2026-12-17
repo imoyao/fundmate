@@ -478,8 +478,14 @@ BASELINE: dict[str, dict[str, int]] = {
     # services.manager_tenure_overlay + 信封」；本地/远端取舍、TTL 缓存、禁用、
     # 失败降级、共管/在任判定全在 services，`orm_queries` / `commits` / `max_func`
     # 仍为 **0 / 0 / 30**。按 `--report` 实测回写：products 656 → 672。
+    # 2026-12-17 重取（见基行事 seefundgo 接入，**新增端点**，非放宽）：给 products
+    # 加只读 `GET /api/products/manager-deep-profile/`（详情页经理深画像，见基行事
+    # 积分制源），视图侧只有「登录校验 + parse_query + 调 services.manager.
+    # manager_seefundgo + 信封」；mgr_code → name+inst_name 映射、主观 section
+    # 过滤、失败降级全在 services，`orm_queries` / `commits` / `max_func` 仍为
+    # **0 / 0 / 30**。按 `--report` 实测回写：products 672 → 692。
     "backend/app/domains/products/views.py": {
-        "lines": 672,
+        "lines": 692,
         "orm_queries": 0,
         "commits": 0,
         "max_func": 30,

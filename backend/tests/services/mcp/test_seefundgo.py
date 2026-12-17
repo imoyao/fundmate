@@ -63,8 +63,18 @@ def test_capability_whitelist_low_cost_only():
     assert p.tool_for('manager') == 'sfg_manager'
     assert p.tool_for('fof_underlying') == 'sfg_portfolio_fof_underlying'
     assert p.tool_for('style_attribution') == 'sfg_portfolio_style_attribution'
+    assert p.tool_for('manager_opinion') == 'sfg_call_api'
     with pytest.raises(KeyError):
         p.tool_for('portfolio_check')  # 重工具不在白名单
+
+
+def test_manager_opinion_fixed_args_lock_method_and_path():
+    """观点能力经 call_api 兜底，method/path 锁死在 provider，调用方改不了。"""
+    p = SeefundgoProvider()
+    assert p.fixed_args_for('manager_opinion') == {
+        'method': 'GET', 'path': '/api/fund-manager-page/opinion',
+    }
+    assert p.fixed_args_for('manager') == {}  # 普通能力无固定入参
 
 
 def test_excluded_heavy_and_advisor_tools():

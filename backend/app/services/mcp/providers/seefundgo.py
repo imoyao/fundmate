@@ -62,11 +62,20 @@ _CAPABILITY_TOOLS: Dict[str, str] = {
     'manager': 'sfg_manager',
     'manager_history': 'sfg_fund_manager_history',
     'manager_institution': 'sfg_fund_manager_institution',
+    # 经理定期报告观点（深画像卡片）：站点「经理详情页」观点接口，经 call_api
+    # 兜底调用。固定入参见 _CAPABILITY_FIXED_ARGS，调用方只能传 params。
+    'manager_opinion': 'sfg_call_api',
     # 组合深分析（代码直调，按天缓存）
     'fof_underlying': 'sfg_portfolio_fof_underlying',
     'style_exposure': 'sfg_portfolio_style_exposure',
     'style_attribution': 'sfg_portfolio_style_attribution',
     'optimize_scenarios': 'sfg_portfolio_optimize_scenarios',
+}
+
+#: 能力固定入参：某些能力经通用 call_api 兜底，method/path 锁死在 provider，
+#: 调用方只补 params——防止「能力名」沦为任意上游接口的透传后门。
+_CAPABILITY_FIXED_ARGS: Dict[str, Dict[str, object]] = {
+    'manager_opinion': {'method': 'GET', 'path': '/api/fund-manager-page/opinion'},
 }
 
 #: 明确不接的重工具（写在这里是为了让「不接」是显式决策，不是遗漏）
@@ -104,6 +113,13 @@ class SeefundgoProvider(McpProvider):
             raise KeyError(
                 f'见基行事没有能力 {capability}（已知：{", ".join(sorted(_CAPABILITY_TOOLS))}）'
             ) from None
+
+    def fixed_args_for(self, capability: str) -> Dict[str, object]:
+        """经通用工具兜底的能力的固定入参（method/path 锁死，调用方只补 params）。
+
+        未登记的能力返回空字典——绝大多数能力直接映射同名工具，无固定入参。
+        """
+        return dict(_CAPABILITY_FIXED_ARGS.get(capability, {}))
 
     def scope_of(self, capability: str) -> DataScope:
         """全部能力都是**用户私有**：Token 与积分都属于用户自己。

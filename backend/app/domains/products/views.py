@@ -52,6 +52,7 @@ from app.services.index_metrics import build_index_returns, build_index_weights
 from app.services.index_profile import build_index_profile
 from app.services.manager.manager_holdings import build_manager_holdings
 from app.services.manager.manager_profile import build_manager_profile
+from app.services.manager.manager_seefundgo import build_manager_deep_profile
 from app.services.manager_tenure_overlay import build_manager_tenure_overlay
 from app.services.pro_allocation import build_symbol_pro_allocation
 from app.services.pro_insight import build_symbol_pro_insight
@@ -343,6 +344,25 @@ def manager_profile():
         except ValueError as e:
             abort(400, str(e))
 
+    if data is None:
+        abort(404, f'基金经理不存在：{query.mgr_code}')
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+@bp.get('/manager-deep-profile/')
+def manager_deep_profile():
+    """经理深画像（见基行事 MCP，用户自付费积分）：只返回客观数据 section。
+
+    需登录（用用户自己的 Token/积分）；未登录或该用户未连接见基行事时，
+    service 层降级为 ``degraded=True``、空 sections，前端据此隐藏卡片。业务
+    编排（mgr_code → name+inst_name 映射、主观 section 过滤）全在
+    ``services.manager.manager_seefundgo``，本端点只做鉴权 + 会话 + 组响应。
+    """
+    if not _is_authenticated():
+        abort(401, description='深画像需登录并使用你自己的见基行事积分')
+    query: ManagerProfileRequest = parse_query(ManagerProfileRequest)
+    with closing(db_f.market_session_factory()()) as db:
+        data = build_manager_deep_profile(db, query.mgr_code, str(g.current_user.id))
     if data is None:
         abort(404, f'基金经理不存在：{query.mgr_code}')
     return jsonify({'data': data, 'message': 'ok'})

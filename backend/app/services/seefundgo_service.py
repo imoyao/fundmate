@@ -44,6 +44,7 @@ _CACHE_TTL: Dict[str, int] = {
     'manager': 7 * 24 * 3600,
     'manager_history': 7 * 24 * 3600,
     'manager_institution': 7 * 24 * 3600,
+    'manager_opinion': 7 * 24 * 3600,
 }
 _DEFAULT_TTL = 24 * 3600
 
@@ -106,7 +107,10 @@ def call(capability: str, arguments: Dict[str, Any], *, user_id: str, question: 
             logger.debug('[seefundgo] 缓存命中：{}', key)
             return {**hit, 'cached': True}
 
-    args = dict(arguments or {})
+    # 固定入参（method/path）由 provider 锁死，调用方只补 params；防止能力名
+    # 沦为任意上游接口的透传后门。dict 合并：固定项优先，调用方覆盖不了。
+    fixed = provider.fixed_args_for(capability) if hasattr(provider, 'fixed_args_for') else {}
+    args = {**(arguments or {}), **fixed}
     args.setdefault('question', question or capability)
     try:
         transport, token = _transport(str(user_id))

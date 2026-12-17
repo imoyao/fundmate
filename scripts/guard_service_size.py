@@ -983,7 +983,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/mcp/__init__.py": {'lines': 27, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/mcp/base.py": {'lines': 89, 'max_func': 12, 'max_cc': 1},
     "backend/app/services/mcp/call_log.py": {'lines': 202, 'max_func': 57, 'max_cc': 10},
-    "backend/app/services/mcp/credentials.py": {'lines': 106, 'max_func': 23, 'max_cc': 3},
+    # 2026-12-17 见基行事接入（本分支 commit 46ef23997）：_TOKEN_ENV 登记 seefundgo
+    # 的 health/本地兜底 env 键 +3 行说明注释，纯配置、无新逻辑，max_func/max_cc 不变。
+    # 按 --report 实测回写：lines 106→110。
+    "backend/app/services/mcp/credentials.py": {'lines': 110, 'max_func': 23, 'max_cc': 3},
     "backend/app/services/mcp/errors.py": {'lines': 274, 'max_func': 34, 'max_cc': 6},
     "backend/app/services/mcp/providers/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/mcp/providers/qieman.py": {'lines': 80, 'max_func': 10, 'max_cc': 2},
@@ -992,7 +995,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/mcp/providers/wind_fund_data.py": {'lines': 56, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/mcp/providers/wind_index_data.py": {'lines': 65, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/mcp/providers/wind_stock_data.py": {'lines': 61, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/mcp/registry.py": {'lines': 64, 'max_func': 16, 'max_cc': 3},
+    # 2026-12-17 见基行事接入（本分支 commit 46ef23997）：_load_builtins 多导入一个
+    # seefundgo provider（+1 行、函数体 +1），纯注册、无新逻辑分支，max_cc 仍 3。
+    # 按 --report 实测回写：lines 64→65 / max_func 16→17。
+    "backend/app/services/mcp/registry.py": {'lines': 65, 'max_func': 17, 'max_cc': 3},
     "backend/app/services/mcp/transport.py": {'lines': 369, 'max_func': 35, 'max_cc': 10},
     "backend/app/services/money_fund_income.py": {'lines': 303, 'max_func': 63, 'max_cc': 13},
     "backend/app/services/money_fund_yield.py": {'lines': 195, 'max_func': 84, 'max_cc': 19},
