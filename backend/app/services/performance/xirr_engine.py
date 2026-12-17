@@ -246,12 +246,7 @@ def generate_cashflows(
     inflow_types = {
         BusinessType.SELL.code,
         BusinessType.DIVIDEND_CASH.code,
-        # 红利再投拆成「分红入账（dividend）+ 按净值申购（buy）」两笔（#1177）：
-        # buy 已在 outflow_types 计入流出，若这里不认 dividend 流入，再投就变成
-        # 「只出不进」——虚增 total_invested、压低 total_return（013883 实测差 1724.10）。
-        # 组合级 generate_portfolio_cashflows 早已同时认两种分红码，产品级此前漏了。
-        # 现金分红（dividend_cash / dividend）amount 是到账净额，signed_cash 不再扣费。
-        BusinessType.DIVIDEND.code,
+        BusinessType.DIVIDEND.code,  # 红利再投的分红入账（旧码 #1177）；组合级早已认，产品级此前漏了
     }
 
     for txn in transactions:

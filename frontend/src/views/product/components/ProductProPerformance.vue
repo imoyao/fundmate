@@ -362,6 +362,7 @@ watch(() => props.symbol, load, { immediate: true });
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
 }
+
 .pro-perf__sub-value {
   font-weight: 600;
   font-variant-numeric: tabular-nums;

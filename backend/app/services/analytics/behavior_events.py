@@ -34,6 +34,35 @@ _DIVIDEND_CASH_TYPE = 'dividend_cash'
 _TAIL_DENOM = 1000
 
 
+def _tail_match(sell_shares: int, matched: int, fully_matched: bool) -> tuple:
+    """FIFO 配对结果的尾差判定，返回 ``(tail_only, closed)``。
+
+    拆成纯函数让 `_apply_sell` 的圈复杂度不随新增口径膨胀，也便于单测边界。
+    - ``tail_only``：卖出略多于买入、相对缺口 ≤0.1%、且真配对到份额（matched>0）
+      且成本可算（fully_matched）——这类零头是渠道间份额小数位四舍五入差异。
+    - ``closed``：可进胜率/盈亏样本的全额配对（含尾差容错）。
+    ``fully_matched=False``（批次无成本）或 matched==0（只有卖出没买入）都不容错，
+    继续按未配对排除，不编造成本。
+    """
+    shortfall = sell_shares - matched
+    tail_only = matched > 0 and fully_matched and shortfall > 0 and shortfall * _TAIL_DENOM <= sell_shares
+    return tail_only, fully_matched and (matched >= sell_shares or tail_only)
+
+
+def holding_period_days(first_buy, last_sell, today=None) -> Optional[int]:
+    """持仓周期（#013883）：首笔买入→末笔卖出的自然日跨度，对齐支付宝「持有天数」。
+
+    与份额加权的 avg_holding_days 正交：前者答「这一轮从建仓到清仓共多少天」，
+    不做份额加权。起点必须是买入/再投（无买入的老仓回 None），终点取末笔卖出，
+    未清仓用 today 表示「持有至今」。day 入参为 date 或 None。
+    """
+    if first_buy is None:
+        return None
+    end = last_sell or (today or date.today())
+    days = (end - first_buy).days
+    return days if days >= 0 else None
+
+
 class BehaviorAccumulator:
     """逐笔消费流水，累积 FIFO 队列与统计计数。
 
@@ -144,13 +173,7 @@ class BehaviorAccumulator:
 
         matched, cost, days_weighted, fully_matched = self._match_fifo(key, sell_shares, d)
         shortfall = sell_shares - matched
-
-        # 尾差容错：卖出略多于买入、相对缺口 ≤ 0.1%、且已配对批次都有成本时，
-        # 视为全额配对（进胜率/盈亏样本）。必须是真配对到份额（matched>0）——
-        # 否则「只有卖出没有买入」也会因缺口比例小被误算成平仓。
-        # 真缺口（无买入流水 / 单位错 / 符号变体 / 成本缺失）仍进 unmatched，不编造成本。
-        tail_only = matched > 0 and fully_matched and shortfall > 0 and shortfall * _TAIL_DENOM <= sell_shares
-        closed = fully_matched and (matched >= sell_shares or tail_only)
+        tail_only, closed = _tail_match(sell_shares, matched, fully_matched)
 
         # 尾差已按平仓处理，它的零点几份缺口不计入 unmatched（否则一笔同时进两边）。
         if in_window and not tail_only:

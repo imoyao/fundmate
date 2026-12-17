@@ -57,7 +57,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from loguru import logger
 
 from app.domains.transactions.dates import txn_day
-from app.services.analytics.behavior_events import BehaviorAccumulator
+from app.services.analytics.behavior_events import BehaviorAccumulator, holding_period_days
 
 _CAVEATS = [
     '盈亏按 买入→卖出 FIFO 配对自算（卖出回款−配对买入成本），不依赖流水结转字段',
@@ -144,7 +144,7 @@ def compute_behavior_stats(
         out['cash_dividend_total'] = round(acc.dividend_total / 100, 2)
     _write_pnl_stats(out, acc.closed_pnls)
     _write_holding_stats(out, acc)
-    out['holding_period_days'] = _holding_period_days(acc)
+    out['holding_period_days'] = holding_period_days(acc.first_buy_day, acc.last_sell_day)
     out['consecutive_add_count'] = acc.consecutive_add_count
     out['rebuy_after_loss_count'] = acc.rebuy_after_loss_count
 
@@ -171,25 +171,6 @@ def _write_pnl_stats(out: Dict[str, Any], closed_pnls: List[int]) -> None:
         avg_win = sum(wins) / len(wins)
         avg_loss = abs(sum(losses) / len(losses))
         out['profit_loss_ratio'] = round(avg_win / avg_loss, 4) if avg_loss > 0 else None
-
-
-def _holding_period_days(acc: BehaviorAccumulator, today: Optional[date] = None) -> Optional[int]:
-    """持仓周期（#013883）：首笔买入 → 末笔卖出的自然日跨度，对齐支付宝「持有天数」。
-
-    与 ``avg_holding_days``（份额加权的配对持有期）刻意分开：支付宝展示的是
-    「这次建仓到清仓一共多少天」，不做份额加权。013883 首笔买入 2022-01-05、
-    末笔卖出 2025-12-24 ⇒ 1449 天；而份额加权只有 1008 天（后期大额买入
-    只持有 65 天把均值拉低）。两者都是真实口径，同屏并示并各自标注。
-
-    - 起点必须是**买入/再投**（`first_buy_day`）；只有卖出没有买入（导入前老仓）
-      无起点，回 None 不编造。
-    - 终点取末笔卖出；未清仓（无卖出）用 `today` 表示「持有至今」。
-    """
-    if acc.first_buy_day is None:
-        return None
-    end = acc.last_sell_day or (today or date.today())
-    days = (end - acc.first_buy_day).days
-    return days if days >= 0 else None
 
 
 def _write_holding_stats(out: Dict[str, Any], acc: BehaviorAccumulator) -> None:
