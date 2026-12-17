@@ -33,6 +33,7 @@ from typing import Any, Dict, Optional
 from sqlalchemy.orm import Session
 
 from app.core.data_sources import data_source_label
+from app.core.markets import market_aliases, to_contract_market
 
 # 区间统计窗口（交易日）。与 watchlist 迷你走势的 60 日一致，见模块 docstring。
 DEFAULT_WINDOW = 60
@@ -158,7 +159,7 @@ def build_stock_profile(
         db: **market 域**会话（``securities`` 与 ``price_history`` 都在 market 域，
             生产下是独立引擎，见 ``core/db_factory.DATA_DOMAIN_REGISTRY``）。
         symbol: 产品代码（带市场前缀形态，如 ``SZ000001``）。
-        market: 市场消歧。同码跨市场时由详情页 resolve 结果带下来；为空则不按市场过滤。
+        market: 市场消歧（契约值，按别名匹配库内 SH/SZ 存量形态）；为空则不按市场过滤。
         window: 区间统计窗口（交易日）。
 
     Returns:
@@ -175,7 +176,8 @@ def build_stock_profile(
 
     query = db.query(Security).filter(Security.symbol == code)
     if market:
-        query = query.filter(Security.market == market)
+        # resolve 回传契约值、库内混存交易所形态（SH/SZ）；别名匹配避免 SH600029 误判为空态
+        query = query.filter(Security.market.in_(market_aliases(to_contract_market(market, code))))
     security = query.first()
     if security is None:
         return None
@@ -186,12 +188,10 @@ def build_stock_profile(
         'symbol': security.symbol,
         'name': security.name,
         'market': security.market,
-        # securities.type 存的即品类（stock / etf / bond / future / crypto），
-        # 对外统一叫 asset_type，与 resolve 端点及其他区块口径一致
+        # securities.type 即品类（stock/etf/bond/...），对外统一叫 asset_type
         'asset_type': security.type,
         'currency': security.currency,
-        # 行业 / 板块：securities.sector 填充率有限（同步 job 覆盖度问题），
-        # 缺失时前端降级为「—」，不为凑版面去外部数据源补（设计 §6「诚实降级」）
+        # sector 填充率有限，缺失时前端降级为「—」，不外部补数（设计 §6「诚实降级」）
         'sector': security.sector,
         'window_days': window,
         # 口径说明（与来源分开）：来源回答「哪来的」，口径回答「怎么算的」

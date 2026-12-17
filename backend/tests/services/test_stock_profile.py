@@ -331,6 +331,27 @@ def test_market_filter_excludes_other_market():
         assert build_stock_profile(db, '00700.HK', market='CN_HK') is not None
 
 
+def test_market_filter_contract_value_matches_exchange_form_stock():
+    """契约市场值要能命中存量里的交易所形态（SH/SZ/HK）——详情页南方航空实测回归。
+
+    详情页 resolve 回传的 `market` 是契约值 `CN_A`，但 `securities.market` 存量混着
+    `SH` / `SZ` 形态。此前用精确等值过滤，`SH600029`（market=SH）被判不存在 → 404 →
+    股票行情卡空态。读侧需走 `market_aliases`，与 product_identity / watchlist 同口径。
+    """
+    _seed_security(symbol='SH600029', name='南方航空', market='SH')
+
+    with closing(_market_db()) as db:
+        # resolve 传契约值 CN_A → 应命中 market=SH 的存量行
+        profile = build_stock_profile(db, 'SH600029', market='CN_A')
+        assert profile is not None
+        assert profile['name'] == '南方航空'
+        assert profile['market'] == 'SH'
+        # 交易所原形态也不回归
+        assert build_stock_profile(db, 'SH600029', market='SH') is not None
+        # 跨市场仍排除（契约值 CN_HK 不应命中 SH 行）
+        assert build_stock_profile(db, 'SH600029', market='CN_HK') is None
+
+
 def test_missing_sector_degrades_to_none():
     """行业字段缺失 → None（前端显示「—」），不为凑版面编造值。"""
     _seed_security(symbol='SZ000004', sector=None)
