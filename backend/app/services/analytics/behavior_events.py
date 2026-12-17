@@ -26,6 +26,13 @@ _BUY_LOT_TYPES = frozenset({'buy', 'dividend_reinvest'})
 _SELL_TYPE = 'sell'
 _DIVIDEND_CASH_TYPE = 'dividend_cash'
 
+#: 卖出份额尾差容差的分母：`缺口 / 卖出份额 ≤ 1/1000（0.1%）` 视为全额配对。
+#: 来源：不同渠道（支付宝/券商/基金 TA）对基金份额的小数位四舍五入不同，
+#: 累计买入份额与一次清仓的卖出份额常差零点几份（013883 实测差 0.2 份 / 0.001%）。
+#: 只用**相对**阈值、不设绝对阈值：绝对阈值会误伤「卖 10 份只配到 2 份」这类
+#: 真部分配对（0.8 份 < 1 份），而相对阈值对大仓位的小数尾差与真缺口都能正确区分。
+_TAIL_DENOM = 1000
+
 
 class BehaviorAccumulator:
     """逐笔消费流水，累积 FIFO 队列与统计计数。
@@ -124,20 +131,40 @@ class BehaviorAccumulator:
             self.sell_count += 1
 
         matched, cost, days_weighted, fully_matched = self._match_fifo(key, sell_shares, d)
-        if in_window:
-            self.unmatched_sell_shares += sell_shares - matched
+        shortfall = sell_shares - matched
+
+        # 尾差容错：卖出略多于买入、相对缺口 ≤ 0.1%、且已配对批次都有成本时，
+        # 视为全额配对（进胜率/盈亏样本）。必须是真配对到份额（matched>0）——
+        # 否则「只有卖出没有买入」也会因缺口比例小被误算成平仓。
+        # 真缺口（无买入流水 / 单位错 / 符号变体 / 成本缺失）仍进 unmatched，不编造成本。
+        tail_only = (
+            matched > 0
+            and fully_matched
+            and shortfall > 0
+            and shortfall * _TAIL_DENOM <= sell_shares
+        )
+        closed = fully_matched and (matched >= sell_shares or tail_only)
+
+        # 尾差已按平仓处理，它的零点几份缺口不计入 unmatched（否则一笔同时进两边）。
+        if in_window and not tail_only:
+            self.unmatched_sell_shares += shortfall
         if matched > 0 and in_window:
             self.weighted_days += days_weighted
             self.matched_shares += matched
             # 分位数样本：本笔卖出的份额加权持有天数（每笔一个样本）
             self.holding_samples.append(days_weighted / matched)
 
-        if sell_shares == 0 or matched < sell_shares or not fully_matched:
+        if sell_shares == 0 or not closed:
             if in_window:
                 self.unmatched_sell_count += 1
             return
 
         proceeds = int(getattr(txn, 'amount', None) or 0)
+        # 尾差场景：回款按「配对份额 / 卖出份额」缩放，避免把未配对份额的回款
+        # 算进盈亏（口径 v2：盈亏 = 卖出回款×配对份额占比 − 配对成本）；配不到
+        # 的那零点几份份额无成本，但其回款比例极小，缩放后不编造成本也不虚增收益。
+        if tail_only:
+            proceeds = proceeds * matched // sell_shares
         pnl = proceeds - cost
         # 亏损卖出 ⇒ 该标的进入「待回补」状态（下次买入计一次割肉回补）。
         # 状态无条件更新：窗口外的亏损卖出同样是真实发生的「割肉」。

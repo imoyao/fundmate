@@ -118,6 +118,37 @@ class TestPairedPnl:
         assert r['unmatched_sell_count'] == 1
         assert r['avg_holding_days'] is None
 
+    def test_rounding_tail_sell_enters_sample(self):
+        """卖出略多于买入的份额尾差（渠道间小数位四舍五入差异）视为全额配对。
+
+        013883 实测：累计买入 253318000、卖出 253320000，差 2000（0.2 份 / 0.001%）。
+        此前整笔被判未配对 ⇒ 平仓笔数 0、胜率/盈亏比/实现盈亏全空。
+        回款按配对份额缩放，不把未配到份额的回款算进盈亏。
+        """
+        txns = [
+            _txn('buy', quantity=253318000, amount=367241200, confirm_date=date(2022, 1, 5)),
+            _txn('sell', quantity=253320000, amount=406080900, confirm_date=date(2025, 12, 24)),
+        ]
+        r = compute_behavior_stats(txns)
+        assert r['closed_count'] == 1
+        assert r['unmatched_sell_count'] == 0  # 尾差不算未配对
+        assert r['win_rate'] == 100.0
+        assert r['realized_pnl_total'] is not None
+        # 回款按 253318/253320 缩放后 − 成本；不缩放则虚增约 32 元（2000/253320×40608）
+        expected = round(406080900 * 253318000 // 253320000 - 367241200, 0) / 100
+        assert r['realized_pnl_total'] == round(expected, 2)
+
+    def test_tiny_buy_huge_sell_is_real_gap_not_tail(self):
+        """买入极少、卖出极多：相对缺口远超 0.1%，是真缺口，不因 matched>0 被误当尾差。"""
+        txns = [
+            _txn('buy', quantity=1000, amount=10000, confirm_date=date(2026, 1, 1)),
+            _txn('sell', quantity=100000, amount=500000, confirm_date=date(2026, 2, 1)),
+        ]
+        r = compute_behavior_stats(txns)
+        assert r['closed_count'] == 0
+        assert r['realized_pnl_total'] is None
+        assert r['unmatched_sell_count'] == 1
+
     def test_out_of_order_input(self):
         """乱序输入：内部按交易日重排，FIFO 不受调用方顺序影响。"""
         txns = list(reversed(_closed_trade()))
