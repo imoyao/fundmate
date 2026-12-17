@@ -141,7 +141,7 @@
     <PositionTransactionsDrawer
       v-model:visible="drawerVisible"
       :position-data="selectedPosition"
-      :ledger-id="ledgerId"
+      :ledger-id="ledgerIdNum"
       @changed="refreshAfterPositionTxnChange"
     />
   </div>
@@ -187,6 +187,7 @@ const {
   onSearchInput,
   showEditDialog,
   ledgerId,
+  ledgerIdNum,
   ledgers,
   portfolioList,
   salesInstitutions,

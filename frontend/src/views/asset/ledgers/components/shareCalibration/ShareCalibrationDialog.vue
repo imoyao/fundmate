@@ -174,10 +174,10 @@ async function handleSubmit() {
 <style scoped>
 .calibration-hint {
   padding: 10px 12px;
-  border-radius: 6px;
-  background: var(--bg-subtle, var(--el-fill-color-light));
-  color: var(--text-secondary);
   font-size: 0.85rem;
   line-height: 1.6;
+  color: var(--text-secondary);
+  background: var(--bg-subtle, var(--el-fill-color-light));
+  border-radius: 6px;
 }
 </style>
