@@ -1,15 +1,13 @@
 <script setup lang="ts">
-import { computed } from "vue";
 import type { ManagerHoldingsResult } from "@/api/products";
-import { styleTierClass } from "./mgrModel";
 
 /**
- * 代表作前十大重仓（#980 拆分，#1970 扩展）。
+ * 代表作前十大重仓（#980 拆分，#1970 扩展；2026-12-17 重设计）。
  *
  * 口径标签必须展示：否则「只披露 10 只」会被误读成「只买了 10 只」。
  *
- * 风格标签（#2044）：徽章文字直接用后端 label；依据 basis 走 tooltip；
- * 维度缺席即该徽章不出现，为空整行不渲染——不显示空容器、不渲染占位徽章。
+ * 重设计：风格标签已上移到画像头部（ManagerIdentity），本区不再重复渲染；
+ * 标题也不再写基金名（「任职基金」列表里已展示一次，避免同一字段一页多处）。
  */
 const props = defineProps<{
   holdings: ManagerHoldingsResult | null;
@@ -17,43 +15,11 @@ const props = defineProps<{
 }>();
 
 const DASH = "—";
-
-const styleBadges = computed(() =>
-  (props.holdings?.style_labels ?? []).map(lb => ({
-    ...lb,
-    tierClass: styleTierClass(lb.key)
-  }))
-);
 </script>
 
 <template>
   <div v-if="holdings && holdings.rows.length" class="mgr-section__holdings">
-    <div class="mgr-section__holdings-head">
-      <h4 class="mgr-section__subtitle">重仓明细</h4>
-      <span v-if="holdings.fund_name" class="mgr-section__holdings-fund">
-        {{ holdings.fund_name }}
-      </span>
-    </div>
-    <div v-if="styleBadges.length" class="mgr-section__styles">
-      <span class="mgr-section__styles-label">风格</span>
-      <ul class="mgr-section__styles-list" aria-label="风格标签">
-        <li
-          v-for="lb in styleBadges"
-          :key="lb.key"
-          class="mgr-section__style-item"
-        >
-          <el-tooltip :content="lb.basis" placement="top">
-            <span
-              class="mgr-section__style-badge"
-              :class="lb.tierClass"
-              tabindex="0"
-            >
-              {{ lb.label }}
-            </span>
-          </el-tooltip>
-        </li>
-      </ul>
-    </div>
+    <h4 class="mgr-section__subtitle">前十大重仓</h4>
     <!-- table-col-allow: 3 列表，#/占净值比是窄数字列，余量给唯一文本列（#3210） -->
     <el-table :data="holdings.rows" size="small" class="mgr-section__table">
       <el-table-column label="#" width="48">
