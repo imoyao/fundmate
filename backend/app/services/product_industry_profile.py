@@ -41,9 +41,8 @@ from collections import Counter
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy.orm import Session
-
 from sqlalchemy import and_, func
+from sqlalchemy.orm import Session
 
 from app.core.symbol_utils import bare_code
 from app.domains.funds.models import FundHolding
@@ -157,18 +156,11 @@ def _build_index(db: Session, code: str) -> Optional[Dict[str, Any]]:
     }
 
 
-def _build_fund(db: Session, code: str) -> Optional[Dict[str, Any]]:
-    """基金：最新报告期持仓 → 申万一级归属 → 按占净值比聚合并取前 ``MAX_INDUSTRIES`` 项。
+def _load_fund_holdings(db: Session, code: str) -> Optional[Tuple[List[FundHolding], str, str]]:
+    """取基金最新报告期持仓，同期 full（全量）优先于 top10（前十大）。
 
-    与指数聚合同源（逐只查 ``sw1``），但权重口径不同：指数按成分股只数，基金按
-    ``fund_holdings.ratio``（占净值比例）。数据源也不是 ``fund_industry_allocs``
-    （那是证监会 / GICS 口径，不能与申万混），而是持仓明细表本身。
-
-    报告期口径与 ``penetration._load_holding_map`` 一致：取该基金最新报告期；
-    同期内 full（半年报 / 年报全量）与 top10（季报前十大）并存时优先 full。
-    命中的持仓按裸码聚合，覆盖率披露「命中只数 / 持仓只数」；未命中的（港股 /
-    未映射标的）不硬凑进分子分母。持仓明细缺 ratio 时退化为等权计数，note 里
-    仍明说「按占净值比例」会误导，故仅在全有 ratio 时用比例口径，否则 note 改述。
+    返回 ``(chosen, holding_basis, report_period)``；无持仓返回 ``None``。
+    报告期口径与 ``penetration._load_holding_map`` 一致，取该基金最大报告期。
     """
     latest = (
         db.query(
@@ -192,16 +184,20 @@ def _build_fund(db: Session, code: str) -> Optional[Dict[str, Any]]:
     )
     if not rows:
         return None
-
     full = [row for row in rows if row.holding_basis == BASIS_FULL]
-    chosen = full or rows
-    holding_basis = BASIS_FULL if full else (chosen[0].holding_basis or 'unknown')
-    report_period = chosen[0].report_period
+    if full:
+        return full, BASIS_FULL, full[0].report_period
+    return rows, (rows[0].holding_basis or 'unknown'), rows[0].report_period
 
-    maps = _load_sw1(db, [bare_code(row.stock_code) for row in chosen])
-    if not maps:
-        return None
 
+def _aggregate_fund_holdings(
+    chosen: List[FundHolding], maps: Dict[str, Tuple[str, str, Optional[date]]]
+) -> Optional[Tuple[Dict[str, float], Dict[str, int], Dict[str, str], List[date], bool, int]]:
+    """持仓逐只查 sw1 归属并按行业聚合；无命中返回 ``None``。
+
+    返回 ``(weight, count, name_by_code, dates, all_have_ratio, mapped_total)``。
+    未命中（港股 / 无映射）不硬凑进分子分母；ratio 缺失只记标志，口径由上层改述。
+    """
     weight: Dict[str, float] = {}
     count: Dict[str, int] = {}
     name_by_code: Dict[str, str] = {}
@@ -214,9 +210,9 @@ def _build_fund(db: Session, code: str) -> Optional[Dict[str, Any]]:
             continue
         industry_code, industry_name, effective_date = mapped
         ratio = row.ratio
-        w = float(ratio) if ratio is not None else 0.0
         if ratio is None:
             all_have_ratio = False
+        w = float(ratio) if ratio is not None else 0.0
         weight[industry_code] = weight.get(industry_code, 0.0) + w
         count[industry_code] = count.get(industry_code, 0) + 1
         name_by_code.setdefault(industry_code, industry_name)
@@ -225,6 +221,32 @@ def _build_fund(db: Session, code: str) -> Optional[Dict[str, Any]]:
             dates.append(effective_date)
     if not weight:
         return None
+    return weight, count, name_by_code, dates, all_have_ratio, mapped_total
+
+
+def _build_fund(db: Session, code: str) -> Optional[Dict[str, Any]]:
+    """基金：最新报告期持仓 → 申万一级归属 → 按占净值比聚合并取前 ``MAX_INDUSTRIES`` 项。
+
+    与指数聚合同源（逐只查 ``sw1``），但权重口径不同：指数按成分股只数，基金按
+    ``fund_holdings.ratio``（占净值比例）。数据源也不是 ``fund_industry_allocs``
+    （那是证监会 / GICS 口径，不能与申万混），而是持仓明细表本身。
+
+    命中的持仓按裸码聚合，覆盖率披露「命中只数 / 持仓只数」，未命中的（港股 /
+    未映射标的）不硬凑进分子分母。持仓明细缺 ratio 时退化为等权计数、note 改述，
+    不把「按只数」冒充「按占净值比」。取持仓与聚合分别下沉到两个子函数。
+    """
+    loaded = _load_fund_holdings(db, code)
+    if loaded is None:
+        return None
+    chosen, holding_basis, report_period = loaded
+
+    maps = _load_sw1(db, [bare_code(row.stock_code) for row in chosen])
+    if not maps:
+        return None
+    aggregated = _aggregate_fund_holdings(chosen, maps)
+    if aggregated is None:
+        return None
+    weight, count, name_by_code, dates, all_have_ratio, mapped_total = aggregated
 
     # 全有 ratio 且合计为正 → 用占净值比归一化；否则退化为按持仓只数（诚实改述口径）
     use_ratio = all_have_ratio and sum(weight.values()) > 0
