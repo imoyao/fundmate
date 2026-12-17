@@ -194,3 +194,60 @@ export function getManagerHoldings(params: {
     { params }
   );
 }
+
+/**
+ * 见基行事深画像 section（客观数据，默认展示）。
+ * `data` 是上游 section 的结构化数据（dict 或 list），前端按 section 类型渲染。
+ */
+export interface ManagerDeepSection {
+  label: string;
+  data: unknown;
+}
+
+/**
+ * 定期报告观点：经理原话（默认展示）+ 平台 AI 定性标签（折叠）。
+ *
+ * 合规边界：
+ * - `public.opinion` 是经理本人在法定定期报告里写的原话，属客观披露事实；
+ * - `platform_view` 是见基行事用 AI 从报告里抽的定性标签/行业买卖倾向，属第三方
+ *   **平台判断**，必须折叠 + 点击展开 + 标注「仅供参考」，不可让 fundmate 背书。
+ */
+export interface ManagerOpinion {
+  public: {
+    opinion: string;
+    info_source: string | null;
+    publish_date: string | null;
+    end_date: string | null;
+    symbol: string | null;
+  };
+  platform_view: Record<string, string | number | null>;
+}
+
+/** 基金经理深画像结果（见基行事 MCP，用户自付费积分、按天缓存）。 */
+export interface ManagerDeepProfileResult {
+  name: string;
+  inst_name: string;
+  sections: ManagerDeepSection[];
+  /** 客观 section 出处标注 */
+  attribution: string;
+  /** 定期报告观点（原话 + 折叠的平台标签） */
+  opinions: ManagerOpinion[];
+  /** 观点出处标注 */
+  opinion_attribution: string;
+  /** 免责声明（原文透传，显著位置展示） */
+  opinion_disclaimer: string;
+  /** 上游失败 / 未连接：前端据此隐藏整卡，不编造 */
+  degraded: boolean;
+}
+
+/**
+ * 经理深画像（见基行事 MCP）。需登录（用用户自己的积分），未登录 401。
+ * 入参 mgr_code 与 manager-profile 一致（后端做 mgr_code → name+inst_name 映射）。
+ */
+export function getManagerDeepProfile(params: { mgr_code: string }) {
+  return http.request<ApiResponse<ManagerDeepProfileResult>>(
+    "get",
+    "/api/products/manager-deep-profile/",
+    { params }
+  );
+}

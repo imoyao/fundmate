@@ -3,13 +3,17 @@ import { ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
+import { useAuthState } from "@/composables/useAuthState";
 import { agentAskQuery } from "@/utils/agentAsk";
 import {
+  getManagerDeepProfile,
   getManagerHoldings,
   getManagerProfile,
+  type ManagerDeepProfileResult,
   type ManagerHoldingsResult,
   type ManagerProfileResult
 } from "@/api/products";
+import ManagerDeepProfile from "./mgrSection/ManagerDeepProfile.vue";
 import ManagerFundList from "./mgrSection/ManagerFundList.vue";
 import ManagerHoldings from "./mgrSection/ManagerHoldings.vue";
 import ManagerIdentity from "./mgrSection/ManagerIdentity.vue";
@@ -57,6 +61,24 @@ const failed = ref(false);
 const holdings = ref<ManagerHoldingsResult | null>(null);
 const holdingsFailed = ref(false);
 
+// 见基行事深画像：用户自付费积分源，仅登录用户请求；失败静默降级，不影响主区块
+const deepProfile = ref<ManagerDeepProfileResult | null>(null);
+const { isAuthenticated } = useAuthState();
+
+async function loadDeep() {
+  if (!props.mgrCode || !isAuthenticated.value) {
+    deepProfile.value = null;
+    return;
+  }
+  try {
+    const res = await getManagerDeepProfile({ mgr_code: props.mgrCode });
+    deepProfile.value = res.data;
+  } catch {
+    // 未连接 / 积分不足 / 网络异常：整卡不渲染（组件内部按 degraded/空降级）
+    deepProfile.value = null;
+  }
+}
+
 async function load() {
   if (!props.mgrCode) return;
   loading.value = true;
@@ -87,6 +109,8 @@ async function load() {
 }
 
 watch(() => props.mgrCode, load, { immediate: true });
+// 登录态是异步初始化的（getSession）：登录后 isAuthenticated 翻转会再次触发请求
+watch([() => props.mgrCode, isAuthenticated], loadDeep, { immediate: true });
 
 const router = useRouter();
 
@@ -122,6 +146,7 @@ function askAbout() {
       <ManagerIdentity :profile="profile" />
       <ManagerFundList :profile="profile" />
       <ManagerHoldings :holdings="holdings" :failed="holdingsFailed" />
+      <ManagerDeepProfile v-if="deepProfile" :profile="deepProfile" />
       <div class="mgr-section__ask">
         <el-button size="small" text type="primary" @click="askAbout"
           >问 Agent</el-button
