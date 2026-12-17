@@ -103,7 +103,8 @@ def build_candidate(manager: Dict[str, Any], rows: List[Dict[str, Any]]) -> Opti
         'tenure_count': len(_comparable_rows(rows)),
         'passed_tenure_ratio': sum(
             1 for row in _comparable_rows(rows) if float(row['annualized_return']) >= MIN_MEDIAN_ANNUALIZED
-        ) / len(_comparable_rows(rows)),
+        )
+        / len(_comparable_rows(rows)),
         'representative_fund_code': representative['fund_code'],
         'representative_fund_name': representative['fund_name'],
         'representative_annualized_return': representative['annualized_return'],
