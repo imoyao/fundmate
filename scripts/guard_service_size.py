@@ -757,7 +757,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 登记「季度/手动」却从未排期，真库 4309 位经理仅 14 行有规模/任期）。纯接线，
     # fund_manager/fund_scale 单次 HTTP、manager_tenure 限持仓∪自选池，未放大任何函数职责，
     # max_func/max_cc 未变。
-    "backend/app/services/daily_scheduler.py": {'lines': 1325, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-17 #3718 黑马候选池：1325→1348（+23 全是季度 cron 常量、_JOB_TEMPLATES
+    # 一条接线、休市照跑登记与 env 常量注释；业务规则全在 services 的新模块里）。
+    # max_func/max_cc 未变。按 --report 实测回写，非放宽。
+    "backend/app/services/daily_scheduler.py": {'lines': 1348, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -1234,7 +1237,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-16 基金池优选榜快照：857→868 / max_func 107→111（import + 执行计划 1 条 +
     # _register_jobs 注册段 + SYMBOL_BACKFILL_JOBS「刻意不加入」说明）。max_func 仍在新文件
     # 上限 120 内，增加的全是接线注释，业务职责在新 job/provider/service 里。
-    "backend/app/services/sync/orchestrator.py": {'lines': 868, 'max_func': 111, 'max_cc': 8},
+    # 2026-12-17 #3718 黑马候选池：868→873（import + job 注册 + 3 行理由注释），
+    # max_func 111→115 仍是 _register_jobs 的接线注释增长（未新增任何分支/业务判断，
+    # max_cc 8 不变）。筛选/年化/代表作逻辑全在独立 service，按 --report 实测回写。
+    "backend/app/services/sync/orchestrator.py": {'lines': 873, 'max_func': 115, 'max_cc': 8},
     "backend/app/services/sync/pinyin_utils.py": {'lines': 28, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/sync/snapshot.py": {'lines': 340, 'max_func': 83, 'max_cc': 16},
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
@@ -1391,7 +1397,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 走 NEW_FILE_LIMITS。
     # 2026-12-16 基金池优选榜快照：1094→1097（+3：把 fund_leaderboard_snapshots 登记为
     # market 域，含 2 行理由注释）；纯接线、无业务逻辑，max_func/max_cc 未变。
-    "backend/app/core/db_factory.py": {'lines': 1097, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-17 #3718 黑马候选池：1097→1100（+3：blackhorse_candidates 登记 market 域
+    # 及理由注释）；纯接线，max_func/max_cc 未变。按 --report 实测回写。
+    "backend/app/core/db_factory.py": {'lines': 1100, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

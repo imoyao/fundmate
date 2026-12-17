@@ -1,0 +1,59 @@
+/**
+ * #3718 黑马候选的展示口径：空值诚实、年化口径明确、代码归一。
+ */
+import { describe, expect, it } from "vitest";
+
+import {
+  annualizedClass,
+  bareFundCode,
+  formatAnnualized,
+  formatDays,
+  formatScale
+} from "../blackhorseDisplay";
+
+describe("formatAnnualized：小数 → 任期年化回报", () => {
+  it("正值带 + 号，负值与零不带", () => {
+    expect(formatAnnualized(0.113)).toBe("+11.3%");
+    expect(formatAnnualized(-0.008)).toBe("-0.8%");
+    expect(formatAnnualized(0)).toBe("0.0%");
+  });
+
+  it("缺失与非有限值显示 —，不用 0 冒充业绩", () => {
+    expect(formatAnnualized(null)).toBe("—");
+    expect(formatAnnualized(undefined)).toBe("—");
+    expect(formatAnnualized(Number.NaN)).toBe("—");
+  });
+
+  it("颜色语义跟随正负，缺失中性", () => {
+    expect(annualizedClass(0.1)).toBe("bh-cell--up");
+    expect(annualizedClass(-0.1)).toBe("bh-cell--down");
+    expect(annualizedClass(null)).toBe("bh-cell--neutral");
+    expect(annualizedClass(0)).toBe("bh-cell--neutral");
+  });
+});
+
+describe("规模与任期展示", () => {
+  it("规模缺失显示 —，有值带单位", () => {
+    expect(formatScale(null)).toBe("—");
+    expect(formatScale(12.345)).toBe("12.35 亿");
+  });
+
+  it("任期天数缺失或非正数显示 —", () => {
+    expect(formatDays(null)).toBe("—");
+    expect(formatDays(0)).toBe("—");
+    expect(formatDays(1200)).toBe("1200 天");
+  });
+});
+
+describe("bareFundCode：展示与跳转统一用 6 位裸码", () => {
+  it("兼容带后缀与纯裸码", () => {
+    expect(bareFundCode("005682.OF")).toBe("005682");
+    expect(bareFundCode("110011J.OF")).toBe("110011");
+    expect(bareFundCode("005682")).toBe("005682");
+  });
+
+  it("缺失值不产生假代码", () => {
+    expect(bareFundCode(null)).toBe("");
+    expect(bareFundCode("")).toBe("");
+  });
+});

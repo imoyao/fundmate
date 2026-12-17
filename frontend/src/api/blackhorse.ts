@@ -1,0 +1,42 @@
+// src/api/blackhorse.ts
+// 探市·黑马候选池：只读后端预计算缓存，前端不直连 fundfof。
+import { http } from "@/utils/http";
+
+/** 代表基金：任期回报口径由后端给出，前端只做展示，不自行折算。 */
+export interface BlackhorseRepresentative {
+  fund_code: string | null;
+  fund_name: string | null;
+  /** 小数，0.113 = 11.3%（任期年化回报，不是累计收益） */
+  annualized_return: number | null;
+  days_in_office: number | null;
+}
+
+export interface BlackhorseCandidate {
+  manager_name: string;
+  company_name: string;
+  /** 管理规模（亿元），缺失为 null */
+  sum_scale: number | null;
+  /** 主信号：全任期年化回报中位数（小数） */
+  median_annualized_return: number;
+  /** 参与中位数计算的任期段数 */
+  tenure_count: number;
+  representative: BlackhorseRepresentative;
+}
+
+export interface BlackhorseCandidatesData {
+  as_of: string | null;
+  stale: boolean;
+  /** 有候选时为空串，无数据时为「暂无候选」——不靠猜空数组的含义 */
+  empty_message: string;
+  candidates: BlackhorseCandidate[];
+}
+
+export interface BlackhorseCandidatesResponse {
+  data: BlackhorseCandidatesData;
+  message: string;
+}
+
+export const getBlackhorseCandidates = () =>
+  http.get<BlackhorseCandidatesResponse, unknown>(
+    "/api/market/blackhorse-candidates/"
+  );

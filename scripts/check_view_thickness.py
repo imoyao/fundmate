@@ -311,8 +311,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-16 基金池优选榜单只读出口（+21）：GET /api/market/fund-pool/ 仍是薄编排
     # （get_db → resolve_fund_pool → 信封），读库与 stale 判定全在 service，
     # orm_queries/commits/max_func 三项不变。
+    # 2026-12-17 #3718 黑马候选池只读出口（+24）：GET /api/market/blackhorse-candidates/
+    # 仍是薄编排（get_db → resolve_blackhorse_candidates → 信封），查询/stale/空态口径
+    # 全在 services，orm_queries/commits/max_func 三项不变。按 --report 实测回写。
     "backend/app/domains/market/views.py": {
-        "lines": 162,
+        "lines": 186,
         "orm_queries": 0,
         "commits": 0,
         "max_func": 34,

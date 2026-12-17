@@ -10,6 +10,7 @@ from flask import jsonify, request
 
 from app.core.database import get_db
 from app.core.exceptions import ErrorCode, SBException
+from app.services.blackhorse_candidate_service import resolve_blackhorse_candidates
 from app.services.fund_leaderboard_service import resolve_fund_pool
 from app.services.industry_emotion_service import get_latest_industry_emotion
 from app.services.industry_pbroe_service import get_latest_industry_pbroe
@@ -143,6 +144,29 @@ def get_fund_pool():
     """
     with get_db() as db:
         data = resolve_fund_pool(db)
+    return jsonify({'data': data, 'message': 'success'})
+
+
+@market_bp.get('/blackhorse-candidates/', strict_slashes=False)
+def get_blackhorse_candidates():
+    """黑马基金经理候选池（#3718）：只读预计算缓存，不直连 fundfof。
+
+    GET /api/market/blackhorse-candidates
+
+    Response:
+      {"data": {"as_of": "2026-12-17", "stale": false, "empty_message": "",
+                "candidates": [{"manager_name": "...", "company_name": "...",
+                                "sum_scale": 12.3, "median_annualized_return": 0.113,
+                                "tenure_count": 12,
+                                "representative": {"fund_code": "005682", ...}}]},
+       "message": "success"}
+
+    主信号是**任期年化回报**（任期累计回报按 365/天数折年化后取中位数），
+    不是累计收益，也不是 `best_return`。无快照时 candidates=[] 且
+    empty_message='暂无候选'，不返回假 0；stale=true 表示超过季度刷新窗口。
+    """
+    with get_db() as db:
+        data = resolve_blackhorse_candidates(db)
     return jsonify({'data': data, 'message': 'success'})
 
 

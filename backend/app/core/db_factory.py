@@ -495,6 +495,9 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     # 基金池优选榜单快照：探市页只读的第三方榜单结果，公开数据、无家庭字段；
     # 与 fund_risk_metrics 同域同读者（探市/产品域），按 (board_key, fund_code, as_of) 幂等覆盖。
     'fund_leaderboard_snapshots': DOMAIN_MARKET,
+    # 黑马经理候选池快照（#3718）：探市只读的预计算结果，公开市场数据、无家庭字段；
+    # 与 fund_leaderboard_snapshots 同读者（探市），按 (mgr_id, as_of) 幂等覆盖。
+    'blackhorse_candidates': DOMAIN_MARKET,
     'money_fund_daily_worth': DOMAIN_MARKET,  # 货基净值
     'purchase_rules': DOMAIN_MARKET,
     'redeem_rules': DOMAIN_MARKET,
