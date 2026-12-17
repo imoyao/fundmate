@@ -241,6 +241,7 @@ title: 核心 API 端点清单（api）
 | GET | `/api/products/industry-profile/` | `industry_profile` |
 | GET | `/api/products/manager-holdings/` | `manager_holdings` |
 | GET | `/api/products/manager-profile/` | `manager_profile` |
+| GET | `/api/products/manager-tenures/` | `manager_tenures` |
 | GET | `/api/products/pro-allocation/` | `pro_allocation` |
 | GET | `/api/products/pro-insight/` | `pro_insight` |
 | GET | `/api/products/pro-risk/` | `pro_risk` |

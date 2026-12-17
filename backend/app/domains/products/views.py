@@ -26,6 +26,7 @@ from app.domains.products.schemas import (
     IndexProfileRequest,
     IndustryProfileRequest,
     ManagerProfileRequest,
+    ManagerTenureRequest,
     ProAllocationRequest,
     ProductResolveRequest,
     ProductTrendRequest,
@@ -51,6 +52,7 @@ from app.services.index_metrics import build_index_returns, build_index_weights
 from app.services.index_profile import build_index_profile
 from app.services.manager.manager_holdings import build_manager_holdings
 from app.services.manager.manager_profile import build_manager_profile
+from app.services.manager_tenure_overlay import build_manager_tenure_overlay
 from app.services.pro_allocation import build_symbol_pro_allocation
 from app.services.pro_insight import build_symbol_pro_insight
 from app.services.pro_risk import build_symbol_pro_risk
@@ -476,6 +478,20 @@ def product_trend():
         # 品类无序列数据源（仅剩基金经理；指数与投顾组合各走独立分支）→ 空序列降级。
         # 响应形态由 service 给出（#1606：视图只做编排，不内联业务规则）
         result = empty_product_trend(query.symbol, query.range_, query.start)
+    return jsonify({'data': result, 'message': 'ok'})
+
+
+@bp.get('/manager-tenures/')
+def manager_tenures():
+    """基金经理任期分段（#3719 · 净值图色带叠加）：本地优先，缺口按需取 fundfof。
+
+    视图只做「入参解析 → 调 service → 信封」：本地/远端取舍、TTL 缓存、禁用、
+    失败降级、共管/在任判定全在 ``services.manager_tenure_overlay``。无任期数据
+    时 service 返回空段空带，前端不叠加、不报错（诚实降级）。
+    """
+    query: ManagerTenureRequest = parse_query(ManagerTenureRequest)
+    with closing(db_f.market_session_factory()()) as db:
+        result = build_manager_tenure_overlay(db, query.symbol, view_start=query.start, view_end=query.end)
     return jsonify({'data': result, 'message': 'ok'})
 
 

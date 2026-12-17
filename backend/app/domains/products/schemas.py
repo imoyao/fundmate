@@ -67,6 +67,20 @@ class ProductTrendRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
 
+class ManagerTenureRequest(BaseModel):
+    """`GET /api/products/manager-tenures/` 的查询参数（#3719 · 净值图任期色带）。
+
+    只按基金代码取任期段，不接收品类（任期只对场外基金有意义，场内标的库内无
+    ``manager_tenures`` 行，返回空段由前端降级）。``start`` / ``end`` 是净值图
+    当前时间轴边界（前端按区间日期传入），把色带裁剪到可见窗口；缺省时按全部
+    任期到今天。无任期数据时返回空段空带，不是错误。
+    """
+
+    symbol: str = Field(..., min_length=1, max_length=50, description='基金代码（带 .OF / 前缀均可）')
+    start: Optional[dt.date] = Field(None, description='时间轴起始日 YYYY-MM-DD（可选）')
+    end: Optional[dt.date] = Field(None, description='时间轴结束日 YYYY-MM-DD（可选）')
+
+
 class StockProfileRequest(BaseModel):
     """`GET /api/products/stock-profile/` 的查询参数（#1969 · 详情页股票区块）。
 

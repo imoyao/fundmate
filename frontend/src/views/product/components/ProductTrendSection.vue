@@ -7,6 +7,7 @@ import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import { TREND_VIEW_OPTIONS } from "./trendViewMetrics";
 import ProductProfitPanel from "./ProductProfitPanel.vue";
 import { useProductTrend } from "../composables/useProductTrend";
+import { useManagerTenure } from "../composables/useManagerTenure";
 import { buildTrendChartOption } from "./trendChartOption";
 
 /**
@@ -146,6 +147,15 @@ const {
   assetType: toRef(props, "assetType")
 });
 
+// 经理任期色带（#3719）：按需拉任期段，按净值图日期轴生成 markArea。
+// 拉取/判定失败静默降级，主曲线不受影响。
+const { showTenure, tenureMarkArea, hasTenure, tenureActive } =
+  useManagerTenure({
+    symbol: toRef(props, "symbol"),
+    assetType: toRef(props, "assetType"),
+    dates: computed(() => trend.value?.dates ?? [])
+  });
+
 const chartOption = computed(() =>
   buildTrendChartOption({
     themeTick,
@@ -162,7 +172,9 @@ const chartOption = computed(() =>
     costPlotSeries,
     costUnitSeriesData,
     sizedMarkers,
-    assetType: props.assetType
+    assetType: props.assetType,
+    tenureMarkArea: tenureMarkArea.value.data,
+    tenureActive: tenureActive.value
   })
 );
 </script>
@@ -225,6 +237,11 @@ const chartOption = computed(() =>
           >
             历轮
           </el-checkbox>
+          <!-- 经理任期色带（#3719）：仅基金有任期数据时可见；关掉只剩净值曲线。
+               有任期数据才渲染，避免给无数据的标的留一个点了没反应的开关。 -->
+          <el-checkbox v-if="hasTenure" v-model="showTenure" size="small">
+            经理任期
+          </el-checkbox>
         </div>
       </template>
     </SectionHeader>
@@ -243,6 +260,22 @@ const chartOption = computed(() =>
         :autoresize="true"
         class="trend-section__chart"
       />
+      <!-- 任期色带图例（#3719）：每段底色对应一位/一组经理，共管段带「共管」字样。
+           只在开关打开且有数据时渲染；色块用行内色值（来自 CSS 变量真实色值）。 -->
+      <div v-if="tenureActive" class="trend-section__tenure-legend">
+        <span class="trend-section__tenure-title">经理任期</span>
+        <span
+          v-for="item in tenureMarkArea.legend"
+          :key="item.key"
+          class="trend-section__tenure-item"
+        >
+          <i
+            class="trend-section__tenure-swatch"
+            :style="{ background: item.color }"
+          />
+          {{ item.label }}
+        </span>
+      </div>
       <p v-if="spanNotice" class="trend-section__hint">{{ spanNotice }}</p>
       <!-- 买卖点开关被视图挡住时给一句明话（#2453）：开关不渲染 + 一句话解释，
            比留一个点了没反应的勾选框诚实，也让「折线视图为什么存在」有答案。 -->
@@ -301,6 +334,34 @@ const chartOption = computed(() =>
   font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
   color: var(--text-tertiary-ink);
+}
+
+/* 任期色带图例（#3719）：小色块 + 经理名，共管段由 label 文案标注 */
+.trend-section__tenure-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2, 8px);
+  align-items: center;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+.trend-section__tenure-title {
+  font-weight: 600;
+}
+
+.trend-section__tenure-legend .trend-section__tenure-item {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.trend-section__tenure-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  opacity: 0.5;
 }
 
 /* action 槽的内层容器：**必须可折行**（#2039）。SectionHeader 的槽会收缩，但只有在
