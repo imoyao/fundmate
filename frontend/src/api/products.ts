@@ -7,6 +7,7 @@ export * from "./products/resolve";
 export * from "./products/industryProfile";
 export * from "./products/fund";
 export * from "./products/fundRisk";
+export * from "./products/fundCheckup";
 export * from "./products/indices";
 export * from "./products/stock";
 export * from "./products/manager";
