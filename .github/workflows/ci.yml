@@ -1255,6 +1255,14 @@ jobs:
       - name: watchlist 当前持仓口径（阻断）
         run: python scripts/guard_watchlist_active_scope.py
 
+      # Skill 包准入静态闸门（源 #3730）：packages/ 内是不可信文本，没有机器闸门时
+      # 一次误提交就可能把提示注入、买卖结论话术或可执行脚本带进后端。
+      # 判据：manifest 必填 / name 与目录一致 / runtime=none / 无脚本与 shebang /
+      # 无注入词与合规禁用词 / 必须有 SOURCE.md。放在 pyyaml 安装之后（守卫要解 YAML）。
+      # 回归网：scripts/tests/test_guard_skill_packages.py（随 unittest discover 收进来）。
+      - name: Skill 包准入守卫（阻断）
+        run: python scripts/guard_skill_packages.py
+
       - name: 跑 scripts/ 下的 Python 守卫/桥接脚本单测
         run: python -m unittest discover -s scripts/tests -p "test_*.py" -v
 
