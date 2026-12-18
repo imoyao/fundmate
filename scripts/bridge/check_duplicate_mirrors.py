@@ -82,7 +82,13 @@ from typing import Any
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from github_cnb_issues import MIRROR_LABEL, extract_github_number, get_cnb_issue, list_cnb_issues  # noqa: E402
+from github_cnb_issues import (  # noqa: E402
+    MIRROR_LABEL,
+    extract_github_number,
+    get_cnb_issue,
+    github_number_from_labels,
+    list_cnb_issues,
+)
 
 EXIT_OK = 0
 EXIT_DUPES = 1
@@ -100,7 +106,11 @@ def group_by_github_number(cards: list[dict[str, Any]]) -> tuple[dict[int, list[
     unkeyed: list[int] = []
     for card in cards:
         number = int(card['number'])
-        gh = extract_github_number(card.get('body') or '')
+        # **标签优先**（`gh:<N>`，源 CNB #1685）：正文只能逐张读详情，而详情接口  # cross-repo-ref-allow
+        # 60 次/分钟 —— 1524 张镜像卡逐张读必然撞 429。列表项就带 labels。
+        gh = github_number_from_labels(card.get('labels'))
+        if gh is None:
+            gh = extract_github_number(card.get('body') or '')
         if gh is None:
             unkeyed.append(number)
             continue
@@ -129,7 +139,16 @@ def _is_mirror(card: dict[str, Any]) -> bool:
 
 
 def collect(*, limit: int | None = None) -> tuple[list[dict[str, Any]], list[int]]:
-    """拉全部 CNB 卡详情，返回 `(镜像卡详情, 读取失败的卡号)`。"""
+    """拉全部 CNB 镜像卡，返回 `(镜像卡清单, 读取失败的卡号)`。
+
+    **标签里已有幂等键的卡不再读详情**（源 CNB #1685）：分组判据只看「这张卡对应哪个
+    GitHub 编号」，而那个键就在列表项的 `gh:<N>` 标签上。旧版对 1524 张卡**逐张**读详情，
+    60 次/分钟限流下必然撞 429、整份报告退化成「结论不可信」（#171 的失败态纪律没错，
+    但让一份只读报告永远拿不到结论本身就是病）。
+
+    返回的清单是**每张卡一项**：有标签的直接用列表项，没标签的并入补读的详情。
+    漏并任何一边都会让「重复」少算一张 —— 而少算的那张正是要治的病。
+    """
     cards: list[dict[str, Any]] = []
     for state in ('open', 'closed'):
         cards.extend(list_cnb_issues(state))
@@ -137,10 +156,15 @@ def collect(*, limit: int | None = None) -> tuple[list[dict[str, Any]], list[int
     if limit:
         mirror_cards = mirror_cards[:limit]
 
-    print(f'📥 CNB 卡 {len(cards)} 张，其中镜像卡 {len(mirror_cards)} 张，逐张读取正文…', file=sys.stderr)
+    need_detail = [c for c in mirror_cards if github_number_from_labels(c.get('labels')) is None]
+    print(
+        f'📥 CNB 卡 {len(cards)} 张，其中镜像卡 {len(mirror_cards)} 张'
+        f'（标签带幂等键 {len(mirror_cards) - len(need_detail)} 张，需逐张读正文 {len(need_detail)} 张）…',
+        file=sys.stderr,
+    )
     details: list[dict[str, Any]] = []
     failed: list[int] = []
-    for i, card in enumerate(mirror_cards, 1):
+    for i, card in enumerate(need_detail, 1):
         number = int(card['number'])
         try:
             details.append(get_cnb_issue(number))
@@ -148,8 +172,23 @@ def collect(*, limit: int | None = None) -> tuple[list[dict[str, Any]], list[int
             failed.append(number)
             print(f'  ⚠️ 读取 CNB #{number} 失败（不计入任何一类）：{exc}', file=sys.stderr)
         if i % 50 == 0:
-            print(f'  …已读 {i}/{len(mirror_cards)}', file=sys.stderr)
-    return details, failed
+            print(f'  …已读 {i}/{len(need_detail)}', file=sys.stderr)
+    return merge_cards(mirror_cards, details), failed
+
+
+def merge_cards(list_cards: list[dict[str, Any]], detailed: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """把「列表项（带 labels、无 body）」与「读了详情的那些」并回一份完整清单。
+
+    判据要的是**每张卡一张**，两种来源任一即可：有标签的只靠列表项，没标签的补上详情。
+    漏并任何一边都会让「重复」少算一张（而少算的那张正是要治的病）。
+    """
+    by_number = {int(c['number']): dict(c) for c in list_cards}
+    for detail in detailed:
+        number = int(detail['number'])
+        merged = by_number.get(number, {})
+        merged.update(detail)
+        by_number[number] = merged
+    return list(by_number.values())
 
 
 def render(

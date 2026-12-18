@@ -89,6 +89,7 @@ from github_cnb_issues import (
     cnb_api,
     extract_github_number,
     get_cnb_issue,
+    github_number_from_labels,
     list_cnb_issues,
     load_state,
 )
@@ -392,6 +393,11 @@ def mirrored_cards(*, repo: str | None, state: dict[str, Any], resolve_body: boo
                 continue
             number = int(item['number'])
             gh_number = _gh_number_from_state(state, number)
+            if gh_number is None:
+                # **标签形态的幂等键优先于读正文**（源 CNB #1685）：正文只能逐张读详情，
+                # 而详情接口 60 次/分钟 —— 1400+ 张卡逐张读必然撞 429，整轮被 traceback 打断。
+                # 标签就在列表项上（100/页，无需额外请求）。
+                gh_number = github_number_from_labels(item.get('labels'))
             if gh_number is None and resolve_body:
                 try:
                     detail = get_cnb_issue(number)

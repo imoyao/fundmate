@@ -45,6 +45,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -90,6 +91,18 @@ _LABELS_DROPPED = set(XIANGZHEN_TO_PRIORITY) | {'象阵'}
 # CNB 单卡标签上限
 MAX_LABELS = 10
 
+# 幂等键的**标签**形态：`gh:<GitHub 编号>`（源 CNB #1685）。  # cross-repo-ref-allow
+#
+# WHY 需要它：判重原先只能逐张读详情抠正文里的 `GitHub 编号：#N`，而 CNB 的单卡详情
+# 接口有 **60 次/分钟**限流 —— 1523 张镜像卡必然撞 429，读到的只剩 2 张，
+# 「已镜像集合」于是退化成缓存里那 107 条 ⇒ 每轮把同一批 GitHub 卡**再建一遍**，
+# 52 天攒出 748 张重复卡。
+#
+# 列表接口（100/页，1575 张卡 ≈ 16 次请求）**会返回 labels**，故把同一个键写一份到
+# 标签上，判重就能整批拿到，不必逐张读详情。标签名合法（`:` 在 CNB 允许的字符集内）。
+MIRROR_KEY_LABEL_PREFIX = 'gh:'
+_KEY_LABEL_RE = re.compile(r'^gh:(\d+)$')
+
 
 # ---------------------------------------------------------------------------
 # 纯函数（被 scripts/tests/github_cnb_issues.test.js 之外的单测覆盖）
@@ -123,6 +136,10 @@ def build_labels(issue: dict[str, Any]) -> list[str]:
     还有一份，丢标签不会丢信息；原标签则没有别处承载。
     """
     labels: list[str] = [MIRROR_LABEL]
+    # 幂等键的标签形态（`gh:<N>`）**必挂**，且排在里程碑/原标签之前：它是判重依据，
+    # 被 10 个上限截掉就等于下一轮又得逐张读正文（源 CNB #1685）。
+    if issue.get('number') is not None:
+        labels.append(mirror_key_label(issue['number']))
 
     milestone = (issue.get('milestone') or {}).get('title')
     milestone_label = sanitize_label(f'{MILESTONE_LABEL_PREFIX}{milestone}') if milestone else None
@@ -193,6 +210,26 @@ def extract_github_number(body: str | None) -> int | None:
     """从镜像卡正文里抠出 GitHub 编号（幂等键）。抽不到返回 None。"""
     m = GITHUB_NUMBER_RE.search(body or '')
     return int(m.group(1)) if m else None
+
+
+def mirror_key_label(gh_number: int) -> str:
+    """幂等键的标签形态：`gh:<编号>`（源 CNB `#1685`）。"""
+    return f'{MIRROR_KEY_LABEL_PREFIX}{int(gh_number)}'
+
+
+def github_number_from_labels(labels: Any) -> int | None:
+    """从镜像卡的**标签**里读幂等键。没有就返回 None（调用方再去读正文）。
+
+    WHY 要有这个形态（源 CNB #1685）：正文里的 `GitHub 编号：#N` 只能逐张读详情才拿到，  # cross-repo-ref-allow
+    而详情接口有 60 次/分钟限流 —— 1523 张镜像卡读到第 2 张就开始 429。
+    列表接口（100/页）**会返回 labels**，把同一个键放一份在标签上，判重就能整批拿到。
+    """
+    for raw in labels or []:
+        name = raw.get('name') if isinstance(raw, dict) else str(raw)
+        m = _KEY_LABEL_RE.match(str(name or '').strip())
+        if m:
+            return int(m.group(1))
+    return None
 
 
 # 本地卡标记：CNB 侧自造、**永不镜像到 GitHub** 的卡。
@@ -558,6 +595,52 @@ def fetch_github_open_issues() -> tuple[list[dict[str, Any]], bool]:
     return [i for i in items if 'pull_request' not in i], complete
 
 
+# CNB OpenAPI 的限流：**60 次/分钟**（实测响应头 `X-Ratelimit-Limit: 60` /
+# `X-Ratelimit-Remaining` / `X-Ratelimit-Reset: 59.4s`）。429 的响应体是
+# `{"errcode":8,"errmsg":"Too many requests. Please try again later."}`。
+#
+# 两种处置都要（源 CNB #1685）：
+#   1. **主动节流**：调用之间至少间隔 `CNB_MIN_INTERVAL` 秒，让批量读天然不越线；
+#   2. **被动退避**：真撞上 429（别的作业同时在打同一把 token）就按 `X-Ratelimit-Reset`
+#      等待后重试，**不把这次失败当答案**（读不到 ≠ 没有）。
+CNB_MIN_INTERVAL = 1.05
+CNB_MAX_RETRIES = 3
+# 单次等待的上限：`X-Ratelimit-Reset` 可能是 `59.4s`，再多也没意义（窗口是 1 分钟）。
+CNB_MAX_WAIT_SECONDS = 70.0
+_last_cnb_call = 0.0
+
+
+def _cnb_pace() -> None:
+    """主动节流：两次 CNB 调用之间至少间隔 `CNB_MIN_INTERVAL` 秒。
+
+    单测里 `CNB_MIN_INTERVAL` 被打桩成 0（否则 100 条用例要跑 100 秒）。
+    """
+    global _last_cnb_call
+    wait = CNB_MIN_INTERVAL - (time.monotonic() - _last_cnb_call)
+    if wait > 0:
+        time.sleep(wait)
+    _last_cnb_call = time.monotonic()
+
+
+def _cnb_wait_seconds(exc: urllib.error.HTTPError, attempt: int) -> float:
+    """429 之后该等多久：优先信 `X-Ratelimit-Reset`，拿不到就指数退避。
+
+    「拿不到头」不能读成「不用等」——那会让重试把 60 次/分钟的窗口打得更满。
+    """
+    headers = getattr(exc, 'headers', None) or {}
+    raw = headers.get('X-Ratelimit-Reset') or headers.get('x-ratelimit-reset')
+    seconds: float | None = None
+    if raw:
+        try:
+            # 实测形态是 `59.634790003s`（带单位后缀）
+            seconds = float(str(raw).strip().rstrip('s'))
+        except ValueError:
+            seconds = None
+    if seconds is None:
+        seconds = 2.0**attempt
+    return min(max(seconds, 1.0), CNB_MAX_WAIT_SECONDS)
+
+
 def cnb_api(path: str, *, method: str = 'GET', payload: dict | None = None) -> Any:
     """调 CNB OpenAPI。path 以 `/` 开头，形如 `/{repo}/-/issues`。
 
@@ -565,6 +648,10 @@ def cnb_api(path: str, *, method: str = 'GET', payload: dict | None = None) -> A
     —— 后者对 `api.cnb.cool` 会 401。`Accept` 必须是
     `application/vnd.cnb.api+json`，否则拿到的是网页而不是 JSON。
     这些细节抄自 cnb-cli 的实现（dist/index.js 的 resolveApiDomain / req 包装）。
+
+    **429 会等一等再重试**（源 CNB #1685）：不重试的话，逐张读详情的那几步必然
+    在 60 次/分钟处断掉，而「读到的只剩 2 张」看起来像正常完成（`#450` 同族：
+    拿不到 ≠ 没有）。重试用尽才抛 —— 抛了调用方必须如实记账，不得当成「没有」。
     """
     base = (os.environ.get('CNB_API_ENDPOINT') or 'https://api.cnb.cool').rstrip('/')
     token = os.environ.get('CNB_TOKEN')
@@ -579,7 +666,24 @@ def cnb_api(path: str, *, method: str = 'GET', payload: dict | None = None) -> A
     if data is not None:
         headers['Content-Type'] = 'application/json'
 
-    raw = _request(f'{base}{path}', method=method, data=data, headers=headers)
+    attempt = 0
+    while True:
+        _cnb_pace()
+        try:
+            raw = _request(f'{base}{path}', method=method, data=data, headers=headers)
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code == 429 and attempt < CNB_MAX_RETRIES:
+                wait = _cnb_wait_seconds(exc, attempt)
+                print(
+                    f'  ⏳ CNB 限流 429（{method} {path}），{wait:.1f}s 后重试'
+                    f'（第 {attempt + 1}/{CNB_MAX_RETRIES} 次）',
+                    file=sys.stderr,
+                )
+                time.sleep(wait)
+                attempt += 1
+                continue
+            raise
     return json.loads(raw) if raw else None
 
 
@@ -654,7 +758,12 @@ def save_state(state: dict[str, Any]) -> None:
     STATE_FILE.write_text(json.dumps(state, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 
 
-def harvest_existing(state: dict[str, Any]) -> set[int]:
+def harvest_existing(
+    state: dict[str, Any],
+    *,
+    failures: list[int] | None = None,
+    seeded_out: dict[int, int] | None = None,
+) -> set[int]:
     """收集 CNB 侧已存在的镜像卡对应的 GitHub 编号。
 
     ⚠️ **必须每次真扫 CNB 侧，不得拿状态文件当前置短路**（CNB #450，2026-10-14）。
@@ -719,36 +828,85 @@ def harvest_existing(state: dict[str, Any]) -> set[int]:
         for it in existing
         if any((lb.get('name') if isinstance(lb, dict) else lb) == MIRROR_LABEL for lb in (it.get('labels') or []))
     ]
-    print(
-        f'🔍 CNB 侧 {len(existing)} 张卡中有镜像卡 {len(mirror_cards)} 张，逐张读取 GitHub 编号…'
-        f'（状态文件缓存 {len(cached)} 条，**只作索引、不作为已镜像全集**）'
-    )
 
+    # **幂等键优先从标签读**（源 CNB #1685）。正文里那份（`GitHub 编号：#N`）  # cross-repo-ref-allow
+    # 只能逐张读详情才拿得到，而详情接口有 60 次/分钟限流 —— 1523 张镜像卡读到第 2 张
+    # 就开始 429 ⇒ 「已镜像集合」退化成缓存里那 107 条 ⇒ 每轮把同一批 GitHub 卡
+    # 再建一遍（52 天 748 张重复卡）。列表接口（100/页）**会返回 labels**。
+    # 标签是后来才加的（`build_labels` 从 #1685 起必挂），存量卡没有 ⇒ 才回落到详情。
     seen: set[int] = set()
     closed_groups: dict[int, list[dict[str, Any]]] = {}
+    pending_detail: list[dict[str, Any]] = []
     for card in mirror_cards:
+        gh = github_number_from_labels(card.get('labels'))
+        if gh is None:
+            pending_detail.append(card)
+            continue
+        _record_mirror_card(card, gh, seen, closed_groups, mirrored)
+
+    print(
+        f'🔍 CNB 侧 {len(existing)} 张卡中有镜像卡 {len(mirror_cards)} 张'
+        f'（标签带幂等键 {len(mirror_cards) - len(pending_detail)} 张，需逐张读正文 {len(pending_detail)} 张）'
+        f'；状态文件缓存 {len(cached)} 条，**只作索引、不作为已镜像全集**'
+    )
+
+    read_failed: list[int] = []
+    seeded: dict[int, int] = {}
+    total_pending = len(pending_detail)
+    for idx, card in enumerate(pending_detail, 1):
+        if idx % 50 == 0:
+            # 逐张读详情受 CNB 60 次/分钟限流（`cnb_api` 已按 1.05s 节流），1500 张要 25 分钟；
+            # 不打印进度会被「Job 无输出 10 分钟超时」直接 kill（源 CNB #1685）。
+            print(f'  …已读 {idx}/{total_pending} 张镜像卡详情', flush=True)
         try:
             detail = get_cnb_issue(int(card['number']))
         except Exception as exc:  # noqa: BLE001
-            print(f'  ⚠️ 读取 CNB #{card["number"]} 失败，跳过：{exc}')
+            # ⚠️ **「读不到」不能算「没有」**（源 CNB #1685）：旧版这里 `continue` 跳过，
+            # 于是「已镜像集合」缺了一大片却照样判定可以建卡 —— 与 #171 / #450 同族。
+            # 记进 `failures`，由 `run()` 据此**拒绝写入**（本轮结论不可信）。
+            read_failed.append(int(card['number']))
+            print(f'  ⚠️ 读取 CNB #{card["number"]} 失败（本轮结论不可信）：{exc}')
             continue
         gh = extract_github_number(detail.get('body'))
         if not gh:
             continue
-        # **全部 state 都算「建过」**（源 CNB #6）：只认 open 时，清理动作（关卡）
-        # 等于把幂等键匿名掉 ⇒ 下一轮原地重建一张空卡，再被分诊贴评论、再被关……
-        # 「建过」与「开着」是两件事，判重只能问前者。
-        seen.add(gh)
-        if (detail.get('state') or 'open') != 'open':
-            closed_groups.setdefault(gh, []).append(detail)
-            continue
-        mirrored[str(gh)] = {'cnb': int(card['number']), 'title': card['title'][:80]}
+        _record_mirror_card(detail, gh, seen, closed_groups, mirrored)
+        # **自愈**：这张卡是靠读正文才拿到幂等键的 ⇒ 把 `gh:<N>` 标签补上，
+        # 下一轮就不用再读它（源 CNB #1685）。记在 state 里交给 `run()` 写 ——
+        # 本函数是「收集已存在」，写动作留给主流程（dry-run 时才不会偷偷写）。
+        seeded[int(card['number'])] = gh
+
+    if failures is not None:
+        failures.extend(read_failed)
+    if seeded_out is not None:
+        seeded_out.update(seeded)
 
     _remember_recently_closed(mirrored, closed_groups)
 
     # 并集：缓存里有、CNB 侧已找不到的也保留（可能只是本轮读取失败），
     # **宁可漏建也不重复建** —— 漏建能被下一轮扫描补上，重复建会污染看板且不可逆。
     return cached | seen
+
+
+def _record_mirror_card(
+    card: dict[str, Any],
+    gh: int,
+    seen: set[int],
+    closed_groups: dict[int, list[dict[str, Any]]],
+    mirrored: dict[str, Any],
+) -> None:
+    """把一张镜像卡记进判重结论（`seen` / `closed_groups` / 缓存映射）。
+
+    **全部 state 都算「建过」**（源 CNB #6）：只认 open 时，清理动作（关卡）
+    等于把幂等键匿名掉 ⇒ 下一轮原地重建一张空卡，再被分诊贴评论、再被关……
+    「建过」与「开着」是两件事，判重只能问前者。
+    """
+    seen.add(gh)
+    number = int(card['number'])
+    if (card.get('state') or 'open') != 'open':
+        closed_groups.setdefault(gh, []).append(card)
+        return
+    mirrored[str(gh)] = {'cnb': number, 'title': str(card.get('title') or '')[:80]}
 
 
 # 同一幂等键在这么久之内被关过 ⇒ 本轮**不重建**。60 天足够覆盖任何人工清理节奏，
@@ -864,10 +1022,31 @@ def run_local_report(*, out: str | None = None) -> int:
 
 def run(dry_run: bool, limit: int | None) -> int:
     state = load_state()
-    already = harvest_existing(state)
+    read_failures: list[int] = []
+    seeded: dict[int, int] = {}
+    already = harvest_existing(state, failures=read_failures, seeded_out=seeded)
 
     gh_issues, complete = fetch_github_open_issues()
     print(f'📥 GitHub open issue {len(gh_issues)} 张；CNB 已镜像 {len(already)} 张')
+
+    # ⚠️ **判重没读全 ⇒ 拒绝建卡**（源 CNB #1685，与 #171 / #450 同族）。
+    #
+    # 判重是「这张 GitHub 卡在 CNB 侧建过没有」这件事的**唯一**依据。只要有一张
+    # 镜像卡读不到（限流 429 / 网络错），「已镜像集合」就是**残缺**的 ——
+    # 而残缺的集合看起来和完整的集合一模一样（旧版只打印一行跳过，结论照出）。
+    # 缺口一旦变成动作就是**不可逆**的：重复建出来的卡删不掉（CNB 不支持删 issue，
+    # 只能一张张关）。故宁可这一轮什么都不建，让下一轮（cron / push）补。
+    if read_failures:
+        print(
+            f'❌ 判重读不全：{len(read_failures)} 张镜像卡读取失败'
+            f'（{read_failures[:20]}{"…" if len(read_failures) > 20 else ""}）——'
+            '**本轮拒绝建卡**（结论不可信）。'
+        )
+        print(
+            '   理由：已镜像集合不完整时「待建」清单会混进**其实已建过**的卡，'
+            '而重复建卡不可逆（CNB 不支持删 issue，只能逐张关）。下一轮会重试。'
+        )
+        return 1
 
     # ⚠️ 这里**不再**按 `already` 过滤：`recently_closed()` 是同一份判据的**子集**，
     # 下面只过滤一次，免得「先滤掉、再滤一次」写成两处真相（第二次漏了就没人发现）。
@@ -938,12 +1117,116 @@ def run(dry_run: bool, limit: int | None) -> int:
         print(f'  ✅ CNB #{number} ← GitHub #{issue["number"]} {title[:50]}')
 
     if not dry_run:
+        if seeded:
+            # **自愈补标签**（源 CNB #1685）：这轮是靠读详情才认出这些卡的 ⇒ 顺手把
+            # `gh:<N>` 标签补上，下一轮就不用再读它们。有上限，一轮补一点，
+            # 不把 60 次/分钟的窗口一次吃光（也与「先读后写」分开，读的失败不影响）。
+            _seed_key_labels(seeded, budget=KEY_LABEL_SEED_BUDGET)
         state['last_sync_at'] = datetime.now(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
         save_state(state)
 
     print(f'🎉 完成：新建 {created} 张，跳过已存在 {len(gh_issues) - len(pending)} 张')
     return 0
 
+
+# 每轮自愈补多少个 `gh:<N>` 标签。1524 张存量卡按这个预算 ~5 轮收敛，
+# 同时不给 60 次/分钟的窗口添压力（补标签是「可选加速」，缺了也能跑）。
+KEY_LABEL_SEED_BUDGET = 300
+
+
+def _seed_key_labels(seeded: dict[int, int], *, budget: int) -> int:
+    """给「这轮靠读正文认出」的镜像卡补 `gh:<N>` 标签，返回成功数。
+
+    **不用标签已满的卡**：CNB 加标签在满额时会静默挤掉一个原有标签（实测）。
+    补标签失败不抛 —— 它只是加速手段，缺了这一张下一轮读一遍正文就是了。
+    """
+    repo = _cnb_repo()
+    done = 0
+    for number, gh in list(seeded.items())[:budget]:
+        try:
+            cnb_api(
+                f'/{repo}/-/issues/{number}/labels',
+                method='POST',
+                payload={'labels': [mirror_key_label(gh)]},
+            )
+            done += 1
+        except Exception as exc:  # noqa: BLE001  补标签是加速，失败不该把建卡拖红
+            print(f'  ⚠️ CNB #{number} 补 `{mirror_key_label(gh)}` 标签失败（下轮仍可按正文判重）：{exc}')
+    if done:
+        print(f'🏷️  自愈补 `{MIRROR_KEY_LABEL_PREFIX}N` 标签 {done} 张（上限 {budget}/轮，下轮起不必再读它们的正文）')
+    return done
+
+
+def backfill_key_labels(*, apply: bool) -> int:
+    """一次性（幂等）：给存量镜像卡补 `gh:<N>` 标签（源 CNB `#1685`）。
+
+    WHY 需要它：标签判重是本次修复的正路，但**存量 1524 张镜像卡没有这个标签**
+    （它从这次才进 `build_labels`）。不补的话每轮仍要逐张读详情（受 60 次/分钟限流，
+    25 分钟起步 + 随时可能被 429 打断）。补完之后判重就是「列 16 页 + 零次详情」。
+
+    两条边界：
+    - **只加不改**：只 POST 一个 `gh:<N>` 标签，不动别的标签 / 正文 / 状态；
+    - **标签已满（≥ `MAX_LABELS`）的卡跳过**：CNB 加标签在满额时会**静默挤掉一个原有标签**
+      （实测 10 个标签的卡加一个 ⇒ 变成 9 旧 + 1 新，被挤掉的那个没人发现）。
+      这几张继续走详情回落路径，逐张读一遍也就几秒钟，不值得冒丢标签的险。
+
+    默认 dry-run（只统计）；`--apply` 才写。
+    """
+    repo = _cnb_repo()
+    cards = list_cnb_issues('open') + list_cnb_issues('closed')
+    mirror_cards = [
+        it
+        for it in cards
+        if any((lb.get('name') if isinstance(lb, dict) else lb) == MIRROR_LABEL for lb in (it.get('labels') or []))
+    ]
+    todo, skipped_full, already = [], [], 0
+    for card in mirror_cards:
+        labels = [lb.get('name') if isinstance(lb, dict) else str(lb) for lb in (card.get('labels') or [])]
+        if github_number_from_labels(labels) is not None:
+            already += 1
+            continue
+        if len(labels) >= MAX_LABELS:
+            skipped_full.append(int(card['number']))
+            continue
+        todo.append(card)
+
+    print(
+        f'🏷️  镜像卡 {len(mirror_cards)} 张：已带 `{MIRROR_KEY_LABEL_PREFIX}N` 标签 {already} 张，'
+        f'待补 {len(todo)} 张，标签已满跳过 {len(skipped_full)} 张'
+        + (f'（{skipped_full}）' if skipped_full else '')
+    )
+    if not apply:
+        print(f'[DRY-RUN] 将补 {len(todo)} 张（加 --apply 真正写标签）')
+        return 0
+
+    done = failed = 0
+    for idx, card in enumerate(todo, 1):
+        number = int(card['number'])
+        try:
+            detail = get_cnb_issue(number)
+        except Exception as exc:  # noqa: BLE001
+            failed += 1
+            print(f'  ⚠️ CNB #{number} 读详情失败，跳过：{exc}')
+            continue
+        gh = extract_github_number(detail.get('body'))
+        if not gh:
+            failed += 1
+            continue
+        try:
+            cnb_api(
+                f'/{repo}/-/issues/{number}/labels',
+                method='POST',
+                payload={'labels': [mirror_key_label(gh)]},
+            )
+        except Exception as exc:  # noqa: BLE001
+            failed += 1
+            print(f'  ⚠️ CNB #{number} 挂标签失败：{exc}')
+            continue
+        done += 1
+        if idx % 20 == 0:
+            print(f'  …已补 {idx}/{len(todo)}（成功 {done} / 失败 {failed}）', flush=True)
+    print(f'🎉 完成：补标签 {done} 张，失败 {failed} 张，跳过（标签已满）{len(skipped_full)} 张')
+    return 1 if failed else 0
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description='GitHub → CNB issue 增量镜像')
@@ -956,10 +1239,18 @@ def main(argv: list[str] | None = None) -> int:
         help='只报告：CNB 侧本地卡 vs 镜像卡的对照（不建卡、不写状态文件）',
     )
     parser.add_argument('--out', default=None, help='配合 --report-local 把 markdown 报告写到文件')
+    parser.add_argument(
+        '--backfill-key-labels',
+        action='store_true',
+        help='给存量镜像卡补 `gh:<N>` 幂等键标签（默认 dry-run，加 --apply 才写）',
+    )
     args = parser.parse_args(argv)
 
     if args.report_local:
         return run_local_report(out=args.out)
+
+    if args.backfill_key_labels:
+        return backfill_key_labels(apply=args.apply)
 
     return run(dry_run=not args.apply, limit=args.limit)
 
