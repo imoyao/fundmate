@@ -149,7 +149,7 @@ class WindProvider(McpProvider):
     client_info = WIND_CLIENT_INFO
 
     def base_url(self) -> str:
-        return ((os.getenv(WIND_MCP_URL_ENV) or '').strip() or WIND_DEFAULT_URL).rstrip('/')
+        return (os.getenv(WIND_MCP_URL_ENV) or '').strip() or WIND_DEFAULT_URL
 
     def auth_headers(self, token: str) -> Dict[str, str]:
         """空 token 不发 ``Authorization`` 头（不许把「没配凭据」伪装成「凭据错误」）。"""
