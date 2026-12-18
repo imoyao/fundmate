@@ -4,6 +4,8 @@
   版式对齐（2026-12-15 重设计）：
   - 抽屉内所有区块标题统一 14/600，正文/值 14，说明/标签 13；
   - 「默认账本」只表达默认与快捷，对账不依赖绑定；
+  - **仅支持账户同步的服务**（天天基金 / 同花顺投资账本，即 ``supportsSync``）才展示
+    「默认账本」区块；且慢 / 万得等只是数据查询、没有上游账户与账本对账，不显示。
   - 「断开连接」按 design.md 危险按钮做幽灵强调（危险描边 + 悬停实底），
     与右侧常规动作拉开距离，避免误触。
 -->
@@ -30,7 +32,7 @@
     </section>
 
     <McpLedgerBindings
-      v-if="hasConnection"
+      v-if="hasConnection && service.supportsSync"
       :links="links"
       :loading="linksLoading"
       :pending="pending"
