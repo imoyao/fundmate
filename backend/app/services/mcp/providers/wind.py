@@ -149,7 +149,17 @@ class WindProvider(McpProvider):
     client_info = WIND_CLIENT_INFO
 
     def base_url(self) -> str:
-        return ((os.getenv(WIND_MCP_URL_ENV) or '').strip() or WIND_DEFAULT_URL).rstrip('/')
+        """聚合网关地址（**必须保留尾斜杠**）。
+
+        2026-12-18 真机实测：该 vserver 的路由只认 ``/vserver_wind_tools/mcp/``；
+        去掉尾斜杠会落到另一个 handler，返回 ``application/json`` + ``isError``
+        「请求路径不存在或路由未配置」——``tools/list`` 解析失败，连接校验因此报 502。
+        直连域（:class:`~app.services.mcp.providers.wind_direct.WindDirectProvider`）
+        本就把 ``/mcp/`` 拼进路径，不受影响。故这里 ``rstrip('/') + '/'`` 归一化成
+        「恰好一个尾斜杠」，而不是把尾斜杠抹掉。
+        """
+        url = (os.getenv(WIND_MCP_URL_ENV) or '').strip() or WIND_DEFAULT_URL
+        return url.rstrip('/') + '/'
 
     def auth_headers(self, token: str) -> Dict[str, str]:
         """空 token 不发 ``Authorization`` 头（不许把「没配凭据」伪装成「凭据错误」）。"""

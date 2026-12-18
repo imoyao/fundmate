@@ -180,13 +180,34 @@ def test_base_url_falls_back_to_measured_default(monkeypatch):
     """
     monkeypatch.delenv(WIND_MCP_URL_ENV, raising=False)
 
-    assert get_provider('wind').base_url() == WIND_DEFAULT_URL.rstrip('/')
+    assert get_provider('wind').base_url() == WIND_DEFAULT_URL
+    assert get_provider('wind').base_url().endswith('/')
 
 
 def test_base_url_can_be_overridden_for_local_mock(monkeypatch):
     monkeypatch.setenv(WIND_MCP_URL_ENV, 'http://127.0.0.1:9/mcp')
 
-    assert get_provider('wind').base_url() == 'http://127.0.0.1:9/mcp'
+    # 覆盖值同样归一化成「恰好一个尾斜杠」（聚合网关不接受无尾斜杠的 /mcp）
+    assert get_provider('wind').base_url() == 'http://127.0.0.1:9/mcp/'
+
+
+def test_base_url_keeps_trailing_slash_required_by_gateway(monkeypatch):
+    """回归（2026-12-18）：聚合网关只认 ``/vserver_wind_tools/mcp/``，尾斜杠丢了 verify 就 502。
+
+    实测：``/mcp``（无尾斜杠）返回 ``application/json`` + ``isError``「请求路径不存在或
+    路由未配置」；``/mcp/`` 才回 ``text/event-stream`` + ``tools/list``。过去 ``.rstrip('/')``
+    把尾斜杠抹掉，导致连接校验在聚合网关这一域必报 ``bad_response`` → 502。
+    """
+    monkeypatch.delenv(WIND_MCP_URL_ENV, raising=False)
+    assert get_provider('wind').base_url().endswith('/')
+
+    # 用户 / 部署把 env 写成无尾斜杠时，也必须补回来
+    monkeypatch.setenv(WIND_MCP_URL_ENV, 'https://mcp.wind.com.cn/vserver_wind_tools/mcp')
+    assert get_provider('wind').base_url() == 'https://mcp.wind.com.cn/vserver_wind_tools/mcp/'
+
+    # 已是尾斜杠时不重复叠加
+    monkeypatch.setenv(WIND_MCP_URL_ENV, 'https://mcp.wind.com.cn/vserver_wind_tools/mcp/')
+    assert get_provider('wind').base_url() == 'https://mcp.wind.com.cn/vserver_wind_tools/mcp/'
 
 
 def test_empty_token_does_not_forge_authorization_header():
