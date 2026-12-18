@@ -9,12 +9,19 @@ market=CN_HK / type=stock / currency=HKD；sector 留空（本地无可靠行业
 from typing import List
 
 from app.domains.securities.models import Security
+from app.services.adapters.null_adapter import NullAdapter
 from app.services.hk_security_basics import collect_hk_candidates
 from app.services.job_base import IN_CHUNK_SIZE, SyncJob
 
 
 class HKSecuritySyncJob(SyncJob):
     """港股名录补录：从本地 fund_holdings + watchlist 抽候选，幂等写 securities。"""
+
+    def __init__(self, db):
+        # 零外部请求：自扫 fund_holdings + watchlist，不消费 targets。
+        # 基类 SyncJob.__init__(adapter, db) 是双参，orchestrator 按单参构造——
+        # 这里必须显式收口成单参，否则 _register_jobs 在 import 阶段就 TypeError。
+        super().__init__(NullAdapter(), db)
 
     def get_name(self) -> str:
         return 'hk_security'

@@ -58,7 +58,7 @@ def test_hk_security_job_upserts_with_hkd_and_fixes_wrong_currency(db):
     _holding(db, '005827', '03690', '美团-W')
     db.commit()
 
-    job = HKSecuritySyncJob(None, db)
+    job = HKSecuritySyncJob(db)
     job._save_data(job._deduplicate(job._validate_data(job._fetch_data(False, []))))
 
     tencent = db.query(Security).filter_by(symbol='00700.HK').one()
@@ -77,12 +77,12 @@ def test_hk_security_job_idempotent(db):
     _holding(db, '005827', '00700', '腾讯控股')
     db.commit()
 
-    job = HKSecuritySyncJob(None, db)
+    job = HKSecuritySyncJob(db)
     data = job._deduplicate(job._validate_data(job._fetch_data(False, [])))
     job._save_data(data)
     first = job.stats['success']
 
-    job2 = HKSecuritySyncJob(None, db)
+    job2 = HKSecuritySyncJob(db)
     job2._save_data(data)
     assert first == 1
     assert job2.stats['success'] == 0  # 无变化，幂等
