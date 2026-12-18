@@ -691,8 +691,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # 压缩单行条目）+ McpToolSpec.upstream 字段 + 执行器翻译 + 采样行按 upstream 名
     # 匹配（冒烟抓出的 bug 修复）；max_func/max_cc 未变。
     # 2026-12-18 OAuth 选路统一：传输构造/缓存下沉 tools_mcp_support，删冗余 import，
-    # 445→431（--report 实测收紧，只减不增）；max_func/max_cc 未变。
-    "backend/app/services/ai_recognizer/tools_mcp.py": {'lines': 431, 'max_func': 34, 'max_cc': 19},
+    # 445→432（--report 实测收紧，只减不增；函数内 import 按 ruff format 留空行）；max_func/max_cc 未变。
+    "backend/app/services/ai_recognizer/tools_mcp.py": {'lines': 432, 'max_func': 34, 'max_cc': 19},
     # 2026-11-11 Q3 再平衡参考工具（#3049/#3050）按 --report 实测回写一项：
     # tools.py 619→644（import / TOOLS_METADATA 一项 / register 一行，共 25 行必要接线）。
     # 纯计算与取数已下沉到 services/analytics/rebalance_reference*.py（新文件走

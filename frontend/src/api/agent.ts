@@ -280,7 +280,7 @@ export type AgentCapability = {
   /** 该用户是否已连接（后端按当前登录用户读，未连接**不隐藏条目**，只标状态）。 */
   connected: boolean;
   /** 能力提供商中文名（低调展示，如「且慢」「万得」）；自有工具/Skill 为 `null`。 */
-  provider_name: string | null;
+  provider_name?: string | null;
 };
 
 /** GET /api/agent/capabilities/ 信封（只读、鉴权；与用户无关但沿用全站鉴权）。 */

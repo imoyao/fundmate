@@ -38,7 +38,7 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
 from loguru import logger
 
 from app.models.mcp_provider_tool import McpProviderTool
-from app.services.ai_recognizer.tools_mcp_support import build_agent_transport, credential_possible, strip_internal_ctx, user_guidance
+from app.services.ai_recognizer.tools_mcp_support import credential_possible, strip_internal_ctx, user_guidance
 from app.services.ai_recognizer.tools_mcp_tzzb import TZZB_TOOLS
 from app.services.mcp.credentials import DataScope, resolve_token
 from app.services.mcp.errors import McpAuthError, McpUserTokenMissing
@@ -419,7 +419,8 @@ def _make_executor(name: str) -> Callable[[dict], str]:
 
 
 def _transport_for(provider_name: str, token: str, user_id=None):
-    """取传输实例（选路 + 缓存下沉到 support，与 web 校验 / 同步同一套连接方式）。"""
+    from app.services.ai_recognizer.tools_mcp_support import build_agent_transport
+
     return build_agent_transport(provider_name, token, user_id)
 
 
