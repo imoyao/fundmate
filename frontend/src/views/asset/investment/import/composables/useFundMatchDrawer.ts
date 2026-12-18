@@ -22,7 +22,8 @@
 import { computed, reactive, ref, watch, type ComputedRef } from "vue";
 import { ElMessage } from "element-plus";
 
-import { rememberProductAliases } from "@/api/importer";
+import { rememberProductAliases, guessFundCodes } from "@/api/importer";
+import type { FundCodeGuess } from "@/api/importer";
 import { searchAssets } from "@/api/search";
 import type { AssetSearchResult } from "@/api/search";
 
@@ -38,6 +39,7 @@ import { isMissingCode } from "./previewPredicates";
 import type { PreviewRow } from "./previewRow";
 import {
   defaultPortfolioCode,
+  hasPlausibleNameMatch,
   manualCodeError,
   normalizeManualCode,
   portfolioCodeError
@@ -165,28 +167,110 @@ export function useFundMatchDrawer(opts: UseFundMatchDrawerOptions) {
     }))
   );
 
-  // 搜索产品（聚合端点：本地基金 + 银行理财目录）
+  /**
+   * 把「猜测候选」转成候选列表项（`AssetSearchResult` 形状，复用既有渲染与写码路径）。
+   *
+   * 为什么不新开一套候选类型：`el-option` 的渲染、`applyMatch` 的品类分流、
+   * A/C 类 chip 都建立在 `AssetSearchResult` 上；猜测候选只是**多一个来源**，
+   * 换个类型会让这些逻辑各写两遍。`asset_type` 固定 `fund`——猜测只覆盖公募基金，
+   * 银行理财 / 投顾组合不在基金索引里（它们仍走手填与「记为组合」）。
+   */
+  function guessToResult(
+    guess: FundCodeGuess,
+    level: "suggest" | "candidate"
+  ): AssetSearchResult {
+    return {
+      code: guess.code,
+      name: guess.name,
+      asset_type: "fund",
+      market: "",
+      venue: "",
+      extra: { guess: level }
+    };
+  }
+
+  /**
+   * 名称猜测：给普通搜索结果**补一路候选**（`POST /api/importers/guess-codes/`）。
+   *
+   * 三条边界（改动前先读）：
+   * 1. **不替代普通搜索**：聚合搜索能查到银行理财、投顾组合与精确代码，
+   *    猜测只覆盖公募基金名称，故两者是**并集**而不是二选一；
+   * 2. **不自动落库**：候选只是列表项，用户点选才走 `applyMatch`（默认不勾选、
+   *    可改，owner 2026-12-18 裁定）。`confident` 只决定画不画「建议」chip；
+   * 3. **失败即静默降级**：猜测是锦上添花，网络失败时保留普通搜索结果、
+   *    不弹错误提示——否则用户会以为「搜索坏了」，而实际只是增强没生效。
+   *
+   * `keyword` 必须由调用方传入，**不读 `searchInputs`**：输入框在请求期间可能
+   * 已被用户改成下一个关键字，读了会把旧结果按新关键字排序。
+   */
+  async function attachGuesses(
+    keyword: string,
+    results: AssetSearchResult[]
+  ): Promise<AssetSearchResult[]> {
+    if (!keyword) return results;
+    let guesses: FundCodeGuess[];
+    try {
+      const res = await guessFundCodes([keyword]);
+      guesses = res?.data?.guesses?.[keyword] ?? [];
+    } catch {
+      return results; // 增强失败：保持普通搜索结果，不打断补码
+    }
+    if (!guesses.length) return results;
+
+    const existing = new Set(results.map(item => item.code));
+    const extra = guesses
+      .filter(guess => !existing.has(guess.code))
+      .map(guess =>
+        guessToResult(guess, guess.confident ? "suggest" : "candidate")
+      );
+    if (!extra.length) return results;
+
+    // 排位：普通搜索已有像样命中 → 猜测排后面（不挤掉精确结果）；
+    // 只搜出一堆不够像的 → 猜测排前面（用户省去翻找）。判据见 hasPlausibleNameMatch。
+    const plausible = hasPlausibleNameMatch(
+      results.map(item => item.name),
+      keyword
+    );
+    return plausible ? [...results, ...extra] : [...extra, ...results];
+  }
+
+  /**
+   * 搜索序号（按产品名）。`el-select` 的 remote 搜索是连续触发的，
+   * 两次请求返回顺序不保证——没有这道闸时，先发出的旧请求后到，
+   * 会把用户刚输入的关键字的结果覆盖成上一轮候选。
+   */
+  const searchSeq: Record<string, number> = {};
+
+  // 搜索产品（聚合端点：本地基金 + 银行理财目录），并补一路名称猜测
   async function searchFund(keyword: string, fundName: string) {
     searchInputs[fundName] = keyword;
+    const seq = (searchSeq[fundName] = (searchSeq[fundName] ?? 0) + 1);
     if (!keyword || keyword.length < 1) {
       searchResults[fundName] = [];
+      searchLoading[fundName] = false;
       return;
     }
     searchLoading[fundName] = true;
     try {
       const res = await searchAssets(keyword);
-      searchResults[fundName] = (res?.data ?? []).filter(item =>
+      if (searchSeq[fundName] !== seq) return; // 已被更新的关键字取代
+      const found = (res?.data ?? []).filter(item =>
         MATCHABLE_ASSET_TYPES.has(item.asset_type)
       );
       // 只有「请求成功返回」才算搜过。失败时不置位，否则会对用户说
       // 「不在名录里」——而实际是搜索坏了，两者处理方式完全不同。
       searchedNames[fundName] = true;
+      const merged = await attachGuesses(keyword, found);
+      if (searchSeq[fundName] !== seq) return; // 猜测期间用户又改了关键字
+      searchResults[fundName] = merged;
     } catch {
+      if (searchSeq[fundName] !== seq) return;
       searchResults[fundName] = [];
       searchedNames[fundName] = false;
       ElMessage.warning("搜索失败，请稍后重试");
     } finally {
-      searchLoading[fundName] = false;
+      // 只有最新一轮才关 loading：旧请求结束不能把新一轮的 loading 提前清掉。
+      if (searchSeq[fundName] === seq) searchLoading[fundName] = false;
     }
   }
 
