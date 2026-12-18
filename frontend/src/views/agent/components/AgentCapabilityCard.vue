@@ -39,6 +39,9 @@
           {{ cap.label }}
           <span v-if="cap.is_new" class="chat-cap__new">新</span>
           <span v-if="locked" class="chat-cap__locked">{{ lockLabel }}</span>
+          <span v-if="cap.provider_name" class="chat-cap__provider">{{
+            cap.provider_name
+          }}</span>
         </span>
         <span class="chat-cap__hint">{{ cap.hint }}</span>
       </span>
@@ -258,6 +261,14 @@ function onAskInline(): void {
 .chat-cap__hint {
   font-size: var(--text-label);
   line-height: 1.5;
+  color: var(--text-tertiary-ink);
+}
+
+/* 提供商：极轻的次级小字，无底色，用户能看到即可，不与「新/需连接」徽章抢视觉 */
+.chat-cap__provider {
+  margin-left: var(--space-1);
+  font-size: var(--text-label);
+  font-weight: 400;
   color: var(--text-tertiary-ink);
 }
 

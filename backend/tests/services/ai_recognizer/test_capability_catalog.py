@@ -145,6 +145,7 @@ def test_connector_capability_carries_ttfund_card():
     cap = caps['ttfund_fund_detail']
     assert cap['requires_connection'] == 'ttfund'
     assert cap['connection_name'] == '天天基金'
+    assert cap['provider_name'] == '天天基金'
     assert cap['connected'] is False, '无 user_id ⇒ 一律按未连接（不猜已连）'
 
 
@@ -202,6 +203,7 @@ def test_mcp_whitelist_entries_appear_in_catalog_when_loaded(monkeypatch):
         cap = caps['queryStockPosition']
         assert cap['requires_connection'] == 'tzzb'
         assert cap['connection_name'] == '同花顺投资账本'
+        assert cap['provider_name'] == '同花顺投资账本'
         assert cap['group'] == cc.GROUP_EXTERNAL
         assert cap['arg_mode'] == 'inline', '参数从上游 schema 派生（scope 必填）'
     finally:
@@ -209,3 +211,21 @@ def test_mcp_whitelist_entries_appear_in_catalog_when_loaded(monkeypatch):
         for name in tools_mcp.MCP_TOOLS:
             tools_mod._FUNCTION_MAP.pop(name, None)
         tools_mcp._surface = []
+
+
+def test_provider_name_mapping_and_nulls():
+    """provider_name 派生：MCP 分域折叠译中文、连接器有提供商、自有/Skill 为 None。"""
+    from app.services.mcp.token_policy import card_name
+
+    assert cc._provider_name('SearchManagerViewpoint') == '且慢'
+    assert cc._provider_name('ttfund_fund_detail') == '天天基金'
+    # 分域别名折叠到 wind 卡
+    assert card_name('wind_stock') == '万得'
+    # 自有工具 / Skill 无外部提供商
+    assert cc._provider_name('get_assets_overview') is None
+    assert cc._provider_name('nonexistent_tool') is None
+
+    caps = {c['key']: c for c in cc.build_capability_catalog()}
+    assert caps['get_assets_overview']['provider_name'] is None
+    if 'good-business' in caps:
+        assert caps['good-business']['provider_name'] is None

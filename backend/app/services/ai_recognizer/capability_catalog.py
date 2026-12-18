@@ -142,6 +142,20 @@ def _connection_card(name: str) -> str | None:
     return connect_card(spec.provider)
 
 
+def _provider_name(name: str) -> str | None:
+    """能力的提供商中文名（低调展示用；与「需连接」无关，平台凭据能力也可有）。
+
+    - MCP 工具：取白名单条目的 provider，经 card_name 折叠分域别名并译中文
+      （wind_stock/fund/index -> 万得，qieman -> 且慢，tzzb -> 同花顺投资账本）；
+    - 连接器工具（天天基金）：ttfund -> 天天基金；
+    - 自有工具 / Skill：无外部提供商，返回 None。
+    """
+    if name in CONNECTOR_TOOLS:
+        return card_name('ttfund')
+    spec = MCP_TOOLS.get(name)
+    return card_name(spec.provider) if spec else None
+
+
 def _connected_providers(user_id) -> frozenset[str]:
     """该用户已连接的卡片集合；无用户身份时返回空集（不猜「已连」）。
 
@@ -220,6 +234,7 @@ def _tool_capability(meta: dict, domain_map: dict[str, str], connected: frozense
         'requires_connection': card,
         'connection_name': card_name(card) if card else None,
         'connected': (card in connected) if card else True,
+        'provider_name': _provider_name(name),
     }
 
 
@@ -249,6 +264,7 @@ def _skill_capability(manifest: SkillManifest) -> dict:
         'requires_connection': None,
         'connection_name': None,
         'connected': True,
+        'provider_name': None,
     }
 
 

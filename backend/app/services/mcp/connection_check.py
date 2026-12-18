@@ -19,11 +19,10 @@ import requests
 from app.core.constants import DEFAULT_REQUEST_TIMEOUT, USER_AGENT
 from app.services.mcp.credentials import DataScope, resolve_token
 from app.services.mcp.errors import McpBadResponse, McpError, classify_http, classify_payload
-from app.services.mcp.oauth_connection_routes import resolve_connection_route
+from app.services.mcp.oauth_connection_routes import resolve_user_route
 from app.services.mcp.registry import get_provider
 from app.services.mcp.token_policy import credential_domains, credential_key
 from app.services.mcp.transport import McpTransport, _response_text, _sse_payloads
-from app.services.mcp.user_credentials import credential_auth_type
 
 #: 校验用的能力名：不在任何 provider 的映射里，``scope_of`` 落基类默认 ``USER_PRIVATE``
 #: ⇒ ``resolve_token`` 走用户分支 —— 校验的语义就是「**用户自己的**凭据能不能调通」。
@@ -115,8 +114,8 @@ def _check_one(provider: str, user_id: Any) -> Dict[str, Any]:
     """单 provider 的校验：握手 → ``tools/list`` → 归一化工具清单。"""
     provider_obj = get_provider(provider)
     token = resolve_token(provider, DataScope.USER_PRIVATE, user_id=user_id)
-    # OAuth 凭据与 API Key 凭据指向不同网关（#3304）：按认证方式选路
-    route = resolve_connection_route(provider, credential_auth_type(user_id, provider), token)
+    # OAuth 凭据与 API Key 凭据指向不同网关（#3304）：统一选路入口，Agent/同步共用
+    route = resolve_user_route(provider, user_id, token)
     transport: McpTransport = provider_obj.build_transport(_post_factory(provider_obj, token, route))
     # 同包受控复用（见模块 docstring）：握手与请求都走传输层的既有实现
     sid = transport._ensure_session(token)

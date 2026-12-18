@@ -42,8 +42,6 @@ from app.services.ai_recognizer.tools_mcp_support import credential_possible, st
 from app.services.ai_recognizer.tools_mcp_tzzb import TZZB_TOOLS
 from app.services.mcp.credentials import DataScope, resolve_token
 from app.services.mcp.errors import McpAuthError, McpUserTokenMissing
-from app.services.mcp.registry import get_provider
-from app.services.mcp.transport import McpTransport
 
 #: MCP 工具结果的字符上限。净值历史一次 2250 行（实测），不截断会撑爆叙事轮上下文。
 RESULT_CAP = 8000
@@ -260,10 +258,6 @@ MCP_TOOLS: Dict[str, McpToolSpec] = {
 
 MCP_TOOLS.update({n: McpToolSpec('tzzb', lb, DataScope.USER_PRIVATE, sm) for n, lb, sm in TZZB_TOOLS})  # tzzb 15 个
 
-#: 传输实例缓存：provider → (token, transport)。token 变了必须重建（post 闭包含 token）。
-_transports: Dict[str, Tuple[str, McpTransport]] = {}
-_transport_lock = threading.Lock()
-
 #: 工具面缓存（None = 尚未装载过；[] = 装载过但为零个，同样是有效状态）。
 _surface: Optional[List[dict]] = None
 _surface_at = 0.0
@@ -408,7 +402,7 @@ def _make_executor(name: str) -> Callable[[dict], str]:
             token = resolve_token(spec.provider, spec.scope, user_id=merged.get('user_id'))
         except (McpUserTokenMissing, McpAuthError):
             return user_guidance(spec.provider)  # 未连接 / 授权失效：成功信封给引导
-        transport = _transport_for(spec.provider, token)
+        transport = _transport_for(spec.provider, token, merged.get('user_id'))
         upstream = spec.upstream or name  # 表面名 ≠ 上游真名时翻译（见 McpToolSpec.upstream）
         text = transport.call_tool(
             upstream,
@@ -424,17 +418,10 @@ def _make_executor(name: str) -> Callable[[dict], str]:
     return run
 
 
-def _transport_for(provider_name: str, token: str) -> McpTransport:
-    """按 provider 取传输实例（token 变化才重建；不变则复用会话缓存）。"""
-    with _transport_lock:
-        cached = _transports.get(provider_name)
-        if cached and cached[0] == token:
-            return cached[1]
-        from app.services.mcp.connection_check import _post_factory
+def _transport_for(provider_name: str, token: str, user_id=None):
+    from app.services.ai_recognizer.tools_mcp_support import build_agent_transport
 
-        transport = get_provider(provider_name).build_transport(_post_factory(get_provider(provider_name), token, None))
-        _transports[provider_name] = (token, transport)
-        return transport
+    return build_agent_transport(provider_name, token, user_id)
 
 
 def install_mcp_tools(register: Callable[[str, Callable], None], metadata: List[dict]) -> None:

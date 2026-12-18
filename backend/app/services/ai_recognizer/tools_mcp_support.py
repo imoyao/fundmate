@@ -15,10 +15,15 @@
 """
 
 import json
-from typing import Any, Dict
+import threading
+from typing import Any, Dict, Tuple
 
+from app.services.mcp.connection_check import _post_factory
 from app.services.mcp.credentials import is_configured
+from app.services.mcp.oauth_connection_routes import resolve_user_route
+from app.services.mcp.registry import get_provider
 from app.services.mcp.token_policy import card_name, is_user_connectable
+from app.services.mcp.transport import McpTransport
 
 
 def credential_possible(provider: str) -> bool:
@@ -51,4 +56,35 @@ def strip_internal_ctx(merged: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in merged.items() if k not in internal}
 
 
-__all__ = ['credential_possible', 'internal_ctx_keys', 'strip_internal_ctx', 'user_guidance']
+#: Agent 传输实例缓存：provider -> (token, route_key, transport)。
+#: token 或网关路由（URL）变化即重建；route_key 让 OAuth/API-Key 两种连接方式互不串用。
+_agent_transports: Dict[str, Tuple[str, str, McpTransport]] = {}
+_agent_transport_lock = threading.Lock()
+
+
+def build_agent_transport(provider: str, token: str, user_id: Any = None) -> McpTransport:
+    """构造 Agent 工具调用用的传输实例（与 web 校验 / 数据同步同一套选路）。
+
+    连接方式统一从 resolve_user_route 取：OAuth 用户凭据打 partner 网关，
+    API Key / 无用户身份走 provider 默认端点。此前 tools_mcp 写死默认端点，把 OAuth
+    token 当 API Key 发出去 -> 上游 401「无效的 API Key」，而 web 测试连接正常。
+    """
+    route = resolve_user_route(provider, user_id, token)
+    route_key = route[0] if route else ''  # URL 即网关身份；headers 内的 token 由 token 字段覆盖
+    with _agent_transport_lock:
+        cached = _agent_transports.get(provider)
+        if cached and cached[0] == token and cached[1] == route_key:
+            return cached[2]
+        obj = get_provider(provider)
+        transport = obj.build_transport(_post_factory(obj, token, route))
+        _agent_transports[provider] = (token, route_key, transport)
+        return transport
+
+
+__all__ = [
+    'build_agent_transport',
+    'credential_possible',
+    'internal_ctx_keys',
+    'strip_internal_ctx',
+    'user_guidance',
+]
