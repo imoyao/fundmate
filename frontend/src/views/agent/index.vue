@@ -104,8 +104,8 @@
               />
 
               <AgentMessageItem
-                v-for="(m, index) in messages"
-                :key="index"
+                v-for="m in messages"
+                :key="m.id"
                 :message="m"
               />
 

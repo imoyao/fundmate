@@ -17,6 +17,11 @@ import { formatAmount } from "@/utils/currency";
 
 /** 展示层消息（role 与三态 type 解耦：error type 与网络层错误都渲染成 error 气泡） */
 export type ChatMessage = {
+  /**
+   * 稳定 id（#3757）：消息动作条、后续反馈与「重新生成」共用寻址。
+   * 由 useAgentChat 统一分配；回放历史也发一个本地 id（后端只存 user/assistant 文本）。
+   */
+  id: string;
   role: "user" | "assistant" | "error";
   content: string;
   data?: Record<string, unknown>;
@@ -33,6 +38,14 @@ export type ChatMessage = {
 };
 
 /**
+ * 尚未分配 id 的消息草稿。
+ *
+ * `turnToMessage` 保持纯函数（同信封同渲染），随机 id 交给编排层发；
+ * 这样流式中间态被权威 `turn` 整条替换时，id 仍由 useAgentChat 盯着不换。
+ */
+export type ChatMessageDraft = Omit<ChatMessage, "id">;
+
+/**
  * 服务端一轮信封 → 展示层消息（纯函数）。
  *
  * 为什么独立成函数：非流式（`POST /api/agent/chat/`）与流式
@@ -40,7 +53,7 @@ export type ChatMessage = {
  * 渲染口径必须一致——否则「同一轮回答在两条路径下长得不一样」。
  * 故两条路径共用本函数，不各写一遍。
  */
-export function turnToMessage(turn: AgentTurn): ChatMessage {
+export function turnToMessage(turn: AgentTurn): ChatMessageDraft {
   if (turn.type === "error") {
     return { role: "error", content: stripEmoji(turn.content) };
   }
@@ -138,6 +151,47 @@ export function formatCell(
   if (v === null || v === undefined || v === "") return "—";
   if (typeof v === "number") return formatAmount(v);
   return String(v);
+}
+
+/**
+ * 消息动作条的复制文本（#3757，纯函数）。
+ *
+ * 口径与「屏幕上看到的答案」一致：
+ * - user / error：原文；
+ * - assistant 有块：只取块（正文里带【结论】等契约标记，渲染时本就不外显），
+ *   表格按行列排成制表符文本（数值走 formatCell，与单元格显示一致）；
+ * - assistant 无块：正文照抄；
+ * - 指标 chips：`label: value`，值用 String 与 chips 显示同源；
+ * - thinking **永不**进入剪贴板（它是过程，不是答案）。
+ */
+export function messageToCopyText(message: ChatMessage): string {
+  if (message.role !== "assistant") return message.content;
+
+  const lines: string[] = [];
+  if (message.blocks?.length) {
+    for (const block of message.blocks) {
+      if (block.type !== "table") {
+        lines.push(block.text);
+        continue;
+      }
+      lines.push(block.columns.map(col => col.label).join("\t"));
+      for (const row of block.rows) {
+        lines.push(
+          block.columns.map(col => formatCell(row[col.key])).join("\t")
+        );
+      }
+      if (block.truncated) lines.push("仅展示前 50 行");
+    }
+  } else if (message.content) {
+    lines.push(message.content);
+  }
+
+  if (message.data && isScalarRecord(message.data)) {
+    for (const [key, val] of Object.entries(message.data)) {
+      lines.push(`${key}: ${String(val)}`);
+    }
+  }
+  return lines.join("\n");
 }
 
 /** 行级盈亏语义色（#1712）：kind='pnl' 列按正负染涨红跌绿，0 / 非数值 / 汇总值不染 */
