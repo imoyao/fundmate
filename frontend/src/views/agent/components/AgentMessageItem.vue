@@ -83,6 +83,13 @@
         </div>
       </div>
 
+      <!-- 用量小字（#3759）：本轮 + 本次会话；无数据时整条不渲染（不显示 0） -->
+      <AgentMessageUsage
+        v-if="message.usage"
+        :usage="message.usage"
+        :session-tokens="message.sessionTokens"
+      />
+
       <!-- 动作条（#3757）：空消息不摆一个点不动的按钮；思考态在 v-else 分支外 -->
       <AgentMessageActions v-if="copyText" :text="copyText" />
     </template>
@@ -100,6 +107,7 @@ import {
 } from "../agentChatFormat";
 import type { ChatMessage } from "../agentChatFormat";
 import AgentMessageActions from "./AgentMessageActions.vue";
+import AgentMessageUsage from "./AgentMessageUsage.vue";
 import AgentThinkingPanel from "./AgentThinkingPanel.vue";
 
 defineOptions({ name: "AgentMessageItem" });
