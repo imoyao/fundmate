@@ -674,6 +674,10 @@ NEW_FILE_LIMITS = {
 #   而答案必然「不支持」；两条线索（编程语言名 / 求助句型）刻意窄，避免误伤「基金代码」。
 #   max_cc +1 是 `check_input` 新增的早退分支；max_func +4 是 `classify` 的域外前置判断
 #   与说明。两条新判据都由 `test_safety_intent_guard.py` 的正反用例钉住。
+# 2026-12-18 回答溯源（D208）按 `--report` 实测回写：
+# - `ai_recognizer/agent_loop.py` 966→969（max_func 95 / max_cc 14 均不变）：一行 import +
+#   权威结果信封新增 provenance 字段（含注释）；提取逻辑全在新文件 `agent_provenance.py`
+#   （走新增文件上限），未往编排函数里堆分支。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -734,7 +738,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 同步压掉失败出口 2 行注释 ⇒ lines 963 不变；`_decide_and_execute` 少 2 行 ⇒ max_func 97→95。
     # 组合叙事口径：追问出口多 2 行注释 + 1 行 import，改调 humanize(fallback_replies...)；
     # 最终基线由 `--report` 回写，不手填。
-    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 966, 'max_func': 95, 'max_cc': 14},
+    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 969, 'max_func': 95, 'max_cc': 14},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
     "backend/app/services/ai_recognizer/cancellation.py": {'lines': 167, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 35, 'max_func': 6, 'max_cc': 2},
