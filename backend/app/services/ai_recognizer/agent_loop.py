@@ -684,7 +684,7 @@ def _clarify_outcome(ctx: _TurnContext, action: dict) -> dict:
         logger.warning('[agent.safety] 追问命中规则 {}，已替换为免责声明', filtered.hit_rules)
         content = filtered.sanitized
     if risk_notice:
-        content = f'{safety.RISK_NOTICE}\n{content}'
+        content = f'{content}\n\n{safety.RISK_NOTICE}'  # #3749：末尾软提示，不打断正文
     _persist_reply(session, state, content)
     _write_trace(
         session,
@@ -847,7 +847,7 @@ def _narrative_tail(
         logger.warning('[agent.safety] 叙事命中规则 {}，已替换对应句', filtered.hit_rules)
         narrative = filtered.sanitized
     if ctx.risk_notice:
-        narrative = f'{safety.RISK_NOTICE}\n{narrative}'
+        narrative = f'{narrative}\n\n{safety.RISK_NOTICE}'  # #3749：末尾软提示，不打断正文
     _persist_reply(session, state, narrative)
     # 契约分块（#1712）：按小节解析 + 行级数据成表；解析失败 blocks=None，前端回退纯文本
     blocks = parse_narrative_blocks(narrative, data)

@@ -249,6 +249,12 @@ def test_prompt_length_bounded_with_memory(db, monkeypatch):
     )
     prompts = []
     _install_spy(monkeypatch, prompts)
+    # #3749：这些"别推荐/别预测"问法现在放行到模型（不再硬拦），假模型每次都返回
+    # 同一 CLARIFY 会触发 loop_guard 空转保护——本测只验 prompt 上限，抬高指纹阈值。
+    from app.services.ai_recognizer import loop_guard as lg
+
+    monkeypatch.setattr(lg, 'FP_STREAK_LIMIT', 99)
+    monkeypatch.setattr(lg, 'CLAR_STREAK_LIMIT', 99)
     session = AgentSession(session_id='ltm-bound', user_id=1)
     db.add(session)
     db.flush()

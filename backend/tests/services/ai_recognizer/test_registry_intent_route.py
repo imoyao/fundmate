@@ -25,12 +25,12 @@ from app.services.ai_recognizer.safety.intent_guard import (
 
 
 def test_five_categories_route_as_designed():
-    """设计口径：预测 / 建议 → 标准话术；查询 / 知识 / 情绪 → 查询工具链。"""
+    """#3749 口径：预测 / 建议口语问法也走工具链（末尾软提示替代硬拦）；查询 / 知识 / 情绪照旧。"""
     assert registry.route_intent(CATEGORY_QUERY) == registry.ROUTE_TOOL_CHAIN
     assert registry.route_intent(CATEGORY_KNOWLEDGE) == registry.ROUTE_TOOL_CHAIN
     assert registry.route_intent(CATEGORY_EMOTION) == registry.ROUTE_TOOL_CHAIN
-    assert registry.route_intent(CATEGORY_PREDICTION) == registry.ROUTE_STANDARD_REPLY
-    assert registry.route_intent(CATEGORY_ADVICE) == registry.ROUTE_STANDARD_REPLY
+    assert registry.route_intent(CATEGORY_PREDICTION) == registry.ROUTE_TOOL_CHAIN
+    assert registry.route_intent(CATEGORY_ADVICE) == registry.ROUTE_TOOL_CHAIN
 
 
 def test_unknown_category_falls_back_to_tool_chain():
