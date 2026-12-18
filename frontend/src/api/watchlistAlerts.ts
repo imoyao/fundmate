@@ -138,3 +138,44 @@ export function updateAlertSettings(
     { data: { items } }
   );
 }
+
+/** 提醒中心一览里的报价快照（缺字段一律 null，不拿 0 兜底） */
+export interface WatchlistAlertQuote {
+  latest: number | null;
+  prev: number | null;
+  window_high: number | null;
+  as_of: string | null;
+}
+
+/** 提醒中心一览的一行（`GET /api/watchlist/alerts/overview/`） */
+export interface WatchlistAlertOverviewRow {
+  item: {
+    id: number;
+    symbol: string;
+    name: string;
+    asset_type?: string | null;
+    venue?: string | null;
+  };
+  rules: WatchlistAlertRule[];
+  effective: Record<WatchlistMagnitudeType, WatchlistAlertEffective>;
+  quote: WatchlistAlertQuote;
+  /** 该品类是否有行情（经理 / 投顾组合没有 ⇒ 不渲染「距现价多远」） */
+  has_quote: boolean;
+}
+
+export interface WatchlistAlertOverview {
+  items: WatchlistAlertOverviewRow[];
+  settings: WatchlistAlertSettingsItem[];
+  defaults: Record<WatchlistMagnitudeType, WatchlistAlertDefaults>;
+}
+
+/**
+ * 提醒中心全貌（只读，不触发扫描——扫描已由 `watchlist_alert` 日跑 job 承担）。
+ * 与 `getAlertSettings` 的区别：这里一次带齐「全部自选 + 规则 + 生效口径 + 报价」。
+ */
+export function getAlertOverview() {
+  return http.request<ApiResponse<WatchlistAlertOverview>>(
+    "get",
+    "/api/watchlist/alerts/overview/"
+  );
+}

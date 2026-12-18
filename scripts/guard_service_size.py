@@ -657,7 +657,9 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/advisor_position.py": {'lines': 90, 'max_func': 45, 'max_cc': 7},
     "backend/app/services/advisor_profile.py": {'lines': 175, 'max_func': 59, 'max_cc': 6},
     "backend/app/services/ai_recognizer/__init__.py": {'lines': 34, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 968, 'max_func': 98, 'max_cc': 14},
+    # 2026-12-18 #3759 单轮用量元数据：四类出口的 attach 收进 `turn_usage` 模块，
+    # 编排层只留 4 处一行调用 ⇒ lines 968→964（收紧；max_func/max_cc 未变）。
+    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 964, 'max_func': 98, 'max_cc': 14},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
     "backend/app/services/ai_recognizer/cancellation.py": {'lines': 167, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 35, 'max_func': 6, 'max_cc': 2},
@@ -808,7 +810,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # _JOB_TEMPLATES 条目，1364→1401。max_func/max_cc 未变。合法注册非放宽。
     # 2026-12-18 ETF 连接器第二批批量入库：再新增 3 个 job 的开关/cron/默认 cron/_JOB_TEMPLATES
     # 条目（盈利预测/风险指标/资金流），1401→1435。max_func/max_cc 未变。合法注册非放宽。
-    "backend/app/services/daily_scheduler.py": {'lines': 1435, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-18 自选提醒扫描（源 CNB #1684）：新增 job 的开关/cron 常量、默认 cron 与
+    # _JOB_TEMPLATES 条目 + REST_DAY_JOB_NAMES 一条，1435→1459。max_func/max_cc 未变。
+    # 纯接线（扫描与判据全在 services/alerts/），合法注册非放宽。
+    "backend/app/services/daily_scheduler.py": {'lines': 1459, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -1307,7 +1312,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-18 ETF 连接器第二批批量入库：imports 3 个 + _register_etf_jobs 内再注册 3 个 job
     # （盈利预测/风险指标/资金流）+ 执行计划 3 项，901→911。注册继续下沉在 _register_etf_jobs，
     # max_func/max_cc 未变。纯接线，按 --report 实测回写。
-    "backend/app/services/sync/orchestrator.py": {'lines': 911, 'max_func': 116, 'max_cc': 8},
+    # 2026-12-18 自选提醒扫描（源 CNB #1684）：import 1 行 + _register_local_jobs 注册 1 行
+    # + 执行计划 1 项，911→919。max_func/max_cc 未变。纯接线，按 --report 实测回写。
+    "backend/app/services/sync/orchestrator.py": {'lines': 919, 'max_func': 116, 'max_cc': 8},
     "backend/app/services/sync/pinyin_utils.py": {'lines': 28, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/sync/snapshot.py": {'lines': 340, 'max_func': 83, 'max_cc': 16},
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
@@ -1473,7 +1480,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 1102→1105。两表均为公开市场数据（market 域，无 user_id/family_id）。
     # 2026-12-18 ETF 第二批入库：再登记 index_earning_forecast/capital_flow_daily/
     # fund_risk_metrics_ext 三表，1105→1109。均为公开市场数据（market 域）。
-    "backend/app/core/db_factory.py": {'lines': 1109, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-18 #3758 账本精灵消息赞踩：1109→1110（+1：`agent_feedback` 登记到 user 域，
+    # 含 user_id）。与 `agent_memory` 同款——新表必须登记，否则 `_validate_schema`
+    # 拒绝建库；纯接线、无业务逻辑。新服务 `ai_recognizer/agent_feedback.py`
+    # （84/40/7）与新视图端点走 NEW_FILE_LIMITS，max_func/max_cc 未变。
+    "backend/app/core/db_factory.py": {'lines': 1110, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

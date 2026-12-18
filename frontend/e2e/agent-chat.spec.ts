@@ -78,6 +78,25 @@ const structuredTurn = {
   message: "ok"
 };
 
+/** 带用量元数据的 result 样本（#3759）：本轮 1,234 tokens / 会话累计 5,678 tokens */
+const usageTurn = {
+  data: {
+    type: "result",
+    content: "【结论】您的净资产为 12,000 元。\n【明细】账户无异常。",
+    blocks: [
+      { type: "summary", text: "您的净资产为 12,000 元。" },
+      { type: "text", text: "账户无异常。" }
+    ],
+    data: {},
+    session_id: "sess-e2e-usage",
+    usage: { tokens: 1234, cached: 200 },
+    session_tokens: 5678,
+    model: "glm-5-2-260617",
+    latency_ms: 3210
+  },
+  message: "ok"
+};
+
 test.describe("账本精灵对话页（#1121 S1-B）", () => {
   test("三态渲染：澄清追问 → 结果指标 chips → 错误提示；新对话可清空", async ({
     page,
@@ -318,5 +337,105 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
     await page.getByPlaceholder(/Enter 发送/).fill("帮我看下近30天的收益");
     await page.getByRole("button", { name: "发送" }).click();
     await expect(page.getByText(/6位基金代码/)).toBeVisible();
+  });
+
+  test("用量展示（#3759）：有 usage 时显示两档数字，无 usage 时整行不渲染", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+    await stubAgentChat(page, {
+      // 第一轮带用量（两档都显示）；第二轮信封没有 usage（老后端 / 零调用轮）
+      turns: [
+        usageTurn.data,
+        { ...structuredTurn.data, session_id: "sess-e2e-2" }
+      ]
+    });
+
+    await page.goto("/#/agent/chat");
+    await page.getByPlaceholder(/Enter 发送/).fill("我的净资产多少？");
+    await page.getByRole("button", { name: "发送" }).click();
+
+    // 消息下方小字：本轮 + 本次会话（千分位由 zh-CN 口径给）
+    const note = page.locator(".msg__usage");
+    await expect(note).toHaveCount(1);
+    await expect(note).toHaveText("本轮 1,234 tokens · 本次会话 5,678 tokens");
+
+    // 第二轮无 usage：整行不渲染（**不显示 0**）——仍只有第一条那一个
+    await page.getByPlaceholder(/Enter 发送/).fill("再看看持仓盈亏");
+    await page.getByRole("button", { name: "发送" }).click();
+    await expect(page.locator(".msg__table")).toBeVisible();
+    await expect(page.locator(".msg__usage")).toHaveCount(1);
+    await expect(page.getByText(/本轮 0 tokens/)).toHaveCount(0);
+  });
+
+  test("消息赞踩（#3758）：互斥切换、反馈后即刻回填、重复提交不产生第二行", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+    await stubAgentChat(page, { turns: [structuredTurn.data] });
+
+    // 服务端是幂等 upsert：同一条消息只落一行（唯一键 user_id + message_id）。
+    // 这里用内存表模拟同一口径，断言「库里只有一行」——前端有没有多发行、
+    // 两个按钮会不会同时点亮，都由下面的断言钉住。
+    const rows = new Map<string, string>();
+    const bodies: Array<Record<string, unknown>> = [];
+    await page.route(/\/api\/agent\/feedback\/?$/, async route => {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      bodies.push(body);
+      rows.set(String(body.message_id), String(body.rating));
+      await route.fulfill({ json: { data: body, message: "ok" } });
+    });
+
+    await page.goto("/#/agent/chat");
+    await page.getByPlaceholder(/Enter 发送/).fill("我的持仓盈亏怎么样？");
+    await page.getByRole("button", { name: "发送" }).click();
+    await expect(page.locator(".msg__table")).toBeVisible();
+
+    const assistant = page.locator(".msg--assistant");
+    // 用 data-action 定位而不是可访问名称：表态后 aria-label 会从「有用」变成
+    // 「已点赞」，按名称取就不再命中——那变化本身就是「即刻回填」要断言的东西。
+    const like = assistant.locator('[data-action="feedback-like"]');
+    const dislike = assistant.locator('[data-action="feedback-dislike"]');
+    await expect(like).toBeVisible();
+    await expect(dislike).toBeVisible();
+    // 未表态：两个按钮都不置亮
+    await expect(like).toHaveAttribute("aria-pressed", "false");
+    await expect(dislike).toHaveAttribute("aria-pressed", "false");
+
+    // 点踩 → 即刻回填（就地变「已点踩」，不弹 toast）
+    await dislike.click();
+    await expect(dislike).toHaveAttribute("aria-pressed", "true");
+    await expect(dislike).toHaveAttribute("aria-label", "已点踩");
+    await expect(like).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => rows.size).toBe(1);
+    expect(bodies[0]).toMatchObject({
+      session_id: "sess-e2e-1",
+      rating: "dislike"
+    });
+    expect(bodies[0].message_id).toEqual(expect.any(String));
+
+    // 再点赞：互斥切换，服务端仍是同一行（改值，不新增）
+    await like.click();
+    await expect(like).toHaveAttribute("aria-pressed", "true");
+    await expect(like).toHaveAttribute("aria-label", "已点赞");
+    await expect(dislike).toHaveAttribute("aria-pressed", "false");
+    // 服务端那一行被改成 like（行数不变 ⇒ 是改值不是新增）
+    const messageId = String(bodies[0].message_id);
+    await expect.poll(() => rows.get(messageId)).toBe("like");
+    expect(rows.size).toBe(1);
+
+    // 同一按钮重复提交：不产生第二行（服务端幂等），也不再多发请求
+    await like.click();
+    await page.waitForTimeout(200);
+    expect(rows.size).toBe(1);
+
+    // 用户自己的提问不摆赞踩（只评价模型答得好不好）
+    await expect(
+      page.locator('.msg--user [data-action="feedback-like"]')
+    ).toHaveCount(0);
   });
 });

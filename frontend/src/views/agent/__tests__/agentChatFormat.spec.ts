@@ -11,7 +11,8 @@ import {
   sanitizeBlocks,
   stripEmoji,
   toStreamBlock,
-  turnToMessage
+  turnToMessage,
+  usageNoteText
 } from "../agentChatFormat";
 import type { AgentBlock, AgentTurn } from "@/api/agent";
 import type { ChatMessage } from "../agentChatFormat";
@@ -367,6 +368,75 @@ describe("turnToMessage", () => {
       data: { nested: { a: 1 } }
     } as AgentTurn);
     expect(msg.data).toBeUndefined();
+  });
+});
+
+describe("用量元数据（#3759）", () => {
+  it("turnToMessage 把 usage / session_tokens / model / latency_ms 带到消息上", () => {
+    const msg = turnToMessage({
+      type: "result",
+      content: "正文",
+      session_id: "s1",
+      data: {},
+      usage: { tokens: 1234, cached: 200 },
+      session_tokens: 5678,
+      model: "glm-5-2-260617",
+      latency_ms: 3210
+    } as AgentTurn);
+    expect(msg.usage).toEqual({ tokens: 1234, cached: 200 });
+    expect(msg.sessionTokens).toBe(5678);
+    expect(msg.model).toBe("glm-5-2-260617");
+    expect(msg.latencyMs).toBe(3210);
+  });
+
+  it("error 态也带元数据（失败轮烧的 token 照样要看得见）", () => {
+    const msg = turnToMessage({
+      type: "error",
+      content: "服务暂时不可用",
+      session_id: "s1",
+      usage: { tokens: 84, cached: 0 },
+      session_tokens: 84
+    } as AgentTurn);
+    expect(msg.usage).toEqual({ tokens: 84, cached: 0 });
+    expect(msg.sessionTokens).toBe(84);
+  });
+
+  it("信封没给 usage 时整块缺省（不是 {tokens: 0}）", () => {
+    const msg = turnToMessage({
+      type: "result",
+      content: "正文",
+      session_id: "s1",
+      data: {}
+    } as AgentTurn);
+    expect(msg.usage).toBeUndefined();
+    expect(msg.sessionTokens).toBeUndefined();
+  });
+
+  it("usageNoteText：两档都显示，带千分位", () => {
+    expect(usageNoteText({ tokens: 1234, cached: 0 }, 5678)).toBe(
+      "本轮 1,234 tokens · 本次会话 5,678 tokens"
+    );
+  });
+
+  it("usageNoteText：没有会话累计时只显示本轮（不编一个 0 出来）", () => {
+    expect(usageNoteText({ tokens: 42, cached: 0 })).toBe("本轮 42 tokens");
+  });
+
+  it("usageNoteText：无 usage 返回空串（调用方据此不渲染那一行）", () => {
+    expect(usageNoteText(undefined, 5678)).toBe("");
+  });
+
+  it("tokens = 0 视同没有数据（上游没回 usage 时不能渲染成「本轮 0 tokens」）", () => {
+    expect(usageNoteText({ tokens: 0, cached: 0 }, 5678)).toBe("");
+    const msg = turnToMessage({
+      type: "result",
+      content: "正文",
+      session_id: "s1",
+      data: {},
+      usage: { tokens: 0, cached: 0 },
+      session_tokens: 0
+    } as AgentTurn);
+    expect(msg.usage).toBeUndefined();
   });
 });
 
