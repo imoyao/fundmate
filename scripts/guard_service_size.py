@@ -1241,7 +1241,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/sync/jobs/index_valuation_job.py": {'lines': 132, 'max_func': 35, 'max_cc': 11},
     "backend/app/services/sync/jobs/index_valuation_lg_job.py": {'lines': 131, 'max_func': 32, 'max_cc': 11},
     "backend/app/services/sync/jobs/industry_pbroe_job.py": {'lines': 90, 'max_func': 18, 'max_cc': 10},
-    "backend/app/services/sync/jobs/manager_tenure_job.py": {'lines': 238, 'max_func': 111, 'max_cc': 14},
+    # 2026-12-18 #3733 全量落库多段任期：写入语义下沉到新文件
+    # sync/jobs/manager_tenure_writer.py（180/42/7，走 NEW_FILE_LIMITS），job 只留编排壳。
+    # 按 --report 收紧 238/111/14 → 148/18/7（只减不增）。
+    "backend/app/services/sync/jobs/manager_tenure_job.py": {'lines': 148, 'max_func': 18, 'max_cc': 7},
     "backend/app/services/sync/jobs/market_asset_daily_job.py": {'lines': 80, 'max_func': 10, 'max_cc': 7},
     "backend/app/services/sync/jobs/nav_backfill_job.py": {'lines': 227, 'max_func': 53, 'max_cc': 15},
     "backend/app/services/sync/jobs/orphan_backfill_job.py": {'lines': 304, 'max_func': 64, 'max_cc': 11},
