@@ -107,6 +107,9 @@
                 v-for="m in messages"
                 :key="m.id"
                 :message="m"
+                :regeneratable="m.id === lastAssistantId && !!m.serverId"
+                :busy="pending"
+                @regenerate="regenerate"
               />
 
               <!-- 「分析中」气泡只在**还没拿到任何内容**时显示（D144）：
@@ -209,6 +212,8 @@ const {
   streaming,
   send,
   stopPending,
+  regenerate,
+  lastAssistantId,
   switchSession,
   resetSession
 } = useAgentChat();

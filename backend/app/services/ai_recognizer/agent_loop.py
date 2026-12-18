@@ -64,6 +64,7 @@ from app.services.ai_recognizer import (
     thinking,
     tool_budget,
     tool_errors,
+    turn_messages,
 )
 from app.services.ai_recognizer.key_facts import maintain_key_facts, merge_key_facts, normalize_key_facts
 from app.services.ai_recognizer.narrative_blocks import parse_narrative_blocks
@@ -231,7 +232,7 @@ def _maybe_compress(session: AgentSession, llm_call=None, force: bool = False) -
     if force or (turns > COMPRESS_MIN_TURNS and len(msgs) > COMPRESS_WINDOW):
         old, recent = msgs[:-RECENT_KEEP], msgs[-RECENT_KEEP:]
         try:
-            digest, facts = _summarize(old, session.goal, llm_call)
+            digest, facts = _summarize(turn_messages.for_prompt(old), session.goal, llm_call)
         except Exception as exc:  # noqa: BLE001 — 压缩属旁路优化，任何异常都不得中断对话
             logger.warning('[agent.memory] 压缩失败，降级硬截断保留最近 {} 条：{}', HARD_RAW_CAP, exc)
             session.messages = msgs[-HARD_RAW_CAP:]
@@ -337,9 +338,7 @@ def _record_blocked_turn(
     S4（#1736）：同步落 trace（status=blocked, blocked=True）——评估报告
     「被拦截数」与重放时间轴由此可查。
     """
-    session.messages = list(session.messages or []) + [
-        {'user': _truncate(user_input, TURN_SIDE_CAP), 'assistant': _truncate(reply, TURN_SIDE_CAP)}
-    ]
+    session.messages = turn_messages.append_turn(session.messages, user_input, reply, TURN_SIDE_CAP)
     session.state = dict(state)
     _write_trace(session, intent='blocked', status='blocked', blocked=True, guard_hits=guard_hits)
     return {'type': 'result', 'content': reply, 'data': {}, 'session_id': session.session_id}
@@ -483,7 +482,7 @@ def run_agent(
         cancellation.bind_turn(turn_id, session.session_id)
     try:
         llm_call = thinking.bind(thinking_mode)
-        return _run_agent_impl(
+        out = _run_agent_impl(
             user_input,
             session,
             server_ctx,
@@ -492,6 +491,7 @@ def run_agent(
             on_block=on_block,
             checkpoint=checkpoint,
         )
+        return turn_messages.attach_message_id(session, out)
     finally:
         # 回收本轮消费的标志，防残留误伤后续轮
         if turn_id:
@@ -625,7 +625,7 @@ def _precheck_turn(session, state, user_input: str) -> tuple:
 
 def _build_agent_prompt(goal: str, session, state: SessionState, memory_rows: list) -> str:
     """分层组装（S2）：goal → 关键卡 → 摘要 → 最近原文 → 工作参数 → 指令。"""
-    recent = (session.messages or [])[-RECENT_KEEP:]
+    recent = turn_messages.for_prompt(session.messages)[-RECENT_KEEP:]
     # goal 缺省（用户没设过）时**不虚构目标**——写「无」并明示以最新提问为准（#1718）
     lines = [
         f'当前分析目标：{goal}（仅作背景，仍以用户最新一轮提问为准）'
@@ -735,7 +735,7 @@ def _decide_and_execute(
                 prompt_for=_decision_system_prompt,
                 user_input=user_input,
                 content=prompt,
-                history=session.messages[:-1],
+                history=turn_messages.for_prompt(session.messages[:-1]),
                 usage_sink=ctx.usage,
                 should_abort=cancel_check,
                 model=llm.ARK_MODEL_AGENT,
@@ -821,7 +821,7 @@ def _narrative_tail(
         narrative = narrative_runner.run_narrative(
             llm_call,
             user_input=_truncate(user_input, TURN_SIDE_CAP),
-            messages=session.messages[:-1],
+            messages=turn_messages.for_prompt(session.messages[:-1]),
             tool_name=ctx.tool_name,
             result=ctx.result,
             system_prompt=narrative_runner.system_prompt(_L1_DATA_TRUTH),
@@ -921,7 +921,7 @@ def _run_agent_impl(
     session.turn_count = turns + 1
 
     # 记忆写入：本轮原文先占位（assistant 收尾时回填），两侧硬截断
-    session.messages = list(session.messages or []) + [{'user': _truncate(user_input, TURN_SIDE_CAP), 'assistant': ''}]
+    session.messages = turn_messages.append_turn(session.messages, user_input, cap=TURN_SIDE_CAP)
 
     # 分层记忆：焦点卡每轮维护；过阈压缩；超限轮强制压缩（不要求双条件）
     maintain_key_facts(session)

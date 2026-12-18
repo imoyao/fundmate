@@ -398,3 +398,46 @@ describe("toStreamBlock", () => {
     );
   });
 });
+
+describe("turnToMessage 的 #3760 字段（message_id / variants）", () => {
+  it("result 态带 message_id → 落到 serverId（重新生成 / 反馈的寻址键）", () => {
+    const msg = turnToMessage({
+      type: "result",
+      content: "答案",
+      data: {},
+      session_id: "s1",
+      message_id: "m-1"
+    } as AgentTurn);
+    expect(msg.serverId).toBe("m-1");
+  });
+
+  it("cancelled 态不带 message_id（那一轮从未发生），信封里即便有也忽略", () => {
+    const msg = turnToMessage({
+      type: "cancelled",
+      content: "已停止分析。",
+      session_id: "s1",
+      message_id: "m-1"
+    } as AgentTurn);
+    expect(msg.serverId).toBeUndefined();
+  });
+
+  it("variants 逐条 stripEmoji（与正文同一口径）；无 variants 时字段缺省", () => {
+    const withVariants = turnToMessage({
+      type: "result",
+      content: "新答",
+      data: {},
+      session_id: "s1",
+      message_id: "m-1",
+      variants: ["旧答 🎯", "更旧的答"]
+    } as AgentTurn);
+    expect(withVariants.variants).toEqual(["旧答 ", "更旧的答"]);
+
+    const plain = turnToMessage({
+      type: "result",
+      content: "新答",
+      data: {},
+      session_id: "s1"
+    } as AgentTurn);
+    expect(plain.variants).toBeUndefined();
+  });
+});

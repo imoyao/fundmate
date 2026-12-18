@@ -83,8 +83,15 @@
         </div>
       </div>
 
-      <!-- 动作条（#3757）：空消息不摆一个点不动的按钮；思考态在 v-else 分支外 -->
-      <AgentMessageActions v-if="copyText" :text="copyText" />
+      <!-- 底部组合（#3757 复制 / #3760 历史回答 + 重新生成）：空消息不摆一个点不动的按钮；
+           思考态在 v-else 分支外 -->
+      <AgentMessageFooter
+        v-if="hasFooter"
+        :message="message"
+        :regeneratable="regeneratable"
+        :disabled="busy"
+        @regenerate="emit('regenerate')"
+      />
     </template>
   </div>
 </template>
@@ -92,14 +99,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { MagicStick, WarningFilled } from "@element-plus/icons-vue";
-import {
-  cellClass,
-  formatCell,
-  messageToCopyText,
-  roleLabel
-} from "../agentChatFormat";
+import { cellClass, formatCell, roleLabel } from "../agentChatFormat";
 import type { ChatMessage } from "../agentChatFormat";
-import AgentMessageActions from "./AgentMessageActions.vue";
+import AgentMessageFooter from "./AgentMessageFooter.vue";
 import AgentThinkingPanel from "./AgentThinkingPanel.vue";
 
 defineOptions({ name: "AgentMessageItem" });
@@ -110,9 +112,15 @@ const props = withDefaults(
     message?: ChatMessage | null;
     /** 思考中（与消息共用 .msg* 样式，故同组件不同变体） */
     pending?: boolean;
+    /** 是否展示「重新生成」（#3760：仅最后一条 assistant 消息） */
+    regeneratable?: boolean;
+    /** 有一轮在跑（#3760）：重新生成按钮禁用——思考中点了没意义 */
+    busy?: boolean;
   }>(),
-  { message: null, pending: false }
+  { message: null, pending: false, regeneratable: false, busy: false }
 );
+
+const emit = defineEmits<{ (e: "regenerate"): void }>();
 
 /** 思考态在语义上属于助手一方（角色标签 / 头像都按 assistant 走） */
 const role = computed<ChatMessage["role"]>(
@@ -137,10 +145,11 @@ const icon = computed(() =>
   role.value === "error" ? WarningFilled : MagicStick
 );
 
-/** 剪贴板口径与渲染口径同源（表格/指标/thinking 的取舍都在纯函数里） */
-const copyText = computed(() =>
-  props.message ? messageToCopyText(props.message) : ""
-);
+/** 底部组合（历史回答 + 动作条）是否出现：空消息不摆一排点不动的按钮 */
+const hasFooter = computed(() => {
+  const m = props.message;
+  return !!m && !!(m.content || m.blocks?.length || m.variants?.length);
+});
 </script>
 
 <style lang="scss" scoped>

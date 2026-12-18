@@ -64,7 +64,7 @@ from app.core.migrations import (
     migrate_transactions_symbol_norm,
     migrate_users_username_unique_lower,
 )
-from app.core.migrations_agent import migrate_agent_session_title
+from app.core.migrations_agent_messages import migrate_agent_session_schema
 from app.core.migrations_ledgers import migrate_ledger_visibility
 from app.core.migrations_mcp import (
     migrate_mcp_provider_tool_input_schema,
@@ -632,8 +632,8 @@ def _migrate_user_schema(user_eng) -> None:
     # 存量 'current' 行否则仍是隐形行（钱在库里、页面读不到）。只改数据不改结构、幂等。
     migrate_asset_major_category_current_to_cash(user_eng)
     migrate_sales_institution_pinyin_full(user_eng)
-    # agent_session.title 会话标题列（#1719 历史栏检索）：同上须先于结构校验
-    migrate_agent_session_title(user_eng)
+    # agent_session 行级存量：title 列（#1719）+ 稳定消息 id（#3760），同上须先于结构校验
+    migrate_agent_session_schema(user_eng)
     # ledgers 可见性两列（#3246 / D125）：存量回填 shared（默认 private 会让 4 个同家庭
     # 账号升级后彼此看不见账户）；同上须先于结构校验，否则模型有列、库没列会拒绝启动
     migrate_ledger_visibility(user_eng)
@@ -741,8 +741,8 @@ def _migrate_user_schema_split(user_eng) -> None:
     # assets.major_category 归一 current→cash（#2136）：只改数据、幂等，同上须先于结构校验
     migrate_asset_major_category_current_to_cash(user_eng)
     migrate_sales_institution_pinyin_full(user_eng)
-    # agent_session.title 会话标题列（#1719 历史栏检索）：同上须先于结构校验
-    migrate_agent_session_title(user_eng)
+    # agent_session 行级存量：title 列（#1719）+ 稳定消息 id（#3760），同上须先于结构校验
+    migrate_agent_session_schema(user_eng)
     # ledgers 可见性两列（#3246 / D125）：同上，须先于结构校验
     migrate_ledger_visibility(user_eng)
     # assets/positions 配置目标来源标记（#3031 / G1）：同上，须先于结构校验
