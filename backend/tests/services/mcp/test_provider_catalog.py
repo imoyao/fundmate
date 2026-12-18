@@ -29,9 +29,13 @@ def test_seed_is_idempotent_and_catalog_has_both_auth_types(app):
     assert first == second
 
     catalog = list_provider_catalog()
-    # wind（#1679）：用户自带 Token 的服务卡，在连接器（ttfund）之后
-    assert [item['provider'] for item in catalog] == ['tzzb', 'qieman', 'ttfund', 'wind']
-    tzzb, qieman, ttfund, wind = catalog
+    # wind（#1679）：用户自带 Token 的服务卡，在连接器（ttfund）之后。
+    # 四家 ETF 数据卡（2026-12-18）追加在末尾，各自用用户自己的 API Key。
+    assert [item['provider'] for item in catalog] == [
+        'tzzb', 'qieman', 'ttfund', 'wind', 'htbr', 'efund', 'etfirst', 'fsfund',
+    ]
+    tzzb, qieman, ttfund, wind = catalog[:4]
+    etf_cards = {item['provider']: item for item in catalog[4:]}
 
     assert tzzb['auth_types'] == ['oauth2']
     assert len(tzzb['actions']) == 15
@@ -69,6 +73,15 @@ def test_seed_is_idempotent_and_catalog_has_both_auth_types(app):
     assert wind['preferred_auth_type'] == 'static_token'
     assert wind['supports_sync'] is False
     assert {group['group'] for group in wind['capabilities']} == {'指数数据', '基金数据', '股票数据'}
+
+    # 四家 ETF 数据卡（2026-12-18）：全部 static_token，动作从 CAPABILITIES 派生。
+    assert set(etf_cards) == {'htbr', 'efund', 'etfirst', 'fsfund'}
+    assert [len(etf_cards[p]['actions']) for p in ('htbr', 'efund', 'etfirst', 'fsfund')] == [8, 6, 4, 4]
+    for card in etf_cards.values():
+        assert card['auth_types'] == ['static_token']
+        assert card['preferred_auth_type'] == 'static_token'
+        assert card['supports_sync'] is False
+        assert {group['group'] for group in card['capabilities']} == {'ETF与指数数据'}
 
 
 def test_sampled_flag_comes_from_tools_catalog_not_action_definition(app):

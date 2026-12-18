@@ -1,0 +1,22 @@
+feat(mcp): 接入四家 ETF/指数数据连接器作为通用能力
+
+以自有 REST 连接器（非第三方脚本子进程）接入华泰柏瑞/易方达/南方/华宝四家公开
+市场数据服务，作为平台通用能力：用户可在数据连接页填自己的 API Key，Agent 分析
+烧用户自己的额度；后台批量 job 无身份时走系统 Key。
+
+- 新增 services/etf_connectors：统一 HTTP 基类（>=3s 节流、错误脱敏、typed errors）
+  与四家 provider 适配器；22 项能力白名单 CAPABILITIES 为工具/job 唯一准入真源
+- invoke_etf() 单点分流：user_id 非空经 resolve_token 走用户 Key（缺失即抛错，
+  不回退系统 Key），为空走系统 Key（批量 job）
+- 凭证层：credentials._TOKEN_ENV 与 token_policy（USER_CONNECTABLE/CARD_NAMES/
+  CONNECT_CARD）登记四家；连接卡从 CAPABILITIES 派生，避免重复声明
+- Agent 工具面：tools_etf 只暴露 batchable=False 的分析型能力，批量型留给 job
+- .env.example 登记四个系统 Key 占位符；guard_service_size 基线按实测回写
+- 修复基类 URL 拼接斜杠归一：华宝 base_url 尾斜杠 + path 无前导斜杠曾拼出缺 / 的地址
+
+测试：ETF 连接器 19 项（含 URL 斜杠归一回归）、mcp/connectors/domain 365 项全绿；
+service_size / env_key_consistency / no_hardcoded_secrets / layer_direction /
+secret_imports / scheduler_env_example / api_conventions 守卫全通过。
+
+[AI 自动提交]
+AI-Committed-By: CodeBuddy AI

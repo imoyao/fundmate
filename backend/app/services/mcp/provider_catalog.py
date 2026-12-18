@@ -311,8 +311,10 @@ def _connector_entries() -> List[Dict[str, Any]]:
 
 
 def catalog_entries() -> List[Dict[str, Any]]:
-    """目录全集：静态登记（浏览器 OAuth / API Key 类）+ 连接器派生条目。"""
-    return [*PROVIDER_CATALOG, *_connector_entries()]
+    """目录全集：静态登记（浏览器 OAuth / API Key 类）+ 连接器派生 + ETF 数据派生。"""
+    from app.services.etf_connectors.catalog import etf_catalog_entries
+
+    return [*PROVIDER_CATALOG, *_connector_entries(), *etf_catalog_entries()]
 
 
 def parse_auth_types(raw: str | None) -> List[str]:
