@@ -169,6 +169,9 @@ describe("场内 K 线视图", () => {
       "成交量"
     ]);
     expect(series[0].type).toBe("candlestick");
+    // 默认 tooltip 用维度名当行标签：ECharts 内置的是 open/close/lowest/highest，
+    // 中文界面不该直接漏英文；dimensions 只改名字，顺序与下面的 data 一一对应。
+    expect(series[0].dimensions).toEqual(["开盘", "收盘", "最低", "最高"]);
     // ECharts candlestick 要 [open, close, low, high]（不是 OHLC 顺序）
     expect(series[0].data).toEqual([
       [10, 10.2, 9.8, 10.5],

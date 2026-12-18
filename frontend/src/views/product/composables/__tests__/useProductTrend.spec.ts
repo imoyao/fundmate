@@ -190,6 +190,22 @@ describe("买卖点落不下时必须说话（#2857）", () => {
 
     expect(state.markersHint.value).toBe("");
   });
+
+  it("提示语一键切到折线：买卖点从被挡住变成可见", async () => {
+    const state = await boot(
+      ["2026-07-07", "2026-07-10", "2026-07-13"],
+      ["2026-07-10"]
+    );
+    expect(state.candleView.value).toBe("candle");
+    expect(state.tradesHiddenByView.value).toBe(true);
+
+    state.switchToLineView();
+    await flush();
+
+    expect(state.candleView.value).toBe("line");
+    expect(state.tradesHiddenByView.value).toBe(false);
+    expect(state.sizedMarkers.value.buy.length).toBe(1);
+  });
 });
 
 describe("叠加层与主曲线同量纲（#3625）", () => {
