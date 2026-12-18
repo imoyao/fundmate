@@ -589,6 +589,14 @@ NEW_FILE_LIMITS = {
 #   `manager_profile_fof.py`）；`services/mcp/credentials.py` 106→109（seefundgo → FUNDFOF_MCP_TOKEN
 #   映射）；`services/mcp/registry.py` 64→77（内置 provider 清单改为模块路径元组 + importlib 循环，
 #   登记 seefundgo）。均为「一张新表 / 一个新 provider / 一个新能力」的必要接线，未放大任何函数。
+# 2026-12-17 Agent 主链路接入 Skill 层（#3731）按 `--report` 回写两条，理由留痕：
+# - `ai_recognizer/agent_loop.py` 915→968 / max_func 97→98 / max_cc 14（不变）：`use_skill`
+#   动作分支 + L1 注入 + trace 字段接线；为控体量把追问收尾抽成 `_clarify_outcome`、
+#   Skill 校验抽成 `_apply_skill_action`，决策循环改为「含 1 次 skill 加载、最多 3 次」
+#   的 while（工具失败重试仍 1 次）。新增逻辑本身全在 `ai_recognizer/skills_bridge.py`（走新增上限）。
+# - `ai_recognizer/tool_budget.py` 130→138 / max_func 15 / max_cc 7（均不变）：决策 prompt 在
+#   工具清单之后拼 L0 目录块（`skills_bridge.build_skill_catalog_block()`，关闭/空目录时为空串，
+#   prompt 逐字不变）；增量为多行 return 的换行与一行注释，未新增分支。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -638,7 +646,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/advisor_position.py": {'lines': 90, 'max_func': 45, 'max_cc': 7},
     "backend/app/services/advisor_profile.py": {'lines': 175, 'max_func': 59, 'max_cc': 6},
     "backend/app/services/ai_recognizer/__init__.py": {'lines': 34, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 915, 'max_func': 97, 'max_cc': 14},
+    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 968, 'max_func': 98, 'max_cc': 14},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
     "backend/app/services/ai_recognizer/cancellation.py": {'lines': 167, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 35, 'max_func': 6, 'max_cc': 2},
@@ -661,7 +669,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/ai_recognizer/schemas.py": {'lines': 106, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/ai_recognizer/session_list.py": {'lines': 124, 'max_func': 20, 'max_cc': 6},
     "backend/app/services/ai_recognizer/session_store.py": {'lines': 89, 'max_func': 21, 'max_cc': 3},
-    "backend/app/services/ai_recognizer/tool_budget.py": {'lines': 130, 'max_func': 15, 'max_cc': 7},
+    "backend/app/services/ai_recognizer/tool_budget.py": {'lines': 138, 'max_func': 15, 'max_cc': 7},
     # 2026-12-10 agent MCP 工具桥（design/agent-mcp-tool-bridge.md）：tool_catalog 全量
     # 口径适配懒加载（自有段预渲染 + MCP 段动态拼装），117→130 / max_func 14→15 /
     # max_cc 5→7；真实增长，非放宽阈值。桥本体在新文件 tools_mcp.py（走 NEW_FILE_LIMITS）。
