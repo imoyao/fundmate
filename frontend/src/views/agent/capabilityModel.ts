@@ -54,9 +54,13 @@ export function isValidSymbol(symbol: string): boolean {
 }
 
 /**
- * 触发词匹配：输入文本命中能力则给出相关度（命中触发词权重最高）。
+ * 触发词匹配：输入与能力名互相命中则给出相关度（命中触发词权重最高）。
  * 供对话中浮现（#3744）复用，也是 #3743 抽屉搜索的匹配核心。
  * 纯函数、无副作用、返回按相关度降序（同分保持清单原序）。
+ *
+ * 双向包含：用户搜「基金」要能命中「天天基金详情」这类长能力名——即
+ * **能力名包含输入**；反过来输入「查基金风格」也能命中短触发词「基金」，
+ * 即**输入包含能力名**。只做后者的旧实现让模糊搜索几乎完全失效。
  */
 export function relevance(cap: AgentCapability, input: string): number {
   const text = (input || "").trim().toLowerCase();
@@ -64,10 +68,16 @@ export function relevance(cap: AgentCapability, input: string): number {
   let score = 0;
   for (const t of cap.triggers) {
     const kw = (t || "").trim().toLowerCase();
-    if (kw && text.includes(kw)) score += 3;
+    if (!kw) continue;
+    if (kw.includes(text)) score += 3; // 能力名包含输入：短词搜长名（主路径）
+    if (text.includes(kw)) score += 2; // 输入包含完整触发词：整句搜短名
   }
-  if (cap.label && text.includes(cap.label.toLowerCase())) score += 2;
-  if (cap.hint && text.includes(cap.hint.toLowerCase())) score += 1;
+  if (cap.label) {
+    const label = cap.label.toLowerCase();
+    if (label.includes(text)) score += 2;
+    if (text.includes(label)) score += 1;
+  }
+  if (cap.hint && cap.hint.toLowerCase().includes(text)) score += 1;
   return score;
 }
 
