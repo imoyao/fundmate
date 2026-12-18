@@ -134,10 +134,16 @@ function onAskInline(): void {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+
+  /* grid 项默认 stretch，外层行高取同排最高的卡；wrap 吃满行高后，下面的
+     按钮 flex:1 才能把「边框盒」拉到同一高度。少这一句时 hint 行数不同的卡
+     底边参差（2026-12-18 用户问「卡片高度完全由内容撑起会很糟」的那一幕）。 */
+  height: 100%;
 }
 
 .chat-cap {
   display: flex;
+  flex: 1 1 auto;
   gap: var(--space-3);
   align-items: flex-start;
   width: 100%;
