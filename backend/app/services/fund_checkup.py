@@ -16,10 +16,12 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.money import Money
 from app.services.fund_compare import CAVEATS, COMPARE_METRICS, _number, _risk_snapshot
 from app.services.fund_risk_ranking import peer_percentiles_for
 
@@ -77,6 +79,86 @@ def _fund_symbols(holding: Sequence[str], watchlist: Sequence[str]) -> Tuple[Lis
         if code:
             source[code] = 'both' if code in source else 'watchlist'
     return sorted(source)[:MAX_ITEMS], source
+
+
+def holdings_by_fund(
+    user_db: Session,
+    *,
+    family_id: Optional[int],
+    today: Optional[date] = None,
+) -> Dict[str, Dict[str, Any]]:
+    """按基金裸码汇总当前家庭的真实持仓（user 域，只读）。
+
+    「当前持仓」一律走 ``common.position_scope.active_holdings``：E 账户 ``shadow``
+    镜像行与已清仓 ``cleared`` 行都不得进统计。市值逐行走唯一口径
+    ``position_valuation.market_value_cents``（处理人工覆盖与 balance 模式），
+    成本走 ``Money.multiply_price_quantity``（价格 0.0001 元 × 份额 0.0001 份 → 分）。
+
+    没有有效份额且市值为 0 的标的不产出条目（前端拿到 ``None`` 即降级为「—」）。
+    只收 ``asset_type='fund'``：6 位股票代码与基金裸码同形，不能混进基金汇总。
+    """
+    from app.domains.positions.models import Position
+    from app.services.common.position_scope import active_holdings
+    from app.services.position_valuation import market_value_cents
+
+    if family_id is None:
+        return {}
+    base = today or date.today()
+    rows = (
+        active_holdings(user_db.query(Position))
+        .filter(
+            Position.family_id == family_id,
+            func.lower(Position.asset_type) == 'fund',
+        )
+        .all()
+    )
+    buckets: Dict[str, Dict[str, Any]] = {}
+    for pos in rows:
+        code = _bare_fund_code(pos.symbol)
+        if not code:
+            continue
+        bucket = buckets.setdefault(
+            code,
+            {
+                'value_cents': 0,
+                'cost_cents': 0,
+                'quantity_units': 0,
+                'accounts': set(),
+                'first_date': None,
+            },
+        )
+        bucket['value_cents'] += market_value_cents(pos)
+        bucket['cost_cents'] += Money.multiply_price_quantity(pos.avg_price or 0, pos.quantity or 0)
+        bucket['quantity_units'] += pos.quantity or 0
+        account = (pos.account_name or '').strip()
+        if account:
+            bucket['accounts'].add(account)
+        confirmed = pos.confirm_date
+        if isinstance(confirmed, date):
+            first = bucket['first_date']
+            if first is None or confirmed < first:
+                bucket['first_date'] = confirmed
+
+    result: Dict[str, Dict[str, Any]] = {}
+    for code, bucket in buckets.items():
+        if not bucket['quantity_units'] and not bucket['value_cents']:
+            continue
+        quantity = Money.min_unit_to_shares(bucket['quantity_units'])
+        value_yuan = Money.cents_to_yuan(bucket['value_cents'])
+        cost_yuan = Money.cents_to_yuan(bucket['cost_cents'])
+        pnl = value_yuan - cost_yuan
+        first = bucket['first_date']
+        result[code] = {
+            'market_value': round(value_yuan, 2),
+            'pnl': round(pnl, 2),
+            # 百分数口径：18.40 表示 +18.40%（与 checkupModel.formatRate 同语义）。
+            'pnl_percent': round(pnl / cost_yuan * 100, 2) if cost_yuan else None,
+            'quantity': round(quantity, 4),
+            'cost_price': round(cost_yuan / quantity, 4) if quantity else None,
+            'accounts': sorted(bucket['accounts']),
+            'holding_days': (base - first).days if first else None,
+        }
+    return result
 
 
 def _fund_meta(db: Session, codes: Sequence[str]) -> Dict[str, Dict[str, Any]]:
@@ -171,9 +253,15 @@ def build_checkup(
     *,
     holding: Sequence[str],
     watchlist: Sequence[str],
+    holdings: Optional[Mapping[str, Mapping[str, Any]]] = None,
     today: Optional[date] = None,
 ) -> Dict[str, Any]:
-    """组装体检结果；任何维度缺数都用 None/空列表降级，不中断整批。"""
+    """组装体检结果；任何维度缺数都用 None/空列表降级，不中断整批。
+
+    ``holdings`` 是 user 域已算好的「裸码 → 持仓摘要」（``holdings_by_fund`` 的产物）：
+    市场域与用户域不做跨域 join，持仓汇总由调用方先取、再按码贴到条目上。
+    没有对应条目（仅自选 / 无有效持仓 / 显式 symbols 查询）时为 ``None``。
+    """
     base = today or date.today()
     codes, source = _fund_symbols(holding, watchlist)
     if not codes:
@@ -221,6 +309,8 @@ def build_checkup(
                 # 分组字段：异常优先排序 + 前端默认视图/折叠区派生（2026-12-17）。
                 'is_abnormal': bool(abnormal_flags),
                 'abnormal_labels': abnormal_flags,
+                # 持仓摘要：仅当该码在家庭当前持仓里（source=holding/both）才有值。
+                'holding': dict(holdings[code]) if holdings and code in holdings else None,
             }
         )
 
@@ -249,4 +339,4 @@ def build_checkup(
     }
 
 
-__all__ = ['build_checkup']
+__all__ = ['build_checkup', 'holdings_by_fund']

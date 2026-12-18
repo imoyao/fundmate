@@ -1,6 +1,10 @@
-<!-- 体检结果表格（2026-12-17）：异常组与其余组共用，行数据由调用方分页后传入。 -->
+<!-- 体检结果表格（2026-12-18）：异常组与其余组共用，行数据由调用方分页后传入。 -->
 <script setup lang="ts">
-import type { FundCheckupItem } from "@/api/products/fundCheckup";
+import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import type {
+  FundCheckupHolding,
+  FundCheckupItem
+} from "@/api/products/fundCheckup";
 import {
   DASH,
   formatPercentile,
@@ -8,6 +12,7 @@ import {
   formatScale,
   formatTenure
 } from "../checkupModel";
+import CheckupHoldingCell from "./CheckupHoldingCell.vue";
 
 defineOptions({ name: "CheckupTable" });
 
@@ -34,6 +39,17 @@ function peerLabel(row: FundCheckupItem): string {
   return formatPercentile(row.peer_percentile?.sharpe);
 }
 
+function rateClass(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value) || value === 0) {
+    return "";
+  }
+  return value > 0 ? "num--rise" : "num--fall";
+}
+
+function holdingOf(row: unknown): FundCheckupHolding | null {
+  return asRow(row).holding;
+}
+
 /** el-table 插槽行类型是 DefaultRow（不含业务字段），渲染前收窄回体检行类型：
  *  收窄只在这一处，模板里不再散落类型断言（对齐 FundRankingTable.asRow）。 */
 function asRow(row: unknown): FundCheckupItem {
@@ -44,24 +60,24 @@ function asRow(row: unknown): FundCheckupItem {
 <template>
   <div class="checkup-table">
     <el-table :data="rows" row-key="symbol" class="checkup-table__el">
-      <el-table-column
-        prop="fund_name"
-        label="基金"
-        min-width="200"
-        fixed="left"
-      >
+      <el-table-column label="基金" width="224" fixed="left">
         <template #default="{ row }">
-          <button
-            type="button"
-            class="checkup-table__name"
+          <el-button
+            link
+            class="checkup-table__product"
             @click="emit('open', asRow(row).symbol)"
           >
-            {{ asRow(row).fund_name || asRow(row).symbol }}
-          </button>
+            <ProductDisplay
+              compact
+              :name="asRow(row).fund_name || asRow(row).symbol"
+              :symbol="asRow(row).symbol"
+              type-label="基金"
+            />
+          </el-button>
         </template>
       </el-table-column>
 
-      <el-table-column label="关注标签" min-width="220">
+      <el-table-column label="关注标签" min-width="200">
         <template #default="{ row }">
           <span
             v-if="asRow(row).abnormal_labels.length"
@@ -79,29 +95,31 @@ function asRow(row: unknown): FundCheckupItem {
         </template>
       </el-table-column>
 
-      <el-table-column label="年化" min-width="100" align="right">
+      <el-table-column label="持仓" min-width="180" align="right">
         <template #default="{ row }">
-          <span
-            :class="
-              asRow(row).metrics.annual_return > 0 ? 'num--rise' : 'num--fall'
-            "
-          >
+          <CheckupHoldingCell :holding="holdingOf(row)" />
+        </template>
+      </el-table-column>
+
+      <el-table-column label="年化" min-width="96" align="right">
+        <template #default="{ row }">
+          <span :class="rateClass(asRow(row).metrics.annual_return)">
             {{ formatRate(asRow(row).metrics.annual_return) }}
           </span>
         </template>
       </el-table-column>
 
-      <el-table-column label="最大回撤" min-width="110" align="right">
+      <el-table-column label="最大回撤" min-width="100" align="right">
         <template #default="{ row }">{{
           formatRate(asRow(row).metrics.max_drawdown)
         }}</template>
       </el-table-column>
 
-      <el-table-column label="同类分位" min-width="100" align="right">
+      <el-table-column label="同类分位" min-width="96" align="right">
         <template #default="{ row }">{{ peerLabel(asRow(row)) }}</template>
       </el-table-column>
 
-      <el-table-column label="规模" min-width="100" align="right">
+      <el-table-column label="规模" min-width="90" align="right">
         <template #default="{ row }">
           {{
             asRow(row).data_status === "ok"
@@ -111,7 +129,7 @@ function asRow(row: unknown): FundCheckupItem {
         </template>
       </el-table-column>
 
-      <el-table-column label="任期" min-width="90" align="right">
+      <el-table-column label="任期" min-width="80" align="right">
         <template #default="{ row }">{{ dailyTenure(asRow(row)) }}</template>
       </el-table-column>
     </el-table>
@@ -129,13 +147,24 @@ function asRow(row: unknown): FundCheckupItem {
 </template>
 
 <style scoped>
-.checkup-table__name {
+/* 产品单元格：整块（名称 + 代码）可点，把 el-button 重置成撑满列宽的容器；
+   下划线只落在名称上（ProductDisplay 内部类走 :deep），作为 hover 反馈。 */
+.checkup-table__product {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
   padding: 0;
-  font: inherit;
-  color: var(--brand-ink);
-  cursor: pointer;
-  background: transparent;
-  border: none;
+  text-align: left;
+}
+
+.checkup-table__product :deep(.product-cell) {
+  flex: 1;
+  min-width: 0;
+}
+
+.checkup-table__product:hover :deep(.product-name) {
+  text-decoration: underline;
 }
 
 .checkup-table__labels {

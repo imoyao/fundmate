@@ -13,7 +13,7 @@ import pytest
 
 from app.core.db_factory import market_session_factory
 from app.domains.funds.models import Fund, FundRiskMetrics
-from app.services.fund_checkup import build_checkup
+from app.services.fund_checkup import build_checkup, holdings_by_fund
 from app.services.sync.jobs.fund_risk_metrics_job import CALIBER_VERSION
 
 URL = '/api/products/fund-checkup/'
@@ -141,6 +141,130 @@ class TestBuildCheckup:
         assert result['items'][0]['metrics']['sharpe'] is None
 
 
+class TestHoldingsByFund:
+    """user 域持仓汇总：只认 active 基金持仓，跨账户/跨日期合并。"""
+
+    def test_aggregates_across_accounts(self, db, make_position):
+        make_position(
+            symbol='000001',
+            asset_type='fund',
+            account_name='天天基金',
+            quantity=100.0,
+            avg_price=1.0,
+            current_price=1.2,
+            confirm_date=date(2026, 1, 1),
+        )
+        make_position(
+            symbol='000001',
+            asset_type='fund',
+            account_name='支付宝',
+            quantity=50.0,
+            avg_price=1.2,
+            current_price=1.2,
+            confirm_date=date(2026, 2, 1),
+        )
+        summary = holdings_by_fund(db, family_id=1, today=date(2026, 3, 1))['000001']
+        assert summary['market_value'] == pytest.approx(180.0)
+        assert summary['pnl'] == pytest.approx(20.0)
+        assert summary['pnl_percent'] == pytest.approx(12.5)
+        assert summary['quantity'] == pytest.approx(150.0)
+        assert summary['cost_price'] == pytest.approx(1.0667)
+        assert set(summary['accounts']) == {'天天基金', '支付宝'}
+        # 最早确认日起算持有天数（2026-01-01 → 2026-03-01 = 59 天）
+        assert summary['holding_days'] == 59
+
+    def test_excludes_cleared_and_shadow(self, db, make_position):
+        make_position(
+            symbol='000001',
+            asset_type='fund',
+            account_name='天天基金',
+            quantity=100.0,
+            avg_price=1.0,
+            current_price=1.2,
+        )
+        make_position(
+            symbol='000002',
+            asset_type='fund',
+            account_name='天天基金',
+            quantity=0,
+            avg_price=1.0,
+            current_price=1.2,
+            ownership_status='cleared',
+        )
+        make_position(
+            symbol='000009',
+            asset_type='fund',
+            account_name='基金E账户',
+            quantity=100.0,
+            avg_price=1.0,
+            current_price=1.2,
+            ownership_status='shadow',
+        )
+        summary = holdings_by_fund(db, family_id=1)
+        assert '000001' in summary
+        assert '000002' not in summary
+        assert '000009' not in summary
+
+    def test_only_fund_asset_type_and_family_scope(self, db, make_position):
+        make_position(
+            symbol='600519',
+            asset_type='stock',
+            account_name='券商',
+            quantity=100.0,
+            avg_price=10.0,
+            current_price=12.0,
+        )
+        make_position(
+            symbol='000001',
+            asset_type='fund',
+            account_name='别人家',
+            quantity=100.0,
+            avg_price=1.0,
+            current_price=1.2,
+            family_id=2,
+        )
+        assert holdings_by_fund(db, family_id=1) == {}
+
+    def test_none_family_returns_empty(self, db):
+        assert holdings_by_fund(db, family_id=None) == {}
+
+    def test_build_checkup_attaches_holding_only_for_held_items(self, db, make_position):
+        make_position(
+            symbol='000001',
+            asset_type='fund',
+            account_name='天天基金',
+            quantity=100.0,
+            avg_price=1.0,
+            current_price=1.2,
+        )
+        holdings = holdings_by_fund(db, family_id=1)
+        with closing(market_session_factory()()) as market_db:
+            result = build_checkup(
+                market_db,
+                holding=['000001'],
+                watchlist=['000001', '000002'],
+                holdings=holdings,
+            )
+        by_symbol = {item['symbol']: item for item in result['items']}
+        assert by_symbol['000001']['source'] == 'both'
+        assert by_symbol['000001']['holding']['market_value'] == pytest.approx(120.0)
+        assert by_symbol['000002']['source'] == 'watchlist'
+        assert by_symbol['000002']['holding'] is None
+
+    def test_explicit_symbols_have_no_holding(self, db, make_position):
+        make_position(
+            symbol='000001',
+            asset_type='fund',
+            account_name='天天基金',
+            quantity=100.0,
+            avg_price=1.0,
+            current_price=1.2,
+        )
+        with closing(market_session_factory()()) as market_db:
+            result = build_checkup(market_db, holding=[], watchlist=['000001'])
+        assert result['items'][0]['holding'] is None
+
+
 class TestEndpoint:
     def test_anonymous_returns_empty_honest_state(self, client):
         resp = client.get(f'{URL}?symbols=MGR_x')
@@ -148,3 +272,50 @@ class TestEndpoint:
         body = resp.get_json()['data']
         assert body['items'] == []
         assert body['coverage']['requested'] == 0
+
+    def test_explicit_symbols_query_has_no_holding(self, client, db, make_position):
+        make_position(
+            symbol='000001',
+            asset_type='fund',
+            account_name='天天基金',
+            quantity=100.0,
+            avg_price=1.0,
+            current_price=1.2,
+        )
+        resp = client.get(f'{URL}?symbols=000001')
+        assert resp.status_code == 200
+        item = resp.get_json()['data']['items'][0]
+        assert item['symbol'] == '000001'
+        assert item['source'] == 'watchlist'
+        assert item['holding'] is None
+
+    def test_authenticated_endpoint_attaches_holding(self, client, db, make_position):
+        from app.domains.families.models import Family
+        from app.domains.users.models import User
+
+        if db.query(Family).filter(Family.id == 1).first() is None:
+            db.add(Family(id=1, name='测试家庭1'))
+            db.flush()
+        user = User(
+            supabase_id='fund-checkup-user',
+            family_id=1,
+            role='member',
+            username='fund_checkup_user',
+            is_active=1,
+        )
+        db.add(user)
+        db.commit()
+        make_position(
+            symbol='000001',
+            asset_type='fund',
+            account_name='天天基金',
+            quantity=100.0,
+            avg_price=1.0,
+            current_price=1.2,
+        )
+        resp = client.get(URL, headers={'X-User-Id': str(user.id)})
+        assert resp.status_code == 200
+        item = resp.get_json()['data']['items'][0]
+        assert item['symbol'] == '000001'
+        assert item['source'] == 'holding'
+        assert item['holding']['market_value'] == pytest.approx(120.0)
