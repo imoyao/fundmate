@@ -491,3 +491,65 @@ test("输入区悬停只在胶囊边框上表达：内层 textarea 不得再描�
   // ② 反馈仍要在：胶囊自己的边框变了
   expect(hovered.pillBorder).not.toBe(idle.pillBorder);
 });
+
+/**
+ * 2026-12-18 用户反馈「输入的问题量大时输入框畸变」：旧实现一行 flex + 贴底，
+ * textarea 长高后开关/发送吊在胶囊底边、滚动条带箭头、文字被挤成窄列。
+ * 判据只量几何：多行时切成两行卡片（文本独占第一行、工具条第二行），
+ * 圆角从 pill 降为 md；清空后又回到 44px 胶囊。
+ */
+test("多行输入切成两行卡片，不再挤成畸形胶囊", async ({
+  page,
+  context,
+  baseURL
+}) => {
+  await injectSupabaseSession(context, baseURL!);
+  await mockNoBanner(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/#/agent/chat");
+  await expect(page.getByPlaceholder(/Enter 发送/)).toBeVisible();
+  await settle(page);
+
+  const ta = page.locator(".chat-input-pill textarea");
+  await ta.fill(
+    [
+      "为什么涨的时候总怕利润回吐",
+      "跌的时候又总想早点回本",
+      "如果要设置一套纪律应该怎么设置",
+      "请按账户里的真实数据回答"
+    ].join("\n")
+  );
+  const pill = page.locator(".chat-input-pill");
+  await expect(pill).toHaveClass(/chat-input-pill--multiline/);
+
+  const multi = await page.evaluate(() => {
+    const box = (s: string) => {
+      const r = document.querySelector(s)!.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    };
+    const pillEl = document.querySelector(".chat-input-pill") as HTMLElement;
+    return {
+      field: box(".chat-input-pill textarea"),
+      cap: box(".chat-cap-btn"),
+      send: box(".chat-send"),
+      radius: parseFloat(getComputedStyle(pillEl).borderTopLeftRadius)
+    };
+  });
+
+  // 工具条整行落在文本区下方，而不是吊在胶囊底边/和文字挤在同一行
+  expect(multi.cap.top).toBeGreaterThan(multi.field.bottom - 2);
+  expect(multi.send.top).toBeGreaterThan(multi.field.bottom - 2);
+  expect(Math.abs(multi.cap.top - multi.send.top)).toBeLessThanOrEqual(2);
+  // 圆角降为 md（12px），不再是 pill（9999px 会被夹到半高）
+  expect(multi.radius).toBeLessThanOrEqual(16);
+
+  await ta.fill("");
+  await expect(pill).not.toHaveClass(/chat-input-pill--multiline/);
+  const single = await page.evaluate(() => {
+    const r = document
+      .querySelector(".chat-input-pill")!
+      .getBoundingClientRect();
+    return Math.round(r.height);
+  });
+  expect(single).toBe(44);
+});
