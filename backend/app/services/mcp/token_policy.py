@@ -28,11 +28,22 @@
 from typing import Optional
 
 #: 用户可自带凭据连接的 provider（数据连接页上架的服务）。
-USER_CONNECTABLE: frozenset[str] = frozenset({'tzzb', 'qieman', 'wind'})
+#: ETF/指数数据四家（htbr/efund/etfirst/fsfund）同样开放用户自带 Key：
+#: 用户上下文调用烧自己的额度，后台批量 job 无身份走系统 Key（见 etf_connectors.service）。
+USER_CONNECTABLE: frozenset[str] = frozenset({'tzzb', 'qieman', 'wind', 'htbr', 'efund', 'etfirst', 'fsfund'})
 
 #: 卡片 provider → 展示名（能力卡的「需连接 X」与数据连接页同口径）。
 #: ``ttfund`` 是扫码登录连接器（不在 MCP provider 注册表里），同样是用户自带凭据。
-CARD_NAMES: dict[str, str] = {'tzzb': '同花顺投资账本', 'qieman': '且慢', 'wind': '万得', 'ttfund': '天天基金'}
+CARD_NAMES: dict[str, str] = {
+    'tzzb': '同花顺投资账本',
+    'qieman': '且慢',
+    'wind': '万得',
+    'ttfund': '天天基金',
+    'htbr': '华泰柏瑞ETF',
+    'efund': '易方达指数直通车',
+    'etfirst': '南方基金ETFirst',
+    'fsfund': '华宝基金ETF指数',
+}
 
 #: 分域别名 → 用户实际连接的那张卡。
 CREDENTIAL_ALIAS: dict[str, str] = {
@@ -69,7 +80,15 @@ def card_name(provider: str) -> str:
 
 
 #: provider → 用户连接页上的卡片 key（能力卡「去连接」跳转用，与 provider 同名）。
-CONNECT_CARD = {'tzzb': 'tzzb', 'qieman': 'qieman', 'wind': 'wind'}
+CONNECT_CARD = {
+    'tzzb': 'tzzb',
+    'qieman': 'qieman',
+    'wind': 'wind',
+    'htbr': 'htbr',
+    'efund': 'efund',
+    'etfirst': 'etfirst',
+    'fsfund': 'fsfund',
+}
 
 
 def connect_card(provider: str) -> Optional[str]:

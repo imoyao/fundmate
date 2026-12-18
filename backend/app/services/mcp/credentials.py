@@ -49,6 +49,12 @@ _TOKEN_ENV = {
     # 见基行事 MCP（经理画像/分年度业绩）：平台公开行情，系统 Token 共享。
     # 复用 .env 既有的 FUNDFOF_MCP_TOKEN（sfg_ 前缀，与 fundfof 公开接口同源）。
     'seefundgo': 'FUNDFOF_MCP_TOKEN',
+    # ETF/指数数据 REST 连接器（华泰/易方达/南方/华宝，见 services/etf_connectors）。
+    # 公开市场数据：后台批量 job 用系统 Key；用户上下文调用用 resolve_token 走用户自己 Key。
+    'htbr': 'HTBR_ETF_API_KEY',
+    'efund': 'EFUND_INDEX_HUB_API_KEY',
+    'etfirst': 'ETFIRST_API_KEY',
+    'fsfund': 'HUABAO_ETF_API_KEY',
 }
 
 
