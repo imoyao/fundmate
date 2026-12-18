@@ -65,6 +65,8 @@ class TestLoadConfig:
             'fund_valuation_snapshot',
             'fund_valuation_reconcile',
             'nav_backfill',
+            # 港股名录补录：本地零请求，必须早于 price_history（按 securities.symbol 查映射）
+            'hk_security',
             'price_history',
             'index_daily',
             'position_price',
@@ -214,6 +216,8 @@ class TestLoadConfig:
             'fund_valuation_snapshot',
             'fund_valuation_reconcile',
             'nav_backfill',
+            # 港股名录补录：自有开关，关 advisor 不影响它；早于 price_history
+            'hk_security',
             'price_history',
             'index_daily',
             'position_price',
@@ -272,6 +276,8 @@ class TestLoadConfig:
             'fund_valuation_snapshot',
             'fund_valuation_reconcile',
             'nav_backfill',
+            # 港股名录补录有自有开关，不随 price_history 一起关；排在快照之前
+            'hk_security',
             # #2817：上面关掉的是 advisor_portfolio，净值序列 job 有自己的开关，仍在列表里
             'advisor_portfolio_nav',
             'fund_style',
