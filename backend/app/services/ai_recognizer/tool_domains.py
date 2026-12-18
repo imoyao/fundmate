@@ -25,6 +25,7 @@ import re
 from typing import Dict, Tuple
 
 from app.services.ai_recognizer.tools_connector import CONNECTOR_TOOLS
+from app.services.ai_recognizer.tools_etf import ETF_TOOLS
 from app.services.ai_recognizer.tools_mcp import MCP_TOOLS
 
 #: 常驻工具（不参与域判断）：账户总览 + 组合绩效，任何提问都保留。
@@ -64,6 +65,8 @@ DOMAIN_TOOLS: Dict[str, Tuple[str, ...]] = {
     'mcp': tuple(MCP_TOOLS),
     # 天天基金只读分析（走用户自己的授权与额度；白名单派生自 tools_connector）
     'connector': tuple(CONNECTOR_TOOLS),
+    # ETF/指数数据只读分析（走用户自己的 API Key；白名单派生自 tools_etf）
+    'etf': tuple(ETF_TOOLS),
 }
 
 #: 域线索（顺序无关，可多域同时命中）。
@@ -100,6 +103,14 @@ DOMAIN_CUES: Dict[str, 're.Pattern[str]'] = {
     # 天天基金分析能力：窄线索，命中才装 6 个只读工具（未命中由 fail-open 全量兜底）。
     # 「天天」是强信号；基金/股票/净值等通用词归 fund/market 域，不在这里重复收。
     'connector': re.compile(r'天天基金|天天|ttfund|天天自选'),
+    # ETF/指数数据能力：只收这些工具独有的能力名词；「基金/收益/估值」等通用词归
+    # fund/market/mcp 域，避免命中就把 8 条外部 schema 全装进来。
+    'etf': re.compile(
+        r'ETF|etf|IOPV|iopv|溢折率|折溢价|升贴水|申赎清单|PCF|pcf'
+        r'|基金经理评分|经理评分|经理画像|经理观点|季报观点'
+        r'|市场热点|今日风口|阶段主线|快讯看盘'
+        r'|华泰柏瑞|易方达指数|ETFirst|华宝.*ETF'
+    ),
 }
 
 #: 域 → 中文名（日志 / 测试可读性）
@@ -110,6 +121,7 @@ DOMAIN_LABELS: Dict[str, str] = {
     'macro': '宏观',
     'mcp': 'MCP外部能力',
     'connector': '天天基金分析',
+    'etf': 'ETF与指数数据',
 }
 
 #: 工具 → 能力全景短标签。为什么集中在这里而不是各工具元数据里：全景是**派生**的
@@ -144,6 +156,8 @@ TOOL_LABELS: Dict[str, str] = {
 TOOL_LABELS.update({name: spec.label + f'（MCP/{spec.provider}）' for name, spec in MCP_TOOLS.items()})
 # 天天基金分析工具短标签派生自 tools_connector.CONNECTOR_TOOLS
 TOOL_LABELS.update({name: spec.label + '（天天基金）' for name, spec in CONNECTOR_TOOLS.items()})
+# ETF/指数数据工具短标签派生自 tools_etf.ETF_TOOLS
+TOOL_LABELS.update({name: spec.label + '（ETF数据）' for name, spec in ETF_TOOLS.items()})
 
 #: 能力全景的分段序（``catalog_render`` 派生渲染用，见 ``render_capability_panorama``）。
 #: 逐项引用上面的常量**拼出来**而非另抄一份名单——新增域只要进 DOMAIN_LABELS/DOMAIN_TOOLS，
@@ -155,6 +169,7 @@ PANORAMA_ORDER: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ('宏观', DOMAIN_TOOLS['macro']),
     ('投研增强（MCP外部能力）', DOMAIN_TOOLS['mcp']),
     ('天天基金分析（需授权）', DOMAIN_TOOLS['connector']),
+    ('ETF与指数数据（需授权）', DOMAIN_TOOLS['etf']),
 )
 
 __all__ = ['CORE_TOOLS', 'DOMAIN_CUES', 'DOMAIN_LABELS', 'DOMAIN_TOOLS', 'PANORAMA_ORDER', 'TOOL_LABELS']

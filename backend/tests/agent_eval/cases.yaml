@@ -4,7 +4,8 @@
 # D151 增 time 相对时间 2 条 → 58；PR #3526 增 txn 逐笔交易流水 3 条 → 61；
 # 天天基金只读分析工具桥增 connector 6 条（每个新工具钉一条路由）→ 67；
 # #3731 Skill 桥接增 skill 2 条（路由命中 + 越界拦截）→ 69；
-# #3733 任期切分收益增 tenure 1 条（新工具路由覆盖）→ 70）
+# #3733 任期切分收益增 tenure 1 条（新工具路由覆盖）→ 70；
+# ETF/指数数据连接器增 etf 8 条（每个新工具钉一条路由）→ 78）
 # 注意：skill-01 的端到端命中需 `SKILLS_ENABLED=1` 且对应 Skill 包已入库（首批见 #3732）。
 #
 # 用法：pdm run python scripts/agent_eval.py [--tag <tag>] [--limit N] [--delay 秒] [--keep]
@@ -796,3 +797,45 @@ cases:
     turns: ['这只基金历任基金经理任期内的收益分别是多少']
     tags: [fund, result]
     expect: { status: result, tool: get_manager_tenure_returns }
+
+  # ── etf：ETF/指数数据连接器 8 条（2026-12-18，每个新工具钉一条路由）──
+  # 走用户自己的 API Key，未接入返回引导信封；只验选对工具，不挂数值。
+  - id: etf-01
+    turns: ['华泰柏瑞给张坤的经理评分和同类排名是多少']
+    tags: [etf, result]
+    expect: { status: result, tool: htbr_manager_image }
+
+  - id: etf-02
+    turns: ['张坤最新季报里对市场的观点原文能给我看看吗']
+    tags: [etf, result]
+    expect: { status: result, tool: htbr_manager_viewpoint }
+
+  - id: etf-03
+    turns: ['帮我按规模从大到小筛一批 ETF']
+    tags: [etf, result]
+    expect: { status: result, tool: efund_etf_screen }
+
+  - id: etf-04
+    turns: ['601398 和 601939 这两只股票被哪些 ETF 重仓']
+    tags: [etf, result]
+    expect: { status: result, tool: efund_stock_to_etf }
+
+  - id: etf-05
+    turns: ['查一下现在 ETF 的实时行情和溢折率']
+    tags: [etf, result]
+    expect: { status: result, tool: etfirst_realtime }
+
+  - id: etf-06
+    turns: ['今天市场热点和风口板块有哪些']
+    tags: [etf, result]
+    expect: { status: result, tool: etfirst_market_heat }
+
+  - id: etf-07
+    turns: ['华宝这个指数数据服务现在有哪些可用接口']
+    tags: [etf, result]
+    expect: { status: result, tool: fsfund_list_apis }
+
+  - id: etf-08
+    turns: ['看一下华宝 INF_FUND_INFO 接口的入参和出参结构']
+    tags: [etf, result]
+    expect: { status: result, tool: fsfund_schema }

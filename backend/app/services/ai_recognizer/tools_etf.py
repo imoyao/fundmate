@@ -11,7 +11,7 @@ REST + 静态 Key。能力白名单从 ``CAPABILITIES`` 派生：只暴露 ``bat
 """
 
 import json
-from typing import Callable, List
+from typing import Callable, Dict, List, NamedTuple
 
 from loguru import logger
 
@@ -21,48 +21,56 @@ from app.services.mcp.errors import McpUserTokenMissing
 RESULT_CAP = 8000
 _AUTH_HINT = '这项分析需要先接入对应的数据服务（消耗你自己的调用额度）。请在「数据连接」页连接相应服务后，再问一次。'
 
-# Agent 工具的业务参数 schema（按能力 key 索引；口径以各家 SKILL.md 为准）。
-# 只列高频只读分析能力，参数尽量宽松（string/integer），具体口径由上游校验。
-_TOOL_PARAMS = {
-    'htbr_pcf': {
-        'fundCode': {'type': 'string', 'description': 'ETF 代码（6位），如 581090'},
-        'beginDate': {'type': 'string', 'description': '区间起点 yyyy-MM-dd（可选）'},
-        'endDate': {'type': 'string', 'description': '区间终点 yyyy-MM-dd（可选）'},
-    },
-    'htbr_index_valuation': {
-        'indexObject': {'type': 'string', 'description': '指数内码（如 3145=沪深300，先解析）'},
-        'beginDate': {'type': 'string', 'description': '近几个交易日起点，收窄区间取最新估值'},
-        'endDate': {'type': 'string', 'description': '近几个交易日终点'},
-    },
-    'htbr_manager_image': {
-        'typeCodes': {'type': 'string', 'description': '管理类型代码，默认 999=全部基金'},
-        'personalCodes': {'type': 'string', 'description': '基金经理代码（正整数）'},
-    },
-    'htbr_manager_viewpoint': {
-        'personalCodes': {'type': 'string', 'description': '基金经理代码（正整数）'},
-    },
-    'efund_etf_screen': {
-        'keyword': {'type': 'string', 'description': '关键词（可选）'},
-        'sortField': {
-            'type': 'string',
-            'description': '排序字段：fundScale/changeRate/PETtm/dividendYield/netInflow1M 等',
+
+class EtfToolSpec(NamedTuple):
+    label: str  # 能力全景短标签（与 CONNECTOR_TOOLS 同款派生）
+    properties: Dict[str, dict]  # 业务参数 JSON schema（口径以各家 SKILL.md 为准）
+
+
+#: Agent 工具准入真源（key = CAPABILITIES.key，只列非 batchable 的分析型能力）。
+#: 工具名/标签/参数的唯一真源：域表、能力全景、评估覆盖都从这里派生，避免多处手抄漂移。
+ETF_TOOLS: Dict[str, EtfToolSpec] = {
+    'htbr_manager_image': EtfToolSpec(
+        '华泰经理评分',
+        {
+            'typeCodes': {'type': 'string', 'description': '管理类型代码，默认 999=全部基金'},
+            'personalCodes': {'type': 'string', 'description': '基金经理代码（正整数）'},
         },
-        'sortOrder': {'type': 'string', 'description': 'asc / desc'},
-        'pageSize': {'type': 'integer', 'description': '条数，默认 10'},
-    },
-    'efund_stock_to_etf': {
-        'stockCodes': {'type': 'string', 'description': '重仓股代码，逗号分隔，如 601398,601939'},
-    },
-    'etfirst_realtime': {
-        'type': {'type': 'string', 'description': '列表类型（如 2=ETF）'},
-        'pageNo': {'type': 'integer', 'description': '页码，默认 1'},
-        'pageSize': {'type': 'integer', 'description': '每页条数，默认 10'},
-    },
-    'etfirst_market_heat': {},
-    'fsfund_list_apis': {},
-    'fsfund_schema': {
-        'path': {'type': 'string', 'description': '接口名（如 INF_FUND_INFO），先 list_apis'},
-    },
+    ),
+    'htbr_manager_viewpoint': EtfToolSpec(
+        '华泰经理观点',
+        {'personalCodes': {'type': 'string', 'description': '基金经理代码（正整数）'}},
+    ),
+    'efund_etf_screen': EtfToolSpec(
+        '易方达ETF筛选',
+        {
+            'keyword': {'type': 'string', 'description': '关键词（可选）'},
+            'sortField': {
+                'type': 'string',
+                'description': '排序字段：fundScale/changeRate/PETtm/dividendYield/netInflow1M 等',
+            },
+            'sortOrder': {'type': 'string', 'description': 'asc / desc'},
+            'pageSize': {'type': 'integer', 'description': '条数，默认 10'},
+        },
+    ),
+    'efund_stock_to_etf': EtfToolSpec(
+        '易方达个股反查ETF',
+        {'stockCodes': {'type': 'string', 'description': '重仓股代码，逗号分隔，如 601398,601939'}},
+    ),
+    'etfirst_realtime': EtfToolSpec(
+        '南方实时行情',
+        {
+            'type': {'type': 'string', 'description': '列表类型（如 2=ETF）'},
+            'pageNo': {'type': 'integer', 'description': '页码，默认 1'},
+            'pageSize': {'type': 'integer', 'description': '每页条数，默认 10'},
+        },
+    ),
+    'etfirst_market_heat': EtfToolSpec('南方市场热点', {}),
+    'fsfund_list_apis': EtfToolSpec('华宝接口清单', {}),
+    'fsfund_schema': EtfToolSpec(
+        '华宝接口Schema',
+        {'path': {'type': 'string', 'description': '接口名（如 INF_FUND_INFO），先 list_apis'}},
+    ),
 }
 
 
@@ -73,7 +81,7 @@ def _make_executor(capability: str, provider: str) -> Callable[[dict], str]:
         user_id = merged.get('user_id')
         if not user_id:
             raise McpUserTokenMissing('无法确定当前用户身份，请重新登录后重试', provider=provider)
-        params = {k: v for k, v in merged.items() if k in _TOOL_PARAMS.get(capability, {})}
+        params = {k: v for k, v in merged.items() if k in ETF_TOOLS.get(capability, EtfToolSpec('', {})).properties}
         logger.info('[agent.etf] invoke user_id={} capability={} params={}', user_id, capability, sorted(params))
         try:
             result = invoke_etf(capability, params, user_id=str(user_id))
@@ -93,17 +101,17 @@ def install_etf_tools(register: Callable[[str, Callable], None], metadata: List[
     from app.services.mcp.token_policy import card_name
 
     for cap in CAPABILITIES:
-        if cap.batchable or cap.key not in _TOOL_PARAMS:
+        spec = ETF_TOOLS.get(cap.key)
+        if spec is None:
             continue
-        props = _TOOL_PARAMS[cap.key]
         metadata.append(
             {
                 'name': cap.key,
                 'description': f'{cap.summary}（来源：{card_name(cap.provider)}，只读分析）',
-                'parameters': {'type': 'object', 'properties': dict(props), 'required': []},
+                'parameters': {'type': 'object', 'properties': dict(spec.properties), 'required': []},
             }
         )
         register(cap.key, _make_executor(cap.key, cap.provider))
 
 
-__all__ = ['RESULT_CAP', 'install_etf_tools']
+__all__ = ['RESULT_CAP', 'ETF_TOOLS', 'install_etf_tools']
