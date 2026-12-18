@@ -39,7 +39,9 @@
           {{ cap.label }}
           <span v-if="cap.is_new" class="chat-cap__new">新</span>
           <span v-if="locked" class="chat-cap__locked">{{ lockLabel }}</span>
-          <span v-if="cap.provider_name" class="chat-cap__provider">{{ cap.provider_name }}</span>
+          <span v-if="cap.provider_name" class="chat-cap__provider">{{
+            cap.provider_name
+          }}</span>
         </span>
         <span class="chat-cap__hint">{{ cap.hint }}</span>
       </span>
