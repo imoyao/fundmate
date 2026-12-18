@@ -39,6 +39,7 @@ from app.domains.funds.overlap_views import overlap_bp  # noqa: E402
 from app.domains.funds.views import bp as funds_bp  # noqa: E402
 from app.domains.health import bp as health_bp  # noqa: E402
 from app.domains.importers.alias_views import bp as importers_alias_bp  # noqa: E402
+from app.domains.importers.guess_views import bp as importers_guess_bp  # noqa: E402
 from app.domains.importers.duplicate_check_views import bp as importers_duplicate_check_bp  # noqa: E402
 from app.domains.importers.e_account_views import e_account_bp  # noqa: E402
 from app.domains.importers.sell_gap_views import bp as importers_sell_gap_bp  # noqa: E402
@@ -178,6 +179,7 @@ def create_app() -> APIFlask:
     app.register_blueprint(ocr_bp)
     app.register_blueprint(importers_bp)
     app.register_blueprint(importers_alias_bp)
+    app.register_blueprint(importers_guess_bp)
     app.register_blueprint(importers_sell_gap_bp)
     app.register_blueprint(importers_duplicate_check_bp)
     app.register_blueprint(e_account_bp)
