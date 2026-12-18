@@ -70,6 +70,7 @@ from app.services.sync.jobs.fund_style_job import FundStyleSyncJob
 from app.services.sync.jobs.fund_type_job import FundTypeSyncJob
 from app.services.sync.jobs.fund_valuation_reconcile_job import FundValuationReconcileJob
 from app.services.sync.jobs.fund_valuation_snapshot_job import FundValuationSnapshotJob
+from app.services.sync.jobs.hk_security_job import HKSecuritySyncJob
 from app.services.sync.jobs.index_catalog_job import IndexCatalogSyncJob
 from app.services.sync.jobs.index_constituent_job import INDEX_TARGETS, IndexConstituentSyncJob
 from app.services.sync.jobs.index_daily_job import IndexDailySyncJob
@@ -207,6 +208,8 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
     return [
         # ── 第一梯队：用户当天就要看的数据 ──
         ('fund_nav', fund_targets),  # 净值增量同步（核心池）
+        # 港股名录必须先于行情：price_history 按 securities.symbol 查映射，查不到即跳过。
+        ('hk_security', []),
         ('price_history', stock_targets),  # 行情增量同步（核心池）
         ('dividend_split', stock_targets + fund_targets),  # 分红/送股抓取（#1179）
         # #1104：持仓现价回写——必须排在净值/行情之后、资产快照之前：
@@ -448,6 +451,9 @@ class DataSyncOrchestrator:
         # 国家队信号订阅：外部 T+1 源（共享拉一次）+ 逐家庭扫描投递，目标池自订阅表，
         # 不吃 resolve_targets()，targets 被忽略；逐家庭独立 commit。
         self.jobs['nt_signal'] = NtSignalJob(self.db)
+        # 港股名录补录：纯本地从 fund_holdings + watchlist 抽港股候选写 securities，
+        # 零外部请求、自扫目标池；必须在 price_history 之前有记录（否则港股行情被跳过）。
+        self.jobs['hk_security'] = HKSecuritySyncJob(self.db)
 
     # ── 目标代码解析 ──
 

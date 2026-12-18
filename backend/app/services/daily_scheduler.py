@@ -101,6 +101,8 @@ ENV_NAV_ENABLED = 'SCHEDULER_NAV_ENABLED'
 ENV_NAV_CRON = 'SCHEDULER_NAV_CRON'
 ENV_PRICE_HISTORY_ENABLED = 'SCHEDULER_PRICE_HISTORY_ENABLED'
 ENV_PRICE_HISTORY_CRON = 'SCHEDULER_PRICE_HISTORY_CRON'
+ENV_HK_SECURITY_ENABLED = 'SCHEDULER_HK_SECURITY_ENABLED'
+ENV_HK_SECURITY_CRON = 'SCHEDULER_HK_SECURITY_CRON'
 ENV_POSITION_PRICE_ENABLED = 'SCHEDULER_POSITION_PRICE_ENABLED'
 ENV_POSITION_PRICE_CRON = 'SCHEDULER_POSITION_PRICE_CRON'
 ENV_INDEX_DAILY_ENABLED = 'SCHEDULER_INDEX_DAILY_ENABLED'
@@ -227,6 +229,9 @@ DEFAULT_FUND_LEADERBOARD_CRON = '50 21 * * *'
 # 场内日线（#1104）：A 股 15:00 收盘，日线数据盘后发布（ETF 两源当日 K 线常要次日才齐，
 # 由缺口回补在下一次运行时补齐）。**必须早于持仓现价回写**——后者读的就是这里落库的收盘价。
 DEFAULT_PRICE_HISTORY_CRON = '30 17 * * *'
+# 港股名录补录（纯本地零请求）：必须早于 price_history 17:30 —— price_history 按
+# securities.symbol 查映射，港股没有名录记录就被静默跳过。17:00 跑，缺口当天即补。
+DEFAULT_HK_SECURITY_CRON = '0 17 * * *'
 # 持仓现价回写（#1104）：净值走 daily_worth、场内走 price_history，故**必须晚于两者**。
 # 与投顾组合（22:00）错开 15 分钟，避免两个 job 同时抢同一个 DB 会话与磁盘。
 DEFAULT_POSITION_PRICE_CRON = '15 22 * * *'
@@ -410,6 +415,17 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         DEFAULT_NAV_BACKFILL_CRON,
         None,
         '净值缺失流水回填（pending_nav → 官方净值到位后重算份额/成本并清标记）',
+    ),
+    (
+        # 港股名录补录：纯本地从 fund_holdings + watchlist 抽港股，零外部请求。
+        # 必须早于 price_history（17:30）——后者按 securities.symbol 查映射，港股
+        # 无名录记录就被静默跳过。job 自扫目标池、不吃 resolve_targets()，target_kind=None。
+        'hk_security',
+        ENV_HK_SECURITY_ENABLED,
+        ENV_HK_SECURITY_CRON,
+        DEFAULT_HK_SECURITY_CRON,
+        None,
+        '港股名录补录（本地持仓+自选反推，零请求；早于行情）',
     ),
     (
         # 场内日线（#1104）：本机调度原先**不含**本 job，股票行情只靠 CI 每天跑一次，
