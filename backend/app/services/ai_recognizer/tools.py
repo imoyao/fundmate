@@ -249,13 +249,12 @@ def _tool_get_return_attribution(params: dict) -> dict:
             end_date=params.get('end_date'),
         )
         account_names: Dict[int, str] = {}
-        if dimension == 'account':
-            ledger_ids = {r['ledger_id'] for r in attr['positions'] if r['ledger_id'] is not None}
-            if ledger_ids:
-                account_names = {
-                    led.id: led.name
-                    for led in db.query(Ledger).filter(Ledger.id.in_(ledger_ids), Ledger.family_id == family_id).all()
-                }
+        ledger_ids = {r['ledger_id'] for r in attr['positions'] if r['ledger_id'] is not None}
+        if ledger_ids:  # 两种维度都要账户名；ledger_id 原字段保留（评估集断言）
+            account_names = {
+                led.id: led.name
+                for led in db.query(Ledger).filter(Ledger.id.in_(ledger_ids), Ledger.family_id == family_id).all()
+            }
 
     total_cents = Money.yuan_to_cents(attr['total_pnl']) if attr['total_pnl'] is not None else None
 
@@ -285,6 +284,7 @@ def _tool_get_return_attribution(params: dict) -> dict:
                 'name': row['name'],
                 'asset_type': row['asset_type'],
                 'ledger_id': row['ledger_id'],
+                'account_name': account_names.get(row['ledger_id']),
                 'pnl_cents': Money.yuan_to_cents(row['pnl']),
                 'positions_count': 1,
             }
