@@ -115,6 +115,45 @@ describe("relevance / topMatches：触发词匹配", () => {
   });
 });
 
+describe("relevance：模糊搜索（能力名包含输入）", () => {
+  // 真实清单里触发词是完整能力名（如「经理任期收益」），不是「任期」这种短词。
+  // 夹具按真实形态构造，钉住「搜短词能命中长能力名」的用户预期。
+  const catalog = [
+    cap("ttfund_fund_detail", {
+      label: "天天基金详情",
+      triggers: ["天天基金详情", "ttfund_fund_detail"]
+    }),
+    cap("get_manager_tenure_returns", {
+      label: "经理任期收益",
+      triggers: ["经理任期收益", "get_manager_tenure_returns"]
+    }),
+    cap("ownership-mindset", {
+      label: "所有者视角",
+      triggers: ["所有者视角", "买股票就是买公司", "股东思维"]
+    })
+  ];
+
+  it("搜「基金」命中名字里带基金的能力（不必输完整能力名）", () => {
+    expect(topMatches(catalog, "基金")).toEqual([catalog[0]]);
+  });
+
+  it("搜「任期」命中「经理任期收益」（触发词是完整名也能命中）", () => {
+    expect(topMatches(catalog, "任期")).toEqual([catalog[1]]);
+  });
+
+  it("搜「股票」命中「买股票就是买公司」这类触发词", () => {
+    expect(topMatches(catalog, "股票")).toEqual([catalog[2]]);
+  });
+
+  it("输入完整能力名仍然命中（旧的正向匹配保留）", () => {
+    expect(topMatches(catalog, "天天基金详情")[0]).toBe(catalog[0]);
+  });
+
+  it("无关词仍不命中", () => {
+    expect(topMatches(catalog, "今天天气")).toEqual([]);
+  });
+});
+
 describe("groupCapabilities / iconOf：展示派生", () => {
   it("按 group 归类，顺序 account→fund→analysis→external", () => {
     const groups = groupCapabilities([
