@@ -15,9 +15,13 @@
 ## 代码形态：securities 契约是 ``00700.HK``
 
 ``cross_domain.to_security_key`` 与库内唯一存量港股记录都用 ``00700.HK``；
-watchlist / positions / price_history 的目标池用 ``HK00700``。本模块只提供
-**单向转换** ``to_security_code``，在读取端把 ``HK00700`` 归一到契约形态，
-不改 watchlist 侧代码，也不动 cross_domain 的既有契约（单测钉死其返回值）。
+watchlist / positions / price_history 的目标池用 ``HK00700``。两套形态是
+#1491 就定下的**既有跨表契约**，不是本模块发明的。
+
+**格式规则只有一份**：``to_security_code`` 是读取端把目标池形态映射到
+securities 契约的薄封装——形态识别复用 ``StockCodeNormalizer``，补零 / 后缀
+规则复用 ``cross_domain.to_security_key``（#1491 的唯一权威）。本模块不再
+自带正则，避免「补零位数 / 大小写 / 后缀」两边各写一份、日后漂移。
 """
 
 from __future__ import annotations
@@ -25,26 +29,27 @@ from __future__ import annotations
 import re
 from typing import Dict, List, Optional
 
-_HK_NATIVE = re.compile(r'^(\d{1,5})\.HK$')
-_HK_PREFIX = re.compile(r'^HK(\d{1,5})$')
+from app.core.symbol_utils import get_normalizer
+from app.services.cross_domain import to_security_key
+
+# **只判形态，不定义格式**：纯裸码（如 ``00700``）在别处可能与 A 股代码混淆，
+# 必须带 HK 前缀或 .HK 后缀才认作港股；补零与后缀由 to_security_key 负责。
+_HK_SHAPE = re.compile(r'^(?:HK\d{1,5}|\d{1,5}\.HK)$', re.IGNORECASE)
 
 
 def to_security_code(symbol: str) -> Optional[str]:
-    """把任意港股代码形态归一到 securities 契约 ``00700.HK``；非港股返回 None。
+    """把目标池港股形态映射到 securities 契约 ``00700.HK``；非港股返回 None。
 
-    - ``HK00700`` / ``hk700`` → ``00700.HK``
-    - ``00700.HK`` → ``00700.HK``（幂等）
-    - ``00700``（5 位裸码）在别处可能与 A 股 6 位码混淆，故**必须带 HK 前缀或 .HK 后缀**
-      才转换；纯裸码返回 None，由调用方决定是否按港股上下文补前缀。
+    - ``HK00700`` / ``hk700`` / ``00700.HK`` → ``00700.HK``
+    - ``00700``（纯裸码）→ None：不猜港股，由调用方按上下文补前缀
+    - 补零 / 后缀规则不在本函数，复用 ``cross_domain.to_security_key``。
     """
-    s = (symbol or '').strip().upper()
-    m = _HK_PREFIX.fullmatch(s)
-    if m:
-        return f'{m.group(1).zfill(5)}.HK'
-    m = _HK_NATIVE.fullmatch(s)
-    if m:
-        return f'{m.group(1).zfill(5)}.HK'
-    return None
+    s = (symbol or '').strip()
+    if not _HK_SHAPE.fullmatch(s):
+        return None
+    normalized, market, _ = get_normalizer().normalize(s)
+    sec_key = to_security_key(market, normalized) if market else None
+    return sec_key[1] if sec_key else None
 
 
 def collect_hk_candidates(db) -> List[Dict[str, str]]:
