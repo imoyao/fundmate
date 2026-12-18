@@ -26,7 +26,10 @@
   - 输入 dock → components/AgentComposer.vue
 -->
 <template>
-  <div class="agent-page">
+  <div
+    class="agent-page"
+    :class="{ 'agent-page--solo': isWide && railCollapsed }"
+  >
     <div class="agent-body">
       <!-- 常驻左栏（≥lg）：新对话 + 历史会话。
            v-if 而不只是 CSS 隐藏：窄屏挂载会白拉一次会话列表（见 useMediaQuery 注释）;
