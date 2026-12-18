@@ -6,7 +6,7 @@ import type { FundProfileResult } from "@/api/products/fund";
  * ## 为什么要有这个文件
  *
  * 此前 5 个详情页 spec 各自手写 `/api/products/fund-profile/` 的响应，其中 4 份
- * 只写了 **8 个字段**，而 `FundProfileResult` 有 **21 个**。契约（`api/products/fund.ts`
+ * 只写了 **8 个字段**，而 `FundProfileResult` 有 **23 个**。契约（`api/products/fund.ts`
  * 顶部注释）明写「字段缺失一律为 null，前端据此降级为「—」」——于是那 4 个 spec 的
  * **22 个用例全程跑在降级态**：基金经理、费率、晨星评级、规模、成立日、业绩基准
  * 全是占位符。测试是绿的，但它们看到的页面和用户看到的不是同一个。
@@ -17,7 +17,7 @@ import type { FundProfileResult } from "@/api/products/fund";
  *
  * ## 用法
  *
- * - 常规用例：`fundProfileFixture()`，默认给齐 21 个字段且都有值；
+ * - 常规用例：`fundProfileFixture()`，默认给齐 23 个字段且都有值；
  * - 换某个字段：`fundProfileFixture({ scale: 0.42 })`；
  * - 测「后端没给这个字段」：`withoutFields(fundProfileFixture(), ["managers"])`
  *   ——**e2e 里只有 #2191 那条允许这么写**，其余用例缺字段就等于退回本卡之前的状态。
@@ -48,6 +48,8 @@ export function fundProfileFixture(
     prev_nav_date: "2026-10-08",
     change_pct: 0.402,
     scale: 12.34,
+    equity_position: 76.43,
+    equity_position_period: "2026Q2",
     create_time: "2022-03-15",
     risk_level: 3,
     benchmark: "中证北证50成份指数收益率*95%+银行活期存款利率*5%",
