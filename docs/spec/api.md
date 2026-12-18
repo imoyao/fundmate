@@ -367,6 +367,7 @@ title: 核心 API 端点清单（api）
 | GET | `/api/watchlist/alerts/` | `list_alerts` |
 | DELETE | `/api/watchlist/alerts/<int:alert_id>/` | `remove_alert` |
 | PATCH | `/api/watchlist/alerts/<int:alert_id>/` | `patch_alert` |
+| GET | `/api/watchlist/alerts/overview/` | `alerts_overview` |
 | GET | `/api/watchlist/alerts/settings/` | `get_alert_settings` |
 | PUT | `/api/watchlist/alerts/settings/` | `put_alert_settings` |
 | GET | `/api/watchlist/favorites/` | `list_favorites` |

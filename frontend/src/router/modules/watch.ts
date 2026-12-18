@@ -92,6 +92,22 @@ const WatchRouteConfig = {
         showLink: false,
         keepAlive: true
       }
+    },
+    {
+      // 提醒中心（源 CNB #1684）：一页看全 + 批量改「到价 / 单日跌幅 / 回撤」。
+      // 此前家庭默认藏在某只标的抽屉里、要走到一只标的才能改全局；这里补上统一入口。
+      // 入口走自选页顶部图标区（与「自选体检」同一模式），不进侧边栏——
+      // `routeRankGuard.spec.ts` 把侧边栏可见项逐个钉死，加菜单会红。
+      path: "/asset/alert-center",
+      name: "AssetAlertCenter",
+      component: () => import("@/views/asset/alert-center/index.vue"),
+      meta: {
+        title: "提醒中心",
+        icon: "ep:bell",
+        rank: 205,
+        showLink: false,
+        keepAlive: true
+      }
     }
   ]
 };

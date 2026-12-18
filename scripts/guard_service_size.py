@@ -800,7 +800,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # _JOB_TEMPLATES 条目，1364→1401。max_func/max_cc 未变。合法注册非放宽。
     # 2026-12-18 ETF 连接器第二批批量入库：再新增 3 个 job 的开关/cron/默认 cron/_JOB_TEMPLATES
     # 条目（盈利预测/风险指标/资金流），1401→1435。max_func/max_cc 未变。合法注册非放宽。
-    "backend/app/services/daily_scheduler.py": {'lines': 1435, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-18 自选提醒扫描（源 CNB #1684）：新增 job 的开关/cron 常量、默认 cron 与
+    # _JOB_TEMPLATES 条目 + REST_DAY_JOB_NAMES 一条，1435→1459。max_func/max_cc 未变。
+    # 纯接线（扫描与判据全在 services/alerts/），合法注册非放宽。
+    "backend/app/services/daily_scheduler.py": {'lines': 1459, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -1299,7 +1302,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-18 ETF 连接器第二批批量入库：imports 3 个 + _register_etf_jobs 内再注册 3 个 job
     # （盈利预测/风险指标/资金流）+ 执行计划 3 项，901→911。注册继续下沉在 _register_etf_jobs，
     # max_func/max_cc 未变。纯接线，按 --report 实测回写。
-    "backend/app/services/sync/orchestrator.py": {'lines': 911, 'max_func': 116, 'max_cc': 8},
+    # 2026-12-18 自选提醒扫描（源 CNB #1684）：import 1 行 + _register_local_jobs 注册 1 行
+    # + 执行计划 1 项，911→919。max_func/max_cc 未变。纯接线，按 --report 实测回写。
+    "backend/app/services/sync/orchestrator.py": {'lines': 919, 'max_func': 116, 'max_cc': 8},
     "backend/app/services/sync/pinyin_utils.py": {'lines': 28, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/sync/snapshot.py": {'lines': 340, 'max_func': 83, 'max_cc': 16},
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
