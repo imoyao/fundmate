@@ -248,12 +248,9 @@ def _tool_get_return_attribution(params: dict) -> dict:
             start_date=start_date,
             end_date=params.get('end_date'),
         )
-        # 账户名查询对两种维度都做：account 维度要它作展示身份，instrument 维度
-        # 要它替代无意义的 ledger_id 出现在表格里（展示层 narrative_blocks 消费）。
-        # 保留 ledger_id 原字段不删（评估集 cases.yaml 断言原始 key，改名会破）。
         account_names: Dict[int, str] = {}
         ledger_ids = {r['ledger_id'] for r in attr['positions'] if r['ledger_id'] is not None}
-        if ledger_ids:
+        if ledger_ids:  # 两种维度都要账户名；ledger_id 原字段保留（评估集断言）
             account_names = {
                 led.id: led.name
                 for led in db.query(Ledger).filter(Ledger.id.in_(ledger_ids), Ledger.family_id == family_id).all()

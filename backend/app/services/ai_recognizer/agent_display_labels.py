@@ -129,4 +129,90 @@ def value_label(column: str, value):
     return mapping.get(value, value) if mapping else value
 
 
-__all__ = ['COLUMN_LABELS', 'column_label', 'value_label']
+# ── 表格行展示变换 ──────────────────────────────────────────────────────────
+# 放在本模块（新文件无体量基线）而非 narrative_blocks.py（冻结基线、只减不增）：
+# 解析器只负责「提取扁平行 + 调本函数」，展示逻辑全部下沉到这里。
+
+# 行级列契约：key -> 语义 kind。顺序即优先级，超出列上限时从尾部丢弃。
+# 标的 / 核心盈亏优先，补充信息靠后；ledger_id 排末尾且被账户名替换。
+COLUMN_CONTRACT: tuple[tuple[str, str], ...] = (
+    ('name', 'plain'),
+    ('symbol', 'plain'),
+    ('pnl', 'pnl'),
+    ('pnl_rate', 'pnl'),
+    ('contribution_pct', 'pnl'),
+    ('market_value', 'plain'),
+    ('quantity', 'plain'),
+    ('avg_price', 'plain'),
+    ('current_price', 'plain'),
+    ('cost', 'plain'),
+    ('account_name', 'plain'),
+    ('asset_type', 'plain'),
+    ('type', 'plain'),
+    ('positions_count', 'plain'),
+    ('trade_date', 'plain'),
+    ('confirm_date', 'plain'),
+    ('price', 'plain'),
+    ('amount', 'plain'),
+    ('status', 'plain'),
+    ('display_name', 'plain'),
+    ('position_name', 'plain'),
+    ('change_pct', 'pnl'),
+    ('price_as_of', 'plain'),
+    ('position_market_value', 'plain'),
+    ('holding_quantity', 'plain'),
+    ('holding_cost_price', 'plain'),
+    ('holding_pnl', 'pnl'),
+    ('holding_pnl_percent', 'pnl'),
+    ('venue', 'plain'),
+    ('dimension', 'plain'),
+    ('coverage', 'plain'),
+    ('basis', 'plain'),
+    ('ledger_id', 'plain'),
+)
+_CONTRACT_KEYS = {k for k, _ in COLUMN_CONTRACT}
+_KIND_BY_KEY = dict(COLUMN_CONTRACT)
+_ASSET_COL = 'asset'  # 名称+代码合成的单列
+
+
+def _merge_display_columns(flat_rows: list[dict]) -> None:
+    """就地做两条展示变换：名称+代码合成「标的」列；有账户名则隐藏账户 ID。"""
+    for r in flat_rows:
+        name, symbol = r.get('name'), r.get('symbol')
+        if name and symbol:
+            r[_ASSET_COL] = f'{name}（{symbol}）'
+            r.pop('name', None)
+            r.pop('symbol', None)
+        if r.get('account_name') and 'ledger_id' in r:
+            r.pop('ledger_id', None)
+
+
+def _order_columns(flat_rows: list[dict], max_cols: int) -> list[str]:
+    """列序：合成列置顶 → 契约优先 → 其余按首现顺序；硬上限截断。"""
+    seen = dict.fromkeys(k for r in flat_rows for k in r)
+    ordered = [k for k, _ in COLUMN_CONTRACT if k in seen]
+    ordered += [k for k in seen if k not in _CONTRACT_KEYS]
+    if _ASSET_COL in seen:
+        ordered = [_ASSET_COL] + [k for k in ordered if k != _ASSET_COL]
+    return ordered[:max_cols]
+
+
+def build_table_columns_and_rows(flat_rows: list[dict], max_cols: int, strip_emoji) -> tuple[list[dict], list[dict]]:
+    """把扁平标量行变成 {columns, rows}：展示变换 + 中文表头 + 枚举值翻译。
+
+    ``strip_emoji`` 由调用方传入（解析器的正则，避免本模块重复定义 Emoji 区间）。
+    """
+    _merge_display_columns(flat_rows)
+    cols = _order_columns(flat_rows, max_cols)
+    columns = [{'key': k, 'label': column_label(k), 'kind': _KIND_BY_KEY.get(k, 'plain')} for k in cols]
+    rows_out = []
+    for r in flat_rows:
+        row = {}
+        for k in cols:
+            v = value_label(k, r.get(k))
+            row[k] = strip_emoji(v) if isinstance(v, str) else v
+        rows_out.append(row)
+    return columns, rows_out
+
+
+__all__ = ['COLUMN_LABELS', 'build_table_columns_and_rows', 'column_label', 'value_label']

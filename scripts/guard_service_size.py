@@ -654,7 +654,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/ai_recognizer/llm.py": {'lines': 211, 'max_func': 86, 'max_cc': 5},
     "backend/app/services/ai_recognizer/mcp_adapter.py": {'lines': 54, 'max_func': 20, 'max_cc': 4},
     "backend/app/services/ai_recognizer/mcp_server.py": {'lines': 82, 'max_func': 9, 'max_cc': 3},
-    "backend/app/services/ai_recognizer/narrative_blocks.py": {'lines': 180, 'max_func': 60, 'max_cc': 24},
+    # 2026-12-18 Agent 表格展示质量：列头/枚举值映射与行变换下沉到新模块
+    # agent_display_labels.py，解析器只剩「提取扁平行 + 调展示函数」，故 lines
+    # 180→148 / max_cc 24→17（max_func 60 不变）。只减不增，收紧贴合实测。
+    "backend/app/services/ai_recognizer/narrative_blocks.py": {'lines': 148, 'max_func': 60, 'max_cc': 17},
     "backend/app/services/ai_recognizer/recognizers/__init__.py": {'lines': 10, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/ai_recognizer/recognizers/holding_recognizer.py": {'lines': 42, 'max_func': 3, 'max_cc': 1},
     "backend/app/services/ai_recognizer/recognizers/txn_recognizer.py": {'lines': 42, 'max_func': 3, 'max_cc': 1},
@@ -686,7 +689,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # tools.py 680→679（净减 1 行）——user_id 纳入内部上下文键、apply_server_context
     # 改为「先剔除伪造的内部键再注入」；天天基金 6 个只读工具的执行/元数据/参数契约
     # 全部落在新文件 tools_connector.py（走 NEW_FILE_LIMITS），max_func/max_cc 未变。
-    "backend/app/services/ai_recognizer/tools.py": {'lines': 679, 'max_func': 99, 'max_cc': 18},
+    # 2026-12-18 收益归因 instrument 分支补 account_name（展示层替代账户 ID），
+    # 查询条件收敛为一行：lines 679 不变 / max_cc 18→17（只减不增）。
+    "backend/app/services/ai_recognizer/tools.py": {'lines': 679, 'max_func': 99, 'max_cc': 17},
     "backend/app/services/analytics/__init__.py": {'lines': 39, 'max_func': 0, 'max_cc': 0},
     # 2026-12-11 行为画像拆事件流：`compute_behavior_stats` 194 行 / cc62 → 49 / 11，
     # 事件消费（FIFO 配对 + 窗口计数）下沉 `analytics/behavior_events.py`
