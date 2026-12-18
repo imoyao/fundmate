@@ -2,8 +2,9 @@
 # File : test_llm_providers.py
 """``llm_providers`` 回归网：路由、能力矩阵、错误归类三条判据。
 
-设计约束都来自实测（2026-12-02，DeepSeek 官方 API）：
-- ``thinking`` 参数 DeepSeek 返回 200 但**静默忽略** ⇒ 探测不可行，矩阵裁决必须不发；
+设计约束（能力矩阵 2026-12-18 按官方文档校准）：
+- DeepSeek 旧别名 ``deepseek-chat`` 静默忽略 thinking，现用 ``deepseek-flash`` 支持；
+  该模型缺省开思考 ⇒ 未带参数时必须显式补 disabled，保证默认关；
 - OCR 档要图片输入，DeepSeek 不支持 ⇒ OCR/显式模型永远 ARK；
 - 配置了 deepseek 却缺 key 必须 fail-loud——静默回落到已知 429 停摆的 ARK 是藏故障。
 """
@@ -41,8 +42,8 @@ def test_agent_routes_to_deepseek_when_configured(monkeypatch):
 
     assert spec.name == 'deepseek'
     assert spec.endpoint == prov.DEEPSEEK_ENDPOINT
-    assert used == 'deepseek-chat'
-    assert spec.strip_thinking is True and spec.supports_image is False
+    assert used == 'deepseek-flash'
+    assert spec.strip_thinking is False and spec.supports_image is False
 
 
 def test_default_provider_is_ark(monkeypatch):
@@ -75,13 +76,17 @@ def test_ark_without_key_keeps_legacy_message(monkeypatch):
 # ── 能力矩阵 ──
 
 
-def test_adapt_payload_strips_thinking_only_for_deepseek():
+def test_adapt_payload_keeps_explicit_thinking_and_pins_deepseek_default_off():
     deepseek = prov.deepseek_spec('sk-ds')
     ark = prov.ark_spec('https://ark.example/chat', 'k', 'm')
 
-    payload_ds = {'model': 'deepseek-chat', 'thinking': {'type': 'disabled'}}
-    prov.adapt_payload(payload_ds, deepseek)
-    assert 'thinking' not in payload_ds, 'DeepSeek 静默忽略 thinking——不发是矩阵裁决，不是清理习惯'
+    enabled = {'model': 'deepseek-flash', 'thinking': {'type': 'enabled'}}
+    prov.adapt_payload(enabled, deepseek)
+    assert enabled['thinking'] == {'type': 'enabled'}, '用户点开深度思考必须真的下发'
+
+    absent = {'model': 'deepseek-flash'}
+    prov.adapt_payload(absent, deepseek)
+    assert absent['thinking'] == {'type': 'disabled'}, '上游缺省开思考，不显式补关会反转默认'
 
     payload_ark = {'model': 'm', 'thinking': {'type': 'disabled'}}
     prov.adapt_payload(payload_ark, ark)
