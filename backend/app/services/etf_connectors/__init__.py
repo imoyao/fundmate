@@ -28,7 +28,9 @@ from app.services.etf_connectors.service import (
     CAPABILITIES,
     EtfCapability,
     invoke_etf,
+    is_etf_provider,
     provider_names,
+    verify_etf,
 )
 
 __all__ = [
@@ -39,6 +41,8 @@ __all__ = [
     'EtfCapability',
     'CAPABILITIES',
     'invoke_etf',
+    'is_etf_provider',
     'provider_names',
+    'verify_etf',
     'etf_catalog_entries',
 ]

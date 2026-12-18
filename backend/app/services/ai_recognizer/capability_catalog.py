@@ -30,6 +30,7 @@ from app.services.ai_recognizer.skills_bridge import get_registry
 from app.services.ai_recognizer.tool_domains import DOMAIN_TOOLS, TOOL_LABELS
 from app.services.ai_recognizer.tools import TOOLS_METADATA
 from app.services.ai_recognizer.tools_connector import CONNECTOR_TOOLS
+from app.services.ai_recognizer.tools_etf import ETF_TOOLS
 from app.services.ai_recognizer.tools_mcp import MCP_TOOLS, ensure_mcp_tools
 from app.services.mcp.token_policy import card_name, connect_card
 from app.services.skills.manifest import SkillManifest
@@ -57,6 +58,7 @@ _DOMAIN_GROUP: dict[str, str] = {
     'macro': GROUP_MACRO,
     'mcp': GROUP_EXTERNAL,
     'connector': GROUP_EXTERNAL,
+    'etf': GROUP_EXTERNAL,
 }
 
 
@@ -116,7 +118,7 @@ def _clean_label(label: str) -> str:
     这里展示层再按 source 分节渲染，重复后缀属噪声。只剥这一种括号后缀，
     不动「资产总览（含总盈亏）」这类有语义的括号。
     """
-    for suffix in ('（天天基金）', '（MCP/'):
+    for suffix in ('（天天基金）', '（MCP/', '（ETF数据）'):
         if suffix in label:
             head = label.split('（', 1)[0]
             return head.strip() or label
@@ -142,16 +144,29 @@ def _connection_card(name: str) -> str | None:
     return connect_card(spec.provider)
 
 
+def _etf_provider(name: str) -> str:
+    """ETF 工具对应的 provider（从 ``CAPABILITIES`` 反查，不另抄映射）。"""
+    if name not in ETF_TOOLS:
+        return ''
+    from app.services.etf_connectors.service import CAPABILITIES
+
+    return next((cap.provider for cap in CAPABILITIES if cap.key == name), '')
+
+
 def _provider_name(name: str) -> str | None:
     """能力的提供商中文名（低调展示用；与「需连接」无关，平台凭据能力也可有）。
 
     - MCP 工具：取白名单条目的 provider，经 card_name 折叠分域别名并译中文
       （wind_stock/fund/index -> 万得，qieman -> 且慢，tzzb -> 同花顺投资账本）；
     - 连接器工具（天天基金）：ttfund -> 天天基金；
+    - ETF 数据工具：从 ``CAPABILITIES`` 反查 provider 后译中文；
     - 自有工具 / Skill：无外部提供商，返回 None。
     """
     if name in CONNECTOR_TOOLS:
         return card_name('ttfund')
+    provider = _etf_provider(name)
+    if provider:
+        return card_name(provider)
     spec = MCP_TOOLS.get(name)
     return card_name(spec.provider) if spec else None
 
@@ -179,6 +194,15 @@ def _arg_mode(meta: dict) -> tuple[str, dict]:
         return 'inline', {'symbol': target[0]}
     # 有必填参数但不是标的（如 macro indicator）：也按 inline 处理，参数名原样给出
     return 'inline', {'symbol': sorted(required)[0]}
+
+
+def _capability_card(name: str) -> str | None:
+    """能力的连接卡片 key；ETF 工具从 ``CAPABILITIES`` 反查 provider，不另抄映射。"""
+    card = _connection_card(name)
+    if card is not None:
+        return card
+    provider = _etf_provider(name)
+    return connect_card(provider) if provider else None
 
 
 def _triggers_from_tool(meta: dict, label: str) -> list[str]:
@@ -214,7 +238,7 @@ def _tool_capability(meta: dict, domain_map: dict[str, str], connected: frozense
     group = _DOMAIN_GROUP.get(domain, GROUP_ACCOUNT)
     label = _clean_label(TOOL_LABELS.get(name) or name)
     arg_mode, arg_schema = _arg_mode(meta)
-    card = _connection_card(name)
+    card = _capability_card(name)
     return {
         'key': name,
         'label': label,

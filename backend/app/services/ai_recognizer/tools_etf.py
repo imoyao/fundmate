@@ -15,11 +15,11 @@ from typing import Callable, Dict, List, NamedTuple
 
 from loguru import logger
 
-from app.services.mcp.errors import McpUserTokenMissing
+from app.services.ai_recognizer.tools_mcp_support import user_guidance
+from app.services.mcp.errors import McpAuthError, McpUserTokenMissing
 
 #: 与 tools_mcp / tools_connector 同档：结果上限，防撑爆叙事轮上下文。
 RESULT_CAP = 8000
-_AUTH_HINT = '这项分析需要先接入对应的数据服务（消耗你自己的调用额度）。请在「数据连接」页连接相应服务后，再问一次。'
 
 
 class EtfToolSpec(NamedTuple):
@@ -76,6 +76,7 @@ ETF_TOOLS: Dict[str, EtfToolSpec] = {
 
 def _make_executor(capability: str, provider: str) -> Callable[[dict], str]:
     def run(merged: dict) -> str:
+        from app.services.etf_connectors.base import EtfConnectorAuthError
         from app.services.etf_connectors.service import invoke_etf
 
         user_id = merged.get('user_id')
@@ -85,8 +86,8 @@ def _make_executor(capability: str, provider: str) -> Callable[[dict], str]:
         logger.info('[agent.etf] invoke user_id={} capability={} params={}', user_id, capability, sorted(params))
         try:
             result = invoke_etf(capability, params, user_id=str(user_id))
-        except McpUserTokenMissing:
-            return json.dumps({'success': False, 'guidance': _AUTH_HINT}, ensure_ascii=False)
+        except (McpUserTokenMissing, McpAuthError, EtfConnectorAuthError):
+            return user_guidance(provider)
         text = json.dumps(result, ensure_ascii=False)
         if len(text) > RESULT_CAP:
             text = text[:RESULT_CAP] + f'\n[结果已截断：完整结果共 {len(text)} 字符]'
