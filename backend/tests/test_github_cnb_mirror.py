@@ -271,7 +271,8 @@ def test_empty_body_and_no_labels_do_not_crash():
     body = m.build_body(_issue(body=None, labels=[], comments=0))
     assert '原标签：—' in body
     assert 'GitHub 编号：`#783`' in body
-    assert m.build_labels(_issue(labels=[], milestone=None)) == ['GitHub 同步']
+    # 镜像标记 + 幂等键标签（`gh:<N>`，源 CNB #1685：判重不再逐张读正文）  # cross-repo-ref-allow
+    assert m.build_labels(_issue(labels=[], milestone=None)) == ['GitHub 同步', 'gh:783']
 
 
 # —— 5. CNB 本地卡（#117：只对 CNB 有效的卡不该被当成「漏同步的镜像卡」）——
