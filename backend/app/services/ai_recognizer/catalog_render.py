@@ -21,6 +21,7 @@
 from typing import Dict, List
 
 from app.services.ai_recognizer.tool_domains import PANORAMA_ORDER, TOOL_LABELS
+from app.services.ai_recognizer.tool_visibility import is_agent_visible
 
 #: 服务端注入参数的统一短标记。各工具的 ``family_id`` 描述原本各自写一遍
 #: 「（服务端自动注入，调用方无需提供）」，全表 8 处合计约 240 字符；语义由
@@ -53,7 +54,8 @@ def render_capability_panorama() -> str:
     """
     sections = []
     for header, names in PANORAMA_ORDER:
-        cap = '、'.join(TOOL_LABELS[n] for n in names if TOOL_LABELS.get(n))
+        # internal 工具（连接器自发现元工具）不进模型认知：连标签都不出现在全景里。
+        cap = '、'.join(TOOL_LABELS[n] for n in names if TOOL_LABELS.get(n) and is_agent_visible(n))
         if cap:
             sections.append('%s：%s；' % (header, cap))
     return PANORAMA_HEADER + ''.join(s + '\n' for s in sections)
@@ -94,8 +96,13 @@ def render_tool(meta: dict) -> str:
 
 
 def render_catalog(tools: List[dict]) -> str:
-    """把工具列表渲染成签名清单（一行一个）。"""
-    return '\n'.join(render_tool(m) for m in tools)
+    """把工具列表渲染成签名清单（一行一个）。
+
+    internal 工具（连接器自发现元工具，如华宝 list_apis/schema）在这里被拦：
+    它们仍活在注册表（派生链完整），但模型看不到签名、无从调用。可见性单一真源见
+    ``tool_visibility``——不在装配期剔除，而在「渲染给模型」这道边界统一过滤。
+    """
+    return '\n'.join(render_tool(m) for m in tools if is_agent_visible(m['name']))
 
 
 __all__ = [

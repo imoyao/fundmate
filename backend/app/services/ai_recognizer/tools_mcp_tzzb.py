@@ -13,23 +13,27 @@
 
 from typing import Tuple
 
-#: (工具名, 短标签, 一句话语义) —— 顺序即清单顺序。
-TZZB_TOOLS: Tuple[Tuple[str, str, str], ...] = (
-    ('promptAccountSelection', '同步账户清单', '拉取你在同花顺投资账本的账户清单'),
-    ('queryStockPosition', '股票持仓', '股票账户的持仓明细与总资产'),
-    ('queryClearedPosition', '已清仓记录', '股票账户的历史清仓记录'),
-    ('queryFundAccount', '基金持仓', '基金账户的汇总资产与持仓明细'),
-    ('queryFundHoldingReturns', '基金持有收益', '基金持仓的日、周、月、年与累计收益'),
-    ('queryPnlSummary', '盈亏汇总', '区间内资产变化、总盈亏与收益率，可对比大盘'),
-    ('queryDayProfitSummary', '当日盈亏明细', '某交易日里每只股票、基金的盈亏'),
-    ('queryDayCalendarSummary', '每日盈亏日历', '按月查看每天的盈亏走势与品种明细'),
-    ('queryMonthCalendarSummary', '月度盈亏日历', '按年查看每个月的盈亏走势与品种明细'),
-    ('queryMoneyHistory', '资金流水', '股票账户的资金交易流水明细'),
-    ('queryFundSummaryHistory', '基金交易流水', '基金账户的历史交易流水'),
-    ('queryAssetChangeSummary', '资金变动', '区间内股票、基金账户的资金进出汇总'),
-    ('queryFundFeeRate', '基金费率', '基金申购、赎回的费率查询'),
-    ('queryFundConfirmNav', '确认净值', '申购、赎回确认日的基金单位净值'),
-    ('queryStockMarketRemark', '行情备注', '你在同花顺里记录的股票行情备注'),
+from app.services.ai_recognizer.tool_visibility import ToolVisibility
+
+#: (工具名, 短标签, 一句话语义, 可见性) —— 顺序即清单顺序。
+#: 可见性默认 PUBLIC；5 个「用户私有账本查询」标 AGENT_ONLY（仅隐藏能力卡，Agent 仍可调用）。
+#: 判定真源在 tool_visibility，本表随工具定义走——新增工具无需去别处登记。
+TZZB_TOOLS: Tuple[Tuple[str, str, str, ToolVisibility], ...] = (
+    ('promptAccountSelection', '同步账户清单', '拉取你在同花顺投资账本的账户清单', ToolVisibility.PUBLIC),
+    ('queryStockPosition', '股票持仓', '股票账户的持仓明细与总资产', ToolVisibility.PUBLIC),
+    ('queryClearedPosition', '已清仓记录', '股票账户的历史清仓记录', ToolVisibility.AGENT_ONLY),
+    ('queryFundAccount', '基金持仓', '基金账户的汇总资产与持仓明细', ToolVisibility.AGENT_ONLY),
+    ('queryFundHoldingReturns', '基金持有收益', '基金持仓的日、周、月、年与累计收益', ToolVisibility.PUBLIC),
+    ('queryPnlSummary', '盈亏汇总', '区间内资产变化、总盈亏与收益率，可对比大盘', ToolVisibility.PUBLIC),
+    ('queryDayProfitSummary', '当日盈亏明细', '某交易日里每只股票、基金的盈亏', ToolVisibility.AGENT_ONLY),
+    ('queryDayCalendarSummary', '每日盈亏日历', '按月查看每天的盈亏走势与品种明细', ToolVisibility.AGENT_ONLY),
+    ('queryMonthCalendarSummary', '月度盈亏日历', '按年查看每个月的盈亏走势与品种明细', ToolVisibility.PUBLIC),
+    ('queryMoneyHistory', '资金流水', '股票账户的资金交易流水明细', ToolVisibility.PUBLIC),
+    ('queryFundSummaryHistory', '基金交易流水', '基金账户的历史交易流水', ToolVisibility.PUBLIC),
+    ('queryAssetChangeSummary', '资金变动', '区间内股票、基金账户的资金进出汇总', ToolVisibility.PUBLIC),
+    ('queryFundFeeRate', '基金费率', '基金申购、赎回的费率查询', ToolVisibility.PUBLIC),
+    ('queryFundConfirmNav', '确认净值', '申购、赎回确认日的基金单位净值', ToolVisibility.AGENT_ONLY),
+    ('queryStockMarketRemark', '行情备注', '你在同花顺里记录的股票行情备注', ToolVisibility.PUBLIC),
 )
 
 __all__ = ['TZZB_TOOLS']

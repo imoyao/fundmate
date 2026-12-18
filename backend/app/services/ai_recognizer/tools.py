@@ -29,6 +29,7 @@ from app.domains.positions.models import Position
 from app.domains.transactions.dates import earliest_confirm_day
 from app.services.ai_recognizer import position_pnl, time_scope, tool_errors
 from app.services.ai_recognizer.tool_session import tool_session as _tool_session
+from app.services.ai_recognizer.tool_visibility import is_agent_visible
 from app.services.ai_recognizer.tools_domain import install_domain_tools
 from app.services.ai_recognizer.visibility_gate import partial_visibility_payload
 from app.services.analytics.benchmark_comparison import build_benchmark_comparison
@@ -646,6 +647,10 @@ class ToolExecutor:
         """
         started = time.monotonic()
         try:
+            # internal 工具（连接器自发现元工具）禁止调用：模型即使绕过 prompt 硬报名字，
+            # 也在执行入口被拒。可见性单一真源见 tool_visibility；agent_only 不受影响。
+            if not is_agent_visible(name):
+                return {'status': 'error', 'msg': f'工具不可调用: {name}'}
             candidate: Any = params if isinstance(params, dict) else (params or {})
             merged = apply_server_context(name, candidate, server_ctx or {})
             # 时间口径归一化：period → 显式起止日（在 schema 校验**之前**，

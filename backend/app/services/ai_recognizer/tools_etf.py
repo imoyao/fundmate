@@ -15,6 +15,7 @@ from typing import Callable, Dict, List, NamedTuple
 
 from loguru import logger
 
+from app.services.ai_recognizer.tool_visibility import ToolVisibility
 from app.services.ai_recognizer.tools_mcp_support import user_guidance
 from app.services.mcp.errors import McpAuthError, McpUserTokenMissing
 
@@ -25,6 +26,8 @@ RESULT_CAP = 8000
 class EtfToolSpec(NamedTuple):
     label: str  # 能力全景短标签（与 CONNECTOR_TOOLS 同款派生）
     properties: Dict[str, dict]  # 业务参数 JSON schema（口径以各家 SKILL.md 为准）
+    # 可见性：新增工具默认 public；敏感的标注 AGENT_ONLY / INTERNAL（判定见 tool_visibility）。
+    visibility: ToolVisibility = ToolVisibility.PUBLIC
 
 
 #: Agent 工具准入真源（key = CAPABILITIES.key，只列非 batchable 的分析型能力）。
@@ -36,10 +39,12 @@ ETF_TOOLS: Dict[str, EtfToolSpec] = {
             'typeCodes': {'type': 'string', 'description': '管理类型代码，默认 999=全部基金'},
             'personalCodes': {'type': 'string', 'description': '基金经理代码（正整数）'},
         },
+        ToolVisibility.AGENT_ONLY,  # 需华泰 personalCodes，裸点必失败
     ),
     'htbr_manager_viewpoint': EtfToolSpec(
         '华泰经理观点',
         {'personalCodes': {'type': 'string', 'description': '基金经理代码（正整数）'}},
+        ToolVisibility.AGENT_ONLY,  # 同上
     ),
     'efund_etf_screen': EtfToolSpec(
         '易方达ETF筛选',
@@ -66,10 +71,11 @@ ETF_TOOLS: Dict[str, EtfToolSpec] = {
         },
     ),
     'etfirst_market_heat': EtfToolSpec('南方市场热点', {}),
-    'fsfund_list_apis': EtfToolSpec('华宝接口清单', {}),
+    'fsfund_list_apis': EtfToolSpec('华宝接口清单', {}, ToolVisibility.INTERNAL),  # 连接器自发现元工具
     'fsfund_schema': EtfToolSpec(
         '华宝接口Schema',
         {'path': {'type': 'string', 'description': '接口名（如 INF_FUND_INFO），先 list_apis'}},
+        ToolVisibility.INTERNAL,  # 连接器自发现元工具
     ),
 }
 
@@ -105,6 +111,9 @@ def install_etf_tools(register: Callable[[str, Callable], None], metadata: List[
         spec = ETF_TOOLS.get(cap.key)
         if spec is None:
             continue
+        # internal 工具（华宝 list_apis/schema）仍进注册表，保持「注册表 → 域表/标签/预算」
+        # 派生链完整；它在「模型 prompt 渲染」与「执行入口」两处边界被拦（见 tool_visibility），
+        # 不在装配期剔除——否则派生测试断链，且可见性分散在装配处不成单一真源。
         metadata.append(
             {
                 'name': cap.key,
