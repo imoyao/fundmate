@@ -55,7 +55,7 @@ def mcp_env(monkeypatch):
 
     monkeypatch.setattr(tools_mcp, '_read_sampled_rows', lambda names: [row])
     monkeypatch.setattr(tools_mcp, 'resolve_token', lambda provider, scope, user_id=None: 'fake-token')
-    monkeypatch.setattr(tools_mcp, '_transport_for', lambda provider, token: FakeTransport())
+    monkeypatch.setattr(tools_mcp, '_transport_for', lambda provider, token, user_id=None: FakeTransport())
     monkeypatch.setattr(transport_mod, 'McpTransport', FakeTransport)  # 防御：防止误触真网
     monkeypatch.setattr(tools_mcp, '_surface', None)
     monkeypatch.setattr(tools_mcp, '_surface_at', 0.0)
@@ -244,7 +244,7 @@ def _mcp_env_with_tzzb(monkeypatch, calls):
         return f'token-of-{user_id}' if user_id is not None else 'platform-token'
 
     monkeypatch.setattr(tools_mcp, 'resolve_token', fake_resolve)
-    monkeypatch.setattr(tools_mcp, '_transport_for', lambda provider, token: _RecordingTransport(token, calls))
+    monkeypatch.setattr(tools_mcp, '_transport_for', lambda provider, token, user_id=None: _RecordingTransport(token, calls))
 
 
 class _RecordingTransport:
