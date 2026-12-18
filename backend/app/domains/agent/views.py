@@ -39,6 +39,11 @@ from app.services.ai_recognizer import (
     session_store,
 )
 from app.services.ai_recognizer.agent_loop import run_agent
+from app.services.ai_recognizer.capability_catalog import (
+    GROUP_LABELS,
+    build_capability_catalog,
+    catalog_summary,
+)
 
 agent_bp = APIBlueprint('agent', __name__, url_prefix='/api/agent')
 
@@ -187,6 +192,27 @@ def agent_chat_cancel():
     cancellation.request_cancel(session_id)
     logger.info('[agent.cancel] 收到取消请求，session={}', session_id)
     return jsonify({'data': {'session_id': session_id}, 'message': 'ok'})
+
+
+@agent_bp.get('/capabilities/', strict_slashes=False)
+def agent_capabilities():
+    """Agent 能力清单（#3742）：工具 + Skill + 连接器单一真源，注册即发现。
+
+    只读、无副作用：聚合后端已注册的能力，前端所有展示端（空态目录 / 能力抽屉 /
+    对话中浮现）都从本端点消费，不再硬编码。清单本身与用户无关，但沿用全站鉴权
+    （非白名单接口），避免未登录探测系统能力面。
+
+    不做工具调用、不触发模型、不看 SKILLS_ENABLED——Skill 条目带
+    ``requires_flag`` 由前端决定呈现口径；后端只保证「注册了就列出来」。
+    """
+    _current_user_id()
+    capabilities = build_capability_catalog()
+    payload = {
+        'capabilities': capabilities,
+        'group_labels': GROUP_LABELS,
+        'summary': catalog_summary(capabilities),
+    }
+    return jsonify({'data': payload, 'message': 'ok'})
 
 
 @agent_bp.get('/sessions/', strict_slashes=False)
