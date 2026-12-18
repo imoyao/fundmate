@@ -244,7 +244,9 @@ def _mcp_env_with_tzzb(monkeypatch, calls):
         return f'token-of-{user_id}' if user_id is not None else 'platform-token'
 
     monkeypatch.setattr(tools_mcp, 'resolve_token', fake_resolve)
-    monkeypatch.setattr(tools_mcp, '_transport_for', lambda provider, token, user_id=None: _RecordingTransport(token, calls))
+    monkeypatch.setattr(
+        tools_mcp, '_transport_for', lambda provider, token, user_id=None: _RecordingTransport(token, calls)
+    )
 
 
 class _RecordingTransport:
