@@ -841,7 +841,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/fund_nav_on_demand.py": {'lines': 159, 'max_func': 49, 'max_cc': 13},
     "backend/app/services/fund_peer_rank.py": {'lines': 119, 'max_func': 42, 'max_cc': 14},
     "backend/app/services/fund_performance.py": {'lines': 553, 'max_func': 110, 'max_cc': 21},
-    "backend/app/services/fund_profile.py": {'lines': 171, 'max_func': 70, 'max_cc': 14},
+    # 2026-12-18 股票仓位接详情页（源 GitHub imoyao/fundmate#3700）：build_fund_profile
+    # 增两个返回键（`equity_position` / `equity_position_period`）＋一行注释，实测
+    # 171→174 / 70→73 / 14→15。纯接线增量（该列此前只写不读），不是放宽阈值。
+    "backend/app/services/fund_profile.py": {'lines': 174, 'max_func': 73, 'max_cc': 15},
     "backend/app/services/fund_risk_metrics.py": {'lines': 795, 'max_func': 130, 'max_cc': 25},
     "backend/app/services/fund_risk_ranking.py": {'lines': 359, 'max_func': 84, 'max_cc': 16},
     # 2026-12-10 架构审计批次 5：投顾四个只读载荷（持仓 / 行业配置 / 历史快照 /

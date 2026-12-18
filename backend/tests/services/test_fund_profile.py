@@ -253,6 +253,46 @@ def test_profile_rating_none_when_not_collected():
     assert profile['morningstar_rating_asof'] is None
 
 
+# ── 股票仓位（源 GitHub imoyao/fundmate#3700）──────────────────────────
+def _seed_equity_position(fund_code='004369', position=None, period=None):
+    """写入股票仓位两列；**每次显式覆盖（含 None）**，与 `_seed_rating` 同因。"""
+    from decimal import Decimal
+
+    with closing(market_session_factory()()) as db:
+        fund = db.query(Fund).filter(Fund.fund_code == fund_code).first()
+        if fund is None:
+            return
+        fund.equity_position = Decimal(str(position)) if position is not None else None
+        fund.equity_position_period = period
+        db.commit()
+
+
+def test_profile_carries_equity_position():
+    """股票仓位两列随资料下发（该列此前只写不读，详情页是它第一个读者）。"""
+    _seed_fund()
+    _seed_equity_position(position=76.43, period='2026Q2')
+
+    with closing(_market_db()) as db:
+        profile = build_fund_profile(db, '004369')
+
+    assert profile is not None
+    assert profile['equity_position'] == 76.43
+    assert profile['equity_position_period'] == '2026Q2'
+
+
+def test_profile_equity_position_none_when_no_data():
+    """无行业配置数据（部分 QDII / 货基）→ None，**不是 0**（写 0 就是编造数据）。"""
+    _seed_fund()
+    _seed_equity_position(position=None, period=None)
+
+    with closing(_market_db()) as db:
+        profile = build_fund_profile(db, '004369')
+
+    assert profile is not None
+    assert profile['equity_position'] is None
+    assert profile['equity_position_period'] is None
+
+
 # ── 端点 ──────────────────────────────────────────────────────────────
 def test_endpoint_returns_404_for_unknown_fund(client, db):
     resp = client.get('/api/products/fund-profile/?code=NOPE00')

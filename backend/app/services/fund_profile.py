@@ -144,6 +144,9 @@ def build_fund_profile(db: Session, fund_code: str, *, allow_backfill: bool = Tr
         'change_pct': _change_pct(latest_nav, prev_nav),
         # 资料项
         'scale': float(fund.scale) if fund.scale is not None else None,
+        # 股票仓位 = 行业配置合计、直持股票（ETF 联接仅 ≈2%，data-model §5.16）；无源保持 None
+        'equity_position': float(fund.equity_position) if fund.equity_position is not None else None,
+        'equity_position_period': fund.equity_position_period,
         'create_time': fund.create_time.isoformat() if fund.create_time else None,
         'risk_level': fund.risk_level,
         'benchmark': fund.benchmark,
