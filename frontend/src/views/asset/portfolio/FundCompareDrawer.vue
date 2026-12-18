@@ -226,11 +226,17 @@ const load = async () => {
   }
 };
 
+// 抽屉由父组件 `v-if="comparePair"` 在「点开的那一刻」才挂载，挂载时 modelValue 已是 true。
+// 非 immediate 的 watch 不会对初值触发，于是首次打开永远停在 `data === null`，
+// 只剩抽屉顶部的对决骨架（标题 / VS / 重复投入金额），下面一片空——正是「只有表头」。
+// 关闭再打开能恢复正常，是因为那时组件已挂载、modelValue 经历了一次 false→true。
+// 用 immediate 让「挂载即已打开」这一次也走 load()。
 watch(
   () => props.modelValue,
   open => {
     if (open) void load();
-  }
+  },
+  { immediate: true }
 );
 watch(
   () => [props.ledgerId, props.portfolioId],
