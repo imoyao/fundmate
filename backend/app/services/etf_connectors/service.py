@@ -79,9 +79,9 @@ def batchable_capabilities() -> Tuple[EtfCapability, ...]:
 def _connector(provider: str):
     """按 provider 取连接器实例（延迟导入，避免 import 期拉起全部依赖）。"""
     from app.services.etf_connectors.efund import EfundConnector
-    from app.services.etf_connectors.htbr import HuataiConnector
     from app.services.etf_connectors.etfirst import EtfirstConnector
     from app.services.etf_connectors.fsfund import FsfundConnector
+    from app.services.etf_connectors.htbr import HuataiConnector
 
     connectors = {
         'htbr': HuataiConnector,

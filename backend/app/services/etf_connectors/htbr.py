@@ -17,7 +17,11 @@ import time
 import uuid
 from typing import Any, Dict
 
-from app.services.etf_connectors.base import EtfConnectorAuthError, EtfDataConnector
+from app.services.etf_connectors.base import (
+    EtfConnectorAuthError,
+    EtfConnectorError,
+    EtfDataConnector,
+)
 
 BASE_URL = 'https://esa.huatai-pb.com/api/v1'
 SKILL_ID = 'htbr-etf-skill'

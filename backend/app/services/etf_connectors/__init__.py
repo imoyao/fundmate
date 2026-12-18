@@ -18,18 +18,18 @@
 """
 
 from app.services.etf_connectors.base import (
-    EtfConnectorError,
     EtfConnectorAuthError,
+    EtfConnectorError,
     EtfConnectorRateLimitError,
     EtfDataConnector,
 )
+from app.services.etf_connectors.catalog import etf_catalog_entries
 from app.services.etf_connectors.service import (
     CAPABILITIES,
     EtfCapability,
     invoke_etf,
     provider_names,
 )
-from app.services.etf_connectors.catalog import etf_catalog_entries
 
 __all__ = [
     'EtfConnectorError',

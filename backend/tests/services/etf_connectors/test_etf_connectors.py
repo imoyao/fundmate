@@ -9,7 +9,6 @@
 - 连接卡从 CAPABILITIES 派生。
 """
 
-import pytest
 
 from app.services.etf_connectors import (
     CAPABILITIES,
@@ -21,15 +20,14 @@ from app.services.etf_connectors.base import (
     EtfConnectorAuthError,
     EtfConnectorRateLimitError,
 )
+from app.services.etf_connectors.efund import ROUTE_FOR_CAPABILITY as EFUND_ROUTE
 from app.services.etf_connectors.efund import EfundConnector
-from app.services.etf_connectors.htbr import HuataiConnector
+from app.services.etf_connectors.etfirst import ROUTE_FOR_CAPABILITY as ETFIRST_ROUTE
 from app.services.etf_connectors.etfirst import EtfirstConnector
 from app.services.etf_connectors.fsfund import FsfundConnector
 from app.services.etf_connectors.htbr import API_FOR_CAPABILITY as HTBR_API
-from app.services.etf_connectors.efund import ROUTE_FOR_CAPABILITY as EFUND_ROUTE
-from app.services.etf_connectors.etfirst import ROUTE_FOR_CAPABILITY as ETFIRST_ROUTE
+from app.services.etf_connectors.htbr import HuataiConnector
 from app.services.mcp.token_policy import USER_CONNECTABLE, is_user_connectable, uses_user_token
-
 
 # ---- 能力白名单 ----
 
