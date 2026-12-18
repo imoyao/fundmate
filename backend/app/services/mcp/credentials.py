@@ -7,6 +7,8 @@
 S5 后该分支下沉到 ``services/mcp/user_credentials``（Fernet / 过期 / user_id 隔离；
 浏览器 OAuth2 与用户粘贴 API Key 由 auth_type 区分），本文件只做路由，不 import 模型与 DB。
 
+**用户 Token 优先**（#1679）：谁归用户见 ``token_policy``。
+
 三条硬约束：
 
 1. **本模块绝不记录 token**（含异常文案、日志、行号上下文）；
@@ -19,6 +21,7 @@ from enum import StrEnum
 from typing import Optional
 
 from app.services.mcp.errors import McpTokenMissing
+from app.services.mcp.token_policy import credential_key, uses_user_token
 from app.services.mcp.user_credentials import user_token_with_refresh
 
 
@@ -93,17 +96,14 @@ def resolve_token(provider: str, scope: 'DataScope | str', user_id: Optional[str
         user_id: 用户私有能力时的用户标识（S5 用它查表；S2 只用于报错定位）。
 
     Raises:
-        McpUserTokenMissing: ``USER_PRIVATE`` 且用户没配 Token —— **不回退系统 Token**。
-        McpTokenMissing: 系统 Token 未配置。
-        ValueError: 未知 scope。
+        McpUserTokenMissing: 用户私有 / 用户可连接服务的用户调用且用户没配 —— **不回退系统 Token**。
+        McpTokenMissing / ValueError: 系统 Token 未配置 / 未知 scope。
 
     Note:
-        判据是 ``scope`` 而不是 ``provider``：同一家服务可以既有公开能力又有私有能力
-        （Wind 的指数点位 vs 用户账户持仓），按 provider 分支必然错。
+        ``scope`` 管无用户上下文；有用户身份由 ``uses_user_token`` 判。
     """
     normalized = DataScope(scope)
-    if normalized is DataScope.USER_PRIVATE:
-        # 红线：取不到就抛错，绝不回退系统 Token。
-        # 解密 / 过期 / 按 user_id 隔离都在 user_credentials，路由层不感知凭据形状。
-        return user_token_with_refresh(user_id, provider)
+    if normalized is DataScope.USER_PRIVATE or uses_user_token(provider, user_id):
+        # 红线：取不到就抛错，绝不回退系统 Token。分域别名由 credential_key 折叠。
+        return user_token_with_refresh(user_id, credential_key(provider))
     return system_token(provider)

@@ -139,10 +139,14 @@ def verify_connection(provider: str):
         abort(502, description=exc.user_message)
     # 校验成功顺手全量对齐工具目录（S5g）：目录落库失败不该让校验白跑，
     # 但也不能吞掉无声丢数据 —— 记日志、verify 结果照常返回。
-    try:
-        sync_tools(provider, result['tools'])
-    except Exception:  # noqa: BLE001  # 目录是旁路缓存，任何库异常都不阻断校验响应
-        current_app.logger.exception(f'工具目录落库失败 provider={provider}')
+    # 一张卡可能覆盖多个 provider（万得：聚合网关 + 三个直连域），每个 vserver 的
+    # 采样行必须归到各自的 provider 名下（Agent 工具桥按 provider 匹配采样行）。
+    domains = result.pop('domains', None) or {provider: result['tools']}
+    for name, tools in domains.items():
+        try:
+            sync_tools(name, tools)
+        except Exception:  # noqa: BLE001  # 目录是旁路缓存，任何库异常都不阻断校验响应
+            current_app.logger.exception(f'工具目录落库失败 provider={name}')
     # input_schema 只服务落库（agent 工具桥），不回给前端：71 个 schema 约 100KB 纯冗余
     result['tools'] = [{'name': t['name'], 'description': t['description']} for t in result['tools']]
     return jsonify({'data': result, 'message': 'ok'})

@@ -1017,7 +1017,9 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/mcp/__init__.py": {'lines': 27, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/mcp/base.py": {'lines': 89, 'max_func': 12, 'max_cc': 1},
     "backend/app/services/mcp/call_log.py": {'lines': 202, 'max_func': 57, 'max_cc': 10},
-    "backend/app/services/mcp/credentials.py": {'lines': 109, 'max_func': 23, 'max_cc': 3},
+    # 2026-12-18 #1679：resolve_token 的 note 压缩（逻辑改为经 token_policy 判归属），
+    # lines 109 不变、max_func 23→20。按 --report 收紧基线（只减不增）。
+    "backend/app/services/mcp/credentials.py": {'lines': 109, 'max_func': 20, 'max_cc': 3},
     "backend/app/services/mcp/errors.py": {'lines': 274, 'max_func': 34, 'max_cc': 6},
     "backend/app/services/mcp/providers/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/mcp/providers/qieman.py": {'lines': 80, 'max_func': 10, 'max_cc': 2},

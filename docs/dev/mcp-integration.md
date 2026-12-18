@@ -199,21 +199,42 @@ class WindProvider(McpProvider):            # 网关型：先检索再调用
 
 | capability 类别 | scope | 取谁 | 例子 |
 |---|---|---|---|
-| 公开市场行情 | `PUBLIC_MARKET` | 系统 Token | 指数点位、估值分位、基金净值 / 档案、成分权重 |
-| 平台公开策略 | `PLATFORM_PUBLIC` | 系统 Token，取一次共享 | 且慢投顾组合概览 / 持仓（现有 111 只） |
+| 公开市场行情 | `PUBLIC_MARKET` | 系统 Token（**无用户上下文时**） | 指数点位、估值分位、基金净值 / 档案、成分权重 |
+| 平台公开策略 | `PLATFORM_PUBLIC` | 系统 Token，取一次共享（**无用户上下文时**） | 且慢投顾组合概览 / 持仓（现有 111 只） |
 | 用户私有 | `USER_PRIVATE` | **必须**用户 Token | 用户账户、持仓、自选、个人额度 |
 | 归属未知 | — | **默认 `USER_PRIVATE`** | 新接 MCP 判断不了时保守处理，不许误用系统额度 |
 
 ```python
 def resolve_token(provider, scope, user_id=None):
     scope = DataScope(scope)                      # 未知 scope 当场 ValueError，不默认成公开
-    if scope is DataScope.USER_PRIVATE:
-        cred = load_user_credential(provider, user_id)   # S5
+    # 用户 Token 优先（#1679）：有用户身份 + 该服务用户能自己连 ⇒ 只用用户的
+    if scope is DataScope.USER_PRIVATE or uses_user_token(provider, user_id):
+        cred = load_user_credential(credential_key(provider), user_id)   # S5
         if cred is None:
             raise McpUserTokenMissing(provider)       # 绝不回退系统 Token
         return cred
     return system_token(provider)                 # env；缺失 → McpTokenMissing
 ```
+
+#### 5.1b 用户 Token 优先（2026-12-18，#1679）
+
+**判据：有用户身份（`user_id is not None`）且该 provider 用户能自己连 ⇒ 只用用户的 Token。**
+「谁归用户」这条事实只在 `services/mcp/token_policy.py` 一处声明，路由 / 凭据存储 / 连接页 / 能力目录共用：
+
+| 事实 | 值 | 读者 |
+|---|---|---|
+| `USER_CONNECTABLE` | `tzzb` / `qieman` / `wind`（数据连接页的三张卡） | 路由、能力目录的 `requires_connection` |
+| `CREDENTIAL_ALIAS` | `wind_stock` / `wind_fund` / `wind_index` → `wind` | 凭据读写、`connected_providers` |
+| `connect_card()` | 用户连不了的服务返回 `None`（`jnami` / `seefundgo`） | 能力目录「去连接」——**不给**这个入口 |
+
+为什么按「有没有用户身份」而不是 scope：scope 回答的是「没有用户上下文时该不该抛错」；
+公开市场那一档在有用户身份时同样要用用户的 Token，否则平台额度被所有登录用户白用
+——这正是本 issue 要治的形态（「开发者又是使用者」时期混用的后果）。
+无用户身份的路径（定时 job、采样刷新、探针）行为**逐字不变**（继续平台 Token）。
+
+分域别名折叠为什么必须：万得同一张 Bearer 对各 vserver 都有效，但协议形状不同被拆成四家
+provider；用户在连接页连的是 `wind` 一张卡。不折叠的失效形态是「用户连了却用不了」
+（查的是 `wind_stock` 那行空凭据）。
 
 这一处**已替换掉**散在 `qieman_fetcher.py` 的三处 `os.getenv`（S2/#2490，
 原位置 `:461/:534/:567` → 落 `mcp/credentials.py` 的 `_TOKEN_ENV` 注册表）。
@@ -478,6 +499,11 @@ def clamp_since(since: date, *, allow_full: bool = False) -> date: ...
 
 ## 12. 待办与已知缺口
 
+- ✅ **已落地（2026-12-18，#1679）**：用户 Token 优先（见 §5.1b）+ 万得上架成「用户自带 Token」的
+  连接卡 + 同花顺 15 个只读工具进 Agent 白名单 + 能力目录补 MCP 工具与「需连接」字段。
+  残留（不在本卡范围，已登记）：① 万得聚合网关域的 16 条直连工具靠**用户连上后 verify** 采样，
+  缺 `WIND_MCP_TOKEN` 的平台侧仍在采（`CATALOG_REFRESH_PROVIDERS`）；② 同花顺的 15 个工具
+  需要用户 OAuth 授权后才能校验（`tzzb` 的 OAuth 端点已有，但上游授权页要用户自己去走）。
 - Wind 的额度 / 欠费报文形态待采样（S3 已就绪探针，缺 `WIND_MCP_TOKEN` / `WIND_MCP_URL`）；
   采样前 429 一律按**频控**（可重试），不猜死分类；采样命令见 `app/tools/mcp_probe.py` 的模块 docstring；
 - ✅ **已拉平（2026-10-21，S2/#2490）**：`backend/app/services/thermometer/README.md`

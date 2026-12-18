@@ -43,6 +43,7 @@ from app.core.db_factory import user_session_factory
 from app.core.time_utils import now_shanghai
 from app.models.user_mcp_credential import UserMcpCredential
 from app.services.mcp.errors import McpAuthError, McpUserTokenMissing
+from app.services.mcp.token_policy import credential_key
 
 #: 本表支持的认证方式：浏览器 OAuth2 / 用户粘贴 API Key / CLI 扫码登录（cli_login）。
 #: 三者的 access_token 都在 ``cipher_text`` 的 ``token`` 字段；cli_login 额外保存
@@ -220,6 +221,7 @@ def save_credential(
         raise ValueError(f'不支持的认证方式 {auth_type!r}（支持：{", ".join(AUTH_TYPES)}）')
     if not token or not token.strip():
         raise ValueError('凭据不能为空')
+    provider = credential_key(provider)  # 分域别名折叠到用户实际连的那张卡（wind_* → wind）
     if not provider or len(provider) > 50:
         raise ValueError('provider 非法')
 
@@ -333,6 +335,7 @@ def credential_auth_type(user_id: Any, provider: str) -> Optional[str]:
     无凭据返回 ``None``——调用方据此回落 provider 默认端点。
     """
     uid = _coerce_user_id(user_id)
+    provider = credential_key(provider)  # 分域别名折叠（wind_* → wind）
     if uid is None or not provider:
         return None
     with user_session() as db:
@@ -359,6 +362,7 @@ def load_credential(user_id: Any, provider: str, allow_expired: bool = False) ->
     refresh_token 仍然有效，若过期即抛错，刷新链路自己就取不到凭据（死锁）。
     """
     uid = _coerce_user_id(user_id)
+    provider = credential_key(provider)  # 分域别名折叠（wind_* → wind）
     if uid is None or not provider:
         return None
     with user_session() as db:
@@ -452,6 +456,7 @@ def _refresh_credential(provider: str, user_id: Any) -> None:
 
 def delete_credential(user_id: int, provider: str) -> bool:
     """断开连接：物理删除（不留 revoked 残行，避免管理页出现幽灵连接）。"""
+    provider = credential_key(provider)  # 分域别名折叠（wind_* → wind）
     with _session_for_write() as db:
         deleted = (
             db.query(UserMcpCredential)
@@ -494,6 +499,30 @@ def list_connections(user_id: int) -> list[Dict[str, Any]]:
             }
             for row in rows
         ]
+
+
+def connected_providers(user_id: Any) -> frozenset:
+    """该用户已连接（``status='active'``）的卡片 provider 集合 —— **只读状态列，不解密**。
+
+    能力目录的 ``connected`` 字段读它（能力卡据此给「去连接」入口）。把卡片别名
+    折叠后返回（``wind_*`` 一并算 ``wind`` 已连接）；不可解析的 user_id 返回空集
+    （不猜「已连」）。
+    """
+    uid = _coerce_user_id(user_id)
+    if uid is None:
+        return frozenset()
+    with user_session() as db:
+        rows = (
+            db.query(UserMcpCredential.provider)
+            .filter(
+                and_(
+                    UserMcpCredential.user_id == uid,
+                    UserMcpCredential.status == 'active',
+                )
+            )
+            .all()
+        )
+    return frozenset(credential_key(row[0]) for row in rows if row and row[0])
 
 
 def pkce_pair() -> Tuple[str, str]:

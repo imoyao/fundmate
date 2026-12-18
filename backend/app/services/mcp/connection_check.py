@@ -21,6 +21,7 @@ from app.services.mcp.credentials import DataScope, resolve_token
 from app.services.mcp.errors import McpBadResponse, McpError, classify_http, classify_payload
 from app.services.mcp.oauth_connection_routes import resolve_connection_route
 from app.services.mcp.registry import get_provider
+from app.services.mcp.token_policy import credential_domains, credential_key
 from app.services.mcp.transport import McpTransport, _response_text, _sse_payloads
 from app.services.mcp.user_credentials import credential_auth_type
 
@@ -110,14 +111,8 @@ def _normalize_tools(tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     ]
 
 
-def check_connection(provider: str, user_id: Any) -> Dict[str, Any]:
-    """校验用户的 provider 连接：握手 → ``tools/list`` → 归一化工具清单。
-
-    Raises:
-        McpUserTokenMissing: 用户尚未连接（视图层转 422）。
-        McpAuthError: 凭据过期 / 上游拒绝（视图层转 502，文案可直接展示）。
-        McpError: 其余上游与协议错误（均已脱敏，``user_message`` 可直接展示）。
-    """
+def _check_one(provider: str, user_id: Any) -> Dict[str, Any]:
+    """单 provider 的校验：握手 → ``tools/list`` → 归一化工具清单。"""
     provider_obj = get_provider(provider)
     token = resolve_token(provider, DataScope.USER_PRIVATE, user_id=user_id)
     # OAuth 凭据与 API Key 凭据指向不同网关（#3304）：按认证方式选路
@@ -133,6 +128,33 @@ def check_connection(provider: str, user_id: Any) -> Dict[str, Any]:
         'tool_count': len(normalized),
         'tools': normalized,
     }
+
+
+def check_connection(provider: str, user_id: Any) -> Dict[str, Any]:
+    """校验用户的 provider 连接：握手 → ``tools/list`` → 归一化工具清单。
+
+    **一张卡可能覆盖多个 provider**（``token_policy.CREDENTIAL_ALIAS``）：万得那张卡
+    背后是聚合网关 + 股票 / 基金 / 指数三个直连域，每个 vserver 各有一套 ``tools/list``。
+    只问聚合网关会拿到 2 个网关工具 ⇒ Agent 白名单里那 16 条采样行永远补不上
+    （用户连了却用不了）。故：有分域时逐个校验，``tools`` 取并集、``domains`` 给
+    各域各自那份（视图按域落 ``mcp_provider_tools``，采样行必须归到各自的 provider）。
+
+    Raises:
+        McpUserTokenMissing: 用户尚未连接（视图层转 422）。
+        McpAuthError: 凭据过期 / 上游拒绝（视图层转 502，文案可直接展示）。
+        McpError: 其余上游与协议错误（均已脱敏，``user_message`` 可直接展示）。
+    """
+    domains = credential_domains(credential_key(provider))
+    if not domains:
+        return _check_one(provider, user_id)
+    per_domain: Dict[str, List[Dict[str, Any]]] = {provider: _check_one(provider, user_id)['tools']}
+    merged: Dict[str, Dict[str, Any]] = {tool['name']: tool for tool in per_domain[provider]}
+    for domain in domains:
+        per_domain[domain] = _check_one(domain, user_id)['tools']
+        for tool in per_domain[domain]:
+            merged.setdefault(tool['name'], tool)
+    tools = list(merged.values())
+    return {'provider': provider, 'tool_count': len(tools), 'tools': tools, 'domains': per_domain}
 
 
 # ── 采样目录定期刷新（B2，2026-12-10）────────────────────────────────────

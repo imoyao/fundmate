@@ -38,8 +38,10 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
 from loguru import logger
 
 from app.models.mcp_provider_tool import McpProviderTool
+from app.services.ai_recognizer.tools_mcp_support import credential_possible, strip_internal_ctx, user_guidance
+from app.services.ai_recognizer.tools_mcp_tzzb import TZZB_TOOLS
 from app.services.mcp.credentials import DataScope, resolve_token
-from app.services.mcp.errors import McpError
+from app.services.mcp.errors import McpAuthError, McpUserTokenMissing
 from app.services.mcp.registry import get_provider
 from app.services.mcp.transport import McpTransport
 
@@ -256,8 +258,9 @@ MCP_TOOLS: Dict[str, McpToolSpec] = {
     ),
 }
 
-#: 传输实例缓存：provider → (构造时 token, transport)。token 变了必须重建
-#: （post 闭包把 token 织进了请求头）；token 没变则复用（会话缓存在 transport 实例上）。
+MCP_TOOLS.update({n: McpToolSpec('tzzb', lb, DataScope.USER_PRIVATE, sm) for n, lb, sm in TZZB_TOOLS})  # tzzb 15 个
+
+#: 传输实例缓存：provider → (token, transport)。token 变了必须重建（post 闭包含 token）。
 _transports: Dict[str, Tuple[str, McpTransport]] = {}
 _transport_lock = threading.Lock()
 
@@ -341,10 +344,8 @@ def _build_surface() -> List[dict]:
         if params is None:
             logger.warning('[agent.mcp] 工具 {} 的 inputSchema 缺失或不可解析，不暴露', name)
             continue
-        try:
-            resolve_token(spec.provider, spec.scope)
-        except McpError as exc:
-            logger.warning('[agent.mcp] 工具 {} 凭据不可用，不暴露: {}', name, exc.user_message)
+        if not credential_possible(spec.provider):
+            logger.warning('[agent.mcp] 工具 {} 无可解析凭据，不暴露（平台未配且用户不可连接）', name)
             continue
         metas.append(
             {
@@ -377,10 +378,9 @@ def _sync_registry(metas: List[dict]) -> None:
 
 
 def ensure_mcp_tools() -> List[dict]:
-    """取当前 MCP 工具元数据（懒加载 + TTL）。首次成功装载时同步注册表。
+    """取当前 MCP 工具元数据（懒加载 + TTL）；首次成功装载时同步注册表。
 
-    副作用（只发生在 TTL 过期后的刷新）：TOOLS_METADATA / _FUNCTION_MAP 原地增删。
-    线程安全：决策轮可能并发（多用户同时提问），双检锁兜住。
+    副作用：TOOLS_METADATA / _FUNCTION_MAP 原地增删（双检锁兜并发，决策轮可并发）。
     """
     global _surface, _surface_at
     if _surface is not None and time.monotonic() - _surface_at < SURFACE_TTL:
@@ -398,16 +398,21 @@ def ensure_mcp_tools() -> List[dict]:
 
 
 def _make_executor(name: str) -> Callable[[dict], str]:
-    """生成该工具的执行闭包（签名与自有工具一致：merged → data）。"""
+    """生成该工具的执行闭包（签名与自有工具一致：merged → data）。
+
+    取谁的 Token（#1679）：有 ``user_id``（服务端权威注入）就用用户自己的。"""
 
     def run(merged: dict) -> str:
         spec = MCP_TOOLS[name]
-        token = resolve_token(spec.provider, spec.scope)
+        try:
+            token = resolve_token(spec.provider, spec.scope, user_id=merged.get('user_id'))
+        except (McpUserTokenMissing, McpAuthError):
+            return user_guidance(spec.provider)  # 未连接 / 授权失效：成功信封给引导
         transport = _transport_for(spec.provider, token)
         upstream = spec.upstream or name  # 表面名 ≠ 上游真名时翻译（见 McpToolSpec.upstream）
         text = transport.call_tool(
             upstream,
-            dict(merged),
+            strip_internal_ctx(merged),
             token=token,
             capability=upstream,  # 传了才落 mcp_call_logs 审计（现成机制）
             scope=spec.scope,
@@ -433,12 +438,7 @@ def _transport_for(provider_name: str, token: str) -> McpTransport:
 
 
 def install_mcp_tools(register: Callable[[str, Callable], None], metadata: List[dict]) -> None:
-    """装配入口（tools_domain 域装配器调用）。
-
-    采样表是运行时数据，**不在 import 期读库**——这里只把「首决策轮装载」的钩子
-    挂上：真正注册发生在 ``ensure_mcp_tools`` 首次被 tool_budget 调用时。
-    ``register`` / ``metadata`` 参数仅为与其它域装配器同形，此处不使用。
-    """
+    """装配入口（同形占位）：采样表是运行时数据，不在 import 期读库；真正注册在 ensure 时。"""
     del register, metadata  # 同形占位：见 docstring
 
 

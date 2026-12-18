@@ -23,6 +23,9 @@ function cap(
     is_new: false,
     icon_key: "",
     requires_flag: null,
+    requires_connection: null,
+    connection_name: null,
+    connected: true,
     ...extra
   };
 }

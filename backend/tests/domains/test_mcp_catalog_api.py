@@ -9,7 +9,7 @@ def test_provider_catalog_api_returns_capabilities_and_actions(client):
     payload = resp.get_json()
     assert payload['message'] == 'ok'
     providers = payload['data']
-    assert [item['provider'] for item in providers] == ['tzzb', 'qieman', 'ttfund']
+    assert [item['provider'] for item in providers] == ['tzzb', 'qieman', 'ttfund', 'wind']
 
     qieman = providers[1]
     assert qieman['auth_types'] == ['oauth2', 'static_token']
@@ -21,3 +21,9 @@ def test_provider_catalog_api_returns_capabilities_and_actions(client):
     assert ttfund['auth_types'] == ['cli_login']
     assert ttfund['supports_sync'] is True
     assert any(action['action_key'] == 'TRADE_QUERY' for action in ttfund['actions'])
+
+    # 万得（#1679）：用户自带 Token，API Key 认证；上游没有浏览器 OAuth，不伪造授权入口
+    wind = providers[3]
+    assert wind['auth_types'] == ['static_token']
+    assert wind['preferred_auth_type'] == 'static_token'
+    assert any(action['tool_name'] == 'get_index_fundamentals' for action in wind['actions'])
