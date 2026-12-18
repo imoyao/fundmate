@@ -82,6 +82,9 @@
           <span class="msg__metric-val">{{ String(val) }}</span>
         </div>
       </div>
+
+      <!-- 动作条（#3757）：空消息不摆一个点不动的按钮；思考态在 v-else 分支外 -->
+      <AgentMessageActions v-if="copyText" :text="copyText" />
     </template>
   </div>
 </template>
@@ -89,8 +92,14 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { MagicStick, WarningFilled } from "@element-plus/icons-vue";
-import { cellClass, formatCell, roleLabel } from "../agentChatFormat";
+import {
+  cellClass,
+  formatCell,
+  messageToCopyText,
+  roleLabel
+} from "../agentChatFormat";
 import type { ChatMessage } from "../agentChatFormat";
+import AgentMessageActions from "./AgentMessageActions.vue";
 import AgentThinkingPanel from "./AgentThinkingPanel.vue";
 
 defineOptions({ name: "AgentMessageItem" });
@@ -126,6 +135,11 @@ const headLabel = computed(() =>
 
 const icon = computed(() =>
   role.value === "error" ? WarningFilled : MagicStick
+);
+
+/** 剪贴板口径与渲染口径同源（表格/指标/thinking 的取舍都在纯函数里） */
+const copyText = computed(() =>
+  props.message ? messageToCopyText(props.message) : ""
 );
 </script>
 
