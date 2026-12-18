@@ -104,6 +104,22 @@ def route(
     return ark, model or ark.model
 
 
+def agent_model_name(agent_default: str) -> str:
+    """agent 档**将要**使用的模型名（只读配置、不校验 key、不抛错）——用量展示用（#3759）。
+
+    与 ``route`` 的 provider 分流同源（读 ``AGENT_LLM_PROVIDER``）：展示的模型名必须与
+    真正打上游的那个一致，否则「运维切了 deepseek、页面还写 glm」——两套模型名比不写更坏。
+    与 ``route`` 的唯一差别：**不调 ensure_ready**（缺 key 抛错属于调用的职责，展示不该因
+    此炸掉整轮）。
+    """
+    import os
+
+    provider = os.getenv('AGENT_LLM_PROVIDER', 'ark').strip().lower()
+    if provider == 'deepseek':
+        return deepseek_spec('').model
+    return agent_default
+
+
 def ensure_ready(spec: ProviderSpec) -> None:
     """key 缺失即抛（fail-loud）；话术按 provider 区分，ARK 保持原文（测试钉着）。"""
     if spec.api_key:

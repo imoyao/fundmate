@@ -76,12 +76,14 @@
         {{ message.content }}
       </div>
 
-      <div v-if="message.data" class="msg__metrics">
-        <div v-for="(val, key) in message.data" :key="key" class="msg__metric">
-          <span class="msg__metric-key">{{ key }}</span>
-          <span class="msg__metric-val">{{ String(val) }}</span>
-        </div>
-      </div>
+      <AgentMessageMetrics v-if="message.data" :data="message.data" />
+
+      <!-- 用量小字（#3759）：本轮 + 本次会话；无数据时整条不渲染（不显示 0） -->
+      <AgentMessageUsage
+        v-if="message.usage"
+        :usage="message.usage"
+        :session-tokens="message.sessionTokens"
+      />
 
       <!-- 动作条（#3757 复制 / #3758 赞踩）：空消息不摆一个点不动的按钮；
            赞踩只对 assistant 有（提问与错误气泡不该被评价）；思考态在 v-else 分支外 -->
@@ -107,6 +109,8 @@ import {
 } from "../agentChatFormat";
 import type { ChatMessage } from "../agentChatFormat";
 import AgentMessageActions from "./AgentMessageActions.vue";
+import AgentMessageMetrics from "./AgentMessageMetrics.vue";
+import AgentMessageUsage from "./AgentMessageUsage.vue";
 import AgentThinkingPanel from "./AgentThinkingPanel.vue";
 
 defineOptions({ name: "AgentMessageItem" });
@@ -351,34 +355,6 @@ const feedbackable = computed(() => props.message?.role === "assistant");
   margin: var(--space-2) 0 0;
   font-size: var(--text-label);
   color: var(--text-tertiary);
-}
-
-.msg__metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: 2px;
-}
-
-.msg__metric {
-  display: inline-flex;
-  gap: 6px;
-  align-items: baseline;
-  padding: 4px 12px;
-  font-size: var(--text-small);
-  background-color: var(--bg-subtle);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-}
-
-.msg__metric-key {
-  color: var(--text-tertiary);
-}
-
-.msg__metric-val {
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
 }
 
 @keyframes chat-ellipsis {

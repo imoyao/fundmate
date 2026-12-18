@@ -78,6 +78,25 @@ const structuredTurn = {
   message: "ok"
 };
 
+/** 带用量元数据的 result 样本（#3759）：本轮 1,234 tokens / 会话累计 5,678 tokens */
+const usageTurn = {
+  data: {
+    type: "result",
+    content: "【结论】您的净资产为 12,000 元。\n【明细】账户无异常。",
+    blocks: [
+      { type: "summary", text: "您的净资产为 12,000 元。" },
+      { type: "text", text: "账户无异常。" }
+    ],
+    data: {},
+    session_id: "sess-e2e-usage",
+    usage: { tokens: 1234, cached: 200 },
+    session_tokens: 5678,
+    model: "glm-5-2-260617",
+    latency_ms: 3210
+  },
+  message: "ok"
+};
+
 test.describe("账本精灵对话页（#1121 S1-B）", () => {
   test("三态渲染：澄清追问 → 结果指标 chips → 错误提示；新对话可清空", async ({
     page,
@@ -318,6 +337,37 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
     await page.getByPlaceholder(/Enter 发送/).fill("帮我看下近30天的收益");
     await page.getByRole("button", { name: "发送" }).click();
     await expect(page.getByText(/6位基金代码/)).toBeVisible();
+  });
+
+  test("用量展示（#3759）：有 usage 时显示两档数字，无 usage 时整行不渲染", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+    await stubAgentChat(page, {
+      // 第一轮带用量（两档都显示）；第二轮信封没有 usage（老后端 / 零调用轮）
+      turns: [
+        usageTurn.data,
+        { ...structuredTurn.data, session_id: "sess-e2e-2" }
+      ]
+    });
+
+    await page.goto("/#/agent/chat");
+    await page.getByPlaceholder(/Enter 发送/).fill("我的净资产多少？");
+    await page.getByRole("button", { name: "发送" }).click();
+
+    // 消息下方小字：本轮 + 本次会话（千分位由 zh-CN 口径给）
+    const note = page.locator(".msg__usage");
+    await expect(note).toHaveCount(1);
+    await expect(note).toHaveText("本轮 1,234 tokens · 本次会话 5,678 tokens");
+
+    // 第二轮无 usage：整行不渲染（**不显示 0**）——仍只有第一条那一个
+    await page.getByPlaceholder(/Enter 发送/).fill("再看看持仓盈亏");
+    await page.getByRole("button", { name: "发送" }).click();
+    await expect(page.locator(".msg__table")).toBeVisible();
+    await expect(page.locator(".msg__usage")).toHaveCount(1);
+    await expect(page.getByText(/本轮 0 tokens/)).toHaveCount(0);
   });
 
   test("消息赞踩（#3758）：互斥切换、反馈后即刻回填、重复提交不产生第二行", async ({

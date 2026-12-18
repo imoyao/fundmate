@@ -9,8 +9,31 @@ import { http } from "@/utils/http";
 // （见 send() 的 isTimeout 分支：超时同样补一次取消）。
 const CHAT_TIMEOUT = 200000;
 
+/** 单轮 token 用量（#3759）：`cached` 是其中命中的前缀缓存数（不做金额换算） */
+export type AgentTurnUsage = {
+  tokens: number;
+  cached: number;
+};
+
+/**
+ * turn 信封上的用量元数据（#3759）：本轮 token / 会话累计 / 模型名 / 上游耗时。
+ *
+ * 全部可选：**只有真发生过模型调用的轮次才有**（输入侧护栏拦截的轮次零调用、
+ * 不写这些字段）。前端无数据时留空、不显示 0。
+ */
+export type AgentTurnMeta = {
+  /** 本轮用量（决策 + 叙事各次调用之和） */
+  usage?: AgentTurnUsage;
+  /** 本轮实际使用的 agent 档模型名 */
+  model?: string;
+  /** 本轮上游耗时合计 ms */
+  latency_ms?: number;
+  /** 当前会话累计 token（服务端按 agent_trace 求和，含本轮） */
+  session_tokens?: number;
+};
+
 /** 澄清态：模型信息不足，content 即追问文本 */
-export type AgentClarifyTurn = {
+export type AgentClarifyTurn = AgentTurnMeta & {
   type: "clarify";
   content: string;
   missing_params: string[];
@@ -53,7 +76,7 @@ export type AgentBlock =
     };
 
 /** 结果态：content 为自然语言总结，data 为工具返回的标量指标 */
-export type AgentResultTurn = {
+export type AgentResultTurn = AgentTurnMeta & {
   type: "result";
   content: string;
   data: Record<string, unknown>;
@@ -64,14 +87,14 @@ export type AgentResultTurn = {
 };
 
 /** 错误态：工具两轮失败等，content 为可读错误说明 */
-export type AgentErrorTurn = {
+export type AgentErrorTurn = AgentTurnMeta & {
   type: "error";
   content: string;
   session_id: string;
 };
 
 /** 取消态（#1714 L2）：服务端在检查点提前收尾，该轮不落库（从未发生语义） */
-export type AgentCancelledTurn = {
+export type AgentCancelledTurn = AgentTurnMeta & {
   type: "cancelled";
   content: string;
   session_id: string;
