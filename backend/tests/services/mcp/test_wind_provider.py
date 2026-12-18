@@ -27,9 +27,9 @@ from app.services.mcp.providers.wind import (
     INDEX_QUERY_NAMES,
     MARKET_SEARCH_TOOL,
     WIND_CLIENT_INFO,
+    WIND_DEFAULT_URL,
     WIND_MCP_URL_ENV,
     WIND_PROTOCOL_VERSION,
-    WindEndpointMissing,
     WindProvider,
     index_query_name,
 )
@@ -172,12 +172,15 @@ def test_scope_is_public_market_for_known_capabilities_and_private_otherwise():
 
 
 # ── 地址与鉴权 ──
-def test_base_url_requires_env_instead_of_guessing_a_default(monkeypatch):
-    """没有可确认的官方地址常量 ⇒ 缺 env 当场报错（猜一个只会让现场误判成 WAF / DNS）。"""
+def test_base_url_falls_back_to_measured_default(monkeypatch):
+    """2026-12-18 起有默认值（#1679）：直连域实测已钉死根地址，缺 env 不再是死路。
+
+    不给默认值的后果是「万得上架成用户自带 Token 的服务卡，用户填了 Token 也校验不了」
+    —— 账号可连的东西却调不动。取值顺序：env 覆盖 → 内置默认。
+    """
     monkeypatch.delenv(WIND_MCP_URL_ENV, raising=False)
 
-    with pytest.raises(WindEndpointMissing, match=WIND_MCP_URL_ENV):
-        get_provider('wind').base_url()
+    assert get_provider('wind').base_url() == WIND_DEFAULT_URL.rstrip('/')
 
 
 def test_base_url_can_be_overridden_for_local_mock(monkeypatch):

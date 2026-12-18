@@ -64,6 +64,18 @@ export const MCP_SERVICES: readonly McpService[] = [
     connectHint:
       "弹窗展示二维码，用天天基金 App 扫码确认后自动完成连接；设备密钥由后端加密保存。",
     supportsSync: true
+  },
+  {
+    // 万得（#1679）：用户自带 Token。同一张 Bearer 对各 vserver 都有效，连接页只上架
+    // 这一张卡；上游没有浏览器 OAuth 授权端点，故只支持粘贴 Token（不伪造授权入口）。
+    provider: "wind",
+    name: "万得",
+    description:
+      "填入你自己的 Wind Token 后，可查指数估值 / K 线、基金档案与持仓、个股基本面与档案。",
+    authType: "static_token",
+    authLabel: "Token",
+    connectHint:
+      "在下方粘贴你的 Wind Token（只保存在本站，按用户隔离加密存储）。"
   }
 ];
 

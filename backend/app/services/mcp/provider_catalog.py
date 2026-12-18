@@ -200,6 +200,70 @@ PROVIDER_CATALOG: List[Dict[str, Any]] = [
             },
         ],
     },
+    {
+        # 万得（2026-12-18，源 issue #1679）：**用户自带 Token** 的服务。
+        # 同一张 Bearer 对各 vserver 都有效（见 credentials._TOKEN_ENV 注释），
+        # 但连接页只上架 ``wind`` 一张卡（分域别名由 token_policy.credential_key 折叠）。
+        # auth 只支持粘贴 API Key：万得没有浏览器 OAuth 授权端点，不伪造一个。
+        'provider': 'wind',
+        'name': '万得',
+        'description': 'Wind 行情与基金/指数/股票数据（用你自己的 Wind Token）',
+        'icon_key': 'wind',
+        'auth_types': ['static_token'],
+        'preferred_auth_type': 'static_token',
+        'supports_sync': False,
+        'sort_order': 40,
+        'actions': [
+            {
+                'action_key': 'index_valuation',
+                'name': '指数估值',
+                'summary': '指数成份股加权 PE/PB/股息率与历史分位',
+                'capability_group': '指数数据',
+                'capability_tag': '',
+                'tool_name': 'get_index_fundamentals',
+            },
+            {
+                'action_key': 'index_kline',
+                'name': '指数日K',
+                'summary': '指数区间日K点位序列（宽基/行业指数）',
+                'capability_group': '指数数据',
+                'capability_tag': '',
+                'tool_name': 'get_index_kline',
+            },
+            {
+                'action_key': 'fund_holdings',
+                'name': '基金持仓',
+                'summary': '基金披露持仓与资产类别构成（重仓股/重仓债/FOF）',
+                'capability_group': '基金数据',
+                'capability_tag': '',
+                'tool_name': 'get_fund_holdings',
+            },
+            {
+                'action_key': 'fund_info',
+                'name': '基金档案',
+                'summary': '基金产品档案（类型风格/跟踪指数/费率/经理）',
+                'capability_group': '基金数据',
+                'capability_tag': '',
+                'tool_name': 'get_fund_info',
+            },
+            {
+                'action_key': 'stock_valuation',
+                'name': '个股基本面',
+                'summary': '个股财务与估值指标（PE/PB/成长）',
+                'capability_group': '股票数据',
+                'capability_tag': '',
+                'tool_name': 'get_stock_fundamentals',
+            },
+            {
+                'action_key': 'stock_industry',
+                'name': '个股档案',
+                'summary': '个股公司身份与分类档案（简称/板块/行业）',
+                'capability_group': '股票数据',
+                'capability_tag': '',
+                'tool_name': 'get_stock_basicinfo',
+            },
+        ],
+    },
 ]
 
 

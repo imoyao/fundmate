@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { AgentCapability } from "@/api/agent";
 import {
+  connectLabel,
+  connectPath,
   deriveAsk,
   groupCapabilities,
   iconOf,
   isValidSymbol,
+  needsConnection,
   relevance,
   topMatches
 } from "../capabilityModel";
@@ -26,6 +29,9 @@ function cap(
     is_new: false,
     icon_key: "",
     requires_flag: null,
+    requires_connection: null,
+    connection_name: null,
+    connected: true,
     ...extra
   };
 }
@@ -173,5 +179,41 @@ describe("groupCapabilities / iconOf：展示派生", () => {
   it("icon 缺省按分组给，后端 icon_key 优先", () => {
     expect(iconOf(cap("x", { group: "fund" }))).toBe("Coin");
     expect(iconOf(cap("x", { icon_key: "Wallet" }))).toBe("Wallet");
+  });
+});
+
+describe("需连接的能力（#1679）", () => {
+  const tzzbCap = (extra: Partial<AgentCapability> = {}) =>
+    cap("queryStockPosition", {
+      label: "股票持仓",
+      requires_connection: "tzzb",
+      connection_name: "同花顺投资账本",
+      connected: false,
+      ...extra
+    });
+
+  it("未连接 ⇒ 需连接（点击该去连接，而不是发问句）", () => {
+    expect(needsConnection(tzzbCap())).toBe(true);
+  });
+
+  it("已连接 ⇒ 照常点即问", () => {
+    expect(needsConnection(tzzbCap({ connected: true }))).toBe(false);
+  });
+
+  it("平台凭据的能力（requires_connection=null）永远不需要连接", () => {
+    expect(needsConnection(cap("get_assets_overview"))).toBe(false);
+  });
+
+  it("去连接地址带 provider，直达数据连接页那张卡", () => {
+    expect(connectPath(tzzbCap())).toBe(
+      "/settings/mcp-connections?provider=tzzb"
+    );
+  });
+
+  it("入口文案用后端给的服务名，不硬编码", () => {
+    expect(connectLabel(tzzbCap())).toBe("需连接 同花顺投资账本");
+    expect(connectLabel(cap("x", { requires_connection: "wind" }))).toBe(
+      "需连接 wind"
+    );
   });
 });

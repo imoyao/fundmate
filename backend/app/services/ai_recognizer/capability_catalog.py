@@ -29,6 +29,9 @@ from __future__ import annotations
 from app.services.ai_recognizer.skills_bridge import get_registry
 from app.services.ai_recognizer.tool_domains import DOMAIN_TOOLS, TOOL_LABELS
 from app.services.ai_recognizer.tools import TOOLS_METADATA
+from app.services.ai_recognizer.tools_connector import CONNECTOR_TOOLS
+from app.services.ai_recognizer.tools_mcp import MCP_TOOLS, ensure_mcp_tools
+from app.services.mcp.token_policy import card_name, connect_card
 from app.services.skills.manifest import SkillManifest
 
 #: 能力分组（对外稳定枚举）。前端按 group 分节渲染。
@@ -120,6 +123,37 @@ def _clean_label(label: str) -> str:
     return label
 
 
+def _connection_card(name: str) -> str | None:
+    """该能力需要用户先连接哪张卡片（provider key）；用户连不了的服务返回 ``None``。
+
+    口径与凭据路由同一份（``token_policy``）：
+    - 连接器工具（``tools_connector.CONNECTOR_TOOLS``）⇒ ``ttfund``（扫码登录，用户额度）；
+    - MCP 白名单里**用户能自己连**的 provider（``tzzb`` / ``qieman`` / ``wind_*``）⇒
+      折叠后的卡片 key（``wind_*`` → ``wind``）。有用户身份时这些能力用用户的 Token，
+      没连就用不了 ⇒ 能力卡要标「需连接」并给「去连接」入口；
+    - 用户连不了的服务（``jnami`` / ``seefundgo``，平台自带 Token）⇒ ``None``
+      （挂上会诱导用户去连一个根本不用连的服务）。
+    """
+    if name in CONNECTOR_TOOLS:
+        return 'ttfund'
+    spec = MCP_TOOLS.get(name)
+    if spec is None:
+        return None
+    return connect_card(spec.provider)
+
+
+def _connected_providers(user_id) -> frozenset[str]:
+    """该用户已连接的卡片集合；无用户身份时返回空集（不猜「已连」）。
+
+    只读状态列、不解密：走 ``user_credentials.connected_providers``。
+    """
+    if user_id is None:
+        return frozenset()
+    from app.services.mcp.user_credentials import connected_providers
+
+    return connected_providers(user_id)
+
+
 def _arg_mode(meta: dict) -> tuple[str, dict]:
     """从工具 schema 派生参数模式与参数约束。"""
     params = meta.get('parameters') or {}
@@ -154,13 +188,19 @@ def _triggers_from_tool(meta: dict, label: str) -> list[str]:
     return out
 
 
-def _tool_capability(meta: dict, domain_map: dict[str, str]) -> dict:
-    """把一个工具元数据渲染成能力条目（全派生）。"""
+def _tool_capability(meta: dict, domain_map: dict[str, str], connected: frozenset[str] = frozenset()) -> dict:
+    """把一个工具元数据渲染成能力条目（全派生）。
+
+    ``connected`` 是「该用户已连接的卡片集合」：未连接的服务条目**仍然列出**
+    （不隐藏 —— 隐藏 = 用户不知道有这能力 = 不会去连），只是 ``connected=False``
+    并由前端给出「去连接」入口（跳数据连接页并带 ``?provider=``）。
+    """
     name = meta['name']
     domain = domain_map.get(name, 'account')
     group = _DOMAIN_GROUP.get(domain, GROUP_ACCOUNT)
     label = _clean_label(TOOL_LABELS.get(name) or name)
     arg_mode, arg_schema = _arg_mode(meta)
+    card = _connection_card(name)
     return {
         'key': name,
         'label': label,
@@ -175,6 +215,11 @@ def _tool_capability(meta: dict, domain_map: dict[str, str]) -> dict:
         'is_new': name in NEW_CAPABILITY_KEYS,
         'icon_key': name,
         'requires_flag': None,
+        # 需连接第三方服务：卡片 key（未连时前端给「去连接」→ /settings/mcp-connections?provider=）
+        # + 中文名（卡片文案「需连接 万得」）；平台凭据的能力两者都是 None。
+        'requires_connection': card,
+        'connection_name': card_name(card) if card else None,
+        'connected': (card in connected) if card else True,
     }
 
 
@@ -201,14 +246,21 @@ def _skill_capability(manifest: SkillManifest) -> dict:
         'is_new': manifest.name in NEW_CAPABILITY_KEYS,
         'icon_key': 'analysis',
         'requires_flag': 'SKILLS_ENABLED',
+        'requires_connection': None,
+        'connection_name': None,
+        'connected': True,
     }
 
 
-def build_capability_catalog(*, include_skills: bool = True) -> list[dict]:
+def build_capability_catalog(*, include_skills: bool = True, user_id=None) -> list[dict]:
     """聚合全部能力，返回按 (group, key) 排序的清单（确定性输出）。
 
     每条都带唯一 ``key``；工具 key 与 `TOOLS_METADATA.name` 一致，Skill key 与
     manifest.name 一致。守卫测试校验「清单里的工具名都在注册表里」。
+
+    ``user_id`` 给了才读连接态（``connected`` 字段）；不给则所有「需连接」条目
+    一律 ``connected=False``（不隐藏、不猜「已连」）。两次调用逐字相同的前提是
+    同一用户、同一连接态 —— 连接态变了清单跟着变，这是**事实变化**不是抖动。
 
     ``include_skills=False`` 时剔除 Skill 条目：``SKILLS_ENABLED`` 关闭时这些
     框架不会被 Agent 加载，展示成可点卡片＝空入口。过滤放在真源而非前端，
@@ -216,9 +268,14 @@ def build_capability_catalog(*, include_skills: bool = True) -> list[dict]:
     """
     domain_map = _tool_domain_map()
     capabilities: list[dict] = []
+    connected = _connected_providers(user_id)
+    # MCP 工具是懒加载的（采样表 ∩ 白名单）：冷进程没跑过对话时注册表里一条都没有，
+    # 目录会少 57 条（#1679 缺口）。这里显式走同一入口（进程内注册 + TTL 缓存，
+    # 不改库、不打上游），于是「冷进程 / 热进程」看到同一份清单。
+    ensure_mcp_tools()
 
     for meta in TOOLS_METADATA:
-        capabilities.append(_tool_capability(meta, domain_map))
+        capabilities.append(_tool_capability(meta, domain_map, connected))
 
     if include_skills:
         for manifest in get_registry().list_enabled():

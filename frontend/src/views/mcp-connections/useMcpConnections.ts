@@ -331,6 +331,28 @@ export function useMcpConnections() {
     }
   }
 
+  /**
+   * 深链定位（#1679）：`?provider=wind` 从能力卡 / 账户页的「去连接」进来时，
+   * 该卡滚动到视口并高亮一下 —— 用户不用在 4 张卡里自己找刚被点的那张。
+   *
+   * 只读 query、不改 URL（保留 provider 让用户刷新后仍在同一张卡上）；找不到该卡就
+   * 什么都不做（不猜、不报错）。
+   */
+  const highlightedProvider = ref("");
+
+  function focusRequestedProvider(): void {
+    const provider = String(route.query.provider ?? "").trim();
+    if (!provider || route.query.mcp_connected === "1") return;
+    if (!services.value.some(item => item.provider === provider)) return;
+    highlightedProvider.value = provider;
+    window.setTimeout(() => {
+      const el = document.querySelector(
+        `[data-provider="${CSS.escape(provider)}"]`
+      );
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 0);
+  }
+
   /** OAuth 回调回跳后的一次性成功提示；读完即清 query，刷新不再重复弹 */
   function consumeRedirectNotice(): void {
     if (route.query.mcp_connected !== "1") return;
@@ -508,6 +530,8 @@ export function useMcpConnections() {
 
   return {
     services,
+    highlightedProvider,
+    focusRequestedProvider,
     providers,
     loading,
     pending,

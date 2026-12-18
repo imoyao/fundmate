@@ -128,3 +128,84 @@ def test_exclude_skills_when_disabled():
     assert all(c['source'] == 'tool' for c in without)
     # 工具条目不受影响
     assert {c['key'] for c in with_skills if c['source'] == 'tool'} == {c['key'] for c in without}
+
+
+# ── 需连接字段（#1679）──────────────────────────────────────────────────────
+def test_platform_credential_capabilities_never_require_connection():
+    """平台自带 Token 的能力**不**挂 requires_connection（挂了会诱导用户去连不用连的服务）。"""
+    caps = {c['key']: c for c in cc.build_capability_catalog()}
+    for key in ('get_assets_overview', 'get_fund_profile', 'good-business'):
+        assert caps[key]['requires_connection'] is None, key
+        assert caps[key]['connected'] is True, key
+
+
+def test_connector_capability_carries_ttfund_card():
+    """天天基金（扫码登录连接器）6 个只读工具都标「需连接 ttfund」。"""
+    caps = {c['key']: c for c in cc.build_capability_catalog()}
+    cap = caps['ttfund_fund_detail']
+    assert cap['requires_connection'] == 'ttfund'
+    assert cap['connection_name'] == '天天基金'
+    assert cap['connected'] is False, '无 user_id ⇒ 一律按未连接（不猜已连）'
+
+
+def test_unconnected_entries_are_listed_not_hidden():
+    """未连接**不隐藏条目**：隐藏 = 用户不知道有这能力 = 不会去连。"""
+    caps = cc.build_capability_catalog()
+    locked = [c for c in caps if c['requires_connection']]
+    assert locked, '需连接的能力必须仍在清单里'
+    assert all(c['connected'] is False for c in locked)
+    assert 'ttfund_fund_detail' in {c['key'] for c in caps}
+
+
+def test_connected_state_comes_from_user_id(monkeypatch):
+    """给了 user_id 才读连接态（只读状态列）；没有连接态时保持 False，不猜。"""
+    from unittest import mock
+
+    with mock.patch('app.services.mcp.user_credentials.connected_providers', return_value=frozenset({'ttfund'})):
+        caps = {c['key']: c for c in cc.build_capability_catalog(user_id=7)}
+    assert caps['ttfund_fund_detail']['connected'] is True
+    assert caps['get_assets_overview']['connected'] is True  # 平台凭据恒 True
+
+
+def test_mcp_whitelist_entries_appear_in_catalog_when_loaded(monkeypatch):
+    """**MCP 工具进能力目录**（#1679 缺口）：装载过就出现，且带「需连接」标记。
+
+    MCP 工具是懒加载的（采样表 ∩ 白名单）。本目录显式走同一入口
+    ``ensure_mcp_tools()``，于是冷进程也不再少这 42+15 条（本目录的 autouse
+    fixture 把工具面钉空，故这里用 monkeypatch 造一条采样行走真装载链路）。
+    """
+    import json as _json
+
+    from app.services.ai_recognizer import tools as tools_mod
+    from app.services.ai_recognizer import tools_mcp
+
+    schema = _json.dumps(
+        {'type': 'object', 'properties': {'scope': {'type': 'string'}}, 'required': ['scope']},
+        ensure_ascii=False,
+    )
+    row = type(
+        'Row',
+        (),
+        {
+            'provider': 'tzzb',
+            'tool_name': 'queryStockPosition',
+            'description': '查股票持仓',
+            'input_schema': schema,
+        },
+    )()
+    monkeypatch.setattr(tools_mcp, '_read_sampled_rows', lambda names: [row])
+    monkeypatch.setattr(tools_mcp, '_surface', None)
+    monkeypatch.setattr(tools_mcp, '_surface_at', 0.0)
+    try:
+        caps = {c['key']: c for c in cc.build_capability_catalog()}
+        assert 'queryStockPosition' in caps, 'MCP 白名单工具必须在能力目录里（不靠「跑过一轮对话」）'
+        cap = caps['queryStockPosition']
+        assert cap['requires_connection'] == 'tzzb'
+        assert cap['connection_name'] == '同花顺投资账本'
+        assert cap['group'] == cc.GROUP_EXTERNAL
+        assert cap['arg_mode'] == 'inline', '参数从上游 schema 派生（scope 必填）'
+    finally:
+        tools_mod.TOOLS_METADATA[:] = [m for m in tools_mod.TOOLS_METADATA if m['name'] not in tools_mcp.MCP_TOOLS]
+        for name in tools_mcp.MCP_TOOLS:
+            tools_mod._FUNCTION_MAP.pop(name, None)
+        tools_mcp._surface = []

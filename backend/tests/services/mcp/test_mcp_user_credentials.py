@@ -288,3 +288,28 @@ def test_credential_write_commits_before_request_ends(keys, two_users, app):
                 .count()
             )
         assert visible == 1
+
+
+# ── 分域别名折叠（#1679）───────────────────────────────────────────────────
+def test_wind_domain_alias_writes_to_the_wind_card(keys, two_users):
+    """``wind_stock`` 的写入落 ``wind`` 那一行（用户只连一张卡）。"""
+    from app.services.mcp.user_credentials import list_connections
+
+    user_id, _ = two_users
+    save_static_token(user_id, 'wind_stock', 'user-wind-token')
+
+    providers = [row['provider'] for row in list_connections(user_id)]
+    assert providers == ['wind'], '分域别名不该在连接列表里造出第二张卡'
+    assert load_credential(user_id, 'wind_stock').token == 'user-wind-token', '读回来也认别名'
+    assert load_credential(user_id, 'wind').token == 'user-wind-token'
+
+
+def test_deleting_wind_card_clears_every_domain(keys, two_users):
+    """断开万得一张卡 ⇒ 四个域一起失效（同一个凭据行）。"""
+    from app.services.mcp.user_credentials import delete_credential
+
+    user_id, _ = two_users
+    save_static_token(user_id, 'wind', 'user-wind-token')
+
+    assert delete_credential(user_id, 'wind_index') is True
+    assert load_credential(user_id, 'wind') is None

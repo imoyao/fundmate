@@ -6,6 +6,10 @@
   - arg_mode=inline：点卡片展开一个 6 位代码输入行，填合法后点「问」→ emit 带码问句；
     校验不通过将禁用发送，畸形输入进不了对话。
 
+  需连接但还没连的能力（#1679）：卡片**不隐藏**（隐藏 = 用户不知道有这能力 = 不会去连），
+  但点击不发问句——改成「去连接 <服务名>」入口，跳数据连接页并带 ?provider= 直达该卡。
+  判据全在后端字段（requires_connection / connected），前端不猜哪个能力要授权。
+
   从后端单一真源渲染（cap 来自 GET /api/agent/capabilities/），不在本组件维护能力名。
 -->
 <template>
@@ -13,9 +17,9 @@
     <button
       type="button"
       class="chat-cap"
-      :class="{ 'chat-cap--primary': primary }"
+      :class="{ 'chat-cap--primary': primary, 'chat-cap--locked': locked }"
       :data-cap="cap.key"
-      data-action="ask-capability"
+      :data-action="locked ? 'connect-capability' : 'ask-capability'"
       :aria-expanded="needsInline ? (inlineOpen ? 'true' : 'false') : undefined"
       @click="onCardClick"
     >
@@ -34,6 +38,7 @@
         >
           {{ cap.label }}
           <span v-if="cap.is_new" class="chat-cap__new">新</span>
+          <span v-if="locked" class="chat-cap__locked">{{ lockLabel }}</span>
         </span>
         <span class="chat-cap__hint">{{ cap.hint }}</span>
       </span>
@@ -75,8 +80,16 @@ import {
   Sunny,
   Wallet
 } from "@element-plus/icons-vue";
+import { useRouter } from "vue-router";
 import type { AgentCapability } from "@/api/agent";
-import { deriveAsk, iconOf, isValidSymbol } from "../capabilityModel";
+import {
+  connectLabel,
+  connectPath,
+  deriveAsk,
+  iconOf,
+  isValidSymbol,
+  needsConnection
+} from "../capabilityModel";
 
 defineOptions({ name: "AgentCapabilityCard" });
 
@@ -98,8 +111,12 @@ const ICONS: Record<string, unknown> = {
   Grid
 };
 
+const router = useRouter();
 const iconComponent = computed(() => ICONS[iconOf(props.cap)] ?? Grid);
 const needsInline = computed(() => props.cap.arg_mode === "inline");
+/** 需连接但未连接：点击改为「去连接」，不发问句（发了只会拿回一句引导） */
+const locked = computed(() => needsConnection(props.cap));
+const lockLabel = computed(() => connectLabel(props.cap));
 const inlineOpen = ref(false);
 const symbol = ref("");
 
@@ -111,6 +128,10 @@ const symbolPlaceholder = computed(() =>
 );
 
 function onCardClick(): void {
+  if (locked.value) {
+    void router.push(connectPath(props.cap));
+    return;
+  }
   if (needsInline.value) {
     inlineOpen.value = !inlineOpen.value;
     return;
@@ -217,6 +238,19 @@ function onAskInline(): void {
   font-size: var(--text-label);
   font-weight: 400;
   color: var(--brand-700);
+  background-color: var(--bg-soft);
+  border-radius: var(--radius-sm);
+}
+
+.chat-cap--locked {
+  border-style: dashed;
+}
+
+.chat-cap__locked {
+  padding: 1px 6px;
+  font-size: var(--text-label);
+  font-weight: 400;
+  color: var(--text-tertiary-ink);
   background-color: var(--bg-soft);
   border-radius: var(--radius-sm);
 }
