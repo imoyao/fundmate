@@ -144,7 +144,7 @@ class ReadFailureRefusesApplyTest(unittest.TestCase):
         gh = [{'number': 783, 'title': 't', 'labels': [], 'body': 'b'}]
         legacy = {'number': '9', 'state': 'open', 'title': 'x', 'labels': [{'name': mirror.MIRROR_LABEL}]}
 
-        def fake_harvest(state, *, failures=None):
+        def fake_harvest(state, *, failures=None, seeded_out=None):
             if failures is not None:
                 failures.append(9)
             return set()
@@ -310,6 +310,51 @@ class CnbYmlDoesNotSwallowExitCodeTest(unittest.TestCase):
             lines = [ln.strip() for ln in broken.splitlines() if ln.strip() and not ln.strip().startswith('#')]
             self.assertEqual(lines[-1], 'exit 0')
             self.assertNotIn('exit $rc', broken)
+
+
+# ---------------------------------------------------------------------------
+# 五之二、自愈：靠读正文认出的卡，顺手补上 `gh:<N>` 标签（否则永远是「每轮读 1524 张」）
+# ---------------------------------------------------------------------------
+
+
+class SelfHealingKeyLabelsTest(unittest.TestCase):
+    """存量卡没有标签要能**自己收敛**，而不是等人手工跑一次回填。
+
+    否则第一次 429 之后即使修好了取数，剩下的 1524 张仍要每轮逐张读详情。
+    """
+
+    def test_靠正文认出的卡会被记账为待补标签(self):
+        legacy = {'number': '9', 'state': 'open', 'title': 'x', 'labels': [{'name': mirror.MIRROR_LABEL}]}
+        detail = {'number': '9', 'state': 'open', 'body': '> - GitHub 编号：`#1234`'}
+        seeded: dict[int, int] = {}
+        with (
+            mock.patch.object(mirror, 'list_cnb_issues', side_effect=[[legacy], []]),
+            mock.patch.object(mirror, 'get_cnb_issue', return_value=detail),
+        ):
+            mirror.harvest_existing({'mirrored': {}}, seeded_out=seeded)
+        self.assertEqual(seeded, {9: 1234})
+
+    def test_靠标签认出的卡不再进待补清单(self):
+        cards = [_card(5, 783)]
+        seeded: dict[int, int] = {}
+        with (
+            mock.patch.object(mirror, 'list_cnb_issues', side_effect=[cards, []]),
+            mock.patch.object(mirror, 'get_cnb_issue') as get,
+        ):
+            mirror.harvest_existing({'mirrored': {}}, seeded_out=seeded)
+        get.assert_not_called()
+        self.assertEqual(seeded, {}, '标签已在 ⇒ 不该再往补标签清单里塞（那是死循环）')
+
+    def test_自愈补标签有上限(self):
+        with mock.patch.object(mirror, 'cnb_api') as api:
+            done = mirror._seed_key_labels({i: 1000 + i for i in range(10)}, budget=3)
+        self.assertEqual(done, 3)
+        self.assertEqual(api.call_count, 3, '一轮补的标签数要有上限（别把 60 次/分钟的窗口吃光）')
+
+    def test_补标签失败不抛(self):
+        with mock.patch.object(mirror, 'cnb_api', side_effect=RuntimeError('boom')):
+            done = mirror._seed_key_labels({9: 1234}, budget=3)
+        self.assertEqual(done, 0, '补标签只是加速手段，失败不该把建卡拖红')
 
 
 # ---------------------------------------------------------------------------

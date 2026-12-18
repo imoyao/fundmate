@@ -758,7 +758,12 @@ def save_state(state: dict[str, Any]) -> None:
     STATE_FILE.write_text(json.dumps(state, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
 
 
-def harvest_existing(state: dict[str, Any], *, failures: list[int] | None = None) -> set[int]:
+def harvest_existing(
+    state: dict[str, Any],
+    *,
+    failures: list[int] | None = None,
+    seeded_out: dict[int, int] | None = None,
+) -> set[int]:
     """收集 CNB 侧已存在的镜像卡对应的 GitHub 编号。
 
     ⚠️ **必须每次真扫 CNB 侧，不得拿状态文件当前置短路**（CNB #450，2026-10-14）。
@@ -846,6 +851,7 @@ def harvest_existing(state: dict[str, Any], *, failures: list[int] | None = None
     )
 
     read_failed: list[int] = []
+    seeded: dict[int, int] = {}
     total_pending = len(pending_detail)
     for idx, card in enumerate(pending_detail, 1):
         if idx % 50 == 0:
@@ -865,9 +871,15 @@ def harvest_existing(state: dict[str, Any], *, failures: list[int] | None = None
         if not gh:
             continue
         _record_mirror_card(detail, gh, seen, closed_groups, mirrored)
+        # **自愈**：这张卡是靠读正文才拿到幂等键的 ⇒ 把 `gh:<N>` 标签补上，
+        # 下一轮就不用再读它（源 CNB #1685）。记在 state 里交给 `run()` 写 ——
+        # 本函数是「收集已存在」，写动作留给主流程（dry-run 时才不会偷偷写）。
+        seeded[int(card['number'])] = gh
 
     if failures is not None:
         failures.extend(read_failed)
+    if seeded_out is not None:
+        seeded_out.update(seeded)
 
     _remember_recently_closed(mirrored, closed_groups)
 
@@ -1011,7 +1023,8 @@ def run_local_report(*, out: str | None = None) -> int:
 def run(dry_run: bool, limit: int | None) -> int:
     state = load_state()
     read_failures: list[int] = []
-    already = harvest_existing(state, failures=read_failures)
+    seeded: dict[int, int] = {}
+    already = harvest_existing(state, failures=read_failures, seeded_out=seeded)
 
     gh_issues, complete = fetch_github_open_issues()
     print(f'📥 GitHub open issue {len(gh_issues)} 张；CNB 已镜像 {len(already)} 张')
@@ -1104,11 +1117,44 @@ def run(dry_run: bool, limit: int | None) -> int:
         print(f'  ✅ CNB #{number} ← GitHub #{issue["number"]} {title[:50]}')
 
     if not dry_run:
+        if seeded:
+            # **自愈补标签**（源 CNB #1685）：这轮是靠读详情才认出这些卡的 ⇒ 顺手把
+            # `gh:<N>` 标签补上，下一轮就不用再读它们。有上限，一轮补一点，
+            # 不把 60 次/分钟的窗口一次吃光（也与「先读后写」分开，读的失败不影响）。
+            _seed_key_labels(seeded, budget=KEY_LABEL_SEED_BUDGET)
         state['last_sync_at'] = datetime.now(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
         save_state(state)
 
     print(f'🎉 完成：新建 {created} 张，跳过已存在 {len(gh_issues) - len(pending)} 张')
     return 0
+
+
+# 每轮自愈补多少个 `gh:<N>` 标签。1524 张存量卡按这个预算 ~5 轮收敛，
+# 同时不给 60 次/分钟的窗口添压力（补标签是「可选加速」，缺了也能跑）。
+KEY_LABEL_SEED_BUDGET = 300
+
+
+def _seed_key_labels(seeded: dict[int, int], *, budget: int) -> int:
+    """给「这轮靠读正文认出」的镜像卡补 `gh:<N>` 标签，返回成功数。
+
+    **不用标签已满的卡**：CNB 加标签在满额时会静默挤掉一个原有标签（实测）。
+    补标签失败不抛 —— 它只是加速手段，缺了这一张下一轮读一遍正文就是了。
+    """
+    repo = _cnb_repo()
+    done = 0
+    for number, gh in list(seeded.items())[:budget]:
+        try:
+            cnb_api(
+                f'/{repo}/-/issues/{number}/labels',
+                method='POST',
+                payload={'labels': [mirror_key_label(gh)]},
+            )
+            done += 1
+        except Exception as exc:  # noqa: BLE001  补标签是加速，失败不该把建卡拖红
+            print(f'  ⚠️ CNB #{number} 补 `{mirror_key_label(gh)}` 标签失败（下轮仍可按正文判重）：{exc}')
+    if done:
+        print(f'🏷️  自愈补 `{MIRROR_KEY_LABEL_PREFIX}N` 标签 {done} 张（上限 {budget}/轮，下轮起不必再读它们的正文）')
+    return done
 
 
 def backfill_key_labels(*, apply: bool) -> int:
