@@ -177,6 +177,14 @@ ENV_FUND_LEADERBOARD_CRON = 'SCHEDULER_FUND_LEADERBOARD_CRON'
 # `BLACKHORSE_FUNDOF_ENABLED` 可一键停；这里是调度层开关。
 ENV_BLACKHORSE_CANDIDATE_ENABLED = 'SCHEDULER_BLACKHORSE_CANDIDATE_ENABLED'
 ENV_BLACKHORSE_CANDIDATE_CRON = 'SCHEDULER_BLACKHORSE_CANDIDATE_CRON'
+# 2026-12-18 第一批 ETF 数据连接器批量入库。target_kind=None：目标池由 job 自策展
+# （华泰 500/日、易方达 500/日，限量绝不扫全市场），不吃用户持仓/自选池。
+ENV_ETF_PCF_DAILY_ENABLED = 'SCHEDULER_ETF_PCF_DAILY_ENABLED'
+ENV_ETF_PCF_DAILY_CRON = 'SCHEDULER_ETF_PCF_DAILY_CRON'
+ENV_ETF_INDEX_VALUATION_ENABLED = 'SCHEDULER_ETF_INDEX_VALUATION_ENABLED'
+ENV_ETF_INDEX_VALUATION_CRON = 'SCHEDULER_ETF_INDEX_VALUATION_CRON'
+ENV_FUND_DIVIDEND_ENABLED = 'SCHEDULER_FUND_DIVIDEND_ENABLED'
+ENV_FUND_DIVIDEND_CRON = 'SCHEDULER_FUND_DIVIDEND_CRON'
 
 DEFAULT_TIMEZONE = 'Asia/Shanghai'
 # 温度计：集思录中位 PB / 韭圈儿 / 行业拥挤度盘后即出
@@ -281,6 +289,10 @@ DEFAULT_INDUSTRY_PBROE_CRON = '40 18 * * *'
 # 18:20 指数估值：中证官方收盘后约 1 小时下发，排在 index_daily(18:00) 之后
 # 拉当日日线，再取同日估值，避免拿到「昨日日线 + 今日估值」的错配口径。
 DEFAULT_INDEX_VALUATION_CRON = '20 18 * * *'
+# ETF 数据连接器（工作日收盘后；分红是公告数据、周频足够）
+DEFAULT_ETF_PCF_DAILY_CRON = '30 16 * * mon-fri'
+DEFAULT_ETF_INDEX_VALUATION_CRON = '0 17 * * mon-fri'
+DEFAULT_FUND_DIVIDEND_CRON = '0 9 * * 1'
 # 21:00 可转债条款：集思录收盘后更新，排在 fund_nav(21:30) 之前，
 # 让「强赎计数」与当日净值同晚就绪（#1393 的列依赖它）。
 DEFAULT_CONVERTIBLE_BOND_CRON = '0 21 * * *'
@@ -558,6 +570,31 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         DEFAULT_INDEX_VALUATION_CRON,
         None,
         '指数估值 PE / 股息率（中证官方；历史分位本期仍不提供；#1397）',
+    ),
+    # 2026-12-18 ETF 数据连接器：系统 Key 抓公开市场数据，目标池 job 自策展限量。
+    (
+        'etf_pcf_daily',
+        ENV_ETF_PCF_DAILY_ENABLED,
+        ENV_ETF_PCF_DAILY_CRON,
+        DEFAULT_ETF_PCF_DAILY_CRON,
+        None,
+        'ETF 申赎成份清单（华泰柏瑞 PCF 17 字段，工作日收盘后）',
+    ),
+    (
+        'etf_index_valuation',
+        ENV_ETF_INDEX_VALUATION_ENABLED,
+        ENV_ETF_INDEX_VALUATION_CRON,
+        DEFAULT_ETF_INDEX_VALUATION_CRON,
+        None,
+        '指数估值增强（华泰 PE/PB/PS/PCF 与历史分位，同日原地补列）',
+    ),
+    (
+        'fund_dividend',
+        ENV_FUND_DIVIDEND_ENABLED,
+        ENV_FUND_DIVIDEND_CRON,
+        DEFAULT_FUND_DIVIDEND_CRON,
+        None,
+        '公开基金分红档案（易方达公告事实，周频回填；非用户到账流水）',
     ),
     # 可转债条款（#1400 / #1393）：target_kind=None —— 目标池是「在库的可转债」，
     # 按 symbol 覆盖式 upsert，不是持仓+自选池（只抓持仓会漏掉自选里的转债）。
