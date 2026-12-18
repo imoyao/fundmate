@@ -39,9 +39,9 @@ from app.domains.funds.overlap_views import overlap_bp  # noqa: E402
 from app.domains.funds.views import bp as funds_bp  # noqa: E402
 from app.domains.health import bp as health_bp  # noqa: E402
 from app.domains.importers.alias_views import bp as importers_alias_bp  # noqa: E402
-from app.domains.importers.guess_views import bp as importers_guess_bp  # noqa: E402
 from app.domains.importers.duplicate_check_views import bp as importers_duplicate_check_bp  # noqa: E402
 from app.domains.importers.e_account_views import e_account_bp  # noqa: E402
+from app.domains.importers.guess_views import bp as importers_guess_bp  # noqa: E402
 from app.domains.importers.sell_gap_views import bp as importers_sell_gap_bp  # noqa: E402
 from app.domains.importers.views import importers_bp  # noqa: E402
 from app.domains.indices import models  # noqa: F401, E402  # 确保 index_constituents 表随 init_db 建表

@@ -449,9 +449,7 @@ def _guess_one(name: str, buckets: Dict[str, List[_IndexEntry]]) -> List[NameGue
     return _score_candidates(name, pool, source='local')
 
 
-def guess_funds_by_names(
-    db, fund_names: Sequence[str], *, allow_remote: bool = True
-) -> Dict[str, List[NameGuess]]:
+def guess_funds_by_names(db, fund_names: Sequence[str], *, allow_remote: bool = True) -> Dict[str, List[NameGuess]]:
     """按名称给出**候选列表**（供补码抽屉展示，绝不写回 ``symbol``）。
 
     与 :func:`match_funds_by_names` 的分工：本函数**不在解析期调用**，由前端在
