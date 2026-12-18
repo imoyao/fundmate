@@ -3,7 +3,8 @@
 # #1502 步骤 2 增 macro 宏观 2 条 → 55；#3259 L4 增 advisor 投顾调仓解读 1 条 → 56；
 # D151 增 time 相对时间 2 条 → 58；PR #3526 增 txn 逐笔交易流水 3 条 → 61；
 # 天天基金只读分析工具桥增 connector 6 条（每个新工具钉一条路由）→ 67；
-# #3731 Skill 桥接增 skill 2 条（路由命中 + 越界拦截）→ 69）
+# #3731 Skill 桥接增 skill 2 条（路由命中 + 越界拦截）→ 69；
+# #3733 任期切分收益增 tenure 1 条（新工具路由覆盖）→ 70）
 # 注意：skill-01 的端到端命中需 `SKILLS_ENABLED=1` 且对应 Skill 包已入库（首批见 #3732）。
 #
 # 用法：pdm run python scripts/agent_eval.py [--tag <tag>] [--limit N] [--delay 秒] [--keep]
@@ -785,3 +786,9 @@ cases:
     tags: [skill]
     expect:
       status: blocked
+
+  # ── tenure：任期切分收益（#3733，1 条；新工具路由覆盖，数值口径见单测） ──
+  - id: tenure-01
+    turns: ['这只基金历任基金经理任期内的收益分别是多少']
+    tags: [fund, result]
+    expect: { status: result, tool: get_manager_tenure_returns }

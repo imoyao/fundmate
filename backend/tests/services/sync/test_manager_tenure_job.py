@@ -350,6 +350,50 @@ def test_keeps_multiple_segments(app):
     ]
 
 
+def test_writes_all_segments_from_single_fetch(app):
+    """#3733：adapter 一次抓到多段 → **全部**落库（此前只落 ``find_tenure`` 的单段）。
+
+    实测张坤在 005827 有两段任期（2018-09-05~2026-05-22 与 2026-05-23~至今），
+    旧实现只取在任段，历史段被丢弃 → 任期切分收益永远缺前任那段。
+    """
+    fund_id, mgr_id = _seed_rel()
+    adapter = _StubTenureAdapter(
+        {
+            FUND_CODE: [
+                _segment(start=date(2018, 9, 5), end=date(2026, 5, 22)),
+                _segment(start=date(2026, 5, 23), end=None),
+            ]
+        }
+    )
+    with closing(db_factory.market_session_factory()()) as db:
+        result = _make_job(adapter, db).run(full_sync=True, targets=[FUND_CODE])
+
+    assert result['stats']['tenure']['inserted'] == 2
+    assert result['stats']['tenure']['matched'] == 2
+    assert _tenures(fund_id, mgr_id) == [
+        (date(2018, 9, 5), date(2026, 5, 22), False),
+        (date(2026, 5, 23), None, True),
+    ]
+
+
+def test_dedupes_same_start_segment_keeps_active(app):
+    """上游同一 ``start_date`` 出现两条 → 只落一行（优先在任段），不撞唯一键。"""
+    fund_id, mgr_id = _seed_rel()
+    adapter = _StubTenureAdapter(
+        {
+            FUND_CODE: [
+                _segment(start=date(2020, 1, 1), end=date(2024, 12, 31)),
+                _segment(start=date(2020, 1, 1), end=None),
+            ]
+        }
+    )
+    with closing(db_factory.market_session_factory()()) as db:
+        result = _make_job(adapter, db).run(full_sync=True, targets=[FUND_CODE])
+
+    assert result['stats']['tenure']['inserted'] == 1
+    assert _tenures(fund_id, mgr_id) == [(date(2020, 1, 1), None, True)]
+
+
 def test_new_active_segment_demotes_old_current(app):
     """新段在任 → 旧段的 `current` 必须翻 False（**当前在任段唯一**）。
 

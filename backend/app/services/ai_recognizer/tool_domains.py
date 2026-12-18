@@ -41,6 +41,7 @@ DOMAIN_TOOLS: Dict[str, Tuple[str, ...]] = {
         'get_fund_performance',
         'get_fund_holdings',
         'get_fund_style',
+        'get_manager_tenure_returns',
     ),
     # 我的账户 / 组合维度
     'account': (
@@ -134,6 +135,7 @@ TOOL_LABELS: Dict[str, str] = {
     'get_fund_performance': '业绩',
     'get_fund_holdings': '持仓明细',
     'get_fund_style': '风格',
+    'get_manager_tenure_returns': '经理任期收益',
     # 市场 / 宏观
     'get_market_temperature': '市场温度与估值分位',
     'query_macro_indicator': 'GDP/CPI/PPI/PMI/M2/LPR/汇率等宏观指标',
