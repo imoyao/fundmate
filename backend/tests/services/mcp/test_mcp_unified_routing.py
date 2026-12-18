@@ -97,3 +97,48 @@ def test_agent_transport_rebuilds_when_route_changes(monkeypatch, db):
 
     assert seen == ['https://stargate.yingmi.com/mcp/v2', 'https://stargate-partner.yingmi.com/mcp/v2/oauth/qieman']
     assert t1 is not t2, '网关变化时不能复用旧 transport'
+
+
+def test_agent_transport_caches_multiple_tokens_per_provider(monkeypatch):
+    """多用户（多 token）并存：不能被同一 provider 的单槽缓存互相顶掉重建。"""
+    built = []
+
+    def fake_post_factory(provider, token, route=None):
+        built.append(token)
+        return lambda payload, sid: None
+
+    monkeypatch.setattr(tools_mcp_support, '_post_factory', fake_post_factory)
+    monkeypatch.setattr(tools_mcp_support, 'resolve_user_route', lambda provider, user_id, token: None)
+    tools_mcp_support._agent_transports.clear()
+
+    t1 = tools_mcp_support.build_agent_transport('qieman', 'token-a', 1)
+    t2 = tools_mcp_support.build_agent_transport('qieman', 'token-b', 2)
+    t1_again = tools_mcp_support.build_agent_transport('qieman', 'token-a', 1)
+
+    assert built == ['token-a', 'token-b']
+    assert t1_again is t1
+    assert t2 is not t1
+
+
+def test_agent_transport_rebuilds_when_headers_change_at_same_url(monkeypatch):
+    """同 URL 但鉴权头变化（同 token 重新连接）也必须重建，不能复用旧头。"""
+    seen = []
+    routes = [
+        ('https://stargate-partner.yingmi.com/mcp/v2/oauth/qieman', {'Authorization': 'Bearer old'}),
+        ('https://stargate-partner.yingmi.com/mcp/v2/oauth/qieman', {'Authorization': 'Bearer new'}),
+    ]
+
+    def fake_post_factory(provider, token, route=None):
+        seen.append(route)
+        return lambda payload, sid: None
+
+    monkeypatch.setattr(tools_mcp_support, '_post_factory', fake_post_factory)
+    monkeypatch.setattr(tools_mcp_support, 'resolve_user_route', lambda provider, user_id, token: routes.pop(0))
+    tools_mcp_support._agent_transports.clear()
+
+    t1 = tools_mcp_support.build_agent_transport('qieman', 'same-token', 9)
+    t2 = tools_mcp_support.build_agent_transport('qieman', 'same-token', 9)
+
+    assert seen[0][1]['Authorization'] == 'Bearer old'
+    assert seen[1][1]['Authorization'] == 'Bearer new'
+    assert t1 is not t2

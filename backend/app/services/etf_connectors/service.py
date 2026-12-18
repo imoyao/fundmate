@@ -137,10 +137,16 @@ CAPABILITIES: Tuple[EtfCapability, ...] = (
 )
 
 _BY_KEY = {cap.key: cap for cap in CAPABILITIES}
+_ETF_PROVIDERS = frozenset(cap.provider for cap in CAPABILITIES)
 
 
 def provider_names() -> Tuple[str, ...]:
-    return tuple(sorted({cap.provider for cap in CAPABILITIES}))
+    return tuple(sorted(_ETF_PROVIDERS))
+
+
+def is_etf_provider(provider: str) -> bool:
+    """该 provider 是否属于 ETF/指数数据连接器（htbr / efund / etfirst / fsfund）。"""
+    return provider in _ETF_PROVIDERS
 
 
 def batchable_capabilities() -> Tuple[EtfCapability, ...]:
@@ -197,10 +203,30 @@ def invoke_etf(
     return _connector(cap.provider).call(cap.upstream, params, token)
 
 
+def verify_etf(provider: str, user_id: Optional[object]) -> Dict[str, Any]:
+    """用当前用户凭据校验一家 ETF 连接器，返回与 MCP 连接校验同形的工具清单。
+
+    连接卡是 static_token：有用户身份时 ``resolve_token`` 只走用户自己的 Key，
+    未连接直接抛 ``McpUserTokenMissing``（不回退系统 Key）。工具清单从
+    CAPABILITIES 派生，与连接页动作同源，前端可按 action_key 映射中文名。
+    """
+    token = resolve_token(provider, DataScope.PUBLIC_MARKET, user_id=user_id)
+    result = _connector(provider).verify(token)
+    caps = [cap for cap in CAPABILITIES if cap.provider == provider]
+    return {
+        'provider': provider,
+        'ok': bool(result.get('ok')),
+        'tool_count': len(caps),
+        'tools': [{'name': cap.key, 'description': cap.summary} for cap in caps],
+    }
+
+
 __all__ = [
     'EtfCapability',
     'CAPABILITIES',
     'invoke_etf',
+    'is_etf_provider',
     'provider_names',
+    'verify_etf',
     'batchable_capabilities',
 ]

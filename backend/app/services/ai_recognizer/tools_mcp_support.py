@@ -56,10 +56,19 @@ def strip_internal_ctx(merged: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in merged.items() if k not in internal}
 
 
-#: Agent 传输实例缓存：provider -> (token, route_key, transport)。
-#: token 或网关路由（URL）变化即重建；route_key 让 OAuth/API-Key 两种连接方式互不串用。
-_agent_transports: Dict[str, Tuple[str, str, McpTransport]] = {}
+#: Agent 传输实例缓存：(provider, token, route_fingerprint) -> transport。
+#: token 或网关路由（URL + 鉴权头）变化即重建；多 token 并存，避免多用户互相顶掉。
+_AGENT_TRANSPORT_CACHE_MAX = 128
+_agent_transports: Dict[Tuple[str, str, Tuple], McpTransport] = {}
 _agent_transport_lock = threading.Lock()
+
+
+def _route_key(route) -> Tuple:
+    """路由指纹：URL + 请求头（含鉴权头），同 URL 不同认证头也必须区分。"""
+    if not route:
+        return ()
+    url, headers = route
+    return (url, tuple(sorted((headers or {}).items())))
 
 
 def build_agent_transport(provider: str, token: str, user_id: Any = None) -> McpTransport:
@@ -70,14 +79,16 @@ def build_agent_transport(provider: str, token: str, user_id: Any = None) -> Mcp
     token 当 API Key 发出去 -> 上游 401「无效的 API Key」，而 web 测试连接正常。
     """
     route = resolve_user_route(provider, user_id, token)
-    route_key = route[0] if route else ''  # URL 即网关身份；headers 内的 token 由 token 字段覆盖
+    key = (provider, token, _route_key(route))
     with _agent_transport_lock:
-        cached = _agent_transports.get(provider)
-        if cached and cached[0] == token and cached[1] == route_key:
-            return cached[2]
+        cached = _agent_transports.get(key)
+        if cached is not None:
+            return cached
         obj = get_provider(provider)
         transport = obj.build_transport(_post_factory(obj, token, route))
-        _agent_transports[provider] = (token, route_key, transport)
+        if len(_agent_transports) >= _AGENT_TRANSPORT_CACHE_MAX:
+            _agent_transports.pop(next(iter(_agent_transports)))
+        _agent_transports[key] = transport
         return transport
 
 

@@ -299,6 +299,71 @@ def test_tools_endpoint_rejects_unknown_provider(client):
     assert client.get('/api/mcp/connections/nope/tools/').status_code == 422
 
 
+def test_tools_endpoint_handles_connector_without_mcp_provider(client, db):
+    """扫码连接器（ttfund）不在 MCP provider 注册表：目录端点返回 200 空目录而非 500。"""
+    resp = client.get('/api/mcp/connections/ttfund/tools/')
+    assert resp.status_code == 200
+    assert resp.get_json()['data'] == {'provider': 'ttfund', 'tools': []}
+
+
+def test_static_connect_accepts_etf_connector_provider(client, db):
+    resp = client.post('/api/mcp/connections/static/', json={'provider': 'efund', 'api_key': 'efund-key'})
+    assert resp.status_code == 200
+    assert load_credential(1, 'efund').token == 'efund-key'
+
+
+def test_disconnect_etf_connector_provider(client, db):
+    client.post('/api/mcp/connections/static/', json={'provider': 'htbr', 'api_key': 'htbr-key'})
+    assert client.delete('/api/mcp/connections/htbr/').status_code == 200
+    assert load_credential(1, 'htbr') is None
+
+
+def test_tools_and_links_accept_etf_connector_provider(client, db):
+    assert client.get('/api/mcp/connections/efund/tools/').status_code == 200
+    links = client.get('/api/mcp/connections/efund/links/')
+    assert links.status_code == 200
+    assert links.get_json()['data'] == {'provider': 'efund', 'links': []}
+
+
+def test_verify_etf_provider_uses_user_key_and_returns_capabilities(client, db, monkeypatch):
+    from app.services.etf_connectors import CAPABILITIES
+    from app.services.etf_connectors import service as etf_service
+
+    seen = {}
+
+    class FakeConnector:
+        def verify(self, token):
+            seen['token'] = token
+            return {'provider': 'efund', 'ok': True}
+
+    monkeypatch.setattr(etf_service, '_connector', lambda provider: FakeConnector())
+    save_static_token(1, 'efund', 'user-efund-key')
+    resp = client.post('/api/mcp/connections/efund/verify/')
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    assert seen['token'] == 'user-efund-key'
+    assert data['provider'] == 'efund'
+    assert data['tool_count'] == 6
+    assert {tool['name'] for tool in data['tools']} == {cap.key for cap in CAPABILITIES if cap.provider == 'efund'}
+
+
+def test_verify_etf_provider_requires_user_credential(client, db):
+    assert client.post('/api/mcp/connections/efund/verify/').status_code == 422
+
+
+def test_verify_etf_provider_auth_error_is_400(client, db, monkeypatch):
+    from app.services.etf_connectors import service as etf_service
+    from app.services.etf_connectors.base import EtfConnectorAuthError
+
+    class FailingConnector:
+        def verify(self, token):
+            raise EtfConnectorAuthError('易方达指数直通车鉴权失败（KEY_INVALID）', provider='efund')
+
+    monkeypatch.setattr(etf_service, '_connector', lambda provider: FailingConnector())
+    save_static_token(1, 'efund', 'bad-key')
+    assert client.post('/api/mcp/connections/efund/verify/').status_code == 400
+
+
 # ── 数据同步路由（#3304）──
 
 
