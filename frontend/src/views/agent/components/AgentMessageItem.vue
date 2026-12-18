@@ -83,6 +83,12 @@
         </div>
       </div>
 
+      <!-- 数据依据（D175）：默认折叠，不抢答案；基金 chip 直达详情页 -->
+      <AgentProvenancePanel
+        v-if="message.provenance"
+        :value="message.provenance"
+      />
+
       <!-- 动作条（#3757）：空消息不摆一个点不动的按钮；思考态在 v-else 分支外 -->
       <AgentMessageActions v-if="copyText" :text="copyText" />
     </template>
@@ -100,6 +106,7 @@ import {
 } from "../agentChatFormat";
 import type { ChatMessage } from "../agentChatFormat";
 import AgentMessageActions from "./AgentMessageActions.vue";
+import AgentProvenancePanel from "./AgentProvenancePanel.vue";
 import AgentThinkingPanel from "./AgentThinkingPanel.vue";
 
 defineOptions({ name: "AgentMessageItem" });

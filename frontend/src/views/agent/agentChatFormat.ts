@@ -9,6 +9,7 @@
 
 import type {
   AgentBlock,
+  AgentProvenance,
   AgentTableColumnKind,
   AgentTextBlock,
   AgentTurn
@@ -26,6 +27,8 @@ export type ChatMessage = {
   content: string;
   data?: Record<string, unknown>;
   blocks?: AgentBlock[];
+  /** 本轮数据依据（D175）：工具调用 + 相关基金代码；与思考一样不落库、不进剪贴板 */
+  provenance?: AgentProvenance;
   /**
    * 本轮模型思考（#3518）：句级流式、已过服务端护栏，默认折叠展示。
    *
@@ -65,7 +68,8 @@ export function turnToMessage(turn: AgentTurn): ChatMessageDraft {
       blocks:
         Array.isArray(turn.blocks) && turn.blocks.length
           ? sanitizeBlocks(turn.blocks)
-          : undefined
+          : undefined,
+      provenance: sanitizeProvenance(turn.provenance)
     };
   }
   // clarify / cancelled：纯文本
@@ -142,6 +146,44 @@ export function isScalarRecord(
   return Object.values(v).every(
     val => val === null || ["string", "number", "boolean"].includes(typeof val)
   );
+}
+
+/**
+ * 溯源字段清洗（D175）：后端已脱敏，前端再收口一次展示口径。
+ *
+ * 基金代码只认 6 位数字——它与详情跳转直接相连，宁可少给一个入口，
+ * 也不能把金额/比例拼成 `/fund/xxxxxx` 的死链。空结果退回 undefined，
+ * 组件据此不渲染面板，老后端不带该字段时行为完全不变。
+ */
+export function sanitizeProvenance(
+  value: AgentProvenance | undefined
+): AgentProvenance | undefined {
+  if (!value) return undefined;
+
+  const calls: AgentProvenance["tool_calls"] = [];
+  for (const call of Array.isArray(value.tool_calls) ? value.tool_calls : []) {
+    if (!call || typeof call.name !== "string" || !call.name) continue;
+    const params: Record<string, string> = {};
+    for (const [key, raw] of Object.entries(call.params ?? {})) {
+      params[key] = String(raw).slice(0, 60);
+    }
+    calls.push({
+      name: stripEmoji(call.name).slice(0, 60),
+      params,
+      status: typeof call.status === "string" ? call.status : ""
+    });
+  }
+
+  const relatedFunds = (
+    Array.isArray(value.related_funds) ? value.related_funds : []
+  )
+    .filter(
+      (code): code is string => typeof code === "string" && /^\d{6}$/.test(code)
+    )
+    .slice(0, 6);
+
+  if (!calls.length && !relatedFunds.length) return undefined;
+  return { tool_calls: calls.slice(0, 8), related_funds: relatedFunds };
 }
 
 /** 表格单元格展示：数值千分位 2 位小数（数字格式规范），字符串原样，空值统一 — */

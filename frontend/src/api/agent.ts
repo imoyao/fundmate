@@ -52,6 +52,22 @@ export type AgentBlock =
       truncated: boolean;
     };
 
+/**
+ * 回答溯源（D175）：本轮查了哪些工具、工具出参里有哪些基金代码。
+ *
+ * 刻意不含工具返回值原文——`data` 可能带账户/持仓隐私，溯源只给可展示的
+ * 工具名、脱敏参数与公开基金代码。字段全部可缺省：老后端/降级路径不带，
+ * 前端直接不渲染面板（向前兼容）。
+ */
+export type AgentProvenance = {
+  tool_calls: Array<{
+    name: string;
+    params: Record<string, string>;
+    status: string;
+  }>;
+  related_funds: string[];
+};
+
 /** 结果态：content 为自然语言总结，data 为工具返回的标量指标 */
 export type AgentResultTurn = {
   type: "result";
@@ -59,6 +75,8 @@ export type AgentResultTurn = {
   data: Record<string, unknown>;
   /** 结构化块（可缺省：后端解析失败降级时不带，见 narrative_blocks.py） */
   blocks?: AgentBlock[] | null;
+  /** 本轮数据来源（D175，可缺省；非流式与流式 turn 同体） */
+  provenance?: AgentProvenance;
   /** 服务端权威会话 id（S2）：前端只回带 id，状态由后端持有 */
   session_id: string;
 };
