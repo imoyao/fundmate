@@ -44,6 +44,7 @@
           :toggle-btn-text="toggleBtnText"
           @toggle-realtime="realtime.toggle"
           @open-checkup="router.push('/asset/fund-checkup')"
+          @open-alert-center="router.push('/asset/alert-center')"
         />
 
         <WatchlistFilterBar

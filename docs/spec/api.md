@@ -67,7 +67,7 @@ title: 核心 API 端点清单（api）
 
 <!-- AUTO-ENDPOINTS:START（由 scripts/check_api_conventions.py --write 生成，勿手改） -->
 
-全量端点清单（共 **320** 条）：由 `scripts/check_api_conventions.py --write` 从
+全量端点清单（共 **321** 条）：由 `scripts/check_api_conventions.py --write` 从
 `backend/app/domains/**/views.py` 的 `@<bp>.<method>(...)` 装饰器静态生成，**禁止手改**——
 改路由后重跑该命令即可；CI 守卫会校验本段与实现逐条一致（不一致即红灯）。
 
@@ -365,6 +365,7 @@ title: 核心 API 端点清单（api）
 | GET | `/api/watchlist/alerts/` | `list_alerts` |
 | DELETE | `/api/watchlist/alerts/<int:alert_id>/` | `remove_alert` |
 | PATCH | `/api/watchlist/alerts/<int:alert_id>/` | `patch_alert` |
+| GET | `/api/watchlist/alerts/overview/` | `alerts_overview` |
 | GET | `/api/watchlist/alerts/settings/` | `get_alert_settings` |
 | PUT | `/api/watchlist/alerts/settings/` | `put_alert_settings` |
 | GET | `/api/watchlist/favorites/` | `list_favorites` |

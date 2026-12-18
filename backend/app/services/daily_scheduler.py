@@ -169,6 +169,11 @@ ENV_SIGNAL_ALERT_CRON = 'SCHEDULER_SIGNAL_ALERT_CRON'
 # `SCHEDULER_NT_SIGNAL_MAX_FAMILIES`，与 cron 注册无关。
 ENV_NT_SIGNAL_ENABLED = 'SCHEDULER_NT_SIGNAL_ENABLED'
 ENV_NT_SIGNAL_CRON = 'SCHEDULER_NT_SIGNAL_CRON'
+# 自选提醒扫描（源 CNB #1684）：纯本地（读库内行情与规则）写站内通知，零外部请求；
+# 必须晚于当日行情落库（净值 21:30 / 现价 22:15）——它判断的就是「按今天这份价」。
+# 家庭数上限由 job 自己读 `SCHEDULER_WATCHLIST_ALERT_MAX_FAMILIES`（默认 2000）。
+ENV_WATCHLIST_ALERT_ENABLED = 'SCHEDULER_WATCHLIST_ALERT_ENABLED'
+ENV_WATCHLIST_ALERT_CRON = 'SCHEDULER_WATCHLIST_ALERT_CRON'
 # 基金池优选榜单（探市页）：第三方 13 榜整体拉取，一次 HTTP、不逐标的、不吃目标池。
 # 外部源自身可一键关停（FUND_LEADERBOARD_ENABLED）；这里是调度层开关。
 ENV_FUND_LEADERBOARD_ENABLED = 'SCHEDULER_FUND_LEADERBOARD_ENABLED'
@@ -236,6 +241,10 @@ DEFAULT_SIGNAL_ALERT_CRON = '45 22 * * *'
 # 国家队信号订阅：fundfof dashboard 为 T+1（收盘后生成），次日早间扫一次即可捕捉
 # 新异动；排在晨间类 job 之间，错开净值梯队。零写账面值，只读订阅表 + 写通知。
 DEFAULT_NT_SIGNAL_CRON = '50 8 * * *'
+# 自选提醒扫描（到价 / 单日跌幅 / 回撤）：**必须晚于净值与现价落库**
+# （fund_nav 21:30 → position_price 22:15），否则判的是昨天的价；又**早于资产快照 23:45**。
+# 取 22:20，错开现有梯队（22:00 / 22:15 / 22:30 / 22:35 / 22:45）。
+DEFAULT_WATCHLIST_ALERT_CRON = '20 22 * * *'
 # 基金池优选榜单：源端为日更第三方榜单，晚间净值陆续落库后抓一次（21:50，错开 21:30
 # fund_nav 与 22:00 投顾组合）；不逐标的，单次请求换全部 13 榜。休市日照跑——榜单本身
 # 周末也可能更新，stale 交给读侧按 as_of 判断。
@@ -696,6 +705,18 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         None,
         '国家队宽基申赎信号订阅（fundfof T+1 源 → 站内提醒；逐家庭扫描）',
     ),
+    (
+        # 自选提醒扫描（源 CNB #1684）：target_kind=None —— 目标池是**家庭表**（user 域），
+        # 不是 fund/stock 代码池。纯本地（读库内行情 + 规则）写站内通知，零外部请求。
+        # 此前扫描只挂在 `GET /api/watchlist/alerts/`（前端无调用方）⇒ 规则存得进却永不
+        # 触发；这条 job 把它真跑起来。幂等由 `refresh_alerts` 的 dedup_key 兜底。
+        'watchlist_alert',
+        ENV_WATCHLIST_ALERT_ENABLED,
+        ENV_WATCHLIST_ALERT_CRON,
+        DEFAULT_WATCHLIST_ALERT_CRON,
+        None,
+        '自选提醒扫描（纯本地：到价 / 单日跌幅 / 回撤 → 站内提醒；源 CNB #1684）',
+    ),
     # --- #3716：基金经理画像三项，季度 cron（此前只登记「不调度」却从未真正排期）---
     # 排在资产快照之前：快照须保持末位（当日账面值拍在其他 job 全部落库之后）。
     (
@@ -1010,6 +1031,9 @@ REST_DAY_JOB_NAMES: frozenset = frozenset(
         # 净值，若本 job 休市日不跑，周五的跃迁要等到周一才判。`as_of` 幂等保证补跑
         # 不产生重复消息（同一份净值第二轮直接跳过）。
         'strategy_signal',
+        # 自选提醒扫描（源 CNB #1684）：休市日**照跑**——周末 `fund_nav` 补上一交易日净值后，
+        # 提示的依据才刚就绪；`dedup_key` 按行情日期 / 周锚点去重，补跑不会重复写消息。
+        'watchlist_alert',
         # 基金经理画像三项（#3716）：季度触发日撞周末/节假日时，若按常规休市跳过，
         # 一年 4 次里可能漏 1~2 次，而下一个季度窗口要到 3 个月后——数据会 stale 一整个
         # 季度。三项均幂等（按唯一键覆盖/只补 NULL），休市日空跑也只是几次 HTTP，

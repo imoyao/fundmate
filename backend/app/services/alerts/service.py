@@ -114,7 +114,7 @@ def _owned_alert(db: Session, family_id: int, alert_id: int) -> Optional[Watchli
     )
 
 
-def _alert_to_dict(alert: WatchlistAlert, item: Optional[WatchlistItem] = None) -> dict[str, Any]:
+def alert_to_dict(alert: WatchlistAlert, item: Optional[WatchlistItem] = None) -> dict[str, Any]:
     data: dict[str, Any] = {
         'id': alert.id,
         'item_id': alert.item_id,
@@ -141,7 +141,7 @@ def list_alerts(db: Session, family_id: int, *, item_id: Optional[int] = None) -
     if item_id is not None:
         query = query.filter(WatchlistAlert.item_id == item_id)
     rows = query.order_by(WatchlistAlert.item_id, WatchlistAlert.id).all()
-    return [_alert_to_dict(alert, item) for alert, item in rows]
+    return [alert_to_dict(alert, item) for alert, item in rows]
 
 
 def upsert_alert(
@@ -174,7 +174,7 @@ def upsert_alert(
         row.last_triggered_at = None
     db.flush()
     db.refresh(row)
-    return _alert_to_dict(row, item)
+    return alert_to_dict(row, item)
 
 
 def update_alert(
@@ -195,7 +195,7 @@ def update_alert(
         row.is_active = bool(is_active)
     db.flush()
     item = db.query(WatchlistItem).filter(WatchlistItem.id == row.item_id).first()
-    return _alert_to_dict(row, item)
+    return alert_to_dict(row, item)
 
 
 def delete_alert(db: Session, family_id: int, alert_id: int) -> bool:
@@ -225,8 +225,8 @@ def get_item_alerts(db: Session, family_id: int, item_id: int) -> Optional[dict[
             'asset_type': item.asset_type,
             'venue': item.venue,
         },
-        'rules': [_alert_to_dict(r) for r in rows],
-        'effective': _effective_summary(by_type, settings),
+        'rules': [alert_to_dict(r) for r in rows],
+        'effective': effective_summary(by_type, settings),
         'quote': {
             'latest': quote.latest if quote else None,
             'prev': quote.prev if quote else None,
@@ -236,7 +236,7 @@ def get_item_alerts(db: Session, family_id: int, item_id: int) -> Optional[dict[
     }
 
 
-def _effective_summary(by_type: dict[str, WatchlistAlert], settings: dict[str, dict]) -> dict[str, dict]:
+def effective_summary(by_type: dict[str, WatchlistAlert], settings: dict[str, dict]) -> dict[str, dict]:
     """把「逐标的规则 + 家庭默认」合成前端可展示的生效口径（含来源）。"""
     summary: dict[str, dict] = {}
     for alert_type in rules.MAGNITUDE_TYPES:

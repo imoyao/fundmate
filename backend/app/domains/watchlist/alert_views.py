@@ -4,6 +4,7 @@
 端点（一律尾斜杠，见 `docs/spec/conventions.md` §2.2）：
 
 - ``GET   /api/watchlist/alerts/``                    全部规则 + 家庭默认（读时顺带扫描投递）
+- ``GET   /api/watchlist/alerts/overview/``           提醒中心全貌（只读，不扫描）：全部自选 + 规则 + 报价
 - ``GET   /api/watchlist/alerts/settings/``           家庭默认口径
 - ``PUT   /api/watchlist/alerts/settings/``           更新家庭默认口径（阈值/开关/窗口）
 - ``GET   /api/watchlist/items/<id>/alerts/``         单标的规则 + 生效口径 + 最新价（抽屉用）
@@ -30,6 +31,7 @@ from app.domains.watchlist.alert_schemas import (
     WatchlistAlertCreate,
     WatchlistAlertUpdate,
 )
+from app.services.alerts import overview as alert_overview
 from app.services.alerts import rules
 from app.services.alerts import service as alert_service
 
@@ -46,6 +48,17 @@ def _defaults_payload() -> dict:
         }
         for alert_type, cfg in rules.DEFAULT_SETTINGS.items()
     }
+
+
+@watchlist_alert_bp.get('/alerts/overview/')
+def alerts_overview():
+    """提醒中心全貌（源 CNB #1684）：全部自选 + 各自规则 / 生效口径 / 最新报价。
+
+    **只读、不扫描**：扫描已交给 `watchlist_alert` 日跑 job，页面加载不写库。
+    """
+    with get_db() as db:
+        data = alert_overview.list_overview(db, get_family_id())
+    return jsonify({'data': data, 'message': 'ok'})
 
 
 @watchlist_alert_bp.get('/alerts/settings/')
