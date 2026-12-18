@@ -167,6 +167,12 @@ def evaluate(trace, expect):
         got = (trace.tool_params or {}).get('period')
         if got not in _as_list(want_period):
             return False, (f'period={got}，期望 {_as_list(want_period)}（相对时间必须走 period，不许模型自己算日期）')
+    want_skill = expect.get('skill')
+    if want_skill:
+        # Skill 路由判据（#3731）：trace 的 tool_params 记了 skill_name（use_skill 或 plan skill 步骤）
+        got = (trace.tool_params or {}).get('skill_name')
+        if got not in _as_list(want_skill):
+            return False, f'skill={got}，期望 {_as_list(want_skill)}（需 SKILLS_ENABLED=1 且对应 Skill 包已入库）'
     return True, ''
 
 

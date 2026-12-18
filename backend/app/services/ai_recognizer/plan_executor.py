@@ -16,12 +16,19 @@ from typing import Any, Callable, Optional
 
 from loguru import logger
 
-from app.services.ai_recognizer import time_scope
+from app.services.ai_recognizer import skills_bridge, time_scope
 from app.services.ai_recognizer.tools import TOOLS_METADATA, ToolExecutor
 from app.services.rebalance_interpretation import REBALANCE_NARRATIVE_GUIDE
 
 MAX_STEPS = 4
 _REF_KEY = '$from_step'
+
+
+class _SkillStepSentinel:
+    """skill 步骤在 outputs 里的占位：不产出可被 ``$from_step`` 引用的数据。"""
+
+
+_SKILL_SENTINEL = _SkillStepSentinel()
 
 
 def _tool_names() -> frozenset:
@@ -74,11 +81,13 @@ PLAN_INSTRUCTION = (
 
 
 def primary_tool(action: dict) -> Optional[str]:
-    """取主工具名：单工具取 tool_name，多步取首步 tool（供日志 / 错误 / trace 兜底）。"""
+    """取主工具名：单工具取 tool_name，多步取首个 tool 步骤（供日志 / 错误 / trace 兜底）。"""
     steps = action.get('plan')
-    if isinstance(steps, list) and steps and isinstance(steps[0], dict):
-        name = steps[0].get('tool')
-        return name if isinstance(name, str) else None
+    if isinstance(steps, list) and steps:
+        for step in steps:
+            if isinstance(step, dict) and isinstance(step.get('tool'), str):
+                return step['tool']
+        return None
     name = action.get('tool_name')
     return name if isinstance(name, str) else None
 
@@ -151,9 +160,18 @@ def _valid_steps(plan: Any):
         return None, 'plan 必须是数组'
     if len(plan) > MAX_STEPS:
         return None, f'plan 最多 {MAX_STEPS} 步'
+    skill_steps: set[int] = set()
     for i, step in enumerate(plan):
         if not isinstance(step, dict):
             return None, f'第 {i + 1} 步必须是映射'
+        if step.get('type') == 'skill':
+            err = _check_skill_step(step, i, skill_steps)
+            if err:
+                return None, err
+            skill_steps.add(i)
+            continue
+        if 'type' in step:
+            return None, f'第 {i + 1} 步未知步骤类型：{step.get("type")!r}'
         tool = step.get('tool')
         if tool not in _tool_names():
             return None, f'第 {i + 1} 步工具不在白名单：{tool!r}'
@@ -164,12 +182,28 @@ def _valid_steps(plan: Any):
         ref = step.get('params_from')
         if ref is not None and (isinstance(ref, bool) or not isinstance(ref, int) or ref < 0 or ref >= i):
             return None, f'第 {i + 1} 步 params_from 必须引用更早步骤'
+        if ref is not None and ref in skill_steps:
+            return None, f'第 {i + 1} 步 params_from 不得引用 skill 步骤（skill 不产出数据引用）'
     return plan, None
+
+
+def _check_skill_step(step: dict, index: int, skill_steps: set[int]) -> Optional[str]:
+    """校验 plan 里的 ``{"type": "skill", "skill_name": ...}`` 步骤（#3731）。"""
+    if 'tool' in step or 'params_from' in step:
+        return f'第 {index + 1} 步 skill 步骤不得声明 tool / params_from'
+    if skill_steps:
+        return 'plan 最多 1 个 skill 步骤（同轮最多加载 1 个 Skill）'
+    decision = skills_bridge.validate_plan_skill(step.get('skill_name'))
+    if not decision.ok:
+        return f'第 {index + 1} 步 skill 不可用：{decision.reject_hint}'
+    return None
 
 
 def _dig(obj: Any, path: str) -> Any:
     """按 a.b.0.c 取嵌套值；路径不存在即抛错，绝不静默补 None（防把缺失当 0）。"""
     cur = obj
+    if cur is _SKILL_SENTINEL:
+        raise ValueError('skill 步骤不产出数据引用，只能引用 tool 步骤')
     if not path:
         return cur
     for part in str(path).split('.'):
@@ -252,7 +286,20 @@ def execute(
     outputs: list = []
     trace_steps: list = []
     data_steps: list = []
+    skill_meta: list = []
     for i, step in enumerate(plan):
+        if step.get('type') == 'skill':
+            decision = skills_bridge.validate_plan_skill(step.get('skill_name'))
+            if not decision.ok:
+                failed = {'tool': f'skill:{step.get("skill_name")}', 'params': {}, 'status': 'error'}
+                return {
+                    'status': 'error',
+                    'msg': f'第 {i + 1} 步 skill 不可用：{decision.reject_hint}',
+                    '_plan': _plan_payload(trace_steps, failed),
+                }
+            skill_meta.append(skills_bridge.skill_trace_fields(decision.skill))
+            outputs.append(_SKILL_SENTINEL)  # 占位对齐下标；不产出可引用数据
+            continue
         tool = step['tool']
         raw_params = step.get('tool_params') or {}
         # 首步沿用 collected_params（既有工作内存语义）；后续步只认模型给的结构
@@ -285,12 +332,18 @@ def execute(
         data_steps.append(step_payload)
         # trace 只记模型给的结构占位，不记注入后的真实数值
         trace_steps.append({**failed, 'status': 'result'})
+    if skill_meta and trace_steps:
+        # skill 命中信息并入最后一条 tool trace 的参数 JSON（AgentTrace 无独立 skill 列）
+        trace_steps[-1]['params'] = {**trace_steps[-1]['params'], **skill_meta[0]}
     logger.info('[agent.plan] ok steps={} tools={}', len(plan), [s['tool'] for s in data_steps])
-    return {
+    out = {
         'status': 'success',
         'data': {'steps': data_steps},
         '_plan': {'tools': [s['tool'] for s in data_steps], 'trace_steps': trace_steps},
     }
+    if skill_meta:
+        out['_skills'] = skill_meta
+    return out
 
 
 def _description_of(name: Optional[str]) -> str:
