@@ -794,7 +794,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-17 #3718 黑马候选池：1325→1348（+23 全是季度 cron 常量、_JOB_TEMPLATES
     # 一条接线、休市照跑登记与 env 常量注释；业务规则全在 services 的新模块里）。
     # max_func/max_cc 未变。按 --report 实测回写，非放宽。
-    "backend/app/services/daily_scheduler.py": {'lines': 1364, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-18 ETF 连接器第一批批量入库：新增 3 个 job 的开关/cron 常量、默认 cron 与
+    # _JOB_TEMPLATES 条目，1364→1401。max_func/max_cc 未变。合法注册非放宽。
+    "backend/app/services/daily_scheduler.py": {'lines': 1401, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -1287,7 +1289,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-17 #3718 黑马候选池：868→873（import + job 注册 + 3 行理由注释），
     # max_func 111→115 仍是 _register_jobs 的接线注释增长（未新增任何分支/业务判断，
     # max_cc 8 不变）。筛选/年化/代表作逻辑全在独立 service，按 --report 实测回写。
-    "backend/app/services/sync/orchestrator.py": {'lines': 879, 'max_func': 115, 'max_cc': 8},
+    # 2026-12-18 ETF 连接器第一批批量入库：imports + 3 个 job 注册（下沉到
+    # _register_etf_jobs）+ 执行计划 3 项，879→901；build_execution_plan 增至 116 行。
+    # 注册已按模块自身约定下沉，非靠压缩注释蒙过守卫。
+    "backend/app/services/sync/orchestrator.py": {'lines': 901, 'max_func': 116, 'max_cc': 8},
     "backend/app/services/sync/pinyin_utils.py": {'lines': 28, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/sync/snapshot.py": {'lines': 340, 'max_func': 83, 'max_cc': 16},
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
@@ -1387,7 +1392,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # 分组导入里挪走 6 个名字（-6），新增一组 6 个名字的括号导入（+8），953→955。
     # 调用点与 init_db 函数体一行没动，不是新增职责。
     # 2026-12-17 黑马候选表健康度迁移挂接（+3 行：import、调用、注释）。
-    "backend/app/core/database.py": {'lines': 958, 'max_func': 107, 'max_cc': 14},
+    # 2026-12-18 ETF 批量入库：import + 调用 index_valuations 补列迁移，958→962。
+    "backend/app/core/database.py": {'lines': 962, 'max_func': 107, 'max_cc': 14},
     "backend/app/core/migrations_agent.py": {'lines': 89, 'max_func': 26, 'max_cc': 9},
     # 2026-11-30 目标配比组合作用域：target_allocations 加 portfolio_id + 唯一键扩三列。
     # 独立成模块（migrations.py 冻结在 3014）与 snapshots / ledgers 同范式；实测 {161, 60, 15}。
@@ -1448,7 +1454,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # market 域，含 2 行理由注释）；纯接线、无业务逻辑，max_func/max_cc 未变。
     # 2026-12-17 #3718 黑马候选池：1097→1100（+3：blackhorse_candidates 登记 market 域
     # 及理由注释）；纯接线，max_func/max_cc 未变。按 --report 实测回写。
-    "backend/app/core/db_factory.py": {'lines': 1102, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-18 ETF 批量入库：DATA_DOMAIN_REGISTRY 登记 etf_pcf_daily/fund_dividends，
+    # 1102→1105。两表均为公开市场数据（market 域，无 user_id/family_id）。
+    "backend/app/core/db_factory.py": {'lines': 1105, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
@@ -1464,7 +1472,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 整体搬到 `core/migrations_watchlist.py`，本文件 3014→2525。归置不新增职责：
     # 语义与调用顺序都没变，`database.py` 改为从新模块导入。max_func/max_cc 未变（131/24）。
     # 2026-12-17 黑马候选表健康度补列迁移（+22 行，仅加列；max_func/max_cc 未变）。
-    "backend/app/core/migrations.py": {'lines': 2547, 'max_func': 131, 'max_cc': 24},
+    # 2026-12-18 ETF 批量入库：新增 migrate_index_valuation_htbr_columns（十列全可空），
+    # 2547→2579。max_func/max_cc 未变。
+    "backend/app/core/migrations.py": {'lines': 2579, 'max_func': 131, 'max_cc': 24},
     "backend/app/core/money.py": {'lines': 182, 'max_func': 16, 'max_cc': 4},
     # #875 周期报告：站内通知 category/source_type 收敛成枚举的真相源（新文件，core 层须冻结）。
     # 2026-12-01 策略状态跃迁预警：72→78（+6：STRATEGY_SIGNAL source_type 及枚举成员登记）。

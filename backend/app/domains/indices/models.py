@@ -38,6 +38,20 @@ class IndexValuation(Base, PrimaryKeyMixin, TimestampMixin):
     dividend_yield_1 = Column(SafeNumeric(12, 4), comment='股息率1(%)（中证官方列名）')
     dividend_yield_2 = Column(SafeNumeric(12, 4), comment='股息率2(%)（中证官方列名）')
     source = Column(String(20), default='csindex', comment='数据来源')
+    # ── 华泰估值增强（2026-12-18）：同 (index_code, trade_date) 行原地补列 ──
+    # 不另建表/不改唯一键：读侧（index_profile / watchlist_display）按指数+日期取
+    # 单行，若按 source 拆行会静默变成两行、把既有读路径打乱。华泰 job 命中已有行
+    # 时只补这些可空列并把 source 标为 'csindex+htbr'；中证 job 重跑不覆盖它们。
+    pe_ttm = Column(SafeNumeric(12, 4), comment='PE(TTM)（华泰口径，与官方市盈率1/2不同列）')
+    pb_lf = Column(SafeNumeric(12, 4), comment='PB(LF)（华泰口径）')
+    ps_ttm = Column(SafeNumeric(12, 4), comment='PS(TTM)（华泰补，官方无）')
+    pcf_ttm = Column(SafeNumeric(12, 4), comment='PCF(TTM)（华泰补，官方无）')
+    pe_ttm_percentile = Column(SafeNumeric(8, 4), comment='PE(TTM) 历史分位(%)（华泰长序列）')
+    pb_lf_percentile = Column(SafeNumeric(8, 4), comment='PB(LF) 历史分位(%)（华泰长序列）')
+    dividend_ratio = Column(SafeNumeric(12, 4), comment='股息率(%)，华泰当期口径')
+    dividend_ratio_lyr = Column(SafeNumeric(12, 4), comment='股息率(%)，华泰 LYR 口径')
+    risk_premium = Column(SafeNumeric(12, 4), comment='股债风险溢价(%)（华泰补）')
+    peg = Column(SafeNumeric(12, 4), comment='PEG（华泰补）')
 
     __table_args__ = (UniqueConstraint('index_code', 'trade_date', name='uk_index_valuation_code_date'),)
 

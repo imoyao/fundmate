@@ -56,8 +56,13 @@ from app.services.sync.jobs.bond_adjust_log_job import BondAdjustLogSyncJob
 from app.services.sync.jobs.channel_link_job import ChannelLinkSyncJob
 from app.services.sync.jobs.convertible_bond_job import ConvertibleBondSyncJob
 from app.services.sync.jobs.dividend_split_job import DividendSplitSyncJob
+from app.services.sync.jobs.etf_index_valuation_job import EtfIndexValuationJob
+
+# ETF 数据连接器批量入库（系统级 Key；走 etf_connectors.invoke_etf）
+from app.services.sync.jobs.etf_pcf_daily_job import EtfPcfDailyJob
 from app.services.sync.jobs.fund_company_backfill_job import FundCompanyBackfillJob
 from app.services.sync.jobs.fund_detail_enrich_job import FundDetailEnrichJob
+from app.services.sync.jobs.fund_dividend_job import FundDividendJob
 from app.services.sync.jobs.fund_leaderboard_job import FundLeaderboardSyncJob
 from app.services.sync.jobs.fund_list_job import FundListSyncJob
 from app.services.sync.jobs.fund_manager_job import FundManagerSyncJob
@@ -240,6 +245,11 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
         ('industry_pbroe', []),
         ('index_daily', ['__full__']),  # 指数日线（万得全A 全量 10 年，#275）
         ('index_constituents', INDEX_TARGETS),  # 指数成分回填（#1286 数据底座）
+        # 2026-12-18 ETF 数据连接器批量入库：目标池由 job 自策展（限量、不扫全市场），
+        # 故 targets 传空；系统 Key 走 resolve_token，与用户上下文彻底分流。
+        ('etf_pcf_daily', []),
+        ('etf_index_valuation', []),
+        ('fund_dividend', []),
         # ── 第三梯队：基金元数据维护（目标池级；缺一天不影响记账准确性）──
         ('fund_detail_enrich', fund_targets),  # 补充基金详情（核心池）
         ('fund_type', fund_targets),  # 回填基金类型（核心池，#1155 根治项）
@@ -367,6 +377,7 @@ class DataSyncOrchestrator:
         self.jobs['index_valuation'] = IndexValuationSyncJob(self.data_sources['akshare'], self.db)
         # #1407 拍板：分位基线（乐咕月频滚动 PE，近 5 年）
         self.jobs['index_valuation_lg'] = IndexValuationLgSyncJob(self.data_sources['akshare'], self.db)
+        self._register_etf_jobs()
         # #1285 §3.8：跨渠道关联（指数↔ETF，主流宽基白名单）
         self.jobs['channel_link'] = ChannelLinkSyncJob(self.data_sources['akshare'], self.db)
         # #1285/#1393：可转债条款（强赎状态 + 静态条款，akshare 集思录）
@@ -418,6 +429,17 @@ class DataSyncOrchestrator:
         # 纯本地（零外部请求）的那批 job 单独一组：注册逻辑与「联网抓取型」不同
         # （不吃 resolve_targets()、事务自己管），混在一起会让本函数继续变长。
         self._register_local_jobs()
+
+    def _register_etf_jobs(self) -> None:
+        """注册 ETF 数据连接器批量入库 job（2026-12-18，第一批）。
+
+        数据源是自有 REST 连接器（系统级 Key，走 ``resolve_token``），不是
+        akshare/xalpha，故 NullAdapter 占位；目标池由各 job 自策展限量，不扫全市场。
+        与 `_register_local_jobs` 同理下沉：避免 `_register_jobs` 继续变厚。
+        """
+        self.jobs['etf_pcf_daily'] = EtfPcfDailyJob(NullAdapter(), self.db)
+        self.jobs['fund_dividend'] = FundDividendJob(NullAdapter(), self.db)
+        self.jobs['etf_index_valuation'] = EtfIndexValuationJob(NullAdapter(), self.db)
 
     def _register_local_jobs(self) -> None:
         """注册**纯本地**（零外部请求、不吃目标池）的 job。

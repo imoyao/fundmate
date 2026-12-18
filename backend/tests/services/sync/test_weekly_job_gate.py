@@ -158,6 +158,10 @@ class TestExecutionPlanOrder:
                 'industry_pbroe',
                 'index_daily',
                 'index_constituents',
+                # 2026-12-18 ETF 连接器第一批批量入库（目标池 job 自策展，传空）
+                'etf_pcf_daily',
+                'etf_index_valuation',
+                'fund_dividend',
                 'fund_detail_enrich',
                 'fund_type',
                 'fund_scale',

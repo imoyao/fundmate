@@ -485,6 +485,9 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'advisor_adjust_histories': DOMAIN_MARKET,  # 投顾组合历史调仓明细（#1167）
     'advisor_portfolio_navs': DOMAIN_MARKET,  # 投顾组合净值日序列（详情页走势图底数）
     'fund_holdings': DOMAIN_MARKET,  # 基金持仓明细（#870：报告期快照，前十大与全量并存）
+    # 2026-12-18 ETF 数据连接器第一批落点：公开市场参考数据，无 family_id/user_id
+    'etf_pcf_daily': DOMAIN_MARKET,  # ETF 申赎成份清单（华泰 PCF 17 字段，日频）
+    'fund_dividends': DOMAIN_MARKET,  # 公开基金分红档案（易方达公告事实，非用户到账流水）
     'fund_industry_allocs': DOMAIN_MARKET,  # 基金行业配置（#870：csrc/gics 双体系分区）
     'fund_style_exposures': DOMAIN_MARKET,  # 基金风格箱暴露（#2478：韭圈儿 8 分类，月度，公开无家庭字段）
     'convertible_bond_terms': DOMAIN_MARKET,  # 可转债条款（#1285/#1393：强赎/回售/转股）
