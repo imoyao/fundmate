@@ -7,26 +7,35 @@
 3. 需登录（非白名单）——未登录不得探测系统能力面。
 """
 
-from app.services.ai_recognizer.capability_catalog import build_capability_catalog
-
 
 def test_capabilities_envelope(client):
     resp = client.get('/api/agent/capabilities/')
     assert resp.status_code == 200
     payload = resp.get_json()['data']
-    assert set(payload) == {'capabilities', 'group_labels', 'summary'}
-    assert payload['summary']['count'] == len(build_capability_catalog())
+    assert set(payload) == {'capabilities', 'group_labels', 'summary', 'skills_enabled'}
     assert payload['summary']['count'] == len(payload['capabilities'])
+    assert isinstance(payload['skills_enabled'], bool)
 
 
-def test_capabilities_cover_tools_and_skills(client):
-    caps = client.get('/api/agent/capabilities/').get_json()['data']['capabilities']
-    keys = {c['key'] for c in caps}
-    sources = {c['source'] for c in caps}
+def test_capabilities_cover_tools_and_skills(client, monkeypatch):
+    """工具总在；Skill 仅在 SKILLS_ENABLED=1 时出现（关闭的框架不是可点空入口）。"""
+    monkeypatch.setenv('SKILLS_ENABLED', '1')
+    data = client.get('/api/agent/capabilities/').get_json()['data']
+    keys = {c['key'] for c in data['capabilities']}
+    sources = {c['source'] for c in data['capabilities']}
     assert 'tool' in sources and 'skill' in sources
+    assert data['skills_enabled'] is True
     assert 'get_assets_overview' in keys
     assert 'get_manager_tenure_returns' in keys
     assert 'good-business' in keys
+
+
+def test_skills_excluded_when_flag_off(client, monkeypatch):
+    monkeypatch.setenv('SKILLS_ENABLED', '0')
+    data = client.get('/api/agent/capabilities/').get_json()['data']
+    assert data['skills_enabled'] is False
+    assert all(c['source'] == 'tool' for c in data['capabilities'])
+    assert 'get_assets_overview' in {c['key'] for c in data['capabilities']}
 
 
 def test_capabilities_readonly_and_stable(client):

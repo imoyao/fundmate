@@ -95,3 +95,36 @@ def test_first_sentence_truncation():
     assert cc._first_sentence('判断一门生意的自查清单：模式与护城河。') == '判断一门生意的自查清单'
     assert cc._first_sentence('') == ''
     assert len(cc._first_sentence('很长' * 100)) <= cc._HINT_MAX_CHARS + 1
+
+
+def test_skill_label_uses_first_trigger_not_long_description():
+    """Skill 短标签取 triggers[0]，不是整句 description（卡片标题要短）。"""
+    caps = {c['key']: c for c in cc.build_capability_catalog()}
+    assert caps['good-business']['label'] == '好生意'
+    assert caps['capability-circle']['label'] == '能力圈'
+    assert caps['good-business']['hint']  # 长句仍在 hint 里
+
+
+def test_connector_label_has_no_duplicate_source_suffix():
+    """连接器 label 不再带重复的（天天基金）后缀（来源已分节渲染）。"""
+    caps = {c['key']: c for c in cc.build_capability_catalog()}
+    for cap in caps.values():
+        assert '（天天基金）' not in cap['label']
+        assert '（MCP/' not in cap['label']
+
+
+def test_hint_has_no_markdown_bold():
+    """hint 不泄漏 markdown **强调符**（展示层是纯文本）。"""
+    for cap in cc.build_capability_catalog():
+        assert '**' not in cap['hint'], cap['key']
+
+
+def test_exclude_skills_when_disabled():
+    """SKILLS_ENABLED 关闭时剔除 Skill：关闭的框架不能展示成可点空入口。"""
+    with_skills = cc.build_capability_catalog(include_skills=True)
+    without = cc.build_capability_catalog(include_skills=False)
+    assert any(c['source'] == 'skill' for c in with_skills)
+    assert not any(c['source'] == 'skill' for c in without)
+    assert all(c['source'] == 'tool' for c in without)
+    # 工具条目不受影响
+    assert {c['key'] for c in with_skills if c['source'] == 'tool'} == {c['key'] for c in without}

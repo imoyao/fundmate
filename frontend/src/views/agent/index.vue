@@ -95,7 +95,8 @@
             <div class="chat-stream">
               <AgentHero
                 v-if="messages.length === 0 && !pending"
-                :capabilities="AGENT_CAPABILITIES"
+                :capabilities="capabilities"
+                :group-labels="groupLabels"
                 @ask="onAsk"
               />
 
@@ -124,6 +125,7 @@
             :status-text="statusText"
             @submit="onSubmit"
             @stop="stopPending"
+            @open-capabilities="capabilitiesOpen = true"
           />
         </div>
       </section>
@@ -146,6 +148,14 @@
         @deleted="onSessionDeleted"
       />
     </el-drawer>
+
+    <!-- 能力目录抽屉：常驻入口，随时浏览全部能力、点选即问（#3743） -->
+    <AgentCapabilityDrawer
+      v-model:open="capabilitiesOpen"
+      :capabilities="capabilities"
+      :group-labels="groupLabels"
+      @ask="onAsk"
+    />
   </div>
 </template>
 
@@ -159,8 +169,9 @@ import AgentHeaderActions from "./components/AgentHeaderActions.vue";
 import SessionHistory from "./components/SessionHistory.vue";
 import AgentComposer from "./components/AgentComposer.vue";
 import AgentHero from "./components/AgentHero.vue";
+import AgentCapabilityDrawer from "./components/AgentCapabilityDrawer.vue";
 import AgentMessageItem from "./components/AgentMessageItem.vue";
-import { AGENT_CAPABILITIES } from "./agentQuickActions";
+import { useCapabilities } from "./useCapabilities";
 import { useAgentChat } from "./useAgentChat";
 import { useAgentRail } from "./useAgentRail";
 import { useMediaQuery } from "@/composables/useMediaQuery";
@@ -171,6 +182,11 @@ import {
 } from "@/utils/agentAsk";
 
 defineOptions({ name: "AgentChat" });
+
+/** 能力目录：后端单一真源（#3743），空态与抽屉共用；加载失败降级为空不白屏 */
+const { capabilities, groupLabels } = useCapabilities();
+/** 能力抽屉开合：输入框「能力」按钮打开，点选能力后关闭 */
+const capabilitiesOpen = ref(false);
 
 const {
   messages,

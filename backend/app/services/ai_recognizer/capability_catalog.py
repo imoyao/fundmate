@@ -91,14 +91,33 @@ _TARGET_PARAMS = ('fund_code', 'mgr_code', 'symbol')
 _HINT_MAX_CHARS = 60
 
 
+def _strip_markdown(text: str) -> str:
+    """清掉描述里的 markdown 强调符（``**全期**`` → 全期），避免展示成星号。"""
+    return (text or '').replace('**', '')
+
+
 def _first_sentence(text: str, limit: int = _HINT_MAX_CHARS) -> str:
     """取描述首句并限长，作为 Skill 的短标签 / hint。纯字符串运算。"""
-    clean = ' '.join((text or '').split())
+    clean = ' '.join(_strip_markdown(text).split())
     if not clean:
         return ''
     head = clean.split('：')[0].split('。')[0].strip()
     chosen = head or clean
     return chosen[:limit] + ('…' if len(chosen) > limit else '')
+
+
+def _clean_label(label: str) -> str:
+    """短标签去掉来源后缀（``天天基金经理（天天基金）`` → 天天基金经理）。
+
+    ``TOOL_LABELS`` 已给连接器工具加过 ``（天天基金）`` / ``（MCP/xxx）`` 后缀，
+    这里展示层再按 source 分节渲染，重复后缀属噪声。只剥这一种括号后缀，
+    不动「资产总览（含总盈亏）」这类有语义的括号。
+    """
+    for suffix in ('（天天基金）', '（MCP/'):
+        if suffix in label:
+            head = label.split('（', 1)[0]
+            return head.strip() or label
+    return label
 
 
 def _arg_mode(meta: dict) -> tuple[str, dict]:
@@ -140,7 +159,7 @@ def _tool_capability(meta: dict, domain_map: dict[str, str]) -> dict:
     name = meta['name']
     domain = domain_map.get(name, 'account')
     group = _DOMAIN_GROUP.get(domain, GROUP_ACCOUNT)
-    label = TOOL_LABELS.get(name) or name
+    label = _clean_label(TOOL_LABELS.get(name) or name)
     arg_mode, arg_schema = _arg_mode(meta)
     return {
         'key': name,
@@ -160,11 +179,17 @@ def _tool_capability(meta: dict, domain_map: dict[str, str]) -> dict:
 
 
 def _skill_capability(manifest: SkillManifest) -> dict:
-    """把一个 Skill manifest 渲染成能力条目（分析框架，零参数）。"""
+    """把一个 Skill manifest 渲染成能力条目（分析框架，零参数）。
+
+    短标签取 ``triggers[0]``（manifest 里就是「好生意」「能力圈」这类短词），
+    而非整句 description——后者适合作 hint，当标题太长。零硬编码：新增 Skill
+    只要写好 triggers 就自动有好标签。
+    """
     hint = _first_sentence(manifest.description)
+    label = manifest.triggers[0] if manifest.triggers else (hint or manifest.name)
     return {
         'key': manifest.name,
-        'label': hint or manifest.name,
+        'label': label,
         'hint': hint,
         'group': GROUP_ANALYSIS,
         'arg_mode': 'none',
@@ -179,11 +204,15 @@ def _skill_capability(manifest: SkillManifest) -> dict:
     }
 
 
-def build_capability_catalog() -> list[dict]:
+def build_capability_catalog(*, include_skills: bool = True) -> list[dict]:
     """聚合全部能力，返回按 (group, key) 排序的清单（确定性输出）。
 
     每条都带唯一 ``key``；工具 key 与 `TOOLS_METADATA.name` 一致，Skill key 与
     manifest.name 一致。守卫测试校验「清单里的工具名都在注册表里」。
+
+    ``include_skills=False`` 时剔除 Skill 条目：``SKILLS_ENABLED`` 关闭时这些
+    框架不会被 Agent 加载，展示成可点卡片＝空入口。过滤放在真源而非前端，
+    前端只管渲染「后端说能用的」。
     """
     domain_map = _tool_domain_map()
     capabilities: list[dict] = []
@@ -191,8 +220,9 @@ def build_capability_catalog() -> list[dict]:
     for meta in TOOLS_METADATA:
         capabilities.append(_tool_capability(meta, domain_map))
 
-    for manifest in get_registry().list_enabled():
-        capabilities.append(_skill_capability(manifest))
+    if include_skills:
+        for manifest in get_registry().list_enabled():
+            capabilities.append(_skill_capability(manifest))
 
     capabilities.sort(key=lambda c: (c['group'], c['key']))
     return capabilities

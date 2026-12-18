@@ -251,3 +251,41 @@ export function clearAgentMemories() {
     message: string;
   }>("delete", "/api/agent/memories/");
 }
+
+/**
+ * Agent 能力条目（#3743）：后端单一真源 GET /api/agent/capabilities/ 的 DTO。
+ * key 即真实可调用名（工具名 / Skill 名），展示名与触发词全部由后端派生。
+ */
+export type AgentCapability = {
+  key: string;
+  label: string;
+  hint: string;
+  group: string;
+  /** none=零参数点即发 / inline=需就地填标的 / context=当前页带参 */
+  arg_mode: "none" | "inline" | "context";
+  arg_schema: { symbol?: string };
+  triggers: string[];
+  source: "tool" | "skill";
+  boundary: string;
+  is_new: boolean;
+  icon_key: string;
+  requires_flag: string | null;
+};
+
+/** GET /api/agent/capabilities/ 信封（只读、鉴权；与用户无关但沿用全站鉴权）。 */
+export type AgentCapabilitiesResponse = {
+  data: {
+    capabilities: AgentCapability[];
+    group_labels: Record<string, string>;
+    summary: { count: number; by_group: Record<string, number> };
+  };
+  message: string;
+};
+
+/** 能力清单：前端所有展示端（空态目录 / 抽屉 / 对话中浮现）共用这一份真源。 */
+export function getAgentCapabilities() {
+  return http.request<AgentCapabilitiesResponse>(
+    "get",
+    "/api/agent/capabilities/"
+  );
+}
