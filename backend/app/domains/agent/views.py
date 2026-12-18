@@ -207,9 +207,11 @@ def agent_capabilities():
     关闭的框架不会被 Agent 加载，展示成可点卡片＝空入口；过滤放在真源，
     前端只渲染「后端说能用的」。
     """
-    _current_user_id()
+    user_id = _current_user_id()
     skills_on = skills_enabled()
-    capabilities = build_capability_catalog(include_skills=skills_on)
+    # user_id 只用于一条只读判断：该用户已连接哪些第三方服务（connected 字段）。
+    # 清单本身**不随连接态隐藏条目**（隐藏 = 用户不知道有这能力 = 不会去连）。
+    capabilities = build_capability_catalog(include_skills=skills_on, user_id=user_id)
     payload = {
         'capabilities': capabilities,
         'group_labels': GROUP_LABELS,

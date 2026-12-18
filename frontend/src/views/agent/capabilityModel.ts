@@ -47,6 +47,30 @@ export function deriveAsk(cap: AgentCapability, symbol?: string): string {
   return `我的${label.replace(/（.*?）/g, "")}怎么样？`;
 }
 
+/**
+ * 能力卡是否「需连接但还没连」（#1679）：此时点卡片**不该**发问句，该去连接。
+
+ * 判据只在后端（`requires_connection` + `connected`）：前端不猜哪个能力要授权。
+ * 已连接 / 平台凭据的能力返回 false（照常点即问）。
+ */
+export function needsConnection(cap: AgentCapability): boolean {
+  return Boolean(cap.requires_connection) && cap.connected === false;
+}
+
+/** 「去连接」跳数据连接页的地址（带 provider 直达那张卡）。 */
+export function connectPath(cap: AgentCapability): string {
+  const provider = cap.requires_connection ?? "";
+  return provider
+    ? `/settings/mcp-connections?provider=${encodeURIComponent(provider)}`
+    : "/settings/mcp-connections";
+}
+
+/** 「去连接」入口的文案：「需连接 万得」（服务名由后端给，前端不硬编码）。 */
+export function connectLabel(cap: AgentCapability): string {
+  const name = cap.connection_name || cap.requires_connection || "";
+  return name ? `需连接 ${name}` : "需连接";
+}
+
 /** 6 位基金代码 / MGR_ 经理码的轻量校验（就地填参时用，挡住明显畸形输入）。 */
 export function isValidSymbol(symbol: string): boolean {
   const s = (symbol || "").trim();

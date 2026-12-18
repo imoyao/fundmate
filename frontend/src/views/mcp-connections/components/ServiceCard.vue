@@ -6,7 +6,11 @@
   验证 / 同步 / 断开这些连接后的动作全部在详情抽屉，卡片不再堆工具墙。
 -->
 <template>
-  <article class="mcp-card" :data-provider="service.provider">
+  <article
+    class="mcp-card"
+    :class="{ 'mcp-card--target': highlighted }"
+    :data-provider="service.provider"
+  >
     <div class="mcp-card__head">
       <div class="mcp-card__brand">
         <span class="mcp-card__icon" aria-hidden="true">{{
@@ -135,6 +139,8 @@ const props = defineProps<{
   /** 页面心跳钟：临期 / 过期徽章到点自动翻面 */
   nowMs: number;
   authExpired: boolean;
+  /** 深链 ?provider= 指向本卡（#1679）：高亮一下，免得用户在几张卡里找 */
+  highlighted?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -252,6 +258,13 @@ function onSaveKey(key: string): void {
   border: 1px solid var(--border-light);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-raised);
+}
+
+.mcp-card--target {
+  border-color: var(--brand-700);
+  box-shadow:
+    var(--shadow-raised),
+    0 0 0 2px var(--brand-700);
 }
 
 .mcp-card__head {

@@ -78,10 +78,22 @@ def reset_cache() -> None:
 
 
 def _registered_tools() -> frozenset[str]:
-    # 局部导入：避免 tool_budget / tools 与桥接模块在 import 期形成环
-    from app.services.ai_recognizer.tools import TOOLS_METADATA
+    """当前可调用的工具名全集 = 已注册的 + **MCP 白名单**。
 
-    return frozenset(str(meta['name']) for meta in TOOLS_METADATA)
+    MCP 工具是懒加载的（采样表 ∩ 白名单，见 ``tools_mcp``）：冷进程里
+    ``TOOLS_METADATA`` 一条 MCP 工具都没有，只看注册表会把「声明依赖 MCP 工具的
+    Skill」误判成「工具未注册」（#1679 的 Skill↔MCP 割裂点）。白名单是**上限**，
+    判据用并集，装载与否交给运行时。
+
+    # 局部导入：避免 tool_budget / tools 与桥接模块在 import 期形成环
+    """
+    from app.services.ai_recognizer.tools import TOOLS_METADATA
+    from app.services.ai_recognizer.tools_connector import CONNECTOR_TOOLS
+    from app.services.ai_recognizer.tools_mcp import MCP_TOOLS
+
+    names = {str(meta['name']) for meta in TOOLS_METADATA}
+    names |= set(MCP_TOOLS) | set(CONNECTOR_TOOLS)
+    return frozenset(names)
 
 
 def get_registry(root: Path | None = None) -> SkillRegistry:

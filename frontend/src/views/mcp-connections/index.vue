@@ -36,6 +36,7 @@
             :key="item.provider"
             :service="item"
             :pending="pending.includes(item.provider)"
+            :highlighted="highlightedProvider === item.provider"
             :verify="verifyState(item.provider)"
             :now-ms="nowMs"
             :auth-expired="isAuthExpired(item.provider)"
@@ -125,6 +126,8 @@ const {
   notice,
   nowMs,
   load,
+  highlightedProvider,
+  focusRequestedProvider,
   consumeRedirectNotice,
   connectOAuth,
   connectStatic,
@@ -277,10 +280,11 @@ function onReconcile(provider: string, link?: McpProviderLink): void {
   });
 }
 
-onMounted(() => {
+onMounted(async () => {
   registerTag();
   consumeRedirectNotice();
-  void load();
+  await load();
+  focusRequestedProvider(); // 深链 ?provider=：滚到该卡并高亮（#1679）
 });
 onActivated(registerTag);
 </script>

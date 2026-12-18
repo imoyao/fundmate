@@ -274,3 +274,32 @@ def test_refresh_catalog_isolates_single_domain_failure(fake_upstream_tools, db,
     assert 'synced' in results['qieman'], '单域失败不得拖垮其余域'
     assert 'error' in results['wind_fund']
     assert 'synced' in results['wind_stock']
+
+
+# ── 一张卡覆盖多域（#1679：万得）────────────────────────────────────────────
+def test_wind_card_samples_every_vserver(fake_upstream_tools, db):
+    """用户连 ``wind`` 一张卡 ⇒ 聚合网关 + 三个直连域都要采样（否则 Agent 装不上工具）。
+
+    只问聚合网关拿到的是 2 个网关工具；白名单里那 16 条（``wind_stock`` / ``wind_fund`` /
+    ``wind_index``）按 provider 匹配采样行 ⇒ 永远不会装载（用户连了却用不了）。
+    """
+    save_static_token(1, 'wind', 'user-wind-token')
+
+    result = check_connection('wind', 1)
+
+    assert set(result['domains']) == {'wind', 'wind_stock', 'wind_fund', 'wind_index'}
+    # ``tools`` 是并集（视图回给前端看）；``domains`` 是各域各自那份（落库要归到各 provider）
+    assert result['tool_count'] == len(result['tools'])
+    for domain, tools in result['domains'].items():
+        assert [t['name'] for t in tools] == ['list_accounts', 'get_positions'], domain
+    # 每个 vserver 都真的握手 + tools/list 了一次（不是拿一份顶四份）
+    list_calls = [c for c in fake_upstream_tools if c['payload'].get('method') == 'tools/list']
+    assert len(list_calls) == 4
+
+
+def test_card_without_domains_is_single_provider(fake_upstream_tools, qieman_key):
+    """没有分域的卡（且慢）行为不变：只有 ``provider`` + ``tools``，不凭空造出 ``domains``。"""
+    result = check_connection('qieman', 1)
+
+    assert 'domains' not in result
+    assert result['provider'] == 'qieman'

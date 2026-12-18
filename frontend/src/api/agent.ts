@@ -270,6 +270,15 @@ export type AgentCapability = {
   is_new: boolean;
   icon_key: string;
   requires_flag: string | null;
+  /**
+   * 需先连接第三方服务才能用（#1679）：卡片 key，`null` = 平台凭据的能力，不用连。
+   * 平台自带 Token 的服务不会挂这个字段（挂了会诱导用户去连一个不用连的服务）。
+   */
+  requires_connection: string | null;
+  /** 该服务的展示名（「需连接 万得」）；平台能力为 `null`。 */
+  connection_name: string | null;
+  /** 该用户是否已连接（后端按当前登录用户读，未连接**不隐藏条目**，只标状态）。 */
+  connected: boolean;
 };
 
 /** GET /api/agent/capabilities/ 信封（只读、鉴权；与用户无关但沿用全站鉴权）。 */

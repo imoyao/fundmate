@@ -29,8 +29,9 @@ def test_seed_is_idempotent_and_catalog_has_both_auth_types(app):
     assert first == second
 
     catalog = list_provider_catalog()
-    assert [item['provider'] for item in catalog] == ['tzzb', 'qieman', 'ttfund']
-    tzzb, qieman, ttfund = catalog
+    # wind（#1679）：用户自带 Token 的服务卡，在连接器（ttfund）之后
+    assert [item['provider'] for item in catalog] == ['tzzb', 'qieman', 'ttfund', 'wind']
+    tzzb, qieman, ttfund, wind = catalog
 
     assert tzzb['auth_types'] == ['oauth2']
     assert len(tzzb['actions']) == 15
@@ -62,6 +63,12 @@ def test_seed_is_idempotent_and_catalog_has_both_auth_types(app):
         '交易流水',
         '自选基金',
     }
+
+    # 万得（#1679）：只支持粘贴 API Key（上游没有浏览器 OAuth 授权端点，不伪造）
+    assert wind['auth_types'] == ['static_token']
+    assert wind['preferred_auth_type'] == 'static_token'
+    assert wind['supports_sync'] is False
+    assert {group['group'] for group in wind['capabilities']} == {'指数数据', '基金数据', '股票数据'}
 
 
 def test_sampled_flag_comes_from_tools_catalog_not_action_definition(app):

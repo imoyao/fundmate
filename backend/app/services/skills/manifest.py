@@ -183,4 +183,21 @@ def validate_manifest(manifest: SkillManifest, registered_tools: Iterable[str] |
         missing = sorted(set(manifest.requires_tools) - set(registered_tools))
         if missing:
             errors.append(f'requires_tools 未注册: {", ".join(missing)}')
+    errors.extend(_check_declared_only_fields(manifest))
+    return errors
+
+
+def _check_declared_only_fields(manifest: SkillManifest) -> list[str]:
+    """``allowed_tools`` / ``composes`` 这两个字段**没有任何运行时消费方**（#1679）。
+
+    「声明了却没人读」= 契约谎报：作者填了以为生效，实际一行都没执行。两条处置里
+    选了「显式拒收非空」——不静默放行一个假的约束（那比没这个字段更糟），也不擅自
+    删除字段（已落库 / 已有包在用 ``[]`` 占位，删字段是 schema 变更，留给拍板）。
+    真正要接线时，在这里把它改成对调用点的校验即可。
+    """
+    errors: list[str] = []
+    if manifest.allowed_tools:
+        errors.append('allowed_tools 当前无运行时消费方，非空声明无效（接线前请留空）')
+    if manifest.composes:
+        errors.append('composes 当前无运行时消费方，非空声明无效（接线前请留空）')
     return errors

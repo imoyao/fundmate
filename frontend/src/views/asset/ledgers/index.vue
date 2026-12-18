@@ -73,6 +73,8 @@
     </CardBlock>
 
     <template v-else>
+      <!-- 外部账户连接入口（#1679）：数据连接原先只有头像菜单一条路，这里从使用点给入口 -->
+      <ExternalConnectionsCard />
       <LedgerOverviewSection :page="page" />
 
       <!-- 未归置持仓清理套件（#984 拆分至 components/OrphanCleanupDialogs.vue）：
@@ -115,6 +117,7 @@ import DeleteLedgerDialog from "./components/DeleteLedgerDialog.vue";
 import CreateAccountDialog from "./components/CreateAccountDialog.vue";
 import OrphanCleanupDialogs from "./components/OrphanCleanupDialogs.vue";
 import LedgerOverviewSection from "./components/LedgerOverviewSection.vue";
+import ExternalConnectionsCard from "./components/ExternalConnectionsCard.vue";
 import LedgerGroupsList from "./components/LedgerGroupsList.vue";
 import { useLedgerList } from "./composables/useLedgerList";
 
