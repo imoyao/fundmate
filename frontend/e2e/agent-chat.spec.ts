@@ -369,4 +369,73 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
     await expect(page.locator(".msg__usage")).toHaveCount(1);
     await expect(page.getByText(/本轮 0 tokens/)).toHaveCount(0);
   });
+
+  test("消息赞踩（#3758）：互斥切换、反馈后即刻回填、重复提交不产生第二行", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+    await stubAgentChat(page, { turns: [structuredTurn.data] });
+
+    // 服务端是幂等 upsert：同一条消息只落一行（唯一键 user_id + message_id）。
+    // 这里用内存表模拟同一口径，断言「库里只有一行」——前端有没有多发行、
+    // 两个按钮会不会同时点亮，都由下面的断言钉住。
+    const rows = new Map<string, string>();
+    const bodies: Array<Record<string, unknown>> = [];
+    await page.route(/\/api\/agent\/feedback\/?$/, async route => {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      bodies.push(body);
+      rows.set(String(body.message_id), String(body.rating));
+      await route.fulfill({ json: { data: body, message: "ok" } });
+    });
+
+    await page.goto("/#/agent/chat");
+    await page.getByPlaceholder(/Enter 发送/).fill("我的持仓盈亏怎么样？");
+    await page.getByRole("button", { name: "发送" }).click();
+    await expect(page.locator(".msg__table")).toBeVisible();
+
+    const assistant = page.locator(".msg--assistant");
+    // 用 data-action 定位而不是可访问名称：表态后 aria-label 会从「有用」变成
+    // 「已点赞」，按名称取就不再命中——那变化本身就是「即刻回填」要断言的东西。
+    const like = assistant.locator('[data-action="feedback-like"]');
+    const dislike = assistant.locator('[data-action="feedback-dislike"]');
+    await expect(like).toBeVisible();
+    await expect(dislike).toBeVisible();
+    // 未表态：两个按钮都不置亮
+    await expect(like).toHaveAttribute("aria-pressed", "false");
+    await expect(dislike).toHaveAttribute("aria-pressed", "false");
+
+    // 点踩 → 即刻回填（就地变「已点踩」，不弹 toast）
+    await dislike.click();
+    await expect(dislike).toHaveAttribute("aria-pressed", "true");
+    await expect(dislike).toHaveAttribute("aria-label", "已点踩");
+    await expect(like).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => rows.size).toBe(1);
+    expect(bodies[0]).toMatchObject({
+      session_id: "sess-e2e-1",
+      rating: "dislike"
+    });
+    expect(bodies[0].message_id).toEqual(expect.any(String));
+
+    // 再点赞：互斥切换，服务端仍是同一行（改值，不新增）
+    await like.click();
+    await expect(like).toHaveAttribute("aria-pressed", "true");
+    await expect(like).toHaveAttribute("aria-label", "已点赞");
+    await expect(dislike).toHaveAttribute("aria-pressed", "false");
+    // 服务端那一行被改成 like（行数不变 ⇒ 是改值不是新增）
+    const messageId = String(bodies[0].message_id);
+    await expect.poll(() => rows.get(messageId)).toBe("like");
+    expect(rows.size).toBe(1);
+
+    // 同一按钮重复提交：不产生第二行（服务端幂等），也不再多发请求
+    await like.click();
+    await page.waitForTimeout(200);
+    expect(rows.size).toBe(1);
+
+    // 用户自己的提问不摆赞踩（只评价模型答得好不好）
+    await expect(
+      page.locator('.msg--user [data-action="feedback-like"]')
+    ).toHaveCount(0);
+  });
 });

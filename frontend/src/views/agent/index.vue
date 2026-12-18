@@ -107,6 +107,7 @@
                 v-for="m in messages"
                 :key="m.id"
                 :message="m"
+                :session-id="sessionId"
               />
 
               <!-- 「分析中」气泡只在**还没拿到任何内容**时显示（D144）：

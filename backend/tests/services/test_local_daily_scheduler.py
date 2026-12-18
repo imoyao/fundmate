@@ -97,6 +97,8 @@ class TestLoadConfig:
             'strategy_signal',
             # 国家队信号订阅：外部 T+1 源 → 站内提醒，排在快照之前
             'nt_signal',
+            # 源 CNB #1684：自选提醒扫描（此前只挂 GET 端点、前端零调用方 ⇒ 永不触发）
+            'watchlist_alert',
             # #3716：基金经理画像三项季度回填（各自 env 开关，默认启用；排在快照之前）
             'fund_manager',
             'fund_scale',
@@ -254,6 +256,7 @@ class TestLoadConfig:
             # #2225 P1：纯本地 job，读当日净值写站内提醒，必须早于资产快照拍板
             'strategy_signal',
             'nt_signal',
+            'watchlist_alert',
             # #3716：基金经理画像三项季度回填（各自 env 开关，默认启用；排在快照之前）
             'fund_manager',
             'fund_scale',
@@ -317,6 +320,7 @@ class TestLoadConfig:
             # #2225 P1：纯本地 job，读当日净值写站内提醒，必须早于资产快照拍板
             'strategy_signal',
             'nt_signal',
+            'watchlist_alert',
             # #3716：三项季度 job 有各自开关，未被上面关掉，仍在列表里（排在快照之前）
             'fund_manager',
             'fund_scale',
@@ -558,6 +562,8 @@ class TestCatchUpTargets:
                 'periodic_review',
                 # #2225 P1：休市日照跑「靠前一日净值发生跃迁」，不能等开盘才提醒
                 'strategy_signal',
+                # 源 CNB #1684：周末 fund_nav 补上一交易日净值后，自选提醒的依据才就绪
+                'watchlist_alert',
                 # #3716：季度触发日撞周末/节假日时若跳过，一年 4 次会漏 1~2 次，
                 # 下一窗口要等 3 个月——四项幂等，故休市照跑
                 'fund_manager',

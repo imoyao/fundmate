@@ -179,6 +179,8 @@ class TestExecutionPlanOrder:
                 'strategy_signal',
                 # 国家队宽基申赎异动订阅：同为家庭表驱动的纯本地信号 job
                 'nt_signal',
+                # 源 CNB #1684：自选提醒扫描，同为家庭表驱动的纯本地 job
+                'watchlist_alert',
                 'advisor_portfolio',
                 # #2817：投顾组合净值序列（详情页走势底数），与快照同属投顾域
                 'advisor_portfolio_nav',

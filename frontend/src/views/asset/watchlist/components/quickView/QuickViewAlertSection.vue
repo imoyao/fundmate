@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import DrawerSection from "@/components/ProductDrawer/DrawerSection.vue";
 import type { WatchlistItem } from "@/api/watchlist";
@@ -27,6 +28,7 @@ import AlertSettingsDialog from "../AlertSettingsDialog.vue";
 defineOptions({ name: "QuickViewAlertSection" });
 
 const props = defineProps<{ item: WatchlistItem | null }>();
+const router = useRouter();
 
 const loading = ref(false);
 const saving = ref(false);
@@ -208,11 +210,17 @@ async function save() {
 function onSettingsSaved() {
   if (props.item?.id) load(props.item.id);
 }
+
+/** 统一入口：一页看全 + 批量改（源 CNB #1684）。本区块仍保留「就这只标的设」的快捷路径。 */
+function goAlertCenter() {
+  void router.push("/asset/alert-center");
+}
 </script>
 
 <template>
   <DrawerSection title="提醒">
     <template #action>
+      <el-button text size="small" @click="goAlertCenter"> 提醒中心 </el-button>
       <el-button text size="small" @click="settingsVisible = true">
         默认设置
       </el-button>

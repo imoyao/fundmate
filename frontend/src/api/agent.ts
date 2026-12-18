@@ -205,6 +205,32 @@ export type AgentSessionDetailResponse = {
   message: string;
 };
 
+/** 消息赞踩反馈的二元取值（#3758 P1）：只做二元，不做量表、不收文字原因 */
+export type AgentFeedbackRating = "like" | "dislike";
+
+/** POST /api/agent/feedback/ 成功信封（服务端幂等 upsert：同一消息只一行，重复提交改这一行） */
+export type AgentFeedbackResponse = {
+  data: { session_id: string; message_id: string; rating: AgentFeedbackRating };
+  message: string;
+};
+
+/**
+ * 提交消息赞踩反馈（#3758 P1）。
+ *
+ * `message_id` 取前端 ChatMessage.id（#3757 起的稳定 id）——服务端不落消息 id，
+ * 唯一键是 (user_id, message_id)，故重复提交 / 换赞踩都只影响同一行；
+ * 会话归属由服务端校验（他人 / 不存在的 session_id 一律 404）。
+ */
+export function submitAgentFeedback(payload: {
+  session_id: string;
+  message_id: string;
+  rating: AgentFeedbackRating;
+}) {
+  return http.request<AgentFeedbackResponse>("post", "/api/agent/feedback/", {
+    data: payload
+  });
+}
+
 /** 本人历史会话列表（按更新时间倒序；他人会话在服务端即不可见）。
  * q 为标题关键词（服务端只匹配 title，空串等于不过滤；转义与长度上限在服务端收口） */
 export function listAgentSessions(params?: {
