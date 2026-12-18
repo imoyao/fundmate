@@ -31,7 +31,7 @@ RESOLVE_URL = '/api/products/resolve/'
 
 # 本文件会读写的 symbol（跨用例必须清干净，见 _isolate_product_rows）
 # '159857' / 'SZ159857'：裸码误判 fund 的回归用例（页面传裸码、持仓存带前缀写法）
-_TEST_SYMBOLS = ('SZ000001', 'SZ159915', 'SH601899', '159857', 'SZ159857')
+_TEST_SYMBOLS = ('SZ000001', 'SZ159915', 'SH601899', '159857', 'SZ159857', 'HK00700', '00700.HK')
 
 
 @pytest.fixture(autouse=True)
@@ -252,6 +252,17 @@ def test_resolve_etf_from_security_type(client):
 
     assert resp.status_code == 200
     assert resp.get_json()['data']['asset_type'] == 'etf'
+
+
+def test_resolve_hk_exchange_form_from_security_catalog(client):
+    """港股：watchlist 侧 HK00700 → securities 契约 00700.HK，目录反查不退化成未知品类。"""
+    _seed_security(symbol='00700.HK', name='腾讯控股')
+
+    resp = client.get(RESOLVE_URL, query_string={'symbol': 'HK00700'}, headers={'X-User-Id': '1'})
+
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    assert data['asset_type'] == 'stock'
 
 
 # ── 7. 持仓行也能作为身份来源（无自选时）──────────────────────────────

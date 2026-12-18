@@ -134,6 +134,11 @@ class TestExecutionPlanOrder:
         assert names.index('asset_snapshot') > names.index('fund_risk_metrics')
         assert names.index('asset_snapshot') > names.index('fund_nav')
 
+    def test_hk_security_before_price_history(self):
+        """港股名录必须先于行情落库：price_history 按 securities 查映射，缺记录会跳过。"""
+        names = self._names()
+        assert names.index('hk_security') < names.index('price_history')
+
     def test_plan_covers_every_registered_plan_job(self):
         """去重且不缺项：漏一个 job 就等于「悄悄停更」。"""
         names = self._names()
@@ -141,6 +146,7 @@ class TestExecutionPlanOrder:
         assert set(names) == set(
             {
                 'fund_nav',
+                'hk_security',  # 港股名录必须先于 price_history（见执行计划注释）
                 'price_history',
                 'dividend_split',
                 'position_price',

@@ -9,6 +9,7 @@
                         跨域共用的取值/转换助手，以及报告期 / 行业体系 /
                         评级列 / 规模列这些**契约常量**
     price.py            个股 / ETF 日线与全市场名录
+    hk_price.py         港股日线（新浪 stock_hk_daily，代码形态转换独立）
     fund.py             基金档案、经理、评级、持仓与行业配置
     index.py            指数成分股、名录与估值
     corporate_action.py 分红、拆分、配股
@@ -33,6 +34,7 @@ from app.services.adapters.akshare_adapter.fund import (
     FUND_SCALE_REQUIRED_COLUMNS,
     AkshareFundMixin,
 )
+from app.services.adapters.akshare_adapter.hk_price import AkshareHKPriceMixin
 from app.services.adapters.akshare_adapter.index import AkshareIndexMixin
 from app.services.adapters.akshare_adapter.price import AksharePriceMixin
 from app.services.adapters.base import DataSourceAdapter
@@ -46,6 +48,7 @@ __all__ = [
 
 
 class AkshareAdapter(
+    AkshareHKPriceMixin,
     AksharePriceMixin,
     AkshareFundMixin,
     AkshareIndexMixin,
@@ -54,4 +57,4 @@ class AkshareAdapter(
     AkshareCoreMixin,
     DataSourceAdapter,
 ):
-    """akshare 数据源适配器：按域组合 5 个 Mixin（见包 docstring）。"""
+    """akshare 数据源适配器：按域组合 6 个 Mixin（见包 docstring）。"""

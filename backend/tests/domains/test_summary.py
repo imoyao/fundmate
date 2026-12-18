@@ -1158,6 +1158,13 @@ class TestSnapshotsEndpoint:
 class TestClearedCyclesEndpoint:
     """#2131 清仓周期统计端点（GET /api/summary/cleared-cycles/）"""
 
+    @pytest.fixture(autouse=True)
+    def _no_live_price(self, monkeypatch):
+        # 本类用 00700.HK + 虚构价造流水测周期聚合，不测成交价校验。
+        # 港股 K 线接通后写路径会走实时行情兜底，抓到真实区间（430~442）把
+        # 虚构价 400 拦成 400 响应——测试不该依赖外网行情，显式关掉兜底。
+        monkeypatch.setenv('FUNDMATE_NO_LIVE_PRICE_FALLBACK', '1')
+
     def test_empty_returns_envelope(self, client):
         """无流水：空形态 + 标准信封，比率为 null 不画 0。"""
         resp = client.get('/api/summary/cleared-cycles/')

@@ -124,7 +124,10 @@ def _infer_asset_type_from_catalog(market_db: Session, symbol: str) -> Optional[
     # 代码必须先在这里命中——否则下面的裸码兜底会把 ``SZ000001`` 判成上证指数
     # （``index_catalog.index_code`` 里 ``000001`` 就是它），把一只股票错标成指数。
     # 裸码输入（``000001``）则命中不了 securities，会正确落到下面的指数分支。
-    sec = market_db.query(Security).filter(Security.symbol == symbol).first()
+    from app.services.hk_security_basics import to_security_code
+
+    # 港股：watchlist 侧 HK00700、securities 契约 00700.HK，读取端归一后再查
+    sec = market_db.query(Security).filter(Security.symbol == (to_security_code(symbol) or symbol)).first()
     if sec is not None:
         sec_type = (sec.type or '').strip().lower()
         return sec_type if sec_type in _SECURITY_TYPE_AS_ASSET_TYPE else 'stock'
