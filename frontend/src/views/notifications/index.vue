@@ -9,14 +9,19 @@
   <div class="notice-page">
     <header class="notice-page__head">
       <h1 class="notice-page__title">消息</h1>
-      <button
-        v-if="readableCount > 0"
-        type="button"
-        class="notice-page__action"
-        @click="onReadAll"
-      >
-        全部标为已读
-      </button>
+      <div class="notice-page__head-actions">
+        <button
+          v-if="readableCount > 0"
+          type="button"
+          class="notice-page__action"
+          @click="onReadAll"
+        >
+          全部标为已读
+        </button>
+        <button type="button" class="notice-page__action" @click="goSettings">
+          消息设置
+        </button>
+      </div>
     </header>
 
     <div class="notice-page__segments">
@@ -80,12 +85,18 @@
 </template>
 
 <script setup lang="ts">
+import { useRouter } from "vue-router";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import CheckIcon from "~icons/ep/check";
 import { useNotificationCenter } from "./composables/useNotificationCenter";
 
 defineOptions({ name: "Notifications" });
+
+const router = useRouter();
+const goSettings = () => {
+  void router.push("/settings/notifications");
+};
 
 const {
   loading,
@@ -114,6 +125,12 @@ const {
     align-items: center;
     justify-content: space-between;
     margin-bottom: var(--space-4);
+  }
+
+  &__head-actions {
+    display: inline-flex;
+    gap: var(--space-3);
+    align-items: center;
   }
 
   &__title {

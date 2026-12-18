@@ -146,6 +146,30 @@ export default [
       }
     ]
   },
+  // 消息设置（站内提醒设置中心，2026-12-18）—— 与 /profile 同族的 hidden 路由：
+  // 挂在 Layout 下但不进侧边栏，入口在铃铛浮层底部与消息中心页头。
+  // 只放「怎么提醒我」（弹窗开关 / 静音类别 / 查看频率），不是顶级菜单。
+  {
+    path: "/settings/notifications",
+    name: "NotificationSettingsParent",
+    component: Layout,
+    redirect: "/settings/notifications",
+    meta: {
+      title: "消息设置",
+      hidden: true
+    },
+    children: [
+      {
+        path: "/settings/notifications",
+        name: "NotificationSettings",
+        component: () => import("@/views/notifications/settings/index.vue"),
+        meta: {
+          title: "消息设置",
+          hidden: true
+        }
+      }
+    ]
+  },
   {
     path: "/redirect",
     component: Layout,

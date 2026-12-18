@@ -121,6 +121,7 @@ useSyncedPreference<T>(opts: {
 
 | 键 | 本地存储 | 改动文件 | 备注 |
 |---|---|---|---|
+| `notification-push-prefs` | localStorage（同名） | `composables/useNotificationPush.ts` | 站内弹窗提醒的开关 / 静音类别 / 间隔（2026-12-18，源 CNB #1684） |
 | `explore-auth-guide-dismissed` | localStorage（同名，从 VueUse useLocalStorage 改为共享 composable） | `views/explore/index.vue` | banner 仅登录态显示，服务端存储语义成立 |
 | `watchlist-index-bar-selection` | localforage（同名） | `views/asset/watchlist/composables/useIndexBarSelection.ts` | 「读不到≠用户选了默认、不落盘」等既有防护全部保留 |
 
