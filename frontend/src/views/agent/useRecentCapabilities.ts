@@ -35,7 +35,7 @@ function readStored(): string[] {
   }
 }
 
-export function useRecentCapabilities(defaultKeys: readonly string[]) {
+export function useRecentCapabilities(defaultKeys: () => readonly string[]) {
   const recent = ref<string[]>(readStored());
 
   /** 记一次点击：置顶去重，超出上限截断 */
@@ -58,7 +58,7 @@ export function useRecentCapabilities(defaultKeys: readonly string[]) {
    */
   const pinned = computed<string[]>(() => {
     const out = [...recent.value];
-    for (const key of defaultKeys) {
+    for (const key of defaultKeys()) {
       if (out.length >= MAX_RECENT) break;
       if (!out.includes(key)) out.push(key);
     }

@@ -26,8 +26,21 @@
         {{ statusText }}
       </p>
 
-      <!-- 唯一的形状：胶囊。内部从左到右 = 开关 / 输入 / 发送 -->
+      <!-- 唯一的形状：胶囊。内部从左到右 = 能力 / 开关 / 输入 / 发送 -->
       <div class="chat-input-pill">
+        <button
+          type="button"
+          class="chat-cap-btn"
+          title="浏览全部能力"
+          aria-label="浏览全部能力"
+          @click="emit('open-capabilities')"
+        >
+          <el-icon class="chat-cap-btn__icon" aria-hidden="true">
+            <Grid />
+          </el-icon>
+          能力
+        </button>
+
         <button
           type="button"
           class="chat-thinking"
@@ -79,7 +92,7 @@
 
 <script setup lang="ts">
 import { ref } from "vue";
-import { ArrowUp, MagicStick } from "@element-plus/icons-vue";
+import { ArrowUp, Grid, MagicStick } from "@element-plus/icons-vue";
 import { deepThinkingHint } from "../agentThinking";
 
 defineOptions({ name: "AgentComposer" });
@@ -102,6 +115,8 @@ const emit = defineEmits<{
   (e: "submit"): void;
   /** 停止当前分析 */
   (e: "stop"): void;
+  /** 打开能力目录抽屉 */
+  (e: "open-capabilities"): void;
 }>();
 
 const taRef = ref<{
@@ -245,6 +260,40 @@ defineExpose({ focus });
     border-color: transparent;
     box-shadow: var(--input-focus-shadow);
   }
+}
+
+/* 能力目录入口：与深度思考同一套紧凑按钮语言；只读按钮，纯打开抽屉 */
+.chat-cap-btn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  align-items: center;
+  height: 32px;
+  padding: 0 10px;
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  background-color: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+
+  &:hover {
+    color: var(--text-primary);
+    background-color: var(--bg-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--brand-800);
+    outline-offset: 1px;
+  }
+}
+
+.chat-cap-btn__icon {
+  font-size: var(--text-label);
 }
 
 /* 深度思考开关：软按钮语义（与 watchlist QuickTypePills 的 .quick-pill 同一套语言，

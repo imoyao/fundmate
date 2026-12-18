@@ -44,6 +44,7 @@ from app.services.ai_recognizer.capability_catalog import (
     build_capability_catalog,
     catalog_summary,
 )
+from app.services.ai_recognizer.skills_bridge import skills_enabled
 
 agent_bp = APIBlueprint('agent', __name__, url_prefix='/api/agent')
 
@@ -202,15 +203,18 @@ def agent_capabilities():
     对话中浮现）都从本端点消费，不再硬编码。清单本身与用户无关，但沿用全站鉴权
     （非白名单接口），避免未登录探测系统能力面。
 
-    不做工具调用、不触发模型、不看 SKILLS_ENABLED——Skill 条目带
-    ``requires_flag`` 由前端决定呈现口径；后端只保证「注册了就列出来」。
+    不做工具调用、不触发模型。``SKILLS_ENABLED`` 关闭时剔除 Skill 条目——
+    关闭的框架不会被 Agent 加载，展示成可点卡片＝空入口；过滤放在真源，
+    前端只渲染「后端说能用的」。
     """
     _current_user_id()
-    capabilities = build_capability_catalog()
+    skills_on = skills_enabled()
+    capabilities = build_capability_catalog(include_skills=skills_on)
     payload = {
         'capabilities': capabilities,
         'group_labels': GROUP_LABELS,
         'summary': catalog_summary(capabilities),
+        'skills_enabled': skills_on,
     }
     return jsonify({'data': payload, 'message': 'ok'})
 

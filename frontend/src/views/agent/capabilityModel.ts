@@ -1,0 +1,107 @@
+/**
+ * 能力目录的**纯逻辑**（#3743）：派生问句、触发词匹配、图标映射。
+ *
+ * 为什么独立成文件：这些规则要被三处复用（空态目录 / 抽屉 / 对话中浮现），
+ * 且与 Vue 无关，拆出来才能用 vitest 直接钉住。后端清单（GET
+ * /api/agent/capabilities/）是单一真源，本模块只做「展示与交互派生」，
+ * **不新增任何能力名 / 问句硬编码**——新增能力只要进后端清单就自动可见。
+ */
+import type { AgentCapability } from "@/api/agent";
+
+/** 分组展示顺序（后端 group_labels 给名字，顺序在这里定；未知组排最后）。 */
+export const GROUP_ORDER = ["account", "fund", "macro", "analysis", "external"];
+
+/** 图标键 → element-plus 图标名。缺省按分组给通用图标，不为每个工具配图标（会失真）。 */
+const GROUP_ICON: Record<string, string> = {
+  account: "Wallet",
+  fund: "Coin",
+  macro: "Sunny",
+  analysis: "DataAnalysis",
+  external: "Connection"
+};
+
+/** 取能力的展示图标键：优先后端 icon_key，缺省按分组。 */
+export function iconOf(cap: AgentCapability): string {
+  return cap.icon_key || GROUP_ICON[cap.group] || "Grid";
+}
+
+/**
+ * 派生「问一句」——点能力卡片后真正发出去的问题。
+ *
+ * 关键纪律：**参数在进入对话前就补齐**，绝不让 Agent 反问「查哪只基金」。
+ * - inline 且给了 symbol：把标的编进问句（如「查 110011 的档案」）；
+ * - inline 但没给 symbol：返回空串，调用方必须先就地填参（不能发出去）；
+ * - analysis（Skill）：「用<label>框架帮我分析我的持仓」，作用于对话中已有数据；
+ * - 其余零参数：「我的<label>怎么样？」。
+ */
+export function deriveAsk(cap: AgentCapability, symbol?: string): string {
+  const label = cap.label.trim();
+  if (cap.arg_mode === "inline") {
+    const code = (symbol || "").trim();
+    if (!code) return ""; // 缺标的：不可发送，调用方必须先收集
+    return `查 ${code} 的${label.replace(/（.*?）/g, "")}`;
+  }
+  if (cap.group === "analysis") {
+    return `用「${label}」框架帮我分析一下我的持仓`;
+  }
+  return `我的${label.replace(/（.*?）/g, "")}怎么样？`;
+}
+
+/** 6 位基金代码 / MGR_ 经理码的轻量校验（就地填参时用，挡住明显畸形输入）。 */
+export function isValidSymbol(symbol: string): boolean {
+  const s = (symbol || "").trim();
+  return /^\d{6}$/.test(s) || /^MGR_\w+$/.test(s);
+}
+
+/**
+ * 触发词匹配：输入文本命中能力则给出相关度（命中触发词权重最高）。
+ * 供对话中浮现（#3744）复用，也是 #3743 抽屉搜索的匹配核心。
+ * 纯函数、无副作用、返回按相关度降序（同分保持清单原序）。
+ */
+export function relevance(cap: AgentCapability, input: string): number {
+  const text = (input || "").trim().toLowerCase();
+  if (!text) return 0;
+  let score = 0;
+  for (const t of cap.triggers) {
+    const kw = (t || "").trim().toLowerCase();
+    if (kw && text.includes(kw)) score += 3;
+  }
+  if (cap.label && text.includes(cap.label.toLowerCase())) score += 2;
+  if (cap.hint && text.includes(cap.hint.toLowerCase())) score += 1;
+  return score;
+}
+
+/** 按相关度筛出前 N 个能力（只返回有命中的，score>0；同分按原序）。 */
+export function topMatches(
+  caps: readonly AgentCapability[],
+  input: string,
+  limit = 3
+): AgentCapability[] {
+  return caps
+    .map((cap, index) => ({ cap, index, score: relevance(cap, input) }))
+    .filter(x => x.score > 0)
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, limit)
+    .map(x => x.cap);
+}
+
+/** 按分组归类，保持组内清单原序（后端已按 group,key 排序）。 */
+export function groupCapabilities(
+  caps: readonly AgentCapability[]
+): { group: string; items: AgentCapability[] }[] {
+  const groups: { group: string; items: AgentCapability[] }[] = [];
+  for (const cap of caps) {
+    let bucket = groups.find(g => g.group === cap.group);
+    if (!bucket) {
+      bucket = { group: cap.group, items: [] };
+      groups.push(bucket);
+    }
+    bucket.items.push(cap);
+  }
+  groups.sort((a, b) => {
+    const ai = GROUP_ORDER.indexOf(a.group);
+    const bi = GROUP_ORDER.indexOf(b.group);
+    return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+  });
+  return groups;
+}
