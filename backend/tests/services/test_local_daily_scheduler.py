@@ -80,6 +80,10 @@ class TestLoadConfig:
             'fund_leaderboard',
             'industry_pbroe',
             'index_valuation',
+            # 2026-12-18 ETF 连接器第一批批量入库
+            'etf_pcf_daily',
+            'etf_index_valuation',
+            'fund_dividend',
             'convertible_bond',
             'dividend_split',
             'orphan_backfill',
@@ -230,6 +234,10 @@ class TestLoadConfig:
             'fund_leaderboard',
             'industry_pbroe',
             'index_valuation',
+            # 2026-12-18 ETF 连接器第一批批量入库
+            'etf_pcf_daily',
+            'etf_index_valuation',
+            'fund_dividend',
             'convertible_bond',
             'dividend_split',
             'orphan_backfill',
@@ -286,6 +294,10 @@ class TestLoadConfig:
             'fund_leaderboard',
             'industry_pbroe',
             'index_valuation',
+            # 2026-12-18 ETF 连接器第一批批量入库
+            'etf_pcf_daily',
+            'etf_index_valuation',
+            'fund_dividend',
             'convertible_bond',
             'dividend_split',
             'orphan_backfill',
@@ -329,6 +341,10 @@ class TestLoadConfig:
             'industry_pbroe',
             'industry_pbroe',
             'index_valuation',
+            # 2026-12-18 ETF 连接器第一批批量入库
+            'etf_pcf_daily',
+            'etf_index_valuation',
+            'fund_dividend',
             'convertible_bond',
             'fund_valuation_reconcile',
         ):
