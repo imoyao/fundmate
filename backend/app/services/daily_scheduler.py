@@ -181,6 +181,12 @@ ENV_BLACKHORSE_CANDIDATE_CRON = 'SCHEDULER_BLACKHORSE_CANDIDATE_CRON'
 # （华泰 500/日、易方达 500/日，限量绝不扫全市场），不吃用户持仓/自选池。
 ENV_ETF_PCF_DAILY_ENABLED = 'SCHEDULER_ETF_PCF_DAILY_ENABLED'
 ENV_ETF_PCF_DAILY_CRON = 'SCHEDULER_ETF_PCF_DAILY_CRON'
+ENV_INDEX_EARNING_FORECAST_ENABLED = 'SCHEDULER_INDEX_EARNING_FORECAST_ENABLED'
+ENV_INDEX_EARNING_FORECAST_CRON = 'SCHEDULER_INDEX_EARNING_FORECAST_CRON'
+ENV_FUND_RISK_EXT_ENABLED = 'SCHEDULER_FUND_RISK_EXT_ENABLED'
+ENV_FUND_RISK_EXT_CRON = 'SCHEDULER_FUND_RISK_EXT_CRON'
+ENV_CAPITAL_FLOW_DAILY_ENABLED = 'SCHEDULER_CAPITAL_FLOW_DAILY_ENABLED'
+ENV_CAPITAL_FLOW_DAILY_CRON = 'SCHEDULER_CAPITAL_FLOW_DAILY_CRON'
 ENV_ETF_INDEX_VALUATION_ENABLED = 'SCHEDULER_ETF_INDEX_VALUATION_ENABLED'
 ENV_ETF_INDEX_VALUATION_CRON = 'SCHEDULER_ETF_INDEX_VALUATION_CRON'
 ENV_FUND_DIVIDEND_ENABLED = 'SCHEDULER_FUND_DIVIDEND_ENABLED'
@@ -291,6 +297,9 @@ DEFAULT_INDUSTRY_PBROE_CRON = '40 18 * * *'
 DEFAULT_INDEX_VALUATION_CRON = '20 18 * * *'
 # ETF 数据连接器（工作日收盘后；分红是公告数据、周频足够）
 DEFAULT_ETF_PCF_DAILY_CRON = '30 16 * * mon-fri'
+DEFAULT_INDEX_EARNING_FORECAST_CRON = '0 18 * * sun'  # 周频，预测值不天天变
+DEFAULT_FUND_RISK_EXT_CRON = '0 18 * * mon-fri'
+DEFAULT_CAPITAL_FLOW_DAILY_CRON = '0 20 * * mon-fri'
 DEFAULT_ETF_INDEX_VALUATION_CRON = '0 17 * * mon-fri'
 DEFAULT_FUND_DIVIDEND_CRON = '0 9 * * 1'
 # 21:00 可转债条款：集思录收盘后更新，排在 fund_nav(21:30) 之前，
@@ -595,6 +604,31 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         DEFAULT_FUND_DIVIDEND_CRON,
         None,
         '公开基金分红档案（易方达公告事实，周频回填；非用户到账流水）',
+    ),
+    # 2026-12-18 ETF 连接器第二批（系统 Key；目标池 job 自策展限量）
+    (
+        'index_earning_forecast',
+        ENV_INDEX_EARNING_FORECAST_ENABLED,
+        ENV_INDEX_EARNING_FORECAST_CRON,
+        DEFAULT_INDEX_EARNING_FORECAST_CRON,
+        None,
+        '指数盈利预测（华泰 EPS/营收/归母净利 + 同比，周频估值锚）',
+    ),
+    (
+        'fund_risk_ext',
+        ENV_FUND_RISK_EXT_ENABLED,
+        ENV_FUND_RISK_EXT_CRON,
+        DEFAULT_FUND_RISK_EXT_CRON,
+        None,
+        '第三方风险指标（华宝 Alpha/Beta/夏普，独立表不污染自有快照）',
+    ),
+    (
+        'capital_flow_daily',
+        ENV_CAPITAL_FLOW_DAILY_ENABLED,
+        ENV_CAPITAL_FLOW_DAILY_CRON,
+        DEFAULT_CAPITAL_FLOW_DAILY_CRON,
+        None,
+        '指数资金流日频（华宝主力净流入，百万元；南方 ETF 路待路径实测）',
     ),
     # 可转债条款（#1400 / #1393）：target_kind=None —— 目标池是「在库的可转债」，
     # 按 symbol 覆盖式 upsert，不是持仓+自选池（只抓持仓会漏掉自选里的转债）。

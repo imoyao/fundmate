@@ -796,7 +796,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # max_func/max_cc 未变。按 --report 实测回写，非放宽。
     # 2026-12-18 ETF 连接器第一批批量入库：新增 3 个 job 的开关/cron 常量、默认 cron 与
     # _JOB_TEMPLATES 条目，1364→1401。max_func/max_cc 未变。合法注册非放宽。
-    "backend/app/services/daily_scheduler.py": {'lines': 1401, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-18 ETF 连接器第二批批量入库：再新增 3 个 job 的开关/cron/默认 cron/_JOB_TEMPLATES
+    # 条目（盈利预测/风险指标/资金流），1401→1435。max_func/max_cc 未变。合法注册非放宽。
+    "backend/app/services/daily_scheduler.py": {'lines': 1435, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -1292,7 +1294,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-18 ETF 连接器第一批批量入库：imports + 3 个 job 注册（下沉到
     # _register_etf_jobs）+ 执行计划 3 项，879→901；build_execution_plan 增至 116 行。
     # 注册已按模块自身约定下沉，非靠压缩注释蒙过守卫。
-    "backend/app/services/sync/orchestrator.py": {'lines': 901, 'max_func': 116, 'max_cc': 8},
+    # 2026-12-18 ETF 连接器第二批批量入库：imports 3 个 + _register_etf_jobs 内再注册 3 个 job
+    # （盈利预测/风险指标/资金流）+ 执行计划 3 项，901→911。注册继续下沉在 _register_etf_jobs，
+    # max_func/max_cc 未变。纯接线，按 --report 实测回写。
+    "backend/app/services/sync/orchestrator.py": {'lines': 911, 'max_func': 116, 'max_cc': 8},
     "backend/app/services/sync/pinyin_utils.py": {'lines': 28, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/sync/snapshot.py": {'lines': 340, 'max_func': 83, 'max_cc': 16},
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
@@ -1456,7 +1461,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 及理由注释）；纯接线，max_func/max_cc 未变。按 --report 实测回写。
     # 2026-12-18 ETF 批量入库：DATA_DOMAIN_REGISTRY 登记 etf_pcf_daily/fund_dividends，
     # 1102→1105。两表均为公开市场数据（market 域，无 user_id/family_id）。
-    "backend/app/core/db_factory.py": {'lines': 1105, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-18 ETF 第二批入库：再登记 index_earning_forecast/capital_flow_daily/
+    # fund_risk_metrics_ext 三表，1105→1109。均为公开市场数据（market 域）。
+    "backend/app/core/db_factory.py": {'lines': 1109, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

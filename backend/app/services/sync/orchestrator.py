@@ -53,6 +53,7 @@ from app.services.sync.jobs.amac_institution_job import AmacInstitutionJob
 from app.services.sync.jobs.asset_snapshot_job import AssetSnapshotJob
 from app.services.sync.jobs.blackhorse_candidate_job import BlackhorseCandidateSyncJob
 from app.services.sync.jobs.bond_adjust_log_job import BondAdjustLogSyncJob
+from app.services.sync.jobs.capital_flow_daily_job import CapitalFlowDailyJob
 from app.services.sync.jobs.channel_link_job import ChannelLinkSyncJob
 from app.services.sync.jobs.convertible_bond_job import ConvertibleBondSyncJob
 from app.services.sync.jobs.dividend_split_job import DividendSplitSyncJob
@@ -69,6 +70,7 @@ from app.services.sync.jobs.fund_manager_job import FundManagerSyncJob
 from app.services.sync.jobs.fund_nav_job import FundNavSyncJob
 from app.services.sync.jobs.fund_position_job import FundPositionSyncJob
 from app.services.sync.jobs.fund_rating_job import FundRatingSyncJob
+from app.services.sync.jobs.fund_risk_ext_job import FundRiskExtJob
 from app.services.sync.jobs.fund_risk_metrics_job import FundRiskMetricsSyncJob
 from app.services.sync.jobs.fund_scale_job import FundScaleSyncJob
 from app.services.sync.jobs.fund_style_job import FundStyleSyncJob
@@ -79,6 +81,7 @@ from app.services.sync.jobs.hk_security_job import HKSecuritySyncJob
 from app.services.sync.jobs.index_catalog_job import IndexCatalogSyncJob
 from app.services.sync.jobs.index_constituent_job import INDEX_TARGETS, IndexConstituentSyncJob
 from app.services.sync.jobs.index_daily_job import IndexDailySyncJob
+from app.services.sync.jobs.index_earning_forecast_job import IndexEarningForecastJob
 from app.services.sync.jobs.index_valuation_job import IndexValuationSyncJob
 from app.services.sync.jobs.index_valuation_lg_job import IndexValuationLgSyncJob
 from app.services.sync.jobs.industry_pbroe_job import IndustryPbroeSyncJob
@@ -250,6 +253,9 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
         ('etf_pcf_daily', []),
         ('etf_index_valuation', []),
         ('fund_dividend', []),
+        ('index_earning_forecast', []),
+        ('fund_risk_ext', []),
+        ('capital_flow_daily', []),
         # ── 第三梯队：基金元数据维护（目标池级；缺一天不影响记账准确性）──
         ('fund_detail_enrich', fund_targets),  # 补充基金详情（核心池）
         ('fund_type', fund_targets),  # 回填基金类型（核心池，#1155 根治项）
@@ -440,6 +446,10 @@ class DataSyncOrchestrator:
         self.jobs['etf_pcf_daily'] = EtfPcfDailyJob(NullAdapter(), self.db)
         self.jobs['fund_dividend'] = FundDividendJob(NullAdapter(), self.db)
         self.jobs['etf_index_valuation'] = EtfIndexValuationJob(NullAdapter(), self.db)
+        # 2026-12-18 第二批：盈利预测 / 第三方风险指标 / 指数资金流，同范式系统 Key + 策展限量
+        self.jobs['index_earning_forecast'] = IndexEarningForecastJob(NullAdapter(), self.db)
+        self.jobs['fund_risk_ext'] = FundRiskExtJob(NullAdapter(), self.db)
+        self.jobs['capital_flow_daily'] = CapitalFlowDailyJob(NullAdapter(), self.db)
 
     def _register_local_jobs(self) -> None:
         """注册**纯本地**（零外部请求、不吃目标池）的 job。
