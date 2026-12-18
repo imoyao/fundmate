@@ -79,6 +79,11 @@
       <AgentMessageMetrics v-if="message.data" :data="message.data" />
 
       <!-- 用量小字（#3759）：本轮 + 本次会话；无数据时整条不渲染（不显示 0） -->
+      <!-- 数据依据（D175）：默认折叠，不抢答案；基金 chip 直达详情页 -->
+      <AgentProvenancePanel
+        v-if="message.provenance"
+        :value="message.provenance"
+      />
       <AgentMessageUsage
         v-if="message.usage"
         :usage="message.usage"
@@ -109,6 +114,7 @@ import type { ChatMessage } from "../agentChatFormat";
 import AgentMessageFooter from "./AgentMessageFooter.vue";
 import AgentMessageMetrics from "./AgentMessageMetrics.vue";
 import AgentMessageUsage from "./AgentMessageUsage.vue";
+import AgentProvenancePanel from "./AgentProvenancePanel.vue";
 import AgentThinkingPanel from "./AgentThinkingPanel.vue";
 
 defineOptions({ name: "AgentMessageItem" });

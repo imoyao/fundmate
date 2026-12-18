@@ -10,12 +10,13 @@ import {
   messageToCopyText,
   roleLabel,
   sanitizeBlocks,
+  sanitizeProvenance,
   stripEmoji,
   toStreamBlock,
   turnToMessage,
   usageNoteText
 } from "../agentChatFormat";
-import type { AgentBlock, AgentTurn } from "@/api/agent";
+import type { AgentBlock, AgentProvenance, AgentTurn } from "@/api/agent";
 import type { ChatMessage } from "../agentChatFormat";
 
 describe("stripEmoji", () => {
@@ -540,5 +541,41 @@ describe("applyFeedbackRatings（#3758 读回，2026-12-19）", () => {
     const msg = base("m-1");
     const out = applyFeedbackRatings([msg], {});
     expect(out[0]).toBe(msg);
+describe("sanitizeProvenance", () => {
+  const provenance: AgentProvenance = {
+    tool_calls: [
+      {
+        name: "get_fund_profile 🎯",
+        params: { code: "005827", token: "***" },
+        status: "result"
+      }
+    ],
+    related_funds: ["005827", "12345", "000001"]
+  };
+
+  it("工具名剔 emoji，基金代码只留 6 位数字（详情跳转的安全闸）", () => {
+    const out = sanitizeProvenance(provenance);
+    expect(out?.tool_calls[0].name).toBe("get_fund_profile ");
+    expect(out?.related_funds).toEqual(["005827", "000001"]);
+  });
+
+  it("老后端不带 provenance 时返回 undefined，组件不渲染面板", () => {
+    expect(sanitizeProvenance(undefined)).toBeUndefined();
+    expect(
+      sanitizeProvenance({ tool_calls: [], related_funds: [] })
+    ).toBeUndefined();
+  });
+
+  it("turnToMessage 把溯源带进展示消息，且不进复制文本", () => {
+    const turn: AgentTurn = {
+      type: "result",
+      content: "结论",
+      data: {},
+      provenance,
+      session_id: "s1"
+    };
+    const msg = turnToMessage(turn);
+    expect(msg.provenance?.related_funds).toEqual(["005827", "000001"]);
+    expect(messageToCopyText({ ...msg, id: "m1" })).not.toContain("005827");
   });
 });
