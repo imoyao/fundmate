@@ -123,9 +123,11 @@
             :pending="pending"
             :send-disabled="sendDisabled"
             :status-text="statusText"
+            :suggestions="suggestions"
             @submit="onSubmit"
             @stop="stopPending"
             @open-capabilities="capabilitiesOpen = true"
+            @ask="onAsk"
           />
         </div>
       </section>
@@ -172,6 +174,7 @@ import AgentHero from "./components/AgentHero.vue";
 import AgentCapabilityDrawer from "./components/AgentCapabilityDrawer.vue";
 import AgentMessageItem from "./components/AgentMessageItem.vue";
 import { useCapabilities } from "./useCapabilities";
+import { useCapabilitySuggestions } from "./useCapabilitySuggestions";
 import { useAgentChat } from "./useAgentChat";
 import { useAgentRail } from "./useAgentRail";
 import { useMediaQuery } from "@/composables/useMediaQuery";
@@ -206,6 +209,9 @@ const {
   switchSession,
   resetSession
 } = useAgentChat();
+
+/** 输入时浮现能力（#3744）：复用真源清单，防抖+匹配+去重，点击走 onAsk */
+const { suggestions } = useCapabilitySuggestions(input, capabilities, pending);
 
 const composerRef = ref<InstanceType<typeof AgentComposer> | null>(null);
 
