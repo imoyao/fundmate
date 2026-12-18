@@ -148,8 +148,12 @@ class EtfDataConnector(ABC):
         if status in (401, 403) or code in ('KEY_INVALID', 'KEY_EXPIRED', 'KEY_REVOKED', 'SCOPE_DENIED'):
             raise EtfConnectorAuthError(f'{self.name}鉴权失败（{code or status}）', provider=self.provider, code=code)
         if status == 429 or code in ('RATE_LIMITED', 'QUOTA_EXCEEDED'):
-            raise EtfConnectorRateLimitError(f'{self.name}额度/频率超限（{code or status}）', provider=self.provider, code=code)
-        raise EtfConnectorError(f'{self.name}调用失败（HTTP {status} {code}）{message}', provider=self.provider, code=code)
+            raise EtfConnectorRateLimitError(
+                f'{self.name}额度/频率超限（{code or status}）', provider=self.provider, code=code
+            )
+        raise EtfConnectorError(
+            f'{self.name}调用失败（HTTP {status} {code}）{message}', provider=self.provider, code=code
+        )
 
     @staticmethod
     def _parse(raw: str) -> Any:

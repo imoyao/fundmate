@@ -9,7 +9,6 @@
 - 连接卡从 CAPABILITIES 派生。
 """
 
-
 from app.services.etf_connectors import (
     CAPABILITIES,
     EtfCapability,
@@ -30,6 +29,7 @@ from app.services.etf_connectors.htbr import HuataiConnector
 from app.services.mcp.token_policy import USER_CONNECTABLE, is_user_connectable, uses_user_token
 
 # ---- 能力白名单 ----
+
 
 def test_provider_names_covers_four_vendors():
     assert provider_names() == ('efund', 'etfirst', 'fsfund', 'htbr')
@@ -59,6 +59,7 @@ def test_batchable_subset_is_public_market_only():
 
 # ---- 鉴权头形态 ----
 
+
 def test_auth_headers_empty_token_returns_empty():
     """空 token 绝不伪造占位值（基类红线）。"""
     for connector in (HuataiConnector(), EfundConnector(), EtfirstConnector(), FsfundConnector()):
@@ -86,6 +87,7 @@ def test_etfirst_session_header_is_empty_at_auth_layer():
 
 # ---- 上游映射齐全 ----
 
+
 def test_htbr_every_capability_upstream_has_api_id():
     for cap in CAPABILITIES:
         if cap.provider == 'htbr':
@@ -105,6 +107,7 @@ def test_etfirst_every_capability_upstream_has_route():
 
 
 # ---- 凭据路由 ----
+
 
 def test_four_vendors_are_user_connectable():
     for provider in ('htbr', 'efund', 'etfirst', 'fsfund'):
@@ -146,6 +149,7 @@ def test_rate_limit_error_is_typed():
 
 # ---- 连接卡派生 ----
 
+
 def test_catalog_entries_derive_from_capabilities():
     cards = {c['provider']: c for c in etf_catalog_entries()}
     assert set(cards) == {'htbr', 'efund', 'etfirst', 'fsfund'}
@@ -157,6 +161,7 @@ def test_catalog_entries_derive_from_capabilities():
 
 
 # ---- URL 拼接（四家 path 前导斜杠形态不一，华宝 base_url 还带尾斜杠）----
+
 
 class _FakeResp:
     def __init__(self, raw: bytes = b'{}'):
@@ -185,9 +190,7 @@ def test_url_join_normalizes_slash(monkeypatch):
     )
 
     FsfundConnector()._post('get_udsp_2_api_out_in_param', {}, 'sec')
-    assert seen[-1] == (
-        'https://app.fsfund.com/apps/cerdo/udsp-api/udsp/skill/v01/get_udsp_2_api_out_in_param'
-    )
+    assert seen[-1] == ('https://app.fsfund.com/apps/cerdo/udsp-api/udsp/skill/v01/get_udsp_2_api_out_in_param')
 
     HuataiConnector()._post('/auth/token', {}, '')
     assert seen[-1] == 'https://esa.huatai-pb.com/api/v1/auth/token'

@@ -83,12 +83,8 @@ class EtfirstConnector(EtfDataConnector):
         code = str(body.get('code') or '') if isinstance(body, dict) else ''
         if code and code not in ('00000', '0000', '200', '0'):
             if code in ('C0100', 'C0101', 'C0102', 'C0104'):
-                raise EtfConnectorAuthError(
-                    f'南方基金ETFirst鉴权失败（{code}）', provider=self.provider, code=code
-                )
-            raise EtfConnectorError(
-                f'南方基金ETFirst登录业务失败（{code}）', provider=self.provider, code=code
-            )
+                raise EtfConnectorAuthError(f'南方基金ETFirst鉴权失败（{code}）', provider=self.provider, code=code)
+            raise EtfConnectorError(f'南方基金ETFirst登录业务失败（{code}）', provider=self.provider, code=code)
         if not session:
             raise EtfConnectorAuthError('南方基金ETFirst未返回 session', provider=self.provider)
         return session

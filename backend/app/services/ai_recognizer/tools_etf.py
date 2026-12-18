@@ -19,10 +19,7 @@ from app.services.mcp.errors import McpUserTokenMissing
 
 #: 与 tools_mcp / tools_connector 同档：结果上限，防撑爆叙事轮上下文。
 RESULT_CAP = 8000
-_AUTH_HINT = (
-    '这项分析需要先接入对应的数据服务（消耗你自己的调用额度）。'
-    '请在「数据连接」页连接相应服务后，再问一次。'
-)
+_AUTH_HINT = '这项分析需要先接入对应的数据服务（消耗你自己的调用额度）。请在「数据连接」页连接相应服务后，再问一次。'
 
 # Agent 工具的业务参数 schema（按能力 key 索引；口径以各家 SKILL.md 为准）。
 # 只列高频只读分析能力，参数尽量宽松（string/integer），具体口径由上游校验。
@@ -46,7 +43,10 @@ _TOOL_PARAMS = {
     },
     'efund_etf_screen': {
         'keyword': {'type': 'string', 'description': '关键词（可选）'},
-        'sortField': {'type': 'string', 'description': '排序字段：fundScale/changeRate/PETtm/dividendYield/netInflow1M 等'},
+        'sortField': {
+            'type': 'string',
+            'description': '排序字段：fundScale/changeRate/PETtm/dividendYield/netInflow1M 等',
+        },
         'sortOrder': {'type': 'string', 'description': 'asc / desc'},
         'pageSize': {'type': 'integer', 'description': '条数，默认 10'},
     },

@@ -30,9 +30,7 @@ from typing import Optional
 #: 用户可自带凭据连接的 provider（数据连接页上架的服务）。
 #: ETF/指数数据四家（htbr/efund/etfirst/fsfund）同样开放用户自带 Key：
 #: 用户上下文调用烧自己的额度，后台批量 job 无身份走系统 Key（见 etf_connectors.service）。
-USER_CONNECTABLE: frozenset[str] = frozenset(
-    {'tzzb', 'qieman', 'wind', 'htbr', 'efund', 'etfirst', 'fsfund'}
-)
+USER_CONNECTABLE: frozenset[str] = frozenset({'tzzb', 'qieman', 'wind', 'htbr', 'efund', 'etfirst', 'fsfund'})
 
 #: 卡片 provider → 展示名（能力卡的「需连接 X」与数据连接页同口径）。
 #: ``ttfund`` 是扫码登录连接器（不在 MCP provider 注册表里），同样是用户自带凭据。

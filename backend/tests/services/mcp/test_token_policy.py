@@ -36,7 +36,13 @@ def keys(monkeypatch):
 def test_user_connectable_is_the_three_cards_plus_wind_domains():
     # 2026-12-18 ETF 数据连接器接入：新增四家用户自带 Key 的服务。
     assert USER_CONNECTABLE == {
-        'tzzb', 'qieman', 'wind', 'htbr', 'efund', 'etfirst', 'fsfund',
+        'tzzb',
+        'qieman',
+        'wind',
+        'htbr',
+        'efund',
+        'etfirst',
+        'fsfund',
     }
     # 平台自带 Token 的服务不在列：用户连不了，也不该给「去连接」入口
     for provider in ('jnami', 'seefundgo'):

@@ -32,7 +32,14 @@ def test_seed_is_idempotent_and_catalog_has_both_auth_types(app):
     # wind（#1679）：用户自带 Token 的服务卡，在连接器（ttfund）之后。
     # 四家 ETF 数据卡（2026-12-18）追加在末尾，各自用用户自己的 API Key。
     assert [item['provider'] for item in catalog] == [
-        'tzzb', 'qieman', 'ttfund', 'wind', 'htbr', 'efund', 'etfirst', 'fsfund',
+        'tzzb',
+        'qieman',
+        'ttfund',
+        'wind',
+        'htbr',
+        'efund',
+        'etfirst',
+        'fsfund',
     ]
     tzzb, qieman, ttfund, wind = catalog[:4]
     etf_cards = {item['provider']: item for item in catalog[4:]}
