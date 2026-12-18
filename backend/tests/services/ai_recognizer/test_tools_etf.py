@@ -18,15 +18,13 @@ from app.services.mcp.token_policy import card_name
 def test_etf_tools_carry_provider_card_and_external_group():
     """8 个 ETF 工具都要标出需连接哪张卡、中文服务名、外部数据分组。"""
     caps = {c['key']: c for c in cc.build_capability_catalog()}
+    # 可见性分层后，目录只含 public ETF 工具；htbr 经理（agent_only）、华宝元工具（internal）
+    # 不进目录，其分层由 test_tool_visibility_layer 单独钉住。
     providers = {
-        'htbr_manager_image': 'htbr',
-        'htbr_manager_viewpoint': 'htbr',
         'efund_etf_screen': 'efund',
         'efund_stock_to_etf': 'efund',
         'etfirst_realtime': 'etfirst',
         'etfirst_market_heat': 'etfirst',
-        'fsfund_list_apis': 'fsfund',
-        'fsfund_schema': 'fsfund',
     }
     for key, provider in providers.items():
         cap = caps[key]
@@ -39,13 +37,15 @@ def test_etf_tools_carry_provider_card_and_external_group():
 
 
 def test_etf_connected_state_uses_user_credentials(monkeypatch):
-    """给了 user_id 才读连接态：连了 htbr 只把 htbr 工具标成已连接。"""
+    """给了 user_id 才读连接态：连了 htbr，public 的 efund 工具仍显示未连接。
+
+    htbr 经理工具已 agent_only 不进目录，故用 efund 工具验证「连接态按 provider 区分」。
+    """
     from unittest import mock
 
     with mock.patch('app.services.mcp.user_credentials.connected_providers', return_value=frozenset({'htbr'})):
         caps = {c['key']: c for c in cc.build_capability_catalog(user_id=7)}
-    assert caps['htbr_manager_image']['connected'] is True
-    assert caps['efund_etf_screen']['connected'] is False
+    assert caps['efund_etf_screen']['connected'] is False  # 只连了 htbr，efund 仍未连接
     assert caps['get_assets_overview']['connected'] is True
 
 

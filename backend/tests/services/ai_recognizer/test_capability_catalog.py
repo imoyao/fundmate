@@ -9,15 +9,26 @@
 
 from app.services.ai_recognizer import capability_catalog as cc
 from app.services.ai_recognizer.skills_bridge import get_registry
+from app.services.ai_recognizer.tool_visibility import declared_non_public, is_catalog_visible
 from app.services.ai_recognizer.tools import TOOLS_METADATA
 
 
 def test_every_tool_key_is_registered():
-    """清单里的工具 key 必须能在 TOOLS_METADATA 找到（防「展示做不到的能力」）。"""
+    """清单里的工具 key 必须能在 TOOLS_METADATA 找到（防「展示做不到的能力」）。
+
+    可见性分层后，目录 = 注册表 − 非 public 工具；差集必须恰好是 declarations 里
+    的非 public 工具（agent_only + internal 都仍注册表，只是不进目录）。不允许
+    「展示了做不到的」也不允许「漏展示 public」。可见性声明长在各工具 spec 上，
+    由 declared_non_public() 自动派生，无中央名单可漂移。
+    """
     registered = {m['name'] for m in TOOLS_METADATA}
     caps = cc.build_capability_catalog()
     tool_keys = {c['key'] for c in caps if c['source'] == 'tool'}
-    assert tool_keys == registered
+    assert tool_keys <= registered  # 目录里的都能真实调用
+    hidden = registered - tool_keys
+    expected_hidden = {name for name in declared_non_public() if name in registered}
+    assert hidden == expected_hidden, f'目录隐藏集合与可见性声明不符：{hidden ^ expected_hidden}'
+    assert all(not is_catalog_visible(n) for n in hidden)
 
 
 def test_every_skill_key_is_enabled():

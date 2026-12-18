@@ -33,6 +33,7 @@ from typing import Callable, Dict, List, NamedTuple, Tuple
 
 from loguru import logger
 
+from app.services.ai_recognizer.tool_visibility import ToolVisibility
 from app.services.connectors.errors import ConnectorAuthError, ConnectorError
 
 #: 与 tools_mcp 同档：净值历史一次可能数千行，不截断撑爆叙事轮上下文。
@@ -51,6 +52,8 @@ class ConnectorToolSpec(NamedTuple):
     properties: Dict[str, dict]  # 业务参数 JSON schema（不含 skill_id/version/action）
     required: Tuple[str, ...]
     one_of: Tuple[str, ...] = ()  # 「至少传一项」的参数组
+    # 可见性：新增工具默认 public；敏感的标注 AGENT_ONLY / INTERNAL（判定见 tool_visibility）。
+    visibility: ToolVisibility = ToolVisibility.PUBLIC
 
 
 #: 白名单（准入真源）。增删条目只改这里：域表 / 标签 / 全景都从这里派生。

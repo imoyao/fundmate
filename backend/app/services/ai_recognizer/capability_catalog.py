@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from app.services.ai_recognizer.skills_bridge import get_registry
 from app.services.ai_recognizer.tool_domains import DOMAIN_TOOLS, TOOL_LABELS
+from app.services.ai_recognizer.tool_visibility import is_catalog_visible
 from app.services.ai_recognizer.tools import TOOLS_METADATA
 from app.services.ai_recognizer.tools_connector import CONNECTOR_TOOLS
 from app.services.ai_recognizer.tools_etf import ETF_TOOLS
@@ -315,6 +316,10 @@ def build_capability_catalog(*, include_skills: bool = True, user_id=None) -> li
     ensure_mcp_tools()
 
     for meta in TOOLS_METADATA:
+        # 可见性分层：agent_only/internal 工具不进用户能力目录（单一真源见 tool_visibility）。
+        # 这些工具仍可被 Agent 按自然语言调用，只是不作为可点卡片诱导主动点击。
+        if not is_catalog_visible(meta['name']):
+            continue
         capabilities.append(_tool_capability(meta, domain_map, connected))
 
     if include_skills:

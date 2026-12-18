@@ -692,7 +692,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 匹配（冒烟抓出的 bug 修复）；max_func/max_cc 未变。
     # 2026-12-18 OAuth 选路统一：传输构造/缓存下沉 tools_mcp_support，删冗余 import，
     # 445→432（--report 实测收紧，只减不增；函数内 import 按 ruff format 留空行）；max_func/max_cc 未变。
-    "backend/app/services/ai_recognizer/tools_mcp.py": {'lines': 432, 'max_func': 34, 'max_cc': 19},
+    # 2026-12-18 Agent 工具可见性分层：McpToolSpec 加 visibility 字段（1 行）+ 一条
+    # tool_visibility import（1 行），lines 432→434；tzzb comprehension 补 visibility
+    # 传参但仍单行。判定真源在新文件 tool_visibility.py，本文件不含判定逻辑；
+    # max_func 34 / max_cc 19 均未变。按 --report 实测回写。
+    "backend/app/services/ai_recognizer/tools_mcp.py": {'lines': 434, 'max_func': 34, 'max_cc': 19},
     # 2026-11-11 Q3 再平衡参考工具（#3049/#3050）按 --report 实测回写一项：
     # tools.py 619→644（import / TOOLS_METADATA 一项 / register 一行，共 25 行必要接线）。
     # 纯计算与取数已下沉到 services/analytics/rebalance_reference*.py（新文件走
@@ -704,7 +708,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 全部落在新文件 tools_connector.py（走 NEW_FILE_LIMITS），max_func/max_cc 未变。
     # 2026-12-18 收益归因 instrument 分支补 account_name（展示层替代账户 ID），
     # 查询条件收敛为一行：lines 679 不变 / max_cc 18→17（只减不增）。
-    "backend/app/services/ai_recognizer/tools.py": {'lines': 679, 'max_func': 99, 'max_cc': 17},
+    # 2026-12-18 Agent 工具可见性分层：ToolExecutor.run 入口加 internal 工具
+    # is_agent_visible 闸门（4 行注释+判断+拒绝）与一条模块级 import，lines 679→684；
+    # 判定真源在新文件 tool_visibility.py（76/3/1，走 NEW_FILE_LIMITS），
+    # max_func 99 / max_cc 17 均未变，未放大任何既有函数职责。按 --report 实测回写。
+    "backend/app/services/ai_recognizer/tools.py": {'lines': 684, 'max_func': 99, 'max_cc': 17},
     "backend/app/services/analytics/__init__.py": {'lines': 39, 'max_func': 0, 'max_cc': 0},
     # 2026-12-11 行为画像拆事件流：`compute_behavior_stats` 194 行 / cc62 → 49 / 11，
     # 事件消费（FIFO 配对 + 窗口计数）下沉 `analytics/behavior_events.py`
