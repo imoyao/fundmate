@@ -24,7 +24,12 @@ from sqlalchemy.pool import QueuePool
 # 先设的环境变量不会被 .env 覆盖；已正确打补丁的 app 夹具路径（显式指 tmp_path）
 # 完全不受影响。
 _TEST_GUARD_DIR = tempfile.mkdtemp(prefix='fundmate_test_db_guard_')
-os.environ.setdefault('APP_ENV', 'development')
+# ⚠️ 必须**无条件**钉成 development（不能 setdefault）：外部环境若已设
+# APP_ENV=staging/production，DatabaseConfig 压根不看 DEV_DATABASE_URL，上面的
+# guard.db 重定向会静默失效——测试直接写进 .env 里的真实库。2026-10-12~17
+# 那批合成经理写进 invest.db（详情页出现「冻结经理/去重经理」）就是这么来的，
+# 2026-12-02/17 连真实基金 name 都被覆盖成「测试基金」。测试进程必须自己锁死环境。
+os.environ['APP_ENV'] = 'development'
 os.environ['DEV_DATABASE_URL'] = f'sqlite:///{_TEST_GUARD_DIR}/guard.db'
 os.environ.pop('DEV_USER_DATABASE_URL', None)
 # 库文件必须先存在（DatabaseConfig 对「配置了但不存在」的文件会直接报错）
