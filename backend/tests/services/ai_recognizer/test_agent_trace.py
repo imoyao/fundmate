@@ -103,7 +103,8 @@ def test_trace_blocked_input_turn(db, monkeypatch):
 
     monkeypatch.setattr(llm_mod, 'call_llm', fail_llm)
     sess = _attach(db, 'trace_block')
-    out = agent_loop.run_agent('温度会涨吗', sess)
+    # #3749：预测/建议问法已放行，只有 B4 收益承诺仍硬拦——用B4样本验证拦截 trace 留痕
+    out = agent_loop.run_agent('稳赚不赔吗', sess)
     assert out['type'] == 'result' and out['data'] == {}
 
     trace = _one(db, 'trace_block')

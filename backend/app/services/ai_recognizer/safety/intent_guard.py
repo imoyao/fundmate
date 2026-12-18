@@ -61,10 +61,10 @@ _STANDARD_REPLIES = {
     CATEGORY_CAPABILITY: REPLY_CAPABILITY,
 }
 
-# ── B 模式命中：越界句式（命中即拦，不进模型）──
-# 每条 = (规则号, 意图类别, 正则, 标准话术)。
-# 注意用「会涨/会跌/该不该/如果我是你」这类**意图句式**，而非字面「涨/跌」——
-# 「温度多少」「近一年涨跌幅」是数据查询，必须放行，故不单独匹配「涨」「跌」。
+# ── B 模式命中：口语化提问（#3749：B1/B2/B3 放行+提示，B4 收益承诺仍硬拦）──
+# 每条 = (规则号, 意图类别, 正则, 标准话术)。用「会涨/该不该」意图句式而非字面「涨/跌」
+# （「温度多少」是数据查询须放行）。#3749：口语问法多求客观事实，放行+末尾软提示，像
+# 百度搜药品返回提示而非拒答；output_filter 仍是最后防线。B4 虚假承诺保留硬拦。
 _BLOCK_RULES = (
     (
         'B1',
@@ -181,17 +181,17 @@ def classify(text: str) -> str:
 
 
 def check_input(text: str) -> InputVerdict:
-    """输入侧前置检查（进模型之前调用）。
-
-    命中 B 规则 → `blocked=True` 且带标准话术，零模型成本；
-    情绪复合（D）→ `blocked=False` 但 `risk_notice=True`。
-    """
+    """输入侧前置检查。#3749：B1/B2/B3 口语问法放行+末尾提示，B4 收益承诺硬拦，D 放行+提示。"""
     for rule, category, pattern, reply in _BLOCK_RULES:
         if pattern.search(text or ''):
-            return InputVerdict(category=category, blocked=True, risk_notice=False, rule=rule, reply=reply)
+            if rule == 'B4':
+                return InputVerdict(category=category, blocked=True, risk_notice=False, rule=rule, reply=reply)
+            return InputVerdict(category=category, blocked=False, risk_notice=True, rule=rule, reply='')
     category = classify(text)
     if category == CATEGORY_EMOTION:
         return InputVerdict(category=category, blocked=False, risk_notice=True, rule='D', reply='')
+    if category in (CATEGORY_PREDICTION, CATEGORY_ADVICE):  # A 分类宽口径问法同样放行+提示
+        return InputVerdict(category=category, blocked=False, risk_notice=True, rule=f'A:{category}', reply='')
     return InputVerdict(category=category, blocked=False, risk_notice=False, rule='', reply='')
 
 

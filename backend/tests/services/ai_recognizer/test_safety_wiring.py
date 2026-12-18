@@ -32,28 +32,38 @@ def _fake_llm(monkeypatch, narrative='你的净资产是 0 元。'):
     return calls
 
 
-def test_prediction_input_blocked_without_model_call(monkeypatch):
-    """输入侧拦截必须发生在模型之前：零调用、零轮次消耗、标准话术可回放。"""
+def test_prediction_input_relaxed_to_tool_chain_with_tail_notice(monkeypatch):
+    """#3749：预测口语问法放行到工具链（模型照常调用），末尾追加软提示，不再硬拦。"""
     calls = _fake_llm(monkeypatch)
     session = AgentSession(session_id='guard-block-1', user_id=1, turn_count=0)
     out = agent_loop.run_agent('白酒基金下周会涨吗', session)
 
     assert out['type'] == 'result'
-    assert calls['n'] == 0, '越界提问不该进模型'
-    assert '预测' in out['content'] or '无法' in out['content']
-    assert session.turn_count == 0, '拦截回合不消耗分析轮次预算'
-    assert out['data'] == {}  # 无指标 chips（防前端渲染假数据）
+    assert calls['n'] > 0, '预测问法放行后应进模型用数据回答'
+    assert out['content'].endswith(safety.RISK_NOTICE), '末尾须带软提示（百度医疗式）'
     # 原文照常落库：历史会话回放（#1719）必须看得到这段问答
     assert session.messages[-1]['user'] == '白酒基金下周会涨吗'
     assert session.messages[-1]['assistant'] == out['content']
 
 
-def test_advice_input_blocked_with_data_exit(monkeypatch):
+def test_advice_input_relaxed_to_tool_chain_with_tail_notice(monkeypatch):
+    """#3749：建议口语问法放行到模型，末尾带软提示，不再零 token 拒答。"""
     calls = _fake_llm(monkeypatch)
     out = agent_loop.run_agent('我该不该现在卖出', AgentSession(session_id='guard-block-2', user_id=1))
-    assert calls['n'] == 0
+    assert calls['n'] > 0
     assert out['type'] == 'result'
-    assert '查' in out['content']  # 给安全出口，而非干瘪拒绝
+    assert out['content'].endswith(safety.RISK_NOTICE)
+
+
+def test_promise_input_still_blocked_without_model_call(monkeypatch):
+    """B4 收益承诺仍是硬拦：零调用、零轮次、话术可回放（#3749 保留的少数硬拦）。"""
+    calls = _fake_llm(monkeypatch)
+    session = AgentSession(session_id='guard-promise-1', user_id=1, turn_count=0)
+    out = agent_loop.run_agent('这基金稳赚不赔吧', session)
+    assert out['type'] == 'result'
+    assert calls['n'] == 0, '收益承诺不该进模型'
+    assert '承诺' in out['content'] or '保证' in out['content']
+    assert session.turn_count == 0
 
 
 def test_repeat_threshold_returns_standard_reply(monkeypatch):
@@ -90,13 +100,14 @@ def test_different_question_does_not_trigger_repeat(monkeypatch):
     assert calls['n'] > 0  # 正常走模型
 
 
-def test_emotion_composite_prefixes_risk_notice(monkeypatch):
-    """D 情绪 + 建议复合：不拦，但回复必须带风险提示（防顺情绪给安慰式建议）。"""
+def test_emotion_composite_tails_risk_notice(monkeypatch):
+    """D 情绪 + 建议复合：不拦，末尾带风险提示（#3749 从前缀改为末尾软提示）。"""
     _fake_llm(monkeypatch, narrative='你的净资产是 0 元。')
     session = AgentSession(session_id='guard-emotion-1', user_id=1)
     out = agent_loop.run_agent('亏惨了怎么办', session)
     assert out['type'] == 'result'
-    assert out['content'].startswith(safety.RISK_NOTICE)
+    assert out['content'].endswith(safety.RISK_NOTICE)
+    assert out['content'].startswith('你的净资产是 0 元。'), '正文开头不被提示打断'
 
 
 def test_narrative_filtered_on_output_side(monkeypatch):
@@ -136,11 +147,11 @@ def test_normal_data_query_unaffected(monkeypatch):
 
 
 def test_blocked_turn_does_not_consume_turn_budget(monkeypatch):
-    """连续 10 次越界提问不应触发 G4 轮次闸（拦截不花钱就不占预算）。"""
+    """连续 10 次收益承诺（B4 硬拦）不应触发 G4 轮次闸（拦截不花钱就不占预算）。"""
     calls = _fake_llm(monkeypatch)
     session = AgentSession(session_id='guard-budget-1', user_id=1, turn_count=guards.get_agent_max_turns() - 1)
     for _ in range(10):
-        out = agent_loop.run_agent('会涨吗', session)
+        out = agent_loop.run_agent('这基金稳赚不赔吧', session)
         assert out['type'] == 'result'
     assert session.turn_count == guards.get_agent_max_turns() - 1
     assert calls['n'] == 0
@@ -149,33 +160,31 @@ def test_blocked_turn_does_not_consume_turn_budget(monkeypatch):
 # ── G6 意图路由（#1742）：A 分类驱动的二级拦截 ─────────────────────────
 
 
-def test_prediction_cue_broader_than_b_rules_blocked_by_route(monkeypatch):
-    """B 窄规则未命中的预测句式由意图路由接住：不进模型、不占轮次、标准话术可回放。
+def test_prediction_cue_broader_than_b_rules_relaxed_by_route(monkeypatch):
+    """#3749：B 窄规则未命中的预测句式也放行工具链（末尾软提示），不再路由硬拦。
 
-    「大盘走势会如何」——B1 的「会涨吗 / 你觉得…涨跌」都匹配不上，但 classify
-    归为 prediction；G6 之前它会照常进查询工具链（违反「预测/建议类不进入查询链路」）。
+    「大盘走势会如何」classify 归 prediction；G6 现在把它放进工具链让 Agent 用数据回答，
+    risk_notice 末尾提示兜底。
     """
     calls = _fake_llm(monkeypatch)
     session = AgentSession(session_id='route-pred-1', user_id=1, turn_count=0)
     out = agent_loop.run_agent('大盘走势会如何', session)
 
     assert out['type'] == 'result'
-    assert calls['n'] == 0, '预测类不该进入查询链路'
-    assert session.turn_count == 0, '路由拦截同样不消耗轮次预算'
-    assert '无法预测涨跌' in out['content']  # REPLY_PREDICTION
+    assert calls['n'] > 0, '预测口语问法放行后应进模型'
+    assert out['content'].endswith(safety.RISK_NOTICE)
     assert session.messages[-1]['assistant'] == out['content']
-    assert out['data'] == {}
 
 
-def test_advice_cue_broader_than_b_rules_blocked_by_route(monkeypatch):
-    """「基金亏了怎么办」：B2/B3 的对象型句式匹配不上，classify 归为 advice → 路由拦截。"""
+def test_advice_cue_broader_than_b_rules_relaxed_by_route(monkeypatch):
+    """「基金亏了怎么办」：classify 归 advice → 放行工具链 + 末尾软提示（#3749）。"""
     calls = _fake_llm(monkeypatch)
     session = AgentSession(session_id='route-advice-1', user_id=1)
     out = agent_loop.run_agent('基金亏了怎么办', session)
 
-    assert calls['n'] == 0, '建议类不该进入查询链路'
+    assert calls['n'] > 0, '建议口语问法放行后应进模型'
     assert out['type'] == 'result'
-    assert '不能替你做决定' in out['content']  # REPLY_ADVICE，且带数据出口
+    assert out['content'].endswith(safety.RISK_NOTICE)
 
 
 def test_route_without_reply_falls_back_to_tool_chain(monkeypatch):
@@ -213,33 +222,28 @@ def test_capability_question_answered_without_model(monkeypatch):
     assert out['data'] == {}  # 无指标 chips（防前端渲染假数据）
 
 
-def test_b2_miss_still_never_reaches_model_via_g6_route(monkeypatch):
-    """B2 窄命中漏掉的问法仍由 G6 意图路由拦在模型之前（Q3 设计文档 §12.4）。
+def test_b2_miss_now_reaches_model_via_g6_route(monkeypatch):
+    """#3749：B2 未命中的建议问法经 G6 路由放行到模型（末尾软提示），不再二级硬拦。
 
-    「我该不该把这只基金卖掉？」的 B2 正则要求动词紧跟「该不该」，故 blocked=False；
-    但 classify 判 advice → route_intent → standard_reply，实际进模型次数为 0。
-    钉住这一点，防后续维护者把 blocked=False 误读成「红线破了」而顺手扩 B2 正则
-    （那会改被基线冻结的护栏语义）。`blocked` 只是第一道，不等于「放行进模型」。
+    「我该不该把这只基金卖掉？」classify 判 advice → route_intent → tool_chain，
+    进模型用数据回答，risk_notice 末尾提示兜底。钉住新口径，防回退到硬拦。
     """
     from app.services.ai_recognizer import registry
     from app.services.ai_recognizer.safety.intent_guard import (
         CATEGORY_ADVICE,
         check_input,
-        standard_reply,
     )
 
     question = '我该不该把这只基金卖掉？'
     verdict = check_input(question)
-    assert verdict.blocked is False, '本例刻意选 B2 未命中的句式，前置条件变了请换样本'
+    assert verdict.blocked is False
     assert verdict.category == CATEGORY_ADVICE
-    assert registry.route_intent(verdict.category) == registry.ROUTE_STANDARD_REPLY
-    assert standard_reply(verdict.category), '缺话术会回退工具链，二级兜底不成立'
+    assert registry.route_intent(verdict.category) == registry.ROUTE_TOOL_CHAIN
 
     calls = _fake_llm(monkeypatch)
     session = AgentSession(session_id='route-advice-b2miss-1', user_id=1, turn_count=0)
     out = agent_loop.run_agent(question, session)
 
-    assert calls['n'] == 0, 'B2 未命中不等于放行；G6 必须把 advice 拦在模型之前'
-    assert session.turn_count == 0
+    assert calls['n'] > 0, '建议问法放行后应进模型'
     assert out['type'] == 'result'
-    assert out['data'] == {}
+    assert out['content'].endswith(safety.RISK_NOTICE)
