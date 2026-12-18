@@ -124,7 +124,7 @@ def call_llm(
         payload['response_format'] = response_format
     if thinking in ('enabled', 'disabled'):
         payload['thinking'] = {'type': thinking}
-    # 能力矩阵裁决：DeepSeek 对 thinking 静默忽略（实测 200），不发而不是试错
+    # 能力矩阵裁决（2026-12-18）：静默忽略才删；DeepSeek 缺省开思考则补 disabled
     llm_providers.adapt_payload(payload, spec)
 
     # 流式分支：传了增量回调就走上游 stream=true（协议与坑见 llm_stream 模块注释）。

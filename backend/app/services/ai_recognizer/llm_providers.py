@@ -5,20 +5,15 @@
 回答什么问题
 ------------
 生产要支持「用户输入自己的 key 驱动 agent」（不能默认用系统的），以及
-系统档从 429 停摆的 ``glm-5-2`` 切到 DeepSeek。不同上游的差异有三种，
-实测锚定（2026-12-02，DeepSeek 官方 API 真实请求）：
+系统档从 429 停摆的 ``glm-5-2`` 切到 DeepSeek。差异以官方文档为准，
+能力矩阵最后一次校准 2026-12-18（旧结论 2026-12-02 已过期）：
 
 1. **缓存字段名**：方舟 ``prompt_tokens_details.cached_tokens``、
    DeepSeek 原生 ``prompt_cache_hit_tokens``——已由 ``usage_stats`` 归一，此处不重复。
-2. **能力矩阵**（本模块的核心裁决）：
-
-   | 能力 | ARK | DeepSeek |
-   |---|---|---|
-   | 图片输入 | ✓（OCR 档必须留 ARK） | ✗ |
-   | ``thinking`` 参数 | ✓ | **200 但静默忽略** |
-
-   「传了看报不报错」的探测方式不可行——静默忽略意味着参数既没生效也没报错，
-   唯一可靠的是显式矩阵：DeepSeek 的 payload **不发** ``thinking``。
+2. **能力矩阵**：图片输入只有 ARK 有（OCR 档硬约束）；``thinking`` 两家都支持——
+   DeepSeek 旧别名 ``deepseek-chat`` 会静默忽略，2026-07 起官方模型名为
+   ``deepseek-flash`` 并支持 ``thinking``。该模型**缺省即开思考**，故未带参数时
+   本层显式补 ``disabled``，保证「用户没点深度思考＝关」不被上游默认值反转。
 3. **错误归类**：429 ``SetLimitExceeded``（模型级封顶，方舟）、
    401 ``authentication_error``（key 无效，**message 回显 key 后 4 位**——
    日志层脱敏属用户 key 里程碑，本层只归类）、402（余额不足）、
@@ -54,7 +49,7 @@ class ProviderSpec:
     endpoint: str
     api_key: str
     model: str
-    strip_thinking: bool  # 能力矩阵裁决：静默忽略的参数必须不发，绝不试错
+    strip_thinking: bool  # 能力矩阵裁决：静默忽略才删；支持但默认开时要显式补关
     supports_image: bool
 
 
@@ -65,8 +60,8 @@ def ark_spec(endpoint: str, api_key: str, default_model: str) -> ProviderSpec:
 def deepseek_spec(api_key: str) -> ProviderSpec:
     import os
 
-    model = os.getenv('DEEPSEEK_AGENT_MODEL', 'deepseek-chat').strip() or 'deepseek-chat'
-    return ProviderSpec('deepseek', DEEPSEEK_ENDPOINT, api_key, model, strip_thinking=True, supports_image=False)
+    model = os.getenv('DEEPSEEK_AGENT_MODEL', 'deepseek-flash').strip() or 'deepseek-flash'
+    return ProviderSpec('deepseek', DEEPSEEK_ENDPOINT, api_key, model, strip_thinking=False, supports_image=False)
 
 
 def route(
@@ -121,9 +116,11 @@ def ensure_ready(spec: ProviderSpec) -> None:
 
 
 def adapt_payload(payload: dict, spec: ProviderSpec) -> None:
-    """按能力矩阵就地裁剪 payload。``thinking`` 只有 ARK 语义成立，DeepSeek 不发。"""
+    """按能力矩阵就地裁剪 payload：静默忽略则删，缺省即开则显式补关。"""
     if spec.strip_thinking:
         payload.pop('thinking', None)
+    elif spec.name == 'deepseek' and 'thinking' not in payload:
+        payload['thinking'] = {'type': 'disabled'}
 
 
 #: 错误归类 → 用户话术。kind 判定只看状态码 + 上游错误码子串，两家通吃。
