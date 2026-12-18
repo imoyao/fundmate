@@ -585,11 +585,15 @@ def callback(
     return user_id
 
 
-def refresh(provider: str, user_id: int) -> None:
+def refresh(provider: str, user_id: int) -> str:
     """用 refresh_token 换新 access_token；没有 refresh_token 时要求重连。
 
     必须以 ``allow_expired=True`` 读凭据：access_token 过期后 refresh_token
     仍然有效，若按默认口径读，过期凭据自己就取不出 refresh_token（死锁）。
+
+    **返回新 access_token**（2026-12-19）：调用方拿到刚换来的 token 直接用，
+    不必再读一次库 —— 那一次读曾经是「刷新成功却仍报授权失效」的现场
+    （见 ``user_credentials._session_for_read`` 的事故记录）。
     """
     config = provider_config(provider)
     cred = load_credential(user_id, provider, allow_expired=True)
@@ -625,6 +629,7 @@ def refresh(provider: str, user_id: int) -> None:
         expires_in=payload.get('expires_in'),
         token_endpoint=config.token_endpoint,
     )
+    return access_token
 
 
 def revoke(provider: str, user_id: int) -> None:
