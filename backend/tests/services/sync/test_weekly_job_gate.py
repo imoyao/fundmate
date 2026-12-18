@@ -162,6 +162,10 @@ class TestExecutionPlanOrder:
                 'etf_pcf_daily',
                 'etf_index_valuation',
                 'fund_dividend',
+                # 2026-12-18 ETF 连接器第二批（目标池 job 自策展，传空）
+                'index_earning_forecast',
+                'fund_risk_ext',
+                'capital_flow_daily',
                 'fund_detail_enrich',
                 'fund_type',
                 'fund_scale',
