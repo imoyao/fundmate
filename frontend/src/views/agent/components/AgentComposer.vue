@@ -1,9 +1,7 @@
 <!--
-  底部输入 dock：**一个胶囊装下全部**（能力 / 深度思考 / 输入 / 发送停止，形状只一个全圆角）。
-  三个刻意设计（改动前先读 index.vue 历史注释）：① 发送与停止同一按钮（思考中换停止态，
-  aria-label/title 同步）；② 思考中不锁输入框（可先打下一句）；③ 深度思考是开关不是下拉（D168，
-  两态即可，「自动跟随服务端」是运维概念不占输入区，详见 ../agentThinking.ts）。
-  上方浮现区（#3744）：输入时按触发词浮现相关能力 chip，独立组件，点击走与抽屉同一 ask 路径。
+  底部输入 dock：单行是一个胶囊装下全部；多行切两行卡片（见 styles/_composer.scss）。
+  刻意设计：发送/停止同一按钮、思考中不锁输入框、深度思考是二态开关（D168，
+  详见 ../agentThinking.ts）；上方浮现区（#3744）由独立组件复用抽屉同一 ask 路径。
 -->
 <template>
   <div class="chat-dock">
@@ -25,7 +23,10 @@
       />
 
       <!-- 唯一的形状：胶囊。内部从左到右 = 能力 / 开关 / 输入 / 发送 -->
-      <div class="chat-input-pill">
+      <div
+        class="chat-input-pill"
+        :class="{ 'chat-input-pill--multiline': multiline }"
+      >
         <button
           type="button"
           class="chat-cap-btn"
@@ -59,7 +60,7 @@
           class="chat-input-field"
           type="textarea"
           :rows="1"
-          :autosize="{ minRows: 1, maxRows: 4 }"
+          :autosize="{ minRows: 1, maxRows: 6 }"
           placeholder="问一句账户里的数字，Enter 发送，Shift+Enter 换行"
           aria-label="向账本精灵提问"
           @keydown="onKeydown"
@@ -94,6 +95,7 @@ import { ArrowUp, Grid, MagicStick } from "@element-plus/icons-vue";
 import type { AgentCapability } from "@/api/agent";
 import AgentCapabilitySuggestions from "./AgentCapabilitySuggestions.vue";
 import { deepThinkingHint } from "../agentThinking";
+import { useComposerMultiline } from "../useComposerMultiline";
 
 defineOptions({ name: "AgentComposer" });
 
@@ -125,7 +127,11 @@ const emit = defineEmits<{
 
 const taRef = ref<{
   focus: () => void;
+  textarea?: HTMLTextAreaElement;
 } | null>(null);
+
+/** 多行时切成两行卡片（逻辑见 useComposerMultiline）：单行仍是 44px 胶囊 */
+const { multiline } = useComposerMultiline(model, taRef);
 
 /** 切换开关：只改本轮档位，不动输入框内容（不给按钮加 :active 位移，避免与 chip 抢焦点） */
 function toggleDeep(): void {
@@ -164,6 +170,8 @@ defineExpose({ focus });
 </script>
 
 <style lang="scss" scoped>
+@use "./../styles/composer";
+
 /* 输入 dock：贴底常驻。
    2026-11 回到「页面级单一滚动」后重新 sticky（此前页面不滚、dock 自然停在列底，
    sticky 无意义）。⚠️ 现在消息会从 dock 下方穿过，底色**必须不透明**，否则字从
@@ -379,15 +387,5 @@ defineExpose({ focus });
   &:active {
     transform: translateY(1px);
   }
-}
-
-// 停止方块：10px 圆角方块 + currentColor（跟随按钮文字色 --text-inverse，两主题恒为白，
-// 落在 --brand-solid 实底 4.92:1，达 WCAG AA 图形 3:1）。不复用图标库的 VideoPause——
-// 双竖线是「暂停」语义，方块才是「停止」
-.chat-send__stop-glyph {
-  width: 10px;
-  height: 10px;
-  background-color: currentColor;
-  border-radius: 2px;
 }
 </style>

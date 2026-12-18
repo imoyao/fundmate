@@ -1,0 +1,77 @@
+// 停止方块：10px 圆角方块 + currentColor（跟随按钮文字色 --text-inverse，两主题恒为白，
+// 落在 --brand-solid 实底 4.92:1，达 WCAG AA 图形 3:1）。不复用图标库的 VideoPause——
+// 双竖线是「暂停」语义，方块才是「停止」
+.chat-send__stop-glyph {
+  width: 10px;
+  height: 10px;
+  background-color: currentColor;
+  border-radius: 2px;
+}
+
+// 输入胶囊的多行形态（2026-12-18 用户反馈「长问题把输入框撑畸变」）。
+// 旧形态把所有东西塞进一条 flex 行 + align-items:flex-end：textarea 长高后
+// 开关/发送贴底、文字区左侧空一大块，Windows 原生滚动条还带上下箭头。
+// 多行时改为两行 grid：第 1 行纯文本占满整行，第 2 行是工具条（能力 / 深度
+// 思考在左、发送在右），圆角从 pill 降为 lg（对齐 DeepSeek 的多行卡片），
+// 内边距也放大到 16px——短胶囊里挤的按钮在卡片里有空间做成轻量 chip。
+// 复用现有四个直接子节点，无需 wrapper（SFC 距 400 行门禁只剩 7 行）。
+//  specificity：与 SFC 内的 `.chat-input-pill` 同为单类，@use 输出在前会被
+//  后面的 display:flex 覆盖，故这里并列两个类把优先级抬到 (0,2,0)。
+.chat-input-pill.chat-input-pill--multiline {
+  display: grid;
+  grid-template-areas:
+    "field field field field"
+    "cap think gap send";
+  grid-template-columns: auto auto 1fr auto;
+  gap: var(--space-3) var(--space-2);
+  align-items: center;
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+
+  .chat-input-field {
+    --input-textarea-padding: 4px 0;
+
+    grid-area: field;
+
+    // 卡片模式给文字留呼吸感（单行胶囊沿用 4px 2px 基线）
+  }
+
+  .chat-cap-btn,
+  .chat-thinking {
+    padding: 0 12px;
+    background-color: var(--bg-soft);
+    border-color: var(--border-light);
+  }
+
+  .chat-cap-btn {
+    grid-area: cap;
+  }
+
+  .chat-thinking {
+    grid-area: think;
+  }
+
+  .chat-send {
+    grid-area: send;
+  }
+
+  /* 原生滚动条在 Windows 上带上下箭头，套进圆角卡片里非常突兀；缩成
+     细轨、去掉按钮，内容超过 6 行才出现（.:autosize maxRows=6）。 */
+  .chat-input-field :deep(.el-textarea__inner) {
+    scrollbar-color: var(--border-default) transparent;
+    scrollbar-width: thin;
+
+    &::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      background-color: var(--border-default);
+      border-radius: 2px;
+    }
+
+    &::-webkit-scrollbar-button {
+      display: none;
+    }
+  }
+}
