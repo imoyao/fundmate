@@ -114,6 +114,9 @@
                    已给出的那段是中间态而不是答案。 -->
               <AgentMessageItem v-if="pending && !streaming" pending />
 
+              <!-- 历史回放的决策时间轴（D176）：只在打开历史会话且后端有 trace 时出现 -->
+              <AgentTracePanel v-if="traceRows.length" :rows="traceRows" />
+
               <!-- 滚动锚点：新内容进来后滚到这里（浏览器自己找滚动祖先） -->
               <div ref="bottomRef" class="chat-bottom" aria-hidden="true" />
             </div>
@@ -176,6 +179,7 @@ import AgentComposer from "./components/AgentComposer.vue";
 import AgentHero from "./components/AgentHero.vue";
 import AgentCapabilityDrawer from "./components/AgentCapabilityDrawer.vue";
 import AgentMessageItem from "./components/AgentMessageItem.vue";
+import AgentTracePanel from "./components/AgentTracePanel.vue";
 import { useCapabilities } from "./useCapabilities";
 import { useCapabilitySuggestions } from "./useCapabilitySuggestions";
 import { useAgentChat } from "./useAgentChat";
@@ -199,6 +203,7 @@ const {
   input,
   pending,
   sessionId,
+  traceRows,
   historyOpen,
   historyRefreshToken,
   listRef,

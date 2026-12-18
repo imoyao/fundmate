@@ -11,9 +11,11 @@ import {
   sanitizeBlocks,
   stripEmoji,
   toStreamBlock,
+  traceParamsText,
+  traceRowSummary,
   turnToMessage
 } from "../agentChatFormat";
-import type { AgentBlock, AgentTurn } from "@/api/agent";
+import type { AgentBlock, AgentTraceRow, AgentTurn } from "@/api/agent";
 import type { ChatMessage } from "../agentChatFormat";
 
 describe("stripEmoji", () => {
@@ -396,5 +398,38 @@ describe("toStreamBlock", () => {
     expect(toStreamBlock({ type: "summary", text: "结论 🎯" }).text).toBe(
       "结论"
     );
+  });
+});
+
+describe("历史 trace 展示（D176）", () => {
+  const row: AgentTraceRow = {
+    id: 1,
+    turn: 2,
+    intent: "execute_tool",
+    tool_name: "get_fund_profile",
+    tool_params: { code: "005827", period: "1y", token: "***" },
+    latency_ms: 120,
+    tokens: 800,
+    status: "result",
+    blocked: false,
+    guard_hits: [],
+    created_at: null
+  };
+
+  it("一行说清轮次 / 工具 / 耗时 / token", () => {
+    expect(traceRowSummary(row)).toBe(
+      "第 2 轮 · get_fund_profile · 120ms · 800 tokens"
+    );
+  });
+
+  it("没有工具名时退回 intent，耗时缺失显示占位", () => {
+    expect(traceRowSummary({ ...row, tool_name: null, latency_ms: null })).toBe(
+      "第 2 轮 · execute_tool · — · 800 tokens"
+    );
+  });
+
+  it("参数只露前 3 项（时间轴不是 JSON dump）", () => {
+    expect(traceParamsText(row)).toBe("code=005827 · period=1y · token=***");
+    expect(traceParamsText({ ...row, tool_params: {} })).toBe("");
   });
 });

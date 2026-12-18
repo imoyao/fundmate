@@ -202,6 +202,34 @@ export function getAgentSession(sessionId: string) {
   );
 }
 
+/** 历史决策 trace 行（D176）：agent_trace 的脱敏投影，不含工具返回值原文 */
+export type AgentTraceRow = {
+  id: number;
+  turn: number;
+  intent: string;
+  tool_name: string | null;
+  tool_params: Record<string, string>;
+  latency_ms: number | null;
+  tokens: number;
+  status: string;
+  blocked: boolean;
+  guard_hits: string[];
+  created_at: string | null;
+};
+
+export type AgentTraceResponse = {
+  data: AgentTraceRow[];
+  message: string;
+};
+
+/** 单会话决策时间轴（只读；越权 / 不存在 404，与会话详情同口径） */
+export function getAgentTraces(sessionId: string) {
+  return http.request<AgentTraceResponse>(
+    "get",
+    `/api/agent/sessions/${sessionId}/traces/`
+  );
+}
+
 /** 删除本人历史会话（2026-11 用户反馈「历史记录无法删除」）。
  *
  * 服务端语义：连同该会话的决策 trace 一并删除；不存在 / 他人会话一律 404

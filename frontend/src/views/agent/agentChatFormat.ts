@@ -11,6 +11,7 @@ import type {
   AgentBlock,
   AgentTableColumnKind,
   AgentTextBlock,
+  AgentTraceRow,
   AgentTurn
 } from "@/api/agent";
 import { formatAmount } from "@/utils/currency";
@@ -151,6 +152,22 @@ export function formatCell(
   if (v === null || v === undefined || v === "") return "—";
   if (typeof v === "number") return formatAmount(v);
   return String(v);
+}
+
+/** 历史 trace 一行的摘要（D176）：时间轴用一行说清「第几轮 · 查了什么 · 多久 · 多少 token」 */
+export function traceRowSummary(row: AgentTraceRow): string {
+  const tool = row.tool_name || row.intent || "—";
+  const ms = typeof row.latency_ms === "number" ? `${row.latency_ms}ms` : "—";
+  const tokens = typeof row.tokens === "number" ? `${row.tokens} tokens` : "—";
+  return `第 ${row.turn} 轮 · ${tool} · ${ms} · ${tokens}`;
+}
+
+/** 历史 trace 的脱敏参数压成一行；只露前 3 项，避免时间轴变成 JSON dump */
+export function traceParamsText(row: AgentTraceRow): string {
+  return Object.entries(row.tool_params || {})
+    .slice(0, 3)
+    .map(([key, val]) => `${key}=${String(val)}`)
+    .join(" · ");
 }
 
 /**

@@ -22,9 +22,14 @@
  */
 
 import { computed, nextTick, ref, watch } from "vue";
-import { agentCancel, agentChat, getAgentSession } from "@/api/agent";
+import {
+  agentCancel,
+  agentChat,
+  getAgentSession,
+  getAgentTraces
+} from "@/api/agent";
 import { AgentStreamError, agentChatStream } from "@/api/agentStream";
-import type { AgentTurn } from "@/api/agent";
+import type { AgentTraceRow, AgentTurn } from "@/api/agent";
 import {
   describeError,
   isCancelled,
@@ -63,6 +68,8 @@ export function useAgentChat() {
   /** 本轮被用户停止：停止后气泡消失，需一句明确反馈 */
   const stopped = ref(false);
   const sessionId = ref<string | null>(null);
+  /** 历史会话的决策时间轴（D176）：只在回放历史时加载，当前对话不发请求 */
+  const traceRows = ref<AgentTraceRow[]>([]);
   /**
    * 本轮是否开启深度思考（D168 修订 D145）：**二态**，不是三档。
    *
@@ -365,6 +372,13 @@ export function useAgentChat() {
         }
         return out;
       });
+      // 时间轴是旁路：trace 端点失败（旧后端 / 会话刚被清理）不影响文本回放
+      try {
+        const traces = await getAgentTraces(id);
+        traceRows.value = traces.data;
+      } catch {
+        traceRows.value = [];
+      }
       historyOpen.value = false;
       scrollChat();
     } catch (e: unknown) {
@@ -377,6 +391,7 @@ export function useAgentChat() {
 
   function resetSession(): void {
     messages.value = [];
+    traceRows.value = []; // 新对话不带上一会话的 trace
     sessionId.value = null; // 下一条消息由服务端开新会话
     stopped.value = false; // 新对话不留上一轮的「已停止」提示
     historyOpen.value = false; // 新对话即收起历史栏（工具栏与面板内按钮同路径）
@@ -388,6 +403,7 @@ export function useAgentChat() {
     input,
     pending,
     sessionId,
+    traceRows,
     historyOpen,
     historyRefreshToken,
     listRef,
