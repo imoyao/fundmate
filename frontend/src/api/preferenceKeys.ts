@@ -18,7 +18,9 @@ export const PREFERENCE_KEYS = {
   /** 主界面类型快捷切换器的外露类型列表（#1449 历史键，下划线命名保留） */
   WATCHLIST_QUICK_FILTERS: "watchlist_quick_filters",
   /** 自选表格列显隐 + 顺序（#1337 历史键） */
-  WATCHLIST_COLUMN_SETTINGS: "watchlist-column-settings"
+  WATCHLIST_COLUMN_SETTINGS: "watchlist-column-settings",
+  /** 站内提醒偏好：弹窗总开关 / 静音类别 / 轮询间隔（设置中心，2026-12-18） */
+  NOTIFICATION_PUSH_PREFS: "notification-push-prefs"
 } as const;
 
 export type PreferenceKey =

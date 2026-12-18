@@ -235,3 +235,47 @@ class MessageSpec:
 
 **明确不做**：改 `notifications` 表结构；新增迁移；把详情做成双栏工作台；按等级分区；
 给待办加「已读」（它只有「处理完」和「稍后」两种）。
+
+---
+
+## 11. 站内提醒（应用内弹窗）与消息设置中心（2026-12-18，源 CNB #1684）  <!-- cross-repo-ref-allow -->
+
+> 用户 2026-12-18 拍板：**不做站外推送**（#508 保持未做），只做站内 —— 消息触发后页面上
+> 能给出提醒，并且有一个设置中心。范围是**外部端（web）**，不是 APP。
+
+### 11.1 做什么
+
+| 层 | 位置 | 做什么 |
+|---|---|---|
+| 轮询 | `composables/useNotificationPush.ts`（挂在 `layout/index.vue`，全站一份） | 每 N 秒调 `GET /api/notifications/?unread_only=1&limit=20`，新到的未读弹 `ElNotification` 一条（最多 3 条/轮），点弹窗进 `/notifications` |
+| 判据 | `utils/notificationPush.ts`（纯函数） | 已读 / 已过期 / 已弹过 / 静音类别 一律不弹；顺序与首页横栏同口径（P0→P2、同级新者先） |
+| 设置中心 | `/settings/notifications`（`views/notifications/settings/index.vue`） | 弹窗总开关 / 静音哪些类别 / 查看频率三档（30 秒 / 1 分钟 / 5 分钟） |
+| 入口 | 铃铛浮层底部「消息设置」+ 消息中心页头「消息设置」 | hidden 路由，**不新增顶级菜单**（`routeRankGuard` 钉死了侧边栏结构） |
+
+**偏好存云端 `user_preferences`**（键 `notification-push-prefs`，登记在 `api/preferenceKeys.ts`）：
+零新表、零迁移，与既有四处偏好共用 `useSyncedPreference` 骨架（本地先行 + 云端择新）。
+「已弹过哪些 id」记本地 `localStorage`（`notification-push-seen`）——它记的是「这台设备弹过没」，
+不是用户偏好，不上云。
+
+### 11.2 三条刻意的边界
+
+1. **只在页面开着时提醒**：轮询依赖页面前台运行；关掉页面后不补发。这是站内提醒的物理边界，
+   不是遗漏 —— 要离线也提醒就得走 #508 站外推送。
+2. **首次运行不补弹历史积压**：本地无「已弹记录」时，把当前未读记为已见并直接返回 ——
+   否则一进站就把几十条存量未读全弹一遍，那是噪音。
+3. **弹窗文案不改写**：标题/摘要直接取后端产出（`notificationDisplay.toListItem` 的同一套摘要口径），
+   不在前端重拼话术（合规口径仍然后端单一来源）。
+
+### 11.3 判据
+
+| 用例 | 判据 |
+|---|---|
+| 弹哪条 | `frontend/src/utils/__tests__/notificationPush.spec.ts`（已读/过期/已弹/静音四类不弹 + 排序截断） |
+| 偏好归一化 | 同上（脏值丢弃、缺字段回默认、重复去重） |
+| 接线 | `frontend/src/composables/__tests__/notificationPushWiring.spec.ts`（Layout 真调了 `useNotificationPush()` / 设置页路由有人指向 / 偏好键走登记常量 / `ElNotification(` 全仓单一实现） |
+
+### 11.4 明确不做
+
+- **站外推送**（APP / 微信 / 邮件）：#508，仍不做；
+- **不新增后端端点**：复用既有 `GET /api/notifications/`（未读口径与消息盒同源，不另算一套）；
+- **不新增通知类别**：静音按既有 `NotificationCategory` 五档，不另造分类。

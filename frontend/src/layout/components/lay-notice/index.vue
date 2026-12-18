@@ -179,6 +179,11 @@ const goAll = () => {
   void router.push("/notifications");
 };
 
+const goSettings = () => {
+  close();
+  void router.push("/settings/notifications");
+};
+
 onMounted(() => {
   void fetchUnreadCount();
 });
@@ -253,9 +258,18 @@ onMounted(() => {
                 全部已读 {{ readableCount }}
               </button>
               <span v-else />
-              <button type="button" class="notice-panel__link" @click="goAll">
-                查看全部 ›
-              </button>
+              <span class="notice-panel__foot-right">
+                <button
+                  type="button"
+                  class="notice-panel__link"
+                  @click="goSettings"
+                >
+                  消息设置
+                </button>
+                <button type="button" class="notice-panel__link" @click="goAll">
+                  查看全部 ›
+                </button>
+              </span>
             </div>
           </template>
         </div>
@@ -316,6 +330,12 @@ onMounted(() => {
     justify-content: space-between;
     padding: var(--space-2) var(--space-standard);
     border-top: 1px solid var(--border-light);
+  }
+
+  &__foot-right {
+    display: inline-flex;
+    gap: var(--space-3);
+    align-items: center;
   }
 
   &__link {
