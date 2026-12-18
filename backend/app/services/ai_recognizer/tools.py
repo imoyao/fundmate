@@ -248,14 +248,16 @@ def _tool_get_return_attribution(params: dict) -> dict:
             start_date=start_date,
             end_date=params.get('end_date'),
         )
+        # 账户名查询对两种维度都做：account 维度要它作展示身份，instrument 维度
+        # 要它替代无意义的 ledger_id 出现在表格里（展示层 narrative_blocks 消费）。
+        # 保留 ledger_id 原字段不删（评估集 cases.yaml 断言原始 key，改名会破）。
         account_names: Dict[int, str] = {}
-        if dimension == 'account':
-            ledger_ids = {r['ledger_id'] for r in attr['positions'] if r['ledger_id'] is not None}
-            if ledger_ids:
-                account_names = {
-                    led.id: led.name
-                    for led in db.query(Ledger).filter(Ledger.id.in_(ledger_ids), Ledger.family_id == family_id).all()
-                }
+        ledger_ids = {r['ledger_id'] for r in attr['positions'] if r['ledger_id'] is not None}
+        if ledger_ids:
+            account_names = {
+                led.id: led.name
+                for led in db.query(Ledger).filter(Ledger.id.in_(ledger_ids), Ledger.family_id == family_id).all()
+            }
 
     total_cents = Money.yuan_to_cents(attr['total_pnl']) if attr['total_pnl'] is not None else None
 
@@ -285,6 +287,7 @@ def _tool_get_return_attribution(params: dict) -> dict:
                 'name': row['name'],
                 'asset_type': row['asset_type'],
                 'ledger_id': row['ledger_id'],
+                'account_name': account_names.get(row['ledger_id']),
                 'pnl_cents': Money.yuan_to_cents(row['pnl']),
                 'positions_count': 1,
             }

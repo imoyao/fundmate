@@ -25,6 +25,8 @@
 import re
 from typing import Any, List, Optional
 
+from app.services.ai_recognizer.agent_display_labels import column_label, value_label
+
 # ── 小节标记（prompt 契约，前后端共同遵守的唯一口径） ──
 SECTION_MARKERS = ('【结论】', '【明细】', '【风险提示】')
 _MARKER_RE = re.compile('|'.join(re.escape(m) for m in SECTION_MARKERS))
@@ -36,27 +38,55 @@ _EMOJI_RE = re.compile('[\U0001f000-\U0001faff\u2600-\u27bf\u2b00-\u2bff\ufe0f\u
 MAX_TABLE_ROWS = 50
 MAX_TABLE_COLS = 8
 
-# 行级列契约：key -> (展示列名, 语义 kind)。kind='pnl' 的列前端按正负染涨跌色。
-# 顺序即列优先级——超出 MAX_TABLE_COLS 时从尾部丢弃（先保代码/名称/核心数字）。
+# 行级列契约：key -> (语义 kind)。列优先级——超出 MAX_TABLE_COLS 时从尾部丢弃。
+# 中文表头统一走 agent_display_labels.column_label（展示标签单一真源），本表不再
+# 重复写第二份中文名。顺序原则：标的 / 核心盈亏数字优先，补充信息靠后。
+# 用户可读列优先；ledger_id（账户 ID）刻意排末尾且由展示层替换成账户名，见
+# _extract_table——账户 ID 对用户无意义（#agent 展示质量）。
 COLUMN_CONTRACT = [
-    ('symbol', '代码', 'plain'),
-    ('name', '名称', 'plain'),
-    ('quantity', '数量', 'plain'),
-    ('avg_price', '成本价', 'plain'),
-    ('current_price', '现价', 'plain'),
-    ('market_value', '市值', 'plain'),
-    ('pnl', '盈亏', 'pnl'),
-    ('pnl_rate', '盈亏率(%)', 'pnl'),
-    # 以下列仅在未触顶时展示（补充信息）
-    ('cost', '成本', 'plain'),
-    ('type', '类型', 'plain'),
-    ('account_name', '账户', 'plain'),
+    ('name', 'plain'),
+    ('symbol', 'plain'),
+    ('pnl', 'pnl'),
+    ('pnl_rate', 'pnl'),
+    ('contribution_pct', 'pnl'),
+    ('market_value', 'plain'),
+    ('quantity', 'plain'),
+    ('avg_price', 'plain'),
+    ('current_price', 'plain'),
+    ('cost', 'plain'),
+    ('account_name', 'plain'),
+    ('asset_type', 'plain'),
+    ('type', 'plain'),
+    ('positions_count', 'plain'),
+    ('trade_date', 'plain'),
+    ('confirm_date', 'plain'),
+    ('price', 'plain'),
+    ('amount', 'plain'),
+    ('status', 'plain'),
+    ('display_name', 'plain'),
+    ('position_name', 'plain'),
+    ('change_pct', 'pnl'),
+    ('price_as_of', 'plain'),
+    ('position_market_value', 'plain'),
+    ('holding_quantity', 'plain'),
+    ('holding_cost_price', 'plain'),
+    ('holding_pnl', 'pnl'),
+    ('holding_pnl_percent', 'pnl'),
+    ('venue', 'plain'),
+    ('dimension', 'plain'),
+    ('coverage', 'plain'),
+    ('basis', 'plain'),
+    ('ledger_id', 'plain'),
 ]
+
+# 名称 + 代码合成单列：避免「代码/名称」两列吃掉整屏宽度（#agent 展示质量）。
+# 合成后原 symbol 列移除，name 列值变为「名称（代码）」。仅在两者都在行内时触发。
+_ASSET_COL = 'asset'
 
 _SCALAR_TYPES = (str, int, float, bool)
 
 # 契约键集合（模块级预构建，避免在列收集循环里反复重建）
-_CONTRACT_KEYS = {k for k, _, _ in COLUMN_CONTRACT}
+_CONTRACT_KEYS = {k for k, _ in COLUMN_CONTRACT}
 
 
 def _strip_emoji(text: str) -> str:
@@ -96,23 +126,42 @@ def _extract_table(tool_data: Any) -> Optional[dict]:
     if not flat_rows:
         return None
 
+    # ── 展示层变换（只改渲染，不动工具原始 items；评估集断言的原始 key 不受影响）──
+
+    # 1) 名称+代码合成为单列「标的」：有 name 和 symbol 才合成，只在展示层替换。
+    #    MGR_/ZH 等组合码本身即身份、name 可能就是描述，一律「名称（代码）」较稳。
+    for r in flat_rows:
+        name, symbol = r.get('name'), r.get('symbol')
+        if name and symbol:
+            r[_ASSET_COL] = f'{name}（{symbol}）'
+            r.pop('name', None)
+            r.pop('symbol', None)
+
+    # 2) 账户 ID 换账户名：有 account_name 时不再渲染裸 ledger_id（对用户无意义）。
+    for r in flat_rows:
+        if r.get('account_name') and 'ledger_id' in r:
+            r.pop('ledger_id', None)
+
     # 列序：契约优先（按 COLUMN_CONTRACT 顺序），其余键按首现顺序补尾；列数硬上限。
-    # dict.fromkeys 保序去重一次收齐（上限 50 行 × ~11 键，微秒级，不值得更复杂的结构）
+    # dict.fromkeys 保序去重一次收齐（上限 50 行 × ~30 键，微秒级）。
     seen = dict.fromkeys(k for r in flat_rows for k in r)
-    ordered = [k for k, _, _ in COLUMN_CONTRACT if k in seen]
+    ordered = [k for k, _ in COLUMN_CONTRACT if k in seen]
     ordered += [k for k in seen if k not in _CONTRACT_KEYS]
+    # 合成列优先置顶（取代原 symbol/name 的位置）
+    if _ASSET_COL in seen:
+        ordered = [_ASSET_COL] + [k for k in ordered if k != _ASSET_COL]
     cols = ordered[:MAX_TABLE_COLS]
     if not cols:
         return None
 
-    kind_by_key = {k: kind for k, _, kind in COLUMN_CONTRACT}
-    label_by_key = {k: label for k, label, _ in COLUMN_CONTRACT}
-    columns = [{'key': k, 'label': label_by_key.get(k, k), 'kind': kind_by_key.get(k, 'plain')} for k in cols]
+    kind_by_key = {k: kind for k, kind in COLUMN_CONTRACT}
+    columns = [{'key': k, 'label': column_label(k), 'kind': kind_by_key.get(k, 'plain')} for k in cols]
     rows_out = []
     for r in flat_rows:
         row = {}
         for k in cols:
             v = r.get(k)
+            v = value_label(k, v)  # 枚举值 → 中文（asset_type/type/status…）
             row[k] = _strip_emoji(v) if isinstance(v, str) else v
         rows_out.append(row)
     return {'type': 'table', 'columns': columns, 'rows': rows_out, 'truncated': truncated}
