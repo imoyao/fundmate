@@ -1465,7 +1465,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 1102→1105。两表均为公开市场数据（market 域，无 user_id/family_id）。
     # 2026-12-18 ETF 第二批入库：再登记 index_earning_forecast/capital_flow_daily/
     # fund_risk_metrics_ext 三表，1105→1109。均为公开市场数据（market 域）。
-    "backend/app/core/db_factory.py": {'lines': 1109, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-18 #3758 账本精灵消息赞踩：1109→1110（+1：`agent_feedback` 登记到 user 域，
+    # 含 user_id）。与 `agent_memory` 同款——新表必须登记，否则 `_validate_schema`
+    # 拒绝建库；纯接线、无业务逻辑。新服务 `ai_recognizer/agent_feedback.py`
+    # （84/40/7）与新视图端点走 NEW_FILE_LIMITS，max_func/max_cc 未变。
+    "backend/app/core/db_factory.py": {'lines': 1110, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

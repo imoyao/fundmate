@@ -28,9 +28,10 @@ from app.core import database  # 晚绑定：属性在调用时解析（#1608）
 from app.core.auth import get_family_id
 from app.core.exceptions import SBException
 from app.core.validation import parse_body
-from app.domains.agent.schemas import AgentCancelRequest, AgentChatRequest
+from app.domains.agent.schemas import AgentCancelRequest, AgentChatRequest, AgentFeedbackRequest
 from app.domains.ledgers.access import visible_ledger_id_set
 from app.services.ai_recognizer import (
+    agent_feedback,
     agent_memory,
     cancellation,
     chat_stream,
@@ -303,3 +304,26 @@ def agent_memories_clear():
     with database.user_session() as db:
         deleted = agent_memory.clear(db, user_id=user_id)
     return jsonify({'data': {'deleted': deleted}, 'message': 'ok'})
+
+
+@agent_bp.post('/feedback/', strict_slashes=False)
+def agent_feedback_submit():
+    """消息赞踩反馈（#3758 P1）：二元、幂等 upsert、带会话归属校验.
+
+    幂等口径：同一 (user_id, message_id) 只一行——重复提交 / 换赞踩改这一行，
+    不新增行（库级唯一键保证，见 ``agent_feedback.record``）。不提供删除入口：
+    「撤销」不在本期（做的话是另一次取舍，不该悄悄长在一个没测过的分支上）。
+    归属校验复用 chat 的 404 口径（不泄露会话存在性）。
+    """
+    user_id = _current_user_id()
+    payload = parse_body(AgentFeedbackRequest)
+    with database.user_session() as db:
+        row = agent_feedback.record(
+            db,
+            user_id=user_id,
+            session_id=payload.session_id,
+            message_id=payload.message_id,
+            rating=payload.rating,
+        )
+        data = {'session_id': row.session_id, 'message_id': row.message_id, 'rating': row.rating}
+    return jsonify({'data': data, 'message': 'ok'})
