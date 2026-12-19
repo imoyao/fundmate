@@ -106,6 +106,7 @@ async function stubProApis(
           display_name: NAME,
           in_watchlist: false,
           has_position: true,
+          has_history: true,
           source: "catalog"
         },
         message: "ok"

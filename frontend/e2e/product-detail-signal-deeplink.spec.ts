@@ -125,6 +125,7 @@ async function stubApi(
           display_name: NAME,
           in_watchlist: true,
           has_position: true,
+          has_history: true,
           source: "position"
         },
         message: "ok"
@@ -357,6 +358,7 @@ test.describe("产品详情 · 策略信号区块", () => {
             display_name: "测试经理",
             in_watchlist: false,
             has_position: false,
+            has_history: false,
             source: "search"
           },
           message: "ok"

@@ -9,6 +9,9 @@
 //
 // 标题被截断时用原生 `title` 属性给全文：浏览器 tooltip 是单行、不叠卡片，
 // 不会再出现「消息叠消息」。
+//
+// `data-testid="notice-entry"`：e2e 的定位锚点（#3783）。类名会随样式重构改，
+// 上一次就因为沿用类名定位而整条用例恒红——锚点只此一处，改样式不用跟着动。
 import { computed, PropType } from "vue";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import CheckIcon from "~icons/ep/check";
@@ -34,6 +37,7 @@ const folded = computed(() =>
 <template>
   <div
     class="notice-item"
+    data-testid="notice-entry"
     role="button"
     tabindex="0"
     @click="emit('open')"

@@ -75,11 +75,11 @@
   <!-- 交易记录（#2104）：门控在本次改动中从 `has_position` 改为 `has_history`。
        原来的理由是「无持仓不可能有流水」，但那句只对「从没买过」成立——**清仓后
        持仓行被删、流水还在**，于是老清仓用户点进详情页看不到自己任何一笔交易，
-       等于把复盘入口封了。现在按「有没有过流水」判定：
+       等于把复盘入口封了。现在按「有没有过流水」判定（判据 `showsMyHistory`）：
        - 没买过 → 不渲染（不白拉一次接口、不留空卡）；
        - 持有中 / 已清仓 → 渲染，且清仓用户能一路回溯到完整的买卖记录。 -->
   <ProductTransactionSection
-    v-if="product.has_history === true"
+    v-if="showsMyHistory(product)"
     id="nav-transactions"
     :symbol="product.symbol"
     :asset-type="product.asset_type"
@@ -90,7 +90,7 @@
        单标的**不给胜率/盈亏比**：一个标的清过两三轮回，样本量撑不起比率，
        给了只会被当成结论。 -->
   <ProductClearedSection
-    v-if="product.has_history === true"
+    v-if="showsMyHistory(product)"
     id="nav-cleared"
     :symbol="product.symbol"
   />
@@ -259,6 +259,9 @@ import ProductStyleSection from "./ProductStyleSection.vue";
 import ProductTransactionSection from "./ProductTransactionSection.vue";
 import ProductClearedSection from "./ProductClearedSection.vue";
 import ProductTrendSection from "./ProductTrendSection.vue";
+// 门控口径（has_history === true）收口在纯函数里，两处 v-if 共用一份
+// （缺省 / null 一律不渲染——「未知」不能说成「没有」，源 GitHub imoyao/fundmate#3783）。
+import { showsMyHistory } from "./productHistoryGate";
 
 defineOptions({ name: "ProductDetailSections" });
 

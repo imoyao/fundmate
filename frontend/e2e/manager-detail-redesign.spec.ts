@@ -209,6 +209,7 @@ async function stubApi(page: import("@playwright/test").Page) {
           display_name: isMgr ? MGR_NAME : FUND_NAME,
           in_watchlist: false,
           has_position: false,
+          has_history: false,
           source: "search"
         },
         message: "ok"

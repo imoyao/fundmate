@@ -56,6 +56,7 @@ async function stubIndexApis(
           display_name: NAME,
           in_watchlist: false,
           has_position: false,
+          has_history: false,
           source: "catalog"
         },
         message: "ok"
