@@ -1096,6 +1096,65 @@ def test_merge_sync_pushes_merge_result_fast_forward(
     assert "cnb-only.txt" in listing, f"CNB 侧独有内容必须一起搬过去，实际：{listing}"
 
 
+def test_merge_sync_autofixes_contract_artifacts_before_push(
+    mod, tmp_path, monkeypatch, capsys
+):
+    """合并结果里 `docs/spec/api.md` 漂移时，自动重算并提交后再推。
+
+    探针：去掉 `_fresh_merge` 里 `autofix_contract_artifacts` 的调用 ⇒
+    远端 `dev` 的 api.md 还是旧值 ⇒ 本用例转红。
+    """
+    cnb, gh = _mk_side_repos(tmp_path, "autofix", same_file=False)
+    env = _env()
+    script = cnb / "scripts" / "check_api_conventions.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(
+        "from pathlib import Path\n"
+        "Path('docs/spec/api.md').write_text('全量端点清单（共 **323** 条）\\n', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    api_doc = cnb / "docs" / "spec" / "api.md"
+    api_doc.parent.mkdir(parents=True)
+    api_doc.write_text("全量端点清单（共 **321** 条）\n", encoding="utf-8")
+    _git(cnb, "add", ".", env=env)
+    _git(cnb, "commit", "-q", "--no-gpg-sign", "-m", "cnb: route changes", env=env)
+    _git(gh, "config", "receive.denyCurrentBranch", "ignore", env=env)
+
+    rc, out, err, _ = _run_merge_sync(
+        mod, tmp_path, remote=gh, cwd=cnb, monkeypatch=monkeypatch, capsys=capsys
+    )
+    assert rc == 0, (out, err)
+    remote = (
+        subprocess.run(
+            ["git", "ls-remote", str(gh), "refs/heads/dev"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+        )
+        .stdout.split()[0]
+        .strip()
+    )
+    shown = subprocess.run(
+        ["git", "show", f"{remote}:docs/spec/api.md"],
+        cwd=str(gh),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+    assert "323" in shown.stdout, shown.stderr or shown.stdout
+    msg = subprocess.run(
+        ["git", "log", "-1", "--format=%s", remote],
+        cwd=str(gh),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    ).stdout.strip()
+    assert "自动重建 api.md 自动段" in msg, msg
+
+
 def test_merge_sync_never_forces(mod, tmp_path, monkeypatch, capsys):
     """merge-sync 的 push **不带任何 force 参数** —— `dev` 是共享事实，覆盖别人不可接受。
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import pathlib
+import subprocess
 import sys
 
 import pytest
@@ -91,6 +92,30 @@ def test_list_failure_is_inconclusive_not_ok(mod, monkeypatch):
     monkeypatch.setattr(mod, "api", boom)
     rc = mod.main(["--repo", "o/r", "--head", "h", "--base", "dev", "--apply"])
     assert rc == 2
+
+
+def test_opened_pr_body_passes_four_questions_guard(mod, tmp_path):
+    """自动开出的 PR 正文必须自带四问：用 user PAT 开 PR 时作者不是机器人、不豁免。
+
+    探针：删掉 BODY 里的「## 验收标准」⇒ node 四问守卫退 1 ⇒ 本用例转红。
+    """
+    body = mod.BODY.format(
+        base="dev",
+        head="fix/cnb-dev-merge",
+        reason="GH006: Required status check ...",
+        sha="abc123456789",
+    )
+    body_file = tmp_path / "pr-body.md"
+    body_file.write_text(body, encoding="utf-8")
+    guard = _REPO_ROOT / "scripts" / "guard_pr_four_questions.mjs"
+    r = subprocess.run(
+        ["node", str(guard), "--body-file", str(body_file)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
 
 
 def test_dry_run_never_posts(mod, monkeypatch):
