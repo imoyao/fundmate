@@ -9,6 +9,9 @@ export const MARKET_LABELS: Record<string, string> = {
   HK: "港股",
   SH: "沪市",
   SZ: "深市",
+  // 北交所（源 CNB #1684 四轮）：watchlist.market 存 SH/SZ/BJ 命名空间，缺 BJ
+  // 会让 marketLabel('BJ') 回显原键（`BJ` 直接排版上屏）。后端 MARKET_LABELS 同步。
+  BJ: "北交所",
   US: "美股",
   CRYPTO: "虚拟币",
   crypto: "虚拟币",

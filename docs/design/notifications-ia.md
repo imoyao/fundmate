@@ -299,9 +299,12 @@ class MessageSpec:
 | 层 | 此前 | 现在（本节） |
 |---|---|---|
 | 家庭默认（`watchlist_alert_settings`） | 藏在「打开某只标的抽屉 → 默认设置」里，要走到一只标的才能改全局 | 提醒中心页顶「默认设置」区，**一页直接改** |
-| 逐标的规则（`watchlist_alerts`） | 只能一只只进抽屉设 | 同一页列出**全部自选**，逐只展开就地设 |
+| 逐标的规则（`watchlist_alerts`） | 只能一只只进抽屉设 | 同一页列出**已设提醒的标的**（默认只看它们，可切「全部自选」），逐只展开就地设 |
 | 「距现价多远」 | 界面只显示绝对价 | 每条生效规则下方一句距离（到价 / 跌幅 / 回撤三类口径分写） |
 | 扫描触发 | 只挂 `GET /api/watchlist/alerts/`（前端零调用方）⇒ **配了也不会响** | 新增 `watchlist_alert` 日跑 job，`_JOB_TEMPLATES` / `REST_DAY_JOB_NAMES` / 执行计划 / 编排器四处登记 |
+| 展示名 | `item.name or item.symbol` ⇒ 快照缺失时界面甩编码 | 走全仓唯一口径 `services/display_names`（快照优先 → 反查链 → symbol），一览 / 抽屉 / 扫描文案三处同口径 |
+| 添加入口 | 只能走到某只标的才能设 | 「添加预警」：自选页签 + 全市场搜索（`useAssetSearch`），全市场标的先入自选再设规则 |
+| 条数上限 | 无 | 免费 10 条 / 付费不限（`services/alerts/quota.py`，付费判据 = `entitlements` 任一 granted，与 `paywall_required` 同源） |
 
 ### 12.2 两处刻意的边界
 
@@ -311,18 +314,147 @@ class MessageSpec:
 2. **一览端点只读**：`GET /api/watchlist/alerts/overview/` **不扫描、不写库**。
    扫描交给 `watchlist_alert` job（每日 22:20，晚于净值 21:30 / 现价 22:15）；
    页面加载不该触发写 —— 这是与既有 `/alerts/`「读时顺带扫描」那条路径的分工。
+3. **列表默认「已设提醒」**（用户 2026-12-19）：「全部自选」500 只铺开时，真正在盯的
+   那 4 条会被淹没，用户第一眼见到的像是「没有入口」。全部自选是一档可切的视图。
+4. **配额只在新增一行时消耗**：覆盖既有规则（改阈值）是 PATCH/POST 同一行，不增条数；
+   停用的规则**仍占额度**（否则「关掉再新增」能绕过上限）。超限返 429 + `error_code=3006`，
+   前端要据它渲染「去开通」而不是「保存失败」。
 
 ### 12.3 判据
 
 | 判据 | 用例 |
 |---|---|
-| 距离文案 / 方向 / 边界（无现价 null、已触及、已越过） | `frontend/src/views/asset/alert-center/__tests__/alertCenterModel.spec.ts`（23 例） |
-| 接线（路由 hidden、自选页入口、抽屉入口、走只读 overview、页面渲染距离） | `.../alertCenterWiring.spec.ts`（5 例） |
+| 距离文案 / 方向 / 边界（无现价 null、已触及、已越过）；身份徽标 + 兜底、额度三档（三轮新增 16 例） | `frontend/src/views/asset/alert-center/__tests__/alertCenterModel.spec.ts`（38 例） |
+| 接线（路由 hidden、自选页**带文字**入口、消息中心/铃铛入口、抽屉入口、走只读 overview、默认只看已设提醒、添加预警双来源、配额纯函数、页面渲染距离；三轮新增：满额不静默置灰、消息中心页头是描边按钮、多选 + 全选 + 计数、徽标兜底、未设提醒短标签；复核轮新增：全选半选态、满额口径只有一处，共 16 例） | `.../alertCenterWiring.spec.ts`（16 例） |
+| 多选状态（去重 / 按剩余额度封顶 / 全选本页增量补齐 / 已全选再点=取消本页 / 部分选中=半选态） | `.../alertTargetPicker.spec.ts`（10 例） |
 | job 逐家庭事务 / 幂等 / 空库 / 截断 / 四处登记 | `backend/tests/services/test_watchlist_alert_job.py`（7 例） |
 | overview 端点只读（不产生通知、规则不被停用）、家庭隔离、无行情品类 | `backend/tests/domains/test_watchlist_alerts.py` 末尾 3 例 |
+| 展示名走反查链（快照优先 / 名录回退 / 指数不回退 funds / 场内裸码 / 经理 / 抽屉同口径 / 通知标题） | 同文件「展示名」段 7 例 |
+| 配额（免费 10 条被拦 / 付费不限 / 改阈值不耗额度 / 停用仍计条数 / overview 下发 quota） | 同文件「配额」段 6 例 |
 
 ### 12.4 明确不做
 
 - **不做站外推送**（#508 保持未做）；
 - **不做实时行情异动监控 / 智能预警**：本仓只有日频收盘数据；
 - **不预置「涨到 +15% 就卖」这类产品建议**：阈值一律由用户自定，文案只说「你设的线」。
+
+### 12.5 三轮：按 ui-ux 系统性意见改 UI/UX（源 CNB #1684 三轮）
+
+> ui-ux-pro-max 出了 7 条系统性意见（源 CNB #1684 评论，逐条标注
+> 保留 / 增量 / 冲突需改）。其中 **2 条真冲突**是「owner 截图直接指出、二轮 diff 确实没碰到」
+> 的，其余 5 条是打磨；本次一轮做完，改动**全在前端展示层**，没碰后端配额 / 展示名判据。
+
+| # | 意见 | 二轮现状 | 本版处置 |
+|---|---|---|---|
+| 1 | 名称：徽标 + 兜底，编码不渲两遍 | 反查链已修 | `identityOf` / `marketBadgeOf`（纯函数）：`name ∉ {symbol, 裸码}` 时兜底「代码待补名称」，**编码只在 `code` 一处出现**；徽标取 `venue` / `asset_type` / 代码段（沪A / 深A / 科创 / 创业板 / 北交 / 场外 / 场内 / 指数），认不出就不编一个 |
+| 2 | 列表行信息架构 | 每行都写完整教学句 | 未设提醒的行只写「未设提醒」；教学句只在**空态**出现一次（ui-ux「Empty States」：给帮助 + 动作，不是每行都念一遍） |
+| 3 | 添加预警：多选 + 全选 + 批量 | **单选** +「去设置」 | **冲突·已改**：`useAlertTargetPicker`（多选 / 全选本页 / 按剩余额度封顶）+ `AlertTargetRow` + 底部「去设置（N）」；全市场页签保留 `useAssetSearch`；阈值仍走 `AlertRuleEditor`（不复制第二份） |
+| 4 | 额度：进度条 + 满额可解释 | 一行小字 | `quotaView` 三档（`ok` / `near` / `full`）+ `AlertQuotaBar`（进度条随用量变色、near 给「再设 N 条将达上限」、full 常驻「已达免费上限，开通后不限」） |
+| 5 | 消息中心页头三颗裸文字按钮 | **仍是 `.notice-page__action`（无边框无底色）** | **冲突·已改**：三颗改 `el-button` 描边次级按钮 + SVG 图标（`ep:finished` / `ep:bell` / `ep:setting`，装饰图标 `aria-hidden`，文字承担可访问名），窄屏 `flex-wrap` 不横滚 |
+| 6 | 按钮 40 / 32px 按上下文 | 全页去掉 small | 口径澄清：**表单按钮 40px**（`size="large"`）用于「保存默认设置 / 添加预警 / 弹窗去设置 / 保存提醒」；**工具条 32px**用于自选页「提醒中心 / 管理」（两者现在同型同高） |
+| 7 | 距现价提示 | 三类口径已对 | **保留不动**（`priceDistance` / `pctDistance` / `drawdownDistance`） |
+
+两条设计底线照旧：胶囊只给 Toggle / Badge / 分段控制器 / 搜索框 / 数字徽章（**所有按钮 `--radius-sm` 6px**）；
+图标一律 SVG、不用 emoji。
+
+**机械化判据**（`alertCenterWiring.spec.ts` 新增 5 条 + `alertCenterModel.spec.ts` 新增 16 条 +
+`alertTargetPicker.spec.ts` 10 条）：满额入口**不静默置灰**（不绑 `:disabled`，改走 `openAddDialog` 弹原因）；
+消息中心页头样式块里**没有** `background:none` / `border:none`；添加预警**不再有单选** `selected = ref`；
+未设提醒行**没有**教学长句；名称兜底与徽标各有纯函数用例。
+
+**顺带修掉的**：`ensureWatchlistItem` 逐只建+逐只 `load()` ⇒ 改 `ensureWatchlistItems` 批量建、**统一拉一次**
+（选 10 只要拉 10 次全量 overview 是原形态）。
+
+**已知边界（本版仍未做）**：真机走查（本地无后端与登录态）；「开通」在仓内**没有落地页**
+（`ProPaywall` 的 CTA 也是 `disabled` +「升级通道随付费体系建设后开放」），故满额提示写文案
+不给跳转链接——等付费体系有入口再补。
+
+### 12.6 复核轮（ui-ux 判「7 条零偏差、可收口」后的两条可选建议）
+
+| 建议 | 处置 | 判据 |
+|---|---|---|
+| 弹窗底部「去设置」的 `\|\| quotaFull` 走不到（满额在 `openAddDialog` 已 return） | **删掉**，不留两处口径 | 满额 ⇒ 剩余额度 0 ⇒ `selectableLimit` 已把可勾数封到 0 ⇒ `!picked.length` 本来就挡住；`alertCenterWiring` 断言弹窗里既无 `quotaFull` 也无 `quotaBlocksAdd`，入口那颗仍走 `quotaBlocksAdd(quota.value)` |
+| 额度封顶时「全选本页」仍显示未选中 | **加半选态**（`partiallyPickedOf` + `el-checkbox :indeterminate`） | `alertTargetPicker` 2 例：封顶只勾上一部分是半选；一只没勾 / 全勾满都不算半选 |
+
+半选态用 `el-checkbox` 而不是原生 `<input type="checkbox">`——原生控件画不出 indeterminate，
+而「本页 10 只、只剩 2 条额度，全选后只勾上 2 只」正是它要表达的形态。
+
+### 12.7 运行态走查（2026-12-19，真浏览器 + CDP 无障碍树）
+
+复核时留了两条「没跑成」的走查点。本轮把它们**真的跑了**：把 `AddAlertDialog` 挂在
+最小 Vite 页上（真实 `el-dialog` / `el-checkbox` / 令牌样式，配额设 8/10、本页 3 只），
+用 Playwright 点，再用 CDP `Accessibility.getFullAXTree` 读无障碍树。
+
+| 走查点 | 结论 |
+|---|---|
+| 375px 窄屏不横滚 | ✅ `documentElement.scrollWidth == innerWidth == 375`，对话框 343px 居中、无子元素越界（`.el-dialog__body` 的 `scrollWidth 319 > clientWidth 311` 是 `SegmentedControl` 的内边距溢出 8px，`overflowX: visible` 且无元素越界，**不是横滚**） |
+| 额度封顶全选 → 半选 + 提示 | ✅ 点「全选本页」后本页只勾上 2 只、全选框画半选（`el-checkbox__input.is-indeterminate`）、弹「剩余额度只够再选 2 只…」、底部「去设置（2）」 |
+
+**走查推翻的一条复核判断**（ui-ux 的小提醒）：`el-checkbox` 的半选**会**向读屏暴露。
+实测 element-plus 2.14.9 把 `aria-checked="mixed"` 打在 **label** 上（`checkbox.vue` 渲染函数），
+而 label 上的 `aria-checked` 不构成无障碍树的状态（单独测过：只有 label 有 aria-checked 时
+AX 仍是 `checked=false`）——**但** EP 同时把 `indeterminate` 写在原生 input 上，而原生
+`indeterminate` 本身就让 Chromium 报 `checked="mixed"`。故**不加 aria-label 也已经对**
+（实测初次点击后 AX = `mixed`）。仍加了 `:aria-label`，但只报 indeterminate 说不了的
+那一项：`全选本页：已选 2 / 3`（名字里**不写**「部分选中」，那由 `mixed` 承载，不重复念）。
+
+**走查抓到的一个真缺陷**（静态走查看不见、单测也看不见）：半选态下再点一次「全选本页」，
+三处口径会分叉。`model-value` 前后都是 `false`（`allPickedOnPage` 没变）⇒ Vue 的
+`vModelCheckbox` 见 `value === oldValue` 直接 return、**不回写 DOM**；而浏览器点击本身会
+清掉 `indeterminate` 并翻转 `checked` ⇒ 视觉仍是半选（class 来自 props），DOM 却在
+`true/false` 之间交替，AX 念出来的 `checked` 在 `mixed → false → true → false` 之间漂。
+⇒ `syncSelectAllDom()`（`nextTick` 里按 props 复算 `input.indeterminate` / `input.checked`）。
+修后连点三次稳定 `mixed`，与视觉一致。判据：`alertCenterWiring`「半选态点击后把 DOM 对齐回 props」。
+（键盘 Space 路径同样验过：`Space` 后已选数正确、读屏一致。）
+
+**顺带修的一句提示**：额度用光时再点全选（`room === 0`），旧文案是「剩余额度只够再选 **0** 只，
+已选前 0 只」——念起来像绕口令、读起来像「点了没反应」。改为复用 `toggle()` 那句
+「本次最多可选 N 只（受剩余提醒额度限制）」。判据：`alertTargetPicker`「额度已用光（room=0）」。
+
+### 12.8 四轮：徽标口径收口 + 按评判标准补齐混排表（源 CNB #1684 四轮）
+
+owner 2026-12-19：**「徽标做到 1 范围的话按照你说的评判标准，看一下哪里是混排的，需要分辨都
+加上。别忘了探视页面。顺便把备注加上，下次维护者用的时候自己评估一下。」**
+
+**一、评判标准写在三处（下次维护者自己判断，不用问人）**
+
+| 载体 | 写什么 |
+|---|---|
+| `frontend/src/utils/marketBadge.ts` 文件头 | 两条判据（跨市场混排 / 已有字段分不出）+ 只做交易所级的理由 + 判定顺序 |
+| `components/ProductDisplay/index.vue` 顶部注释 | 同上（加/不加由父组件决定），并点名「单一品类表**不要加**」 |
+| `docs/design/components.md`「市场徽标（badge）」小节 | 判据 + 已加表清单（12 处）+ 刻意不加清单（6 处）+ 改动时自查 |
+
+**二、只做交易所级（owner 拍板的 ① 档），板块级不做**
+
+`沪 / 深 / 北 / 港 / 美` + `场外` + `指数`。**不做** 科创 / 创业板 / 北交（要按代码段推，
+会重新打开 `core/venues.py` 那条「不许靠代码形态猜市场」的口子）；**「场内」不出徽标**
+（有前缀的已显示沪/深/北，无前缀的场内标的是猜）。判不出 → 空串 → 不渲染。
+
+**三、收口掉「第二份实现」**
+
+`alertCenterModel.marketBadgeOf` 此前是**第二份**实现，且已漂移出两处不一致（按代码段推
+板块级 + 给 `bond` 硬写「可转债」）。现在它转调 `@/utils/marketBadge` 的唯一实现，两份不再漂
+（`marketBadgeWiring.spec.ts` 用「全仓只此一处 `export function marketBadgeOf`」把它钉死）。
+
+**四、补齐混排表（含探市）**
+
+自选 product 列 / 首页自选摘要 / 交易流水资产列 / 账户明细持仓 / 全面盘点持仓 / 清仓周期
+（表 + 卡 + 月）/ 资产全景分组明细 / 组合持仓 / 未归档持仓 / 逐持仓股息率 / MCP 导入流水预览
+/ **探市观察列表（桌面表 + 移动卡）**；提醒中心走 `identityOf.badge`（同一实现）。
+
+**刻意不加**（单品类 / 单市场）：基金体检 `CheckupTable`、E 账户对账 `ReconcileTable`、
+经理任职基金 `ManagerFundList`、投顾成分基金 `AdvisorHoldingsTable`、非投资资产表
+`CategoryAssetTable` / `OtherInvestmentTable`。
+
+**五、后端只差一行**
+
+`core/constants.MARKET_LABELS` 补 `'BJ': '北交所'`（`watchlist.market` 存的就是
+SH/SZ/BJ 命名空间，缺 BJ ⇒ `marketLabel('BJ')` 回显原键，与 #1969 P0 同形）；
+前端镜像 `constants/market.ts` 同步。**零迁移、零新表、零新端点**。
+
+**判据**：`frontend/src/utils/__tests__/marketBadge.spec.ts`（9 例判据）、
+`marketBadgeWiring.spec.ts`（23 例接线：15 处已加 + 6 处刻意不加 + 唯一实现）、
+`components/ProductDisplay/__tests__/productDisplayBadge.spec.ts`（5 例组件契约：
+badge 默认空串 / 元信息行渲染 / 组件不自算）、
+`backend/tests/core/test_asset_types_enum.py::test_enums_endpoint_includes_bj_market_label`。
+前端全量 `vitest run` **310 文件 3804 passed**，`vue-tsc` / `eslint` / `stylelint` / `prettier` 全绿。

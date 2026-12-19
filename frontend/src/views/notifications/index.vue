@@ -9,18 +9,36 @@
   <div class="notice-page">
     <header class="notice-page__head">
       <h1 class="notice-page__title">消息</h1>
+      <!-- 页头三颗（源 CNB #1684 三轮 / ui-ux 系统性意见第 5 条）此前是
+           `.notice-page__action`：`background:none; border:none; padding:0` ——
+           正是 owner 圈红的那句「不点击谁能知道这是按钮」。改成带描边的次级按钮
+           + SVG 图标（图标装饰，`aria-hidden`；文字本身即可访问名）。
+           窄屏允许换行，不横向滚动。 -->
       <div class="notice-page__head-actions">
-        <button
+        <el-button
           v-if="readableCount > 0"
-          type="button"
           class="notice-page__action"
           @click="onReadAll"
         >
+          <IconifyIconOffline
+            icon="ep:finished"
+            class="mr-1"
+            aria-hidden="true"
+          />
           {{ readAllLabel }}
-        </button>
-        <button type="button" class="notice-page__action" @click="goSettings">
+        </el-button>
+        <el-button class="notice-page__action" @click="goAlertCenter">
+          <IconifyIconOffline icon="ep:bell" class="mr-1" aria-hidden="true" />
+          提醒中心
+        </el-button>
+        <el-button class="notice-page__action" @click="goSettings">
+          <IconifyIconOffline
+            icon="ep:setting"
+            class="mr-1"
+            aria-hidden="true"
+          />
           消息设置
-        </button>
+        </el-button>
       </div>
     </header>
 
@@ -33,9 +51,9 @@
     <p v-if="loading" class="notice-page__state" role="status">消息加载中…</p>
     <div v-else-if="error" class="notice-page__state" role="alert">
       <span>暂时无法加载消息</span>
-      <button type="button" class="notice-page__action" @click="fetchList">
+      <el-button class="notice-page__action" @click="fetchList">
         重试
-      </button>
+      </el-button>
     </div>
     <template v-else>
       <ul v-if="visible.length" class="notice-list">
@@ -101,6 +119,10 @@ const router = useRouter();
 const goSettings = () => {
   void router.push("/settings/notifications");
 };
+/** 提醒中心（源 CNB #1684 二轮）：用户「提醒中心页没有入口吗」——消息中心是最自然的落点 */
+const goAlertCenter = () => {
+  void router.push("/asset/alert-center");
+};
 
 const {
   loading,
@@ -127,15 +149,20 @@ const {
 
   &__head {
     display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
     align-items: center;
     justify-content: space-between;
     margin-bottom: var(--space-4);
   }
 
+  /* 三颗次级按钮：窄屏换行，不横向滚动 */
   &__head-actions {
-    display: inline-flex;
-    gap: var(--space-3);
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
     align-items: center;
+    justify-content: flex-end;
   }
 
   &__title {
@@ -152,23 +179,16 @@ const {
     margin-bottom: var(--space-3);
   }
 
+  /* 页头按钮不再自绘：走 el-button 的描边次级态（--radius-sm / 6px 圆角、
+     有边框有底色），这里只补两处不便由 EP 表达的东西。
+     `--el-button-border-color` 用 --border-default（比 EP 默认更贴暖色主题）。 */
   &__action {
-    padding: 0;
-    font-size: var(--text-label);
-    color: var(--brand-ink);
-    cursor: pointer;
-    background: none;
-    border: none;
+    --el-button-border-color: var(--border-default);
+    --el-button-hover-border-color: var(--brand-700);
   }
 
-  &__action:hover {
-    opacity: 0.8;
-  }
-
-  &__action:focus-visible {
-    outline: none;
-    border-radius: var(--radius-sm);
-    box-shadow: var(--focus-ring);
+  &__action + &__action {
+    margin-left: 0;
   }
 
   &__state {

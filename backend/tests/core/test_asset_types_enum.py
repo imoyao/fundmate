@@ -58,6 +58,20 @@ def test_enums_endpoint_includes_market_and_venue_labels(client):
     assert data['venue']['OTC'] == '场外'
 
 
+def test_enums_endpoint_includes_bj_market_label(client):
+    """BJ 北交所（源 CNB #1684 四轮）。
+
+    `watchlist.market` 存的是 normalizer 命名空间（SH / SZ / BJ），此前
+    `MARKET_LABELS` 里**没有 `BJ` 键** ⇒ `marketLabel('BJ')` 会把原键 `BJ`
+    直接排版上屏（与 #1969 P0 同形）。补一行 + 这条断言，防止再被删掉。
+    """
+    data = client.get('/api/utils/enums/').get_json()['data']
+
+    assert data['market']['BJ'] == '北交所'
+    assert data['market']['SH'] == '沪市'
+    assert data['market']['SZ'] == '深市'
+
+
 # ───────────────────────────── #1527 asset_type 强约束 ─────────────────────────────
 def test_asset_type_values_derived_from_labels():
     # 合法值集合必须与标签映射同源，禁止手抄第二份

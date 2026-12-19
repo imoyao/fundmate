@@ -16,18 +16,21 @@ from sqlalchemy import func, or_, text
 from app.core.constants import MANAGER_SYMBOL_PREFIX
 from app.core.money import Money
 from app.core.symbol_utils import bare_code
-from app.domains.funds.models import AdvisorHolding, AdvisorPortfolio, ChannelLink, DailyWorth, Fund, Manager
-from app.domains.indices.models import IndexCatalog, IndexValuation
+from app.domains.funds.models import AdvisorHolding, AdvisorPortfolio, ChannelLink, DailyWorth, Manager
+from app.domains.indices.models import IndexValuation
 from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
-from app.domains.securities.models import ConvertibleBondAdjustLog, ConvertibleBondTerm, Security
+from app.domains.securities.models import ConvertibleBondAdjustLog, ConvertibleBondTerm
 from app.domains.watchlist.models import WatchlistGroup, WatchlistItem, WatchlistItemGroup, WatchlistItemTag
 from app.services.common.position_scope import active_holdings
+from app.services.display_names import (
+    NameMaps,
+    prefetch_symbol_name_maps,
+    resolve_by_chain,
+)
 from app.services.fund_metrics import compute_max_drawdown, load_nav_points
 from app.services.watchlist_service import (
     _build_quote,
-    bare_code_of,
-    looks_like_exchange_code,
 )
 
 # ── 基金最大回撤（#1285 消费侧「基金」品类 / 设计 §3.10）──
@@ -72,21 +75,6 @@ def _fetch_latest_navs(db, fund_codes: list) -> list:
     return out
 
 
-def _prefetch_security_names(db, symbols: list) -> dict:
-    """按 securities 契约形态查名，再把结果映射回自选/持仓侧的 symbol 形态。
-
-    港股在自选侧是 ``HK00700``、securities 里是 ``00700.HK``；若拿前者等值查，
-    名录补录了也取不到名字。单独成函数是为了不让 `_prefetch_names` 的圈复杂度
-    越过硬闸门（该文件既有函数已接近上限 20）。
-    """
-    from app.services.hk_security_basics import to_security_code
-
-    keys = {s: (to_security_code(s) or s) for s in symbols}
-    rows = db.query(Security.symbol, Security.name).filter(Security.symbol.in_(set(keys.values()))).all()
-    by_symbol = {s: n for s, n in rows if n}
-    return {s: by_symbol[key] for s, key in keys.items() if key in by_symbol}
-
-
 class BatchContext:
     """批量预取上下文：一次性把 enrich 所需的所有 per-symbol 数据按 IN 查齐。
 
@@ -128,6 +116,8 @@ class BatchContext:
         self._bond_names: dict[str, str] = {}
         self._fund_names: dict[str, str] = {}
         self._index_names: dict[str, str] = {}
+        # 反查链的共享载体（与 `services.display_names.resolve_by_chain` 单一口径）
+        self._name_maps = NameMaps()
         # 分组 / 标签链接（以 item.id 为 key），替代逐 item 的 relationship 懒加载
         self._group_links: dict[int, list[int]] = {}
         self._tag_links: dict[int, list[int]] = {}
@@ -376,38 +366,19 @@ class BatchContext:
 
     def _prefetch_names(self):
         # 7. 展示名反查链的名称映射（Security / 可转债 / Fund / IndexCatalog）：
-        #    resolve_display_name 原本逐行最多 6 条查询，这里一次性按 IN 查齐，
-        #    由 ctx.resolve_display_name 按**同一优先级链**纯内存组装（见下方方法）。
-        self._security_names = _prefetch_security_names(self.db, self.symbols)
-        bond_name_rows = (
-            self.db.query(ConvertibleBondTerm.symbol, ConvertibleBondTerm.name)
-            .filter(ConvertibleBondTerm.symbol.in_(self.symbols))
-            .all()
-        )
-        self._bond_names = {s: n for s, n in bond_name_rows if n}
-        # Fund：精确码（全 symbol）+ 裸码（仅场内形态，#2029 形态闸门——防 ZH/MGR 码空间
-        # 的数字撞基金名）。
-        fund_lookup_codes = set()
-        for s in self.symbols:
-            fund_lookup_codes.add(s)
-            if looks_like_exchange_code(s):
-                bare = bare_code_of(s)
-                if bare and bare != s:
-                    fund_lookup_codes.add(bare)
-        if fund_lookup_codes:
-            fund_rows = (
-                self.db.query(Fund.fund_code, Fund.name).filter(Fund.fund_code.in_(list(fund_lookup_codes))).all()
-            )
-            self._fund_names = {c: n for c, n in fund_rows if n}
-        # IndexCatalog：只按裸码存名，查询侧仅 asset_type=='index' 时命中（#1497 不回退 funds）
-        bare_codes = [b for b in (bare_code_of(s) for s in self.symbols) if b]
-        if bare_codes:
-            idx_rows = (
-                self.db.query(IndexCatalog.index_code, IndexCatalog.name)
-                .filter(IndexCatalog.index_code.in_(bare_codes))
-                .all()
-            )
-            self._index_names = {c: n for c, n in idx_rows if n}
+        #    一次性按 IN 查齐，由 ctx.resolve_display_name 按**同一优先级链**纯内存组装。
+        #    链与预取口径已抽到 `services/display_names`（提醒中心等批量名字解析共用一份）。
+        name_maps = prefetch_symbol_name_maps(self.db, self.symbols)
+        self._security_names = name_maps.security
+        self._bond_names = name_maps.bond
+        self._fund_names = name_maps.fund
+        self._index_names = name_maps.index
+        self._name_maps.security = name_maps.security
+        self._name_maps.bond = name_maps.bond
+        self._name_maps.fund = name_maps.fund
+        self._name_maps.index = name_maps.index
+        # 经理 / 投顾在本段之前已预取（_prefetch_all 的顺序保证），一并钉进共享载体
+        self._sync_name_maps()
 
     def _prefetch_display_fields(self):
         """展示专用字段预取（section 8，独立成段）。
@@ -564,40 +535,15 @@ class BatchContext:
         return [self._group_names[g] for g in self._group_links.get(item_id, []) if g in self._group_names]
 
     def resolve_display_name(self, symbol: str, asset_type: Optional[str] = None) -> str:
-        """展示名反查链的**批量版**——优先级与 watchlist_service.resolve_display_name 逐字一致：
-        Manager → Security → 可转债 → AdvisorPortfolio → IndexCatalog(仅 index，不回退 funds，#1497)
-        / Fund(精确 + 场内形态裸码回退，#2029) → symbol 兜底。
-        ⚠️ 改链序必须同步改原函数，两者禁止漂移。
+        """展示名反查链的**批量版**——口径单一真相源在 `services.display_names.resolve_by_chain`
+        （与 `watchlist_service.resolve_display_name` 同序，改链序只改那一处）。
         """
-        mgr = self._manager.get(symbol)
-        if mgr and mgr.name:
-            return mgr.name
-        sec = self._security_names.get(symbol)
-        if sec:
-            return sec
-        bond = self._bond_names.get(symbol)
-        if bond:
-            return bond
-        adv = self._advisor.get(symbol)
-        if adv and adv.name:
-            return adv.name
-        if (asset_type or '').strip().lower() == 'index':
-            # 指数语义已确定 → 只认 index_catalog，未命中不回退 funds（#1497）
-            idx = self._index_names.get(bare_code_of(symbol))
-            if idx:
-                return idx
-        else:
-            fund = self._fund_names.get(symbol)
-            if fund:
-                return fund
-            # 裸码回退带形态闸门（#2029）：只对指数/场内形态开放，防 ZH/MGR 码空间数字撞基金名
-            if looks_like_exchange_code(symbol):
-                bare = bare_code_of(symbol)
-                if bare and bare != symbol:
-                    fund = self._fund_names.get(bare)
-                    if fund:
-                        return fund
-        return symbol
+        return resolve_by_chain(self._name_maps, symbol, asset_type)
+
+    def _sync_name_maps(self) -> None:
+        """把本 ctx 已预取的字典钉进共享载体（含 `_advisor` / `_manager`，值是 ORM 对象）。"""
+        self._name_maps.advisor = {k: (v.name or '') for k, v in self._advisor.items() if getattr(v, 'name', None)}
+        self._name_maps.manager = {k: (v.name or '') for k, v in self._manager.items() if getattr(v, 'name', None)}
 
     def resolve_item_display_name(self, item: WatchlistItem) -> str:
         """快照优先版展示名（#1508）——与 watchlist_service.resolve_item_display_name 同语义。"""

@@ -11,6 +11,7 @@
  * - 方向一律**用文字写出来**（涨 / 跌 / 回撤），不靠红绿单独表达（design.md 编码红线）。
  */
 import { formatPrice } from "@/utils/pricePrecision";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import type {
   WatchlistAlertRule,
   WatchlistAlertType
@@ -287,9 +288,207 @@ export function ruleChipText(
   return `${label} ${value}${suffix}`;
 }
 
+/**
+ * 列表默认**只看已设提醒**的标的（用户 2026-12-19：「只显示已配置预警项」）。
+ * 全部自选是一档可切换的视图，不是默认——500 只自选铺开时，真正在盯的那 4 条
+ * 会被淹没，用户第一眼看到的是「没有入口」。
+ */
+export type AlertListFilter = "configured" | "all";
+
+export function isConfiguredRow(row: {
+  rules: WatchlistAlertRule[];
+  effective: AlertEffectiveSummary;
+}): boolean {
+  return summarizeRules(row.rules, row.effective).length > 0;
+}
+
+export function filterAlertRows<
+  T extends { rules: WatchlistAlertRule[]; effective: AlertEffectiveSummary }
+>(rows: T[], filter: AlertListFilter): T[] {
+  return filter === "configured" ? rows.filter(isConfiguredRow) : rows;
+}
+
+/** 配额（源 CNB #1684）：免费 10 条、付费不限。`limit=null` 即不限。 */
+export interface AlertQuotaLike {
+  used: number;
+  limit: number | null;
+  remaining: number | null;
+  is_paid: boolean;
+}
+
+/* 三轮：`quotaText` / `canAddAlert` 已由 `quotaView` / `quotaBlocksAdd` 取代
+   （原先只有一句「已用 3 / 10 · 开通后不限」，看不出「快满了」还是「满了」）。
+   保留同名函数会让两套口径并存，故一并删除。 */
+
 /** 一条待保存的规则（编辑器 → 页面 → API 的同一形状） */
 export interface AlertRuleDraft {
   alertType: WatchlistAlertType;
   threshold: number | null;
   isActive: boolean;
+}
+
+/**
+ * 标的身份展示（源 CNB #1684 三轮：ui-ux 系统性意见第 1 条）。
+ *
+ * 反查链修的是「编码当名字」，但**前端仍可能是 `name === symbol`**（反查未命中时
+ * 后端 `display_name` 兜底回 symbol）⇒ 页面把同一个 `SZ000008` 渲染两遍。
+ * 这里把「名称是否可信」变成纯函数判据：不可信就写占位「代码待补名称」，
+ * 编码只在副信息位置出现**一次**（ui-ux「Compact Label Overflow：不要把值重复」）。
+ */
+export interface AlertItemIdentity {
+  symbol: string;
+  name?: string | null;
+  asset_type?: string | null;
+  venue?: string | null;
+}
+
+export interface AlertNameDisplay {
+  /** 主行名称；反查失败时是占位「代码待补名称」，**绝不返回 symbol 本身** */
+  name: string;
+  /** 主行名称是否为兜底占位（界面可据此用次要色） */
+  fallback: boolean;
+  /** 编码（只渲染一次的位置） */
+  code: string;
+  /** 市场徽标（交易所级：沪 / 深 / 北 / 港 / 美 + 场外 + 指数），无则空串 */
+  badge: string;
+}
+
+/** 场内 symbol 的裸码（`SZ000008` → `000008`），用于判定「名称是不是编码的另一种写法」 */
+function bareCodeOf(symbol: string): string {
+  const s = (symbol || "").trim().toUpperCase();
+  if (s.startsWith("SH") || s.startsWith("SZ") || s.startsWith("BJ")) {
+    return s.slice(2);
+  }
+  return s;
+}
+
+/* 四轮（源 CNB #1684）：徽标口径收口到全站唯一实现 `@/utils/marketBadge`。
+   此前这里是**第二份**实现，且已漂移出两处不一致：
+   - 它按代码段推「科创 / 创业板」（board 级）——四轮 owner 拍板只做到
+     **交易所级**（沪 / 深 / 北 / 港 / 美），板块级会重新打开「不许靠代码形态猜
+     市场」的口子（见 `backend/app/core/venues.py`）；
+   - 它给 `asset_type=bond` 硬写「可转债」——那其实是**类型**（`typeLabel` 已在
+     渲染），不是市场徽标。
+   现在直接转调唯一实现，两份实现不会再漂。 */
+export { marketBadgeOf };
+
+/** 名称 + 编码 + 徽标的展示组合：名称不可信就兜底，编码只出现一次 */
+export function identityOf(item: AlertItemIdentity): AlertNameDisplay {
+  const symbol = (item.symbol || "").trim();
+  const bare = bareCodeOf(symbol);
+  const raw = (item.name || "").trim();
+  const upper = raw.toUpperCase();
+  const duplicated =
+    upper === symbol.toUpperCase() || (bare !== "" && upper === bare);
+  const fallback = raw === "" || duplicated;
+  return {
+    name: fallback ? "代码待补名称" : raw,
+    fallback,
+    code: symbol,
+    badge: marketBadgeOf(item)
+  };
+}
+
+/**
+ * 额度的**分层反馈**（ui-ux 系统性意见第 4 条）：只给一行小字时，
+ * 「9/10」与「10/10」读起来都是同一句灰字。这里把「用量 → 档位 → 文案」算成纯函数，
+ * 界面按 `level` 决定进度条颜色与是否常驻解释。
+ *
+ * 三档文案口径：
+ * - `ok`：`已用 4 / 10`；
+ * - `near`（还能加 2 条以内）：附加「再设 N 条将达上限」（渐进提示，不是拦截）；
+ * - `full`：附加「已达免费上限，开通后不限」——**满额不要只把按钮灰掉**，
+ *   原因必须写在看得见的地方（ui-ux「Disabled States：别用 disabled 隐藏缺什么」）。
+ *
+ * 边界：`limit === null`（付费/不限）走 `unlimited`，不画进度条——没有分母的
+ * 进度条只会让人以为有上限。`quota` 缺失（接口还没回来）走 `unknown`，不显示任何额度文案。
+ */
+export type AlertQuotaLevel = "unknown" | "unlimited" | "ok" | "near" | "full";
+
+/** 「要接近上限了」的剩余条数阈值：再设 2 条以内就提示 */
+export const ALERT_QUOTA_NEAR_REMAINING = 2;
+
+export interface AlertQuotaView {
+  level: AlertQuotaLevel;
+  used: number;
+  limit: number | null;
+  /** 0–100（无上限 / 未知时为 0） */
+  percent: number;
+  /** 主文案（进度条旁的数字与标签） */
+  text: string;
+  /** 附加说明（近上限 / 满额时非空；其余为空串） */
+  hint: string;
+  /** 还能新增几条（不限 / 未知时为 null） */
+  remaining: number | null;
+}
+
+export function quotaView(
+  quota: AlertQuotaLike | null | undefined
+): AlertQuotaView {
+  if (!quota) {
+    return {
+      level: "unknown",
+      used: 0,
+      limit: null,
+      percent: 0,
+      text: "",
+      hint: "",
+      remaining: null
+    };
+  }
+  if (quota.limit == null) {
+    return {
+      level: "unlimited",
+      used: quota.used,
+      limit: null,
+      percent: 0,
+      text: `已设 ${quota.used} 条 · 不限条数`,
+      hint: "",
+      remaining: null
+    };
+  }
+  const limit = quota.limit;
+  const used = Math.max(0, quota.used);
+  const remaining = Math.max(0, limit - used);
+  const percent =
+    limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+  const base = `已用 ${used} / ${limit}`;
+  if (remaining === 0) {
+    return {
+      level: "full",
+      used,
+      limit,
+      percent: 100,
+      text: `${base} · 已达上限`,
+      hint: "已达免费上限，开通后不限",
+      remaining
+    };
+  }
+  if (remaining <= ALERT_QUOTA_NEAR_REMAINING) {
+    return {
+      level: "near",
+      used,
+      limit,
+      percent,
+      text: base,
+      hint: `再设 ${remaining} 条将达上限`,
+      remaining
+    };
+  }
+  return { level: "ok", used, limit, percent, text: base, hint: "", remaining };
+}
+
+/** 还能不能再添加：按 `quotaView.level` 判定（`full` 即不能） */
+export function quotaBlocksAdd(
+  quota: AlertQuotaLike | null | undefined
+): boolean {
+  return quotaView(quota).level === "full";
+}
+
+/** 本次最多还能勾选几只（弹窗多选按剩余额度限制；不限/未知返回 null 表示不设限） */
+export function selectableLimit(
+  quota: AlertQuotaLike | null | undefined
+): number | null {
+  const view = quotaView(quota);
+  return view.remaining;
 }

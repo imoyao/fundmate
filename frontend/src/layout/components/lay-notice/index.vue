@@ -184,6 +184,12 @@ const goSettings = () => {
   void router.push("/settings/notifications");
 };
 
+/** 提醒中心（源 CNB #1684 二轮）：铃铛浮层底部直达，免得用户找入口 */
+const goAlertCenter = () => {
+  close();
+  void router.push("/asset/alert-center");
+};
+
 onMounted(() => {
   void fetchUnreadCount();
 });
@@ -259,6 +265,13 @@ onMounted(() => {
               </button>
               <span v-else />
               <span class="notice-panel__foot-right">
+                <button
+                  type="button"
+                  class="notice-panel__link"
+                  @click="goAlertCenter"
+                >
+                  提醒中心
+                </button>
                 <button
                   type="button"
                   class="notice-panel__link"
