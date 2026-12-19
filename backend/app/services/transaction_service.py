@@ -126,6 +126,8 @@ def filters_from_args(args) -> dict:
         'status': args.get('status'),
         'asset_type': args.get('asset_type'),
         'symbol': args.get('symbol'),
+        # 账户筛选：不传 = 全部账户，传了只留该账户（可见性仍由 restrict_visible 把关）
+        'ledger_id': args.get('ledger_id', type=int),
     }
 
 
@@ -138,6 +140,11 @@ def filtered_transaction_query(db, family_id: int, filters: dict, visible_ids=No
     """
     query = db.query(Transaction).filter(Transaction.family_id == family_id)
     query = restrict_visible(query, Transaction.ledger_id, visible_ids)
+
+    ledger_id = filters.get('ledger_id')
+    if ledger_id is not None:
+        # 与可见性条件叠加（AND）：指定了不可见账户时命中 0 条，不泄露其存在。
+        query = query.filter(Transaction.ledger_id == ledger_id)
 
     op_type = filters.get('op_type')
     if op_type:

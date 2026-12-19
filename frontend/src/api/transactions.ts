@@ -182,6 +182,8 @@ export interface TransactionListParams {
   status?: string;
   /** 资产类型过滤（后端经 positions 表关联） */
   asset_type?: string;
+  /** 账户过滤（不传 = 全部账户；可见性仍由后端剪裁） */
+  ledger_id?: number;
   /** 产品代码过滤（后端经 symbol_scope 匹配流水快照的真实写法） */
   symbol?: string;
   page?: number;

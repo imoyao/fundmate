@@ -157,6 +157,17 @@ function clearSymbolFilter() {
   resetAndFetch();
 }
 
+/** 重置全部筛选（工具栏「重置筛选」）：整对象换回默认值，并摘掉 URL 上的 symbol */
+function clearAllFilters() {
+  filters.value = defaultFilters();
+  if (route.query.symbol !== undefined) {
+    const nextQuery = { ...route.query };
+    delete nextQuery.symbol;
+    void router.replace({ query: nextQuery });
+  }
+  resetAndFetch();
+}
+
 // 行内编辑
 /** 保存回写后用于就地刷新表格行的字段（来自编辑弹窗 saved 载荷） */
 interface SavedTxn {
@@ -302,6 +313,7 @@ watch(
           @change="onFilterChange"
           @reset="resetAndFetch"
           @clear-symbol="clearSymbolFilter"
+          @clear-filters="clearAllFilters"
         />
 
         <TransactionTableView

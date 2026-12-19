@@ -10,6 +10,7 @@ import pytest
 from app.core.constants import PositionSource
 from app.core.database import get_db
 from app.core.money import Money
+from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.transaction_service import fee_breakdown_yuan
@@ -252,6 +253,70 @@ def test_transactions_asset_type_filter(client):
     resp_fund = _get(client, '/api/transactions', {'asset_type': 'fund'})
     data_fund = resp_fund.get_json()['data']
     assert len(data_fund) == 1
+
+
+def test_transactions_ledger_filter_applies_to_list_and_summary(client, db):
+    """账户筛选：列表与汇总按同一账户收窄（全账本流水 → 单账户）。"""
+    a = Ledger(name='账户甲', ledger_type='bank', family_id=1)
+    b = Ledger(name='账户乙', ledger_type='bank', family_id=1)
+    db.add_all([a, b])
+    db.commit()
+    _post(
+        client,
+        '/api/positions/',
+        {
+            'symbol': 'SZ000001',
+            'name': '平安银行',
+            'type': 'stock',
+            'market': 'CN_A',
+            'ledger_id': a.id,
+            'quantity': 100,
+            'avg_price': 10,
+            'trade_date': '2026-05-01',
+        },
+    )
+    _post(
+        client,
+        '/api/positions/',
+        {
+            'symbol': 'SZ000002',
+            'name': '万科A',
+            'type': 'stock',
+            'market': 'CN_A',
+            'ledger_id': b.id,
+            'quantity': 200,
+            'avg_price': 8,
+            'trade_date': '2026-05-01',
+        },
+    )
+
+    rows = _get(client, '/api/transactions', {'ledger_id': b.id}).get_json()['data']
+    assert [r['symbol'] for r in rows] == ['SZ000002']
+
+    summary = client.get('/api/transactions/summary/', query_string={'ledger_id': b.id}).get_json()['data']
+    assert summary['buy'] == {'count': 1, 'amount': 1600.0}
+
+    # 不传 ledger_id 时仍返回全部账户流水
+    all_rows = _get(client, '/api/transactions').get_json()['data']
+    assert {r['symbol'] for r in all_rows} == {'SZ000001', 'SZ000002'}
+
+
+def test_transactions_ledger_filter_hides_invisible_ledger(client, db):
+    """指定不可见（他人私有）账户时命中 0 条，不能借筛选参数探测其流水。"""
+    other = Ledger(
+        name='别人的私房钱',
+        ledger_type='bank',
+        family_id=1,
+        visibility='private',
+        owner_user_id=2,
+    )
+    db.add(other)
+    db.commit()
+
+    rows = _get(client, '/api/transactions', {'ledger_id': other.id}).get_json()
+    assert rows['data'] == []
+    summary = client.get('/api/transactions/summary/', query_string={'ledger_id': other.id}).get_json()['data']
+    assert summary['buy'] == {'count': 0, 'amount': 0.0}
 
 
 def test_transactions_status_filter(client, db):

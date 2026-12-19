@@ -50,6 +50,7 @@ describe("defaultFilters", () => {
       status: "",
       timeRange: "",
       customDate: null,
+      ledgerId: null,
       symbol: ""
     });
   });
@@ -125,6 +126,14 @@ describe("buildFilterParams", () => {
       per_page: 50,
       ...buildFilterParams(filters)
     });
+  });
+
+  it("账户筛选映射为 ledger_id（列表与汇总共用，null 不下发）", () => {
+    const all = buildFilterParams(defaultFilters());
+    expect(all.ledger_id).toBeUndefined();
+    const one = buildFilterParams({ ...defaultFilters(), ledgerId: 7 });
+    expect(one).toEqual({ ledger_id: 7 });
+    expect(one.ledgerId).toBeUndefined();
   });
 });
 
