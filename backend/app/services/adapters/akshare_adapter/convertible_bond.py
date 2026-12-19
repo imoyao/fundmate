@@ -6,7 +6,17 @@ from typing import List
 
 import requests
 
+from app.core.exceptions import ErrorCode, SBException
 from app.services.adapters.akshare_adapter.core import AkshareCoreMixin
+
+
+def _fetch_error(source: str, exc: Exception) -> SBException:
+    """把上游异常包成统一的数据源异常（#3600：失败不能吞成 []）。"""
+    return SBException(
+        code=ErrorCode.DATA_SOURCE_ERROR.code,
+        message=f'{source} 获取失败: {exc}',
+        status_code=503,
+    )
 
 
 class AkshareConvertibleBondMixin:
@@ -65,8 +75,7 @@ class AkshareConvertibleBondMixin:
             self.logger.info(f'获取到 {len(out)} 条可转债强赎数据')
             return out
         except Exception as e:
-            self.logger.error(f'获取可转债强赎数据失败: {e}')
-            return []
+            raise _fetch_error('可转债强赎数据', e) from e
 
     def fetch_convertible_bond_basic(self) -> List[dict]:
         """可转债基本信息（ak.bond_zh_cov）：评级 / 到期日。
@@ -104,8 +113,7 @@ class AkshareConvertibleBondMixin:
             self.logger.info(f'获取到 {len(out)} 条可转债基本信息')
             return out
         except Exception as e:
-            self.logger.warning(f'获取可转债基本信息失败: {e}')
-            return []
+            raise _fetch_error('可转债基本信息', e) from e
 
     def fetch_convertible_bond_terms(self) -> List[dict]:
         """可转债条款增强数据（东财 ``RPT_BOND_CB_LIST`` 批量报表口，#1400 / #2575）。
@@ -193,5 +201,4 @@ class AkshareConvertibleBondMixin:
             self.logger.info(f'获取到 {len(out)} 条可转债条款增强数据（东财批量）')
             return out
         except Exception as e:
-            self.logger.warning(f'获取可转债条款增强数据失败: {e}')
-            return []
+            raise _fetch_error('可转债条款增强数据', e) from e
