@@ -10,6 +10,7 @@ import type { WatchlistAlertOverviewRow } from "@/api/watchlistAlerts";
 import AlertRuleEditor from "./AlertRuleEditor.vue";
 import {
   distanceOf,
+  identityOf,
   ruleChipText,
   summarizeRules,
   type AlertRuleDraft
@@ -31,6 +32,9 @@ const emit = defineEmits<{
 const assetType = computed(() =>
   (props.row.item.asset_type ?? "").toLowerCase()
 );
+
+/** 身份展示（ui-ux 第 1 条）：名称不可信就兜底「代码待补名称」，编码只渲染一次 */
+const identity = computed(() => identityOf(props.row.item));
 
 const summaries = computed(() =>
   summarizeRules(props.row.rules, props.row.effective)
@@ -72,8 +76,16 @@ function onSave(payload: AlertRuleDraft[]) {
   <article class="aic-card">
     <header class="aic-head">
       <div class="aic-head__main">
-        <h3 class="aic-head__name">{{ row.item.name }}</h3>
-        <span class="aic-head__symbol">{{ row.item.symbol }}</span>
+        <span v-if="identity.badge" class="aic-head__badge">{{
+          identity.badge
+        }}</span>
+        <h3
+          class="aic-head__name"
+          :class="{ 'is-fallback': identity.fallback }"
+        >
+          {{ identity.name }}
+        </h3>
+        <span class="aic-head__symbol">{{ identity.code }}</span>
       </div>
       <div class="aic-head__meta">
         <span class="aic-head__quote">{{ quoteLine }}</span>
@@ -95,9 +107,10 @@ function onSave(payload: AlertRuleDraft[]) {
         }}</span>
       </li>
     </ul>
-    <p v-else class="aic-empty">
-      还没有提醒规则。{{ row.has_quote ? "点「设置」设一条到价线。" : "" }}
-    </p>
+    <!-- 未设提醒的行只写 ≤6 字的「未设提醒」；完整教学句只在空态出现一次
+         （ui-ux「Empty States」：给帮助 + 动作，不是每行都念一遍——「全部自选」
+         视图里 496 行都写长句就是纯噪声）。 -->
+    <p v-else class="aic-empty">未设提醒</p>
 
     <div v-if="expanded" class="aic-editor">
       <AlertRuleEditor :row="row" :saving="saving" @save="onSave" />
@@ -128,11 +141,24 @@ function onSave(payload: AlertRuleDraft[]) {
   min-width: 0;
 }
 
+.aic-head__badge {
+  flex-shrink: 0;
+  padding: 0 5px;
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+  background: var(--bg-soft);
+  border-radius: var(--radius-xs);
+}
+
 .aic-head__name {
   margin: 0;
   font-size: var(--text-small);
   font-weight: 500;
   color: var(--text-primary);
+}
+
+.aic-head__name.is-fallback {
+  color: var(--text-secondary);
 }
 
 .aic-head__symbol {

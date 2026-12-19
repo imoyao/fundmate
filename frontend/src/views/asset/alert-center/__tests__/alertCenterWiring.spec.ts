@@ -96,11 +96,73 @@ describe("提醒中心：接线", () => {
 
   it("配额文案走纯函数（免费 10 条 / 付费不限），不写死在模板里", () => {
     const page = read("views/asset/alert-center/index.vue");
-    expect(page).toContain("quotaText(quota)");
-    expect(page).toContain("canAddAlert(quota)");
+    // 三轮：额度从「SectionHeader 上的一行小字」升级成进度条组件（`AlertQuotaBar`），
+    // 判据仍在纯函数里——组件只渲染 `quotaView`,页面只把它传下去。
+    expect(page).toContain("AlertQuotaBar");
+    expect(page).toContain(':quota="quota"');
+    const bar = read("views/asset/alert-center/components/AlertQuotaBar.vue");
+    expect(bar).toContain("quotaView");
+    expect(bar).toContain('role="progressbar"');
     expect(read("api/watchlistAlerts.ts")).toContain(
       "quota: WatchlistAlertQuota"
     );
+  });
+
+  it("满额时入口按钮**不静默置灰**（ui-ux：别用 disabled 隐藏缺什么）", () => {
+    const page = read("views/asset/alert-center/index.vue");
+    // 三处「添加预警」入口都走 openAddDialog（满额时弹原因），不再绑 :disabled
+    expect(page).toContain("openAddDialog");
+    expect(page).not.toMatch(/添加预警[\s\S]{0,200}:disabled="!canAddAlert/);
+    expect(page).not.toContain(':disabled="!canAddAlert(quota)"');
+  });
+
+  it("消息中心页头三颗是**描边按钮**，不是裸文字（owner 圈红的那处）", () => {
+    const page = read("views/notifications/index.vue");
+    // 裸文字形态的判据：样式块里 `.notice-page__action { background:none; border:none }`
+    const style = page.slice(page.indexOf("<style"));
+    expect(style).not.toMatch(/background:\s*none/);
+    expect(style).not.toMatch(/border:\s*none/);
+    // 三颗都走 el-button + 图标（图标装饰 aria-hidden，文字承担可访问名）
+    expect(page).toContain('icon="ep:finished"');
+    expect(page).toContain('icon="ep:bell"');
+    expect(page).toContain('icon="ep:setting"');
+    expect(page).toContain("flex-wrap: wrap");
+  });
+
+  it("添加预警是多选 + 全选本页 + 带计数的批量动作（对齐 owner 参考页）", () => {
+    const dialog = read(
+      "views/asset/alert-center/components/AddAlertDialog.vue"
+    );
+    expect(dialog).toContain("useAlertTargetPicker");
+    expect(dialog).toContain("全选本页");
+    expect(dialog).toContain("去设置（{{ picked.length }}）");
+    expect(dialog).toContain("AlertTargetRow");
+    // 不再是单选：不再有「只有一个选中项」的 ref
+    expect(dialog).not.toContain("selected = ref");
+    const picker = read(
+      "views/asset/alert-center/composables/useAlertTargetPicker.ts"
+    );
+    expect(picker).toContain("selectableLimit");
+    expect(picker).toContain("toggleSelectAll");
+    const page = read("views/asset/alert-center/index.vue");
+    expect(page).toContain("onAddTargets");
+  });
+
+  it("名称展示有徽标与兜底，编码不再渲两遍（ui-ux 第 1 条）", () => {
+    const card = read("views/asset/alert-center/components/AlertItemCard.vue");
+    expect(card).toContain("identityOf");
+    expect(card).toContain("identity.code");
+    expect(card).toContain("identity.badge");
+    const row = read("views/asset/alert-center/components/AlertTargetRow.vue");
+    expect(row).toContain("identityOf");
+  });
+
+  it("未设提醒的行只写短标签，教学句只在空态出现一次（ui-ux 第 2 条）", () => {
+    const card = read("views/asset/alert-center/components/AlertItemCard.vue");
+    expect(card).toContain("未设提醒");
+    expect(card).not.toContain("点「设置」设一条到价线");
+    const page = read("views/asset/alert-center/index.vue");
+    expect(page).toContain("还没有设过提醒的标的");
   });
 
   it("页面渲染「距现价多远」提示（用户点名的体验细节）", () => {

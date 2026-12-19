@@ -1,20 +1,21 @@
 <!--
-  添加预警（源 CNB #1684 二轮：用户「增加一个添加预警的按钮，或者搜索框。可以搜索设置
-  自选预警和全市场预警」+ 参考同花顺「预警对象选择」页：自选 / 搜索 两个页签）。
+  添加预警（源 CNB #1684 三轮：ui-ux 系统性意见第 3 条——「参考页面你一点没读」）。
 
-  交互：
-  - 「自选」页签：列出**还没设过提醒**的自选标的，点一行即选中（再点一次取消）；
-  - 「搜索」页签：按名称/代码搜全市场（走 `useAssetSearch`，全站唯一搜索入口），
-    选中一个不在自选里的标的时，先在提交时把它加进自选（规则挂在自选行上）。
-  - 底部主按钮「去设置」：选了标的就**就地展开**那条标的的规则编辑器（父层负责）。
+  owner 的参考页（同花顺「预警对象选择」）核心是**多选 + 全选 + 批量**：
+  「○ 多选列表 → 底部全选 → 批量去添加」。二轮版做成单选 +「去设置」，
+  与参考页语义不符，也浪费了配额管理的批量能力。本版：
 
-  为什么不是直接在这里编辑阈值：阈值编辑器（AlertRuleEditor）已有且口径复杂
-  （四类规则 + 距离提示 + 现价精度），复制一份必然漂移。这里是「选对象」这一步，
-  与同花顺那张参考页的分工一致。
+  - 「自选」页签：列出**还没设过提醒**的自选，多选（`aria-pressed`）+「全选本页」；
+  - 「搜索全市场」页签：按名称/代码搜全市场（`useAssetSearch`，全站唯一搜索入口），
+    同样多选——不在自选里的标的在提交时先入自选（规则挂在自选行上）；
+  - 底部主按钮带计数「去设置（N）」；勾选数按剩余额度封顶，接近上限给渐进提示
+    （见 `useAlertTargetPicker` 与 `quotaView`）。
+
+  阈值仍在「设阈值」这一步做（`AlertRuleEditor` 已有且口径复杂：四类规则 + 距离提示 +
+  现价精度），复制一份必然漂移。两步分工保持不变。
 -->
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import SearchInput from "@/components/SearchInput/index.vue";
 import { useAssetSearch } from "@/composables/useAssetSearch";
@@ -23,19 +24,16 @@ import type {
   WatchlistAlertOverviewRow,
   WatchlistAlertQuota
 } from "@/api/watchlistAlerts";
-import { canAddAlert, quotaText } from "../alertCenterModel";
+import { quotaBlocksAdd, quotaView } from "../alertCenterModel";
+import {
+  useAlertTargetPicker,
+  type AddAlertTarget
+} from "../composables/useAlertTargetPicker";
+import AlertTargetRow from "./AlertTargetRow.vue";
 
 defineOptions({ name: "AddAlertDialog" });
 
-/** 选中的标的：要么是已有自选行（带 id），要么是搜索结果里的全市场标的（提交时入自选） */
-export interface AddAlertTarget {
-  itemId: number | null;
-  symbol: string;
-  name: string;
-  asset_type?: string | null;
-  venue?: string | null;
-  market?: string | null;
-}
+export type { AddAlertTarget };
 
 const props = defineProps<{
   modelValue: boolean;
@@ -47,7 +45,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: "update:modelValue", value: boolean): void;
-  (e: "confirm", target: AddAlertTarget): void;
+  (e: "confirm", targets: AddAlertTarget[]): void;
 }>();
 
 const visible = computed({
@@ -57,7 +55,6 @@ const visible = computed({
 
 const tab = ref<"watchlist" | "market">("watchlist");
 const keyword = ref("");
-const selected = ref<AddAlertTarget | null>(null);
 
 const tabOptions = [
   { label: "自选", value: "watchlist" as const },
@@ -71,6 +68,15 @@ const {
   loading: searching
 } = useAssetSearch();
 
+const {
+  picked,
+  isPicked,
+  allPickedOf,
+  toggle,
+  toggleSelectAll,
+  clear: clearPicked
+} = useAlertTargetPicker(() => props.quota);
+
 watch(keyword, kw => {
   if (tab.value !== "market") return;
   if (!kw.trim()) {
@@ -80,9 +86,8 @@ watch(keyword, kw => {
   void search(kw);
 });
 
-/** 切页签时清掉上一页的选择与关键字（否则「搜出来的那只见不到、却还选着」） */
+/** 切页签时清掉上一页的关键字（已选保留——两页签是同一个选择集合） */
 watch(tab, next => {
-  selected.value = null;
   if (next === "watchlist") {
     keyword.value = "";
     clear();
@@ -93,15 +98,47 @@ watch(
   () => props.modelValue,
   open => {
     if (!open) return;
-    selected.value = null;
+    clearPicked();
     tab.value = "watchlist";
     keyword.value = "";
     clear();
   }
 );
 
-function pickRow(row: WatchlistAlertOverviewRow): void {
-  selected.value = {
+const quotaFull = computed(() => quotaBlocksAdd(props.quota));
+const quotaHint = computed(() => quotaView(props.quota).hint);
+
+/** 当前页签的候选（顺序即展示顺序） */
+const pagePool = computed(() =>
+  tab.value === "watchlist"
+    ? props.candidates.map(row => ({
+        symbol: row.item.symbol,
+        name: row.item.name,
+        asset_type: row.item.asset_type ?? null,
+        venue: row.item.venue ?? null,
+        quote: rowQuote(row)
+      }))
+    : searchResults.value.map(hit => ({
+        symbol: hit.symbol,
+        name: hit.name,
+        asset_type: hit.type ?? null,
+        venue: hit.venue ?? null,
+        quote: "加入自选并设置"
+      }))
+);
+
+const pageSymbols = computed(() => pagePool.value.map(row => row.symbol));
+const allPickedOnPage = computed(() => allPickedOf(pageSymbols.value));
+
+function rowQuote(row: WatchlistAlertOverviewRow): string {
+  const q = row.quote;
+  if (!row.has_quote) return "无行情";
+  if (q.latest == null) return "暂无行情";
+  return `现价 ${formatPrice(q.latest, (row.item.asset_type ?? "").toLowerCase())}`;
+}
+
+function rowTarget(row: WatchlistAlertOverviewRow) {
+  return {
     itemId: row.item.id,
     symbol: row.item.symbol,
     name: row.item.name,
@@ -110,10 +147,10 @@ function pickRow(row: WatchlistAlertOverviewRow): void {
   };
 }
 
-function pickMarket(code: string): void {
-  const hit = searchResults.value.find(item => item.symbol === code);
-  if (!hit) return;
-  selected.value = {
+function marketTarget(symbol: string) {
+  const hit = searchResults.value.find(item => item.symbol === symbol);
+  if (!hit) return null;
+  return {
     itemId: null,
     symbol: hit.symbol,
     name: hit.name,
@@ -123,33 +160,32 @@ function pickMarket(code: string): void {
   };
 }
 
-function isPickedRow(row: WatchlistAlertOverviewRow): boolean {
-  return selected.value?.symbol === row.item.symbol;
+/** 按当前页签把 symbol 解析成选中项再切换（自选页签带 itemId；全市场页签提交时才入自选） */
+function onToggle(symbol: string): void {
+  if (tab.value === "watchlist") {
+    const row = props.candidates.find(c => c.item.symbol === symbol);
+    if (row) {
+      toggle(rowTarget(row));
+      return;
+    }
+  }
+  const target = marketTarget(symbol);
+  if (target) toggle(target);
 }
 
-function isPickedMarket(code: string): boolean {
-  return selected.value?.symbol === code;
-}
-
-const quotaFull = computed(() => !canAddAlert(props.quota));
-
-function rowQuote(row: WatchlistAlertOverviewRow): string {
-  const q = row.quote;
-  if (!row.has_quote) return "无行情";
-  if (q.latest == null) return "暂无行情";
-  return `现价 ${formatPrice(q.latest, (row.item.asset_type ?? "").toLowerCase())}`;
+function onToggleSelectAll(): void {
+  const pool =
+    tab.value === "watchlist"
+      ? props.candidates.map(rowTarget)
+      : searchResults.value
+          .map(hit => marketTarget(hit.symbol))
+          .filter((t): t is NonNullable<typeof t> => t !== null);
+  toggleSelectAll(pool, pageSymbols.value);
 }
 
 function confirm(): void {
-  if (quotaFull.value) {
-    ElMessage.warning("免费版提醒条数已达上限（开通后不限）");
-    return;
-  }
-  if (!selected.value) {
-    ElMessage.warning("请先选择一只标的");
-    return;
-  }
-  emit("confirm", selected.value);
+  if (!picked.value.length) return;
+  emit("confirm", picked.value);
   visible.value = false;
 }
 </script>
@@ -157,13 +193,13 @@ function confirm(): void {
 <template>
   <el-dialog
     v-model="visible"
-    title="添加预警"
+    title="添加预警 · 选择对象"
     :width="'var(--dialog-width-compact)'"
     append-to-body
   >
     <p class="aad-hint">
-      先选一只标的，再给它设提醒线。
-      <span v-if="quota" class="aad-quota">{{ quotaText(quota) }}</span>
+      可多选，勾好后统一点「去设置」逐只设阈值。
+      <span v-if="quotaHint" class="aad-quota">{{ quotaHint }}</span>
     </p>
 
     <div class="aad-tabs">
@@ -175,78 +211,68 @@ function confirm(): void {
       />
     </div>
 
-    <template v-if="tab === 'watchlist'">
-      <p v-if="!candidates.length" class="aad-empty">
-        你的自选里还没有「未设提醒」的标的了。切到「搜索全市场」可以添加新的标的。
-      </p>
-      <el-scrollbar v-else max-height="300px">
-        <ul class="aad-list">
-          <li v-for="row in candidates" :key="row.item.id">
-            <button
-              type="button"
-              class="aad-row"
-              :class="{ 'is-picked': isPickedRow(row) }"
-              :aria-pressed="isPickedRow(row)"
-              @click="pickRow(row)"
-            >
-              <span class="aad-row__main">
-                <span class="aad-row__name">{{ row.item.name }}</span>
-                <span class="aad-row__symbol">{{ row.item.symbol }}</span>
-              </span>
-              <span class="aad-row__quote">{{ rowQuote(row) }}</span>
-            </button>
-          </li>
-        </ul>
-      </el-scrollbar>
-    </template>
+    <SearchInput
+      v-if="tab === 'market'"
+      v-model="keyword"
+      size="block"
+      aria-label="搜索全市场标的"
+      placeholder="输入名称或代码，如「贵州茅台」「600519」"
+    />
 
-    <template v-else>
-      <SearchInput
-        v-model="keyword"
-        size="block"
-        aria-label="搜索全市场标的"
-        placeholder="输入名称或代码，如「贵州茅台」「600519」"
-      />
-      <p v-if="searching" class="aad-empty">搜索中…</p>
-      <p v-else-if="keyword.trim() && !searchResults.length" class="aad-empty">
-        没有找到匹配的标的。
-      </p>
-      <el-scrollbar v-else max-height="260px">
-        <ul class="aad-list">
-          <li v-for="item in searchResults" :key="item.symbol">
-            <button
-              type="button"
-              class="aad-row"
-              :class="{ 'is-picked': isPickedMarket(item.symbol) }"
-              :aria-pressed="isPickedMarket(item.symbol)"
-              @click="pickMarket(item.symbol)"
-            >
-              <span class="aad-row__main">
-                <span class="aad-row__name">{{ item.name }}</span>
-                <span class="aad-row__symbol">{{ item.symbol }}</span>
-              </span>
-              <span class="aad-row__quote">
-                {{ item.symbol === "" ? "" : "加入自选并设置" }}
-              </span>
-            </button>
-          </li>
-        </ul>
-      </el-scrollbar>
-      <p class="aad-tip">
-        全市场标的会先加入你的自选（提醒规则挂在自选标的上）。
-      </p>
-    </template>
+    <p v-if="tab === 'watchlist' && !candidates.length" class="aad-empty">
+      你的自选里还没有「未设提醒」的标的了。切到「搜索全市场」可以添加新的标的。
+    </p>
+    <p v-else-if="tab === 'market' && searching" class="aad-empty">搜索中…</p>
+    <p
+      v-else-if="tab === 'market' && keyword.trim() && !searchResults.length"
+      class="aad-empty"
+    >
+      没有找到匹配的标的。
+    </p>
+    <el-scrollbar v-else max-height="300px">
+      <ul class="aad-list">
+        <li v-for="row in pagePool" :key="row.symbol">
+          <AlertTargetRow
+            :symbol="row.symbol"
+            :name="row.name"
+            :asset-type="row.asset_type"
+            :venue="row.venue"
+            :quote="row.quote"
+            :picked="isPicked(row.symbol)"
+            @toggle="onToggle(row.symbol)"
+          />
+        </li>
+      </ul>
+    </el-scrollbar>
+
+    <p v-if="tab === 'market'" class="aad-tip">
+      全市场标的会先加入你的自选（提醒规则挂在自选标的上）。
+    </p>
 
     <template #footer>
-      <el-button @click="visible = false">取消</el-button>
-      <el-button
-        type="primary"
-        :disabled="!selected || quotaFull"
-        :loading="saving"
-        @click="confirm"
-      >
-        去设置
-      </el-button>
+      <div class="aad-foot">
+        <label class="aad-foot__all">
+          <input
+            type="checkbox"
+            :checked="allPickedOnPage"
+            :disabled="!pageSymbols.length"
+            @change="onToggleSelectAll"
+          />
+          全选本页
+        </label>
+        <div class="aad-foot__actions">
+          <el-button size="large" @click="visible = false">取消</el-button>
+          <el-button
+            type="primary"
+            size="large"
+            :disabled="!picked.length || quotaFull"
+            :loading="saving"
+            @click="confirm"
+          >
+            去设置（{{ picked.length }}）
+          </el-button>
+        </div>
+      </div>
     </template>
   </el-dialog>
 </template>
@@ -276,57 +302,6 @@ function confirm(): void {
   list-style: none;
 }
 
-.aad-row {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  padding: var(--space-2) var(--space-compact);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  background-color: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  transition:
-    background-color 150ms ease,
-    border-color 150ms ease;
-}
-
-.aad-row:hover {
-  background-color: var(--bg-hover);
-}
-
-.aad-row.is-picked {
-  background-color: var(--brand-100);
-  border-color: var(--brand-400);
-}
-
-.aad-row__main {
-  display: flex;
-  gap: var(--space-2);
-  align-items: baseline;
-  min-width: 0;
-}
-
-.aad-row__name {
-  font-size: var(--text-small);
-  color: var(--text-primary);
-}
-
-.aad-row__symbol {
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
-}
-
-.aad-row__quote {
-  flex-shrink: 0;
-  font-size: var(--text-label);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-}
-
 .aad-empty {
   margin: var(--space-3) 0;
   font-size: var(--text-label);
@@ -337,5 +312,28 @@ function confirm(): void {
   margin: var(--space-2) 0 0;
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
+}
+
+.aad-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.aad-foot__all {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.aad-foot__actions {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
 }
 </style>

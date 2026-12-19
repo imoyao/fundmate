@@ -176,14 +176,25 @@ const batchMoveGroupId = computed({
         </div>
         <!-- 图标组与核心操作之间的细分隔线（design.md 卡片内分割线） -->
         <div class="head-divider" aria-hidden="true" />
-        <!-- 提醒中心入口（源 CNB #1684 二轮）：此前是 28px 的纯图标圆按钮，
-             用户 2026-12-19 反馈「不点击谁能知道这是一个按钮」⇒ 改成**带文字的次级按钮**
-             （与「管理」同档，32px），图标保留但不再是唯一线索。 -->
-        <el-button aria-label="提醒中心" @click="emit('open-alert-center')">
+        <!-- 提醒中心入口（源 CNB #1684 二/三轮）：此前是 28px 的纯图标圆按钮，
+             用户 2026-12-19 反馈「不点击谁能知道这是一个按钮」⇒ 改成**带文字的次级按钮**。
+             三轮补一处：原先它与「管理」不同型（管理是 plain、它是默认），虽同为 32px
+             却像两个来源的按钮；现统一 plain（次级描边态），高度在样式里显式钉 32px
+             （工具条「次级文字按钮」档，见 design.md 紧凑工具条三级梯度）。 -->
+        <el-button
+          plain
+          class="head-secondary-btn"
+          aria-label="提醒中心"
+          @click="emit('open-alert-center')"
+        >
           <IconifyIconOffline icon="ep:bell" class="mr-1" />
           提醒中心
         </el-button>
-        <el-button plain @click="toolbar.openSettingsDrawer">
+        <el-button
+          plain
+          class="head-secondary-btn"
+          @click="toolbar.openSettingsDrawer"
+        >
           <IconifyIconOffline icon="ep:setting" class="mr-1" />
           管理
         </el-button>
@@ -255,6 +266,13 @@ const batchMoveGroupId = computed({
 
 .head-primary__actions :deep(.el-button--primary) {
   height: 36px;
+}
+
+/* 次级文字按钮显式钉 32px（design.md 工具条三级梯度：主 36 / 次 32 / 纯图标 28）。
+   不写死就会跟着 EP 的默认档走（现为 32px）——那是别人的数字，不是我们的规范；
+   「提醒中心」与「管理」同档是 owner 原话，两者共用这一条。 */
+.head-primary__actions :deep(.head-secondary-btn) {
+  height: 32px;
 }
 
 /* 快捷工具图标组（原 FilterBar #actions，2026-09-05 上移 head-primary）：等距排布 */

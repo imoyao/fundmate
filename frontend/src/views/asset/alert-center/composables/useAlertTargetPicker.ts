@@ -1,0 +1,98 @@
+/**
+ * 「添加预警」多选状态（源 CNB #1684 三轮：ui-ux 系统性意见第 3 条）。
+ *
+ * 从弹窗组件里拆出来，是因为这三件事最容易出错、且都能纯逻辑单测：
+ * ① 按 symbol 去重（跨页签切换后同一只不能选成两条）；
+ * ② 按剩余额度封顶（`selectableLimit`）——选满了要**给反馈**，不能静默吞掉点击；
+ * ③ 「全选本页」只作用于**当前页签的可见集合**，且是增量补齐（不动其它页签的选择）。
+ */
+import { computed, ref } from "vue";
+import { ElMessage } from "element-plus";
+import type { WatchlistAlertQuota } from "@/api/watchlistAlerts";
+import { selectableLimit } from "../alertCenterModel";
+
+/** 选中的标的：要么是已有自选行（带 id），要么是搜索结果里的全市场标的（提交时入自选） */
+export interface AddAlertTarget {
+  itemId: number | null;
+  symbol: string;
+  name: string;
+  asset_type?: string | null;
+  venue?: string | null;
+  market?: string | null;
+}
+
+export function useAlertTargetPicker(quota: () => WatchlistAlertQuota | null) {
+  const picked = ref<AddAlertTarget[]>([]);
+  const pickedSymbols = computed(
+    () => new Set(picked.value.map(t => t.symbol))
+  );
+
+  /** 本次最多可勾选几只（剩余额度；不限/未知时 null = 不设限） */
+  const limit = computed(() => selectableLimit(quota()));
+
+  function clear(): void {
+    picked.value = [];
+  }
+
+  function isPicked(symbol: string): boolean {
+    return pickedSymbols.value.has(symbol);
+  }
+
+  function toggle(target: AddAlertTarget): void {
+    if (isPicked(target.symbol)) {
+      picked.value = picked.value.filter(t => t.symbol !== target.symbol);
+      return;
+    }
+    if (limit.value != null && picked.value.length >= limit.value) {
+      ElMessage.warning(`本次最多可选 ${limit.value} 只（受剩余提醒额度限制）`);
+      return;
+    }
+    picked.value = [...picked.value, target];
+  }
+
+  /** 该页签的可见集合是否已全部选中 */
+  function allPickedOf(pageSymbols: string[]): boolean {
+    return (
+      pageSymbols.length > 0 &&
+      pageSymbols.every(s => pickedSymbols.value.has(s))
+    );
+  }
+
+  /**
+   * 全选本页（checked=已全选时改为取消本页）。
+   * `pool` 是当前页签的候选（顺序即展示顺序），`pageSymbols` 是它的 symbol 列表。
+   */
+  function toggleSelectAll(
+    pool: AddAlertTarget[],
+    pageSymbols: string[]
+  ): void {
+    if (!pageSymbols.length) return;
+    if (allPickedOf(pageSymbols)) {
+      const page = new Set(pageSymbols);
+      picked.value = picked.value.filter(t => !page.has(t.symbol));
+      return;
+    }
+    const room =
+      limit.value == null
+        ? Infinity
+        : Math.max(0, limit.value - picked.value.length);
+    const toAdd = pool.filter(t => !pickedSymbols.value.has(t.symbol));
+    if (room < toAdd.length) {
+      ElMessage.warning(
+        `剩余额度只够再选 ${room} 只，已选前 ${room} 只（受剩余提醒额度限制）`
+      );
+    }
+    picked.value = [...picked.value, ...toAdd.slice(0, room)];
+  }
+
+  return {
+    picked,
+    pickedSymbols,
+    limit,
+    isPicked,
+    allPickedOf,
+    toggle,
+    toggleSelectAll,
+    clear
+  };
+}

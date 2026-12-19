@@ -23,15 +23,11 @@ import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import type { WatchlistAlertOverviewRow } from "@/api/watchlistAlerts";
 import { useAlertCenter } from "./composables/useAlertCenter";
 import AlertFamilyCard from "./components/AlertFamilyCard.vue";
+import AlertQuotaBar from "./components/AlertQuotaBar.vue";
 import AlertItemCard from "./components/AlertItemCard.vue";
-import AddAlertDialog, {
-  type AddAlertTarget
-} from "./components/AddAlertDialog.vue";
-import {
-  canAddAlert,
-  quotaText,
-  type AlertRuleDraft
-} from "./alertCenterModel";
+import AddAlertDialog from "./components/AddAlertDialog.vue";
+import { type AddAlertTarget } from "./composables/useAlertTargetPicker";
+import { quotaView, type AlertRuleDraft } from "./alertCenterModel";
 
 defineOptions({ name: "AlertCenter" });
 
@@ -54,7 +50,7 @@ const {
   saveFamilyDefaults,
   saveItemRule,
   setRuleActive,
-  ensureWatchlistItem
+  ensureWatchlistItems
 } = useAlertCenter();
 
 /** 默认下的说明：让用户知道「这条线是我设的、还是系统默认」 */
@@ -83,25 +79,48 @@ const filterMode = computed({
 
 const addDialogVisible = ref(false);
 
-/** 「添加预警」确认：全市场标的先入自选（拿 item_id），再展开该行的规则编辑器 */
-async function onAddTarget(target: AddAlertTarget): Promise<void> {
-  const ok = await ensureWatchlistItem({
-    symbol: target.symbol,
-    name: target.name,
-    asset_type: target.asset_type ?? undefined,
-    market: target.market ?? undefined,
-    venue: target.venue ?? undefined
-  });
-  if (!ok) {
-    ElMessage.error("加入自选失败，请稍后重试");
+/**
+ * 「添加预警」入口（源 CNB #1684 三轮）：满额时**不静默置灰**——ui-ux 检索明确
+ * 「别用 disabled 隐藏缺什么」。按钮保持可点，点了给出原因（与常驻的额度条同文案），
+ * 这样「为什么加不了」是看得见的一句话，而不是一颗点不动的灰按钮。
+ */
+function openAddDialog(): void {
+  const view = quotaView(quota.value);
+  if (view.level === "full") {
+    ElMessage.warning(view.hint || "免费版提醒条数已达上限");
     return;
   }
-  // 找到刚落到 rows 里的那一行并展开（同一 symbol 唯一）
-  const row = rows.value.find(r => r.item.symbol === target.symbol);
-  if (row) {
-    if (!expanded.value.includes(row.item.id)) expanded.value.push(row.item.id);
+  addDialogVisible.value = true;
+}
+
+/**
+ * 「添加预警」确认（源 CNB #1684 三轮：多选 + 全选 + 批量）。
+ * 全市场标的先入自选（拿 item_id），然后**把所有选中行一起展开**——
+ * 批量选完还要逐只设阈值，展开是「第二步」的入口。
+ */
+async function onAddTargets(targets: AddAlertTarget[]): Promise<void> {
+  if (!targets.length) return;
+  const failed = await ensureWatchlistItems(
+    targets.map(t => ({
+      symbol: t.symbol,
+      name: t.name,
+      asset_type: t.asset_type ?? undefined,
+      market: t.market ?? undefined,
+      venue: t.venue ?? undefined
+    }))
+  );
+  if (failed.length) {
+    ElMessage.error(`${failed.length} 只加入自选失败，请稍后重试`);
+  }
+  const symbols = new Set(targets.map(t => t.symbol));
+  const hit = rows.value.filter(r => symbols.has(r.item.symbol));
+  if (hit.length) {
+    for (const row of hit) {
+      if (!expanded.value.includes(row.item.id))
+        expanded.value.push(row.item.id);
+    }
     listFilter.value = "configured";
-  } else {
+  } else if (!failed.length) {
     ElMessage.warning("已加入自选，请刷新后设置提醒");
   }
 }
@@ -185,7 +204,7 @@ onActivated(registerTag);
       subtitle="一处设好阈值，到价 / 单日跌幅 / 回撤越线时进消息盒提醒你"
     >
       <template #action>
-        <el-button type="primary" @click="addDialogVisible = true">
+        <el-button type="primary" size="large" @click="openAddDialog">
           <IconifyIconOffline icon="ep:plus" class="mr-1" />
           添加预警
         </el-button>
@@ -201,7 +220,7 @@ onActivated(registerTag);
       />
 
       <section class="ac-card">
-        <SectionHeader title="我的标的" :info="quotaText(quota)">
+        <SectionHeader title="我的标的">
           <template #action>
             <div class="ac-head-actions">
               <SegmentedControl
@@ -209,16 +228,15 @@ onActivated(registerTag);
                 :options="filterOptions"
                 aria-label="筛选已设提醒的标的"
               />
-              <el-button
-                :disabled="!canAddAlert(quota)"
-                @click="addDialogVisible = true"
-              >
+              <el-button @click="openAddDialog">
                 <IconifyIconOffline icon="ep:plus" class="mr-1" />
                 添加预警
               </el-button>
             </div>
           </template>
         </SectionHeader>
+
+        <AlertQuotaBar class="ac-quota" :quota="quota" />
 
         <PageSkeleton
           v-if="loading && !rows.length"
@@ -249,7 +267,7 @@ onActivated(registerTag);
                   : "这里还没有可设置的标的。"
               }}
             </p>
-            <el-button @click="addDialogVisible = true">
+            <el-button size="large" @click="openAddDialog">
               <IconifyIconOffline icon="ep:plus" class="mr-1" />
               添加预警
             </el-button>
@@ -263,7 +281,7 @@ onActivated(registerTag);
       :candidates="alertlessRows"
       :quota="quota"
       :saving="saving"
-      @confirm="onAddTarget"
+      @confirm="onAddTargets"
     />
   </div>
 </template>
@@ -290,6 +308,10 @@ onActivated(registerTag);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-raised);
+}
+
+.ac-quota {
+  margin-bottom: var(--space-3);
 }
 
 .ac-list {
