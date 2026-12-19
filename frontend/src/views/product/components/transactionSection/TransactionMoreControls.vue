@@ -70,7 +70,7 @@ defineEmits<{
 }
 
 .transaction-section__more:disabled {
-  color: var(--text-tertiary);
+  color: var(--text-tertiary-ink);
   cursor: default;
 }
 

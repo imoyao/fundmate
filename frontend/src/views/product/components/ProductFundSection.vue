@@ -2,9 +2,9 @@
 import { computed, ref, watch } from "vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
-import RiseFallText from "@/components/RiseFallText/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
-import { getFundProfile, type FundProfileResult } from "@/api/products";
+import type { FundProfileResult } from "@/api/products";
+import { fetchFundProfile } from "./productProfileCache";
 import { productRoute } from "@/utils/productIdentity";
 import FundFeeGuide from "./FundFeeGuide.vue";
 import {
@@ -20,6 +20,10 @@ import { formatEquityPositionText } from "./fundPositionFormat";
  *
  * 取数一次到位：`GET /api/products/fund-profile/` 把净值、日涨跌、费率、经理、类型、
  * 规模打包返回——这些原先要么没有端点（经理）、要么要串行两三次（净值 + 前一日净值）。
+ *
+ * 首屏三项（单位净值 / 日涨跌 / 净值日期）自 #1734 起归首屏识别卡的 hero 锚点
+ * （`heroSection/ProductHeroQuote.vue`），本卡只留「概况 / 费率」事实格，不再复述。
+ * 与 hero 共用同一次 `fund-profile` 请求（`productProfileCache`）。
  *
  * 口径与降级：
  * - **「我的成本 / 持有收益」不在这里重复渲染**——它属于持仓区块（#1966 的
@@ -84,8 +88,7 @@ async function load() {
   loading.value = true;
   failed.value = false;
   try {
-    const res = await getFundProfile(props.symbol);
-    profile.value = res.data;
+    profile.value = await fetchFundProfile(props.symbol);
   } catch {
     // 非基金代码 / 未收录 / 网络异常：统一降级为空态，不影响详情页其余区块
     profile.value = null;
@@ -109,31 +112,8 @@ watch(() => props.symbol, load, { immediate: true });
     </p>
 
     <template v-else>
-      <!-- 首屏：单位净值 + 日涨跌 + 净值日期 -->
-      <dl class="fund-section__nav">
-        <div class="fund-section__nav-item">
-          <dt class="facts-grid__label">单位净值</dt>
-          <dd class="facts-grid__value">
-            {{ profile.unit_nav != null ? profile.unit_nav.toFixed(4) : DASH }}
-          </dd>
-        </div>
-        <div class="fund-section__nav-item">
-          <dt class="facts-grid__label">日涨跌</dt>
-          <dd class="facts-grid__value">
-            <RiseFallText
-              v-if="profile.change_pct != null"
-              :value="profile.change_pct"
-              size="sm"
-            />
-            <span v-else>{{ DASH }}</span>
-          </dd>
-        </div>
-        <div class="fund-section__nav-item">
-          <dt class="facts-grid__label">净值日期</dt>
-          <dd class="facts-grid__value">{{ profile.nav_date || DASH }}</dd>
-        </div>
-      </dl>
-
+      <!-- 单位净值 / 日涨跌 / 净值日期已上移到首屏识别卡的 hero 锚点（#1734）：
+           全页只出现一处，本卡不再复述（同「指标唯一归属」口径）。 -->
       <dl class="facts-grid">
         <div class="facts-grid__cell">
           <dt class="facts-grid__label">基金类型</dt>
@@ -257,19 +237,6 @@ watch(() => props.symbol, load, { immediate: true });
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-}
-
-.fund-section__nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-6);
-  margin: 0;
-}
-
-.fund-section__nav-item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
 }
 
 /* 整句型字段跨列占满整行（业绩基准）。网格是 `minmax(140px, 1fr)`，

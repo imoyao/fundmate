@@ -152,8 +152,14 @@ def compute_period_returns(
 
     Returns:
         ``{'index_code': None, 'as_of': str, 'source': None,
-        'returns': {<windows keys>: float%|None}, 'volatility_y1': float%|None}``；
+        'returns': {<windows keys>: float%|None}, 'volatility_y1': float%|None,
+        'close': float, 'day_change_pct': float%|None}``；
         序列少于 2 点（算不出任何收益）→ ``None``。
+
+        ``close`` 是首屏锚点的「最新点位」，``day_change_pct`` 是**日**涨跌
+        （昨收 → 最新，与窗口收益无关）——详情页首屏要回答「它现在多少、今天涨跌」,
+        与 ``returns``（近 1 月 / 今年至今…）是两个问题（同 stock-profile 的
+        ``close`` / ``day_change_pct`` 口径）。
     """
     if len(rows) < 2:
         return None
@@ -197,12 +203,19 @@ def compute_period_returns(
         if len(daily_rets) >= _VOL_MIN_SAMPLES:
             volatility_y1 = round(statistics.stdev(daily_rets) * math.sqrt(252) * 100, 2)
 
+    # 日涨跌（昨收 → 最新）：与窗口收益同理，缺基准（序列仅 1 点已在上面返回 None）
+    # 或基期非正时给 None，不用 0 冒充分「没涨跌」。
+    prev_close = closes[-2]
+    day_change_pct = round((latest_close / prev_close - 1) * 100, 2) if prev_close > 0 else None
+
     return {
         'index_code': None,
         'as_of': latest_date,
         'source': None,
         'returns': returns,
         'volatility_y1': volatility_y1,
+        'close': latest_close,
+        'day_change_pct': day_change_pct,
     }
 
 
@@ -295,6 +308,8 @@ def _empty_returns(code: str) -> Dict[str, Any]:
         'source': None,
         'returns': {key: None for key, _ in _WINDOWS},
         'volatility_y1': None,
+        'close': None,
+        'day_change_pct': None,
     }
 
 

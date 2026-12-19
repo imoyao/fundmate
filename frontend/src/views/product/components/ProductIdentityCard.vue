@@ -25,6 +25,8 @@ import CardBlock from "@/components/CardBlock/index.vue";
 import { useEnumLabels } from "@/composables/useEnumLabels";
 import type { ProductResolveResult } from "@/api/products";
 import { hasIdentityFacts, showsCodeItem } from "./productIdentityFacts";
+import ProductHeroQuote from "./heroSection/ProductHeroQuote.vue";
+import { HERO_QUOTE_ASSET_TYPES } from "./heroSection/productHeroModel";
 
 const props = defineProps<{
   product: ProductResolveResult;
@@ -51,6 +53,13 @@ onMounted(() => {
  * 因为身份事实而存在**时作为附加信息出现，不能自己撑起一张卡。
  */
 const hasIdentity = computed(() => hasIdentityFacts(props.product));
+
+/** 首屏「第一数字」锚点（#1734）：只给有行情口径的四个品类，其余品类不挂 */
+const showHeroQuote = computed(() =>
+  HERO_QUOTE_ASSET_TYPES.includes(
+    (props.product.asset_type || "").trim().toLowerCase()
+  )
+);
 </script>
 
 <template>
@@ -70,14 +79,6 @@ const hasIdentity = computed(() => hasIdentityFacts(props.product));
           {{ product.symbol }}
         </dd>
       </div>
-      <!-- 市场 / 场所走 /enums 中文标签：#1969 前此处把 CN_A / SH / EXCHANGE
-           这些内部词表原键直接排版给用户看，等于让用户去猜我们的枚举 -->
-      <div v-if="product.market" class="product-detail__fact">
-        <dt class="product-detail__fact-label">市场</dt>
-        <dd class="product-detail__fact-value">
-          {{ marketLabel(product.market) }}
-        </dd>
-      </div>
       <div v-if="product.venue" class="product-detail__fact">
         <dt class="product-detail__fact-label">场所</dt>
         <dd class="product-detail__fact-value">
@@ -92,6 +93,14 @@ const hasIdentity = computed(() => hasIdentityFacts(props.product));
         <dt class="product-detail__fact-label">持仓</dt>
         <dd class="product-detail__fact-value">已持有</dd>
       </div>
+      <!-- 市场 / 场所走 /enums 中文标签：#1969 前此处把 CN_A / SH / EXCHANGE
+           这些内部词表原键直接排版给用户看，等于让用户去猜我们的枚举 -->
+      <div v-if="product.market" class="product-detail__fact">
+        <dt class="product-detail__fact-label">市场</dt>
+        <dd class="product-detail__fact-value">
+          {{ marketLabel(product.market) }}
+        </dd>
+      </div>
       <!-- 申万行业背景指标（2026-12-16）：股票/ETF 单行业，作为概览卡的一个
            事实项塞进来，不独占整行卡片；基金/指数多行业仍走完整「市场背景」卡。
            取数与口径见 useMarketContext / ProductMarketContextSection(compact)。 -->
@@ -102,15 +111,22 @@ const hasIdentity = computed(() => hasIdentityFacts(props.product));
         </dd>
       </div>
     </dl>
+
+    <!-- 首屏「第一数字」锚点（#1734）：最新价/净值 + 当日涨跌 + 数据日期。
+         此前价格埋在下方资料卡 / 行情卡的 14px 里，首屏只有四格身份小字，
+         六张卡权重均等（用户反馈「不够鲜明」）。取数与口径在 heroSection/。 -->
+    <ProductHeroQuote v-if="showHeroQuote" :product="product" />
   </CardBlock>
 </template>
 
 <style scoped>
-/* 识别卡只有 facts 一行，无卡内标题（标题由页头承担，见组件头注释） */
+/* 识别卡只有 facts + 可选 hero 锚点，无卡内标题（标题由页头承担，见组件头注释） */
 .product-detail__hero {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-compact);
+  flex-wrap: wrap;
+  gap: var(--space-compact) var(--space-loose);
+  align-items: flex-start;
+  justify-content: space-between;
 }
 
 .product-detail__facts {

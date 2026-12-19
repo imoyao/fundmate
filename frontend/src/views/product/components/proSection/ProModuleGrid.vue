@@ -139,6 +139,6 @@ defineProps<{
 
 /* 未上线模块整体降权：描述文字降到辅助级，让已上线模块承担视觉主体（#2303） */
 .pro-module--pending .pro-module__desc {
-  color: var(--text-tertiary);
+  color: var(--text-tertiary-ink);
 }
 </style>

@@ -129,7 +129,7 @@ watch(() => props.symbol, load, { immediate: true });
     align-items: baseline;
     margin: 0;
     font-size: var(--text-label);
-    color: var(--text-tertiary);
+    color: var(--text-tertiary-ink);
   }
 
   /* 定调说明跟在「—」后面，避免单独一行像报错 */
@@ -186,7 +186,7 @@ watch(() => props.symbol, load, { immediate: true });
   &__code {
     font-size: var(--text-label);
     font-variant-numeric: tabular-nums;
-    color: var(--text-tertiary);
+    color: var(--text-tertiary-ink);
   }
 
   &__similarity {
@@ -204,13 +204,13 @@ watch(() => props.symbol, load, { immediate: true });
     font-size: var(--text-label);
     font-variant-numeric: tabular-nums;
 
-    /* 涨红跌绿（站点语义 token，禁硬编码） */
+    /* 涨红跌绿（站点语义 token，禁硬编码）；文字用 -ink 文字级（AA 对比度） */
     &--rise {
-      color: var(--color-rise);
+      color: var(--color-rise-ink);
     }
 
     &--fall {
-      color: var(--color-fall);
+      color: var(--color-fall-ink);
     }
 
     &--flat {
@@ -221,7 +221,7 @@ watch(() => props.symbol, load, { immediate: true });
   /* 上游收益口径标签（如「近1年」）：与同行小字同号，不抢焦点 */
   &__window {
     font-size: var(--text-label);
-    color: var(--text-tertiary);
+    color: var(--text-tertiary-ink);
   }
 }
 </style>

@@ -555,8 +555,9 @@ test.describe("详情页页内导航（#1968）", () => {
     await expect(fund).toBeVisible({ timeout: 60_000 });
 
     // 先证明桩接上了：区块渲染出真实内容，而非「暂无可展示」空态（取数失败时
-    // 下面所有 toContainText 都会假绿）
-    await expect(fund.locator(".fund-section__nav")).toBeVisible();
+    // 下面所有 toContainText 都会假绿）。#1734 起首屏净值上移到识别卡 hero 锚点，
+    // 本卡不再有 .fund-section__nav——判据改为「事实格在 + 有真实值」。
+    await expect(fund.locator(".facts-grid__cell").first()).toBeVisible();
 
     const cell = (label: string) =>
       fund.locator(".facts-grid__cell", { hasText: label });
@@ -623,7 +624,7 @@ test.describe("详情页页内导航（#1968）", () => {
     // 先证明桩接上了、且缺的**只是 managers**：与它无关的字段必须照常有值。
     const fund = page.locator("#nav-fund");
     await expect(fund).toBeVisible();
-    await expect(fund.locator(".fund-section__nav")).toBeVisible();
+    await expect(fund.locator(".facts-grid__cell").first()).toBeVisible();
     await expect(
       fund.locator(".facts-grid__cell", { hasText: "基金公司" })
     ).toContainText("永赢基金管理有限公司");
@@ -988,7 +989,7 @@ test.describe("详情页页内导航（#1968）", () => {
     await expect(page.locator(".trend-section")).toHaveCount(0);
 
     // 走势（无序列）/ 交易记录（不可交易）/ 基金三张卡（非基金品类）都不该出现
-    expect(await navLabels(page)).toEqual(["基金经理", "关联标的"]);
+    expect(await navLabels(page)).toEqual(["投资档案", "关联标的"]);
     expect(attrWarnings).toHaveLength(0);
   });
 });

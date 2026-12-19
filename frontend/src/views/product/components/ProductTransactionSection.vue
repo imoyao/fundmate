@@ -333,7 +333,7 @@ function goAllTransactions() {
 
 .transaction-section__empty {
   padding: 24px;
-  color: var(--text-tertiary);
+  color: var(--text-tertiary-ink);
   text-align: center;
 }
 </style>
