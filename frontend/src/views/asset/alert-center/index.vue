@@ -1,20 +1,21 @@
 <!--
-  提醒中心 · /asset/alert-center（源 CNB #1684）
+  提醒规则 · /asset/alert-center（源 CNB #1684；2026-12-19 并入消息中心统一 shell §13）
 
   用户原话：「配置价格提醒消息的入口我没有看到啊，没有配置中心吗？」「需要可以统一管理和配置。
   UI 做精致一点。」——这里就是「一页看全 + 批量改」的入口，补的是此前「家庭默认藏在某只
   标的抽屉里」的那半。
 
   三块：① 家庭默认（沿用默认的标的都用它）② **已设提醒**的标的（列表默认只看它们，
-  每条规则带「距现价多远」）③ 消息设置入口（弹窗开关 / 静音类别，在 /settings/notifications）。
+  每条规则带「距现价多远」）③ 通知设置入口（弹窗开关 / 静音类别，在 /settings/notifications）。
   右上角「添加预警」：可从自选挑、也可搜全市场（源 CNB #1684 二轮）。
-  不新增顶级菜单（`routeRankGuard.spec.ts` 钉死侧边栏结构）：hidden 路由，入口在自选页。
+  不新增顶级菜单（`routeRankGuard.spec.ts` 钉死侧边栏结构）：hidden 路由，入口在自选页
+  与统一消息中心页签。
 -->
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
-import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
+import NotificationHubShell from "@/components/NotificationHubShell/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import PageSkeleton from "@/components/PageSkeleton/index.vue";
@@ -208,7 +209,7 @@ const registerTag = () => {
     path: route.path,
     name: route.name as string,
     meta: {
-      title: route.meta.title || "提醒中心",
+      title: route.meta.title || "提醒规则",
       ...(route.meta as Record<string, unknown>)
     }
   });
@@ -224,8 +225,7 @@ onActivated(registerTag);
 
 <template>
   <div class="ac-page">
-    <PageHeaderBar
-      title="提醒中心"
+    <NotificationHubShell
       subtitle="一处设好阈值，到价 / 单日涨跌 / 回撤 / 持有收益率越线时进消息盒提醒你"
     >
       <template #action>
@@ -237,80 +237,80 @@ onActivated(registerTag);
           添加预警
         </el-button>
       </template>
-    </PageHeaderBar>
 
-    <div class="ac-shell">
-      <AlertFamilyCard
-        v-model:family="family"
-        :hint="familyHint"
-        :saving="saving"
-        @save="onSaveFamily"
-      />
+      <div class="ac-shell">
+        <AlertFamilyCard
+          v-model:family="family"
+          :hint="familyHint"
+          :saving="saving"
+          @save="onSaveFamily"
+        />
 
-      <section class="ac-card">
-        <SectionHeader title="我的标的">
-          <template #action>
-            <div class="ac-head-actions">
-              <SegmentedControl
-                v-model="filterMode"
-                :options="filterOptions"
-                aria-label="筛选已设提醒的标的"
-              />
-              <el-button @click="openAddDialog">
+        <section class="ac-card">
+          <SectionHeader title="我的标的">
+            <template #action>
+              <div class="ac-head-actions">
+                <SegmentedControl
+                  v-model="filterMode"
+                  :options="filterOptions"
+                  aria-label="筛选已设提醒的标的"
+                />
+                <el-button @click="openAddDialog">
+                  <IconifyIconOffline icon="ep:plus" class="mr-1" />
+                  添加预警
+                </el-button>
+              </div>
+            </template>
+          </SectionHeader>
+
+          <AlertQuotaBar class="ac-quota" :quota="quota" />
+
+          <PageSkeleton
+            v-if="loading && !rows.length"
+            :cards="3"
+            :table-rows="4"
+          />
+
+          <div v-else-if="failed" class="ac-state">
+            <p class="ac-hint">提醒数据暂时取不到，请稍后重试。</p>
+            <el-button @click="load">重试</el-button>
+          </div>
+
+          <div v-else class="ac-list">
+            <AlertItemCard
+              v-for="row in visibleRows"
+              :key="row.item.id"
+              :row="row"
+              :expanded="isExpanded(row.item.id)"
+              :saving="saving"
+              @toggle-expand="toggleExpand(row.item.id)"
+              @save="onSaveRow(row, $event)"
+              @delete-rule="removeRule"
+            />
+            <div v-if="!visibleRows.length" class="ac-empty">
+              <p class="ac-hint">
+                {{
+                  filterMode === "configured"
+                    ? "还没有设过提醒的标的。点「添加预警」设第一条。"
+                    : "这里还没有可设置的标的。"
+                }}
+              </p>
+              <el-button size="large" @click="openAddDialog">
                 <IconifyIconOffline icon="ep:plus" class="mr-1" />
                 添加预警
               </el-button>
             </div>
-          </template>
-        </SectionHeader>
-
-        <AlertQuotaBar class="ac-quota" :quota="quota" />
-
-        <PageSkeleton
-          v-if="loading && !rows.length"
-          :cards="3"
-          :table-rows="4"
-        />
-
-        <div v-else-if="failed" class="ac-state">
-          <p class="ac-hint">提醒数据暂时取不到，请稍后重试。</p>
-          <el-button @click="load">重试</el-button>
-        </div>
-
-        <div v-else class="ac-list">
-          <AlertItemCard
-            v-for="row in visibleRows"
-            :key="row.item.id"
-            :row="row"
-            :expanded="isExpanded(row.item.id)"
-            :saving="saving"
-            @toggle-expand="toggleExpand(row.item.id)"
-            @save="onSaveRow(row, $event)"
-            @delete-rule="removeRule"
-          />
-          <div v-if="!visibleRows.length" class="ac-empty">
-            <p class="ac-hint">
-              {{
-                filterMode === "configured"
-                  ? "还没有设过提醒的标的。点「添加预警」设第一条。"
-                  : "这里还没有可设置的标的。"
-              }}
-            </p>
-            <el-button size="large" @click="openAddDialog">
-              <IconifyIconOffline icon="ep:plus" class="mr-1" />
-              添加预警
-            </el-button>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <AlertHistoryCard
-        :items="history"
-        :loading="historyLoading"
-        :failed="historyFailed"
-        @refresh="loadHistory()"
-      />
-    </div>
+        <AlertHistoryCard
+          :items="history"
+          :loading="historyLoading"
+          :failed="historyFailed"
+          @refresh="loadHistory()"
+        />
+      </div>
+    </NotificationHubShell>
 
     <AddAlertDialog
       v-model="addDialogVisible"

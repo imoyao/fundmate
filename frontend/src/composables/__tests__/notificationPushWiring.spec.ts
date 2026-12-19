@@ -23,15 +23,18 @@ describe("站内弹窗提醒：接线", () => {
     expect(code).toMatch(/useNotificationPush\(\)/);
   });
 
-  it("设置中心路由已登记，且有人指向它（不是孤儿路由）", () => {
+  it("设置中心路由已登记，且统一页签指向它（铃铛浮层不再堆快捷入口）", () => {
     const routes = read("router/modules/remaining.ts");
     expect(routes).toMatch(/path:\s*["']\/settings\/notifications["']/);
     expect(routes).toContain("@/views/notifications/settings/index.vue");
 
+    const shell = read("components/NotificationHubShell/index.vue");
+    expect(read("components/NotificationHubShell/hubTabs.ts")).toContain(
+      "/settings/notifications"
+    );
+    expect(shell).toContain("hubTabs");
     const bell = read("layout/components/lay-notice/index.vue");
-    expect(bell).toContain("/settings/notifications");
-    const center = read("views/notifications/index.vue");
-    expect(center).toContain("/settings/notifications");
+    expect(bell).not.toContain("/settings/notifications");
   });
 
   it("云端偏好键已登记，且 composable 用的是登记常量而非手写字符串", () => {

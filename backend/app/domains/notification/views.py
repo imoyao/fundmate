@@ -3,12 +3,13 @@
 
 端点（一律尾斜杠，见 `docs/spec/conventions.md` §2.2）：
 
-- ``GET   /api/notifications/``              通知列表（含未读数与首页横栏候选）
-- ``GET   /api/notifications/unread-count/``  仅未读条数（前端轮询红点用，更轻）
+- ``GET   /api/notifications/``              通知列表（含未读数、自选提醒未读组数与首页横栏候选）
+- ``GET   /api/notifications/unread-count/``  仅未读条数 + 自选提醒未读组数（前端红点 / 页签徽章用，更轻）
 - ``PATCH /api/notifications/<id>/read/``     标记单条已读
 - ``POST  /api/notifications/read-all/``      全部标记已读
 
-视图只做参数校验与编排，读写口径全在 `services/notification_service.py`。
+视图只做参数校验与编排，读写口径全在 `services/notification_service.py`，
+只读统计复用 `services/notification_presenter.py` 与 `services/notification_source_counts.py`。
 
 **本域不生产消息**：消息由各业务域（策略提醒 / 自选异动）调用
 `notification_service.emit_many` 写入，本域只负责存取。这样通知表不会
@@ -21,7 +22,7 @@ from flask import abort, jsonify, request
 from app.core.auth import get_family_id
 from app.core.database import get_db
 from app.domains.notification.schemas import NotificationListOut
-from app.services import notification_presenter, notification_service
+from app.services import notification_presenter, notification_service, notification_source_counts
 
 notification_bp = APIBlueprint('notification', __name__, url_prefix='/api/notifications')
 
@@ -53,6 +54,7 @@ def list_notifications():
             items=notification_presenter.collapse(rows),
             total=notification_service.total_count(db, family_id),
             unread_count=notification_presenter.unread_count(db, family_id),
+            watchlist_alert_unread_count=notification_source_counts.watchlist_alert_unread_count(db, family_id),
             counts=notification_presenter.segment_counts(db, family_id),
             banner=notification_presenter.banner_notification(db, family_id),
         )
@@ -61,10 +63,19 @@ def list_notifications():
 
 @notification_bp.get('/unread-count/')
 def get_unread_count():
-    """未读**组数**（已扣过期、已按业务键合并）。铃铛红点只需这一个数字。"""
+    """未读**组数**（已扣过期、已按业务键合并）+ 自选提醒未读组数（只读，页签徽章用）。"""
     with get_db() as db:
+        family_id = get_family_id()
         return jsonify(
-            {'data': {'unread_count': notification_presenter.unread_count(db, get_family_id())}, 'message': 'ok'}
+            {
+                'data': {
+                    'unread_count': notification_presenter.unread_count(db, family_id),
+                    'watchlist_alert_unread_count': notification_source_counts.watchlist_alert_unread_count(
+                        db, family_id
+                    ),
+                },
+                'message': 'ok',
+            }
         )
 
 

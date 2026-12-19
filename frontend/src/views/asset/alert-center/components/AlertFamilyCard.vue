@@ -2,7 +2,7 @@
   提醒中心 · 「默认设置」卡片（源 CNB #1684；二轮拆分自 index.vue，页面规模门禁 400 行）。
 
   改的是「**没有单独设过提醒的标的**」用的口径：单日跌幅 / 自高点回撤的开关与阈值，
-  外加「消息设置」入口（弹窗开关 / 静音类别在 /settings/notifications）。
+  外加「通知设置」入口（弹窗开关 / 静音类别在 /settings/notifications）。
   状态（family 草稿）仍由页面持有——本组件只渲染 + 转发保存事件，不自己取数。
 -->
 <script setup lang="ts">
@@ -111,7 +111,7 @@ const router = useRouter();
              「不点击谁能知道这是一个按钮」⇒ 改成带描边的次级按钮（与主按钮同高）。 -->
         <el-button size="large" @click="router.push('/settings/notifications')">
           <IconifyIconOffline icon="ep:setting" class="mr-1" />
-          消息设置
+          通知设置
         </el-button>
       </div>
       <p class="afc-hint">{{ hint }}</p>

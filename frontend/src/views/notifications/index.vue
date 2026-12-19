@@ -1,20 +1,16 @@
 <!--
-  消息中心 · /notifications（docs/design/notifications-ia.md §7.3）
+  消息中心 · /notifications（docs/design/notifications-ia.md §7.3 / §13）
 
-  单栏列表页，**没有右侧详情面板**：一条消息的详情就是它自己的落地页
-  （策略配置 / 对账中心 / 自选），再排一次版只是多一层。
+  统一 shell 的「消息」页签：单栏列表页，**没有右侧详情面板**——一条消息的详情
+  就是它自己的落地页（策略配置 / 对账中心 / 自选），再排一次版只是多一层。
   它存在的理由：浮层只放得下 6 条、归档要有地方查、落地页返回要有稳定 URL。
 -->
 <template>
   <div class="notice-page">
-    <header class="notice-page__head">
-      <h1 class="notice-page__title">消息</h1>
-      <!-- 页头三颗（源 CNB #1684 三轮 / ui-ux 系统性意见第 5 条）此前是
-           `.notice-page__action`：`background:none; border:none; padding:0` ——
-           正是 owner 圈红的那句「不点击谁能知道这是按钮」。改成带描边的次级按钮
-           + SVG 图标（图标装饰，`aria-hidden`；文字本身即可访问名）。
-           窄屏允许换行，不横向滚动。 -->
-      <div class="notice-page__head-actions">
+    <NotificationHubShell
+      subtitle="待办、提醒与归档都在这里；点一条直接去它的现场。"
+    >
+      <template #action>
         <el-button
           v-if="readableCount > 0"
           class="notice-page__action"
@@ -27,102 +23,94 @@
           />
           {{ readAllLabel }}
         </el-button>
-        <el-button class="notice-page__action" @click="goAlertCenter">
-          <IconifyIconOffline icon="ep:bell" class="mr-1" aria-hidden="true" />
-          提醒中心
-        </el-button>
-        <el-button class="notice-page__action" @click="goSettings">
-          <IconifyIconOffline
-            icon="ep:setting"
-            class="mr-1"
-            aria-hidden="true"
+      </template>
+
+      <div class="notice-page__body">
+        <NotificationSignalBlock class="notice-page__signals" />
+
+        <div class="notice-page__segments">
+          <SegmentedControl
+            v-model="activeKey"
+            :options="segmentOptions"
+            block
           />
-          消息设置
-        </el-button>
+        </div>
+
+        <p v-if="loading" class="notice-page__state" role="status">
+          消息加载中…
+        </p>
+        <div v-else-if="error" class="notice-page__state" role="alert">
+          <span>暂时无法加载消息</span>
+          <el-button class="notice-page__action" @click="fetchList">
+            重试
+          </el-button>
+        </div>
+        <template v-else>
+          <ul v-if="visible.length" class="notice-list">
+            <li
+              v-for="item in visible"
+              :id="`notice-row-${item.id}`"
+              :key="item.id"
+              class="notice-row"
+              :class="{ 'is-focus': item.id === focusId }"
+              role="button"
+              tabindex="0"
+              :title="item.actionLabel"
+              @click="onOpen(item)"
+              @keydown.enter.prevent="onOpen(item)"
+            >
+              <span
+                class="notice-row__dot"
+                :class="[`is-${item.kind}`, { 'is-hidden': item.isRead }]"
+                aria-hidden="true"
+              />
+              <div class="notice-row__main">
+                <p
+                  class="notice-row__title"
+                  :class="{ 'is-read': item.isRead }"
+                >
+                  {{ item.title }}
+                  <span v-if="item.collapseCount > 1" class="notice-row__fold">
+                    已折叠 {{ item.collapseCount }} 次
+                  </span>
+                </p>
+                <p v-if="item.description" class="notice-row__preview">
+                  {{ item.description }}
+                </p>
+              </div>
+              <span class="notice-row__time">{{ item.shortTime }}</span>
+              <!-- 待办不给「已读」：点开只是去了现场，事情还没做完。 -->
+              <button
+                v-if="!item.isRead && item.kind === 'fyi'"
+                type="button"
+                class="notice-row__read"
+                title="标为已读"
+                aria-label="标为已读"
+                @click.stop="markRead(item)"
+              >
+                <IconifyIconOffline :icon="CheckIcon" />
+                <span>标为已读</span>
+              </button>
+            </li>
+          </ul>
+          <p v-else class="notice-page__state">
+            {{ activeSegment.emptyText }}
+          </p>
+        </template>
       </div>
-    </header>
-
-    <NotificationSignalBlock class="notice-page__signals" />
-
-    <div class="notice-page__segments">
-      <SegmentedControl v-model="activeKey" :options="segmentOptions" block />
-    </div>
-
-    <p v-if="loading" class="notice-page__state" role="status">消息加载中…</p>
-    <div v-else-if="error" class="notice-page__state" role="alert">
-      <span>暂时无法加载消息</span>
-      <el-button class="notice-page__action" @click="fetchList">
-        重试
-      </el-button>
-    </div>
-    <template v-else>
-      <ul v-if="visible.length" class="notice-list">
-        <li
-          v-for="item in visible"
-          :id="`notice-row-${item.id}`"
-          :key="item.id"
-          class="notice-row"
-          :class="{ 'is-focus': item.id === focusId }"
-          role="button"
-          tabindex="0"
-          :title="item.actionLabel"
-          @click="onOpen(item)"
-          @keydown.enter.prevent="onOpen(item)"
-        >
-          <span
-            class="notice-row__dot"
-            :class="[`is-${item.kind}`, { 'is-hidden': item.isRead }]"
-            aria-hidden="true"
-          />
-          <div class="notice-row__main">
-            <p class="notice-row__title" :class="{ 'is-read': item.isRead }">
-              {{ item.title }}
-              <span v-if="item.collapseCount > 1" class="notice-row__fold">
-                已折叠 {{ item.collapseCount }} 次
-              </span>
-            </p>
-            <p v-if="item.description" class="notice-row__preview">
-              {{ item.description }}
-            </p>
-          </div>
-          <span class="notice-row__time">{{ item.shortTime }}</span>
-          <!-- 待办不给「已读」：点开只是去了现场，事情还没做完。 -->
-          <button
-            v-if="!item.isRead && item.kind === 'fyi'"
-            type="button"
-            class="notice-row__read"
-            title="标为已读"
-            aria-label="标为已读"
-            @click.stop="markRead(item)"
-          >
-            <IconifyIconOffline :icon="CheckIcon" />
-            <span>标为已读</span>
-          </button>
-        </li>
-      </ul>
-      <p v-else class="notice-page__state">{{ activeSegment.emptyText }}</p>
-    </template>
+    </NotificationHubShell>
   </div>
 </template>
 
 <script setup lang="ts">
-import { useRouter } from "vue-router";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
+import NotificationHubShell from "@/components/NotificationHubShell/index.vue";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import CheckIcon from "~icons/ep/check";
 import { useNotificationCenter } from "./composables/useNotificationCenter";
 import NotificationSignalBlock from "./components/NotificationSignalBlock.vue";
 
 defineOptions({ name: "Notifications" });
-
-const router = useRouter();
-const goSettings = () => {
-  void router.push("/settings/notifications");
-};
-/** 提醒中心（源 CNB #1684 二轮）：用户「提醒中心页没有入口吗」——消息中心是最自然的落点 */
-const goAlertCenter = () => {
-  void router.push("/asset/alert-center");
-};
 
 const {
   loading,
@@ -142,33 +130,24 @@ const {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/breakpoints" as bp;
+
 .notice-page {
   max-width: 720px;
-  padding: var(--space-6) var(--space-standard) var(--space-12);
+  min-height: 100%;
+  padding-top: var(--space-5);
   margin: 0 auto;
 
-  &__head {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: var(--space-4);
+  /* 与 PageHeaderBar 的窄屏内边距（--space-compact）对齐，避免窄屏左缘错开 */
+  @include bp.below("md") {
+    &__body {
+      padding-right: var(--space-compact);
+      padding-left: var(--space-compact);
+    }
   }
 
-  /* 三颗次级按钮：窄屏换行，不横向滚动 */
-  &__head-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    align-items: center;
-    justify-content: flex-end;
-  }
-
-  &__title {
-    font-size: var(--text-title);
-    font-weight: 500;
-    color: var(--text-primary);
+  &__body {
+    padding: var(--space-4) var(--space-standard) var(--space-12);
   }
 
   &__signals {
@@ -185,10 +164,6 @@ const {
   &__action {
     --el-button-border-color: var(--border-default);
     --el-button-hover-border-color: var(--brand-700);
-  }
-
-  &__action + &__action {
-    margin-left: 0;
   }
 
   &__state {

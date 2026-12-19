@@ -64,6 +64,8 @@ export interface NotificationListData {
   total: number;
   /** 未读**组数**：已扣过期、已按业务键折叠。红点、分段数字、列表共用这一个口径 */
   unread_count: number;
+  /** 未读自选提醒触发组数（只读统计，与未读同源；提醒规则页签徽章用） */
+  watchlist_alert_unread_count?: number;
   /** 三段计数：待办 / 提醒 / 归档。分段标签上的数字必须用它，不在本地 filter */
   counts?: { todo: number; fyi: number; archive: number };
   /** 首页横栏候选：最高优先级的 1 条未读，无未读时为 null */
@@ -80,6 +82,8 @@ export interface NotificationListResponse {
 export interface UnreadCountResponse {
   data: {
     unread_count: number;
+    /** 未读自选提醒触发组数（只读，与 unread_count 同源；提醒规则页签徽章用） */
+    watchlist_alert_unread_count?: number;
   };
   message?: string;
 }
