@@ -89,6 +89,12 @@ export function useAlertTargetPicker(quota: () => WatchlistAlertQuota | null) {
         ? Infinity
         : Math.max(0, limit.value - picked.value.length);
     const toAdd = pool.filter(t => !pickedSymbols.value.has(t.symbol));
+    if (room === 0) {
+      // 额度已经用光（本页一只都加不进来）。不写「只够再选 0 只」——
+      // 那句话读起来像「还能选 0 只」的绕口令，用户看到的是「点了没反应」。
+      ElMessage.warning(`本次最多可选 ${limit.value} 只（受剩余提醒额度限制）`);
+      return;
+    }
     if (room < toAdd.length) {
       ElMessage.warning(
         `剩余额度只够再选 ${room} 只，已选前 ${room} 只（受剩余提醒额度限制）`
