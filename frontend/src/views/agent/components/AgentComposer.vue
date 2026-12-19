@@ -61,7 +61,7 @@
           type="textarea"
           :rows="1"
           :autosize="{ minRows: 1, maxRows: 6 }"
-          placeholder="问一句账户里的数字，Enter 发送，Shift+Enter 换行"
+          placeholder="问持仓、收益或交易，Enter 发送，Shift+Enter 换行"
           aria-label="向账本精灵提问"
           @keydown="onKeydown"
         />

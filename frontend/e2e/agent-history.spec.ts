@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/test";
+import { stubCapabilities } from "./support/capabilities";
 import { injectSupabaseSession } from "./support/session";
 
 /**
@@ -6,10 +7,15 @@ import { injectSupabaseSession } from "./support/session";
  *
  * 与 agent-chat.spec.ts 同因 mock：本仓 E2E 取舍是「不依赖后端」（见
  * playwright.config.ts）。这里验证**前端**接线：
- * - 桌面端左栏常驻，首屏即拉列表（不再有「展开才请求」这回事）；
+ * - 桌面端左栏可展开，展开即拉列表（不再有「展开才请求」这回事）；
  * - 窄屏左栏**不挂载**（v-if，不是 CSS 隐藏），所以仍然零请求；点页头「历史」开抽屉；
  * - 点击条目回放原文、抽屉自动收起；新对话复位。
  * 端点真实行为由 backend/tests/domains/test_agent_sessions.py 覆盖。
+ *
+ * ⚠️ 2026-12-19 口径变化：左栏默认形态改为**随视口自适应**（`useAgentRail`）——
+ * <2xl(1536) 默认收起、≥2xl 默认展开，用户显式点过之后才以他的选择为准。
+ * 故本文件里 1080/1280/1440 三档都必须先点「会话记录」把左栏展开，再断言内容；
+ * 收起态的「零请求」也顺带成了断言（v-if 不挂载 ⇒ 一次列表请求都不发）。
  */
 
 /** 列表信封：分页家规 {data,total,page,per_page}；preview 故意避开示例问题文案，避免定位歧义。
@@ -66,7 +72,13 @@ const detailEnvelope = {
 };
 
 test.describe("历史会话（常驻左栏 / 窄屏抽屉）", () => {
-  test("桌面：左栏常驻首屏即加载 → 点击回放 → 新对话复位", async ({
+  // 能力目录自 #3743 起是后端单一真源，E2E 不带后端 ⇒ 不打桩时空态目录恒空
+  // （「新对话」回空态、删除会话后回落空态两处断言都依赖它）。
+  test.beforeEach(async ({ page }) => {
+    await stubCapabilities(page);
+  });
+
+  test("桌面 <2xl：默认收起（零请求）→ 点会话记录展开即加载 → 点击回放 → 新对话复位", async ({
     page,
     context,
     baseURL
@@ -90,8 +102,13 @@ test.describe("历史会话（常驻左栏 / 窄屏抽屉）", () => {
     await page.goto("/#/agent/chat");
     await expect(page).toHaveURL(/#\/agent\/chat/);
 
-    // 桌面端左栏常驻：不再需要点「历史」开关，首屏就应该看见列表
+    // <2xl 默认收起（2026-12-19 自适应口径）：左栏不挂载 ⇒ 一条列表请求都不发
     const rail = page.locator(".agent-rail");
+    await expect(rail).toHaveCount(0);
+    expect(listCalls).toBe(0);
+
+    // 点页头「会话记录」展开左栏 → 列表请求首屏发出
+    await page.getByRole("button", { name: "会话记录", exact: true }).click();
     await expect(rail).toBeVisible();
     await expect(rail.getByText("历史会话", { exact: true })).toBeVisible();
     await expect(page.getByText("核对白酒持仓成本与浮亏")).toBeVisible();
@@ -187,6 +204,9 @@ test.describe("历史会话（常驻左栏 / 窄屏抽屉）", () => {
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/#/agent/chat");
+
+    // <2xl 默认收起：搜索框在左栏里，先展开
+    await page.getByRole("button", { name: "会话记录", exact: true }).click();
     await expect(page.getByText("2 条")).toBeVisible();
 
     await page.getByLabel("搜索历史会话").fill("白酒");
@@ -315,8 +335,11 @@ test.describe("历史会话（常驻左栏 / 窄屏抽屉）", () => {
    *
    * 判据是「节点消失」而不是「宽度归零」：宽度为 0 的栏里那串 button 仍在 Tab 序里，
    * 键盘用户会掉进一个看不见的区域——所以用 v-if，不是 CSS 折叠。
+   *
+   * 视口取 1600（≥2xl）：这是**默认展开**的一档，才谈得上「收起 → 再点恢复」。
+   * <2xl 的默认收起 + 点开，由本文件第一条用例覆盖。
    */
-  test("桌面：左栏可收起 → aria-expanded 跟随 → 再点恢复", async ({
+  test("桌面 ≥2xl：默认展开 → 收起 → aria-expanded 跟随 → 再点恢复", async ({
     page,
     context,
     baseURL
@@ -327,7 +350,7 @@ test.describe("历史会话（常驻左栏 / 窄屏抽屉）", () => {
       await route.fulfill({ json: listEnvelope });
     });
 
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize({ width: 1600, height: 900 });
     await page.goto("/#/agent/chat");
 
     const rail = page.locator(".agent-rail");
@@ -336,7 +359,7 @@ test.describe("历史会话（常驻左栏 / 窄屏抽屉）", () => {
       exact: true
     });
 
-    // 默认展开（不改既有默认契约）：列表在、按钮报 true
+    // ≥2xl 默认展开：列表在、按钮报 true
     await expect(rail).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
 
@@ -398,6 +421,8 @@ test.describe("历史会话（常驻左栏 / 窄屏抽屉）", () => {
     await page.goto("/#/agent/chat");
 
     const rail = page.locator(".agent-rail");
+    // <2xl 默认收起：先点开会话记录（列表在左栏里）
+    await page.getByRole("button", { name: "会话记录", exact: true }).click();
     await expect(rail.getByText("核对白酒持仓成本与浮亏")).toBeVisible();
 
     // 先回放这一条，让它成为「当前会话」——只有删当前会话才走回落分支
@@ -466,6 +491,8 @@ test.describe("历史会话（常驻左栏 / 窄屏抽屉）", () => {
     await page.setViewportSize({ width: 1080, height: 700 });
     await page.goto("/#/agent/chat");
     const rail = page.locator(".agent-rail");
+    // <2xl 默认收起：先点开会话记录，左栏才挂载
+    await page.getByRole("button", { name: "会话记录", exact: true }).click();
     await expect(rail).toBeVisible();
     await expect(page.getByText("1 条")).toBeVisible();
 
@@ -496,6 +523,10 @@ test.describe("历史会话（常驻左栏 / 窄屏抽屉）", () => {
    * 旧口径岛恒 1188 + 对话列上限 880：rail 撤走后 .chat-column 仍在 1140 的
    * body 里按 880 居中，省下的 232px 变成两侧死区而非对话面积。
    * 判据只量几何：同一视口收起前后比宽度，收起后必须变宽且超过原 880 上限。
+   *
+   * ⚠️ 2026-12-19 起 <2xl 的**默认**就是收起态，所以顺序改为「先量收起态，
+   * 再点开展开态」：量到的仍是同一对状态，只是起点跟默认形态一致。
+   * 展开态上限仍按 880 钉（此时挂 --solo 的只有收起态）。
    */
   test("桌面：收起左栏把宽度还给对话列，不是留白", async ({
     page,
@@ -507,15 +538,28 @@ test.describe("历史会话（常驻左栏 / 窄屏抽屉）", () => {
     // 本用例不关心会话数据，不 mock 列表接口；后端不在本地时 `load` 会一直挂着，
     // 几何量测只需 DOM 就绪（同文件其它用例 mock 了接口才用默认 waitUntil）。
     await page.goto("/#/agent/chat", { waitUntil: "domcontentloaded" });
-    await expect(page.locator(".agent-rail")).toBeVisible();
-
-    const expanded = (await page.locator(".chat-column").boundingBox())!.width;
-    await page.getByRole("button", { name: "会话记录", exact: true }).click();
+    // 先等页面真的挂载完（等输入框）：否则 toHaveCount(0) 会在 Vue 还没渲染时
+    // 立刻通过，紧接着的 boundingBox() 拿到 null
+    await expect(page.getByPlaceholder(/Enter 发送/)).toBeVisible();
+    // 1440 < 2xl：默认收起（左栏不挂载）
     await expect(page.locator(".agent-rail")).toHaveCount(0);
-
     const collapsed = (await page.locator(".chat-column").boundingBox())!.width;
+
+    const toggle = page.getByRole("button", { name: "会话记录", exact: true });
+    await toggle.click();
+    await expect(page.locator(".agent-rail")).toBeVisible();
+    const expanded = (await page.locator(".chat-column").boundingBox())!.width;
+
+    // 收起态必须比展开态更宽、且突破展开态 880 的上限（否则就是被居中留白吃掉）
     expect(expanded).toBeLessThanOrEqual(880);
     expect(collapsed).toBeGreaterThan(expanded);
     expect(collapsed).toBeGreaterThan(880);
+
+    // 再点收起回到默认态：节点移除、宽度回到同一值（复位不是单向）
+    await toggle.click();
+    await expect(page.locator(".agent-rail")).toHaveCount(0);
+    const collapsedAgain = (await page.locator(".chat-column").boundingBox())!
+      .width;
+    expect(Math.round(collapsedAgain)).toBe(Math.round(collapsed));
   });
 });

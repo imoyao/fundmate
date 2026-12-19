@@ -60,6 +60,22 @@ async function settle(page: Page): Promise<void> {
   await page.waitForTimeout(250);
 }
 
+/**
+ * 展开左栏（2026-12-19 起 <2xl 默认收起，见 `useAgentRail`）。
+ *
+ * 本文件的几何契约大多以「左栏展开」为基线：会话条目在左栏里、1440 下对话列
+ * 上限 880 也只在展开态成立（收起态换 `--solo` 档，上限 1200）。
+ * 显式点开而不是靠默认值：默认形态是随视口变的，把它写进用例只会让断言
+ * 依赖「测试跑在哪个分辨率」。
+ */
+async function openRail(page: Page): Promise<void> {
+  const rail = page.locator(".agent-rail");
+  if ((await rail.count()) === 0) {
+    await page.getByRole("button", { name: "会话记录", exact: true }).click();
+  }
+  await expect(rail).toBeVisible();
+}
+
 test("空态：消息列不自成滚动容器（只有外层一条）", async ({
   page,
   context,
@@ -75,6 +91,7 @@ test("空态：消息列不自成滚动容器（只有外层一条）", async ({
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/agent/chat");
+  await openRail(page);
   await expect(page.getByText("7 条")).toBeVisible();
 
   const overflowY = await page.evaluate(
@@ -116,6 +133,7 @@ test("长会话：滚到顶后 dock 仍贴视口底", async ({ page, context, ba
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/agent/chat");
+  await openRail(page);
   await expect(page.getByText("7 条")).toBeVisible();
   await page.locator(".session-history__item").first().click();
   await expect(
@@ -186,6 +204,7 @@ test("输入框不随内容量漂移：空态与单轮会话的胶囊位置相�
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/agent/chat");
+  await openRail(page);
   await expect(page.getByText("7 条")).toBeVisible();
   await expect(page.locator(".recon-banner")).toHaveCount(0);
   await settle(page);
@@ -237,6 +256,7 @@ test("对账横幅出现时：外层不多出滚动条，贴底输入区不位�
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/agent/chat");
+  await openRail(page);
   await expect(page.getByText("7 条")).toBeVisible();
   await expect(page.locator(".recon-banner")).toHaveCount(0);
   await settle(page);
@@ -367,6 +387,9 @@ test("页头与对话列同轴、列宽 880、输入区单胶囊（2026-12 比�
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/#/agent/chat");
   await expect(page.getByPlaceholder(/Enter 发送/)).toBeVisible();
+  // 列宽 880 是「左栏展开」档的上限；<2xl 默认收起会切到 --solo 档（1200），
+  // 故先显式展开，量到的才是本条要钉的那一档
+  await openRail(page);
   await settle(page);
 
   const box = await page.evaluate(() => {
