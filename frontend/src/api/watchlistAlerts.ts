@@ -11,19 +11,29 @@ import type { ApiResponse } from "@/api/types";
  */
 
 export type WatchlistAlertType =
-  "PRICE_UP" | "PRICE_DOWN" | "CHANGE_PCT" | "DRAWDOWN";
+  | "PRICE_UP"
+  | "PRICE_DOWN"
+  | "CHANGE_PCT"
+  | "CHANGE_UP"
+  | "DRAWDOWN"
+  | "HOLDING_RETURN_UP"
+  | "HOLDING_RETURN_DOWN";
 
-/** 幅度类（可在家庭默认里配置的类型；到价是逐标的） */
-export type WatchlistMagnitudeType = "CHANGE_PCT" | "DRAWDOWN";
+/** 幅度类（可在家庭默认里配置的类型；到价与持有收益率是逐标的） */
+export type WatchlistMagnitudeType = "CHANGE_PCT" | "CHANGE_UP" | "DRAWDOWN";
 
 export interface WatchlistAlertRule {
   id: number;
   item_id: number;
   alert_type: WatchlistAlertType;
-  /** 到价：元；幅度类：百分比正数（5 表示 5%） */
+  /** 到价：元；幅度/持有收益率：百分比正数（5 表示 5%） */
   threshold_value: number;
   is_active: boolean;
   last_triggered_at: string | null;
+  /** 再次提醒步进（百分点，仅持有收益率类） */
+  step_pct?: number | null;
+  /** 上次触发时的持有收益率（%，步进状态机） */
+  last_triggered_value?: number | null;
   symbol?: string;
   name?: string;
   asset_type?: string | null;
@@ -58,6 +68,25 @@ export interface WatchlistAlertSettingsPayload {
   defaults: Record<WatchlistMagnitudeType, WatchlistAlertDefaults>;
 }
 
+/** 持仓与持有收益率快照（overview 下发；无持仓时 has_holding=false） */
+export interface WatchlistAlertHolding {
+  has_holding: boolean;
+  quantity: number | null;
+  cost_price: number | null;
+  return_pct: number | null;
+}
+
+/** 最近触发记录（`GET /api/watchlist/alerts/history/`） */
+export interface WatchlistAlertHistoryItem {
+  id: number;
+  title: string;
+  body: string | null;
+  level: string;
+  source_key: string | null;
+  created_at: string | null;
+  is_read: boolean;
+}
+
 export interface WatchlistItemAlerts {
   item: {
     id: number;
@@ -90,6 +119,7 @@ export function upsertItemAlert(
     alert_type: WatchlistAlertType;
     threshold_value: number;
     is_active?: boolean;
+    step_pct?: number | null;
   }
 ) {
   return http.request<ApiResponse<WatchlistAlertRule>>(
@@ -101,7 +131,11 @@ export function upsertItemAlert(
 
 export function patchAlert(
   alertId: number,
-  data: { threshold_value?: number; is_active?: boolean }
+  data: {
+    threshold_value?: number;
+    is_active?: boolean;
+    step_pct?: number | null;
+  }
 ) {
   return http.request<ApiResponse<WatchlistAlertRule>>(
     "patch",
@@ -155,10 +189,13 @@ export interface WatchlistAlertOverviewRow {
     name: string;
     asset_type?: string | null;
     venue?: string | null;
+    /** 预设模板分类：stock / mixed / bond（后端按资产类型 + 基金类型推断） */
+    preset_category?: "stock" | "mixed" | "bond" | null;
   };
   rules: WatchlistAlertRule[];
   effective: Record<WatchlistMagnitudeType, WatchlistAlertEffective>;
   quote: WatchlistAlertQuote;
+  holding?: WatchlistAlertHolding | null;
   /** 该品类是否有行情（经理 / 投顾组合没有 ⇒ 不渲染「距现价多远」） */
   has_quote: boolean;
 }
@@ -188,4 +225,11 @@ export function getAlertOverview() {
     "get",
     "/api/watchlist/alerts/overview/"
   );
+}
+
+/** 最近触发记录（只读，取本家庭 watchlist_alert 来源的站内通知） */
+export function getAlertHistory(limit = 20) {
+  return http.request<
+    ApiResponse<{ items: WatchlistAlertHistoryItem[]; limit: number }>
+  >("get", "/api/watchlist/alerts/history/", { params: { limit } });
 }

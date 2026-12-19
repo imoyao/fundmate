@@ -6,18 +6,31 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  ALERT_PRESET_TEMPLATES,
   filterAlertRows,
   identityOf,
+  inactiveRuleSummary,
   isConfiguredRow,
+  isFamilyAlertType,
   marketBadgeOf,
+  presetNewRuleCount,
+  presetPreselectedIds,
+  presetRuleSummary,
+  presetTemplateOf,
   quotaBlocksAdd,
   quotaView,
+  resolvePresetCategory,
+  ruleDeleteActionText,
+  ruleStatusOf,
+  ruleStatusText,
   selectableLimit,
   distanceOf,
   drawdownDistance,
   hasAnyRule,
+  holdingReturnDistance,
   pctDistance,
   priceDistance,
+  riseDistance,
   ruleChipText,
   sourceLabel,
   summarizeRules,
@@ -418,5 +431,235 @@ describe("额度分层反馈（ui-ux 第 4 条：进度 + 渐进提示 + 满额�
     expect(
       selectableLimit({ used: 10, limit: 10, remaining: 0, is_paid: false })
     ).toBe(0);
+  });
+});
+
+describe("单日涨幅与持有收益率提醒（2026-12-19）", () => {
+  it("riseDistance 只报上涨方向：越线 / 还差多少", () => {
+    const hit = riseDistance(5, quote(106, 100));
+    expect(hit?.reached).toBe(true);
+    expect(hit?.text).toContain("已越过");
+    const miss = riseDistance(5, quote(102, 100));
+    expect(miss?.reached).toBe(false);
+    expect(miss?.text).toContain("今日涨 2.00%");
+    expect(miss?.text).toContain("还差 3.00 个百分点");
+    expect(riseDistance(5, quote(100, null))).toBeNull();
+  });
+
+  it("holdingReturnDistance 按持仓收益率与阈值比方向", () => {
+    const holding = {
+      has_holding: true,
+      quantity: 100,
+      cost_price: 10,
+      return_pct: 10
+    };
+    const up = holdingReturnDistance("HOLDING_RETURN_UP", 20, holding);
+    expect(up?.reached).toBe(false);
+    expect(up?.text).toContain("+10.00%");
+    expect(up?.text).toContain("+20.00%");
+    expect(up?.text).toContain("还差 10.00 个百分点");
+
+    const down = holdingReturnDistance("HOLDING_RETURN_DOWN", 10, {
+      ...holding,
+      return_pct: -15
+    });
+    expect(down?.reached).toBe(true);
+    expect(down?.text).toContain("已越过");
+    expect(down?.text).toContain("-10.00%");
+  });
+
+  it("无持仓 / 缺收益率 ⇒ null（不拿 0 兜底）", () => {
+    expect(
+      holdingReturnDistance("HOLDING_RETURN_UP", 20, {
+        has_holding: false,
+        quantity: null,
+        cost_price: null,
+        return_pct: null
+      })
+    ).toBeNull();
+    expect(holdingReturnDistance("HOLDING_RETURN_DOWN", 10, null)).toBeNull();
+  });
+
+  it("distanceOf 统一入口支持单日涨幅与持有收益率", () => {
+    expect(distanceOf("CHANGE_UP", 5, quote(106, 100))?.reached).toBe(true);
+    expect(
+      distanceOf("HOLDING_RETURN_UP", 20, quote(100, 100), "stock", {
+        has_holding: true,
+        quantity: 100,
+        cost_price: 10,
+        return_pct: 25
+      })?.reached
+    ).toBe(true);
+  });
+});
+
+describe("规则生命周期状态（已触发 / 已停用）", () => {
+  it("ruleStatusOf 三态：生效中 / 已触发（有 last_triggered_at）/ 已停用", () => {
+    expect(ruleStatusOf(rule("PRICE_UP", 110, true))).toBe("active");
+    expect(ruleStatusOf(rule("PRICE_UP", 110, false))).toBe("disabled");
+    const triggered: WatchlistAlertRule = {
+      ...rule("PRICE_UP", 110, false),
+      last_triggered_at: "2026-12-19T10:30:00"
+    };
+    expect(ruleStatusOf(triggered)).toBe("triggered");
+    expect(ruleStatusText(triggered)).toContain("已触发 · ");
+    expect(ruleStatusText(triggered)).toContain("2026-12-19 10:30");
+    expect(ruleStatusText(rule("PRICE_UP", 110, false))).toBe("已停用");
+  });
+
+  it("inactiveRuleSummary 把停用 / 已触发规则列出来（不随生效摘要消失）", () => {
+    const out = inactiveRuleSummary([
+      {
+        ...rule("PRICE_UP", 110, false),
+        last_triggered_at: "2026-12-19T10:30:00"
+      },
+      rule("HOLDING_RETURN_UP", 20, false)
+    ]);
+    expect(out).toHaveLength(2);
+    expect(out[0].text).toContain("涨到 110.00 元");
+    expect(out[0].text).toContain("已触发");
+    expect(out[1].text).toContain("已停用");
+  });
+
+  it("停用规则也算已设提醒（触发后停用的行不从列表消失）", () => {
+    expect(
+      isConfiguredRow({
+        rules: [rule("PRICE_UP", 110, false)],
+        effective: effOff
+      })
+    ).toBe(true);
+  });
+
+  it("删除文案：幅度类删的是覆盖行 ⇒ 恢复默认；到价 / 持有收益率 ⇒ 删除", () => {
+    expect(isFamilyAlertType("CHANGE_UP")).toBe(true);
+    expect(isFamilyAlertType("DRAWDOWN")).toBe(true);
+    expect(isFamilyAlertType("PRICE_UP")).toBe(false);
+    expect(isFamilyAlertType("HOLDING_RETURN_UP")).toBe(false);
+    expect(ruleDeleteActionText("CHANGE_PCT")).toBe("恢复默认");
+    expect(ruleDeleteActionText("PRICE_DOWN")).toBe("删除");
+    expect(ruleDeleteActionText("HOLDING_RETURN_DOWN")).toBe("删除");
+  });
+});
+
+describe("摘要新增类型与步进文案", () => {
+  it("summarizeRules 顺序含单日涨幅与持有收益率，并带出步进", () => {
+    const eff: AlertEffectiveSummary = {
+      CHANGE_PCT: {
+        is_enabled: true,
+        threshold_value: 5,
+        window_days: null,
+        source: "family"
+      },
+      CHANGE_UP: {
+        is_enabled: true,
+        threshold_value: 5,
+        window_days: null,
+        source: "family"
+      },
+      DRAWDOWN: {
+        is_enabled: false,
+        threshold_value: 10,
+        window_days: 60,
+        source: "off"
+      }
+    };
+    const holdingRule: WatchlistAlertRule = {
+      ...rule("HOLDING_RETURN_UP", 20),
+      id: 9,
+      step_pct: 10,
+      last_triggered_at: "2026-12-19T10:30:00"
+    };
+    const out = summarizeRules([holdingRule], eff);
+    expect(out.map(r => r.alertType)).toEqual([
+      "CHANGE_PCT",
+      "CHANGE_UP",
+      "HOLDING_RETURN_UP"
+    ]);
+    const chip = ruleChipText(out[2], "stock");
+    expect(chip).toContain("持有收益率涨到 20%");
+    expect(chip).toContain("每再涨 10% 再提醒");
+    expect(out[2].lastTriggeredAt).toBe("2026-12-19T10:30:00");
+  });
+});
+
+describe("预设模板（股票类 / 混合类 / 债券类）", () => {
+  it("三类模板阈值各自不同，债券类最严（1 个点）", () => {
+    expect(ALERT_PRESET_TEMPLATES.stock.rules).toEqual([
+      { alertType: "CHANGE_PCT", threshold: 5 },
+      { alertType: "CHANGE_UP", threshold: 5 },
+      { alertType: "DRAWDOWN", threshold: 20 }
+    ]);
+    expect(ALERT_PRESET_TEMPLATES.bond.rules).toEqual([
+      { alertType: "CHANGE_PCT", threshold: 1 },
+      { alertType: "CHANGE_UP", threshold: 1 },
+      { alertType: "DRAWDOWN", threshold: 5 }
+    ]);
+    expect(presetTemplateOf("mixed").rules.map(r => r.threshold)).toEqual([
+      3, 3, 12
+    ]);
+  });
+
+  it("presetRuleSummary 展示会写入的阈值", () => {
+    const text = presetRuleSummary(ALERT_PRESET_TEMPLATES.stock);
+    expect(text).toContain("单日跌幅 5%");
+    expect(text).toContain("单日涨幅 5%");
+    expect(text).toContain("自高点回撤 20%");
+  });
+
+  it("resolvePresetCategory 优先后端 preset_category，缺省按资产类型兜底", () => {
+    expect(
+      resolvePresetCategory({
+        item: { asset_type: "fund", preset_category: "bond" }
+      })
+    ).toBe("bond");
+    expect(resolvePresetCategory({ item: { asset_type: "bond" } })).toBe(
+      "bond"
+    );
+    expect(resolvePresetCategory({ item: { asset_type: "etf" } })).toBe(
+      "stock"
+    );
+    expect(resolvePresetCategory({ item: { asset_type: "fund" } })).toBe(
+      "mixed"
+    );
+  });
+
+  it("presetNewRuleCount 只数新增（覆盖既有规则不占额度）", () => {
+    const rows = [
+      {
+        item: { id: 1 },
+        rules: [rule("CHANGE_PCT", 5)]
+      },
+      {
+        item: { id: 2 },
+        rules: []
+      }
+    ];
+    const template = ALERT_PRESET_TEMPLATES.mixed;
+    expect(presetNewRuleCount(rows, [1], template)).toBe(2);
+    expect(presetNewRuleCount(rows, [1, 2], template)).toBe(5);
+  });
+
+  it("presetPreselectedIds 按模板分类预选同类标的", () => {
+    const rows = [
+      {
+        item: {
+          id: 1,
+          asset_type: "stock",
+          preset_category: "stock" as const
+        }
+      },
+      {
+        item: {
+          id: 2,
+          asset_type: "fund",
+          preset_category: "bond" as const
+        }
+      },
+      {
+        item: { id: 3, asset_type: "bond", preset_category: "bond" as const }
+      }
+    ];
+    expect(presetPreselectedIds(rows, "bond")).toEqual([2, 3]);
+    expect(presetPreselectedIds(rows, "mixed")).toEqual([]);
   });
 });

@@ -14,6 +14,7 @@ defineOptions({ name: "AlertFamilyCard" });
 
 export interface AlertFamilyDraft {
   CHANGE_PCT: { is_enabled: boolean; threshold_value: number };
+  CHANGE_UP: { is_enabled: boolean; threshold_value: number };
   DRAWDOWN: {
     is_enabled: boolean;
     threshold_value: number;
@@ -54,6 +55,20 @@ const router = useRouter();
           :min="0.5"
           :max="50"
           :disabled="!family.CHANGE_PCT.is_enabled"
+        />
+        <span class="afc-row__unit">% 以上</span>
+      </div>
+      <div class="afc-row">
+        <span class="afc-row__label">单日涨幅</span>
+        <el-switch v-model="family.CHANGE_UP.is_enabled" />
+        <el-input-number
+          v-model="family.CHANGE_UP.threshold_value"
+          class="afc-row__num"
+          :controls="false"
+          :precision="2"
+          :min="0.5"
+          :max="50"
+          :disabled="!family.CHANGE_UP.is_enabled"
         />
         <span class="afc-row__unit">% 以上</span>
       </div>
