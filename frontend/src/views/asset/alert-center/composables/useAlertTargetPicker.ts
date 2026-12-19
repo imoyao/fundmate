@@ -59,6 +59,18 @@ export function useAlertTargetPicker(quota: () => WatchlistAlertQuota | null) {
   }
 
   /**
+   * 该页签「选了一部分」——全选框走 indeterminate 半选态。
+   * 典型场景：额度封顶（本页 10 只、只剩 2 条额度），全选后本页只勾上 2 只，
+   * 若仍画成「未选中」会让人以为全选没生效。
+   */
+  function partiallyPickedOf(pageSymbols: string[]): boolean {
+    return (
+      pageSymbols.some(s => pickedSymbols.value.has(s)) &&
+      !allPickedOf(pageSymbols)
+    );
+  }
+
+  /**
    * 全选本页（checked=已全选时改为取消本页）。
    * `pool` 是当前页签的候选（顺序即展示顺序），`pageSymbols` 是它的 symbol 列表。
    */
@@ -91,6 +103,7 @@ export function useAlertTargetPicker(quota: () => WatchlistAlertQuota | null) {
     limit,
     isPicked,
     allPickedOf,
+    partiallyPickedOf,
     toggle,
     toggleSelectAll,
     clear
