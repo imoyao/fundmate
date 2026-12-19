@@ -75,13 +75,13 @@ def test_build_signal_message_fields():
         to_action='reduce',
         as_of=D1,
     )
-    assert title == '趋势跟踪：沪深300 跌破短期线、长期线上方'
+    assert title == '趋势跟踪：沪深300 跌破短期线、趋势走弱'
     assert '按 2026-11-28 的净值判定' in body
     assert '沪深300（000300）' in body
     assert '「趋势跟踪」规则下' in body
-    assert '由「站上短期线、趋势待确认」变为「跌破短期线、长期线上方」' in body
+    assert '由「站上短期线、趋势待确认」变为「跌破短期线、趋势走弱」' in body
     # 规则解释（与页面 ACTION_EXPLAINS 同一句）必须带出来，用户才能自己复算
-    assert '净值跌破 20 日线，但仍高于 60 日线' in body
+    assert '跌破 20 日线仍在 60 日线上，或连续跌破 60 日线未满 5 日' in body
     assert '不是买卖建议' in body
     assert '同一状态持续期间不再重复提醒' in body
     # 页面指路：消息点不进去时，至少告诉用户去哪看现场
@@ -105,6 +105,7 @@ def test_build_signal_message_carries_nav_and_slow_ma():
     assert '按 2026-11-28 的净值 1.1234（60 日线 1.1567）' in body
     # 带 facts 时不再出现「净值判定」这种不含数字的句式
     assert '净值判定' not in body
+    assert '净值连续 5 日低于 60 日线，该规则认定原趋势结束' in body
     assert len(body) <= 500
 
 
@@ -133,7 +134,7 @@ def test_sell_title_uses_display_name_not_contract_word():
     )
     assert title == '趋势跟踪：中证500 跌破长期线'
     assert '离场区间' not in title and '离场区间' not in body
-    assert '由「跌破短期线、长期线上方」变为「跌破长期线」' in body
+    assert '由「跌破短期线、趋势走弱」变为「跌破长期线」' in body
 
 
 def test_build_signal_message_falls_back_to_symbol_when_name_missing():
@@ -211,8 +212,8 @@ def test_two_strategies_on_same_symbol_yield_two_candidates():
     # 标题必须带各自的策略名，否则两条消息看起来一模一样
     titles = {c['title'] for c in candidates}
     assert titles == {
-        '趋势跟踪：沪深300 跌破短期线、长期线上方',
-        '波段交易：沪深300 跌破短期线、长期线上方',
+        '趋势跟踪：沪深300 跌破短期线、趋势走弱',
+        '波段交易：沪深300 跌破短期线、趋势走弱',
     }
 
 
@@ -381,7 +382,7 @@ def test_module_constants_match_design():
     }
     # 消息用的是显示名（与前端 ACTION_DISPLAY/ACTION_EXPLAINS 逐字一致，由跨语言测试钉住）
     assert sa.ACTION_DISPLAY['sell'] == '跌破长期线'
-    assert sa.ACTION_DISPLAY['reduce'] == '跌破短期线、长期线上方'
+    assert sa.ACTION_DISPLAY['reduce'] == '跌破短期线、趋势走弱'
     assert '60 日线' in sa.ACTION_EXPLAINS['sell']
 
 

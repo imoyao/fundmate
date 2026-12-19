@@ -18,6 +18,16 @@ import type {
  * 并由 `backend/tests/services/strategy_engine/test_signal_alerts_copy.py` 逐字比对。
  */
 
+/**
+ * 策略诊断卡的口径说明（含 2026-12-19 回测警示）。
+ *
+ * 20/60 单日跌破在持仓样本中年触发 5.71 次，33.5% 卖出落在买入后 7 天内并触发
+ * 1.5% 惩罚性赎回费，扣费后跑输一直持有 29.7 个百分点；连续 5 日确认把短持有卖出
+ * 降到 0.9%。完整口径见 docs/working-notes/strategy-trend-backtest-2026-12-19.md。
+ */
+export const STRATEGY_DIAGNOSIS_INFO =
+  "诊断由既定规则对已有行情自动跑出，描述的是「哪条规则此刻成立」，不是操作建议。趋势跟踪按 20/60 日均线判定：回测显示单日跌破慢线易出假信号，约三分之一卖出落在买入后 7 天内并触发 1.5% 惩罚性赎回费，扣费后跑输一直持有；默认改为连续 5 日跌破慢线才认定趋势结束。历史回测不代表未来收益，行为画像只统计你自己的历史交易。";
+
 /** action → 中性状态词。描述「规则落在哪个区间」，不带任何祈使语气 */
 export const ACTION_LABELS: Record<SignalAction, string> = {
   buy: "买入区间",
@@ -36,7 +46,7 @@ export const ACTION_LABELS: Record<SignalAction, string> = {
 export const ACTION_DISPLAY: Record<SignalAction, string> = {
   buy: "强于两条均线",
   hold: "站上短期线、趋势待确认",
-  reduce: "跌破短期线、长期线上方",
+  reduce: "跌破短期线、趋势走弱",
   sell: "跌破长期线",
   watch: "暂不判定"
 };
@@ -49,8 +59,8 @@ export const ACTION_DISPLAY: Record<SignalAction, string> = {
 export const ACTION_EXPLAINS: Record<SignalAction, string> = {
   buy: "净值在 20 日线上，且 20 日线高于 60 日线（趋势成立）",
   hold: "净值回到 20 日线上，但 20 日线仍低于 60 日线",
-  reduce: "净值跌破 20 日线，但仍高于 60 日线（走弱）",
-  sell: "净值跌破 60 日线，该规则认定原趋势结束",
+  reduce: "跌破 20 日线仍在 60 日线上，或连续跌破 60 日线未满 5 日",
+  sell: "净值连续 5 日低于 60 日线，该规则认定原趋势结束",
   watch: "净值样本不足 60 个交易日，不下结论"
 };
 

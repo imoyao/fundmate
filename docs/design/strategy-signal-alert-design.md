@@ -513,8 +513,8 @@ StrategyDiagnosisCard.vue（105 → ~135 行，只做四态分派与布局）
 | 常量 | 键 → 值 | 用途 |
 |---|---|---|
 | `ACTION_LABELS` | `buy→买入区间` … `watch→观望` | 状态词（**中性，不改**，后端契约）；2026-12-11 起**只用于筛选标签与跨语言比对**，站内消息改用显示名（#3556） |
-| `ACTION_DISPLAY` | `reduce→跌破短期线、长期线上方` 等 5 行 | 状态词的人话显示名（4.2 表）；后端 `signal_alerts.py` 有同内容第二份，由 `test_signal_alerts_copy.py` 逐字比对 |
-| `ACTION_EXPLAINS` | 5 行 ≤40 字解释 | 点击展开；消息正文的破折号解释句也取它 |
+| `ACTION_DISPLAY` | `reduce→跌破短期线、趋势走弱` 等 5 行 | 状态词的人话显示名（4.2 表）；后端 `signal_alerts.py` 有同内容第二份，由 `test_signal_alerts_copy.py` 逐字比对 |
+| `ACTION_EXPLAINS` | 5 行 ≤40 字解释（含 5 日卖出确认） | 点击展开；消息正文的破折号解释句也取它 |
 | `METRIC_LABELS` | `early_exit_cost→早卖的得失`、`chase_buy_ratio→追高买入的比例`、`avg_hold_days→平均拿了几天`、`actual_vs_hold→拿住不动差多少`、`trade_count→N 笔买卖`、`dominant_style→你实际在怎么做` | 4.1 表 |
 | `METRIC_EXPLAINS` | 同上 11 行解释 | 点击展开 |
 | `CLASSIFIED_LABELS` | 短线频繁交易→拿得短、换手快 … 样本不足→样本不够，先不下结论 | 4.1 后 5 行 |

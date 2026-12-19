@@ -11,7 +11,7 @@
   <div class="diagnosis-card">
     <SectionHeader
       title="策略诊断"
-      info="诊断由既定的规则对已有行情自动跑出，描述的是「哪条规则此刻成立」，不是操作建议。行为画像只统计你自己的历史交易。"
+      :info="STRATEGY_DIAGNOSIS_INFO"
       info-label="策略诊断口径说明"
     />
 
@@ -107,6 +107,7 @@ import StrategyFilterBar from "./StrategyFilterBar.vue";
 import {
   EMPTY_TEXTS,
   FILTER_LABELS,
+  STRATEGY_DIAGNOSIS_INFO,
   type StatusFilter
 } from "./diagnosisModel";
 

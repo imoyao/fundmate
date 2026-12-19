@@ -13,6 +13,7 @@ import {
   METRIC_EXPLAINS,
   METRIC_LABELS,
   STATUS_FILTER_HINT,
+  STRATEGY_DIAGNOSIS_INFO,
   STATUS_FILTER_LABELS,
   actionDisplay,
   actionExplain,
@@ -72,7 +73,7 @@ describe("PRD 4.2：区间状态词（5 行）", () => {
   it("显示名逐行与 PRD 一致", () => {
     expect(ACTION_DISPLAY.buy).toBe("强于两条均线");
     expect(ACTION_DISPLAY.hold).toBe("站上短期线、趋势待确认");
-    expect(ACTION_DISPLAY.reduce).toBe("跌破短期线、长期线上方");
+    expect(ACTION_DISPLAY.reduce).toBe("跌破短期线、趋势走弱");
     expect(ACTION_DISPLAY.sell).toBe("跌破长期线");
     expect(ACTION_DISPLAY.watch).toBe("暂不判定");
   });
@@ -85,6 +86,26 @@ describe("PRD 4.2：区间状态词（5 行）", () => {
     // 阈值必须与后端 trend.py 的 20 / 60 窗口逐字一致
     expect(ACTION_EXPLAINS.buy).toContain("20 日线");
     expect(ACTION_EXPLAINS.buy).toContain("60 日线");
+    expect(ACTION_EXPLAINS.reduce).toContain("5 日");
+    expect(ACTION_EXPLAINS.sell).toContain("5 日");
+  });
+
+  it("策略说明含回测警示：假信号、短期赎回费、非交易建议", () => {
+    expect(STRATEGY_DIAGNOSIS_INFO).toContain("20/60 日均线");
+    expect(STRATEGY_DIAGNOSIS_INFO).toContain("1.5% 惩罚性赎回费");
+    expect(STRATEGY_DIAGNOSIS_INFO).toContain("连续 5 日跌破慢线");
+    expect(STRATEGY_DIAGNOSIS_INFO).toContain("历史回测不代表未来收益");
+    expect(STRATEGY_DIAGNOSIS_INFO).toContain("不是操作建议");
+    for (const word of [
+      "建议买入",
+      "建议卖出",
+      "应该买",
+      "应该卖",
+      "赶紧",
+      "赶快"
+    ]) {
+      expect(STRATEGY_DIAGNOSIS_INFO).not.toContain(word);
+    }
   });
 });
 

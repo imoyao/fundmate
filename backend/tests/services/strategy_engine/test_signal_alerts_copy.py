@@ -117,6 +117,9 @@ def test_metric_thresholds_match_backend():
     assert '20 日线' in action_explains['buy']
     assert '60 日线' in action_explains['buy']
     assert '60' in action_explains['watch']
+    # 2026-12-19 回测后的 5 日确认：解释里必须把阈值写出来，用户才能自己复算
+    assert '5 日' in action_explains['reduce']
+    assert '5 日' in action_explains['sell']
 
 
 def test_action_labels_cover_backend_signal_actions():

@@ -259,7 +259,7 @@ test.describe("策略诊断：筛选与四态（#2225 P1）", () => {
 
     // 000300 只剩 reduce 信号；110020 只有 hold ⇒ 整行消失
     await expect(rows(page)).toHaveCount(1);
-    await expect(card(page)).toContainText("跌破短期线、长期线上方");
+    await expect(card(page)).toContainText("跌破短期线、趋势走弱");
     // 同一标的的 hold 信号（站上快线）必须一起被筛掉——保留它就不是「只看需关注」了
     await expect(card(page)).not.toContainText("站上快线");
 

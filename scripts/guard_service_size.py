@@ -1222,7 +1222,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/strategy_engine/indicators.py": {'lines': 75, 'max_func': 17, 'max_cc': 8},
     "backend/app/services/strategy_engine/registry.py": {'lines': 56, 'max_func': 6, 'max_cc': 3},
     "backend/app/services/strategy_engine/strategies/__init__.py": {'lines': 13, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/strategy_engine/strategies/trend.py": {'lines': 107, 'max_func': 61, 'max_cc': 9},
+    # 2026-12-19 趋势策略回测后增加卖出确认：默认连续 5 日跌破慢线才转 sell，
+    # 新增 below_streak 扫描、确认阈值校验与回测口径注释，107→131 / 61→78 / 9→14；
+    # 复杂度增长集中在 evaluate 的确认分支（仍只做 buy/hold/reduce/sell 判定），未下沉。
+    "backend/app/services/strategy_engine/strategies/trend.py": {'lines': 131, 'max_func': 78, 'max_cc': 14},
     # 2026-12-01：原 strategy_service.py（build_strategy_overview，123 行）随
     # /asset/tags 下线删除——唯一消费方只有那一页，条目一并从基线移除。
     # 2026-11-10 D94 桑基图收敛：get_sankey_data 及其 helper 下沉到 services/sankey_service.py
