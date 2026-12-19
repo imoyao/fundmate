@@ -684,18 +684,25 @@ logo、头像、卡片等需要品牌轮廓的容器，**必须复用** `Superel
 ### 布局（`index.vue`）
 
 - **页高按视口算 `min-height`、页面自己滚**（2026-11 修正，勿改回钉死 `height`）：`min-height: calc(100dvh - 顶栏 - 页脚 - 横幅)`，内容多时交给外层 `el-scrollbar` 唯一那条滚动条；`.chat-list` 保持 `overflow: visible`，**输入 dock 用 `position: sticky; bottom: 0` 贴底**（底色 `--bg-surface` 必须不透明，消息会从下方穿过）。
-- **左栏 `.agent-rail`**（232px，右侧 1px `--border-subtle`）：`新对话` 按钮 + `SessionHistory`。≥lg 常驻，**用 `v-if`（`useMediaQuery("(min-width: 64rem)")`）而非 CSS 隐藏**——隐藏后组件仍会 mount 并白拉一次 `GET /api/agent/sessions/`。
-- **内容岛 = 左栏 + 列间距 + 对话列**：`.agent-body` 的 `max-width` 按 `232px + --space-6 + 880px + 2×页边距` 计算并居中，宽屏时三者作为一个整体，左栏紧邻对话列；对话列一超过 880px 就只长左右留白，不再出现「左栏贴最左、对话列在剩余空间里单独居中」的割裂。
+- **左栏 `.agent-rail`**（232px，右侧 1px `--border-subtle`）：`新对话` 按钮 + `SessionHistory`。≥lg 才有，**用 `v-if`（`useMediaQuery("(min-width: 64rem)")`）而非 CSS 隐藏**——隐藏后组件仍会 mount 并白拉一次 `GET /api/agent/sessions/`。
+- **左栏默认收/展随视口，不随记忆**（2026-12 `useAgentRail`）：<2xl（1536px）默认收起、≥2xl 默认展开；只有用户**显式点过**「会话记录」才落 localStorage 并从此以他的选择为准。为什么不记「最后一次」：视口会变（外接屏 / 分屏 / 拖窗口），把自适应结果写进存储会让从未表达偏好的用户在大屏换小屏后永远停在展开态。实测依据：1280/1366/1440 三档展开时对话列只剩 762 / 848 / 880px，导航吃掉了看数字的主区。
+- **内容岛 = 左栏 + 列间距 + 对话列**：`.agent-body` 的 `max-width` 按 `232px + --space-6 + 880px + 2×页边距`（= 1188px）计算并居中，宽屏时三者作为一个整体，左栏紧邻对话列；对话列一超过 880px 就只长左右留白，不再出现「左栏贴最左、对话列在剩余空间里单独居中」的割裂。
+- **收起态与宽屏档各换一组令牌**（2026-12，`_layout.scss`）：
+  - `.agent-page--solo`（左栏收起）：对话列上限 880 → **1200px**，岛 1188 → 1248px。旧口径「岛恒 1188 + 列恒 880」在收起态是坑——rail 被摘掉后 `.chat-column` 仍在岛里按 880 居中，省下的 232px 变成两侧死区而非对话面积。
+  - `.agent-page--wide`（≥2xl / 1536px，与 `contentWide` 同断点）：对话列 880 → **1400px**，岛 → 1448px，且页面自身 `max-width` 放开到 1448。根因是两级上限叠加——外层 `--layout-content-width: 1400px` 与本页 `--agent-col-w`，实测 1920 视口全屏只铺到 1200px（两侧各空 360）、2560 各空 680。上限仍留 1448 而非 `none`：`lay-content` 的 stretch 上限是 1440，写 none 只会让页头/页脚与内容列宽度不一致。
 - **页头挂在对话列内**（`.chat-column > .agent-page__header`，横向内边距清零）：标题 / 副标题 / 页头操作与消息、输入区共用同一条左边缘。此前页头横跨「左栏 + 对话」两块，宽屏下标题与对话错开最多 300px。
-- **对话列 `.chat-column`**：页头 + `.chat-list` + dock 同宽（上限 880px），dock 的 `border-top` 因而只属于对话列。`.chat-list` 用 `flex: 1 0 auto` 吃掉剩余高度（dock 位置不随内容量漂移）；有对话时加 `.chat-list--filled`（`justify-content: flex-end`），一两轮消息紧邻输入区，空态能力目录仍从顶部开始。
+- **对话列 `.chat-column`**：页头 + `.chat-list` + dock 同宽（上限随上面三档变），dock 的 `border-top` 因而只属于对话列。`.chat-list` 用 `flex: 1 0 auto` 吃掉剩余高度（dock 位置不随内容量漂移）；有对话时加 `.chat-list--filled`（`justify-content: flex-end`），一两轮消息紧邻输入区，空态能力目录仍从顶部开始。
 - **<lg**：左栏不渲染；页头操作槽出现「历史 / 新对话」，历史走 `el-drawer`（标题「会话记录」），内容 `v-if` 只在打开时挂载。
 - **滚动到底**：`scrollChat` 用末尾锚点 `bottomRef.scrollIntoView({ block: "end" })`，**不再**写 `el.scrollTop`——后者要求调用方确知哪一层才是滚动容器，改版前就是写给了 `overflow: visible` 的元素、赋值静默无效。
 
 ### 空态：能力目录（`AgentHero.vue`）
 
-- 标题「问一句，我把账户里的事实查给你」+ 一句合规声明（不预测涨跌 / 不给建议）；**不再用品牌渐变口号**。
-- 合规声明用**第一人称自述**（「我只读你的账本，不改动一个数字；只讲已经发生的事，涨跌不猜，买卖建议也不给。」），不写「只读查询，不改任何数据；不预测涨跌，不给买卖建议。」这类无主语条款罗列——后者读起来像后台备注贴上了页面（2026-12 文案检查）。信息量不变，只换说话人。
-- 「试着问一句」小标签（`--text-label` + `--text-tertiary`，**E2E 锚点文案不得改**）+ 10 项能力目录（`agentQuickActions.ts` 的 `AGENT_CAPABILITIES`，与后端 14 个工具对应：`TOOLS_METADATA` 10 个账户级 + `tools_fund.py` 4 个基金级）。
+- 标题「想查什么，直接问」+ 一句能力与边界说明；**不再用品牌渐变口号**。
+- 说明用**陈述句罗列**（「能查持仓、收益、交易流水和基金资料。只读账本，不改数据。不做涨跌预测，也不给买卖建议。」），三条边界一条不少。两次文案检查的教训连起来看：先去掉无主语条款（像后台备注），又去掉第一人称自述（「我只读你的账本，不改动一个数字」仍是「我问你答」的角色扮演腔，2026-12 用户判定 AI 感过强）。现在只留具体名词 + 短陈述句，不排比、不对仗、不造「温度/事实」这类抽象词。
+- **能力清单来自后端单一真源**（2026-12 `#3743` 起）：`GET /api/agent/capabilities/`，由 `useCapabilities` 加载后作为 props 下发。前端不再维护任何能力名 / 问句（旧 `agentQuickActions.ts` 的 `AGENT_CAPABILITIES` 已删除），新增工具或 Skill 只要进注册表就自动出现在空态目录与抽屉里。`group_labels` 也由后端给（展示名按「用户要做什么」取，如「查我的账 / 查某只基金 / 看市场」，**group key 仍是 API 契约，不随展示名改**）。
+- **三段式编排**：主入口整行大卡（account 组首个零参数能力，通常是资产总览）→ 常用 3 槽（按最近使用排序，`useRecentCapabilities` 记 localStorage）→ 「更多能力」默认折叠、按 group 分节。单卡结构与「点即问 / 就地填参」交互在 `AgentCapabilityCard.vue`。
+- **需连接未连接的能力不隐藏**：卡片照常列出并标「需连接 <服务名>」，点击改为跳数据连接页（带 `?provider=`）。判据只在后端字段（`requires_connection` / `connected`），前端不猜哪个能力要授权——隐藏等于用户不知道有这能力，也就不会去连。
+- **E2E 必须打桩**：能力目录既然是后端真源，而本仓 E2E 不带后端，`e2e/support/capabilities.ts` 提供最小清单桩（1 主入口 + 3 常用 + 6 更多、两个分组）。桩里的项数参与「更多能力（N 项）」断言，改桩就要同步断言。
 - 每项 = 图标 + 能力名（`--text-small` 600）+ 一句「能查到什么」（`--text-label` `--text-tertiary`），整块是 `button`（键盘可达、`--focus-ring`），点击即发问；`≥sm` 两列、`<sm` 单列。
 - **只列后端工具已支撑的能力**：新增条目必须先在工具注册表里有对应工具，否则是承诺没兑现的空入口。示范问句还须过 `intent_guard`：用**数据查询**句式（「按什么行业」），不要用「这只基金怎么样」——后者命中 B3 建议规则，点了必被拒。
 
@@ -733,7 +740,7 @@ logo、头像、卡片等需要品牌轮廓的容器，**必须复用** `Superel
 
 - 气泡形态：`--radius-lg` + 尾角收小（用户右下 `--radius-sm`）；内边距 `--space-3` × `--space-compact`；`white-space: pre-wrap`。
 - 助手消息自 2026-11 起是**无框答案块**（见上节），不再使用气泡形态。
-- 空态 / 输入区的示例问句**单源**：`agentQuickActions.ts` 的 `AGENT_CAPABILITIES[].ask`，改文案只改一处。
+- 空态 / 输入区的示例问句**单源**：已随 `#3743` 移到后端（`deriveAsk` 按 `label` + `arg_mode` 派生，见 `capabilityModel.ts`），前端不再持有问句文案。
 
 ## PageFooter / MarketFooter · 探市 / 温度计页脚（复用）
 

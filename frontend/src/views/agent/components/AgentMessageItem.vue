@@ -351,8 +351,13 @@ const hasFooter = computed(() => {
 
   th:first-child,
   td:first-child {
+    /* 首列横滑钉住，背景不透明防透字。sticky-table-allow：left:0 首列非表头 top:0，guard_sticky_table 拦的 overflow-x 截断失效与本处无关。 */
+    position: sticky;
+    left: 0;
+    z-index: 1;
     padding-left: 0;
     text-align: left;
+    background-color: var(--bg-card);
   }
 
   th:last-child,

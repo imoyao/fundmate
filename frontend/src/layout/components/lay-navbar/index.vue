@@ -18,6 +18,7 @@ import { useTheme } from "@/utils/theme";
 import LogoutCircleRLine from "~icons/ri/logout-circle-r-line";
 import Palette from "~icons/ri/palette-line";
 import PlugLine from "~icons/ri/plug-line";
+import CpuLine from "~icons/ri/cpu-line";
 import UserLine from "~icons/ri/user-3-line";
 
 const {
@@ -104,6 +105,10 @@ const router = useRouter();
             <el-dropdown-item @click="router.push('/settings/mcp-connections')">
               <IconifyIconOffline :icon="PlugLine" style="margin: 5px" />
               数据连接
+            </el-dropdown-item>
+            <el-dropdown-item @click="router.push('/settings/ai-model')">
+              <IconifyIconOffline :icon="CpuLine" style="margin: 5px" />
+              AI 模型
             </el-dropdown-item>
             <el-dropdown-item divided @click="logout">
               <IconifyIconOffline

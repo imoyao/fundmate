@@ -19,8 +19,9 @@ G4 轮次闸软化（超限改为强制压缩后续聊，不再封死会话）�
 - **状态存 ``session.state['loop']``**：随会话落库（重启不丢、多实例一致），
   ``ALLOWED_KEYS`` 白名单已放行该键；取消回滚快照覆盖 state，幽灵轮不污染计数；
 - **触发即抛 ``AGENT_TURN_LIMIT_EXCEEDED``**：复用既有错误码（前端已有该码的展示
-  路径），文案说清「换一种问法或开新会话」。不提交本轮——与决策期 SBException
-  （如 provider 缺 key）同一收尾路径，无半途状态落库。
+  路径），文案说清「换一种问法或开新会话」。checkpoint 已提交本轮占位 ⇒ 由
+  `loop_guard_recovery` 还原快照（保留连击计数）、工作线程再提交一次；用户看到
+  明确的 error 事件，不会留下空 assistant 轮次。
 """
 
 import hashlib
@@ -89,9 +90,9 @@ def check(state: dict, action: dict, is_retry: bool = False) -> Optional[str]:
 def enforce(state: dict, action: dict, session_id: str = '', is_retry: bool = False) -> None:
     """裁决并拦截（agent_loop 决策后的唯一接线点）：命中即抛，放行无副作用。
 
-    复用 ``AGENT_TURN_LIMIT_EXCEEDED`` 错误码（前端展示路径现成）；不提交本轮——
-    与决策期 SBException（如 provider 缺 key）同一收尾路径，无半途状态落库，
-    计数随下轮 state 落库接续。
+    复用 ``AGENT_TURN_LIMIT_EXCEEDED`` 错误码（前端展示路径现成）；抛给
+    `agent_loop` → `loop_guard_recovery` 还原幽灵轮次（连击计数保留）后原样上抛，
+    `chat_stream` 再提交一次还原结果并发 error 事件。
     """
     verdict = check(state, action, is_retry=is_retry)
     if verdict:

@@ -186,6 +186,40 @@ def test_run_agent_loop_guard_blocks_identical_tool_calls(monkeypatch):
     assert lg.FP_STREAK_LIMIT == 3  # 拦截阈值语义钉住：第 3 轮才拦，前面两轮放行
 
 
+def test_loop_guard_exception_restores_ghost_turn(monkeypatch):
+    """2026-12-19 空回复根因：护栏在 checkpoint 之后抛，必须写回「该轮从未发生」。"""
+    from app.services.ai_recognizer import loop_guard
+
+    def fake(content, system_prompt, **kwargs):
+        if kwargs.get('response_format'):
+            return '{"action":"ask_clarification","missing_params":[]}'
+        return '收到，已更新会话。'
+
+    monkeypatch.setattr(llm_mod, 'call_llm', fake)
+    state: dict = {}
+    clarify = {'action': 'ask_clarification', 'missing_params': []}
+    loop_guard.check(state, clarify)
+    loop_guard.check(state, clarify)  # 连击 2 → 下一轮触发
+    before = [{'user': '上一问', 'assistant': '上一答'}]
+    session = AgentSession(session_id='sess_ghost', user_id=1, state=state, messages=list(before), turn_count=2)
+    committed: dict = {}
+
+    def checkpoint():
+        committed['messages'] = list(session.messages)
+        committed['turn_count'] = session.turn_count
+
+    with pytest.raises(SBException) as exc:
+        agent_loop.run_agent('又问一次', session, checkpoint=checkpoint)
+
+    assert exc.value.code == ErrorCode.AGENT_TURN_LIMIT_EXCEEDED.code
+    assert committed['turn_count'] == 3, '护栏触发前 checkpoint 确实提交了幽灵轮次'
+    assert committed['messages'][-1]['user'] == '又问一次'
+    assert committed['messages'][-1]['assistant'] == ''
+    assert session.turn_count == 2
+    assert session.messages == before
+    assert session.state['loop']['clar_n'] == 3, '连击计数不能被还原一起冲掉'
+
+
 # ── #1714 协作式取消 ──
 def test_run_agent_cancelled_after_tool(monkeypatch):
     """检查点②（工具后、叙事前）：命中取消 → cancelled 态 + 幽灵轮次归零。

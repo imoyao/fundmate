@@ -1,5 +1,6 @@
 import { expect, test } from "./fixtures/test";
 import { createAgentChatStub, stubAgentChat } from "./support/agent-chat";
+import { stubCapabilities } from "./support/capabilities";
 import { injectSupabaseSession } from "./support/session";
 
 /**
@@ -98,6 +99,12 @@ const usageTurn = {
 };
 
 test.describe("账本精灵对话页（#1121 S1-B）", () => {
+  // 能力目录自 #3743 起是后端单一真源（GET /api/agent/capabilities/），
+  // 而本仓 E2E 不带后端 ⇒ 不打桩时空态目录恒空。桩见 support/capabilities.ts。
+  test.beforeEach(async ({ page }) => {
+    await stubCapabilities(page);
+  });
+
   test("三态渲染：澄清追问 → 结果指标 chips → 错误提示；新对话可清空", async ({
     page,
     context,

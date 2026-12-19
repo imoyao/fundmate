@@ -3,7 +3,12 @@ import {
   fundTypeColorMap,
   typeColorMap,
   ledgerTypeMap,
+  IMPORT_MODES,
+  getTemplateGroupForLedger,
+  getModeOptionsForLedger,
+  isModeCompatibleWithLedger,
   getTemplateKeyForLedger,
+  ledgerDetailLocation,
   formatFileSize,
   getFundTypeColor,
   getTypeColor,
@@ -52,6 +57,7 @@ describe("展示用常量映射（完整键值逐字钉住，防漏项 / 防改�
     expect(ledgerTypeMap).toEqual({
       stock: "股票账户",
       fund: "基金账户",
+      bank: "银行账户",
       cash: "现金账户",
       general: "综合账户",
       family: "家庭账户"
@@ -104,6 +110,7 @@ describe("getTemplateKeyForLedger", () => {
     [null, ""],
     ["stock", "standard_stock"],
     ["fund", "standard_fund"],
+    ["bank", "standard_fund"],
     ["cash", "standard_fund"],
     ["general", ""]
   ];
@@ -389,5 +396,86 @@ describe("交易场所（venue）展示与可编辑判据（#1662 / D165）", ()
     }
     expect(isVenuePickable(undefined)).toBe(false);
     expect(isVenuePickable("")).toBe(false);
+  });
+});
+
+describe("模板与账户类型软联动", () => {
+  it("模板族：股票→stock，基金/现金/银行→fund，其余无约束", () => {
+    expect(getTemplateGroupForLedger("stock")).toBe("stock");
+    expect(getTemplateGroupForLedger("fund")).toBe("fund");
+    expect(getTemplateGroupForLedger("cash")).toBe("fund");
+    expect(getTemplateGroupForLedger("bank")).toBe("fund");
+    expect(getTemplateGroupForLedger("general")).toBeNull();
+    expect(getTemplateGroupForLedger("")).toBeNull();
+    expect(getTemplateGroupForLedger(null)).toBeNull();
+    expect(getTemplateGroupForLedger(undefined)).toBeNull();
+  });
+
+  it("isModeCompatibleWithLedger：类型内匹配、跨类型不匹配、无约束一律放行", () => {
+    expect(isModeCompatibleWithLedger("standard_stock", "stock")).toBe(true);
+    expect(isModeCompatibleWithLedger("ths", "stock")).toBe(true);
+    expect(isModeCompatibleWithLedger("cms_stock", "stock")).toBe(true);
+    expect(isModeCompatibleWithLedger("standard_fund", "stock")).toBe(false);
+    expect(isModeCompatibleWithLedger("tiantian_fund", "stock")).toBe(false);
+
+    for (const type of ["fund", "cash", "bank"]) {
+      for (const mode of [
+        "standard_fund",
+        "tiantian_fund",
+        "alipay_fund",
+        "alipay_pdf",
+        "licaitong_fund"
+      ]) {
+        expect(isModeCompatibleWithLedger(mode, type)).toBe(true);
+      }
+      expect(isModeCompatibleWithLedger("standard_stock", type)).toBe(false);
+      expect(isModeCompatibleWithLedger("ths", type)).toBe(false);
+    }
+
+    for (const mode of IMPORT_MODES.map(m => m.value)) {
+      expect(isModeCompatibleWithLedger(mode, "general")).toBe(true);
+      expect(isModeCompatibleWithLedger(mode, null)).toBe(true);
+    }
+  });
+
+  it("getModeOptionsForLedger：匹配模板排前、全部模板仍在（不隐藏）", () => {
+    const allValues = IMPORT_MODES.map(m => m.value);
+
+    const stock = getModeOptionsForLedger("stock").map(m => m.value);
+    expect(stock).toHaveLength(IMPORT_MODES.length);
+    expect(new Set(stock)).toEqual(new Set(allValues));
+    expect(stock.slice(0, 3)).toEqual(["standard_stock", "ths", "cms_stock"]);
+
+    for (const type of ["fund", "bank", "cash"]) {
+      const fund = getModeOptionsForLedger(type).map(m => m.value);
+      expect(fund).toHaveLength(IMPORT_MODES.length);
+      expect(new Set(fund)).toEqual(new Set(allValues));
+      expect(fund.slice(0, 5)).toEqual([
+        "standard_fund",
+        "tiantian_fund",
+        "alipay_pdf",
+        "alipay_fund",
+        "licaitong_fund"
+      ]);
+    }
+
+    expect(getModeOptionsForLedger("general").map(m => m.value)).toEqual(
+      allValues
+    );
+    expect(getModeOptionsForLedger(null)).toEqual(IMPORT_MODES);
+  });
+});
+
+describe("ledgerDetailLocation", () => {
+  it("有账户 id → LedgerDetail 具名路由，id 转字符串", () => {
+    expect(ledgerDetailLocation(7)).toEqual({
+      name: "LedgerDetail",
+      params: { id: "7" }
+    });
+  });
+
+  it("无账户 id → null（由调用方兜底流水页）", () => {
+    expect(ledgerDetailLocation(null)).toBeNull();
+    expect(ledgerDetailLocation(undefined)).toBeNull();
   });
 });
