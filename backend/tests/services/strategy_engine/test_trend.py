@@ -76,9 +76,56 @@ def test_downtrend_signals_sell():
     assert signal.state is PositionState.CLEARED
 
 
+def _drop_after_plateau(low_days: int = 3, **params) -> StrategyContext:
+    """长期横盘后急跌：最后 low_days 个交易日收在 60 日线下方，之前都在线上。"""
+    return _ctx([200.0] * 77 + [100.0] * low_days, **params)
+
+
+def test_below_slow_waits_for_confirmation():
+    """默认 5 日确认：跌破慢线 3 日只报走弱，不提前宣布趋势结束。"""
+    signal = TrendFollowingStrategy().evaluate(_drop_after_plateau())
+    assert signal.action is SignalAction.REDUCE
+    assert signal.state is PositionState.REDUCING
+    assert signal.metrics['below_slow_days'] == 3
+    assert signal.metrics['sell_confirm_days'] == 5
+    assert '未满 5 日确认阈值' in signal.reason
+
+
+def test_below_slow_sells_once_confirm_met():
+    """连续天数达到阈值才转 SELL；阈值可按参数覆盖。"""
+    signal = TrendFollowingStrategy().evaluate(
+        _drop_after_plateau(3, sell_confirm_days=3)
+    )
+    assert signal.action is SignalAction.SELL
+    assert signal.state is PositionState.CLEARED
+    assert signal.metrics['below_slow_days'] == 3
+    assert '连续 3 日跌破慢线' in signal.reason
+
+
+def test_confirm_one_restores_single_day_rule():
+    """sell_confirm_days=1 保留老口径：单日跌破即结束。"""
+    signal = TrendFollowingStrategy().evaluate(
+        _drop_after_plateau(1, sell_confirm_days=1)
+    )
+    assert signal.action is SignalAction.SELL
+    assert signal.metrics['below_slow_days'] == 1
+
+
+def test_meta_summary_carries_backtest_warning():
+    """策略说明写清 5 日确认来自回测，而不是随手加的延迟。"""
+    assert '连续 5 日' in TrendFollowingStrategy.meta.summary
+    assert '回测' in TrendFollowingStrategy.meta.summary
+
+
 def test_watch_has_no_action_word_in_reason():
     """合规：任何信号的文案都不得出现「建议」字样。"""
-    for values in ([1.0] * 10, [100.0 + i for i in range(80)], [200.0 - i for i in range(80)]):
+    cases = (
+        [1.0] * 10,
+        [100.0 + i for i in range(80)],
+        [200.0 - i for i in range(80)],
+        [200.0] * 77 + [100.0] * 3,
+    )
+    for values in cases:
         signal = TrendFollowingStrategy().evaluate(_ctx(values))
         assert '建议' not in signal.reason
 
@@ -86,3 +133,10 @@ def test_watch_has_no_action_word_in_reason():
 def test_invalid_windows_raise():
     with pytest.raises(ValueError):
         TrendFollowingStrategy().evaluate(_ctx([1.0] * 80, fast_window=60, slow_window=20))
+
+
+def test_invalid_confirm_days_raise():
+    with pytest.raises(ValueError):
+        TrendFollowingStrategy().evaluate(
+            _drop_after_plateau(3, sell_confirm_days=0)
+        )
