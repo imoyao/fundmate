@@ -251,6 +251,24 @@ def _resolve(value: Any, outputs: list) -> Any:
     return value
 
 
+def _arg_norm_trace_params(params: dict, note: Any) -> dict:
+    """入参规范化 note（#3801）展平为 trace 参数标量键。
+
+    ``agent_loop._redact_params`` 对非标量值只做 ``str()`` 截断，嵌套 dict 会糊成
+    一行且容易超截断；故按 ``arg_norm_*`` 扁平键落库，便于复盘改写前后与多候选。
+    """
+    if not isinstance(note, dict) or not note.get('status'):
+        return params
+    out = dict(params or {})
+    out['arg_norm_status'] = str(note['status'])
+    for key in ('code', 'name', 'before', 'after', 'result_check'):
+        if note.get(key):
+            out[f'arg_norm_{key}'] = str(note[key])
+    if note.get('candidates'):
+        out['arg_norm_candidates'] = '; '.join(str(c) for c in note['candidates'])
+    return out
+
+
 def _plan_payload(steps: list, pending: Optional[dict] = None) -> dict:
     """trace 结构；``pending`` 是**失败的那一步**（未成功但已尝试）。
 
@@ -315,9 +333,12 @@ def execute(
                 '_plan': _plan_payload(trace_steps, failed),
             }
         out = run(tool, _strip_zero_arg(tool, params), server_ctx=server_ctx)
+        step_norm = out.get('_arg_norm')
         if out.get('status') != 'success':
             # 保留 out 的 err_kind：丢掉它会让 DBUSY（争锁）退化成 INTERNAL，
             # 用户拿到的文案就从「稍等重试」变成「记录到日志」——分级在这一层断链
+            if step_norm:
+                failed = {**failed, '_arg_norm': step_norm}
             return {
                 **out,
                 'status': 'error',
@@ -331,7 +352,10 @@ def execute(
             step_payload['time_scope'] = out['time_scope']
         data_steps.append(step_payload)
         # trace 只记模型给的结构占位，不记注入后的真实数值
-        trace_steps.append({**failed, 'status': 'result'})
+        step_trace = {**failed, 'status': 'result'}
+        if step_norm:
+            step_trace['_arg_norm'] = step_norm
+        trace_steps.append(step_trace)
     if skill_meta and trace_steps:
         # skill 命中信息并入最后一条 tool trace 的参数 JSON（AgentTrace 无独立 skill 列）
         trace_steps[-1]['params'] = {**trace_steps[-1]['params'], **skill_meta[0]}
@@ -415,7 +439,7 @@ def write_traces(
             intent='execute_tool',
             status=status,
             tool_name=tool_name,
-            tool_params=tool_params,
+            tool_params=_arg_norm_trace_params(tool_params, result.get('_arg_norm')),
             latency_ms=latency_ms,
             tokens=tokens,
             guard_hits=guard_hits,
@@ -428,7 +452,7 @@ def write_traces(
             intent='execute_tool',
             status=step.get('status', status),
             tool_name=step['tool'],
-            tool_params=step['params'],
+            tool_params=_arg_norm_trace_params(step['params'], step.get('_arg_norm')),
             latency_ms=latency_ms if last else None,
             tokens=tokens if last else 0,
             guard_hits=guard_hits if last else [],

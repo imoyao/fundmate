@@ -27,7 +27,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.ledgers.visibility import restrict_visible
 from app.domains.positions.models import Position
 from app.domains.transactions.dates import earliest_confirm_day
-from app.services.ai_recognizer import position_pnl, time_scope, tool_errors
+from app.services.ai_recognizer import position_pnl, time_scope, tool_arg_normalizer, tool_errors
 from app.services.ai_recognizer.tool_session import tool_session as _tool_session
 from app.services.ai_recognizer.tool_visibility import is_agent_visible
 from app.services.ai_recognizer.tools_domain import install_domain_tools
@@ -646,6 +646,7 @@ class ToolExecutor:
         覆盖同名候选值——保证「进工具的 scope 字段只可能是服务端给的值」。
         """
         started = time.monotonic()
+        arg_norm = None
         try:
             # internal 工具（连接器自发现元工具）禁止调用：模型即使绕过 prompt 硬报名字，
             # 也在执行入口被拒。可见性单一真源见 tool_visibility；agent_only 不受影响。
@@ -656,6 +657,7 @@ class ToolExecutor:
             # 时间口径归一化：period → 显式起止日（在 schema 校验**之前**，
             # 这样「模型填了 period」不会被判成未知参数，且下游 service 零改动）
             merged, scope = time_scope.normalize(name, merged)
+            merged, arg_norm = tool_arg_normalizer.normalize(name, merged)
             _validate_params(name, merged)
             func = _FUNCTION_MAP.get(name)
             if not func:
@@ -666,8 +668,15 @@ class ToolExecutor:
                 )
                 return {'status': 'error', 'msg': f'未注册工具: {name}'}
             data = func(merged)
+            mismatch = tool_arg_normalizer.check_result(name, arg_norm, data)
+            if mismatch:
+                # 低置信标记随 note 进 trace：区分「返回指数不对应」与普通上游异常
+                arg_norm = {**(arg_norm or {}), 'result_check': 'mismatch'}
+                raise ValueError(mismatch)
             logger.info('[agent.tool] ok name={} elapsed={:.2f}s', name, time.monotonic() - started)
             payload = {'status': 'success', 'data': data}
+            if arg_norm:
+                payload['_arg_norm'] = arg_norm
             if scope:
                 # 只在真有时间口径时加键：无日期工具的成功结果与改造前逐键一致
                 payload['time_scope'] = scope
@@ -675,7 +684,10 @@ class ToolExecutor:
         except Exception as e:  # noqa: BLE001  兜底：工具内部异常不让 AgentLoop 崩
             # 失败出口收敛到 tool_errors：原始异常进日志与 msg（只给模型），
             # 用户可见文案由 err_kind 决定——裸 str(e) 曾把整条 INSERT 语句送到前端
-            return tool_errors.failure(name, params, started, e)
+            error = tool_errors.failure(name, params, started, e)
+            if arg_norm:
+                error['_arg_norm'] = arg_norm
+            return error
 
 
 install_domain_tools(register_tool, TOOLS_METADATA)  # 域工具装配（基金 #3111 / 宏观 #1502）见 tools_domain
