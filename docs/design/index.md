@@ -62,6 +62,7 @@ title: 设计哲学与决策记录 (ADR)
 | `user-prefs-cloud-sync.md` | 用户偏好云端同步（方案 B）：`useSyncedPreference` 骨架（本地先行 + pickNewer 合并 + 单向收敛 + 竞态守卫）、`preferenceKeys.ts` 云端键唯一登记表、四处偏好统一收口；通道两条契约（value 必须 JSON 对象、updated_at 补 +08:00 防 GMT 错位虚增 8h）与三种历史本地形态兼容 | 已实现（feat/prefs-cloud-sync，PR #3676） |
 | `overlap-compare-redesign-2026-12-16.md` | 持仓重叠度筛选与 1:1 对比抽屉重设计：入口「1:1 对比」→「重叠度分析」并放行需留意档、筛选条改决策分层+0值禁用、抽屉对决条按指标含义判优劣（方向复用 SORTABLE_METRICS）、接近阈值 5%、备注 5→2 条；循证纠正「只有一个重叠」实为金额闸门把 1176 对压进弱提醒 | 已实施（PR #3710） |
 | `explore-overview-l0-v2.md` | 探市概览 L0 改版：温度卡 featured → sm 入口卡（去冗余进度条）、新增国家队 ETF 锚点卡（护盘红/减持绿 + P1/P2 徽章 + 结论行，点击切 ?view=etf）、`GET /api/nt-signal/overview/` 只读缓存绝不回源、缓存缺失 data=null 空态 | 已实现（feat/prefs-cloud-sync，PR #3676） |
+| `strategy-diagnosis-in-notifications.md` | 策略诊断进消息流：`/notifications` 顶部「当前策略信号」区块（实时只读 `getEngineDiagnosis()`，独立三态、不入分段计数）、首页「近期动态」换实时信号并拆出 `WelcomeSignalFeed`、产品详情 `ProductSignalSection`（`nav-signal`）+ `?section=` 深链（`watch(items)` 触发，不靠延时）、消息中心 UI 对齐 §7.3/§8 并删掉无端点支撑的「标为未读」；含收录排序规则、`productRoute` 失败回退与 7 条单测判据 | 已实现（feat/notify-diagnosis-feed，2026-12-19） |
 
 ### 设计文档 ↔ issue 反链（2026-08-08 triage）
 

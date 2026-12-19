@@ -8,6 +8,7 @@ import {
   watch
 } from "vue";
 import type { Ref, WatchSource } from "vue";
+import { useRoute } from "vue-router";
 import {
   clamp,
   prefersReducedMotion,
@@ -80,6 +81,15 @@ export interface UsePageNavOptions {
   /** 依赖变化时作废跳转意图并重扫锚点（如产品页品类切换、路由参数变化）。
    *  与容器 ref 的 watch 互补：容器 watch 管「DOM 重建」，这里管「数据换页」。 */
   rescanOn?: WatchSource | WatchSource[];
+  /**
+   * query 深链键名（传 `"section"` 才启用，默认关闭）。
+   *
+   * 值必须是容器里真实存在的锚点 id，如 `?section=signal`。目标出现时调
+   * `goTo(id)` 滚到区块；目标不存在（区块未上线 / 品类不支持）**静默不滚**。
+   * 只在锚点真的进入 `items` 后消费，不靠固定延时——区块异步挂载时靠
+   * MutationObserver 补扫（见文件头「锚点从哪来」）。
+   */
+  sectionQuery?: string;
 }
 
 const ANCHOR_PREFIX = "nav-";
@@ -125,7 +135,11 @@ export function usePageNav(
   container: Ref<HTMLElement | undefined>,
   options: UsePageNavOptions = {}
 ) {
-  const { labels, resolveLabel, rescanOn } = options;
+  const { labels, resolveLabel, rescanOn, sectionQuery } = options;
+  /** 深链查询参数（默认关闭）；关闭时不注入路由，保持无 router 的调用方可用 */
+  const route = sectionQuery ? useRoute() : null;
+  /** 已消费的深链值：同一值不重复滚动，避免刷新 / keep-alive 恢复时把用户拽回区块 */
+  let consumedSection: string | null = null;
 
   const items = ref<PageNavItem[]>([]);
   const activeId = ref("");
@@ -158,6 +172,33 @@ export function usePageNav(
         next.push({ id: el.id, label });
       });
     items.value = next;
+  }
+
+  /** 读 query 里的深链目标；数组取第一个（与 `parseFocusQuery` 同口径） */
+  function sectionFromQuery(): string {
+    if (!route || !sectionQuery) return "";
+    const raw = route.query[sectionQuery];
+    const value = Array.isArray(raw) ? raw[0] : raw;
+    return typeof value === "string" ? value.trim() : "";
+  }
+
+  /**
+   * 目标锚点真的出现在 `items` 里且该值没消费过 ⇒ 滚过去。
+   *
+   * 只认 `items` 不认 `document.getElementById`：`items` 是 scan 的产物，
+   * 异步区块挂载 / MutationObserver 补扫后才更新，天然与 DOM 对齐。
+   */
+  function consumeSection() {
+    const section = sectionFromQuery();
+    if (!section || section === consumedSection) return;
+    // query 里写语义短名（`?section=signal`），锚点 id 带前缀（`nav-signal`）；
+    // 两种都认，避免「传了短名就永远匹配不上、静默不滚」。
+    const anchorId = section.startsWith(ANCHOR_PREFIX)
+      ? section
+      : `${ANCHOR_PREFIX}${section}`;
+    if (!items.value.some(item => item.id === anchorId)) return;
+    consumedSection = section;
+    goTo(anchorId);
   }
 
   /** scroll-spy：最后一个越过定位线的区块为当前项；都在线下方时取第一项。
@@ -409,6 +450,8 @@ export function usePageNav(
     // keep-alive 恢复时滚动位置可能已被浏览器还原，active 需重算
     scan();
     updateActive();
+    // 恢复时补消费一次：首次挂载时锚点可能还没到位（异步区块）
+    void nextTick(consumeSection);
   });
 
   onBeforeUnmount(() => {
@@ -433,8 +476,21 @@ export function usePageNav(
   if (rescanOn) {
     watch(rescanOn, () => {
       pinnedId = null;
+      consumedSection = null; // 换了标的 / 数据源：同一 section 也要重新定位
       nextTick(scan);
     });
+  }
+
+  if (route && sectionQuery) {
+    watch(
+      () => route.query[sectionQuery],
+      () => {
+        consumedSection = null;
+        void nextTick(consumeSection);
+      }
+    );
+    // 锚点由异步区块挂载 / MutationObserver 补扫后才进 items，以 items 变化为触发点
+    watch(items, () => consumeSection(), { flush: "post" });
   }
 
   return { items, activeId, goTo };

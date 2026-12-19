@@ -280,6 +280,27 @@ export function getEngineDiagnosis(codes?: string[]) {
   );
 }
 
+/**
+ * 单标的诊断（对齐 `GET /api/strategy/engine/diagnosis/?symbol=`，后端走 `diagnose_symbol`）。
+ *
+ * 为什么不用 `getEngineDiagnosis([symbol])`：那个参数是**策略 code**（`strategy=`），
+ * 传标的代码会被后端当成未知策略静默忽略，结果变成「跑全量策略、看全部持仓」——
+ * 既贵又答错问题。单标的请走本函数。
+ *
+ * 两点形状差异（后端 `symbol=` 分支的既有行为，前端如实适配）：
+ * 1. `data` 是**单个 `DiagnosisItem`**，不是 `{items}`；
+ * 2. `symbol=` 分支不经 `attach_state_since`，`state_since` 为 `undefined` ⇒
+ *    详情页不渲染「自 X 日起」，不为用户猜一个起始日。
+ */
+export function getEngineDiagnosisForSymbol(symbol: string) {
+  return http.request<{ data: DiagnosisItem; message: string }>(
+    "get",
+    `${BASE_URL}engine/diagnosis/`,
+    { params: { symbol } },
+    { timeout: DIAGNOSIS_TIMEOUT_MS }
+  );
+}
+
 /** 行为反推画像（对齐 `GET /api/strategy/engine/behavior/`），只陈述用户自己的历史事实 */
 export function getEngineBehavior() {
   return http.request<{ data: BehaviorData; message: string }>(

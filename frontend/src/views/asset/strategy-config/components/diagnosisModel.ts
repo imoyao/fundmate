@@ -215,6 +215,29 @@ export const EMPTY_TEXTS = {
   noMatch: "当前筛选下没有匹配的信号。可以把状态切回「全部」，或把策略都选上。"
 } as const;
 
+/**
+ * 策略信号 feed 的文案（消息中心顶部 / 首页近期动态 / 产品详情策略信号）。
+ *
+ * 三处共用同一套词，避免「同一件事三种说法」；加载 / 失败 / 空**各自成句**，
+ * 不得用空态文案兜住失败态（`docs/design/strategy-diagnosis-in-notifications.md` §4.1）。
+ */
+export const SIGNAL_FEED_TEXTS = {
+  sectionTitle: "当前策略信号",
+  sectionAction: "全部信号",
+  more: (n: number): string => `另有 ${n} 条`,
+  loading: "正在检查策略信号…",
+  error: "暂时取不到策略信号",
+  retry: "重试",
+  empty: "当前没有触发中的信号",
+  emptyNoHoldings: "还没有可诊断的持仓",
+  homeTitle: "策略信号",
+  homeEmpty: "暂无触发中的信号",
+  homeError: "信号暂时取不到",
+  detailTitle: "策略信号",
+  detailEmpty: "这只标的当前没有触发中的信号",
+  detailError: "策略信号暂时取不到"
+} as const;
+
 /** 「该状态自 X 日起」的前后缀（`state_since` 为 null 时**整句不渲染**） */
 export const STATE_SINCE_TEMPLATE = (day: string): string =>
   `该状态自 ${day} 起`;

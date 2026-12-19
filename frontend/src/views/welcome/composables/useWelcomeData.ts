@@ -40,12 +40,9 @@ export type TemperatureBands = {
   long?: TempBand;
 };
 
-/** 近期动态 feed 条目（真实数据派生，避免空壳） */
-export type HomeFeedItem = { key: string; text: string; color: string };
-
 /**
  * 首页数据单体（#980 拆分）：欢迎语 / 播报 ticker / 汇总 / XIRR / 温度 /
- * 心理账户 / 近期动态的全部状态与请求。API 拉取与 ticker 启动仍由页面
+ * 心理账户的全部状态与请求。API 拉取与 ticker 启动仍由页面
  * index.vue 在 onMounted 中按原顺序编排；ticker 计时器的清理内聚在本
  * composable（onUnmounted），避免泄漏到页面级。
  */
@@ -157,7 +154,7 @@ export function useWelcomeData() {
   // 市场温度总览：复用探市页同一单例 composable（#1776 B10），消除与 explore
   // 对同一接口 /api/temperature/overview 的重复解析（原实现另写一遍
   // composite/bands/conclusion 的提取）。三字段改为 computed 透传单例状态，
-  // 名称与类型保持不变，下游 WelcomeXirrTemperature / homeFeed / ticker 无需改动。
+  // 名称与类型保持不变，下游 WelcomeXirrTemperature / ticker 无需改动。
   const tempOverview = useTemperatureOverview();
   const compositeTemperature = computed<CompositeTemperature | null>(
     () => tempOverview.compositeTemperature.value
@@ -270,51 +267,6 @@ export function useWelcomeData() {
     healthError.value = results.some(r => r.status === "rejected");
     healthLoading.value = false;
   };
-
-  // ===== 近期动态 feed：真实数据派生，避免空壳（后端事件日志就绪后可替换为事件流） =====
-  const homeFeed = computed<HomeFeedItem[]>(() => {
-    const items: HomeFeedItem[] = [];
-    if (summary.value) {
-      const pnl = summary.value.total_pnl_cny;
-      items.push({
-        key: "pnl",
-        text: `累计盈亏 ${pnl >= 0 ? "+" : ""}${pnl.toLocaleString("zh-CN", { maximumFractionDigits: 0 })} 元`,
-        color: pnl >= 0 ? "var(--color-rise)" : "var(--color-fall)"
-      });
-    }
-    if (portfolioXirr.value?.xirr != null) {
-      const x = Number(portfolioXirr.value.xirr);
-      items.push({
-        key: "xirr",
-        text: `年化收益率（XIRR）${(x * 100).toFixed(2)}%`,
-        color: x >= 0 ? "var(--color-rise)" : "var(--color-fall)"
-      });
-    }
-    if (compositeTemperature.value) {
-      const value = compositeTemperature.value.value;
-      const level = compositeTemperature.value.level || "未知";
-      items.push({
-        key: "temperature",
-        text: `市场温度 ${value != null ? value.toFixed(1) : "--"}°，${level}`,
-        color: levelColorVar[level] || "var(--text-tertiary)"
-      });
-    }
-    if (recordDays.value > 0) {
-      items.push({
-        key: "record-days",
-        text: `已连续记账 ${recordDays.value} 天`,
-        color: "var(--brand-700)"
-      });
-    }
-    if (temperatureConclusion.value) {
-      items.push({
-        key: "conclusion",
-        text: temperatureConclusion.value,
-        color: "var(--text-tertiary)"
-      });
-    }
-    return items;
-  });
 
   // ===== API 请求 =====
   const fetchRecordStats = async () => {
@@ -437,7 +389,6 @@ export function useWelcomeData() {
     financialHealthView,
     healthLoading,
     healthError,
-    homeFeed,
     // 请求入口（页面 onMounted 编排，保持拆分前的调用顺序）
     fetchSummary,
     fetchXirr,
