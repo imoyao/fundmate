@@ -117,10 +117,19 @@
             class="group-detail__row"
           >
             <div class="group-detail__product">
+              <!-- 市场徽标（源 CNB #1684 四轮）：分组明细跨市场混排 ⇒ 判据成立。
+                   GroupItem.market 是契约市场，配合 symbol 前缀 / asset_type 判 -->
               <ProductDisplay
                 :name="item.name"
                 :symbol="item.symbol"
                 :type-label="item.type_label"
+                :badge="
+                  marketBadgeOf({
+                    symbol: item.symbol,
+                    market: item.market,
+                    asset_type: item.asset_type
+                  })
+                "
               />
             </div>
             <div class="group-detail__value">
@@ -154,6 +163,7 @@ import { ref, computed, watch, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import {
   getPositionGroups,
   type GroupDimension,

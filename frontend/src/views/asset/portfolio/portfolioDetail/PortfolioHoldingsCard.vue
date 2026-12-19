@@ -5,6 +5,7 @@ import SectionHeader from "@/components/SectionHeader/index.vue";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import RiseFallText from "@/components/RiseFallText/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import PnlDualLine from "@/components/PnlDualLine/index.vue";
 import RealtimeEstimateToggle from "@/components/RealtimeEstimateToggle/index.vue";
 import { useEnumLabels } from "@/composables/useEnumLabels";
@@ -117,10 +118,12 @@ onMounted(() => void ensureEnums());
     >
       <el-table-column label="产品信息" min-width="230">
         <template #default="{ row }">
+          <!-- 市场徽标（源 CNB #1684 四轮）：组合持仓跨市场混排 ⇒ 判据成立 -->
           <ProductDisplay
             :name="row.name || ''"
             :symbol="row.symbol || ''"
             :type-label="row.type_label || ''"
+            :badge="marketBadgeOf({ symbol: row.symbol, asset_type: row.type })"
           />
         </template>
       </el-table-column>

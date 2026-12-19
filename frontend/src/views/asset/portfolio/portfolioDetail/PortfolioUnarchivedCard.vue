@@ -5,6 +5,7 @@ import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import { useEnumLabels } from "@/composables/useEnumLabels";
 import { getPositions, updatePosition } from "@/api/positions";
@@ -97,10 +98,12 @@ onMounted(() => {
     <el-table v-if="unarchived.length > 0" :data="unarchived" border>
       <el-table-column label="产品信息" min-width="240">
         <template #default="{ row }">
+          <!-- 市场徽标（源 CNB #1684 四轮）：未归档持仓同样跨市场混排 ⇒ 判据成立 -->
           <ProductDisplay
             :name="row.name || ''"
             :symbol="row.symbol || ''"
             :type-label="row.type_label || ''"
+            :badge="marketBadgeOf({ symbol: row.symbol, asset_type: row.type })"
           />
         </template>
       </el-table-column>

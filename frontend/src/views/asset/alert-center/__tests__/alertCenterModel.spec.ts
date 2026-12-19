@@ -309,30 +309,34 @@ describe("标的身份展示（ui-ux 第 1 条：徽标 + 兜底，编码只渲�
     expect(ok.code).toBe("SH600519");
   });
 
-  it("市场 / 类型徽标：沪A / 深A / 科创 / 创业板 / 北交 / 场外 / 场内 / 指数", () => {
+  it("市场徽标：交易所级（沪 / 深 / 北 / 港 / 美）+ 场外 + 指数，板块级不做", () => {
+    // 四轮（源 CNB #1684）：owner 拍板只做到**交易所级**。此前这里写的是
+    // 「沪A / 深A / 科创 / 创业板 / 北交」——板块级必须按代码段推，会重新打开
+    // 「不许靠代码形态猜市场」的口子（见 backend/app/core/venues.py）。
     expect(marketBadgeOf({ symbol: "SH600519", asset_type: "stock" })).toBe(
-      "沪A"
+      "沪"
     );
     expect(marketBadgeOf({ symbol: "SZ000001", asset_type: "stock" })).toBe(
-      "深A"
-    );
-    expect(marketBadgeOf({ symbol: "SH688981", asset_type: "stock" })).toBe(
-      "科创"
-    );
-    expect(marketBadgeOf({ symbol: "SZ300750", asset_type: "stock" })).toBe(
-      "创业板"
+      "深"
     );
     expect(marketBadgeOf({ symbol: "BJ830799", asset_type: "stock" })).toBe(
-      "北交"
+      "北"
+    );
+    expect(marketBadgeOf({ symbol: "HK00700", asset_type: "stock" })).toBe(
+      "港"
+    );
+    expect(marketBadgeOf({ symbol: "US:AAPL", asset_type: "stock" })).toBe(
+      "美"
     );
     expect(
       marketBadgeOf({ symbol: "001414", asset_type: "fund", venue: "OTC" })
     ).toBe("场外");
-    expect(marketBadgeOf({ symbol: "SH510300", asset_type: "etf" })).toBe(
-      "场内"
-    );
     expect(marketBadgeOf({ symbol: "000300", asset_type: "index" })).toBe(
       "指数"
+    );
+    // 裸码 A 股给不出交易所（不猜代码段）⇒ 空串
+    expect(marketBadgeOf({ symbol: "SH688981", asset_type: "stock" })).toBe(
+      "沪"
     );
     // 认不出来的不编一个出来（宁可没有徽标）
     expect(marketBadgeOf({ symbol: "MGR_0001", asset_type: "manager" })).toBe(

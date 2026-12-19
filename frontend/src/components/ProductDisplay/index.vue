@@ -1,4 +1,24 @@
 <!-- src/components/ProductDisplay/index.vue -->
+<!--
+  产品信息单元格（名称 + # 代码 + 类型标签）。全站「产品列」唯一实现。
+
+  ## 徽标（`badge`）加不加？——维护者照着这段自己判断（源 CNB #1684 四轮）
+  徽标是**消歧工具**，不是「信息越全越好」。只在两条同时成立时才由**父组件**传：
+    1. 这个列表真的会**跨市场混排**（同一屏出现 A 股 / 港股 / 美股 / 场外基金）；
+    2. 读者靠本组件已有的字段（代码前缀、类型标签）**分不出来**。
+  只做**交易所级**（沪 / 深 / 北 / 港 / 美）+ 场外 + 指数（「场内」不出徽标——有前缀的已显示沪/深/北，
+  无前缀的场内标的是猜，不猜）：
+  规则与判定顺序**唯一实现**在 `@/utils/marketBadge` 的 `marketBadgeOf`，
+  本组件不自己算（`docs/spec/frontend-ui.md` §1.4：组件只负责展示，数据由父组件传入）。
+  判不出就传空串（不渲染徽标）——**宁可没有，不要错标**。
+
+  ⚠️ 不要按代码段推交易所（`004369` 场外裸码被推成 `SZ004369` 是实测踩过的坑，
+  见 `backend/app/core/venues.py`）。只认**已带的**前缀（`SH`/`SZ`/`BJ`/`HK`）与
+  父组件给的 `market` / `venue` / `assetType`。
+  ⚠️ 单一品类的表（基金体检 / E 账户对账 / 经理任职基金 / 投顾成分基金 / 非投资资产表）
+  **不要加**——单一市场里徽标只是噪声。已加 / 未加清单见 `docs/design/components.md`
+  「ProductDisplay · 产品信息单元格」小节。
+-->
 <template>
   <div :class="['product-cell', { 'product-cell--compact': compact }]">
     <!-- 紧凑模式（数据密集表格专用）：两行「名称 / 代码 + 类型 + 附加信息」。
@@ -21,6 +41,9 @@
         {{ subMeta }}
       </div>
       <div class="product-meta-row">
+        <!-- 市场徽标（交易所级）：由父组件按 @/utils/marketBadge 的判据算好后传入，
+             空串即不渲染。放元信息行首位（不占名称行），与代码 / 类型同一弱化小字语言 -->
+        <span v-if="badge" class="product-badge">{{ badge }}</span>
         <!-- 代码为空时不渲染无意义的 "#"，与显示值保持一致；
              showCode=false 时整段不渲染（投顾/经理类组合的 ZHxxxx 编码对用户
              无意义，用户 2026-09-09 拍板隐藏，识别信息由 subMeta 分层行承担） -->
@@ -44,6 +67,7 @@
         {{ name || symbol || "--" }}
       </div>
       <div class="product-code-row">
+        <span v-if="badge" class="product-badge">{{ badge }}</span>
         <span v-if="showCode" class="product-code"># {{ symbol || "--" }}</span>
         <span v-if="typeLabel" class="type-tag-inline">
           {{ typeLabel }}
@@ -76,7 +100,15 @@ defineProps({
    * 是否显示代码段（`# ZHxxxx`）。组合类标的（投顾组合/基金经理）的平台编码
    * 对用户无意义，传 false 隐藏整段；股票/ETF/指数等保留默认 true。
    */
-  showCode: { type: Boolean, default: true }
+  showCode: { type: Boolean, default: true },
+  /**
+   * 市场徽标文案（交易所级）：沪 / 深 / 北 / 港 / 美 / 场内 / 场外 / 指数。
+   *
+   * **默认空串 = 不渲染**。加不加由父组件按顶部「徽标评判标准」自己判断，
+   * 取值统一走 `@/utils/marketBadge` 的 `marketBadgeOf`（唯一实现，别在调用点手写
+   * 「以 SH 开头就写沪」这类推断——那会把「不猜交易所」的红线重新打开）。
+   */
+  badge: { type: String, default: "" }
 });
 </script>
 
@@ -178,6 +210,19 @@ defineProps({
   color: var(--text-tertiary-ink);
   background-color: var(--bg-soft);
   border-radius: var(--radius-sm);
+}
+
+/* 市场徽标：与类型标签同规格的弱化小字（非色块，避免「仅靠颜色传意」）。
+   交易所级短文案（沪/深/北/港/美/场内/场外），不参与截断优先级（flex-shrink: 0） */
+.product-badge {
+  flex-shrink: 0;
+  height: 20px;
+  padding: 0 4px;
+  font-size: var(--text-label);
+  line-height: 20px;
+  color: var(--text-secondary);
+  background-color: var(--bg-soft);
+  border-radius: var(--radius-xs);
 }
 
 /* 类型标签样式优化 */
