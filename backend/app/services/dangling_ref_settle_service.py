@@ -47,7 +47,14 @@ from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.dates import txn_day
 from app.domains.transactions.models import Transaction
-from app.services.dangling_identity import identity_count, name_symbol_index, symbol_forms
+from app.services.dangling_identity import (
+    canonical_symbol,
+    identity_count,
+    identity_key,
+    matching_positions,
+    name_symbol_index,
+    symbol_forms,
+)
 from app.services.dangling_ref_service import _net_min_units, _normalize_ids, _shares
 from app.services.unowned_reattach_service import _load_unowned
 
@@ -73,7 +80,9 @@ def _ledger_and_identity(db: Session, family_id: int, txns: list[Transaction]) -
         raise ValueError('组内流水缺标的代码，请先补全再建清仓持仓')
     if identity_count(txns, name_symbol_index(db, family_id)) != 1:
         raise ValueError('组内流水混了多个标的，请按标的分别处理')
-    return int(ledger_ids.pop()), txns[0].symbol.strip()
+    first = txns[0]
+    symbol = canonical_symbol(first.symbol, first.asset_type, getattr(first, 'symbol_norm', None))
+    return int(ledger_ids.pop()), symbol
 
 
 def _days(txns: list[Transaction]) -> list[date]:
@@ -83,19 +92,24 @@ def _days(txns: list[Transaction]) -> list[date]:
     return days  # type: ignore[return-value]
 
 
-def _existing_position_reason(db: Session, family_id: int, ledger_id: int, symbol: str) -> str | None:
-    """同账本同标的已有持仓 ⇒ 不是本出口（该走「核对并挂回」）。"""
-    rows = (
-        db.query(Position)
-        .filter(Position.family_id == family_id, Position.ledger_id == ledger_id, Position.symbol == symbol)
-        .all()
-    )
+def _existing_position_reason(
+    db: Session, family_id: int, ledger_id: int, symbol: str, asset_type=None
+) -> str | None:
+    """同账本同标的已有持仓 ⇒ 不是本出口（该走「核对并挂回」）。
+
+    按标的身份判（写法归一 + 场所相容），不能按 symbol 字面量：旧持仓可能存的是
+    ``SZ011341`` 而规范写法是裸码 ``011341``，按字面量查会漏判「已有持仓」而撞唯一约束。
+    """
+    positions = db.query(Position).filter(Position.family_id == family_id, Position.ledger_id == ledger_id).all()
+    rows = matching_positions(positions, symbol, asset_type)
     if rows:
         return f'同账本同标的已有 {len(rows)} 条持仓行，请走「核对并挂回」而不是建清仓持仓'
     return None
 
 
-def _load_siblings(db: Session, family_id: int, ledger_id: int, symbol: str) -> list[Transaction]:
+def _load_siblings(
+    db: Session, family_id: int, ledger_id: int, symbol: str, asset_type=None
+) -> list[Transaction]:
     """同账本同标的、`position_id` 为空的**零份额**流水（旧导入只带金额的那批）。
 
     为什么必须一起挂：`unowned_condition` 刻意排除 `quantity = 0` 的行（真库 146 条货基
@@ -114,8 +128,7 @@ def _load_siblings(db: Session, family_id: int, ledger_id: int, symbol: str) -> 
         Transaction.is_income.isnot(True),
         func.coalesce(Transaction.quantity, 0) == 0,
     )
-    identity = db.query(Transaction).filter(Transaction.ledger_id == ledger_id, Transaction.symbol == symbol).first()
-    norm = (identity.symbol_norm or '').strip() if identity is not None else ''
+    norm = identity_key(symbol, asset_type)
     if norm:
         query = query.filter(Transaction.symbol_norm == norm)
     else:
@@ -186,11 +199,14 @@ def plan_settle_cleared(db: Session, family_id: int, transaction_ids) -> dict:
         avg_price=Money.price_units_to_yuan(avg_units),
         avg_price_unknown=avg_units == 0,
     )
-    siblings = [t for t in _load_siblings(db, family_id, ledger_id, symbol) if t.id not in {x.id for x in txns}]
+    asset_type = next((t.asset_type for t in txns if t.asset_type), None)
+    siblings = [
+        t for t in _load_siblings(db, family_id, ledger_id, symbol, asset_type) if t.id not in {x.id for x in txns}
+    ]
     plan['sibling_ids'] = [t.id for t in siblings]
     plan['sibling_count'] = len(siblings)
     plan['attach_count'] = len(txns) + len(siblings)
-    blocked = _existing_position_reason(db, family_id, ledger_id, symbol)
+    blocked = _existing_position_reason(db, family_id, ledger_id, symbol, asset_type)
     if blocked:
         return _block(plan, blocked)
     if _net_min_units(txns) > 0:
@@ -259,7 +275,12 @@ def settle_cleared(
         raise ValueError(plan['block_reason'] or '这组流水不能建清仓持仓')
     txns = _load_unowned(db, family_id, plan['transaction_ids'])
     by_id = {t.id: t for t in txns}
-    siblings = [t for t in _load_siblings(db, family_id, txns[0].ledger_id, plan['symbol']) if t.id not in by_id]
+    asset_type = next((t.asset_type for t in txns if t.asset_type), None)
+    siblings = [
+        t
+        for t in _load_siblings(db, family_id, txns[0].ledger_id, plan['symbol'], asset_type)
+        if t.id not in by_id
+    ]
     attached_rows = [*txns, *siblings]
     before = [{'id': t.id, 'position_id': t.position_id, 'entry_status': t.entry_status} for t in attached_rows]
 

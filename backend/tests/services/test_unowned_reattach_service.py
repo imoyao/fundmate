@@ -55,6 +55,7 @@ def _mk_txn(db, ledger_id, *, position_id, shares, txn_type, **kw):
         position_id=position_id,
         ledger_id=ledger_id,
         symbol=kw.get('symbol', '118001'),
+        position_name=kw.get('position_name'),
         asset_type=kw.get('asset_type'),
         txn_type=txn_type,
         quantity=Money.shares_to_min_unit(shares),
@@ -156,3 +157,34 @@ def test_gate_refuses_to_clear_position_with_flow_gap(db, ledger):
         savepoint.rollback()
     assert db.query(Transaction).get(txn_id).position_id is None
     assert Money.min_unit_to_shares(db.query(Position).get(pos_id).quantity) == 100
+
+
+def test_reattach_accepts_same_fund_code_across_legacy_prefix(db, ledger):
+    """真库 2026-12-19：同一只场外基金的流水写法有 ``011341`` 与旧导入的 ``SZ011341``。
+
+    两者归一身份都是 ``OTC:011341``；旧判据按标的名反查原始写法数成 2 个标的，
+    单组也会被「混了多个标的」拒绝。归一身份后必须正常挂回。
+    """
+    name = '博时战略新材料主题混合C'
+    pos = _mk_pos(db, ledger.id, symbol='011341', asset_type='fund')
+    pos.name = name
+    # 同标的另一条正常流水仍是旧写法 SZ011341（与真库 ledger 20 的存量一致）
+    _mk_txn(
+        db,
+        ledger.id,
+        position_id=pos.id,
+        shares=100,
+        txn_type='buy',
+        symbol='SZ011341',
+        position_name=name,
+        asset_type='fund',
+    )
+    txn = _mk_orphan(db, ledger.id, symbol='011341', position_name=name, asset_type='fund', shares=30)
+
+    result = svc.reattach_unowned(db, _FAMILY, [txn.id], pos.id)
+    db.flush()
+
+    assert txn.position_id == pos.id
+    assert txn.entry_status is None
+    assert result['recompute'] is True
+    assert Money.min_unit_to_shares(pos.quantity) == 70

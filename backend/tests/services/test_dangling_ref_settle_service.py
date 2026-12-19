@@ -212,3 +212,35 @@ def test_anchor_sits_on_last_flow_day_so_derived_stays_zero(db, ledger):
     counted = [t for t in (buy, sell) if txn_day(t) > pos.snapshot_date]
     assert counted == []
     assert Money.min_unit_to_shares(pos.quantity) == 0
+
+
+def test_settle_accepts_same_fund_code_across_legacy_prefix(db, ledger):
+    """真库 2026-12-19：索引里同标的名同时挂着 ``011341`` 与 ``SZ011341`` 两种写法。
+
+    两者身份键都是 ``OTC:011341``，单条流水不能被判成「混了多个标的」；
+    建出的持仓行也必须落规范写法（场外裸码 ``011341``）。
+    """
+    name = '博时战略新材料主题混合C'
+    other = Ledger(name='113672-旧导入账本', ledger_type='bank', family_id=_FAMILY)
+    db.add(other)
+    db.flush()
+    legacy = _mk_txn(
+        db, other.id, shares=100, txn_type='buy', symbol='SZ011341', name=name, asset_type='fund'
+    )
+    current = _mk_txn(
+        db, other.id, shares=100, txn_type='buy', symbol='011341', name=name, asset_type='fund'
+    )
+    group_txn = _mk_txn(
+        db, ledger.id, shares=130, txn_type='sell', symbol='011341', name=name, asset_type='fund'
+    )
+
+    result = svc.settle_cleared(db, _FAMILY, [group_txn.id], reason='测试归一')
+    db.flush()
+
+    pos = db.query(Position).filter(Position.id == result['position_id']).one()
+    assert pos.symbol == '011341'
+    assert pos.symbol_norm == 'OTC:011341'
+    assert pos.ownership_status == 'cleared'
+    for t in (legacy, current, group_txn):
+        db.refresh(t)
+    assert group_txn.position_id == pos.id

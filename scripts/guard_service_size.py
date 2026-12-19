@@ -1206,7 +1206,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # `_settle_non_positive` 补清仓日参数——份额归零时取「最后一笔流水确认日」，
     # 不再退墙钟。否则补录历史后重算会把已清仓的标的改成「今天清仓」（007450 实测：
     # 原 2025-07-23 被覆盖成 2026-12-04），持有天数与清仓日全错。max_cc 仍为 9。
-    "backend/app/services/position_recompute.py": {'lines': 207, 'max_func': 46, 'max_cc': 9},
+    # 2026-12-19 按 --report 实测回写（207→212，真实代码增长、非放宽阈值）：
+    # 重建持仓时 symbol 改取身份键规范写法（`canonical_symbol`），组内混写
+    # `011341` / `SZ011341` 不再把最前一条的脏写法复制进新持仓。max_func/max_cc 未变。
+    "backend/app/services/position_recompute.py": {'lines': 212, 'max_func': 46, 'max_cc': 9},
     # 三期 D：build_position_list 透传 portfolio_id，639→650（+11：11 个入参只能一参一行）
     "backend/app/services/position_service.py": {'lines': 652, 'max_func': 61, 'max_cc': 13},
     "backend/app/services/position_snapshot_command.py": {'lines': 322, 'max_func': 63, 'max_cc': 14},
