@@ -26,7 +26,7 @@ position_id=618 都有值；621 笔流水 position_id 悬空；48 笔 position_n
 - 分组：``group_by=account`` 键为 ``str(ledger_id)``（None → ``'unfiled'``）。
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from app.core.money import Money
@@ -613,7 +613,7 @@ def _make_dividend_job(db):
     return DividendSplitSyncJob(_FakeAdapter(), db)
 
 
-def test_dividend_event_records_per_position_with_ledger_id(db, make_position):
+def test_dividend_event_records_per_position_with_ledger_id(db, make_position, make_transaction):
     """一个分红事件 → 按持仓行逐户发记录，各带自己的 ledger_id。
 
     旧代码发家庭汇总单条记录且 account_name=''，导入侧按 (symbol, account_name='')
@@ -621,7 +621,7 @@ def test_dividend_event_records_per_position_with_ledger_id(db, make_position):
     """
     ledger_a = _make_ledger(db, '天天基金')
     ledger_b = _make_ledger(db, '天天基金')
-    make_position(
+    pos_a = make_position(
         symbol='SH600000',
         name='浦发银行A',
         account_name='天天基金',
@@ -631,7 +631,7 @@ def test_dividend_event_records_per_position_with_ledger_id(db, make_position):
         avg_price=10.0,
         current_price=10.0,
     )
-    make_position(
+    pos_b = make_position(
         symbol='SH600000',
         name='浦发银行B',
         account_name='天天基金',
@@ -641,6 +641,18 @@ def test_dividend_event_records_per_position_with_ledger_id(db, make_position):
         avg_price=10.0,
         current_price=10.0,
     )
+    buy_day = RECENT - timedelta(days=30)
+    for pos, qty in ((pos_a, 1000), (pos_b, 2000)):
+        make_transaction(
+            position_id=pos.id,
+            ledger_id=pos.ledger_id,
+            txn_type='buy',
+            quantity=qty,
+            price=10.0,
+            symbol='SH600000',
+            confirm_date=buy_day,
+            trade_date=datetime.combine(buy_day, time.min),
+        )
     ledger_c = _make_ledger(db, '天天基金')
     make_position(  # 0 份额行：不得产生记录（uq_positions_ledger_symbol：另开账户放）
         symbol='SH600000',

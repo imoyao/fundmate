@@ -5,7 +5,7 @@
 份额、成本、金额是否如预期。这才是用户看到的东西。
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from app.core.money import Money
@@ -24,16 +24,17 @@ class _Adapter:
 
 
 def _seed_position(db, symbol='SH600000', shares='1000', avg_price='10'):
-    """造一个有**快照锚点**的持仓（与真实数据同形）。
+    """造一个带买入流水证据的持仓（2026-12-18 分红闸门要求：有带份额 buy/deposit 才记）。
 
-    锚点是份额的事实源：`quantity = snapshot_quantity + Σ(confirm_date > snapshot_date 的流水)`。
-    只造 quantity 不给锚点的持仓在「重算」路径里会被全量流水覆盖，那是不存在的形态。
+    真实数据里通常还有快照锚点；这里只放一条除权日之前的买入流水，
+    除息日净份额即 ``shares``，供分红金额/份额/成本断言使用。
     """
     from app.core.money import Money
 
     ledger = Ledger(name='默认证券账户', family_id=1, ledger_type='investment')
     db.add(ledger)
     db.flush()
+    qty = Money.shares_to_min_unit(Decimal(shares))
     pos = Position(
         symbol=symbol,
         symbol_norm=f'EXCHANGE:{symbol}',
@@ -42,17 +43,31 @@ def _seed_position(db, symbol='SH600000', shares='1000', avg_price='10'):
         asset_type='stock',
         ledger_id=ledger.id,
         account_name=ledger.name,
-        quantity=Money.shares_to_min_unit(Decimal(shares)),
+        quantity=qty,
         avg_price=Money.yuan_to_price_units(Decimal(avg_price)),
         current_price=Money.yuan_to_price_units(Decimal(avg_price)),
-        # 锚点定在除权日之前：本文件的事件都发生在锚点之后，才能被计入
-        snapshot_quantity=Money.shares_to_min_unit(Decimal(shares)),
-        snapshot_avg_price=Money.yuan_to_price_units(Decimal(avg_price)),
-        snapshot_date=date.today() - timedelta(days=60),
-        anchor_kind='external',
         family_id=1,
     )
     db.add(pos)
+    db.flush()
+    buy_day = date.today() - timedelta(days=30)
+    db.add(
+        Transaction(
+            position_id=pos.id,
+            ledger_id=ledger.id,
+            family_id=1,
+            txn_type='buy',
+            symbol=symbol,
+            position_name='测试股',
+            account_name=ledger.name,
+            quantity=qty,
+            price=Money.yuan_to_price_units(Decimal(avg_price)),
+            amount=Money.yuan_to_cents(Decimal(shares) * Decimal(avg_price)),
+            confirm_date=buy_day,
+            trade_date=datetime.combine(buy_day, time.min),
+            status='success',
+        )
+    )
     db.commit()
     return ledger, pos
 
@@ -72,7 +87,7 @@ def test_cash_dividend_lands_with_amount_and_realized_pnl(db):
     _job, validated, fresh = _run(db, [{'symbol': 'SH600000', 'ex_date': d, 'cash_ratio': 2.0, 'desc': '10派2元'}])
     assert validated and fresh
     # 归属持仓的流水不再回写 symbol 快照，按 position_id 归属（#541 落库实测）
-    txns = db.query(Transaction).filter(Transaction.position_id.isnot(None)).all()
+    txns = db.query(Transaction).filter(Transaction.position_id.isnot(None), Transaction.txn_type == 'dividend').all()
     assert len(txns) == 1
     t = txns[0]
     assert t.txn_type == 'dividend'
@@ -88,7 +103,7 @@ def test_stock_split_adds_shares_and_dilutes_cost(db):
     _ledger, pos = _seed_position(db)
     d = date.today() - timedelta(days=10)
     _run(db, [{'symbol': 'SH600000', 'ex_date': d, 'transfer_ratio': 10.0, 'desc': '10转增10股'}])
-    txns = db.query(Transaction).filter(Transaction.position_id.isnot(None)).all()
+    txns = db.query(Transaction).filter(Transaction.position_id.isnot(None), Transaction.txn_type == 'split').all()
     assert len(txns) == 1
     assert txns[0].txn_type == 'split'
     assert txns[0].amount == 0
@@ -102,6 +117,7 @@ def test_stock_split_adds_shares_and_dilutes_cost(db):
 def test_rights_issue_payment_raises_cost_and_shares(db):
     """配股缴款：份额 +300、成本 +1500 元（不按一手校验，300 股恰好整手也要能过）。"""
     _ledger, _pos = _seed_position(db)
+    seed_buy_id = db.query(Transaction.id).filter_by(position_id=_pos.id, txn_type='buy').scalar()
     d = date.today() - timedelta(days=10)
     _run(
         db,
@@ -116,7 +132,7 @@ def test_rights_issue_payment_raises_cost_and_shares(db):
             }
         ],
     )
-    txns = db.query(Transaction).filter(Transaction.position_id.isnot(None)).all()
+    txns = db.query(Transaction).filter(Transaction.position_id.isnot(None), Transaction.id != seed_buy_id).all()
     assert len(txns) == 1
     assert txns[0].txn_type == 'buy'
     assert txns[0].amount == 150000  # 300 股 × 5 元 = 1500 元
