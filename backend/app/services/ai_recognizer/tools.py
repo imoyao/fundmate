@@ -340,11 +340,11 @@ def _tool_get_market_temperature(params: dict) -> dict:
     }
 
 
-def _tool_get_watchlist_overview(params: dict) -> dict:
-    """自选首页摘要：置顶与持仓标的最新价 / 涨跌幅 / 持仓市值（最多 5 条）。
+def _tool_get_watchlist_home_summary(params: dict) -> dict:
+    """首页自选摘要：置顶与持仓标的最新价 / 涨跌幅 / 持仓市值（最多 5 条）。
 
-    标的行是家庭共享的（自选表无 owner / ledger），但**持仓市值是钱**：同一只票的
-    合计市值会含别人账户的份额，故按可见账户收窄（#3246）。
+    不是完整自选清单/特别关注清单（完整清单用 list_watchlist）；标的行家庭共享，
+    但持仓市值是钱：按可见账户收窄（#3246）。
     """
     with _tool_session() as db:
         items = build_home_summary(db, _server_family_id(params), _server_visible_ids(params))
@@ -373,7 +373,7 @@ register_tool('get_trading_behavior', _tool_get_trading_behavior)
 register_tool('get_return_attribution', _tool_get_return_attribution)
 register_tool('get_fund_nav', _tool_get_fund_nav)
 register_tool('get_market_temperature', _tool_get_market_temperature)
-register_tool('get_watchlist_overview', _tool_get_watchlist_overview)
+register_tool('get_watchlist_home_summary', _tool_get_watchlist_home_summary)
 register_tool('get_rebalance_reference', _tool_get_rebalance_reference)
 
 
@@ -548,9 +548,9 @@ TOOLS_METADATA = [
         'parameters': {'type': 'object', 'properties': {}},
     },
     {
-        'name': 'get_watchlist_overview',
-        'description': '获取自选列表首页摘要：置顶与持仓标的的最新价/涨跌幅/持仓市值（最多 5 条）。'
-        '标的本身是家庭共享的，但持仓市值只统计当前账号有权查看的账户',
+        'name': 'get_watchlist_home_summary',
+        'description': '自选首页摘要：只看置顶与持仓市值最大的最多 5 条，不是完整自选清单，'
+        '也不是特别关注清单；查「我的自选有哪些/一共多少条/特别关注有哪些」必须用 list_watchlist。标的家庭共享，持仓市值只统计可见账户',
         'parameters': {
             'type': 'object',
             'properties': {

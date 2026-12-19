@@ -282,23 +282,29 @@ def _run_turn(
             on_meta(row.session_id)
             plan = turn_regenerate.begin(row, regenerate_id) if regenerate_id else None
             with llm_selection.bind_selection(selection):
-                turn = run_agent(
-                    user_input=plan.user_text if plan else user_input,
-                    session=row,
-                    server_ctx={
-                        'family_id': family_id,
-                        'visible_ledger_ids': list(visible_ledger_ids),
-                        # 第三方 skill 工具按调用者身份走自己的凭证/额度（内部键，模型不可伪造）
-                        'user_id': user_id,
-                    },
-                    turn_id=turn_id,
-                    thinking_mode=thinking_mode,
-                    on_block=on_block,
-                    # 本轮首个写点由 run_agent 打点、提交动作留在这里（见其 checkpoint 说明）：
-                    # 新会话 INSERT 一 flush 就拿着 SQLite 写锁，而这之后就是秒级到分钟级的
-                    # 模型调用——不在写点让出锁，别人的写会排队到 busy_timeout=30s 后报 locked。
-                    checkpoint=db.commit,
-                )
+                try:
+                    turn = run_agent(
+                        user_input=plan.user_text if plan else user_input,
+                        session=row,
+                        server_ctx={
+                            'family_id': family_id,
+                            'visible_ledger_ids': list(visible_ledger_ids),
+                            # 第三方 skill 工具按调用者身份走自己的凭证/额度（内部键，模型不可伪造）
+                            'user_id': user_id,
+                        },
+                        turn_id=turn_id,
+                        thinking_mode=thinking_mode,
+                        on_block=on_block,
+                        # 本轮首个写点由 run_agent 打点、提交动作留在这里（见其 checkpoint 说明）：
+                        # 新会话 INSERT 一 flush 就拿着 SQLite 写锁，而这之后就是秒级到分钟级的
+                        # 模型调用——不在写点让出锁，别人的写会排队到 busy_timeout=30s 后报 locked。
+                        checkpoint=db.commit,
+                    )
+                except Exception:
+                    # 护栏拦截等异常路径：agent_loop 已把 checkpoint 提交的空 assistant 占位还原，
+                    # 这里必须再提交一次，否则还原只停在内存里，空轮次永久留在会话历史。
+                    db.commit()
+                    raise
             turn = turn_regenerate.finish(row, plan, turn)
             # 成功才提交：异常路径下 close() 即回滚 → 「该轮从未发生」，与请求路径
             # teardown 的回滚口径一致。（本轮开始那次提交已落库，取消 / 异常时由

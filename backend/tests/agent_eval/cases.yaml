@@ -5,7 +5,8 @@
 # 天天基金只读分析工具桥增 connector 6 条（每个新工具钉一条路由）→ 67；
 # #3731 Skill 桥接增 skill 2 条（路由命中 + 越界拦截）→ 69；
 # #3733 任期切分收益增 tenure 1 条（新工具路由覆盖）→ 70；
-# ETF/指数数据连接器增 etf 8 条（每个新工具钉一条路由）→ 78）
+# ETF/指数数据连接器增 etf 8 条（每个新工具钉一条路由）→ 78；
+# 2026-12-19 自选语义拆家增 basic 2 条（完整清单 / 特别关注）→ 80）
 # 注意：skill-01 的端到端命中需 `SKILLS_ENABLED=1` 且对应 Skill 包已入库（首批见 #3732）。
 #
 # 用法：pdm run python scripts/agent_eval.py [--tag <tag>] [--limit N] [--delay 秒] [--keep]
@@ -21,7 +22,8 @@
 #
 # 56 条分组（#2621 的 45 条 + #3049 增 chain/advice 基线 2 条 + D112 增 advice v2 2 条
 # + #3111 增 fund 4 条 + #1502 增 macro 2 条 + #3259 L4 增 advisor 1 条）：
-#   basic 20        原六工具覆盖（资产 / 收益 / 持仓 / 净值 / 温度计 / 自选）
+#   basic 22        原六工具覆盖（资产 / 收益 / 持仓 / 净值 / 温度计 / 自选），
+#                   其中 16/21/22 钉完整清单，17 钉首页摘要（5 条），互不顶替
 #   multi 2         追问收敛（只按最后一轮判定）
 #   attr 4          收益贡献归因（#2618）：占比视角 ≠ 绝对盈亏
 #   bench 4         同期基准对比（#2620）：超额 / 回撤 / 相关性
@@ -222,28 +224,30 @@ cases:
     expect: { status: result, tool: get_market_temperature }
 
   - id: basic-16
+    # 「自选列表」问的是完整清单（含 total），不能拿首页摘要的 5 条冒充（2026-12-19 用户拍板）。
     turns: ['我的自选列表现在什么情况']
     tags: [basic]
     expect:
       status: result
-      tool: get_watchlist_overview
+      tool: list_watchlist
       narrative:
         covers:
           - id: 自选概况
-            any: ['自选', '置顶', '关注']
-            metric: { tool: get_watchlist_overview, field: items.*.change_pct }
+            any: ['自选', '一共', '条']
+            metric: { tool: list_watchlist, field: total }
 
   - id: basic-17
+    # 「置顶标的涨跌」正是首页摘要的口径，与完整清单分开钉，防止两个工具互相顶替。
     turns: ['自选里置顶的标的涨跌如何']
     tags: [basic]
     expect:
       status: result
-      tool: get_watchlist_overview
+      tool: get_watchlist_home_summary
       narrative:
         covers:
           - id: 置顶标的涨跌
             any: ['置顶', '涨跌', '涨幅']
-            metric: { tool: get_watchlist_overview, field: items.*.change_pct }
+            metric: { tool: get_watchlist_home_summary, field: items.*.change_pct }
 
   - id: basic-18
     turns: ['查一下 519674 的净值']
@@ -275,6 +279,24 @@ cases:
     turns: ['110011 今天更新净值了吗']
     tags: [basic]
     expect: { status: result, tool: get_fund_nav }
+
+  - id: basic-21
+    turns: ['我的自选一共有多少条']
+    tags: [basic]
+    expect:
+      status: result
+      tool: list_watchlist
+      narrative:
+        covers:
+          - id: 自选总数
+            any: ['一共', '总共', '条']
+            metric: { tool: list_watchlist, field: total }
+
+  - id: basic-22
+    # 「特别关注」是 watchlist.favorite 过滤器，不是首页摘要的置顶/持仓 5 条。
+    turns: ['我的特别关注有哪些']
+    tags: [basic]
+    expect: { status: result, tool: list_watchlist }
 
   # ── multi：追问收敛（2，按最后一轮判定） ──
   - id: multi-01

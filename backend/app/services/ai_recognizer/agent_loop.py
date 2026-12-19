@@ -55,6 +55,7 @@ from app.services.ai_recognizer import (
     guards,
     llm,
     loop_guard,
+    loop_guard_recovery,
     narrative_runner,
     plan_executor,
     registry,
@@ -709,20 +710,19 @@ def _decide_and_execute(
     *,
     llm_call,
     user_input: str,
-    prompt: str,
     build_prompt: Callable[[], str],
     server_ctx,
     cancel_check: Callable[[], bool],
 ) -> Optional[dict]:
     """决策最多 3 次（含 1 次 use_skill 加载）+ 工具执行（含 1 次带错误反馈重试）。
 
-    返回早退信封（clarify / error / cancelled）；成功时返回 None，并把 result /
-    tool_name / merged_params 写进 ctx，供叙事轮与 trace 使用。
+    返回早退信封（clarify / error / cancelled）；成功时返回 None，并把 result / tool_name / merged_params 写进 ctx，供叙事轮与 trace 使用。
     """
     session, state = ctx.session, ctx.state
     attempts = 0
     tool_retries = 0
     skill_pending = False
+    prompt = build_prompt()
     while attempts < 3:
         attempts += 1
         # 检查点①：循环开头（对首次迭代无意义但无害；重试迭代是真实取消窗口）
@@ -941,17 +941,16 @@ def _run_agent_impl(
         """重试轮要按最新 state 重建 prompt，故保留闭包而不是传字符串。"""
         return _build_agent_prompt(goal, session, state, memory_rows)
 
-    prompt = build_prompt()
     agent_memory.touch(memory_rows)  # 命中计数（空列表内部直接返回，失败只告警）
-    early = _decide_and_execute(
-        ctx,
-        llm_call=llm_call,
-        user_input=user_input,
-        prompt=prompt,
-        build_prompt=build_prompt,
-        server_ctx=server_ctx,
-        cancel_check=cancel_check,
-    )
+    with loop_guard_recovery.ghost_turn_guard(ctx):
+        early = _decide_and_execute(
+            ctx,
+            llm_call=llm_call,
+            user_input=user_input,
+            build_prompt=build_prompt,
+            server_ctx=server_ctx,
+            cancel_check=cancel_check,
+        )
     if early is not None:
         return turn_usage.attach(early, ctx)
 

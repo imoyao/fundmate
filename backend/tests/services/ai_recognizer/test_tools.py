@@ -10,6 +10,7 @@ from datetime import date
 
 from loguru import logger
 
+from app.domains.watchlist.models import WatchlistItem
 from app.services.ai_recognizer import tools as tools_mod
 from app.services.ai_recognizer.tools import ToolExecutor
 
@@ -35,10 +36,78 @@ def test_market_temperature_empty_db():
     assert 'conclusion' in r['data']
 
 
-def test_watchlist_overview_empty_db():
-    r = ToolExecutor.run('get_watchlist_overview', {})
+def test_watchlist_home_summary_empty_db():
+    r = ToolExecutor.run('get_watchlist_home_summary', {})
     assert r['status'] == 'success'
     assert r['data']['items'] == []
+
+
+# ── list_watchlist：完整清单 ≠ 首页摘要（2026-12-19 语义拆家） ──
+def test_list_watchlist_total_is_full_count_not_one_page(db):
+    """total 是筛选后全量，items 才是一页；叙事把一页当全部就是「挂羊头卖狗肉」。"""
+    for sym in ('AAA', 'BBB', 'CCC'):
+        db.add(WatchlistItem(symbol=sym, name=sym, market='FUND', asset_type='fund', status='WATCHING'))
+    db.commit()  # 工具走独立会话，必须提交
+
+    first = ToolExecutor.run('list_watchlist', {'limit': 2})
+    assert first['status'] == 'success', first.get('msg')
+    assert first['data']['total'] == 3
+    assert first['data']['count'] == 2
+    assert first['data']['truncated'] is True
+
+    second = ToolExecutor.run('list_watchlist', {'limit': 2, 'offset': 2})
+    assert second['status'] == 'success', second.get('msg')
+    assert second['data']['total'] == 3
+    assert second['data']['count'] == 1
+    assert second['data']['truncated'] is False
+    assert not ({i['symbol'] for i in first['data']['items']} & {i['symbol'] for i in second['data']['items']})
+
+
+def test_list_watchlist_favorite_status_pinned_filters(db):
+    """特别关注走 watchlist.favorite，与置顶/持仓摘要是互斥语义，不能互相顶替。"""
+    db.add_all(
+        [
+            WatchlistItem(
+                symbol='FAV1',
+                name='特别关注',
+                market='FUND',
+                asset_type='fund',
+                status='WATCHING',
+                favorite=True,
+                favorite_at=date.today(),
+            ),
+            WatchlistItem(
+                symbol='PIN1',
+                name='置顶',
+                market='FUND',
+                asset_type='fund',
+                status='HOLDING',
+                is_pinned=True,
+            ),
+            WatchlistItem(symbol='WAT1', name='观察', market='FUND', asset_type='fund', status='WATCHING'),
+        ]
+    )
+    db.commit()
+
+    assert ToolExecutor.run('list_watchlist', {})['data']['total'] == 3
+
+    fav = ToolExecutor.run('list_watchlist', {'favorite': True})['data']
+    assert fav['total'] == 1
+    assert [i['symbol'] for i in fav['items']] == ['FAV1']
+    assert fav['items'][0]['favorite'] is True
+
+    pinned = ToolExecutor.run('list_watchlist', {'pinned': True})['data']
+    assert [i['symbol'] for i in pinned['items']] == ['PIN1']
+
+    watching = ToolExecutor.run('list_watchlist', {'status': 'WATCHING'})['data']
+    assert {i['symbol'] for i in watching['items']} == {'FAV1', 'WAT1'}
+
+
+def test_list_watchlist_rejects_unknown_filter(db):
+    """模型不能靠瞎编参数缩小口径（family_id 仍由服务端注入）。"""
+    r = ToolExecutor.run('list_watchlist', {'favourite': True})
+    assert r['status'] == 'error'
+    assert '未知参数' in r['msg']
 
 
 def test_portfolio_performance_with_seed(db, make_position, make_transaction):
