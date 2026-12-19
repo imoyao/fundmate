@@ -46,7 +46,7 @@ const {
         }}</span>
       </button>
     </div>
-    <span class="mode-hint">选择与您的文件来源匹配的格式</span>
+    <span class="mode-hint">文件从哪个平台导出，就选哪个</span>
   </div>
 </template>
 

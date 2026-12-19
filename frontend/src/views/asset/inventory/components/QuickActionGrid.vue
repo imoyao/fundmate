@@ -33,6 +33,13 @@
             {{ item.label }}
           </p>
           <p
+            v-if="item.scene"
+            class="qa-scene text-xs mt-1"
+            :style="{ color: 'var(--text-secondary)' }"
+          >
+            {{ item.scene }}
+          </p>
+          <p
             v-if="item.desc"
             class="text-xs mt-1"
             :style="{ color: 'var(--text-tertiary-ink)' }"
@@ -96,5 +103,10 @@ const GRID_CLASS: Record<3 | 4, string> = {
 
 .summary-card-item:active {
   transform: scale(0.98);
+}
+
+/* 场景提示（#1736）：先说「什么时候用这张卡」，再说「记的是什么」 */
+.qa-scene {
+  line-height: 1.5;
 }
 </style>

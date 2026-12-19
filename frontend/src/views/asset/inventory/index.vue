@@ -8,13 +8,15 @@
 
     <!-- 内容区：与页头同宽同内边距，保证左边缘严格对齐 -->
     <div class="inventory-shell">
-      <!-- 第一层：大类标签栏 + 大类注释 -->
-      <CategoryTabs
-        v-model:active="activeCategory"
-        :categories="INVENTORY_CATEGORIES"
-        :total-of="getCategoryTotal"
-      />
-      <CategoryDescBar :desc="activeCategoryDesc" />
+      <!-- 第一层：大类标签栏 + 大类说明（说明收成「?」提示，首屏让给快捷操作，#1736） -->
+      <div class="inventory-tabs-block">
+        <CategoryTabs
+          v-model:active="activeCategory"
+          :categories="INVENTORY_CATEGORIES"
+          :total-of="getCategoryTotal"
+        />
+        <CategoryDescBar :desc="activeCategoryDesc" />
+      </div>
 
       <!-- ==================== 场景 A：投资理财 ==================== -->
       <template v-if="activeCategory === 'investment'">
@@ -344,6 +346,14 @@ onMounted(() => {
   max-width: var(--layout-content-width);
   padding: 0 var(--space-standard);
   margin: 0 auto;
+}
+
+/* 大类标签栏 + 说明：两者是一块（说明只是标签栏的附注），
+   与下方区块之间仍由 shell 的 48px gap 分隔 */
+.inventory-tabs-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
 /* 区块：标题（SectionHeader 自带 12px 下边距）+ 内容，纵向间距交给 shell 的 gap */
