@@ -108,8 +108,8 @@ defineProps<{
       title="导入过程中部分记录因以下原因被跳过"
     />
 
-    <!-- 持仓价格更新提示 -->
-    <div v-if="showPriceUpdateTip" class="supplement-card info">
+    <!-- 持仓价格更新提示（#1736：提示性信息用品牌色左边框，危险色只留给错误） -->
+    <div v-if="showPriceUpdateTip" class="supplement-card info notice-card">
       <div class="supplement-icon info-icon">
         <svg viewBox="0 0 20 20" fill="none">
           <path
@@ -151,6 +151,12 @@ defineProps<{
 
 .supplement-card:hover {
   box-shadow: var(--shadow-raised);
+}
+
+/* 提示性信息（不是错误，不是警告）：品牌色左边框 + 中性卡面，与 danger/warning 区分开
+   （design.md「提示性 Banner 品牌色规范」）。 */
+.notice-card {
+  border-left: 3px solid var(--brand-700);
 }
 
 /* 图标槽 */
