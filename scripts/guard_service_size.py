@@ -140,6 +140,13 @@ NEW_FILE_LIMITS = {
 # 2026-12-02（#3394）：夜间回填重算改走 position_recompute_entry.recompute_if_safe,
 # 主函数瘦身，max_func 66→64 按 --report 实测收紧。
 #
+# 2026-12-19 相关性与流水筛选按 `--report` 回写两项，理由留痕：
+# pro_allocation.py 203→237 / max_func 91→94 / max_cc 11→13：候选集从「其余持仓」
+# 扩为「其余持仓 ∪ 自选」（watchlist 并集 + is_holding/is_watchlisted 来源标记），
+# 回答「哪个持有、哪个只是自选」，跳过/空态文案随之同步。
+# transaction_service.py 457→464 / max_func 66→71 / max_cc 11→12：列表与汇总共用的
+# filtered_transaction_query 增加按 ledger_id 过滤（与可见性条件 AND 叠加）。
+#
 # 2026-12-16 天天基金只读连接器（feat/ttfund-connector）按 `--report` 回写两个存量文件：
 # auth.py 327→328（PUBLIC_EXACT 增加扫码回调应答路径 1 行，免 JWT 仅回执不落库）、
 # db_factory.py 1091→1093（DATA_DOMAIN_REGISTRY 登记新表 connector_login_sessions 与
@@ -1220,7 +1227,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/position_valuation.py": {'lines': 235, 'max_func': 95, 'max_cc': 16},
     "backend/app/services/price_depth.py": {'lines': 217, 'max_func': 72, 'max_cc': 18},
     "backend/app/services/price_range_service.py": {'lines': 209, 'max_func': 42, 'max_cc': 11},
-    "backend/app/services/pro_allocation.py": {'lines': 203, 'max_func': 91, 'max_cc': 11},
+    # 2026-12-19 按 --report 回写：持仓 ∪ 自选候选集 + 来源标记（真实代码增长、非放宽阈值）。
+    "backend/app/services/pro_allocation.py": {'lines': 237, 'max_func': 94, 'max_cc': 13},
     "backend/app/services/pro_insight.py": {'lines': 68, 'max_func': 36, 'max_cc': 3},
     "backend/app/services/pro_risk.py": {'lines': 187, 'max_func': 43, 'max_cc': 7},
     # 2026-12-07 重取（清仓后产品页断供修复）：267 → 286，max_func 116 → 134，max_cc 仍 29。
@@ -1399,7 +1407,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # 两个新文件均远低于绝对上限（158/27/6 与 288/93/13），不额外登记基线。
     "backend/app/services/trade_timeline.py": {'lines': 380, 'max_func': 63, 'max_cc': 10},
     "backend/app/services/trading.py": {'lines': 147, 'max_func': 34, 'max_cc': 10},
-    "backend/app/services/transaction_service.py": {'lines': 457, 'max_func': 66, 'max_cc': 11},
+    # 2026-12-19 按 --report 回写：filtered_transaction_query 增加 ledger_id 过滤。
+    "backend/app/services/transaction_service.py": {'lines': 464, 'max_func': 71, 'max_cc': 12},
     "backend/app/services/transaction_summary.py": {'lines': 136, 'max_func': 76, 'max_cc': 4},
     "backend/app/services/txn_name_resolver.py": {'lines': 258, 'max_func': 64, 'max_cc': 31},
     "backend/app/services/user_profile.py": {'lines': 88, 'max_func': 49, 'max_cc': 9},
