@@ -112,6 +112,7 @@ async function stubProductApis(
           in_watchlist: options.inWatchlist,
           // 不持有：持仓区块不渲染，本文件只关心页头控件
           has_position: false,
+          has_history: false,
           source: "catalog"
         },
         message: "ok"

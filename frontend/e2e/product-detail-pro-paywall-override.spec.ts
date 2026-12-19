@@ -62,6 +62,7 @@ async function stubApis(
           display_name: NAME,
           in_watchlist: true,
           has_position: false,
+          has_history: false,
           source: "position"
         },
         message: "ok"

@@ -89,6 +89,7 @@ async function stubApis(
           in_watchlist: false,
           // 区块挂载门槛：False 时整块不渲染，本用例就测不到了
           has_position: true,
+          has_history: true,
           source: "catalog"
         },
         message: "ok"

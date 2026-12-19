@@ -67,6 +67,7 @@ async function stubFundPage(page: Page) {
           display_name: FUND_NAME,
           in_watchlist: false,
           has_position: false,
+          has_history: false,
           source: "catalog"
         },
         message: "ok"
@@ -129,6 +130,7 @@ async function stubStockPage(page: Page) {
           display_name: STOCK_NAME,
           in_watchlist: false,
           has_position: false,
+          has_history: false,
           source: "catalog"
         },
         message: "ok"
