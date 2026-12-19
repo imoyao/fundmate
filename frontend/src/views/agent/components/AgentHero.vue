@@ -11,9 +11,9 @@
 <template>
   <div class="chat-hero" data-region="agent-capabilities">
     <div class="chat-hero__intro">
-      <h2 class="chat-hero__title">问一句，我把账户里的事实查给你</h2>
+      <h2 class="chat-hero__title">想查什么，直接问</h2>
       <p class="chat-hero__desc">
-        我只读你的账本，不改动一个数字；只讲已经发生的事，涨跌不猜，买卖建议也不给。
+        能查持仓、收益、交易流水和基金资料。只读账本，不改数据。不做涨跌预测，也不给买卖建议。
       </p>
     </div>
 

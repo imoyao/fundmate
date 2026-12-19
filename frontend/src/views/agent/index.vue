@@ -28,7 +28,10 @@
 <template>
   <div
     class="agent-page"
-    :class="{ 'agent-page--solo': isWide && railCollapsed }"
+    :class="{
+      'agent-page--solo': isWide && railCollapsed,
+      'agent-page--wide': contentWide
+    }"
   >
     <div class="agent-body">
       <!-- 常驻左栏（≥lg）：新对话 + 历史会话。
@@ -70,7 +73,7 @@
           <PageHeaderBar
             class="agent-page__header"
             title="账本精灵"
-            subtitle="查表现、看持仓、问温度"
+            subtitle="持仓、收益与交易流水"
           >
             <template #action>
               <!-- 页头两个动作已下沉到 AgentHeaderActions（会话记录 + 新对话）：
@@ -227,8 +230,15 @@ const composerRef = ref<InstanceType<typeof AgentComposer> | null>(null);
 /** ≥lg 才有常驻左栏（与 _breakpoints.scss 的 lg 同值 64rem） */
 const isWide = useMediaQuery("(min-width: 64rem)");
 
-/** 左栏收/展偏好（默认展开、收起即记住）：实现与理由见 useAgentRail */
-const { railCollapsed, toggle: toggleRail } = useAgentRail();
+/** ≥2xl(1536px)：宽屏档，对话列与内容岛一起放开上限（见 _layout.scss 的 --agent-col-w） */
+const contentWide = useMediaQuery("(min-width: 96rem)");
+
+/** 左栏收/展偏好（随视口自适应、用户点过即锁定）：实现与理由见 useAgentRail。
+ *  判据复用 contentWide 而不是另写一条 max-width：两个断点必须同源，否则
+ *  「默认收起」与「放开列宽」会在 1535/1536 交界处打架。 */
+const { railCollapsed, toggle: toggleRail } = useAgentRail(
+  () => !contentWide.value
+);
 
 /** 页头「新对话」：有内容可清，且左栏没有自带入口（收起 / 窄屏）时才补位 */
 const showHeaderNew = computed(

@@ -351,8 +351,19 @@ const hasFooter = computed(() => {
 
   th:first-child,
   td:first-child {
+    /* 首列（名称 / 标的）横向滚动时钉住（2026-12-19）。
+       为什么只钉首列、不做 sticky 表头：`.msg__table-wrap` 有 `overflow-x: auto`，
+       在 CSS 里一个轴设 auto 会让另一个轴也计算成 auto——于是 wrap 成了**双向**
+       滚动容器，表头的 `position: sticky; top: 0` 相对它定位，而它自己不纵向滚动，
+       永远不动。要救表头就得放弃横向滚动容器，代价更大，不做。
+       横向才是真实痛点：列多时整表必须横滑，滑走首列后就认不出哪行是哪只标的。
+       背景色必须不透明：贴住的单元格下面有正在滑过的内容。 */
+    position: sticky;
+    left: 0;
+    z-index: 1;
     padding-left: 0;
     text-align: left;
+    background-color: var(--bg-card);
   }
 
   th:last-child,
