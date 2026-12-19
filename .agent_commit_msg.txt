@@ -1,9 +1,0 @@
-fix(agent): 拆分自选工具语义并修复护栏空回复
-
-- 首页摘要工具改名 get_watchlist_home_summary，描述明确不是完整自选/特别关注
-- 新增 list_watchlist：复用页面筛选查询，total 为全量、items 分页，支持 favorite/status/pinned
-- 护栏拦截后还原 checkpoint 已提交的空 assistant 占位，保留连击计数；流式路径提交还原并发 error
-- 更新工具域/能力标签/评估集与回归测试，收紧 agent_loop 体量基线
-
-[AI 自动提交]
-AI-Committed-By: CodeBuddy AI
