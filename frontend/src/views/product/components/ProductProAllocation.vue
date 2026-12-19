@@ -22,7 +22,7 @@ import {
  * ## 数据与口径
  *
  * `GET /api/products/pro-allocation/`：以本标的为基准，逐只给出它与你**家庭其余
- * 持仓**的日收益 Pearson 相关系数（|ρ| 降序）。
+ * 持仓与自选**的日收益 Pearson 相关系数（|ρ| 降序）。
  *
  * - 相关性按**日收益日期交集**配对：停牌、净值发布延迟只丢样本，不会把两只
  *   错开一天当成同期 ;
@@ -51,18 +51,19 @@ import {
  * 最危险的档最不显眼。定性文案（明显联动 / 反向对冲…）收进图例，行内只留
  * 数字与样本数，界面更清爽。
  *
- * ## 名称与编码的分工（#2400）
+ * ## 名称与编码的分工（#2400）与表格化（2026-12-19）
  *
- * 名称**用于阅读**（主文字级）；编码**用于记录**——用户加自选、搜索、跟单时
- * 习惯对着编码找，而不是逐字读名称（名称在不同平台叫法可能不同，编码唯一）。
- * 故编码用等宽小字 + 辅助文字级排在行脚侧，与「N 个同期交易日」同列：
- * 抬头行留给「名称 + ρ」这对本模块真正要对比的信息，不被编码挤占。
+ * 名称**用于阅读**；编码**用于记录**——用户加自选、搜索、跟单时习惯对着编码找，
+ * 而非逐字读名称。列表是三列表格（标的 / 相关性 ρ / 同期交易日）：产品单元格
+ * 复用全站唯一的 `ProductDisplay`（compact：名称 + # 代码 + 类型），整块可点跳
+ * 产品详情页；行首元信息行带来源标签（**持有** / **自选**），一眼分辨这只标的
+ * 与我的关系。相关性列保留发散轨道 + ρ 数值，行高与 ProductDisplay compact 对齐。
  *
  * ## 结构（#980 拆分）
  *
- * - `proAlloc/allocModel.ts` —— 档位阈值 / 条形宽度 / 四段文案（纯函数）
+ * - `proAlloc/allocModel.ts` —— 档位阈值 / 条形宽度 / 来源标签 / 四段文案（纯函数）
  * - `proAlloc/AllocLegend.vue` —— 档位图例
- * - `proAlloc/AllocRow.vue` —— 单行（名称 + ρ + 发散轨道 + 编码）
+ * - `proAlloc/AllocRow.vue` —— 单行（产品单元格 + ρ / 发散轨道 + 同期天数）
  * - `proAlloc/AllocEmpty.vue` —— 无 peer 时的引导（不是错误态）
  */
 const props = defineProps<{
@@ -112,7 +113,9 @@ watch(() => props.symbol, load, { immediate: true });
 
 <template>
   <section class="pro-alloc">
-    <p v-if="loading" class="pro-alloc__hint">正在计算与你其余持仓的相关性…</p>
+    <p v-if="loading" class="pro-alloc__hint">
+      正在计算与你其余持仓及自选的相关性…
+    </p>
 
     <ProductProEntitlementNotice
       v-else-if="failure === 'entitlement'"
@@ -128,9 +131,27 @@ watch(() => props.symbol, load, { immediate: true });
 
       <AllocLegend />
 
-      <ul class="pro-alloc__list">
-        <AllocRow v-for="peer in peers" :key="peer.symbol" :peer="peer" />
-      </ul>
+      <div class="pro-alloc__table-wrap">
+        <table class="pro-alloc__table">
+          <colgroup>
+            <col />
+            <col class="pro-alloc__col-corr" />
+            <col class="pro-alloc__col-days" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col" class="pro-alloc__th">标的</th>
+              <th scope="col" class="pro-alloc__th">相关性 ρ</th>
+              <th scope="col" class="pro-alloc__th pro-alloc__th--days">
+                同期交易日
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <AllocRow v-for="peer in peers" :key="peer.symbol" :peer="peer" />
+          </tbody>
+        </table>
+      </div>
 
       <p v-if="skippedNote" class="pro-alloc__skipped">{{ skippedNote }}</p>
       <p v-if="footnote" class="pro-alloc__footnote">{{ footnote }}</p>
@@ -165,13 +186,36 @@ watch(() => props.symbol, load, { immediate: true });
   color: var(--text-primary);
 }
 
-.pro-alloc__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: 0;
-  margin: 0;
-  list-style: none;
+.pro-alloc__table-wrap {
+  overflow-x: auto;
+}
+
+.pro-alloc__table {
+  width: 100%;
+  min-width: 420px;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.pro-alloc__col-corr {
+  width: 190px;
+}
+
+.pro-alloc__col-days {
+  width: 92px;
+}
+
+.pro-alloc__th {
+  padding: 0 0 var(--space-1);
+  font-size: var(--text-label);
+  font-weight: 500;
+  color: var(--text-tertiary-ink);
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.pro-alloc__th--days {
+  text-align: right;
 }
 
 .pro-alloc__skipped,

@@ -32,8 +32,9 @@ Pro 面板现在挂在**详情页**语境里（``ProductProSection`` 在单个�
 
 ## 家务
 
-- 家庭持仓**按 ``symbol_norm`` 去重**（#1662）：同一只基金在不同账户各占一行，
-  按 ``symbol`` 去重会把它算成两个 peer、相关性还荒谬地接近 1.0。
+- **家庭持仓/自选按 ``symbol_norm`` 去重**（#1662）：同一只基金在不同账户各占一行，
+  按 ``symbol`` 去重会把它算成两个 peer、相关性还荒谬地接近 1.0；持仓与自选同一身份
+  也只算一条（``is_holding`` / ``is_watchlisted`` 标明两个来源）。
 -  exclude 掉 base 自己（自相关 1.0 是废信息）。
 """
 
@@ -45,6 +46,7 @@ from sqlalchemy.orm import Session
 
 from app.core.symbol_utils import symbol_identity
 from app.domains.positions.models import Position
+from app.domains.watchlist.models import WatchlistItem
 from app.services.analytics.correlation import (
     MIN_OVERLAP,
     correlation_caveats,
@@ -56,10 +58,10 @@ from app.services.product_trend import fetch_product_trend
 #: 三处不许有两个窗口。
 _RANGE = '1Y'
 
-#: 默认返回「联动最强」的持仓上限：详情页放得下的信息量，多了是噪音。
+#: 默认返回「联动最强」的标的数上限：详情页放得下的信息量，多了是噪音。
 _TOP_N = 8
 
-#: 防御性上限：家庭成员持仓极端多时，限制取数规模（每只一次序列查询）。
+#: 防御性上限：家庭成员持仓 / 自选极端多时，限制取数规模（每只一次序列查询）。
 _MAX_SCAN = 40
 
 #: 高度相关阈值：ρ ≥ 0.8 视为「实际未分散」——账面分散、
@@ -88,14 +90,18 @@ def trend_points(
     return points, trend.get('basis')
 
 
-def _load_peer_positions(db: Session, family_id: int, base_identity: str) -> List[Dict[str, Any]]:
-    """家庭其他持仓（按 symbol_norm 去重，排除 base 自身）。
+def _load_peer_candidates(db: Session, family_id: int, base_identity: str) -> List[Dict[str, Any]]:
+    """家庭其余持仓 ∪ 自选（按 symbol_norm 去重，排除 base 自身）。
 
-    ``ownership_status='active'`` 与 dividend_service._load_holdings 同口径
-    （已清仓/挂起的行不进相关性）。
+    - 持仓：``ownership_status='active'``（与 dividend_service._load_holdings 同口径，
+      已清仓/挂起的行不进相关性）；
+    - 自选：``watchlist`` 全量（HOLDING / WATCHING 都算——观察中的标的同样要回答
+      「它跟我已有的东西会不会一起涨跌」）；
+    - 同一身份既持仓又自选 ⇒ 合并成一条，两个来源标记都为真；
+    - 基金经理无历史收益序列数据源，自选里的 manager 行直接排除（不制造必然跳过的噪声）。
     """
-    rows = db.query(Position).filter(Position.family_id == family_id, Position.ownership_status == 'active').all()
     seen: Dict[str, Dict[str, Any]] = {}
+    rows = db.query(Position).filter(Position.family_id == family_id, Position.ownership_status == 'active').all()
     for p in rows:
         ident = (p.symbol_norm or '').strip() or _identity(p.symbol, p.asset_type)
         if not ident or ident == base_identity:
@@ -106,6 +112,31 @@ def _load_peer_positions(db: Session, family_id: int, base_identity: str) -> Lis
             'symbol': p.symbol,
             'name': p.name,
             'asset_type': p.asset_type,
+            'is_holding': True,
+            'is_watchlisted': False,
+        }
+
+    items = (
+        db.query(WatchlistItem)
+        .filter(WatchlistItem.family_id == family_id)
+        .order_by(WatchlistItem.id.asc())
+        .all()
+    )
+    for item in items:
+        ident = _identity(item.symbol, item.asset_type)
+        if not ident or ident == base_identity:
+            continue
+        if ident in seen:
+            seen[ident]['is_watchlisted'] = True
+            continue
+        if (item.asset_type or '').strip().lower() == 'manager':
+            continue
+        seen[ident] = {
+            'symbol': item.symbol,
+            'name': item.name,
+            'asset_type': item.asset_type,
+            'is_holding': False,
+            'is_watchlisted': True,
         }
     return list(seen.values())
 
@@ -117,10 +148,10 @@ def build_symbol_pro_allocation(
     asset_type: Optional[str] = None,
     top_n: int = _TOP_N,
 ) -> Dict[str, Any]:
-    """聚合「当前标的 vs 家庭其余持仓」的相关性（模块三）。
+    """聚合「当前标的 vs 家庭其余持仓与自选」的相关性（模块三）。
 
     Args:
-        db: 路由会话（跨 user/market 两域：持仓在 user 域 positions、序列在 market 域，
+        db: 路由会话（跨 user/market 两域：持仓/自选在 user 域、序列在 market 域，
             调用方必须给 ``get_db()``，见 views 的 why 注释）。
         symbol: 基准产品代码。
         family_id: 家庭作用域（视图层经 ``get_family_id()`` 注入）。
@@ -130,7 +161,8 @@ def build_symbol_pro_allocation(
     Returns:
         直接进响应信封 ``data`` 的 dict：
         ``{symbol, asset_type, window, min_overlap, available, reason, sample_days,
-        peers[], skipped_count, high_correlation_count, basis, caveats}``。
+        peers[], skipped_count, high_correlation_count, basis, caveats}``；
+        每个 peer 额外带 ``is_holding`` / ``is_watchlisted`` 两个来源标记。
     """
     result: Dict[str, Any] = {
         'symbol': symbol,
@@ -154,9 +186,9 @@ def build_symbol_pro_allocation(
         return result
     result['sample_days'] = len(base_points)
 
-    peers = _load_peer_positions(db, family_id, _identity(symbol, asset_type))
+    peers = _load_peer_candidates(db, family_id, _identity(symbol, asset_type))
     if not peers:
-        result['reason'] = '家庭暂无其他持仓——持仓 ≥2 只才谈得上「是否真的分散」'
+        result['reason'] = '家庭暂无其他持仓或自选——持仓或自选 ≥2 只才谈得上「是否真的分散」'
         return result
 
     ranked: List[Dict[str, Any]] = []
@@ -178,14 +210,16 @@ def build_symbol_pro_allocation(
                 'asset_type': peer['asset_type'],
                 'correlation': pair['correlation'],
                 'overlap_days': pair['overlap_days'],
+                'is_holding': peer['is_holding'],
+                'is_watchlisted': peer['is_watchlisted'],
             }
         )
 
     result['skipped_count'] = skipped
     if not ranked:
-        # 有持仓、也有基准序列，但没有一只算得出相关性（新基金刚建仓、全是货基等）
+        # 有持仓/自选、也有基准序列，但没有一只算得出相关性（新基金刚建仓、全是货基等）
         result['reason'] = (
-            f'其余 {len(peers)} 只持仓均算不出相关性（同期交易日不足 {MIN_OVERLAP} 天，或无波动不适用）——换更长窗口再来'
+            f'其余 {len(peers)} 只持仓或自选均算不出相关性（同期交易日不足 {MIN_OVERLAP} 天，或无波动不适用）——换更长窗口再来'
         )
         return result
 

@@ -27,6 +27,7 @@ from datetime import date, timedelta
 import pytest
 
 from app.domains.funds.models import DailyWorth, Fund
+from app.domains.watchlist.models import WatchlistItem
 from app.services.analytics.correlation import MIN_OVERLAP, pearson_correlation
 from app.services.pro_allocation import build_symbol_pro_allocation
 from app.services.product_pro_status import build_pro_status
@@ -328,6 +329,83 @@ class TestBuildSymbolProAllocation:
 
         assert out['available'] is False
         assert out['peers'] == []
+
+    def test_watchlist_only_peer_included_and_flagged(self, db, make_position):
+        """自选（仅关注、未持仓）也进候选集，并带 is_holding=False / is_watchlisted=True。"""
+        base_prices = _walk(100, seed=31)
+        _seed_series(db, '001201', base_prices)
+        _seed_series(db, '001202', [p * 1.5 for p in base_prices])
+        make_position(symbol='001201', asset_type='fund', name='基准基', quantity=10, avg_price=1.0, current_price=1.0)
+        db.add(
+            WatchlistItem(
+                family_id=1,
+                symbol='001202',
+                name='自选基',
+                asset_type='fund',
+                status='WATCHING',
+            )
+        )
+        db.commit()
+
+        out = build_symbol_pro_allocation(db, '001201', family_id=1, asset_type='fund')
+
+        assert out['available'] is True
+        assert len(out['peers']) == 1
+        peer = out['peers'][0]
+        assert peer['symbol'] == '001202'
+        assert peer['name'] == '自选基'
+        assert peer['correlation'] == 1.0
+        assert peer['is_holding'] is False
+        assert peer['is_watchlisted'] is True
+        # 仅自选这一条也被算进「其余标的」，不是「暂无其他持仓」
+        assert '暂无其他持仓' not in (out['reason'] or '')
+
+    def test_holding_and_watchlist_same_identity_merged(self, db, make_position):
+        """同一身份既持仓又自选 ⇒ 只出一条 peer，两个来源标记都为真。"""
+        base_prices = _walk(100, seed=37)
+        _seed_series(db, '001301', base_prices)
+        _seed_series(db, '001302', [p * 2.0 for p in base_prices])
+        make_position(symbol='001301', asset_type='fund', name='基准基', quantity=10, avg_price=1.0, current_price=1.0)
+        make_position(symbol='001302', asset_type='fund', name='持仓兼自选', quantity=10, avg_price=2.0, current_price=2.0)
+        db.add(
+            WatchlistItem(
+                family_id=1,
+                symbol='001302',
+                name='持仓兼自选',
+                asset_type='fund',
+                status='HOLDING',
+            )
+        )
+        db.commit()
+
+        out = build_symbol_pro_allocation(db, '001301', family_id=1, asset_type='fund')
+
+        assert len(out['peers']) == 1
+        peer = out['peers'][0]
+        assert peer['symbol'] == '001302'
+        assert peer['is_holding'] is True
+        assert peer['is_watchlisted'] is True
+
+    def test_watchlist_manager_excluded_without_skip_noise(self, db, make_position):
+        """自选里的基金经理无收益序列数据源 ⇒ 不参与候选，也不虚增 skipped_count。"""
+        _seed_series(db, '001401', _walk(100, seed=41))
+        make_position(symbol='001401', asset_type='fund', name='基准基', quantity=10, avg_price=1.0, current_price=1.0)
+        db.add(
+            WatchlistItem(
+                family_id=1,
+                symbol='MGR_98CE0328FFF1',
+                name='某经理',
+                asset_type='manager',
+                status='WATCHING',
+            )
+        )
+        db.commit()
+
+        out = build_symbol_pro_allocation(db, '001401', family_id=1, asset_type='fund')
+
+        assert out['peers'] == []
+        assert out['skipped_count'] == 0
+        assert '暂无其他持仓' in out['reason']
 
 
 class TestProAllocationModuleStatus:

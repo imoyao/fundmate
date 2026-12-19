@@ -16,7 +16,7 @@ defineProps<{
   <div class="pro-alloc__empty">
     <p class="pro-alloc__empty-title">这里将展示「你是否真的分散了」</p>
     <p class="pro-alloc__empty-desc">
-      买入这只标的后，会逐只计算它与你其余持仓的日收益相关系数：<br />
+      买入这只标的后，会逐只计算它与你其余持仓及自选的日收益相关系数：<br />
       相关系数 ≥ {{ HIGH_THRESHOLD }} 说明账面分散、风险仍集中。{{
         reason ? `当前：${reason}` : DASH
       }}
