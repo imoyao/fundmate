@@ -41,7 +41,7 @@ class AgentChatRequest(BaseModel):
     / 子问覆盖 / 幻觉率均无退化（详见 docs/spec/decisions.md 的 D145）。
     """
 
-    message: str = Field(..., description='本轮用户输入')
+    message: str = Field(default='', description='本轮用户输入（重新生成时可留空，服务端取原提问）')
     session_id: Optional[str] = Field(default=None, description='会话 id（服务端生成；首轮不传，之后回带响应值）')
     goal: Optional[str] = Field(default=None, description='分析目标（仅新建会话时生效），缺省用默认目标')
     turn_id: Optional[str] = Field(
@@ -53,6 +53,22 @@ class AgentChatRequest(BaseModel):
         default=None,
         description='本轮深度思考档位：auto（缺省，保持服务端默认）/ fast（关思考，首字更快）/ deep（开思考）',
     )
+    regenerate_id: Optional[str] = Field(
+        default=None,
+        max_length=_TURN_ID_MAX_LEN,
+        description='重新生成的目标消息 id（#3760）：给出即按该消息的用户原话重跑一轮，旧回答进历史分支',
+    )
+
+    @model_validator(mode='after')
+    def _check_regenerate(self):
+        """重新生成必须有 session_id（会话是唯一能取到原提问的地方），且此时 message 可留空."""
+        if self.regenerate_id is None:
+            if not (self.message or '').strip():
+                raise ValueError('message 不能为空')
+            return self
+        if not (self.session_id or '').strip():
+            raise ValueError('重新生成必须带 session_id')
+        return self
 
     @model_validator(mode='after')
     def _check_thinking(self):
@@ -99,3 +115,23 @@ class AgentFeedbackRequest(BaseModel):
     session_id: str = Field(..., min_length=1, max_length=36, description='所属会话 id')
     message_id: str = Field(..., min_length=1, max_length=64, description='消息稳定 id（前端分配）')
     rating: Literal['like', 'dislike'] = Field(..., description='二元评价：like / dislike')
+
+
+class AgentFeedbackListQuery(BaseModel):
+    """GET /api/agent/feedback/ 查询参数（读回，2026-12-19 用户「加上」）.
+
+    一次性按**会话**取回本人在该会话里已表态的 `{message_id: rating}`，而不是
+    每个按钮各查一次（一屏几十条消息就是几十个请求）。归属校验与写入同口径。
+    """
+
+    session_id: str = Field(..., min_length=1, max_length=36, description='要读回反馈的会话 id')
+
+
+class AgentFeedbackWithdrawQuery(BaseModel):
+    """DELETE /api/agent/feedback/ 查询参数（撤销赞踩，用户 2026-12-19 要求）.
+
+    撤销只需要 `message_id`：唯一键是 `(user_id, message_id)`，`user_id` 取当前登录者
+    ⇒ 他人的行匹配不上，归属天然收口（不必再带 session_id 做第二道校验）。
+    """
+
+    message_id: str = Field(..., min_length=1, max_length=64, description='要撤销反馈的消息稳定 id')

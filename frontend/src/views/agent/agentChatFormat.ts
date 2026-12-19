@@ -9,6 +9,7 @@
 
 import type {
   AgentBlock,
+  AgentFeedbackRating,
   AgentTableColumnKind,
   AgentTextBlock,
   AgentTurn,
@@ -27,6 +28,28 @@ export type ChatMessage = {
   content: string;
   data?: Record<string, unknown>;
   blocks?: AgentBlock[];
+  /**
+   * 服务端消息 id（#3760）：重新生成 / 反馈的服务端寻址键。
+   *
+   * 与本地 `id` 分开：本地 id 是渲染 key（回放时也发一个），服务端 id 才是
+   * 「这一轮在库里是哪一条」——重新生成要拿它去指认目标。`cancelled` 轮不带。
+   */
+  serverId?: string;
+  /**
+   * 我在服务端对这条回答的赞踩（like / dislike）。
+   *
+   * **只由「读回」路径回填**（回放历史会话时 `listAgentFeedback` 一次取回整段会话）：
+   * 刷新 / 重进历史后按钮要照旧亮着。点击后的就地态在 `AgentMessageActions` 内部，
+   * 不写回这里（否则失败回滚还得同步两份状态）。
+   */
+  rating?: AgentFeedbackRating;
+  /**
+   * 被重新生成替换掉的**旧回答**（#3760，最旧在前）。
+   *
+   * 服务端落在 `agent_session.messages[].variants`；前端只做展示（折叠面板），
+   * 不参与复制口径——剪贴板里恒是当前这条回答。
+   */
+  variants?: string[];
   /**
    * 本轮模型思考（#3518）：句级流式、已过服务端护栏，默认折叠展示。
    *
@@ -66,9 +89,24 @@ export type ChatMessageDraft = Omit<ChatMessage, "id">;
  * 故两条路径共用本函数，不各写一遍。
  */
 export function turnToMessage(turn: AgentTurn): ChatMessageDraft {
+  // 服务端消息 id（#3760）：cancelled 轮没有（那一轮从未发生，见后端 attach_message_id）
+  const serverId = turn.type === "cancelled" ? undefined : turn.message_id;
+  // 历史分支（#3760）：只有重新生成过的轮次才有，服务端回传的是纯文本数组
+  const variants =
+    turn.type !== "cancelled" &&
+    Array.isArray(turn.variants) &&
+    turn.variants.length
+      ? turn.variants.map(v => stripEmoji(String(v)))
+      : undefined;
   const meta = usageMetaOf(turn);
   if (turn.type === "error") {
-    return { role: "error", content: stripEmoji(turn.content), ...meta };
+    return {
+      role: "error",
+      content: stripEmoji(turn.content),
+      serverId,
+      variants,
+      ...meta
+    };
   }
   if (turn.type === "result") {
     return {
@@ -79,11 +117,19 @@ export function turnToMessage(turn: AgentTurn): ChatMessageDraft {
         Array.isArray(turn.blocks) && turn.blocks.length
           ? sanitizeBlocks(turn.blocks)
           : undefined,
+      serverId,
+      variants,
       ...meta
     };
   }
   // clarify / cancelled：纯文本
-  return { role: "assistant", content: stripEmoji(turn.content), ...meta };
+  return {
+    role: "assistant",
+    content: stripEmoji(turn.content),
+    serverId,
+    variants,
+    ...meta
+  };
 }
 
 /**
@@ -322,4 +368,20 @@ export function isCancelled(e: unknown): boolean {
   if (err?.code === "ERR_CANCELED" || /cancel/i.test(err?.message ?? ""))
     return true;
   return err?.name === "AbortError";
+}
+
+/**
+ * 把服务端读回的 `{message_id: rating}` 贴到消息上（#3758 读回，2026-12-19）。
+ *
+ * 键是**服务端**消息 id（`serverId`）—— 本地 `id` 每次回放都重新发一个，拿它当键
+ * 永远对不上（这正是「刷新后不记得你点过什么」的原因）。纯函数，便于单测。
+ */
+export function applyFeedbackRatings(
+  messages: ChatMessage[],
+  ratings: Record<string, AgentFeedbackRating>
+): ChatMessage[] {
+  return messages.map(m => {
+    const rating = m.serverId ? ratings[m.serverId] : undefined;
+    return rating ? { ...m, rating } : m;
+  });
 }

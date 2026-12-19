@@ -85,14 +85,17 @@
         :session-tokens="message.sessionTokens"
       />
 
-      <!-- 动作条（#3757 复制 / #3758 赞踩）：空消息不摆一个点不动的按钮；
-           赞踩只对 assistant 有（提问与错误气泡不该被评价）；思考态在 v-else 分支外 -->
-      <AgentMessageActions
-        v-if="copyText || feedbackable"
-        :text="copyText"
+      <!-- 底部组合（#3757 复制 / #3758 赞踩 / #3760 历史回答 + 重新生成）：
+           空消息不摆一排点不动的按钮；思考态在 v-else 分支外 -->
+      <AgentMessageFooter
+        v-if="hasFooter"
+        :message="message"
+        :regeneratable="regeneratable"
+        :disabled="busy"
         :message-id="message.id"
         :session-id="sessionId"
         :feedbackable="feedbackable"
+        @regenerate="emit('regenerate')"
       />
     </template>
   </div>
@@ -101,14 +104,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { MagicStick, WarningFilled } from "@element-plus/icons-vue";
-import {
-  cellClass,
-  formatCell,
-  messageToCopyText,
-  roleLabel
-} from "../agentChatFormat";
+import { cellClass, formatCell, roleLabel } from "../agentChatFormat";
 import type { ChatMessage } from "../agentChatFormat";
-import AgentMessageActions from "./AgentMessageActions.vue";
+import AgentMessageFooter from "./AgentMessageFooter.vue";
 import AgentMessageMetrics from "./AgentMessageMetrics.vue";
 import AgentMessageUsage from "./AgentMessageUsage.vue";
 import AgentThinkingPanel from "./AgentThinkingPanel.vue";
@@ -121,11 +119,23 @@ const props = withDefaults(
     message?: ChatMessage | null;
     /** 思考中（与消息共用 .msg* 样式，故同组件不同变体） */
     pending?: boolean;
+    /** 是否展示「重新生成」（#3760：仅最后一条 assistant 消息） */
+    regeneratable?: boolean;
+    /** 有一轮在跑（#3760）：重新生成按钮禁用——思考中点了没意义 */
+    busy?: boolean;
     /** 所属会话 id（#3758）：反馈提交要带它做归属校验；未落库前可为空 */
     sessionId?: string | null;
   }>(),
-  { message: null, pending: false, sessionId: null }
+  {
+    message: null,
+    pending: false,
+    regeneratable: false,
+    busy: false,
+    sessionId: null
+  }
 );
+
+const emit = defineEmits<{ (e: "regenerate"): void }>();
 
 /** 思考态在语义上属于助手一方（角色标签 / 头像都按 assistant 走） */
 const role = computed<ChatMessage["role"]>(
@@ -150,13 +160,22 @@ const icon = computed(() =>
   role.value === "error" ? WarningFilled : MagicStick
 );
 
-/** 剪贴板口径与渲染口径同源（表格/指标/thinking 的取舍都在纯函数里） */
-const copyText = computed(() =>
-  props.message ? messageToCopyText(props.message) : ""
-);
-
 /** 赞踩只对 assistant 消息给出：问「答得好不好」，提问与错误气泡不在评价范围 */
 const feedbackable = computed(() => props.message?.role === "assistant");
+
+/** 底部组合（历史回答 + 动作条）是否出现：空消息不摆一排点不动的按钮 */
+const hasFooter = computed(() => {
+  const m = props.message;
+  return (
+    !!m &&
+    !!(
+      m.content ||
+      m.blocks?.length ||
+      m.variants?.length ||
+      feedbackable.value
+    )
+  );
+});
 </script>
 
 <style lang="scss" scoped>

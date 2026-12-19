@@ -39,6 +39,10 @@ export type AgentClarifyTurn = AgentTurnMeta & {
   missing_params: string[];
   /** 服务端权威会话 id（S2）：前端只回带 id，状态由后端持有 */
   session_id: string;
+  /** 本轮消息的稳定 id（#3760）：重新生成 / 反馈共用寻址（取消轮不带） */
+  message_id?: string;
+  /** 被重新生成替换掉的旧回答（#3760，最旧在前）；只有重生成过的轮次才带 */
+  variants?: string[];
 };
 
 /** 表格列语义 kind（#1712）：'pnl' 列前端按正负染涨跌色（行级语义），'plain' 不染 */
@@ -84,6 +88,10 @@ export type AgentResultTurn = AgentTurnMeta & {
   blocks?: AgentBlock[] | null;
   /** 服务端权威会话 id（S2）：前端只回带 id，状态由后端持有 */
   session_id: string;
+  /** 本轮消息的稳定 id（#3760）：重新生成 / 反馈共用寻址 */
+  message_id?: string;
+  /** 被重新生成替换掉的旧回答（#3760，最旧在前）；只有重生成过的轮次才带 */
+  variants?: string[];
 };
 
 /** 错误态：工具两轮失败等，content 为可读错误说明 */
@@ -91,12 +99,17 @@ export type AgentErrorTurn = AgentTurnMeta & {
   type: "error";
   content: string;
   session_id: string;
+  /** 本轮消息的稳定 id（#3760）：重新生成 / 反馈共用寻址 */
+  message_id?: string;
+  /** 被重新生成替换掉的旧回答（#3760，最旧在前） */
+  variants?: string[];
 };
 
 /** 取消态（#1714 L2）：服务端在检查点提前收尾，该轮不落库（从未发生语义） */
 export type AgentCancelledTurn = AgentTurnMeta & {
   type: "cancelled";
   content: string;
+  /** 取消轮不挂 message_id：那一轮从未发生（见后端 turn_messages.attach_message_id） */
   session_id: string;
 };
 
@@ -132,6 +145,8 @@ export type AgentChatRequest = {
   turn_id?: string;
   /** 本轮思考档位（缺省 auto = 服务端默认，与本字段引入前完全一致） */
   thinking?: AgentThinkingMode;
+  /** 重新生成的目标消息 id（#3760）：给出后 message 可留空，服务端按该条用户原话重跑 */
+  regenerate_id?: string;
 };
 
 /** 单轮对话（尾斜杠端点，需登录；限流/熔断/预算/轮次四道闸都在服务端）。
@@ -189,7 +204,20 @@ export type AgentSessionListResponse = {
   message: string;
 };
 
-/** 单会话详情：messages 为原文轮次 [{user, assistant}]，供历史栏点击后回放 */
+/**
+ * 单会话详情里的一轮（#1719 回放；#3760 起带稳定 id 与历史分支）。
+ *
+ * `id` 是服务端生成的消息 id（存量行已由启动期迁移补齐）——它让「回放后的历史回答」
+ * 也能被重新生成 / 反馈寻址；`variants` 是被重新生成替换掉的旧回答（最旧在前）。
+ */
+export type AgentSessionMessage = {
+  id?: string;
+  user: string;
+  assistant: string;
+  variants?: string[];
+};
+
+/** 单会话详情：messages 为原文轮次（#3760 起为带 id 的可寻址列表），供历史栏点击后回放 */
 export type AgentSessionDetail = {
   session_id: string;
   title: string;
@@ -197,7 +225,7 @@ export type AgentSessionDetail = {
   turn_count: number;
   created_at: string | null;
   updated_at: string | null;
-  messages: Array<{ user: string; assistant: string }>;
+  messages: AgentSessionMessage[];
 };
 
 export type AgentSessionDetailResponse = {
@@ -217,8 +245,10 @@ export type AgentFeedbackResponse = {
 /**
  * 提交消息赞踩反馈（#3758 P1）。
  *
- * `message_id` 取前端 ChatMessage.id（#3757 起的稳定 id）——服务端不落消息 id，
- * 唯一键是 (user_id, message_id)，故重复提交 / 换赞踩都只影响同一行；
+ * `message_id` 取**服务端**消息 id（`ChatMessage.serverId`，即 turn 信封的
+ * `message_id`）——前端本地 id 每次回放都会重新发一个，拿它当键就永远对不上
+ * 「刷新后回填」，故 2026-12-19 起改口径（读回见 `listAgentFeedback`）。
+ * 唯一键是 (user_id, message_id)，重复提交 / 换赞踩都只影响同一行；
  * 会话归属由服务端校验（他人 / 不存在的 session_id 一律 404）。
  */
 export function submitAgentFeedback(payload: {
@@ -229,6 +259,51 @@ export function submitAgentFeedback(payload: {
   return http.request<AgentFeedbackResponse>("post", "/api/agent/feedback/", {
     data: payload
   });
+}
+
+/** DELETE /api/agent/feedback/ 成功信封：`withdrawn: false` = 本来就未表态（幂等，不报 404） */
+export type AgentFeedbackWithdrawResponse = {
+  data: { message_id: string; withdrawn: boolean };
+  message: string;
+};
+
+/**
+ * 撤销本人对某条消息的赞踩（用户 2026-12-19：误点一次也要能撤销）。
+ *
+ * 幂等：本来就未表态时服务端返回 `withdrawn: false` 且 2xx，调用方按「已回到未表态」
+ * 处理即可。归属由服务端按当前登录者过滤（他人的行删不了）。
+ */
+export function withdrawAgentFeedback(messageId: string) {
+  return http.request<AgentFeedbackWithdrawResponse>(
+    "delete",
+    "/api/agent/feedback/",
+    { params: { message_id: messageId } }
+  );
+}
+
+/** GET /api/agent/feedback/?session_id=… 成功信封：{message_id: rating} */
+export type AgentFeedbackListResponse = {
+  data: {
+    session_id: string;
+    ratings: Record<string, AgentFeedbackRating>;
+  };
+  message: string;
+};
+
+/**
+ * 读回本人在某会话里已表态的赞踩（2026-12-19 用户「加上」：刷新 / 回放后按钮照旧亮着）。
+ *
+ * 一次按**会话**取回整张 map（不是每个按钮各查一次）；归属由服务端校验
+ * （他人 / 不存在的 session_id 404）。
+ */
+export function listAgentFeedback(sessionId: string) {
+  return http.request<AgentFeedbackListResponse>(
+    "get",
+    "/api/agent/feedback/",
+    {
+      params: { session_id: sessionId }
+    }
+  );
 }
 
 /** 本人历史会话列表（按更新时间倒序；他人会话在服务端即不可见）。
