@@ -29,7 +29,7 @@ def _load():
 
 def test_count_and_unique_ids():
     cases = _load()
-    assert len(cases) == 78, f'评估集必须恰好 78 条（当前 {len(cases)}）'
+    assert len(cases) == 80, f'评估集必须恰好 80 条（当前 {len(cases)}）'
     ids = [c['id'] for c in cases]
     assert len(ids) == len(set(ids)), '用例 id 必须唯一'
 

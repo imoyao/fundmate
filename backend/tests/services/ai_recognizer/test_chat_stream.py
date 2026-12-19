@@ -264,6 +264,24 @@ def test_sb_exception_becomes_error_event(monkeypatch, stream_env):
     assert events[-1][1]['error_code'] == ErrorCode.OCR_SERVICE_UNAVAILABLE.code
 
 
+def test_error_path_commits_restored_session(monkeypatch, stream_env):
+    """护栏拦截：checkpoint 已提交空 assistant 占位，异常路径也要提交还原。
+
+    少这一锤子，agent_loop 里写回的原值只停在 ORM 内存，工作线程 close() 后
+    数据库里仍是一条空回复轮次（2026-12-19 真机现象）。
+    """
+
+    def boom(**kwargs):
+        kwargs['checkpoint']()  # 模拟 run_agent 的首个写点
+        raise SBException(ErrorCode.AGENT_TURN_LIMIT_EXCEEDED.code, '连续空转，请换一种问法', 429)
+
+    monkeypatch.setattr(chat_stream, 'run_agent', boom)
+    _raw, events = _run()
+    assert events[-1][0] == 'error'
+    assert events[-1][1]['error_code'] == ErrorCode.AGENT_TURN_LIMIT_EXCEEDED.code
+    assert stream_env['db'].committed == 2  # 写点一次 + 还原一次
+
+
 def test_unexpected_exception_becomes_generic_error(monkeypatch, stream_env):
     """未预期异常 → 固定文案（不泄细节）。"""
 

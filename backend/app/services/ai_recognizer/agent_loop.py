@@ -55,6 +55,7 @@ from app.services.ai_recognizer import (
     guards,
     llm,
     loop_guard,
+    loop_guard_recovery,
     narrative_runner,
     plan_executor,
     registry,
@@ -943,15 +944,13 @@ def _run_agent_impl(
 
     prompt = build_prompt()
     agent_memory.touch(memory_rows)  # 命中计数（空列表内部直接返回，失败只告警）
-    early = _decide_and_execute(
-        ctx,
-        llm_call=llm_call,
-        user_input=user_input,
-        prompt=prompt,
-        build_prompt=build_prompt,
-        server_ctx=server_ctx,
-        cancel_check=cancel_check,
-    )
+    try:
+        early = _decide_and_execute(ctx, llm_call=llm_call, user_input=user_input, prompt=prompt,
+                                    build_prompt=build_prompt, server_ctx=server_ctx, cancel_check=cancel_check)
+    except SBException:
+        # 护栏拦截时 checkpoint 已提交空 assistant 占位；还原后再抛，上层照常出 error 事件
+        loop_guard_recovery.restore_ghost_turn(ctx)
+        raise
     if early is not None:
         return turn_usage.attach(early, ctx)
 

@@ -659,7 +659,9 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/ai_recognizer/__init__.py": {'lines': 34, 'max_func': 0, 'max_cc': 0},
     # 2026-12-18 #3759 单轮用量元数据：四类出口的 attach 收进 `turn_usage` 模块，
     # 编排层只留 4 处一行调用 ⇒ lines 968→964（收紧；max_func/max_cc 未变）。
-    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 964, 'max_func': 98, 'max_cc': 14},
+    # 2026-12-19 护栏幽灵轮次收拾：try/except 内联压掉原调用块 2 行、新增 1 行 import
+    # ⇒ 964→963（收紧）；还原逻辑下沉新模块 `loop_guard_recovery.py`，本体不增函数。
+    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 963, 'max_func': 98, 'max_cc': 14},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
     "backend/app/services/ai_recognizer/cancellation.py": {'lines': 167, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 35, 'max_func': 6, 'max_cc': 2},
