@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""账本精灵消息赞踩反馈（#3758 P1）：写入与幂等 upsert.
+"""账本精灵消息赞踩反馈（#3758 P1）：写入 / 幂等 upsert / 撤销.
 
 职责边界：只回答「这条消息用户觉得有用没用」。不收文字原因、不做量表、不打通
 FeedLog（用户已拍板「后面有需要再说」）——所以本模块没有 schedule / 回收 / 天级
@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session as OrmSession
 from app.domains.agent.models import AgentFeedback
 from app.services.ai_recognizer.session_store import get_owned
 
-__all__ = ['RATINGS', 'record']
+__all__ = ['RATINGS', 'record', 'withdraw']
 
 #: 二元评价词表（与 models.AgentFeedback 的 CheckConstraint 同一份枚举）
 RATINGS = ('like', 'dislike')
@@ -80,3 +80,24 @@ def record(
         return again
     db.flush()
     return row
+
+
+def withdraw(db: OrmSession, *, user_id: int, message_id: str) -> bool:
+    """撤销本人对某条消息的赞踩，返回「本次是否真的删掉了一行」。
+
+    幂等：没有那行也返回 False 而不是 404 —— 撤销是「把它变成没表态」，
+    用户连点两次 / 页面重试时第二次本来就无事可做，报错只会让人以为失败了。
+    归属校验**靠 ``user_id`` 过滤本身**（唯一键就是 ``(user_id, message_id)``，
+    他人的行匹配不上，不可能被删）——故不需要再带 session_id 做一次归属校验：
+    撤销的语义是「我没表态过」，不是「删掉那一行」。
+    """
+    row = (
+        db.query(AgentFeedback)
+        .filter(AgentFeedback.user_id == user_id, AgentFeedback.message_id == message_id)
+        .first()
+    )
+    if row is None:
+        return False
+    db.delete(row)
+    db.flush()
+    return True

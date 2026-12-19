@@ -115,3 +115,13 @@ class AgentFeedbackRequest(BaseModel):
     session_id: str = Field(..., min_length=1, max_length=36, description='所属会话 id')
     message_id: str = Field(..., min_length=1, max_length=64, description='消息稳定 id（前端分配）')
     rating: Literal['like', 'dislike'] = Field(..., description='二元评价：like / dislike')
+
+
+class AgentFeedbackWithdrawQuery(BaseModel):
+    """DELETE /api/agent/feedback/ 查询参数（撤销赞踩，用户 2026-12-19 要求）.
+
+    撤销只需要 `message_id`：唯一键是 `(user_id, message_id)`，`user_id` 取当前登录者
+    ⇒ 他人的行匹配不上，归属天然收口（不必再带 session_id 做第二道校验）。
+    """
+
+    message_id: str = Field(..., min_length=1, max_length=64, description='要撤销反馈的消息稳定 id')
