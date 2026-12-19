@@ -91,7 +91,7 @@
    - **不需要任何新上游**：货基上游（lsjz `DWJZ` / pingzhongdata `SYType=='每万份收益'`）只给万份收益，七日年化本来就只能自算——正合 §2「不把指标改成从上游拉」的推论。实测 357/357 只货基万份收益均 ≥7 天、**0 只**有空值；
    - 落地：写入侧 `fund_nav_job._save_data`（插入后按批重算，滑动窗口必须重算最近 7 天）+ `async_backfill`（一次拿到全历史，内存内算好随行落库）；存量回填 `scripts/backfill_money_fund_annual_return_7d.py`（默认 dry-run、`--apply` 才写、幂等、回滚 = 置 NULL）；
    - 实测效果：`000379` 七日年化 **0.8422%**（2026-10-11），详情页不再显示 `—`；数据不足的行（如国庆缺口后的 `2026-10-06`）**诚实留 NULL**，不编造。
-2. **股票仓位缺失**：`funds.equity_position` 0% 填充且零读者；回填它是 #1403 限流炸弹（逐只 HTTP）→ 波回比 / UI 的横向排序缺这个维度 → **改用 `fund_type_id`/`fund_variety_id` 类型过滤**替代，不碰该列。
+2. **股票仓位缺失**：`funds.equity_position` 填充率低（回填它是 GitHub imoyao/fundmate#1403 的限流炸弹，逐只 HTTP）→ 波回比 / UI 的横向排序缺这个维度 → **改用 `fund_type_id`/`fund_variety_id` 类型过滤**替代，不碰该列。⚠️ 原文写的「零读者」已于 2026-12-18 失效：详情页「基金资料」区块现在读它（`fund_profile` 下发 `equity_position` / `equity_position_period`，源 GitHub imoyao/fundmate#3700）——**读者有了，但「不为排序而回填该列」这条不变**。
 3. **其他 0% 填充列**：`funds.risk_level` / `scale` / `recent_shares`（`tech-debt.md` §16.2 第 5 条）——与本议题正交，瘦身时不要误当垃圾一起清。
 4. **残缺行**：`position_import_meta.fund_manager` 全 NULL、`fund_company_observations` 0 行（#1396 结论：E账户权威「基金管理人」不可回溯）；另有**残缺冷集基金**——**属该补不该删**，已由 P1 的 `floor` 下限保护兜住（2026-10-13 实测修正，原文只点了 5 只，实际更多）：
 

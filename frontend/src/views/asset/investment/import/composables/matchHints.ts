@@ -137,3 +137,45 @@ export function shareClassOf(name: string): string {
   if (!trimmed || NON_CLASS_SUFFIX.test(trimmed)) return "";
   return SHARE_CLASS_TAIL.exec(trimmed)?.[1] ?? "";
 }
+
+/**
+ * 名称归一：去噪词 + 全角括号归一 + 去空白。
+ *
+ * 与后端 `fund_name_match.clean_fund_name` 同口径（去掉 LOF/ETF/联接/发起/指数）。
+ * **只用于「像不像同一只」的粗判**，不参与任何写码决策。
+ */
+export function normalizeFundName(name: string): string {
+  let text = name ?? "";
+  for (const word of ["LOF", "ETF", "联接", "发起", "指数"]) {
+    text = text.split(word).join("");
+  }
+  return text.replace(/（/g, "(").replace(/）/g, ")").replace(/\s+/g, "");
+}
+
+/**
+ * 普通搜索结果里是否已有「像样」的命中——决定猜测候选排前面还是排后面。
+ *
+ * 判据是**归一后 4 字前缀相同**或互相包含（与后端前缀闸门同一思路的粗版）：
+ * - 搜索本来就命中了，猜测候选只作补充，排在后面，不把精确命中挤下去；
+ * - 搜索只搜出一堆不相干基金（长名称模糊匹配的常态），猜测候选排最前面，
+ *   否则用户要在十几条无关项里翻找，等于没补。
+ *
+ * 之所以要这层判断而不是「有结果就不补」：长名称搜索经常返回十几条**不相关**
+ * 结果，按条数判断会让猜测在最需要它的场景下被跳过。
+ */
+export function hasPlausibleNameMatch(
+  names: readonly string[],
+  keyword: string
+): boolean {
+  const target = normalizeFundName(keyword);
+  if (!target) return false;
+  return names.some(raw => {
+    const name = normalizeFundName(raw);
+    if (!name) return false;
+    if (name.includes(target) || target.includes(name)) return true;
+    let idx = 0;
+    const limit = Math.min(name.length, target.length, 4);
+    while (idx < limit && name[idx] === target[idx]) idx += 1;
+    return idx >= 4;
+  });
+}

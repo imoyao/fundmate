@@ -72,6 +72,21 @@ def _fetch_latest_navs(db, fund_codes: list) -> list:
     return out
 
 
+def _prefetch_security_names(db, symbols: list) -> dict:
+    """按 securities 契约形态查名，再把结果映射回自选/持仓侧的 symbol 形态。
+
+    港股在自选侧是 ``HK00700``、securities 里是 ``00700.HK``；若拿前者等值查，
+    名录补录了也取不到名字。单独成函数是为了不让 `_prefetch_names` 的圈复杂度
+    越过硬闸门（该文件既有函数已接近上限 20）。
+    """
+    from app.services.hk_security_basics import to_security_code
+
+    keys = {s: (to_security_code(s) or s) for s in symbols}
+    rows = db.query(Security.symbol, Security.name).filter(Security.symbol.in_(set(keys.values()))).all()
+    by_symbol = {s: n for s, n in rows if n}
+    return {s: by_symbol[key] for s, key in keys.items() if key in by_symbol}
+
+
 class BatchContext:
     """批量预取上下文：一次性把 enrich 所需的所有 per-symbol 数据按 IN 查齐。
 
@@ -363,8 +378,7 @@ class BatchContext:
         # 7. 展示名反查链的名称映射（Security / 可转债 / Fund / IndexCatalog）：
         #    resolve_display_name 原本逐行最多 6 条查询，这里一次性按 IN 查齐，
         #    由 ctx.resolve_display_name 按**同一优先级链**纯内存组装（见下方方法）。
-        sec_rows = self.db.query(Security.symbol, Security.name).filter(Security.symbol.in_(self.symbols)).all()
-        self._security_names = {s: n for s, n in sec_rows if n}
+        self._security_names = _prefetch_security_names(self.db, self.symbols)
         bond_name_rows = (
             self.db.query(ConvertibleBondTerm.symbol, ConvertibleBondTerm.name)
             .filter(ConvertibleBondTerm.symbol.in_(self.symbols))

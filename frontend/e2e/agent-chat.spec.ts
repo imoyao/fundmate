@@ -193,6 +193,60 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
     await expect(page.getByText(/【结论】/)).toHaveCount(0);
   });
 
+  test("消息复制（#3757）：剪贴板带走结构化答案与指标，用户消息复制原文", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+    // copyTextToClipboard 走 execCommand；读回剪贴板需要显式授权（Chromium）
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    // Windows 下 execCommand 会把 \n 写成 \r\n；断言统一按 \n 比较，跨平台稳定
+    const readClipboard = async (): Promise<string> =>
+      (await page.evaluate(() => navigator.clipboard.readText())).replace(
+        /\r\n/g,
+        "\n"
+      );
+    await stubAgentChat(page, {
+      turns: [{ ...structuredTurn.data, data: { total: "12000" } }]
+    });
+
+    await page.goto("/#/agent/chat");
+    const question = "我的持仓盈亏怎么样？";
+    await page.getByPlaceholder(/Enter 发送/).fill(question);
+    await page.getByRole("button", { name: "发送" }).click();
+    await expect(page.locator(".msg__table")).toBeVisible();
+
+    const assistant = page.locator(".msg--assistant");
+    const copyBtn = assistant.getByRole("button", { name: "复制" });
+    await expect(copyBtn).toBeVisible();
+    await copyBtn.click();
+    // 就地反馈：图标变勾、aria-label 跟着换，不弹 toast
+    await expect(
+      assistant.getByRole("button", { name: "已复制" })
+    ).toBeVisible();
+
+    expect(await readClipboard()).toBe(
+      [
+        "组合整体盈利。",
+        "持仓盈亏如下。",
+        "名称\t盈亏\t盈亏率(%)",
+        "赚的基金\t1,000.50\t10.25",
+        "亏的股票\t-200.25\t-5.50",
+        "平的债券\t0.00\t0.00",
+        "市场波动可能使收益回撤。",
+        "total: 12000"
+      ].join("\n")
+    );
+
+    // 用户气泡复制的是原文（不带角色标签、不带助手内容）
+    await page
+      .locator(".msg--user")
+      .getByRole("button", { name: "复制" })
+      .click();
+    expect(await readClipboard()).toBe(question);
+  });
+
   test("发送/停止复合按钮（#1714）：abort 后 UI 即刻回空闲，无错误气泡，可立即再发", async ({
     page,
     context,

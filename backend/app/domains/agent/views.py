@@ -39,6 +39,12 @@ from app.services.ai_recognizer import (
     session_store,
 )
 from app.services.ai_recognizer.agent_loop import run_agent
+from app.services.ai_recognizer.capability_catalog import (
+    GROUP_LABELS,
+    build_capability_catalog,
+    catalog_summary,
+)
+from app.services.ai_recognizer.skills_bridge import skills_enabled
 
 agent_bp = APIBlueprint('agent', __name__, url_prefix='/api/agent')
 
@@ -187,6 +193,32 @@ def agent_chat_cancel():
     cancellation.request_cancel(session_id)
     logger.info('[agent.cancel] 收到取消请求，session={}', session_id)
     return jsonify({'data': {'session_id': session_id}, 'message': 'ok'})
+
+
+@agent_bp.get('/capabilities/', strict_slashes=False)
+def agent_capabilities():
+    """Agent 能力清单（#3742）：工具 + Skill + 连接器单一真源，注册即发现。
+
+    只读、无副作用：聚合后端已注册的能力，前端所有展示端（空态目录 / 能力抽屉 /
+    对话中浮现）都从本端点消费，不再硬编码。清单本身与用户无关，但沿用全站鉴权
+    （非白名单接口），避免未登录探测系统能力面。
+
+    不做工具调用、不触发模型。``SKILLS_ENABLED`` 关闭时剔除 Skill 条目——
+    关闭的框架不会被 Agent 加载，展示成可点卡片＝空入口；过滤放在真源，
+    前端只渲染「后端说能用的」。
+    """
+    user_id = _current_user_id()
+    skills_on = skills_enabled()
+    # user_id 只用于一条只读判断：该用户已连接哪些第三方服务（connected 字段）。
+    # 清单本身**不随连接态隐藏条目**（隐藏 = 用户不知道有这能力 = 不会去连）。
+    capabilities = build_capability_catalog(include_skills=skills_on, user_id=user_id)
+    payload = {
+        'capabilities': capabilities,
+        'group_labels': GROUP_LABELS,
+        'summary': catalog_summary(capabilities),
+        'skills_enabled': skills_on,
+    }
+    return jsonify({'data': payload, 'message': 'ok'})
 
 
 @agent_bp.get('/sessions/', strict_slashes=False)

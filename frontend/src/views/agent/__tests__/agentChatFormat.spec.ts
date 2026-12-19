@@ -6,6 +6,7 @@ import {
   isCancelled,
   isScalarRecord,
   isTimeout,
+  messageToCopyText,
   roleLabel,
   sanitizeBlocks,
   stripEmoji,
@@ -13,6 +14,7 @@ import {
   turnToMessage
 } from "../agentChatFormat";
 import type { AgentBlock, AgentTurn } from "@/api/agent";
+import type { ChatMessage } from "../agentChatFormat";
 
 describe("stripEmoji", () => {
   it("剔除 emoji 但保留正文", () => {
@@ -122,6 +124,87 @@ describe("formatCell", () => {
   it("字符串原样，布尔值转字符串", () => {
     expect(formatCell("某某混合A")).toBe("某某混合A");
     expect(formatCell(true)).toBe("true");
+  });
+});
+
+describe("messageToCopyText", () => {
+  const structured: ChatMessage = {
+    id: "m-copy",
+    role: "assistant",
+    content:
+      "【结论】组合整体盈利。【明细】持仓盈亏如下。【风险提示】市场波动可能使收益回撤。",
+    blocks: [
+      { type: "summary", text: "组合整体盈利。" },
+      { type: "text", text: "持仓盈亏如下。" },
+      {
+        type: "table",
+        columns: [
+          { key: "name", label: "名称", kind: "plain" },
+          { key: "pnl", label: "盈亏", kind: "pnl" }
+        ],
+        rows: [
+          { name: "赚的基金", pnl: 1000.5 },
+          { name: "亏的股票", pnl: -200.25 },
+          { name: "", pnl: null }
+        ],
+        truncated: true
+      },
+      { type: "risk", text: "市场波动可能使收益回撤。" }
+    ],
+    data: { total: 12000, rate: "54.63%" },
+    thinking: "内部推算过程，不该进剪贴板"
+  };
+
+  it("结构化回答：块按序展开，表格按行列、数值用展示格式，指标在上面另起行", () => {
+    expect(messageToCopyText(structured)).toBe(
+      [
+        "组合整体盈利。",
+        "持仓盈亏如下。",
+        "名称\t盈亏",
+        "赚的基金\t1,000.50",
+        "亏的股票\t-200.25",
+        "—\t—",
+        "仅展示前 50 行",
+        "市场波动可能使收益回撤。",
+        "total: 12000",
+        "rate: 54.63%"
+      ].join("\n")
+    );
+  });
+
+  it("不复制 thinking，也不回显正文里的契约标记", () => {
+    const text = messageToCopyText(structured);
+    expect(text).not.toContain("内部推算过程");
+    expect(text).not.toContain("【结论】");
+  });
+
+  it("user 消息只复制原文（带 id 不影响）", () => {
+    expect(
+      messageToCopyText({ id: "m-user", role: "user", content: "帮我查净值" })
+    ).toBe("帮我查净值");
+  });
+
+  it("无块的助手消息：正文 + 指标", () => {
+    expect(
+      messageToCopyText({
+        id: "m-plain",
+        role: "assistant",
+        content: "当前组合价值 680400.00 元。",
+        data: { xirr: "54.63%" }
+      })
+    ).toBe("当前组合价值 680400.00 元。\nxirr: 54.63%");
+  });
+
+  it("空块数组回退正文；非标量 data 不会渲染出 [object Object]", () => {
+    expect(
+      messageToCopyText({
+        id: "m-empty",
+        role: "assistant",
+        content: "降级文案",
+        blocks: [],
+        data: { nested: { a: 1 } }
+      })
+    ).toBe("降级文案");
   });
 });
 

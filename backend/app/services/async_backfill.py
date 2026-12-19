@@ -202,14 +202,25 @@ def _backfill_fund_nav(fund_code: str):
         db.close()
 
 
+def _security_by_target_symbol(db, symbol: str):
+    """按目标池形态查证券：港股 HK00700 → securities 契约 00700.HK，其余原样。"""
+    from app.services.hk_security_basics import to_security_code
+
+    code = to_security_code(symbol)
+    if code is None:
+        code = symbol
+    return db.query(Security).filter(Security.symbol == code).first()
+
+
 def _backfill_stock_price(symbol: str):
     db = database.get_session()
     try:
-        sec = db.query(Security).filter(Security.symbol == symbol).first()
+        sec = _security_by_target_symbol(db, symbol)
         if not sec:
             return
         security_id = sec.id
-        stock_symbol = sec.symbol
+        # 价格与流水仍按入参形态（HK00700）落库/反查，不能用 securities 契约形态顶替
+        stock_symbol = symbol
 
         adapter = AkshareAdapter()
         # #2860：回补起点按**该标的自己的首笔流水日**，而不是适配器默认的近 365 天。

@@ -222,7 +222,7 @@ async function stubProductApis(page: Page, opts?: { hasPosition?: boolean }) {
       }
     })
   );
-  // #2958：此前这里只写 8 个字段，而 FundProfileResult 有 21 个——本文件 12 个用例
+  // #2958：此前这里只写 8 个字段，而 FundProfileResult 有 23 个——本文件 12 个用例
   // 全部跑在「字段缺失 ⇒ 降级为 —」的防御态上，看到的页面和用户看到的不是同一个。
   // 完整桩收口在 e2e/fixtures/productDetail.ts，「缺字段」语义只由 #2191 那条显式构造。
   await page.route("**/api/products/fund-profile/**", route =>
@@ -570,6 +570,9 @@ test.describe("详情页页内导航（#1968）", () => {
 
     // 与经理无关的字段一并证明「整份响应到了」：规模 / 成立日期 / 业绩基准
     await expect(cell("规模")).toContainText("12.34 亿元");
+    // 股票仓位（源 GitHub imoyao/fundmate#3700）：报告期必须跟值一起渲染，
+    // 只有百分比会被读成「当下持仓」，而它是季报快照
+    await expect(cell("股票仓位")).toContainText("76.43%（2026Q2）");
     await expect(cell("成立日期")).toContainText("2022-03-15");
     await expect(fund).toContainText("中证北证50");
 
@@ -591,7 +594,7 @@ test.describe("详情页页内导航（#1968）", () => {
     page
   }) => {
     // 本用例是 e2e 中**唯一**允许 fund-profile 缺字段的地方（#2958）：其余用例一律
-    // 走 fundProfileFixture() 的完整 21 字段。缺字段语义只在这里显式构造，否则
+    // 走 fundProfileFixture() 的完整 23 字段。缺字段语义只在这里显式构造，否则
     // 「降级路径真的生效」与「基线本来就没这个字段、一路陪跑」在 DOM 上不可分辨。
     //
     // #2191：模板曾裸取 profile.managers.length，缺该字段时渲染抛 TypeError。Vue 把

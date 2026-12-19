@@ -29,6 +29,7 @@ from app.domains.positions.models import Position
 from app.domains.transactions.dates import earliest_confirm_day
 from app.services.ai_recognizer import position_pnl, time_scope, tool_errors
 from app.services.ai_recognizer.tool_session import tool_session as _tool_session
+from app.services.ai_recognizer.tool_visibility import is_agent_visible
 from app.services.ai_recognizer.tools_domain import install_domain_tools
 from app.services.ai_recognizer.visibility_gate import partial_visibility_payload
 from app.services.analytics.benchmark_comparison import build_benchmark_comparison
@@ -249,13 +250,12 @@ def _tool_get_return_attribution(params: dict) -> dict:
             end_date=params.get('end_date'),
         )
         account_names: Dict[int, str] = {}
-        if dimension == 'account':
-            ledger_ids = {r['ledger_id'] for r in attr['positions'] if r['ledger_id'] is not None}
-            if ledger_ids:
-                account_names = {
-                    led.id: led.name
-                    for led in db.query(Ledger).filter(Ledger.id.in_(ledger_ids), Ledger.family_id == family_id).all()
-                }
+        ledger_ids = {r['ledger_id'] for r in attr['positions'] if r['ledger_id'] is not None}
+        if ledger_ids:  # 两种维度都要账户名；ledger_id 原字段保留（评估集断言）
+            account_names = {
+                led.id: led.name
+                for led in db.query(Ledger).filter(Ledger.id.in_(ledger_ids), Ledger.family_id == family_id).all()
+            }
 
     total_cents = Money.yuan_to_cents(attr['total_pnl']) if attr['total_pnl'] is not None else None
 
@@ -285,6 +285,7 @@ def _tool_get_return_attribution(params: dict) -> dict:
                 'name': row['name'],
                 'asset_type': row['asset_type'],
                 'ledger_id': row['ledger_id'],
+                'account_name': account_names.get(row['ledger_id']),
                 'pnl_cents': Money.yuan_to_cents(row['pnl']),
                 'positions_count': 1,
             }
@@ -646,6 +647,10 @@ class ToolExecutor:
         """
         started = time.monotonic()
         try:
+            # internal 工具（连接器自发现元工具）禁止调用：模型即使绕过 prompt 硬报名字，
+            # 也在执行入口被拒。可见性单一真源见 tool_visibility；agent_only 不受影响。
+            if not is_agent_visible(name):
+                return {'status': 'error', 'msg': f'工具不可调用: {name}'}
             candidate: Any = params if isinstance(params, dict) else (params or {})
             merged = apply_server_context(name, candidate, server_ctx or {})
             # 时间口径归一化：period → 显式起止日（在 schema 校验**之前**，

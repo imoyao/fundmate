@@ -47,6 +47,7 @@ from app.core.migrations import (
     migrate_fund_risk_metrics_period_returns,
     migrate_fund_style_columns,
     migrate_fund_valuation_official_columns,
+    migrate_index_valuation_htbr_columns,
     migrate_pnl_snapshot_net_worth_nullable,
     migrate_portfolios_unique_name,
     migrate_positions_cleared_at,
@@ -599,6 +600,9 @@ def _migrate_market_schema(app_eng) -> None:
     # fund_risk_metrics 区间收益三列（#2284）：同上，create_all 不替存量表加列；
     # 迁移只加列不回填，值由 job 按 bump 后的口径（v2）重算写入。
     migrate_fund_risk_metrics_period_returns(app_eng)
+    # index_valuations 华泰估值增强十列（2026-12-18）：create_all 不替存量表加列，
+    # 同上须先于结构校验；十列全可空，存量行留 NULL，由 job 逐日补齐。
+    migrate_index_valuation_htbr_columns(app_eng)
     # fund_managers 拆分任期表（#2239）：本表属 **market** 域，故挂 market 引擎、
     # 且必须早于下面这行结构校验 —— 校验只查「模型有列、库没列」，而本次是
     # 「库多两列 + 缺唯一约束」，漏挂在库上不会报错，表会带着重复行一直跑下去。

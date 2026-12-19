@@ -22,6 +22,7 @@ from app.core.validation import parse_body
 from app.domains.mcp.connector_views import connector_verify
 from app.domains.mcp.schemas import OAuthBeginIn, StaticTokenIn, SyncIn
 from app.services.connectors import ConnectorAuthError, ConnectorError, is_connector
+from app.services.etf_connectors import EtfConnectorAuthError, EtfConnectorError, is_etf_provider, verify_etf
 from app.services.mcp.account_link import list_links, unbind
 from app.services.mcp.connection_check import check_connection
 from app.services.mcp.errors import McpAuthError, McpError, McpUserTokenMissing
@@ -66,7 +67,12 @@ def _user_id() -> int:
 
 def _known_provider(provider: str) -> None:
     """只接受代码登记的服务；未登记的 provider 不能写进凭据表。"""
-    if provider not in provider_names() and provider not in supported_providers() and not is_connector(provider):
+    if (
+        provider not in provider_names()
+        and provider not in supported_providers()
+        and not is_connector(provider)
+        and not is_etf_provider(provider)
+    ):
         abort(422, description='不支持的服务')
 
 
@@ -126,6 +132,16 @@ def verify_connection(provider: str):
     connector_result = connector_verify(provider, _user_id())
     if connector_result is not None:
         return jsonify({'data': connector_result, 'message': 'ok'})
+    if is_etf_provider(provider):
+        try:
+            result = verify_etf(provider, _user_id())
+        except McpUserTokenMissing as exc:
+            abort(422, description=exc.user_message)
+        except EtfConnectorAuthError as exc:
+            abort(400, description=str(exc))
+        except EtfConnectorError as exc:
+            abort(502, description=str(exc))
+        return jsonify({'data': result, 'message': 'ok'})
     try:
         result = check_connection(provider, _user_id())
     except McpUserTokenMissing as exc:
@@ -139,10 +155,14 @@ def verify_connection(provider: str):
         abort(502, description=exc.user_message)
     # 校验成功顺手全量对齐工具目录（S5g）：目录落库失败不该让校验白跑，
     # 但也不能吞掉无声丢数据 —— 记日志、verify 结果照常返回。
-    try:
-        sync_tools(provider, result['tools'])
-    except Exception:  # noqa: BLE001  # 目录是旁路缓存，任何库异常都不阻断校验响应
-        current_app.logger.exception(f'工具目录落库失败 provider={provider}')
+    # 一张卡可能覆盖多个 provider（万得：聚合网关 + 三个直连域），每个 vserver 的
+    # 采样行必须归到各自的 provider 名下（Agent 工具桥按 provider 匹配采样行）。
+    domains = result.pop('domains', None) or {provider: result['tools']}
+    for name, tools in domains.items():
+        try:
+            sync_tools(name, tools)
+        except Exception:  # noqa: BLE001  # 目录是旁路缓存，任何库异常都不阻断校验响应
+            current_app.logger.exception(f'工具目录落库失败 provider={name}')
     # input_schema 只服务落库（agent 工具桥），不回给前端：71 个 schema 约 100KB 纯冗余
     result['tools'] = [{'name': t['name'], 'description': t['description']} for t in result['tools']]
     return jsonify({'data': result, 'message': 'ok'})
@@ -156,8 +176,9 @@ def list_provider_tools(provider: str):
     不触发上游调用 —— 采样的唯一入口是 verify。
     """
     _known_provider(provider)
-    provider_obj = get_provider(provider)
-    capabilities = getattr(provider_obj, 'tool_capabilities', {})
+    # 连接器（ttfund）/ ETF 数据连接器没有 McpProvider 子类：目录为空，不调 get_provider
+    provider_obj = get_provider(provider) if provider in provider_names() else None
+    capabilities = getattr(provider_obj, 'tool_capabilities', {}) if provider_obj else {}
     tools = [
         {**tool, 'capabilities': [capabilities[tool['name']]] if tool['name'] in capabilities else []}
         for tool in list_tools(provider)

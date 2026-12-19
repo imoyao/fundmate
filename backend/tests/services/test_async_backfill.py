@@ -67,6 +67,40 @@ class TestBackfillStockPrice:
         assert rows[0].symbol == 'SH601012'
         assert rows[0].close == 10.2
 
+    def test_backfill_hk_stock_price_uses_contract_security_but_target_symbol(self, db):
+        """HK00700 命中 00700.HK 名录，但流水/行情仍按目标池形态 HK00700 落库。"""
+        sec = Security(symbol='00700.HK', name='腾讯控股', market='CN_HK', type='stock', currency='HKD')
+        db.add(sec)
+        db.commit()
+        sec_id = sec.id
+
+        mock_records = [
+            {
+                'trade_date': date(2024, 1, 2),
+                'open': 300.0,
+                'high': 310.0,
+                'low': 295.0,
+                'close': 305.0,
+                'volume': 1000000.0,
+                'symbol': 'HK00700',
+            }
+        ]
+        with (
+            patch('app.services.async_backfill.AkshareAdapter') as mock_adapter_class,
+            patch('app.core.database.get_session') as mock_session,
+        ):
+            mock_adapter = mock_adapter_class.return_value
+            mock_adapter.fetch_stock_price.return_value = mock_records
+            mock_session.return_value = db
+
+            _backfill_stock_price('HK00700')
+
+        rows = db.query(PriceHistory).filter(PriceHistory.symbol == 'HK00700').all()
+        assert len(rows) == 1
+        assert rows[0].security_id == sec_id
+        assert rows[0].symbol == 'HK00700'
+        assert rows[0].close == 305.0
+
     def test_backfill_stock_price_filters_unknown_columns(self, db):
         """多余字段被过滤，不引发插入错误"""
         sec = Security(symbol='SH601012', name='隆基绿能', market='CN_A', type='stock', currency='CNY')

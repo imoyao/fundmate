@@ -60,6 +60,7 @@ from app.services.ai_recognizer import (
     registry,
     safety,
     session_store,
+    skills_bridge,
     thinking,
     tool_budget,
     tool_errors,
@@ -411,7 +412,7 @@ def parse_agent_action(response_str: str) -> dict:
     if not isinstance(obj, dict):
         return {'action': 'ask_clarification', 'error': 'not_object'}
     action = obj.get('action')
-    if action not in ('ask_clarification', 'execute_tool'):
+    if action not in ('ask_clarification', 'execute_tool', 'use_skill'):
         # 模型没给合法 action：视为需澄清，避免误执行工具
         obj['action'] = 'ask_clarification'
         obj['error'] = 'invalid_action'
@@ -537,6 +538,8 @@ class _TurnContext:
         self.llm_ms = 0.0
         self.result: dict = {}
         self.merged_params: dict = {}
+        self.skill = None  # 本轮加载的 Skill（LoadedSkill，同轮最多 1 个；#3731）
+        self.skill_reject: Optional[str] = None  # 最近一次 use_skill 被拒原因（trace 留痕）
 
     def cancel_now(self) -> dict:
         """强制收尾（取消信号已置位）：落一行 cancelled trace + 还原快照 + 返回信封.
@@ -654,6 +657,52 @@ def _persist_reply(session, state: SessionState, reply: str) -> None:
     session.state = dict(state)
 
 
+def _apply_skill_action(ctx: _TurnContext, action: dict, base_prompt: str) -> str:
+    """校验 use_skill 并返回下一轮决策 prompt（带 L1 上下文或拒绝提示，注入 user 侧）。
+
+    同轮最多 1 个 Skill；未知 / 禁用 / 依赖未注册工具一律拒绝，绝不执行。
+    """
+    decision = skills_bridge.validate_skill_action(action, already_used=ctx.skill is not None)
+    if decision.ok:
+        ctx.skill = decision.skill
+        return f'{base_prompt}\n\n{skills_bridge.compose_skill_prompt(decision.skill)}'
+    ctx.skill_reject = decision.reject_reason
+    logger.info('[agent.skills] 拒绝 use_skill skill={} reason={}', action.get('skill_name'), decision.reject_reason)
+    return f'{base_prompt}\n\n{decision.reject_hint}'
+
+
+def _clarify_outcome(ctx: _TurnContext, action: dict) -> dict:
+    """追问收尾：输出侧兜底 → persist → trace → clarify 信封。"""
+    session, state, risk_notice = ctx.session, ctx.state, ctx.risk_notice
+    missing = action.get('missing_params') or []
+    state['missing_params'] = missing
+    content = action.get('content', '')
+    # S3 输出侧兜底（设计 §7）：追问尚未调用工具，故 used_tools=False 启用 E1
+    # （「未查数却谈市场判断」是拿训练知识补用户数据的信号，设计 §6-E）
+    filtered = safety.filter_output(content, used_tools=False)
+    if filtered.blocked:
+        logger.warning('[agent.safety] 追问命中规则 {}，已替换为免责声明', filtered.hit_rules)
+        content = filtered.sanitized
+    if risk_notice:
+        content = f'{content}\n\n{safety.RISK_NOTICE}'  # #3749：末尾软提示，不打断正文
+    _persist_reply(session, state, content)
+    _write_trace(
+        session,
+        intent='ask_clarification',
+        status='clarify',
+        latency_ms=ctx.llm_ms,
+        tokens=ctx.usage['tokens'],
+        tool_params=skills_bridge.record_skill_trace(None, ctx.skill, reject_reason=ctx.skill_reject),
+        guard_hits=list(filtered.hit_rules) if filtered.blocked else [],
+    )
+    return {
+        'type': 'clarify',
+        'content': content,
+        'missing_params': missing,
+        'session_id': session.session_id,
+    }
+
+
 def _decide_and_execute(
     ctx: _TurnContext,
     *,
@@ -664,14 +713,17 @@ def _decide_and_execute(
     server_ctx,
     cancel_check: Callable[[], bool],
 ) -> Optional[dict]:
-    """决策最多 2 次 + 工具执行（含 1 次带错误反馈重试）。
+    """决策最多 3 次（含 1 次 use_skill 加载）+ 工具执行（含 1 次带错误反馈重试）。
 
     返回早退信封（clarify / error / cancelled）；成功时返回 None，并把 result /
     tool_name / merged_params 写进 ctx，供叙事轮与 trace 使用。
     """
-    session, state, risk_notice = ctx.session, ctx.state, ctx.risk_notice
-    # 决策最多 2 次：首次 + 工具失败后带错误反馈重试 1 次（叙事轮在循环外，不计入这 2 次）
-    for attempt in range(2):
+    session, state = ctx.session, ctx.state
+    attempts = 0
+    tool_retries = 0
+    skill_pending = False
+    while attempts < 3:
+        attempts += 1
         # 检查点①：循环开头（对首次迭代无意义但无害；重试迭代是真实取消窗口）
         cancelled = ctx.cancel_checkpoint(cancel_check)
         if cancelled:
@@ -694,35 +746,17 @@ def _decide_and_execute(
         ctx.llm_ms += decision_ms
 
         # 防打转护栏（G4 软化后的替代兜底）：同指纹重复 / 重复追问零进展 → 直接拦，不提交本轮
-        loop_guard.enforce(state, action, session.session_id, is_retry=attempt == 1)
+        loop_guard.enforce(state, action, session.session_id, is_retry=attempts > 1)
+
+        if action['action'] == 'use_skill':
+            # Skill 加载（#3731）：L1 注入 user 侧上下文后重问；不消耗工具失败重试预算
+            prompt = _apply_skill_action(ctx, action, build_prompt())
+            skill_pending = True
+            continue
+        skill_pending = False
 
         if action['action'] == 'ask_clarification':
-            missing = action.get('missing_params') or []
-            state['missing_params'] = missing
-            content = action.get('content', '')
-            # S3 输出侧兜底（设计 §7）：追问尚未调用工具，故 used_tools=False 启用 E1
-            # （「未查数却谈市场判断」是拿训练知识补用户数据的信号，设计 §6-E）
-            filtered = safety.filter_output(content, used_tools=False)
-            if filtered.blocked:
-                logger.warning('[agent.safety] 追问命中规则 {}，已替换为免责声明', filtered.hit_rules)
-                content = filtered.sanitized
-            if risk_notice:
-                content = f'{safety.RISK_NOTICE}\n{content}'
-            _persist_reply(session, state, content)
-            _write_trace(
-                session,
-                intent='ask_clarification',
-                status='clarify',
-                latency_ms=ctx.llm_ms,
-                tokens=ctx.usage['tokens'],
-                guard_hits=list(filtered.hit_rules) if filtered.blocked else [],
-            )
-            return {
-                'type': 'clarify',
-                'content': content,
-                'missing_params': missing,
-                'session_id': session.session_id,
-            }
+            return _clarify_outcome(ctx, action)
 
         # execute_tool：校验 + 执行工具
         ctx.tool_name = plan_executor.primary_tool(action)
@@ -737,9 +771,17 @@ def _decide_and_execute(
             state['missing_params'] = []
             return None
         # 工具失败：拼错误反馈，进入下一次循环（最多 1 次重试）；不再额外计轮次
-        logger.warning('工具执行失败（第 {} 次），name={}：{}', attempt + 1, ctx.tool_name, ctx.result.get('msg'))
-        if attempt < 1:
-            prompt = f'{build_prompt()}\n\n{tool_errors.retry_hint(ctx.result)}'
+        tool_retries += 1
+        logger.warning('工具执行失败（第 {} 次），name={}：{}', tool_retries, ctx.tool_name, ctx.result.get('msg'))
+        if tool_retries >= 2:
+            break
+        prompt = f'{build_prompt()}\n\n{tool_errors.retry_hint(ctx.result)}'
+    if skill_pending:
+        # 连续 use_skill（含被拒后仍 use_skill）且预算用尽：按澄清收尾，不执行任何 Skill / 工具
+        return _clarify_outcome(
+            ctx,
+            {'missing_params': [], 'content': '当前无法按该分析框架作答，请换一种问法，或直接描述你想分析的内容。'},
+        )
     # 两次都失败（循环内没有 return）
     logger.warning('工具执行最终失败（已重试 2 次），name={}', ctx.tool_name)
     # 用户可见文案按 err_kind 分级：原始异常（含 SQL 语句 / 表名）只留在日志，
@@ -748,7 +790,15 @@ def _decide_and_execute(
     _persist_reply(session, state, err)
     # 失败也按逐步落 trace：plan 的参数只在 _plan 里（见 write_failure_traces）
     plan_executor.write_failure_traces(
-        _write_trace, session, ctx.result, ctx.tool_name, ctx.merged_params, ctx.llm_ms, ctx.usage['tokens']
+        _write_trace,
+        session,
+        ctx.result,
+        ctx.tool_name,
+        skills_bridge.record_skill_trace(
+            ctx.merged_params, ctx.skill, reject_reason=ctx.skill_reject, plan_skills=ctx.result.get('_skills')
+        ),
+        ctx.llm_ms,
+        ctx.usage['tokens'],
     )
     return {'type': 'error', 'content': err, 'session_id': session.session_id}
 
@@ -778,6 +828,7 @@ def _narrative_tail(
             on_block=on_block,
             usage=ctx.usage,
             cancel_check=cancel_check,
+            skill_context=skills_bridge.skill_context_for(ctx.skill, ctx.result),
         )
     except llm.LLMAborted:
         # 叙事重试窗口里被取消：这一段本来要发的请求不再发，本轮按取消收尾
@@ -796,7 +847,7 @@ def _narrative_tail(
         logger.warning('[agent.safety] 叙事命中规则 {}，已替换对应句', filtered.hit_rules)
         narrative = filtered.sanitized
     if ctx.risk_notice:
-        narrative = f'{safety.RISK_NOTICE}\n{narrative}'
+        narrative = f'{narrative}\n\n{safety.RISK_NOTICE}'  # #3749：末尾软提示，不打断正文
     _persist_reply(session, state, narrative)
     # 契约分块（#1712）：按小节解析 + 行级数据成表；解析失败 blocks=None，前端回退纯文本
     blocks = parse_narrative_blocks(narrative, data)
@@ -807,7 +858,9 @@ def _narrative_tail(
         session,
         ctx.result,
         tool_name=ctx.tool_name,
-        tool_params=ctx.merged_params,
+        tool_params=skills_bridge.record_skill_trace(
+            ctx.merged_params, ctx.skill, reject_reason=ctx.skill_reject, plan_skills=ctx.result.get('_skills')
+        ),
         latency_ms=ctx.llm_ms,
         tokens=ctx.usage['tokens'],
         guard_hits=list(filtered.hit_rules) if filtered.blocked else [],

@@ -1085,6 +1085,38 @@ def migrate_fund_risk_metrics_period_returns(engine: Engine) -> str:
     return '[SKIP] fund_risk_metrics 区间收益三列已存在'
 
 
+def migrate_index_valuation_htbr_columns(engine: Engine) -> str:
+    """index_valuations 补华泰估值增强十列（2026-12-18 第一批批量入库）。
+
+    华泰 ``index-value-analysis`` 一次返回 PE(TTM)/PB/PS/PCF + 历史分位 + 股息率 +
+    股债风险溢价/PEG，中证官方文件没有这些口径。十个新列全为可空：存量行留 NULL，
+    读侧降级为「—」，不回填历史（由 job 从最新交易日向前逐日补）。
+
+    幂等：走 ``_add_columns_if_missing``（PG 用 ADD COLUMN IF NOT EXISTS），本仓无
+    Alembic、``create_all()`` 不给存量表加列，故必须在此显式补。
+    """
+    if not _table_exists(engine, 'index_valuations'):
+        return '[SKIP] index_valuations 表不存在（空库，init_db 将按新模型建表）'
+
+    cols = [
+        ('pe_ttm', 'NUMERIC(12, 4)'),
+        ('pb_lf', 'NUMERIC(12, 4)'),
+        ('ps_ttm', 'NUMERIC(12, 4)'),
+        ('pcf_ttm', 'NUMERIC(12, 4)'),
+        ('pe_ttm_percentile', 'NUMERIC(8, 4)'),
+        ('pb_lf_percentile', 'NUMERIC(8, 4)'),
+        ('dividend_ratio', 'NUMERIC(12, 4)'),
+        ('dividend_ratio_lyr', 'NUMERIC(12, 4)'),
+        ('risk_premium', 'NUMERIC(12, 4)'),
+        ('peg', 'NUMERIC(12, 4)'),
+    ]
+    added = _add_columns_if_missing(engine, 'index_valuations', cols)
+    if added:
+        logger.info(f'[OK] index_valuations 增加华泰估值增强列: {added}')
+        return f'[OK] 增加列 {added}'
+    return '[SKIP] index_valuations 华泰估值增强十列已存在'
+
+
 def migrate_positions_snapshot_anchor(engine: Engine) -> str:
     """positions 补「快照锚点」四列，并回填日期/来源（不猜份额）。
 

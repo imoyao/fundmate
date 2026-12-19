@@ -27,9 +27,9 @@ from app.services.mcp.providers.wind import (
     INDEX_QUERY_NAMES,
     MARKET_SEARCH_TOOL,
     WIND_CLIENT_INFO,
+    WIND_DEFAULT_URL,
     WIND_MCP_URL_ENV,
     WIND_PROTOCOL_VERSION,
-    WindEndpointMissing,
     WindProvider,
     index_query_name,
 )
@@ -172,18 +172,38 @@ def test_scope_is_public_market_for_known_capabilities_and_private_otherwise():
 
 
 # ── 地址与鉴权 ──
-def test_base_url_requires_env_instead_of_guessing_a_default(monkeypatch):
-    """没有可确认的官方地址常量 ⇒ 缺 env 当场报错（猜一个只会让现场误判成 WAF / DNS）。"""
+def test_base_url_falls_back_to_measured_default(monkeypatch):
+    """2026-12-18 起有默认值（#1679）：直连域实测已钉死根地址，缺 env 不再是死路。
+
+    不给默认值的后果是「万得上架成用户自带 Token 的服务卡，用户填了 Token 也校验不了」
+    —— 账号可连的东西却调不动。取值顺序：env 覆盖 → 内置默认。
+    """
     monkeypatch.delenv(WIND_MCP_URL_ENV, raising=False)
 
-    with pytest.raises(WindEndpointMissing, match=WIND_MCP_URL_ENV):
-        get_provider('wind').base_url()
+    assert get_provider('wind').base_url() == WIND_DEFAULT_URL
+    assert get_provider('wind').base_url().endswith('/')
 
 
 def test_base_url_can_be_overridden_for_local_mock(monkeypatch):
     monkeypatch.setenv(WIND_MCP_URL_ENV, 'http://127.0.0.1:9/mcp')
 
+    # 覆盖值原样返回（不再对它做 rstrip 改写）；调用方应提供完整可路由地址
     assert get_provider('wind').base_url() == 'http://127.0.0.1:9/mcp'
+
+
+def test_base_url_does_not_strip_gateway_trailing_slash(monkeypatch):
+    """回归（2026-12-18）：聚合网关只认 ``/vserver_wind_tools/mcp/``，尾斜杠丢了 verify 就 502。
+
+    实测：``/mcp``（无尾斜杠）返回 ``application/json`` + ``isError``「请求路径不存在或
+    路由未配置」；``/mcp/`` 才回 ``text/event-stream`` + ``tools/list``。旧实现
+    ``.rstrip('/')`` 把默认地址的尾斜杠抹掉，导致连接校验在聚合网关这一域必报 502。
+    """
+    monkeypatch.delenv(WIND_MCP_URL_ENV, raising=False)
+    base = get_provider('wind').base_url()
+
+    assert base == WIND_DEFAULT_URL
+    assert base.endswith('/')
+    assert base != WIND_DEFAULT_URL.rstrip('/'), '不得把网关必需的尾斜杠 rstrip 掉'
 
 
 def test_empty_token_does_not_forge_authorization_header():

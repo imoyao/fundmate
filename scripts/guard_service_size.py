@@ -589,6 +589,25 @@ NEW_FILE_LIMITS = {
 #   `manager_profile_fof.py`）；`services/mcp/credentials.py` 106→109（seefundgo → FUNDFOF_MCP_TOKEN
 #   映射）；`services/mcp/registry.py` 64→77（内置 provider 清单改为模块路径元组 + importlib 循环，
 #   登记 seefundgo）。均为「一张新表 / 一个新 provider / 一个新能力」的必要接线，未放大任何函数。
+# 2026-12-17 Agent 主链路接入 Skill 层（#3731）按 `--report` 回写两条，理由留痕：
+# - `ai_recognizer/agent_loop.py` 915→968 / max_func 97→98 / max_cc 14（不变）：`use_skill`
+#   动作分支 + L1 注入 + trace 字段接线；为控体量把追问收尾抽成 `_clarify_outcome`、
+#   Skill 校验抽成 `_apply_skill_action`，决策循环改为「含 1 次 skill 加载、最多 3 次」
+#   的 while（工具失败重试仍 1 次）。新增逻辑本身全在 `ai_recognizer/skills_bridge.py`（走新增上限）。
+# - `ai_recognizer/tool_budget.py` 130→138 / max_func 15 / max_cc 7（均不变）：决策 prompt 在
+#   工具清单之后拼 L0 目录块（`skills_bridge.build_skill_catalog_block()`，关闭/空目录时为空串，
+#   prompt 逐字不变）；增量为多行 return 的换行与一行注释，未新增分支。
+# 2026-12-18 港股基础数据 + K 线接入按 `--report` 实测回写，均为必要接线 / 注释，
+# 取数逻辑下沉到新文件（adapters/akshare_adapter/hk_price.py、services/hk_security_basics.py、
+# services/sync/jobs/hk_security_job.py 走新增文件上限）：
+# - adapters/akshare_adapter/__init__.py 57→60：新增 hk_price Mixin 的 import / 组合位 / docstring。
+# - async_backfill.py 314→325：证券查询抽成 `_security_by_target_symbol`（max_cc 仍 13）。
+# - daily_scheduler.py 1348→1364、sync/orchestrator.py 873→879：hk_security job 的 cron/env 与注册。
+# - performance/calculators.py 585→598 / max_cc 24→23（双收紧）：形态归一抽成 `_security_ids_for_symbols`。
+# - product_identity.py 286→289、stock_profile.py 200→206、watchlist_service.py 1012→1015：
+#   三处证券查询各加形态归一（读取端兼容 HK00700 ↔ 00700.HK）。
+# - sync/jobs/price_history_job.py 563→570：_get_security_map 归一查询、键回填目标池形态。
+# 其余维度（max_func / max_cc）未变。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -600,7 +619,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 的再导出，调用方 `from app.services.adapters.akshare_adapter import AkshareAdapter`
     # 不变。拆出的两个超 20 的函数顺带收敛：`fetch_security_catalog` 21→20（名录行
     # 采集与归一化各成方法）、`_parse_em_industry_payload` 23→19（选期与条目解析分家）。
-    "backend/app/services/adapters/akshare_adapter/__init__.py": {'lines': 57, 'max_func': 0, 'max_cc': 0},
+    "backend/app/services/adapters/akshare_adapter/__init__.py": {'lines': 60, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/akshare_adapter/convertible_bond.py": {'lines': 197, 'max_func': 88, 'max_cc': 14},
     "backend/app/services/adapters/akshare_adapter/core.py": {'lines': 281, 'max_func': 21, 'max_cc': 7},
     "backend/app/services/adapters/akshare_adapter/corporate_action.py": {
@@ -638,7 +657,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/advisor_position.py": {'lines': 90, 'max_func': 45, 'max_cc': 7},
     "backend/app/services/advisor_profile.py": {'lines': 175, 'max_func': 59, 'max_cc': 6},
     "backend/app/services/ai_recognizer/__init__.py": {'lines': 34, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 915, 'max_func': 97, 'max_cc': 14},
+    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 968, 'max_func': 98, 'max_cc': 14},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
     "backend/app/services/ai_recognizer/cancellation.py": {'lines': 167, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 35, 'max_func': 6, 'max_cc': 2},
@@ -646,7 +665,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/ai_recognizer/llm.py": {'lines': 211, 'max_func': 86, 'max_cc': 5},
     "backend/app/services/ai_recognizer/mcp_adapter.py": {'lines': 54, 'max_func': 20, 'max_cc': 4},
     "backend/app/services/ai_recognizer/mcp_server.py": {'lines': 82, 'max_func': 9, 'max_cc': 3},
-    "backend/app/services/ai_recognizer/narrative_blocks.py": {'lines': 180, 'max_func': 60, 'max_cc': 24},
+    # 2026-12-18 Agent 表格展示质量：列头/枚举值映射与行变换下沉到新模块
+    # agent_display_labels.py，解析器只剩「提取扁平行 + 调展示函数」，故 lines
+    # 180→148 / max_cc 24→17（max_func 60 不变）。只减不增，收紧贴合实测。
+    "backend/app/services/ai_recognizer/narrative_blocks.py": {'lines': 148, 'max_func': 60, 'max_cc': 17},
     "backend/app/services/ai_recognizer/recognizers/__init__.py": {'lines': 10, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/ai_recognizer/recognizers/holding_recognizer.py": {'lines': 42, 'max_func': 3, 'max_cc': 1},
     "backend/app/services/ai_recognizer/recognizers/txn_recognizer.py": {'lines': 42, 'max_func': 3, 'max_cc': 1},
@@ -661,14 +683,20 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/ai_recognizer/schemas.py": {'lines': 106, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/ai_recognizer/session_list.py": {'lines': 124, 'max_func': 20, 'max_cc': 6},
     "backend/app/services/ai_recognizer/session_store.py": {'lines': 89, 'max_func': 21, 'max_cc': 3},
-    "backend/app/services/ai_recognizer/tool_budget.py": {'lines': 130, 'max_func': 15, 'max_cc': 7},
+    "backend/app/services/ai_recognizer/tool_budget.py": {'lines': 138, 'max_func': 15, 'max_cc': 7},
     # 2026-12-10 agent MCP 工具桥（design/agent-mcp-tool-bridge.md）：tool_catalog 全量
     # 口径适配懒加载（自有段预渲染 + MCP 段动态拼装），117→130 / max_func 14→15 /
     # max_cc 5→7；真实增长，非放宽阈值。桥本体在新文件 tools_mcp.py（走 NEW_FILE_LIMITS）。
     # B2（2026-12-10）：349→445——白名单 +26 条目（且慢扩容 10 + 万得直连三域 16，
     # 压缩单行条目）+ McpToolSpec.upstream 字段 + 执行器翻译 + 采样行按 upstream 名
     # 匹配（冒烟抓出的 bug 修复）；max_func/max_cc 未变。
-    "backend/app/services/ai_recognizer/tools_mcp.py": {'lines': 445, 'max_func': 34, 'max_cc': 19},
+    # 2026-12-18 OAuth 选路统一：传输构造/缓存下沉 tools_mcp_support，删冗余 import，
+    # 445→432（--report 实测收紧，只减不增；函数内 import 按 ruff format 留空行）；max_func/max_cc 未变。
+    # 2026-12-18 Agent 工具可见性分层：McpToolSpec 加 visibility 字段（1 行）+ 一条
+    # tool_visibility import（1 行），lines 432→434；tzzb comprehension 补 visibility
+    # 传参但仍单行。判定真源在新文件 tool_visibility.py，本文件不含判定逻辑；
+    # max_func 34 / max_cc 19 均未变。按 --report 实测回写。
+    "backend/app/services/ai_recognizer/tools_mcp.py": {'lines': 434, 'max_func': 34, 'max_cc': 19},
     # 2026-11-11 Q3 再平衡参考工具（#3049/#3050）按 --report 实测回写一项：
     # tools.py 619→644（import / TOOLS_METADATA 一项 / register 一行，共 25 行必要接线）。
     # 纯计算与取数已下沉到 services/analytics/rebalance_reference*.py（新文件走
@@ -678,7 +706,13 @@ BASELINE: dict[str, dict[str, int]] = {
     # tools.py 680→679（净减 1 行）——user_id 纳入内部上下文键、apply_server_context
     # 改为「先剔除伪造的内部键再注入」；天天基金 6 个只读工具的执行/元数据/参数契约
     # 全部落在新文件 tools_connector.py（走 NEW_FILE_LIMITS），max_func/max_cc 未变。
-    "backend/app/services/ai_recognizer/tools.py": {'lines': 679, 'max_func': 99, 'max_cc': 18},
+    # 2026-12-18 收益归因 instrument 分支补 account_name（展示层替代账户 ID），
+    # 查询条件收敛为一行：lines 679 不变 / max_cc 18→17（只减不增）。
+    # 2026-12-18 Agent 工具可见性分层：ToolExecutor.run 入口加 internal 工具
+    # is_agent_visible 闸门（4 行注释+判断+拒绝）与一条模块级 import，lines 679→684；
+    # 判定真源在新文件 tool_visibility.py（76/3/1，走 NEW_FILE_LIMITS），
+    # max_func 99 / max_cc 17 均未变，未放大任何既有函数职责。按 --report 实测回写。
+    "backend/app/services/ai_recognizer/tools.py": {'lines': 684, 'max_func': 99, 'max_cc': 17},
     "backend/app/services/analytics/__init__.py": {'lines': 39, 'max_func': 0, 'max_cc': 0},
     # 2026-12-11 行为画像拆事件流：`compute_behavior_stats` 194 行 / cc62 → 49 / 11，
     # 事件消费（FIFO 配对 + 窗口计数）下沉 `analytics/behavior_events.py`
@@ -719,7 +753,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/analytics/var.py": {'lines': 138, 'max_func': 35, 'max_cc': 9},
     "backend/app/services/asset_class.py": {'lines': 63, 'max_func': 3, 'max_cc': 2},
     "backend/app/services/asset_search.py": {'lines': 264, 'max_func': 66, 'max_cc': 9},
-    "backend/app/services/async_backfill.py": {'lines': 314, 'max_func': 65, 'max_cc': 13},
+    "backend/app/services/async_backfill.py": {'lines': 325, 'max_func': 65, 'max_cc': 13},
     "backend/app/services/bias/__init__.py": {'lines': 32, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/bias/calculator.py": {'lines': 506, 'max_func': 57, 'max_cc': 15},
     "backend/app/services/bias/constants.py": {'lines': 81, 'max_func': 0, 'max_cc': 0},
@@ -770,7 +804,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-17 #3718 黑马候选池：1325→1348（+23 全是季度 cron 常量、_JOB_TEMPLATES
     # 一条接线、休市照跑登记与 env 常量注释；业务规则全在 services 的新模块里）。
     # max_func/max_cc 未变。按 --report 实测回写，非放宽。
-    "backend/app/services/daily_scheduler.py": {'lines': 1348, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-18 ETF 连接器第一批批量入库：新增 3 个 job 的开关/cron 常量、默认 cron 与
+    # _JOB_TEMPLATES 条目，1364→1401。max_func/max_cc 未变。合法注册非放宽。
+    # 2026-12-18 ETF 连接器第二批批量入库：再新增 3 个 job 的开关/cron/默认 cron/_JOB_TEMPLATES
+    # 条目（盈利预测/风险指标/资金流），1401→1435。max_func/max_cc 未变。合法注册非放宽。
+    "backend/app/services/daily_scheduler.py": {'lines': 1435, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -817,7 +855,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/fund_nav_on_demand.py": {'lines': 159, 'max_func': 49, 'max_cc': 13},
     "backend/app/services/fund_peer_rank.py": {'lines': 119, 'max_func': 42, 'max_cc': 14},
     "backend/app/services/fund_performance.py": {'lines': 553, 'max_func': 110, 'max_cc': 21},
-    "backend/app/services/fund_profile.py": {'lines': 171, 'max_func': 70, 'max_cc': 14},
+    # 2026-12-18 股票仓位接详情页（源 GitHub imoyao/fundmate#3700）：build_fund_profile
+    # 增两个返回键（`equity_position` / `equity_position_period`）＋一行注释，实测
+    # 171→174 / 70→73 / 14→15。纯接线增量（该列此前只写不读），不是放宽阈值。
+    "backend/app/services/fund_profile.py": {'lines': 174, 'max_func': 73, 'max_cc': 15},
     "backend/app/services/fund_risk_metrics.py": {'lines': 795, 'max_func': 130, 'max_cc': 25},
     "backend/app/services/fund_risk_ranking.py": {'lines': 359, 'max_func': 84, 'max_cc': 16},
     # 2026-12-10 架构审计批次 5：投顾四个只读载荷（持仓 / 行业配置 / 历史快照 /
@@ -993,7 +1034,11 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/mcp/__init__.py": {'lines': 27, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/mcp/base.py": {'lines': 89, 'max_func': 12, 'max_cc': 1},
     "backend/app/services/mcp/call_log.py": {'lines': 202, 'max_func': 57, 'max_cc': 10},
-    "backend/app/services/mcp/credentials.py": {'lines': 109, 'max_func': 23, 'max_cc': 3},
+    # 2026-12-18 #1679：resolve_token 的 note 压缩（逻辑改为经 token_policy 判归属），
+    # lines 109 不变、max_func 23→20。按 --report 收紧基线（只减不增）。
+    # 2026-12-18 ETF 数据连接器接入：_TOKEN_ENV 新增四家 provider 映射（htbr/efund/
+    # etfirst/fsfund，各 1 行）+ 2 行注释，109→115。max_func/max_cc 未变。合法注册非放宽。
+    "backend/app/services/mcp/credentials.py": {'lines': 115, 'max_func': 20, 'max_cc': 3},
     "backend/app/services/mcp/errors.py": {'lines': 274, 'max_func': 34, 'max_cc': 6},
     "backend/app/services/mcp/providers/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/mcp/providers/qieman.py": {'lines': 80, 'max_func': 10, 'max_cc': 2},
@@ -1022,7 +1067,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 于是「新增 scope 维度」= 两处改动，漏一处就是静默错口径——`scope=ledger` 正是
     # 这样永远回家庭级的）。行数与最长函数都随之回落，按 --report 收紧。
     "backend/app/services/performance/__init__.py": {'lines': 80, 'max_func': 47, 'max_cc': 3},
-    "backend/app/services/performance/calculators.py": {'lines': 585, 'max_func': 70, 'max_cc': 24},
+    "backend/app/services/performance/calculators.py": {'lines': 598, 'max_func': 70, 'max_cc': 23},
     # 2026-12-06 #3454：日期窗口改 filter_by_confirm_range 后 max_func 105→104、max_cc 20→17 收紧。
     "backend/app/services/performance/cashflow_layers.py": {'lines': 381, 'max_func': 104, 'max_cc': 17},
     "backend/app/services/performance/fee_cash.py": {'lines': 100, 'max_func': 22, 'max_cc': 3},
@@ -1139,7 +1184,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 「我的交易记录」整块消失。查询复用 `symbol_scope.build_transaction_symbol_conditions`
     # （与持仓侧同一套归一判据），没有新增分支，故 max_cc 不变；行数增量是
     # 一个 9 行查询 + 口径注释 + docstring 的入参说明，不拆函数。
-    "backend/app/services/product_identity.py": {'lines': 286, 'max_func': 134, 'max_cc': 29},
+    "backend/app/services/product_identity.py": {'lines': 289, 'max_func': 134, 'max_cc': 29},
     "backend/app/services/product_pro_status.py": {'lines': 84, 'max_func': 35, 'max_cc': 5},
     "backend/app/services/product_trend.py": {'lines': 386, 'max_func': 116, 'max_cc': 15},
     "backend/app/services/reconciliation_service.py": {'lines': 270, 'max_func': 87, 'max_cc': 11},
@@ -1153,7 +1198,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/securities_type_backfill.py": {'lines': 121, 'max_func': 59, 'max_cc': 12},
     "backend/app/services/security_industry_map_service.py": {'lines': 310, 'max_func': 51, 'max_cc': 12},
     "backend/app/services/similar_fund_service.py": {'lines': 80, 'max_func': 37, 'max_cc': 6},
-    "backend/app/services/stock_profile.py": {'lines': 200, 'max_func': 106, 'max_cc': 28},
+    "backend/app/services/stock_profile.py": {'lines': 206, 'max_func': 106, 'max_cc': 28},
     "backend/app/services/strategy_engine/__init__.py": {'lines': 15, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/strategy_engine/allocation.py": {'lines': 166, 'max_func': 49, 'max_cc': 10},
     # 2026-11-30 目标配比组合作用域把 allocation.py 拆成三块，两块新登记（走 NEW_FILE_LIMITS，
@@ -1233,7 +1278,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/sync/jobs/index_valuation_job.py": {'lines': 132, 'max_func': 35, 'max_cc': 11},
     "backend/app/services/sync/jobs/index_valuation_lg_job.py": {'lines': 131, 'max_func': 32, 'max_cc': 11},
     "backend/app/services/sync/jobs/industry_pbroe_job.py": {'lines': 90, 'max_func': 18, 'max_cc': 10},
-    "backend/app/services/sync/jobs/manager_tenure_job.py": {'lines': 238, 'max_func': 111, 'max_cc': 14},
+    # 2026-12-18 #3733 全量落库多段任期：写入语义下沉到新文件
+    # sync/jobs/manager_tenure_writer.py（180/42/7，走 NEW_FILE_LIMITS），job 只留编排壳。
+    # 按 --report 收紧 238/111/14 → 148/18/7（只减不增）。
+    "backend/app/services/sync/jobs/manager_tenure_job.py": {'lines': 148, 'max_func': 18, 'max_cc': 7},
     "backend/app/services/sync/jobs/market_asset_daily_job.py": {'lines': 80, 'max_func': 10, 'max_cc': 7},
     "backend/app/services/sync/jobs/nav_backfill_job.py": {'lines': 227, 'max_func': 53, 'max_cc': 15},
     "backend/app/services/sync/jobs/orphan_backfill_job.py": {'lines': 304, 'max_func': 64, 'max_cc': 11},
@@ -1241,7 +1289,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # `orchestrator_commit.refresh_prices_best_effort` 逐条重复（同一份「为什么必须做 /
     # 为什么静默 / 边界」），改为指向调用方，删掉重复段。
     "backend/app/services/sync/jobs/position_price_job.py": {'lines': 398, 'max_func': 152, 'max_cc': 39},
-    "backend/app/services/sync/jobs/price_history_job.py": {'lines': 563, 'max_func': 125, 'max_cc': 21},
+    "backend/app/services/sync/jobs/price_history_job.py": {'lines': 570, 'max_func': 125, 'max_cc': 21},
     "backend/app/services/sync/jobs/security_industry_map_job.py": {'lines': 237, 'max_func': 40, 'max_cc': 11},
     "backend/app/services/sync/jobs/stock_list_job.py": {'lines': 104, 'max_func': 41, 'max_cc': 14},
     "backend/app/services/sync/name_match.py": {'lines': 351, 'max_func': 32, 'max_cc': 9},
@@ -1253,7 +1301,13 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-17 #3718 黑马候选池：868→873（import + job 注册 + 3 行理由注释），
     # max_func 111→115 仍是 _register_jobs 的接线注释增长（未新增任何分支/业务判断，
     # max_cc 8 不变）。筛选/年化/代表作逻辑全在独立 service，按 --report 实测回写。
-    "backend/app/services/sync/orchestrator.py": {'lines': 873, 'max_func': 115, 'max_cc': 8},
+    # 2026-12-18 ETF 连接器第一批批量入库：imports + 3 个 job 注册（下沉到
+    # _register_etf_jobs）+ 执行计划 3 项，879→901；build_execution_plan 增至 116 行。
+    # 注册已按模块自身约定下沉，非靠压缩注释蒙过守卫。
+    # 2026-12-18 ETF 连接器第二批批量入库：imports 3 个 + _register_etf_jobs 内再注册 3 个 job
+    # （盈利预测/风险指标/资金流）+ 执行计划 3 项，901→911。注册继续下沉在 _register_etf_jobs，
+    # max_func/max_cc 未变。纯接线，按 --report 实测回写。
+    "backend/app/services/sync/orchestrator.py": {'lines': 911, 'max_func': 116, 'max_cc': 8},
     "backend/app/services/sync/pinyin_utils.py": {'lines': 28, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/sync/snapshot.py": {'lines': 340, 'max_func': 83, 'max_cc': 16},
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
@@ -1297,7 +1351,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # holdings / rows / sort 五个模块 + 再导出 __init__），按 --report 实测单文件最大
     # 613 行 / 最长函数 78 行 / 最高 cc 18，**全部落在 NEW_FILE_LIMITS 内**，故整条基线
     # 删除、不另立新条目（存量基线只减不增，拆完就该退出基线）。
-    "backend/app/services/watchlist_service.py": {'lines': 1012, 'max_func': 124, 'max_cc': 28},
+    "backend/app/services/watchlist_service.py": {'lines': 1015, 'max_func': 124, 'max_cc': 28},
     # ── core 层（2026-11-21 并入，全部按首次实测冻结；见 CORE_DIR 注释）─────────────
     # 为什么整层进基线而不是只挑超标的三个：判据要覆盖**全体**（新增 core 文件同样受
     # NEW_FILE_LIMITS 约束），零星登记会让「新建一个 900 行的 core 模块」漏判。
@@ -1353,7 +1407,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # 分组导入里挪走 6 个名字（-6），新增一组 6 个名字的括号导入（+8），953→955。
     # 调用点与 init_db 函数体一行没动，不是新增职责。
     # 2026-12-17 黑马候选表健康度迁移挂接（+3 行：import、调用、注释）。
-    "backend/app/core/database.py": {'lines': 958, 'max_func': 107, 'max_cc': 14},
+    # 2026-12-18 ETF 批量入库：import + 调用 index_valuations 补列迁移，958→962。
+    "backend/app/core/database.py": {'lines': 962, 'max_func': 107, 'max_cc': 14},
     "backend/app/core/migrations_agent.py": {'lines': 89, 'max_func': 26, 'max_cc': 9},
     # 2026-11-30 目标配比组合作用域：target_allocations 加 portfolio_id + 唯一键扩三列。
     # 独立成模块（migrations.py 冻结在 3014）与 snapshots / ledgers 同范式；实测 {161, 60, 15}。
@@ -1414,7 +1469,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # market 域，含 2 行理由注释）；纯接线、无业务逻辑，max_func/max_cc 未变。
     # 2026-12-17 #3718 黑马候选池：1097→1100（+3：blackhorse_candidates 登记 market 域
     # 及理由注释）；纯接线，max_func/max_cc 未变。按 --report 实测回写。
-    "backend/app/core/db_factory.py": {'lines': 1102, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-18 ETF 批量入库：DATA_DOMAIN_REGISTRY 登记 etf_pcf_daily/fund_dividends，
+    # 1102→1105。两表均为公开市场数据（market 域，无 user_id/family_id）。
+    # 2026-12-18 ETF 第二批入库：再登记 index_earning_forecast/capital_flow_daily/
+    # fund_risk_metrics_ext 三表，1105→1109。均为公开市场数据（market 域）。
+    "backend/app/core/db_factory.py": {'lines': 1109, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
@@ -1430,7 +1489,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 整体搬到 `core/migrations_watchlist.py`，本文件 3014→2525。归置不新增职责：
     # 语义与调用顺序都没变，`database.py` 改为从新模块导入。max_func/max_cc 未变（131/24）。
     # 2026-12-17 黑马候选表健康度补列迁移（+22 行，仅加列；max_func/max_cc 未变）。
-    "backend/app/core/migrations.py": {'lines': 2547, 'max_func': 131, 'max_cc': 24},
+    # 2026-12-18 ETF 批量入库：新增 migrate_index_valuation_htbr_columns（十列全可空），
+    # 2547→2579。max_func/max_cc 未变。
+    "backend/app/core/migrations.py": {'lines': 2579, 'max_func': 131, 'max_cc': 24},
     "backend/app/core/money.py": {'lines': 182, 'max_func': 16, 'max_cc': 4},
     # #875 周期报告：站内通知 category/source_type 收敛成枚举的真相源（新文件，core 层须冻结）。
     # 2026-12-01 策略状态跃迁预警：72→78（+6：STRATEGY_SIGNAL source_type 及枚举成员登记）。

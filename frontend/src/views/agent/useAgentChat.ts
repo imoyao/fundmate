@@ -33,7 +33,7 @@ import {
   toStreamBlock,
   turnToMessage
 } from "./agentChatFormat";
-import type { ChatMessage } from "./agentChatFormat";
+import type { ChatMessage, ChatMessageDraft } from "./agentChatFormat";
 import {
   loadDeepThinking,
   modeForDeep,
@@ -41,12 +41,12 @@ import {
 } from "./agentThinking";
 
 /**
- * 本轮请求 id（随机且唯一）。
+ * 前端随机 id（#3757 起轮次与消息共用）。
  *
  * `crypto.randomUUID` 只在安全上下文可用（https / localhost）；非安全上下文（内网
- * IP 访问）回退到时间戳 + 随机串——它只需要在同一用户的两轮之间不撞车，不是安全凭据。
+ * IP 访问）回退到时间戳 + 随机串——只需在单次会话内不撞车，不是安全凭据。
  */
-function newTurnId(): string {
+function newClientId(): string {
   const webCrypto = globalThis.crypto as Crypto | undefined;
   if (typeof webCrypto?.randomUUID === "function") {
     return webCrypto.randomUUID();
@@ -159,8 +159,9 @@ export function useAgentChat() {
     });
   }
 
-  function pushMessage(msg: ChatMessage): void {
-    messages.value.push(msg);
+  /** 唯一分配消息 id 的入口（流式替换 / 历史回放都必须经过这里或保留其 id） */
+  function pushMessage(msg: ChatMessageDraft): void {
+    messages.value.push({ ...msg, id: newClientId() });
     scrollChat();
   }
 
@@ -204,13 +205,17 @@ export function useAgentChat() {
     // 会把提问覆盖成回答（实测级 bug：提问消失、只剩答案）。
     let assistantIdx = -1;
     /** 写入助手消息（建或更新） */
-    const writeAssistant = (msg: ChatMessage): void => {
+    const writeAssistant = (msg: ChatMessageDraft): void => {
       if (assistantIdx < 0) {
         pushMessage(msg);
         assistantIdx = messages.value.length - 1;
         return;
       }
-      messages.value[assistantIdx] = msg;
+      // 权威 turn 是整条替换：沿用流式中间态的 id，否则动作条寻址在落地那一刻失效
+      messages.value[assistantIdx] = {
+        ...msg,
+        id: messages.value[assistantIdx].id
+      };
       scrollChat();
     };
     /**
@@ -304,7 +309,7 @@ export function useAgentChat() {
     streaming.value = false; // 新一轮开始，清掉上一轮的「已给出部分内容」态
     const controller = new AbortController();
     abortRef = controller;
-    currentTurnId = newTurnId();
+    currentTurnId = newClientId();
     scrollChat();
     try {
       await runTurn(text, controller.signal);
@@ -344,10 +349,19 @@ export function useAgentChat() {
       sessionId.value = detail.session_id;
       messages.value = detail.messages.flatMap(t => {
         const out: ChatMessage[] = [];
+        // 后端只存 user/assistant 文本，回放时发本地 id（同一会话内稳定）
         if (t.user?.trim())
-          out.push({ role: "user", content: stripEmoji(t.user) });
+          out.push({
+            id: newClientId(),
+            role: "user",
+            content: stripEmoji(t.user)
+          });
         if (t.assistant?.trim()) {
-          out.push({ role: "assistant", content: stripEmoji(t.assistant) });
+          out.push({
+            id: newClientId(),
+            role: "assistant",
+            content: stripEmoji(t.assistant)
+          });
         }
         return out;
       });

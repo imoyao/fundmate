@@ -1,13 +1,20 @@
 <!--
-  自选体检 · 深度页面（2026-12-17 重构）
-  替代自选页内的下拉事实卡：默认只列异常基金，其余（正常 / 数据不足）折叠。
+  自选体检 · 深度页面（2026-12-18 重构）
+  默认只列需要关注的基金，其余（正常 / 数据不足）折叠。
   只陈述可核对事实，不给出买卖建议。数据全来自本地快照，请求路径零外部调用。
 -->
 <script setup lang="ts">
+import { computed } from "vue";
 import { useRouter } from "vue-router";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import PageSkeleton from "@/components/PageSkeleton/index.vue";
+import MetricGrid from "@/components/MetricGrid/index.vue";
+import MetricCard from "@/components/MetricCard/index.vue";
+import SectionHeader from "@/components/SectionHeader/index.vue";
+import SegmentedControl from "@/components/SegmentedControl/index.vue";
+import { productRoute } from "@/utils/productIdentity";
+import CheckupFilterBar from "./components/CheckupFilterBar.vue";
 import CheckupTable from "./components/CheckupTable.vue";
 import { useFundCheckup } from "./composables/useFundCheckup";
 
@@ -19,7 +26,13 @@ const {
   loading,
   failed,
   load,
+  sourceFilter,
+  sourceCounts,
+  setSourceFilter,
   groups,
+  labelOptions,
+  selectedLabels,
+  toggleLabel,
   abnormalRows,
   abnormalTotal,
   abnormalPage,
@@ -29,20 +42,39 @@ const {
   othersRows,
   othersTotal,
   othersPage,
-  selectedLabels,
-  toggleLabel,
   switchOthersTab
 } = useFundCheckup();
 
-const FILTER_LABELS = [
-  "近三年最大回撤较大",
-  "同类表现靠后",
-  "最新规模偏小",
-  "在管经理任期较短"
-];
+const othersTabOptions = computed(() => [
+  {
+    label: "数据不足",
+    value: "missing" as const,
+    count: groups.value.missing.length
+  },
+  {
+    label: "正常",
+    value: "normal" as const,
+    count: groups.value.normal.length
+  }
+]);
+
+const othersCount = computed(
+  () => groups.value.normal.length + groups.value.missing.length
+);
+
+const asOfLabel = computed(() =>
+  data.value?.as_of ? `截至 ${data.value.as_of}` : ""
+);
+
+const abnormalEmptyText = computed(() => {
+  if (selectedLabels.value.length) return "当前标签筛选下没有需要关注的基金。";
+  if (sourceFilter.value !== "all") return "当前持仓范围下没有需要关注的基金。";
+  return "本次体检没有需要关注的基金。";
+});
 
 function goDetail(code: string) {
-  router.push(`/fund/${code}`);
+  const path = productRoute({ assetType: "fund", symbol: code });
+  if (path) void router.push(path);
 }
 </script>
 
@@ -50,11 +82,12 @@ function goDetail(code: string) {
   <div class="checkup-page min-h-full">
     <PageHeaderBar
       title="自选体检"
-      subtitle="基于你的持仓与自选，只列值得关注的事实，不给出买卖建议"
+      subtitle="基于你的持仓与自选，列出可核对的风险指标事实，不构成买卖建议"
+      :updated-at="asOfLabel"
     />
 
     <div class="checkup-page__shell">
-      <PageSkeleton v-if="loading && !data" :cards="1" :table-rows="6" />
+      <PageSkeleton v-if="loading && !data" :cards="4" :table-rows="6" />
 
       <template v-else-if="failed">
         <CardBlock>
@@ -64,34 +97,45 @@ function goDetail(code: string) {
       </template>
 
       <template v-else-if="data">
+        <MetricGrid>
+          <MetricCard
+            title="已体检"
+            :value="data.coverage.requested"
+            unit="只"
+          />
+          <MetricCard
+            title="需要关注"
+            :value="data.coverage.abnormal"
+            unit="只"
+          />
+          <MetricCard
+            title="指标齐全"
+            :value="data.coverage.with_metrics"
+            unit="只"
+          />
+          <MetricCard
+            title="数据不足"
+            :value="data.coverage.missing"
+            unit="只"
+          />
+        </MetricGrid>
+
         <CardBlock>
-          <div class="checkup-page__summary">
-            <span>已看 {{ data.coverage.requested }} 只</span>
-            <span>异常 {{ data.coverage.abnormal }} 只</span>
-            <span>有指标 {{ data.coverage.with_metrics }} 只</span>
-            <span>暂无指标 {{ data.coverage.missing }} 只</span>
-          </div>
+          <CheckupFilterBar
+            :source="sourceFilter"
+            :source-counts="sourceCounts"
+            :label-options="labelOptions"
+            :selected-labels="selectedLabels"
+            @change-source="setSourceFilter"
+            @toggle-label="toggleLabel"
+          />
 
-          <div v-if="groups.abnormal.length" class="checkup-page__filters">
-            <span class="checkup-page__filter-label">按标签筛选</span>
-            <button
-              v-for="label in FILTER_LABELS"
-              :key="label"
-              type="button"
-              class="checkup-page__chip"
-              :class="{ 'is-active': selectedLabels.includes(label) }"
-              :aria-pressed="selectedLabels.includes(label)"
-              @click="toggleLabel(label)"
-            >
-              {{ label }}
-            </button>
-          </div>
-
-          <h2 class="checkup-page__section-title">
-            需要关注（{{ abnormalTotal }}）
-          </h2>
+          <SectionHeader
+            class="checkup-page__section"
+            :title="`需要关注（${abnormalTotal}）`"
+          />
           <p v-if="!abnormalRows.length" class="checkup-page__hint">
-            当前筛选下没有异常基金。
+            {{ abnormalEmptyText }}
           </p>
           <CheckupTable
             v-else
@@ -106,27 +150,16 @@ function goDetail(code: string) {
           <el-collapse v-model="othersExpanded" class="checkup-page__others">
             <el-collapse-item name="others">
               <template #title>
-                其余 {{ groups.normal.length + groups.missing.length }} 只（正常
-                / 数据不足）
+                其余 {{ othersCount }} 只（正常 / 数据不足）
               </template>
-              <div class="checkup-page__tabs">
-                <button
-                  type="button"
-                  class="checkup-page__chip"
-                  :class="{ 'is-active': othersTab === 'missing' }"
-                  @click="switchOthersTab('missing')"
-                >
-                  数据不足（{{ groups.missing.length }}）
-                </button>
-                <button
-                  type="button"
-                  class="checkup-page__chip"
-                  :class="{ 'is-active': othersTab === 'normal' }"
-                  @click="switchOthersTab('normal')"
-                >
-                  正常（{{ groups.normal.length }}）
-                </button>
-              </div>
+              <SegmentedControl
+                :model-value="othersTab"
+                :options="othersTabOptions"
+                size="small"
+                aria-label="其余基金分组"
+                class="checkup-page__others-tabs"
+                @change="switchOthersTab"
+              />
               <p v-if="!othersRows.length" class="checkup-page__hint">
                 这一组没有基金。
               </p>
@@ -141,15 +174,11 @@ function goDetail(code: string) {
               />
             </el-collapse-item>
           </el-collapse>
-
-          <p
-            v-for="note in data.caveats"
-            :key="note"
-            class="checkup-page__note"
-          >
-            {{ note }}
-          </p>
         </CardBlock>
+
+        <ul v-if="data.caveats.length" class="checkup-page__caveats">
+          <li v-for="note in data.caveats" :key="note">{{ note }}</li>
+        </ul>
       </template>
     </div>
   </div>
@@ -157,57 +186,38 @@ function goDetail(code: string) {
 
 <style scoped>
 .checkup-page__shell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-standard);
   max-width: var(--layout-content-width);
-  padding: var(--space-4);
+  padding: 0 var(--space-standard);
+  margin: 0 auto;
 }
 
-.checkup-page__summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-  color: var(--text-secondary);
-}
-
-.checkup-page__filters,
-.checkup-page__tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-  margin-top: var(--space-4);
-}
-
-.checkup-page__filter-label {
-  color: var(--text-tertiary-ink);
-}
-
-.checkup-page__chip {
-  padding: var(--space-1) var(--space-3);
-  font: inherit;
-  color: var(--text-secondary);
-  cursor: pointer;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
-}
-
-.checkup-page__chip.is-active {
-  color: var(--brand-ink);
-  border-color: var(--brand-ink);
-}
-
-.checkup-page__section-title {
-  margin: var(--space-4) 0 var(--space-2);
-  font-size: var(--text-label);
-  font-weight: 500;
+.checkup-page__section {
+  margin-top: var(--space-standard);
 }
 
 .checkup-page__others {
-  margin-top: var(--space-4);
+  margin-top: var(--space-standard);
 }
 
-.checkup-page__hint,
-.checkup-page__note {
+.checkup-page__others-tabs {
+  margin-bottom: var(--space-3);
+}
+
+.checkup-page__hint {
   color: var(--text-tertiary-ink);
+}
+
+.checkup-page__caveats {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0;
+  margin: 0;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+  list-style: none;
 }
 </style>

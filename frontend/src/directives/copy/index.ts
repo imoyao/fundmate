@@ -3,6 +3,9 @@ import { useEventListener } from "@vueuse/core";
 import { copyTextToClipboard } from "@pureadmin/utils";
 import type { Directive, DirectiveBinding } from "vue";
 
+/** 复制能力统一出口（#3757）：指令与消息动作条共用同一实现，避免出现两套剪贴板口径 */
+export { copyTextToClipboard };
+
 export interface CopyEl extends HTMLElement {
   copyValue: string;
 }

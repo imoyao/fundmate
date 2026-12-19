@@ -169,12 +169,16 @@ def build_stock_profile(
         ValueError: ``symbol`` 为空。
     """
     from app.domains.securities.models import Security
+    from app.services.hk_security_basics import to_security_code
 
     code = (symbol or '').strip().upper()
     if not code:
         raise ValueError('缺少 symbol 参数')
 
-    query = db.query(Security).filter(Security.symbol == code)
+    # 港股：watchlist/price_history 用 HK00700，securities 契约用 00700.HK；
+    # 只把证券查询归一到契约形态，行情仍按调用方形态查（price_history 存 HK00700）。
+    sec_code = to_security_code(code) or code
+    query = db.query(Security).filter(Security.symbol == sec_code)
     if market:
         # resolve 回传契约值、库内混存交易所形态（SH/SZ）；别名匹配避免 SH600029 误判为空态
         query = query.filter(Security.market.in_(market_aliases(to_contract_market(market, code))))
@@ -182,7 +186,9 @@ def build_stock_profile(
     if security is None:
         return None
 
-    stats = _quote_stats(db, code, window)
+    # 契约形态入参（00700.HK）也要能取到 HK00700 形态的行情
+    quote_symbol = f'HK{sec_code[:-3]}' if sec_code.endswith('.HK') else code
+    stats = _quote_stats(db, quote_symbol, window)
 
     return {
         'symbol': security.symbol,

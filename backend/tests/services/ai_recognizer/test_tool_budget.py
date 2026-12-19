@@ -21,7 +21,14 @@ from app.services.ai_recognizer import (
     tools_mcp,
 )
 from app.services.ai_recognizer import tools as tools_mod
+from app.services.ai_recognizer.tool_visibility import is_agent_visible
 from app.services.mcp import registry as mcp_registry
+
+
+def _agent_visible_metas():
+    """注册表里对模型可见的工具（internal 元工具在 prompt/全景边界被有意过滤）。"""
+    return [m for m in tools_mod.TOOLS_METADATA if is_agent_visible(m['name'])]
+
 
 #: 代表性问句 → 该问句**必须**能看见的工具。线索改了也要全绿，否则就是漏能力。
 GOLDEN = (
@@ -39,6 +46,7 @@ GOLDEN = (
     ('005827 近三年业绩如何', 'get_fund_performance'),
     ('这只基金重仓了什么', 'get_fund_holdings'),
     ('它的风格漂移了吗', 'get_fund_style'),
+    ('这只基金历任经理任期收益如何', 'get_manager_tenure_returns'),
     # 语义核验后修正（2026-12-02）：提问无任何「逐持仓」线索，而 list_position_pnl
     # 的描述明确写着「逐持仓（而非组合汇总）」；get_assets_overview 声明返回
     # 「已实现与未实现盈亏」——「总盈亏」的汇总数字归它，不是用例放水。
@@ -193,7 +201,7 @@ def test_decision_prompt_is_prefiltered_but_validation_stays_full():
 def test_decision_prompt_default_keeps_full_catalog():
     """既有调用点（无 user_input）必须拿到全量清单——不能因预筛改变默认行为。"""
     prompt = agent_loop._decision_system_prompt()
-    for meta in tools_mod.TOOLS_METADATA:
+    for meta in _agent_visible_metas():
         assert meta['name'] in prompt
 
 
@@ -213,8 +221,8 @@ def test_compact_rendering_keeps_every_tool_and_required_marker():
     """降体积不能丢信息：一工具一行，必填参数不能退化成可选。"""
     lines = tool_budget._FULL_CATALOG.splitlines()
 
-    assert len(lines) == len(tools_mod.TOOLS_METADATA)
-    for meta in tools_mod.TOOLS_METADATA:
+    assert len(lines) == len(_agent_visible_metas())
+    for meta in _agent_visible_metas():
         line = tool_budget.render_tool(meta)
         assert line.startswith(meta['name'] + '('), f'{meta["name"]} 未按签名式渲染'
         for name in (meta.get('parameters') or {}).get('required') or ():
@@ -244,7 +252,7 @@ def test_capability_panorama_labels_cover_every_registered_tool():
     每个注册工具必须有 ``TOOL_LABELS`` 条目且出现在全景里——新增工具忘配标签时，
     它会从全景里静默消失（模型对该能力的认知缺失），此用例直接红。
     """
-    for meta in tools_mod.TOOLS_METADATA:
+    for meta in _agent_visible_metas():
         name = meta['name']
         label = tool_domains.TOOL_LABELS.get(name, '').strip()
         assert label, f'{name} 缺 TOOL_LABELS 条目（能力全景派生输入不完整）'
@@ -258,7 +266,8 @@ def test_capability_panorama_sections_track_domain_tables():
     本用例按 ``PANORAMA_ORDER`` 逐段重算期望文本，派生实现一改就红。
     """
     for header, names in tool_domains.PANORAMA_ORDER:
-        expected = '%s：%s；' % (header, '、'.join(tool_domains.TOOL_LABELS[n] for n in names))
+        visible = [n for n in names if is_agent_visible(n)]
+        expected = '%s：%s；' % (header, '、'.join(tool_domains.TOOL_LABELS[n] for n in visible))
         assert expected in tool_budget.CAPABILITY_PANORAMA, f'全景缺分段「{expected}」'
 
 
@@ -341,7 +350,7 @@ def test_today_line_uses_business_day(monkeypatch):
 def test_decision_prompt_keeps_fail_open_catalog_after_today():
     """加日期不得改变 fail-open 语义：无 user_input 时清单仍是全量。"""
     prompt = tool_budget.decision_prompt('ROLE', 'L1', 'PLAN', '')
-    for meta in tools_mod.TOOLS_METADATA:
+    for meta in _agent_visible_metas():
         assert meta['name'] in prompt
 
 

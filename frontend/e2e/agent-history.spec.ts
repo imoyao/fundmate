@@ -385,4 +385,32 @@ test.describe("历史会话（常驻左栏 / 窄屏抽屉）", () => {
       .evaluate(el => el.scrollWidth > el.clientWidth + 1);
     expect(clipped).toBe(true);
   });
+
+  /**
+   * 2026-12-18 用户反馈「折叠左栏后两边还留白，对话有效面积不够」。
+   * 旧口径岛恒 1188 + 对话列上限 880：rail 撤走后 .chat-column 仍在 1140 的
+   * body 里按 880 居中，省下的 232px 变成两侧死区而非对话面积。
+   * 判据只量几何：同一视口收起前后比宽度，收起后必须变宽且超过原 880 上限。
+   */
+  test("桌面：收起左栏把宽度还给对话列，不是留白", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // 本用例不关心会话数据，不 mock 列表接口；后端不在本地时 `load` 会一直挂着，
+    // 几何量测只需 DOM 就绪（同文件其它用例 mock 了接口才用默认 waitUntil）。
+    await page.goto("/#/agent/chat", { waitUntil: "domcontentloaded" });
+    await expect(page.locator(".agent-rail")).toBeVisible();
+
+    const expanded = (await page.locator(".chat-column").boundingBox())!.width;
+    await page.getByRole("button", { name: "会话记录", exact: true }).click();
+    await expect(page.locator(".agent-rail")).toHaveCount(0);
+
+    const collapsed = (await page.locator(".chat-column").boundingBox())!.width;
+    expect(expanded).toBeLessThanOrEqual(880);
+    expect(collapsed).toBeGreaterThan(expanded);
+    expect(collapsed).toBeGreaterThan(880);
+  });
 });

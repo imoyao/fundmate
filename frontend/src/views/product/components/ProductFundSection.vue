@@ -13,6 +13,7 @@ import {
   redeemFeeText
 } from "./fundFeeFormat";
 import { formatRatingDeltaText, formatRatingText } from "./fundRatingFormat";
+import { formatEquityPositionText } from "./fundPositionFormat";
 
 /**
  * 详情页「基金资料」区块（#1968 · 设计 §5 C 区块）。
@@ -67,6 +68,15 @@ const ratingText = computed(() =>
 /** 评级较上期的变化：只表达方向与幅度（上期值不展示——当期值列不存历史）。 */
 const ratingDeltaText = computed(() =>
   formatRatingDeltaText(profile.value?.morningstar_rating_delta)
+);
+
+/** 股票仓位（源 GitHub imoyao/fundmate#3700）：口径与降级都在纯函数里
+ *  （`fundPositionFormat.ts`）——报告期随值一起念，缺失显示「—」而不是 0%。 */
+const equityPositionText = computed(() =>
+  formatEquityPositionText(
+    profile.value?.equity_position,
+    profile.value?.equity_position_period
+  )
 );
 
 async function load() {
@@ -162,6 +172,15 @@ watch(() => props.symbol, load, { immediate: true });
           <dd class="facts-grid__value">
             <template v-if="profile.scale != null">
               {{ profile.scale.toFixed(2) }} 亿元
+            </template>
+            <template v-else>{{ DASH }}</template>
+          </dd>
+        </div>
+        <div class="facts-grid__cell">
+          <dt class="facts-grid__label">股票仓位</dt>
+          <dd class="facts-grid__value facts-grid__value--wrap">
+            <template v-if="equityPositionText">
+              {{ equityPositionText }}
             </template>
             <template v-else>{{ DASH }}</template>
           </dd>

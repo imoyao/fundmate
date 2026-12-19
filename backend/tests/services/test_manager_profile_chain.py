@@ -108,8 +108,14 @@ def test_derived_start_is_within_one_day_of_f10_anchor():
         assert abs((got - ZHANGKUN_F10_START).days) <= 1, f'基准日 {base} 反推得 {got}，超出 ±1 天'
 
 
-def test_full_chain_from_em_row_to_display_text(fixed_today):
-    """东财一行 → 落库 → 展示文本，端到端打通。"""
+def test_full_chain_from_em_row_to_display_text(fixed_today, db_env):
+    """东财一行 → 落库 → 展示文本，端到端打通。
+
+    ``db_env`` 不是摆设：本文件直接调 ``market_session_factory()``（不经 app/cli
+    夹具），挂上它才会把工厂重定向到**本用例独占的临时库**。早期版本没挂，
+    合成经理被 commit 进整轮共享的库，2026-10-12~17 污染了 invest.db，详情页
+    因此显示「冻结经理/去重经理」——这是那个 bug 的直接来源。
+    """
     rows = [
         _em_row('张坤', '易方达基金管理有限公司', '005827', 307.94, 297.54, ZHANGKUN_TENURE_DAYS),
         _em_row('张坤', '易方达基金管理有限公司', '110011', 307.94, 297.54, ZHANGKUN_TENURE_DAYS),
@@ -148,7 +154,7 @@ def test_full_chain_from_em_row_to_display_text(fixed_today):
         assert 'basis' in d and d['basis']
 
 
-def test_tenure_grows_but_start_date_frozen():
+def test_tenure_grows_but_start_date_frozen(db_env):
     """不变量：起始日**冻结**，而展示年限随基准日增长。
 
     这正是「存日期不存天数」的核心收益 —— 若存天数，``start_date`` 会每次同步都变。
@@ -167,7 +173,7 @@ def test_tenure_grows_but_start_date_frozen():
     assert early['tenure_display']['years'] < late['tenure_display']['years']  # 解读增长
 
 
-def test_multi_row_same_manager_deduped_to_single_record():
+def test_multi_row_same_manager_deduped_to_single_record(db_env):
     """同一经理多行（005827/110011）只落一行，规模不翻倍。
 
     东财这两行的规模/回报完全相同，若不去重会把307.94 写成两行或相加。
@@ -189,7 +195,7 @@ def test_multi_row_same_manager_deduped_to_single_record():
     assert p['scale_display']['text'] == '100.50 亿元'
 
 
-def test_negative_best_return_carries_sign():
+def test_negative_best_return_carries_sign(db_env):
     """负回报必须带负号（前端靠符号选跌色，去掉符号就会显示成涨）。"""
     rows = [_em_row('负回报经理', '某某基金管理有限公司', '005827', 50.0, -18.52, 900.0)]
     with closing(market_session_factory()()) as db:
@@ -203,7 +209,7 @@ def test_negative_best_return_carries_sign():
     assert p['best_return_display']['value'] < 0
 
 
-def test_chain_survives_missing_optional_columns():
+def test_chain_survives_missing_optional_columns(db_env):
     """东财给 None 的列（实测有值但仍可能缺）→ 一致降级，不产出假数据。"""
     rows = [_em_row('缺列经理', '某某基金管理有限公司', '005827', None, None, None)]
     with closing(market_session_factory()()) as db:
@@ -222,7 +228,7 @@ def test_chain_survives_missing_optional_columns():
     assert p['tenure_display'] is None
 
 
-def test_dedup_keeps_existing_manager_so_profile_can_be_backfilled():
+def test_dedup_keeps_existing_manager_so_profile_can_be_backfilled(db_env):
     """存量经理行必须能沿流水线被回填 —— 这是 #1970 扩展的原始诉求。
 
     ⚠️ 走的是**真实流水线三步**（`_validate_data` → `_deduplicate` → `_save_data`），
@@ -235,8 +241,9 @@ def test_dedup_keeps_existing_manager_so_profile_can_be_backfilled():
     现象：`pdm run sync --job fund_manager --full-sync --targets …` 报 success，
     而 `select count(*) from managers where sum_scale is not null` 仍是 **0**。
 
-    ⚠️ 种子姓名必须是本文件独有的合成值（`回填经理`）——本文件的测试不走 `app`
-    夹具，写入落在**整轮测试共享的那个库**上，用真名（如「张坤」）会串到别的用例。
+    ⚠️ 本用例必须挂 `db_env`：合成种子（`回填经理`）写入**本用例独占的临时库**。
+    早期版本既没有 `db_env` 也不清理，合成行 commit 进共享库再也没删掉，
+    最终在详情页基金经理一栏以假数据现身（2026-12-18 修复）。
     """
     rows = [_em_row('回填经理', '回填基金管理有限公司', '005827', 123.45, 67.89, 3650.0)]
 

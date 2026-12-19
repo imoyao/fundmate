@@ -211,7 +211,14 @@ function onVisibleChange(value: boolean): void {
 .mcp-detail__head {
   display: flex;
   gap: var(--space-3);
-  align-items: flex-start;
+  align-items: center;
+  min-width: 0;
+
+  /* el-drawer__header 的首个子元素会被 `flex: 1` 撑满整行，「已连接」徽章随之
+     贴到最右侧，正好和抽屉自带的关闭按钮挤在一起（视觉上打架）。这里给徽章
+     让出 16px 呼吸位，并把它的垂直中心对齐到关闭按钮（原来是 flex-start，
+     会顶在右上角、和居中的 × 错位）。 */
+  padding-right: var(--space-4);
 }
 
 .mcp-detail__icon {

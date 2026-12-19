@@ -42,7 +42,8 @@ from app.core.database import user_session
 from app.core.db_factory import user_session_factory
 from app.core.time_utils import now_shanghai
 from app.models.user_mcp_credential import UserMcpCredential
-from app.services.mcp.errors import McpAuthError, McpUserTokenMissing
+from app.services.mcp.errors import McpAuthError, McpUserTokenMissing, display_name
+from app.services.mcp.token_policy import credential_key
 
 #: 本表支持的认证方式：浏览器 OAuth2 / 用户粘贴 API Key / CLI 扫码登录（cli_login）。
 #: 三者的 access_token 都在 ``cipher_text`` 的 ``token`` 字段；cli_login 额外保存
@@ -220,6 +221,7 @@ def save_credential(
         raise ValueError(f'不支持的认证方式 {auth_type!r}（支持：{", ".join(AUTH_TYPES)}）')
     if not token or not token.strip():
         raise ValueError('凭据不能为空')
+    provider = credential_key(provider)  # 分域别名折叠到用户实际连的那张卡（wind_* → wind）
     if not provider or len(provider) > 50:
         raise ValueError('provider 非法')
 
@@ -325,6 +327,29 @@ def save_cli_login_credential(
     )
 
 
+@contextmanager
+def _session_for_read() -> Iterator[Any]:
+    """读路径的会话：**独立短会话，读完即关**——不并入请求级共享会话。
+
+    WHY（2026-12-19 真机事故：且慢 verify 偶发「授权已失效，请更新 Token」，
+    再点一次又好了）：verify 在**同一个请求**里先 ``load_credential`` 判过期
+    （请求级 Session 把该 ORM 行载入 identity map，并可能持有一个 WAL 读快照），
+    过期后 ``_refresh_credential`` 经 :func:`_session_for_write` 用**另一条连接**
+    写入新 token 并提交；回到 ``user_token_with_refresh`` 再读时，``user_session()``
+    复用的还是同一个请求级 Session —— identity map 直接返回旧对象（WAL 下读快照
+    同样看不到刚提交的写）⇒ 重读仍是「已过期」⇒ 刷新明明成功却报授权失效。
+    2026-12-19 用户实测：日志里 ``POST /oauth/token`` 200 后 43ms 即 400，
+    其间无任何上游 MCP 请求。
+
+    与写路径同一条原则：凭据的读写不与请求事务共享快照。
+    """
+    db = user_session_factory()()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
 def credential_auth_type(user_id: Any, provider: str) -> Optional[str]:
     """读凭据的认证方式（纯列值，不解密、不看过期）。
 
@@ -333,9 +358,10 @@ def credential_auth_type(user_id: Any, provider: str) -> Optional[str]:
     无凭据返回 ``None``——调用方据此回落 provider 默认端点。
     """
     uid = _coerce_user_id(user_id)
+    provider = credential_key(provider)  # 分域别名折叠（wind_* → wind）
     if uid is None or not provider:
         return None
-    with user_session() as db:
+    with _session_for_read() as db:
         row = (
             db.query(UserMcpCredential.auth_type)
             .filter(
@@ -349,6 +375,23 @@ def credential_auth_type(user_id: Any, provider: str) -> Optional[str]:
         return row[0] if row else None
 
 
+#: 凭据过期后**用户真正能做的动作**（按认证方式区分）。
+#:
+#: 模板统一写「请更新 Token」会误导浏览器授权 / 扫码登录的用户：他们手里没有
+#: Token 可更新，唯一出路是点卡片上的「重新授权」/「重新扫码」（2026-12-19 反馈）。
+_EXPIRED_ACTION = {
+    'oauth2': '请点「重新授权」恢复连接',
+    'cli_login': '请点「重新扫码」恢复连接',
+    'static_token': '请更新 API Key 后重新连接',
+}
+
+
+def _expired_message(provider: str, auth_type: str) -> str:
+    """过期文案：说清「该点哪个按钮」，而不是一律要求换 Token。"""
+    action = _EXPIRED_ACTION.get(auth_type, '请重新连接')
+    return f'{display_name(provider)}授权已过期，{action}'
+
+
 def load_credential(user_id: Any, provider: str, allow_expired: bool = False) -> Optional[UserCredential]:
     """按 ``(user_id, provider)`` 读凭据；不存在返回 ``None``。
 
@@ -357,11 +400,16 @@ def load_credential(user_id: Any, provider: str, allow_expired: bool = False) ->
     让上层决定是刷新还是提示用户重连。
     ``allow_expired=True`` 仅供刷新编排读取 refresh_token：access_token 过期后
     refresh_token 仍然有效，若过期即抛错，刷新链路自己就取不到凭据（死锁）。
+
+    读走 :func:`_session_for_read`（独立短会话）：刷新写入发生在另一条连接上，
+    若复用请求级共享 Session，identity map / 旧 WAL 读快照会让「刷新后重读」
+    仍拿到过期凭据（见该函数 docstring 的事故记录）。
     """
     uid = _coerce_user_id(user_id)
+    provider = credential_key(provider)  # 分域别名折叠（wind_* → wind）
     if uid is None or not provider:
         return None
-    with user_session() as db:
+    with _session_for_read() as db:
         row = (
             db.query(UserMcpCredential)
             .filter(
@@ -385,7 +433,11 @@ def load_credential(user_id: Any, provider: str, allow_expired: bool = False) ->
             refresh = refresh_data.get('refresh_token')
 
         if row.expires_at and row.expires_at <= _naive_now() and not allow_expired:
-            raise McpAuthError('授权已过期，请重新连接', provider=provider)
+            raise McpAuthError(
+                '授权已过期，请重新连接',
+                provider=provider,
+                message=_expired_message(provider, row.auth_type),
+            )
 
         return UserCredential(
             provider=row.provider,
@@ -430,6 +482,10 @@ def user_token_with_refresh(user_id: Any, provider: str) -> str:
 
     供 ``credentials.resolve_token`` 的用户私有分支使用（它是所有用户私有调用的
     唯一入口，也是刷新的唯一触发点）。
+
+    刷新成功后**直接用返回值**，不再重读库：重读这一步曾让「刷新成功」变回
+    「授权已失效」（旧快照 / identity map 拿到过期行，见 :func:`_session_for_read`）。
+    读取路径已隔离会话，重读本应也能读到新值；少一次查询，也少一个失败面。
     """
     try:
         return user_token(user_id, provider)
@@ -439,19 +495,19 @@ def user_token_with_refresh(user_id: Any, provider: str) -> str:
         expired = load_credential(user_id, provider, allow_expired=True)
         if expired is None or expired.auth_type != 'oauth2' or not expired.refresh_token:
             raise
-        _refresh_credential(provider, user_id)
-        return user_token(user_id, provider)
+        return _refresh_credential(provider, user_id)
 
 
-def _refresh_credential(provider: str, user_id: Any) -> None:
+def _refresh_credential(provider: str, user_id: Any) -> str:
     """局部导入 ``oauth``：它模块级依赖本模块，放在文件顶部会成环。"""
     from app.services.mcp.oauth import refresh
 
-    refresh(provider, user_id)
+    return refresh(provider, user_id)
 
 
 def delete_credential(user_id: int, provider: str) -> bool:
     """断开连接：物理删除（不留 revoked 残行，避免管理页出现幽灵连接）。"""
+    provider = credential_key(provider)  # 分域别名折叠（wind_* → wind）
     with _session_for_write() as db:
         deleted = (
             db.query(UserMcpCredential)
@@ -494,6 +550,30 @@ def list_connections(user_id: int) -> list[Dict[str, Any]]:
             }
             for row in rows
         ]
+
+
+def connected_providers(user_id: Any) -> frozenset:
+    """该用户已连接（``status='active'``）的卡片 provider 集合 —— **只读状态列，不解密**。
+
+    能力目录的 ``connected`` 字段读它（能力卡据此给「去连接」入口）。把卡片别名
+    折叠后返回（``wind_*`` 一并算 ``wind`` 已连接）；不可解析的 user_id 返回空集
+    （不猜「已连」）。
+    """
+    uid = _coerce_user_id(user_id)
+    if uid is None:
+        return frozenset()
+    with user_session() as db:
+        rows = (
+            db.query(UserMcpCredential.provider)
+            .filter(
+                and_(
+                    UserMcpCredential.user_id == uid,
+                    UserMcpCredential.status == 'active',
+                )
+            )
+            .all()
+        )
+    return frozenset(credential_key(row[0]) for row in rows if row and row[0])
 
 
 def pkce_pair() -> Tuple[str, str]:

@@ -1,19 +1,7 @@
 <!--
-  底部输入 dock：**一个胶囊装下全部**（深度思考开关 + 输入 + 发送/停止）。
-
-  2026-12 改版（用户反馈「一行三种形状很怪异」）：上一版是
-  「88×44 圆角 6px 的下拉盒 + 44 高通栏胶囊 + 44 正圆按钮」，一行三种形状、三种圆角、
-  两套焦点环，下拉还朝上弹盖住消息区留白。根因不是「少了圆角统一」，而是**档位控件
-  被摆在了胶囊外面**：胶囊是「写一句话」的主体，任何外挂控件都会让它看着像表单拼装。
-  现在所有控件都进胶囊，形状只剩一个（全圆角），焦点环也只画一次。
-
-  三个刻意的设计（改动前先读 index.vue 的历史注释）：
-  1. **发送与停止是同一个按钮**：思考中不发禁用、而是就地换成方块停止态，
-     aria-label / title 同步（页面任何时刻只有一个「发送|停止」按钮）；
-  2. **思考中不锁输入框**：可以先把下一句打好，本轮结束立刻能发；
-  3. **深度思考是开关不是下拉**（D168）：用户这轮只决定「要不要多想一会儿」，
-     两态即可表达；「自动（跟随服务端默认）」是运维概念，不该占输入区（详见
-     ../agentThinking.ts 的模块注释）。
+  底部输入 dock：单行是一个胶囊装下全部；多行切两行卡片（见 styles/_composer.scss）。
+  刻意设计：发送/停止同一按钮、思考中不锁输入框、深度思考是二态开关（D168，
+  详见 ../agentThinking.ts）；上方浮现区（#3744）由独立组件复用抽屉同一 ask 路径。
 -->
 <template>
   <div class="chat-dock">
@@ -26,8 +14,32 @@
         {{ statusText }}
       </p>
 
-      <!-- 唯一的形状：胶囊。内部从左到右 = 开关 / 输入 / 发送 -->
-      <div class="chat-input-pill">
+      <!-- 输入时浮现的相关能力（#3744）：有建议且非分析中才渲染；
+           点击走与抽屉/空态同一条 ask 路径（卡片内已按 arg_mode 派生齐全）。 -->
+      <AgentCapabilitySuggestions
+        v-if="suggestions.length > 0"
+        :suggestions="suggestions"
+        @ask="(question, key) => emit('ask', question, key)"
+      />
+
+      <!-- 唯一的形状：胶囊。内部从左到右 = 能力 / 开关 / 输入 / 发送 -->
+      <div
+        class="chat-input-pill"
+        :class="{ 'chat-input-pill--multiline': multiline }"
+      >
+        <button
+          type="button"
+          class="chat-cap-btn"
+          title="浏览全部能力"
+          aria-label="浏览全部能力"
+          @click="emit('open-capabilities')"
+        >
+          <el-icon class="chat-cap-btn__icon" aria-hidden="true">
+            <Grid />
+          </el-icon>
+          能力
+        </button>
+
         <button
           type="button"
           class="chat-thinking"
@@ -48,7 +60,7 @@
           class="chat-input-field"
           type="textarea"
           :rows="1"
-          :autosize="{ minRows: 1, maxRows: 4 }"
+          :autosize="{ minRows: 1, maxRows: 6 }"
           placeholder="问一句账户里的数字，Enter 发送，Shift+Enter 换行"
           aria-label="向账本精灵提问"
           @keydown="onKeydown"
@@ -79,8 +91,11 @@
 
 <script setup lang="ts">
 import { ref } from "vue";
-import { ArrowUp, MagicStick } from "@element-plus/icons-vue";
+import { ArrowUp, Grid, MagicStick } from "@element-plus/icons-vue";
+import type { AgentCapability } from "@/api/agent";
+import AgentCapabilitySuggestions from "./AgentCapabilitySuggestions.vue";
 import { deepThinkingHint } from "../agentThinking";
+import { useComposerMultiline } from "../useComposerMultiline";
 
 defineOptions({ name: "AgentComposer" });
 
@@ -95,6 +110,8 @@ const props = defineProps<{
   sendDisabled: boolean;
   /** 状态一句话（空闲时为空串 = 不渲染这一行） */
   statusText: string;
+  /** 输入时浮现的相关能力（#3744，已防抖/去重/限流） */
+  suggestions: readonly AgentCapability[];
 }>();
 
 const emit = defineEmits<{
@@ -102,11 +119,19 @@ const emit = defineEmits<{
   (e: "submit"): void;
   /** 停止当前分析 */
   (e: "stop"): void;
+  /** 打开能力目录抽屉 */
+  (e: "open-capabilities"): void;
+  /** 浮现能力 chip 点选（与抽屉/空态同一 ask 路径，question 已参数齐全） */
+  (e: "ask", question: string, key: string): void;
 }>();
 
 const taRef = ref<{
   focus: () => void;
+  textarea?: HTMLTextAreaElement;
 } | null>(null);
+
+/** 多行时切成两行卡片（逻辑见 useComposerMultiline）：单行仍是 44px 胶囊 */
+const { multiline } = useComposerMultiline(model, taRef);
 
 /** 切换开关：只改本轮档位，不动输入框内容（不给按钮加 :active 位移，避免与 chip 抢焦点） */
 function toggleDeep(): void {
@@ -145,6 +170,8 @@ defineExpose({ focus });
 </script>
 
 <style lang="scss" scoped>
+@use "./../styles/composer";
+
 /* 输入 dock：贴底常驻。
    2026-11 回到「页面级单一滚动」后重新 sticky（此前页面不滚、dock 自然停在列底，
    sticky 无意义）。⚠️ 现在消息会从 dock 下方穿过，底色**必须不透明**，否则字从
@@ -247,6 +274,40 @@ defineExpose({ focus });
   }
 }
 
+/* 能力目录入口：与深度思考同一套紧凑按钮语言；只读按钮，纯打开抽屉 */
+.chat-cap-btn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  align-items: center;
+  height: 32px;
+  padding: 0 10px;
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  background-color: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+
+  &:hover {
+    color: var(--text-primary);
+    background-color: var(--bg-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--brand-800);
+    outline-offset: 1px;
+  }
+}
+
+.chat-cap-btn__icon {
+  font-size: var(--text-label);
+}
+
 /* 深度思考开关：软按钮语义（与 watchlist QuickTypePills 的 .quick-pill 同一套语言，
    选中态填充），高度 32px 以放进 44px 的输入胶囊（44 = 1+5+32+5+1）。
    关态 = 空心（无底色、次要文字），开态 = 品牌浅底 + 深品牌文字。
@@ -326,15 +387,5 @@ defineExpose({ focus });
   &:active {
     transform: translateY(1px);
   }
-}
-
-// 停止方块：10px 圆角方块 + currentColor（跟随按钮文字色 --text-inverse，两主题恒为白，
-// 落在 --brand-solid 实底 4.92:1，达 WCAG AA 图形 3:1）。不复用图标库的 VideoPause——
-// 双竖线是「暂停」语义，方块才是「停止」
-.chat-send__stop-glyph {
-  width: 10px;
-  height: 10px;
-  background-color: currentColor;
-  border-radius: 2px;
 }
 </style>

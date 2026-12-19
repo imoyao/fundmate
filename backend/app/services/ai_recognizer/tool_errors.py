@@ -45,6 +45,16 @@ _BUSY_MARKERS = (
     'lock wait timeout',
 )
 
+# 上游业务拒绝（参数/编码错误）：这类错误重试同一个参数没有意义，只是多烧一轮额度。
+# 用文本标记而非 import etf_connectors（分层：ai_recognizer 不反向依赖连接器层）。
+# 上游错误文本稳定含这些英文标记（HTTP 400 / PARAM_INVALID / code 字段）。
+_UPSTREAM_INVALID_MARKERS = (
+    'param_invalid',
+    'http 400',
+    '参数校验失败',
+)
+
+
 # 用户可见文案。原则：说清「发生了什么 / 要不要重试 / 数据有没有事」，不解释内部实现。
 _USER_TEXT = {
     BUSY: '刚才有别的事务在写账本，这次分析没跑完。稍等几秒再问一次就行，数据没有受影响。',
@@ -67,6 +77,10 @@ def classify(exc: BaseException) -> str:
         return BUSY
     if isinstance(exc, (ValueError, KeyError, TypeError)):
         # `_validate_params` 的参数校验即 ValueError；模型据此修正有意义
+        return INVALID
+    # 上游业务拒绝（如跨源 ID 填错触发的 400/PARAM_INVALID）：归参数类，
+    # 用户看到「参数没对上」而非「已记到日志」，模型据此换参数/追问而非裸重试。
+    if any(marker in text for marker in _UPSTREAM_INVALID_MARKERS):
         return INVALID
     return INTERNAL
 

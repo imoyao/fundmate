@@ -1048,3 +1048,44 @@ class ManagerProfileCache(Base, PrimaryKeyMixin):
         UniqueConstraint('mgr_code', name='uq_manager_profile_cache_mgr'),
         Index('ix_manager_profile_cache_fetched', 'mgr_code', 'fetched_at'),
     )
+
+
+class EtfPcfDaily(Base, PrimaryKeyMixin, TimestampMixin):
+    """ETF 申赎成份清单（华泰 ``etf-pcf-data`` 实测 17 字段，公开市场参考数据）。
+
+    与 ``fund_holdings`` 的区别：后者是基金**季报**披露持仓（滞后、口径由基金公司
+    决定），本表是 ETF 做市商每日公布的**申赎清单**——含现金替代标志/比例、申购
+    溢价/赎回折价、申万一级行业直出与清单日收盘价，是主动 ETF 穿透的「明牌」。
+
+    非用户账本事实：这里的 ``stock_amount`` 是申赎单位下的成份股数量，**不是**
+    用户持仓份额，绝不可与 ``positions`` 混用。写链路
+    ``services/sync/jobs/etf_pcf_daily_job.py`` 按 (fund_code, trading_day, secu_code)
+    覆盖式 upsert，``source`` 记来源。
+    """
+
+    __tablename__ = 'etf_pcf_daily'
+
+    fund_code = Column(String(10), nullable=False, comment='ETF 基金代码（如 581090）')
+    trading_day = Column(Date, nullable=False, comment='清单交易日')
+    inner_code = Column(Integer, comment='ETF 上游内码')
+    secu_code = Column(String(10), nullable=False, comment='成份股代码')
+    secu_abbr = Column(String(40), comment='成份股简称')
+    secu_inner_code = Column(Integer, comment='成份股上游内码')
+    stock_amount = Column(SafeNumeric(16, 4), comment='申赎单位下的成份股数量（非用户持仓）')
+    cash_substitute_sign = Column(Integer, comment='现金替代标志（上游 sign 原值）')
+    cash_substitute_sign_descrip = Column(String(20), comment='现金替代标志说明（如「允许」）')
+    cash_substitute_proportion = Column(SafeNumeric(10, 4), comment='现金替代比例')
+    apply_cash_premium_rate = Column(SafeNumeric(10, 4), comment='申购现金溢价率')
+    redeem_cash_discount_rate = Column(SafeNumeric(10, 4), comment='赎回现金折价率')
+    fixed_substitute_sum = Column(SafeNumeric(16, 4), comment='固定替代金额')
+    apply_substitute_sum = Column(SafeNumeric(16, 4), comment='申购替代金额')
+    redeem_substitute_sum = Column(SafeNumeric(16, 4), comment='赎回替代金额')
+    first_industry_name = Column(String(40), comment='申万一级行业（上游直出）')
+    close_price = Column(SafeNumeric(12, 4), comment='清单日成份股收盘价')
+    update_time = Column(String(30), comment='上游清单更新时间')
+    source = Column(String(20), default='htbr', comment='数据来源')
+
+    __table_args__ = (
+        UniqueConstraint('fund_code', 'trading_day', 'secu_code', name='uq_etf_pcf_daily'),
+        Index('ix_etf_pcf_daily_day', 'trading_day', 'fund_code'),
+    )

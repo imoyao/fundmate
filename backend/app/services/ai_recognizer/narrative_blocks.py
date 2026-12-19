@@ -25,6 +25,8 @@
 import re
 from typing import Any, List, Optional
 
+from app.services.ai_recognizer.agent_display_labels import build_table_columns_and_rows
+
 # ── 小节标记（prompt 契约，前后端共同遵守的唯一口径） ──
 SECTION_MARKERS = ('【结论】', '【明细】', '【风险提示】')
 _MARKER_RE = re.compile('|'.join(re.escape(m) for m in SECTION_MARKERS))
@@ -36,27 +38,7 @@ _EMOJI_RE = re.compile('[\U0001f000-\U0001faff\u2600-\u27bf\u2b00-\u2bff\ufe0f\u
 MAX_TABLE_ROWS = 50
 MAX_TABLE_COLS = 8
 
-# 行级列契约：key -> (展示列名, 语义 kind)。kind='pnl' 的列前端按正负染涨跌色。
-# 顺序即列优先级——超出 MAX_TABLE_COLS 时从尾部丢弃（先保代码/名称/核心数字）。
-COLUMN_CONTRACT = [
-    ('symbol', '代码', 'plain'),
-    ('name', '名称', 'plain'),
-    ('quantity', '数量', 'plain'),
-    ('avg_price', '成本价', 'plain'),
-    ('current_price', '现价', 'plain'),
-    ('market_value', '市值', 'plain'),
-    ('pnl', '盈亏', 'pnl'),
-    ('pnl_rate', '盈亏率(%)', 'pnl'),
-    # 以下列仅在未触顶时展示（补充信息）
-    ('cost', '成本', 'plain'),
-    ('type', '类型', 'plain'),
-    ('account_name', '账户', 'plain'),
-]
-
 _SCALAR_TYPES = (str, int, float, bool)
-
-# 契约键集合（模块级预构建，避免在列收集循环里反复重建）
-_CONTRACT_KEYS = {k for k, _, _ in COLUMN_CONTRACT}
 
 
 def _strip_emoji(text: str) -> str:
@@ -96,25 +78,11 @@ def _extract_table(tool_data: Any) -> Optional[dict]:
     if not flat_rows:
         return None
 
-    # 列序：契约优先（按 COLUMN_CONTRACT 顺序），其余键按首现顺序补尾；列数硬上限。
-    # dict.fromkeys 保序去重一次收齐（上限 50 行 × ~11 键，微秒级，不值得更复杂的结构）
-    seen = dict.fromkeys(k for r in flat_rows for k in r)
-    ordered = [k for k, _, _ in COLUMN_CONTRACT if k in seen]
-    ordered += [k for k in seen if k not in _CONTRACT_KEYS]
-    cols = ordered[:MAX_TABLE_COLS]
-    if not cols:
+    # 展示变换（中文表头 / 枚举值翻译 / 名称代码合并 / 账户名替换）全部下沉到
+    # agent_display_labels（新模块无体量基线），这里只传扁平行与 Emoji 清洗函数。
+    columns, rows_out = build_table_columns_and_rows(flat_rows, MAX_TABLE_COLS, _strip_emoji)
+    if not columns:
         return None
-
-    kind_by_key = {k: kind for k, _, kind in COLUMN_CONTRACT}
-    label_by_key = {k: label for k, label, _ in COLUMN_CONTRACT}
-    columns = [{'key': k, 'label': label_by_key.get(k, k), 'kind': kind_by_key.get(k, 'plain')} for k in cols]
-    rows_out = []
-    for r in flat_rows:
-        row = {}
-        for k in cols:
-            v = r.get(k)
-            row[k] = _strip_emoji(v) if isinstance(v, str) else v
-        rows_out.append(row)
     return {'type': 'table', 'columns': columns, 'rows': rows_out, 'truncated': truncated}
 
 

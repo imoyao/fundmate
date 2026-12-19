@@ -2187,6 +2187,19 @@ class TestResolveItemDisplayName:
         db.commit()
         assert resolve_item_display_name(item, db) == 'SZ999999'
 
+    def test_hk_exchange_form_resolves_to_contract_security_name(self, db):
+        """港股代码形态差：watchlist 存 HK00700，securities 契约存 00700.HK。"""
+        from app.domains.securities.models import Security
+
+        db.add(Security(symbol='00700.HK', name='腾讯控股', market='CN_HK', type='stock', currency='HKD'))
+        db.commit()
+
+        assert resolve_display_name('HK00700', db) == '腾讯控股'
+        # 契约形态入参幂等，不能因转换而查不到
+        assert resolve_display_name('00700.HK', db) == '腾讯控股'
+        # 未命中仍诚实回退代码
+        assert resolve_display_name('HK99999', db) == 'HK99999'
+
 
 class TestBiasProviderWatchlistProducts:
     """get_user_products(include_watchlist=True) 的回归（#1508 顺带修复）。

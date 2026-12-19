@@ -33,6 +33,12 @@ export interface FundProfileResult {
   change_pct: number | null;
   /** 规模（亿元） */
   scale: number | null;
+  /** 股票仓位（占净值 %）：口径 = 行业配置合计（不是前十大之和），
+   *  直持股票口径（ETF 联接仅 ≈2%，见 data-model §5.16）。
+   *  null = 无行业配置数据（部分 QDII / 货基），**不是 0%** */
+  equity_position: number | null;
+  /** 上述仓位对应的报告期（如 2026Q2）；无仓位数据时为 null */
+  equity_position_period: string | null;
   /** 成立日期 YYYY-MM-DD */
   create_time: string | null;
   risk_level: number | null;

@@ -47,10 +47,9 @@ from app.models.mcp_sync_audit import PAYLOAD_MAX_CHARS, McpSyncAudit
 from app.services.mcp.connection_check import _post_factory
 from app.services.mcp.credentials import DataScope, resolve_token
 from app.services.mcp.errors import McpBadResponse, McpError
-from app.services.mcp.oauth_connection_routes import resolve_connection_route
+from app.services.mcp.oauth_connection_routes import resolve_user_route
 from app.services.mcp.registry import get_provider
 from app.services.mcp.transport import McpTransport
-from app.services.mcp.user_credentials import credential_auth_type
 
 #: 账户发现工具（真机 schema：required=['scope']；scope=all 返回全部账户）
 ACCOUNT_TOOL = 'promptAccountSelection'
@@ -124,7 +123,7 @@ def _transport_for(provider: str, user_id: int) -> Tuple[McpTransport, str]:
     """构造打用户凭据的传输层（与连接校验同构；route 按认证方式选路）。"""
     provider_obj = get_provider(provider)
     token = resolve_token(provider, DataScope.USER_PRIVATE, user_id=user_id)
-    route = resolve_connection_route(provider, credential_auth_type(user_id, provider), token)
+    route = resolve_user_route(provider, user_id, token)
     transport = provider_obj.build_transport(_post_factory(provider_obj, token, route))
     return transport, token
 

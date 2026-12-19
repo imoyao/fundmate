@@ -101,6 +101,8 @@ ENV_NAV_ENABLED = 'SCHEDULER_NAV_ENABLED'
 ENV_NAV_CRON = 'SCHEDULER_NAV_CRON'
 ENV_PRICE_HISTORY_ENABLED = 'SCHEDULER_PRICE_HISTORY_ENABLED'
 ENV_PRICE_HISTORY_CRON = 'SCHEDULER_PRICE_HISTORY_CRON'
+ENV_HK_SECURITY_ENABLED = 'SCHEDULER_HK_SECURITY_ENABLED'
+ENV_HK_SECURITY_CRON = 'SCHEDULER_HK_SECURITY_CRON'
 ENV_POSITION_PRICE_ENABLED = 'SCHEDULER_POSITION_PRICE_ENABLED'
 ENV_POSITION_PRICE_CRON = 'SCHEDULER_POSITION_PRICE_CRON'
 ENV_INDEX_DAILY_ENABLED = 'SCHEDULER_INDEX_DAILY_ENABLED'
@@ -175,6 +177,20 @@ ENV_FUND_LEADERBOARD_CRON = 'SCHEDULER_FUND_LEADERBOARD_CRON'
 # `BLACKHORSE_FUNDOF_ENABLED` 可一键停；这里是调度层开关。
 ENV_BLACKHORSE_CANDIDATE_ENABLED = 'SCHEDULER_BLACKHORSE_CANDIDATE_ENABLED'
 ENV_BLACKHORSE_CANDIDATE_CRON = 'SCHEDULER_BLACKHORSE_CANDIDATE_CRON'
+# 2026-12-18 第一批 ETF 数据连接器批量入库。target_kind=None：目标池由 job 自策展
+# （华泰 500/日、易方达 500/日，限量绝不扫全市场），不吃用户持仓/自选池。
+ENV_ETF_PCF_DAILY_ENABLED = 'SCHEDULER_ETF_PCF_DAILY_ENABLED'
+ENV_ETF_PCF_DAILY_CRON = 'SCHEDULER_ETF_PCF_DAILY_CRON'
+ENV_INDEX_EARNING_FORECAST_ENABLED = 'SCHEDULER_INDEX_EARNING_FORECAST_ENABLED'
+ENV_INDEX_EARNING_FORECAST_CRON = 'SCHEDULER_INDEX_EARNING_FORECAST_CRON'
+ENV_FUND_RISK_EXT_ENABLED = 'SCHEDULER_FUND_RISK_EXT_ENABLED'
+ENV_FUND_RISK_EXT_CRON = 'SCHEDULER_FUND_RISK_EXT_CRON'
+ENV_CAPITAL_FLOW_DAILY_ENABLED = 'SCHEDULER_CAPITAL_FLOW_DAILY_ENABLED'
+ENV_CAPITAL_FLOW_DAILY_CRON = 'SCHEDULER_CAPITAL_FLOW_DAILY_CRON'
+ENV_ETF_INDEX_VALUATION_ENABLED = 'SCHEDULER_ETF_INDEX_VALUATION_ENABLED'
+ENV_ETF_INDEX_VALUATION_CRON = 'SCHEDULER_ETF_INDEX_VALUATION_CRON'
+ENV_FUND_DIVIDEND_ENABLED = 'SCHEDULER_FUND_DIVIDEND_ENABLED'
+ENV_FUND_DIVIDEND_CRON = 'SCHEDULER_FUND_DIVIDEND_CRON'
 
 DEFAULT_TIMEZONE = 'Asia/Shanghai'
 # 温度计：集思录中位 PB / 韭圈儿 / 行业拥挤度盘后即出
@@ -227,6 +243,9 @@ DEFAULT_FUND_LEADERBOARD_CRON = '50 21 * * *'
 # 场内日线（#1104）：A 股 15:00 收盘，日线数据盘后发布（ETF 两源当日 K 线常要次日才齐，
 # 由缺口回补在下一次运行时补齐）。**必须早于持仓现价回写**——后者读的就是这里落库的收盘价。
 DEFAULT_PRICE_HISTORY_CRON = '30 17 * * *'
+# 港股名录补录（纯本地零请求）：必须早于 price_history 17:30 —— price_history 按
+# securities.symbol 查映射，港股没有名录记录就被静默跳过。17:00 跑，缺口当天即补。
+DEFAULT_HK_SECURITY_CRON = '0 17 * * *'
 # 持仓现价回写（#1104）：净值走 daily_worth、场内走 price_history，故**必须晚于两者**。
 # 与投顾组合（22:00）错开 15 分钟，避免两个 job 同时抢同一个 DB 会话与磁盘。
 DEFAULT_POSITION_PRICE_CRON = '15 22 * * *'
@@ -276,6 +295,13 @@ DEFAULT_INDUSTRY_PBROE_CRON = '40 18 * * *'
 # 18:20 指数估值：中证官方收盘后约 1 小时下发，排在 index_daily(18:00) 之后
 # 拉当日日线，再取同日估值，避免拿到「昨日日线 + 今日估值」的错配口径。
 DEFAULT_INDEX_VALUATION_CRON = '20 18 * * *'
+# ETF 数据连接器（工作日收盘后；分红是公告数据、周频足够）
+DEFAULT_ETF_PCF_DAILY_CRON = '30 16 * * mon-fri'
+DEFAULT_INDEX_EARNING_FORECAST_CRON = '0 18 * * sun'  # 周频，预测值不天天变
+DEFAULT_FUND_RISK_EXT_CRON = '0 18 * * mon-fri'
+DEFAULT_CAPITAL_FLOW_DAILY_CRON = '0 20 * * mon-fri'
+DEFAULT_ETF_INDEX_VALUATION_CRON = '0 17 * * mon-fri'
+DEFAULT_FUND_DIVIDEND_CRON = '0 9 * * 1'
 # 21:00 可转债条款：集思录收盘后更新，排在 fund_nav(21:30) 之前，
 # 让「强赎计数」与当日净值同晚就绪（#1393 的列依赖它）。
 DEFAULT_CONVERTIBLE_BOND_CRON = '0 21 * * *'
@@ -412,6 +438,17 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         '净值缺失流水回填（pending_nav → 官方净值到位后重算份额/成本并清标记）',
     ),
     (
+        # 港股名录补录：纯本地从 fund_holdings + watchlist 抽港股，零外部请求。
+        # 必须早于 price_history（17:30）——后者按 securities.symbol 查映射，港股
+        # 无名录记录就被静默跳过。job 自扫目标池、不吃 resolve_targets()，target_kind=None。
+        'hk_security',
+        ENV_HK_SECURITY_ENABLED,
+        ENV_HK_SECURITY_CRON,
+        DEFAULT_HK_SECURITY_CRON,
+        None,
+        '港股名录补录（本地持仓+自选反推，零请求；早于行情）',
+    ),
+    (
         # 场内日线（#1104）：本机调度原先**不含**本 job，股票行情只靠 CI 每天跑一次，
         # 且增量写死「昨天→今天」没有任何自愈能力——结果持仓股票的最后行情停在 8/28，
         # 自选页最新价只能回落到导入快照。现增量已改为缺口回补（见 PriceHistorySyncJob）。
@@ -542,6 +579,56 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         DEFAULT_INDEX_VALUATION_CRON,
         None,
         '指数估值 PE / 股息率（中证官方；历史分位本期仍不提供；#1397）',
+    ),
+    # 2026-12-18 ETF 数据连接器：系统 Key 抓公开市场数据，目标池 job 自策展限量。
+    (
+        'etf_pcf_daily',
+        ENV_ETF_PCF_DAILY_ENABLED,
+        ENV_ETF_PCF_DAILY_CRON,
+        DEFAULT_ETF_PCF_DAILY_CRON,
+        None,
+        'ETF 申赎成份清单（华泰柏瑞 PCF 17 字段，工作日收盘后）',
+    ),
+    (
+        'etf_index_valuation',
+        ENV_ETF_INDEX_VALUATION_ENABLED,
+        ENV_ETF_INDEX_VALUATION_CRON,
+        DEFAULT_ETF_INDEX_VALUATION_CRON,
+        None,
+        '指数估值增强（华泰 PE/PB/PS/PCF 与历史分位，同日原地补列）',
+    ),
+    (
+        'fund_dividend',
+        ENV_FUND_DIVIDEND_ENABLED,
+        ENV_FUND_DIVIDEND_CRON,
+        DEFAULT_FUND_DIVIDEND_CRON,
+        None,
+        '公开基金分红档案（易方达公告事实，周频回填；非用户到账流水）',
+    ),
+    # 2026-12-18 ETF 连接器第二批（系统 Key；目标池 job 自策展限量）
+    (
+        'index_earning_forecast',
+        ENV_INDEX_EARNING_FORECAST_ENABLED,
+        ENV_INDEX_EARNING_FORECAST_CRON,
+        DEFAULT_INDEX_EARNING_FORECAST_CRON,
+        None,
+        '指数盈利预测（华泰 EPS/营收/归母净利 + 同比，周频估值锚）',
+    ),
+    (
+        'fund_risk_ext',
+        ENV_FUND_RISK_EXT_ENABLED,
+        ENV_FUND_RISK_EXT_CRON,
+        DEFAULT_FUND_RISK_EXT_CRON,
+        None,
+        '第三方风险指标（华宝 Alpha/Beta/夏普，独立表不污染自有快照）',
+    ),
+    (
+        'capital_flow_daily',
+        ENV_CAPITAL_FLOW_DAILY_ENABLED,
+        ENV_CAPITAL_FLOW_DAILY_CRON,
+        DEFAULT_CAPITAL_FLOW_DAILY_CRON,
+        None,
+        '指数资金流日频（华宝主力净流入，百万元；南方 ETF 路待路径实测）',
     ),
     # 可转债条款（#1400 / #1393）：target_kind=None —— 目标池是「在库的可转债」，
     # 按 symbol 覆盖式 upsert，不是持仓+自选池（只抓持仓会漏掉自选里的转债）。

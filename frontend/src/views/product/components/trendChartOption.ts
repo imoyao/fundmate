@@ -178,6 +178,11 @@ export function buildTrendChartOption(ctx: TrendChartContext) {
           name: "K 线",
           type: "candlestick",
           data: candleData.value,
+          // ECharts candlestick 默认给 OHLC 维度起名 open/close/lowest/highest，
+          // K 线视图又走的默认 tooltip（没自定义 formatter），于是四个英文词直接漏到
+          // 中文界面上。dimensions 只改展示名、不改顺序或取值（布局按下标取），
+          // 比另写一套 tooltip formatter 小得多（MA / 量能行仍用 ECharts 默认渲染）。
+          dimensions: ["开盘", "收盘", "最低", "最高"],
           // 涨红跌绿：color 是阳线、color0 是阴线（与 A 股看盘习惯一致）
           itemStyle: {
             color: rise,

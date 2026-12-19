@@ -145,8 +145,13 @@ import BackTopIcon from "@/assets/svg/back_top.svg?component";
 import { QuickFab, TransactionDrawer } from "@/components/QuickEntry";
 import { isQuickEntryHidden } from "@/constants/fab";
 import { useQuickEntryHotkey } from "@/composables/useQuickEntryHotkey";
+import { useNotificationPush } from "@/composables/useNotificationPush";
 
 const appWrapperRef = ref();
+// 站内提醒（应用内弹窗）：挂在 Layout 这一处，全站只跑一份轮询。
+// 偏好（开关 / 静音类别 / 间隔）走云端 user_preferences，设置中心在 /settings/notifications。
+useNotificationPush();
+
 const { isDark } = useDark();
 const { layout } = useLayout();
 const isMobile = deviceDetection();

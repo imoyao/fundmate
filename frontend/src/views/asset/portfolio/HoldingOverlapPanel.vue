@@ -37,39 +37,13 @@
       </p>
 
       <template v-else>
-        <!-- 汇总改成「决策分层」（重设计）：第一屏先答「有多少要处理」，
-             其余分档降为次级筛选。原来五个等权药丸里最大的数字是「弱提醒 1176」，
-             真正要处置的「配置重复 1」反而最不起眼——主次颠倒。 -->
-        <div
+        <HoldingOverlapFilterBar
           v-if="filterOptions.length"
-          class="overlap-panel__tally-bar"
-          role="group"
-          aria-label="重叠度分档筛选"
-        >
-          <p v-if="actionableCount > 0" class="overlap-panel__actionable">
-            <span class="overlap-panel__actionable-num">{{
-              actionableCount
-            }}</span>
-            <span class="overlap-panel__actionable-text">
-              对需要处置 · 重复投入 {{ actionableAmount }}
-            </span>
-          </p>
-          <ul class="overlap-panel__tally">
-            <li v-for="chip in filterOptions" :key="chip.key">
-              <button
-                type="button"
-                class="overlap-panel__tally-item"
-                :class="{ 'is-active': filter === chip.key }"
-                :aria-pressed="filter === chip.key"
-                :disabled="chip.count === 0 && chip.key !== 'all'"
-                @click="filter = chip.key"
-              >
-                <span class="overlap-panel__tally-num">{{ chip.count }}</span>
-                <span class="overlap-panel__tally-label">{{ chip.label }}</span>
-              </button>
-            </li>
-          </ul>
-        </div>
+          v-model="filter"
+          :options="filterOptions"
+          :actionable-count="actionableCount"
+          :actionable-amount="actionableAmount"
+        />
 
         <!-- 列表答「哪几对重复、值多少钱」，矩阵答「这 8 只里到底哪几只像同一只」（#2686）。
              可比基金不足 2 只时矩阵没有意义，直接不给切换入口 -->
@@ -131,6 +105,7 @@ import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import FundCompareDrawer from "./FundCompareDrawer.vue";
+import HoldingOverlapFilterBar from "./HoldingOverlapFilterBar.vue";
 import HoldingOverlapMatrix from "./HoldingOverlapMatrix.vue";
 import HoldingOverlapPairItem from "./HoldingOverlapPairItem.vue";
 import HoldingOverlapWeakList from "./HoldingOverlapWeakList.vue";
@@ -283,77 +258,7 @@ watch(() => [props.ledgerId, props.portfolioId], load);
     list-style: none;
   }
 
-  /* 决策分层（重设计 #3702）：强调块在上，次级筛选在下 */
-  &__tally-bar {
-    margin-bottom: var(--space-standard);
-  }
-
-  &__actionable {
-    display: flex;
-    gap: 8px;
-    align-items: baseline;
-    padding: 10px 14px;
-    margin: 0 0 10px;
-    background: var(--bg-subtle);
-    border-left: 3px solid var(--color-danger);
-    border-radius: var(--radius-button);
-  }
-
-  &__actionable-num {
-    font-size: var(--text-num-strong);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    color: var(--color-danger-ink);
-  }
-
-  &__actionable-text {
-    font-size: var(--text-body);
-    color: var(--text-primary);
-  }
-
-  /* 次级筛选：弱化到「可点但不抢眼」，0 值档禁用 */
-  &__tally {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 0;
-    margin: 0;
-    list-style: none;
-  }
-
-  &__tally-item {
-    display: inline-flex;
-    gap: 6px;
-    align-items: baseline;
-    padding: 4px 10px;
-    font: inherit;
-    color: var(--text-secondary);
-    cursor: pointer;
-    background: transparent;
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius-button);
-
-    &.is-active {
-      color: var(--text-primary);
-      background: var(--bg-subtle);
-      border-bottom: 2px solid var(--brand-ink);
-    }
-
-    &:disabled {
-      cursor: not-allowed;
-      opacity: 0.45;
-    }
-  }
-
-  &__tally-num {
-    font-size: var(--text-body);
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-  }
-
-  &__tally-label {
-    font-size: var(--text-small);
-  }
+  /* 决策分层筛选条（强调块 + 分档胶囊）已拆到 HoldingOverlapFilterBar.vue，样式随组件走 */
 
   &__meta {
     margin: 4px 0 0;

@@ -26,7 +26,10 @@
   - 输入 dock → components/AgentComposer.vue
 -->
 <template>
-  <div class="agent-page">
+  <div
+    class="agent-page"
+    :class="{ 'agent-page--solo': isWide && railCollapsed }"
+  >
     <div class="agent-body">
       <!-- 常驻左栏（≥lg）：新对话 + 历史会话。
            v-if 而不只是 CSS 隐藏：窄屏挂载会白拉一次会话列表（见 useMediaQuery 注释）;
@@ -95,13 +98,14 @@
             <div class="chat-stream">
               <AgentHero
                 v-if="messages.length === 0 && !pending"
-                :capabilities="AGENT_CAPABILITIES"
+                :capabilities="capabilities"
+                :group-labels="groupLabels"
                 @ask="onAsk"
               />
 
               <AgentMessageItem
-                v-for="(m, index) in messages"
-                :key="index"
+                v-for="m in messages"
+                :key="m.id"
                 :message="m"
               />
 
@@ -122,8 +126,11 @@
             :pending="pending"
             :send-disabled="sendDisabled"
             :status-text="statusText"
+            :suggestions="suggestions"
             @submit="onSubmit"
             @stop="stopPending"
+            @open-capabilities="capabilitiesOpen = true"
+            @ask="onAsk"
           />
         </div>
       </section>
@@ -146,6 +153,14 @@
         @deleted="onSessionDeleted"
       />
     </el-drawer>
+
+    <!-- 能力目录抽屉：常驻入口，随时浏览全部能力、点选即问（#3743） -->
+    <AgentCapabilityDrawer
+      v-model:open="capabilitiesOpen"
+      :capabilities="capabilities"
+      :group-labels="groupLabels"
+      @ask="onAsk"
+    />
   </div>
 </template>
 
@@ -159,8 +174,10 @@ import AgentHeaderActions from "./components/AgentHeaderActions.vue";
 import SessionHistory from "./components/SessionHistory.vue";
 import AgentComposer from "./components/AgentComposer.vue";
 import AgentHero from "./components/AgentHero.vue";
+import AgentCapabilityDrawer from "./components/AgentCapabilityDrawer.vue";
 import AgentMessageItem from "./components/AgentMessageItem.vue";
-import { AGENT_CAPABILITIES } from "./agentQuickActions";
+import { useCapabilities } from "./useCapabilities";
+import { useCapabilitySuggestions } from "./useCapabilitySuggestions";
 import { useAgentChat } from "./useAgentChat";
 import { useAgentRail } from "./useAgentRail";
 import { useMediaQuery } from "@/composables/useMediaQuery";
@@ -171,6 +188,11 @@ import {
 } from "@/utils/agentAsk";
 
 defineOptions({ name: "AgentChat" });
+
+/** 能力目录：后端单一真源（#3743），空态与抽屉共用；加载失败降级为空不白屏 */
+const { capabilities, groupLabels } = useCapabilities();
+/** 能力抽屉开合：输入框「能力」按钮打开，点选能力后关闭 */
+const capabilitiesOpen = ref(false);
 
 const {
   messages,
@@ -190,6 +212,9 @@ const {
   switchSession,
   resetSession
 } = useAgentChat();
+
+/** 输入时浮现能力（#3744）：复用真源清单，防抖+匹配+去重，点击走 onAsk */
+const { suggestions } = useCapabilitySuggestions(input, capabilities, pending);
 
 const composerRef = ref<InstanceType<typeof AgentComposer> | null>(null);
 

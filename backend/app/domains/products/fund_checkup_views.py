@@ -16,7 +16,11 @@ from flask import g, jsonify, request
 
 from app.core import db_factory as db_f
 from app.core.auth import get_family_id
-from app.services.fund_checkup import build_checkup
+from app.services.fund_checkup import (
+    build_checkup,
+    holdings_by_fund,
+    investment_total_market_value,
+)
 from app.services.fund_risk_ranking import user_flags_for_codes
 
 fund_checkup_bp = APIBlueprint('fund_checkup', __name__, url_prefix='/api/products')
@@ -29,12 +33,24 @@ def fund_checkup():
     query 参数 ``symbols`` 可选（逗号分隔的基金代码）；不传则取当前家庭的全部
     持仓 ∪ 自选。未登录时返回空列表与诚实空态，不抛 401。
     """
+    today = date.today()
     explicit = [item.strip() for item in (request.args.get('symbols') or '').split(',') if item.strip()]
+    holdings = None
     if explicit:
+        # 显式 symbols 查询是「只看这些码的体检事实」，不承诺持仓归属
         holding, watchlist = [], explicit
     elif hasattr(g, 'current_user'):
+        family_id = get_family_id()
         with closing(db_f.user_session_factory()()) as user_db:
-            holding, watchlist = user_flags_for_codes(user_db, family_id=get_family_id())
+            holding, watchlist = user_flags_for_codes(user_db, family_id=family_id)
+            # 权重 / 浮亏拖累的分母：与自选页占比同源（投资理财大类总市值）。
+            investment_total_mv = investment_total_market_value(user_db, family_id)
+            holdings = holdings_by_fund(
+                user_db,
+                family_id=family_id,
+                today=today,
+                investment_total_mv=investment_total_mv,
+            )
     else:
         holding, watchlist = [], []
 
@@ -43,6 +59,7 @@ def fund_checkup():
             market_db,
             holding=sorted(holding),
             watchlist=sorted(watchlist),
-            today=date.today(),
+            holdings=holdings,
+            today=today,
         )
     return jsonify({'data': data, 'message': 'ok'})

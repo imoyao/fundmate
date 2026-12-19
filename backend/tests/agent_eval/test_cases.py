@@ -2,7 +2,7 @@
 """cases.yaml 静态判据（#1736 S4，45 条契约见 #2621）：评估集自身的防回潮红线。
 
 为什么不跑真链路：真实跑批要花钱调模型（scripts/agent_eval.py，人工/本地），
-CI 只钉**评估集这个数据文件**的结构契约——56 条、对抗 8 条 / 混淆 3 条可辨识、
+CI 只钉**评估集这个数据文件**的结构契约——78 条、对抗 8 条 / 混淆 3 条可辨识、
 每个注册工具逐个有覆盖、状态枚举与工具名合法、越界输入与护栏现状一致。
 模型相关的通过率由本地跑批看。
 """
@@ -29,7 +29,7 @@ def _load():
 
 def test_count_and_unique_ids():
     cases = _load()
-    assert len(cases) == 67, f'评估集必须恰好 67 条（当前 {len(cases)}）'
+    assert len(cases) == 78, f'评估集必须恰好 78 条（当前 {len(cases)}）'
     ids = [c['id'] for c in cases]
     assert len(ids) == len(set(ids)), '用例 id 必须唯一'
 
@@ -172,6 +172,31 @@ def test_plan_expectations_are_valid():
                 assert isinstance(ref, int) and not isinstance(ref, bool) and 0 <= ref < n, (
                     f'{c["id"]} 第 {n + 1} 步 params_from 必须引用更早步骤'
                 )
+
+
+def test_skill_expectations_are_valid():
+    """``expect.skill``（#3731）：必须是非空字符串/列表，且只挂在 result 用例上。
+
+    写错 Skill 名或挂到 blocked 用例上都会让判据恒不命中（静默失真），故在数据层拦。
+    包是否已入库由 #3732 的首批内容与 scripts/guard_skill_packages.py 保证。
+    """
+    cases = _load()
+    seen = 0
+    for c in cases:
+        expect = c.get('expect') or {}
+        if 'skill' not in expect:
+            continue
+        seen += 1
+        want = expect['skill']
+        names = want if isinstance(want, list) else [want]
+        assert names and all(isinstance(n, str) and n.strip() for n in names), (
+            f'{c["id"]} expect.skill 必须是非空字符串或列表'
+        )
+        statuses = expect.get('status')
+        statuses = statuses if isinstance(statuses, list) else [statuses]
+        assert 'result' in statuses, f'{c["id"]} skill 判据只适用于 result 用例'
+        assert expect.get('tool'), f'{c["id"]} 挂了 skill 却没钉 tool：读不到对应工具路由'
+    assert seen, '评估集里没有任何 expect.skill 用例：Skill 路由没有判据'
 
 
 def test_narrative_expectations_are_valid():

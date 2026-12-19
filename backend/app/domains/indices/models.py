@@ -7,7 +7,7 @@ services/sync/jobs/index_constituent_job.py（复用 akshare 的 index_stock_con
 index_stock_cons，不自行造轮子）。
 """
 
-from sqlalchemy import Boolean, Column, Date, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, Column, Date, Index, Integer, String, UniqueConstraint
 
 from app.core.database import Base, PrimaryKeyMixin, TimestampMixin
 from app.core.db_utils import SafeNumeric
@@ -38,6 +38,20 @@ class IndexValuation(Base, PrimaryKeyMixin, TimestampMixin):
     dividend_yield_1 = Column(SafeNumeric(12, 4), comment='股息率1(%)（中证官方列名）')
     dividend_yield_2 = Column(SafeNumeric(12, 4), comment='股息率2(%)（中证官方列名）')
     source = Column(String(20), default='csindex', comment='数据来源')
+    # ── 华泰估值增强（2026-12-18）：同 (index_code, trade_date) 行原地补列 ──
+    # 不另建表/不改唯一键：读侧（index_profile / watchlist_display）按指数+日期取
+    # 单行，若按 source 拆行会静默变成两行、把既有读路径打乱。华泰 job 命中已有行
+    # 时只补这些可空列并把 source 标为 'csindex+htbr'；中证 job 重跑不覆盖它们。
+    pe_ttm = Column(SafeNumeric(12, 4), comment='PE(TTM)（华泰口径，与官方市盈率1/2不同列）')
+    pb_lf = Column(SafeNumeric(12, 4), comment='PB(LF)（华泰口径）')
+    ps_ttm = Column(SafeNumeric(12, 4), comment='PS(TTM)（华泰补，官方无）')
+    pcf_ttm = Column(SafeNumeric(12, 4), comment='PCF(TTM)（华泰补，官方无）')
+    pe_ttm_percentile = Column(SafeNumeric(8, 4), comment='PE(TTM) 历史分位(%)（华泰长序列）')
+    pb_lf_percentile = Column(SafeNumeric(8, 4), comment='PB(LF) 历史分位(%)（华泰长序列）')
+    dividend_ratio = Column(SafeNumeric(12, 4), comment='股息率(%)，华泰当期口径')
+    dividend_ratio_lyr = Column(SafeNumeric(12, 4), comment='股息率(%)，华泰 LYR 口径')
+    risk_premium = Column(SafeNumeric(12, 4), comment='股债风险溢价(%)（华泰补）')
+    peg = Column(SafeNumeric(12, 4), comment='PEG（华泰补）')
 
     __table_args__ = (UniqueConstraint('index_code', 'trade_date', name='uk_index_valuation_code_date'),)
 
@@ -160,3 +174,97 @@ class IndexDaily(Base, PrimaryKeyMixin, TimestampMixin):
     )
 
     __table_args__ = (UniqueConstraint('index_code', 'trade_date', name='uk_index_daily_code_date'),)
+
+
+class IndexEarningForecast(Base, PrimaryKeyMixin, TimestampMixin):
+    """指数盈利预测日快照（华泰 ``etf-earning-forecast``，2026-12-18 第二批）。
+
+    实测 1456 行 / 15 字段：一只 ETF 对应跟踪指数的多年度预测（2025 实际 +
+    2026~2028 预测），按 ``enddate`` 逐日滚动。价值是**估值锚**（PEG / 盈利趋势），
+    原本只有 Wind 付费才有。本表只存窄口径 8 列，不存 indexmarket 等冗余描述。
+
+    唯一键 (fund_code, forecast_year, enddate)：同一基金同一预测年度每天一个新快照
+    （预测值会微调），读侧取 ``enddate`` 最新一年的预测序列。
+    """
+
+    __tablename__ = 'index_earning_forecast'
+
+    fund_code = Column(String(6), nullable=False, comment='ETF 场内代码（如 510300）')
+    index_code = Column(String(10), nullable=False, comment='指数代码（如 000300）')
+    index_name = Column(String(40), nullable=True, comment='指数名称')
+    forecast_year = Column(Integer, nullable=False, comment='预测年度（如 2026）')
+    is_forecast = Column(String(10), nullable=True, comment='实际 / 预测（上游 ifforecast）')
+    enddate = Column(Date, nullable=False, comment='预测基准日（上游 enddate，逐日滚动）')
+    eps = Column(SafeNumeric(14, 4), nullable=True, comment='每股收益预测（上游 feps，元）')
+    eps_yoy = Column(SafeNumeric(10, 4), nullable=True, comment='EPS 同比(%)，上游 fepsyoy')
+    operating_income = Column(SafeNumeric(20, 4), nullable=True, comment='营业收入预测（元）')
+    operating_income_yoy = Column(SafeNumeric(10, 4), nullable=True, comment='营收同比(%)')
+    net_profit_parent = Column(SafeNumeric(20, 4), nullable=True, comment='归母净利润预测（元）')
+    net_profit_parent_yoy = Column(SafeNumeric(10, 4), nullable=True, comment='归母净利同比(%)')
+    source = Column(String(20), default='htbr', comment='数据来源')
+
+    __table_args__ = (
+        UniqueConstraint('fund_code', 'forecast_year', 'enddate', name='uq_index_earning_forecast'),
+        Index('ix_index_earning_fund_date', 'fund_code', 'enddate'),
+    )
+
+
+class CapitalFlowDaily(Base, PrimaryKeyMixin, TimestampMixin):
+    """ETF/指数资金流日频（2026-12-18 第二批）。
+
+    两路来源，同一张表按 ``scope`` 区分（不混读）：
+    - ``scope='index'``、``source='fsfund'``：华宝 ``INF_INDX_CAP_DIRECT``，
+      指数主力净流入（单位：百万元，实测 000300.SH 逐日 13 行，含 TYPE 分档）；
+    - ``scope='etf'``、``source='etfirst'``：南方 ``etf_list`` 多周期净流入，
+      **只存当日 netInflow**，多周期由读侧现算，不存派生列。
+
+    唯一键 (scope, target_code, trade_date, source)：同一标的同一天两路来源可并存，
+    读侧按 source 选择口径。
+    """
+
+    __tablename__ = 'capital_flow_daily'
+
+    scope = Column(String(10), nullable=False, comment='标的类型: index / etf')
+    target_code = Column(String(20), nullable=False, comment='标的代码（指数 000300.SH / ETF 510300）')
+    trade_date = Column(Date, nullable=False, comment='交易日')
+    net_inflow = Column(SafeNumeric(18, 4), nullable=True, comment='当日净流入（单位随 source，见 source 注释）')
+    flow_type = Column(String(10), nullable=True, comment='华宝资金分档 TYPE（如 STK），ETF 路为 NULL')
+    source = Column(String(20), nullable=False, comment='fsfund(百万元) / etfirst(元)')
+
+    __table_args__ = (
+        UniqueConstraint('scope', 'target_code', 'trade_date', 'source', name='uq_capital_flow_daily'),
+        Index('ix_capital_flow_target_date', 'scope', 'target_code', 'trade_date'),
+    )
+
+
+class FundRiskMetricsExt(Base, PrimaryKeyMixin, TimestampMixin):
+    """第三方风险指标扩展快照（华宝 ``INF_FUND_PERF``，2026-12-18 第二批）。
+
+    **为什么不写进 ``fund_risk_metrics``**：那张表的唯一键是 (fund_code, as_of)、
+    读路径四处按 `caliber_version==2 AND basis='acc_nav'` 严格过滤自有净值派生值，
+    而华宝的 Alpha/Beta/夏普是**第三方算好的另一套口径**（有 6M/1Y/2Y/3Y 多窗口、
+    且上游无信息比率字段）。混写会撞唯一键、污染同类排名榜。故独立成表，
+    读侧按需 join（与自有指标并列展示、各自标注来源），不覆盖不混算。
+
+    实测 101 字段，只取风险相关 11 列 + 标识 3 列。日期口径是 `TRADE_DATE`
+    （yyyyMMdd），不是净值日；同一基金按日期 upsert。
+    """
+
+    __tablename__ = 'fund_risk_metrics_ext'
+
+    fund_windcode = Column(String(20), nullable=False, comment='华宝 Wind 代码（如 510300.SH）')
+    fund_code = Column(String(6), nullable=False, comment='基金代码（业务键，如 510300）')
+    trade_date = Column(Date, nullable=False, comment='指标截至日（上游 TRADE_DATE）')
+    alpha_1y = Column(SafeNumeric(10, 6), nullable=True, comment='Alpha 近1年（上游 ALPHA_1Y）')
+    beta_1y = Column(SafeNumeric(10, 6), nullable=True, comment='Beta 近1年（上游 BETA_1Y）')
+    sharpe_1y = Column(SafeNumeric(10, 6), nullable=True, comment='夏普 近1年（上游 SHARP_RATIO_1Y）')
+    stdev_1y = Column(SafeNumeric(10, 6), nullable=True, comment='标准差 近1年（上游 STDEV_1Y）')
+    max_drawdown_1y = Column(SafeNumeric(12, 4), nullable=True, comment='最大回撤 近1年(%)，上游 MAXDRAWDOWN_1Y')
+    annual_return = Column(SafeNumeric(10, 4), nullable=True, comment='年化收益(%)，上游 ANNL_RETURN')
+    tracking_error = Column(SafeNumeric(10, 6), nullable=True, comment='跟踪误差（上游 TK_ERR_D）')
+    source = Column(String(20), default='fsfund', comment='数据来源')
+
+    __table_args__ = (
+        UniqueConstraint('fund_code', 'trade_date', 'source', name='uq_fund_risk_metrics_ext'),
+        Index('ix_fund_risk_ext_code_date', 'fund_code', 'trade_date'),
+    )

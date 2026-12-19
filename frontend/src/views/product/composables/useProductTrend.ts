@@ -121,6 +121,14 @@ export function useProductTrend(options: UseProductTrendOptions) {
   const candleView = ref<TrendView>("candle");
 
   /**
+   * 「买卖点被 K 线挡住」提示语的一键切换：只改视图，不动口径 / 区间 / 勾选态。
+   * 放在这里而不是组件内联赋值，是为了能脱离 DOM 单测「点完确实能看见买卖点」。
+   */
+  function switchToLineView() {
+    candleView.value = "line";
+  }
+
+  /**
    * 口径（#2454）：`nav` = 净值/收盘价绝对值；`return` = 区间累计收益率。
    *
    * 默认 `nav`（既有观感不变，K 线默认视图也不动）；「业绩」是用户明确要的第二个
@@ -624,6 +632,7 @@ export function useProductTrend(options: UseProductTrendOptions) {
     hasData,
     isCandle,
     candleView,
+    switchToLineView,
     basis,
     basisOptions,
     canToggleView,

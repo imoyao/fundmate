@@ -266,6 +266,13 @@ class TestPositionSell:
 class TestTransactions:
     """交易流水查询测试"""
 
+    @pytest.fixture(autouse=True)
+    def _no_live_price(self, monkeypatch):
+        # 本类用 00700.HK + 虚构价造流水测查询/过滤，不测成交价校验。
+        # 写路径的实时行情兜底会抓到真实区间，把虚构价拦成 400——与
+        # TestClearedCyclesEndpoint 同款隔离：测试不该依赖外网行情，关掉兜底。
+        monkeypatch.setenv('FUNDMATE_NO_LIVE_PRICE_FALLBACK', '1')
+
     def test_transactions_time_range(self, client):
         today = date.today()
         old_date = (today - timedelta(days=400)).isoformat()

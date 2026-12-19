@@ -328,10 +328,13 @@ def resolve_display_name(symbol: str, db: Session, asset_type: Optional[str] = N
     2026-09-14 前该表为 0 行（`convertible_bond` 同步任务从未跑），补分支后仍需数据落库
     才生效——**代码与数据两端都到位，可转债名才不会退化成代码**。
     """
+    from app.services.hk_security_basics import to_security_code
+
     mgr = lookup_manager(symbol, db)
     if mgr and mgr.name:
         return mgr.name
-    sec = db.query(Security).filter_by(symbol=symbol).first()
+    # 港股：watchlist 侧存 HK00700，securities 契约存 00700.HK（只转换读取口径）
+    sec = db.query(Security).filter_by(symbol=to_security_code(symbol) or symbol).first()
     if sec and sec.name:
         return sec.name
 
