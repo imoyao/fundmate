@@ -101,12 +101,9 @@ def agent_chat():
                 out = run_agent(
                     user_input=plan.user_text if plan else payload.message,
                     session=session_row,
-                    # P1：服务端权威上下文，工具参数中的 family_id 只认这里，候选值一律被覆盖。
-                    # visible_ledger_ids（#3246 / D127）：可见账户集合也由服务端给，带它之后
-                    # 账户/持仓/汇总类工具才不再只按 family_id 全量取数（D125 已论证 family_id
-                    # 在有 private 账户时会从「正确作用域」退化成「过宽作用域」）。
-                    # user_id（2026-12-16）：第三方 skill 工具按「谁调用烧谁额度」走用户自己的
-                    # 凭证，必须带真实 user_id（内部键，模型伪造会被 tools.apply_server_context 剔除）。
+                    # P1：服务端权威上下文——family_id 覆盖工具候选值（D125：private 账户下
+                    # 会是过宽作用域）；visible_ledger_ids 同理（#3246/D127）；user_id 给第三方
+                    # skill 走「谁调用烧谁额度」，是内部键、模型伪造会被 apply_server_context 剔除。
                     server_ctx={
                         'family_id': get_family_id(),
                         'visible_ledger_ids': sorted(visible_ledger_id_set(db)),
@@ -132,26 +129,17 @@ def agent_chat():
 
 @agent_bp.post('/chat/stream/', strict_slashes=False)
 def agent_chat_stream():
-    """块级 SSE 流式对话（D144）：与 ``/chat/`` 同体，响应改为**事件流**。
+    """块级 SSE 流式对话（D144）：与 ``/chat/`` 同体不同形——请求体 / 鉴权 / 四道
+    闸门 / 权威上下文全一致，只把 JSON 信封换成事件流；``/chat/`` 留作降级路径。
 
-    与 ``/chat/`` 的关系：**同体不同形**——请求体、鉴权、四道闸门、权威上下文
-    全部一致，只有响应形态不同（事件流 vs JSON 信封）。``/chat/`` 保留为降级
-    路径（不支持流式的客户端 / 中间代理未放开缓冲时仍可用）。
-
-    三条纪律（详见 ``services/ai_recognizer/chat_stream.py`` 的模块注释）：
-
-    1. **上下文必须在视图里取齐**：响应体是在视图返回**之后**才被迭代的，那时
-       请求上下文已销毁（``flask.g`` 失效、请求级 DB 会话已关闭）。故 user_id /
-       family_id / 可见账户集合 / 会话归属校验全在视图里做完，工作线程只拿
-       纯值，不碰 ``flask.g``。
-    2. **闸门在响应开始前跑**：限流 / 熔断 / token 预算 / 轮次上限仍是 HTTP
-       状态码语义（429 等），不能塞进流里——流一旦开始就改不了状态码了。
-    3. **会话归属校验在流开始前**：越权 / 不存在的 session_id 一律 404（与
-       ``/chat/`` 同口径），而不是在流里报一个「会话不存在」的事件。
+    三条纪律（详见 ``services/ai_recognizer/chat_stream.py`` 模块注释）：①**上下文
+    在视图取齐**——响应体在视图返回后才迭代，那时请求上下文已销毁（``flask.g``
+    失效、DB 会话关闭），工作线程只拿纯值；②**闸门在响应开始前跑**——限流 / 熔断 /
+    token 预算 / 轮次上限仍是 HTTP 状态码语义，流一开始改不了状态码；③**会话归属
+    校验在流开始前**——越权 / 不存在的 session_id 一律 404，不在流里报事件。
 
     响应头三件套：``text/event-stream`` + ``Cache-Control: no-cache`` +
-    ``X-Accel-Buffering: no``（后者关掉 Nginx 缓冲——不加它事件会被攒成一批
-    下发，流式就退化成了「等全部写完才一次性出现」）。
+    ``X-Accel-Buffering: no``（关 Nginx 缓冲，否则事件攒成一批、流式退化成一次性下发）。
     """
     user_id = _current_user_id()
     payload = parse_body(AgentChatRequest)
