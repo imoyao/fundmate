@@ -39,10 +39,10 @@ from app.core.venues import EXCHANGE, OTC
 from app.domains.positions.models import Position, PositionImportMeta
 from app.domains.transactions.models import Transaction
 from app.services.common.position_scope import active_holdings
+from app.services.dividend_buy_evidence import dividend_shares_on
 from app.services.import_records import StandardTransactionRecord, compute_record_hash
 from app.services.importer.orchestrator import ImportOrchestrator
 from app.services.job_base import SyncJob
-from app.services.sync.dividend_holding_guard import held_shares_on
 
 # 事件回看窗口：全 history 抓取，但只有最近的事件才可能有对应持仓变动；400 天覆盖年报 + 中期。
 EVENT_LOOKBACK_DAYS = 400
@@ -337,12 +337,12 @@ class DividendSplitSyncJob(SyncJob):
 
         records: List[StandardTransactionRecord] = []
         for p in assigned:
-            # 份额取除息日净额（None=无份额证据→沿用现状）；不用今天的 quantity，见 held_shares_on。
-            # Decimal(str(...)) 不能丢：min_unit_to_shares 返回 float（#2372 实测 TypeError）。
-            units = held_shares_on(self.db, p, ex_date)
-            held = Decimal(str(Money.min_unit_to_shares(p.quantity if units is None else units)))
-            if held <= 0:
-                continue  # 除息日当天没有份额（已清仓 / 当时还没建仓）：不写 0 金额流水
+            # 份额取除息日净额；None=无买入证据/当天未持有→不记（见 dividend_buy_evidence）。
+            # 不再回退 p.quantity：按今天份额补历史分红正是 021180 的成因。
+            units = dividend_shares_on(self.db, p, ex_date)
+            if units is None or units <= 0:
+                continue  # 无买入流水 / 除息日未持有（已清仓 / 当时还没建仓）：不写 0 金额流水
+            held = Decimal(str(Money.min_unit_to_shares(units)))  # Decimal(str(...)) 兜 float（#2372）
             acct = {'account_name': p.account_name or '', 'ledger_id': p.ledger_id}
             records.extend(
                 self._position_records(

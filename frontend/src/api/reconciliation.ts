@@ -1553,3 +1553,99 @@ export function undoBondConversionIgnore(
     `/reconciliation/bond-conversions/ignored/${ignoreId}/`
   );
 }
+
+// ── 分红记账证据缺口（2026-12-18）：缺买入流水 / 分红早于建仓 ───────────────────
+
+/** 一条「有分红流水但买入证据不足」的持仓 */
+export interface DividendEvidenceItem {
+  position_id: number;
+  symbol: string;
+  name: string;
+  asset_type: string | null;
+  ledger_id: number | null;
+  account_name: string | null;
+  /** 当前账上份额（份） */
+  quantity_now: number;
+  dividend_count: number;
+  first_dividend_date: string;
+  /** 首笔带份额买入日；no_buy_flow 时为 null */
+  first_buy_date: string | null;
+  /** no_buy_flow（含只有卖出）/ dividend_before_buy */
+  reason: "no_buy_flow" | "dividend_before_buy";
+  /** 已有买入、可重算（no_buy_flow 必须先补流水） */
+  recomputable: boolean;
+  remedy: { action: "add_buy_flow" | "recompute"; hint: string };
+}
+
+/** `GET /api/reconciliation/dividend-buy-evidence/` 的 data 信封 */
+export interface DividendEvidenceList {
+  items: DividendEvidenceItem[];
+  total: number;
+}
+
+/** 只读扫描：分红流水缺买入证据 / 分红早于建仓 */
+export function getDividendBuyEvidence(): Promise<
+  ApiResponse<DividendEvidenceList>
+> {
+  return http.get<ApiResponse<DividendEvidenceList>, unknown>(
+    "/api/reconciliation/dividend-buy-evidence/"
+  );
+}
+
+/** 重算前预览（只读）：会清除哪些自动现金分红 */
+export interface DividendRecomputePreview {
+  position_id: number;
+  symbol: string;
+  has_buy_flow: boolean;
+  to_delete: {
+    id: number;
+    trade_date: string | null;
+    amount: number;
+    notes: string | null;
+  }[];
+  total: number;
+}
+
+export function previewDividendRecompute(
+  positionId: number
+): Promise<ApiResponse<DividendRecomputePreview>> {
+  return http.get<ApiResponse<DividendRecomputePreview>, unknown>(
+    "/api/reconciliation/dividend-buy-evidence/preview/",
+    { params: { position_id: positionId } }
+  );
+}
+
+/** 清除按错误份额记的自动现金分红（写操作，可撤销） */
+export function recomputeDividendEvidence(payload: {
+  position_id: number;
+  confirm: boolean;
+}): Promise<
+  ApiResponse<{
+    position_id: number;
+    symbol: string;
+    deleted: number;
+    log_id: number;
+  }>
+> {
+  return http.post<
+    ApiResponse<{
+      position_id: number;
+      symbol: string;
+      deleted: number;
+      log_id: number;
+    }>,
+    unknown
+  >("/api/reconciliation/dividend-buy-evidence/recompute/", { data: payload });
+}
+
+/** 撤销一次重算：按快照恢复被清除的分红流水 */
+export function undoDividendRecompute(
+  logId: number
+): Promise<ApiResponse<{ restored: number; skipped: number; log_id: number }>> {
+  return http.post<
+    ApiResponse<{ restored: number; skipped: number; log_id: number }>,
+    unknown
+  >("/api/reconciliation/dividend-buy-evidence/recompute-undo/", {
+    data: { log_id: logId }
+  });
+}

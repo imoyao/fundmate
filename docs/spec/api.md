@@ -70,7 +70,7 @@ title: 核心 API 端点清单（api）
 
 <!-- AUTO-ENDPOINTS:START（由 scripts/check_api_conventions.py --write 生成，勿手改） -->
 
-全量端点清单（共 **334** 条）：由 `scripts/check_api_conventions.py --write` 从
+全量端点清单（共 **338** 条）：由 `scripts/check_api_conventions.py --write` 从
 `backend/app/domains/**/views.py` 的 `@<bp>.<method>(...)` 装饰器静态生成，**禁止手改**——
 改路由后重跑该命令即可；CI 守卫会校验本段与实现逐条一致（不一致即红灯）。
 
@@ -302,6 +302,10 @@ title: 核心 API 端点清单（api）
 | POST | `/api/reconciliation/dangling-refs/unowned/settle-cleared/undo/` | `undo_settle_cleared_unowned` |
 | GET | `/api/reconciliation/discrepancies/` | `list_discrepancies` |
 | POST | `/api/reconciliation/discrepancies/<int:discrepancy_id>/ignore/` | `ignore_discrepancy` |
+| GET | `/api/reconciliation/dividend-buy-evidence/` | `list_dividend_buy_evidence` |
+| GET | `/api/reconciliation/dividend-buy-evidence/preview/` | `preview_dividend_recompute` |
+| POST | `/api/reconciliation/dividend-buy-evidence/recompute-undo/` | `undo_dividend_recompute_evidence` |
+| POST | `/api/reconciliation/dividend-buy-evidence/recompute/` | `recompute_dividend_evidence` |
 | GET | `/api/reconciliation/dividend-tax/` | `list_dividend_tax_pending` |
 | POST | `/api/reconciliation/dividend-tax/ack/` | `dividend_tax_ack` |
 | POST | `/api/reconciliation/dividend-tax/ack/revoke/` | `dividend_tax_ack` |
