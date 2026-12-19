@@ -227,6 +227,76 @@ describe("提醒中心：接线", () => {
     const editor = read(
       "views/asset/alert-center/components/AlertRuleEditor.vue"
     );
-    expect(editor).toContain("distanceOf");
+    expect(editor).toContain("useAlertRuleEditor");
+    const model = read(
+      "views/asset/alert-center/composables/useAlertRuleEditor.ts"
+    );
+    expect(model).toContain("distanceOf");
+  });
+
+  it("预设模板弹窗已接线：页面有入口、弹窗能多选并校验配额", () => {
+    const page = read("views/asset/alert-center/index.vue");
+    expect(page).toContain("PresetApplyDialog");
+    expect(page).toContain("套用模板");
+    expect(page).toContain("onApplyPreset");
+    const dialog = read(
+      "views/asset/alert-center/components/PresetApplyDialog.vue"
+    );
+    expect(dialog).toContain("presetRuleSummary");
+    expect(dialog).toContain("presetNewRuleCount");
+    expect(dialog).toContain("shortfall");
+    expect(dialog).toContain("AlertTargetRow");
+    expect(dialog).toContain("按分类预选");
+    const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
+    expect(comp).toContain("applyPreset");
+    expect(comp).toContain("ALERT_QUOTA_EXCEEDED_CODE");
+  });
+
+  it("触发记录已接线：页面展示、composable 取数、接口指向 history 端点", () => {
+    const page = read("views/asset/alert-center/index.vue");
+    expect(page).toContain("AlertHistoryCard");
+    expect(page).toContain("loadHistory");
+    const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
+    expect(comp).toContain("getAlertHistory");
+    const api = read("api/watchlistAlerts.ts");
+    expect(api).toContain('"/api/watchlist/alerts/history/"');
+  });
+
+  it("规则生命周期已接线：停用/已触发可见、删除/恢复默认走 DELETE", () => {
+    const card = read("views/asset/alert-center/components/AlertItemCard.vue");
+    expect(card).toContain("inactiveRuleSummary");
+    expect(card).toContain("delete-rule");
+    expect(card).toContain("ruleDeleteActionText");
+    expect(card).toContain("row.holding");
+    const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
+    expect(comp).toContain("deleteAlert");
+    expect(comp).toContain("removeRule");
+    const page = read("views/asset/alert-center/index.vue");
+    expect(page).toContain("removeRule");
+    expect(page).toContain("@delete-rule");
+  });
+
+  it("单日涨幅与持有收益率（含步进）已接入默认卡片与编辑器", () => {
+    const family = read(
+      "views/asset/alert-center/components/AlertFamilyCard.vue"
+    );
+    expect(family).toContain("CHANGE_UP");
+    expect(family).toContain("单日涨幅");
+    const editor = read(
+      "views/asset/alert-center/components/AlertRuleEditor.vue"
+    );
+    expect(editor).toContain("holdingUp");
+    expect(editor).toContain("holdingDown");
+    const model = read(
+      "views/asset/alert-center/composables/useAlertRuleEditor.ts"
+    );
+    expect(model).toContain("CHANGE_UP");
+    expect(model).toContain("HOLDING_RETURN_UP");
+    expect(model).toContain("HOLDING_RETURN_DOWN");
+    expect(model).toContain("stepPct");
+    expect(model).toContain("hasHolding");
+    const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
+    expect(comp).toContain("CHANGE_UP");
+    expect(comp).toContain("step_pct");
   });
 });

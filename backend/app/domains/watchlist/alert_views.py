@@ -5,6 +5,7 @@
 
 - ``GET   /api/watchlist/alerts/``                    全部规则 + 家庭默认（读时顺带扫描投递）
 - ``GET   /api/watchlist/alerts/overview/``           提醒中心全貌（只读，不扫描）：全部自选 + 规则 + 报价
+- ``GET   /api/watchlist/alerts/history/``            最近触发记录（只读，取 notifications 表）
 - ``GET   /api/watchlist/alerts/settings/``           家庭默认口径
 - ``PUT   /api/watchlist/alerts/settings/``           更新家庭默认口径（阈值/开关/窗口）
 - ``GET   /api/watchlist/items/<id>/alerts/``         单标的规则 + 生效口径 + 最新价（抽屉用）
@@ -25,7 +26,9 @@ from flask import abort, jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import get_db
+from app.core.notification_categories import NotificationSourceType
 from app.core.validation import parse_body
+from app.domains.notification.models import Notification
 from app.domains.watchlist.alert_schemas import (
     AlertSettingsUpdate,
     WatchlistAlertCreate,
@@ -59,6 +62,37 @@ def alerts_overview():
     with get_db() as db:
         data = alert_overview.list_overview(db, get_family_id())
     return jsonify({'data': data, 'message': 'ok'})
+
+
+@watchlist_alert_bp.get('/alerts/history/')
+def alerts_history():
+    """最近触发记录（只读）：取本家庭 `watchlist_alert` 来源的站内通知，倒序返回。"""
+    raw_limit = request.args.get('limit', default=20, type=int) or 20
+    limit = max(1, min(int(raw_limit), 100))
+    with get_db() as db:
+        rows = (
+            db.query(Notification)
+            .filter(
+                Notification.family_id == get_family_id(),
+                Notification.source_type == NotificationSourceType.WATCHLIST_ALERT.value,
+            )
+            .order_by(Notification.created_at.desc(), Notification.id.desc())
+            .limit(limit)
+            .all()
+        )
+    items = [
+        {
+            'id': row.id,
+            'title': row.title,
+            'body': row.body,
+            'level': row.level,
+            'source_key': row.source_key,
+            'created_at': row.created_at.isoformat() if row.created_at else None,
+            'is_read': bool(row.is_read),
+        }
+        for row in rows
+    ]
+    return jsonify({'data': {'items': items, 'limit': limit}, 'message': 'ok'})
 
 
 @watchlist_alert_bp.get('/alerts/settings/')
@@ -129,6 +163,7 @@ def create_item_alert(item_id: int):
                 alert_type=body.alert_type,
                 threshold_value=body.threshold_value,
                 is_active=body.is_active,
+                step_pct=body.step_pct,
             )
         except LookupError:
             abort(404, '自选记录不存在')
@@ -150,6 +185,7 @@ def patch_alert(alert_id: int):
                 alert_id,
                 threshold_value=body.threshold_value,
                 is_active=body.is_active,
+                step_pct=body.step_pct,
             )
         except ValueError as exc:
             abort(422, str(exc))

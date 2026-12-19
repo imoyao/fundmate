@@ -8,7 +8,7 @@
 # 新增债务一律先登记到这里；只写进 tech-debt.md 正文等于没登记。
 
 schema = 1
-updated_at = "2026-12-07"
+updated_at = "2026-12-19"
 status_authority = "docs/spec/tech-debt-register.toml"
 stale_days = 90
 
@@ -357,3 +357,41 @@ issue = 3488
 verified_at = "2026-12-07"
 evidence = "拆出 analytics/post_clear.py（211 行）与 analytics/unrealized_losses.py（107 行），cleared_cycles.py 953→679 行；guard_service_size.py 基线两次收紧（953→764→679）；真实库 19 组入参新旧实现 json.dumps(sort_keys=True) 逐字节一致"
 criterion = { type = "file", path = "backend/app/services/analytics/post_clear.py", present = true }
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# D. 2026-12-19 新登记：提醒中心增强暂不做的 P2/P3（用户明确不优先）
+# ─────────────────────────────────────────────────────────────────────────────
+
+[[debt]]
+id = "TD-035"
+title = "提醒中心：估算日涨跌提醒（盘中估值提前提醒）"
+status = "deferred"
+priority = "P2"
+doc_ref = "docs/design/notifications-ia.md"
+issue = 0
+verified_at = "2026-12-19"
+trigger = "用户反馈官方净值/收盘估值出来太晚，需要盘中按估值口径提前提醒时再做；先复用 today_pnl 的估值口径"
+criterion = { type = "command", run = "grep -n '估算日涨跌提醒' docs/design/notifications-ia.md" }
+
+[[debt]]
+id = "TD-036"
+title = "提醒中心：自定义提醒时间（用户级提醒时间窗口）"
+status = "deferred"
+priority = "P3"
+doc_ref = "docs/design/notifications-ia.md"
+issue = 0
+verified_at = "2026-12-19"
+trigger = "用户提出「只在某时段提醒 / 避开夜间」等诉求时再评估；当前扫描跟随日跑 job + 懒触发，不提供用户级时间窗口"
+criterion = { type = "command", run = "grep -n '自定义提醒时间' docs/design/notifications-ia.md" }
+
+[[debt]]
+id = "TD-037"
+title = "提醒中心：基金规模变化提醒"
+status = "deferred"
+priority = "P3"
+doc_ref = "docs/design/notifications-ia.md"
+issue = 0
+verified_at = "2026-12-19"
+trigger = "基金规模数据有稳定定期快照后再做；需要先确认规模口径与对比周期"
+criterion = { type = "command", run = "grep -n '基金规模变化提醒' docs/design/notifications-ia.md" }

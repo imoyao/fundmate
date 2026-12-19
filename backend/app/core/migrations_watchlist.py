@@ -160,6 +160,22 @@ def _ensure_watchlist_item_tags_id(engine: Engine, inspector) -> str:
     return _sqlite_rebuild_watchlist_item_tags(engine)
 
 
+#: watchlist_alerts 步进式持有收益率提醒新增两列（2026-12-19）。
+#: 模型已加列，create_all 不替存量表加列，故必须在上层 `_validate_schema` 之前补齐。
+_WATCHLIST_ALERT_COLUMNS = (
+    ('step_pct', 'FLOAT'),
+    ('last_triggered_value', 'FLOAT'),
+)
+
+
+def _add_watchlist_alert_columns(engine: Engine, inspector) -> str:
+    """watchlist_alerts 补步进状态两列（幂等）；空库交给 create_all 建表。"""
+    if 'watchlist_alerts' not in set(inspector.get_table_names()):
+        return 'watchlist_alerts 表不存在（空库，交给 create_all 建表）'
+    added = _add_columns_if_missing(engine, 'watchlist_alerts', _WATCHLIST_ALERT_COLUMNS)
+    return f'watchlist_alerts 加列 {added}' if added else ''
+
+
 def _verify_watchlist_columns(engine: Engine) -> None:
     """收尾自校验：目标列必须在，缺了直接抛错（迁移失败必须显性，不留半截状态）。"""
     inspector = inspect(engine)
@@ -173,6 +189,11 @@ def _verify_watchlist_columns(engine: Engine) -> None:
         cols = {c['name'] for c in inspector.get_columns('watchlist_item_tags')}
         if 'id' not in cols:
             raise RuntimeError('watchlist_item_tags 补列后仍缺 id 列')
+    if 'watchlist_alerts' in tables:
+        cols = {c['name'] for c in inspector.get_columns('watchlist_alerts')}
+        missing = [name for name, _ in _WATCHLIST_ALERT_COLUMNS if name not in cols]
+        if missing:
+            raise RuntimeError(f'watchlist_alerts 补列后仍缺列：{missing}')
 
 
 def _ensure_watchlist_group_family_index(engine: Engine) -> None:
@@ -224,6 +245,7 @@ def migrate_watchlist_user_domain_columns(engine: Engine) -> str:
         for note in (
             _add_watchlist_group_columns(engine, inspector),
             _ensure_watchlist_item_tags_id(engine, inspector),
+            _add_watchlist_alert_columns(engine, inspector),
         )
         if note
     ]

@@ -6,11 +6,15 @@
  * 写动作成功后**重拉一次**（家庭默认改了会影响所有「沿用默认」的标的，前端不复算）。
  */
 import { computed, reactive, ref } from "vue";
+import { ElMessage, ElMessageBox } from "element-plus";
 import {
+  deleteAlert,
+  getAlertHistory,
   getAlertOverview,
   patchAlert,
   updateAlertSettings,
   upsertItemAlert,
+  type WatchlistAlertHistoryItem,
   type WatchlistAlertOverviewRow,
   type WatchlistAlertQuota,
   type WatchlistAlertType,
@@ -20,8 +24,20 @@ import { createWatchlistItem } from "@/api/watchlist";
 import {
   filterAlertRows,
   isConfiguredRow,
-  type AlertListFilter
+  presetTemplateOf,
+  type AlertListFilter,
+  type AlertPresetCategory,
+  type AlertPresetRule
 } from "../alertCenterModel";
+
+/** 提醒配额超限的业务错误码（后端 `quota.ALERT_QUOTA_EXCEEDED_CODE`） */
+const ALERT_QUOTA_EXCEEDED_CODE = 3006;
+
+export interface PresetApplyResult {
+  appliedItems: number;
+  failedItems: number;
+  quotaHit: boolean;
+}
 
 export function useAlertCenter() {
   const rows = ref<WatchlistAlertOverviewRow[]>([]);
@@ -34,10 +50,15 @@ export function useAlertCenter() {
   const expanded = ref<number[]>([]);
   /** 条数配额（免费 10 条 / 付费不限），后端随 overview 下发 */
   const quota = ref<WatchlistAlertQuota | null>(null);
+  /** 最近触发记录（`GET /api/watchlist/alerts/history/`） */
+  const history = ref<WatchlistAlertHistoryItem[]>([]);
+  const historyLoading = ref(false);
+  const historyFailed = ref(false);
 
-  /** 家庭默认草稿（两个幅度类；到价是逐标的，不在默认里） */
+  /** 家庭默认草稿（三个幅度类；到价 / 持有收益率是逐标的，不在默认里） */
   const family = reactive({
     CHANGE_PCT: { is_enabled: false, threshold_value: 5 },
+    CHANGE_UP: { is_enabled: false, threshold_value: 5 },
     DRAWDOWN: { is_enabled: false, threshold_value: 10, window_days: 60 }
   });
 
@@ -67,6 +88,10 @@ export function useAlertCenter() {
         family.CHANGE_PCT.is_enabled = item.is_enabled;
         family.CHANGE_PCT.threshold_value = item.threshold_value;
       }
+      if (item.alert_type === "CHANGE_UP") {
+        family.CHANGE_UP.is_enabled = item.is_enabled;
+        family.CHANGE_UP.threshold_value = item.threshold_value;
+      }
       if (item.alert_type === "DRAWDOWN") {
         family.DRAWDOWN.is_enabled = item.is_enabled;
         family.DRAWDOWN.threshold_value = item.threshold_value;
@@ -90,6 +115,19 @@ export function useAlertCenter() {
     }
   }
 
+  async function loadHistory(limit = 20): Promise<void> {
+    historyLoading.value = true;
+    historyFailed.value = false;
+    try {
+      const { data } = await getAlertHistory(limit);
+      history.value = data.items ?? [];
+    } catch {
+      historyFailed.value = true;
+    } finally {
+      historyLoading.value = false;
+    }
+  }
+
   async function saveFamilyDefaults(): Promise<boolean> {
     saving.value = true;
     try {
@@ -98,6 +136,12 @@ export function useAlertCenter() {
           alert_type: "CHANGE_PCT" as WatchlistMagnitudeType,
           is_enabled: family.CHANGE_PCT.is_enabled,
           threshold_value: family.CHANGE_PCT.threshold_value,
+          window_days: null
+        },
+        {
+          alert_type: "CHANGE_UP" as WatchlistMagnitudeType,
+          is_enabled: family.CHANGE_UP.is_enabled,
+          threshold_value: family.CHANGE_UP.threshold_value,
           window_days: null
         },
         {
@@ -120,14 +164,19 @@ export function useAlertCenter() {
     itemId: number,
     alertType: WatchlistAlertType,
     threshold: number,
-    isActive: boolean
+    isActive: boolean,
+    stepPct?: number | null
   ): Promise<boolean> {
     saving.value = true;
     try {
       await upsertItemAlert(itemId, {
         alert_type: alertType,
         threshold_value: threshold,
-        is_active: isActive
+        is_active: isActive,
+        ...(alertType === "HOLDING_RETURN_UP" ||
+        alertType === "HOLDING_RETURN_DOWN"
+          ? { step_pct: stepPct ?? null }
+          : {})
       });
       return true;
     } catch {
@@ -151,6 +200,108 @@ export function useAlertCenter() {
       return true;
     } catch {
       return false;
+    } finally {
+      saving.value = false;
+    }
+  }
+
+  /**
+   * 删除单标的规则（或删掉幅度类的停用覆盖行 ⇒ 恢复沿用家庭默认）。
+   * 二次确认 + 重拉一览；返回是否真的删了。
+   */
+  async function removeRule(payload: {
+    ruleId: number;
+    actionText: string;
+  }): Promise<boolean> {
+    const { ruleId: alertId, actionText } = payload;
+    try {
+      await ElMessageBox.confirm(
+        actionText === "恢复默认"
+          ? "将删除这只标的的单独设置，之后沿用家庭默认口径。"
+          : "删除后这条提醒不再生效，历史触发记录保留。",
+        actionText === "恢复默认" ? "恢复默认" : "删除提醒",
+        {
+          type: "warning",
+          confirmButtonText: actionText,
+          cancelButtonText: "取消"
+        }
+      );
+    } catch {
+      return false;
+    }
+    saving.value = true;
+    try {
+      await deleteAlert(alertId);
+      await load();
+      ElMessage.success(
+        actionText === "恢复默认" ? "已恢复沿用默认" : "提醒已删除"
+      );
+      return true;
+    } catch {
+      ElMessage.error("操作失败，请稍后重试");
+      return false;
+    } finally {
+      saving.value = false;
+    }
+  }
+
+  /** 套用预设模板：逐只标的逐条 upsert；超配额即停并如实报告 */
+  async function applyPreset(
+    itemIds: number[],
+    presetRules: AlertPresetRule[],
+    category: AlertPresetCategory
+  ): Promise<PresetApplyResult> {
+    const result: PresetApplyResult = {
+      appliedItems: 0,
+      failedItems: 0,
+      quotaHit: false
+    };
+    if (!itemIds.length) return result;
+    saving.value = true;
+    try {
+      for (const itemId of itemIds) {
+        let itemOk = true;
+        for (const rule of presetRules) {
+          try {
+            await upsertItemAlert(itemId, {
+              alert_type: rule.alertType,
+              threshold_value: rule.threshold,
+              is_active: true
+            });
+          } catch (err) {
+            const e = err as {
+              response?: { status?: number; data?: { error_code?: number } };
+            };
+            if (
+              e?.response?.status === 429 ||
+              e?.response?.data?.error_code === ALERT_QUOTA_EXCEEDED_CODE
+            ) {
+              result.quotaHit = true;
+            }
+            itemOk = false;
+            break;
+          }
+        }
+        if (itemOk) result.appliedItems += 1;
+        else result.failedItems += 1;
+        if (result.quotaHit) break;
+      }
+      await load();
+      const label = presetTemplateOf(category).label;
+      if (result.quotaHit) {
+        ElMessage.warning(
+          `已达免费提醒条数上限，已为 ${result.appliedItems} 只标的套用「${label}」模板`
+        );
+      } else if (result.failedItems > 0) {
+        ElMessage.warning(
+          `「${label}」模板已套用 ${result.appliedItems} 只，${result.failedItems} 只失败`
+        );
+      } else {
+        ElMessage.success(
+          `已为 ${result.appliedItems} 只标的套用「${label}」模板`
+        );
+      }
+      return result;
     } finally {
       saving.value = false;
     }
@@ -202,13 +353,19 @@ export function useAlertCenter() {
     listFilter,
     expanded,
     quota,
+    history,
+    historyLoading,
+    historyFailed,
     configuredCount,
     visibleRows,
     alertlessRows,
     load,
+    loadHistory,
     saveFamilyDefaults,
     saveItemRule,
     setRuleActive,
+    removeRule,
+    applyPreset,
     ensureWatchlistItems
   };
 }

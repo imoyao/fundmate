@@ -34,11 +34,15 @@ from app.core.notification_categories import NotificationCategory
 ALERT_PRICE_UP = 'PRICE_UP'
 ALERT_PRICE_DOWN = 'PRICE_DOWN'
 ALERT_CHANGE_PCT = 'CHANGE_PCT'
+ALERT_CHANGE_UP = 'CHANGE_UP'
 ALERT_DRAWDOWN = 'DRAWDOWN'
+ALERT_HOLDING_RETURN_UP = 'HOLDING_RETURN_UP'
+ALERT_HOLDING_RETURN_DOWN = 'HOLDING_RETURN_DOWN'
 
 PRICE_TYPES = (ALERT_PRICE_UP, ALERT_PRICE_DOWN)
-MAGNITUDE_TYPES = (ALERT_CHANGE_PCT, ALERT_DRAWDOWN)
-ALL_TYPES = PRICE_TYPES + MAGNITUDE_TYPES
+MAGNITUDE_TYPES = (ALERT_CHANGE_PCT, ALERT_CHANGE_UP, ALERT_DRAWDOWN)
+HOLDING_RETURN_TYPES = (ALERT_HOLDING_RETURN_UP, ALERT_HOLDING_RETURN_DOWN)
+ALL_TYPES = PRICE_TYPES + MAGNITUDE_TYPES + HOLDING_RETURN_TYPES
 
 # 通知类别取前端消息盒已预留的「订阅」页签（lay-notice/data.ts），
 # 新增提醒类型不需要改前端通知组件。
@@ -53,6 +57,12 @@ DEFAULT_SETTINGS: dict[str, dict] = {
         'window_days': None,
         'level': 'P2',
     },
+    ALERT_CHANGE_UP: {
+        'is_enabled': False,
+        'threshold_value': 5.0,
+        'window_days': None,
+        'level': 'P2',
+    },
     ALERT_DRAWDOWN: {
         'is_enabled': False,
         'threshold_value': 10.0,
@@ -62,12 +72,17 @@ DEFAULT_SETTINGS: dict[str, dict] = {
 }
 
 PRICE_LEVEL = 'P1'
+HOLDING_RETURN_LEVEL = 'P2'
 
 # ── 取值边界（服务层与 view 共用，避免两处各写一套）──
 THRESHOLD_BOUNDS: dict[str, tuple[float, float]] = {
     ALERT_CHANGE_PCT: (0.5, 50.0),
+    ALERT_CHANGE_UP: (0.5, 50.0),
     ALERT_DRAWDOWN: (1.0, 90.0),
+    ALERT_HOLDING_RETURN_UP: (0.5, 500.0),
+    ALERT_HOLDING_RETURN_DOWN: (0.5, 500.0),
 }
+STEP_BOUNDS = (0.5, 100.0)
 WINDOW_BOUNDS = (5, 250)
 MIN_PRICE = 0.001
 MAX_PRICE = 1_000_000.0
@@ -109,6 +124,19 @@ def validate_window(days: Optional[int]) -> Optional[int]:
     return value
 
 
+def validate_step(step_pct: Optional[float]) -> Optional[float]:
+    """持有收益率提醒的再次提醒步进校验（百分点）；None 表示不设步进。"""
+    if step_pct is None:
+        return None
+    number = float(step_pct)
+    if number != number:
+        raise ValueError('再次提醒步进必须是数字')
+    low, high = STEP_BOUNDS
+    if not (low <= number <= high):
+        raise ValueError(f'再次提醒步进须在 {low}~{high} 个百分点之间')
+    return round(number, 2)
+
+
 def price_triggered(alert_type: str, latest: float, threshold: float) -> bool:
     """到价判据：涨到 / 跌到。等于阈值也算触发（用户设的是「到」）。"""
     if latest is None or threshold is None:
@@ -132,6 +160,58 @@ def pct_triggered(pct: Optional[float], threshold: float) -> bool:
     if pct is None or threshold is None:
         return False
     return pct <= -abs(threshold)
+
+
+def pct_up_triggered(pct: Optional[float], threshold: float) -> bool:
+    """涨幅判据：只报上涨方向（pct >= threshold）。"""
+    if pct is None or threshold is None:
+        return False
+    return pct >= abs(threshold)
+
+
+def holding_return_pct(latest: Optional[float], cost_price: Optional[float]) -> Optional[float]:
+    """持有收益率（%）= (最新价 − 加权成本) / 加权成本 × 100。
+
+    成本缺失 / 非正时返回 None（不拿 0 兜底造出 0% 或除零）。
+    """
+    if latest is None or cost_price is None or cost_price <= 0:
+        return None
+    return (latest - cost_price) / cost_price * 100.0
+
+
+def holding_return_triggered(alert_type: str, ret: Optional[float], threshold: float) -> bool:
+    """持有收益率越线判据：涨到阈值 / 跌至负阈值。"""
+    if ret is None or threshold is None:
+        return False
+    if alert_type == ALERT_HOLDING_RETURN_UP:
+        return ret >= abs(threshold)
+    if alert_type == ALERT_HOLDING_RETURN_DOWN:
+        return ret <= -abs(threshold)
+    return False
+
+
+def holding_return_should_fire(
+    alert_type: str,
+    ret: Optional[float],
+    threshold: float,
+    step_pct: Optional[float],
+    last_value: Optional[float],
+) -> bool:
+    """步进式再次提醒判据：首次越线触发一次，之后每再涨/跌 step 个百分点再提醒。
+
+    `last_value` 是上次触发时的收益率；不满足越线条件时由调用方重置为 None。
+    step 未设置或 <=0 时只在首次越线提醒一次。
+    """
+    if not holding_return_triggered(alert_type, ret, threshold):
+        return False
+    if last_value is None:
+        return True
+    step = abs(float(step_pct)) if step_pct else 0.0
+    if step <= 0:
+        return False
+    if alert_type == ALERT_HOLDING_RETURN_UP:
+        return ret - last_value >= step - 1e-9
+    return last_value - ret >= step - 1e-9
 
 
 def drawdown_pct(latest: Optional[float], window_high: Optional[float]) -> Optional[float]:
@@ -172,6 +252,37 @@ def pct_message(name: str, pct: float, threshold: float, as_of: date) -> tuple[s
     body = (
         f'{name} 在 {as_of.isoformat()} 的收盘价较前一交易日跌 {abs(pct):.2f}%，'
         f'越过了你设的 {threshold:.1f}% 阈值。同一份行情只提醒一次，不在次日重复。'
+    )
+    return title, body
+
+
+def rise_message(name: str, pct: float, threshold: float, as_of: date) -> tuple[str, str]:
+    title = f'单日涨幅：{name} {as_of.isoformat()} 涨 {abs(pct):.2f}%（你设的线 {threshold:.1f}%）'
+    body = (
+        f'{name} 在 {as_of.isoformat()} 的收盘价较前一交易日涨 {abs(pct):.2f}%，'
+        f'越过了你设的 {threshold:.1f}% 阈值。同一份行情只提醒一次，不在次日重复。'
+    )
+    return title, body
+
+
+def holding_return_message(
+    name: str,
+    alert_type: str,
+    ret: float,
+    threshold: float,
+    latest: float,
+    cost_price: float,
+    step_pct: Optional[float],
+    as_of: date,
+) -> tuple[str, str]:
+    direction = '涨到' if alert_type == ALERT_HOLDING_RETURN_UP else '跌至'
+    line = f'{threshold:.1f}%' if alert_type == ALERT_HOLDING_RETURN_UP else f'-{threshold:.1f}%'
+    title = f'持有收益率提醒：{name} 当前 {ret:+.2f}%，已{direction}你设的 {line}'
+    step_text = f'之后每再{"涨" if alert_type == ALERT_HOLDING_RETURN_UP else "跌"} {step_pct:.1f} 个百分点会再次提醒。'
+    body = (
+        f'{name} 截至 {as_of.isoformat()} 的最新价 {latest:.4f} 元，持仓加权成本 {cost_price:.4f} 元，'
+        f'持有收益率 {ret:+.2f}%，越过了你设的 {line}。{step_text}'
+        '持有收益率按最新行情与持仓加权成本估算，场外净值更新有 T+1 滞后。'
     )
     return title, body
 

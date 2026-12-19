@@ -22,16 +22,53 @@ from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
+from app.domains.funds.models import Fund, FundType, FundVariety
 from app.domains.watchlist.models import WatchlistAlert, WatchlistItem
 from app.services.alerts import quota as alert_quota
 from app.services.alerts import quotes as prices
 from app.services.alerts import rules
 from app.services.alerts import service as alert_service
 from app.services.display_names import NameIndex
+from app.services.watchlist_service import bare_code_of
 
 
 def _float_or_none(value: Optional[float]) -> Optional[float]:
     return float(value) if value is not None else None
+
+
+def _preset_category(asset_type: Optional[str], type_names: list[str]) -> str:
+    """预设模板分类：stock / mixed / bond（按资产类型 + 场外基金类型名推断）。"""
+    at = (asset_type or '').strip().lower()
+    if at == 'bond':
+        return 'bond'
+    if at in ('stock', 'etf', 'index'):
+        return 'stock'
+    text = ' '.join(n for n in type_names if n)
+    if '债' in text:
+        return 'bond'
+    if any(key in text for key in ('股票', '指数', 'ETF', 'QDII', '联接')):
+        return 'stock'
+    return 'mixed'
+
+
+def _fund_type_names(db: Session, items: list[WatchlistItem]) -> dict[str, list[str]]:
+    """批量取场外基金的（小类, 大类）名称，供预设分类推断；一次 IN 查齐，不做 N+1。"""
+    codes = [
+        bare_code_of(item.symbol) or item.symbol for item in items if (item.asset_type or '').strip().lower() == 'fund'
+    ]
+    if not codes:
+        return {}
+    rows = (
+        db.query(Fund.fund_code, FundType.name, FundVariety.name)
+        .outerjoin(FundType, Fund.fund_type_id == FundType.id)
+        .outerjoin(FundVariety, Fund.fund_variety_id == FundVariety.id)
+        .filter(Fund.fund_code.in_(codes))
+        .all()
+    )
+    names: dict[str, list[str]] = {}
+    for code, type_name, variety_name in rows:
+        names[code] = [n for n in (type_name, variety_name) if n]
+    return names
 
 
 def _quote_payload(quote: Optional[prices.SymbolQuote]) -> dict[str, Any]:
@@ -62,6 +99,8 @@ def list_overview(db: Session, family_id: int) -> dict[str, Any]:
     window_days = int(settings[rules.ALERT_DRAWDOWN]['window_days'] or 60)
 
     quotes = prices.load_quotes(db, [(item.symbol, item.asset_type) for item in items], window_days)
+    holding_costs = alert_service.load_holding_costs(db, family_id)
+    fund_type_names = _fund_type_names(db, items)
     rows = (
         db.query(WatchlistAlert).filter(WatchlistAlert.item_id.in_([item.id for item in items])).all() if items else []
     )
@@ -72,6 +111,11 @@ def list_overview(db: Session, family_id: int) -> dict[str, Any]:
     payload: list[dict[str, Any]] = []
     for item in items:
         item_rules = by_item.get(item.id, {})
+        quote = quotes.get(item.symbol)
+        holding = holding_costs.get(item.symbol)
+        latest = quote.latest if quote else None
+        return_pct = rules.holding_return_pct(latest, holding['cost_price']) if holding else None
+        fund_code = bare_code_of(item.symbol) or item.symbol
         payload.append(
             {
                 'item': {
@@ -80,10 +124,17 @@ def list_overview(db: Session, family_id: int) -> dict[str, Any]:
                     'name': names.display_name(item),
                     'asset_type': item.asset_type,
                     'venue': item.venue,
+                    'preset_category': _preset_category(item.asset_type, fund_type_names.get(fund_code, [])),
                 },
                 'rules': [alert_service.alert_to_dict(r) for r in item_rules.values()],
                 'effective': alert_service.effective_summary(item_rules, settings),
-                'quote': _quote_payload(quotes.get(item.symbol)),
+                'quote': _quote_payload(quote),
+                'holding': {
+                    'has_holding': holding is not None,
+                    'quantity': round(holding['quantity'], 4) if holding else None,
+                    'cost_price': round(holding['cost_price'], 4) if holding else None,
+                    'return_pct': round(return_pct, 2) if return_pct is not None else None,
+                },
                 'has_quote': prices.has_quote(item.asset_type),
             }
         )
