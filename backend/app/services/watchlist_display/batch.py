@@ -543,9 +543,7 @@ class BatchContext:
     def _sync_name_maps(self) -> None:
         """把本 ctx 已预取的字典钉进共享载体（含 `_advisor` / `_manager`，值是 ORM 对象）。"""
         self._name_maps.advisor = {k: (v.name or '') for k, v in self._advisor.items() if getattr(v, 'name', None)}
-        self._name_maps.manager = {
-            k: (v.name or '') for k, v in self._manager.items() if getattr(v, 'name', None)
-        }
+        self._name_maps.manager = {k: (v.name or '') for k, v in self._manager.items() if getattr(v, 'name', None)}
 
     def resolve_item_display_name(self, item: WatchlistItem) -> str:
         """快照优先版展示名（#1508）——与 watchlist_service.resolve_item_display_name 同语义。"""
