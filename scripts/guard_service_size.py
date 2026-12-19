@@ -989,7 +989,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/importer/registry.py": {'lines': 67, 'max_func': 6, 'max_cc': 3},
     "backend/app/services/importer/template_config.py": {'lines': 46, 'max_func': 6, 'max_cc': 2},
     "backend/app/services/importer/utils.py": {'lines': 195, 'max_func': 35, 'max_cc': 8},
-    "backend/app/services/index_metrics.py": {'lines': 411, 'max_func': 69, 'max_cc': 14},
+    # 2026-12-19 411→426 / 69→82 / 14→15（CNB #1767 详情页首屏第一数字锚点，按 --report 实测）：
+    # compute_period_returns 补 close / day_change_pct（日涨跌=昨收→最新，与窗口收益无关），
+    # _empty_returns 同步两字段；max_func/max_cc 随新分支与注释增长。
+    "backend/app/services/index_metrics.py": {'lines': 426, 'max_func': 82, 'max_cc': 15},
     "backend/app/services/index_percentile.py": {'lines': 78, 'max_func': 36, 'max_cc': 12},
     "backend/app/services/index_profile.py": {'lines': 177, 'max_func': 70, 'max_cc': 19},
     "backend/app/services/industry_emotion_service.py": {'lines': 103, 'max_func': 57, 'max_cc': 4},
