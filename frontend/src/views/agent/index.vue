@@ -28,7 +28,10 @@
 <template>
   <div
     class="agent-page"
-    :class="{ 'agent-page--solo': isWide && railCollapsed }"
+    :class="{
+      'agent-page--solo': isWide && railCollapsed,
+      'agent-page--wide': contentWide
+    }"
   >
     <div class="agent-body">
       <!-- 常驻左栏（≥lg）：新对话 + 历史会话。
@@ -70,7 +73,7 @@
           <PageHeaderBar
             class="agent-page__header"
             title="账本精灵"
-            subtitle="查表现、看持仓、问温度"
+            subtitle="持仓、收益与交易流水"
           >
             <template #action>
               <!-- 页头两个动作已下沉到 AgentHeaderActions（会话记录 + 新对话）：
@@ -131,10 +134,17 @@
             :send-disabled="sendDisabled"
             :status-text="statusText"
             :suggestions="suggestions"
+            :model-selection="modelSelection"
+            :model-label="modelLabel"
+            :model-catalog="modelCatalog"
+            :model-load-error="modelLoadError"
+            :model-saving="modelSaving"
             @submit="onSubmit"
             @stop="stopPending"
             @open-capabilities="capabilitiesOpen = true"
             @ask="onAsk"
+            @select-model="onModelSelect"
+            @open-model-settings="onOpenModelSettings"
           />
         </div>
       </section>
@@ -169,8 +179,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { useRoute } from "vue-router";
+import { computed, onActivated, onMounted, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { Plus } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
@@ -183,6 +193,8 @@ import AgentMessageItem from "./components/AgentMessageItem.vue";
 import { useCapabilities } from "./useCapabilities";
 import { useCapabilitySuggestions } from "./useCapabilitySuggestions";
 import { useAgentChat } from "./useAgentChat";
+import { useAgentModels } from "./useAgentModels";
+import type { AgentModelSelectionPayload } from "@/api/agentLlm";
 import { useAgentRail } from "./useAgentRail";
 import { useMediaQuery } from "@/composables/useMediaQuery";
 import {
@@ -219,6 +231,16 @@ const {
   resetSession
 } = useAgentChat();
 
+const {
+  catalog: modelCatalog,
+  saving: modelSaving,
+  loadError: modelLoadError,
+  selection: modelSelection,
+  currentLabel: modelLabel,
+  load: loadModels,
+  select: selectModel
+} = useAgentModels();
+
 /** 输入时浮现能力（#3744）：复用真源清单，防抖+匹配+去重，点击走 onAsk */
 const { suggestions } = useCapabilitySuggestions(input, capabilities, pending);
 
@@ -227,8 +249,15 @@ const composerRef = ref<InstanceType<typeof AgentComposer> | null>(null);
 /** ≥lg 才有常驻左栏（与 _breakpoints.scss 的 lg 同值 64rem） */
 const isWide = useMediaQuery("(min-width: 64rem)");
 
-/** 左栏收/展偏好（默认展开、收起即记住）：实现与理由见 useAgentRail */
-const { railCollapsed, toggle: toggleRail } = useAgentRail();
+/** ≥2xl(1536px)：宽屏档，对话列与内容岛一起放开上限（见 _layout.scss 的 --agent-col-w） */
+const contentWide = useMediaQuery("(min-width: 96rem)");
+
+/** 左栏收/展偏好（随视口自适应、用户点过即锁定）：实现与理由见 useAgentRail。
+ *  判据复用 contentWide 而不是另写一条 max-width：两个断点必须同源，否则
+ *  「默认收起」与「放开列宽」会在 1535/1536 交界处打架。 */
+const { railCollapsed, toggle: toggleRail } = useAgentRail(
+  () => !contentWide.value
+);
 
 /** 页头「新对话」：有内容可清，且左栏没有自带入口（收起 / 窄屏）时才补位 */
 const showHeaderNew = computed(
@@ -289,12 +318,26 @@ function onSessionDeleted(id: string): void {
  * 与仓内惯例一致（inventory 的 ?tab= 同样只读不摘）。
  */
 const route = useRoute();
+const router = useRouter();
+
+function onModelSelect(payload: AgentModelSelectionPayload): void {
+  void selectModel(payload);
+}
+
+function onOpenModelSettings(): void {
+  void router.push("/settings/ai-model");
+}
 
 onMounted(() => {
+  void loadModels();
   const ctx = parseAgentAskQuery(route.query as Record<string, unknown>);
   if (!ctx) return;
   input.value = agentAskPrefill(ctx);
   ElMessage.info(agentAskHint(ctx));
+});
+
+onActivated(() => {
+  void loadModels();
 });
 </script>
 

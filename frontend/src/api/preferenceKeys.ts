@@ -20,7 +20,9 @@ export const PREFERENCE_KEYS = {
   /** 自选表格列显隐 + 顺序（#1337 历史键） */
   WATCHLIST_COLUMN_SETTINGS: "watchlist-column-settings",
   /** 站内提醒偏好：弹窗总开关 / 静音类别 / 轮询间隔（设置中心，2026-12-18） */
-  NOTIFICATION_PUSH_PREFS: "notification-push-prefs"
+  NOTIFICATION_PUSH_PREFS: "notification-push-prefs",
+  /** 账本精灵模型选择（系统 / 免费 / 自定义），由 /api/agent/model-selection/ 读写 */
+  AGENT_MODEL_SELECTION: "agent-model-selection"
 } as const;
 
 export type PreferenceKey =

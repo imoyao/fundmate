@@ -187,4 +187,23 @@ describe("toSignalFeedItems", () => {
       );
     }
   });
+
+  it("按 signal.strategy_code 取策略专属显示名与解释", () => {
+    const valueRows = [
+      item({
+        signals: [
+          signal({
+            strategy_code: "value_investing",
+            action: "reduce",
+            reason: "指数PE 12.34、估值分位 75.0%，不低于 70% 高估线"
+          })
+        ]
+      })
+    ];
+    const row = toSignalFeedItems(valueRows, STRATEGIES, 5).items[0];
+    expect(row.actionDisplay).toBe("估值处于高分位");
+    expect(row.actionExplain).toContain("70%");
+    expect(row.actionLabel).toBe("减仓区间");
+    expect(row.reason).toContain("估值分位 75.0%");
+  });
 });

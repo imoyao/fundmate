@@ -251,7 +251,10 @@ MCP_TOOLS: Dict[str, McpToolSpec] = {
         'wind_index', '指数技术指标', DataScope.PUBLIC_MARKET, '查指数区间涨跌幅/均线等派生指标'
     ),
     'get_index_fundamentals': McpToolSpec(
-        'wind_index', '指数估值', DataScope.PUBLIC_MARKET, '查指数成份股加权 PE/PB/股息率与历史分位'
+        'wind_index',
+        '指数估值',
+        DataScope.PUBLIC_MARKET,
+        '查指数PE/PB/股息率与分位；question 必带指数代码(如 931151.CSI)，模糊行业名会被上游误解析，不确定代码先向用户确认',
     ),
     'get_index_basicinfo': McpToolSpec(
         'wind_index', '指数档案', DataScope.PUBLIC_MARKET, '查指数基本档案（名称/发布机构/基日基点/成份股）'

@@ -57,7 +57,14 @@ from loguru import logger
 
 from app.core import database
 from app.core.exceptions import ErrorCode, SBException
-from app.services.ai_recognizer import cancellation, session_store, thinking_stream, turn_regenerate
+from app.services.ai_recognizer import (
+    cancellation,
+    llm_free_quota,
+    llm_selection,
+    session_store,
+    thinking_stream,
+    turn_regenerate,
+)
 from app.services.ai_recognizer.agent_loop import run_agent
 
 # 事件名（前端按此分派；改名字即改契约）
@@ -132,6 +139,8 @@ def stream_chat_turn(
     family_id: int,
     visible_ledger_ids: List[int],
     regenerate_id: Optional[str] = None,
+    selection=None,
+    free_consumed: bool = False,
 ) -> Iterator[str]:
     """跑一轮对话，产出 SSE 帧文本（``meta`` → ``block``\\* → ``turn``/``error``）。
 
@@ -188,6 +197,8 @@ def stream_chat_turn(
                 on_block=_push_block,
                 on_meta=_emit_meta,
                 regenerate_id=regenerate_id,
+                selection=selection,
+                free_consumed=free_consumed,
             )
             finished['done'] = True
             events.put({'event': EVENT_TURN, 'data': turn})
@@ -243,6 +254,8 @@ def _run_turn(
     on_block,
     on_meta,
     regenerate_id: Optional[str] = None,
+    selection=None,
+    free_consumed: bool = False,
 ) -> dict:
     """工作线程主体：开会话 →（重新生成时摘目标）→ 跑一轮 → 提交 → 返回信封.
 
@@ -252,36 +265,57 @@ def _run_turn(
     ``on_meta(session_id)`` 在会话行就绪后**立刻**回调：首轮新建会话时客户端此刻才
     知道 session_id。提交时机仍由本函数决定（工作线程没有请求级 teardown 边界）。
     """
-    # 非请求上下文（工作线程）→ 独立会话，**提交时机由本函数决定**。
-    with database.user_session() as db:
-        row = session_store.load_or_create(
-            db, session_id=session_id, user_id=user_id, goal=goal, first_message=user_input
-        )
-        on_meta(row.session_id)
-        plan = turn_regenerate.begin(row, regenerate_id) if regenerate_id else None
-        turn = run_agent(
-            user_input=plan.user_text if plan else user_input,
-            session=row,
-            server_ctx={
-                'family_id': family_id,
-                'visible_ledger_ids': list(visible_ledger_ids),
-                # 第三方 skill 工具按调用者身份走自己的凭证/额度（内部键，模型不可伪造）
-                'user_id': user_id,
-            },
-            turn_id=turn_id,
-            thinking_mode=thinking_mode,
-            on_block=on_block,
-            # 本轮首个写点由 run_agent 打点、提交动作留在这里（见其 checkpoint 说明）：
-            # 新会话 INSERT 一 flush 就拿着 SQLite 写锁，而这之后就是秒级到分钟级的
-            # 模型调用——不在写点让出锁，别人的写会排队到 busy_timeout=30s 后报 locked。
-            checkpoint=db.commit,
-        )
-        turn = turn_regenerate.finish(row, plan, turn)
-        # 成功才提交：异常路径下 close() 即回滚 → 「该轮从未发生」，与请求路径
-        # teardown 的回滚口径一致。（本轮开始那次提交已落库，取消 / 异常时由
-        # restore_session 还原为原值后再提交，见其 docstring。）
-        db.commit()
-    return turn
+    # 免费档额度在视图层已消费；这里保证「没真正用掉」时退回且只退一次。
+    refunded = {'done': False}
+
+    def _refund_free() -> None:
+        if free_consumed and not refunded['done']:
+            refunded['done'] = True
+            llm_free_quota.refund_free_quota(user_id)
+
+    try:
+        # 非请求上下文（工作线程）→ 独立会话，**提交时机由本函数决定**。
+        with database.user_session() as db:
+            row = session_store.load_or_create(
+                db, session_id=session_id, user_id=user_id, goal=goal, first_message=user_input
+            )
+            on_meta(row.session_id)
+            plan = turn_regenerate.begin(row, regenerate_id) if regenerate_id else None
+            with llm_selection.bind_selection(selection):
+                try:
+                    turn = run_agent(
+                        user_input=plan.user_text if plan else user_input,
+                        session=row,
+                        server_ctx={
+                            'family_id': family_id,
+                            'visible_ledger_ids': list(visible_ledger_ids),
+                            # 第三方 skill 工具按调用者身份走自己的凭证/额度（内部键，模型不可伪造）
+                            'user_id': user_id,
+                        },
+                        turn_id=turn_id,
+                        thinking_mode=thinking_mode,
+                        on_block=on_block,
+                        # 本轮首个写点由 run_agent 打点、提交动作留在这里（见其 checkpoint 说明）：
+                        # 新会话 INSERT 一 flush 就拿着 SQLite 写锁，而这之后就是秒级到分钟级的
+                        # 模型调用——不在写点让出锁，别人的写会排队到 busy_timeout=30s 后报 locked。
+                        checkpoint=db.commit,
+                    )
+                except Exception:
+                    # 护栏拦截等异常路径：agent_loop 已把 checkpoint 提交的空 assistant 占位还原，
+                    # 这里必须再提交一次，否则还原只停在内存里，空轮次永久留在会话历史。
+                    db.commit()
+                    raise
+            turn = turn_regenerate.finish(row, plan, turn)
+            # 成功才提交：异常路径下 close() 即回滚 → 「该轮从未发生」，与请求路径
+            # teardown 的回滚口径一致。（本轮开始那次提交已落库，取消 / 异常时由
+            # restore_session 还原为原值后再提交，见其 docstring。）
+            db.commit()
+        if isinstance(turn, dict) and turn.get('type') in ('error', 'cancelled'):
+            _refund_free()
+        return turn
+    except Exception:
+        _refund_free()
+        raise
 
 
 def _request_stop(session_id: Optional[str], turn_id: Optional[str]) -> None:

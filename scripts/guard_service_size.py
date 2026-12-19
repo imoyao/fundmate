@@ -659,12 +659,17 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/ai_recognizer/__init__.py": {'lines': 34, 'max_func': 0, 'max_cc': 0},
     # 2026-12-18 #3759 单轮用量元数据：四类出口的 attach 收进 `turn_usage` 模块，
     # 编排层只留 4 处一行调用 ⇒ lines 968→964（收紧；max_func/max_cc 未变）。
-    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 964, 'max_func': 98, 'max_cc': 14},
+    # 2026-12-19 护栏幽灵轮次收拾：try/except 内联压掉原调用块 2 行、新增 1 行 import
+    # ⇒ 964→963（收紧）；还原逻辑下沉新模块 `loop_guard_recovery.py`，本体不增函数。
+    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 963, 'max_func': 97, 'max_cc': 14},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
     "backend/app/services/ai_recognizer/cancellation.py": {'lines': 167, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 35, 'max_func': 6, 'max_cc': 2},
+    # 2026-12-19 OpenRouter 备用兜底：llm.py 211→208（按 --report 收紧）——
+    # 失败分支下沉到 llm_backup.handle_non_stream_failure，非流式不再在 llm 内拼 SBException；
+    # 请求头与 usage.charge 走 llm_providers/usage_stats 统一入口。纯减行，max_func/max_cc 未变。
     "backend/app/services/ai_recognizer/guards.py": {'lines': 194, 'max_func': 21, 'max_cc': 6},
-    "backend/app/services/ai_recognizer/llm.py": {'lines': 211, 'max_func': 86, 'max_cc': 5},
+    "backend/app/services/ai_recognizer/llm.py": {'lines': 208, 'max_func': 86, 'max_cc': 5},
     "backend/app/services/ai_recognizer/mcp_adapter.py": {'lines': 54, 'max_func': 20, 'max_cc': 4},
     "backend/app/services/ai_recognizer/mcp_server.py": {'lines': 82, 'max_func': 9, 'max_cc': 3},
     # 2026-12-18 Agent 表格展示质量：列头/枚举值映射与行变换下沉到新模块
@@ -698,7 +703,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # tool_visibility import（1 行），lines 432→434；tzzb comprehension 补 visibility
     # 传参但仍单行。判定真源在新文件 tool_visibility.py，本文件不含判定逻辑；
     # max_func 34 / max_cc 19 均未变。按 --report 实测回写。
-    "backend/app/services/ai_recognizer/tools_mcp.py": {'lines': 434, 'max_func': 34, 'max_cc': 19},
+    # 2026-12-19 指数估值工具说明补「question 必带指数代码」警示（2026-12-19 真机误解析
+    # 工业指数 882003.WI），ruff 格式把一行 summary 拆成 4 行，434→437；max_func/max_cc 未变。
+    "backend/app/services/ai_recognizer/tools_mcp.py": {'lines': 437, 'max_func': 34, 'max_cc': 19},
     # 2026-11-11 Q3 再平衡参考工具（#3049/#3050）按 --report 实测回写一项：
     # tools.py 619→644（import / TOOLS_METADATA 一项 / register 一行，共 25 行必要接线）。
     # 纯计算与取数已下沉到 services/analytics/rebalance_reference*.py（新文件走
@@ -982,7 +989,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/importer/registry.py": {'lines': 67, 'max_func': 6, 'max_cc': 3},
     "backend/app/services/importer/template_config.py": {'lines': 46, 'max_func': 6, 'max_cc': 2},
     "backend/app/services/importer/utils.py": {'lines': 195, 'max_func': 35, 'max_cc': 8},
-    "backend/app/services/index_metrics.py": {'lines': 411, 'max_func': 69, 'max_cc': 14},
+    # 2026-12-19 #1767 详情页首屏锚点：compute_period_returns 补 close / day_change_pct，
+    # 按 --report 实测回写 411→426 / max_func 69→82 / max_cc 14→15。新增的是首屏「最新点位 +
+    # 当日涨跌」这两个字段的计算与 docstring，纯增量、非职责膨胀（同一函数内计算）。
+    "backend/app/services/index_metrics.py": {'lines': 426, 'max_func': 82, 'max_cc': 15},
     "backend/app/services/index_percentile.py": {'lines': 78, 'max_func': 36, 'max_cc': 12},
     "backend/app/services/index_profile.py": {'lines': 177, 'max_func': 70, 'max_cc': 19},
     "backend/app/services/industry_emotion_service.py": {'lines': 103, 'max_func': 57, 'max_cc': 4},
@@ -1217,11 +1227,17 @@ BASELINE: dict[str, dict[str, int]] = {
     # 零余量冻结，拆分计算必须外置到这里）；diagnosis.py 仅 +2 行（update 一行 + 空表键）。
     "backend/app/services/strategy_engine/behavior_profile.py": {'lines': 513, 'max_func': 116, 'max_cc': 46},
     "backend/app/services/strategy_engine/contracts.py": {'lines': 175, 'max_func': 12, 'max_cc': 5},
-    "backend/app/services/strategy_engine/data_provider.py": {'lines': 360, 'max_func': 75, 'max_cc': 16},
-    "backend/app/services/strategy_engine/diagnosis.py": {'lines': 302, 'max_func': 59, 'max_cc': 20},
+    # 2026-12-19 多策略批次（长期持有/波段/价值投资）按 --report 实测回写：
+    # data_provider +115 行是本地估值供给（`valuation_snapshot`：channel_links 映射 +
+    # 乐咕月频基线现算分位/华泰分位列回退 + 请求内缓存），max_cc 16→18 来自估值加载
+    # 分支、max_func 75 未变；diagnosis +15 行是 `_load_extras` 按策略声明供给估值并
+    # 失败降级、默认供给增多 valuation（max_func/max_cc 未变）；strategies/__init__.py
+    # +12 行是注册并导出 3 个新策略（新文件均走 NEW_FILE_LIMITS，远低于上限）。
+    "backend/app/services/strategy_engine/data_provider.py": {'lines': 475, 'max_func': 75, 'max_cc': 18},
+    "backend/app/services/strategy_engine/diagnosis.py": {'lines': 317, 'max_func': 59, 'max_cc': 20},
     "backend/app/services/strategy_engine/indicators.py": {'lines': 75, 'max_func': 17, 'max_cc': 8},
     "backend/app/services/strategy_engine/registry.py": {'lines': 56, 'max_func': 6, 'max_cc': 3},
-    "backend/app/services/strategy_engine/strategies/__init__.py": {'lines': 13, 'max_func': 0, 'max_cc': 0},
+    "backend/app/services/strategy_engine/strategies/__init__.py": {'lines': 25, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/strategy_engine/strategies/trend.py": {'lines': 107, 'max_func': 61, 'max_cc': 9},
     # 2026-12-01：原 strategy_service.py（build_strategy_overview，123 行）随
     # /asset/tags 下线删除——唯一消费方只有那一页，条目一并从基线移除。
@@ -1487,7 +1503,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 含 user_id）。与 `agent_memory` 同款——新表必须登记，否则 `_validate_schema`
     # 拒绝建库；纯接线、无业务逻辑。新服务 `ai_recognizer/agent_feedback.py`
     # （84/40/7）与新视图端点走 NEW_FILE_LIMITS，max_func/max_cc 未变。
-    "backend/app/core/db_factory.py": {'lines': 1110, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-19 AI 模型 BYOK：再登记 user_llm_configs（user 域，含 user_id、密钥密文），
+    # 1110→1111。纯新表登记、无业务逻辑，max_func/max_cc 未变（63/15）。
+    "backend/app/core/db_factory.py": {'lines': 1111, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

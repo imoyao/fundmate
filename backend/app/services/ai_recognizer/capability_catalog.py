@@ -43,12 +43,18 @@ GROUP_MACRO = 'macro'  # 宏观与市场温度
 GROUP_ANALYSIS = 'analysis'  # 分析框架（Skill）
 GROUP_EXTERNAL = 'external'  # 外部数据（连接器 / MCP）
 
+#: 分组**展示名**用「用户要做什么」而不是「工具属于哪个域」（2026-12-19）。
+#: 旧的「账户与市场 / 单只基金 / 宏观与市场 / 分析框架 / 外部数据」是数据源视角：
+#: 用户想的是「我的钱怎么样了」，分组想的是「这条工具挂在哪个域」。实测 40 项能力
+#: 里 14 项外部数据源（万得 / 天天 / 华泰 / 易方达 / 南方 / 华宝）挤在一节，
+#: 名称又全是厂商名，翻起来像接口文档。
+#: 只改展示名，**不动 group key**：key 是 API 契约，前端 GROUP_ORDER 与域表都按它走。
 GROUP_LABELS: dict[str, str] = {
-    GROUP_ACCOUNT: '账户与市场',
-    GROUP_FUND: '单只基金',
-    GROUP_MACRO: '宏观与市场',
+    GROUP_ACCOUNT: '查我的账',
+    GROUP_FUND: '查某只基金',
+    GROUP_MACRO: '看市场',
     GROUP_ANALYSIS: '分析框架',
-    GROUP_EXTERNAL: '外部数据',
+    GROUP_EXTERNAL: '外部数据源',
 }
 
 #: 工具域 → 对外分组。

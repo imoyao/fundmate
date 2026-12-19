@@ -46,7 +46,7 @@ const {
         }}</span>
       </button>
     </div>
-    <span class="mode-hint">文件从哪个平台导出，就选哪个</span>
+    <span class="mode-hint">已按账户类型优先排列模板，可手动更换</span>
   </div>
 </template>
 

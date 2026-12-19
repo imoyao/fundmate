@@ -122,6 +122,7 @@ useSyncedPreference<T>(opts: {
 | 键 | 本地存储 | 改动文件 | 备注 |
 |---|---|---|---|
 | `notification-push-prefs` | localStorage（同名） | `composables/useNotificationPush.ts` | 站内弹窗提醒的开关 / 静音类别 / 间隔（2026-12-18，源 CNB #1684） |
+| `agent-model-selection` | 无（前端不缓存，服务端唯一真相源） | 后端 `services/ai_recognizer/llm_user_config.py`（`/api/agent/model-selection/` 读写） | 账本精灵模型选择：`{kind: system}` / `{kind: openrouter_free, model}` / `{kind: custom, config_id}`（2026-12-19） |
 | `explore-auth-guide-dismissed` | localStorage（同名，从 VueUse useLocalStorage 改为共享 composable） | `views/explore/index.vue` | banner 仅登录态显示，服务端存储语义成立 |
 | `watchlist-index-bar-selection` | localforage（同名） | `views/asset/watchlist/composables/useIndexBarSelection.ts` | 「读不到≠用户选了默认、不落盘」等既有防护全部保留 |
 

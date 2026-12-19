@@ -94,8 +94,8 @@ export function useSignalRows(
           strategy_code: signal.strategy_code,
           action: signal.action,
           strategy: strategyName(strategies(), signal.strategy_code),
-          display: actionDisplay(signal.action),
-          explain: actionExplain(signal.action),
+          display: actionDisplay(signal.action, signal.strategy_code),
+          explain: actionExplain(signal.action, signal.strategy_code),
           since: stateSinceText(signal.state_since, signal.action),
           reason: humanizeReason(signal.reason)
         })),

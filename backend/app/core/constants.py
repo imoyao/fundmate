@@ -38,7 +38,6 @@ SOURCE_VERSION_V2_RECALC = 'v2_recalc'
 # 单一权威定义已收口到 app/core/asset_types.ASSET_TYPE_LABELS（本文件顶部已从该处 import，别名 TYPE_LABELS）；
 # bond 已澄清为「可转债」。新增 / 修改类型标签请改 asset_types.py，勿在此手写。
 
-
 LEDGER_TYPE_LABELS = {
     'bank': '银行账户',
     'stock': '证券账户',
@@ -58,9 +57,7 @@ MARKET_LABELS = {
     'CRYPTO': '虚拟币',
     'SH': '沪市',
     'SZ': '深市',
-    # 北交所（源 CNB #1684 四轮）：watchlist.market 存的就是 SH/SZ/BJ 命名空间，
-    # 缺 BJ ⇒ marketLabel('BJ') 回显原键（`BJ` 直接排版上屏），与 #1969 P0 同形。
-    'BJ': '北交所',
+    'BJ': '北交所',  # 源 CNB #1684：marketLabel 缺 BJ 会回显原键
     'HK': '港股',
     'COMMODITY': '大宗商品',
     # 指数名录三源合并（#1365）：中证/国证专属代码的命名空间前缀

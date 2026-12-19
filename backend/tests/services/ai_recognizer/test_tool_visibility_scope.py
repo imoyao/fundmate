@@ -170,17 +170,30 @@ def test_trading_behavior_excludes_invisible_ledger(client, db):
 # ── 集合型：自选摘要（同一标的跨账户合计） ─────────────────────────────────
 
 
-def test_watchlist_overview_market_value_excludes_invisible_ledger(client, db):
+def test_watchlist_home_summary_market_value_excludes_invisible_ledger(client, db):
     """同一只票在两个账户都有仓位：合计市值必须只含可见账户的那一半."""
     shared_id, private_id = _two_ledgers(db)
     _buy(client, shared_id, '000001', price=1.0, quantity=100)  # 100 元
     _buy(client, private_id, '000001', price=1.0, quantity=100)  # 同一标的再 100 元
 
-    r = ToolExecutor.run('get_watchlist_overview', {}, {'family_id': 1, 'visible_ledger_ids': [shared_id]})
+    r = ToolExecutor.run('get_watchlist_home_summary', {}, {'family_id': 1, 'visible_ledger_ids': [shared_id]})
     assert r['status'] == 'success'
     rows = [item for item in r['data']['items'] if item['symbol'] == 'SZ000001']
     assert rows, '买入即入自选：应有该标的'
     assert rows[0]['position_market_value'] == 100.0, '过滤前是 200，泄露的正是这 100'
+
+
+def test_list_watchlist_market_value_excludes_invisible_ledger(client, db):
+    """换成完整清单工具也不能泄露：市值仍按可见账户收窄，标的清单本身不筛。"""
+    shared_id, private_id = _two_ledgers(db)
+    _buy(client, shared_id, '000001', price=1.0, quantity=100)  # 100 元
+    _buy(client, private_id, '000001', price=1.0, quantity=100)  # 同一标的再 100 元
+
+    r = ToolExecutor.run('list_watchlist', {}, {'family_id': 1, 'visible_ledger_ids': [shared_id]})
+    assert r['status'] == 'success', r.get('msg')
+    rows = [item for item in r['data']['items'] if item['symbol'] == 'SZ000001']
+    assert rows, '买入即入自选'
+    assert rows[0]['position_market_value'] == 100.0
 
 
 # ── 门控型：三个工具在部分可见时明说不可用 ─────────────────────────────────

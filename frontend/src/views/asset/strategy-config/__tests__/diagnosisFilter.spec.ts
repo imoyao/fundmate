@@ -86,6 +86,23 @@ describe("PRD 4.2：区间状态词（5 行）", () => {
     expect(ACTION_EXPLAINS.buy).toContain("20 日线");
     expect(ACTION_EXPLAINS.buy).toContain("60 日线");
   });
+
+  it("多策略按 strategyCode 取各自文案；未传保持趋势口径，未知策略退回契约词", () => {
+    expect(actionDisplay("reduce", "trend_following")).toBe(
+      "跌破短期线、长期线上方"
+    );
+    expect(actionDisplay("reduce", "long_term_hold")).toBe("回撤超过检查线");
+    expect(actionDisplay("buy", "swing_trading")).toBe("低于区间下沿");
+    expect(actionDisplay("reduce", "value_investing")).toBe("估值处于高分位");
+    expect(actionExplain("watch", "value_investing")).toContain("估值分位");
+    expect(actionExplain("reduce", "swing_trading")).toContain("120");
+    // 不传 strategyCode：兼容旧调用
+    expect(actionDisplay("sell")).toBe("跌破长期线");
+    expect(actionExplain("sell")).toContain("60 日线");
+    // 未知策略不借用趋势策略文案
+    expect(actionDisplay("reduce", "no_such_strategy")).toBe("减仓区间");
+    expect(actionExplain("reduce", "no_such_strategy")).toBe("");
+  });
 });
 
 describe("PRD 4.1：行为画像指标（6 行名称 + 5 行解释）", () => {

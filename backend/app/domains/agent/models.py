@@ -165,3 +165,31 @@ class AgentFeedback(Base, PrimaryKeyMixin, TimestampMixin):
     session_id = Column(String(36), nullable=False, index=True, comment='所属会话 id（冗余业务键，不建 SQL FK）')
     message_id = Column(String(64), nullable=False, comment='消息稳定 id（前端 ChatMessage.id，#3757）')
     rating = Column(String(8), nullable=False, comment='二元评价：like / dislike')
+
+
+class UserLlmConfig(Base, PrimaryKeyMixin, TimestampMixin):
+    """用户自定义 LLM 配置（BYOK，2026-12-19）：OpenAI 兼容厂商 + 模型 + 加密 Key。
+
+    归 user 域（含 user_id），须同步登记 ``DATA_DOMAIN_REGISTRY``。Key 只存 Fernet
+    密文（``LLM_CREDENTIAL_KEY``），接口与日志只露末 4 位；Base URL 保存前经 SSRF
+    校验（https + 解析到公网地址），见 ``services/ai_recognizer/llm_user_config.py``。
+    """
+
+    __tablename__ = 'user_llm_configs'
+    __table_args__ = (UniqueConstraint('user_id', 'name', name='uq_user_llm_configs_user_name'),)
+
+    user_id = Column(
+        Integer,
+        ForeignKey('users.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+        comment='归属用户（配置不跨用户共享）',
+    )
+    name = Column(String(40), nullable=False, comment='展示名（用户自定义标签）')
+    base_url = Column(String(300), nullable=False, comment='OpenAI 兼容根地址（https，已规范化）')
+    model_id = Column(String(128), nullable=False, comment='模型 ID（原样传给上游）')
+    api_key_cipher = Column(Text, nullable=False, comment='Fernet 密文，严禁明文落库')
+    key_version = Column(Integer, nullable=False, default=1, comment='加密密钥版本（轮换用）')
+    supports_response_format = Column(
+        Boolean, nullable=False, default=False, comment='是否支持 response_format（默认不发，避免 400）'
+    )
