@@ -456,7 +456,8 @@ test.describe("消息中心 · 列表 UI（notifications-ia §7.3 / §8）", () 
     await row.getByRole("button", { name: "标为已读" }).click();
 
     await expect(page.locator("#notice-row-9002")).toHaveCount(0);
-    expect(stub.markedIds).toContain(9002);
+    // 行消失是乐观更新（先改本地再打接口），PATCH 可能仍在途中——等它落到桩上再断言。
+    await expect.poll(() => stub.markedIds.includes(9002)).toBe(true);
     // 单条已读不是批量已读
     expect(stub.readAllCalls).toBe(0);
   });
@@ -466,7 +467,7 @@ test.describe("消息中心 · 列表 UI（notifications-ia §7.3 / §8）", () 
     const stub = await stubApi(page);
     await page.goto("/#/notifications", { waitUntil: "commit" });
 
-    const action = page.locator(".notice-page__action");
+    const action = page.getByRole("button", { name: /全部已读 \d+/ });
     await expect(action).toHaveText("全部已读 2", { timeout: 120_000 });
     await action.click();
 
@@ -492,7 +493,7 @@ test.describe("消息中心 · 列表 UI（notifications-ia §7.3 / §8）", () 
     await stubApi(page, { todo: 0 });
     await page.goto("/#/notifications", { waitUntil: "commit" });
 
-    const action = page.locator(".notice-page__action");
+    const action = page.getByRole("button", { name: /全部已读 \d+/ });
     await expect(action).toHaveText("全部已读 2", { timeout: 120_000 });
     await action.click();
 
