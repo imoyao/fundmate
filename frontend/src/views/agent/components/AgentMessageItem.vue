@@ -76,15 +76,24 @@
         {{ message.content }}
       </div>
 
-      <div v-if="message.data" class="msg__metrics">
-        <div v-for="(val, key) in message.data" :key="key" class="msg__metric">
-          <span class="msg__metric-key">{{ key }}</span>
-          <span class="msg__metric-val">{{ String(val) }}</span>
-        </div>
-      </div>
+      <AgentMessageMetrics v-if="message.data" :data="message.data" />
 
-      <!-- 动作条（#3757）：空消息不摆一个点不动的按钮；思考态在 v-else 分支外 -->
-      <AgentMessageActions v-if="copyText" :text="copyText" />
+      <!-- 用量小字（#3759）：本轮 + 本次会话；无数据时整条不渲染（不显示 0） -->
+      <AgentMessageUsage
+        v-if="message.usage"
+        :usage="message.usage"
+        :session-tokens="message.sessionTokens"
+      />
+
+      <!-- 动作条（#3757 复制 / #3758 赞踩）：空消息不摆一个点不动的按钮；
+           赞踩只对 assistant 有（提问与错误气泡不该被评价）；思考态在 v-else 分支外 -->
+      <AgentMessageActions
+        v-if="copyText || feedbackable"
+        :text="copyText"
+        :message-id="message.id"
+        :session-id="sessionId"
+        :feedbackable="feedbackable"
+      />
     </template>
   </div>
 </template>
@@ -100,6 +109,8 @@ import {
 } from "../agentChatFormat";
 import type { ChatMessage } from "../agentChatFormat";
 import AgentMessageActions from "./AgentMessageActions.vue";
+import AgentMessageMetrics from "./AgentMessageMetrics.vue";
+import AgentMessageUsage from "./AgentMessageUsage.vue";
 import AgentThinkingPanel from "./AgentThinkingPanel.vue";
 
 defineOptions({ name: "AgentMessageItem" });
@@ -110,8 +121,10 @@ const props = withDefaults(
     message?: ChatMessage | null;
     /** 思考中（与消息共用 .msg* 样式，故同组件不同变体） */
     pending?: boolean;
+    /** 所属会话 id（#3758）：反馈提交要带它做归属校验；未落库前可为空 */
+    sessionId?: string | null;
   }>(),
-  { message: null, pending: false }
+  { message: null, pending: false, sessionId: null }
 );
 
 /** 思考态在语义上属于助手一方（角色标签 / 头像都按 assistant 走） */
@@ -141,6 +154,9 @@ const icon = computed(() =>
 const copyText = computed(() =>
   props.message ? messageToCopyText(props.message) : ""
 );
+
+/** 赞踩只对 assistant 消息给出：问「答得好不好」，提问与错误气泡不在评价范围 */
+const feedbackable = computed(() => props.message?.role === "assistant");
 </script>
 
 <style lang="scss" scoped>
@@ -339,34 +355,6 @@ const copyText = computed(() =>
   margin: var(--space-2) 0 0;
   font-size: var(--text-label);
   color: var(--text-tertiary);
-}
-
-.msg__metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: 2px;
-}
-
-.msg__metric {
-  display: inline-flex;
-  gap: 6px;
-  align-items: baseline;
-  padding: 4px 12px;
-  font-size: var(--text-small);
-  background-color: var(--bg-subtle);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-}
-
-.msg__metric-key {
-  color: var(--text-tertiary);
-}
-
-.msg__metric-val {
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
 }
 
 @keyframes chat-ellipsis {

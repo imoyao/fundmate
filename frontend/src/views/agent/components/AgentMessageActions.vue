@@ -1,32 +1,93 @@
 <!--
-  消息动作条（#3757 P0）：目前只有「复制」。
+  消息动作条（#3757 P0 复制；#3758 P1 赞踩反馈）。
   独立成组件的理由与 AgentThinkingPanel 相同：AgentMessageItem 已逼近 check_vue_size
-  的 400 行门禁，而动作条自带成功态与计时器，塞进去会顶破阈值。
-  反馈是**就地**的（图标短暂变勾），不弹 toast——对话流里的 toast 会打断阅读。
+  的 400 行门禁，而动作条自带成功态、计时器与反馈提交，塞进去会顶破阈值。
+  两个动作都是**就地**反馈（图标变勾 / 按钮置亮），不弹 toast——对话流里的 toast
+  会打断阅读。
+
+  赞踩为什么是「互斥切换 + 幂等提交」：
+  - 服务端唯一键是 (user_id, message_id)，同一条消息重复提交只会改那一行；
+  - 用户点错了再点另一个 ⇒ 改同一行的取值（不是新增一条），故前端只需维护
+    `rating` 这一份就地状态，提交成功后按服务端回填；
+  - 失败回滚到点之前的值：乐观更新只为了让置亮即时发生，不能把失败也留在界面上。
+
+  只对 assistant 消息出按钮（`feedbackable`）：模型答得对不对是这条反馈要问的事，
+  用户自己的提问与错误气泡不该被「点赞」。
 -->
 <template>
-  <button
-    class="msg-action"
-    type="button"
-    :aria-label="copied ? '已复制' : '复制'"
-    :title="copied ? '已复制' : '复制'"
-    @click="copy"
-  >
-    <el-icon><component :is="copied ? CircleCheck : CopyDocument" /></el-icon>
-  </button>
+  <div class="msg-actions">
+    <button
+      class="msg-action"
+      type="button"
+      :aria-label="copied ? '已复制' : '复制'"
+      :title="copied ? '已复制' : '复制'"
+      @click="copy"
+    >
+      <el-icon><component :is="copied ? CircleCheck : CopyDocument" /></el-icon>
+    </button>
+
+    <template v-if="feedbackable">
+      <button
+        class="msg-action msg-action--rate"
+        :class="{ 'msg-action--on': rating === 'like' }"
+        data-action="feedback-like"
+        type="button"
+        :aria-label="rating === 'like' ? '已点赞' : '有用'"
+        :title="rating === 'like' ? '已点赞' : '有用'"
+        :aria-pressed="rating === 'like'"
+        :disabled="busy"
+        @click="rate('like')"
+      >
+        <svg class="msg-action__svg" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M7 10.5 11 4a2 2 0 0 1 2.9 2.3L13 10h5.1a2 2 0 0 1 2 2.3l-1.1 6a2 2 0 0 1-2 1.7H7m0-9.5v9.5m0-9.5H4v9.5h3"
+          />
+        </svg>
+      </button>
+      <button
+        class="msg-action msg-action--rate"
+        :class="{ 'msg-action--on': rating === 'dislike' }"
+        data-action="feedback-dislike"
+        type="button"
+        :aria-label="rating === 'dislike' ? '已点踩' : '没用'"
+        :title="rating === 'dislike' ? '已点踩' : '没用'"
+        :aria-pressed="rating === 'dislike'"
+        :disabled="busy"
+        @click="rate('dislike')"
+      >
+        <svg class="msg-action__svg" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M17 13.5 13 20a2 2 0 0 1-2.9-2.3L11 14H5.9a2 2 0 0 1-2-2.3l1.1-6A2 2 0 0 1 7 4h10m0 9.5V4m0 9.5h3V4h-3"
+          />
+        </svg>
+      </button>
+    </template>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from "vue";
+import { onBeforeUnmount, ref, watch } from "vue";
 import { CircleCheck, CopyDocument } from "@element-plus/icons-vue";
+import { ElMessage } from "element-plus";
 import { copyTextToClipboard } from "@/directives/copy";
+import { submitAgentFeedback } from "@/api/agent";
+import type { AgentFeedbackRating } from "@/api/agent";
 
 defineOptions({ name: "AgentMessageActions" });
 
-const props = defineProps<{
-  /** 复制文本：由父级用 messageToCopyText 生成，口径与屏幕答案一致 */
-  text: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    /** 复制文本：由父级用 messageToCopyText 生成，口径与屏幕答案一致 */
+    text: string;
+    /** 消息稳定 id（#3757）：反馈的唯一键之一，服务端不落消息 id */
+    messageId?: string;
+    /** 当前会话 id：服务端据此做归属校验（他人 / 不存在 404） */
+    sessionId?: string | null;
+    /** 是否展示赞踩（仅 assistant 消息） */
+    feedbackable?: boolean;
+  }>(),
+  { messageId: "", sessionId: null, feedbackable: false }
+);
 
 const copied = ref(false);
 let resetTimer: ReturnType<typeof setTimeout> | undefined;
@@ -40,12 +101,50 @@ function copy(): void {
   }, 2000);
 }
 
+/** 就地反馈态：null = 还没表态（服务端无记录），like / dislike = 已表态 */
+const rating = ref<AgentFeedbackRating | null>(null);
+/** 提交中：防连点（同一按钮连点不该发两次请求） */
+const busy = ref(false);
+
+/** 消息换了（同一组件实例被复用）或会话切了 ⇒ 回到未表态，避免把上一条的状态带过来 */
+watch(
+  () => [props.messageId, props.sessionId],
+  () => {
+    rating.value = null;
+  }
+);
+
+async function rate(next: AgentFeedbackRating): Promise<void> {
+  if (busy.value || !props.messageId || !props.sessionId) return;
+  const previous = rating.value;
+  rating.value = next;
+  busy.value = true;
+  try {
+    await submitAgentFeedback({
+      session_id: props.sessionId,
+      message_id: props.messageId,
+      rating: next
+    });
+  } catch {
+    rating.value = previous;
+    ElMessage.error("反馈提交失败，请稍后重试");
+  } finally {
+    busy.value = false;
+  }
+}
+
 onBeforeUnmount(() => {
   if (resetTimer) clearTimeout(resetTimer);
 });
 </script>
 
 <style lang="scss" scoped>
+.msg-actions {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+}
+
 .msg-action {
   display: inline-flex;
   align-items: center;
@@ -69,5 +168,26 @@ onBeforeUnmount(() => {
     outline: 1px solid var(--brand-700);
     outline-offset: 1px;
   }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+}
+
+/* 已表态：置亮到品牌色（互斥——另一个按钮回到常态色） */
+.msg-action--on {
+  color: var(--brand-700);
+  background-color: var(--brand-100);
+}
+
+.msg-action__svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 </style>

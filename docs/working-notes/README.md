@@ -171,6 +171,7 @@
 | 卡片 | 行 | 标记 | 摘要 |
 |:---|---:|:---:|---|
 | [agent-skill-integration-and-framework-evaluation-2026-12-17](./agent-skill-integration-and-framework-evaluation-2026-12-17.md) | 700 | — | 结论速览：天天基金不是本地目录按需加载，而是服务端 ttskill 网关（43 个业务包 / Agent 只见 6 个只读工具）；含 fund-guy 数据可行性、Skill 层实现规格、框架评审核实与交付形态评估 |
+| [agent-framework-migration-evaluation-2026-12-18](./agent-framework-migration-evaluation-2026-12-18.md) | 190 | — | 第二次评估：T1~T5 / S1~S4 九条触发条件逐条实测未命中，维持自写主循环；FastAPI 迁移独立评估（异步理由不成立）；三份框架中立契约落 `framework_contract.py`（消息信封 / 工具三键+三锚点 / 状态中断） |
 | [agent-guardrail-layer-design-2026-08-17](./agent-guardrail-layer-design-2026-08-17.md) | 148 | ✅ 📌 | 账本精灵（对话 Agent）要对用户账本做「查询 / 表现分析 / 行为解读 / 快速记账」。其最大风险不是技术，而 |
 | [agent-issues-2026-08-17](./agent-issues-2026-08-17.md) | 182 | ✅ 📌 | 标题：feat(guard): ai_recognizer/safety 包骨架 + L3 输出词法过滤 |
 | [win-local-pytest-env-prereqs-2026-09-27](./win-local-pytest-env-prereqs-2026-09-27.md) | 73 | ✅ | 1. .env 不入库（gitignored），CI 上没有 TURSO_DATABASE_URL → for_ap |

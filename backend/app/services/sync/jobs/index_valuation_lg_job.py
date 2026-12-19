@@ -9,6 +9,7 @@
 覆盖范围以 ``LG_TARGETS`` 显式白名单为准（乐咕实测仅 9 个宽基有源）；无源指数
 （中证A500 / 中证2000 等）由 adapter 返回空、本 Job 静默跳过，分位由读路径降级
 为 None——**不**静默退化为全库扫描（数据策略硬约束 §3）。
+#3600：adapter 把「无覆盖」识别为合法空返回 []，真失败抛异常；逐目标记 errors / skipped。
 """
 
 from datetime import date, timedelta
@@ -55,9 +56,14 @@ class IndexValuationLgSyncJob(SyncJob):
         cutoff = date.today() - timedelta(days=PERCENTILE_WINDOW_DAYS)
         out: List[dict] = []
         for code in codes:
-            rows = self.adapter.fetch_index_pe_lg(code)
+            try:
+                rows = self.adapter.fetch_index_pe_lg(code)
+            except Exception as e:  # noqa: BLE001 - 单只失败不拖垮整批（#3600）
+                self.stats.setdefault('errors', []).append({'target': code, 'stage': 'lg_pe', 'reason': str(e)})
+                continue
             if not rows:
-                logger.info(f'指数 {code} 乐咕无覆盖，跳过')
+                self.stats.setdefault('skipped_targets', []).append(code)
+                logger.info(f'指数 {code} 乐咕无覆盖（合法空），跳过')
                 continue
             kept = [r for r in rows if r.get('trade_date') and r['trade_date'] >= cutoff]
             out.extend(kept)

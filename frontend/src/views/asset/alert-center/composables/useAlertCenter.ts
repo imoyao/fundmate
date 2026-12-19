@@ -1,0 +1,163 @@
+/**
+ * 提醒中心取数与页面状态（源 CNB #1684）。
+ *
+ * 三件事分开：① 拉一览（只读，不触发扫描）② 改家庭默认 ③ 改单标的规则。
+ * 写动作成功后**重拉一次**（家庭默认改了会影响所有「沿用默认」的标的，前端不复算）。
+ */
+import { computed, reactive, ref } from "vue";
+import {
+  getAlertOverview,
+  patchAlert,
+  updateAlertSettings,
+  upsertItemAlert,
+  type WatchlistAlertOverviewRow,
+  type WatchlistAlertType,
+  type WatchlistMagnitudeType
+} from "@/api/watchlistAlerts";
+import { summarizeRules } from "../alertCenterModel";
+
+export function useAlertCenter() {
+  const rows = ref<WatchlistAlertOverviewRow[]>([]);
+  const loading = ref(false);
+  const saving = ref(false);
+  const failed = ref(false);
+  /** 只看「已设提醒」的标的（默认 = 全部自选都列，没设过的也能在这里就地设） */
+  const onlyConfigured = ref(false);
+  /** 已展开的标的 id 集合（`item.id`） */
+  const expanded = ref<number[]>([]);
+
+  /** 家庭默认草稿（两个幅度类；到价是逐标的，不在默认里） */
+  const family = reactive({
+    CHANGE_PCT: { is_enabled: false, threshold_value: 5 },
+    DRAWDOWN: { is_enabled: false, threshold_value: 10, window_days: 60 }
+  });
+
+  const configuredCount = computed(
+    () =>
+      rows.value.filter(r => summarizeRules(r.rules, r.effective).length > 0)
+        .length
+  );
+
+  const visibleRows = computed(() =>
+    onlyConfigured.value
+      ? rows.value.filter(r => summarizeRules(r.rules, r.effective).length > 0)
+      : rows.value
+  );
+
+  function fillFamilyFrom(
+    settings: {
+      alert_type: string;
+      is_enabled: boolean;
+      threshold_value: number;
+      window_days: number | null;
+    }[]
+  ) {
+    for (const item of settings) {
+      if (item.alert_type === "CHANGE_PCT") {
+        family.CHANGE_PCT.is_enabled = item.is_enabled;
+        family.CHANGE_PCT.threshold_value = item.threshold_value;
+      }
+      if (item.alert_type === "DRAWDOWN") {
+        family.DRAWDOWN.is_enabled = item.is_enabled;
+        family.DRAWDOWN.threshold_value = item.threshold_value;
+        family.DRAWDOWN.window_days = item.window_days ?? 60;
+      }
+    }
+  }
+
+  async function load(): Promise<void> {
+    loading.value = true;
+    failed.value = false;
+    try {
+      const { data } = await getAlertOverview();
+      rows.value = data.items;
+      fillFamilyFrom(data.settings);
+    } catch {
+      failed.value = true;
+    } finally {
+      loading.value = false;
+    }
+  }
+
+  async function saveFamilyDefaults(): Promise<boolean> {
+    saving.value = true;
+    try {
+      await updateAlertSettings([
+        {
+          alert_type: "CHANGE_PCT" as WatchlistMagnitudeType,
+          is_enabled: family.CHANGE_PCT.is_enabled,
+          threshold_value: family.CHANGE_PCT.threshold_value,
+          window_days: null
+        },
+        {
+          alert_type: "DRAWDOWN" as WatchlistMagnitudeType,
+          is_enabled: family.DRAWDOWN.is_enabled,
+          threshold_value: family.DRAWDOWN.threshold_value,
+          window_days: family.DRAWDOWN.window_days
+        }
+      ]);
+      await load();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      saving.value = false;
+    }
+  }
+
+  async function saveItemRule(
+    itemId: number,
+    alertType: WatchlistAlertType,
+    threshold: number,
+    isActive: boolean
+  ): Promise<boolean> {
+    saving.value = true;
+    try {
+      await upsertItemAlert(itemId, {
+        alert_type: alertType,
+        threshold_value: threshold,
+        is_active: isActive
+      });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      saving.value = false;
+    }
+  }
+
+  /**
+   * 只改启停（`PATCH`）：已存在的规则关掉时走这条，**不清 `last_triggered_at`**。
+   * 若走 upsert，到价线的「已触发过」记录会被抹掉（与抽屉区块 `savePrice` 同一口径）。
+   */
+  async function setRuleActive(
+    alertId: number,
+    isActive: boolean
+  ): Promise<boolean> {
+    saving.value = true;
+    try {
+      await patchAlert(alertId, { is_active: isActive });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      saving.value = false;
+    }
+  }
+
+  return {
+    rows,
+    family,
+    loading,
+    saving,
+    failed,
+    onlyConfigured,
+    expanded,
+    configuredCount,
+    visibleRows,
+    load,
+    saveFamilyDefaults,
+    saveItemRule,
+    setRuleActive
+  };
+}

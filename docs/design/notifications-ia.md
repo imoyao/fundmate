@@ -286,3 +286,43 @@ class MessageSpec:
 - **站外推送**（APP / 微信 / 邮件）：#508，仍不做；
 - **不新增后端端点**：复用既有 `GET /api/notifications/`（未读口径与消息盒同源，不另算一套）；
 - **不新增通知类别**：静音按既有 `NotificationCategory` 五档，不另造分类。
+
+## 12. 提醒中心（统一管理与配置，源 CNB #1684）
+
+> 用户 2026-12-18：「配置价格提醒消息的入口我没有看到啊，没有配置中心吗？」
+> 「当然要做了。需要可以统一管理和配置。UI 做精致一点。遵循 design.md 的设计规范。」
+> 这条是 §11 的续篇：§11 做的是「消息怎么提醒我（弹窗）」；本节做的是
+> 「提醒什么（阈值）」的统一入口 —— 两件事刻意分开，互不吞并。
+
+### 12.1 补的是哪一块缺口
+
+| 层 | 此前 | 现在（本节） |
+|---|---|---|
+| 家庭默认（`watchlist_alert_settings`） | 藏在「打开某只标的抽屉 → 默认设置」里，要走到一只标的才能改全局 | 提醒中心页顶「默认设置」区，**一页直接改** |
+| 逐标的规则（`watchlist_alerts`） | 只能一只只进抽屉设 | 同一页列出**全部自选**，逐只展开就地设 |
+| 「距现价多远」 | 界面只显示绝对价 | 每条生效规则下方一句距离（到价 / 跌幅 / 回撤三类口径分写） |
+| 扫描触发 | 只挂 `GET /api/watchlist/alerts/`（前端零调用方）⇒ **配了也不会响** | 新增 `watchlist_alert` 日跑 job，`_JOB_TEMPLATES` / `REST_DAY_JOB_NAMES` / 执行计划 / 编排器四处登记 |
+
+### 12.2 两处刻意的边界
+
+1. **不新增顶级菜单**：`routeRankGuard.spec.ts` 把侧边栏可见项逐个钉死。提醒中心是
+   `showLink: false` 的 hidden 路由 `/asset/alert-center`，入口在自选页图标区
+   （与「自选体检」同一模式）与抽屉的提醒区块。
+2. **一览端点只读**：`GET /api/watchlist/alerts/overview/` **不扫描、不写库**。
+   扫描交给 `watchlist_alert` job（每日 22:20，晚于净值 21:30 / 现价 22:15）；
+   页面加载不该触发写 —— 这是与既有 `/alerts/`「读时顺带扫描」那条路径的分工。
+
+### 12.3 判据
+
+| 判据 | 用例 |
+|---|---|
+| 距离文案 / 方向 / 边界（无现价 null、已触及、已越过） | `frontend/src/views/asset/alert-center/__tests__/alertCenterModel.spec.ts`（23 例） |
+| 接线（路由 hidden、自选页入口、抽屉入口、走只读 overview、页面渲染距离） | `.../alertCenterWiring.spec.ts`（5 例） |
+| job 逐家庭事务 / 幂等 / 空库 / 截断 / 四处登记 | `backend/tests/services/test_watchlist_alert_job.py`（7 例） |
+| overview 端点只读（不产生通知、规则不被停用）、家庭隔离、无行情品类 | `backend/tests/domains/test_watchlist_alerts.py` 末尾 3 例 |
+
+### 12.4 明确不做
+
+- **不做站外推送**（#508 保持未做）；
+- **不做实时行情异动监控 / 智能预警**：本仓只有日频收盘数据；
+- **不预置「涨到 +15% 就卖」这类产品建议**：阈值一律由用户自定，文案只说「你设的线」。
