@@ -84,11 +84,13 @@ defineExpose({ focus });
     color: var(--text-primary); /* 正文为主黑，形成排版层 */
   }
 
-  /* 示例纯文本化：仅等宽字体 + 品牌红字色，不加背景块/边框（聚焦靠留白与色彩层级） */
+  /* 示例纯文本化：仅等宽字体 + 品牌红字色，不加背景块/边框（聚焦靠留白与色彩层级）。
+     字号取 --text-mono-small(14px) 而非 --text-label(13px)：与额度数字同档等宽字，
+     规格 §5/§6 钉死 14px 等宽斜体。 */
   &__example {
     margin: var(--space-2) 0 0;
     font-family: var(--font-mono);
-    font-size: var(--text-label);
+    font-size: var(--text-mono-small);
     font-style: italic; /* 微倾斜增加层次 */
     font-variant-numeric: tabular-nums;
     color: var(--brand-700);
