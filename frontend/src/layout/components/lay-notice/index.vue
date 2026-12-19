@@ -179,17 +179,6 @@ const goAll = () => {
   void router.push("/notifications");
 };
 
-const goSettings = () => {
-  close();
-  void router.push("/settings/notifications");
-};
-
-/** 提醒中心（源 CNB #1684 二轮）：铃铛浮层底部直达，免得用户找入口 */
-const goAlertCenter = () => {
-  close();
-  void router.push("/asset/alert-center");
-};
-
 onMounted(() => {
   void fetchUnreadCount();
 });
@@ -252,8 +241,8 @@ onMounted(() => {
                 />
               </div>
             </el-scrollbar>
-            <!-- 底部工具行：列表翻到底是决策点（与 Gmail 底部批量条同理）。
-                 放标题右侧时它会被当成 Tab 的一部分，这也是旧版「全部已读」没人看见的原因。 -->
+            <!-- 底部工具行（notifications-ia.md §7.2 / §13.2）：左边扫掉提醒，
+                 右边去消息中心。提醒规则 / 通知设置已收进消息中心页签，浮层不再当第二份导航。 -->
             <div class="notice-panel__foot">
               <button
                 v-if="readableCount > 0"
@@ -264,25 +253,9 @@ onMounted(() => {
                 全部已读 {{ readableCount }}
               </button>
               <span v-else />
-              <span class="notice-panel__foot-right">
-                <button
-                  type="button"
-                  class="notice-panel__link"
-                  @click="goAlertCenter"
-                >
-                  提醒中心
-                </button>
-                <button
-                  type="button"
-                  class="notice-panel__link"
-                  @click="goSettings"
-                >
-                  消息设置
-                </button>
-                <button type="button" class="notice-panel__link" @click="goAll">
-                  查看全部 ›
-                </button>
-              </span>
+              <button type="button" class="notice-panel__link" @click="goAll">
+                查看全部 ›
+              </button>
             </div>
           </template>
         </div>
@@ -343,12 +316,6 @@ onMounted(() => {
     justify-content: space-between;
     padding: var(--space-2) var(--space-standard);
     border-top: 1px solid var(--border-light);
-  }
-
-  &__foot-right {
-    display: inline-flex;
-    gap: var(--space-3);
-    align-items: center;
   }
 
   &__link {

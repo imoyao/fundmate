@@ -43,13 +43,10 @@ describe("提醒中心：接线", () => {
     expect(page).toContain("/asset/alert-center");
   });
 
-  it("消息中心与铃铛浮层也有入口（用户「提醒中心页没有入口吗」）", () => {
-    expect(read("views/notifications/index.vue")).toContain(
-      "/asset/alert-center"
-    );
-    expect(read("layout/components/lay-notice/index.vue")).toContain(
-      "/asset/alert-center"
-    );
+  it("消息中心统一页签也能进提醒规则与通知设置（2026-12-19 统一 shell）", () => {
+    const shell = read("components/NotificationHubShell/index.vue");
+    expect(shell).toContain("/asset/alert-center");
+    expect(shell).toContain("/settings/notifications");
   });
 
   it("抽屉的提醒区块也有入口（统一入口从哪都能进）", () => {
@@ -116,17 +113,20 @@ describe("提醒中心：接线", () => {
     expect(page).not.toContain(':disabled="!canAddAlert(quota)"');
   });
 
-  it("消息中心页头三颗是**描边按钮**，不是裸文字（owner 圈红的那处）", () => {
+  it("消息页页头只保留「全部已读」描边按钮，跨页导航走统一页签（§13）", () => {
     const page = read("views/notifications/index.vue");
     // 裸文字形态的判据：样式块里 `.notice-page__action { background:none; border:none }`
     const style = page.slice(page.indexOf("<style"));
     expect(style).not.toMatch(/background:\s*none/);
     expect(style).not.toMatch(/border:\s*none/);
-    // 三颗都走 el-button + 图标（图标装饰 aria-hidden，文字承担可访问名）
+    // 页头操作只剩「全部已读」；原「提醒中心 / 消息设置」两颗跳转按钮改由统一页签承担
     expect(page).toContain('icon="ep:finished"');
-    expect(page).toContain('icon="ep:bell"');
-    expect(page).toContain('icon="ep:setting"');
-    expect(page).toContain("flex-wrap: wrap");
+    expect(page).not.toContain('icon="ep:bell"');
+    expect(page).not.toContain('icon="ep:setting"');
+    expect(page).toContain("NotificationHubShell");
+    const shell = read("components/NotificationHubShell/index.vue");
+    expect(shell).toContain("SegmentedControl");
+    expect(shell).toContain("flex-wrap: wrap");
   });
 
   it("添加预警是多选 + 全选本页 + 带计数的批量动作（对齐 owner 参考页）", () => {
