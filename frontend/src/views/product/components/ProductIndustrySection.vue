@@ -238,7 +238,7 @@ function barColor(index: number): string {
 .industry-section__period {
   margin-left: var(--space-2);
   font-size: var(--text-label);
-  color: var(--text-tertiary);
+  color: var(--text-tertiary-ink);
 }
 
 /* 表格的宽度 / 字号 / padding / 分隔线 / 表头 / 表尾 / 数字列全部来自

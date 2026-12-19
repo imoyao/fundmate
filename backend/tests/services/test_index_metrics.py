@@ -187,6 +187,8 @@ def test_returns_both_sources_empty_degrades_and_negatively_cached(monkeypatch):
         'source': None,
         'returns': {'m1': None, 'm3': None, 'ytd': None, 'y1': None, 'y2': None, 'y3': None},
         'volatility_y1': None,
+        'close': None,
+        'day_change_pct': None,
     }
     assert first == second
     assert len(calls) == 2  # csindex + tencent 各一次，第二次构建零请求
@@ -579,6 +581,25 @@ def test_compute_windows_full_history():
     assert w['y3'] == pytest.approx(83.33, abs=1e-9)
     # 7 点 → 1y 窗口内仅 3 个日收益 < 20 → 波动率诚实降级
     assert result['volatility_y1'] is None
+
+
+def test_compute_close_and_day_change_pct():
+    """首屏锚点：close = 最新收盘点位，day_change_pct = 昨收 → 最新（日口径）。"""
+    result = compute_period_returns(_FULL, today=_TODAY)
+    assert result is not None
+    assert result['close'] == 110.0
+    # 昨收 100 → 最新 110：+10.00%（与 m1 的窗口收益 10.0 撞值，但口径不同：
+    # day_change_pct 锚的是前一根 K 线，不是 1 个月前）
+    assert result['day_change_pct'] == pytest.approx(10.0, abs=1e-9)
+
+
+def test_compute_day_change_pct_none_when_prev_close_not_positive():
+    """前收 ≤ 0（脏数据）：日涨跌给 None，不拿它当分母、也不把「不知道」写成 0。"""
+    rows = [('2026-06-12', 0.0), ('2026-06-15', 110.0)]
+    result = compute_period_returns(rows, today=_TODAY, volatility=False)
+    assert result is not None
+    assert result['close'] == 110.0
+    assert result['day_change_pct'] is None
 
 
 def test_compute_insufficient_history_windows_none():

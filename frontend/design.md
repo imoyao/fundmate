@@ -211,6 +211,14 @@
 > **hero 24 / strong 18 / label 12**，标签一律 12px 400 弱化。取值须走令牌，
 > 禁止手写 px——手写字号即「第 N 种档位」复辟。
 
+> **详情页首屏「第一数字」锚点**（#1734）：识别卡（`ProductIdentityCard`）内挂
+> `heroSection/ProductHeroQuote.vue`——主数字 hero 24（单位净值 / 最新收盘 / 最新点位）、
+> 日涨跌 strong 18（`RiseFallText size="strong"`）、标签与数据日期 label。一个品类
+> 只有一个「第一数字」，且**全页只出现一处**：下方资料卡 / 行情卡不再复述同一数字
+> （基金资料去掉净值与净值日期行、股票行情只留区间口径；指数「最新点位 + 日涨跌」
+> 由 `index-returns` 同一端点下发 `close` / `day_change_pct`）。锚点取不到数字时
+> 整块不渲染，不摆「—」的大号数字占位。
+
 > **数字等宽对齐**：所有金额数字必须使用 `font-variant-numeric: tabular-nums`，确保小数点对齐。
 
 ### 正负符号强制约束

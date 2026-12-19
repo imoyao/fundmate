@@ -154,7 +154,7 @@ watch(() => props.symbol, load, { immediate: true });
   &__hint {
     margin: 0;
     font-size: var(--text-label);
-    color: var(--text-tertiary);
+    color: var(--text-tertiary-ink);
   }
 
   /* 覆盖率说明跟在「—」后面，避免单独一行像报错 */
