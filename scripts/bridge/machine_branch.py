@@ -173,6 +173,12 @@ PROTECTION_REJECTION_MARKERS = (
 # 的推送步骤——两个写者不能并存。
 DEFAULT_WRITER = "github"
 
+# 契约生成物：CNB 路由改动不会自动重跑 `check_api_conventions.py --write`，
+# 合入后 `docs/spec/api.md` 自动段会与实现漂移，backend 守卫直接红。
+# 合并后的 worktree 里重算并补一笔提交，让「对齐契约」成为搬运的一部分。
+CONTRACT_AUTOFIX_SCRIPT = "scripts/check_api_conventions.py"
+CONTRACT_AUTOFIX_PATHS = ("docs/spec/api.md",)
+
 
 def writer() -> str:
     """当前谁是 `bridge/github-dev` 的写者：`github`（默认）或 `cnb`。"""
@@ -202,6 +208,60 @@ def _git(args: list[str], cwd: str | None = None) -> tuple[int, str, str]:
     out = (r.stdout or "").strip()
     err = (r.stderr or "").strip()
     return r.returncode, "\n".join(x for x in (out, err) if x), err
+
+
+def autofix_contract_artifacts(wt: str) -> tuple[bool, str]:
+    """在合并结果 worktree 里重算契约生成物，漂移就补一笔提交。
+
+    脚本不存在（回归网的最小夹具仓）⇒ 跳过；重算/提交失败 ⇒ False，
+    调用方按「结论不可信」处理，不得把未对齐的树当成功推出去。
+    """
+    if not os.path.exists(os.path.join(wt, CONTRACT_AUTOFIX_SCRIPT)):
+        return True, ""
+    r = subprocess.run(
+        [sys.executable, CONTRACT_AUTOFIX_SCRIPT, "--write"],
+        cwd=wt,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if r.returncode != 0:
+        detail = (r.stderr or r.stdout or "").strip()
+        return False, f"{CONTRACT_AUTOFIX_SCRIPT} --write 失败（rc{r.returncode}）：{detail}"
+    r = subprocess.run(
+        ["git", "status", "--porcelain", "--", *CONTRACT_AUTOFIX_PATHS],
+        cwd=wt,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if r.returncode != 0:
+        return False, f"git status 失败：{(r.stderr or r.stdout or '').strip()}"
+    if not r.stdout.strip():
+        return True, ""
+    code, out, err = _git(["add", "--", *CONTRACT_AUTOFIX_PATHS], wt)
+    if code != 0:
+        return False, f"git add 失败：{err or out}"
+    code, out, err = _git(
+        [
+            "-c",
+            "user.name=fundmate-bridge",
+            "-c",
+            "user.email=fundmate-bridge@users.noreply.github.com",
+            "commit",
+            "--no-edit",
+            "-m",
+            "chore(bridge): 自动重建 api.md 自动段（契约守卫）",
+        ],
+        wt,
+    )
+    if code != 0:
+        return False, f"git commit 失败：{out or err}"
+    return True, ""
 
 
 def plan(
@@ -494,7 +554,12 @@ def run(args: argparse.Namespace) -> int:
         if code_ != 0:
             return 2, [], f"建临时 worktree 失败：{err_ or out_}", p
         code_, _, err_ = _git(["merge", "--no-edit", p["merge_ref"]], wt)
-        return code_, conflict_files(wt), err_, p
+        conflicts_ = conflict_files(wt)
+        if code_ == 0 and not conflicts_:
+            ok_fix, fix_detail = autofix_contract_artifacts(wt)
+            if not ok_fix:
+                return 2, [], f"契约自动修复失败：{fix_detail}", p
+        return code_, conflicts_, err_, p
 
     def _bail_on_failure(code: int, conflicts_: list[str], err_: str) -> int | None:
         """合并没跑成 / 有冲突 ⇒ 收尾并返回退出码；正常 ⇒ None（继续往下）。"""

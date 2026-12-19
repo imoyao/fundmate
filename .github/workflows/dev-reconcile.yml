@@ -57,6 +57,14 @@ jobs:
           git branch -D bridge/github-dev 2>/dev/null || true
           git checkout -B bridge/github-dev origin/dev
           git merge -X ours -X renormalize cnb/dev --no-edit
+      - name: 自动修复契约生成物（api.md 自动段）
+        if: ${{ steps.gate.outputs.ALREADY_CONVERGED != '1' }}
+        run: |
+          python3 scripts/check_api_conventions.py --write
+          if ! git diff --quiet -- docs/spec/api.md; then
+            git add docs/spec/api.md
+            git commit -m "chore(bridge): 自动重建 api.md 自动段（契约守卫）"
+          fi
       - name: 推送 bridge/github-dev
         if: ${{ steps.gate.outputs.ALREADY_CONVERGED != '1' }}
         run: git push origin bridge/github-dev --force-with-lease
@@ -90,7 +98,25 @@ jobs:
               num = prs[0]['number']
               print('existing PR', num)
           else:
-              body = '自动对账 PR（GitHub Action 生成）。' + chr(10) + chr(10) + '- 基=GitHub dev，合 CNB dev，冲突取 GitHub（不覆盖人家）。' + chr(10) + '- 治理文件保持 GitHub 现状（§21 同步走 CNB 侧，不塞进本 PR）。' + chr(10) + '- CI 绿灯后由 pr-auto-merge 自动合入。'
+              body = '\n'.join([
+                  '自动对账 PR（GitHub Action 生成）。',
+                  '',
+                  '- 基=GitHub dev，合 CNB dev，冲突取 GitHub（不覆盖人家）。',
+                  '- 治理文件保持 GitHub 现状（§21 同步走 CNB 侧，不塞进本 PR）。',
+                  '- CI 绿灯后由 pr-auto-merge 自动合入。',
+                  '',
+                  '## 解决谁的什么问题',
+                  '两侧 `dev` 自动对账：以 GitHub `dev` 为基线合入 CNB `dev`，让镜像链重新收敛（源 CNB #269 / #488）。',
+                  '',
+                  '## 验收标准',
+                  '- `质量门禁汇总` 绿灯后由 `pr-auto-merge` 自动合入（`ci.yml` 的 `gate`）。',
+                  '',
+                  '## 风险',
+                  '无新增风险：冲突取 GitHub 现状、治理文件不塞进本 PR，门禁照跑。',
+                  '',
+                  '## 替代方案',
+                  '人工手工合并两侧 `dev`（等价，但需人盯着等）。',
+              ])
               out, st = req('POST', API + '/pulls', {'title': 'merge(bridge): 自动对账 CNB<->GitHub dev（GitHub 为主 / 治理取 CNB）', 'head': HEAD, 'base': BASE, 'body': body})
               num = json.loads(out)['number']
               print('created PR', num)
