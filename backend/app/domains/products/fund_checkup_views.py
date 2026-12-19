@@ -16,7 +16,11 @@ from flask import g, jsonify, request
 
 from app.core import db_factory as db_f
 from app.core.auth import get_family_id
-from app.services.fund_checkup import build_checkup, holdings_by_fund
+from app.services.fund_checkup import (
+    build_checkup,
+    holdings_by_fund,
+    investment_total_market_value,
+)
 from app.services.fund_risk_ranking import user_flags_for_codes
 
 fund_checkup_bp = APIBlueprint('fund_checkup', __name__, url_prefix='/api/products')
@@ -39,7 +43,14 @@ def fund_checkup():
         family_id = get_family_id()
         with closing(db_f.user_session_factory()()) as user_db:
             holding, watchlist = user_flags_for_codes(user_db, family_id=family_id)
-            holdings = holdings_by_fund(user_db, family_id=family_id, today=today)
+            # 权重 / 浮亏拖累的分母：与自选页占比同源（投资理财大类总市值）。
+            investment_total_mv = investment_total_market_value(user_db, family_id)
+            holdings = holdings_by_fund(
+                user_db,
+                family_id=family_id,
+                today=today,
+                investment_total_mv=investment_total_mv,
+            )
     else:
         holding, watchlist = [], []
 
