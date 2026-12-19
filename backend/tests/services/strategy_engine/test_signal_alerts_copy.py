@@ -22,6 +22,8 @@ from app.services.strategy_engine.signal_alerts import (
     ACTION_DISPLAY,
     ACTION_EXPLAINS,
     ACTION_LABELS,
+    STRATEGY_ACTION_DISPLAY,
+    STRATEGY_ACTION_EXPLAINS,
 )
 
 #: `backend/tests/services/strategy_engine/` 上溯四级才是仓库根
@@ -76,6 +78,70 @@ def test_frontend_has_display_names_for_every_action():
     explains = _extract_block(source, 'ACTION_EXPLAINS')
     assert set(display) == set(ACTION_LABELS)
     assert set(explains) == set(ACTION_LABELS)
+
+
+#: 策略 code → 前端按策略拆出的平表常量前缀（跨语言契约解析用）
+_FRONTEND_STRATEGY_BLOCKS = {
+    'long_term_hold': 'LONG_TERM_HOLD',
+    'swing_trading': 'SWING_TRADING',
+    'value_investing': 'VALUE_INVESTING',
+}
+
+
+def test_strategy_action_tables_match_frontend():
+    """策略 × 动作的显示名/解释两侧逐字一致（多策略消息与页面同一套人话）。"""
+    source = _read_model_ts()
+    assert STRATEGY_ACTION_DISPLAY['trend_following'] == ACTION_DISPLAY
+    assert STRATEGY_ACTION_EXPLAINS['trend_following'] == ACTION_EXPLAINS
+    for code, prefix in _FRONTEND_STRATEGY_BLOCKS.items():
+        fe_display = _extract_block(source, f'{prefix}_ACTION_DISPLAY')
+        fe_explains = _extract_block(source, f'{prefix}_ACTION_EXPLAINS')
+        assert fe_display == STRATEGY_ACTION_DISPLAY[code], f'{code} 显示名已漂移'
+        assert fe_explains == STRATEGY_ACTION_EXPLAINS[code], f'{code} 区间解释已漂移'
+
+
+def test_every_registered_strategy_has_action_copy():
+    """注册的每个策略都必须有显示名/解释表，不得靠未登记退回契约词裸奔。"""
+    from app.services.strategy_engine import strategies  # noqa: F401
+    from app.services.strategy_engine.registry import registry
+
+    for code in registry.codes():
+        assert code in STRATEGY_ACTION_DISPLAY, f'策略 {code} 缺显示名文案'
+        assert code in STRATEGY_ACTION_EXPLAINS, f'策略 {code} 缺解释文案'
+    source = _read_model_ts()
+    for code in registry.codes():
+        for table in (STRATEGY_ACTION_DISPLAY, STRATEGY_ACTION_EXPLAINS):
+            assert table[code], f'策略 {code} 的文案表为空'
+        assert code == 'trend_following' or code in _FRONTEND_STRATEGY_BLOCKS
+
+
+def test_strategy_copy_is_compliant_on_both_sides():
+    """多策略文案同样过合规禁词扫描（页面 + 后端两侧）。"""
+    source = _read_model_ts()
+    banned = ('建议买入', '建议卖出', '应该买', '应该卖', '赶紧', '赶快')
+    frontend_blocks: dict[str, dict[str, str]] = {}
+    for prefix in _FRONTEND_STRATEGY_BLOCKS.values():
+        for kind in ('ACTION_DISPLAY', 'ACTION_EXPLAINS'):
+            name = f'{prefix}_{kind}'
+            frontend_blocks[name] = _extract_block(source, name)
+    for name, mapping in frontend_blocks.items():
+        for key, text in mapping.items():
+            for word in banned:
+                assert word not in text, f'{name}.{key} 含禁词「{word}」'
+    for code, table in STRATEGY_ACTION_DISPLAY.items():
+        for key, text in table.items():
+            for word in banned:
+                assert word not in text, f'后端 STRATEGY_ACTION_DISPLAY[{code}].{key} 含禁词「{word}」'
+    for code, table in STRATEGY_ACTION_EXPLAINS.items():
+        for key, text in table.items():
+            for word in banned:
+                assert word not in text, f'后端 STRATEGY_ACTION_EXPLAINS[{code}].{key} 含禁词「{word}」'
+    # 策略工具单测里声明的阈值必须能在解释文案里复算出来
+    assert '250' in STRATEGY_ACTION_EXPLAINS['long_term_hold']['watch']
+    assert '30%' in STRATEGY_ACTION_EXPLAINS['long_term_hold']['reduce']
+    assert '120' in STRATEGY_ACTION_EXPLAINS['swing_trading']['hold']
+    assert '30%' in STRATEGY_ACTION_EXPLAINS['value_investing']['buy']
+    assert '70%' in STRATEGY_ACTION_EXPLAINS['value_investing']['reduce']
 
 
 def test_copy_is_compliant_on_both_sides():

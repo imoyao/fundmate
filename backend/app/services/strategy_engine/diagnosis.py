@@ -15,11 +15,11 @@ P0 不落库的原因（避免过度工程）
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 from loguru import logger
 
-from app.services.strategy_engine import strategies  # noqa: F401  —— 导入即完成策略注册
+from app.services.strategy_engine import strategies as _strategy_plugins  # noqa: F401  —— 导入即完成策略注册
 from app.services.strategy_engine.behavior_profile import (
     BehaviorProfile,
     TradeRecord,
@@ -31,8 +31,8 @@ from app.services.strategy_engine.contracts import SeriesPoint, StrategyContext
 from app.services.strategy_engine.data_provider import DataProvider, extract_fund_code
 from app.services.strategy_engine.registry import registry
 
-#: 诊断默认只用「数据已具备」的策略：P0 只供 nav，故估值型/配置型策略不会出现在结果里
-DEFAULT_DATA_SUPPLY = ('nav',)
+#: 诊断默认供给：净值序列 + 本地指数估值（价值投资在无指数映射的标的上降级 WATCH）
+DEFAULT_DATA_SUPPLY = ('nav', 'valuation')
 
 #: 行为画像取净值序列时，从最早买入日回退的自然日数（#2637）。
 #: 需覆盖两处**买入前**回看：`chase_buy_ratio` 的 20 个净值日、`buy_percentile`
@@ -56,6 +56,21 @@ def list_strategies(available: Sequence[str] = DEFAULT_DATA_SUPPLY) -> list[dict
     ]
 
 
+def _load_extras(provider: DataProvider, symbol: str, strategies: Sequence[Any]) -> dict[str, Any]:
+    """按所选策略的 `required_data` 取按标的供给的额外数据；失败按缺失降级。"""
+    extra: dict[str, Any] = {}
+    needs_valuation = any('valuation' in s.meta.required_data for s in strategies)
+    if needs_valuation:
+        try:
+            valuation = provider.valuation_snapshot(symbol)
+        except Exception as exc:  # 估值是可选增强，取数失败不阻断净值策略
+            logger.warning(f'[策略诊断] 估值取数失败，按无估值降级 {symbol!r}: {exc!r}')
+            valuation = None
+        if valuation:
+            extra['valuation'] = valuation
+    return extra
+
+
 def diagnose_symbol(
     provider: DataProvider,
     symbol: str,
@@ -71,18 +86,18 @@ def diagnose_symbol(
     """
     series = provider.nav_series(symbol, limit=limit)
     codes = list(strategy_codes) if strategy_codes else [s.code for s in registry.satisfiable(DEFAULT_DATA_SUPPLY)]
+    strategies = [s for s in (registry.get(code) for code in codes) if s is not None]
+    extra = _load_extras(provider, symbol, strategies)
 
     signals = []
-    for code in codes:
-        strategy = registry.get(code)
-        if strategy is None:
-            continue
+    for strategy in strategies:
         ctx = StrategyContext(
             symbol=symbol,
             name=name,
             asset_type=asset_type,
             series=series,
-            params=(params or {}).get(code, {}),
+            params=(params or {}).get(strategy.code, {}),
+            extra=extra,
         )
         signals.append(strategy.evaluate(ctx).to_dict())
 
