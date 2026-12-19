@@ -86,6 +86,14 @@
               >
                 曾自动匹配
               </span>
+              <!-- 名称猜测（按名称相似度推测）：只在置信够高时提示「建议」，
+                   且**仍需用户点选**——猜测值绝不自动落库（owner 2026-12-18 裁定） -->
+              <span
+                v-else-if="fund.extra?.guess === 'suggest'"
+                class="match-opt-class match-opt-guess"
+              >
+                建议
+              </span>
             </div>
           </el-option>
         </el-select>
@@ -358,6 +366,13 @@ function onSearch(keyword: string) {
   color: var(--color-success-ink);
   background: var(--color-success-20);
   border-color: var(--color-success-20);
+}
+
+/* 名称猜测的「建议」chip：用品牌墨色而非成功色——它不是「已经匹配好了」，
+   只是「可能是这只」，配色必须与成功态区分开，避免用户误以为已经补过码。 */
+.match-opt-guess {
+  color: var(--brand-ink);
+  background: var(--bg-subtle);
 }
 
 /* #3647「组合」chip：成功色文字 + 中性底，提示这是余额记账品类 */

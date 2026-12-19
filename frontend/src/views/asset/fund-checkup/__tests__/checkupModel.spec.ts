@@ -35,6 +35,8 @@ function holding(over: Partial<FundCheckupHolding> = {}): FundCheckupHolding {
     market_value: 1200,
     pnl: 100,
     pnl_percent: 9.09,
+    weight_pct: 12.5,
+    loss_drag_pct: 0,
     quantity: 1000,
     cost_price: 1.1,
     accounts: ["天天基金"],
@@ -182,6 +184,25 @@ describe("标签选项", () => {
     expect(collectLabelOptions(rows)).toEqual([
       { label: "同类表现靠后", count: 2 },
       { label: "最新规模偏小", count: 1 }
+    ]);
+  });
+
+  it("持仓维度标签（大仓位浮亏 / 浮亏拖累较大）同样从 abnormal_labels 派生", () => {
+    const rows = [
+      item({
+        symbol: "1",
+        is_abnormal: true,
+        abnormal_labels: ["大仓位浮亏", "浮亏拖累较大"]
+      }),
+      item({
+        symbol: "2",
+        is_abnormal: true,
+        abnormal_labels: ["浮亏拖累较大"]
+      })
+    ];
+    expect(collectLabelOptions(rows)).toEqual([
+      { label: "大仓位浮亏", count: 1 },
+      { label: "浮亏拖累较大", count: 2 }
     ]);
   });
 });

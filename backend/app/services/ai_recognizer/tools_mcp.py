@@ -38,6 +38,7 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
 from loguru import logger
 
 from app.models.mcp_provider_tool import McpProviderTool
+from app.services.ai_recognizer.tool_visibility import ToolVisibility
 from app.services.ai_recognizer.tools_mcp_support import credential_possible, strip_internal_ctx, user_guidance
 from app.services.ai_recognizer.tools_mcp_tzzb import TZZB_TOOLS
 from app.services.mcp.credentials import DataScope, resolve_token
@@ -65,6 +66,7 @@ class McpToolSpec(NamedTuple):
     scope: DataScope
     summary: str
     upstream: str = ''
+    visibility: ToolVisibility = ToolVisibility.PUBLIC  # 默认 public；敏感的就近标注，判定见 tool_visibility
 
 
 #: 白名单（准入真源）。增删条目只改这里：域表（tool_domains.DOMAIN_TOOLS['mcp']）、
@@ -256,7 +258,7 @@ MCP_TOOLS: Dict[str, McpToolSpec] = {
     ),
 }
 
-MCP_TOOLS.update({n: McpToolSpec('tzzb', lb, DataScope.USER_PRIVATE, sm) for n, lb, sm in TZZB_TOOLS})  # tzzb 15 个
+MCP_TOOLS.update({n: McpToolSpec('tzzb', lb, DataScope.USER_PRIVATE, sm, visibility=v) for n, lb, sm, v in TZZB_TOOLS})
 
 #: 工具面缓存（None = 尚未装载过；[] = 装载过但为零个，同样是有效状态）。
 _surface: Optional[List[dict]] = None

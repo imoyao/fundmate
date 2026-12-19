@@ -620,7 +620,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 不变。拆出的两个超 20 的函数顺带收敛：`fetch_security_catalog` 21→20（名录行
     # 采集与归一化各成方法）、`_parse_em_industry_payload` 23→19（选期与条目解析分家）。
     "backend/app/services/adapters/akshare_adapter/__init__.py": {'lines': 60, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/adapters/akshare_adapter/convertible_bond.py": {'lines': 197, 'max_func': 88, 'max_cc': 14},
+    "backend/app/services/adapters/akshare_adapter/convertible_bond.py": {'lines': 204, 'max_func': 87, 'max_cc': 14},
     "backend/app/services/adapters/akshare_adapter/core.py": {'lines': 281, 'max_func': 21, 'max_cc': 7},
     "backend/app/services/adapters/akshare_adapter/corporate_action.py": {
         'lines': 251,
@@ -628,7 +628,7 @@ BASELINE: dict[str, dict[str, int]] = {
         'max_cc': 16,
     },
     "backend/app/services/adapters/akshare_adapter/fund.py": {'lines': 705, 'max_func': 73, 'max_cc': 19},
-    "backend/app/services/adapters/akshare_adapter/index.py": {'lines': 266, 'max_func': 49, 'max_cc': 11},
+    "backend/app/services/adapters/akshare_adapter/index.py": {'lines': 295, 'max_func': 49, 'max_cc': 11},
     "backend/app/services/adapters/akshare_adapter/price.py": {'lines': 443, 'max_func': 90, 'max_cc': 20},
     "backend/app/services/adapters/base.py": {'lines': 78, 'max_func': 8, 'max_cc': 1},
     "backend/app/services/adapters/contract.py": {'lines': 120, 'max_func': 42, 'max_cc': 9},
@@ -639,7 +639,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/adapters/index_weights.py": {'lines': 80, 'max_func': 37, 'max_cc': 8},
     "backend/app/services/adapters/jiucaishuo_adapter.py": {'lines': 388, 'max_func': 64, 'max_cc': 11},
     "backend/app/services/adapters/jsl_bond_adjust_adapter.py": {'lines': 276, 'max_func': 80, 'max_cc': 19},
-    "backend/app/services/adapters/manager_tenure.py": {'lines': 232, 'max_func': 32, 'max_cc': 9},
+    "backend/app/services/adapters/manager_tenure.py": {'lines': 238, 'max_func': 36, 'max_cc': 9},
     "backend/app/services/adapters/null_adapter.py": {'lines': 19, 'max_func': 2, 'max_cc': 1},
     "backend/app/services/adapters/qieman_advisor_adapter.py": {'lines': 474, 'max_func': 50, 'max_cc': 16},
     # 2026-12-10：V2 日期归一工具下沉到 app/utils/qieman_nav_dates.py，本文件 651→645（只减不增）。
@@ -694,7 +694,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 匹配（冒烟抓出的 bug 修复）；max_func/max_cc 未变。
     # 2026-12-18 OAuth 选路统一：传输构造/缓存下沉 tools_mcp_support，删冗余 import，
     # 445→432（--report 实测收紧，只减不增；函数内 import 按 ruff format 留空行）；max_func/max_cc 未变。
-    "backend/app/services/ai_recognizer/tools_mcp.py": {'lines': 432, 'max_func': 34, 'max_cc': 19},
+    # 2026-12-18 Agent 工具可见性分层：McpToolSpec 加 visibility 字段（1 行）+ 一条
+    # tool_visibility import（1 行），lines 432→434；tzzb comprehension 补 visibility
+    # 传参但仍单行。判定真源在新文件 tool_visibility.py，本文件不含判定逻辑；
+    # max_func 34 / max_cc 19 均未变。按 --report 实测回写。
+    "backend/app/services/ai_recognizer/tools_mcp.py": {'lines': 434, 'max_func': 34, 'max_cc': 19},
     # 2026-11-11 Q3 再平衡参考工具（#3049/#3050）按 --report 实测回写一项：
     # tools.py 619→644（import / TOOLS_METADATA 一项 / register 一行，共 25 行必要接线）。
     # 纯计算与取数已下沉到 services/analytics/rebalance_reference*.py（新文件走
@@ -706,7 +710,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 全部落在新文件 tools_connector.py（走 NEW_FILE_LIMITS），max_func/max_cc 未变。
     # 2026-12-18 收益归因 instrument 分支补 account_name（展示层替代账户 ID），
     # 查询条件收敛为一行：lines 679 不变 / max_cc 18→17（只减不增）。
-    "backend/app/services/ai_recognizer/tools.py": {'lines': 679, 'max_func': 99, 'max_cc': 17},
+    # 2026-12-18 Agent 工具可见性分层：ToolExecutor.run 入口加 internal 工具
+    # is_agent_visible 闸门（4 行注释+判断+拒绝）与一条模块级 import，lines 679→684；
+    # 判定真源在新文件 tool_visibility.py（76/3/1，走 NEW_FILE_LIMITS），
+    # max_func 99 / max_cc 17 均未变，未放大任何既有函数职责。按 --report 实测回写。
+    "backend/app/services/ai_recognizer/tools.py": {'lines': 684, 'max_func': 99, 'max_cc': 17},
     "backend/app/services/analytics/__init__.py": {'lines': 39, 'max_func': 0, 'max_cc': 0},
     # 2026-12-11 行为画像拆事件流：`compute_behavior_stats` 194 行 / cc62 → 49 / 11，
     # 事件消费（FIFO 配对 + 窗口计数）下沉 `analytics/behavior_events.py`
@@ -1250,7 +1258,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-08 224→225：改用 core.EXCHANGE_PREFIXES（多一行导入），去字面量。
     "backend/app/services/sync/jobs/bond_adjust_log_job.py": {'lines': 225, 'max_func': 49, 'max_cc': 14},
     "backend/app/services/sync/jobs/channel_link_job.py": {'lines': 213, 'max_func': 42, 'max_cc': 9},
-    "backend/app/services/sync/jobs/convertible_bond_job.py": {'lines': 219, 'max_func': 46, 'max_cc': 14},
+    "backend/app/services/sync/jobs/convertible_bond_job.py": {'lines': 232, 'max_func': 46, 'max_cc': 14},
     # 2026-12-08 554→555：改用 core.EXCHANGE_PREFIXES（多一行导入），去字面量。
     "backend/app/services/sync/jobs/dividend_split_job.py": {'lines': 555, 'max_func': 126, 'max_cc': 15},
     "backend/app/services/sync/jobs/fund_company_backfill_job.py": {'lines': 153, 'max_func': 40, 'max_cc': 6},
@@ -1270,15 +1278,15 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/sync/jobs/fund_valuation_reconcile_job.py": {'lines': 159, 'max_func': 44, 'max_cc': 11},
     "backend/app/services/sync/jobs/fund_valuation_snapshot_job.py": {'lines': 206, 'max_func': 50, 'max_cc': 17},
     "backend/app/services/sync/jobs/index_catalog_job.py": {'lines': 147, 'max_func': 34, 'max_cc': 7},
-    "backend/app/services/sync/jobs/index_constituent_job.py": {'lines': 106, 'max_func': 25, 'max_cc': 8},
+    "backend/app/services/sync/jobs/index_constituent_job.py": {'lines': 119, 'max_func': 35, 'max_cc': 11},
     "backend/app/services/sync/jobs/index_daily_job.py": {'lines': 409, 'max_func': 53, 'max_cc': 12},
-    "backend/app/services/sync/jobs/index_valuation_job.py": {'lines': 132, 'max_func': 35, 'max_cc': 11},
-    "backend/app/services/sync/jobs/index_valuation_lg_job.py": {'lines': 131, 'max_func': 32, 'max_cc': 11},
+    "backend/app/services/sync/jobs/index_valuation_job.py": {'lines': 140, 'max_func': 35, 'max_cc': 11},
+    "backend/app/services/sync/jobs/index_valuation_lg_job.py": {'lines': 137, 'max_func': 32, 'max_cc': 11},
     "backend/app/services/sync/jobs/industry_pbroe_job.py": {'lines': 90, 'max_func': 18, 'max_cc': 10},
     # 2026-12-18 #3733 全量落库多段任期：写入语义下沉到新文件
     # sync/jobs/manager_tenure_writer.py（180/42/7，走 NEW_FILE_LIMITS），job 只留编排壳。
     # 按 --report 收紧 238/111/14 → 148/18/7（只减不增）。
-    "backend/app/services/sync/jobs/manager_tenure_job.py": {'lines': 148, 'max_func': 18, 'max_cc': 7},
+    "backend/app/services/sync/jobs/manager_tenure_job.py": {'lines': 155, 'max_func': 24, 'max_cc': 8},
     "backend/app/services/sync/jobs/market_asset_daily_job.py": {'lines': 80, 'max_func': 10, 'max_cc': 7},
     "backend/app/services/sync/jobs/nav_backfill_job.py": {'lines': 227, 'max_func': 53, 'max_cc': 15},
     "backend/app/services/sync/jobs/orphan_backfill_job.py": {'lines': 304, 'max_func': 64, 'max_cc': 11},

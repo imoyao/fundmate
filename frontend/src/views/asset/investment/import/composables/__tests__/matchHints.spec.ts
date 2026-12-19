@@ -9,7 +9,9 @@ import {
   PORTFOLIO_HINT_TEXT,
   UNMATCHED_SKIP_HINT,
   defaultPortfolioCode,
+  hasPlausibleNameMatch,
   manualCodeError,
+  normalizeFundName,
   normalizeManualCode,
   portfolioCodeError,
   shareClassOf,
@@ -135,5 +137,47 @@ describe("#3647 投顾组合自建码", () => {
   it("组合说明讲清余额口径（用户不能等着净值自动刷新）", () => {
     expect(PORTFOLIO_HINT_TEXT).toContain("余额记账");
     expect(PORTFOLIO_HINT_TEXT).toContain("没有公开净值");
+  });
+});
+
+describe("名称猜测的排位判据", () => {
+  it("归一：去噪词 / 全角括号 / 空白，与后端 clean_fund_name 同口径", () => {
+    expect(normalizeFundName("易方达科润混合(LOF)")).toBe("易方达科润混合()");
+    expect(normalizeFundName("平安短债（E）")).toBe("平安短债(E)");
+    expect(normalizeFundName(" 交银 周期 回报C ")).toBe("交银周期回报C");
+  });
+
+  it("普通搜索已命中同一只 → 认为已有像样结果（猜测排后面）", () => {
+    expect(hasPlausibleNameMatch(["平安短债债券E"], "平安短债债券E")).toBe(
+      true
+    );
+    // 库内名更短、账单名多一个「债券」：归一后互相包含，仍算命中
+    expect(hasPlausibleNameMatch(["平安短债E"], "平安短债债券E")).toBe(true);
+  });
+
+  it("4 字前缀相同也算像样命中（库内名多了类型词）", () => {
+    expect(
+      hasPlausibleNameMatch(["交银周期回报灵活配置混合C"], "交银周期回报C")
+    ).toBe(true);
+  });
+
+  it("只搜出不相关基金 → 认为没有像样命中（猜测排前面）", () => {
+    // 长名称模糊搜索的常态：返回一堆同公司/同类型但名字完全不同的产品。
+    // 若按「有结果就不补」判定，猜测会在最需要它的场景下被跳过。
+    expect(
+      hasPlausibleNameMatch(
+        ["华夏成长混合A", "华夏债券C", "华夏沪深300ETF联接A"],
+        "国泰国证食品饮料行业指数基金"
+      )
+    ).toBe(false);
+  });
+
+  it("空关键字 / 空候选列表 → 不认为有命中", () => {
+    expect(hasPlausibleNameMatch([], "平安短债债券E")).toBe(false);
+    expect(hasPlausibleNameMatch(["平安短债E"], "")).toBe(false);
+  });
+
+  it("前缀不足 4 字不算命中（避免「华夏」吃掉全公司产品）", () => {
+    expect(hasPlausibleNameMatch(["华夏混合A"], "华夏债券A")).toBe(false);
   });
 });

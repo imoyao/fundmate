@@ -140,8 +140,11 @@ def test_transactions_filter_by_type(client):
     assert len(resp_sell.get_json()['data']) == 1
 
 
-def test_transactions_time_range(client):
+def test_transactions_time_range(client, monkeypatch):
     """时间范围筛选"""
+    # 本例用 00700.HK + 虚构价造流水测时间过滤，不测成交价校验；
+    # 写路径实时行情兜底会抓真实区间把虚构价拦成 400——显式关掉，不依赖外网。
+    monkeypatch.setenv('FUNDMATE_NO_LIVE_PRICE_FALLBACK', '1')
     today = date.today()
     old_date = (today - timedelta(days=400)).isoformat()
     recent_date = (today - timedelta(days=5)).isoformat()

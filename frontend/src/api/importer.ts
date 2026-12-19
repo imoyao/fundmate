@@ -288,6 +288,48 @@ export function rememberProductAliases(items: ProductAliasItem[]) {
   );
 }
 
+/**
+ * 按名称猜测基金代码（`POST /api/importers/guess-codes/`，**只读、不写库**）。
+ *
+ * 补码抽屉在「普通搜索没有满意结果」时按需调用。候选来自两路：
+ * 本地基金索引（`source='local'`）与东财联想兜底（`source='eastmoney'`），
+ * 两路过的是同一套闸门，故 `score` 可比。
+ *
+ * **`confident` 只表示「建议可信度够高」，不代表可以直接落库**：所有候选都要
+ * 用户点选确认（默认不勾选、可改），写码仍走抽屉既有的 `applyMatch`。
+ */
+export interface FundCodeGuess {
+  code: string;
+  name: string;
+  /** 相似度 0~1 */
+  score: number;
+  /** 与次优候选的分差；`confident` 由它决定 */
+  gap: number;
+  /** 榜首且与次优拉开足够差距 → 前端画「建议」chip */
+  confident: boolean;
+  /** 候选来源：本地索引 / 东财联想 */
+  source: "local" | "eastmoney";
+}
+
+/** 猜测响应的 `data`：键是**原始产品名**（与入参逐字一致），无候选的名称不出现 */
+export interface FundCodeGuessData {
+  guesses: Record<string, FundCodeGuess[]>;
+}
+
+/**
+ * 按名称批量猜代码。
+ *
+ * 调用方**必须**把它当可选增强：后端对上游异常已全部降级为空候选，但网络本身
+ * 仍可能失败——失败时保持「普通搜索结果」即可，不得因此打断补码流程。
+ */
+export function guessFundCodes(names: string[]) {
+  return http.request<ApiResponse<FundCodeGuessData>>(
+    "post",
+    "/api/importers/guess-codes/",
+    { data: { names } }
+  );
+}
+
 // ── 卖出前兜底（D152 第 4 点；设计 docs/working-notes/lof-arbitrage-entry-flow-2026-12-06.md §4）──
 
 /**

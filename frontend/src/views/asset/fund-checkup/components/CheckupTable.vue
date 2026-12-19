@@ -10,7 +10,8 @@ import {
   formatPercentile,
   formatRate,
   formatScale,
-  formatTenure
+  formatTenure,
+  holdingCaption
 } from "../checkupModel";
 import CheckupHoldingCell from "./CheckupHoldingCell.vue";
 
@@ -50,6 +51,16 @@ function holdingOf(row: unknown): FundCheckupHolding | null {
   return asRow(row).holding;
 }
 
+/** 基金列下辅文案：持有天数 + 账户（资金金额已拆到市值 / 收益两列）。 */
+function holdingMeta(row: unknown): string {
+  return holdingCaption(holdingOf(row));
+}
+
+/** 多账户时把账户名列表放进 title（文案行只写「N 个账户」）。 */
+function holdingAccountsTitle(row: unknown): string {
+  return holdingOf(row)?.accounts.join("、") ?? "";
+}
+
 /** el-table 插槽行类型是 DefaultRow（不含业务字段），渲染前收窄回体检行类型：
  *  收窄只在这一处，模板里不再散落类型断言（对齐 FundRankingTable.asRow）。 */
 function asRow(row: unknown): FundCheckupItem {
@@ -62,18 +73,27 @@ function asRow(row: unknown): FundCheckupItem {
     <el-table :data="rows" row-key="symbol" class="checkup-table__el">
       <el-table-column label="基金" width="224" fixed="left">
         <template #default="{ row }">
-          <el-button
-            link
-            class="checkup-table__product"
-            @click="emit('open', asRow(row).symbol)"
-          >
-            <ProductDisplay
-              compact
-              :name="asRow(row).fund_name || asRow(row).symbol"
-              :symbol="asRow(row).symbol"
-              type-label="基金"
-            />
-          </el-button>
+          <div class="checkup-table__fund">
+            <el-button
+              link
+              class="checkup-table__product"
+              @click="emit('open', asRow(row).symbol)"
+            >
+              <ProductDisplay
+                compact
+                :name="asRow(row).fund_name || asRow(row).symbol"
+                :symbol="asRow(row).symbol"
+                type-label="基金"
+              />
+            </el-button>
+            <span
+              v-if="holdingMeta(row)"
+              class="checkup-table__meta"
+              :title="holdingAccountsTitle(row)"
+            >
+              {{ holdingMeta(row) }}
+            </span>
+          </div>
         </template>
       </el-table-column>
 
@@ -95,9 +115,15 @@ function asRow(row: unknown): FundCheckupItem {
         </template>
       </el-table-column>
 
-      <el-table-column label="持仓" min-width="180" align="right">
+      <el-table-column label="持仓市值" min-width="140" align="right">
         <template #default="{ row }">
-          <CheckupHoldingCell :holding="holdingOf(row)" />
+          <CheckupHoldingCell :holding="holdingOf(row)" kind="marketValue" />
+        </template>
+      </el-table-column>
+
+      <el-table-column label="持仓收益" min-width="128" align="right">
+        <template #default="{ row }">
+          <CheckupHoldingCell :holding="holdingOf(row)" kind="pnl" />
         </template>
       </el-table-column>
 
@@ -149,6 +175,18 @@ function asRow(row: unknown): FundCheckupItem {
 <style scoped>
 /* 产品单元格：整块（名称 + 代码）可点，把 el-button 重置成撑满列宽的容器；
    下划线只落在名称上（ProductDisplay 内部类走 :deep），作为 hover 反馈。 */
+.checkup-table__fund {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.3;
+}
+
+.checkup-table__meta {
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
 .checkup-table__product {
   display: flex;
   justify-content: flex-start;

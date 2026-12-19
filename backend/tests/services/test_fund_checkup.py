@@ -13,7 +13,13 @@ import pytest
 
 from app.core.db_factory import market_session_factory
 from app.domains.funds.models import Fund, FundRiskMetrics
-from app.services.fund_checkup import build_checkup, holdings_by_fund
+from app.services.fund_checkup import (
+    HOLDING_HEAVY_PCT,
+    HOLDING_LOSS_DRAG_PCT,
+    build_checkup,
+    holdings_by_fund,
+    investment_total_market_value,
+)
 from app.services.sync.jobs.fund_risk_metrics_job import CALIBER_VERSION
 
 URL = '/api/products/fund-checkup/'
@@ -263,6 +269,173 @@ class TestHoldingsByFund:
         with closing(market_session_factory()()) as market_db:
             result = build_checkup(market_db, holding=[], watchlist=['000001'])
         assert result['items'][0]['holding'] is None
+
+    def test_weight_is_share_of_investment_total(self, db, make_position):
+        """占比分母是投资类总市值（与自选页同源），不是本表合计；盈利时拖累为 0。"""
+        make_position(
+            symbol='000001',
+            asset_type='fund',
+            account_name='天天基金',
+            quantity=100.0,
+            avg_price=1.0,
+            current_price=1.2,
+        )
+        summary = holdings_by_fund(db, family_id=1, investment_total_mv=1000.0)['000001']
+        assert summary['market_value'] == pytest.approx(120.0)
+        assert summary['weight_pct'] == pytest.approx(12.0)
+        assert summary['loss_drag_pct'] == pytest.approx(0.0)
+
+    def test_loss_drag_is_portfolio_share_not_own_return(self, db, make_position):
+        """3 元仓位跌 46% 对组合几乎无影响：拖累按组合占比算，不按自身收益率。"""
+        make_position(
+            symbol='000002',
+            asset_type='fund',
+            account_name='天天基金',
+            quantity=100.0,
+            avg_price=1.0,
+            current_price=0.5,
+        )
+        # 市值 50、成本 100 → 亏 50；投资类总市值 10000 → 权重 0.5%、拖累 0.5%
+        summary = holdings_by_fund(db, family_id=1, investment_total_mv=10000.0)['000002']
+        assert summary['pnl'] == pytest.approx(-50.0)
+        assert summary['weight_pct'] == pytest.approx(0.5)
+        assert summary['loss_drag_pct'] == pytest.approx(0.5)
+
+    def test_missing_denominator_leaves_ratio_null(self, db, make_position):
+        """分母未知时不猜、不拿本表合计顶替：比例留空（不是 0）。"""
+        make_position(
+            symbol='000001',
+            asset_type='fund',
+            account_name='天天基金',
+            quantity=100.0,
+            avg_price=1.0,
+            current_price=1.2,
+        )
+        summary = holdings_by_fund(db, family_id=1)['000001']
+        assert summary['weight_pct'] is None
+        assert summary['loss_drag_pct'] is None
+
+    def test_zero_or_negative_denominator_is_unknown(self, db, make_position):
+        make_position(
+            symbol='000001',
+            asset_type='fund',
+            account_name='天天基金',
+            quantity=100.0,
+            avg_price=1.0,
+            current_price=1.2,
+        )
+        for bad in (0, -5.0, None):
+            summary = holdings_by_fund(db, family_id=1, investment_total_mv=bad)['000001']
+            assert summary['weight_pct'] is None
+
+
+class TestInvestmentTotalMv:
+    """分母与自选页同源：走 summary_service 的「投资理财」切片。"""
+
+    def test_reads_investment_slice_and_excludes_cash_equivalents(self, db, make_position):
+        make_position(
+            symbol='000001',
+            asset_type='fund',
+            account_name='天天基金',
+            quantity=100.0,
+            avg_price=1.0,
+            current_price=1.2,
+        )
+        make_position(
+            symbol='003003',
+            asset_type='money_fund',
+            account_name='天天基金',
+            quantity=1000.0,
+            avg_price=1.0,
+            current_price=1.0,
+        )
+        assert investment_total_market_value(db, 1) == pytest.approx(120.0)
+
+    def test_none_family_or_empty_portfolio_is_none(self, db):
+        assert investment_total_market_value(db, None) is None
+        assert investment_total_market_value(db, 1) is None
+
+
+class TestHoldingLabels:
+    """持仓维度标签：大仓位浮亏 / 浮亏拖累较大（#3724 补充）。"""
+
+    def _holding(self, **over):
+        base = {
+            'market_value': 120.0,
+            'pnl': 20.0,
+            'pnl_percent': 20.0,
+            'weight_pct': 10.0,
+            'loss_drag_pct': 0.0,
+            'quantity': 100.0,
+            'cost_price': 1.0,
+            'accounts': ['天天基金'],
+            'holding_days': 30,
+        }
+        base.update(over)
+        return base
+
+    def test_heavy_losing_position_gets_label(self):
+        from app.services.fund_checkup import _holding_labels
+
+        assert _holding_labels(self._holding(pnl=-50.0, weight_pct=HOLDING_HEAVY_PCT)) == ['大仓位浮亏']
+
+    def test_small_losing_position_is_not_heavy(self):
+        from app.services.fund_checkup import _holding_labels
+
+        assert _holding_labels(self._holding(pnl=-50.0, weight_pct=HOLDING_HEAVY_PCT - 0.01)) == []
+
+    def test_big_loss_drag_gets_label_even_with_small_weight(self):
+        from app.services.fund_checkup import _holding_labels
+
+        # 仓位只有 2%，但亏掉组合的 1% → 拖累大，权重不大
+        holding = self._holding(pnl=-100.0, weight_pct=2.0, loss_drag_pct=1.0)
+        assert _holding_labels(holding) == ['浮亏拖累较大']
+
+    def test_profitable_position_gets_no_loss_label(self):
+        from app.services.fund_checkup import _holding_labels
+
+        holding = self._holding(pnl=50.0, weight_pct=30.0, loss_drag_pct=0.0)
+        assert _holding_labels(holding) == []
+
+    def test_missing_weight_does_not_claim_heavy_position(self):
+        from app.services.fund_checkup import _holding_labels
+
+        # 分母未知（weight_pct=None）但拖累字段有值：只报能证明的那条
+        holding = self._holding(pnl=-100.0, weight_pct=None, loss_drag_pct=HOLDING_LOSS_DRAG_PCT)
+        assert _holding_labels(holding) == ['浮亏拖累较大']
+
+    def test_build_checkup_merges_holding_labels_into_abnormal(self, db, make_position):
+        """持仓标签必须进 abnormal_labels / is_abnormal，默认「需要关注」组才看得到。"""
+        make_position(
+            symbol='000001',
+            asset_type='fund',
+            account_name='天天基金',
+            quantity=100.0,
+            avg_price=1.0,
+            current_price=0.8,
+        )
+        holdings = holdings_by_fund(db, family_id=1, investment_total_mv=1000.0)
+        with closing(market_session_factory()()) as market_db:
+            result = build_checkup(
+                market_db,
+                holding=['000001'],
+                watchlist=[],
+                holdings=holdings,
+            )
+        item = result['items'][0]
+        # 市值 80、成本 100 → 权重 8%（≥5%）且亏 20（拖累 2%）
+        assert item['holding']['weight_pct'] == pytest.approx(8.0)
+        assert item['abnormal_labels'] == ['大仓位浮亏', '浮亏拖累较大']
+        assert item['is_abnormal'] is True
+        assert item['labels'][0] == '大仓位浮亏'
+
+    def test_watch_only_item_has_no_holding_labels(self, db):
+        with closing(market_session_factory()()) as market_db:
+            result = build_checkup(market_db, holding=[], watchlist=['000001'])
+        item = result['items'][0]
+        assert item['holding'] is None
+        assert '大仓位浮亏' not in item['abnormal_labels']
+        assert '浮亏拖累较大' not in item['abnormal_labels']
 
 
 class TestEndpoint:

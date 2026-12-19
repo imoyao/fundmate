@@ -49,6 +49,19 @@ def test_classify_param_error_is_invalid():
     assert tool_errors.classify(KeyError('code')) == tool_errors.INVALID
 
 
+def test_classify_upstream_business_rejection_is_invalid():
+    """上游明确拒绝（跨源 ID 错 → 400/PARAM_INVALID）是参数类，不是 internal。
+
+    2026-12-18 事故：天天基金经理 ID 30189744 填进华泰 personalCodes，
+    华泰返回 HTTP 400 PARAM_INVALID，被兜底成 internal（「已记到日志」），
+    误导用户以为系统故障、模型用同一错参重试 2 次耗尽。归 INVALID 后文案贴切。
+    """
+    assert tool_errors.classify(RuntimeError('华泰柏瑞ETF调用失败（HTTP 400 PARAM_INVALID）')) == tool_errors.INVALID
+    assert tool_errors.classify(RuntimeError('上游调用失败：参数校验失败')) == tool_errors.INVALID
+    # internal 文案不得出现在这次用户可见的提示里
+    assert '日志' not in tool_errors.user_text(tool_errors.INVALID)
+
+
 def test_classify_other_is_internal():
     assert tool_errors.classify(RuntimeError('unexpected NoneType')) == tool_errors.INTERNAL
 
