@@ -301,6 +301,9 @@ title: 核心 API 端点清单（api）
 | GET | `/api/reconciliation/dangling-refs/unowned/` | `list_unowned_flows` |
 | GET | `/api/reconciliation/dangling-refs/unowned/preview/` | `preview_unowned_reattach` |
 | POST | `/api/reconciliation/dangling-refs/unowned/reattach/` | `reattach_unowned_flows` |
+| GET | `/api/reconciliation/dangling-refs/unowned/settle-cleared-batch-preview/` | `preview_settle_cleared_batch` |
+| POST | `/api/reconciliation/dangling-refs/unowned/settle-cleared-batch-undo/` | `undo_settle_cleared_unowned_batch` |
+| POST | `/api/reconciliation/dangling-refs/unowned/settle-cleared-batch/` | `settle_cleared_unowned_batch` |
 | POST | `/api/reconciliation/dangling-refs/unowned/settle-cleared/` | `settle_cleared_unowned` |
 | GET | `/api/reconciliation/dangling-refs/unowned/settle-cleared/preview/` | `preview_settle_cleared` |
 | POST | `/api/reconciliation/dangling-refs/unowned/settle-cleared/undo/` | `undo_settle_cleared_unowned` |

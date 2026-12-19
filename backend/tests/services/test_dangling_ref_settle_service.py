@@ -244,3 +244,108 @@ def test_settle_accepts_same_fund_code_across_legacy_prefix(db, ledger):
     for t in (legacy, current, group_txn):
         db.refresh(t)
     assert group_txn.position_id == pos.id
+
+
+def _second_group(db, ledger_id):
+    """同账本另一只转债的无归属组（净额 -10，可独立建清仓）。"""
+    return _mk_txn(
+        db,
+        ledger_id,
+        shares=10,
+        txn_type='withdraw',
+        symbol='SH113673',
+        name='第二转债',
+        day=datetime(2026, 2, 1, 9),
+    )
+
+
+def test_batch_preview_lists_settleable_and_blocked_groups(db, ledger):
+    group, _buys = _real_shape(db, ledger.id)
+    other = _second_group(db, ledger.id)
+    positive = _mk_txn(db, ledger.id, shares=100, txn_type='buy', symbol='SH113674', name='第三转债')
+
+    data = svc.preview_settle_cleared_batch(db, _FAMILY)
+
+    assert data['group_count'] == 3
+    assert data['settleable_count'] == 2
+    assert data['blocked_count'] == 1
+    assert data['txn_count'] == 2  # 可处理组里清单可见的流水
+    assert data['attach_count'] == 4  # 3（含 2 条零份额兄弟）+ 1
+    by_symbol = {g['symbol']: g for g in data['groups']}
+    assert by_symbol['SH113672']['settleable'] is True
+    assert by_symbol['SH113672']['attach_count'] == 3
+    assert by_symbol['SH113673']['settleable'] is True
+    assert by_symbol['SH113674']['settleable'] is False
+    assert '净额为正' in by_symbol['SH113674']['block_reason']
+    # 纯只读
+    db.flush()
+    assert db.query(Position).count() == 0
+    assert db.query(AdjustmentLog).count() == 0
+    assert db.get(Transaction, group[0].id).position_id is None
+    assert db.get(Transaction, other.id).position_id is None
+    assert db.get(Transaction, positive.id).position_id is None
+
+
+def test_batch_settle_requires_confirm_and_writes_all(db, ledger):
+    group, _buys = _real_shape(db, ledger.id)
+    other = _second_group(db, ledger.id)
+    groups = [[group[0].id], [other.id]]
+
+    with pytest.raises(ValueError, match='confirm'):
+        svc.settle_cleared_batch(db, _FAMILY, groups, confirm=False)
+    db.flush()
+    assert db.query(Position).count() == 0
+
+    result = svc.settle_cleared_batch(db, _FAMILY, groups, reason='批量测试', confirm=True)
+    db.flush()
+
+    assert len(result['settled']) == 2
+    assert result['skipped'] == []
+    assert len(result['log_ids']) == 2
+    assert db.query(Position).count() == 2
+    assert db.query(AdjustmentLog).filter_by(action=svc.ACTION).count() == 2
+    assert result['settled'][0]['group_txn_count'] == 1
+    assert result['settled'][0]['sibling_count'] == 2
+
+
+def test_batch_settle_skips_blocked_group_and_batch_undo_restores_all(db, ledger):
+    group, _buys = _real_shape(db, ledger.id)
+    other = _second_group(db, ledger.id)
+    bad = _mk_txn(db, ledger.id, shares=100, txn_type='buy', symbol='SH113674', name='第三转债')
+
+    result = svc.settle_cleared_batch(
+        db, _FAMILY, [[group[0].id], [bad.id], [other.id]], confirm=True
+    )
+    db.flush()
+
+    assert len(result['settled']) == 2
+    assert len(result['skipped']) == 1
+    assert result['skipped'][0]['transaction_ids'] == [bad.id]
+    assert result['skipped'][0]['symbol'] == 'SH113674'
+    assert '净额为正' in result['skipped'][0]['reason']
+    assert db.get(Transaction, bad.id).position_id is None
+
+    undone = svc.undo_settle_cleared_batch(db, _FAMILY, result['log_ids'])
+    db.flush()
+
+    assert undone['restored'] == 4
+    assert undone['skipped'] == 0
+    assert db.query(Position).count() == 0
+    buys = _real_shape_buys(db, ledger.id)
+    for t in [group[0], *buys, other]:
+        db.refresh(t)
+        assert t.position_id is None
+
+
+def _real_shape_buys(db, ledger_id):
+    """已存在的同标的零份额兄弟（用于撤销后断言指针还原）。"""
+    return (
+        db.query(Transaction)
+        .filter(
+            Transaction.ledger_id == ledger_id,
+            Transaction.symbol == 'SH113672',
+            Transaction.position_id.is_(None),
+            Transaction.quantity == 0,
+        )
+        .all()
+    )
