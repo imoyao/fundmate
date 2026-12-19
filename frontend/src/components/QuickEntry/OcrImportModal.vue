@@ -28,13 +28,12 @@
       :hint="remainingText"
     />
 
-    <!-- 两个互斥选项 → SegmentedControl small 档（design.md「Segmented」唯一实现，
-         见 docs/design/components.md）；轨道用 --bg-soft 暖米色：--bg-muted 是淡灰蓝
-         #f5f7fa，在暖白弹窗上几乎不可见，会呈现「孤立文字」观感 -->
+    <!-- 两个互斥选项 → SegmentedControl default 档（design.md「Segmented」唯一实现）：
+         本弹窗的「上传图片 / 粘贴文本」是主切换，用 32px 轨道 + 1px 描边，不是 small 档；
+         轨道 --bg-soft 暖米色（--bg-muted 淡灰蓝在暖白弹窗上几乎不可见） -->
     <SegmentedControl
       :model-value="activeTab"
       :options="IMPORT_TAB_OPTIONS"
-      size="small"
       block
       aria-label="导入方式"
       class="ocr-import-tabs"
@@ -282,6 +281,8 @@ onMounted(() => {
 <!-- lang="scss" 必须保留：本文件使用 &__block 嵌套拼接语法，原生 CSS 嵌套不支持该写法，
      缺失会导致全部嵌套规则静默失效（分段控制器裸按钮问题的根因） -->
 <style scoped lang="scss">
+@use "@/style/breakpoints" as bp;
+
 /* 「重置式」而非「覆盖式」：先把 el-dialog 内部原生 margin/padding 归零，
    再按 design.md 的 --space-standard(24px) / --space-compact(16px) 重新注入呼吸感 */
 .ocr-import-dialog {
@@ -328,7 +329,7 @@ onMounted(() => {
   padding: 0 24px;
   font-size: var(--text-small);
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   transition:
     transform 120ms ease,
     background-color 150ms ease;
@@ -379,5 +380,20 @@ onMounted(() => {
 
 .ocr-tab-panel {
   min-height: 180px; /* 压缩留白，避免弹窗空洞 */
+}
+
+/* 窄屏 <640px（bp.below("sm")）：底栏按钮横排等分、各保 40px 热区 */
+@include bp.below("sm") {
+  :deep(.el-dialog__footer) {
+    display: flex;
+    gap: var(--space-2);
+  }
+
+  :deep(.el-dialog__footer .el-button) {
+    flex: 1;
+    min-width: 0;
+    padding: 0 var(--space-3);
+    margin-left: 0; /* 抵消 EP 的 .el-button + .el-button 12px */
+  }
 }
 </style>
