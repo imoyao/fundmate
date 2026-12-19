@@ -53,6 +53,7 @@ async function stubProductApis(page: Page) {
           display_name: NAME,
           in_watchlist: true,
           has_position: true,
+          has_history: true,
           source: "position"
         },
         message: "ok"

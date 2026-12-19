@@ -260,10 +260,13 @@ test.describe("策略提醒深链（#3557 / #3558）", () => {
     await page.goto("/#/asset/strategies", { waitUntil: "commit" });
     await expect(card(page)).toBeVisible({ timeout: 150_000 });
 
-    // 打开铃铛 → 点那条**已读**消息。
-    // 不必切换分段：这条是 fyi 且 counts.todo = 0，浮层首屏默认就落在「提醒」段。
+    // 打开铃铛 → 切到「归档」段 → 点那条**已读**消息。
+    // #3783：四层信息架构（0ad4de81）后已读的 fyi 消息落「归档」段，浮层首屏
+    // 仍默认「待办 / 提醒」——所以必须先切段，否则在「提醒」段里找不到这条。
     await page.locator(".dropdown-badge").click();
-    const notice = page.locator(".notice-item").first();
+    await page.getByRole("tab", { name: /归档/ }).click();
+    // 定位用 `data-testid`（#3783 一并加的稳定锚点），不再依赖会随样式重构的类名。
+    const notice = page.locator('[data-testid="notice-entry"]').first();
     await expect(notice).toBeVisible({ timeout: 60_000 });
     await notice.click();
 

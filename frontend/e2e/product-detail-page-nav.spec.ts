@@ -35,7 +35,7 @@ import { fundProfileFixture, withoutFields } from "./fixtures/productDetail";
  * 反向验证：
  * - 删掉 detail.vue 里 `<PageTocMenu>` 挂载 → 本文件全红（按钮不存在）；
  * - 把 useProductPageNav 的 items 过滤改成静态清单 → 经理页用例红（死链回归）；
- * - 去掉 `<ProductTransactionSection>` 的 has_position 条件 → 「无持仓」用例红；
+ * - 去掉 / 放宽 `<ProductTransactionSection>` 的 has_history 门控 → 「无持仓」用例红；
  * - `updateActive` 的 EPSILON 改回 0 → 逐项点击用例红（亚像素回跳回归）；
  * - 去掉触底兜底 → scroll-spy 用例的触底断言红；
  * - `goTo` 不设 pinnedId → 逐项点击逆序列红；
@@ -216,6 +216,7 @@ async function stubProductApis(page: Page, opts?: { hasPosition?: boolean }) {
           display_name: NAME,
           in_watchlist: true,
           has_position: hasPosition,
+          has_history: hasPosition,
           source: "position"
         },
         message: "ok"
@@ -315,6 +316,9 @@ test.describe("详情页页内导航（#1968）", () => {
       // 因 E2E 不进 per-PR 门禁（#1568）而一直没转红——本 PR 连过期项一并修正
       "相似基金",
       "投资风格",
+      // 市场背景（400f3eef 起基金也渲染完整卡）：真实渲染的区块必须进目录，
+      // 之前 `useProductPageNav` 的 NAV_LABELS 漏了它 ⇒ 目录项数 12 ≠ 锚点数 13。
+      "市场背景",
       "关联标的",
       "更多数据"
     ]);
@@ -427,9 +431,11 @@ test.describe("详情页页内导航（#1968）", () => {
   });
 
   test("无持仓：交易记录不渲染、不进目录、不发请求", async ({ page }) => {
-    // #2104 行为修正：交易流水是用户自己的账本数据，与「我的持仓」同条件——
-    // 仅当前持有时渲染。未持有用户不该看到一张「暂无交易记录」空卡，
+    // #2104 行为修正：门控是 `has_history === true`（有没有过流水），不是
+    // `has_position`——从没买过的人两块都不渲染：不占一张「暂无交易记录」空卡，
     // 也不该为它打一次无用请求，目录更不该多一项死重量。
+    // （桩里 has_position 与 has_history 同值：本用例测的是「从没买过」这一侧，
+    //  「买过但已清仓」见下一条用例——那正是 #2104 要保住的场景。）
     const txnRequests: string[] = [];
     page.on("request", req => {
       // 只认真 API：dev server 下前端模块 src/api/transactions.ts 的路径
@@ -450,11 +456,74 @@ test.describe("详情页页内导航（#1968）", () => {
     expect(labels).not.toContain("交易记录");
     expect(await page.locator("#nav-transactions").count()).toBe(0);
 
-    // 持仓区块同样不渲染（has_position=false），与交易记录同源
+    // 持仓区块不渲染（has_position=false）：它是另一个门控，不由 has_history 决定
     expect(await page.locator("#nav-position").count()).toBe(0);
 
     // 没有为交易记录发过请求
     expect(txnRequests).toEqual([]);
+  });
+
+  test("已清仓（has_position=false / has_history=true）：交易记录仍渲染", async ({
+    page
+  }) => {
+    // #2104 的核心不变式：清仓后持仓行为空/被删，`has_position` 变 false，但流水还在。
+    // 门控若退回 `has_position`，清仓用户点进自己买过的基金就整块「我的」消失
+    // （#3783 之前 e2e 里没有这一形态，所以门控被改错也没人发现）。
+    // 桩：只覆写 resolve，其余沿用 beforeEach。
+    await page.route("**/api/products/resolve/**", route =>
+      route.fulfill({
+        status: 200,
+        json: {
+          data: {
+            symbol: SYMBOL,
+            asset_type: "fund",
+            market: "CN_A",
+            venue: "OTC",
+            display_name: NAME,
+            in_watchlist: true,
+            has_position: false,
+            has_history: true,
+            source: "position"
+          },
+          message: "ok"
+        }
+      })
+    );
+    await page.route(/\/api\/transactions(\/|\?|$)/, route =>
+      route.fulfill({
+        status: 200,
+        json: {
+          data: [
+            {
+              id: 9101,
+              type: "sell",
+              trade_date: "2026-05-20",
+              confirm_date: "2026-05-21",
+              quantity: 800,
+              price: 1.0245,
+              amount: 819.6,
+              fee: 0,
+              account_name: "华泰证券",
+              position_name: NAME,
+              asset_type: "fund"
+            }
+          ],
+          total: 1,
+          page: 1,
+          per_page: 10,
+          message: "ok"
+        }
+      })
+    );
+
+    await page.goto(`/#/fund/${SYMBOL}`);
+    await expect(page.locator("#transaction-detail-table")).toBeVisible({
+      timeout: 60_000
+    });
+    // 持仓区块不渲染（has_position=false）——两块门控彼此独立
+    expect(await page.locator("#nav-position").count()).toBe(0);
+    // 目录里必须有「交易记录」，否则等于入口不可达
+    expect(await navLabels(page)).toContain("交易记录");
   });
 
   test("有持仓：交易记录表格渲染公共组件列集与行内容（#2104 统一）", async ({
@@ -562,12 +631,22 @@ test.describe("详情页页内导航（#1968）", () => {
     const cell = (label: string) =>
       fund.locator(".facts-grid__cell", { hasText: label });
 
-    // 基金经理：姓名真渲染，代表作徽标只挂在 is_classic 那一只上
-    await expect(cell("基金经理")).toContainText("测试经理");
-    await expect(cell("基金经理")).toContainText("协同经理");
-    await expect(cell("基金经理").locator(".fund-section__badge")).toHaveCount(
-      1
+    // 基金经理：两只都真渲染，且是**可点进经理详情**的链接（2026-12-17 双向联动）。
+    // 「代表作」徽标已随同一改动移除（fund_managers.is_classic 真实数据零标记，
+    // 显示它会是假绿）——这里不再断言 `.fund-section__badge`，改钉链接本身：
+    // 两名经理 → 两条链接，href 指到经理页（MGR_ 命名空间，源 #1286）。
+    const managerCell = cell("基金经理");
+    await expect(managerCell).toContainText("测试经理");
+    await expect(managerCell).toContainText("协同经理");
+    const managerLinks = managerCell.locator(".fund-section__manager-link");
+    await expect(managerLinks).toHaveCount(2);
+    await expect(managerLinks.first()).toHaveText("测试经理");
+    await expect(managerLinks.first()).toHaveAttribute(
+      "href",
+      /\/manager\/MGR_/
     );
+    // 代表作徽标不该再出现（同一处去重口径，回归时红）
+    await expect(managerCell.locator(".fund-section__badge")).toHaveCount(0);
 
     // 与经理无关的字段一并证明「整份响应到了」：规模 / 成立日期 / 业绩基准
     await expect(cell("规模")).toContainText("12.34 亿元");
@@ -967,6 +1046,7 @@ test.describe("详情页页内导航（#1968）", () => {
             display_name: "测试经理",
             in_watchlist: false,
             has_position: false,
+            has_history: false,
             source: "search"
           },
           message: "ok"
