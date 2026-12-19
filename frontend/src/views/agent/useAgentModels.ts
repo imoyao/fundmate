@@ -61,7 +61,8 @@ export function useAgentModels() {
       const res = await getAgentModels();
       if (seq === loadSeq) catalog.value = res.data;
     } catch (e) {
-      if (seq === loadSeq) loadError.value = extractLlmError(e, "模型目录加载失败");
+      if (seq === loadSeq)
+        loadError.value = extractLlmError(e, "模型目录加载失败");
     } finally {
       if (seq === loadSeq) loading.value = false;
     }

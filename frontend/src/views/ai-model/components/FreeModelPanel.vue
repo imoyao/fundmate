@@ -66,10 +66,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
-import type {
-  AgentModelSelection,
-  AgentModelsCatalog
-} from "@/api/agentLlm";
+import type { AgentModelSelection, AgentModelsCatalog } from "@/api/agentLlm";
 
 defineOptions({ name: "FreeModelPanel" });
 

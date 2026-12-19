@@ -163,7 +163,9 @@ def free_models(*, force: bool = False) -> Dict[str, Any]:
     try:
         models = _fetch_remote()
         with _LOCK:
-            _CACHE.update({'ts': time.time(), 'models': models, 'updated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())})
+            _CACHE.update(
+                {'ts': time.time(), 'models': models, 'updated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
+            )
             return {'models': list(models), 'updated_at': _CACHE['updated_at'], 'stale': False, 'available': True}
     except Exception as exc:  # noqa: BLE001 目录失败降级为旧缓存/空表
         error = exc

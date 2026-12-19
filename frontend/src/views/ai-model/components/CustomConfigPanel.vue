@@ -67,10 +67,7 @@
 
 <script setup lang="ts">
 import SectionHeader from "@/components/SectionHeader/index.vue";
-import type {
-  AgentLlmConfig,
-  AgentModelSelection
-} from "@/api/agentLlm";
+import type { AgentLlmConfig, AgentModelSelection } from "@/api/agentLlm";
 
 defineOptions({ name: "CustomModelPanel" });
 
@@ -90,9 +87,7 @@ const emit = defineEmits<{
 }>();
 
 function isActive(id: number): boolean {
-  return (
-    props.selection.kind === "custom" && props.selection.config_id === id
-  );
+  return props.selection.kind === "custom" && props.selection.config_id === id;
 }
 </script>
 

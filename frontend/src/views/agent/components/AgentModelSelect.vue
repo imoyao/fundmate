@@ -28,11 +28,7 @@
     <div class="model-panel">
       <div class="model-panel__head">
         <span>选择模型</span>
-        <button
-          type="button"
-          class="model-panel__link"
-          @click="goSettings"
-        >
+        <button type="button" class="model-panel__link" @click="goSettings">
           管理模型
         </button>
       </div>
@@ -68,16 +64,10 @@
           placeholder="搜索免费模型"
           aria-label="搜索免费模型"
         />
-        <p
-          v-if="!catalog?.free.configured"
-          class="model-panel__hint"
-        >
+        <p v-if="!catalog?.free.configured" class="model-panel__hint">
           服务端未开启免费模型
         </p>
-        <p
-          v-else-if="freeModels.length === 0"
-          class="model-panel__hint"
-        >
+        <p v-else-if="freeModels.length === 0" class="model-panel__hint">
           暂无可用免费模型
         </p>
         <div v-else class="model-panel__list">

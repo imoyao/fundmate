@@ -152,9 +152,7 @@ const currentDescription = computed(() => {
 });
 
 function isCustomActive(id: number): boolean {
-  return (
-    selection.value.kind === "custom" && selection.value.config_id === id
-  );
+  return selection.value.kind === "custom" && selection.value.config_id === id;
 }
 
 function isFreeActive(model: string): boolean {

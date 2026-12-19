@@ -179,21 +179,12 @@ def _sanitize_name(name: str) -> str:
 
 
 def list_configs(db, user_id: int) -> List[Dict[str, Any]]:
-    rows = (
-        db.query(UserLlmConfig)
-        .filter(UserLlmConfig.user_id == user_id)
-        .order_by(UserLlmConfig.id.desc())
-        .all()
-    )
+    rows = db.query(UserLlmConfig).filter(UserLlmConfig.user_id == user_id).order_by(UserLlmConfig.id.desc()).all()
     return [config_to_dict(r) for r in rows]
 
 
 def get_owned(db, user_id: int, config_id: int) -> UserLlmConfig:
-    row = (
-        db.query(UserLlmConfig)
-        .filter(UserLlmConfig.id == config_id, UserLlmConfig.user_id == user_id)
-        .first()
-    )
+    row = db.query(UserLlmConfig).filter(UserLlmConfig.id == config_id, UserLlmConfig.user_id == user_id).first()
     if row is None:
         raise SBException(code=ErrorCode.RESOURCE_NOT_FOUND.code, message='自定义模型配置不存在', status_code=404)
     return row
@@ -209,11 +200,7 @@ def create_config(db, user_id: int, data: Dict[str, Any]) -> UserLlmConfig:
     count = db.query(func.count(UserLlmConfig.id)).filter(UserLlmConfig.user_id == user_id).scalar() or 0
     if count >= _max_configs():
         raise _bad_request(f'自定义模型配置最多 {_max_configs()} 条，请先删除不用的配置')
-    dup = (
-        db.query(UserLlmConfig)
-        .filter(UserLlmConfig.user_id == user_id, UserLlmConfig.name == name)
-        .first()
-    )
+    dup = db.query(UserLlmConfig).filter(UserLlmConfig.user_id == user_id, UserLlmConfig.name == name).first()
     if dup is not None:
         raise _bad_request('配置名称已存在，请换一个名称')
     cipher, version = _encrypt_key(api_key)
@@ -315,13 +302,11 @@ def _resolve_custom(db, user_id: int, value: dict) -> llm_selection.Selection:
         config_id = int(value.get('config_id'))
     except (TypeError, ValueError):
         raise _bad_request('自定义模型配置参数无效，请重新选择') from None
-    row = (
-        db.query(UserLlmConfig)
-        .filter(UserLlmConfig.id == config_id, UserLlmConfig.user_id == user_id)
-        .first()
-    )
+    row = db.query(UserLlmConfig).filter(UserLlmConfig.id == config_id, UserLlmConfig.user_id == user_id).first()
     if row is None:
-        raise SBException(code=ErrorCode.RESOURCE_NOT_FOUND.code, message='自定义模型配置不存在，请重新选择', status_code=404)
+        raise SBException(
+            code=ErrorCode.RESOURCE_NOT_FOUND.code, message='自定义模型配置不存在，请重新选择', status_code=404
+        )
     host = urlsplit(row.base_url).hostname or ''
     _assert_public_host(host)
     key = _decrypt_key(row)
@@ -467,7 +452,9 @@ def test_vendor_connection(base_url: str, model_id: str, api_key: str) -> Dict[s
         raise _bad_request('连接上游超时或网络失败') from None
     if resp.status_code >= 400:
         kind = llm_providers.classify_error(resp.status_code)
-        raise _bad_request(f'连接失败（HTTP {resp.status_code}）：{llm_providers.USER_MESSAGES.get(kind, "请稍后重试")}')
+        raise _bad_request(
+            f'连接失败（HTTP {resp.status_code}）：{llm_providers.USER_MESSAGES.get(kind, "请稍后重试")}'
+        )
     try:
         data = resp.json()
         content = data['choices'][0]['message']['content'] or ''

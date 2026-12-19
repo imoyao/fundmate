@@ -29,8 +29,13 @@ def _env(monkeypatch):
         'free_models',
         lambda **k: {
             'models': [
-                {'id': 'vendor/free-a', 'name': 'Free A', 'provider': 'vendor', 'context_length': 8192,
-                 'supports_response_format': True},
+                {
+                    'id': 'vendor/free-a',
+                    'name': 'Free A',
+                    'provider': 'vendor',
+                    'context_length': 8192,
+                    'supports_response_format': True,
+                },
             ],
             'updated_at': '2026-12-19T00:00:00Z',
             'stale': False,
@@ -159,6 +164,7 @@ def test_free_selection_skips_system_budget_and_binds_provider(client, monkeypat
 
     # 系统档仍检查全站预算 → 预算耗尽时 503
     client.put('/api/agent/model-selection/', json={'kind': 'system'})
+
     def budget_exhausted():
         raise SBException(code=503, message='预算用完', status_code=503)
 
@@ -171,7 +177,12 @@ def test_free_selection_skips_system_budget_and_binds_provider(client, monkeypat
 def test_free_chat_refunds_quota_on_agent_error(client, monkeypatch):
     from app.domains.agent import views as agent_views
 
-    assert client.put('/api/agent/model-selection/', json={'kind': 'openrouter_free', 'model': 'vendor/free-a'}).status_code == 200
+    assert (
+        client.put(
+            '/api/agent/model-selection/', json={'kind': 'openrouter_free', 'model': 'vendor/free-a'}
+        ).status_code
+        == 200
+    )
     monkeypatch.setattr(
         agent_views,
         'run_agent',

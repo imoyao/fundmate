@@ -108,10 +108,7 @@ export type LlmTestResult = {
 const BASE_URL = "/api/agent";
 
 export function getAgentModels() {
-  return http.request<AgentModelsCatalogResponse>(
-    "get",
-    `${BASE_URL}/models/`
-  );
+  return http.request<AgentModelsCatalogResponse>("get", `${BASE_URL}/models/`);
 }
 
 export function saveAgentModelSelection(payload: AgentModelSelectionPayload) {

@@ -30,10 +30,7 @@
 
       <el-form-item label="模型 ID" required>
         <div class="llm-dialog__model-row">
-          <el-input
-            v-model="form.model_id"
-            placeholder="例如：deepseek-chat"
-          />
+          <el-input v-model="form.model_id" placeholder="例如：deepseek-chat" />
           <el-button :loading="probing" @click="onProbe">
             探查可用模型
           </el-button>
@@ -45,26 +42,29 @@
           filterable
           placeholder="从探查结果选择模型"
         >
-          <el-option
-            v-for="m in probeModels"
-            :key="m"
-            :label="m"
-            :value="m"
-          />
+          <el-option v-for="m in probeModels" :key="m" :label="m" :value="m" />
         </el-select>
         <p v-if="probeHint" class="llm-dialog__hint">{{ probeHint }}</p>
       </el-form-item>
 
-      <el-form-item :label="isEdit ? 'API Key（留空表示不修改）' : 'API Key'" :required="!isEdit">
+      <el-form-item
+        :label="isEdit ? 'API Key（留空表示不修改）' : 'API Key'"
+        :required="!isEdit"
+      >
         <el-input
           v-model="form.api_key"
           type="password"
           show-password
           autocomplete="off"
-          :placeholder="isEdit ? `当前已保存：${config?.api_key_masked || '********'}` : 'sk-...'"
+          :placeholder="
+            isEdit
+              ? `当前已保存：${config?.api_key_masked || '********'}`
+              : 'sk-...'
+          "
         />
         <p class="llm-dialog__hint">
-          Key 加密保存，只回显末 4 位；切换模型后若上游失败，不会自动回落到系统 Key。
+          Key 加密保存，只回显末 4 位；切换模型后若上游失败，不会自动回落到系统
+          Key。
         </p>
       </el-form-item>
 

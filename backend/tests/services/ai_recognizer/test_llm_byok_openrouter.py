@@ -100,10 +100,14 @@ def test_free_catalog_filters_and_sorts(monkeypatch):
             _free_item('paid/model', prompt='0.01'),
             'not-a-dict',
         ]
-        monkeypatch.setattr(llm_openrouter, '_fetch_remote', lambda: sorted(
-            [llm_openrouter._to_public(x) for x in rows if isinstance(x, dict) and llm_openrouter.is_free_model(x)],
-            key=lambda m: m['id'],
-        ))
+        monkeypatch.setattr(
+            llm_openrouter,
+            '_fetch_remote',
+            lambda: sorted(
+                [llm_openrouter._to_public(x) for x in rows if isinstance(x, dict) and llm_openrouter.is_free_model(x)],
+                key=lambda m: m['id'],
+            ),
+        )
         llm_openrouter._CACHE.update({'ts': 0.0, 'models': [], 'updated_at': None})
         out = llm_openrouter.free_models(force=True)
         assert [m['id'] for m in out['models']] == ['alpha/free', 'zeta/free']
@@ -141,7 +145,12 @@ def test_credentials_corrupt_cipher(monkeypatch):
 
 def test_base_url_validation_rejects_unsafe_inputs(monkeypatch):
     monkeypatch.delenv('OPENROUTER_FREE_ALLOW', raising=False)
-    for bad in ['', 'http://api.example.com/v1', 'https://user:pw@api.example.com/v1', 'https://api.example.com/v1?x=1']:
+    for bad in [
+        '',
+        'http://api.example.com/v1',
+        'https://user:pw@api.example.com/v1',
+        'https://api.example.com/v1?x=1',
+    ]:
         with pytest.raises(SBException):
             llm_user_config.validate_base_url(bad)
     with pytest.raises(SBException):
@@ -239,9 +248,7 @@ def test_resolve_free_selection_and_fail_loud(db, monkeypatch):
     assert selection.spec.extra_headers
 
     with pytest.raises(SBException):
-        llm_user_config.resolve_selection_value(
-            db, 1, {'kind': 'openrouter_free', 'model': 'not/in-catalog'}
-        )
+        llm_user_config.resolve_selection_value(db, 1, {'kind': 'openrouter_free', 'model': 'not/in-catalog'})
     with pytest.raises(SBException):
         llm_user_config.resolve_selection_value(db, 1, {'kind': 'weird'})
     with pytest.raises(SBException):
@@ -290,7 +297,13 @@ def test_backup_eligible_only_for_system_agent_tier(monkeypatch):
     monkeypatch.setenv('OPENROUTER_API_KEY', 'or-key')
     monkeypatch.setenv('OPENROUTER_MODEL', 'vendor/free')
     ark = llm_providers.ProviderSpec(
-        'ark', 'https://ark.example/chat', 'ark-key', 'ark-model', strip_thinking=False, supports_image=True, is_agent=True
+        'ark',
+        'https://ark.example/chat',
+        'ark-key',
+        'ark-model',
+        strip_thinking=False,
+        supports_image=True,
+        is_agent=True,
     )
     custom = llm_providers.ProviderSpec(
         name='custom:1',
@@ -315,7 +328,13 @@ def test_non_stream_failure_falls_back_or_raises(monkeypatch):
     monkeypatch.setenv('OPENROUTER_API_KEY', 'or-key')
     monkeypatch.setenv('OPENROUTER_MODEL', 'vendor/free')
     ark = llm_providers.ProviderSpec(
-        'ark', 'https://ark.example/chat', 'ark-key', 'ark-model', strip_thinking=False, supports_image=True, is_agent=True
+        'ark',
+        'https://ark.example/chat',
+        'ark-key',
+        'ark-model',
+        strip_thinking=False,
+        supports_image=True,
+        is_agent=True,
     )
     err = llm_retry.RetryExhausted('server', RuntimeError('boom'))
     captured = {}

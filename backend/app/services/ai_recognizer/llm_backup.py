@@ -78,7 +78,9 @@ def call_openrouter(
     """
     body = _backup_payload(payload, spec)
     if on_delta is not None:
-        return _call_stream(body, timeout=timeout, usage_sink=usage_sink, should_abort=should_abort, spec=spec, on_delta=on_delta)
+        return _call_stream(
+            body, timeout=timeout, usage_sink=usage_sink, should_abort=should_abort, spec=spec, on_delta=on_delta
+        )
 
     def _attempt(_index: int) -> Tuple[str, Optional[requests.Response]]:
         started = time.monotonic()
@@ -91,7 +93,9 @@ def call_openrouter(
         resp.raise_for_status()
         data = resp.json()
         tokens, _cached = usage_stats.record(data.get('usage') or {}, usage_sink, charge=spec.charge)
-        logger.info('[llm.backup] ok model={} tokens={} elapsed={:.2f}s', spec.model, tokens, time.monotonic() - started)
+        logger.info(
+            '[llm.backup] ok model={} tokens={} elapsed={:.2f}s', spec.model, tokens, time.monotonic() - started
+        )
         return data['choices'][0]['message']['content'], resp
 
     try:
@@ -151,7 +155,9 @@ def handle_non_stream_failure(
     if _eligible(spec):
         if should_abort is not None and should_abort():
             raise llm_retry.LLMAborted('备用切换前收到取消信号')
-        logger.warning('[llm.backup] primary failed reason={} model={}, falling back to openrouter', err.reason, spec.model)
+        logger.warning(
+            '[llm.backup] primary failed reason={} model={}, falling back to openrouter', err.reason, spec.model
+        )
         return call_openrouter(
             payload,
             timeout=timeout,
