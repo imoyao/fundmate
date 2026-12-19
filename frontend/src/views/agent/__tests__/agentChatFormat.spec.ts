@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyFeedbackRatings,
   cellClass,
   describeError,
   formatCell,
@@ -466,5 +467,76 @@ describe("toStreamBlock", () => {
     expect(toStreamBlock({ type: "summary", text: "结论 🎯" }).text).toBe(
       "结论"
     );
+  });
+});
+
+describe("turnToMessage 的 #3760 字段（message_id / variants）", () => {
+  it("result 态带 message_id → 落到 serverId（重新生成 / 反馈的寻址键）", () => {
+    const msg = turnToMessage({
+      type: "result",
+      content: "答案",
+      data: {},
+      session_id: "s1",
+      message_id: "m-1"
+    } as AgentTurn);
+    expect(msg.serverId).toBe("m-1");
+  });
+
+  it("cancelled 态不带 message_id（那一轮从未发生），信封里即便有也忽略", () => {
+    const msg = turnToMessage({
+      type: "cancelled",
+      content: "已停止分析。",
+      session_id: "s1",
+      message_id: "m-1"
+    } as AgentTurn);
+    expect(msg.serverId).toBeUndefined();
+  });
+
+  it("variants 逐条 stripEmoji（与正文同一口径）；无 variants 时字段缺省", () => {
+    const withVariants = turnToMessage({
+      type: "result",
+      content: "新答",
+      data: {},
+      session_id: "s1",
+      message_id: "m-1",
+      variants: ["旧答 🎯", "更旧的答"]
+    } as AgentTurn);
+    expect(withVariants.variants).toEqual(["旧答 ", "更旧的答"]);
+
+    const plain = turnToMessage({
+      type: "result",
+      content: "新答",
+      data: {},
+      session_id: "s1"
+    } as AgentTurn);
+    expect(plain.variants).toBeUndefined();
+  });
+});
+
+describe("applyFeedbackRatings（#3758 读回，2026-12-19）", () => {
+  const base = (serverId?: string): ChatMessage => ({
+    id: `local-${serverId ?? "x"}`,
+    role: "assistant",
+    content: "答案",
+    serverId
+  });
+
+  it("按服务端消息 id 贴上表态（本地渲染 id 不参与匹配）", () => {
+    const out = applyFeedbackRatings([base("m-1"), base("m-2")], {
+      "m-1": "like"
+    });
+    expect(out[0].rating).toBe("like");
+    expect(out[1].rating).toBeUndefined();
+  });
+
+  it("没有 serverId 的消息不贴（读不回就别瞎猜）", () => {
+    const out = applyFeedbackRatings([base()], { "local-x": "dislike" });
+    expect(out[0].rating).toBeUndefined();
+  });
+
+  it("读回为空时原样返回，不给消息塞 undefined 字段", () => {
+    const msg = base("m-1");
+    const out = applyFeedbackRatings([msg], {});
+    expect(out[0]).toBe(msg);
   });
 });

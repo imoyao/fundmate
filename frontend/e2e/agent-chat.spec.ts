@@ -370,7 +370,7 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
     await expect(page.getByText(/本轮 0 tokens/)).toHaveCount(0);
   });
 
-  test("消息赞踩（#3758）：互斥切换、反馈后即刻回填、重复提交不产生第二行", async ({
+  test("消息赞踩（#3758）：互斥切换、反馈后即刻回填、再点一次可撤销", async ({
     page,
     context,
     baseURL
@@ -378,12 +378,31 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
     await injectSupabaseSession(context, baseURL!);
     await stubAgentChat(page, { turns: [structuredTurn.data] });
 
-    // 服务端是幂等 upsert：同一条消息只落一行（唯一键 user_id + message_id）。
-    // 这里用内存表模拟同一口径，断言「库里只有一行」——前端有没有多发行、
-    // 两个按钮会不会同时点亮，都由下面的断言钉住。
+    // 服务端是幂等 upsert：同一条消息只落一行（唯一键 user_id + message_id），
+    // 撤销（DELETE ?message_id=）删掉那一行、回到未表态。这里用内存表模拟同一口径，
+    // 断言「库里只有一行 / 撤销后真的没了」——前端有没有多发行、两个按钮会不会
+    // 同时点亮，都由下面的断言钉住。
     const rows = new Map<string, string>();
     const bodies: Array<Record<string, unknown>> = [];
-    await page.route(/\/api\/agent\/feedback\/?$/, async route => {
+    const withdraws: string[] = [];
+    // 注意：撤销走 `?message_id=…`，page.route 的正则匹配的是**含查询串的完整 URL**，
+    // 故末尾要留 `(\?.*)?` 的口子（写成 `/?$` 会让 DELETE 落到 vite 代理上 → 撤销失败）。
+    await page.route(/\/api\/agent\/feedback\/?(\?.*)?$/, async route => {
+      const method = route.request().method();
+      if (method === "DELETE") {
+        const messageId = new URL(route.request().url()).searchParams.get(
+          "message_id"
+        );
+        withdraws.push(String(messageId));
+        const withdrawn = rows.delete(String(messageId));
+        await route.fulfill({
+          json: {
+            data: { message_id: String(messageId), withdrawn },
+            message: "ok"
+          }
+        });
+        return;
+      }
       const body = route.request().postDataJSON() as Record<string, unknown>;
       bodies.push(body);
       rows.set(String(body.message_id), String(body.rating));
@@ -428,14 +447,131 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
     await expect.poll(() => rows.get(messageId)).toBe("like");
     expect(rows.size).toBe(1);
 
-    // 同一按钮重复提交：不产生第二行（服务端幂等），也不再多发请求
+    // 误点撤销（用户 2026-12-19）：再点一次已置亮的「已点赞」⇒ 回到未表态，
+    // 走 DELETE /api/agent/feedback/?message_id=…，服务端那一行被删掉，
+    // 而不是「重复提交同一评级」也不再置亮。
     await like.click();
-    await page.waitForTimeout(200);
-    expect(rows.size).toBe(1);
+    await expect(like).toHaveAttribute("aria-pressed", "false");
+    await expect(like).toHaveAttribute("aria-label", "有用");
+    await expect(dislike).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => withdraws.length).toBe(1);
+    expect(withdraws[0]).toBe(messageId);
+    await expect.poll(() => rows.size).toBe(0);
+
+    // 撤销后再表态：重新 POST 一条（撤销不是「永久锁死」）
+    await dislike.click();
+    await expect(dislike).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => rows.get(messageId)).toBe("dislike");
+    expect(bodies).toHaveLength(3);
 
     // 用户自己的提问不摆赞踩（只评价模型答得好不好）
     await expect(
       page.locator('.msg--user [data-action="feedback-like"]')
+    ).toHaveCount(0);
+  });
+  test("重新生成（#3760）：只对最后一条回答出现，点击后新回答替换、旧回答进历史分支可查看", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+    const firstAnswer = "第一版回答：组合整体盈利。";
+    const secondAnswer = "第二版回答：组合小幅盈利。";
+    const stub = createAgentChatStub({
+      turns: [
+        {
+          type: "result",
+          content: firstAnswer,
+          data: {},
+          session_id: "sess-e2e-regen",
+          message_id: "m-regen-1"
+        },
+        // 重新生成：服务端沿用同一个 message_id，并把旧回答放进 variants
+        {
+          type: "result",
+          content: secondAnswer,
+          data: {},
+          session_id: "sess-e2e-regen",
+          message_id: "m-regen-1",
+          variants: [firstAnswer]
+        }
+      ]
+    });
+    await stub.install(page);
+
+    await page.goto("/#/agent/chat");
+    await page.getByPlaceholder(/Enter 发送/).fill("我的持仓盈亏怎么样？");
+    await page.getByRole("button", { name: "发送" }).click();
+    await expect(page.getByText(firstAnswer)).toBeVisible();
+
+    // 只有最后一条 assistant 才有「重新生成」；用户气泡没有
+    await expect(page.getByRole("button", { name: "重新生成" })).toHaveCount(1);
+    await expect(
+      page.locator(".msg--user").getByRole("button", { name: "重新生成" })
+    ).toHaveCount(0);
+
+    await page.getByRole("button", { name: "重新生成" }).click();
+
+    // 新回答就地替换（不新增气泡），提问气泡只有一个
+    const assistant = page.locator(".msg--assistant");
+    await expect(assistant).toHaveCount(1);
+    await expect(assistant.locator(".msg__bubble")).toHaveText(secondAnswer);
+    await expect(page.locator(".msg--user")).toHaveCount(1);
+
+    // 旧回答没丢：折叠在「查看历史回答」里（未展开时不可见）
+    const oldAnswer = page.locator(".variants__text");
+    await expect(oldAnswer).toBeHidden();
+    await page.getByRole("button", { name: /查看历史回答/ }).click();
+    await expect(oldAnswer).toHaveText(firstAnswer);
+    await expect(page.getByText(/1 个旧版本/)).toBeVisible();
+
+    // 请求体贴的是「重新生成」契约：带目标 message_id、message 留空（服务端取原提问）
+    const bodies = stub.payloads.map(
+      p => JSON.parse(p) as Record<string, unknown>
+    );
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0].regenerate_id).toBeUndefined();
+    expect(bodies[1].regenerate_id).toBe("m-regen-1");
+    expect(bodies[1].message).toBe("");
+  });
+  test("重新生成被取消（#3760）：原回答留在界面上，不变成空白也不弹错误气泡", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+    const answer = "原始回答：组合整体盈利。";
+    await stubAgentChat(page, {
+      turns: [
+        {
+          type: "result",
+          content: answer,
+          data: {},
+          session_id: "sess-e2e-regen-cancel",
+          message_id: "m-regen-cancel"
+        },
+        // 取消轮：那轮从未发生（服务端把原回答还回去了），前端不得清空那一条
+        {
+          type: "cancelled",
+          content: "已停止分析。",
+          session_id: "sess-e2e-regen-cancel"
+        }
+      ]
+    });
+
+    await page.goto("/#/agent/chat");
+    await page.getByPlaceholder(/Enter 发送/).fill("我的持仓盈亏怎么样？");
+    await page.getByRole("button", { name: "发送" }).click();
+    await expect(page.getByText(answer)).toBeVisible();
+
+    await page.getByRole("button", { name: "重新生成" }).click();
+
+    await expect(page.locator(".msg--assistant")).toHaveCount(1);
+    await expect(page.getByText(answer)).toBeVisible();
+    await expect(page.getByText(/请求失败/)).toHaveCount(0);
+    // 没有历史分支（服务端没归档成功，取消轮不落库）
+    await expect(
+      page.getByRole("button", { name: /查看历史回答/ })
     ).toHaveCount(0);
   });
 });
