@@ -40,7 +40,9 @@ const NAV_LABELS: Record<string, string> = {
   "nav-bond": "深度分析",
   "nav-related": "关联标的",
   "nav-external": "更多数据",
-  "nav-pro": "高级洞察 Pro"
+  "nav-pro": "高级洞察 Pro",
+  // 策略信号（2026-12-18）：紧邻 Pro 区块的信息型区块，标题与 SectionHeader 逐字一致
+  "nav-signal": "策略信号"
 };
 
 /** 股票 / ETF 的区块标题是动态的，导航标签随之 */
@@ -61,6 +63,7 @@ export function useProductPageNav(
   return usePageNav(container, {
     labels: NAV_LABELS,
     resolveLabel: id => labelFor(id, product.value?.asset_type),
-    rescanOn: () => product.value
+    rescanOn: () => product.value,
+    sectionQuery: "section"
   });
 }

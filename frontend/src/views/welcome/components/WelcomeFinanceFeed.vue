@@ -10,40 +10,15 @@
         :error="healthError"
         @retry="emit('retryHealth')"
       />
-      <!-- 近期动态：真实数据派生的事件 feed（后端事件日志就绪后可替换为事件流） -->
-      <CardBlock class="flex-1 card-hover">
-        <div class="flex justify-between items-center mb-4">
-          <span
-            class="font-bold text-sm"
-            :style="{ color: 'var(--text-secondary)' }"
-            >近期动态</span
-          >
-        </div>
-        <div v-if="homeFeed.length" class="space-y-3">
-          <div
-            v-for="item in homeFeed"
-            :key="item.key"
-            class="flex items-center gap-2.5"
-          >
-            <span
-              class="shrink-0 w-1.5 h-1.5 rounded-full"
-              :style="{ backgroundColor: item.color }"
-            />
-            <span
-              class="text-xs leading-5"
-              :style="{ color: 'var(--text-secondary)' }"
-              >{{ item.text }}</span
-            >
-          </div>
-        </div>
-        <div
-          v-else
-          class="flex items-center justify-center py-6 text-xs"
-          :style="{ color: 'var(--text-tertiary-ink)' }"
-        >
-          数据加载中…
-        </div>
-      </CardBlock>
+      <!-- 策略信号（取代原「近期动态」快照）：数据源 useStrategySignalFeed(3) -->
+      <WelcomeSignalFeed
+        :items="signalItems"
+        :loading="signalLoading"
+        :error="signalError"
+        :empty-kind="signalEmptyKind"
+        :total="signalTotal"
+        @retry="emit('retrySignal')"
+      />
     </div>
 
     <!-- 心理账户（与财务晴雨表同宽右栏 4 列，外层已统一白底卡片容器）
@@ -165,7 +140,9 @@ import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import WelcomeBarometer from "./WelcomeBarometer.vue";
-import type { HomeFeedItem } from "../composables/useWelcomeData";
+import WelcomeSignalFeed from "./WelcomeSignalFeed.vue";
+import type { SignalFeedItem } from "@/views/asset/strategy-config/components/strategySignalFeed";
+import type { SignalFeedEmptyKind } from "@/composables/useStrategySignalFeed";
 import {
   scopeFootnote,
   type MentalAccountView
@@ -175,7 +152,11 @@ import type { FinancialHealthView } from "../composables/financialHealth";
 defineOptions({ name: "WelcomeFinanceFeed" });
 
 const props = defineProps<{
-  homeFeed: HomeFeedItem[];
+  signalItems: SignalFeedItem[];
+  signalLoading: boolean;
+  signalError: boolean;
+  signalEmptyKind: SignalFeedEmptyKind;
+  signalTotal: number;
   /** null = 还没有响应（加载中或失败），由 loading / error 区分 */
   mentalAccountView: MentalAccountView | null;
   loading?: boolean;
@@ -186,7 +167,7 @@ const props = defineProps<{
   healthError?: boolean;
 }>();
 
-const emit = defineEmits<{ retry: []; retryHealth: [] }>();
+const emit = defineEmits<{ retry: []; retryHealth: []; retrySignal: [] }>();
 
 const view = computed(() => props.mentalAccountView);
 const view4 = computed(() => props.financialHealthView ?? null);

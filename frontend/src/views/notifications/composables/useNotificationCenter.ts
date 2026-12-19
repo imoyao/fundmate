@@ -1,6 +1,6 @@
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { ElMessageBox } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import {
   getNotifications,
   markAllNotificationsRead,
@@ -58,6 +58,8 @@ export function useNotificationCenter() {
 
   const readableCount = computed(() => counts.value.fyi);
   const todoCount = computed(() => counts.value.todo);
+  /** 批量按钮文案：只数能清掉的提醒，待办不参与（notifications-ia.md §8） */
+  const readAllLabel = computed(() => `全部已读 ${readableCount.value}`);
 
   const fetchList = async () => {
     loading.value = true;
@@ -105,9 +107,11 @@ export function useNotificationCenter() {
   };
 
   const onReadAll = async () => {
+    // 待办不进批量已读：它的终态是「处理完」，不是「读过」。
+    // 所以文案必须把两件事分开写，m=0 时省略后半句。
     const tip = todoCount.value
-      ? `清掉当前全部提醒。${todoCount.value} 件事待办不会被动。`
-      : "清掉当前全部提醒。";
+      ? `清掉 ${readableCount.value} 条提醒。${todoCount.value} 件事待办不会被动。`
+      : `清掉 ${readableCount.value} 条提醒。`;
     try {
       await ElMessageBox.confirm(tip, "全部标为已读", {
         confirmButtonText: "清掉提醒",
@@ -119,7 +123,9 @@ export function useNotificationCenter() {
     }
     try {
       await markAllNotificationsRead();
+      ElMessage.success("已标为已读");
     } catch (e) {
+      // 失败不弹成功回执：回执只在真的写成功之后
       console.debug("[notifications] 全部标记已读失败", e);
     }
     await fetchList();
@@ -163,6 +169,7 @@ export function useNotificationCenter() {
     visible,
     readableCount,
     todoCount,
+    readAllLabel,
     fetchList,
     markRead,
     onOpen,

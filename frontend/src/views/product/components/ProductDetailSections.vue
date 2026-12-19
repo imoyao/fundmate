@@ -118,6 +118,8 @@
        模块内容随后端 Phase 位逐个上线。自门控 fund / etf，见组件头。 -->
   <ProductProSection id="nav-pro" :product="product" />
 
+  <!-- 策略信号：紧跟 Pro、在「行业与持仓」之前（设计 §4.3），把「为什么是这个状态」接在「接下来怎样」之后。 -->
+  <ProductSignalSection :product="product" />
   <!-- 行业配置 + 持仓明细（#2029 卡 C）：仅基金品类渲染。两张卡共用一个端点，
        容器组件取一次数分发给两个纯展示子组件（各自取数就是重复往返）。
        无披露数据时整块不渲染——持仓明细没有这层壳会渲染出一个只有标题和
@@ -251,6 +253,7 @@ import ProductPositionSection from "./ProductPositionSection.vue";
 import ProductProSection from "./ProductProSection.vue";
 import ProductRelatedSection from "./ProductRelatedSection.vue";
 import ProductSimilarSection from "./ProductSimilarSection.vue";
+import ProductSignalSection from "./ProductSignalSection.vue";
 import ProductStockSection from "./ProductStockSection.vue";
 import ProductStyleSection from "./ProductStyleSection.vue";
 import ProductTransactionSection from "./ProductTransactionSection.vue";

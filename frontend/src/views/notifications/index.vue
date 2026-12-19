@@ -15,9 +15,11 @@
         class="notice-page__action"
         @click="onReadAll"
       >
-        全部标为已读
+        {{ readAllLabel }}
       </button>
     </header>
+
+    <NotificationSignalBlock class="notice-page__signals" />
 
     <div class="notice-page__segments">
       <SegmentedControl v-model="activeKey" :options="segmentOptions" block />
@@ -52,9 +54,9 @@
           <div class="notice-row__main">
             <p class="notice-row__title" :class="{ 'is-read': item.isRead }">
               {{ item.title }}
-              <span v-if="item.collapseCount > 1" class="notice-row__fold"
-                >+{{ item.collapseCount - 1 }}</span
-              >
+              <span v-if="item.collapseCount > 1" class="notice-row__fold">
+                已折叠 {{ item.collapseCount }} 次
+              </span>
             </p>
             <p v-if="item.description" class="notice-row__preview">
               {{ item.description }}
@@ -71,6 +73,7 @@
             @click.stop="markRead(item)"
           >
             <IconifyIconOffline :icon="CheckIcon" />
+            <span>标为已读</span>
           </button>
         </li>
       </ul>
@@ -84,6 +87,7 @@ import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import CheckIcon from "~icons/ep/check";
 import { useNotificationCenter } from "./composables/useNotificationCenter";
+import NotificationSignalBlock from "./components/NotificationSignalBlock.vue";
 
 defineOptions({ name: "Notifications" });
 
@@ -96,6 +100,7 @@ const {
   activeSegment,
   visible,
   readableCount,
+  readAllLabel,
   fetchList,
   markRead,
   onOpen,
@@ -120,6 +125,10 @@ const {
     font-size: var(--text-title);
     font-weight: 500;
     color: var(--text-primary);
+  }
+
+  &__signals {
+    margin-bottom: var(--space-3);
   }
 
   &__segments {
@@ -163,11 +172,13 @@ const {
 }
 
 .notice-row {
+  position: relative;
   display: grid;
-  grid-template-columns: 8px minmax(0, 1fr) auto 24px;
+  grid-template-columns: 8px minmax(0, 1fr) auto 88px;
   gap: var(--space-2);
-  align-items: start;
-  padding: 10px 8px;
+  align-items: center;
+  min-height: 56px;
+  padding: var(--space-2);
   cursor: pointer;
   border-bottom: 1px solid var(--border-light);
   transition: background-color 0.15s ease;
@@ -181,12 +192,24 @@ const {
     box-shadow: var(--focus-ring);
   }
 
-  /* 从消息深链进来时高亮 1.2s：用户要知道「刚才说的是哪一条」 */
+  /* 从消息深链进来时高亮 1.2s：用户要知道「刚才说的是哪一条」。
+     左侧竖条是位置指示，不用整块品牌底色（--brand-100 已移除）。 */
   &.is-focus {
-    background-color: var(--brand-100);
+    background-color: var(--bg-soft);
+
+    &::before {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: 2px;
+      content: "";
+      background: var(--brand-700);
+    }
   }
 
   &__dot {
+    align-self: start;
     width: 6px;
     height: 6px;
     margin-top: 7px;
@@ -211,6 +234,7 @@ const {
     text-overflow: ellipsis;
     font-size: var(--text-body);
     font-weight: 500;
+    line-height: 20px;
     color: var(--text-primary);
     white-space: nowrap;
   }
@@ -233,7 +257,7 @@ const {
     overflow: hidden;
     text-overflow: ellipsis;
     font-size: var(--text-label);
-    line-height: 1.5;
+    line-height: 18px;
     color: var(--text-tertiary-ink);
     white-space: nowrap;
   }
@@ -246,29 +270,37 @@ const {
   }
 
   &__read {
-    display: flex;
+    display: inline-flex;
+    gap: 4px;
     align-items: center;
     justify-content: center;
-    width: 24px;
+    justify-self: end;
     height: 24px;
-    padding: 0;
+    padding: 0 var(--space-2);
     font-size: var(--text-label);
     color: var(--text-secondary);
+    white-space: nowrap;
     cursor: pointer;
     background: var(--bg-page);
     border: 1px solid var(--border-light);
     border-radius: var(--radius-sm);
     opacity: 0;
+    transition: opacity 0.15s ease;
   }
 
   &:hover &__read,
-  &__read:focus-visible {
+  &:focus-within &__read {
     opacity: 1;
   }
 
   &__read:hover {
     color: var(--brand-ink);
     border-color: var(--brand-700);
+  }
+
+  &__read:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
   }
 }
 </style>

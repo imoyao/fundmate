@@ -183,9 +183,14 @@ class MessageSpec:
 ### 7.3 L2 `/notifications`
 
 - 单栏 `max-width: 720px`，无右侧面板。
-- 行：两行 56px，hover 右侧浮出 `✓ 标为已读` / `↺ 标为未读` / `⋯`。
+- 行：两行 56px，hover 右侧浮出 `✓ 标为已读`。
+  **没有 `↺ 标为未读` 与 `⋯`**（2026-12-18 修正）：后端只有 `PATCH <id>/read/`，
+  没有标未读端点，做成本地假装会在刷新后回滚；`⋯` 点开没有菜单，是假控件。
+  详见 `strategy-diagnosis-in-notifications.md` §4.5。
 - 选中行左侧 2px `--brand-700` 竖条 + `--bg-soft`。
 - `?focus=<id>` 进入时滚动定位并高亮 1.2s。
+- 页头下方、分段控件之前是「当前策略信号」区块（实时只读，不参与分段计数）——
+  见 `strategy-diagnosis-in-notifications.md` §4.1。
 
 ---
 
@@ -230,7 +235,9 @@ class MessageSpec:
 
 1. 后端注册表 + presenter + emit 校验 + 视图四要素（本次）
 2. 前端删 tooltip / 浮层底部工具行 / 首页一行 / `/notifications` 页（本次）
-3. 待办卡（`/api/todos/` 聚合）替换「近期动态」——**本次不做**，另行开卡
+3. 待办卡（`/api/todos/` 聚合）替换「近期动态」——**本次不做**，另行开卡。
+   2026-12-18 补充：「近期动态」已先由 `strategy-diagnosis-in-notifications.md` 换成
+   **实时策略信号**（不是待办卡）；待办聚合仍是独立议题。
 4. 站外推送（#508）——不在本设计范围
 
 **明确不做**：改 `notifications` 表结构；新增迁移；把详情做成双栏工作台；按等级分区；
