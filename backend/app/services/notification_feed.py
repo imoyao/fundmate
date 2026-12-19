@@ -36,11 +36,7 @@ def _scan(db: Session, family_id: int, *, unread_only: bool = False) -> list[Not
     query = db.query(Notification).filter(Notification.family_id == family_id)
     if unread_only:
         query = query.filter(Notification.is_read.is_(False))
-    return (
-        query.order_by(Notification.created_at.desc(), Notification.id.desc())
-        .limit(SCAN_LIMIT)
-        .all()
-    )
+    return query.order_by(Notification.created_at.desc(), Notification.id.desc()).limit(SCAN_LIMIT).all()
 
 
 def segment_counts(items: list[dict[str, Any]]) -> dict[str, int]:
