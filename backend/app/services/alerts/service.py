@@ -129,9 +129,7 @@ def alert_to_dict(alert: WatchlistAlert, item: Optional[WatchlistItem] = None) -
         'is_active': bool(alert.is_active),
         'last_triggered_at': alert.last_triggered_at.isoformat() if alert.last_triggered_at else None,
         'step_pct': float(alert.step_pct) if alert.step_pct is not None else None,
-        'last_triggered_value': (
-            float(alert.last_triggered_value) if alert.last_triggered_value is not None else None
-        ),
+        'last_triggered_value': (float(alert.last_triggered_value) if alert.last_triggered_value is not None else None),
     }
     if item is not None:
         data['symbol'] = item.symbol
@@ -467,9 +465,7 @@ def _evaluate_item(
             )
 
     candidates.extend(
-        _evaluate_holding_returns(
-            item, item_rules, display_name, quote, as_of, cost_price, state_updates
-        )
+        _evaluate_holding_returns(item, item_rules, display_name, quote, as_of, cost_price, state_updates)
     )
     return candidates, fired, state_updates
 
@@ -504,9 +500,7 @@ def _evaluate_holding_returns(
         direction = 'up' if alert_type == rules.ALERT_HOLDING_RETURN_UP else 'down'
         bucket = int((abs(ret) - abs(threshold)) // step) if step and step > 0 else 0
         suffix = f'hr_{direction}:{rule.id}:{bucket}'
-        candidates.append(
-            _candidate(title, body, rules.HOLDING_RETURN_LEVEL, item.symbol, suffix, as_of)
-        )
+        candidates.append(_candidate(title, body, rules.HOLDING_RETURN_LEVEL, item.symbol, suffix, as_of))
         state_updates.append((rule, ret, True))
     return candidates
 

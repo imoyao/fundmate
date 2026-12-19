@@ -54,9 +54,7 @@ def _preset_category(asset_type: Optional[str], type_names: list[str]) -> str:
 def _fund_type_names(db: Session, items: list[WatchlistItem]) -> dict[str, list[str]]:
     """批量取场外基金的（小类, 大类）名称，供预设分类推断；一次 IN 查齐，不做 N+1。"""
     codes = [
-        bare_code_of(item.symbol) or item.symbol
-        for item in items
-        if (item.asset_type or '').strip().lower() == 'fund'
+        bare_code_of(item.symbol) or item.symbol for item in items if (item.asset_type or '').strip().lower() == 'fund'
     ]
     if not codes:
         return {}

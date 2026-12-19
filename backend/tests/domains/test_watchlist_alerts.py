@@ -693,16 +693,18 @@ def test_alerts_history_returns_recent_triggers_family_scoped(client, db):
     db.add(WatchlistAlert(item_id=mine.id, alert_type='PRICE_UP', threshold_value=1500.0))
     _make_prices(db, closes=(('2026-11-06', 1600.0), ('2026-11-07', 1520.0)))
     other = _make_item(db, symbol='SZ000001', name='平安', family_id=2)
-    db.add(Notification(
-        family_id=2,
-        level='P1',
-        category='watchlist',
-        title='他家庭提醒',
-        body='x',
-        dedup_key='watchlist:other:1',
-        source_type='watchlist_alert',
-        source_key='SZ000001',
-    ))
+    db.add(
+        Notification(
+            family_id=2,
+            level='P1',
+            category='watchlist',
+            title='他家庭提醒',
+            body='x',
+            dedup_key='watchlist:other:1',
+            source_type='watchlist_alert',
+            source_key='SZ000001',
+        )
+    )
     db.flush()
     assert svc.refresh_alerts(db, 1)['created'] == 1
     db.commit()
