@@ -183,7 +183,8 @@ class MessageSpec:
 ### 7.3 L2 `/notifications`
 
 - 单栏 `max-width: 720px`，无右侧面板。
-- 行：两行 56px，hover 右侧浮出 `✓ 标为已读`。
+- 行：两行（标题 16px / 行高 1.5 + 摘要 14px 最多两行），最小高度 88px，内边距 16px；
+  hover 右侧浮出 `✓ 标为已读`（触屏无 hover 时常驻可见，否则按钮永远点不到）。
   **没有 `↺ 标为未读` 与 `⋯`**（2026-12-18 修正）：后端只有 `PATCH <id>/read/`，
   没有标未读端点，做成本地假装会在刷新后回滚；`⋯` 点开没有菜单，是假控件。
   详见 `strategy-diagnosis-in-notifications.md` §4.5。
