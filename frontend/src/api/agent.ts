@@ -245,8 +245,10 @@ export type AgentFeedbackResponse = {
 /**
  * 提交消息赞踩反馈（#3758 P1）。
  *
- * `message_id` 取前端 ChatMessage.id（#3757 起的稳定 id）——服务端不落消息 id，
- * 唯一键是 (user_id, message_id)，故重复提交 / 换赞踩都只影响同一行；
+ * `message_id` 取**服务端**消息 id（`ChatMessage.serverId`，即 turn 信封的
+ * `message_id`）——前端本地 id 每次回放都会重新发一个，拿它当键就永远对不上
+ * 「刷新后回填」，故 2026-12-19 起改口径（读回见 `listAgentFeedback`）。
+ * 唯一键是 (user_id, message_id)，重复提交 / 换赞踩都只影响同一行；
  * 会话归属由服务端校验（他人 / 不存在的 session_id 一律 404）。
  */
 export function submitAgentFeedback(payload: {
@@ -276,6 +278,31 @@ export function withdrawAgentFeedback(messageId: string) {
     "delete",
     "/api/agent/feedback/",
     { params: { message_id: messageId } }
+  );
+}
+
+/** GET /api/agent/feedback/?session_id=… 成功信封：{message_id: rating} */
+export type AgentFeedbackListResponse = {
+  data: {
+    session_id: string;
+    ratings: Record<string, AgentFeedbackRating>;
+  };
+  message: string;
+};
+
+/**
+ * 读回本人在某会话里已表态的赞踩（2026-12-19 用户「加上」：刷新 / 回放后按钮照旧亮着）。
+ *
+ * 一次按**会话**取回整张 map（不是每个按钮各查一次）；归属由服务端校验
+ * （他人 / 不存在的 session_id 404）。
+ */
+export function listAgentFeedback(sessionId: string) {
+  return http.request<AgentFeedbackListResponse>(
+    "get",
+    "/api/agent/feedback/",
+    {
+      params: { session_id: sessionId }
+    }
   );
 }
 

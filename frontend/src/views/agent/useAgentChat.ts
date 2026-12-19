@@ -22,10 +22,16 @@
  */
 
 import { computed, nextTick, ref, watch } from "vue";
-import { agentCancel, agentChat, getAgentSession } from "@/api/agent";
+import {
+  agentCancel,
+  agentChat,
+  getAgentSession,
+  listAgentFeedback
+} from "@/api/agent";
 import { AgentStreamError, agentChatStream } from "@/api/agentStream";
 import type { AgentTurn } from "@/api/agent";
 import {
+  applyFeedbackRatings,
   describeError,
   isCancelled,
   isTimeout,
@@ -218,10 +224,13 @@ export function useAgentChat() {
         assistantIdx = messages.value.length - 1;
         return;
       }
-      // 权威 turn 是整条替换：沿用流式中间态的 id，否则动作条寻址在落地那一刻失效
+      // 权威 turn 是整条替换：沿用流式中间态的 id，否则动作条寻址在落地那一刻失效；
+      // 赞踩态也带过去（重新生成不换 message_id ⇒ 库里那一行还是它，按钮该照旧亮着）
+      const previous = messages.value[assistantIdx];
       messages.value[assistantIdx] = {
         ...msg,
-        id: messages.value[assistantIdx].id
+        id: previous.id,
+        ...(previous.rating ? { rating: previous.rating } : {})
       };
       scrollChat();
     };
@@ -417,6 +426,10 @@ export function useAgentChat() {
   /**
    * 点击历史条目：拉详情回放并切换续聊（#1719）。
    * 回放只还原文本轮次——指标 chips 属当轮工具返回，未持久化到 messages，不伪造。
+   *
+   * 赞踩要**读回**（2026-12-19 用户「加上」）：不读回的话刷新 / 重进会话后按钮
+   * 一律回到「未表态」，而库里其实有那一行。键取服务端消息 id（`serverId`），
+   * 所以回放时把 `messages[].id` 带成 serverId——它才是反馈的唯一键。
    */
   async function switchSession(id: string): Promise<void> {
     if (pending.value || id === sessionId.value) return;
@@ -438,11 +451,15 @@ export function useAgentChat() {
           out.push({
             id: newClientId(),
             role: "assistant",
-            content: stripEmoji(t.assistant)
+            content: stripEmoji(t.assistant),
+            // 服务端消息 id（#3760）：赞踩 / 重新生成的寻址键，回放时必须带回来
+            serverId: t.id
           });
         }
         return out;
       });
+      // 不 await：读回是附属信息，回放本身不该等它（后端慢 / 不可达时整段历史迟迟不出现）
+      void attachFeedbackRatings(detail.session_id);
       historyOpen.value = false;
       scrollChat();
     } catch (e: unknown) {
@@ -450,6 +467,26 @@ export function useAgentChat() {
       if (msg) pushMessage({ role: "error", content: msg });
     } finally {
       pending.value = false;
+    }
+  }
+
+  /**
+   * 读回本人在该会话里的赞踩并贴到消息上（刷新 / 回放后按钮照旧亮着）。
+   *
+   * 失败**静默**：读回只是让按钮预先亮起来，拿不到就当「都没表态」——
+   * 用户照样能点，不该因为一条附属信息把整段回放打断（错误气泡会盖掉原文）。
+   */
+  async function attachFeedbackRatings(sid: string): Promise<void> {
+    try {
+      const res = await listAgentFeedback(sid);
+      // 期间用户可能又切了会话 / 新对话：只贴到仍是这个会话的那份列表上
+      if (sessionId.value !== sid) return;
+      messages.value = applyFeedbackRatings(
+        messages.value,
+        res.data.ratings ?? {}
+      );
+    } catch {
+      // 读回失败不影响回放（见上）
     }
   }
 

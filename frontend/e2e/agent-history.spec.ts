@@ -206,6 +206,111 @@ test.describe("历史会话（常驻左栏 / 窄屏抽屉）", () => {
   });
 
   /**
+   * 赞踩读回（#3758 读回，2026-12-19 用户「加上」）。
+   *
+   * 判据两条：
+   * 1. 点击历史条目回放时，按 `session_id` 读回一次表态，按钮**预先亮着**（刷新 / 重进
+   *    会话后不再是「未表态」而库里其实有那一行）；
+   * 2. 撤销发出的 `message_id` 是**服务端消息 id**（详情 `messages[].id`），不是本地
+   *    渲染 id —— 本地 id 每次回放都重新发一个，拿它当键「读回」就永远对不上。
+   */
+  test("赞踩读回：重进历史会话按钮照旧亮着，撤销按服务端消息 id 发", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+
+    const detailWithIds = {
+      data: {
+        ...detailEnvelope.data,
+        session_id: "sess-hist-fb",
+        messages: [
+          {
+            id: "m-hist-1",
+            user: "核对白酒持仓成本与浮亏",
+            assistant: "持仓成本 15200.00 元，当前浮亏 8.4%。"
+          }
+        ]
+      },
+      message: "ok"
+    };
+    const readbacks: string[] = [];
+    const withdraws: string[] = [];
+
+    await page.route(/\/api\/agent\/feedback\/?(?:\?.*)?$/, async route => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (req.method() === "GET") {
+        readbacks.push(url.searchParams.get("session_id") ?? "");
+        await route.fulfill({
+          json: {
+            data: {
+              session_id: "sess-hist-fb",
+              ratings: { "m-hist-1": "dislike" }
+            },
+            message: "ok"
+          }
+        });
+        return;
+      }
+      if (req.method() === "DELETE") {
+        withdraws.push(url.searchParams.get("message_id") ?? "");
+        await route.fulfill({
+          json: {
+            data: { message_id: "m-hist-1", withdrawn: true },
+            message: "ok"
+          }
+        });
+        return;
+      }
+      await route.fulfill({ json: { data: {}, message: "ok" } });
+    });
+    await page.route(
+      /\/api\/agent\/sessions\/sess-hist-fb\/?(?:\?.*)?$/,
+      async route => {
+        await route.fulfill({ json: detailWithIds });
+      }
+    );
+    await page.route(/\/api\/agent\/sessions\/?(?:\?.*)?$/, async route => {
+      await route.fulfill({
+        json: {
+          ...listEnvelope,
+          data: [
+            {
+              ...listEnvelope.data[0],
+              session_id: "sess-hist-fb"
+            }
+          ],
+          total: 1
+        }
+      });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/#/agent/chat");
+    await page.getByTitle("核对白酒持仓成本与浮亏").click();
+    await expect(
+      page.getByText("持仓成本 15200.00 元，当前浮亏 8.4%。")
+    ).toBeVisible();
+
+    // ① 读回按 session_id 发起，且按钮预先置亮（点踩）
+    await expect.poll(() => readbacks).toEqual(["sess-hist-fb"]);
+    const dislike = page.locator(
+      '.msg--assistant [data-action="feedback-dislike"]'
+    );
+    const like = page.locator('.msg--assistant [data-action="feedback-like"]');
+    await expect(dislike).toHaveAttribute("aria-pressed", "true");
+    await expect(dislike).toHaveAttribute("aria-label", "已点踩");
+    await expect(like).toHaveAttribute("aria-pressed", "false");
+
+    // ② 再点一次撤销：DELETE 带的是服务端消息 id，不是本地渲染 id
+    await dislike.click();
+    await expect(dislike).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => withdraws).toEqual(["m-hist-1"]);
+  });
+
+  /**
    * 左栏可收起（2026-11 反馈：常驻栏吃掉 232px，用户要能收起来）。
    *
    * 判据是「节点消失」而不是「宽度归零」：宽度为 0 的栏里那串 button 仍在 Tab 序里，
