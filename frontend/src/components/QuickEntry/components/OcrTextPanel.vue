@@ -2,15 +2,13 @@
   粘贴文本面板（#980 拆分产物）：格式说明 + textarea + 行内错误。
   多根片段而不是再包一层 div——外层 `.ocr-tab-panel` 留在弹窗里，
   这里若再包一层就会多一个 DOM 节点（拆分不该改变页面结构）。
+
+  说明只留两层：一行规则 + 一行示例。删掉「格式说明」标题（信息量为零）、
+  占位里的「一行一个」（与规则重复），示例保留作视觉锚点。
 -->
 <template>
-  <!-- 格式说明：每行一只，6 位代码必填，名称可选（后端按代码反查名称） -->
   <div class="ocr-format-hint">
-    <div class="ocr-format-hint__title">
-      <IconifyIconOffline icon="ep:info" class="mr-1" />
-      格式说明
-    </div>
-    <p class="ocr-format-hint__line">每行一只，支持6位代码，名称可不填</p>
+    <p class="ocr-format-hint__line">每行一只，6 位代码，名称选填</p>
     <p class="ocr-format-hint__example">示例：110011 易方达中小盘</p>
   </div>
   <el-input
@@ -20,7 +18,7 @@
     :rows="8"
     resize="vertical"
     class="ocr-textarea"
-    placeholder="在此粘贴基金/股票代码，一行一个"
+    placeholder="在此粘贴基金/股票代码"
     @input="emit('edited')"
   />
   <!-- 行内错误提示（非全局弹红，design.md 危险色） -->
@@ -30,7 +28,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { ElInput } from "element-plus";
-import { Icon as IconifyIconOffline } from "@iconify/vue";
 
 defineOptions({ name: "OcrTextPanel" });
 
@@ -62,20 +59,6 @@ defineExpose({ focus });
 .ocr-format-hint {
   padding: 0;
   margin-bottom: var(--space-standard); /* 24px 呼吸感，与 textarea 拉开距离 */
-
-  &__title {
-    display: flex;
-    align-items: center;
-    margin-bottom: var(--space-2);
-    font-size: var(--text-label);
-    font-weight: 500;
-    color: var(--text-tertiary-ink); /* 标题弱化为浅灰，突出正文 */
-
-    /* 线性浅色小图标（--text-tertiary），弱化「通知」属性 */
-    :deep(svg) {
-      color: var(--text-tertiary-ink);
-    }
-  }
 
   &__line {
     margin: 0;
