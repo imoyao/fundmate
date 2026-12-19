@@ -131,7 +131,8 @@ def test_stream_emits_meta_block_turn(client, stream_stub):
     assert kinds[0] == 'meta'
     assert kinds.count('block') == 2
     assert kinds[-1] == 'turn'
-    assert events[0][1] == {'session_id': 'sess-stream-http'}
+    # 首帧 meta：会话 id + agent 档模型名（#3759）；用量随 turn 事件到
+    assert events[0][1] == {'session_id': 'sess-stream-http', 'model': chat_stream.meta_model()}
     assert events[1][1] == {'type': 'summary', 'text': '净值小幅上涨'}
     turn = events[-1][1]
     assert turn['type'] == 'result'

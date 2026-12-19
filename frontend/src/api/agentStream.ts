@@ -10,8 +10,10 @@
  *
  * 帧格式（后端 `services/ai_recognizer/chat_stream.py` 定契约）
  * -----------------------------------------------------------
- * - `event: meta`  → `{"session_id": "..."}`：第一个事件，首轮新建会话时客户端
- *   此时才知道会话 id。
+ * - `event: meta`  → `{"session_id": "...", "model": "..."}`：第一个事件，首轮新建会话时
+ *   客户端此时才知道会话 id；`model` 是 agent 档模型名（读配置即得）。
+ *   **用量不在这里**（#3759）：`usage` / `latency_ms` 要等这一轮跑完才存在，
+ *   提前放进 meta 只能是 0 或瞎猜——它们随 `turn` 事件到。
  * - `event: block` → `{"type": "summary|text|risk", "text": "..."}`：已定稿的
  *   叙事小节，**结论块先到**——这就是流式的收益。
  * - `event: thinking` → `{"type": "thinking", "text": "..."}`：模型思考增量
