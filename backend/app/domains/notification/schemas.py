@@ -36,6 +36,10 @@ class NotificationListOut(BaseModel):
     items: list[NotificationOut] = Field(default_factory=list)
     total: int = 0
     unread_count: int = 0
+    watchlist_alert_unread_count: int = Field(
+        0,
+        description='未读自选提醒触发组数（只读；与 unread_count 同源，折叠/过期口径一致）',
+    )
     counts: dict[str, int] = Field(default_factory=dict, description='三段计数：todo / fyi / archive')
     banner: Optional[NotificationOut] = Field(
         None,

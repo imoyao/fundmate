@@ -257,7 +257,7 @@ class MessageSpec:
 | 轮询 | `composables/useNotificationPush.ts`（挂在 `layout/index.vue`，全站一份） | 每 N 秒调 `GET /api/notifications/?unread_only=1&limit=20`，新到的未读弹 `ElNotification` 一条（最多 3 条/轮），点弹窗进 `/notifications` |
 | 判据 | `utils/notificationPush.ts`（纯函数） | 已读 / 已过期 / 已弹过 / 静音类别 一律不弹；顺序与首页横栏同口径（P0→P2、同级新者先） |
 | 设置中心 | `/settings/notifications`（`views/notifications/settings/index.vue`） | 弹窗总开关 / 静音哪些类别 / 查看频率三档（30 秒 / 1 分钟 / 5 分钟） |
-| 入口 | 铃铛浮层底部「消息设置」+ 消息中心页头「消息设置」 | hidden 路由，**不新增顶级菜单**（`routeRankGuard` 钉死了侧边栏结构） |
+| 入口 | 消息中心页签「通知设置」（2026-12-19 统一 shell，见 §13）+ 提醒规则页「通知设置」按钮 | hidden 路由，**不新增顶级菜单**（`routeRankGuard` 钉死了侧边栏结构） |
 
 **偏好存云端 `user_preferences`**（键 `notification-push-prefs`，登记在 `api/preferenceKeys.ts`）：
 零新表、零迁移，与既有四处偏好共用 `useSyncedPreference` 骨架（本地先行 + 云端择新）。
@@ -309,8 +309,8 @@ class MessageSpec:
 ### 12.2 两处刻意的边界
 
 1. **不新增顶级菜单**：`routeRankGuard.spec.ts` 把侧边栏可见项逐个钉死。提醒中心是
-   `showLink: false` 的 hidden 路由 `/asset/alert-center`，入口在自选页图标区
-   （与「自选体检」同一模式）与抽屉的提醒区块。
+   `showLink: false` 的 hidden 路由 `/asset/alert-center`，入口在自选页头部右侧的
+   「提醒中心」文字次级按钮（32px plain，与「管理」同型）与抽屉的提醒区块。
 2. **一览端点只读**：`GET /api/watchlist/alerts/overview/` **不扫描、不写库**。
    扫描交给 `watchlist_alert` job（每日 22:20，晚于净值 21:30 / 现价 22:15）；
    页面加载不该触发写 —— 这是与既有 `/alerts/`「读时顺带扫描」那条路径的分工。
@@ -490,3 +490,48 @@ badge 默认空串 / 元信息行渲染 / 组件不自算）、
 `tests/domains/test_watchlist_alerts.py`、`tests/services/test_watchlist_alert_job.py`；
 前端 `alertCenterModel.spec.ts`（纯函数：涨幅 / 持有收益率 / 状态机 / 预设模板与配额）、
 `alertCenterWiring.spec.ts`（接线：模板弹窗 / 触发记录 / 生命周期 / 新类型）。
+
+## 13. 统一消息中心 shell（2026-12-19）
+
+> 用户 2026-12-19 拍板：把分散的「消息 / 提醒中心 / 消息设置」收进同一个消息中心 shell，
+> 用三个顶级页签切换；原路由保留为直接可达地址；铃铛浮层底部不再堆快捷入口。
+
+### 13.1 信息架构
+
+| 页签 | 路由（保留不变） | 原名称 | 内容 |
+|---|---|---|---|
+| 消息 | `/notifications` | 消息中心 | 当前策略信号 + 待办 / 提醒 / 归档列表 |
+| 提醒规则 | `/asset/alert-center` | 提醒中心 | 家庭默认 / 我的标的 / 配额 / 添加预警 |
+| 通知设置 | `/settings/notifications` | 消息设置 | 弹窗总开关 / 静音类别 / 查看频率 |
+
+- 三页共用 `components/NotificationHubShell`：`PageHeaderBar`（标题统一「消息中心」，
+  副标题按当前页说明）+ `SegmentedControl` 页签（`aria-label="消息中心分区"`）。
+  切页签只改路由，不改 URL 形态；三页仍可被外部直接打开 / 书签访问。
+- 页头操作槽保留各页自己的主操作（消息页「全部已读 N」、提醒规则页「添加预警」），
+  但不再放「提醒中心 / 消息设置」两颗跳转按钮——跳转已由页签承担。
+- 页签不新增侧边栏菜单（`showLink: false` / `hidden` 照旧，`routeRankGuard` 不变）。
+
+### 13.2 铃铛浮层底部只留两件事
+
+- 左：`全部已读 N`（仅当有可清的提醒 N > 0 时出现）；
+- 右：`查看全部 ›`；
+- 删掉底部「提醒中心」「消息设置」两颗快捷入口 —— 它们已收进消息中心页签，
+  浮层只负责「快速处理 / 查看全部」，不再当第二份导航。
+
+### 13.3 提醒规则未读触发数（只读）
+
+- `GET /api/notifications/unread-count/` 在原有 `unread_count` 之外新增
+  `watchlist_alert_unread_count`（`GET /api/notifications/` 同名字段同步下发）。
+- 口径与消息中心未读同源：复用 `notification_presenter.unread_items` 的折叠 + 过期过滤，
+  只数 `source_type='watchlist_alert'` 的未读组数；不另写扫描 / 计数、不写库。
+- 前端 `NotificationHubShell` 把它作为「提醒规则」页签的数量徽章（仅 >0 显示）。
+- 不新增端点（`docs/spec/api.md` 端点表不变）。
+
+### 13.4 判据
+
+- 页签组件接线：`frontend/src/views/notifications/__tests__/notificationHubWiring.spec.ts`
+  （三页都用统一 shell / 路由保留 / 铃铛底部只剩两项 / 徽章取只读字段 / 0 不显示）；
+- 后端：`backend/tests/services/test_notification_source_counts.py` +
+  `backend/tests/domains/test_notifications_api.py`（只数自选提醒、折叠 / 过期 / 已读 / 家庭隔离、
+  两处端点都带字段）；
+- 原 `alertCenterWiring.spec.ts` / `notificationPushWiring.spec.ts` 的入口断言随 IA 更新。
