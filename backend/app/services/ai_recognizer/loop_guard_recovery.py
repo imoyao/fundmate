@@ -15,7 +15,24 @@
    于是会话里永久留下一条空回复轮次——用户看到的是「问了，但机器人没答」。
 """
 
+from contextlib import contextmanager
+
+from app.core.exceptions import SBException
 from app.services.ai_recognizer import cancellation
+
+
+@contextmanager
+def ghost_turn_guard(ctx):
+    """包住决策/工具段：SBException 时还原幽灵轮次再抛，调用方无需 try/except。
+
+    异常还原属于本模块职责（见下），放这里让冻结的 ``agent_loop.py`` 只留一层
+    ``with``，不因 ruff format 展开长调用而撞体量基线。
+    """
+    try:
+        yield
+    except SBException:
+        restore_ghost_turn(ctx)
+        raise
 
 
 def restore_ghost_turn(ctx) -> None:
@@ -32,4 +49,4 @@ def restore_ghost_turn(ctx) -> None:
         session.state = {**(session.state or {}), 'loop': loop_state}
 
 
-__all__ = ['restore_ghost_turn']
+__all__ = ['ghost_turn_guard', 'restore_ghost_turn']

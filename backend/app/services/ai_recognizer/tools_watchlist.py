@@ -70,8 +70,8 @@ def _item_row(item, db, family_id: int, visible_ids: Optional[Set[int]]) -> dict
         avg_price_units = stats.avg_price_units if stats else None
 
     quote = compute_latest_quote(db, item.symbol)
-    price_value = round(quote['close'], 4) if quote else (
-        Money.price_units_to_yuan(avg_price_units) if avg_price_units else None
+    price_value = (
+        round(quote['close'], 4) if quote else (Money.price_units_to_yuan(avg_price_units) if avg_price_units else None)
     )
     asset_type = item.asset_type.lower() if item.asset_type else None
     return {

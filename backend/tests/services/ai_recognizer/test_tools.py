@@ -68,11 +68,21 @@ def test_list_watchlist_favorite_status_pinned_filters(db):
     db.add_all(
         [
             WatchlistItem(
-                symbol='FAV1', name='特别关注', market='FUND', asset_type='fund', status='WATCHING',
-                favorite=True, favorite_at=date.today(),
+                symbol='FAV1',
+                name='特别关注',
+                market='FUND',
+                asset_type='fund',
+                status='WATCHING',
+                favorite=True,
+                favorite_at=date.today(),
             ),
             WatchlistItem(
-                symbol='PIN1', name='置顶', market='FUND', asset_type='fund', status='HOLDING', is_pinned=True,
+                symbol='PIN1',
+                name='置顶',
+                market='FUND',
+                asset_type='fund',
+                status='HOLDING',
+                is_pinned=True,
             ),
             WatchlistItem(symbol='WAT1', name='观察', market='FUND', asset_type='fund', status='WATCHING'),
         ]
