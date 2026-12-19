@@ -10,8 +10,16 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-AlertType = Literal['PRICE_UP', 'PRICE_DOWN', 'CHANGE_PCT', 'DRAWDOWN']
-MagnitudeType = Literal['CHANGE_PCT', 'DRAWDOWN']
+AlertType = Literal[
+    'PRICE_UP',
+    'PRICE_DOWN',
+    'CHANGE_PCT',
+    'CHANGE_UP',
+    'DRAWDOWN',
+    'HOLDING_RETURN_UP',
+    'HOLDING_RETURN_DOWN',
+]
+MagnitudeType = Literal['CHANGE_PCT', 'CHANGE_UP', 'DRAWDOWN']
 
 
 class AlertSettingsItem(BaseModel):
@@ -32,10 +40,12 @@ class AlertSettingsUpdate(BaseModel):
 
 class WatchlistAlertCreate(BaseModel):
     alert_type: AlertType
-    threshold_value: float = Field(..., gt=0, description='到价：价格（元）；跌幅/回撤：百分比正数')
+    threshold_value: float = Field(..., gt=0, description='到价：价格（元）；幅度/持有收益率：百分比正数')
     is_active: bool = Field(True, description='是否立即启用')
+    step_pct: Optional[float] = Field(None, gt=0, description='再次提醒步进（百分点，仅持有收益率类）')
 
 
 class WatchlistAlertUpdate(BaseModel):
     threshold_value: Optional[float] = Field(None, gt=0)
     is_active: Optional[bool] = None
+    step_pct: Optional[float] = Field(None, gt=0)

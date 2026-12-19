@@ -145,7 +145,11 @@ class WatchlistAlert(Base, PrimaryKeyMixin, TimestampMixin):
     - `PRICE_UP` / `PRICE_DOWN`：到价提醒，**一次性**——触发后 `is_active` 置 False，
       由用户重设（到价是事件，不是持续状态，常驻会天天重复）。
     - `CHANGE_PCT`：单日跌幅监控，阈值取正数（5 表示跌 5%），常驻。
+    - `CHANGE_UP`：单日涨幅监控，阈值取正数（5 表示涨 5%），常驻。
     - `DRAWDOWN`：自窗口高点回撤监控，窗口天数在家庭设置里（`WatchlistAlertSettings`），常驻。
+    - `HOLDING_RETURN_UP` / `HOLDING_RETURN_DOWN`：持有收益率涨到 / 跌至阈值（按持仓加权成本），
+      逐标的配置；`step_pct` 控制「首次越线后每再涨/跌 N 个百分点再提醒」，
+      `last_triggered_value` 记录上次触发时的收益率。
     - 本行为「逐标的覆盖」：存在且启用 ⇒ 用它；存在但停用 ⇒ 该标的关掉这类提醒
       （即使家庭默认开启）；不存在 ⇒ 回落到家庭默认配置。
     """
@@ -153,10 +157,16 @@ class WatchlistAlert(Base, PrimaryKeyMixin, TimestampMixin):
     __tablename__ = 'watchlist_alerts'
 
     item_id = Column(Integer, ForeignKey('watchlist.id', ondelete='CASCADE'), nullable=False)
-    alert_type = Column(String(20), nullable=False, comment='PRICE_UP/PRICE_DOWN/CHANGE_PCT/DRAWDOWN')
+    alert_type = Column(
+        String(24),
+        nullable=False,
+        comment='PRICE_UP/PRICE_DOWN/CHANGE_PCT/CHANGE_UP/DRAWDOWN/HOLDING_RETURN_UP/HOLDING_RETURN_DOWN',
+    )
     threshold_value = Column(Float, nullable=False, comment='阈值：到价为价格（元），幅度类为百分比正数')
     is_active = Column(Boolean, default=True, comment='是否启用（到价触发后置 False）')
     last_triggered_at = Column(DateTime, comment='最近一次触发时间（到价一次性语义的依据）')
+    step_pct = Column(Float, comment='再次提醒步进（百分点，仅持有收益率类）')
+    last_triggered_value = Column(Float, comment='上次触发时的持有收益率（%，步进状态机）')
 
     __table_args__ = (
         UniqueConstraint('item_id', 'alert_type', name='uq_watchlist_alert_item_type'),

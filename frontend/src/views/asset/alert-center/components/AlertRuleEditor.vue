@@ -1,17 +1,10 @@
 <!--
-  单只标的的四类规则编辑器（源 CNB #1684）。
-  只负责表单、校验与「距现价多远」的即时提示；写库交给外层（`save` 事件）——
-  一只标的一条写路径，写完全页重拉一次。
+  单只标的的规则编辑器（源 CNB #1684；2026-12-19 增单日涨幅与持有收益率步进）。
+  只负责渲染表单与转发保存事件；状态、距离提示与校验在 `useAlertRuleEditor`。
 -->
 <script setup lang="ts">
-import { computed, reactive, watch } from "vue";
-import { ElMessage } from "element-plus";
-import { formatPrice, priceInputMeta } from "@/utils/pricePrecision";
-import type {
-  WatchlistAlertOverviewRow,
-  WatchlistAlertType
-} from "@/api/watchlistAlerts";
-import { distanceOf, type AlertRuleDraft } from "../alertCenterModel";
+import type { WatchlistAlertOverviewRow } from "@/api/watchlistAlerts";
+import { useAlertRuleEditor } from "../composables/useAlertRuleEditor";
 
 defineOptions({ name: "AlertRuleEditor" });
 
@@ -21,127 +14,23 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: "save", payload: AlertRuleDraft[]): void;
+  (e: "save", payload: import("../alertCenterModel").AlertRuleDraft[]): void;
 }>();
 
-const assetType = computed(() =>
-  (props.row.item.asset_type ?? "").toLowerCase()
-);
-const priceMeta = computed(() => priceInputMeta(assetType.value));
-const windowDays = computed(
-  () => props.row.effective.DRAWDOWN.window_days ?? 60
-);
-
-const form = reactive({
-  priceUp: { enabled: false, value: 0 },
-  priceDown: { enabled: false, value: 0 },
-  pct: { enabled: false, value: 5 },
-  drawdown: { enabled: false, value: 10 }
-});
-
-function ruleOf(type: WatchlistAlertType) {
-  return props.row.rules.find(r => r.alert_type === type) ?? null;
-}
-
-function fillFromRow() {
-  const up = ruleOf("PRICE_UP");
-  const down = ruleOf("PRICE_DOWN");
-  const latest = props.row.quote.latest ?? 0;
-  form.priceUp.enabled = !!up && up.is_active !== false;
-  form.priceUp.value = up ? up.threshold_value : latest;
-  form.priceDown.enabled = !!down && down.is_active !== false;
-  form.priceDown.value = down ? down.threshold_value : latest;
-
-  const pct = props.row.effective.CHANGE_PCT;
-  form.pct.enabled = pct.is_enabled;
-  form.pct.value = pct.threshold_value;
-  const dd = props.row.effective.DRAWDOWN;
-  form.drawdown.enabled = dd.is_enabled;
-  form.drawdown.value = dd.threshold_value;
-}
-
-watch(() => props.row, fillFromRow, { immediate: true, deep: true });
-
-/** 现价缺失时不给距离（不拿 0 兜底），文案由纯函数统一产出 */
-const hints = computed(() => ({
-  priceUp: form.priceUp.enabled
-    ? (distanceOf(
-        "PRICE_UP",
-        form.priceUp.value,
-        props.row.quote,
-        assetType.value
-      )?.text ?? "")
-    : "",
-  priceDown: form.priceDown.enabled
-    ? (distanceOf(
-        "PRICE_DOWN",
-        form.priceDown.value,
-        props.row.quote,
-        assetType.value
-      )?.text ?? "")
-    : "",
-  pct: form.pct.enabled
-    ? (distanceOf("CHANGE_PCT", form.pct.value, props.row.quote)?.text ?? "")
-    : "",
-  drawdown: form.drawdown.enabled
-    ? (distanceOf("DRAWDOWN", form.drawdown.value, props.row.quote)?.text ?? "")
-    : ""
-}));
-
-const latestText = computed(() => {
-  const q = props.row.quote;
-  if (q.latest == null) return "暂无行情";
-  const asOf = q.as_of ? `（截至 ${q.as_of}）` : "";
-  return `现价 ${formatPrice(q.latest, assetType.value)}${asOf}`;
-});
-
-function validate(): boolean {
-  if (form.priceUp.enabled && !(form.priceUp.value > 0)) {
-    ElMessage.warning("请填写有效的「涨到」价格");
-    return false;
-  }
-  if (form.priceDown.enabled && !(form.priceDown.value > 0)) {
-    ElMessage.warning("请填写有效的「跌到」价格");
-    return false;
-  }
-  if (form.pct.enabled && !(form.pct.value > 0 && form.pct.value <= 50)) {
-    ElMessage.warning("单日跌幅阈值需在 0.5~50% 之间");
-    return false;
-  }
-  if (
-    form.drawdown.enabled &&
-    !(form.drawdown.value > 0 && form.drawdown.value < 91)
-  ) {
-    ElMessage.warning("回撤阈值需在 1~90% 之间");
-    return false;
-  }
-  return true;
-}
+const {
+  form,
+  priceMeta,
+  windowDays,
+  hasHolding,
+  hints,
+  latestText,
+  holdingText,
+  buildDrafts
+} = useAlertRuleEditor(() => props.row);
 
 function save() {
-  if (!validate()) return;
-  emit("save", [
-    {
-      alertType: "PRICE_UP",
-      threshold: form.priceUp.value,
-      isActive: form.priceUp.enabled
-    },
-    {
-      alertType: "PRICE_DOWN",
-      threshold: form.priceDown.value,
-      isActive: form.priceDown.enabled
-    },
-    {
-      alertType: "CHANGE_PCT",
-      threshold: form.pct.value,
-      isActive: form.pct.enabled
-    },
-    {
-      alertType: "DRAWDOWN",
-      threshold: form.drawdown.value,
-      isActive: form.drawdown.enabled
-    }
-  ]);
+  const drafts = buildDrafts();
+  if (drafts) emit("save", drafts);
 }
 </script>
 
@@ -198,6 +87,22 @@ function save() {
     <p v-if="hints.pct" class="ae-hint">{{ hints.pct }}</p>
 
     <div class="ae-row">
+      <el-switch v-model="form.rise.enabled" />
+      <span class="ae-row__label">单日涨幅</span>
+      <el-input-number
+        v-model="form.rise.value"
+        class="ae-row__num"
+        :controls="false"
+        :precision="2"
+        :min="0.5"
+        :max="50"
+        :disabled="!form.rise.enabled"
+      />
+      <span class="ae-row__unit">% 以上</span>
+    </div>
+    <p v-if="hints.rise" class="ae-hint">{{ hints.rise }}</p>
+
+    <div class="ae-row">
       <el-switch v-model="form.drawdown.enabled" />
       <span class="ae-row__label">自高点回撤</span>
       <el-input-number
@@ -213,12 +118,69 @@ function save() {
     </div>
     <p v-if="hints.drawdown" class="ae-hint">{{ hints.drawdown }}</p>
 
+    <p class="ae-quote">{{ holdingText }}</p>
+
+    <div class="ae-row">
+      <el-switch v-model="form.holdingUp.enabled" :disabled="!hasHolding" />
+      <span class="ae-row__label">持有收益率涨到</span>
+      <el-input-number
+        v-model="form.holdingUp.value"
+        class="ae-row__num"
+        :controls="false"
+        :precision="2"
+        :min="0.5"
+        :max="500"
+        :disabled="!hasHolding || !form.holdingUp.enabled"
+      />
+      <span class="ae-row__unit">%</span>
+      <span class="ae-row__label">每再涨</span>
+      <el-input-number
+        v-model="form.holdingUp.step"
+        class="ae-row__num ae-row__num--step"
+        :controls="false"
+        :precision="2"
+        :min="0.5"
+        :max="100"
+        :disabled="!hasHolding || !form.holdingUp.enabled"
+      />
+      <span class="ae-row__unit">% 再提醒</span>
+    </div>
+    <p v-if="hints.holdingUp" class="ae-hint">{{ hints.holdingUp }}</p>
+
+    <div class="ae-row">
+      <el-switch v-model="form.holdingDown.enabled" :disabled="!hasHolding" />
+      <span class="ae-row__label">持有收益率跌至</span>
+      <el-input-number
+        v-model="form.holdingDown.value"
+        class="ae-row__num"
+        :controls="false"
+        :precision="2"
+        :min="0.5"
+        :max="500"
+        :disabled="!hasHolding || !form.holdingDown.enabled"
+      />
+      <span class="ae-row__unit">% 以下</span>
+      <span class="ae-row__label">每再跌</span>
+      <el-input-number
+        v-model="form.holdingDown.step"
+        class="ae-row__num ae-row__num--step"
+        :controls="false"
+        :precision="2"
+        :min="0.5"
+        :max="100"
+        :disabled="!hasHolding || !form.holdingDown.enabled"
+      />
+      <span class="ae-row__unit">% 再提醒</span>
+    </div>
+    <p v-if="hints.holdingDown" class="ae-hint">{{ hints.holdingDown }}</p>
+
     <div class="ae-foot">
       <el-button type="primary" size="large" :loading="saving" @click="save">
         保存提醒
       </el-button>
       <span class="ae-hint ae-hint--foot">
-        到价提醒触发一次后自动关闭；跌幅同一天、回撤同一周各只提醒一次。
+        到价提醒触发一次后自动关闭；跌幅 / 涨幅同一天、回撤同一周各只提醒一次；
+        持有收益率越线后按步进再次提醒。
       </span>
     </div>
   </div>
@@ -240,6 +202,7 @@ function save() {
 
 .ae-row {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
 }
@@ -252,6 +215,10 @@ function save() {
 
 .ae-row__num {
   width: 108px;
+}
+
+.ae-row__num--step {
+  width: 84px;
 }
 
 .ae-row__unit {

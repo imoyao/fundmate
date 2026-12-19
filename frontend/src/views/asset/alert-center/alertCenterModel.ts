@@ -13,8 +13,10 @@
 import { formatPrice } from "@/utils/pricePrecision";
 import { marketBadgeOf } from "@/utils/marketBadge";
 import type {
+  WatchlistAlertHolding,
   WatchlistAlertRule,
-  WatchlistAlertType
+  WatchlistAlertType,
+  WatchlistMagnitudeType
 } from "@/api/watchlistAlerts";
 
 /** 报价快照（`GET /api/watchlist/alerts/overview/` 的 `quote` 字段） */
@@ -25,7 +27,8 @@ export interface AlertQuoteSnapshot {
   as_of: string | null;
 }
 
-export type AlertDirection = "up" | "down" | "drawdown" | "pct";
+export type AlertDirection =
+  "up" | "down" | "drawdown" | "pct" | "rise" | "holding";
 
 /** 「距现价多远」的结论（`text` 直接渲染；`reached` 用于徽章语义） */
 export interface AlertDistance {
@@ -40,14 +43,20 @@ export const ALERT_TYPE_LABELS: Record<WatchlistAlertType, string> = {
   PRICE_UP: "涨到",
   PRICE_DOWN: "跌到",
   CHANGE_PCT: "单日跌幅",
-  DRAWDOWN: "自高点回撤"
+  CHANGE_UP: "单日涨幅",
+  DRAWDOWN: "自高点回撤",
+  HOLDING_RETURN_UP: "持有收益率涨到",
+  HOLDING_RETURN_DOWN: "持有收益率跌至"
 };
 
 export const ALERT_TYPE_ORDER: WatchlistAlertType[] = [
   "PRICE_UP",
   "PRICE_DOWN",
   "CHANGE_PCT",
-  "DRAWDOWN"
+  "CHANGE_UP",
+  "DRAWDOWN",
+  "HOLDING_RETURN_UP",
+  "HOLDING_RETURN_DOWN"
 ];
 
 /** 阈值展示：到价按品种精度格式化；幅度类带 % */
@@ -183,12 +192,83 @@ export function drawdownDistance(
   };
 }
 
+/**
+ * 单日涨幅线的距离：拿当日涨跌幅与阈值比（只报上涨方向，与后端 `pct_up_triggered` 同口径）。
+ * `prev` 缺失 ⇒ `null`。
+ */
+export function riseDistance(
+  threshold: number | null | undefined,
+  quote: AlertQuoteSnapshot | null | undefined
+): AlertDistance | null {
+  if (!Number.isFinite(threshold ?? NaN)) return null;
+  const latest = quote?.latest ?? null;
+  const prev = quote?.prev ?? null;
+  if (latest == null || prev == null || prev <= 0) return null;
+
+  const today = ((latest - prev) / prev) * 100;
+  const line = Math.abs(threshold as number);
+  if (today >= line) {
+    return {
+      direction: "rise",
+      text: `今日涨 ${pctText(today)} 已越过你设的 +${line}% 线`,
+      reached: true
+    };
+  }
+  const gap = line - today;
+  const side =
+    today >= 0 ? `今日涨 ${pctText(today)}` : `今日跌 ${pctText(today)}`;
+  return {
+    direction: "rise",
+    text: `${side}，距你设的 +${line}% 还差 ${gap.toFixed(2)} 个百分点`,
+    reached: false
+  };
+}
+
+function signedPctText(value: number): string {
+  return `${value >= 0 ? "+" : ""}${value.toFixed(2)}%`;
+}
+
+/**
+ * 持有收益率提醒线的距离：按最新价与持仓加权成本算出的持有收益率与阈值比。
+ * 无持仓 / 缺收益率 ⇒ `null`（不拿 0 兜底）。
+ */
+export function holdingReturnDistance(
+  alertType: Extract<
+    WatchlistAlertType,
+    "HOLDING_RETURN_UP" | "HOLDING_RETURN_DOWN"
+  >,
+  threshold: number | null | undefined,
+  holding: WatchlistAlertHolding | null | undefined
+): AlertDistance | null {
+  if (!Number.isFinite(threshold ?? NaN)) return null;
+  if (!holding?.has_holding || holding.return_pct == null) return null;
+  const ret = holding.return_pct;
+  const line = Math.abs(threshold as number);
+  const isUp = alertType === "HOLDING_RETURN_UP";
+  const target = isUp ? line : -line;
+  const reached = isUp ? ret >= target : ret <= target;
+  if (reached) {
+    return {
+      direction: "holding",
+      text: `当前持有收益率 ${signedPctText(ret)}，已越过你设的 ${signedPctText(target)}`,
+      reached: true
+    };
+  }
+  const gap = isUp ? target - ret : ret - target;
+  return {
+    direction: "holding",
+    text: `当前持有收益率 ${signedPctText(ret)}，距你设的 ${signedPctText(target)} 还差 ${gap.toFixed(2)} 个百分点`,
+    reached: false
+  };
+}
+
 /** 按类型统一入口：`effective` 里没启用的类型不产生距离（界面显示「—」） */
 export function distanceOf(
   alertType: WatchlistAlertType,
   threshold: number | null | undefined,
   quote: AlertQuoteSnapshot | null | undefined,
-  assetType?: string | null
+  assetType?: string | null,
+  holding?: WatchlistAlertHolding | null
 ): AlertDistance | null {
   if (alertType === "PRICE_UP" || alertType === "PRICE_DOWN") {
     return priceDistance(
@@ -199,7 +279,9 @@ export function distanceOf(
     );
   }
   if (alertType === "CHANGE_PCT") return pctDistance(threshold, quote);
-  return drawdownDistance(threshold, quote);
+  if (alertType === "CHANGE_UP") return riseDistance(threshold, quote);
+  if (alertType === "DRAWDOWN") return drawdownDistance(threshold, quote);
+  return holdingReturnDistance(alertType, threshold, holding);
 }
 
 /** 生效口径（后端 `effective[type]`）：`source` 区分「沿用默认」与「自己设的」 */
@@ -212,6 +294,7 @@ export interface AlertEffective {
 
 export interface AlertEffectiveSummary {
   CHANGE_PCT: AlertEffective;
+  CHANGE_UP?: AlertEffective;
   DRAWDOWN: AlertEffective;
 }
 
@@ -221,12 +304,20 @@ export interface AlertRuleSummary {
   threshold: number;
   source: "item" | "family";
   windowDays?: number | null;
+  stepPct?: number | null;
+  lastTriggeredAt?: string | null;
 }
+
+const FAMILY_TYPES: WatchlistMagnitudeType[] = [
+  "CHANGE_PCT",
+  "CHANGE_UP",
+  "DRAWDOWN"
+];
 
 /**
  * 把「逐标的规则 + 家庭默认」合成摘要行：启用的才进列表。
  *
- * 顺序固定为 涨到 / 跌到 / 单日跌幅 / 回撤（`ALERT_TYPE_ORDER`）——
+ * 顺序固定为 涨到 / 跌到 / 单日跌幅 / 单日涨幅 / 回撤 / 持有收益率（`ALERT_TYPE_ORDER`）——
  * 顺序固定才有「同一张表的同一列」可比性，用户扫一行就知道这只标的盯着哪几条线。
  */
 export function summarizeRules(
@@ -235,14 +326,19 @@ export function summarizeRules(
 ): AlertRuleSummary[] {
   const out: AlertRuleSummary[] = [];
   for (const alertType of ALERT_TYPE_ORDER) {
-    if (alertType === "CHANGE_PCT" || alertType === "DRAWDOWN") {
-      const eff = effective[alertType];
+    if (FAMILY_TYPES.includes(alertType as WatchlistMagnitudeType)) {
+      const eff = effective[alertType as WatchlistMagnitudeType];
       if (!eff?.is_enabled) continue;
+      const rule = rules.find(
+        r => r.alert_type === alertType && r.is_active !== false
+      );
       out.push({
         alertType,
         threshold: eff.threshold_value,
         source: eff.source === "item" ? "item" : "family",
-        windowDays: eff.window_days
+        windowDays: eff.window_days,
+        stepPct: rule?.step_pct ?? null,
+        lastTriggeredAt: rule?.last_triggered_at ?? null
       });
       continue;
     }
@@ -253,7 +349,9 @@ export function summarizeRules(
     out.push({
       alertType,
       threshold: rule.threshold_value,
-      source: "item"
+      source: "item",
+      stepPct: rule.step_pct ?? null,
+      lastTriggeredAt: rule.last_triggered_at ?? null
     });
   }
   return out;
@@ -285,7 +383,64 @@ export function ruleChipText(
   if (rule.alertType === "DRAWDOWN") {
     return `${label} ${value}（近 ${rule.windowDays ?? 60} 日）${suffix}`;
   }
+  if (
+    (rule.alertType === "HOLDING_RETURN_UP" ||
+      rule.alertType === "HOLDING_RETURN_DOWN") &&
+    rule.stepPct
+  ) {
+    const verb = rule.alertType === "HOLDING_RETURN_UP" ? "涨" : "跌";
+    return `${label} ${value}（每再${verb} ${rule.stepPct}% 再提醒）${suffix}`;
+  }
   return `${label} ${value}${suffix}`;
+}
+
+/** 规则运行态：生效中 / 已触发（一次性到价触发后停用）/ 已停用 */
+export type AlertRuleStatus = "active" | "triggered" | "disabled";
+
+export function ruleStatusOf(rule: WatchlistAlertRule): AlertRuleStatus {
+  if (rule.is_active !== false) return "active";
+  return rule.last_triggered_at ? "triggered" : "disabled";
+}
+
+export function formatTriggeredAt(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function ruleStatusText(rule: WatchlistAlertRule): string {
+  const status = ruleStatusOf(rule);
+  if (status === "active") return "生效中";
+  if (status === "triggered") {
+    return `已触发 · ${formatTriggeredAt(rule.last_triggered_at)}`;
+  }
+  return "已停用";
+}
+
+export interface InactiveRuleSummary {
+  id: number;
+  alertType: WatchlistAlertType;
+  text: string;
+}
+
+/** 停用 / 已触发规则摘要（不随生效摘要消失，列表里要看得见） */
+export function inactiveRuleSummary(
+  rules: WatchlistAlertRule[],
+  assetType?: string | null
+): InactiveRuleSummary[] {
+  return rules
+    .filter(r => r.is_active === false)
+    .map(r => {
+      const label = ALERT_TYPE_LABELS[r.alert_type];
+      const value = thresholdText(r.alert_type, r.threshold_value, assetType);
+      return {
+        id: r.id,
+        alertType: r.alert_type,
+        text: `${label} ${value} · ${ruleStatusText(r)}`
+      };
+    });
 }
 
 /**
@@ -299,7 +454,10 @@ export function isConfiguredRow(row: {
   rules: WatchlistAlertRule[];
   effective: AlertEffectiveSummary;
 }): boolean {
-  return summarizeRules(row.rules, row.effective).length > 0;
+  // 停用 / 已触发规则也算「已设提醒」——到价触发后自动停用，不能从列表里消失
+  return (
+    row.rules.length > 0 || summarizeRules(row.rules, row.effective).length > 0
+  );
 }
 
 export function filterAlertRows<
@@ -325,6 +483,8 @@ export interface AlertRuleDraft {
   alertType: WatchlistAlertType;
   threshold: number | null;
   isActive: boolean;
+  /** 持有收益率类的再次提醒步进（百分点）；其余类型不传 */
+  stepPct?: number | null;
 }
 
 /**
@@ -491,4 +651,147 @@ export function selectableLimit(
 ): number | null {
   const view = quotaView(quota);
   return view.remaining;
+}
+
+/* ── 预设模板（2026-12-19）：股票类 / 混合类 / 债券类，一键套用到多只标的 ── */
+
+export type AlertPresetCategory = "stock" | "mixed" | "bond";
+
+export interface AlertPresetRule {
+  alertType: WatchlistMagnitudeType;
+  threshold: number;
+}
+
+export interface AlertPresetTemplate {
+  category: AlertPresetCategory;
+  label: string;
+  description: string;
+  rules: AlertPresetRule[];
+}
+
+export const ALERT_PRESET_ORDER: AlertPresetCategory[] = [
+  "stock",
+  "mixed",
+  "bond"
+];
+
+/**
+ * 三类模板的默认阈值（用户参考：债券日常零点几个点、1 个点算大跌；
+ * 股票 3–5 个点关注、20 个点回撤也常见）。套用后仍可逐只修改个别值。
+ */
+export const ALERT_PRESET_TEMPLATES: Record<
+  AlertPresetCategory,
+  AlertPresetTemplate
+> = {
+  stock: {
+    category: "stock",
+    label: "股票类",
+    description: "波动较大，阈值相对宽松",
+    rules: [
+      { alertType: "CHANGE_PCT", threshold: 5 },
+      { alertType: "CHANGE_UP", threshold: 5 },
+      { alertType: "DRAWDOWN", threshold: 20 }
+    ]
+  },
+  mixed: {
+    category: "mixed",
+    label: "混合类",
+    description: "股债混合，阈值居中",
+    rules: [
+      { alertType: "CHANGE_PCT", threshold: 3 },
+      { alertType: "CHANGE_UP", threshold: 3 },
+      { alertType: "DRAWDOWN", threshold: 12 }
+    ]
+  },
+  bond: {
+    category: "bond",
+    label: "债券类",
+    description: "波动较小，1 个点即视为大跌",
+    rules: [
+      { alertType: "CHANGE_PCT", threshold: 1 },
+      { alertType: "CHANGE_UP", threshold: 1 },
+      { alertType: "DRAWDOWN", threshold: 5 }
+    ]
+  }
+};
+
+export function presetTemplateOf(
+  category: AlertPresetCategory
+): AlertPresetTemplate {
+  return ALERT_PRESET_TEMPLATES[category] ?? ALERT_PRESET_TEMPLATES.mixed;
+}
+
+export function presetCategoryLabel(
+  category: AlertPresetCategory | null | undefined
+): string {
+  if (!category) return "混合类";
+  return presetTemplateOf(category).label;
+}
+
+/** 某只标的推断的模板分类：优先后端下发的 `preset_category`，缺省按资产类型兜底 */
+export function resolvePresetCategory(row: {
+  item: {
+    asset_type?: string | null;
+    preset_category?: AlertPresetCategory | null;
+  };
+}): AlertPresetCategory {
+  if (row.item.preset_category) return row.item.preset_category;
+  const at = (row.item.asset_type ?? "").toLowerCase();
+  if (at === "bond") return "bond";
+  if (at === "stock" || at === "etf" || at === "index") return "stock";
+  return "mixed";
+}
+
+/** 模板一句话摘要（弹窗里展示会写入哪些阈值） */
+export function presetRuleSummary(template: AlertPresetTemplate): string {
+  return template.rules
+    .map(rule => `${ALERT_TYPE_LABELS[rule.alertType]} ${rule.threshold}%`)
+    .join(" · ");
+}
+
+/** 是否属于家庭默认可配置的幅度类（删除单标的覆盖行即恢复沿用默认） */
+export function isFamilyAlertType(alertType: WatchlistAlertType): boolean {
+  return FAMILY_TYPES.includes(alertType as WatchlistMagnitudeType);
+}
+
+/** 删除规则按钮文案：幅度类删的是「单标的覆盖行」，删掉即沿用家庭默认 */
+export function ruleDeleteActionText(alertType: WatchlistAlertType): string {
+  return isFamilyAlertType(alertType) ? "恢复默认" : "删除";
+}
+
+/**
+ * 套用模板会**新增**几条规则（覆盖既有规则不消耗配额）。
+ * 弹窗据此提示剩余额度够不够，避免提交到一半被 429 截断。
+ */
+export function presetNewRuleCount(
+  rows: Array<{ item: { id: number }; rules: WatchlistAlertRule[] }>,
+  itemIds: number[],
+  template: AlertPresetTemplate
+): number {
+  const byId = new Map(rows.map(row => [row.item.id, row]));
+  let count = 0;
+  for (const id of itemIds) {
+    const row = byId.get(id);
+    if (!row) continue;
+    for (const rule of template.rules) {
+      if (!row.rules.some(r => r.alert_type === rule.alertType)) count += 1;
+    }
+  }
+  return count;
+}
+
+/** 模板按分类预选的标的 id（默认勾上同类，用户可再增减） */
+export function presetPreselectedIds(
+  rows: Array<{
+    item: {
+      id: number;
+      asset_type?: string | null;
+      preset_category?: AlertPresetCategory | null;
+    };
+  }>,
+  category: AlertPresetCategory
+): number[] {
+  return rows
+    .filter(row => resolvePresetCategory(row) === category)
+    .map(row => row.item.id);
 }

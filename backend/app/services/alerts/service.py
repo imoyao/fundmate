@@ -30,14 +30,18 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Optional, Sequence
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.money import Money
 from app.core.notification_categories import NotificationSourceType
+from app.domains.positions.models import Position
 from app.domains.watchlist.models import WatchlistAlert, WatchlistAlertSettings, WatchlistItem
 from app.services import notification_service
 from app.services.alerts import quota as alert_quota
 from app.services.alerts import quotes as prices
 from app.services.alerts import rules
+from app.services.common.position_scope import active_holdings
 from app.services.display_names import NameIndex
 
 # ── 家庭设置 ──
@@ -124,6 +128,10 @@ def alert_to_dict(alert: WatchlistAlert, item: Optional[WatchlistItem] = None) -
         'threshold_value': float(alert.threshold_value) if alert.threshold_value is not None else None,
         'is_active': bool(alert.is_active),
         'last_triggered_at': alert.last_triggered_at.isoformat() if alert.last_triggered_at else None,
+        'step_pct': float(alert.step_pct) if alert.step_pct is not None else None,
+        'last_triggered_value': (
+            float(alert.last_triggered_value) if alert.last_triggered_value is not None else None
+        ),
     }
     if item is not None:
         data['symbol'] = item.symbol
@@ -154,6 +162,7 @@ def upsert_alert(
     alert_type: str,
     threshold_value: float,
     is_active: bool = True,
+    step_pct: Optional[float] = None,
 ) -> dict[str, Any]:
     """新建或覆盖某标的某类型的规则（同标的同类型只留一行，唯一约束兜底）。"""
     item = _owned_item(db, family_id, item_id)
@@ -161,6 +170,7 @@ def upsert_alert(
         raise LookupError('自选记录不存在')
     normalized = rules.normalize_alert_type(alert_type)
     threshold = rules.validate_threshold(normalized, threshold_value)
+    step = rules.validate_step(step_pct) if normalized in rules.HOLDING_RETURN_TYPES else None
     row = (
         db.query(WatchlistAlert)
         .filter(WatchlistAlert.item_id == item.id, WatchlistAlert.alert_type == normalized)
@@ -169,13 +179,21 @@ def upsert_alert(
     if row is None:
         # 配额（源 CNB #1684）：只有**新增一行**才消耗额度；覆盖既有规则是改阈值，不增条数。
         alert_quota.ensure_can_add(db, family_id)
-        row = WatchlistAlert(item_id=item.id, alert_type=normalized, threshold_value=threshold, is_active=is_active)
+        row = WatchlistAlert(
+            item_id=item.id,
+            alert_type=normalized,
+            threshold_value=threshold,
+            is_active=is_active,
+            step_pct=step,
+        )
         db.add(row)
     else:
         row.threshold_value = threshold
         row.is_active = is_active
-        # 重新设置即视为「新的到价线」：清掉上次触发记录，避免历史状态干扰判断
+        row.step_pct = step
+        # 重新设置即视为「新的线」：清掉上次触发记录，避免历史状态干扰判断
         row.last_triggered_at = None
+        row.last_triggered_value = None
     db.flush()
     db.refresh(row)
     return alert_to_dict(row, item)
@@ -188,13 +206,22 @@ def update_alert(
     *,
     threshold_value: Optional[float] = None,
     is_active: Optional[bool] = None,
+    step_pct: Optional[float] = None,
 ) -> Optional[dict[str, Any]]:
-    """改阈值 / 启停；两者都不传等于空操作（仍然做归属校验）。"""
+    """改阈值 / 启停 / 步进；都不传等于空操作（仍然做归属校验）。"""
     row = _owned_alert(db, family_id, alert_id)
     if row is None:
         return None
     if threshold_value is not None:
-        row.threshold_value = rules.validate_threshold(row.alert_type, threshold_value)
+        new_threshold = rules.validate_threshold(row.alert_type, threshold_value)
+        if new_threshold != float(row.threshold_value):
+            row.last_triggered_value = None
+        row.threshold_value = new_threshold
+    if step_pct is not None:
+        if row.alert_type not in rules.HOLDING_RETURN_TYPES:
+            raise ValueError('只有持有收益率提醒支持再次提醒步进')
+        row.step_pct = rules.validate_step(step_pct)
+        row.last_triggered_value = None
     if is_active is not None:
         row.is_active = bool(is_active)
     db.flush()
@@ -272,6 +299,37 @@ def effective_summary(by_type: dict[str, WatchlistAlert], settings: dict[str, di
     return summary
 
 
+def load_holding_costs(db: Session, family_id: int) -> dict[str, dict[str, float]]:
+    """本家庭当前持仓按 symbol 聚合的份额与加权成本价（元/份）。
+
+    与 `watchlist_display.holdings._compute_holding_stats` 同口径：`active_holdings`
+    排除 shadow / cleared 行，`quantity` / `avg_price` 按最小单位存储，统一走 `Money` 换算。
+    缺持仓的 symbol 不出现在结果里（调用方据此跳过持有收益率提醒）。
+    """
+    rows = (
+        active_holdings(
+            db.query(
+                Position.symbol,
+                func.sum(Position.quantity),
+                func.sum(Position.quantity * Position.avg_price),
+            )
+        )
+        .filter(Position.family_id == family_id)
+        .group_by(Position.symbol)
+        .all()
+    )
+    result: dict[str, dict[str, float]] = {}
+    for symbol, qty_units, cost_raw in rows:
+        if not qty_units or not cost_raw:
+            continue
+        quantity = Money.min_unit_to_shares(qty_units)
+        cost_yuan = Money.cents_to_yuan(Money.multiply_price_quantity(cost_raw, 1))
+        if quantity <= 0 or cost_yuan <= 0:
+            continue
+        result[symbol] = {'quantity': quantity, 'cost_price': cost_yuan / quantity}
+    return result
+
+
 # ── 扫描与投递 ──
 
 
@@ -297,29 +355,53 @@ def refresh_alerts(db: Session, family_id: int, *, today: Optional[date] = None)
 
     window_days = int(settings[rules.ALERT_DRAWDOWN]['window_days'] or 60)
     quotes = prices.load_quotes(db, [(item.symbol, item.asset_type) for item in items], window_days)
+    needs_holding = any(row.alert_type in rules.HOLDING_RETURN_TYPES for row in rows)
+    holding_costs = load_holding_costs(db, family_id) if needs_holding else {}
 
     day = today or date.today()
     candidates: list[dict[str, Any]] = []
     fired: list[WatchlistAlert] = []
+    state_updates: list[tuple[WatchlistAlert, Optional[float], bool]] = []
     targeted = [item for item in items if item.id in rules_by_item or family_on]
     # 通知标题里的名字（#1684 二轮）：此前用 `item.name or item.symbol`，快照缺失时
     # 消息标题直接是编码（`SZ000008 跌到 7.90 元`）。走全仓唯一反查链。
     names = NameIndex(db, targeted)
     for item in targeted:
-        item_candidates, item_fired = _evaluate_item(
-            item, rules_by_item.get(item.id, {}), settings, quotes, day, names.display_name(item)
+        holding = holding_costs.get(item.symbol)
+        item_candidates, item_fired, item_states = _evaluate_item(
+            item,
+            rules_by_item.get(item.id, {}),
+            settings,
+            quotes,
+            day,
+            names.display_name(item),
+            cost_price=holding['cost_price'] if holding else None,
         )
         candidates.extend(item_candidates)
         fired.extend(item_fired)
+        state_updates.extend(item_states)
 
     created = notification_service.emit_many(db, family_id, candidates)
-    if fired:
-        stamp = datetime.now()
-        for rule in fired:
-            rule.is_active = False
-            rule.last_triggered_at = stamp
-        db.flush()
+    _apply_trigger_state(fired, state_updates)
+    db.flush()
     return {'evaluated': len(targeted), 'created': created, 'triggered': [r.id for r in fired]}
+
+
+def _apply_trigger_state(
+    fired: list[WatchlistAlert],
+    state_updates: list[tuple[WatchlistAlert, Optional[float], bool]],
+) -> None:
+    """落触发态：一次性到价关规则并记时间；持有收益率记步进值（无变化时不写）。"""
+    if not fired and not state_updates:
+        return
+    stamp = datetime.now()
+    for rule in fired:
+        rule.is_active = False
+        rule.last_triggered_at = stamp
+    for rule, value, triggered in state_updates:
+        rule.last_triggered_value = value
+        if triggered:
+            rule.last_triggered_at = stamp
 
 
 def _has_family_default(settings: dict[str, dict]) -> bool:
@@ -333,20 +415,22 @@ def _evaluate_item(
     quotes: dict[str, prices.SymbolQuote],
     day: date,
     display_name: Optional[str] = None,
-) -> tuple[list[dict[str, Any]], list[WatchlistAlert]]:
-    """评估单个标的：返回到价触发的规则 + 全部通知候选（不写库）。
+    cost_price: Optional[float] = None,
+) -> tuple[list[dict[str, Any]], list[WatchlistAlert], list[tuple[WatchlistAlert, Optional[float], bool]]]:
+    """评估单个标的：返回到价触发的规则、通知候选、持有收益率步进状态更新（不写库）。
 
     `display_name` 由调用方用 `NameIndex` 解析好传进来（快照优先 → 反查链 → symbol）；
     缺省回落到快照/symbol，行为与调用约定前一致。
     """
     quote = quotes.get(item.symbol)
     if quote is None or quote.latest is None:
-        return [], []
+        return [], [], []
 
     display_name = display_name or item.name or item.symbol
     as_of = quote.as_of or day
     candidates: list[dict[str, Any]] = []
     fired: list[WatchlistAlert] = []
+    state_updates: list[tuple[WatchlistAlert, Optional[float], bool]] = []
 
     for alert_type in rules.PRICE_TYPES:
         rule = item_rules.get(alert_type)
@@ -365,6 +449,13 @@ def _evaluate_item(
             title, body = rules.pct_message(display_name, pct, pct_cfg['threshold_value'], as_of)
             candidates.append(_candidate(title, body, pct_cfg['level'], item.symbol, 'pct', as_of))
 
+    rise_cfg = _effective_magnitude(item_rules.get(rules.ALERT_CHANGE_UP), settings[rules.ALERT_CHANGE_UP])
+    if rise_cfg is not None:
+        pct = rules.change_pct(quote.latest, quote.prev)
+        if rules.pct_up_triggered(pct, rise_cfg['threshold_value']):
+            title, body = rules.rise_message(display_name, pct, rise_cfg['threshold_value'], as_of)
+            candidates.append(_candidate(title, body, rise_cfg['level'], item.symbol, 'pct_up', as_of))
+
     drawdown_cfg = _effective_magnitude(item_rules.get(rules.ALERT_DRAWDOWN), settings[rules.ALERT_DRAWDOWN])
     if drawdown_cfg is not None:
         drawdown = rules.drawdown_pct(quote.latest, quote.window_high)
@@ -375,7 +466,49 @@ def _evaluate_item(
                 _candidate(title, body, drawdown_cfg['level'], item.symbol, 'dd', rules.weekly_anchor(as_of))
             )
 
-    return candidates, fired
+    candidates.extend(
+        _evaluate_holding_returns(
+            item, item_rules, display_name, quote, as_of, cost_price, state_updates
+        )
+    )
+    return candidates, fired, state_updates
+
+
+def _evaluate_holding_returns(
+    item: WatchlistItem,
+    item_rules: dict[str, WatchlistAlert],
+    display_name: str,
+    quote: prices.SymbolQuote,
+    as_of: date,
+    cost_price: Optional[float],
+    state_updates: list[tuple[WatchlistAlert, Optional[float], bool]],
+) -> list[dict[str, Any]]:
+    """持有收益率提醒（逐标的）：首次越线提醒一次，之后按 `step_pct` 步进再次提醒。"""
+    candidates: list[dict[str, Any]] = []
+    ret = rules.holding_return_pct(quote.latest, cost_price)
+    for alert_type in rules.HOLDING_RETURN_TYPES:
+        rule = item_rules.get(alert_type)
+        if rule is None or not rule.is_active or ret is None:
+            continue
+        threshold = float(rule.threshold_value)
+        if not rules.holding_return_triggered(alert_type, ret, threshold):
+            if rule.last_triggered_value is not None:
+                state_updates.append((rule, None, False))
+            continue
+        step = float(rule.step_pct) if rule.step_pct is not None else None
+        if not rules.holding_return_should_fire(alert_type, ret, threshold, step, rule.last_triggered_value):
+            continue
+        title, body = rules.holding_return_message(
+            display_name, alert_type, ret, threshold, float(quote.latest), float(cost_price), step, as_of
+        )
+        direction = 'up' if alert_type == rules.ALERT_HOLDING_RETURN_UP else 'down'
+        bucket = int((abs(ret) - abs(threshold)) // step) if step and step > 0 else 0
+        suffix = f'hr_{direction}:{rule.id}:{bucket}'
+        candidates.append(
+            _candidate(title, body, rules.HOLDING_RETURN_LEVEL, item.symbol, suffix, as_of)
+        )
+        state_updates.append((rule, ret, True))
+    return candidates
 
 
 def _effective_magnitude(rule: Optional[WatchlistAlert], family_cfg: dict) -> Optional[dict[str, Any]]:

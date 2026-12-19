@@ -1451,7 +1451,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 从 `migrations.py` 搬出（后者 3014→2525），与 ledgers / snapshots / transactions 同范式；
     # 实测 {542, 73, 15}，低于 NEW_FILE_LIMITS {800, 120, 20}。注释里的行号与调用顺序
     # 语义一并搬走，`init_db` 的登记次序不变。
-    "backend/app/core/migrations_watchlist.py": {'lines': 542, 'max_func': 73, 'max_cc': 15},
+    # 2026-12-19 提醒中心增强：watchlist_alerts 新增 step_pct / last_triggered_value
+    # 两列（持有收益率步进状态机）并加宽 alert_type；走既有 _add_columns_if_missing
+    # 双引擎通道，542→564，max_func/max_cc 未变（73/15）。真实列迁移增长，非放宽阈值。
+    "backend/app/core/migrations_watchlist.py": {'lines': 564, 'max_func': 73, 'max_cc': 15},
     # #3315：mcp_sync_audits.ledger_id 落点列（加列走 _add_columns_if_missing 通道）。
     # 39→99 / 21→25：mcp_sync_tasks 唯一索引迁移（`_ensure_index` 通道 + 建索引前
     # 合并重复 running 行）。同一域、同一归口，不新开文件；拆成独立模块只会让

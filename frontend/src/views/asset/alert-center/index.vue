@@ -26,10 +26,14 @@ import AlertFamilyCard from "./components/AlertFamilyCard.vue";
 import AlertQuotaBar from "./components/AlertQuotaBar.vue";
 import AlertItemCard from "./components/AlertItemCard.vue";
 import AddAlertDialog from "./components/AddAlertDialog.vue";
+import PresetApplyDialog from "./components/PresetApplyDialog.vue";
+import AlertHistoryCard from "./components/AlertHistoryCard.vue";
 import { type AddAlertTarget } from "./composables/useAlertTargetPicker";
 import {
   quotaBlocksAdd,
   quotaView,
+  type AlertPresetCategory,
+  type AlertPresetRule,
   type AlertRuleDraft
 } from "./alertCenterModel";
 
@@ -47,13 +51,19 @@ const {
   listFilter,
   expanded,
   quota,
+  history,
+  historyLoading,
+  historyFailed,
   configuredCount,
   visibleRows,
   alertlessRows,
   load,
+  loadHistory,
   saveFamilyDefaults,
   saveItemRule,
   setRuleActive,
+  removeRule,
+  applyPreset,
   ensureWatchlistItems
 } = useAlertCenter();
 
@@ -82,6 +92,7 @@ const filterMode = computed({
 });
 
 const addDialogVisible = ref(false);
+const presetDialogVisible = ref(false);
 
 /**
  * 「添加预警」入口（源 CNB #1684 三轮）：满额时**不静默置灰**——ui-ux 检索明确
@@ -164,7 +175,8 @@ async function onSaveRow(
             row.item.id,
             draft.alertType,
             threshold,
-            draft.isActive
+            draft.isActive,
+            draft.stepPct ?? null
           );
     if (!ok) {
       ElMessage.error("保存失败，请稍后重试");
@@ -173,6 +185,15 @@ async function onSaveRow(
   }
   ElMessage.success("提醒已保存");
   await load();
+}
+
+async function onApplyPreset(payload: {
+  category: AlertPresetCategory;
+  itemIds: number[];
+  rules: AlertPresetRule[];
+}): Promise<void> {
+  await applyPreset(payload.itemIds, payload.rules, payload.category);
+  presetDialogVisible.value = false;
 }
 
 async function onSaveFamily(): Promise<void> {
@@ -196,6 +217,7 @@ const registerTag = () => {
 onMounted(() => {
   registerTag();
   void load();
+  void loadHistory();
 });
 onActivated(registerTag);
 </script>
@@ -204,9 +226,12 @@ onActivated(registerTag);
   <div class="ac-page">
     <PageHeaderBar
       title="提醒中心"
-      subtitle="一处设好阈值，到价 / 单日跌幅 / 回撤越线时进消息盒提醒你"
+      subtitle="一处设好阈值，到价 / 单日涨跌 / 回撤 / 持有收益率越线时进消息盒提醒你"
     >
       <template #action>
+        <el-button size="large" @click="presetDialogVisible = true">
+          套用模板
+        </el-button>
         <el-button type="primary" size="large" @click="openAddDialog">
           <IconifyIconOffline icon="ep:plus" class="mr-1" />
           添加预警
@@ -261,6 +286,7 @@ onActivated(registerTag);
             :saving="saving"
             @toggle-expand="toggleExpand(row.item.id)"
             @save="onSaveRow(row, $event)"
+            @delete-rule="removeRule"
           />
           <div v-if="!visibleRows.length" class="ac-empty">
             <p class="ac-hint">
@@ -277,6 +303,13 @@ onActivated(registerTag);
           </div>
         </div>
       </section>
+
+      <AlertHistoryCard
+        :items="history"
+        :loading="historyLoading"
+        :failed="historyFailed"
+        @refresh="loadHistory()"
+      />
     </div>
 
     <AddAlertDialog
@@ -285,6 +318,14 @@ onActivated(registerTag);
       :quota="quota"
       :saving="saving"
       @confirm="onAddTargets"
+    />
+
+    <PresetApplyDialog
+      v-model="presetDialogVisible"
+      :rows="rows"
+      :quota="quota"
+      :saving="saving"
+      @confirm="onApplyPreset"
     />
   </div>
 </template>

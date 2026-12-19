@@ -561,3 +561,193 @@ def test_overview_resolves_manager_name(client, db):
     db.commit()
     data = client.get(f'{BASE}/alerts/overview/').get_json()['data']
     assert data['items'][0]['item']['name'] == '张三'
+
+
+# ── 2026-12-19：单日涨幅 / 持有收益率步进 / 触发记录 / 持仓与预设分类 ──
+
+
+def _make_position(db, symbol='SH600519', quantity=1_000_000, avg_price=1_000_000, family_id=1):
+    from app.domains.positions.models import Position
+
+    pos = Position(
+        symbol=symbol,
+        name='测试持仓',
+        asset_type='stock',
+        family_id=family_id,
+        quantity=quantity,
+        avg_price=avg_price,
+        current_price=avg_price,
+        ownership_status='active',
+    )
+    db.add(pos)
+    db.commit()
+    return pos
+
+
+def test_change_up_triggers_on_rise_only(client, db):
+    item = _make_item(db)
+    db.add(WatchlistAlert(item_id=item.id, alert_type='CHANGE_UP', threshold_value=5.0))
+    _make_prices(db, closes=(('2026-11-06', 100.0), ('2026-11-07', 108.0)))
+    db.flush()
+    assert svc.refresh_alerts(db, 1)['created'] == 1
+    note = db.query(Notification).one()
+    assert '单日涨幅' in note.title
+
+    # 下跌不触发
+    other = _make_item(db, symbol='SZ000001', name='平安')
+    db.add(WatchlistAlert(item_id=other.id, alert_type='CHANGE_UP', threshold_value=5.0))
+    _make_prices(db, symbol='SZ000001', closes=(('2026-11-06', 10.0), ('2026-11-07', 9.0)))
+    db.flush()
+    assert svc.refresh_alerts(db, 1)['created'] == 0
+
+
+def test_change_up_family_default_settings(client, db):
+    resp = client.put(
+        f'{BASE}/alerts/settings/',
+        json={'items': [{'alert_type': 'CHANGE_UP', 'is_enabled': True, 'threshold_value': 4}]},
+    )
+    assert resp.status_code == 200
+    by_type = {item['alert_type']: item for item in resp.get_json()['data']['items']}
+    assert by_type['CHANGE_UP']['threshold_value'] == 4.0
+
+
+def test_holding_return_alert_steps_and_resets(client, db):
+    item = _make_item(db)
+    _make_position(db)  # 成本 100 元
+    db.add(
+        WatchlistAlert(
+            item_id=item.id,
+            alert_type='HOLDING_RETURN_UP',
+            threshold_value=8.0,
+            step_pct=5.0,
+        )
+    )
+    _make_prices(db, closes=(('2026-11-06', 105.0), ('2026-11-07', 110.0)))  # +10%
+    db.flush()
+
+    assert svc.refresh_alerts(db, 1)['created'] == 1
+    rule = db.query(WatchlistAlert).one()
+    assert rule.is_active is True
+    assert rule.last_triggered_value == pytest.approx(10.0)
+    assert rule.last_triggered_at is not None
+    assert db.query(Notification).one().level == 'P2'
+
+    # 同一份行情不重复
+    assert svc.refresh_alerts(db, 1)['created'] == 0
+    # 再涨 4 个百分点（未到步进 5）→ 不重复
+    _make_prices(db, closes=(('2026-11-08', 114.0),))
+    assert svc.refresh_alerts(db, 1)['created'] == 0
+    # 再涨到 +16%（相对上次 +6）→ 再次提醒
+    _make_prices(db, closes=(('2026-11-09', 116.0),))
+    assert svc.refresh_alerts(db, 1)['created'] == 1
+    db.refresh(rule)
+    assert rule.last_triggered_value == pytest.approx(16.0)
+
+    # 回落到阈值以下 → 重置步进状态；再次越线重新提醒
+    _make_prices(db, closes=(('2026-11-10', 105.0),))
+    assert svc.refresh_alerts(db, 1)['created'] == 0
+    db.refresh(rule)
+    assert rule.last_triggered_value is None
+    _make_prices(db, closes=(('2026-11-11', 110.0),))
+    assert svc.refresh_alerts(db, 1)['created'] == 1
+
+
+def test_holding_return_alert_skips_symbols_without_holdings(client, db):
+    item = _make_item(db)
+    db.add(WatchlistAlert(item_id=item.id, alert_type='HOLDING_RETURN_UP', threshold_value=8.0, step_pct=5.0))
+    _make_prices(db, closes=(('2026-11-06', 105.0), ('2026-11-07', 120.0)))
+    db.flush()
+    assert svc.refresh_alerts(db, 1)['created'] == 0
+
+
+def test_holding_return_step_pct_roundtrip_and_bounds(client, db):
+    item = _make_item(db)
+    bad = client.post(
+        f'{BASE}/items/{item.id}/alerts/',
+        json={'alert_type': 'HOLDING_RETURN_UP', 'threshold_value': 20, 'step_pct': 0.1},
+    )
+    assert bad.status_code == 422
+    ok = client.post(
+        f'{BASE}/items/{item.id}/alerts/',
+        json={'alert_type': 'HOLDING_RETURN_UP', 'threshold_value': 20, 'step_pct': 5},
+    )
+    assert ok.status_code == 200
+    data = ok.get_json()['data']
+    assert data['step_pct'] == 5.0
+    assert data['last_triggered_value'] is None
+
+    patched = client.patch(f'{BASE}/alerts/{data["id"]}/', json={'step_pct': 8})
+    assert patched.status_code == 200
+    assert patched.get_json()['data']['step_pct'] == 8.0
+
+    other = client.post(
+        f'{BASE}/items/{item.id}/alerts/',
+        json={'alert_type': 'PRICE_UP', 'threshold_value': 1500, 'step_pct': 5},
+    )
+    assert other.status_code == 200
+    assert other.get_json()['data']['step_pct'] is None
+
+
+def test_alerts_history_returns_recent_triggers_family_scoped(client, db):
+    mine = _make_item(db)
+    db.add(WatchlistAlert(item_id=mine.id, alert_type='PRICE_UP', threshold_value=1500.0))
+    _make_prices(db, closes=(('2026-11-06', 1600.0), ('2026-11-07', 1520.0)))
+    other = _make_item(db, symbol='SZ000001', name='平安', family_id=2)
+    db.add(Notification(
+        family_id=2,
+        level='P1',
+        category='watchlist',
+        title='他家庭提醒',
+        body='x',
+        dedup_key='watchlist:other:1',
+        source_type='watchlist_alert',
+        source_key='SZ000001',
+    ))
+    db.flush()
+    assert svc.refresh_alerts(db, 1)['created'] == 1
+    db.commit()
+
+    resp = client.get(f'{BASE}/alerts/history/')
+    assert resp.status_code == 200
+    items = resp.get_json()['data']['items']
+    assert len(items) == 1
+    assert '到价提醒' in items[0]['title']
+    assert items[0]['source_key'] == 'SH600519'
+    assert items[0]['created_at']
+
+    limited = client.get(f'{BASE}/alerts/history/?limit=1')
+    assert limited.status_code == 200
+    assert limited.get_json()['data']['limit'] == 1
+
+
+def test_overview_includes_holding_return_and_preset_category(client, db):
+    item = _make_item(db)
+    _make_position(db)
+    _make_prices(db, closes=(('2026-11-06', 105.0), ('2026-11-07', 110.0)))
+    db.flush()
+    resp = client.get(f'{BASE}/alerts/overview/')
+    assert resp.status_code == 200
+    row = resp.get_json()['data']['items'][0]
+    assert row['holding']['has_holding'] is True
+    assert row['holding']['cost_price'] == pytest.approx(100.0)
+    assert row['holding']['return_pct'] == pytest.approx(10.0)
+    assert row['item']['preset_category'] == 'stock'
+
+
+def test_overview_preset_category_for_fund_types(client, db):
+    from app.domains.funds.models import Fund, FundType, FundVariety
+
+    variety = FundVariety(name='债券型')
+    db.add(variety)
+    db.flush()
+    ftype = FundType(name='债券型-长期纯债', variety_id=variety.id)
+    db.add(ftype)
+    db.flush()
+    db.add(Fund(fund_code='110022', name='测试债基', fund_type_id=ftype.id, fund_variety_id=variety.id))
+    db.add(WatchlistItem(symbol='110022', name='测试债基', family_id=1, asset_type='fund', venue='OTC'))
+    db.commit()
+
+    resp = client.get(f'{BASE}/alerts/overview/')
+    assert resp.status_code == 200
+    row = resp.get_json()['data']['items'][0]
+    assert row['item']['preset_category'] == 'bond'

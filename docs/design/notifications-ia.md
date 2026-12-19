@@ -458,3 +458,35 @@ SH/SZ/BJ 命名空间，缺 BJ ⇒ `marketLabel('BJ')` 回显原键，与 #1969 
 badge 默认空串 / 元信息行渲染 / 组件不自算）、
 `backend/tests/core/test_asset_types_enum.py::test_enums_endpoint_includes_bj_market_label`。
 前端全量 `vitest run` **310 文件 3804 passed**，`vue-tsc` / `eslint` / `stylelint` / `prettier` 全绿。
+
+### 12.9 五轮：提醒中心功能增强（2026-12-19，用户「只改功能、不动 UI 风格」）
+
+用户要求先把提醒中心的**功能**补齐（UI 风格不参考外部实现）：
+
+| 能力 | 落地口径 |
+|---|---|
+| 预设模板 | 股票类（跌幅 5 / 涨幅 5 / 回撤 20）、混合类（3 / 3 / 12）、债券类（1 / 1 / 5）；弹窗多选标的（默认按后端 `preset_category` 预选同类，可增减），一键逐只逐类 upsert；套用后仍可在单标的编辑器改个别值。弹窗按「新增条数 vs 剩余额度」预先提示，避免中途 429。 |
+| 触发记录 | `GET /api/watchlist/alerts/history/`（只读，取本家庭 `notifications` 表 `source_type='watchlist_alert'`，倒序，limit 1~100 默认 20）；页面「最近触发记录」卡展示标题 / 正文 / 触发时间。 |
+| 规则生命周期 | 停用 / 已触发规则在标的行单独列出（`inactiveRuleSummary`：已触发 · 时间 / 已停用），不再从「已设提醒」筛选里消失；幅度类删除按钮文案为「恢复默认」（删掉单标的覆盖行即沿用家庭默认），到价 / 持有收益率类为「删除」；`DELETE /api/watchlist/alerts/<id>/`。 |
+| 单日涨幅 | 新类型 `CHANGE_UP`（与 `CHANGE_PCT` 对称，只报上涨方向）；纳入家庭默认（`MAGNITUDE_TYPES` / `DEFAULT_SETTINGS` / `THRESHOLD_BOUNDS`）。 |
+| 持有收益率提醒 | 新类型 `HOLDING_RETURN_UP` / `HOLDING_RETURN_DOWN`（逐标的，不走家庭默认）；按 `active_holdings` 的加权成本算持有收益率，无持仓跳过；越线首次提醒后按 `step_pct` 步进再次提醒，未越线时重置 `last_triggered_value`；状态存 `watchlist_alerts.step_pct` / `last_triggered_value`。 |
+
+**后端口径**：`alerts/rules.py` 新增判据与文案纯函数；`alerts/service.py` 的 `refresh_alerts`
+按需加载持仓成本（`load_holding_costs`），触发态落库抽到 `_apply_trigger_state`；
+`alerts/overview.py` 下发 `item.preset_category` 与 `holding{has_holding, quantity, cost_price, return_pct}`；
+`migrations_watchlist.py` 走 `_add_columns_if_missing` 双引擎通道补列（PG/SQLite 均覆盖）。
+
+**前端口径**：`alertCenterModel.ts` 保留全部纯函数（`riseDistance` / `holdingReturnDistance` /
+`ruleStatusOf` / `inactiveRuleSummary` / 预设模板与配额估算）；编辑器状态抽到
+`composables/useAlertRuleEditor.ts`（满足 `.vue` 400 行门禁）；新增 `PresetApplyDialog.vue`
+与 `AlertHistoryCard.vue`，`AlertItemCard.vue` 承接停用态与删除 / 恢复默认事件。
+
+**本轮明确不做（P2/P3，登记在 `docs/spec/tech-debt-register.toml`，后续再评估）**：
+1. 估算日涨跌提醒（盘中用估值口径提前提醒，而非等官方净值）；
+2. 自定义提醒时间（当前扫描跟随日跑 job / 懒触发，不提供用户级时间窗口）；
+3. 基金规模变化提醒（依赖基金规模数据的定期对比）。
+
+**判据**：后端 `tests/services/test_watchlist_alert_rules.py`、
+`tests/domains/test_watchlist_alerts.py`、`tests/services/test_watchlist_alert_job.py`；
+前端 `alertCenterModel.spec.ts`（纯函数：涨幅 / 持有收益率 / 状态机 / 预设模板与配额）、
+`alertCenterWiring.spec.ts`（接线：模板弹窗 / 触发记录 / 生命周期 / 新类型）。
