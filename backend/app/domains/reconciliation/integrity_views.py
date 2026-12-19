@@ -67,6 +67,16 @@ from app.services.dangling_ref_service import (
     scan_dangling_refs,
     undo_reattach,
 )
+from app.services.dividend_evidence_audit import (
+    preview_recompute as preview_dividend_recompute_svc,
+)
+from app.services.dividend_evidence_audit import (
+    recompute_dividends,
+    scan_dividend_evidence_gaps,
+)
+from app.services.dividend_evidence_audit import (
+    undo_recompute as undo_dividend_recompute,
+)
 from app.services.orphan_ledger_service import (
     backfill_orphan_ledgers,
     scan_orphan_ledgers,
@@ -526,6 +536,83 @@ def list_share_integrity():
     with user_session() as db:
         items = scan_disproved_shares(db, family_id)
     return jsonify({'data': {'items': items, 'total': len(items)}, 'message': 'ok'})
+
+
+# ── 分红记账证据缺口（2026-12-18）：缺买入流水 / 分红早于建仓 ────────────────────
+# 判据全在 `dividend_evidence_audit`（扫描 + 受控重算 + 撤销），这里只做 HTTP 编排。
+# 单独开只读端点：工作台要在打开页面时就看见「这几只请先把交易流水补上」，
+# 而不是等用户点「运行对账」才在 summary 里发现。
+
+
+@bp.get('/dividend-buy-evidence/')
+def list_dividend_buy_evidence():
+    """列出「分红流水缺买入证据 / 分红早于建仓」的持仓（只读，不写库、不重算）。
+
+    ``no_buy_flow``（含只有卖出）——必须先补带份额的买入流水；``dividend_before_buy``
+    ——已有买入，可重算。每条的 ``remedy.hint`` 是可直接给用户看的操作文案。
+    """
+    family_id = get_family_id()
+    with user_session() as db:
+        items = scan_dividend_evidence_gaps(db, family_id)
+    return jsonify({'data': {'items': items, 'total': len(items)}, 'message': 'ok'})
+
+
+@bp.get('/dividend-buy-evidence/preview/')
+def preview_dividend_recompute():
+    """重算前预览（**纯只读**）。query: ``position_id=<int>``。
+
+    返回将被清除的自动现金分红流水（金额已换算为元）与 ``has_buy_flow``；
+    ``preview.has_buy_flow=false`` 时前端不该给「重算」按钮。
+    """
+    position_id = request.args.get('position_id', type=int)
+    if position_id is None:
+        abort(400, description='缺少或非法的 position_id')
+    family_id = get_family_id()
+    with user_session() as db:
+        try:
+            data = preview_dividend_recompute_svc(db, family_id, position_id)
+        except ValueError as e:
+            abort(400, description=str(e))
+        return jsonify({'data': data, 'message': 'ok'})
+
+
+@bp.post('/dividend-buy-evidence/recompute/')
+def recompute_dividend_evidence():
+    """清除按错误份额记的自动现金分红（body: ``{ position_id, confirm, operator? }``）。
+
+    后端硬校验 ``confirm is True`` 且持仓已有带份额买入流水；只删自动 job 生成的
+    现金分红（不碰送股 / 红利再投 / 配股 / 红利税），整行快照进 ``adjustment_logs``
+    可凭 ``log_id`` 撤销。清除成功后由调用方重跑 ``dividend_split`` job 按真实持有重记。
+    """
+    body = _json_object()
+    family_id = get_family_id()
+    with user_session() as db:
+        try:
+            data = recompute_dividends(
+                db,
+                family_id,
+                body.get('position_id'),
+                confirm=body.get('confirm', False),
+                operator=body.get('operator'),
+            )
+        except ValueError as e:
+            abort(400, description=str(e))
+        db.flush()
+        return jsonify({'data': data, 'message': 'ok'})
+
+
+@bp.post('/dividend-buy-evidence/recompute-undo/')
+def undo_dividend_recompute_evidence():
+    """撤销一次重算（body: ``{ log_id }``）：按快照逐条恢复，id 被占用则跳过。"""
+    body = _json_object()
+    family_id = get_family_id()
+    with user_session() as db:
+        try:
+            data = undo_dividend_recompute(db, family_id, body.get('log_id'))
+        except ValueError as e:
+            abort(400, description=str(e))
+        db.flush()
+        return jsonify({'data': data, 'message': 'ok'})
 
 
 # ── #3126 无归属流水（position_id 为空、无持仓承接）：只读暴露 ──────────────────

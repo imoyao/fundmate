@@ -21,7 +21,10 @@
   ``test_amount_only_buy_without_shares_returns_none`` 转红（001010 形态：买入流水
   只有金额、没有份额，被误判成未持有）；
 - job 里把 ``held_units`` 换回 ``p.quantity``
-  ⇒ ``test_job_amount_uses_shares_at_ex_date`` 转红。
+  ⇒ ``test_job_amount_uses_shares_at_ex_date`` 转红；
+- 2026-12-18 起 dividend job 走买入证据闸门（``dividend_buy_evidence``）：
+  ``test_job_skips_pure_snapshot_without_buy_flow`` 钉住「无买入流水不记分红」，
+  把闸门去掉（回退到 ``p.quantity``）即转红——这正是 021180 的根因。
 """
 
 from datetime import date, timedelta
@@ -194,13 +197,13 @@ def test_job_amount_uses_shares_at_ex_date(db, make_position, make_transaction):
     assert recs[0].amount == Decimal('135.80')
 
 
-def test_job_falls_back_to_position_quantity_without_evidence(db, make_position):
-    """无份额证据（纯快照）⇒ 沿用持仓行现状，金额仍按 quantity 算。
+def test_job_skips_pure_snapshot_without_buy_flow(db, make_position):
+    """纯快照持仓（无买入流水）⇒ 不记分红（2026-12-18 用户口径，替代旧 fallback）。
 
-    这是保留的旧口径：不能因为「本地没有流水」就吞掉 E 账户用户的真实分红。
+    旧口径「无份额证据→沿用 quantity」正是 021180 的成因：三笔分红记在唯一买入
+    之前、金额还按当前份额算。现在必须先把买入流水补上，才知道该不该记、按多少记。
     """
     p = _make_position(make_position, quantity=1000)
     job = _make_job(db, [p])
     recs = job._events_to_records({'symbol': p.symbol, 'ex_date': EX, 'cash_ratio': 2.0, 'desc': '10派2元'})
-    assert len(recs) == 1
-    assert recs[0].amount == Decimal('200.00')
+    assert recs == [], '无买入流水不得补记分红'

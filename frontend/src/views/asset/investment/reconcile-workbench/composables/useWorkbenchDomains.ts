@@ -17,6 +17,10 @@ import {
   listUnownedRefs,
   listOrphanLedgers,
   getShareIntegrity,
+  getDividendBuyEvidence,
+  previewDividendRecompute,
+  recomputeDividendEvidence,
+  undoDividendRecompute as undoDividendRecomputeApi,
   type DanglingRefList,
   type OrphanLedgerList,
   type DividendTaxPendingItem,
@@ -24,7 +28,8 @@ import {
   type GhostDuplicateGroupItem,
   type GhostDuplicateIgnore,
   type GhostDuplicateTxn,
-  type ShareIntegrityItem
+  type ShareIntegrityItem,
+  type DividendEvidenceItem
 } from "@/api/reconciliation";
 import { deleteTransaction } from "@/api/transaction";
 
@@ -41,7 +46,7 @@ import {
   buildRecomputePayload,
   recomputeResultMessage
 } from "../utils/adjustmentPayload";
-import { reconQuantity } from "../utils/reconDisplay";
+import { reconMoney, reconQuantity } from "../utils/reconDisplay";
 import {
   buildClearSharePayload,
   clearShareConfirmText,
@@ -110,6 +115,14 @@ export function useWorkbenchDomains() {
   const shareItems = ref<ShareIntegrityItem[]>([]);
   const shareLoading = ref(false);
 
+  /** 分红记账证据缺口（2026-12-18）：缺买入流水 / 分红记在买入之前。只读扫描。 */
+  const dividendEvidenceItems = ref<DividendEvidenceItem[]>([]);
+  const dividendEvidenceLoading = ref(false);
+  /** 已重算过的持仓 → log_id，供面板显示「撤销上次重算」入口。 */
+  const dividendRecomputeLogs = ref<Record<number, number>>({});
+  /** 正在处理（重算 / 撤销）的持仓 id。 */
+  const dividendBusyIds = ref<number[]>([]);
+
   /**
    * 每个 loader 的失败原因。旧实现清一色 `catch { 置空 }`，网络挂了和「真的没有待办」
    * 渲染得一模一样，用户会以为账已经对完了。这里只记原因、不改返回类型：
@@ -142,6 +155,7 @@ export function useWorkbenchDomains() {
       dangling: loadDanglingRefs,
       orphan: loadOrphanLedgers,
       shareIntegrity: loadShareIntegrity,
+      dividendEvidence: loadDividendEvidence,
       candidates: loadPendingDraft,
       trail: reloadAfterTrailChange,
       // 重建持仓（单组 / 批量）同样改了持仓行与流水归属 ⇒ 必须与「轨迹改动」
@@ -175,7 +189,8 @@ export function useWorkbenchDomains() {
       loadGhostDuplicates(),
       loadDividendTax(),
       loadDanglingRefs(),
-      loadShareIntegrity()
+      loadShareIntegrity(),
+      loadDividendEvidence()
     ]);
   }
 
@@ -213,6 +228,7 @@ export function useWorkbenchDomains() {
       loadDanglingRefs(),
       loadOrphanLedgers(),
       loadShareIntegrity(),
+      loadDividendEvidence(),
       loadPendingDraft()
     ]);
   }
@@ -337,6 +353,100 @@ export function useWorkbenchDomains() {
       markError("shareIntegrity", "份额自洽检查没能加载，检查网络后重试");
     } finally {
       shareLoading.value = false;
+    }
+  }
+
+  /** 加载分红记账证据缺口（只读）。失败置空 + 记原因，与份额自洽面板同口径。 */
+  async function loadDividendEvidence(): Promise<void> {
+    dividendEvidenceLoading.value = true;
+    try {
+      const res = await getDividendBuyEvidence();
+      dividendEvidenceItems.value = res.data?.items ?? [];
+      clearError("dividendEvidence");
+    } catch {
+      dividendEvidenceItems.value = [];
+      markError("dividendEvidence", "分红证据检查没能加载，检查网络后重试");
+    } finally {
+      dividendEvidenceLoading.value = false;
+    }
+  }
+
+  /**
+   * 重算分红：补完买入流水后，清除按错误份额自动记的现金分红。
+   *
+   * 先拉预览给用户看「会清掉哪几笔」，二次确认后才写；只清自动 job 的现金分红，
+   * 不碰送股 / 红利再投 / 配股 / 红利税。成功后记下 log_id 供「撤销上次重算」，
+   * 并整页重拉（重算改的是流水，份额自洽 / 差异卡都随之变化）。
+   */
+  async function recomputeDividend(item: DividendEvidenceItem): Promise<void> {
+    const pid = item.position_id;
+    dividendBusyIds.value = [...dividendBusyIds.value, pid];
+    try {
+      const preview = await previewDividendRecompute(pid);
+      if (!preview.data?.has_buy_flow) {
+        ElMessage.warning("这只还没有买入流水，请先到「交易记录」补上再重算");
+        return;
+      }
+      if (!preview.data.total) {
+        ElMessage.info("没有需要清除的自动分红流水");
+        return;
+      }
+      const lines = preview.data.to_delete
+        .map(t => `${t.trade_date || "日期未记"} ${reconMoney(t.amount)}`)
+        .join("\n");
+      await ElMessageBox.confirm(
+        `将清除「${item.symbol}」按错误份额记的 ${preview.data.total} 笔自动现金分红：\n\n${lines}\n\n` +
+          "系统会在下次分红同步时按真实持有重记。清除前的数据可用「撤销上次重算」恢复。",
+        `重算分红 · ${item.name || item.symbol}`,
+        {
+          type: "warning",
+          confirmButtonText: "清除并重算",
+          cancelButtonText: "取消"
+        }
+      );
+      const res = await recomputeDividendEvidence({
+        position_id: pid,
+        confirm: true
+      });
+      ElMessage.success(
+        `已清除 ${res.data?.deleted ?? 0} 笔错误分红，下次同步按真实持有重记`
+      );
+      if (res.data?.log_id) {
+        dividendRecomputeLogs.value = {
+          ...dividendRecomputeLogs.value,
+          [pid]: res.data.log_id
+        };
+      }
+      await loadAll();
+    } catch (e) {
+      // 用户取消确认不报错
+      if (e !== "cancel" && e !== "close") {
+        ElMessage.error(errorMessageOf(e) || "重算失败，请稍后重试");
+      }
+    } finally {
+      dividendBusyIds.value = dividendBusyIds.value.filter(id => id !== pid);
+    }
+  }
+
+  /** 撤销一次重算：按快照恢复被清除的分红流水。 */
+  async function undoDividendRecompute(
+    item: DividendEvidenceItem
+  ): Promise<void> {
+    const pid = item.position_id;
+    const logId = dividendRecomputeLogs.value[pid];
+    if (!logId) return;
+    dividendBusyIds.value = [...dividendBusyIds.value, pid];
+    try {
+      const res = await undoDividendRecomputeApi(logId);
+      ElMessage.success(`已恢复 ${res.data?.restored ?? 0} 笔分红流水`);
+      const next = { ...dividendRecomputeLogs.value };
+      delete next[pid];
+      dividendRecomputeLogs.value = next;
+      await loadAll();
+    } catch (e) {
+      ElMessage.error(errorMessageOf(e) || "撤销失败，请稍后重试");
+    } finally {
+      dividendBusyIds.value = dividendBusyIds.value.filter(id => id !== pid);
     }
   }
 
@@ -674,6 +784,13 @@ export function useWorkbenchDomains() {
     shareLoading,
     loadShareIntegrity,
     clearShareByBill,
+    dividendEvidenceItems,
+    dividendEvidenceLoading,
+    dividendRecomputeLogs,
+    dividendBusyIds,
+    loadDividendEvidence,
+    recomputeDividend,
+    undoDividendRecompute,
     orphanLedgers,
     orphanLoading,
     loadOrphanLedgers,

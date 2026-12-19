@@ -44,6 +44,18 @@
         @clear="clearShareByBill"
       />
 
+      <!-- 分红记账证据缺口（2026-12-18）：先补买入流水，再按真实持有重算分红。
+           与份额自洽面板同属「打开页面就能看见」的只读线索，不依赖运行对账。 -->
+      <DividendBuyEvidencePanel
+        v-if="dividendEvidenceItems.length > 0"
+        :items="dividendEvidenceItems"
+        :recompute-logs="dividendRecomputeLogs"
+        :busy-ids="dividendBusyIds"
+        @go-transactions="goDividendTransactions"
+        @recompute="recomputeDividend"
+        @undo="undoDividendRecompute"
+      />
+
       <!-- 转股候选（#3644）：确认后按账面价值结转，会改动金额与已实现，
             故成功后整页重拉。没有待确认/可撤销的转股时整段不渲染（不留空态占位）。 -->
       <BondConversionPanel
@@ -161,7 +173,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { usePageRefresh } from "@/composables/usePageRefresh";
-import type { ShareIntegrityItem } from "@/api/reconciliation";
+import type {
+  ShareIntegrityItem,
+  DividendEvidenceItem
+} from "@/api/reconciliation";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import WorkbenchHead from "./components/WorkbenchHead.vue";
@@ -178,6 +193,7 @@ import ReconBatchDialog from "./components/ReconBatchDialog.vue";
 import SupplementDialog from "./components/SupplementDialog.vue";
 import DanglingRefFixDialog from "./components/DanglingRefFixDialog.vue";
 import ShareIntegrityPanel from "./components/ShareIntegrityPanel.vue";
+import DividendBuyEvidencePanel from "./components/DividendBuyEvidencePanel.vue";
 import BondConversionPanel from "./components/BondConversionPanel.vue";
 import { taskMeta } from "./constants/reconTasks";
 import type { ReconQueueSource } from "./utils/reconQueue";
@@ -203,6 +219,11 @@ const {
   orphanLedgers,
   shareItems,
   clearShareByBill,
+  dividendEvidenceItems,
+  dividendRecomputeLogs,
+  dividendBusyIds,
+  recomputeDividend,
+  undoDividendRecompute,
   pendingDraftCount,
   dataDateLabel,
   loadErrors,
@@ -298,6 +319,11 @@ const {
 
 /** 「去核对补录流水」：交易流水页支持 `?symbol=` 预置筛选（TransactionList 的既有能力） */
 function goShareTransactions(item: ShareIntegrityItem): void {
+  goTo(`/transactions?symbol=${encodeURIComponent(item.symbol)}`);
+}
+
+/** 「去补买入流水」：与份额自洽面板同款，跳交易流水页并预置 symbol 筛选 */
+function goDividendTransactions(item: DividendEvidenceItem): void {
   goTo(`/transactions?symbol=${encodeURIComponent(item.symbol)}`);
 }
 
