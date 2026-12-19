@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyFeedbackRatings,
   cellClass,
   describeError,
   formatCell,
@@ -509,5 +510,33 @@ describe("turnToMessage 的 #3760 字段（message_id / variants）", () => {
       session_id: "s1"
     } as AgentTurn);
     expect(plain.variants).toBeUndefined();
+  });
+});
+
+describe("applyFeedbackRatings（#3758 读回，2026-12-19）", () => {
+  const base = (serverId?: string): ChatMessage => ({
+    id: `local-${serverId ?? "x"}`,
+    role: "assistant",
+    content: "答案",
+    serverId
+  });
+
+  it("按服务端消息 id 贴上表态（本地渲染 id 不参与匹配）", () => {
+    const out = applyFeedbackRatings([base("m-1"), base("m-2")], {
+      "m-1": "like"
+    });
+    expect(out[0].rating).toBe("like");
+    expect(out[1].rating).toBeUndefined();
+  });
+
+  it("没有 serverId 的消息不贴（读不回就别瞎猜）", () => {
+    const out = applyFeedbackRatings([base()], { "local-x": "dislike" });
+    expect(out[0].rating).toBeUndefined();
+  });
+
+  it("读回为空时原样返回，不给消息塞 undefined 字段", () => {
+    const msg = base("m-1");
+    const out = applyFeedbackRatings([msg], {});
+    expect(out[0]).toBe(msg);
   });
 });

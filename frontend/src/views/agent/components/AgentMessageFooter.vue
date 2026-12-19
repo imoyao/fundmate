@@ -15,9 +15,10 @@
       :text="copyText"
       :regeneratable="regeneratable"
       :disabled="disabled"
-      :message-id="message.id"
+      :message-id="feedbackKey"
       :session-id="sessionId"
       :feedbackable="feedbackable"
+      :preselected="message.rating ?? null"
       @regenerate="emit('regenerate')"
     />
   </div>
@@ -53,6 +54,16 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{ (e: "regenerate"): void }>();
+
+/**
+ * 赞踩的服务端键（#3758 读回）：取**服务端**消息 id（`serverId`），不是本地渲染 id——
+ * 本地 id 每次回放都会重新发一个，拿它当键「刷新后回填」就永远对不上。
+ * 服务端 id 缺省（取消轮 / 0 服务端 id 的历史数据）时回落本地 id：那种消息读不回，
+ * 但当场点赞踩仍然要能用。
+ */
+const feedbackKey = computed(() =>
+  props.message.serverId ? props.message.serverId : props.message.id
+);
 
 /** 剪贴板口径与渲染口径同源（表格/指标/thinking 的取舍都在纯函数里） */
 const copyText = computed(() => messageToCopyText(props.message));

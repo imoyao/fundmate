@@ -9,6 +9,7 @@
 
 import type {
   AgentBlock,
+  AgentFeedbackRating,
   AgentTableColumnKind,
   AgentTextBlock,
   AgentTurn,
@@ -34,6 +35,14 @@ export type ChatMessage = {
    * 「这一轮在库里是哪一条」——重新生成要拿它去指认目标。`cancelled` 轮不带。
    */
   serverId?: string;
+  /**
+   * 我在服务端对这条回答的赞踩（like / dislike）。
+   *
+   * **只由「读回」路径回填**（回放历史会话时 `listAgentFeedback` 一次取回整段会话）：
+   * 刷新 / 重进历史后按钮要照旧亮着。点击后的就地态在 `AgentMessageActions` 内部，
+   * 不写回这里（否则失败回滚还得同步两份状态）。
+   */
+  rating?: AgentFeedbackRating;
   /**
    * 被重新生成替换掉的**旧回答**（#3760，最旧在前）。
    *
@@ -359,4 +368,20 @@ export function isCancelled(e: unknown): boolean {
   if (err?.code === "ERR_CANCELED" || /cancel/i.test(err?.message ?? ""))
     return true;
   return err?.name === "AbortError";
+}
+
+/**
+ * 把服务端读回的 `{message_id: rating}` 贴到消息上（#3758 读回，2026-12-19）。
+ *
+ * 键是**服务端**消息 id（`serverId`）—— 本地 `id` 每次回放都重新发一个，拿它当键
+ * 永远对不上（这正是「刷新后不记得你点过什么」的原因）。纯函数，便于单测。
+ */
+export function applyFeedbackRatings(
+  messages: ChatMessage[],
+  ratings: Record<string, AgentFeedbackRating>
+): ChatMessage[] {
+  return messages.map(m => {
+    const rating = m.serverId ? ratings[m.serverId] : undefined;
+    return rating ? { ...m, rating } : m;
+  });
 }

@@ -15,7 +15,9 @@
     `rating` 这一份就地状态，提交成功后按服务端回填；
   - **再点一次已置亮的那个按钮 = 撤销**（DELETE /api/agent/feedback/，用户 2026-12-19
     「误点一次就没办法撤销了，肯定不行呀」）——回到「未表态」而不是换边；
-  - 失败回滚到点之前的值：乐观更新只为了让置亮即时发生，不能把失败也留在界面上。
+  - 失败回滚到点之前的值：乐观更新只为了让置亮即时发生，不能把失败也留在界面上；
+  - 初始态由父级读回（`preselected`，即 `message.rating`）——刷新 / 回放历史会话后
+    按钮照旧亮着（2026-12-19 用户「加上」），键是服务端消息 id 而不是本地渲染 id。
 
   只对 assistant 消息出赞踩按钮（`feedbackable`）：模型答得对不对是这条反馈要问的事，
   用户自己的提问与错误气泡不该被「点赞」。
@@ -106,19 +108,22 @@ const props = withDefaults(
     regeneratable?: boolean;
     /** 思考中禁用重新生成（那一轮还没定型） */
     disabled?: boolean;
-    /** 消息稳定 id（#3757）：反馈的唯一键之一，服务端不落消息 id */
+    /** 消息的服务端 id（#3760/#3758 读回）：反馈唯一键的另一半 */
     messageId?: string;
     /** 当前会话 id：服务端据此做归属校验（他人 / 不存在 404） */
     sessionId?: string | null;
     /** 是否展示赞踩（仅 assistant 消息） */
     feedbackable?: boolean;
+    /** 读回的服务端表态（刷新 / 回放历史会话后按钮照旧亮着）；null = 未表态 */
+    preselected?: AgentFeedbackRating | null;
   }>(),
   {
     regeneratable: false,
     disabled: false,
     messageId: "",
     sessionId: null,
-    feedbackable: false
+    feedbackable: false,
+    preselected: null
   }
 );
 
@@ -137,15 +142,21 @@ function copy(): void {
 }
 
 /** 就地反馈态：null = 还没表态（服务端无记录），like / dislike = 已表态 */
-const rating = ref<AgentFeedbackRating | null>(null);
+const rating = ref<AgentFeedbackRating | null>(props.preselected ?? null);
 /** 提交中：防连点（同一按钮连点不该发两次请求） */
 const busy = ref(false);
 
-/** 消息换了（同一组件实例被复用）或会话切了 ⇒ 回到未表态，避免把上一条的状态带过来 */
+/**
+ * 消息换了（同一组件实例被复用）或会话切了 ⇒ 换成那条消息的服务端表态
+ * （读回的值；没读过 / 未表态就是 null）。
+ *
+ * `busy` 期间不覆盖：那一下点击正在飞，读回晚到一步不能把用户刚点的状态弹回去。
+ */
 watch(
-  () => [props.messageId, props.sessionId],
+  () => [props.messageId, props.sessionId, props.preselected],
   () => {
-    rating.value = null;
+    if (busy.value) return;
+    rating.value = props.preselected ?? null;
   }
 );
 

@@ -31,6 +31,7 @@ from app.core.validation import parse_body, parse_query
 from app.domains.agent.schemas import (
     AgentCancelRequest,
     AgentChatRequest,
+    AgentFeedbackListQuery,
     AgentFeedbackRequest,
     AgentFeedbackWithdrawQuery,
 )
@@ -342,6 +343,20 @@ def agent_feedback_submit():
         )
         data = {'session_id': row.session_id, 'message_id': row.message_id, 'rating': row.rating}
     return jsonify({'data': data, 'message': 'ok'})
+
+
+@agent_bp.get('/feedback/', strict_slashes=False)
+def agent_feedback_list():
+    """读回本人某会话里已表态的赞踩（刷新 / 回放历史会话后回填按钮态）.
+
+    返回 `{session_id, ratings: {message_id: rating}}` —— 整段会话一次取回，
+    不给每个按钮各查一次。归属校验与写入同口径（他人 / 不存在 404）。
+    """
+    user_id = _current_user_id()
+    payload = parse_query(AgentFeedbackListQuery)
+    with database.user_session() as db:
+        ratings = agent_feedback.ratings_for_session(db, user_id=user_id, session_id=payload.session_id)
+    return jsonify({'data': {'session_id': payload.session_id, 'ratings': ratings}, 'message': 'ok'})
 
 
 @agent_bp.delete('/feedback/', strict_slashes=False)

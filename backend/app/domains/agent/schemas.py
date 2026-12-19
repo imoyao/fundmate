@@ -117,6 +117,16 @@ class AgentFeedbackRequest(BaseModel):
     rating: Literal['like', 'dislike'] = Field(..., description='二元评价：like / dislike')
 
 
+class AgentFeedbackListQuery(BaseModel):
+    """GET /api/agent/feedback/ 查询参数（读回，2026-12-19 用户「加上」）.
+
+    一次性按**会话**取回本人在该会话里已表态的 `{message_id: rating}`，而不是
+    每个按钮各查一次（一屏几十条消息就是几十个请求）。归属校验与写入同口径。
+    """
+
+    session_id: str = Field(..., min_length=1, max_length=36, description='要读回反馈的会话 id')
+
+
 class AgentFeedbackWithdrawQuery(BaseModel):
     """DELETE /api/agent/feedback/ 查询参数（撤销赞踩，用户 2026-12-19 要求）.
 
