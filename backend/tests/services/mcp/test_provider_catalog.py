@@ -83,7 +83,8 @@ def test_seed_is_idempotent_and_catalog_has_both_auth_types(app):
 
     # 四家 ETF 数据卡（2026-12-18）：全部 static_token，动作从 CAPABILITIES 派生。
     assert set(etf_cards) == {'htbr', 'efund', 'etfirst', 'fsfund'}
-    assert [len(etf_cards[p]['actions']) for p in ('htbr', 'efund', 'etfirst', 'fsfund')] == [8, 6, 4, 4]
+    # htbr 10 = 8 + manager_resolve / fund_resolve（2026-12-19 跨源 ID 映射）
+    assert [len(etf_cards[p]['actions']) for p in ('htbr', 'efund', 'etfirst', 'fsfund')] == [10, 6, 4, 4]
     for card in etf_cards.values():
         assert card['auth_types'] == ['static_token']
         assert card['preferred_auth_type'] == 'static_token'

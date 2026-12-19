@@ -1508,7 +1508,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # （84/40/7）与新视图端点走 NEW_FILE_LIMITS，max_func/max_cc 未变。
     # 2026-12-19 AI 模型 BYOK：再登记 user_llm_configs（user 域，含 user_id、密钥密文），
     # 1110→1111。纯新表登记、无业务逻辑，max_func/max_cc 未变（63/15）。
-    "backend/app/core/db_factory.py": {'lines': 1111, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-19 跨源 ID 映射缓存：登记 external_id_mapping（market 域，公开解析缓存、
+    # 无家庭字段），1111→1114（+3：含 2 行理由注释）。纯新表登记、无业务逻辑，
+    # max_func/max_cc 未变（63/15）。按 --report 实测回写。
+    "backend/app/core/db_factory.py": {'lines': 1114, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

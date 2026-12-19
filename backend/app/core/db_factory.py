@@ -507,6 +507,9 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'blackhorse_candidates': DOMAIN_MARKET,
     # 经理画像快照（基金详情页按需懒加载）：公开行情衍生、无家庭字段，与 managers 同域同读者。
     'manager_profile_cache': DOMAIN_MARKET,
+    # 跨平台外部 ID 解析缓存（2026-12-19）：平台+实体+名称(+公司)→内码，公开数据、无家庭字段，
+    # 与 managers 同域同读者；写入只来自各平台真实 resolve 接口，是投影缓存非真源。
+    'external_id_mapping': DOMAIN_MARKET,
     'money_fund_daily_worth': DOMAIN_MARKET,  # 货基净值
     'purchase_rules': DOMAIN_MARKET,
     'redeem_rules': DOMAIN_MARKET,

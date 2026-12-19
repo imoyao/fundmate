@@ -1050,6 +1050,52 @@ class ManagerProfileCache(Base, PrimaryKeyMixin):
     )
 
 
+class ExternalIdMapping(Base, PrimaryKeyMixin):
+    """跨平台外部 ID 解析缓存（2026-12-19，华泰经理内码等）。
+
+    ## 解决谁的什么问题
+
+    各 ETF/数据平台各有自己的实体编码体系，互不相通：华泰经理 ``personalCode``
+    （恒生聚源内码，如张坤 ``101001615``）、天天基金 ``manager_id``、聚源 ``innerCode``…
+    用户只知道「经理姓名 / 基金名」，不知道任何一家的内码。此前能力卡把华泰经理评分
+    直接暴露给用户，模型被迫自己猜 ID，把天天基金的 ``30189744`` 填进华泰参数 → 400。
+
+    本表缓存「平台 + 实体类型 + 名称(+公司) → 该平台内码」，让 Agent 先用**姓名**查
+    缓存/解析、再拿真实内码调业务接口。**这是解析结果的投影缓存，不是第二套真源**：
+    写入只来自各平台真实 resolve 接口的返回（``source='resolve'``）；唯一例外是原有
+    ``INNER_CODE_BY_FUND`` 策展映射迁移过来的种子（``source='seed'``），绝不人工猜值。
+
+    ## 为什么唯一键含 company
+
+    姓名不唯一（本地 ``managers`` 实测 119 组重名，最多「吴昊」6 位）。华泰
+    ``fund-manager-resolve`` 返回的候选自带 ``companyAbbrName``，故用
+    ``(platform, entity_type, name, company)`` 四元组消歧；同公司同名仍冲突时由
+    调用方按候选列表让用户选（不落库，避免覆盖错行）。
+
+    ## 生命周期
+
+    同 ``manager_profile_cache`` 范式：``fetched_at`` 判 stale（默认 30 天），
+    命中未 stale 即返回；``status='error'`` 的行不覆盖既有好数据。
+    """
+
+    __tablename__ = 'external_id_mapping'
+
+    platform = Column(String(30), nullable=False, comment='平台标识（英文）：htbr/ttfund/efund/fsfund/etfirst')
+    entity_type = Column(String(20), nullable=False, default='manager', comment='实体类型：manager/fund/index')
+    name = Column(String(120), nullable=False, comment='查询名（经理姓名/基金名，归一后）')
+    company = Column(String(80), nullable=False, default='', comment='公司简称（消歧用，空串表示不区分）')
+    external_id = Column(String(64), nullable=False, comment='该平台内码（如华泰 personalCode）')
+    payload_json = Column(JSON, nullable=True, comment='解析候选快照（含公司/性别等，供展示复用）')
+    fetched_at = Column(DateTime, nullable=False, default=now_shanghai, comment='解析时刻（审计 + stale 判定）')
+    source = Column(String(30), nullable=False, default='resolve', comment='数据来源标识')
+    status = Column(String(16), nullable=False, default='ok', comment='ok / error；error 行不覆盖好数据')
+
+    __table_args__ = (
+        UniqueConstraint('platform', 'entity_type', 'name', 'company', name='uq_ext_id_platform_type_name_co'),
+        Index('ix_ext_id_lookup', 'platform', 'entity_type', 'name'),
+    )
+
+
 class EtfPcfDaily(Base, PrimaryKeyMixin, TimestampMixin):
     """ETF 申赎成份清单（华泰 ``etf-pcf-data`` 实测 17 字段，公开市场参考数据）。
 
