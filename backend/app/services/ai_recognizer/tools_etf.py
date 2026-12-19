@@ -11,7 +11,7 @@ REST + 静态 Key。能力白名单从 ``CAPABILITIES`` 派生：只暴露 ``bat
 """
 
 import json
-from typing import Callable, Dict, List, NamedTuple
+from typing import Callable, Dict, List, NamedTuple, Tuple
 
 from loguru import logger
 
@@ -28,22 +28,46 @@ class EtfToolSpec(NamedTuple):
     properties: Dict[str, dict]  # 业务参数 JSON schema（口径以各家 SKILL.md 为准）
     # 可见性：新增工具默认 public；敏感的标注 AGENT_ONLY / INTERNAL（判定见 tool_visibility）。
     visibility: ToolVisibility = ToolVisibility.PUBLIC
+    required: Tuple[str, ...] = ()  # 必填参数名（空 = 与既有工具一样全部可选）
+
+    def json_schema(self) -> dict:
+        return {
+            'type': 'object',
+            'properties': dict(self.properties),
+            'required': list(self.required),
+        }
 
 
 #: Agent 工具准入真源（key = CAPABILITIES.key，只列非 batchable 的分析型能力）。
 #: 工具名/标签/参数的唯一真源：域表、能力全景、评估覆盖都从这里派生，避免多处手抄漂移。
 ETF_TOOLS: Dict[str, EtfToolSpec] = {
+    'htbr_manager_resolve': EtfToolSpec(
+        '华泰经理解析',
+        {
+            'managerName': {'type': 'string', 'description': '基金经理中文姓名（精确匹配，如 张坤）'},
+            'company': {'type': 'string', 'description': '现任公司简称（可选，重名时消歧用，如 易方达基金）'},
+        },
+        required=('managerName',),
+    ),
     'htbr_manager_image': EtfToolSpec(
         '华泰经理评分',
         {
             'typeCodes': {'type': 'string', 'description': '管理类型代码，默认 999=全部基金'},
-            'personalCodes': {'type': 'string', 'description': '基金经理代码（正整数）'},
+            'personalCodes': {
+                'type': 'string',
+                'description': '华泰基金经理代码（正整数，先用 htbr_manager_resolve 按姓名解析；禁用其他平台经理 ID）',
+            },
         },
         ToolVisibility.AGENT_ONLY,  # 需华泰 personalCodes，裸点必失败
     ),
     'htbr_manager_viewpoint': EtfToolSpec(
         '华泰经理观点',
-        {'personalCodes': {'type': 'string', 'description': '基金经理代码（正整数）'}},
+        {
+            'personalCodes': {
+                'type': 'string',
+                'description': '华泰基金经理代码（正整数，先用 htbr_manager_resolve 按姓名解析；禁用其他平台经理 ID）',
+            }
+        },
         ToolVisibility.AGENT_ONLY,  # 同上
     ),
     'efund_etf_screen': EtfToolSpec(
@@ -80,6 +104,12 @@ ETF_TOOLS: Dict[str, EtfToolSpec] = {
 }
 
 
+def _truncate(text: str) -> str:
+    if len(text) > RESULT_CAP:
+        return text[:RESULT_CAP] + f'\n[结果已截断：完整结果共 {len(text)} 字符]'
+    return text
+
+
 def _make_executor(capability: str, provider: str) -> Callable[[dict], str]:
     def run(merged: dict) -> str:
         from app.services.etf_connectors.base import EtfConnectorAuthError
@@ -94,10 +124,41 @@ def _make_executor(capability: str, provider: str) -> Callable[[dict], str]:
             result = invoke_etf(capability, params, user_id=str(user_id))
         except (McpUserTokenMissing, McpAuthError, EtfConnectorAuthError):
             return user_guidance(provider)
-        text = json.dumps(result, ensure_ascii=False)
-        if len(text) > RESULT_CAP:
-            text = text[:RESULT_CAP] + f'\n[结果已截断：完整结果共 {len(text)} 字符]'
-        return text
+        return _truncate(json.dumps(result, ensure_ascii=False))
+
+    return run
+
+
+def _make_resolve_executor(provider: str) -> Callable[[dict], str]:
+    """华泰经理解析（姓名→personalCode）：缓存优先，未命中调上游并仅对唯一命中落库。"""
+
+    def run(merged: dict) -> str:
+        from app.services.ai_recognizer.tool_session import tool_session
+        from app.services.etf_connectors import external_id
+        from app.services.etf_connectors.base import EtfConnectorAuthError
+        from app.services.etf_connectors.service import invoke_etf
+
+        user_id = merged.get('user_id')
+        if not user_id:
+            raise McpUserTokenMissing('无法确定当前用户身份，请重新登录后重试', provider=provider)
+        name = external_id.norm_text(merged.get('managerName'))
+        company = external_id.norm_text(merged.get('company'))
+        if not name:
+            raise ValueError('缺少必填参数: managerName')
+        logger.info('[agent.etf] invoke user_id={} capability=htbr_manager_resolve company={}', user_id, company or '-')
+        with tool_session() as db:
+            cached = external_id.lookup_manager_cache(db, name, company)
+        if cached is not None:
+            return _truncate(json.dumps(cached, ensure_ascii=False))
+        try:
+            data = invoke_etf('htbr_manager_resolve', {'managerName': name}, user_id=str(user_id))
+        except (McpUserTokenMissing, McpAuthError, EtfConnectorAuthError):
+            return user_guidance(provider)
+        result = external_id.interpret_manager_resolve(data, name, company)
+        if result.get('resolved'):
+            with tool_session() as db:
+                external_id.store_manager_result(db, result)
+        return _truncate(json.dumps(result, ensure_ascii=False))
 
     return run
 
@@ -118,10 +179,15 @@ def install_etf_tools(register: Callable[[str, Callable], None], metadata: List[
             {
                 'name': cap.key,
                 'description': f'{cap.summary}（来源：{card_name(cap.provider)}，只读分析）',
-                'parameters': {'type': 'object', 'properties': dict(spec.properties), 'required': []},
+                'parameters': spec.json_schema(),
             }
         )
-        register(cap.key, _make_executor(cap.key, cap.provider))
+        runner = (
+            _make_resolve_executor(cap.provider)
+            if cap.key == 'htbr_manager_resolve'
+            else _make_executor(cap.key, cap.provider)
+        )
+        register(cap.key, runner)
 
 
 __all__ = ['RESULT_CAP', 'ETF_TOOLS', 'install_etf_tools']

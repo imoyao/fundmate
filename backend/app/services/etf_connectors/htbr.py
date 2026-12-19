@@ -32,6 +32,8 @@ API_FOR_CAPABILITY: Dict[str, str] = {
     'index_valuation': 'index-value-analysis',
     'earning_forecast': 'etf-earning-forecast',
     'manager_image': 'fund-manager-image',
+    'manager_resolve': 'fund-manager-resolve',  # 姓名→personalCode（恒生聚源内码）
+    'fund_resolve': 'fund-resolve',  # 基金代码/名称→innerCode（华泰内码）
     'dividend': 'fund-dividend-history',
     'capital_flow': 'etf-capital-flow',
     'fund_holding': 'fund-holding-detail',

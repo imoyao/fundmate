@@ -825,12 +825,12 @@ cases:
   - id: etf-01
     turns: ['华泰柏瑞给张坤的经理评分和同类排名是多少']
     tags: [etf, result]
-    expect: { status: result, tool: htbr_manager_image }
+    expect: { status: result, tool: [htbr_manager_resolve, htbr_manager_image] }
 
   - id: etf-02
     turns: ['张坤最新季报里对市场的观点原文能给我看看吗']
     tags: [etf, result]
-    expect: { status: result, tool: htbr_manager_viewpoint }
+    expect: { status: result, tool: [htbr_manager_resolve, htbr_manager_viewpoint] }
 
   - id: etf-03
     turns: ['帮我按规模从大到小筛一批 ETF']

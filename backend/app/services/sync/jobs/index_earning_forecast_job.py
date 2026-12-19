@@ -7,20 +7,22 @@
 逐日滚动。本 job 只取 8 列宽口径，按 (fund_code, forecast_year, enddate) upsert。
 
 额度红线：华泰 500 次/日，本 job 每只 ETF 一次调用、目标池限量；单只失败记
-stats.errors 后继续。``innerCode`` 映射策展，新增前必须系统 Key 实测 fund-resolve。
+stats.errors 后继续。``innerCode`` 优先走 ``external_id_mapping`` 缓存 / 华泰
+``fund-resolve``（系统 Key），下面的 ``INNER_CODE_BY_FUND`` 仅作策展种子兜底。
 """
 
 from datetime import date, datetime
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from loguru import logger
 
 from app.domains.indices.models import IndexEarningForecast
+from app.services.etf_connectors.external_id import resolve_fund_inner_code
 from app.services.etf_connectors.service import invoke_etf
 from app.services.job_base import IN_CHUNK_SIZE, SyncJob
 from app.services.sync.bulk_ops import bulk_insert_rows, chunked, set_if_changed
 
-#: ETF 代码 → 华泰 innerCode（策展；新增前必须用系统 Key 走 fund-resolve 实测）
+#: ETF 代码 → 华泰 innerCode 策展种子（已实测）；解析优先缓存/上游，仅兜底时使用
 INNER_CODE_BY_FUND: Dict[str, str] = {
     '510300': '16930',  # 华泰柏瑞沪深300ETF，实测 1456 行 / 15 字段
 }
@@ -75,12 +77,24 @@ class IndexEarningForecastJob(SyncJob):
     def get_name(self) -> str:
         return 'index_earning_forecast'
 
+    def _resolve_inner_code(self, code: str) -> Optional[str]:
+        """缓存/华泰 fund-resolve 优先，策展种子兜底（迁出硬编码裸用）。"""
+        resolved = resolve_fund_inner_code(self.db, code, invoke=invoke_etf, fallback=INNER_CODE_BY_FUND.get(code))
+        if resolved:
+            return resolved
+        self.stats['errors'].append(f'{code}: 无法解析华泰 innerCode')
+        logger.warning(f'ETF {code} 无法解析华泰 innerCode，跳过')
+        return None
+
     def _fetch_data(self, full_sync: bool, targets: List[str]) -> List[dict]:
         codes = [c for c in (targets or INNER_CODE_BY_FUND) if c in INNER_CODE_BY_FUND]
         out: List[dict] = []
         for code in codes:
+            inner_code = self._resolve_inner_code(code)
+            if not inner_code:
+                continue
             try:
-                resp = invoke_etf('htbr_earning_forecast', {'innerCode': INNER_CODE_BY_FUND[code]})
+                resp = invoke_etf('htbr_earning_forecast', {'innerCode': inner_code})
                 rows = resp.get('records') if isinstance(resp, dict) else None
                 if not rows:
                     logger.info(f'ETF {code} 无盈利预测，跳过')

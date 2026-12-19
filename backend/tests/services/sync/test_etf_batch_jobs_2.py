@@ -158,3 +158,36 @@ def test_capital_flow_daily_job_upsert_and_idempotent(db, monkeypatch):
     assert float(row.net_inflow) == -562.124498864
     assert row.flow_type == 'STK'
     assert row.source == 'fsfund'
+
+
+def test_index_earning_forecast_job_resolves_inner_code_via_fund_resolve(db, monkeypatch):
+    """innerCode 解析优先走华泰 fund-resolve 并落 external_id_mapping 缓存。"""
+    from app.domains.funds.models import ExternalIdMapping
+
+    calls = []
+
+    def fake(capability, params):
+        calls.append((capability, params))
+        if capability == 'htbr_fund_resolve':
+            return {
+                'matchCount': 1,
+                'candidates': [
+                    {
+                        'innerCode': '16930',
+                        'secuCode': '510300',
+                        'gilCode': '510300.OF',
+                        'matchedNames': ['沪深300ETF'],
+                    }
+                ],
+            }
+        return _forecast_payload()
+
+    monkeypatch.setattr('app.services.sync.jobs.index_earning_forecast_job.invoke_etf', fake)
+    job = IndexEarningForecastJob(None, db)
+    assert job.run(targets=['510300'])['status'] == 'success'
+    assert calls[0] == ('htbr_fund_resolve', {'secuCode': '510300'})
+    row = db.query(ExternalIdMapping).one()
+    assert (row.platform, row.entity_type, row.name) == ('htbr', 'fund', '510300')
+    assert row.external_id == '16930'
+    assert row.source == 'resolve'
+    assert db.query(IndexEarningForecast).count() == 2
