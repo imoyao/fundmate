@@ -30,20 +30,32 @@
 
       <el-form-item label="模型 ID" required>
         <div class="llm-dialog__model-row">
-          <el-input v-model="form.model_id" placeholder="例如：deepseek-chat" />
+          <el-select
+            v-if="probeModels.length > 0"
+            v-model="form.model_id"
+            class="llm-dialog__model-control"
+            filterable
+            allow-create
+            default-first-option
+            placeholder="从探查结果选择或输入模型 ID"
+          >
+            <el-option
+              v-for="m in probeModels"
+              :key="m"
+              :label="m"
+              :value="m"
+            />
+          </el-select>
+          <el-input
+            v-else
+            v-model="form.model_id"
+            class="llm-dialog__model-control"
+            placeholder="例如：deepseek-chat"
+          />
           <el-button :loading="probing" @click="onProbe">
-            探查可用模型
+            {{ probeModels.length > 0 ? "重新探查" : "探查可用模型" }}
           </el-button>
         </div>
-        <el-select
-          v-if="probeModels.length > 0"
-          v-model="form.model_id"
-          class="llm-dialog__probe-select"
-          filterable
-          placeholder="从探查结果选择模型"
-        >
-          <el-option v-for="m in probeModels" :key="m" :label="m" :value="m" />
-        </el-select>
         <p v-if="probeHint" class="llm-dialog__hint">{{ probeHint }}</p>
       </el-form-item>
 
@@ -272,9 +284,9 @@ async function onSave(): Promise<void> {
   width: 100%;
 }
 
-.llm-dialog__probe-select {
-  width: 100%;
-  margin-top: var(--space-2);
+.llm-dialog__model-control {
+  flex: 1;
+  min-width: 0;
 }
 
 .llm-dialog__test {
