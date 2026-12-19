@@ -22,11 +22,12 @@ const mocks = vi.hoisted(() => ({
   discardDraft: vi.fn(),
   confirmImportApi: vi.fn(),
   runReconciliation: vi.fn(),
-  getLedgers: vi.fn()
+  getLedgers: vi.fn(),
+  routerPush: vi.fn()
 }));
 
 vi.mock("vue-router", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: mocks.routerPush }),
   useRoute: () => ({ query: {} })
 }));
 
@@ -178,5 +179,96 @@ describe("confirm 载荷：每行都带 ledger_id", () => {
       Record<string, unknown>
     >;
     expect(payload[0].ledger_id).toBe(99);
+  });
+});
+
+describe("模板按账户类型软联动", () => {
+  function wizardWithLedgers() {
+    const w = useImportWizard();
+    w.ledgers.value.push(
+      { id: 1, name: "华泰证券", ledger_type: "stock" } as never,
+      { id: 2, name: "招商证券", ledger_type: "stock" } as never,
+      { id: 3, name: "天天基金", ledger_type: "fund" } as never,
+      { id: 4, name: "微众银行", ledger_type: "bank" } as never,
+      { id: 5, name: "家庭", ledger_type: "family" } as never
+    );
+    return w;
+  }
+
+  it("选股票账户 → 默认股票标准模板；选基金/银行账户 → 默认基金标准模板", () => {
+    const w = wizardWithLedgers();
+
+    w.onAccountSelected(1);
+    expect(w.selectedMode.value).toBe("standard_stock");
+
+    w.onAccountSelected(3);
+    expect(w.selectedMode.value).toBe("standard_fund");
+
+    w.onAccountSelected(1);
+    w.selectedMode.value = "standard_stock";
+    w.onAccountSelected(4);
+    expect(w.selectedMode.value).toBe("standard_fund");
+  });
+
+  it("手动选的模板在同族账户间保留，跨族才回落默认值", () => {
+    const w = wizardWithLedgers();
+
+    w.onAccountSelected(1);
+    w.selectedMode.value = "cms_stock";
+    w.onAccountSelected(2);
+    expect(w.selectedMode.value).toBe("cms_stock");
+
+    w.onAccountSelected(3);
+    expect(w.selectedMode.value).toBe("standard_fund");
+  });
+
+  it("模板下拉：匹配项排前但不隐藏跨族模板（银行账户可见全部 8 个模板）", () => {
+    const w = wizardWithLedgers();
+
+    w.selectedLedgerId.value = 1;
+    w.onAccountSelected(1);
+    expect(w.availableModes.value.map(m => m.value).slice(0, 3)).toEqual([
+      "standard_stock",
+      "ths",
+      "cms_stock"
+    ]);
+    expect(w.availableModes.value).toHaveLength(8);
+
+    w.selectedLedgerId.value = 4;
+    w.onAccountSelected(4);
+    expect(w.availableModes.value[0].value).toBe("standard_fund");
+    expect(w.availableModes.value).toHaveLength(8);
+    expect(w.availableModes.value.map(m => m.value)).toContain(
+      "standard_stock"
+    );
+  });
+
+  it("账户分组含银行账户（导入目标可选银行账户）", () => {
+    const w = wizardWithLedgers();
+    const labels = w.ledgerGroups.value.map(g => g.label);
+    expect(labels).toContain("银行账户");
+    const bankGroup = w.ledgerGroups.value.find(g => g.label === "银行账户");
+    expect(bankGroup?.ledgers.map(l => l.id)).toEqual([4]);
+  });
+});
+
+describe("导入完成落到账本详情", () => {
+  it("主落点是目标账户的 LedgerDetail，缺账户时才兜底流水页", () => {
+    const w = mountWizard();
+
+    w.goToLedgerDetail();
+    expect(mocks.routerPush).toHaveBeenCalledWith({
+      name: "LedgerDetail",
+      params: { id: String(ACCOUNT.id) }
+    });
+
+    mocks.routerPush.mockClear();
+    w.selectedLedgerId.value = null;
+    w.goToLedgerDetail();
+    expect(mocks.routerPush).toHaveBeenCalledWith("/transactions");
+
+    mocks.routerPush.mockClear();
+    w.goToTransactions();
+    expect(mocks.routerPush).toHaveBeenCalledWith("/transactions");
   });
 });
