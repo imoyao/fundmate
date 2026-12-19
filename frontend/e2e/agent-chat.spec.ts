@@ -370,7 +370,7 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
     await expect(page.getByText(/本轮 0 tokens/)).toHaveCount(0);
   });
 
-  test("消息赞踩（#3758）：互斥切换、反馈后即刻回填、重复提交不产生第二行", async ({
+  test("消息赞踩（#3758）：互斥切换、反馈后即刻回填、再点一次可撤销", async ({
     page,
     context,
     baseURL
@@ -378,12 +378,31 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
     await injectSupabaseSession(context, baseURL!);
     await stubAgentChat(page, { turns: [structuredTurn.data] });
 
-    // 服务端是幂等 upsert：同一条消息只落一行（唯一键 user_id + message_id）。
-    // 这里用内存表模拟同一口径，断言「库里只有一行」——前端有没有多发行、
-    // 两个按钮会不会同时点亮，都由下面的断言钉住。
+    // 服务端是幂等 upsert：同一条消息只落一行（唯一键 user_id + message_id），
+    // 撤销（DELETE ?message_id=）删掉那一行、回到未表态。这里用内存表模拟同一口径，
+    // 断言「库里只有一行 / 撤销后真的没了」——前端有没有多发行、两个按钮会不会
+    // 同时点亮，都由下面的断言钉住。
     const rows = new Map<string, string>();
     const bodies: Array<Record<string, unknown>> = [];
-    await page.route(/\/api\/agent\/feedback\/?$/, async route => {
+    const withdraws: string[] = [];
+    // 注意：撤销走 `?message_id=…`，page.route 的正则匹配的是**含查询串的完整 URL**，
+    // 故末尾要留 `(\?.*)?` 的口子（写成 `/?$` 会让 DELETE 落到 vite 代理上 → 撤销失败）。
+    await page.route(/\/api\/agent\/feedback\/?(\?.*)?$/, async route => {
+      const method = route.request().method();
+      if (method === "DELETE") {
+        const messageId = new URL(route.request().url()).searchParams.get(
+          "message_id"
+        );
+        withdraws.push(String(messageId));
+        const withdrawn = rows.delete(String(messageId));
+        await route.fulfill({
+          json: {
+            data: { message_id: String(messageId), withdrawn },
+            message: "ok"
+          }
+        });
+        return;
+      }
       const body = route.request().postDataJSON() as Record<string, unknown>;
       bodies.push(body);
       rows.set(String(body.message_id), String(body.rating));
@@ -428,10 +447,22 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
     await expect.poll(() => rows.get(messageId)).toBe("like");
     expect(rows.size).toBe(1);
 
-    // 同一按钮重复提交：不产生第二行（服务端幂等），也不再多发请求
+    // 误点撤销（用户 2026-12-19）：再点一次已置亮的「已点赞」⇒ 回到未表态，
+    // 走 DELETE /api/agent/feedback/?message_id=…，服务端那一行被删掉，
+    // 而不是「重复提交同一评级」也不再置亮。
     await like.click();
-    await page.waitForTimeout(200);
-    expect(rows.size).toBe(1);
+    await expect(like).toHaveAttribute("aria-pressed", "false");
+    await expect(like).toHaveAttribute("aria-label", "有用");
+    await expect(dislike).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => withdraws.length).toBe(1);
+    expect(withdraws[0]).toBe(messageId);
+    await expect.poll(() => rows.size).toBe(0);
+
+    // 撤销后再表态：重新 POST 一条（撤销不是「永久锁死」）
+    await dislike.click();
+    await expect(dislike).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => rows.get(messageId)).toBe("dislike");
+    expect(bodies).toHaveLength(3);
 
     // 用户自己的提问不摆赞踩（只评价模型答得好不好）
     await expect(

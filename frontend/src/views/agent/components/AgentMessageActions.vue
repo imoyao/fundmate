@@ -9,10 +9,12 @@
   轮次，重生成中间那条会让后续轮次成为悬空分支（服务端同样会 400）；思考中禁用
   （`disabled`）——那一轮还没定型，点了没意义。
 
-  赞踩为什么是「互斥切换 + 幂等提交」：
+  赞踩为什么是「互斥切换 + 可撤销 + 幂等提交」：
   - 服务端唯一键是 (user_id, message_id)，同一条消息重复提交只会改那一行；
   - 用户点错了再点另一个 ⇒ 改同一行的取值（不是新增一条），故前端只需维护
     `rating` 这一份就地状态，提交成功后按服务端回填；
+  - **再点一次已置亮的那个按钮 = 撤销**（DELETE /api/agent/feedback/，用户 2026-12-19
+    「误点一次就没办法撤销了，肯定不行呀」）——回到「未表态」而不是换边；
   - 失败回滚到点之前的值：乐观更新只为了让置亮即时发生，不能把失败也留在界面上。
 
   只对 assistant 消息出赞踩按钮（`feedbackable`）：模型答得对不对是这条反馈要问的事，
@@ -50,7 +52,7 @@
         data-action="feedback-like"
         type="button"
         :aria-label="rating === 'like' ? '已点赞' : '有用'"
-        :title="rating === 'like' ? '已点赞' : '有用'"
+        :title="rating === 'like' ? '已点赞，再点一次撤销' : '有用'"
         :aria-pressed="rating === 'like'"
         :disabled="busy"
         @click="rate('like')"
@@ -67,7 +69,7 @@
         data-action="feedback-dislike"
         type="button"
         :aria-label="rating === 'dislike' ? '已点踩' : '没用'"
-        :title="rating === 'dislike' ? '已点踩' : '没用'"
+        :title="rating === 'dislike' ? '已点踩，再点一次撤销' : '没用'"
         :aria-pressed="rating === 'dislike'"
         :disabled="busy"
         @click="rate('dislike')"
@@ -91,7 +93,7 @@ import {
 } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 import { copyTextToClipboard } from "@/directives/copy";
-import { submitAgentFeedback } from "@/api/agent";
+import { submitAgentFeedback, withdrawAgentFeedback } from "@/api/agent";
 import type { AgentFeedbackRating } from "@/api/agent";
 
 defineOptions({ name: "AgentMessageActions" });
@@ -150,17 +152,23 @@ watch(
 async function rate(next: AgentFeedbackRating): Promise<void> {
   if (busy.value || !props.messageId || !props.sessionId) return;
   const previous = rating.value;
-  rating.value = next;
+  // 再点一次已置亮的那一个 ⇒ 撤销（回到未表态），不是「换边」也不是重复提交
+  const undo = previous === next;
+  rating.value = undo ? null : next;
   busy.value = true;
   try {
-    await submitAgentFeedback({
-      session_id: props.sessionId,
-      message_id: props.messageId,
-      rating: next
-    });
+    if (undo) {
+      await withdrawAgentFeedback(props.messageId);
+    } else {
+      await submitAgentFeedback({
+        session_id: props.sessionId,
+        message_id: props.messageId,
+        rating: next
+      });
+    }
   } catch {
     rating.value = previous;
-    ElMessage.error("反馈提交失败，请稍后重试");
+    ElMessage.error(undo ? "撤销失败，请稍后重试" : "反馈提交失败，请稍后重试");
   } finally {
     busy.value = false;
   }

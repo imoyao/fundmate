@@ -1,11 +1,15 @@
 # -*- coding: utf-8 -*-
-"""POST /api/agent/feedback/ HTTP 层测试（#3758 P1 消息二元赞踩）。
+"""消息赞踩反馈 HTTP 层测试（#3758 P1 写入 / #1718 撤销）。
 
-三条判据：
+五条判据：
 1. **幂等**：同一用户对同一消息重复提交不产生第二行（issue 验收第 5 条）；
    换赞踩是改同一行，不是新增；
 2. **归属校验**：他人 / 不存在的 session_id 一律 404（与 chat 同口径，不泄露存在性）；
-3. **契约**：rating 只认 like / dislike（非法值 422），响应带 {session_id, message_id, rating}。
+3. **契约**：rating 只认 like / dislike（非法值 422），响应带 {session_id, message_id, rating}；
+4. **撤销**：DELETE /api/agent/feedback/?message_id=… 删掉本人那一行、回到未表态
+   （用户 2026-12-19「误点一次就没办法撤销了，肯定不行呀」）；
+5. **撤销是幂等的、且越权删不掉**：本来未表态返回 withdrawn=false 而非 404；
+   user_id 过滤让别人的行匹配不上。
 """
 
 from app.domains.agent.models import AgentFeedback, AgentSession
@@ -21,6 +25,12 @@ def _post(client, **body):
     payload = {'session_id': 'sess-fb-1', 'message_id': 'm-1', 'rating': 'like'}
     payload.update(body)
     return client.post('/api/agent/feedback/', json=payload)
+
+
+def _delete(client, **params):
+    query = {'message_id': 'm-1'}
+    query.update(params)
+    return client.delete('/api/agent/feedback/', query_string=query)
 
 
 def test_creates_feedback_and_returns_it(client, db):
@@ -109,9 +119,61 @@ def test_missing_fields_are_422(client):
     assert client.post('/api/agent/feedback/', json={'message_id': 'm-1', 'rating': 'like'}).status_code == 422
 
 
-def test_no_delete_endpoint(client, db):
-    """不提供删除入口（issue 范围明写「如需撤销可后续补」）。"""
+def test_withdraw_removes_the_row(client, db):
+    """撤销：删掉本人那一行，回到未表态（用户 2026-12-19 要求）。"""
     _seed_session(db)
     _post(client)
 
-    assert client.delete('/api/agent/feedback/').status_code in (404, 405)
+    resp = _delete(client)
+
+    assert resp.status_code == 200
+    assert resp.get_json()['data'] == {'message_id': 'm-1', 'withdrawn': True}
+    assert db.query(AgentFeedback).count() == 0
+
+
+def test_withdraw_is_idempotent_when_nothing_to_undo(client, db):
+    """本来未表态返回 withdrawn=false 而不是 404——撤销要的是状态，不是「删掉东西」。"""
+    _seed_session(db)
+
+    resp = _delete(client)
+
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['withdrawn'] is False
+    assert db.query(AgentFeedback).count() == 0
+
+
+def test_can_rate_again_after_withdraw(client, db):
+    """撤销后可重新表态（撤销不是「永久锁死」）。"""
+    _seed_session(db)
+    _post(client, rating='dislike')
+    _delete(client)
+
+    resp = _post(client, rating='like')
+
+    assert resp.status_code == 200
+    rows = db.query(AgentFeedback).all()
+    assert len(rows) == 1 and rows[0].rating == 'like'
+
+
+def test_withdraw_cannot_delete_another_users_row(client, db):
+    """越权删不掉：user_id 过滤让别人的行匹配不上（同一 message_id 也不受影响）。"""
+    _seed_session(db, session_id='sess-fb-1', user_id=1)
+    _seed_session(db, session_id='sess-fb-2', user_id=2)
+    db.add(AgentFeedback(user_id=2, session_id='sess-fb-2', message_id='m-1', rating='dislike'))
+    db.commit()
+
+    resp = _delete(client)
+
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['withdrawn'] is False
+    assert db.query(AgentFeedback).count() == 1
+
+
+def test_withdraw_requires_message_id(client, db):
+    """message_id 必有：缺了 / 空串一律 422（不静默当成「什么都没撤销」）。"""
+    _seed_session(db)
+    _post(client)
+
+    assert client.delete('/api/agent/feedback/').status_code == 422
+    assert client.delete('/api/agent/feedback/', query_string={'message_id': ''}).status_code == 422
+    assert db.query(AgentFeedback).count() == 1

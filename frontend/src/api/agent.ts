@@ -259,6 +259,26 @@ export function submitAgentFeedback(payload: {
   });
 }
 
+/** DELETE /api/agent/feedback/ 成功信封：`withdrawn: false` = 本来就未表态（幂等，不报 404） */
+export type AgentFeedbackWithdrawResponse = {
+  data: { message_id: string; withdrawn: boolean };
+  message: string;
+};
+
+/**
+ * 撤销本人对某条消息的赞踩（用户 2026-12-19：误点一次也要能撤销）。
+ *
+ * 幂等：本来就未表态时服务端返回 `withdrawn: false` 且 2xx，调用方按「已回到未表态」
+ * 处理即可。归属由服务端按当前登录者过滤（他人的行删不了）。
+ */
+export function withdrawAgentFeedback(messageId: string) {
+  return http.request<AgentFeedbackWithdrawResponse>(
+    "delete",
+    "/api/agent/feedback/",
+    { params: { message_id: messageId } }
+  );
+}
+
 /** 本人历史会话列表（按更新时间倒序；他人会话在服务端即不可见）。
  * q 为标题关键词（服务端只匹配 title，空串等于不过滤；转义与长度上限在服务端收口） */
 export function listAgentSessions(params?: {

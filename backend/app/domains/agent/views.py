@@ -27,8 +27,13 @@ from loguru import logger
 from app.core import database  # 晚绑定：属性在调用时解析（#1608）
 from app.core.auth import get_family_id
 from app.core.exceptions import SBException
-from app.core.validation import parse_body
-from app.domains.agent.schemas import AgentCancelRequest, AgentChatRequest, AgentFeedbackRequest
+from app.core.validation import parse_body, parse_query
+from app.domains.agent.schemas import (
+    AgentCancelRequest,
+    AgentChatRequest,
+    AgentFeedbackRequest,
+    AgentFeedbackWithdrawQuery,
+)
 from app.domains.ledgers.access import visible_ledger_id_set
 from app.services.ai_recognizer import (
     agent_feedback,
@@ -321,8 +326,8 @@ def agent_feedback_submit():
     """消息赞踩反馈（#3758 P1）：二元、幂等 upsert、带会话归属校验.
 
     幂等口径：同一 (user_id, message_id) 只一行——重复提交 / 换赞踩改这一行，
-    不新增行（库级唯一键保证，见 ``agent_feedback.record``）。不提供删除入口：
-    「撤销」不在本期（做的话是另一次取舍，不该悄悄长在一个没测过的分支上）。
+    不新增行（库级唯一键保证，见 ``agent_feedback.record``）。撤销见同路径的
+    DELETE（用户 2026-12-19：误点一次就撤销不了「肯定不行」）。
     归属校验复用 chat 的 404 口径（不泄露会话存在性）。
     """
     user_id = _current_user_id()
@@ -336,4 +341,20 @@ def agent_feedback_submit():
             rating=payload.rating,
         )
         data = {'session_id': row.session_id, 'message_id': row.message_id, 'rating': row.rating}
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+@agent_bp.delete('/feedback/', strict_slashes=False)
+def agent_feedback_withdraw():
+    """撤销本人对某条消息的赞踩（用户 2026-12-19 要求：误点一次也要能撤销）.
+
+    幂等：本来就未表态（没有那一行）返回 ``withdrawn: false`` 而不是 404——
+    撤销要的是「变成没表态」这个状态，连点第二次本就无事可做；
+    归属由 ``user_id`` 过滤收口（唯一键含 user_id，他人的行匹配不上）。
+    """
+    user_id = _current_user_id()
+    payload = parse_query(AgentFeedbackWithdrawQuery)
+    with database.user_session() as db:
+        withdrawn = agent_feedback.withdraw(db, user_id=user_id, message_id=payload.message_id)
+    data = {'message_id': payload.message_id, 'withdrawn': withdrawn}
     return jsonify({'data': data, 'message': 'ok'})
