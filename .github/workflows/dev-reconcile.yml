@@ -106,7 +106,7 @@ jobs:
                   '- CI 绿灯后由 pr-auto-merge 自动合入。',
                   '',
                   '## 解决谁的什么问题',
-                  '两侧 `dev` 自动对账：以 GitHub `dev` 为基线合入 CNB `dev`，让镜像链重新收敛（源 CNB #269 / #488）。',
+                  '两侧 `dev` 自动对账：以 GitHub `dev` 为基线合入 CNB `dev`，让镜像链重新收敛。',
                   '',
                   '## 验收标准',
                   '- `质量门禁汇总` 绿灯后由 `pr-auto-merge` 自动合入（`ci.yml` 的 `gate`）。',
