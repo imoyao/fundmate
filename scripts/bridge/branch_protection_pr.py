@@ -93,6 +93,24 @@ BODY = """本 PR 由 CNB 构建自动开出（`scripts/bridge/branch_protection_
 手工开一张同 head→base 的 PR（等价，但需人盯着，且可能漏挂 `automerge`）。
 """
 
+# 四问标题（与 `scripts/guard_pr_four_questions.mjs` 同源）。复用旧 PR 时正文可能还是
+# 加四问之前的模板，而守卫不豁免真人作者（CNB 用 PAT 开 PR，作者是 imoyao）⇒
+# 只「复用」不「刷新」会让那张 PR 每轮都红在四问上（#3781 实测）。
+FOUR_QUESTIONS = ('## 解决谁的什么问题', '## 验收标准', '## 风险', '## 替代方案')
+
+
+def render_body(*, base: str, head: str, reason: str, sha: str) -> str:
+    return BODY.format(
+        base=base,
+        head=head,
+        reason=(reason or '').strip()[:1500] or '（未提供）',
+        sha=sha[:12] or '?',
+    )
+
+
+def missing_four_questions(body: str) -> bool:
+    return any(section not in (body or '') for section in FOUR_QUESTIONS)
+
 
 def api(path: str, *, token: str, method: str = 'GET', payload: dict | None = None) -> object:
     """最小的 GitHub REST 调用。写必须带 token（没 token 当场抛，不等到 401 让人猜）。"""
@@ -149,10 +167,26 @@ def ensure_pr(
     owner = repo.split('/')[0]
     existing = find_open_pr(repo=repo, owner=owner, head=head, base=base, token=token)
     if existing:
+        number = existing.get('number')
+        detail = f'已存在同 head 的 open PR #{number}，未重复开（幂等）'
+        body = render_body(base=base, head=head, reason=reason, sha=sha)
+        # 只刷新「缺四问」的正文（旧模板开出的 PR），已合规的正文不碰：
+        # 幂等不该变成每轮覆盖，否则人工补的内容会被冲掉。
+        if apply and token and number and missing_four_questions(existing.get('body') or ''):
+            try:
+                api(
+                    f'/repos/{repo}/pulls/{number}',
+                    token=token,
+                    method='PATCH',
+                    payload={'body': body},
+                )
+                detail += '；正文缺四问，已按当前模板刷新'
+            except Exception as exc:  # noqa: BLE001 - 刷新失败不改结论，但要可见
+                detail += f'；正文刷新失败：{exc}'
         return {
             'ok': True,
             'url': existing.get('html_url', ''),
-            'detail': f'已存在同 head 的 open PR #{existing.get("number")}，未重复开（幂等）',
+            'detail': detail,
         }
     if not apply:
         return {'ok': True, 'url': '', 'detail': '（演练：未开 PR。）'}
@@ -173,12 +207,7 @@ def ensure_pr(
             'title': TITLE.format(base=base),
             'head': head,
             'base': base,
-            'body': BODY.format(
-                base=base,
-                head=head,
-                reason=(reason or '').strip()[:1500] or '（未提供）',
-                sha=sha[:12] or '?',
-            ),
+            'body': render_body(base=base, head=head, reason=reason, sha=sha),
         },
     )
     number = pr.get('number') if isinstance(pr, dict) else None
