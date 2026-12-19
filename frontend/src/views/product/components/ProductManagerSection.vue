@@ -94,7 +94,9 @@ watch(() => props.mgrCode, load, { immediate: true });
 
 <template>
   <CardBlock class="mgr-section">
-    <SectionHeader title="基金经理" />
+    <!-- 卡标题原为「基金经理」——与页头副标（品类）逐字重复（#1734 用户反馈）。
+         本卡内容其实是「画像 + 任职基金 + 前十大重仓」，改称「投资档案」。 -->
+    <SectionHeader title="投资档案" />
 
     <p v-if="loading" class="mgr-section__hint">正在读取基金经理资料…</p>
 
@@ -122,6 +124,6 @@ watch(() => props.mgrCode, load, { immediate: true });
 .mgr-section__hint {
   margin: 0;
   font-size: var(--text-label);
-  color: var(--text-tertiary);
+  color: var(--text-tertiary-ink);
 }
 </style>

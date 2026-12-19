@@ -989,7 +989,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/importer/registry.py": {'lines': 67, 'max_func': 6, 'max_cc': 3},
     "backend/app/services/importer/template_config.py": {'lines': 46, 'max_func': 6, 'max_cc': 2},
     "backend/app/services/importer/utils.py": {'lines': 195, 'max_func': 35, 'max_cc': 8},
-    "backend/app/services/index_metrics.py": {'lines': 411, 'max_func': 69, 'max_cc': 14},
+    # 2026-12-19 #1767 详情页首屏锚点：compute_period_returns 补 close / day_change_pct，
+    # 按 --report 实测回写 411→426 / max_func 69→82 / max_cc 14→15。新增的是首屏「最新点位 +
+    # 当日涨跌」这两个字段的计算与 docstring，纯增量、非职责膨胀（同一函数内计算）。
+    "backend/app/services/index_metrics.py": {'lines': 426, 'max_func': 82, 'max_cc': 15},
     "backend/app/services/index_percentile.py": {'lines': 78, 'max_func': 36, 'max_cc': 12},
     "backend/app/services/index_profile.py": {'lines': 177, 'max_func': 70, 'max_cc': 19},
     "backend/app/services/industry_emotion_service.py": {'lines': 103, 'max_func': 57, 'max_cc': 4},

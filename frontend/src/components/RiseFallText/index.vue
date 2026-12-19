@@ -70,8 +70,9 @@ export interface RiseFallTextProps {
   /** 自定义颜色（覆盖 autoColor） */
   customColor?: string;
 
-  /** 尺寸：'sm' | 'md' | 'lg'，默认 'md' */
-  size?: "sm" | "md" | "lg";
+  /** 尺寸：'sm' | 'md' | 'strong' | 'lg'，默认 'md'
+   *  `strong` = design.md 数字三档的「strong 18」（指标网格常规强调数字） */
+  size?: "sm" | "md" | "strong" | "lg";
 }
 
 const props = withDefaults(defineProps<RiseFallTextProps>(), {
@@ -114,6 +115,7 @@ const sizeClass = computed(() => {
   const map = {
     sm: "text-sm",
     md: "text-base",
+    strong: "text-strong",
     lg: "text-lg font-semibold"
   };
   return map[props.size] || map.md;
@@ -203,6 +205,16 @@ const sizeClass = computed(() => {
 
 .rise-fall-text.text-base .number {
   font-size: var(--text-body);
+}
+
+.rise-fall-text.text-strong {
+  font-size: var(--text-num-strong);
+  font-weight: 600;
+}
+
+.rise-fall-text.text-strong .number {
+  font-size: var(--text-num-strong);
+  font-weight: 600;
 }
 
 .rise-fall-text.text-lg {

@@ -326,7 +326,7 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
 
 .watch-panel__empty {
   font-size: var(--text-small);
-  color: var(--text-tertiary);
+  color: var(--text-tertiary-ink);
 }
 
 .watch-panel__chip {

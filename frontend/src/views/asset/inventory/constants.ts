@@ -40,6 +40,10 @@ export interface AssetTypeOption {
 export interface QuickActionItem extends AssetTypeOption {
   /** 副文案；其他大类的入口卡不带说明 */
   desc?: string;
+  /** 场景提示：什么情况下该用这张卡（#1736）。
+   *  三张录入卡（记账 / 导入持仓 / 导入流水）的 desc 只说「记什么」，
+   *  用户分辨不出该点哪张——这里补一句「什么时候用」。其他大类不带。 */
+  scene?: string;
 }
 
 export const INVENTORY_CATEGORIES: InventoryCategory[] = [
@@ -250,6 +254,7 @@ export const INVESTMENT_QUICK_ACTIONS: QuickActionItem[] = [
     icon: "ep:trend-charts",
     label: "记录投资交易",
     desc: "记录股票、基金、可转债、ETF",
+    scene: "零散几笔，对着一笔一笔填",
     color: "var(--brand-700)"
   },
   {
@@ -259,6 +264,7 @@ export const INVESTMENT_QUICK_ACTIONS: QuickActionItem[] = [
     icon: "ep:document",
     label: "导入持仓快照",
     desc: "上传平台导出的持仓文件，自动归入对应账户",
+    scene: "只有当前的持仓，没有交易明细",
     color: "var(--brand-700)"
   },
   {
@@ -266,6 +272,7 @@ export const INVESTMENT_QUICK_ACTIONS: QuickActionItem[] = [
     icon: "ep:upload",
     label: "导入交易流水",
     desc: "批量导入基金/股票交割单",
+    scene: "券商给了交割单，一批明细要入库",
     color: "var(--brand-700)"
   },
   {
@@ -273,6 +280,7 @@ export const INVESTMENT_QUICK_ACTIONS: QuickActionItem[] = [
     icon: "ep:briefcase",
     label: "记录其他投资",
     desc: "银行理财、投顾、信托、私募、理财型保险",
+    scene: "没有对账单可导的存量资产",
     color: "var(--asset-cat-saving)"
   }
 ];

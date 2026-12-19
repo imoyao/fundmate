@@ -85,12 +85,13 @@ const BASELINE = new Set([
   // `formatPrice(v, "money_fund")`（同为 4 位，文案不变），再移除一处（9 → 8）。
   // 2026-11-26：投顾组合详情页重设计，概览的净值改走 `formatPrice(v, "fund")`
   // （同为 4 位，文案不变），移除一处（8 → 7）。
+  // 2026-12-19：基金资料卡首屏净值上移到识别卡 hero 锚点（#1734），改走
+  // `formatPrice(v, "fund")`（同为 4 位），再移除一处（7 → 6）。
   'nav != null ? nav.toFixed(4) : "--"',
   'p.toNumber(row.price) != null ? Number(row.price).toFixed(4) : "--"',
   "? Number(form.price).toFixed(4)",
   "return d ? `${nav.toFixed(4)}（截至 ${d}）` : nav.toFixed(4);",
   "return row.nav == null ? DASH : row.nav.toFixed(4);",
-  "{{ profile.unit_nav != null ? profile.unit_nav.toFixed(4) : DASH }}",
   '净值 {{ bias.close != null ? bias.close.toFixed(4) : DASH }} ·'
 ]);
 

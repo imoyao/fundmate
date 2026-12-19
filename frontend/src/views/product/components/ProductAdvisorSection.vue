@@ -146,16 +146,19 @@ watch(() => props.code, load, { immediate: true });
       :held-by-code="heldByCode"
     />
 
-    <AdvisorTimeline
-      id="nav-advisor-adjusts"
-      :code="code"
-      :platform="profile.platform"
-    />
-
     <AdvisorDirectionCompare
       id="nav-advisor-compare"
       :code="code"
       :comparison="comparison"
+    />
+
+    <!-- 调仓记录在「与我账户的对照」之后（#1734）：成分基金（我有哪些）→ 账户对照
+         （我差在哪）→ 调仓记录（主理人怎么动过），阅读动线才不被一长串历史调仓文本
+         打断。此前调仓夹在成分表与对照表之间。 -->
+    <AdvisorTimeline
+      id="nav-advisor-adjusts"
+      :code="code"
+      :platform="profile.platform"
     />
 
     <AdvisorArchive

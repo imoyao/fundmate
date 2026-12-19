@@ -77,6 +77,10 @@ export interface IndexReturnsResult {
   returns: IndexReturnsWindows;
   /** 近 1 年年化波动率(%)：日频收益样本标准差 × √252；历史不足 1 年为 null */
   volatility_y1: number | null;
+  /** 最新收盘点位（首屏锚点「最新点位」用）；无数据为 null（#1734） */
+  close: number | null;
+  /** 日涨跌幅(%)（昨收 → 最新；与 returns 的窗口口径无关）；缺基准为 null */
+  day_change_pct: number | null;
 }
 
 export function fetchIndexReturns(symbol: string) {
