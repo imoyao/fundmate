@@ -325,8 +325,8 @@ class MessageSpec:
 | 判据 | 用例 |
 |---|---|
 | 距离文案 / 方向 / 边界（无现价 null、已触及、已越过）；身份徽标 + 兜底、额度三档（三轮新增 16 例） | `frontend/src/views/asset/alert-center/__tests__/alertCenterModel.spec.ts`（38 例） |
-| 接线（路由 hidden、自选页**带文字**入口、消息中心/铃铛入口、抽屉入口、走只读 overview、默认只看已设提醒、添加预警双来源、配额纯函数、页面渲染距离；三轮新增：满额不静默置灰、消息中心页头是描边按钮、多选 + 全选 + 计数、徽标兜底、未设提醒短标签，共 14 例） | `.../alertCenterWiring.spec.ts`（14 例） |
-| 多选状态（去重 / 按剩余额度封顶 / 全选本页增量补齐 / 已全选再点=取消本页） | `.../alertTargetPicker.spec.ts`（8 例） |
+| 接线（路由 hidden、自选页**带文字**入口、消息中心/铃铛入口、抽屉入口、走只读 overview、默认只看已设提醒、添加预警双来源、配额纯函数、页面渲染距离；三轮新增：满额不静默置灰、消息中心页头是描边按钮、多选 + 全选 + 计数、徽标兜底、未设提醒短标签；复核轮新增：全选半选态、满额口径只有一处，共 16 例） | `.../alertCenterWiring.spec.ts`（16 例） |
+| 多选状态（去重 / 按剩余额度封顶 / 全选本页增量补齐 / 已全选再点=取消本页 / 部分选中=半选态） | `.../alertTargetPicker.spec.ts`（10 例） |
 | job 逐家庭事务 / 幂等 / 空库 / 截断 / 四处登记 | `backend/tests/services/test_watchlist_alert_job.py`（7 例） |
 | overview 端点只读（不产生通知、规则不被停用）、家庭隔离、无行情品类 | `backend/tests/domains/test_watchlist_alerts.py` 末尾 3 例 |
 | 展示名走反查链（快照优先 / 名录回退 / 指数不回退 funds / 场内裸码 / 经理 / 抽屉同口径 / 通知标题） | 同文件「展示名」段 7 例 |
@@ -358,7 +358,7 @@ class MessageSpec:
 图标一律 SVG、不用 emoji。
 
 **机械化判据**（`alertCenterWiring.spec.ts` 新增 5 条 + `alertCenterModel.spec.ts` 新增 16 条 +
-`alertTargetPicker.spec.ts` 8 条）：满额入口**不静默置灰**（不绑 `:disabled`，改走 `openAddDialog` 弹原因）；
+`alertTargetPicker.spec.ts` 10 条）：满额入口**不静默置灰**（不绑 `:disabled`，改走 `openAddDialog` 弹原因）；
 消息中心页头样式块里**没有** `background:none` / `border:none`；添加预警**不再有单选** `selected = ref`；
 未设提醒行**没有**教学长句；名称兜底与徽标各有纯函数用例。
 
@@ -368,3 +368,13 @@ class MessageSpec:
 **已知边界（本版仍未做）**：真机走查（本地无后端与登录态）；「开通」在仓内**没有落地页**
 （`ProPaywall` 的 CTA 也是 `disabled` +「升级通道随付费体系建设后开放」），故满额提示写文案
 不给跳转链接——等付费体系有入口再补。
+
+### 12.6 复核轮（ui-ux 判「7 条零偏差、可收口」后的两条可选建议）
+
+| 建议 | 处置 | 判据 |
+|---|---|---|
+| 弹窗底部「去设置」的 `\|\| quotaFull` 走不到（满额在 `openAddDialog` 已 return） | **删掉**，不留两处口径 | 满额 ⇒ 剩余额度 0 ⇒ `selectableLimit` 已把可勾数封到 0 ⇒ `!picked.length` 本来就挡住；`alertCenterWiring` 断言弹窗里既无 `quotaFull` 也无 `quotaBlocksAdd`，入口那颗仍走 `quotaBlocksAdd(quota.value)` |
+| 额度封顶时「全选本页」仍显示未选中 | **加半选态**（`partiallyPickedOf` + `el-checkbox :indeterminate`） | `alertTargetPicker` 2 例：封顶只勾上一部分是半选；一只没勾 / 全勾满都不算半选 |
+
+半选态用 `el-checkbox` 而不是原生 `<input type="checkbox">`——原生控件画不出 indeterminate，
+而「本页 10 只、只剩 2 条额度，全选后只勾上 2 只」正是它要表达的形态。

@@ -148,6 +148,32 @@ describe("提醒中心：接线", () => {
     expect(page).toContain("onAddTargets");
   });
 
+  it("「全选本页」带半选态，额度封顶时看得见「只勾上了一部分」（复核建议）", () => {
+    const dialog = read(
+      "views/asset/alert-center/components/AddAlertDialog.vue"
+    );
+    // 原生 input 画不出 indeterminate，必须是 el-checkbox 的 :indeterminate
+    expect(dialog).not.toContain('type="checkbox"');
+    expect(dialog).toContain(":indeterminate=");
+    expect(dialog).toContain("partiallyPickedOf");
+    const picker = read(
+      "views/asset/alert-center/composables/useAlertTargetPicker.ts"
+    );
+    expect(picker).toContain("partiallyPickedOf");
+  });
+
+  it("满额口径只有一处（弹窗不再自带第二份 `quotaFull`）", () => {
+    const dialog = read(
+      "views/asset/alert-center/components/AddAlertDialog.vue"
+    );
+    // 满额 ⇒ 剩余额度 0 ⇒ 一只也勾不上 ⇒ `!picked.length` 已经挡住，不需要第二个判据
+    expect(dialog).not.toContain("quotaFull");
+    expect(dialog).not.toContain("quotaBlocksAdd");
+    // 入口那颗（点开弹原因）仍走同一判据
+    const page = read("views/asset/alert-center/index.vue");
+    expect(page).toContain("quotaBlocksAdd(quota.value)");
+  });
+
   it("名称展示有徽标与兜底，编码不再渲两遍（ui-ux 第 1 条）", () => {
     const card = read("views/asset/alert-center/components/AlertItemCard.vue");
     expect(card).toContain("identityOf");

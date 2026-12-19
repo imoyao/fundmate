@@ -113,6 +113,26 @@ describe("添加预警 · 全选本页", () => {
     );
   });
 
+  it("额度封顶只勾上一部分 ⇒ 本页是半选态（全选框不画成「未选中」）", () => {
+    const p = useAlertTargetPicker(() => quota(8, 10)); // 还剩 2，本页 3 只
+    p.toggleSelectAll(pool, pageSymbols);
+    expect(p.picked.value.map(t => t.symbol)).toEqual(["A", "B"]);
+    // 半选：一部分勾上、但没全选 —— 全选框靠它显示 indeterminate
+    expect(p.partiallyPickedOf(pageSymbols)).toBe(true);
+    expect(p.allPickedOf(pageSymbols)).toBe(false);
+  });
+
+  it("一只没勾 / 全勾满 都不算半选（半选只在「部分」时成立）", () => {
+    const p = useAlertTargetPicker(() => quota(0, 10));
+    expect(p.partiallyPickedOf(pageSymbols)).toBe(false);
+
+    p.toggleSelectAll(pool, pageSymbols);
+    expect(p.partiallyPickedOf(pageSymbols)).toBe(false);
+
+    p.toggle(target("B")); // 取消一只 ⇒ 回到半选
+    expect(p.partiallyPickedOf(pageSymbols)).toBe(true);
+  });
+
   it("页签为空时点全选什么也不做（不炸、不提示）", () => {
     const p = useAlertTargetPicker(() => quota(0, 10));
     p.toggleSelectAll([], []);
