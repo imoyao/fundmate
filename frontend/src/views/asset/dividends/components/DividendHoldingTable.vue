@@ -26,11 +26,19 @@
     >
       <el-table-column label="产品" min-width="160">
         <template #default="{ row }">
+          <!-- 市场徽标（源 CNB #1684 四轮）：逐持仓表跨品类混排（股票 / ETF / 基金
+               / 可转债）⇒ 判据成立。组合类标的无市场实体，marketBadgeOf 返空串 -->
           <ProductDisplay
             :name="row.name || row.symbol || '--'"
             :symbol="row.symbol || ''"
             :type-label="getTypeLabel(row.asset_type || '')"
             :show-code="!isCompositeAssetType(row.asset_type)"
+            :badge="
+              marketBadgeOf({
+                symbol: row.symbol,
+                asset_type: row.asset_type
+              })
+            "
           />
         </template>
       </el-table-column>
@@ -117,6 +125,7 @@ import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import { getTypeLabel } from "@/constants/assetType";
 import { isCompositeAssetType } from "@/constants/advisorPlatform";
 import { centsToYuan } from "@/utils/currency";

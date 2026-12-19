@@ -11,6 +11,7 @@
  * - 方向一律**用文字写出来**（涨 / 跌 / 回撤），不靠红绿单独表达（design.md 编码红线）。
  */
 import { formatPrice } from "@/utils/pricePrecision";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import type {
   WatchlistAlertRule,
   WatchlistAlertType
@@ -348,7 +349,7 @@ export interface AlertNameDisplay {
   fallback: boolean;
   /** 编码（只渲染一次的位置） */
   code: string;
-  /** 市场 / 类型徽标（沪A / 深A / 科创 / 创业板 / 场外 / 指数…），无则空串 */
+  /** 市场徽标（交易所级：沪 / 深 / 北 / 港 / 美 + 场外 + 指数），无则空串 */
   badge: string;
 }
 
@@ -361,31 +362,15 @@ function bareCodeOf(symbol: string): string {
   return s;
 }
 
-/**
- * 市场 / 类型徽标（ui-ux：读者要一眼知道这是 A 股 / 场外基金 / 指数，
- * 否则不知道能不能设「到价」）。取值全部来自已有字段（venue / asset_type / 代码段），
- * 不新造数据源。
- */
-export function marketBadgeOf(item: AlertItemIdentity): string {
-  const s = (item.symbol || "").trim().toUpperCase();
-  const type = (item.asset_type || "").trim().toLowerCase();
-  const venue = (item.venue || "").trim().toUpperCase();
-  if (venue === "OTC") return "场外";
-  if (type === "stock") {
-    if (s.startsWith("SH688") || s.startsWith("688")) return "科创";
-    if (s.startsWith("SZ300") || s.startsWith("300")) return "创业板";
-    if (s.startsWith("BJ")) return "北交";
-    if (s.startsWith("SH")) return "沪A";
-    if (s.startsWith("SZ")) return "深A";
-    return "";
-  }
-  if (type === "etf" || type === "reverse_repo") return "场内";
-  if (type === "fund" || type === "money_fund") return "场外";
-  if (type === "index") return "指数";
-  if (type === "bond") return "可转债";
-  if (venue === "EXCHANGE") return "场内";
-  return "";
-}
+/* 四轮（源 CNB #1684）：徽标口径收口到全站唯一实现 `@/utils/marketBadge`。
+   此前这里是**第二份**实现，且已漂移出两处不一致：
+   - 它按代码段推「科创 / 创业板」（board 级）——四轮 owner 拍板只做到
+     **交易所级**（沪 / 深 / 北 / 港 / 美），板块级会重新打开「不许靠代码形态猜
+     市场」的口子（见 `backend/app/core/venues.py`）；
+   - 它给 `asset_type=bond` 硬写「可转债」——那其实是**类型**（`typeLabel` 已在
+     渲染），不是市场徽标。
+   现在直接转调唯一实现，两份实现不会再漂。 */
+export { marketBadgeOf };
 
 /** 名称 + 编码 + 徽标的展示组合：名称不可信就兜底，编码只出现一次 */
 export function identityOf(item: AlertItemIdentity): AlertNameDisplay {

@@ -14,10 +14,12 @@
     </div>
     <div v-for="row in rows" :key="row.id ?? row.symbol" class="holding-card">
       <div class="card-head">
+        <!-- 市场徽标（源 CNB #1684 四轮）：与桌面表同源数据 ⇒ 判据成立 -->
         <ProductDisplay
           :name="row.name"
           :symbol="row.symbol"
           :type-label="getTypeLabel(row.type)"
+          :badge="marketBadgeOf({ symbol: row.symbol, asset_type: row.type })"
         />
         <div class="card-actions">
           <el-button
@@ -79,6 +81,7 @@ import type { WatchlistRow } from "../types";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import RiseFallText from "@/components/RiseFallText/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import ExploreAnalysisDropdown from "./ExploreAnalysisDropdown.vue";
 import { getTypeLabel } from "@/constants/assetType";
 import { pricePrecision } from "@/utils/pricePrecision";

@@ -47,10 +47,13 @@
             :loading="openingSymbol === row.symbol"
             @click.stop="openProduct(asCycle(row))"
           >
+            <!-- 市场徽标（源 CNB #1684 四轮）：清仓周期跨市场混排（A 股 / 港股 /
+                 基金同表）⇒ 判据成立。周期行只带 symbol，判不出的返空串（不猜） -->
             <ProductDisplay
               compact
               :name="row.name || ''"
               :symbol="row.symbol || ''"
+              :badge="marketBadgeOf({ symbol: row.symbol })"
             />
           </el-button>
         </template>
@@ -173,6 +176,7 @@ import { ElMessage } from "element-plus";
 import CardBlock from "@/components/CardBlock/index.vue";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import RiseFallText from "@/components/RiseFallText/index.vue";
 import { resolveDetailPath } from "@/utils/productDetailNav";
 import type { ClearedCycle } from "@/api/summary";

@@ -21,6 +21,7 @@
  */
 import { computed } from "vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import {
   assetCodeText,
   CLEARED_BADGE_TITLE,
@@ -40,10 +41,19 @@ const accountLevel = computed(() => isAccountLevel(props.row));
   <div class="txn-asset">
     <!-- 代码位为空时整段不渲染（show-code=false）：内部占位码与资金流水都没有代码，
          印一个 `# --` 只是把空缺画出来。无障碍名由资产名承担。 -->
+    <!-- 市场徽标（源 CNB #1684 四轮）：流水是**跨市场混排**的（同一份账本里 A 股 /
+         港股 / 美股 / 场外基金都有），裸码分不出交易所 ⇒ 判据成立。
+         资金流水（account 级）无 symbol，marketBadgeOf 自然返空串、不渲染徽标。 -->
     <ProductDisplay
       :name="row.position_name"
       :symbol="code ?? undefined"
       :show-code="!!code"
+      :badge="
+        marketBadgeOf({
+          symbol: code,
+          asset_type: row.asset_type ?? undefined
+        })
+      "
     />
     <span v-if="accountLevel" class="txn-asset__kind">资金流水</span>
     <span

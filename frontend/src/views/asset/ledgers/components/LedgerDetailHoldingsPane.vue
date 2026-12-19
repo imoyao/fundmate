@@ -28,10 +28,17 @@
     >
       <el-table-column label="产品信息" min-width="150" show-overflow-tooltip>
         <template #default="{ row }">
+          <!-- 市场徽标（源 CNB #1684 四轮）：账户持仓跨市场混排 ⇒ 判据成立 -->
           <ProductDisplay
             :name="row.name"
             :symbol="row.symbol"
             :type-label="row.type_label"
+            :badge="
+              marketBadgeOf({
+                symbol: row.symbol,
+                asset_type: row.asset_type
+              })
+            "
           />
           <!-- 到期日（#931）：只有逆回购 / 银行理财有这个东西，做成产品名下的第三行而不是
                新增一列——本表 10 列已吃满 1080/1082 的宽度预算（见「所属组合」列上的注释），
@@ -258,6 +265,7 @@
 import { reactive, ref } from "vue";
 import { ElMessage } from "element-plus";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import DeletePositionDialog from "./DeletePositionDialog.vue";
 import MaturitySettleGuide from "./MaturitySettleGuide.vue";

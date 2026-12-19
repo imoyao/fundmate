@@ -410,3 +410,51 @@ AX 仍是 `checked=false`）——**但** EP 同时把 `indeterminate` 写在原
 **顺带修的一句提示**：额度用光时再点全选（`room === 0`），旧文案是「剩余额度只够再选 **0** 只，
 已选前 0 只」——念起来像绕口令、读起来像「点了没反应」。改为复用 `toggle()` 那句
 「本次最多可选 N 只（受剩余提醒额度限制）」。判据：`alertTargetPicker`「额度已用光（room=0）」。
+
+### 12.8 四轮：徽标口径收口 + 按评判标准补齐混排表（源 CNB #1684 四轮）
+
+owner 2026-12-19：**「徽标做到 1 范围的话按照你说的评判标准，看一下哪里是混排的，需要分辨都
+加上。别忘了探视页面。顺便把备注加上，下次维护者用的时候自己评估一下。」**
+
+**一、评判标准写在三处（下次维护者自己判断，不用问人）**
+
+| 载体 | 写什么 |
+|---|---|
+| `frontend/src/utils/marketBadge.ts` 文件头 | 两条判据（跨市场混排 / 已有字段分不出）+ 只做交易所级的理由 + 判定顺序 |
+| `components/ProductDisplay/index.vue` 顶部注释 | 同上（加/不加由父组件决定），并点名「单一品类表**不要加**」 |
+| `docs/design/components.md`「市场徽标（badge）」小节 | 判据 + 已加表清单（12 处）+ 刻意不加清单（6 处）+ 改动时自查 |
+
+**二、只做交易所级（owner 拍板的 ① 档），板块级不做**
+
+`沪 / 深 / 北 / 港 / 美` + `场外` + `指数`。**不做** 科创 / 创业板 / 北交（要按代码段推，
+会重新打开 `core/venues.py` 那条「不许靠代码形态猜市场」的口子）；**「场内」不出徽标**
+（有前缀的已显示沪/深/北，无前缀的场内标的是猜）。判不出 → 空串 → 不渲染。
+
+**三、收口掉「第二份实现」**
+
+`alertCenterModel.marketBadgeOf` 此前是**第二份**实现，且已漂移出两处不一致（按代码段推
+板块级 + 给 `bond` 硬写「可转债」）。现在它转调 `@/utils/marketBadge` 的唯一实现，两份不再漂
+（`marketBadgeWiring.spec.ts` 用「全仓只此一处 `export function marketBadgeOf`」把它钉死）。
+
+**四、补齐混排表（含探市）**
+
+自选 product 列 / 首页自选摘要 / 交易流水资产列 / 账户明细持仓 / 全面盘点持仓 / 清仓周期
+（表 + 卡 + 月）/ 资产全景分组明细 / 组合持仓 / 未归档持仓 / 逐持仓股息率 / MCP 导入流水预览
+/ **探市观察列表（桌面表 + 移动卡）**；提醒中心走 `identityOf.badge`（同一实现）。
+
+**刻意不加**（单品类 / 单市场）：基金体检 `CheckupTable`、E 账户对账 `ReconcileTable`、
+经理任职基金 `ManagerFundList`、投顾成分基金 `AdvisorHoldingsTable`、非投资资产表
+`CategoryAssetTable` / `OtherInvestmentTable`。
+
+**五、后端只差一行**
+
+`core/constants.MARKET_LABELS` 补 `'BJ': '北交所'`（`watchlist.market` 存的就是
+SH/SZ/BJ 命名空间，缺 BJ ⇒ `marketLabel('BJ')` 回显原键，与 #1969 P0 同形）；
+前端镜像 `constants/market.ts` 同步。**零迁移、零新表、零新端点**。
+
+**判据**：`frontend/src/utils/__tests__/marketBadge.spec.ts`（9 例判据）、
+`marketBadgeWiring.spec.ts`（23 例接线：15 处已加 + 6 处刻意不加 + 唯一实现）、
+`components/ProductDisplay/__tests__/productDisplayBadge.spec.ts`（5 例组件契约：
+badge 默认空串 / 元信息行渲染 / 组件不自算）、
+`backend/tests/core/test_asset_types_enum.py::test_enums_endpoint_includes_bj_market_label`。
+前端全量 `vitest run` **310 文件 3804 passed**，`vue-tsc` / `eslint` / `stylelint` / `prettier` 全绿。

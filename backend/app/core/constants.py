@@ -58,6 +58,9 @@ MARKET_LABELS = {
     'CRYPTO': '虚拟币',
     'SH': '沪市',
     'SZ': '深市',
+    # 北交所（源 CNB #1684 四轮）：watchlist.market 存的就是 SH/SZ/BJ 命名空间，
+    # 缺 BJ ⇒ marketLabel('BJ') 回显原键（`BJ` 直接排版上屏），与 #1969 P0 同形。
+    'BJ': '北交所',
     'HK': '港股',
     'COMMODITY': '大宗商品',
     # 指数名录三源合并（#1365）：中证/国证专属代码的命名空间前缀

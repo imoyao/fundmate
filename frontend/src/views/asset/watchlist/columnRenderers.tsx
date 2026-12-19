@@ -49,6 +49,7 @@ import {
   isCompositeAssetType
 } from "@/constants/advisorPlatform";
 import { formatDate } from "@/utils/date";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import { pricePrecision } from "@/utils/pricePrecision";
 import type { IntradayTrend } from "@/utils/realtimeDataSources";
 import type { ColumnDef, ColumnRenderer, WatchlistRow } from "./columnDefs";
@@ -602,6 +603,15 @@ const renderProduct: FunctionalComponent<{
           name: (field(row, "display_name") as string) || row.symbol,
           symbol: row.symbol,
           typeLabel: (field(row, "type_label") as string) || "",
+          // 市场徽标（源 CNB #1684 四轮）：自选是**跨市场混排**的表（A 股 / 港股 /
+          // 美股 / 场外基金同屏），6 位裸码分不出是股票还是场外基金 ⇒ 判据成立。
+          // 取值走唯一实现 `@/utils/marketBadge`，不在 renderer 里再写一份推断。
+          badge: marketBadgeOf({
+            symbol: row.symbol,
+            market: field(row, "market") as string | null,
+            asset_type: assetTypeOf(row),
+            venue: field(row, "venue") as string | null
+          }),
           // 组合类标的的分层信息（经理→所属公司；投顾→平台 · 主理人 · 策略）独立成行，
           // 避免与代码/类型/标签挤一行（用户 2026-09-09 拍板）。
           // 品类视图下与品类专属列去重（经理的「所属公司」有独立列时此处不再渲染）

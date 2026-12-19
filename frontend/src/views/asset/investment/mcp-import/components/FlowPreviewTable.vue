@@ -38,7 +38,16 @@
         <!-- 产品列走全站统一的 ProductDisplay（名称 + # 代码 + 类型），
              别在这里手抄一套「代码在上、名称在下」的结构：同一个标的在流水、
              持仓、账本明细里必须是同一种长相。 -->
-        <ProductDisplay :name="asRow(row).name" :symbol="asRow(row).symbol" />
+        <ProductDisplay
+          :name="asRow(row).name"
+          :symbol="asRow(row).symbol"
+          :badge="
+            marketBadgeOf({
+              symbol: asRow(row).symbol,
+              asset_type: asRow(row).type
+            })
+          "
+        />
       </template>
     </el-table-column>
     <el-table-column label="方向" width="64">
@@ -153,6 +162,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import ImportStatusTag from "@/views/asset/investment/import/components/ImportStatusTag.vue";
 import { useEnumLabels } from "@/composables/useEnumLabels";
 import { PRICE_PLACEHOLDER, formatPrice } from "@/utils/pricePrecision";

@@ -5,6 +5,7 @@ import { ElMessageBox } from "element-plus";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import RiseFallText from "@/components/RiseFallText/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import ExploreWatchlistSummaryBar from "./ExploreWatchlistSummaryBar.vue";
 import ExploreWatchlistCards from "./ExploreWatchlistCards.vue";
 import ExploreAnalysisDropdown from "./ExploreAnalysisDropdown.vue";
@@ -113,10 +114,14 @@ function onMqChange(e: MediaQueryListEvent) {
     >
       <el-table-column label="产品" min-width="240">
         <template #default="{ row }">
+          <!-- 市场徽标（源 CNB #1684 四轮，owner 点名「别忘了探市页面」）：探市观察
+               列表跨市场混排（A 股 / ETF / 场外基金同屏），裸码分不出是股票还是基金
+               ⇒ 判据成立。row 只有 symbol + type，判不出的返空串（不猜） -->
           <ProductDisplay
             :name="row.name"
             :symbol="row.symbol"
             :type-label="getTypeLabel(row.type)"
+            :badge="marketBadgeOf({ symbol: row.symbol, asset_type: row.type })"
           />
         </template>
       </el-table-column>

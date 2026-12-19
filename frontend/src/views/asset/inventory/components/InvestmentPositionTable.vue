@@ -14,10 +14,19 @@
            被挤到折行。改为全员 min-width 后余量按比例分摊，首列不再独吃。 -->
       <el-table-column label="产品信息" min-width="240" show-overflow-tooltip>
         <template #default="{ row }">
+          <!-- 市场徽标（源 CNB #1684 四轮）：全面盘点持仓跨市场混排 ⇒ 判据成立。
+               Position.market 是契约市场（CN_A 不推向交易所）⇒ 主要靠 symbol 前缀判 -->
           <ProductDisplay
             :name="row.name"
             :symbol="row.symbol"
             :type-label="row.type_label"
+            :badge="
+              marketBadgeOf({
+                symbol: row.symbol,
+                market: row.market,
+                asset_type: row.type
+              })
+            "
           />
         </template>
       </el-table-column>
@@ -121,6 +130,7 @@ import type { PortfolioItem } from "@/api/portfolio";
 import { ChatDotSquare } from "@element-plus/icons-vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import PnlDualLine from "@/components/PnlDualLine/index.vue";
 import PortfolioAssignCell from "./PortfolioAssignCell.vue";
