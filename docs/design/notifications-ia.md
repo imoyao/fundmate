@@ -299,9 +299,12 @@ class MessageSpec:
 | 层 | 此前 | 现在（本节） |
 |---|---|---|
 | 家庭默认（`watchlist_alert_settings`） | 藏在「打开某只标的抽屉 → 默认设置」里，要走到一只标的才能改全局 | 提醒中心页顶「默认设置」区，**一页直接改** |
-| 逐标的规则（`watchlist_alerts`） | 只能一只只进抽屉设 | 同一页列出**全部自选**，逐只展开就地设 |
+| 逐标的规则（`watchlist_alerts`） | 只能一只只进抽屉设 | 同一页列出**已设提醒的标的**（默认只看它们，可切「全部自选」），逐只展开就地设 |
 | 「距现价多远」 | 界面只显示绝对价 | 每条生效规则下方一句距离（到价 / 跌幅 / 回撤三类口径分写） |
 | 扫描触发 | 只挂 `GET /api/watchlist/alerts/`（前端零调用方）⇒ **配了也不会响** | 新增 `watchlist_alert` 日跑 job，`_JOB_TEMPLATES` / `REST_DAY_JOB_NAMES` / 执行计划 / 编排器四处登记 |
+| 展示名 | `item.name or item.symbol` ⇒ 快照缺失时界面甩编码 | 走全仓唯一口径 `services/display_names`（快照优先 → 反查链 → symbol），一览 / 抽屉 / 扫描文案三处同口径 |
+| 添加入口 | 只能走到某只标的才能设 | 「添加预警」：自选页签 + 全市场搜索（`useAssetSearch`），全市场标的先入自选再设规则 |
+| 条数上限 | 无 | 免费 10 条 / 付费不限（`services/alerts/quota.py`，付费判据 = `entitlements` 任一 granted，与 `paywall_required` 同源） |
 
 ### 12.2 两处刻意的边界
 
@@ -311,18 +314,57 @@ class MessageSpec:
 2. **一览端点只读**：`GET /api/watchlist/alerts/overview/` **不扫描、不写库**。
    扫描交给 `watchlist_alert` job（每日 22:20，晚于净值 21:30 / 现价 22:15）；
    页面加载不该触发写 —— 这是与既有 `/alerts/`「读时顺带扫描」那条路径的分工。
+3. **列表默认「已设提醒」**（用户 2026-12-19）：「全部自选」500 只铺开时，真正在盯的
+   那 4 条会被淹没，用户第一眼见到的像是「没有入口」。全部自选是一档可切的视图。
+4. **配额只在新增一行时消耗**：覆盖既有规则（改阈值）是 PATCH/POST 同一行，不增条数；
+   停用的规则**仍占额度**（否则「关掉再新增」能绕过上限）。超限返 429 + `error_code=3006`，
+   前端要据它渲染「去开通」而不是「保存失败」。
 
 ### 12.3 判据
 
 | 判据 | 用例 |
 |---|---|
-| 距离文案 / 方向 / 边界（无现价 null、已触及、已越过） | `frontend/src/views/asset/alert-center/__tests__/alertCenterModel.spec.ts`（23 例） |
-| 接线（路由 hidden、自选页入口、抽屉入口、走只读 overview、页面渲染距离） | `.../alertCenterWiring.spec.ts`（5 例） |
+| 距离文案 / 方向 / 边界（无现价 null、已触及、已越过）；身份徽标 + 兜底、额度三档（三轮新增 16 例） | `frontend/src/views/asset/alert-center/__tests__/alertCenterModel.spec.ts`（38 例） |
+| 接线（路由 hidden、自选页**带文字**入口、消息中心/铃铛入口、抽屉入口、走只读 overview、默认只看已设提醒、添加预警双来源、配额纯函数、页面渲染距离；三轮新增：满额不静默置灰、消息中心页头是描边按钮、多选 + 全选 + 计数、徽标兜底、未设提醒短标签，共 14 例） | `.../alertCenterWiring.spec.ts`（14 例） |
+| 多选状态（去重 / 按剩余额度封顶 / 全选本页增量补齐 / 已全选再点=取消本页） | `.../alertTargetPicker.spec.ts`（8 例） |
 | job 逐家庭事务 / 幂等 / 空库 / 截断 / 四处登记 | `backend/tests/services/test_watchlist_alert_job.py`（7 例） |
 | overview 端点只读（不产生通知、规则不被停用）、家庭隔离、无行情品类 | `backend/tests/domains/test_watchlist_alerts.py` 末尾 3 例 |
+| 展示名走反查链（快照优先 / 名录回退 / 指数不回退 funds / 场内裸码 / 经理 / 抽屉同口径 / 通知标题） | 同文件「展示名」段 7 例 |
+| 配额（免费 10 条被拦 / 付费不限 / 改阈值不耗额度 / 停用仍计条数 / overview 下发 quota） | 同文件「配额」段 6 例 |
 
 ### 12.4 明确不做
 
 - **不做站外推送**（#508 保持未做）；
 - **不做实时行情异动监控 / 智能预警**：本仓只有日频收盘数据；
 - **不预置「涨到 +15% 就卖」这类产品建议**：阈值一律由用户自定，文案只说「你设的线」。
+
+### 12.5 三轮：按 ui-ux 系统性意见改 UI/UX（源 CNB #1684 三轮）
+
+> ui-ux-pro-max 出了 7 条系统性意见（源 CNB #1684 评论，逐条标注
+> 保留 / 增量 / 冲突需改）。其中 **2 条真冲突**是「owner 截图直接指出、二轮 diff 确实没碰到」
+> 的，其余 5 条是打磨；本次一轮做完，改动**全在前端展示层**，没碰后端配额 / 展示名判据。
+
+| # | 意见 | 二轮现状 | 本版处置 |
+|---|---|---|---|
+| 1 | 名称：徽标 + 兜底，编码不渲两遍 | 反查链已修 | `identityOf` / `marketBadgeOf`（纯函数）：`name ∉ {symbol, 裸码}` 时兜底「代码待补名称」，**编码只在 `code` 一处出现**；徽标取 `venue` / `asset_type` / 代码段（沪A / 深A / 科创 / 创业板 / 北交 / 场外 / 场内 / 指数），认不出就不编一个 |
+| 2 | 列表行信息架构 | 每行都写完整教学句 | 未设提醒的行只写「未设提醒」；教学句只在**空态**出现一次（ui-ux「Empty States」：给帮助 + 动作，不是每行都念一遍） |
+| 3 | 添加预警：多选 + 全选 + 批量 | **单选** +「去设置」 | **冲突·已改**：`useAlertTargetPicker`（多选 / 全选本页 / 按剩余额度封顶）+ `AlertTargetRow` + 底部「去设置（N）」；全市场页签保留 `useAssetSearch`；阈值仍走 `AlertRuleEditor`（不复制第二份） |
+| 4 | 额度：进度条 + 满额可解释 | 一行小字 | `quotaView` 三档（`ok` / `near` / `full`）+ `AlertQuotaBar`（进度条随用量变色、near 给「再设 N 条将达上限」、full 常驻「已达免费上限，开通后不限」） |
+| 5 | 消息中心页头三颗裸文字按钮 | **仍是 `.notice-page__action`（无边框无底色）** | **冲突·已改**：三颗改 `el-button` 描边次级按钮 + SVG 图标（`ep:finished` / `ep:bell` / `ep:setting`，装饰图标 `aria-hidden`，文字承担可访问名），窄屏 `flex-wrap` 不横滚 |
+| 6 | 按钮 40 / 32px 按上下文 | 全页去掉 small | 口径澄清：**表单按钮 40px**（`size="large"`）用于「保存默认设置 / 添加预警 / 弹窗去设置 / 保存提醒」；**工具条 32px**用于自选页「提醒中心 / 管理」（两者现在同型同高） |
+| 7 | 距现价提示 | 三类口径已对 | **保留不动**（`priceDistance` / `pctDistance` / `drawdownDistance`） |
+
+两条设计底线照旧：胶囊只给 Toggle / Badge / 分段控制器 / 搜索框 / 数字徽章（**所有按钮 `--radius-sm` 6px**）；
+图标一律 SVG、不用 emoji。
+
+**机械化判据**（`alertCenterWiring.spec.ts` 新增 5 条 + `alertCenterModel.spec.ts` 新增 16 条 +
+`alertTargetPicker.spec.ts` 8 条）：满额入口**不静默置灰**（不绑 `:disabled`，改走 `openAddDialog` 弹原因）；
+消息中心页头样式块里**没有** `background:none` / `border:none`；添加预警**不再有单选** `selected = ref`；
+未设提醒行**没有**教学长句；名称兜底与徽标各有纯函数用例。
+
+**顺带修掉的**：`ensureWatchlistItem` 逐只建+逐只 `load()` ⇒ 改 `ensureWatchlistItems` 批量建、**统一拉一次**
+（选 10 只要拉 10 次全量 overview 是原形态）。
+
+**已知边界（本版仍未做）**：真机走查（本地无后端与登录态）；「开通」在仓内**没有落地页**
+（`ProPaywall` 的 CTA 也是 `disabled` +「升级通道随付费体系建设后开放」），故满额提示写文案
+不给跳转链接——等付费体系有入口再补。

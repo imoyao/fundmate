@@ -6,6 +6,13 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  filterAlertRows,
+  identityOf,
+  isConfiguredRow,
+  marketBadgeOf,
+  quotaBlocksAdd,
+  quotaView,
+  selectableLimit,
   distanceOf,
   drawdownDistance,
   hasAnyRule,
@@ -249,5 +256,163 @@ describe("ruleChipText / sourceLabel", () => {
     expect(sourceLabel("item")).toBe("自设");
     expect(sourceLabel("family")).toBe("沿用默认");
     expect(sourceLabel("off")).toBe("未启用");
+  });
+});
+
+describe("默认只看已设提醒（源 CNB #1684 二轮）", () => {
+  const configured = {
+    rules: [rule("PRICE_UP", 110)],
+    effective: effOff
+  };
+  const empty = { rules: [], effective: effOff };
+
+  it("isConfiguredRow：有生效规则才算已设提醒（含沿用家庭默认的幅度类）", () => {
+    expect(isConfiguredRow(configured)).toBe(true);
+    expect(isConfiguredRow(empty)).toBe(false);
+  });
+
+  it("filterAlertRows：configured 只留已设提醒，all 全留", () => {
+    const rows = [configured, empty];
+    expect(filterAlertRows(rows, "configured")).toHaveLength(1);
+    expect(filterAlertRows(rows, "all")).toHaveLength(2);
+  });
+});
+
+describe("标的身份展示（ui-ux 第 1 条：徽标 + 兜底，编码只渲一次）", () => {
+  it("name 与 symbol 相同（反查未命中）⇒ 名称兜底，不把编码写两遍", () => {
+    const d = identityOf({
+      symbol: "SZ000008",
+      name: "SZ000008",
+      asset_type: "stock"
+    });
+    expect(d.fallback).toBe(true);
+    expect(d.name).toBe("代码待补名称");
+    expect(d.code).toBe("SZ000008");
+    // 渲染出来的「名称」里不含编码：编码只在 code 那一处出现
+    expect(d.name).not.toContain("SZ000008");
+  });
+
+  it("name 是裸码（SZ000008 的 000008）也算重复 ⇒ 同样兜底", () => {
+    const d = identityOf({ symbol: "SZ000008", name: "000008" });
+    expect(d.fallback).toBe(true);
+  });
+
+  it("name 缺失 ⇒ 兜底；name 正常 ⇒ 原样（fallback=false）", () => {
+    expect(identityOf({ symbol: "SH600519", name: "" }).fallback).toBe(true);
+    const ok = identityOf({
+      symbol: "SH600519",
+      name: "贵州茅台",
+      asset_type: "stock"
+    });
+    expect(ok.fallback).toBe(false);
+    expect(ok.name).toBe("贵州茅台");
+    expect(ok.code).toBe("SH600519");
+  });
+
+  it("市场 / 类型徽标：沪A / 深A / 科创 / 创业板 / 北交 / 场外 / 场内 / 指数", () => {
+    expect(marketBadgeOf({ symbol: "SH600519", asset_type: "stock" })).toBe(
+      "沪A"
+    );
+    expect(marketBadgeOf({ symbol: "SZ000001", asset_type: "stock" })).toBe(
+      "深A"
+    );
+    expect(marketBadgeOf({ symbol: "SH688981", asset_type: "stock" })).toBe(
+      "科创"
+    );
+    expect(marketBadgeOf({ symbol: "SZ300750", asset_type: "stock" })).toBe(
+      "创业板"
+    );
+    expect(marketBadgeOf({ symbol: "BJ830799", asset_type: "stock" })).toBe(
+      "北交"
+    );
+    expect(
+      marketBadgeOf({ symbol: "001414", asset_type: "fund", venue: "OTC" })
+    ).toBe("场外");
+    expect(marketBadgeOf({ symbol: "SH510300", asset_type: "etf" })).toBe(
+      "场内"
+    );
+    expect(marketBadgeOf({ symbol: "000300", asset_type: "index" })).toBe(
+      "指数"
+    );
+    // 认不出来的不编一个出来（宁可没有徽标）
+    expect(marketBadgeOf({ symbol: "MGR_0001", asset_type: "manager" })).toBe(
+      ""
+    );
+  });
+});
+
+describe("提醒条数配额（免费 10 条 / 付费不限）", () => {
+  it("免费家庭：文案写明已用 / 上限", () => {
+    const v = quotaView({ used: 3, limit: 10, remaining: 7, is_paid: false });
+    expect(v.text).toContain("3 / 10");
+  });
+
+  it("付费家庭（limit=null）：文案写「不限条数」，且恒可新增", () => {
+    const paid = { used: 99, limit: null, remaining: null, is_paid: true };
+    expect(quotaView(paid).text).toContain("不限条数");
+    expect(quotaBlocksAdd(paid)).toBe(false);
+  });
+
+  it("满额即不可再加；缺配额（null）时不拦", () => {
+    expect(
+      quotaBlocksAdd({ used: 9, limit: 10, remaining: 1, is_paid: false })
+    ).toBe(false);
+    expect(
+      quotaBlocksAdd({ used: 10, limit: 10, remaining: 0, is_paid: false })
+    ).toBe(true);
+    expect(quotaBlocksAdd(null)).toBe(false);
+  });
+});
+
+describe("额度分层反馈（ui-ux 第 4 条：进度 + 渐进提示 + 满额可解释）", () => {
+  it("充足：只有 progress 与计数器，没有 hint", () => {
+    const v = quotaView({ used: 4, limit: 10, remaining: 6, is_paid: false });
+    expect(v.level).toBe("ok");
+    expect(v.percent).toBe(40);
+    expect(v.text).toContain("4 / 10");
+    expect(v.hint).toBe("");
+  });
+
+  it("接近上限（剩余 ≤2）：给「再设 N 条将达上限」", () => {
+    const v = quotaView({ used: 9, limit: 10, remaining: 1, is_paid: false });
+    expect(v.level).toBe("near");
+    expect(v.percent).toBe(90);
+    expect(v.hint).toBe("再设 1 条将达上限");
+  });
+
+  it("满额：常驻解释（不靠灰按钮说原因），且阻断新增", () => {
+    const q = { used: 10, limit: 10, remaining: 0, is_paid: false };
+    const v = quotaView(q);
+    expect(v.level).toBe("full");
+    expect(v.percent).toBe(100);
+    expect(v.hint).toBe("已达免费上限，开通后不限");
+    expect(quotaBlocksAdd(q)).toBe(true);
+  });
+
+  it("付费（limit=null）：不画进度条、不设上限", () => {
+    const q = { used: 99, limit: null, remaining: null, is_paid: true };
+    const v = quotaView(q);
+    expect(v.level).toBe("unlimited");
+    expect(v.percent).toBe(0);
+    expect(v.text).toContain("不限条数");
+    expect(quotaBlocksAdd(q)).toBe(false);
+    expect(selectableLimit(q)).toBeNull();
+  });
+
+  it("配额缺失（接口未回）：不显示任何文案，也不拦", () => {
+    const v = quotaView(null);
+    expect(v.level).toBe("unknown");
+    expect(v.text).toBe("");
+    expect(quotaBlocksAdd(null)).toBe(false);
+    expect(selectableLimit(null)).toBeNull();
+  });
+
+  it("selectableLimit = 剩余额度（多选封顶用）", () => {
+    expect(
+      selectableLimit({ used: 7, limit: 10, remaining: 3, is_paid: false })
+    ).toBe(3);
+    expect(
+      selectableLimit({ used: 10, limit: 10, remaining: 0, is_paid: false })
+    ).toBe(0);
   });
 });

@@ -163,10 +163,20 @@ export interface WatchlistAlertOverviewRow {
   has_quote: boolean;
 }
 
+/** 提醒条数配额（源 CNB #1684：免费 10 条、付费不限） */
+export interface WatchlistAlertQuota {
+  used: number;
+  /** `null` = 不限（付费家庭） */
+  limit: number | null;
+  remaining: number | null;
+  is_paid: boolean;
+}
+
 export interface WatchlistAlertOverview {
   items: WatchlistAlertOverviewRow[];
   settings: WatchlistAlertSettingsItem[];
   defaults: Record<WatchlistMagnitudeType, WatchlistAlertDefaults>;
+  quota: WatchlistAlertQuota;
 }
 
 /**
