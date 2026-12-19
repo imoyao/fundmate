@@ -54,6 +54,68 @@ export const ACTION_EXPLAINS: Record<SignalAction, string> = {
   watch: "净值样本不足 60 个交易日，不下结论"
 };
 
+/**
+ * 多策略文案（策略 × 动作维度）：上方两张平表是 `trend_following` 的兼容口径，
+ * 下面按策略拆分；改文案必须同改后端 `signal_alerts.STRATEGY_ACTION_*`，
+ * 由 `test_signal_alerts_copy.py` 逐字比对。
+ */
+export const LONG_TERM_HOLD_ACTION_DISPLAY: Record<string, string> = {
+  hold: "回撤未超过检查线",
+  reduce: "回撤超过检查线",
+  watch: "暂不判定"
+};
+
+export const SWING_TRADING_ACTION_DISPLAY: Record<string, string> = {
+  buy: "低于区间下沿",
+  hold: "区间中部",
+  reduce: "高于区间上沿",
+  watch: "暂不判定"
+};
+
+export const VALUE_INVESTING_ACTION_DISPLAY: Record<string, string> = {
+  buy: "估值处于低分位",
+  hold: "估值处于中间分位",
+  reduce: "估值处于高分位",
+  watch: "暂无估值分位"
+};
+
+export const LONG_TERM_HOLD_ACTION_EXPLAINS: Record<string, string> = {
+  hold: "距 250 日高点回撤未超过 30% 检查线",
+  reduce: "距 250 日高点回撤达到 30% 检查线",
+  watch: "净值样本不足 250 个交易日，不下结论"
+};
+
+export const SWING_TRADING_ACTION_EXPLAINS: Record<string, string> = {
+  buy: "净值处于近 120 日 20% 分位以下",
+  hold: "净值处于近 120 日 20%～80% 分位之间",
+  reduce: "净值处于近 120 日 80% 分位以上",
+  watch: "净值样本不足 120 个交易日，不下结论"
+};
+
+export const VALUE_INVESTING_ACTION_EXPLAINS: Record<string, string> = {
+  buy: "指数 PE 分位不高于 30%（低估区间）",
+  hold: "指数 PE 分位在 30%～70% 之间",
+  reduce: "指数 PE 分位不低于 70%（高估区间）",
+  watch: "缺少对应指数估值分位，不下结论"
+};
+
+export const STRATEGY_ACTION_DISPLAY: Record<string, Record<string, string>> = {
+  trend_following: { ...ACTION_DISPLAY },
+  long_term_hold: LONG_TERM_HOLD_ACTION_DISPLAY,
+  swing_trading: SWING_TRADING_ACTION_DISPLAY,
+  value_investing: VALUE_INVESTING_ACTION_DISPLAY
+};
+
+export const STRATEGY_ACTION_EXPLAINS: Record<
+  string,
+  Record<string, string>
+> = {
+  trend_following: { ...ACTION_EXPLAINS },
+  long_term_hold: LONG_TERM_HOLD_ACTION_EXPLAINS,
+  swing_trading: SWING_TRADING_ACTION_EXPLAINS,
+  value_investing: VALUE_INVESTING_ACTION_EXPLAINS
+};
+
 /** 行为画像指标 → 人话显示名（PRD 4.1）。`trade_count` 见 `tradeCountLabel`（带数字） */
 export const METRIC_LABELS = {
   early_exit_cost: "卖出时机",
@@ -270,13 +332,34 @@ export function actionLabel(action: SignalAction): string {
   return ACTION_LABELS[action] || action;
 }
 
-/** 人话显示名；未收录退回契约词，再退回原值 */
-export function actionDisplay(action: SignalAction): string {
+/**
+ * 人话显示名；未收录退回契约词，再退回原值。
+ *
+ * 给了 `strategyCode` 就只认该策略的显示名，已注册策略缺文案时退回契约词
+ * （不拿趋势策略的文案张冠李戴）；不给保持趋势策略旧口径。
+ */
+export function actionDisplay(
+  action: SignalAction,
+  strategyCode?: string
+): string {
+  if (strategyCode) {
+    return (
+      STRATEGY_ACTION_DISPLAY[strategyCode]?.[action] ||
+      ACTION_LABELS[action] ||
+      action
+    );
+  }
   return ACTION_DISPLAY[action] || ACTION_LABELS[action] || action;
 }
 
 /** 区间解释；未收录退回空串（组件据此不渲染展开按钮） */
-export function actionExplain(action: SignalAction): string {
+export function actionExplain(
+  action: SignalAction,
+  strategyCode?: string
+): string {
+  if (strategyCode) {
+    return STRATEGY_ACTION_EXPLAINS[strategyCode]?.[action] || "";
+  }
   return ACTION_EXPLAINS[action] || "";
 }
 

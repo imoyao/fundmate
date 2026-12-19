@@ -1217,11 +1217,17 @@ BASELINE: dict[str, dict[str, int]] = {
     # 零余量冻结，拆分计算必须外置到这里）；diagnosis.py 仅 +2 行（update 一行 + 空表键）。
     "backend/app/services/strategy_engine/behavior_profile.py": {'lines': 513, 'max_func': 116, 'max_cc': 46},
     "backend/app/services/strategy_engine/contracts.py": {'lines': 175, 'max_func': 12, 'max_cc': 5},
-    "backend/app/services/strategy_engine/data_provider.py": {'lines': 360, 'max_func': 75, 'max_cc': 16},
-    "backend/app/services/strategy_engine/diagnosis.py": {'lines': 302, 'max_func': 59, 'max_cc': 20},
+    # 2026-12-19 多策略批次（长期持有/波段/价值投资）按 --report 实测回写：
+    # data_provider +115 行是本地估值供给（`valuation_snapshot`：channel_links 映射 +
+    # 乐咕月频基线现算分位/华泰分位列回退 + 请求内缓存），max_cc 16→18 来自估值加载
+    # 分支、max_func 75 未变；diagnosis +15 行是 `_load_extras` 按策略声明供给估值并
+    # 失败降级、默认供给增多 valuation（max_func/max_cc 未变）；strategies/__init__.py
+    # +12 行是注册并导出 3 个新策略（新文件均走 NEW_FILE_LIMITS，远低于上限）。
+    "backend/app/services/strategy_engine/data_provider.py": {'lines': 475, 'max_func': 75, 'max_cc': 18},
+    "backend/app/services/strategy_engine/diagnosis.py": {'lines': 317, 'max_func': 59, 'max_cc': 20},
     "backend/app/services/strategy_engine/indicators.py": {'lines': 75, 'max_func': 17, 'max_cc': 8},
     "backend/app/services/strategy_engine/registry.py": {'lines': 56, 'max_func': 6, 'max_cc': 3},
-    "backend/app/services/strategy_engine/strategies/__init__.py": {'lines': 13, 'max_func': 0, 'max_cc': 0},
+    "backend/app/services/strategy_engine/strategies/__init__.py": {'lines': 25, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/strategy_engine/strategies/trend.py": {'lines': 107, 'max_func': 61, 'max_cc': 9},
     # 2026-12-01：原 strategy_service.py（build_strategy_overview，123 行）随
     # /asset/tags 下线删除——唯一消费方只有那一页，条目一并从基线移除。

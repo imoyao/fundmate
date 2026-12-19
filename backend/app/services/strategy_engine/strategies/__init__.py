@@ -6,8 +6,20 @@
 """
 
 from app.services.strategy_engine.registry import registry
+from app.services.strategy_engine.strategies.long_term_hold import LongTermHoldStrategy
+from app.services.strategy_engine.strategies.swing_trading import SwingTradingStrategy
 from app.services.strategy_engine.strategies.trend import TrendFollowingStrategy
+from app.services.strategy_engine.strategies.value_investing import ValueInvestingStrategy
 
 registry.register(TrendFollowingStrategy())
+registry.register(LongTermHoldStrategy())
+registry.register(SwingTradingStrategy())
+registry.register(ValueInvestingStrategy())
 
-__all__ = ['registry', 'TrendFollowingStrategy']
+__all__ = [
+    'registry',
+    'LongTermHoldStrategy',
+    'SwingTradingStrategy',
+    'TrendFollowingStrategy',
+    'ValueInvestingStrategy',
+]
