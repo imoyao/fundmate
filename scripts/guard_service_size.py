@@ -721,7 +721,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # is_agent_visible 闸门（4 行注释+判断+拒绝）与一条模块级 import，lines 679→684；
     # 判定真源在新文件 tool_visibility.py（76/3/1，走 NEW_FILE_LIMITS），
     # max_func 99 / max_cc 17 均未变，未放大任何既有函数职责。按 --report 实测回写。
-    "backend/app/services/ai_recognizer/tools.py": {'lines': 684, 'max_func': 99, 'max_cc': 17},
+    # 2026-12-19 Agent 工具入参服务端规范化（#3801，https://github.com/imoyao/fundmate/issues/3801）：
+    # ToolExecutor.run 在时间口径归一化后接入 tool_arg_normalizer.normalize（import +
+    # 调用/返回一致性校验/低置信标记/note 透出共 12 行），lines 684→696；规范化匹配与
+    # 校验本体全部落在新文件 tool_arg_normalizer.py（311/37/14，走 NEW_FILE_LIMITS），
+    # max_func 99 / max_cc 17 均未变。按 --report 实测回写。
+    "backend/app/services/ai_recognizer/tools.py": {'lines': 696, 'max_func': 99, 'max_cc': 17},
     "backend/app/services/analytics/__init__.py": {'lines': 39, 'max_func': 0, 'max_cc': 0},
     # 2026-12-11 行为画像拆事件流：`compute_behavior_stats` 194 行 / cc62 → 49 / 11，
     # 事件消费（FIFO 配对 + 窗口计数）下沉 `analytics/behavior_events.py`
