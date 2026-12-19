@@ -61,6 +61,8 @@ from typing import Any, Dict, List, Optional
 import requests
 from loguru import logger
 
+from app.core.exceptions import ErrorCode, SBException
+
 _JJJL_URL = 'https://fundf10.eastmoney.com/jjjl_{code}.html'
 _HEADERS = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120',
@@ -151,8 +153,8 @@ def fetch_manager_tenures(fund_code: str) -> List[Dict[str, Any]]:
 
     Returns:
         每段任期一条 dict，含 ``manager_name`` / ``start_date`` / ``end_date``；
-        **解析失败或网络失败一律返回空列表**，由调用方降级为「—」，
-        绝不用占位值顶替（诚实降级原则，详情页设计 §6）。
+        上游明确「无任期分段」时返回空列表；网络失败 / 重试耗尽抛 ``SBException``，
+        由 job 收进 ``stats['errors']``（#3600：不能让失败与合法空同形）。
     """
     code = (fund_code or '').strip()
     if not code:
@@ -174,7 +176,11 @@ def fetch_manager_tenures(fund_code: str) -> List[Dict[str, Any]]:
                 time.sleep(_BACKOFF_BASE * (attempt + 1))
 
     logger.warning(f'抓取 {code} 任期失败（已重试 {_RETRIES} 次）: {last_error}')
-    return []
+    raise SBException(
+        code=ErrorCode.DATA_SOURCE_ERROR.code,
+        message=f'抓取 {code} 任期失败（已重试 {_RETRIES} 次）: {last_error}',
+        status_code=503,
+    ) from last_error
 
 
 def find_tenure(rows: List[Dict[str, Any]], manager_name: str) -> Optional[Dict[str, Any]]:

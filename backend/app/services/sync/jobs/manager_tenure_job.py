@@ -61,6 +61,7 @@ fund_managers 总数 = 34812
 - **``end_date`` 要能改**：在任段下次抓到时若已带卸任日，必须更新 —— 「任职起止」
   这个字段的全部价值就在这条；只插不改会让卸任永远不生效；
 - 抓不到 / 姓名对不上 → 跳过，**不写占位日期**（诚实降级 §6）。
+#3600：``[]`` = 合法空记 skipped_targets；抛错 / 重试耗尽记 errors；废弃 unavailable。
 """
 
 from typing import List
@@ -97,10 +98,16 @@ class ManagerTenureSyncJob(SyncJob):
 
         out: List[dict] = []
         for code in codes:
-            segments = self.adapter.fetch_tenures(code)
+            try:
+                segments = self.adapter.fetch_tenures(code)
+            except Exception as e:  # noqa: BLE001 - 单只失败不拖垮整批（#3600）
+                self.stats.setdefault('errors', []).append(
+                    {'target': code, 'stage': 'manager_tenure_fetch', 'reason': str(e)}
+                )
+                continue
             if not segments:
-                # 抓不到不算错误（页面缺失 / 上游抖动），记 stats 供审计，继续下一只
-                self.stats.setdefault('unavailable', []).append(code)
+                # 上游明确无任期分段（合法空），记 skipped_targets 供审计
+                self.stats.setdefault('skipped_targets', []).append(code)
                 continue
             out.append({'fund_code': code, 'segments': segments})
         return out
