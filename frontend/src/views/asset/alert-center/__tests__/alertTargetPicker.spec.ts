@@ -139,4 +139,20 @@ describe("添加预警 · 全选本页", () => {
     expect(p.picked.value).toHaveLength(0);
     expect(ElMessage.warning).not.toHaveBeenCalled();
   });
+
+  it("额度已用光（room=0）：说「最多可选 N 只」，不说「只够再选 0 只」", () => {
+    // 复现路径：额度 10 条、本页 3 只 → 全选只勾上 2 只（半选）→ 再点一次。
+    // 此时 allPickedOf=false（本页没全勾上）⇒ 走增量补齐、room=0。
+    const p = useAlertTargetPicker(() => quota(8, 10));
+    p.toggleSelectAll(pool, pageSymbols);
+    expect(p.partiallyPickedOf(pageSymbols)).toBe(true);
+
+    vi.mocked(ElMessage.warning).mockClear();
+    p.toggleSelectAll(pool, pageSymbols);
+    expect(p.picked.value.map(t => t.symbol)).toEqual(["A", "B"]);
+    const said = vi.mocked(ElMessage.warning).mock.calls[0]?.[0] ?? "";
+    expect(said).toContain("本次最多可选 2 只");
+    // 「只够再选 0 只」是绕口令：一个字都没选中，念出来还像给了额度
+    expect(said).not.toContain("只够再选 0 只");
+  });
 });
