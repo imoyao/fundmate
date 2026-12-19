@@ -31,6 +31,7 @@ const importErrors = computed(() => ctx.importErrors.value);
 const showPriceUpdateTip = computed(() => ctx.showPriceUpdateTip.value);
 
 const goToTransactions = ctx.goToTransactions;
+const goToLedgerDetail = ctx.goToLedgerDetail;
 const continueImport = ctx.continueImport;
 const reimport = ctx.reimport;
 const goToImportGuide = ctx.goToImportGuide;
@@ -131,11 +132,12 @@ const hasSupplements = computed(() => calcHasSupplements(resultState.value));
             importedCount > 0 || orphanCount > 0 || cashTransfersCreated > 0
           "
           type="primary"
-          @click="goToTransactions"
+          @click="goToLedgerDetail"
         >
-          查看交易流水
+          查看账户详情
         </el-button>
         <el-button @click="continueImport">继续导入</el-button>
+        <el-button link @click="goToTransactions">查看全部交易流水</el-button>
       </div>
     </template>
 
@@ -283,6 +285,7 @@ const hasSupplements = computed(() => calcHasSupplements(resultState.value));
 /* ── 操作按钮 ── */
 .result-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-compact);
   justify-content: center;
   padding-top: var(--space-loose);

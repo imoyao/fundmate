@@ -81,6 +81,10 @@ import {
 import {
   ledgerTypeMap,
   getTemplateKeyForLedger,
+  getModeOptionsForLedger,
+  isModeCompatibleWithLedger,
+  IMPORT_MODES,
+  ledgerDetailLocation,
   formatFileSize,
   getFundTypeColor,
   getTypeColor,
@@ -413,7 +417,7 @@ export function useImportWizard(
 
   const ledgerGroups = computed(() => {
     const groups: Record<string, { label: string; ledgers: LedgerItem[] }> = {};
-    const order = ["stock", "fund", "cash", "general", "family"];
+    const order = ["stock", "fund", "bank", "cash", "general", "family"];
     for (const ledger of ledgers.value) {
       const type = ledger.ledger_type || "general";
       if (!groups[type])
@@ -437,59 +441,9 @@ export function useImportWizard(
     return order.filter(o => groups[o]).map(o => groups[o]);
   });
 
-  const availableModes = computed(() => {
-    const allModes = [
-      {
-        label: "股票标准模板",
-        value: "standard_stock",
-        logo: "/logos/stock.svg"
-      },
-      { label: "同花顺交割单", value: "ths", logo: "/logos/tonghuashun.svg" },
-      {
-        label: "招商证券交割单",
-        value: "cms_stock",
-        logo: "/logos/stock.svg"
-      },
-      {
-        label: "基金标准模板",
-        value: "standard_fund",
-        logo: "/logos/standard.svg"
-      },
-      {
-        label: "天天基金",
-        value: "tiantian_fund",
-        logo: "/logos/tiantianjijin.svg"
-      },
-      {
-        label: "支付宝（PDF）",
-        value: "alipay_pdf",
-        logo: "/logos/alipay.svg"
-      },
-      { label: "支付宝", value: "alipay_fund", logo: "/logos/alipay.svg" },
-      {
-        label: "腾讯理财通",
-        value: "licaitong_fund",
-        logo: "/logos/tencentwm.svg"
-      }
-    ];
-    if (ledgerType.value === "stock")
-      return allModes.filter(
-        m =>
-          m.value === "standard_stock" ||
-          m.value === "ths" ||
-          m.value === "cms_stock"
-      );
-    if (ledgerType.value === "fund" || ledgerType.value === "cash")
-      return allModes.filter(
-        m =>
-          m.value === "standard_fund" ||
-          m.value === "tiantian_fund" ||
-          m.value === "alipay_fund" ||
-          m.value === "alipay_pdf" ||
-          m.value === "licaitong_fund"
-      );
-    return allModes;
-  });
+  const availableModes = computed(() =>
+    getModeOptionsForLedger(ledgerType.value)
+  );
 
   const isStandardMode = computed(
     () =>
@@ -882,7 +836,19 @@ export function useImportWizard(
     const ledger = ledgers.value.find(l => l.id === ledgerId);
     if (!ledger) return;
     const templateKey = getTemplateKeyForLedger(ledger);
-    selectedMode.value = templateKey || "standard_fund";
+    // 软联动：账户类型给出默认模板；已手动选过且仍与账户类型匹配的模板保留，
+    // 只有类型不匹配（如股票账户→基金模板）或当前值非法时才回落到默认值。
+    if (
+      templateKey &&
+      !isModeCompatibleWithLedger(selectedMode.value, ledger.ledger_type)
+    ) {
+      selectedMode.value = templateKey;
+    } else if (
+      !templateKey &&
+      !IMPORT_MODES.some(m => m.value === selectedMode.value)
+    ) {
+      selectedMode.value = "standard_fund";
+    }
     // 选账户只负责解锁数据来源，不替用户决定去哪一步。
     // 旧实现在这里直接 currentStep = 1，等于把刚解锁的手动/负债/持仓快照卡片
     // 连同「上传文件」入口一起带离视口（#3438 的同型缺陷）。
@@ -2068,6 +2034,12 @@ export function useImportWizard(
     router.push("/transactions");
   }
 
+  function goToLedgerDetail() {
+    const target = ledgerDetailLocation(selectedLedgerId.value);
+    if (target) router.push(target);
+    else router.push("/transactions");
+  }
+
   function goToUploadStep(source: ImportSource = "file") {
     if (!selectedLedgerId.value) {
       ElMessage.warning("请先在第一步选择导入账户");
@@ -2745,6 +2717,7 @@ export function useImportWizard(
     getCategoryTagType,
     isCategoryActive,
     goToTransactions,
+    goToLedgerDetail,
     goToUploadStep,
     goToManualEntry,
     goToLiabilityForm,
