@@ -40,23 +40,15 @@
       @change="switchTab"
     />
 
-    <!-- ── 图片识别 ── -->
-    <div v-if="activeTab === 'image'" class="ocr-tab-panel">
-      <ImageUploader
-        v-model="imageFile"
-        tip="支持券商 / 基金 App 等持仓截图，文件不超过 5MB"
-      />
-    </div>
-
-    <!-- ── 文本解析 ── -->
-    <div v-else class="ocr-tab-panel">
-      <OcrTextPanel
-        ref="textPanelRef"
-        v-model="textContent"
-        :error="textError"
-        @edited="textError = ''"
-      />
-    </div>
+    <!-- 导入方式面板：互斥切换、统一高度与淡入动效由 OcrTabPanels 自转 -->
+    <OcrTabPanels
+      ref="tabPanelsRef"
+      v-model:image-file="imageFile"
+      v-model:text-content="textContent"
+      :active-tab="activeTab"
+      :text-error="textError"
+      @edited="textError = ''"
+    />
 
     <!-- 识别结果确认 -->
     <OcrCandidateList
@@ -112,12 +104,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
-import ImageUploader from "@/components/ImageUploader/index.vue";
+import { computed, onMounted, ref, watch } from "vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import GroupFormDialog from "@/components/Watchlist/GroupFormDialog.vue";
 import OcrUsageBanner from "./components/OcrUsageBanner.vue";
-import OcrTextPanel from "./components/OcrTextPanel.vue";
+import OcrTabPanels from "./components/OcrTabPanels.vue";
 import OcrCandidateList from "./components/OcrCandidateList.vue";
 import { IMPORT_TAB_OPTIONS } from "./ocrImportModel";
 import { useOcrQuota } from "./composables/useOcrQuota";
@@ -194,17 +185,14 @@ const { importing, handleImport } = useOcrImport({
   onFinished: () => reset()
 });
 
-// 自动聚焦文本域（生命感：打开弹窗/切到粘贴文本时，光标直达输入区）
-const textPanelRef = ref<InstanceType<typeof OcrTextPanel> | null>(null);
-function focusTextarea(): void {
-  void nextTick(() => textPanelRef.value?.focus());
-}
+// 自动聚焦交给面板组件：Transition 的 out-in 要等淡入结束才挂载新面板，
+// 父层 nextTick 时旧面板还在、focus 会落空（详见 OcrTabPanels 文件头）
+const tabPanelsRef = ref<InstanceType<typeof OcrTabPanels> | null>(null);
 
-// 分段控制器切档：切换激活项并清空上一次识别结果；切到文本 tab 自动聚焦输入框
+// 分段控制器切档：只切激活项并清空上一次识别结果；聚焦由 after-enter 承担
 function switchTab(tab: "image" | "text"): void {
   activeTab.value = tab;
   clearCandidates();
-  if (tab === "text") focusTextarea();
 }
 
 // 识别成功后底栏的显式回退：清结果与文本行内错误，输入内容保留。
@@ -265,8 +253,8 @@ watch(
       fetchUsage();
       // 分组只在确认区出现（识别后），打开即取一次，避免识别完才拉导致的空窗
       void fetchGroups();
-      // 打开弹窗且当前在文本 tab 时，自动聚焦输入框
-      if (activeTab.value === "text") focusTextarea();
+      // 打开弹窗且当前在文本 tab 时，自动聚焦输入框（面板已渲染，无需等过渡）
+      if (activeTab.value === "text") tabPanelsRef.value?.focusTextarea();
     }
   }
 );
@@ -376,10 +364,6 @@ onMounted(() => {
    ============================================ */
 .ocr-import-tabs {
   margin-bottom: var(--space-standard);
-}
-
-.ocr-tab-panel {
-  min-height: 180px; /* 压缩留白，避免弹窗空洞 */
 }
 
 /* 窄屏 <640px（bp.below("sm")）：底栏按钮横排等分、各保 40px 热区 */
