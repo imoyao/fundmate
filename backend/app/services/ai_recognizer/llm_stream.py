@@ -86,6 +86,7 @@ def _consume(
     should_abort: Optional[Callable[[], bool]],
     usage_sink: Optional[dict],
     usage_out: Optional[Dict[str, int]] = None,
+    charge: str = 'system',
 ) -> Tuple[str, bool]:
     """读完整个流：返回 (完整正文, 是否已经吐过字)。
 
@@ -119,7 +120,7 @@ def _consume(
             continue  # 心跳 / 注释行 / 非 JSON 垃圾：跳过，不让整流崩掉
         usage = obj.get('usage')
         if usage:
-            total, cached = usage_stats.record(usage, usage_sink)
+            total, cached = usage_stats.record(usage, usage_sink, charge=charge)
             if usage_out is not None:
                 usage_out['tokens'] = usage_out.get('tokens', 0) + total
                 usage_out['cached'] = usage_out.get('cached', 0) + cached
@@ -152,6 +153,8 @@ def stream_text(
     should_abort: Optional[Callable[[], bool]] = None,
     usage_sink: Optional[dict] = None,
     spec: Optional[llm_providers.ProviderSpec] = None,
+    retries: Optional[int] = None,
+    allow_backup: bool = True,
 ) -> str:
     """以流式方式调用上游，返回完整正文（同 call_llm 的返回契约）。
 
@@ -180,6 +183,12 @@ def stream_text(
         )
     body = {**payload, 'stream': True, 'stream_options': {'include_usage': True}}
     timeout = timeout or llm.ARK_TIMEOUT
+    request_headers = (
+        llm_providers.headers(spec)
+        if spec
+        else {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}
+    )
+    charge = spec.charge if spec else 'system'
     state = {'emitted': False, 'attempt': 0, 'resp': None}
 
     def _attempt(_index: int) -> Tuple[str, Optional[requests.Response]]:
@@ -187,7 +196,7 @@ def stream_text(
         started = time.monotonic()
         resp = requests.post(
             endpoint,
-            headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'},
+            headers=request_headers,
             json=body,
             timeout=timeout,
             stream=True,
@@ -205,6 +214,7 @@ def stream_text(
             should_abort=should_abort,
             usage_sink=usage_sink,
             usage_out=usage_out,
+            charge=charge,
         )
         state['emitted'] = emitted
         logger.info(
@@ -224,12 +234,25 @@ def stream_text(
     try:
         return run_with_retry(
             _attempt,
-            retries=llm.ARK_RETRIES,
+            retries=llm.ARK_RETRIES if retries is None else retries,
             should_abort=should_abort,
             tag='llm.stream',
             abort_retry=_no_retry_after_emit,
         )
     except RetryExhausted as e:
+        if allow_backup and spec is not None and not state['emitted']:
+            from app.services.ai_recognizer import llm_backup
+
+            backup = llm_backup.try_stream_backup(
+                payload,
+                spec=spec,
+                on_delta=on_delta,
+                timeout=timeout,
+                usage_sink=usage_sink,
+                should_abort=should_abort,
+            )
+            if backup is not None:
+                return backup
         raise SBException(
             code=ErrorCode.OCR_SERVICE_UNAVAILABLE.code,
             message=retry_policy.failure_message(e.reason),  # 额度类换话术，错误码不变

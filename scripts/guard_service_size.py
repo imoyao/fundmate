@@ -663,8 +663,11 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
     "backend/app/services/ai_recognizer/cancellation.py": {'lines': 167, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 35, 'max_func': 6, 'max_cc': 2},
+    # 2026-12-19 OpenRouter 备用兜底：llm.py 211→208（按 --report 收紧）——
+    # 失败分支下沉到 llm_backup.handle_non_stream_failure，非流式不再在 llm 内拼 SBException；
+    # 请求头与 usage.charge 走 llm_providers/usage_stats 统一入口。纯减行，max_func/max_cc 未变。
     "backend/app/services/ai_recognizer/guards.py": {'lines': 194, 'max_func': 21, 'max_cc': 6},
-    "backend/app/services/ai_recognizer/llm.py": {'lines': 211, 'max_func': 86, 'max_cc': 5},
+    "backend/app/services/ai_recognizer/llm.py": {'lines': 208, 'max_func': 86, 'max_cc': 5},
     "backend/app/services/ai_recognizer/mcp_adapter.py": {'lines': 54, 'max_func': 20, 'max_cc': 4},
     "backend/app/services/ai_recognizer/mcp_server.py": {'lines': 82, 'max_func': 9, 'max_cc': 3},
     # 2026-12-18 Agent 表格展示质量：列头/枚举值映射与行变换下沉到新模块
@@ -1493,7 +1496,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 含 user_id）。与 `agent_memory` 同款——新表必须登记，否则 `_validate_schema`
     # 拒绝建库；纯接线、无业务逻辑。新服务 `ai_recognizer/agent_feedback.py`
     # （84/40/7）与新视图端点走 NEW_FILE_LIMITS，max_func/max_cc 未变。
-    "backend/app/core/db_factory.py": {'lines': 1110, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-19 AI 模型 BYOK：再登记 user_llm_configs（user 域，含 user_id、密钥密文），
+    # 1110→1111。纯新表登记、无业务逻辑，max_func/max_cc 未变（63/15）。
+    "backend/app/core/db_factory.py": {'lines': 1111, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

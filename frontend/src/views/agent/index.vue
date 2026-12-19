@@ -134,10 +134,17 @@
             :send-disabled="sendDisabled"
             :status-text="statusText"
             :suggestions="suggestions"
+            :model-selection="modelSelection"
+            :model-label="modelLabel"
+            :model-catalog="modelCatalog"
+            :model-load-error="modelLoadError"
+            :model-saving="modelSaving"
             @submit="onSubmit"
             @stop="stopPending"
             @open-capabilities="capabilitiesOpen = true"
             @ask="onAsk"
+            @select-model="onModelSelect"
+            @open-model-settings="onOpenModelSettings"
           />
         </div>
       </section>
@@ -172,8 +179,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { useRoute } from "vue-router";
+import { computed, onActivated, onMounted, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { Plus } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
@@ -186,6 +193,8 @@ import AgentMessageItem from "./components/AgentMessageItem.vue";
 import { useCapabilities } from "./useCapabilities";
 import { useCapabilitySuggestions } from "./useCapabilitySuggestions";
 import { useAgentChat } from "./useAgentChat";
+import { useAgentModels } from "./useAgentModels";
+import type { AgentModelSelectionPayload } from "@/api/agentLlm";
 import { useAgentRail } from "./useAgentRail";
 import { useMediaQuery } from "@/composables/useMediaQuery";
 import {
@@ -221,6 +230,16 @@ const {
   switchSession,
   resetSession
 } = useAgentChat();
+
+const {
+  catalog: modelCatalog,
+  saving: modelSaving,
+  loadError: modelLoadError,
+  selection: modelSelection,
+  currentLabel: modelLabel,
+  load: loadModels,
+  select: selectModel
+} = useAgentModels();
 
 /** 输入时浮现能力（#3744）：复用真源清单，防抖+匹配+去重，点击走 onAsk */
 const { suggestions } = useCapabilitySuggestions(input, capabilities, pending);
@@ -299,12 +318,26 @@ function onSessionDeleted(id: string): void {
  * 与仓内惯例一致（inventory 的 ?tab= 同样只读不摘）。
  */
 const route = useRoute();
+const router = useRouter();
+
+function onModelSelect(payload: AgentModelSelectionPayload): void {
+  void selectModel(payload);
+}
+
+function onOpenModelSettings(): void {
+  void router.push("/settings/ai-model");
+}
 
 onMounted(() => {
+  void loadModels();
   const ctx = parseAgentAskQuery(route.query as Record<string, unknown>);
   if (!ctx) return;
   input.value = agentAskPrefill(ctx);
   ElMessage.info(agentAskHint(ctx));
+});
+
+onActivated(() => {
+  void loadModels();
 });
 </script>
 

@@ -70,7 +70,7 @@ title: 核心 API 端点清单（api）
 
 <!-- AUTO-ENDPOINTS:START（由 scripts/check_api_conventions.py --write 生成，勿手改） -->
 
-全量端点清单（共 **325** 条）：由 `scripts/check_api_conventions.py --write` 从
+全量端点清单（共 **333** 条）：由 `scripts/check_api_conventions.py --write` 从
 `backend/app/domains/**/views.py` 的 `@<bp>.<method>(...)` 装饰器静态生成，**禁止手改**——
 改路由后重跑该命令即可；CI 守卫会校验本段与实现逐条一致（不一致即红灯）。
 
@@ -83,9 +83,17 @@ title: 核心 API 端点清单（api）
 | DELETE | `/api/agent/feedback/` | `agent_feedback_withdraw` |
 | GET | `/api/agent/feedback/` | `agent_feedback_list` |
 | POST | `/api/agent/feedback/` | `agent_feedback_submit` |
+| GET | `/api/agent/llm-configs/` | `llm_config_list` |
+| POST | `/api/agent/llm-configs/` | `llm_config_create` |
+| DELETE | `/api/agent/llm-configs/<int:config_id>/` | `llm_config_delete` |
+| PUT | `/api/agent/llm-configs/<int:config_id>/` | `llm_config_update` |
+| POST | `/api/agent/llm-configs/probe/` | `llm_config_probe` |
+| POST | `/api/agent/llm-configs/test/` | `llm_config_test` |
 | DELETE | `/api/agent/memories/` | `agent_memories_clear` |
 | GET | `/api/agent/memories/` | `agent_memories` |
 | DELETE | `/api/agent/memories/<int:memory_id>/` | `agent_memory_delete` |
+| PUT | `/api/agent/model-selection/` | `agent_model_selection_set` |
+| GET | `/api/agent/models/` | `agent_models_catalog` |
 | GET | `/api/agent/sessions/` | `agent_sessions` |
 | DELETE | `/api/agent/sessions/<session_id>/` | `agent_session_delete` |
 | GET | `/api/agent/sessions/<session_id>/` | `agent_session_detail` |

@@ -5,17 +5,14 @@
 -->
 <template>
   <div class="chat-dock">
-    <!-- 内容与消息列同宽同轴：dock 的底色与上边框仍满宽，
-         否则输入框会从消息列左边缘再往外伸 80 多像素，看起来像两套栅格 -->
+    <!-- 内容与消息列同宽同轴：dock 底色满宽，输入框与消息列共用栅格 -->
     <div class="chat-dock__inner">
-      <!-- 状态文案只在「进行中 / 刚被停止」时出现：空闲时那句「回车发送 · 信息不全会先确认」
-           是常驻噪音，快捷键说明留在 placeholder 里即可 -->
+      <!-- 状态文案只在「进行中 / 刚被停止」时出现 -->
       <p v-if="statusText" class="chat-dock__status" role="status">
         {{ statusText }}
       </p>
 
-      <!-- 输入时浮现的相关能力（#3744）：有建议且非分析中才渲染；
-           点击走与抽屉/空态同一条 ask 路径（卡片内已按 arg_mode 派生齐全）。 -->
+      <!-- 输入时浮现的相关能力（#3744）：点击走与抽屉/空态同一条 ask 路径 -->
       <AgentCapabilitySuggestions
         v-if="suggestions.length > 0"
         :suggestions="suggestions"
@@ -53,6 +50,16 @@
           </el-icon>
           深度思考
         </button>
+
+        <AgentModelSelect
+          :selection="modelSelection"
+          :current-label="modelLabel"
+          :catalog="modelCatalog"
+          :load-error="modelLoadError"
+          :saving="modelSaving"
+          @select="p => emit('select-model', p)"
+          @open-settings="emit('open-model-settings')"
+        />
 
         <el-input
           ref="taRef"
@@ -93,7 +100,13 @@
 import { ref } from "vue";
 import { ArrowUp, Grid, MagicStick } from "@element-plus/icons-vue";
 import type { AgentCapability } from "@/api/agent";
+import type {
+  AgentModelSelection,
+  AgentModelSelectionPayload,
+  AgentModelsCatalog
+} from "@/api/agentLlm";
 import AgentCapabilitySuggestions from "./AgentCapabilitySuggestions.vue";
+import AgentModelSelect from "./AgentModelSelect.vue";
 import { deepThinkingHint } from "../agentThinking";
 import { useComposerMultiline } from "../useComposerMultiline";
 
@@ -112,6 +125,11 @@ const props = defineProps<{
   statusText: string;
   /** 输入时浮现的相关能力（#3744，已防抖/去重/限流） */
   suggestions: readonly AgentCapability[];
+  modelSelection: AgentModelSelection;
+  modelLabel: string;
+  modelCatalog: AgentModelsCatalog | null;
+  modelLoadError?: string;
+  modelSaving?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -123,6 +141,8 @@ const emit = defineEmits<{
   (e: "open-capabilities"): void;
   /** 浮现能力 chip 点选（与抽屉/空态同一 ask 路径，question 已参数齐全） */
   (e: "ask", question: string, key: string): void;
+  (e: "select-model", payload: AgentModelSelectionPayload): void;
+  (e: "open-model-settings"): void;
 }>();
 
 const taRef = ref<{
@@ -172,17 +192,8 @@ defineExpose({ focus });
 <style lang="scss" scoped>
 @use "./../styles/composer";
 
-/* 输入 dock：贴底常驻。
-   2026-11 回到「页面级单一滚动」后重新 sticky（此前页面不滚、dock 自然停在列底，
-   sticky 无意义）。⚠️ 现在消息会从 dock 下方穿过，底色**必须不透明**，否则字从
-   输入框底下透出来。用 --bg-surface：它就是内容区当前主题下的表面色
-   （浅色 #faf6f0 = .main-container 的 --bg-warm，暗色 #020409 = .app-main），
-   写 --bg-page 或 --bg-warm 都只在一半主题下对（2026-11 双主题实测各切出一条带）。
-   只保留 border-top 做分隔，不加阴影（页面上唯一浮层是 FAB）。
-
-   ⚠️ 本页在 FAB 隐藏清单内（constants/fab.ts 的 /agent），故不预留 --layout-fab-safe。
-   若将来把它从清单摘掉，必须同时恢复 `padding-right: var(--layout-fab-safe)`，
-   否则发送按钮会被 FAB 压住（#1773 实测）。 */
+/* 输入 dock：贴底常驻；底色必须不透明（--bg-surface），避免消息透过。
+   ⚠️ 本页在 FAB 隐藏清单内（/agent），不预留 --layout-fab-safe。 */
 .chat-dock {
   position: sticky;
   bottom: 0;
@@ -210,13 +221,8 @@ defineExpose({ focus });
   color: var(--text-tertiary);
 }
 
-/* 胶囊即整行（2026-12 二改）：开关 / 输入 / 发送同处一个容器，
-   44px = 1(边框) + 5(padding) + 32(内容) + 5(padding) + 1(边框)。
-   三件套底边对齐（align-items: flex-end），多行输入时长高的是胶囊本身，
-   开关与发送仍贴底（与主流对话输入区一致）。
-
-   ⚠️ padding 必须算上 1px 边框：原来写 6px 时实测胶囊高 46px（6+6+2+32），
-   与拆分前的 44px 差 2px——e2e「输入胶囊 44」的判据会直接红。 */
+/* 胶囊即整行：44px = 1(边框) + 5(padding) + 32(内容) + 5(padding) + 1(边框)。
+   padding 必须算上 1px 边框，否则 e2e「输入胶囊 44」判据会红。 */
 .chat-input-pill {
   /* 输入框自身的底色 / 边框 / 焦点环全部让位（透明），
      焦点表达完全交给下面的 `:has(textarea:focus)` —— 这样整块只有一个环。
@@ -243,13 +249,8 @@ defineExpose({ focus });
     border-color 0.15s ease,
     box-shadow 0.15s ease;
 
-  /* hover：只在胶囊**自己的边框**上做（整圈圆角、一根线），内层不描第二圈。
-     颜色读全局 --input-hover-border-color，不在这里另配一份 —— 全站输入框的
-     hover 强弱只在 element-plus.scss 定义一次（D169）。
-
-     ⚠️ 必须 `:not(:has(textarea:focus))`，不能靠书写顺序：`:hover` 与
-     `:has(textarea:focus)` 的特异性同为 (0,2,0)，顺序一变焦点态就被 hover 边色
-     覆盖，「border 让位给柔光环」的前提失效，两圈叠一起。 */
+  /* hover 只在胶囊自己的边框上做；颜色读全局 --input-hover-border-color（D169）。
+     ⚠️ 必须 :not(:has(textarea:focus))，否则焦点态被 hover 边色覆盖。 */
   &:hover:not(:has(textarea:focus)) {
     border-color: var(--input-hover-border-color);
   }

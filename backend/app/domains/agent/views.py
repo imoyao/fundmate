@@ -42,6 +42,9 @@ from app.services.ai_recognizer import (
     cancellation,
     chat_stream,
     guards,
+    llm_free_quota,
+    llm_selection,
+    llm_user_config,
     session_purge,
     session_store,
     turn_messages,
@@ -76,41 +79,54 @@ def agent_chat():
     """
     user_id = _current_user_id()
     payload = parse_body(AgentChatRequest)
-    guards.assert_available(user_id)
-    with database.user_session() as db:
-        session_row = session_store.load_or_create(
-            db,
-            session_id=payload.session_id,
-            user_id=user_id,
-            goal=payload.goal,
-            # 首条输入即历史栏标题（只在新建会话时生效，见 session_store 注释）
-            first_message=payload.message,
-        )
-        # 重新生成（#3760）：摘掉最后一条、按它的用户原话重跑，旧回答进历史分支（见 turn_regenerate）
-        plan = turn_regenerate.begin(session_row, payload.regenerate_id) if payload.regenerate_id else None
-        out = run_agent(
-            user_input=plan.user_text if plan else payload.message,
-            session=session_row,
-            # P1：服务端权威上下文，工具参数中的 family_id 只认这里，候选值一律被覆盖。
-            # visible_ledger_ids（#3246 / D127）：可见账户集合也由服务端给，带它之后
-            # 账户/持仓/汇总类工具才不再只按 family_id 全量取数（D125 已论证 family_id
-            # 在有 private 账户时会从「正确作用域」退化成「过宽作用域」）。
-            # user_id（2026-12-16）：第三方 skill 工具按「谁调用烧谁额度」走用户自己的
-            # 凭证，必须带真实 user_id（内部键，模型伪造会被 tools.apply_server_context 剔除）。
-            server_ctx={
-                'family_id': get_family_id(),
-                'visible_ledger_ids': sorted(visible_ledger_id_set(db)),
-                'user_id': user_id,
-            },
-            # 本轮 id（可选）：带了它，客户端在首轮（还没有 session_id 时）也能定向取消
-            turn_id=payload.turn_id,
-            # 深度思考档位（D145）：auto / fast / deep，缺省 auto（= 引入前的行为）
-            thinking_mode=payload.thinking or 'auto',
-            # 本轮首个写点由 run_agent 打点、提交动作仍由**请求边界**执行（§2.13 不破例）：
-            # 视图只把「提交这一动作」作为回调交出去，自己不 commit。
-            checkpoint=db.commit,
-        )
-        out = turn_regenerate.finish(session_row, plan, out)
+    free_consumed = False
+    try:
+        with database.user_session() as db:
+            selection = llm_user_config.resolve_selection(db, user_id)
+            guards.assert_available(user_id, check_budget=selection.is_system)
+            free_consumed = selection.kind == llm_selection.OPENROUTER_FREE
+            if free_consumed:
+                llm_free_quota.consume_free_quota(user_id)
+            session_row = session_store.load_or_create(
+                db,
+                session_id=payload.session_id,
+                user_id=user_id,
+                goal=payload.goal,
+                # 首条输入即历史栏标题（只在新建会话时生效，见 session_store 注释）
+                first_message=payload.message,
+            )
+            # 重新生成（#3760）：摘掉最后一条、按它的用户原话重跑，旧回答进历史分支（见 turn_regenerate）
+            plan = turn_regenerate.begin(session_row, payload.regenerate_id) if payload.regenerate_id else None
+            with llm_selection.bind_selection(selection):
+                out = run_agent(
+                    user_input=plan.user_text if plan else payload.message,
+                    session=session_row,
+                    # P1：服务端权威上下文，工具参数中的 family_id 只认这里，候选值一律被覆盖。
+                    # visible_ledger_ids（#3246 / D127）：可见账户集合也由服务端给，带它之后
+                    # 账户/持仓/汇总类工具才不再只按 family_id 全量取数（D125 已论证 family_id
+                    # 在有 private 账户时会从「正确作用域」退化成「过宽作用域」）。
+                    # user_id（2026-12-16）：第三方 skill 工具按「谁调用烧谁额度」走用户自己的
+                    # 凭证，必须带真实 user_id（内部键，模型伪造会被 tools.apply_server_context 剔除）。
+                    server_ctx={
+                        'family_id': get_family_id(),
+                        'visible_ledger_ids': sorted(visible_ledger_id_set(db)),
+                        'user_id': user_id,
+                    },
+                    # 本轮 id（可选）：带了它，客户端在首轮（还没有 session_id 时）也能定向取消
+                    turn_id=payload.turn_id,
+                    # 深度思考档位（D145）：auto / fast / deep，缺省 auto（= 引入前的行为）
+                    thinking_mode=payload.thinking or 'auto',
+                    # 本轮首个写点由 run_agent 打点、提交动作仍由**请求边界**执行（§2.13 不破例）：
+                    # 视图只把「提交这一动作」作为回调交出去，自己不 commit。
+                    checkpoint=db.commit,
+                )
+            out = turn_regenerate.finish(session_row, plan, out)
+    except Exception:
+        if free_consumed:
+            llm_free_quota.refund_free_quota(user_id)
+        raise
+    if free_consumed and out.get('type') in ('error', 'cancelled'):
+        llm_free_quota.refund_free_quota(user_id)
     return jsonify({'data': out, 'message': 'ok'})
 
 
@@ -139,8 +155,12 @@ def agent_chat_stream():
     """
     user_id = _current_user_id()
     payload = parse_body(AgentChatRequest)
-    guards.assert_available(user_id)
     with database.user_session() as db:
+        selection = llm_user_config.resolve_selection(db, user_id)
+        guards.assert_available(user_id, check_budget=selection.is_system)
+        free_consumed = selection.kind == llm_selection.OPENROUTER_FREE
+        if free_consumed:
+            llm_free_quota.consume_free_quota(user_id)
         # 越权 / 不存在的会话 → 404（流开始前，与 /chat/ 同口径）
         if payload.session_id:
             row = session_store.get_owned(db, session_id=payload.session_id, user_id=user_id)
@@ -161,6 +181,8 @@ def agent_chat_stream():
         visible_ledger_ids=visible_ledger_ids,
         # 重新生成（#3760）：与 /chat/ 同口径，目标校验在工作线程里做（要读会话行）
         regenerate_id=payload.regenerate_id,
+        selection=selection,
+        free_consumed=free_consumed,
     )
     return Response(
         stream,
