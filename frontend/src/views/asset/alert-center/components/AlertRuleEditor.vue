@@ -150,12 +150,11 @@ function save() {
     <p class="ae-quote">{{ latestText }}</p>
 
     <div class="ae-row">
-      <el-switch v-model="form.priceUp.enabled" size="small" />
+      <el-switch v-model="form.priceUp.enabled" />
       <span class="ae-row__label">涨到</span>
       <el-input-number
         v-model="form.priceUp.value"
         class="ae-row__num"
-        size="small"
         :controls="false"
         :precision="priceMeta.precision"
         :step="priceMeta.step"
@@ -167,12 +166,11 @@ function save() {
     <p v-if="hints.priceUp" class="ae-hint">{{ hints.priceUp }}</p>
 
     <div class="ae-row">
-      <el-switch v-model="form.priceDown.enabled" size="small" />
+      <el-switch v-model="form.priceDown.enabled" />
       <span class="ae-row__label">跌到</span>
       <el-input-number
         v-model="form.priceDown.value"
         class="ae-row__num"
-        size="small"
         :controls="false"
         :precision="priceMeta.precision"
         :step="priceMeta.step"
@@ -184,12 +182,11 @@ function save() {
     <p v-if="hints.priceDown" class="ae-hint">{{ hints.priceDown }}</p>
 
     <div class="ae-row">
-      <el-switch v-model="form.pct.enabled" size="small" />
+      <el-switch v-model="form.pct.enabled" />
       <span class="ae-row__label">单日跌幅</span>
       <el-input-number
         v-model="form.pct.value"
         class="ae-row__num"
-        size="small"
         :controls="false"
         :precision="2"
         :min="0.5"
@@ -201,12 +198,11 @@ function save() {
     <p v-if="hints.pct" class="ae-hint">{{ hints.pct }}</p>
 
     <div class="ae-row">
-      <el-switch v-model="form.drawdown.enabled" size="small" />
+      <el-switch v-model="form.drawdown.enabled" />
       <span class="ae-row__label">自高点回撤</span>
       <el-input-number
         v-model="form.drawdown.value"
         class="ae-row__num"
-        size="small"
         :controls="false"
         :precision="2"
         :min="1"
@@ -218,7 +214,7 @@ function save() {
     <p v-if="hints.drawdown" class="ae-hint">{{ hints.drawdown }}</p>
 
     <div class="ae-foot">
-      <el-button size="small" type="primary" :loading="saving" @click="save">
+      <el-button type="primary" :loading="saving" @click="save">
         保存提醒
       </el-button>
       <span class="ae-hint ae-hint--foot">

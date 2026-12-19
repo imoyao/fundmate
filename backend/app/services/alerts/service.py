@@ -35,8 +35,10 @@ from sqlalchemy.orm import Session
 from app.core.notification_categories import NotificationSourceType
 from app.domains.watchlist.models import WatchlistAlert, WatchlistAlertSettings, WatchlistItem
 from app.services import notification_service
+from app.services.alerts import quota as alert_quota
 from app.services.alerts import quotes as prices
 from app.services.alerts import rules
+from app.services.display_names import NameIndex
 
 # ── 家庭设置 ──
 
@@ -125,7 +127,7 @@ def alert_to_dict(alert: WatchlistAlert, item: Optional[WatchlistItem] = None) -
     }
     if item is not None:
         data['symbol'] = item.symbol
-        data['name'] = item.name or item.symbol
+        data['name'] = item.name or item.symbol  # 快照缺失时的反查在 list_alerts/overview 统一做
         data['asset_type'] = item.asset_type
         data['venue'] = item.venue
     return data
@@ -165,6 +167,8 @@ def upsert_alert(
         .first()
     )
     if row is None:
+        # 配额（源 CNB #1684）：只有**新增一行**才消耗额度；覆盖既有规则是改阈值，不增条数。
+        alert_quota.ensure_can_add(db, family_id)
         row = WatchlistAlert(item_id=item.id, alert_type=normalized, threshold_value=threshold, is_active=is_active)
         db.add(row)
     else:
@@ -221,7 +225,9 @@ def get_item_alerts(db: Session, family_id: int, item_id: int) -> Optional[dict[
         'item': {
             'id': item.id,
             'symbol': item.symbol,
-            'name': item.name or item.symbol,
+            # 展示名（#1684 二轮）：快照缺失（历史导入 / 买入自动入自选无 name）时
+            # 直接回兜底会显示成编码，故走全仓唯一反查链（快照优先 → 反查 → symbol）。
+            'name': NameIndex(db, [item]).display_name(item),
             'asset_type': item.asset_type,
             'venue': item.venue,
         },
@@ -296,8 +302,13 @@ def refresh_alerts(db: Session, family_id: int, *, today: Optional[date] = None)
     candidates: list[dict[str, Any]] = []
     fired: list[WatchlistAlert] = []
     targeted = [item for item in items if item.id in rules_by_item or family_on]
+    # 通知标题里的名字（#1684 二轮）：此前用 `item.name or item.symbol`，快照缺失时
+    # 消息标题直接是编码（`SZ000008 跌到 7.90 元`）。走全仓唯一反查链。
+    names = NameIndex(db, targeted)
     for item in targeted:
-        item_candidates, item_fired = _evaluate_item(item, rules_by_item.get(item.id, {}), settings, quotes, day)
+        item_candidates, item_fired = _evaluate_item(
+            item, rules_by_item.get(item.id, {}), settings, quotes, day, names.display_name(item)
+        )
         candidates.extend(item_candidates)
         fired.extend(item_fired)
 
@@ -321,13 +332,18 @@ def _evaluate_item(
     settings: dict[str, dict],
     quotes: dict[str, prices.SymbolQuote],
     day: date,
+    display_name: Optional[str] = None,
 ) -> tuple[list[dict[str, Any]], list[WatchlistAlert]]:
-    """评估单个标的：返回到价触发的规则 + 全部通知候选（不写库）。"""
+    """评估单个标的：返回到价触发的规则 + 全部通知候选（不写库）。
+
+    `display_name` 由调用方用 `NameIndex` 解析好传进来（快照优先 → 反查链 → symbol）；
+    缺省回落到快照/symbol，行为与调用约定前一致。
+    """
     quote = quotes.get(item.symbol)
     if quote is None or quote.latest is None:
         return [], []
 
-    display_name = item.name or item.symbol
+    display_name = display_name or item.name or item.symbol
     as_of = quote.as_of or day
     candidates: list[dict[str, Any]] = []
     fired: list[WatchlistAlert] = []

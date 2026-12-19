@@ -26,15 +26,30 @@ describe("提醒中心：接线", () => {
     expect(routes).toMatch(/showLink:\s*false/);
   });
 
-  it("自选页图标区有入口（用户找不到入口就是没做）", () => {
+  it("自选页有**带文字**的入口（用户 2026-12-19：纯图标按钮看不出来是按钮）", () => {
     const head = read(
       "views/asset/watchlist/components/WatchlistHeadPrimary.vue"
     );
     // 组件是纯展示 + 事件转发：按钮 emit，URL 只出现在页面（可测的一处跳转）
     expect(head).toContain("open-alert-center");
     expect(head).toContain("emit('open-alert-center')");
+    // 按钮**自己带文字**（不只是 bell 图标）——纯图标圆按钮用户认不出是按钮
+    const button = head.match(
+      /<el-button[^>]*@click="emit\('open-alert-center'\)"[\s\S]*?<\/el-button>/
+    )?.[0];
+    expect(button, "没找到提醒中心的 el-button").toBeTruthy();
+    expect(button).toContain("提醒中心");
     const page = read("views/asset/watchlist/index.vue");
     expect(page).toContain("/asset/alert-center");
+  });
+
+  it("消息中心与铃铛浮层也有入口（用户「提醒中心页没有入口吗」）", () => {
+    expect(read("views/notifications/index.vue")).toContain(
+      "/asset/alert-center"
+    );
+    expect(read("layout/components/lay-notice/index.vue")).toContain(
+      "/asset/alert-center"
+    );
   });
 
   it("抽屉的提醒区块也有入口（统一入口从哪都能进）", () => {
@@ -50,6 +65,42 @@ describe("提醒中心：接线", () => {
     const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
     expect(comp).toContain("getAlertOverview");
     expect(comp).not.toContain('"/api/watchlist/alerts/"');
+  });
+
+  it("列表默认只看「已设提醒」（用户 2026-12-19：只显示已配置预警项）", () => {
+    const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
+    expect(comp).toMatch(
+      /listFilter\s*=\s*ref<AlertListFilter>\(["']configured["']\)/
+    );
+    expect(comp).toContain("filterAlertRows");
+    const page = read("views/asset/alert-center/index.vue");
+    expect(page).toContain("已设提醒");
+  });
+
+  it("有「添加预警」入口，可搜自选与全市场（用户 #1684 二轮）", () => {
+    const page = read("views/asset/alert-center/index.vue");
+    expect(page).toContain("AddAlertDialog");
+    expect(page).toContain("添加预警");
+    const dialog = read(
+      "views/asset/alert-center/components/AddAlertDialog.vue"
+    );
+    // 两个来源：自选页签 + 全市场搜索（走全站唯一搜索入口，不直调 API）
+    expect(dialog).toContain("SearchInput");
+    expect(dialog).toContain("useAssetSearch");
+    expect(dialog).toContain("搜索全市场");
+    // 全市场标的要先入自选（规则挂在自选行上），否则规则无处可挂
+    expect(
+      read("views/asset/alert-center/composables/useAlertCenter.ts")
+    ).toContain("createWatchlistItem");
+  });
+
+  it("配额文案走纯函数（免费 10 条 / 付费不限），不写死在模板里", () => {
+    const page = read("views/asset/alert-center/index.vue");
+    expect(page).toContain("quotaText(quota)");
+    expect(page).toContain("canAddAlert(quota)");
+    expect(read("api/watchlistAlerts.ts")).toContain(
+      "quota: WatchlistAlertQuota"
+    );
   });
 
   it("页面渲染「距现价多远」提示（用户点名的体验细节）", () => {

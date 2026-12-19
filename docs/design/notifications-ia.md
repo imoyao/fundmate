@@ -299,9 +299,12 @@ class MessageSpec:
 | 层 | 此前 | 现在（本节） |
 |---|---|---|
 | 家庭默认（`watchlist_alert_settings`） | 藏在「打开某只标的抽屉 → 默认设置」里，要走到一只标的才能改全局 | 提醒中心页顶「默认设置」区，**一页直接改** |
-| 逐标的规则（`watchlist_alerts`） | 只能一只只进抽屉设 | 同一页列出**全部自选**，逐只展开就地设 |
+| 逐标的规则（`watchlist_alerts`） | 只能一只只进抽屉设 | 同一页列出**已设提醒的标的**（默认只看它们，可切「全部自选」），逐只展开就地设 |
 | 「距现价多远」 | 界面只显示绝对价 | 每条生效规则下方一句距离（到价 / 跌幅 / 回撤三类口径分写） |
 | 扫描触发 | 只挂 `GET /api/watchlist/alerts/`（前端零调用方）⇒ **配了也不会响** | 新增 `watchlist_alert` 日跑 job，`_JOB_TEMPLATES` / `REST_DAY_JOB_NAMES` / 执行计划 / 编排器四处登记 |
+| 展示名 | `item.name or item.symbol` ⇒ 快照缺失时界面甩编码 | 走全仓唯一口径 `services/display_names`（快照优先 → 反查链 → symbol），一览 / 抽屉 / 扫描文案三处同口径 |
+| 添加入口 | 只能走到某只标的才能设 | 「添加预警」：自选页签 + 全市场搜索（`useAssetSearch`），全市场标的先入自选再设规则 |
+| 条数上限 | 无 | 免费 10 条 / 付费不限（`services/alerts/quota.py`，付费判据 = `entitlements` 任一 granted，与 `paywall_required` 同源） |
 
 ### 12.2 两处刻意的边界
 
@@ -311,15 +314,22 @@ class MessageSpec:
 2. **一览端点只读**：`GET /api/watchlist/alerts/overview/` **不扫描、不写库**。
    扫描交给 `watchlist_alert` job（每日 22:20，晚于净值 21:30 / 现价 22:15）；
    页面加载不该触发写 —— 这是与既有 `/alerts/`「读时顺带扫描」那条路径的分工。
+3. **列表默认「已设提醒」**（用户 2026-12-19）：「全部自选」500 只铺开时，真正在盯的
+   那 4 条会被淹没，用户第一眼见到的像是「没有入口」。全部自选是一档可切的视图。
+4. **配额只在新增一行时消耗**：覆盖既有规则（改阈值）是 PATCH/POST 同一行，不增条数；
+   停用的规则**仍占额度**（否则「关掉再新增」能绕过上限）。超限返 429 + `error_code=3006`，
+   前端要据它渲染「去开通」而不是「保存失败」。
 
 ### 12.3 判据
 
 | 判据 | 用例 |
 |---|---|
-| 距离文案 / 方向 / 边界（无现价 null、已触及、已越过） | `frontend/src/views/asset/alert-center/__tests__/alertCenterModel.spec.ts`（23 例） |
-| 接线（路由 hidden、自选页入口、抽屉入口、走只读 overview、页面渲染距离） | `.../alertCenterWiring.spec.ts`（5 例） |
+| 距离文案 / 方向 / 边界（无现价 null、已触及、已越过） | `frontend/src/views/asset/alert-center/__tests__/alertCenterModel.spec.ts`（28 例） |
+| 接线（路由 hidden、自选页**带文字**入口、消息中心/铃铛入口、抽屉入口、走只读 overview、默认只看已设提醒、添加预警双来源、配额纯函数、页面渲染距离） | `.../alertCenterWiring.spec.ts`（9 例） |
 | job 逐家庭事务 / 幂等 / 空库 / 截断 / 四处登记 | `backend/tests/services/test_watchlist_alert_job.py`（7 例） |
 | overview 端点只读（不产生通知、规则不被停用）、家庭隔离、无行情品类 | `backend/tests/domains/test_watchlist_alerts.py` 末尾 3 例 |
+| 展示名走反查链（快照优先 / 名录回退 / 指数不回退 funds / 场内裸码 / 经理 / 抽屉同口径 / 通知标题） | 同文件「展示名」段 7 例 |
+| 配额（免费 10 条被拦 / 付费不限 / 改阈值不耗额度 / 停用仍计条数 / overview 下发 quota） | 同文件「配额」段 6 例 |
 
 ### 12.4 明确不做
 

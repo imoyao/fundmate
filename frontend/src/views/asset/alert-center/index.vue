@@ -5,23 +5,33 @@
   UI 做精致一点。」——这里就是「一页看全 + 批量改」的入口，补的是此前「家庭默认藏在某只
   标的抽屉里」的那半。
 
-  三块：① 家庭默认（沿用默认的标的都用它）② 全部自选（每条规则带「距现价多远」）
-  ③ 消息设置入口（弹窗开关 / 静音类别，在 /settings/notifications）。
-  不新增顶级菜单（`routeRankGuard.spec.ts` 钉死侧边栏结构）：hidden 路由，入口在自选页图标区。
+  三块：① 家庭默认（沿用默认的标的都用它）② **已设提醒**的标的（列表默认只看它们，
+  每条规则带「距现价多远」）③ 消息设置入口（弹窗开关 / 静音类别，在 /settings/notifications）。
+  右上角「添加预警」：可从自选挑、也可搜全市场（源 CNB #1684 二轮）。
+  不新增顶级菜单（`routeRankGuard.spec.ts` 钉死侧边栏结构）：hidden 路由，入口在自选页。
 -->
 <script setup lang="ts">
-import { computed, onActivated, onMounted } from "vue";
+import { computed, onActivated, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
+import { IconifyIconOffline } from "@/components/ReIcon";
 import PageSkeleton from "@/components/PageSkeleton/index.vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import type { WatchlistAlertOverviewRow } from "@/api/watchlistAlerts";
 import { useAlertCenter } from "./composables/useAlertCenter";
+import AlertFamilyCard from "./components/AlertFamilyCard.vue";
 import AlertItemCard from "./components/AlertItemCard.vue";
-import type { AlertRuleDraft } from "./alertCenterModel";
+import AddAlertDialog, {
+  type AddAlertTarget
+} from "./components/AddAlertDialog.vue";
+import {
+  canAddAlert,
+  quotaText,
+  type AlertRuleDraft
+} from "./alertCenterModel";
 
 defineOptions({ name: "AlertCenter" });
 
@@ -34,14 +44,17 @@ const {
   loading,
   saving,
   failed,
-  onlyConfigured,
+  listFilter,
   expanded,
+  quota,
   configuredCount,
   visibleRows,
+  alertlessRows,
   load,
   saveFamilyDefaults,
   saveItemRule,
-  setRuleActive
+  setRuleActive,
+  ensureWatchlistItem
 } = useAlertCenter();
 
 /** 默认下的说明：让用户知道「这条线是我设的、还是系统默认」 */
@@ -51,22 +64,47 @@ const familyHint = computed(
     "没有单独设过的标的沿用这里的默认口径。"
 );
 
+/** 列表筛选（默认「已设提醒」，用户 2026-12-19 明确要求） */
 const filterOptions = computed(() => [
-  { label: "全部自选", value: "all" as const, count: rows.value.length },
   {
     label: "已设提醒",
     value: "configured" as const,
     count: configuredCount.value
-  }
+  },
+  { label: "全部自选", value: "all" as const, count: rows.value.length }
 ]);
 
 const filterMode = computed({
-  get: () =>
-    onlyConfigured.value ? ("configured" as const) : ("all" as const),
+  get: () => listFilter.value,
   set: value => {
-    onlyConfigured.value = value === "configured";
+    listFilter.value = value;
   }
 });
+
+const addDialogVisible = ref(false);
+
+/** 「添加预警」确认：全市场标的先入自选（拿 item_id），再展开该行的规则编辑器 */
+async function onAddTarget(target: AddAlertTarget): Promise<void> {
+  const ok = await ensureWatchlistItem({
+    symbol: target.symbol,
+    name: target.name,
+    asset_type: target.asset_type ?? undefined,
+    market: target.market ?? undefined,
+    venue: target.venue ?? undefined
+  });
+  if (!ok) {
+    ElMessage.error("加入自选失败，请稍后重试");
+    return;
+  }
+  // 找到刚落到 rows 里的那一行并展开（同一 symbol 唯一）
+  const row = rows.value.find(r => r.item.symbol === target.symbol);
+  if (row) {
+    if (!expanded.value.includes(row.item.id)) expanded.value.push(row.item.id);
+    listFilter.value = "configured";
+  } else {
+    ElMessage.warning("已加入自选，请刷新后设置提醒");
+  }
+}
 
 function isExpanded(id: number): boolean {
   return expanded.value.includes(id);
@@ -145,86 +183,40 @@ onActivated(registerTag);
     <PageHeaderBar
       title="提醒中心"
       subtitle="一处设好阈值，到价 / 单日跌幅 / 回撤越线时进消息盒提醒你"
-    />
+    >
+      <template #action>
+        <el-button type="primary" @click="addDialogVisible = true">
+          <IconifyIconOffline icon="ep:plus" class="mr-1" />
+          添加预警
+        </el-button>
+      </template>
+    </PageHeaderBar>
 
     <div class="ac-shell">
-      <section class="ac-card">
-        <SectionHeader
-          title="默认设置"
-          info="这里设的是「没有单独设提醒的标的」用的口径；单只标的可在下方各自覆盖。"
-        />
-        <div class="ac-family">
-          <div class="ac-family__row">
-            <span class="ac-family__label">单日跌幅</span>
-            <el-switch v-model="family.CHANGE_PCT.is_enabled" size="small" />
-            <el-input-number
-              v-model="family.CHANGE_PCT.threshold_value"
-              size="small"
-              class="ac-family__num"
-              :controls="false"
-              :precision="2"
-              :min="0.5"
-              :max="50"
-              :disabled="!family.CHANGE_PCT.is_enabled"
-            />
-            <span class="ac-family__unit">% 以上</span>
-          </div>
-          <div class="ac-family__row">
-            <span class="ac-family__label">自高点回撤</span>
-            <el-switch v-model="family.DRAWDOWN.is_enabled" size="small" />
-            <el-input-number
-              v-model="family.DRAWDOWN.threshold_value"
-              size="small"
-              class="ac-family__num"
-              :controls="false"
-              :precision="2"
-              :min="1"
-              :max="90"
-              :disabled="!family.DRAWDOWN.is_enabled"
-            />
-            <span class="ac-family__unit">% 以上</span>
-            <span class="ac-family__label">回看</span>
-            <el-input-number
-              v-model="family.DRAWDOWN.window_days"
-              size="small"
-              class="ac-family__num"
-              :controls="false"
-              :precision="0"
-              :min="5"
-              :max="250"
-            />
-            <span class="ac-family__unit">个交易日</span>
-          </div>
-          <div class="ac-family__actions">
-            <el-button
-              size="small"
-              type="primary"
-              :loading="saving"
-              @click="onSaveFamily"
-            >
-              保存默认设置
-            </el-button>
-            <el-button
-              size="small"
-              text
-              @click="router.push('/settings/notifications')"
-            >
-              消息设置（弹窗开关 / 静音类别）
-            </el-button>
-          </div>
-          <p class="ac-hint">{{ familyHint }}</p>
-        </div>
-      </section>
+      <AlertFamilyCard
+        v-model:family="family"
+        :hint="familyHint"
+        :saving="saving"
+        @save="onSaveFamily"
+      />
 
       <section class="ac-card">
-        <SectionHeader title="我的标的">
+        <SectionHeader title="我的标的" :info="quotaText(quota)">
           <template #action>
-            <SegmentedControl
-              v-model="filterMode"
-              :options="filterOptions"
-              size="small"
-              aria-label="筛选已设提醒的标的"
-            />
+            <div class="ac-head-actions">
+              <SegmentedControl
+                v-model="filterMode"
+                :options="filterOptions"
+                aria-label="筛选已设提醒的标的"
+              />
+              <el-button
+                :disabled="!canAddAlert(quota)"
+                @click="addDialogVisible = true"
+              >
+                <IconifyIconOffline icon="ep:plus" class="mr-1" />
+                添加预警
+              </el-button>
+            </div>
           </template>
         </SectionHeader>
 
@@ -236,7 +228,7 @@ onActivated(registerTag);
 
         <div v-else-if="failed" class="ac-state">
           <p class="ac-hint">提醒数据暂时取不到，请稍后重试。</p>
-          <el-button size="small" @click="load">重试</el-button>
+          <el-button @click="load">重试</el-button>
         </div>
 
         <div v-else class="ac-list">
@@ -249,12 +241,30 @@ onActivated(registerTag);
             @toggle-expand="toggleExpand(row.item.id)"
             @save="onSaveRow(row, $event)"
           />
-          <p v-if="!visibleRows.length" class="ac-hint">
-            这里还没有可设置的标的。
-          </p>
+          <div v-if="!visibleRows.length" class="ac-empty">
+            <p class="ac-hint">
+              {{
+                filterMode === "configured"
+                  ? "还没有设过提醒的标的。点「添加预警」设第一条。"
+                  : "这里还没有可设置的标的。"
+              }}
+            </p>
+            <el-button @click="addDialogVisible = true">
+              <IconifyIconOffline icon="ep:plus" class="mr-1" />
+              添加预警
+            </el-button>
+          </div>
         </div>
       </section>
     </div>
+
+    <AddAlertDialog
+      v-model="addDialogVisible"
+      :candidates="alertlessRows"
+      :quota="quota"
+      :saving="saving"
+      @confirm="onAddTarget"
+    />
   </div>
 </template>
 
@@ -282,45 +292,25 @@ onActivated(registerTag);
   box-shadow: var(--shadow-raised);
 }
 
-.ac-family {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.ac-family__row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-}
-
-.ac-family__label {
-  font-size: var(--text-label);
-  color: var(--text-primary);
-}
-
-.ac-family__num {
-  width: 96px;
-}
-
-.ac-family__unit {
-  font-size: var(--text-label);
-  color: var(--text-secondary);
-}
-
-.ac-family__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-  margin-top: var(--space-2);
-}
-
 .ac-list {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+}
+
+.ac-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.ac-empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: flex-start;
+  padding: var(--space-standard) 0;
 }
 
 .ac-state {

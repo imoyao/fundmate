@@ -336,3 +336,228 @@ def test_alerts_overview_marks_no_quote_type(client, db):
     row = resp.get_json()['data']['items'][0]
     assert row['has_quote'] is False
     assert row['quote']['latest'] is None
+
+
+# ── 展示名（源 CNB #1684 二轮：名称显示成编码） ──
+
+
+def test_overview_resolves_name_from_catalog_when_snapshot_missing(client, db):
+    """快照缺失（历史导入 / 买入自动入自选无 name）时走反查链，不回退成编码。"""
+    item = WatchlistItem(symbol='SH600519', name=None, family_id=1, asset_type='stock', venue='EXCHANGE')
+    db.add(item)
+    db.commit()
+    security = db.query(Security).filter(Security.symbol == 'SH600519').first()
+    if security is None:
+        security = Security(symbol='SH600519', name='贵州茅台', market='CN_A', type='stock')
+        db.add(security)
+        db.commit()
+
+    resp = client.get(f'{BASE}/alerts/overview/')
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['items'][0]['item']['name'] == '贵州茅台'
+
+
+def test_overview_prefers_name_snapshot_over_catalog(client, db):
+    """快照优先（#1508）：库里有名字就用它，不去反查（防同码撞错名）。"""
+    _make_item(db, symbol='SH600519', name='我自己的叫法')
+    db.add(Security(symbol='SH600519', name='贵州茅台', market='CN_A', type='stock'))
+    db.commit()
+    resp = client.get(f'{BASE}/alerts/overview/')
+    assert resp.get_json()['data']['items'][0]['item']['name'] == '我自己的叫法'
+
+
+def test_overview_falls_back_to_symbol_when_nothing_known(client, db):
+    """快照与名录都查不到 ⇒ symbol 兜底（不造一个假名字）。"""
+    _make_item(db, symbol='SH999999', name=None)
+    resp = client.get(f'{BASE}/alerts/overview/')
+    assert resp.get_json()['data']['items'][0]['item']['name'] == 'SH999999'
+
+
+def test_item_alerts_resolves_name_too(client, db):
+    """抽屉那条端点同口径（否则抽屉与中心页两处名字不一致）。"""
+    item = _make_item(db, symbol='SH600519', name=None)
+    db.add(Security(symbol='SH600519', name='贵州茅台', market='CN_A', type='stock'))
+    db.commit()
+    resp = client.get(f'{BASE}/items/{item.id}/alerts/')
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['item']['name'] == '贵州茅台'
+
+
+# ── 配额（免费 10 条 / 付费不限，源 CNB #1684 二轮） ──
+
+
+def _grant_any_entitlement(db, family_id=1):
+    """给家庭一条权益 ⇒ 视为付费（与 product_pro_status 的 paywall_required 同源）。"""
+    from datetime import datetime
+
+    from app.domains.entitlements.models import Entitlement
+
+    db.merge(
+        Entitlement(
+            family_id=family_id,
+            feature='pro-insight',
+            granted=True,
+            granted_at=datetime.utcnow(),
+            source='test',
+        )
+    )
+    db.commit()
+
+
+def test_overview_reports_quota_free(client, db):
+    _make_item(db)
+    data = client.get(f'{BASE}/alerts/overview/').get_json()['data']
+    assert data['quota']['limit'] == 10
+    assert data['quota']['used'] == 0
+    assert data['quota']['is_paid'] is False
+
+
+def test_overview_reports_unlimited_quota_for_paid_family(client, db):
+    _make_item(db)
+    _grant_any_entitlement(db)
+    data = client.get(f'{BASE}/alerts/overview/').get_json()['data']
+    assert data['quota']['limit'] is None
+    assert data['quota']['is_paid'] is True
+
+
+def test_free_family_blocked_at_ten_rules(client, db):
+    """免费家庭第 11 条被拦（429 + 专用错误码），且不落库。"""
+    items = []
+    for i in range(11):
+        items.append(_make_item(db, symbol=f'SH60{i:04d}', name=f'标的{i}'))
+    # 前 10 条：分散到 3 只标的 × 各类型
+    combos = [
+        (items[0], 'PRICE_UP', 100.0),
+        (items[0], 'PRICE_DOWN', 90.0),
+        (items[0], 'CHANGE_PCT', 5.0),
+        (items[0], 'DRAWDOWN', 10.0),
+        (items[1], 'PRICE_UP', 100.0),
+        (items[1], 'PRICE_DOWN', 90.0),
+        (items[1], 'CHANGE_PCT', 5.0),
+        (items[1], 'DRAWDOWN', 10.0),
+        (items[2], 'PRICE_UP', 100.0),
+        (items[2], 'PRICE_DOWN', 90.0),
+    ]
+    for item, alert_type, threshold in combos:
+        resp = client.post(
+            f'{BASE}/items/{item.id}/alerts/',
+            json={'alert_type': alert_type, 'threshold_value': threshold},
+        )
+        assert resp.status_code == 200, resp.get_json()
+    assert db.query(WatchlistAlert).count() == 10
+
+    over = client.post(
+        f'{BASE}/items/{items[2].id}/alerts/',
+        json={'alert_type': 'CHANGE_PCT', 'threshold_value': 5.0},
+    )
+    assert over.status_code == 429
+    body = over.get_json()
+    assert body['error_code'] == 3006
+    assert db.query(WatchlistAlert).count() == 10  # 超限不落库
+
+
+def test_paid_family_not_blocked(client, db):
+    """付费家庭（任一权益 granted）不受 10 条限制。"""
+    _make_item(db)
+    _grant_any_entitlement(db)
+    for i in range(12):
+        symbol = f'SH61{i:04d}'
+        item = _make_item(db, symbol=symbol, name=f'标的{i}')
+        resp = client.post(
+            f'{BASE}/items/{item.id}/alerts/',
+            json={'alert_type': 'PRICE_UP', 'threshold_value': 100.0},
+        )
+        assert resp.status_code == 200, resp.get_json()
+    assert db.query(WatchlistAlert).count() == 12
+
+
+def test_updating_existing_rule_does_not_consume_quota(client, db):
+    """改阈值 / 覆盖既有规则不增条数 ⇒ 到上限后仍可改。"""
+    item = _make_item(db)
+    for alert_type, threshold in (
+        ('PRICE_UP', 100.0),
+        ('PRICE_DOWN', 90.0),
+        ('CHANGE_PCT', 5.0),
+        ('DRAWDOWN', 10.0),
+    ):
+        client.post(
+            f'{BASE}/items/{item.id}/alerts/',
+            json={'alert_type': alert_type, 'threshold_value': threshold},
+        )
+    for i in range(6):
+        other = _make_item(db, symbol=f'SH62{i:04d}', name=f'标的{i}')
+        client.post(
+            f'{BASE}/items/{other.id}/alerts/',
+            json={'alert_type': 'PRICE_UP', 'threshold_value': 100.0},
+        )
+    assert db.query(WatchlistAlert).count() == 10
+    # 覆盖既有规则（改阈值）仍 200
+    again = client.post(
+        f'{BASE}/items/{item.id}/alerts/',
+        json={'alert_type': 'PRICE_UP', 'threshold_value': 120.0},
+    )
+    assert again.status_code == 200
+    assert db.query(WatchlistAlert).count() == 10
+
+
+def test_disabled_rule_still_counts(client, db):
+    """停用的规则仍占额度（否则「关掉再新增」能绕过上限）。"""
+    from app.services.alerts import quota as alert_quota
+
+    item = _make_item(db)
+    client.post(
+        f'{BASE}/items/{item.id}/alerts/',
+        json={'alert_type': 'PRICE_UP', 'threshold_value': 100.0, 'is_active': False},
+    )
+    assert alert_quota.count_rules(db, 1) == 1
+
+
+def test_notification_title_uses_resolved_name(client, db):
+    """扫描投递的标题也用解析后的名字（此前是编码）。"""
+    item = _make_item(db, symbol='SH600519', name=None)
+    db.add(WatchlistAlert(item_id=item.id, alert_type='PRICE_UP', threshold_value=1500.0))
+    _make_prices(db, closes=(('2026-11-06', 1600.0), ('2026-11-07', 1520.0)))
+    # _make_prices 已建 securities 行，这里把名字改成正式名（原快照缺失）
+    sec = db.query(Security).filter(Security.symbol == 'SH600519').one()
+    sec.name = '贵州茅台'
+    db.commit()
+
+    svc.refresh_alerts(db, 1)
+    note = db.query(Notification).first()
+    assert note is not None
+    assert '贵州茅台' in note.title
+
+
+def test_overview_uses_index_catalog_for_index_and_no_fund_fallback(client, db):
+    """指数只认 index_catalog（#1497）：不回退 funds，查不到就显示代码而不是错名。"""
+    from app.domains.funds.models import Fund
+    from app.domains.indices.models import IndexCatalog
+
+    db.add(Fund(fund_code='000300', name='德邦德利货币A'))
+    db.add(IndexCatalog(index_code='000300', name='沪深300'))
+    _make_item(db, symbol='SH000300', name=None, asset_type='index')
+    db.commit()
+    data = client.get(f'{BASE}/alerts/overview/').get_json()['data']
+    assert data['items'][0]['item']['name'] == '沪深300'
+
+
+def test_overview_uses_bare_code_fallback_for_exchange_fund(client, db):
+    """场内 ETF 带前缀码，funds 按裸码存名 ⇒ 裸码回退（#1497），否则名称退化成代码。"""
+    from app.domains.funds.models import Fund
+
+    db.add(Fund(fund_code='159857', name='光伏ETF'))
+    _make_item(db, symbol='SZ159857', name=None, asset_type='etf')
+    db.commit()
+    data = client.get(f'{BASE}/alerts/overview/').get_json()['data']
+    assert data['items'][0]['item']['name'] == '光伏ETF'
+
+
+def test_overview_resolves_manager_name(client, db):
+    """基金经理（MGR_ 前缀）的名称只读 managers 表，此前会显示 sha256 派生码。"""
+    from app.domains.funds.models import Manager
+
+    db.add(Manager(mgr_code='1234567', name='张三'))
+    _make_item(db, symbol='MGR_1234567', name=None, asset_type='manager', venue='')
+    db.commit()
+    data = client.get(f'{BASE}/alerts/overview/').get_json()['data']
+    assert data['items'][0]['item']['name'] == '张三'

@@ -23,9 +23,11 @@ from typing import Any, Optional
 from sqlalchemy.orm import Session
 
 from app.domains.watchlist.models import WatchlistAlert, WatchlistItem
+from app.services.alerts import quota as alert_quota
 from app.services.alerts import quotes as prices
 from app.services.alerts import rules
 from app.services.alerts import service as alert_service
+from app.services.display_names import NameIndex
 
 
 def _float_or_none(value: Optional[float]) -> Optional[float]:
@@ -53,6 +55,10 @@ def list_overview(db: Session, family_id: int) -> dict[str, Any]:
     """
     items = db.query(WatchlistItem).filter(WatchlistItem.family_id == family_id).order_by(WatchlistItem.id.asc()).all()
     settings = alert_service.get_settings(db, family_id)
+    # 展示名（源 CNB #1684 二轮）：此前直接回 `item.name or item.symbol`，
+    # 快照缺失（历史导入 / 买入自动入自选时无 name）时界面就甩编码。走全仓唯一口径
+    # `display_names`（快照优先 → 反查链 → symbol），一次 IN 查齐、不做 N+1。
+    names = NameIndex(db, items)
     window_days = int(settings[rules.ALERT_DRAWDOWN]['window_days'] or 60)
 
     quotes = prices.load_quotes(db, [(item.symbol, item.asset_type) for item in items], window_days)
@@ -71,7 +77,7 @@ def list_overview(db: Session, family_id: int) -> dict[str, Any]:
                 'item': {
                     'id': item.id,
                     'symbol': item.symbol,
-                    'name': item.name or item.symbol,
+                    'name': names.display_name(item),
                     'asset_type': item.asset_type,
                     'venue': item.venue,
                 },
@@ -83,6 +89,7 @@ def list_overview(db: Session, family_id: int) -> dict[str, Any]:
         )
     return {
         'items': payload,
+        'quota': alert_quota.quota_payload(db, family_id),
         'settings': list(settings.values()),
         'defaults': {
             alert_type: {

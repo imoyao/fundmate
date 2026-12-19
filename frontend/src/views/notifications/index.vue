@@ -18,6 +18,13 @@
         >
           {{ readAllLabel }}
         </button>
+        <button
+          type="button"
+          class="notice-page__action"
+          @click="goAlertCenter"
+        >
+          提醒中心
+        </button>
         <button type="button" class="notice-page__action" @click="goSettings">
           消息设置
         </button>
@@ -100,6 +107,10 @@ defineOptions({ name: "Notifications" });
 const router = useRouter();
 const goSettings = () => {
   void router.push("/settings/notifications");
+};
+/** 提醒中心（源 CNB #1684 二轮）：用户「提醒中心页没有入口吗」——消息中心是最自然的落点 */
+const goAlertCenter = () => {
+  void router.push("/asset/alert-center");
 };
 
 const {

@@ -161,18 +161,6 @@ const batchMoveGroupId = computed({
             </el-button>
           </el-tooltip>
 
-          <!-- 提醒中心入口（源 CNB #1684）：一页看全 + 批量改到价 / 跌幅 / 回撤 -->
-          <el-tooltip content="提醒中心" placement="bottom">
-            <el-button
-              circle
-              class="icon-tool-btn"
-              aria-label="提醒中心"
-              @click="emit('open-alert-center')"
-            >
-              <IconifyIconOffline icon="ep:bell" />
-            </el-button>
-          </el-tooltip>
-
           <!-- 实时估值开关：开启 = 品牌色高亮（tooltip「关闭实时估值」），关闭 = 中性弱化 -->
           <el-tooltip :content="toggleBtnText" placement="bottom">
             <el-button
@@ -188,6 +176,13 @@ const batchMoveGroupId = computed({
         </div>
         <!-- 图标组与核心操作之间的细分隔线（design.md 卡片内分割线） -->
         <div class="head-divider" aria-hidden="true" />
+        <!-- 提醒中心入口（源 CNB #1684 二轮）：此前是 28px 的纯图标圆按钮，
+             用户 2026-12-19 反馈「不点击谁能知道这是一个按钮」⇒ 改成**带文字的次级按钮**
+             （与「管理」同档，32px），图标保留但不再是唯一线索。 -->
+        <el-button aria-label="提醒中心" @click="emit('open-alert-center')">
+          <IconifyIconOffline icon="ep:bell" class="mr-1" />
+          提醒中心
+        </el-button>
         <el-button plain @click="toolbar.openSettingsDrawer">
           <IconifyIconOffline icon="ep:setting" class="mr-1" />
           管理
