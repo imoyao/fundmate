@@ -23,8 +23,6 @@ import requests
 from dotenv import load_dotenv
 from loguru import logger
 
-# retry_policy 是兼容导出：test_llm_abort 等既有引用方从本模块取它打桩（PR 的 OCR
-# 失败话术已改走 llm_backup，但导出契约不能断，否则 `llm_module.retry_policy` 失效）。
 from app.services.ai_recognizer import llm_backup, llm_providers, llm_retry, retry_policy, usage_stats  # noqa: F401
 
 # LLMAborted 是**兼容导出**（定义已下沉到 llm_retry）：agent_loop 的 `except llm.LLMAborted`
