@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 批量导入弹窗 · 重构预览</title>
+<style>
+  :root {
+    /* 颜色令牌（源：design.md v2.3.4 / colors.css） */
+    --bg-page: #FDFBF7;
+    --bg-card: #FFFFFF;
+    --bg-soft: #F5F0EB;
+    --bg-hover: #F2EDE8;
+    --bg-muted: #F5F7FA;
+    --brand-100: #FFF5F3;
+    --brand-400: #FABDB0;
+    --brand-700: #E34F38;
+    --brand-solid: #CC3D27;
+    --brand-solid-hover: #A52E1C;
+    --text-primary: #2D2A24;
+    --text-secondary: #6B655C;
+    --text-tertiary-ink: #716A60;
+    --text-disabled: #C9C2B8;
+    --text-inverse: #FFFFFF;
+    --color-danger: #D4364A;
+    --border-light: #F0EBE4;
+    --border-default: #E5DDD4;
+
+    /* 间距 */
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-compact: 16px;
+    --space-standard: 24px;
+
+    /* 圆角 / 阴影 */
+    --radius-sm: 6px;
+    --radius-lg: 16px;
+    --radius-pill: 9999px;
+    --shadow-modal: 0 16px 48px rgba(180, 150, 130, 0.12);
+
+    /* 字体 */
+    --font-sans: Inter, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    --font-mono: "SF Mono", "JetBrains Mono", Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body { height: 100%; }
+
+  body {
+    margin: 0;
+    font-family: var(--font-sans);
+    color: var(--text-primary);
+    background: radial-gradient(circle at 50% 38%, var(--bg-card) 0%, var(--bg-page) 72%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 16px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ── 弹窗外框 ── */
+  .dialog {
+    width: min(720px, calc(100vw - 32px));
+    background: var(--bg-card);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-modal);
+    overflow: hidden;
+    animation: dialog-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  @keyframes dialog-in {
+    from { opacity: 0; transform: translateY(10px) scale(0.99); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  /* ── 标题栏 ── */
+  .dialog__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-standard) var(--space-standard) var(--space-compact);
+    border-bottom: 1px solid var(--border-light);
+  }
+  .dialog__title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 28px;
+    color: var(--text-primary);
+  }
+  .dialog__close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+  .dialog__close:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .dialog__close:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--brand-700);
+  }
+  .dialog__close svg { width: 16px; height: 16px; }
+
+  /* ── 主体 ── */
+  .dialog__body { padding: var(--space-standard); }
+
+  /* 额度通栏：纯文字分层，无背景无边框 */
+  .usage {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    margin-bottom: var(--space-standard);
+  }
+  .usage__icon {
+    align-self: center;
+    display: inline-flex;
+    color: var(--text-tertiary-ink);
+  }
+  .usage__icon svg { width: 15px; height: 15px; }
+  .usage__label { font-size: 13px; color: var(--text-secondary); }
+  .usage__count { font-size: 14px; color: var(--text-secondary); }
+  .usage__count strong {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--brand-700);
+    animation: usage-pop 200ms ease;
+  }
+  @keyframes usage-pop {
+    0%   { transform: scale(1); }
+    50%  { transform: scale(1.18); }
+    100% { transform: scale(1); }
+  }
+
+  /* 分段控制器：default 档 + block，选中态为软按钮 */
+  .segmented {
+    display: flex;
+    gap: 2px;
+    height: 32px;
+    padding: 3px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-pill);
+    background: var(--bg-soft);
+    margin-bottom: var(--space-standard);
+  }
+  .segmented__option {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 26px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+  .segmented__option:hover { color: var(--text-primary); background: var(--bg-hover); }
+  .segmented__option.is-active {
+    background: var(--brand-100);
+    color: var(--brand-700);
+    font-weight: 600;
+  }
+  .segmented__option:hover.is-active { background: var(--brand-100); }
+  .segmented__option:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--brand-700);
+  }
+
+  /* 面板：两个 tab 共用同一外壳与高度，切换只换内容 */
+  .panel { min-height: 240px; }
+  .panel__pane { animation: pane-in 150ms ease-out; }
+  [hidden] { display: none !important; }
+  @keyframes pane-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .panel__pane { animation: none; }
+  }
+
+  /* 图片 tab：与文本域同一外壳高度，虚线拖拽卡 */
+  .upload {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 200px;
+    padding: var(--space-standard);
+    background: var(--bg-soft);
+    border: 1px dashed var(--border-default);
+    border-radius: var(--radius-sm);
+    text-align: center;
+  }
+  .upload__icon {
+    width: 40px;
+    height: 40px;
+    margin-bottom: var(--space-3);
+    color: var(--brand-700);
+  }
+  .upload__text { margin: 0; font-size: 16px; color: var(--text-secondary); }
+  .upload__tip { margin: var(--space-3) 0 0; font-size: 13px; color: var(--text-tertiary-ink); }
+  .upload__hint { margin: var(--space-2) 0 0; font-size: 13px; color: var(--brand-700); }
+
+  /* 格式说明：只留规则 + 示例两层 */
+  .hint { margin-bottom: var(--space-standard); }
+  .hint__line {
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.6;
+    color: var(--text-primary);
+  }
+  .hint__example {
+    margin: var(--space-2) 0 0;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-style: italic;
+    font-variant-numeric: tabular-nums;
+    color: var(--brand-700);
+  }
+
+  /* 文本域 */
+  .textarea {
+    display: block;
+    width: 100%;
+    min-height: 168px;
+    padding: 10px 12px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 14px;
+    line-height: 22px;
+    resize: vertical;
+    transition: box-shadow 200ms ease;
+  }
+  .textarea::placeholder { color: var(--text-disabled); opacity: 1; }
+  .textarea:focus {
+    outline: none;
+    box-shadow: 0 0 0 1px var(--brand-700) inset,
+                0 0 0 3px color-mix(in srgb, var(--brand-400) 40%, transparent);
+  }
+  .textarea__error {
+    margin: var(--space-2) 0 0;
+    font-size: 13px;
+    color: var(--color-danger);
+  }
+
+  /* ── 底栏 ── */
+  .dialog__footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-3);
+    padding: var(--space-standard);
+    border-top: 1px solid var(--border-light);
+  }
+  .btn {
+    height: 40px;
+    padding: 0 24px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    cursor: pointer;
+    transition: transform 120ms ease, background-color 150ms ease;
+  }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--brand-700);
+  }
+  .btn--secondary { background: var(--bg-soft); color: var(--text-primary); }
+  .btn--secondary:hover { background: var(--bg-hover); }
+  .btn--primary { background: var(--brand-solid); color: var(--text-inverse); }
+  .btn--primary:hover:not(:disabled) { background: var(--brand-solid-hover); }
+  .btn--primary:disabled {
+    background: var(--bg-muted);
+    color: var(--text-disabled);
+    cursor: not-allowed;
+  }
+
+  @media (max-width: 640px) {
+    .dialog__footer .btn { flex: 1; padding: 0 12px; }
+    .dialog__body { padding: var(--space-compact); }
+    .dialog__header, .dialog__footer { padding: var(--space-compact); }
+  }
+</style>
+</head>
+<body>
+  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+    <header class="dialog__header">
+      <h2 class="dialog__title" id="dlg-title">AI 批量导入</h2>
+      <button class="dialog__close" type="button" aria-label="关闭" title="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18"/>
+        </svg>
+      </button>
+    </header>
+
+    <div class="dialog__body">
+      <div class="usage">
+        <span class="usage__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3z"/>
+            <path d="M18.5 15l.7 1.8L21 17.5l-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8z"/>
+          </svg>
+        </span>
+        <span class="usage__label">今日 AI 导入额度剩余</span>
+        <span class="usage__count"><strong>29</strong> / 30 次</span>
+      </div>
+
+      <div class="segmented" role="tablist" aria-label="导入方式">
+        <button class="segmented__option" type="button" role="tab" aria-selected="false">上传图片</button>
+        <button class="segmented__option is-active" type="button" role="tab" aria-selected="true">粘贴文本</button>
+      </div>
+
+      <div class="panel">
+        <div class="panel__pane" id="pane-image" hidden>
+          <div class="upload">
+            <svg class="upload__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 16V4m0 0L8 8m4-4 4 4"/><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/>
+            </svg>
+            <p class="upload__text">拖拽图片到此处，或<strong>点击选择</strong></p>
+          </div>
+          <p class="upload__tip">支持券商 / 基金 App 等持仓截图，文件不超过 5MB</p>
+          <p class="upload__hint">高效技巧：可直接 Ctrl+V 粘贴截图</p>
+        </div>
+
+        <div class="panel__pane" id="pane-text">
+          <div class="hint">
+            <p class="hint__line">每行一只，6 位代码，名称选填</p>
+            <p class="hint__example">示例：110011 易方达中小盘</p>
+          </div>
+
+          <textarea class="textarea" id="code-input" rows="8" placeholder="在此粘贴基金/股票代码" aria-label="基金或股票代码"></textarea>
+          <p class="textarea__error" hidden></p>
+        </div>
+      </div>
+    </div>
+
+    <footer class="dialog__footer">
+      <button class="btn btn--secondary" type="button">取消</button>
+      <button class="btn btn--primary" type="button" id="recognize-btn" disabled>开始识别</button>
+    </footer>
+  </section>
+
+  <script>
+    // 分段切换（示意）：选中态软按钮 + 只做 150ms 淡入的面板切换
+    var tabs = document.querySelectorAll('.segmented__option');
+    var input = document.getElementById('code-input');
+    var recognize = document.getElementById('recognize-btn');
+    var panes = document.querySelectorAll('.panel__pane');
+    tabs.forEach(function (tab, index) {
+      tab.addEventListener('click', function () {
+        tabs.forEach(function (t) {
+          t.classList.remove('is-active');
+          t.setAttribute('aria-selected', 'false');
+        });
+        tab.classList.add('is-active');
+        tab.setAttribute('aria-selected', 'true');
+        var name = index === 0 ? 'image' : 'text';
+        panes.forEach(function (p) {
+          p.hidden = p.id !== 'pane-' + name;
+        });
+        var active = document.getElementById('pane-' + name);
+        active.classList.remove('panel__pane');
+        void active.offsetWidth; // 强制回流，重启 CSS 动画
+        active.classList.add('panel__pane');
+        if (name === 'text') {
+          input.focus();
+        }
+        recognize.disabled = input.value.trim() === '';
+      });
+    });
+    input.addEventListener('input', function () {
+      recognize.disabled = input.value.trim() === '';
+      var err = document.querySelector('.textarea__error');
+      if (err) err.hidden = true;
+    });
+  </script>
+</body>
+</html>
