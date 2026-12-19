@@ -24,8 +24,8 @@ from app.core.database import init_db, teardown_request_session  # noqa: E402
 from app.core.db_factory import validate_supabase_project_alignment  # noqa: E402
 from app.core.exceptions import ErrorCode, SBException  # noqa: E402
 from app.core.instance_guard import enforce_web_instance_or_exit  # noqa: E402
-from app.domains.agent.views import agent_bp  # noqa: E402
 from app.domains.agent.llm_config_views import llm_config_bp  # noqa: E402
+from app.domains.agent.views import agent_bp  # noqa: E402
 from app.domains.assets.views import bp as assets_bp  # noqa: E402
 from app.domains.auth.views import auth_bp  # noqa: E402
 from app.domains.dividends.views import dividends_bp  # noqa: E402

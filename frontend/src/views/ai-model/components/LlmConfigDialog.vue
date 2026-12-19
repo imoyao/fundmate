@@ -6,7 +6,7 @@
   <el-dialog
     v-model="visible"
     :title="isEdit ? '编辑自定义模型' : '新增自定义模型'"
-    width="560px"
+    :width="'var(--dialog-width-form)'"
     destroy-on-close
   >
     <el-form label-position="top" @submit.prevent>
@@ -103,7 +103,7 @@ import {
   type AgentLlmConfig,
   type LlmConfigUpdatePayload
 } from "@/api/agentLlm";
-import { extractLlmError } from "../useAgentModels";
+import { extractLlmError } from "../../agent/useAgentModels";
 
 defineOptions({ name: "LlmConfigDialog" });
 

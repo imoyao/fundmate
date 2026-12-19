@@ -157,6 +157,13 @@ function isCustomActive(id: number): boolean {
   );
 }
 
+function isFreeActive(model: string): boolean {
+  return (
+    selection.value.kind === "openrouter_free" &&
+    selection.value.model_id === model
+  );
+}
+
 function goAgent(): void {
   void router.push("/agent");
 }
