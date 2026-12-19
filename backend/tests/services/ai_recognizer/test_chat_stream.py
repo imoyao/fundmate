@@ -178,7 +178,9 @@ def test_event_order_meta_blocks_turn(stream_env):
     stream_env['gate'].set()
     raw, events = _run()
     assert [e[0] for e in events] == ['meta', 'block', 'block', 'turn']
-    assert events[0][1] == {'session_id': 'sess-stream-1'}
+    # meta 首帧：会话 id + agent 档模型名（#3759）。用量不在这里——它要等这一轮跑完
+    # 才存在，故只随 turn 事件到（见 chat_stream 模块注释的事件协议表）。
+    assert events[0][1] == {'session_id': 'sess-stream-1', 'model': chat_stream.meta_model()}
     assert events[1][1] == {'type': 'summary', 'text': '结论'}
     # turn 是权威结果：完整一轮信封
     assert events[-1][1]['type'] == 'result'

@@ -17,8 +17,11 @@
 事件协议（前端按 ``event`` 分派；``data`` 恒为 JSON 对象）
 ------------------------------------------------------
 ============  ==========================================================
-``meta``      ``{session_id}``——**第一个**事件。首轮新建会话时客户端
-              此时才知道会话 id（否则中途失败就丢了对话上下文）。
+``meta``      ``{session_id, model}``——**第一个**事件。首轮新建会话时客户端
+              此时才知道会话 id（否则中途失败就丢了对话上下文）。``model`` 是
+              agent 档的模型名（读配置即可得，与 turn 里那个同值）。
+              ⚠️ **用量不在这里**（#3759）：``usage`` / ``latency_ms`` 要等这一轮
+              跑完才存在，提前写进 meta 只能是 0 或瞎猜——它们随 ``turn`` 事件到。
 ``block``     ``{type, text}``——已定稿的叙事小节（``summary`` /
               ``text`` / ``risk``）。结论块先到，这就是流式的收益。
 ``thinking``  ``{type: "thinking", text}``——模型思考增量（句级、已过护栏，
@@ -71,6 +74,16 @@ KEEPALIVE_SECONDS = 15.0
 
 # 队列结束哨兵（用对象身份区分，不能用 None——事件字典本身不会是 None）
 _SENTINEL = object()
+
+
+def meta_model() -> str:
+    """agent 档模型名（meta 事件的静态元数据）；缺配置时返回空串，不抛错。"""
+    from app.services.ai_recognizer import llm, llm_providers
+
+    try:
+        return llm_providers.agent_model_name(llm.ARK_MODEL_AGENT)
+    except Exception:  # noqa: BLE001 — 展示元数据，取不到就当没有
+        return ''
 
 
 def encode_sse(event: dict) -> str:
@@ -158,7 +171,7 @@ def stream_chat_turn(
     def _emit_meta(sid: str) -> None:
         """会话行就绪即发 META：首轮新建会话时客户端此刻才知道 session_id。"""
         state['session_id'] = sid
-        events.put({'event': EVENT_META, 'data': {'session_id': sid}})
+        events.put({'event': EVENT_META, 'data': {'session_id': sid, 'model': meta_model()}})
 
     def _worker() -> None:
         """工作线程：开会话 → 跑一轮 → 提交 → 产出终态事件。"""

@@ -1,5 +1,5 @@
 <!--
-  消息底部的「历史回答 + 动作条」组合（#3760）。
+  消息底部的「历史回答 + 动作条」组合（#3760；动作条含 #3757 复制 / #3758 赞踩 / #3760 重新生成）。
 
   为什么合成一个组件：`AgentMessageItem.vue` 已 387 行、贴着 check_vue_size 的 400 行
   门禁；两件事都挂在同一条消息的底部、拿的是同一份 message，合成一处既不顶破门禁，
@@ -15,6 +15,9 @@
       :text="copyText"
       :regeneratable="regeneratable"
       :disabled="disabled"
+      :message-id="message.id"
+      :session-id="sessionId"
+      :feedbackable="feedbackable"
       @regenerate="emit('regenerate')"
     />
   </div>
@@ -36,8 +39,17 @@ const props = withDefaults(
     regeneratable?: boolean;
     /** 思考中禁用重新生成 */
     disabled?: boolean;
+    /** 所属会话 id（#3758）：反馈提交要带它做归属校验 */
+    sessionId?: string | null;
+    /** 是否展示赞踩（仅 assistant 消息） */
+    feedbackable?: boolean;
   }>(),
-  { regeneratable: false, disabled: false }
+  {
+    regeneratable: false,
+    disabled: false,
+    sessionId: null,
+    feedbackable: false
+  }
 );
 
 const emit = defineEmits<{ (e: "regenerate"): void }>();

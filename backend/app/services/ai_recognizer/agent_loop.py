@@ -65,6 +65,7 @@ from app.services.ai_recognizer import (
     tool_budget,
     tool_errors,
     turn_messages,
+    turn_usage,
 )
 from app.services.ai_recognizer.key_facts import maintain_key_facts, merge_key_facts, normalize_key_facts
 from app.services.ai_recognizer.narrative_blocks import parse_narrative_blocks
@@ -914,7 +915,7 @@ def _run_agent_impl(
     # 本轮编号（取消会把 turn_count 还原，故 trace 要显式记「第几轮被取消」）
     attempt_turn = (session.turn_count or 0) + 1
     # S4（#1736）：本轮 LLM token / 上游耗时汇总（决策 + 叙事，含重试）
-    usage = {'tokens': 0}
+    usage = {'tokens': 0, 'cached': 0}
 
     # G4 轮次闸（软化，2026-12-02）：超限不再封死会话——轮次照常 +1（观测指标），本轮压缩强制执行；防打转由 loop_guard 兜底
     turns = session.turn_count or 0
@@ -952,17 +953,12 @@ def _run_agent_impl(
         cancel_check=cancel_check,
     )
     if early is not None:
-        return early
+        return turn_usage.attach(early, ctx)
 
     # 检查点②：工具执行完成后、叙事 LLM 前——工具可能耗时数秒到数十秒，这是主取消窗口
     cancelled = ctx.cancel_checkpoint(cancel_check)
     if cancelled:
-        return cancelled
+        return turn_usage.attach(cancelled, ctx)
 
-    return _narrative_tail(
-        ctx,
-        llm_call=llm_call,
-        user_input=user_input,
-        on_block=on_block,
-        cancel_check=cancel_check,
-    )
+    out = _narrative_tail(ctx, llm_call=llm_call, user_input=user_input, on_block=on_block, cancel_check=cancel_check)
+    return turn_usage.attach(out, ctx)

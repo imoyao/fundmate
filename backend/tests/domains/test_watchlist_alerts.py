@@ -288,3 +288,51 @@ def test_quote_window_high_limits_false_positive(client, db):
     db.flush()
 
     assert svc.refresh_alerts(db, 1)['created'] == 0
+
+
+# ── 提醒中心一览（源 CNB #1684） ──
+
+
+def test_alerts_overview_lists_all_items_with_rules_and_quote(client, db):
+    """overview = 全部自选（含未设规则的）+ 规则 + 生效口径 + 最新报价；只读不扫描。"""
+    item = _make_item(db)
+    db.add(WatchlistAlert(item_id=item.id, alert_type='PRICE_UP', threshold_value=1500.0))
+    _make_prices(db, closes=(('2026-11-06', 1600.0), ('2026-11-07', 1520.0)))
+    db.flush()
+
+    resp = client.get(f'{BASE}/alerts/overview/')
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    assert len(data['items']) == 1
+    row = data['items'][0]
+    assert row['item']['symbol'] == 'SH600519'
+    assert row['has_quote'] is True
+    assert row['quote']['latest'] == 1520.0
+    assert row['quote']['as_of'] == '2026-11-07'
+    assert [r['alert_type'] for r in row['rules']] == ['PRICE_UP']
+    assert row['effective']['CHANGE_PCT']['source'] == 'off'
+    assert 'defaults' in data and 'settings' in data
+    # 只读：不触发扫描（没有通知产生、规则未被停用）
+    assert db.query(Notification).count() == 0
+    assert db.query(WatchlistAlert).one().is_active is True
+
+
+def test_alerts_overview_is_family_scoped(client, db):
+    """他家庭的自选不出现在本人 overview 里。"""
+    _make_item(db, symbol='SH600519', family_id=1)
+    _make_item(db, symbol='SZ000001', name='平安银行', family_id=2)
+    resp = client.get(f'{BASE}/alerts/overview/')
+    assert resp.status_code == 200
+    symbols = [row['item']['symbol'] for row in resp.get_json()['data']['items']]
+    assert symbols == ['SH600519']
+
+
+def test_alerts_overview_marks_no_quote_type(client, db):
+    """经理/投顾组合没有行情：has_quote=False，报价字段为 null（不拿 0 兜底）。"""
+    db.add(WatchlistItem(symbol='MGR_0001', name='某经理', family_id=1, asset_type='manager', venue='', market=''))
+    db.commit()
+    resp = client.get(f'{BASE}/alerts/overview/')
+    assert resp.status_code == 200
+    row = resp.get_json()['data']['items'][0]
+    assert row['has_quote'] is False
+    assert row['quote']['latest'] is None

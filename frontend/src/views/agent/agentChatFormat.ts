@@ -11,7 +11,8 @@ import type {
   AgentBlock,
   AgentTableColumnKind,
   AgentTextBlock,
-  AgentTurn
+  AgentTurn,
+  AgentTurnUsage
 } from "@/api/agent";
 import { formatAmount } from "@/utils/currency";
 
@@ -49,6 +50,17 @@ export type ChatMessage = {
    * 否则权威结果一到面板就整块消失（见 useAgentChat 的 onTurn）。
    */
   thinking?: string;
+  /**
+   * 本轮用量（#3759）：token 数 + 命中缓存的 token 数。
+   * 服务端信封没给时**整个字段缺省**（不是 {tokens: 0}）——展示层据此留空、不显示 0。
+   */
+  usage?: AgentTurnUsage;
+  /** 当前会话累计 token（含本轮，服务端按 agent_trace 求和） */
+  sessionTokens?: number;
+  /** 本轮实际使用的模型名 */
+  model?: string;
+  /** 本轮上游耗时合计 ms */
+  latencyMs?: number;
 };
 
 /**
@@ -77,12 +89,14 @@ export function turnToMessage(turn: AgentTurn): ChatMessageDraft {
     turn.variants.length
       ? turn.variants.map(v => stripEmoji(String(v)))
       : undefined;
+  const meta = usageMetaOf(turn);
   if (turn.type === "error") {
     return {
       role: "error",
       content: stripEmoji(turn.content),
       serverId,
-      variants
+      variants,
+      ...meta
     };
   }
   if (turn.type === "result") {
@@ -95,7 +109,8 @@ export function turnToMessage(turn: AgentTurn): ChatMessageDraft {
           ? sanitizeBlocks(turn.blocks)
           : undefined,
       serverId,
-      variants
+      variants,
+      ...meta
     };
   }
   // clarify / cancelled：纯文本
@@ -103,8 +118,57 @@ export function turnToMessage(turn: AgentTurn): ChatMessageDraft {
     role: "assistant",
     content: stripEmoji(turn.content),
     serverId,
-    variants
+    variants,
+    ...meta
   };
+}
+
+/**
+ * 信封上的用量元数据 → 展示层字段（#3759，纯函数）。
+ *
+ * 为什么要逐字段判 valid 而不是整块照搬：服务端字段是可选的（零模型调用的轮次
+ * 没有），而 `0` 与「没有」在展示口径上不同——这里只收**非负整数**，其余一律
+ * 省略，前端因此不会渲染出「本轮 0 tokens」这种假数字。
+ */
+function usageMetaOf(turn: AgentTurn): Partial<ChatMessageDraft> {
+  const out: Partial<ChatMessageDraft> = {};
+  const usage = turn.usage;
+  // tokens <= 0 视同「没有数据」：上游没回 usage 时服务端只能给 0，渲染成
+  // 「本轮 0 tokens」是假数字（那一轮其实可能烧了 token，只是我们没拿到数）。
+  if (usage && Number.isFinite(usage.tokens) && usage.tokens > 0) {
+    out.usage = {
+      tokens: usage.tokens,
+      cached:
+        Number.isFinite(usage.cached) && usage.cached >= 0 ? usage.cached : 0
+    };
+  }
+  if (typeof turn.model === "string" && turn.model) out.model = turn.model;
+  if (typeof turn.latency_ms === "number" && turn.latency_ms >= 0) {
+    out.latencyMs = turn.latency_ms;
+  }
+  if (typeof turn.session_tokens === "number" && turn.session_tokens >= 0) {
+    out.sessionTokens = turn.session_tokens;
+  }
+  return out;
+}
+
+/**
+ * 用量小字（#3759）：「本轮 X tokens · 本次会话 Y tokens」。
+ *
+ * 无数据 ⇒ 返回空串（调用方据此不渲染那一行）：**不显示 0**——「本轮 0 token」
+ * 与「这一轮没有用量数据」是两件事，前者会让人以为模型白答了。
+ * 千分位用 `toLocaleString("zh-CN")`：与全站金额口径同源，8 500 比 8500 好读。
+ */
+export function usageNoteText(
+  usage?: AgentTurnUsage,
+  sessionTokens?: number
+): string {
+  if (!usage || !Number.isFinite(usage.tokens) || usage.tokens <= 0) return "";
+  const round = usage.tokens.toLocaleString("zh-CN");
+  if (typeof sessionTokens !== "number" || !Number.isFinite(sessionTokens)) {
+    return `本轮 ${round} tokens`;
+  }
+  return `本轮 ${round} tokens · 本次会话 ${sessionTokens.toLocaleString("zh-CN")} tokens`;
 }
 
 /**

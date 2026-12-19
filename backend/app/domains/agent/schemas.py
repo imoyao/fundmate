@@ -4,7 +4,7 @@
 # File : schemas.py
 """账本精灵对话请求 schema（#1121 S1；S2 演进为服务端权威会话）."""
 
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -102,3 +102,16 @@ class AgentCancelRequest(BaseModel):
         if not (self.session_id or '').strip() and not (self.turn_id or '').strip():
             raise ValueError('session_id 与 turn_id 至少要给一个')
         return self
+
+
+class AgentFeedbackRequest(BaseModel):
+    """POST /api/agent/feedback/ 请求体（#3758 P1：二元赞踩，不收文字原因）.
+
+    ``session_id`` 必有且必须归属当前用户（越权 / 不存在一律 404，与 chat 同口径）；
+    ``message_id`` 是前端 ChatMessage.id（#3757 起稳定，流式替换与历史回放都不换）。
+    ``rating`` 只认 like / dislike —— 二元即用户拍板的全部范围，量表与文字原因都不做。
+    """
+
+    session_id: str = Field(..., min_length=1, max_length=36, description='所属会话 id')
+    message_id: str = Field(..., min_length=1, max_length=64, description='消息稳定 id（前端分配）')
+    rating: Literal['like', 'dislike'] = Field(..., description='二元评价：like / dislike')

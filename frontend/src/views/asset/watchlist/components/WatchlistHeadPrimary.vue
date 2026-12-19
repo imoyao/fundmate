@@ -29,6 +29,8 @@ const emit = defineEmits<{
   (e: "toggle-realtime"): void;
   /** 自选体检入口 → 页面 router.push（保持本组件纯展示 + 事件转发） */
   (e: "open-checkup"): void;
+  /** 提醒中心入口（源 CNB #1684）→ 页面 router.push */
+  (e: "open-alert-center"): void;
 }>();
 
 // 状态注入模式：toolbar 内部 ref 经 computed get/set 桥接双向绑定（v-model）
@@ -156,6 +158,18 @@ const batchMoveGroupId = computed({
               @click="emit('open-checkup')"
             >
               <IconifyIconOffline icon="ep:data-analysis" />
+            </el-button>
+          </el-tooltip>
+
+          <!-- 提醒中心入口（源 CNB #1684）：一页看全 + 批量改到价 / 跌幅 / 回撤 -->
+          <el-tooltip content="提醒中心" placement="bottom">
+            <el-button
+              circle
+              class="icon-tool-btn"
+              aria-label="提醒中心"
+              @click="emit('open-alert-center')"
+            >
+              <IconifyIconOffline icon="ep:bell" />
             </el-button>
           </el-tooltip>
 

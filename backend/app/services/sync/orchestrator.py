@@ -97,6 +97,7 @@ from app.services.sync.jobs.securities_backfill_job import SecuritiesBackfillJob
 from app.services.sync.jobs.security_industry_map_job import SecurityIndustryMapSyncJob
 from app.services.sync.jobs.stock_list_job import StockListSyncJob
 from app.services.sync.jobs.strategy_signal_job import StrategySignalJob
+from app.services.sync.jobs.watchlist_alert_job import WatchlistAlertJob
 from app.services.sync.target_guard import require_targets
 from app.services.thermometer.jobs import TemperatureJob
 
@@ -235,6 +236,9 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
         ('strategy_signal', []),
         # 国家队信号订阅（fundfof T+1 外部源 → 站内提醒）：目标池自订阅表，targets 空。
         ('nt_signal', []),
+        # 自选提醒扫描（源 CNB #1684）：到价 / 单日跌幅 / 回撤 → 站内提醒。目标池自
+        # 家庭表，targets 空；只读行情、不改账面值，故排在 `asset_snapshot` 之前。
+        ('watchlist_alert', []),
         # #1182：资产快照落账放本梯队末尾，确保前面的净值/行情已刷新，快照取到最新值
         ('asset_snapshot', []),
         # ── 第二梯队：探市 / 指数快照（读库即回的数据底座）──
@@ -483,6 +487,10 @@ class DataSyncOrchestrator:
         # 国家队信号订阅：外部 T+1 源（共享拉一次）+ 逐家庭扫描投递，目标池自订阅表，
         # 不吃 resolve_targets()，targets 被忽略；逐家庭独立 commit。
         self.jobs['nt_signal'] = NtSignalJob(self.db)
+        # 自选提醒扫描（源 CNB #1684）：纯本地（读库内行情 + 规则）写站内通知，零外部请求；
+        # 目标池自家庭表（user 域），不吃 resolve_targets()，targets 被忽略；逐家庭独立
+        # commit。此前扫描只挂在 `GET /api/watchlist/alerts/`（前端零调用方）⇒ 永不触发。
+        self.jobs['watchlist_alert'] = WatchlistAlertJob(self.db)
         # 港股名录补录：纯本地从 fund_holdings + watchlist 抽港股候选写 securities，
         # 零外部请求、自扫目标池；必须在 price_history 之前有记录（否则港股行情被跳过）。
         self.jobs['hk_security'] = HKSecuritySyncJob(self.db)

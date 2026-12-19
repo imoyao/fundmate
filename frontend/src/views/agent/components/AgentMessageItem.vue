@@ -76,20 +76,25 @@
         {{ message.content }}
       </div>
 
-      <div v-if="message.data" class="msg__metrics">
-        <div v-for="(val, key) in message.data" :key="key" class="msg__metric">
-          <span class="msg__metric-key">{{ key }}</span>
-          <span class="msg__metric-val">{{ String(val) }}</span>
-        </div>
-      </div>
+      <AgentMessageMetrics v-if="message.data" :data="message.data" />
 
-      <!-- 底部组合（#3757 复制 / #3760 历史回答 + 重新生成）：空消息不摆一个点不动的按钮；
-           思考态在 v-else 分支外 -->
+      <!-- 用量小字（#3759）：本轮 + 本次会话；无数据时整条不渲染（不显示 0） -->
+      <AgentMessageUsage
+        v-if="message.usage"
+        :usage="message.usage"
+        :session-tokens="message.sessionTokens"
+      />
+
+      <!-- 底部组合（#3757 复制 / #3758 赞踩 / #3760 历史回答 + 重新生成）：
+           空消息不摆一排点不动的按钮；思考态在 v-else 分支外 -->
       <AgentMessageFooter
         v-if="hasFooter"
         :message="message"
         :regeneratable="regeneratable"
         :disabled="busy"
+        :message-id="message.id"
+        :session-id="sessionId"
+        :feedbackable="feedbackable"
         @regenerate="emit('regenerate')"
       />
     </template>
@@ -102,6 +107,8 @@ import { MagicStick, WarningFilled } from "@element-plus/icons-vue";
 import { cellClass, formatCell, roleLabel } from "../agentChatFormat";
 import type { ChatMessage } from "../agentChatFormat";
 import AgentMessageFooter from "./AgentMessageFooter.vue";
+import AgentMessageMetrics from "./AgentMessageMetrics.vue";
+import AgentMessageUsage from "./AgentMessageUsage.vue";
 import AgentThinkingPanel from "./AgentThinkingPanel.vue";
 
 defineOptions({ name: "AgentMessageItem" });
@@ -116,8 +123,16 @@ const props = withDefaults(
     regeneratable?: boolean;
     /** 有一轮在跑（#3760）：重新生成按钮禁用——思考中点了没意义 */
     busy?: boolean;
+    /** 所属会话 id（#3758）：反馈提交要带它做归属校验；未落库前可为空 */
+    sessionId?: string | null;
   }>(),
-  { message: null, pending: false, regeneratable: false, busy: false }
+  {
+    message: null,
+    pending: false,
+    regeneratable: false,
+    busy: false,
+    sessionId: null
+  }
 );
 
 const emit = defineEmits<{ (e: "regenerate"): void }>();
@@ -145,10 +160,21 @@ const icon = computed(() =>
   role.value === "error" ? WarningFilled : MagicStick
 );
 
+/** 赞踩只对 assistant 消息给出：问「答得好不好」，提问与错误气泡不在评价范围 */
+const feedbackable = computed(() => props.message?.role === "assistant");
+
 /** 底部组合（历史回答 + 动作条）是否出现：空消息不摆一排点不动的按钮 */
 const hasFooter = computed(() => {
   const m = props.message;
-  return !!m && !!(m.content || m.blocks?.length || m.variants?.length);
+  return (
+    !!m &&
+    !!(
+      m.content ||
+      m.blocks?.length ||
+      m.variants?.length ||
+      feedbackable.value
+    )
+  );
 });
 </script>
 
@@ -348,34 +374,6 @@ const hasFooter = computed(() => {
   margin: var(--space-2) 0 0;
   font-size: var(--text-label);
   color: var(--text-tertiary);
-}
-
-.msg__metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: 2px;
-}
-
-.msg__metric {
-  display: inline-flex;
-  gap: 6px;
-  align-items: baseline;
-  padding: 4px 12px;
-  font-size: var(--text-small);
-  background-color: var(--bg-subtle);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-}
-
-.msg__metric-key {
-  color: var(--text-tertiary);
-}
-
-.msg__metric-val {
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
 }
 
 @keyframes chat-ellipsis {

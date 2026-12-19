@@ -107,6 +107,7 @@
                 v-for="m in messages"
                 :key="m.id"
                 :message="m"
+                :session-id="sessionId"
                 :regeneratable="m.id === lastAssistantId && !!m.serverId"
                 :busy="pending"
                 @regenerate="regenerate"
