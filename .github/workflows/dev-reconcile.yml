@@ -26,6 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: dev
           fetch-depth: '0'
           token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-python@v6
