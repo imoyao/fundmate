@@ -287,6 +287,48 @@ export function ruleChipText(
   return `${label} ${value}${suffix}`;
 }
 
+/**
+ * 列表默认**只看已设提醒**的标的（用户 2026-12-19：「只显示已配置预警项」）。
+ * 全部自选是一档可切换的视图，不是默认——500 只自选铺开时，真正在盯的那 4 条
+ * 会被淹没，用户第一眼看到的是「没有入口」。
+ */
+export type AlertListFilter = "configured" | "all";
+
+export function isConfiguredRow(row: {
+  rules: WatchlistAlertRule[];
+  effective: AlertEffectiveSummary;
+}): boolean {
+  return summarizeRules(row.rules, row.effective).length > 0;
+}
+
+export function filterAlertRows<
+  T extends { rules: WatchlistAlertRule[]; effective: AlertEffectiveSummary }
+>(rows: T[], filter: AlertListFilter): T[] {
+  return filter === "configured" ? rows.filter(isConfiguredRow) : rows;
+}
+
+/** 配额（源 CNB #1684）：免费 10 条、付费不限。`limit=null` 即不限。 */
+export interface AlertQuotaLike {
+  used: number;
+  limit: number | null;
+  remaining: number | null;
+  is_paid: boolean;
+}
+
+/** 「已用 3 / 10 条 · 免费版上限，开通后不限」；付费家庭写「已设 3 条 · 不限条数」。 */
+export function quotaText(quota: AlertQuotaLike | null | undefined): string {
+  if (!quota) return "";
+  if (quota.limit == null) return `已设 ${quota.used} 条 · 不限条数`;
+  return `已用 ${quota.used} / ${quota.limit} 条 · 免费版上限，开通后不限`;
+}
+
+/** 还能不能新增一条（`limit=null` 不限 ⇒ 恒可）。 */
+export function canAddAlert(quota: AlertQuotaLike | null | undefined): boolean {
+  if (!quota) return true;
+  if (quota.limit == null) return true;
+  return quota.used < quota.limit;
+}
+
 /** 一条待保存的规则（编辑器 → 页面 → API 的同一形状） */
 export interface AlertRuleDraft {
   alertType: WatchlistAlertType;

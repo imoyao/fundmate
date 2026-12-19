@@ -1,7 +1,8 @@
 /**
  * 提醒中心取数与页面状态（源 CNB #1684）。
  *
- * 三件事分开：① 拉一览（只读，不触发扫描）② 改家庭默认 ③ 改单标的规则。
+ * 四件事分开：① 拉一览（只读，不触发扫描）② 改家庭默认 ③ 改单标的规则
+ * ④ 添加预警（选一只不在自选里的标的 → 先入自选再设规则）。
  * 写动作成功后**重拉一次**（家庭默认改了会影响所有「沿用默认」的标的，前端不复算）。
  */
 import { computed, reactive, ref } from "vue";
@@ -11,20 +12,28 @@ import {
   updateAlertSettings,
   upsertItemAlert,
   type WatchlistAlertOverviewRow,
+  type WatchlistAlertQuota,
   type WatchlistAlertType,
   type WatchlistMagnitudeType
 } from "@/api/watchlistAlerts";
-import { summarizeRules } from "../alertCenterModel";
+import { createWatchlistItem } from "@/api/watchlist";
+import {
+  filterAlertRows,
+  isConfiguredRow,
+  type AlertListFilter
+} from "../alertCenterModel";
 
 export function useAlertCenter() {
   const rows = ref<WatchlistAlertOverviewRow[]>([]);
   const loading = ref(false);
   const saving = ref(false);
   const failed = ref(false);
-  /** 只看「已设提醒」的标的（默认 = 全部自选都列，没设过的也能在这里就地设） */
-  const onlyConfigured = ref(false);
+  /** 列表筛选：**默认只看已设提醒**（用户 2026-12-19：「只显示已配置预警项」） */
+  const listFilter = ref<AlertListFilter>("configured");
   /** 已展开的标的 id 集合（`item.id`） */
   const expanded = ref<number[]>([]);
+  /** 条数配额（免费 10 条 / 付费不限），后端随 overview 下发 */
+  const quota = ref<WatchlistAlertQuota | null>(null);
 
   /** 家庭默认草稿（两个幅度类；到价是逐标的，不在默认里） */
   const family = reactive({
@@ -33,15 +42,16 @@ export function useAlertCenter() {
   });
 
   const configuredCount = computed(
-    () =>
-      rows.value.filter(r => summarizeRules(r.rules, r.effective).length > 0)
-        .length
+    () => rows.value.filter(isConfiguredRow).length
   );
 
   const visibleRows = computed(() =>
-    onlyConfigured.value
-      ? rows.value.filter(r => summarizeRules(r.rules, r.effective).length > 0)
-      : rows.value
+    filterAlertRows(rows.value, listFilter.value)
+  );
+
+  /** 添加预警的回填池：**还没有任何生效规则**的自选（添加弹窗「自选」页签用） */
+  const alertlessRows = computed(() =>
+    rows.value.filter(r => !isConfiguredRow(r))
   );
 
   function fillFamilyFrom(
@@ -71,6 +81,7 @@ export function useAlertCenter() {
     try {
       const { data } = await getAlertOverview();
       rows.value = data.items;
+      quota.value = data.quota ?? null;
       fillFamilyFrom(data.settings);
     } catch {
       failed.value = true;
@@ -145,19 +156,50 @@ export function useAlertCenter() {
     }
   }
 
+  /**
+   * 添加预警第 1 步：把一只**还没在自选里**的标的加进自选（规则挂在自选行上，
+   * 没有自选行就没有 `item_id` 可挂）。已存在则不发请求，直接返回。
+   */
+  async function ensureWatchlistItem(payload: {
+    symbol: string;
+    name?: string;
+    asset_type?: string;
+    market?: string;
+    venue?: string;
+  }): Promise<boolean> {
+    const existed = rows.value.some(r => r.item.symbol === payload.symbol);
+    if (existed) {
+      await load();
+      return true;
+    }
+    saving.value = true;
+    try {
+      await createWatchlistItem(payload);
+      await load();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      saving.value = false;
+    }
+  }
+
   return {
     rows,
     family,
     loading,
     saving,
     failed,
-    onlyConfigured,
+    listFilter,
     expanded,
+    quota,
     configuredCount,
     visibleRows,
+    alertlessRows,
     load,
     saveFamilyDefaults,
     saveItemRule,
-    setRuleActive
+    setRuleActive,
+    ensureWatchlistItem
   };
 }

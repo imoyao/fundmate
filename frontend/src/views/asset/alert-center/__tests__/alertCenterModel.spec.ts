@@ -6,6 +6,10 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  canAddAlert,
+  filterAlertRows,
+  isConfiguredRow,
+  quotaText,
   distanceOf,
   drawdownDistance,
   hasAnyRule,
@@ -249,5 +253,53 @@ describe("ruleChipText / sourceLabel", () => {
     expect(sourceLabel("item")).toBe("自设");
     expect(sourceLabel("family")).toBe("沿用默认");
     expect(sourceLabel("off")).toBe("未启用");
+  });
+});
+
+describe("默认只看已设提醒（源 CNB #1684 二轮）", () => {
+  const configured = {
+    rules: [rule("PRICE_UP", 110)],
+    effective: effOff
+  };
+  const empty = { rules: [], effective: effOff };
+
+  it("isConfiguredRow：有生效规则才算已设提醒（含沿用家庭默认的幅度类）", () => {
+    expect(isConfiguredRow(configured)).toBe(true);
+    expect(isConfiguredRow(empty)).toBe(false);
+  });
+
+  it("filterAlertRows：configured 只留已设提醒，all 全留", () => {
+    const rows = [configured, empty];
+    expect(filterAlertRows(rows, "configured")).toHaveLength(1);
+    expect(filterAlertRows(rows, "all")).toHaveLength(2);
+  });
+});
+
+describe("提醒条数配额（免费 10 条 / 付费不限）", () => {
+  it("免费家庭：文案写明已用/上限并提示开通后不限", () => {
+    const text = quotaText({
+      used: 3,
+      limit: 10,
+      remaining: 7,
+      is_paid: false
+    });
+    expect(text).toContain("3 / 10");
+    expect(text).toContain("开通后不限");
+  });
+
+  it("付费家庭（limit=null）：文案写「不限条数」，且恒可新增", () => {
+    const paid = { used: 99, limit: null, remaining: null, is_paid: true };
+    expect(quotaText(paid)).toContain("不限条数");
+    expect(canAddAlert(paid)).toBe(true);
+  });
+
+  it("canAddAlert：到上限即不可再加；缺配额（null）时不拦", () => {
+    expect(
+      canAddAlert({ used: 9, limit: 10, remaining: 1, is_paid: false })
+    ).toBe(true);
+    expect(
+      canAddAlert({ used: 10, limit: 10, remaining: 0, is_paid: false })
+    ).toBe(false);
+    expect(canAddAlert(null)).toBe(true);
   });
 });

@@ -78,7 +78,6 @@ function onSave(payload: AlertRuleDraft[]) {
       <div class="aic-head__meta">
         <span class="aic-head__quote">{{ quoteLine }}</span>
         <el-button
-          size="small"
           plain
           :aria-expanded="expanded"
           @click="emit('toggle-expand')"
