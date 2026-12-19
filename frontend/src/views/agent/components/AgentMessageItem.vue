@@ -357,7 +357,9 @@ const hasFooter = computed(() => {
        滚动容器，表头的 `position: sticky; top: 0` 相对它定位，而它自己不纵向滚动，
        永远不动。要救表头就得放弃横向滚动容器，代价更大，不做。
        横向才是真实痛点：列多时整表必须横滑，滑走首列后就认不出哪行是哪只标的。
-       背景色必须不透明：贴住的单元格下面有正在滑过的内容。 */
+       背景色必须不透明：贴住的单元格下面有正在滑过的内容。
+       本处首列横向钉住（left:0），非表头纵向吸顶（top:0）。
+       sticky-table-allow：guard_sticky_table 拦的表头 sticky 被 overflow-x 截断失效与本处无关。 */
     position: sticky;
     left: 0;
     z-index: 1;
