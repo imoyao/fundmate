@@ -38,6 +38,8 @@ from app.services.ai_recognizer import (
     guards,
     session_purge,
     session_store,
+    turn_messages,
+    turn_regenerate,
 )
 from app.services.ai_recognizer.agent_loop import run_agent
 from app.services.ai_recognizer.capability_catalog import (
@@ -78,8 +80,10 @@ def agent_chat():
             # 首条输入即历史栏标题（只在新建会话时生效，见 session_store 注释）
             first_message=payload.message,
         )
+        # 重新生成（#3760）：摘掉最后一条、按它的用户原话重跑，旧回答进历史分支（见 turn_regenerate）
+        plan = turn_regenerate.begin(session_row, payload.regenerate_id) if payload.regenerate_id else None
         out = run_agent(
-            user_input=payload.message,
+            user_input=plan.user_text if plan else payload.message,
             session=session_row,
             # P1：服务端权威上下文，工具参数中的 family_id 只认这里，候选值一律被覆盖。
             # visible_ledger_ids（#3246 / D127）：可见账户集合也由服务端给，带它之后
@@ -100,6 +104,7 @@ def agent_chat():
             # 视图只把「提交这一动作」作为回调交出去，自己不 commit。
             checkpoint=db.commit,
         )
+        out = turn_regenerate.finish(session_row, plan, out)
     return jsonify({'data': out, 'message': 'ok'})
 
 
@@ -132,7 +137,10 @@ def agent_chat_stream():
     with database.user_session() as db:
         # 越权 / 不存在的会话 → 404（流开始前，与 /chat/ 同口径）
         if payload.session_id:
-            session_store.get_owned(db, session_id=payload.session_id, user_id=user_id)
+            row = session_store.get_owned(db, session_id=payload.session_id, user_id=user_id)
+            # 重新生成的目标校验也在流开始前（流一旦开始就改不了状态码，与闸门同一条纪律）
+            if payload.regenerate_id:
+                turn_messages.regenerate_index(row.messages, payload.regenerate_id)
         family_id = get_family_id()
         visible_ledger_ids = sorted(visible_ledger_id_set(db))
     stream = chat_stream.stream_chat_turn(
@@ -145,6 +153,8 @@ def agent_chat_stream():
         thinking_mode=payload.thinking or 'auto',
         family_id=family_id,
         visible_ledger_ids=visible_ledger_ids,
+        # 重新生成（#3760）：与 /chat/ 同口径，目标校验在工作线程里做（要读会话行）
+        regenerate_id=payload.regenerate_id,
     )
     return Response(
         stream,

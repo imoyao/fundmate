@@ -41,7 +41,7 @@ class AgentChatRequest(BaseModel):
     / 子问覆盖 / 幻觉率均无退化（详见 docs/spec/decisions.md 的 D145）。
     """
 
-    message: str = Field(..., description='本轮用户输入')
+    message: str = Field(default='', description='本轮用户输入（重新生成时可留空，服务端取原提问）')
     session_id: Optional[str] = Field(default=None, description='会话 id（服务端生成；首轮不传，之后回带响应值）')
     goal: Optional[str] = Field(default=None, description='分析目标（仅新建会话时生效），缺省用默认目标')
     turn_id: Optional[str] = Field(
@@ -53,6 +53,22 @@ class AgentChatRequest(BaseModel):
         default=None,
         description='本轮深度思考档位：auto（缺省，保持服务端默认）/ fast（关思考，首字更快）/ deep（开思考）',
     )
+    regenerate_id: Optional[str] = Field(
+        default=None,
+        max_length=_TURN_ID_MAX_LEN,
+        description='重新生成的目标消息 id（#3760）：给出即按该消息的用户原话重跑一轮，旧回答进历史分支',
+    )
+
+    @model_validator(mode='after')
+    def _check_regenerate(self):
+        """重新生成必须有 session_id（会话是唯一能取到原提问的地方），且此时 message 可留空."""
+        if self.regenerate_id is None:
+            if not (self.message or '').strip():
+                raise ValueError('message 不能为空')
+            return self
+        if not (self.session_id or '').strip():
+            raise ValueError('重新生成必须带 session_id')
+        return self
 
     @model_validator(mode='after')
     def _check_thinking(self):

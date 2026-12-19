@@ -1,9 +1,13 @@
 <!--
-  消息动作条（#3757 P0 复制；#3758 P1 赞踩反馈）。
+  消息动作条（#3757 P0 复制；#3758 P1 赞踩反馈；#3760 P2 重新生成）。
   独立成组件的理由与 AgentThinkingPanel 相同：AgentMessageItem 已逼近 check_vue_size
   的 400 行门禁，而动作条自带成功态、计时器与反馈提交，塞进去会顶破阈值。
-  两个动作都是**就地**反馈（图标变勾 / 按钮置亮），不弹 toast——对话流里的 toast
+  三个动作都是**就地**反馈（图标变勾 / 按钮置亮），不弹 toast——对话流里的 toast
   会打断阅读。
+
+  「重新生成」只对**最后一条 assistant** 出现（`regeneratable`）：messages 是线性
+  轮次，重生成中间那条会让后续轮次成为悬空分支（服务端同样会 400）；思考中禁用
+  （`disabled`）——那一轮还没定型，点了没意义。
 
   赞踩为什么是「互斥切换 + 幂等提交」：
   - 服务端唯一键是 (user_id, message_id)，同一条消息重复提交只会改那一行；
@@ -11,7 +15,7 @@
     `rating` 这一份就地状态，提交成功后按服务端回填；
   - 失败回滚到点之前的值：乐观更新只为了让置亮即时发生，不能把失败也留在界面上。
 
-  只对 assistant 消息出按钮（`feedbackable`）：模型答得对不对是这条反馈要问的事，
+  只对 assistant 消息出赞踩按钮（`feedbackable`）：模型答得对不对是这条反馈要问的事，
   用户自己的提问与错误气泡不该被「点赞」。
 -->
 <template>
@@ -24,6 +28,19 @@
       @click="copy"
     >
       <el-icon><component :is="copied ? CircleCheck : CopyDocument" /></el-icon>
+    </button>
+
+    <button
+      v-if="regeneratable"
+      class="msg-action"
+      data-action="regenerate"
+      type="button"
+      aria-label="重新生成"
+      title="重新生成"
+      :disabled="disabled"
+      @click="emit('regenerate')"
+    >
+      <el-icon><RefreshRight /></el-icon>
     </button>
 
     <template v-if="feedbackable">
@@ -67,7 +84,11 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from "vue";
-import { CircleCheck, CopyDocument } from "@element-plus/icons-vue";
+import {
+  CircleCheck,
+  CopyDocument,
+  RefreshRight
+} from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 import { copyTextToClipboard } from "@/directives/copy";
 import { submitAgentFeedback } from "@/api/agent";
@@ -79,6 +100,10 @@ const props = withDefaults(
   defineProps<{
     /** 复制文本：由父级用 messageToCopyText 生成，口径与屏幕答案一致 */
     text: string;
+    /** 是否展示「重新生成」（仅最后一条 assistant 消息） */
+    regeneratable?: boolean;
+    /** 思考中禁用重新生成（那一轮还没定型） */
+    disabled?: boolean;
     /** 消息稳定 id（#3757）：反馈的唯一键之一，服务端不落消息 id */
     messageId?: string;
     /** 当前会话 id：服务端据此做归属校验（他人 / 不存在 404） */
@@ -86,8 +111,16 @@ const props = withDefaults(
     /** 是否展示赞踩（仅 assistant 消息） */
     feedbackable?: boolean;
   }>(),
-  { messageId: "", sessionId: null, feedbackable: false }
+  {
+    regeneratable: false,
+    disabled: false,
+    messageId: "",
+    sessionId: null,
+    feedbackable: false
+  }
 );
+
+const emit = defineEmits<{ (e: "regenerate"): void }>();
 
 const copied = ref(false);
 let resetTimer: ReturnType<typeof setTimeout> | undefined;
@@ -170,7 +203,9 @@ onBeforeUnmount(() => {
   }
 
   &:disabled {
+    color: var(--text-disabled);
     cursor: default;
+    background-color: transparent;
     opacity: 0.6;
   }
 }

@@ -438,4 +438,109 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
       page.locator('.msg--user [data-action="feedback-like"]')
     ).toHaveCount(0);
   });
+  test("重新生成（#3760）：只对最后一条回答出现，点击后新回答替换、旧回答进历史分支可查看", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+    const firstAnswer = "第一版回答：组合整体盈利。";
+    const secondAnswer = "第二版回答：组合小幅盈利。";
+    const stub = createAgentChatStub({
+      turns: [
+        {
+          type: "result",
+          content: firstAnswer,
+          data: {},
+          session_id: "sess-e2e-regen",
+          message_id: "m-regen-1"
+        },
+        // 重新生成：服务端沿用同一个 message_id，并把旧回答放进 variants
+        {
+          type: "result",
+          content: secondAnswer,
+          data: {},
+          session_id: "sess-e2e-regen",
+          message_id: "m-regen-1",
+          variants: [firstAnswer]
+        }
+      ]
+    });
+    await stub.install(page);
+
+    await page.goto("/#/agent/chat");
+    await page.getByPlaceholder(/Enter 发送/).fill("我的持仓盈亏怎么样？");
+    await page.getByRole("button", { name: "发送" }).click();
+    await expect(page.getByText(firstAnswer)).toBeVisible();
+
+    // 只有最后一条 assistant 才有「重新生成」；用户气泡没有
+    await expect(page.getByRole("button", { name: "重新生成" })).toHaveCount(1);
+    await expect(
+      page.locator(".msg--user").getByRole("button", { name: "重新生成" })
+    ).toHaveCount(0);
+
+    await page.getByRole("button", { name: "重新生成" }).click();
+
+    // 新回答就地替换（不新增气泡），提问气泡只有一个
+    const assistant = page.locator(".msg--assistant");
+    await expect(assistant).toHaveCount(1);
+    await expect(assistant.locator(".msg__bubble")).toHaveText(secondAnswer);
+    await expect(page.locator(".msg--user")).toHaveCount(1);
+
+    // 旧回答没丢：折叠在「查看历史回答」里（未展开时不可见）
+    const oldAnswer = page.locator(".variants__text");
+    await expect(oldAnswer).toBeHidden();
+    await page.getByRole("button", { name: /查看历史回答/ }).click();
+    await expect(oldAnswer).toHaveText(firstAnswer);
+    await expect(page.getByText(/1 个旧版本/)).toBeVisible();
+
+    // 请求体贴的是「重新生成」契约：带目标 message_id、message 留空（服务端取原提问）
+    const bodies = stub.payloads.map(
+      p => JSON.parse(p) as Record<string, unknown>
+    );
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0].regenerate_id).toBeUndefined();
+    expect(bodies[1].regenerate_id).toBe("m-regen-1");
+    expect(bodies[1].message).toBe("");
+  });
+  test("重新生成被取消（#3760）：原回答留在界面上，不变成空白也不弹错误气泡", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+    const answer = "原始回答：组合整体盈利。";
+    await stubAgentChat(page, {
+      turns: [
+        {
+          type: "result",
+          content: answer,
+          data: {},
+          session_id: "sess-e2e-regen-cancel",
+          message_id: "m-regen-cancel"
+        },
+        // 取消轮：那轮从未发生（服务端把原回答还回去了），前端不得清空那一条
+        {
+          type: "cancelled",
+          content: "已停止分析。",
+          session_id: "sess-e2e-regen-cancel"
+        }
+      ]
+    });
+
+    await page.goto("/#/agent/chat");
+    await page.getByPlaceholder(/Enter 发送/).fill("我的持仓盈亏怎么样？");
+    await page.getByRole("button", { name: "发送" }).click();
+    await expect(page.getByText(answer)).toBeVisible();
+
+    await page.getByRole("button", { name: "重新生成" }).click();
+
+    await expect(page.locator(".msg--assistant")).toHaveCount(1);
+    await expect(page.getByText(answer)).toBeVisible();
+    await expect(page.getByText(/请求失败/)).toHaveCount(0);
+    // 没有历史分支（服务端没归档成功，取消轮不落库）
+    await expect(
+      page.getByRole("button", { name: /查看历史回答/ })
+    ).toHaveCount(0);
+  });
 });

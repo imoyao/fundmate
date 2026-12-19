@@ -39,6 +39,10 @@ export type AgentClarifyTurn = AgentTurnMeta & {
   missing_params: string[];
   /** 服务端权威会话 id（S2）：前端只回带 id，状态由后端持有 */
   session_id: string;
+  /** 本轮消息的稳定 id（#3760）：重新生成 / 反馈共用寻址（取消轮不带） */
+  message_id?: string;
+  /** 被重新生成替换掉的旧回答（#3760，最旧在前）；只有重生成过的轮次才带 */
+  variants?: string[];
 };
 
 /** 表格列语义 kind（#1712）：'pnl' 列前端按正负染涨跌色（行级语义），'plain' 不染 */
@@ -84,6 +88,10 @@ export type AgentResultTurn = AgentTurnMeta & {
   blocks?: AgentBlock[] | null;
   /** 服务端权威会话 id（S2）：前端只回带 id，状态由后端持有 */
   session_id: string;
+  /** 本轮消息的稳定 id（#3760）：重新生成 / 反馈共用寻址 */
+  message_id?: string;
+  /** 被重新生成替换掉的旧回答（#3760，最旧在前）；只有重生成过的轮次才带 */
+  variants?: string[];
 };
 
 /** 错误态：工具两轮失败等，content 为可读错误说明 */
@@ -91,12 +99,17 @@ export type AgentErrorTurn = AgentTurnMeta & {
   type: "error";
   content: string;
   session_id: string;
+  /** 本轮消息的稳定 id（#3760）：重新生成 / 反馈共用寻址 */
+  message_id?: string;
+  /** 被重新生成替换掉的旧回答（#3760，最旧在前） */
+  variants?: string[];
 };
 
 /** 取消态（#1714 L2）：服务端在检查点提前收尾，该轮不落库（从未发生语义） */
 export type AgentCancelledTurn = AgentTurnMeta & {
   type: "cancelled";
   content: string;
+  /** 取消轮不挂 message_id：那一轮从未发生（见后端 turn_messages.attach_message_id） */
   session_id: string;
 };
 
@@ -132,6 +145,8 @@ export type AgentChatRequest = {
   turn_id?: string;
   /** 本轮思考档位（缺省 auto = 服务端默认，与本字段引入前完全一致） */
   thinking?: AgentThinkingMode;
+  /** 重新生成的目标消息 id（#3760）：给出后 message 可留空，服务端按该条用户原话重跑 */
+  regenerate_id?: string;
 };
 
 /** 单轮对话（尾斜杠端点，需登录；限流/熔断/预算/轮次四道闸都在服务端）。
@@ -189,7 +204,20 @@ export type AgentSessionListResponse = {
   message: string;
 };
 
-/** 单会话详情：messages 为原文轮次 [{user, assistant}]，供历史栏点击后回放 */
+/**
+ * 单会话详情里的一轮（#1719 回放；#3760 起带稳定 id 与历史分支）。
+ *
+ * `id` 是服务端生成的消息 id（存量行已由启动期迁移补齐）——它让「回放后的历史回答」
+ * 也能被重新生成 / 反馈寻址；`variants` 是被重新生成替换掉的旧回答（最旧在前）。
+ */
+export type AgentSessionMessage = {
+  id?: string;
+  user: string;
+  assistant: string;
+  variants?: string[];
+};
+
+/** 单会话详情：messages 为原文轮次（#3760 起为带 id 的可寻址列表），供历史栏点击后回放 */
 export type AgentSessionDetail = {
   session_id: string;
   title: string;
@@ -197,7 +225,7 @@ export type AgentSessionDetail = {
   turn_count: number;
   created_at: string | null;
   updated_at: string | null;
-  messages: Array<{ user: string; assistant: string }>;
+  messages: AgentSessionMessage[];
 };
 
 export type AgentSessionDetailResponse = {

@@ -189,7 +189,11 @@ export function useAgentChat() {
    * 两条路径拿到的是同一个一轮信封（`AgentTurn`），故渲染口径共用
    * `turnToMessage`，不会「同一轮回答在两条路径下长得不一样」。
    */
-  async function runTurn(text: string, signal: AbortSignal): Promise<void> {
+  async function runTurn(
+    text: string,
+    signal: AbortSignal,
+    opts: { regenerateId?: string; targetIdx?: number } = {}
+  ): Promise<AgentTurn | null> {
     const payload = {
       message: text,
       // S2 服务端权威会话：首轮不带 id，之后回带后端下发的 session_id，状态不落地前端
@@ -198,12 +202,15 @@ export function useAgentChat() {
       turn_id: currentTurnId ?? undefined,
       // 本轮思考档位（D168）：由「深度思考」开关派生——开=deep / 关=fast，
       // 前端不再产生 auto（接口契约仍保留 auto 给旧客户端）
-      thinking: thinkingMode.value
+      thinking: thinkingMode.value,
+      // 重新生成（#3760）：服务端按该条的用户原话重跑，旧回答进历史分支（variants）
+      regenerate_id: opts.regenerateId
     };
     // 助手消息在消息列表里的下标：**首个块到达时**才建（-1 = 还没建）。
     // 必须记下标而不是「取最后一条」——用户那条提问也在列表里，取最后一条
     // 会把提问覆盖成回答（实测级 bug：提问消失、只剩答案）。
-    let assistantIdx = -1;
+    // 重新生成（#3760）时由调用方传入目标下标：就地覆盖那一条，不新增气泡。
+    let assistantIdx = opts.targetIdx ?? -1;
     /** 写入助手消息（建或更新） */
     const writeAssistant = (msg: ChatMessageDraft): void => {
       if (assistantIdx < 0) {
@@ -225,6 +232,8 @@ export function useAgentChat() {
      * 会用权威信封**整条替换**消息，只有这里的副本能把它带过去。
      */
     let thinkingText = "";
+    /** 本轮终态信封（#3760：重新生成据此判断「被取消」要还原原回答） */
+    let finalTurn: AgentTurn | null = null;
     /** 思考增量：先建消息承载，后续片段追加（与 onBlock 的建消息口径一致） */
     const writeThinking = (piece: string): void => {
       thinkingText += stripEmoji(piece);
@@ -267,6 +276,10 @@ export function useAgentChat() {
           },
           onTurn: turn => {
             sessionId.value = turn.session_id;
+            finalTurn = turn;
+            // 取消轮（#3760）：重新生成被服务端取消时，那一条要还原成原回答（调用方处理）
+            if (turn.type === "cancelled" && opts.targetIdx !== undefined)
+              return;
             // 权威结果：整篇过滤后的正文 + 行级表格块（前端以它为准）
             const msg = turnToMessage(turn);
             // 思考不随 turn 下发（不落库）：把本轮已收到的带过去，否则面板整块消失
@@ -289,8 +302,12 @@ export function useAgentChat() {
       const res = await agentChat(payload, signal);
       const turn: AgentTurn = res.data;
       sessionId.value = turn.session_id;
-      writeAssistant(turnToMessage(turn));
+      finalTurn = turn;
+      if (!(turn.type === "cancelled" && opts.targetIdx !== undefined)) {
+        writeAssistant(turnToMessage(turn));
+      }
     }
+    return finalTurn;
   }
 
   /**
@@ -335,6 +352,67 @@ export function useAgentChat() {
       historyRefreshToken.value += 1; // 会话有了新轮次，历史栏重拉（面板关闭时也只是白拉一次）
     }
   }
+
+  /**
+   * 重新生成最后一条回答（#3760）：以同一用户问题重跑一轮，原回答进「历史回答」分支。
+   *
+   * 三条约束（与 #3760 的最小版一致）：
+   * - **只对最后一条 assistant**：`lastAssistantId` 之外的卡片不显示按钮（服务端也会 400）；
+   * - **就地覆盖**：不新增用户气泡（问题没变），目标下标交回 `runTurn` 覆盖那一条；
+   * - **取消/失败要还回去**：重跑期间屏幕上仍是上一版答案（不闪空白），服务端取消
+   *   （那轮从未发生）或请求失败时把原消息整条还原，不让用户的白等变成「答案消失」。
+   */
+  async function regenerate(): Promise<void> {
+    if (pending.value) return;
+    const idx = messages.value.length - 1;
+    const target = messages.value[idx];
+    const session = sessionId.value;
+    if (!target || target.role !== "assistant" || !target.serverId || !session)
+      return;
+
+    // 旧回答在服务端已被归档进 variants，前端**不动**当前气泡：新回答的首个块 / 权威
+    // turn 到达时由 runTurn 就地替换它。这样重跑期间屏幕上仍是上一版答案（不闪空白），
+    // 被取消 / 失败时它本来就还在，不必「还原」。
+    const previous = target;
+    pending.value = true;
+    stopping.value = false;
+    stopped.value = false;
+    streaming.value = false;
+    const controller = new AbortController();
+    abortRef = controller;
+    currentTurnId = newClientId();
+    scrollChat();
+    try {
+      const turn = await runTurn("", controller.signal, {
+        regenerateId: target.serverId,
+        targetIdx: idx
+      });
+      // 服务端取消轮（type=cancelled）：那一轮从未发生、原回答仍在库里 → 把界面还回去
+      if (!turn || turn.type === "cancelled") messages.value[idx] = previous;
+    } catch (e: unknown) {
+      // 用户停止 / 超时 / 失败：原回答还在服务端（取消时还原），前端整条还回去
+      if (isCancelled(e)) {
+        messages.value[idx] = previous;
+        return;
+      }
+      if (isTimeout(e)) cancelCurrentTurn();
+      messages.value[idx] = previous;
+      const msg = describeError(e);
+      if (msg) pushMessage({ role: "error", content: msg });
+    } finally {
+      pending.value = false;
+      stopping.value = false;
+      abortRef = null;
+      currentTurnId = null;
+      historyRefreshToken.value += 1;
+    }
+  }
+
+  /** 最后一条助手消息的本地 id（重新生成按钮只对它出现）；末尾不是助手则 null */
+  const lastAssistantId = computed<string | null>(() => {
+    const tail = messages.value[messages.value.length - 1];
+    return tail && tail.role === "assistant" ? tail.id : null;
+  });
 
   /**
    * 点击历史条目：拉详情回放并切换续聊（#1719）。
@@ -398,6 +476,8 @@ export function useAgentChat() {
     streaming,
     send,
     stopPending,
+    regenerate,
+    lastAssistantId,
     switchSession,
     resetSession
   };
