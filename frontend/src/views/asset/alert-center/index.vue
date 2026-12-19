@@ -27,7 +27,11 @@ import AlertQuotaBar from "./components/AlertQuotaBar.vue";
 import AlertItemCard from "./components/AlertItemCard.vue";
 import AddAlertDialog from "./components/AddAlertDialog.vue";
 import { type AddAlertTarget } from "./composables/useAlertTargetPicker";
-import { quotaView, type AlertRuleDraft } from "./alertCenterModel";
+import {
+  quotaBlocksAdd,
+  quotaView,
+  type AlertRuleDraft
+} from "./alertCenterModel";
 
 defineOptions({ name: "AlertCenter" });
 
@@ -85,9 +89,8 @@ const addDialogVisible = ref(false);
  * 这样「为什么加不了」是看得见的一句话，而不是一颗点不动的灰按钮。
  */
 function openAddDialog(): void {
-  const view = quotaView(quota.value);
-  if (view.level === "full") {
-    ElMessage.warning(view.hint || "免费版提醒条数已达上限");
+  if (quotaBlocksAdd(quota.value)) {
+    ElMessage.warning(quotaView(quota.value).hint || "免费版提醒条数已达上限");
     return;
   }
   addDialogVisible.value = true;

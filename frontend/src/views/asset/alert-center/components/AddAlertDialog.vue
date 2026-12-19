@@ -24,7 +24,7 @@ import type {
   WatchlistAlertOverviewRow,
   WatchlistAlertQuota
 } from "@/api/watchlistAlerts";
-import { quotaBlocksAdd, quotaView } from "../alertCenterModel";
+import { quotaView } from "../alertCenterModel";
 import {
   useAlertTargetPicker,
   type AddAlertTarget
@@ -72,6 +72,7 @@ const {
   picked,
   isPicked,
   allPickedOf,
+  partiallyPickedOf,
   toggle,
   toggleSelectAll,
   clear: clearPicked
@@ -105,7 +106,6 @@ watch(
   }
 );
 
-const quotaFull = computed(() => quotaBlocksAdd(props.quota));
 const quotaHint = computed(() => quotaView(props.quota).hint);
 
 /** 当前页签的候选（顺序即展示顺序） */
@@ -129,6 +129,8 @@ const pagePool = computed(() =>
 
 const pageSymbols = computed(() => pagePool.value.map(row => row.symbol));
 const allPickedOnPage = computed(() => allPickedOf(pageSymbols.value));
+/** 本页只勾了一部分（额度封顶时全选就落这个态）⇒ 全选框画半选，不画成「未选中」 */
+const somePickedOnPage = computed(() => partiallyPickedOf(pageSymbols.value));
 
 function rowQuote(row: WatchlistAlertOverviewRow): string {
   const q = row.quote;
@@ -251,21 +253,21 @@ function confirm(): void {
 
     <template #footer>
       <div class="aad-foot">
-        <label class="aad-foot__all">
-          <input
-            type="checkbox"
-            :checked="allPickedOnPage"
-            :disabled="!pageSymbols.length"
-            @change="onToggleSelectAll"
-          />
+        <el-checkbox
+          class="aad-foot__all"
+          :model-value="allPickedOnPage"
+          :indeterminate="somePickedOnPage"
+          :disabled="!pageSymbols.length"
+          @change="onToggleSelectAll"
+        >
           全选本页
-        </label>
+        </el-checkbox>
         <div class="aad-foot__actions">
           <el-button size="large" @click="visible = false">取消</el-button>
           <el-button
             type="primary"
             size="large"
-            :disabled="!picked.length || quotaFull"
+            :disabled="!picked.length"
             :loading="saving"
             @click="confirm"
           >
@@ -323,12 +325,8 @@ function confirm(): void {
 }
 
 .aad-foot__all {
-  display: inline-flex;
-  gap: var(--space-2);
-  align-items: center;
   font-size: var(--text-label);
   color: var(--text-secondary);
-  cursor: pointer;
 }
 
 .aad-foot__actions {
