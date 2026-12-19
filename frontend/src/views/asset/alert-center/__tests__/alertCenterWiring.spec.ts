@@ -162,6 +162,36 @@ describe("提醒中心：接线", () => {
     expect(picker).toContain("partiallyPickedOf");
   });
 
+  it("半选态点击后把 DOM 对齐回 props（否则读屏在 mixed/true/false 之间漂）", () => {
+    const dialog = read(
+      "views/asset/alert-center/components/AddAlertDialog.vue"
+    );
+    // el-checkbox 的 model-value 在半选时前后都是 false ⇒ Vue 的 vModelCheckbox
+    // 见 value===oldValue 直接 return、不回写 DOM；而浏览器点击会把 indeterminate
+    // 清掉并翻转 checked。故必须显式复算一次，把视觉 / DOM / 无障碍树对齐。
+    expect(dialog).toContain("syncSelectAllDom");
+    expect(dialog).toContain("input.indeterminate = somePickedOnPage.value");
+    expect(dialog).toContain("input.checked = allPickedOnPage.value");
+    expect(dialog).toMatch(/nextTick\(\s*syncSelectAllDom\s*\)/);
+    // 必须拿得到组件实例（没有 ref 就 select 不到那个 input）
+    expect(dialog).toContain('ref="selectAllRef"');
+  });
+
+  it("全选框的可访问名报出「已选 N / 本页 M」（indeterminate 说不了的那一项）", () => {
+    const dialog = read(
+      "views/asset/alert-center/components/AddAlertDialog.vue"
+    );
+    expect(dialog).toContain("pickedCountOnPage");
+    expect(dialog).toContain("selectAllAriaLabel");
+    expect(dialog).toContain(':aria-label="selectAllAriaLabel"');
+    expect(dialog).toContain("全选本页：已选 ${");
+    // 半选本身已由 aria-checked="mixed" 承载 ⇒ 名称那句里不重复说「部分选中」
+    const labelExpr =
+      dialog.match(/selectAllAriaLabel = computed\(([\s\S]*?)\);/)?.[1] ?? "";
+    expect(labelExpr).toContain("全选本页");
+    expect(labelExpr).not.toContain("部分选中");
+  });
+
   it("满额口径只有一处（弹窗不再自带第二份 `quotaFull`）", () => {
     const dialog = read(
       "views/asset/alert-center/components/AddAlertDialog.vue"

@@ -15,7 +15,7 @@
   现价精度），复制一份必然漂移。两步分工保持不变。
 -->
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import SearchInput from "@/components/SearchInput/index.vue";
 import { useAssetSearch } from "@/composables/useAssetSearch";
@@ -132,6 +132,24 @@ const allPickedOnPage = computed(() => allPickedOf(pageSymbols.value));
 /** 本页只勾了一部分（额度封顶时全选就落这个态）⇒ 全选框画半选，不画成「未选中」 */
 const somePickedOnPage = computed(() => partiallyPickedOf(pageSymbols.value));
 
+/** 本页已勾几只（只用于把数量念出来——半选态本身由 indeterminate 表达） */
+const pickedCountOnPage = computed(
+  () => pageSymbols.value.filter(s => isPicked(s)).length
+);
+/**
+ * 全选框的可访问名带上数量。
+ * 半选态已经由 `indeterminate` 向读屏暴露成 `checked="mixed"`（实测 element-plus 2.14.9
+ * 给 label 加了 `aria-checked="mixed"`），所以这里**不重复**说「部分选中」，
+ * 只补 indeterminate 说不了的那一项：已选几只。
+ */
+const selectAllAriaLabel = computed(
+  () =>
+    `全选本页：已选 ${pickedCountOnPage.value} / ${pageSymbols.value.length}`
+);
+
+/** 全选框的组件实例（只用来在半选态点击后把原生 input 的状态对齐回来） */
+const selectAllRef = ref<{ $el?: HTMLElement } | null>(null);
+
 function rowQuote(row: WatchlistAlertOverviewRow): string {
   const q = row.quote;
   if (!row.has_quote) return "无行情";
@@ -175,6 +193,24 @@ function onToggle(symbol: string): void {
   if (target) toggle(target);
 }
 
+/**
+ * 点完「全选本页」后，把原生 input 的 checked / indeterminate 再对齐一次。
+ *
+ * 半选态下 `model-value` 前后都是 false（`allPickedOnPage` 没变），
+ * Vue 的 `vModelCheckbox` 见 `value === oldValue` 直接 return、不写回 DOM；
+ * 而浏览器激活 checkbox 时会**清掉 indeterminate 并把 checked 翻转**
+ * ⇒ 视觉仍是半选（class 来自 props）、DOM 却在 true/false 之间交替，
+ * 读屏念的 `checked` 也跟着在 mixed / true / false 之间漂（实测 CDP AX 树）。
+ * 故这里按 props 复算一次，三处口径（视觉 / DOM / 无障碍树）统一。
+ */
+function syncSelectAllDom(): void {
+  const input =
+    selectAllRef.value?.$el?.querySelector<HTMLInputElement>("input");
+  if (!input) return;
+  input.indeterminate = somePickedOnPage.value;
+  input.checked = allPickedOnPage.value;
+}
+
 function onToggleSelectAll(): void {
   const pool =
     tab.value === "watchlist"
@@ -183,6 +219,7 @@ function onToggleSelectAll(): void {
           .map(hit => marketTarget(hit.symbol))
           .filter((t): t is NonNullable<typeof t> => t !== null);
   toggleSelectAll(pool, pageSymbols.value);
+  void nextTick(syncSelectAllDom);
 }
 
 function confirm(): void {
@@ -254,9 +291,11 @@ function confirm(): void {
     <template #footer>
       <div class="aad-foot">
         <el-checkbox
+          ref="selectAllRef"
           class="aad-foot__all"
           :model-value="allPickedOnPage"
           :indeterminate="somePickedOnPage"
+          :aria-label="selectAllAriaLabel"
           :disabled="!pageSymbols.length"
           @change="onToggleSelectAll"
         >

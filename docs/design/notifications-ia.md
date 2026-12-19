@@ -378,3 +378,35 @@ class MessageSpec:
 
 半选态用 `el-checkbox` 而不是原生 `<input type="checkbox">`——原生控件画不出 indeterminate，
 而「本页 10 只、只剩 2 条额度，全选后只勾上 2 只」正是它要表达的形态。
+
+### 12.7 运行态走查（2026-12-19，真浏览器 + CDP 无障碍树）
+
+复核时留了两条「没跑成」的走查点。本轮把它们**真的跑了**：把 `AddAlertDialog` 挂在
+最小 Vite 页上（真实 `el-dialog` / `el-checkbox` / 令牌样式，配额设 8/10、本页 3 只），
+用 Playwright 点，再用 CDP `Accessibility.getFullAXTree` 读无障碍树。
+
+| 走查点 | 结论 |
+|---|---|
+| 375px 窄屏不横滚 | ✅ `documentElement.scrollWidth == innerWidth == 375`，对话框 343px 居中、无子元素越界（`.el-dialog__body` 的 `scrollWidth 319 > clientWidth 311` 是 `SegmentedControl` 的内边距溢出 8px，`overflowX: visible` 且无元素越界，**不是横滚**） |
+| 额度封顶全选 → 半选 + 提示 | ✅ 点「全选本页」后本页只勾上 2 只、全选框画半选（`el-checkbox__input.is-indeterminate`）、弹「剩余额度只够再选 2 只…」、底部「去设置（2）」 |
+
+**走查推翻的一条复核判断**（ui-ux 的小提醒）：`el-checkbox` 的半选**会**向读屏暴露。
+实测 element-plus 2.14.9 把 `aria-checked="mixed"` 打在 **label** 上（`checkbox.vue` 渲染函数），
+而 label 上的 `aria-checked` 不构成无障碍树的状态（单独测过：只有 label 有 aria-checked 时
+AX 仍是 `checked=false`）——**但** EP 同时把 `indeterminate` 写在原生 input 上，而原生
+`indeterminate` 本身就让 Chromium 报 `checked="mixed"`。故**不加 aria-label 也已经对**
+（实测初次点击后 AX = `mixed`）。仍加了 `:aria-label`，但只报 indeterminate 说不了的
+那一项：`全选本页：已选 2 / 3`（名字里**不写**「部分选中」，那由 `mixed` 承载，不重复念）。
+
+**走查抓到的一个真缺陷**（静态走查看不见、单测也看不见）：半选态下再点一次「全选本页」，
+三处口径会分叉。`model-value` 前后都是 `false`（`allPickedOnPage` 没变）⇒ Vue 的
+`vModelCheckbox` 见 `value === oldValue` 直接 return、**不回写 DOM**；而浏览器点击本身会
+清掉 `indeterminate` 并翻转 `checked` ⇒ 视觉仍是半选（class 来自 props），DOM 却在
+`true/false` 之间交替，AX 念出来的 `checked` 在 `mixed → false → true → false` 之间漂。
+⇒ `syncSelectAllDom()`（`nextTick` 里按 props 复算 `input.indeterminate` / `input.checked`）。
+修后连点三次稳定 `mixed`，与视觉一致。判据：`alertCenterWiring`「半选态点击后把 DOM 对齐回 props」。
+（键盘 Space 路径同样验过：`Space` 后已选数正确、读屏一致。）
+
+**顺带修的一句提示**：额度用光时再点全选（`room === 0`），旧文案是「剩余额度只够再选 **0** 只，
+已选前 0 只」——念起来像绕口令、读起来像「点了没反应」。改为复用 `toggle()` 那句
+「本次最多可选 N 只（受剩余提醒额度限制）」。判据：`alertTargetPicker`「额度已用光（room=0）」。
