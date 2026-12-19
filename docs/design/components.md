@@ -455,7 +455,7 @@ logo、头像、卡片等需要品牌轮廓的容器，**必须复用** `Superel
 ### ProductDisplay · 产品信息单元格
 
 - 用途：表格「产品信息」列的统一样式（名称 + `# 代码` + 类型标签），与导入预览页保持一致，禁止各页面手写 `.product-cell` / `.type-tag-inline` 结构。
-- props：`name`(产品名称)、`symbol`(资产代码)、`typeLabel`(类型中文标签)；`name || symbol || "--"` 兜底展示。
+- props：`name`(产品名称)、`symbol`(资产代码)、`typeLabel`(类型中文标签)、`compact`(紧凑两行)、`subMeta`(组合类分层信息行)、`showCode`(是否渲染 `# 代码`)、`badge`(市场徽标，默认空=不渲染)；`name || symbol || "--"` 兜底展示。
 - 注意：`typeLabel` 为**后端类型文案**（如 `row.type_label`），非账本类型 key；按账本类型配色请用 `AssetTypeBadge`。
 - **紧凑模式（`compact: true`）**：面向自选这类密集表格，两行紧凑结构——第一行名称，第二行 `# 代码` + 类型 + `#meta` 插槽注入的附加信息（**标签文字 chips**：数据色底纹描边、中性文字，点击即编辑 / 「＋ 标签」入口，虚拟聚合行 id=null 时不渲染入口）。语义是「两行紧凑」而非「单行压扁」（#1281 实测单行式让名称只剩两三个字，已废弃）。行内容 42px（20 名称 + 2 gap + 20 元信息）。
 - **列宽规范（统一三档，禁止各页再手写 min-width 200+）**：
@@ -463,6 +463,52 @@ logo、头像、卡片等需要品牌轮廓的容器，**必须复用** `Superel
   - `232px` — 含类型标签与标签文字 chips、列多需要呼吸感的表（watchlist 自选；该列为 left 冻结列，用 `width` 而非 `min-width`）
   - `min-width: 120` — 纯名称紧凑场景（TransactionList 交易流水，无代码标签）
 - **截断与 hover 提示**：组件内 `product-name` 已单行截断（`overflow: hidden; text-overflow: ellipsis`），名称溢出时由组件自身的 `title` 展示全名。**不要在含两行单元格（紧凑模式）的列上使用 `show-overflow-tooltip`**——EP 会给单元格加 `white-space: nowrap`，把两行结构压回一行；该 tooltip 只适合真正的单行单元格。
+
+### 市场徽标（`badge`）· 加不加由维护者按判据自评（源 CNB #1684 四轮）
+
+`ProductDisplay` 的 `badge` 是**消歧工具**，不是「信息越全越好」。数值**唯一实现**
+在 `frontend/src/utils/marketBadge.ts` 的 `marketBadgeOf`（组件不自己算，
+`docs/spec/frontend-ui.md` §1.4 编码红线）。
+
+**两条判据，同时成立才加**：
+
+1. **这个列表真的会跨市场混排** —— 同一屏可能出现 A 股 / 港股 / 美股 / 场外基金；
+2. **读者靠已有字段分辨不出来** —— 如 6 位裸码 `004369` 既可能是场外基金也可能撞深市股票段。
+
+**口径（owner 2026-12-19 拍板只做 ① 交易所级）**：`沪 / 深 / 北 / 港 / 美` + `场外` + `指数`。
+**不做板块级**（科创 / 创业板 / 北交…）—— 那必须按代码段推，会重新打开
+`backend/app/core/venues.py`「不许靠代码形态猜市场」的口子（`004369` 被推成
+`SZ004369` 是实测踩过的坑）。**「场内」不出徽标**（有前缀的已显示沪/深/北，
+无前缀的场内标的是猜）。判不出 → 空串 → 不渲染，**宁可没有不要错标**。
+
+**判定顺序**（写死在 `marketBadgeOf`）：已带的交易所前后缀（`SH600519` / `00700.HK` /
+`US:AAPL`）> `market` 字段（`CN_A` **不**推向任何交易所）> 显式 `venue=OTC` >
+`asset_type` 缺省（`index` → 指数、`fund`/`money_fund` → 场外）。
+
+**已加徽标（跨市场混排，判据成立）**：
+
+| 位置 | 文件 |
+|---|---|
+| 自选表产品列 | `views/asset/watchlist/columnRenderers.tsx` |
+| 首页自选摘要表 | `components/WatchlistWidget/WatchlistWidgetTable.vue` |
+| 交易流水资产列 | `components/TransactionTable/TransactionAssetCell.vue` |
+| 账户详情持仓明细 | `views/asset/ledgers/components/LedgerDetailHoldingsPane.vue` |
+| 全面盘点持仓表 | `views/asset/inventory/components/InvestmentPositionTable.vue` |
+| 清仓周期（表 / 卡 / 月） | `views/asset/cleared-cycles/ClearedCyclesTable.vue` / `ClearedCycleCards.vue` / `ClearedCycleMonth.vue` |
+| 资产全景分组明细 | `views/asset/panorama/components/DetailGroupList.vue` |
+| 组合持仓 / 未归档持仓 | `views/asset/portfolio/portfolioDetail/PortfolioHoldingsCard.vue` / `PortfolioUnarchivedCard.vue` |
+| 逐持仓股息率 | `views/asset/dividends/components/DividendHoldingTable.vue` |
+| MCP 导入流水预览 | `views/asset/investment/mcp-import/components/FlowPreviewTable.vue` |
+| 探市观察列表（桌面表 + 移动卡） | `views/explore/components/ExploreWatchlistTable.vue` / `ExploreWatchlistCards.vue` |
+| 提醒中心（`identityOf.badge` 转调同一实现） | `views/asset/alert-center/alertCenterModel.ts` |
+
+**刻意不加（单品类 / 单市场，加了是噪声）**：基金体检 `CheckupTable`、E 账户对账
+`ReconcileTable`（全部是基金）、经理任职基金 `ManagerFundList`、投顾成分基金
+`AdvisorHoldingsTable`、非投资资产表 `CategoryAssetTable` / `OtherInvestmentTable`、
+基金持仓明细 `ProductHoldingSection`（穿透到股票、单一市场）。
+
+**下次改动时自查**：加了徽标却没在上表登记（或登记了却没加）⇒ 以本表为准对齐；
+新增单一品类的表**不要**顺手加——先回答上面两条判据。
 
 ### 组合类标的的识别信息呈现（投顾组合 / 基金经理，强制口径）
 

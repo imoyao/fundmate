@@ -34,10 +34,12 @@
       <li v-for="cycle in group.cycles" :key="rowKey(cycle)">
         <button type="button" class="cc-row" @click="emit('select', cycle)">
           <span class="cc-row__name">
+            <!-- 市场徽标（源 CNB #1684 四轮）：与明细表同源数据 ⇒ 判据成立 -->
             <ProductDisplay
               compact
               :name="cycle.name || ''"
               :symbol="cycle.symbol || ''"
+              :badge="marketBadgeOf({ symbol: cycle.symbol })"
             />
           </span>
           <span class="cc-row__meta">
@@ -71,6 +73,7 @@ import { IconifyIconOffline } from "@/components/ReIcon";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import RiseFallText from "@/components/RiseFallText/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { marketBadgeOf } from "@/utils/marketBadge";
 import type { ClearedCycle } from "@/api/summary";
 import type { CycleMonthGroup } from "./clearedCycleGroups";
 
