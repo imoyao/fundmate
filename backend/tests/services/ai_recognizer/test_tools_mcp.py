@@ -201,6 +201,17 @@ def test_executor_translates_upstream_name(mcp_env, monkeypatch):
     assert mcp_env[-1]['capability'] == 'get_fund_performance', '审计 capability 用上游真名'
 
 
+def test_index_fundamentals_summary_requires_explicit_index_code():
+    """指数估值工具的白名单说明必须要求显式指数代码。
+
+    2026-12-19 真机：question 写「隆基绿能所属行业指数（光伏产业指数）」被 Wind 上游
+    误解析成工业指数 882003.WI；实测同一工具带 931151.CSI 才能命中光伏产业。
+    """
+    summary = tools_mcp.MCP_TOOLS['get_index_fundamentals'].summary
+    assert '指数代码' in summary
+    assert '931151.CSI' in summary
+
+
 def test_market_cues_hit_mcp_domain():
     """B2 行情族线索：个股/指数/估值类提问命中 mcp 域（协鑫集成 vs 行业类归因入口）。"""
     for question in (

@@ -18,6 +18,9 @@ from app.services.ai_recognizer import agent_decision, agent_loop
 
 EXECUTE_FUND_NAV = '{"action":"execute_tool","tool_name":"get_fund_nav","tool_params":{"symbol":"000001"}}'
 EXECUTE_TEMPERATURE = '{"action":"execute_tool","tool_name":"get_market_temperature","tool_params":{}}'
+EXECUTE_UNKNOWN_INDEX = (
+    '{"action":"execute_tool","tool_name":"get_index_valuation","tool_params":{"question":"光伏估值"}}'
+)
 CLARIFY_UNSUPPORTED = '{"action":"ask_clarification","content":"当前不支持该类问题。"}'
 CLARIFY_NEEDS_SYMBOL = '{"action":"ask_clarification","content":"请提供基金代码","missing_params":["symbol"]}'
 
@@ -119,6 +122,66 @@ def test_retry_keeps_first_wording_when_still_unsupported():
     )
 
     assert action['content'] == '当前不支持该类问题。'
+
+
+def test_unknown_tool_retries_with_full_catalog():
+    """域命中（本例因句尾提及 ETF 只命中 etf 域）+ 模型编了不存在的工具名 → 带全量重问。
+
+    复现 2026-12-19 真机：用户追问里带 ETF，指数工具被预筛移出清单，模型先编
+    get_index_valuation、重试再编 wind_index_valuation，白名单拒绝两次后整轮 error。
+    """
+    call = FakeCall([EXECUTE_UNKNOWN_INDEX, EXECUTE_FUND_NAV])
+    question = '光伏行业指数不对，ETF 也不对'
+
+    action, _ = agent_decision.run_turn(call, fake_prompt_for(), question, 'prompt', should_abort=None, model='m')
+
+    assert len(call.calls) == 2, '编造工具名必须带全量清单重问一次'
+    assert call.calls[0]['system_prompt'] == 'SYS:NARROW'
+    assert call.calls[1]['system_prompt'] == 'SYS:FULL', '重问必须换成全量清单'
+    assert action['action'] == 'execute_tool'
+    assert action['tool_name'] == 'get_fund_nav'
+
+
+def test_unknown_tool_on_full_catalog_is_not_retried():
+    """本轮本来就是全量清单（无域命中）→ 再重问也是同一份清单，纯浪费。"""
+    call = FakeCall([EXECUTE_UNKNOWN_INDEX])
+
+    action, _ = agent_decision.run_turn(call, fake_prompt_for(), '你好', 'prompt', should_abort=None, model='m')
+
+    assert len(call.calls) == 1
+    assert action['tool_name'] == 'get_index_valuation'
+
+
+def test_unknown_tool_in_plan_also_retries():
+    """plan 里任一步工具名不在注册表都算未知工具（不只检查首步）。"""
+    call = FakeCall(
+        [
+            '{"action":"execute_tool","plan":['
+            '{"tool":"get_market_temperature","tool_params":{}},'
+            '{"tool":"wind_index_valuation","tool_params":{}}]}',
+            EXECUTE_TEMPERATURE,
+        ]
+    )
+
+    action, _ = agent_decision.run_turn(
+        call, fake_prompt_for(), 'ETF 不对，那它和市场比呢', 'prompt', should_abort=None, model='m'
+    )
+
+    assert len(call.calls) == 2
+    assert call.calls[1]['system_prompt'] == 'SYS:FULL'
+    assert action['tool_name'] == 'get_market_temperature'
+
+
+def test_prefer_clarification_when_first_tool_was_unknown():
+    """首次是编造工具、重问改成追问 → 采用追问，别把不存在的工具名继续往下送。"""
+    call = FakeCall([EXECUTE_UNKNOWN_INDEX, CLARIFY_NEEDS_SYMBOL])
+
+    action, _ = agent_decision.run_turn(
+        call, fake_prompt_for(), 'ETF 不对，那它和市场比呢', 'prompt', should_abort=None, model='m'
+    )
+
+    assert action['action'] == 'ask_clarification'
+    assert action['missing_params'] == ['symbol']
 
 
 def test_repeat_question_does_not_escalate():

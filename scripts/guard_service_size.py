@@ -703,7 +703,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # tool_visibility import（1 行），lines 432→434；tzzb comprehension 补 visibility
     # 传参但仍单行。判定真源在新文件 tool_visibility.py，本文件不含判定逻辑；
     # max_func 34 / max_cc 19 均未变。按 --report 实测回写。
-    "backend/app/services/ai_recognizer/tools_mcp.py": {'lines': 434, 'max_func': 34, 'max_cc': 19},
+    # 2026-12-19 指数估值工具说明补「question 必带指数代码」警示（2026-12-19 真机误解析
+    # 工业指数 882003.WI），ruff 格式把一行 summary 拆成 4 行，434→437；max_func/max_cc 未变。
+    "backend/app/services/ai_recognizer/tools_mcp.py": {'lines': 437, 'max_func': 34, 'max_cc': 19},
     # 2026-11-11 Q3 再平衡参考工具（#3049/#3050）按 --report 实测回写一项：
     # tools.py 619→644（import / TOOLS_METADATA 一项 / register 一行，共 25 行必要接线）。
     # 纯计算与取数已下沉到 services/analytics/rebalance_reference*.py（新文件走
