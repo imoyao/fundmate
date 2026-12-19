@@ -53,7 +53,7 @@ export interface NotificationItem {
 export interface NotificationListParams {
   /** 只看未读，默认否 */
   unread_only?: boolean;
-  /** 单页条数，后端钳制到 1~200，默认 50 */
+  /** 单页条数（按折叠后的分组计），后端钳制到 1~500，默认 50 */
   limit?: number;
 }
 

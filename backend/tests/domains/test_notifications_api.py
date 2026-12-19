@@ -5,6 +5,9 @@
 `unread_count` 口径不变——前端页签徽章只做只读展示，不另写一套计数。
 """
 
+from datetime import datetime, timedelta
+
+from app.domains.notification.models import Notification
 from app.services import notification_service as ns
 
 
@@ -78,3 +81,52 @@ def test_mark_all_read_clears_watchlist_alert_count(client, db):
     data = client.get('/api/notifications/unread-count/').get_json()['data']
     assert data['unread_count'] == 0
     assert data['watchlist_alert_unread_count'] == 0
+
+
+def test_archive_count_matches_items_beyond_raw_window(client, db):
+    """归档计数与列表必须来自同一折叠窗口（2026-12-19「归档 75 只看到 2 条」）。
+
+    构造：更早的 300 个独立标的各 1 条已读策略信号（300 个归档分组）；最新的
+    200 行都属于同一个标的（未读，折叠成 1 个提醒分组）。旧实现列表先按最新
+    200 **原始行**截断再折叠，归档一条都看不到，counts 却按 500 行算出 300。
+    """
+    now = datetime.now()
+    rows = [
+        Notification(
+            family_id=1,
+            level='P1',
+            category='strategy',
+            title=f'旧信号 {i}',
+            body='',
+            dedup_key=f'old:{i}',
+            source_type='strategy_signal',
+            source_key=f'old{i}:trend_following',
+            is_read=True,
+            read_at=now,
+            created_at=now - timedelta(days=30) + timedelta(seconds=i),
+        )
+        for i in range(300)
+    ]
+    rows.extend(
+        Notification(
+            family_id=1,
+            level='P1',
+            category='strategy',
+            title='同一标的新提醒',
+            body='',
+            dedup_key=f'new:{i}',
+            source_type='strategy_signal',
+            source_key='same:trend_following',
+            is_read=False,
+            created_at=now - timedelta(seconds=200 - i),
+        )
+        for i in range(200)
+    )
+    db.add_all(rows)
+    db.commit()
+
+    data = client.get('/api/notifications/?limit=500').get_json()['data']
+    archive_items = [i for i in data['items'] if i['is_read'] or i['expired']]
+    assert data['counts']['archive'] == 300
+    assert len(archive_items) == data['counts']['archive']
+    assert data['counts']['fyi'] == 1

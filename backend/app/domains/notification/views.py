@@ -22,7 +22,7 @@ from flask import abort, jsonify, request
 from app.core.auth import get_family_id
 from app.core.database import get_db
 from app.domains.notification.schemas import NotificationListOut
-from app.services import notification_presenter, notification_service, notification_source_counts
+from app.services import notification_feed, notification_presenter, notification_service, notification_source_counts
 
 notification_bp = APIBlueprint('notification', __name__, url_prefix='/api/notifications')
 
@@ -38,24 +38,24 @@ def list_notifications():
 
     query:
         unread_only: 只看未读（默认否）。
-        limit:       单页条数（1~200，默认 50）。
+        limit:       单页条数（1~500，默认 50）。
 
     响应同时给出 `unread_count` 与 `banner`，省去前端为红点和首页横栏再发两次请求。
 
-    `items` 走 `notification_presenter.collapse`：同一业务键的多条已折叠为一条并带
-    `collapse_count`。红点、分段数字与列表条数因此同源（设计文档 §5）。
+    `items` 与 `counts` 来自 `notification_feed.feed_page` 的同一次扫描 + 折叠
+    （`notification_presenter.collapse`），窗口一致，红点/分段数字/列表条数同源。
     """
     unread_only = _as_bool(request.args.get('unread_only'))
     limit = request.args.get('limit', type=int) or notification_service.DEFAULT_LIMIT
     with get_db() as db:
         family_id = get_family_id()
-        rows = notification_service.list_notifications(db, family_id, unread_only=unread_only, limit=limit)
+        items, counts = notification_feed.feed_page(db, family_id, unread_only=unread_only, limit=limit)
         payload = NotificationListOut(
-            items=notification_presenter.collapse(rows),
+            items=items,
             total=notification_service.total_count(db, family_id),
             unread_count=notification_presenter.unread_count(db, family_id),
             watchlist_alert_unread_count=notification_source_counts.watchlist_alert_unread_count(db, family_id),
-            counts=notification_presenter.segment_counts(db, family_id),
+            counts=counts,
             banner=notification_presenter.banner_notification(db, family_id),
         )
         return jsonify({'data': payload.model_dump(), 'message': 'ok'})

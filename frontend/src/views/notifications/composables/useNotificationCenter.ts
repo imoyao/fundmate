@@ -14,8 +14,10 @@ import {
   type NoticeSegment
 } from "@/utils/notificationDisplay";
 
-// 单栏列表页，一次取满：家庭级消息在折叠后只有十几条，分页只会让人多滚一次。
-const LIST_LIMIT = 200;
+// 单栏列表页：一次取满**折叠后**的全部分组（后端扫描窗口上限 500），
+// 让三段数字与列表条目来自同一个折叠结果——此前按 200 原始行截断再折叠，
+// 同标的原始消息一多就会「归档 75 只看到 2 条」。
+const LIST_LIMIT = 500;
 const FOCUS_MS = 1200;
 
 /**

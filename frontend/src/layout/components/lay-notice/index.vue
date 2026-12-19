@@ -24,8 +24,9 @@ defineOptions({ name: "LayNotice" });
 const router = useRouter();
 const dropdownRef = ref();
 
-// 单次最多要 50 条：铃铛是下拉，超过这个量也不会有人翻，再多只拖慢首开。
-const LIST_LIMIT = 50;
+// 浮层每个分段只露 6 条，但列表要与分段数字同源：取后端扫描上限 500 个折叠分组，
+// 否则前 50 个原始/折叠分组若被一个分段占满，其他分段的数字与内容会对不上。
+const LIST_LIMIT = 500;
 // 一个分段在浮层里最多露 6 条：露满就是一块滚动区，用户不如直接进「查看全部」。
 const SEGMENT_PREVIEW = 6;
 
