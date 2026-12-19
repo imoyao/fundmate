@@ -288,9 +288,9 @@ onActivated(() => {
 .aim-current__meta {
   margin: 4px 0 0;
   overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--text-label);
   color: var(--text-tertiary);
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

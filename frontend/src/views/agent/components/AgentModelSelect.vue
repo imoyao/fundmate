@@ -235,7 +235,7 @@ function goSettings(): void {
 
 .chat-model-btn__caret {
   flex: 0 0 auto;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 
 .model-panel {
@@ -278,7 +278,7 @@ function goSettings(): void {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--text-tertiary);
 }
 
@@ -296,7 +296,7 @@ function goSettings(): void {
 
 .model-panel__hint {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.5;
   color: var(--text-tertiary);
 }
@@ -330,23 +330,23 @@ function goSettings(): void {
 .model-item__name {
   max-width: 100%;
   overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--text-label);
   color: var(--text-primary);
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .model-item__meta {
   max-width: 100%;
   overflow: hidden;
-  font-size: 12px;
-  color: var(--text-tertiary);
   text-overflow: ellipsis;
+  font-size: var(--text-label);
+  color: var(--text-tertiary);
   white-space: nowrap;
 }
 
 .model-item__check {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--brand-ink);
 }
 </style>

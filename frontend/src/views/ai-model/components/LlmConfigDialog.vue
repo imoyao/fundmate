@@ -261,7 +261,7 @@ async function onSave(): Promise<void> {
 .llm-dialog__hint {
   width: 100%;
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.5;
   color: var(--text-tertiary);
 }

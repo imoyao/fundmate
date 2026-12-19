@@ -153,18 +153,18 @@ function formatContext(n: number): string {
 .aim-free-row__name {
   margin: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--text-label);
   color: var(--text-primary);
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .aim-free-row__meta {
   margin: 2px 0 0;
   overflow: hidden;
-  font-size: 12px;
-  color: var(--text-tertiary);
   text-overflow: ellipsis;
+  font-size: var(--text-label);
+  color: var(--text-tertiary);
   white-space: nowrap;
 }
 

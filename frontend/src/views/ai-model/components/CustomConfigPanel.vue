@@ -130,8 +130,8 @@ function isActive(id: number): boolean {
   border-radius: var(--radius-sm);
 
   &.is-active {
-    border-color: var(--brand-400);
     background-color: var(--brand-100);
+    border-color: var(--brand-400);
   }
 }
 
@@ -148,7 +148,7 @@ function isActive(id: number): boolean {
 
 .aim-config__badge {
   margin-left: 6px;
-  font-size: 12px;
+  font-size: var(--text-label);
   font-weight: 400;
   color: var(--brand-ink);
 }
@@ -156,9 +156,9 @@ function isActive(id: number): boolean {
 .aim-config__meta {
   margin: 2px 0 0;
   overflow: hidden;
-  font-size: 12px;
-  color: var(--text-tertiary);
   text-overflow: ellipsis;
+  font-size: var(--text-label);
+  color: var(--text-tertiary);
   white-space: nowrap;
 }
 
