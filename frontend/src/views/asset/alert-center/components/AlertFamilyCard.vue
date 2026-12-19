@@ -82,12 +82,19 @@ const router = useRouter();
         <span class="afc-row__unit">个交易日</span>
       </div>
       <div class="afc-actions">
-        <el-button type="primary" :loading="saving" @click="emit('save')">
+        <!-- 表单按钮档 40px（design.md Button 表）：EP 的默认档是 32px（工具条档），
+             这里要显式 `size="large"` 落回 40px，不能靠「不写 size」当 40px 用。 -->
+        <el-button
+          type="primary"
+          size="large"
+          :loading="saving"
+          @click="emit('save')"
+        >
           保存默认设置
         </el-button>
         <!-- 用户 2026-12-19 实测：这行原先是 `text` 按钮，看着像一句灰字，
              「不点击谁能知道这是一个按钮」⇒ 改成带描边的次级按钮（与主按钮同高）。 -->
-        <el-button @click="router.push('/settings/notifications')">
+        <el-button size="large" @click="router.push('/settings/notifications')">
           <IconifyIconOffline icon="ep:setting" class="mr-1" />
           消息设置
         </el-button>

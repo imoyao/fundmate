@@ -214,7 +214,7 @@ function save() {
     <p v-if="hints.drawdown" class="ae-hint">{{ hints.drawdown }}</p>
 
     <div class="ae-foot">
-      <el-button type="primary" :loading="saving" @click="save">
+      <el-button type="primary" size="large" :loading="saving" @click="save">
         保存提醒
       </el-button>
       <span class="ae-hint ae-hint--foot">

@@ -157,28 +157,37 @@ export function useAlertCenter() {
   }
 
   /**
-   * 添加预警第 1 步：把一只**还没在自选里**的标的加进自选（规则挂在自选行上，
-   * 没有自选行就没有 `item_id` 可挂）。已存在则不发请求，直接返回。
+   * 添加预警第 1 步：把**还没在自选里**的标的加进自选（规则挂在自选行上，
+   * 没有自选行就没有 `item_id` 可挂）。已存在的跳过。
+   *
+   * 三轮改成**批量**（源 CNB #1684 多选）：此前逐只 `createWatchlistItem` + 逐只
+   * `load()`，选 10 只要拉 10 次一览（每次都是全量 overview）。现在建完统一拉一次。
+   * 返回值是**失败的 symbol 列表**（空数组 = 全部到位），供界面报「N 只失败」。
    */
-  async function ensureWatchlistItem(payload: {
-    symbol: string;
-    name?: string;
-    asset_type?: string;
-    market?: string;
-    venue?: string;
-  }): Promise<boolean> {
-    const existed = rows.value.some(r => r.item.symbol === payload.symbol);
-    if (existed) {
-      await load();
-      return true;
-    }
+  async function ensureWatchlistItems(
+    targets: Array<{
+      symbol: string;
+      name?: string;
+      asset_type?: string;
+      market?: string;
+      venue?: string;
+    }>
+  ): Promise<string[]> {
+    const known = new Set(rows.value.map(r => r.item.symbol));
+    const missing = targets.filter(t => !known.has(t.symbol));
+    if (!missing.length) return [];
     saving.value = true;
+    const failed: string[] = [];
     try {
-      await createWatchlistItem(payload);
+      for (const payload of missing) {
+        try {
+          await createWatchlistItem(payload);
+        } catch {
+          failed.push(payload.symbol);
+        }
+      }
       await load();
-      return true;
-    } catch {
-      return false;
+      return failed;
     } finally {
       saving.value = false;
     }
@@ -200,6 +209,6 @@ export function useAlertCenter() {
     saveFamilyDefaults,
     saveItemRule,
     setRuleActive,
-    ensureWatchlistItem
+    ensureWatchlistItems
   };
 }
