@@ -404,12 +404,14 @@ test.describe("投顾组合详情页 · 六区块结构", () => {
     const labels = await page
       .locator(".toc-menu__item")
       .evaluateAll(els => els.map(el => el.textContent?.trim() ?? ""));
+    // 顺序：成分基金 → 账户对照 → 主理人调仓（#1734 把调仓挪到对照之后，
+    // 否则「我有哪些 → 历史调仓 → 我差在哪」的阅读动线被打断）
     const ADVISOR_LABELS = [
       "概览",
       "收益与风险",
       "成分基金",
-      "主理人调仓",
       "与我账户的对照",
+      "主理人调仓",
       "组合档案"
     ];
     expect(labels.filter(label => ADVISOR_LABELS.includes(label))).toEqual(

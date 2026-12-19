@@ -96,6 +96,6 @@ watch(() => props.symbol, load, { immediate: true });
   padding: var(--space-3);
   margin: 0;
   font-size: var(--text-label);
-  color: var(--text-tertiary);
+  color: var(--text-tertiary-ink);
 }
 </style>

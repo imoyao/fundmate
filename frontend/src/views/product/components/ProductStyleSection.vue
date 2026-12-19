@@ -175,7 +175,7 @@ watch(() => props.symbol, load, { immediate: true });
     align-items: baseline;
     margin: 0;
     font-size: var(--text-label);
-    color: var(--text-tertiary);
+    color: var(--text-tertiary-ink);
   }
 
   &__hint-note {
@@ -256,7 +256,7 @@ watch(() => props.symbol, load, { immediate: true });
     color: var(--text-secondary);
 
     &-date {
-      color: var(--text-tertiary);
+      color: var(--text-tertiary-ink);
     }
   }
 
