@@ -171,6 +171,27 @@ export default [
     ]
   },
   {
+    path: "/settings/ai-model",
+    name: "AiModelSettingsParent",
+    component: Layout,
+    redirect: "/settings/ai-model",
+    meta: {
+      title: "AI 模型",
+      hidden: true
+    },
+    children: [
+      {
+        path: "/settings/ai-model",
+        name: "AiModelSettings",
+        component: () => import("@/views/ai-model/index.vue"),
+        meta: {
+          title: "AI 模型",
+          hidden: true
+        }
+      }
+    ]
+  },
+  {
     path: "/redirect",
     component: Layout,
     meta: {

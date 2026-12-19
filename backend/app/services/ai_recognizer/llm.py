@@ -23,8 +23,7 @@ import requests
 from dotenv import load_dotenv
 from loguru import logger
 
-from app.core.exceptions import ErrorCode, SBException
-from app.services.ai_recognizer import llm_providers, llm_retry, retry_policy, usage_stats
+from app.services.ai_recognizer import llm_backup, llm_providers, llm_retry, retry_policy, usage_stats  # noqa: F401
 
 # LLMAborted 是**兼容导出**（定义已下沉到 llm_retry）：agent_loop 的 `except llm.LLMAborted`
 # 与既有测试都从本模块取它，搬家会让这些引用点散落到两个模块里。
@@ -179,13 +178,13 @@ def _post_with_retry(
         started = time.monotonic()
         resp = requests.post(
             spec.endpoint,
-            headers={'Authorization': f'Bearer {spec.api_key}', 'Content-Type': 'application/json'},
+            headers=llm_providers.headers(spec),
             json=payload,
             timeout=timeout,
         )
         resp.raise_for_status()
         data = resp.json()
-        tokens, cached = usage_stats.record(data.get('usage') or {}, usage_sink)
+        tokens, cached = usage_stats.record(data.get('usage') or {}, usage_sink, charge=spec.charge)
         text = data['choices'][0]['message']['content']
         logger.info(
             '[llm.call] ok attempt={} model={} tokens={} cached={} elapsed={:.2f}s',
@@ -204,8 +203,6 @@ def _post_with_retry(
             should_abort=should_abort,
         )
     except RetryExhausted as e:
-        raise SBException(
-            code=ErrorCode.OCR_SERVICE_UNAVAILABLE.code,
-            message=retry_policy.failure_message(e.reason),  # 额度类换话术，错误码不变
-            status_code=ErrorCode.OCR_SERVICE_UNAVAILABLE.http_status,
-        ) from e.last_err
+        return llm_backup.handle_non_stream_failure(
+            payload, spec=spec, err=e, timeout=timeout, usage_sink=usage_sink, should_abort=should_abort
+        )

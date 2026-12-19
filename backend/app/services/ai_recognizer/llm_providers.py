@@ -48,7 +48,15 @@ DEEPSEEK_ENDPOINT = 'https://api.deepseek.com/chat/completions'
 
 @dataclass(frozen=True)
 class ProviderSpec:
-    """一次调用所需的上游全部信息；``llm`` 拿到它之后不再感知「上游是谁」。"""
+    """一次调用所需的上游全部信息；``llm`` 拿到它之后不再感知「上游是谁」。
+
+    默认值保持旧调用点（ark_spec/deepseek_spec）零改动：
+    - ``extra_headers``：OpenRouter 推荐的来源/标题头；
+    - ``supports_response_format``：未知能力默认不传（免 400），ARK/DeepSeek 保持 True；
+    - ``is_agent``：仅 agent 档可走备用兜底（OCR 图片硬约束 ARK，不能切纯文本备用）；
+    - ``charge``：``system`` 计入全站 token 预算；``free``（OpenRouter 免费）/``user``
+      （BYOK）不烧系统预算，只记本轮 trace。
+    """
 
     name: str
     endpoint: str
@@ -56,6 +64,10 @@ class ProviderSpec:
     model: str
     strip_thinking: bool  # 能力矩阵裁决：静默忽略的参数必须不发，绝不试错
     supports_image: bool
+    extra_headers: Tuple[Tuple[str, str], ...] = ()
+    supports_response_format: bool = True
+    is_agent: bool = False
+    charge: str = 'system'
 
 
 def ark_spec(endpoint: str, api_key: str, default_model: str) -> ProviderSpec:
@@ -66,7 +78,9 @@ def deepseek_spec(api_key: str) -> ProviderSpec:
     import os
 
     model = os.getenv('DEEPSEEK_AGENT_MODEL', 'deepseek-chat').strip() or 'deepseek-chat'
-    return ProviderSpec('deepseek', DEEPSEEK_ENDPOINT, api_key, model, strip_thinking=True, supports_image=False)
+    return ProviderSpec(
+        'deepseek', DEEPSEEK_ENDPOINT, api_key, model, strip_thinking=True, supports_image=False, is_agent=True
+    )
 
 
 def route(
@@ -84,10 +98,17 @@ def route(
     """
     import os
 
+    from app.services.ai_recognizer import llm_selection
+
     if model is None or model != agent_default:
         # None = OCR 默认档（图片硬约束）；显式模型按 ARK 直传。只有 agent 档才路由。
         ensure_ready(ark)
         return ark, model or ark.model
+    override = llm_selection.active_provider()
+    if override is not None:
+        # 本轮用户选定档（OpenRouter 免费 / 自定义 BYOK）：只覆盖 agent 档，OCR 永不走这里。
+        ensure_ready(override)
+        return override, override.model
     provider = os.getenv('AGENT_LLM_PROVIDER', 'ark').strip().lower()
     if provider == 'deepseek':
         key = os.getenv('DEEPSEEK_CHAT_API_KEY', '').strip()
@@ -101,7 +122,9 @@ def route(
         ensure_ready(spec)
         return spec, spec.model
     ensure_ready(ark)
-    return ark, model or ark.model
+    from dataclasses import replace
+
+    return replace(ark, is_agent=True), model or ark.model
 
 
 def agent_model_name(agent_default: str) -> str:
@@ -140,6 +163,15 @@ def adapt_payload(payload: dict, spec: ProviderSpec) -> None:
     """按能力矩阵就地裁剪 payload。``thinking`` 只有 ARK 语义成立，DeepSeek 不发。"""
     if spec.strip_thinking:
         payload.pop('thinking', None)
+    if not spec.supports_response_format:
+        payload.pop('response_format', None)
+
+
+def headers(spec: ProviderSpec) -> dict:
+    """统一请求头：Bearer + JSON + 上游自定义头（OpenRouter 的来源/标题头）。"""
+    out = {'Authorization': f'Bearer {spec.api_key}', 'Content-Type': 'application/json'}
+    out.update(dict(spec.extra_headers))
+    return out
 
 
 #: 错误归类 → 用户话术。kind 判定只看状态码 + 上游错误码子串，两家通吃。
