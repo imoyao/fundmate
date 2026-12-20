@@ -146,6 +146,29 @@ def test_no_baseline_percentile_none_but_valuation_present():
     assert profile['pe_percentile'] is None
 
 
+def test_valuation_falls_back_to_last_non_null_row():
+    """最新一期只有华泰增强列（pe_1 / dividend_yield_1 为空）时，回落最近非空官方值。
+
+    实测 2026-12-18 沪深300 行 source=csindex+htbr，中证两列为空而前一日有值；
+    若只取最新行，PE / 股息率会从有数变成「—」。回落只认中证官方列，
+    不拿华泰 pe_ttm / dividend_ratio 顶替（口径不同）。
+    """
+    _seed_catalog(code='000905', name='中证500')
+    today = date.today()
+    old_day = today - timedelta(days=2)
+    _seed_valuation(code='000905', pe_1=14.04, dividend_yield_1=2.93, trade_date=old_day)
+    _seed_valuation(code='000905', pe_1=None, dividend_yield_1=None, trade_date=today - timedelta(days=1))
+
+    with closing(_market_db()) as db:
+        profile = build_index_profile(db, '000905')
+
+    assert profile is not None
+    assert profile['pe'] == pytest.approx(14.04)
+    assert profile['dividend_yield'] == pytest.approx(2.93)
+    # 估值日期回报的是实际所用行的日期，不是空值最新行
+    assert profile['valuation_date'] == old_day.isoformat()
+
+
 def test_no_valuation_still_200_semantics():
     """无官方估值：pe / dividend_yield 为 None，不 404（名录命中即可）。"""
     _seed_catalog(code='000852', name='中证1000')

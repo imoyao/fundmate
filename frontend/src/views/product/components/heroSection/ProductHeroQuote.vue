@@ -122,11 +122,13 @@ const visible = computed(() => quote.value !== null);
   color: var(--text-primary);
 }
 
-.hero-quote__value.is-rise {
+.hero-quote__value.is-rise,
+.hero-quote__delta.is-rise {
   color: var(--color-rise-ink);
 }
 
-.hero-quote__value.is-fall {
+.hero-quote__value.is-fall,
+.hero-quote__delta.is-fall {
   color: var(--color-fall-ink);
 }
 

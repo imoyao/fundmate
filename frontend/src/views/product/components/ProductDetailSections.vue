@@ -24,8 +24,11 @@
        股票/ETF 的申万行业背景作为概览卡的一个指标注入（单行业，不独占整卡）；
        基金/指数的多行业分布仍走下方完整「市场背景」卡。 -->
   <ProductIdentityCard :product="product">
+    <!-- 必须用具名插槽 #marketContext：识别卡只在 $slots.marketContext 存在时
+         渲染「申万行业」事实项（无默认插槽），不带 name 会被静默丢弃。 -->
     <template
       v-if="product.asset_type === 'stock' || product.asset_type === 'etf'"
+      #marketContext
     >
       <ProductMarketContextSection
         compact

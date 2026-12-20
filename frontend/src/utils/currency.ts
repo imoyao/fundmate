@@ -33,6 +33,27 @@ export function getCurrencySymbol(currency: string = BASE_CURRENCY): string {
   return CURRENCY_SYMBOLS[currency as CurrencyCode] ?? "¥";
 }
 
+const CURRENCY_LABELS: Record<string, string> = {
+  CNY: "人民币",
+  HKD: "港币",
+  USD: "美元",
+  EUR: "欧元",
+  JPY: "日元",
+  GBP: "英镑"
+};
+
+/**
+ * 币种代码 → 中文展示名（`CNY` → `人民币`）。
+ *
+ * 接口 `securities.currency` 落的是 ISO 原码；直接排版给用户就是界面里
+ * 冒出一串 `CNY`。未知代码原样返回，不猜币种；空值返回空串由调用方降级「—」。
+ */
+export function currencyLabel(currency?: string | null): string {
+  const code = (currency || "").trim().toUpperCase();
+  if (!code) return "";
+  return CURRENCY_LABELS[code] ?? code;
+}
+
 /**
  * 分 → 元（后端金额字段的唯一单位约定是**整数分**，见各 services 的 `*_cents`）。
  *

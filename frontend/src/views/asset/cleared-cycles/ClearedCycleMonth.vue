@@ -179,7 +179,10 @@ const postClearTitle = (cycle: ClearedCycle): string => {
 
 .cc-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 132px 232px;
+
+  /* 三列：名称 / 日期 / 数字组。数字组要放「盈亏 + 涨跌幅 + 清仓后」三项，
+     原 232px 装不下（实测「清仓后 -37.82%」被折成两行），加宽到 264px 并禁止折行。 */
+  grid-template-columns: minmax(0, 1fr) 132px 264px;
   gap: var(--space-2, 8px) var(--space-3, 12px);
   align-items: center;
   width: 100%;
@@ -236,6 +239,9 @@ const postClearTitle = (cycle: ClearedCycle): string => {
   font-size: var(--el-font-size-extra-small, 12px);
   color: var(--text-tertiary-ink);
   text-align: right;
+
+  /* 「清仓后 -37.82%」是一个整体，折行会把标签与数字拆到两行（实测截图） */
+  white-space: nowrap;
 }
 
 /* 窄屏：金额列折到第二行，名称与日期占满整行（1280 页面内嵌卡片也有 ~1100px 可用，
