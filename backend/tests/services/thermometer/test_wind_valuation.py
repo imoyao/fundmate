@@ -107,7 +107,7 @@ def test_unavailable_skips_silently(monkeypatch):
 
 
 def test_chunking_covers_all_targets_at_most_ten_per_call():
-    """宽基 + 30 个申万一级行业 ⇒ 每问 ≤10 个实体，且全部代码恰好覆盖一次。"""
+    """宽基 + 30 个申万一级行业 + 核心池 ⇒ 每问 ≤10 个实体，且全部代码恰好覆盖一次。"""
     records, errors, transport = _run()
 
     assert errors == []
@@ -119,6 +119,106 @@ def test_chunking_covers_all_targets_at_most_ten_per_call():
     assert len(requested) == len(set(requested)), '同一代码不得重复请求'
     assert set(wind_valuation.BROAD_INDEX_TARGETS) <= set(requested)
     assert set(SW_LEVEL1_INDUSTRIES) <= set(requested)
+
+
+# ── 目标池（#3804：触达 ∪ 核心池）────────────────────────────────────
+
+
+def _requested_questions(transport):
+    return ' / '.join(transport.questions)
+
+
+def test_empty_pool_does_not_widen_entities(db):
+    """库里没有任何持仓/自选 ⇒ 只请求「宽基 + 申万一级 + 核心池」，**不扫全市场**。
+
+    这是本卡最容易写歪的一处：``targets or 全表`` 一旦成默认，请求量从「用户触达」
+    变成「全库指数」，且不会报错——只是悄悄把每日调度吃光。
+    """
+    provider = _StubProvider()
+    transport = _ChunkedStubTransport()
+
+    wind_valuation.fetch_wind_valuation_records(_COLLECTED_AT, db=db, provider=provider, transport=transport)
+
+    asked = _requested_questions(transport)
+    for code in set(wind_valuation.BROAD_INDEX_TARGETS) | set(SW_LEVEL1_INDUSTRIES):
+        assert code in asked
+    for code in wind_valuation.BROAD_INDEX_TARGETS:
+        assert code in asked
+    # 名录里的其它指数一个都不该被问（空池 = 跳过）
+    assert '931151' in asked  # 核心池常量：唯一的「无触达也要取」项
+    assert asked.count('931151') == 1
+
+
+def test_touched_index_is_requested_once_with_catalog_name(db):
+    """自选里的指数经池进入问句，``item_name`` 取名录名（上游没给简称也不落 NULL）。"""
+    from app.domains.indices.models import IndexCatalog
+    from app.domains.watchlist.models import WatchlistItem
+
+    db.add(IndexCatalog(index_code='930713', name='中证人工智能', source='csindex'))
+    db.add(WatchlistItem(symbol='SH930713', name='中证人工智能', market='SH', asset_type='index', venue='EXCHANGE'))
+    db.commit()
+
+    provider = _StubProvider()
+
+    class _ExtraTransport(_ChunkedStubTransport):
+        def call_tool(self, tool, arguments, token=None):
+            self.questions.append(arguments['question'])
+            return json.dumps(
+                [
+                    {
+                        'Wind代码': '930713.CSI',
+                        '证券简称': None,
+                        '日期': '2026-12-18',
+                        '最新市盈率PE_TTM': 36.6397,
+                        '最新市净率PB': 5.6499,
+                        '股息率': 0.728,
+                    }
+                ],
+                ensure_ascii=False,
+            )
+
+    transport = _ExtraTransport()
+    records, errors = wind_valuation.fetch_wind_valuation_records(
+        _COLLECTED_AT, db=db, provider=provider, transport=transport
+    )
+
+    assert errors == []
+    assert '930713' in _requested_questions(transport)
+    by_code = {r['item_code']: r for r in records}
+    assert by_code['930713.CSI']['item_name'] == '中证人工智能'
+    assert by_code['930713.CSI']['item_type'] == 'index'
+
+
+def test_zero_pe_from_upstream_is_stored_as_missing(db):
+    """上游对「没有 PE」的指数回 0（2026-12-20 真机 931151）⇒ 落库必须是 None。
+
+    0 落进去，详情页会显示「市盈率 0」，而它真实含义是「这个指数没有可比的 PE」。
+    """
+    provider = _StubProvider()
+
+    class _ZeroPeTransport(_ChunkedStubTransport):
+        def call_tool(self, tool, arguments, token=None):
+            codes = re.findall(r'\d{6}\.(?:SH|SZ|SI)', arguments['question'])
+            rows = [
+                {
+                    'Wind代码': code,
+                    '证券简称': None,
+                    '日期': '2026-12-18',
+                    '最新市盈率PE_TTM': 0.0 if code == '000300.SH' else 12.5,
+                    '最新市净率PB': 1.34,
+                    '股息率': 3.01,
+                }
+                for code in codes
+            ]
+            return json.dumps(rows, ensure_ascii=False)
+
+    records, _errors = wind_valuation.fetch_wind_valuation_records(
+        _COLLECTED_AT, db=db, provider=provider, transport=_ZeroPeTransport()
+    )
+
+    hs300 = {r['item_code']: r for r in records}['000300.SH']
+    assert hs300['data']['pe'] is None, '0 不是 PE，必须落成缺失'
+    assert hs300['data']['pb'] == pytest.approx(1.34)
 
 
 # ── 记录形状 ─────────────────────────────────────────────────────────

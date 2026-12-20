@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from loguru import logger
 
+from app.services import industry_index
 from app.services.ai_recognizer.tool_session import tool_session
 
 #: 只吃自然语言问句的指数工具（上游 inputSchema 只有 question 一个入参）
@@ -52,6 +53,13 @@ _CONFIRMED_SUFFIX = frozenset({'SH', 'SZ', 'CSI'})
 _CODE_PREFIXES = ('CSI', 'SH', 'SZ', 'CNI')
 _MAX_CANDIDATES = 5
 _CLIP = 80
+
+#: 「某只证券的行业」信号（#3803）。只有这类问句才走「个股 → 申万行业指数」通道：
+#: 裸「行业指数」（如「电子行业指数最近涨幅」）说的是某个指数本身，与个股归属无关，
+#: 仍交给原来的名录匹配——把两类问句一起接管会误伤本来能解析的请求。
+_OWNER_INDUSTRY_RE = re.compile(r'(?:所属|所在)\s*行业')
+#: 被替换掉的「行业」短语；`(?:的)?` 让「隆基绿能的所属行业」也能连人带词一起换掉
+_INDUSTRY_PHRASE = r'(?:所属|所在)\s*行业\s*(?:指数)?'
 
 
 @dataclass(frozen=True)
@@ -250,6 +258,112 @@ def _rewrite_from_matches(
     )
 
 
+def _industry_block_note(tool_name: str, reason: str, message: str, **extra: Any) -> dict:
+    """阻断类 note：``status=blocked`` + 机器可读 reason + 给模型的处置建议。
+
+    为什么单独一档状态而不是复用 ``no_match``：``no_match`` 的语义是「没改写、原样发出去」，
+    正是这张卡要禁掉的行为（#3803：「未命中或口径不一致时不得回退成模糊名称请求上游」）。
+    """
+    return _note(tool_name, 'blocked', reason=reason, message=message, basis='industry_index', **extra)
+
+
+def _industry_rewrite(raw: str, code: str, mention: Optional[str], res: Any) -> str:
+    """把「<标的>{所属|所在}行业(指数)」换成「<行业名>（801xxx.SI）行业指数」。
+
+    连标的原文一起拿掉（而不是只补代码）：上游是按问句里的名称/代码找指数的，
+    把「隆基绿能（601012）」留在句子里等于给它第二个可解析对象，正是这次错配的来源。
+    主语形态按「名（码）→（码）→ 码 → 名」依次尝试，且只在**紧跟行业短语**时才删，
+    避免删掉句子里同名但无关的片段。
+    """
+    replacement = f'{res.name}（{res.wind_code}）行业指数'
+    subjects = []
+    if mention and mention != code:
+        subjects += [f'{mention}（{code}）', f'{mention}({code})']
+    subjects += [f'（{code}）', f'({code})', code]
+    if mention and mention != code:
+        subjects.append(mention)
+    text = raw
+    tail = r'\s*(?:的\s*)?(?=(?:所属|所在)\s*行业)'
+    for subject in subjects:
+        if subject not in text:
+            continue
+        text, replaced = re.subn(re.escape(subject) + tail, '', text, count=1)
+        if replaced:
+            break
+    text, count = re.subn(_INDUSTRY_PHRASE, replacement, text, count=1)
+    if count:
+        return text
+    return f'{raw}（{replacement}）'
+
+
+def _industry_path(db: Any, tool_name: str, raw: str) -> Optional[Tuple[Optional[str], dict]]:
+    """#3803：个股所属行业 → 申万一级行业指数。命中本通道则**接管**（改写或阻断）。
+
+    Returns:
+        ``None`` = 问句不是在问「某只证券的所属行业」，交回原有名录匹配；
+        ``(None, note)`` = 本通道判定必须阻断（原参数不发给上游）；
+        ``(new_text, note)`` = 唯一命中并改写为显式行业指数代码。
+    """
+    if not _OWNER_INDUSTRY_RE.search(raw):
+        return None
+    others, _ = _collect_matches(db, raw)
+    code, mention = industry_index.find_stock_mention(db, raw)
+    if code:
+        # 同一串代码既被当成标的又被当成指数（`000001` 平安银行 vs 上证指数）：
+        # 问句说的是「这只证券」，故以标的为准，不计入口径冲突。
+        others.pop(code, None)
+    res = industry_index.resolve_industry_index(db, code) if code else None
+    if others:
+        listed = list(others.values())[:_MAX_CANDIDATES]
+        names = '、'.join(f'{r.name}（{r.index_code}）' for r in listed)
+        hint = f'；若指 {code} 的申万一级行业指数，其代码是 {res.wind_code}' if res is not None and res.ok else ''
+        return None, _industry_block_note(
+            tool_name,
+            'caliber_mismatch',
+            f'问句里同时出现「所属行业」与指数名 {names}：申万一级行业指数与主题/宽基指数是两种口径'
+            f'（实测把行业名直接交给上游会返回「没找到数据」）{hint}。请向用户确认要哪个口径，'
+            '确认后用显式代码重试，不要再用模糊名称请求上游。',
+            candidates=[f'{r.index_code} {r.name}' for r in listed],
+        )
+    if res is None:
+        return None, _industry_block_note(
+            tool_name,
+            'stock_unresolved',
+            '问句说的是「所属行业」，但认不出是哪只证券（缺少可唯一识别的代码或简称）。'
+            '不要把「所属行业指数」当模糊名称发给上游：先向用户确认标的代码，或直接用行业指数代码重试。',
+        )
+    if not res.ok:
+        return None, _industry_block_note(
+            tool_name,
+            res.status,
+            f'{res.detail}；因此无法确定所属行业指数代码。'
+            '不要把「所属行业指数」当模糊名称发给上游，改用显式指数代码或向用户确认。',
+            symbol=res.symbol,
+            code=res.industry_code,
+            name=res.name,
+        )
+    new_text = _industry_rewrite(raw, code, mention, res)
+    if new_text == raw:  # 短语没匹配上（防御）：保持原参数，别假装改写成功
+        return None, _note(tool_name, 'no_match')
+    return new_text, _note(
+        tool_name,
+        'rewritten',
+        basis='industry_index',
+        code=res.wind_code,
+        name=res.name,
+        symbol=res.symbol,
+        before=_clip(raw),
+        after=_clip(new_text),
+    )
+
+
+def blocked_message(note: Optional[dict]) -> Optional[str]:
+    """阻断态 note → 给模型的错误文本（``ToolExecutor`` 据此在**调用上游之前**判失败）。"""
+    if not isinstance(note, dict) or note.get('status') != 'blocked':
+        return None
+    return str(note.get('message') or '该指数问句缺少确定性依据，已阻止模糊名称请求上游')
+
+
 def normalize(tool_name: str, params: Any) -> Tuple[Any, Optional[dict]]:
     """规范化指数类工具的模糊入参；返回 ``(params, note)``。
 
@@ -273,6 +387,14 @@ def normalize(tool_name: str, params: Any) -> Tuple[Any, Optional[dict]]:
             entity_text = raw.strip() if field == 'windcode' else raw
             if field == 'windcode' and _WIND_CODE_RE.fullmatch(entity_text):
                 return params, _note(tool_name, 'already_code', code=entity_text)
+            industry = _industry_path(db, tool_name, entity_text) if field == 'question' else None
+            if industry is not None:
+                new_value, industry_note = industry
+                if new_value is None:  # 阻断：原参数不外发
+                    return params, industry_note
+                out = dict(params)
+                out[field] = new_value
+                return out, industry_note
             resolved, mentions = _collect_matches(db, entity_text)
             new_value, note = _rewrite_from_matches(tool_name, raw, resolved, mentions, field)
     except Exception:  # noqa: BLE001  旁路：规范化失败退回原参数，不影响工具主链路
@@ -308,4 +430,4 @@ def check_result(tool_name: str, note: Optional[dict], data: Any) -> Optional[st
     )
 
 
-__all__ = ['check_result', 'normalize']
+__all__ = ['blocked_message', 'check_result', 'normalize']
