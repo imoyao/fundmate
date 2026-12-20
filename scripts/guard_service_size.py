@@ -1086,8 +1086,15 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/market/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/market/market_history_service.py": {'lines': 181, 'max_func': 83, 'max_cc': 18},
     "backend/app/services/market/market_history_store.py": {'lines': 116, 'max_func': 43, 'max_cc': 10},
-    "backend/app/services/market/market_service.py": {'lines': 736, 'max_func': 70, 'max_cc': 19},
-    "backend/app/services/market/market_snapshot_store.py": {'lines': 246, 'max_func': 54, 'max_cc': 12},
+    # 2026-12-21 探市缺源补齐（#3817）：20 品种配置表（纯配置，~200 行）下沉到
+    # services/market/market_asset_config.py，本文件只留取数/计算逻辑，736→524；
+    # 新增 `eastmoney_direct` / `csindex_direct` 两条直连分支（境外指数 / 中证2000）。
+    # max_func / max_cc 未变。
+    "backend/app/services/market/market_service.py": {'lines': 524, 'max_func': 70, 'max_cc': 19},
+    # 2026-12-21 探市快照命中修复（#3817 性能）：读组装（按资产取最新 + 只按可取资产判完整）
+    # 拆到 services/market/market_overview_read.py，本文件只留写层与编排；随后又加了
+    # 「降级结果不回写」判据（`is_degraded`），净额 246→161（max_func 54→31 / max_cc 12→9 收紧）。
+    "backend/app/services/market/market_snapshot_store.py": {'lines': 161, 'max_func': 31, 'max_cc': 9},
     "backend/app/services/matrix_members.py": {'lines': 102, 'max_func': 51, 'max_cc': 9},
     "backend/app/services/mcp/__init__.py": {'lines': 27, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/mcp/base.py": {'lines': 89, 'max_func': 12, 'max_cc': 1},
