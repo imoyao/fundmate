@@ -99,7 +99,7 @@
     >
   </div>
 
-  <p class="allocation-card__footnote">
+  <p v-if="!hideFootnote" class="allocation-card__footnote">
     当前 {{ data?.configured_count ?? 0 }} 个标的设有目标，其中
     {{ data?.breached_count ?? 0 }} 个偏离达到阈值
     {{ formatPct(data?.threshold_pct) }} 个百分点。
@@ -133,8 +133,16 @@ const props = withDefaults(
     rows?: EditRow[];
     /** 待添加的标的代码（编辑态 select 的当前值） */
     pendingSymbol?: string;
+    /** 隐藏底部汇总脚注（看板页由顶部 KPI 承担，避免同一数字出现两次） */
+    hideFootnote?: boolean;
   }>(),
-  { data: null, editing: false, rows: () => [], pendingSymbol: "" }
+  {
+    data: null,
+    editing: false,
+    rows: () => [],
+    pendingSymbol: "",
+    hideFootnote: false
+  }
 );
 
 const emit = defineEmits<{

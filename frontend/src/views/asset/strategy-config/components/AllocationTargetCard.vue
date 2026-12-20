@@ -55,6 +55,9 @@
       </p>
 
       <template v-else>
+        <!-- 作用域口径：说明当前这一套目标归谁（家庭默认 / 某个组合） -->
+        <p v-if="scopeHint" class="allocation-card__scope">{{ scopeHint }}</p>
+
         <!-- 空态引导（#2237）：一个目标都没设过时，先讲清楚「设了有什么用」 -->
         <p v-if="data.configured_count === 0" class="allocation-card__guide">
           给核心持仓定个目标占比，占比漂移超过
@@ -71,6 +74,7 @@
           :editing="editing"
           :rows="rows"
           :pending-symbol="pendingSymbol"
+          :hide-footnote="hideFootnote"
           @update-target="onTargetChange"
           @update:pending-symbol="pendingSymbol = $event"
           @remove="removeRow"
@@ -121,6 +125,10 @@ const props = defineProps<{
   saving?: boolean;
   /** 「立即检查提醒」进行中：只锁该按钮本身 */
   reminderRefreshing?: boolean;
+  /** 当前作用域口径（家庭默认 / 组合目标），空串不渲染 */
+  scopeHint?: string;
+  /** 看板页顶部已有 KPI，脚注会重复数字；组合详情页复用本卡时仍保留 */
+  hideFootnote?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -198,11 +206,16 @@ watch(
 
   &__hint,
   &__guide,
-  &__sum {
+  &__sum,
+  &__scope {
     margin: 0;
     font-size: var(--text-label);
     line-height: 1.6;
     color: var(--text-tertiary-ink);
+  }
+
+  &__scope {
+    margin-bottom: var(--space-2);
   }
 
   &__guide,
