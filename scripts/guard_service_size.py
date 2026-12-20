@@ -140,6 +140,9 @@ NEW_FILE_LIMITS = {
 # 2026-12-02（#3394）：夜间回填重算改走 position_recompute_entry.recompute_if_safe,
 # 主函数瘦身，max_func 66→64 按 --report 实测收紧。
 #
+# 2026-12-20（#3813）：ruff format 把 pro_allocation.py 的列表推导压成单行，
+# lines 237→232 按 `--report` 实测收紧；max_func/max_cc 不变（纯格式，无行为变化）。
+#
 # 2026-12-19 相关性与流水筛选按 `--report` 回写两项，理由留痕：
 # pro_allocation.py 203→237 / max_func 91→94 / max_cc 11→13：候选集从「其余持仓」
 # 扩为「其余持仓 ∪ 自选」（watchlist 并集 + is_holding/is_watchlisted 来源标记），
@@ -1235,7 +1238,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/price_depth.py": {'lines': 217, 'max_func': 72, 'max_cc': 18},
     "backend/app/services/price_range_service.py": {'lines': 209, 'max_func': 42, 'max_cc': 11},
     # 2026-12-19 按 --report 回写：持仓 ∪ 自选候选集 + 来源标记（真实代码增长、非放宽阈值）。
-    "backend/app/services/pro_allocation.py": {'lines': 237, 'max_func': 94, 'max_cc': 13},
+    "backend/app/services/pro_allocation.py": {'lines': 232, 'max_func': 94, 'max_cc': 13},
     "backend/app/services/pro_insight.py": {'lines': 68, 'max_func': 36, 'max_cc': 3},
     "backend/app/services/pro_risk.py": {'lines': 187, 'max_func': 43, 'max_cc': 7},
     # 2026-12-07 重取（清仓后产品页断供修复）：267 → 286，max_func 116 → 134，max_cc 仍 29。
