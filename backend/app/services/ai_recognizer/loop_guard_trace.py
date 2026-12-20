@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""防打转护栏拦截留痕（2026-12-20，源 CNB #1808 / GitHub #3823）。
+"""防打转护栏拦截留痕（2026-12-20，源 https://github.com/imoyao/fundmate/issues/3823）。
 
 WHY
 ---

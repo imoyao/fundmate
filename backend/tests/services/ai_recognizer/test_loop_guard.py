@@ -98,7 +98,7 @@ def test_loop_state_survives_whitelist_validation():
     assert exc.value.code == ErrorCode.INVALID_PARAMS.code
 
 
-# ── plan 形态指纹（2026-12-20，源 CNB #1808 / GitHub #3823）─────────────────
+# ── plan 形态指纹（2026-12-20，源 https://github.com/imoyao/fundmate/issues/3823）──
 def _plan_action(steps, q='查基本面、风险和估值'):
     return {'action': 'execute_tool', 'plan': steps}
 
