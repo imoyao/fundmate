@@ -509,11 +509,15 @@ BASELINE: dict[str, dict[str, int]] = {
         "commits": 0,
         "max_func": 48,
     },
+    # 2026-12-20：基线被别的 PR 落下（3ad311523 / #3817 的搜索分页在视图里加 3 行：
+    #   1 段 2 行注释 + `page` 解析并作为实参传给 service）。视图仍是「入参解析 + 调服务 +
+    #   信封」，业务规则（指数源分页 / 相关性定档）全在 `services/index_search.py`，
+    #   故按 `--report` 实测回写 25→28 / max_func 7→10（凑数压缩注释只会掩盖基线欠账）。
     "backend/app/domains/search/views.py": {
-        "lines": 25,
+        "lines": 28,
         "orm_queries": 0,
         "commits": 0,
-        "max_func": 7,
+        "max_func": 10,
     },
     "backend/app/domains/securities/views.py": {
         "lines": 72,
