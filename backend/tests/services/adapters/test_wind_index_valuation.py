@@ -156,6 +156,46 @@ def test_out_of_range_pe_is_dropped_not_clamped():
     assert rows[0]['pb'] == pytest.approx(1.3628), '同一行的其它字段不该受影响'
 
 
+def test_zero_pe_is_rejected_as_missing():
+    """0 不是 PE，是「上游没有这个值」——2026-12-20 真机实测 ``931151``（光伏产业）回 0.0。
+
+    闭区间会把它收成 0 落库，详情页随即显示「市盈率 0」（真实含义是「没有可比的 PE」）。
+    """
+    payload = _payload(
+        _table(
+            ['Wind代码', '证券简称', '最新市盈率PE_TTM', '最新市净率PB', '股息率', '日期'],
+            [['931151.CSI', '光伏产业', 0.0, 1.5915, 1.1553, '20261218']],
+        )
+    )
+    rows, _ = _run(payload, entities=('931151',))
+    assert len(rows) == 1
+    assert rows[0]['pe'] is None
+    assert rows[0]['pb'] == pytest.approx(1.5915)
+    assert rows[0]['dividend_yield'] == pytest.approx(1.1553)
+
+
+def test_zero_only_row_is_not_returned():
+    """三项全是 0 的行 ⇒ 一个有效估值都没有 ⇒ 整行不算结果（不得落一行全 0）。"""
+    payload = _payload(
+        _table(
+            ['Wind代码', '证券简称', '最新市盈率PE_TTM', '最新市净率PB', '股息率', '日期'],
+            [['931151.CSI', '光伏产业', 0.0, 0.0, 0.0, '20261218']],
+        )
+    )
+    rows, _ = _run(payload, entities=('931151',))
+    assert rows == []
+
+
+def test_zero_percentile_is_rejected():
+    """分位 0 同样按缺失处理：上游缺分位时给 null，``0`` 与「缺失」在展示上不可区分。"""
+    percentile_only = _table(
+        ['Wind代码', '证券简称', '历史每日市盈率', '最新市盈率在历史中的分位数'],
+        [['000300.SH', '沪深300', 44.5866, 0.0]],
+    )
+    rows, _ = _run(_payload(percentile_only), with_percentile=True)
+    assert rows == []
+
+
 def test_row_without_any_valid_valuation_is_not_returned():
     payload = _payload(_table(['Wind代码', '证券简称', '交易时间'], [['000300.SH', '沪深300', '20261030 10:28']]))
     rows, _ = _run(payload)

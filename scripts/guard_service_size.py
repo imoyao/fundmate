@@ -648,7 +648,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/adapters/wind_edb.py": {'lines': 152, 'max_func': 52, 'max_cc': 15},
     "backend/app/services/adapters/wind_fund.py": {'lines': 344, 'max_func': 74, 'max_cc': 11},
     "backend/app/services/adapters/wind_index.py": {'lines': 147, 'max_func': 40, 'max_cc': 6},
-    "backend/app/services/adapters/wind_index_valuation.py": {'lines': 227, 'max_func': 98, 'max_cc': 22},
+    # 2026-12-20 #3804 区间校验改「下界开区间」：`_in_range` 内压掉一层 and 判断
+    # （`low <= v <= high` → `low < v <= high`，仍是单行），`fetch_index_valuations`
+    # 的 docstring 同时收掉一行 ⇒ max_func 98→97（收紧；lines 未变）。
+    "backend/app/services/adapters/wind_index_valuation.py": {'lines': 227, 'max_func': 97, 'max_cc': 22},
     # 2026-12-08 278→279：改用 core.EXCHANGE_PREFIXES（多一行导入），去字面量。
     "backend/app/services/adapters/wind_stock.py": {'lines': 279, 'max_func': 69, 'max_cc': 18},
     "backend/app/services/adapters/xalpha_adapter.py": {'lines': 557, 'max_func': 65, 'max_cc': 19},
@@ -1005,7 +1008,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-20：官方估值「最近一条非空行」回落逻辑下沉到
     # services/index_valuation_lookup.py（原内联使 lines 191 / max_func 84 /
     # max_cc 21 三值齐涨），主函数净减为 176 / 69 / 13，按只减不增收紧。
-    "backend/app/services/index_profile.py": {'lines': 176, 'max_func': 69, 'max_cc': 13},
+    # 2026-12-20 #3804 再把「官方缺失 → 本地 Wind 兜底」与乐咕分位现算一并下沉
+    # 同一模块（主函数只留一次调用 + `**valuation`）⇒ 按 --report 实测回写
+    # 176→146 / 69→43 / 13→9（三值齐降，继续收紧）。
+    "backend/app/services/index_profile.py": {'lines': 146, 'max_func': 43, 'max_cc': 9},
     "backend/app/services/industry_emotion_service.py": {'lines': 103, 'max_func': 57, 'max_cc': 4},
     "backend/app/services/industry_pbroe_service.py": {'lines': 41, 'max_func': 19, 'max_cc': 3},
     "backend/app/services/insight/__init__.py": {'lines': 12, 'max_func': 0, 'max_cc': 0},

@@ -366,7 +366,7 @@ class TemperatureJob(SyncJob):
         try:
             from app.services.thermometer.wind_valuation import fetch_wind_valuation_records
 
-            wind_records, wind_errors = fetch_wind_valuation_records(collected_at)
+            wind_records, wind_errors = fetch_wind_valuation_records(collected_at, db=self.db)
             if wind_records:
                 records.extend(wind_records)
                 logger.info(f'Wind 指数/行业估值获取成功: {len(wind_records)} 条')
