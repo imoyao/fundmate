@@ -61,9 +61,16 @@ function stripCode(text) {
 /**
  * GitHub 支持的九个关键字：close/closes/closed、fix/fixes/fixed、resolve/resolves/resolved。
  * 大小写不敏感，关键字后可跟一个可选冒号（`Closes: #10` / `CLOSES #10` / `CLOSES: #10` 均合法）。
+ *
+ * 编号写法收三种：`#10`、`owner/repo#10`，以及**完整链接**
+ * `https://github.com/owner/repo/issues/10`（`/pull/10` 同收，指向 PR 时调用方会跳过）。
+ * 第三种是 2026-12-20 实测补的（源 https://github.com/imoyao/fundmate/issues/3801）：
+ * CNB 侧评论要求「GitHub 编号一律写完整链接」（AGENTS.md 跨仓引用规则），
+ * PR https://github.com/imoyao/fundmate/pull/3806 正文因此写成 `Closes https://.../issues/3801`，
+ * 旧正则只认 `#N` ⇒ 正文里「没有关键字」⇒ run 1405 报绿空跑、那张卡一直没被自动关。
  */
 const KEYWORD_RE =
-  /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*(?:([A-Za-z0-9][A-Za-z0-9_.-]*)\/([A-Za-z0-9][A-Za-z0-9_.-]*))?#(\d+)/gi;
+  /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*(?:(?:([A-Za-z0-9][A-Za-z0-9_.-]*)\/([A-Za-z0-9][A-Za-z0-9_.-]*))?#(\d+)|https?:\/\/github\.com\/([A-Za-z0-9][A-Za-z0-9_.-]*)\/([A-Za-z0-9][A-Za-z0-9_.-]*)\/(?:issues|pull)\/(\d+))/gi;
 
 /**
  * 关键字之后的逗号列表（`Closes #10, #11, #12`）。
@@ -117,7 +124,11 @@ function parseClosingKeywords(body, opts) {
   KEYWORD_RE.lastIndex = 0;
   let m;
   while ((m = KEYWORD_RE.exec(text)) !== null) {
-    add(m[3], m[1], m[2]);
+    // 两种形态：`owner/repo#N`（groups 1~3）或完整链接（groups 4~6），后者的 owner/repo 从 URL 里取
+    const owner = m[1] || m[4];
+    const name = m[2] || m[5];
+    const num = m[3] || m[6];
+    add(num, owner, name);
 
     let tail = text.slice(KEYWORD_RE.lastIndex);
     let t;

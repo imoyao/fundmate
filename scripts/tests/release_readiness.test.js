@@ -231,6 +231,18 @@ test('closing keyword：无关键字 / 空正文安全返回空集', behavioral,
   assert.deepEqual(py(`sorted(m.closers_in(None))`), []);
 });
 
+test('closing keyword：完整链接形态也要识别（源 #3801，与 close_linked_issues.js 同口径）', behavioral, () => {
+  // PR https://github.com/imoyao/fundmate/pull/3806 正文写的是完整链接（AGENTS.md 跨仓引用规则），旧口径只认 `#N`
+  // ⇒ 报告说「无 closing keyword」，与自动关闭脚本一起漏。
+  assert.deepEqual(py(`sorted(m.closers_in('Closes https://github.com/imoyao/fundmate/issues/3801'))`), [3801]);
+  assert.deepEqual(py(`sorted(m.closers_in('在 https://github.com/imoyao/fundmate/issues/3801 里写'))`), []);
+  assert.deepEqual(
+    py(`sorted(m.cross_repo_closers('Fixes https://github.com/other/repo/issues/7'))`),
+    [7],
+    '跨仓链接要与 owner/repo#N 同口径标出',
+  );
+});
+
 // ---------------------------------------------------------------------------
 // 项 5：批次规模护栏 —— 超阈值只warn 不 block
 // ---------------------------------------------------------------------------

@@ -1989,7 +1989,8 @@ GitHub: - Required status check "质量门禁汇总" is expected.
 - ⚠️ **两种「静默空跑」形态**（run 变绿但什么都没关，**只有看日志里的 `##[notice]` 才发现**）：
   ① 正文**只在行内代码 / 代码块里**提到关键字（讲解本机制时举 `` `Closes #123` `` 为例）—— `stripCode` 会剔除，这是**有意**的；
   ② 正文**只是用文字描述**「本 PR 带关键字」而**没有真的写下那一行** —— 实测踩过（#1684 的第一次自动运行正是此因）。
-  ⇒ 作者自查：`grep -nE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b *:? *#[0-9]+'` 有命中、且**不在代码里**，才算真写了。
+  ⇒ 作者自查：`grep -nE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b *:? *(#[0-9]+|https://github\.com/)'` 有命中、且**不在代码里**，才算真写了。
+- ⚠️ **第三种静默空跑：`Closes` 后写完整链接**（2026-12-20 实测，源 GitHub `#3801`）。本仓跨仓引用规则要求 GitHub 编号写完整链接，于是 PR 正文自然写成 `Closes https://github.com/imoyao/fundmate/issues/3801`；旧解析器只认 `#N` ⇒ 正文里「没有关键字」⇒ run 1405 报绿空跑、卡一直没自动关。解析器已收 `https://github.com/<owner>/<repo>/issues/<N>`（`/pull/<N>` 同收，指向 PR 时按自身编号排除），四处同口径：`scripts/close_linked_issues.js` / `scripts/release_readiness.py`（`closers_in` / `cross_repo_closers`） / `scripts/issue_health_scan.py`（`CLOSER_KW`）。（另含认领用的 `parseLinkedIssues`，它要把 `repo` 传给 `parseClosingKeywords`，不传时本仓完整链接被判成跨仓而丢掉——同一天实测踩到）；回归网在三份 `scripts/tests/*.test.js` 各加了一条。
 
 ### 失实信息修正纪律
 
