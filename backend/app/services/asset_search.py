@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from app.services.bank_wealth_catalog import search_catalog_provider
 from app.services.bank_wealth_search import search_bank_wealth
 from app.services.importer.name_alias import search_alias_provider
+from app.services.index_alias import alias_match_conditions
 
 # 单源返回条数上限（避免单源刷屏淹没其他品种）
 _PER_PROVIDER_LIMIT = 10
@@ -87,25 +88,22 @@ def _search_funds(db: Session, q: str) -> List[Dict]:
 def _search_indices(db: Session, q: str) -> List[Dict]:
     """指数名录（index_catalog 表，三源合并：sina/中证/国证 #1365 + 万得系静态名录 #2217）。
 
-    code 归一化：exchange 作为命名空间前缀——SH000300 / SZ399001（交易所）、
-    CSI930950（中证）、CNI399303（国证），与场内证券 SH600519 形态同构；
-    万得系（881001 万得全A 等）无交易所/命名空间前缀 → 返回裸码
-    （exchange 为 NULL 时 market 落回 CN_A，venue 为空串，与加入自选的约定一致）。
+    代码归一化：exchange 作为命名空间前缀（SH000300 / SZ399001 / CSI930950 / CNI399303）；
+    万得系（881001 等）无前缀 → 返回裸码（exchange 为 NULL 时 market 落回 CN_A、venue 为空串）。
     """
     from app.domains.indices.models import INDEX_PUBLISHER_LABELS, IndexCatalog
 
-    # 同时匹配「裸码」「名称」与「命名空间前缀码」：聚合搜索返回的 code 是
-    # 前缀形态（SH000300 / CSI930950），用户若直接搜前缀码也能命中（#1362 评审 #5）。
-    # exchange 可能为空串/None，用 COALESCE 兜底再拼接 index_code。
+    # 同时匹配「裸码」「名称」与「命名空间前缀码」：聚合搜索返回的 code 是前缀形态
+    # （SH000300 / CSI930950），直接搜前缀码也能命中（#1362 评审 #5）；exchange 为空用 COALESCE 兜底。
     prefixed_code = func.coalesce(IndexCatalog.exchange, '').concat(IndexCatalog.index_code)
     conditions = [
         IndexCatalog.index_code.ilike(f'%{q}%'),
         IndexCatalog.name.ilike(f'%{q}%'),
         prefixed_code.ilike(f'%{q}%'),
     ]
-    # 查询空白归一化（#2217）：库内名「万得全A」无空格，用户输入「万得全 A」（带空格）
-    # 时原样 ilike 必落空。补一条「去空白」变体，原样与 compact 双路任一命中即返回。
-    # 只压查询侧即可覆盖该场景：库内名取各源公示简称为准、普遍不含空格。
+    conditions.extend(alias_match_conditions(db, q))
+    # 查询空白归一化（#2217）：库内名「万得全A」无空格，用户输入「万得全 A」时原样
+    # ilike 必落空；补一条去空白变体（只压查询侧：库内名按各源公示简称为准）。
     q_compact = re.sub(r'\s+', '', q)
     if q_compact and q_compact != q:
         conditions.extend(
