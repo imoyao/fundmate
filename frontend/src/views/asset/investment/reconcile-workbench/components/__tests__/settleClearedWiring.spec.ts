@@ -47,7 +47,6 @@ describe("建清仓持仓并挂回：入口与端点接线", () => {
   });
 });
 
-
 describe("批量记为已清仓：入口与端点接线", () => {
   it("无归属阶段多组可处理时露出批量入口，弹窗挂在阶段面板上", () => {
     expect(panelSource).toContain("DanglingRefSettleClearedBatchDialog");

@@ -1221,7 +1221,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-19 按 --report 实测回写（207→212，真实代码增长、非放宽阈值）：
     # 重建持仓时 symbol 改取身份键规范写法（`canonical_symbol`），组内混写
     # `011341` / `SZ011341` 不再把最前一条的脏写法复制进新持仓。max_func/max_cc 未变。
-    "backend/app/services/position_recompute.py": {'lines': 212, 'max_func': 46, 'max_cc': 9},
+    # 2026-12-20 #3813 修 ruff I001：两个函数内导入按字母序排、去掉中间空行，
+    # 212→211（只减不增）；max_func/max_cc 未变。
+    "backend/app/services/position_recompute.py": {'lines': 211, 'max_func': 46, 'max_cc': 9},
     # 三期 D：build_position_list 透传 portfolio_id，639→650（+11：11 个入参只能一参一行）
     "backend/app/services/position_service.py": {'lines': 652, 'max_func': 61, 'max_cc': 13},
     "backend/app/services/position_snapshot_command.py": {'lines': 322, 'max_func': 63, 'max_cc': 14},
