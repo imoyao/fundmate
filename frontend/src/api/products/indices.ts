@@ -24,13 +24,17 @@ export interface IndexProfileResult {
   is_core: boolean;
   /** 指数简介原文（中证官网 indexCnDesc，后端按需抓取+进程内缓存）；官网未收录（399 系等）或抓取失败为 null——整段隐藏，不显示「—」 */
   description: string | null;
-  /** 市盈率（中证官方口径 pe_1，最新一期）；无官方估值文件为 null */
+  /** 市盈率（中证官方口径 pe_1，最新一期）；官方无覆盖时回落本地 Wind（#3804），全都缺为 null */
   pe: number | null;
-  /** 股息率(%)（中证官方口径 dividend_yield_1）；为 null 时不可显示为 0 */
+  /** 股息率(%)（与 pe 同源）；为 null 时不可显示为 0 */
   dividend_yield: number | null;
-  /** 估值日期 YYYY-MM-DD（官方文件最新一期） */
+  /** 估值日期 YYYY-MM-DD（所用那期数据的日期，与来源对应） */
   valuation_date: string | null;
-  /** PE 历史分位(%)：乐咕滚动 PE 在近 5 年月频窗口中的位置；样本不足为 null */
+  /** 估值来源：csindex（中证官方）/ wind（本地 Wind 指数域缓存） */
+  valuation_source: "csindex" | "wind";
+  /** 估值口径元数据（脚注直接展示，前端不另建映射） */
+  valuation_metric: string;
+  /** PE 历史分位(%)：口径随来源（官方行=乐咕滚动 PE 近 5 年；Wind 行=上游 PE 分位）；缺失为 null */
   pe_percentile: number | null;
   /** 分位口径元数据（脚注直接展示，前端不另建映射） */
   percentile_metric: string | null;
