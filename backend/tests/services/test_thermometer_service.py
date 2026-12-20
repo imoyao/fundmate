@@ -176,8 +176,9 @@ def test_get_multi_items_by_specific_date(db):
 
 
 def test_get_multi_items_empty_source(db):
-    result = TemperatureService.get_multi_items('sector_flow')
-    assert result == {'source': 'sector_flow', 'date': None, 'items': [], 'stale': False}
+    # 用「不存在的 source」验空态形状；别拿 sector_flow 当占位——它已被判伪需求不建（D181）
+    result = TemperatureService.get_multi_items('not_a_source')
+    assert result == {'source': 'not_a_source', 'date': None, 'items': [], 'stale': False}
 
 
 def test_get_overview_multi_branch(db):
