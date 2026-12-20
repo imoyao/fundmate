@@ -56,12 +56,9 @@ from sqlalchemy import text as _sa_text
 from sqlalchemy.dialects.postgresql import insert as _pg_insert
 from sqlalchemy.dialects.sqlite import insert as _sqlite_insert
 from sqlalchemy.orm import Session
-from sqlalchemy.orm.attributes import get_history
 
-from app.domains.ledgers.models import Ledger
-from app.domains.positions.models import Position
 from app.domains.summary.models import PnlDailySnapshot
-from app.domains.transactions.models import Transaction
+from app.services.pnl.pnl_snapshot_invalidation import WATCHED, build_invalidation_plan
 
 # ── 口径版本号 ────────────────────────────────────────────────────────────────
 # `pnl_calendar.py` 的**任何**输出改动（状态判定、差分口径、四态、精度）都必须
@@ -104,26 +101,16 @@ from app.domains.transactions.models import Transaction
 #      亏损 ⇒ 每笔清仓都是一次「反向记一次累计已实现」，全部清仓后各年合计精确
 #      抵消为 0（真库账本 26：累计盈亏 +20,846.55，日历合计 ¥0.00）。历史每一天
 #      的 `daily_pnl` 几乎全变，必须整表作废。
-CALIBER_VERSION = 9
+#  10  净资产纳入账户现金（D98 / 源 #3039，2026-12-20）：
+#      `net_worth = Σ持仓市值 + 现金余额`，**去掉 `+ Σrealized`**。旧口径把
+#      「卖出 → 现金」在分母上表现为「净资产暴跌」（真库账本 26：2021 年 +1,971.41%
+#      / 2022 年 −9.76%）。历史每天的 `net_worth` / `rate` / `range_rate` 全变，
+#      必须整表作废。现金行（只认 `major_category='cash'`）与其值变动事件进失效判据，
+#      判据住在 `pnl_cash_invalidation.py`（本文件不增行数）。
+CALIBER_VERSION = 10
 
-# 日历关心的模型全集。`Asset` 不在其内：`pnl_calendar` 的 `net_worth` 只累加
-# 持仓市值（见其值循环），静态资产增减**不影响**日历的任何一个数字。
-_WATCHED = (Position, Transaction, Ledger)
-
-# 影响日历口径的持仓字段。`current_price` / `market_value` / `name` 刻意不在内——
-# `position_price` 每天 22:15 都在回写现价，纳入即等于「每天全族作废」，
-# 物化就白做了（日历读的是历史价格序列，不是 `positions.current_price`）。
-_POSITION_CALIBER_ATTRS = frozenset(
-    {
-        'symbol',  # 场所判定 + 价格序列键
-        'asset_type',  # 同上
-        'ownership_status',  # `_positions` 只取 active
-        'ledger_id',  # 账户级作用域的归属
-        'avg_price',  # 成本基数
-        'currency',  # 汇率换算
-        'family_id',  # 隔离键
-    }
-)
+# 日历关心的模型全集 / 口径列 / 失效计划：全部住在 `pnl_snapshot_invalidation`。
+_WATCHED = WATCHED
 
 
 # ────────────────────────────── 存 / 取 ──────────────────────────────
@@ -341,75 +328,6 @@ def purge_all(db: Session) -> int:
 # ────────────────────────── 失效钩子（before_flush） ──────────────────────────
 
 
-def _old_attr(obj, name: str):
-    """某属性**改动前**的值。dirty 集合里的对象属性已被覆写，只能问 history。
-
-    用 `orm.attributes.get_history` 而非 `Session.get_history`——后者在
-    SQLAlchemy 2.0 已不存在，2.0 的取历史入口只在 attributes 模块。
-    """
-    history = get_history(obj, name)
-    if history.deleted:
-        return history.deleted[0]
-    if history.unchanged:
-        return history.unchanged[0]
-    return getattr(obj, name)
-
-
-def _old_effective_date(txn: Transaction) -> Optional[_date]:
-    """编辑前的流水生效日（`confirm_date` 优先，缺失回退 `trade_date`）。
-
-    与 `pnl_calendar._effective_date` 同一套规则——口径不许有第二份。
-    """
-    confirm = _old_attr(txn, 'confirm_date')
-    if confirm:
-        return confirm
-    trade = _old_attr(txn, 'trade_date')
-    if trade:
-        return trade.date() if hasattr(trade, 'date') else trade
-    return None
-
-
-def _txn_invalid_from(txn: Transaction, kind: str) -> Optional[_date]:
-    """该流水变更影响的**起始日期**；回 `None` 表示定不了位（调用方须整族失效）。
-
-    - 新增 / 删除：影响自其生效日起；
-    - 编辑：新旧生效日都可能被影响过（改日期 = 老日期要撤、新日期要补）
-      ⇒ 取两者较小者，保证 `[D, ∞)` 覆盖并集。
-    """
-    # 惰性导入：`pnl_calendar` 模块级 import 了本模块，此处再顶层导入即成环。
-    from app.services.pnl.pnl_calendar import _effective_date
-
-    dates: List[Optional[_date]] = [_effective_date(txn)]
-    if kind == 'dirty':
-        dates.append(_old_effective_date(txn))
-    known = [d for d in dates if d is not None]
-    if not known:
-        # 生效日缺失 ⇒ `_as_of_shares` 本就取不到它，但不敢替它下结论，
-        # 宁可整族作废（代价是一次现算，不是错数字）。
-        return None
-    return min(known)
-
-
-def _position_caliber_changed(pos: Position) -> bool:
-    """该持仓是否改到了**影响日历口径**的字段。"""
-    return any(get_history(pos, attr).has_changes() for attr in _POSITION_CALIBER_ATTRS)
-
-
-def _touched(session: Session):
-    """本次 flush 中真正被改动、且日历关心的对象。"""
-    for obj in session.new:
-        if isinstance(obj, _WATCHED):
-            yield 'new', obj
-    for obj in session.deleted:
-        if isinstance(obj, _WATCHED):
-            yield 'deleted', obj
-    # `session.dirty` 会把「加载过但没改」的对象也放进来（SQLAlchemy 明文行为），
-    # 必须 `is_modified` 过滤，否则每次 flush 只要碰过持仓就整族作废。
-    for obj in session.dirty:
-        if isinstance(obj, (Position, Transaction)) and session.is_modified(obj, include_collections=False):
-            yield 'dirty', obj
-
-
 def _snapshot_table_missing(session: Session) -> bool:
     """该会话绑定的库里**没有**物化快照表 ⇒ 本就没有快照可作废，作废是 no-op。
 
@@ -434,27 +352,7 @@ def _before_flush(session: Session, flush_context, instances) -> None:
     if not (session.new or session.dirty or session.deleted):
         return
 
-    purge_all_families = set()
-    from_dates: Dict[int, _date] = {}
-
-    for kind, obj in _touched(session):
-        if isinstance(obj, Position):
-            if kind == 'dirty' and not _position_caliber_changed(obj):
-                continue
-            # #1916：状态判定恒用**家庭级全量决策集**——任何一笔持仓的增减都会
-            # 改变各作用域的丢天集合，账户级快照同样会变，故整族失效。
-            purge_all_families.add(obj.family_id)
-        elif isinstance(obj, Transaction):
-            d = _txn_invalid_from(obj, kind)
-            if d is None:
-                purge_all_families.add(obj.family_id)
-            else:
-                cur = from_dates.get(obj.family_id)
-                if cur is None or d < cur:
-                    from_dates[obj.family_id] = d
-        elif kind == 'deleted' and isinstance(obj, Ledger):
-            # 删账户走 `Query.delete()` 级联（进不了 session 状态），靠这条兜底。
-            purge_all_families.add(obj.family_id)
+    purge_all_families, from_dates = build_invalidation_plan(session)
 
     if not purge_all_families and not from_dates:
         return
@@ -464,7 +362,10 @@ def _before_flush(session: Session, flush_context, instances) -> None:
     for fid in purge_all_families:
         from_dates.pop(fid, None)  # 整族优先，免得同一族删两遍
 
-    for fid in sorted(purge_all_families):
+    # `None` 可能出现：新建的 ORM 对象在 flush 前未取到 `family_id` 默认值
+    # （既有 Position 分支本就有这个形态，只是单个元素时 `sorted` 不比较所以没炸）。
+    # 不猜家庭 ⇒ 跳过；`Asset` 分支已自行判 None。
+    for fid in sorted(fid for fid in purge_all_families if fid is not None):
         n = purge_family(session, fid)
         if n:
             logger.info('收益日历快照失效：家庭 {} 持仓/账户结构变更，作废 {} 行', fid, n)

@@ -336,6 +336,49 @@ def make_position(db):
 
 
 @pytest.fixture
+def seed_cash_row(db):
+    """在家庭 1 种一行 0 余额现金资产（D98 现金腿的「已录入」信号）。
+
+    D98 起 `net_worth = Σ持仓市值 + 现金余额`，且 **没有现金行时 `rate` / `range_rate`
+    必须回 None**（缺数据不造分母，`net_worth-caliber.md` §5）。很多既有用例只造了
+    持仓与净值、断言的却是「收益率 = 10%」——它们假定的是旧口径（根本没现金这一项）。
+    本 fixture 补一行 0 余额（**不改变分母数值**），让这些用例回到「现金已知且为 0」
+    的语义，而不是把它们的断言改松成 None。
+    """
+
+    def _seed(amount: float = 0.0, start_date: date | None = None, ledger_id: int | None = None):
+        from app.core.asset_types import MAJOR_CATEGORY_CASH
+        from app.domains.assets.models import Asset
+
+        exists = (
+            db.query(Asset)
+            .filter(
+                Asset.family_id == 1,
+                Asset.major_category == MAJOR_CATEGORY_CASH,
+                Asset.ledger_id.is_(None),
+            )
+            .first()
+        )
+        if exists:
+            return exists
+        asset = Asset(
+            family_id=1,
+            ledger_id=ledger_id,
+            major_category=MAJOR_CATEGORY_CASH,
+            name='测试现金',
+            amount=Money.yuan_to_cents(amount),
+            currency='CNY',
+            status='active',
+            start_date=start_date or date(2020, 1, 1),
+        )
+        db.add(asset)
+        db.commit()
+        return asset
+
+    return _seed
+
+
+@pytest.fixture
 def make_asset(db):
     def _make(**kwargs):
         if 'family_id' not in kwargs:

@@ -118,6 +118,23 @@ class TestJobEmitIntegration:
         for d, nav in [(d0, 1.0), (dt.date(2026, 11, 23), 1.0), (dt.date(2026, 11, 27), 1.1)]:
             db.add(DailyWorth(fund_code='000031', date=d, unit_nav=nav))
         db.commit()
+        # D98：补一行 0 余额现金 —— 没有现金行时 range_rate 必须回 None（不造分母），
+        # 而这里要断言「收益率可算（含百分比）」。
+        from app.core.asset_types import MAJOR_CATEGORY_CASH
+        from app.domains.assets.models import Asset
+
+        db.add(
+            Asset(
+                family_id=1,
+                major_category=MAJOR_CATEGORY_CASH,
+                name='测试现金',
+                amount=0,
+                currency='CNY',
+                status='active',
+                start_date=dt.date(2020, 1, 1),
+            )
+        )
+        db.commit()
 
         # 固定日历与净值就绪判定，隔离真实日期/交易日依赖。
         monkeypatch.setattr(job_mod, 'is_trading_day', lambda _d: True)
