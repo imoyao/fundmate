@@ -43,8 +43,38 @@ def _add_index(db, index_code, date, close):
     db.commit()
 
 
+def _seed_cash_zero(db):
+    """种一行 0 余额现金资产（D98：现金已知且为 0 ⇒ 分母成立且数值不变）。
+
+    `net-worth-caliber.md` §5：没有现金行时 `rate` / `range_rate` 必须回 None
+    （缺数据不造分母）。本文件的用例断言的是「有分母、能算出 10%」，故补这一行。
+    """
+    from app.core.asset_types import MAJOR_CATEGORY_CASH
+    from app.domains.assets.models import Asset
+
+    if (
+        db.query(Asset)
+        .filter(Asset.family_id == 1, Asset.major_category == MAJOR_CATEGORY_CASH, Asset.ledger_id.is_(None))
+        .first()
+    ):
+        return
+    db.add(
+        Asset(
+            family_id=1,
+            major_category=MAJOR_CATEGORY_CASH,
+            name='测试现金',
+            amount=0,
+            currency='CNY',
+            status='active',
+            start_date=dt.date(2020, 1, 1),
+        )
+    )
+    db.commit()
+
+
 def _seed_account(db, make_position, make_transaction, *, nav3=1.1):
     """账户 A：01-05 买入 1000 份 @1.0；01-07 净值 nav3（默认涨 10%）。"""
+    _seed_cash_zero(db)
     pos = make_position(
         symbol='000031',
         name='基准超额测试基金',
@@ -199,6 +229,7 @@ def _seed_portfolio(db, make_position, make_transaction):
 
     平均 rate = (10+0)/2 = 5%；正确聚合 = 100/3000 = 3.33%。两者可区分。
     """
+    _seed_cash_zero(db)
     pf = Portfolio(name='基准超额组合', family_id=1, benchmark='CSI500')
     db.add(pf)
     db.flush()
@@ -386,6 +417,7 @@ def _seed_diluted_baseline(db, make_position, make_transaction):
     真库家庭全期窗口的形态：期初是首笔入金前的现金余额（519.38 元），区间盈亏
     −53054.60 元 ⇒ −10214.99%。这里把量级缩小到测试可读，触发条件相同。
     """
+    _seed_cash_zero(db)
     small = make_position(
         symbol='000031', name='期初小仓', quantity=1000, avg_price=1.0, asset_type='fund', account_name='失真账户'
     )

@@ -769,10 +769,12 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/analytics/trading_behavior.py": {'lines': 247, 'max_func': 99, 'max_cc': 21},
     "backend/app/services/analytics/var.py": {'lines': 138, 'max_func': 35, 'max_cc': 9},
     "backend/app/services/asset_class.py": {'lines': 63, 'max_func': 3, 'max_cc': 2},
-    # 2026-12-20 #3802 指数别名命中：别名条件下沉到
-    # `services/index_alias.alias_match_conditions`，本文件只 extend 一行；
-    # 顺手压紧原 docstring / 分支注释，按 --report 收紧 264→262、max_func 66→63。
-    "backend/app/services/asset_search.py": {'lines': 262, 'max_func': 63, 'max_cc': 9},
+    # 2026-12-20 指数搜索收口（#3817）：指数检索（码归一化 / 前缀码 / 空白归一 / 别名命中 /
+    # 相关性定档）整体下沉到新增模块 `services/index_search.py`（#3802 的别名条件下沉到
+    # `services/index_alias.alias_match_conditions` 一并由新模块 extend，本文件不再引用），
+    # asset_search 只留 Provider 注册表与扇出编排；`page` 只透传给指数源（3 行分支），
+    # 262→199（max_func 63→29 / max_cc 9→7 同步收紧）。收紧非放宽。
+    "backend/app/services/asset_search.py": {'lines': 199, 'max_func': 29, 'max_cc': 7},
     "backend/app/services/async_backfill.py": {'lines': 325, 'max_func': 65, 'max_cc': 13},
     "backend/app/services/bias/__init__.py": {'lines': 32, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/bias/calculator.py": {'lines': 506, 'max_func': 57, 'max_cc': 15},
@@ -831,7 +833,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-18 自选提醒扫描（源 CNB #1684）：新增 job 的开关/cron 常量、默认 cron 与
     # _JOB_TEMPLATES 条目 + REST_DAY_JOB_NAMES 一条，1435→1459。max_func/max_cc 未变。
     # 纯接线（扫描与判据全在 services/alerts/），合法注册非放宽。
-    "backend/app/services/daily_scheduler.py": {'lines': 1459, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-20 指数名录排期（#3817）：新增 index_catalog 的开关/cron 常量、默认 cron、
+    # _JOB_TEMPLATES 条目（原只在 _NOT_SCHEDULED 登记「月度 / 手动」，三个月无人执行）与
+    # REST_DAY_JOB_NAMES 一条，1459→1486。max_func/max_cc 未变。同 PR 已把指数检索下沉到
+    # services/index_search.py，services 层总体净减。纯接线（抓取/去重/白名单保留全在
+    # jobs/index_catalog_job.py）。
+    "backend/app/services/daily_scheduler.py": {'lines': 1486, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -1161,12 +1168,15 @@ BASELINE: dict[str, dict[str, int]] = {
     # 与 payload 拼装拆成 `_materialized_metas` / `_daily_payload`；按 --report 实测
     # max_func 247→165、max_cc 28→22，lines 2293→2373 为 5 个新函数签名 + 状态类的
     # 结构成本，非逻辑膨胀（124 项盈亏测试全绿）。
-    "backend/app/services/pnl/pnl_calendar.py": {'lines': 2373, 'max_func': 165, 'max_cc': 22},
+    # 2026-12-20 D98 现金腿（源 #3039）：新增叶子 `pnl_cash_leg` / `pnl_price_presence` /
+    # `pnl_cash_invalidation` / `pnl_snapshot_invalidation`（均走 NEW_FILE_LIMITS），
+    # 本文件只留接线 ⇒ 净减（2373→2323 / 491→393）。按 --report 收紧。
+    "backend/app/services/pnl/pnl_calendar.py": {'lines': 2317, 'max_func': 165, 'max_cc': 22},
     "backend/app/services/pnl/pnl_cleared_residual.py": {'lines': 113, 'max_func': 18, 'max_cc': 5},
     "backend/app/services/pnl/pnl_fees.py": {'lines': 97, 'max_func': 17, 'max_cc': 6},
     "backend/app/services/pnl/pnl_service.py": {'lines': 211, 'max_func': 36, 'max_cc': 7},
     "backend/app/services/pnl/pnl_settle.py": {'lines': 34, 'max_func': 11, 'max_cc': 3},
-    "backend/app/services/pnl/pnl_snapshot_store.py": {'lines': 491, 'max_func': 61, 'max_cc': 22},
+    "backend/app/services/pnl/pnl_snapshot_store.py": {'lines': 392, 'max_func': 61, 'max_cc': 14},
     "backend/app/services/portfolio_service.py": {'lines': 520, 'max_func': 118, 'max_cc': 19},
     # 2026-12-16 #IA 三档作用域：_collect_rows 接 scope 唯一出口，docstring 收紧，
     # 624→610（max_func 163 未变 / max_cc 未变）。按 --report 收紧，只减不增。
@@ -1397,7 +1407,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # holdings / rows / sort 五个模块 + 再导出 __init__），按 --report 实测单文件最大
     # 613 行 / 最长函数 78 行 / 最高 cc 18，**全部落在 NEW_FILE_LIMITS 内**，故整条基线
     # 删除、不另立新条目（存量基线只减不增，拆完就该退出基线）。
-    "backend/app/services/watchlist_service.py": {'lines': 1015, 'max_func': 124, 'max_cc': 28},
+    # 2026-12-20 指数自选行价格链路（#3817 P3）：`compute_latest_quote` 末尾补一条
+    # 「指数 → index_daily」兜底（映射与批量查询都下沉到新模块 `services/index_quote.py`，
+    # 本文件只加 1 行调用 + 3 行注释 + docstring 1 行），1015→1023。max_func/max_cc 未变。
+    "backend/app/services/watchlist_service.py": {'lines': 1023, 'max_func': 124, 'max_cc': 28},
     # ── core 层（2026-11-21 并入，全部按首次实测冻结；见 CORE_DIR 注释）─────────────
     # 为什么整层进基线而不是只挑超标的三个：判据要覆盖**全体**（新增 core 文件同样受
     # NEW_FILE_LIMITS 约束），零星登记会让「新建一个 900 行的 core 模块」漏判。

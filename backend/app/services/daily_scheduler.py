@@ -107,6 +107,11 @@ ENV_POSITION_PRICE_ENABLED = 'SCHEDULER_POSITION_PRICE_ENABLED'
 ENV_POSITION_PRICE_CRON = 'SCHEDULER_POSITION_PRICE_CRON'
 ENV_INDEX_DAILY_ENABLED = 'SCHEDULER_INDEX_DAILY_ENABLED'
 ENV_INDEX_DAILY_CRON = 'SCHEDULER_INDEX_DAILY_CRON'
+# 指数名录（#3817）：此前只登记在 _NOT_SCHEDULED（「月度 / 手动」），实际从无自动执行——
+# 实测本地库停在 2026-09-12，而万得静态名录 #2217 于 2026-10-16 合入，三个月无人回填，
+# 「搜不到万得指数」由此而来。准静态不等于可以不跑，故给月度 cron 真正排期。
+ENV_INDEX_CATALOG_ENABLED = 'SCHEDULER_INDEX_CATALOG_ENABLED'
+ENV_INDEX_CATALOG_CRON = 'SCHEDULER_INDEX_CATALOG_CRON'
 ENV_ADVISOR_ENABLED = 'SCHEDULER_ADVISOR_ENABLED'
 ENV_ADVISOR_CRON = 'SCHEDULER_ADVISOR_CRON'
 ENV_ADVISOR_NAV_ENABLED = 'SCHEDULER_ADVISOR_NAV_ENABLED'
@@ -263,6 +268,13 @@ DEFAULT_POSITION_PRICE_CRON = '15 22 * * *'
 # A 股 15:00 收盘、腾讯日线盘后即出，排在 17:30 场内日线之后、20:00 温度计之前：
 # 与两者都无依赖关系，只是错开 DB 会话与外部请求窗口（同一出口同时打两路易成突发指纹）。
 DEFAULT_INDEX_DAILY_CRON = '0 18 * * *'
+# 指数名录（#3817）：**每月一次，不进每日**。名录是三源（新浪 / 中证 / 国证）+ 万得静态行
+# 的整体重建，条目日变更量极小（新发指数按周/月出），每日跑等于每天打三次上游换同一批数据；
+# 但「准静态」不等于「不用跑」——它此前只登记在 _NOT_SCHEDULED，结果三个月无人执行，
+# 万得系 18 条静态名录（#2217）始终没进库，用户搜「万得全A」零命中。
+# 选每月 1 日 03:30：与其它月度 job（基金风格箱 2 日 22:30 / 经理 1、4、7、10 月 02:05）错开，
+# 且排在当日行情类 job 之前——名录是它们的引用基础。
+DEFAULT_INDEX_CATALOG_CRON = '30 3 1 * *'
 # 投顾组合：排在净值之后——且慢调仓快照带当日净值占比，且调仓多发生在盘后，
 # 排在净值前会用到前一日口径。且慢官方调仓（`/alfa/v1/graphql`）由本 job 一并抓，
 # 快照推导只作为计划型组合（`LONG_WIN` 等）的降级路径。
@@ -482,6 +494,17 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         DEFAULT_INDEX_DAILY_CRON,
         None,
         '指数日线（万得系 + 交易所宽基，增量自愈；#275 / #861）',
+    ),
+    (
+        # 指数名录（#3817）：target_kind=None——目标池是三源 + 万得静态名录的**全量重建**，
+        # 与持仓/自选无关。准静态但必须跑：此前只登记在 _NOT_SCHEDULED 里「月度 / 手动」，
+        # 实际三个月无人执行，万得系 18 条静态名录（#2217）从未进库 ⇒ 搜不到「万得全A」。
+        'index_catalog',
+        ENV_INDEX_CATALOG_ENABLED,
+        ENV_INDEX_CATALOG_CRON,
+        DEFAULT_INDEX_CATALOG_CRON,
+        None,
+        '指数名录（三源合并 + 万得静态名录，整体重建；搜索/自选/详情页的引用底座）',
     ),
     (
         # 持仓现价回写（#1104）：把 daily_worth 的确认净值写回 positions.current_price，
@@ -823,7 +846,7 @@ _NOT_SCHEDULED: Dict[str, Tuple[str, str]] = {
     'fund_rating': ('晨星评级按月调整（日跑无变化）；单次 HTTP 即全市场，周频足够', '周频 CI / 手动'),
     'fund_type': ('基金分类映射，日变更量极小', '月度'),
     'index_constituents': ('指数成分股，季报级调整', '季度'),
-    'index_catalog': ('指数名录（基准/跟踪映射），准静态', '月度 / 手动'),
+    # #3817：index_catalog 已移入 _JOB_TEMPLATES（每月 1 日 03:30），已从本表移除。
     # #1981：行业分类映射。申万一级每年调整、证监会门类偶有修订，映射近乎静态——
     # 每日重刷 31 个请求换不到新信息，故与 index_constituents 同判：用户看得见
     # （penetration 行业分布直接展示）但数据日不变，不进每日调度。
@@ -1045,6 +1068,10 @@ REST_DAY_JOB_NAMES: frozenset = frozenset(
         # 下一次窗口要等 3 个月。候选池按 (mgr_id, as_of) 幂等覆盖，休市空跑也只是
         # 一次粗筛查库，故休市照跑。
         'blackhorse_candidate',
+        # #3817：指数名录每月 1 日 03:30 整体重建。月度触发日撞周末/节假日时若跳过，
+        # 要等 2 个月才有下一次窗口（「月度 / 手动」三个月没人跑就是这么漂的）。
+        # 名录重建幂等（整体覆盖 + 白名单快照回填 + 三源全空跳过），休市照跑。
+        'index_catalog',
     }
 )
 

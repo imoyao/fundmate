@@ -144,3 +144,58 @@ def test_agent_loop_error_content_has_no_internal_details(db, monkeypatch):
     stored = (sess.messages or [{}])[-1].get('assistant') or ''
     _assert_clean(stored)
     assert stored == out['content']
+
+
+# ── 工具名被拒（2026-12-20，GitHub #3824）─────────────────────────────────────
+def test_unknown_tool_name_is_invalid_not_internal():
+    """模型编的工具名（本次实测 wind_index_valuation）不是内部故障。
+
+    两条拒绝出口原先把 err_kind 落在取不到的位置 ⇒ agent_loop 缺键回落 INTERNAL
+    ⇒ 用户看到「已记到日志」，把「换个工具」读成「服务坏了」。
+    """
+    out = ToolExecutor.run('wind_index_valuation', {})
+    assert out['status'] == 'error'
+    assert out['err_kind'] == tool_errors.INVALID
+    assert '日志' not in tool_errors.user_text(out['err_kind'])
+
+
+def test_internal_tool_rejection_is_invalid_not_internal():
+    """internal 工具（模型不可调用）被拒同样是「换个工具」，不是内部故障。"""
+    out = ToolExecutor.run('fsfund_list_apis', {})
+    assert out['status'] == 'error' and '不可调用' in out['msg']
+    assert out['err_kind'] == tool_errors.INVALID
+
+
+def test_plan_rejections_are_invalid_not_internal():
+    """plan 在跑任何工具之前的拒绝（白名单 / 参数注入）也不该说成内部故障。"""
+    out = plan_executor.execute({'plan': [{'tool': 'wind_index_valuation', 'tool_params': {}}]}, {}, {})
+    assert out['status'] == 'error'
+    assert out['err_kind'] == tool_errors.INVALID
+
+    def boom(name, params, server_ctx=None):
+        return {'status': 'success', 'data': {'items': [{'symbol': 'A'}]}}
+
+    plan = [
+        {'tool': 'get_assets_overview'},
+        {'tool': 'get_fund_nav', 'tool_params': {'symbol': '{{$from_step:0,path:rows.0.symbol}}'}},
+    ]
+    out = plan_executor.execute({'action': 'execute_tool', 'plan': plan}, {}, None, boom)
+    assert out['status'] == 'error' and '参数注入失败' in out['msg']
+    assert out['err_kind'] == tool_errors.INVALID
+    assert '日志' not in tool_errors.user_text(out['err_kind'])
+
+
+def test_agent_loop_unknown_tool_user_text_not_internal(db, monkeypatch):
+    """端到端：未知工具名走完整条链路，用户拿到的不是「已记到日志」。"""
+
+    def fake_llm(content, system_prompt, **kwargs):
+        return '{"action":"execute_tool","tool_name":"wind_index_valuation","tool_params":{}}'
+
+    monkeypatch.setattr(llm_mod, 'call_llm', fake_llm)
+    sess = AgentSession(session_id='unknown_tool', user_id=1)
+    db.add(sess)
+    db.flush()
+
+    out = agent_loop.run_agent('分析一下这个指数的估值', sess)
+    assert out['type'] == 'error'
+    assert '日志' not in out['content']

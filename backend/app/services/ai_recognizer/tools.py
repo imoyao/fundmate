@@ -650,7 +650,7 @@ class ToolExecutor:
         try:
             # internal 工具（连接器自发现元工具）禁止调用：模型即使绕过 prompt 硬报名字，也在执行入口被拒。可见性单一真源见 tool_visibility；agent_only 不受影响。
             if not is_agent_visible(name):
-                return {'status': 'error', 'msg': f'工具不可调用: {name}'}
+                return {'status': 'error', 'msg': f'工具不可调用: {name}', 'err_kind': tool_errors.INVALID}
             candidate: Any = params if isinstance(params, dict) else (params or {})
             merged = apply_server_context(name, candidate, server_ctx or {})
             # 时间口径归一化：period → 显式起止日（在 schema 校验**之前**，这样「模型填了 period」不会被判成未知参数，且下游 service 零改动）
@@ -666,7 +666,7 @@ class ToolExecutor:
                     name,
                     time.monotonic() - started,
                 )
-                return {'status': 'error', 'msg': f'未注册工具: {name}'}
+                return {'status': 'error', 'msg': f'未注册工具: {name}', 'err_kind': tool_errors.INVALID}
             data = func(merged)
             mismatch = tool_arg_normalizer.check_result(name, arg_norm, data)
             if mismatch:

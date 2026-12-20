@@ -112,6 +112,29 @@ class TestManagerQuarterlySchedule:
         assert templates['fund_scale'][4] is None
 
 
+class TestIndexCatalogSchedule:
+    """#3817：指数名录必须真正排进调度，且月度触发日撞休市不漏跑。"""
+
+    def test_scheduled_not_excluded(self):
+        names = {t[0] for t in _JOB_TEMPLATES}
+        assert 'index_catalog' in names, 'index_catalog 必须进 _JOB_TEMPLATES'
+        assert 'index_catalog' not in _NOT_SCHEDULED, '已排期，不能再登记为「不调度」'
+
+    def test_runs_on_rest_day(self):
+        # 月度触发日撞周末/节假日若整日跳过，要等 2 个月才有下一次窗口。
+        assert 'index_catalog' in REST_DAY_JOB_NAMES
+        assert runs_on_rest_day('index_catalog') is True
+
+    def test_cron_is_monthly_on_first_day(self):
+        tz = ZoneInfo('Asia/Shanghai')
+        templates = {t[0]: t for t in _JOB_TEMPLATES}
+        default_cron = templates['index_catalog'][3]
+        # 2026-12-20 起算：下一次应落在 2027-01-01 03:30（月度，不是每日）
+        fire = today_fire_time(default_cron, tz, dt.datetime(2027, 1, 1, 4, 0, tzinfo=tz))
+        assert fire is not None and (fire.hour, fire.minute) == (3, 30)
+        assert today_fire_time(default_cron, tz, dt.datetime(2026, 12, 20, 4, 0, tzinfo=tz)) is None
+
+
 class TestDuePeriodKey:
     """#875：就绪判定——「今天所属周期」是否已到最后一个交易日。"""
 

@@ -35,7 +35,37 @@ def _add_index(db, index_code, date, close):
     db.commit()
 
 
+def _seed_cash_zero(db):
+    """种一行 0 余额现金（D98：现金已知且为 0 ⇒ `range_rate` 的分母成立，数值不变）。
+
+    没有现金行时 `rate` / `range_rate` 必须回 None（`net-worth-caliber.md` §5）。
+    本文件断言的是「有分母时的超额 / 回撤 / 相关系数」，故补这一行。
+    """
+    from app.core.asset_types import MAJOR_CATEGORY_CASH
+    from app.domains.assets.models import Asset
+
+    if (
+        db.query(Asset)
+        .filter(Asset.family_id == 1, Asset.major_category == MAJOR_CATEGORY_CASH, Asset.ledger_id.is_(None))
+        .first()
+    ):
+        return
+    db.add(
+        Asset(
+            family_id=1,
+            major_category=MAJOR_CATEGORY_CASH,
+            name='测试现金',
+            amount=0,
+            currency='CNY',
+            status='active',
+            start_date=dt.date(2020, 1, 1),
+        )
+    )
+    db.commit()
+
+
 def _seed_position(db, make_position, make_transaction, *, navs, symbol='000031'):
+    _seed_cash_zero(db)
     pos = make_position(
         symbol=symbol,
         name='基准对比测试基金',
@@ -104,6 +134,7 @@ def test_区间收益率失真_显式不可用且不拿两基期相减(db, make_
     `range_rate=-10214.99`、`excess_return=-10199.61`（「跑输一万个百分点」）。
     本用例把量级缩到 1000 / −5000，触发条件相同。
     """
+    _seed_cash_zero(db)
     small = make_position(
         symbol='000031', name='期初小仓', quantity=1000, avg_price=1.0, asset_type='fund', account_name='失真账户'
     )

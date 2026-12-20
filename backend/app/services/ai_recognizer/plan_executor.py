@@ -16,7 +16,7 @@ from typing import Any, Callable, Optional
 
 from loguru import logger
 
-from app.services.ai_recognizer import skills_bridge, time_scope
+from app.services.ai_recognizer import skills_bridge, time_scope, tool_errors
 from app.services.ai_recognizer.tools import TOOLS_METADATA, ToolExecutor
 from app.services.rebalance_interpretation import REBALANCE_NARRATIVE_GUIDE
 
@@ -296,7 +296,7 @@ def execute(
     run = runner or ToolExecutor.run
     plan, err = _valid_steps(action.get('plan'))
     if err:
-        return {'status': 'error', 'msg': f'plan 非法：{err}'}
+        return {'status': 'error', 'msg': f'plan 非法：{err}', 'err_kind': tool_errors.INVALID}
     if plan is None:
         tool = primary_tool(action)
         return run(tool, _strip_zero_arg(tool, merged_params), server_ctx=server_ctx)
@@ -313,6 +313,7 @@ def execute(
                 return {
                     'status': 'error',
                     'msg': f'第 {i + 1} 步 skill 不可用：{decision.reject_hint}',
+                    'err_kind': tool_errors.INVALID,
                     '_plan': _plan_payload(trace_steps, failed),
                 }
             skill_meta.append(skills_bridge.skill_trace_fields(decision.skill))
@@ -330,6 +331,7 @@ def execute(
             return {
                 'status': 'error',
                 'msg': f'第 {i + 1} 步参数注入失败：{exc}',
+                'err_kind': tool_errors.INVALID,
                 '_plan': _plan_payload(trace_steps, failed),
             }
         out = run(tool, _strip_zero_arg(tool, params), server_ctx=server_ctx)

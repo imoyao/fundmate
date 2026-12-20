@@ -29,6 +29,7 @@ from app.services.display_names import (
     resolve_by_chain,
 )
 from app.services.fund_metrics import compute_max_drawdown, load_nav_points
+from app.services.index_quote import fetch_index_quotes
 from app.services.watchlist_service import (
     _build_quote,
 )
@@ -276,6 +277,12 @@ class BatchContext:
                 q = _build_quote(rows[0].date, rows[0].unit_nav, rows[1].unit_nav if len(rows) > 1 else None)
                 if q:
                     self._latest_quote[code] = q
+        # 4c. 指数兜底（#3817 P3）：自选 symbol（SH000300 / CSI930950 / 881001）与
+        #     index_daily 原生形态（000300.SH / 930950.CSI / 881001.WI）不同形，
+        #     上面两段都查不到 → 万得指数行最新价恒 `—`。候选映射口径唯一在 index_quote。
+        rest = [s for s in self.symbols if s not in self._latest_quote]
+        if rest:
+            self._latest_quote.update(fetch_index_quotes(self.db, rest))
 
     def _prefetch_watchlist_items(self):
         # 5. WatchlistItem（自选记录 + 添加日价格 cutoff）

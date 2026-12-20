@@ -6,6 +6,9 @@ trace 是 agent_eval 四指标与 agent_replay 时间轴的唯一数据源，
 这些断言就是「可观测不回退」的回归位。不触网（call_llm 全 mock）。
 """
 
+import pytest
+
+from app.core.exceptions import ErrorCode
 from app.domains.agent.models import AgentSession, AgentTrace
 from app.services.ai_recognizer import agent_loop
 from app.services.ai_recognizer import llm as llm_mod
@@ -169,3 +172,30 @@ def test_trace_write_failure_is_sideline(db, monkeypatch):
     assert out['type'] == 'result'  # 对话照常返回
     db.flush()
     assert db.query(AgentTrace).filter_by(session_id='trace_sideline').count() == 0
+
+
+# ── 出口 5：loop_guard 拦截也要留痕（CNB #1808：拦截点原先在 _write_trace 之前） ──
+def test_trace_loop_guard_blocked_turn(db, monkeypatch):
+    """防打转护栏拦一次 → 一行 blocked trace（guard_hits 指明 loop_guard）。"""
+
+    def fake(content, system_prompt, **kwargs):
+        return '{"action":"execute_tool","tool_name":"get_assets_overview","tool_params":{}}'
+
+    from app.services.ai_recognizer import safety
+
+    monkeypatch.setattr(safety.repeat_tracker, 'threshold', 99)  # 否则第三问先被「连续同问」拦掉
+    monkeypatch.setattr(llm_mod, 'call_llm', fake)
+    monkeypatch.setattr(ToolExecutor, 'run', staticmethod(lambda *a, **k: {'status': 'success', 'data': {}}))
+    sess = _attach(db, 'trace_loop')
+    agent_loop.run_agent('看我的收益', sess)
+    agent_loop.run_agent('看我的收益', sess)
+    with pytest.raises(Exception) as exc:
+        agent_loop.run_agent('看我的收益', sess)
+    assert exc.value.code == ErrorCode.AGENT_TURN_LIMIT_EXCEEDED.code
+
+    db.flush()
+    rows = db.query(AgentTrace).filter_by(session_id='trace_loop').order_by(AgentTrace.id).all()
+    assert rows[-1].status == 'blocked'
+    assert rows[-1].blocked is True
+    assert rows[-1].guard_hits == ['loop_guard']
+    assert rows[-1].intent == 'blocked'
