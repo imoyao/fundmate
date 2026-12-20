@@ -144,3 +144,37 @@ def test_agent_loop_error_content_has_no_internal_details(db, monkeypatch):
     stored = (sess.messages or [{}])[-1].get('assistant') or ''
     _assert_clean(stored)
     assert stored == out['content']
+
+
+# ── 执行前的拒绝出口必须带 err_kind（#3824）──
+def test_plan_rejects_unknown_tool_as_invalid():
+    """模型在 plan 里编了不存在的工具名 → 归 INVALID，文案是「换个说法」而非「已记到日志」。
+
+    2026-12-20 实测（会话 ``0751674f…``）：plan 的首步写了 ``wind_index_valuation``
+    （注册表里没有；MCP 全景里只有 ``htbr_index_valuation`` / ``efund_index_valuation``
+    这两个前缀），``_valid_steps`` 在白名单处拒绝时返回**不带 err_kind**，
+    ``agent_loop`` 取默认 INTERNAL ⇒ 用户看到「这次分析没跑完，已经记到日志里了」。
+    """
+    action = {'action': 'execute_tool', 'plan': [{'tool': 'wind_index_valuation', 'tool_params': {}}]}
+
+    def never(*args, **kwargs):
+        raise AssertionError('未知工具不得被执行')
+
+    out = plan_executor.execute(action, {}, {}, never)
+    assert out['status'] == 'error'
+    assert out['err_kind'] == tool_errors.INVALID
+    text = tool_errors.user_text(out['err_kind'])
+    assert '日志' not in text
+    _assert_clean(text)
+
+
+def test_tool_executor_rejects_internal_tool_as_invalid():
+    """执行入口的「不可调用」出口同样要带 err_kind：模型点名 internal 工具时属选型错。
+
+    边界（同时钉住判据的真实性）：「未注册」那一支走不到这里——未知工具名会在
+    ``_validate_params`` 处先抛 ValueError（本就归 INVALID），所以这里只能验
+    「已登记但 internal」这条出口。
+    """
+    out = ToolExecutor.run('fsfund_list_apis', {})
+    assert out['status'] == 'error'
+    assert out['err_kind'] == tool_errors.INVALID

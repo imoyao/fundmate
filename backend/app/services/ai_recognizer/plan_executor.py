@@ -16,7 +16,7 @@ from typing import Any, Callable, Optional
 
 from loguru import logger
 
-from app.services.ai_recognizer import skills_bridge, time_scope
+from app.services.ai_recognizer import skills_bridge, time_scope, tool_errors
 from app.services.ai_recognizer.tools import TOOLS_METADATA, ToolExecutor
 from app.services.rebalance_interpretation import REBALANCE_NARRATIVE_GUIDE
 
@@ -281,6 +281,11 @@ def _plan_payload(steps: list, pending: Optional[dict] = None) -> dict:
     return {'tools': [s['tool'] for s in traced], 'trace_steps': traced}
 
 
+def _invalid(msg: str, extra: Optional[dict] = None) -> dict:
+    """执行前的模型输入非法（plan/工具名/参数注入）一律归 INVALID——缺 err_kind 时上游取默认 INTERNAL（#3824）。"""
+    return {'status': 'error', 'msg': msg, 'err_kind': tool_errors.INVALID, **(extra or {})}
+
+
 def execute(
     action: dict,
     merged_params: dict,
@@ -296,7 +301,7 @@ def execute(
     run = runner or ToolExecutor.run
     plan, err = _valid_steps(action.get('plan'))
     if err:
-        return {'status': 'error', 'msg': f'plan 非法：{err}'}
+        return _invalid(f'plan 非法：{err}')
     if plan is None:
         tool = primary_tool(action)
         return run(tool, _strip_zero_arg(tool, merged_params), server_ctx=server_ctx)
@@ -310,11 +315,9 @@ def execute(
             decision = skills_bridge.validate_plan_skill(step.get('skill_name'))
             if not decision.ok:
                 failed = {'tool': f'skill:{step.get("skill_name")}', 'params': {}, 'status': 'error'}
-                return {
-                    'status': 'error',
-                    'msg': f'第 {i + 1} 步 skill 不可用：{decision.reject_hint}',
-                    '_plan': _plan_payload(trace_steps, failed),
-                }
+                return _invalid(
+                    f'第 {i + 1} 步 skill 不可用：{decision.reject_hint}', {'_plan': _plan_payload(trace_steps, failed)}
+                )
             skill_meta.append(skills_bridge.skill_trace_fields(decision.skill))
             outputs.append(_SKILL_SENTINEL)  # 占位对齐下标；不产出可引用数据
             continue
@@ -327,11 +330,7 @@ def execute(
         try:
             params = _resolve(raw_params, outputs)
         except ValueError as exc:
-            return {
-                'status': 'error',
-                'msg': f'第 {i + 1} 步参数注入失败：{exc}',
-                '_plan': _plan_payload(trace_steps, failed),
-            }
+            return _invalid(f'第 {i + 1} 步参数注入失败：{exc}', {'_plan': _plan_payload(trace_steps, failed)})
         out = run(tool, _strip_zero_arg(tool, params), server_ctx=server_ctx)
         step_norm = out.get('_arg_norm')
         if out.get('status') != 'success':
