@@ -172,6 +172,23 @@ export function useWatchlistData(
     return rows;
   }
 
+  /**
+   * 列表请求序号：**当前页**与**全量**各一条，只有各自最后一次请求能写回对应状态。
+   *
+   * 为什么必须有（用户实报「筛了基金经理，下滑后列表又变成混杂所有类型」）：
+   * 本页有太多并发入口——胶囊/弹层筛选、搜索防抖、分组切换、翻页、刷新图标、
+   * 行操作后刷新——任意两条请求并发时，先发起的那条用的是**旧筛选条件**。
+   * 若它后到，就会把新筛选的结果覆盖掉：界面上胶囊仍高亮「基金经理」，
+   * 表格却全是别的类型，看起来就是「筛选不生效」。同仓 useAssetSearch.search
+   * 与 useWatchlistValuation.fetchIntraday 早有同款序号守卫，此处补齐同一契约。
+   *
+   * 两条序号而非一条：纯翻页（refreshAll=false）不刷新 allItems，若共用一条，
+   * 翻页会顶掉仍在进行中的筛选刷新序号，导致筛选后的全量结果（汇总条数据源）
+   * 被误判过期而丢弃。页数据 / 全量数据各自判新即可互不干扰。
+   */
+  let pageSeq = 0;
+  let allSeq = 0;
+
   /** 拉取列表（分页切片由后端完成，前端只消费 data/total）。
    * @param refreshAll 是否顺带刷新全量结果 allItems（供估值汇总条）。
    *        筛选/排序/搜索/分组变化时应传 true；纯翻页传 false（汇总保持稳定）。
@@ -181,32 +198,43 @@ export function useWatchlistData(
     // 客户端整组排序期间，翻页是纯本地切片（见下面的 watch），不请求后端——
     // 否则会把已排好的本地顺序覆盖回服务端顺序（「翻页后排序失效」的典型症状）。
     if (!refreshAll && clientSortKey.value) return;
+    const myPageSeq = ++pageSeq;
+    const myAllSeq = refreshAll ? ++allSeq : -1;
     loading.value = true;
     try {
       if (refreshAll) {
         if (clientSortKey.value) {
           // 整组排序只认全量这一份：当前页那份会被本地切片覆盖，不必发
-          allItems.value = await fetchAllItems(fetchParams.value);
-          totalItems.value = allItems.value.length;
+          const all = await fetchAllItems(fetchParams.value);
+          if (myAllSeq !== allSeq) return;
+          allItems.value = all;
+          totalItems.value = all.length;
         } else {
           const [pageRes, all] = await Promise.all([
             getWatchlistItems(fetchParams.value),
             fetchAllItems(fetchParams.value)
           ]);
-          items.value = pageRes.data ?? [];
-          totalItems.value = pageRes.total ?? items.value.length;
-          allItems.value = all;
+          // 页与全量分别判新：后发的纯翻页只顶 pageSeq，不应让本次 allItems 作废
+          if (myPageSeq === pageSeq) {
+            items.value = pageRes.data ?? [];
+            totalItems.value = pageRes.total ?? items.value.length;
+          }
+          if (myAllSeq === allSeq) allItems.value = all;
         }
       } else {
         const res = await getWatchlistItems(fetchParams.value);
+        if (myPageSeq !== pageSeq) return;
         items.value = res.data ?? [];
         totalItems.value = res.total ?? items.value.length;
       }
     } catch (e) {
+      // 过期请求失败不提示、不写状态：新请求才是用户当前看到的那一份
+      if (myPageSeq !== pageSeq) return;
       ElMessage.error("获取自选列表失败");
       console.error("获取自选列表错误：", e);
     } finally {
-      loading.value = false;
+      // 只由最新的页请求收 loading，避免旧响应提前把骨架屏撤掉
+      if (myPageSeq === pageSeq) loading.value = false;
     }
   }
 
