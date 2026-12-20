@@ -28,10 +28,14 @@ const FOOT_NOTE =
   "相对更值得配置股票类资产，并非估值温度或涨跌预测；档位与建议以上游口径为准，" +
   "周度更新，不构成投资建议。";
 
-const hasData = computed(() => data.value?.score !== null && data.value?.score !== undefined);
+const hasData = computed(
+  () => data.value?.score !== null && data.value?.score !== undefined
+);
 const scoreText = computed(() => {
   const s = data.value?.score;
-  return s !== null && s !== undefined && Number.isFinite(s) ? s.toFixed(0) : "—";
+  return s !== null && s !== undefined && Number.isFinite(s)
+    ? s.toFixed(0)
+    : "—";
 });
 const trendText = computed(() => {
   const t = data.value?.trend;
@@ -39,7 +43,9 @@ const trendText = computed(() => {
   if (t === "DOWN") return "↓ 较上期回落";
   return "";
 });
-const adviceText = computed(() => data.value?.advice || data.value?.level || "");
+const adviceText = computed(
+  () => data.value?.advice || data.value?.level || ""
+);
 const dateText = computed(() => data.value?.updated_at || "");
 
 async function fetchData() {
@@ -64,12 +70,18 @@ onMounted(fetchData);
   <section class="sb-panel">
     <div class="sb-panel__head">
       <h2 class="sb-panel__title">股债性价比</h2>
-      <span v-if="dateText" class="sb-panel__date" :class="{ 'sb-panel__date--stale': data?.stale }">
+      <span
+        v-if="dateText"
+        class="sb-panel__date"
+        :class="{ 'sb-panel__date--stale': data?.stale }"
+      >
         {{ dateText }} 更新<span v-if="data?.stale"> · 数据可能已陈旧</span>
       </span>
     </div>
 
-    <CardBlock v-if="loading" class="sb-panel__state">正在读取股债性价比打分…</CardBlock>
+    <CardBlock v-if="loading" class="sb-panel__state"
+      >正在读取股债性价比打分…</CardBlock
+    >
     <CardBlock v-else-if="!hasData" class="sb-panel__state">
       <template v-if="failed">股债打分暂时取不到，请稍后重试</template>
       <template v-else>暂无数据，每日同步后自动展示</template>
@@ -83,8 +95,12 @@ onMounted(fetchData);
           <span v-if="trendText" class="sb-card__trend">{{ trendText }}</span>
         </div>
       </div>
-      <p v-if="data?.signal_guide" class="sb-card__signal">{{ data.signal_guide }}</p>
-      <p v-if="data?.strategy" class="sb-card__strategy">综合策略：{{ data.strategy }}</p>
+      <p v-if="data?.signal_guide" class="sb-card__signal">
+        {{ data.signal_guide }}
+      </p>
+      <p v-if="data?.strategy" class="sb-card__strategy">
+        综合策略：{{ data.strategy }}
+      </p>
     </CardBlock>
 
     <p class="sb-panel__foot">{{ FOOT_NOTE }}</p>
