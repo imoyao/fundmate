@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """为 market 域创建投顾组合相关四表（#1167）。
 
-- advisor_portfolios：投顾/基金组合公开参照（且慢/蛋卷/天天基金）
+- advisor_portfolios：投顾/基金组合公开参照（且慢/蛋卷/中欧财富/天天基金）
 - advisor_holdings：投顾组合当前基金级持仓
 - advisor_industry_allocs：投顾组合行业配置
 - advisor_adjust_histories：投顾组合历史调仓明细

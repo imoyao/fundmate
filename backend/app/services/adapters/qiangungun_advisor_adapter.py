@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""蛋卷 / qiangungun（中欧财富等机构上架的投顾组合）数据适配器（#1392 Ports）。
+"""中欧财富 / qiangungun（中欧财富自营投顾平台）数据适配器（#1392 Ports）。
 
 数据源为 ``mobile.qiangungun.com`` 的公开 H5 接口（POST JSON，空参或单 ID，
 零鉴权），实测 2026-12-16：
@@ -120,7 +120,7 @@ def _clean_text(v: Any) -> Optional[str]:
 
 @register_advisor_source
 class QiangungunAdvisorAdapter(AdvisorPortfolioSource):
-    """蛋卷 / qiangungun 投顾组合数据源（公开 H5 接口，零鉴权）。"""
+    """中欧财富 / qiangungun 投顾组合数据源（公开 H5 接口，零鉴权）。"""
 
     platform = 'QIANGUNGUN'
     #: 历史调仓只有期次级市场观点、无基金级前后占比，不伪造调仓行

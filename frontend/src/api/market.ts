@@ -172,7 +172,7 @@ export const getIndustryEmotion = () => {
   );
 };
 
-// ── 蛋卷/qiangungun 本周值得投（投资价值分，非估值温度）──
+// ── 中欧财富/qiangungun 本周值得投（投资价值分，非估值温度）──
 export interface QiangungunIndustryItem {
   name: string;
   /** 投资价值分（高=相对更值得投），不是温度 */

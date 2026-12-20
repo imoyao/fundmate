@@ -488,8 +488,9 @@ class MoneyFundDailyWorth(Base, PrimaryKeyMixin, TimestampMixin):
 class AdvisorPortfolio(Base, PrimaryKeyMixin, TimestampMixin):
     """投顾/基金组合公开参照（market 域，Turso）。
 
-    覆盖且慢/蛋卷/天天基金等平台的「投顾组合 / 实盘组合 / 基金组合」实体
-    （如且慢「远足」「成长五剑」、蛋卷策略组合）。属公开、读多写少的参照数据，
+    覆盖且慢/蛋卷/中欧财富/天天基金等平台的「投顾组合 / 实盘组合 / 基金组合」实体
+    （如且慢「远足」「成长五剑」、蛋卷策略组合、中欧财富 qiangungun 组合）。
+    属公开、读多写少的参照数据，
     与用户私有 portfolios（组合归属）无关，落 market 域。
 
     用户侧「自选投顾」只存 platform+code 业务键（见 watchlist 设计），
@@ -498,8 +499,13 @@ class AdvisorPortfolio(Base, PrimaryKeyMixin, TimestampMixin):
 
     __tablename__ = 'advisor_portfolios'
 
-    code = Column(String(30), unique=True, nullable=False, comment='平台组合代码(且慢ZHxxxx/蛋卷CSIxxxx/天天基金combo)')
-    platform = Column(String(20), nullable=False, comment='来源平台: QIEMAN/DANJUAN/TIANTIAN/YINGMI')
+    code = Column(
+        String(30),
+        unique=True,
+        nullable=False,
+        comment='平台组合代码(且慢ZHxxxx/蛋卷CSIxxxx/中欧财富81000000xx/天天基金combo)',
+    )
+    platform = Column(String(20), nullable=False, comment='来源平台: QIEMAN/DANJUAN/QIANGUNGUN/TIANTIAN/YINGMI')
     name = Column(String(100), nullable=False, comment='组合名称')
     host = Column(String(60), comment='主理人')
     org_name = Column(String(100), comment='主理人所属机构/平台方')
