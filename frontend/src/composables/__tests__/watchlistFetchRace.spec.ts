@@ -71,7 +71,7 @@ function row(type: string): WatchlistItem {
     name: type,
     asset_type: type,
     status: "WATCHING"
-  } as WatchlistItem;
+  } as unknown as WatchlistItem;
 }
 
 beforeEach(() => {
