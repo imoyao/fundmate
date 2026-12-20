@@ -157,7 +157,6 @@ const pairsTotalText = computed(() => {
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  margin-bottom: var(--space-3);
   background: var(--bg-soft);
   border-radius: var(--radius-sm);
 }

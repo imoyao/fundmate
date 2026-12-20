@@ -165,7 +165,7 @@ export function useAllocationTargets(portfolioId?: Ref<number | null>) {
  *    都不碰。
  * 4. **行为画像失败不阻断诊断信号**：三个端点并发但按字段各自判定成败——真库上
  *    behavior 端 6～13s（诊断仅 2s），曾因它超时把整卡打成「加载失败」（2026-12-10）。
- *    它只降级自己的横条；`diagnosisError` 只由诊断请求决定。
+ *    它只降级自己的行为画像卡；`diagnosisError` 只由诊断请求决定。
  * 5. **焦点只在首屏与重置时生效**：有 `focus.strategy` 时首屏直接带 code 请求，
  *    不再「先全量再筛一次」——真库上全量诊断要读遍持仓净值序列，白跑一遍很贵。
  */
@@ -176,7 +176,7 @@ export function useStrategyDiagnosis(focus?: Ref<DiagnosisFocus | null>) {
   const strategies = ref<EngineStrategyMeta[]>([]);
   const diagnosisLoading = ref(false);
   const diagnosisError = ref(false);
-  /** 行为画像失败：只降级总览横条，诊断信号照常渲染 */
+  /** 行为画像失败：只降级独立的行为画像卡，诊断信号照常渲染 */
   const behaviorError = ref(false);
 
   /** 当前勾选的策略 code；`null` = 未初始化/全选（此时请求不传 `strategy`） */
