@@ -42,6 +42,7 @@ def test_manager_resolve_unique_hit_caches_and_reuses(db):
 
     first = ext.resolve_manager(db, '张坤', invoke=fake_invoke, user_id=7)
     assert first['resolved'] == '101001615'
+    assert first['personalCode'] == '101001615'  # #3829 plan 引用别名
     assert first['resolvedPersonalCodes'] == ['101001615']
     assert first['fromCache'] is False
     assert first['matchCount'] == 1
@@ -100,6 +101,7 @@ def test_manager_resolve_duplicate_name_requires_company_and_never_autopicks(db)
     )
     result = ext.resolve_manager(db, '张坤', invoke=lambda *a, **k: payload)
     assert result['resolved'] is None
+    assert result['personalCode'] is None  # 重名不自动挑人，引用别名同样为空
     assert result['resolvedPersonalCodes'] == []
     assert result['matchCount'] == 2
     assert len(result['candidates']) == 2
