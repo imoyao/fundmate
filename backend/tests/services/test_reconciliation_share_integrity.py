@@ -23,6 +23,7 @@ from app.services import dangling_ref_service as svc
 from app.services.position_recompute_entry import recompute_with_audit
 from app.services.position_share_audit import VERIFY_FLOWS, report_to_summary, scan_disproved_shares
 from app.services.reconciliation_service import DOMAIN_B, apply_decision, run_reconciliation
+from app.services.reconciliation_theory import cleared_anchor_exempts_flow_check
 
 _FAMILY = 1
 _OTHER_FAMILY = 2
@@ -408,10 +409,63 @@ def test_scan_ignores_cleared_rounding_residue(db, ledger):
     assert scan_disproved_shares(db, _FAMILY) == []
 
 
-def test_scan_ignores_cleared_position_with_anchor(db, ledger):
-    """有锚点的清仓行不适用：快照前的流水本就不计份额，全量净额为负是正常现象。"""
-    _cleared_oversold(db, ledger, anchor=True)
+def test_scan_ignores_cleared_position_with_external_anchor(db, ledger):
+    """外部快照锚点的清仓行豁免（D182）：快照前流水本就不计份额，净额为负正常。
+
+    注意锚点份额非零才是真库 ``external`` 的形态（002340 / 001414 快照 4119 / 3440 份）；
+    旧用例用 ``anchor=True`` 配 ``shares=0`` 造出的是 ``snapshot=0`` 且 ``anchor_kind=None``，
+    那不是外部快照——D182 后由下面两条用例分别钉住。
+    """
+    pos = _mk_pos(db, ledger.id, 'SZ159982', 4119.36, status='cleared', anchor=True)
+    pos.anchor_kind = 'external'
+    _mk_txn(db, ledger.id, position_id=pos.id, symbol='SZ159982', txn_type='buy', shares=10.0)
+    _mk_txn(db, ledger.id, position_id=pos.id, symbol='SZ159982', txn_type='sell', shares=12.587)
     assert scan_disproved_shares(db, _FAMILY) == []
+
+
+def test_scan_reports_cleared_position_with_manual_zero_anchor(db, ledger):
+    """「批量记为已清仓」自造的 manual 零锚点必须命中（D182 核心回退探针）。
+
+    真库 64 条这种形态里 5 条显著超卖（−136/−4/−257/−390/−10）曾被 ``has_anchor``
+    一刀切静默。这里回放同一形态：``snapshot_quantity=0`` + ``anchor_kind=manual``，
+    清仓没有「锚点前历史」，全量净额 −2.587 必须报出来。
+    """
+    pos = _mk_pos(db, ledger.id, 'SZ159982', 0, status='cleared', anchor=True)
+    pos.anchor_kind = 'manual'
+    _mk_txn(db, ledger.id, position_id=pos.id, symbol='SZ159982', txn_type='buy', shares=10.0)
+    _mk_txn(db, ledger.id, position_id=pos.id, symbol='SZ159982', txn_type='sell', shares=12.587)
+
+    found = scan_disproved_shares(db, _FAMILY)
+    assert len(found) == 1
+    row = found[0]
+    assert row['position_id'] == pos.id
+    assert row['flow_state'] == 'oversold_cleared'
+    assert row['flow_net'] == pytest.approx(-2.587)
+    assert row['remedy']['action'] == VERIFY_FLOWS
+    assert row['remedy']['blocked'] is True
+    _assert_user_copy(row['remedy']['hint'])
+
+
+def test_manual_zero_anchor_exemption_decision_table():
+    """豁免判据纯函数决策表（D182）：只豁免 external，manual 零锚点与无锚点都不豁免。"""
+    from types import SimpleNamespace
+
+    from app.core.money import Money
+
+    snap_date = date(2026, 6, 30)
+
+    def pos(kind, snap_qty):
+        return SimpleNamespace(
+            snapshot_quantity=None if snap_qty is None else Money.shares_to_min_unit(snap_qty),
+            snapshot_date=snap_date if snap_qty is not None else None,
+            anchor_kind=kind,
+        )
+
+    assert cleared_anchor_exempts_flow_check(pos('external', 4119.36)) is True
+    assert cleared_anchor_exempts_flow_check(pos('manual', 0)) is False
+    assert cleared_anchor_exempts_flow_check(pos(None, None)) is False
+    # 有 snapshot 但 kind 为空（旧测试造过的形态）：不能证明是外部事实 ⇒ 不豁免
+    assert cleared_anchor_exempts_flow_check(pos(None, 0)) is False
 
 
 def test_scan_ignores_cleared_without_share_flows(db, ledger):
