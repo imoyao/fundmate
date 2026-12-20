@@ -3217,69 +3217,53 @@ CNB 单卡详情接口实测：**60 次/分钟**（响应头 `X-Ratelimit-Limit:
 
 ---
 
-## 32. 冲突**自动解**、解完继续往 GitHub 推（源 CNB #1774，2026-12-20）  <!-- cross-repo-ref-allow -->
+## 32. 有冲突**不自动以谁为准**，派给 NPC 智能体逐处判（源 CNB #1774，2026-12-20）  <!-- cross-repo-ref-allow -->
 
-用户 2026-12-20 拍板：
+### 32.1 这一版推翻的口径（别再走回去）
 
-> 不能每一次我们出现冲突之后就停下来，让代码没办法合并，然后我们有时候还无法察觉。
-> ……出现冲突之后自己直接解了，然后继续往 GitHub 上面推。
+2026-12-20 上午上线过 `machine_branch.py --resolve-conflicts ours`：两侧 `dev` 撞了同一批文件
+就**整份取 CNB 侧**自动解掉、继续往 GitHub 推（PR imoyao/fundmate#3810）。用户当天否掉：
 
-此前 §26 的口径是「冲突停下报人、脚本刻意不自动解」，理由是冲突面覆盖 `.cnb.yml` /
-`AGENTS.md` 这类治理文件，`-X ours` 一键合会悄悄改掉对侧内容。**这条担心是对的，
-但结论下错了**：真正错的不是「要不要解」，而是「**用 `-X ours` 解**」这个做法。
-本次改的是**解的方式**，不是把担心一笔勾销。
+> 「不能说以谁的为准，这样肯定会出问题的……得有一个智能体去把这个任务完成了之后再去合并。」
 
-### 32.1 改了什么
+⇒ **整份取一侧**已撤掉（`--resolve-conflicts` / `RESOLVE_MODES` / `AUTO_RESOLVED=` 一并移除）。
+有冲突时回到「一个字节都不推」的退 1 —— 但**不再停在原地等人**，而是派活。
 
-| 面 | 之前 | 现在 |
+### 32.2 现口径：建卡 + `@` NPC（工作模式）
+
+| 步骤 | 谁做 | 产物 |
 |---|---|---|
-| `machine_branch.py` | 有冲突 ⇒ 退 1，一个字节都不推 | 新增 `--resolve-conflicts none\|ours\|theirs`（默认 `none` = 老行为） |
-| `.cnb.yml` 的 merge-sync stage | 不带开关（⇒ 默认 `none`） | `--resolve-conflicts ours`（整份取 **CNB 侧**） |
-| 留痕 | 无 | `AUTO_RESOLVED=` 机器可读行 + 报告 + 合并提交说明 + 桥 PR 正文 |
-| 解不了时 | （不会有冲突，因为不走解） | 退 **2**（结论不可信），abort merge，**不猜** |
+| 有冲突 | `machine_branch.py`（merge-sync） | 打 `CONFLICTS=<文件清单>` 并退 1，**什么都不推** |
+| 派活 | `.cnb.yml` 的 merge-sync stage（rc=1 分支） | 调 `scripts/bridge/ai_resolve_conflicts.py --apply` |
+| 建卡 | 该脚本 | CNB 本地卡（`work_mode: true`）+ 卡面 `@npc/WorkBuddyCode(deepseek-v4.1-flash)` |
+| 解冲突 | **NPC 智能体** | 逐冲突块看两侧内容 → 判断留哪边 / 合起来 → 推分支 + GitHub PR |
 
-### 32.2 为什么是 `git checkout --ours -- <path>`，不是 `-X ours`
+四条容易踩的细节：
 
-| | `-X ours` | `git checkout --ours -- <path>`（本次） |
-|---|---|---|
-| 作用范围 | **能自动合的块**上偏向一侧，同一文件里两侧改动各留一部分 | **整份文件**就是那一侧 |
-| 结果可预期 | ❌ 取决冲突块怎么切 | ✅ 逐字等于某一侧的版本 |
-| modify/delete 冲突 | 不处理（仍冲突） | 按「取这一侧」的语义删文件（`git rm --force`） |
+1. **`work_mode: true` 必须带**：不带只有读权限，智能体改不了代码（`api.PostIssueForm.work_mode`）。
+2. **`@` 提及必须行首顶格、独立成段**：列表 / 引用 / 代码块里的 `@` 不触发 NPC 事件
+   （CNB 文档《NPC 事件》），写成 `- @npc/...` 就白召唤了。
+3. **幂等键 = 冲突文件清单 + 两侧 sha**：同组合 ⇒ 不再重复召唤；组合变了 ⇒ 只在**原卡**补一条评论，
+   不新建第二张卡（否则每 push 一次多一张卡）。
+4. **卡面写清「不能以谁的为准」**：卡面里刻着「逐个冲突块判断该留哪边 / 把两份合起来」，
+   并刻意不出现 `--ours` / `checkout --ours` 字样（`test_script_never_touches_worktree_or_picks_a_side` 钉着）。
 
-`-X ours` 在真实冲突上**并不解决问题**（`git merge -X ours` 遇到 modify/delete 仍然
-`CONFLICT (modify/delete)`，见 §26.2 的 `stylelint.config.js` 那类）——它只是让
-「可自动合的块」偏向一侧，于是结果既不是 ours 也不是 theirs。确定性比「尽量合」重要。
+### 32.3 判据与回归网
 
-### 32.3 三条边界（不满足就等于把冲突静默丢掉）
+- `scripts/guard_conflict_dispatch.py`（并入 `ci.yml` 的 `scripts_test`，阻断）：① `.cnb.yml` 不得出现
+  以谁为准的一键合（`--resolve-conflicts` / `checkout --ours` / `checkout --theirs` / `-X ours`）；
+  ② 活跃分支段**真的调**派活脚本（本仓踩过「写了、测了、从不执行」，见 §22）；③ `machine_branch.py`
+  有冲突时必须打 `CONFLICTS=`；④ 派活脚本自己不解冲突、`@` 行首顶格。
+- 回归网 `scripts/tests/test_guard_conflict_dispatch.py`（12 条，含 4 个回退探针：改回
+  `--resolve-conflicts ours` / 删派活调用 / 删 `CONFLICTS=` / 把 `@` 塞进列表，均实测转红）；
+  `scripts/tests/test_ai_resolve_conflicts.py`（13 条：卡面/评论的 `@` 独立成段、幂等键随组合变、
+  同 key 不重复召唤、组合变了只在原卡补评论、缺 token/空清单退 2）。
+- 边界：**不判 NPC 有没有把活干完**（那要联网看卡状态，PR 门禁不该依赖外网）；**不判冲突解得对不对**
+  （那是 review 的活）。这一步把「停住等人」变成「有人可派」，**不代表冲突自动消失**。
 
-1. **默认仍是 `none`**（`DEFAULT_RESOLVE`）——「自动」必须是**配置**，不能悄悄改变默认语义；
-   回归网 `test_resolve_conflicts_mode_defaults_to_none` 钉着，改它会红。
-2. **解了哪些文件必须打出来**：`AUTO_RESOLVED=…`（无冲突时不打印该行）+ 报告里逐文件列出 +
-   合并提交说明 + 桥 PR 正文。自动解冲突最贵的一层是「默默把对侧改动丢了」，
-   所以每一处都要**能 review**：被覆盖的是哪一侧、哪几个文件。
-3. **解不了就退 2**：`git ls-files -u` 读不出 / 读空、checkout 与 rm 都失败、
-   `git commit` 失败、解完仍 `conflict_files()` 非空 ⇒ `FALLBACK` 都别谈，直接
-   abort + `rc=2`（「结论不可信」）。**不得**带着残留冲突往下推。
+### 32.4 现场取数与排障
 
-### 32.4 代价（必须 AA 说清）
-
-- `ours` = 基线侧 = **CNB 侧**：GitHub 侧在被冲突文件上的改动**会被整份覆盖**。
-  那张桥 PR（`fix/cnb-dev-merge`）**必须 review diff** —— 门禁照跑、`automerge` 照挂，
-  但「门禁绿了」证明不了「被覆盖的内容可以丢」。
-- 想反过来（取 GitHub 那侧）就传 `theirs`；`--base github` + `ours` 等价。
-- 治理文件的冲突（`.cnb.yml` / `AGENTS.md`）同样会被整份取 CNB 侧 —— 这与本仓
-  「治理文件只在 CNB 侧改」（§21 / `governance_files_rule.js`）的口径**同向**，不是巧合。
-
-### 32.5 判据
-
-回归网 `scripts/tests/test_machine_branch.py` 新增 6 条（共 42 条）：
-
-- `test_resolve_conflicts_mode_defaults_to_none`（默认 `none`，改它转红）
-- `test_resolve_conflicts_ours_resolves_and_keeps_pushing`（退 0 + 真 push + 内容是 CNB 侧 + 留痕）
-- `test_resolve_conflicts_theirs_takes_the_other_side`（与 ours 必须真的相反）
-- `test_resolve_conflicts_handles_modify_delete_without_lying`（modify/delete 也解干净）
-- `test_resolve_conflicts_returns_false_when_unmerged_is_unreadable`（解不了必须 False）
-- `test_no_auto_resolved_line_when_no_conflict`（没冲突时**不得**打印 `AUTO_RESOLVED=`）
-
-`guard_cnb_script_task_git.py` / `guard_cnb_script_task_python.py` / `guard_ask_git_once.py` /
-`guard_cross_repo_refs.mjs` / `guard_git_sync_push_scope.py` 等与本次相关的守卫全部实跑通过。
+- 冲突清单从 `machine_branch.py` 的 stdout 取：
+  `conflicts=$(sed -n 's/^CONFLICTS=//p' /tmp/merge-sync.out | tail -1)`（不在 shell 里再抄一份）。
+- 卡建出来了但没召唤成功 ⇒ 先看 `@` 是否被写进了列表 / 代码块；再看是否带了 `work_mode: true`。
+- 建卡返回 0 但构建仍红（退 1）是**预期**：冲突这件事不会因为派了活就消失，红是它在的信号。
