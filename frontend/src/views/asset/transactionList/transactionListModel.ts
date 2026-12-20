@@ -18,6 +18,8 @@ export interface TransactionFilters {
   status: string;
   timeRange: string;
   customDate: [Date, Date] | null;
+  /** 账户筛选（`null` = 全部账户）。与 symbol 一样属于「范围」而非「条件」 */
+  ledgerId: number | null;
   /**
    * 产品代码筛选（#2160）。与其它筛选项不同，它**多半不是用户手输的**，
    * 而是产品详情页「查看全部流水」用 `?symbol=` 带过来的——所以它必须
@@ -33,6 +35,7 @@ export function defaultFilters(): TransactionFilters {
     status: "",
     timeRange: "",
     customDate: null,
+    ledgerId: null,
     symbol: ""
   };
 }
@@ -106,6 +109,8 @@ export function buildFilterParams(
   if (filters.assetType) params.asset_type = filters.assetType;
   if (filters.status) params.status = filters.status;
   if (filters.timeRange) params.time_range = filters.timeRange;
+  // 账户筛选：与列表 / 汇总共用同一字段（0 不是合法账户 id，null 表示全部账户）
+  if (filters.ledgerId !== null) params.ledger_id = filters.ledgerId;
   // #2160：symbol 预筛（后端经 symbol_scope 两步法匹配流水快照的真实写法）
   if (filters.symbol) params.symbol = filters.symbol;
   if (filters.customDate) {

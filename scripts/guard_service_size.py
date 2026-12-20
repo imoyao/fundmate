@@ -140,6 +140,16 @@ NEW_FILE_LIMITS = {
 # 2026-12-02（#3394）：夜间回填重算改走 position_recompute_entry.recompute_if_safe,
 # 主函数瘦身，max_func 66→64 按 --report 实测收紧。
 #
+# 2026-12-20（#3813）：ruff format 把 pro_allocation.py 的列表推导压成单行，
+# lines 237→232 按 `--report` 实测收紧；max_func/max_cc 不变（纯格式，无行为变化）。
+#
+# 2026-12-19 相关性与流水筛选按 `--report` 回写两项，理由留痕：
+# pro_allocation.py 203→237 / max_func 91→94 / max_cc 11→13：候选集从「其余持仓」
+# 扩为「其余持仓 ∪ 自选」（watchlist 并集 + is_holding/is_watchlisted 来源标记），
+# 回答「哪个持有、哪个只是自选」，跳过/空态文案随之同步。
+# transaction_service.py 457→464 / max_func 66→71 / max_cc 11→12：列表与汇总共用的
+# filtered_transaction_query 增加按 ledger_id 过滤（与可见性条件 AND 叠加）。
+#
 # 2026-12-16 天天基金只读连接器（feat/ttfund-connector）按 `--report` 回写两个存量文件：
 # auth.py 327→328（PUBLIC_EXACT 增加扫码回调应答路径 1 行，免 JWT 仅回执不落库）、
 # db_factory.py 1091→1093（DATA_DOMAIN_REGISTRY 登记新表 connector_login_sessions 与
@@ -1041,12 +1051,17 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/ledger/ledger_fund_swap.py": {'lines': 116, 'max_func': 92, 'max_cc': 4},
     # 2026-12-10 services 按域目录化第二批：ledger_* 八文件纯搬入 services/ledger/，
     # 按 --report 实测回写，legacy 四项三项指标原样保留，未放宽阈值。
-    "backend/app/services/ledger/ledger_migration_service.py": {'lines': 806, 'max_func': 97, 'max_cc': 18},
+    # 2026-12-20 同一标的多写法收敛（txn_symbol_names.apply_unified_names）接入三处流水
+    # 装配点，按 --report 实测回写，真实代码增长、非放宽阈值：
+    # ledger_migration_service.py 806→809 / max_func 97→99（孤儿明细装配收尾多一行调用与注释）、
+    # ledger_service.py 665→668、transaction_service.py 464→469（列表与详情各一行调用）。
+    # 收敛判据与查询全部落在新文件 services/txn_symbol_names.py（244/39/15，走 NEW_FILE_LIMITS）。
+    "backend/app/services/ledger/ledger_migration_service.py": {'lines': 809, 'max_func': 99, 'max_cc': 18},
     "backend/app/services/ledger/ledger_presenter.py": {'lines': 82, 'max_func': 57, 'max_cc': 10},
     # 2026-12-02 D147 按 --report 实测收紧一项：接入摊薄成本时把总市值聚合的注释
     # 压回一行，max_func 120→119（只减不增，非放宽）。
     # 2026-12-06 #3455：货基「确认中」预估迁出至 money_fund_pending.py，697→665 收紧。
-    "backend/app/services/ledger/ledger_service.py": {'lines': 665, 'max_func': 119, 'max_cc': 23},
+    "backend/app/services/ledger/ledger_service.py": {'lines': 668, 'max_func': 119, 'max_cc': 23},
     # 2026-12-14 账户页净值 N+1 修复按 --report 收紧一项：逐账户净值预热抽到
     # nav_prewarm.py（新文件走 NEW_FILE_LIMITS），本文件 81→65 / max_func 28→27，
     # 只减不增、非放宽阈值。
@@ -1206,7 +1221,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # `_settle_non_positive` 补清仓日参数——份额归零时取「最后一笔流水确认日」，
     # 不再退墙钟。否则补录历史后重算会把已清仓的标的改成「今天清仓」（007450 实测：
     # 原 2025-07-23 被覆盖成 2026-12-04），持有天数与清仓日全错。max_cc 仍为 9。
-    "backend/app/services/position_recompute.py": {'lines': 207, 'max_func': 46, 'max_cc': 9},
+    # 2026-12-19 按 --report 实测回写（207→212，真实代码增长、非放宽阈值）：
+    # 重建持仓时 symbol 改取身份键规范写法（`canonical_symbol`），组内混写
+    # `011341` / `SZ011341` 不再把最前一条的脏写法复制进新持仓。max_func/max_cc 未变。
+    # 2026-12-20 #3813 修 ruff I001：两个函数内导入按字母序排、去掉中间空行，
+    # 212→211（只减不增）；max_func/max_cc 未变。
+    "backend/app/services/position_recompute.py": {'lines': 211, 'max_func': 46, 'max_cc': 9},
     # 三期 D：build_position_list 透传 portfolio_id，639→650（+11：11 个入参只能一参一行）
     "backend/app/services/position_service.py": {'lines': 652, 'max_func': 61, 'max_cc': 13},
     "backend/app/services/position_snapshot_command.py": {'lines': 322, 'max_func': 63, 'max_cc': 14},
@@ -1217,7 +1237,8 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/position_valuation.py": {'lines': 235, 'max_func': 95, 'max_cc': 16},
     "backend/app/services/price_depth.py": {'lines': 217, 'max_func': 72, 'max_cc': 18},
     "backend/app/services/price_range_service.py": {'lines': 209, 'max_func': 42, 'max_cc': 11},
-    "backend/app/services/pro_allocation.py": {'lines': 203, 'max_func': 91, 'max_cc': 11},
+    # 2026-12-19 按 --report 回写：持仓 ∪ 自选候选集 + 来源标记（真实代码增长、非放宽阈值）。
+    "backend/app/services/pro_allocation.py": {'lines': 232, 'max_func': 94, 'max_cc': 13},
     "backend/app/services/pro_insight.py": {'lines': 68, 'max_func': 36, 'max_cc': 3},
     "backend/app/services/pro_risk.py": {'lines': 187, 'max_func': 43, 'max_cc': 7},
     # 2026-12-07 重取（清仓后产品页断供修复）：267 → 286，max_func 116 → 134，max_cc 仍 29。
@@ -1396,7 +1417,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 两个新文件均远低于绝对上限（158/27/6 与 288/93/13），不额外登记基线。
     "backend/app/services/trade_timeline.py": {'lines': 380, 'max_func': 63, 'max_cc': 10},
     "backend/app/services/trading.py": {'lines': 147, 'max_func': 34, 'max_cc': 10},
-    "backend/app/services/transaction_service.py": {'lines': 457, 'max_func': 66, 'max_cc': 11},
+    # 2026-12-19 按 --report 回写：filtered_transaction_query 增加 ledger_id 过滤。
+    # 2026-12-19 同批按 --report 再回写 464→469：列表与详情各加一行
+    # `apply_unified_names`（同一代码多写法收敛，判据在 services/txn_symbol_names.py），
+    # 真实代码增长、非放宽阈值；max_func / max_cc 未变。
+    "backend/app/services/transaction_service.py": {'lines': 469, 'max_func': 71, 'max_cc': 12},
     "backend/app/services/transaction_summary.py": {'lines': 136, 'max_func': 76, 'max_cc': 4},
     "backend/app/services/txn_name_resolver.py": {'lines': 258, 'max_func': 64, 'max_cc': 31},
     "backend/app/services/user_profile.py": {'lines': 88, 'max_func': 49, 'max_cc': 9},

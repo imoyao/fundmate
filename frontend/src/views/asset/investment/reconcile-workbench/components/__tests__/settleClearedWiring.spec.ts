@@ -19,6 +19,8 @@ const read = (rel: string): string =>
 const apiSource = read("../../../../../../api/reconciliation.ts");
 const actionSource = read("../ReconItemAction.vue");
 const buttonSource = read("../DanglingRefSettleClearedButton.vue");
+const batchDialogSource = read("../DanglingRefSettleClearedBatchDialog.vue");
+const panelSource = read("../ReconStagePanel.vue");
 
 describe("建清仓持仓并挂回：入口与端点接线", () => {
   it("执行区按 settle 判据分派到专用组件，不走通用主按钮", () => {
@@ -42,5 +44,32 @@ describe("建清仓持仓并挂回：入口与端点接线", () => {
     expect(buttonSource).toContain("previewSettleCleared(");
     expect(buttonSource).toContain("settleClearedUnowned(");
     expect(buttonSource).toContain("undoSettleCleared(");
+  });
+});
+
+describe("批量记为已清仓：入口与端点接线", () => {
+  it("无归属阶段多组可处理时露出批量入口，弹窗挂在阶段面板上", () => {
+    expect(panelSource).toContain("DanglingRefSettleClearedBatchDialog");
+    expect(panelSource).toContain("批量记为已清仓");
+    expect(panelSource).toContain("settleCandidateCount");
+  });
+
+  it("API 层批量三端点齐全（预览 / 写入 / 撤销）", () => {
+    expect(apiSource).toContain(
+      '"/api/reconciliation/dangling-refs/unowned/settle-cleared-batch-preview/"'
+    );
+    expect(apiSource).toContain(
+      '"/api/reconciliation/dangling-refs/unowned/settle-cleared-batch/"'
+    );
+    expect(apiSource).toContain(
+      '"/api/reconciliation/dangling-refs/unowned/settle-cleared-batch-undo/"'
+    );
+  });
+
+  it("批量弹窗先预览、写入带 confirm、写入后可撤销", () => {
+    expect(batchDialogSource).toContain("previewSettleClearedBatch(");
+    expect(batchDialogSource).toContain("settleClearedUnownedBatch(");
+    expect(batchDialogSource).toContain("undoSettleClearedBatch(");
+    expect(batchDialogSource).toContain("confirm: true");
   });
 });

@@ -1,9 +1,17 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { barWidth, tone, type AllocPeer } from "./allocModel";
+import ProductDisplay from "@/components/ProductDisplay/index.vue";
+import { getTypeLabel } from "@/constants/assetType";
+import { productRoute } from "@/utils/productIdentity";
+import { barWidth, sourceLabel, tone, type AllocPeer } from "./allocModel";
 
 /**
- * 相关性单行（#980 拆分，#2400 画法）。
+ * 相关性表格的一行（#980 拆分，#2400 画法，2026-12-19 表格化）。
+ *
+ * 产品单元格复用全站唯一的 `ProductDisplay`（compact：名称 + # 代码 + 类型），
+ * 整块可点直接进产品详情页；无详情页的品类（如可转债）降级为纯文本，不拼 404 链接。
+ * 「持有 / 自选」来源标签放在 ProductDisplay 的元信息行（`#meta` 插槽），
+ * 不额外占列——它修饰的是「这只标的与我是什么关系」，与名称同属身份信息。
  *
  * 两个维度分工，不能混：
  * - **方向 = 几何**：以 0 轴为界，正相关向右、负相关向左。原实现一律向右，
@@ -17,73 +25,162 @@ const props = defineProps<{
 
 const tier = computed(() => tone(props.peer.correlation));
 const width = computed(() => barWidth(props.peer.correlation));
+const status = computed(() => sourceLabel(props.peer));
+const typeLabel = computed(() => getTypeLabel(props.peer.asset_type || ""));
+const detailRoute = computed(() =>
+  productRoute({
+    assetType: props.peer.asset_type || "",
+    symbol: props.peer.symbol
+  })
+);
+const displayName = computed(() => props.peer.name || props.peer.symbol);
 </script>
 
 <template>
-  <li class="pro-alloc__row" :class="`pro-alloc__row--${tier}`">
-    <div class="pro-alloc__row-head">
-      <span class="pro-alloc__name">{{ peer.name || peer.symbol }}</span>
-      <span class="pro-alloc__rho">
-        {{ peer.correlation > 0 ? "+" : "" }}{{ peer.correlation.toFixed(2) }}
-      </span>
-    </div>
-    <div class="pro-alloc__track">
-      <div class="pro-alloc__track-half">
-        <div
-          v-if="peer.correlation < 0"
-          class="pro-alloc__bar"
-          :style="{ width }"
-        />
+  <tr class="pro-alloc__row" :class="`pro-alloc__row--${tier}`">
+    <td class="pro-alloc__product">
+      <RouterLink
+        v-if="detailRoute"
+        class="pro-alloc__link"
+        :to="detailRoute"
+        :aria-label="`查看 ${displayName} 详情`"
+      >
+        <ProductDisplay
+          compact
+          :name="peer.name || ''"
+          :symbol="peer.symbol"
+          :type-label="typeLabel"
+        >
+          <template v-if="status" #meta>
+            <span
+              class="pro-alloc__status"
+              :class="`pro-alloc__status--${status.tone}`"
+              :title="status.title"
+              >{{ status.text }}</span
+            >
+          </template>
+        </ProductDisplay>
+      </RouterLink>
+      <div
+        v-else
+        class="pro-alloc__link pro-alloc__link--plain"
+        title="该品类暂无详情页"
+      >
+        <ProductDisplay
+          compact
+          :name="peer.name || ''"
+          :symbol="peer.symbol"
+          :type-label="typeLabel"
+        >
+          <template v-if="status" #meta>
+            <span
+              class="pro-alloc__status"
+              :class="`pro-alloc__status--${status.tone}`"
+              :title="status.title"
+              >{{ status.text }}</span
+            >
+          </template>
+        </ProductDisplay>
       </div>
-      <div class="pro-alloc__axis" aria-hidden="true" />
-      <div class="pro-alloc__track-half">
-        <div
-          v-if="peer.correlation >= 0"
-          class="pro-alloc__bar"
-          :style="{ width }"
-        />
+    </td>
+    <td class="pro-alloc__corr">
+      <div class="pro-alloc__corr-inner">
+        <div class="pro-alloc__track">
+          <div class="pro-alloc__track-half">
+            <div
+              v-if="peer.correlation < 0"
+              class="pro-alloc__bar"
+              :style="{ width }"
+            />
+          </div>
+          <div class="pro-alloc__axis" aria-hidden="true" />
+          <div class="pro-alloc__track-half">
+            <div
+              v-if="peer.correlation >= 0"
+              class="pro-alloc__bar"
+              :style="{ width }"
+            />
+          </div>
+        </div>
+        <span class="pro-alloc__rho">
+          {{ peer.correlation > 0 ? "+" : "" }}{{ peer.correlation.toFixed(2) }}
+        </span>
       </div>
-    </div>
-    <div class="pro-alloc__row-foot">
-      <!-- 编码用于「记录」：加自选 / 搜索 / 对账时按码定位，不靠名称认。
-           原样展示，不缩写、不补前缀（与身份卡「代码」项同一原则）。 -->
-      <span class="pro-alloc__code" :title="`基金代码 ${peer.symbol}`">{{
-        peer.symbol
-      }}</span>
-      <span>{{ peer.overlap_days }} 个同期交易日</span>
-    </div>
-  </li>
+    </td>
+    <td class="pro-alloc__days">{{ peer.overlap_days }} 天</td>
+  </tr>
 </template>
 
 <style scoped>
-.pro-alloc__row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
+.pro-alloc__row td {
+  padding: var(--space-2) 0;
+  vertical-align: middle;
 }
 
-.pro-alloc__row-head {
+.pro-alloc__row + .pro-alloc__row td {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.pro-alloc__product {
+  padding-right: var(--space-3);
+}
+
+.pro-alloc__link {
+  display: block;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.pro-alloc__link--plain {
+  cursor: default;
+}
+
+.pro-alloc__link:hover :deep(.product-name),
+.pro-alloc__link:focus-visible :deep(.product-name) {
+  text-decoration: underline;
+}
+
+.pro-alloc__link:focus-visible {
+  outline: 2px solid var(--brand-ink);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+/* 来源标签（持有 / 自选）：弱化小字色块，与 ProductDisplay 的类型标签同一语言 */
+.pro-alloc__status {
+  flex-shrink: 0;
+  padding: 0 4px;
+  font-size: var(--text-label);
+  line-height: 16px;
+  border-radius: var(--radius-xs);
+}
+
+.pro-alloc__status--holding {
+  font-weight: 600;
+  color: var(--brand-ink);
+  background: var(--brand-100);
+}
+
+.pro-alloc__status--watch {
+  color: var(--text-secondary);
+  background: var(--bg-soft);
+}
+
+.pro-alloc__corr-inner {
   display: flex;
   gap: var(--space-2);
-  align-items: baseline;
-  justify-content: space-between;
-}
-
-.pro-alloc__name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: var(--text-label);
-  color: var(--text-primary);
-  white-space: nowrap;
+  align-items: center;
 }
 
 .pro-alloc__rho {
   flex-shrink: 0;
+  width: 44px;
   font-size: var(--text-mono-small);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
+  text-align: right;
 }
 
 /* ρ ≥ 0.8：账面分散而风险集中——危险语义红（与涨跌红 --color-rise 刻意区分，#1602） */
@@ -106,7 +203,9 @@ const width = computed(() => barWidth(props.peer.correlation));
 /* ===== 发散轨道（#2400）：0 轴居中，正右负左 ===== */
 .pro-alloc__track {
   display: flex;
+  flex: 1;
   align-items: center;
+  min-width: 0;
   height: 10px;
 }
 
@@ -163,24 +262,11 @@ const width = computed(() => barWidth(props.peer.correlation));
   background: var(--border-default);
 }
 
-.pro-alloc__row-foot {
-  display: flex;
-  gap: var(--space-2);
-  justify-content: space-between;
+.pro-alloc__days {
   font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
-}
-
-/* 编码：等宽 + 辅助级（#2400）。名称是阅读对象、编码是记录对象，视觉权重必须
-   低于名称——故不加标签底色、不加边框，只靠等宽字形与弱化色区分。 */
-.pro-alloc__code {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-family: var(--font-mono, monospace);
-  font-size: var(--text-mono-small);
   font-variant-numeric: tabular-nums;
   color: var(--text-tertiary-ink);
+  text-align: right;
   white-space: nowrap;
 }
 </style>

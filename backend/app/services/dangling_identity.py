@@ -23,6 +23,7 @@ from collections import defaultdict
 from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.symbol_utils import symbol_identity
 from app.core.venues import venue_of_asset_type
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
@@ -30,6 +31,53 @@ from app.services.fund_utils import normalize_fund_code
 
 #: 候选持仓最多返回条数。
 MAX_CANDIDATES = 20
+
+
+def identity_key(symbol: str | None, asset_type=None, symbol_norm: str | None = None) -> str:
+    """单行流水的身份键：优先库内已算好的 ``symbol_norm``，缺失时按同一纯函数现算。
+
+    索引与比对都必须用这把键：``011341`` 与旧导入的 ``SZ011341`` 在库里都归一成
+    ``OTC:011341``，按原始写法比会把同一只基金数成两个标的（2026-12-19 真库实测）。
+    """
+    key = (symbol_norm or '').strip()
+    if key:
+        return key
+    if not (symbol or '').strip():
+        return ''
+    return symbol_identity(symbol, asset_type)
+
+
+def target_identities(symbol: str, asset_type=None) -> set[str]:
+    """一个标的代码可能对应的身份键集合（不知道 venue 时把三种都列上，与 symbol_scope 同口径）。"""
+    if not (symbol or '').strip():
+        return set()
+    keys = {symbol_identity(symbol, asset_type)}
+    try:
+        keys.update(
+            {
+                symbol_identity(symbol),
+                symbol_identity(symbol, venue='EXCHANGE'),
+                symbol_identity(symbol, venue='OTC'),
+            }
+        )
+    except Exception:  # noqa: BLE001 — 归一失败退化为已有候选，不让整次判据抛错
+        pass
+    keys.discard('')
+    return keys
+
+
+def canonical_symbol(symbol: str | None, asset_type=None, symbol_norm: str | None = None) -> str:
+    """身份键对应的**存储规范写法**：场外裸码、场内带市场前缀（与 core/venues 约定一致）。
+
+    ``011341`` 与 ``SZ011341`` 同属场外基金（``OTC:011341``），落库写法只能是裸码；
+    组内混了两种写法时按身份键取规范写法，避免把旧脏写法写进新建的持仓行。
+    """
+    raw = (symbol or '').strip()
+    key = identity_key(raw, asset_type, symbol_norm)
+    if not key:
+        return raw
+    head, sep, rest = key.partition(':')
+    return rest if sep and rest else raw
 
 
 def symbol_forms(symbol: str | None) -> set[str]:
@@ -185,17 +233,21 @@ def unowned_condition(family_id: int):
 
 
 def name_symbol_index(db: Session, family_id: int) -> dict[str, set[str]]:
-    """标的名 → 本家庭出现过的 symbol 集合（判断「一组流水是不是混了多个标的」的依据）。
+    """标的名 → 本家庭出现过的**身份键**集合（判断「一组流水是不是混了多个标的」的依据）。
 
     真库 2026-11-15 实测：293 条空 symbol 流水并成一组，组内 114 个不同标的
     （优彩转债、精达转债、紫金矿业…），而「补全信息」按组写一个 symbol —— 一次就把
     114 个标的刷成了同一只债。判据必须能在写之前问出「这组到底有几个标的」。
 
+    索引存 ``symbol_norm`` 身份键而非原始写法（2026-12-19 根因）：同一只基金的裸码
+    ``011341`` 与旧导入的 ``SZ011341`` 曾经被数成两只，连只有一条流水的组也被判
+    「混了多个标的」而无法处理。索引查不出身份键时退回按原始写法现算。
+
     悬空流水自身不参与建索引（见模块 docstring）：它们可能正是被写坏的那批。
     """
     index: dict[str, set[str]] = defaultdict(set)
     rows = (
-        db.query(Transaction.position_name, Transaction.symbol)
+        db.query(Transaction.position_name, Transaction.symbol, Transaction.asset_type, Transaction.symbol_norm)
         .filter(
             Transaction.family_id == family_id,
             Transaction.position_name.isnot(None),
@@ -205,16 +257,20 @@ def name_symbol_index(db: Session, family_id: int) -> dict[str, set[str]]:
         )
         .distinct()
     )
-    for name, symbol in rows:
-        index[(name or '').strip()].add(symbol)
-    positions = db.query(Position.name, Position.symbol).filter(
+    for name, symbol, asset_type, symbol_norm in rows:
+        key = identity_key(symbol, asset_type, symbol_norm)
+        if key:
+            index[(name or '').strip()].add(key)
+    positions = db.query(Position.name, Position.symbol, Position.asset_type, Position.symbol_norm).filter(
         Position.family_id == family_id,
         Position.name.isnot(None),
         Position.symbol.isnot(None),
         Position.symbol != '',
     )
-    for name, symbol in positions:
-        index[(name or '').strip()].add(symbol)
+    for name, symbol, asset_type, symbol_norm in positions:
+        key = identity_key(symbol, asset_type, symbol_norm)
+        if key:
+            index[(name or '').strip()].add(key)
     return index
 
 
@@ -226,18 +282,32 @@ def display_name(first_name, identity_count: int):
 
 
 def identity_count(txns, name_index: dict[str, set[str]]) -> int:
-    """这组流水实际涉及几个标的：按标的名反查 symbol 合并；反查不到的名字各算一个。
+    """这组流水实际涉及几个标的：按标的名反查身份键合并，显式代码可消歧。
+
+    1. 名字反查到身份键集合，组内每行的显式代码若落在该集合里，就把这行收敛到它
+       （名字「旅游ETF」同指 SH562510 / SZ159766，显式代码已指明是哪一个）；
+    2. 名字反查到但**不含**行内代码时仍累计全部候选（守住 293 条 114 个标的被同一
+       次补全写成 127078 的事故：名字明说自己是别处的标的，不能被错误代码带偏）；
+    3. 名字未收录（索引刻意不含悬空流水）时计入名字本身，无名字的行不参与计数
+       （只补日期等不改标的的批量补全允许含不同显式代码的行，与旧口径一致）。
 
     名字线索全无时返回 1（无从判冲突，不臆造拒绝）。
     """
-    names = {(t.position_name or '').strip() for t in txns if (t.position_name or '').strip()}
-    if not names:
-        return 1
-    symbols: set[str] = set()
-    for name in names:
+    identities: set[str] = set()
+    for t in txns:
+        name = (t.position_name or '').strip()
+        if not name:
+            continue
+        key = identity_key(t.symbol, t.asset_type, getattr(t, 'symbol_norm', None))
         mapped = name_index.get(name)
-        symbols |= mapped if mapped else {f'?{name}'}
-    return len(symbols)
+        if mapped:
+            if key and key in mapped:
+                identities.add(key)
+            else:
+                identities |= mapped
+        else:
+            identities.add(f'?{name}')
+    return max(len(identities), 1)
 
 
 def names_include(index: dict[str, set[str]], txns, symbol) -> bool:
@@ -251,7 +321,15 @@ def names_include(index: dict[str, set[str]], txns, symbol) -> bool:
     names = {(t.position_name or '').strip() for t in txns if (t.position_name or '').strip()}
     if not names:
         return False
-    return all(symbol in (index.get(name) or set()) for name in names)
+    asset_type = next((t.asset_type for t in txns if t.asset_type), None)
+    targets = target_identities(symbol, asset_type)
+    for t in txns:
+        key = identity_key(t.symbol, t.asset_type, getattr(t, 'symbol_norm', None))
+        if key:
+            targets.add(key)
+    if not targets:
+        return False
+    return all(targets & (index.get(name) or set()) for name in names)
 
 
 def matches_target(
@@ -286,7 +364,10 @@ def matches_target(
     if name in (group_names or set()):
         return True
     mapped = name_index.get(name) or set()
-    return any(same_identity(s, t.asset_type, symbol, asset_type) for s in mapped)
+    if not mapped:
+        return False
+    targets = target_identities(symbol, asset_type) | target_identities(symbol, t.asset_type)
+    return bool(targets & mapped)
 
 
 def unclaimed_flows(

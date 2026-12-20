@@ -754,6 +754,61 @@ def undo_settle_cleared_unowned():
         return jsonify({'data': data, 'message': f'已撤销：删除持仓 {data["deleted_position_id"]}'})
 
 
+@bp.get('/dangling-refs/unowned/settle-cleared-batch-preview/')
+def preview_settle_cleared_batch():
+    """批量「记为已清仓」预览（**纯只读**，无参数）：枚举全部无归属组并逐组判定。
+
+    与单组预览同一份 plan；可处理的组给出清仓日与挂回条数，不可处理的组照常返回
+    并带 ``block_reason``，前端摊开说明哪些会跳过。
+    """
+    family_id = get_family_id()
+    with user_session() as db:
+        return jsonify({'data': settle_svc.preview_settle_cleared_batch(db, family_id), 'message': 'ok'})
+
+
+@bp.post('/dangling-refs/unowned/settle-cleared-batch/')
+def settle_cleared_unowned_batch():
+    """批量「记为已清仓」（body: ``{ groups: [[txn_id...], ...], reason?, operator?, confirm }``）。
+
+    逐组重新 plan：业务上不可处理的组进 ``skipped``（带原话原因），其余照常处理；
+    ``confirm`` 必须是布尔 ``true``。每组一条审计日志，凭 ``log_ids`` 可整批撤销。
+    """
+    body = _json_object()
+    family_id = get_family_id()
+    with user_session() as db:
+        try:
+            data = settle_svc.settle_cleared_batch(
+                db,
+                family_id,
+                groups=body.get('groups'),
+                reason=body.get('reason'),
+                operator=body.get('operator'),
+                confirm=body.get('confirm', False),
+            )
+        except ValueError as e:
+            abort(400, description=str(e))
+        db.flush()
+        return jsonify({'data': data, 'message': 'ok'})
+
+
+@bp.post('/dangling-refs/unowned/settle-cleared-batch-undo/')
+def undo_settle_cleared_unowned_batch():
+    """批量撤销「记为已清仓」（body: ``{ log_ids: int[] }``）：逐条回滚，单条失败不影响其余。
+
+    每条都走 ``undo_settle_cleared`` 的同一份「期间有没有被改过」判据；被改过的那条
+    ``skipped=1`` 并给原因，绝不抹掉后来的业务事实。
+    """
+    body = _json_object()
+    family_id = get_family_id()
+    with user_session() as db:
+        try:
+            data = settle_svc.undo_settle_cleared_batch(db, family_id, body.get('log_ids'))
+        except ValueError as e:
+            abort(400, description=str(e))
+        db.flush()
+        return jsonify({'data': data, 'message': 'ok'})
+
+
 # ── #2875 缺账本孤儿流水（域 G）：只读暴露 / 显式回填 / 可撤销 ──────────────────
 
 

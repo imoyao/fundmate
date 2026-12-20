@@ -1,22 +1,30 @@
 <template>
   <span class="dsc">
-    <el-button type="primary" plain @click="open">建清仓持仓并挂回</el-button>
+    <el-tooltip
+      content="这组交易已经了结（或早期买入没记份额），建不出还在持有的持仓；补一条已清仓记录，把交易留在账本里。"
+      placement="top"
+    >
+      <el-button type="primary" plain @click="open">记为已清仓</el-button>
+    </el-tooltip>
 
     <el-dialog
       v-model="visible"
-      :title="`建清仓持仓 · ${subject}`"
+      :title="`记为已清仓 · ${subject}`"
       width="var(--dialog-width-form)"
       append-to-body
     >
       <template v-if="result">
         <p class="dsc__done">
-          已建清仓持仓 #{{ result.position_id }}，挂回
-          {{ result.txn_count }} 条流水（日志 #{{ result.log_id }}）
+          已记为已清仓：新增记录 #{{ result.position_id }}，{{
+            result.txn_count
+          }}
+          条交易已保留在账本里
         </p>
         <p v-if="result.avg_price_unknown" class="dsc__note">
-          买入腿缺份额，成本未知（后端不拿金额反推张数）；份额为 0
-          是这批流水的事实结果。
+          早期买入没记份额，成本暂时算不出（不会拿金额反推份数）；这条记录的份额记为
+          0，与已清仓的持仓一致。
         </p>
+        <p class="dsc__note">操作编号 #{{ result.log_id }}</p>
         <el-button
           v-if="!undone"
           type="danger"
@@ -24,38 +32,39 @@
           :loading="undoing"
           @click="undo"
         >
-          撤销本次处理
+          撤销这次处理
         </el-button>
         <p v-else class="dsc__done">本次处理已撤销</p>
       </template>
       <template v-else>
         <p class="dsc__intro">
-          这组流水净额 ≤ 0，按流水重建不出有效持仓。补建一条「已清仓」持仓 （0
-          份额）把整组承接住，交易记录就留在账本里——删除是唯一会丢记录的路，
-          不是唯一的路。
+          这组交易已经了结，但账上一直没有对应的持仓记录。添一条「已清仓」记录（份额为
+          0），把这组交易挂回去——明细和成本凭证都留在账本里，不会被删掉。
         </p>
-        <p v-if="loading" class="dsc__note">正在核对这组流水…</p>
+        <p v-if="loading" class="dsc__note">正在核对这些交易…</p>
         <template v-else-if="preview">
           <p v-if="!preview.settleable" class="dsc__blocked">
-            {{ preview.block_reason || "这组流水不能建清仓持仓" }}
+            {{ preview.block_reason || "这组暂时不能记为已清仓" }}
           </p>
           <ul v-else class="dsc__facts">
             <li>
               标的：{{ reconGroupTitle(preview.symbol, preview.name, true) }}
             </li>
-            <li>清仓日：{{ preview.cleared_at }}（组内最后一条流水归属日）</li>
             <li>
-              挂回 {{ preview.attach_count }} 条：组内
-              {{ preview.txn_count }} 条 + 同标的零份额流水
-              {{ preview.sibling_count }} 条
+              清仓日期：{{ preview.cleared_at }}（取这组最后一条交易的日期）
+            </li>
+            <li>
+              保留 {{ preview.attach_count }} 条交易：本组
+              {{ preview.txn_count }} 条
               <template v-if="preview.sibling_count > 0">
-                （后者在清单里看不见，成本金额就在它们身上）
+                ，另外 {{ preview.sibling_count }}
+                条同标的、没记份额的历史交易也会一起挂回（它们在清单里看不到，成本金额就在其中）
               </template>
             </li>
             <li v-if="preview.avg_price_unknown">
-              成本：未知（买入腿缺份额，不反推）
+              成本：暂时算不出（早期买入没记份额）
             </li>
-            <li v-else>成本：{{ preview.avg_price.toFixed(4) }} 元/份</li>
+            <li v-else>成本价：{{ preview.avg_price.toFixed(4) }} 元/份</li>
           </ul>
         </template>
       </template>
@@ -70,7 +79,7 @@
           :loading="submitting"
           @click="submit"
         >
-          确认建清仓持仓并挂回
+          确认记为已清仓
         </el-button>
       </template>
     </el-dialog>
@@ -91,11 +100,12 @@ import {
 import { reconGroupTitle } from "../utils/reconDisplay";
 
 /**
- * 无归属组的第 5 个出口：净额 ≤ 0 时补建「已清仓」持仓并挂回。
+ * 无归属组的第 5 个出口：净额 ≤ 0 时补建「已清仓」记录并挂回。
  *
  * 为什么单独一个组件：`ReconItemAction.vue` 贴着 400 行门禁（只减不增），而这段
  * 「预演 → 二次确认 → 写入 → 可撤销」的编排与删除弹窗不是同一种交互（删除要打
  * 「删除」二字，这里要看清承接条数与成本未知），塞进去只会让两个流程互相牵连。
+ * 对外文案统一说「已清仓 / 保留交易」，不把「建清仓持仓并挂回」这类内部说法丢给用户。
  */
 const props = defineProps<{ group: DanglingRefGroup }>();
 const emit = defineEmits<{ settled: [] }>();
@@ -139,7 +149,7 @@ async function submit(): Promise<void> {
     result.value = res.data;
     emit("settled");
   } catch (e) {
-    ElMessage.error(e instanceof Error ? e.message : "建清仓持仓失败，请重试");
+    ElMessage.error(e instanceof Error ? e.message : "处理失败，请重试");
   } finally {
     submitting.value = false;
   }

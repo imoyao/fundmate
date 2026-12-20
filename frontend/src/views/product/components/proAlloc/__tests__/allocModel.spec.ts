@@ -7,6 +7,7 @@ import {
   buildFootnote,
   buildSkippedNote,
   buildSummary,
+  sourceLabel,
   tone,
   type AllocData
 } from "../allocModel";
@@ -67,14 +68,34 @@ describe("buildSummary：这条才是要让用户看见的话", () => {
 
   it("无强联动 → 肯定分散", () => {
     expect(buildSummary(5, 0)).toBe(
-      `与你其余 5 只持仓中，没有ρ ≥ ${HIGH_THRESHOLD} 的强联动标的——这一只确实带来了分散。`
+      `与你其余 5 只持仓或自选中，没有ρ ≥ ${HIGH_THRESHOLD} 的强联动标的——这一只确实带来了分散。`
     );
   });
 
   it("有强联动 → 点明「账面分散了，风险未必」", () => {
     expect(buildSummary(5, 2)).toBe(
-      `与你其余 5 只持仓中，有 2 只相关系数 ≥ ${HIGH_THRESHOLD}——账面分散了，风险未必。`
+      `与你其余 5 只持仓或自选中，有 2 只相关系数 ≥ ${HIGH_THRESHOLD}——账面分散了，风险未必。`
     );
+  });
+});
+
+describe("sourceLabel：持有 / 自选标识", () => {
+  it("持仓优先标「持有」（即使同时也在自选里）", () => {
+    const s = sourceLabel({ is_holding: true, is_watchlisted: true });
+    expect(s?.text).toBe("持有");
+    expect(s?.tone).toBe("holding");
+  });
+
+  it("仅自选标「自选」", () => {
+    const s = sourceLabel({ is_holding: false, is_watchlisted: true });
+    expect(s?.text).toBe("自选");
+    expect(s?.tone).toBe("watch");
+  });
+
+  it("既不持仓也不自选时不硬编标签", () => {
+    expect(
+      sourceLabel({ is_holding: false, is_watchlisted: false })
+    ).toBeNull();
   });
 });
 
@@ -87,7 +108,7 @@ describe("buildSkippedNote：没进结论的东西要披露", () => {
 
   it("有跳过项时带默认重叠天数门槛 60", () => {
     expect(buildSkippedNote(data({ skipped_count: 3 }))).toBe(
-      "另有 3 只持仓因同期交易日不足 60 天或无波动未纳入计算"
+      "另有 3 只持仓或自选因同期交易日不足 60 天或无波动未纳入计算"
     );
   });
 

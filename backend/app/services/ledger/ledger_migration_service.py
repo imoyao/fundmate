@@ -31,6 +31,7 @@ from app.domains.positions.models import Position, PositionImportMeta, SalesInst
 from app.domains.transactions.models import Transaction
 from app.services.pnl import pnl_snapshot_store
 from app.services.txn_name_resolver import display_asset_name, resolve_transaction_display_names
+from app.services.txn_symbol_names import apply_unified_names
 
 # 决议动作白名单：持仓支持 merge，资产无 merge（金额无「加权平均」语义）
 _POSITION_ACTIONS = ('keep_source', 'keep_target', 'merge')
@@ -687,6 +688,8 @@ def build_orphan_detail(db, family_id: int) -> dict:
                 'confirm_date': iso_date_only(t.confirm_date),
             }
         )
+    # 同一标的多写法收敛：孤儿区与流水页是同一批数据的两个视图，标题必须一致。
+    apply_unified_names(db, orphan_txns, transactions, pos_names)
 
     return {
         'positions': positions,

@@ -58,18 +58,50 @@ export function buildSummary(
 ): string | null {
   if (peerCount === 0) return null;
   if (highCount === 0) {
-    return `与你其余 ${peerCount} 只持仓中，没有ρ ≥ ${HIGH_THRESHOLD} 的强联动标的——这一只确实带来了分散。`;
+    return `与你其余 ${peerCount} 只持仓或自选中，没有ρ ≥ ${HIGH_THRESHOLD} 的强联动标的——这一只确实带来了分散。`;
   }
-  return `与你其余 ${peerCount} 只持仓中，有 ${highCount} 只相关系数 ≥ ${HIGH_THRESHOLD}——账面分散了，风险未必。`;
+  return `与你其余 ${peerCount} 只持仓或自选中，有 ${highCount} 只相关系数 ≥ ${HIGH_THRESHOLD}——账面分散了，风险未必。`;
 }
 
-/** 跳过的持仓说明（诚实披露，不静默丢弃） */
+/** 跳过的候选说明（诚实披露，不静默丢弃） */
 export function buildSkippedNote(
   data: AllocData | null | undefined
 ): string | null {
   const n = data?.skipped_count ?? 0;
   if (n <= 0) return null;
-  return `另有 ${n} 只持仓因同期交易日不足 ${data?.min_overlap ?? 60} 天或无波动未纳入计算`;
+  return `另有 ${n} 只持仓或自选因同期交易日不足 ${data?.min_overlap ?? 60} 天或无波动未纳入计算`;
+}
+
+/**
+ * 标的来源标识：持仓优先于自选（持仓通常同时在自选里，只标「持有」避免双标签噪声；
+ * 两个来源都缺时返回 null，不硬编一个）。
+ */
+export interface PeerSource {
+  text: "持有" | "自选";
+  tone: "holding" | "watch";
+  title: string;
+}
+
+export function sourceLabel(
+  peer: Pick<AllocPeer, "is_holding" | "is_watchlisted">
+): PeerSource | null {
+  if (peer.is_holding) {
+    return {
+      text: "持有",
+      tone: "holding",
+      title: peer.is_watchlisted
+        ? "你当前持有这只标的，也在自选清单里"
+        : "你当前持有这只标的"
+    };
+  }
+  if (peer.is_watchlisted) {
+    return {
+      text: "自选",
+      tone: "watch",
+      title: "这只标的在你的自选清单里（当前未持有）"
+    };
+  }
+  return null;
 }
 
 /** 脚注：口径、窗口与样本量，缺一不可复核 */

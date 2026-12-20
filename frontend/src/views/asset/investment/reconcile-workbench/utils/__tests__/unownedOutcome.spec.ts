@@ -79,7 +79,7 @@ describe("unownedOutcome：五种出口各就各位", () => {
     expect(d.reason).toContain("净额为正");
   });
 
-  it("字段齐 + 无候选 + 净额 ≤ 0 → 建清仓持仓并挂回（不是只能删）", () => {
+  it("字段齐 + 无候选 + 净额 ≤ 0 → 记为已清仓（不是只能删）", () => {
     for (const netUnits of [-2436, 0]) {
       const d = unownedOutcome({
         needs: completeNeeds(),
@@ -87,8 +87,8 @@ describe("unownedOutcome：五种出口各就各位", () => {
         flags: ["no_candidate"]
       });
       expect(d.outcome).toBe("settle");
-      expect(d.actionLabel).toBe("建清仓持仓并挂回");
-      expect(d.reason).toContain("净额 ≤ 0");
+      expect(d.actionLabel).toBe("记为已清仓");
+      expect(d.reason).toContain("已清仓");
       // 关键判据：删除仍然可用，但不能再被写成「唯一出口」
       expect(d.reason).toContain("不必删除");
     }
@@ -187,10 +187,10 @@ describe("每个阶段 × 字段状态都有出口", () => {
       }
     }
     expect([...labels].filter(Boolean).sort()).toEqual([
-      "建清仓持仓并挂回",
       "按流水重建持仓",
       "核对并挂回",
-      "补全信息"
+      "补全信息",
+      "记为已清仓"
     ]);
   });
 });
@@ -248,9 +248,9 @@ describe("decideDanglingAction：执行区分派（导航名 vs 单组判据）"
       { ...group, net_units: -100 },
       "逐组处理"
     );
-    expect(negative.primaryLabel).toBe("建清仓持仓并挂回");
+    expect(negative.primaryLabel).toBe("记为已清仓");
     expect(negative.rebuildTarget).toBe(false);
-    expect(negative.unowned?.reason).toContain("净额");
+    expect(negative.unowned?.reason).toContain("已清仓");
   });
 
   it("无阶段 / 无分组：退回导航名，不抛错", () => {
