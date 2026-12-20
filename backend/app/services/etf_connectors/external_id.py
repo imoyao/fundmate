@@ -118,6 +118,9 @@ def _manager_result(
         'company': company,
         'matchCount': match_count,
         'resolved': resolved[0] if len(resolved) == 1 else None,
+        # plan 两步链路的引用别名（#3829）：唯一命中才非空，供 $from_step path=personalCode
+        # 续调 htbr_manager_image / viewpoint；重名或零命中为 None，不自动挑人、不展示给用户。
+        'personalCode': resolved[0] if len(resolved) == 1 else None,
         'resolvedPersonalCodes': list(resolved),
         'candidates': candidates,
         'fromCache': bool(from_cache),

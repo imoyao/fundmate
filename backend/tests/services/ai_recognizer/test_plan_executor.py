@@ -101,6 +101,9 @@ def test_decision_system_prompt_exposes_plan_instruction():
     assert '不要凭空猜测任何数值' in sys_prompt
     # 时间口径按步声明：少这句，模型会把 period 只写在首步，后续步静默落到「全期」
     assert '按步各自声明' in sys_prompt and '不会替你传递时间窗' in sys_prompt
+    # #3829：中文标签被当工具名、引用路径凭印象猜，曾让解析成功的内码喂不进下一步
+    assert '注册名' in sys_prompt and '不要当工具名提交' in sys_prompt
+    assert '引用 path 必须按被引用工具实际返回的字段写' in sys_prompt
 
 
 # ── 判据 2：多步执行与代码侧参数注入 ──────────────────────────────────────
@@ -130,6 +133,36 @@ def test_plan_runs_steps_in_order_and_injects_real_value():
     assert [name for name, _ in seen] == [T1, T2]
     assert seen[1][1]['symbol'] == '000001', '引用占位没有被上一步真实数值替换'
     assert [s['tool'] for s in result['data']['steps']] == [T1, T2]
+
+
+def test_plan_injects_manager_personal_code_from_resolve_alias():
+    """#3829：解析成功的 personalCode 必须能被 plan 第二步引用，不再报「引用路径不可解析」。"""
+    assert _tool_exists(T1) and _tool_exists(T2)
+    seen = []
+
+    def runner(name, params, server_ctx=None):
+        seen.append((name, dict(params)))
+        if name == T1:
+            return _out(
+                {
+                    'resolved': '101005205',
+                    'personalCode': '101005205',
+                    'resolvedPersonalCodes': ['101005205'],
+                }
+            )
+        return _out({'ok': True, 'personalCodes': params.get('personalCodes')})
+
+    plan = [
+        {'tool': T1, 'tool_params': {}},
+        {
+            'tool': T2,
+            'tool_params': {'personalCodes': {'$from_step': 0, 'path': 'personalCode'}},
+            'params_from': 0,
+        },
+    ]
+    result = plan_executor.execute({'action': 'execute_tool', 'plan': plan}, {}, None, runner)
+    assert result['status'] == 'success'
+    assert seen[1][1]['personalCodes'] == '101005205', '引用别名 personalCode 未注入第二步'
 
 
 def test_injected_value_never_lands_in_trace_params():

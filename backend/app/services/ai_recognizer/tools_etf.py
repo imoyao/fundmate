@@ -175,10 +175,17 @@ def install_etf_tools(register: Callable[[str, Callable], None], metadata: List[
         # internal 工具（华宝 list_apis/schema）仍进注册表，保持「注册表 → 域表/标签/预算」
         # 派生链完整；它在「模型 prompt 渲染」与「执行入口」两处边界被拦（见 tool_visibility），
         # 不在装配期剔除——否则派生测试断链，且可见性分散在装配处不成单一真源。
+        description = f'{cap.summary}（来源：{card_name(cap.provider)}，只读分析）'
+        if cap.key == 'htbr_manager_resolve':
+            # #3829：模型曾按中文标签编工具名、又猜错引用字段，让「解析成功」的内码喂不进下一步。
+            description += (
+                '；唯一命中时返回 personalCode 字段，续调 htbr_manager_image / viewpoint 时'
+                '在 plan 里写 {"$from_step":0,"path":"personalCode"}，不要猜其他字段名'
+            )
         metadata.append(
             {
                 'name': cap.key,
-                'description': f'{cap.summary}（来源：{card_name(cap.provider)}，只读分析）',
+                'description': description,
                 'parameters': spec.json_schema(),
             }
         )
