@@ -52,6 +52,7 @@ from app.services.ai_recognizer import (
     agent_decision,
     agent_memory,
     cancellation,
+    fallback_replies,
     guards,
     llm,
     loop_guard,
@@ -360,7 +361,7 @@ AGENT_SYSTEM_PROMPT = """你是多多贝账本精灵（投顾助手）。
 - 最新提问含多个子问题时：优先输出 plan 数组按下方编排说明逐步取证，不要只挑一个工具；
   单一核心问题才直接给 tool_name。禁止因为「无法一次全部覆盖」而整体追问。
 - 只有缺少执行所需的关键参数（如基金代码、时间范围）时才 ask_clarification，
-  missing_params 必须是真实缺失的参数名；没有工具能回答时在 content 里直说不支持该类问题。
+  missing_params 必须是真实缺失的参数名；没有工具能回答时在 content 说明不在可查范围，并给出能查的范围与问法示例。
 """
 
 # ── L1 数据真实性铁律（#1121 G7，设计文档 §4）────────────────────────────
@@ -678,7 +679,7 @@ def _clarify_outcome(ctx: _TurnContext, action: dict) -> dict:
     session, state, risk_notice = ctx.session, ctx.state, ctx.risk_notice
     missing = action.get('missing_params') or []
     state['missing_params'] = missing
-    content = action.get('content', '')
+    content = fallback_replies.clarify_content(action)
     # S3 输出侧兜底（设计 §7）：追问尚未调用工具，故 used_tools=False 启用 E1
     # （「未查数却谈市场判断」是拿训练知识补用户数据的信号，设计 §6-E）
     filtered = safety.filter_output(content, used_tools=False)
@@ -785,11 +786,9 @@ def _decide_and_execute(
         )
     # 两次都失败（循环内没有 return）
     logger.warning('工具执行最终失败（已重试 2 次），name={}', ctx.tool_name)
-    # 用户可见文案按 err_kind 分级：原始异常（含 SQL 语句 / 表名）只留在日志，
-    # 因为它会被 persist() 永久写进会话历史，刷新后仍挂在对话里（2026-12-03 实测）
-    err = tool_errors.final_text(ctx.result)
+    # 用户可见文案由 fallback_replies 统一维护：原始异常只进日志，不进会话历史（2026-12-03 实测）
+    err = fallback_replies.tool_failure(ctx.result, ctx.tool_name)
     _persist_reply(session, state, err)
-    # 失败也按逐步落 trace：plan 的参数只在 _plan 里（见 write_failure_traces）
     plan_executor.write_failure_traces(
         _write_trace,
         session,
@@ -843,6 +842,7 @@ def _narrative_tail(
         return cancelled
     # S3 输出侧兜底（设计 §7，最后一道防线）：逐句扫描，命中句替换为免责声明，
     # 其余合规内容保留（§7.3 不整篇拒答）——即便 L1 prompt 失效仍能兜住。
+    narrative = fallback_replies.ensure_narrative(narrative)
     filtered = safety.filter_output(narrative, used_tools=True)
     if filtered.blocked:
         logger.warning('[agent.safety] 叙事命中规则 {}，已替换对应句', filtered.hit_rules)
