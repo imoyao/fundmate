@@ -220,10 +220,8 @@ test.describe("策略提醒深链（#3557 / #3558）", () => {
     await expect(rows(page)).toHaveCount(1);
     // 被定位的那一行有高亮标记（类名是 e2e 锚点，不随样式改动变化）
     await expect(
-      page.locator(
-        ".diagnosis-card__item.is-highlighted .diagnosis-card__symbol"
-      )
-    ).toHaveText("000300");
+      page.locator(".diagnosis-card__item.is-highlighted .product-code-compact")
+    ).toHaveText("# 000300");
     // 提示条必须写出「这是被提醒筛过的」——否则用户以为信号变少
     await expect(focusBar(page)).toContainText("只显示「趋势跟踪」");
     await expect(focusBar(page)).toContainText("来自提醒");

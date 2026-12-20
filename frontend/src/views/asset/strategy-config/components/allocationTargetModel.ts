@@ -2,6 +2,8 @@ import type {
   AllocationData,
   AllocationTargetInput
 } from "@/api/strategyEngine";
+import { productRoute } from "@/utils/productIdentity";
+import { getTypeLabel } from "@/constants/assetType";
 
 /**
  * 目标配比卡的派生口径（#980 拆分自 `AllocationTargetCard.vue`）。
@@ -21,6 +23,10 @@ export interface EditRow {
 export interface VisibleRow {
   symbol: string;
   name: string;
+  /** 品类中文标签（ProductDisplay 的弱化小字），未知 / 空品类为空串不渲染 */
+  type_label: string;
+  /** 产品详情页路由；空串 = 该品类暂无详情页，只读态也不拼链接 */
+  detail_route: string;
   weight_pct: number;
   target_pct: number | null;
   deviation_pct: number | null;
@@ -53,6 +59,11 @@ export function buildVisibleRows(
     return items.map(item => ({
       symbol: item.symbol,
       name: item.name || item.symbol,
+      type_label: getTypeLabel(item.asset_type || ""),
+      detail_route: productRoute({
+        assetType: item.asset_type || "",
+        symbol: item.symbol
+      }),
       weight_pct: item.weight_pct,
       target_pct: item.target_pct,
       deviation_pct: item.deviation_pct,
@@ -65,6 +76,11 @@ export function buildVisibleRows(
     return {
       symbol: row.symbol,
       name: row.name,
+      type_label: getTypeLabel(item?.asset_type || ""),
+      detail_route: productRoute({
+        assetType: item?.asset_type || "",
+        symbol: row.symbol
+      }),
       weight_pct: item?.weight_pct ?? 0,
       target_pct: row.target,
       deviation_pct:

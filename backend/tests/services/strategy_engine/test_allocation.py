@@ -42,6 +42,23 @@ def test_weights_are_relative_to_total(db, make_position):
     assert result['total_value_cents'] == 2_000_000  # 20000 元
 
 
+def test_items_carry_asset_type_for_detail_link(db, make_position):
+    """配比条目带 asset_type，前端据此生成产品详情页内链（缺失品类不拼链接）。"""
+    _pos(make_position, '000300', '沪深300', 12.0)
+    make_position(
+        symbol='113050',
+        name='某转债',
+        asset_type='bond',
+        account_name='账户B',
+        quantity=1000.0,
+        avg_price=8.0,
+        current_price=8.0,
+    )
+
+    types = {i['symbol']: i['asset_type'] for i in alloc.compute_deviation(db, 1)['items']}
+    assert types == {'000300': 'fund', '113050': 'bond'}
+
+
 def test_aggregate_same_symbol_across_accounts(db, make_position):
     """同一标的分散在多个账户：先合并再算占比，否则占比会被拆碎。"""
     _pos(make_position, '000300', '沪深300', 12.0, account='账户A')

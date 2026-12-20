@@ -15,6 +15,8 @@ import type {
   DiagnosisItem,
   EngineStrategyMeta
 } from "@/api/strategyEngine";
+import { productRoute } from "@/utils/productIdentity";
+import { getTypeLabel } from "@/constants/assetType";
 import {
   actionDisplay,
   actionExplain,
@@ -54,6 +56,10 @@ export interface ProfileRow {
 export interface ItemRow {
   symbol: string;
   title: string;
+  /** 品类中文标签（ProductDisplay 的弱化小字），未知 / 空品类为空串不渲染 */
+  typeLabel: string;
+  /** 产品详情页路由；空串 = 该品类暂无详情页，降级为纯文本 */
+  detailRoute: string;
   /** 该标的是否处于「样本不够」状态（任一信号的 action 是 watch） */
   watching: boolean;
   signals: SignalRow[];
@@ -89,6 +95,11 @@ export function useSignalRows(
       return {
         symbol: item.symbol,
         title: item.name || item.symbol,
+        typeLabel: getTypeLabel(item.asset_type || ""),
+        detailRoute: productRoute({
+          assetType: item.asset_type || "",
+          symbol: item.symbol
+        }),
         watching: item.signals.some(signal => signal.action === "watch"),
         signals: item.signals.map(signal => ({
           strategy_code: signal.strategy_code,

@@ -212,6 +212,9 @@ test.describe("策略诊断：筛选与四态（#2225 P1）", () => {
 
     await expect(rows(page)).toHaveCount(2);
     await expect(overview(page)).toContainText("+23.23 个百分点");
+    await expect(
+      rows(page).filter({ hasText: "000300" }).locator(".diagnosis-card__link")
+    ).toHaveAttribute("href", "#/fund/000300");
     expect(stub.diagnosisCalls).toBe(1);
     expect(stub.strategyParams[0], "默认全选不得传 strategy").toEqual([]);
   });

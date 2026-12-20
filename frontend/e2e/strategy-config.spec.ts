@@ -27,6 +27,7 @@ const ALLOCATION = {
     {
       symbol: "000300",
       name: "沪深300",
+      asset_type: "fund",
       market_value_cents: 1_200_000,
       weight_pct: 60,
       target_pct: 40,
@@ -36,6 +37,7 @@ const ALLOCATION = {
     {
       symbol: "110020",
       name: "债基",
+      asset_type: "fund",
       market_value_cents: 800_000,
       weight_pct: 40,
       target_pct: 40,
@@ -120,6 +122,11 @@ test.describe("策略配置", () => {
     // 两个标的各一行（列头也带「目标」，故只断言标的代码与名称）
     await expect(page.getByText("沪深300", { exact: false })).toBeVisible();
     await expect(page.getByText("债基", { exact: false })).toBeVisible();
+
+    // 标的名可点进产品详情页（只读态）：品类来自后端 asset_type，不靠前端猜
+    await expect(
+      page.locator(".allocation-card__link").first()
+    ).toHaveAttribute("href", "#/fund/000300");
 
     // 诊断的家庭级口径必须常驻在卡外：切档时它会成为唯一的提示
     await expect(page.getByText("家庭级", { exact: false })).toBeVisible();
