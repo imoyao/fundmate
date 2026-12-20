@@ -15,17 +15,16 @@
   - extra 为品种差异化展示字段（#1285 消费），可选。
 """
 
-import re
 from typing import Callable, Dict, List
 
 from loguru import logger
-from sqlalchemy import func, or_
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.services.bank_wealth_catalog import search_catalog_provider
 from app.services.bank_wealth_search import search_bank_wealth
 from app.services.importer.name_alias import search_alias_provider
-from app.services.index_alias import alias_match_conditions
+from app.services.index_search import search_indices as _search_indices
 
 # 单源返回条数上限（避免单源刷屏淹没其他品种）
 _PER_PROVIDER_LIMIT = 10
@@ -83,71 +82,6 @@ def _search_funds(db: Session, q: str) -> List[Dict]:
         for r in rows[:_PER_PROVIDER_LIMIT]
         if r.get('code') or r.get('fund_code')
     ]
-
-
-def _search_indices(db: Session, q: str) -> List[Dict]:
-    """指数名录（index_catalog 表，三源合并：sina/中证/国证 #1365 + 万得系静态名录 #2217）。
-
-    代码归一化：exchange 作为命名空间前缀（SH000300 / SZ399001 / CSI930950 / CNI399303）；
-    万得系（881001 等）无前缀 → 返回裸码（exchange 为 NULL 时 market 落回 CN_A、venue 为空串）。
-    """
-    from app.domains.indices.models import INDEX_PUBLISHER_LABELS, IndexCatalog
-
-    # 同时匹配「裸码」「名称」与「命名空间前缀码」：聚合搜索返回的 code 是前缀形态
-    # （SH000300 / CSI930950），直接搜前缀码也能命中（#1362 评审 #5）；exchange 为空用 COALESCE 兜底。
-    prefixed_code = func.coalesce(IndexCatalog.exchange, '').concat(IndexCatalog.index_code)
-    conditions = [
-        IndexCatalog.index_code.ilike(f'%{q}%'),
-        IndexCatalog.name.ilike(f'%{q}%'),
-        prefixed_code.ilike(f'%{q}%'),
-    ]
-    conditions.extend(alias_match_conditions(db, q))
-    # 查询空白归一化（#2217）：库内名「万得全A」无空格，用户输入「万得全 A」时原样
-    # ilike 必落空；补一条去空白变体（只压查询侧：库内名按各源公示简称为准）。
-    q_compact = re.sub(r'\s+', '', q)
-    if q_compact and q_compact != q:
-        conditions.extend(
-            [
-                IndexCatalog.index_code.ilike(f'%{q_compact}%'),
-                IndexCatalog.name.ilike(f'%{q_compact}%'),
-                prefixed_code.ilike(f'%{q_compact}%'),
-            ]
-        )
-    rows = (
-        db.query(IndexCatalog)
-        .filter(or_(*conditions))
-        # 核心白名单置顶（人工策展，#1365），其余按代码稳定排序
-        .order_by(IndexCatalog.is_core.desc(), func.coalesce(IndexCatalog.core_rank, 999), IndexCatalog.index_code)
-        .limit(_PER_PROVIDER_LIMIT)
-        .all()
-    )
-    out = []
-    for r in rows:
-        prefix = r.exchange if r.exchange in ('SH', 'SZ', 'CSI', 'CNI') else ''
-        market = 'CN_A' if prefix in ('SH', 'SZ') else (r.exchange or 'CN_A')
-        # 编制/发布机构（#1425）：读名录表存储的机构代码（三源作业按来源回填，
-        # 万得系静态行 #2217 直接写 WIND），映射为中文展示名下发；未知/未回填（NULL）
-        # 时不下发该字段——前端据「字段缺失」降级不展示，与「错误的发布方比没有更糟」
-        # 的取舍一致。
-        publisher = INDEX_PUBLISHER_LABELS.get(r.publisher)
-        extra = {
-            'exchange': r.exchange,
-            'is_core': r.is_core,
-            'core_rank': r.core_rank,
-        }
-        if publisher:
-            extra['publisher'] = publisher
-        out.append(
-            {
-                'code': f'{prefix}{r.index_code}',
-                'name': r.name,
-                'asset_type': 'index',
-                'market': market,
-                'venue': 'EXCHANGE' if prefix in ('SH', 'SZ') else '',
-                'extra': extra,
-            }
-        )
-    return out
 
 
 def _search_advisor_portfolios(db: Session, q: str) -> List[Dict]:
@@ -251,12 +185,15 @@ SEARCH_PROVIDERS: List[Callable[[Session, str], List[Dict]]] = [
 ]
 
 
-def search_assets_aggregate(db: Session, q: str) -> List[Dict]:
-    """聚合搜索入口：扇出全部 Provider，单源失败仅记日志不阻断。"""
+def search_assets_aggregate(db: Session, q: str, page: int = 1) -> List[Dict]:
+    """聚合搜索入口：扇出全部 Provider，单源失败仅记日志不阻断（#3817：`page` 只切指数源）。"""
     results: List[Dict] = []
     for provider in SEARCH_PROVIDERS:
         try:
-            results.extend(provider(db, q))
+            if provider is _search_indices:
+                results.extend(provider(db, q, page))
+            else:
+                results.extend(provider(db, q))
         except Exception as e:  # noqa: BLE001 单源失败不阻断其他品种搜索
             logger.warning(f'聚合搜索源 {provider.__name__} 失败: {e}')
     return results

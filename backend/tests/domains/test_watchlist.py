@@ -2272,3 +2272,70 @@ class TestWatchlistAssetTypeConstraint:
             {'symbol': 'SH600519', 'venue': 'EXCHANGE'},
         )
         assert resp.status_code == 200
+
+
+# ─────────────── #3817 P3：自选行指数价格链路 ───────────────
+class TestWatchlistIndexQuote:
+    """指数加进自选后「最新价 / 涨跌幅」必须非空（此前恒 `—`）。
+
+    根因：自选行取价按 symbol 原样查 `price_history` / `daily_worth`，而指数点位在
+    `index_daily` 存数据源原生形态（`000300.SH` / `881001.WI`）⇒ 两条链路都查不到。
+    本用例走**真实 HTTP 端点**（列表 + 首页摘要），不只测服务函数。
+    """
+
+    def _seed_index_daily(self, db, code: str, closes):
+        from app.domains.indices.models import IndexDaily
+
+        for i, close in enumerate(closes):
+            db.add(
+                IndexDaily(
+                    index_code=code,
+                    trade_date=date.today() - timedelta(days=i),
+                    close=close,
+                    source='jiucaishuo',
+                )
+            )
+        db.commit()
+
+    def test_wind_index_watchlist_row_has_price_and_change(self, client, db):
+        """万得全A（881001）→ index_daily `881001.WI`：列表行最新价/涨跌幅非空。"""
+        self._seed_index_daily(db, '881001.WI', [5000.0, 4000.0])
+        _post(client, '/api/watchlist/items/', {'symbol': '881001', 'name': '万得全A', 'asset_type': 'index'})
+
+        resp = _get(client, '/api/watchlist/items/')
+        assert resp.status_code == 200
+        row = next(d for d in resp.get_json()['data'] if d['symbol'] == '881001')
+        assert row['current_price'] == 5000.0
+        assert row['change_pct'] == 25.0
+        assert row['price_as_of'] == date.today().isoformat()
+
+    def test_exchange_index_watchlist_row_has_quote(self, client, db):
+        """沪深300（SH000300）→ index_daily `000300.SH`：同样接得上。"""
+        self._seed_index_daily(db, '000300.SH', [4100.0, 4000.0])
+        _post(client, '/api/watchlist/items/', {'symbol': 'SH000300', 'name': '沪深300', 'asset_type': 'index'})
+
+        row = next(d for d in _get(client, '/api/watchlist/items/').get_json()['data'] if d['symbol'] == 'SH000300')
+        assert row['current_price'] == 4100.0
+        assert row['change_pct'] == 2.5
+
+    def test_index_without_daily_stays_none(self, client, db):
+        """名录里有、点位还没回补 → 仍 None（显 `—`），不编造数字。"""
+        _post(client, '/api/watchlist/items/', {'symbol': 'CSI930950', 'name': '偏股基金', 'asset_type': 'index'})
+        row = next(d for d in _get(client, '/api/watchlist/items/').get_json()['data'] if d['symbol'] == 'CSI930950')
+        assert row['current_price'] is None
+        assert row['change_pct'] is None
+
+    def test_batch_prefetch_and_single_path_agree(self, client, db):
+        """批量预取（BatchContext）与逐行 `compute_latest_quote` 必须同口径。
+
+        两条路径分叉时，列表页与详情/首页会显示不同价——比缺失更贵的错。
+        """
+        from app.services.watchlist_service import compute_latest_quote
+
+        self._seed_index_daily(db, '881001.WI', [5000.0, 4000.0])
+        _post(client, '/api/watchlist/items/', {'symbol': '881001', 'name': '万得全A', 'asset_type': 'index'})
+
+        row = next(d for d in _get(client, '/api/watchlist/items/').get_json()['data'] if d['symbol'] == '881001')
+        single = compute_latest_quote(db, '881001')
+        assert row['current_price'] == round(single['close'], 4)
+        assert row['change_pct'] == single['change_pct']

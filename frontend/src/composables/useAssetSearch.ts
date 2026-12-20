@@ -4,7 +4,11 @@
 // 页面组件禁止直调搜索 API（接口集中在 src/api/）。
 import { ref } from "vue";
 import { ElMessage } from "element-plus";
-import { searchAssets, type AssetSearchExtra } from "@/api/search";
+import {
+  INDEX_PAGE_SIZE,
+  searchAssets,
+  type AssetSearchExtra
+} from "@/api/search";
 
 /** 统一搜索结果项：code 与 symbol 同值（symbol 兼容既有以 symbol 取码的消费方） */
 export interface AssetSearchItem {
@@ -19,7 +23,14 @@ export interface AssetSearchItem {
 
 export function useAssetSearch() {
   const loading = ref(false);
+  const loadingMore = ref(false);
   const results = ref<AssetSearchItem[]>([]);
+  // 分页状态（#3817）：只有指数源分页（每页 INDEX_PAGE_SIZE 条）。
+  // 判「还有没有下一页」不用服务端标记（信封已定型、不动契约）：
+  // 本页新到的**指数**满一页 ⇒ 可能还有；不足一页 ⇒ 到底。
+  const page = ref(1);
+  const hasMore = ref(false);
+  let lastQuery = "";
   // 轻提示节流：异常态（如持续 401）会每 300ms 触发一次搜索，避免提示刷屏
   let lastErrorToastAt = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -60,6 +71,9 @@ export function useAssetSearch() {
 
     if (!query || query.length < 1) {
       results.value = [];
+      page.value = 1;
+      hasMore.value = false;
+      lastQuery = "";
       callback?.([]);
       return Promise.resolve([]);
     }
@@ -84,6 +98,10 @@ export function useAssetSearch() {
             extra: d.extra
           }));
           results.value = items;
+          lastQuery = query;
+          page.value = 1;
+          hasMore.value =
+            items.filter(i => i.type === "index").length >= INDEX_PAGE_SIZE;
           callback?.(items);
           resolve(items);
         } catch {
@@ -103,11 +121,59 @@ export function useAssetSearch() {
     });
   };
 
+  /**
+   * 加载下一页（#3817「加载更多」）：把第 N+1 页**追加**到 results 末尾。
+   *
+   * 其它品种不参与分页（后端忽略 page，每次照旧回 10 条）⇒ 按 `type:code` 去重，
+   * 只把真正新到的项拼进来；否则重复项会把列表撑成两份拷贝。
+   */
+  const loadMore = async (
+    callback?: (items: AssetSearchItem[]) => void
+  ): Promise<AssetSearchItem[]> => {
+    if (loadingMore.value || !hasMore.value || !lastQuery) return results.value;
+    const mySeq = seq;
+    loadingMore.value = true;
+    try {
+      const res = await searchAssets(lastQuery, page.value + 1);
+      if (mySeq !== seq) return results.value; // 期间发生了新搜索：本次结果作废
+      const fresh = (res?.data ?? [])
+        .map(d => ({
+          code: d.code,
+          symbol: d.code,
+          name: d.name,
+          type: d.asset_type,
+          market: d.market ?? "",
+          venue: d.venue ?? "",
+          extra: d.extra
+        }))
+        .filter(
+          item =>
+            !results.value.some(
+              old => old.type === item.type && old.code === item.code
+            )
+        );
+      results.value = [...results.value, ...fresh];
+      page.value += 1;
+      hasMore.value =
+        fresh.filter(i => i.type === "index").length >= INDEX_PAGE_SIZE;
+      callback?.(results.value);
+      return results.value;
+    } catch {
+      toastSearchError("加载更多失败，请稍后重试");
+      return results.value;
+    } finally {
+      loadingMore.value = false;
+    }
+  };
+
   const clear = () => {
     if (timer) clearTimeout(timer);
     settlePending([]);
     results.value = [];
+    page.value = 1;
+    hasMore.value = false;
+    lastQuery = "";
   };
 
-  return { loading, results, search, clear };
+  return { loading, loadingMore, hasMore, results, search, loadMore, clear };
 }
