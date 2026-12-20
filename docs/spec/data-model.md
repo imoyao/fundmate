@@ -325,7 +325,7 @@ price_history 历史行情、benchmark_indices 基准数据、user_preferences �
 |------|------|----------|
 | `market_single_values` | 单值指标（综合温度、恐贪指数、股债性价比、成交额等） | **永久** |
 | `market_composites` | 复合指标（集思录估值指标、自算估值分位、二鸟说手抄报） | **1 年** |
-| `market_multi_items` | 多维列表数据（乖离率、行业拥挤度、板块资金流） | **1 年** |
+| `market_multi_items` | 多维列表数据（乖离率、行业拥挤度、热门赛道拥挤度、Wind 估值） | **1 年** |
 
 ### 5.15 分红与股息（新增，源 #872 / 决策 D41）
 
