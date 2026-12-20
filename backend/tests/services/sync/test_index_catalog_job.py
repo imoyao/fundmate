@@ -6,12 +6,16 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.core.db_factory import DATA_DOMAIN_REGISTRY
-from app.domains.indices.models import IndexCatalog
+from app.domains.indices.models import IndexAlias, IndexCatalog
 from app.services.sync.jobs.index_catalog_job import IndexCatalogSyncJob
 
 
 def test_index_catalog_registered_as_market():
     assert DATA_DOMAIN_REGISTRY.get('index_catalog') == 'market'
+
+
+def test_index_aliases_registered_as_market():
+    assert DATA_DOMAIN_REGISTRY.get('index_aliases') == 'market'
 
 
 SINA_ROWS = [{'index_code': '000300', 'name': '沪深300', 'exchange': 'SH', 'source': 'sina'}]
@@ -140,3 +144,20 @@ class TestIndexCatalogSyncJob:
         assert cni.publisher == 'CNI'
         sina = db.query(IndexCatalog).filter_by(index_code='000300').one()
         assert sina.publisher is None
+
+    def test_aliases_rebuilt_after_catalog_sync(self, job, db):
+        """#3802：名录覆盖式重建后，派生别名必须同批刷新（旧别名不能残留）。"""
+        db.add(IndexAlias(index_code='999999', alias='旧指数', normalized_alias='旧指数', alias_kind='derived'))
+        db.commit()
+        job.adapter.fetch_index_catalog.return_value = [
+            {'index_code': '931151', 'name': '光伏产业', 'exchange': 'CSI', 'source': 'csindex'},
+        ]
+        job.adapter.fetch_index_catalog_csindex.return_value = []
+        job.adapter.fetch_index_catalog_cni.return_value = []
+
+        result = job.run(full_sync=True, targets=['__full__'])
+        assert result['status'] == 'success'
+        db.expire_all()
+        assert db.query(IndexAlias).filter_by(index_code='999999').count() == 0
+        aliases = {r.normalized_alias for r in db.query(IndexAlias).filter_by(index_code='931151')}
+        assert {'光伏产业', '光伏产业指数'} <= aliases

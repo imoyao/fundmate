@@ -5,7 +5,7 @@
 """
 
 from app.domains.funds.models import AdvisorPortfolio, Fund, FundCompany, Manager
-from app.domains.indices.models import IndexCatalog
+from app.domains.indices.models import IndexAlias, IndexCatalog
 from app.domains.positions.models import Position
 from app.domains.securities.models import Security
 
@@ -54,6 +54,28 @@ class TestSearchAssets:
         hit = next(i for i in resp.get_json()['data'] if i['code'] == 'SH000300')
         assert hit['asset_type'] == 'index'
         assert hit['extra']['exchange'] == 'SH'
+
+    def test_index_alias_hit_keeps_envelope(self, client, db):
+        """#3802：别名（正式名 + 指数后缀）也应命中，且返回项与名称命中同形。"""
+        _seed(db)
+        db.add(IndexCatalog(index_code='931151', name='光伏产业', exchange='CSI', source='csindex'))
+        db.add(
+            IndexAlias(
+                index_code='931151',
+                alias='光伏产业指数',
+                normalized_alias='光伏产业指数',
+                alias_kind='derived',
+            )
+        )
+        db.commit()
+        resp = client.get('/api/search/assets/', query_string={'q': '光伏产业指数'})
+        body = resp.get_json()
+        assert {'data', 'message', 'error_code'} <= set(body)
+        hit = next(i for i in body['data'] if i['code'] == 'CSI931151')
+        assert hit['name'] == '光伏产业'
+        assert hit['asset_type'] == 'index'
+        assert hit['market'] == 'CSI'
+        assert hit['venue'] == ''
 
     def test_index_csi_prefix(self, client, db):
         """中证专属代码（三源合并 #1365）：code 带 CSI 命名空间前缀。"""

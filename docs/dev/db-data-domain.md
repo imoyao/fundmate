@@ -43,6 +43,7 @@
 | `advisor_portfolios` / `advisor_holdings` / `advisor_industry_allocs` / `advisor_adjust_histories` / `advisor_portfolio_navs` | 投顾组合公开参照与持仓/行业/调仓明细（#1167；2026-09-08 补登记，此前文档漂移）；`advisor_portfolio_navs` 是组合单位净值日序列（详情页走势图，`advisor_portfolio_nav` job + 首次查看按需补拉），公开数据、无家庭私有字段 | 参照小表，明细随组合数增长；净值表按「触达组合 × 净值日」增长（单组合十年约 2200 行） |
 | `index_constituents` | 指数成分股（#1358 / #1286；2026-09-08 补登记） | 按指数×成分，覆盖式更新 |
 | `index_catalog` | 指数名录（#1286 聚合搜索底座） | 恒定，千级，覆盖式重建 |
+| `index_aliases` | 指数名称别名（#3802）：正式名 / 加「指数」后缀的派生名 / 人工常用叫法 → 代码；读侧按 `normalized_alias` 唯一索引等值或前缀命中，不做全表扫描 | ≤ `index_catalog` 行数 × 2~3，随名录重建（覆盖式） |
 | `index_valuations` / `index_valuation_baselines` | 指数估值（#1285 官方日频近 20 日）与分位基线（#1407 乐咕月频近 5 年，滚动 PE 单列） | 按指数×日期，小表（基线约 9 指数 × 60 点） |
 | `fund_style_exposures` | 基金投资风格箱暴露明细（#2478 韭圈儿 8 分类；long 格式 = 每风格一行，保留上游原文免迁移；**append-only**，上游按月重算、断档即永久缺口故无限保留） | 按基金×风格×时点增长；每时点 8 风格合计 = 100 |
 | `fund_industry_allocs` | 基金行业配置（东财 f10/HYPZ；`scheme` 标分类体系：csrc 证监会门类 / gics GICS 板块，**两套体系语义不重叠，聚合时禁止跨体系相加**） | 按基金×报告期×行业增长；覆盖式写入（同一报告期整体替换） |

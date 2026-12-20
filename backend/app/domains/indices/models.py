@@ -268,3 +268,47 @@ class FundRiskMetricsExt(Base, PrimaryKeyMixin, TimestampMixin):
         UniqueConstraint('fund_code', 'trade_date', 'source', name='uq_fund_risk_metrics_ext'),
         Index('ix_fund_risk_ext_code_date', 'fund_code', 'trade_date'),
     )
+
+
+class IndexAlias(Base, PrimaryKeyMixin, TimestampMixin):
+    """指数名称别名（market 域，#3802）。
+
+    为什么独立成表、而不是 ``index_catalog`` 加一列：
+    - 名录是**覆盖式重建**（`index_catalog_job._save_data` 整体 DELETE/INSERT），
+      列内别名会在每次重建时被抹掉；独立表可按代码重新派生；
+    - 同一指数有多个别名（正式名 / 去「指数」后缀 / 人工简称），一对多；
+    - 读路径要按别名**精确命中**（唯一索引首列），加列后只能全表 LIKE。
+
+    `alias_kind` 是消歧优先级的载体（卡面口径：精确全名 > 别名精确 > 唯一候选）：
+    ``canonical`` = 名录正式名称，``curated`` = 人工整理的常用叫法，
+    ``derived`` = 由正式名称机械派生（加/去「指数」后缀）。
+    同一 normalized_alias 落到多个 index_code 时保留多行——那正是「同名歧义」，
+    解析侧返回多候选并要求追问，**不自动选一个**。
+
+    写入只发生在 `services/index_alias.rebuild_aliases`（随名录重建 / 手工脚本），
+    读侧只按 ``normalized_alias`` 的等值或前缀查询，不做全表扫描。
+    """
+
+    __tablename__ = 'index_aliases'
+
+    index_code = Column(String(20), nullable=False, comment='指数代码（裸码，与 index_catalog 同约定）')
+    alias = Column(String(80), nullable=False, comment='别名原文（展示用）')
+    normalized_alias = Column(
+        String(80),
+        nullable=False,
+        comment='归一化别名（NFKC + 去全部空白 + 大写），查找键',
+    )
+    alias_kind = Column(
+        String(10),
+        default='derived',
+        nullable=False,
+        comment='别名类型: canonical(名录全名) / curated(人工整理) / derived(机械派生)',
+    )
+    source = Column(String(20), default='catalog', nullable=False, comment='来源: catalog(名录重建) / curated(人工)')
+
+    __table_args__ = (
+        # 首列即查找键：等值 / 前缀查询都走这条唯一索引，不额外建单列索引
+        UniqueConstraint('normalized_alias', 'index_code', name='uq_index_aliases_norm_code'),
+        Index('ix_index_aliases_index_code', 'index_code'),
+        {'comment': '指数名称别名（#3802 名称消歧数据底座）'},
+    )

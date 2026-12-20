@@ -766,7 +766,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/analytics/trading_behavior.py": {'lines': 247, 'max_func': 99, 'max_cc': 21},
     "backend/app/services/analytics/var.py": {'lines': 138, 'max_func': 35, 'max_cc': 9},
     "backend/app/services/asset_class.py": {'lines': 63, 'max_func': 3, 'max_cc': 2},
-    "backend/app/services/asset_search.py": {'lines': 264, 'max_func': 66, 'max_cc': 9},
+    # 2026-12-20 #3802 指数别名命中：别名条件下沉到
+    # `services/index_alias.alias_match_conditions`，本文件只 extend 一行；
+    # 顺手压紧原 docstring / 分支注释，按 --report 收紧 264→262、max_func 66→63。
+    "backend/app/services/asset_search.py": {'lines': 262, 'max_func': 63, 'max_cc': 9},
     "backend/app/services/async_backfill.py": {'lines': 325, 'max_func': 65, 'max_cc': 13},
     "backend/app/services/bias/__init__.py": {'lines': 32, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/bias/calculator.py": {'lines': 506, 'max_func': 57, 'max_cc': 15},
@@ -1301,7 +1304,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/sync/jobs/fund_type_job.py": {'lines': 109, 'max_func': 34, 'max_cc': 13},
     "backend/app/services/sync/jobs/fund_valuation_reconcile_job.py": {'lines': 159, 'max_func': 44, 'max_cc': 11},
     "backend/app/services/sync/jobs/fund_valuation_snapshot_job.py": {'lines': 206, 'max_func': 50, 'max_cc': 17},
-    "backend/app/services/sync/jobs/index_catalog_job.py": {'lines': 147, 'max_func': 34, 'max_cc': 7},
+    # 2026-12-20 #3802 指数别名：+2 行（import + 名录重建后一行调用），34→35
+    # （同一处调用）。派生 / 消歧逻辑在新文件 `services/index_alias.py`（走 NEW_FILE_LIMITS），
+    # job 只留接线，不再内置规则。
+    "backend/app/services/sync/jobs/index_catalog_job.py": {'lines': 149, 'max_func': 35, 'max_cc': 7},
     "backend/app/services/sync/jobs/index_constituent_job.py": {'lines': 119, 'max_func': 35, 'max_cc': 11},
     "backend/app/services/sync/jobs/index_daily_job.py": {'lines': 409, 'max_func': 53, 'max_cc': 12},
     "backend/app/services/sync/jobs/index_valuation_job.py": {'lines': 140, 'max_func': 35, 'max_cc': 11},
@@ -1519,7 +1525,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-19 跨源 ID 映射缓存：登记 external_id_mapping（market 域，公开解析缓存、
     # 无家庭字段），1111→1114（+3：含 2 行理由注释）。纯新表登记、无业务逻辑，
     # max_func/max_cc 未变（63/15）。按 --report 实测回写。
-    "backend/app/core/db_factory.py": {'lines': 1114, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-20 #3802 指数别名：登记 index_aliases（market 域，公开名录派生数据），
+    # 1114→1115（+1，纯新表登记、无业务逻辑）；max_func/max_cc 未变（63/15）。
+    "backend/app/core/db_factory.py": {'lines': 1115, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
