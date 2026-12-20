@@ -264,8 +264,11 @@ jobs:
       # 不判分类对不对（那要人看语义）。MCP 采样表覆盖需本地库，CI 只判静态工具，
       # 覆盖缺口由脚本显式声明（`--with-mcp`），不许退化成「已覆盖」。
       # 回归网：backend/tests/scripts/test_guard_tool_param_slots.py（含清空分类表的假绿探针）
+      # ⚠️ 必须走 `pdm run python`：本守卫要 import 应用包（读 TOOLS_METADATA），
+      # runner 上的裸 `python` 没有项目依赖，会 ModuleNotFoundError 直接判红
+      # （2026-12-20 实测：排在它前面的守卫都是纯 AST / 文件度量，所以都能用裸 python）。
       - name: 守卫:必填工具参数分类（槽位覆盖）
-        run: python ../scripts/guard_tool_param_slots.py
+        run: pdm run python ../scripts/guard_tool_param_slots.py
 
       # 守卫：用户可见文案不许出现接口路径 / HTTP 方法 / 登录态（D118）。
       # 源 2026-11-16 用户反馈：份额巡检的提示直接渲染在面板上，却写着
