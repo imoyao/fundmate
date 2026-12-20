@@ -1145,6 +1145,82 @@ export function undoSettleCleared(
   });
 }
 
+// ── 无归属组的批量档：一次把多组「记为已清仓」 ────────────────────────────────
+// 与批量重建同一模式：后端逐组跑同一份 plan、每组一条审计日志；不符合条件的组
+// 进 skipped 并带原话原因，不静默、不硬建。
+
+/** 批量预览里的一组（单组预览 + 账本名） */
+export interface SettleClearedBatchPreviewGroup extends SettleClearedPreview {
+  ledger_name: string | null;
+}
+
+/** 批量「记为已清仓」预览（GET .../settle-cleared-batch-preview/ 的 data） */
+export interface SettleClearedBatchPreview {
+  group_count: number;
+  settleable_count: number;
+  blocked_count: number;
+  /** 可处理组里清单可见的流水条数 */
+  txn_count: number;
+  /** 可处理组实际会挂回的条数（含组外零份额流水） */
+  attach_count: number;
+  groups: SettleClearedBatchPreviewGroup[];
+}
+
+/** 批量「记为已清仓」结果 */
+export interface SettleClearedBatchResult {
+  settled: Array<SettleClearedResult & { transaction_ids: number[] }>;
+  skipped: Array<{
+    transaction_ids: number[];
+    symbol: string | null;
+    reason: string;
+  }>;
+  log_ids: number[];
+}
+
+/** 批量撤销「记为已清仓」结果 */
+export interface SettleClearedBatchUndoResult {
+  results: Array<{
+    log_id: number;
+    deleted_position_id: number | null;
+    restored: number;
+    skipped: number;
+    skip_reason: string | null;
+  }>;
+  restored: number;
+  skipped: number;
+}
+
+/** 枚举全部无归属组并逐组给出能否记为已清仓（只读，无参数） */
+export function previewSettleClearedBatch(): Promise<
+  ApiResponse<SettleClearedBatchPreview>
+> {
+  return http.get<ApiResponse<SettleClearedBatchPreview>, unknown>(
+    "/api/reconciliation/dangling-refs/unowned/settle-cleared-batch-preview/"
+  );
+}
+
+/** 批量记为已清仓（写操作；`confirm` 必须是 `true`，后端硬校验） */
+export function settleClearedUnownedBatch(payload: {
+  groups: number[][];
+  reason?: string;
+  confirm: boolean;
+}): Promise<ApiResponse<SettleClearedBatchResult>> {
+  return http.post<ApiResponse<SettleClearedBatchResult>, unknown>(
+    "/api/reconciliation/dangling-refs/unowned/settle-cleared-batch/",
+    { data: payload }
+  );
+}
+
+/** 批量撤销「记为已清仓」：逐条回滚，期间被动过的那条 skipped=1 并给原因 */
+export function undoSettleClearedBatch(
+  logIds: number[]
+): Promise<ApiResponse<SettleClearedBatchUndoResult>> {
+  return http.post<ApiResponse<SettleClearedBatchUndoResult>, unknown>(
+    "/api/reconciliation/dangling-refs/unowned/settle-cleared-batch-undo/",
+    { data: { log_ids: logIds } }
+  );
+}
+
 // ── 域 G：缺账本孤儿流水（#2875）─────────────────────────────────────────────
 // 这些流水 ledger_id / position_id 都是 NULL：不进任何账本视图，只能全表扫描发现。
 // 后端只在「同 family 下按 account_name 精确同名且唯一」时才允许回填，**只改

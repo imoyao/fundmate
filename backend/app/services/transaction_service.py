@@ -46,6 +46,7 @@ from app.services.txn_name_resolver import (
     resolve_transaction_display_names,
     resolve_transaction_position_states,
 )
+from app.services.txn_symbol_names import apply_unified_names
 
 # #2137 费用拆分：Transaction 列名 → 输出键（元）
 _FEE_BREAKDOWN_FIELDS = (
@@ -126,6 +127,8 @@ def filters_from_args(args) -> dict:
         'status': args.get('status'),
         'asset_type': args.get('asset_type'),
         'symbol': args.get('symbol'),
+        # 账户筛选：不传 = 全部账户，传了只留该账户（可见性仍由 restrict_visible 把关）
+        'ledger_id': args.get('ledger_id', type=int),
     }
 
 
@@ -138,6 +141,11 @@ def filtered_transaction_query(db, family_id: int, filters: dict, visible_ids=No
     """
     query = db.query(Transaction).filter(Transaction.family_id == family_id)
     query = restrict_visible(query, Transaction.ledger_id, visible_ids)
+
+    ledger_id = filters.get('ledger_id')
+    if ledger_id is not None:
+        # 与可见性条件叠加（AND）：指定了不可见账户时命中 0 条，不泄露其存在。
+        query = query.filter(Transaction.ledger_id == ledger_id)
 
     op_type = filters.get('op_type')
     if op_type:
@@ -232,6 +240,8 @@ def build_transaction_list(db, family_id: int, page: int, per_page: int, filters
         )
         for t in items
     ]
+    # 同一标的多写法收敛（真库 017772 两账户两名）：见 txn_symbol_names 的 WHY。
+    apply_unified_names(db, items, results, pos_names)
     # #2857：按 symbol 过滤时，把「当时成本 / 收益贡献」并进主表响应。
     # 只在按 symbol 过滤时重放——账本全量列表既不显示这两列，逐页重放等于白烧 CPU。
     # 传参用 `filters['symbol']` 而非去重后的 symbol，与 `filtered_transaction_query`
@@ -338,6 +348,8 @@ def build_transaction_detail(db, family_id: int, transaction_id: int, visible_id
         asset_types=asset_types,
         position_states=position_states,
     )
+    # 详情标题与列表同一判据，否则「列表叫 A、点开叫 B」像两笔不同标的。
+    apply_unified_names(db, [t], [row], pos_names)
     # #3089：归置指向的持仓名只在展开一行时查（列表 20 行不必为此各查一次）。
     covered_name = (
         db.query(Position.name).filter(Position.id == t.covered_position_id, Position.family_id == family_id).scalar()

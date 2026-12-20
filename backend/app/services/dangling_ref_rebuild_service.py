@@ -72,7 +72,9 @@ from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.dates import order_by_effective_day
 from app.domains.transactions.models import Transaction
 from app.services.dangling_identity import (
+    canonical_symbol,
     identity_count,
+    identity_key,
     name_symbol_index,
     unclaimed_flows,
 )
@@ -100,9 +102,18 @@ def _block(plan: dict, reason: str) -> dict:
 
 
 def _resolve_symbol_and_name(txns: list[Transaction]) -> tuple[str | None, str | None]:
-    """组内标的代码与名称。名称优先流水快照（``position_name``），与前端展示同源。"""
-    symbols = {t.symbol.strip() for t in txns if t.symbol and t.symbol.strip()}
-    symbol = next(iter(symbols)) if len(symbols) == 1 else None
+    """组内标的规范代码与名称。按**身份键**判同标的（``011341`` 与 ``SZ011341`` 归一）。
+
+    写法变体（旧导入带前缀的场外基金、裸码场内股）若按字面量数，同一只标的会被当成
+    「含多个标的」拒绝（2026-12-19 真库实测）。名称优先流水快照（``position_name``）。
+    """
+    rows = [
+        (t.symbol.strip(), t.asset_type, getattr(t, 'symbol_norm', None)) for t in txns if t.symbol and t.symbol.strip()
+    ]
+    keys = {identity_key(symbol, asset_type, norm) for symbol, asset_type, norm in rows}
+    if len(keys) != 1:
+        return None, next((t.position_name for t in txns if t.position_name), None)
+    symbol = canonical_symbol(*rows[0])
     name = next((t.position_name for t in txns if t.position_name), None)
     return symbol, name
 

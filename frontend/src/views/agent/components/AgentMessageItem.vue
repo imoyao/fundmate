@@ -29,9 +29,8 @@
     <div v-if="pending" class="msg__bubble msg__bubble--pending">分析中</div>
 
     <template v-else-if="message">
-      <!-- 思考过程（#3518 / #1756 修订）：排在正文之上（时间顺序即思考在前）。
-           「是否还在生成」由「正文/块是否已到」推断：正文没来 = 思考期，面板展开
-           （那段时间屏幕上唯一的产出就是它）；正文一到即折叠回条，把版面让给答案。 -->
+      <!-- 思考过程（#3518 / #1756 修订）：排在正文之上；是否还在生成由「正文/块是否已到」推断——
+           正文没来 = 思考期，面板展开（那是这段时间唯一的产出），正文一到即折叠回条。 -->
       <AgentThinkingPanel
         v-if="message.thinking"
         :text="message.thinking"
