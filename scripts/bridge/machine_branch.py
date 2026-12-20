@@ -473,6 +473,12 @@ def build_report(
         lines.append(
             "**自己那条一次性分支**；它都失败，说明远端那条 ref 不是我们能动的。"
         )
+        if detail:
+            # 兜底分支也推失败时，真正的拒绝原因只在 detail 里（#1813 实测：
+            # 报告说「没推上去」却一个字都没提空 lease 被 `(stale info)` 拒）——
+            # 不把它打出来，日志就只剩一句「三种可能」让人猜，等于没信号。
+            lines.append("")
+            lines.append(f"```\n{detail.strip()}\n```")
     elif reason == "pr_pending":
         # 分支保护拒绝 ⇒ 改走 PR 通道（源 CNB #586）。这一支必须与「推失败」分开写：
         # 两者都「没推上去」，但**下一步完全不同**（等 PR 合并 vs 重跑）。
@@ -820,22 +826,21 @@ def push_fallback_ref(
 ) -> tuple[bool, str]:
     """把合并结果（`HEAD`）推到一次性分支 `head_ref`，供开 PR 用。
 
-    先普通 push；被拒（分支已存在且分叉）再对**这一条** ref 用 `--force-with-lease`。
+    它与 `machine_push_args` 是**同一条 ref 的同一套口径**：固定名、一次性、每轮覆盖。
+    故直接复用后者的 lease 算法（现取远端 sha 作期望值），别再另写一份——
+    两份 lease 口径必然漂移：本函数曾写成**空 lease**（`--force-with-lease=<ref>:`），
+    其语义是「远端不存在该 ref 才推」，而一次性分支名固定、几乎总是已存在
+    ⇒ 恒被 `(stale info)` 拒绝 ⇒ 兜底通道永远走不通，rc=3 退化成 rc=2
+    （实测构建 `cnb-4jp-1ka9gd4lq`，PR #3822 那条分支已存在）。
+
     只对这一条开 force 与「`dev` 永不开 force」不冲突：它是**本轮合并结果的快照**，
-    固定名即为了幂等覆盖；`dev` 是共享事实，别人的提交不可覆盖。
+    固定名即为了幂等地覆盖；`dev` 是共享事实，别人的提交不可覆盖。
     """
-    ref = f"refs/heads/{head_ref}"
-    code, out, err = _git(["push", "--no-verify", github_url, f"HEAD:{ref}"], cwd)
+    args = ["push", "--no-verify", *machine_push_args(github_url, head_ref, cwd)[1:]]
+    code, out, err = _git(args, cwd)
     if code == 0:
         return True, ""
-    first = out or err
-    lease = f"--force-with-lease={ref}:"
-    code, out, err = _git(
-        ["push", "--no-verify", lease, github_url, f"HEAD:{ref}"], cwd
-    )
-    if code == 0:
-        return True, ""
-    return False, f"{out or err or '(git push 没有任何输出)'}（首次尝试：{first}）"
+    return False, f"{out or err or '(git push 没有任何输出)'}"
 
 
 def _push_merge_sync(github_url: str, branch: str, cwd: str | None) -> tuple[bool, str]:
