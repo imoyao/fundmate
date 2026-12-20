@@ -12,23 +12,28 @@ import ProductIndexWeights from "./ProductIndexWeights.vue";
  * ## 取数
  *
  * `GET /api/products/index-profile/`（本卡新增）一次返回：名录资料（名称 / 发布机构）
- * + 中证官方估值（PE / 股息率，最新一期）+ PE 历史分位（乐咕月频近 5 年窗口现算，
- * 口径见 #1407 拍板）。此前指数三张表（`index_catalog` / `index_valuations` /
+ * + 估值（PE / 股息率）+ PE 历史分位。估值优先中证官方（最新一期），官方整块缺失的
+ * 主题/行业指数回落本地 Wind 缓存（#3804，口径与来源见返回的 `valuation_metric`）；
+ * 分位随之切换口径（官方行 = 乐咕月频窗口现算，Wind 行 = 上游算好的 PE 分位）。
+ * 此前指数三张表（`index_catalog` / `index_valuations` /
  * `index_valuation_baselines`）**都没有 API 出口**，详情页只有 3 个数字的薄页。
  *
  * ## 分位的语义边界（勿混）
  *
  * - `pe_percentile === null` 意为「基线样本不足 1 年（<12 点）或该指数乐咕无覆盖」，
  *   **不是**「分位为 0」——两者语义相反。前端显示「—」并附说明，不显示 0%；
- * - 分位口径 = 乐咕滚动市盈率（与 PE 绝对值的中证官方口径**不同源**），脚注必须
- *   同时给出口径名与基线日期，避免用户拿 PE 绝对值去核对分位（对不上是预期）；
+ * - 分位口径由后端给（`percentile_metric`）：官方行是乐咕滚动市盈率（与 PE 绝对值
+ *   **不同源**），Wind 行是上游 PE 分位；脚注必须同时给出口径名与日期，避免用户拿
+ *   PE 绝对值去核对分位（对不上是预期）；
  * - 股息率分位本期**恒为 null**（乐咕无股息率序列，自建日频积累未满 1 年），
  *   不显示占位。
  *
  * ## 降级（设计 §6 诚实降级）
  *
- * 缺官方估值文件的指数（中证只给自有/合作指数发 indicator 文件）：PE / 股息率
- * 逐项降级「—」，名录资料照常展示；整卡不因估值缺失而消失。
+ * 缺官方估值文件的指数（中证只给自有/合作指数发 indicator 文件）：先看本地 Wind 缓存，
+ * 仍无数据才逐项降级「—」，名录资料照常展示；整卡不因估值缺失而消失。
+ * **0 不是数据**：Wind 对没有 PE 的指数回 0（实测 931151 光伏产业），后端按缺失处理，
+ * 前端只可能拿到 null → 「—」，不会渲染成「市盈率 0」。
  *
  * `description`（指数简介）来自中证官网 index-basic-info（后端按需抓+进程内缓存）：
  * `null` = 官网未收录（399 系等）或抓取失败——散文不是指标，**整段隐藏**而不显示「—」。
@@ -74,7 +79,9 @@ const footnotes = computed(() => {
     notes.push(note);
   }
   if (p.valuation_date) {
-    notes.push(`估值数据截至 ${p.valuation_date}（中证指数官方口径）`);
+    notes.push(
+      `估值数据截至 ${p.valuation_date}（${p.valuation_metric || "中证指数官方口径"}）`
+    );
   }
   return notes;
 });

@@ -261,7 +261,7 @@ def _arg_norm_trace_params(params: dict, note: Any) -> dict:
         return params
     out = dict(params or {})
     out['arg_norm_status'] = str(note['status'])
-    for key in ('code', 'name', 'before', 'after', 'result_check'):
+    for key in ('code', 'name', 'before', 'after', 'result_check', 'reason'):
         if note.get(key):
             out[f'arg_norm_{key}'] = str(note[key])
     if note.get('candidates'):

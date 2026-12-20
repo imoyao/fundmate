@@ -19,11 +19,18 @@ import pytest
 
 from app.core.db_factory import market_session_factory
 from app.domains.indices.models import IndexCatalog, IndexValuation, IndexValuationBaseline
+from app.domains.temperature.models import MarketMultiItem
 from app.services import index_profile as ip
 from app.services.index_percentile import PERCENTILE_WINDOW_DAYS
 from app.services.index_profile import build_index_profile
 from app.services.index_profile import (
     fetch_csi_index_basic as _real_fetch_csi_basic,
+)
+from app.services.index_valuation_lookup import (
+    VALUATION_SOURCE_OFFICIAL,
+    VALUATION_SOURCE_WIND,
+    WIND_METRIC,
+    WIND_PERCENTILE_METRIC,
 )
 
 PROFILE_URL = '/api/products/index-profile/'
@@ -386,3 +393,115 @@ def test_endpoint_422_missing_symbol(client, db):
 
     assert resp.status_code == 422
     assert resp.get_json()['error_code'] == 1001
+
+
+# ── Wind 兜底（#3804：主题/行业指数本地估值）──────────────────────────
+
+
+def _seed_wind_valuation(
+    code='931151',
+    *,
+    pe=12.3,
+    dividend_yield=1.16,
+    pe_percentile=72.7,
+    valuation_date='2026-12-18',
+    item_code=None,
+    stale=False,
+):
+    """本地 Wind 估值行（与 ``TemperatureJob`` 落库形状一致：data 里是 JSON 快照）。"""
+    with closing(_market_db()) as db:
+        db.add(
+            MarketMultiItem(
+                source='wind_valuation',
+                item_type='index',
+                item_code=item_code or f'{code}.CSI',
+                item_name='光伏产业',
+                data={
+                    'pe': pe,
+                    'pb': 1.59,
+                    'dividend_yield': dividend_yield,
+                    'pe_percentile': pe_percentile,
+                    'valuation_date': valuation_date,
+                },
+                collected_at=date.today(),
+                stale=stale,
+            )
+        )
+        db.commit()
+
+
+def test_theme_index_falls_back_to_local_wind():
+    """官方没有的指数（931151 光伏产业）：估值与分位都来自本地 Wind，口径随源切换。"""
+    _seed_catalog(code='931151', name='光伏产业')
+    _seed_wind_valuation()
+
+    with closing(_market_db()) as db:
+        profile = build_index_profile(db, '931151')
+
+    assert profile['pe'] == pytest.approx(12.3)
+    assert profile['dividend_yield'] == pytest.approx(1.16)
+    assert profile['valuation_date'] == '2026-12-18'
+    assert profile['valuation_source'] == VALUATION_SOURCE_WIND
+    assert profile['valuation_metric'] == WIND_METRIC
+    assert profile['pe_percentile'] == pytest.approx(72.7)
+    assert profile['percentile_metric'] == WIND_PERCENTILE_METRIC
+    assert profile['percentile_date'] == '2026-12-18'
+
+
+def test_wind_zero_values_degrade_to_dash():
+    """上游用 0 表示「没有」（真机 931151 pe=0.0）⇒ 详情页拿到的必须是 None，不是 0。
+
+    这是 #3804 的验收口径：无数据展示「—」，**不允许**渲染成「市盈率 0 / 股息率 0%」。
+    """
+    _seed_catalog(code='931151', name='光伏产业')
+    _seed_wind_valuation(pe=0.0, dividend_yield=0.0, pe_percentile=0.0)
+
+    with closing(_market_db()) as db:
+        profile = build_index_profile(db, '931151')
+
+    assert profile['pe'] is None
+    assert profile['dividend_yield'] is None
+    assert profile['pe_percentile'] is None
+    # 整块 Wind 数据都无效 ⇒ 不切来源（回落到官方口径的默认元数据）
+    assert profile['valuation_source'] == VALUATION_SOURCE_OFFICIAL
+    assert profile['valuation_date'] is None
+
+
+def test_official_valuation_wins_over_wind():
+    """官方有值时不看 Wind：同一行不得由两个源拼出来。"""
+    _seed_catalog()
+    _seed_valuation(pe_1=13.5, dividend_yield_1=2.4)
+    _seed_wind_valuation(code='000300', pe=99.9, dividend_yield=9.9, item_code='000300.SH')
+
+    with closing(_market_db()) as db:
+        profile = build_index_profile(db, '000300')
+
+    assert profile['pe'] == pytest.approx(13.5)
+    assert profile['dividend_yield'] == pytest.approx(2.4)
+    assert profile['valuation_source'] == VALUATION_SOURCE_OFFICIAL
+
+
+def test_partial_official_does_not_borrow_wind_fields():
+    """官方只缺股息率时**不**拿 Wind 的股息率补——同一行混两个口径无从标注。"""
+    _seed_catalog()
+    _seed_valuation(pe_1=13.5, dividend_yield_1=None)
+    _seed_wind_valuation(code='000300', pe=99.9, dividend_yield=9.9, item_code='000300.SH')
+
+    with closing(_market_db()) as db:
+        profile = build_index_profile(db, '000300')
+
+    assert profile['pe'] == pytest.approx(13.5)
+    assert profile['dividend_yield'] is None
+    assert profile['valuation_source'] == VALUATION_SOURCE_OFFICIAL
+
+
+def test_stale_wind_row_is_ignored():
+    """Wind 行标了 stale（抓取失败回退的隔日数据）⇒ 不顶替官方口径。"""
+    _seed_catalog(code='931151', name='光伏产业')
+    _seed_wind_valuation(stale=True)
+
+    with closing(_market_db()) as db:
+        profile = build_index_profile(db, '931151')
+
+    assert profile['pe'] is None
+    assert profile['valuation_source'] == VALUATION_SOURCE_OFFICIAL
