@@ -2,9 +2,12 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import {
+  clearNotificationsArchive,
+  deleteNotification,
   getNotifications,
   markAllNotificationsRead,
-  markNotificationRead
+  markNotificationRead,
+  stopNotificationRule
 } from "@/api/notification";
 import {
   noticeSegments,
@@ -14,8 +17,10 @@ import {
   type NoticeSegment
 } from "@/utils/notificationDisplay";
 
-// 单栏列表页，一次取满：家庭级消息在折叠后只有十几条，分页只会让人多滚一次。
-const LIST_LIMIT = 200;
+// 单栏列表页：一次取满**折叠后**的全部分组（后端扫描窗口上限 500），
+// 让三段数字与列表条目来自同一个折叠结果——此前按 200 原始行截断再折叠，
+// 同标的原始消息一多就会「归档 75 只看到 2 条」。
+const LIST_LIMIT = 500;
 const FOCUS_MS = 1200;
 
 /**
@@ -58,8 +63,15 @@ export function useNotificationCenter() {
 
   const readableCount = computed(() => counts.value.fyi);
   const todoCount = computed(() => counts.value.todo);
+  const archiveCount = computed(() => counts.value.archive);
   /** 批量按钮文案：只数能清掉的提醒，待办不参与（notifications-ia.md §8） */
   const readAllLabel = computed(() => `全部已读 ${readableCount.value}`);
+
+  // 行内删除确认条：一次只展开一行；勾选默认不勾（删消息不默认删规则）。
+  const pendingDeleteId = ref<number | null>(null);
+  const deleteRuleChecked = ref(false);
+  const deletingId = ref<number | null>(null);
+  const clearingArchive = ref(false);
 
   const fetchList = async () => {
     loading.value = true;
@@ -131,6 +143,93 @@ export function useNotificationCenter() {
     await fetchList();
   };
 
+  /** 打开行内删除确认条（不弹窗）；勾选框每次重置为未勾选。 */
+  const startDelete = (item: ListItem) => {
+    if (item.kind === "todo") return;
+    pendingDeleteId.value = item.id;
+    deleteRuleChecked.value = false;
+  };
+
+  const cancelDelete = () => {
+    pendingDeleteId.value = null;
+    deleteRuleChecked.value = false;
+  };
+
+  const ruleCanStop = (item: ListItem) => Boolean(item.context?.rule?.can_stop);
+
+  /** 确认按钮文案：勾选关闭规则后随动作变化，持仓时先给「仍要关闭并删除」。 */
+  const deletePrimaryLabel = (item: ListItem) => {
+    if (!deleteRuleChecked.value || !ruleCanStop(item)) return "删除消息";
+    return item.context?.is_held ? "仍要关闭并删除" : "删除并关闭提醒";
+  };
+
+  /** 删除消息 +（可选）关闭来源提醒规则。两者是独立请求，规则只有勾选才会动。 */
+  const onConfirmDelete = async (item: ListItem) => {
+    if (deletingId.value !== null) return;
+    deletingId.value = item.id;
+    const shouldStop = deleteRuleChecked.value && ruleCanStop(item);
+    try {
+      if (shouldStop) {
+        try {
+          await stopNotificationRule(item.id);
+        } catch (e) {
+          console.debug("[notifications] 关闭提醒失败，未删除消息", e);
+          ElMessage.error("关闭提醒失败，消息未删除");
+          await fetchList();
+          return;
+        }
+      }
+      try {
+        await deleteNotification(item.id);
+      } catch (e) {
+        console.debug("[notifications] 删除消息失败", e);
+        ElMessage.error("删除消息失败");
+        await fetchList();
+        return;
+      }
+      const seg = segmentOf(item);
+      items.value = items.value.filter(row => row.id !== item.id);
+      counts.value = {
+        ...counts.value,
+        [seg]: Math.max(0, (counts.value[seg] ?? 0) - 1)
+      };
+      cancelDelete();
+      ElMessage.success(shouldStop ? "已删除消息并关闭提醒" : "已删除消息");
+    } finally {
+      deletingId.value = null;
+    }
+  };
+
+  /** 清空归档：只清已读 / 过期提醒，待办与未读提醒不动（二次确认）。 */
+  const onClearArchive = async () => {
+    const total = archiveCount.value;
+    if (total <= 0 || clearingArchive.value) return;
+    try {
+      await ElMessageBox.confirm(
+        `清空 ${total} 条已读 / 过期提醒？待办与未读提醒不会被动。`,
+        "清空归档",
+        {
+          confirmButtonText: "清空归档",
+          cancelButtonText: "取消",
+          type: "warning"
+        }
+      );
+    } catch {
+      return;
+    }
+    clearingArchive.value = true;
+    try {
+      await clearNotificationsArchive();
+      ElMessage.success("已清空归档");
+    } catch (e) {
+      console.debug("[notifications] 清空归档失败", e);
+      ElMessage.error("清空归档失败");
+    } finally {
+      clearingArchive.value = false;
+    }
+    await fetchList();
+  };
+
   /** `?focus=<id>`：从首页或落地页回来时定位到那一条（并自动切到它所在的分段）。 */
   const applyFocus = () => {
     const raw = Number(route.query.focus);
@@ -169,10 +268,21 @@ export function useNotificationCenter() {
     visible,
     readableCount,
     todoCount,
+    archiveCount,
     readAllLabel,
+    pendingDeleteId,
+    deleteRuleChecked,
+    deletingId,
+    clearingArchive,
     fetchList,
     markRead,
     onOpen,
-    onReadAll
+    onReadAll,
+    startDelete,
+    cancelDelete,
+    ruleCanStop,
+    deletePrimaryLabel,
+    onConfirmDelete,
+    onClearArchive
   };
 }
