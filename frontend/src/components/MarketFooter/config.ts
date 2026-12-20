@@ -44,6 +44,7 @@ export function buildMarketFooterSources(
     { label: "有知有行", url: url("youzhiyouxing") },
     { label: "东方财富", url: url("eastmoney") },
     { label: "自算·股债性价比" },
+    { label: "中欧财富·股债打分" },
     { label: "乖离率(自算)" },
     { label: "行业拥挤度（开发中）", dev: true },
     { label: "板块资金流（开发中）", dev: true }

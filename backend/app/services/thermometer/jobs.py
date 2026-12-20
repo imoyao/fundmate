@@ -65,6 +65,12 @@ class TemperatureJob(SyncJob):
         from app.services.thermometer.qiangungun_guide_collection import collect_records
 
         collect_records(records, errors, collected_at)
+        # 中欧财富股债性价比打分（周度，业务日期落库；2026-12-20）
+        from app.services.thermometer.qiangungun_stockbond_collection import (
+            collect_records as collect_stockbond,
+        )
+
+        collect_stockbond(records, errors, collected_at)
         self._fetch_southern_bonus(records, errors, collected_at)
         self._fetch_composite_sources(records, errors, collected_at)
         self._fetch_bias(records, errors)

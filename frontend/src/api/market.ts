@@ -216,3 +216,32 @@ export const getQiangungunSignal = () => {
     unknown
   >("/api/market/qiangungun-signal/");
 };
+
+// ── 中欧财富（qiangungun）股债性价比打分（投资价值分，非估值温度）──
+export interface QiangungunStockBondData {
+  /** 上游业务日期（周度打分真实日期，非采集时刻） */
+  updated_at: string;
+  /** 距今自然日数 */
+  age_days: number | null;
+  /** 数据陈旧（上游停更超 14 天容差），前端须提示 */
+  stale: boolean;
+  /** 当前股债性价比投资分（高=相对更值得配股票），不是温度 */
+  score: number | null;
+  /** 周度历史序列 */
+  series: Array<{ date: string; score: number }>;
+  level: string | null;
+  advice: string | null;
+  steady_recommend: string | null;
+  adv_recommend: string | null;
+  trend: string | null;
+  strategy: string | null;
+  signal_guide: string | null;
+  source: string;
+}
+
+export const getQiangungunStockBond = () => {
+  return http.get<
+    { data: QiangungunStockBondData | null; message: string },
+    unknown
+  >("/api/market/qiangungun-stockbond/");
+};

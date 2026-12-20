@@ -49,6 +49,9 @@
     <!-- 本周值得投行业投资分（qiangungun 公开源，投资价值分非温度） -->
     <ExploreIndustryScorePanel />
 
+    <!-- 股债性价比打分（中欧财富 qiangungun 周度，投资价值分非温度） -->
+    <ExploreStockBondPanel />
+
     <!-- 全部市场温度指标：紧凑表格 -->
     <MetricDetailTable :items="detailMetrics" />
 
@@ -68,6 +71,7 @@ import { CORE_SINGLE_SOURCES } from "@/constants/temperature";
 import TemperatureTrendChart from "./TemperatureTrendChart.vue";
 import IndustryPbroeScatter from "./IndustryPbroeScatter.vue";
 import ExploreIndustryScorePanel from "./ExploreIndustryScorePanel.vue";
+import ExploreStockBondPanel from "./ExploreStockBondPanel.vue";
 import ExploreAssetOverview from "./ExploreAssetOverview.vue";
 import MetricDetailTable from "./detail/MetricDetailTable.vue";
 import ExploreDashboardSection from "./detail/ExploreDashboardSection.vue";

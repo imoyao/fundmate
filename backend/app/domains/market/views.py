@@ -17,6 +17,7 @@ from app.services.industry_pbroe_service import get_latest_industry_pbroe
 from app.services.market.market_history_service import DEFAULT_DAYS, resolve_asset_history
 from app.services.market.market_snapshot_store import resolve_overview
 from app.services.qiangungun_guide_service import get_latest_industry_score, get_latest_signal
+from app.services.qiangungun_stockbond_service import get_latest_stockbond
 
 market_bp = APIBlueprint('market', __name__, url_prefix='/api/market')
 
@@ -183,4 +184,15 @@ def get_qiangungun_signal():
     """本周市场信号 + 投资分档规则（观点仅供参考；契约见 qiangungun_guide_service）。"""
     with get_db() as db:
         data = get_latest_signal(db)
+    return jsonify({'data': data, 'message': 'success'})
+
+
+@market_bp.get('/qiangungun-stockbond/', strict_slashes=False)
+def get_qiangungun_stockbond():
+    """股债性价比打分（score=投资价值分非温度；契约见 qiangungun_stockbond_service）。
+
+    ``stale=true`` 表示上游业务日期距今超阈值（周度数据 14 天容差），前端须提示数据陈旧。
+    """
+    with get_db() as db:
+        data = get_latest_stockbond(db)
     return jsonify({'data': data, 'message': 'success'})
