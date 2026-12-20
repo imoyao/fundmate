@@ -18,8 +18,11 @@ bp = APIBlueprint('search', __name__, url_prefix='/api/search')
 @bp.get('/assets/')
 def search_assets():
     q = request.args.get('q', '').strip()
+    # `page`（#3817）：只影响**指数源**的分页（它有 4.2k 条名录、同名前缀高度重复，
+    # 30 条一页要能往后翻）；其它品种本就各自封顶 10 条。非法/缺省 → 第 1 页。
+    page = request.args.get('page', type=int) or 1
     if not q:
         return jsonify({'data': [], 'message': 'ok', 'error_code': 0})
     with get_db() as db:
-        results = search_assets_aggregate(db, q)
+        results = search_assets_aggregate(db, q, page=page)
     return jsonify({'data': results, 'message': 'ok', 'error_code': 0})

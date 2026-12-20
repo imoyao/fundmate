@@ -56,11 +56,21 @@ export interface AssetSearchResult {
   extra?: AssetSearchExtra;
 }
 
-/** 统一资产聚合搜索（证券/基金/指数/投顾组合/基金经理一次扇出） */
-export function searchAssets(keyword: string) {
+/** 指数源每页条数（#3817）：与后端 `services/index_search.py::INDEX_PROVIDER_LIMIT`
+ *  必须一致——「加载更多」靠它判断「这一页是不是满的、后面还有没有」。
+ *  后端改这个值时这里要同步改（改完 `pnpm test:unit` 的 assetSearchPaging.spec 会红）。 */
+export const INDEX_PAGE_SIZE = 30;
+
+/** 统一资产聚合搜索（证券/基金/指数/投顾组合/基金经理一次扇出）。
+ *
+ * `page`（#3817）：只对**指数源**分页（名录 4.2k 条、每页 30 条）；其它品种本就
+ * 各自封顶 10 条、忽略该参数。不传 / 1 = 第 1 页。 */
+export function searchAssets(keyword: string, page?: number) {
+  const params: Record<string, string | number> = { q: keyword };
+  if (page && page > 1) params.page = page;
   return http.request<{
     data: AssetSearchResult[];
     message: string;
     error_code: number | string;
-  }>("get", "/api/search/assets/", { params: { q: keyword } });
+  }>("get", "/api/search/assets/", { params });
 }

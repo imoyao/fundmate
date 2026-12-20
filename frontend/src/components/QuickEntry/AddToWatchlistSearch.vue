@@ -15,6 +15,21 @@
     @blur="onSearchBlur"
     @visible-change="onSearchDropdownToggle"
   >
+    <!-- 「加载更多」（#3817）：指数源分页（每页 30 条）——第 31 条起此前永远不可达。
+        放在 select 的 footer 插槽（EP 2.14 支持），不占选项行、不破坏键盘导航。 -->
+    <template #footer>
+      <div v-if="unifiedHasMore" class="asset-search-more">
+        <el-button
+          size="small"
+          text
+          type="primary"
+          :loading="unifiedLoadingMore"
+          @click="loadMoreResults"
+        >
+          加载更多
+        </el-button>
+      </div>
+    </template>
     <el-option
       v-for="item in searchResults"
       :key="item.symbol"
@@ -76,7 +91,13 @@ const searchKeyword = ref("");
 
 // #1286：搜索改走全局唯一入口 useAssetSearch（后端聚合端点，五品种一次扇出），
 // 本弹窗不再直调 securities/funds 搜索 API。
-const { search: runUnifiedSearch, results: unifiedResults } = useAssetSearch();
+const {
+  search: runUnifiedSearch,
+  loadMore: runLoadMore,
+  results: unifiedResults,
+  hasMore: unifiedHasMore,
+  loadingMore: unifiedLoadingMore
+} = useAssetSearch();
 
 const remoteSearch = async (query: string) => {
   // 关键字留档：下拉关闭后 EP 会清空输入框显示值，回填靠这份副本（#2214）
@@ -102,6 +123,24 @@ const remoteSearch = async (query: string) => {
   } finally {
     searchLoading.value = false;
   }
+};
+
+// 「加载更多」结果重建本地选项（#3817）：runLoadMore 已把新页追加进 unifiedResults
+// （并按 type:code 去重），这里整体重建；外部回填项（不在 unifiedResults 里的）保留在前。
+const loadMoreResults = async () => {
+  await runLoadMore();
+  const mapped = unifiedResults.value.map(item => ({
+    symbol: item.code,
+    name: item.name,
+    market: item.market ?? "",
+    type: item.type,
+    venue: item.venue ?? "",
+    extra: item.extra,
+    searchType: item.type === "fund" ? ("fund" as const) : ("sec" as const)
+  }));
+  const known = new Set(mapped.map(i => i.symbol));
+  const extras = searchResults.value.filter(i => !known.has(i.symbol));
+  searchResults.value = [...extras, ...mapped];
 };
 
 // ── #2214：下拉关闭 / 失焦后保留搜索关键字 ──
@@ -258,6 +297,13 @@ defineExpose({ reset });
 .asset-option__type--reverse_repo {
   color: var(--asset-cat-reverse-repo);
   background-color: var(--asset-cat-reverse-repo-bg);
+}
+
+/* 「加载更多」入口（#3817）：只在指数源满一页时出现，居中一行 */
+.asset-search-more {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0;
 }
 </style>
 

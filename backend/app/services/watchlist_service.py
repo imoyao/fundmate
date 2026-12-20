@@ -44,6 +44,7 @@ def compute_latest_quote(db: Session, symbol: str) -> Optional[dict]:
     - 场内（股票 / ETF / 可转债）→ `price_history.close`，**未复权**。刻意不用
       `adj_close`：那是前复权价，会随分红除权重算，不能当「当前价」展示 / 算盈亏；
     - 场外基金 → `daily_worth.unit_nav`（6 位纯数字代码）；
+    - 指数 → `index_daily.close`（#3817 P3，符号形态由 `index_quote` 对上）；
     - 都没有（组合 / 经理行、或行情未回补）→ None，由调用方回退持仓快照。
 
     为什么要有它：`positions.current_price` 只覆盖**有持仓**的标的，未持仓的自选行
@@ -81,7 +82,14 @@ def compute_latest_quote(db: Session, symbol: str) -> Optional[dict]:
         )
         if nav_rows:
             return _build_quote(nav_rows[0][0], nav_rows[0][1], nav_rows[1][1] if len(nav_rows) > 1 else None)
-    return None
+
+    # 指数（#3817 P3）：自选 symbol 是命名空间形态（SH000300 / CSI930950 / 881001），
+    # 而点位在 index_daily 存原生形态（000300.SH / 930950.CSI / 881001.WI）——
+    # 上面两条按原样 symbol 的链路都查不到，万得指数加自选后最新价恒 `—`。
+    # 候选映射只做同命名空间推导（不跨交易所回退），见 services/index_quote。
+    from app.services.index_quote import index_quote_for_symbol
+
+    return index_quote_for_symbol(db, symbol)
 
 
 def _build_quote(trade_date, close, prev_close) -> Optional[dict]:
