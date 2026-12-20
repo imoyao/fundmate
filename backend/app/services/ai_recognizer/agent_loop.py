@@ -787,7 +787,6 @@ def _decide_and_execute(
     # 两次都失败（循环内没有 return）
     logger.warning('工具执行最终失败（已重试 2 次），name={}', ctx.tool_name)
     # 用户可见文案由 fallback_replies 统一维护：原始异常只进日志，不进会话历史（2026-12-03 实测）
-    # 多候选（err_kind=needs_choice）在 tool_failure 内转给 tool_errors.final_text 念候选清单。
     err = fallback_replies.tool_failure(ctx.result, ctx.tool_name)
     _persist_reply(session, state, err)
     plan_executor.write_failure_traces(

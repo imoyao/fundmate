@@ -89,6 +89,27 @@ def test_tool_failure_text_has_step_data_and_next_action():
         assert 'sql' not in text.lower()
 
 
+def test_needs_choice_prints_candidates_not_failure_copy():
+    """多候选（#3844）不是故障：必须把候选念给用户，不能落成「查询没跑成」。
+
+    这条接在 #3830 的兜底出口上——`tool_failure` 是最终用户文案的唯一出口，所以
+    needs_choice 必须在它里面被识别，否则候选清单会被「已记到日志」吞掉。
+    """
+    result = {
+        'status': 'needs_choice',
+        'err_kind': tool_errors.NEEDS_CHOICE,
+        'query': '易方达蓝筹精选',
+        'candidates': [
+            {'code': '110011', 'name': '易方达蓝筹精选混合A'},
+            {'code': '005827', 'name': '易方达蓝筹精选混合C'},
+        ],
+    }
+    text = fallback_replies.tool_failure(result, 'get_fund_profile')
+    assert '110011' in text and '005827' in text
+    assert '请说明是哪一个' in text
+    assert '没跑成' not in text and '已记到日志' not in text
+
+
 def test_industry_index_bad_case_end_to_end(monkeypatch):
     """2026-12-20 14:39 会话 0751674f：工具失败后不再是光秃秃一句「已记到日志」。"""
 
