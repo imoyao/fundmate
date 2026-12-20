@@ -87,6 +87,13 @@ describe("stockHeroQuote：最新收盘 + 当日涨跌（额 & 幅）+ 行情日
   it("正数涨跌额带 + 号（方向不依赖颜色也能读出）", () => {
     expect(stockHeroQuote(stock(), "stock")!.deltaAmount).toBe("+0.09");
   });
+  it("ETF 涨跌额走 4 位精度，不把 -0.004 舍成 -0.00", () => {
+    const q = stockHeroQuote(stock({ change_amount: -0.004 }), "etf")!;
+    expect(q.deltaAmount).toBe("-0.0040");
+    expect(
+      stockHeroQuote(stock({ change_amount: 0.004 }), "etf")!.deltaAmount
+    ).toBe("+0.0040");
+  });
   it("close 缺失 → null（整块不渲染）", () => {
     expect(stockHeroQuote(stock({ close: null }), "stock")).toBeNull();
   });

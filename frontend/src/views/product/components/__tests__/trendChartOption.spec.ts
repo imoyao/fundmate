@@ -169,9 +169,29 @@ describe("场内 K 线视图", () => {
       "成交量"
     ]);
     expect(series[0].type).toBe("candlestick");
-    // 默认 tooltip 用维度名当行标签：ECharts 内置的是 open/close/lowest/highest，
-    // 中文界面不该直接漏英文；dimensions 只改名字，顺序与下面的 data 一一对应。
-    expect(series[0].dimensions).toEqual(["开盘", "收盘", "最低", "最高"]);
+    // 不用 dimensions（会破坏 ECharts 默认 OHLC tooltip），改由自定义 formatter
+    // 排版：中文行名 + 精度随品类；不再把 open/close/lowest/highest 漏给用户。
+    expect(series[0].dimensions).toBeUndefined();
+    const tooltip = (
+      opt as {
+        tooltip: { formatter: (p: Array<Record<string, unknown>>) => string };
+      }
+    ).tooltip;
+    const html = tooltip.formatter([
+      { axisValue: "2026-10-01", dataIndex: 0, seriesName: "K 线" },
+      { dataIndex: 0, seriesName: "MA5", value: 10.25, marker: "●" },
+      { dataIndex: 0, seriesName: "成交量", value: 1000 }
+    ]);
+    expect(html).toContain("2026-10-01");
+    expect(html).toContain("开盘：10.00");
+    expect(html).toContain("收盘：10.20");
+    expect(html).toContain("最低：9.80");
+    expect(html).toContain("最高：10.50");
+    expect(html).toContain("成交量：1,000");
+    expect(html).toContain("MA5：10.25");
+    expect(html).not.toContain("open");
+    // 日期只出现一次（旧默认 tooltip 每个系列重复一次）
+    expect(html.match(/2026-10-01/g)).toHaveLength(1);
     // ECharts candlestick 要 [open, close, low, high]（不是 OHLC 顺序）
     expect(series[0].data).toEqual([
       [10, 10.2, 9.8, 10.5],

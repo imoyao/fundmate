@@ -36,7 +36,6 @@ from sqlalchemy.orm import Session
 from app.domains.indices.models import (
     INDEX_PUBLISHER_LABELS,
     IndexCatalog,
-    IndexValuation,
     IndexValuationBaseline,
 )
 from app.services.index_percentile import (
@@ -44,6 +43,7 @@ from app.services.index_percentile import (
     compute_percentile,
     window_cutoff,
 )
+from app.services.index_valuation_lookup import latest_official_valuation
 
 
 def _bare_index_code(symbol: str) -> str:
@@ -126,13 +126,12 @@ def build_index_profile(db: Session, symbol: str) -> Optional[Dict[str, Any]]:
     # 简介 + 快照字段：同一份中证官网 basic-info（缓存命中即零请求）
     basic = fetch_csi_index_basic(code)
 
-    # 最新一期官方估值（中证官方口径，pe_1 / dividend_yield_1）
-    latest = (
-        db.query(IndexValuation)
-        .filter(IndexValuation.index_code == code)
-        .order_by(IndexValuation.trade_date.desc())
-        .first()
-    )
+    # 官方估值（中证官方口径，pe_1 / dividend_yield_1）：
+    # 最新一期可能只带华泰增强列（pe_ttm / dividend_ratio）而中证两列为空（实测
+    # 2026-12-18 沪深300 行 source=csindex+htbr，pe_1 / dividend_yield_1 为空，
+    # 前一日才有值）。逐字段回落最近一条非空行，口径与回退规则见
+    # services/index_valuation_lookup.py（不用华泰列顶替，口径不同不可混）。
+    pe, dividend_yield, valuation_date = latest_official_valuation(db, code)
 
     # 分位基线：窗口内月频序列（乐咕），现算 PE 分位
     rows = (
@@ -165,10 +164,10 @@ def build_index_profile(db: Session, symbol: str) -> Optional[Dict[str, Any]]:
         'cons_number': _safe_int((basic or {}).get('consNumber')),
         'weighting_type': (basic or {}).get('weightingType'),
         'currency': (basic or {}).get('currencyCn'),
-        # 官方估值（中证口径，最新一期）
-        'pe': float(latest.pe_1) if latest and latest.pe_1 is not None else None,
-        'dividend_yield': (float(latest.dividend_yield_1) if latest and latest.dividend_yield_1 is not None else None),
-        'valuation_date': latest.trade_date.isoformat() if latest and latest.trade_date else None,
+        # 官方估值（中证口径，最近一条非空值）
+        'pe': pe,
+        'dividend_yield': dividend_yield,
+        'valuation_date': valuation_date,
         # 历史分位（乐咕滚动 PE，近 5 年月频窗口；样本不足为 None）
         'pe_percentile': pe_percentile,
         # 分位口径元数据（§3.10「存口径元数据，不只存数字」）：前端脚注直接展示

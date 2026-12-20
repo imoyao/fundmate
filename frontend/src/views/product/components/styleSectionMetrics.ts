@@ -19,6 +19,7 @@ import type {
   FundStyleHistory,
   FundStyleItem
 } from "@/api/funds";
+import { getCssVar } from "@/composables/echarts/theme";
 
 /** 8 分类固定展示顺序（与后端 STYLE_DISPLAY_ORDER 对齐） */
 export const STYLE_DISPLAY_ORDER: readonly string[] = [
@@ -145,6 +146,12 @@ export function buildStyleHistoryOption(
     data: pointsAsc.map(p => (name in p.styles ? p.styles[name] : null))
   }));
 
+  // 轴 / 图例文字是正文级信息：取 -ink 令牌并**解析成真实色值**再交给 canvas
+  // （ECharts 不解析 `var(--x)`，直接传变量字符串等于无效色）。
+  const textColor = getCssVar("--text-tertiary-ink", "#716a60");
+  const disabledColor = getCssVar("--text-disabled", "#c9c2b8");
+  const borderColor = getCssVar("--border-light", "#f0ebe4");
+
   return {
     tooltip: {
       trigger: "axis",
@@ -154,27 +161,27 @@ export function buildStyleHistoryOption(
     legend: {
       type: "scroll",
       bottom: 0,
-      textStyle: { color: "var(--text-tertiary)" },
-      inactiveColor: "var(--text-disabled)"
+      textStyle: { color: textColor },
+      inactiveColor: disabledColor
     },
     grid: { left: 44, right: 16, top: 16, bottom: 44 },
     xAxis: {
       type: "category",
       data: dates,
       boundaryGap: false,
-      axisLabel: { fontSize: 11, color: "var(--text-tertiary)" },
-      axisLine: { lineStyle: { color: "var(--border-light)" } }
+      axisLabel: { fontSize: 11, color: textColor },
+      axisLine: { lineStyle: { color: borderColor } }
     },
     yAxis: {
       type: "value",
       min: 0,
       max: 100,
       splitLine: {
-        lineStyle: { color: "var(--border-light)", type: "dashed" }
+        lineStyle: { color: borderColor, type: "dashed" }
       },
       axisLabel: {
         fontSize: 11,
-        color: "var(--text-tertiary)",
+        color: textColor,
         formatter: "{value}%"
       }
     },

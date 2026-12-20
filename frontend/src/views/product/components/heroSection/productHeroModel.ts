@@ -80,7 +80,9 @@ export function stockHeroQuote(
     valueClass: trendClassOf(amount),
     deltaPct: p.day_change_pct,
     deltaAmount:
-      amount == null ? "" : `${amount > 0 ? "+" : ""}${amount.toFixed(2)}`,
+      amount == null
+        ? ""
+        : `${amount > 0 ? "+" : ""}${formatPrice(amount, priceType)}`,
     note: `行情日期 ${p.quote_date || DASH}`
   };
 }

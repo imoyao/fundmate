@@ -43,9 +43,9 @@ const exploreQuery = { view: "detail", focus: "emotion" };
 </script>
 
 <template>
-  <!-- 紧凑形态：识别卡里的一个指标行，无独立卡壳 -->
+  <!-- 紧凑形态：嵌在识别卡 <dd> 里的一个指标（「申万行业」标签由识别卡 <dt> 承担，
+       不在内容里重复） -->
   <div v-if="compact" class="market-fact">
-    <span class="market-fact__label">申万行业</span>
     <template v-if="primary">
       <span class="market-fact__name">{{ primary.industry_name }}</span>
       <span class="market-fact__value" :class="primary.crowdingClass">
@@ -149,11 +149,6 @@ const exploreQuery = { view: "detail", focus: "emotion" };
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: baseline;
-
-  &__label {
-    font-size: var(--text-label);
-    color: var(--text-tertiary-ink);
-  }
 
   &__name {
     font-size: var(--text-small);

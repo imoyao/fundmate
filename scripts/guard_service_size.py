@@ -999,7 +999,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 当日涨跌」这两个字段的计算与 docstring，纯增量、非职责膨胀（同一函数内计算）。
     "backend/app/services/index_metrics.py": {'lines': 426, 'max_func': 82, 'max_cc': 15},
     "backend/app/services/index_percentile.py": {'lines': 78, 'max_func': 36, 'max_cc': 12},
-    "backend/app/services/index_profile.py": {'lines': 177, 'max_func': 70, 'max_cc': 19},
+    # 2026-12-20：官方估值「最近一条非空行」回落逻辑下沉到
+    # services/index_valuation_lookup.py（原内联使 lines 191 / max_func 84 /
+    # max_cc 21 三值齐涨），主函数净减为 176 / 69 / 13，按只减不增收紧。
+    "backend/app/services/index_profile.py": {'lines': 176, 'max_func': 69, 'max_cc': 13},
     "backend/app/services/industry_emotion_service.py": {'lines': 103, 'max_func': 57, 'max_cc': 4},
     "backend/app/services/industry_pbroe_service.py": {'lines': 41, 'max_func': 19, 'max_cc': 3},
     "backend/app/services/insight/__init__.py": {'lines': 12, 'max_func': 0, 'max_cc': 0},

@@ -73,6 +73,15 @@ const fundCount = computed(() => {
   const fof = props.profile.fof_fund_count;
   return fof != null && Number.isFinite(fof) ? fof : props.profile.fund_count;
 });
+/** 主数字与说明必须同口径：主数字用了 FOF 实际在管数时，不能再拿本地
+ *  「在任」数做脚注（两路来源不同会互相打脸），改标来源。 */
+const fundCountCaption = computed(() => {
+  const fof = props.profile.fof_fund_count;
+  if (fof != null && Number.isFinite(fof)) return "实际在管 · 见基行事";
+  return props.profile.active_fund_count
+    ? `在任 ${props.profile.active_fund_count} 只`
+    : undefined;
+});
 /** 任职以来年化（FOF 分年度派生；与「最佳回报」口径不同，独立成格） */
 const tenureAnnualized = computed(() =>
   ratePercentText(props.profile.fof_tenure_annualized)
@@ -185,11 +194,7 @@ function askAboutManager() {
       title="任职基金"
       :value="fundCount"
       :unit="fundCount ? '只' : undefined"
-      :caption="
-        profile.active_fund_count
-          ? `在任 ${profile.active_fund_count} 只`
-          : undefined
-      "
+      :caption="fundCountCaption"
     />
   </MetricGrid>
 

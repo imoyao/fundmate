@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import RiseFallText from "@/components/RiseFallText/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
-import { useEnumLabels } from "@/composables/useEnumLabels";
 import type { StockProfileResult } from "@/api/products";
+import { currencyLabel } from "@/utils/currency";
+import { formatPrice } from "@/utils/pricePrecision";
 import { fetchStockProfile } from "./productProfileCache";
 
 /**
@@ -35,8 +36,10 @@ import { fetchStockProfile } from "./productProfileCache";
  * - 行情条数不足窗口时（次新股 / 上市不满 60 个交易日）如实提示实际条数，
  *   不假装统计了整个窗口；
  * - 资料缺项逐项降级为「—」，**不用 mock 顶替**（设计 §10）；
- * - ETF 不展示「行业」：它是指数化产品，`securities.sector` 对 ETF 基本恒空，
- *   摆一行恒为「—」的字段只是噪声（不是缺数据，是这一维度对它不适用）。
+ * - 市场 / 行业不再在本卡重复：识别卡已给 `resolve.market`（A股/港股）与申万行业
+ *   （`ProductMarketContextSection compact`），本卡的 `stock-profile.market` 是交易所
+ *   （沪市/深市）、`sector` 是东财口径且常为空，两处并存会互相打脸。本卡只留币种。
+ * - 价格精度走 `formatPrice(…, assetType)`：ETF 4 位、股票 2 位，不在本卡写死 2 位。
  */
 
 const props = defineProps<{
@@ -62,13 +65,6 @@ const emptyHint = computed(() =>
   isEtf.value ? "暂无可展示的 ETF 行情" : "暂无可展示的股票行情"
 );
 
-const { ensure: ensureEnums, marketLabel } = useEnumLabels();
-
-onMounted(() => {
-  // 市场码 → 中文：真相源在后端 /enums，前端无镜像，必须等拉取完成（同 detail.vue）
-  void ensureEnums();
-});
-
 const loading = ref(false);
 const profile = ref<StockProfileResult | null>(null);
 const failed = ref(false);
@@ -85,10 +81,6 @@ const shortHistory = computed(() => {
   const p = profile.value;
   return !!p && p.trading_days > 0 && p.trading_days < p.window_days;
 });
-
-function formatPrice(value: number | null) {
-  return value != null ? value.toFixed(2) : DASH;
-}
 
 async function load() {
   if (!props.symbol) return;
@@ -138,12 +130,14 @@ watch(() => [props.symbol, props.market], load, { immediate: true });
           <div class="facts-grid__cell">
             <dt class="facts-grid__label">区间最高</dt>
             <dd class="facts-grid__value">
-              {{ formatPrice(profile.high) }}
+              {{ formatPrice(profile.high, assetType) }}
             </dd>
           </div>
           <div class="facts-grid__cell">
             <dt class="facts-grid__label">区间最低</dt>
-            <dd class="facts-grid__value">{{ formatPrice(profile.low) }}</dd>
+            <dd class="facts-grid__value">
+              {{ formatPrice(profile.low, assetType) }}
+            </dd>
           </div>
           <div class="facts-grid__cell">
             <dt class="facts-grid__label">区间窗口</dt>
@@ -156,24 +150,14 @@ watch(() => [props.symbol, props.market], load, { immediate: true });
 
       <p v-else class="section-footnote">暂无行情数据，区间统计不可用</p>
 
-      <!-- 基本资料：与行情独立，行情缺失也该看得到。
-           身份归页头（设计 §7.8）：「品类 {{ assetTypeLabel }}」与 headerSubtitle
-           同源同值，正文再摆一格就是复述，删。市场/币种/行业是细粒度属性，
-           与页头品类不同值，保留。 -->
+      <!-- 基本资料只留币种：市场/行业已由识别卡承担（见组件头注释），
+           币种码经 currencyLabel 转中文，不把 CNY 原码直接排版给用户。 -->
       <dl class="facts-grid">
         <div class="facts-grid__cell">
-          <dt class="facts-grid__label">市场</dt>
-          <dd class="facts-grid__value">
-            {{ marketLabel(profile.market) || DASH }}
-          </dd>
-        </div>
-        <div class="facts-grid__cell">
           <dt class="facts-grid__label">币种</dt>
-          <dd class="facts-grid__value">{{ profile.currency || DASH }}</dd>
-        </div>
-        <div v-if="!isEtf" class="facts-grid__cell">
-          <dt class="facts-grid__label">行业</dt>
-          <dd class="facts-grid__value">{{ profile.sector || DASH }}</dd>
+          <dd class="facts-grid__value">
+            {{ currencyLabel(profile.currency) || DASH }}
+          </dd>
         </div>
       </dl>
 

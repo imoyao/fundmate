@@ -131,9 +131,50 @@ export function buildTrendChartOption(ctx: TrendChartContext) {
       lineStyle: { width: 1, color: getCssVar(token, fallback) }
     });
 
+    /** K 线 tooltip：日期 + 开/收/低/高 + 成交量 + MA5/10/20。
+     *
+     * 不再用 candlestick 的 `dimensions` 改默认 tooltip 的行名（#1734 回归）：
+     * `dimensions` 会覆盖 ECharts 内置的 `defaultTooltip: true` 标记，默认 tooltip
+     * 于是丢掉 OHLC 四行、日期还按系列各打印一遍。自定义 formatter 一次把
+     * 四个价位与均线排好，精度随品类走 `formatPrice`（ETF 4 位 / 股票 2 位）。 */
+    const candleTooltipFormatter = (params: Array<Record<string, unknown>>) => {
+      if (!params?.length) return "";
+      const idx = Number(params[0].dataIndex ?? -1);
+      const o = (trend.value?.ohlc ?? [])[idx];
+      if (!o) return "";
+      const date = String(params[0].axisValue ?? dates[idx] ?? "");
+      const rows: string[] = [
+        `<b>${date}</b>`,
+        `开盘：${formatPrice(o.open ?? o.close, assetType)}`,
+        `收盘：${formatPrice(o.close, assetType)}`,
+        `最低：${formatPrice(o.low ?? o.close, assetType)}`,
+        `最高：${formatPrice(o.high ?? o.close, assetType)}`
+      ];
+      if (o.volume != null) {
+        rows.push(
+          `成交量：${Number(o.volume).toLocaleString("zh-CN", {
+            maximumFractionDigits: 0
+          })}`
+        );
+      }
+      for (const p of params) {
+        const name = String(p.seriesName ?? "");
+        if (!/^MA\d+$/.test(name)) continue;
+        if (p.value === null || p.value === undefined) continue;
+        const v = Number(Array.isArray(p.value) ? p.value[1] : p.value);
+        if (!Number.isFinite(v)) continue;
+        rows.push(`${p.marker ?? ""}${name}：${formatPrice(v, assetType)}`);
+      }
+      return rows.join("<br/>");
+    };
+
     return {
       animation: false,
-      tooltip: { trigger: "axis", axisPointer: { type: "cross" } },
+      tooltip: {
+        trigger: "axis",
+        axisPointer: { type: "cross" },
+        formatter: candleTooltipFormatter
+      },
       axisPointer: { link: [{ xAxisIndex: "all" }] },
       grid: [
         { left: 56, right: 16, top: 20, height: 176 },
@@ -178,11 +219,6 @@ export function buildTrendChartOption(ctx: TrendChartContext) {
           name: "K 线",
           type: "candlestick",
           data: candleData.value,
-          // ECharts candlestick 默认给 OHLC 维度起名 open/close/lowest/highest，
-          // K 线视图又走的默认 tooltip（没自定义 formatter），于是四个英文词直接漏到
-          // 中文界面上。dimensions 只改展示名、不改顺序或取值（布局按下标取），
-          // 比另写一套 tooltip formatter 小得多（MA / 量能行仍用 ECharts 默认渲染）。
-          dimensions: ["开盘", "收盘", "最低", "最高"],
           // 涨红跌绿：color 是阳线、color0 是阴线（与 A 股看盘习惯一致）
           itemStyle: {
             color: rise,

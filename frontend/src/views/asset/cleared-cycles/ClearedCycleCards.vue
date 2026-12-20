@@ -256,7 +256,10 @@ const rowKey = (cycle: ClearedCycle): string =>
 
 .cc-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 132px 232px;
+
+  /* 与 ClearedCycleMonth 的同行规则保持一致（两处各自持有自己的行样式）：
+     数字组加宽到 264px，避免「已落袋 · 剩余 N 份」与金额挤在一起折行。 */
+  grid-template-columns: minmax(0, 1fr) 132px 264px;
   gap: var(--space-2, 8px) var(--space-3, 12px);
   align-items: center;
   width: 100%;

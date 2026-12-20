@@ -278,16 +278,18 @@ const chartOption = computed(() =>
         </span>
       </div>
       <p v-if="spanNotice" class="trend-section__hint">{{ spanNotice }}</p>
-      <!-- 买卖点开关被视图挡住时给一句明话并**给一条出路**：开关不渲染，
-           但这句提示可点击、一键切到折线——静态小字在真机上被读成「功能没了」。 -->
-      <button
-        v-if="tradesHiddenByView"
-        type="button"
-        class="trend-section__hint trend-section__hint-action"
-        @click="switchToLineView"
-      >
-        买卖点与成本线在「折线」视图叠加显示，点此切换 →
-      </button>
+      <!-- 开关被视图挡住时给一句明话并给一条出路：可点、一键切到折线（静态小字会被
+           读成「功能没了」）。整句不涂品牌红——截图实测整行红字压过主曲线。 -->
+      <p v-if="tradesHiddenByView" class="trend-section__hint">
+        买卖点与成本线在「折线」视图叠加显示，
+        <button
+          type="button"
+          class="trend-section__hint-link"
+          @click="switchToLineView"
+        >
+          切到折线视图 →
+        </button>
+      </p>
       <!-- 有流水却一个点也落不下时的说明（#2857）：区分「行情只覆盖到某天」与
            「本区间内没有买卖」。不说的话，界面与「功能坏了」完全一致。 -->
       <p v-if="markersHint" class="trend-section__hint">{{ markersHint }}</p>
@@ -335,19 +337,18 @@ const chartOption = computed(() =>
   color: var(--text-tertiary-ink);
 }
 
-/* 提示语按钮：外观沿用 hint，但明确可点（不再是让用户自己去找切换器） */
-.trend-section__hint-action {
-  align-self: flex-start;
+/* 提示语里的可点动作：只有它是链接色，说明文字保持正文级墨色 */
+.trend-section__hint-link {
   padding: 0;
   font: inherit;
   color: var(--brand-ink);
   cursor: pointer;
   background: none;
   border: 0;
-}
 
-.trend-section__hint-action:hover {
-  text-decoration: underline;
+  &:hover {
+    text-decoration: underline;
+  }
 }
 
 .trend-section__footnote {
