@@ -366,7 +366,9 @@ class TestBuildSymbolProAllocation:
         _seed_series(db, '001301', base_prices)
         _seed_series(db, '001302', [p * 2.0 for p in base_prices])
         make_position(symbol='001301', asset_type='fund', name='基准基', quantity=10, avg_price=1.0, current_price=1.0)
-        make_position(symbol='001302', asset_type='fund', name='持仓兼自选', quantity=10, avg_price=2.0, current_price=2.0)
+        make_position(
+            symbol='001302', asset_type='fund', name='持仓兼自选', quantity=10, avg_price=2.0, current_price=2.0
+        )
         db.add(
             WatchlistItem(
                 family_id=1,

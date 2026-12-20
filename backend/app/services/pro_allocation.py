@@ -116,12 +116,7 @@ def _load_peer_candidates(db: Session, family_id: int, base_identity: str) -> Li
             'is_watchlisted': False,
         }
 
-    items = (
-        db.query(WatchlistItem)
-        .filter(WatchlistItem.family_id == family_id)
-        .order_by(WatchlistItem.id.asc())
-        .all()
-    )
+    items = db.query(WatchlistItem).filter(WatchlistItem.family_id == family_id).order_by(WatchlistItem.id.asc()).all()
     for item in items:
         ident = _identity(item.symbol, item.asset_type)
         if not ident or ident == base_identity:

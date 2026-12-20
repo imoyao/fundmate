@@ -224,15 +224,9 @@ def test_settle_accepts_same_fund_code_across_legacy_prefix(db, ledger):
     other = Ledger(name='113672-旧导入账本', ledger_type='bank', family_id=_FAMILY)
     db.add(other)
     db.flush()
-    legacy = _mk_txn(
-        db, other.id, shares=100, txn_type='buy', symbol='SZ011341', name=name, asset_type='fund'
-    )
-    current = _mk_txn(
-        db, other.id, shares=100, txn_type='buy', symbol='011341', name=name, asset_type='fund'
-    )
-    group_txn = _mk_txn(
-        db, ledger.id, shares=130, txn_type='sell', symbol='011341', name=name, asset_type='fund'
-    )
+    legacy = _mk_txn(db, other.id, shares=100, txn_type='buy', symbol='SZ011341', name=name, asset_type='fund')
+    current = _mk_txn(db, other.id, shares=100, txn_type='buy', symbol='011341', name=name, asset_type='fund')
+    group_txn = _mk_txn(db, ledger.id, shares=130, txn_type='sell', symbol='011341', name=name, asset_type='fund')
 
     result = svc.settle_cleared(db, _FAMILY, [group_txn.id], reason='测试归一')
     db.flush()
@@ -313,9 +307,7 @@ def test_batch_settle_skips_blocked_group_and_batch_undo_restores_all(db, ledger
     other = _second_group(db, ledger.id)
     bad = _mk_txn(db, ledger.id, shares=100, txn_type='buy', symbol='SH113674', name='第三转债')
 
-    result = svc.settle_cleared_batch(
-        db, _FAMILY, [[group[0].id], [bad.id], [other.id]], confirm=True
-    )
+    result = svc.settle_cleared_batch(db, _FAMILY, [[group[0].id], [bad.id], [other.id]], confirm=True)
     db.flush()
 
     assert len(result['settled']) == 2

@@ -94,9 +94,7 @@ def _days(txns: list[Transaction]) -> list[date]:
     return days  # type: ignore[return-value]
 
 
-def _existing_position_reason(
-    db: Session, family_id: int, ledger_id: int, symbol: str, asset_type=None
-) -> str | None:
+def _existing_position_reason(db: Session, family_id: int, ledger_id: int, symbol: str, asset_type=None) -> str | None:
     """同账本同标的已有持仓 ⇒ 不是本出口（该走「核对并挂回」）。
 
     按标的身份判（写法归一 + 场所相容），不能按 symbol 字面量：旧持仓可能存的是
@@ -109,9 +107,7 @@ def _existing_position_reason(
     return None
 
 
-def _load_siblings(
-    db: Session, family_id: int, ledger_id: int, symbol: str, asset_type=None
-) -> list[Transaction]:
+def _load_siblings(db: Session, family_id: int, ledger_id: int, symbol: str, asset_type=None) -> list[Transaction]:
     """同账本同标的、`position_id` 为空的**零份额**流水（旧导入只带金额的那批）。
 
     为什么必须一起挂：`unowned_condition` 刻意排除 `quantity = 0` 的行（真库 146 条货基
@@ -279,9 +275,7 @@ def settle_cleared(
     by_id = {t.id: t for t in txns}
     asset_type = next((t.asset_type for t in txns if t.asset_type), None)
     siblings = [
-        t
-        for t in _load_siblings(db, family_id, txns[0].ledger_id, plan['symbol'], asset_type)
-        if t.id not in by_id
+        t for t in _load_siblings(db, family_id, txns[0].ledger_id, plan['symbol'], asset_type) if t.id not in by_id
     ]
     attached_rows = [*txns, *siblings]
     before = [{'id': t.id, 'position_id': t.position_id, 'entry_status': t.entry_status} for t in attached_rows]

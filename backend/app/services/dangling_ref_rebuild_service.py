@@ -108,9 +108,7 @@ def _resolve_symbol_and_name(txns: list[Transaction]) -> tuple[str | None, str |
     「含多个标的」拒绝（2026-12-19 真库实测）。名称优先流水快照（``position_name``）。
     """
     rows = [
-        (t.symbol.strip(), t.asset_type, getattr(t, 'symbol_norm', None))
-        for t in txns
-        if t.symbol and t.symbol.strip()
+        (t.symbol.strip(), t.asset_type, getattr(t, 'symbol_norm', None)) for t in txns if t.symbol and t.symbol.strip()
     ]
     keys = {identity_key(symbol, asset_type, norm) for symbol, asset_type, norm in rows}
     if len(keys) != 1:

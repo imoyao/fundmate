@@ -132,7 +132,7 @@ watch(() => props.symbol, load, { immediate: true });
       <AllocLegend />
 
       <div class="pro-alloc__table-wrap">
-        <table class="pro-alloc__table">
+        <table class="detail-table pro-alloc__table">
           <colgroup>
             <col />
             <col class="pro-alloc__col-corr" />
@@ -190,11 +190,10 @@ watch(() => props.symbol, load, { immediate: true });
   overflow-x: auto;
 }
 
+/* 宽度折叠/单元格 padding 由共享 .detail-table 提供；此处只保留本表特有的列宽约束。 */
 .pro-alloc__table {
-  width: 100%;
   min-width: 420px;
   table-layout: fixed;
-  border-collapse: collapse;
 }
 
 .pro-alloc__col-corr {
