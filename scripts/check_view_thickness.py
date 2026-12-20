@@ -314,8 +314,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-17 #3718 黑马候选池只读出口（+24）：GET /api/market/blackhorse-candidates/
     # 仍是薄编排（get_db → resolve_blackhorse_candidates → 信封），查询/stale/空态口径
     # 全在 services，orm_queries/commits/max_func 三项不变。按 --report 实测回写。
+    # 2026-12-20 中欧财富股债性价比只读出口（+12）：GET /api/market/qiangungun-stockbond/
+    # 仍是薄编排（get_db → get_latest_stockbond → 信封），查询/stale/历史序列口径
+    # 全在 services，orm_queries/commits/max_func 三项不变。按 --report 实测回写。
     "backend/app/domains/market/views.py": {
-        "lines": 186,
+        "lines": 198,
         "orm_queries": 0,
         "commits": 0,
         "max_func": 34,
