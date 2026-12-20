@@ -95,3 +95,61 @@ def test_loop_state_survives_whitelist_validation():
     with pytest.raises(SBException) as exc:
         validate_session_state({'loop': 'not-a-dict'})
     assert exc.value.code == ErrorCode.INVALID_PARAMS.code
+
+
+# ── plan 形态（#3823）──
+def _plan_action(*steps):
+    return {'action': 'execute_tool', 'plan': [{'tool': t, 'tool_params': p} for t, p in steps]}
+
+
+def test_different_plans_are_different_actions():
+    """plan 形态顶层没有 tool_name：三轮不同的 plan 曾被算成同一指纹并锁死会话。"""
+    a = _plan_action(('get_stock_fundamentals', {'question': '基本面'}))
+    b = _plan_action(('get_risk_metrics', {'question': '风险'}), ('get_index_fundamentals', {'question': '估值'}))
+    state: dict = {}
+    assert loop_guard.check(state, a) is None
+    assert loop_guard.check(state, b) is None
+    assert state['loop']['fp_n'] == 1  # 换了 plan = 换了动作，连击清零
+
+
+def test_identical_plan_three_turns_blocks_with_real_tool_name():
+    """同一 plan 三轮才拦；文案给真实工具名，不得出现 ``None``。"""
+    state: dict = {}
+    action = _plan_action(('get_stock_fundamentals', {'question': '基本面'}))
+    assert loop_guard.check(state, action) is None
+    assert loop_guard.check(state, action) is None
+    verdict = loop_guard.check(state, action)
+    assert verdict and 'get_stock_fundamentals' in verdict
+    assert 'None' not in verdict
+
+
+def test_multi_step_plan_verdict_counts_steps():
+    """多步 plan 的文案写「等 N 步」，用户才知道被拦的是哪一次分析。"""
+    state: dict = {}
+    action = _plan_action(('get_stock_fundamentals', {}), ('get_risk_metrics', {}))
+    assert loop_guard.check(state, action) is None
+    assert loop_guard.check(state, action) is None
+    verdict = loop_guard.check(state, action)
+    assert verdict and '等 2 步' in verdict
+
+
+def test_blocked_session_unblocks_after_question_changes():
+    """被拦后换提问必须放行：#3823 里用户按文案换了问法，却被同一计数永久挡在门外。"""
+    state: dict = {}
+    action = _plan_action(('get_stock_fundamentals', {'question': '基本面'}))
+    assert loop_guard.check(state, action, user_input='查一下基本面') is None
+    assert loop_guard.check(state, action, user_input='查一下基本面') is None
+    assert loop_guard.check(state, action, user_input='查一下基本面')  # 同一问题重复 → 拦
+    assert state['loop']['blocked'] is True
+    assert loop_guard.check(state, action, user_input='那风险指标呢') is None
+    assert state['loop']['fp_n'] == 1
+
+
+def test_blocked_session_stays_blocked_on_same_question():
+    """同一问题原样再问仍是「无进展」：不清零，继续拦（护栏语义不变）。"""
+    state: dict = {}
+    action = _plan_action(('get_assets_overview', {}))
+    for _ in range(3):
+        loop_guard.check(state, action, user_input='看下我的资产')
+    assert state['loop']['fp_n'] >= 3
+    assert loop_guard.check(state, action, user_input='看下我的资产') is not None

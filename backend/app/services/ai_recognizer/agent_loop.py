@@ -747,7 +747,7 @@ def _decide_and_execute(
         ctx.llm_ms += decision_ms
 
         # 防打转护栏（G4 软化后的替代兜底）：同指纹重复 / 重复追问零进展 → 直接拦，不提交本轮
-        loop_guard.enforce(state, action, session.session_id, is_retry=attempts > 1)
+        loop_guard.enforce(state, action, session.session_id, is_retry=attempts > 1, user_input=user_input)
 
         if action['action'] == 'use_skill':
             # Skill 加载（#3731）：L1 注入 user 侧上下文后重问；不消耗工具失败重试预算

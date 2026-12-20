@@ -220,6 +220,44 @@ def test_loop_guard_exception_restores_ghost_turn(monkeypatch):
     assert session.state['loop']['clar_n'] == 3, '连击计数不能被还原一起冲掉'
 
 
+def test_loop_guard_block_writes_blocked_trace(db, monkeypatch):
+    """拦截必须落一行 agent_trace（status=blocked / guard_hits=['loop_guard']）。
+
+    WHY（#3823）：拦截点在 ``_write_trace`` 之前，线上 ``agent_trace`` 里查不到任何
+    loop_guard 记录——当时只能靠 ``state.loop`` 的哈希反推「三轮到底拦了什么」。
+    """
+    from app.domains.agent.models import AgentTrace
+    from app.services.ai_recognizer import loop_action
+
+    def fake(content, system_prompt, **kwargs):
+        if kwargs.get('response_format'):
+            return '{"action":"execute_tool","plan":[{"tool":"get_assets_overview","tool_params":{}}]}'
+        return '【结论】数据如上。'
+
+    monkeypatch.setattr(llm_mod, 'call_llm', fake)
+    monkeypatch.setattr(agent_loop.ToolExecutor, 'run', staticmethod(lambda *a, **k: {'status': 'success', 'data': {}}))
+    action = {'action': 'execute_tool', 'plan': [{'tool': 'get_assets_overview', 'tool_params': {}}]}
+    sess = AgentSession(
+        session_id='sess_blocked_trace',
+        user_id=1,
+        state={'loop': {'fp': loop_action.tool_fingerprint(action), 'fp_n': 2, 'q': loop_action.question_id('看下资产')}},
+        messages=[{'user': '看下资产', 'assistant': '上一答'}],
+        turn_count=1,
+    )
+    db.add(sess)
+    db.flush()
+
+    with pytest.raises(SBException) as exc:
+        agent_loop.run_agent('看下资产', sess)
+    assert exc.value.code == ErrorCode.AGENT_TURN_LIMIT_EXCEEDED.code
+    db.flush()
+
+    rows = db.query(AgentTrace).filter_by(session_id='sess_blocked_trace', status='blocked').all()
+    assert len(rows) == 1, '拦截必须留痕，否则线上看不见「被拦过」'
+    assert rows[0].blocked is True
+    assert rows[0].guard_hits == ['loop_guard']
+
+
 # ── #1714 协作式取消 ──
 def test_run_agent_cancelled_after_tool(monkeypatch):
     """检查点②（工具后、叙事前）：命中取消 → cancelled 态 + 幽灵轮次归零。

@@ -4,9 +4,8 @@
 为什么单独一个模块
 ------------------
 ``agent_loop.py`` 被体量守卫冻结（964 行只减不增），且这段语义与取消收尾同源：
-都是「把本轮在 checkpoint 已提交的占位写回原值」。原语在 ``cancellation``，
-这里只放护栏专属的一条差异——**护栏计数不能跟着还原一起丢**。
-
+都是「把本轮在 checkpoint 已提交的占位写回原值」；护栏专属的差异只有一条——
+**连击计数不能跟着还原一起丢**（否则每拦一次就清零，同一问法还能再空转三轮）。
 事实链（真机 session=316dc51c…，2026-12-19）
 ------------------------------------------
 1. ``_run_agent_impl`` 在首个写点 append `{user, assistant: ''}` 并 checkpoint 提交；
@@ -18,7 +17,7 @@
 from contextlib import contextmanager
 
 from app.core.exceptions import SBException
-from app.services.ai_recognizer import cancellation
+from app.services.ai_recognizer import cancellation, loop_action
 
 
 @contextmanager
@@ -30,8 +29,9 @@ def ghost_turn_guard(ctx):
     """
     try:
         yield
-    except SBException:
+    except SBException as exc:
         restore_ghost_turn(ctx)
+        loop_action.record_block(ctx, exc)  # 拦截留痕（不写这行线上看不见「被拦过」）
         raise
 
 
