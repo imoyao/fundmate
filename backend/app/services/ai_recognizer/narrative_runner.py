@@ -32,6 +32,7 @@ from typing import Callable, List, Optional
 from loguru import logger
 
 from app.services.ai_recognizer import (
+    agent_prose_labels,
     continuity,
     llm,
     llm_stream,
@@ -43,6 +44,11 @@ from app.services.ai_recognizer import (
     thinking_stream,
 )
 from app.services.ai_recognizer import narrative_prompt as narrative_prompt_mod
+
+#: 散文口径的**唯一出口**（确定性兜底，见 ``agent_prose_labels`` 模块头）。
+#: 叙事正文在两条路径（非流式 / 流式块）都要过它：只在一个出口过滤，另一条就会
+#: 先把脏文本推给用户、再被最终 result 覆盖（用户已经看见了）。
+humanize_prose = agent_prose_labels.humanize
 
 # 叙事轮的 system prompt 前缀（写数字的地方，L1 铁律由调用方拼进来）
 _ROLE = '你是多多贝账本精灵，负责把指标转成通俗总结，不编造数据。\n'
@@ -147,12 +153,14 @@ def run_narrative(
         skill_context=skill_context,
     )
     if on_block is None:
-        return llm_call(
-            content=[{'type': 'text', 'text': prompt}],
-            system_prompt=system_prompt,
-            usage_sink=usage,
-            model=llm.ARK_MODEL_AGENT,
-            should_abort=cancel_check,
+        return humanize_prose(
+            llm_call(
+                content=[{'type': 'text', 'text': prompt}],
+                system_prompt=system_prompt,
+                usage_sink=usage,
+                model=llm.ARK_MODEL_AGENT,
+                should_abort=cancel_check,
+            )
         )
     return _stream_narrative(
         llm_call,
@@ -182,6 +190,9 @@ def _stream_narrative(
     def _push(marker, text: str) -> None:
         if not text.strip():
             return
+        # 先过散文口径再推：流式是**用户第一眼看到的东西**，只在最终 result 上过滤
+        # 等于「先给用户看字段名、再偷偷换掉」。
+        text = humanize_prose(text)
         filtered = safety.filter_output(text, used_tools=True)
         if filtered.blocked:
             logger.warning('[agent.safety] 流式块命中规则 {}，已替换对应句', filtered.hit_rules)

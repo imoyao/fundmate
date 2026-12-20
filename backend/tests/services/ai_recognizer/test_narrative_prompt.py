@@ -87,3 +87,19 @@ def test_contract_bans_numbered_subquestion_layout():
 def test_old_unconditional_gap_sentence_is_gone():
     """回归锁：旧句式被加回来时，上面两条仍可能命中，bug 会静默复活。"""
     assert '如数据来源、未包含的指标' not in narrative_prompt.OUTPUT_CONTRACT
+
+
+# ── 2026-12-20 真机：模型把工具出参逐字段念成散文（会话 58d779f5）──────────
+def test_contract_forbids_field_by_field_dump():
+    """不逐字段复述：用户问「收益怎么样」，不是要一份字段清单。"""
+    prompt = _prompt()
+    assert '不要逐字段复述工具返回' in prompt
+    assert '1~3 个数字' in prompt
+
+
+def test_language_contract_covers_real_tool_keys():
+    """举例清单必须覆盖真实出参 key（``XIRR`` 是那次真机漏出来的词）。"""
+    contract = narrative_prompt.LANGUAGE_CONTRACT
+    for token in ('XIRR', 'net_invested', 'total_invested', 'current_value', 'pnl_rate'):
+        assert token in contract, f'{token} 没进语言契约'
+    assert '不要解释这些标识本身' in contract

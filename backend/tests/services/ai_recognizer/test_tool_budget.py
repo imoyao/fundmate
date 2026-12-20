@@ -159,16 +159,21 @@ def test_narrow_question_actually_saves_budget():
 
 
 def test_macro_question_is_narrow_and_saves_budget():
-    """宏观域只装「常驻 3 + 宏观 1」：15 个工具里只给 4 个。
+    """宏观域只装「常驻 + 宏观 1」，不装基金 / 账户域（常驻随工具增长，别钉死数字）。
 
-    常驻里多了 ``resolve_target``（名称→代码，2026-12-20）：它必须在**每个**域都可见，
-    否则恰恰在「用户只给了名称」的轮次里模型看不见它——那正是这次要修的断链。
+    常驻里 ``resolve_target``（名称→代码）与 ``list_portfolios``（组合名唯一来源）都必须在
+    每个域可见：前者修「只给名称」的断链，后者修「问我的组合却凭记忆编名字」。
     """
     stats = tool_budget.budget_stats('最近 GDP 增速多少')
+    names = {t['name'] for t in tool_budget.select_tools('最近 GDP 增速多少')}
 
     assert stats['domains'] == ('macro',)
-    assert stats['tools'] == 4
-    assert stats['saved_ratio'] > 0.7, stats
+    # 判据是「组成」而不是「今天恰好几个」：加一个常驻工具不该把这条判据判红
+    # （钉死数字的写法在 2026-12-20 加 list_portfolios 时确实红了一次）。
+    assert names == set(tool_budget._CORE_TOOLS) | {'query_macro_indicator'}
+    assert stats['tools'] == len(names)
+    # 两个新常驻工具确实抬高成本，但宏观域仍不得装基金 / 账户工具：门槛按实测留余量。
+    assert stats['saved_ratio'] > 0.6, stats
 
 
 def test_macro_cues_do_not_leak_into_fund_or_account_questions():
