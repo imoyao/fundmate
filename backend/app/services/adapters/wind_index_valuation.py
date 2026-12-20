@@ -48,11 +48,12 @@ PROVIDER = 'wind_index'
 CAPABILITY = 'index_valuation'
 SOURCE_WIND = 'wind'
 
-#: 数值合理区间（超界即视为上游异常，**不落库**）。
-#: 上限取「A 股现实极值再放大数倍」：接到一个 1917 的 PE 时应当拒收而不是入库。
+#: 数值合理区间。**下界不含端点**：0 只可能是「没有这个值」——2026-12-20 真机实测
+#: ``931151``（光伏产业）PE 回 0.0，按闭区间收下就会被详情页当成「市盈率 0」展示（#3804）。
+#: 上界取「A 股现实极值再放大数倍」：接到一个 1917 的 PE 时应当拒收而不是入库。
 _PE_RANGE = (0.0, 1000.0)
 _PB_RANGE = (0.0, 100.0)
-_YIELD_RANGE = (-5.0, 40.0)
+_YIELD_RANGE = (0.0, 40.0)
 _PERCENTILE_RANGE = (0.0, 100.0)
 
 
@@ -108,11 +109,11 @@ def _normalize_date(raw: Any) -> Optional[str]:
 
 
 def _in_range(value: Optional[float], bounds: tuple, label: str, code: str) -> Optional[float]:
-    """区间校验：超界记 warning 并返回 ``None``（拒收，不修正、不夹取）。"""
+    """区间校验：超界（**含 0 与负值**，下界不含端点）记 warning 并返回 ``None``（不修正、不夹取）。"""
     if value is None:
         return None
     low, high = bounds
-    if not (low <= value <= high):
+    if not (low < value <= high):
         logger.warning(f'[#2749] Wind 估值超界已丢弃：{code} {label}={value}（合理区间 {low}~{high}）')
         return None
     return value
@@ -132,8 +133,7 @@ def fetch_index_valuations(
             上游两种都认，但**用名称时返回的代码空间可能与请求不完全一致**
             （实测同一问题两次分别返回 ``399300.SZ`` 与 ``000300.SH``），故需要稳定
             代码时请传代码。
-        with_percentile: 是否连历史分位一起取。``True`` 时上游会多返回
-            ``最新市盈率在历史中的分位数``（百分数）与序号/最大序号。
+        with_percentile: 是否连历史分位一起取。``True`` 时上游多返回 ``最新市盈率在历史中的分位数``。
 
     Returns:
         ``[{'wind_code','name','date','pe','pb','dividend_yield','pe_percentile'}]``，
