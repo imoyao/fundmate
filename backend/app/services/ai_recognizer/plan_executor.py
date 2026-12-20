@@ -58,6 +58,8 @@ PLAN_INSTRUCTION = (
     '仍用 action=execute_tool，但改输出 plan 数组，不要输出 tool_name。\n'
     '每步形如 {"tool":"清单里的 name","tool_params":{...},"params_from":<更早步骤序号,可选>}；'
     '按依赖顺序排列，最多 ' + str(MAX_STEPS) + ' 步，每步 tool 必须取自上面的工具清单。\n'
+    '工具名只能用清单里的 name（注册名），中文短标签只是展示名、不要当工具名提交；'
+    '引用 path 必须按被引用工具实际返回的字段写，不确定就用工具说明里的字段名，不要凭印象猜。\n'
     '后一步需要前一步的结果时，把该参数值写成引用占位对象 '
     '{"$from_step":0,"path":"rows.0.symbol"}（path 用点号分隔，数字表示数组下标），'
     'params_from 写被引用的步骤序号。占位**必须是一个 JSON 对象**：不要写成字符串、'
