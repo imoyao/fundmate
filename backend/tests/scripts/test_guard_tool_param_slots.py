@@ -90,3 +90,10 @@ def test_emptied_slot_table_turns_red(guard, param_slots, monkeypatch):
     """探针：分类表被清空时 R1 会「全绿」——R3 必须拦住这种假绿。"""
     monkeypatch.setattr(param_slots, 'PARAM_SLOTS', {})
     assert guard.main([]) == 1
+
+
+def test_output_is_gbk_encodable(guard, capsys):
+    """输出必须能被 GBK 编码：否则 Windows 控制台跑守卫会抛 UnicodeEncodeError，
+    退出码 1 与「真违规」完全分不清（2026-12-20 实测：结尾的 ✓ 让守卫在本地「红」了）。"""
+    assert guard.main([]) == 0
+    capsys.readouterr().out.encode('gbk')

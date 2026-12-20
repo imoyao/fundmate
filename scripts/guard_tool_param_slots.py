@@ -162,7 +162,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     # R3：分类表不可为空（表被清空时 R1 会「全绿」——那是假绿）
     if not param_slots.PARAM_SLOTS or not param_slots.FREE_TEXT_PARAMS:
-        print('✗ 分类表为空：PARAM_SLOTS / FREE_TEXT_PARAMS 被清空，R1 必然假绿')
+        print('[FAIL] 分类表为空：PARAM_SLOTS / FREE_TEXT_PARAMS 被清空，R1 必然假绿')
         return 1
 
     static_result = audit(_load_static_schemas(), classify_fn)
@@ -182,9 +182,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print('[提示] CI 模式：只判静态工具；MCP 采样表覆盖用 `--with-mcp`（需要本地库）')
 
     if failed:
-        print('✗ 有必填参数没有任何分类：请在 backend/app/services/ai_recognizer/param_slots.py 补一行')
+        print('[FAIL] 有必填参数没有任何分类：请在 backend/app/services/ai_recognizer/param_slots.py 补一行')
         return 1
-    print('✓ 全部必填参数的分类都有人负责')
+    print('[OK] 全部必填参数的分类都有人负责')
     return 0
 
 
