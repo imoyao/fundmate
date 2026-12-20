@@ -69,7 +69,7 @@ def test_detail_returns_series_contract(client, db):
     assert [zone['label'] for zone in data['zones']][:1] == ['超低温']
 
 
-# ── 持仓拥挤度（CNB #37 / GitHub #967）─────────────────────────────────────
+# ── 持仓拥挤度（CNB `#37` / GitHub #967）─────────────────────────────────────
 
 
 def test_portfolio_crowding_card_is_anonymous_empty(client, db):

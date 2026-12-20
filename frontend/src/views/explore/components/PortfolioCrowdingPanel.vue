@@ -1,6 +1,6 @@
 <!-- frontend/src/views/explore/components/PortfolioCrowdingPanel.vue -->
 <!--
-  「我的持仓拥挤度」明细面板（CNB #37 / GitHub #967）。
+  「我的持仓拥挤度」明细面板（CNB `#37` / GitHub #967）。
 
   矩阵卡只给一个加权分位与覆盖率；这里给逐行业明细 + 集中度 + 未覆盖清单。
   口径纪律与后端 portfolio_crowding.py 一一对应：
