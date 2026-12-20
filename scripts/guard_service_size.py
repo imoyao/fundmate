@@ -766,10 +766,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/analytics/trading_behavior.py": {'lines': 247, 'max_func': 99, 'max_cc': 21},
     "backend/app/services/analytics/var.py": {'lines': 138, 'max_func': 35, 'max_cc': 9},
     "backend/app/services/asset_class.py": {'lines': 63, 'max_func': 3, 'max_cc': 2},
-    # 2026-12-20 #3802 指数别名命中：别名条件下沉到
-    # `services/index_alias.alias_match_conditions`，本文件只 extend 一行；
-    # 顺手压紧原 docstring / 分支注释，按 --report 收紧 264→262、max_func 66→63。
-    "backend/app/services/asset_search.py": {'lines': 262, 'max_func': 63, 'max_cc': 9},
+    # 2026-12-20 指数搜索收口（#3817）：指数检索（码归一化 / 前缀码 / 空白归一 / 相关性
+    # 定档）整体下沉到新增模块 `services/index_search.py`，asset_search 只留 Provider 注册表
+    # 与扇出编排，264→196（max_func 66→29 / max_cc 9→7 同步收紧）。收紧非放宽。
+    "backend/app/services/asset_search.py": {'lines': 196, 'max_func': 29, 'max_cc': 7},
     "backend/app/services/async_backfill.py": {'lines': 325, 'max_func': 65, 'max_cc': 13},
     "backend/app/services/bias/__init__.py": {'lines': 32, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/bias/calculator.py": {'lines': 506, 'max_func': 57, 'max_cc': 15},
@@ -828,7 +828,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-18 自选提醒扫描（源 CNB #1684）：新增 job 的开关/cron 常量、默认 cron 与
     # _JOB_TEMPLATES 条目 + REST_DAY_JOB_NAMES 一条，1435→1459。max_func/max_cc 未变。
     # 纯接线（扫描与判据全在 services/alerts/），合法注册非放宽。
-    "backend/app/services/daily_scheduler.py": {'lines': 1459, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-20 指数名录排期（#3817）：新增 index_catalog 的开关/cron 常量、默认 cron 与
+    # _JOB_TEMPLATES 条目（原只在 _NOT_SCHEDULED 登记「月度 / 手动」，三个月无人执行），
+    # 1459→1484。max_func/max_cc 未变。同 PR 已把指数检索下沉到 services/index_search.py，
+    # services 层总体净减。纯接线（抓取/去重/白名单保留全在 jobs/index_catalog_job.py）。
+    "backend/app/services/daily_scheduler.py": {'lines': 1484, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
