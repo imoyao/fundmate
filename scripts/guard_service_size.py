@@ -1158,7 +1158,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-20 D98 现金腿（源 #3039）：新增叶子 `pnl_cash_leg` / `pnl_price_presence` /
     # `pnl_cash_invalidation` / `pnl_snapshot_invalidation`（均走 NEW_FILE_LIMITS），
     # 本文件只留接线 ⇒ 净减（2373→2323 / 491→393）。按 --report 收紧。
-    "backend/app/services/pnl/pnl_calendar.py": {'lines': 2321, 'max_func': 165, 'max_cc': 22},
+    "backend/app/services/pnl/pnl_calendar.py": {'lines': 2317, 'max_func': 165, 'max_cc': 22},
     "backend/app/services/pnl/pnl_cleared_residual.py": {'lines': 113, 'max_func': 18, 'max_cc': 5},
     "backend/app/services/pnl/pnl_fees.py": {'lines': 97, 'max_func': 17, 'max_cc': 6},
     "backend/app/services/pnl/pnl_service.py": {'lines': 211, 'max_func': 36, 'max_cc': 7},
