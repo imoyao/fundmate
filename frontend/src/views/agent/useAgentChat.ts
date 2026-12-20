@@ -60,6 +60,31 @@ function newClientId(): string {
   return `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/**
+ * 最近的**可滚动祖先**（#1756）。
+ *
+ * 判据用计算样式的 `overflowY`（auto / scroll / overlay）+ 「内容确实溢出」，
+ * 而不是写死某个类名：本页的滚动容器是布局层的 `.el-scrollbar__wrap`，
+ * 它在父组件里、名字随时可能变，写死等于把滚动重新绑回布局。
+ * 找不到就返回 null，由调用方退回 `scrollIntoView`。
+ */
+function scrollParentOf(el: HTMLElement): HTMLElement | null {
+  let cur = el.parentElement;
+  while (cur) {
+    const { overflowY } = getComputedStyle(cur);
+    if (
+      (overflowY === "auto" ||
+        overflowY === "scroll" ||
+        overflowY === "overlay") &&
+      cur.scrollHeight > cur.clientHeight
+    ) {
+      return cur;
+    }
+    cur = cur.parentElement;
+  }
+  return null;
+}
+
 export function useAgentChat() {
   const messages = ref<ChatMessage[]>([]);
   const input = ref("");
@@ -151,17 +176,27 @@ export function useAgentChat() {
   });
 
   /**
-   * 滚到最新一条。
+   * 滚到最新一条（#1756 二次修正）。
    *
-   * 用锚点 `scrollIntoView` 而不是 `el.scrollTop = el.scrollHeight`：
-   * 后者要求调用方**确知**哪一层才是滚动容器。上一版就是写给了 `overflow: visible`
-   * 的 `.chat-list`，赋值静默无效——连问 3 轮后最新答案落在视口外（实测底部 1404px /
-   * 视口 900px），用户以为「没反应」。`scrollIntoView` 让浏览器自己找滚动祖先，
-   * 布局怎么改都不会再失效。
+   * ⚠️ `scrollIntoView({ block: "end" })` **在这页上滚动量为 0**：末尾锚点
+   * `.chat-bottom` 被 sticky 的输入 dock 压着，但它在**滚动视口里仍是「可见」**的
+   * （实测 1440×900：内容溢出 131px、锚点 bottom=867 < 视口底 900）——浏览器据此
+   * 判定「已经在视口内」⇒ 一行都不滚。表现就是用户说的「最新输出跑到输入框后面，
+   * 根本看不到」：`scrollTop` 恒为 0。
+   *
+   * 因此只用它**找到滚动容器**（这一步是与布局解耦的：谁 overflow 由浏览器说），
+   * 再显式把该容器滚到底。容器找不到时仍退回 `scrollIntoView`（无害的兜底）。
    */
   function scrollChat(): void {
     void nextTick().then(() => {
-      bottomRef.value?.scrollIntoView({ block: "end" });
+      const anchor = bottomRef.value;
+      if (!anchor) return;
+      const scroller = scrollParentOf(anchor);
+      if (scroller) {
+        scroller.scrollTop = scroller.scrollHeight;
+        return;
+      }
+      anchor.scrollIntoView({ block: "end" });
     });
   }
 
