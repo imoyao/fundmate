@@ -509,6 +509,9 @@ BASELINE: dict[str, dict[str, int]] = {
         "commits": 0,
         "max_func": 48,
     },
+    # 2026-12-20：合并后 views.py 取的是 GitHub 侧 25 行 / max_func 7 的那份
+    #   （2f7297b58 把 #3817 的 `page` 注释压回 docstring 一行、`page` 内联进调用），
+    #   故基线回落到 25 / 7（`test_view_thickness_guard` 要求基线与实测**贴合**）。
     "backend/app/domains/search/views.py": {
         "lines": 25,
         "orm_queries": 0,

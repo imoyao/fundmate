@@ -50,6 +50,9 @@
       :card="selected"
       :products="productsFor(selected.key)"
     />
+    <!-- 持仓拥挤度是「按我的持仓现算」的卡（不落历史）：展开时给逐行业明细，
+         读数在矩阵卡上，明细只在这里（口径与后端 portfolio_crowding.py 一一对应） -->
+    <PortfolioCrowdingPanel v-if="selected?.key === 'portfolio_crowding'" />
   </section>
 </template>
 
@@ -62,6 +65,7 @@ import {
 } from "@/api/thermometers";
 import ThermometerCard from "./ThermometerCard.vue";
 import ThermometerDetail from "./ThermometerDetail.vue";
+import PortfolioCrowdingPanel from "./PortfolioCrowdingPanel.vue";
 import { flatGrouped } from "./thermometerDisplay";
 
 const cards = ref<ThermometerCardData[]>([]);

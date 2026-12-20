@@ -53,6 +53,14 @@ export interface ThermometerCard {
     }>;
     zone_note?: string;
     zone_distribution?: Record<string, number>;
+    /** 持仓拥挤度专用：当前分位口径与两档覆盖率（匿名/无持仓时全空） */
+    basis?: "crowding_pct" | "amount_pct_rank" | null;
+    basis_label?: string;
+    covered_ratio?: number;
+    mapped_ratio?: number;
+    hhi?: number | null;
+    top_industry?: string;
+    top_share?: number | null;
   };
 }
 
@@ -88,4 +96,63 @@ export interface ThermometerMatrixResponse {
 
 export const getThermometerMatrix = () => {
   return http.get<ThermometerMatrixResponse, unknown>("/api/thermometers/");
+};
+
+/** 持仓拥挤度逐行业明细行（GET /api/thermometers/portfolio-crowding/） */
+export interface PortfolioCrowdingIndustry {
+  code: string;
+  name: string;
+  value_cny: number;
+  share: number;
+  /** 当前主口径的拥挤度分位；null = 该行业无拥挤度数据（不画 0%） */
+  crowding: number | null;
+  crowding_basis: string;
+}
+
+export interface PortfolioCrowdingGap {
+  symbol: string;
+  name: string;
+  asset_type: string | null;
+  value_cny: number;
+  reason: string;
+  reason_label: string;
+}
+
+export interface PortfolioCrowding {
+  as_of: string;
+  total_cny: number;
+  mapped_cny: number;
+  mapped_ratio: number;
+  unmapped_stock_cny: number;
+  non_equity_cny: number;
+  cash_equivalent_cny: number;
+  crowding: {
+    value: number | null;
+    basis: "crowding_pct" | "amount_pct_rank" | null;
+    basis_label: string;
+    covered_ratio: number;
+    zone: string;
+    note: string;
+  } | null;
+  concentration: {
+    hhi: number;
+    top_industry: string;
+    top_industry_code: string;
+    top_share: number;
+    industry_count: number;
+  } | null;
+  industries: PortfolioCrowdingIndustry[];
+  gaps: PortfolioCrowdingGap[];
+  notes: string[];
+}
+
+export interface PortfolioCrowdingResponse {
+  data: PortfolioCrowding | null;
+  message: string;
+}
+
+export const getPortfolioCrowding = () => {
+  return http.get<PortfolioCrowdingResponse, unknown>(
+    "/api/thermometers/portfolio-crowding/"
+  );
 };

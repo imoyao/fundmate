@@ -179,6 +179,20 @@ SPECS: Tuple[ThermometerSpec, ...] = (
         topic_keywords=('转债', '可转债'),
         bindable=True,
     ),
+    ThermometerSpec(
+        key='portfolio_crowding',
+        name='持仓拥挤度',
+        group='portfolio',
+        group_name='我的持仓',
+        description='按你的真实持仓（基金披露持仓 + 直持，申万一级）加权的行业拥挤度分位（0-100）',
+        signal='回答「我压的这些行业现在挤不挤」：只在你登录后按家庭持仓现算，不落库、无历史',
+        source='portfolio_crowding',
+        item_name='',
+        unit='°',
+        # 无历史序列：每次按当前持仓现算，故声明 has_history=False（UI 显示「无历史」而非空图）
+        has_history=False,
+        bindable=False,
+    ),
 )
 
 SPECS_BY_KEY: Dict[str, ThermometerSpec] = {spec.key: spec for spec in SPECS}
@@ -204,7 +218,8 @@ def percentile_of(series: Sequence[float], current: Optional[float]) -> Optional
 
 def load_series(db, spec: ThermometerSpec) -> List[Tuple[date, float]]:
     """按 (source, name) 取全量非失效序列，日期升序。"""
-    if spec.source == 'composite_temperature':
+    # composite 与 portfolio_crowding 都不落库：前者按分项现算、后者按当前持仓现算
+    if spec.source in ('composite_temperature', 'portfolio_crowding'):
         return []
     rows = (
         db.query(MarketSingleValue.collected_at, MarketSingleValue.value)
@@ -312,11 +327,15 @@ def resolve_cards(
     overview: Dict[str, Any],
     series_map: Dict[str, List[Tuple[date, float]]],
     bindings: Optional[Dict[str, Dict[str, Any]]] = None,
+    portfolio: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """把概览数据 + 序列 + 绑定汇总拼成前端直接可渲染的卡片列表。
 
     ``composite`` 不在 ``MarketSingleValue`` 里（它是每次现算的），故从
     ``overview.composites.composite_temperature`` 取；其余一律取各自序列末位。
+
+    ``portfolio`` 是登录后现算的「我的持仓拥挤度」摘要（``portfolio_crowding.summarise``，
+    匿名 / 无持仓时为 None）——它**不是公共温度**，没有家庭身份就不该出现读数。
     """
     composite = (overview.get('composites') or {}).get('composite_temperature') or {}
     bindings = bindings or {}
@@ -328,6 +347,8 @@ def resolve_cards(
             value = composite.get('value')
             as_of = _parse_date(overview.get('updated_at'))
             extra: Dict[str, Any] = {'fallback': True}
+        elif spec.source == 'portfolio_crowding':
+            value, as_of, extra = _portfolio_card_parts(portfolio)
         else:
             value, as_of = _latest_from_series(series)
             extra = {}
@@ -339,6 +360,25 @@ def resolve_cards(
             card['extra'] = {**extra, 'partial_history': len(series) < 250}
         cards.append(card)
     return cards
+
+
+def _portfolio_card_parts(
+    portfolio: Optional[Dict[str, Any]],
+) -> Tuple[Optional[float], Optional[date], Dict[str, Any]]:
+    """持仓拥挤度卡的 (值, 数据日, 附加信息)；无家庭身份 / 无持仓时值恒为 None。"""
+    if not portfolio:
+        return None, None, {'basis_label': '', 'covered_ratio': 0.0, 'mapped_ratio': 0.0}
+    value = portfolio.get('value')
+    extra = {
+        'basis': portfolio.get('basis'),
+        'basis_label': portfolio.get('basis_label') or '',
+        'covered_ratio': portfolio.get('covered_ratio') or 0.0,
+        'mapped_ratio': portfolio.get('mapped_ratio') or 0.0,
+        'hhi': portfolio.get('hhi'),
+        'top_industry': portfolio.get('top_industry') or '',
+        'top_share': portfolio.get('top_share'),
+    }
+    return (float(value) if value is not None else None), _parse_date(portfolio.get('as_of')), extra
 
 
 def _dividend_extra(overview: Dict[str, Any]) -> Dict[str, Any]:

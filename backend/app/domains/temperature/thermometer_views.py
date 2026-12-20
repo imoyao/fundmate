@@ -21,7 +21,7 @@ from flask import abort, g, jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import get_db
-from app.services.thermometer import alerting, binding, registry
+from app.services.thermometer import alerting, binding, portfolio_crowding, registry
 from app.services.thermometer.service import TemperatureService
 
 thermometers_bp = APIBlueprint('thermometers', __name__, url_prefix='/api/thermometers')
@@ -49,7 +49,8 @@ def list_thermometers():
         series_map = registry.load_all_series(db)
         products = binding.collect_products(db, family_id) if family_id else []
         summary = binding.summarise(products) if products else {}
-        cards = registry.resolve_cards(overview, series_map, summary)
+        portfolio = _portfolio_summary(db, family_id)
+        cards = registry.resolve_cards(overview, series_map, summary, portfolio)
 
         alert_created = 0
         alert_error = None
@@ -77,6 +78,46 @@ def list_thermometers():
             'message': 'ok',
         }
     )
+
+
+def _portfolio_summary(db, family_id) -> dict | None:
+    """登录后现算「我的持仓拥挤度」摘要（匿名恒 None，不因异常拖垮整个矩阵）。"""
+    if not family_id:
+        return None
+    try:
+        return portfolio_crowding.summarise(portfolio_crowding.build_portfolio_crowding(db, family_id))
+    except Exception:  # noqa: BLE001 — 持仓现算失败只让该卡空态，不影响公共温度
+        from loguru import logger
+
+        logger.exception('持仓拥挤度现算失败（该温度计降级为暂无数据）')
+        return None
+
+
+@thermometers_bp.get('/portfolio-crowding/')
+def get_portfolio_crowding():
+    """「我的持仓拥挤度」明细：行业权重 × 行业拥挤度 + 集中度（需登录）。
+
+    Query: ``ledger_id`` / ``portfolio_id``（可选，互斥；口径同持仓穿透 / 归因）。
+    匿名请求回 ``data: null``（而不是 401）：本蓝图挂在 ``OPTIONAL_AUTH_PREFIXES``，
+    前端按空态渲染；无持仓 / 无映射同样回正常结构 + 覆盖率，不假装 100%。
+    """
+    family_id = _current_family_id()
+    if family_id is None:
+        return jsonify({'data': None, 'message': 'ok'})
+    ledger_id = request.args.get('ledger_id', type=int)
+    portfolio_id = request.args.get('portfolio_id', type=int)
+    try:
+        with get_db() as db:
+            data = portfolio_crowding.build_portfolio_crowding(
+                db, family_id, ledger_id=ledger_id, portfolio_id=portfolio_id
+            )
+        return jsonify({'data': data, 'message': 'ok'})
+    except ValueError as e:
+        return jsonify({'data': {}, 'message': str(e), 'error_code': 1001}), 400
+    except Exception as e:  # noqa: BLE001
+        from app.core.exceptions import internal_error_payload
+
+        return jsonify(internal_error_payload(e, 'thermometers.portfolio_crowding', {})), 500
 
 
 @thermometers_bp.get('/<key>/')
