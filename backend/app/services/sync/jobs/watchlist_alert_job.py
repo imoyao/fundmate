@@ -13,8 +13,10 @@ WHY 要有这条 job（不修就「配了也不会响」）
     - `_validate_data`：原样透传（空自选家庭由 `refresh_alerts` 内部短路，
       它只看本家庭有没有自选/规则，在这里再筛一遍是重复判据）；
     - `_deduplicate`：同一家庭只留一项（防御脏枚举）；
-    - `_save_data`：逐家庭独立事务调 `alerts.service.refresh_alerts`，成功 `commit`、
-      失败只 `rollback` 自己——第 3 个家庭失败绝不能回滚掉第 1、2 个家庭的通知。
+    - `_save_data`：逐家庭独立事务，先按保留期清理过期提醒（
+      `notification_retention.purge_old`，待办不动），再调
+      `alerts.service.refresh_alerts`，成功 `commit`、失败只 `rollback` 自己——
+      第 3 个家庭失败绝不能回滚掉第 1、2 个家庭的通知。
 
 幂等与去重全在 `refresh_alerts` 里：到价一次性（触发即停用）、跌幅按**行情日期**去重、
 回撤按**周**去重（`_candidate` 的 `dedup_key` 由 `(family_id, dedup_key)` 唯一约束兜底）。
@@ -32,6 +34,7 @@ from typing import Any, Dict, Iterator, List, Optional
 
 from app.core.time_utils import now_shanghai, today_shanghai
 from app.domains.families.models import Family
+from app.services import notification_retention
 from app.services.adapters.null_adapter import NullAdapter
 from app.services.alerts import service as alert_service
 from app.services.job_base import JobStatus, SyncJob
@@ -71,6 +74,7 @@ class WatchlistAlertJob(SyncJob):
                 'families_scanned': 0,
                 'families_with_alerts': 0,
                 'alerts_created': 0,
+                'notifications_purged': 0,
                 'rules_triggered': 0,
                 'truncated': False,
             }
@@ -126,6 +130,7 @@ class WatchlistAlertJob(SyncJob):
         for item in new_data:
             family_id = int(item['family_id'])
             try:
+                purged = notification_retention.purge_old(self.db, family_id)
                 result = alert_service.refresh_alerts(self.db, family_id)
                 # 逐家庭提交：非请求上下文的会话「只关不提交」，不提交即丢失。
                 self.db.commit()
@@ -139,6 +144,7 @@ class WatchlistAlertJob(SyncJob):
             created = int(result.get('created') or 0)
             evaluated = int(result.get('evaluated') or 0)
             self.stats['alerts_created'] += created
+            self.stats['notifications_purged'] += int(purged or 0)
             self.stats['rules_triggered'] += len(result.get('triggered') or [])
             if evaluated:
                 self.stats['families_with_alerts'] += 1
@@ -189,6 +195,7 @@ class WatchlistAlertJob(SyncJob):
             f'自选提醒扫描完成：扫描 {self.stats["families_scanned"]} 家，'
             f'有配置 {self.stats["families_with_alerts"]} 家，'
             f'新建提醒 {self.stats["alerts_created"]} 条，'
+            f'清理过期 {self.stats["notifications_purged"]} 条，'
             f'触发规则 {self.stats["rules_triggered"]} 条，失败 {self.stats["failed"]}'
         )
         return self._build_result()

@@ -70,7 +70,7 @@ title: 核心 API 端点清单（api）
 
 <!-- AUTO-ENDPOINTS:START（由 scripts/check_api_conventions.py --write 生成，勿手改） -->
 
-全量端点清单（共 **338** 条）：由 `scripts/check_api_conventions.py --write` 从
+全量端点清单（共 **341** 条）：由 `scripts/check_api_conventions.py --write` 从
 `backend/app/domains/**/views.py` 的 `@<bp>.<method>(...)` 装饰器静态生成，**禁止手改**——
 改路由后重跑该命令即可；CI 守卫会校验本段与实现逐条一致（不一致即红灯）。
 
@@ -212,7 +212,10 @@ title: 核心 API 端点清单（api）
 | GET | `/api/mcp/oauth/callback/` | `oauth_callback` |
 | GET | `/api/mcp/providers/` | `list_providers` |
 | GET | `/api/notifications/` | `list_notifications` |
+| DELETE | `/api/notifications/<int:notification_id>/` | `delete_notification` |
 | PATCH | `/api/notifications/<int:notification_id>/read/` | `mark_notification_read` |
+| POST | `/api/notifications/<int:notification_id>/stop-rule/` | `stop_notification_rule` |
+| POST | `/api/notifications/clear-archive/` | `clear_archive` |
 | POST | `/api/notifications/read-all/` | `mark_all_read` |
 | GET | `/api/notifications/unread-count/` | `get_unread_count` |
 | GET | `/api/nt-signal/overview/` | `get_overview` |
