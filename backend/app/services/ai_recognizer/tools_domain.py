@@ -20,6 +20,7 @@ from app.services.ai_recognizer.tools_etf import install_etf_tools
 from app.services.ai_recognizer.tools_fund import install_fund_tools
 from app.services.ai_recognizer.tools_macro import install_macro_tools
 from app.services.ai_recognizer.tools_mcp import install_mcp_tools
+from app.services.ai_recognizer.tools_resolve import install_resolve_tools
 from app.services.ai_recognizer.tools_transactions import install_transaction_tools
 from app.services.ai_recognizer.tools_watchlist import install_watchlist_tools
 
@@ -27,6 +28,8 @@ from app.services.ai_recognizer.tools_watchlist import install_watchlist_tools
 #: MCP 段是占位装配（import 期不读库）：真正的注册发生在首决策轮
 #: ``tools_mcp.ensure_mcp_tools``，见其模块头「装载时机与缓存」。
 _DOMAIN_INSTALLERS: tuple = (
+    # 标的解析排最前：它是「缺标的时先解析」的兜底能力，本不该排在任何域之后。
+    install_resolve_tools,
     install_fund_tools,
     install_macro_tools,
     install_advisor_tools,

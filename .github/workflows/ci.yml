@@ -71,6 +71,9 @@ jobs:
               # 都在 scripts/ 下：不登记则「只改守卫」的 PR 不会唤起 backend job，守卫静默不跑。
               - 'scripts/guard_ledger_visibility.py'
               - 'scripts/tests/test_guard_ledger_visibility.py'
+              # 必填工具参数分类守卫（2026-12-20）跑在 backend job 里，脚本住在 scripts/ 下：
+              # 不登记则「只改守卫 / 只改分类表」的 PR 不会唤起 backend job，守卫静默不跑。
+              - 'scripts/guard_tool_param_slots.py'
               - '.github/workflows/cnb-github-backfill.yml'
               - '.github/workflows/ci.yml'
             frontend:
@@ -254,6 +257,15 @@ jobs:
       # （lines ≤ 800 / 最长函数 ≤ 120 / 圈复杂度 ≤ 20）；判据边界与回退探针见脚本 docstring。
       - name: 守卫:services 层体量/复杂度软闸门
         run: python ../scripts/guard_service_size.py
+
+      # 守卫：必填工具参数必须被分类（2026-12-20）。源：用户点能力卡被要求输 6 位基金代码，
+      # 而宏观/搜索类工具的必填参数其实是自由文本——「能力目录把任何必填参数都当标的」
+      # 这一条没有机器化判据，就会每加一个工具复发一次。判据只问「有没有人分类」，
+      # 不判分类对不对（那要人看语义）。MCP 采样表覆盖需本地库，CI 只判静态工具，
+      # 覆盖缺口由脚本显式声明（`--with-mcp`），不许退化成「已覆盖」。
+      # 回归网：backend/tests/scripts/test_guard_tool_param_slots.py（含清空分类表的假绿探针）
+      - name: 守卫:必填工具参数分类（槽位覆盖）
+        run: python ../scripts/guard_tool_param_slots.py
 
       # 守卫：用户可见文案不许出现接口路径 / HTTP 方法 / 登录态（D118）。
       # 源 2026-11-16 用户反馈：份额巡检的提示直接渲染在面板上，却写着

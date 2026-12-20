@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { AgentCapability } from "@/api/agent";
 import {
+  canSend,
   connectLabel,
   connectPath,
   deriveAsk,
   groupCapabilities,
   iconOf,
-  isValidSymbol,
+  inputSpecOf,
   needsConnection,
   relevance,
   topMatches
@@ -75,19 +76,101 @@ describe("deriveAsk：参数在进入对话前补齐", () => {
       )
     ).toBe("查 110011 的档案");
   });
-});
 
-describe("isValidSymbol：就地填参校验", () => {
-  it("6 位基金代码与 MGR_ 经理码合法", () => {
-    expect(isValidSymbol("110011")).toBe(true);
-    expect(isValidSymbol("MGR_12345")).toBe(true);
+  it("inline 接受名称（换码归后端解析层，前端不再拦）", () => {
+    expect(
+      deriveAsk(
+        cap("get_fund_profile", { label: "档案", arg_mode: "inline" }),
+        "易方达蓝筹精选"
+      )
+    ).toBe("查 易方达蓝筹精选 的档案");
   });
 
-  it("畸形输入不合法", () => {
-    expect(isValidSymbol("")).toBe(false);
-    expect(isValidSymbol("123")).toBe(false);
-    expect(isValidSymbol("abcdef")).toBe(false);
-    expect(isValidSymbol("11 0011")).toBe(false);
+  it("text 模式把用户输入原文当问句，不套模板", () => {
+    const macro = cap("query_macro_indicator", {
+      label: "GDP/CPI",
+      arg_mode: "text"
+    });
+    expect(deriveAsk(macro, "近一年 CPI 同比")).toBe("近一年 CPI 同比");
+    expect(deriveAsk(macro)).toBe("");
+  });
+});
+
+describe("canSend：非空即可发（不再用正则拦人）", () => {
+  const fund = cap("get_fund_profile", {
+    arg_mode: "inline",
+    arg_schema: {
+      symbol: "fund_code",
+      params: [{ name: "fund_code", kind: "fund" }]
+    }
+  });
+  const macro = cap("query_macro_indicator", {
+    arg_mode: "text",
+    arg_schema: { params: [{ name: "question", kind: "text" }] }
+  });
+
+  it("名称与代码都能发", () => {
+    expect(canSend(fund, "110011")).toBe(true);
+    expect(canSend(fund, "易方达蓝筹精选")).toBe(true);
+    expect(canSend(macro, "近一年 CPI")).toBe(true);
+  });
+
+  it("空输入不可发", () => {
+    expect(canSend(fund, "")).toBe(false);
+    expect(canSend(fund, "   ")).toBe(false);
+    expect(canSend(macro)).toBe(false);
+  });
+
+  it("零参数能力永远可发", () => {
+    expect(canSend(cap("get_assets_overview"))).toBe(true);
+  });
+});
+
+describe("inputSpecOf：控件随槽位变，不再一律「6 位基金代码」", () => {
+  it("基金槽给「名称或代码」占位", () => {
+    const spec = inputSpecOf(
+      cap("get_fund_profile", {
+        arg_mode: "inline",
+        arg_schema: { params: [{ name: "fund_code", kind: "fund" }] }
+      })
+    );
+    expect(spec.kind).toBe("fund");
+    expect(spec.placeholder).toContain("名称或代码");
+  });
+
+  it("经理槽给经理占位，text 用后端参数说明", () => {
+    expect(
+      inputSpecOf(
+        cap("htbr_manager_resolve", {
+          arg_mode: "inline",
+          arg_schema: { params: [{ name: "managerName", kind: "manager" }] }
+        })
+      ).placeholder
+    ).toContain("基金经理");
+
+    expect(
+      inputSpecOf(
+        cap("query_macro_indicator", {
+          arg_mode: "text",
+          arg_schema: {
+            params: [
+              { name: "question", kind: "text", description: "要查的宏观指标" }
+            ]
+          }
+        })
+      ).placeholder
+    ).toBe("要查的宏观指标");
+  });
+
+  it("旧 DTO（只有 symbol）仍可用", () => {
+    expect(
+      inputSpecOf(
+        cap("x", { arg_mode: "inline", arg_schema: { symbol: "mgr_code" } })
+      ).kind
+    ).toBe("manager");
+    expect(
+      inputSpecOf(cap("y", { arg_mode: "inline", arg_schema: {} })).kind
+    ).toBe("fund");
   });
 });
 

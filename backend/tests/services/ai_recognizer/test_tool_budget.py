@@ -159,12 +159,16 @@ def test_narrow_question_actually_saves_budget():
 
 
 def test_macro_question_is_narrow_and_saves_budget():
-    """宏观域只装「常驻 2 + 宏观 1」：15 个工具里只给 3 个。"""
+    """宏观域只装「常驻 3 + 宏观 1」：15 个工具里只给 4 个。
+
+    常驻里多了 ``resolve_target``（名称→代码，2026-12-20）：它必须在**每个**域都可见，
+    否则恰恰在「用户只给了名称」的轮次里模型看不见它——那正是这次要修的断链。
+    """
     stats = tool_budget.budget_stats('最近 GDP 增速多少')
 
     assert stats['domains'] == ('macro',)
-    assert stats['tools'] == 3
-    assert stats['saved_ratio'] > 0.75, stats
+    assert stats['tools'] == 4
+    assert stats['saved_ratio'] > 0.7, stats
 
 
 def test_macro_cues_do_not_leak_into_fund_or_account_questions():

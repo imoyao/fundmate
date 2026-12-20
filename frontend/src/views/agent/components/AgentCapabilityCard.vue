@@ -1,10 +1,12 @@
 <!--
-  能力卡（单个）：点即问；inline 能力先就地填标的再发（#3743）。
+  能力卡（单个）：点即问；inline / text 能力先就地填参再发（#3743、2026-12-20 槽位化）。
 
   参数补齐纪律：发出去的问题必须参数齐全，绝不让 Agent 在对话里反问「查哪只基金」。
   - arg_mode=none：点整卡 → emit 派生问句（deriveAsk），直接跑完；
-  - arg_mode=inline：点卡片展开一个 6 位代码输入行，填合法后点「问」→ emit 带码问句；
-    校验不通过将禁用发送，畸形输入进不了对话。
+  - arg_mode=inline：展开输入框，**名称或代码都收**（旧实现只认 6 位码，输入名称就禁用
+    发送，用户被自己的输入挡在门外）；换码与多候选由后端解析层负责；
+  - arg_mode=text：展开普通输入框（宏观/搜索类工具的必填参数是自由文本），
+    占位符取后端给的参数说明，用户输入原文即问句。
 
   需连接但还没连的能力（#1679）：卡片**不隐藏**（隐藏 = 用户不知道有这能力 = 不会去连），
   但点击不发问句——改成「去连接 <服务名>」入口，跳数据连接页并带 ?provider= 直达该卡。
@@ -51,19 +53,19 @@
       </el-icon>
     </button>
 
-    <!-- inline 填参行：只在点开需标的能力时出现；校验通过才允许发送 -->
+    <!-- 就地填参行：只在点开需标的/需文本的能力时出现；有内容即可发送（不校验格式） -->
     <div v-if="needsInline && inlineOpen" class="chat-cap__inline">
       <el-input
         v-model="symbol"
         class="chat-cap__inline-input"
-        :placeholder="symbolPlaceholder"
-        :maxlength="12"
+        :placeholder="inputPlaceholder"
+        :maxlength="inputMaxlength"
         @keydown.enter="onAskInline"
       />
       <el-button
         type="primary"
         size="small"
-        :disabled="!symbolValid"
+        :disabled="!canSendNow"
         @click="onAskInline"
       >
         问
@@ -86,11 +88,12 @@ import {
 import { useRouter } from "vue-router";
 import type { AgentCapability } from "@/api/agent";
 import {
+  canSend,
   connectLabel,
   connectPath,
   deriveAsk,
   iconOf,
-  isValidSymbol,
+  inputSpecOf,
   needsConnection
 } from "../capabilityModel";
 
@@ -116,19 +119,19 @@ const ICONS: Record<string, unknown> = {
 
 const router = useRouter();
 const iconComponent = computed(() => ICONS[iconOf(props.cap)] ?? Grid);
-const needsInline = computed(() => props.cap.arg_mode === "inline");
+const needsInline = computed(
+  () => props.cap.arg_mode === "inline" || props.cap.arg_mode === "text"
+);
 /** 需连接但未连接：点击改为「去连接」，不发问句（发了只会拿回一句引导） */
 const locked = computed(() => needsConnection(props.cap));
 const lockLabel = computed(() => connectLabel(props.cap));
 const inlineOpen = ref(false);
 const symbol = ref("");
 
-const symbolValid = computed(() => isValidSymbol(symbol.value));
-const symbolPlaceholder = computed(() =>
-  props.cap.arg_schema?.symbol === "mgr_code"
-    ? "基金经理代码（MGR_…）"
-    : "6 位基金代码，如 110011"
-);
+const spec = computed(() => inputSpecOf(props.cap));
+const inputPlaceholder = computed(() => spec.value.placeholder);
+const inputMaxlength = computed(() => spec.value.maxlength);
+const canSendNow = computed(() => canSend(props.cap, symbol.value));
 
 function onCardClick(): void {
   if (locked.value) {
@@ -144,7 +147,7 @@ function onCardClick(): void {
 }
 
 function onAskInline(): void {
-  if (!symbolValid.value) return;
+  if (!canSendNow.value) return;
   const question = deriveAsk(props.cap, symbol.value.trim());
   if (!question) return;
   inlineOpen.value = false;

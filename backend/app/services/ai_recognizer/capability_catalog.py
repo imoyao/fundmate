@@ -26,6 +26,7 @@
 
 from __future__ import annotations
 
+from app.services.ai_recognizer import param_slots
 from app.services.ai_recognizer.skills_bridge import get_registry
 from app.services.ai_recognizer.tool_domains import DOMAIN_TOOLS, TOOL_LABELS
 from app.services.ai_recognizer.tool_visibility import is_catalog_visible
@@ -96,11 +97,11 @@ NEW_CAPABILITY_KEYS: frozenset[str] = frozenset(
     }
 )
 
-#: 需标的的参数名（出现在 required 里即判为 inline）。
-_TARGET_PARAMS = ('fund_code', 'mgr_code', 'symbol')
-
 #: hint 的最长字符数（超长截断，保证卡片文案简短）。
 _HINT_MAX_CHARS = 60
+
+#: 就地填参的字段说明最长字符数（能力卡占位符用，前端**不**再自己编文案）。
+_PARAM_DESC_MAX_CHARS = 60
 
 
 def _strip_markdown(text: str) -> str:
@@ -191,16 +192,32 @@ def _connected_providers(user_id) -> frozenset[str]:
 
 
 def _arg_mode(meta: dict) -> tuple[str, dict]:
-    """从工具 schema 派生参数模式与参数约束。"""
+    """从工具 schema 派生输入模式与就地填参字段（2026-12-20 槽位化，替代按参数名硬猜）。
+
+    - 必填里有**标的**（基金/经理/指数/证券/组合）→ ``inline``：能力卡开搜索框，
+      名称或代码都能收（名称由执行层 ``param_slots`` 换码）；
+    - 必填里有**自由文本**（question/query/keyword…）→ ``text``：普通输入框，
+      用户输入原文就是问句。旧实现把这类参数也当标的，于是宏观卡片要求输「6 位基金代码」；
+    - 其余 → ``none``（只有服务端注入参数或非目标必填参数的工具）。
+    """
     params = meta.get('parameters') or {}
-    required = set(params.get('required') or ())
-    if not required:
+    required = list(params.get('required') or ())
+    props = params.get('properties') or {}
+    targets = [name for name in required if param_slots.slot_kind(name) in param_slots.INLINE_KINDS]
+    texts = [name for name in required if name in param_slots.FREE_TEXT_PARAMS]
+    chosen = targets or texts
+    if not chosen:
         return 'none', {}
-    target = [p for p in required if p in _TARGET_PARAMS]
-    if target:
-        return 'inline', {'symbol': target[0]}
-    # 有必填参数但不是标的（如 macro indicator）：也按 inline 处理，参数名原样给出
-    return 'inline', {'symbol': sorted(required)[0]}
+    entries = [
+        {
+            'name': name,
+            'kind': param_slots.slot_kind(name) or param_slots.KIND_TEXT,
+            'required': True,
+            'description': _first_sentence((props.get(name) or {}).get('description') or '', _PARAM_DESC_MAX_CHARS),
+        }
+        for name in chosen
+    ]
+    return ('inline' if targets else 'text'), {'params': entries, 'symbol': chosen[0]}
 
 
 def _capability_card(name: str) -> str | None:
