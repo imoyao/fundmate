@@ -7,7 +7,8 @@ title: 投顾组合（Advisor Portfolio）数据域设计与实现
 
 ## 1. 定位与边界
 
-- `advisor_portfolios` 及其三张明细表是 **market 域公开参照数据**（且慢/蛋卷/天天基金等平台的投顾组合、实盘组合、基金组合），公开、读多写少。
+- `advisor_portfolios` 及其三张明细表是 **market 域公开参照数据**（且慢/蛋卷/中欧财富/天天基金等平台的投顾组合、实盘组合、基金组合），公开、读多写少。
+- **平台口径**：`QIANGUNGUN` = 中欧财富自营投顾平台（qiangungun.com，组合码 `81000000xx`）；`DANJUAN` = 雪球蛋卷（组合码 `CSIxxxx`）。两者不是同一平台，文案、标签与注释不得混用。
 - 与 **user 域的用户私有组合**（`portfolios` 表，`positions.portfolio_id` 归属）严格分离，二者无外键、无 join，跨域只走应用层两步法。
 - 历史上的「资产配置型（回测）/ 投资记录型（实盘）」组合产品愿景（原 2021 研究稿）保留为远期方向：账本可视为实盘型组合，回测作为投资前计划、落地后跟踪误差。当前落地的是**投顾组合参照 + 自选引用**，回测功能未启动。
 
@@ -15,7 +16,7 @@ title: 投顾组合（Advisor Portfolio）数据域设计与实现
 
 | 表 | 说明 |
 |----|------|
-| `advisor_portfolios` | 组合主表：`code`（平台组合码，**unique**）、`platform`（QIEMAN/DANJUAN/TIANTIAN/YINGMI）、name/host/org_name/risk_level/strategy_type、累计与年化收益、#1167 补充的 estab_date/strategy_desc、#1392 补充的 `source`（写入来源）与 `extra`（平台特有字段 JSON） |
+| `advisor_portfolios` | 组合主表：`code`（平台组合码，**unique**）、`platform`（QIEMAN/DANJUAN/QIANGUNGUN/TIANTIAN/YINGMI）、name/host/org_name/risk_level/strategy_type、累计与年化收益、#1167 补充的 estab_date/strategy_desc、#1392 补充的 `source`（写入来源）与 `extra`（平台特有字段 JSON） |
 | `advisor_holdings` | 当前持仓快照：同一 (portfolio, as_of_date) 整体覆盖；`fund_code` 存业务键不建外键（成分基金可能暂缺于 funds 表） |
 | `advisor_industry_alloc` | 行业配置快照：快照日随当前持仓调仓日 |
 | `advisor_adjust_history` | 历史调仓：同一 (portfolio, adjust_date) 整体覆盖，调仓理由随行冗余。**只记真实调仓**（#1622） |

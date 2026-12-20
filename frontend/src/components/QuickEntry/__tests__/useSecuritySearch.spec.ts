@@ -124,6 +124,21 @@ describe("useSecuritySearch 投顾组合并入（D70）", () => {
     });
   });
 
+  it("中欧财富 qiangungun 组合不得显示成蛋卷基金", async () => {
+    mockFunds.mockResolvedValue([] as never);
+    mockAssets.mockResolvedValue({
+      data: [assetOption("8100000078", "portfolio", "QIANGUNGUN")],
+      message: "",
+      error_code: 0
+    } as never);
+
+    const { securityOptions, remoteSearch } = useSecuritySearch(() => "bank");
+    await remoteSearch("8100000078");
+
+    expect(securityOptions.value[0].type_label).toBe("投顾组合 · 中欧财富");
+    expect(securityOptions.value[0].type_label).not.toContain("蛋卷");
+  });
+
   it("股票账户不查聚合搜索：组合不会出现在股票候选里", async () => {
     mockSecurities.mockResolvedValue([
       { symbol: "SH600519", name: "贵州茅台", market: "CN_A", type: "stock" }

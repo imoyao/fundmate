@@ -294,7 +294,7 @@ def resolve_display_name(symbol: str, db: Session, asset_type: Optional[str] = N
     优先级：Manager.name（MGR_ 前缀）→ Security.name → 可转债名 →
     AdvisorPortfolio.name → Fund.name（精确 + 裸码回退）→ symbol 兜底。
 
-    投顾组合（#1167，且慢 ZHxxxx / 蛋卷 / 天天基金 combo）既不在 Securities 也不在
+    投顾组合（#1167，且慢 ZHxxxx / 蛋卷 CSIxxxx / 中欧财富 81000000xx / 天天基金 combo）既不在 Securities 也不在
     Funds；基金经理（#1286）只在 managers 表。不补这两层，界面会把原始代码 /
     sha256 派生码甩给用户，编号对用户毫无意义。
 

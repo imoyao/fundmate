@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""蛋卷/qiangungun 投资指南读取服务（探市「本周值得投」数据出口）。
+"""中欧财富/qiangungun 投资指南读取服务（探市「本周值得投」数据出口）。
 
 数据只有一处来源：``market_single_values``（source='qiangungun_guide'，
 由 TemperatureJob 每日落库；single 不被 cleanup 清理，历史可累积）与

@@ -517,7 +517,7 @@ logo、头像、卡片等需要品牌轮廓的容器，**必须复用** `Superel
 - **禁止在 UI 上展示组合类标的的编码**（表格产品列、搜索下拉、详情抽屉一律不展示）。识别信息由 **名称 + 品类 +（平台 / 主理人 / 所属公司）** 承担；股票 / ETF / 基金 / 指数等**保留** `# 代码`（代码是它们的对外识别信息，也是用户核对标的的依据）。
 - 统一实现：`src/constants/advisorPlatform.ts`
   - `isCompositeAssetType(type)` — 组合类标的判定（大小写不敏感）
-  - `getAdvisorPlatformLabel(platform)` — `QIEMAN` / `DANJUAN` / `TIANTIAN` / `YINGMI` → 且慢 / 蛋卷基金 / 天天基金 / 盈米（未知值原样兜底）
+  - `getAdvisorPlatformLabel(platform)` — `QIEMAN` / `DANJUAN` / `QIANGUNGUN` / `TIANTIAN` / `YINGMI` → 且慢 / 蛋卷基金 / 中欧财富 / 天天基金 / 盈米（未知值原样兜底）
   - **禁止各处再复制一份平台中文映射**（#1171 枚举一致性教训）。
 - 既有落地：自选表格产品列 `views/asset/watchlist/columnRenderers.tsx`（`showCode: !isCompositeAsset`）与 `components/ProductDisplay`（`showCode` prop）。
 

@@ -50,7 +50,7 @@ TIANTIAN_SEED = [
     dict(platform='TIANTIAN', code='UFPW1GJ', name='省心投步步盈', org_name='中欧财富'),
 ]
 
-#: 蛋卷 / qiangungun 上架的投顾组合（机构=中欧财富，来源链接见各条 source_url）。
+#: 中欧财富 qiangungun 上架的投顾组合（机构=中欧财富，来源链接见各条 source_url）。
 #: 概览/持仓/净值由 qiangungun_advisor_adapter 同步回填；此处只建档身份字段
 #: （接口 strategyProvider 为空，org_name 人工登记，抓取不覆盖）。
 QIANGUNGUN_SEED = [
@@ -189,7 +189,7 @@ def main() -> None:
     n_qieman = len(QIEMAN_STRATEGIES)
     print(
         f'完成：新建 {created}，更新 {updated}，共 {len(seed)} 只'
-        f'（且慢 {n_qieman} + 天天 {len(TIANTIAN_SEED)} + 蛋卷 {len(QIANGUNGUN_SEED)}）'
+        f'（且慢 {n_qieman} + 天天 {len(TIANTIAN_SEED)} + 中欧财富 {len(QIANGUNGUN_SEED)}）'
     )
     print('提示：实时概览/持仓请跑 `pdm run sync --job advisor_portfolio`')
 

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""蛋卷/qiangungun 投资指南接入的取数/接线策略（TemperatureJob 下游）。
+"""中欧财富/qiangungun 投资指南接入的取数/接线策略（TemperatureJob 下游）。
 
 与 ``southern_bonus.collect_records`` 同型：抓取与记录编排下沉到独立文件，
 ``thermometer/jobs.py`` 只留一行调用，避免冻结文件增厚。

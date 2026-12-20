@@ -1,5 +1,5 @@
 <!--
-  探市「本周值得投」行业投资分面板（蛋卷/qiangungun guide）。
+  探市「本周值得投」行业投资分面板（中欧财富/qiangungun guide）。
 
   数据契约见 api/market.ts 的 QiangungunIndustryData 与 /api/market/qiangungun-industry/。
   语义纪律：score 是投资价值分（高=相对更值得投），不是估值温度——
@@ -27,7 +27,7 @@ const data = ref<QiangungunIndustryData | null>(null);
 const failed = ref(false);
 
 const FOOT_NOTE =
-  "数据来源：蛋卷/qiangungun（仅供参考，非官方合作）。投资分越高代表相对更值得关注，" +
+  "数据来源：中欧财富 qiangungun（仅供参考，非官方合作）。投资分越高代表相对更值得关注，" +
   "并非估值温度或涨跌预测；建议档位与投入比例以上游口径为准，不构成投资建议。" +
   "历史自每日落库起累积。";
 
