@@ -317,7 +317,7 @@ class TemperatureService:
         获取多维列表数据（薄服务层，对照 /multi 接口）
 
         Args:
-            source: 数据源，如 bias / crowding / sector_flow（必填，由视图层校验）
+            source: 数据源，如 bias / industry_crowding / track_crowding（必填，由视图层校验）
             date: 指定日期；为空则取该 source 最新非失效日期
         Returns:
             {'source': str, 'date': str|None, 'items': List[dict]}

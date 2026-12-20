@@ -72,7 +72,7 @@ frontend/src/views/temperature/     (Vue 温度视图) + explore 温度区
 |---|---|---|---|
 | `market_single_values`（单值，永久） | `domains/temperature/models.py` | ✅ | `source/name/collected_at` 唯一键，幂等 |
 | `market_composites`（复合，保留 1 年） | 同上 | ✅ | JSON 列存原始数据 |
-| `market_multi_items`（多维列表，保留 1 年） | 同上 | ✅ | 预留 bias / industry_crowding / sector_flow |
+| `market_multi_items`（多维列表，保留 1 年） | 同上 | ✅ | 实用 bias / industry_crowding / track_crowding / wind_valuation（`sector_flow` 已判伪需求不建，D181） |
 | 综合温度落库 | `service.get_overview` | ✅ | 合成值在 overview 接口返回（非独立落库表） |
 
 > 注：v1 的 `store.py`（SQLite 长表 `metric_snapshot/indicator_meta/run_log`）**已被 SQLAlchemy 三表取代**，不在仓库内。

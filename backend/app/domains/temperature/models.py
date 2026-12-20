@@ -84,7 +84,11 @@ class MarketMultiItem(Base, PrimaryKeyMixin, TimestampMixin):
     适用数据源：
       - bias: 乖离度（多行业/多品种）
       - industry_crowding: 行业拥挤度（31行业）
-      - sector_flow: 板块资金流（多行业/概念）
+      - track_crowding: 热门赛道拥挤度（18 个赛道）
+      - wind_valuation: 指数/行业估值（Wind）
+
+    注：此处曾列 `sector_flow`（板块资金流）——该数据源从未建设，且已按数据准入
+    四问判为伪需求、明确不建（D181），勿再把它当成现成维度。
     """
 
     __tablename__ = 'market_multi_items'  # ✅ 统一为 market_ 前缀

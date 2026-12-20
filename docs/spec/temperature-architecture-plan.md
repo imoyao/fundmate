@@ -111,7 +111,7 @@ title: 温度模块 + 投资概览页：建议评估与开发排期
 
 - [x] **B3 解读文案后端归集**：✅ 已落地（2026-08-07）。`/overview` 新增 `insights`（每项 `name`/`desc`/`tone`）与 `conclusion`（综合温度环下方结论副文案，由 `temperature_bands` 档位拼接）；前端删除 `store.buildOpportunities`，改为消费后端 `insights`。各 singles `caption` 归集（消除如「估值温度 X° · 越低越便宜」等动态文案）尚未做，暂缓。
 - **B3 边界（防矫枉过正）**：后端只给 `level` 字符串；**颜色 Token / CSS 变量必须留在前端** `computed`。前端维护一份 `level → { label, colorVar, class }` 映射表（如 `{ '偏低': { color: '--tag-low' } }`），为暗色模式留余地。绝不可把颜色码塞进 JSON。⚠️ 本次 B3 落地中 `insights.tone` 为语义枚举（safe/normal/danger）而非颜色码，前端映射 `tone→CSS 类`，符合该边界。
-- **B5 流动性资金流向数据接入 explore**：**已列入技术债务（2026-08-07）**——`sector_flow` 无数据源在抓，需先建设数据源（akshare `fund_flow_industry` 等）再接入，另行排期。
+- **B5 流动性资金流向数据接入 explore**：**已列入技术债务（2026-08-07）**——`sector_flow` 无数据源在抓，需先建设数据源（akshare `fund_flow_industry` 等）再接入，另行排期。**2026-12-20 裁决：不建（D181，源 GitHub #968）**——探市页那个入口早在 `550bf6f7` 就已删除，准入四问前三问答不出，判伪需求；自选页「盘前资金面」卡早已前端直连东财取同一份数据。
 
 ### P3（页面层）
 
