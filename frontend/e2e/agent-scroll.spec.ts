@@ -361,7 +361,9 @@ test("对账横幅出现时：外层不多出滚动条，贴底输入区不位�
  * 两套焦点环。改成「一个胶囊装下三件」之后，本条判据随之改写：
  * **开关与发送都在胶囊内部**（右缘不越界、左缘在胶囊内），且二者与胶囊内容区同高 32。
  * 判据仍只量几何，不看截图：标题 / 对话列左边缘相差 ≤1px；1440 视口下对话列 = 880px；
- * 胶囊 44 = 6 + 32 + 6；有对话时消息块贴到输入区上方（justify-content: flex-end）。
+ * 胶囊默认两行（2026-12-20 用户反馈「默认一行太小」），高度 = 6 + textarea 两行 + 6，
+ * 用「胶囊 − textarea = 12」相对断言，不写死具体行高；有对话时消息块贴到输入区上方
+ * （justify-content: flex-end）。模型选择器贴发送按钮在右侧，不再与能力/开关堆在左边。
  */
 test("页头与对话列同轴、列宽 880、输入区单胶囊（2026-12 比例复核）", async ({
   page,
@@ -410,6 +412,8 @@ test("页头与对话列同轴、列宽 880、输入区单胶囊（2026-12 比�
       dock: rect(".chat-dock__inner"),
       thinking: rect(".chat-thinking"),
       pill: rect(".chat-input-pill"),
+      field: rect(".chat-input-field textarea"),
+      model: rect(".chat-model-btn"),
       send: rect(".chat-send")
     };
   });
@@ -421,8 +425,11 @@ test("页头与对话列同轴、列宽 880、输入区单胶囊（2026-12 比�
   expect(box.dock.left).toBe(box.column.left);
   expect(box.dock.right).toBe(box.column.right);
 
-  // 胶囊 44 = 6 + 32 + 6；开关与发送同高 32，且都落在胶囊内部
-  expect(box.pill.height).toBe(44);
+  // 胶囊默认两行：胶囊高 = 6 + textarea 两行 + 6；textarea 至少两行（≥40px），
+  // 且胶囊与 textarea 的高差恒为 12（上下 padding 5+5 + 边框 1+1）。
+  // 用相对断言不写死行高，避免换字体/行高令牌时误红。
+  expect(box.field.height).toBeGreaterThanOrEqual(40);
+  expect(box.pill.height - box.field.height).toBe(12);
   expect(box.thinking.height).toBe(32);
   expect(box.send.height).toBe(32);
   expect(box.thinking.left).toBeGreaterThan(box.pill.left);
@@ -434,6 +441,11 @@ test("页头与对话列同轴、列宽 880、输入区单胶囊（2026-12 比�
   expect(box.thinking.bottom).toBeLessThanOrEqual(box.pill.bottom);
   // 开关在左、发送在右（顺序被样式或 DOM 改动打乱时这里先红）
   expect(box.thinking.right).toBeLessThan(box.send.left);
+  // 模型选择器贴发送按钮在右侧（2026-12-20「别都堆在左边」）：
+  // 模型在开关右侧、发送左侧，二者水平相邻（中间只隔 6px gap）。
+  expect(box.model.left).toBeGreaterThan(box.thinking.right);
+  expect(box.model.right).toBeLessThanOrEqual(box.send.left);
+  expect(box.send.left - box.model.right).toBeLessThanOrEqual(10);
 
   // 有对话时消息贴底（不再悬在页面上半部、与输入框隔一整屏空白）
   await page.getByPlaceholder(/Enter 发送/).fill("现在市场温度是多少?");
@@ -519,7 +531,7 @@ test("输入区悬停只在胶囊边框上表达：内层 textarea 不得再描�
  * 2026-12-18 用户反馈「输入的问题量大时输入框畸变」：旧实现一行 flex + 贴底，
  * textarea 长高后开关/发送吊在胶囊底边、滚动条带箭头、文字被挤成窄列。
  * 判据只量几何：多行时切成两行卡片（文本独占第一行、工具条第二行），
- * 圆角从 pill 降为 md；清空后又回到 44px 胶囊。
+ * 圆角从 pill 降为 md；清空后又回到默认两行胶囊（2026-12-20 起默认两行）。
  */
 test("多行输入切成两行卡片，不再挤成畸形胶囊", async ({
   page,
@@ -569,10 +581,16 @@ test("多行输入切成两行卡片，不再挤成畸形胶囊", async ({
   await ta.fill("");
   await expect(pill).not.toHaveClass(/chat-input-pill--multiline/);
   const single = await page.evaluate(() => {
-    const r = document
-      .querySelector(".chat-input-pill")!
-      .getBoundingClientRect();
-    return Math.round(r.height);
+    const pillEl = document.querySelector(".chat-input-pill")!;
+    const fieldEl = document.querySelector(
+      ".chat-input-pill textarea"
+    ) as HTMLElement;
+    return {
+      pill: Math.round(pillEl.getBoundingClientRect().height),
+      field: Math.round(fieldEl.getBoundingClientRect().height)
+    };
   });
-  expect(single).toBe(44);
+  // 清空后回到默认两行胶囊（非单行 44px）：textarea ≥40px、胶囊 − textarea = 12。
+  expect(single.field).toBeGreaterThanOrEqual(40);
+  expect(single.pill - single.field).toBe(12);
 });

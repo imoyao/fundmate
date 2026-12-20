@@ -150,7 +150,9 @@ const moreOpen = ref(false);
   display: flex;
   flex-direction: column;
   gap: var(--space-compact);
-  padding: clamp(8px, 3vh, 32px) 0 var(--space-standard);
+
+  /* 上内边距上限从 32px 收到 16px：配合页头 48→24px 一起收紧空态顶部留白。 */
+  padding: clamp(8px, 3vh, 16px) 0 var(--space-standard);
 }
 
 .chat-hero__intro {

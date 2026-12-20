@@ -96,6 +96,10 @@
   align-self: stretch;
   padding-inline: 0;
   margin-inline: 0;
+
+  /* 全局 PageHeaderBar 自带 --space-section(48px) 下边距；空态能力目录 + 输入 dock
+     已把一屏撑满，这里收到 24px 把空间还给正文（2026-12-20 UI 打磨）。 */
+  margin-bottom: var(--space-standard);
 }
 
 .agent-body {

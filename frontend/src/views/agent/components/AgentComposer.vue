@@ -19,7 +19,7 @@
         @ask="(question, key) => emit('ask', question, key)"
       />
 
-      <!-- 唯一的形状：胶囊。内部从左到右 = 能力 / 开关 / 输入 / 发送 -->
+      <!-- 唯一的形状：胶囊。内部从左到右 = 能力 / 开关 / 输入 / 模型 / 发送（2026-12-20 模型移到发送侧） -->
       <div
         class="chat-input-pill"
         :class="{ 'chat-input-pill--multiline': multiline }"
@@ -51,6 +51,20 @@
           深度思考
         </button>
 
+        <el-input
+          ref="taRef"
+          v-model="model"
+          class="chat-input-field"
+          type="textarea"
+          :rows="2"
+          :autosize="{ minRows: 2, maxRows: 6 }"
+          placeholder="问持仓、收益或交易，Enter 发送，Shift+Enter 换行"
+          aria-label="向账本精灵提问"
+          @keydown="onKeydown"
+        />
+
+        <!-- 模型选择器贴发送按钮放右侧（2026-12-20「别都堆左边」）：
+             flex 里输入 flex:1 吃中间；多行卡片里它自动落 gap 格（send 左侧）。 -->
         <AgentModelSelect
           :selection="modelSelection"
           :current-label="modelLabel"
@@ -59,18 +73,6 @@
           :saving="modelSaving"
           @select="p => emit('select-model', p)"
           @open-settings="emit('open-model-settings')"
-        />
-
-        <el-input
-          ref="taRef"
-          v-model="model"
-          class="chat-input-field"
-          type="textarea"
-          :rows="1"
-          :autosize="{ minRows: 1, maxRows: 6 }"
-          placeholder="问持仓、收益或交易，Enter 发送，Shift+Enter 换行"
-          aria-label="向账本精灵提问"
-          @keydown="onKeydown"
         />
 
         <el-button

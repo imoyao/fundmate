@@ -5,53 +5,81 @@
  * 开关贴到胶囊底边，左上留出一大片空，Windows 原生滚动条还带上下箭头——
  * 截图里就成了圆角被切、文字被挤、按钮悬在边上的畸形框。
  *
- * 判据用 textarea 的真实高度（scrollHeight 对单行行高），不数 \n：长句自动
- * 折行也算多行，这时候切成「第 1 行纯文本 / 第 2 行工具条」的卡片布局。
+ * 判据用 textarea 的真实高度（scrollHeight 对「默认行数 × 行高」），不数 \n：
+ * 长句自动折行也算多行，这时候切成「第 1 行纯文本 / 第 2 行工具条」的卡片布局。
+ * 2026-12-20 默认行数从 1 提到 2（胶囊默认两行），基线同步改成 2×行高，
+ * 否则空态那两行本身就满足「超过 1 行」而被误判成多行卡片。
  *
  * 回退带迟滞：进入多行后只要还有换行、或文字仍长（≥30 字）就保持卡片形态，
  * 避免「窄列折行→切宽→不折行→切回窄→再折行」的布局抖动。
  *
+ * ⚠️ 2026-12-20：判定只由**内容变化**驱动，刻意不用 ResizeObserver。
+ * 原因：切 multiline 会把 textarea 从 flex 胶囊（宽 ~873px）换成 grid 卡片
+ * （宽 ~1148px），宽度变化又改变折行与 scrollHeight，ResizeObserver 随即再次
+ * 触发 measure —— 形成「尺寸→判定→改尺寸」的反馈环。语音输入法整段替换、
+ * 逐字高频修正、偶发瞬时清空，正好不断制造尺寸变化，触发可见的布局闪烁，
+ * 而手动输入慢且稳不复现、截图也抓不到瞬态。改为 watch(value) + nextTick：
+ * 等 autosize 按新内容调好高度后量一次；布局变化不再回喂判定，环被打断。
+ *
  * 抽成模块而不是留在 .vue：AgentComposer.vue 已到 393/400 行门禁边缘。
  */
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 import type { Ref } from "vue";
 
 type TextareaRef = { textarea?: HTMLTextAreaElement } | null;
+
+/** 默认胶囊行数：textarea 的 rows/minRows 与此保持一致。 */
+export const DEFAULT_ROWS = 2;
+/** 进入多行后保持卡片形态的最少字数（回退迟滞）。 */
+export const HOLD_CHARS = 30;
+/** 判定「超过默认行数」时给 scrollHeight 的容差（px），吞掉亚像素抖动。 */
+export const WRAP_TOLERANCE_PX = 12;
+
+/**
+ * 纯判定：给定当前内容、实际 scrollHeight 与行高，是否该用多行卡片。
+ * 抽成纯函数供 vitest 钉住迟滞语义，composable 只负责读 DOM 与调度。
+ *
+ * - 含换行 → 恒为多行（用户显式分行，必然是长输入）；
+ * - 已在多行 → 只要还有 ≥HOLD_CHARS 字就保持（迟滞，防临界抖动）；
+ * - 否则 → scrollHeight 超过「默认行数 × 行高 + 容差」才进入。
+ */
+export function shouldUseMultiline(
+  text: string,
+  scrollHeight: number,
+  lineHeight: number,
+  current: boolean
+): boolean {
+  if (text.includes("\n")) return true;
+  if (current) return text.trim().length >= HOLD_CHARS;
+  return scrollHeight > lineHeight * DEFAULT_ROWS + WRAP_TOLERANCE_PX;
+}
 
 export function useComposerMultiline(
   value: Ref<string>,
   taRef: Ref<TextareaRef>
 ) {
   const multiline = ref(false);
-  let observer: ResizeObserver | null = null;
+  let disposed = false;
 
-  function measure(): void {
+  async function measure(): Promise<void> {
+    // 等 autosize 依据新内容把 textarea 高度调好再量，避免读到旧高度。
+    await nextTick();
+    if (disposed) return;
     const ta = taRef.value?.textarea;
     if (!ta) return;
     const lineHeight = parseFloat(getComputedStyle(ta).lineHeight) || 20;
-    // 单行 scrollHeight = 行高 + 上下 padding（token 是 4px×2）；留 4px 容差，
-    // 免得亚像素抖动让胶囊在两态之间来回跳。
-    const wraps = ta.scrollHeight > lineHeight + 12;
-    const text = value.value;
-    multiline.value =
-      text.includes("\n") ||
-      (multiline.value ? text.trim().length >= 30 : wraps);
+    multiline.value = shouldUseMultiline(
+      value.value,
+      ta.scrollHeight,
+      lineHeight,
+      multiline.value
+    );
   }
 
-  function observe(): void {
-    observer?.disconnect();
-    const ta = taRef.value?.textarea;
-    if (!ta || typeof ResizeObserver === "undefined") return;
-    observer = new ResizeObserver(measure);
-    observer.observe(ta);
-    measure();
-  }
-
-  onMounted(observe);
-  watch(taRef, observe);
+  // 只由内容变化驱动：布局（宽度/高度）变化不再回喂判定，切断反馈环。
+  watch(value, measure, { flush: "post" });
   onBeforeUnmount(() => {
-    observer?.disconnect();
-    observer = null;
+    disposed = true;
   });
 
   return { multiline };
