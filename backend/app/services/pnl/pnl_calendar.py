@@ -94,8 +94,14 @@ from app.domains.price_history.models import PriceHistory
 from app.domains.transactions.models import Transaction
 from app.services.asset_class import CLASS_ORDER, class_of_position
 from app.services.pnl import pnl_snapshot_store
+from app.services.pnl.pnl_cash_leg import (
+    CashLeg,
+    apply_day_net_worth,
+    cash_leg_for_scope,
+)
 from app.services.pnl.pnl_cleared_residual import ResidualBook, cleared_residual_day
 from app.services.pnl.pnl_fees import fee_delta_cents
+from app.services.pnl.pnl_price_presence import _coverage, _price_code_sets, _price_presence
 from app.services.pnl.pnl_service import (
     _DIVEST_TXN_TYPES,
     _INVEST_TXN_TYPES,
@@ -836,100 +842,6 @@ def _fresh_window_start() -> dt.date:
     return now_shanghai().date() - dt.timedelta(days=PRICE_FRESH_DAYS)
 
 
-def _price_code_sets(decision_positions: List[Position]) -> Tuple[set, set]:
-    """按场所拆出要查的基金代码 / 场内代码（判定集是家庭级全量）。"""
-    otc_codes: set = set()
-    ex_symbols: set = set()
-    for p in decision_positions:
-        symbol = (p.symbol or '').strip()
-        if not symbol:
-            continue
-        venue = venue_of_row(symbol, p.asset_type)
-        if venue == OTC:
-            otc_codes.add(symbol)
-        elif venue == EXCHANGE:
-            ex_symbols.add(symbol)
-    return otc_codes, ex_symbols
-
-
-def _price_presence(
-    db: Session,
-    decision_positions: List[Position],
-    start: dt.date,
-    end: dt.date,
-) -> Tuple[set, Optional[dt.date]]:
-    """`(整段无价格序列的持仓 id 集合, 区间内最新价格日)`。
-
-    窗口 = `[start - 1, end]`，与现算取价的 `scan_start..end` **逐字一致**——
-    `no_price_ids` 的语义是「这段窗口内有无价格序列」，窗口一变答案就变。
-
-    **为什么不复用 `price_series` 推导**（#1926）：物化读只取尾段的价格行，
-    前段的 `price_series` 对它是空的；拿它推会让同一个问题在「缓存命中」与
-    「缓存未命中」时给出不同答案。等价性是一行恒等式::
-
-        bool(fund_nav.get(code))  ⟺  该代码在窗口内有行  ⟺  MAX(date) 组存在
-
-    只回 `code -> MAX(date)` 一行/代码，走 `(fund_code, date)` / `(symbol, trade_date)`
-    唯一索引，成本 O(代码数) 而非 O(代码数 × 天数)——所以缓存全命中时，
-    `coverage` / `latest_price_date` 这两个区间级字段仍能廉价算出来，
-    不必为了诊断字段把全量价格行再拉一遍。
-    """
-    decision_start = start - dt.timedelta(days=1)
-    otc_codes, ex_symbols = _price_code_sets(decision_positions)
-
-    otc_latest: Dict[str, dt.date] = {}
-    if otc_codes:
-        otc_latest = dict(
-            db.query(DailyWorth.fund_code, func.max(DailyWorth.date))
-            .filter(
-                DailyWorth.fund_code.in_(otc_codes),
-                DailyWorth.date >= decision_start,
-                DailyWorth.date <= end,
-            )
-            .group_by(DailyWorth.fund_code)
-            .all()
-        )
-    ex_latest: Dict[str, dt.date] = {}
-    if ex_symbols:
-        ex_latest = dict(
-            db.query(PriceHistory.symbol, func.max(PriceHistory.trade_date))
-            .filter(
-                PriceHistory.symbol.in_(ex_symbols),
-                PriceHistory.trade_date >= decision_start,
-                PriceHistory.trade_date <= end,
-            )
-            .group_by(PriceHistory.symbol)
-            .all()
-        )
-
-    no_price_ids: set = set()
-    latest: Optional[dt.date] = None
-    for p in decision_positions:
-        symbol = (p.symbol or '').strip()
-        venue = venue_of_row(symbol, p.asset_type)
-        if venue == OTC:
-            matched = otc_latest.get(symbol)
-        elif venue == EXCHANGE:
-            matched = ex_latest.get(symbol)
-        else:
-            matched = None
-        if matched is None:
-            no_price_ids.add(p.id)
-        elif latest is None or matched > latest:
-            latest = matched
-    return no_price_ids, latest
-
-
-def _coverage(positions: List[Position], no_price_ids: set) -> dict:
-    """按本作用域自己的持仓报覆盖率（`no_price_ids` 是家庭级全集，须按持仓过滤）。"""
-    unpriced = sum(1 for p in positions if p.id in no_price_ids)
-    return {
-        'total_positions': len(positions),
-        'priced_positions': len(positions) - unpriced,
-        'unpriced_positions': unpriced,
-    }
-
-
 def _row_meta(row) -> dict:
     """物化行 → 与现算结果同构的中间形态（整数分 / 整数基点）。"""
     return {
@@ -1066,10 +978,27 @@ def build_daily_pnl_series(
     latest_price_date = latest_dt.isoformat() if latest_dt else None
     # as-of 份额/流水在此取一次：全量命中路径也要用 `first_txn_date`，留在 `_compute_days` 里取会白查一次。
     shares, txns = memoized(db, ('shares', family_id, end), lambda: _as_of_shares(db, family_id, end))
+    # D98 现金腿：区间前一天的余额是 range_rate 的分母成分 ⇒ 窗口前扩一天。
+    cash_leg = memoized(
+        db,
+        ('cash-leg', family_id, ledger_id, portfolio_id, start, end),
+        lambda: cash_leg_for_scope(db, family_id, ledger_id, portfolio_id, start - dt.timedelta(days=1), end),
+    )
 
     def _recompute(loop_start: dt.date):
         return _compute_days(
-            db, family_id, positions, decision_positions, start, end, ledger_id, loop_start, no_price_ids, shares, txns
+            db,
+            family_id,
+            positions,
+            decision_positions,
+            start,
+            end,
+            ledger_id,
+            loop_start,
+            no_price_ids,
+            shares,
+            txns,
+            cash_leg=cash_leg,
         )
 
     baseline_day = start - dt.timedelta(days=1)
@@ -1098,6 +1027,7 @@ def build_daily_pnl_series(
         computed_by_date=computed_by_date,
         metas=metas,
         recomputed=recomputed,
+        cash_leg=cash_leg,
     )
 
 
@@ -1142,6 +1072,7 @@ def _daily_payload(
     computed_by_date: Dict[dt.date, dict],
     metas: Dict[dt.date, dict],
     recomputed: int,
+    cash_leg: Optional[CashLeg] = None,
 ) -> dict:
     """拼最终 payload：区间合计 / 收益率 / 覆盖率诊断 / 「投资以来」起点。"""
     total_cents = sum(int(Decimal(str(d['daily_pnl'])) * 100) for d in days if d['daily_pnl'] is not None)
@@ -1153,9 +1084,11 @@ def _daily_payload(
     baseline_meta = computed_by_date.get(baseline_day, metas.get(baseline_day))
     range_baseline = None if baseline_meta is None else baseline_meta['net_worth_cents']
     has_computable = _has_computable_days(days)
+    # D98 ⑤：基线日现金不可知（无现金行 / 早于 start_date）⇒ range_rate 必须 None
+    baseline_cash_ok = cash_leg is None or cash_leg.balance(baseline_day) is not None
     range_rate = (
         round(total_cents / abs(range_baseline) * 100, 2)
-        if has_computable and range_baseline not in (None, 0)
+        if has_computable and baseline_cash_ok and range_baseline not in (None, 0)
         else None
     )
 
@@ -1323,7 +1256,8 @@ def _value_positions(
             cost = int(Decimal(cost) * Decimal(str(rate)))
         level = market_value - cost + state['realized'] - state['fee_cum']
         day_total_pnl += level
-        day_net_worth += market_value + state['realized']
+        # D98：净资产 = Σ市值 + 现金（现金腿在日循环里并入）；不再 `+ Σrealized`
+        day_net_worth += market_value
         day_valued_count += 1
         # 建仓日成本可用时照常计入当日差分；只有成本缺失才剔除。
         opening_uncosted = state['is_opening'] and not _has_usable_cost(pos)
@@ -1520,8 +1454,12 @@ def _emit_day(
     day_valued_count,
     day_net_worth,
     prev_net_worth,
+    prev_cash_ok=True,
 ):
-    """归因折叠 + 存储形态行/分桶条目构造（调用方负责 append 与写 dict）。"""
+    """归因折叠 + 存储形态行/分桶条目构造（调用方负责 append 与写 dict）。
+
+    `prev_cash_ok`（D98 ⑤）：前一日现金腿不可知 ⇒ `rate` 回 None（不造分母）。
+    """
     if collect and day >= loop_start and daily_pnl is not None:
         attribution['days'] += 1
         if not forced_zero:
@@ -1531,9 +1469,9 @@ def _emit_day(
                 pos_pnl[pid] = pos_pnl.get(pid, 0) + diff
 
     rate_pct = None
-    if daily_pnl is not None and prev_net_worth not in (None, 0):
+    if prev_cash_ok and daily_pnl is not None and prev_net_worth not in (None, 0):
         rate_pct = round(daily_pnl / abs(prev_net_worth) * 100, 2)
-    net_worth_cents = None if day_valued_count == 0 and state_code != STATE_NO_POSITION else day_net_worth
+    net_worth_cents = day_net_worth
 
     row = {
         'date': day.isoformat(),
@@ -1606,11 +1544,13 @@ class _DayLoopState:
     同时保证「哪些状态跨日」在类定义处一眼可见。
     """
 
-    def __init__(self, *, split: bool, collect: bool):
+    def __init__(self, *, split: bool, collect: bool, cash_leg=None):
         self.split = split
         self.collect = collect
+        self.cash_leg = cash_leg  # D98 每日现金余额（None=未接入）
         self.prev_total_pnl: Optional[int] = None
         self.prev_net_worth: Optional[int] = None
+        self.prev_cash_ok: bool = True  # D98 ⑤：前一日现金腿不可知 ⇒ 当日 rate 回 None
         # 归因差分基准：与 prev_total_pnl **同一推进条件**冻结 / 前进
         self.prev_level: Dict[int, int] = {}
         self.prev_class_level: Dict[str, int] = {}
@@ -1726,6 +1666,8 @@ def _compute_one_day(
         day_missing_ids=day_missing_ids,
     )
 
+    day_net_worth = apply_day_net_worth(day_net_worth, day_valued_count, state_code, state.cash_leg, day)
+
     row, breakdown, net_worth_cents = _emit_day(
         day=day,
         daily_pnl=daily_pnl,
@@ -1753,8 +1695,11 @@ def _compute_one_day(
         day_valued_count=day_valued_count,
         day_net_worth=day_net_worth,
         prev_net_worth=state.prev_net_worth,
+        prev_cash_ok=state.prev_cash_ok,
     )
 
+    # 现金腿可知性与 prev_net_worth 同一推进条件（否则 rate 分子分母来自两天）
+    advances = trading_today or state.prev_total_pnl is None or day_opening
     _freeze_day_baselines(
         state=state,
         trading_today=trading_today,
@@ -1762,6 +1707,8 @@ def _compute_one_day(
         day_total_pnl=day_total_pnl,
         net_worth_cents=net_worth_cents,
     )
+    if advances:
+        state.prev_cash_ok = state.cash_leg is None or state.cash_leg.balance(day) is not None
     return row, breakdown
 
 
@@ -1846,6 +1793,7 @@ def _compute_days(
     class_breakdown: Optional[dict] = None,
     bucket_of: Optional[Callable[[Position], Optional[str]]] = None,
     bucket_keys: Optional[Iterable[str]] = None,
+    cash_leg=None,
 ) -> List[dict]:
     """现算 `[loop_start, end]` 并返回**存储形态**（整数分 / 整数基点，供 `save_days`）。
 
@@ -1903,7 +1851,7 @@ def _compute_days(
     # 保证「没有当日值但有前值」的桶也写出正确的差分（卖出 / 清仓当日）。
     emit_keys = tuple(bucket_keys) if bucket_keys is not None else tuple(CLASS_ORDER)
 
-    state = _DayLoopState(split=split, collect=collect)
+    state = _DayLoopState(split=split, collect=collect, cash_leg=cash_leg)
     days: List[dict] = []
     day = scan_start
     while day <= end:

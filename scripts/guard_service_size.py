@@ -1155,12 +1155,15 @@ BASELINE: dict[str, dict[str, int]] = {
     # 与 payload 拼装拆成 `_materialized_metas` / `_daily_payload`；按 --report 实测
     # max_func 247→165、max_cc 28→22，lines 2293→2373 为 5 个新函数签名 + 状态类的
     # 结构成本，非逻辑膨胀（124 项盈亏测试全绿）。
-    "backend/app/services/pnl/pnl_calendar.py": {'lines': 2373, 'max_func': 165, 'max_cc': 22},
+    # 2026-12-20 D98 现金腿（源 #3039）：新增叶子 `pnl_cash_leg` / `pnl_price_presence` /
+    # `pnl_cash_invalidation` / `pnl_snapshot_invalidation`（均走 NEW_FILE_LIMITS），
+    # 本文件只留接线 ⇒ 净减（2373→2323 / 491→393）。按 --report 收紧。
+    "backend/app/services/pnl/pnl_calendar.py": {'lines': 2321, 'max_func': 165, 'max_cc': 22},
     "backend/app/services/pnl/pnl_cleared_residual.py": {'lines': 113, 'max_func': 18, 'max_cc': 5},
     "backend/app/services/pnl/pnl_fees.py": {'lines': 97, 'max_func': 17, 'max_cc': 6},
     "backend/app/services/pnl/pnl_service.py": {'lines': 211, 'max_func': 36, 'max_cc': 7},
     "backend/app/services/pnl/pnl_settle.py": {'lines': 34, 'max_func': 11, 'max_cc': 3},
-    "backend/app/services/pnl/pnl_snapshot_store.py": {'lines': 491, 'max_func': 61, 'max_cc': 22},
+    "backend/app/services/pnl/pnl_snapshot_store.py": {'lines': 392, 'max_func': 61, 'max_cc': 14},
     "backend/app/services/portfolio_service.py": {'lines': 520, 'max_func': 118, 'max_cc': 19},
     # 2026-12-16 #IA 三档作用域：_collect_rows 接 scope 唯一出口，docstring 收紧，
     # 624→610（max_func 163 未变 / max_cc 未变）。按 --report 收紧，只减不增。

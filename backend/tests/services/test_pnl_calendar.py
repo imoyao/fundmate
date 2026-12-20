@@ -880,12 +880,42 @@ def test_建仓前整月的期间状态是无持仓(db, make_position, make_tran
 # ─────────────────────────────────────────────────────────────────────────────
 
 
+def _seed_cross_month_cash(db):
+    """种一行 0 余额现金（D98：没有现金行时 `rate` / `range_rate` 必须回 None）。
+
+    本用例断言的是「区间收益率 = 18.18%」，前提是分母里有现金这一项；0 余额
+    不改变任何数值，只把「现金未知」变成「现金已知且为 0」。
+    """
+    from app.core.asset_types import MAJOR_CATEGORY_CASH
+    from app.domains.assets.models import Asset
+
+    if (
+        db.query(Asset)
+        .filter(Asset.family_id == 1, Asset.major_category == MAJOR_CATEGORY_CASH, Asset.ledger_id.is_(None))
+        .first()
+    ):
+        return
+    db.add(
+        Asset(
+            family_id=1,
+            major_category=MAJOR_CATEGORY_CASH,
+            name='测试现金',
+            amount=0,
+            currency='CNY',
+            status='active',
+            start_date=dt.date(2020, 1, 1),
+        )
+    )
+    db.commit()
+
+
 def _seed_跨月收益(db, make_position, make_transaction):
     """1/28 建仓 → 1/29、1/30 各 +100 → 2/2 再 +100（中间靠前值回填）。
 
     末次净值 2/2，故只查到 2/9（≤ _STALE_CARRY_DAYS），避免测到「回填窗口耗尽」的
     另一回事上。
     """
+    _seed_cross_month_cash(db)
     pos = make_position(symbol='000031', name='跨月基金', quantity=1000, avg_price=1.0, asset_type='fund')
     make_transaction(
         position_id=pos.id,
