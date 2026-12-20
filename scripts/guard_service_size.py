@@ -848,7 +848,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # REST_DAY_JOB_NAMES 一条，1459→1486。max_func/max_cc 未变。同 PR 已把指数检索下沉到
     # services/index_search.py，services 层总体净减。纯接线（抓取/去重/白名单保留全在
     # jobs/index_catalog_job.py）。
-    "backend/app/services/daily_scheduler.py": {'lines': 1486, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-20 万得系详情页填充：新增 index_wind_profile 月度 job 的常量 / 默认值 /
+    # 模板 / 休市照跑登记（注册类改动，无法下沉；与 index_catalog 同类先例）。
+    "backend/app/services/daily_scheduler.py": {'lines': 1507, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -1020,7 +1022,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-19 #1767 详情页首屏锚点：compute_period_returns 补 close / day_change_pct，
     # 按 --report 实测回写 411→426 / max_func 69→82 / max_cc 14→15。新增的是首屏「最新点位 +
     # 当日涨跌」这两个字段的计算与 docstring，纯增量、非职责膨胀（同一函数内计算）。
-    "backend/app/services/index_metrics.py": {'lines': 426, 'max_func': 82, 'max_cc': 15},
+    # 2026-12-20 万得系详情页收益填充：三段抓取下沉到 index_local_daily，
+    # 本文件只留一次委托调用 + 测试 monkeypatch 锚点 import，426→421（净减）。
+    "backend/app/services/index_metrics.py": {'lines': 421, 'max_func': 82, 'max_cc': 15},
     "backend/app/services/index_percentile.py": {'lines': 78, 'max_func': 36, 'max_cc': 12},
     # 2026-12-20：官方估值「最近一条非空行」回落逻辑下沉到
     # services/index_valuation_lookup.py（原内联使 lines 191 / max_func 84 /
@@ -1381,7 +1385,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # max_func/max_cc 未变。纯接线，按 --report 实测回写。
     # 2026-12-18 自选提醒扫描（源 CNB #1684）：import 1 行 + _register_local_jobs 注册 1 行
     # + 执行计划 1 项，911→919。max_func/max_cc 未变。纯接线，按 --report 实测回写。
-    "backend/app/services/sync/orchestrator.py": {'lines': 919, 'max_func': 116, 'max_cc': 8},
+    # 2026-12-20 万得系详情页填充：注册 index_wind_profile（import + job 注册 +
+    # _JOB_ORDER 接线，注册类改动无法下沉）；__init__ 116→119。
+    "backend/app/services/sync/orchestrator.py": {'lines': 924, 'max_func': 119, 'max_cc': 8},
     "backend/app/services/sync/pinyin_utils.py": {'lines': 28, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/sync/snapshot.py": {'lines': 340, 'max_func': 83, 'max_cc': 16},
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},

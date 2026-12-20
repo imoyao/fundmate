@@ -107,6 +107,9 @@ ENV_POSITION_PRICE_ENABLED = 'SCHEDULER_POSITION_PRICE_ENABLED'
 ENV_POSITION_PRICE_CRON = 'SCHEDULER_POSITION_PRICE_CRON'
 ENV_INDEX_DAILY_ENABLED = 'SCHEDULER_INDEX_DAILY_ENABLED'
 ENV_INDEX_DAILY_CRON = 'SCHEDULER_INDEX_DAILY_CRON'
+# 万得系指数档案（发布机构/基期/基点/成份数）：补详情页「发布日期/样本数」空壳。
+ENV_INDEX_WIND_PROFILE_ENABLED = 'SCHEDULER_INDEX_WIND_PROFILE_ENABLED'
+ENV_INDEX_WIND_PROFILE_CRON = 'SCHEDULER_INDEX_WIND_PROFILE_CRON'
 # 指数名录（#3817）：此前只登记在 _NOT_SCHEDULED（「月度 / 手动」），实际从无自动执行——
 # 实测本地库停在 2026-09-12，而万得静态名录 #2217 于 2026-10-16 合入，三个月无人回填，
 # 「搜不到万得指数」由此而来。准静态不等于可以不跑，故给月度 cron 真正排期。
@@ -268,6 +271,11 @@ DEFAULT_POSITION_PRICE_CRON = '15 22 * * *'
 # A 股 15:00 收盘、腾讯日线盘后即出，排在 17:30 场内日线之后、20:00 温度计之前：
 # 与两者都无依赖关系，只是错开 DB 会话与外部请求窗口（同一出口同时打两路易成突发指纹）。
 DEFAULT_INDEX_DAILY_CRON = '0 18 * * *'
+# 万得系指数档案：**每月一次，不进每日**。发布机构/基期/基点几乎不变，成份数按季度
+# 调样，日更等于每天打 18 次 Wind MCP 换同一批数据（额度是真实成本）。排在指数名录
+# （每月 1 日 03:30）之后 5 分钟：名录重建新增/下架的万得码，下一次档案补取即覆盖。
+# 月度触发日撞周末/节假日照跑（与 index_catalog 同口径，见 REST_DAY_JOB_NAMES）。
+DEFAULT_INDEX_WIND_PROFILE_CRON = '35 3 1 * *'
 # 指数名录（#3817）：**每月一次，不进每日**。名录是三源（新浪 / 中证 / 国证）+ 万得静态行
 # 的整体重建，条目日变更量极小（新发指数按周/月出），每日跑等于每天打三次上游换同一批数据；
 # 但「准静态」不等于「不用跑」——它此前只登记在 _NOT_SCHEDULED，结果三个月无人执行，
@@ -494,6 +502,17 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         DEFAULT_INDEX_DAILY_CRON,
         None,
         '指数日线（万得系 + 交易所宽基，增量自愈；#275 / #861）',
+    ),
+    (
+        # 万得系指数档案：target_kind=None——目标池是 index_catalog 里 source='wind'
+        # 的条目（job 自己查），与持仓/自选无关。尚缺 Token 时 job 记 degraded 跳过，
+        # 不制造假故障。月度覆盖快照（基期/基点/成份数变化极慢），排在名录重建之后。
+        'index_wind_profile',
+        ENV_INDEX_WIND_PROFILE_ENABLED,
+        ENV_INDEX_WIND_PROFILE_CRON,
+        DEFAULT_INDEX_WIND_PROFILE_CRON,
+        None,
+        '万得系指数档案（发布机构/基期/基点/成份数，补详情页空壳）',
     ),
     (
         # 指数名录（#3817）：target_kind=None——目标池是三源 + 万得静态名录的**全量重建**，
@@ -1072,6 +1091,8 @@ REST_DAY_JOB_NAMES: frozenset = frozenset(
         # 要等 2 个月才有下一次窗口（「月度 / 手动」三个月没人跑就是这么漂的）。
         # 名录重建幂等（整体覆盖 + 白名单快照回填 + 三源全空跳过），休市照跑。
         'index_catalog',
+        # 万得系指数档案同月度 1 日，触发日撞周末需照跑（否则要等 2 个月）。
+        'index_wind_profile',
     }
 )
 

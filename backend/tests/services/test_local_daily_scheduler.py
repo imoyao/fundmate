@@ -69,6 +69,8 @@ class TestLoadConfig:
             'hk_security',
             'price_history',
             'index_daily',
+            # 万得系指数档案（月度）：补详情页「发布日期/样本数」空壳
+            'index_wind_profile',
             # #3817：指数名录整体重建（月度），搜索/自选/详情页的引用底座
             'index_catalog',
             'position_price',
@@ -128,6 +130,7 @@ class TestLoadConfig:
         assert crons['nav_backfill'] == ds.DEFAULT_NAV_BACKFILL_CRON
         assert crons['price_history'] == ds.DEFAULT_PRICE_HISTORY_CRON
         assert crons['index_daily'] == ds.DEFAULT_INDEX_DAILY_CRON
+        assert crons['index_wind_profile'] == ds.DEFAULT_INDEX_WIND_PROFILE_CRON
         assert crons['index_catalog'] == ds.DEFAULT_INDEX_CATALOG_CRON
         assert crons['position_price'] == ds.DEFAULT_POSITION_PRICE_CRON
         assert crons['advisor_portfolio'] == ds.DEFAULT_ADVISOR_CRON
@@ -233,6 +236,8 @@ class TestLoadConfig:
             'hk_security',
             'price_history',
             'index_daily',
+            # 万得系指数档案：自有开关，不随 index_daily 一起关
+            'index_wind_profile',
             # #3817：指数名录整体重建（月度），搜索/自选/详情页的引用底座
             'index_catalog',
             'position_price',
@@ -302,6 +307,8 @@ class TestLoadConfig:
             'nav_backfill',
             # 港股名录补录有自有开关，不随 price_history 一起关；排在快照之前
             'hk_security',
+            # 万得系指数档案有自有开关，不随 index_daily 一起关
+            'index_wind_profile',
             # #3817：指数名录有自有开关，不随 index_daily 一起关
             'index_catalog',
             # #2817：上面关掉的是 advisor_portfolio，净值序列 job 有自己的开关，仍在列表里
@@ -580,6 +587,8 @@ class TestCatchUpTargets:
                 'blackhorse_candidate',
                 # #3817：指数名录月度重建——撞周末/节假日整日跳过要等 2 个月，且整体重建幂等
                 'index_catalog',
+                # 万得系指数档案同为月度 1 日，撞周末需照跑
+                'index_wind_profile',
             }
         )
         assert ds.runs_on_rest_day('price_history') is True
