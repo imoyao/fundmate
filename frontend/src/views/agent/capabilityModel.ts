@@ -6,7 +6,7 @@
  * /api/agent/capabilities/）是单一真源，本模块只做「展示与交互派生」，
  * **不新增任何能力名 / 问句硬编码**——新增能力只要进后端清单就自动可见。
  */
-import type { AgentCapability } from "@/api/agent";
+import type { AgentArgKind, AgentCapability } from "@/api/agent";
 
 /** 分组展示顺序（后端 group_labels 给名字，顺序在这里定；未知组排最后）。 */
 export const GROUP_ORDER = ["account", "fund", "macro", "analysis", "external"];
@@ -29,22 +29,68 @@ export function iconOf(cap: AgentCapability): string {
  * 派生「问一句」——点能力卡片后真正发出去的问题。
  *
  * 关键纪律：**参数在进入对话前就补齐**，绝不让 Agent 反问「查哪只基金」。
- * - inline 且给了 symbol：把标的编进问句（如「查 110011 的档案」）；
- * - inline 但没给 symbol：返回空串，调用方必须先就地填参（不能发出去）；
+ * - inline 且给了输入：把标的编进问句（如「查 110011 的档案」）；
+ *   输入可以是**名称**——换码由后端解析层负责（2026-12-20），前端只负责别拦人；
+ * - inline / text 但没给输入：返回空串，调用方必须先就地填参（不能发出去）；
+ * - text：用户输入原文就是问句（宏观/搜索类工具的参数是自由文本，拼模板只会更糟）；
  * - analysis（Skill）：「用<label>框架帮我分析我的持仓」，作用于对话中已有数据；
  * - 其余零参数：「我的<label>怎么样？」。
  */
 export function deriveAsk(cap: AgentCapability, symbol?: string): string {
   const label = cap.label.trim();
+  const input = (symbol || "").trim();
+  if (cap.arg_mode === "text") {
+    return input; // 自由文本：原话直通，不套模板
+  }
   if (cap.arg_mode === "inline") {
-    const code = (symbol || "").trim();
-    if (!code) return ""; // 缺标的：不可发送，调用方必须先收集
-    return `查 ${code} 的${label.replace(/（.*?）/g, "")}`;
+    if (!input) return ""; // 缺标的：不可发送，调用方必须先收集
+    return `查 ${input} 的${label.replace(/（.*?）/g, "")}`;
   }
   if (cap.group === "analysis") {
     return `用「${label}」框架帮我分析一下我的持仓`;
   }
   return `我的${label.replace(/（.*?）/g, "")}怎么样？`;
+}
+
+/** 槽位种类 → 输入框占位符（前端不再按工具名硬编码「6 位基金代码」）。 */
+const KIND_PLACEHOLDER: Record<AgentArgKind, string> = {
+  fund: "基金名称或代码，如 易方达蓝筹 / 110011",
+  manager: "基金经理姓名或代码，如 张坤",
+  index: "指数名称或代码，如 沪深300 / 000300",
+  stock: "股票名称或代码，如 贵州茅台 / 600519",
+  advisor: "投顾组合代码或名称，如 ZH032680",
+  opaque: "上游内部编号（先用该数据源自带的搜索换取）",
+  text: "输入要查询的内容"
+};
+
+/** 就地填参的控件说明（占位符 + 长度上限）；kind 缺省按旧 DTO 回落到 fund。 */
+export function inputSpecOf(cap: AgentCapability): {
+  kind: AgentArgKind;
+  placeholder: string;
+  maxlength: number;
+} {
+  const param = cap.arg_schema?.params?.[0];
+  const legacy: AgentArgKind =
+    cap.arg_schema?.symbol === "mgr_code" ? "manager" : "fund";
+  const kind: AgentArgKind = param?.kind ?? legacy;
+  // text 模式优先用后端给的参数说明当占位：那才是「该输入什么」的原话
+  const placeholder =
+    kind === "text" && param?.description
+      ? param.description
+      : (KIND_PLACEHOLDER[kind] ?? KIND_PLACEHOLDER.text);
+  return { kind, placeholder, maxlength: 60 };
+}
+
+/**
+ * 能不能发送：**只要求非空**。
+ *
+ * 旧实现用 `/^\d{6}$/` 拦发送，用户输入名称时按钮直接禁用——「用户被自己的输入
+ * 挡在门外」，是这次要修的核心交互缺陷。格式是否合规交给后端解析层：
+ * 它能换码、能给候选，比前端的正则知道得多。
+ */
+export function canSend(cap: AgentCapability, input?: string): boolean {
+  if (cap.arg_mode !== "inline" && cap.arg_mode !== "text") return true;
+  return Boolean((input || "").trim());
 }
 
 /**
@@ -69,12 +115,6 @@ export function connectPath(cap: AgentCapability): string {
 export function connectLabel(cap: AgentCapability): string {
   const name = cap.connection_name || cap.requires_connection || "";
   return name ? `需连接 ${name}` : "需连接";
-}
-
-/** 6 位基金代码 / MGR_ 经理码的轻量校验（就地填参时用，挡住明显畸形输入）。 */
-export function isValidSymbol(symbol: string): boolean {
-  const s = (symbol || "").trim();
-  return /^\d{6}$/.test(s) || /^MGR_\w+$/.test(s);
 }
 
 /**

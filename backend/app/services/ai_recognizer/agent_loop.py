@@ -644,7 +644,7 @@ def _build_agent_prompt(goal: str, session, state: SessionState, memory_rows: li
     lines.append(
         '判断顺序：'
         '① 用户最新一轮提问能由某个工具回答 → action=execute_tool，tool_name 必须直接回答该提问；'
-        '② 仅当缺执行所需的关键参数（基金代码 / 时间范围等）→ action=ask_clarification 并列出 missing_params；'
+        '② 缺关键参数（标的/时间）：给了名称就先 resolve_target 换代码、不要索要编码；确实没说是哪只才 ask_clarification 并列 missing_params；'
         '③ 没有工具能回答 → action=ask_clarification，missing_params 留空，并在 content 说明当前不支持该类问题。'
     )
     return '\n'.join(lines)
@@ -787,7 +787,7 @@ def _decide_and_execute(
     logger.warning('工具执行最终失败（已重试 2 次），name={}', ctx.tool_name)
     # 用户可见文案按 err_kind 分级：原始异常（含 SQL 语句 / 表名）只留在日志，
     # 因为它会被 persist() 永久写进会话历史，刷新后仍挂在对话里（2026-12-03 实测）
-    err = tool_errors.user_text(ctx.result.get('err_kind', tool_errors.INTERNAL))
+    err = tool_errors.final_text(ctx.result)
     _persist_reply(session, state, err)
     # 失败也按逐步落 trace：plan 的参数只在 _plan 里（见 write_failure_traces）
     plan_executor.write_failure_traces(

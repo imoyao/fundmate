@@ -35,8 +35,9 @@ def test_non_public_declaration_only_contains_real_tools():
     from app.services.ai_recognizer.tools_connector import CONNECTOR_TOOLS
     from app.services.ai_recognizer.tools_etf import ETF_TOOLS
     from app.services.ai_recognizer.tools_mcp import MCP_TOOLS
+    from app.services.ai_recognizer.tools_resolve import RESOLVE_TOOLS
 
-    whitelist = set(MCP_TOOLS) | set(ETF_TOOLS) | set(CONNECTOR_TOOLS)
+    whitelist = set(MCP_TOOLS) | set(ETF_TOOLS) | set(CONNECTOR_TOOLS) | set(RESOLVE_TOOLS)
     for name in declared_non_public():
         assert name in whitelist, f'{name} 被声明为非 public，但不在任何工具白名单里'
 

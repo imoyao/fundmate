@@ -68,12 +68,27 @@ def test_arg_mode_derived_from_schema():
     # 账户总览无必填参数 → none
     assert caps['get_assets_overview']['arg_mode'] == 'none'
     assert caps['get_assets_overview']['arg_schema'] == {}
-    # 基金档案需 fund_code → inline，且 symbol 标注为 fund_code
+    # 基金档案需 fund_code → inline，参数槽位是 fund（名称或代码都收）
     assert caps['get_fund_profile']['arg_mode'] == 'inline'
-    assert caps['get_fund_profile']['arg_schema'] == {'symbol': 'fund_code'}
+    assert caps['get_fund_profile']['arg_schema'] == {
+        'params': [
+            {'name': 'fund_code', 'kind': 'fund', 'required': True, 'description': '6 位基金代码，如 "110011"'},
+        ],
+        'symbol': 'fund_code',
+    }
     # Skill 是分析框架 → none
     assert caps['good-business']['arg_mode'] == 'none'
     assert caps['good-business']['requires_flag'] == 'SKILLS_ENABLED'
+
+
+def test_free_text_required_param_gets_text_mode():
+    """必填的是自由文本（question/query）时不能再要求输基金代码（2026-12-20 实测的旧形态）。"""
+    caps = {c['key']: c for c in cc.build_capability_catalog()}
+    for key, param in (('query_macro_indicator', 'question'), ('ttfund_search', 'query')):
+        cap = caps[key]
+        assert cap['arg_mode'] == 'text', key
+        assert cap['arg_schema']['symbol'] == param
+        assert [p['kind'] for p in cap['arg_schema']['params']] == ['text']
 
 
 def test_new_flags_cover_new_capabilities():
@@ -216,7 +231,9 @@ def test_mcp_whitelist_entries_appear_in_catalog_when_loaded(monkeypatch):
         assert cap['connection_name'] == '同花顺投资账本'
         assert cap['provider_name'] == '同花顺投资账本'
         assert cap['group'] == cc.GROUP_EXTERNAL
-        assert cap['arg_mode'] == 'inline', '参数从上游 schema 派生（scope 必填）'
+        # scope 是上游账户内码（NON_TARGET_PARAMS 已分类）：用户填不出来，
+        # 能力卡不该为它开输入框——由模型在对话里处理（2026-12-20 槽位化后的行为）。
+        assert cap['arg_mode'] == 'none', '非目标必填参数不再当作标的就地填参'
     finally:
         tools_mod.TOOLS_METADATA[:] = [m for m in tools_mod.TOOLS_METADATA if m['name'] not in tools_mcp.MCP_TOOLS]
         for name in tools_mcp.MCP_TOOLS:

@@ -377,6 +377,22 @@ export function clearAgentMemories() {
 }
 
 /**
+ * 就地填参的槽位种类（2026-12-20）：由后端按参数名派生。
+ * `text` = 自由文本（question/query…），其余是标的：用户说名称、后端换代码。
+ * `opaque` = 上游内部编号（本地无从推断），输入框只做提示。
+ */
+export type AgentArgKind =
+  "fund" | "manager" | "index" | "stock" | "advisor" | "opaque" | "text";
+
+export type AgentArgParam = {
+  name: string;
+  kind: AgentArgKind;
+  required?: boolean;
+  /** 后端给的参数说明（`text` 模式直接拿它当占位符）。 */
+  description?: string;
+};
+
+/**
  * Agent 能力条目（#3743）：后端单一真源 GET /api/agent/capabilities/ 的 DTO。
  * key 即真实可调用名（工具名 / Skill 名），展示名与触发词全部由后端派生。
  */
@@ -385,9 +401,13 @@ export type AgentCapability = {
   label: string;
   hint: string;
   group: string;
-  /** none=零参数点即发 / inline=需就地填标的 / context=当前页带参 */
-  arg_mode: "none" | "inline" | "context";
-  arg_schema: { symbol?: string };
+  /**
+   * none=零参数点即发 / inline=就地填标的（名称或代码） /
+   * text=就地填自由文本（输入原文即问句）/ context=当前页带参
+   */
+  arg_mode: "none" | "inline" | "text" | "context";
+  /** `symbol` 保留一个版本做兼容（= 首个待填参数名）；`params` 是新形状。 */
+  arg_schema: { symbol?: string; params?: AgentArgParam[] };
   triggers: string[];
   source: "tool" | "skill";
   boundary: string;

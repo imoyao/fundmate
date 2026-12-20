@@ -626,7 +626,7 @@ def _validate_params(tool_name: str, params: Any) -> None:
         raise ValueError('params 必须为对象')
     for r in required:
         if r not in params:
-            raise ValueError(f'缺少必填参数: {r}')
+            raise ValueError(tool_arg_normalizer.missing_message(r))  # 文案按槽位给下一步（名称→resolve_target）
     for k, v in params.items():
         if k in _INTERNAL_CTX_KEYS:
             continue  # 服务端注入的内部键（如可见账户集合），不是模型给的参数

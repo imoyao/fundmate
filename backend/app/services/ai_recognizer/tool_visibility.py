@@ -43,13 +43,18 @@ class ToolVisibility(str, Enum):
 
 @lru_cache(maxsize=1)
 def _declared() -> dict[str, ToolVisibility]:
-    """从三张工具 spec 表派生「非 public」映射（进程内缓存，单一真源的唯一读点）。"""
+    """从四张工具 spec 表派生「非 public」映射（进程内缓存，单一真源的唯一读点）。
+
+    第四张是 ``tools_resolve.RESOLVE_TOOLS``（2026-12-20）：``resolve_target`` 是
+    「工具的工具」，模型必须看得见、用户能力卡不该出现，正是 ``agent_only`` 的定义。
+    """
     from app.services.ai_recognizer.tools_connector import CONNECTOR_TOOLS
     from app.services.ai_recognizer.tools_etf import ETF_TOOLS
     from app.services.ai_recognizer.tools_mcp import MCP_TOOLS
+    from app.services.ai_recognizer.tools_resolve import RESOLVE_TOOLS
 
     out: dict[str, ToolVisibility] = {}
-    for tool_map in (MCP_TOOLS, ETF_TOOLS, CONNECTOR_TOOLS):
+    for tool_map in (MCP_TOOLS, ETF_TOOLS, CONNECTOR_TOOLS, RESOLVE_TOOLS):
         for name, spec in tool_map.items():
             vis = getattr(spec, 'visibility', ToolVisibility.PUBLIC)
             if vis is not ToolVisibility.PUBLIC:

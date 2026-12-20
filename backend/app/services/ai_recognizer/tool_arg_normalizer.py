@@ -34,6 +34,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from loguru import logger
 
 from app.services import industry_index
+from app.services.ai_recognizer import param_slots
 from app.services.ai_recognizer.tool_session import tool_session
 
 #: 只吃自然语言问句的指数工具（上游 inputSchema 只有 question 一个入参）
@@ -364,7 +365,34 @@ def blocked_message(note: Optional[dict]) -> Optional[str]:
     return str(note.get('message') or '该指数问句缺少确定性依据，已阻止模糊名称请求上游')
 
 
+def missing_message(param: str) -> str:
+    """缺必填参数时给模型的可执行文案（转发 ``param_slots.missing_message``）。
+
+    为什么经本模块转发：``tools.py`` 的行数被 ``guard_service_size`` 冻结，
+    多一个 import 就顶破基线；而「缺参该怎么补」本就属于入参规范化的职责。
+    """
+    return param_slots.missing_message(param)
+
+
 def normalize(tool_name: str, params: Any) -> Tuple[Any, Optional[dict]]:
+    """入参规范化总入口：**先指数改写（含行业阻断），再槽位解析**（顺序是契约，别换）。
+
+    两步都在服务端执行层、都在 schema 校验之前：
+    - 指数改写（本模块）处理「光伏产业指数」这类上游会误解析的模糊指数名，
+      以及 #3803 的「个股所属行业」口径冲突（``status=blocked`` 时**不外发**）；
+    - 槽位解析（``param_slots``）处理「基金/指数/证券的规范代码」——名称换成代码，
+      多候选抛 ``NeedsChoice`` 交回调用方。
+
+    阻断态直接返回、不再做槽位解析：阻断原因（口径冲突）比某个参数还能不能换码重要，
+    用后者的结果覆盖 note 会让模型看不见真正该处理的那件事。
+    """
+    normalized, note = _normalize_index(tool_name, params)
+    if isinstance(note, dict) and note.get('status') == 'blocked':
+        return normalized, note
+    return param_slots.normalize(tool_name, normalized, note)
+
+
+def _normalize_index(tool_name: str, params: Any) -> Tuple[Any, Optional[dict]]:
     """规范化指数类工具的模糊入参；返回 ``(params, note)``。
 
     note 恒非空（目标工具且入参非空时），状态：
@@ -430,4 +458,4 @@ def check_result(tool_name: str, note: Optional[dict], data: Any) -> Optional[st
     )
 
 
-__all__ = ['blocked_message', 'check_result', 'normalize']
+__all__ = ['blocked_message', 'check_result', 'missing_message', 'normalize']

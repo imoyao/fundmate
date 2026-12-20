@@ -102,6 +102,46 @@ def test_retry_hint_hides_sql_for_busy():
     assert '缺少必填参数' in hint
 
 
+# ── 多候选：不是失败，是「还差一个选择」──
+def test_needs_choice_failure_carries_candidates():
+    """``NeedsChoice`` 必须带候选：不带的话模型只能再猜一次（等于没修）。"""
+    from app.services.ai_recognizer.param_slots import NeedsChoice
+
+    exc = NeedsChoice('fund_code', '易方达蓝筹精选', [{'code': '110011', 'name': '易方达蓝筹精选混合A'}])
+    out = tool_errors.failure('get_fund_profile', {}, 0.0, exc)
+
+    assert out['status'] == 'needs_choice'
+    assert out['err_kind'] == tool_errors.NEEDS_CHOICE
+    assert out['param'] == 'fund_code'
+    assert out['candidates'][0]['code'] == '110011'
+
+
+def test_retry_hint_for_needs_choice_forbids_asking_for_codes():
+    hint = tool_errors.retry_hint({'status': 'needs_choice', 'err_kind': tool_errors.NEEDS_CHOICE})
+    assert 'resolve_target' in hint
+    assert '索要编码' in hint
+
+
+def test_final_text_lists_candidates_and_never_leaks_internals():
+    text = tool_errors.final_text(
+        {
+            'err_kind': tool_errors.NEEDS_CHOICE,
+            'query': '易方达蓝筹精选',
+            'candidates': [
+                {'code': '110011', 'name': '易方达蓝筹精选混合A'},
+                {'code': '005827', 'name': '易方达蓝筹精选混合C'},
+            ],
+        }
+    )
+    assert '110011' in text and '005827' in text
+    assert '易方达蓝筹精选' in text
+    _assert_clean(text)
+    # 没有候选时也不能沉默（否则用户看到的就是「这次分析没跑完」）
+    assert tool_errors.final_text({'err_kind': tool_errors.NEEDS_CHOICE, 'query': '某个名字'})
+    # 其他分级维持原样：不是多候选就不该改文案
+    assert tool_errors.final_text({'err_kind': tool_errors.BUSY}) == tool_errors.user_text(tool_errors.BUSY)
+
+
 # ── plan 包装不丢分级 ──
 def test_plan_executor_preserves_err_kind():
     """多步包装若丢掉 err_kind，BUSY 会退化成 INTERNAL，分级在这一层断链。"""
