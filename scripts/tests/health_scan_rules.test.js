@@ -102,6 +102,15 @@ test('项1·同一编号同时有强信号与限定信号时以强信号为准',
   assert.deepEqual(refs("'Closes #10\\n\\nCloses #10（部分）'"), [[10], [10]]);
 });
 
+test('项1·完整链接形态的 closing keyword 同样识别（源 #3801，与 close_linked_issues.js 同口径）', () => {
+  // PR https://github.com/imoyao/fundmate/pull/3806 正文写的是完整链接（AGENTS.md 跨仓引用规则要求挂源），旧 CLOSER_KW 只认 `#N`
+  // ⇒ #3801 这种「closer 已合入」的卡被误判成 B 类待复核而不是 A 类强信号。
+  assert.deepEqual(refs("'Closes https://github.com/imoyao/fundmate/issues/3801'"), [[3801], []]);
+  assert.deepEqual(refs("'Fixes other/repo#55'"), [[55], []]);
+  assert.deepEqual(refs("'Closes https://github.com/imoyao/fundmate/issues/3801（部分）'"), [[], [3801]]);
+  assert.deepEqual(refs("'见 https://github.com/imoyao/fundmate/issues/3801'"), [[], []], '无关键字不算');
+});
+
 test('项1·classify 把限定降级判成 B 而非 A', () => {
   const c = 'm.classify';
   const issue = "{'number': 1286, 'title': 'feat: shu ju di diao'}";

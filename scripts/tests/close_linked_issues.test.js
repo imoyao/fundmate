@@ -121,6 +121,38 @@ test('非法编号（0 / 纯文本）不产生条目', () => {
   assert.deepEqual(nums('Closes #'), []);
 });
 
+test('完整链接形态：`Closes https://github.com/owner/repo/issues/N` 也要识别（源 https://github.com/imoyao/fundmate/issues/3801）', () => {
+  // 实测（2026-12-20）：PR https://github.com/imoyao/fundmate/pull/3806 正文写的是完整链接（AGENTS.md 跨仓引用规则要求挂源），
+  // 旧正则只认 `#N` ⇒ run 1405 报绿空跑、卡没被自动关。这一条钉住该形态不再丢。
+  assert.deepEqual(nums('Closes https://github.com/imoyao/fundmate/issues/3801'), [3801]);
+  assert.deepEqual(nums('Fixes https://github.com/imoyao/fundmate/issues/3801'), [3801]);
+  assert.deepEqual(nums('Resolves https://github.com/imoyao/fundmate/issues/3801'), [3801]);
+  // 指向 PR 的链接不收（只关 issue，调用方本来也会跳过，这里在解析层就排除自身）
+  const r = parseClosingKeywords('Closes https://github.com/imoyao/fundmate/pull/42', {
+    repo: REPO,
+    selfNumber: 42,
+  });
+  assert.deepEqual(r.numbers, []);
+  assert.deepEqual(r.self, [42]);
+});
+
+test('完整链接形态：跨仓链接只登记不操作（与 owner/repo#N 同口径）', () => {
+  const r = parseClosingKeywords('Fixes https://github.com/octo-org/octo-repo/issues/100', { repo: REPO });
+  assert.deepEqual(r.numbers, []);
+  assert.deepEqual(r.crossRepo, [{ number: 100, repo: 'octo-org/octo-repo' }]);
+});
+
+test('完整链接形态：行内代码 / 代码块内的仍不匹配（防文档示例误关）', () => {
+  assert.deepEqual(nums('写 `Closes https://github.com/imoyao/fundmate/issues/1` 不生效'), []);
+  assert.deepEqual(nums('```\nCloses https://github.com/imoyao/fundmate/issues/1\n```'), []);
+});
+
+test('完整链接形态：与 #N 混写时保持出现顺序与去重', () => {
+  // 两个样例编号是测试输入（不是仓库卡号），整行挂豁免给跨仓引用守卫
+  assert.deepEqual(nums('Closes #7\nCloses https://github.com/imoyao/fundmate/issues/3'), [7, 3]); // cross-repo-ref-allow
+  assert.deepEqual(nums('Closes https://github.com/imoyao/fundmate/issues/3\nFixes #3'), [3]); // cross-repo-ref-allow
+});
+
 test('空正文 / null / undefined 安全返回空结果', () => {
   for (const body of ['', null, undefined, '无关键字的正文']) {
     assert.deepEqual(parseClosingKeywords(body, { repo: REPO }), {

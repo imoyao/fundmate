@@ -92,12 +92,20 @@ INTERMEDIATE_TITLE_PATTERNS = (
 #: 关键字形态照抄真源：`close[sd]?` / `fix(?:e[sd])?` / `resolve[sd]?` 九个变体。
 #: **不要**写成 `clos(?:e[sd])?`——那展开是 `clos|close|closeds|closes`，匹配不到 `closed`
 #: （2026-10-08 实测：`close #5; closed #6` 只抓到 #6/#7，#5 被吞）。
+#: 编号写法收三种：`#10`、`owner/repo#10`、完整链接
+#: `https://github.com/owner/repo/issues/10`（`/pull/10` 同收）。第三种是 2026-12-20 补的
+#: （源 https://github.com/imoyao/fundmate/issues/3801）：CNB 侧要求 GitHub 编号写完整链接，
+#: PR https://github.com/imoyao/fundmate/pull/3806 正文因此写成完整链接形态；
+#: 旧正则只认 `#N` ⇒ 报告说「无 closing keyword」，与 `close_linked_issues.js` 口径分裂
+#: （那边同样漏，已一并修）。
+_URL_NUM = r'https?://github\.com/[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*/(?:issues|pull)/\d+'
 CLOSER_RE = re.compile(
     r'(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*'
-    r'(?:[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*)?'
-    r'#\d+(?:\s*[,，、]\s*#?\d+)*'
+    r'(?:' + _URL_NUM + r'|(?:[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*)?#\d+)'
+    r'(?:\s*[,，、]\s*(?:' + _URL_NUM + r'|#?\d+))*'
 )
 NUM_RE = re.compile(r'#(\d+)')
+URL_NUM_RE = re.compile(r'https?://github\.com/[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*/(?:issues|pull)/(\d+)')
 # 剥离围栏代码块与行内代码，避免文档示例被当成真关键字。
 FENCE_RE = re.compile(r'(?ms)^```.*?^```\s*$')
 INLINE_CODE_RE = re.compile(r'`[^`\n]*`')
@@ -143,6 +151,7 @@ def closers_in(body: str | None) -> set[int]:
     out: set[int] = set()
     for seg in CLOSER_RE.finditer(text):
         out.update(int(n) for n in NUM_RE.findall(seg.group(0)))
+        out.update(int(n) for n in URL_NUM_RE.findall(seg.group(0)))
     return out
 
 
@@ -153,10 +162,12 @@ def cross_repo_closers(body: str | None) -> set[int]:
     """
     text = strip_code(body)
     return {
-        int(m.group(1))
+        int(m.group(1) or m.group(2))
         for m in re.finditer(
             r'(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*'
-            r'[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*#(\d+)',
+            r'(?:[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*#(\d+)'
+            r'|https?://github\.com/[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*/'
+            r'(?:issues|pull)/(\d+))',
             text,
         )
     }

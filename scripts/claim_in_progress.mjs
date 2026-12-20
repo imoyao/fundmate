@@ -127,7 +127,13 @@ export function parseLinkedIssues(body, repo = process.env.GITHUB_REPOSITORY) {
   // 注意返回形状是 `{ numbers, crossRepo, self }` 而不是数组——
   // 早期版本按数组解开，得到 `undefined is not iterable`，且**只在有正文时才炸**，
   // 于是守卫在真实 PR 上静默失效。这里显式取 `.numbers`，并用 Array 兜住。
-  const parsed = parseClosingKeywords(body || '', {}) || {};
+  //
+  // 必须把 `repo` 传进去：不传时 `parseClosingKeywords` 拿不到本仓名，
+  // 连 `Closes https://github.com/<本仓>/issues/N` 这种**完整链接**（2026-12-20 补的新形态，
+  // 源 https://github.com/imoyao/fundmate/issues/3801）都会被判成「跨仓」而丢掉——
+  // 实测 `parseLinkedIssues('Closes https://github.com/imoyao/fundmate/issues/3801', 'imoyao/fundmate')`
+  // 在传 repo 前返回 `[]`。
+  const parsed = parseClosingKeywords(body || '', repo ? { repo } : {}) || {};
   const closing = Array.isArray(parsed.numbers) ? parsed.numbers : [];
   for (const n of closing) if (Number.isFinite(Number(n))) out.add(Number(n));
 
