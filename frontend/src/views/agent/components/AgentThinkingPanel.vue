@@ -4,11 +4,14 @@
   为什么单独成组件：`AgentMessageItem.vue` 已 365 行、组件规模门禁阈值 400 行
   （`scripts/check_vue_size.mjs`），再往里塞面板 DOM 与样式就会顶破。
 
-  形态取舍：
-  - **默认折叠**。思考是「过程」不是「答案」，展开后也不该抢正文的视觉权重；
-    折叠条本身就是「在跑」的反馈（深度档首字中位 27.7s，此前只能干等）。
-  - 默认隐藏而不是默认展示，也因为思考里会出现模型的口径推导（例如把哪几个
-    账户算进了合计），普通用户看结论就够了，需要复核的人点开。
+  形态取舍（2026-12-20 修订，源 #1756 / 用户「压根不对」）：
+  - **流未结束时默认展开、结束后默认折叠**。D170 原本写的是「一律默认折叠」，
+    实测那等于「屏幕上一行内容都没有」：深度档首字要 20~50 秒，这段时间唯一的
+    产出就是思考，而我们把它折起来、只留一个「查看思考过程 进行中」，
+    底下还写着「已给出的部分可以先看」——两句话互相打脸。
+  - 折叠的正当理由（不抢正文权重 / 口径推导不必给所有人看）只在**答案已经存在**
+    之后才成立；答案还没到，折叠等于把唯一的反馈藏了。
+  - 用户手动点过就听用户的：`manual` 一旦被点过即锁定，不再跟随 streaming 变化。
   - 「进行中」与「N 字」二选一：流未结束时字数没意义，结束后状态也没意义。
 
   无障碍：折叠条是真 `<button>`（键盘可达、`aria-expanded` 反映状态）；展开区
@@ -57,7 +60,10 @@ const props = withDefaults(
   { streaming: false }
 );
 
-const open = ref(false);
+/** 用户是否手动点过折叠条（点过即锁定，不再跟随 streaming 自动开合） */
+const manual = ref<boolean | null>(null);
+/** 开合态：未手动点过时 = 正在生成（见头注释的修订理由） */
+const open = computed(() => manual.value ?? props.streaming);
 const bodyRef = ref<HTMLElement | null>(null);
 
 const meta = computed(() =>
@@ -77,7 +83,7 @@ async function scrollToEnd(): Promise<void> {
 }
 
 function toggle(): void {
-  open.value = !open.value;
+  manual.value = !open.value;
   if (open.value) void scrollToEnd();
 }
 
