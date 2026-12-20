@@ -66,21 +66,8 @@
            域 D 存在之前留在本页，因为「异常要看得见」优先于「归属洁癖」。 -->
       <GhostDuplicateBanner />
 
-      <!-- 结构拆解不在这里：指一条明路，而不是让用户自己猜「想看结构该去哪」。
-         #2150 删掉与资产总览重复的四块后，页面从「堆砌」变成「单一主题」，
-         此条链接就是那次删除的可见交代。 -->
-      <p
-        class="analysis-crosslink"
-        :style="{ color: 'var(--text-tertiary-ink)' }"
-      >
-        大类构成与账户拆解仍在<el-button
-          text
-          size="small"
-          @click="router.push('/panorama')"
-          >资产总览</el-button
-        >；下方的结构区只放与「表现从哪来」直接相关的那几面（钱压在哪些品种 /
-        哪些行业 / 什么风格）。
-      </p>
+      <!-- 跨页指路条：#2150 删重复四块的可见交代 + #3840 策略配置入口。胶囊按钮见组件。 -->
+      <AnalysisCrosslink />
 
       <!-- 页内导航：<xl 顶部锚点胶囊；xl+ 由正文右侧的目录 rail（PageToc）接管。
          条目由 usePageNav 按 DOM 里真实渲染的 nav-* 锚点动态生成，不留死链。 -->
@@ -204,7 +191,6 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
-import { useRouter } from "vue-router";
 import { Icon as IconifyIconOffline } from "@iconify/vue";
 import GhostDuplicateBanner from "@/components/GhostDuplicateBanner/index.vue";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
@@ -228,12 +214,11 @@ import ReturnOverviewSection from "./ReturnOverviewSection.vue";
 import MoneyFundIncomeSection from "./MoneyFundIncomeSection.vue";
 import BreakEvenSection from "./BreakEvenSection.vue";
 import ExcessSection from "./ExcessSection.vue";
+import AnalysisCrosslink from "./components/AnalysisCrosslink.vue";
 import { usePageNav } from "@/composables/usePageNav";
 import { useLazyNav } from "@/composables/useLazyNav";
 
 defineOptions({ name: "AssetAnalysis" });
-
-const router = useRouter();
 
 // 真实数据源：本页只剩「账户 / 组合两份清单」（供口径切换器的下拉）；其余 12 个区块全部自含取数
 // （收益 / 区间 / 净值 / 资金流 / 日历 / 清仓 / 浮亏 / 结构 / 归因 / 重叠 / 相关 / 货基），
@@ -385,15 +370,5 @@ onMounted(async () => {
   flex-direction: column;
   gap: var(--space-section);
   min-width: 0;
-}
-
-/* 跨页指路条：与区块同宽、不抢视线；负 margin 抵消 shell 间距，贴在页头下方。 */
-.analysis-crosslink {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  align-items: center;
-  margin-top: calc(var(--space-section) * -1 + 8px);
-  font-size: var(--el-font-size-small);
 }
 </style>
