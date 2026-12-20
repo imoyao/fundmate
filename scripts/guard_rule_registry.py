@@ -670,6 +670,18 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
             '不判 `<<: *anchor` 之外的动态拼接（如用环境变量拼出脚本路径）'
         ),
     },
+    'scripts/guard_conflict_dispatch.py': {
+        'rule': '跨仓冲突必须派给 NPC 智能体逐个判断，不得以某侧为准一键合',
+        # 源 CNB #1774（用户 2026-12-20 否掉了「整份取一侧自动解」）：
+        # 有冲突 ⇒ 建卡 + @ NPC（工作模式）⇒ 智能体逐冲突块判断该留哪边 / 合起来 ⇒ 开 PR。
+        'runner': 'ci',
+        'tests': 'scripts/tests/test_guard_conflict_dispatch.py',
+        'covered': (
+            '只判静态接线：.cnb.yml 有没有「以谁为准」的一键合、有没有真的调派活脚本、'
+            'machine_branch 有没有打 CONFLICTS= 清单、@ 是否顶格；'
+            '不判 NPC 有没有把活干完（那要联网看卡状态，PR 门禁不该依赖外网）'
+        ),
+    },
     'scripts/guard_cnb_script_task_python.py': {
         'rule': '跑 python 的脚本任务必须自带 docker.image',
         'runner': 'ci',

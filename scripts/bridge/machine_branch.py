@@ -56,32 +56,13 @@
 1. 取两侧 `dev` 的真实 ref；
 2. **以一侧为基线**把另一侧 merge 进来（默认 CNB 为基线，方向必须先定）；
 3. **无冲突** ⇒ 把结果推成机器分支（默认 `bridge/github-dev`）、开 PR（可选 `--auto-merge`）；
-4. **有冲突** ⇒ 默认**停下、什么都不推**，打印冲突文件清单，交人工；
-   若显式给了 `--resolve-conflicts ours|theirs`，则按**整份文件**取一侧解掉冲突、
-   提交合并结果，然后**继续走同一条搬运通道**（2026-12-20，源 CNB #1774 用户拍板）；
+4. **有冲突** ⇒ **停下、什么都不推**，打印冲突文件清单，交人工；
 5. **拿不到输入**（fetch 失败 / ref 缺失）⇒ 退出码 2 且明说「结论不可信」——
    **不得**退化成「无需同步」（#171 / #450 的假绿纪律）。
 
-冲突自动解（`--resolve-conflicts`，源 CNB #1774）
-------------------------------------------------
-用户 2026-12-20 拍板：「不能每一次出现冲突就停下来……出现冲突之后自己直接解了，
-然后继续往 GitHub 上面推」。
-
-| 口径 | 含义 |
-|---|---|
-| `none`（默认） | 老行为：有冲突就停下、什么都不推（回归网仍钉着这条） |
-| `ours` | 冲突文件**整份取基线侧**（`--base` 那侧，CNB 构建里就是 CNB） |
-| `theirs` | 冲突文件**整份取被合入侧**（CNB 构建里是 GitHub） |
-
-三条边界（不满足就等于把冲突静默丢掉）：
-
-1. **取整份文件，不用 `-X ours`**：`-X ours` 只在「能自动合」的块上偏向一侧，
-   同一文件里两侧的改动会被各留一部分——结果不可预期、事后也说不清取了谁。
-   `git checkout --ours/--theirs -- <path>` 是**确定性**的：整份文件就是那一侧的内容。
-2. **解了哪些文件必须打出来**（`AUTO_RESOLVED=` 机器可读行 + 报告 + 合并提交说明 +
-   PR 正文）：自动解冲突最贵的一层是「默默把对侧改动丢了」，所以每一处都要留痕。
-3. **解不了就退 2，不许假装解了**：读不到未合并条目 / checkout 失败 / 提交失败
-   ⇒ abort merge、`rc=2`（结论不可信），**不得**带着残留冲突往下推。
+⚠️ **它永远解不掉那 16 处冲突**：冲突面是 `.cnb.yml` / `AGENTS.md` 这类治理文件，
+解错等于悄悄改掉治理规则。故 `--resolve` 之类一键开关**有意不提供**——
+这就是为什么 B'（自动到冲突为止）必须与 C（治理文件只在 CNB 改）一起上。
 
 先决条件（读不到，只能由人确认）
 --------------------------------
@@ -170,63 +151,6 @@ FALLBACK_BRANCH = "fix/cnb-dev-merge"
 # （源 CNB #600 实测：复用它们导致基线停在上一轮的合并结果，本侧独有提交被静默丢掉）。
 PUSH_CNB_REF = "refs/cross-bridge/push-cnb"
 PUSH_GH_REF = "refs/cross-bridge/push-gh"
-
-# 冲突自动解的口径（源 CNB #1774，2026-12-20 用户拍板）。默认 `none` = 老行为（停下报人），
-# 显式给 `ours` / `theirs` 才自动解 —— 「自动」必须是**配置**，不能悄悄改变默认语义。
-RESOLVE_MODES = ("none", "ours", "theirs")
-DEFAULT_RESOLVE = "none"
-
-
-def resolve_conflicts(cwd: str, mode: str) -> tuple[bool, list[str], str]:
-    """把当前 worktree 里**未合并**的文件整份取一侧，然后 `git add` 掉。
-
-    返回 `(ok, resolved_paths, detail)`。`ok=False` ⇒ 调用方必须 abort + 退 2
-    （「解不了」不能读成「解好了」—— #171 的失败态纪律）。
-
-    判据（源 CNB #1774）：
-      - **整份取一侧**（`git checkout --ours/--theirs -- <path>`），不用 `-X ours`：
-        `-X ours` 只偏向能自动合的块，结果不可预期；
-      - **必须先把未合并条目读出来**：`git ls-files -u` 读不出 / 读空而 merge 又非 0
-        ⇒ 不猜，返回 False；
-      - 解完 `conflict_files()` 必须为空（**再问一次**，不能自己假设解成功了）；
-      - 只动未合并条目，工作区里别的改动一概不碰。
-    """
-    if mode not in ("ours", "theirs"):
-        return False, [], f"不支持的解冲突口径：{mode!r}（只认 ours / theirs）"
-
-    code, out, err = _git(["ls-files", "-u"], cwd)
-    if code != 0:
-        return False, [], f"读不出未合并条目（git ls-files -u 失败）：{err or out}"
-    paths = sorted(
-        {ln.split("\t", 1)[1].strip() for ln in out.splitlines() if "\t" in ln}
-    )
-    if not paths:
-        return False, [], "merge 非 0 退出但 git ls-files -u 一条未合并条目都没有 —— 不猜"
-
-    resolved: list[str] = []
-    for path in paths:
-        # 该侧没有这个文件时（modify/delete 冲突里被删的那一侧）checkout 会失败 ⇒
-        # 按「取这一侧」的语义应当把它**删掉**（`git rm --force`，它自己已把条目从
-        # 索引里摘掉 ⇒ 不用再 `git add`）。
-        code, out, err = _git(["checkout", f"--{mode}", "--", path], cwd)
-        if code == 0:
-            code, out, err = _git(["add", "--", path], cwd)
-            if code != 0:
-                return False, resolved, f"git add `{path}` 失败：{err or out}"
-        else:
-            code2, out2, err2 = _git(["rm", "--force", "--quiet", "--", path], cwd)
-            if code2 != 0:
-                return (
-                    False,
-                    resolved,
-                    f"解不掉 `{path}`（--{mode} 取不到、也删不掉）：{err or out} / {err2 or out2}",
-                )
-        resolved.append(path)
-
-    still = conflict_files(cwd)
-    if still:
-        return False, resolved, f"解完仍有未合并条目：{still}"
-    return True, resolved, ""
 
 
 def print_fallback_target() -> str:
@@ -481,7 +405,6 @@ def build_report(
     reason: str = "",
     dry_run: bool = False,
     detail: str = "",
-    resolved: list[str] | None = None,
 ) -> str:
     """生成给人看的结论段。
 
@@ -522,23 +445,7 @@ def build_report(
         )
         lines.append("解错等于悄悄改掉治理规则。解完再重跑本脚本。")
         return "\n".join(lines)
-    if resolved:
-        # 自动解冲突**必须留痕**（源 CNB #1774）：最贵的一层是「默默把对侧改动丢了」。
-        lines.append(
-            f"⚠️ 有 {len(resolved)} 个文件冲突，已按 `--resolve-conflicts` **整份取一侧**自动解开："
-        )
-        lines.append("")
-        for f in resolved:
-            lines.append(f"- `{f}`")
-        lines.append("")
-        lines.append(
-            "取整份文件（`git checkout --ours/--theirs -- <path>`），不用 `-X ours` —— "
-            "后者的结果不可预期。上列文件即本次被覆盖的那一侧，**请 review 这张 PR 的 diff**。"
-        )
-        lines.append("")
-        lines.append("✅ 冲突已自动解开、合并提交已生成（自动解 ≠ 无冲突：上面这些文件的另一侧内容被覆盖了）。")
-    else:
-        lines.append("✅ 无冲突，两侧内容可合。")
+    lines.append("✅ 无冲突，两侧内容可合。")
     lines.append("")
     if pushed:
         lines.append(
@@ -633,23 +540,13 @@ def run(args: argparse.Namespace) -> int:
         return 1 if conflicts else 0
 
     # ---- 执行：在临时 worktree 里合，绝不动当前工作区 ----
-    resolve_mode = getattr(args, "resolve_conflicts", DEFAULT_RESOLVE) or DEFAULT_RESOLVE
-    # 本轮自动解掉的冲突文件清单（源 CNB #1774）：只用于**留痕**（报告 / 合并提交说明），
-    # 判据仍然是「解完还有没有未合并条目」。
-    auto_resolved: list[str] = []
-
     def _fresh_merge() -> tuple[int, list[str], str, dict]:
         """建临时 worktree，从 `base_ref` 起，合入 `merge_ref`。返回 (rc, 冲突, 错误, 本次用的 plan)。
 
         ⚠️ `p` 在 merge-sync 路径里会**重新规划**（推之前要再抓一次，源 CNB #600），
         而报告里写的基线/目标必须与真正合的那一次一致 —— 故这里把它一并返回，
         调用方一律用返回值，不要回头读外层的 `p`（那是两处真相）。
-
-        冲突处理（源 CNB #1774）：`resolve_mode == 'none'` ⇒ 原样返回冲突（调用方停下报人）；
-        否则**整份取一侧**解掉、提交合并提交，再把冲突清单清空继续往下走。
-        解不掉 ⇒ 返回 rc=2（结论不可信），绝不带着残留冲突往下推。
         """
-        auto_resolved.clear()
         _git(["worktree", "remove", "--force", wt], cwd)
         code_, out_, err_ = _git(
             ["worktree", "add", "--detach", wt, p["base_ref"]], cwd
@@ -658,22 +555,6 @@ def run(args: argparse.Namespace) -> int:
             return 2, [], f"建临时 worktree 失败：{err_ or out_}", p
         code_, _, err_ = _git(["merge", "--no-edit", p["merge_ref"]], wt)
         conflicts_ = conflict_files(wt)
-        if code_ != 0 and conflicts_ and resolve_mode != "none":
-            ok_res, resolved_, detail_ = resolve_conflicts(wt, resolve_mode)
-            if not ok_res:
-                return 2, [], f"自动解冲突失败（--resolve-conflicts {resolve_mode}）：{detail_}", p
-            msg_ = (
-                f"merge: 两侧 {args.branch} 合并（冲突按 --resolve-conflicts {resolve_mode} 自动解）\n\n"
-                + "".join(f"- {f}\n" for f in resolved_)
-            )
-            code_, _, err_ = _git(["commit", "--no-edit", "-m", msg_], wt)
-            if code_ != 0:
-                return 2, [], f"自动解冲突后提交合并提交失败：{err_}", p
-            auto_resolved.extend(resolved_)
-            conflicts_ = conflict_files(wt)
-            if conflicts_:
-                return 2, [], f"自动解冲突后仍有未合并条目：{conflicts_}", p
-            code_ = 0
         if code_ == 0 and not conflicts_:
             ok_fix, fix_detail = autofix_contract_artifacts(wt)
             if not ok_fix:
@@ -688,11 +569,8 @@ def run(args: argparse.Namespace) -> int:
             # 「Committer identity unknown」⇒ 冲突清单为空 ⇒ 旧代码读成「无冲突」，
             # rev-parse + push 照常执行——「没跑成」被当成了「跑成了」。
             # 与「拿不到输入」同族：结论不可信，什么都不推（#171 / #450 假绿纪律）。
-            # 快路径：自动解冲突失败也在这一支（`_fresh_merge` 用 rc=2 + 空冲突清单交回）。
-            # 两者的措辞不能混：一个说「merge 根本没跑起来」，一个说「跑了、解不掉」。
-            kind = "自动解冲突失败" if err_.startswith("自动解冲突") else "合并失败（未检出冲突）"
             print(
-                f"❌ {kind}（rc{code}）——结论不可信，什么都没推：{err_}",
+                f"❌ 合并失败（rc{code}）且未检出冲突——结论不可信，什么都没推：{err_}",
                 file=sys.stderr,
             )
             _git(["merge", "--abort"], wt)
@@ -706,6 +584,10 @@ def run(args: argparse.Namespace) -> int:
                     p, pushed=False, conflicts=conflicts_, dry_run=not args.apply
                 )
             )
+            # 机器可读的冲突清单（源 CNB #1774）：`ai_resolve_conflicts.py` 拿到这份清单
+            # 才知道该把哪几个文件交给 NPC 智能体去逐处判。只在**真的有冲突**时打
+            # ——没冲突时打一行空的，下游会把「空」读成「有冲突但清单是空的」。
+            print(f"CONFLICTS={','.join(conflicts_)}")
             _git(["merge", "--abort"], wt)
             _git(["worktree", "remove", "--force", wt], cwd)
             return 1
@@ -717,23 +599,13 @@ def run(args: argparse.Namespace) -> int:
     if bail is not None:
         return bail
 
-    def _emit_auto_resolved() -> None:
-        """机器可读摘要（源 CNB #1774）：stage / 日志读这行就知道「这轮自动解了哪些文件」。
-
-        只在**最后一次合并之后**打（merge-sync 会重抓两侧再合一次，中途打会打出旧清单）。
-        没有自动解过冲突就**不打这一行**（别让下游把「空」读成「解过」）。
-        """
-        if auto_resolved:
-            print(f"AUTO_RESOLVED={','.join(auto_resolved)}")
-
     sha_code, sha, _ = _git(["rev-parse", "HEAD"], wt)
     if sha_code != 0 or not sha:
         print("❌ 拿不到合并结果 sha——结论不可信", file=sys.stderr)
         return 2
 
     if not args.push:
-        _emit_auto_resolved()
-        print(build_report(p, pushed=False, conflicts=[], dry_run=True, resolved=auto_resolved))
+        print(build_report(p, pushed=False, conflicts=[], dry_run=True))
         print(
             f"\n（`--push` 未给：合并结果停在临时 worktree 的 `{sha[:8]}`，未推任何远端。）"
         )
@@ -834,7 +706,6 @@ def run(args: argparse.Namespace) -> int:
                 # 给 stage 的「拿走即用」输出（分支名只有一处真相）。
                 print(f"FALLBACK_HEAD={ctx['fallback_branch']}")
                 print(f"FALLBACK_BASE={args.branch}")
-                _emit_auto_resolved()
                 print(
                     build_report(
                         ctx,
@@ -842,7 +713,6 @@ def run(args: argparse.Namespace) -> int:
                         conflicts=[],
                         reason="pr_pending",
                         detail=ref_detail,
-                        resolved=auto_resolved,
                     ),
                     file=sys.stderr,
                 )
@@ -855,16 +725,14 @@ def run(args: argparse.Namespace) -> int:
                 "（本轮不 force，`dev` 是共享事实，绝不覆盖别人的提交）。",
                 file=sys.stderr,
             )
-            _emit_auto_resolved()
             print(
-                build_report(p, pushed=False, conflicts=[], reason="push_failed", resolved=auto_resolved),
+                build_report(p, pushed=False, conflicts=[], reason="push_failed"),
                 file=sys.stderr,
             )
             _git(["worktree", "remove", "--force", wt], cwd)
             return 2
         _git(["worktree", "remove", "--force", wt], cwd)
-        _emit_auto_resolved()
-        print(build_report(p, pushed=True, conflicts=[], resolved=auto_resolved))
+        print(build_report(p, pushed=True, conflicts=[]))
         print(
             f"\n（merge-sync：已把两侧合并结果 `{sha[:8]}` 快进推到 GitHub `{args.branch}`，未开 PR。）"
         )
@@ -878,8 +746,7 @@ def run(args: argparse.Namespace) -> int:
         # 「无冲突（观测）」，不是「已送达」。
         # ⚠️ 也**不要**改成「非快进才不推、能快进就推」：那会让写者随远端状态在两仓之间漂移，
         # 而漂移期间两边都可能以为自己是唯一写者。写者身份必须是**配置**，不是**时序**。
-        _emit_auto_resolved()
-        print(build_report(p, pushed=False, conflicts=[], dry_run=False, resolved=auto_resolved))
+        print(build_report(p, pushed=False, conflicts=[], dry_run=False))
         print(
             f"\n（只读探针：合并结果 {sha[:8]} 停在本轮临时 worktree，`{p['machine_branch']}` 未动。）"
         )
@@ -916,9 +783,8 @@ def run(args: argparse.Namespace) -> int:
             )
         # 失败也要把「本地合好了什么」说出来：没推上去时，人得知道合并结果停在哪、
         # 下一步该干什么，否则日志只剩一句报错（源 CNB #573）。
-        _emit_auto_resolved()
         print(
-            build_report(p, pushed=False, conflicts=[], reason="push_failed", resolved=auto_resolved),
+            build_report(p, pushed=False, conflicts=[], reason="push_failed"),
             file=sys.stderr,
         )
         print(
@@ -928,8 +794,7 @@ def run(args: argparse.Namespace) -> int:
         _git(["worktree", "remove", "--force", wt], cwd)
         return 2
     _git(["worktree", "remove", "--force", wt], cwd)
-    _emit_auto_resolved()
-    print(build_report(p, pushed=True, conflicts=[], resolved=auto_resolved))
+    print(build_report(p, pushed=True, conflicts=[]))
     return 0
 
 
@@ -1029,16 +894,6 @@ def main(argv: list[str] | None = None) -> int:
         help="以哪一侧为基线（默认 cnb）",
     )
     ap.add_argument("--branch", default="dev", help="被同步的分支名（默认 dev）")
-    ap.add_argument(
-        "--resolve-conflicts",
-        choices=list(RESOLVE_MODES),
-        default=DEFAULT_RESOLVE,
-        help=(
-            "冲突怎么解（源 CNB #1774）：none=停下报人（默认）；"
-            "ours=冲突文件整份取基线侧；theirs=整份取被合入侧。"
-            "解了哪些文件会打印 AUTO_RESOLVED= 并写进报告与合并提交说明"
-        ),
-    )
     ap.add_argument(
         "--machine-branch",
         default=DEFAULT_MACHINE_BRANCH,

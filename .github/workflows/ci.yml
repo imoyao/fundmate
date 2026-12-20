@@ -1341,6 +1341,18 @@ jobs:
       - name: 检查分诊作业是否真的会跑（阻断）
         run: python scripts/guard_triage_reachable.py
 
+      # 跨仓冲突派活（源 CNB #1774，2026-12-20）：两侧 `dev` 撞了同一批文件时，  <!-- cross-repo-ref-allow -->
+      # 用户明文否掉了「整份取一侧自动解」（不能以谁为准——会悄悄丢掉另一侧的改动），
+      # 要改为「建卡 + @ NPC 智能体逐个冲突块判断再开 PR」。
+      # 这条守卫钉四件事：① `.cnb.yml` 不得出现以谁为准的一键合（`--resolve-conflicts` /
+      # `checkout --ours` / `-X ours`）；② 活跃分支段**真的调**派活脚本（#564 的「写了不跑」）；
+      # ③ `machine_branch.py` 有冲突时打 `CONFLICTS=` 清单（派活器靠它拿文件列表）；
+      # ④ 派活脚本自己不解冲突、`@` 提及行首顶格（列表里的 `@` 不触发 NPC 事件）。
+      # 不新增 job：并入本 job，也就不必动 gate.needs。
+      # 回归网：scripts/tests/test_guard_conflict_dispatch.py（含 4 个回退探针）。
+      - name: 检查冲突是否派给智能体而非以一侧为准（阻断）
+        run: python scripts/guard_conflict_dispatch.py
+
       # 定时作业的**检出分支**（源 CNB #586，2026-10-19）：`schedule` 只读默认分支上的
       # workflow 定义，`actions/checkout` 默认也落在默认分支 —— 而本仓 `main` 只由发版 PR
       # 推进，实测落后 `dev` **124 个提交**。于是「每夜捕捉回归」捕捉的是很久以前的代码。
