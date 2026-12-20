@@ -24,8 +24,18 @@ S2 分层记忆（agent_loop）早已实现「摘要 + 关键卡 + 最近 3 轮�
 
 | 层 | 指纹 | 上限 | 语义 |
 |---|------|------|------|
-| ① | `tool_name + tool_params` 哈希 | 连续 3 轮 | 同一调用反复发起，典型死循环 |
+| ① | `('tool', name, params)` / `('plan', [(tool, params), …])` 哈希 | 连续 3 轮 | 同一调用反复发起，典型死循环 |
 | ② | `missing_params` 哈希 | 连续 3 轮 | 反复追问同一批参数且无新信息，无进展空转 |
+
+⚠️ **2026-12-20 修订（源 https://github.com/imoyao/fundmate/issues/3823）**：指纹原只看顶层 `tool_name` /
+`tool_params`，而 plan 形态这两个键在 `plan[i]` 里 ⇒ 所有 plan 算成同一个**空指纹**
+`99b7882e3884`，三步不同的计划也被判「连续 3 轮完全相同」；叠加**拦截后计数不清零**
+⇒ 会话永久锁死（换问法也改不了动作指纹）。现存三处口径：
+
+- 指纹区分形态（`loop_guard_keys.action_fp`），文案用真实工具名（不再出现 `（None）`）；
+- `state.loop.q` 记本轮提问指纹，**换提问即连击归零**（老会话无该键自动归零）；
+- 拦截前先落一行 `agent_trace(status='blocked', blocked=True, guard_hits=['loop_guard'])`
+  （拦截点在正常 `_write_trace` 之前，不补就没有可观测痕迹）。
 
 - 状态存 `session.state['loop']`（G3 白名单放行），随会话落库、取消快照回滚；
 - **连击按轮结算**：`is_retry=True`（单轮内工具失败后的错误反馈重试）不累计连击
