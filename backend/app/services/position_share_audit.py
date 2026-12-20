@@ -32,7 +32,10 @@
   容差见 ``CLEARED_OVERSOLD_TOL_UNITS``。
 
 有锚点的持仓不适用：锚点前流水本就不计入份额，全量净额 ≤ 0 是正常现象
-（``flow_disproves_position`` 内部已判 ``has_anchor``）。
+（``flow_disproves_position`` 内部已判 ``has_anchor``）。**例外（D182）**：清仓行
+只豁免 ``external`` 外部快照；``manual`` 零锚点是「批量记为已清仓」自造的基线，
+不是事实快照，不豁免——统一由 ``cleared_anchor_exempts_flow_check`` 判，勿在巡检里
+另写 ``anchor_kind`` 判断。
 
 ## 只报数、更不按流水清仓
 
@@ -60,8 +63,8 @@ from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.models.sync_log import insert_audit_row
 from app.services.reconciliation_theory import (
+    cleared_anchor_exempts_flow_check,
     flow_disproves_position,
-    has_anchor,
     net_quantity,
 )
 
@@ -199,7 +202,9 @@ def _scan_cleared_oversold(db: Session, family_id: int, flows: dict[int, list[di
     并标 ``cleared``——那是为了不让市值算出负数，代价是把「流水少记了买入」这个证据
     一起盖掉了。若只在 active 里找，就变成「越该报的越报不出来」。
 
-    有锚点的清仓行跳过：锚点口径下快照前的流水本就不该计入份额，全量净额为负是正常的。
+    锚点行的豁免判据收在 ``cleared_anchor_exempts_flow_check``（D182）：只有
+    ``external`` 外部快照才跳过（快照前流水本就不计入份额）；``manual`` 零锚点
+    是「批量记为已清仓」自造的基线，清仓没有「锚点前历史」，必须纳入巡检。
     """
     rows: list[dict] = []
     positions = (
@@ -212,7 +217,7 @@ def _scan_cleared_oversold(db: Session, family_id: int, flows: dict[int, list[di
         txns = flows.get(pos.id)
         if not txns or not any(t['quantity'] for t in txns):
             continue
-        if has_anchor(pos):
+        if cleared_anchor_exempts_flow_check(pos):
             continue
         net_units = net_quantity(txns)
         if net_units >= -CLEARED_OVERSOLD_TOL_UNITS:

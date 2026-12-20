@@ -19,6 +19,7 @@
 `_theoretical_qty` 的原 docstring 已在此处保留完整版（含为何不能只用全量净额的推导）。
 """
 
+from app.core.constants import AnchorKind
 from app.domains.transactions.dates import txn_day
 
 _ADD_TYPES = ('buy', 'deposit', 'split')
@@ -74,6 +75,30 @@ def has_anchor(position) -> bool:
     （历史快照份额已丢失，见 `migrate_positions_snapshot_anchor`），不算锚点。
     """
     return position is not None and position.snapshot_quantity is not None and position.snapshot_date is not None
+
+
+def cleared_anchor_exempts_flow_check(position) -> bool:
+    """清仓行是否豁免「流水反证份额」巡检——**唯一判据，勿在调用方再写第二份**（D182）。
+
+    为什么不能直接用 ``has_anchor``：那个函数只回答「有没有快照基线」，不回答
+    「这个基线是不是外部事实」。「批量记为已清仓」自造的 ``manual`` 零锚点
+    同样满足 ``has_anchor``，于是红灯被自己的处置动作掐灭（真库 64 条里 5 条
+    显著超卖全部静默，见 docs/working-notes/cleared-anchor-red-light-2026-12-20.md）。
+
+    判据决策表（改这里之前先更新 D182 与该工作说明，别就地打补丁）：
+
+    | ownership_status | anchor_kind | snapshot_quantity | 豁免 |
+    |---|---|---|---|
+    | cleared | external | 任意（有锚点） | **是**：外部快照前的流水本就不计入份额 |
+    | cleared | manual | 0 | **否**：处置动作自造的基线，清仓无「锚点前历史」 |
+    | cleared | NULL | NULL | 否：无锚点，走全量净额 |
+
+    本函数只服务 cleared 分支；`active` 路径的 ``flow_disproves_position``
+    是另一决策（有正份额待反证），本判据不动它。
+    """
+    if not has_anchor(position):
+        return False
+    return position.anchor_kind == AnchorKind.EXTERNAL.value
 
 
 def theoretical_qty(txns, position) -> int:
