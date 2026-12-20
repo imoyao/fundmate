@@ -203,7 +203,9 @@ function onLoadMoreClick() {
 }
 
 /* 折叠态下触底加载触不到，按钮是唯一的翻页入口——所以它是真按钮：
-   可聚焦、可回车、读屏播报，而不是一段装饰文字。 */
+   可聚焦、可回车、读屏播报，而不是一段装饰文字。
+   圆角按 design.md「Button」走 --radius-sm(6px)：胶囊只给 Toggle/Badge/
+   分段控制器/搜索框/数字徽章，本按钮不属其列。 */
 .txn-timeline__load-btn {
   padding: 6px 16px;
   font-size: var(--text-label);
@@ -211,7 +213,7 @@ function onLoadMoreClick() {
   cursor: pointer;
   background: var(--bg-card);
   border: 1px solid var(--border-light);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   transition:
     background 0.15s ease,
     border-color 0.15s ease;
