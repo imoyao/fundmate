@@ -37,6 +37,8 @@ export interface AllocationItem {
   symbol: string;
   /** 展示名；后端按 symbol 聚合持仓时取到的名称 */
   name: string;
+  /** 品类（与 positions.asset_type 同源）；空串或非白名单品类不生成详情页链接 */
+  asset_type?: string;
   /** 市值（分，已折 CNY） */
   market_value_cents: number;
   /** 当前占比（百分点） */

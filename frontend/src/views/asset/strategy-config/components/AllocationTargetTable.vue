@@ -21,8 +21,27 @@
       }"
     >
       <span class="allocation-card__cell allocation-card__name">
-        <span class="allocation-card__title">{{ row.name }}</span>
-        <span class="allocation-card__symbol">{{ row.symbol }}</span>
+        <RouterLink
+          v-if="!editing && row.detail_route"
+          :to="row.detail_route"
+          class="allocation-card__link"
+          :aria-label="`查看 ${row.name} 详情`"
+        >
+          <ProductDisplay
+            compact
+            :name="row.name"
+            :symbol="row.symbol"
+            :type-label="row.type_label"
+          />
+        </RouterLink>
+        <div v-else class="allocation-card__link allocation-card__link--plain">
+          <ProductDisplay
+            compact
+            :name="row.name"
+            :symbol="row.symbol"
+            :type-label="row.type_label"
+          />
+        </div>
       </span>
 
       <span class="allocation-card__cell allocation-card__cell--num">
@@ -109,6 +128,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { AllocationData } from "@/api/strategyEngine";
+import ProductDisplay from "@/components/ProductDisplay/index.vue";
 import {
   buildAddableSymbols,
   buildVisibleRows,
@@ -245,18 +265,32 @@ const addableSymbols = computed(() =>
   min-width: 0;
 }
 
-.allocation-card__title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: var(--text-label);
-  color: var(--text-primary);
-  white-space: nowrap;
-}
+.allocation-card__link {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-sm);
 
-.allocation-card__symbol {
-  font-family: var(--font-mono);
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
+  :deep(.product-cell) {
+    cursor: pointer;
+  }
+
+  &:hover :deep(.product-name),
+  &:focus-visible :deep(.product-name) {
+    color: var(--brand-ink);
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+
+  &--plain :deep(.product-cell) {
+    cursor: default;
+  }
 }
 
 .allocation-card__add {

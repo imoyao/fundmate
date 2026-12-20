@@ -62,9 +62,16 @@ def position_weights(
         value = market_value_cents(pos, effective_nav_yuan=navs.get(symbol), rate=rate)
         bucket = aggregated.setdefault(
             symbol,
-            {'symbol': symbol, 'name': pos.name or symbol, 'market_value_cents': 0},
+            {
+                'symbol': symbol,
+                'name': pos.name or symbol,
+                'asset_type': pos.asset_type or '',
+                'market_value_cents': 0,
+            },
         )
         bucket['market_value_cents'] += value
+        if not bucket.get('asset_type') and pos.asset_type:
+            bucket['asset_type'] = pos.asset_type
         if not bucket.get('name') or bucket['name'] == symbol:
             if pos.name:
                 bucket['name'] = pos.name
@@ -95,6 +102,7 @@ def build_items(
             {
                 'symbol': symbol,
                 'name': bucket['name'],
+                'asset_type': bucket.get('asset_type', ''),
                 'market_value_cents': value,
                 'weight_pct': weight,
                 'target_pct': target,
