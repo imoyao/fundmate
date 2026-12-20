@@ -1048,12 +1048,17 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/ledger/ledger_fund_swap.py": {'lines': 116, 'max_func': 92, 'max_cc': 4},
     # 2026-12-10 services 按域目录化第二批：ledger_* 八文件纯搬入 services/ledger/，
     # 按 --report 实测回写，legacy 四项三项指标原样保留，未放宽阈值。
-    "backend/app/services/ledger/ledger_migration_service.py": {'lines': 806, 'max_func': 97, 'max_cc': 18},
+    # 2026-12-20 同一标的多写法收敛（txn_symbol_names.apply_unified_names）接入三处流水
+    # 装配点，按 --report 实测回写，真实代码增长、非放宽阈值：
+    # ledger_migration_service.py 806→809 / max_func 97→99（孤儿明细装配收尾多一行调用与注释）、
+    # ledger_service.py 665→668、transaction_service.py 464→469（列表与详情各一行调用）。
+    # 收敛判据与查询全部落在新文件 services/txn_symbol_names.py（244/39/15，走 NEW_FILE_LIMITS）。
+    "backend/app/services/ledger/ledger_migration_service.py": {'lines': 809, 'max_func': 99, 'max_cc': 18},
     "backend/app/services/ledger/ledger_presenter.py": {'lines': 82, 'max_func': 57, 'max_cc': 10},
     # 2026-12-02 D147 按 --report 实测收紧一项：接入摊薄成本时把总市值聚合的注释
     # 压回一行，max_func 120→119（只减不增，非放宽）。
     # 2026-12-06 #3455：货基「确认中」预估迁出至 money_fund_pending.py，697→665 收紧。
-    "backend/app/services/ledger/ledger_service.py": {'lines': 665, 'max_func': 119, 'max_cc': 23},
+    "backend/app/services/ledger/ledger_service.py": {'lines': 668, 'max_func': 119, 'max_cc': 23},
     # 2026-12-14 账户页净值 N+1 修复按 --report 收紧一项：逐账户净值预热抽到
     # nav_prewarm.py（新文件走 NEW_FILE_LIMITS），本文件 81→65 / max_func 28→27，
     # 只减不增、非放宽阈值。
@@ -1408,7 +1413,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/trade_timeline.py": {'lines': 380, 'max_func': 63, 'max_cc': 10},
     "backend/app/services/trading.py": {'lines': 147, 'max_func': 34, 'max_cc': 10},
     # 2026-12-19 按 --report 回写：filtered_transaction_query 增加 ledger_id 过滤。
-    "backend/app/services/transaction_service.py": {'lines': 464, 'max_func': 71, 'max_cc': 12},
+    # 2026-12-19 同批按 --report 再回写 464→469：列表与详情各加一行
+    # `apply_unified_names`（同一代码多写法收敛，判据在 services/txn_symbol_names.py），
+    # 真实代码增长、非放宽阈值；max_func / max_cc 未变。
+    "backend/app/services/transaction_service.py": {'lines': 469, 'max_func': 71, 'max_cc': 12},
     "backend/app/services/transaction_summary.py": {'lines': 136, 'max_func': 76, 'max_cc': 4},
     "backend/app/services/txn_name_resolver.py": {'lines': 258, 'max_func': 64, 'max_cc': 31},
     "backend/app/services/user_profile.py": {'lines': 88, 'max_func': 49, 'max_cc': 9},

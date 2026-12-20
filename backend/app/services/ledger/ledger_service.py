@@ -30,6 +30,7 @@ from app.services.txn_name_resolver import (
     resolve_transaction_asset_types,
     resolve_transaction_display_names,
 )
+from app.services.txn_symbol_names import apply_unified_names
 
 
 class LedgerService:
@@ -662,4 +663,6 @@ class LedgerService:
                 }
             )
 
+        # 同一标的多写法收敛：与 `/api/transactions` 同一判据，否则账户页与流水页标题不一致。
+        apply_unified_names(db, txn_list, items, pos_names)
         return items, total
