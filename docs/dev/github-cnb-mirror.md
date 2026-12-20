@@ -3214,3 +3214,72 @@ CNB 单卡详情接口实测：**60 次/分钟**（响应头 `X-Ratelimit-Limit:
 - 存量 1524 张镜像卡补上 `gh:<N>` 标签（`--backfill-key-labels`）。
 
 回归网：`scripts/tests/test_mirror_harvest_resilience.py`（21 条，含 4 个变异探针）。
+
+---
+
+## 32. 冲突**自动解**、解完继续往 GitHub 推（源 CNB #1774，2026-12-20）  <!-- cross-repo-ref-allow -->
+
+用户 2026-12-20 拍板：
+
+> 不能每一次我们出现冲突之后就停下来，让代码没办法合并，然后我们有时候还无法察觉。
+> ……出现冲突之后自己直接解了，然后继续往 GitHub 上面推。
+
+此前 §26 的口径是「冲突停下报人、脚本刻意不自动解」，理由是冲突面覆盖 `.cnb.yml` /
+`AGENTS.md` 这类治理文件，`-X ours` 一键合会悄悄改掉对侧内容。**这条担心是对的，
+但结论下错了**：真正错的不是「要不要解」，而是「**用 `-X ours` 解**」这个做法。
+本次改的是**解的方式**，不是把担心一笔勾销。
+
+### 32.1 改了什么
+
+| 面 | 之前 | 现在 |
+|---|---|---|
+| `machine_branch.py` | 有冲突 ⇒ 退 1，一个字节都不推 | 新增 `--resolve-conflicts none\|ours\|theirs`（默认 `none` = 老行为） |
+| `.cnb.yml` 的 merge-sync stage | 不带开关（⇒ 默认 `none`） | `--resolve-conflicts ours`（整份取 **CNB 侧**） |
+| 留痕 | 无 | `AUTO_RESOLVED=` 机器可读行 + 报告 + 合并提交说明 + 桥 PR 正文 |
+| 解不了时 | （不会有冲突，因为不走解） | 退 **2**（结论不可信），abort merge，**不猜** |
+
+### 32.2 为什么是 `git checkout --ours -- <path>`，不是 `-X ours`
+
+| | `-X ours` | `git checkout --ours -- <path>`（本次） |
+|---|---|---|
+| 作用范围 | **能自动合的块**上偏向一侧，同一文件里两侧改动各留一部分 | **整份文件**就是那一侧 |
+| 结果可预期 | ❌ 取决冲突块怎么切 | ✅ 逐字等于某一侧的版本 |
+| modify/delete 冲突 | 不处理（仍冲突） | 按「取这一侧」的语义删文件（`git rm --force`） |
+
+`-X ours` 在真实冲突上**并不解决问题**（`git merge -X ours` 遇到 modify/delete 仍然
+`CONFLICT (modify/delete)`，见 §26.2 的 `stylelint.config.js` 那类）——它只是让
+「可自动合的块」偏向一侧，于是结果既不是 ours 也不是 theirs。确定性比「尽量合」重要。
+
+### 32.3 三条边界（不满足就等于把冲突静默丢掉）
+
+1. **默认仍是 `none`**（`DEFAULT_RESOLVE`）——「自动」必须是**配置**，不能悄悄改变默认语义；
+   回归网 `test_resolve_conflicts_mode_defaults_to_none` 钉着，改它会红。
+2. **解了哪些文件必须打出来**：`AUTO_RESOLVED=…`（无冲突时不打印该行）+ 报告里逐文件列出 +
+   合并提交说明 + 桥 PR 正文。自动解冲突最贵的一层是「默默把对侧改动丢了」，
+   所以每一处都要**能 review**：被覆盖的是哪一侧、哪几个文件。
+3. **解不了就退 2**：`git ls-files -u` 读不出 / 读空、checkout 与 rm 都失败、
+   `git commit` 失败、解完仍 `conflict_files()` 非空 ⇒ `FALLBACK` 都别谈，直接
+   abort + `rc=2`（「结论不可信」）。**不得**带着残留冲突往下推。
+
+### 32.4 代价（必须 AA 说清）
+
+- `ours` = 基线侧 = **CNB 侧**：GitHub 侧在被冲突文件上的改动**会被整份覆盖**。
+  那张桥 PR（`fix/cnb-dev-merge`）**必须 review diff** —— 门禁照跑、`automerge` 照挂，
+  但「门禁绿了」证明不了「被覆盖的内容可以丢」。
+- 想反过来（取 GitHub 那侧）就传 `theirs`；`--base github` + `ours` 等价。
+- 治理文件的冲突（`.cnb.yml` / `AGENTS.md`）同样会被整份取 CNB 侧 —— 这与本仓
+  「治理文件只在 CNB 侧改」（§21 / `governance_files_rule.js`）的口径**同向**，不是巧合。
+
+### 32.5 判据
+
+回归网 `scripts/tests/test_machine_branch.py` 新增 6 条（共 42 条）：
+
+- `test_resolve_conflicts_mode_defaults_to_none`（默认 `none`，改它转红）
+- `test_resolve_conflicts_ours_resolves_and_keeps_pushing`（退 0 + 真 push + 内容是 CNB 侧 + 留痕）
+- `test_resolve_conflicts_theirs_takes_the_other_side`（与 ours 必须真的相反）
+- `test_resolve_conflicts_handles_modify_delete_without_lying`（modify/delete 也解干净）
+- `test_resolve_conflicts_returns_false_when_unmerged_is_unreadable`（解不了必须 False）
+- `test_no_auto_resolved_line_when_no_conflict`（没冲突时**不得**打印 `AUTO_RESOLVED=`）
+
+`guard_cnb_script_task_git.py` / `guard_cnb_script_task_python.py` / `guard_ask_git_once.py` /
+`guard_cross_repo_refs.mjs` / `guard_git_sync_push_scope.py` 等与本次相关的守卫全部实跑通过。

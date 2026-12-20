@@ -590,8 +590,25 @@ dev:
             # 这就是被删掉的那条 git-sync 直推 job 的替代——直推是「我比你新」，
             # 而 GitHub 侧每笔合入都推进 `dev` ⇒ 非快进必然被拒且**永不自愈**；
             # 合并结果是「你有的我都有」⇒ 快进必然成立，且**仍然绝不开 force**。
-            python scripts/bridge/machine_branch.py --apply --push --merge-sync --github-url "$GH_URL"
+            #
+            # `--resolve-conflicts ours`（源 CNB #1774，2026-12-20 用户拍板）：
+            # 用户原话「不能每一次出现冲突之后停下来……出现冲突之后自己直接解了，
+            # 然后继续往 GitHub 上面推」。`ours` = **基线侧**（本 stage 的基线是 CNB），
+            # 整份文件取 CNB —— 与「治理文件只在 CNB 侧改」的口径同向。
+            # ⚠️ 它**不是** `-X ours`（那会只在能自动合的块上偏向一侧、结果不可预期）；
+            #    是 `git checkout --ours -- <path>` 整份取一侧，解了哪些文件会打印
+            #    `AUTO_RESOLVED=`、写进报告与合并提交说明、并进 PR 正文（留痕）。
+            # ⚠️ 被覆盖的那一侧内容**真的会丢** ⇒ 那张桥 PR 必须 review（门禁照跑）。
+            # 输出同时落到临时文件：下面要从里面取 `AUTO_RESOLVED=`（本轮自动解了哪些文件）
+            # 写进 PR 正文 —— 自动解冲突**必须留痕**，不能只在构建日志里一闪而过。
+            python scripts/bridge/machine_branch.py --apply --push --merge-sync \
+              --resolve-conflicts ours --github-url "$GH_URL" > /tmp/merge-sync.out 2>&1
             rc=$?
+            cat /tmp/merge-sync.out
+            auto_resolved=$(sed -n 's/^AUTO_RESOLVED=//p' /tmp/merge-sync.out)
+            if [ -n "$auto_resolved" ]; then
+              echo "ℹ️ 本轮**自动解掉**的冲突文件（整份取 CNB 侧）：${auto_resolved}"
+            fi
             if [ $rc -eq 3 ]; then
               # 退出码 3 = **合并成功、但直推被分支保护拒绝**（源 CNB #586，2026-10-19）。
               # 实测原文（构建 `cnb-68p-1k58q97a8`）：
@@ -610,10 +627,16 @@ dev:
                   | sed -n 's/^FALLBACK_BRANCH=//p'
               )
               echo "ℹ️ 直推被分支保护拒绝 → 改走 PR 通道（head=${headref}）"
+              reason="直推被 GH006 拒绝（Required status check \"质量门禁汇总\" 只在 PR 上产生）"
+              if [ -n "$auto_resolved" ]; then
+                # 自动解冲突的留痕进 PR 正文：这张 PR 的 diff 里有整份文件被取了一侧，
+                # review 的人必须知道是哪几个文件（源 CNB #1774）。
+                reason="${reason} 本轮冲突已按 --resolve-conflicts ours（整份取 CNB 侧）自动解开：${auto_resolved}"
+              fi
               python scripts/bridge/branch_protection_pr.py \
                 --repo "$GITHUB_REPO" --head "${headref}" --base dev \
                 --sha "$(git rev-parse HEAD)" \
-                --reason "直推被 GH006 拒绝（Required status check \"质量门禁汇总\" 只在 PR 上产生）" \
+                --reason "$reason" \
                 --apply
               prc=$?
               if [ $prc -ne 0 ]; then
@@ -622,11 +645,12 @@ dev:
               exit 0
             fi
             if [ $rc -eq 1 ]; then
-              echo "⚠️ 两侧 dev 有冲突 —— 本轮**什么都没写**（脚本刻意不自动解冲突）"
-              echo "   冲突面是**业务文件**（#582 实测：ConversionForm.vue / stylelint.config.js），"
-              echo "   不是凭据问题、也不是 bridge/github-dev 的问题 —— 上列文件即冲突清单。"
-              echo "   解冲突是人工动作：跑 \`python scripts/bridge/dev_converge.py --apply\` 看清单，"
-              echo "   或按 docs/dev/github-cnb-mirror.md §26.4 手工合一次（merge 不自愈，见 CNB #582）。"  # cross-repo-ref-allow
+              # 常态下不该走到这里（本 stage 已给 `--resolve-conflicts ours`，冲突会被解掉）。
+              # 走到这里只有两种可能：① 有人把那个开关去掉了；② `resolve_conflicts()`
+              # 判定「解不了」前先返回的冲突清单（真正解不了的走 rc=2）。
+              echo "⚠️ 两侧 dev 有冲突且**未被自动解**（--resolve-conflicts 失效？）—— 本轮什么都没写"
+              echo "   冲突清单即上列文件；手工解：python scripts/bridge/dev_converge.py --apply"
+              echo "   （或查 docs/dev/github-cnb-mirror.md §26.4；源 CNB #582 / #1774）"  # cross-repo-ref-allow
             elif [ $rc -eq 2 ]; then
               # ⚠️ 退出码 2 覆盖三种**完全不同**的事，别合并叙述（源 CNB #567，2026-10-18）：
               # ① 拿不到输入（fetch / ref 缺失）——「结论不可信」；
