@@ -1455,3 +1455,201 @@ def test_merge_sync_refetches_both_sides_before_pushing(mod, tmp_path, monkeypat
     assert merge_refs and merge_refs[-1] in {mod.PUSH_CNB_REF, mod.PUSH_GH_REF}, (
         f"最后一次合并用的仍是旧 ref，重抓了却没重做合并：merge_refs={merge_refs}"
     )
+
+
+# ---------------------------------------------------------------------------
+# 十一、冲突自动解（源 CNB #1774，2026-12-20 用户拍板）
+# ---------------------------------------------------------------------------
+#
+# 用户原话：「不能每一次我们出现冲突之后就停下来，让代码没办法合并，然后我们有时候
+# 还无法察觉……我现在希望的是出现冲突之后自己直接解了，然后继续往 GitHub 上面推。」
+#
+# 故新增 `--resolve-conflicts ours|theirs`：**整份文件**取一侧、提交合并提交、
+# 继续走同一条搬运通道。默认仍是 `none`（停下报人）—— 「自动」必须是配置，
+# 不能悄悄改掉原有语义。
+
+
+def _run_merge_sync_with_resolve(mod, tmp_path, *, monkeypatch, capsys, mode):
+    """跑一次带 `--resolve-conflicts` 的 merge-sync，返回 (rc, stdout, stderr, pushes, gh)。"""
+    cnb, gh = _mk_side_repos(tmp_path, f"resolve-{mode}", same_file=True)
+    _git(gh, "config", "receive.denyCurrentBranch", "ignore", env=_env())
+    real = mod._git
+    pushes: list[list[str]] = []
+
+    def spy(args, wd=None):
+        if args and args[0] == "push":
+            pushes.append(list(args))
+        return real(args, wd)
+
+    monkeypatch.setattr(mod, "_git", spy)
+    args = argparse.Namespace(
+        apply=True,
+        dry_run=False,
+        push=True,
+        merge_sync=True,
+        base="cnb",
+        branch="dev",
+        machine_branch=mod.DEFAULT_MACHINE_BRANCH,
+        cnb_url=str(cnb),
+        github_url=str(gh),
+        cwd=str(cnb),
+        resolve_conflicts=mode,
+    )
+    rc = mod.run(args)
+    out = capsys.readouterr()
+    return rc, out.out, out.err, pushes, gh
+
+
+def _remote_file(gh, rev, path):
+    r = subprocess.run(
+        ["git", "show", f"{rev}:{path}"],
+        cwd=str(gh),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=_env(),
+    )
+    return (r.stdout or "").strip()
+
+
+def test_resolve_conflicts_mode_defaults_to_none(mod):
+    """默认必须是 `none`（老行为）—— 自动解冲突是**显式开关**，不能悄悄成为默认。
+
+    探针：把 `DEFAULT_RESOLVE` 改成 `'ours'` ⇒ 本用例转红（那等于所有构建都开始
+    默默覆盖对侧改动）。
+    """
+    assert mod.DEFAULT_RESOLVE == "none", mod.DEFAULT_RESOLVE
+    assert set(mod.RESOLVE_MODES) == {"none", "ours", "theirs"}, mod.RESOLVE_MODES
+
+
+def test_resolve_conflicts_ours_resolves_and_keeps_pushing(
+    mod, tmp_path, monkeypatch, capsys
+):
+    """`--resolve-conflicts ours`：冲突按**基线侧**整份解开，然后**照常推到 GitHub**。
+
+    判据钉三件：
+      - 退出码 0 且**真的 push 了**（不能「解了但没推」）；
+      - 远端 `dev` 的冲突文件内容 = **基线侧**（`ours`）；
+      - 输出里有 `AUTO_RESOLVED=` 与报告里的自动解说明（留痕）。
+
+    探针：把 `_fresh_merge` 里 `resolve_mode != "none"` 那一支删掉 ⇒ 退 1、不 push、转红。
+    """
+    rc, out, err, pushes, gh = _run_merge_sync_with_resolve(
+        mod, tmp_path, monkeypatch=monkeypatch, capsys=capsys, mode="ours"
+    )
+    assert rc == 0, f"自动解冲突后应退 0，实际 {rc}；stdout={out} stderr={err}"
+    assert pushes, "解完冲突必须继续推 —— 用户的诉求就是「解了继续推」"
+    remote = subprocess.run(
+        ["git", "ls-remote", str(gh), "refs/heads/dev"],
+        capture_output=True,
+        text=True,
+        env=_env(),
+    ).stdout.split()[0].strip()
+    assert _remote_file(gh, remote, "shared.txt") == "cnb side", (
+        f"ours = 基线侧（CNB），实际内容：{_remote_file(gh, remote, 'shared.txt')!r}"
+    )
+    assert "AUTO_RESOLVED=" in out and "shared.txt" in out, out
+    assert "自动解" in out, f"报告须留痕「冲突是自动解的」：{out}"
+
+
+def test_resolve_conflicts_theirs_takes_the_other_side(mod, tmp_path, monkeypatch, capsys):
+    """`--resolve-conflicts theirs`：取**被合入侧**（GitHub），与 `ours` 必须真的相反。
+
+    探针：把 `resolve_conflicts` 里 `mode` 传给 `git checkout --{mode}` 改成写死
+    `--ours` ⇒ 本用例转红（两个口径产出同一内容 = 口径没意义）。
+    """
+    rc, out, err, pushes, gh = _run_merge_sync_with_resolve(
+        mod, tmp_path, monkeypatch=monkeypatch, capsys=capsys, mode="theirs"
+    )
+    assert rc == 0, (out, err)
+    assert pushes
+    remote = subprocess.run(
+        ["git", "ls-remote", str(gh), "refs/heads/dev"],
+        capture_output=True,
+        text=True,
+        env=_env(),
+    ).stdout.split()[0].strip()
+    assert _remote_file(gh, remote, "shared.txt") == "gh side", (
+        f"theirs = 被合入侧（GitHub），实际内容：{_remote_file(gh, remote, 'shared.txt')!r}"
+    )
+
+
+def test_resolve_conflicts_handles_modify_delete_without_lying(
+    mod, tmp_path, monkeypatch, capsys
+):
+    """modify/delete 冲突（一侧删了文件、另一侧改了它）也要按「整份取一侧」解干净。
+
+    这一支最容易出错：`git checkout --ours -- <path>` 在被删的那一侧会失败，
+    而失败后若没把条目从索引里摘掉，`git commit` 会报 `unmerged files` ——
+    脚本若吞掉这个错就变成「说解了其实没解」。判据是**解完 `conflict_files()` 为空**
+    且 `git status` 里没有 `U`。
+
+    探针：删掉 `resolve_conflicts` 里 `git rm --force` 那一支 ⇒ 本用例退 2、转红。
+    """
+    repo = tmp_path / "moddel"
+    repo.mkdir()
+    env = _env()
+    _git(repo, "init", "-q", "-b", "dev", env=env)
+    _git(repo, "config", "commit.gpgsign", "false", env=env)
+    _git(repo, "config", "user.name", "t", env=env)
+    _git(repo, "config", "user.email", "t@e", env=env)
+    (repo / "gone.txt").write_text("base\n", encoding="utf-8")
+    _git(repo, "add", ".", env=env)
+    _git(repo, "commit", "-q", "--no-gpg-sign", "-m", "base", env=env)
+    _git(repo, "checkout", "-q", "-b", "gh", env=env)
+    (repo / "gone.txt").write_text("gh modified\n", encoding="utf-8")
+    _git(repo, "commit", "-q", "--no-gpg-sign", "-am", "gh mod", env=env)
+    _git(repo, "checkout", "-q", "dev", env=env)
+    _git(repo, "rm", "-q", "gone.txt", env=env)
+    _git(repo, "commit", "-q", "--no-gpg-sign", "-m", "cnb delete", env=env)
+
+    wt = tmp_path / "wt-moddel"
+    _git(repo, "worktree", "add", "--detach", str(wt), "dev", env=env)
+    subprocess.run(
+        ["git", "merge", "--no-edit", "gh"], cwd=wt, capture_output=True, env=env
+    )
+    assert mod.conflict_files(str(wt)) == ["gone.txt"], mod.conflict_files(str(wt))
+
+    ok, resolved, detail = mod.resolve_conflicts(str(wt), "ours")
+    assert ok, detail
+    assert resolved == ["gone.txt"], resolved
+    assert not (wt / "gone.txt").exists(), "ours（CNB 侧删了）⇒ 文件应当被删掉"
+    assert mod.conflict_files(str(wt)) == [], mod.conflict_files(str(wt))
+
+
+def test_resolve_conflicts_returns_false_when_unmerged_is_unreadable(mod, tmp_path):
+    """解不了必须**说不能**（False），不得静默当成解好 —— 调用方据此退 2。
+
+    判据：没有未合并条目（干净树）时 `resolve_conflicts` 必须 False，
+    哪怕 `git checkout --ours` 其实能成功。
+    """
+    repo = tmp_path / "clean"
+    repo.mkdir()
+    env = _env()
+    _git(repo, "init", "-q", "-b", "dev", env=env)
+    _git(repo, "config", "commit.gpgsign", "false", env=env)
+    _git(repo, "config", "user.name", "t", env=env)
+    _git(repo, "config", "user.email", "t@e", env=env)
+    (repo / "a.txt").write_text("a\n", encoding="utf-8")
+    _git(repo, "add", ".", env=env)
+    _git(repo, "commit", "-q", "--no-gpg-sign", "-m", "base", env=env)
+    ok, resolved, detail = mod.resolve_conflicts(str(repo), "ours")
+    assert not ok, "干净树里没有冲突 ⇒ 必须 False，不得假装解了"
+    assert resolved == []
+    assert detail
+
+
+def test_no_auto_resolved_line_when_no_conflict(mod, tmp_path, monkeypatch, capsys):
+    """没冲突时**不得**打印 `AUTO_RESOLVED=` —— 空值会被下游读成「这轮解过冲突」。
+
+    判据：无冲突的 merge-sync（`same_file=False`）输出里没有这一行。
+    探针：把 `_emit_auto_resolved()` 改成无条件 `print(...)` ⇒ 本用例转红。
+    """
+    cnb, gh = _mk_side_repos(tmp_path, "no-conflict-no-auto", same_file=False)
+    _git(gh, "config", "receive.denyCurrentBranch", "ignore", env=_env())
+    rc, out, err, _ = _run_merge_sync(
+        mod, tmp_path, remote=gh, cwd=cnb, monkeypatch=monkeypatch, capsys=capsys
+    )
+    assert rc == 0, (out, err)
+    assert "AUTO_RESOLVED=" not in out, out
+    assert "整份取一侧" not in out, out
