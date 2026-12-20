@@ -1,18 +1,22 @@
 # -*- coding: utf-8 -*-
-"""Agent 工具入参服务端规范化（#3801）的行为钉子。
+"""Agent 工具入参服务端规范化（#3801 / #3803）的行为钉子。
 
 覆盖：ETF 代码/名称 → 跟踪指数显式代码；指数名唯一命中 → 带代码问句；
 多候选/无命中保持原样并在 note（→ trace）留痕；未证实后缀（CNI）不改写；
 返回一致性校验（名称/代码未出现时判失败）；以及 ToolExecutor 端到端接线。
+
+#3803 追加：个股「所属行业指数」→ 申万一级行业指数（`801730.SI`）；
+口径不一致 / 标的认不出 / 行业无从确定时**阻断**（不把模糊名称发给上游）。
 """
 
 import pytest
 
 from app.domains.funds.models import ChannelLink
 from app.domains.indices.models import IndexCatalog
+from app.domains.securities.models import Security, SecurityIndustryMap
 from app.services.ai_recognizer import tool_arg_normalizer
 from app.services.ai_recognizer import tools as tools_mod
-from app.services.ai_recognizer.tool_arg_normalizer import check_result, normalize
+from app.services.ai_recognizer.tool_arg_normalizer import blocked_message, check_result, normalize
 from app.services.ai_recognizer.tools import ToolExecutor
 
 
@@ -257,6 +261,10 @@ def test_trace_params_include_arg_norm_flat_fields():
     assert amb['arg_norm_status'] == 'ambiguous'
     assert '931932 电力设备' in amb['arg_norm_candidates']
 
+    blocked = _arg_norm_trace_params({}, {'status': 'blocked', 'reason': 'caliber_mismatch'})
+    assert blocked['arg_norm_status'] == 'blocked'
+    assert blocked['arg_norm_reason'] == 'caliber_mismatch', '阻断原因必须随 trace 落库，否则复盘只能看到「失败了」'
+
 
 class _Row:
     def __init__(self, kwargs):
@@ -369,3 +377,135 @@ def test_normalize_swallows_internal_errors_and_returns_original(monkeypatch):
     params, note = normalize('get_index_fundamentals', raw)
     assert params == raw
     assert note is None
+
+
+# ── #3803：个股所属行业 → 申万一级行业指数 ─────────────────────────────────
+
+INDUSTRY_STOCK = '990101'
+INDUSTRY_STOCK_NAME = '测试绿能'
+CSRC_ONLY_STOCK = '990102'
+
+
+@pytest.fixture()
+def seeded_industry(db):
+    """个股 sw1 映射（990101 → 801730）+ 一只只有证监会门类的（990102）+ 主题指数光伏产业。"""
+    db.add_all(
+        [
+            Security(symbol=f'SH{INDUSTRY_STOCK}', name=INDUSTRY_STOCK_NAME, market='CN_A', type='stock'),
+            Security(symbol=f'SH{CSRC_ONLY_STOCK}', name='只证监公司', market='CN_A', type='stock'),
+            SecurityIndustryMap(
+                symbol=INDUSTRY_STOCK,
+                scheme='sw1',
+                industry_code='801730',
+                industry_name='电力设备',
+                source='swsresearch',
+            ),
+            SecurityIndustryMap(
+                symbol=CSRC_ONLY_STOCK, scheme='csrc', industry_code='C', industry_name='制造业', source='wind'
+            ),
+            IndexCatalog(index_code='931151', name='光伏产业', exchange='CSI', source='csindex', publisher='CSI'),
+        ]
+    )
+    db.commit()
+    return db
+
+
+def test_owner_industry_by_name_rewrites_to_sw1_industry_index(seeded_industry):
+    params, note = normalize('get_index_fundamentals', {'question': f'{INDUSTRY_STOCK_NAME}所属行业指数的估值'})
+    assert params['question'] == '电气设备（801730.SI）行业指数的估值'
+    assert note['status'] == 'rewritten'
+    assert note['basis'] == 'industry_index'
+    assert note['code'] == '801730.SI'
+    assert note['symbol'] == INDUSTRY_STOCK
+    assert blocked_message(note) is None
+
+
+def test_owner_industry_by_code_rewrites_to_sw1_industry_index(seeded_industry):
+    params, note = normalize('get_index_fundamentals', {'question': f'{INDUSTRY_STOCK}的所属行业指数'})
+    assert params['question'] == '电气设备（801730.SI）行业指数'
+    assert note['status'] == 'rewritten'
+    assert note['code'] == '801730.SI'
+
+
+def test_owner_industry_with_parenthesized_code_strips_the_whole_group(seeded_industry):
+    """`（601012）` 这类括号要整组去掉：只删一半会留下孤零零的「（」，上游更难解析。"""
+    params, note = normalize(
+        'get_index_fundamentals', {'question': f'{INDUSTRY_STOCK_NAME}（{INDUSTRY_STOCK}）所属行业指数的估值'}
+    )
+    assert params['question'] == '电气设备（801730.SI）行业指数的估值'
+    assert note['status'] == 'rewritten'
+
+
+def test_owner_industry_with_theme_index_name_blocks_on_caliber_mismatch(seeded_industry):
+    """实测原问句：主题指数与「所属行业」是两种口径，必须拦在调用上游之前。"""
+    raw = {'question': f'{INDUSTRY_STOCK_NAME}所属行业指数（光伏产业指数）的估值'}
+    params, note = normalize('get_index_fundamentals', raw)
+    assert params == raw, '口径不一致时不得改写、也不得放行'
+    assert note['status'] == 'blocked'
+    assert note['reason'] == 'caliber_mismatch'
+    message = blocked_message(note)
+    assert '两种口径' in message
+    assert '801730.SI' in message, '阻断文案要给出可用的显式代码，模型才能直接重试'
+
+
+def test_owner_industry_without_recognizable_stock_blocks(seeded_industry):
+    raw = {'question': '某家不存在的公司所属行业指数'}
+    params, note = normalize('get_index_fundamentals', raw)
+    assert params == raw
+    assert note['status'] == 'blocked'
+    assert note['reason'] == 'stock_unresolved'
+
+
+def test_owner_industry_without_sw1_mapping_blocks(seeded_industry):
+    raw = {'question': f'{CSRC_ONLY_STOCK}所属行业指数'}
+    params, note = normalize('get_index_fundamentals', raw)
+    assert params == raw
+    assert note['status'] == 'blocked'
+    assert note['reason'] == 'no_industry_mapping'
+
+
+def test_stock_code_colliding_with_index_code_is_not_a_caliber_conflict(seeded_industry):
+    """`000001` 平安银行 vs 上证指数这类号码撞车：问句指的是这只证券，不算口径冲突。"""
+    seeded_industry.add(IndexCatalog(index_code=INDUSTRY_STOCK, name='测试指数', exchange='SH', source='sina'))
+    seeded_industry.commit()
+    params, note = normalize('get_index_fundamentals', {'question': f'{INDUSTRY_STOCK}所属行业指数'})
+    assert note['status'] == 'rewritten'
+    assert params['question'] == '电气设备（801730.SI）行业指数'
+
+
+def test_plain_industry_index_question_keeps_previous_behaviour(seeded_industry):
+    """裸「行业指数」（不带「所属 / 所在」）仍走原名录匹配，不被本通道接管。"""
+    params, note = normalize('get_index_fundamentals', {'question': '光伏产业指数估值'})
+    assert params['question'] == '光伏产业（931151.CSI）估值'
+    assert note['status'] == 'rewritten'
+    assert 'basis' not in note
+
+
+def test_executor_blocks_before_calling_upstream(seeded_industry, fake_index_tool):
+    calls, _ = fake_index_tool
+    out = ToolExecutor.run('get_index_fundamentals', {'question': f'{INDUSTRY_STOCK_NAME}所属行业指数（光伏产业指数）'})
+    assert calls == [], '阻断必须发生在调用上游之前'
+    assert out['status'] == 'error'
+    assert out['err_kind'] == 'invalid', '参数类失败：模型应改参数或追问，而不是原样重试'
+    assert out['_arg_norm']['status'] == 'blocked'
+    assert out['_arg_norm']['reason'] == 'caliber_mismatch'
+
+
+def test_executor_rewrites_owner_industry_then_validates_return(seeded_industry, fake_index_tool):
+    calls, reply = fake_index_tool
+    reply['data'] = '电力设备(申万) 801730.SI 估值 PE=22.17'
+    out = ToolExecutor.run('get_index_fundamentals', {'question': f'{INDUSTRY_STOCK_NAME}所属行业指数估值'})
+    assert calls == [{'question': '电气设备（801730.SI）行业指数估值'}]
+    assert out['status'] == 'success'
+    assert out['_arg_norm']['code'] == '801730.SI'
+    assert 'result_check' not in out['_arg_norm'], '代码命中即通过返回校验（上游名称写法不同不算错）'
+
+
+def test_executor_flags_mismatch_when_upstream_returns_other_index(seeded_industry, fake_index_tool):
+    calls, reply = fake_index_tool
+    reply['data'] = '工业 882003.WI 估值 PE=15'  # 正是 issue 里那次误解析的形态
+    out = ToolExecutor.run('get_index_fundamentals', {'question': f'{INDUSTRY_STOCK_NAME}所属行业指数估值'})
+    assert len(calls) == 1
+    assert out['status'] == 'error'
+    assert '指数返回校验未通过' in out['msg']
+    assert out['_arg_norm']['result_check'] == 'mismatch'
