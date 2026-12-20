@@ -88,7 +88,7 @@ from app.core.request_memo import memoized
 from app.core.time_utils import now_shanghai
 from app.core.trading_calendar import is_trading_day
 from app.core.venues import EXCHANGE, OTC, venue_of_row
-from app.domains.funds.models import DailyWorth, FundValuationDaily
+from app.domains.funds.models import DailyWorth
 from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.transactions.models import Transaction
@@ -105,6 +105,14 @@ from app.services.pnl.pnl_price_presence import _coverage, _price_code_sets, _pr
 from app.services.pnl.pnl_service import (
     _DIVEST_TXN_TYPES,
     _INVEST_TXN_TYPES,
+)
+from app.services.pnl.pnl_valuation_leg import (
+    accumulate_estimate,
+    estimate_day_used,
+    estimate_window_start,
+    estimated_keys_by_day,
+    load_estimate_navs,
+    merge_estimates,
 )
 from app.services.scope import INCEPTION, filter_positions_by_scope, first_investment_date, resolve_scope_label
 
@@ -449,50 +457,6 @@ def _collect_fund_nav(
     for code, date, unit_nav in rows:
         nav.setdefault(code, {})[date] = _to_price_units(unit_nav)
     return nav
-
-
-def _merge_today_estimates(
-    db: Session,
-    fund_nav: Dict[str, Dict[dt.date, int]],
-    fund_codes: Iterable[str],
-) -> set:
-    """#2141：当日官方净值缺失的基金，回退收盘估值定格（`fund_valuation_daily`）。
-
-    严格 **date == 今天（上海时区）**——预估只服务「净值空窗期」这一件事：
-    昨天及更早的日子若官方净值缺失，维持原状（前值回填 / 缺行），
-    绝不回退预估。这条限定同时是「预估永不进物化快照」的结构保证：
-    新鲜窗（`PRICE_FRESH_DAYS`）内今日行永不落库，而预估只可能出现在今日行，
-    于是物化/现算等价域不受影响，`CALIBER_VERSION` 无需 bump。
-
-    官方优先：`fund_nav[code]` 已有今日行的基金直接跳过（不覆盖官方值）。
-    就地合并进 `fund_nav`（今日缺失键补上估值），返回**用上估值**的代码集合，
-    供调用方给当日行打 `estimated` 标记。
-
-    空代码集 / 非相关日期直接返回空集，不发查询（热路径上每次请求都会路过）。
-    """
-    codes = sorted({(c or '').strip() for c in fund_codes if (c or '').strip()})
-    if not codes:
-        return set()
-    today = now_shanghai().date()
-    rows = (
-        db.query(
-            FundValuationDaily.fund_code,
-            FundValuationDaily.estimated_nav,
-            FundValuationDaily.source_time,
-        )
-        .filter(
-            FundValuationDaily.est_date == today,
-            FundValuationDaily.fund_code.in_(codes),
-        )
-        .all()
-    )
-    estimated_codes: set = set()
-    for code, estimated_nav, _source_time in rows:
-        day_map = fund_nav.setdefault(code, {})
-        if day_map.get(today) is None and estimated_nav is not None:
-            day_map[today] = _to_price_units(estimated_nav)
-            estimated_codes.add(code)
-    return estimated_codes
 
 
 def _collect_price_history(
@@ -889,6 +853,9 @@ def _day_to_api(date: dt.date, meta: dict) -> dict:
     # 预估只出现在新鲜窗内的今日行，而新鲜窗行永不落库（见 PRICE_FRESH_DAYS）。
     if meta.get('estimated'):
         api['estimated'] = True
+    # #1752：估值口径的当日盈亏（有估值行就有，官方到位后仍在）——供「估值 vs 实际」对照
+    if meta.get('estimated_pnl_cents') is not None:
+        api['estimated_pnl'] = round(Money.cents_to_yuan(meta['estimated_pnl_cents']), 2)
     return api
 
 
@@ -1173,7 +1140,11 @@ def _prepare_price_book(db, decision_positions, family_id, scan_start, end):
     fetch_start = scan_start - dt.timedelta(days=_STALE_CARRY_DAYS)
     fund_nav = _collect_fund_nav(db, fetch_start, end, otc_codes)
     today = now_shanghai().date()
-    estimated_codes = _merge_today_estimates(db, fund_nav, otc_codes) if end >= today else set()
+    # #1752：估值回退窗口 = [今天 − ESTIMATE_FALLBACK_DAYS, 今天]（< 物化新鲜窗 ⇒ 永不落库）。
+    # 官方优先：官方净值已有该日跳过；窗口内官方缺失的日子用收盘估值补。
+    est_start = estimate_window_start(today)
+    est_navs = load_estimate_navs(db, otc_codes, est_start, min(today, end)) if end >= est_start else {}
+    estimated_codes = estimated_keys_by_day(merge_estimates(fund_nav, est_navs, est_start, min(today, end)))
     ek = ('prices', family_id, fetch_start, end, len(decision_positions))
     exchange_prices = memoized(db, ek, lambda: _collect_price_history(db, ex_symbols, fetch_start, end))
     price_series = {p.id: _price_series_of(p, fund_nav, exchange_prices) for p in decision_positions}
@@ -1188,7 +1159,7 @@ def _prepare_price_book(db, decision_positions, family_id, scan_start, end):
         last_known[p.id] = (ordered, [s[d] for d in ordered])
         if venue_of_row((p.symbol or '').strip(), p.asset_type) == EXCHANGE:
             exchange_ids.add(p.id)
-    return _PriceBook(last_known, exchange_ids, trading_days), price_series, today, estimated_codes
+    return _PriceBook(last_known, exchange_ids, trading_days), price_series, today, estimated_codes, est_navs
 
 
 def _advance_per_pos(per_pos_sets, day) -> None:
@@ -1223,6 +1194,8 @@ def _value_positions(
     day_class_opening_level,
     day_estimated_classes,
     day_split_rows,
+    est_navs=None,
+    est_acc=None,
 ):
     """仅值集持仓的当日估值与差分；就地写归因/分桶累加器。"""
     day_total_pnl = 0
@@ -1245,7 +1218,8 @@ def _value_positions(
                 attribution['unpriced'].add(pos.id)
             continue
         # #2141：该持仓当日价来自估值定格（merge 后 series[today] 即估值行）
-        used_estimate = bool(day == today and estimated_codes and (pos.symbol or '').strip() in estimated_codes)
+        # #1752：该持仓当日价是否来自估值定格（窗口内任一天，不再限今天）
+        used_estimate = estimate_day_used(day, (pos.symbol or '').strip(), estimated_codes)
         if used_estimate:
             day_uses_estimate = True
         market_value = Money.multiply_price_quantity(price, held_shares)
@@ -1256,11 +1230,14 @@ def _value_positions(
             cost = int(Decimal(cost) * Decimal(str(rate)))
         level = market_value - cost + state['realized'] - state['fee_cum']
         day_total_pnl += level
+        # #1752：估值口径的水平值（估值为准；无估值则与主口径同值）——
+        # 只为行上补 `estimated_pnl`（估值 vs 实际），不进任何输出与物化。
+        opening_uncosted = state['is_opening'] and not _has_usable_cost(pos)
+        accumulate_estimate(est_acc, state, pos, price, day, est_navs, opening_uncosted)
         # D98：净资产 = Σ市值 + 现金（现金腿在日循环里并入）；不再 `+ Σrealized`
         day_net_worth += market_value
         day_valued_count += 1
         # 建仓日成本可用时照常计入当日差分；只有成本缺失才剔除。
-        opening_uncosted = state['is_opening'] and not _has_usable_cost(pos)
         if opening_uncosted:
             opening_pnl += level
         if collect:
@@ -1549,6 +1526,8 @@ class _DayLoopState:
         self.collect = collect
         self.cash_leg = cash_leg  # D98 每日现金余额（None=未接入）
         self.prev_total_pnl: Optional[int] = None
+        # #1752：估值口径的水平值基准（与 prev_total_pnl 同一推进条件）
+        self.prev_est_total: Optional[int] = None
         self.prev_net_worth: Optional[int] = None
         self.prev_cash_ok: bool = True  # D98 ⑤：前一日现金腿不可知 ⇒ 当日 rate 回 None
         # 归因差分基准：与 prev_total_pnl **同一推进条件**冻结 / 前进
@@ -1582,6 +1561,7 @@ def _compute_one_day(
     price_series: dict,
     today: dt.date,
     estimated_codes: set,
+    est_navs: Optional[dict] = None,
     no_price_ids: set,
     bucket_key: Callable[[Position], Optional[str]],
     emit_keys: tuple,
@@ -1603,6 +1583,9 @@ def _compute_one_day(
     per_pos_sets = (value_per_pos,) if value_per_pos is decision_per_pos else (decision_per_pos, value_per_pos)
     _advance_per_pos(per_pos_sets, day)
 
+    # #1752：估值口径的逐日水平值累计（估值为准）。只在有估值行的日子才有意义；
+    # `prev_est_total` 与主口径 `prev_total_pnl` 同一推进条件（下面一并冻结 / 推进）。
+    est_acc = {'total': 0, 'opening': 0, 'day': False}
     (
         day_total_pnl,
         day_net_worth,
@@ -1610,6 +1593,8 @@ def _compute_one_day(
         used_estimate,
         daily_pnl,
     ) = _value_positions(
+        est_navs=est_navs,
+        est_acc=est_acc,
         value_per_pos=value_per_pos,
         price_book=price_book,
         day=day,
@@ -1667,6 +1652,11 @@ def _compute_one_day(
     )
 
     day_net_worth = apply_day_net_worth(day_net_worth, day_valued_count, state_code, state.cash_leg, day)
+    # #1752：估值口径的当日盈亏 = 估值水平值日差分（与 `daily_pnl` 同一条公式）。
+    # 只在「该日真的有估值行」时给（`est_acc['day']`）；没有估值就不出这个数。
+    estimated_pnl = None
+    if est_acc['day'] and state.prev_est_total is not None and daily_pnl is not None:
+        estimated_pnl = est_acc['total'] - state.prev_est_total - est_acc['opening']
 
     row, breakdown, net_worth_cents = _emit_day(
         day=day,
@@ -1709,6 +1699,11 @@ def _compute_one_day(
     )
     if advances:
         state.prev_cash_ok = state.cash_leg is None or state.cash_leg.balance(day) is not None
+        # 估值基准与主口径同一推进条件（含「无估值那天」）：不推进会让下一次有
+        # 估值那天跨多天差分，数字被摊薄。
+        state.prev_est_total = est_acc['total']
+    if estimated_pnl is not None:
+        row['estimated_pnl_cents'] = estimated_pnl
     return row, breakdown
 
 
@@ -1823,7 +1818,7 @@ def _compute_days(
     """
     # 往前多取一天，只为给区间首日建立差分基准（#1942）；该日不进入输出。
     scan_start = loop_start - dt.timedelta(days=1)
-    price_book, price_series, today, estimated_codes = _prepare_price_book(
+    price_book, price_series, today, estimated_codes, est_navs = _prepare_price_book(
         db, decision_positions, family_id, scan_start, end
     )
 
@@ -1864,6 +1859,7 @@ def _compute_days(
             price_series=price_series,
             today=today,
             estimated_codes=estimated_codes,
+            est_navs=est_navs,
             no_price_ids=no_price_ids,
             bucket_key=bucket_key,
             emit_keys=emit_keys,
