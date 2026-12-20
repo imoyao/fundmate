@@ -28,6 +28,10 @@ class NotificationOut(BaseModel):
     action_path: Optional[str] = Field(None, description='落地页路径；None 表示这条没有可去的地方')
     collapse_count: int = Field(1, description='本条代表了几条（同业务键已折叠）')
     expired: bool = Field(False, description='是否已超过 ttl（过期不计未读，仅归档可见）')
+    context: Optional[dict] = Field(
+        None,
+        description='自选提醒附带的规则/自选/持仓上下文（删除确认条与「不再提醒」用），其余消息为 null',
+    )
 
 
 class NotificationListOut(BaseModel):

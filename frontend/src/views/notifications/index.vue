@@ -36,6 +36,13 @@
           />
         </div>
 
+        <NoticeArchiveBar
+          v-if="activeKey === 'archive' && archiveCount > 0"
+          :count="archiveCount"
+          :loading="clearingArchive"
+          @clear="onClearArchive"
+        />
+
         <p v-if="loading" class="notice-page__state" role="status">
           消息加载中…
         </p>
@@ -57,7 +64,7 @@
               tabindex="0"
               :title="item.actionLabel"
               @click="onOpen(item)"
-              @keydown.enter.prevent="onOpen(item)"
+              @keydown.enter.self.prevent="onOpen(item)"
             >
               <span
                 class="notice-row__dot"
@@ -94,7 +101,26 @@
                   <IconifyIconOffline :icon="CheckIcon" />
                   <span>标为已读</span>
                 </button>
+                <button
+                  v-if="item.kind === 'fyi'"
+                  type="button"
+                  class="notice-row__read notice-row__del"
+                  title="删除消息"
+                  aria-label="删除消息"
+                  @click.stop="startDelete(item)"
+                >
+                  <IconifyIconOffline :icon="DeleteIcon" />
+                  <span>删除</span>
+                </button>
               </div>
+              <NoticeDeleteConfirm
+                v-if="pendingDeleteId === item.id"
+                v-model:checked="deleteRuleChecked"
+                :item="item"
+                :busy="deletingId === item.id"
+                @cancel="cancelDelete"
+                @confirm="onConfirmDelete(item)"
+              />
             </li>
           </ul>
           <p v-else class="notice-page__state">
@@ -111,8 +137,11 @@ import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import NotificationHubShell from "@/components/NotificationHubShell/index.vue";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import CheckIcon from "~icons/ep/check";
+import DeleteIcon from "~icons/ep/delete";
 import { useNotificationCenter } from "./composables/useNotificationCenter";
 import NotificationSignalBlock from "./components/NotificationSignalBlock.vue";
+import NoticeArchiveBar from "./components/NoticeArchiveBar.vue";
+import NoticeDeleteConfirm from "./components/NoticeDeleteConfirm.vue";
 
 defineOptions({ name: "Notifications" });
 
@@ -125,11 +154,20 @@ const {
   activeSegment,
   visible,
   readableCount,
+  archiveCount,
   readAllLabel,
+  pendingDeleteId,
+  deleteRuleChecked,
+  deletingId,
+  clearingArchive,
   fetchList,
   markRead,
   onOpen,
-  onReadAll
+  onReadAll,
+  startDelete,
+  cancelDelete,
+  onConfirmDelete,
+  onClearArchive
 } = useNotificationCenter();
 </script>
 
@@ -334,9 +372,19 @@ const {
     opacity: 1;
   }
 
-  &__read:hover {
+  &__read:hover,
+  &__del:hover {
     color: var(--brand-ink);
     border-color: var(--brand-700);
+  }
+
+  &__del:hover {
+    color: var(--color-danger-ink);
+    border-color: var(--color-danger);
+  }
+
+  &__del {
+    opacity: 1;
   }
 
   &__read:focus-visible {

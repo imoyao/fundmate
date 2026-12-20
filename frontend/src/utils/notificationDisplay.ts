@@ -7,7 +7,7 @@
 // （设计文档 docs/design/notifications-ia.md §3.2）。前端不认识任何业务类别，
 // 因此原来的 `deeplink.ts`（按 category 猜路径）已删除。
 import { formatDateTime } from "@/utils/date";
-import type { NotificationItem } from "@/api/notification";
+import type { NotificationContext, NotificationItem } from "@/api/notification";
 
 /** 消息列表项 */
 export interface ListItem {
@@ -28,6 +28,8 @@ export interface ListItem {
   /** 本条代表了几条（同业务键已折叠） */
   collapseCount: number;
   expired: boolean;
+  /** 自选提醒的规则 / 自选 / 持仓上下文；普通消息为 null */
+  context: NotificationContext | null;
 }
 
 /** 分段：按「要不要我动手」分，不按数据来源分（来源 Tab 是旧方案，已废） */
@@ -84,6 +86,7 @@ export function toListItem(item: NotificationItem): ListItem {
     actionLabel: item.action_label ?? "",
     actionPath: item.action_path ?? null,
     collapseCount: item.collapse_count ?? 1,
-    expired: Boolean(item.expired)
+    expired: Boolean(item.expired),
+    context: item.context ?? null
   };
 }
