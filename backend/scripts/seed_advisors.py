@@ -65,6 +65,61 @@ QIANGUNGUN_SEED = [
             'https://galaxy.qiangungun.com/galaxy/share-react/build/index.html#/product/fof/dynamic/8100000078'
         ),
     ),
+    dict(
+        platform='QIANGUNGUN',
+        code='8100000799',
+        name='中欧多元全天候',
+        org_name='中欧财富',
+        risk_level='中风险',
+        product_type='平衡',
+        source_url=(
+            'https://galaxy.qiangungun.com/galaxy/share-react/build/index.html#/product/fof/dynamic/8100000799'
+        ),
+    ),
+    dict(
+        platform='QIANGUNGUN',
+        code='8100000879',
+        name='中欧多元稳健',
+        org_name='中欧财富',
+        risk_level='中低风险',
+        product_type='固收+',
+        source_url=(
+            'https://galaxy.qiangungun.com/galaxy/share-react/build/index.html#/product/fof/dynamic/8100000879'
+        ),
+    ),
+    dict(
+        platform='QIANGUNGUN',
+        code='8100000905',
+        name='薪动月月投',
+        org_name='中欧财富',
+        risk_level='中低风险',
+        product_type='纯债',
+        source_url=(
+            'https://galaxy.qiangungun.com/galaxy/share-react/build/index.html#/product/fof/dynamic/8100000905'
+        ),
+    ),
+    dict(
+        platform='QIANGUNGUN',
+        code='8100000609',
+        name='中欧带你投AI科技',
+        org_name='中欧财富',
+        risk_level='中风险',
+        product_type='权益(偏股)',
+        source_url=(
+            'https://galaxy.qiangungun.com/galaxy/share-react/build/index.html#/product/fof/dynamic/8100000609'
+        ),
+    ),
+    dict(
+        platform='QIANGUNGUN',
+        code='8100000215',
+        name='中欧带你投硬科技',
+        org_name='中欧财富',
+        risk_level='中风险',
+        product_type='权益(偏股)',
+        source_url=(
+            'https://galaxy.qiangungun.com/galaxy/share-react/build/index.html#/product/fof/dynamic/8100000215'
+        ),
+    ),
 ]
 
 
