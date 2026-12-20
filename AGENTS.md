@@ -1515,6 +1515,14 @@ pull 又只拉 `dev`，**哪边都拉不动对方** ⇒ **死锁，两边都不�
   - 收敛工具：`python scripts/bridge/dev_converge.py --apply`（建 rescue 分支 + 合 + 列冲突；
     **不**动 `dev`、**不**自动解冲突、**不** push）。回归网
     `backend/tests/test_dev_converge.py`（含 1 个变异探针）。详见 §18。
+  - ⚠️ **2026-12-20 用户拍板改了搬运侧的口径**（源 CNB #1774）：`dev` 的搬运
+    （`.cnb.yml` 的 merge-sync stage）带 `machine_branch.py --resolve-conflicts ours`
+    ⇒ **有冲突就整份取 CNB 侧自动解掉，然后继续往 GitHub 推**，不再停下来等人工。
+    边界：`DEFAULT_RESOLVE` 仍是 `none`（自动必须是显式配置）；解了哪些文件走
+    `AUTO_RESOLVED=` + 报告 + 合并提交 + 桥 PR 正文留痕；解不了退 2、不猜。
+    代价：GitHub 侧在被冲突文件上的改动会被整份覆盖 ⇒ 那张桥 PR 必须 review diff
+    （门禁照跑，但「绿」证明不了「被覆盖的内容可以丢」）。详见
+    `docs/dev/github-cnb-mirror.md` §32。
 - ⚠️ **`bridge/github-dev` 只能有一个写者：GitHub reconcile 写，CNB 只读探针**（2026-10-19，源 CNB #574；守卫 `scripts/guard_bridge_machine_branch_single_writer.py`）。<!-- cross-repo-ref-allow -->
   这张卡来自一张构建日志：两条 pipeline 同一天都红在 `! [rejected] … (fetch first)`，
   而它们撞的是**同一条分支被两个写者各写一份**：
