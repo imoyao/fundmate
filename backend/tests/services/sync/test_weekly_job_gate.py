@@ -187,6 +187,8 @@ class TestExecutionPlanOrder:
                 'stock_list',
                 'fund_list',
                 'index_catalog',
+                # 万得系指数档案：依赖名录先建，排在 index_catalog 之后（月度 job）
+                'index_wind_profile',
             }
         )
 

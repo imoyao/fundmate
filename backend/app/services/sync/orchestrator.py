@@ -84,6 +84,7 @@ from app.services.sync.jobs.index_daily_job import IndexDailySyncJob
 from app.services.sync.jobs.index_earning_forecast_job import IndexEarningForecastJob
 from app.services.sync.jobs.index_valuation_job import IndexValuationSyncJob
 from app.services.sync.jobs.index_valuation_lg_job import IndexValuationLgSyncJob
+from app.services.sync.jobs.index_wind_profile_job import IndexWindProfileSyncJob
 from app.services.sync.jobs.industry_pbroe_job import IndustryPbroeSyncJob
 from app.services.sync.jobs.manager_tenure_job import ManagerTenureSyncJob
 from app.services.sync.jobs.market_asset_daily_job import MarketAssetDailySyncJob
@@ -289,6 +290,7 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
         ('stock_list', ['__full__']),  # 全量刷新股票列表，不需要目标列表
         ('fund_list', ['__full__']),  # 全量刷新基金列表
         ('index_catalog', ['__full__']),  # 指数名录重建（#1286 聚合搜索底座）
+        ('index_wind_profile', ['__full__']),  # 万得系档案（依赖名录先建，排在它之后）
     ]
 
 
@@ -398,6 +400,9 @@ class DataSyncOrchestrator:
         self.jobs['bond_adjust_log'] = BondAdjustLogSyncJob(JslBondAdjustAdapter(), self.db)
         # #1286：指数名录（聚合搜索可搜索的指数条目，与成分互补）
         self.jobs['index_catalog'] = IndexCatalogSyncJob(self.data_sources['akshare'], self.db)
+        # 万得系档案（发布机构/基期/基点/成份数）：取数在 adapter 内直连 Wind 聚合网关，
+        # 与 index_daily 的 Wind 路同范式用 NullAdapter 占位；依赖名录（_JOB_ORDER 排在它之后）。
+        self.jobs['index_wind_profile'] = IndexWindProfileSyncJob(NullAdapter(), self.db)
         # #1981：个股 / 可转债 → 行业映射（申万宏源全量 31 请求 + 巨潮按 targets 补）。
         # 取数在 services/security_industry_map_service 内直连上游（两家**非东财**源），
         # 故与 market_asset_daily 同范式用 NullAdapter 占位。

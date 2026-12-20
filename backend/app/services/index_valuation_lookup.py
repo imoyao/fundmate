@@ -47,7 +47,9 @@ WIND_PERCENTILE_METRIC = '市盈率 PE 历史分位（Wind 指数域）'
 
 #: 上游 ``wind_code`` 带交易所/编制方后缀（实测请求裸 ``931151`` 也回 ``931151.CSI``）。
 #: 读侧按候选形态精确匹配，**不用 LIKE 前缀模糊**：模糊会把 931151 与 9311510 之类混起来。
-_WIND_CODE_SUFFIXES = ('.CSI', '.SH', '.SZ', '.SI', '.CNI')
+#: `.WI` 是万得自有指数（万得全A 881001.WI / 885 系基金指数）的后缀，2026-12-20 实测
+#: 请求裸 881001 与 881001.WI 都回 881001.WI——没有它，万得系估值落库也读不到。
+_WIND_CODE_SUFFIXES = ('.CSI', '.SH', '.SZ', '.SI', '.CNI', '.WI')
 
 
 def _latest_with(db: Session, code: str, column: Any) -> Optional[IndexValuation]:
@@ -127,6 +129,37 @@ def latest_wind_valuation(db: Session, code: str) -> Optional[Dict[str, Any]]:
     }
 
 
+def latest_wind_profile(db: Session, code: str) -> Optional[Dict[str, Any]]:
+    """本地已落库的 Wind 指数**档案**（`market_multi_items`，source=`wind_index_profile`）。
+
+    由每日 `index_wind_profile` job 写入，只含 `index_catalog` 里 source='wind' 的万得系。
+    取不到 / stale 一律 None——展示字段缺失由前端降级「—」，不编造。
+    """
+    from app.domains.temperature.models import MarketMultiItem
+    from app.services.adapters.wind_index_profile import SOURCE as PROFILE_SOURCE
+
+    row = (
+        db.query(MarketMultiItem)
+        .filter(
+            MarketMultiItem.source == PROFILE_SOURCE,
+            MarketMultiItem.item_type == 'index',
+            MarketMultiItem.item_code == code,
+            MarketMultiItem.stale.is_not(True),
+        )
+        .order_by(MarketMultiItem.collected_at.desc())
+        .first()
+    )
+    if row is None:
+        return None
+    data = row.data or {}
+    return {
+        'base_date': data.get('base_date'),
+        'base_point': _positive(data.get('base_point')),
+        'constituent_count': data.get('constituent_count'),
+        'publisher_full_name': data.get('publisher_full_name'),
+    }
+
+
 def _baseline_percentile(db: Session, code: str) -> Tuple[Optional[float], Optional[str]]:
     """乐咕月频基线窗口现算的 PE 分位，返回 ``(percentile, 基线最新采样日)``。"""
     rows = (
@@ -181,7 +214,7 @@ def latest_index_valuation(db: Session, code: str) -> Dict[str, Any]:
     if not wind_used:
         percentile, percentile_date = _baseline_percentile(db, code)
 
-    return {
+    result: Dict[str, Any] = {
         'pe': pe,
         'dividend_yield': dividend_yield,
         'valuation_date': valuation_date,
@@ -191,6 +224,17 @@ def latest_index_valuation(db: Session, code: str) -> Dict[str, Any]:
         'percentile_metric': percentile_metric,
         'percentile_date': percentile_date,
     }
+    # 万得系档案（发布机构全称 / 基期 / 成份数）：只填 `index_profile` 已有的
+    # `publish_date` / `cons_number` 两个键，经 **valuation 覆盖中证官网的 None。
+    # 档案表只存 source='wind' 的万得码 ⇒ 不会误伤中证/国证指数的权威快照字段。
+    # 键存在但值为 None 时也不覆盖：让 basic 的值或前端「—」保持原样。
+    profile = latest_wind_profile(db, code)
+    if profile:
+        if profile.get('base_date'):
+            result['publish_date'] = profile['base_date']
+        if profile.get('constituent_count') is not None:
+            result['cons_number'] = profile['constituent_count']
+    return result
 
 
 __all__ = [
