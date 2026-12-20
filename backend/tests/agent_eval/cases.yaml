@@ -861,3 +861,9 @@ cases:
     turns: ['看一下华宝 INF_FUND_INFO 接口的入参和出参结构']
     tags: [etf, result]
     expect: { status: result, tool: fsfund_schema }
+  # 标的解析（2026-12-20）：模型缺标的（用户只给名称）时的正解入口，必须有路由用例钉住，
+  # 否则「新增工具不扩评估」的老问题会在它身上重演。
+  - id: resolve-01
+    turns: [帮我看下张坤名下管理过哪些基金]
+    tags: [resolve, result]
+    expect: { status: result, tool: resolve_target }
