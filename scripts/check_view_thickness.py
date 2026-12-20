@@ -509,15 +509,14 @@ BASELINE: dict[str, dict[str, int]] = {
         "commits": 0,
         "max_func": 48,
     },
-    # 2026-12-20：基线被别的 PR 落下（3ad311523 / #3817 的搜索分页在视图里加 3 行：
-    #   1 段 2 行注释 + `page` 解析并作为实参传给 service）。视图仍是「入参解析 + 调服务 +
-    #   信封」，业务规则（指数源分页 / 相关性定档）全在 `services/index_search.py`，
-    #   故按 `--report` 实测回写 25→28 / max_func 7→10（凑数压缩注释只会掩盖基线欠账）。
+    # 2026-12-20：合并后 views.py 取的是 GitHub 侧 25 行 / max_func 7 的那份
+    #   （2f7297b58 把 #3817 的 `page` 注释压回 docstring 一行、`page` 内联进调用），
+    #   故基线回落到 25 / 7（`test_view_thickness_guard` 要求基线与实测**贴合**）。
     "backend/app/domains/search/views.py": {
-        "lines": 28,
+        "lines": 25,
         "orm_queries": 0,
         "commits": 0,
-        "max_func": 10,
+        "max_func": 7,
     },
     "backend/app/domains/securities/views.py": {
         "lines": 72,
