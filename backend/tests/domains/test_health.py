@@ -217,3 +217,118 @@ def test_heartbeat_job_is_daily_scheduled():
     cron = rows['asset_snapshot'][3]
     # 五段式 cron 的第 3 段是「日」；写成 `*/2` 或 `1` 就不是每日
     assert cron.split()[2] == '*', f'心跳 job 的 cron 不是日频：{cron}'
+
+
+# ---------------------------------------------------------------------------
+# 逐 job 抓取健康（单 job 失败不再被 asset_snapshot 全局心跳掩盖）
+# ---------------------------------------------------------------------------
+
+
+def _insert_log(
+    db,
+    *,
+    job_name: str,
+    status: str,
+    started_at: datetime,
+    error_detail: str | None = None,
+) -> None:
+    db.add(
+        SyncLog(
+            job_name=job_name,
+            status=status,
+            full_sync=False,
+            started_at=started_at,
+            finished_at=started_at,
+            duration_seconds=1.0,
+            error_detail=error_detail,
+        )
+    )
+    db.commit()
+
+
+def _data_fetch(client) -> dict:
+    resp = client.get('/api/health')
+    assert resp.status_code == 200, f'health 不应 500：{resp.get_data(as_text=True)}'
+    return resp.get_json()['components']['data_fetch']
+
+
+def test_recent_job_failure_is_visible_and_degrades_overall(client, db):
+    """24h 内最后一次运行仍失败的 job 必须点名，并把整体降到 degraded。"""
+    _insert_log(db, job_name='temperature', status='failed', started_at=_naive_now() - timedelta(hours=2))
+
+    data = _data_fetch(client)
+
+    assert data['status'] == 'unhealthy'
+    assert [item['job_name'] for item in data['failed_jobs']] == ['temperature']
+    assert 'temperature' in data['message']
+    assert client.get('/api/health').get_json()['status'] == 'degraded'
+
+
+def test_manual_intervention_counts_as_failure(client, db):
+    """manual_intervention 是「人在等处理」，不是成功，也不能静默。"""
+    _insert_log(
+        db, job_name='market_asset_daily', status='manual_intervention', started_at=_naive_now() - timedelta(hours=1)
+    )
+
+    data = _data_fetch(client)
+
+    assert data['status'] == 'unhealthy'
+    assert data['failed_jobs'][0]['status'] == 'manual_intervention'
+
+
+def test_failure_then_success_is_degraded_not_unhealthy(client, db):
+    """同一 job 曾失败但最近一次成功 ⇒ 提醒即可，不拉低整体（偶发抖动不报红）。"""
+    _insert_log(db, job_name='fund_nav', status='failed', started_at=_naive_now() - timedelta(hours=3))
+    _insert_log(db, job_name='fund_nav', status='success', started_at=_naive_now() - timedelta(hours=1))
+
+    data = _data_fetch(client)
+
+    assert data['status'] == 'degraded'
+    assert data['failed_jobs'] == []
+    assert data['recovered_jobs'][0]['job_name'] == 'fund_nav'
+    assert client.get('/api/health').get_json()['status'] == 'ok'
+
+
+def test_stale_daily_job_is_degraded_but_weekly_job_is_ignored(client, db):
+    """核心日频 job 陈旧要提醒；周频 job 用日阈值会天天误报，必须放过。"""
+    _insert_log(db, job_name='temperature', status='success', started_at=_naive_now() - timedelta(days=5))
+    _insert_log(db, job_name='fund_position', status='success', started_at=_naive_now() - timedelta(days=10))
+
+    data = _data_fetch(client)
+
+    assert data['status'] == 'degraded'
+    assert [item['job_name'] for item in data['stale_jobs']] == ['temperature']
+    assert 'fund_position' not in data['message'], '周频 job 不许按日判陈旧'
+
+
+def test_public_health_does_not_echo_error_detail(client, db):
+    """免登录端点不得回显 error_detail：错误串可能带上游 URL / Token 片段。"""
+    secret = 'SECRET_TOKEN_SHOULD_NOT_LEAK'
+    _insert_log(
+        db,
+        job_name='dividend_split',
+        status='failed',
+        started_at=_naive_now() - timedelta(hours=1),
+        error_detail=f'GET https://example.com?token={secret} failed',
+    )
+
+    body = client.get('/api/health').get_data(as_text=True)
+
+    assert secret not in body
+    assert 'dividend_split' in body
+
+
+def test_data_fetch_unknown_keeps_frontend_contract(client, monkeypatch):
+    """读不到 sync_logs 时返回 unknown，但字段形状必须完整，不能让状态页崩。"""
+
+    def boom():
+        raise RuntimeError('db down')
+
+    monkeypatch.setattr('app.domains.health.get_db', boom)
+
+    data = _data_fetch(client)
+
+    assert data['status'] == 'unknown'
+    assert data['failed_jobs'] == []
+    assert data['recovered_jobs'] == []
+    assert data['stale_jobs'] == []

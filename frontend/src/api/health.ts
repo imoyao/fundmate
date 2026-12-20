@@ -32,6 +32,20 @@ export interface LlmHealth extends ComponentHealth {
   endpoint?: string;
 }
 
+export interface DataFetchJobHealth {
+  job_name: string;
+  status: string;
+  last_failed_at: string;
+  failures_24h: number;
+}
+
+export interface DataFetchHealth extends ComponentHealth {
+  window_hours: number;
+  failed_jobs: DataFetchJobHealth[];
+  recovered_jobs: Array<{ job_name: string; failures_24h: number }>;
+  stale_jobs: Array<{ job_name: string; last_success_at: string }>;
+}
+
 export interface HealthData {
   status: "ok" | "degraded" | string;
   message: string;
@@ -39,6 +53,7 @@ export interface HealthData {
     database: DatabaseHealth;
     scheduler: SchedulerHealth;
     llm: LlmHealth;
+    data_fetch: DataFetchHealth;
   };
 }
 

@@ -30,8 +30,19 @@ function health(
     provider?: string;
     model?: string;
     llmMessage?: string;
+    dataFetchStatus?: string;
+    dataFetchMessage?: string;
+    failedJobs?: Array<{
+      job_name: string;
+      status: string;
+      last_failed_at: string;
+      failures_24h: number;
+    }>;
+    recoveredJobs?: Array<{ job_name: string; failures_24h: number }>;
+    staleJobs?: Array<{ job_name: string; last_success_at: string }>;
   } = {}
 ): HealthData {
+  const dataFetchStatus = overrides.dataFetchStatus ?? "healthy";
   return {
     status: "ok",
     message: "",
@@ -53,6 +64,18 @@ function health(
         provider: overrides.provider ?? "deepseek",
         model: overrides.model ?? "chat",
         message: overrides.llmMessage
+      },
+      data_fetch: {
+        status: dataFetchStatus,
+        window_hours: 24,
+        failed_jobs: overrides.failedJobs ?? [],
+        recovered_jobs: overrides.recoveredJobs ?? [],
+        stale_jobs: overrides.staleJobs ?? [],
+        message:
+          overrides.dataFetchMessage ??
+          (dataFetchStatus === "healthy"
+            ? "最近 24 小时无失败任务"
+            : "数据抓取异常")
       }
     }
   };
@@ -101,11 +124,12 @@ describe("buildComponentRows", () => {
     expect(buildComponentRows(null)).toEqual([]);
   });
 
-  it("三行固定顺序：数据库 / 数据调度 / AI 识别", () => {
+  it("四行固定顺序：数据库 / 数据调度 / AI 识别 / 数据抓取", () => {
     expect(buildComponentRows(health()).map(r => r.name)).toEqual([
       "数据库",
       "数据调度",
-      "AI 识别"
+      "AI 识别",
+      "数据抓取"
     ]);
   });
 
@@ -174,6 +198,50 @@ describe("buildComponentRows", () => {
       )[2].hint
     ).toBe("额度用尽");
   });
+
+  it("数据抓取正常时要点说近 24 小时无失败，且不占原因位", () => {
+    const row = buildComponentRows(health())[3];
+    expect(row.detail).toBe("近 24 小时无失败");
+    expect(row.hint).toBe("");
+  });
+
+  it("数据抓取失败时点名 job（超过 3 个收成「等 N 项」）并给出原因", () => {
+    const failedJobs = [
+      "temperature",
+      "fund_nav",
+      "price_history",
+      "index_daily"
+    ].map(job_name => ({
+      job_name,
+      status: "failed",
+      last_failed_at: "2026-12-19T23:51:00",
+      failures_24h: 1
+    }));
+    const row = buildComponentRows(
+      health({
+        dataFetchStatus: "unhealthy",
+        dataFetchMessage: "temperature（failed，12-19 23:51）",
+        failedJobs
+      })
+    )[3];
+    expect(row.detail).toBe(
+      "失败：temperature、fund_nav、price_history 等 4 项"
+    );
+    expect(row.hint).toBe("temperature（failed，12-19 23:51）");
+  });
+
+  it("数据陈旧优先于「曾失败」显示，避免要点位被已恢复的旧失败占据", () => {
+    const row = buildComponentRows(
+      health({
+        dataFetchStatus: "degraded",
+        recoveredJobs: [{ job_name: "fund_nav", failures_24h: 2 }],
+        staleJobs: [
+          { job_name: "temperature", last_success_at: "2026-12-15T20:00:00" }
+        ]
+      })
+    )[3];
+    expect(row.detail).toBe("陈旧：temperature");
+  });
 });
 
 describe("buildBanner", () => {
@@ -217,6 +285,16 @@ describe("buildBanner", () => {
     expect(banner?.tone).toBe("warn");
     expect(banner?.title).toBe("部分组件需要关注");
     expect(banner?.desc).toBe("数据库：异常；数据调度：降级");
+  });
+
+  it("单个抓取 job 失败也会被列进横幅，不会被全局心跳掩盖", () => {
+    const banner = buildBanner({
+      errorMessage: "",
+      hasHealth: true,
+      rows: buildComponentRows(health({ dataFetchStatus: "unhealthy" }))
+    });
+    expect(banner?.tone).toBe("warn");
+    expect(banner?.desc).toBe("数据抓取：异常");
   });
 
   it("未知状态也会被列进「需要关注」，不会被静默放过", () => {
