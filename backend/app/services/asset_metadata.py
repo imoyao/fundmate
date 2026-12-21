@@ -132,6 +132,28 @@ def load_for_identities(db: Session, family_id: int, identities: Iterable[tuple]
     return by_key
 
 
+def load_by_symbols(db: Session, family_id: int, symbols: Sequence[str]) -> Dict[str, AssetMetadata]:
+    """按 symbol 批量取（`GET /api/asset-metadata/?symbols=a,b` 用）。
+
+    与 `load_for_identities` 的区别：这里**不要求**调用方知道 market/venue/asset_type，
+    只按代码取该家庭的那一行（同一代码理论上只有一行——业务键归一后）；多行时取 id 最大
+    的那行（迁移/历史遗留场景的确定性选择，不猜）。
+    """
+    wanted = [s for s in dict.fromkeys(symbols) if s]
+    if not wanted:
+        return {}
+    rows = (
+        db.query(AssetMetadata)
+        .filter(AssetMetadata.family_id == family_id, AssetMetadata.symbol.in_(wanted))
+        .order_by(AssetMetadata.id.asc())
+        .all()
+    )
+    by_symbol: Dict[str, AssetMetadata] = {}
+    for row in rows:
+        by_symbol.setdefault(row.symbol, row)
+    return by_symbol
+
+
 def metadata_payload(row: Optional[AssetMetadata], identity: tuple) -> Dict[str, Any]:
     """序列化：没有元数据行时返回**空元数据**（不是 None，前端不必区分两套形状）。"""
     if row is None:

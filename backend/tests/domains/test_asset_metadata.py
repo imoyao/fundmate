@@ -113,6 +113,53 @@ def test_metadata_groups_and_tags_replace(db):
     assert cleared['group_ids'] == [] and cleared['tag_ids'] == []
 
 
+def test_put_endpoint_writes_metadata_without_watchlist_item(client, db):
+    """接口层：持仓无自选行也能写元数据；未写过的标的返回空结构（不是 404）。"""
+    _holding(db)
+    resp = client.put(
+        '/api/asset-metadata/',
+        json={
+            'symbol': 'SH600519',
+            'market': 'SH',
+            'venue': 'EXCHANGE',
+            'asset_type': 'stock',
+            'notes': '接口写的笔记',
+            'favorite': True,
+        },
+    )
+    assert resp.status_code == 200, resp.get_json()
+    data = resp.get_json()['data']
+    assert data['notes'] == '接口写的笔记'
+    assert data['favorite'] is True
+    assert db.query(WatchlistItem).count() == 0, '写元数据不得顺带创建自选行'
+
+    got = client.get('/api/asset-metadata/?symbols=SH600519').get_json()['data']['items'][0]
+    assert got['exists'] is True
+    assert got['notes'] == '接口写的笔记'
+
+    empty = client.get('/api/asset-metadata/?symbols=SZ000001').get_json()['data']['items'][0]
+    assert empty['exists'] is False
+    assert empty['favorite'] is False
+    assert empty['group_ids'] == []
+
+
+def test_put_endpoint_rejects_foreign_family_group(client, db):
+    """分组归属校验：他人家庭的分组一律 422（不泄漏「存在但不属于你」）。"""
+    from app.domains.watchlist.models import WatchlistGroup
+
+    other = WatchlistGroup(name='别人家庭的分组', family_id=2, entity_type='ASSET')
+    db.add(other)
+    db.commit()
+
+    resp = client.put(
+        '/api/asset-metadata/',
+        json={'symbol': 'SH600519', 'market': 'SH', 'venue': 'EXCHANGE', 'group_ids': [other.id]},
+    )
+    assert resp.status_code == 422
+    assert resp.get_json()['message']
+    assert db.query(AssetMetadata).count() == 0, '拒绝时不得留下半截写入'
+
+
 def test_metadata_payload_without_row_is_empty_not_none(db):
     """没有元数据行时下发**空结构**（前端不必区分两套形状）。"""
     identity = svc.metadata_identity('SZ000001', '', 'EXCHANGE', 'stock')
