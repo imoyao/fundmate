@@ -140,7 +140,10 @@ const gapDialogVisible = bridge(props.actions.gapDialogVisible);
     v-model="quickViewVisible"
     :item="actions.quickViewItem.value"
     :all-tags="tags.allTags.value"
+    :items="data.items.value"
+    :valuation="valuation"
     @edit-notes="data.openNotesEditor"
+    @switch-item="actions.setQuickViewItem"
   />
 
   <!-- 持仓未入自选「明细」弹窗：横幅内联前 3 条，超出部分在此看全（限高滚动）。

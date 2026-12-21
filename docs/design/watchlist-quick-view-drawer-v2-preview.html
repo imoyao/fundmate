@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>自选速览抽屉 v2 · 信息驾驶舱高保真预览</title>
+<style>
+:root{
+  --bg-page:#fdfbf7;
+  --bg-card:#ffffff;
+  --bg-soft:#f5f0eb;
+  --bg-subtle:#f7f3ee;
+  --text-primary:#2d2a24;
+  --text-secondary:#6b655c;
+  --text-tertiary-ink:#716a60;
+  --text-inverse:#ffffff;
+  --border-light:#f0ebe4;
+  --border-default:#e5ddd4;
+  --brand-ink:#b8361f;
+  --color-rise-ink:#c0341f;
+  --color-fall-ink:#1f6b43;
+  --color-danger:#d4364a;
+  --color-overlay:rgba(45,42,36,0.36);
+  --shadow-float:0 8px 32px rgba(180,150,130,0.08);
+  --radius-xs:4px;
+  --radius-sm:6px;
+  --radius-md:12px;
+  --radius-pill:9999px;
+  --space-1:4px;
+  --space-2:8px;
+  --space-3:12px;
+  --space-compact:16px;
+  --space-standard:24px;
+  --space-loose:32px;
+  --space-12:48px;
+  --text-num-hero:24px;
+  --text-num-strong:18px;
+  --text-heading:20px;
+  --text-small:14px;
+  --text-label:13px;
+  --duration-fast:150ms;
+  --ease-standard:cubic-bezier(0.4,0,0.2,1);
+  --font-sans:"Inter","MiSans","PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC","WenQuanYi Micro Hei",system-ui,sans-serif;
+  --font-mono:"SF Mono","JetBrains Mono",ui-monospace,"MiSans",monospace;
+}
+.dark{
+  --bg-page:#1a1816;
+  --bg-card:#242120;
+  --bg-soft:#2c2926;
+  --bg-subtle:#2a2724;
+  --text-primary:rgb(237 234 229 / 92%);
+  --text-secondary:rgb(237 234 229 / 65%);
+  --text-tertiary-ink:rgb(237 234 229 / 58%);
+  --border-light:rgb(255 255 255 / 4%);
+  --border-default:rgb(255 255 255 / 8%);
+  --brand-ink:#f08a75;
+  --color-rise-ink:#ef8a78;
+  --color-fall-ink:#8fd4ad;
+  --shadow-float:inset 0 1px 0 rgb(255 255 255 / 6%),0 8px 32px rgb(0 0 0 / 40%);
+}
+*{box-sizing:border-box;}
+body{
+  margin:0;background:var(--bg-soft);font-family:var(--font-sans);
+  color:var(--text-primary);-webkit-font-smoothing:antialiased;
+}
+h1,h2,h3,p,dl,dd{margin:0;}
+button{font-family:inherit;cursor:default;}
+
+.doc-head{width:1440px;margin:0 auto;padding:var(--space-loose) var(--space-standard) var(--space-standard);}
+.doc-title{font-size:var(--text-num-hero);font-weight:600;line-height:1.3;}
+.doc-sub{margin-top:var(--space-2);font-size:var(--text-small);color:var(--text-secondary);line-height:1.5;}
+.doc-tags{display:flex;gap:var(--space-2);margin-top:var(--space-3);}
+.doc-tag{
+  display:inline-flex;align-items:center;height:24px;padding:0 var(--space-2);
+  border-radius:var(--radius-pill);background:var(--bg-card);
+  border:1px solid var(--border-light);font-size:var(--text-label);color:var(--text-secondary);
+}
+
+.screen{width:1440px;margin:0 auto var(--space-loose);}
+.screen__label{
+  display:flex;align-items:baseline;gap:var(--space-2);
+  padding:var(--space-3) 0 var(--space-2);
+  font-size:var(--text-label);font-weight:500;color:var(--text-secondary);
+}
+.screen__label span{font-weight:400;color:var(--text-tertiary-ink);}
+.stage{
+  position:relative;width:1440px;min-height:900px;overflow:hidden;
+  background:var(--bg-page);border:1px solid var(--border-light);
+}
+
+.table-mock{position:absolute;inset:0;padding:var(--space-compact) var(--space-standard);}
+.trow{
+  display:grid;grid-template-columns:2.4fr 1fr 1fr 1fr 1fr 0.8fr;
+  align-items:center;height:52px;padding:0 var(--space-3);
+  border-bottom:1px solid var(--border-light);
+  font-size:var(--text-label);color:var(--text-secondary);
+}
+.thead{height:32px;color:var(--text-tertiary-ink);background:var(--bg-soft);border-bottom:1px solid var(--border-light);}
+.trow .num{text-align:right;font-variant-numeric:tabular-nums;}
+.trow .prod{display:flex;flex-direction:column;gap:var(--space-1);min-width:0;}
+.trow .prod b{font-size:var(--text-small);font-weight:500;color:var(--text-primary);}
+.trow .prod small{font-size:var(--text-label);color:var(--text-tertiary-ink);}
+.trow.is-active{background:var(--bg-soft);}
+.rise{color:var(--color-rise-ink);}
+.fall{color:var(--color-fall-ink);}
+.overlay{position:absolute;inset:0;background:var(--color-overlay);}
+
+.drawer{
+  position:relative;margin-left:auto;width:720px;min-height:900px;
+  display:flex;flex-direction:column;background:var(--bg-card);
+  box-shadow:var(--shadow-float);
+}
+.drawer__header{
+  display:flex;gap:var(--space-compact);align-items:flex-start;justify-content:space-between;
+  padding:var(--space-standard) var(--space-standard) var(--space-3);
+  border-bottom:1px solid var(--border-light);
+}
+.pd-head{min-width:0;flex:1;}
+.pd-name{
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:var(--text-heading);font-weight:600;line-height:1.4;color:var(--text-primary);
+}
+.pd-meta{
+  display:flex;flex-wrap:wrap;gap:var(--space-1);align-items:center;
+  margin-top:var(--space-1);font-size:var(--text-label);color:var(--text-tertiary-ink);
+}
+.pd-meta__code{font-family:var(--font-mono);font-variant-numeric:tabular-nums;}
+.pd-meta__sep{opacity:0.6;}
+.pd-type{
+  display:inline-flex;align-items:center;height:24px;padding:0 var(--space-2);
+  border-radius:var(--radius-pill);background:var(--bg-soft);
+  font-size:var(--text-label);font-weight:500;color:var(--text-secondary);
+}
+.pd-header__right{display:flex;gap:var(--space-1);align-items:center;flex:none;}
+.pd-close{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:40px;height:40px;border:0;border-radius:var(--radius-sm);
+  background:transparent;color:var(--text-tertiary-ink);
+}
+.pd-switch{display:flex;align-items:center;gap:var(--space-1);flex:none;}
+.pd-switch__btn{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:32px;height:32px;border:0;border-radius:var(--radius-sm);
+  background:transparent;color:var(--text-secondary);
+}
+.pd-switch__btn[disabled]{color:var(--text-tertiary-ink);opacity:0.5;}
+.pd-switch__num{
+  min-width:48px;text-align:center;font-size:var(--text-label);
+  font-variant-numeric:tabular-nums;color:var(--text-tertiary-ink);
+}
+
+.drawer__body{flex:1;min-height:0;display:flex;flex-direction:column;padding:var(--space-standard);}
+.pd-anchor{display:flex;flex-direction:column;gap:var(--space-1);margin-bottom:var(--space-loose);}
+.pd-anchor__value{
+  font-size:var(--text-num-hero);font-weight:600;line-height:1.3;
+  font-variant-numeric:tabular-nums;color:var(--text-primary);
+}
+.pd-anchor__sub{
+  display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:baseline;
+  font-size:var(--text-label);color:var(--text-tertiary-ink);
+}
+.pd-anchor__chg{display:inline-flex;align-items:center;gap:var(--space-1);font-weight:500;font-variant-numeric:tabular-nums;}
+
+.pd-sections{display:flex;flex-direction:column;}
+.pd-sec__head{display:flex;gap:var(--space-2);align-items:center;justify-content:space-between;}
+.pd-sec__title{
+  margin:var(--space-loose) 0 var(--space-3);
+  font-size:var(--text-label);font-weight:500;color:var(--text-secondary);
+}
+.pd-sec:first-child .pd-sec__title{margin-top:0;}
+.pd-sec__action{display:flex;gap:var(--space-1);align-items:center;flex:none;}
+
+.pd-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-compact);}
+.pd-kpi{
+  display:flex;flex-direction:column;gap:var(--space-1);
+  padding:var(--space-compact);border-radius:var(--radius-md);background:var(--bg-soft);
+  min-width:0;
+}
+.pd-kpi__label{font-size:var(--text-label);color:var(--text-tertiary-ink);}
+.pd-kpi__value{
+  font-size:var(--text-num-strong);font-weight:600;line-height:1.4;
+  font-variant-numeric:tabular-nums;color:var(--text-primary);
+}
+.pd-kpi__sub{font-size:var(--text-label);color:var(--text-tertiary-ink);font-variant-numeric:tabular-nums;}
+
+.pd-partition{
+  display:flex;flex-direction:column;gap:var(--space-compact);
+  padding:var(--space-compact);border-radius:var(--radius-md);
+  background:var(--bg-subtle);margin-top:var(--space-2);
+}
+.pd-partition__title{font-size:var(--text-label);font-weight:500;color:var(--text-primary);}
+.pd-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-compact);}
+.pd-fact{display:flex;flex-direction:column;gap:var(--space-1);min-width:0;}
+.pd-fact__label{font-size:var(--text-label);color:var(--text-tertiary-ink);}
+.pd-fact__value{
+  font-size:var(--text-small);font-weight:500;line-height:1.5;
+  font-variant-numeric:tabular-nums;color:var(--text-primary);
+}
+.pd-fact__note{font-size:var(--text-label);color:var(--text-tertiary-ink);line-height:1.5;}
+
+.pd-list{display:flex;flex-direction:column;gap:var(--space-2);}
+.pd-row{display:flex;gap:var(--space-2);align-items:baseline;justify-content:space-between;}
+.pd-row__label{flex:none;font-size:var(--text-label);color:var(--text-tertiary-ink);}
+.pd-row__value{min-width:0;font-size:var(--text-label);color:var(--text-primary);text-align:right;}
+.pd-row__value--wrap{max-width:60%;line-height:1.6;text-align:left;}
+.pd-hint{font-size:var(--text-label);color:var(--text-tertiary-ink);line-height:1.5;}
+.pd-link{color:var(--brand-ink);text-decoration:none;}
+
+.btn-text{
+  display:inline-flex;align-items:center;gap:var(--space-1);
+  height:32px;padding:0 var(--space-2);border:0;border-radius:var(--radius-sm);
+  background:transparent;color:var(--brand-ink);font-size:var(--text-label);font-weight:500;
+}
+.btn-outline{
+  display:inline-flex;align-items:center;gap:var(--space-1);height:32px;
+  padding:0 var(--space-compact);border:1px solid var(--border-default);
+  border-radius:var(--radius-sm);background:transparent;color:var(--text-primary);font-size:var(--text-label);
+}
+.btn-primary{
+  display:inline-flex;align-items:center;gap:var(--space-1);height:32px;
+  padding:0 var(--space-compact);border:0;border-radius:var(--radius-sm);
+  background:var(--brand-ink);color:var(--text-inverse);font-size:var(--text-label);font-weight:500;
+}
+
+.wqa-summary{display:flex;gap:var(--space-3);align-items:center;justify-content:space-between;}
+.wqa-summary__text{
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:var(--text-label);color:var(--text-secondary);
+}
+.wqa-summary__k{font-weight:500;color:var(--text-primary);}
+.wqa-form{display:flex;flex-direction:column;gap:var(--space-compact);margin-top:var(--space-3);}
+.wqa-group{
+  display:flex;flex-direction:column;gap:var(--space-2);
+  padding:var(--space-compact);border-radius:var(--radius-md);background:var(--bg-subtle);
+}
+.wqa-group__head{display:flex;gap:var(--space-2);align-items:baseline;}
+.wqa-group__title{font-size:var(--text-label);font-weight:500;color:var(--text-primary);}
+.wqa-group__hint{font-size:var(--text-label);color:var(--text-tertiary-ink);}
+.wqa-row{display:flex;gap:var(--space-2);align-items:center;height:32px;}
+.wqa-row__label{flex:1;font-size:var(--text-label);color:var(--text-primary);}
+.wqa-input{
+  display:flex;align-items:center;justify-content:flex-end;
+  width:104px;height:32px;padding:0 var(--space-2);
+  border:1px solid var(--border-default);border-radius:var(--radius-xs);
+  background:var(--bg-card);color:var(--text-primary);
+  font-family:var(--font-mono);font-size:var(--text-small);font-variant-numeric:tabular-nums;
+}
+.wqa-input--off{color:var(--text-tertiary-ink);}
+.wqa-row__unit{font-size:var(--text-label);color:var(--text-tertiary-ink);white-space:nowrap;}
+.wqa-foot{display:flex;gap:var(--space-2);align-items:center;justify-content:flex-end;}
+.sw{width:32px;height:16px;border-radius:var(--radius-pill);background:var(--brand-ink);position:relative;flex:none;}
+.sw::after{
+  content:"";position:absolute;top:0;left:0;width:16px;height:16px;
+  border-radius:var(--radius-pill);background:var(--bg-card);
+}
+.sw--off{background:var(--border-default);}
+.sw--off::after{left:0;}
+
+.wqv-reason{display:flex;gap:var(--space-2);align-items:baseline;margin-bottom:var(--space-2);}
+.wqv-reason__label{flex:none;font-size:var(--text-label);font-weight:500;color:var(--text-tertiary-ink);}
+.wqv-reason__text{font-size:var(--text-label);line-height:1.5;color:var(--text-primary);}
+.wqv-note{font-size:var(--text-label);line-height:1.5;color:var(--text-secondary);}
+.wqv-note--empty{color:var(--text-tertiary-ink);}
+.wqv-note__meta{margin-top:var(--space-2);font-size:var(--text-label);color:var(--text-tertiary-ink);}
+
+.wqv-adjusts{display:flex;flex-direction:column;gap:var(--space-2);margin-top:var(--space-3);}
+.wqv-adjust__head{display:flex;gap:var(--space-2);align-items:baseline;margin-bottom:var(--space-1);}
+.wqv-adjust__date{font-size:var(--text-label);font-weight:500;color:var(--text-primary);}
+.wqv-li{display:flex;gap:var(--space-2);align-items:baseline;justify-content:space-between;font-size:var(--text-label);}
+.wqv-li__name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-secondary);}
+.wqv-li__ratio{flex:none;font-variant-numeric:tabular-nums;color:var(--text-tertiary-ink);}
+.wqv-op{margin-right:var(--space-1);color:var(--text-tertiary-ink);}
+.wqv-op--add{color:var(--color-rise-ink);}
+.wqv-op--cut{color:var(--color-fall-ink);}
+
+.pd-disclaimer{margin-top:var(--space-loose);font-size:var(--text-label);line-height:1.6;color:var(--text-tertiary-ink);}
+.drawer__footer{
+  display:flex;gap:var(--space-compact);align-items:center;justify-content:space-between;
+  padding:var(--space-3) var(--space-standard);border-top:1px solid var(--border-light);
+}
+.pd-footer__note{min-width:0;font-size:var(--text-label);color:var(--text-tertiary-ink);}
+.pd-footer__btn{
+  display:inline-flex;align-items:center;gap:var(--space-1);flex:none;
+  height:36px;padding:0 var(--space-compact);border:1px solid var(--border-default);
+  border-radius:var(--radius-sm);background:transparent;color:var(--text-primary);font-size:var(--text-label);
+}
+
+.stage--split{display:flex;}
+.stage--split .drawer{position:relative;inset:auto;flex:none;width:720px;min-height:900px;height:auto;}
+.stage--split .drawer + .drawer{border-left:1px solid var(--border-light);}
+
+.notes{width:1440px;margin:0 auto;padding:0 var(--space-standard) var(--space-loose);}
+.note-title{font-size:var(--text-small);font-weight:600;color:var(--text-primary);margin-bottom:var(--space-3);}
+.changelog{width:100%;border-collapse:collapse;background:var(--bg-card);font-size:var(--text-label);}
+.changelog th,.changelog td{
+  padding:var(--space-2) var(--space-3);text-align:left;vertical-align:top;
+  border-bottom:1px solid var(--border-light);
+}
+.changelog th{font-weight:500;color:var(--text-tertiary-ink);background:var(--bg-soft);}
+.changelog td{color:var(--text-secondary);line-height:1.5;}
+.changelog td:first-child{color:var(--text-primary);font-weight:500;}
+.p0{color:var(--color-rise-ink);font-weight:500;}
+.p1{color:var(--brand-ink);font-weight:500;}
+.p2{color:var(--text-tertiary-ink);}
+.keep{display:flex;flex-wrap:wrap;gap:var(--space-2);margin-top:var(--space-3);}
+.keep code{
+  padding:0 var(--space-2);height:24px;display:inline-flex;align-items:center;
+  border-radius:var(--radius-sm);background:var(--bg-soft);
+  font-family:var(--font-mono);font-size:var(--text-label);color:var(--text-secondary);
+}
+</style>
+</head>
+<body>
+
+<header class="doc-head">
+  <h1 class="doc-title">自选速览抽屉 v2 · 信息驾驶舱高保真预览</h1>
+  <p class="doc-sub">提醒配置默认收起为只读摘要，点击「调整」才展开输入。数字分四层 24 / 18 / 14 / 13，把「赚多少、值多少」提到仅次于当前价的位置。各品类有效信息一次给全，详情页退回深挖动作。</p>
+  <div class="doc-tags">
+    <span class="doc-tag">零输入控件</span>
+    <span class="doc-tag">数字四层</span>
+    <span class="doc-tag">五品类信息矩阵</span>
+    <span class="doc-tag">涨红跌绿</span>
+  </div>
+</header>
+
+<section class="screen">
+  <div class="screen__label">现状 <span>表单占三分之一高度 · 收益与成本同为 14px · 品类信息留在详情页</span></div>
+  <div class="stage">
+    <div class="table-mock">
+      <div class="trow thead"><span>产品</span><span class="num">最新价</span><span class="num">涨跌幅</span><span class="num">持仓市值</span><span class="num">持仓收益</span><span>操作</span></div>
+      <div class="trow is-active"><span class="prod"><b>某某混合A</b><small>023887 · 定投</small></span><span class="num">0.9500</span><span class="num rise">+1.05%</span><span class="num">¥960.50</span><span class="num rise">+¥144.00</span><span>···</span></div>
+      <div class="trow"><span class="prod"><b>稳健增长组合</b><small>投顾组合 · 且慢</small></span><span class="num">1.2345</span><span class="num rise">+0.32%</span><span class="num">¥12,480.00</span><span class="num rise">+¥980.00</span><span>···</span></div>
+      <div class="trow"><span class="prod"><b>沪深300</b><small>000300 · 宽基指数</small></span><span class="num">4,010.25</span><span class="num fall">-0.62%</span><span class="num">—</span><span class="num">—</span><span>···</span></div>
+      <div class="trow"><span class="prod"><b>某转债</b><small>113050 · 可转债</small></span><span class="num">118.42</span><span class="num rise">+0.31%</span><span class="num">—</span><span class="num">—</span><span>···</span></div>
+      <div class="trow"><span class="prod"><b>华夏成长混合</b><small>000001 · 核心仓</small></span><span class="num">1.2340</span><span class="num rise">+0.85%</span><span class="num">¥3,210.00</span><span class="num rise">+¥210.00</span><span>···</span></div>
+      <div class="trow"><span class="prod"><b>易方达蓝筹</b><small>005827</small></span><span class="num">2.1050</span><span class="num fall">-0.40%</span><span class="num">¥8,400.00</span><span class="num fall">-¥320.00</span><span>···</span></div>
+    </div>
+    <div class="overlay"></div>
+    <aside class="drawer" data-testid="product-drawer">
+      <div class="drawer__header">
+        <div class="pd-head">
+          <h2 class="pd-name">某某混合A</h2>
+          <p class="pd-meta"><span class="pd-meta__code">#023887</span><span class="pd-meta__sep">·</span><span class="pd-type">混合型</span></p>
+        </div>
+        <div class="pd-header__right">
+          <button class="pd-close" aria-label="关闭"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        </div>
+      </div>
+      <div class="drawer__body">
+        <div class="pd-anchor" data-testid="num-anchor">
+          <div class="pd-anchor__value">0.9500</div>
+          <div class="pd-anchor__sub"><span class="pd-anchor__chg rise"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 5l4 6H4z" fill="currentColor"/></svg>+1.05%</span></div>
+        </div>
+        <div class="pd-sections">
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">持有</h3></div>
+            <dl class="pd-facts">
+              <div class="pd-fact wqv-cell"><dt class="pd-fact__label">持有数量</dt><dd class="pd-fact__value">12,000</dd></div>
+              <div class="pd-fact wqv-cell"><dt class="pd-fact__label">持仓市值</dt><dd class="pd-fact__value">¥960.50</dd></div>
+              <div class="pd-fact wqv-cell"><dt class="pd-fact__label">成本价</dt><dd class="pd-fact__value">0.8300</dd></div>
+              <div class="pd-fact wqv-cell"><dt class="pd-fact__label">持仓收益</dt><dd class="pd-fact__value rise">+¥144.00</dd></div>
+            </dl>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">提醒</h3><div class="pd-sec__action"><button class="btn-text">提醒中心</button><button class="btn-text">默认设置</button></div></div>
+            <p class="pd-hint">现价 0.9500（截至 2026-09-18）· 近 60 日高点 1.1200</p>
+            <div class="pd-partition">
+              <div style="display:flex;align-items:center;gap:var(--space-2);height:32px;"><button class="btn-outline" style="padding:0 var(--space-2);">关</button><span class="pd-fact__value">涨到</span><span class="pd-fact__value">1.0500</span><span class="pd-hint">元</span></div>
+              <div style="display:flex;align-items:center;gap:var(--space-2);height:32px;"><button class="btn-outline" style="padding:0 var(--space-2);">关</button><span class="pd-fact__value">跌到</span><span class="pd-fact__value">0.9500</span><span class="pd-hint">元</span></div>
+              <div style="display:flex;align-items:center;gap:var(--space-2);height:32px;"><button class="btn-primary" style="padding:0 var(--space-2);">开</button><span class="pd-fact__value">单日跌幅</span><span class="pd-fact__value">5.00</span><span class="pd-hint">% 以上</span></div>
+              <div style="display:flex;align-items:center;gap:var(--space-2);height:32px;"><button class="btn-outline" style="padding:0 var(--space-2);">关</button><span class="pd-fact__value">自高点回撤</span><span class="pd-fact__value">10.00</span><span class="pd-hint">% 以上（近 60 日）</span></div>
+              <div style="display:flex;justify-content:flex-end;"><button class="btn-primary">保存提醒</button></div>
+            </div>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">备注</h3><div class="pd-sec__action"><button class="btn-text">编辑</button></div></div>
+            <p class="wqv-note">每月 8 日定投，跌破 0.8 加倍。</p>
+            <p class="wqv-note__meta">已添加 2026-09-01 · 所属分组 核心仓 · 标签 定投</p>
+          </section>
+        </div>
+        <p class="pd-disclaimer">基金有风险，投资需谨慎。以上数据仅供参考，不构成投资建议。净值数据可能存在延迟，请以基金公司官方披露为准。</p>
+      </div>
+      <div class="drawer__footer" data-testid="drawer-footer">
+        <p class="pd-footer__note">查看完整业绩、持仓与历史记录</p>
+        <button class="pd-footer__btn">查看详情<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<section class="screen">
+  <div class="screen__label">改版后 · 基金 <span>KPI 两格 18/600 · 品类信息进场 · 提醒降为只读一行 · 全抽屉零输入控件</span></div>
+  <div class="stage">
+    <div class="table-mock">
+      <div class="trow thead"><span>产品</span><span class="num">最新价</span><span class="num">涨跌幅</span><span class="num">持仓市值</span><span class="num">持仓收益</span><span>操作</span></div>
+      <div class="trow is-active"><span class="prod"><b>某某混合A</b><small>023887 · 定投</small></span><span class="num">0.9500</span><span class="num rise">+1.05%</span><span class="num">¥960.50</span><span class="num rise">+¥144.00</span><span>···</span></div>
+      <div class="trow"><span class="prod"><b>稳健增长组合</b><small>投顾组合 · 且慢</small></span><span class="num">1.2345</span><span class="num rise">+0.32%</span><span class="num">¥12,480.00</span><span class="num rise">+¥980.00</span><span>···</span></div>
+      <div class="trow"><span class="prod"><b>沪深300</b><small>000300 · 宽基指数</small></span><span class="num">4,010.25</span><span class="num fall">-0.62%</span><span class="num">—</span><span class="num">—</span><span>···</span></div>
+      <div class="trow"><span class="prod"><b>某转债</b><small>113050 · 可转债</small></span><span class="num">118.42</span><span class="num rise">+0.31%</span><span class="num">—</span><span class="num">—</span><span>···</span></div>
+    </div>
+    <div class="overlay"></div>
+    <aside class="drawer" data-testid="product-drawer">
+      <div class="drawer__header">
+        <div class="pd-head">
+          <h2 class="pd-name">某某混合A</h2>
+          <p class="pd-meta"><span class="pd-meta__code">#023887</span><span class="pd-meta__sep">·</span><span class="pd-type">混合型</span></p>
+        </div>
+        <div class="pd-header__right">
+          <div class="pd-switch" role="group" aria-label="切换标的">
+            <button class="pd-switch__btn" aria-label="上一条"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4L6 8l4 4"/></svg></button>
+            <span class="pd-switch__num">3 / 28</span>
+            <button class="pd-switch__btn" aria-label="下一条"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button>
+          </div>
+          <button class="pd-close" aria-label="关闭"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        </div>
+      </div>
+      <div class="drawer__body">
+        <div class="pd-anchor" data-testid="num-anchor">
+          <div class="pd-anchor__value">0.9500</div>
+          <div class="pd-anchor__sub"><span class="pd-anchor__chg rise"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 5l4 6H4z" fill="currentColor"/></svg>+1.05%</span><span>截至 2026-09-18</span></div>
+        </div>
+        <div class="pd-sections">
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">持有</h3></div>
+            <dl class="pd-kpis">
+              <div class="pd-kpi wqv-cell"><dt class="pd-kpi__label">持仓收益</dt><dd class="pd-kpi__value rise">+¥144.00</dd><dd class="pd-kpi__sub">收益率 +12.0%</dd></div>
+              <div class="pd-kpi wqv-cell"><dt class="pd-kpi__label">持仓市值</dt><dd class="pd-kpi__value">¥960.50</dd><dd class="pd-kpi__sub">份额 12,000</dd></div>
+            </dl>
+            <div class="pd-partition">
+              <span class="pd-partition__title">持仓成本</span>
+              <dl class="pd-facts">
+                <div class="pd-fact wqv-cell"><dt class="pd-fact__label">成本价</dt><dd class="pd-fact__value">0.8300</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">持有数量</dt><dd class="pd-fact__value">12,000</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">添加后涨幅</dt><dd class="pd-fact__value rise">+8.20%</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">添加日</dt><dd class="pd-fact__value">2026-09-01</dd></div>
+              </dl>
+            </div>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">基金信息</h3></div>
+            <div class="pd-partition">
+              <dl class="pd-facts">
+                <div class="pd-fact"><dt class="pd-fact__label">类型</dt><dd class="pd-fact__value">混合型</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">最大回撤</dt><dd class="pd-fact__value fall">-18.42%</dd><dd class="pd-fact__note">近 3 年 · 截至 2026-09-18</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">关联产品</dt><dd class="pd-fact__value">1 只</dd><dd class="pd-fact__note">指数 ↔ 场内 ETF</dd></div>
+              </dl>
+            </div>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">提醒</h3></div>
+            <div class="wqa-summary"><p class="wqa-summary__text"><span class="wqa-summary__k">已开启 3 项：</span>涨到 1.05 · 跌到 0.80 · 单日跌 5%（沿用默认）</p><button class="btn-text">调整</button></div>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">备注</h3><div class="pd-sec__action"><button class="btn-text">编辑</button></div></div>
+            <p class="wqv-reason"><span class="wqv-reason__label">添加理由</span><span class="wqv-reason__text">跌破 0.85 分批建仓，每季度复查一次。</span></p>
+            <p class="wqv-note">每月 8 日定投，跌破 0.8 加倍。</p>
+            <p class="wqv-note__meta">已添加 2026-09-01 · 所属分组 核心仓 · 标签 定投</p>
+          </section>
+        </div>
+        <p class="pd-disclaimer">基金有风险，投资需谨慎。以上数据仅供参考，不构成投资建议。净值数据可能存在延迟，请以基金公司官方披露为准。</p>
+      </div>
+      <div class="drawer__footer" data-testid="drawer-footer">
+        <p class="pd-footer__note">看历史曲线与交易记录</p>
+        <button class="pd-footer__btn">查看详情<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<section class="screen">
+  <div class="screen__label">提醒展开态 <span>点「调整」才出现输入控件 · 保存后自动收起并刷新摘要</span></div>
+  <div class="stage">
+    <div class="table-mock">
+      <div class="trow thead"><span>产品</span><span class="num">最新价</span><span class="num">涨跌幅</span><span class="num">持仓市值</span><span class="num">持仓收益</span><span>操作</span></div>
+      <div class="trow is-active"><span class="prod"><b>某某混合A</b><small>023887 · 定投</small></span><span class="num">0.9500</span><span class="num rise">+1.05%</span><span class="num">¥960.50</span><span class="num rise">+¥144.00</span><span>···</span></div>
+      <div class="trow"><span class="prod"><b>稳健增长组合</b><small>投顾组合 · 且慢</small></span><span class="num">1.2345</span><span class="num rise">+0.32%</span><span class="num">¥12,480.00</span><span class="num rise">+¥980.00</span><span>···</span></div>
+    </div>
+    <div class="overlay"></div>
+    <aside class="drawer">
+      <div class="drawer__header">
+        <div class="pd-head">
+          <h2 class="pd-name">某某混合A</h2>
+          <p class="pd-meta"><span class="pd-meta__code">#023887</span><span class="pd-meta__sep">·</span><span class="pd-type">混合型</span></p>
+        </div>
+        <div class="pd-header__right">
+          <div class="pd-switch" role="group" aria-label="切换标的">
+            <button class="pd-switch__btn" aria-label="上一条"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4L6 8l4 4"/></svg></button>
+            <span class="pd-switch__num">3 / 28</span>
+            <button class="pd-switch__btn" aria-label="下一条"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button>
+          </div>
+          <button class="pd-close" aria-label="关闭"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        </div>
+      </div>
+      <div class="drawer__body">
+        <div class="pd-anchor">
+          <div class="pd-anchor__value">0.9500</div>
+          <div class="pd-anchor__sub"><span class="pd-anchor__chg rise"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 5l4 6H4z" fill="currentColor"/></svg>+1.05%</span><span>截至 2026-09-18</span></div>
+        </div>
+        <div class="pd-sections">
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">持有</h3></div>
+            <dl class="pd-kpis">
+              <div class="pd-kpi wqv-cell"><dt class="pd-kpi__label">持仓收益</dt><dd class="pd-kpi__value rise">+¥144.00</dd><dd class="pd-kpi__sub">收益率 +12.0%</dd></div>
+              <div class="pd-kpi wqv-cell"><dt class="pd-kpi__label">持仓市值</dt><dd class="pd-kpi__value">¥960.50</dd><dd class="pd-kpi__sub">份额 12,000</dd></div>
+            </dl>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">提醒</h3><div class="pd-sec__action"><button class="btn-text">收起</button></div></div>
+            <div class="wqa-form">
+              <div class="wqa-group">
+                <div class="wqa-group__head"><span class="wqa-group__title">到价</span><span class="wqa-group__hint">触发一次后自动关闭</span></div>
+                <div class="wqa-row"><span class="sw"></span><span class="wqa-row__label">涨到</span><span class="wqa-input">1.0500</span><span class="wqa-row__unit">元</span></div>
+                <div class="wqa-row"><span class="sw"></span><span class="wqa-row__label">跌到</span><span class="wqa-input">0.8000</span><span class="wqa-row__unit">元</span></div>
+              </div>
+              <div class="wqa-group">
+                <div class="wqa-group__head"><span class="wqa-group__title">幅度</span><span class="wqa-group__hint">跌幅同一天、回撤同一周各只提醒一次</span></div>
+                <div class="wqa-row"><span class="sw"></span><span class="wqa-row__label">单日跌幅</span><span class="wqa-input">5.00</span><span class="wqa-row__unit">% 以上</span></div>
+                <div class="wqa-row"><span class="sw sw--off"></span><span class="wqa-row__label">自高点回撤</span><span class="wqa-input wqa-input--off">10.00</span><span class="wqa-row__unit">% 以上（近 60 日）</span></div>
+              </div>
+              <div class="wqa-foot"><button class="btn-text">提醒中心</button><button class="btn-text">默认设置</button><button class="btn-primary">保存提醒</button></div>
+            </div>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">备注</h3><div class="pd-sec__action"><button class="btn-text">编辑</button></div></div>
+            <p class="wqv-note">每月 8 日定投，跌破 0.8 加倍。</p>
+          </section>
+        </div>
+        <p class="pd-disclaimer">基金有风险，投资需谨慎。以上数据仅供参考，不构成投资建议。净值数据可能存在延迟，请以基金公司官方披露为准。</p>
+      </div>
+      <div class="drawer__footer"><p class="pd-footer__note">看历史曲线与交易记录</p><button class="pd-footer__btn">查看详情<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button></div>
+    </aside>
+  </div>
+</section>
+
+<section class="screen">
+  <div class="screen__label">改版后 · 可转债 <span>无持仓时 KPI 换成转股溢价率与到期收益 · 品类字段一次给全</span></div>
+  <div class="stage">
+    <div class="table-mock">
+      <div class="trow thead"><span>产品</span><span class="num">最新价</span><span class="num">涨跌幅</span><span class="num">持仓市值</span><span class="num">持仓收益</span><span>操作</span></div>
+      <div class="trow"><span class="prod"><b>某某混合A</b><small>023887 · 定投</small></span><span class="num">0.9500</span><span class="num rise">+1.05%</span><span class="num">¥960.50</span><span class="num rise">+¥144.00</span><span>···</span></div>
+      <div class="trow"><span class="prod"><b>稳健增长组合</b><small>投顾组合 · 且慢</small></span><span class="num">1.2345</span><span class="num rise">+0.32%</span><span class="num">¥12,480.00</span><span class="num rise">+¥980.00</span><span>···</span></div>
+      <div class="trow"><span class="prod"><b>沪深300</b><small>000300 · 宽基指数</small></span><span class="num">4,010.25</span><span class="num fall">-0.62%</span><span class="num">—</span><span class="num">—</span><span>···</span></div>
+      <div class="trow is-active"><span class="prod"><b>某转债</b><small>113050 · 可转债</small></span><span class="num">118.42</span><span class="num rise">+0.31%</span><span class="num">—</span><span class="num">—</span><span>···</span></div>
+    </div>
+    <div class="overlay"></div>
+    <aside class="drawer">
+      <div class="drawer__header">
+        <div class="pd-head">
+          <h2 class="pd-name">某转债</h2>
+          <p class="pd-meta"><span class="pd-meta__code">#113050</span><span class="pd-meta__sep">·</span><span class="pd-type">可转债</span></p>
+        </div>
+        <div class="pd-header__right">
+          <div class="pd-switch" role="group" aria-label="切换标的">
+            <button class="pd-switch__btn" aria-label="上一条"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4L6 8l4 4"/></svg></button>
+            <span class="pd-switch__num">4 / 28</span>
+            <button class="pd-switch__btn" aria-label="下一条"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button>
+          </div>
+          <button class="pd-close" aria-label="关闭"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        </div>
+      </div>
+      <div class="drawer__body">
+        <div class="pd-anchor">
+          <div class="pd-anchor__value">118.42</div>
+          <div class="pd-anchor__sub"><span class="pd-anchor__chg rise"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 5l4 6H4z" fill="currentColor"/></svg>+0.31%</span><span>截至 2026-09-18</span></div>
+        </div>
+        <div class="pd-sections">
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">转债估值</h3></div>
+            <dl class="pd-kpis">
+              <div class="pd-kpi"><dt class="pd-kpi__label">转股溢价率</dt><dd class="pd-kpi__value">25.00%</dd><dd class="pd-kpi__sub">转股价值 94.74</dd></div>
+              <div class="pd-kpi"><dt class="pd-kpi__label">到期税前收益</dt><dd class="pd-kpi__value">2.31%</dd><dd class="pd-kpi__sub">剩余规模 8.40 亿</dd></div>
+            </dl>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">转债条款</h3></div>
+            <div class="pd-partition">
+              <dl class="pd-facts">
+                <div class="pd-fact"><dt class="pd-fact__label">转股价</dt><dd class="pd-fact__value">12.50</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">转股价值</dt><dd class="pd-fact__value">94.74</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">信用评级</dt><dd class="pd-fact__value">AA-</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">到期日</dt><dd class="pd-fact__value">2028-06-15</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">到期税前收益</dt><dd class="pd-fact__value">2.31%</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">剩余规模</dt><dd class="pd-fact__value">8.40 亿</dd></div>
+              </dl>
+            </div>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">强赎</h3></div>
+            <div class="pd-partition">
+              <dl class="pd-facts">
+                <div class="pd-fact"><dt class="pd-fact__label">触发价</dt><dd class="pd-fact__value">16.25</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">状态</dt><dd class="pd-fact__value">未触发</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">已计天数</dt><dd class="pd-fact__value">3 / 15</dd></div>
+              </dl>
+            </div>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">下修与正股</h3></div>
+            <div class="pd-partition">
+              <dl class="pd-facts">
+                <div class="pd-fact"><dt class="pd-fact__label">下修次数</dt><dd class="pd-fact__value">1</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">最近下修日</dt><dd class="pd-fact__value">2025-09-12</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">下修底价</dt><dd class="pd-fact__value">9.80</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">正股名称</dt><dd class="pd-fact__value">XX股份</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">正股 PB</dt><dd class="pd-fact__value">1.82</dd></div>
+              </dl>
+            </div>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">提醒</h3></div>
+            <div class="wqa-summary"><p class="wqa-summary__text"><span class="wqa-summary__k">未开启提醒</span></p><button class="btn-text">调整</button></div>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">备注</h3><div class="pd-sec__action"><button class="btn-text">编辑</button></div></div>
+            <p class="wqv-note wqv-note--empty">暂无备注</p>
+            <p class="wqv-note__meta">已添加 2026-06-01</p>
+          </section>
+        </div>
+        <p class="pd-disclaimer">基金有风险，投资需谨慎。以上数据仅供参考，不构成投资建议。净值数据可能存在延迟，请以基金公司官方披露为准。</p>
+      </div>
+      <div class="drawer__footer"><p class="pd-footer__note">看历史曲线与交易记录</p></div>
+    </aside>
+  </div>
+</section>
+
+<section class="screen">
+  <div class="screen__label">指数与投顾组合 <span>不同品类用不同 KPI，不出现空 KPI 格</span></div>
+  <div class="stage stage--split">
+    <aside class="drawer">
+      <div class="drawer__header">
+        <div class="pd-head">
+          <h2 class="pd-name">沪深300</h2>
+          <p class="pd-meta"><span class="pd-meta__code">#000300</span><span class="pd-meta__sep">·</span><span class="pd-type">宽基指数</span></p>
+        </div>
+        <div class="pd-header__right">
+          <div class="pd-switch" role="group" aria-label="切换标的">
+            <button class="pd-switch__btn" aria-label="上一条"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4L6 8l4 4"/></svg></button>
+            <span class="pd-switch__num">3 / 28</span>
+            <button class="pd-switch__btn" aria-label="下一条"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button>
+          </div>
+          <button class="pd-close" aria-label="关闭"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        </div>
+      </div>
+      <div class="drawer__body">
+        <div class="pd-anchor">
+          <div class="pd-anchor__value">4,010.25</div>
+          <div class="pd-anchor__sub"><span class="pd-anchor__chg fall"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 11l4-6H4z" fill="currentColor"/></svg>-0.62%</span><span>截至 2026-09-18</span></div>
+        </div>
+        <div class="pd-sections">
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">估值</h3></div>
+            <dl class="pd-kpis">
+              <div class="pd-kpi"><dt class="pd-kpi__label">市盈率</dt><dd class="pd-kpi__value">12.40</dd><dd class="pd-kpi__sub">市盈率 2 · 12.80</dd></div>
+              <div class="pd-kpi"><dt class="pd-kpi__label">股息率</dt><dd class="pd-kpi__value">2.31%</dd><dd class="pd-kpi__sub">估值日 2026-09-18</dd></div>
+            </dl>
+            <div class="pd-partition">
+              <span class="pd-partition__title">关联产品</span>
+              <div class="pd-list">
+                <div class="pd-row"><span class="pd-row__label">跟踪 ETF</span><span class="pd-row__value">3 只</span></div>
+                <div class="pd-row"><span class="pd-row__label">1</span><span class="pd-row__value">华夏沪深300ETF</span></div>
+                <div class="pd-row"><span class="pd-row__label">2</span><span class="pd-row__value">易方达沪深300ETF</span></div>
+                <div class="pd-row"><span class="pd-row__label">3</span><span class="pd-row__value">嘉实沪深300ETF</span></div>
+              </div>
+            </div>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">提醒</h3></div>
+            <div class="wqa-summary"><p class="wqa-summary__text"><span class="wqa-summary__k">未开启提醒</span></p><button class="btn-text">调整</button></div>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">备注</h3><div class="pd-sec__action"><button class="btn-text">编辑</button></div></div>
+            <p class="wqv-note wqv-note--empty">暂无备注</p>
+            <p class="wqv-note__meta">已添加 2026-07-01</p>
+          </section>
+        </div>
+        <p class="pd-disclaimer">指数估值来自中证官方披露，可能存在延迟，请以官方数据为准。</p>
+      </div>
+      <div class="drawer__footer"><p class="pd-footer__note">看历史曲线与交易记录</p><button class="pd-footer__btn">查看详情<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button></div>
+    </aside>
+
+    <aside class="drawer">
+      <div class="drawer__header">
+        <div class="pd-head">
+          <h2 class="pd-name">稳健增长组合</h2>
+          <p class="pd-meta"><span class="pd-type">投顾组合</span><span class="pd-meta__sep">·</span><span>且慢</span><span class="pd-meta__sep">·</span><span>主理人A</span><span class="pd-meta__sep">·</span><span>股债平衡</span></p>
+        </div>
+        <div class="pd-header__right">
+          <div class="pd-switch" role="group" aria-label="切换标的">
+            <button class="pd-switch__btn" aria-label="上一条"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4L6 8l4 4"/></svg></button>
+            <span class="pd-switch__num">2 / 28</span>
+            <button class="pd-switch__btn" aria-label="下一条"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button>
+          </div>
+          <button class="pd-close" aria-label="关闭"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        </div>
+      </div>
+      <div class="drawer__body">
+        <div class="pd-anchor">
+          <div class="pd-anchor__value">1.2345</div>
+          <div class="pd-anchor__sub"><span>组合净值</span><span>截至 2026-09-11</span></div>
+        </div>
+        <div class="pd-sections">
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">业绩</h3></div>
+            <dl class="pd-kpis">
+              <div class="pd-kpi"><dt class="pd-kpi__label">近半年收益</dt><dd class="pd-kpi__value rise">+4.82%</dd><dd class="pd-kpi__sub">近 1 季度 +3.15%</dd></div>
+              <div class="pd-kpi"><dt class="pd-kpi__label">年化波动率</dt><dd class="pd-kpi__value">8.60%</dd><dd class="pd-kpi__sub">夏普比率 1.24</dd></div>
+            </dl>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">投顾信息</h3></div>
+            <dl class="pd-list">
+              <div class="pd-row wqv-row"><dt class="pd-row__label">配置目标</dt><dd class="pd-row__value">稳健增值</dd></div>
+              <div class="pd-row wqv-row"><dt class="pd-row__label">产品类型</dt><dd class="pd-row__value">基金组合</dd></div>
+              <div class="pd-row wqv-row"><dt class="pd-row__label">策略简介</dt><dd class="pd-row__value pd-row__value--wrap">以股债 3:7 为中枢，季度再平衡。</dd></div>
+              <div class="pd-row wqv-row"><dt class="pd-row__label">官方页面</dt><dd class="pd-row__value"><a class="pd-link wqv-link" href="#">前往查看</a></dd></div>
+            </dl>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">成分与调仓</h3></div>
+            <dl class="pd-list"><div class="pd-row wqv-row"><dt class="pd-row__label">成分基金</dt><dd class="pd-row__value">3 只 <span class="pd-hint">· 1 只未收录本地</span></dd></div></dl>
+            <div class="wqv-adjusts">
+              <div class="wqv-adjust">
+                <div class="wqv-adjust__head"><span class="wqv-adjust__date">2026-09-11</span><span class="pd-hint">2 只调整</span></div>
+                <div class="wqv-li"><span class="wqv-li__name">华夏成长混合</span><span class="wqv-li__ratio"><span class="wqv-op wqv-op--add">加仓</span>20.00% → 24.00%</span></div>
+                <div class="wqv-li"><span class="wqv-li__name">某债基A</span><span class="wqv-li__ratio"><span class="wqv-op wqv-op--cut">减仓</span>30.00% → 24.00%</span></div>
+              </div>
+            </div>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">提醒</h3></div>
+            <p class="pd-hint">该品类没有行情数据，暂不支持提醒。</p>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">备注</h3><div class="pd-sec__action"><button class="btn-text">编辑</button></div></div>
+            <p class="wqv-note wqv-note--empty">暂无备注</p>
+            <p class="wqv-note__meta">已添加 2026-08-01</p>
+          </section>
+        </div>
+        <p class="pd-disclaimer">基金有风险，投资需谨慎。以上数据仅供参考，不构成投资建议。净值数据可能存在延迟，请以基金公司官方披露为准。</p>
+      </div>
+      <div class="drawer__footer"><p class="pd-footer__note">看历史曲线与交易记录</p><button class="pd-footer__btn">查看详情<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button></div>
+    </aside>
+  </div>
+</section>
+
+<section class="screen">
+  <div class="screen__label">深色模式 <span>同一份结构，仅切 .dark 变量</span></div>
+  <div class="stage dark">
+    <div class="table-mock">
+      <div class="trow thead"><span>产品</span><span class="num">最新价</span><span class="num">涨跌幅</span><span class="num">持仓市值</span><span class="num">持仓收益</span><span>操作</span></div>
+      <div class="trow is-active"><span class="prod"><b>某某混合A</b><small>023887 · 定投</small></span><span class="num">0.9500</span><span class="num rise">+1.05%</span><span class="num">¥960.50</span><span class="num rise">+¥144.00</span><span>···</span></div>
+      <div class="trow"><span class="prod"><b>稳健增长组合</b><small>投顾组合 · 且慢</small></span><span class="num">1.2345</span><span class="num rise">+0.32%</span><span class="num">¥12,480.00</span><span class="num rise">+¥980.00</span><span>···</span></div>
+      <div class="trow"><span class="prod"><b>沪深300</b><small>000300 · 宽基指数</small></span><span class="num">4,010.25</span><span class="num fall">-0.62%</span><span class="num">—</span><span class="num">—</span><span>···</span></div>
+      <div class="trow"><span class="prod"><b>某转债</b><small>113050 · 可转债</small></span><span class="num">118.42</span><span class="num rise">+0.31%</span><span class="num">—</span><span class="num">—</span><span>···</span></div>
+    </div>
+    <div class="overlay"></div>
+    <aside class="drawer">
+      <div class="drawer__header">
+        <div class="pd-head">
+          <h2 class="pd-name">某某混合A</h2>
+          <p class="pd-meta"><span class="pd-meta__code">#023887</span><span class="pd-meta__sep">·</span><span class="pd-type">混合型</span></p>
+        </div>
+        <div class="pd-header__right">
+          <div class="pd-switch" role="group" aria-label="切换标的">
+            <button class="pd-switch__btn" aria-label="上一条"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4L6 8l4 4"/></svg></button>
+            <span class="pd-switch__num">3 / 28</span>
+            <button class="pd-switch__btn" aria-label="下一条"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg></button>
+          </div>
+          <button class="pd-close" aria-label="关闭"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+        </div>
+      </div>
+      <div class="drawer__body">
+        <div class="pd-anchor">
+          <div class="pd-anchor__value">0.9500</div>
+          <div class="pd-anchor__sub"><span class="pd-anchor__chg rise"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 5l4 6H4z" fill="currentColor"/></svg>+1.05%</span><span>截至 2026-09-18</span></div>
+        </div>
+        <div class="pd-sections">
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">持有</h3></div>
+            <dl class="pd-kpis">
+              <div class="pd-kpi wqv-cell"><dt class="pd-kpi__label">持仓收益</dt><dd class="pd-kpi__value rise">+¥144.00</dd><dd class="pd-kpi__sub">收益率 +12.0%</dd></div>
+              <div class="pd-kpi wqv-cell"><dt class="pd-kpi__label">持仓市值</dt><dd class="pd-kpi__value">¥960.50</dd><dd class="pd-kpi__sub">份额 12,000</dd></div>
+            </dl>
+            <div class="pd-partition">
+              <span class="pd-partition__title">持仓成本</span>
+              <dl class="pd-facts">
+                <div class="pd-fact wqv-cell"><dt class="pd-fact__label">成本价</dt><dd class="pd-fact__value">0.8300</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">持有数量</dt><dd class="pd-fact__value">12,000</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">添加后涨幅</dt><dd class="pd-fact__value rise">+8.20%</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">添加日</dt><dd class="pd-fact__value">2026-09-01</dd></div>
+              </dl>
+            </div>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">基金信息</h3></div>
+            <div class="pd-partition">
+              <dl class="pd-facts">
+                <div class="pd-fact"><dt class="pd-fact__label">类型</dt><dd class="pd-fact__value">混合型</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">最大回撤</dt><dd class="pd-fact__value fall">-18.42%</dd><dd class="pd-fact__note">近 3 年 · 截至 2026-09-18</dd></div>
+                <div class="pd-fact"><dt class="pd-fact__label">关联产品</dt><dd class="pd-fact__value">1 只</dd><dd class="pd-fact__note">指数 ↔ 场内 ETF</dd></div>
+              </dl>
+            </div>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">提醒</h3></div>
+            <div class="wqa-summary"><p class="wqa-summary__text"><span class="wqa-summary__k">已开启 3 项：</span>涨到 1.05 · 跌到 0.80 · 单日跌 5%（沿用默认）</p><button class="btn-text">调整</button></div>
+          </section>
+          <section class="pd-sec">
+            <div class="pd-sec__head"><h3 class="pd-sec__title">备注</h3><div class="pd-sec__action"><button class="btn-text">编辑</button></div></div>
+            <p class="wqv-reason"><span class="wqv-reason__label">添加理由</span><span class="wqv-reason__text">跌破 0.85 分批建仓，每季度复查一次。</span></p>
+            <p class="wqv-note">每月 8 日定投，跌破 0.8 加倍。</p>
+            <p class="wqv-note__meta">已添加 2026-09-01 · 所属分组 核心仓 · 标签 定投</p>
+          </section>
+        </div>
+        <p class="pd-disclaimer">基金有风险，投资需谨慎。以上数据仅供参考，不构成投资建议。净值数据可能存在延迟，请以基金公司官方披露为准。</p>
+      </div>
+      <div class="drawer__footer"><p class="pd-footer__note">看历史曲线与交易记录</p><button class="pd-footer__btn">查看详情<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button></div>
+    </aside>
+  </div>
+</section>
+
+<section class="notes">
+  <h2 class="note-title">改动清单与契约保留</h2>
+  <table class="changelog">
+    <thead><tr><th>级别</th><th>改动</th><th>涉及文件</th><th>契约影响</th></tr></thead>
+    <tbody>
+      <tr><td><span class="p0">P0</span></td><td>提醒配置默认收起：折叠态只读摘要 + 「调整」；展开后保留原 4 行表单可输入、可保存，保存成功后自动收起</td><td><code>QuickViewAlertSection.vue</code> 加折叠态</td><td>e2e 无提醒相关断言，零影响</td></tr>
+      <tr><td><span class="p0">P0</span></td><td>数字分四层：新增 18/600 KPI 两格，只放「持仓收益」「持仓市值」（无持仓品类换成该品类两个关键数）</td><td>新增 <code>QuickViewKpi.vue</code></td><td>KPI 格沿用 <code>.wqv-cell</code>，四条断言仍命中</td></tr>
+      <tr><td><span class="p0">P0</span></td><td>品类信息矩阵：按 asset_type 渲染基金 / 转债 / 指数 / 组合 / 经理的已下发字段，空分区整块不渲染</td><td>新增 <code>PartitionSection.vue</code> 与品类映射</td><td>指数行无「持有」；组合行保留 <code>.wqv-row</code> / <code>.wqv-adjust</code></td></tr>
+      <tr><td><span class="p0">P0</span></td><td>消费已下发未用字段：<code>holding_pnl_percent</code>、<code>add_reason</code>、<code>fund_max_drawdown</code>、<code>index_pe</code>、<code>bond_*</code>、<code>return_1d/1q/6m</code></td><td>各 <code>quickView/*Section.vue</code> 与品类映射</td><td><code>.wqv-note__meta</code> 文案不变</td></tr>
+      <tr><td><span class="p1">P1</span></td><td>头部切换器，抽屉内切换上一条 / 下一条</td><td><code>ProductDrawer/index.vue</code> + <code>WatchlistQuickViewDrawer.vue</code></td><td>footer 出口仍唯一</td></tr>
+      <tr><td><span class="p2">P2</span></td><td>footer 说明改为「看历史曲线与交易记录」</td><td><code>WatchlistQuickViewDrawer.vue</code> + e2e 第 392 行</td><td>需同步改 1 条 e2e 断言</td></tr>
+    </tbody>
+  </table>
+  <div class="keep">
+    <code>.pd-name</code><code>.pd-meta__code</code><code>.pd-type</code><code>[data-testid="num-anchor"]</code>
+    <code>.pd-sec__title</code><code>.wqv-cell</code><code>.wqv-note__meta</code><code>.wqv-row</code>
+    <code>.wqv-adjust</code><code>.wqv-op--add</code><code>.wqv-op--cut</code><code>.wqv-link</code>
+    <code>[data-testid="drawer-footer"]</code>
+  </div>
+</section>
+
+</body>
+</html>

@@ -14,6 +14,7 @@ from flask import jsonify, request
 
 from app.core.database import get_db
 from app.services.index_catalog_api import list_index_catalog, list_index_quotes
+from app.services.index_daily_on_demand import ensure_index_daily
 
 bp = APIBlueprint('products_index_catalog', __name__, url_prefix='/api/products')
 
@@ -45,13 +46,18 @@ def index_catalog_list():
 def index_quotes():
     """指数最新点位：指数条对**无实时码**品种的兜底行情。
 
-    数据来自库内 ``index_daily``（日频，`index_daily_job` 每日落库），只读、零外部请求；
+    数据来自库内 ``index_daily``（日频，`index_daily_job` 每日落库），只读；
+    ``ensure=true`` 时先做一次**有界按需回填**（#3875：用户刚加进来的指数库里还没有，
+    回填后这次读就有价；单次最多 6 个、库内新鲜则跳过，见 `index_daily_on_demand`）。
     没有该指数的行就不返回（前端显示 ``—``，不编数）。``symbols`` 逗号分隔，上限 50。
     """
     symbols = [s.strip() for s in (request.args.get('symbols') or '').split(',') if s.strip()][:50]
     if not symbols:
         return jsonify({'data': {}, 'message': 'ok'})
 
+    ensure = (request.args.get('ensure') or '').lower() in ('1', 'true', 'yes')
     with get_db() as db:
+        if ensure:
+            ensure_index_daily(db, symbols)
         data = list_index_quotes(db, symbols)
     return jsonify({'data': data, 'message': 'ok'})

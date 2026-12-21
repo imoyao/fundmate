@@ -204,6 +204,11 @@ export function useWatchlistPageActions(options: PageActionsOptions) {
     quickViewVisible.value = true;
   }
 
+  /** 抽屉内切换标的：只换 item，不关闭抽屉（切换器走这里） */
+  function setQuickViewItem(row: WatchlistItem) {
+    quickViewItem.value = row;
+  }
+
   return {
     groupItemsVisible,
     holdingGaps,
@@ -229,6 +234,7 @@ export function useWatchlistPageActions(options: PageActionsOptions) {
     onNotesSaved,
     quickViewVisible,
     quickViewItem,
-    onRowClick
+    onRowClick,
+    setQuickViewItem
   };
 }
