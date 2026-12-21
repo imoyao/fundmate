@@ -212,7 +212,11 @@ def test_prefers_is_classic_over_longer_tenure():
 
 
 def test_falls_back_to_longest_tenure_without_classic_flag():
-    """无 is_classic 标记 → 取任期最长的那只。"""
+    """无 is_classic 标记、且无净值可算年化时 → 按任期更长者定序（同值按基金码）。
+
+    #1864：年化是主排序，但这两只都没有 `daily_worth` 行 ⇒ 年化算不出（None），
+    落回「任期更长者优先」这一档；这正是「数据缺口不淘汰候选」的边界用例。
+    """
     cid = _seed_company()
     _seed_manager('mh004', '无标记经理', cid)
     _seed_fund('6A0004', '任期短')
@@ -312,12 +316,15 @@ def test_uses_latest_report_period_only():
 # ── 行内容与排序 ──────────────────────────────────────────────
 
 
-def test_all_missing_start_dates_falls_back_deterministically():
-    """**全部**无任期时稳定取第一只（而非因空值比较而随机选中）。
+def test_all_missing_tenure_yields_no_representative():
+    """**一条任期都没回填**时不硬凑代表作——诚实空态，且两次调用结果一致。
 
-    库内任期只对目标池回填，一个经理的所有关联基金都可能没回填。此时「任期最长」
-    无从比较，返回任一只都是任意的 —— 但**必须可复现**（同一请求两次结果不同
-    会让前端渲染跳动）。该行为由「取 rows[0]」这条明确规则锁住。
+    #1864 口径变更（owner 2026-12-21 拍板）：代表作判据是「在任满 1 年 + 任期年化」，
+    无任期行时判据拿不到输入。旧实现退回「关联行第一只」是任意值（稳定但无意义），
+    会在界面上冒充一个「代表作」。现改为不选 —— 由前端不渲染该格表达「暂无」。
+
+    为什么不能退回「第一只」：库内任期只对目标池回填（稀疏），退回任意一只会让
+    「未回填」与「真代表作」在同一位置长得一样，用户无从分辨。
     """
     cid = _seed_company()
     _seed_manager('mh012', '全部无任期经理', cid)
@@ -333,8 +340,9 @@ def test_all_missing_start_dates_falls_back_deterministically():
     with closing(market_session_factory()()) as db:
         second = build_manager_holdings(db, 'mh012')
 
-    assert first['fund_code'] == second['fund_code']  # 可复现
-    assert first['fund_code'] in ('6A0014', '6A0015')
+    assert first == second  # 可复现
+    assert first['fund_code'] is None  # 不硬凑：无合格候选即空态
+    assert first['empty_reason']
 
 
 def test_rows_sorted_by_rank_and_capped_at_top_n():

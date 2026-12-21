@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from app.core.data_sources import FUND_NAV_SOURCE_LABEL
 from app.services.fund_company_backfill import ensure_fund_company
 from app.services.fund_profile_on_demand import safe_ensure_fund_base_row
+from app.services.manager.manager_representative import mark_representatives
 
 
 def _latest_two_navs(db: Session, fund_code: str) -> List[Any]:
@@ -52,11 +53,9 @@ def _change_pct(latest: Optional[float], prev: Optional[float]) -> Optional[floa
 
 
 def _managers_of(db: Session, fund) -> List[Dict[str, Any]]:
-    """基金经理列表（含所属公司与代表作品标记），按经理姓名排序。
+    """基金经理列表（含所属公司、本页基金是否其代表作），按经理姓名排序。
 
-    显式 join ``fund_managers`` 关联表，而非遍历 ``fund.managers`` relationship——因为
-    ``is_classic``（代表作品）与 ``start_date``（任职起始）**只存在于关联表**，走
-    relationship 只能拿到 Manager 自己的列。
+    显式 join ``fund_managers`` 关联表（``is_classic`` 只在那里），不走 relationship。
     """
     from app.domains.funds.models import FundManager, Manager
 
@@ -66,21 +65,21 @@ def _managers_of(db: Session, fund) -> List[Dict[str, Any]]:
         .filter(FundManager.fund_id == fund.id)
         .all()
     )
-    managers = []
-    for mgr, is_classic in rows:
-        company = getattr(mgr, 'company', None)
-        managers.append(
-            {
-                'mgr_code': mgr.mgr_code,
-                'name': mgr.name,
-                'company': getattr(company, 'name', None),
-                'appointment_date': mgr.appointment_date.isoformat() if mgr.appointment_date else None,
-                # 代表作品：该经理在此基金上的标记，前端可在名字后挂「代表作」徽标
-                'is_classic': bool(is_classic),
-            }
-        )
+    managers = [
+        {
+            'mgr_code': mgr.mgr_code,
+            'name': mgr.name,
+            'fund_code': fund.fund_code,
+            'company': getattr(getattr(mgr, 'company', None), 'name', None),
+            'appointment_date': mgr.appointment_date.isoformat() if mgr.appointment_date else None,
+            # 代表作品：该经理在此基金上的标记（实测真实数据全 0，仅人工手标才有）
+            'is_classic': bool(is_classic),
+        }
+        for mgr, is_classic in rows
+    ]
     managers.sort(key=lambda m: m['name'] or '')
-    return managers
+    # 「这一只是不是该经理的代表作」走同一份判据（在任满1年·权益优先·任期年化，`#1864`）
+    return mark_representatives(db, managers)
 
 
 def _fee_rates_of(db: Session, fund_code: str) -> Optional[Dict[str, Any]]:

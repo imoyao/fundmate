@@ -31,6 +31,10 @@ import {
  * - **问一问他**：头部行内操作，from=manager 预填经理语义问题（#1764 扩展）。
  * - **不造假年化**：从业年化 / 分年度业绩字段当前契约没有，A 阶段不渲染占位数字；
  *   B 阶段接入 FOF 缓存后再补（方案 §4.2 / §6）。
+ * - **口径解释不铺在页面上**（owner 2026-12-21）：原来每张卡底下的「现任基金中最高 /
+ *   分年度收益派生 · 窗口见下 / 现任基金合计 · 见基行事」这类解释性副文案已移进
+ *   `MetricCard` 的 `tip`——标题旁一枚问号，悬停才给。**页面正文不再解释数字怎么来的**，
+ *   只在真的需要（如口径会让人误解）时留一句简短提示。
  */
 const props = defineProps<{
   profile: ManagerProfileResult;
@@ -44,6 +48,10 @@ const DASH = "—";
 const bestColor = computed(() =>
   bestReturnValueColor(props.profile.best_return)
 );
+/** 两个容易被混成一个数的口径：写进 tip，不铺在页面上 */
+const TENURE_ANNUALIZED_TIP =
+  "由分年度收益几何平均得出（∏(1+年收益)^(1/年数)−1），窗口见下方柱图";
+const BEST_RETURN_TIP = "现任基金里任职回报最高的那只（累计值，与年化不可比）";
 const caption = computed(() => tenureCaption(props.profile.tenure_display));
 const missingTenure = computed(() => !hasTenureData(props.profile));
 
@@ -54,34 +62,43 @@ const experienceYears = computed(() => {
   if (fof != null && Number.isFinite(fof)) return `${fof.toFixed(2)} 年`;
   return props.profile.tenure_display?.text ?? DASH;
 });
-const experienceCaption = computed(() =>
-  props.profile.fof_experience_years != null ? "见基行事口径" : caption.value
-);
+/** 从业年限的口径（只在问号悬停出现）：来源不同窗口不同，是「会被误读」的那类 */
+const experienceTip = computed(() => {
+  const local = caption.value;
+  return props.profile.fof_experience_years != null
+    ? `见基行事口径：从业年限取上游 experience_time（${local ?? "本地自首次任职起算"}）`
+    : local;
+});
 /** 管理规模：FOF net_value(亿) 优先，回落本地 sum_scale 展示档 */
 const scaleValue = computed(() => {
   const fof = props.profile.fof_scale_yi;
   if (fof != null && Number.isFinite(fof)) return fof;
   return props.profile.scale_display?.value ?? DASH;
 });
-const scaleCaption = computed(() =>
+const scaleTip = computed(() =>
   props.profile.fof_scale_yi != null
-    ? "现任基金合计 · 见基行事"
-    : "现任基金合计"
+    ? "现任基金合计（见基行事口径）"
+    : "现任基金合计，不含已卸任基金"
 );
 /** 任职基金数：FOF fund_num_actual 优先（实际在管），回落本地已列数 */
 const fundCount = computed(() => {
   const fof = props.profile.fof_fund_count;
   return fof != null && Number.isFinite(fof) ? fof : props.profile.fund_count;
 });
-/** 主数字与说明必须同口径：主数字用了 FOF 实际在管数时，不能再拿本地
- *  「在任」数做脚注（两路来源不同会互相打脸），改标来源。 */
+/** 主数字与说明必须同口径：主数字用了 FOF 实际在管数时，副文案不能再拿本地
+ *  「在任」数（两路来源不同会互相打脸）——改成只留事实，来源进 tip。 */
 const fundCountCaption = computed(() => {
   const fof = props.profile.fof_fund_count;
-  if (fof != null && Number.isFinite(fof)) return "实际在管 · 见基行事";
+  if (fof != null && Number.isFinite(fof)) return undefined;
   return props.profile.active_fund_count
     ? `在任 ${props.profile.active_fund_count} 只`
     : undefined;
 });
+const fundCountTip = computed(() =>
+  props.profile.fof_fund_count != null
+    ? "实际在管基金数（见基行事口径）"
+    : "任职基金总数；副文案是已列出条目中的在任数"
+);
 /** 任职以来年化（FOF 分年度派生；与「最佳回报」口径不同，独立成格） */
 const tenureAnnualized = computed(() =>
   ratePercentText(props.profile.fof_tenure_annualized)
@@ -167,7 +184,7 @@ function askAboutManager() {
     <MetricCard
       title="从业年限"
       :value="experienceYears"
-      :caption="experienceCaption"
+      :tip="experienceTip"
     />
     <MetricCard
       title="管理规模"
@@ -175,26 +192,27 @@ function askAboutManager() {
       :unit="
         profile.fof_scale_yi != null ? '亿元' : profile.scale_display?.unit
       "
-      :caption="scaleCaption"
+      :tip="scaleTip"
     />
     <MetricCard
       v-if="tenureAnnualized"
       title="任职以来年化"
       :value="tenureAnnualized"
       :value-color="tenureAnnualizedColor"
-      caption="分年度收益派生 · 窗口见下"
+      :tip="TENURE_ANNUALIZED_TIP"
     />
     <MetricCard
       title="最佳回报"
       :value="profile.best_return_display?.text ?? DASH"
       :value-color="bestColor"
-      caption="现任基金中最高"
+      :tip="BEST_RETURN_TIP"
     />
     <MetricCard
       title="任职基金"
       :value="fundCount"
       :unit="fundCount ? '只' : undefined"
       :caption="fundCountCaption"
+      :tip="fundCountTip"
     />
   </MetricGrid>
 

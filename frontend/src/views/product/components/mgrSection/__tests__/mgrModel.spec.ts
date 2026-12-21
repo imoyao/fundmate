@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { ManagerProfileResult } from "@/api/products";
 import {
+  REPRESENTATIVE_TIP,
   annualBarHeight,
   bestReturnClass,
   bestReturnValueColor,
   fundsTruncated,
   hasTenureData,
   ratePercentText,
+  representativeAnnualizedText,
   rateValueColor,
   styleIsKey,
   styleTierClass,
@@ -192,5 +194,22 @@ describe("rateValueColor", () => {
     expect(rateValueColor(-0.05)).toBe("var(--color-fall-ink)");
     expect(rateValueColor(0)).toBe("var(--color-rise-ink)");
     expect(rateValueColor(null)).toBeUndefined();
+  });
+});
+
+describe("代表作口径（#1864）：文案只进问号悬停，不进页面正文", () => {
+  it("口径短语是「在任满 1 年 · 权益类优先 · 任期年化」那一句", () => {
+    expect(REPRESENTATIVE_TIP).toContain("在任满 1 年");
+    expect(REPRESENTATIVE_TIP).toContain("权益类优先");
+    // 阈值必须是可执行的数字（3 个百分点），不是「差不多」这种词
+    expect(REPRESENTATIVE_TIP).toContain("3 个百分点");
+  });
+
+  it("年化文本带符号、缺失给 undefined（不写 0%）", () => {
+    expect(representativeAnnualizedText(0.1234)).toBe("+12.34%");
+    expect(representativeAnnualizedText(-0.05)).toBe("-5.00%");
+    expect(representativeAnnualizedText(null)).toBeUndefined();
+    expect(representativeAnnualizedText(undefined)).toBeUndefined();
+    expect(representativeAnnualizedText(NaN)).toBeUndefined();
   });
 });
