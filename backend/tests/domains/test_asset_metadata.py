@@ -113,6 +113,47 @@ def test_metadata_groups_and_tags_replace(db):
     assert cleared['group_ids'] == [] and cleared['tag_ids'] == []
 
 
+def test_audit_reports_candidates_without_mutating(db):
+    """只读盘点：列出疑似「持仓自动入自选」的行，且**一行都不动**。"""
+    from app.services.watchlist_audit import audit_auto_join_candidates
+
+    _holding(db)
+    _holding(db, symbol='SZ000001')
+    # 候选：HOLDING + 有活跃持仓 + 四个元数据字段全空 + 无分组/标签
+    candidate = WatchlistItem(
+        symbol='SH600519', name='贵州茅台', family_id=1, asset_type='stock', venue='EXCHANGE', status='HOLDING'
+    )
+    # 用户认领过的行（有备注）：不是候选
+    claimed = WatchlistItem(
+        symbol='SZ000001', name='平安银行', family_id=1, asset_type='stock', venue='EXCHANGE',
+        status='HOLDING', notes='我自己写的笔记',
+    )
+    # 观察中的行（无活跃持仓）：不是候选
+    watching = WatchlistItem(
+        symbol='110022', name='测试债基', family_id=1, asset_type='fund', venue='OTC', status='WATCHING'
+    )
+    db.add_all([candidate, claimed, watching])
+    db.commit()
+    before = {
+        row.id: (row.status, row.notes, row.favorite)
+        for row in db.query(WatchlistItem).all()
+    }
+
+    report = audit_auto_join_candidates(db, 1)
+
+    assert report['mutated'] is False
+    assert report['total_holdings_rows'] == 2  # candidate + claimed
+    assert report['candidate_count'] == 1
+    assert [row['symbol'] for row in report['candidates']] == ['SH600519']
+
+    after = {
+        row.id: (row.status, row.notes, row.favorite)
+        for row in db.query(WatchlistItem).all()
+    }
+    assert after == before, '盘点不得改动任何行'
+    assert db.query(WatchlistItem).count() == 3, '盘点不得删行'
+
+
 def test_holding_row_reads_metadata_without_watchlist_item(db):
     """展示层双读：持仓虚拟行**没有自选行**时也带元数据，并下发 `metadata_key`。"""
     from app.services.watchlist_display.holdings import list_holding_items
