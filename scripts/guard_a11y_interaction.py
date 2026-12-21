@@ -8,8 +8,11 @@
 3) hover 显隐缺兜底：某元素**只靠 ``:hover`` 才显现**（同选择器 hover 规则里把
    ``opacity`` / ``visibility`` 改成可见值），却既没有 ``:focus-within`` 兜底，
    也不在 ``@media (hover: none)`` 里给出静态可见态。
+4) 图标类组件上的 ``@click`` 缺键盘等价物（见 ``check_icon_clicks``）。
+5) **口径 tooltip 的 focus 触发缺席**：``el-tooltip`` 里那个**可 Tab 到**的元素
+   （``tabindex`` 在）却没把 ``focus`` 写进 ``trigger``。
 
-这三类正是前端交互排查（#1834）里 P1 的主体。人工 review 会漏，机械判据不会。
+这四类正是前端交互排查（#1834）里 P1 的主体。人工 review 会漏，机械判据不会。
 
 用法
 ----
@@ -103,6 +106,38 @@ _ICON_CLICK_RE = re.compile(
     r"<(" + "|".join(ICON_COMPONENT_TAGS) + r"|" + "|".join(sorted(EP_ICON_NAMES)) + r")\b(?P<attrs>[^>]*?)(?P<self>/?)>",
     re.S,
 )
+
+# --- 规则 5：el-tooltip 的 focus 触发（#1869 评审 P2）--------------------
+# EP 2.14 的 `trigger` 默认值是 `'hover'`（`useTooltipTriggerPropsDefaults`），
+# `onFocus` 由 `whenTrigger(trigger, "focus", onOpen)` 条件挂载 ⇒ 不含 `focus`
+# 就**根本不注册**焦点处理。于是「口径只放悬停」的载体对键盘用户等于不存在：
+# `tabindex="0"` 让它可 Tab 到，却什么也弹不出来（比不可聚焦更糟——焦点落在空处）。
+# 判据：tooltip 内若存在可聚焦元素（`tabindex`），`trigger` 必须含 `focus`。
+TOOLTIP_TAG_RE = re.compile(r"<el-tooltip\b")
+TOOLTIP_TRIGGER_FOCUS_RE = re.compile(r"""\btrigger\s*=\s*"[^"]*\bfocus\b[^"]*" """.strip())
+TABINDEX_RE = re.compile(r":?tabindex\s*=")
+
+
+def _open_tag_end(text: str, start: int) -> int:
+    """从 `<el-tooltip` 起找到**开标签**那个 `>` 的下标（-1 = 没找到）。
+
+    ⚠️ 不能写成 `[^>]*>`：属性值里的 `>` 会提前截断 —— `v-if="excludedDistorted > 0"`
+    实测就命中了这个坑，于是 attrs 只到 `v-if="excludedDistorted ` 为止，
+    后面真正的 `:trigger` 被切掉，判据**在已修好的代码上也报红**（方向反了的假阳性）。
+    逐字符走并跳过引号内的内容，才拿得到完整属性区。
+    """
+    quote = ""
+    for i in range(start, len(text)):
+        ch = text[i]
+        if quote:
+            if ch == quote:
+                quote = ""
+            continue
+        if ch in ('"', "'"):
+            quote = ch
+        elif ch == ">":
+            return i
+    return -1
 
 # --- 规则 3：CSS 块解析 -------------------------------------------------
 VISIBLE_IN_HOVER_RE = re.compile(r"(?:opacity\s*:\s*(?!0(?:\D|$))\s*[1-9]|opacity\s*:\s*1\b"
@@ -299,6 +334,41 @@ def _split_selectors(selector: str) -> list[str]:
     return out
 
 
+def check_tooltip_focus_trigger(text: str, rel: str, lines: list[str]) -> list[str]:
+    """规则 5：``el-tooltip`` 里可聚焦的元素必须让 tooltip 认 ``focus``（#1869 P2）。
+
+    为什么需要它：``tabindex="0"`` 只是「能 Tab 到」，弹不弹由 ``el-tooltip`` 的
+    ``trigger`` 决定——EP 默认只认 ``hover``。两件事分处模板的不同位置，写的时候
+    很容易只做前者（四枚问号首版全是这样，鼠标走查 100% 通过）。
+
+    只判「tooltip 内容里出现 ``tabindex``」这一种情形：那意味着**这个元素自己声称
+    可聚焦**，它的悬停内容就必须对聚焦者同样可见。不可聚焦的 tooltip（纯 hover
+    提示，如表格单元格的截断说明）不在此列——那是另一个取舍。
+    """
+    hits = []
+    for m in TOOLTIP_TAG_RE.finditer(text):
+        end = _open_tag_end(text, m.end())
+        if end < 0:
+            continue
+        attrs = text[m.end() : end]
+        close = text.find("</el-tooltip>", end)
+        if close < 0:
+            continue
+        inner = text[end + 1 : close]
+        if not TABINDEX_RE.search(inner):
+            continue
+        if TOOLTIP_TRIGGER_FOCUS_RE.search(attrs):
+            continue
+        lineno = _line_of(text, m.start())
+        if _exempt(lines, lineno):
+            continue
+        hits.append(
+            f"{rel}:{lineno}  el-tooltip 内有可聚焦元素（tabindex），"
+            "trigger 必须含 focus（EP 默认只认 hover）"
+        )
+    return hits
+
+
 def check_hover_fallback(text: str, rel: str, lines: list[str]) -> list[str]:
     """只抓「基态真隐藏、只靠 hover 才显现」的元素。
 
@@ -392,10 +462,11 @@ def main() -> int:
         hits += check_buttons(text, rel, lines)
         hits += check_click_tags(text, rel, lines)
         hits += check_icon_clicks(text, rel, lines)
+        hits += check_tooltip_focus_trigger(text, rel, lines)
         hits += check_hover_fallback(text, rel, lines)
 
     if not hits:
-        print(f"OK: 扫描 {scanned} 个 .vue 文件，未命中三类交互可达性模式。")
+        print(f"OK: 扫描 {scanned} 个 .vue 文件，未命中交互可达性模式。")
         return 0
 
     print(f"发现 {len(hits)} 处交互可达性问题（扫描 {scanned} 个文件）：")
@@ -406,6 +477,8 @@ def main() -> int:
     print('    1) 纯图标按钮 → 加 aria-label（可复用 tooltip 文案，tooltip 不算可访问名称）')
     print('    2) div/span 当按钮 → 改用 <button type="button">，或补 role + tabindex + @keydown')
     print("    3) hover 显隐 → 补 :focus-within 与 @media (hover: none) 双兜底")
+    print("    4) el-tooltip 里可聚焦的元素 → :trigger=\"['hover', 'focus']\""
+          "（EP 默认只认 hover）")
     print("  确需例外：同一行加 a11y-allow 并写明理由")
     if warn_only:
         print("（--warn：只报告，不阻断）")

@@ -613,4 +613,33 @@ test.describe("自选行速览抽屉（#980 拆分回归）", () => {
     await expect(drawer.locator(".pd-name")).toHaveText("沪深300");
     await expect(drawer.locator(".pd-switch__num")).toHaveText("2 / 2");
   });
+
+  test("操作列「设置提醒」：打开速览抽屉并直接展开提醒区（不另造第二个抽屉）", async ({
+    context,
+    page,
+    baseURL
+  }) => {
+    await stubBackend(context, page, baseURL!, [FUND_ROW]);
+    await gotoWatchlist(page);
+    await expect(page.getByText("023887").first()).toBeVisible({
+      timeout: 120_000
+    });
+
+    // 走操作列 ··· 菜单的「设置提醒」入口：此前只能点行进抽屉再找提醒区
+    const more = page.locator('button[aria-label="更多操作"]:visible').first();
+    await more.click();
+    await page
+      .locator(".el-dropdown-menu__item")
+      .filter({ hasText: "设置提醒" })
+      .first()
+      .click();
+
+    const drawer = drawerOf(page);
+    await expect(drawer).toBeVisible({ timeout: 30_000 });
+    // 提醒表单直接展开（普通点行进来的默认仍是收起）
+    await expect(drawer.locator(".wqa-body")).toBeVisible({ timeout: 30_000 });
+    await expect(drawer.getByRole("button", { name: "保存提醒" })).toHaveCount(
+      1
+    );
+  });
 });

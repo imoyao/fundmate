@@ -1305,7 +1305,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 一个 9 行查询 + 口径注释 + docstring 的入参说明，不拆函数。
     "backend/app/services/product_identity.py": {'lines': 289, 'max_func': 134, 'max_cc': 29},
     "backend/app/services/product_pro_status.py": {'lines': 84, 'max_func': 35, 'max_cc': 5},
-    "backend/app/services/product_trend.py": {'lines': 386, 'max_func': 116, 'max_cc': 15},
+    # 2026-12-21 386→388（#1864）：场外前缀剥离改走唯一入口 strip_exchange_prefix
+    # （import + 一处调用）；max_func / max_cc 未动。
+    "backend/app/services/product_trend.py": {'lines': 388, 'max_func': 116, 'max_cc': 15},
     "backend/app/services/reconciliation_service.py": {'lines': 270, 'max_func': 87, 'max_cc': 11},
     "backend/app/services/recurring_service.py": {'lines': 289, 'max_func': 33, 'max_cc': 12},
     "backend/app/services/related_symbols.py": {'lines': 132, 'max_func': 57, 'max_cc': 7},
@@ -1690,8 +1692,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # max_func / max_cc 未动（新函数都短于既有最长函数）。
     # 2026-12-16 511→520（真实增长、非放宽阈值）：退市可转债 404xxx 归一特例
     # （搜特退债 404002 保留裸码 + CN_A/bond），derive_security_type 同步认 bond。
+    # 2026-12-21 520→538（#1864）：`strip_exchange_prefix` 认 `OF.` / `OF` 前缀
+    # （场外基金唯一剥离入口，此前只有三处各自 startswith('OF.') 而它不认）。
     # max_func 82 / max_cc 23 未动（--report 实测）。
-    "backend/app/core/symbol_utils.py": {'lines': 520, 'max_func': 82, 'max_cc': 23},
+    "backend/app/core/symbol_utils.py": {'lines': 538, 'max_func': 82, 'max_cc': 23},
     # 2026-12-08 43→63（真实增长、非放宽阈值）：新增 `latest_weekday`——原来在
     # thermometer 两个模块各写一遍，且都用进程本地 `date.today()`（UTC 机器上
     # 08:00 前判错缓存新鲜度）。max_func / max_cc 未动。

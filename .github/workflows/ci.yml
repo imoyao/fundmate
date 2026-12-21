@@ -488,6 +488,16 @@ jobs:
       - name: 扫描常驻公式式解释文字（阻断）
         run: python scripts/guard_inline_formula_copy.py
 
+      # 场外基金 `OF.` 前缀只允许在唯一剥离入口出现（#1864）：库内永远裸 6 位码（D35 / D36），
+      # 前缀只在「用户输入 / 外部源入参」边界剥一次。此前 `product_trend` /
+      # `trade_timeline_values` / 前端 `externalLinks` 三处各剥一遍，而唯一归一入口
+      # `strip_exchange_prefix` 反而不认 `OF.` ⇒ 同一个 `OF.004369` 从别的入口进来就原样落库。
+      # 判据：`startswith('OF.')` / `'OF.' +` / `` `OF.${x}` `` 只允许出现在 core/symbol_utils.py
+      # 与前端展示层 externalLinks.ts；行内 `of-prefix-allow` 豁免（仅限讲机制 / 反例）。
+      # 回归网 scripts/tests/guard_of_prefix.test.js（4 条，含 2 条变异探针）。
+      - name: 场外 OF 前缀只在唯一剥离入口（阻断）
+        run: python scripts/guard_of_prefix.py
+
       # 密钥引用位置守卫（源 CNB #148，2026-10-12，两个形态都踩过）：
       # git-sync 凭据必须挂**插件任务级 `imports`**（与 image 平级），
       # ① 挂流水线级 imports ⇒ 死在 Prepare（`declares allow_images … plugin tasks`）；

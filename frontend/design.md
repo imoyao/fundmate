@@ -811,6 +811,10 @@ sessionStorage，其生命周期仅单标签页会话，重启浏览器 / 新开
   `--text-tertiary`（3.69:1）只够图形级 3:1，同一枚问号别两种深浅。
 - 问号 tooltip 的 `trigger` 要显式带 `focus`（`EP 2.14` 默认只有 `hover`）：口径只靠
   悬停承载时，键盘用户拿不到就等于没有。写法 `:trigger="['hover', 'focus']"`。
+  **`tabindex="0"` 只是「能 Tab 到」，弹不弹是 `trigger` 决定的两个独立决定**
+  ——两处写在模板的不同位置，很容易只做前者（鼠标走查 100% 通过，键盘用户全空）。
+  判据：`scripts/guard_a11y_interaction.py` 规则 5（`el-tooltip` 内含 `tabindex`
+  就必须含 `focus`），回归网 `scripts/tests/guard_a11y_interaction.test.js`。
 - **副文案只留事实**（更新时间、「在任 3 只」这类），**不留口径解释**
   ——「现任基金中最高 / 分年度收益派生 · 窗口见下 / 现任基金合计 · 见基行事」这类
   已全部移进 `tip`（`ManagerIdentity.vue`）。

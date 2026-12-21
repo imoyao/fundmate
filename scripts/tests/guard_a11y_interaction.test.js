@@ -308,3 +308,78 @@ test("同类两个元素只有一个补了兜底 → 只报没兜底的那个（
   assert.match(out, /\.row:hover \.b/);
   assert.doesNotMatch(out, /\.row:hover \.a/);
 });
+
+/* ---------- 规则 5：口径 tooltip 必须认 focus（#1869 评审 P2） ----------
+ *
+ * EP 2.14 的 `trigger` 默认值是 `'hover'`，`onFocus` 由 `whenTrigger(trigger,
+ * "focus", onOpen)` 条件挂载 ⇒ 不含 `focus` 就根本不注册焦点处理。
+ * 于是「`tabindex="0"` 让口径可聚焦」这句话是假的：Tab 到它什么也弹不出来，
+ * 比不可聚焦更糟（焦点落在空处）。首版四枚问号全是这样，鼠标走查 100% 通过。
+ *
+ * 两个变异探针（缺一不可）：
+ *   · 判据里没有这条规则 → 命中样本会静默绿（回归网失效）；
+ *   · 用 `[^>]*>` 取开标签 → 属性值里带 `>`（`v-if="x > 0"`）时 attrs 被截断，
+ *     已修好的代码会**反向误报**（实测踩过，见 _open_tag_end 的注释）。
+ */
+test("el-tooltip 内有 tabindex 元素但 trigger 不含 focus → 命中", () => {
+  const out = guard([
+    `<template>
+       <el-tooltip content="口径" placement="top">
+         <span class="tip" tabindex="0">?</span>
+       </el-tooltip>
+     </template>`
+  ]);
+  assert.match(out, /el-tooltip 内有可聚焦元素（tabindex）/);
+});
+
+test("el-tooltip 显式 trigger 含 focus → 放行（数组与字符串两种写法都认）", () => {
+  const out = guard([
+    `<template>
+       <el-tooltip content="口径" placement="top" :trigger="['hover', 'focus']">
+         <span class="tip" tabindex="0">?</span>
+       </el-tooltip>
+     </template>`,
+    `<template>
+       <el-tooltip content="口径" placement="top" trigger="hover focus">
+         <span class="tip" tabindex="0">?</span>
+       </el-tooltip>
+     </template>`
+  ]);
+  assert.doesNotMatch(out, /发现 \d+ 处/);
+});
+
+test("el-tooltip 里没有可聚焦元素（纯 hover 提示）→ 放行（不在本条判据范围）", () => {
+  const out = guard([
+    `<template>
+       <el-tooltip content="截断的完整文本" placement="top">
+         <span class="ellipsis">很长很长的一段文字</span>
+       </el-tooltip>
+     </template>`
+  ]);
+  assert.doesNotMatch(out, /发现 \d+ 处/);
+});
+
+test("开标签属性值里带 `>`（v-if=\"x > 0\"）→ 仍能取到后面的 trigger（防反向假阳性）", () => {
+  // 实测踩过：`[^>]*>` 会在 `v-if="excludedDistorted > 0"` 的 `>` 处截断，
+  // 于是 attrs 只到 `v-if="excludedDistorted `，已写好的 `:trigger` 读不到 ⇒
+  // **已修复的代码反被判红**（方向反了的假阳性，比漏报更消耗信任）。
+  const out = guard([
+    `<template>
+       <el-tooltip value="x" v-if="excludedDistorted > 0" placement="top"
+         :content="excludedTip" :trigger="['hover', 'focus']">
+         <span class="excluded-tip" role="img" tabindex="0">被剔除</span>
+       </el-tooltip>
+     </template>`
+  ]);
+  assert.doesNotMatch(out, /发现 \d+ 处/);
+});
+
+test("负样本：tooltip 在另一个文件里的写法不影响本文件判定（逐文件独立）", () => {
+  const out = guard([
+    `<template><el-tooltip content="a"><span tabindex="0">?</span></el-tooltip></template>`,
+    `<template><el-tooltip content="b" :trigger="['hover', 'focus']"><span tabindex="0">?</span></el-tooltip></template>`
+  ]);
+  // 只报缺 focus 的那个文件（s0），不连坐 s1
+  assert.match(out, /s0\.vue/);
+  assert.doesNotMatch(out, /s1\.vue/);
+});

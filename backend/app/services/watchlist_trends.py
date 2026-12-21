@@ -5,7 +5,7 @@
 
 端点此前内联了一段「`OF.` 前缀才查 `daily_worth`」的过滤（源 CNB #1864 实测）：
 
-    fund_symbols = [s for s in symbols if s.upper().startswith('OF.')]
+    fund_symbols = [s for s in symbols if s.upper().startswith('OF.')]  # 反例：of-prefix-allow
 
 而自选表存的是**裸 6 位码**（`core/venues.py`：OTC → 裸码，禁止加前缀），前端
 传的也是裸码 ⇒ 该 filter **永远匹配不到** ⇒ `daily_worth` 一次都没查 ⇒

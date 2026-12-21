@@ -344,10 +344,17 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
         ),
     },
     'scripts/guard_a11y_interaction.py': {
-        'rule': '交互可达性（图标按钮可访问名称 / 非交互元素挂 click）',
+        'rule': '交互可达性（图标按钮可访问名称 / 非交互元素挂 click / 口径 tooltip 必须认 focus）',
         'runner': 'ci',
         'tests': 'scripts/tests/guard_a11y_interaction.test.js',
-        'covered': '只认三类可机械识别形态；键盘陷阱、焦点顺序测不出',
+        'covered': '只认可机械识别形态（含 tabindex 元素的 tooltip 缺 focus 触发）；键盘陷阱、焦点顺序测不出',
+    },
+    'scripts/guard_of_prefix.py': {
+        'rule': '场外基金 `OF.` 前缀只在唯一剥离入口出现（库内永远裸 6 位码）',
+        'runner': 'ci',
+        'tests': 'scripts/tests/guard_of_prefix.test.js',
+        'covered': '只判字面量前缀判断与字符串拼接；「把裸码加上前缀再存」的动态写法判不出，'
+        '由 `core/venues.py` 的 venue 归一与审计脚本兜。豁免文件名单本身也被守卫（不存在即红）',
     },
     'scripts/guard_inline_formula_copy.py': {
         'rule': '页面上不许常驻「公式式解释文字」（A = B + C 这类），只留数字与标签 + 问号悬停',
