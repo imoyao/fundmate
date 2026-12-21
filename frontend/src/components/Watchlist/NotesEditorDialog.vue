@@ -47,6 +47,12 @@
 import { ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { updateWatchlistItem, type WatchlistItem } from "@/api/watchlist";
+import { upsertAssetMetadata } from "@/api/assetMetadata";
+
+/** 行是否可写备注：有自选行走旧端点；无自选行但带业务键（后端下发）走元数据端点 */
+function metadataIdentityOf(item: WatchlistItem | null) {
+  return item?.metadata_identity ?? null;
+}
 
 const props = defineProps<{
   modelValue: boolean;
@@ -80,10 +86,16 @@ function handleClose() {
 }
 
 const saveNotes = async () => {
-  if (!props.item || props.item.id == null) return;
+  if (!props.item) return;
   saving.value = true;
   try {
-    await updateWatchlistItem(props.item.id, { notes: localNotes.value });
+    if (props.item.id != null) {
+      await updateWatchlistItem(props.item.id, { notes: localNotes.value });
+    } else {
+      const identity = metadataIdentityOf(props.item);
+      if (!identity) return;
+      await upsertAssetMetadata({ ...identity, notes: localNotes.value });
+    }
     ElMessage.success("备注已保存");
     handleClose();
     emit("saved");

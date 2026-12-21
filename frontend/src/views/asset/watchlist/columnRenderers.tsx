@@ -754,7 +754,9 @@ const renderActions: FunctionalComponent<{
   // 历史上出现过「有的行 hover 不出现」（见 columnDefs.ts 操作列注释），最终回退成弱显。
   // hoveredRowKey 仍由本列 mouseenter/leave 写入，用于联动 product 列按钮高亮。
   // 状态用图标颜色表达：已置顶 = 品牌色实心图钉；已关注 = 暖橙实心星。
-  const editable = row.id != null;
+  // 操作列可编辑判据（#3855）：有自选行（id）或带业务键（metadata_identity）都能改元数据；
+  // 只有「既无 id 又无业务键」的草稿行才不可编辑。
+  const editable = row.id != null || row.metadata_identity != null;
   /**
    * 移除按钮是否被「持仓不可删」挡住——按**当前分组语义**分流，不再无条件按 HOLDING 禁用：
    * - 自定义分组视图：移除 = 仅从当前分组摘除（分组是用户自管的元数据，与持仓不冲突）

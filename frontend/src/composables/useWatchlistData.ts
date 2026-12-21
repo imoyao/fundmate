@@ -421,7 +421,8 @@ export function useWatchlistData(
   const editingItem = ref<WatchlistItem | null>(null);
   const showTagEditor = ref(false);
   function openTagEditor(row: WatchlistItem) {
-    if (row.id == null) {
+    // #3855：无自选行但有业务键的持仓行也能编标签（走 /api/asset-metadata/）
+    if (row.id == null && !row.metadata_identity) {
       ElMessage.warning(
         "该自选记录缺少主键，暂无法编辑标签，请刷新或重新添加自选"
       );
@@ -436,7 +437,8 @@ export function useWatchlistData(
   const editingNotesItem = ref<WatchlistItem | null>(null);
   const showNotesEditor = ref(false);
   function openNotesEditor(row: WatchlistItem) {
-    if (row.id == null) {
+    // #3855：无自选行但有业务键的持仓行也能写备注（走 /api/asset-metadata/）
+    if (row.id == null && !row.metadata_identity) {
       ElMessage.warning(
         "该自选记录缺少主键，暂无法编辑备注，请刷新或重新添加自选"
       );
