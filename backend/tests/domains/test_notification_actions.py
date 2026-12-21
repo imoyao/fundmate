@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from app.domains.notification.models import Notification
 from app.domains.watchlist.models import WatchlistAlert, WatchlistAlertSettings, WatchlistItem
 from app.services import notification_service as ns
+from app.services.alerts.business_key import canonical_identity
 
 
 def _item(db, family_id=1, symbol='SH600519', status='WATCHING'):
@@ -30,8 +31,20 @@ def _item(db, family_id=1, symbol='SH600519', status='WATCHING'):
     return row
 
 
-def _alert(db, item_id, alert_type, threshold, *, is_active=True):
-    row = WatchlistAlert(item_id=item_id, alert_type=alert_type, threshold_value=threshold, is_active=is_active)
+def _alert(db, item, alert_type, threshold, *, is_active=True):
+    """造规则行：业务键取自自选行（#3854 起规则不再要求 item_id）。"""
+    symbol, market, venue, asset_type = canonical_identity(item.symbol, item.market, item.venue, item.asset_type)
+    row = WatchlistAlert(
+        item_id=item.id,
+        family_id=item.family_id,
+        symbol=symbol,
+        market=market,
+        venue=venue,
+        asset_type=asset_type,
+        alert_type=alert_type,
+        threshold_value=threshold,
+        is_active=is_active,
+    )
     db.add(row)
     db.flush()
     return row
@@ -115,7 +128,7 @@ def _emit_todo(db, family_id=1, source_key='P001'):
 def test_list_context_resolves_item_rule_family_rule_and_holding(client, db):
     item = _item(db, status='WATCHING')
     family_item = _item(db, symbol='SH600036', status='WATCHING')
-    quote_rule = _alert(db, item.id, 'PRICE_UP', 1500.0)
+    quote_rule = _alert(db, item, 'PRICE_UP', 1500.0)
     _family_default(db, 1, 'CHANGE_PCT', 5.0, True)
     price_msg = _emit(db, suffix=f'price:{quote_rule.id}', title='到价')
     pct_msg = _emit(db, suffix='pct', symbol=family_item.symbol, title='跌幅')
@@ -136,7 +149,7 @@ def test_list_context_resolves_item_rule_family_rule_and_holding(client, db):
     pct_ctx = items[pct_id]['context']
     assert pct_ctx['rule']['scope'] == 'family'
     assert pct_ctx['rule']['can_stop'] is True
-    assert '不影响其他自选' in pct_ctx['rule']['stop_label']
+    assert '不影响其他标的' in pct_ctx['rule']['stop_label']
 
     # 已移出自选：不再给可停用入口
     assert items[other_id]['context']['in_watchlist'] is False
@@ -151,7 +164,7 @@ def test_list_context_resolves_item_rule_family_rule_and_holding(client, db):
 
 def test_delete_message_removes_whole_group_and_does_not_touch_rule(client, db):
     item = _item(db)
-    rule = _alert(db, item.id, 'PRICE_UP', 1500.0)
+    rule = _alert(db, item, 'PRICE_UP', 1500.0)
     rule_id = rule.id
     first = _emit(db, suffix=f'price:{rule_id}', title='未读1', anchor='2026-12-18')
     second = _emit(db, suffix=f'price:{rule_id}', title='未读2', anchor='2026-12-19')
@@ -186,7 +199,7 @@ def test_delete_todo_rejected_and_cross_family_hidden(client, db):
 
 def test_stop_rule_price_deletes_rule_and_keeps_message(client, db):
     item = _item(db)
-    rule = _alert(db, item.id, 'PRICE_UP', 1500.0)
+    rule = _alert(db, item, 'PRICE_UP', 1500.0)
     rule_id = rule.id
     msg = _emit(db, suffix=f'price:{rule_id}')
     msg_id = msg.id
@@ -205,7 +218,7 @@ def test_stop_rule_price_deletes_rule_and_keeps_message(client, db):
 
 def test_stop_rule_magnitude_item_disables_instead_of_deleting(client, db):
     item = _item(db)
-    rule = _alert(db, item.id, 'CHANGE_PCT', 3.0)
+    rule = _alert(db, item, 'CHANGE_PCT', 3.0)
     msg = _emit(db, suffix='pct')
     db.commit()
 

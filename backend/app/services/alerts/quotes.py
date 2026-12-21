@@ -40,8 +40,10 @@ from app.services.watchlist_service import bare_code_of
 _CALENDAR_DAYS_FACTOR = 1.5
 _CALENDAR_DAYS_PADDING = 7
 
-# 无行情意义的品类：经理（MGR_）、投顾组合（平台原生码）没有自己的行情。
-_NO_QUOTE_TYPES = frozenset({'manager', 'portfolio'})
+# 无行情意义的品类：经理（MGR_）、投顾组合（平台原生码）没有自己的行情；
+# 指数（#3854）：点位在 `index_daily`，而本层报价只读 `price_history`（场内）与
+# `daily_worth`（场外基金）——接了只会得到「配了永不响」的假规则，故一并拒绝创建。
+_NO_QUOTE_TYPES = frozenset({'manager', 'portfolio', 'index'})
 
 
 @dataclass(frozen=True)

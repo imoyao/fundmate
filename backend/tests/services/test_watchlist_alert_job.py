@@ -20,6 +20,7 @@ from app.domains.securities.models import Security
 from app.domains.watchlist.models import WatchlistAlert, WatchlistItem
 from app.services import daily_scheduler as ds
 from app.services.alerts import service as alert_service
+from app.services.alerts.business_key import canonical_identity
 from app.services.sync.jobs.watchlist_alert_job import WatchlistAlertJob
 from app.services.sync.orchestrator import DataSyncOrchestrator, build_execution_plan
 
@@ -37,7 +38,19 @@ def _seed_item(db, family_id: int, symbol: str = 'SH600519', name: str = '贵州
     )
     db.add(item)
     db.flush()
-    db.add(WatchlistAlert(item_id=item.id, alert_type='PRICE_UP', threshold_value=1500.0))
+    symbol, market, venue, asset_type = canonical_identity(item.symbol, item.market, item.venue, item.asset_type)
+    db.add(
+        WatchlistAlert(
+            item_id=item.id,
+            family_id=item.family_id,
+            symbol=symbol,
+            market=market,
+            venue=venue,
+            asset_type=asset_type,
+            alert_type='PRICE_UP',
+            threshold_value=1500.0,
+        )
+    )
     db.flush()
     return item
 

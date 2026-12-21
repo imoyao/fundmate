@@ -45,6 +45,24 @@ class WatchlistAlertCreate(BaseModel):
     step_pct: Optional[float] = Field(None, gt=0, description='再次提醒步进（百分点，仅持有收益率类）')
 
 
+class FamilyAlertCreate(BaseModel):
+    """业务键建规则（#3854）：`POST /api/alerts/`。
+
+    业务键四段（symbol / market / venue / asset_type）由调用方给出，**不要求存在自选行**；
+    `asset_type` 可空（历史行有无类型的），但经理 / 投顾组合 / 指数会被服务层拒绝
+    （它们一辈子取不到报价）。
+    """
+
+    symbol: str = Field(..., min_length=1, description='标准化代码')
+    market: str = Field('', description='市场命名空间（无市场实体给空串）')
+    venue: str = Field('', description='EXCHANGE(场内) / OTC(场外)（无实体给空串）')
+    asset_type: Optional[str] = Field(None, description='资产类型（小写；服务层归一）')
+    alert_type: AlertType
+    threshold_value: float = Field(..., gt=0, description='到价：价格（元）；幅度/持有收益率：百分比正数')
+    is_active: bool = Field(True, description='是否立即启用')
+    step_pct: Optional[float] = Field(None, gt=0, description='再次提醒步进（百分点，仅持有收益率类）')
+
+
 class WatchlistAlertUpdate(BaseModel):
     threshold_value: Optional[float] = Field(None, gt=0)
     is_active: Optional[bool] = None

@@ -1,10 +1,20 @@
 # -*- coding: utf-8 -*-
-"""自选提醒 API（独立蓝图，避免把 `watchlist/views.py` 撑厚）。
+"""提醒规则 API（独立蓝图，避免把 `watchlist/views.py` 撑厚）。
 
 端点（一律尾斜杠，见 `docs/spec/conventions.md` §2.2）：
 
+业务键资源（#3854 起的主入口，规则不再要求存在自选行）：
+
+- ``GET    /api/alerts/``                  本家庭规则列表（只读，可选 `?alert_type=` / `?symbol=`）
+- ``POST   /api/alerts/``                  按业务键新建 / 覆盖规则
+- ``PATCH  /api/alerts/<id>/``             改阈值 / 启停
+- ``DELETE /api/alerts/<id>/``             删除规则
+- ``GET    /api/alerts/overview/``         提醒中心全貌（只读，不扫描）：自选 ∪ 持仓 + 规则 + 报价
+
+旧的 item 级入口（**兼容一版**；内部折算成业务键后走同一套服务）：
+
 - ``GET   /api/watchlist/alerts/``                    全部规则 + 家庭默认（读时顺带扫描投递）
-- ``GET   /api/watchlist/alerts/overview/``           提醒中心全貌（只读，不扫描）：全部自选 + 规则 + 报价
+- ``GET   /api/watchlist/alerts/overview/``           提醒中心全貌（只读，不扫描）
 - ``GET   /api/watchlist/alerts/history/``            最近触发记录（只读，取 notifications 表）
 - ``GET   /api/watchlist/alerts/settings/``           家庭默认口径
 - ``PUT   /api/watchlist/alerts/settings/``           更新家庭默认口径（阈值/开关/窗口）
@@ -14,11 +24,12 @@
 - ``DELETE /api/watchlist/alerts/<id>/``              删除规则
 
 视图只做入参校验与编排：规则口径、行情取数、通知投递全在
-`services/alerts/{rules,quotes,service}.py`。
+`services/alerts/{rules,quotes,settings,targets,scan,service}.py`。
 
 **为什么 GET 列表里顺带扫描**：站内通知是懒生成设计（见
 `notification_service` 模块 docstring），用户打开自选页即最新，等价于定时任务
 而省掉调度器；与 `strategy_engine.allocation_reminders.refresh_reminders` 同一取舍。
+新的 `GET /api/alerts/` **只读**（提醒中心与日跑 job 都不该在加载时写库）。
 """
 
 from apiflask import APIBlueprint
@@ -31,14 +42,18 @@ from app.core.validation import parse_body
 from app.domains.notification.models import Notification
 from app.domains.watchlist.alert_schemas import (
     AlertSettingsUpdate,
+    FamilyAlertCreate,
     WatchlistAlertCreate,
     WatchlistAlertUpdate,
 )
 from app.services.alerts import overview as alert_overview
+from app.services.alerts import quota as alert_quota
 from app.services.alerts import rules
 from app.services.alerts import service as alert_service
 
 watchlist_alert_bp = APIBlueprint('watchlist_alerts', __name__, url_prefix='/api/watchlist')
+#: 业务键资源（#3854）：规则归属不再依赖自选条目，故不再挂在 `/api/watchlist` 下。
+family_alert_bp = APIBlueprint('family_alerts', __name__, url_prefix='/api/alerts')
 
 
 def _defaults_payload() -> dict:
@@ -51,6 +66,104 @@ def _defaults_payload() -> dict:
         }
         for alert_type, cfg in rules.DEFAULT_SETTINGS.items()
     }
+
+
+def _list_payload() -> dict:
+    """业务键列表的公共响应体（规则 + 配额 + 家庭默认）。"""
+    with get_db() as db:
+        family_id = get_family_id()
+        items = alert_service.list_alerts(
+            db,
+            family_id,
+            alert_type=request.args.get('alert_type'),
+            symbol=request.args.get('symbol'),
+        )
+        quota = alert_quota.quota_payload(db, family_id)
+        settings = alert_service.get_settings(db, family_id)
+    return {
+        'items': items,
+        'quota': quota,
+        'settings': list(settings.values()),
+        'defaults': _defaults_payload(),
+    }
+
+
+# ── 业务键资源 ──
+
+
+@family_alert_bp.get('/')
+def list_family_alerts():
+    """本家庭的提醒规则（只读，**不扫描**）：扫描由日跑 job 与旧列表端点承担。"""
+    return jsonify({'data': _list_payload(), 'message': 'ok'})
+
+
+@family_alert_bp.post('/')
+def create_family_alert():
+    """按业务键新建 / 覆盖规则（同家庭同标的同类型只留一行）。"""
+    body = parse_body(FamilyAlertCreate)
+    with get_db() as db:
+        try:
+            data = alert_service.upsert_alert(
+                db,
+                get_family_id(),
+                symbol=body.symbol,
+                alert_type=body.alert_type,
+                threshold_value=body.threshold_value,
+                market=body.market,
+                venue=body.venue,
+                asset_type=body.asset_type,
+                is_active=body.is_active,
+                step_pct=body.step_pct,
+            )
+        except ValueError as exc:
+            abort(422, str(exc))
+        db.flush()
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+@family_alert_bp.patch('/<int:alert_id>/')
+def patch_family_alert(alert_id: int):
+    """改阈值 / 启停。找不到或不属于本家庭一律 404。"""
+    body = parse_body(WatchlistAlertUpdate)
+    with get_db() as db:
+        try:
+            data = alert_service.update_alert(
+                db,
+                get_family_id(),
+                alert_id,
+                threshold_value=body.threshold_value,
+                is_active=body.is_active,
+                step_pct=body.step_pct,
+            )
+        except ValueError as exc:
+            abort(422, str(exc))
+        if data is None:
+            abort(404, '提醒规则不存在')
+        db.flush()
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+@family_alert_bp.delete('/<int:alert_id>/')
+def remove_family_alert(alert_id: int):
+    with get_db() as db:
+        if not alert_service.delete_alert(db, get_family_id(), alert_id):
+            abort(404, '提醒规则不存在')
+        db.flush()
+    return jsonify({'data': {'id': alert_id, 'deleted': True}, 'message': 'ok'})
+
+
+@family_alert_bp.get('/overview/')
+def family_alerts_overview():
+    """提醒中心全貌：自选 ∪ 持仓 + 各自规则 / 生效口径 / 最新报价。
+
+    **只读、不扫描**：扫描已交给 `watchlist_alert` 日跑 job，页面加载不写库。
+    """
+    with get_db() as db:
+        data = alert_overview.list_overview(db, get_family_id())
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+# ── 旧端点（兼容一版） ──
 
 
 @watchlist_alert_bp.get('/alerts/overview/')
@@ -156,7 +269,7 @@ def create_item_alert(item_id: int):
     body = parse_body(WatchlistAlertCreate)
     with get_db() as db:
         try:
-            data = alert_service.upsert_alert(
+            data = alert_service.upsert_item_alert(
                 db,
                 get_family_id(),
                 item_id,

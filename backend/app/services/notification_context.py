@@ -11,7 +11,9 @@ WHY 单独一个模块
 - 规则定位不靠文案猜测：`watchlist_alert` 的 `dedup_key` 里带
   `price:{rule.id}` / `hr_up:{rule.id}:{bucket}` / `pct` / `pct_up` / `dd`；
 - 家庭默认触发的 `pct/pct_up/dd` 没有单标的规则行：`scope='family'`，
-  停止提醒时给该标的写一条 `is_active=False` 的覆盖行（不动家庭默认，不影响其他自选）；
+  停止提醒时给该标的写一条 `is_active=False` 的覆盖行（不动家庭默认，不影响其他标的）；
+- 规则的宿主可以是**自选行，也可以是持仓**（#3854）：定位规则按 `family_id + symbol`，
+  不以「在不在自选里」为前提，否则持仓侧规则会被判成「已关闭」；
 - `is_held` 取「当前持仓」或「自选状态仍是 HOLDING」，用于持仓提醒确认。
 """
 
@@ -25,7 +27,8 @@ from app.core.notification_categories import NotificationSourceType
 from app.domains.notification.models import Notification
 from app.domains.watchlist.models import WatchlistAlert, WatchlistItem
 from app.services.alerts import rules as alert_rules
-from app.services.alerts import service as alert_service
+from app.services.alerts.settings import get_settings
+from app.services.alerts.targets import holding_identities, load_holding_costs
 
 _WATCHLIST_ALERT = NotificationSourceType.WATCHLIST_ALERT.value
 
@@ -135,7 +138,7 @@ def _resolve_magnitude(
     alert_type: str,
     alerts_by_type: dict[str, WatchlistAlert],
     settings: dict[str, dict],
-    has_item: bool,
+    has_target: bool,
 ) -> dict[str, Any]:
     cfg = settings.get(alert_type) or {}
     row = alerts_by_type.get(alert_type)
@@ -149,11 +152,11 @@ def _resolve_magnitude(
             'scope': 'item',
             'rule_id': row.id,
             'is_active': active,
-            'can_stop': active and has_item,
+            'can_stop': active and has_target,
             'already_off': not active,
-            'stop_label': '同时关闭这只标的的这项提醒，不再提醒' if active and has_item else '',
+            'stop_label': '同时关闭这只标的的这项提醒，不再提醒' if active and has_target else '',
         }
-    if cfg.get('is_enabled') and has_item:
+    if cfg.get('is_enabled') and has_target:
         return {
             'alert_type': alert_type,
             'label': label,
@@ -162,7 +165,7 @@ def _resolve_magnitude(
             'is_active': True,
             'can_stop': True,
             'already_off': False,
-            'stop_label': '同时关闭这只标的的这项提醒（不影响其他自选）',
+            'stop_label': '同时关闭这只标的的这项提醒（不影响其他标的）',
         }
     return {
         **_closed_rule(alert_type, label),
@@ -187,10 +190,15 @@ def _closed_for_suffix(suffix: str) -> dict[str, Any]:
 def _resolve_rule(
     symbol: str,
     dedup_key: str,
-    wl: Optional[WatchlistItem],
+    has_target: bool,
     alerts: list[WatchlistAlert],
     settings: dict[str, dict],
 ) -> dict[str, Any]:
+    """定位产出这条消息的规则。
+
+    `has_target`（自选里有，或当前有持仓）代替了旧版的 `wl is not None`：规则的宿主
+    可能是持仓而不是自选行（#3854），拿自选行当存在性判据会把持仓侧规则全判成「已关闭」。
+    """
     if not symbol:
         return _closed_rule()
     prefix = f'{_WATCHLIST_ALERT}:{symbol}:'
@@ -198,8 +206,6 @@ def _resolve_rule(
         return _closed_for_suffix('')
     parts = dedup_key[len(prefix) :].split(':')
     suffix = ':'.join(parts[:-1]) if len(parts) > 1 else ''
-    if wl is None:
-        return _closed_for_suffix(suffix)
     alerts_by_id = {row.id: row for row in alerts}
     alerts_by_type = {row.alert_type: row for row in alerts}
     if suffix.startswith('price:'):
@@ -210,7 +216,7 @@ def _resolve_rule(
         return _resolve_holding(alert_rules.ALERT_HOLDING_RETURN_DOWN, suffix, alerts_by_id, settings)
     at = _SUFFIX_TYPES.get(suffix)
     if at is not None:
-        return _resolve_magnitude(at, alerts_by_type, settings, True)
+        return _resolve_magnitude(at, alerts_by_type, settings, has_target)
     return _closed_for_suffix(suffix)
 
 
@@ -226,39 +232,54 @@ def _load_watchlist_by_symbol(db: Session, family_id: int, symbols: set[str]) ->
     return by_symbol
 
 
-def _load_alerts_by_item(db: Session, item_ids: list[int]) -> dict[int, list[WatchlistAlert]]:
-    if not item_ids:
+def _load_alerts_by_symbol(db: Session, family_id: int, symbols: set[str]) -> dict[str, list[WatchlistAlert]]:
+    """按 `family_id + symbol` 取规则（#3854：规则不再经 item_id 归属）。"""
+    if not symbols:
         return {}
-    rows = db.query(WatchlistAlert).filter(WatchlistAlert.item_id.in_(item_ids)).all()
-    grouped: dict[int, list[WatchlistAlert]] = {}
+    rows = (
+        db.query(WatchlistAlert).filter(WatchlistAlert.family_id == family_id, WatchlistAlert.symbol.in_(symbols)).all()
+    )
+    grouped: dict[str, list[WatchlistAlert]] = {}
     for alert in rows:
-        grouped.setdefault(alert.item_id, []).append(alert)
+        grouped.setdefault(alert.symbol, []).append(alert)
     return grouped
 
 
 def _build_context(
     record: dict[str, Any],
     by_symbol: dict[str, WatchlistItem],
-    alerts_by_item: dict[int, list[WatchlistAlert]],
+    alerts_by_symbol: dict[str, list[WatchlistAlert]],
     holding_symbols: set[str],
+    holding_identity: dict[str, dict[str, str]],
     settings: dict[str, dict],
 ) -> Optional[dict[str, Any]]:
     if record.get('source_type') != _WATCHLIST_ALERT:
         return None
     symbol = (record.get('source_key') or '').strip()
     wl = by_symbol.get(symbol)
+    is_held = symbol in holding_symbols
+    if wl is not None:
+        identity = {
+            'symbol': wl.symbol,
+            'market': wl.market or '',
+            'venue': wl.venue or '',
+            'asset_type': wl.asset_type or '',
+        }
+    else:
+        identity = holding_identity.get(symbol) or {'symbol': symbol, 'market': '', 'venue': '', 'asset_type': ''}
     rule = _resolve_rule(
         symbol,
         record.get('dedup_key') or '',
-        wl,
-        alerts_by_item.get(wl.id, []) if wl is not None else [],
+        wl is not None or is_held,
+        alerts_by_symbol.get(symbol, []),
         settings,
     )
     return {
         'in_watchlist': wl is not None,
         'watchlist_item_id': wl.id if wl is not None else None,
         'watchlist_status': wl.status if wl is not None else None,
-        'is_held': symbol in holding_symbols or (wl is not None and wl.status == 'HOLDING'),
+        'is_held': is_held or (wl is not None and wl.status == 'HOLDING'),
+        'identity': identity,
         'rule': rule,
     }
 
@@ -271,12 +292,16 @@ def _compute(db: Session, family_id: int, records: list[dict[str, Any]]) -> dict
     symbols = {(r.get('source_key') or '').strip() for r in watchlist_records}
     symbols.discard('')
     by_symbol = _load_watchlist_by_symbol(db, family_id, symbols)
-    alerts_by_item = _load_alerts_by_item(db, [wl.id for wl in by_symbol.values()])
-    holding_symbols = set(alert_service.load_holding_costs(db, family_id).keys())
-    settings = alert_service.get_settings(db, family_id)
+    alerts_by_symbol = _load_alerts_by_symbol(db, family_id, symbols)
+    holding_costs = load_holding_costs(db, family_id)
+    holding_symbols = set(holding_costs.keys())
+    holding_identity = holding_identities(db, family_id)
+    settings = get_settings(db, family_id)
     result: dict[int, Optional[dict[str, Any]]] = {}
     for record in records:
-        result[int(record['id'])] = _build_context(record, by_symbol, alerts_by_item, holding_symbols, settings)
+        result[int(record['id'])] = _build_context(
+            record, by_symbol, alerts_by_symbol, holding_symbols, holding_identity, settings
+        )
     return result
 
 

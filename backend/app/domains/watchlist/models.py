@@ -128,18 +128,23 @@ class WatchlistItemTag(Base, PrimaryKeyMixin):
     __table_args__ = (UniqueConstraint('item_id', 'tag_id', name='uk_item_tag'),)
 
 
-class WatchlistAlert(Base, PrimaryKeyMixin, TimestampMixin):
-    """自选标的提醒规则（逐标的一行/类型）。
+class WatchlistAlert(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin):
+    """提醒规则（逐标的逐类型一行；**归属按业务键，不再依赖自选条目**）。
+
+    ## 归属键（#3854）
+    唯一键 = `(family_id, symbol, market, venue, asset_type, alert_type)`。
+    `item_id` 降级为**可空兼容列**（无 FK、无级联）：有对应自选行时顺手双写，
+    删自选只影响该列、不再删规则——提醒挂在标的上，不挂在「用户看过它」这件事上。
 
     ## 数据准入四问（AGENTS.md「数据策略」）
-      1. 谁在用？—— 自选行「提醒」入口（`QuickViewAlertSection.vue`）与提醒扫描
-         （`services/alerts/service.refresh_alerts`）。
-      2. 什么场景用？—— 用户给某只自选设「涨到 / 跌到 X 元」「单日跌幅超过 N%」
-         「自近 N 日高点回撤超过 N%」，越线时落一条站内通知。
+      1. 谁在用？—— 自选速览抽屉「提醒」入口（`QuickViewAlertSection.vue`）、提醒中心
+         （`/asset/alert-center`）与提醒扫描（`services/alerts/scan.refresh_alerts`）。
+      2. 什么场景用？—— 用户给某只自选**或某只持仓**设「涨到 / 跌到 X 元」「单日跌幅超过 N%」
+         「自近 N 日高点回撤超过 N%」「持有收益率越过 X%」，越线时落一条站内通知。
       3. 缺了会怎样？—— 提醒只剩「事后看行情」，到价那一刻没人告诉用户；
          无降级替代（人工盯盘不算产品能力）。
-      4. 成本多大？—— 每家庭行数 = 自选数 × 至多 4，读写都是本家庭范围；
-         扫描时行情批量取（两次 IN 查询），随自选数线性、不受通知量放大。
+      4. 成本多大？—— 每家庭行数 = 自选 ∪ 持仓数 × 至多 4，读写都是本家庭范围；
+         扫描时行情批量取（两次 IN 查询），随标的数线性、不受通知量放大。
 
     ## 语义
     - `PRICE_UP` / `PRICE_DOWN`：到价提醒，**一次性**——触发后 `is_active` 置 False，
@@ -152,11 +157,26 @@ class WatchlistAlert(Base, PrimaryKeyMixin, TimestampMixin):
       `last_triggered_value` 记录上次触发时的收益率。
     - 本行为「逐标的覆盖」：存在且启用 ⇒ 用它；存在但停用 ⇒ 该标的关掉这类提醒
       （即使家庭默认开启）；不存在 ⇒ 回落到家庭默认配置。
+    - **无行情品类（manager / portfolio / index）不建规则**：报价层 `quotes.has_quote`
+      直接拒绝，避免「配了永不响」的假规则。
     """
 
     __tablename__ = 'watchlist_alerts'
 
-    item_id = Column(Integer, ForeignKey('watchlist.id', ondelete='CASCADE'), nullable=False)
+    item_id = Column(
+        Integer,
+        nullable=True,
+        comment='兼容列：对应自选行 id（可能为 NULL——规则可只挂在持仓上，或该自选已删）；无 FK、无级联',
+    )
+    symbol = Column(String(50), nullable=False, default='', comment='业务键：标准化代码')
+    market = Column(String(10), nullable=False, default='', comment='业务键：市场命名空间（无市场实体存空串）')
+    venue = Column(String(10), nullable=False, default='', comment='业务键：EXCHANGE(场内) / OTC(场外)（无实体存空串）')
+    asset_type = Column(
+        String(20),
+        nullable=False,
+        default='',
+        comment='业务键：资产类型小写（空值存空串，NULL 会让唯一键静默失效）',
+    )
     alert_type = Column(
         String(24),
         nullable=False,
@@ -168,9 +188,30 @@ class WatchlistAlert(Base, PrimaryKeyMixin, TimestampMixin):
     step_pct = Column(Float, comment='再次提醒步进（百分点，仅持有收益率类）')
     last_triggered_value = Column(Float, comment='上次触发时的持有收益率（%，步进状态机）')
 
+    @validates('asset_type')
+    def _validate_asset_type(self, key: str, value: str | None) -> str:
+        # 业务键列**不接受 NULL**（SQLite / PG 的 UNIQUE 都把 NULL 视为互不相等，
+        # 留 NULL 会让「同家庭同标的同类型只有一行」静默失效）。空值一律落 ''。
+        if value in (None, ''):
+            return ''
+        return normalize_asset_type(value) or ''
+
     __table_args__ = (
+        # 唯一键（#3854）：规则的归属是「这个家庭的这只标的这个类型」，与自选条目解耦。
+        UniqueConstraint(
+            'family_id',
+            'symbol',
+            'market',
+            'venue',
+            'asset_type',
+            'alert_type',
+            name='uq_watchlist_alert_business_key',
+        ),
+        # 兼容保留：老库上的 item 级唯一约束与索引（item_id 为 NULL 时天然不参与约束）。
         UniqueConstraint('item_id', 'alert_type', name='uq_watchlist_alert_item_type'),
         Index('ix_watchlist_alerts_item', 'item_id'),
+        # 扫描按 `family_id + symbol` 取规则（dedup_key 的 source_key 也是 symbol）。
+        Index('ix_watchlist_alerts_symbol', 'family_id', 'symbol'),
     )
 
 

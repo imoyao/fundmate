@@ -11,8 +11,10 @@ import { ElMessage } from "element-plus";
 import type { WatchlistAlertQuota } from "@/api/watchlistAlerts";
 import { selectableLimit } from "../alertCenterModel";
 
-/** 选中的标的：要么是已有自选行（带 id），要么是搜索结果里的全市场标的（提交时入自选） */
+/** 选中的标的：行身份是业务键（#3854），`itemId` 只在已有自选行时给出 */
 export interface AddAlertTarget {
+  /** 业务键字符串 `symbol|market|venue|asset_type`（与后端 `item.key` 同口径） */
+  key: string;
   itemId: number | null;
   symbol: string;
   name: string;

@@ -770,16 +770,18 @@ export function ruleDeleteActionText(alertType: WatchlistAlertType): string {
 /**
  * 套用模板会**新增**几条规则（覆盖既有规则不消耗配额）。
  * 弹窗据此提示剩余额度够不够，避免提交到一半被 429 截断。
+ *
+ * `keys` 是 `row.item.key`（#3854：行身份不再保证有数字 id）。
  */
 export function presetNewRuleCount(
-  rows: Array<{ item: { id: number }; rules: WatchlistAlertRule[] }>,
-  itemIds: number[],
+  rows: Array<{ item: { key: string }; rules: WatchlistAlertRule[] }>,
+  keys: string[],
   template: AlertPresetTemplate
 ): number {
-  const byId = new Map(rows.map(row => [row.item.id, row]));
+  const byKey = new Map(rows.map(row => [row.item.key, row]));
   let count = 0;
-  for (const id of itemIds) {
-    const row = byId.get(id);
+  for (const key of keys) {
+    const row = byKey.get(key);
     if (!row) continue;
     for (const rule of template.rules) {
       if (!row.rules.some(r => r.alert_type === rule.alertType)) count += 1;
@@ -788,18 +790,18 @@ export function presetNewRuleCount(
   return count;
 }
 
-/** 模板按分类预选的标的 id（默认勾上同类，用户可再增减） */
+/** 模板按分类预选的标的 key（默认勾上同类，用户可再增减） */
 export function presetPreselectedIds(
   rows: Array<{
     item: {
-      id: number;
+      key: string;
       asset_type?: string | null;
       preset_category?: AlertPresetCategory | null;
     };
   }>,
   category: AlertPresetCategory
-): number[] {
+): string[] {
   return rows
     .filter(row => resolvePresetCategory(row) === category)
-    .map(row => row.item.id);
+    .map(row => row.item.key);
 }

@@ -577,7 +577,7 @@ def create_watchlist_item(db: Session, data: Dict[str, Any], family_id: int) -> 
     return item
 
 
-def _infer_venue_for_asset_type(asset_type: Optional[str]) -> Optional[str]:
+def infer_venue_for_asset_type(asset_type: Optional[str]) -> Optional[str]:
     """持仓无 venue 列，按资产类型推断与 watchlist 一致的 venue（与 list_holding_items 同源）。
 
     - 经理/组合/指数：无交易场所，存空串；
@@ -592,9 +592,9 @@ def _infer_venue_for_asset_type(asset_type: Optional[str]) -> Optional[str]:
     return 'EXCHANGE'
 
 
-def _normalize_for_position(symbol: str, asset_type: Optional[str]) -> Dict[str, Any]:
+def normalize_for_position(symbol: str, asset_type: Optional[str]) -> Dict[str, Any]:
     """把持仓 (symbol, asset_type) 归一到与 watchlist 唯一键一致的 (symbol, market, venue)。"""
-    venue = _infer_venue_for_asset_type(asset_type)
+    venue = infer_venue_for_asset_type(asset_type)
     return normalize_and_infer_venue(symbol, venue, asset_type)
 
 
@@ -602,7 +602,7 @@ def _find_watchlist_item_for_position(
     db: Session, family_id: int, symbol: str, asset_type: Optional[str]
 ) -> Optional[WatchlistItem]:
     """按 symbol 定位持仓对应的自选记录（优先精确市场/venue 匹配，否则仅 symbol）。"""
-    norm = _normalize_for_position(symbol, asset_type)
+    norm = normalize_for_position(symbol, asset_type)
     item = (
         db.query(WatchlistItem)
         .filter_by(
@@ -644,7 +644,7 @@ def ensure_watchlist_for_positions(db: Session, family_id: int, symbols: Optiona
         try:
             item = _find_watchlist_item_for_position(db, family_id, pos.symbol, pos.asset_type)
             if item is None:
-                norm = _normalize_for_position(pos.symbol, pos.asset_type)
+                norm = normalize_for_position(pos.symbol, pos.asset_type)
                 item = WatchlistItem(
                     symbol=norm['symbol'],
                     # 名称快照（#1508）：持仓表已存 name 快照（positions.name），
@@ -723,7 +723,7 @@ def get_holding_gaps(db: Session, family_id: int) -> List[Dict[str, Any]]:
         if symbol in seen:
             continue
         seen.add(symbol)
-        norm = _normalize_for_position(symbol, asset_type)
+        norm = normalize_for_position(symbol, asset_type)
         if norm['symbol'] in watchlist_symbols:
             continue
         gaps.append(

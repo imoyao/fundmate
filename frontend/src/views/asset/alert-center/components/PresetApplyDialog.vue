@@ -40,7 +40,8 @@ const emit = defineEmits<{
     e: "confirm",
     payload: {
       category: AlertPresetCategory;
-      itemIds: number[];
+      /** 行身份 = `row.item.key`（#3854：行不再保证有数字 id） */
+      keys: string[];
       rules: AlertPresetRule[];
     }
   ): void;
@@ -52,7 +53,7 @@ const visible = computed({
 });
 
 const category = ref<AlertPresetCategory>("stock");
-const pickedIds = ref<number[]>([]);
+const pickedKeys = ref<string[]>([]);
 /** 本轮可编辑的阈值副本：只在弹窗内生效，不改 ALERT_PRESET_TEMPLATES */
 const draftRules = ref<AlertPresetRule[]>([]);
 
@@ -71,7 +72,7 @@ const isDirty = computed(() =>
 
 const pickerOptions = computed<BatchTargetOption[]>(() =>
   props.rows.map(row => ({
-    id: String(row.item.id),
+    id: row.item.key,
     symbol: row.item.symbol,
     name: row.item.name,
     assetType: row.item.asset_type,
@@ -80,9 +81,9 @@ const pickerOptions = computed<BatchTargetOption[]>(() =>
 );
 
 const pickerSelected = computed({
-  get: () => pickedIds.value.map(String),
+  get: () => pickedKeys.value,
   set: (next: string[]) => {
-    pickedIds.value = next.map(Number);
+    pickedKeys.value = next;
   }
 });
 
@@ -93,7 +94,7 @@ function resetRules(): void {
 function selectCategory(next: AlertPresetCategory): void {
   category.value = next;
   resetRules();
-  pickedIds.value = presetPreselectedIds(props.rows, next);
+  pickedKeys.value = presetPreselectedIds(props.rows, next);
 }
 
 function restoreRuleDefaults(): void {
@@ -117,22 +118,22 @@ watch(
 );
 
 function selectAll(): void {
-  pickedIds.value = props.rows.map(row => row.item.id);
+  pickedKeys.value = props.rows.map(row => row.item.key);
 }
 
 function clearAll(): void {
-  pickedIds.value = [];
+  pickedKeys.value = [];
 }
 
 const needed = computed(() =>
-  presetNewRuleCount(props.rows, pickedIds.value, draftTemplate.value)
+  presetNewRuleCount(props.rows, pickedKeys.value, draftTemplate.value)
 );
 const remaining = computed(() => selectableLimit(props.quota));
 const shortfall = computed(() =>
   remaining.value == null ? 0 : Math.max(0, needed.value - remaining.value)
 );
 const canConfirm = computed(
-  () => pickedIds.value.length > 0 && shortfall.value === 0 && rulesValid.value
+  () => pickedKeys.value.length > 0 && shortfall.value === 0 && rulesValid.value
 );
 
 const quotaHint = computed(() => {
@@ -153,7 +154,7 @@ function confirm(): void {
   if (!canConfirm.value) return;
   emit("confirm", {
     category: category.value,
-    itemIds: [...pickedIds.value],
+    keys: [...pickedKeys.value],
     rules: draftRules.value.map(rule => ({ ...rule }))
   });
 }
@@ -227,7 +228,7 @@ function confirm(): void {
       <el-button size="small" @click="selectAll">全选全部</el-button>
       <el-button size="small" @click="reset">按分类预选</el-button>
       <el-button size="small" @click="clearAll">清空</el-button>
-      <span class="apd-count">已选 {{ pickedIds.length }} 只</span>
+      <span class="apd-count">已选 {{ pickedKeys.length }} 只</span>
     </div>
 
     <el-scrollbar max-height="280px">
@@ -252,7 +253,7 @@ function confirm(): void {
           :loading="saving"
           @click="confirm"
         >
-          套用（{{ pickedIds.length }}）
+          套用（{{ pickedKeys.length }}）
         </el-button>
       </div>
     </template>

@@ -15,6 +15,7 @@ from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import Security
 from app.domains.watchlist.models import WatchlistAlert, WatchlistAlertSettings, WatchlistItem
 from app.services.alerts import service as svc
+from app.services.alerts.business_key import canonical_identity
 
 BASE = '/api/watchlist'
 
@@ -43,6 +44,27 @@ def _make_prices(db, symbol='SH600519', closes=(('2026-11-06', 1600.0), ('2026-1
             )
         )
     db.commit()
+
+
+def _rule(db, item, alert_type, threshold_value, **kwargs):
+    """造规则行：业务键取自自选行（#3854 起规则不再要求 item_id，但测试仍以自选行当宿主）。"""
+    # 业务键按 `business_key.canonical_identity` 归一：服务层写入走的是同一条归一，
+    # 这里直接构造行也必须一致（存量自选行的 market 可能是空串）。
+    symbol, market, venue, asset_type = canonical_identity(item.symbol, item.market, item.venue, item.asset_type)
+    row = WatchlistAlert(
+        item_id=item.id,
+        family_id=item.family_id,
+        symbol=symbol,
+        market=market,
+        venue=venue,
+        asset_type=asset_type,
+        alert_type=alert_type,
+        threshold_value=threshold_value,
+        **kwargs,
+    )
+    db.add(row)
+    db.flush()
+    return row
 
 
 # ── 家庭设置 ──
@@ -139,7 +161,7 @@ def test_item_alert_crud(client, db):
 def test_cross_family_access_is_404(client, db):
     """他家庭的标的与规则一律 404（不泄漏「存在但不属于你」）。"""
     other = _make_item(db, symbol='SZ000001', name='平安银行', family_id=2)
-    other_rule = WatchlistAlert(item_id=other.id, alert_type='PRICE_DOWN', threshold_value=9.0)
+    other_rule = _rule(db, other, alert_type='PRICE_DOWN', threshold_value=9.0)
     db.add(other_rule)
     db.commit()
 
@@ -166,7 +188,7 @@ def test_item_alert_rejects_bad_threshold(client, db):
 
 def test_price_alert_fires_once_then_auto_disables(client, db):
     item = _make_item(db)
-    db.add(WatchlistAlert(item_id=item.id, alert_type='PRICE_UP', threshold_value=1500.0))
+    _rule(db, item, alert_type='PRICE_UP', threshold_value=1500.0)
     _make_prices(db, closes=(('2026-11-06', 1600.0), ('2026-11-07', 1520.0)))
     db.flush()
 
@@ -188,7 +210,7 @@ def test_price_alert_fires_once_then_auto_disables(client, db):
 def test_pct_alert_dedups_by_quote_date_not_today(client, db):
     """跌幅去重锚点是行情日期：同一份行情跨天不重复提醒。"""
     item = _make_item(db)
-    db.add(WatchlistAlert(item_id=item.id, alert_type='CHANGE_PCT', threshold_value=5.0))
+    _rule(db, item, alert_type='CHANGE_PCT', threshold_value=5.0)
     _make_prices(db, closes=(('2026-11-06', 100.0), ('2026-11-07', 94.0)))
     db.flush()
 
@@ -205,7 +227,7 @@ def test_pct_alert_dedups_by_quote_date_not_today(client, db):
 def test_pct_alert_ignores_rise(client, db):
     """只报下跌：涨 8% 不触发「跌幅提醒」。"""
     item = _make_item(db)
-    db.add(WatchlistAlert(item_id=item.id, alert_type='CHANGE_PCT', threshold_value=5.0))
+    _rule(db, item, alert_type='CHANGE_PCT', threshold_value=5.0)
     _make_prices(db, closes=(('2026-11-06', 100.0), ('2026-11-07', 108.0)))
     db.flush()
     assert svc.refresh_alerts(db, 1)['created'] == 0
@@ -215,7 +237,7 @@ def test_family_default_applies_to_all_items_and_item_rule_overrides(client, db)
     """家庭默认对全部自选生效；单标的规则覆盖阈值。"""
     item_a = _make_item(db, symbol='SH600519', name='茅台')
     item_b = _make_item(db, symbol='SZ000001', name='平安')
-    db.add(WatchlistAlert(item_id=item_b.id, alert_type='CHANGE_PCT', threshold_value=9.0))
+    _rule(db, item_b, alert_type='CHANGE_PCT', threshold_value=9.0)
     db.add(WatchlistAlertSettings(family_id=1, alert_type='CHANGE_PCT', is_enabled=True, threshold_value=5.0))
     _make_prices(db, symbol='SH600519', closes=(('2026-11-06', 100.0), ('2026-11-07', 94.0)))
     _make_prices(db, symbol='SZ000001', closes=(('2026-11-06', 10.0), ('2026-11-07', 9.4)))
@@ -231,7 +253,7 @@ def test_family_default_applies_to_all_items_and_item_rule_overrides(client, db)
 def test_drawdown_alert_weekly_dedup(client, db):
     """回撤按「周」去重：同一周内只提醒一次，跨周新行情再提醒。"""
     item = _make_item(db)
-    db.add(WatchlistAlert(item_id=item.id, alert_type='DRAWDOWN', threshold_value=10.0))
+    _rule(db, item, alert_type='DRAWDOWN', threshold_value=10.0)
     db.add(
         WatchlistAlertSettings(
             family_id=1, alert_type='DRAWDOWN', is_enabled=False, threshold_value=10.0, window_days=60
@@ -262,7 +284,7 @@ def test_scan_only_touches_own_family(client, db):
     """扫描只对本家庭生效：他家庭的规则不会被触发、不会写他家庭的通知。"""
     mine = _make_item(db, symbol='SH600519', family_id=1)
     other = _make_item(db, symbol='SZ000001', name='平安', family_id=2)
-    db.add(WatchlistAlert(item_id=other.id, alert_type='PRICE_UP', threshold_value=9.0))
+    _rule(db, other, alert_type='PRICE_UP', threshold_value=9.0)
     _make_prices(db, symbol='SH600519', closes=(('2026-11-06', 1600.0), ('2026-11-07', 1500.0)))
     _make_prices(db, symbol='SZ000001', closes=(('2026-11-06', 10.0), ('2026-11-07', 9.5)))
     db.flush()
@@ -276,7 +298,7 @@ def test_scan_only_touches_own_family(client, db):
 def test_quote_window_high_limits_false_positive(client, db):
     """窗口高点之外的旧高点不参与回撤：窗口 5 日时，半年前的高点不算。"""
     item = _make_item(db)
-    db.add(WatchlistAlert(item_id=item.id, alert_type='DRAWDOWN', threshold_value=10.0))
+    _rule(db, item, alert_type='DRAWDOWN', threshold_value=10.0)
     db.add(
         WatchlistAlertSettings(
             family_id=1, alert_type='DRAWDOWN', is_enabled=False, threshold_value=10.0, window_days=5
@@ -296,7 +318,7 @@ def test_quote_window_high_limits_false_positive(client, db):
 def test_alerts_overview_lists_all_items_with_rules_and_quote(client, db):
     """overview = 全部自选（含未设规则的）+ 规则 + 生效口径 + 最新报价；只读不扫描。"""
     item = _make_item(db)
-    db.add(WatchlistAlert(item_id=item.id, alert_type='PRICE_UP', threshold_value=1500.0))
+    _rule(db, item, alert_type='PRICE_UP', threshold_value=1500.0)
     _make_prices(db, closes=(('2026-11-06', 1600.0), ('2026-11-07', 1520.0)))
     db.flush()
 
@@ -515,7 +537,7 @@ def test_disabled_rule_still_counts(client, db):
 def test_notification_title_uses_resolved_name(client, db):
     """扫描投递的标题也用解析后的名字（此前是编码）。"""
     item = _make_item(db, symbol='SH600519', name=None)
-    db.add(WatchlistAlert(item_id=item.id, alert_type='PRICE_UP', threshold_value=1500.0))
+    _rule(db, item, alert_type='PRICE_UP', threshold_value=1500.0)
     _make_prices(db, closes=(('2026-11-06', 1600.0), ('2026-11-07', 1520.0)))
     # _make_prices 已建 securities 行，这里把名字改成正式名（原快照缺失）
     sec = db.query(Security).filter(Security.symbol == 'SH600519').one()
@@ -586,7 +608,7 @@ def _make_position(db, symbol='SH600519', quantity=1_000_000, avg_price=1_000_00
 
 def test_change_up_triggers_on_rise_only(client, db):
     item = _make_item(db)
-    db.add(WatchlistAlert(item_id=item.id, alert_type='CHANGE_UP', threshold_value=5.0))
+    _rule(db, item, alert_type='CHANGE_UP', threshold_value=5.0)
     _make_prices(db, closes=(('2026-11-06', 100.0), ('2026-11-07', 108.0)))
     db.flush()
     assert svc.refresh_alerts(db, 1)['created'] == 1
@@ -595,7 +617,7 @@ def test_change_up_triggers_on_rise_only(client, db):
 
     # 下跌不触发
     other = _make_item(db, symbol='SZ000001', name='平安')
-    db.add(WatchlistAlert(item_id=other.id, alert_type='CHANGE_UP', threshold_value=5.0))
+    _rule(db, other, alert_type='CHANGE_UP', threshold_value=5.0)
     _make_prices(db, symbol='SZ000001', closes=(('2026-11-06', 10.0), ('2026-11-07', 9.0)))
     db.flush()
     assert svc.refresh_alerts(db, 1)['created'] == 0
@@ -614,14 +636,7 @@ def test_change_up_family_default_settings(client, db):
 def test_holding_return_alert_steps_and_resets(client, db):
     item = _make_item(db)
     _make_position(db)  # 成本 100 元
-    db.add(
-        WatchlistAlert(
-            item_id=item.id,
-            alert_type='HOLDING_RETURN_UP',
-            threshold_value=8.0,
-            step_pct=5.0,
-        )
-    )
+    _rule(db, item, 'HOLDING_RETURN_UP', 8.0, step_pct=5.0)
     _make_prices(db, closes=(('2026-11-06', 105.0), ('2026-11-07', 110.0)))  # +10%
     db.flush()
 
@@ -654,7 +669,7 @@ def test_holding_return_alert_steps_and_resets(client, db):
 
 def test_holding_return_alert_skips_symbols_without_holdings(client, db):
     item = _make_item(db)
-    db.add(WatchlistAlert(item_id=item.id, alert_type='HOLDING_RETURN_UP', threshold_value=8.0, step_pct=5.0))
+    _rule(db, item, alert_type='HOLDING_RETURN_UP', threshold_value=8.0, step_pct=5.0)
     _make_prices(db, closes=(('2026-11-06', 105.0), ('2026-11-07', 120.0)))
     db.flush()
     assert svc.refresh_alerts(db, 1)['created'] == 0
@@ -690,7 +705,7 @@ def test_holding_return_step_pct_roundtrip_and_bounds(client, db):
 
 def test_alerts_history_returns_recent_triggers_family_scoped(client, db):
     mine = _make_item(db)
-    db.add(WatchlistAlert(item_id=mine.id, alert_type='PRICE_UP', threshold_value=1500.0))
+    _rule(db, mine, alert_type='PRICE_UP', threshold_value=1500.0)
     _make_prices(db, closes=(('2026-11-06', 1600.0), ('2026-11-07', 1520.0)))
     other = _make_item(db, symbol='SZ000001', name='平安', family_id=2)
     db.add(

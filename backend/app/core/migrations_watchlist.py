@@ -35,6 +35,24 @@ from app.core.migrations import (
     _table_exists,
 )
 
+# watchlist_alerts 的业务键迁移（#3854）在新模块（本文件体量被 guard_service_size 冻结）：
+# `migrate_watchlist_alert_indexes` 在此重导出，`database._migrate_user_watchlist_keys`
+# 的调用点因此零改动。
+from app.core.migrations_watchlist_alert import (
+    migrate_watchlist_alert_business_key,
+    migrate_watchlist_alert_indexes,
+)
+
+__all__ = [
+    'migrate_watchlist_alert_business_key',
+    'migrate_watchlist_alert_indexes',
+    'migrate_watchlist_family_scoped_unique_key',
+    'migrate_watchlist_name_snapshot',
+    'migrate_watchlist_unique_key',
+    'migrate_watchlist_user_domain_columns',
+    'migrate_watchlist_venue_not_null',
+]
+
 # ── user 域 watchlist 表补列（#2469）────────────────────────────────────────
 #
 # 生产 user 域（Supabase Postgres）上的 watchlist 三表是**旧结构**：
@@ -160,24 +178,12 @@ def _ensure_watchlist_item_tags_id(engine: Engine, inspector) -> str:
     return _sqlite_rebuild_watchlist_item_tags(engine)
 
 
-#: watchlist_alerts 步进式持有收益率提醒新增两列（2026-12-19）。
-#: 模型已加列，create_all 不替存量表加列，故必须在上层 `_validate_schema` 之前补齐。
-_WATCHLIST_ALERT_COLUMNS = (
-    ('step_pct', 'FLOAT'),
-    ('last_triggered_value', 'FLOAT'),
-)
-
-
-def _add_watchlist_alert_columns(engine: Engine, inspector) -> str:
-    """watchlist_alerts 补步进状态两列（幂等）；空库交给 create_all 建表。"""
-    if 'watchlist_alerts' not in set(inspector.get_table_names()):
-        return 'watchlist_alerts 表不存在（空库，交给 create_all 建表）'
-    added = _add_columns_if_missing(engine, 'watchlist_alerts', _WATCHLIST_ALERT_COLUMNS)
-    return f'watchlist_alerts 加列 {added}' if added else ''
-
-
 def _verify_watchlist_columns(engine: Engine) -> None:
-    """收尾自校验：目标列必须在，缺了直接抛错（迁移失败必须显性，不留半截状态）。"""
+    """收尾自校验：目标列必须在，缺了直接抛错（迁移失败必须显性，不留半截状态）。
+
+    `watchlist_alerts` 的业务键列（#3854）由 `migrations_watchlist_alert` 自校验，
+    不在此重复（本文件体量被冻结）。
+    """
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())
     if 'watchlist_groups' in tables:
@@ -189,11 +195,6 @@ def _verify_watchlist_columns(engine: Engine) -> None:
         cols = {c['name'] for c in inspector.get_columns('watchlist_item_tags')}
         if 'id' not in cols:
             raise RuntimeError('watchlist_item_tags 补列后仍缺 id 列')
-    if 'watchlist_alerts' in tables:
-        cols = {c['name'] for c in inspector.get_columns('watchlist_alerts')}
-        missing = [name for name, _ in _WATCHLIST_ALERT_COLUMNS if name not in cols]
-        if missing:
-            raise RuntimeError(f'watchlist_alerts 补列后仍缺列：{missing}')
 
 
 def _ensure_watchlist_group_family_index(engine: Engine) -> None:
@@ -245,7 +246,9 @@ def migrate_watchlist_user_domain_columns(engine: Engine) -> str:
         for note in (
             _add_watchlist_group_columns(engine, inspector),
             _ensure_watchlist_item_tags_id(engine, inspector),
-            _add_watchlist_alert_columns(engine, inspector),
+            # watchlist_alerts 业务键归属（#3854）：加列 + 回填 + item_id 可空去 FK + 索引，
+            # 必须在 `_validate_schema` 之前（模型已声明新列）。实现见新模块。
+            migrate_watchlist_alert_business_key(engine),
         )
         if note
     ]
@@ -531,34 +534,3 @@ def migrate_watchlist_name_snapshot(engine: Engine) -> str:
         logger.info(f'[OK] watchlist 增加列: {added}')
         return f'[OK] 增加列 {added}'
     return '[SKIP] watchlist.name 快照列已存在'
-
-
-def migrate_watchlist_alert_indexes(engine: Engine) -> str:
-    """`watchlist_alerts` 补唯一索引（2026-11-08，自选提醒启用）。
-
-    表建于自选域早期，但一直零写入零读者（死表），因此从未有唯一约束。
-    本次启用后语义是「同一标的同一类型至多一行」，而 `create_all` **只给新表建约束、
-    不给存量表补**——不补的话老库上应用层 upsert（先查后插）在并发下会插出两行，
-    于是同一次越线会按两条规则各推一条通知。
-
-    PG / SQLite 都支持 `CREATE UNIQUE INDEX IF NOT EXISTS`，无需方言分支；
-    存量重复行（理论上不存在，因为从未有写入方）会在这里 fail，需人工确认——
-    宁可启动失败，也不要带着重复规则继续推通知。
-    """
-    if not _table_exists(engine, 'watchlist_alerts'):
-        return '[SKIP] watchlist_alerts 表不存在（空库，init_db 将按新模型建表）'
-
-    _ensure_index(
-        engine,
-        'uq_watchlist_alert_item_type',
-        'CREATE UNIQUE INDEX IF NOT EXISTS uq_watchlist_alert_item_type ON watchlist_alerts (item_id, alert_type)',
-        table='watchlist_alerts',
-    )
-    _ensure_index(
-        engine,
-        'ix_watchlist_alerts_item',
-        'CREATE INDEX IF NOT EXISTS ix_watchlist_alerts_item ON watchlist_alerts (item_id)',
-        table='watchlist_alerts',
-    )
-    logger.info('[OK] watchlist_alerts 提醒索引已就绪')
-    return '[OK] watchlist_alerts 提醒索引已就绪'
