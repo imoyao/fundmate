@@ -144,7 +144,12 @@
           </div>
 
           <!-- 持仓明细（#1104：盈亏双线 —— 已确认 / 当日预估） -->
-          <PortfolioHoldingsCard id="nav-holdings" :holdings="holdings" />
+          <PortfolioHoldingsCard
+            id="nav-holdings"
+            :holdings="holdings"
+            :error="holdingsError"
+            @retry="fetchHoldings"
+          />
 
           <!-- 未归档持仓（ledger_id=null，如探市录入）：就地归档到本组合账户 -->
           <PortfolioUnarchivedCard
@@ -157,6 +162,8 @@
           <PortfolioLinkedLedgersCard
             id="nav-ledgers"
             :ledgers="linkedLedgers"
+            :error="linkedLedgersError"
+            @retry="fetchLinkedLedgers"
           />
         </div>
 
@@ -240,6 +247,8 @@ const {
   detailError,
   detailErrorMsg,
   detailNotFound,
+  linkedLedgersError,
+  holdingsError,
   fetchDetail,
   fetchLinkedLedgers,
   fetchHoldings

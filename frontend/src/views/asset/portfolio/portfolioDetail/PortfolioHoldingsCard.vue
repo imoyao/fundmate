@@ -23,6 +23,7 @@ import {
 // 这个坑只在一处写清楚，避免两个页面各写一份 `!row.portfolio_id` 而把现金标成「随账户」。
 import { isInheritedFromLedger } from "@/views/asset/inventory/portfolioAssignModel";
 import PortfolioTableEmpty from "./PortfolioTableEmpty.vue";
+import ErrorState from "@/components/ErrorState/index.vue";
 
 /**
  * 持仓明细（#1104：盈亏双线 —— 已确认 / 当日预估）。
@@ -34,7 +35,10 @@ defineOptions({ name: "PortfolioHoldingsCard" });
 
 const props = defineProps<{
   holdings: PortfolioHolding[];
+  /** 持仓接口失败（#3860）：置位时渲染错误态而非「暂无持仓」 */
+  error?: boolean;
 }>();
+const emit = defineEmits<{ retry: [] }>();
 
 const HOLDINGS_PAGE_SIZE = 20;
 
@@ -108,8 +112,16 @@ onMounted(() => void ensureEnums());
         />
       </template>
     </SectionHeader>
+    <!-- #3860：接口失败给错误态 + 重试，不静默成「暂无持仓」 -->
+    <ErrorState
+      v-if="error"
+      kind="error"
+      message="持仓明细加载失败"
+      hint="请检查网络后重试"
+      @retry="emit('retry')"
+    />
     <el-table
-      v-if="holdings.length"
+      v-else-if="holdings.length"
       :data="pagedHoldings"
       stripe
       size="default"
