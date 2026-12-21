@@ -56,7 +56,8 @@ def test_clarify_outlet_humanizes_inner_identifiers(monkeypatch):
     改动实现就假绿。这里走真 ``run_agent``，模型给非空 content，出口必须人话化。
     """
     from app.domains.agent.models import AgentSession
-    from app.services.ai_recognizer import agent_loop, llm as llm_mod
+    from app.services.ai_recognizer import agent_loop
+    from app.services.ai_recognizer import llm as llm_mod
 
     def fake(content, system_prompt, **kwargs):
         return '{"action":"ask_clarification","content":"要按 XIRR 口径看吗？","missing_params":[]}'
