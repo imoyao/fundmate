@@ -121,7 +121,10 @@ const representative = computed(() => props.profile.representative ?? null);
 const representativeCaption = computed(() => {
   const rep = representative.value;
   if (!rep) return undefined;
-  const parts = [rep.fund_variety].filter(Boolean) as string[];
+  // 字段名是 `fund_type`（后端 `manager_representative.build_manager_representative`
+  // 出参 / `ManagerRepresentative` 类型同一处；这里曾写成 `fund_variety`，
+  // 那个键在这份出参上不存在 ⇒ `vue-tsc` 报 TS2339（合并 #1868 时带入）。
+  const parts = [rep.fund_type].filter(Boolean) as string[];
   if (rep.is_co_managed) parts.push("共管");
   return parts.length ? parts.join(" · ") : undefined;
 });
@@ -181,7 +184,11 @@ function askAboutManager() {
         :key="lb.key"
         class="mgr-section__style-item"
       >
-        <el-tooltip :content="lb.basis" placement="top">
+        <el-tooltip
+          :content="lb.basis"
+          placement="top"
+          :trigger="['hover', 'focus']"
+        >
           <span
             class="mgr-section__style-badge"
             :class="[lb.tierClass, { 'is-key': lb.isKey }]"
