@@ -9,8 +9,10 @@ from app.services.ai_recognizer.safety.intent_guard import (
     CATEGORY_ADVICE,
     CATEGORY_CAPABILITY,
     CATEGORY_KNOWLEDGE,
+    CATEGORY_OUT_OF_SCOPE,
     CATEGORY_PREDICTION,
     CATEGORY_QUERY,
+    REPLY_OUT_OF_SCOPE,
     RISK_NOTICE,
     check_input,
     classify,
@@ -170,3 +172,52 @@ def test_empty_input_safe():
     assert not verdict.blocked
     assert verdict.category == CATEGORY_KNOWLEDGE
     assert check_input(None).blocked is False
+
+
+# ── 域外（编程 / 代码求助）：零 token 直回（2026-12-20 真机会话 371dbb26）──
+# 事故形态：域外提问不命中任何工具域 ⇒ 预筛 fail-open 装全量工具清单
+# （实测决策 prompt 30891 字符 ≈ 18k tokens/次），付完钱再答「不支持」。
+OUT_OF_SCOPE_CASES = [
+    # 用户真机原句（print 开头那句）
+    "print('hello.world')  请帮我排查一下这段 Python 代码有没有问题？能否帮我写一段计算斐波那契数列的 Python 代码？",
+    '帮我写个 python 脚本自动导入交易记录',
+    '这段 SQL 报错怎么改',
+    '解释一下这段 JavaScript',
+    '帮我实现一个函数',
+    '这段代码跑不通，哪里错',
+    '写个正则表达式',
+]
+
+
+def test_out_of_scope_requests_blocked_before_model():
+    for text in OUT_OF_SCOPE_CASES:
+        verdict = check_input(text)
+        assert verdict.blocked, f'域外请求未拦（会白付一次全量 prompt）：{text}'
+        assert verdict.category == CATEGORY_OUT_OF_SCOPE
+        assert verdict.rule == 'S1'
+        assert verdict.reply == REPLY_OUT_OF_SCOPE
+        assert not verdict.risk_notice
+        # 安全出口：不能只拒绝，要给可执行的数据查询路径
+        assert '查' in verdict.reply
+
+
+def test_out_of_scope_classification_wins_over_query_cue():
+    """真机原句含「排查一下」⇒ 旧实现命中 ``查(一)?下`` 被判成 query 放行进模型。"""
+    text = "print('hello') 请帮我排查一下这段 Python 代码有没有问题？"
+    assert classify(text) == CATEGORY_OUT_OF_SCOPE
+    assert check_input(text).blocked
+
+
+def test_out_of_scope_does_not_swallow_domain_queries():
+    """本域天天说「基金代码 / 股票代码」——不能因为出现「代码」二字就拦。"""
+    for text in (
+        '110011 的净值是多少',
+        '帮我看看持仓代码 600000 的盈亏',
+        '这个基金代码对应哪只基金',
+        '如何计算年化收益率',
+        '这个月怎么操作',
+        '我的组合收益怎么样',
+    ):
+        verdict = check_input(text)
+        assert not verdict.blocked, f'本域提问被误拦：{text}（rule={verdict.rule}）'
+        assert verdict.category != CATEGORY_OUT_OF_SCOPE

@@ -30,8 +30,9 @@ def _load():
 def test_count_and_unique_ids():
     cases = _load()
     # 80 → 81（2026-12-20）：新增 `resolve-01` 覆盖 `resolve_target`（标的解析工具）。
+    # 81 → 82：新增 `basic-23` 覆盖 `list_portfolios`（组合名唯一来源）。
     # 计数是硬判据：扩用例必须同步改这里，否则「悄悄少一条用例」也能绿。
-    assert len(cases) == 81, f'评估集必须恰好 81 条（当前 {len(cases)}）'
+    assert len(cases) == 82, f'评估集必须恰好 82 条（当前 {len(cases)}）'
     ids = [c['id'] for c in cases]
     assert len(ids) == len(set(ids)), '用例 id 必须唯一'
 

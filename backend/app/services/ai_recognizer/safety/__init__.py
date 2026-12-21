@@ -24,6 +24,8 @@
 """
 
 from app.services.ai_recognizer.safety.intent_guard import (
+    CATEGORY_OUT_OF_SCOPE,
+    REPLY_OUT_OF_SCOPE,
     RISK_NOTICE,
     InputVerdict,
     check_input,
@@ -40,6 +42,8 @@ from app.services.ai_recognizer.safety.repeat_tracker import (
 )
 
 __all__ = [
+    'CATEGORY_OUT_OF_SCOPE',
+    'REPLY_OUT_OF_SCOPE',
     'RISK_NOTICE',
     'STANDARD_REPLY',
     'InputVerdict',

@@ -51,6 +51,7 @@ from app.domains.agent.models import AgentSession, AgentTrace
 from app.services.ai_recognizer import (
     agent_decision,
     agent_memory,
+    agent_prose_labels,
     cancellation,
     fallback_replies,
     guards,
@@ -679,7 +680,9 @@ def _clarify_outcome(ctx: _TurnContext, action: dict) -> dict:
     session, state, risk_notice = ctx.session, ctx.state, ctx.risk_notice
     missing = action.get('missing_params') or []
     state['missing_params'] = missing
-    content = fallback_replies.clarify_content(action)
+    # 空正文兜底沿用 dev 的 fallback_replies（#3830 同源），不另起第二份话术；
+    # 散文口径统一过 humanize：追问正文里也不许漏 XIRR / net_invested 这类内部标识。
+    content = agent_prose_labels.humanize(fallback_replies.clarify_content(action))
     # S3 输出侧兜底（设计 §7）：追问尚未调用工具，故 used_tools=False 启用 E1
     # （「未查数却谈市场判断」是拿训练知识补用户数据的信号，设计 §6-E）
     filtered = safety.filter_output(content, used_tools=False)

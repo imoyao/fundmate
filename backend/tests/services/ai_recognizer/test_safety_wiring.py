@@ -247,3 +247,23 @@ def test_b2_miss_now_reaches_model_via_g6_route(monkeypatch):
     assert calls['n'] > 0, '建议问法放行后应进模型'
     assert out['type'] == 'result'
     assert out['content'].endswith(safety.RISK_NOTICE)
+
+
+def test_out_of_scope_blocked_without_model_call(monkeypatch):
+    """域外（编程）求助：零模型调用、零轮次、正文非空且可回放（2026-12-20 真机）。
+
+    真机原句会命中 `查(一)?下` 被判成 query 放行进模型，且域外提问不命中任何工具域
+    ⇒ 预筛 fail-open 装全量清单（实测 30891 字符 ≈ 18k tokens/次）——付完钱才答「不支持」。
+    """
+    calls = _fake_llm(monkeypatch)
+    session = AgentSession(session_id='guard-scope-1', user_id=1, turn_count=0)
+    out = agent_loop.run_agent(
+        "print('hello.world') 请帮我排查一下这段 Python 代码有没有问题？能否写一段斐波那契数列的代码",
+        session,
+    )
+
+    assert out['type'] == 'result'
+    assert calls['n'] == 0, '域外求助不该进模型（按全量工具清单付费）'
+    assert out['content'].strip(), '拦截也必须给正文，不能是空气泡'
+    assert session.messages[-1]['assistant'] == out['content']
+    assert session.turn_count == 0, '拦截轮不消耗用户轮次'
