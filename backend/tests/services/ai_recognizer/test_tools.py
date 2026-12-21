@@ -10,6 +10,7 @@ from datetime import date
 
 from loguru import logger
 
+from app.domains.positions.models import Position
 from app.domains.watchlist.models import WatchlistItem
 from app.services.ai_recognizer import tools as tools_mod
 from app.services.ai_recognizer.tools import ToolExecutor
@@ -99,8 +100,25 @@ def test_list_watchlist_favorite_status_pinned_filters(db):
     pinned = ToolExecutor.run('list_watchlist', {'pinned': True})['data']
     assert [i['symbol'] for i in pinned['items']] == ['PIN1']
 
+    # #3855：`status` 改为**读时派生**（有活跃持仓 ⇒ HOLDING），列值不再参与筛选。
+    # 故这里补一条真实的 PIN1 持仓，让「持仓中」这件事在数据上成立，
+    # 才能继续断言「WATCHING 过滤不含持仓行」。
+    db.add(
+        Position(
+            symbol='PIN1',
+            name='置顶',
+            asset_type='fund',
+            family_id=1,
+            quantity=1_000_000,
+            avg_price=1_000_000,
+            ownership_status='active',
+        )
+    )
+    db.commit()
     watching = ToolExecutor.run('list_watchlist', {'status': 'WATCHING'})['data']
     assert {i['symbol'] for i in watching['items']} == {'FAV1', 'WAT1'}
+    holding = ToolExecutor.run('list_watchlist', {'status': 'HOLDING'})['data']
+    assert {i['symbol'] for i in holding['items']} == {'PIN1'}
 
 
 def test_list_watchlist_rejects_unknown_filter(db):
