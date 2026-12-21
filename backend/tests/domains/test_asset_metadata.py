@@ -113,6 +113,29 @@ def test_metadata_groups_and_tags_replace(db):
     assert cleared['group_ids'] == [] and cleared['tag_ids'] == []
 
 
+def test_holding_row_reads_metadata_without_watchlist_item(db):
+    """展示层双读：持仓虚拟行**没有自选行**时也带元数据，并下发 `metadata_key`。"""
+    from app.services.watchlist_display.holdings import list_holding_items
+
+    _holding(db)
+    svc.upsert_metadata(
+        db,
+        1,
+        svc.metadata_identity('SH600519', 'SH', 'EXCHANGE', 'stock'),
+        favorite=True,
+        notes='持仓笔记',
+    )
+    db.commit()
+
+    rows = list_holding_items(db, 1)
+    row = next(item for item in rows if item['symbol'] == 'SH600519')
+    assert row['id'] is None, '没有自选行时 id 仍为空（前端据此不再禁用编辑，改用 metadata_key）'
+    assert row['metadata_key'] == 'SH600519|SH|EXCHANGE|stock', 'key 用归一后的身份，前端 PUT 才不会写到另一个键上'
+    assert row['metadata_identity']['market'] == 'SH'
+    assert row['notes'] == '持仓笔记'
+    assert row['favorite'] is True
+
+
 def test_put_endpoint_writes_metadata_without_watchlist_item(client, db):
     """接口层：持仓无自选行也能写元数据；未写过的标的返回空结构（不是 404）。"""
     _holding(db)
