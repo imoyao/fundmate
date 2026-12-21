@@ -10,7 +10,7 @@
  * 仍留在 index.vue，因为它属于页面编排职责。
  */
 import type { HoldingRow, QuoteLike } from "../types";
-import { ref, computed, watch } from "vue";
+import { ref, computed, watch, onMounted } from "vue";
 import { ElMessage } from "element-plus";
 import { useLocalHoldings } from "@/composables/useLocalHoldings";
 import { useRealtimeQuotes } from "@/composables/useRealtimeQuotes";
@@ -214,19 +214,18 @@ export function useExploreWatchlist(router: Router) {
   };
 
   /**
-   * 收藏到自选（#822 todo2）：已登录 → 写入后端 watchlist；未登录 → 引导注册。
+   * 收藏到自选（#822 todo2）：已登录 → 写后端；未登录 → 记住意图、引导登录，
+   * 登录回到探市页后自动续做（#3863）。
    */
-  const handleFavorite = async (row: ExploreWatchlistRow) => {
-    if (!isAuthenticated.value) {
-      ElMessage.warning("登录后可收藏到自选，立即注册解锁跨设备同步");
-      router.push("/login");
-      return;
-    }
+  const PENDING_COLLECT_KEY = "pending_collect_after_login";
+
+  /** 收藏一条（已登录路径，payload 构造集中在此，handleFavorite 与登录续做共用） */
+  const collect = async (
+    row: Pick<ExploreWatchlistRow, "symbol" | "name" | "type">
+  ) => {
     try {
       await createWatchlistItem({
         symbol: row.symbol,
-        // 名称快照（#1508）：搜索/探市早已回显 name，此前只传 symbol 导致后端只能读时
-        // 跨 6 张重叠码空间的表反查重猜（#1497 根因）。现随创建一并落库。
         name: row.name,
         asset_type: row.type,
         // venue 必传：后端 normalize_and_infer_venue 对非 fund 且无 venue 的标的
@@ -249,6 +248,61 @@ export function useExploreWatchlist(router: Router) {
     }
   };
 
+  const handleFavorite = async (row: ExploreWatchlistRow) => {
+    if (!isAuthenticated.value) {
+      ElMessage.warning("登录后可收藏到自选，立即注册解锁跨设备同步");
+      // #3863：记住待收藏意图 + 回原页，登录后由 resumePendingCollect 续做
+      try {
+        sessionStorage.setItem(
+          PENDING_COLLECT_KEY,
+          JSON.stringify({ symbol: row.symbol, name: row.name, type: row.type })
+        );
+      } catch {
+        /* 隐私模式无 sessionStorage：仅丢失自动续做，不影响登录回原页 */
+      }
+      router.push({
+        path: "/login",
+        query: { redirect: router.currentRoute.value.fullPath || "/explore" }
+      });
+      return;
+    }
+    await collect(row);
+  };
+
+  /** 登录回到探市页后：如有待收藏意图则自动续做一次并清掉（#3863） */
+  const resumePendingCollect = async () => {
+    if (!isAuthenticated.value) return;
+    let raw: string | null = null;
+    try {
+      raw = sessionStorage.getItem(PENDING_COLLECT_KEY);
+    } catch {
+      return;
+    }
+    if (!raw) return;
+    try {
+      sessionStorage.removeItem(PENDING_COLLECT_KEY);
+    } catch {
+      /* ignore */
+    }
+    try {
+      const p = JSON.parse(raw) as {
+        symbol?: string;
+        name?: string;
+        type?: string;
+      };
+      if (p?.symbol && p?.name && p?.type) {
+        await collect(p as { symbol: string; name: string; type: string });
+      }
+    } catch {
+      /* 坏数据忽略，不影响页面 */
+    }
+  };
+
+  // 登录成功回探市页时自动续做（未登录 / 无意向时直接 no-op）
+  onMounted(() => {
+    void resumePendingCollect();
+  });
+
   return {
     // 数据
     addHolding,
@@ -269,6 +323,7 @@ export function useExploreWatchlist(router: Router) {
     startRealtime,
     handleRemove,
     handleJump,
-    handleFavorite
+    handleFavorite,
+    resumePendingCollect
   };
 }
