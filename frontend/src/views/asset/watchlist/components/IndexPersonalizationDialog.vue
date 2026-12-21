@@ -1,15 +1,21 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { ArrowDown, ArrowUp, Close, Rank } from "@element-plus/icons-vue";
+import { fetchIndexCatalog } from "@/api/products/indices";
 import { useIndexBarSelection } from "@/views/asset/watchlist/composables/useIndexBarSelection";
 import { MAX_INDEX_COUNT } from "@/views/asset/watchlist/composables/indexBarModel";
 import IndexBarMotionToggle from "@/views/asset/watchlist/components/IndexBarMotionToggle.vue";
 import {
   DEFAULT_INDEX_KEYS,
-  INDEX_CATALOG,
   type IndexCatalogEntry,
   type IndexMarketGroup
 } from "@/views/asset/watchlist/composables/indexCatalog";
+import {
+  indexCatalogAll,
+  indexCatalogByKey,
+  keyForItem,
+  registerRemoteEntries
+} from "@/views/asset/watchlist/composables/indexCatalogRemote";
 
 defineOptions({ name: "IndexPersonalizationDialog" });
 
@@ -33,24 +39,65 @@ watch(
   }
 );
 
-function entryOf(key: string): IndexCatalogEntry | undefined {
-  return INDEX_CATALOG.find(e => e.key === key);
+function entryOf(key: string) {
+  return indexCatalogByKey.value[key];
 }
 
-const GROUP_ORDER: IndexMarketGroup[] = ["CN", "HK", "US"];
+const GROUP_ORDER: IndexMarketGroup[] = ["CN", "HK", "US", "GLOBAL"];
 function groupLabel(g?: IndexMarketGroup): string {
   if (g === "CN") return "A股";
   if (g === "HK") return "港股";
   if (g === "US") return "美股";
+  if (g === "GLOBAL") return "全球";
   return "";
 }
 
 const available = computed(() =>
-  INDEX_CATALOG.filter(e => !draft.value.includes(e.key))
+  indexCatalogAll.value.filter(e => !draft.value.includes(e.key))
 );
-function availableByGroup(g: IndexMarketGroup): IndexCatalogEntry[] {
+function availableByGroup(g: IndexMarketGroup) {
   return available.value.filter(e => e.group === g);
 }
+
+// ── 名录搜索（#3854）──
+// 本地内置池只有 26 条，用户想加「中证红利 / 科创50 / 万得全A / 恒生」得靠后端名录。
+// 搜索只做「把命中项并入候选池」，不去重排序：并入后它们就是普通可选 chip，
+// 用户点 + 即可加入（与本地条目完全同一条路径）。
+const searchQuery = ref("");
+const searching = ref(false);
+const searchKeys = ref<string[]>([]);
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
+
+function onSearchInput(value: string): void {
+  searchQuery.value = value;
+  if (searchTimer) clearTimeout(searchTimer);
+  const q = value.trim();
+  if (!q) {
+    searchKeys.value = [];
+    return;
+  }
+  searchTimer = setTimeout(async () => {
+    searching.value = true;
+    try {
+      const res = await fetchIndexCatalog({ q, page_size: 30 });
+      const items = res?.data?.items ?? [];
+      registerRemoteEntries(items);
+      searchKeys.value = items.map(keyForItem);
+    } catch {
+      // 名录搜不到不影响内置池：空结果即可，不弹错误（配置页不是关键路径）
+      searchKeys.value = [];
+    } finally {
+      searching.value = false;
+    }
+  }, 300);
+}
+
+const searchEntries = computed(() =>
+  searchKeys.value
+    .filter(k => !draft.value.includes(k))
+    .map(k => indexCatalogByKey.value[k])
+    .filter((e): e is IndexCatalogEntry => Boolean(e))
+);
 
 /** 至少保留 1 个：最后一个不可删（避免顶栏变空） */
 function isLastLocked(key: string): boolean {
@@ -182,6 +229,35 @@ function save(): void {
     <div class="section">
       <div class="section__head">
         <span class="section__title">可选指数</span>
+      </div>
+      <el-input
+        v-model="searchQuery"
+        class="opt-search"
+        size="small"
+        clearable
+        :placeholder="
+          searching
+            ? '搜索中…'
+            : '搜索更多指数：名称或代码，如「中证红利」「931151」'
+        "
+        @input="onSearchInput"
+      />
+      <div v-if="searchEntries.length" class="opt-group">
+        <div class="opt-group__label">搜索结果</div>
+        <div class="opt-chips">
+          <button
+            v-for="e in searchEntries"
+            :key="e.key"
+            type="button"
+            class="opt-chip"
+            :disabled="draftFull"
+            :title="e.detailSymbol"
+            @click="addDraft(e.key)"
+          >
+            + {{ e.name
+            }}<span class="opt-chip__code">{{ e.detailSymbol }}</span>
+          </button>
+        </div>
       </div>
       <div v-for="g in GROUP_ORDER" :key="g" class="opt-group">
         <div class="opt-group__label">{{ groupLabel(g) }}</div>
@@ -338,6 +414,18 @@ function save(): void {
     font-size: var(--text-label);
     color: var(--text-secondary);
   }
+}
+
+/* 名录搜索框（#3854）：与下方 chip 列表同区，间距比 opt-group 略小 */
+.opt-search {
+  margin-bottom: 10px;
+}
+
+/* 搜索结果的代码角标：名称已能区分时仍给一眼代码，避免同名不同码选错 */
+.opt-chip__code {
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary-ink);
 }
 
 .opt-chips {

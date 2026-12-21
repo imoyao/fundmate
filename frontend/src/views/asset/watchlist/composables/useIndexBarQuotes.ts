@@ -15,6 +15,7 @@ import {
   fetchTencentIndexQuotes,
   fetchIntradayTrendBySecid
 } from "@/utils/realtimeDataSources";
+import { fetchIndexQuotesBrief } from "@/api/products/indices";
 import { productRoute } from "@/utils/productIdentity";
 import type { IndexCatalogEntry } from "@/views/asset/watchlist/composables/indexCatalog";
 
@@ -132,11 +133,13 @@ export function useIndexBarQuotes(
     for (const meta of indices.value) {
       if (!quotes[meta.key]) quotes[meta.key] = { ...EMPTY };
     }
-    // 1) 指数行情（腾讯，一次批量）
+    // 1) 指数行情（腾讯，一次批量）。**没有腾讯码的条目跳过**：#3854 起候选池来自名录，
+    //    境外 / 中证专属码给不出腾讯码，空串送进去只会白查（还可能被当成非法码）。
+    const withTencent = indices.value.filter(i => i.tencentCode);
     const map = await fetchTencentIndexQuotes(
-      indices.value.map(i => i.tencentCode)
+      withTencent.map(i => i.tencentCode)
     );
-    for (const meta of indices.value) {
+    for (const meta of withTencent) {
       const q = map.get(meta.tencentCode);
       if (q)
         patchQuote(
@@ -147,12 +150,42 @@ export function useIndexBarQuotes(
           q.updateTime
         );
     }
-    // 2) 分时（东财，逐指数 best-effort；失败仅缺折线）
+    // 1b) 无腾讯码的条目走库内日频兜底（`/index-quotes/`，只读 index_daily，#3854）：
+    //     有收盘价与涨跌幅，没有分时；仍拿不到就保持 `—`，不编数。
+    const withoutTencent = indices.value.filter(i => !i.tencentCode);
+    if (withoutTencent.length) {
+      try {
+        const res = await fetchIndexQuotesBrief(
+          withoutTencent.map(i => i.detailSymbol)
+        );
+        const briefs = res?.data ?? {};
+        for (const meta of withoutTencent) {
+          const b = briefs[meta.detailSymbol];
+          if (!b) continue;
+          const prev =
+            b.change_pct === null || b.close <= 0
+              ? NaN
+              : b.close / (1 + b.change_pct / 100);
+          patchQuote(
+            meta,
+            b.close,
+            b.change_pct ?? NaN,
+            prev,
+            b.trade_date ?? ""
+          );
+        }
+      } catch {
+        // 兜底失败不弹错：顶栏显示 `—` 即可，配置页照常可用
+      }
+    }
+    // 2) 分时（东财，逐指数 best-effort；失败仅缺折线）。无 secid 的同样跳过。
     await Promise.all(
-      indices.value.map(async meta => {
-        const t = await fetchIntradayTrendBySecid(meta.secid);
-        if (t) quotes[meta.key].spark = t.points;
-      })
+      indices.value
+        .filter(meta => meta.secid)
+        .map(async meta => {
+          const t = await fetchIntradayTrendBySecid(meta.secid);
+          if (t) quotes[meta.key].spark = t.points;
+        })
     );
   }
 
