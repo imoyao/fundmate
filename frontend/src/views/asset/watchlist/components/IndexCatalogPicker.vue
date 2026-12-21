@@ -123,7 +123,7 @@ const {
 
   &:hover:not(:disabled) {
     color: var(--text-primary);
-    border-color: var(--border-strong, #d9d2c7);
+    background: var(--bg-hover, #f2ede8);
   }
 
   &:disabled {
