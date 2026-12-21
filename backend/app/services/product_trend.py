@@ -44,6 +44,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.data_sources import FUND_NAV_SOURCE_LABEL, data_source_label
+from app.core.symbol_utils import strip_exchange_prefix
 from app.domains.funds.models import AdvisorPortfolio, DailyWorth
 from app.domains.indices.models import IndexDaily
 from app.domains.price_history.models import PriceHistory
@@ -163,7 +164,8 @@ def _fetch_nav_series(db: Session, symbol: str, start: dt.date) -> List[Tuple[dt
     的是持有期间的真实涨幅，累计净值（分红不再投的近似复权序列）才诚实。此前本模块
     只用 ``unit_nav``，与同页「业绩与风险」卡（acc_nav）口径分裂，属 #2153 一类问题。
     """
-    code = symbol[3:] if symbol.startswith('OF.') else symbol
+    # 场外前缀 `OF.` 的剥离走唯一入口 `strip_exchange_prefix`（#1864）
+    code = strip_exchange_prefix(symbol)
     rows = (
         db.query(DailyWorth.date, DailyWorth.acc_nav, DailyWorth.unit_nav)
         .filter(DailyWorth.fund_code == code, DailyWorth.date >= start)
