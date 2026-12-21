@@ -7,6 +7,7 @@
 # #3733 任期切分收益增 tenure 1 条（新工具路由覆盖）→ 70；
 # ETF/指数数据连接器增 etf 8 条（每个新工具钉一条路由）→ 78；
 # 2026-12-19 自选语义拆家增 basic 2 条（完整清单 / 特别关注）→ 80）
+# 2026-12-20 组合清单增 basic 1 条（list_portfolios 路由）→ 81）
 # 注意：skill-01 的端到端命中需 `SKILLS_ENABLED=1` 且对应 Skill 包已入库（首批见 #3732）。
 #
 # 用法：pdm run python scripts/agent_eval.py [--tag <tag>] [--limit N] [--delay 秒] [--keep]
@@ -297,6 +298,13 @@ cases:
     turns: ['我的特别关注有哪些']
     tags: [basic]
     expect: { status: result, tool: list_watchlist }
+
+  - id: basic-23
+    # 组合清单（2026-12-20）：用户问「我有哪几个组合」必须先列清单；组合名只能来自这里，
+    # 不允许模型凭记忆编。真机事故（会话 58d779f5）是「只有全账户口径、没有组合维度」。
+    turns: ['我有哪几个投资组合？']
+    tags: [basic]
+    expect: { status: result, tool: list_portfolios }
 
   # ── multi：追问收敛（2，按最后一轮判定） ──
   - id: multi-01

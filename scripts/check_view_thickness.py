@@ -218,8 +218,14 @@ BASELINE: dict[str, dict[str, int]] = {
     # `max_func` 三项实测不动（2/0/39），唯 lines 277 → 343（+66 = 2 个端点 + as_of 解析器
     # 与哨兵）。**400 与 404 必须分开**：服务层用 `ValueError` 表达「组合不存在」，
     # 若把 as_of 解析也塞进同一个 try 里，拼错日期会显示成「组合没了」。
+    # 2026-12-21 D184 重取（**新增端点**，非放宽）：基金域加 `GET /funds/<code>/nav/resolve/`
+    # ——净值解析的唯一读入口（当日或之前最近一条）。视图侧只「解析 date + 非法日期 → 400/1001
+    # + 调服务 + 信封」，解析链（库内精确 / ≤date / 一次远程窗口）与载荷组装全在
+    # `services/fund_nav_resolve`，故 `orm_queries` / `commits` / `max_func` 三项实测不动（2/0/39），
+    # 唯 lines 343 → 366（+23 = 1 个端点含 docstring）。**取不到返回 data:null、绝不编价格**：
+    # 历史实现的 1.0 兜底把 1000 元记成 1000 份（006717 事故，见 decisions.md D184）。
     "backend/app/domains/funds/views.py": {
-        "lines": 343,
+        "lines": 366,
         "orm_queries": 2,
         "commits": 0,
         "max_func": 39,

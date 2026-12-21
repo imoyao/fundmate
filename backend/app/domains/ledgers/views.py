@@ -207,7 +207,7 @@ def list_ledgers():
         # 归属成员称谓映射（#1173）：一次查全量贴名字，避免逐账户 join
         member_names = member_name_map(db, get_family_id())
         # 摘要统计与账户级「累计盈亏」整体下沉到 ledger_summary_payload（视图只做 HTTP 编排）
-        result = build_ledger_list_items(db, get_family_id(), ledgers, last_used_map, member_names)
+        result = build_ledger_list_items(db, get_family_id(), ledgers, last_used_map, member_names, current_user_id())
         return jsonify({'data': result, 'message': 'ok'})
 
 

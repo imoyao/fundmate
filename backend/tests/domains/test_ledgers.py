@@ -2920,3 +2920,87 @@ class TestCashLikeSettleApi:
         )
 
         assert resp.status_code == 404
+
+
+class TestLedgerListSyncLink:
+    """账户卡片「上游同步」角标：`sync_link` 是**账户级事实**，不是连接器能力。
+
+    背景（2026-12-21）：账户列表页原先挂着一张「外部账户连接」卡，把 8 家连接器
+    全列出来（其中只有 2 家能对账 / 同步流水）。那张卡已删除，改成「绑过上游账户的
+    卡片才带角标」——判据必须是**具体账本的绑定**，而不是「该连接器支持同步」。
+    """
+
+    DEFAULT_USER_ID = 1
+
+    def _ledger(self, db, name='上游账户'):
+        ledger = Ledger(name=name, ledger_type='fund')
+        db.add(ledger)
+        db.commit()
+        return ledger
+
+    def _link(self, db, ledger_id, *, user_id=1, upstream='acc-001'):
+        from app.models.mcp_account_link import McpAccountLink
+
+        db.add(
+            McpAccountLink(
+                user_id=user_id,
+                provider='ttfund',
+                account_group='connector',
+                upstream_account_id=upstream,
+                ledger_id=ledger_id,
+                authority='upstream',
+            )
+        )
+        db.commit()
+
+    def _item(self, client, ledger_id):
+        items = client.get('/api/ledgers/').get_json()['data']
+        return next(item for item in items if item['id'] == ledger_id)
+
+    def test_unbound_ledger_has_null_sync_link(self, client, db):
+        """没绑上游的账户：`sync_link` 是 None（前端据此不渲染角标）。"""
+        ledger = self._ledger(db, name='手工记账')
+
+        assert self._item(client, ledger.id)['sync_link'] is None
+
+    def test_bound_ledger_carries_provider_and_account(self, client, db):
+        """绑定后下发上游服务名 + 账户 id + 组中文名；没同步过时时刻为 None。"""
+        ledger = self._ledger(db)
+        self._link(db, ledger.id, upstream='acc-001')
+
+        link = self._item(client, ledger.id)['sync_link']
+        assert link['provider'] == 'ttfund'
+        assert link['provider_name'] == '天天基金'
+        assert link['group'] == 'connector'
+        assert link['group_label'] == '连接器账户'
+        assert link['upstream_account_id'] == 'acc-001'
+        # 没有同步审计行 ⇒ 不能编造一个「上次同步」
+        assert link['last_synced_at'] is None
+
+    def test_last_synced_at_reads_newest_statement(self, client, db):
+        """有同步审计时回显最近一次的 created_at（ISO 串）。"""
+        from app.models.mcp_sync_audit import McpSyncAudit
+
+        ledger = self._ledger(db)
+        self._link(db, ledger.id)
+        db.add(
+            McpSyncAudit(
+                user_id=self.DEFAULT_USER_ID,
+                provider='ttfund',
+                tool='ACCOUNT_HOLDING',
+                confidence='high',
+                summary_json='{"total_asset": 100000}',
+                ledger_id=ledger.id,
+                upstream_account_id='acc-001',
+            )
+        )
+        db.commit()
+
+        assert self._item(client, ledger.id)['sync_link']['last_synced_at'] is not None
+
+    def test_sync_link_is_scoped_to_current_user(self, client, db):
+        """别人绑定的上游账户不得出现在当前用户的列表里（绑定是用户私有事实）。"""
+        ledger = self._ledger(db, name='别人的上游账户')
+        self._link(db, ledger.id, user_id=2)
+
+        assert self._item(client, ledger.id)['sync_link'] is None

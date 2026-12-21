@@ -61,8 +61,17 @@ describe("汇总条 · 取数", () => {
   });
 
   it("筛选变化 / 首次进入 / 行内编辑保存后都会重取", () => {
+    // #3865：resetAndFetch 把「重取」委托给 reloadKeepPage（外部导航复用，不重置页码）。
+    // 两层断言合起来 = 筛选变化仍会重取汇总，验证力度不降。
     expect(
       fnBody(pageScript, "const resetAndFetch", "const onFilterChange")
+    ).toContain("reloadKeepPage()");
+    expect(
+      fnBody(
+        pageScript,
+        "const reloadKeepPage = () => {",
+        "const resetAndFetch"
+      )
     ).toContain("fetchSummary()");
     expect(fnBody(pageScript, "onMounted", "<\/script>")).toContain(
       "fetchSummary()"

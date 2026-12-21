@@ -49,9 +49,8 @@
         >
           导入交割单
         </el-button>
-      </div>
-      <!-- 次级入口：有真实待办时导入不占主 CTA，改为文字链常驻（全空态主 CTA 已是导入） -->
-      <div class="recon-action-hero__shortcuts">
+        <!-- 次级入口：有真实待办时导入不占主 CTA，改为同行文字链
+             （全空态主 CTA 已是导入，故此处不重复）。不新起一行——web 右侧放得下且更顺手。 -->
         <button
           v-if="readyCount > 0 || judgeCount > 0"
           type="button"
@@ -145,13 +144,6 @@ const emit = defineEmits<{
   color: var(--text-secondary);
 }
 
-.recon-action-hero__shortcuts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  margin-top: var(--space-2);
-}
-
 .recon-action-hero__shortcut,
 .recon-action-hero__judge-link {
   padding: 0;
@@ -162,6 +154,12 @@ const emit = defineEmits<{
   background: transparent;
   border: none;
   border-bottom: 1px dashed currentcolor;
+}
+
+/* 并入 __main 后与 CTA 同一基线组，避免虚线下划线随 baseline 抬高 */
+.recon-action-hero__shortcut {
+  flex: none;
+  align-self: center;
 }
 
 .recon-action-hero__shortcut:hover,

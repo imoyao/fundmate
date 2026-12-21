@@ -64,7 +64,13 @@ describe("createFormatGuides", () => {
 
   it("关键文案锚定（防搬运手滑改写）", () => {
     const guides = createFormatGuides();
-    expect(guides.alipay_pdf.tips.join("\n")).toContain("基金交易明细");
+    expect(guides.alipay_pdf.tips.join("\n")).toContain(
+      "理财资产证明和交易明细"
+    );
+    // 官方给的两条边界（在途资产 / 5 年期限）是用户判断「为什么这次导出少了几笔、
+    // 更早的记录为什么导不出来」的唯一依据，被顺手删掉就会变成猜谜，故一并锚定。
+    expect(guides.alipay_pdf.tips.join("\n")).toContain("在途资产");
+    expect(guides.alipay_pdf.tips.join("\n")).toContain("5 年");
     expect(guides.ths.tips.join("\n")).toContain("制表符分隔的文本文件");
     expect(guides.cms_stock.tips.join("\n")).toContain("制表符文本");
     expect(guides.standard_fund.tips.join("\n")).toContain("红利再投资");

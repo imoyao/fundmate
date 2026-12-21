@@ -266,11 +266,13 @@ describe("describeError", () => {
   });
 
   it("其余一律「请求失败」兜底", () => {
-    expect(describeError({ response: { status: 500 } })).toBe(
-      "请求失败，请稍后重试。"
+    // #3859：兜底文案在核心提示后追加了「问题已保留在输入框…可直接重发」，
+    // 故断言核心前缀（不再精确绑定尾句），文案后续微调不误红
+    expect(describeError({ response: { status: 500 } })).toMatch(
+      /^请求失败，请稍后重试。/
     );
-    expect(describeError(new Error("boom"))).toBe("请求失败，请稍后重试。");
-    expect(describeError(undefined)).toBe("请求失败，请稍后重试。");
+    expect(describeError(new Error("boom"))).toMatch(/^请求失败，请稍后重试。/);
+    expect(describeError(undefined)).toMatch(/^请求失败，请稍后重试。/);
   });
 });
 

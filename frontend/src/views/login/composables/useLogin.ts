@@ -1,4 +1,4 @@
-import { useRouter } from "vue-router";
+import { useRouter, useRoute } from "vue-router";
 import { message } from "@/utils/message";
 import { nextTick, ref, reactive, computed } from "vue";
 import { debounce } from "@pureadmin/utils";
@@ -10,6 +10,7 @@ import { ensureLocalProfile, resolveIdentifier } from "@/api/auth";
 import { toAuthErrorMessage } from "@/utils/authError";
 import { textLength } from "@/utils/textLength";
 import { buildAppUrl, DOCS_SITE_URL } from "@/utils/appUrl";
+import { safeRedirect } from "@/utils/safeRedirect";
 
 /**
  * 登录 / 注册页状态单体（#980 P1-C 结构拆分）：
@@ -20,6 +21,7 @@ import { buildAppUrl, DOCS_SITE_URL } from "@/utils/appUrl";
  */
 export function useLogin() {
   const router = useRouter();
+  const route = useRoute();
   const loading = ref(false);
   const disabled = ref(false);
   const githubLoading = ref(false);
@@ -300,7 +302,9 @@ export function useLogin() {
 
           message("登录成功", { type: "success" });
           await initRouter();
-          router.push("/welcome");
+          // #3863：优先回到登录前所在页（守卫/forceLogout 写入的 redirect），
+          // 经 safeRedirect 校验防开放重定向；无合法来源才回 /welcome。
+          router.push(safeRedirect(route.query.redirect) ?? "/welcome");
         }
       } catch (err) {
         message(toAuthErrorMessage(err), { type: "error" });

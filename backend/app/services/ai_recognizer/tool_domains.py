@@ -28,13 +28,15 @@ from app.services.ai_recognizer.tools_connector import CONNECTOR_TOOLS
 from app.services.ai_recognizer.tools_etf import ETF_TOOLS
 from app.services.ai_recognizer.tools_mcp import MCP_TOOLS
 
-#: 常驻工具（不参与域判断）：账户总览 + 组合绩效，任何提问都保留。
+#: 常驻工具（不参与域判断）：账户总览 + 组合（含组合清单），任何提问都保留。
 CORE_TOOLS: Tuple[str, ...] = (
     'get_assets_overview',
     'get_portfolio_performance',
     # 标的解析：模型缺标的（用户只给名称）时**唯一**的正解入口。必须常驻——
     # 若跟着域预筛走，恰恰在「不知道问的是哪只基金」的轮次里看不见它（#3743 同族）。
     'resolve_target',
+    # 组合清单：组合名的唯一来源（2026-12-20 真机，用户问「我的组合」不能凭记忆编）。
+    'list_portfolios',
 )
 
 #: 域 → 该域工具。域内工具只在命中该域时装载。
@@ -135,8 +137,9 @@ DOMAIN_LABELS: Dict[str, str] = {
 TOOL_LABELS: Dict[str, str] = {
     # 常驻
     'get_assets_overview': '资产总览（含总盈亏）',
-    'get_portfolio_performance': '组合收益（XIRR）',
+    'get_portfolio_performance': '组合收益（年化 / 累计）',
     'resolve_target': '标的解析（名称→代码）',
+    'list_portfolios': '我的组合清单',
     # 账户
     'get_portfolio_vs_benchmark': '基准对比',
     'list_position_pnl': '持仓盈亏明细',

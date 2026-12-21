@@ -105,7 +105,10 @@ export function usePositionSubmit() {
         venue: body.venue || venueOfAssetType(body.type),
         import_hash: idempotencyKey.value
       });
-      ElMessage.success("记账成功");
+      // #3871：成功提示带对象（标的），不再只说「记账成功」
+      ElMessage.success(
+        body.symbol ? `已记账「${body.symbol}」，持仓已更新` : "记账成功"
+      );
       emitter.emit("refresh-ledger-data");
       idempotencyKey.value = "";
       return true;

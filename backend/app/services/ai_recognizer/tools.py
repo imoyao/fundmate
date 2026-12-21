@@ -27,7 +27,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.ledgers.visibility import restrict_visible
 from app.domains.positions.models import Position
 from app.domains.transactions.dates import earliest_confirm_day
-from app.services.ai_recognizer import position_pnl, time_scope, tool_arg_normalizer, tool_errors
+from app.services.ai_recognizer import position_pnl, time_scope, tool_arg_normalizer, tool_context, tool_errors
 from app.services.ai_recognizer.tool_session import tool_session as _tool_session
 from app.services.ai_recognizer.tool_visibility import is_agent_visible
 from app.services.ai_recognizer.tools_domain import install_domain_tools
@@ -38,7 +38,6 @@ from app.services.analytics.trading_behavior import build_trading_behavior
 from app.services.bias.constants import BENCHMARK_INDICES
 from app.services.common.position_scope import active_holdings
 from app.services.nav_service import NavService
-from app.services.performance.calculators import calculate_portfolio_xirr
 from app.services.pnl.pnl_calendar import compute_range_attribution
 from app.services.summary_service import get_summary_data
 from app.services.thermometer.service import TemperatureService
@@ -53,58 +52,14 @@ def register_tool(name: str, func: Callable) -> None:
     _FUNCTION_MAP[name] = func
 
 
-# ── P1：服务端权威上下文 ────────────────────────────────────────────────────
-#: 服务端**内部**上下文键：不进任何工具的 schema（模型看不到、也传不进来），
-#: 由 ``apply_server_context`` 强制注入、校验时放行。
-#: 不进 schema：``visible_ledger_ids``/``user_id`` 是授权结果，模型若能填就等于自己发牌
-#: （user_id 决定第三方 skill 用谁的凭证、烧谁额度，2026-12-16）；单独成集合是为校验放行。
-_INTERNAL_CTX_KEYS = frozenset({'visible_ledger_ids', 'user_id'})
-
-
-def apply_server_context(tool_name: str, params: dict, server_ctx: dict) -> dict:
-    """服务端权威值覆盖候选参数（schema 声明键 + 内部键）；返回新 dict。
-    安全红线：内部键（``visible_ledger_ids``/``user_id``）只认 server_ctx——先剔除
-    候选里模型伪造的值再注入，否则伪造 user_id 就能借别人的凭证/额度（2026-12-16）。"""
-    meta = next((t for t in TOOLS_METADATA if t['name'] == tool_name), None)
-    if not meta:
-        return params  # 未知工具：原样交给 _validate_params 报「未知工具」
-    props = meta['parameters'].get('properties', {})
-    merged = dict(params)
-    for key in _INTERNAL_CTX_KEYS:
-        merged.pop(key, None)  # 内部键不进 schema；伪造值一律剔除
-        if server_ctx and key in server_ctx:
-            merged[key] = server_ctx[key]
-    if server_ctx:
-        merged.update({k: v for k, v in server_ctx.items() if k in props})
-    return merged
-
-
-def _server_family_id(params: dict) -> int:
-    """取注入后的 family_id；缺省回退 1（与 core.auth.get_family_id 口径一致）。"""
-    try:
-        return int(params.get('family_id') or 1)
-    except (TypeError, ValueError):
-        return 1
-
-
-def _server_visible_ids(params: dict):
-    """取注入后的可见账户集合；``None`` = 该路径没有身份上下文（不做可见性筛）.
-
-    ``None`` 与空集的语义**必须**分开：空集是「这个用户一个账户都看不见」（真有可能，
-    比如未登录且没有任何 shared 账户），此时应当什么都不返回；``None`` 是「判定不出主体」
-    （MCP stdio 本地单用户、离线脚本），此时与改造前逐字一致。
-
-    为什么缺键时选择「不筛」而不是「全部挡掉」：agent 的入口有两条，HTTP 路径必注入
-    （``domains/agent/views.py``），MCP 路径只有 ``family_id`` 环境变量、没有用户身份。
-    若把缺键读成空集，本地 MCP 的 agent 会突然什么数据都拿不到——那是故障不是安全。
-    """
-    value = params.get('visible_ledger_ids')
-    if value is None:
-        return None
-    try:
-        return {int(v) for v in value}
-    except (TypeError, ValueError):
-        return None
+# ── P1：服务端权威上下文（实现已拆到 tool_context，见该模块 docstring）──────
+# 下面四个别名是本模块对外的**兼容 re-export**，不是第二份实现：
+# 框架契约表按 ``'tools._INTERNAL_CTX_KEYS'`` / ``'tools.apply_server_context'`` 解析，
+# 测试也按 ``tools_mod._server_visible_ids`` 取用。改口径只改 tool_context。
+_INTERNAL_CTX_KEYS = tool_context._INTERNAL_CTX_KEYS
+apply_server_context = tool_context.apply_server_context
+_server_family_id = tool_context.server_family_id
+_server_visible_ids = tool_context.server_visible_ids
 
 
 def _jsonable(value: Any) -> Any:
@@ -127,22 +82,6 @@ def _tool_get_assets_overview(params: dict) -> dict:
     """家庭资产总览：总资产 / 负债 / 净资产 / 已实现与未实现盈亏（元）。"""
     with _tool_session() as db:
         return get_summary_data(db, family_id=_server_family_id(params), visible_ids=_server_visible_ids(params))
-
-
-def _tool_get_portfolio_performance(params: dict) -> dict:
-    """组合年化收益 XIRR：投入 / 市值 / 总收益（元，可见账户口径）。
-
-    传 `visible_ids` 后是「可见账户构成的子组合」的 XIRR：流水与市值同集合收窄，
-    分子分母不错配。它**不是**双口径指标——不附带家庭对照，因为部分可见下两套
-    现金流分期不可比（D127）。
-    """
-    with _tool_session() as db:
-        return calculate_portfolio_xirr(
-            db,
-            family_id=_server_family_id(params),
-            include_cash_equivalents=bool(params.get('include_cash_equivalents', False)),
-            visible_ids=_server_visible_ids(params),
-        )
 
 
 def _tool_list_position_pnl(params: dict) -> dict:
@@ -366,7 +305,6 @@ def _tool_get_rebalance_reference(params: dict) -> dict:
 
 
 register_tool('get_assets_overview', _tool_get_assets_overview)
-register_tool('get_portfolio_performance', _tool_get_portfolio_performance)
 register_tool('get_portfolio_vs_benchmark', _tool_get_portfolio_vs_benchmark)
 register_tool('list_position_pnl', _tool_list_position_pnl)
 register_tool('get_trading_behavior', _tool_get_trading_behavior)
@@ -393,27 +331,6 @@ TOOLS_METADATA = [
                 'family_id': {
                     'type': 'integer',
                     'description': '家庭 id（服务端自动注入，调用方无需提供）',
-                },
-            },
-        },
-    },
-    {
-        'name': 'get_portfolio_performance',
-        'description': '计算投资组合的**全期**年化收益率 XIRR（总投入/当前市值/总收益）。问「赚了多少」「年化多少」'
-        '「总共赚了多少」时使用。**本工具不接受日期区间**（无 start_date/end_date），只算全期；'
-        '问「近 3 个月 / 近半年 / 今年以来」的区间收益一律用 get_portfolio_vs_benchmark（它才有区间参数），'
-        '不要用本工具硬答成全期。问「有多少资产 / 净资产」用 get_assets_overview（资产存量，非收益口径）。'
-        '统计范围是当前账号有权查看的账户（私有账户不计入），叙述时说「你的」而不是「全家的」',
-        'parameters': {
-            'type': 'object',
-            'properties': {
-                'family_id': {
-                    'type': 'integer',
-                    'description': '家庭 id（服务端自动注入，调用方无需提供）',
-                },
-                'include_cash_equivalents': {
-                    'type': 'boolean',
-                    'description': '是否把现金/货基/逆回购并入分母，默认 false（仅投资类资产）',
                 },
             },
         },

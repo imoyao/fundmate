@@ -40,8 +40,17 @@
       </div>
     </div>
 
-    <!-- 总览大卡片（含资产大类构成柱状图） -->
+    <!-- 总览大卡片（含资产大类构成柱状图）；#3862：汇总失败整卡换错误态，不显示 0 -->
+    <ErrorState
+      v-if="summaryError"
+      class="mb-6"
+      kind="error"
+      message="资产汇总加载失败"
+      hint="点击右上「刷新」重试"
+      @retry="fetchData"
+    />
     <OverviewSummaryCard
+      v-else
       class="mb-6"
       :total-assets="totalAssets"
       :total-liabilities="totalLiabilities"
@@ -71,7 +80,18 @@
           aria-label="资产构成流向展示口径"
         />
       </div>
-      <SankeyChart :data="sankeyData" :display-mode="sankeyDisplayMode" />
+      <ErrorState
+        v-if="sankeyError"
+        kind="error"
+        message="资产构成流向加载失败"
+        hint="点击右上「刷新」重试"
+        @retry="fetchData"
+      />
+      <SankeyChart
+        v-else
+        :data="sankeyData"
+        :display-mode="sankeyDisplayMode"
+      />
     </div>
 
     <!-- 基金风格分布（#2628）：家庭级、按持仓市值加权；无箱体的持仓进「未覆盖」不补 0 -->
@@ -134,9 +154,9 @@
 
 <script setup lang="ts">
 import type { SankeyPayload, SummaryPayload } from "./panoramaTypes";
-import { errorMessageOf } from "@/utils/errorMessage";
 import { ref, onMounted } from "vue";
 import { IconifyIconOffline } from "@/components/ReIcon";
+import ErrorState from "@/components/ErrorState/index.vue";
 import SankeyChart from "@/components/Charts/SankeyChart.vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import OverviewSummaryCard from "./components/OverviewSummaryCard.vue";
@@ -154,7 +174,6 @@ import {
   type AssetSnapshotItem,
   type DistributionsData
 } from "@/api/summary";
-import { ElMessage } from "element-plus";
 
 defineOptions({ name: "AssetPanorama" });
 
@@ -173,6 +192,10 @@ const sankeyData = ref<{ nodes: unknown[]; links: unknown[] }>({
 const loading = ref(false);
 // 最新资产快照（惰性记录 + 同比展示）；积累期无历史时相关字段为 null
 const latestSnapshot = ref<AssetSnapshotItem | null>(null);
+/** 汇总失败（#3862）：整卡换错误态，金额不再渲染成 0 误导资产判断 */
+const summaryError = ref(false);
+/** 桑基失败（#3862）：只让流向块进错误态，其余区块照常 */
+const sankeyError = ref(false);
 
 /** 桑基图展示口径；选项数组显式标注取值类型，供 SegmentedControl 泛型推断（否则数组字面量会把 value 拓宽成 string） */
 type SankeyDisplayMode = "amount" | "percent" | "hidden";
@@ -195,35 +218,51 @@ const detailViewOptions = [
 
 async function fetchData() {
   loading.value = true;
-  try {
-    const [sumRes, sankeyRes, distRes, snapRes] = await Promise.all([
-      getSummary(),
-      getSankeyData(),
-      getDistributions(),
-      getSnapshots()
-    ]);
+  summaryError.value = false;
+  sankeyError.value = false;
+  // #3862：allSettled 让四个接口互不拖累——任一失败只让对应区块进错误态，
+  // 不再整体 catch 后把其余区块渲染成初始 0 / 空。
+  const [sumR, sankeyR, distR, snapR] = await Promise.allSettled([
+    getSummary(),
+    getSankeyData(),
+    getDistributions(),
+    getSnapshots()
+  ]);
 
-    let sankeyRaw: SankeyPayload = {};
-    const sankData = (sankeyRes as { data?: unknown } | null)?.data;
-    sankeyRaw =
+  // 汇总：失败不把金额写成 0，整卡换错误态（净资产 0 会误导资产判断）
+  if (sumR.status === "fulfilled") {
+    const summary = (sumR.value as { data?: SummaryPayload } | null)?.data;
+    totalAssets.value = summary?.total_assets_cny ?? 0;
+    totalLiabilities.value = summary?.total_liabilities_cny ?? 0;
+    netAssets.value = summary?.net_assets_cny ?? 0;
+    totalPnl.value = summary?.total_pnl_cny ?? 0;
+  } else {
+    summaryError.value = true;
+  }
+
+  // 桑基：独立错误态
+  if (sankeyR.status === "fulfilled") {
+    const sankData = (sankeyR.value as { data?: unknown } | null)?.data;
+    const sankeyRaw: SankeyPayload =
       sankData && typeof sankData === "object"
         ? (sankData as SankeyPayload)
         : {};
-    const summary = (sumRes as { data?: SummaryPayload } | null)?.data;
-
-    totalAssets.value = summary?.total_assets_cny || 0;
-    totalLiabilities.value = summary?.total_liabilities_cny || 0;
-    netAssets.value = summary?.net_assets_cny || 0;
-    totalPnl.value = summary?.total_pnl_cny || 0;
-    distributions.value = distRes?.data ?? null;
     sankeyData.value = {
       nodes: sankeyRaw.nodes || [],
       links: sankeyRaw.links || []
     };
+  } else {
+    sankeyError.value = true;
+  }
 
-    // 快照列表升序，取最后一条作为最新同比基准
+  // 分布 / 快照：失败降级为 null（非致命），多维表格与同比退化为空而非报错
+  distributions.value =
+    distR.status === "fulfilled"
+      ? ((distR.value as { data?: DistributionsData } | null)?.data ?? null)
+      : null;
+  if (snapR.status === "fulfilled") {
     const snapRaw = (
-      snapRes as {
+      snapR.value as {
         data?: AssetSnapshotItem[] | { data?: AssetSnapshotItem[] };
       } | null
     )?.data;
@@ -231,11 +270,11 @@ async function fetchData() {
       ? snapRaw
       : snapRaw?.data || [];
     latestSnapshot.value = snapList[snapList.length - 1] || null;
-  } catch (e) {
-    ElMessage.error(errorMessageOf(e) || "加载失败");
-  } finally {
-    loading.value = false;
+  } else {
+    latestSnapshot.value = null;
   }
+
+  loading.value = false;
 }
 
 onMounted(() => {

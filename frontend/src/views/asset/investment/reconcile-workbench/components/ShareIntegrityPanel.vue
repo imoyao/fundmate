@@ -81,18 +81,8 @@
             >
           </p>
 
-          <ul v-if="item.adjustment_txns.length" class="share-integrity__txns">
-            <li
-              v-for="txn in item.adjustment_txns"
-              :key="txn.id"
-              class="share-integrity__txn"
-            >
-              #{{ txn.id }} {{ txnTypeLabel(txn.txn_type) }}
-              {{ reconQuantity(txn.quantity) }} ·
-              {{ txn.trade_date || "日期未记录" }}
-            </li>
-          </ul>
-
+          <!-- 流水不在卡片内铺行（几十笔会成流水墙）：只给「含 N 笔」计数，
+               完整流水点「去核对补录流水」进就地抽屉看（评审稿 §2.1：列表要密度、抽屉要完整）。 -->
           <p class="share-integrity__hint">{{ item.remedy.hint }}</p>
 
           <div class="share-integrity__actions">
@@ -153,13 +143,6 @@ const emit = defineEmits<{
 
 /** 默认折叠成一行，展开后保留逐条「去核对流水」动作 */
 const open = ref(false);
-
-/** 补录流水只有买/卖两种来源（对账补录的现金类不走份额），其余原样显示代码。 */
-function txnTypeLabel(txnType: string): string {
-  if (txnType === "sell") return "卖出";
-  if (txnType === "buy") return "买入";
-  return txnType;
-}
 </script>
 
 <style scoped>
@@ -272,14 +255,6 @@ function txnTypeLabel(txnType: string): string {
 .share-integrity__nums b {
   font-weight: 600;
   color: var(--text-primary);
-}
-
-.share-integrity__txns {
-  padding-left: var(--space-3);
-  margin: 0;
-  font-size: var(--text-label);
-  color: var(--text-secondary);
-  list-style: disc;
 }
 
 .share-integrity__actions {

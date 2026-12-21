@@ -345,6 +345,11 @@ NEW_FILE_LIMITS = {
 #   orchestrator_parse 557→560、parsers/standard 317→320（未来日期校验改判交易日）；
 #   `importer/candidates.py` 96→120，但 **max_func 52→49、max_cc 21→15 双降**：新增
 #   `_confirm_day` 把「缺确认日按 T+1 推算」从主流程摘出，主函数反而更短。
+# 2026-12-21 D184（基金净值「解析不出」不许编 1.0）实测回写，方向是**收紧**：
+# `position_buy_command.py` 697→665 —— 「净值缺失先记账」的定价规则整段下沉到新文件
+# `services/fund_nav_resolve.py`（走 NEW_FILE_LIMITS），主文件只留一行调用；
+# `xalpha_adapter.py` 557（未增）—— 区间取数没有加进它，正是因为该文件已在冻结基线内、
+# 只减不增，加一个方法就得靠压别的适配器逻辑来抵，代价大于把这点职责放进新文件。
 # 2026-11-30 D139（导入回放不再套「申报」整手规则 + 科创板前缀 + 沪市 LOF 归类）实测回写：
 # symbol_utils.py 478→484（`derive_security_type` / `_get_asset_type` 补 50xxxx=场内基金，
 # 两处注释说明号段由来），trading.py 140→147 / max_func 28→34（`_get_rule` 先
@@ -618,6 +623,29 @@ NEW_FILE_LIMITS = {
 #   三处证券查询各加形态归一（读取端兼容 HK00700 ↔ 00700.HK）。
 # - sync/jobs/price_history_job.py 563→570：_get_security_map 归一查询、键回填目标池形态。
 # 其余维度（max_func / max_cc）未变。
+# 2026-12-20 组合维度 + 域外拦截（真机会话 58d779f5 / 371dbb26）按 `--report` 回写五项，
+# 三项收紧、两项真实增长，理由留痕：
+# - **收紧** `ai_recognizer/tools.py` 696→613（max_func 99 / max_cc 17 未变）：`get_portfolio_performance`
+#   的入参（组合维度）、实现与元数据整体下沉到新文件 `tools_portfolio.py`（244/49/17，走
+#   NEW_FILE_LIMITS）；P1 服务端上下文（`_INTERNAL_CTX_KEYS` / `apply_server_context` /
+#   `_server_family_id` / `_server_visible_ids`）整体下沉到 `tool_context.py`（91/20/10），
+#   tools.py 只留四个兼容 re-export（`framework_contract` 与测试按这些名字解析）。
+#   为什么必须下沉：「组合清单 + 按组合算 XIRR」在冻结文件里加不下，且可见性三态语义
+#   抄第二份必漂（D127）。
+# - `ai_recognizer/agent_loop.py` 的追问出口：空正文兜底沿用 dev #3830 的
+#   `fallback_replies.clarify_content`（不另起第二份话术），只在其外包一层
+#   `agent_prose_labels.humanize`——追问正文同样不许漏 XIRR / net_invested。
+#   验收走 `test_agent_prose_labels.test_clarify_outlet_humanizes_inner_identifiers`。
+# - `ai_recognizer/registry.py` 98→102（max_func 9 / max_cc 4 未变）：新增域外类别的路由登记
+#   （`CATEGORY_OUT_OF_SCOPE → ROUTE_STANDARD_REPLY`）——「凡路由到标准话术的类别都必须有
+#   非空话术」这条一致性判据对它同样成立，不能靠「反正 check_input 已经拦了」省略。
+# - `ai_recognizer/safety/__init__.py` 52→56（0/0）：导出新类别与话术（包根是唯一公开入口）。
+# - `ai_recognizer/safety/intent_guard.py` 203→256 / max_func 26→**30** / max_cc 11→**12**：
+#   新增域外（编程求助）线索与硬拦。这是**真实规则增长**，不是放宽阈值：域外提问不命中
+#   任何工具域 ⇒ 预筛 fail-open 装全量清单（实测决策 prompt 30891 字符 ≈ 18k tokens/次），
+#   而答案必然「不支持」；两条线索（编程语言名 / 求助句型）刻意窄，避免误伤「基金代码」。
+#   max_cc +1 是 `check_input` 新增的早退分支；max_func +4 是 `classify` 的域外前置判断
+#   与说明。两条新判据都由 `test_safety_intent_guard.py` 的正反用例钉住。
 BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/__init__.py": {'lines': 4, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/adapters/__init__.py": {'lines': 14, 'max_func': 0, 'max_cc': 0},
@@ -676,7 +704,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # ⇒ 964→963（收紧）；还原逻辑下沉新模块 `loop_guard_recovery.py`，本体不增函数。
     # 2026-12-20 #3830 兜底话术下沉 `fallback_replies.py`：替换 3 处调用 + 1 行 import，
     # 同步压掉失败出口 2 行注释 ⇒ lines 963 不变；`_decide_and_execute` 少 2 行 ⇒ max_func 97→95。
-    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 963, 'max_func': 95, 'max_cc': 14},
+    # 组合叙事口径：追问出口多 2 行注释 + 1 行 import，改调 humanize(fallback_replies...)；
+    # 最终基线由 `--report` 回写，不手填。
+    "backend/app/services/ai_recognizer/agent_loop.py": {'lines': 966, 'max_func': 95, 'max_cc': 14},
     "backend/app/services/ai_recognizer/base.py": {'lines': 133, 'max_func': 20, 'max_cc': 10},
     "backend/app/services/ai_recognizer/cancellation.py": {'lines': 167, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/ai_recognizer/catalog.py": {'lines': 35, 'max_func': 6, 'max_cc': 2},
@@ -695,9 +725,9 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/ai_recognizer/recognizers/holding_recognizer.py": {'lines': 42, 'max_func': 3, 'max_cc': 1},
     "backend/app/services/ai_recognizer/recognizers/txn_recognizer.py": {'lines': 42, 'max_func': 3, 'max_cc': 1},
     "backend/app/services/ai_recognizer/recognizers/watchlist_recognizer.py": {'lines': 63, 'max_func': 9, 'max_cc': 5},
-    "backend/app/services/ai_recognizer/registry.py": {'lines': 98, 'max_func': 9, 'max_cc': 4},
-    "backend/app/services/ai_recognizer/safety/__init__.py": {'lines': 52, 'max_func': 0, 'max_cc': 0},
-    "backend/app/services/ai_recognizer/safety/intent_guard.py": {'lines': 203, 'max_func': 26, 'max_cc': 11},
+    "backend/app/services/ai_recognizer/registry.py": {'lines': 102, 'max_func': 9, 'max_cc': 4},
+    "backend/app/services/ai_recognizer/safety/__init__.py": {'lines': 56, 'max_func': 0, 'max_cc': 0},
+    "backend/app/services/ai_recognizer/safety/intent_guard.py": {'lines': 256, 'max_func': 30, 'max_cc': 12},
     "backend/app/services/ai_recognizer/safety/output_filter.py": {'lines': 217, 'max_func': 42, 'max_cc': 14},
     "backend/app/services/ai_recognizer/safety/repeat_tracker.py": {'lines': 114, 'max_func': 18, 'max_cc': 7},
     # 2026-12-04 持仓候选补 warnings 字段（名称-only 行要把「请补代码」带回前端）：
@@ -741,7 +771,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 调用/返回一致性校验/低置信标记/note 透出共 12 行），lines 684→696；规范化匹配与
     # 校验本体全部落在新文件 tool_arg_normalizer.py（311/37/14，走 NEW_FILE_LIMITS），
     # max_func 99 / max_cc 17 均未变。按 --report 实测回写。
-    "backend/app/services/ai_recognizer/tools.py": {'lines': 696, 'max_func': 99, 'max_cc': 17},
+    "backend/app/services/ai_recognizer/tools.py": {'lines': 613, 'max_func': 99, 'max_cc': 17},
     "backend/app/services/analytics/__init__.py": {'lines': 39, 'max_func': 0, 'max_cc': 0},
     # 2026-12-11 行为画像拆事件流：`compute_behavior_stats` 194 行 / cc62 → 49 / 11，
     # 事件消费（FIFO 配对 + 窗口计数）下沉 `analytics/behavior_events.py`
@@ -1071,7 +1101,13 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-14 账户页净值 N+1 修复按 --report 收紧一项：逐账户净值预热抽到
     # nav_prewarm.py（新文件走 NEW_FILE_LIMITS），本文件 81→65 / max_func 28→27，
     # 只减不增、非放宽阈值。
-    "backend/app/services/ledger/ledger_summary_payload.py": {'lines': 65, 'max_func': 27, 'max_cc': 3},
+    # 2026-12-21 账户卡片「上游同步」角标（账户列表页删除「外部连接器目录」卡）按
+    # `--report` 回写：65→72 / max_func 27→33 / max_cc 3→4。增量是「每请求一次」的
+    # 批量取绑定（`bindings_by_ledger`，两条 `in_`/`group by` 查询，非 N+1）与
+    # 逐项贴 `sync_link` 一行；查询本体落在新文件 `services/mcp/ledger_bindings.py`
+    # （90 行，走 NEW_FILE_LIMITS），本文件的编排职责没有扩大——`sync_link` 是账户级
+    # 事实（绑了哪个上游账户），与「摘要统计」同属列表装配的必要下发字段。
+    "backend/app/services/ledger/ledger_summary_payload.py": {'lines': 72, 'max_func': 33, 'max_cc': 4},
     # 2026-11-07 收紧（非放宽）：P0 派生上移 + 压注释 665→664；随后把「分组↔口径
     # 一致性守卫」抽到 services/ledger_category_guard.py（新文件走 NEW_FILE_LIMITS），
     # update_ledger 由 4 行分支收成 1 行调用 ⇒ 664→663 / 154→152 / 49→48。
@@ -1212,7 +1248,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 展开、压缩 NavService 注释块），max_cc 未变。只减不增。
     "backend/app/services/position_aggregation.py": {'lines': 607, 'max_func': 160, 'max_cc': 47},
     "backend/app/core/price_basis.py": {'lines': 84, 'max_func': 10, 'max_cc': 4},
-    "backend/app/services/position_buy_command.py": {'lines': 697, 'max_func': 79, 'max_cc': 11},
+    "backend/app/services/position_buy_command.py": {'lines': 665, 'max_func': 79, 'max_cc': 11},
     # 三期 D：/positions/ 接 `portfolio_id`（显式覆盖继承），247→257、max_func 127→135、
     # max_cc 18→19（+1 个 if）。归属条件仍只来自 portfolio_service.portfolio_position_conditions，
     # 没有新写第二条归属规则。

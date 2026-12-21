@@ -18,8 +18,11 @@
     </p>
     <template #footer>
       <el-button @click="emit('update:visible', false)">取消</el-button>
+      <!-- #3861：按钮带具体动作与范围（勾选连删持仓时写明条数），不用泛化动词 -->
       <el-button type="danger" :loading="loading" @click="handleConfirm">
-        确认删除
+        {{
+          deletePositions ? `删除账户及 ${positionCount} 项持仓` : "删除账户"
+        }}
       </el-button>
     </template>
   </el-dialog>
