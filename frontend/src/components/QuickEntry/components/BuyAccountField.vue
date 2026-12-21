@@ -39,7 +39,22 @@
     </div>
 
     <div
-      v-if="selectableLedgers.length === 0 && !showQuickAdd"
+      v-if="ledgersError && !showQuickAdd"
+      class="text-xs mt-1 flex items-center gap-2"
+      style="color: var(--color-danger-ink)"
+    >
+      <span>账户列表加载失败</span>
+      <el-button
+        link
+        size="small"
+        type="primary"
+        @click="emit('accounts-changed')"
+      >
+        重试
+      </el-button>
+    </div>
+    <div
+      v-else-if="selectableLedgers.length === 0 && !showQuickAdd"
       class="text-xs mt-1"
       style="color: var(--text-tertiary-ink)"
     >
@@ -103,12 +118,14 @@ const props = defineProps<{
   ledgers: LedgerItem[];
   /** 选中的账户 id */
   modelValue: number | null;
+  /** 账户列表加载失败（#3857）：置位时展示「加载失败 + 重试」而非「暂无账户」 */
+  ledgersError?: boolean;
 }>();
 const emit = defineEmits<{
   "update:modelValue": [value: number | null];
   /** 账户切换：父层据此重算手续费预设 */
   change: [];
-  /** 新建账户成功：父层需重新拉账户列表 */
+  /** 新建账户成功 / 加载失败点重试：父层重新拉账户列表 */
   "accounts-changed": [];
 }>();
 

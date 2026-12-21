@@ -83,11 +83,13 @@
             :positions="investmentPositions"
             :total="investmentTotal"
             :loading="investmentLoading"
+            :error="investmentError"
             :valuation="investmentValuation"
             :portfolios="portfolios"
             :resolve-portfolio="resolvePortfolioOf"
             @ask="askAbout"
             @reassign="reassignPosition"
+            @retry="retryInvestment"
           />
         </section>
 
@@ -211,6 +213,8 @@ const {
   investmentTotal,
   investmentPage,
   investmentLoading,
+  investmentError,
+  retryInvestment,
   cashLikeItems,
   cashLikeTotal,
   cashLikeLoading,

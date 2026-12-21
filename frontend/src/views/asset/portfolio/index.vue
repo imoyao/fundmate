@@ -39,6 +39,15 @@
       <p>加载中...</p>
     </div>
 
+    <!-- 错误态（#3857）：失败≠空，给原因与重试，不再与「暂无组合」共用文案 -->
+    <ErrorState
+      v-else-if="listError"
+      kind="error"
+      :message="listErrorMsg"
+      hint="请检查网络后重试"
+      @retry="fetchList"
+    />
+
     <!-- 空状态 -->
     <div
       v-else-if="portfolios.length === 0"
@@ -166,6 +175,7 @@ import { ref, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { IconifyIconOffline } from "@/components/ReIcon";
+import ErrorState from "@/components/ErrorState/index.vue";
 import { useTodayPnlGroups } from "@/composables/useTodayPnlGroups";
 import PortfolioCard from "@/views/asset/portfolio/components/PortfolioCard.vue";
 import {
@@ -200,6 +210,9 @@ async function loadBenchmarks() {
 
 const portfolios = ref<PortfolioItem[]>([]);
 const loading = ref(true);
+/** 加载失败标志（#3857）：失败≠空。列表为空只在成功且确实无组合时才是空态 */
+const listError = ref(false);
+const listErrorMsg = ref("");
 
 // D92 当日收益：一次请求拿全部组合的分组行，卡片按 id 查表，不一张卡发一次。
 // `excludes_unassigned` 为 true 时说明家庭里还有未归属持仓——按用户拍板，
@@ -266,6 +279,7 @@ async function handleDelete(id: number) {
 
 async function fetchList() {
   loading.value = true;
+  listError.value = false;
   try {
     const res = await getPortfolios();
     // 兼容不同响应格式
@@ -274,7 +288,10 @@ async function fetchList() {
     )?.data;
     portfolios.value = Array.isArray(raw) ? raw : (raw?.data ?? []);
   } catch (e) {
-    ElMessage.error("加载组合列表失败");
+    // #3857：失败不再保留空数组（会被读成「没有组合」诱导重复创建），
+    // 置错误态由模板渲染「加载失败 + 重试」；原因取自后端 message。
+    listError.value = true;
+    listErrorMsg.value = errorMessageOf(e) || "加载组合列表失败";
   } finally {
     loading.value = false;
   }

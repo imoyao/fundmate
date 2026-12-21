@@ -8,14 +8,14 @@
     class="flex flex-col gap-5"
   >
     <!-- 账户选择（可被外部隐藏） -->
-    <template v-if="!hideAccountSelect">
-      <BuyAccountField
-        v-model="form.ledger_id"
-        :ledgers="ledgers"
-        @change="onAccountSelected"
-        @accounts-changed="emit('accounts-changed')"
-      />
-    </template>
+    <BuyAccountField
+      v-if="!hideAccountSelect"
+      v-model="form.ledger_id"
+      :ledgers="ledgers"
+      :ledgers-error="ledgersError"
+      @change="onAccountSelected"
+      @accounts-changed="emit('accounts-changed')"
+    />
 
     <!-- 证券/基金搜索（绑定搜索原形，不随场所改写——改写 symbol 会让选中项匹配不到候选） -->
     <BuySecuritySearchField
@@ -172,6 +172,7 @@ import {
 // ── Props & Emits ──
 const props = defineProps<{
   ledgers: LedgerItem[];
+  ledgersError?: boolean; // 账户列表加载失败（#3857）：透传账户字段，区分失败与空
   hideAccountSelect?: boolean;
   defaultLedgerId?: number | null;
   /**

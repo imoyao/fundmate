@@ -28,15 +28,20 @@ export type QuickEntrySubmitOpType =
 export function useQuickEntry(opts?: { autoLoad?: boolean }) {
   const ledgers = ref<LedgerListItem[]>([]);
   const loading = ref(false);
+  /** 账户列表加载失败（#3857）：失败≠无账户，供选择字段区分「加载失败可重试」与「确实空」 */
+  const error = ref(false);
 
   async function loadLedgers() {
     loading.value = true;
+    error.value = false;
     try {
       const res = await getLedgers();
       // 后端信封 { data, message }，http 拦截器已剥到 body，故这里取一层 data
       ledgers.value = res.data ?? [];
     } catch {
+      // #3857：失败置错误态，不再静默成空数组（否则被读成「暂无账户」诱导去建重复账户）
       ledgers.value = [];
+      error.value = true;
     } finally {
       loading.value = false;
     }
@@ -44,7 +49,7 @@ export function useQuickEntry(opts?: { autoLoad?: boolean }) {
 
   if (opts?.autoLoad) loadLedgers();
 
-  return { ledgers, loading, loadLedgers };
+  return { ledgers, loading, error, loadLedgers };
 }
 
 export function useQuickEntrySubmit(

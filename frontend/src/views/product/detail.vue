@@ -2,12 +2,14 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import CardBlock from "@/components/CardBlock/index.vue";
+import ErrorState from "@/components/ErrorState/index.vue";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import PageSkeleton from "@/components/PageSkeleton/index.vue";
 import RealtimeEstimateToggle from "@/components/RealtimeEstimateToggle/index.vue";
 import { assetTypeLabel, useEnumLabels } from "@/composables/useEnumLabels";
 import { useRealtimeQuotes } from "@/composables/useRealtimeQuotes";
 import { resolveProduct, type ProductResolveResult } from "@/api/products";
+import { errorStatusOf } from "@/utils/errorMessage";
 import { isDetailAssetType, parseProductRef } from "@/utils/productIdentity";
 import PageTocMenu from "@/components/PageTocMenu/index.vue";
 import ProductDetailSections from "./components/ProductDetailSections.vue";
@@ -29,6 +31,8 @@ const loading = ref(false);
 const { showSkeleton, startSkeleton, settleSkeleton } = useSkeletonThreshold();
 const notFound = ref(false);
 const product = ref<ProductResolveResult | null>(null);
+/** 网络失败 / 超时（#3857）：与「未收录」区分，可重试；不写进 notFound 空态 */
+const loadError = ref(false);
 
 /** 区块容器（锚点扫描与 MutationObserver 的挂载点，见 useProductPageNav） */
 const pageMain = ref<HTMLElement>();
@@ -92,6 +96,7 @@ async function loadProduct() {
 
   loading.value = true;
   notFound.value = false;
+  loadError.value = false;
   startSkeleton(); // 阈值（铁律4）：>200ms 才点亮骨架屏，快请求跳过避免闪屏
   try {
     const { data } = await resolveProduct({
@@ -102,10 +107,15 @@ async function loadProduct() {
       asset_type: ref.assetType
     });
     product.value = data;
-  } catch {
-    // 404（未识别）或网络异常一律进空态，不白屏、不抛错
+  } catch (e) {
+    // #3857：区分「确实未收录」（404）与「网络/服务异常」（其余）。后者不能
+    // 说成「暂未被收录」——那会把一次网络抖动误导成产品下架。
     product.value = null;
-    notFound.value = true;
+    if (errorStatusOf(e) === 404) {
+      notFound.value = true;
+    } else {
+      loadError.value = true;
+    }
   } finally {
     settleSkeleton();
     loading.value = false;
@@ -167,6 +177,15 @@ watch(productRef, loadProduct, { immediate: true });
       :chart-cols="1"
       :table-rows="4"
     />
+
+    <CardBlock v-else-if="loadError" class="product-detail__empty">
+      <ErrorState
+        kind="error"
+        message="产品信息加载失败"
+        hint="可能是网络或服务异常，请重试"
+        @retry="loadProduct"
+      />
+    </CardBlock>
 
     <CardBlock v-else-if="notFound" class="product-detail__empty">
       <IconifyIconOffline icon="ep:search" class="product-detail__empty-icon" />
