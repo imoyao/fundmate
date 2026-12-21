@@ -346,13 +346,24 @@ export function describeError(e: unknown): string {
     message?: string;
     response?: { status?: number; data?: { message?: string } };
   };
-  if (isTimeout(e)) return "请求超时：精灵思考时间过长，请稍后重试。";
+  if (isTimeout(e))
+    return "请求超时：精灵思考时间过长，请稍后重试。问题已保留在输入框，账本数据未受影响，可直接重发。";
   const status = err?.response?.status;
   if (status === 401 || status === 403) return "";
   const backendMsg = err?.response?.data?.message;
-  if (status === 429) return backendMsg || "操作过于频繁，请稍后再试。";
-  if (status === 503) return backendMsg || "AI 服务暂时繁忙，请稍后重试。";
-  return backendMsg || "请求失败，请稍后重试。";
+  if (status === 429)
+    return (
+      backendMsg || "操作过于频繁，请稍后再试。问题已保留在输入框，可直接重发。"
+    );
+  if (status === 503)
+    return (
+      backendMsg ||
+      "AI 服务暂时繁忙，请稍后重试。问题已保留在输入框，账本数据未受影响，可直接重发。"
+    );
+  return (
+    backendMsg ||
+    "请求失败，请稍后重试。问题已保留在输入框，账本数据未受影响，可直接重发。"
+  );
 }
 
 /** 用户主动停止（abort 触发）——与超时 / 失败分流：停止不弹错误气泡（验收 1）
