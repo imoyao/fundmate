@@ -86,11 +86,18 @@
     >
       <!-- .form-controls-full：数字框 150px、日期框 220px 是 EP 写死的宽度，
            字段里的 w-full 会被无层样式压掉，统一在表单根上收口。 -->
-      <el-form :model="form" label-width="88px" class="form-controls-full">
-        <el-form-item label="组合名称" required>
+      <el-form
+        ref="formRef"
+        :model="form"
+        :rules="rules"
+        label-width="88px"
+        class="form-controls-full"
+      >
+        <el-form-item label="组合名称" prop="name" required>
           <!-- 重名由后端判定（同家庭未删除组合不允许同名，409 带具体名字）。
-               这里只做长度约束——把校验规则复制到前端必然与后端漂移。 -->
+               这里只做必填 + 长度约束——把重名规则复制到前端必然与后端漂移。 -->
           <el-input
+            ref="nameInputRef"
             v-model="form.name"
             placeholder="如：养老计划"
             maxlength="100"
@@ -141,14 +148,17 @@
             value-format="YYYY-MM-DD"
           />
         </el-form-item>
-        <el-form-item label="基准指数">
+        <el-form-item label="基准指数（可选）">
           <!-- #2685：选项来自后端 BENCHMARK_INDICES，不再硬编码（旧写死的 SPX 必降级） -->
+          <!-- #3867：失败≠空。加载失败给显式「重试」，不再静默空列表让用户以为不支持 -->
           <el-select
+            v-if="!benchmarkError"
             v-model="form.benchmark"
             class="w-full"
             clearable
             filterable
-            placeholder="选择基准指数"
+            :loading="benchmarkLoading"
+            :placeholder="benchmarkLoading ? '加载中…' : '选择基准指数'"
           >
             <el-option
               v-for="item in benchmarkOptions"
@@ -157,6 +167,12 @@
               :value="item.code"
             />
           </el-select>
+          <div v-else class="benchmark-load-error">
+            <span>基准指数加载失败</span>
+            <el-button link type="primary" class="ml-2" @click="loadBenchmarks">
+              重试
+            </el-button>
+          </div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -174,6 +190,7 @@ import { errorMessageOf } from "@/utils/errorMessage";
 import { ref, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
+import type { FormInstance, FormRules, InputInstance } from "element-plus";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import ErrorState from "@/components/ErrorState/index.vue";
 import { useTodayPnlGroups } from "@/composables/useTodayPnlGroups";
@@ -197,14 +214,22 @@ function openPortfolio(id: number) {
 
 /** 可选基准清单（#2685）：唯一出口是后端 `BENCHMARK_INDICES` */
 const benchmarkOptions = ref<BenchmarkOption[]>([]);
+/** #3867：加载中 / 失败两态，失败≠空——不再静默空下拉 */
+const benchmarkLoading = ref(false);
+const benchmarkError = ref(false);
 
 async function loadBenchmarks() {
   if (benchmarkOptions.value.length) return;
+  benchmarkLoading.value = true;
+  benchmarkError.value = false;
   try {
     const res = await getBenchmarks();
     benchmarkOptions.value = res.data ?? [];
   } catch {
     benchmarkOptions.value = [];
+    benchmarkError.value = true;
+  } finally {
+    benchmarkLoading.value = false;
   }
 }
 
@@ -221,6 +246,25 @@ const { byKey: todayPnlByPortfolio, data: portfolioTodayPnl } =
   useTodayPnlGroups({ dimension: "portfolio" });
 const dialogVisible = ref(false);
 const saving = ref(false);
+const formRef = ref<FormInstance>();
+const nameInputRef = ref<InputInstance>();
+
+/** #3867：必填校验绑到 form item；trim 后为空才算空（与提交口径一致）。
+ *  重名仍由后端 409 判定，前端不复制规则，避免两边漂移。 */
+const rules: FormRules = {
+  name: [
+    {
+      validator: (_rule, value, callback) => {
+        if (!value || !String(value).trim()) {
+          callback(new Error("请输入组合名称"));
+        } else {
+          callback();
+        }
+      },
+      trigger: "blur"
+    }
+  ]
+};
 
 const defaultForm = {
   name: "",
@@ -240,11 +284,14 @@ function openCreateDialog() {
 }
 
 async function handleSave() {
-  const name = form.value.name.trim();
-  if (!name) {
-    ElMessage.warning("请输入组合名称");
+  // #3867：校验失败定位到具体字段（EP 自动标红 + 滚动 + 聚焦），不再只弹 toast
+  const valid = await formRef.value?.validate().catch(() => false);
+  if (!valid) {
+    formRef.value?.scrollToField("name");
+    nameInputRef.value?.focus();
     return;
   }
+  const name = form.value.name.trim();
   saving.value = true;
   try {
     await createPortfolio({
@@ -317,6 +364,12 @@ onMounted(() => {
 /* 集合边界小字：次级墨色、既有字阶，不与卡片主数字抢层级 */
 .portfolio-page__hint {
   margin: 0 0 12px;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+/* #3867：基准加载失败态——错误文案 + 重试按钮，与「确实无选项」区分 */
+.benchmark-load-error {
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
 }
