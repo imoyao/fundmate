@@ -40,7 +40,7 @@
       <ShareIntegrityPanel
         v-if="shareItems.length > 0"
         :items="shareItems"
-        @go-transactions="goShareTransactions"
+        @go-transactions="openTrailDrawer"
         @clear="clearShareByBill"
       />
 
@@ -51,7 +51,7 @@
         :items="dividendEvidenceItems"
         :recompute-logs="dividendRecomputeLogs"
         :busy-ids="dividendBusyIds"
-        @go-transactions="goDividendTransactions"
+        @go-transactions="openTrailDrawer"
         @recompute="recomputeDividend"
         @undo="undoDividendRecompute"
       />
@@ -151,6 +151,16 @@
         @fix-orphan="openOrphanFix"
       />
 
+      <!-- 份额/分红面板的「去核对」就地抽屉：看流水 + 补录/修改，不离开对账现场 -->
+      <ReconTrailDrawer
+        v-if="trailTarget"
+        v-model:visible="trailVisible"
+        :symbol="trailTarget.symbol"
+        :ledger-id="trailTarget.ledgerId"
+        :product-name="trailTarget.productName"
+        @changed="onTrailChanged"
+      />
+
       <SupplementDialog
         v-model="supplementVisible"
         :target="supplementTarget"
@@ -173,10 +183,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { usePageRefresh } from "@/composables/usePageRefresh";
-import type {
-  ShareIntegrityItem,
-  DividendEvidenceItem
-} from "@/api/reconciliation";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import WorkbenchHead from "./components/WorkbenchHead.vue";
@@ -189,6 +195,7 @@ import ReconStatusState from "./components/ReconStatusState.vue";
 import ReconQueueCard from "./components/ReconQueueCard.vue";
 import ReconQueuePagination from "./components/ReconQueuePagination.vue";
 import ReconQueueDetail from "./components/ReconQueueDetail.vue";
+import ReconTrailDrawer from "./components/ReconTrailDrawer.vue";
 import ReconBatchDialog from "./components/ReconBatchDialog.vue";
 import SupplementDialog from "./components/SupplementDialog.vue";
 import DanglingRefFixDialog from "./components/DanglingRefFixDialog.vue";
@@ -201,6 +208,7 @@ import { useWorkbenchDomains } from "./composables/useWorkbenchDomains";
 import { useReconQueue } from "./composables/useReconQueue";
 import { useWorkbenchActions } from "./composables/useWorkbenchActions";
 import { useBondConversion } from "./composables/useBondConversion";
+import { useTrailDrawer } from "./composables/useTrailDrawer";
 
 defineOptions({ name: "ReconcileWorkbench" });
 
@@ -317,15 +325,9 @@ const {
   batchItems
 } = useWorkbenchActions(domains, queue);
 
-/** 「去核对补录流水」：交易流水页支持 `?symbol=` 预置筛选（TransactionList 的既有能力） */
-function goShareTransactions(item: ShareIntegrityItem): void {
-  goTo(`/transactions?symbol=${encodeURIComponent(item.symbol)}`);
-}
-
-/** 「去补买入流水」：与份额自洽面板同款，跳交易流水页并预置 symbol 筛选 */
-function goDividendTransactions(item: DividendEvidenceItem): void {
-  goTo(`/transactions?symbol=${encodeURIComponent(item.symbol)}`);
-}
+/** 「去核对」就地抽屉：状态与刷新判据收口在 composable（评审稿 §3.2） */
+const { trailTarget, trailVisible, openTrailDrawer, onTrailChanged } =
+  useTrailDrawer(reload);
 
 const taskLabel = computed(() => {
   const task = filter.value.task;

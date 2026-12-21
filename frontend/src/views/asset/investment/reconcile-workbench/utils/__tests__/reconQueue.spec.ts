@@ -1084,4 +1084,50 @@ describe("无归属阶段：队列文案跟随单组出口", () => {
     expect(item.stateReason).toContain("唯一持仓");
     expect(item.actionLabel).toBe("核对并挂回");
   });
+
+  // 2026-12-21 评审稿 §2.2：stateReason 按「通用指引 vs 特有原因」分层。
+  // 卡片只显示 both；judge 态的「对着X核一下」是通用指引，只在抽屉出现。
+  // 这组是回退探针：把 finish 的默认 scope 改回 both 或删掉三处 drawer 标注必红。
+  describe("stateReasonScope 分层判据（卡片密度）", () => {
+    it("域 B judge 态通用指引 = drawer，done 态「已处理」= both", () => {
+      const mkDisc = (status: string): DiscrepancyItem => ({
+        id: 1,
+        domain: "B",
+        ledger_id: 20,
+        symbol: "SH688223",
+        discrepancy_type: "quantity",
+        expected_value: 100,
+        actual_value: 140,
+        diff: 40,
+        status,
+        is_permanent: false,
+        first_detected_at: null,
+        updated_at: null
+      });
+      const judge = buildReconQueue({
+        ...emptySource(),
+        discrepancies: [mkDisc("pending")]
+      }).find(i => i.id === "disc-1");
+      expect(judge?.stateReason).toContain("交割单");
+      expect(judge?.stateReasonScope).toBe("drawer");
+
+      const done = buildReconQueue({
+        ...emptySource(),
+        discrepancies: [mkDisc("resolved")]
+      }).find(i => i.id === "disc-1");
+      expect(done?.stateReason).toBe("已处理");
+      expect(done?.stateReasonScope).toBe("both");
+    });
+
+    it("悬空组特有原因 = both（卡片仍要显示「为什么不能立刻处理」）", () => {
+      const group = danglingGroup({
+        txn_count: 2,
+        net_units: 0.27,
+        flags: ["auto_attach_after_enrich"]
+      });
+      const item = danglingStageItem("rebuild", [group]);
+      expect(item.stateReason).toBe("流水完整，缺的是它对应的持仓行");
+      expect(item.stateReasonScope).toBe("both");
+    });
+  });
 });

@@ -108,6 +108,15 @@ export interface ReconQueueItem {
   actionLabel: string;
   /** 状态原因：为什么现在不能直接处理 */
   stateReason: string;
+  /**
+   * stateReason 该在哪一层显示（2026-12-21 评审稿 §2.2 收口）。
+   * - `both`：卡片底部与抽屉都显示（done/ignored 状态、各域特有的「为什么现在不能处理」）
+   * - `drawer`：只在抽屉显示——专指三处 judge 态的通用行动指引
+   *   （「对着交割单/快照/流水核一下」）。筛选条已说清这类问题是什么，
+   *   每张卡片再印一遍「对着X核一下」是零信息密度的重复。
+   * 判据只在此处标注一次，渲染层只读，不在组件里按 task 重新决策。
+   */
+  stateReasonScope: "drawer" | "both";
   /** 导入批次 id，供批次筛选；无批次概念的域为 null */
   batchId: number | null;
   /** 搜索串（标题 + 摘要 + 事实拼起来的小写文本） */
@@ -126,11 +135,16 @@ export interface ReconQueueSource {
 }
 
 function finish(
-  item: Omit<ReconQueueItem, "searchText" | "sourceLabel">
+  item: Omit<
+    ReconQueueItem,
+    "searchText" | "sourceLabel" | "stateReasonScope"
+  > & { stateReasonScope?: ReconQueueItem["stateReasonScope"] }
 ): ReconQueueItem {
   const sourceLabel = DOMAIN_SOURCE_LABEL[item.sourceDomain];
   return {
     ...item,
+    // 默认 both：只有三处 judge 态通用指引显式传 drawer（见下方调用点注释）
+    stateReasonScope: item.stateReasonScope ?? "both",
     sourceLabel,
     searchText: [item.title, item.summary, ...item.facts, sourceLabel]
       .join(" ")
@@ -172,6 +186,8 @@ function discrepancyItem(row: DiscrepancyItem): ReconQueueItem {
     count: 1,
     actionLabel: done ? "查看记录" : "核对并处理",
     stateReason: done ? "已处理" : "对着交割单核对一下，再决定按哪边记",
+    // judge 态的「对着X核一下」是通用指引，只在抽屉出现（评审稿 §2.2）
+    stateReasonScope: done ? "both" : "drawer",
     batchId: null,
     payload: { kind: "discrepancy", row }
   });
@@ -199,6 +215,7 @@ function eaccountItem(row: ReconciliationItem): ReconQueueItem {
     count: 1,
     actionLabel: done ? "查看记录" : "核对并归因",
     stateReason: done ? "已处理" : "对着快照核一下，看以哪个为准",
+    stateReasonScope: done ? "both" : "drawer",
     batchId: null,
     payload: { kind: "eaccount", row }
   });
@@ -225,6 +242,7 @@ function ghostItem(row: GhostDuplicateGroupItem): ReconQueueItem {
     count: row.count,
     actionLabel: "核对重复交易",
     stateReason: "对着流水核一下，看留哪一份",
+    stateReasonScope: "drawer",
     batchId: null,
     payload: { kind: "ghost", row }
   });

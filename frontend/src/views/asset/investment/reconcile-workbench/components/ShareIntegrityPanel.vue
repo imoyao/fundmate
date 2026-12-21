@@ -22,10 +22,9 @@
     </button>
 
     <template v-if="open">
+      <!-- 标题只在折叠按钮那行出现一次（2026-12-21 评审稿 §3.1）：
+           展开态不再复述「份额与流水不自洽 · N 条」，直接给成因与下一步。 -->
       <header class="share-integrity__head">
-        <h3 class="share-integrity__title">
-          份额与流水不自洽 · {{ items.length }} 条
-        </h3>
         <p class="share-integrity__desc">
           这些持仓的份额与交易记录对不上：有的是账上还有份额、流水已经卖光；
           有的是已经清仓、流水却显示卖出多于买入。系统不会按流水替你改份额：
