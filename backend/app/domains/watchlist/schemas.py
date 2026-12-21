@@ -119,6 +119,20 @@ class WatchlistItemOut(BaseModel):
     manager_company: Optional[str] = Field(
         None, description='基金经理所属基金公司名（仅 asset_type=manager 有值，其余恒 null）'
     )
+    # 基金经理代表作 / 从业年限 / 任职年化（#1864）：经理抽屉要看有决策价值的信息，
+    # 而不是只有公司名（头部已展示）。同为「展示专用」字段，可延后到分页后补算。
+    manager_tenure_display: Optional[str] = Field(
+        None, description='经理从业年限展示文本（如「14 年又 15 天」）；仅 manager 有值'
+    )
+    manager_best_return_display: Optional[str] = Field(
+        None, description='经理现任基金最佳回报展示文本（带符号，如「+43.59%」）；仅 manager 有值'
+    )
+    manager_representative_funds: list[str] = Field(
+        default_factory=list, description='经理代表作基金名（is_classic 优先，最多 5 只）；仅 manager 有值'
+    )
+    # 基金小类（股票型 / 混合型 / 指数型…，源 CNB #1864）：此前只有 type_label 大类「基金」，
+    # 抽屉里看不出是什么类型。缺失（名录未收录 / 未同步）时保持 None，前端回退 type_label。
+    fund_type: Optional[str] = Field(None, description='基金小类名（funds → fund_types）；仅 asset_type=fund 有值')
     # 可转债条款补充信息（#1285 消费侧 / #1393）：仅 asset_type=bond 且命中
     # convertible_bond_terms 时有值，其余恒 null；前端「可转债」品类专属列据此渲染，
     # 未落库时列内显示 `—`（不用 0 兜底，避免与真实 0 溢价率混淆）。

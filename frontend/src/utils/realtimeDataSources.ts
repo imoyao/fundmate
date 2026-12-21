@@ -1,5 +1,7 @@
 // 数据源函数：JSONP 封装、超时、并发、降级
 import { formatDate, formatDateTime } from "./date";
+import { parseFundValuationItem } from "./fundValuationParse";
+import { normalizeQuoteDate } from "./quoteStatus";
 
 const JSONP_TIMEOUT = 5000;
 const HISTORY_TIMEOUT = 8000; // 历史净值序列较大，单独放宽超时
@@ -47,6 +49,8 @@ interface ValuationLastPayload {
     GSZZL?: string;
     GZTIME?: string;
     NAV?: string;
+    /** 当日净值涨跌幅（%）——净值公布后 GSZ/GSZZL 被清空，只有它还有值（#1864） */
+    NAVCHGRT?: string;
     PDATE?: string;
   }>;
 }
@@ -141,7 +145,7 @@ function toExternalCode(symbol: string, type: "stock" | "fund"): string {
 // 解析腾讯行情原始字符串（v_xxx 全局变量内容，~ 分隔）。
 // 基金与股票字段索引不同，统一在此处理，供单只/批量两个入口复用。
 // 入参取 `unknown`：来源是运行时注入的全局变量，可能是字符串、也可能压根没写进来。
-function parseTencentQuote(
+export function parseTencentQuote(
   raw: unknown,
   symbol: string,
   type: "stock" | "fund"
@@ -182,17 +186,21 @@ function parseTencentQuote(
             ? timeStr.slice(8, 10) + ":" + timeStr.slice(10, 12)
             : "";
         // 行情日期/时刻来自数据源自带的时间戳：股票盘后（≥15:00）即「当日收盘价已定」，
-        // 由 quoteStatus.isConfirmedQuote 据此判确认态，不靠本地时钟。
-        const priceDate = timeFormatted ? formatDate(new Date()) : null;
+        // 由 quoteStatus.isConfirmedQuote 据此判确认态，**不靠本地时钟**（#1864）。
+        // 旧实现写的是 `formatDate(new Date())`——把自己今天的日期当成价点日期：
+        // 次日开盘前/休市日打开页面时，昨天的收盘价会被判成「今天的确认价」，
+        // 当日盈亏就变成拿 T-1 去减 T-1 之外的基准（假数）。时间戳自带日期，直接取它。
+        const priceDate = timeFormatted ? normalizeQuoteDate(timeStr) : null;
         return {
           symbol,
           type: "stock",
           currentPrice: price,
           changePct: !isNaN(changePct) ? changePct : 0,
           prevClose: !isNaN(prevClose) && prevClose > 0 ? prevClose : undefined,
+          // updateTime 用**数据源自带日期** + 时刻（不再拼本地日期：休市日打开页面时
+          // 会把昨天的收盘价标成今天，与 priceDate 同一道理，见上）
           updateTime: timeFormatted
-            ? // 日期用本地时区（toISOString 取 UTC 日期凌晨会跨日），时间不带秒
-              formatDate(new Date()) + " " + timeFormatted
+            ? (priceDate ?? formatDate(new Date())) + " " + timeFormatted
             : formatDateTime(new Date()),
           source: "tencent",
           // 股票无单独官方价：确认价即收盘实时价（currentPrice 本身）
@@ -450,7 +458,7 @@ export async function fetchFundValuationLastBatch(
         new Promise<void>(resolve => {
           const fcodes = batch.join(",");
           const cb = "__ttjjVal" + Math.random().toString(36).slice(2);
-          const url = `https://fundcomapi.tiantianfunds.com/mm/newCore/FundValuationLast?FCODES=${fcodes}&FIELDS=FCODE,SHORTNAME,GSZZL,GZTIME,GSZ,NAV,PDATE&_=${Date.now()}`;
+          const url = `https://fundcomapi.tiantianfunds.com/mm/newCore/FundValuationLast?FCODES=${fcodes}&FIELDS=FCODE,SHORTNAME,GSZZL,GZTIME,GSZ,NAV,NAVCHGRT,PDATE&_=${Date.now()}`;
           const script = document.createElement("script");
           const timeoutId = setTimeout(() => {
             cleanup();
@@ -468,32 +476,29 @@ export async function fetchFundValuationLastBatch(
             cleanup();
             const list = json?.data ?? [];
             const got = new Set<string>();
+            const today = formatDate(new Date());
             for (const it of list) {
               const code = String(it.FCODE || "").toUpperCase();
               if (!code) continue;
               got.add(code);
-              const price = parseFloat(it.GSZ ?? "");
-              const changePct = parseFloat(it.GSZZL ?? "");
-              // NAV = 上一确认日单位净值（请求 FIELDS 里本来就带着，此前解析时丢掉了）；
-              // PDATE = 该净值日期。净值公布后 PDATE 推到当天 → 当日确认净值信号。
-              const prevNav = parseFloat(it.NAV ?? "");
-              const officialPrice =
-                !isNaN(prevNav) && prevNav > 0 ? prevNav : null;
-              if (!isNaN(price)) {
-                result.set(code, {
-                  symbol: code,
-                  type: "fund",
-                  currentPrice: price,
-                  changePct: !isNaN(changePct) ? changePct : 0,
-                  prevClose: officialPrice ?? undefined,
-                  updateTime: it.GZTIME || formatDate(new Date()) + " 00:00",
-                  source: "tiantian-batch",
-                  name: it.SHORTNAME,
-                  officialPrice,
-                  priceDate: it.PDATE || null,
-                  priceTime: null
-                });
-              }
+              // 净值公布后源端会把 GSZ / GSZZL 清空（实测 2026-12-21 23:00 只有
+              // NAV + NAVCHGRT + PDATE），旧实现只认 GSZ ⇒ 收盘后整条被丢弃 ⇒
+              // 「当日盈亏」恒为 `—`。归一（含官方净值兜底）收口在纯函数里可单测。
+              const q = parseFundValuationItem(it, today);
+              if (!q) continue;
+              result.set(code, {
+                symbol: code,
+                type: "fund",
+                currentPrice: q.currentPrice,
+                changePct: q.changePct,
+                prevClose: q.officialPrice ?? undefined,
+                updateTime: q.updateTime,
+                source: "tiantian-batch",
+                name: q.name,
+                officialPrice: q.officialPrice,
+                priceDate: q.priceDate,
+                priceTime: null
+              });
             }
             batch.forEach(c => {
               if (!got.has(c.toUpperCase())) missing.add(c);

@@ -77,6 +77,9 @@ TARGETS = (
     'backend/app/services/watchlist_display/batch.py',
     'backend/app/services/watchlist_display/holdings.py',
     'backend/app/services/watchlist_display/rows.py',
+    # #1864：迷你走势取数（/api/watchlist/trends/）按自选 / 持仓行声明的场所判 OTC，
+    # 查 positions 判定基金行 → 同样受「当前持仓」口径约束（走 active_holdings）。
+    'backend/app/services/watchlist_trends.py',
 )
 
 #: 同包内**不直接取 positions**的模块：不要求 import active_holdings，但仍被 R1/R2
