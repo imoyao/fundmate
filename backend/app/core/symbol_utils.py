@@ -74,8 +74,8 @@ def strip_exchange_prefix(symbol: str) -> str:
     # 场外基金的外部入参前缀 `OF.004369` / `OF004369` / `OF:004369` → 裸 6 位码。
     # **只在剥离后确实是 6 位数字时才剥**（`OF.ABC` 这种畸形入参保持原样，留给校验报错）。
     for sep in (f'{OTC_PREFIX}.', f'{OTC_PREFIX}:'):
-        if s.startswith(sep) and len(s) - len(sep) == 6 and s[len(sep):].isdigit():
-            return s[len(sep):]
+        if s.startswith(sep) and len(s) - len(sep) == 6 and s[len(sep) :].isdigit():
+            return s[len(sep) :]
     if s.startswith(OTC_PREFIX) and len(s) == 8 and s[2:].isdigit():
         return s[2:]
     return s
