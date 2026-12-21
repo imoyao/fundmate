@@ -64,7 +64,7 @@
     "axios": "^1.22.0",
     "dayjs": "^1.11.21",
     "echarts": "^6.1.0",
-    "element-plus": "^2.14.9",
+    "element-plus": "^2.14.10",
     "js-cookie": "^3.0.8",
     "localforage": "^1.10.0",
     "marked": "^18.4.2",
