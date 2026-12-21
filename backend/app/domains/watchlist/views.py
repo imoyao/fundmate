@@ -6,7 +6,7 @@
 
 import csv
 import io
-from datetime import date, timedelta
+from datetime import date
 
 from apiflask import APIBlueprint
 from flask import Response, abort, jsonify, request
@@ -17,8 +17,6 @@ from app.core.constants import TYPE_LABELS
 from app.core.database import get_db
 from app.core.utils import api_response, with_db
 from app.core.validation import parse_body
-from app.domains.funds.models import DailyWorth
-from app.domains.price_history.models import PriceHistory
 from app.domains.transactions.models import Transaction
 from app.domains.watchlist.models import (
     WatchlistGroup,
@@ -38,6 +36,7 @@ from app.domains.watchlist.schemas import (
     WatchlistTagDefUpdate,
 )
 from app.services import watchlist_display as display
+from app.services import watchlist_trends as trends
 from app.services.watchlist_service import (
     build_groups_data,
     build_home_summary,
@@ -116,56 +115,23 @@ def reconcile_watchlist():
 def list_trends():
     """批量获取标的近 N 日收盘价序列（迷你走势图数据源，#990）。
 
-    ?symbols=SH600519,HK00700&days=60
-    - 数据源：price_history 表（price_history_job 回填），与「添加后涨幅」同源同口径，
+    ?symbols=SH600519,00700&days=60
+    - 数据源：场内 `price_history` / 场外 `daily_worth`（与产品详情页走势同源同口径），
       纯历史日线无需实时性，不走前端 JSONP 行情通道（AGENTS.md 数据源收口约束）；
+    - 场外按**行声明的场所**（venue / asset_type）识别，不按 `OF.` 前缀猜——自选存的是
+      裸 6 位码，前缀过滤永远匹配不到（#1864）；
     - 紧凑返回：仅收盘价数组，无日期轴（迷你图不画坐标轴）；
     - 无数据的 symbol 不出现在返回字典中，前端降级显示 --；
     - symbols 上限 50 个、days 限幅 [5, 250]，防止单次请求过量。
     """
-    symbols = [s.strip() for s in request.args.get('symbols', '').split(',') if s.strip()][:50]
-    days = max(min(request.args.get('days', type=int, default=60) or 60, 250), 5)
+    symbols = [s.strip() for s in request.args.get('symbols', '').split(',') if s.strip()]
+    days = max(min(request.args.get('days', type=int, default=60) or 60, trends.MAX_DAYS), trends.MIN_DAYS)
     if not symbols:
         return jsonify({'data': {}, 'message': 'ok'})
 
-    start = date.today() - timedelta(days=days)
-    # 场外基金（OF. 开头）历史净值存于 daily_worth 表，需单独取数并入同一 trends 结构
-    fund_symbols = [s for s in symbols if s.upper().startswith('OF.')]
-    fund_codes = [s.split('.', 1)[1] for s in fund_symbols if '.' in s]
-
     with get_db() as db:
-        rows = (
-            db.query(PriceHistory.symbol, PriceHistory.close)
-            .filter(
-                PriceHistory.symbol.in_(symbols),
-                PriceHistory.trade_date >= start,
-            )
-            .order_by(PriceHistory.symbol.asc(), PriceHistory.trade_date.asc())
-            .all()
-        )
-        nav_rows = []
-        if fund_codes:
-            nav_rows = (
-                db.query(DailyWorth.fund_code, DailyWorth.unit_nav)
-                .filter(
-                    DailyWorth.fund_code.in_(fund_codes),
-                    DailyWorth.date >= start,
-                )
-                .order_by(DailyWorth.fund_code.asc(), DailyWorth.date.asc())
-                .all()
-            )
-
-    trends: dict[str, list[float]] = {}
-    for symbol, close in rows:
-        if close is None:
-            continue
-        trends.setdefault(symbol, []).append(round(close, 4))
-    # 基金净值并入 trends：键仍用前端符号 OF.xxxxxx，与 price_history 同口径（数值即单位净值）
-    for fund_code, unit_nav in nav_rows:
-        if unit_nav is None:
-            continue
-        trends.setdefault(f'OF.{fund_code}', []).append(round(unit_nav, 4))
-    return jsonify({'data': trends, 'message': 'ok'})
+        data = trends.build_trends(db, symbols[: trends.MAX_SYMBOLS], days)
+    return jsonify({'data': data, 'message': 'ok'})
 
 
 # ─────────────── 自选资产 CRUD ───────────────
