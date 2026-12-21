@@ -213,3 +213,21 @@ def test_local_time_is_shanghai_in_this_process():
     logging_config._align_process_timezone_to_shanghai()
 
     assert logging_config.local_time_drift_seconds() < logging_config.TIME_SKEW_TOLERANCE_SECONDS
+
+
+def test_pdfminer_no_debug_flood():
+    """pdfminer 整族必须降到 WARNING（#3910）
+
+    `pdfminer.psparser` 在 DEBUG 级逐 token 打日志（一个 token 三行）。root logger 是
+    `level=0`（一条都不拦），于是这份 DEBUG 全部经 InterceptHandler 灌进 loguru 的文件与
+    stderr 两个 sink——实测一份 14 页支付宝对账单打 34 万行、占当日日志 97.8%，
+    并把「静音下 11.8 秒」的解析拖成 30 分钟不返回（日志 I/O 成了主成本）。
+    断言整族（父 logger + 实际打日志的子 logger）的有效级别，而不是只看父 logger：
+    `pdfminer.psparser` 若被单独设回 DEBUG，只查 'pdfminer' 会漏。
+    """
+    import logging as stdlib_logging
+
+    for name in ('pdfminer', 'pdfminer.psparser', 'pdfminer.pdfinterp', 'pdfplumber'):
+        assert stdlib_logging.getLogger(name).getEffectiveLevel() >= stdlib_logging.WARNING, (
+            f'{name} 的有效级别低于 WARNING：逐 token DEBUG 会重新灌进日志并拖慢 PDF 解析'
+        )

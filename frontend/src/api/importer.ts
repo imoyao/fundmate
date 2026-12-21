@@ -230,7 +230,10 @@ export function parseFile(
     {
       data: formData,
       headers: { "Content-Type": "multipart/form-data" },
-      timeout: 10000
+      // 全局 10s 对文件解析不够（#3910）：pdfplumber 逐页抽表，一份 14 页支付宝对账单
+      // 实测 11.8 秒，10 页以上的对账单必然先被前端判超时——而服务端仍在解析、结果丢弃，
+      // 用户只能反复重试。这里单独放宽到 60s，与「单次上传最大页数」的量级对齐。
+      timeout: 60000
     }
   );
 }
