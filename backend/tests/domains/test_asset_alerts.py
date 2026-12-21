@@ -1,0 +1,154 @@
+# -*- coding: utf-8 -*-
+"""提醒规则与自选解耦（#3854）：持仓可独立配规则、删自选不丢规则、业务键端点。
+
+与 `tests/domains/test_watchlist_alerts.py` 的分工：
+- 那个文件守**既有语义**（家庭默认、一次性到价、周去重、配额、旧端点兼容）；
+- 本文件守**解耦后的新契约**：没有自选行也能配 / 触发、删自选规则仍在、
+  旧 item 端点折算业务键、无行情品类拒绝创建。
+"""
+
+from datetime import date
+
+import pytest
+
+from app.domains.notification.models import Notification
+from app.domains.price_history.models import PriceHistory
+from app.domains.securities.models import Security
+from app.domains.watchlist.models import WatchlistAlert, WatchlistItem
+from app.services.alerts import service as svc
+
+BASE = '/api/watchlist'
+ALERTS = '/api/alerts'
+
+
+def _make_item(db, symbol='SH600519', name='贵州茅台', family_id=1, asset_type='stock', venue='EXCHANGE'):
+    item = WatchlistItem(symbol=symbol, name=name, family_id=family_id, asset_type=asset_type, venue=venue)
+    db.add(item)
+    db.commit()
+    return item
+
+
+def _make_position(db, symbol='SH600519', quantity=1_000_000, avg_price=1_000_000, family_id=1):
+    from app.domains.positions.models import Position
+
+    pos = Position(
+        symbol=symbol,
+        name='测试持仓',
+        asset_type='stock',
+        family_id=family_id,
+        quantity=quantity,
+        avg_price=avg_price,
+        current_price=avg_price,
+        ownership_status='active',
+    )
+    db.add(pos)
+    db.commit()
+    return pos
+
+
+def _make_prices(db, symbol='SH600519', closes=(('2026-11-06', 105.0), ('2026-11-07', 110.0))):
+    security = db.query(Security).filter(Security.symbol == symbol).first()
+    if security is None:
+        security = Security(symbol=symbol, name='测试证券', market='CN_A', type='stock')
+        db.add(security)
+        db.flush()
+    for iso_day, close in closes:
+        db.add(
+            PriceHistory(
+                security_id=security.id,
+                symbol=symbol,
+                trade_date=date.fromisoformat(iso_day),
+                close=close,
+            )
+        )
+    db.commit()
+
+
+def test_holding_alert_without_watchlist_item(client, db):
+    """只有持仓、一条自选都没有，也能建规则并被扫描投递（本卡的核心判据）。"""
+    _make_position(db)  # 成本 100 元
+    _make_prices(db)
+    assert db.query(WatchlistItem).count() == 0
+
+    resp = client.post(
+        f'{ALERTS}/',
+        json={
+            'symbol': 'SH600519',
+            'market': 'SH',
+            'venue': 'EXCHANGE',
+            'asset_type': 'stock',
+            'alert_type': 'HOLDING_RETURN_UP',
+            'threshold_value': 8,
+            'step_pct': 5,
+        },
+    )
+    assert resp.status_code == 200, resp.get_json()
+    created = resp.get_json()['data']
+    assert created['item_id'] is None, '没有自选行时兼容列必须为 NULL（不是伪造一个 id）'
+    assert created['symbol'] == 'SH600519'
+    assert created['asset_type'] == 'stock'
+
+    stats = svc.refresh_alerts(db, 1)
+    assert stats['created'] == 1
+    assert '持有收益率' in db.query(Notification).one().title
+
+
+def test_deleting_watchlist_item_keeps_rule(client, db):
+    """删自选只删自选：规则仍在（旧结构下 ON DELETE CASCADE 会把它一起删掉）。"""
+    item = _make_item(db)
+    _make_position(db)
+    _make_prices(db)
+    created = client.post(
+        f'{BASE}/items/{item.id}/alerts/',
+        json={'alert_type': 'HOLDING_RETURN_UP', 'threshold_value': 8, 'step_pct': 5},
+    ).get_json()['data']
+
+    assert client.delete(f'{BASE}/items/{item.id}/').status_code == 200
+    assert db.query(WatchlistItem).count() == 0
+    assert db.query(WatchlistAlert).count() == 1, '删自选不得级联删规则'
+
+    rules = client.get(f'{ALERTS}/').get_json()['data']['items']
+    assert [row['id'] for row in rules] == [created['id']]
+    # 规则仍可触发（持仓还在）
+    assert svc.refresh_alerts(db, 1)['created'] == 1
+
+
+def test_legacy_item_endpoint_resolves_business_key(client, db):
+    """旧 item 端点兼容一版：写入的规则必须带上业务键四段（不是只剩 item_id）。"""
+    item = _make_item(db)
+    resp = client.post(f'{BASE}/items/{item.id}/alerts/', json={'alert_type': 'PRICE_UP', 'threshold_value': 1800})
+    assert resp.status_code == 200
+    created = resp.get_json()['data']
+    assert (created['symbol'], created['market'], created['venue'], created['asset_type']) == (
+        'SH600519',
+        'SH',
+        'EXCHANGE',
+        'stock',
+    )
+    assert created['item_id'] == item.id
+
+    row = db.query(WatchlistAlert).one()
+    assert row.family_id == 1
+    assert row.symbol == 'SH600519'
+    # 新资源读得到同一条（两套端点共用同一行，不是两份数据）
+    assert client.get(f'{ALERTS}/').get_json()['data']['items'][0]['id'] == created['id']
+
+
+@pytest.mark.parametrize('asset_type', ['index', 'manager', 'portfolio'])
+def test_unsupported_asset_type_rejected_with_reason(client, db, asset_type):
+    """无行情品类拒绝建规则，且**说明原因**（否则用户看到的只是「保存失败」）。"""
+    resp = client.post(
+        f'{ALERTS}/',
+        json={
+            'symbol': 'SH000300',
+            'market': 'SH',
+            'venue': 'EXCHANGE',
+            'asset_type': asset_type,
+            'alert_type': 'PRICE_UP',
+            'threshold_value': 4000,
+        },
+    )
+    assert resp.status_code == 422
+    message = resp.get_json()['message']
+    assert '行情' in message and asset_type in message
+    assert db.query(WatchlistAlert).count() == 0

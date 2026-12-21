@@ -1543,7 +1543,15 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-19 提醒中心增强：watchlist_alerts 新增 step_pct / last_triggered_value
     # 两列（持有收益率步进状态机）并加宽 alert_type；走既有 _add_columns_if_missing
     # 双引擎通道，542→564，max_func/max_cc 未变（73/15）。真实列迁移增长，非放宽阈值。
-    "backend/app/core/migrations_watchlist.py": {'lines': 564, 'max_func': 73, 'max_cc': 15},
+    # 2026-12-21 `watchlist_alerts` 业务键迁移（#3854）搬到新模块 `core/migrations_watchlist_alert.py`：
+    # 加列 / 回填 / item_id 可空去 FK / 建索引四类动作塞进本文件会顶破基线，
+    # 故按仓内范式放新文件（走 NEW_FILE_LIMITS：346 行 / 最长函数 52 / cc 18）。
+    # 本文件因此**净减行**：564 → 536（去掉 `_WATCHLIST_ALERT_COLUMNS` / `_add_watchlist_alert_columns`
+    # 与 alert 索引本体，只留两个导出名与一次调用）。基线下调是收紧，不是放宽。
+    # ⚠️ 这条下方两条基线是**实测贴合值**（`--report` 回写），`test_baseline_matches_current_metrics`
+    # 会拦「低于基线却不收紧」——以后收敛了要跟着往下调。
+    "backend/app/core/migrations_watchlist_alert.py": {'lines': 346, 'max_func': 52, 'max_cc': 18},
+    "backend/app/core/migrations_watchlist.py": {'lines': 536, 'max_func': 73, 'max_cc': 15},
     # #3315：mcp_sync_audits.ledger_id 落点列（加列走 _add_columns_if_missing 通道）。
     # 39→99 / 21→25：mcp_sync_tasks 唯一索引迁移（`_ensure_index` 通道 + 建索引前
     # 合并重复 running 行）。同一域、同一归口，不新开文件；拆成独立模块只会让

@@ -13,14 +13,13 @@ import {
   getAlertOverview,
   patchAlert,
   updateAlertSettings,
-  upsertItemAlert,
+  upsertAlert,
   type WatchlistAlertHistoryItem,
   type WatchlistAlertOverviewRow,
   type WatchlistAlertQuota,
   type WatchlistAlertType,
   type WatchlistMagnitudeType
 } from "@/api/watchlistAlerts";
-import { createWatchlistItem } from "@/api/watchlist";
 import {
   filterAlertRows,
   isConfiguredRow,
@@ -46,8 +45,8 @@ export function useAlertCenter() {
   const failed = ref(false);
   /** 列表筛选：**默认只看已设提醒**（用户 2026-12-19：「只显示已配置预警项」） */
   const listFilter = ref<AlertListFilter>("configured");
-  /** 已展开的标的 id 集合（`item.id`） */
-  const expanded = ref<number[]>([]);
+  /** 已展开的标的 key 集合（`item.key`；#3854 起行身份不再保证有数字 id） */
+  const expanded = ref<string[]>([]);
   /** 条数配额（免费 10 条 / 付费不限），后端随 overview 下发 */
   const quota = ref<WatchlistAlertQuota | null>(null);
   /** 最近触发记录（`GET /api/watchlist/alerts/history/`） */
@@ -160,8 +159,17 @@ export function useAlertCenter() {
     }
   }
 
-  async function saveItemRule(
-    itemId: number,
+  /**
+   * 按业务键保存单标的规则（#3854）：行身份是 `item`（symbol/market/venue/asset_type），
+   * 不再需要「先有自选行拿 item_id」。
+   */
+  async function saveRule(
+    item: {
+      symbol: string;
+      market?: string;
+      venue?: string;
+      asset_type?: string | null;
+    },
     alertType: WatchlistAlertType,
     threshold: number,
     isActive: boolean,
@@ -169,7 +177,11 @@ export function useAlertCenter() {
   ): Promise<boolean> {
     saving.value = true;
     try {
-      await upsertItemAlert(itemId, {
+      await upsertAlert({
+        symbol: item.symbol,
+        market: item.market,
+        venue: item.venue,
+        asset_type: item.asset_type ?? undefined,
         alert_type: alertType,
         threshold_value: threshold,
         is_active: isActive,
@@ -245,9 +257,9 @@ export function useAlertCenter() {
     }
   }
 
-  /** 套用预设模板：逐只标的逐条 upsert；超配额即停并如实报告 */
+  /** 套用预设模板：按行 key 解析标的，逐条按业务键 upsert；超配额即停并如实报告 */
   async function applyPreset(
-    itemIds: number[],
+    keys: string[],
     presetRules: AlertPresetRule[],
     category: AlertPresetCategory
   ): Promise<PresetApplyResult> {
@@ -256,14 +268,24 @@ export function useAlertCenter() {
       failedItems: 0,
       quotaHit: false
     };
-    if (!itemIds.length) return result;
+    if (!keys.length) return result;
+    const byKey = new Map(rows.value.map(row => [row.item.key, row]));
     saving.value = true;
     try {
-      for (const itemId of itemIds) {
+      for (const key of keys) {
+        const row = byKey.get(key);
+        if (!row) {
+          result.failedItems += 1;
+          continue;
+        }
         let itemOk = true;
         for (const rule of presetRules) {
           try {
-            await upsertItemAlert(itemId, {
+            await upsertAlert({
+              symbol: row.item.symbol,
+              market: row.item.market,
+              venue: row.item.venue ?? undefined,
+              asset_type: row.item.asset_type ?? undefined,
               alert_type: rule.alertType,
               threshold_value: rule.threshold,
               is_active: true
@@ -308,40 +330,35 @@ export function useAlertCenter() {
   }
 
   /**
-   * 添加预警第 1 步：把**还没在自选里**的标的加进自选（规则挂在自选行上，
-   * 没有自选行就没有 `item_id` 可挂）。已存在的跳过。
+   * 「添加预警」第 1 步之后：把所有选中行展开（第二步逐只设阈值的入口）。
    *
-   * 三轮改成**批量**（源 CNB #1684 多选）：此前逐只 `createWatchlistItem` + 逐只
-   * `load()`，选 10 只要拉 10 次一览（每次都是全量 overview）。现在建完统一拉一次。
-   * 返回值是**失败的 symbol 列表**（空数组 = 全部到位），供界面报「N 只失败」。
+   * #3854 起不再「先加入自选」——规则按业务键建，选中项要么已在标的池里
+   * （自选或持仓），要么由用户在下一步直接建规则。这里只负责展开已存在的行。
    */
-  async function ensureWatchlistItems(
+  function expandTargets(
     targets: Array<{
       symbol: string;
-      name?: string;
-      asset_type?: string;
-      market?: string;
-      venue?: string;
+      market?: string | null;
+      venue?: string | null;
+      asset_type?: string | null;
     }>
-  ): Promise<string[]> {
-    const known = new Set(rows.value.map(r => r.item.symbol));
-    const missing = targets.filter(t => !known.has(t.symbol));
-    if (!missing.length) return [];
-    saving.value = true;
-    const failed: string[] = [];
-    try {
-      for (const payload of missing) {
-        try {
-          await createWatchlistItem(payload);
-        } catch {
-          failed.push(payload.symbol);
-        }
-      }
-      await load();
-      return failed;
-    } finally {
-      saving.value = false;
+  ): number {
+    const keys = targets
+      .map(t => {
+        const row = rows.value.find(
+          r =>
+            r.item.symbol === t.symbol &&
+            (!t.market || r.item.market === t.market) &&
+            (t.venue == null || (r.item.venue ?? "") === t.venue)
+        );
+        return row?.item.key ?? "";
+      })
+      .filter(Boolean);
+    for (const key of keys) {
+      if (!expanded.value.includes(key)) expanded.value.push(key);
     }
+    if (keys.length) listFilter.value = "configured";
+    return keys.length;
   }
 
   return {
@@ -362,10 +379,10 @@ export function useAlertCenter() {
     load,
     loadHistory,
     saveFamilyDefaults,
-    saveItemRule,
+    saveRule,
     setRuleActive,
     removeRule,
     applyPreset,
-    ensureWatchlistItems
+    expandTargets
   };
 }

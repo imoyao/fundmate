@@ -173,11 +173,15 @@ function rule(
 ): WatchlistAlertRule {
   return {
     id: 1,
-    item_id: 1,
+    item_id: null,
     alert_type,
     threshold_value,
     is_active,
-    last_triggered_at: null
+    last_triggered_at: null,
+    symbol: "SH600519",
+    market: "",
+    venue: "EXCHANGE",
+    asset_type: "stock"
   };
 }
 
@@ -638,40 +642,52 @@ describe("预设模板（股票类 / 混合类 / 债券类）", () => {
   it("presetNewRuleCount 只数新增（覆盖既有规则不占额度）", () => {
     const rows = [
       {
-        item: { id: 1 },
+        item: { key: "SH600519||EXCHANGE|stock" },
         rules: [rule("CHANGE_PCT", 5)]
       },
       {
-        item: { id: 2 },
+        item: { key: "SZ000001||EXCHANGE|stock" },
         rules: []
       }
     ];
     const template = ALERT_PRESET_TEMPLATES.mixed;
-    expect(presetNewRuleCount(rows, [1], template)).toBe(2);
-    expect(presetNewRuleCount(rows, [1, 2], template)).toBe(5);
+    expect(
+      presetNewRuleCount(rows, ["SH600519||EXCHANGE|stock"], template)
+    ).toBe(2);
+    expect(
+      presetNewRuleCount(
+        rows,
+        ["SH600519||EXCHANGE|stock", "SZ000001||EXCHANGE|stock"],
+        template
+      )
+    ).toBe(5);
   });
 
   it("presetPreselectedIds 按模板分类预选同类标的", () => {
     const rows = [
       {
         item: {
-          id: 1,
+          key: "k1",
           asset_type: "stock",
           preset_category: "stock" as const
         }
       },
       {
         item: {
-          id: 2,
+          key: "k2",
           asset_type: "fund",
           preset_category: "bond" as const
         }
       },
       {
-        item: { id: 3, asset_type: "bond", preset_category: "bond" as const }
+        item: {
+          key: "k3",
+          asset_type: "bond",
+          preset_category: "bond" as const
+        }
       }
     ];
-    expect(presetPreselectedIds(rows, "bond")).toEqual([2, 3]);
+    expect(presetPreselectedIds(rows, "bond")).toEqual(["k2", "k3"]);
     expect(presetPreselectedIds(rows, "mixed")).toEqual([]);
   });
 });

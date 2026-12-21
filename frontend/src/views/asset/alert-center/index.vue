@@ -7,7 +7,8 @@
 
   三块：① 家庭默认（沿用默认的标的都用它）② **已设提醒**的标的（列表默认只看它们，
   每条规则带「距现价多远」）③ 通知设置入口（弹窗开关 / 静音类别，在 /settings/notifications）。
-  右上角「添加预警」：可从自选挑、也可搜全市场（源 CNB #1684 二轮）。
+  右上角「添加预警」：可从**自选与持仓**里挑、也可搜全市场（源 CNB #1684 二轮）——
+  #3854 起规则按业务键归属，页面**不再替你加入自选**；池外标的先加入，详情页直设入口在后续卡。
   不新增顶级菜单（`routeRankGuard.spec.ts` 钉死侧边栏结构）：hidden 路由，入口在自选页
   与统一消息中心页签。
 -->
@@ -61,17 +62,17 @@ const {
   load,
   loadHistory,
   saveFamilyDefaults,
-  saveItemRule,
+  saveRule,
   setRuleActive,
   removeRule,
   applyPreset,
-  ensureWatchlistItems
+  expandTargets
 } = useAlertCenter();
 
 /** 默认下的说明：让用户知道「这条线是我设的、还是系统默认」 */
 const familyHint = computed(
   () =>
-    `共 ${rows.value.length} 只自选，其中 ${configuredCount.value} 只已单独设过提醒；` +
+    `共 ${rows.value.length} 只标的（自选 ∪ 持仓），其中 ${configuredCount.value} 只已单独设过提醒；` +
     "没有单独设过的标的沿用这里的默认口径。"
 );
 
@@ -82,7 +83,7 @@ const filterOptions = computed(() => [
     value: "configured" as const,
     count: configuredCount.value
   },
-  { label: "全部自选", value: "all" as const, count: rows.value.length }
+  { label: "全部标的", value: "all" as const, count: rows.value.length }
 ]);
 
 const filterMode = computed({
@@ -109,45 +110,33 @@ function openAddDialog(): void {
 }
 
 /**
- * 「添加预警」确认（源 CNB #1684 三轮：多选 + 全选 + 批量）。
- * 全市场标的先入自选（拿 item_id），然后**把所有选中行一起展开**——
- * 批量选完还要逐只设阈值，展开是「第二步」的入口。
+ * 「添加预警」确认（源 CNB #1684 三轮：多选 + 全选 + 批量；#3854：不再「先建自选」）。
+ *
+ * 规则按业务键建（`POST /api/alerts/`），但**本页第二步仍是行式编辑器**：
+ * 只有已在标的池（自选 ∪ 持仓）里的标的才有行可展开。池外标的不再静默加入自选——
+ * 提示用户先加入；详情页「直接设提醒」入口是后续卡（本卡明确不做）。
  */
 async function onAddTargets(targets: AddAlertTarget[]): Promise<void> {
   if (!targets.length) return;
-  const failed = await ensureWatchlistItems(
-    targets.map(t => ({
-      symbol: t.symbol,
-      name: t.name,
-      asset_type: t.asset_type ?? undefined,
-      market: t.market ?? undefined,
-      venue: t.venue ?? undefined
-    }))
-  );
-  if (failed.length) {
-    ElMessage.error(`${failed.length} 只加入自选失败，请稍后重试`);
+  const hit = expandTargets(targets);
+  const missing = targets.length - hit;
+  if (!hit) {
+    ElMessage.warning("所选标的还不在自选 / 持仓里，请先加入后再从本页设提醒");
+    return;
   }
-  const symbols = new Set(targets.map(t => t.symbol));
-  const hit = rows.value.filter(r => symbols.has(r.item.symbol));
-  if (hit.length) {
-    for (const row of hit) {
-      if (!expanded.value.includes(row.item.id))
-        expanded.value.push(row.item.id);
-    }
-    listFilter.value = "configured";
-  } else if (!failed.length) {
-    ElMessage.warning("已加入自选，请刷新后设置提醒");
+  if (missing > 0) {
+    ElMessage.info(`${hit} 只可设置；${missing} 只还不在自选 / 持仓里`);
   }
 }
 
-function isExpanded(id: number): boolean {
-  return expanded.value.includes(id);
+function isExpanded(key: string): boolean {
+  return expanded.value.includes(key);
 }
 
-function toggleExpand(id: number): void {
-  expanded.value = expanded.value.includes(id)
-    ? expanded.value.filter(x => x !== id)
-    : [...expanded.value, id];
+function toggleExpand(key: string): void {
+  expanded.value = expanded.value.includes(key)
+    ? expanded.value.filter(x => x !== key)
+    : [...expanded.value, key];
 }
 
 /**
@@ -172,8 +161,8 @@ async function onSaveRow(
     const ok =
       existing && !draft.isActive
         ? await setRuleActive(existing.id, false)
-        : await saveItemRule(
-            row.item.id,
+        : await saveRule(
+            row.item,
             draft.alertType,
             threshold,
             draft.isActive,
@@ -190,10 +179,10 @@ async function onSaveRow(
 
 async function onApplyPreset(payload: {
   category: AlertPresetCategory;
-  itemIds: number[];
+  keys: string[];
   rules: AlertPresetRule[];
 }): Promise<void> {
-  await applyPreset(payload.itemIds, payload.rules, payload.category);
+  await applyPreset(payload.keys, payload.rules, payload.category);
   presetDialogVisible.value = false;
 }
 
@@ -275,11 +264,11 @@ onActivated(registerTag);
           <div v-else class="ac-list">
             <AlertItemCard
               v-for="row in visibleRows"
-              :key="row.item.id"
+              :key="row.item.key"
               :row="row"
-              :expanded="isExpanded(row.item.id)"
+              :expanded="isExpanded(row.item.key)"
               :saving="saving"
-              @toggle-expand="toggleExpand(row.item.id)"
+              @toggle-expand="toggleExpand(row.item.key)"
               @save="onSaveRow(row, $event)"
               @delete-rule="removeRule"
             />

@@ -11,14 +11,81 @@ import { ElMessage } from "element-plus";
 import type { WatchlistAlertQuota } from "@/api/watchlistAlerts";
 import { selectableLimit } from "../alertCenterModel";
 
-/** 选中的标的：要么是已有自选行（带 id），要么是搜索结果里的全市场标的（提交时入自选） */
+/** 选中的标的：行身份是业务键（#3854），`itemId` 只在已有自选行时给出 */
 export interface AddAlertTarget {
+  /** 业务键字符串 `symbol|market|venue|asset_type`（与后端 `item.key` 同口径） */
+  key: string;
   itemId: number | null;
   symbol: string;
   name: string;
   asset_type?: string | null;
   venue?: string | null;
   market?: string | null;
+}
+
+/**
+ * 业务键字符串（与后端 `item.key` 同口径：`symbol|market|venue|asset_type`）。
+ * 行身份不再保证有数字 id（#3854），选中的标的靠它对齐一览行。
+ */
+export function targetKey(parts: {
+  symbol: string;
+  market?: string | null;
+  venue?: string | null;
+  asset_type?: string | null;
+}): string {
+  return [
+    parts.symbol,
+    parts.market ?? "",
+    parts.venue ?? "",
+    parts.asset_type ?? ""
+  ].join("|");
+}
+
+/** 一览行 → 选中项（自选 / 持仓两侧都在这里收口，避免各调用点手抄口径） */
+export function rowTargetOf(row: {
+  item: {
+    key: string;
+    id: number | null;
+    symbol: string;
+    name: string;
+    market: string;
+    asset_type?: string | null;
+    venue?: string | null;
+  };
+}): AddAlertTarget {
+  return {
+    key: row.item.key,
+    itemId: row.item.id,
+    symbol: row.item.symbol,
+    name: row.item.name,
+    market: row.item.market,
+    asset_type: row.item.asset_type ?? null,
+    venue: row.item.venue ?? null
+  };
+}
+
+/** 全市场搜索结果 → 选中项（此时还没有一览行，key 由业务键四段现算） */
+export function searchTargetOf(hit: {
+  symbol: string;
+  name: string;
+  type: string;
+  market: string;
+  venue: string;
+}): AddAlertTarget {
+  return {
+    key: targetKey({
+      symbol: hit.symbol,
+      market: hit.market,
+      venue: hit.venue,
+      asset_type: hit.type
+    }),
+    itemId: null,
+    symbol: hit.symbol,
+    name: hit.name,
+    asset_type: hit.type ?? null,
+    venue: hit.venue ?? null,
+    market: hit.market ?? null
+  };
 }
 
 export function useAlertTargetPicker(quota: () => WatchlistAlertQuota | null) {

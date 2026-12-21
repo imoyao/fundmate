@@ -1,126 +1,90 @@
 # -*- coding: utf-8 -*-
-"""自选提醒的**编排层**：家庭设置、逐标的规则、扫描投递。
+"""提醒规则的**领域服务层**：逐标的规则 CRUD、生效口径、旧端点兼容。
 
-三层分工（低耦合的落点，改任一层不必动另两层）：
+## 分层（#3854 之后）
 
 | 层 | 文件 | 只负责 |
 |---|---|---|
-| 规则 | `alerts.rules` | 阈值口径 / 触发判据 / 文案（纯函数，无 DB） |
-| 行情 | `alerts.quotes` | 批量取价（两次 IN 查询，与标的数同阶） |
-| 编排 | 本文件 | 家庭隔离、规则与默认值的合并、调 `notification_service.emit_many` |
+| 键 | `alerts/business_key.py` | 标的身份 / 规则键的归一（自选与持仓必须得到同一个键） |
+| 判据 | `alerts/rules.py` | 阈值 / 触发 / 文案（纯函数，无 DB） |
+| 标的池 | `alerts/targets.py` | 自选 ∪ 活跃持仓、持仓成本 |
+| 行情 | `alerts/quotes.py` | 批量取价（两次 IN 查询） |
+| 设置 | `alerts/settings.py` | 家庭默认口径 |
+| 扫描 | `alerts/scan.py` | 扫描与投递（编排） |
+| 本文件 | `alerts/service.py` | 规则读写 + 生效口径；对旧调用点重导出上面几个名字 |
 
-## 多租户口径（必须逐条满足）
-1. **用户数据一律带 `family_id`**：规则经 `watchlist.id` 归属家庭，设置表自带
-   `family_id`；越权与不存在一律 404（不泄漏「这条规则存在但不属于你」）。
-2. **市场数据只读且共享**：行情由 `watchlist_alert_prices` 批量取，不夹带任何
-   用户态过滤，也就没有跨家庭泄漏面。
-3. **通知按家庭投递**：`emit_many(db, family_id, ...)` 的 `dedup_key` 由
-   `(family_id, dedup_key)` 唯一约束兜底，同家庭同键一天只留一条。
-4. **扫描成本与家庭规模同阶**：一次扫描 = 1 次自选查询 + 1 次规则查询 +
-   2 次行情查询 + 1 批通知写入，与「有多少家庭」无关；调用方只扫当前家庭。
+## 归属与多租户口径
 
-## 触发时机
-站内通知是**懒生成**（`notification_service` 模块 docstring 第 2 条）：读接口里
-顺带跑一次扫描即可，不额外起调度器。`GET /api/watchlist/alerts/` 就是这样做的，
-与 `strategy_engine.allocation_reminders.refresh_reminders` 同一取舍。
+- 规则自带 `family_id`：读写一律按 `family_id` 过滤，越权与不存在都返回 None（视图转 404）；
+- 归属键是 `(family_id, symbol, market, venue, asset_type, alert_type)`，
+  **不再 join `watchlist`**：删自选条目不会删规则，规则也不要求存在自选行；
+- `item_id` 只作兼容列：能对应上自选行时顺手双写（过渡期），查不到就留 NULL。
 """
 
 from __future__ import annotations
 
-from datetime import date, datetime
-from typing import Any, Optional, Sequence
+from typing import Any, Optional
 
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.money import Money
-from app.core.notification_categories import NotificationSourceType
-from app.domains.positions.models import Position
-from app.domains.watchlist.models import WatchlistAlert, WatchlistAlertSettings, WatchlistItem
-from app.services import notification_service
+from app.domains.watchlist.models import WatchlistAlert, WatchlistItem
+from app.services.alerts import business_key, rules
 from app.services.alerts import quota as alert_quota
 from app.services.alerts import quotes as prices
-from app.services.alerts import rules
-from app.services.common.position_scope import active_holdings
+from app.services.alerts.settings import get_settings, update_settings  # noqa: F401  (旧调用点兼容)
+from app.services.alerts.targets import load_holding_costs  # noqa: F401  (旧调用点兼容)
 from app.services.display_names import NameIndex
 
-# ── 家庭设置 ──
+__all__ = [
+    'alert_to_dict',
+    'create_family_override',
+    'delete_alert',
+    'effective_summary',
+    'get_item_alerts',
+    'get_settings',
+    'list_alerts',
+    'load_holding_costs',
+    'refresh_alerts',
+    'update_alert',
+    'update_settings',
+    'upsert_alert',
+    'upsert_item_alert',
+]
 
 
-def get_settings(db: Session, family_id: int) -> dict[str, dict]:
-    """家庭提醒默认口径：库里有用户改过的行就覆盖，缺行用代码默认值补齐。
-
-    返回 `{alert_type: {is_enabled, threshold_value, window_days, level, is_customized}}`。
-    `is_customized` 让前端能区分「这是系统默认」与「用户设过」——用户没设过的东西
-    不该显示成他设的。
-    """
-    rows = db.query(WatchlistAlertSettings).filter(WatchlistAlertSettings.family_id == family_id).all()
-    stored = {r.alert_type: r for r in rows}
-    result: dict[str, dict] = {}
-    for alert_type, defaults in rules.DEFAULT_SETTINGS.items():
-        row = stored.get(alert_type)
-        result[alert_type] = {
-            'alert_type': alert_type,
-            'is_enabled': bool(row.is_enabled) if row else defaults['is_enabled'],
-            'threshold_value': float(row.threshold_value) if row else defaults['threshold_value'],
-            'window_days': (row.window_days if row else defaults['window_days']),
-            'level': defaults['level'],
-            'is_customized': row is not None,
-        }
-    return result
-
-
-def update_settings(db: Session, family_id: int, updates: Sequence[dict[str, Any]]) -> dict[str, dict]:
-    """更新家庭默认口径（按类型 upsert）；只落「用户确实改过」的类型。"""
-    existing = {
-        r.alert_type: r
-        for r in db.query(WatchlistAlertSettings).filter(WatchlistAlertSettings.family_id == family_id).all()
-    }
-    for item in updates:
-        alert_type = rules.normalize_alert_type(item.get('alert_type', ''))
-        if alert_type not in rules.MAGNITUDE_TYPES:
-            raise ValueError('到价提醒是逐标的配置，不接受家庭默认值')
-        threshold = rules.validate_threshold(alert_type, item.get('threshold_value'))
-        window_days = rules.validate_window(item.get('window_days')) if alert_type == rules.ALERT_DRAWDOWN else None
-        enabled = bool(item.get('is_enabled', False))
-        row = existing.get(alert_type)
-        if row is None:
-            row = WatchlistAlertSettings(
-                family_id=family_id,
-                alert_type=alert_type,
-                is_enabled=enabled,
-                threshold_value=threshold,
-                window_days=window_days,
-            )
-            db.add(row)
-            existing[alert_type] = row
-        else:
-            row.is_enabled = enabled
-            row.threshold_value = threshold
-            row.window_days = window_days
-    db.flush()
-    return get_settings(db, family_id)
-
-
-# ── 逐标的规则 ──
+# ── 归属校验 ──
 
 
 def _owned_item(db: Session, family_id: int, item_id: int) -> Optional[WatchlistItem]:
-    """归属校验：不属于本家庭按「不存在」处理（不区分 403/404）。"""
+    """自选归属校验：不属于本家庭按「不存在」处理（不区分 403/404）。"""
     return db.query(WatchlistItem).filter(WatchlistItem.id == item_id, WatchlistItem.family_id == family_id).first()
 
 
 def _owned_alert(db: Session, family_id: int, alert_id: int) -> Optional[WatchlistAlert]:
-    """规则归属校验：必须经 `watchlist` 关联到本家庭。"""
-    return (
-        db.query(WatchlistAlert)
-        .join(WatchlistItem, WatchlistItem.id == WatchlistAlert.item_id)
-        .filter(WatchlistAlert.id == alert_id, WatchlistItem.family_id == family_id)
+    """规则归属校验：规则自带 `family_id`，不再经 `watchlist` 关联。"""
+    return db.query(WatchlistAlert).filter(WatchlistAlert.id == alert_id, WatchlistAlert.family_id == family_id).first()
+
+
+def _watchlist_item_id_for(db: Session, family_id: int, symbol: str, market: str, venue: str) -> Optional[int]:
+    """过渡期双写：找同家庭的对应自选行（四种键都对齐才算同一只标的）。"""
+    row = (
+        db.query(WatchlistItem.id)
+        .filter(
+            WatchlistItem.family_id == family_id,
+            WatchlistItem.symbol == symbol,
+            WatchlistItem.market == market,
+            WatchlistItem.venue == venue,
+        )
         .first()
     )
+    return int(row[0]) if row else None
 
 
-def alert_to_dict(alert: WatchlistAlert, item: Optional[WatchlistItem] = None) -> dict[str, Any]:
+# ── 序列化 ──
+
+
+def alert_to_dict(alert: WatchlistAlert, *, name: Optional[str] = None) -> dict[str, Any]:
+    """规则 → 前端字典。业务键四段**恒在**（`item_id` 可为 None）。"""
     data: dict[str, Any] = {
         'id': alert.id,
         'item_id': alert.item_id,
@@ -130,59 +94,110 @@ def alert_to_dict(alert: WatchlistAlert, item: Optional[WatchlistItem] = None) -
         'last_triggered_at': alert.last_triggered_at.isoformat() if alert.last_triggered_at else None,
         'step_pct': float(alert.step_pct) if alert.step_pct is not None else None,
         'last_triggered_value': (float(alert.last_triggered_value) if alert.last_triggered_value is not None else None),
+        'symbol': alert.symbol or '',
+        'market': alert.market or '',
+        'venue': alert.venue or '',
+        'asset_type': alert.asset_type or '',
     }
-    if item is not None:
-        data['symbol'] = item.symbol
-        data['name'] = item.name or item.symbol  # 快照缺失时的反查在 list_alerts/overview 统一做
-        data['asset_type'] = item.asset_type
-        data['venue'] = item.venue
+    if name is not None:
+        data['name'] = name
     return data
 
 
-def list_alerts(db: Session, family_id: int, *, item_id: Optional[int] = None) -> list[dict[str, Any]]:
-    """本家庭的提醒规则（可按标的过滤），带标的展示名供前端直接渲染。"""
-    query = (
-        db.query(WatchlistAlert, WatchlistItem)
-        .join(WatchlistItem, WatchlistItem.id == WatchlistAlert.item_id)
-        .filter(WatchlistItem.family_id == family_id)
-    )
+def _named(db: Session, rows: list[WatchlistAlert]) -> list[dict[str, Any]]:
+    """按 symbol 批量解析展示名（快照优先 → 反查链 → symbol），不做 N+1。"""
+    index = NameIndex(db, rows)
+    return [alert_to_dict(row, name=index.display_name(row)) for row in rows]
+
+
+# ── 规则读写 ──
+
+
+def list_alerts(
+    db: Session,
+    family_id: int,
+    *,
+    alert_type: Optional[str] = None,
+    symbol: Optional[str] = None,
+    item_id: Optional[int] = None,
+) -> list[dict[str, Any]]:
+    """本家庭的提醒规则（可按类型 / 代码 / 自选条目过滤），带展示名供前端直接渲染。
+
+    `item_id` 是旧端点（`?item_id=`）用的兼容过滤：折算成该自选行的业务键四元组后
+    在内存里筛（点击频率低，不值得再查一次库）。
+    """
+    query = db.query(WatchlistAlert).filter(WatchlistAlert.family_id == family_id)
+    if alert_type is not None:
+        query = query.filter(WatchlistAlert.alert_type == rules.normalize_alert_type(alert_type))
+    if symbol:
+        query = query.filter(WatchlistAlert.symbol == business_key.clean(symbol))
+    rows = query.order_by(WatchlistAlert.symbol.asc(), WatchlistAlert.alert_type.asc(), WatchlistAlert.id.asc()).all()
     if item_id is not None:
-        query = query.filter(WatchlistAlert.item_id == item_id)
-    rows = query.order_by(WatchlistAlert.item_id, WatchlistAlert.id).all()
-    return [alert_to_dict(alert, item) for alert, item in rows]
+        item = _owned_item(db, family_id, item_id)
+        if item is None:
+            return []
+        identity = business_key.item_identity(item)
+        rows = [row for row in rows if business_key.rule_identity(row) == identity]
+    return _named(db, rows)
 
 
 def upsert_alert(
     db: Session,
     family_id: int,
-    item_id: int,
     *,
+    symbol: str,
     alert_type: str,
     threshold_value: float,
+    market: Optional[str] = None,
+    venue: Optional[str] = None,
+    asset_type: Optional[str] = None,
     is_active: bool = True,
     step_pct: Optional[float] = None,
+    item_id: Optional[int] = None,
 ) -> dict[str, Any]:
-    """新建或覆盖某标的某类型的规则（同标的同类型只留一行，唯一约束兜底）。"""
-    item = _owned_item(db, family_id, item_id)
-    if item is None:
-        raise LookupError('自选记录不存在')
+    """按业务键新建 / 覆盖规则（同家庭同标的同类型只留一行，唯一约束兜底）。
+
+    边界：
+    - `symbol` 必填（业务键的身份段，空值直接拒绝，不做「先存着」）；
+    - **无行情品类**（`quotes.has_quote` 为假：经理 / 投顾组合 / 指数）直接拒绝——
+      这些标的一辈子取不到报价，规则只会「配了永不响」；
+    - `item_id` 只是兼容列：调用方给了就用，没给则查同家庭对应自选行，查不到留 NULL。
+    """
+    key = business_key.key_of(symbol, alert_type, market=market, venue=venue, asset_type=asset_type)
+    if not key[0]:
+        raise ValueError('缺少标的代码')
+    if not prices.has_quote(key[3]):
+        raise ValueError(f'该品类没有可比行情，不支持设置提醒（{key[3] or "未知品类"}）')
     normalized = rules.normalize_alert_type(alert_type)
     threshold = rules.validate_threshold(normalized, threshold_value)
     step = rules.validate_step(step_pct) if normalized in rules.HOLDING_RETURN_TYPES else None
+
     row = (
         db.query(WatchlistAlert)
-        .filter(WatchlistAlert.item_id == item.id, WatchlistAlert.alert_type == normalized)
+        .filter(
+            WatchlistAlert.family_id == family_id,
+            WatchlistAlert.symbol == key[0],
+            WatchlistAlert.market == key[1],
+            WatchlistAlert.venue == key[2],
+            WatchlistAlert.asset_type == key[3],
+            WatchlistAlert.alert_type == normalized,
+        )
         .first()
     )
     if row is None:
         # 配额（源 CNB #1684）：只有**新增一行**才消耗额度；覆盖既有规则是改阈值，不增条数。
         alert_quota.ensure_can_add(db, family_id)
         row = WatchlistAlert(
-            item_id=item.id,
+            family_id=family_id,
+            symbol=key[0],
+            market=key[1],
+            venue=key[2],
+            asset_type=key[3],
             alert_type=normalized,
             threshold_value=threshold,
             is_active=is_active,
             step_pct=step,
+            item_id=item_id,
         )
         db.add(row)
     else:
@@ -192,9 +207,40 @@ def upsert_alert(
         # 重新设置即视为「新的线」：清掉上次触发记录，避免历史状态干扰判断
         row.last_triggered_at = None
         row.last_triggered_value = None
+    if row.item_id is None:
+        row.item_id = item_id or _watchlist_item_id_for(db, family_id, key[0], key[1], key[2])
     db.flush()
     db.refresh(row)
-    return alert_to_dict(row, item)
+    return alert_to_dict(row, name=NameIndex(db, [row]).display_name(row))
+
+
+def upsert_item_alert(
+    db: Session,
+    family_id: int,
+    item_id: int,
+    *,
+    alert_type: str,
+    threshold_value: float,
+    is_active: bool = True,
+    step_pct: Optional[float] = None,
+) -> dict[str, Any]:
+    """旧 item 端点兼容：先解析自选行（不存在抛 `LookupError`），再按它的业务键写规则。"""
+    item = _owned_item(db, family_id, item_id)
+    if item is None:
+        raise LookupError('自选记录不存在')
+    return upsert_alert(
+        db,
+        family_id,
+        symbol=item.symbol,
+        alert_type=alert_type,
+        threshold_value=threshold_value,
+        market=item.market,
+        venue=item.venue,
+        asset_type=item.asset_type,
+        is_active=is_active,
+        step_pct=step_pct,
+        item_id=item.id,
+    )
 
 
 def update_alert(
@@ -223,8 +269,7 @@ def update_alert(
     if is_active is not None:
         row.is_active = bool(is_active)
     db.flush()
-    item = db.query(WatchlistItem).filter(WatchlistItem.id == row.item_id).first()
-    return alert_to_dict(row, item)
+    return alert_to_dict(row, name=NameIndex(db, [row]).display_name(row))
 
 
 def delete_alert(db: Session, family_id: int, alert_id: int) -> bool:
@@ -236,13 +281,71 @@ def delete_alert(db: Session, family_id: int, alert_id: int) -> bool:
     return True
 
 
+def create_family_override(
+    db: Session,
+    family_id: int,
+    *,
+    symbol: str,
+    alert_type: str,
+    threshold_value: float,
+    market: Optional[str] = None,
+    venue: Optional[str] = None,
+    asset_type: Optional[str] = None,
+    is_active: bool = False,
+) -> WatchlistAlert:
+    """「停止提醒」写一条停用覆盖行（不动家庭默认，不影响其他标的）。
+
+    这是系统动作，**不经新增配额校验**——否则满额家庭反而关不掉提醒。
+    """
+    key = business_key.key_of(symbol, alert_type, market=market, venue=venue, asset_type=asset_type)
+    row = (
+        db.query(WatchlistAlert)
+        .filter(
+            WatchlistAlert.family_id == family_id,
+            WatchlistAlert.symbol == key[0],
+            WatchlistAlert.market == key[1],
+            WatchlistAlert.venue == key[2],
+            WatchlistAlert.asset_type == key[3],
+            WatchlistAlert.alert_type == key[4],
+        )
+        .first()
+    )
+    if row is None:
+        row = WatchlistAlert(
+            family_id=family_id,
+            symbol=key[0],
+            market=key[1],
+            venue=key[2],
+            asset_type=key[3],
+            alert_type=key[4],
+            threshold_value=threshold_value,
+            is_active=is_active,
+            item_id=_watchlist_item_id_for(db, family_id, key[0], key[1], key[2]),
+        )
+        db.add(row)
+    else:
+        row.is_active = is_active
+    db.flush()
+    return row
+
+
+# ── 生效口径 ──
+
+
 def get_item_alerts(db: Session, family_id: int, item_id: int) -> Optional[dict[str, Any]]:
-    """抽屉用：某标的的规则 + 生效口径 + 最新报价（前端据此提示「现价」）。"""
+    """抽屉用（旧端点兼容）：某标的的规则 + 生效口径 + 最新报价。"""
     item = _owned_item(db, family_id, item_id)
     if item is None:
         return None
+    identity = business_key.item_identity(item)
     settings = get_settings(db, family_id)
-    rows = db.query(WatchlistAlert).filter(WatchlistAlert.item_id == item.id).all()
+    rows = [
+        row
+        for row in db.query(WatchlistAlert)
+        .filter(WatchlistAlert.family_id == family_id, WatchlistAlert.symbol == identity[0])
+        .all()
+        if business_key.rule_identity(row) == identity
+    ]
     by_type = {r.alert_type: r for r in rows}
     window_days = int(settings[rules.ALERT_DRAWDOWN]['window_days'] or 60)
     quote = prices.load_quotes(db, [(item.symbol, item.asset_type)], window_days).get(item.symbol)
@@ -253,6 +356,7 @@ def get_item_alerts(db: Session, family_id: int, item_id: int) -> Optional[dict[
             # 展示名（#1684 二轮）：快照缺失（历史导入 / 买入自动入自选无 name）时
             # 直接回兜底会显示成编码，故走全仓唯一反查链（快照优先 → 反查 → symbol）。
             'name': NameIndex(db, [item]).display_name(item),
+            'market': item.market or '',
             'asset_type': item.asset_type,
             'venue': item.venue,
         },
@@ -297,247 +401,5 @@ def effective_summary(by_type: dict[str, WatchlistAlert], settings: dict[str, di
     return summary
 
 
-def load_holding_costs(db: Session, family_id: int) -> dict[str, dict[str, float]]:
-    """本家庭当前持仓按 symbol 聚合的份额与加权成本价（元/份）。
-
-    与 `watchlist_display.holdings._compute_holding_stats` 同口径：`active_holdings`
-    排除 shadow / cleared 行，`quantity` / `avg_price` 按最小单位存储，统一走 `Money` 换算。
-    缺持仓的 symbol 不出现在结果里（调用方据此跳过持有收益率提醒）。
-    """
-    rows = (
-        active_holdings(
-            db.query(
-                Position.symbol,
-                func.sum(Position.quantity),
-                func.sum(Position.quantity * Position.avg_price),
-            )
-        )
-        .filter(Position.family_id == family_id)
-        .group_by(Position.symbol)
-        .all()
-    )
-    result: dict[str, dict[str, float]] = {}
-    for symbol, qty_units, cost_raw in rows:
-        if not qty_units or not cost_raw:
-            continue
-        quantity = Money.min_unit_to_shares(qty_units)
-        cost_yuan = Money.cents_to_yuan(Money.multiply_price_quantity(cost_raw, 1))
-        if quantity <= 0 or cost_yuan <= 0:
-            continue
-        result[symbol] = {'quantity': quantity, 'cost_price': cost_yuan / quantity}
-    return result
-
-
-# ── 扫描与投递 ──
-
-
-def refresh_alerts(db: Session, family_id: int, *, today: Optional[date] = None) -> dict[str, Any]:
-    """跑一次本家庭的提醒扫描并写入站内通知，返回本次统计。
-
-    只在「有规则可比」时才查行情：家庭没有任何提醒配置 ⇒ 一次自选查询就返回，
-    不给没开提醒的用户增加任何读成本。
-    """
-    items = db.query(WatchlistItem).filter(WatchlistItem.family_id == family_id).all()
-    if not items:
-        return {'evaluated': 0, 'created': 0, 'triggered': []}
-
-    rows = db.query(WatchlistAlert).filter(WatchlistAlert.item_id.in_([item.id for item in items])).all()
-    settings = get_settings(db, family_id)
-    family_on = _has_family_default(settings)
-    if not rows and not family_on:
-        return {'evaluated': 0, 'created': 0, 'triggered': []}
-
-    rules_by_item: dict[int, dict[str, WatchlistAlert]] = {}
-    for row in rows:
-        rules_by_item.setdefault(row.item_id, {})[row.alert_type] = row
-
-    window_days = int(settings[rules.ALERT_DRAWDOWN]['window_days'] or 60)
-    quotes = prices.load_quotes(db, [(item.symbol, item.asset_type) for item in items], window_days)
-    needs_holding = any(row.alert_type in rules.HOLDING_RETURN_TYPES for row in rows)
-    holding_costs = load_holding_costs(db, family_id) if needs_holding else {}
-
-    day = today or date.today()
-    candidates: list[dict[str, Any]] = []
-    fired: list[WatchlistAlert] = []
-    state_updates: list[tuple[WatchlistAlert, Optional[float], bool]] = []
-    targeted = [item for item in items if item.id in rules_by_item or family_on]
-    # 通知标题里的名字（#1684 二轮）：此前用 `item.name or item.symbol`，快照缺失时
-    # 消息标题直接是编码（`SZ000008 跌到 7.90 元`）。走全仓唯一反查链。
-    names = NameIndex(db, targeted)
-    for item in targeted:
-        holding = holding_costs.get(item.symbol)
-        item_candidates, item_fired, item_states = _evaluate_item(
-            item,
-            rules_by_item.get(item.id, {}),
-            settings,
-            quotes,
-            day,
-            names.display_name(item),
-            cost_price=holding['cost_price'] if holding else None,
-        )
-        candidates.extend(item_candidates)
-        fired.extend(item_fired)
-        state_updates.extend(item_states)
-
-    created = notification_service.emit_many(db, family_id, candidates)
-    _apply_trigger_state(fired, state_updates)
-    db.flush()
-    return {'evaluated': len(targeted), 'created': created, 'triggered': [r.id for r in fired]}
-
-
-def _apply_trigger_state(
-    fired: list[WatchlistAlert],
-    state_updates: list[tuple[WatchlistAlert, Optional[float], bool]],
-) -> None:
-    """落触发态：一次性到价关规则并记时间；持有收益率记步进值（无变化时不写）。"""
-    if not fired and not state_updates:
-        return
-    stamp = datetime.now()
-    for rule in fired:
-        rule.is_active = False
-        rule.last_triggered_at = stamp
-    for rule, value, triggered in state_updates:
-        rule.last_triggered_value = value
-        if triggered:
-            rule.last_triggered_at = stamp
-
-
-def _has_family_default(settings: dict[str, dict]) -> bool:
-    return any(settings[t]['is_enabled'] for t in rules.MAGNITUDE_TYPES)
-
-
-def _evaluate_item(
-    item: WatchlistItem,
-    item_rules: dict[str, WatchlistAlert],
-    settings: dict[str, dict],
-    quotes: dict[str, prices.SymbolQuote],
-    day: date,
-    display_name: Optional[str] = None,
-    cost_price: Optional[float] = None,
-) -> tuple[list[dict[str, Any]], list[WatchlistAlert], list[tuple[WatchlistAlert, Optional[float], bool]]]:
-    """评估单个标的：返回到价触发的规则、通知候选、持有收益率步进状态更新（不写库）。
-
-    `display_name` 由调用方用 `NameIndex` 解析好传进来（快照优先 → 反查链 → symbol）；
-    缺省回落到快照/symbol，行为与调用约定前一致。
-    """
-    quote = quotes.get(item.symbol)
-    if quote is None or quote.latest is None:
-        return [], [], []
-
-    display_name = display_name or item.name or item.symbol
-    as_of = quote.as_of or day
-    candidates: list[dict[str, Any]] = []
-    fired: list[WatchlistAlert] = []
-    state_updates: list[tuple[WatchlistAlert, Optional[float], bool]] = []
-
-    for alert_type in rules.PRICE_TYPES:
-        rule = item_rules.get(alert_type)
-        if rule is None or not rule.is_active:
-            continue
-        if not rules.price_triggered(alert_type, quote.latest, float(rule.threshold_value)):
-            continue
-        title, body = rules.price_message(display_name, alert_type, quote.latest, float(rule.threshold_value))
-        candidates.append(_candidate(title, body, rules.PRICE_LEVEL, item.symbol, f'price:{rule.id}', as_of))
-        fired.append(rule)
-
-    pct_cfg = _effective_magnitude(item_rules.get(rules.ALERT_CHANGE_PCT), settings[rules.ALERT_CHANGE_PCT])
-    if pct_cfg is not None:
-        pct = rules.change_pct(quote.latest, quote.prev)
-        if rules.pct_triggered(pct, pct_cfg['threshold_value']):
-            title, body = rules.pct_message(display_name, pct, pct_cfg['threshold_value'], as_of)
-            candidates.append(_candidate(title, body, pct_cfg['level'], item.symbol, 'pct', as_of))
-
-    rise_cfg = _effective_magnitude(item_rules.get(rules.ALERT_CHANGE_UP), settings[rules.ALERT_CHANGE_UP])
-    if rise_cfg is not None:
-        pct = rules.change_pct(quote.latest, quote.prev)
-        if rules.pct_up_triggered(pct, rise_cfg['threshold_value']):
-            title, body = rules.rise_message(display_name, pct, rise_cfg['threshold_value'], as_of)
-            candidates.append(_candidate(title, body, rise_cfg['level'], item.symbol, 'pct_up', as_of))
-
-    drawdown_cfg = _effective_magnitude(item_rules.get(rules.ALERT_DRAWDOWN), settings[rules.ALERT_DRAWDOWN])
-    if drawdown_cfg is not None:
-        drawdown = rules.drawdown_pct(quote.latest, quote.window_high)
-        if rules.drawdown_triggered(drawdown, drawdown_cfg['threshold_value']):
-            window = int(drawdown_cfg['window_days'] or 60)
-            title, body = rules.drawdown_message(display_name, drawdown, drawdown_cfg['threshold_value'], window, as_of)
-            candidates.append(
-                _candidate(title, body, drawdown_cfg['level'], item.symbol, 'dd', rules.weekly_anchor(as_of))
-            )
-
-    candidates.extend(
-        _evaluate_holding_returns(item, item_rules, display_name, quote, as_of, cost_price, state_updates)
-    )
-    return candidates, fired, state_updates
-
-
-def _evaluate_holding_returns(
-    item: WatchlistItem,
-    item_rules: dict[str, WatchlistAlert],
-    display_name: str,
-    quote: prices.SymbolQuote,
-    as_of: date,
-    cost_price: Optional[float],
-    state_updates: list[tuple[WatchlistAlert, Optional[float], bool]],
-) -> list[dict[str, Any]]:
-    """持有收益率提醒（逐标的）：首次越线提醒一次，之后按 `step_pct` 步进再次提醒。"""
-    candidates: list[dict[str, Any]] = []
-    ret = rules.holding_return_pct(quote.latest, cost_price)
-    for alert_type in rules.HOLDING_RETURN_TYPES:
-        rule = item_rules.get(alert_type)
-        if rule is None or not rule.is_active or ret is None:
-            continue
-        threshold = float(rule.threshold_value)
-        if not rules.holding_return_triggered(alert_type, ret, threshold):
-            if rule.last_triggered_value is not None:
-                state_updates.append((rule, None, False))
-            continue
-        step = float(rule.step_pct) if rule.step_pct is not None else None
-        if not rules.holding_return_should_fire(alert_type, ret, threshold, step, rule.last_triggered_value):
-            continue
-        title, body = rules.holding_return_message(
-            display_name, alert_type, ret, threshold, float(quote.latest), float(cost_price), step, as_of
-        )
-        direction = 'up' if alert_type == rules.ALERT_HOLDING_RETURN_UP else 'down'
-        bucket = int((abs(ret) - abs(threshold)) // step) if step and step > 0 else 0
-        suffix = f'hr_{direction}:{rule.id}:{bucket}'
-        candidates.append(_candidate(title, body, rules.HOLDING_RETURN_LEVEL, item.symbol, suffix, as_of))
-        state_updates.append((rule, ret, True))
-    return candidates
-
-
-def _effective_magnitude(rule: Optional[WatchlistAlert], family_cfg: dict) -> Optional[dict[str, Any]]:
-    """幅度类生效口径：逐标的规则优先（停用即关），否则看家庭默认。"""
-    if rule is not None:
-        if not rule.is_active:
-            return None
-        return {
-            'threshold_value': float(rule.threshold_value),
-            'window_days': family_cfg['window_days'],
-            'level': family_cfg['level'],
-        }
-    if not family_cfg['is_enabled']:
-        return None
-    return {
-        'threshold_value': float(family_cfg['threshold_value']),
-        'window_days': family_cfg['window_days'],
-        'level': family_cfg['level'],
-    }
-
-
-def _candidate(title: str, body: str, level: str, symbol: str, suffix: str, anchor: date) -> dict[str, Any]:
-    """通知候选：去重键 = 来源:标的:锚点（锚点是行情日期 / 周锚点，不是「今天」）。
-
-    用行情日期而不是「今天」：同一份行情跨天不重复提醒（周末看周五的跌幅，
-    周一不会被同一条数据再提醒一次）。
-    """
-    return {
-        'level': level,
-        'category': rules.NOTIFICATION_CATEGORY,
-        'title': title,
-        'body': body,
-        'dedup_key': notification_service.build_dedup_key(
-            NotificationSourceType.WATCHLIST_ALERT.value, f'{symbol}:{suffix}', anchor
-        ),
-        'source_type': NotificationSourceType.WATCHLIST_ALERT.value,
-        'source_key': symbol,
-    }
+# 扫描入口重导出（#3854）：调用点（旧端点 / 日跑 job / 测试）保持 `alert_service.refresh_alerts` 不变。
+from app.services.alerts.scan import refresh_alerts  # noqa: E402,F401  (放文件尾部：scan 反向依赖本模块)

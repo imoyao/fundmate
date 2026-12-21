@@ -8,8 +8,8 @@
  * 1. 路由已登记（hidden 路由，且 `showLink: false` 不进侧边栏——`routeRankGuard` 钉死侧栏）；
  * 2. 自选页图标区有入口指向它（否则用户「没有看到入口」）；
  * 3. 抽屉提醒区块也指向它（「统一入口」从哪都能进）；
- * 4. 一览接口用的是 `GET /api/watchlist/alerts/overview/`（**只读**，
- *    不是那个会顺带扫描写库的 `/alerts/`）。
+ * 4. 一览接口用的是 `GET /api/alerts/overview/`（**只读**，
+ *    不是那个会顺带扫描写库的 `/alerts/`；#3854 起规则资源搬出 `/api/watchlist`）。
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -58,10 +58,11 @@ describe("提醒中心：接线", () => {
 
   it("一览走只读 overview 端点（不调会顺带扫描写库的 /alerts/）", () => {
     const api = read("api/watchlistAlerts.ts");
-    expect(api).toContain('"/api/watchlist/alerts/overview/"');
+    // #3854：规则资源搬到 /api/alerts/（不再挂在 /api/watchlist 下）
+    expect(api).toContain('"/api/alerts/overview/"');
     const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
     expect(comp).toContain("getAlertOverview");
-    expect(comp).not.toContain('"/api/watchlist/alerts/"');
+    expect(comp).not.toContain('"/api/alerts/"');
   });
 
   it("列表默认只看「已设提醒」（用户 2026-12-19：只显示已配置预警项）", () => {
@@ -85,10 +86,10 @@ describe("提醒中心：接线", () => {
     expect(dialog).toContain("SearchInput");
     expect(dialog).toContain("useAssetSearch");
     expect(dialog).toContain("搜索全市场");
-    // 全市场标的要先入自选（规则挂在自选行上），否则规则无处可挂
-    expect(
-      read("views/asset/alert-center/composables/useAlertCenter.ts")
-    ).toContain("createWatchlistItem");
+    // #3854：规则按业务键归属，页面不再「先加入自选再设提醒」
+    const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
+    expect(comp).not.toContain("createWatchlistItem");
+    expect(comp).toContain("upsertAlert");
   });
 
   it("配额文案走纯函数（免费 10 条 / 付费不限），不写死在模板里", () => {

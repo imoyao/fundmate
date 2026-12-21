@@ -34,7 +34,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import SBException
 from app.domains.entitlements.models import Entitlement
-from app.domains.watchlist.models import WatchlistAlert, WatchlistItem
+from app.domains.watchlist.models import WatchlistAlert
 
 #: 免费家庭的提醒规则条数上限（用户 2026-12-19 给定：默认 10 个）。
 FREE_ALERT_LIMIT = 10
@@ -84,12 +84,12 @@ def is_paid_family(db: Session, family_id: int) -> bool:
 
 
 def count_rules(db: Session, family_id: int) -> int:
-    """本家庭当前的**规则条数**（含停用行，见模块 docstring 的边界说明）。"""
-    items = db.query(WatchlistItem.id).filter(WatchlistItem.family_id == family_id).all()
-    item_ids = [i.id for i in items]
-    if not item_ids:
-        return 0
-    return db.query(WatchlistAlert).filter(WatchlistAlert.item_id.in_(item_ids)).count()
+    """本家庭当前的**规则条数**（含停用行，见模块 docstring 的边界说明）。
+
+    直接按 `family_id` 计数（#3854）：规则不再经 `watchlist` 归属，
+    「只挂持仓、没有自选行」的规则也必须计入额度。
+    """
+    return db.query(WatchlistAlert).filter(WatchlistAlert.family_id == family_id).count()
 
 
 def get_quota(db: Session, family_id: int) -> AlertQuota:

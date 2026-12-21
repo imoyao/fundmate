@@ -19,6 +19,7 @@ vi.mock("element-plus", () => ({
 }));
 
 const target = (symbol: string) => ({
+  key: `${symbol}|||`,
   itemId: 1,
   symbol,
   name: `标的 ${symbol}`

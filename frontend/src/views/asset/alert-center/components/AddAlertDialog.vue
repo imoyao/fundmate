@@ -5,9 +5,9 @@
   「○ 多选列表 → 底部全选 → 批量去添加」。二轮版做成单选 +「去设置」，
   与参考页语义不符，也浪费了配额管理的批量能力。本版：
 
-  - 「自选」页签：列出**还没设过提醒**的自选，多选（`aria-pressed`）+「全选本页」；
+  - 「自选」页签：列出**还没设过提醒**的标的，多选（`aria-pressed`）+「全选本页」；
   - 「搜索全市场」页签：按名称/代码搜全市场（`useAssetSearch`，全站唯一搜索入口），
-    同样多选——不在自选里的标的在提交时先入自选（规则挂在自选行上）；
+    同样多选；池外标的本页没有行可展开（详情页直设入口是后续卡），提示先加入；
   - 底部主按钮带计数「去设置（N）」；勾选数按剩余额度封顶，接近上限给渐进提示
     （见 `useAlertTargetPicker` 与 `quotaView`）。
 
@@ -26,6 +26,8 @@ import type {
 } from "@/api/watchlistAlerts";
 import { quotaView } from "../alertCenterModel";
 import {
+  rowTargetOf,
+  searchTargetOf,
   useAlertTargetPicker,
   type AddAlertTarget
 } from "../composables/useAlertTargetPicker";
@@ -158,29 +160,15 @@ function rowQuote(row: WatchlistAlertOverviewRow): string {
 }
 
 function rowTarget(row: WatchlistAlertOverviewRow) {
-  return {
-    itemId: row.item.id,
-    symbol: row.item.symbol,
-    name: row.item.name,
-    asset_type: row.item.asset_type ?? null,
-    venue: row.item.venue ?? null
-  };
+  return rowTargetOf(row);
 }
 
 function marketTarget(symbol: string) {
   const hit = searchResults.value.find(item => item.symbol === symbol);
-  if (!hit) return null;
-  return {
-    itemId: null,
-    symbol: hit.symbol,
-    name: hit.name,
-    asset_type: hit.type ?? null,
-    venue: hit.venue ?? null,
-    market: hit.market ?? null
-  };
+  return hit ? searchTargetOf(hit) : null;
 }
 
-/** 按当前页签把 symbol 解析成选中项再切换（自选页签带 itemId；全市场页签提交时才入自选） */
+/** 按当前页签把 symbol 解析成选中项再切换（两侧都带业务键 key；自选行另带 itemId） */
 function onToggle(symbol: string): void {
   if (tab.value === "watchlist") {
     const row = props.candidates.find(c => c.item.symbol === symbol);
@@ -285,7 +273,8 @@ function confirm(): void {
     </el-scrollbar>
 
     <p v-if="tab === 'market'" class="aad-tip">
-      全市场标的会先加入你的自选（提醒规则挂在自选标的上）。
+      全市场标的可直接搜索；还没进入自选 /
+      持仓的标的，需先加入后再从本页设阈值。
     </p>
 
     <template #footer>

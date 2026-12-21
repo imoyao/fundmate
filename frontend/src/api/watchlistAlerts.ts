@@ -24,7 +24,8 @@ export type WatchlistMagnitudeType = "CHANGE_PCT" | "CHANGE_UP" | "DRAWDOWN";
 
 export interface WatchlistAlertRule {
   id: number;
-  item_id: number;
+  /** 兼容列：有对应自选行时才写；规则可只挂在持仓上（#3854），故可能为 null */
+  item_id: number | null;
   alert_type: WatchlistAlertType;
   /** 到价：元；幅度/持有收益率：百分比正数（5 表示 5%） */
   threshold_value: number;
@@ -34,10 +35,12 @@ export interface WatchlistAlertRule {
   step_pct?: number | null;
   /** 上次触发时的持有收益率（%，步进状态机） */
   last_triggered_value?: number | null;
-  symbol?: string;
+  /** 业务键四段（#3854）：规则归属，不依赖自选条目 */
+  symbol: string;
+  market: string;
+  venue: string;
+  asset_type: string;
   name?: string;
-  asset_type?: string | null;
-  venue?: string | null;
 }
 
 /** 单标的生效口径：item=自有规则；family=沿用家庭默认；off=关闭 */
@@ -181,16 +184,22 @@ export interface WatchlistAlertQuote {
   as_of: string | null;
 }
 
-/** 提醒中心一览的一行（`GET /api/watchlist/alerts/overview/`） */
+/** 提醒中心一览的一行（`GET /api/alerts/overview/`，旧路径同形） */
 export interface WatchlistAlertOverviewRow {
   item: {
-    id: number;
+    /** 自选行 id；**只有持仓、没有自选行时为 null**（#3854），行身份一律用 `key` */
+    id: number | null;
+    /** 行身份：`symbol|market|venue|asset_type`（前端拿它做 key / 展开集合） */
+    key: string;
     symbol: string;
     name: string;
+    market: string;
     asset_type?: string | null;
     venue?: string | null;
     /** 预设模板分类：stock / mixed / bond（后端按资产类型 + 基金类型推断） */
     preset_category?: "stock" | "mixed" | "bond" | null;
+    /** 这一行来自自选还是只有持仓 */
+    source: "watchlist" | "holding";
   };
   rules: WatchlistAlertRule[];
   effective: Record<WatchlistMagnitudeType, WatchlistAlertEffective>;
@@ -218,13 +227,38 @@ export interface WatchlistAlertOverview {
 
 /**
  * 提醒中心全貌（只读，不触发扫描——扫描已由 `watchlist_alert` 日跑 job 承担）。
- * 与 `getAlertSettings` 的区别：这里一次带齐「全部自选 + 规则 + 生效口径 + 报价」。
+ * 与 `getAlertSettings` 的区别：这里一次带齐「自选 ∪ 持仓 + 规则 + 生效口径 + 报价」。
  */
 export function getAlertOverview() {
   return http.request<ApiResponse<WatchlistAlertOverview>>(
     "get",
-    "/api/watchlist/alerts/overview/"
+    "/api/alerts/overview/"
   );
+}
+
+/** 业务键建规则的入参（#3854）：不要求存在自选行 */
+export interface AlertBusinessKey {
+  symbol: string;
+  market?: string;
+  venue?: string;
+  asset_type?: string | null;
+}
+
+/**
+ * 按业务键新建 / 覆盖规则（`POST /api/alerts/`）。
+ * 客户端不再「先加入自选再设提醒」——规则挂在标的上，删自选也不会丢。
+ */
+export function upsertAlert(
+  data: AlertBusinessKey & {
+    alert_type: WatchlistAlertType;
+    threshold_value: number;
+    is_active?: boolean;
+    step_pct?: number | null;
+  }
+) {
+  return http.request<ApiResponse<WatchlistAlertRule>>("post", "/api/alerts/", {
+    data
+  });
 }
 
 /** 最近触发记录（只读，取本家庭 watchlist_alert 来源的站内通知） */

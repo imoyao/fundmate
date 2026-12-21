@@ -19,7 +19,6 @@ from sqlalchemy.orm import Session
 from app.core import message_specs
 from app.core.message_specs import KIND_TODO
 from app.domains.notification.models import Notification
-from app.domains.watchlist.models import WatchlistAlert
 from app.services import notification_context, notification_presenter
 from app.services.alerts import rules as alert_rules
 from app.services.alerts import service as alert_service
@@ -64,6 +63,9 @@ def stop_watchlist_rule(db: Session, family_id: int, notification_id: int) -> Op
     - 家庭默认触发的涨跌回撤：给该标的写一条停用覆盖行，不动家庭默认。
       该覆盖行是「停止提醒」的系统动作，不经过新增配额校验（否则满额家庭
       反而关不掉提醒）。
+
+    #3854：覆盖行按**业务键**写。身份取自消息上下文（自选行优先，其次持仓），
+    没有自选行也有合法身份——删自选不再让「停止提醒」失效。
     """
     row = _owned_notification(db, family_id, notification_id)
     if row is None:
@@ -73,29 +75,23 @@ def stop_watchlist_rule(db: Session, family_id: int, notification_id: int) -> Op
     if not rule.get('can_stop'):
         raise ValueError('该提醒规则已关闭或不存在')
     alert_type = rule.get('alert_type')
-    item_id = ctx.get('watchlist_item_id')
-    if not alert_type or item_id is None:
+    identity = ctx.get('identity') or {}
+    symbol = (identity.get('symbol') or '').strip()
+    if not alert_type or not symbol:
         raise ValueError('该提醒规则已关闭或不存在')
     scope = rule.get('scope')
     if scope == 'family':
         cfg = alert_service.get_settings(db, family_id).get(alert_type) or {}
-        existing = (
-            db.query(WatchlistAlert)
-            .filter(WatchlistAlert.item_id == item_id, WatchlistAlert.alert_type == alert_type)
-            .first()
+        existing = alert_service.create_family_override(
+            db,
+            family_id,
+            symbol=symbol,
+            market=identity.get('market'),
+            venue=identity.get('venue'),
+            asset_type=identity.get('asset_type'),
+            alert_type=alert_type,
+            threshold_value=float(cfg.get('threshold_value') or 0),
         )
-        if existing is None:
-            existing = WatchlistAlert(
-                item_id=item_id,
-                alert_type=alert_type,
-                threshold_value=float(cfg.get('threshold_value') or 0),
-                is_active=False,
-                step_pct=None,
-            )
-            db.add(existing)
-        else:
-            existing.is_active = False
-        db.flush()
         return {'stopped': True, 'scope': 'family', 'alert_type': alert_type, 'rule_id': existing.id}
     rule_id = rule.get('rule_id')
     if rule_id is None:
