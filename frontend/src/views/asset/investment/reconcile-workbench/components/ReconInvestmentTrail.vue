@@ -11,7 +11,8 @@
       <div>
         <h3 class="recon-trail__title">这个产品的投资轨迹</h3>
         <p class="recon-trail__hint">
-          账本：{{ ledgerName }} · 最近 {{ rows.length }} 笔交易
+          账本：{{ ledgerName }} · 共 {{ total }} 笔，已显示
+          {{ rows.length }} 笔
         </p>
       </div>
       <el-button size="small" text @click="load">刷新流水</el-button>
@@ -43,6 +44,11 @@
         @delete="onDelete"
       />
       <p class="recon-trail__tip">{{ tipText }}</p>
+      <div v-if="hasMore" class="recon-trail__more">
+        <el-button size="small" text :loading="loadingMore" @click="loadMore">
+          加载更多（还有 {{ total - rows.length }} 笔）
+        </el-button>
+      </div>
     </template>
 
     <div v-else class="recon-trail__empty">
@@ -92,9 +98,14 @@ const emit = defineEmits<{ changed: [] }>();
 
 const router = useRouter();
 const { ensure, nameOf } = useReconLedger();
+const PAGE_SIZE = 50;
 const rows = ref<TransactionRow[]>([]);
+const total = ref(0);
 const loading = ref(false);
+const loadingMore = ref(false);
 const error = ref("");
+/** 后端 total 已全部取回时不再显示「加载更多」；避免点一下发一个空请求 */
+const hasMore = computed(() => rows.value.length < total.value);
 
 const ledgerName = computed(() => nameOf(props.ledgerId));
 /** 真正没归属的行：底部说明据此分叉，不再对整屏无条件承诺「可以直接编辑」 */
@@ -125,38 +136,75 @@ function toRows(raw: unknown[]): TransactionRow[] {
   });
 }
 
-/** 两种信封都兼容：{data:[...]} / {data:{items:[...]}}，取不到就当空态 */
-function extract(raw: unknown): unknown[] {
+/** 两种信封都兼容：{data:[...],total} / {data:{items:[...],total}}，取不到就当空态 */
+function extract(raw: unknown): { list: unknown[]; count: number } {
   const payload = (raw as Record<string, unknown>) ?? {};
   const data = (payload.data ?? payload) as unknown;
-  if (Array.isArray(data)) return data;
+  if (Array.isArray(data)) {
+    return { list: data, count: Number(payload.total ?? data.length) };
+  }
   const wrapped = (data ?? {}) as Record<string, unknown>;
   const list = wrapped.items ?? wrapped.list ?? wrapped.rows;
-  return Array.isArray(list) ? list : [];
+  return {
+    list: Array.isArray(list) ? list : [],
+    count: Number(wrapped.total ?? payload.total ?? 0)
+  };
 }
 
+/** 按页码取一页：有账本走账本接口，没账本走全局接口。两种信封 total 位置不同，extract 统一收口。 */
+async function fetchPage(
+  page: number
+): Promise<{ list: unknown[]; count: number }> {
+  const raw = props.ledgerId
+    ? await getLedgerTransactions(props.ledgerId, {
+        page,
+        per_page: PAGE_SIZE,
+        search: props.symbol ?? undefined
+      })
+    : await getTransactions({
+        symbol: props.symbol ?? undefined,
+        page,
+        per_page: PAGE_SIZE
+      });
+  return extract(raw);
+}
+
+/** 首次加载 / 切换标的：重置到第 1 页，替换全部行 */
 async function load(): Promise<void> {
   if (!props.symbol) {
     rows.value = [];
+    total.value = 0;
     return;
   }
   loading.value = true;
   error.value = "";
   try {
-    const raw = props.ledgerId
-      ? await getLedgerTransactions(props.ledgerId, {
-          page: 1,
-          per_page: 50,
-          search: props.symbol
-        })
-      : await getTransactions({ symbol: props.symbol, per_page: 50 });
-    rows.value = toRows(extract(raw));
+    const { list, count } = await fetchPage(1);
+    rows.value = toRows(list);
+    total.value = count;
   } catch {
     // 流水取不到不该拖垮整个抽屉：给一句人话 + 重试，下面的处理动作照常可用
     rows.value = [];
+    total.value = 0;
     error.value = "交易流水暂时没加载出来，可以重试，也可以去账本详情页对照。";
   } finally {
     loading.value = false;
+  }
+}
+
+/** 加载更多：追加下一页，不丢已显示的行；并发/已取尽时直接返回 */
+async function loadMore(): Promise<void> {
+  if (loadingMore.value || !hasMore.value) return;
+  loadingMore.value = true;
+  try {
+    const nextPage = Math.floor(rows.value.length / PAGE_SIZE) + 1;
+    const { list, count } = await fetchPage(nextPage);
+    rows.value = [...rows.value, ...toRows(list)];
+    total.value = count;
+  } catch {
+    error.value = "更多流水没加载出来，可以再点一次。";
+  } finally {
+    loadingMore.value = false;
   }
 }
 
@@ -281,5 +329,11 @@ watch(
   font-size: var(--text-label);
   line-height: 1.6;
   color: var(--text-tertiary-ink);
+}
+
+.recon-trail__more {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--space-2);
 }
 </style>
