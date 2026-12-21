@@ -152,6 +152,7 @@
       />
 
       <!-- 份额/分红面板的「去核对」就地抽屉：看流水 + 补录/修改，不离开对账现场 -->
+      <!-- recon-symbol-allow：symbol 只作流水查询条件，标题走 :product-name="trailTarget.productName"（后端产品名）。 -->
       <ReconTrailDrawer
         v-if="trailTarget"
         v-model:visible="trailVisible"
