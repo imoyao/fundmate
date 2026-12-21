@@ -939,7 +939,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 调仓明细）连同 ADVISOR_SOURCE_KIND 常量整体搬到 fund_advisor_payload.
     # FundAdvisorPayloadMixin，FundService 改为继承；按 --report 实测 1060→788
     # （max_func / max_cc 未变：余下最长仍是 estimate_redeem_fee 126）。
-    "backend/app/services/fund_service.py": {'lines': 788, 'max_func': 126, 'max_cc': 22},
+    # 2026-12-22 #3923（累计净值不再被单位净值顶替）：落库规则整段下沉到新模块
+    # `services/fund_nav_persist.py`（走 NEW_FILE_LIMITS），本文件按 --report 收紧
+    # 788 → 775（`_persist_navs` 只留一行转发）；max_func / max_cc 未变。方向是收紧，非放宽。
+    "backend/app/services/fund_service.py": {'lines': 775, 'max_func': 126, 'max_cc': 22},
     "backend/app/services/fund_style_service.py": {'lines': 383, 'max_func': 150, 'max_cc': 32},
     "backend/app/services/fund_utils.py": {'lines': 371, 'max_func': 53, 'max_cc': 16},
     "backend/app/services/ghost_duplicate_service.py": {'lines': 145, 'max_func': 50, 'max_cc': 6},
