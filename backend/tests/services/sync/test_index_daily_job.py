@@ -275,9 +275,7 @@ class TestIndexDailySyncJob:
         monkeypatch.setattr(index_daily_job_module, 'fetch_daily_tencent', lambda *a, **k: [('2026-10-20', 100.0)])
         monkeypatch.setattr(index_daily_job_module, 'fetch_daily_csindex', lambda *a, **k: [('2026-10-20', 100.0)])
         # 境外指数（#3851）走东财：同样必须替身，否则这条用例会真的联网
-        monkeypatch.setattr(
-            index_daily_job_module, 'fetch_series_eastmoney', lambda *a, **k: (['2026-10-20'], [100.0])
-        )
+        monkeypatch.setattr(index_daily_job_module, 'fetch_series_eastmoney', lambda *a, **k: (['2026-10-20'], [100.0]))
         # 885002.WI 走万得 MCP：不替身的话这里会真的联网（#2476 的修复点）
         monkeypatch.setattr(index_daily_job_module.wind_index, 'is_available', lambda: True)
         monkeypatch.setattr(
@@ -311,9 +309,7 @@ class TestIndexDailySyncJob:
         monkeypatch.setattr(index_daily_job_module, 'fetch_daily_tencent', lambda *a, **k: [('2026-10-20', 100.0)])
         monkeypatch.setattr(index_daily_job_module, 'fetch_daily_csindex', lambda *a, **k: [('2026-10-20', 100.0)])
         # 境外指数（#3851）走东财：同样必须替身，否则这条用例会真的联网
-        monkeypatch.setattr(
-            index_daily_job_module, 'fetch_series_eastmoney', lambda *a, **k: (['2026-10-20'], [100.0])
-        )
+        monkeypatch.setattr(index_daily_job_module, 'fetch_series_eastmoney', lambda *a, **k: (['2026-10-20'], [100.0]))
         monkeypatch.setattr(index_daily_job_module.wind_index, 'is_available', lambda: True)
         monkeypatch.setattr(
             index_daily_job_module.wind_index,
