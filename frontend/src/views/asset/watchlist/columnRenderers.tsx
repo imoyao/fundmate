@@ -51,6 +51,7 @@ import {
 import { formatDate } from "@/utils/date";
 import { marketBadgeOf } from "@/utils/marketBadge";
 import { pricePrecision } from "@/utils/pricePrecision";
+import { formatFundFlowAmount } from "@/utils/fundFlowFormat";
 import type { IntradayTrend } from "@/utils/realtimeDataSources";
 import type { ColumnDef, ColumnRenderer, WatchlistRow } from "./columnDefs";
 import { bondNumberText, bondYtmClass } from "./bondFormats";
@@ -1350,19 +1351,7 @@ const renderFundFlow: FunctionalComponent<{
       "--"
     );
   }
-  const abs = Math.abs(v);
-  // 亿元 / 万元自适应：主力净流入量级大，亿元更贴合
-  if (abs >= 1e8) {
-    return h(
-      "span",
-      {
-        class: "font-mono text-sm",
-        style: { color: v > 0 ? "var(--color-rise)" : "var(--color-fall-ink)" },
-        title: `主力净流入 ${v.toLocaleString("zh-CN")} 元`
-      },
-      `${(v / 1e8).toFixed(2)}亿`
-    );
-  }
+  // 亿元 / 万元自适应抽到纯函数，抽屉的品类分区与表格列共用同一口径
   return h(
     "span",
     {
@@ -1370,7 +1359,7 @@ const renderFundFlow: FunctionalComponent<{
       style: { color: v > 0 ? "var(--color-rise)" : "var(--color-fall-ink)" },
       title: `主力净流入 ${v.toLocaleString("zh-CN")} 元`
     },
-    `${Math.round(v / 1e4)}万`
+    formatFundFlowAmount(v)
   );
 };
 
