@@ -201,12 +201,29 @@ export function useWatchlistPageActions(options: PageActionsOptions) {
     const el = event.target as HTMLElement | null;
     if (el?.closest(".el-button, button, .add-tag-btn, .add-note-btn")) return;
     quickViewItem.value = row;
+    // 普通点行进抽屉：提醒区回到默认收起（上一次「设置提醒」入口的痕迹不能留）
+    quickViewAutoExpandAlert.value = false;
     quickViewVisible.value = true;
   }
 
   /** 抽屉内切换标的：只换 item，不关闭抽屉（切换器走这里） */
   function setQuickViewItem(row: WatchlistItem) {
     quickViewItem.value = row;
+    // 切到下一只是「浏览」语义：提醒区复位为收起，不跟着一路展开
+    quickViewAutoExpandAlert.value = false;
+  }
+
+  /**
+   * 「设置提醒」操作列入口（#1864）：打开速览抽屉并直接展开提醒区。
+   *
+   * 不另造第二个提醒抽屉——提醒配置本来就在速览抽屉里（`QuickViewAlertSection`），
+   * 第二个入口 + 第二个抽屉会让同一件事出现两份表单、口径迟早漂移。
+   */
+  const quickViewAutoExpandAlert = ref(false);
+  function openAlertForRow(row: WatchlistItem): void {
+    quickViewItem.value = row;
+    quickViewAutoExpandAlert.value = true;
+    quickViewVisible.value = true;
   }
 
   return {
@@ -234,7 +251,9 @@ export function useWatchlistPageActions(options: PageActionsOptions) {
     onNotesSaved,
     quickViewVisible,
     quickViewItem,
+    quickViewAutoExpandAlert,
     onRowClick,
-    setQuickViewItem
+    setQuickViewItem,
+    openAlertForRow
   };
 }

@@ -128,7 +128,7 @@
     />
 
     <!-- 提醒放在备注之前：它是可执行项，备注是查阅项 -->
-    <QuickViewAlertSection :item="item" />
+    <QuickViewAlertSection :item="item" :auto-expand="autoExpandAlert" />
 
     <QuickViewNotesSection
       :item="item"
@@ -183,6 +183,8 @@ const props = defineProps<{
   items?: WatchlistItem[];
   /** 实时估值引擎：今日估算只走它的 todayEstimateOf，不在抽屉里重算 */
   valuation?: ReturnType<typeof useWatchlistValuation>;
+  /** 由操作列「设置提醒」入口打开时为 true：直接展开提醒表单 */
+  autoExpandAlert?: boolean;
 }>();
 
 const emit = defineEmits<{

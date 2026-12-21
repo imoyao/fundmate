@@ -142,6 +142,7 @@ const gapDialogVisible = bridge(props.actions.gapDialogVisible);
     :all-tags="tags.allTags.value"
     :items="data.items.value"
     :valuation="valuation"
+    :auto-expand-alert="actions.quickViewAutoExpandAlert.value"
     @edit-notes="data.openNotesEditor"
     @switch-item="actions.setQuickViewItem"
   />
