@@ -8,7 +8,6 @@ import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import BatchTargetPicker from "@/components/BatchTargetPicker/index.vue";
 import type { BatchTargetOption } from "@/components/BatchTargetPicker/types";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
-import { getTypeLabel } from "@/constants/assetType";
 import type { AllocationData } from "@/api/strategyEngine";
 import {
   buildCurrentWeightTargets,
@@ -46,15 +45,6 @@ const picked = ref<string[]>([]);
 const mode = ref<BatchFillMode>("equal");
 const targets = ref<Record<string, number>>({});
 
-const assetTypeBySymbol = computed(
-  () =>
-    new Map(
-      (props.data?.items ?? []).map(item => [
-        item.symbol,
-        item.asset_type ?? ""
-      ])
-    )
-);
 const weightBySymbol = computed(
   () =>
     new Map(
@@ -67,7 +57,6 @@ const pickerOptions = computed<BatchTargetOption[]>(() =>
     id: row.symbol,
     symbol: row.symbol,
     name: row.name,
-    assetType: assetTypeBySymbol.value.get(row.symbol) ?? "",
     meta: `当前 ${formatPct(weightBySymbol.value.get(row.symbol))}%`
   }))
 );
@@ -215,12 +204,7 @@ watch(
         >
       </div>
       <div v-for="row in pickedRows" :key="row.symbol" class="bad-preview__row">
-        <ProductDisplay
-          compact
-          :name="row.name"
-          :symbol="row.symbol"
-          :type-label="getTypeLabel(assetTypeBySymbol.get(row.symbol) || '')"
-        />
+        <ProductDisplay compact :name="row.name" :symbol="row.symbol" />
         <span class="bad-preview__control">
           <el-input-number
             :model-value="targets[row.symbol] ?? 0"
