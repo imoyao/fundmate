@@ -147,11 +147,12 @@ describe("toSignalFeedItems", () => {
     );
   });
 
-  it("不在详情白名单的品类（bond）回退策略配置页", () => {
-    const bond = item({ symbol: "113050", asset_type: "bond" });
-    const feed = toSignalFeedItems([bond], STRATEGIES, 5);
+  it("不在详情白名单的品类（crypto）回退策略配置页", () => {
+    // bond 自 #1864 起进了详情白名单，改用 crypto 当「不在白名单」的样本
+    const crypto = item({ symbol: "BTC", asset_type: "crypto" });
+    const feed = toSignalFeedItems([crypto], STRATEGIES, 5);
     expect(feed.items[0].path).toBe(
-      "/asset/strategies?symbol=113050&strategy=trend_following"
+      "/asset/strategies?symbol=BTC&strategy=trend_following"
     );
   });
 
