@@ -71,7 +71,11 @@ function signedPct(v: number): string {
           <dt class="pd-row__label">
             代表作
             <!-- 口径原文只进悬停：用户明确说过页面上的解释性文字太多（#1864） -->
-            <el-tooltip :content="representative.basis" placement="top">
+            <el-tooltip
+              :content="representative.basis"
+              placement="top"
+              :trigger="['hover', 'focus']"
+            >
               <span
                 class="qvm-tip"
                 tabindex="0"
@@ -119,7 +123,9 @@ function signedPct(v: number): string {
   align-items: center;
   margin-left: 4px;
   font-size: var(--text-label);
-  color: var(--text-tertiary);
+
+  /* 同 SectionHeader.__info 的问号基线（--text-tertiary-ink） */
+  color: var(--text-tertiary-ink);
   cursor: help;
 
   &:focus-visible {

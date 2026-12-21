@@ -17,6 +17,12 @@ export interface FundProfileManager {
    * 与 `is_classic` 不是一回事：后者是人工手标（真实库几乎全 0），前者是现算判据。
    */
   is_representative?: boolean;
+  /**
+   * 该经理代表作的口径原文（后端 `BASIS` 一份，与 `manager-profile.representative.basis`
+   * 同源）。无合格代表作时为 null；老接口不返回该键时前端退回常量。
+   * 基金页「代表作」小标的悬停读它——不在前端另抄一份口径（PR #1869 评审 P3）。
+   */
+  representative_basis?: string | null;
 }
 
 /** 基金资料聚合结果（#1968）。字段缺失一律为 null，前端据此降级为「—」 */

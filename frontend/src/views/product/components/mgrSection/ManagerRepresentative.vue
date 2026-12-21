@@ -42,7 +42,7 @@ const tip = computed(() => props.representative?.basis || REPRESENTATIVE_TIP);
   <section v-if="representative" class="mgr-section__representative">
     <h4 class="mgr-section__subtitle mgr-section__reptitle">
       代表作
-      <el-tooltip :content="tip" placement="top">
+      <el-tooltip :content="tip" placement="top" :trigger="['hover', 'focus']">
         <span
           class="mgr-section__rep-tip"
           tabindex="0"

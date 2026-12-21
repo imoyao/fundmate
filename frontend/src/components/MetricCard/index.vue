@@ -19,7 +19,12 @@
     <div class="metric-card__title-row">
       <span class="metric-card__title-group">
         <span class="metric-card__title">{{ title }}</span>
-        <el-tooltip v-if="tip" :content="tip" placement="top">
+        <el-tooltip
+          v-if="tip"
+          :content="tip"
+          placement="top"
+          :trigger="['hover', 'focus']"
+        >
           <span
             class="metric-card__tip"
             tabindex="0"
@@ -197,7 +202,10 @@ const displayValue = computed(() => {
     display: inline-flex;
     align-items: center;
     font-size: var(--text-label);
-    color: var(--text-tertiary);
+
+    /* 与 SectionHeader.__info 同一枚问号、同一档文字色（--text-tertiary-ink
+       白底 5.34:1；--text-tertiary 只有 3.69:1，作正文不足 4.5:1） */
+    color: var(--text-tertiary-ink);
     cursor: help;
 
     &:focus-visible {

@@ -209,28 +209,37 @@ def build_manager_representative(db: Session, mgr_id: int, as_of: Optional[date]
     }
 
 
+def _representative_picks(db: Session, mgr_ids: List[int], as_of: Optional[date] = None) -> Dict[int, Dict[str, Any]]:
+    """`{mgr_id: 选中行}`（带 ``fund_code`` / ``basis``）；无合格候选不出键。"""
+    picks: Dict[int, Dict[str, Any]] = {}
+    for mgr_id in sorted(set(mgr_ids)):
+        picked = select_representative_candidate(db, mgr_id, as_of=as_of)
+        if picked and picked.get('fund_code'):
+            picks[mgr_id] = picked
+    return picks
+
+
 def representative_fund_codes(db: Session, mgr_ids: List[int], as_of: Optional[date] = None) -> Dict[int, str]:
     """`{mgr_id: 代表作基金码}`（基金详情页用：判断「这一只是不是该经理的代表作」）。
 
     逐位经理现算——一只基金的在任经理通常 1~3 位，比给全库建快照便宜得多。
     某位经理无合格候选（缺任期 / 全是新任期）就不出键，调用方按 False 处理。
     """
-    out: Dict[int, str] = {}
-    for mgr_id in sorted(set(mgr_ids)):
-        picked = select_representative_candidate(db, mgr_id, as_of=as_of)
-        if picked and picked.get('fund_code'):
-            out[mgr_id] = picked['fund_code']
-    return out
+    return {mgr_id: picked['fund_code'] for mgr_id, picked in _representative_picks(db, mgr_ids, as_of=as_of).items()}
 
 
 def mark_representatives(
     db: Session, managers: List[Dict[str, Any]], as_of: Optional[date] = None
 ) -> List[Dict[str, Any]]:
-    """给基金详情页的经理条目补 ``is_representative``（本页这只基金是不是他的代表作）。
+    """给基金详情页的经理条目补 ``is_representative`` 与 ``representative_basis``。
 
     判据仍用同一份 :func:`select_representative_candidate`（在任满 1 年 + 权益优先 +
     任期年化），**不在基金页另立一套「最简单的那条」**——否则同一经理在两张页面上
     会指向两只不同的代表作。``mgr_code`` → ``managers.id`` 的查表只此一次。
+
+    ``representative_basis`` 是**该经理**的代表作口径原文（有代表作才给，否则 None）：
+    基金页那枚「代表作」小标的悬停文案读它，**不在前端另抄一份口径**——口径原文只在
+    ``BASIS`` 一处，否则后端改口径时经理页会变、基金页不变（PR #1869 评审 P3）。
     """
     from app.domains.funds.models import Manager
 
@@ -238,11 +247,15 @@ def mark_representatives(
     if not codes:
         return managers
     id_by_code = dict(db.query(Manager.mgr_code, Manager.id).filter(Manager.mgr_code.in_(codes)).all())
-    picks = representative_fund_codes(db, list(id_by_code.values()), as_of=as_of)
+    picks = _representative_picks(db, list(id_by_code.values()), as_of=as_of)
     for item in managers:
         mgr_id = id_by_code.get(item.get('mgr_code'))
+        picked = picks.get(mgr_id) if mgr_id else None
         # 该经理无合格候选时 picks 里没有键 ⇒ 一律 False（不猜）
-        item['is_representative'] = bool(mgr_id and picks.get(mgr_id) == item.get('fund_code'))
+        item['is_representative'] = bool(picked and picked.get('fund_code') == item.get('fund_code'))
+        # 口径文案归**经理**不归这一只基金：该经理有代表作就带出来（本页是不是那只看
+        # `is_representative`），没有代表作给 None
+        item['representative_basis'] = picked['basis'] if picked else None
     return managers
 
 

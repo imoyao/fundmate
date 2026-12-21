@@ -20,7 +20,7 @@
 """
 
 from contextlib import closing
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -624,6 +624,11 @@ def test_fund_profile_marks_representative_flag():
 
     mgr = next(m for m in profile['managers'] if m['mgr_code'] == 'rp0007')
     assert mgr['is_representative'] is True
+    # 口径原文随条目下发（PR #1869 评审 P3）：基金页小标的悬停读它，
+    # 不在前端另抄一份常量——否则后端改口径时经理页变、基金页不变。
+    from app.services.manager.representative_fund import BASIS
+
+    assert mgr['representative_basis'] == BASIS
 
     # 同一经理的另一只（非代表作）不应被标
     _seed_fund_typed('9R0009', '同经理非代表作', '股票型')
@@ -636,3 +641,28 @@ def test_fund_profile_marks_representative_flag():
 
     mgr2 = next(m for m in other['managers'] if m['mgr_code'] == 'rp0007')
     assert mgr2['is_representative'] is False
+    # 不是代表作也仍带该经理的口径原文（口径归经理不归这一只基金）；
+    # 无合格候选的经理才是 None
+    assert mgr2['representative_basis'] == BASIS
+
+
+def test_fund_profile_manager_without_representative_basis_is_none():
+    """经理没有合格代表作时 `representative_basis` 给 None（不猜、不抄前端常量）。
+
+    与 `is_representative=False` 区分：后者是「有代表作，但不是本页这只」——
+    它仍带该经理的口径原文；「根本没有代表作」才两项都不成立。
+    """
+    from app.services.fund_profile import build_fund_profile
+
+    _seed_manager('rp0008', '无代表作经理')
+    _seed_fund_typed('9R0010', '无代表作基金', '股票型')
+    _link('rp0008', '9R0010')
+    # 任期只有 3 个月（基准日取当日）：不满 MIN_REPRESENTATIVE_DAYS(365) ⇒ 无合格候选
+    _seed_tenure('rp0008', '9R0010', date.today() - timedelta(days=90), None, current=True)
+
+    with closing(market_session_factory()()) as db:
+        profile = build_fund_profile(db, '9R0010', allow_backfill=False)
+
+    mgr = next(m for m in profile['managers'] if m['mgr_code'] == 'rp0008')
+    assert mgr['is_representative'] is False
+    assert mgr['representative_basis'] is None

@@ -807,11 +807,16 @@ sessionStorage，其生命周期仅单标签页会话，重启浏览器 / 新开
 
 - 载体：`MetricCard` 的 `tip`（问号，`ep:question-filled`，`cursor: help`，键盘可聚焦）；
   区块级用 `SectionHeader` 的 `info`（载体按文案长度自动选，见上节）。
+- 问号**配色**跟 `SectionHeader.__info` 同基线：`--text-tertiary-ink`（白底 5.34:1）。
+  `--text-tertiary`（3.69:1）只够图形级 3:1，同一枚问号别两种深浅。
+- 问号 tooltip 的 `trigger` 要显式带 `focus`（`EP 2.14` 默认只有 `hover`）：口径只靠
+  悬停承载时，键盘用户拿不到就等于没有。写法 `:trigger="['hover', 'focus']"`。
 - **副文案只留事实**（更新时间、「在任 3 只」这类），**不留口径解释**
   ——「现任基金中最高 / 分年度收益派生 · 窗口见下 / 现任基金合计 · 见基行事」这类
   已全部移进 `tip`（`ManagerIdentity.vue`）。
 - 后端仍**必须**下发口径原文（`basis`）：它是问号里那句话的**唯一文案源**，
-  前端不得自拟一份平行口径。
+  前端不得自拟一份平行口径。基金详情页的经理条目同样带 `representative_basis`
+  （与 `representative.basis` 同一份 `BASIS`），「代表作」小标的悬停读它——不读前端常量。
 
 ### Table（el-table）
 

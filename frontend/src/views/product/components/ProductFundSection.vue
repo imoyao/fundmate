@@ -145,11 +145,16 @@ watch(() => props.symbol, load, { immediate: true });
                 >
                 <!-- 代表作小标（#1864）：这枚标说的是「这只基金是他的代表作」，
                      判据由后端 `manager-profile` 同一份给出（不在基金页另挑一只）。
-                     口径不铺在页面上——悬停一句即可（owner 2026-12-21）。 -->
+                     口径不铺在页面上——悬停一句即可（owner 2026-12-21）。
+                     文案读后端下发的 `representative_basis`（与 `representative.basis`
+                     同一份 BASIS），前端常量只是老接口不返回该键时的兜底。
+                     `:trigger="['hover', 'focus']"`：el-tooltip 默认只认 hover，键盘 Tab 上来
+                     不弹（PR #1869 评审 P2）。 -->
                 <el-tooltip
                   v-if="m.is_representative"
-                  :content="REPRESENTATIVE_TIP"
+                  :content="m.representative_basis || REPRESENTATIVE_TIP"
                   placement="top"
+                  :trigger="['hover', 'focus']"
                 >
                   <span class="fund-section__rep" tabindex="0">代表作</span>
                 </el-tooltip>
@@ -273,6 +278,12 @@ watch(() => props.symbol, load, { immediate: true });
   cursor: help;
   background: var(--brand-100);
   border-radius: var(--radius-pill);
+
+  /* 键盘可达（PR #1869 评审 P2）：同 PR 另外三枚问号都有焦点环，这枚漏了 */
+  &:focus-visible {
+    outline: 2px solid var(--brand-700);
+    outline-offset: 2px;
+  }
 }
 
 .fund-section__manager-link {

@@ -100,7 +100,9 @@
     display: inline-flex;
     align-items: center;
     font-size: var(--text-label);
-    color: var(--text-tertiary);
+
+    /* 同 SectionHeader.__info 的问号基线（--text-tertiary-ink） */
+    color: var(--text-tertiary-ink);
     cursor: help;
 
     &:focus-visible {
