@@ -234,6 +234,21 @@ describe("提醒中心：接线", () => {
     expect(model).toContain("distanceOf");
   });
 
+  it("页头只保留「添加预警」主入口，套用模板收进「我的标的」工具栏", () => {
+    const page = read("views/asset/alert-center/index.vue");
+    const headerAction =
+      page.match(/<template #action>([\s\S]*?)<\/template>/)?.[1] ?? "";
+    expect(headerAction).toContain("添加预警");
+    expect(headerAction).not.toContain("套用模板");
+    expect(page).toContain("套用模板");
+    // 卡头不再重复放第二颗「添加预警」（空态 CTA 仍可保留）
+    const listSection =
+      page.match(
+        /<SectionHeader title="我的标的">([\s\S]*?)<\/SectionHeader>/
+      )?.[1] ?? "";
+    expect(listSection).not.toContain("添加预警");
+  });
+
   it("预设模板弹窗已接线：页面有入口、弹窗能多选并校验配额", () => {
     const page = read("views/asset/alert-center/index.vue");
     expect(page).toContain("PresetApplyDialog");
@@ -245,11 +260,23 @@ describe("提醒中心：接线", () => {
     expect(dialog).toContain("presetRuleSummary");
     expect(dialog).toContain("presetNewRuleCount");
     expect(dialog).toContain("shortfall");
-    expect(dialog).toContain("AlertTargetRow");
+    expect(dialog).toContain("BatchTargetPicker");
     expect(dialog).toContain("按分类预选");
     const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
     expect(comp).toContain("applyPreset");
     expect(comp).toContain("ALERT_QUOTA_EXCEEDED_CODE");
+  });
+
+  it("预设模板阈值可在套用前调整并恢复默认", () => {
+    const dialog = read(
+      "views/asset/alert-center/components/PresetApplyDialog.vue"
+    );
+    expect(dialog).toContain("draftRules");
+    expect(dialog).toContain("恢复默认");
+    expect(dialog).toContain("presetRulesValid");
+    expect(dialog).toContain("onRuleThreshold");
+    // 提交的是本轮草稿而不是内置常量，否则改了等于没改
+    expect(dialog).toContain("rules: draftRules.value.map");
   });
 
   it("触发记录已接线：页面展示、composable 取数、接口指向 history 端点", () => {

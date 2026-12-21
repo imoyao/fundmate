@@ -131,3 +131,67 @@ export function formatPct(value: number | null | undefined): string {
 export function signedPct(value: number): string {
   return value > 0 ? `+${formatPct(value)}` : formatPct(value);
 }
+
+export type BatchFillMode = "equal" | "current" | "custom";
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * 把一组非负权重折算成合计 100% 的两位小数占比。
+ * 舍入尾差补到权重最大的一项，保证合计严格 100；全为 0 时退化为等权。
+ */
+export function distributeToHundred(weights: number[]): number[] {
+  if (weights.length === 0) return [];
+  const safe = weights.map(value =>
+    Number.isFinite(value) ? Math.max(0, value) : 0
+  );
+  const total = safe.reduce((sum, value) => sum + value, 0);
+  const base = total > 0 ? safe : safe.map(() => 1);
+  const baseTotal = total > 0 ? total : safe.length;
+  const shares = base.map(value => round2((value / baseTotal) * 100));
+  const residual = round2(100 - shares.reduce((sum, value) => sum + value, 0));
+  if (residual !== 0) {
+    let adjustIndex = 0;
+    for (let i = 1; i < base.length; i += 1) {
+      if (base[i] > base[adjustIndex]) adjustIndex = i;
+    }
+    shares[adjustIndex] = round2(shares[adjustIndex] + residual);
+  }
+  return shares;
+}
+
+/** 批量等权：所选标的均分 100% */
+export function buildEqualTargets(symbols: string[]): Record<string, number> {
+  const shares = distributeToHundred(symbols.map(() => 1));
+  return Object.fromEntries(
+    symbols.map((symbol, index) => [symbol, shares[index]])
+  );
+}
+
+/** 批量按当前市值归一：保留所选标的的相对结构并缩放到 100% */
+export function buildCurrentWeightTargets(
+  items: Array<{ symbol: string; weight_pct: number }>,
+  symbols: string[]
+): Record<string, number> {
+  const bySymbol = new Map(items.map(item => [item.symbol, item.weight_pct]));
+  const shares = distributeToHundred(
+    symbols.map(symbol => bySymbol.get(symbol) ?? 0)
+  );
+  return Object.fromEntries(
+    symbols.map((symbol, index) => [symbol, shares[index]])
+  );
+}
+
+/** 把批量结果写回编辑行：未选中的行保持原目标不动 */
+export function applyBatchTargets(
+  rows: EditRow[],
+  targets: Record<string, number>
+): EditRow[] {
+  return rows.map(row =>
+    Object.prototype.hasOwnProperty.call(targets, row.symbol)
+      ? { ...row, target: round2(targets[row.symbol]) }
+      : row
+  );
+}
