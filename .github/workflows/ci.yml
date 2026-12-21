@@ -475,6 +475,19 @@ jobs:
       - name: 扫描结果态无反向入口（阻断）
         run: python scripts/guard_reverse_entry.py
 
+      # 页面上不许常驻「公式式解释文字」（#1864，owner 2026-12-21：「我不喜欢页面那么多
+      # 解释性文字，比如 A=B+C」「除非特别重要，信息先自解释，说不清就放一个问号图标，
+      # 悬停给一句简单解释」）。这类灰字是 AI 写代码时**自动长出来**的：每加一个派生数字
+      # 就顺手补一句公式，单看一句不刺眼、攒起来就是页面上那层「解释性文字」——写进
+      # AGENTS.md / design.md 拦不住下一轮 AI，故做成判据。
+      # 判据：`<template>` 的**可见文本**里出现「等式 + 运算符」的汉字片段即红；
+      # 悬停插槽（`BasisTip` / `el-tooltip`）、`title` / `aria-label` 属性、注释全部放行
+      # （那些本来就是悬停/读屏文案）。本轮已把存量 11 处收口为 0，再长出即报红。
+      # 回归网 scripts/tests/guard_inline_formula_copy.test.js（9 条，含 2 条变异探针），
+      # 由本 job 顶部的 `node --test "scripts/tests/*.test.js"` 统一收。
+      - name: 扫描常驻公式式解释文字（阻断）
+        run: python scripts/guard_inline_formula_copy.py
+
       # 密钥引用位置守卫（源 CNB #148，2026-10-12，两个形态都踩过）：
       # git-sync 凭据必须挂**插件任务级 `imports`**（与 image 平级），
       # ① 挂流水线级 imports ⇒ 死在 Prepare（`declares allow_images … plugin tasks`）；
