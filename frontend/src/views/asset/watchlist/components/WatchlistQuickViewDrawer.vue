@@ -20,9 +20,10 @@
     :asset-type="item?.asset_type"
     :type-label="item?.type_label"
     :meta="metaParts"
+    :tags="headerTags"
     :detail-available="detailOpenable"
     :detail-hint="detailOpenable ? '看历史曲线与交易记录' : '该品类暂无详情页'"
-    :disclaimer="PRODUCT_DISCLAIMER"
+    :disclaimer="showDisclaimer ? PRODUCT_DISCLAIMER : null"
     :instant-close="instantClose"
     :switch-index="switchIndex"
     :switch-total="switchTotal"
@@ -31,9 +32,32 @@
     @prev="onSwitch(-1)"
     @next="onSwitch(1)"
   >
-    <!-- 锚点：有价格给最新价 + 涨跌幅副行，组合给组合净值；两者都不可得则不传 anchor -->
+    <!-- 锚点：场外基金给「当前净值 + 当日涨跌幅」带标签；场内给最新价 + 涨跌幅；组合给组合净值 -->
     <template v-if="anchorKind" #anchor>
-      <template v-if="anchorKind === 'price'">
+      <template v-if="anchorKind === 'nav' && navAnchor">
+        <div class="pd-anchor__labeled">
+          <span class="pd-anchor__label">{{ navAnchor.navLabel }}</span>
+          <MoneyDisplay
+            :value="navAnchor.nav"
+            size="lg"
+            :precision="4"
+            :show-sign="false"
+            :show-currency="false"
+            :auto-color="false"
+          />
+        </div>
+        <div class="pd-anchor__sub">
+          <span class="pd-anchor__label">当日涨跌幅</span>
+          <RiseFallText
+            v-if="navAnchor.changePct != null"
+            :value="navAnchor.changePct"
+            size="sm"
+          />
+          <span v-else>暂无涨跌数据</span>
+          <span v-if="navAnchor.navDate">· 截至 {{ navAnchor.navDate }}</span>
+        </div>
+      </template>
+      <template v-else-if="anchorKind === 'price'">
         <MoneyDisplay
           :value="item?.current_price"
           :precision="precision"
@@ -84,6 +108,12 @@
       :partition="partition"
     />
 
+    <QuickViewManagerSection
+      v-if="isManager"
+      :loading="managerLoading"
+      :profile="managerProfile"
+    />
+
     <QuickViewAdvisorSection v-if="isPortfolio" :item="item" />
 
     <QuickViewAdjustSection
@@ -92,6 +122,7 @@
       :error="detailError"
       :holdings-count="holdingsCount"
       :missing-count="missingCount"
+      :holdings="advisorHoldings"
       :adjust-groups="adjustGroups"
       :is-qieman="isQieman"
     />
@@ -117,7 +148,6 @@ import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import RiseFallText from "@/components/RiseFallText/index.vue";
 import ProductDrawer from "@/components/ProductDrawer/index.vue";
 import { PRODUCT_DISCLAIMER } from "@/components/ProductDrawer/disclaimer";
-import { formatDate } from "@/utils/date";
 import { pricePrecision } from "@/utils/pricePrecision";
 import { resolveDetailPath } from "@/utils/productDetailNav";
 import { isDetailAssetType } from "@/utils/productIdentity";
@@ -129,18 +159,20 @@ import {
   isHoldableType,
   isPortfolioType,
   isQiemanPlatform,
-  normalizeAssetType,
-  tagNamesText
+  normalizeAssetType
 } from "./quickView/quickViewModel";
 import { useQuickViewDetail } from "./quickView/useQuickViewDetail";
+import { useQuickViewManager } from "./quickView/useQuickViewManager";
 import QuickViewHoldingSection from "./quickView/QuickViewHoldingSection.vue";
 import QuickViewAdvisorSection from "./quickView/QuickViewAdvisorSection.vue";
+import QuickViewManagerSection from "./quickView/QuickViewManagerSection.vue";
 import QuickViewAdjustSection from "./quickView/QuickViewAdjustSection.vue";
 import QuickViewAlertSection from "./quickView/QuickViewAlertSection.vue";
 import QuickViewNotesSection from "./quickView/QuickViewNotesSection.vue";
 import QuickViewKpi from "./quickView/QuickViewKpi.vue";
 import QuickViewPartitionSection from "./quickView/QuickViewPartitionSection.vue";
 import { hasHolding, kpiOf, partitionsOf } from "./quickView/partitionFacts";
+import { navAnchorOf } from "./quickView/navAnchor";
 
 const props = defineProps<{
   modelValue: boolean;
@@ -223,7 +255,23 @@ async function goDetail() {
 const assetType = computed(() => normalizeAssetType(props.item?.asset_type));
 const isHoldable = computed(() => isHoldableType(assetType.value));
 const isPortfolio = computed(() => isPortfolioType(assetType.value));
+const isManager = computed(() => assetType.value === "manager");
 const isQieman = computed(() => isQiemanPlatform(props.item?.advisor_platform));
+
+/**
+ * 免责声明只对「基金有风险」真正成立的品类显示（#1864）：
+ * 场外/场内基金、投顾组合、持仓类标的；指数、基金经理这类非基金实体不重复这条文案。
+ * 文案本身仍取唯一常量 PRODUCT_DISCLAIMER，不做第二份改写。
+ */
+const showDisclaimer = computed(() => {
+  const type = assetType.value;
+  return (
+    type === "fund" ||
+    type === "money_fund" ||
+    type === "etf" ||
+    type === "portfolio"
+  );
+});
 
 /** 数字层级第二档与品类分区：无持仓的品类由 kpiOf 提供该品类关键数 */
 const holding = computed(() => hasHolding(props.item));
@@ -247,7 +295,11 @@ const hasChange = computed(() => hasChangeOf(props.item));
  * 价格这一档**按数据可得判定**而不是按「可持有品类」：原「行情」区块对所有品类都展示
  * 最新价，并进锚点后若只对可持有品类开放，指数 / 可转债行会凭空丢掉主数值。
  */
+const navAnchor = computed(() => navAnchorOf(props.item));
+
 const anchorKind = computed<"price" | "nav" | null>(() => {
+  // 场外基金优先走带标签的净值锚点（#1864）
+  if (navAnchor.value) return "nav";
   if (hasPriceOf(props.item)) return "price";
   if (isPortfolio.value && props.item?.advisor_nav != null) return "nav";
   return null;
@@ -258,15 +310,25 @@ const metaParts = computed(() =>
   compositeMetaParts(props.item, assetType.value)
 );
 
-/** 备注区末行的元信息：缺项整段跳过，用 `·` 连接（不写「—」占位） */
+/**
+ * 头部标签胶囊（#1864）：标签从底部元信息挪到品类胶囊旁，用各自颜色区分。
+ * 分组也是管理元数据，但不属于「标签」语义，仍留在备注元信息里。
+ */
+const headerTags = computed(() => {
+  const ids = props.item?.tag_ids ?? [];
+  return ids
+    .map(id => props.allTags?.find(t => t.id === id))
+    .filter(
+      (t): t is { id: number; name: string; color?: string | null } => !!t
+    );
+});
+
+/** 备注区末行的元信息：标签已上移、添加日与「持有·添加自选日」重复，都不再写（#1864） */
 const notesMeta = computed(() => {
   const it = props.item;
   const parts: string[] = [];
-  if (it?.created_at) parts.push(`已添加 ${formatDate(it.created_at)}`);
   const group = groupNamesText(it?.group_names);
   if (group) parts.push(`所属分组 ${group}`);
-  const tags = tagNamesText(it?.tag_ids, props.allTags);
-  if (tags) parts.push(`标签 ${tags}`);
   return parts.join(" · ");
 });
 
@@ -275,10 +337,18 @@ const {
   detailError,
   holdingsCount,
   missingCount,
+  holdings: advisorHoldings,
   adjustGroups
 } = useQuickViewDetail({
   open: () => props.modelValue,
   symbol: () => props.item?.symbol ?? undefined,
   isPortfolio: () => isPortfolio.value
 });
+
+const { loading: managerLoading, profile: managerProfile } =
+  useQuickViewManager({
+    open: () => props.modelValue,
+    symbol: () => props.item?.symbol ?? undefined,
+    isManager: () => isManager.value
+  });
 </script>

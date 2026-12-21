@@ -22,6 +22,7 @@
 <script setup lang="ts">
 import { computed, onMounted } from "vue";
 import CardBlock from "@/components/CardBlock/index.vue";
+import CopyCodeButton from "@/components/CopyCodeButton/index.vue";
 import { useEnumLabels } from "@/composables/useEnumLabels";
 import type { ProductResolveResult } from "@/api/products";
 import { hasIdentityFacts, showsCodeItem } from "./productIdentityFacts";
@@ -76,7 +77,8 @@ const showHeroQuote = computed(() =>
       >
         <dt class="product-detail__fact-label">代码</dt>
         <dd class="product-detail__fact-value product-detail__symbol">
-          {{ product.symbol }}
+          <span>{{ product.symbol }}</span>
+          <CopyCodeButton :value="product.symbol" label="复制产品代码" />
         </dd>
       </div>
       <div v-if="product.venue" class="product-detail__fact">
@@ -149,6 +151,14 @@ const showHeroQuote = computed(() =>
 
 /* 代码原样展示：不做缩写 / 不补前缀 / 不剥市场前缀 */
 .product-detail__symbol {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-family: var(--font-mono, monospace);
+}
+
+/* 详情页复制按钮常显（不在表格行内，无需 hover 浮现） */
+.product-detail__symbol :deep(.copy-code-btn) {
+  opacity: 1;
 }
 </style>

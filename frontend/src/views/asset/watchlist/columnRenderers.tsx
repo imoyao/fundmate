@@ -41,6 +41,9 @@ import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import RiseFallText from "@/components/RiseFallText/index.vue";
 import MoneyWithRatio from "@/components/MoneyWithRatio/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
+// #1864：标签折叠为可披露的 +N，不再硬塞进 20px 元信息行
+import OverflowChips from "@/components/ProductDisplay/OverflowChips.vue";
+import type { OverflowChip } from "@/components/ProductDisplay/overflowChips";
 import PnlEstimateLine from "@/components/PnlEstimateLine/index.vue";
 import ValuationSourceBadge from "@/components/ValuationSourceBadge/index.vue";
 import { ESTIMATE_DISCLAIMER } from "@/composables/usePositionValuation";
@@ -569,8 +572,20 @@ const renderProduct: FunctionalComponent<{
   const isRowHovered =
     hoveredKey != null && hoveredKey === (row.id ?? row.symbol);
   const rowKey = row.id ?? row.symbol;
-  /** 第二行最多展示的标签 chip 数，超出折叠为 +N（title 列出全部标签名） */
-  const MAX_TAGS = 2;
+  /** 标签 chips 转成 OverflowChips 的输入（保留用户数据色与可编辑性） */
+  const overflowChips: OverflowChip[] = tagIds.flatMap(tagId => {
+    const color = tagColor(tagId);
+    const name = tagName(tagId);
+    if (!name) return []; // 标签已删但行上仍有残留 id：不渲染空 chip
+    return [
+      {
+        key: String(tagId),
+        label: name,
+        color: color.startsWith("#") ? color : undefined,
+        clickable: !!editable
+      }
+    ];
+  });
 
   /** 打开标签编辑弹窗（chip 点击 / 「+ 标签」按钮共用） */
   const openTagEditor = (e: Event) => {
@@ -625,56 +640,11 @@ const renderProduct: FunctionalComponent<{
         },
         {
           meta: () => [
-            ...tagIds.slice(0, MAX_TAGS).flatMap(tagId => {
-              const c = tagColor(tagId);
-              // 数据色例外：标签色为用户数据（非设计令牌），缺失回退中性
-              const isHex = c.startsWith("#");
-              const name = tagName(tagId);
-              // 标签已被删除但行上仍有残留 tag_id 时 name 为空：不渲染空 chip
-              if (!name) return [];
-              return [
-                h(
-                  "span",
-                  {
-                    class: ["tag-chip", { "is-clickable": editable }],
-                    style: {
-                      backgroundColor: isHex ? `${c}1f` : "var(--bg-soft)",
-                      borderColor: isHex ? `${c}66` : "var(--border-default)"
-                    },
-                    title: editable ? `${name}（点击编辑标签）` : name,
-                    onClick: editable ? openTagEditor : undefined,
-                    onKeydown: editable
-                      ? (e: KeyboardEvent) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            openTagEditor(e);
-                          }
-                        }
-                      : undefined,
-                    role: editable ? "button" : undefined,
-                    tabIndex: editable ? 0 : undefined
-                  },
-                  name
-                )
-              ];
+            h(OverflowChips, {
+              chips: overflowChips,
+              max: 2,
+              onChipClick: () => openTagEditor(new Event("click"))
             }),
-            // 超过上限的标签数：弱化小字，title 只列出「未展示」的标签名（避免与 chip 重复）
-            ...(tagIds.length > MAX_TAGS
-              ? [
-                  h(
-                    "span",
-                    {
-                      class: "tag-chip tag-chip--more",
-                      title: tagIds
-                        .slice(MAX_TAGS)
-                        .map(tagName)
-                        .filter(Boolean)
-                        .join("、")
-                    },
-                    `+${tagIds.length - MAX_TAGS}`
-                  )
-                ]
-              : []),
             // 「+ 标签」文字入口：所有真实产品行（有 symbol）均显示，hover/聚焦才显现；
             // 虚拟持仓聚合行（symbol=null）不渲染，避免无意义的入口；
             // 无 id 的真实产品行（如草稿记录）点击时由 ctx.openTagEditor 统一给出提示
