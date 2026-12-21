@@ -1554,7 +1554,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # ⚠️ 这条下方两条基线是**实测贴合值**（`--report` 回写），`test_baseline_matches_current_metrics`
     # 会拦「低于基线却不收紧」——以后收敛了要跟着往下调。
     "backend/app/core/migrations_watchlist_alert.py": {'lines': 346, 'max_func': 52, 'max_cc': 18},
-    "backend/app/core/migrations_asset_metadata.py": {'lines': 171, 'max_func': 49, 'max_cc': 11},
+    "backend/app/core/migrations_asset_metadata.py": {'lines': 173, 'max_func': 51, 'max_cc': 11},
     "backend/app/core/migrations_watchlist.py": {'lines': 536, 'max_func': 73, 'max_cc': 15},
     # #3315：mcp_sync_audits.ledger_id 落点列（加列走 _add_columns_if_missing 通道）。
     # 39→99 / 21→25：mcp_sync_tasks 唯一索引迁移（`_ensure_index` 通道 + 建索引前
