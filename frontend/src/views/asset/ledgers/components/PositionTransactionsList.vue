@@ -196,7 +196,8 @@ async function onDelete(row: unknown) {
 
   try {
     await deleteTransaction(txn.id);
-    ElMessage.success("交易已删除，持仓已重算");
+    // #3871：成功提示带对象（哪一笔），保留「持仓已重算」这一影响说明
+    ElMessage.success(`已删除「${label}」，持仓已重算`);
     await fetchTransactions();
     emit("changed", txn.id);
   } catch (e) {

@@ -269,7 +269,24 @@ export function useExploreWatchlist(router: Router) {
         // 场外基金 OTC，其余（股票/ETF/指数等场内标的）EXCHANGE，与后端口径一致
         venue: row.type === "fund" ? "OTC" : "EXCHANGE"
       });
-      ElMessage.success(`已收藏「${row.name}」到自选`);
+      // #3871：成功提示给「查看自选」核验入口（不只说「已收藏」）
+      ElMessage({
+        type: "success",
+        duration: 5000,
+        message: h("span", { class: "collect-toast" }, [
+          `已收藏「${row.name}」到自选`,
+          h(
+            ElButton,
+            {
+              link: true,
+              size: "small",
+              type: "primary",
+              onClick: () => router.push("/watchlist")
+            },
+            () => "查看自选"
+          )
+        ])
+      });
     } catch (e: unknown) {
       // 409 = 后端查重命中「该资产已在自选列表中」：是预期结果不是故障，
       // 用 warning 提示而非 error（否则用户重复点击会看到一串红色报错）
