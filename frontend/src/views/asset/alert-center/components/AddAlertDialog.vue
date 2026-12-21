@@ -26,6 +26,8 @@ import type {
 } from "@/api/watchlistAlerts";
 import { quotaView } from "../alertCenterModel";
 import {
+  rowTargetOf,
+  searchTargetOf,
   useAlertTargetPicker,
   type AddAlertTarget
 } from "../composables/useAlertTargetPicker";
@@ -157,50 +159,13 @@ function rowQuote(row: WatchlistAlertOverviewRow): string {
   return `现价 ${formatPrice(q.latest, (row.item.asset_type ?? "").toLowerCase())}`;
 }
 
-/** 业务键字符串（与后端 `item.key` 同口径：`symbol|market|venue|asset_type`） */
-function targetKey(parts: {
-  symbol: string;
-  market?: string | null;
-  venue?: string | null;
-  asset_type?: string | null;
-}): string {
-  return [
-    parts.symbol,
-    parts.market ?? "",
-    parts.venue ?? "",
-    parts.asset_type ?? ""
-  ].join("|");
-}
-
 function rowTarget(row: WatchlistAlertOverviewRow) {
-  return {
-    key: row.item.key,
-    itemId: row.item.id,
-    symbol: row.item.symbol,
-    name: row.item.name,
-    market: row.item.market,
-    asset_type: row.item.asset_type ?? null,
-    venue: row.item.venue ?? null
-  };
+  return rowTargetOf(row);
 }
 
 function marketTarget(symbol: string) {
   const hit = searchResults.value.find(item => item.symbol === symbol);
-  if (!hit) return null;
-  return {
-    key: targetKey({
-      symbol: hit.symbol,
-      market: hit.market,
-      venue: hit.venue,
-      asset_type: hit.type
-    }),
-    itemId: null,
-    symbol: hit.symbol,
-    name: hit.name,
-    asset_type: hit.type ?? null,
-    venue: hit.venue ?? null,
-    market: hit.market ?? null
-  };
+  return hit ? searchTargetOf(hit) : null;
 }
 
 /** 按当前页签把 symbol 解析成选中项再切换（两侧都带业务键 key；自选行另带 itemId） */
