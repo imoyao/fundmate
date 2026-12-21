@@ -18,11 +18,15 @@
 -->
 <template>
   <span class="basis-tip">
+    <!-- `:trigger` 显式带 focus：EP 2.14 的 trigger 默认只有 hover，问号虽可
+         Tab 到却不弹开口径（#1869 评审 P2 的同一条判据）。口径只靠悬停承载时，
+         键盘用户拿不到就等于没有。 -->
     <el-tooltip
       v-if="text"
       :content="rich ? undefined : text"
       placement="top"
       :popper-class="tipClass"
+      :trigger="['hover', 'focus']"
     >
       <span
         class="basis-tip__icon"

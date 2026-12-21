@@ -312,6 +312,7 @@ onBeforeUnmount(() => {
     <el-tooltip
       :content="pureSetting.hiddenSideBar ? '退出内容区全屏' : '内容区全屏'"
       placement="bottom"
+      :trigger="['hover', 'focus']"
     >
       <span
         class="arrow-down mr-2"

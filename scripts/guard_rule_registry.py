@@ -344,10 +344,10 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
         ),
     },
     'scripts/guard_a11y_interaction.py': {
-        'rule': '交互可达性（图标按钮可访问名称 / 非交互元素挂 click）',
+        'rule': '交互可达性（图标按钮可访问名称 / 非交互元素挂 click / 口径 tooltip 必须认 focus）',
         'runner': 'ci',
         'tests': 'scripts/tests/guard_a11y_interaction.test.js',
-        'covered': '只认三类可机械识别形态；键盘陷阱、焦点顺序测不出',
+        'covered': '只认可机械识别形态（含 tabindex 元素的 tooltip 缺 focus 触发）；键盘陷阱、焦点顺序测不出',
     },
     'scripts/guard_of_prefix.py': {
         'rule': '场外基金 `OF.` 前缀只在唯一剥离入口出现（库内永远裸 6 位码）',
