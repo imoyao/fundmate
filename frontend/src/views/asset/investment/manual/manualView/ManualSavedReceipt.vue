@@ -10,7 +10,9 @@
       aria-hidden="true"
     />
     <span>已记账，可直接录入下一笔</span>
-    <el-button text size="small" @click="emit('back')">返回持仓</el-button>
+    <!-- #3868：原按钮名不副实——写着去持仓、实际绑定 router.back()，从盘点/直达
+         链接进来会回别处。文案改为与行为一致的「返回上一页」 -->
+    <el-button text size="small" @click="emit('back')">返回上一页</el-button>
     <el-button text size="small" @click="emit('dismiss')">收起</el-button>
   </div>
 </template>
