@@ -14,12 +14,18 @@ import { nextTick, ref } from "vue";
 const mocks = vi.hoisted(() => ({
   updateLedgerTransaction: vi.fn(),
   calcConfirmAndNav: vi.fn(),
+  resolveFundNav: vi.fn(),
   confirm: vi.fn()
 }));
 
 vi.mock("@/api/ledger", () => ({
   updateLedgerTransaction: (...args: unknown[]) =>
     mocks.updateLedgerTransaction(...args)
+}));
+
+// 净值解析（编辑弹窗「重新获取净值」走它）：真实实现会发 HTTP，单测一律 mock
+vi.mock("@/api/funds", () => ({
+  resolveFundNav: (...args: unknown[]) => mocks.resolveFundNav(...args)
 }));
 
 vi.mock("@/composables/useFundTradeDate", () => ({
@@ -44,7 +50,7 @@ vi.mock("@/composables/useUnsavedChangesGuard", () => ({
 }));
 
 vi.mock("element-plus", () => ({
-  ElMessage: { error: vi.fn(), success: vi.fn() },
+  ElMessage: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
   ElMessageBox: {
     confirm: (...args: unknown[]) => mocks.confirm(...args)
   }
@@ -91,6 +97,7 @@ describe("确认日期编辑联动（trade_date → confirm_date 单向）", () 
   beforeEach(() => {
     mocks.updateLedgerTransaction.mockReset().mockResolvedValue({ data: {} });
     mocks.calcConfirmAndNav.mockReset();
+    mocks.resolveFundNav.mockReset().mockResolvedValue({ data: null });
   });
 
   it("改交易日期 ⇒ 自动重算确认日（覆盖手改值）", async () => {
@@ -210,6 +217,7 @@ describe("基金金额/份额 Last-write-wins 联动", () => {
     mocks.calcConfirmAndNav.mockReset();
     mocks.confirm.mockReset().mockResolvedValue(undefined);
     mocks.updateLedgerTransaction.mockReset().mockResolvedValue({ data: {} });
+    mocks.resolveFundNav.mockReset().mockResolvedValue({ data: null });
   });
 
   it("改金额 ⇒ 反算份额（无手续费）", async () => {
@@ -311,5 +319,106 @@ describe("基金金额/份额 Last-write-wins 联动", () => {
 
     expect(mocks.confirm).not.toHaveBeenCalled();
     expect(mocks.updateLedgerTransaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * 净值纠正（只读净值的唯一补救入口）。
+ *
+ * 背景：基金净值不可手改，历史上后端取不到净值时用 1.0 兜底，把 1000 元算成
+ * 1000 份（真实约 849 份），用户看得见却改不了。故给「重新获取净值」：按交易日
+ * 解析（当日或之前最近一条），显示实际净值日，命中后按当前权威侧重算另一侧。
+ */
+describe("净值纠正（重新获取净值）", () => {
+  beforeEach(() => {
+    mocks.calcConfirmAndNav.mockReset();
+    mocks.resolveFundNav.mockReset().mockResolvedValue({ data: null });
+  });
+
+  it("命中 ⇒ 写入净值并按「金额权威」反算份额", async () => {
+    const ctl = setup(fundTxn()); // 500 份 @2 = 1000 元
+    await flush();
+    mocks.resolveFundNav.mockResolvedValue({
+      data: { unit_nav: 2.5, nav_date: "2026-06-03", exact: true, source: "db" }
+    });
+
+    await ctl.refreshNav();
+    await flush();
+
+    expect(mocks.resolveFundNav).toHaveBeenCalledWith("000001", "2026-06-03");
+    expect(ctl.form.value.price).toBe(2.5);
+    expect(ctl.form.value.quantity).toBe(400); // 1000 / 2.5
+  });
+
+  it("「份额权威」时刷新净值只改金额，不覆盖份额", async () => {
+    const ctl = setup(fundTxn());
+    await flush();
+    ctl.form.value.quantity = 700; // 用户最后改的是份额
+    await flush();
+    await flush();
+
+    mocks.resolveFundNav.mockResolvedValue({
+      data: { unit_nav: 5, nav_date: "2026-06-03", exact: true, source: "db" }
+    });
+    await ctl.refreshNav();
+    await flush();
+
+    expect(ctl.form.value.quantity).toBe(700);
+    expect(ctl.form.value.amount).toBe(3500); // 700 × 5
+  });
+
+  it("取不到净值（data:null）⇒ 一个字段都不动", async () => {
+    const ctl = setup(fundTxn());
+    await flush();
+    const before = { ...ctl.form.value };
+
+    mocks.resolveFundNav.mockResolvedValue({ data: null });
+    await ctl.refreshNav();
+    await flush();
+
+    expect(ctl.form.value).toEqual(before);
+    expect(ctl.navResolution.value).toBeNull();
+  });
+
+  it("净值日 ≠ 交易日 ⇒ 明确提示净值取自哪一天", async () => {
+    const ctl = setup(fundTxn());
+    await flush();
+
+    mocks.resolveFundNav.mockResolvedValue({
+      data: {
+        unit_nav: 1.1761,
+        nav_date: "2020-05-08",
+        exact: false,
+        source: "remote"
+      }
+    });
+    await ctl.refreshNav();
+    await flush();
+
+    expect(ctl.navHint.value).toContain("2020-05-08");
+    expect(ctl.navHint.value).toContain("该日无净值");
+  });
+
+  it("打开弹窗：净值缺失才自动取一次；已有净值不自动改写", async () => {
+    const empty = setup({ ...fundTxn(), price: 0 });
+    await flush();
+    expect(mocks.resolveFundNav).toHaveBeenCalledTimes(1);
+
+    mocks.resolveFundNav.mockClear();
+    setup(fundTxn()); // 已有净值 2.0
+    await flush();
+    expect(mocks.resolveFundNav).not.toHaveBeenCalled();
+    expect(empty.form.value.price).toBe(0); // data:null ⇒ 原值保留
+  });
+
+  it("净值日与交易日一致 ⇒ 不显示提示", async () => {
+    const ctl = setup(fundTxn());
+    await flush();
+    mocks.resolveFundNav.mockResolvedValue({
+      data: { unit_nav: 2.5, nav_date: "2026-06-03", exact: true, source: "db" }
+    });
+    await ctl.refreshNav();
+    await flush();
+    expect(ctl.navHint.value).toBe("");
   });
 });
