@@ -229,9 +229,6 @@ onActivated(registerTag);
       subtitle="一处设好阈值，到价 / 单日涨跌 / 回撤 / 持有收益率越线时进消息盒提醒你"
     >
       <template #action>
-        <el-button size="large" @click="presetDialogVisible = true">
-          套用模板
-        </el-button>
         <el-button type="primary" size="large" @click="openAddDialog">
           <IconifyIconOffline icon="ep:plus" class="mr-1" />
           添加预警
@@ -255,9 +252,8 @@ onActivated(registerTag);
                   :options="filterOptions"
                   aria-label="筛选已设提醒的标的"
                 />
-                <el-button @click="openAddDialog">
-                  <IconifyIconOffline icon="ep:plus" class="mr-1" />
-                  添加预警
+                <el-button @click="presetDialogVisible = true">
+                  套用模板
                 </el-button>
               </div>
             </template>

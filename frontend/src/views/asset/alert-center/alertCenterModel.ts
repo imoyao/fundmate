@@ -749,6 +749,14 @@ export function presetRuleSummary(template: AlertPresetTemplate): string {
     .join(" · ");
 }
 
+/** 模板阈值可调后的提交前校验：每条都必须是正数（清空输入会落成 0） */
+export function presetRulesValid(rules: AlertPresetRule[]): boolean {
+  return (
+    rules.length > 0 &&
+    rules.every(rule => Number.isFinite(rule.threshold) && rule.threshold > 0)
+  );
+}
+
 /** 是否属于家庭默认可配置的幅度类（删除单标的覆盖行即恢复沿用默认） */
 export function isFamilyAlertType(alertType: WatchlistAlertType): boolean {
   return FAMILY_TYPES.includes(alertType as WatchlistMagnitudeType);

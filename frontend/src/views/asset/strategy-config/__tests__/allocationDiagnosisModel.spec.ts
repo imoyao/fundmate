@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { AllocationData } from "@/api/strategyEngine";
 import {
+  applyBatchTargets,
   buildAddableSymbols,
+  buildCurrentWeightTargets,
+  buildEqualTargets,
   buildSaveItems,
   buildVisibleRows,
+  distributeToHundred,
   formatPct,
   signedPct,
   sumTargets,
@@ -124,6 +128,47 @@ describe("allocationTargetModel：百分点格式", () => {
     expect(signedPct(6.2)).toBe("+6.2");
     expect(signedPct(-3.8)).toBe("-3.8");
     expect(signedPct(0)).toBe("0");
+  });
+});
+
+describe("allocationTargetModel：批量填充", () => {
+  it("distributeToHundred：尾差补到最大项，合计严格 100；全 0 退化为等权", () => {
+    expect(distributeToHundred([1, 1, 1])).toEqual([33.34, 33.33, 33.33]);
+    expect(distributeToHundred([60, 40])).toEqual([60, 40]);
+    expect(distributeToHundred([0, 0])).toEqual([50, 50]);
+    expect(distributeToHundred([])).toEqual([]);
+  });
+
+  it("等权 / 按当前市值归一：只覆盖所选标的", () => {
+    const symbols = ["A", "B", "C"];
+    expect(buildEqualTargets(symbols)).toEqual({
+      A: 33.34,
+      B: 33.33,
+      C: 33.33
+    });
+    expect(
+      buildCurrentWeightTargets(
+        [
+          { symbol: "A", weight_pct: 60 },
+          { symbol: "B", weight_pct: 40 },
+          { symbol: "C", weight_pct: 0 }
+        ],
+        ["A", "B"]
+      )
+    ).toEqual({ A: 60, B: 40 });
+  });
+
+  it("applyBatchTargets 写回所选行并保留未选中的目标", () => {
+    const rows: EditRow[] = [
+      { symbol: "A", name: "A", target: 10 },
+      { symbol: "B", name: "B", target: null },
+      { symbol: "C", name: "C", target: 70 }
+    ];
+    expect(applyBatchTargets(rows, { A: 50, B: 50 })).toEqual([
+      { symbol: "A", name: "A", target: 50 },
+      { symbol: "B", name: "B", target: 50 },
+      { symbol: "C", name: "C", target: 70 }
+    ]);
   });
 });
 

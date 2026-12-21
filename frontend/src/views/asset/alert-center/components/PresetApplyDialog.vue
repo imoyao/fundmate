@@ -1,6 +1,6 @@
 <!--
-  套用预设模板（2026-12-19）：股票类 / 混合类 / 债券类三套阈值，一键批量套到多只标的；
-  套用后仍可在各标的的编辑器里改个别值。
+  套用预设模板（2026-12-19）：股票类 / 混合类 / 债券类三套默认阈值，一键批量套到多只标的；
+  套用前可直接修改阈值（不改内置默认），套用后仍可在各标的的编辑器里改个别值。
 -->
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
@@ -8,12 +8,15 @@ import type {
   WatchlistAlertOverviewRow,
   WatchlistAlertQuota
 } from "@/api/watchlistAlerts";
-import AlertTargetRow from "./AlertTargetRow.vue";
+import BatchTargetPicker from "@/components/BatchTargetPicker/index.vue";
+import type { BatchTargetOption } from "@/components/BatchTargetPicker/types";
 import {
   ALERT_PRESET_ORDER,
+  ALERT_TYPE_LABELS,
   presetCategoryLabel,
   presetNewRuleCount,
   presetPreselectedIds,
+  presetRulesValid,
   presetRuleSummary,
   presetTemplateOf,
   resolvePresetCategory,
@@ -50,14 +53,55 @@ const visible = computed({
 
 const category = ref<AlertPresetCategory>("stock");
 const pickedIds = ref<number[]>([]);
+/** 本轮可编辑的阈值副本：只在弹窗内生效，不改 ALERT_PRESET_TEMPLATES */
+const draftRules = ref<AlertPresetRule[]>([]);
 
 const options = ALERT_PRESET_ORDER.map(c => presetTemplateOf(c));
 const template = computed(() => presetTemplateOf(category.value));
-const pickedSet = computed(() => new Set(pickedIds.value));
+const draftTemplate = computed(() => ({
+  ...template.value,
+  rules: draftRules.value
+}));
+const rulesValid = computed(() => presetRulesValid(draftRules.value));
+const isDirty = computed(() =>
+  draftRules.value.some(
+    (rule, index) => rule.threshold !== template.value.rules[index]?.threshold
+  )
+);
+
+const pickerOptions = computed<BatchTargetOption[]>(() =>
+  props.rows.map(row => ({
+    id: String(row.item.id),
+    symbol: row.item.symbol,
+    name: row.item.name,
+    assetType: row.item.asset_type,
+    meta: rowQuote(row)
+  }))
+);
+
+const pickerSelected = computed({
+  get: () => pickedIds.value.map(String),
+  set: (next: string[]) => {
+    pickedIds.value = next.map(Number);
+  }
+});
+
+function resetRules(): void {
+  draftRules.value = template.value.rules.map(rule => ({ ...rule }));
+}
 
 function selectCategory(next: AlertPresetCategory): void {
   category.value = next;
+  resetRules();
   pickedIds.value = presetPreselectedIds(props.rows, next);
+}
+
+function restoreRuleDefaults(): void {
+  resetRules();
+}
+
+function onRuleThreshold(index: number, value: number | undefined): void {
+  draftRules.value[index].threshold = value ?? 0;
 }
 
 function reset(): void {
@@ -68,23 +112,9 @@ watch(
   () => props.modelValue,
   open => {
     if (!open) return;
-    category.value = "stock";
-    pickedIds.value = presetPreselectedIds(props.rows, "stock");
+    selectCategory("stock");
   }
 );
-
-function isPicked(itemId: number): boolean {
-  return pickedSet.value.has(itemId);
-}
-
-function toggleRow(row: WatchlistAlertOverviewRow): void {
-  const id = row.item.id;
-  if (pickedSet.value.has(id)) {
-    pickedIds.value = pickedIds.value.filter(x => x !== id);
-    return;
-  }
-  pickedIds.value = [...pickedIds.value, id];
-}
 
 function selectAll(): void {
   pickedIds.value = props.rows.map(row => row.item.id);
@@ -95,11 +125,14 @@ function clearAll(): void {
 }
 
 const needed = computed(() =>
-  presetNewRuleCount(props.rows, pickedIds.value, template.value)
+  presetNewRuleCount(props.rows, pickedIds.value, draftTemplate.value)
 );
 const remaining = computed(() => selectableLimit(props.quota));
 const shortfall = computed(() =>
   remaining.value == null ? 0 : Math.max(0, needed.value - remaining.value)
+);
+const canConfirm = computed(
+  () => pickedIds.value.length > 0 && shortfall.value === 0 && rulesValid.value
 );
 
 const quotaHint = computed(() => {
@@ -117,11 +150,11 @@ function rowQuote(row: WatchlistAlertOverviewRow): string {
 }
 
 function confirm(): void {
-  if (!pickedIds.value.length || shortfall.value > 0) return;
+  if (!canConfirm.value) return;
   emit("confirm", {
     category: category.value,
     itemIds: [...pickedIds.value],
-    rules: template.value.rules
+    rules: draftRules.value.map(rule => ({ ...rule }))
   });
 }
 </script>
@@ -134,7 +167,7 @@ function confirm(): void {
     append-to-body
   >
     <p class="apd-hint">
-      选一套阈值模板，勾选要套用的标的；套用后仍可在各标的里修改个别值。
+      选一套阈值模板，可直接改数值再勾选要套用的标的；套用后仍可在各标的里修改个别值。
     </p>
 
     <div class="apd-templates" role="radiogroup" aria-label="预设模板分类">
@@ -152,7 +185,43 @@ function confirm(): void {
         <span class="apd-tpl__desc">{{ opt.description }}</span>
       </button>
     </div>
-    <p class="apd-rules">{{ presetRuleSummary(template) }}</p>
+
+    <div class="apd-rule-fields">
+      <label
+        v-for="(rule, index) in draftRules"
+        :key="rule.alertType"
+        class="apd-rule"
+      >
+        <span class="apd-rule__label">{{
+          ALERT_TYPE_LABELS[rule.alertType]
+        }}</span>
+        <span class="apd-rule__control">
+          <el-input-number
+            :model-value="rule.threshold"
+            class="apd-rule__input"
+            size="small"
+            :controls="false"
+            :precision="2"
+            :min="rule.alertType === 'DRAWDOWN' ? 1 : 0.5"
+            :max="rule.alertType === 'DRAWDOWN' ? 90 : 50"
+            :aria-label="`${ALERT_TYPE_LABELS[rule.alertType]}阈值`"
+            @update:model-value="onRuleThreshold(index, $event)"
+          />
+          <span class="apd-rule__unit">%</span>
+        </span>
+      </label>
+      <el-button
+        text
+        size="small"
+        :disabled="!isDirty"
+        @click="restoreRuleDefaults"
+        >恢复默认</el-button
+      >
+    </div>
+    <p v-if="!rulesValid" class="apd-rules-error" role="alert">
+      阈值必须大于 0
+    </p>
+    <p class="apd-rules">{{ presetRuleSummary(draftTemplate) }}</p>
 
     <div class="apd-tools">
       <el-button size="small" @click="selectAll">全选全部</el-button>
@@ -161,21 +230,12 @@ function confirm(): void {
       <span class="apd-count">已选 {{ pickedIds.length }} 只</span>
     </div>
 
-    <p v-if="!rows.length" class="apd-empty">自选里还没有标的。</p>
-    <el-scrollbar v-else max-height="280px">
-      <ul class="apd-list">
-        <li v-for="row in rows" :key="row.item.id">
-          <AlertTargetRow
-            :symbol="row.item.symbol"
-            :name="row.item.name"
-            :asset-type="row.item.asset_type"
-            :venue="row.item.venue"
-            :quote="rowQuote(row)"
-            :picked="isPicked(row.item.id)"
-            @toggle="toggleRow(row)"
-          />
-        </li>
-      </ul>
+    <el-scrollbar max-height="280px">
+      <BatchTargetPicker
+        v-model="pickerSelected"
+        :options="pickerOptions"
+        empty-text="自选里还没有标的。"
+      />
     </el-scrollbar>
 
     <p class="apd-quota" :class="{ 'is-blocked': shortfall > 0 }">
@@ -188,7 +248,7 @@ function confirm(): void {
         <el-button
           type="primary"
           size="large"
-          :disabled="!pickedIds.length || shortfall > 0"
+          :disabled="!canConfirm"
           :loading="saving"
           @click="confirm"
         >
@@ -247,6 +307,47 @@ function confirm(): void {
   color: var(--text-secondary);
 }
 
+.apd-rule-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  align-items: end;
+  margin-top: var(--space-3);
+}
+
+.apd-rule {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.apd-rule__label {
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+}
+
+.apd-rule__control {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+}
+
+.apd-rule__input {
+  width: 100%;
+}
+
+.apd-rule__unit {
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+.apd-rules-error {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-label);
+  color: var(--color-danger-ink);
+}
+
 .apd-rules {
   margin: var(--space-2) 0 var(--space-3);
   font-size: var(--text-label);
@@ -265,18 +366,6 @@ function confirm(): void {
   margin-left: auto;
   font-size: var(--text-label);
   color: var(--text-secondary);
-}
-
-.apd-list {
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-.apd-empty {
-  margin: var(--space-3) 0;
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
 }
 
 .apd-quota {

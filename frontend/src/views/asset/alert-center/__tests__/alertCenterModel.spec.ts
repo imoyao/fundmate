@@ -15,6 +15,7 @@ import {
   marketBadgeOf,
   presetNewRuleCount,
   presetPreselectedIds,
+  presetRulesValid,
   presetRuleSummary,
   presetTemplateOf,
   quotaBlocksAdd,
@@ -604,6 +605,17 @@ describe("预设模板（股票类 / 混合类 / 债券类）", () => {
     expect(text).toContain("单日跌幅 5%");
     expect(text).toContain("单日涨幅 5%");
     expect(text).toContain("自高点回撤 20%");
+  });
+
+  it("presetRulesValid：阈值必须为正数（清空输入落成 0 时拦住提交）", () => {
+    expect(presetRulesValid(ALERT_PRESET_TEMPLATES.stock.rules)).toBe(true);
+    expect(presetRulesValid([{ alertType: "CHANGE_PCT", threshold: 0 }])).toBe(
+      false
+    );
+    expect(
+      presetRulesValid([{ alertType: "DRAWDOWN", threshold: Number.NaN }])
+    ).toBe(false);
+    expect(presetRulesValid([])).toBe(false);
   });
 
   it("resolvePresetCategory 优先后端 preset_category，缺省按资产类型兜底", () => {

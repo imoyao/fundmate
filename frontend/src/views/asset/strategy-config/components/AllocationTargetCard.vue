@@ -12,6 +12,9 @@
       <template #action>
         <div class="allocation-card__actions">
           <template v-if="editing">
+            <el-button size="small" @click="batchVisible = true"
+              >批量设置</el-button
+            >
             <el-button size="small" @click="cancelEdit">取消</el-button>
             <el-button
               size="small"
@@ -82,6 +85,13 @@
         />
       </template>
     </CardBlock>
+
+    <BatchAllocationDialog
+      v-model="batchVisible"
+      :rows="rows"
+      :data="data"
+      @apply="onBatchApply"
+    />
   </div>
 </template>
 
@@ -106,7 +116,9 @@ import type {
   AllocationTargetInput
 } from "@/api/strategyEngine";
 import AllocationTargetTable from "./AllocationTargetTable.vue";
+import BatchAllocationDialog from "./BatchAllocationDialog.vue";
 import {
+  applyBatchTargets,
   buildSaveItems,
   formatPct,
   sumTargets,
@@ -139,6 +151,7 @@ const emit = defineEmits<{
 }>();
 
 const editing = ref(false);
+const batchVisible = ref(false);
 const rows = ref<EditRow[]>([]);
 const pendingSymbol = ref("");
 
@@ -175,6 +188,11 @@ function addRow() {
     { symbol, name: item.name || symbol, target: item.target_pct }
   ];
   pendingSymbol.value = "";
+}
+
+/** 批量设置结果写回编辑行；是否落库仍由卡片顶部的「保存」决定 */
+function onBatchApply(targets: Record<string, number>) {
+  rows.value = applyBatchTargets(rows.value, targets);
 }
 
 /** 保存：只提交填了数字的行（后端整体覆盖语义，留空 ≠ 0%） */
