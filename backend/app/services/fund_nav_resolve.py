@@ -45,10 +45,13 @@
 
 from __future__ import annotations
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
-from typing import List, Optional
+from typing import Dict, Iterable, List, Optional
 
 import requests
 from loguru import logger
@@ -69,6 +72,24 @@ _EM_REFERER = 'https://fund.eastmoney.com/{code}.html'
 #: 远程窗口默认回看天数。10 天覆盖春节 / 国庆假期（最长连续休市 9 天），
 #: 同时保持「一次请求、50 条以内」，不触发源分页。
 DEFAULT_REMOTE_WINDOW_DAYS = 10
+
+#: 单次批量解析里允许发远程请求的标的上限。导入一份交割单常有几十只基金，
+#: 逐只打源会被限流（东财按 IP 限速），故超出部分本次返回缺席、由调用方分批。
+MAX_REMOTE_CODES = 20
+#: 远程并发（与导入页无关：同一时刻最多这么多个在途请求）。
+REMOTE_CONCURRENCY = 3
+
+#: 「这个 (code, 日期, 口径) 取不到」的负缓存 TTL。批量导入会反复问同一批代码，
+#: 不缓存就会每轮把源再打一遍——限流的成因往往正是这种重试。
+MISS_TTL_SECONDS = 300.0
+
+#: 解析口径：`exact` 只认当天；`at_or_before` 取当日或之前最近一条（占位语义）。
+EXACT = 'exact'
+AT_OR_BEFORE = 'at_or_before'
+MODES = (EXACT, AT_OR_BEFORE)
+
+_MISS_LOCK = threading.Lock()
+_MISS_CACHE: Dict[tuple, float] = {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,42 +125,6 @@ def _decimal_or_none(raw) -> Optional[Decimal]:
     except (InvalidOperation, ValueError):
         return None
     return value if value > 0 else None
-
-
-def _from_db(db: Session, code: str, target: date) -> Optional[ResolvedNav]:
-    """先精确、再 ≤target 最近一条。两道都只读 `daily_worth`。"""
-    try:
-        exact_row = (
-            db.query(DailyWorth.unit_nav, DailyWorth.acc_nav, DailyWorth.date)
-            .filter(DailyWorth.fund_code == code, DailyWorth.date == target, DailyWorth.unit_nav.isnot(None))
-            .first()
-        )
-        if exact_row is not None and exact_row[0] is not None and float(exact_row[0]) > 0:
-            return ResolvedNav(
-                unit_nav=Decimal(str(exact_row[0])),
-                nav_date=exact_row[2] or target,
-                exact=True,
-                source='db',
-                acc_nav=_decimal_or_none(exact_row[1]),
-            )
-        row = (
-            db.query(DailyWorth.unit_nav, DailyWorth.acc_nav, DailyWorth.date)
-            .filter(DailyWorth.fund_code == code, DailyWorth.date <= target, DailyWorth.unit_nav.isnot(None))
-            .order_by(DailyWorth.date.desc())
-            .first()
-        )
-    except Exception:
-        logger.exception('净值解析：查询 daily_worth 失败 code={} target={}', code, target)
-        return None
-    if row is None or row[0] is None or float(row[0]) <= 0:
-        return None
-    return ResolvedNav(
-        unit_nav=Decimal(str(row[0])),
-        nav_date=row[2] or target,
-        exact=(row[2] == target),
-        source='db',
-        acc_nav=_decimal_or_none(row[1]),
-    )
 
 
 def fetch_nav_between(fund_code: str, start_date: date, end_date: date) -> List[dict]:
@@ -204,27 +189,272 @@ def _fetch_remote_window(code: str, target: date, window_days: int) -> List[dict
     return fetch_nav_between(code, target - timedelta(days=max(int(window_days), 0)), target)
 
 
-def _from_remote(code: str, target: date, window_days: int) -> Optional[ResolvedNav]:
-    records = [
+def _pick_resolved(records: Optional[Iterable[dict]], target: date, mode: str, source: str) -> Optional[ResolvedNav]:
+    """从一条记录的候选里挑出 `<= target` 的最近一条；`exact` 模式要求正好是当天。"""
+    rows = [
         r
-        for r in _fetch_remote_window(code, target, window_days)
-        if isinstance(r, dict) and r.get('date') and r.get('unit_nav') is not None and r['date'] <= target
+        for r in (records or [])
+        if isinstance(r, dict) and r.get('date') and r.get('unit_nav') is not None and float(r['unit_nav']) > 0
     ]
-    if not records:
+    rows = [r for r in rows if r['date'] <= target]
+    if not rows:
         return None
-    row = max(records, key=lambda r: r['date'])
+    row = max(rows, key=lambda r: r['date'])
+    if mode == EXACT and row['date'] != target:
+        return None
     return ResolvedNav(
         unit_nav=Decimal(str(row['unit_nav'])),
         nav_date=row['date'],
         exact=(row['date'] == target),
-        source='remote',
+        source=source,
         acc_nav=_decimal_or_none(row.get('acc_nav')),
     )
 
 
+def _db_hits(db: Session, codes: List[str], target: date, mode: str) -> Dict[str, ResolvedNav]:
+    """库内命中（整批一次查询，不做 N+1）。"""
+    if mode == EXACT:
+        rows = (
+            db.query(DailyWorth.fund_code, DailyWorth.unit_nav, DailyWorth.acc_nav, DailyWorth.date)
+            .filter(DailyWorth.fund_code.in_(codes), DailyWorth.date == target)
+            .all()
+        )
+        hits: Dict[str, ResolvedNav] = {}
+        for code, unit, acc, day in rows:
+            if unit is None or float(unit) <= 0:
+                continue
+            hits[code] = ResolvedNav(
+                unit_nav=Decimal(str(unit)), nav_date=day, exact=True, source='db', acc_nav=_decimal_or_none(acc)
+            )
+        return hits
+
+    # 函数级导入：`nav_service` 模块顶部就 import 了 `fund_service`，模块级导入会成环
+    from app.services.nav_service import NavService  # noqa: PLC0415
+
+    dated = NavService.get_navs_at_or_before(db, codes, target)
+    return {
+        code: ResolvedNav(
+            unit_nav=Decimal(str(unit)),
+            nav_date=day,
+            exact=(day == target),
+            source='db',
+            acc_nav=_decimal_or_none(acc),
+        )
+        for code, (unit, acc, day) in dated.items()
+        if unit is not None and unit > 0
+    }
+
+
+def _fetch_sina_latest(codes: List[str]) -> Dict[str, dict]:
+    """新浪最新净值（模块级、可 monkeypatch：测试禁止触网）。失败返回 {}。"""
+    from app.services.adapters.sina_fund_nav import fetch_latest_navs  # noqa: PLC0415
+
+    return fetch_latest_navs(codes)
+
+
+def _remote_hits(
+    codes: List[str], target: date, mode: str, window_days: int, concurrency: int
+) -> Dict[str, ResolvedNav]:
+    """远程两段：东财窗口（逐只、并发、能回答指定日期）→ 新浪最新（一次请求、兜底）。
+
+    两段都不编数：货基形状 / 未知代码 / 未来日期一律丢弃（见 D184 / D185）。
+    """
+    hits: Dict[str, ResolvedNav] = {}
+    if not codes:
+        return hits
+
+    with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
+        futures = {pool.submit(_fetch_remote_window, code, target, window_days): code for code in codes}
+        for fut in as_completed(futures):
+            code = futures[fut]
+            try:
+                records = fut.result()
+            except Exception as e:  # 单只失败不拖累整批
+                logger.warning('净值解析：东财窗口失败 code={}: {}', code, e)
+                continue
+            hit = _pick_resolved(records, target, mode, 'eastmoney')
+            if hit is not None:
+                hits[code] = hit
+
+    still = [code for code in codes if code not in hits]
+    if not still:
+        return hits
+    try:
+        latest = _fetch_sina_latest(still)
+    except Exception as e:
+        logger.warning('净值解析：新浪兜底失败 codes={}: {}', still[:5], e)
+        return hits
+
+    for code in still:
+        row = latest.get(code)
+        if not isinstance(row, dict):
+            continue
+        # 新浪字段名是 `nav_date`，统一成内部形状（`date`）再走同一条挑选逻辑
+        hit = _pick_resolved(
+            [{'date': row.get('nav_date'), 'unit_nav': row.get('unit_nav'), 'acc_nav': row.get('acc_nav')}],
+            target,
+            mode,
+            'sina',
+        )
+        if hit is not None:
+            hits[code] = hit
+    return hits
+
+
+def _is_fresh_miss(code: str, target: date, mode: str) -> bool:
+    key = (code, target, mode)
+    with _MISS_LOCK:
+        ts = _MISS_CACHE.get(key)
+        if ts is None:
+            return False
+        if time.monotonic() - ts > MISS_TTL_SECONDS:
+            _MISS_CACHE.pop(key, None)
+            return False
+        return True
+
+
+def _remember_misses(codes: Iterable[str], target: date, mode: str) -> None:
+    now = time.monotonic()
+    with _MISS_LOCK:
+        for code in codes:
+            _MISS_CACHE[(code, target, mode)] = now
+
+
+def clear_miss_cache() -> None:
+    """清空负缓存（测试与「手动重试」用）。"""
+    with _MISS_LOCK:
+        _MISS_CACHE.clear()
+
+
+def _resolve_missing(
+    missing: List[str], target: date, mode: str, window_days: int, max_remote: int, concurrency: int
+) -> tuple[Dict[str, ResolvedNav], List[str]]:
+    """对库内缺席的代码发远程；返回 (命中, 本次真正发过请求的代码)。"""
+    if not missing:
+        return {}, []
+    candidates = [code for code in missing if not _is_fresh_miss(code, target, mode)]
+    if not candidates:
+        return {}, []
+    attempted = candidates[:max_remote]
+    hits = _remote_hits(attempted, target, mode, window_days, concurrency)
+    return hits, attempted
+
+
+def resolve_unit_nav_batch(
+    db: Session,
+    codes: List[str],
+    target_date,
+    *,
+    mode: str = AT_OR_BEFORE,
+    allow_remote: bool = True,
+    window_days: int = DEFAULT_REMOTE_WINDOW_DAYS,
+    max_remote: int = MAX_REMOTE_CODES,
+    concurrency: int = REMOTE_CONCURRENCY,
+    persist: bool = False,
+) -> Dict[str, ResolvedNav]:
+    """批量解析净值（库内 → 东财窗口 → 新浪最新），返回 `{code: ResolvedNav}`。
+
+    - `mode=EXACT`：只认目标日当天（导入按交割单日期对账用这个口径）；
+      `mode=AT_OR_BEFORE`：取当日或之前最近一条（记账占位与「净值排查」用这个口径）；
+    - 每只最多一次东财窗口请求（≤`window_days` 天），整批最多对 `max_remote` 只发请求；
+    - 东财取不到再走**新浪最新一条**（一次请求覆盖整批）——它是第二源，只有「最新」，
+      故只在 `nav_date <= target` 时才采用（未来净值不得泄漏）；
+    - `persist=True` 时把远程命中回写 `daily_worth`（`nav_date < 今天`，T 日不回填 #824）。
+    """
+    if mode not in MODES:
+        raise ValueError(f'非法 mode: {mode!r}，应为 {" / ".join(MODES)} 之一')
+    normalized = [strip_exchange_prefix(code or '') for code in codes or []]
+    normalized = [code for code in dict.fromkeys(normalized) if code]
+    target = _as_date(target_date)
+    if not normalized or target is None:
+        return {}
+
+    hits = _db_hits(db, normalized, target, mode)
+    missing = [code for code in normalized if code not in hits]
+    if not missing or not allow_remote:
+        return hits
+
+    remote, attempted = _resolve_missing(missing, target, mode, window_days, max_remote, concurrency)
+    hits.update(remote)
+    _remember_misses([code for code in attempted if code not in remote], target, mode)
+    if persist:
+        for code, resolved in remote.items():
+            _persist(db, code, resolved)
+    return hits
+
+
+def resolve_unit_nav(
+    db: Session,
+    fund_code: str,
+    target_date,
+    *,
+    allow_remote: bool = True,
+    remote_window_days: int = DEFAULT_REMOTE_WINDOW_DAYS,
+    persist: bool = False,
+    mode: str = AT_OR_BEFORE,
+) -> Optional[ResolvedNav]:
+    """解析单只基金在 `target_date` 的净值（批量入口的单码封装）。
+
+    返回 `None` 表示**确实没有可用净值**（本地与远程都没有）。调用方**不得**把
+    `None` 换成一个编造的价格，见模块 docstring。
+    """
+    code = strip_exchange_prefix(fund_code or '')
+    target = _as_date(target_date)
+    if not code or target is None:
+        return None
+    return resolve_unit_nav_batch(
+        db,
+        [code],
+        target,
+        mode=mode,
+        allow_remote=allow_remote,
+        window_days=remote_window_days,
+        max_remote=1,
+        persist=persist,
+    ).get(code)
+
+
+def _payload_item(code: str, resolved: ResolvedNav) -> dict:
+    return {
+        'fund_code': code,
+        'unit_nav': float(resolved.unit_nav),
+        'nav_date': resolved.nav_date.isoformat(),
+        'exact': resolved.exact,
+        'source': resolved.source,
+    }
+
+
+def resolve_nav_payload(db: Session, fund_code: str, target: date) -> dict:
+    """单码端点载荷（`GET /api/funds/<code>/nav/resolve/`）；取不到给 `data: None`。"""
+    resolved = resolve_unit_nav(db, fund_code, target, persist=True)
+    if resolved is None:
+        return {'data': None, 'message': '无可用净值（本地与数据源都没有）'}
+    return {'data': _payload_item(fund_code, resolved), 'message': 'ok'}
+
+
+def resolve_nav_payload_batch(
+    db: Session,
+    codes: List[str],
+    target: date,
+    *,
+    mode: str = AT_OR_BEFORE,
+    window_days: int = DEFAULT_REMOTE_WINDOW_DAYS,
+) -> dict:
+    """批量端点载荷（`POST /api/funds/nav/resolve/`）：按入参顺序返回命中项。
+
+    取不到的代码**不出现在结果里**（不编价格、也不返回 `unit_nav: null` 让人误读成 0）。
+    """
+    hits = resolve_unit_nav_batch(db, codes, target, mode=mode, window_days=window_days, persist=True)
+    ordered = [strip_exchange_prefix(code) for code in codes]
+    return {
+        'data': [_payload_item(code, hits[code]) for code in ordered if code in hits],
+        'message': 'ok',
+    }
+
+
 def _persist(db: Session, code: str, resolved: ResolvedNav) -> None:
     """把远程命中写回 `daily_worth`（幂等 upsert）；失败只告警，不影响返回值。"""
-    if resolved.source != 'remote':
+    if resolved.source == 'db':
         return
     if resolved.nav_date >= now_shanghai().date():
         # T 日不回填（#824）：当日净值尚未发布，提前落库会污染「今日净值」判定
@@ -240,7 +470,7 @@ def _persist(db: Session, code: str, resolved: ResolvedNav) -> None:
                         fund_code=code,
                         date=resolved.nav_date,
                         unit_nav=resolved.unit_nav,
-                        acc_nav=resolved.acc_nav if resolved.acc_nav is not None else resolved.unit_nav,
+                        acc_nav=resolved.acc_nav,  # 没有真实累计净值就留 NULL——不拿 unit 顶替（同 D185 口径）
                     )
                 )
             else:
@@ -254,57 +484,6 @@ def _persist(db: Session, code: str, resolved: ResolvedNav) -> None:
             code,
             resolved.nav_date,
         )
-
-
-def resolve_unit_nav(
-    db: Session,
-    fund_code: str,
-    target_date,
-    *,
-    allow_remote: bool = True,
-    remote_window_days: int = DEFAULT_REMOTE_WINDOW_DAYS,
-    persist: bool = False,
-) -> Optional[ResolvedNav]:
-    """解析 `fund_code` 在 `target_date`（当日或之前最近）的单位净值。
-
-    返回 `None` 表示**确实没有可用净值**（本地与远程都没有）。调用方**不得**把
-    `None` 换成一个编造的价格，见模块 docstring。
-    """
-    code = strip_exchange_prefix(fund_code or '')
-    target = _as_date(target_date)
-    if not code or target is None:
-        return None
-
-    hit = _from_db(db, code, target)
-    if hit is not None:
-        return hit
-    if not allow_remote:
-        return None
-
-    remote = _from_remote(code, target, remote_window_days)
-    if remote is not None and persist:
-        _persist(db, code, remote)
-    return remote
-
-
-def resolve_nav_payload(db: Session, fund_code: str, target: date) -> dict:
-    """端点载荷（`GET /api/funds/<code>/nav/resolve/` 的响应体，视图只 `jsonify`）。
-
-    取不到时 ``data: None`` 并说明「本地与数据源都没有」——**绝不填一个价格**。
-    """
-    resolved = resolve_unit_nav(db, fund_code, target, persist=True)
-    if resolved is None:
-        return {'data': None, 'message': '无可用净值（本地与数据源都没有）'}
-    return {
-        'data': {
-            'fund_code': fund_code,
-            'unit_nav': float(resolved.unit_nav),
-            'nav_date': resolved.nav_date.isoformat(),
-            'exact': resolved.exact,
-            'source': resolved.source,
-        },
-        'message': 'ok',
-    }
 
 
 def apply_nav_pending(
@@ -363,5 +542,11 @@ __all__ = [
     'fetch_nav_between',
     'apply_nav_pending',
     'resolve_nav_payload',
+    'resolve_nav_payload_batch',
+    'resolve_unit_nav_batch',
+    'clear_miss_cache',
     'DEFAULT_REMOTE_WINDOW_DAYS',
+    'MAX_REMOTE_CODES',
+    'EXACT',
+    'AT_OR_BEFORE',
 ]

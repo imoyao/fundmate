@@ -224,8 +224,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # `services/fund_nav_resolve`，故 `orm_queries` / `commits` / `max_func` 三项实测不动（2/0/39），
     # 唯 lines 343 → 366（+23 = 1 个端点含 docstring）。**取不到返回 data:null、绝不编价格**：
     # 历史实现的 1.0 兜底把 1000 元记成 1000 份（006717 事故，见 decisions.md D184）。
+    # 2026-12-22 #3922 重取（**新增端点**，非放宽）：再加一个 `POST /funds/nav/resolve/`
+    # （批量净值解析）。视图只做「解析 date + 非法 mode → 400/1001 + 调服务 + 信封」，
+    # 解析链（库内 / 东财窗口 / 新浪兜底 / 限额 / 负缓存）全在 `services/fund_nav_resolve`，
+    # 故 orm_queries / commits / max_func 三项实测不动（2/0/39），唯 lines 366 → 390。
     "backend/app/domains/funds/views.py": {
-        "lines": 366,
+        "lines": 390,
         "orm_queries": 2,
         "commits": 0,
         "max_func": 39,
