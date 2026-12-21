@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import type { LedgerLike } from "../ledgerTypes";
 import AssetTypeBadge from "@/components/AssetTypeBadge/index.vue";
 import { IconifyIconOffline } from "@/components/ReIcon";
+import { formatDateTime } from "@/utils/date";
 import {
   archiveAriaLabel,
   archiveToggleLabel,
@@ -48,6 +50,24 @@ function onReorderKey(
 ) {
   emit("reorderKey", { ledger, to: reorderTargetOf(key, index, total) });
 }
+
+/**
+ * 上游同步角标的 tooltip 文案。
+ *
+ * 三段各自独立：「对的是哪个上游服务」「上游哪一个账户」「数据新到什么程度」。
+ * 没同步过时**不写**「上次同步 —」——那会被读成「同步过但时间不明」，
+ * 而真实语义是「绑了还没同步过」。
+ */
+const syncTitle = computed(() => {
+  const link = props.ledger.sync_link;
+  if (!link) return "";
+  const parts = [`上游：${link.provider_name || link.provider || "未知服务"}`];
+  if (link.upstream_account_id) parts.push(`账户 ${link.upstream_account_id}`);
+  if (link.last_synced_at) {
+    parts.push(`上次同步 ${formatDateTime(link.last_synced_at)}`);
+  }
+  return parts.join(" · ");
+});
 </script>
 
 <template>
@@ -114,6 +134,20 @@ function onReorderKey(
         >
           <IconifyIconOffline icon="ep:user" class="ledger-owner-tag__icon" />
           {{ ledger.owner_member_name || "未知成员" }}
+        </el-tag>
+      </el-tooltip>
+      <!-- 上游同步角标（2026-12-21）：只有**绑过上游账户**的账本才有。
+           文字用上游服务名（「天天基金」）而不是「已连接」——后者是连接器状态，
+           不是这本账的事实；把两者混为一谈正是原「外部账户连接」卡的问题。 -->
+      <el-tooltip
+        v-if="ledger.sync_link"
+        :content="syncTitle"
+        placement="top"
+        effect="light"
+      >
+        <el-tag size="small" type="info" effect="plain" class="ledger-sync-tag">
+          <IconifyIconOffline icon="ep:refresh" class="ledger-sync-tag__icon" />
+          {{ ledger.sync_link.provider_name || "上游同步" }}
         </el-tag>
       </el-tooltip>
       <!-- 温柔提醒角标（#1133 §4）：中性信息色，不红不阻断；hover 提示建议核对 -->
@@ -273,6 +307,18 @@ function onReorderKey(
 .ledger-card:focus-within .ledger-row-action,
 .ledger-row-action:focus-visible {
   opacity: 1;
+}
+
+/* 上游同步角标：与归属成员标签同族（info / plain），语义是「这本账的数来自上游」，
+   不是告警，故不用 warning / danger 色。图标与文字间距由 tag 自身排布承担。 */
+.ledger-sync-tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.ledger-sync-tag__icon {
+  font-size: var(--text-label);
 }
 
 /* 温柔提醒角标（#1133 §4）：中性信息色（非涨跌色 / 非危险红），轻量、不制造心理压力 */

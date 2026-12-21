@@ -1096,7 +1096,13 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-14 账户页净值 N+1 修复按 --report 收紧一项：逐账户净值预热抽到
     # nav_prewarm.py（新文件走 NEW_FILE_LIMITS），本文件 81→65 / max_func 28→27，
     # 只减不增、非放宽阈值。
-    "backend/app/services/ledger/ledger_summary_payload.py": {'lines': 65, 'max_func': 27, 'max_cc': 3},
+    # 2026-12-21 账户卡片「上游同步」角标（账户列表页删除「外部连接器目录」卡）按
+    # `--report` 回写：65→72 / max_func 27→33 / max_cc 3→4。增量是「每请求一次」的
+    # 批量取绑定（`bindings_by_ledger`，两条 `in_`/`group by` 查询，非 N+1）与
+    # 逐项贴 `sync_link` 一行；查询本体落在新文件 `services/mcp/ledger_bindings.py`
+    # （90 行，走 NEW_FILE_LIMITS），本文件的编排职责没有扩大——`sync_link` 是账户级
+    # 事实（绑了哪个上游账户），与「摘要统计」同属列表装配的必要下发字段。
+    "backend/app/services/ledger/ledger_summary_payload.py": {'lines': 72, 'max_func': 33, 'max_cc': 4},
     # 2026-11-07 收紧（非放宽）：P0 派生上移 + 压注释 665→664；随后把「分组↔口径
     # 一致性守卫」抽到 services/ledger_category_guard.py（新文件走 NEW_FILE_LIMITS），
     # update_ledger 由 4 行分支收成 1 行调用 ⇒ 664→663 / 154→152 / 49→48。
