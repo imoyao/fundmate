@@ -59,6 +59,14 @@
             :months="summary.period.months"
           />
         </template>
+
+        <!-- #3870：成功但无数据时补空态（此前整块空白 = 页面像坏了）；指向第一个行动 -->
+        <ErrorState
+          v-else
+          kind="empty"
+          message="近 12 个月暂无分红记录"
+          hint="持有分红型基金 / 股票并产生分红后，会在这里汇总"
+        />
       </template>
     </div>
   </div>
@@ -69,6 +77,7 @@ import { onMounted, onUnmounted, ref } from "vue";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import PageSkeleton from "@/components/PageSkeleton/index.vue";
+import ErrorState from "@/components/ErrorState/index.vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import { getDividendSummary, type DividendSummary } from "@/api/dividends";
 import DividendOverviewPanel from "./components/DividendOverviewPanel.vue";

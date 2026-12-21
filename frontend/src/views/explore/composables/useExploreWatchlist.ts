@@ -10,8 +10,8 @@
  * 仍留在 index.vue，因为它属于页面编排职责。
  */
 import type { HoldingRow, QuoteLike } from "../types";
-import { ref, computed, watch, onMounted } from "vue";
-import { ElMessage } from "element-plus";
+import { ref, computed, watch, onMounted, h } from "vue";
+import { ElMessage, ElButton } from "element-plus";
 import { useLocalHoldings } from "@/composables/useLocalHoldings";
 import { useRealtimeQuotes } from "@/composables/useRealtimeQuotes";
 import { useAuthState } from "@/composables/useAuthState";
@@ -198,8 +198,44 @@ export function useExploreWatchlist(router: Router) {
   // ================================================================
   /** 移除（确认框在子组件内，这里只负责真正移除） */
   const handleRemove = (id: string) => {
+    const removed = holdings.value.find(r => String(r.id) === String(id));
     removeHolding(id);
-    ElMessage.success("已移除");
+    if (!removed) {
+      ElMessage.success("已移除");
+      return;
+    }
+    // #3870：成功提示带资产名 + 「撤销」（本地观察列表，轻量恢复）
+    ElMessage({
+      type: "success",
+      duration: 5000,
+      message: h("span", { class: "removed-toast" }, [
+        `已移除「${removed.name}」`,
+        h(
+          ElButton,
+          {
+            link: true,
+            size: "small",
+            type: "primary",
+            onClick: () =>
+              undoRemove(
+                removed as { symbol: string; name: string; type: string }
+              )
+          },
+          () => "撤销"
+        )
+      ])
+    });
+  };
+
+  /** 撤销移除：把刚才移除的资产加回本地观察列表（#3870） */
+  const undoRemove = (row: { symbol: string; name: string; type: string }) => {
+    const res = addHolding({
+      symbol: row.symbol,
+      name: row.name,
+      type: row.type
+    });
+    if (res.success) ElMessage.success(`已恢复「${row.name}」`);
+    else ElMessage.warning(res.message || "恢复失败，请重新添加");
   };
 
   /** 深度分析跳转（外部工具） */
