@@ -1,109 +1,119 @@
 <template>
   <CardBlock class="flex flex-col">
-    <el-table
-      v-loading="loading"
-      height="400"
-      :data="positions"
-      style="width: 100%"
-      :header-cell-style="INVENTORY_TABLE_HEADER_STYLE"
-      :cell-style="INVENTORY_TABLE_CELL_STYLE"
-    >
-      <!-- 列宽：非固定列一律 `min-width`（#1421 口径）。EP 只把「不带数字 width」的列
+    <!-- #3857：加载失败给错误态与重试，不静默成空表（空表会被读成「无持仓」） -->
+    <ErrorState
+      v-if="error"
+      kind="error"
+      message="持仓明细加载失败"
+      hint="请检查网络后重试"
+      @retry="emit('retry')"
+    />
+    <template v-else>
+      <el-table
+        v-loading="loading"
+        height="400"
+        :data="positions"
+        style="width: 100%"
+        :header-cell-style="INVENTORY_TABLE_HEADER_STYLE"
+        :cell-style="INVENTORY_TABLE_CELL_STYLE"
+      >
+        <!-- 列宽：非固定列一律 `min-width`（#1421 口径）。EP 只把「不带数字 width」的列
            纳入容器余量分配，本表此前除产品信息外全是固定宽 ⇒ 宽屏下余量**全部**灌给
            第一列（1440 视口实测 376/1036 = 36%，右侧大片空白），同时 120px 的「归属账户」
            被挤到折行。改为全员 min-width 后余量按比例分摊，首列不再独吃。 -->
-      <el-table-column label="产品信息" min-width="240" show-overflow-tooltip>
-        <template #default="{ row }">
-          <!-- 市场徽标（源 CNB #1684 四轮）：全面盘点持仓跨市场混排 ⇒ 判据成立。
+        <el-table-column label="产品信息" min-width="240" show-overflow-tooltip>
+          <template #default="{ row }">
+            <!-- 市场徽标（源 CNB #1684 四轮）：全面盘点持仓跨市场混排 ⇒ 判据成立。
                Position.market 是契约市场（CN_A 不推向交易所）⇒ 主要靠 symbol 前缀判 -->
-          <ProductDisplay
-            :name="row.name"
-            :symbol="row.symbol"
-            :type-label="row.type_label"
-            :badge="
-              marketBadgeOf({
-                symbol: row.symbol,
-                market: row.market,
-                asset_type: row.type
-              })
-            "
-          />
-        </template>
-      </el-table-column>
-      <el-table-column prop="account_name" label="归属账户" min-width="140" />
-      <!-- 所属组合（D20 二期 UI）：账户维度与组合维度是正交两轴，故与「归属账户」并列而非合并。
+            <ProductDisplay
+              :name="row.name"
+              :symbol="row.symbol"
+              :type-label="row.type_label"
+              :badge="
+                marketBadgeOf({
+                  symbol: row.symbol,
+                  market: row.market,
+                  asset_type: row.type
+                })
+              "
+            />
+          </template>
+        </el-table-column>
+        <el-table-column prop="account_name" label="归属账户" min-width="140" />
+        <!-- 所属组合（D20 二期 UI）：账户维度与组合维度是正交两轴，故与「归属账户」并列而非合并。
            单元格自带改派浮层，归属解析由页面数据层注入——表格不实现「显式压过继承」的推导，
            那是服务端口径（portfolio_service.portfolio_position_conditions）的投影。 -->
-      <el-table-column label="所属组合" min-width="180">
-        <template #default="{ row }">
-          <PortfolioAssignCell
-            :row="row as Position"
-            :portfolios="portfolios"
-            :mode="resolvePortfolio(row as Position).mode"
-            :label-text="resolvePortfolio(row as Position).labelText"
-            @select="
-              portfolioId => emit('reassign', row as Position, portfolioId)
-            "
-          />
-        </template>
-      </el-table-column>
-      <el-table-column label="市值" min-width="130" align="right">
-        <template #default="{ row }">
-          <MoneyDisplay
-            :value="marketValue(row as Position)"
-            :show-sign="false"
-            size="sm"
-          />
-        </template>
-      </el-table-column>
-      <!-- 盈亏双线（#1104）：主行＝已确认（T-1 净值 / 收盘价口径，后端权威值），
+        <el-table-column label="所属组合" min-width="180">
+          <template #default="{ row }">
+            <PortfolioAssignCell
+              :row="row as Position"
+              :portfolios="portfolios"
+              :mode="resolvePortfolio(row as Position).mode"
+              :label-text="resolvePortfolio(row as Position).labelText"
+              @select="
+                portfolioId => emit('reassign', row as Position, portfolioId)
+              "
+            />
+          </template>
+        </el-table-column>
+        <el-table-column label="市值" min-width="130" align="right">
+          <template #default="{ row }">
+            <MoneyDisplay
+              :value="marketValue(row as Position)"
+              :show-sign="false"
+              size="sm"
+            />
+          </template>
+        </el-table-column>
+        <!-- 盈亏双线（#1104）：主行＝已确认（T-1 净值 / 收盘价口径，后端权威值），
            副行＝当日预估（前端实时链路，带「估」标记）。两行同显见 PnlDualLine 头注释。 -->
-      <el-table-column label="盈亏" min-width="170" align="right">
-        <template #default="{ row }">
-          <PnlDualLine
-            :confirmed="confirmedPnl(row as Position)"
-            :estimated="valuation.estimatedPnl(row as Position)"
-            :hint="valuation.estimateHint(row as Position)"
-            :price-date="(row as Position).price_date"
-            :settled-today="(row as Position).settled_today"
-          />
-        </template>
-      </el-table-column>
-      <!-- 「问这个」（#1764）：行末入口按 design.md 行内操作规范默认隐藏，
+        <el-table-column label="盈亏" min-width="170" align="right">
+          <template #default="{ row }">
+            <PnlDualLine
+              :confirmed="confirmedPnl(row as Position)"
+              :estimated="valuation.estimatedPnl(row as Position)"
+              :hint="valuation.estimateHint(row as Position)"
+              :price-date="(row as Position).price_date"
+              :settled-today="(row as Position).settled_today"
+            />
+          </template>
+        </el-table-column>
+        <!-- 「问这个」（#1764）：行末入口按 design.md 行内操作规范默认隐藏，
            行 hover 200ms 淡入、键盘 focus 可达；manual 代码无标的语义，不出口 -->
-      <el-table-column
-        label="操作"
-        width="60"
-        align="center"
-        class-name="ask-actions-col"
-      >
-        <template #default="{ row }">
-          <el-tooltip content="问这个" placement="top">
-            <el-button
-              v-if="row.symbol && row.symbol !== 'manual'"
-              circle
-              size="small"
-              class="ask-btn"
-              :aria-label="`问这个：${row.name}`"
-              @click.stop="emit('ask', row as Position)"
-            >
-              <el-icon><ChatDotSquare /></el-icon>
-            </el-button>
-          </el-tooltip>
-        </template>
-      </el-table-column>
-    </el-table>
+        <el-table-column
+          label="操作"
+          width="60"
+          align="center"
+          class-name="ask-actions-col"
+        >
+          <template #default="{ row }">
+            <el-tooltip content="问这个" placement="top">
+              <el-button
+                v-if="row.symbol && row.symbol !== 'manual'"
+                circle
+                size="small"
+                class="ask-btn"
+                :aria-label="`问这个：${row.name}`"
+                @click.stop="emit('ask', row as Position)"
+              >
+                <el-icon><ChatDotSquare /></el-icon>
+              </el-button>
+            </el-tooltip>
+          </template>
+        </el-table-column>
+      </el-table>
 
-    <div class="flex justify-end mt-4">
-      <el-pagination
-        :current-page="page"
-        :page-size="INVESTMENT_PAGE_SIZE"
-        :total="total"
-        layout="prev, pager, next"
-        small
-        @current-change="emit('update:page', $event)"
-      />
-    </div>
+      <div class="flex justify-end mt-4">
+        <el-pagination
+          :current-page="page"
+          :page-size="INVESTMENT_PAGE_SIZE"
+          :total="total"
+          layout="prev, pager, next"
+          small
+          @current-change="emit('update:page', $event)"
+        />
+      </div>
+    </template>
   </CardBlock>
 </template>
 
@@ -129,6 +139,7 @@ import type { Position } from "@/api/types";
 import type { PortfolioItem } from "@/api/portfolio";
 import { ChatDotSquare } from "@element-plus/icons-vue";
 import CardBlock from "@/components/CardBlock/index.vue";
+import ErrorState from "@/components/ErrorState/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
 import { marketBadgeOf } from "@/utils/marketBadge";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
@@ -152,6 +163,8 @@ defineProps<{
   total: number;
   /** 表格 loading */
   loading: boolean;
+  /** 加载失败（#3857）：置位时整表换成错误态 + 重试，不渲染空表 */
+  error?: boolean;
   /** 当前页码 */
   page: number;
   /** 盈亏双线的估值接线（页面注入；组件不取数） */
@@ -175,6 +188,8 @@ const emit = defineEmits<{
   ask: [row: Position];
   /** 改派组合（D20 二期 UI）：`portfolioId = null` 表示退回账户默认组合 */
   reassign: [row: Position, portfolioId: number | null];
+  /** 加载失败后点「重试」（#3857）：页面重新拉当前页 */
+  retry: [];
 }>();
 
 /**
