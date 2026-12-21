@@ -21,13 +21,15 @@
     :type-label="item?.type_label"
     :meta="metaParts"
     :detail-available="detailOpenable"
-    :detail-hint="
-      detailOpenable ? '查看完整业绩、持仓与历史记录' : '该品类暂无详情页'
-    "
+    :detail-hint="detailOpenable ? '看历史曲线与交易记录' : '该品类暂无详情页'"
     :disclaimer="PRODUCT_DISCLAIMER"
     :instant-close="instantClose"
+    :switch-index="switchIndex"
+    :switch-total="switchTotal"
     @update:model-value="emit('update:modelValue', $event)"
     @detail="goDetail"
+    @prev="onSwitch(-1)"
+    @next="onSwitch(1)"
   >
     <!-- 锚点：有价格给最新价 + 涨跌幅副行，组合给组合净值；两者都不可得则不传 anchor -->
     <template v-if="anchorKind" #anchor>
@@ -67,9 +69,19 @@
     </template>
 
     <QuickViewHoldingSection
-      v-if="isHoldable"
+      v-if="isHoldable && holding"
       :item="item"
       :precision="precision"
+    />
+
+    <!-- 无持仓品类（指数 / 组合 / 未持仓可转债）的关键数，数字层级第二档 -->
+    <QuickViewKpi v-if="kpi" :title="kpi.title" :items="kpi.items" />
+
+    <!-- 品类信息矩阵：字段缺失的整块不渲染 -->
+    <QuickViewPartitionSection
+      v-for="partition in partitions"
+      :key="partition.title"
+      :partition="partition"
     />
 
     <QuickViewAdvisorSection v-if="isPortfolio" :item="item" />
@@ -125,21 +137,41 @@ import QuickViewAdvisorSection from "./quickView/QuickViewAdvisorSection.vue";
 import QuickViewAdjustSection from "./quickView/QuickViewAdjustSection.vue";
 import QuickViewAlertSection from "./quickView/QuickViewAlertSection.vue";
 import QuickViewNotesSection from "./quickView/QuickViewNotesSection.vue";
+import QuickViewKpi from "./quickView/QuickViewKpi.vue";
+import QuickViewPartitionSection from "./quickView/QuickViewPartitionSection.vue";
+import { hasHolding, kpiOf, partitionsOf } from "./quickView/partitionFacts";
 
 const props = defineProps<{
   modelValue: boolean;
   item: WatchlistItem | null;
   /** 全部标签（用于 tag_ids → 名称映射，与表格渲染同一份数据） */
   allTags?: { id: number; name: string; color?: string | null }[];
+  /** 当前筛选结果，供头部切换器连续扫读；不传则隐藏切换器 */
+  items?: WatchlistItem[];
 }>();
 
 const emit = defineEmits<{
   "update:modelValue": [value: boolean];
   /** 点击「编辑」→ 由页面打开备注编辑弹窗（复用 #1285 的 NotesEditorDialog） */
   "edit-notes": [item: WatchlistItem];
+  /** 头部切换器：换标的但不关闭抽屉 */
+  "switch-item": [item: WatchlistItem];
 }>();
 
 const router = useRouter();
+
+/** 头部切换器：按当前筛选结果定位，虚拟行 / 不在列表里的标的隐藏切换器 */
+const switchIndex = computed(() => {
+  if (!props.items?.length || !props.item) return 0;
+  const index = props.items.findIndex(row => row.id === props.item?.id);
+  return index < 0 ? 0 : index + 1;
+});
+const switchTotal = computed(() => props.items?.length ?? 0);
+
+function onSwitch(offset: -1 | 1) {
+  const target = props.items?.[switchIndex.value - 1 + offset];
+  if (target) emit("switch-item", target);
+}
 
 /** 有详情页的品类由 `productIdentity` 白名单单点判定（设计 §3.1） */
 const detailOpenable = computed(() =>
@@ -189,6 +221,11 @@ const assetType = computed(() => normalizeAssetType(props.item?.asset_type));
 const isHoldable = computed(() => isHoldableType(assetType.value));
 const isPortfolio = computed(() => isPortfolioType(assetType.value));
 const isQieman = computed(() => isQiemanPlatform(props.item?.advisor_platform));
+
+/** 数字层级第二档与品类分区：无持仓的品类由 kpiOf 提供该品类关键数 */
+const holding = computed(() => hasHolding(props.item));
+const kpi = computed(() => kpiOf(props.item));
+const partitions = computed(() => partitionsOf(props.item));
 
 const precision = computed(() => pricePrecision(props.item?.asset_type ?? ""));
 
