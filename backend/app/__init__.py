@@ -88,6 +88,13 @@ logging.basicConfig(handlers=[InterceptHandler()], level=0, force=True)
 # 且「第三方日志怎么处理」本就归此处统一管辖。
 logging.getLogger('apscheduler').setLevel(logging.WARNING)
 
+# pdfminer / pdfplumber 必须一起降噪（#3910）：pdfminer 的 `psparser` 在 DEBUG 级**逐 token**
+# 打日志（`nexttoken` / `add_results` / `nextobject`，一个 token 三行）。实测一份 14 页支付宝
+# 对账单产生 34 万行、占当日日志 97.8%，并把「静音下 11.8 秒」的解析拖成 30 分钟不返回——
+# 日志 I/O 成了主成本，用户侧表现为导入超时挂死。故整族降到 WARNING。
+logging.getLogger('pdfminer').setLevel(logging.WARNING)
+logging.getLogger('pdfplumber').setLevel(logging.WARNING)
+
 # 文件日志落盘（#1551）：默认写 backend/logs/fundmate_YYYY-MM-DD.log，每日轮转、
 # 保留 7 天，同时**保留** stderr 输出（不 logger.remove()）。
 # 挂在这里而不是各入口脚本：Flask dev server / `pdm run sync` / `scheduler-daemon`
