@@ -36,16 +36,9 @@
             到投资复盘看完整分析
           </el-button>
           <el-button @click="editVisible = true">编辑</el-button>
-          <el-popconfirm
-            title="确定删除此组合？关联账户将自动解绑。"
-            confirm-button-text="删除"
-            cancel-button-text="取消"
-            @confirm="handleDelete"
+          <el-button type="danger" text @click="confirmDeleteVisible = true"
+            >删除</el-button
           >
-            <template #reference>
-              <el-button type="danger" text>删除</el-button>
-            </template>
-          </el-popconfirm>
         </template>
       </PageHeaderBar>
 
@@ -184,6 +177,14 @@
       :linked-ledger-ids="linkedLedgers.map(l => l.id)"
       @saved="fetchDetail"
     />
+
+    <!-- 删除组合确认对话框（#3861：由 popconfirm 升级） -->
+    <PortfolioDeleteDialog
+      :visible="confirmDeleteVisible"
+      :portfolio-name="portfolio?.name ?? '此组合'"
+      @update:visible="confirmDeleteVisible = $event"
+      @confirm="handleDelete"
+    />
   </div>
 </template>
 
@@ -209,6 +210,7 @@ import PortfolioAllocationSection from "@/views/asset/strategy-config/PortfolioA
 import PortfolioExcessTrend from "./portfolioDetail/PortfolioExcessTrend.vue";
 import { usePageNav } from "@/composables/usePageNav";
 import PortfolioStylePanel from "./PortfolioStylePanel.vue";
+import PortfolioDeleteDialog from "./components/PortfolioDeleteDialog.vue";
 import PortfolioReturnCard from "./PortfolioReturnCard.vue";
 import PortfolioMoneyFundCard from "./portfolioDetail/PortfolioMoneyFundCard.vue";
 import PortfolioHoldingsCard from "./portfolioDetail/PortfolioHoldingsCard.vue";
@@ -256,6 +258,8 @@ const {
 
 // 编辑相关
 const editVisible = ref(false);
+/** 删除组合确认对话框（#3861：由 popconfirm 升级为对话框） */
+const confirmDeleteVisible = ref(false);
 
 // ---------- 页内导航（2026-10-25）----------
 // 纵向区块超一屏，符合 components.md 的 PageToc 判据；scroll-spy 在 usePageNav 里。

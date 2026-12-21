@@ -33,6 +33,15 @@ const itemName = computed(
 
 /** 持仓资产：彻底删除被产品语义禁止（持仓即自选，删了仍会回来），仅允许从分组移除 */
 const holding = computed(() => props.removingItem?.status === "HOLDING");
+
+/**
+ * 确认按钮文案（#3861）：随所选范围动态，把「到底删什么」写进按钮本身，
+ * 不用泛化的「确定」。持仓资产只能从分组移除，不出现「彻底删除」。
+ */
+const confirmText = computed(() => {
+  if (holding.value) return "从分组移除";
+  return props.removeScope === "all" ? "移除并彻底删除" : "从当前分组移除";
+});
 </script>
 
 <template>
@@ -74,9 +83,9 @@ const holding = computed(() => props.removingItem?.status === "HOLDING");
     </p>
     <template #footer>
       <el-button size="large" @click="dialogVisible = false">取消</el-button>
-      <el-button size="large" type="danger" @click="emit('confirm')"
-        >确定</el-button
-      >
+      <el-button size="large" type="danger" @click="emit('confirm')">{{
+        confirmText
+      }}</el-button>
     </template>
   </el-dialog>
 </template>
