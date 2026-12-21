@@ -16,7 +16,15 @@ defineProps<{ partition: Partition }>();
       <dl class="pd-facts">
         <div v-for="fact in partition.facts" :key="fact.label" class="pd-fact">
           <dt class="pd-fact__label">{{ fact.label }}</dt>
-          <dd class="pd-fact__value">{{ fact.value }}</dd>
+          <dd
+            class="pd-fact__value"
+            :class="{
+              'pd-fact__value--rise': fact.tone === 'rise',
+              'pd-fact__value--fall': fact.tone === 'fall'
+            }"
+          >
+            {{ fact.value }}
+          </dd>
           <dd v-if="fact.note" class="pd-fact__note">{{ fact.note }}</dd>
         </div>
       </dl>

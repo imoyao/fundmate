@@ -24,8 +24,7 @@
 
 明确不做：
 
-- 不把「今日估算」搬进抽屉。它依赖 `useWatchlistValuation` 实时估值引擎（`ctx.realtimeEnabled` 且 `source === "realtime"`），抽屉没有该 ctx，搬进来等于新开数据链路并养第二份口径。
-- 不搬「主力净流入 / 所属行业」。`main_inflow` / `sector` 在 `types.d.ts` 里注明是前端实时源注入、非后端字段，抽屉要展示得先补一条取数链路，列为 P2。
+- 今日估算与资金流已按用户要求搬入：前者复用 `useWatchlistValuation.todayEstimateOf`（底层是 `dayPnl.ts` 的唯一取数口 `resolveTodayEstimate`），后者复用 `useWatchlistFundFlow` 写回行对象的 `main_inflow` / `sector`；两者都不新建取数链路、不养第二份口径。
 - 不改 720px 宽度、两条线、唯一 24/600 锚点。
 - 不改区块次序（e2e 断言 `.pd-sec__title` 首项为「持有」）。
 
@@ -77,6 +76,8 @@ ProductDrawer
 | `index` | 市盈率、股息率 | 估值：估值日 / 市盈率 2 | 关联产品：跟踪 ETF 数量与名单 | — |
 | `portfolio` | 近半年收益、年化波动率 | 投顾信息：配置目标 / 产品类型 / 策略简介 / 官方页面 | 业绩：近 1 日 / 近 1 季度 / 夏普比率 | 成分与调仓：成分基金数 / 按调仓日分组的调整明细 |
 | `manager` | 无（无行情无持仓） | 公司：所属基金公司 | — | — |
+
+**今日与资金面**（stock / etf / fund / 有持仓的 bond）：今日估算（金额 + 比率 + 「估」/「已确认」）、所属板块（stock / etf）、主力净流入（亿元 / 万元自适应，红 = 净流入 / 绿 = 净流出）。金额格式抽成 `utils/fundFlowFormat.ts` 纯函数，表格列与抽屉共用；无实时行情时整块不渲染，绝不填 0。
 
 字段缺失的处置：
 

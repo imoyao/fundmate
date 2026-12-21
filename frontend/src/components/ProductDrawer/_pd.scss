@@ -264,6 +264,15 @@
     color: var(--text-primary);
   }
 
+  /* 资金流 / 当日盈亏的方向色：A 股习惯，红=正 / 绿=负 */
+  .pd-fact__value--rise {
+    color: var(--color-rise-ink);
+  }
+
+  .pd-fact__value--fall {
+    color: var(--color-fall-ink);
+  }
+
   .pd-fact__note {
     font-size: var(--text-label);
     line-height: 1.5;

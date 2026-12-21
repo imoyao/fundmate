@@ -1,4 +1,6 @@
 import type { WatchlistItem } from "@/api/watchlist";
+import type { DayPnlResult } from "@/views/asset/watchlist/dayPnl";
+import { formatFundFlowAmount } from "@/utils/fundFlowFormat";
 
 /**
  * 抽屉「品类信息矩阵」的取数口径。
@@ -19,11 +21,19 @@ export interface PartitionFact {
   label: string;
   value: string;
   note?: string;
+  /** 方向色：涨红跌绿（资金流净流入 / 净流出同口径） */
+  tone?: "rise" | "fall" | "neutral";
 }
 
 export interface Partition {
   title: string;
   facts: PartitionFact[];
+}
+
+/** 抽屉从页面注入的派生值：只放无法从 item 单独取到的口径 */
+export interface PartitionExtras {
+  /** 当日盈亏，来自 dayPnl.ts 的唯一取数口 `todayEstimateOf` */
+  todayEstimate?: DayPnlResult | null;
 }
 
 function num(
@@ -42,6 +52,50 @@ function pct(value: number | null | undefined, digits = 2): string {
 function signedPct(value: number | null | undefined, digits = 2): string {
   if (value == null) return "—";
   return `${value > 0 ? "+" : ""}${Number(value).toFixed(digits)}%`;
+}
+
+function moneySigned(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  const sign = value > 0 ? "+" : value < 0 ? "-" : "";
+  return `${sign}¥${Math.abs(value).toFixed(2)}`;
+}
+
+function toneOfNumber(value: number | null | undefined): PartitionFact["tone"] {
+  if (value == null || !Number.isFinite(value)) return "neutral";
+  if (value > 0) return "rise";
+  if (value < 0) return "fall";
+  return "neutral";
+}
+
+/** 今日与资金面：今日估算走 dayPnl.ts，资金流走东财写回的 row 字段，两者都不重算 */
+function todayFlowPartition(
+  item: WatchlistItem,
+  extras?: PartitionExtras
+): Partition | null {
+  const today = extras?.todayEstimate ?? null;
+  const statusNote =
+    today?.status === "estimated"
+      ? " · 估"
+      : today?.status === "confirmed"
+        ? " · 已确认"
+        : "";
+  return compact("今日与资金面", [
+    {
+      label: "今日估算",
+      value: today?.value == null ? "—" : moneySigned(today.value),
+      note:
+        today?.ratio == null
+          ? undefined
+          : `${signedPct(today.ratio)}${statusNote}`,
+      tone: toneOfNumber(today?.value)
+    },
+    { label: "所属板块", value: text(item.sector) },
+    {
+      label: "主力净流入",
+      value: formatFundFlowAmount(item.main_inflow),
+      tone: toneOfNumber(item.main_inflow)
+    }
+  ]);
 }
 
 function text(value: string | null | undefined): string {
@@ -141,7 +195,10 @@ export function kpiOf(item: WatchlistItem | null): {
 }
 
 /** 按品类给分区；整块无值的分区不渲染，避免「空框撑高」。 */
-export function partitionsOf(item: WatchlistItem | null): Partition[] {
+export function partitionsOf(
+  item: WatchlistItem | null,
+  extras?: PartitionExtras
+): Partition[] {
   if (!item) return [];
   const type = (item.asset_type ?? "").toLowerCase();
   const result: (Partition | null)[] = [];
@@ -176,6 +233,7 @@ export function partitionsOf(item: WatchlistItem | null): Partition[] {
         { label: "正股 PB", value: num(item.bond_stock_pb) }
       ])
     );
+    if (hasHolding(item)) result.push(todayFlowPartition(item, extras));
   }
 
   if (type === "index") {
@@ -220,6 +278,7 @@ export function partitionsOf(item: WatchlistItem | null): Partition[] {
         }
       ])
     );
+    result.push(todayFlowPartition(item, extras));
   }
 
   if (type === "stock" || type === "etf") {
@@ -232,6 +291,7 @@ export function partitionsOf(item: WatchlistItem | null): Partition[] {
         }
       ])
     );
+    result.push(todayFlowPartition(item, extras));
   }
 
   if (type === "manager") {

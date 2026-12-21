@@ -112,6 +112,7 @@ import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import type { WatchlistItem } from "@/api/watchlist";
+import type { useWatchlistValuation } from "@/views/asset/watchlist/composables/useWatchlistValuation";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import RiseFallText from "@/components/RiseFallText/index.vue";
 import ProductDrawer from "@/components/ProductDrawer/index.vue";
@@ -148,6 +149,8 @@ const props = defineProps<{
   allTags?: { id: number; name: string; color?: string | null }[];
   /** 当前筛选结果，供头部切换器连续扫读；不传则隐藏切换器 */
   items?: WatchlistItem[];
+  /** 实时估值引擎：今日估算只走它的 todayEstimateOf，不在抽屉里重算 */
+  valuation?: ReturnType<typeof useWatchlistValuation>;
 }>();
 
 const emit = defineEmits<{
@@ -225,7 +228,14 @@ const isQieman = computed(() => isQiemanPlatform(props.item?.advisor_platform));
 /** 数字层级第二档与品类分区：无持仓的品类由 kpiOf 提供该品类关键数 */
 const holding = computed(() => hasHolding(props.item));
 const kpi = computed(() => kpiOf(props.item));
-const partitions = computed(() => partitionsOf(props.item));
+const todayEstimate = computed(() => {
+  const it = props.item;
+  if (!it || !props.valuation) return null;
+  return props.valuation.todayEstimateOf(it);
+});
+const partitions = computed(() =>
+  partitionsOf(props.item, { todayEstimate: todayEstimate.value })
+);
 
 const precision = computed(() => pricePrecision(props.item?.asset_type ?? ""));
 

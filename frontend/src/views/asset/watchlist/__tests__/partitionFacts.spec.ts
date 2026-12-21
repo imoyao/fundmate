@@ -127,4 +127,40 @@ describe("速览抽屉品类信息矩阵", () => {
     expect(partitionsOf(row({ asset_type: "fund" }))).toEqual([]);
     expect(partitionsOf(row({ asset_type: "manager" }))).toEqual([]);
   });
+
+  it("股票行把今日估算、所属板块与主力净流入放进同一分区", () => {
+    const item = row({
+      asset_type: "stock",
+      sector: "半导体",
+      main_inflow: 123456789
+    });
+    const sections = partitionsOf(item, {
+      todayEstimate: { value: 123.45, ratio: 1.23, status: "estimated" }
+    });
+    const flow = sections.find(p => p.title === "今日与资金面");
+    expect(flow?.facts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: "今日估算",
+          value: "+¥123.45",
+          note: "+1.23% · 估",
+          tone: "rise"
+        }),
+        expect.objectContaining({ label: "所属板块", value: "半导体" }),
+        expect.objectContaining({
+          label: "主力净流入",
+          value: "1.23亿",
+          tone: "rise"
+        })
+      ])
+    );
+  });
+
+  it("没有实时行情时今日估算不渲染空框，也不填 0", () => {
+    const item = row({ asset_type: "fund", type_label: "混合型" });
+    const sections = partitionsOf(item, {
+      todayEstimate: { value: null, ratio: null, status: null }
+    });
+    expect(sections.some(p => p.title === "今日与资金面")).toBe(false);
+  });
 });
