@@ -25,7 +25,7 @@ import { pricePrecision } from "@/utils/pricePrecision";
  *   · 站点清单 → watchlistTools.ts 纯函数
  * 本文件只留桌面表格与断点判定。
  */
-defineProps<{
+const props = defineProps<{
   rows: WatchlistRow[];
   loading: boolean;
   totalCount: number;
@@ -56,11 +56,17 @@ const emit = defineEmits<{
 }>();
 
 function handleRemoveConfirm(id: string) {
-  ElMessageBox.confirm("确定从观察列表中移除该资产吗？", "提示", {
-    confirmButtonText: "确定",
-    cancelButtonText: "取消",
-    type: "warning"
-  })
+  // #3870：确认框写清移除的是哪一个（回显资产名），按钮用「移除」而非泛化「确定」
+  const name = props.rows.find(r => String(r.id) === String(id))?.name;
+  ElMessageBox.confirm(
+    name ? `确定从观察列表移除「${name}」吗？` : "确定从观察列表移除该资产吗？",
+    "移除观察资产",
+    {
+      confirmButtonText: "移除",
+      cancelButtonText: "取消",
+      type: "warning"
+    }
+  )
     .then(() => emit("remove", id))
     .catch(() => {});
 }
