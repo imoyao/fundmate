@@ -92,6 +92,26 @@ def _item(row) -> Dict[str, Any]:
     }
 
 
+def list_index_quotes(db: Session, symbols: List[str]) -> Dict[str, Dict[str, Any]]:
+    """批量取指数最新点位（库内 `index_daily`，零外部请求）。
+
+    返回 `{symbol: {close, change_pct, trade_date}}`；没有该指数的行就不出现在结果里
+    （前端显示 `—`，不编数）。组装也放在这里而不是视图里：视图只做 HTTP 编排
+    （`scripts/check_view_thickness.py` 的判据）。
+    """
+    from app.services.index_quote import fetch_index_quotes
+
+    quotes = fetch_index_quotes(db, symbols)
+    return {
+        sym: {
+            'close': q['close'],
+            'change_pct': q.get('change_pct'),
+            'trade_date': q['trade_date'].isoformat() if q.get('trade_date') else None,
+        }
+        for sym, q in quotes.items()
+    }
+
+
 def list_index_catalog(
     db: Session,
     q: str = '',

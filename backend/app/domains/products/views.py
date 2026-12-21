@@ -48,10 +48,8 @@ from app.services.fund_risk_ranking import (
     list_fund_types,
     user_flags_for_codes,
 )
-from app.services.index_catalog_api import list_index_catalog
 from app.services.index_metrics import build_index_returns, build_index_weights
 from app.services.index_profile import build_index_profile
-from app.services.index_quote import fetch_index_quotes
 from app.services.manager.manager_holdings import build_manager_holdings
 from app.services.manager.manager_profile import build_manager_profile
 from app.services.manager_tenure_overlay import build_manager_tenure_overlay
@@ -249,55 +247,6 @@ def index_profile():
     if data is None:
         abort(404, f'指数不存在：{query.symbol}')
     return jsonify({'data': data, 'message': 'ok'})
-
-
-@bp.get('/index-catalog/')
-def index_catalog_list():
-    """指数名录分页浏览（#3854）：自选页「指数条个性化设置」的可搜索候选池。
-
-    与 ``/api/search/assets/`` 的分工：那条是「全品种聚合搜索、用于录入」，
-    本端点只服务指数条配置（需要**空 q 也出结果** + 行情码），故单列。
-
-    Query：``q``（可空，名称/代码/前缀码）、``page``（从 1 起）、``page_size``（≤200）。
-    Response data：``{items, total, page, page_size, has_more}``；每条带
-    ``quote: {tencent_code, em_secid}``——给不出就空串，前端据此降级「无行情」而不是错码乱查。
-    """
-    q = (request.args.get('q') or '').strip()
-    page = request.args.get('page', type=int) or 1
-    page_size = request.args.get('page_size', type=int) or 50
-    core_only = (request.args.get('core') or '').lower() in ('1', 'true', 'yes')
-
-    with get_db() as db:
-        data = list_index_catalog(db, q=q, page=page, page_size=page_size, core_only=core_only)
-    return jsonify({'data': data, 'message': 'ok'})
-
-
-@bp.get('/index-quotes/')
-def index_quotes():
-    """指数最新点位（#3854）：指数条对**无实时码**品种的兜底行情。
-
-    数据来自库内 ``index_daily``（日频，`index_daily_job` 每日落库），只读、无外部请求；
-    没有该指数的行就不返回（前端显示 ``—``，不编数）。``symbols`` 逗号分隔，上限 50。
-    """
-    symbols = [s.strip() for s in (request.args.get('symbols') or '').split(',') if s.strip()][:50]
-    if not symbols:
-        return jsonify({'data': {}, 'message': 'ok'})
-
-    with get_db() as db:
-        quotes = fetch_index_quotes(db, symbols)
-    return jsonify(
-        {
-            'data': {
-                sym: {
-                    'close': q['close'],
-                    'change_pct': q.get('change_pct'),
-                    'trade_date': q['trade_date'].isoformat() if q.get('trade_date') else None,
-                }
-                for sym, q in quotes.items()
-            },
-            'message': 'ok',
-        }
-    )
 
 
 @bp.get('/index-returns/')
