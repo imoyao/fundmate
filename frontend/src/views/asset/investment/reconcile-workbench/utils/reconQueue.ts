@@ -20,6 +20,7 @@ import type {
   DiscrepancyItem,
   DanglingRefGroup,
   DanglingRefList,
+  DividendEvidenceItem,
   DividendTaxPendingItem,
   GhostDuplicateGroupItem,
   GhostDuplicateIgnore,
@@ -84,6 +85,7 @@ export type ReconQueuePayload =
   | { kind: "ghost"; row: GhostDuplicateGroupItem }
   | { kind: "ghostIgnored"; row: GhostDuplicateIgnore }
   | { kind: "tax"; row: DividendTaxPendingItem }
+  | { kind: "dividend"; row: DividendEvidenceItem }
   | DanglingStagePayload
   | { kind: "orphan"; row: OrphanLedgerGroup };
 
@@ -95,9 +97,20 @@ export interface ReconQueueItem {
   state: ReconQueueState;
   /** 来源域只作小标签，不参与导航与排序 */
   sourceDomain: WorkbenchDomainKey;
+  /** 来源小标签文案；多数域取 DOMAIN_SOURCE_LABEL，个别（如分红证据）覆盖为更准的语义 */
   sourceLabel: string;
   /** 主标题：用户能认出的实体（标的代码 / 账户名 / 标的名称） */
   title: string;
+  /**
+   * 产品身份（仅产品类待办填写）：供卡片统一走 ProductDisplay 渲染。
+   * title 仍保留（searchText / 抽屉标题 / 无产品身份的域照旧），两者不冲突。
+   */
+  productName?: string;
+  productSymbol?: string;
+  /** 分红证据项：本次会话是否重算过（有 log id 可撤销）。构建时标一次，渲染层只读 */
+  undoable?: boolean;
+  /** 完整口径（仅确需展开说明的域填）：卡片只显示短句，hover 问号看这条 */
+  tip?: string;
   /** 一句话说清「这批是什么、缺什么」 */
   summary: string;
   /** 已翻译的辅助事实，最多 4 条；不塞内部 ID、英文枚举、ISO 时间戳 */
@@ -130,6 +143,10 @@ export interface ReconQueueSource {
   ghostGroups: GhostDuplicateGroupItem[];
   ghostIgnored: GhostDuplicateIgnore[];
   taxItems: DividendTaxPendingItem[];
+  /** 分红记账证据缺口（2026-12-21 并入队列）：按 remedy.action 分 supplement/repair */
+  dividendEvidence?: DividendEvidenceItem[];
+  /** 本次会话已重算过、可撤销的持仓 id（会话内 log id，不进纯函数构建） */
+  dividendRecomputeLogIds?: number[];
   dangling: DanglingRefList | null;
   orphan: OrphanLedgerList | null;
 }
@@ -138,9 +155,14 @@ function finish(
   item: Omit<
     ReconQueueItem,
     "searchText" | "sourceLabel" | "stateReasonScope"
-  > & { stateReasonScope?: ReconQueueItem["stateReasonScope"] }
+  > & {
+    stateReasonScope?: ReconQueueItem["stateReasonScope"];
+    /** 个别项（如分红证据）的语义标签与所属域默认标签不同，显式覆盖 */
+    sourceLabel?: string;
+  }
 ): ReconQueueItem {
-  const sourceLabel = DOMAIN_SOURCE_LABEL[item.sourceDomain];
+  const sourceLabel =
+    item.sourceLabel ?? DOMAIN_SOURCE_LABEL[item.sourceDomain];
   return {
     ...item,
     // 默认 both：只有三处 judge 态通用指引显式传 drawer（见下方调用点注释）
@@ -300,6 +322,49 @@ function taxItem(row: DividendTaxPendingItem): ReconQueueItem {
     stateReason: "税率取决于买入批次的持股期，需要对照交割单",
     batchId: null,
     payload: { kind: "tax", row }
+  });
+}
+
+/* ── 分红记账证据缺口（2026-12-21 并入队列） ─────────────────────────────
+ * 原独立面板 DividendBuyEvidencePanel 的折叠条 + 原地展开，改为一条普通待办。
+ * remedy.action 决定归属：add_buy_flow → supplement（补记缺漏），
+ * recompute → repair（修正数据）。两类现有任务装得下，不新开第四类。
+ * 完整流水不进卡片（几十笔会成墙），点开抽屉看（ReconInvestmentTrail）。 */
+function dividendEvidenceItem(
+  row: DividendEvidenceItem,
+  recomputeLogIds: number[] = []
+): ReconQueueItem {
+  const needBuyFlow = row.remedy.action === "add_buy_flow";
+  return finish({
+    id: `dividend-${row.position_id}`,
+    task: needBuyFlow ? "supplement" : "repair",
+    state: "judge",
+    sourceDomain: "E",
+    // E 域默认标签是「分红扣税」，与本项语义（分红记账证据缺口）不同，显式覆盖
+    sourceLabel: "分红记账证据",
+    title: reconGroupTitle(row.symbol, row.name),
+    productName: row.name,
+    productSymbol: row.symbol,
+    undoable: recomputeLogIds.includes(row.position_id),
+    tip: "分红只在能确认「什么时候买入」时才记：没有带份额的买入流水（只有卖出不算），或分红日期早于第一笔买入，就没法判断该不该记、该按多少份额算。先补买入流水，再对已有错账点重算按真实持有重记。",
+    summary: needBuyFlow
+      ? "有分红流水，却找不到带份额的买入流水，没法判断该不该记、按多少份额算。"
+      : "有分红记在第一笔买入之前，建仓前的分红不该记。",
+    facts: [
+      reconCount(row.dividend_count, "笔分红"),
+      `首笔分红 ${reconTradeDate(row.first_dividend_date)}`,
+      row.first_buy_date
+        ? `首笔买入 ${reconTradeDate(row.first_buy_date)}`
+        : "没有买入流水"
+    ],
+    count: row.dividend_count,
+    actionLabel: needBuyFlow ? "补买入流水" : "重算分红",
+    stateReason: needBuyFlow
+      ? "先把买入流水补进交易记录"
+      : "按真实持有重算这笔分红",
+    stateReasonScope: "both",
+    batchId: null,
+    payload: { kind: "dividend", row }
   });
 }
 
@@ -492,6 +557,8 @@ export function buildReconQueue(source: ReconQueueSource): ReconQueueItem[] {
   for (const row of rowsOf(source.ghostIgnored))
     items.push(ghostIgnoredItem(row));
   for (const row of rowsOf(source.taxItems)) items.push(taxItem(row));
+  for (const row of rowsOf(source.dividendEvidence))
+    items.push(dividendEvidenceItem(row, source.dividendRecomputeLogIds));
   // 域 F 按阶段聚合：每阶段最多一条导航项，空阶段不产出（漏斗，2026-11-13）
   const danglingBuckets = bucketByStage(rowsOf(source.dangling?.groups));
   for (const stage of DANGLING_STAGES) {

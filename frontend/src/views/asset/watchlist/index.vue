@@ -45,6 +45,7 @@
           @toggle-realtime="realtime.toggle"
           @open-checkup="router.push('/asset/fund-checkup')"
           @open-alert-center="router.push('/asset/alert-center')"
+          @open-quick-entry="emitter.emit('open-quick-entry')"
         />
 
         <WatchlistFilterBar
@@ -161,6 +162,7 @@ import { useWatchlistTable } from "@/views/asset/watchlist/composables/useWatchl
 import { useWatchlistFundFlow } from "@/views/asset/watchlist/composables/useWatchlistFundFlow";
 import { useWatchlistPageInit } from "@/views/asset/watchlist/composables/useWatchlistPageInit";
 import type { SortMetric } from "@/views/asset/watchlist/sortMetric";
+import { emitter } from "@/utils/mitt";
 
 defineOptions({ name: "Watchlist" });
 

@@ -62,6 +62,7 @@ from app.core.venues import resolve_venue
 from app.domains.positions.models import Position
 from app.domains.positions.state import is_covered_by_anchor, reactivate_cleared_position
 from app.services import async_backfill
+from app.services.fund_nav_resolve import apply_nav_pending
 from app.services.import_records import compute_position_hash
 from app.services.position_orphan_flows import _create_cash_transfer_transaction, _reattach_orphan_flows
 from app.services.position_write_policy import (
@@ -73,7 +74,6 @@ from app.services.position_write_support import (
     _fee_breakdown_kwargs,
     _find_existing_position,
     _get_asset_type,
-    _lookup_unit_nav,
     _resolve_confirm_date,
     _resolve_family_id,
     _resolve_fund_name_by_code,
@@ -315,10 +315,13 @@ def _resolve_pricing(
       用户无法记货基（买入金额 + 份额已足以建仓）；
     - 净值缺失先记账（nav_pending）：当日净值未发布 / 前后端拉取失败时，不把用户挡在
       记账之外。库内已有 nav_date 当日官方净值（提交前恰好发布）→ 直接用官方值，
-      一次到位不标 pending；否则用 ≤ nav_date 的最近净值占位（新发基金无历史 → 1.0），
-      份额按 (买入金额−手续费)/占位价 暂算，流水标 entry_status='pending_nav'，
+      一次到位不标 pending；否则用 ≤ nav_date 的最近净值占位（库内没有则发一次远程
+      窗口请求），份额按 (买入金额−手续费)/占位价 暂算，流水标 entry_status='pending_nav'，
       nav_backfill job 在官方净值落库后重算份额/成本（份额手动填写时只校正净值与成本，
       不覆盖份额；编辑手改份额则清标记，手动优先）。
+    - **没有 1.0 兜底**：解析不出净值时 `_apply_nav_pending` 直接抛错（见其 docstring）。
+      2026-12-21 的 006717 事故：本地零净值 + 1.0 兜底 ⇒ 1000 元记成 1000 份、
+      成本 1.0，静默且看起来完全正常。
     """
     if force_create_position and asset_type in _CASH_PRODUCT_ASSET_TYPES and not is_balance and price <= 0:
         price = 1.0
@@ -330,45 +333,10 @@ def _resolve_pricing(
     if not nav_pending:
         return price, qty, False, shares_manual, nav_date_extra
 
-    price, qty, nav_pending = _apply_nav_pending(
+    price, qty, nav_pending = apply_nav_pending(
         db, data, asset_type, symbol, qty, price, amount, shares_manual=shares_manual
     )
     return price, qty, nav_pending, shares_manual, nav_date_extra
-
-
-def _apply_nav_pending(
-    db: Session,
-    data: dict,
-    asset_type: str,
-    symbol: str,
-    qty: float,
-    price: float,
-    amount: float,
-    shares_manual: bool = False,
-) -> tuple[float, float, bool]:
-    """净值缺失先记账：定出占位价（或官方价）、暂算份额，并回写 `data`。"""
-    if asset_type == 'money_fund':
-        # 货基净值恒为 1.0（#1233）：不存在"待发布"，直接定值、无需回填
-        price = 1.0
-        nav_pending = False
-    else:
-        nav_date = data.get('nav_date') or data.get('trade_date')
-        official = _lookup_unit_nav(db, symbol, nav_date, exact=True)
-        if official:
-            price = float(official)
-            nav_pending = False  # 官方值已在库：无需回填，走正常路径
-        else:
-            placeholder = _lookup_unit_nav(db, symbol, nav_date, exact=False)
-            price = float(placeholder) if placeholder else 1.0
-            nav_pending = True
-    data['avg_price'] = price
-    if not shares_manual or qty <= 0:
-        net_yuan = float(amount or 0) - float(data.get('fee', 0) or 0)
-        if net_yuan <= 0:
-            raise ValueError('买入金额需大于手续费，净值缺失时才能暂算份额')
-        qty = round(net_yuan / price, 4)
-        data['quantity'] = qty
-    return price, qty, nav_pending
 
 
 def _validate_buy_inputs(

@@ -21,6 +21,12 @@ type Events = {
   changLayoutRoute: string;
   tagViewsShowModel: string;
   "refresh-ledger-data": undefined;
+  /**
+   * #3869：请求打开全局记账抽屉（自选等隐藏 FAB 页的常驻「记一笔」入口）。
+   * 与 N 快捷键、FAB 共用 layout 的同一打开函数——三者都是 set true（非 toggle），
+   * 天然幂等不打架；抽屉已开时快捷键还有 hasOpenOverlay 守卫不抢键。
+   */
+  "open-quick-entry": undefined;
 };
 
 export const emitter: Emitter<Events> = mitt<Events>();

@@ -345,6 +345,11 @@ NEW_FILE_LIMITS = {
 #   orchestrator_parse 557→560、parsers/standard 317→320（未来日期校验改判交易日）；
 #   `importer/candidates.py` 96→120，但 **max_func 52→49、max_cc 21→15 双降**：新增
 #   `_confirm_day` 把「缺确认日按 T+1 推算」从主流程摘出，主函数反而更短。
+# 2026-12-21 D184（基金净值「解析不出」不许编 1.0）实测回写，方向是**收紧**：
+# `position_buy_command.py` 697→665 —— 「净值缺失先记账」的定价规则整段下沉到新文件
+# `services/fund_nav_resolve.py`（走 NEW_FILE_LIMITS），主文件只留一行调用；
+# `xalpha_adapter.py` 557（未增）—— 区间取数没有加进它，正是因为该文件已在冻结基线内、
+# 只减不增，加一个方法就得靠压别的适配器逻辑来抵，代价大于把这点职责放进新文件。
 # 2026-11-30 D139（导入回放不再套「申报」整手规则 + 科创板前缀 + 沪市 LOF 归类）实测回写：
 # symbol_utils.py 478→484（`derive_security_type` / `_get_asset_type` 补 50xxxx=场内基金，
 # 两处注释说明号段由来），trading.py 140→147 / max_func 28→34（`_get_rule` 先
@@ -1250,7 +1255,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 展开、压缩 NavService 注释块），max_cc 未变。只减不增。
     "backend/app/services/position_aggregation.py": {'lines': 607, 'max_func': 160, 'max_cc': 47},
     "backend/app/core/price_basis.py": {'lines': 84, 'max_func': 10, 'max_cc': 4},
-    "backend/app/services/position_buy_command.py": {'lines': 697, 'max_func': 79, 'max_cc': 11},
+    "backend/app/services/position_buy_command.py": {'lines': 665, 'max_func': 79, 'max_cc': 11},
     # 三期 D：/positions/ 接 `portfolio_id`（显式覆盖继承），247→257、max_func 127→135、
     # max_cc 18→19（+1 个 if）。归属条件仍只来自 portfolio_service.portfolio_position_conditions，
     # 没有新写第二条归属规则。

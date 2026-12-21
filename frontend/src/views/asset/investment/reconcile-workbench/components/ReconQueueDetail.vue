@@ -62,6 +62,7 @@
         @eaccount-ignore="emit('eaccountIgnore', $event)"
         @ghost-ignore="emit('ghostIgnore', $event)"
         @ghost-undo-ignore="emit('ghostUndoIgnore', $event)"
+        @dividend-action="(key, row) => emit('dividendAction', key, row)"
         @go-to="emit('goTo', $event)"
         @fix-orphan="emit('fixOrphan', $event)"
         @refresh="emit('refresh', $event)"
@@ -187,6 +188,7 @@ import {
 import { reconItemAsset, reconTrailQuery } from "../utils/reconDrawer";
 import { reconAssetHeading } from "../utils/reconDisplay";
 import type { ReconQueueItem } from "../utils/reconQueue";
+import type { DividendActionEmit } from "../utils/dividendAction";
 import ReconContextPanel from "./ReconContextPanel.vue";
 import ReconItemAction from "./ReconItemAction.vue";
 import ReconInvestmentTrail from "./ReconInvestmentTrail.vue";
@@ -224,6 +226,7 @@ const emit = defineEmits<{
   ghostIgnore: [group: GhostDuplicateGroupItem];
   ghostUndoIgnore: [item: GhostDuplicateIgnore];
   ghostDeleteTxn: [txn: GhostDuplicateTxn];
+  dividendAction: DividendActionEmit;
   goTo: [to: string | { name: string }];
   fixOrphan: [item: ReconQueueItem];
 }>();

@@ -22,6 +22,7 @@ import type { TxnRecordLike } from "./transactionEditModel";
 import { errorMessageOf } from "@/utils/errorMessage";
 import { computed, nextTick, ref, watch } from "vue";
 import { updateLedgerTransaction } from "@/api/ledger";
+import { resolveFundNav } from "@/api/funds";
 import { useFundTradeDate } from "@/composables/useFundTradeDate";
 import {
   createStockPriceValidator,
@@ -158,6 +159,56 @@ export function useTransactionEditForm(opts: {
     return "改交易日期会自动重算确认日；推算与实际不符（QDII、假期等）可直接修正。";
   });
 
+  // ── 净值纠正（只读净值的唯一补救入口）──
+  // 基金净值是**系统派生量**：不让用户手改（只读），但它会错——历史上后端取不到净值时
+  // 用 1.0 兜底，把 1000 元算成了 1000 份（真实约 849 份），用户看得见却改不了。
+  // 故给一个显式的「重新获取」：按交易日期解析（当日或之前最近一条），**把实际净值日
+  // 显示出来**（净值日 ≠ 交易日必须说清），命中后复用 recomputeFundLink 按当前权威侧
+  // 重算另一侧；取不到就一个字段都不动，绝不静默替换。
+  const navRefreshing = ref(false);
+  const navResolution = ref<{
+    nav_date: string;
+    exact: boolean;
+    unit_nav: number;
+  } | null>(null);
+
+  const navHint = computed(() => {
+    const meta = navResolution.value;
+    if (!meta || meta.exact) return "";
+    return `净值取自 ${meta.nav_date}（该日无净值）`;
+  });
+
+  async function refreshNav(options: { silent?: boolean } = {}): Promise<void> {
+    if (!isFund.value || !form.value.trade_date) return;
+    const code = opts.symbol() || opts.transaction()?.symbol;
+    if (!code) return;
+    navRefreshing.value = true;
+    try {
+      const res = await resolveFundNav(code, form.value.trade_date);
+      const data = res?.data;
+      if (!data) {
+        if (!options.silent)
+          ElMessage.warning("未取到该日净值，请确认交易日期或稍后再试");
+        return;
+      }
+      form.value.price = data.unit_nav;
+      navResolution.value = {
+        nav_date: data.nav_date,
+        exact: data.exact,
+        unit_nav: data.unit_nav
+      };
+      recomputeFundLink();
+      if (!options.silent)
+        ElMessage.success(`已更新为 ${data.nav_date} 净值 ${data.unit_nav}`);
+    } catch (e) {
+      console.warn("[useTransactionEditForm] 净值解析失败:", e);
+      if (!options.silent)
+        ElMessage.warning("净值获取失败，请稍后再试或核对交易日期");
+    } finally {
+      navRefreshing.value = false;
+    }
+  }
+
   const quantityPrecision = computed(
     () => quantityMeta(assetType.value).precision
   );
@@ -203,6 +254,7 @@ export function useTransactionEditForm(opts: {
     isAfter15.value = false;
     lastEdited.value = null;
     form.value = formSnapshotOf(t);
+    navResolution.value = null;
     // 日期框的取值来源与打开时的原值：保存时据此判断「要不要把日期写成成交日」
     dateOrigin.value = tradeDateOriginOf(t);
     initialTradeDate.value = form.value.trade_date;
@@ -213,6 +265,18 @@ export function useTransactionEditForm(opts: {
     nextTick(() => {
       isInitializing.value = false;
     });
+
+    // 没有净值的基金流水（典型：借 1.0 兜底算过份额的旧流水）打开时自动取一次，
+    // 让用户第一眼看到的就是真实净值。**只补空值**：已有价格（哪怕明显不对）一律不动，
+    // 自动改写等于静默改成本；那种情况由用户点「重新获取净值」显式纠正。
+    // 系统派生值不算用户编辑，故补完要重记脏基线（否则一关弹窗就问「放弃修改吗」）。
+    if (
+      isFund.value &&
+      form.value.trade_date &&
+      (form.value.price == null || Number(form.value.price) <= 0)
+    ) {
+      void refreshNav({ silent: true }).then(() => markClean());
+    }
   }
 
   /**
@@ -326,6 +390,9 @@ export function useTransactionEditForm(opts: {
         return;
       }
 
+      // 换日期 ⇒ 上一次解析出的「实际净值日」作废，避免提示张冠李戴
+      navResolution.value = null;
+
       // 基金：调 composable 计算确认日 + 拉净值
       const code = opts.symbol() || opts.transaction()?.symbol;
       const result = await calcConfirmAndNav({
@@ -437,6 +504,10 @@ export function useTransactionEditForm(opts: {
     isAfter15,
     confirmDateDisplay,
     confirmDateHint,
+    navRefreshing,
+    navResolution,
+    navHint,
+    refreshNav,
     navLoading,
     isManual,
     isFund,
