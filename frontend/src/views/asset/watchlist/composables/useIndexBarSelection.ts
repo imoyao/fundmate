@@ -34,10 +34,12 @@ import { useSyncedPreference } from "@/composables/useSyncedPreference";
 import { MAX_INDEX_COUNT } from "@/views/asset/watchlist/composables/indexBarModel";
 import {
   DEFAULT_INDEX_KEYS,
-  filterValidKeys,
-  INDEX_CATALOG_BY_KEY,
   type IndexCatalogEntry
 } from "@/views/asset/watchlist/composables/indexCatalog";
+import {
+  filterValidKeys,
+  indexCatalogByKey
+} from "@/views/asset/watchlist/composables/indexCatalogRemote";
 
 /** 本地缓存键（与云端键同名；历史数据是裸数组，信封兼容读取） */
 const STORAGE_KEY = "watchlist-index-bar-selection";
@@ -114,11 +116,14 @@ export function useIndexBarSelection(): IndexBarSelection {
   // selected → 目录条目（按序，剔除脏 key），供渲染与弹窗共用。
   // 这个 watcher 只做**派生显示**（脏了顶多渲染少一项），
   // 与写盘无关，故随组件卸载一并消失也无副作用。
+  // 依赖里带上 indexCatalogByKey：#3854 起候选池可以远端追加，远端到货要重算一次，
+  // 否则用户选了远端指数后顶栏不会出现（key 存在、条目还没注册）。
   watch(
-    selected,
-    val => {
+    [selected, indexCatalogByKey],
+    ([val]) => {
+      const byKey = indexCatalogByKey.value;
       selectedEntries.value = val
-        .map(k => INDEX_CATALOG_BY_KEY[k])
+        .map(k => byKey[k])
         .filter((e): e is IndexCatalogEntry => Boolean(e));
     },
     { immediate: true }
@@ -126,7 +131,7 @@ export function useIndexBarSelection(): IndexBarSelection {
 
   function addIndex(key: string): void {
     if (selected.value.length >= MAX_INDEX_COUNT) return;
-    if (INDEX_CATALOG_BY_KEY[key] && !selected.value.includes(key)) {
+    if (indexCatalogByKey.value[key] && !selected.value.includes(key)) {
       commit([...selected.value, key]);
     }
   }

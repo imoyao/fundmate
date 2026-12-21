@@ -15,7 +15,7 @@
  * （assetType=index）跳详情页。
  */
 
-export type IndexMarketGroup = "CN" | "HK" | "US";
+export type IndexMarketGroup = "CN" | "HK" | "US" | "GLOBAL";
 
 export interface IndexCatalogEntry {
   /** 稳定 id（也是 localforage 持久化与排序的键） */
@@ -283,10 +283,14 @@ export const DEFAULT_INDEX_KEYS: string[] = [
   "usIXIC"
 ];
 
-export const INDEX_CATALOG_BY_KEY: Record<string, IndexCatalogEntry> =
-  Object.fromEntries(INDEX_CATALOG.map(e => [e.key, e]));
+// 注：`INDEX_CATALOG_BY_KEY` / `filterValidKeys` 已迁到 `indexCatalogRemote.ts`
+// （#3854 起候选池可以远端追加，索引必须随远端条目重算——静态对象做不到）。
 
-/** 仅保留目录中存在的 key（过滤持久化脏数据） */
-export function filterValidKeys(keys: string[]): string[] {
-  return keys.filter(k => INDEX_CATALOG_BY_KEY[k]);
+/** 分组显示名（配置弹窗的「已添加 / 可选」两处共用，单一来源） */
+export function indexGroupLabel(g?: IndexMarketGroup): string {
+  if (g === "CN") return "A股";
+  if (g === "HK") return "港股";
+  if (g === "US") return "美股";
+  if (g === "GLOBAL") return "全球";
+  return "";
 }

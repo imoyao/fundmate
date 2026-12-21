@@ -50,9 +50,11 @@ const runtimeFns = (mod: Record<string, unknown>): string[] =>
     .filter(key => typeof mod[key] === "function")
     .sort();
 
-/** 产品域契约函数导出（24 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1）。 */
+/** 产品域契约函数导出（26 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2）。 */
 const ALL_FUNCTIONS = [
+  "fetchIndexCatalog",
   "fetchIndexEtfCompare",
+  "fetchIndexQuotesBrief",
   "fetchIndexReturns",
   "fetchIndexWeights",
   "fetchProAllocation",
@@ -91,7 +93,9 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
     "indices",
     indices,
     [
+      "fetchIndexCatalog",
       "fetchIndexEtfCompare",
+      "fetchIndexQuotesBrief",
       "fetchIndexReturns",
       "fetchIndexWeights",
       "getIndexProfile"
@@ -268,13 +272,13 @@ describe("api/products barrel（#2878）", () => {
     requestMock.mockReset();
   });
 
-  it("运行时导出恰好是契约里的 24 个函数", () => {
+  it("运行时导出恰好是契约里的 26 个函数", () => {
     expect(runtimeFns(products as unknown as Record<string, unknown>)).toEqual(
       ALL_FUNCTIONS
     );
   });
 
-  it("十二个子域各自只认领本域函数，合计仍是 24 个", () => {
+  it("十二个子域各自只认领本域函数，合计仍是 26 个", () => {
     const flat: string[] = [];
     for (const [, mod, expected] of SUBDOMAINS) {
       expect(runtimeFns(mod as Record<string, unknown>)).toEqual(expected);
