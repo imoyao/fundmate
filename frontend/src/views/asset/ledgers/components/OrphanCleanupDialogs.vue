@@ -107,7 +107,7 @@ async function handleOrphanCleanup() {
       "清理未归置持仓",
       {
         type: "warning",
-        confirmButtonText: "确认清理",
+        confirmButtonText: "清理全部未归置持仓",
         cancelButtonText: "取消"
       }
     );
