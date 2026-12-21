@@ -51,6 +51,7 @@
         v-if="item.tip"
         placement="top"
         :popper-class="tipPopperClass"
+        :trigger="['hover', 'focus']"
       >
         <span
           class="recon-queue__tip-trigger"
