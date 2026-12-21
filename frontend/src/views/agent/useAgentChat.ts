@@ -387,7 +387,12 @@ export function useAgentChat() {
         sessionId.value = null;
       }
       const msg = describeError(e);
-      if (msg) pushMessage({ role: "error", content: msg });
+      if (msg) {
+        pushMessage({ role: "error", content: msg });
+        // #3859：失败把原文回填输入框（用户可直接回车重发，不必重打整段问题）。
+        // 仅当不是 preset（chips 预置）且输入框仍为空时回填，避免覆盖用户已改的新草稿。
+        if (!preset && !input.value) input.value = text;
+      }
     } finally {
       pending.value = false;
       stopping.value = false;
