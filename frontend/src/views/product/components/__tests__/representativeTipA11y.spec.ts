@@ -113,15 +113,16 @@ describe("基金页小标口径来源（#1869 P3）", () => {
 
 describe("代表作副标字段名（#1869 合入后 vue-tsc 报 TS2339）", () => {
   /**
-   * `ManagerIdentity.vue` 的副标读 `rep.fund_variety`，而 `ManagerRepresentative`
+   * 首版 `ManagerIdentity.vue` 的副标读 `rep.fund_variety`，而 `ManagerRepresentative`
    * 出参里那个键叫 `fund_type`（后端 `build_manager_representative` 给的就是它）——
    * 合并 #1868 时带入，`pnpm typecheck` 报 TS2339，而 vitest/eslint 都不看类型，
    * 只有 `vue-tsc` 能发现。
    *
-   * 判据取「组件必须读类型上真有的那个键」：既钉住不写错键名，也钉住类型定义
-   * 不悄悄改名（改了就一起红）。
+   * **#1871 已把那张 MetricCard 整块删掉**（与 `ManagerRepresentative.vue` 重复：
+   * 同一页出现两处「代表作」）⇒ 判据随之落到真正消费它的组件上。
    */
   const identity = strip(read("../mgrSection/ManagerIdentity.vue"));
+  const rep = strip(read("../mgrSection/ManagerRepresentative.vue"));
   const contract = read("../../../../api/products/manager.ts");
 
   it("ManagerRepresentative 契约里有 fund_type", () => {
@@ -130,8 +131,13 @@ describe("代表作副标字段名（#1869 合入后 vue-tsc 报 TS2339）", () 
     );
   });
 
-  it("副标读 fund_type，不是不存在的 fund_variety", () => {
-    expect(identity).toContain("rep.fund_type");
-    expect(identity).not.toContain("rep.fund_variety");
+  it("代表作区块读 fund_type，不是不存在的 fund_variety", () => {
+    expect(rep).toContain("representative.fund_type");
+    expect(rep).not.toContain("fund_variety");
+  });
+
+  it("ManagerIdentity 不再画第二处代表作（#1871 去重）", () => {
+    expect(identity).not.toContain("representative");
+    expect(identity).not.toContain("fund_variety");
   });
 });
