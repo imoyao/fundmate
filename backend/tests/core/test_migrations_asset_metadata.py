@@ -9,12 +9,11 @@
 
 from sqlalchemy import create_engine, text
 
-from app.core.database import Base
-from app.core.migrations_asset_metadata import migrate_asset_metadata_copy
-
 # 注册模型（create_all 才能建出这些表）
 import app.domains.asset_metadata.models  # noqa: F401,E402
 import app.domains.watchlist.models  # noqa: F401,E402
+from app.core.database import Base
+from app.core.migrations_asset_metadata import migrate_asset_metadata_copy
 
 
 def _engine(tmp_path):

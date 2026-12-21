@@ -912,9 +912,7 @@ def get_filtered_items_query(
         query = query.join(WatchlistItem.group_links).filter(WatchlistItemGroup.group_id == group_id)
 
     # 持仓状态读时派生（#3855）：写路径不再维护 `watchlist.status`，按有无活跃持仓过滤（与展示层同口径）
-    held_symbols = select(Position.symbol).where(
-        Position.family_id == family_id, Position.ownership_status == 'active', Position.quantity > 0
-    )
+    held_symbols = active_holdings(db.query(Position.symbol)).filter(Position.quantity > 0)
     cleared_symbols = None
     if status and status == 'cleared':
         position_sum = (

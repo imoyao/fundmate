@@ -1497,7 +1497,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-20 指数自选行价格链路（#3817 P3）：`compute_latest_quote` 末尾补一条
     # 「指数 → index_daily」兜底（映射与批量查询都下沉到新模块 `services/index_quote.py`，
     # 本文件只加 1 行调用 + 3 行注释 + docstring 1 行），1015→1023。max_func/max_cc 未变。
-    "backend/app/services/watchlist_service.py": {'lines': 1023, 'max_func': 124, 'max_cc': 28},
+    "backend/app/services/watchlist_service.py": {'lines': 1021, 'max_func': 124, 'max_cc': 28},
     # ── core 层（2026-11-21 并入，全部按首次实测冻结；见 CORE_DIR 注释）─────────────
     # 为什么整层进基线而不是只挑超标的三个：判据要覆盖**全体**（新增 core 文件同样受
     # NEW_FILE_LIMITS 约束），零星登记会让「新建一个 900 行的 core 模块」漏判。
