@@ -8,6 +8,7 @@
 // 页面骨架按 docs/design/transaction-flow-redesign.md §二 的三条横带：
 // 页头（我是谁）→ 汇总条（这段时间发生了什么）→ 列表卡（具体哪一笔）。
 import { errorMessageOf } from "@/utils/errorMessage";
+import ErrorState from "@/components/ErrorState/index.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { usePageRefresh } from "@/composables/usePageRefresh";
 import { useRoute, useRouter } from "vue-router";
@@ -43,6 +44,8 @@ const loading = ref(false);
 const loadingMore = ref(false);
 const hasMore = ref(true);
 const total = ref(0);
+/** 列表加载失败（#3858）：切筛选失败时不得继续展示旧筛选数据，改走错误态 */
+const listError = ref(false);
 const currentPage = ref(1);
 const pageSize = ref(10);
 const filters = ref<TransactionFilters>(defaultFilters());
@@ -83,7 +86,12 @@ async function fetchData(isLoadMore = false) {
       : newData;
     total.value = res?.total ?? 0;
     hasMore.value = transactions.value.length < total.value;
+    listError.value = false;
   } catch (e) {
+    // #3858：切筛选失败不能保留旧筛选的数据（会被读成「这段时间没有卖出记录」）；
+    // 触底加载失败不动已有列表，仅首屏/切筛选失败清空并给错误态重试。
+    listError.value = true;
+    if (!isLoadMore) transactions.value = [];
     ElMessage.error(errorMessageOf(e) || "加载流水失败");
   } finally {
     loading.value = false;
@@ -123,6 +131,8 @@ async function fetchSummary() {
 const resetAndFetch = () => {
   currentPage.value = 1;
   hasMore.value = true;
+  // #3858：先清空，避免切换筛选期间仍展示上一组筛选的旧数据
+  transactions.value = [];
   fetchData();
   fetchSummary();
 };
@@ -316,8 +326,16 @@ watch(
           @clear-filters="clearAllFilters"
         />
 
+        <ErrorState
+          v-if="listError"
+          kind="error"
+          message="该筛选下加载失败"
+          hint="请检查网络后重试"
+          @retry="resetAndFetch"
+        />
+
         <TransactionTableView
-          v-if="viewMode === 'table'"
+          v-else-if="viewMode === 'table'"
           ref="tableViewRef"
           :transactions="transactions"
           :loading="loading"
@@ -332,7 +350,7 @@ watch(
         />
 
         <TransactionTimelineView
-          v-if="viewMode === 'timeline'"
+          v-else-if="viewMode === 'timeline'"
           :transactions="transactions"
           :loading="loading"
           :loading-more="loadingMore"
