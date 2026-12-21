@@ -13,15 +13,16 @@ import {
 } from "./portfolioDetailModel";
 
 /**
- * 组合详情的数据加载与三态（#3856）。
+ * 组合详情的数据加载与三态（#3856 / #3860）。
  *
  * 详情本体失败**不再把用户踢回列表**（旧实现 catch 里 `router.replace` 到组合列表，
  * 丢失 URL 与上下文，反复点开都被踢回）。改为两种原地态：
  * - `detailError`：网络 / 服务异常，可重试；
  * - `detailNotFound`：后端明确 404（组合确实不存在）。
  *
- * 子区块（关联账户 / 持仓）失败仍静默置空——那属于子数据静默卡（#3860），本 composable
- * 保持原行为以免两卡范围重叠。
+ * 子区块（#3860）：关联账户 / 持仓接口失败时不再静默置空（那会被读成「无账户 / 无持仓」
+ * 诱发误操作），各自置 `linkedLedgersError` / `holdingsError`，由对应卡片渲染错误态 + 重试。
+ * 账户取不到 ⇒ 持仓无从归属，一并标记 `holdingsError`，避免误显「无持仓」。
  */
 export function usePortfolioDetailData(portfolioId: Ref<number>) {
   const loading = ref(true);
@@ -31,8 +32,13 @@ export function usePortfolioDetailData(portfolioId: Ref<number>) {
   const detailError = ref(false);
   const detailErrorMsg = ref("");
   const detailNotFound = ref(false);
+  /** 关联账户接口失败（#3860）：区分「确实没关联」与「这次没取到」 */
+  const linkedLedgersError = ref(false);
+  /** 持仓接口失败（#3860）：同上；账户失败时一并置位 */
+  const holdingsError = ref(false);
 
   async function fetchLinkedLedgers() {
+    linkedLedgersError.value = false;
     try {
       const res = await getLedgers();
       linkedLedgers.value = unwrapList<LinkedLedger>(res).filter(
@@ -40,6 +46,9 @@ export function usePortfolioDetailData(portfolioId: Ref<number>) {
       );
     } catch {
       linkedLedgers.value = [];
+      linkedLedgersError.value = true;
+      // 账户取不到 ⇒ 持仓无从归属，一并标记，避免误显「无持仓」
+      holdingsError.value = true;
     }
     await fetchHoldings();
   }
@@ -47,13 +56,16 @@ export function usePortfolioDetailData(portfolioId: Ref<number>) {
   async function fetchHoldings() {
     if (linkedLedgers.value.length === 0) {
       holdings.value = [];
+      // 若因账户失败已标记则保留；否则是「确实无账户 / 无持仓」的真实空态
       return;
     }
+    holdingsError.value = false;
     try {
       const res = await getPortfolioHoldings(portfolioId.value);
       holdings.value = unwrapList<PortfolioHolding>(res);
     } catch {
       holdings.value = [];
+      holdingsError.value = true;
     }
   }
 
@@ -87,6 +99,8 @@ export function usePortfolioDetailData(portfolioId: Ref<number>) {
     detailError,
     detailErrorMsg,
     detailNotFound,
+    linkedLedgersError,
+    holdingsError,
     fetchDetail,
     fetchLinkedLedgers,
     fetchHoldings
