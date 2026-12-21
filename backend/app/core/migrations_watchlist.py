@@ -35,9 +35,9 @@ from app.core.migrations import (
     _table_exists,
 )
 
-# watchlist_alerts 的业务键迁移（#3854）在新模块（本文件体量被 guard_service_size 冻结）：
-# `migrate_watchlist_alert_indexes` 在此重导出，`database._migrate_user_watchlist_keys`
-# 的调用点因此零改动。
+# watchlist_alerts 业务键迁移（#3854）与元数据复制（#3855）都在新模块；此处重导出
+# `migrate_watchlist_alert_indexes`，`database._migrate_user_watchlist_keys` 调用点零改动。
+from app.core.migrations_asset_metadata import migrate_asset_metadata_copy
 from app.core.migrations_watchlist_alert import (
     migrate_watchlist_alert_business_key,
     migrate_watchlist_alert_indexes,
@@ -246,9 +246,9 @@ def migrate_watchlist_user_domain_columns(engine: Engine) -> str:
         for note in (
             _add_watchlist_group_columns(engine, inspector),
             _ensure_watchlist_item_tags_id(engine, inspector),
-            # watchlist_alerts 业务键归属（#3854）：加列 + 回填 + item_id 可空去 FK + 索引，
-            # 必须在 `_validate_schema` 之前（模型已声明新列）。实现见新模块。
+            # 提醒规则业务键（#3854）与存量元数据复制（#3855）：实现都在各自新模块，须先于结构校验
             migrate_watchlist_alert_business_key(engine),
+            migrate_asset_metadata_copy(engine),
         )
         if note
     ]
