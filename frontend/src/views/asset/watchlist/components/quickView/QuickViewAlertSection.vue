@@ -54,7 +54,7 @@ function goAlertCenter() {
     <template #action>
       <el-button
         v-if="canAlert && detail"
-        text
+        class="pd-sec__action-btn"
         size="small"
         :aria-label="expanded ? '收起提醒设置' : '展开提醒设置'"
         @click="toggleExpanded"
