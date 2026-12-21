@@ -46,7 +46,7 @@ from app.domains.transactions.models import Transaction
 # #2873 第三抽：孤儿流水簇已下沉到 position_orphan_flows，此处 re-export 保 facade ——
 # 内部调用点（买入的现金转移、建仓/卖出的孤儿挂回）与外部导入
 # （scripts/fix_orphan_money_fund_reattach、sync/jobs/orphan_backfill_job、测试）一行不改。
-from app.services import position_orphan_flows
+from app.services import position_orphan_flows, watchlist_auto_join
 from app.services.fund_utils import is_money_fund_symbol
 
 # #2873 第五抽：快照导入命令已下沉到 position_snapshot_command，类方法只留 facade。
@@ -116,10 +116,9 @@ from app.services.watchlist_service import (
 
 
 def _silent_ensure_watchlist(db: Session, family_id: int, symbol: str) -> None:
-    """买入/持仓快照后：静默补齐 HOLDING 自选记录（#1458 后续：持仓即自选）。
-
-    后台静默失败——绝不影响主交易链路，也不向用户暴露错误。
-    """
+    """买入/持仓快照后静默补齐 HOLDING 自选（默认关闭，见 `watchlist_auto_join`）。"""
+    if not watchlist_auto_join.auto_join_enabled():
+        return
     try:
         ensure_watchlist_for_positions(db, family_id, [symbol])
     except Exception:
@@ -128,10 +127,9 @@ def _silent_ensure_watchlist(db: Session, family_id: int, symbol: str) -> None:
 
 
 def _silent_reconcile_watchlist(db: Session, family_id: int, symbol: str) -> None:
-    """卖出/重算后：静默对齐自选状态（有持仓→HOLDING，无持仓→WATCHING）。
-
-    后台静默失败——绝不影响主交易链路，也不向用户暴露错误。
-    """
+    """卖出/重算后静默对齐自选状态（默认关闭，见 `watchlist_auto_join`）。"""
+    if not watchlist_auto_join.auto_join_enabled():
+        return
     try:
         reconcile_watchlist_status(db, family_id, [symbol])
     except Exception:
