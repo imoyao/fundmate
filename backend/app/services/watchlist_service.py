@@ -896,17 +896,13 @@ def get_filtered_items_query(
     tag_id: Optional[int] = None,
     asset_types: Optional[str] = None,
 ) -> Tuple[Query, int]:
-    """
-    根据筛选条件构建查询对象并返回总条数。
-    返回 (query, total)
-    """
+    """根据筛选条件构建查询对象并返回总条数：(query, total)。"""
     query = db.query(WatchlistItem).filter(WatchlistItem.family_id == family_id)
 
     if symbol:
         query = query.filter(WatchlistItem.symbol == symbol)
 
-    # 资产类型多选（前端「类型」弹层，逗号分隔小写）。历史行 asset_type 可能
-    # 残留大写（STOCK/ETF，#1171 前），统一 lower 后比较，避免筛选漏行。
+    # 资产类型多选：逗号分隔小写，历史大写（STOCK/ETF）统一 lower 比较，避免筛选漏行（#1171）
     if asset_types:
         type_list = [t.strip().lower() for t in asset_types.split(',') if t.strip()]
         if type_list:
@@ -915,6 +911,10 @@ def get_filtered_items_query(
     if group_id:
         query = query.join(WatchlistItem.group_links).filter(WatchlistItemGroup.group_id == group_id)
 
+    # 持仓状态读时派生（#3855）：写路径不再维护 `watchlist.status`，按有无活跃持仓过滤（与展示层同口径）
+    held_symbols = select(Position.symbol).where(
+        Position.family_id == family_id, Position.ownership_status == 'active', Position.quantity > 0
+    )
     cleared_symbols = None
     if status and status == 'cleared':
         position_sum = (
@@ -924,12 +924,12 @@ def get_filtered_items_query(
             .subquery()
         )
         cleared_symbols = select(position_sum.c.symbol).where(position_sum.c.total_qty == 0).subquery()
-
-    if status:
-        if status in ('HOLDING', 'WATCHING'):
-            query = query.filter(WatchlistItem.status == status)
-        elif status == 'cleared':
-            query = query.filter(WatchlistItem.symbol.in_(select(cleared_symbols)))
+    if status == 'HOLDING':
+        query = query.filter(WatchlistItem.symbol.in_(held_symbols))
+    elif status == 'WATCHING':
+        query = query.filter(WatchlistItem.symbol.notin_(held_symbols))
+    elif status == 'cleared':
+        query = query.filter(WatchlistItem.symbol.in_(select(cleared_symbols)))
 
     if venue:
         query = query.filter(WatchlistItem.venue == venue)
