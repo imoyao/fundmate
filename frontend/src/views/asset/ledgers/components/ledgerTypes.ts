@@ -30,6 +30,18 @@ export interface LedgerLike {
   realized_pnl?: number | null;
   buy_fee?: number | null;
   total_pnl?: number | null;
+  /**
+   * 上游绑定（2026-12-21）：本账绑定了哪个上游账户（`null` = 手工记账）。
+   * 卡片据此渲染「上游同步」角标；它描述的是**这本账的事实**，不是连接器能力。
+   */
+  sync_link?: {
+    provider?: string;
+    provider_name?: string;
+    group?: string;
+    group_label?: string;
+    upstream_account_id?: string;
+    last_synced_at?: string | null;
+  } | null;
 }
 
 /** overview.groups 的分组行 */
