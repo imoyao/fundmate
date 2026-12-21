@@ -31,6 +31,8 @@ const emit = defineEmits<{
   (e: "open-checkup"): void;
   /** 提醒中心入口（源 CNB #1684）→ 页面 router.push */
   (e: "open-alert-center"): void;
+  /** 记一笔：转发到页面 → emitter → layout 打开记账抽屉（#3869） */
+  (e: "open-quick-entry"): void;
 }>();
 
 // 状态注入模式：toolbar 内部 ref 经 computed get/set 桥接双向绑定（v-model）
@@ -176,11 +178,7 @@ const batchMoveGroupId = computed({
         </div>
         <!-- 图标组与核心操作之间的细分隔线（design.md 卡片内分割线） -->
         <div class="head-divider" aria-hidden="true" />
-        <!-- 提醒中心入口（源 CNB #1684 二/三轮）：此前是 28px 的纯图标圆按钮，
-             用户 2026-12-19 反馈「不点击谁能知道这是一个按钮」⇒ 改成**带文字的次级按钮**。
-             三轮补一处：原先它与「管理」不同型（管理是 plain、它是默认），虽同为 32px
-             却像两个来源的按钮；现统一 plain（次级描边态），高度在样式里显式钉 32px
-             （工具条「次级文字按钮」档，见 design.md 紧凑工具条三级梯度）。 -->
+        <!-- 提醒中心（CNB #1684）：带文字次级按钮，与「管理」同型（plain/32px） -->
         <el-button
           plain
           class="head-secondary-btn"
@@ -189,6 +187,16 @@ const batchMoveGroupId = computed({
         >
           <IconifyIconOffline icon="ep:bell" class="mr-1" />
           提醒中心
+        </el-button>
+        <!-- 记一笔（#3869）：隐藏 FAB 页的常驻入口，复用次级按钮样式，走 emitter 与 N 快捷键同源 -->
+        <el-button
+          plain
+          class="head-secondary-btn"
+          aria-label="记一笔"
+          @click="emit('open-quick-entry')"
+        >
+          <IconifyIconOffline icon="ep:edit-pen" class="mr-1" />
+          记一笔
         </el-button>
         <el-button
           plain
@@ -208,14 +216,10 @@ const batchMoveGroupId = computed({
 </template>
 
 <style scoped>
-/* ======================================
-   双行分区头部（#1281 第四轮修订，2026-09-05）
-   —— 第一行 .head-primary：搜索框 + 快捷工具图标（刷新/导出/AI导入/体检/实时估值，
-      2026-09-05 从第二行上移）+ 核心操作（管理 / 添加自选，主 CTA 最右）；
-      第二行由 WatchlistFilterBar 承载「分组 Tab（最左）+ 标签筛选/视图/新建」。
-   两行各自 justify-between / 左紧右松，主次分离；控件同一垂直基线居中，
-   尺寸走三级梯度（主 36 / 次 32 / 纯图标 28，见下方 .head-primary__actions）。
-   ====================================== */
+/* 双行分区头部（#1281）：第一行 .head-primary = 搜索 + 图标组（刷新/导出/AI导入/体检/
+   实时估值） + 核心操作（提醒中心/记一笔/管理/添加自选，主 CTA 最右）；第二行由
+   WatchlistFilterBar 承载筛选。两行各自 justify-between，控件同一基线居中，
+   尺寸三级梯度（主 36 / 次 32 / 纯图标 28，见 .head-primary__actions）。 */
 
 /* 搜索 + 核心操作区：高度由内容撑出，与下方筛选行间距 12px（--space-3）。
    （2026-09-06 呼吸感回调：原 6px 使「搜索行 / 分组筛选行 / 表头」三带几乎贴合成
