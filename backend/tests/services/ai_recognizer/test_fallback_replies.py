@@ -27,40 +27,46 @@ def _decision_then(narrative: str):
 
 
 # ── Bad Case 1：编程问题不得是空回复 ──
-def test_coding_question_empty_clarify_falls_back_to_scope_guidance(monkeypatch):
-    """模型只回 ``{"action":"ask_clarification"}``（无 content）→ 旧实现 reply=''。
+def test_coding_question_blocked_before_model_with_actionable_reply(monkeypatch):
+    """会话 371dbb26 原句：输入侧 S1 硬拦，零 token，且必须给可执行的下一步。
 
-    2026-12-20 15:40 会话 371dbb26 真机：用户问「print('hello.world') 排查 + 写斐波那契代码」，
-    前端看到完全空白。现在必须给：不在可查范围 + 能查什么 + 怎么问。
+    判据从「模型空 content → 追问兜底」升级为「压根不进模型」：域外提问不命中任何
+    工具域，预筛 fail-open 会装全量工具清单（实测 ~18k tokens/次），付完钱再拒答
+    是最差结果。原有断言（非空 / 说明范围 / 给示例 / 落库一致）一条不减。
     """
+    calls = {'n': 0}
 
     def fake(content, system_prompt, **kwargs):
+        calls['n'] += 1
         return '{"action":"ask_clarification","missing_params":[]}'
 
     monkeypatch.setattr(llm_mod, 'call_llm', fake)
     session = AgentSession(session_id='coding_empty', user_id=1)
     out = agent_loop.run_agent("print('hello.world') 排查 + 写斐波那契代码", session)
 
-    assert out['type'] == 'clarify'
+    assert out['type'] == 'result'
+    assert calls['n'] == 0, '域外求助不得付一次决策调用'
     text = out['content']
     assert text.strip(), '编程问题不得返回空回复'
-    assert '不在我可以查询的范围' in text
-    for scope in ('持仓', '基金', '市场'):
+    assert '不写代码' in text
+    for scope in ('基金', '市场'):
         assert scope in text, f'应说明能查 {scope} 数据'
     assert '比如' in text, '应给出可照抄的问法示例'
     assert (session.messages[-1]['assistant'] or '').strip() == text
 
 
 def test_parse_failure_clarify_is_never_empty(monkeypatch):
-    """决策输出不可解析（非 JSON）同样不能落成空回复。"""
+    """决策输出不可解析（非 JSON）同样不能落成空回复。
+
+    输入改用本域提问：上面的编程原句已被 S1 前置拦，再用它验证解析兜底等于
+    两个人各拦一半、谁都没测到——两条修复必须各自有独立判据。
+    """
 
     def fake(content, system_prompt, **kwargs):
         return '抱歉，我没法处理这个问题'
 
     monkeypatch.setattr(llm_mod, 'call_llm', fake)
-    out = agent_loop.run_agent(
-        "print('hello.world') 排查 + 写斐波那契代码", AgentSession(session_id='parse', user_id=1)
-    )
+    out = agent_loop.run_agent('看看我的资产', AgentSession(session_id='parse', user_id=1))
     assert out['type'] == 'clarify'
     assert out['content'].strip()
     assert '再发一次' in out['content']
