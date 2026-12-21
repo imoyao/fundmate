@@ -23,9 +23,11 @@ describe("去核对 → 就地抽屉（不跳交易流水页）", () => {
     expect(indexSource).not.toContain("goDividendTransactions");
   });
 
-  it("两个面板的 go-transactions 都接到 openTrailDrawer", () => {
-    const matches = indexSource.match(/@go-transactions="openTrailDrawer"/g);
-    expect(matches?.length).toBe(2);
+  it("份额面板与分红队列都接到 openTrailDrawer（分红 2026-12-21 并入队列）", () => {
+    // 份额面板直连；分红面板已删，改由队列抽屉的 dividendAction 经 onDividendAction 分发
+    expect(indexSource).toContain('@go-transactions="openTrailDrawer"');
+    expect(indexSource).toContain('@dividend-action="onDividendAction"');
+    expect(indexSource).toContain("openTrailDrawer(row)");
     expect(composableSource).toContain("function openTrailDrawer(");
     expect(indexSource).toContain("useTrailDrawer(reload)");
     expect(indexSource).toContain("<ReconTrailDrawer");

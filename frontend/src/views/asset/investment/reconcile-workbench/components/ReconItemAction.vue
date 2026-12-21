@@ -114,10 +114,9 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { ElMessage } from "element-plus";
-import { ackDividendTax } from "@/api/reconciliation";
 import type {
   DiscrepancyItem,
+  DividendEvidenceItem,
   DividendTaxPendingItem,
   DanglingRefGroup,
   GhostDuplicateGroupItem,
@@ -131,7 +130,13 @@ import {
   discActionEvent,
   discActionOf
 } from "../utils/discAction";
+import { useReconTaxAck } from "../composables/useReconTaxAck";
 import { decideDanglingAction } from "../utils/danglingRefEnrichScope";
+import {
+  dividendActionsOf,
+  DIVIDEND_ACTION_LABELS,
+  type DividendActionKey
+} from "../utils/dividendAction";
 import { runUnownedPrimary } from "../composables/useUnownedReattach";
 import { ACTION_RISK_HINTS } from "../utils/reconLabels";
 import RecordTaxDialog from "./RecordTaxDialog.vue";
@@ -153,6 +158,8 @@ const emit = defineEmits<{
   eaccountIgnore: [row: ReconciliationItem];
   ghostIgnore: [group: GhostDuplicateGroupItem];
   ghostUndoIgnore: [item: GhostDuplicateIgnore];
+  /** 分红证据缺口：动作 key + 原始行，判据在 utils/dividendAction.ts */
+  dividendAction: [key: DividendActionKey, row: DividendEvidenceItem];
   goTo: [to: string | { name: string }];
   fixOrphan: [item: ReconQueueItem];
   /** 无归属组的「核对并挂回」：弹窗归域 F 阶段面板（`ReconStagePanel`）持有 */
@@ -169,37 +176,13 @@ const doneText = computed(() => {
 });
 
 const tax = computed(() => kind.value === "tax");
-const taxPending = computed(() => {
-  const row = (props.item.payload as { row?: DividendTaxPendingItem }).row;
-  return row?.status === "待核对";
-});
 const taxRow = computed(
   () => (props.item.payload as { row: DividendTaxPendingItem }).row
 );
-const taxVisible = ref(false);
-const taxAcking = ref(false);
-
-/** 确认「这笔确实没有税」：红利税派息时法定暂不扣缴，只有「已卖出、持股不足一年、仍没配上税」才落到这里。不记 0 元流水（0 元是「无需纳税」不是「交了 0 元」）。 */
-async function ackTax(): Promise<void> {
-  const row = taxRow.value;
-  if (!row?.dividend_on) return;
-  taxAcking.value = true;
-  try {
-    await ackDividendTax({
-      symbol: row.symbol,
-      account_name: row.account_name,
-      dividend_on: row.dividend_on,
-      reason: "确认无需记账"
-    });
-    ElMessage.success("已确认这笔无需记账");
-    emit("refresh", "tax");
-  } catch (e) {
-    const err = e as { response?: { data?: { message?: string } } };
-    ElMessage.error(err?.response?.data?.message || "确认失败，请稍后重试");
-  } finally {
-    taxAcking.value = false;
-  }
-}
+const { taxPending, taxVisible, taxAcking, ackTax } = useReconTaxAck(
+  taxRow,
+  () => emit("refresh", "tax")
+);
 /** 域 F 阶段载荷：阶段已在 payload.stage，组件不再重算判据 */
 const danglingPayload = computed(() =>
   kind.value === "danglingStage"
@@ -337,6 +320,13 @@ const actions = computed(() => {
             )
         }
       ];
+    case "dividend": {
+      const row = (item.payload as { row: DividendEvidenceItem }).row;
+      return dividendActionsOf(row, !!item.undoable).map(key => ({
+        label: DIVIDEND_ACTION_LABELS[key],
+        run: () => emit("dividendAction", key, row)
+      }));
+    }
     case "orphan":
       return item.state === "ready"
         ? [{ label: "确认归入账本", run: () => emit("fixOrphan", item) }]
