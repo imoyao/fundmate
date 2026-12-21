@@ -166,7 +166,11 @@ function askAboutManager() {
         :key="lb.key"
         class="mgr-section__style-item"
       >
-        <el-tooltip :content="lb.basis" placement="top">
+        <el-tooltip
+          :content="lb.basis"
+          placement="top"
+          :trigger="['hover', 'focus']"
+        >
           <span
             class="mgr-section__style-badge"
             :class="[lb.tierClass, { 'is-key': lb.isKey }]"

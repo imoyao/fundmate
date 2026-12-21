@@ -36,6 +36,7 @@
           :show-after="120"
           :hide-after="0"
           popper-class="rich-tip"
+          :trigger="['hover', 'focus']"
         >
           <div
             class="pnl-calendar-bars__slot"
