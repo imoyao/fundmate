@@ -54,6 +54,8 @@ export function useIndexBarQuotes(
   const quotes = reactive<Record<string, IndexQuote>>({});
   const router = useRouter();
   let timer: number | null = null;
+  /** 库内兜底只做一次「按需回填」触发（#3875）；之后轮询走纯读 */
+  let ensuredOnce = false;
 
   function quoteOf(meta: IndexCatalogEntry): IndexQuote {
     return quotes[meta.key] ?? EMPTY;
@@ -150,14 +152,18 @@ export function useIndexBarQuotes(
           q.updateTime
         );
     }
-    // 1b) 无腾讯码的条目走库内日频兜底（`/index-quotes/`，只读 index_daily，#3854）：
+    // 1b) 无腾讯码的条目走库内日频兜底（`/index-quotes/`，#3854）：
     //     有收盘价与涨跌幅，没有分时；仍拿不到就保持 `—`，不编数。
+    //     **首次加载带 ensure=true**（#3875）：用户刚加进来的指数库里还没日线，
+    //     这次请求会顺带做一次有界回填；之后的 30 秒轮询不再触发（不反复打外部源）。
     const withoutTencent = indices.value.filter(i => !i.tencentCode);
     if (withoutTencent.length) {
       try {
         const res = await fetchIndexQuotesBrief(
-          withoutTencent.map(i => i.detailSymbol)
+          withoutTencent.map(i => i.detailSymbol),
+          !ensuredOnce
         );
+        ensuredOnce = true;
         const briefs = res?.data ?? {};
         for (const meta of withoutTencent) {
           const b = briefs[meta.detailSymbol];

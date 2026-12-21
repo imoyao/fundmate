@@ -233,17 +233,26 @@ export function fetchIndexCatalog(params: {
   );
 }
 
-/** 指数最新点位（库内日频，`/api/products/index-quotes/`）：无实时码品种的兜底行情。 */
+/** 指数最新点位（库内日频，`/api/products/index-quotes/`）：无实时码品种的兜底行情。
+ *
+ * `ensure=true` 会先做一次**有界按需回填**（#3875：刚加进来的指数库里还没有，回填后
+ * 这次读就有价）。只在会话首次加载时传 true —— 30 秒轮询不该反复打外部源。
+ */
 export interface IndexQuoteBrief {
   close: number;
   change_pct: number | null;
   trade_date: string | null;
 }
 
-export function fetchIndexQuotesBrief(symbols: string[]) {
+export function fetchIndexQuotesBrief(symbols: string[], ensure = false) {
   return http.request<ApiResponse<Record<string, IndexQuoteBrief>>>(
     "get",
     "/api/products/index-quotes/",
-    { params: { symbols: symbols.join(",") } }
+    {
+      params: {
+        symbols: symbols.join(","),
+        ...(ensure ? { ensure: "true" } : {})
+      }
+    }
   );
 }
