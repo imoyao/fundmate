@@ -8,6 +8,22 @@
 
     <PageSkeleton v-if="loading" :cards="3" :chart-cols="1" :table-rows="4" />
 
+    <!-- #3856：失败停在原地，不踢回列表（顶部已有「返回组合列表」出口） -->
+    <ErrorState
+      v-else-if="detailError"
+      kind="error"
+      :message="detailErrorMsg"
+      hint="请检查网络后重试"
+      @retry="fetchDetail"
+    />
+
+    <ErrorState
+      v-else-if="detailNotFound"
+      kind="empty"
+      message="组合不存在或已被删除"
+      hint="可从上方返回组合列表"
+    />
+
     <template v-else-if="portfolio">
       <!-- 页头统一走 PageHeaderBar（2026-10-25 前手写 h2，与 --text-display 不一致） -->
       <PageHeaderBar
@@ -169,13 +185,7 @@ import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import { IconifyIconOffline } from "@/components/ReIcon";
-import {
-  getPortfolio,
-  deletePortfolio,
-  getPortfolioHoldings,
-  type PortfolioDetail
-} from "@/api/portfolio";
-import { getLedgers } from "@/api/ledger";
+import { deletePortfolio } from "@/api/portfolio";
 import CashFlowPanel from "@/components/CashFlowPanel/index.vue";
 import MetricCard from "@/components/MetricCard/index.vue";
 import MetricGrid from "@/components/MetricGrid/index.vue";
@@ -183,6 +193,7 @@ import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import PageNav from "@/components/PageNav/index.vue";
 import PageToc from "@/components/PageToc/index.vue";
 import PageSkeleton from "@/components/PageSkeleton/index.vue";
+import ErrorState from "@/components/ErrorState/index.vue";
 import PenetrationPanel from "@/components/PenetrationPanel/index.vue";
 import PnlAttribution from "@/components/PnlAttribution/index.vue";
 import PositionStructurePanel from "@/components/PositionStructurePanel/index.vue";
@@ -197,11 +208,7 @@ import PortfolioHoldingsCard from "./portfolioDetail/PortfolioHoldingsCard.vue";
 import PortfolioUnarchivedCard from "./portfolioDetail/PortfolioUnarchivedCard.vue";
 import PortfolioLinkedLedgersCard from "./portfolioDetail/PortfolioLinkedLedgersCard.vue";
 import { usePortfolioExcess } from "./portfolioDetail/usePortfolioExcess";
-import {
-  type LinkedLedger,
-  type PortfolioHolding,
-  unwrapList
-} from "./portfolioDetail/portfolioDetailModel";
+import { usePortfolioDetailData } from "./portfolioDetail/usePortfolioDetailData";
 
 /**
  * 组合详情页（/asset/portfolios/:id）：页头 + 指标卡 + 导航 + 纵向区块（收益 / 货基 /
@@ -224,12 +231,19 @@ const analysisRoute = computed(() => ({
   query: { scope: "portfolio", scope_id: String(portfolioId.value) }
 }));
 
-const loading = ref(true);
-const portfolio = ref<PortfolioDetail | null>(null);
-const linkedLedgers = ref<LinkedLedger[]>([]);
-
-// 持仓相关
-const holdings = ref<PortfolioHolding[]>([]);
+// 详情本体 / 关联账户 / 持仓的加载与三态（#3856，抽自本页救 400 行门禁）
+const {
+  loading,
+  portfolio,
+  linkedLedgers,
+  holdings,
+  detailError,
+  detailErrorMsg,
+  detailNotFound,
+  fetchDetail,
+  fetchLinkedLedgers,
+  fetchHoldings
+} = usePortfolioDetailData(portfolioId);
 
 // 编辑相关
 const editVisible = ref(false);
@@ -260,44 +274,8 @@ const {
 // 父页只传 portfolioId（#980 上帝页面拆分）。
 
 // ---------- 数据加载 ----------
-async function fetchDetail() {
-  loading.value = true;
-  try {
-    const res = await getPortfolio(portfolioId.value);
-    portfolio.value = res.data as PortfolioDetail;
-    await fetchLinkedLedgers();
-  } catch {
-    ElMessage.error("加载组合信息失败");
-    router.replace("/asset/portfolios");
-  } finally {
-    loading.value = false;
-  }
-}
-
-async function fetchLinkedLedgers() {
-  try {
-    const res = await getLedgers();
-    linkedLedgers.value = unwrapList<LinkedLedger>(res).filter(
-      l => l.portfolio_id === portfolioId.value
-    );
-  } catch {
-    linkedLedgers.value = [];
-  }
-  await fetchHoldings();
-}
-
-async function fetchHoldings() {
-  if (linkedLedgers.value.length === 0) {
-    holdings.value = [];
-    return;
-  }
-  try {
-    const res = await getPortfolioHoldings(portfolioId.value);
-    holdings.value = unwrapList<PortfolioHolding>(res);
-  } catch {
-    holdings.value = [];
-  }
-}
+// fetchDetail / fetchLinkedLedgers / fetchHoldings 均已搬入 usePortfolioDetailData
+// （#3856：详情失败不再踢回列表 + 抽 composable 控行数）。
 
 // ---------- 区间收益 vs 基准（#2134）----------
 const {
