@@ -7,6 +7,7 @@ from app.core.auth import get_family_id
 from app.core.database import get_db
 from app.core.validation import parse_body
 from app.domains.funds.schemas import FundNavRequest
+from app.services.fund_nav_resolve import resolve_nav_payload
 from app.services.fund_service import FundService
 from app.services.fund_style_service import get_fund_style_box, get_fund_style_history, portfolio_style_exposure
 from app.services.similar_fund_service import get_similar_funds
@@ -104,6 +105,28 @@ def get_fund_nav(fund_code: str):
                 'message': 'ok',
             }
         )
+
+
+@bp.get('/<string:fund_code>/nav/resolve/')
+def resolve_fund_nav(fund_code: str):
+    """净值解析（当日或之前最近一条）：库内精确 → 库内 ≤date → 一次远程窗口。
+
+    `?date=YYYY-MM-DD` 缺省今天；取不到返回 `data: null`（**不编价格**）。
+    编辑交易弹窗的「重新获取净值」按钮读它，用户据此纠正错误净值。
+    载荷组装在 `services/fund_nav_resolve.resolve_nav_payload`，视图只做 HTTP 编排。
+    """
+    from datetime import date as _date
+
+    raw = (request.args.get('date') or '').strip()
+    target = _date.today()
+    if raw:
+        try:
+            target = _date.fromisoformat(raw)
+        except ValueError:
+            return jsonify({'data': None, 'message': '日期格式错误，应为 YYYY-MM-DD', 'error_code': 1001}), 400
+
+    with get_db() as db:
+        return jsonify(resolve_nav_payload(db, fund_code, target))
 
 
 @bp.get('/<string:fund_code>/fee-rates/')

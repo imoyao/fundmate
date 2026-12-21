@@ -2,7 +2,9 @@
 """净值缺失先记账（nav_pending）+ nav_backfill 回填 —— 服务层端到端。
 
 锁定十件事：
-1. 净值缺失创建 → 无历史净值时占位 1.0、份额按金额暂算、entry_status='pending_nav'；
+1. 净值缺失创建 → 本地与远程都取不到净值时**拒绝写入**（历史实现的 1.0 占位
+   会静默把 1000 元记成 1000 份，见 2026-12-21 的 006717 事故），
+   能取到（库内 ≤nav_date / 一次远程窗口）时按占位价暂算份额、标 pending_nav；
 2. 库内有 ≤nav_date 历史净值 → 用最近净值占位；未来净值不得泄漏为占位价；
 3. 竞态：库内已有 nav_date 当日官方净值 → 直接用官方值、不标 pending；
 4. 手动份额 + 净值缺失 → 保留手动份额、只用占位价、extra.shares_manual=True；
@@ -16,7 +18,7 @@
 """
 
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -25,12 +27,23 @@ from app.domains.funds.models import DailyWorth
 from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
+from app.services import fund_nav_resolve
 from app.services.ledger import ledger_write_service
 from app.services.position_service import PositionService
 from app.services.sync.jobs.nav_backfill_job import NavBackfillJob
 
 LEDGER_NAME = '净值测试基金账户'
 TRADE_DAY = date(2026, 10, 14)
+
+
+@pytest.fixture(autouse=True)
+def _no_remote_nav(monkeypatch):
+    """默认无远程净值（用例禁止触网）；需要远程的用例用 `_stub_remote` 覆盖。"""
+    monkeypatch.setattr(fund_nav_resolve, '_fetch_remote_window', lambda *a, **k: [])
+
+
+def _stub_remote(monkeypatch, records):
+    monkeypatch.setattr(fund_nav_resolve, '_fetch_remote_window', lambda code, target, days: records)
 
 
 def _make_ledger(db):
@@ -47,7 +60,16 @@ def _seed_nav(db, code, day, nav):
     db.commit()
 
 
-def _buy_pending(db, ledger, **overrides):
+def _buy_pending(db, ledger, *, seed_placeholder=True, **overrides):
+    """发起一笔「净值缺失先记账」买入。
+
+    `seed_placeholder=True`（默认）先落一条 TRADE_DAY 前一天的净值：新实现下
+    「一格净值都没有」会直接拒绝写入，而那些用例要测的是**建仓之后**的回填/编辑，
+    故需要一条可用占位价。测「无净值」本身的用例显式传 False。
+    """
+    code = overrides.get('symbol', '000001')
+    if seed_placeholder and db.query(DailyWorth).filter(DailyWorth.fund_code == code).count() == 0:
+        _seed_nav(db, code, TRADE_DAY - timedelta(days=1), '2.000000')
     data = {
         'symbol': '000001',
         'name': '华夏成长混合',
@@ -71,25 +93,29 @@ def _txn_of(db, pos):
 
 
 class TestNavPendingCreation:
-    def test_no_history_placeholder_1(self, db):
-        """无任何历史净值 → 占位 1.0、份额=金额、标 pending_nav。"""
-        ledger = _make_ledger(db)
-        pos = _buy_pending(db, ledger)
-        txn = _txn_of(db, pos)
+    def test_no_nav_anywhere_is_rejected(self, db):
+        """本地与远程都取不到净值 → 明确报错，**不写 price=1.0 的假数据**。
 
+        006717 事故：1.0 兜底把 1000 元记成 1000 份、成本 1.0，全程无报错。
+        """
+        ledger = _make_ledger(db)
+        with pytest.raises(ValueError) as exc:
+            _buy_pending(db, ledger, seed_placeholder=False)
+        message = str(exc.value)
+        assert '000001' in message and '净值' in message
+        assert db.query(Transaction).count() == 0, '拒绝写入：不得留下占位价 1.0 的流水'
+        assert db.query(Position).count() == 0, '拒绝写入：不得留下 1.0 成本的持仓'
+
+    def test_remote_placeholder_used(self, db, monkeypatch):
+        """本地零净值但远程窗口有 → 用远程净值暂时算份额，并标 pending。"""
+        _stub_remote(monkeypatch, [{'date': date(2026, 10, 12), 'unit_nav': 2.5}])
+        ledger = _make_ledger(db)
+
+        pos = _buy_pending(db, ledger, seed_placeholder=False)
+        txn = _txn_of(db, pos)
         assert txn.entry_status == 'pending_nav'
-        assert json.loads(txn.extra) == {
-            'nav_pending': True,
-            'nav_date': '2026-10-14',
-            'shares_manual': False,
-        }
-        # 占位价 1.0：份额 = 10000 / 1.0 = 10000 份
-        assert float(Money.price_units_to_yuan(txn.price)) == pytest.approx(1.0)
-        assert float(Money.min_unit_to_shares(txn.quantity)) == pytest.approx(10000.0)
-        assert txn.amount == Money.yuan_to_cents(10000)
-        # 持仓与流水同步（占位口径）
-        assert pos.quantity == Money.shares_to_min_unit(10000)
-        assert pos.avg_price == Money.yuan_to_price_units(1.0)
+        assert float(Money.price_units_to_yuan(txn.price)) == pytest.approx(2.5)
+        assert float(Money.min_unit_to_shares(txn.quantity)) == pytest.approx(4000.0)
 
     def test_recent_history_used_as_placeholder(self, db):
         """≤nav_date 的最近历史净值做占位（非 1.0）。"""
@@ -105,15 +131,12 @@ class TestNavPendingCreation:
         assert float(Money.min_unit_to_shares(txn.quantity)) == pytest.approx(5000.0)
 
     def test_future_nav_not_leaked(self, db):
-        """晚于 nav_date 的净值不得泄漏为占位价（只能取 ≤nav_date）。"""
+        """晚于 nav_date 的净值不得泄漏为占位价（只能取 ≤nav_date）；取不到就拒绝。"""
         ledger = _make_ledger(db)
         _seed_nav(db, '000001', date(2026, 10, 15), '9.900000')
 
-        pos = _buy_pending(db, ledger)
-        txn = _txn_of(db, pos)
-
-        assert txn.entry_status == 'pending_nav'
-        assert float(Money.price_units_to_yuan(txn.price)) == pytest.approx(1.0)
+        with pytest.raises(ValueError):
+            _buy_pending(db, ledger, seed_placeholder=False)
 
     def test_exact_official_resolves_immediately(self, db):
         """竞态：提交时官方净值已落库 → 直接用官方值，一次到位不标 pending。"""
