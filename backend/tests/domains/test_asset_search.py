@@ -278,6 +278,26 @@ class TestIndexSearchRelevance:
         ]
         assert len(stock_hits) == 10
 
+    def test_overseas_index_namespace(self, client, db):
+        """境外指数（#3851）：名录 `exchange='HK'` → 返回码 `HKHSI`、market='HK'、venue 空串。
+
+        三者必须与 `index_quote.index_daily_candidates`（`HKHSI` → `HSI.HK`）和
+        `index_daily` 的后缀同口径，否则「搜得到却加不进/没行情」。
+        """
+        db.add_all(
+            [
+                IndexCatalog(index_code='HSI', name='恒生指数', exchange='HK', source='overseas'),
+                IndexCatalog(index_code='N225', name='日经225', exchange='JP', source='overseas'),
+            ]
+        )
+        db.commit()
+
+        hits = {i['code']: i for i in self._index_hits(client, '恒生')}
+        assert hits['HKHSI']['market'] == 'HK'
+        assert hits['HKHSI']['venue'] == ''
+        # 直接粘贴带前缀的码也要命中（前缀码拼接口径）
+        assert [i['code'] for i in self._index_hits(client, 'JPN225')] == ['JPN225']
+
     def test_whitespace_compact_match_still_ranks(self, client, db):
         """带空格查询（「万得全 A」）与库内名（「万得全A」）去空白后等同，仍落在第一档。"""
         db.add_all(

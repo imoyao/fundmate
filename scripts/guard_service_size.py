@@ -1360,9 +1360,14 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-20 #3802 指数别名：+2 行（import + 名录重建后一行调用），34→35
     # （同一处调用）。派生 / 消歧逻辑在新文件 `services/index_alias.py`（走 NEW_FILE_LIMITS），
     # job 只留接线，不再内置规则。
-    "backend/app/services/sync/jobs/index_catalog_job.py": {'lines': 149, 'max_func': 35, 'max_cc': 7},
+    # 2026-12-21 境外指数名录（#3851）：加 7 条静态行（恒生/日经/富时/DAX/CAC/标普/纳指100），
+    # 149→173、max_func 35→39（多一个列表推导）。纯配置，无新逻辑。
+    "backend/app/services/sync/jobs/index_catalog_job.py": {'lines': 173, 'max_func': 39, 'max_cc': 7},
     "backend/app/services/sync/jobs/index_constituent_job.py": {'lines': 119, 'max_func': 35, 'max_cc': 11},
-    "backend/app/services/sync/jobs/index_daily_job.py": {'lines': 409, 'max_func': 53, 'max_cc': 12},
+    # 2026-12-21 境外指数行情轨（#3851）：新增 OVERSEAS_INDEX_TARGETS（7 条）+ 显式
+    # secid 映射表 + `_fetch_overseas_target` 一个取数分支，409→482 / max_func 53→54 /
+    # max_cc 12→14。取数实现全在 `adapters/eastmoney_series.py`，这里只是接线。
+    "backend/app/services/sync/jobs/index_daily_job.py": {'lines': 482, 'max_func': 54, 'max_cc': 14},
     "backend/app/services/sync/jobs/index_valuation_job.py": {'lines': 140, 'max_func': 35, 'max_cc': 11},
     "backend/app/services/sync/jobs/index_valuation_lg_job.py": {'lines': 137, 'max_func': 32, 'max_cc': 11},
     "backend/app/services/sync/jobs/industry_pbroe_job.py": {'lines': 90, 'max_func': 18, 'max_cc': 10},
@@ -1475,7 +1480,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 而是把散在各服务的同族实现搬进一个可被守卫看见的位置。
     "backend/app/core/coerce.py": {'lines': 86, 'max_func': 15, 'max_cc': 4},
     "backend/app/core/config.py": {'lines': 20, 'max_func': 0, 'max_cc': 0},
-    "backend/app/core/constants.py": {'lines': 333, 'max_func': 0, 'max_cc': 0},
+    # 2026-12-21 境外指数命名空间（#3851）：MARKET_LABELS 补 JP/UK/DE/FR 四个市场标签，
+    # 333→338。纯数据，无逻辑。
+    "backend/app/core/constants.py": {'lines': 338, 'max_func': 0, 'max_cc': 0},
     "backend/app/core/data_sources.py": {'lines': 73, 'max_func': 10, 'max_cc': 3},
     # 2026-12-11 #3581：Date 列写入口全局守卫（TolerantDate + coerce_date），
     # 新文件按实测量登记进基线，防 #2873 类上帝模块复发。

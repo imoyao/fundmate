@@ -3,7 +3,7 @@
 
 import pytest
 
-from app.services.market import eastmoney_series
+from app.services.adapters import eastmoney_series
 
 
 class _FakeResp:

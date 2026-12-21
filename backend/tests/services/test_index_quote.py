@@ -46,6 +46,46 @@ class TestCandidateMapping:
         assert index_daily_candidates('MGR_abc') == []
         assert index_daily_candidates('') == []
 
+    def test_overseas_namespace(self):
+        """境外指数（#3851）：前缀 + 字母基准码 ↔ `index_daily` 的 `.HK/.US/…` 后缀。"""
+        assert index_daily_candidates('HKHSI') == ['HSI.HK']
+        assert index_daily_candidates('JPN225') == ['N225.JP']
+        assert index_daily_candidates('UKFTSE') == ['FTSE.UK']
+        assert index_daily_candidates('DEGDAXI') == ['GDAXI.DE']
+        assert index_daily_candidates('FRFCHI') == ['FCHI.FR']
+        assert index_daily_candidates('USSPX') == ['SPX.US']
+        assert index_daily_candidates('USNDX') == ['NDX.US']
+
+    def test_overseas_letters_only_guard(self):
+        """`HK00700` 是港股个股：字母判断挡住它，避免拿个股去查指数表（撞号）。"""
+        assert index_daily_candidates('HK00700') == []
+        assert index_daily_candidates('HK00001') == []
+
+
+class TestOverseasConfigConsistency:
+    """三处清单必须同口径：名录（搜得到）↔ 行情轨（有价）↔ 映射（能对上）。
+
+    任何一个漏项都会造出「搜得到但没价」或「有价但搜不到」的半截功能，
+    而这不会让任何测试变红——除非这里锁住。
+    """
+
+    def test_catalog_matches_daily_targets(self):
+        from app.services.sync.jobs.index_catalog_job import OVERSEAS_INDEX_CATALOG
+        from app.services.sync.jobs.index_daily_job import OVERSEAS_INDEX_TARGETS
+
+        catalog_codes = {code for code, _n, _ex in OVERSEAS_INDEX_CATALOG}
+        target_codes = {code.rsplit('.', 1)[0] for code, _n in OVERSEAS_INDEX_TARGETS}
+        assert catalog_codes == target_codes
+
+    def test_every_target_has_secid_and_symbol_maps(self):
+        from app.services.sync.jobs.index_catalog_job import OVERSEAS_INDEX_CATALOG
+        from app.services.sync.jobs.index_daily_job import OVERSEAS_EM_SECID, OVERSEAS_INDEX_TARGETS
+
+        assert {c for c, _n in OVERSEAS_INDEX_TARGETS} == set(OVERSEAS_EM_SECID)
+        for code, _name, exchange in OVERSEAS_INDEX_CATALOG:
+            symbol = f'{exchange}{code}'
+            assert index_daily_candidates(symbol) == [f'{code}.{exchange}'], symbol
+
 
 class TestFetchIndexQuotes:
     def _seed(self, db, code, closes):

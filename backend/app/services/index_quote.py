@@ -44,10 +44,24 @@ from sqlalchemy.orm import Session
 
 _PREFIXES = ('SH', 'SZ', 'BJ', 'CSI', 'CNI')
 
+# 境外市场命名空间（#3851）：`HKHSI` / `USSPX` / `JPN225` / `UKFTSE` / `DEGDAXI` / `FRFCHI`
+# ↔ `index_daily` 的 `HSI.HK` / `SPX.US` / … 。码本身**不含数字**，故必须在
+# 「裸码必须是数字」那道判断**之前**处理，否则会一律返回空。
+_OVERSEAS_PREFIXES = ('HK', 'US', 'JP', 'UK', 'DE', 'FR')
+
 
 def index_daily_candidates(symbol: str) -> List[str]:
     """由自选 symbol 推导 `index_daily.index_code` 候选（同命名空间，不跨交易所）。"""
     s = (symbol or '').strip().upper()
+    # 境外指数：前缀 + **字母开头**的基准码（`HKHSI` / `USSPX` / `JPN225`）。
+    # 字母判断是防撞号的关键：`HK00700` 是港股个股（数字开头），不能当指数去查
+    # `index_daily`（同族教训见本模块 docstring「不跨码空间」）。
+    for prefix in _OVERSEAS_PREFIXES:
+        if s.startswith(prefix):
+            rest = s[len(prefix) :]
+            if rest and rest[0].isalpha():
+                return [f'{rest}.{prefix}']
+            break
     bare = re.sub(r'\D', '', s)
     if not bare:
         return []

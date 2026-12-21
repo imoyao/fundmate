@@ -30,6 +30,12 @@ from app.services.index_alias import alias_match_conditions
 # 不再「超过上限就永远不可达」——那正是本卡要消灭的形态。
 INDEX_PROVIDER_LIMIT = 30
 
+# 命名空间前缀白名单（#3851 加境外市场）：这些 `exchange` 值会拼进返回码
+# （`SH000300` / `CSI930950` / `HKHSI`），并决定 `market` 字段与 venue。
+# 与 `index_quote.index_daily_candidates` 的推导、`index_daily` 的 `.HK/.US/…` 后缀
+# 三处必须同口径（tests 锁定）。
+NAMESPACE_PREFIXES = ('SH', 'SZ', 'CSI', 'CNI', 'HK', 'US', 'JP', 'UK', 'DE', 'FR')
+
 
 def _rank(row, q: str, q_compact: str) -> int:
     """指数相关性档位（越小越相关）。
@@ -138,7 +144,7 @@ def search_indices(db: Session, q: str, page: int = 1) -> List[Dict]:
     start = (page - 1) * INDEX_PROVIDER_LIMIT
     out = []
     for r in rank_index_rows(rows, q)[start : start + INDEX_PROVIDER_LIMIT]:
-        prefix = r.exchange if r.exchange in ('SH', 'SZ', 'CSI', 'CNI') else ''
+        prefix = r.exchange if r.exchange in NAMESPACE_PREFIXES else ''
         market = 'CN_A' if prefix in ('SH', 'SZ') else (r.exchange or 'CN_A')
         # 编制/发布机构（#1425）：读名录表存储的机构代码（三源作业按来源回填，
         # 万得系静态行 #2217 直接写 WIND），映射为中文展示名下发；未知/未回填（NULL）
