@@ -90,8 +90,8 @@ const chipStyle = (c: OverflowChip) =>
 .overflow-chips {
   display: inline-flex;
   flex: 0 1 auto;
-  align-items: center;
   gap: 4px;
+  align-items: center;
   min-width: 0;
   overflow: hidden;
 }
@@ -106,15 +106,15 @@ const chipStyle = (c: OverflowChip) =>
   height: 18px;
   padding: 0 7px;
   overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--text-label);
   line-height: 1;
   color: var(--text-secondary);
   white-space: nowrap;
-  text-overflow: ellipsis;
+  cursor: default;
   background-color: var(--bg-soft);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  cursor: default;
   transition:
     color 150ms ease,
     background-color 150ms ease;
@@ -140,11 +140,11 @@ const chipStyle = (c: OverflowChip) =>
   min-width: 0;
   max-width: none;
   padding: 0 4px;
+  font-variant-numeric: tabular-nums;
   color: var(--text-tertiary-ink);
+  cursor: pointer;
   background-color: transparent;
   border-color: transparent;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
 }
 
 .overflow-chips__list {

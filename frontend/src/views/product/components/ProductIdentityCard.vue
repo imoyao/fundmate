@@ -152,8 +152,8 @@ const showHeroQuote = computed(() =>
 /* 代码原样展示：不做缩写 / 不补前缀 / 不剥市场前缀 */
 .product-detail__symbol {
   display: inline-flex;
-  align-items: center;
   gap: 6px;
+  align-items: center;
   font-family: var(--font-mono, monospace);
 }
 

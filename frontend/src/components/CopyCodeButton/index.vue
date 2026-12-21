@@ -71,10 +71,10 @@ onBeforeUnmount(() => {
   height: 18px;
   padding: 0;
   color: var(--text-tertiary-ink);
+  cursor: pointer;
   background: transparent;
   border: 0;
   border-radius: var(--radius-xs);
-  cursor: pointer;
   opacity: 0;
   transition:
     opacity 150ms ease,
