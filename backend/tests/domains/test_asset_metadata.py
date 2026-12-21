@@ -1,0 +1,124 @@
+# -*- coding: utf-8 -*-
+"""资产元数据按业务键归属（#3855）：持仓无自选行也能写笔记/标签/分组/特别关注。
+
+口径：元数据的宿主是**标的**（业务键），不是「用户的某条自选」——
+所以同一只标的在「持仓」与「自选」两侧命中的是同一行，删自选也不丢元数据。
+"""
+
+from datetime import date
+
+from app.domains.asset_metadata.models import AssetMetadata
+from app.domains.positions.models import Position
+from app.domains.watchlist.models import WatchlistItem
+from app.services import asset_metadata as svc
+
+
+def _holding(db, symbol='SH600519', asset_type='stock', family_id=1):
+    pos = Position(
+        symbol=symbol,
+        name='贵州茅台',
+        asset_type=asset_type,
+        family_id=family_id,
+        quantity=1_000_000,
+        avg_price=1_000_000,
+        current_price=1_000_000,
+        ownership_status='active',
+    )
+    db.add(pos)
+    db.commit()
+    return pos
+
+
+def _item(db, symbol='SH600519', asset_type='stock', market='', venue='EXCHANGE'):
+    item = WatchlistItem(
+        symbol=symbol,
+        name='贵州茅台',
+        family_id=1,
+        asset_type=asset_type,
+        market=market,
+        venue=venue,
+        status='HOLDING',
+    )
+    db.add(item)
+    db.commit()
+    return item
+
+
+def test_holding_metadata_without_watchlist_item(db):
+    """没有自选行，持仓也能写元数据并回读（停用「持仓即自选」后的能力由它承载）。"""
+    _holding(db)
+    identity = svc.metadata_identity('SH600519', '', 'EXCHANGE', 'stock')
+
+    row = svc.upsert_metadata(
+        db,
+        1,
+        identity,
+        favorite=True,
+        notes='持仓笔记',
+        add_reason='长期观察',
+        next_review_date=date(2027, 1, 4),
+    )
+    assert row.notes == '持仓笔记'
+    assert db.query(WatchlistItem).count() == 0, '写元数据不得顺带创建自选行'
+
+    again = svc.get_metadata(db, 1, identity)
+    assert again is not None
+    assert again.favorite is True
+    assert again.favorite_at is not None
+    assert again.notes == '持仓笔记'
+    assert again.add_reason == '长期观察'
+    assert again.next_review_date == date(2027, 1, 4)
+
+
+def test_asset_metadata_shared_between_holding_and_watchlist(db):
+    """同一只标的：自选侧身份（market 空串）与持仓侧身份（由代码推出）命中同一行。"""
+    _item(db, market='')  # 存量自选行的空 market 形态
+    item_identity = svc.metadata_identity('SH600519', '', 'EXCHANGE', 'stock')
+    holding_identity = svc.metadata_identity('SH600519', 'SH', 'EXCHANGE', 'stock')
+    assert svc.identity_key(item_identity) == svc.identity_key(holding_identity)
+
+    svc.upsert_metadata(db, 1, item_identity, notes='自选里写的笔记')
+    _holding(db)
+
+    row = svc.get_metadata(db, 1, holding_identity)
+    assert row is not None and row.notes == '自选里写的笔记'
+    assert db.query(AssetMetadata).count() == 1, '两侧必须共用一行，不是两份元数据'
+
+    # 批量读（列表装配用）也按同一身份命中
+    loaded = svc.load_for_identities(db, 1, [item_identity, holding_identity])
+    assert len(loaded) == 1
+
+
+def test_metadata_groups_and_tags_replace(db):
+    """分组 / 标签是整组替换语义（传空列表即清空，不传则不动）。"""
+    from app.domains.watchlist.models import WatchlistGroup, WatchlistTagDef
+
+    group = WatchlistGroup(name='核心仓', family_id=1)
+    tag = WatchlistTagDef(name='长期', family_id=1)
+    db.add_all([group, tag])
+    db.commit()
+
+    identity = svc.metadata_identity('SH600519', '', 'EXCHANGE', 'stock')
+    svc.upsert_metadata(db, 1, identity, notes='x')
+    svc.upsert_metadata(db, 1, identity, group_ids=[group.id], tag_ids=[tag.id])
+
+    payload = svc.metadata_payload(svc.get_metadata(db, 1, identity), identity)
+    assert payload['exists'] is True
+    assert payload['group_ids'] == [group.id]
+    assert payload['tag_ids'] == [tag.id]
+    assert payload['notes'] == 'x', '不传的字段不得被覆盖'
+
+    svc.upsert_metadata(db, 1, identity, group_ids=[], tag_ids=[])
+    cleared = svc.metadata_payload(svc.get_metadata(db, 1, identity), identity)
+    assert cleared['group_ids'] == [] and cleared['tag_ids'] == []
+
+
+def test_metadata_payload_without_row_is_empty_not_none(db):
+    """没有元数据行时下发**空结构**（前端不必区分两套形状）。"""
+    identity = svc.metadata_identity('SZ000001', '', 'EXCHANGE', 'stock')
+    payload = svc.metadata_payload(None, identity)
+    assert payload['exists'] is False
+    assert payload['favorite'] is False
+    assert payload['notes'] is None
+    assert payload['group_ids'] == []
+    assert db.query(AssetMetadata).count() == 0

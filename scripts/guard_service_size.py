@@ -1610,7 +1610,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # max_func/max_cc 未变（63/15）。按 --report 实测回写。
     # 2026-12-20 #3802 指数别名：登记 index_aliases（market 域，公开名录派生数据），
     # 1114→1115（+1，纯新表登记、无业务逻辑）；max_func/max_cc 未变（63/15）。
-    "backend/app/core/db_factory.py": {'lines': 1115, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-21 #3855 资产元数据：登记 asset_metadata / asset_metadata_groups /
+    # asset_metadata_tags（user 域，业务键归属的标签/备注/分组/特别关注）。
+    # 1115→1119（+4 = 3 行表名 + 1 行理由注释）：数据域硬规则要求「新增表必须先登记」，
+    # 登记本身只能加行；纯新表、无业务逻辑，max_func/max_cc 未变（63/15）。
+    "backend/app/core/db_factory.py": {'lines': 1119, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
