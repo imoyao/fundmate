@@ -114,8 +114,15 @@ class TestResetGuards:
         assert not missing, f'重置清单缺表：{sorted(missing)}'
 
     def test_watchlist_child_columns(self):
-        for _name, column in reset_mod._WATCHLIST_CHILD_SQL:
-            assert column == 'item_id', '自选子表必须按 item_id 挂父行'
+        """自选三张子表的删除口径：两张按父行 id 挂，`watchlist_alerts` 按 family_id（#3854）。
+
+        规则自 #3854 起不再依赖自选行（可只挂持仓、`item_id` 为 NULL），
+        按 `item_id` 删会漏掉这些行 —— 演示家庭重置后它们会留在库里。
+        """
+        by_table = dict(reset_mod._WATCHLIST_CHILD_SQL)
+        assert by_table['watchlist_item_tags'].startswith('item_id'), '按父行 id 挂'
+        assert by_table['watchlist_item_group'].startswith('item_id'), '按父行 id 挂'
+        assert by_table['watchlist_alerts'] == 'family_id = :f', '提醒规则按家庭删（item_id 可能为 NULL）'
 
     def test_reset_keeps_account_and_user_traces(self):
         """账目重置绝不能碰身份 / 权益 / 用户留痕。
