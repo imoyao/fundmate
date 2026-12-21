@@ -260,8 +260,10 @@ title: 核心 API 端点清单（api）
 | GET | `/api/products/fund-profile/` | `fund_profile` |
 | GET | `/api/products/fund-risk-ranking/` | `fund_risk_ranking` |
 | GET | `/api/products/fund-risk-types/` | `fund_risk_types` |
+| GET | `/api/products/index-catalog/` | `index_catalog_list` |
 | GET | `/api/products/index-etf-compare/` | `index_etf_compare` |
 | GET | `/api/products/index-profile/` | `index_profile` |
+| GET | `/api/products/index-quotes/` | `index_quotes` |
 | GET | `/api/products/index-returns/` | `index_returns` |
 | GET | `/api/products/index-weights/` | `index_weights` |
 | GET | `/api/products/industry-profile/` | `industry_profile` |
