@@ -285,3 +285,12 @@ export const DEFAULT_INDEX_KEYS: string[] = [
 
 // 注：`INDEX_CATALOG_BY_KEY` / `filterValidKeys` 已迁到 `indexCatalogRemote.ts`
 // （#3854 起候选池可以远端追加，索引必须随远端条目重算——静态对象做不到）。
+
+/** 分组显示名（配置弹窗的「已添加 / 可选」两处共用，单一来源） */
+export function indexGroupLabel(g?: IndexMarketGroup): string {
+  if (g === "CN") return "A股";
+  if (g === "HK") return "港股";
+  if (g === "US") return "美股";
+  if (g === "GLOBAL") return "全球";
+  return "";
+}

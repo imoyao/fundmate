@@ -70,7 +70,7 @@ title: 核心 API 端点清单（api）
 
 <!-- AUTO-ENDPOINTS:START（由 scripts/check_api_conventions.py --write 生成，勿手改） -->
 
-全量端点清单（共 **346** 条）：由 `scripts/check_api_conventions.py --write` 从
+全量端点清单（共 **348** 条）：由 `scripts/check_api_conventions.py --write` 从
 `backend/app/domains/**/views.py` 的 `@<bp>.<method>(...)` 装饰器静态生成，**禁止手改**——
 改路由后重跑该命令即可；CI 守卫会校验本段与实现逐条一致（不一致即红灯）。
 
@@ -255,8 +255,10 @@ title: 核心 API 端点清单（api）
 | GET | `/api/products/fund-profile/` | `fund_profile` |
 | GET | `/api/products/fund-risk-ranking/` | `fund_risk_ranking` |
 | GET | `/api/products/fund-risk-types/` | `fund_risk_types` |
+| GET | `/api/products/index-catalog/` | `index_catalog_list` |
 | GET | `/api/products/index-etf-compare/` | `index_etf_compare` |
 | GET | `/api/products/index-profile/` | `index_profile` |
+| GET | `/api/products/index-quotes/` | `index_quotes` |
 | GET | `/api/products/index-returns/` | `index_returns` |
 | GET | `/api/products/index-weights/` | `index_weights` |
 | GET | `/api/products/industry-profile/` | `industry_profile` |
