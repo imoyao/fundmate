@@ -106,7 +106,15 @@ export const useUserStore = defineStore("pure-user", {
       await supabase.auth.signOut({ scope: "local" }).catch(() => {});
       useMultiTagsStoreHook().handleTags("equal", [...routerArrays]);
       resetRouter();
-      router.push("/login");
+      router.push({
+        path: "/login",
+        // #3863：会话失效时把当前页记入 redirect，重新登录后回到原处
+        query:
+          router.currentRoute.value.fullPath &&
+          router.currentRoute.value.fullPath !== "/login"
+            ? { redirect: router.currentRoute.value.fullPath }
+            : {}
+      });
     }
   }
 });

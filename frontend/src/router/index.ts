@@ -323,7 +323,8 @@ router.beforeEach(async (to: ToRouteType, _from, next) => {
       } else {
         // 清理残留数据
         removeToken();
-        next({ path: "/login" });
+        // #3863：记下来源页，登录成功后回到原处（redirect 由登录侧 safeRedirect 校验）
+        next({ path: "/login", query: { redirect: to.fullPath } });
       }
     } else {
       next();
