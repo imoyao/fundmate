@@ -19,10 +19,8 @@
     </button>
 
     <template v-if="open">
+      <!-- 标题只在折叠按钮那行出现一次（2026-12-21 评审稿 §3.1） -->
       <header class="dividend-evidence__head">
-        <h3 class="dividend-evidence__title">
-          分红记账证据缺口 · {{ items.length }} 条
-        </h3>
         <p class="dividend-evidence__desc">
           分红只在能确认「什么时候买入」时才记：没有带份额的买入流水（只有卖出不算），
           或分红日期早于第一笔买入，就没法判断该不该记、该按多少份额算。

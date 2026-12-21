@@ -21,11 +21,13 @@
         aria-label="搜索待办"
         @update:model-value="emit('update:keyword', String($event))"
       />
+      <!-- 批次筛选只在真有批次可选时出现：没有选项时禁用一个空壳下拉，
+           用户点不动却占着控件位（2026-12-21 评审稿 §3.4）。 -->
       <el-select
+        v-if="batchOptions.length > 0"
         :model-value="batchId"
         class="recon-filter__batch"
         size="small"
-        :disabled="batchOptions.length === 0"
         @update:model-value="emit('update:batchId', $event)"
       >
         <el-option label="来自全部导入" value="all" />

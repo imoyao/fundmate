@@ -36,7 +36,11 @@
     </ul>
 
     <div class="recon-queue__foot">
-      <span class="recon-queue__reason">{{ item.stateReason }}</span>
+      <!-- 通用行动指引（scope=drawer）只在抽屉说；卡片上不重复。
+           判据在 reconQueue.ts 构建时标一次，这里只读（评审稿 §2.2）。 -->
+      <span v-if="item.stateReasonScope === 'both'" class="recon-queue__reason">
+        {{ item.stateReason }}
+      </span>
       <el-button
         v-if="item.actionLabel"
         size="small"
