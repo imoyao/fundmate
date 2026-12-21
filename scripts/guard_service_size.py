@@ -1280,7 +1280,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-11-30 目标配比组合作用域把 allocation.py 拆成三块，两块新登记（走 NEW_FILE_LIMITS，
     # 实测均远低于 {800, 120, 20}）：weights 只做「持仓 → 市值 → 占比」的纯计算，reminders
     # 只做「措辞 / 去重 key / 落库」。拆分理由见文件头 2026-11-30 那段。
-    "backend/app/services/strategy_engine/allocation_weights.py": {'lines': 105, 'max_func': 37, 'max_cc': 14},
+    # 2026-12-21 配比条目补 asset_type（标的详情内链）：position_weights / build_items
+    # 各增一个字段，实测 lines 105→113、max_func 37→44、max_cc 14→17，按 --report 回写。
+    # 职责未变，仍只做「持仓 → 市值 → 占比」的纯计算。
+    "backend/app/services/strategy_engine/allocation_weights.py": {'lines': 113, 'max_func': 44, 'max_cc': 17},
     "backend/app/services/strategy_engine/allocation_reminders.py": {'lines': 151, 'max_func': 46, 'max_cc': 7},
     # 2026-12-10 卖出时机拆分（docs/design/strategy-behavior-metrics-redesign.md §2.1/§4）
     # 按 --report 实测回写，理由留痕：behavior_profile 新增躲过/少赚 4 字段（第 4 项

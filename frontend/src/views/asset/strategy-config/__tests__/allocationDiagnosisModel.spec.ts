@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { AllocationData } from "@/api/strategyEngine";
+import type { AllocationData, DiagnosisItem } from "@/api/strategyEngine";
+import { useSignalRows } from "../components/useSignalRows";
 import {
   buildAddableSymbols,
   buildSaveItems,
@@ -31,6 +32,7 @@ const data = (over: Partial<AllocationData> = {}) =>
       {
         symbol: "110011",
         name: "易方达中小盘",
+        asset_type: "fund",
         weight_pct: 46.2,
         target_pct: 40,
         deviation_pct: 6.2,
@@ -39,6 +41,7 @@ const data = (over: Partial<AllocationData> = {}) =>
       {
         symbol: "000001",
         name: "华夏成长",
+        asset_type: "bond",
         weight_pct: 20,
         target_pct: null,
         deviation_pct: null,
@@ -96,6 +99,17 @@ describe("allocationTargetModel：只读 / 编辑两态", () => {
         { symbol: "110011", name: "易方达中小盘", target: 40 }
       ])
     ).toEqual([{ symbol: "000001", name: "华夏成长" }]);
+  });
+
+  it("详情页内链：白名单品类生成路由，未开放品类为空串（两态同一口径）", () => {
+    const readRows = buildVisibleRows(data(), false, []);
+    expect(readRows[0].detail_route).toBe("/fund/110011");
+    expect(readRows[1].detail_route).toBe("");
+
+    const editRows = buildVisibleRows(data(), true, [
+      { symbol: "110011", name: "易方达中小盘", target: 50 }
+    ]);
+    expect(editRows[0].detail_route).toBe("/fund/110011");
   });
 
   it("目标总和与保存载荷：留空行被剔除，0% 不被剔除", () => {
@@ -166,5 +180,40 @@ describe("diagnosisModel：翻译与格式化", () => {
     expect(map["110011"].trade_count).toBe(3);
     expect(map["000001"]).toBeUndefined();
     expect(buildProfileMap(null)).toEqual({});
+  });
+});
+
+describe("useSignalRows：详情页内链", () => {
+  const diagnosisItem = (
+    symbol: string,
+    asset_type: string
+  ): DiagnosisItem => ({
+    symbol,
+    name: `${symbol} 名称`,
+    asset_type,
+    sample_size: 260,
+    as_of: "2026-12-01",
+    data_sufficient: true,
+    signals: []
+  });
+
+  it("按 asset_type 生成详情路由；空品类 / 非白名单退回空串", () => {
+    const rows = useSignalRows(
+      () => [
+        diagnosisItem("004369", "fund"),
+        diagnosisItem("600519", "stock"),
+        diagnosisItem("113050", "bond"),
+        diagnosisItem("510300", "")
+      ],
+      () => [],
+      () => null
+    ).value;
+
+    expect(rows.map(row => row.detailRoute)).toEqual([
+      "/fund/004369",
+      "/stock/600519",
+      "",
+      ""
+    ]);
   });
 });

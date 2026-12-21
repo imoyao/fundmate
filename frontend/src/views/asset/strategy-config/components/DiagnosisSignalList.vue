@@ -9,8 +9,27 @@
       :tabindex="row.symbol === highlightSymbol ? -1 : undefined"
     >
       <div class="diagnosis-card__head">
-        <span class="diagnosis-card__name">{{ row.title }}</span>
-        <span class="diagnosis-card__symbol">{{ row.symbol }}</span>
+        <RouterLink
+          v-if="row.detailRoute"
+          :to="row.detailRoute"
+          class="diagnosis-card__link"
+          :aria-label="`查看 ${row.title} 详情`"
+        >
+          <ProductDisplay
+            compact
+            :name="row.title"
+            :symbol="row.symbol"
+            :type-label="row.typeLabel"
+          />
+        </RouterLink>
+        <div v-else class="diagnosis-card__link diagnosis-card__link--plain">
+          <ProductDisplay
+            compact
+            :name="row.title"
+            :symbol="row.symbol"
+            :type-label="row.typeLabel"
+          />
+        </div>
         <!-- 样本不足要明示，而不是显示一串 0（#2224：数据不足 → WATCH 而非硬算） -->
         <span
           v-if="row.watching"
@@ -120,6 +139,7 @@ import type {
   DiagnosisItem,
   EngineStrategyMeta
 } from "@/api/strategyEngine";
+import ProductDisplay from "@/components/ProductDisplay/index.vue";
 import MetricLabel from "./MetricLabel.vue";
 import { useRowHighlight } from "./useRowHighlight";
 import { useSignalRows } from "./useSignalRows";
@@ -212,19 +232,32 @@ const rows = useSignalRows(
   align-items: center;
 }
 
-.diagnosis-card__name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: var(--text-label);
-  font-weight: 600;
-  color: var(--text-primary);
-  white-space: nowrap;
-}
+.diagnosis-card__link {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-sm);
 
-.diagnosis-card__symbol {
-  font-family: var(--font-mono);
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
+  :deep(.product-cell) {
+    cursor: pointer;
+  }
+
+  &:hover :deep(.product-name),
+  &:focus-visible :deep(.product-name) {
+    color: var(--brand-ink);
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+
+  &--plain :deep(.product-cell) {
+    cursor: default;
+  }
 }
 
 .diagnosis-card__signals {

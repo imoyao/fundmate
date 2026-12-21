@@ -143,7 +143,7 @@ def compute_deviation(
     返回：
         {
           total_value_cents, threshold_pct, configured_count,
-          items: [{symbol, name, market_value_cents, weight_pct,
+          items: [{symbol, name, asset_type, market_value_cents, weight_pct,
                    target_pct, deviation_pct, breached}],
           breached_count
         }
