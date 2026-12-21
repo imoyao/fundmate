@@ -113,6 +113,25 @@ def test_metadata_groups_and_tags_replace(db):
     assert cleared['group_ids'] == [] and cleared['tag_ids'] == []
 
 
+def test_legacy_item_endpoint_dual_writes_metadata(client, db):
+    """旧 item 端点改元数据时**双写**到业务键元数据表（否则展示层双读会把它遮住）。"""
+    item = _item(db, market='SH')
+    identity = svc.metadata_identity('SH600519', 'SH', 'EXCHANGE', 'stock')
+    svc.upsert_metadata(db, 1, identity, notes='旧笔记')
+    db.commit()
+
+    resp = client.patch(f'/api/watchlist/items/{item.id}/', json={'notes': '新笔记'})
+    assert resp.status_code == 200, resp.get_json()
+
+    row = svc.get_metadata(db, 1, identity)
+    assert row is not None and row.notes == '新笔记', '旧端点写入必须同步到元数据表'
+
+    # 特别关注同样双写
+    assert client.post(f'/api/watchlist/items/{item.id}/favorite/').status_code == 200
+    db.expire_all()
+    assert svc.get_metadata(db, 1, identity).favorite is True
+
+
 def test_audit_reports_candidates_without_mutating(db):
     """只读盘点：列出疑似「持仓自动入自选」的行，且**一行都不动**。"""
     from app.services.watchlist_audit import audit_auto_join_candidates
@@ -125,8 +144,13 @@ def test_audit_reports_candidates_without_mutating(db):
     )
     # 用户认领过的行（有备注）：不是候选
     claimed = WatchlistItem(
-        symbol='SZ000001', name='平安银行', family_id=1, asset_type='stock', venue='EXCHANGE',
-        status='HOLDING', notes='我自己写的笔记',
+        symbol='SZ000001',
+        name='平安银行',
+        family_id=1,
+        asset_type='stock',
+        venue='EXCHANGE',
+        status='HOLDING',
+        notes='我自己写的笔记',
     )
     # 观察中的行（无活跃持仓）：不是候选
     watching = WatchlistItem(
@@ -134,10 +158,7 @@ def test_audit_reports_candidates_without_mutating(db):
     )
     db.add_all([candidate, claimed, watching])
     db.commit()
-    before = {
-        row.id: (row.status, row.notes, row.favorite)
-        for row in db.query(WatchlistItem).all()
-    }
+    before = {row.id: (row.status, row.notes, row.favorite) for row in db.query(WatchlistItem).all()}
 
     report = audit_auto_join_candidates(db, 1)
 
@@ -146,10 +167,7 @@ def test_audit_reports_candidates_without_mutating(db):
     assert report['candidate_count'] == 1
     assert [row['symbol'] for row in report['candidates']] == ['SH600519']
 
-    after = {
-        row.id: (row.status, row.notes, row.favorite)
-        for row in db.query(WatchlistItem).all()
-    }
+    after = {row.id: (row.status, row.notes, row.favorite) for row in db.query(WatchlistItem).all()}
     assert after == before, '盘点不得改动任何行'
     assert db.query(WatchlistItem).count() == 3, '盘点不得删行'
 

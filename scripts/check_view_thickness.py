@@ -702,7 +702,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # `services/watchlist_service.smart_prompt_conditions`，视图只留取数 + 组信封。
     # lines 622 → 606（orm_queries 14 / max_func 53 不动）。
     "backend/app/domains/watchlist/views.py": {
-        "lines": 606,
+        "lines": 604,
         "orm_queries": 14,
         "commits": 0,
         "max_func": 53,

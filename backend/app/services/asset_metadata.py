@@ -154,6 +154,53 @@ def load_by_symbols(db: Session, family_id: int, symbols: Sequence[str]) -> Dict
     return by_symbol
 
 
+def sync_from_watchlist_item(db: Session, item: Any) -> Optional[AssetMetadata]:
+    """把一条自选行上的元数据**同步到业务键元数据表**（#3855 过渡期双写）。
+
+    为什么必须双写：展示层已按「元数据优先、自选行兜底」双读（见
+    `watchlist_display/holdings._enrich_holding_with_watchlist`）——若只写旧字段，
+    用户通过旧 item 端点改的备注/标签会被已有的元数据行**遮住**（看起来像没保存）。
+
+    口径：整组同步（字段 + 分组/标签关联），与自选行当前状态逐项对齐；
+    没有元数据行时**不创建**（自选行自身的字段仍是真相，读侧会兜底），
+    这样既避免给每个自选行都造空行，也让「只读旧字段」的历史数据保持原样。
+    """
+    identity = metadata_identity(
+        getattr(item, 'symbol', None),
+        getattr(item, 'market', None),
+        getattr(item, 'venue', None),
+        getattr(item, 'asset_type', None),
+    )
+    row = get_metadata(db, getattr(item, 'family_id', None), identity)
+    if row is None:
+        return None
+    row.favorite = bool(item.favorite)
+    row.favorite_at = item.favorite_at
+    row.is_pinned = bool(item.is_pinned)
+    row.pinned_at = item.pinned_at
+    row.add_reason = item.add_reason
+    row.notes = item.notes
+    row.next_review_date = item.next_review_date
+    _replace_links(row, 'group_links', AssetMetadataGroup, 'group_id', [g.group_id for g in item.group_links])
+    _replace_links(row, 'tag_links', AssetMetadataTag, 'tag_id', [t.tag_id for t in item.tag_links])
+    db.flush()
+    return row
+
+
+def _replace_links(row: AssetMetadata, attr: str, model: Any, key_column: str, values: Sequence[int]) -> None:
+    """整组替换一张关联表（调用方已保证 row 属于调用者家庭）。"""
+    from sqlalchemy.orm import object_session
+
+    session = object_session(row)
+    if session is None:  # pragma: no cover - 行必须已持久化才会走到这里
+        return
+    for link in list(getattr(row, attr)):
+        session.delete(link)
+    session.flush()
+    for value in dict.fromkeys(int(v) for v in values):
+        session.add(model(metadata_id=row.id, **{key_column: value}))
+
+
 def metadata_payload(row: Optional[AssetMetadata], identity: tuple) -> Dict[str, Any]:
     """序列化：没有元数据行时返回**空元数据**（不是 None，前端不必区分两套形状）。"""
     if row is None:
