@@ -115,6 +115,36 @@
     opacity: 0.6;
   }
 
+  /* 头部标签行：与识别信息行同节奏（gap 4px、行高 1.4），chip 样式由调用方注入 */
+  .pd-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    align-items: center;
+    margin-top: var(--space-2);
+  }
+
+  /* 标签 chip：与表格 product 列的 .tag-chip 同一形态（文字见字 + 数据色底纹/描边）。
+     颜色由调用方以 inline style 注入（数据色例外，不走设计令牌），缺失回退中性 token。 */
+  .pd-tag {
+    display: inline-flex;
+    flex-shrink: 1;
+    align-items: center;
+    justify-content: center;
+    min-width: 40px;
+    max-width: 120px;
+    height: 20px;
+    padding: 0 var(--space-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--text-label);
+    line-height: 1;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-pill);
+  }
+
   /* 品类胶囊：中性色（--bg-soft + --text-secondary + --radius-pill）。
      刻意不复用 `AssetTypeBadge`：那是**渠道类别**徽章，颜色来自渠道色板
      （getLedgerColor(channel_category)），装「混合型 / 投顾组合」会落到渠道默认色上。 */
@@ -147,6 +177,20 @@
     gap: var(--space-2);
     align-items: baseline;
     font-size: var(--text-label);
+    color: var(--text-tertiary-ink);
+  }
+
+  /* 锚点字段名（「最新价」「当日涨跌」「组合净值」）：13/400 弱化，贴在数字上方 / 同行左侧。
+     没有它锚点就是两个裸数字，读者分不清哪个是净值、哪个是涨跌幅（用户 2026-12-21 反馈）。 */
+  .pd-anchor__label {
+    margin-bottom: calc(var(--space-1) * -1);
+    font-size: var(--text-label);
+    font-weight: 400;
+    color: var(--text-tertiary-ink);
+  }
+
+  .pd-anchor__field {
+    font-weight: 400;
     color: var(--text-tertiary-ink);
   }
 

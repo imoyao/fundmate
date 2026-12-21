@@ -19,7 +19,7 @@ from sqlalchemy import or_
 from app.core.coerce import to_float_or_none as _to_float
 from app.core.constants import ALLOCATION_LABELS
 from app.core.symbol_utils import bare_code
-from app.domains.funds.models import AdvisorHolding, AdvisorPortfolio, ChannelLink, DailyWorth
+from app.domains.funds.models import AdvisorHolding, AdvisorPortfolio, ChannelLink, DailyWorth, Fund, FundType
 from app.domains.indices.models import IndexValuation
 from app.domains.securities.models import ConvertibleBondAdjustLog, ConvertibleBondTerm
 from app.services.fund_metrics import compute_max_drawdown, load_nav_points
@@ -109,7 +109,10 @@ def _apply_index_valuation_fields(out: dict, symbol: str, db) -> None:
     out['index_pe'] = _to_float(row.pe_1)
     out['index_pe_2'] = _to_float(row.pe_2)
     out['index_dividend_yield'] = _to_float(row.dividend_yield_1)
-    out['index_valuation_date'] = row.trade_date
+    # 日期一律下发 ISO 字符串（YYYY-MM-DD）：Schema 里是 Optional[date]，
+    # Flask 默认 Date 序列化会给 `Fri, 18 Sep 2026 00:00:00 GMT`——前端原样渲染就是
+    # 那串 RFC1123（用户 2026-12-21 反馈「最大回撤下面的截止日期格式不对」）。
+    out['index_valuation_date'] = row.trade_date.isoformat() if row.trade_date else None
 
 
 def _apply_fund_drawdown_fields(out: dict, symbol: str, asset_type: str, db) -> None:
@@ -145,7 +148,32 @@ def _apply_fund_drawdown_fields(out: dict, symbol: str, asset_type: str, db) -> 
     out['fund_max_drawdown'] = round(result.max_drawdown, 2)
     out['fund_max_drawdown_basis'] = 'fixed_3y'
     out['fund_max_drawdown_window'] = DRAWDOWN_FIXED_WINDOW_LABEL
-    out['fund_max_drawdown_as_of'] = result.as_of
+    out['fund_max_drawdown_as_of'] = result.as_of.isoformat() if result.as_of else None
+
+
+def _apply_fund_type_fields(out: dict, symbol: str, asset_type: str, db) -> None:
+    """基金小类名（`fund_types.name`，如「混合型」「指数型-股票」）。
+
+    抽屉「基金信息 · 类型」要展示它；`type_label` 是**资产大类**中文名（「基金」），
+    两者不是一回事——拿大类当类型显示，用户看到的是「类型：基金」这种零信息（2026-12-21 反馈）。
+    仅场外基金（`asset_type == 'fund'`）且 funds 名录命中才有值，其余保持 None。
+    """
+    if (asset_type or '').lower() != 'fund':
+        return
+    code = bare_code(symbol)
+    if not code:
+        return
+    name = db.query(FundType.name).join(Fund, Fund.fund_type_id == FundType.id).filter(Fund.fund_code == code).scalar()
+    if name:
+        out['fund_type'] = name
+
+
+def _apply_fund_type_fields_cached(out: dict, symbol: str, asset_type: str, ctx: BatchContext) -> None:
+    if (asset_type or '').lower() != 'fund':
+        return
+    name = ctx.get_fund_type(symbol)
+    if name:
+        out['fund_type'] = name
 
 
 def _apply_channel_link_fields(out: dict, symbol: str, db) -> None:
@@ -206,7 +234,10 @@ def _apply_index_valuation_fields_cached(out: dict, symbol: str, ctx: BatchConte
     out['index_pe'] = _to_float(row.pe_1)
     out['index_pe_2'] = _to_float(row.pe_2)
     out['index_dividend_yield'] = _to_float(row.dividend_yield_1)
-    out['index_valuation_date'] = row.trade_date
+    # 日期一律下发 ISO 字符串（YYYY-MM-DD）：Schema 里是 Optional[date]，
+    # Flask 默认 Date 序列化会给 `Fri, 18 Sep 2026 00:00:00 GMT`——前端原样渲染就是
+    # 那串 RFC1123（用户 2026-12-21 反馈「最大回撤下面的截止日期格式不对」）。
+    out['index_valuation_date'] = row.trade_date.isoformat() if row.trade_date else None
 
 
 def _apply_fund_drawdown_fields_cached(out: dict, symbol: str, asset_type: str, ctx: BatchContext) -> None:
@@ -219,7 +250,8 @@ def _apply_fund_drawdown_fields_cached(out: dict, symbol: str, asset_type: str, 
     out['fund_max_drawdown'] = dd['max_drawdown']
     out['fund_max_drawdown_basis'] = dd['basis']
     out['fund_max_drawdown_window'] = dd['window']
-    out['fund_max_drawdown_as_of'] = dd['as_of']
+    as_of = dd['as_of']
+    out['fund_max_drawdown_as_of'] = as_of.isoformat() if hasattr(as_of, 'isoformat') else as_of
 
 
 def _apply_channel_link_fields_cached(out: dict, symbol: str, ctx: BatchContext) -> None:
@@ -360,9 +392,11 @@ def apply_deferred_display_fields(
         _apply_index_valuation_fields_cached(out, symbol, ctx)
         _apply_fund_drawdown_fields_cached(out, symbol, asset_type, ctx)
         _apply_channel_link_fields_cached(out, symbol, ctx)
+        _apply_fund_type_fields_cached(out, symbol, asset_type, ctx)
     else:
         # 回退到逐行查库（兼容旧调用 / export_items_rows 等不传 ctx 的场景）
         _apply_bond_fields(out, symbol, db)
         _apply_index_valuation_fields(out, symbol, db)
         _apply_fund_drawdown_fields(out, symbol, asset_type, db)
         _apply_channel_link_fields(out, symbol, db)
+        _apply_fund_type_fields(out, symbol, asset_type, db)

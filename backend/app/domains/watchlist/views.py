@@ -38,6 +38,7 @@ from app.domains.watchlist.schemas import (
     WatchlistTagDefUpdate,
 )
 from app.services import watchlist_display as display
+from app.services.fund_nav_on_demand import maybe_trigger_nav_backfill
 from app.services.watchlist_service import (
     build_groups_data,
     build_home_summary,
@@ -114,24 +115,38 @@ def reconcile_watchlist():
 
 @watchlist_bp.get('/trends/')
 def list_trends():
-    """批量获取标的近 N 日收盘价序列（迷你走势图数据源，#990）。
+    """批量获取标的近 N 日走势序列（迷你走势图数据源，#990）。
 
-    ?symbols=SH600519,HK00700&days=60
-    - 数据源：price_history 表（price_history_job 回填），与「添加后涨幅」同源同口径，
+    ?symbols=SH600519,HK00700,118001&days=90
+    - 场内（股票 / ETF / 可转债）：`price_history.close`（未复权，与「添加后涨幅」同源同口径），
       纯历史日线无需实时性，不走前端 JSONP 行情通道（AGENTS.md 数据源收口约束）；
-    - 紧凑返回：仅收盘价数组，无日期轴（迷你图不画坐标轴）；
+    - 场外基金：`daily_worth`（**累计净值 `acc_nav` 优先、缺回退 `unit_nav`**，与详情页走势同口径
+      ——单位净值在分红除息日会跳空，画出来像「暴跌」）；
+      **按裸 6 位码识别**：自选里场外基金的 symbol 就是 `118001`（不带 `OF.` 前缀），
+      旧版只认 `OF.xxxxxx` ⇒ 场外基金走势列恒为 `--`（用户 2026-12-21 反馈）。
+      `OF.xxxxxx` 形态仍兼容（既有调用方）；
+    - 紧凑返回：仅数值数组，无日期轴（迷你图不画坐标轴）；
     - 无数据的 symbol 不出现在返回字典中，前端降级显示 --；
-    - symbols 上限 50 个、days 限幅 [5, 250]，防止单次请求过量。
+    - symbols 上限 50 个、days 限幅 [5, 250]，防止单次请求过量；
+    - 本地净值盖不住请求窗口时**后台**触发该基金净值按需回填（复用
+      `services.fund_nav_on_demand`，30 分钟防抖 + 全局节流，不阻塞本请求、失败静默）。
     """
     symbols = [s.strip() for s in request.args.get('symbols', '').split(',') if s.strip()][:50]
-    days = max(min(request.args.get('days', type=int, default=60) or 60, 250), 5)
+    days = max(min(request.args.get('days', type=int, default=90) or 90, 250), 5)
     if not symbols:
         return jsonify({'data': {}, 'message': 'ok'})
 
     start = date.today() - timedelta(days=days)
-    # 场外基金（OF. 开头）历史净值存于 daily_worth 表，需单独取数并入同一 trends 结构
-    fund_symbols = [s for s in symbols if s.upper().startswith('OF.')]
-    fund_codes = [s.split('.', 1)[1] for s in fund_symbols if '.' in s]
+    # 场外基金：返回键 → 裸 6 位码。两种形态都认：裸码（自选真实形态）与历史 `OF.xxxxxx`。
+    fund_pairs: list[tuple[str, str]] = []
+    for s in symbols:
+        if s.upper().startswith('OF.'):
+            code = s.split('.', 1)[1]
+            if code:
+                fund_pairs.append((f'OF.{code}', code))
+        elif len(s) == 6 and s.isdigit():
+            fund_pairs.append((s, s))
+    fund_codes = sorted({code for _, code in fund_pairs})
 
     with get_db() as db:
         rows = (
@@ -146,7 +161,7 @@ def list_trends():
         nav_rows = []
         if fund_codes:
             nav_rows = (
-                db.query(DailyWorth.fund_code, DailyWorth.unit_nav)
+                db.query(DailyWorth.fund_code, DailyWorth.date, DailyWorth.acc_nav, DailyWorth.unit_nav)
                 .filter(
                     DailyWorth.fund_code.in_(fund_codes),
                     DailyWorth.date >= start,
@@ -160,11 +175,19 @@ def list_trends():
         if close is None:
             continue
         trends.setdefault(symbol, []).append(round(close, 4))
-    # 基金净值并入 trends：键仍用前端符号 OF.xxxxxx，与 price_history 同口径（数值即单位净值）
-    for fund_code, unit_nav in nav_rows:
-        if unit_nav is None:
+    # 场外基金净值：与详情页走势同口径（累计净值优先，缺回退单位净值）
+    nav_by_code: dict[str, list[tuple[date, float]]] = {}
+    for fund_code, nav_date, acc_nav, unit_nav in nav_rows:
+        value = acc_nav if acc_nav is not None else unit_nav
+        if value is None:
             continue
-        trends.setdefault(f'OF.{fund_code}', []).append(round(unit_nav, 4))
+        nav_by_code.setdefault(fund_code, []).append((nav_date, round(float(value), 4)))
+    for key, code in fund_pairs:
+        series = nav_by_code.get(code) or []
+        if series:
+            trends[key] = [v for _, v in series]
+        # 本地序列盖不住窗口（冷集 / 新标的）→ 后台按需回补（不阻塞本次响应）
+        maybe_trigger_nav_backfill(code, series, start)
     return jsonify({'data': trends, 'message': 'ok'})
 
 

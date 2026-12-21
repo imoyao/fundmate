@@ -57,6 +57,11 @@
               <span v-else class="pd-meta__text">{{ part.text }}</span>
             </template>
           </p>
+          <!-- 标签（用户自管元数据）上提到头部：此前放在备注区末行的同一行里，与分组/日期同色
+               同级，读起来「根本看不出来」（用户 2026-12-21 反馈）。头部给一行 chip 更醒目。 -->
+          <div v-if="$slots.tags" class="pd-tags">
+            <slot name="tags" />
+          </div>
         </div>
         <!-- 连续扫读：抽屉内切换上一条 / 下一条，不关闭抽屉 -->
         <div

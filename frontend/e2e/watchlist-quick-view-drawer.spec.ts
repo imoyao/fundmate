@@ -147,6 +147,46 @@ const BOND_ROW = {
   tags: []
 };
 
+/** 基金经理行：2026-12-21 起抽屉给「档案指标 + 代表作」，公司只在信息分区出现一次 */
+const MANAGER_ROW = {
+  id: 6,
+  symbol: "MGR_717C44D674BF",
+  name: "董辰",
+  display_name: "董辰",
+  asset_type: "manager",
+  type_label: "基金经理",
+  manager_company: "华泰柏瑞基金管理有限公司",
+  created_at: "2026-06-01T00:00:00Z",
+  group_names: [],
+  tag_ids: [],
+  notes: "",
+  is_pinned: false,
+  favorite: false,
+  tags: []
+};
+
+const MANAGER_PROFILE = {
+  mgr_code: "717c44d674bf",
+  name: "董辰",
+  company: "华泰柏瑞基金管理有限公司",
+  scale_display: {
+    text: "307.94 亿元",
+    value: 307.94,
+    unit: "亿元",
+    basis: "em"
+  },
+  best_return_display: { text: "+297.54%", value: 297.54, basis: "em" },
+  tenure_display: { text: "9 年又 15 天", years: 9, basis: "em_days_derived" },
+  funds: [
+    {
+      fund_code: "460010",
+      name: "华泰柏瑞价值增长混合",
+      is_classic: true,
+      is_active: true
+    }
+  ]
+};
+
 /** 投顾明细接口（成分 / 调仓）：计数 + 供数，缺一不可 */
 const ADVISOR_HOLDINGS_RE = /\/api\/funds\/advisors\/[^/]+\/holdings\//;
 const ADVISOR_ADJUSTS_RE = /\/api\/funds\/advisors\/[^/]+\/adjusts\//;
@@ -285,6 +325,11 @@ async function stubBackend(
           }
         });
       }
+      if (p === "/api/products/manager-profile/") {
+        return route.fulfill({
+          json: { data: MANAGER_PROFILE, message: "" }
+        });
+      }
       if (ADVISOR_HOLDINGS_RE.test(p)) {
         if (onAdvisor) onAdvisor.holdings += 1;
         return route.fulfill({ json: { data: ADVISOR_HOLDINGS, message: "" } });
@@ -358,13 +403,20 @@ test.describe("自选行速览抽屉（#980 拆分回归）", () => {
       drawer.locator(".wqv-cell").filter({ hasText: "持仓收益" })
     ).toContainText("144");
 
-    // ── 「信息」区块已删除：添加自选日 / 分组 / 标签降为备注区末行 13px 元信息 ──
-    //    标签与分组是管理元数据，不是决策信息（设计 §6.2），但文案仍须能读到
+    // ── 「信息」区块仍不存在（设计 §6.2），但 2026-12-21 用户反馈后重新分布了 ──
+    //    · 标签上提到**头部**（`#tags` 插槽）：放在备注末行时与分组同色同级、读不出来；
+    //    · 添加自选日放「持有」的键值里（`添加自选日`），备注末行不再重复写一遍
+    //      （同一个日期出现两遍是用户明确不接受的那条）；
+    //    · 备注末行只剩分组。
     await expect(drawer.getByText("信息", { exact: true })).toHaveCount(0);
+    await expect(drawer.locator(".pd-tag")).toContainText("定投");
+    await expect(
+      drawer.locator(".wqv-created").filter({ hasText: "添加自选日" })
+    ).toContainText("2026-09-01");
     const notesMeta = drawer.locator(".wqv-note__meta");
-    await expect(notesMeta).toContainText("已添加 2026-09-01");
     await expect(notesMeta).toContainText("所属分组 核心仓");
-    await expect(notesMeta).toContainText("标签 定投");
+    await expect(notesMeta).not.toContainText("已添加");
+    await expect(notesMeta).not.toContainText("定投");
 
     // ── 备注：有内容则显示全文 ──
     await expect(drawer.getByText("每月 8 日定投")).toBeVisible();
@@ -460,8 +512,16 @@ test.describe("自选行速览抽屉（#980 拆分回归）", () => {
     ).toContainText("3 只");
     await expect(drawer.getByText("1 只未收录本地")).toBeVisible();
 
-    // 调仓日分组：日期 + 只数 + 操作名 + 占比迁移
-    const adjust = drawer.locator(".wqv-adjust").first();
+    // 2026-12-21 用户反馈：成分要列出来（不只是「N 只」一个计数），按占比降序。
+    // 三个桩成分的 after_ratio 分别是 24 / 24 / 12，前两条同值保持原序。
+    const holdingsRows = drawer.locator(".wqv-holdings .wqv-li");
+    await expect(holdingsRows).toHaveCount(3);
+    await expect(holdingsRows.first()).toContainText("华夏成长混合");
+    await expect(holdingsRows.first()).toContainText("24.00%");
+
+    // 调仓只给**最近一次**（用户反馈「没有必要显示太多」）：单条 `.wqv-adjust`。
+    const adjust = drawer.locator(".wqv-adjust");
+    await expect(adjust).toHaveCount(1);
     await expect(adjust).toContainText("2026-09-11");
     await expect(adjust).toContainText("2 只调整");
     await expect(adjust).toContainText("华夏成长混合");
@@ -612,5 +672,100 @@ test.describe("自选行速览抽屉（#980 拆分回归）", () => {
     await expect(drawer).toBeVisible();
     await expect(drawer.locator(".pd-name")).toHaveText("沪深300");
     await expect(drawer.locator(".pd-switch__num")).toHaveText("2 / 2");
+  });
+
+  test("操作列「设置提醒」：打开速览抽屉并直接展开提醒区（不另造第二个抽屉）", async ({
+    context,
+    page,
+    baseURL
+  }) => {
+    await stubBackend(context, page, baseURL!, [FUND_ROW]);
+    await page.route("**/api/watchlist/items/*/alerts/", route =>
+      route.fulfill({
+        json: {
+          data: {
+            item: { id: 1, symbol: "023887", name: "某某混合A" },
+            rules: [],
+            effective: {
+              CHANGE_PCT: {
+                is_enabled: false,
+                threshold_value: 5,
+                window_days: null,
+                source: "family"
+              },
+              DRAWDOWN: {
+                is_enabled: false,
+                threshold_value: 10,
+                window_days: 60,
+                source: "family"
+              }
+            },
+            quote: {
+              latest: 0.95,
+              prev: 0.94,
+              window_high: 1.12,
+              as_of: "2026-09-18"
+            },
+            defaults: {
+              CHANGE_PCT: {
+                threshold_value: 5,
+                window_days: null,
+                level: "info"
+              },
+              DRAWDOWN: { threshold_value: 10, window_days: 60, level: "info" }
+            }
+          },
+          message: "ok"
+        }
+      })
+    );
+    await gotoWatchlist(page);
+    await expect(page.getByText("023887").first()).toBeVisible({
+      timeout: 120_000
+    });
+
+    // 走操作列 ··· 菜单的「设置提醒」入口（此前只能点行进去再找提醒区）
+    const more = page.locator('button[aria-label="更多操作"]:visible').first();
+    await more.click();
+    await page
+      .locator(".el-dropdown-menu__item")
+      .filter({ hasText: "设置提醒" })
+      .first()
+      .click();
+
+    const drawer = drawerOf(page);
+    await expect(drawer).toBeVisible({ timeout: 30_000 });
+    // 提醒表单直接展开（默认入口仍收起，见上一个用例）
+    await expect(drawer.locator(".wqa-body")).toBeVisible({ timeout: 30_000 });
+    await expect(drawer.getByRole("button", { name: "保存提醒" })).toHaveCount(
+      1
+    );
+  });
+
+  test("基金经理抽屉：给代表作与指标，公司只出现一次（2026-12-21）", async ({
+    context,
+    page,
+    baseURL
+  }) => {
+    await stubBackend(context, page, baseURL!, [MANAGER_ROW]);
+    await gotoWatchlist(page);
+    await expect(page.getByText("董辰").first()).toBeVisible({
+      timeout: 120_000
+    });
+
+    const drawer = await openQuickView(page, "董辰");
+
+    // 公司只在「信息」分区出现一次（此前名称旁 + 分区各一次）
+    const companyHits = await drawer
+      .getByText("华泰柏瑞基金管理有限公司", { exact: true })
+      .count();
+    expect(companyHits).toBe(1);
+
+    // 档案指标 + 代表作
+    await expect(drawer.getByText("基金经理")).toBeVisible();
+    await expect(drawer.getByText("从业年限")).toBeVisible();
+    await expect(drawer.getByText("在管规模")).toBeVisible();
+    await expect(drawer.getByText("代表作")).toBeVisible();
+    await expect(drawer).toContainText("华泰柏瑞价值增长混合");
   });
 });

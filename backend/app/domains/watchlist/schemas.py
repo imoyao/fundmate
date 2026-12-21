@@ -166,6 +166,10 @@ class WatchlistItemOut(BaseModel):
     fund_max_drawdown_basis: Optional[str] = None  # current_tenure|prev_tenure|fixed_3y|insufficient
     fund_max_drawdown_window: Optional[str] = None  # 窗口描述（如「近3年」）
     fund_max_drawdown_as_of: Optional[date] = None  # 序列最后净值日（「截至」）
+    # 基金小类名（fund_types.name，如「混合型」「指数型-股票」）——仅 asset_type=fund 且
+    # funds 名录命中时有值。type_label 是**资产大类**（「基金」），两者不同：抽屉「基金信息 ·
+    # 类型」要的是小类（用户 2026-12-21 反馈「基金信息里类型又写个基金」）。
+    fund_type: Optional[str] = None
     # 跨渠道关联（#1285 设计 §3.8）：数量角标 + 浮层明细。
     # links 元素形状：[{code, name, link_type}]；link_type 现有两类：
     #   index_etf —— 指数 ↔ 场内 ETF（第一层）

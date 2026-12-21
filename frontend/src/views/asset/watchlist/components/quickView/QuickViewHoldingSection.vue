@@ -81,13 +81,18 @@ const rateText = computed(() => {
             {{ quantityText(item?.holding_quantity) }}
           </dd>
         </div>
-        <div v-if="item?.created_at" class="pd-fact">
-          <dt class="pd-fact__label">添加日</dt>
+        <!-- 「添加日」语义模糊（是添加自选日还是首次购买日？用户 2026-12-21 反馈）：
+             这就是自选记录的创建日 `created_at`，改称「添加自选日」与表格列名同词。
+             同时，备注区末行的「已添加 YYYY-MM-DD」是同一件事的第二份副本，已从那里移除。 -->
+        <div v-if="item?.created_at" class="pd-fact wqv-created">
+          <dt class="pd-fact__label">添加自选日</dt>
           <dd class="pd-fact__value">{{ formatDate(item.created_at) }}</dd>
         </div>
         <div v-if="item?.next_review_date" class="pd-fact">
           <dt class="pd-fact__label">下次复盘</dt>
-          <dd class="pd-fact__value">{{ item.next_review_date }}</dd>
+          <dd class="pd-fact__value">
+            {{ formatDate(item.next_review_date) }}
+          </dd>
         </div>
       </dl>
     </div>

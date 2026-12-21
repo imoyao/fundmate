@@ -16,7 +16,15 @@ from sqlalchemy import func, or_, text
 from app.core.constants import MANAGER_SYMBOL_PREFIX
 from app.core.money import Money
 from app.core.symbol_utils import bare_code
-from app.domains.funds.models import AdvisorHolding, AdvisorPortfolio, ChannelLink, DailyWorth, Manager
+from app.domains.funds.models import (
+    AdvisorHolding,
+    AdvisorPortfolio,
+    ChannelLink,
+    DailyWorth,
+    Fund,
+    FundType,
+    Manager,
+)
 from app.domains.indices.models import IndexValuation
 from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
@@ -130,6 +138,9 @@ class BatchContext:
         self._index_valuations: dict[str, IndexValuation] = {}
         self._fund_drawdowns: dict[str, dict] = {}
         self._channel_links: dict[str, list[ChannelLink]] = {}
+        # 基金小类名（fund_types.name，如「混合型」「指数型-股票」）：抽屉「基金信息」里
+        # 的「类型」要展示它，而不是资产大类「基金」（用户 2026-12-21 反馈）。
+        self._fund_types: dict[str, str] = {}
 
         self._prefetch_all()
 
@@ -403,6 +414,7 @@ class BatchContext:
         self._prefetch_index_valuations(bare_codes)
         self._prefetch_fund_drawdowns()
         self._prefetch_channel_links(bare_codes)
+        self._prefetch_fund_types(bare_codes)
 
     def _prefetch_bond_terms(self):
         # 8a. 可转债条款
@@ -486,6 +498,20 @@ class BatchContext:
                     'window': DRAWDOWN_FIXED_WINDOW_LABEL,
                     'as_of': result.as_of,
                 }
+
+    def _prefetch_fund_types(self, bare_codes: list):
+        """8e. 基金小类名（`fund_types.name`）——只查 funds 表已收录的裸码。"""
+        if not bare_codes:
+            return
+        rows = (
+            self.db.query(Fund.fund_code, FundType.name)
+            .join(FundType, FundType.id == Fund.fund_type_id)
+            .filter(Fund.fund_code.in_(bare_codes))
+            .all()
+        )
+        for code, name in rows:
+            if name:
+                self._fund_types[code] = name
 
     def _prefetch_channel_links(self, bare_codes: list):
         # 8d. 跨渠道关联
@@ -574,6 +600,10 @@ class BatchContext:
     def get_fund_drawdown(self, symbol: str) -> Optional[dict]:
         code = bare_code(symbol)
         return self._fund_drawdowns.get(code) if code else None
+
+    def get_fund_type(self, symbol: str) -> Optional[str]:
+        code = bare_code(symbol)
+        return self._fund_types.get(code) if code else None
 
     def get_channel_links(self, symbol: str) -> list[ChannelLink]:
         code = bare_code(symbol)

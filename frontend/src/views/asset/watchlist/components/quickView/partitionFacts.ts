@@ -102,6 +102,19 @@ function text(value: string | null | undefined): string {
   return value || "—";
 }
 
+/**
+ * 基金「类型」的展示口径：优先基金小类 `fund_type`（funds 名录的 `fund_types.name`，
+ * 如「混合型-偏股」「指数型-股票」）。
+ *
+ * 回退时**不回落资产大类「基金」**——那正是用户反馈的「类型又写个基金」，零信息；
+ * 品类胶囊已经写在抽屉头部了。`money_fund` 的「货币基金」是有效信息，照常保留。
+ */
+function fundTypeText(item: WatchlistItem): string {
+  if (item.fund_type) return item.fund_type;
+  const label = item.type_label;
+  return label && label !== "基金" ? label : "—";
+}
+
 function toneOf(value: number | null | undefined): KpiItem["tone"] {
   if (value == null) return "neutral";
   if (value > 0) return "rise";
@@ -255,7 +268,9 @@ export function partitionsOf(
   if (type === "fund" || type === "money_fund") {
     result.push(
       compact("基金信息", [
-        { label: "类型", value: text(item.type_label) },
+        // 「类型」展示**基金小类**（混合型 / 指数型-股票…），不是资产大类「基金」——
+        // type_label 是后者，拿它当类型读起来就是「类型：基金」零信息（用户 2026-12-21 反馈）。
+        { label: "类型", value: fundTypeText(item) },
         {
           label: "最大回撤",
           value: pct(item.fund_max_drawdown),

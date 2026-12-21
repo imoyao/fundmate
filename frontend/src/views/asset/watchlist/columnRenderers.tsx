@@ -166,6 +166,8 @@ export interface RenderCtx {
     addToGroup: (row: WatchlistRow) => void;
     /** 「问这个」（#1764）：带该行上下文跳账本精灵页预填提问 */
     askAbout: (row: WatchlistRow) => void;
+    /** 「设置提醒」：打开速览抽屉并展开提醒区块（不另造第二个提醒抽屉） */
+    openAlert: (row: WatchlistRow) => void;
   };
   /** 近 N 日收盘价序列（sparkline 列，#990）：symbol → close 数组；无数据的 symbol 键缺省 */
   trends: Record<string, number[]>;
@@ -864,6 +866,7 @@ const renderActions: FunctionalComponent<{
           onCommand: (command: string) => {
             if (command === "addToGroup") a.addToGroup(row);
             else if (command === "askAbout") a.askAbout(row);
+            else if (command === "openAlert") a.openAlert(row);
             else if (command === "remove") a.remove(row);
           }
         },
@@ -882,6 +885,7 @@ const renderActions: FunctionalComponent<{
           dropdown: () =>
             h(ElDropdownMenu, null, () => [
               menuItem("addToGroup", "ep:folder-add", "加入分组"),
+              menuItem("openAlert", "ep:bell", "设置提醒"),
               menuItem("askAbout", "ep:chat-dot-square", "问这个"),
               menuItem(
                 "remove",

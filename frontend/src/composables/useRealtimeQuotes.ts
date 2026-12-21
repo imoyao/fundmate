@@ -388,9 +388,12 @@ export function useRealtimeQuotes(
     if (closingSnapshotFetchedFor === today) return; // 当天只取一次
     if (!(await isTradingDay())) return;
     if (!isAfterTradingClose(new Date())) return; // 仅盘后；开盘前不取（上一交易日数据同源）
-    closingSnapshotFetchedFor = today;
     const holdings = getHoldings();
+    // ⚠️ 标记必须落在「真的取到数」之后：页面 setup 时列表还没回来，holdings 是空数组。
+    // 旧写法先写 closingSnapshotFetchedFor = today 再判空 → 空集合提前 return，
+    // 当天再也不会重试 ⇒ 盘后「当日盈亏」整列永远 `—`（用户 2026-12-21 23:00 实测）。
     if (holdings.length === 0) return;
+    closingSnapshotFetchedFor = today;
     const result = await calculateHoldingsValuation(holdings, getStaticPrice);
     if (token !== startToken) return; // 期间已 stop()/失活：丢弃过期结果
     items.value = result.items;
@@ -449,6 +452,11 @@ export function useRealtimeQuotes(
     // #2338：手动刷新也要受休市闸门管制，避免休市日手动点击仍发请求
     if (!(await canFetch())) {
       status.value = "closed";
+      // 盘后重试收盘快照（2026-12-21）：`start()` 在页面 setup 时跑，
+      // 那一刻消费方的列表还没回来（holdings 为空）⇒ 快照那次取不到数。
+      // 列表到位后这条路径会再调一次 manualRefresh，这里补一次机会，
+      // 否则「当日盈亏」整列要等用户手动再进一次页面才有值。
+      if (options?.fetchClosingSnapshot) void fetchClosingSnapshot(startToken);
       return;
     }
     await fetchAndUpdate();

@@ -462,6 +462,12 @@ export interface WatchlistItem {
   fund_max_drawdown_basis?: string | null; // current_tenure|prev_tenure|fixed_3y|insufficient
   fund_max_drawdown_window?: string | null; // 窗口描述（如「近3年」）
   fund_max_drawdown_as_of?: string | null; // 序列最后净值日（「截至」）
+  /**
+   * 基金小类名（`fund_types.name`，如「混合型-偏股」「指数型-股票」）。
+   * 与 `type_label`（资产大类「基金」）不是一回事——抽屉「基金信息 · 类型」要的是这一项
+   * （用户 2026-12-21 反馈「基金信息里类型又写个基金」）。仅 asset_type=fund 且名录命中时有值。
+   */
+  fund_type?: string | null;
   // ── 跨渠道关联（#1285 设计 §3.8）：数量角标 + 浮层明细 ──
   // link_type 两类：index_etf（指数↔场内 ETF）、etf_feeder（场内 ETF↔场外联接）。
   // 实测 akshare 无「跟踪标的」字段，关联靠名称匹配，落库口径覆盖率约 66.4%。

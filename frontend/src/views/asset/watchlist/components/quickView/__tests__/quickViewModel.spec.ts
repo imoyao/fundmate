@@ -99,10 +99,12 @@ describe("compositeMetaOf", () => {
     ).toBe("且慢");
   });
 
-  it("经理：取所属公司", () => {
+  // 2026-12-21 用户反馈：经理的所属公司在头部与「信息」分区各出现一次（显示两遍）。
+  // 改由「信息」分区承担它，头部不再重复 ⇒ compositeMeta 对经理返回空。
+  it("经理：头部不再重复所属公司（公司只在信息分区出现一次）", () => {
     expect(
       compositeMetaOf({ manager_company: "易方达" } as never, "manager")
-    ).toBe("易方达");
+    ).toBe("");
   });
 
   it("普通品类与空 item → 空串（不渲染第二行 meta）", () => {
@@ -155,7 +157,8 @@ describe("组合分层信息（逐项）", () => {
     expect(
       compositeMetaParts({ advisor_platform: "且慢" } as never, "portfolio")
     ).toEqual(["且慢"]);
-    expect(compositeMetaParts(item, "manager")).toEqual(["易方达"]);
+    // 经理头部不重复所属公司（见上一条用例）
+    expect(compositeMetaParts(item, "manager")).toEqual([]);
     // 拼好的串仍与逐项一致（既有调用方按串消费）
     expect(compositeMetaOf(item, "portfolio")).toBe("且慢 · 张三 · 股债平衡");
     expect(compositeMetaParts(null, "portfolio")).toEqual([]);

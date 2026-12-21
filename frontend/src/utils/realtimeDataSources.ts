@@ -48,6 +48,8 @@ interface ValuationLastPayload {
     GZTIME?: string;
     NAV?: string;
     PDATE?: string;
+    /** 已公布净值的日涨跌（%）：净值公布后 GSZ/GSZZL 会变成 null，这是唯一涨幅来源 */
+    NAVCHGRT?: string | number | null;
   }>;
 }
 
@@ -238,17 +240,25 @@ async function fetchTiantian(code: string): Promise<Quote | null> {
       globalSlot().jsonpgz = (data: TiantianFundGzPayload | null) => {
         cleanup();
         tiantianQueue = null; // 释放队列
-        if (data && data.fundcode && data.gsz) {
+        if (data && data.fundcode && (data.gsz || data.dwjz)) {
           // dwjz = 最近一个已确认交易日的单位净值；jzrq = 该净值日期。
           // 基金净值公布后 jzrq 会推到当天，dwjz 随之变成当日确认净值——
           // 这正是「净值已更新」的信号（见 quoteStatus.isConfirmedQuote）。
           const prevNav = parseFloat(data.dwjz ?? "");
           const officialPrice = !isNaN(prevNav) && prevNav > 0 ? prevNav : null;
+          const gsz = parseFloat(data.gsz ?? "");
+          // 净值公布后源端会把 gsz 清成 null，只剩 dwjz（= 今日确认净值）。
+          // 只认 gsz 的话这只基金会被判「取不到」，盘后「当日盈亏」就是空白。
+          const price = !isNaN(gsz) && gsz > 0 ? gsz : (officialPrice ?? NaN);
+          if (!isFinite(price)) {
+            resolve(null);
+            return;
+          }
           const gzTime = data.gztime || "";
           resolve({
             symbol: code,
             type: "fund",
-            currentPrice: parseFloat(data.gsz),
+            currentPrice: price,
             changePct: parseFloat(data.gszzl || "0"),
             prevClose: officialPrice ?? undefined,
             updateTime: gzTime,
@@ -450,7 +460,7 @@ export async function fetchFundValuationLastBatch(
         new Promise<void>(resolve => {
           const fcodes = batch.join(",");
           const cb = "__ttjjVal" + Math.random().toString(36).slice(2);
-          const url = `https://fundcomapi.tiantianfunds.com/mm/newCore/FundValuationLast?FCODES=${fcodes}&FIELDS=FCODE,SHORTNAME,GSZZL,GZTIME,GSZ,NAV,PDATE&_=${Date.now()}`;
+          const url = `https://fundcomapi.tiantianfunds.com/mm/newCore/FundValuationLast?FCODES=${fcodes}&FIELDS=FCODE,SHORTNAME,GSZZL,GZTIME,GSZ,NAV,PDATE,NAVCHGRT&_=${Date.now()}`;
           const script = document.createElement("script");
           const timeoutId = setTimeout(() => {
             cleanup();
@@ -472,21 +482,36 @@ export async function fetchFundValuationLastBatch(
               const code = String(it.FCODE || "").toUpperCase();
               if (!code) continue;
               got.add(code);
-              const price = parseFloat(it.GSZ ?? "");
-              const changePct = parseFloat(it.GSZZL ?? "");
-              // NAV = 上一确认日单位净值（请求 FIELDS 里本来就带着，此前解析时丢掉了）；
-              // PDATE = 该净值日期。净值公布后 PDATE 推到当天 → 当日确认净值信号。
-              const prevNav = parseFloat(it.NAV ?? "");
-              const officialPrice =
-                !isNaN(prevNav) && prevNav > 0 ? prevNav : null;
-              if (!isNaN(price)) {
+              const gsz = parseFloat(String(it.GSZ ?? ""));
+              const gszzl = parseFloat(String(it.GSZZL ?? ""));
+              // NAV = 已公布单位净值（披露后即为**今日**净值）；PDATE = 该净值日期。
+              const nav = parseFloat(String(it.NAV ?? ""));
+              const navchg = parseFloat(String(it.NAVCHGRT ?? ""));
+              const officialPrice = !isNaN(nav) && nav > 0 ? nav : null;
+              // ⚠️ 净值公布后源端把 GSZ / GSZZL 清成 null，只剩 NAV + NAVCHGRT。
+              // 旧实现只认 GSZ，于是**盘后所有基金都被判成「没取到」**→ 进 missing 降级
+              // 通道 → 降级上限 50 只、每只还要打一次已下线的 fundgz → 几百只基金
+              // 大面积拿不到行情 ⇒ 自选页「当日盈亏」列盘后整列 `--`
+              // （用户 2026-12-21 23:00 实测：股票有、基金全空）。
+              // 故：GSZ 缺失时回落 NAV（确认价），涨跌幅回落 NAVCHGRT。
+              const price = !isNaN(gsz) && gsz > 0 ? gsz : officialPrice;
+              if (price != null) {
+                const changePct = !isNaN(gszzl)
+                  ? gszzl
+                  : !isNaN(navchg)
+                    ? navchg
+                    : 0;
                 result.set(code, {
                   symbol: code,
                   type: "fund",
                   currentPrice: price,
-                  changePct: !isNaN(changePct) ? changePct : 0,
+                  changePct,
                   prevClose: officialPrice ?? undefined,
-                  updateTime: it.GZTIME || formatDate(new Date()) + " 00:00",
+                  updateTime:
+                    it.GZTIME ||
+                    (it.PDATE
+                      ? `${it.PDATE} 00:00`
+                      : formatDate(new Date()) + " 00:00"),
                   source: "tiantian-batch",
                   name: it.SHORTNAME,
                   officialPrice,

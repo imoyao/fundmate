@@ -69,7 +69,9 @@ export function compositeMetaParts(
     ].filter((v): v is string => !!v);
   }
   if (normalizeAssetType(assetType) === "manager") {
-    return item.manager_company ? [item.manager_company] : [];
+    // 经理的「所属基金公司」不再贴在名称旁：抽屉里已有独立的信息分区展示它，
+    // 同一句话出现两遍（用户 2026-12-21 反馈）。头部留给身份，公司留给「信息」区块。
+    return [];
   }
   return [];
 }

@@ -15,7 +15,11 @@ import { useQuickViewAlert } from "./useQuickViewAlert";
  */
 defineOptions({ name: "QuickViewAlertSection" });
 
-const props = defineProps<{ item: WatchlistItem | null }>();
+const props = defineProps<{
+  item: WatchlistItem | null;
+  /** 抽屉打开时是否自动展开（操作列「设置提醒」入口） */
+  autoExpand?: boolean;
+}>();
 const router = useRouter();
 
 const {
@@ -32,7 +36,7 @@ const {
   toggleExpanded,
   save,
   onSettingsSaved
-} = useQuickViewAlert(toRef(props, "item"));
+} = useQuickViewAlert(toRef(props, "item"), () => !!props.autoExpand);
 
 /** 家庭默认设置弹窗属于本区块的 UI 状态，不进 composable */
 const settingsVisible = ref(false);
@@ -56,6 +60,7 @@ function goAlertCenter() {
         v-if="canAlert && detail"
         text
         size="small"
+        class="wqa-action-btn"
         :aria-label="expanded ? '收起提醒设置' : '展开提醒设置'"
         @click="toggleExpanded"
       >
@@ -183,6 +188,25 @@ function goAlertCenter() {
 
 .wqa-summary--off {
   color: var(--text-tertiary-ink);
+}
+
+/* 区块动作「调整 / 收起」：原来与提醒摘要同色同形，看不出是个可点的按钮
+   （用户 2026-12-21 反馈）。给一层胶囊包边：--bg-soft 底 + 1px 描边 + 圆角 pill，
+   与静态文字区分开，同时仍低于主按钮一档（它不是主操作）。 */
+.wqa-action-btn {
+  height: 22px;
+  padding: 0 var(--space-2);
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+  background: var(--bg-soft);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+}
+
+.wqa-action-btn:hover,
+.wqa-action-btn:focus-visible {
+  color: var(--text-primary);
+  background: var(--bg-subtle);
 }
 
 .wqa-body {

@@ -1755,6 +1755,81 @@ class TestBondAdjustDisplayFields:
         assert row['bond_adjust_count'] == 3
 
 
+class TestDisplayDateIsoFormat:
+    """展示日期字段必须下发 **ISO 字符串**，不是 Flask 默认的 RFC1123。
+
+    用户 2026-12-21 反馈：抽屉「最大回撤」下面的「截至」显示成
+    `Fri, 18 Sep 2026 00:00:00 GMT`——Schema 里 `fund_max_drawdown_as_of` /
+    `index_valuation_date` 是 `Optional[date]`，enrich 直接塞 date 对象，
+    jsonify 按 HTTP-date 序列化。相同症状也会出现在指数估值日上。
+    """
+
+    def test_fund_drawdown_as_of_is_iso_string(self, client, db):
+        from app.domains.funds.models import DailyWorth, Fund
+
+        db.add(Fund(fund_code='110011', name='易方达中小盘'))
+        db.flush()
+        today = date.today()
+        # 造 70 个净值点满足 DRAWDOWN_MIN_SAMPLES + 制造一次回撤
+        for i in range(70):
+            nav = 2.0 if i < 60 else 1.6
+            db.add(DailyWorth(fund_code='110011', date=today - timedelta(days=70 - i), unit_nav=nav, acc_nav=nav))
+        db.add(WatchlistItem(symbol='110011', market='CN', asset_type='fund', venue='OTC', status='WATCHING'))
+        db.commit()
+
+        body = _get(client, '/api/watchlist/items/', {'page': 1, 'per_page': 20}).get_json()
+        row = next(d for d in body['data'] if d['symbol'] == '110011')
+        as_of = row['fund_max_drawdown_as_of']
+        assert as_of is not None
+        # 形如 2026-12-21，不是 "Mon, 21 Dec 2026 00:00:00 GMT"
+        assert len(as_of) == 10 and as_of[4] == '-' and as_of[7] == '-'
+
+    def test_index_valuation_date_is_iso_string(self, client, db):
+        from app.domains.indices.models import IndexValuation
+
+        db.add(
+            IndexValuation(
+                index_code='000300',
+                trade_date=date(2026, 9, 18),
+                pe_1=12.4,
+                pe_2=12.8,
+                dividend_yield_1=2.31,
+            )
+        )
+        db.add(WatchlistItem(symbol='SH000300', market='SH', asset_type='index', status='WATCHING'))
+        db.commit()
+
+        body = _get(client, '/api/watchlist/items/', {'page': 1, 'per_page': 20}).get_json()
+        row = next(d for d in body['data'] if d['symbol'] == 'SH000300')
+        assert row['index_valuation_date'] == '2026-09-18'
+
+
+class TestFundTypeLabel:
+    """抽屉「基金信息 · 类型」要的是**基金小类**（混合型/指数型…），不是资产大类「基金」。"""
+
+    def test_fund_type_from_fund_types_table(self, client, db):
+        from app.domains.funds.models import Fund, FundType
+
+        db.add(FundType(id=9001, name='混合型-偏股'))
+        db.flush()
+        db.add(Fund(fund_code='023887', name='永赢北证50成份指数发起C', fund_type_id=9001))
+        db.add(WatchlistItem(symbol='023887', market='CN', asset_type='fund', venue='OTC', status='WATCHING'))
+        db.commit()
+
+        body = _get(client, '/api/watchlist/items/', {'page': 1, 'per_page': 20}).get_json()
+        row = next(d for d in body['data'] if d['symbol'] == '023887')
+        assert row['fund_type'] == '混合型-偏股'
+        # 资产大类仍是「基金」（不动既有字段语义）
+        assert row['type_label'] == '基金'
+
+    def test_fund_type_null_when_not_in_funds_catalog(self, client, db):
+        db.add(WatchlistItem(symbol='999999', market='CN', asset_type='fund', venue='OTC', status='WATCHING'))
+        db.commit()
+        body = _get(client, '/api/watchlist/items/', {'page': 1, 'per_page': 20}).get_json()
+        row = next(d for d in body['data'] if d['symbol'] == '999999')
+        assert row['fund_type'] is None
+
+
 class TestApplyUserSort:
     """apply_user_sort：白名单校验 / 置顶前置 / None 恒排末尾 / 派生列现算"""
 
@@ -2007,6 +2082,35 @@ class TestTrends:
         resp = _get(client, '/api/watchlist/trends/', {'symbols': ''})
         assert resp.status_code == 200
         assert resp.get_json()['data'] == {}
+
+    def test_trends_bare_fund_code_series(self, client, db):
+        """#1864：场外基金 symbol 在自选里是**裸 6 位码**（不带 `OF.`），走势必须给得出。
+
+        旧实现只认 `OF.xxxxxx` 前缀 ⇒ 场外基金走势列恒 `--`（用户 2026-12-21 反馈）。
+        口径与详情页走势一致：**累计净值优先**（单位净值在分红除息日跳空，画出来像暴跌）。
+        """
+        from app.domains.funds.models import DailyWorth, Fund
+
+        db.add(Fund(fund_code='118001', name='易方达亚洲精选'))
+        db.flush()
+        today = date.today()
+        db.add_all(
+            [
+                DailyWorth(fund_code='118001', date=today - timedelta(days=2), unit_nav=1.0, acc_nav=1.5),
+                DailyWorth(fund_code='118001', date=today - timedelta(days=1), unit_nav=1.1, acc_nav=1.6),
+            ]
+        )
+        db.commit()
+
+        resp = _get(client, '/api/watchlist/trends/', {'symbols': '118001', 'days': 90})
+        assert resp.status_code == 200
+        data = resp.get_json()['data']
+        # 裸码即返回键（与 row.symbol 一致），且取的是 acc_nav
+        assert data.get('118001') == [1.5, 1.6]
+
+        # 兼容历史 `OF.xxxxxx` 形态：键仍按传入形态回
+        resp2 = _get(client, '/api/watchlist/trends/', {'symbols': 'OF.118001', 'days': 90})
+        assert resp2.get_json()['data'].get('OF.118001') == [1.5, 1.6]
 
 
 class TestNameSnapshot:

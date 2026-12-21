@@ -22,7 +22,7 @@
     :meta="metaParts"
     :detail-available="detailOpenable"
     :detail-hint="detailOpenable ? '看历史曲线与交易记录' : '该品类暂无详情页'"
-    :disclaimer="PRODUCT_DISCLAIMER"
+    :disclaimer="disclaimer"
     :instant-close="instantClose"
     :switch-index="switchIndex"
     :switch-total="switchTotal"
@@ -31,9 +31,26 @@
     @prev="onSwitch(-1)"
     @next="onSwitch(1)"
   >
+    <!-- 头部标签：自管元数据（定投/核心仓…）上提到头部，不再与备注末行的分组/日期同色混排 -->
+    <template v-if="tagChips.length" #tags>
+      <span
+        v-for="chip in tagChips"
+        :key="chip.id"
+        class="pd-tag"
+        :style="{
+          backgroundColor: chip.bg,
+          borderColor: chip.border
+        }"
+        >{{ chip.name }}</span
+      >
+    </template>
+
     <!-- 锚点：有价格给最新价 + 涨跌幅副行，组合给组合净值；两者都不可得则不传 anchor -->
     <template v-if="anchorKind" #anchor>
       <template v-if="anchorKind === 'price'">
+        <!-- 两个裸数字（净值 + 涨跌幅）没有文字说明，读者分不清哪个是净值、哪个是当日涨跌
+             （2026-12-21 用户反馈）。两处各挂一行 13px 字段名，数字仍然保持主次。 -->
+        <span class="pd-anchor__label">最新价</span>
         <MoneyDisplay
           :value="item?.current_price"
           :precision="precision"
@@ -42,6 +59,7 @@
           :auto-color="false"
         />
         <div class="pd-anchor__sub">
+          <span class="pd-anchor__field">当日涨跌</span>
           <RiseFallText
             v-if="hasChange"
             :value="item?.change_pct as number"
@@ -60,7 +78,7 @@
           :auto-color="false"
         />
         <div class="pd-anchor__sub">
-          <span>组合净值</span>
+          <span class="pd-anchor__field">组合净值</span>
           <span v-if="item?.advisor_nav_date"
             >截至 {{ item?.advisor_nav_date }}</span
           >
@@ -84,6 +102,13 @@
       :partition="partition"
     />
 
+    <!-- 基金经理：档案指标 + 代表作（公司只在「信息」分区出现一次，头部不再重复） -->
+    <QuickViewManagerSection
+      v-if="isManager"
+      :loading="managerLoading"
+      :profile="managerProfile"
+    />
+
     <QuickViewAdvisorSection v-if="isPortfolio" :item="item" />
 
     <QuickViewAdjustSection
@@ -92,12 +117,13 @@
       :error="detailError"
       :holdings-count="holdingsCount"
       :missing-count="missingCount"
-      :adjust-groups="adjustGroups"
+      :holdings-list="holdingsList"
+      :latest-adjust="latestAdjust"
       :is-qieman="isQieman"
     />
 
     <!-- 提醒放在备注之前：它是可执行项，备注是查阅项 -->
-    <QuickViewAlertSection :item="item" />
+    <QuickViewAlertSection :item="item" :auto-expand="autoExpandAlert" />
 
     <QuickViewNotesSection
       :item="item"
@@ -129,12 +155,13 @@ import {
   isHoldableType,
   isPortfolioType,
   isQiemanPlatform,
-  normalizeAssetType,
-  tagNamesText
+  normalizeAssetType
 } from "./quickView/quickViewModel";
 import { useQuickViewDetail } from "./quickView/useQuickViewDetail";
+import { useQuickViewManager } from "./quickView/useQuickViewManager";
 import QuickViewHoldingSection from "./quickView/QuickViewHoldingSection.vue";
 import QuickViewAdvisorSection from "./quickView/QuickViewAdvisorSection.vue";
+import QuickViewManagerSection from "./quickView/QuickViewManagerSection.vue";
 import QuickViewAdjustSection from "./quickView/QuickViewAdjustSection.vue";
 import QuickViewAlertSection from "./quickView/QuickViewAlertSection.vue";
 import QuickViewNotesSection from "./quickView/QuickViewNotesSection.vue";
@@ -151,6 +178,8 @@ const props = defineProps<{
   items?: WatchlistItem[];
   /** 实时估值引擎：今日估算只走它的 todayEstimateOf，不在抽屉里重算 */
   valuation?: ReturnType<typeof useWatchlistValuation>;
+  /** 由操作列「设置提醒」入口打开时为 true：直接展开提醒表单 */
+  autoExpandAlert?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -224,6 +253,7 @@ const assetType = computed(() => normalizeAssetType(props.item?.asset_type));
 const isHoldable = computed(() => isHoldableType(assetType.value));
 const isPortfolio = computed(() => isPortfolioType(assetType.value));
 const isQieman = computed(() => isQiemanPlatform(props.item?.advisor_platform));
+const isManager = computed(() => assetType.value === "manager");
 
 /** 数字层级第二档与品类分区：无持仓的品类由 kpiOf 提供该品类关键数 */
 const holding = computed(() => hasHolding(props.item));
@@ -253,6 +283,40 @@ const anchorKind = computed<"price" | "nav" | null>(() => {
   return null;
 });
 
+/**
+ * 头部标签 chips：`tag_ids` → 名称 + 颜色（数据色例外：标签色是用户数据，
+ * 缺失回退中性 token）。删掉的标签 id 直接跳过，不渲染空 chip。
+ */
+const tagChips = computed(() =>
+  (props.item?.tag_ids ?? []).flatMap(id => {
+    const tag = props.allTags?.find(t => t.id === id);
+    if (!tag?.name) return [];
+    const color = tag.color || "";
+    const isHex = color.startsWith("#");
+    return [
+      {
+        id,
+        name: tag.name,
+        bg: isHex ? `${color}1f` : "var(--bg-soft)",
+        border: isHex ? `${color}66` : "var(--border-default)"
+      }
+    ];
+  })
+);
+
+/**
+ * 免责声明**只在基金类抽屉显示**（fund / money_fund）。
+ *
+ * 那句「基金有风险，投资需谨慎……」本身是对的、也是合规必需（基金销售/展示的固定表述），
+ * 但挂在股票 / ETF / 可转债 / 指数 / 经理 / 投顾组合的抽屉里就答非所问——
+ * 用户 2026-12-21 反馈「每一个抽屉里面都显示这条消息，感觉还挺奇怪的」。
+ * 判据落在品类：这是「基金风险提示」，不是全站提示。
+ */
+const disclaimer = computed(() => {
+  const t = normalizeAssetType(props.item?.asset_type);
+  return t === "fund" || t === "money_fund" ? PRODUCT_DISCLAIMER : null;
+});
+
 /** 识别信息行：平台 · 主理人 · 策略（组合）/ 所属公司（经理） */
 const metaParts = computed(() =>
   compositeMetaParts(props.item, assetType.value)
@@ -262,12 +326,17 @@ const metaParts = computed(() =>
 const notesMeta = computed(() => {
   const it = props.item;
   const parts: string[] = [];
-  if (it?.created_at) parts.push(`已添加 ${formatDate(it.created_at)}`);
+  // 「已添加 YYYY-MM-DD」不再写在这里：同一件事已在「持有 · 添加自选日」出现，
+  // 抽屉里同一个日期出现两遍（用户 2026-12-21 反馈）；标签已上提到标注区。
   const group = groupNamesText(it?.group_names);
   if (group) parts.push(`所属分组 ${group}`);
-  const tags = tagNamesText(it?.tag_ids, props.allTags);
-  if (tags) parts.push(`标签 ${tags}`);
   return parts.join(" · ");
+});
+
+const { managerLoading, managerProfile } = useQuickViewManager({
+  open: () => props.modelValue,
+  symbol: () => props.item?.symbol ?? undefined,
+  isManager: () => isManager.value
 });
 
 const {
@@ -275,7 +344,8 @@ const {
   detailError,
   holdingsCount,
   missingCount,
-  adjustGroups
+  holdingsList,
+  latestAdjust
 } = useQuickViewDetail({
   open: () => props.modelValue,
   symbol: () => props.item?.symbol ?? undefined,

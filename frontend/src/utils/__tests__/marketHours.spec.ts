@@ -183,3 +183,40 @@ describe("轮询启动时序守卫（#2885，源码断言）", () => {
     ).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe("盘后收盘快照取数守卫（#1864，源码断言）", () => {
+  const quotesSrc = readSrc("../../composables/useRealtimeQuotes.ts");
+
+  /**
+   * 2026-12-21 用户实测（23:00，已收盘）：自选页「当日盈亏」整列空白，股票基金都没有。
+   * 根因：`fetchClosingSnapshot` 先把 `closingSnapshotFetchedFor = today` 写掉，
+   * 再判 `holdings.length === 0` 提前 return——而页面 setup 时列表还没回来，
+   * 空集合就把「当天已取过」的标记留在那儿，一整天不再重试。
+   * 判据：**标记必须写在「取到非空 holdings」之后**。
+   */
+  it("holdings 为空时不得提前写当天标记（写完再判空必红）", () => {
+    const fn = quotesSrc
+      .slice(
+        quotesSrc.indexOf("const fetchClosingSnapshot"),
+        quotesSrc.indexOf("const start = async")
+      )
+      // 去掉注释：注释里引用了旧写法（`closingSnapshotFetchedFor = today`），
+      // 不剥掉会把「说的是旧代码」误读成「代码还是旧写法」
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+    expect(fn).toContain("closingSnapshotFetchedFor = today");
+    expect(fn).toContain("holdings.length === 0");
+    // `holdings.length === 0` 的守卫必须出现在写标记之前
+    expect(fn.indexOf("holdings.length === 0")).toBeLessThan(
+      fn.indexOf("closingSnapshotFetchedFor = today")
+    );
+  });
+
+  it("休市分支的手动刷新要补一次快照机会（列表到位后才有 holdings）", () => {
+    const fn = quotesSrc.slice(
+      quotesSrc.indexOf("const manualRefresh"),
+      quotesSrc.indexOf("if (enabled.value) {")
+    );
+    expect(fn).toMatch(/fetchClosingSnapshot\(/);
+  });
+});

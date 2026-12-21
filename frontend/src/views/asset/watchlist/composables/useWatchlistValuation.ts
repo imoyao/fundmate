@@ -24,6 +24,9 @@ import {
   type DayPnlSummary
 } from "../dayPnl";
 
+/** 走势列取数窗口（天）：近 3 个月（用户 2026-12-21 定，不做设置项） */
+const TREND_WINDOW_DAYS = 90;
+
 type WatchlistData = ReturnType<typeof useWatchlistData>;
 
 /**
@@ -311,7 +314,9 @@ export function useWatchlistValuation(data: WatchlistData) {
       return;
     }
     try {
-      const res = await getWatchlistTrends(symbols);
+      // 走势窗口 90 天（近 3 个月）：用户 2026-12-21 明确「默认用近 3 个月的，不需要设置」。
+      // 场外基金（裸 6 位码）由后端 /trends/ 走 daily_worth 累计净值，场内走 price_history。
+      const res = await getWatchlistTrends(symbols, TREND_WINDOW_DAYS);
       trendMap.value = res.data ?? {};
     } catch {
       // 走势获取失败静默降级为 --（列渲染器对缺失数据的处理），不打断列表

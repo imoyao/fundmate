@@ -23,7 +23,12 @@ const emit = defineEmits<{
 <template>
   <DrawerSection title="备注">
     <template #action>
-      <el-button text size="small" @click="item && emit('edit-notes', item)">
+      <el-button
+        text
+        size="small"
+        class="wqv-action-btn"
+        @click="item && emit('edit-notes', item)"
+      >
         编辑
       </el-button>
     </template>
@@ -78,5 +83,23 @@ const emit = defineEmits<{
 
 .wqv-note__meta {
   margin-top: var(--space-2);
+}
+
+/* 区块动作「编辑」：与提醒区块的「调整」同一形态（胶囊 + 描边 + --bg-soft），
+   不再与正文同色同形（用户 2026-12-21 反馈）。 */
+.wqv-action-btn {
+  height: 22px;
+  padding: 0 var(--space-2);
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+  background: var(--bg-soft);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+}
+
+.wqv-action-btn:hover,
+.wqv-action-btn:focus-visible {
+  color: var(--text-primary);
+  background: var(--bg-subtle);
 }
 </style>

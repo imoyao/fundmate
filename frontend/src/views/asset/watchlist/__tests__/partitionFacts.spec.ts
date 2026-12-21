@@ -35,6 +35,7 @@ describe("速览抽屉品类信息矩阵", () => {
     const item = row({
       asset_type: "fund",
       type_label: "混合型",
+      fund_type: "混合型-偏股",
       fund_max_drawdown: -18.42,
       fund_max_drawdown_window: "近3年",
       fund_max_drawdown_as_of: "2026-09-18"
@@ -44,7 +45,7 @@ describe("速览抽屉品类信息矩阵", () => {
     expect(sections[0].title).toBe("基金信息");
     expect(sections[0].facts).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ label: "类型", value: "混合型" }),
+        expect.objectContaining({ label: "类型", value: "混合型-偏股" }),
         expect.objectContaining({
           label: "最大回撤",
           value: "-18.42%",
@@ -53,6 +54,28 @@ describe("速览抽屉品类信息矩阵", () => {
         expect.objectContaining({ label: "关联产品", value: "—" })
       ])
     );
+  });
+
+  // 2026-12-21 用户反馈：基金信息里「类型」写着「基金」（资产大类）零信息。
+  // 要的是基金小类；名录未收录时**不回落**大类「基金」，给 —（品类胶囊已在抽屉头部）。
+  it("类型优先基金小类，名录未收录时不给大类「基金」", () => {
+    const withSmallType = row({
+      asset_type: "fund",
+      type_label: "基金",
+      fund_type: "指数型-股票"
+    });
+    expect(
+      partitionsOf(withSmallType)[0].facts.find(f => f.label === "类型")?.value
+    ).toBe("指数型-股票");
+
+    const noSmallType = row({
+      asset_type: "fund",
+      type_label: "基金",
+      fund_max_drawdown: -9.1
+    });
+    expect(
+      partitionsOf(noSmallType)[0].facts.find(f => f.label === "类型")?.value
+    ).toBe("—");
   });
 
   it("未持仓可转债的 KPI 换成转股溢价率与到期税前收益", () => {

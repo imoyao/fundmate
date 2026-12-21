@@ -4,6 +4,7 @@ import {
   getAdvisorHoldings,
   type AdvisorAdjustGroup,
   type AdvisorAdjustsResult,
+  type AdvisorHoldingItem,
   type AdvisorHoldingsResult
 } from "@/api/funds";
 import { unwrap } from "./quickViewModel";
@@ -23,14 +24,18 @@ export function useQuickViewDetail(opts: {
   const detailError = ref("");
   const holdingsCount = ref(0);
   const missingCount = ref(0);
-  const adjustGroups = ref<AdvisorAdjustGroup[]>([]);
+  /** 成分基金列表（按占比降序）：抽屉要列出它们，不只给一个「N 只」计数 */
+  const holdingsList = ref<AdvisorHoldingItem[]>([]);
+  /** 最近一次调仓（`adjusts[0]`）：用户要「做一个最近的调仓就可以了，没有必要显示太多」 */
+  const latestAdjust = ref<AdvisorAdjustGroup | null>(null);
 
   async function loadDetail(symbol: string) {
     detailLoading.value = true;
     detailError.value = "";
     holdingsCount.value = 0;
     missingCount.value = 0;
-    adjustGroups.value = [];
+    holdingsList.value = [];
+    latestAdjust.value = null;
     try {
       const [hRes, aRes] = await Promise.all([
         getAdvisorHoldings(symbol),
@@ -40,9 +45,14 @@ export function useQuickViewDetail(opts: {
       const holdings = h?.holdings ?? [];
       holdingsCount.value = holdings.length;
       missingCount.value = holdings.filter(x => !x.in_local_db).length;
+      // 按当前占比降序：读者看的是「组合里有什么、各占多少」
+      holdingsList.value = [...holdings].sort(
+        (x, y) => (y.after_ratio ?? 0) - (x.after_ratio ?? 0)
+      );
 
       const a = unwrap<AdvisorAdjustsResult>(aRes);
-      adjustGroups.value = a?.adjusts ?? [];
+      // 只取最近一次调仓：历史调仓在详情页看，抽屉里给最近一次足够
+      latestAdjust.value = a?.adjusts?.[0] ?? null;
     } catch {
       detailError.value = "明细加载失败";
     } finally {
@@ -64,6 +74,7 @@ export function useQuickViewDetail(opts: {
     detailError,
     holdingsCount,
     missingCount,
-    adjustGroups
+    holdingsList,
+    latestAdjust
   };
 }
