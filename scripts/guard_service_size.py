@@ -927,7 +927,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-18 股票仓位接详情页（源 GitHub imoyao/fundmate#3700）：build_fund_profile
     # 增两个返回键（`equity_position` / `equity_position_period`）＋一行注释，实测
     # 171→174 / 70→73 / 14→15。纯接线增量（该列此前只写不读），不是放宽阈值。
-    "backend/app/services/fund_profile.py": {'lines': 174, 'max_func': 73, 'max_cc': 15},
+    # 2026-12-22 基金详情页补「本页基金是不是经理代表作」（#1864）：`_managers_of`
+    # 的 dict 拼装改列表推导、docstring 压两行，174→173（max_func / max_cc 未变）；
+    # 判据本体在 `services/manager/representative_fund.py`，本文件只调一次。
+    "backend/app/services/fund_profile.py": {'lines': 173, 'max_func': 73, 'max_cc': 15},
     "backend/app/services/fund_risk_metrics.py": {'lines': 795, 'max_func': 130, 'max_cc': 25},
     "backend/app/services/fund_risk_ranking.py": {'lines': 359, 'max_func': 84, 'max_cc': 16},
     # 2026-12-10 架构审计批次 5：投顾四个只读载荷（持仓 / 行业配置 / 历史快照 /
@@ -1113,7 +1116,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 路径改为 services/market/ 与 services/manager/，按 --report 实测回写，三项指标均未变。
     "backend/app/services/manager/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/manager/manager_code.py": {'lines': 68, 'max_func': 15, 'max_cc': 3},
-    "backend/app/services/manager/manager_holdings.py": {'lines': 357, 'max_func': 98, 'max_cc': 30},
+    # 2026-12-22 代表作口径统一（#1864）：代表作的「挑哪只」整体搬进
+    # services/manager/representative_fund.py 一份（`_pick_representative_fund`
+    # 68 行整段删除、manager_holdings 只留一次调用），357→306；
+    # max_func（_build_style_labels 98）/ max_cc（30）未变。收紧非放宽。
+    "backend/app/services/manager/manager_holdings.py": {'lines': 306, 'max_func': 98, 'max_cc': 30},
     "backend/app/services/manager/manager_profile.py": {'lines': 375, 'max_func': 104, 'max_cc': 16},
     "backend/app/services/manager/manager_style.py": {'lines': 225, 'max_func': 40, 'max_cc': 8},
     "backend/app/services/market/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},

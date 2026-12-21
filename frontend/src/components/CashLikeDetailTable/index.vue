@@ -103,10 +103,11 @@
         <span class="cash-like-footer__value">
           <MoneyDisplay :value="total" :show-sign="false" />
         </span>
-        <span class="cash-like-footer__hint">
-          在途本金 = 买入 −
-          已回款（不含收益）；按流水净额记账，金额已计入总资产，此处不重复加总
-        </span>
+        <BasisTip
+          class="cash-like-footer__hint"
+          text="在途本金尚未回款部分（买入 − 已回款，不含收益）；已计入总资产，此处不重复加总。"
+          aria-label="在途本金口径说明"
+        />
       </div>
     </template>
   </el-table>
@@ -115,6 +116,7 @@
 <script setup lang="ts">
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
+import BasisTip from "@/components/BasisTip/index.vue";
 import { TABLE_CELL_STYLE, TABLE_HEADER_STYLE } from "@/constants/tableStyles";
 import type { CashLikeDetailRow } from "./types";
 

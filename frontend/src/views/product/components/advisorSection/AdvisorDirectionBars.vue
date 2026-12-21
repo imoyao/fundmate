@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { AdvisorStyleCompareResult } from "@/api/funds";
+import BasisTip from "@/components/BasisTip/index.vue";
 import {
   BIG_DIFF_PP,
   barScaleOf,
@@ -60,7 +61,8 @@ function widthOf(value: number): string {
       <template v-if="coveragePct != null">
         · 覆盖 {{ coveragePct.toFixed(1) }}%
       </template>
-      · 差 = 我 − 组合
+
+      <BasisTip text="差 = 我的持仓占比 − 组合占比" aria-label="差口径说明" />
     </span>
   </div>
 

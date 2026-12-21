@@ -420,7 +420,7 @@
 | 组件 | 路径 | 一句话职责 |
 |------|------|-----------|
 | `SectionHeader` | `components/SectionHeader` | 区块统一标题行（标题 + 信息图标 + 右侧操作槽） |
-| `MetricCard` | `components/MetricCard` | 单指标卡（标题 → 大数字 + 单位 + 等级标签 → 副文案） |
+| `MetricCard` | `components/MetricCard` | 单指标卡（标题[+口径问号] → 大数字 + 单位 + 等级标签 → 副文案） |
 | `MetricGrid` | `components/MetricGrid` | 指标网格容器（auto-fit 栅格等宽分列，末行留空不拉伸） |
 | `TemperatureGaugeCard` | `components/TemperatureGaugeCard` | 温度环形卡（探市 / 温度计 / 达报三页复用，纯 SVG） |
 | `TemperatureContextCard` | `components/TemperatureContextCard` | 温度上下文解读卡（等级 + 恐惧贪婪 + 短中长期） |
@@ -791,6 +791,40 @@ sessionStorage，其生命周期仅单标签页会话，重启浏览器 / 新开
 - **按句分行**：口径说明天然一句一个意思，切成分行等于免费得到几个小标题；切分只在括号 / 引号**外**的 `。` 处发生（`splitTipSentences`）。
 - **结构化内容仍走插槽**：口径 + 图例这类多段落富内容用 `SectionHeader` 的 `#info` 插槽（自带 `rich-tip`），字符串路径只管「一段话」。
 - 已知边界：升格后的说明卡仍是 hover 气泡——不可选中复制、触屏不可达。内容若需要被引用（公式、口径全文），应当落到页面正文或文档，而不是继续加长气泡。
+
+#### 口径说明放哪儿：问号悬停，不进页面正文（2026-12-21，源 CNB #1864）  <!-- cross-repo-ref-allow -->
+
+> owner 原话：「不要解释性文字，用问号给一句简单解释就好……现在页面上有好多文字提示，
+> 完全没有必要」。
+
+**判据**：一条说明**该不该出现在页面正文**，只问一句——**离开它这个数字会被误读吗**？
+
+| 形态 | 去哪儿 | 例子 |
+|---|---|---|
+| 数字本身的语义已自解释 | **什么都不写** | 「管理规模 258.64 亿」不需要解释 |
+| 会被误读（口径 / 窗口 / 来源不同） | 标题旁问号，`el-tooltip` 悬停一句 | 最佳回报是**累计**、任职年化是**几何**、从业年限取哪个窗口 |
+| 关系到的是一次操作（不可逆 / 有代价） | 页面正文，一句 | 「清仓」确认框 |
+
+- 载体：`MetricCard` 的 `tip`（问号，`ep:question-filled`，`cursor: help`，键盘可聚焦）；
+  区块级用 `SectionHeader` 的 `info`（载体按文案长度自动选，见上节）。
+- 问号**配色**跟 `SectionHeader.__info` 同基线：`--text-tertiary-ink`（白底 5.34:1）。
+  `--text-tertiary`（3.69:1）只够图形级 3:1，同一枚问号别两种深浅。
+- 问号 tooltip 的 `trigger` 要显式带 `focus`（`EP 2.14` 默认只有 `hover`）：口径只靠
+  悬停承载时，键盘用户拿不到就等于没有。写法 `:trigger="['hover', 'focus']"`。
+- **副文案只留事实**（更新时间、「在任 3 只」这类），**不留口径解释**
+  ——「现任基金中最高 / 分年度收益派生 · 窗口见下 / 现任基金合计 · 见基行事」这类
+  已全部移进 `tip`（`ManagerIdentity.vue`）。
+- 后端仍**必须**下发口径原文（`basis`）：它是问号里那句话的**唯一文案源**，
+  前端不得自拟一份平行口径。基金详情页的经理条目同样带 `representative_basis`
+  （与 `representative.basis` 同一份 `BASIS`），「代表作」小标的悬停读它——不读前端常量。
+- **机器判据**：`scripts/guard_inline_formula_copy.py`（并入 `ci.yml` 的 `scripts_test`，
+  阻断）扫 `<template>` 的**可见文本**，出现「等式 + 运算符」的汉字片段即红；
+  悬停插槽（`BasisTip` / `el-tooltip`）、`title` / `aria-label`、注释全部放行。
+  回归网 `scripts/tests/guard_inline_formula_copy.test.js`（9 条，含 2 条变异探针）。
+- **两类分界**：数字的**时效与出处**（「最新基准日 2026-10-09」「数据来源：见基行事 · 截至 …」）
+  是真信息，留在页面上；**公式**（`A = B + C`）、机制解释（「可撤销」「写日志」「按什么口径派生」、
+  「买入为什么显示 —」）进悬停。
+- **写卡 / 写 PR 时的自问**：这句字删掉，用户还能不能看懂这个数？能 → 删（或挂问号）。
 
 ### Table（el-table）
 

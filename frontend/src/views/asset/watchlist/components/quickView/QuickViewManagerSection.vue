@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { Icon as IconifyIconOffline } from "@iconify/vue";
 import DrawerSection from "@/components/ProductDrawer/DrawerSection.vue";
 import type { ManagerProfileResult } from "@/api/products/manager";
+import { representativeAnnualizedText } from "@/views/product/components/mgrSection/mgrModel";
 
 /**
  * 基金经理速览的「代表作 / 年化」（#1864）。
@@ -18,13 +20,15 @@ const props = defineProps<{
   profile: ManagerProfileResult | null;
 }>();
 
-/** 代表作：优先 is_classic，缺失时取在任基金（封面口径不依赖 is_classic，实测该标记覆盖低） */
-const funds = computed(() => {
-  const list = props.profile?.funds ?? [];
-  const classic = list.filter(f => f.is_classic);
-  const source = classic.length ? classic : list.filter(f => f.is_active);
-  return source.slice(0, 5);
-});
+/**
+ * 代表作**取后端口径**（#1864）：`manager-profile.representative` 一份，
+ * 与经理详情页 / 重仓区同一只——前端不再自己挑（旧实现按 `is_classic` → 在任
+ * 列表取前 5 只，和详情页可能给出两只不同的「代表作」）。
+ */
+const representative = computed(() => props.profile?.representative ?? null);
+const repAnnualized = computed(() =>
+  representativeAnnualizedText(representative.value?.annualized_return ?? null)
+);
 
 const annualized = computed(() => {
   const raw = props.profile?.fof_tenure_annualized;
@@ -35,7 +39,9 @@ const tenure = computed(() => props.profile?.tenure_display?.text ?? null);
 
 const hasContent = computed(
   () =>
-    funds.value.length > 0 || annualized.value != null || tenure.value != null
+    representative.value != null ||
+    annualized.value != null ||
+    tenure.value != null
 );
 
 function signedPct(v: number): string {
@@ -61,16 +67,30 @@ function signedPct(v: number): string {
             {{ signedPct(annualized) }}
           </dd>
         </div>
-        <div v-if="funds.length" class="pd-row">
-          <dt class="pd-row__label">代表基金</dt>
-          <dd class="pd-row__value">
-            <span
-              v-for="f in funds"
-              :key="f.fund_code"
-              class="qvm-fund"
-              :title="f.name"
-              >{{ f.name }}</span
+        <div v-if="representative" class="pd-row">
+          <dt class="pd-row__label">
+            代表作
+            <!-- 口径原文只进悬停：用户明确说过页面上的解释性文字太多（#1864） -->
+            <el-tooltip
+              :content="representative.basis"
+              placement="top"
+              :trigger="['hover', 'focus']"
             >
+              <span
+                class="qvm-tip"
+                tabindex="0"
+                role="img"
+                :aria-label="representative.basis"
+              >
+                <IconifyIconOffline icon="ep:question-filled" />
+              </span>
+            </el-tooltip>
+          </dt>
+          <dd class="pd-row__value">
+            <span class="qvm-fund">{{ representative.fund_name }}</span>
+            <span v-if="repAnnualized" class="qvm-rep-ann">
+              任期年化 {{ repAnnualized }}
+            </span>
           </dd>
         </div>
       </dl>
@@ -91,6 +111,28 @@ function signedPct(v: number): string {
   display: inline-block;
   margin-right: var(--space-2);
   color: var(--text-secondary);
+}
+
+.qvm-rep-ann {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.qvm-tip {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  font-size: var(--text-label);
+
+  /* 同 SectionHeader.__info 的问号基线（--text-tertiary-ink） */
+  color: var(--text-tertiary-ink);
+  cursor: help;
+
+  &:focus-visible {
+    outline: 2px solid var(--brand-700);
+    outline-offset: 2px;
+    border-radius: 50%;
+  }
 }
 
 .pd-row {

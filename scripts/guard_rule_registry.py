@@ -349,6 +349,13 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
         'tests': 'scripts/tests/guard_a11y_interaction.test.js',
         'covered': '只认三类可机械识别形态；键盘陷阱、焦点顺序测不出',
     },
+    'scripts/guard_inline_formula_copy.py': {
+        'rule': '页面上不许常驻「公式式解释文字」（A = B + C 这类），只留数字与标签 + 问号悬停',
+        'runner': 'ci',
+        'tests': 'scripts/tests/guard_inline_formula_copy.test.js',
+        'covered': '只判「可见文本里的等式 + 运算符」；纯文字解释（非公式）判不出，由 review 看。'
+        '悬停插槽 / title / aria-label / 注释全放行（那些本来就是悬停文案）',
+    },
     'scripts/guard_control_clip.py': {
         'rule': '容器不得裁切控件 / 不得用 padding 撑热区',
         'runner': 'ci',

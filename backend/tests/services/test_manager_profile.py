@@ -20,7 +20,7 @@
 """
 
 from contextlib import closing
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from sqlalchemy.exc import IntegrityError
@@ -433,3 +433,236 @@ def test_fund_without_tenure_rows_still_listed():
     assert item['start_date'] is None
     assert item['end_date'] is None
     assert data['fund_count'] == 1, '没有任期行不等于没有任职基金'
+
+
+# ---------------------------------------------------------------------------
+# 代表作（#1864 · owner 2026-12-21 拍板的四条口径）
+# ---------------------------------------------------------------------------
+
+
+def _seed_variety(name):
+    """基金大类（`fund_varieties`）幂等种子；返回 id。"""
+    from app.domains.funds.models import FundVariety
+
+    with closing(market_session_factory()()) as db:
+        row = db.query(FundVariety).filter(FundVariety.name == name).first()
+        if row is None:
+            row = FundVariety(name=name)
+            db.add(row)
+            db.commit()
+        return row.id
+
+
+def _seed_fund_typed(fund_code, name, variety_name):
+    """按大类落一只基金（代表作判据要吃 `fund_varieties.name` 判权益/债）。"""
+    fid = _seed_fund(fund_code, name)
+    with closing(market_session_factory()()) as db:
+        fund = db.query(Fund).filter(Fund.id == fid).first()
+        fund.fund_variety_id = _seed_variety(variety_name)
+        db.commit()
+    return fid
+
+
+def _seed_nav(fund_code, points):
+    """写入若干净值点（幂等；`daily_worth` 唯一键 fund_code+date）。"""
+    from app.domains.funds.models import DailyWorth
+
+    with closing(market_session_factory()()) as db:
+        for day, unit_nav in points:
+            exists = db.query(DailyWorth).filter(DailyWorth.fund_code == fund_code, DailyWorth.date == day).first()
+            if exists is None:
+                db.add(DailyWorth(fund_code=fund_code, date=day, unit_nav=unit_nav, acc_nav=unit_nav))
+        db.commit()
+
+
+def test_representative_null_when_no_eligible_tenure():
+    """**无合格在任段 ⇒ representative 为 None**（不硬凑一只、不给空壳 dict）。
+
+    库内任期只对目标池回填（稀疏）——拿不到输入时应诚实空缺，由前端不渲染该格，
+    而不是退回「关联行第一只」让它冒充代表作。
+    """
+    _seed_manager('rp0001', '无任期代表作经理')
+    _seed_fund('9R0001', '无任期代表作基金')
+    _link('rp0001', '9R0001')
+
+    with closing(market_session_factory()()) as db:
+        data = build_manager_profile(db, 'rp0001')
+
+    assert data['representative'] is None
+
+
+def test_representative_carries_type_tenure_days_and_basis():
+    """代表作出参：代码/名称/类型/任期天数/年化/共管标记/**口径原文**齐备。
+
+    `basis` 必须随值下发——前端只把它放进问号悬停（owner：不要页面上的解释文字）。
+    """
+    _seed_manager('rp0002', '代表作字段经理')
+    _seed_fund_typed('9R0002', '代表作股票基金', '股票型')
+    _link('rp0002', '9R0002')
+    _seed_tenure('rp0002', '9R0002', date(2023, 1, 1), None, current=True)
+    _seed_nav('9R0002', [(date(2023, 1, 3), 1.0), (date(2024, 1, 3), 1.1), (date(2025, 1, 3), 1.21)])
+
+    with closing(market_session_factory()()) as db:
+        rep = build_manager_profile(db, 'rp0002')['representative']
+
+    assert rep['fund_code'] == '9R0002'
+    assert rep['fund_name'] == '代表作股票基金'
+    assert rep['fund_type'] == '股票型'
+    assert rep['start_date'] == '2023-01-01'
+    assert rep['tenure_days'] >= 365
+    # 两年从 1.0 到 1.21 ⇒ 年化约 10%（口径：末/初 ^ (365/覆盖天数) − 1）
+    assert rep['annualized_return'] == pytest.approx(0.1, abs=0.01)
+    assert rep['is_co_managed'] is False
+    assert '在任满 1 年' in rep['basis']
+
+
+def test_representative_prefers_equity_over_bond():
+    """同一位经理同时管股票型与债券型 ⇒ 给权益那只（即使债基年化更高）。"""
+    _seed_manager('rp0003', '股债双管经理')
+    _seed_fund_typed('9R0003', '债券专家', '债券型')
+    _seed_fund_typed('9R0004', '股票专家', '股票型')
+    _link('rp0003', '9R0003')
+    _link('rp0003', '9R0004')
+    _seed_tenure('rp0003', '9R0003', date(2022, 1, 1), None, current=True)
+    _seed_tenure('rp0003', '9R0004', date(2022, 1, 1), None, current=True)
+    # 债基年化明显更高（1.0 → 1.6 / 3 年），股票型只有 1.0 → 1.2
+    _seed_nav('9R0003', [(date(2022, 1, 4), 1.0), (date(2025, 1, 4), 1.6)])
+    _seed_nav('9R0004', [(date(2022, 1, 4), 1.0), (date(2025, 1, 4), 1.2)])
+
+    with closing(market_session_factory()()) as db:
+        rep = build_manager_profile(db, 'rp0003')['representative']
+
+    assert rep['fund_code'] == '9R0004', '权益类优先：债基年化再高也不抢这一格'
+
+
+def test_representative_marks_co_managed():
+    """当前时点在任经理 > 1 ⇒ `is_co_managed=True`（共管偏好阈值的输入）。"""
+    _seed_manager('rp0004', '共管甲经理')
+    _seed_manager('rp0005', '共管乙经理')
+    _seed_fund_typed('9R0005', '共管基金', '混合型')
+    _link('rp0004', '9R0005')
+    _link('rp0005', '9R0005')
+    _seed_tenure('rp0004', '9R0005', date(2022, 1, 1), None, current=True)
+    _seed_tenure('rp0005', '9R0005', date(2024, 1, 1), None, current=True)
+    _seed_nav('9R0005', [(date(2022, 1, 4), 1.0), (date(2025, 1, 4), 1.2)])
+
+    with closing(market_session_factory()()) as db:
+        rep = build_manager_profile(db, 'rp0004')['representative']
+
+    assert rep['is_co_managed'] is True
+
+
+def test_holdings_and_profile_pick_the_same_representative():
+    """**唯一判据**：``manager-holdings`` 与 ``manager-profile`` 必须是同一只。
+
+    这是 #1864 最该钉的一件事——此前两处各写一套（一处年化最高、一处任期最长），
+    同一经理在界面上出现两只互相矛盾的代表作（实测张坤 → 110011）。
+    """
+    from app.domains.funds.models import FundHolding
+
+    _seed_manager('rp0006', '一致经理')
+    _seed_fund_typed('9R0006', '长任期低年化', '股票型')
+    _seed_fund_typed('9R0007', '短任期高年化', '股票型')
+    _link('rp0006', '9R0006')
+    _link('rp0006', '9R0007')
+    _seed_tenure('rp0006', '9R0006', date(2016, 1, 1), None, current=True)
+    _seed_tenure('rp0006', '9R0007', date(2023, 1, 1), None, current=True)
+    _seed_nav('9R0006', [(date(2016, 1, 4), 1.0), (date(2025, 1, 4), 1.3)])
+    _seed_nav('9R0007', [(date(2023, 1, 4), 1.0), (date(2025, 1, 4), 1.5)])
+    for code in ('9R0006', '9R0007'):
+        with closing(market_session_factory()()) as db:
+            exists = (
+                db.query(FundHolding)
+                .filter(
+                    FundHolding.fund_code == code,
+                    FundHolding.report_period == '2026Q2',
+                    FundHolding.holding_basis == 'full',
+                    FundHolding.stock_code == 'RP0001',
+                )
+                .first()
+            )
+            if exists is None:
+                db.add(
+                    FundHolding(
+                        fund_code=code,
+                        report_period='2026Q2',
+                        holding_basis='full',
+                        stock_code='RP0001',
+                        stock_name='对齐股',
+                        ratio=5.0,
+                        rank=1,
+                        source='test',
+                    )
+                )
+                db.commit()
+
+    from app.services.manager.manager_holdings import build_manager_holdings
+
+    with closing(market_session_factory()()) as db:
+        rep = build_manager_profile(db, 'rp0006')['representative']
+    with closing(market_session_factory()()) as db:
+        holdings = build_manager_holdings(db, 'rp0006')
+
+    assert rep['fund_code'] == holdings['fund_code'], '两处代表作必须是同一只'
+
+
+def test_fund_profile_marks_representative_flag():
+    """基金详情页的经理条目补 `is_representative`（本页这只 = 该经理代表作）。
+
+    判据仍是同一份（在任满1年 · 权益优先 · 任期年化），不在基金页另立一套。
+    """
+    from app.services.fund_profile import build_fund_profile
+
+    _seed_manager('rp0007', '基金页经理')
+    _seed_fund_typed('9R0008', '基金页代表作', '股票型')
+    _link('rp0007', '9R0008')
+    _seed_tenure('rp0007', '9R0008', date(2022, 1, 1), None, current=True)
+    _seed_nav('9R0008', [(date(2022, 1, 4), 1.0), (date(2025, 1, 4), 1.2)])
+
+    with closing(market_session_factory()()) as db:
+        profile = build_fund_profile(db, '9R0008', allow_backfill=False)
+
+    mgr = next(m for m in profile['managers'] if m['mgr_code'] == 'rp0007')
+    assert mgr['is_representative'] is True
+    # 口径原文随条目下发（PR #1869 评审 P3）：基金页小标的悬停读它，
+    # 不在前端另抄一份常量——否则后端改口径时经理页变、基金页不变。
+    from app.services.manager.representative_fund import BASIS
+
+    assert mgr['representative_basis'] == BASIS
+
+    # 同一经理的另一只（非代表作）不应被标
+    _seed_fund_typed('9R0009', '同经理非代表作', '股票型')
+    _link('rp0007', '9R0009')
+    _seed_tenure('rp0007', '9R0009', date(2024, 6, 1), None, current=True)
+    _seed_nav('9R0009', [(date(2024, 6, 3), 1.0), (date(2025, 1, 4), 1.01)])
+
+    with closing(market_session_factory()()) as db:
+        other = build_fund_profile(db, '9R0009', allow_backfill=False)
+
+    mgr2 = next(m for m in other['managers'] if m['mgr_code'] == 'rp0007')
+    assert mgr2['is_representative'] is False
+    # 不是代表作也仍带该经理的口径原文（口径归经理不归这一只基金）；
+    # 无合格候选的经理才是 None
+    assert mgr2['representative_basis'] == BASIS
+
+
+def test_fund_profile_manager_without_representative_basis_is_none():
+    """经理没有合格代表作时 `representative_basis` 给 None（不猜、不抄前端常量）。
+
+    与 `is_representative=False` 区分：后者是「有代表作，但不是本页这只」——
+    它仍带该经理的口径原文；「根本没有代表作」才两项都不成立。
+    """
+    from app.services.fund_profile import build_fund_profile
+
+    _seed_manager('rp0008', '无代表作经理')
+    _seed_fund_typed('9R0010', '无代表作基金', '股票型')
+    _link('rp0008', '9R0010')
+    # 任期只有 3 个月（基准日取当日）：不满 MIN_REPRESENTATIVE_DAYS(365) ⇒ 无合格候选
+    _seed_tenure('rp0008', '9R0010', date.today() - timedelta(days=90), None, current=True)
+
+    with closing(market_session_factory()()) as db:
+        profile = build_fund_profile(db, '9R0010', allow_backfill=False)
+
+    mgr = next(m for m in profile['managers'] if m['mgr_code'] == 'rp0008')
+    assert mgr['is_representative'] is False
+    assert mgr['representative_basis'] is None
