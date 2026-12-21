@@ -7,7 +7,11 @@ import pytest
 
 from app.core.db_factory import DATA_DOMAIN_REGISTRY
 from app.domains.indices.models import IndexAlias, IndexCatalog
-from app.services.sync.jobs.index_catalog_job import IndexCatalogSyncJob
+from app.services.sync.jobs.index_catalog_job import (
+    OVERSEAS_INDEX_CATALOG,
+    WIND_INDEX_CATALOG_PAIRS,
+    IndexCatalogSyncJob,
+)
 
 
 def test_index_catalog_registered_as_market():
@@ -48,11 +52,15 @@ class TestIndexCatalogSyncJob:
 
         result = job.run(full_sync=True, targets=['__full__'])
         assert result['status'] == 'success'
-        # 5 (SINA 1 + CSI 2 + CNI 2) + 18 (WIND) = 23
-        assert db.query(IndexCatalog).count() == 23
+        # 5 源行 (SINA 1 + CSI 2 + CNI 2) + 万得静态 + 境外静态（#3851）
+        expected = 5 + len(WIND_INDEX_CATALOG_PAIRS) + len(OVERSEAS_INDEX_CATALOG)
+        assert db.query(IndexCatalog).count() == expected
         csi = db.query(IndexCatalog).filter_by(index_code='930950').one()
         assert csi.exchange == 'CSI'
         assert csi.source == 'csindex'
+        # 境外指数静态行（#3851）：exchange 即市场命名空间，搜索码 = 前缀 + index_code
+        hsi = db.query(IndexCatalog).filter_by(index_code='HSI').one()
+        assert (hsi.exchange, hsi.source) == ('HK', 'overseas')
 
     def test_priority_sina_over_csi(self, job, db):
         """去重优先级：同代码时保留先到源（sina > csindex > cni）。"""
@@ -78,8 +86,8 @@ class TestIndexCatalogSyncJob:
 
         result = job.run(full_sync=True, targets=['__full__'])
         assert result['status'] == 'success'
-        # 4 (CSI 2 + CNI 2) + 18 (WIND) = 22
-        assert db.query(IndexCatalog).count() == 22
+        # 4 (CSI 2 + CNI 2) + 万得静态 + 境外静态（#3851）
+        assert db.query(IndexCatalog).count() == 4 + len(WIND_INDEX_CATALOG_PAIRS) + len(OVERSEAS_INDEX_CATALOG)
 
     def test_replace_existing(self, job, db):
         """覆盖式重建：旧名录条目被清除。
@@ -93,10 +101,10 @@ class TestIndexCatalogSyncJob:
 
         result = job.run(full_sync=True, targets=['__full__'])
         assert result['status'] == 'success'
-        # SINA 1 + WIND 18 = 19
+        # SINA 1 + 万得静态 + 境外静态（#3851）
         codes = [c.index_code for c in db.query(IndexCatalog).order_by(IndexCatalog.index_code)]
         assert codes[0] == '000300'
-        assert len(codes) == 19
+        assert len(codes) == 1 + len(WIND_INDEX_CATALOG_PAIRS) + len(OVERSEAS_INDEX_CATALOG)
 
     def test_rebuild_preserves_core_flags(self, job, db):
         """覆盖式重建必须保留人工策展的 is_core/core_rank（#1365 白名单）。"""

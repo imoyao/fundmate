@@ -34,13 +34,14 @@
 """
 
 from datetime import date, timedelta
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from loguru import logger
 
 from app.domains.indices.models import IndexDaily
 from app.services.adapters import wind_index
 from app.services.adapters.direct_feeds import fetch_daily_csindex, fetch_daily_tencent
+from app.services.adapters.eastmoney_series import fetch_series_eastmoney
 from app.services.job_base import IN_CHUNK_SIZE, JobStatus, SyncJob
 from app.services.sync.bulk_ops import bulk_insert_rows, chunked, set_if_changed
 
@@ -113,6 +114,44 @@ CSINDEX_INDEX_TARGETS: List[tuple] = [
 ]
 
 DEFAULT_TARGETS = [code for code, _name in WIND_INDEX_TARGETS + TENCENT_INDEX_TARGETS + CSINDEX_INDEX_TARGETS]
+
+# ── 境外指数目标清单（#3851，东财日线）────────────────────────────────────────
+# 代码形态 `<基准码>.<市场>`，与既有 `.SH/.SZ/.CSI/.WI` 后缀同构；市场后缀同时是
+# `index_catalog.exchange` 与自选 symbol 的前缀命名空间（`HSI.HK` ↔ 名录
+# exchange='HK' + index_code='HSI' ↔ 自选 `HKHSI`），三处由 tests 锁定为同一口径。
+# 数据源：东财 `push2his` 日线（`services/adapters/eastmoney_series.py`），真实收盘 raw。
+#
+# 为什么不放「恒生科技」「纳斯达克综合」：2026-12-21 实测东财 `100.HSTECH` 无返回、
+# `100.IXIC` 取不到，只有 `100.NDX`（纳指100）稳定 —— 那就只收口径明确的「纳斯达克100」，
+# 不拿纳指100 冒充综合指数（口径混用比缺数据更贵，同族教训见 #2476 / #2464）。
+OVERSEAS_INDEX_TARGETS: List[tuple] = [
+    ('HSI.HK', '恒生指数'),
+    ('N225.JP', '日经225'),
+    ('FTSE.UK', '富时100'),
+    ('GDAXI.DE', '德国DAX'),
+    ('FCHI.FR', '法国CAC40'),
+    ('SPX.US', '标普500'),
+    ('NDX.US', '纳斯达克100'),
+]
+
+# 境外指数 → 东财 secid（`<市场号>.<代码>`）。**显式表、不做推导**：东财 secid 与我们的
+# 展示码不是一一对应（标普500 是 `100.SPX` 而不是 `100.INX`），推导必然错配。
+OVERSEAS_EM_SECID: Dict[str, str] = {
+    'HSI.HK': '100.HSI',
+    'N225.JP': '100.N225',
+    'FTSE.UK': '100.FTSE',
+    'GDAXI.DE': '100.GDAXI',
+    'FCHI.FR': '100.FCHI',
+    'SPX.US': '100.SPX',
+    'NDX.US': '100.NDX',
+}
+
+# 境外指数的市场后缀集合（与上方清单的 `.XX` 后缀一一对应）
+OVERSEAS_SUFFIXES: frozenset = frozenset({'HK', 'JP', 'UK', 'DE', 'FR', 'US'})
+
+DEFAULT_TARGETS = [
+    code for code, _name in WIND_INDEX_TARGETS + TENCENT_INDEX_TARGETS + CSINDEX_INDEX_TARGETS + OVERSEAS_INDEX_TARGETS
+]
 
 # ── 数据源归属（同后缀 ≠ 同源）────────────────────────────────────────────────
 # `.WI` 只是代码形态，**不决定数据源**。`885002.WI`（万得平衡混合型基金指数）在韭圈儿
@@ -203,7 +242,7 @@ class IndexDailySyncJob(SyncJob):
 
     def _fetch_data(self, full_sync: bool, targets: List[str]) -> List[dict]:
         codes = self._resolve_targets(targets)
-        names = dict(WIND_INDEX_TARGETS + TENCENT_INDEX_TARGETS + CSINDEX_INDEX_TARGETS)
+        names = dict(WIND_INDEX_TARGETS + TENCENT_INDEX_TARGETS + CSINDEX_INDEX_TARGETS + OVERSEAS_INDEX_TARGETS)
         out = []
         for code in codes:
             code = code.strip()
@@ -245,11 +284,45 @@ class IndexDailySyncJob(SyncJob):
                     self.stats.setdefault('errors', []).append(
                         {'gu_code': code, 'stage': 'fetch_daily', 'error': str(e)}
                     )
+            elif code.upper().rsplit('.', 1)[-1] in OVERSEAS_SUFFIXES:
+                # 境外指数（#3851）：东财日线，真实收盘；无 secid 映射即跳过（不猜）
+                item = self._fetch_overseas_target(code, names.get(code, code), full_sync)
+                if item:
+                    out.append(item)
             else:
                 item = self._fetch_tencent_target(code, names.get(code, code), full_sync)
                 if item:
                     out.append(item)
         return out
+
+    def _fetch_overseas_target(self, code: str, name: Optional[str], full_sync: bool) -> Optional[dict]:
+        """境外指数（`.HK/.JP/.UK/.DE/.FR/.US` 后缀）：东财日线，`price_mode='raw'`。
+
+        东财 `push2his` 会按 IP 限流（实测），故取数层有熔断（见 adapters/eastmoney_series）；
+        这里不重试，失败即记 errors —— 熔断中会立刻返回，不会把 7 个目标逐个打一遍。
+        """
+        secid = OVERSEAS_EM_SECID.get(code.upper())
+        if not secid:
+            self.logger.warning(f'指数日线 {code} 无东财 secid 映射，跳过')
+            return None
+        # 全量取 12000 自然日（≈32 年，覆盖各市场最长历史）；增量 800（≈520 交易日，
+        # 够自愈最近一年的缺口，也与探市的分位窗口同量级）。
+        try:
+            dates, closes = fetch_series_eastmoney(secid, days=12000 if full_sync else 800)
+        except Exception as e:
+            self.logger.warning(f'指数日线 {code}({name or code}) 东财取数失败: {e}')
+            self.stats.setdefault('errors', []).append({'gu_code': code, 'stage': 'fetch_daily_em', 'error': str(e)})
+            return None
+        if not dates:
+            self.logger.warning(f'指数日线 {code}({name or code}) 东财无数据，跳过')
+            return None
+        return {
+            'gu_code': code,
+            'gu_name': name or code,
+            'source': 'eastmoney',
+            'price_mode': 'raw',
+            'rows': [{'trade_date': date.fromisoformat(d), 'close': close} for d, close in zip(dates, closes)],
+        }
 
     def _fetch_csindex_target(self, code: str, name: Optional[str], full_sync: bool) -> Optional[dict]:
         """中证官网指数（`.CSI` 后缀）：真实收盘，`price_mode='raw'`。

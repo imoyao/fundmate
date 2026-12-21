@@ -19,6 +19,7 @@ from app.services.sync.jobs.index_daily_job import (
     CSINDEX_INDEX_TARGETS,
     DEFAULT_TARGETS,
     KNOWN_UNLISTED,
+    OVERSEAS_INDEX_TARGETS,
     TENCENT_INDEX_TARGETS,
     WIND_INDEX_TARGETS,
     WIND_MCP_INDEX_CODES,
@@ -170,6 +171,43 @@ class TestIndexDailySyncJob:
         assert row.index_code == '881001.WI'
         assert float(row.close) == 6457.3
 
+    def test_overseas_target_uses_eastmoney(self, job, db, monkeypatch):
+        """境外指数（#3851）：按 secid 走东财日线，落 `index_daily` 为 `.HK/.JP/…` 形态。"""
+        import app.services.sync.jobs.index_daily_job as mod
+
+        calls = []
+
+        def fake_series(secid, days=800, **kwargs):
+            calls.append((secid, days))
+            return ['2026-12-17', '2026-12-18'], [22000.5, 22043.6]
+
+        monkeypatch.setattr(mod, 'fetch_series_eastmoney', fake_series)
+
+        result = job.run(full_sync=False, targets=['HSI.HK'])
+
+        assert result['status'] == 'success'
+        assert calls == [('100.HSI', 800)]  # 增量取 800 自然日，按显式 secid 映射
+        rows = db.query(IndexDaily).filter(IndexDaily.index_code == 'HSI.HK').all()
+        assert [(r.trade_date.isoformat(), float(r.close)) for r in rows] == [
+            ('2026-12-17', 22000.5),
+            ('2026-12-18', 22043.6),
+        ]
+        assert rows[0].source == 'eastmoney'
+        assert rows[0].price_mode == 'raw'
+
+    def test_overseas_failure_recorded_not_silent(self, job, db, monkeypatch):
+        """东财失败（限流/断连）要进 errors，而不是悄悄当作「今天没数据」。"""
+        import app.services.sync.jobs.index_daily_job as mod
+
+        def boom(secid, days=800, **kwargs):
+            raise ValueError('东财日线取数失败 100.HSI: ConnectionError')
+
+        monkeypatch.setattr(mod, 'fetch_series_eastmoney', boom)
+        result = job.run(full_sync=False, targets=['HSI.HK'])
+
+        assert result['status'] == 'failed'  # 唯一目标失败 ⇒ 整体 FAILED（不得假绿）
+        assert result['stats']['errors'][0]['gu_code'] == 'HSI.HK'
+
     def test_partial_failure_tolerated(self, job, db):
         """单目标失败不阻断其它目标（best-effort 数据源）。
 
@@ -236,6 +274,10 @@ class TestIndexDailySyncJob:
         """
         monkeypatch.setattr(index_daily_job_module, 'fetch_daily_tencent', lambda *a, **k: [('2026-10-20', 100.0)])
         monkeypatch.setattr(index_daily_job_module, 'fetch_daily_csindex', lambda *a, **k: [('2026-10-20', 100.0)])
+        # 境外指数（#3851）走东财：同样必须替身，否则这条用例会真的联网
+        monkeypatch.setattr(
+            index_daily_job_module, 'fetch_series_eastmoney', lambda *a, **k: (['2026-10-20'], [100.0])
+        )
         # 885002.WI 走万得 MCP：不替身的话这里会真的联网（#2476 的修复点）
         monkeypatch.setattr(index_daily_job_module.wind_index, 'is_available', lambda: True)
         monkeypatch.setattr(
@@ -268,6 +310,10 @@ class TestIndexDailySyncJob:
         """编排队列传 ['__full__']：total 必须展开成默认清单，否则记成 total=1/success=24（#2475）。"""
         monkeypatch.setattr(index_daily_job_module, 'fetch_daily_tencent', lambda *a, **k: [('2026-10-20', 100.0)])
         monkeypatch.setattr(index_daily_job_module, 'fetch_daily_csindex', lambda *a, **k: [('2026-10-20', 100.0)])
+        # 境外指数（#3851）走东财：同样必须替身，否则这条用例会真的联网
+        monkeypatch.setattr(
+            index_daily_job_module, 'fetch_series_eastmoney', lambda *a, **k: (['2026-10-20'], [100.0])
+        )
         monkeypatch.setattr(index_daily_job_module.wind_index, 'is_available', lambda: True)
         monkeypatch.setattr(
             index_daily_job_module.wind_index,
@@ -297,10 +343,12 @@ class TestIndexDailySyncJob:
             assert gu in DEFAULT_TARGETS
         # 2026-10-01：默认清单 = 万得系（韭圈儿）+ 交易所指数（腾讯）
         # 2026-10-14（#167 基准补齐）：+ 中证专属码（腾讯源没有中证码，单开第三路）
+        # 2026-12-21（#3851）：+ 境外指数（东财日线，`.HK/.JP/.UK/.DE/.FR/.US`）
         assert DEFAULT_TARGETS == (
             [c for c, _ in WIND_INDEX_TARGETS]
             + [c for c, _ in TENCENT_INDEX_TARGETS]
             + [c for c, _ in CSINDEX_INDEX_TARGETS]
+            + [c for c, _ in OVERSEAS_INDEX_TARGETS]
         )
 
     def test_incremental_uses_12_months(self, job, db):

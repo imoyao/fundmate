@@ -32,7 +32,7 @@ from app.core.time_utils import now_shanghai
 
 # 叶子依赖（stdlib / requests / loguru），可在导入期加载；A 股宽基现拉走此腾讯直连（#1829）
 from app.services.adapters.direct_feeds import fetch_daily_csindex, fetch_kline_tencent
-from app.services.market.eastmoney_series import fetch_series_eastmoney
+from app.services.adapters.eastmoney_series import fetch_series_eastmoney
 from app.services.market.market_asset_config import AS_OF_NOTE, ASSET_CONFIG, OVERVIEW_NOTES
 
 # ─────────────────────────── 缓存 ───────────────────────────
