@@ -96,6 +96,34 @@ export function calcFundNav(symbols: string[], date: string) {
   );
 }
 
+/** 净值解析结果（`GET /api/funds/<code>/nav/resolve/`） */
+export interface FundNavResolution {
+  fund_code: string;
+  unit_nav: number;
+  /** 实际命中的净值日；`exact=false` 时它早于请求日期（周末 / 节假日 / 当日未发布） */
+  nav_date: string;
+  /** 是否正好是请求的那一天 */
+  exact: boolean;
+  source: string;
+}
+
+/**
+ * 解析基金在某日（当日或之前最近）的单位净值。
+ *
+ * 与 `calcFundNav` 的区别：那个只认**精确日期**（非净值日一律空），本接口按
+ * 「库内精确 → 库内 ≤date 最近一条 → 一次远程窗口」解析，并返回实际净值日。
+ * 取不到时 `data` 为 `null`——**不做任何价格兜底**（不给 1.0），调用方据此提示用户。
+ *
+ * 用户可见的用途：编辑交易弹窗里基金净值是只读的，「重新获取净值」按钮走这里纠正错值。
+ */
+export function resolveFundNav(fundCode: string, date: string) {
+  return http.request<ApiResponse<FundNavResolution | null>>(
+    "get",
+    `/api/funds/${fundCode}/nav/resolve/`,
+    { params: { date } }
+  );
+}
+
 // 2. 预估基金卖出费率与手续费
 export function estimateRedeemFee(params: RedeemFeeEstimateParams) {
   return http.request<ApiResponse<RedeemFeeEstimateResult>>(

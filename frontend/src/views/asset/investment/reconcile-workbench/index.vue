@@ -44,17 +44,8 @@
         @clear="clearShareByBill"
       />
 
-      <!-- 分红记账证据缺口（2026-12-18）：先补买入流水，再按真实持有重算分红。
-           与份额自洽面板同属「打开页面就能看见」的只读线索，不依赖运行对账。 -->
-      <DividendBuyEvidencePanel
-        v-if="dividendEvidenceItems.length > 0"
-        :items="dividendEvidenceItems"
-        :recompute-logs="dividendRecomputeLogs"
-        :busy-ids="dividendBusyIds"
-        @go-transactions="openTrailDrawer"
-        @recompute="recomputeDividend"
-        @undo="undoDividendRecompute"
-      />
+      <!-- 分红记账证据缺口已并入待办队列（2026-12-21）：按 remedy.action 归到
+           「补记缺漏 / 修正数据」，点开抽屉看流水、补流水、重算、撤销。 -->
 
       <!-- 转股候选（#3644）：确认后按账面价值结转，会改动金额与已实现，
             故成功后整页重拉。没有待确认/可撤销的转股时整段不渲染（不留空态占位）。 -->
@@ -147,6 +138,7 @@
         @ghost-ignore="handleGhostIgnore"
         @ghost-undo-ignore="handleGhostUndoIgnore"
         @ghost-delete-txn="handleGhostDeleteTxn"
+        @dividend-action="onDividendAction"
         @go-to="goTo"
         @fix-orphan="openOrphanFix"
       />
@@ -201,10 +193,11 @@ import ReconBatchDialog from "./components/ReconBatchDialog.vue";
 import SupplementDialog from "./components/SupplementDialog.vue";
 import DanglingRefFixDialog from "./components/DanglingRefFixDialog.vue";
 import ShareIntegrityPanel from "./components/ShareIntegrityPanel.vue";
-import DividendBuyEvidencePanel from "./components/DividendBuyEvidencePanel.vue";
 import BondConversionPanel from "./components/BondConversionPanel.vue";
 import { taskMeta } from "./constants/reconTasks";
 import type { ReconQueueSource } from "./utils/reconQueue";
+import type { DividendEvidenceItem } from "@/api/reconciliation";
+import type { DividendActionKey } from "./utils/dividendAction";
 import { useWorkbenchDomains } from "./composables/useWorkbenchDomains";
 import { useReconQueue } from "./composables/useReconQueue";
 import { useWorkbenchActions } from "./composables/useWorkbenchActions";
@@ -230,7 +223,6 @@ const {
   clearShareByBill,
   dividendEvidenceItems,
   dividendRecomputeLogs,
-  dividendBusyIds,
   recomputeDividend,
   undoDividendRecompute,
   pendingDraftCount,
@@ -266,6 +258,9 @@ const queueSource = computed<ReconQueueSource>(() => ({
   ghostGroups: ghostGroups.value,
   ghostIgnored: ghostIgnored.value,
   taxItems: taxItems.value,
+  dividendEvidence: dividendEvidenceItems.value,
+  // 会话内 log id 注入纯函数构建，只用来标「可撤销」；写操作仍在 index 层执行
+  dividendRecomputeLogIds: Object.keys(dividendRecomputeLogs.value).map(Number),
   dangling: danglingRefs.value,
   orphan: orphanLedgers.value
 }));
@@ -329,6 +324,16 @@ const {
 /** 「去核对」就地抽屉：状态与刷新判据收口在 composable（评审稿 §3.2） */
 const { trailTarget, trailVisible, openTrailDrawer, onTrailChanged } =
   useTrailDrawer(reload);
+
+/** 分红待办的三个动作：判据在 dividendAction.ts，这里只把 key 分发到页面已有函数 */
+function onDividendAction(
+  key: DividendActionKey,
+  row: DividendEvidenceItem
+): void {
+  if (key === "goTrail") openTrailDrawer(row);
+  else if (key === "recompute") void recomputeDividend(row);
+  else void undoDividendRecompute(row);
+}
 
 const taskLabel = computed(() => {
   const task = filter.value.task;
