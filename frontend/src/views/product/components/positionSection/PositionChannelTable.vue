@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import RiseFallText from "@/components/RiseFallText/index.vue";
+import BasisTip from "@/components/BasisTip/index.vue";
 import { formatQuantity } from "@/utils/format";
 import { dayPnlRate, daysText, pnlRate } from "../productPositionMetrics";
 import type { ChannelTotals } from "../productPositionMetrics";
@@ -128,11 +129,14 @@ defineProps<{
         </tr>
       </tfoot>
     </table>
-    <!-- 「当日」到底指哪一天要写出来（#2007）：场外基金是 T-1 净值、场内是最近收盘日，
-         不总是今天。多账户各自基准日可能不同，故给最新那一天，并说明口径。 -->
+    <!-- 「当日」到底指哪一天要**留在页面上**（#2007：它是数字的时效，真信息）；
+         而「当日盈亏 =（现价 − 上一确认价）× 数量」是公式，收进问号悬停（#1864）。 -->
     <p v-if="totals.dayBasisDate" class="product-position__asof">
-      当日盈亏 =（现价 − 上一确认价）× 数量；最新基准日
-      {{ totals.dayBasisDate }}（场外基金为 T-1 净值，与平台披露节奏一致）
+      最新基准日 {{ totals.dayBasisDate }}
+      <BasisTip
+        text="当日盈亏 =（现价 − 上一确认价）× 数量。场外基金为 T-1 净值，与平台披露节奏一致。"
+        aria-label="当日盈亏口径说明"
+      />
     </p>
   </div>
 </template>

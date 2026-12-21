@@ -114,6 +114,30 @@ export interface ManagerProfileFund {
   tenure_display: TenureDisplay | null;
 }
 
+/**
+ * 基金经理代表作（#1864 · `manager-profile` 的 `representative` 字段）。
+ *
+ * 口径由后端 `services/manager/manager_representative.py` 单点定义，
+ * 前端只排版、**不做任何排序或重算**：
+ * - 只取**权益类**（股票型 / 混合型 / 指数型）；
+ * - 在任且任期满 1 年；
+ * - `annualized_return` = 任期区间净值年化（小数，0.12 = 12%）；
+ * - 年化差 ≤ 3pp 时独管优先（`is_co_managed` 标出是否共管）。
+ *
+ * `fund_code` 为 null = 无合格候选（整格不渲染，不写占位数字）。
+ */
+export interface ManagerRepresentative {
+  fund_code: string | null;
+  fund_name: string | null;
+  fund_variety: string | null;
+  start_date: string | null;
+  tenure_days: number | null;
+  annualized_return: number | null;
+  is_co_managed: boolean | null;
+  /** 口径原文，**必须随数字一起可查**（hover 提示用） */
+  basis: string;
+}
+
 /** 基金经理资料聚合结果（#1970）。字段缺失一律为 null，前端据此降级为「—」 */
 export interface ManagerProfileResult {
   mgr_code: string;
@@ -147,6 +171,8 @@ export interface ManagerProfileResult {
   /** **已列出条目中**的在任数（受 fund_limit 截断，不是全量在任数） */
   active_fund_count: number;
   funds: ManagerProfileFund[];
+  /** 代表作（#1864）：无合格候选时各字段为 null + basis 仍给 */
+  representative?: ManagerRepresentative | null;
   /** 见基行事 FOF 画像（B 阶段；平铺字段，缺失时全部为 null/空，A 阶段行为不变） */
   fof_experience_years?: number | null;
   fof_scale_yi?: number | null;

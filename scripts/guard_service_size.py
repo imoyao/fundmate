@@ -1114,7 +1114,9 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/manager/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/manager/manager_code.py": {'lines': 68, 'max_func': 15, 'max_cc': 3},
     "backend/app/services/manager/manager_holdings.py": {'lines': 357, 'max_func': 98, 'max_cc': 30},
-    "backend/app/services/manager/manager_profile.py": {'lines': 375, 'max_func': 104, 'max_cc': 16},
+    # 2026-12-21 #1864 代表作口径落 `manager_representative.py`（248/73/18，走 NEW_FILE_LIMITS），
+    # 本文件只加「一次调用 + 一个出参字段」⇒ 375→382，max_func / max_cc 未变。
+    "backend/app/services/manager/manager_profile.py": {'lines': 382, 'max_func': 104, 'max_cc': 16},
     "backend/app/services/manager/manager_style.py": {'lines': 225, 'max_func': 40, 'max_cc': 8},
     "backend/app/services/market/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/market/market_history_service.py": {'lines': 181, 'max_func': 83, 'max_cc': 18},

@@ -94,6 +94,21 @@ const tenureAnnualizedColor = computed(() => {
       ? "var(--color-rise-ink)"
       : "var(--color-fall-ink)";
 });
+/**
+ * 代表作（#1864）：口径全在后端 `services/manager/representative_fund.py`
+ * （只取权益类 / 在任满 1 年 / 任期区间净值年化 / 年化差 ≤3pp 独管优先），
+ * 这里只排版，不排序不换算。`fund_code` 为 null ⇒ 整格不渲染。
+ */
+const representative = computed(() => props.profile.representative ?? null);
+/** 副标只放类型与共管标记（人话短标签）；口径解释走 `BasisTip` 悬停，不写进页面。 */
+const representativeCaption = computed(() => {
+  const rep = representative.value;
+  if (!rep) return undefined;
+  const parts = [rep.fund_variety].filter(Boolean) as string[];
+  if (rep.is_co_managed) parts.push("共管");
+  return parts.length ? parts.join(" · ") : undefined;
+});
+
 /** 履历原文（FOF back_ground），替换设计稿自拟定性判断 */
 const bio = computed(() => props.profile.fof_bio?.trim() || null);
 const annualRows = computed(() => props.profile.fof_annual ?? []);
@@ -183,6 +198,12 @@ function askAboutManager() {
       :value="tenureAnnualized"
       :value-color="tenureAnnualizedColor"
       caption="分年度收益派生 · 窗口见下"
+    />
+    <MetricCard
+      v-if="representative?.fund_code"
+      title="代表作"
+      :value="representative.fund_name ?? DASH"
+      :caption="representativeCaption"
     />
     <MetricCard
       title="最佳回报"

@@ -169,6 +169,12 @@ def build_manager_profile(
 
     fof = build_fof_profile(db, manager.mgr_code, manager.name, manager.company_id)
 
+    # 代表作（#1864）：口径与排序在下沉模块里，此处只调用一次；失败/无候选返回
+    # 固定契约空态（`fund_code=None`），不影响主响应。
+    from app.services.manager.representative_fund import build_manager_representative
+
+    representative = build_manager_representative(db, manager.id, as_of=as_of)
+
     return {
         'mgr_code': manager.mgr_code,
         'name': manager.name,
@@ -202,6 +208,7 @@ def build_manager_profile(
         'fund_count': funds['total'],
         'active_fund_count': funds['active_in_list'],
         'funds': funds['items'],
+        'representative': representative,
         **fof,  # FOF 画像（v5 §5.7，缺失字段由前端降级为「—」）
     }
 

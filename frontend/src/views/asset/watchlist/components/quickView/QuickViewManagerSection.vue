@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import DrawerSection from "@/components/ProductDrawer/DrawerSection.vue";
+import BasisTip from "@/components/BasisTip/index.vue";
 import type { ManagerProfileResult } from "@/api/products/manager";
 
 /**
  * 基金经理速览的「代表作 / 年化」（#1864）。
  *
- * 用户反馈：经理抽屉原来只显示公司名，而且头部已经有一次、正文「公司」分区又一次，
- * 重复且没有决策价值。这里改成展示代表作（在管基金）与任职年化，公司名仅在头部保留一次。
+ * 代表作的口径统一在后端 `services/manager/representative_fund.py`
+ * （`pick_manager_representative`）：只取权益类、在任满 1 年、任期区间净值年化、
+ * 年化差 ≤3pp 时独管优先。**本组件不排序、不筛选、不重算**——只渲染后端给的那一格，
+ * 避免界面出现第二个「代表作」。
  *
+ * 口径说明**不进页面**（owner：「我不喜欢页面那么多解释性文字」）：数字下面不写
+ * 「在任满 1 年 · 权益优先 · 任期年化」，只放一枚问号，悬停才展开。
  * 数据缺失一律不渲染对应条目（不写「—」占位），整块无内容则不出区块。
  */
 defineOptions({ name: "QuickViewManagerSection" });
@@ -18,24 +23,21 @@ const props = defineProps<{
   profile: ManagerProfileResult | null;
 }>();
 
-/** 代表作：优先 is_classic，缺失时取在任基金（封面口径不依赖 is_classic，实测该标记覆盖低） */
-const funds = computed(() => {
-  const list = props.profile?.funds ?? [];
-  const classic = list.filter(f => f.is_classic);
-  const source = classic.length ? classic : list.filter(f => f.is_active);
-  return source.slice(0, 5);
-});
+const representative = computed(() => props.profile?.representative ?? null);
 
+/** 后端年化是**小数**（0.12 = 12%），前端只做格式化 */
 const annualized = computed(() => {
-  const raw = props.profile?.fof_tenure_annualized;
-  return typeof raw === "number" && isFinite(raw) ? raw : null;
+  const raw = representative.value?.annualized_return;
+  return typeof raw === "number" && isFinite(raw) ? raw * 100 : null;
 });
 
 const tenure = computed(() => props.profile?.tenure_display?.text ?? null);
 
 const hasContent = computed(
   () =>
-    funds.value.length > 0 || annualized.value != null || tenure.value != null
+    Boolean(representative.value?.fund_code) ||
+    annualized.value != null ||
+    tenure.value != null
 );
 
 function signedPct(v: number): string {
@@ -52,25 +54,23 @@ function signedPct(v: number): string {
           <dt class="pd-row__label">从业年限</dt>
           <dd class="pd-row__value">{{ tenure }}</dd>
         </div>
+        <div v-if="representative?.fund_code" class="pd-row">
+          <dt class="pd-row__label">代表作</dt>
+          <dd class="pd-row__value">
+            <span class="qvm-fund">{{ representative.fund_name }}</span>
+          </dd>
+        </div>
         <div v-if="annualized != null" class="pd-row">
-          <dt class="pd-row__label">任职年化</dt>
+          <dt class="pd-row__label">任期年化</dt>
           <dd
             class="pd-row__value"
             :class="annualized >= 0 ? 'qvm--rise' : 'qvm--fall'"
           >
             {{ signedPct(annualized) }}
-          </dd>
-        </div>
-        <div v-if="funds.length" class="pd-row">
-          <dt class="pd-row__label">代表基金</dt>
-          <dd class="pd-row__value">
-            <span
-              v-for="f in funds"
-              :key="f.fund_code"
-              class="qvm-fund"
-              :title="f.name"
-              >{{ f.name }}</span
-            >
+            <BasisTip
+              :text="representative?.basis ?? ''"
+              aria-label="代表作与任期年化口径说明"
+            />
           </dd>
         </div>
       </dl>
