@@ -11,14 +11,16 @@
           · 第 {{ currentStep + 1 }} 步 / 共 {{ stepTitles.length }} 步
         </span>
       </span>
+      <!-- #3868：返回入口固定在卡头同一位置，三步都在。第 1 步 / 结果页退出向导
+           （交父页 back），第 2 步回填写页。结果页只退出、不提供「返回修改重提交」——
+           提交已落库，改字段重提会重复记账，且幂等键复用会吞掉修改。 -->
       <button
-        v-if="step === 1"
         type="button"
         class="conversion-head__back"
         :disabled="submitting"
-        @click="step = 0"
+        @click="onBack"
       >
-        上一步
+        {{ step >= 2 ? "返回" : "上一步" }}
       </button>
     </div>
 
@@ -143,6 +145,8 @@ const emit = defineEmits<{
   /** 结果页收尾：again=再记一笔、list=去交易流水（见 finish 的注释） */
   (e: "done", action: "again" | "list"): void;
   (e: "positions-loaded", ledgerIds: number[]): void;
+  /** #3868：第 1 步 / 结果页的卡头返回——退出向导，由父页决定落点 */
+  (e: "back"): void;
 }>();
 
 const stepTitles = ["填写转换", "费用与确认", "结果"];
@@ -280,6 +284,16 @@ function finish() {
 
 function viewLedger() {
   emit("done", "list");
+}
+
+/**
+ * #3868：卡头返回入口——第 2 步回填写页，第 1 步 / 结果页退出向导。
+ * 结果页不提供「返回修改重提交」：提交已落库，改字段重提会重复记账；
+ * 幂等键复用还会吞掉修改（409 命中返回原组号），比不能直接改更糟。
+ */
+function onBack() {
+  if (step.value === 1) step.value = 0;
+  else emit("back");
 }
 
 // ── 未保存守卫（#1891）：第 1~3 步有已填内容即视为脏 ──

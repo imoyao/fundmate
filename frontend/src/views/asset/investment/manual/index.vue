@@ -105,6 +105,7 @@
             :default-ledger-id="selectedLedgerId"
             @done="onConversionDone"
             @positions-loaded="sellableLedgerIds = $event"
+            @back="router.back()"
           />
           <!-- 债券兑付：到账净额口径（含利息与代扣税），与卖出的「价格 × 数量」不同 -->
           <BondRedeemForm
