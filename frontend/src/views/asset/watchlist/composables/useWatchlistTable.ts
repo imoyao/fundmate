@@ -232,6 +232,7 @@ export function useWatchlistTable(options: TableRenderOptions) {
       remove: data.confirmRemove,
       openNotesEditor: data.openNotesEditor,
       addToGroup: actions.openMultiGroupDialog,
+      openAlert: actions.openAlertForRow,
       // 「问这个」（#1764）：带行上下文跳账本精灵页；query 由 router 编码，
       // 接收端 parseAgentAskQuery 消费即摘除（刷新无残留）
       askAbout: row => {

@@ -18,7 +18,11 @@ import { pricePrecision } from "@/utils/pricePrecision";
  * 组件模板 + 样式已把 .vue 顶过 400 行规模门禁；这里只搬家，不重写口径：
  * 规则层级、家庭默认覆盖、阈值校验与成功文案全部沿用原实现。
  */
-export function useQuickViewAlert(item: Ref<WatchlistItem | null>) {
+export function useQuickViewAlert(
+  item: Ref<WatchlistItem | null>,
+  /** 抽屉打开时是否自动展开提醒表单（操作列「设置提醒」入口用，默认收起不变） */
+  autoExpand?: () => boolean
+) {
   const loading = ref(false);
   const saving = ref(false);
   const detail = ref<WatchlistItemAlerts | null>(null);
@@ -125,7 +129,8 @@ export function useQuickViewAlert(item: Ref<WatchlistItem | null>) {
   watch(
     () => item.value?.id,
     id => {
-      expanded.value = false;
+      // 「设置提醒」入口进来直接展开；其余入口保持默认收起
+      expanded.value = !!id && !!autoExpand?.();
       if (id) load(id);
     },
     { immediate: true }
