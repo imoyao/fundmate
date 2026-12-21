@@ -31,7 +31,9 @@ from app.core.cache import CacheService
 from app.core.time_utils import now_shanghai
 
 # 叶子依赖（stdlib / requests / loguru），可在导入期加载；A 股宽基现拉走此腾讯直连（#1829）
-from app.services.adapters.direct_feeds import fetch_kline_tencent
+from app.services.adapters.direct_feeds import fetch_daily_csindex, fetch_kline_tencent
+from app.services.market.eastmoney_series import fetch_series_eastmoney
+from app.services.market.market_asset_config import AS_OF_NOTE, ASSET_CONFIG, OVERVIEW_NOTES
 
 # ─────────────────────────── 缓存 ───────────────────────────
 # 单资产序列缓存 30 分钟（overview 由各序列现算组装，不整体缓存）。
@@ -80,217 +82,6 @@ ANOMALY_MIN_SAMPLES = 60
 # 导致前端把期限利差（0.44%）当成 10 年收益率展示（美债同理显示 0.33%）。
 _CN_10Y_RE = re.compile(r'^中国国债收益率\s*10\s*年$')
 _US_10Y_RE = re.compile(r'^美国国债收益率\s*10\s*年$')
-
-
-# ─────────────────────────── 20 资产配置 ───────────────────────────
-# category：6 大分组（A股 / 港股 / 海外 / 债券 / 商品 / 汇率）
-# source：akshare 函数名；args：传给该函数的位置参数
-# position_basis：相对位置口径（价格分位 / 收益率分位）
-# caliber：口径提示（商品含夜盘 / 汇率非 DXY 等），前端 tooltip 展示
-# available=False：软占位资产（缺源或用户决策占位），reason 说明原因
-#
-# ⚠️ reason / caliber / notes 是**直接展示给用户**的文案（探市资产卡下的小字、口径提示、
-# 全局口径备注），这里只能写人话：不出现通道名、akshare 函数名、异常原文（如
-# list index out of range）、「软占位」「降级」「无稳定日频源」「按决策」等内部黑话，
-# 也不承诺排期。技术细节（哪个源不通、抛了什么异常）一律留在条目上方的注释里给开发看。
-ASSET_CONFIG: List[Dict[str, Any]] = [
-    # ───────── A股 ─────────
-    # 3 只宽基现拉走腾讯直连（source=tencent_direct，#1829）：与 index_daily 落库
-    # （#870/#275/#1825）同源同口径，消除两源分差（2026-09-30 沪深300 新浪 4357.6155
-    # vs 腾讯 4357.620）；fallback_source 是腾讯失败时的新浪回退，双失败由调用方降级。
-    {
-        'key': 'sh000001',
-        'name': '上证指数',
-        'category': 'A股',
-        'source': 'tencent_direct',
-        'fallback_source': 'stock_zh_index_daily',
-        'args': ('sh000001',),
-        'position_basis': '价格分位',
-        'position_window': 500,
-    },
-    {
-        'key': 'sh000300',
-        'name': '沪深300',
-        'category': 'A股',
-        'source': 'tencent_direct',
-        'fallback_source': 'stock_zh_index_daily',
-        'args': ('sh000300',),
-        'position_basis': '价格分位',
-        'position_window': 500,
-    },
-    {
-        'key': 'sh000905',
-        'name': '中证500',
-        'category': 'A股',
-        'source': 'tencent_direct',
-        'fallback_source': 'stock_zh_index_daily',
-        'args': ('sh000905',),
-        'position_basis': '价格分位',
-        'position_window': 500,
-    },
-    {
-        # 不可得（内部留档，勿写进 reason 给用户）：交易所不披露成分股行情，无可靠日频源。
-        'key': 'sh932000',
-        'name': '中证2000',
-        'category': 'A股',
-        'available': False,
-        'reason': '这个指数的数据不公开，暂时取不到',
-    },
-    # ───────── 港股 ─────────
-    {
-        'key': 'HSI',
-        'name': '恒生指数',
-        'category': '港股',
-        'source': 'stock_hk_index_daily_sina',
-        'args': ('HSI',),
-        'position_basis': '价格分位',
-        'position_window': 500,
-    },
-    {
-        'key': 'HSTECH',
-        'name': '恒生科技',
-        'category': '港股',
-        'source': 'stock_hk_index_daily_sina',
-        'args': ('HSTECH',),
-        'position_basis': '价格分位',
-        'position_window': 500,
-    },
-    # ───────── 海外 ─────────
-    {
-        'key': '.INX',
-        'name': '标普500',
-        'category': '海外',
-        'source': 'index_us_stock_sina',
-        'args': ('.INX',),
-        'position_basis': '价格分位',
-        'position_window': 500,
-    },
-    {
-        'key': '.IXIC',
-        'name': '纳斯达克',
-        'category': '海外',
-        'source': 'index_us_stock_sina',
-        'args': ('.IXIC',),
-        'position_basis': '价格分位',
-        'position_window': 500,
-        'caliber': '纳指综合（.IXIC）',
-    },
-    {
-        # 不可得（内部留档）：index_us_stock_sina('.N225') 抛 list index out of range，
-        # 该海外指数通道不覆盖日股。
-        'key': '.N225',
-        'name': '日经225',
-        'category': '海外',
-        'available': False,
-        'reason': '暂时取不到行情，先留个位置',
-    },
-    {
-        # 不可得（内部留档）：index_us_stock_sina('.FTSE') 同上，通道不覆盖英股。
-        'key': '.FTSE',
-        'name': '富时100',
-        'category': '海外',
-        'available': False,
-        'reason': '暂时取不到行情，先留个位置',
-    },
-    {
-        # 不可得（内部留档）：index_us_stock_sina('.GDAXI') 同上，通道不覆盖德股。
-        'key': '.GDAXI',
-        'name': '德国DAX',
-        'category': '海外',
-        'available': False,
-        'reason': '暂时取不到行情，先留个位置',
-    },
-    {
-        # 不可得（内部留档）：法国CAC40 在该通道无对应代码。
-        'key': '.FCHI',
-        'name': '法国CAC40',
-        'category': '海外',
-        'available': False,
-        'reason': '暂时取不到行情，先留个位置',
-    },
-    # ───────── 债券（价格轨：ETF；收益率轨单独取 bond_zh_us_rate）─────────
-    {
-        'key': 'sh511010',
-        'name': '国债ETF',
-        'category': '债券',
-        'source': 'fund_etf_hist_sina',
-        'args': ('sh511010',),
-        'track': 'price',
-        'position_basis': '价格分位',
-        'position_window': 500,
-    },
-    {
-        'key': 'TLT',
-        'name': '美债ETF',
-        'category': '债券',
-        'source': 'stock_us_daily',
-        'args': ('TLT', ''),
-        'track': 'price',
-        'position_basis': '价格分位',
-        'position_window': 500,
-    },
-    # ───────── 商品（国内口径 · 含夜盘）─────────
-    {
-        'key': 'AU0',
-        'name': '黄金',
-        'category': '商品',
-        'source': 'futures_main_sina',
-        'args': ('AU0',),
-        'caliber': '国内口径·含夜盘',
-        'position_basis': '价格分位',
-        'position_window': 500,
-    },
-    {
-        'key': 'AG0',
-        'name': '白银',
-        'category': '商品',
-        'source': 'futures_main_sina',
-        'args': ('AG0',),
-        'caliber': '国内口径·含夜盘',
-        'position_basis': '价格分位',
-        'position_window': 500,
-    },
-    {
-        'key': 'SC0',
-        'name': '原油',
-        'category': '商品',
-        'source': 'futures_main_sina',
-        'args': ('SC0',),
-        'caliber': '国内口径·含夜盘',
-        'position_basis': '价格分位',
-        'position_window': 500,
-    },
-    {
-        # 不可得（内部留档）：akshare 无稳定日频源，仅 crypto_js_spot 实时快照可用，
-        # 按 #1436 决策软占位。
-        'key': 'BTC',
-        'name': '比特币',
-        'category': '商品',
-        'available': False,
-        'reason': '暂时取不到行情，先留个位置',
-    },
-    # ───────── 汇率 ─────────
-    {
-        'key': 'USD_INDEX',
-        'name': '美元指数',
-        'category': '汇率',
-        'source': 'currency_boc_sina',
-        'args': ('美元',),
-        'caliber': '中行牌价，不是标准美元指数',
-        'position_basis': '价格分位',
-        'position_window': 500,
-    },
-    {
-        'key': 'USDCNH',
-        'name': '离岸人民币',
-        'category': '汇率',
-        'source': 'currency_boc_sina',
-        'args': ('美元',),
-        'caliber': '离岸价取不到，展示的是中行在岸牌价',
-        'position_basis': '价格分位',
-        'position_window': 500,
-    },
-]
 
 
 def _safe_float(v: Any) -> Optional[float]:
@@ -378,10 +169,19 @@ def _fetch_close_series(asset: Dict[str, Any]) -> Tuple[List[str], List[float]]:
     ak = get_akshare()
 
     def producer() -> Tuple[List[str], List[float]]:
-        # A 股宽基走腾讯直连（#1829）；其余资产仍按 source 分派 akshare 函数。
-        # fn 解析放进 producer：tencent_direct 不对应任何 akshare 函数，入口解析会误抛。
+        # A 股宽基走腾讯直连（#1829）；境外指数 / 中证专属码走直连源（#3817）；
+        # 其余资产仍按 source 分派 akshare 函数。
+        # fn 解析放进 producer：这些直连源不对应任何 akshare 函数，入口解析会误抛。
         if asset['source'] == 'tencent_direct':
             return _fetch_tencent_series(asset, ak)
+        if asset['source'] == 'eastmoney_direct':
+            return fetch_series_eastmoney(asset['args'][0])
+        if asset['source'] == 'csindex_direct':
+            # 中证官网日线（#3817）：返回 [(trade_date, close), ...] 升序，直接拆两列。
+            rows = fetch_daily_csindex(asset['args'][0])
+            if not rows:
+                raise ValueError(f'中证官网日线空数据 {asset["args"][0]}')
+            return [d for d, _ in rows], [c for _, c in rows]
         fn = getattr(ak, asset['source'], None)
         if fn is None:
             raise ValueError(f'未知数据源 {asset["source"]}')
@@ -590,18 +390,6 @@ def _calc_anomaly(change_pct: Optional[float], closes: List[float]) -> Optional[
         'abs_threshold': ANOMALY_ABS_THRESHOLD,
         'basis_note': '，'.join(parts),
     }
-
-
-# ── overview 的固定文案 ──
-# 实时取数路径与「读库组装」路径（market_snapshot_store）共用，避免两处维护导致文案漂移。
-AS_OF_NOTE = '数据截止：A股 15:00 / 港股 16:00 / 美股 05:00，商品 08:00（均为北京时间）'
-OVERVIEW_NOTES = [
-    '黄金、白银、原油看的是国内口径，和海外同类产品的涨跌偶尔会不一致。',
-    '离岸人民币暂时取不到，先用中行在岸牌价代替，和离岸价会有一点差价。',
-    # 比特币那条的「无稳定日频源/按决策软占位」是内部黑话，且已由资产卡上的 reason
-    # 说明（同一份文案不重复两遍），故不再列入全局备注。
-    '⚡ 标了闪电的是当日波动偏大的资产：涨跌明显超出近期常态，或单日超过 3%。这只是提醒你多看一眼，不构成买卖建议。',
-]
 
 
 class MarketOverviewService:
