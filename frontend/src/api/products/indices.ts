@@ -186,3 +186,64 @@ export function fetchIndexEtfCompare(symbol: string) {
     { params: { symbol } }
   );
 }
+
+// ── 指数名录浏览（#3854）────────────────────────────────────────────────────
+// 自选页「指数条个性化设置」的候选池：`/api/products/index-catalog/`。
+// 与 `/api/search/assets/` 的分工见后端 `services/index_catalog_api.py`。
+// `quote` 给不出码时是空串——前端据此把该条降级为「无行情」，**不要自己拼码**。
+
+/** 单条名录的行情码（腾讯 qt 码 / 东财 secid；给不出为空串） */
+export interface IndexCatalogQuoteCodes {
+  tencent_code: string;
+  em_secid: string;
+}
+
+/** 指数名录条目 */
+export interface IndexCatalogItem {
+  /** 自选/指数条使用的 symbol（SH000300 / CSI930950 / HKHSI / 881001） */
+  symbol: string;
+  name: string;
+  /** 命名空间（SH/SZ/CSI/CNI/HK/US/JP/UK/DE/FR；万得系为空串） */
+  exchange: string;
+  market: string;
+  is_core: boolean;
+  publisher: string | null;
+  quote: IndexCatalogQuoteCodes;
+}
+
+export interface IndexCatalogPage {
+  items: IndexCatalogItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  has_more: boolean;
+}
+
+/** 分页浏览指数名录；`q` 空则按「核心 + 代码序」出池，`core=true` 只要核心白名单。 */
+export function fetchIndexCatalog(params: {
+  q?: string;
+  page?: number;
+  page_size?: number;
+  core?: boolean;
+}) {
+  return http.request<ApiResponse<IndexCatalogPage>>(
+    "get",
+    "/api/products/index-catalog/",
+    { params }
+  );
+}
+
+/** 指数最新点位（库内日频，`/api/products/index-quotes/`）：无实时码品种的兜底行情。 */
+export interface IndexQuoteBrief {
+  close: number;
+  change_pct: number | null;
+  trade_date: string | null;
+}
+
+export function fetchIndexQuotesBrief(symbols: string[]) {
+  return http.request<ApiResponse<Record<string, IndexQuoteBrief>>>(
+    "get",
+    "/api/products/index-quotes/",
+    { params: { symbols: symbols.join(",") } }
+  );
+}
