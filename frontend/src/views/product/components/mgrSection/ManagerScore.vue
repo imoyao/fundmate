@@ -6,6 +6,7 @@ import {
   type ManagerScoreSource,
   type TtfundPayload
 } from "@/api/products";
+import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import ManagerScoreRadar from "./ManagerScoreRadar.vue";
 import ManagerScoreTtfund from "./ManagerScoreTtfund.vue";
 import { connectPath } from "./mgrModel";
@@ -44,6 +45,15 @@ const activeSource = computed<ManagerScoreSource | null>(() => {
   const list = connectedSources.value;
   if (!list.length) return null;
   return list.find(s => s.provider === activeProvider.value) ?? list[0];
+});
+const sourceOptions = computed(() =>
+  connectedSources.value.map(s => ({ label: s.label, value: s.provider }))
+);
+const activeTab = computed({
+  get: () => activeSource.value?.provider ?? "",
+  set: (value: string) => {
+    activeProvider.value = value;
+  }
 });
 const htbrPayload = computed<HtbrScorePayload | null>(() => {
   const s = activeSource.value;
@@ -98,24 +108,13 @@ watch(
   <section v-if="!failed" class="mgr-score">
     <div class="mgr-score__head">
       <h3 class="mgr-score__title">经理评分</h3>
-      <div
+      <SegmentedControl
         v-if="connectedSources.length > 1"
-        class="mgr-score__tabs"
-        role="tablist"
-      >
-        <button
-          v-for="s in connectedSources"
-          :key="s.provider"
-          type="button"
-          role="tab"
-          class="mgr-score__tab"
-          :class="{ 'is-active': activeSource?.provider === s.provider }"
-          :aria-selected="activeSource?.provider === s.provider"
-          @click="activeProvider = s.provider"
-        >
-          {{ s.label }}
-        </button>
-      </div>
+        v-model="activeTab"
+        :options="sourceOptions"
+        size="small"
+        aria-label="经理评分数据源"
+      />
       <button
         v-if="connectedSources.length"
         type="button"
@@ -188,36 +187,6 @@ watch(
     font-size: var(--text-small);
     font-weight: 600;
     color: var(--text-primary);
-  }
-
-  &__tabs {
-    display: inline-flex;
-    gap: var(--space-1);
-    padding: 2px;
-    background: var(--bg-soft);
-    border-radius: var(--radius-pill);
-  }
-
-  &__tab {
-    padding: 2px var(--space-3);
-    font-size: var(--text-label);
-    line-height: 20px;
-    color: var(--text-secondary);
-    cursor: pointer;
-    background: transparent;
-    border: 0;
-    border-radius: var(--radius-pill);
-
-    &.is-active {
-      font-weight: 500;
-      color: var(--brand-ink);
-      background: var(--bg-card);
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--brand-700);
-      outline-offset: 2px;
-    }
   }
 
   &__refresh {

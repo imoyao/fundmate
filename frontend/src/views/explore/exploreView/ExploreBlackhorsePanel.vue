@@ -89,7 +89,12 @@ const {
                 </td>
                 <!-- 华泰经理评分（本地持久化快照只读；季度候选池与评分节奏匹配，故接入；
                      基金池优选 13 榜是日更快照，不接评分）。无评分显示「—」。 -->
-                <td class="bh-num" :title="row.score?.as_of ? `数据截止 ${row.score.as_of}` : undefined">
+                <td
+                  class="bh-num"
+                  :title="
+                    row.score?.as_of ? `数据截止 ${row.score.as_of}` : undefined
+                  "
+                >
                   {{ formatScorePercentile(row.score) }}
                 </td>
                 <td class="bh-table__left">

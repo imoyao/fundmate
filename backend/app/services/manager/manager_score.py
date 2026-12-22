@@ -77,11 +77,7 @@ def _company_name(db: Any, company_id: Optional[int]) -> Optional[str]:
 def _load_row(db: Any, mgr_code: str, provider: str) -> Any:
     from app.domains.funds.models import ManagerScore
 
-    return (
-        db.query(ManagerScore)
-        .filter(ManagerScore.mgr_code == mgr_code, ManagerScore.provider == provider)
-        .first()
-    )
+    return db.query(ManagerScore).filter(ManagerScore.mgr_code == mgr_code, ManagerScore.provider == provider).first()
 
 
 def _public_payload(payload: Any) -> Any:
@@ -128,7 +124,9 @@ def _persist(db: Any, mgr_code: str, provider: str, payload: Dict[str, Any]) -> 
     try:
         row = _load_row(db, mgr_code, provider)
         if row is None:
-            db.add(ManagerScore(mgr_code=mgr_code, provider=provider, payload_json=payload, as_of=as_of, fetched_at=stamp))
+            db.add(
+                ManagerScore(mgr_code=mgr_code, provider=provider, payload_json=payload, as_of=as_of, fetched_at=stamp)
+            )
             db.add(
                 ManagerScoreHistory(
                     mgr_code=mgr_code, provider=provider, payload_json=payload, as_of=as_of, fetched_at=stamp

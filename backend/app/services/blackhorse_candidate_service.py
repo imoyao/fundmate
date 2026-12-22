@@ -183,11 +183,7 @@ def _score_badges(db: Session, mgr_ids: List[int]) -> Dict[int, Dict[str, Any]]:
     codes = [code for code in code_by_id.values() if code]
     if not codes:
         return {}
-    rows = (
-        db.query(ManagerScore)
-        .filter(ManagerScore.provider == 'htbr', ManagerScore.mgr_code.in_(codes))
-        .all()
-    )
+    rows = db.query(ManagerScore).filter(ManagerScore.provider == 'htbr', ManagerScore.mgr_code.in_(codes)).all()
     badge_by_code: Dict[str, Dict[str, Any]] = {}
     for row in rows:
         payload = row.payload_json if isinstance(row.payload_json, dict) else {}

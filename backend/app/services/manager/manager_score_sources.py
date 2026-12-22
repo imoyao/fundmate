@@ -108,9 +108,7 @@ def normalize_htbr(data: Any) -> Optional[Dict[str, Any]]:
     if not isinstance(records, list) or not records:
         return None
     by_aspect = {
-        str(rec.get('aspect') or '').strip(): rec
-        for rec in records
-        if isinstance(rec, dict) and rec.get('aspect')
+        str(rec.get('aspect') or '').strip(): rec for rec in records if isinstance(rec, dict) and rec.get('aspect')
     }
     dimensions: List[Dict[str, Any]] = []
     as_of: Optional[str] = None

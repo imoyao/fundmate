@@ -264,11 +264,7 @@ export interface TtfundPayload {
 
 /** 单源状态：未连接 / 需重新授权 / 有数据 / 无数据 / 调用失败 */
 export type ManagerScoreStatus =
-  | "ok"
-  | "not_connected"
-  | "auth_required"
-  | "empty"
-  | "error";
+  "ok" | "not_connected" | "auth_required" | "empty" | "error";
 
 /** 经理评分 / 画像单源结果（华泰 / 天天基金各一条） */
 export interface ManagerScoreSource {

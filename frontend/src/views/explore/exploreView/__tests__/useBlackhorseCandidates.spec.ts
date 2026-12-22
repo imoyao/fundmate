@@ -75,8 +75,12 @@ describe("bareFundCode：展示与跳转统一用 6 位裸码", () => {
 
 describe("formatScorePercentile：黑马候选池的经理评分徽章", () => {
   it("有华泰综合百分位时带一位小数展示", () => {
-    expect(formatScorePercentile({ overall_percent: 87.34 })).toBe("综合 87.3%");
-    expect(formatScorePercentile({ overall_percent: 99.03 })).toBe("综合 99.0%");
+    expect(formatScorePercentile({ overall_percent: 87.34 })).toBe(
+      "综合 87.3%"
+    );
+    expect(formatScorePercentile({ overall_percent: 99.03 })).toBe(
+      "综合 99.0%"
+    );
   });
 
   it("没有评分时显示 —，不造 0 分", () => {

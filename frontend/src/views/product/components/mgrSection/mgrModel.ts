@@ -179,10 +179,7 @@ export function representativeAnnualizedText(
 // 不再 ×100（`ratePercentText` 是给小数口径用的，两者不要混用）。
 
 /** 百分数 → 「43.72%」；缺失给「—」（百分位、胜率等无符号场景） */
-export function percentText(
-  v: number | null | undefined,
-  digits = 2
-): string {
+export function percentText(v: number | null | undefined, digits = 2): string {
   if (v == null || !Number.isFinite(v)) return "—";
   return `${v.toFixed(digits)}%`;
 }

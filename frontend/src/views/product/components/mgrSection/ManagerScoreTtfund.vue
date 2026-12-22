@@ -83,11 +83,18 @@ const perfItems = computed(() => {
       </div>
     </dl>
 
-    <p v-if="payload.profile.representative_fund_name" class="mgr-score-tt__rep">
+    <p
+      v-if="payload.profile.representative_fund_name"
+      class="mgr-score-tt__rep"
+    >
       代表基金：{{ payload.profile.representative_fund_name }}
-      <template v-if="payload.profile.representative_fund_manage_return != null">
+      <template
+        v-if="payload.profile.representative_fund_manage_return != null"
+      >
         · 任期回报
-        {{ signedPercentText(payload.profile.representative_fund_manage_return) }}
+        {{
+          signedPercentText(payload.profile.representative_fund_manage_return)
+        }}
       </template>
     </p>
 
