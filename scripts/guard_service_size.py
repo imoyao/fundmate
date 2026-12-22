@@ -692,7 +692,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/adapters/wind_index_valuation.py": {'lines': 227, 'max_func': 97, 'max_cc': 22},
     # 2026-12-08 278→279：改用 core.EXCHANGE_PREFIXES（多一行导入），去字面量。
     "backend/app/services/adapters/wind_stock.py": {'lines': 279, 'max_func': 69, 'max_cc': 18},
-    "backend/app/services/adapters/xalpha_adapter.py": {'lines': 557, 'max_func': 65, 'max_cc': 19},
+    "backend/app/services/adapters/xalpha_adapter.py": {'lines': 399, 'max_func': 50, 'max_cc': 14},
     "backend/app/services/adj_close_lookup.py": {'lines': 116, 'max_func': 70, 'max_cc': 12},
     "backend/app/services/advisor_nav.py": {'lines': 322, 'max_func': 51, 'max_cc': 14},
     "backend/app/services/advisor_position.py": {'lines': 90, 'max_func': 45, 'max_cc': 7},
@@ -948,7 +948,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # `fund_nav_resolve.resolve_unit_nav_batch`（删掉本文件里的 ThreadPoolExecutor 循环）。
     # 合并两侧后按 --report 实测 788 → 775 → 769 回写（**方向是收紧**，不留余量——
     # `test_baseline_matches_current_metrics` 要求逐项相等）；max_func / max_cc 未变。
-    "backend/app/services/fund_service.py": {'lines': 769, 'max_func': 126, 'max_cc': 22},
+    "backend/app/services/fund_service.py": {'lines': 648, 'max_func': 126, 'max_cc': 22},
     "backend/app/services/fund_style_service.py": {'lines': 383, 'max_func': 150, 'max_cc': 32},
     "backend/app/services/fund_utils.py": {'lines': 371, 'max_func': 53, 'max_cc': 16},
     "backend/app/services/ghost_duplicate_service.py": {'lines': 145, 'max_func': 50, 'max_cc': 6},
@@ -1399,7 +1399,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-08 554→555：改用 core.EXCHANGE_PREFIXES（多一行导入），去字面量。
     "backend/app/services/sync/jobs/dividend_split_job.py": {'lines': 555, 'max_func': 126, 'max_cc': 15},
     "backend/app/services/sync/jobs/fund_company_backfill_job.py": {'lines': 153, 'max_func': 40, 'max_cc': 6},
-    "backend/app/services/sync/jobs/fund_detail_enrich_job.py": {'lines': 275, 'max_func': 113, 'max_cc': 24},
+    "backend/app/services/sync/jobs/fund_detail_enrich_job.py": {'lines': 251, 'max_func': 113, 'max_cc': 24},
     "backend/app/services/sync/jobs/fund_list_job.py": {'lines': 115, 'max_func': 52, 'max_cc': 12},
     "backend/app/services/sync/jobs/fund_manager_job.py": {'lines': 352, 'max_func': 114, 'max_cc': 31},
     # #2872：写入期冷集硬上限新增 1 处调用点（import + 注释 + 调用，共 4 行）。

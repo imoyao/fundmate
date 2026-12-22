@@ -2,7 +2,9 @@
 """基金持有成本账（#1942）：赎回费阶梯 / 7 天惩罚提醒 / A-C 平衡天数 / 年度持有成本。
 
 从 ``fund_diagnosis`` 拆出，原因仅是 services 层体量闸门（单文件 ≤800 行）；
-口径纪律不变：缺费率一律 ``None``，管理费/托管费/销售服务费未入库时如实降级。
+口径纪律不变：缺费率一律 ``None``；管理费/托管费/销售服务费来自 ``fee_ratios``
+（``management / custody / sales_service``，由 ``fund_fee_sync`` 从费率页同步），
+缺项时如实降级，不补 0。
 """
 
 from __future__ import annotations
@@ -89,12 +91,12 @@ def short_term_redeem_penalty(redeem: Sequence[Mapping[str, Any]]) -> Dict[str, 
 def ac_balance_days(purchase_fee_rate: Optional[float], service_fee_annual_rate: Optional[float]) -> Optional[float]:
     """A/C 份额持有成本平衡天数：``t* = 折后申购费 / 销售服务费 × 365``。
 
-    两个费率为同口径小数（0.015 = 1.5%）。任一缺失 / 销售服务费 ≤0 时返回 None，
-    不补 0。当前库内销售服务费未入库，调用方据此整块降级。
+    两个费率为同口径小数（0.015 = 1.5%）。任一缺失 / 申购费 ≤0 / 销售服务费 ≤0
+    时返回 None，不补 0（无申购费通常为 C 类份额，同代码测算不适用）。
     """
     if purchase_fee_rate is None or service_fee_annual_rate is None:
         return None
-    if purchase_fee_rate < 0 or service_fee_annual_rate <= 0:
+    if purchase_fee_rate <= 0 or service_fee_annual_rate <= 0:
         return None
     return round(purchase_fee_rate / service_fee_annual_rate * 365, 1)
 
@@ -111,7 +113,7 @@ def _fee_as_of(db: Session, fund_code: str) -> Optional[str]:
 def _annual_fee_rates(db: Session, fund_code: str) -> Dict[str, float]:
     """读取管理费 / 托管费 / 销售服务费（``fee_type`` 年化小数）。
 
-    当前同步链路只写 purchase/redeem，这几类通常缺席；读到才用，读不到不猜。
+    由 ``fund_fee_sync`` 从费率页同步写入；读到才用，读不到不猜。
     """
     from app.domains.funds.models import FeeRatio
 
@@ -176,8 +178,14 @@ def _ac_balance_block(purchase: Sequence[Mapping[str, Any]], rates: Mapping[str,
         reason = None
     elif service is None:
         reason = '销售服务费率未入库，无法计算 A/C 份额持有成本平衡天数'
-    else:
+    elif service <= 0:
+        reason = '该份额无销售服务费（通常为 A 类份额），A/C 平衡不适用'
+    elif purchase_rate is None:
         reason = '缺少申购费率档，无法计算 A/C 份额持有成本平衡天数'
+    elif purchase_rate <= 0:
+        reason = '该份额无申购费（通常为 C 类份额），A/C 平衡不适用'
+    else:
+        reason = '销售服务费率或申购费率不可用，无法计算 A/C 份额持有成本平衡天数'
     return _block(
         available=available,
         reason=reason,
@@ -195,13 +203,13 @@ def build_fee_ledger(db: Session, fund_code: str, fee_rates: Optional[Mapping[st
     purchase = sorted(rates.get('purchase') or [], key=lambda t: t.get('start_quota') or 0)
     redeem = sorted(rates.get('redeem') or [], key=lambda t: t.get('start_day') or 0)
     annual_rates = _annual_fee_rates(db, fund_code)
-    has_fee = bool(purchase or redeem)
+    has_fee = bool(purchase or redeem or annual_rates)
     return _block(
         available=has_fee,
         reason=None if has_fee else '暂无申购/赎回费率数据',
         source=SOURCE_FEE,
         as_of=_fee_as_of(db, fund_code),
-        age_note='费率为最近一次同步快照；年度费率与销售服务费未入库时为 null',
+        age_note='费率为最近一次同步快照；管理费/托管费/销售服务费缺项时为 null',
         purchase=purchase,
         redeem=redeem,
         short_term_redeem=short_term_redeem_penalty(redeem),

@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.time_utils import now_shanghai
 from app.domains.funds.models import Fund, FundType
+from app.services import fund_fee_sync
 from app.services.fund_service import FundService
 from app.services.job_base import BATCH_SIZE_DETAIL_ENRICH, JobStatus, SyncJob
 from app.services.sync.company_resolver import get_or_create_fund_company
@@ -229,44 +230,19 @@ class FundDetailEnrichJob(SyncJob):
     # ── 费率更新 ──
 
     def _update_fund_fees(self, fund_code: str, fee_info: Dict[str, Any]) -> str:
-        """按上游费率信息**镜像**更新 fee_ratios（申购 + 赎回）。
+        """按上游费率信息**镜像**更新 fee_ratios（申购 / 赎回 / 管理 / 托管 / 销售服务费）。
 
-        全部委托 `FundService.apply_purchase_fee` / `apply_redeem_schedule`——结构校验
-        （阶梯非法即拒写）、upsert（费率变了要能改回来）、删除上游已不存在的档位，
-        三件事都在那一处实现。
+        全部委托 ``fund_fee_sync.update_fund_fees``——结构校验（阶梯非法即拒写）、
+        upsert（费率变了要能改回来）、删除上游已不存在的档位，三件事都在那一处实现。
 
-        本文件此前**自己抄了一份**写入逻辑，与 `FundService.sync_fund_fees` 各改各的：
-        两份实现都只有「查不到才插」，于是解析缺陷写进去的错误费率没有任何路径会
-        自愈（2026-10-18 查实：本机 334 只基金的赎回阶梯结构已损坏）。
-
-        返回 ``'fee_refused'`` 表示阶梯结构非法、**被拒写**（库内既有数据保持不动）。
-        调用方必须把它单独记账：拒写是刻意保数据，不是「这只处理成功了」——旧实现
-        只 warning 不抛异常，于是 `enriched` 把被拒的基金也算成功，日志里
-        `enriched=100` 混着 29 只拒写，看日志的人完全看不出来。
+        返回 ``'fee_refused'`` 表示赎回阶梯结构非法、**被拒写**（库内既有数据保持不动）。
+        调用方必须把它单独记账：拒写是刻意保数据，不是「这只处理成功了」。
         """
         if not fee_info:
             return 'ok'
-
-        # 费率币种：按基金份额名称特征推导（无结构化币种字段可依赖）
         fund = self.db.query(Fund).filter_by(fund_code=fund_code).first()
         currency = FundService.infer_fund_currency(full_name=fund.full_name, name=fund.name) if fund else 'CNY'
-
-        FundService.apply_purchase_fee(self.db, fund_code, fee_info.get('purchase_rate'), currency)
-
-        redemption_schedule = fee_info.get('redemption_schedule', [])
-        if isinstance(redemption_schedule, list):
-            outcome = FundService.apply_redeem_schedule(
-                self.db,
-                fund_code,
-                [item for item in redemption_schedule if isinstance(item, dict)],
-                currency,
-            )
-            if outcome.get('skipped'):
-                logger.warning(
-                    f'基金 {fund_code} 赎回费率阶梯结构非法，已拒写（既有数据不动）: ' + '; '.join(outcome['skipped'])
-                )
-                return 'fee_refused'
-        return 'ok'
+        return fund_fee_sync.update_fund_fees(self.db, fund_code, fee_info, currency)
 
     def _get_or_create_company(self, company_name: str) -> int:
         # 唯一写入口（company_resolver）：归一化匹配既有行，杜绝为同一主体建第二行

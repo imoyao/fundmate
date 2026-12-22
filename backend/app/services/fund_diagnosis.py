@@ -10,8 +10,9 @@
 - 基准沿用 ``fund_benchmark`` 的类别代理基准，**不解析**合同基准文本（只原样展示）；
 - 每块都带 ``available / reason / source / as_of / age_note``；缺数一律 ``None``，
   不补 0、不拿近似值冒充；
-- 管理费 / 托管费 / 销售服务费当前未入库，年度持有成本与 A/C 平衡天数如实降级，
-  赎回费档与 7 天惩罚提醒用现有 ``purchase / redeem`` 阶梯计算。
+- 管理费 / 托管费 / 销售服务费来自 ``fee_ratios``（由 ``fund_fee_sync`` 从费率页同步）；
+  缺项或份额不适用时年度持有成本与 A/C 平衡天数如实降级，赎回费档与 7 天惩罚提醒
+  用 ``purchase / redeem`` 阶梯计算。
 """
 
 from __future__ import annotations
@@ -721,7 +722,7 @@ def build_fund_diagnosis(db: Session, fund_code: str, *, today: Optional[date] =
         'caveats': [
             '数据来自本地快照，基金持仓为最近报告期披露，存在披露时滞',
             '基准为类别代理基准；合同业绩比较基准原文仅展示，不参与数值计算',
-            '年度持有成本与 A/C 平衡天数依赖管理费/托管费/销售服务费，未入库时对应字段为 null',
+            '年度持有成本与 A/C 平衡天数依赖管理费/托管费/销售服务费，缺项时对应字段为 null',
             '本卡只列客观事实与阈值信号，不构成投资建议',
         ],
     }
