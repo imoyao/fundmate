@@ -96,13 +96,19 @@ const chipStyle = (c: OverflowChip) =>
   overflow: hidden;
 }
 
+/* 标签 chip：文字标签必须「见字」，故 pill 不能退化成正圆。
+   `flex: 0 0 auto` + `min-width: 40px` 是 2026-12-23 修回的回归点——
+   元信息行固定 232px 宽（columnDefs 的 product 列）里同时挤着类型标签、
+   两个悬停显现的入口与 chips，旧的 `flex: 0 1 auto; min-width: 0` 会把
+   一两字短标签压到 ≈18px（=高），radius-pill 当场变成圆形、文字被裁掉，
+   用户读成「标签没了」。数值与旧 `.tag-chip`（columnRenderers.css）同一口径。 */
 .overflow-chip {
   display: inline-flex;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  min-width: 0;
-  max-width: 76px;
+  min-width: 40px;
+  max-width: 92px;
   height: 18px;
   padding: 0 7px;
   overflow: hidden;
