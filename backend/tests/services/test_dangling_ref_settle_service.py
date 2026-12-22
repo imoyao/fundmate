@@ -9,6 +9,7 @@
 4. 撤销成对：指针还原、持仓行删除；期间又挂入新流水则整体拒绝。
 """
 
+import json
 from datetime import datetime
 
 import pytest
@@ -341,3 +342,95 @@ def _real_shape_buys(db, ledger_id):
         )
         .all()
     )
+
+
+# ── #3962：结果可定位 + 关闭弹窗后仍可找回并撤销 ─────────────────────────────
+
+
+def test_settle_records_locating_metadata_in_log_and_result(db, ledger):
+    group, _buys = _real_shape(db, ledger.id)
+
+    result = svc.settle_cleared(db, _FAMILY, [t.id for t in group])
+    db.flush()
+
+    assert result['ledger_id'] == ledger.id
+    assert result['ledger_name'] == '113672-测试账本'
+    assert result['symbol'] == 'SH113672'
+    assert result['name'] == '福蓉转债'
+    log = db.get(AdjustmentLog, result['log_id'])
+    after = json.loads(log.after_json)
+    assert after['ledger_id'] == ledger.id
+    assert after['ledger_name'] == '113672-测试账本'
+    assert after['symbol'] == 'SH113672'
+    assert after['name'] == '福蓉转债'
+    assert after['txn_count'] == 3
+
+
+def test_history_lists_recent_settled_with_ledger_and_undoable(db, ledger):
+    group, _buys = _real_shape(db, ledger.id)
+    result = svc.settle_cleared(db, _FAMILY, [t.id for t in group], reason='测试补建')
+    db.flush()
+
+    data = svc.list_settle_cleared_history(db, _FAMILY)
+
+    assert len(data['items']) == 1
+    item = data['items'][0]
+    assert item['log_id'] == result['log_id']
+    assert item['position_id'] == result['position_id']
+    assert item['ledger_id'] == ledger.id
+    assert item['ledger_name'] == '113672-测试账本'
+    assert item['symbol'] == 'SH113672'
+    assert item['name'] == '福蓉转债'
+    assert item['txn_count'] == 3
+    assert item['cleared_at'] == '2026-01-26'
+    assert item['reason'] == '测试补建'
+    assert item['created_at'] is not None
+    assert item['undoable'] is True
+    assert item['undo_block_reason'] is None
+
+
+def test_history_excludes_undone_and_reports_block_reason(db, ledger):
+    group, _buys = _real_shape(db, ledger.id)
+    other = _second_group(db, ledger.id)
+    first = svc.settle_cleared(db, _FAMILY, [t.id for t in group])
+    second = svc.settle_cleared(db, _FAMILY, [other.id])
+    db.flush()
+
+    svc.undo_settle_cleared(db, _FAMILY, first['log_id'])
+    extra = _mk_txn(
+        db,
+        ledger.id,
+        shares=10,
+        txn_type='buy',
+        symbol='SH113673',
+        name='第二转债',
+        day=datetime(2026, 3, 1, 9),
+    )
+    extra.position_id = second['position_id']
+    db.flush()
+
+    items = svc.list_settle_cleared_history(db, _FAMILY)['items']
+
+    assert [i['log_id'] for i in items] == [second['log_id']]
+    assert items[0]['undoable'] is False
+    assert '后续又挂入' in items[0]['undo_block_reason']
+
+
+def test_history_limit_validates_and_filters_after_undo(db, ledger):
+    group, _buys = _real_shape(db, ledger.id)
+    other = _second_group(db, ledger.id)
+    first = svc.settle_cleared(db, _FAMILY, [t.id for t in group])
+    second = svc.settle_cleared(db, _FAMILY, [other.id])
+    db.flush()
+
+    only_latest = svc.list_settle_cleared_history(db, _FAMILY, limit=1)['items']
+    assert [i['log_id'] for i in only_latest] == [second['log_id']]
+
+    svc.undo_settle_cleared(db, _FAMILY, second['log_id'])
+    db.flush()
+    after_undo = svc.list_settle_cleared_history(db, _FAMILY, limit=1)['items']
+    assert [i['log_id'] for i in after_undo] == [first['log_id']]
+
+    assert svc.list_settle_cleared_history(db, 999)['items'] == []
+    with pytest.raises(ValueError, match='limit'):
+        svc.list_settle_cleared_history(db, _FAMILY, limit=0)

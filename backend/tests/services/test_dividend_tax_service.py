@@ -75,6 +75,9 @@ def _div(holding, make_transaction, *, amount=500.0, day=date(2026, 6, 20), sold
         amount=amount,
         confirm_date=day,
         symbol=symbol,
+        # asset_type 必须带上（D193）：流水的身份键 = symbol_identity(symbol, asset_type)，
+        # 缺它会降级成 NO_VENUE:{字面量}，与扣税行的身份对不上、分红永远清不掉。
+        asset_type=kwargs.pop('asset_type', holding.asset_type),
         **kwargs,
     )
     if sold:
@@ -103,6 +106,7 @@ def _tax(holding, make_transaction, *, amount=100.0, day=date(2026, 6, 25), **kw
         amount=-abs(amount),
         confirm_date=day,
         symbol=kwargs.pop('symbol', holding.symbol),
+        asset_type=kwargs.pop('asset_type', holding.asset_type),  # 同上：身份键依赖它（D193）
         **kwargs,
     )
 

@@ -184,7 +184,7 @@ def behavior_profiles(
         return {'family_id': family_id, 'profiles': [], 'summary': _empty_summary()}
 
     trades = provider.trades(family_id, symbols=target_symbols)
-    grouped = provider.group_trades_by_symbol(trades)
+    grouped = provider.group_trades_by_symbol(trades, holdings)
     # 同类分位一次性取回（#2639）：按类型归并后每个类型只扫一次并集区间，
     # 不能等到循环里逐个买入日调——那样就退回「N 个买入日各扫一遍窗口」。
     peer_maps = _peer_year_returns_by_symbol(provider, target_symbols, grouped)

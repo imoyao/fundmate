@@ -3,14 +3,13 @@
 
 ## 背景（已实证，勿再推断）
 
-``transactions.position_id`` 是裸 ``Column(Integer)``、无外键。历史「清仓删行」留下了
-指向已删除 positions 行的流水（真库实测 637 条）。自动修复不安全：
+``transactions.position_id`` 是裸 ``Column(Integer)``、无外键；历史「清仓删行」留下了指向
+已删除 positions 行的流水（真库实测 637 条）。自动修复不安全：
 ``recompute_position_from_transactions`` 按 ``Transaction.position_id == position_id``
 选流水派生份额，把流水挂回现存持仓可能把份额从 9000 改成 48300。因此本模块只做三件事：
 
-1. **只读暴露**：把悬空流水按 (ledger, symbol) 分组、给出净额 / 候选持仓 / 风险 flags；
-2. **用户显式指定目标持仓才写**：``reattach_transactions`` 默认只 UPDATE
-   ``transactions.position_id``，绝不自动重算份额；
+1. **只读暴露**：悬空流水按 (ledger, 身份键) 分组、给出净额 / 候选持仓 / 风险 flags；
+2. **用户显式指定目标持仓才写**：``reattach_transactions`` 只 UPDATE ``position_id``，不重算份额；
 3. **可撤销**：每次挂回写 ``adjustment_logs``，``undo_reattach`` 按 before 值恢复。
 
 ## 事务边界（重要）
@@ -71,6 +70,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.money import Money
+from app.core.txn_identity import transaction_identity
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.models import Transaction
@@ -397,16 +397,16 @@ def scan_dangling_refs(db: Session, family_id: int) -> dict:
     grouped = {}
     for t in rows:
         name_key = '' if t.symbol else (t.position_name or '').strip()
-        grouped.setdefault((t.ledger_id, t.symbol or '', name_key), []).append(t)
+        # 身份键分组（D193）；展示与回填仍用组内首条字面量
+        grouped.setdefault((t.ledger_id, transaction_identity(t), name_key), []).append(t)
 
     groups = []
-    for (ledger_id, symbol, _name_key), txns in grouped.items():
-        # 一个组可能跨多个批次，这里取组内最早一条流水所属的批次（组内按 created_at 升序）。
-        first_batch_id = txn_to_batch[txns[0].id]
+    for (ledger_id, _identity, _name_key), txns in grouped.items():
+        first_batch_id = txn_to_batch[txns[0].id]  # 组内最早一条流水所属批次（created_at 升序）
         groups.append(
             _build_group(
                 ledger_id,
-                symbol,
+                txns[0].symbol or '',
                 txns,
                 by_ledger.get(ledger_id, []),
                 first_batch_id,

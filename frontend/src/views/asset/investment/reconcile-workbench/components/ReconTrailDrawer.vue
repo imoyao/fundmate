@@ -28,6 +28,7 @@
       :symbol="symbol"
       :ledger-id="ledgerId"
       :product-name="productName"
+      :asset-type="assetType"
       @changed="emit('changed')"
     />
   </el-drawer>
@@ -45,6 +46,7 @@ defineProps<{
   symbol: string;
   ledgerId: number | null;
   productName?: string | null;
+  assetType?: string | null;
 }>();
 
 const emit = defineEmits<{

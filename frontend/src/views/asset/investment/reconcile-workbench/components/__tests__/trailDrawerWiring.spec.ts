@@ -43,4 +43,15 @@ describe("去核对 → 就地抽屉（不跳交易流水页）", () => {
     expect(composableSource).toContain('reload("trail")');
     expect(composableSource).not.toContain("void reload();");
   });
+
+  it("已有流水、无买入流水时提供可完成的补记买入入口（#3961）", () => {
+    const trailSource = read("../ReconInvestmentTrail.vue");
+    expect(indexSource).toContain(':asset-type="trailTarget.assetType"');
+    expect(drawerSource).toContain(':asset-type="assetType"');
+    expect(trailSource).toContain("补记买入流水");
+    expect(trailSource).toContain("saveErrorPrefill");
+    expect(trailSource).toContain('source: "reconcile"');
+    expect(trailSource).toContain('router.push("/investment/manual")');
+    expect(composableSource).toContain('"asset_type" in item');
+  });
 });

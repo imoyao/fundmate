@@ -85,6 +85,32 @@ describe("buildErrorPrefill：真相源是 raw 而非结构化字段", () => {
   });
 });
 
+describe("对账中心补记预填（#3961）", () => {
+  it("保留来源与资产类型；默认来源仍为连接器", () => {
+    const reconcile = buildErrorPrefill({
+      source: "reconcile",
+      opName: "买入",
+      ledgerId: 20,
+      symbol: "025476",
+      name: "银华瑞和混合C",
+      assetType: "fund",
+      error: ""
+    });
+    expect(reconcile).toMatchObject({
+      source: "reconcile",
+      assetType: "fund",
+      ledgerId: 20,
+      symbol: "025476",
+      name: "银华瑞和混合C",
+      tradeDate: ""
+    });
+
+    const connector = buildErrorPrefill({ raw: { opName: "买入" } });
+    expect(connector.source).toBe("connector");
+    expect(connector).not.toHaveProperty("assetType");
+  });
+});
+
 describe("takeErrorPrefill：一次性消费", () => {
   it("写入后读一次拿到、立刻删除；再读返回 null", () => {
     const storage = memoryStorage();

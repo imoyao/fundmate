@@ -6,9 +6,7 @@ WHY 这是首批里最该做的一件
     **实际**在用什么策略，并量化其代价。成本几乎为零（库内数据 + 本地计算），
     却是唯一能让用户立刻「看见自己」的功能。
 
-合规
-    输出只陈述**用户自己的历史事实**（「你的实际行为接近波段交易」），
-    不对未来给出任何倾向性意见。这不是投资建议。
+合规：输出只陈述**用户自己的历史事实**，不对未来给出倾向性意见，不是投资建议。
 
 算法口径（诚实标注）
     - 成本配对用 **FIFO**（与本仓其它盈亏口径一致，避免移动加权带来的二次分叉）；
@@ -63,13 +61,14 @@ _YEAR_WINDOW_DAYS = 365
 
 @dataclass(frozen=True)
 class TradeRecord:
-    """归一化交易记录（份额单位：份；价格单位：元）。"""
+    """归一化交易记录（份 / 元）。`symbol` = 字面量（展示），`symbol_key` = 身份键（D193）。"""
 
     symbol: str
     trade_date: date
     side: str  # 'buy' | 'sell'
     quantity: float
     price: float
+    symbol_key: str = ''
 
 
 @dataclass(frozen=True)

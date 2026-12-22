@@ -15,7 +15,18 @@
           {{ rows.length }} 笔
         </p>
       </div>
-      <el-button size="small" text @click="load">刷新流水</el-button>
+      <div class="recon-trail__actions">
+        <el-button
+          v-if="canAddBuy"
+          size="small"
+          type="primary"
+          plain
+          @click="goManualBuy"
+        >
+          补记买入流水
+        </el-button>
+        <el-button size="small" text @click="load">刷新流水</el-button>
+      </div>
     </div>
 
     <div v-if="loading" class="recon-trail__loading" role="status">
@@ -81,6 +92,10 @@ import { errorMessageOf } from "@/utils/errorMessage";
 import { transactionDeleteConfirmText } from "@/utils/transactionDeleteConfirm";
 import type { TxnRecordLike } from "@/views/asset/ledgers/components/transactionEdit/transactionEditModel";
 import TransactionEditDialog from "@/views/asset/ledgers/components/TransactionEditDialog.vue";
+import {
+  buildErrorPrefill,
+  saveErrorPrefill
+} from "@/views/asset/investment/mcp-import/components/errorPrefill";
 import { useReconLedger } from "../composables/useReconLedger";
 import { trailEditBlockReason } from "../utils/reconDrawer";
 
@@ -91,6 +106,8 @@ const props = defineProps<{
   ledgerId: number | null;
   /** 产品名（删除确认文案里点明是哪只，避免删错）；头部已展示，代码兜底 */
   productName?: string | null;
+  /** 持仓资产类型：带出正确表单口径后预填「补记买入流水」 */
+  assetType?: string | null;
 }>();
 
 /** 改完 / 删完通知外层：持仓已按剩余流水重算，差异卡与队列卡都过期了 */
@@ -212,6 +229,27 @@ function goImport(): void {
   void router.push("/inventory/investment/import");
 }
 
+/** 购买产物有资产类型即可直达带账户/产品预填的手动记账页（#3961） */
+const canAddBuy = computed(() => Boolean(props.symbol && props.assetType));
+
+function goManualBuy(): void {
+  if (!props.symbol) return;
+  saveErrorPrefill(
+    buildErrorPrefill({
+      source: "reconcile",
+      opName: "买入",
+      ledgerId: props.ledgerId,
+      symbol: props.symbol,
+      name: props.productName ?? "",
+      assetType: props.assetType ?? undefined,
+      tradeDate: "",
+      error: ""
+    }),
+    window.sessionStorage
+  );
+  void router.push("/investment/manual");
+}
+
 /* ── 行内编辑 / 删除 ──────────────────────────────────────────────
  * 编辑弹窗复用 TransactionEditDialog（唯一实现）；删除确认文案走
  * utils/transactionDeleteConfirm（与持仓抽屉共用，不许再写第二份）。 */
@@ -303,6 +341,13 @@ watch(
   font-size: var(--text-body);
   font-weight: 600;
   color: var(--text-primary);
+}
+
+.recon-trail__actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-2);
+  align-items: center;
 }
 
 .recon-trail__hint {

@@ -4,12 +4,16 @@ import {
   MANAGER_SCORE_TIP,
   REPRESENTATIVE_TIP,
   annualBarHeight,
+  bulletBand,
+  bulletBarPercent,
   bestReturnClass,
   bestReturnValueColor,
   connectPath,
   fundsTruncated,
   hasTenureData,
   percentText,
+  rankBarPercent,
+  rankCellText,
   rankText,
   ratePercentText,
   representativeAnnualizedText,
@@ -203,7 +207,7 @@ describe("rateValueColor", () => {
   });
 });
 
-describe("代表作口径（#1864）：文案只进问号悬停，不进页面正文", () => {
+describe("代表作口径（#1864）：标题显示术语，口径只进问号悬停", () => {
   it("口径短语是「在任满 1 年 · 权益类优先 · 任期年化」那一句", () => {
     expect(REPRESENTATIVE_TIP).toContain("在任满 1 年");
     expect(REPRESENTATIVE_TIP).toContain("权益类优先");
@@ -211,7 +215,7 @@ describe("代表作口径（#1864）：文案只进问号悬停，不进页面�
     expect(REPRESENTATIVE_TIP).toContain("3 个百分点");
   });
 
-  it("悬停文案带出「代表作」术语，正文不必再写这三个字", () => {
+  it("悬停文案带出「代表作」术语 + 口径（标题单独显示这三个字）", () => {
     expect(representativeTip()).toBe(`代表作：${REPRESENTATIVE_TIP}`);
     expect(representativeTip("后端口径")).toBe("代表作：后端口径");
   });
@@ -251,6 +255,42 @@ describe("经理评分 / 画像格式化（2026-12-22）", () => {
     expect(rankText(null, 1884)).toBeUndefined();
     expect(rankText(1081, null)).toBeUndefined();
     expect(rankText(undefined, undefined)).toBeUndefined();
+  });
+
+  it("rankCellText 带单位明确名次口径，缺任一给 undefined", () => {
+    expect(rankCellText(35, 3513)).toBe("第 35 名 · 共 3513 人");
+    expect(rankCellText(148, 1654)).toBe("第 148 名 · 共 1654 人");
+    expect(rankCellText(null, 3513)).toBeUndefined();
+    expect(rankCellText(35, null)).toBeUndefined();
+    expect(rankCellText(undefined, undefined)).toBeUndefined();
+  });
+
+  it("rankBarPercent 用百分位作条宽并夹到 [2,100]，缺失给 0", () => {
+    expect(rankBarPercent(99)).toBe(99);
+    expect(rankBarPercent(40.91)).toBe(40.91);
+    expect(rankBarPercent(0)).toBe(2); // 保底可见
+    expect(rankBarPercent(120)).toBe(100); // 夹上界
+    expect(rankBarPercent(null)).toBe(0);
+    expect(rankBarPercent(NaN)).toBe(0);
+  });
+
+  it("bulletBarPercent 百分位直接作宽度夹到 [0,100]，0 就是 0（区别于名次条保底 2%）", () => {
+    expect(bulletBarPercent(99)).toBe(99);
+    expect(bulletBarPercent(40.91)).toBe(40.91);
+    expect(bulletBarPercent(0)).toBe(0);
+    expect(bulletBarPercent(120)).toBe(100);
+    expect(bulletBarPercent(null)).toBe(0);
+    expect(bulletBarPercent(NaN)).toBe(0);
+  });
+
+  it("bulletBand 三档：弱(<50)/中(50~80)/优(≥80)，缺值归弱", () => {
+    expect(bulletBand(40.91)).toBe("weak");
+    expect(bulletBand(49.99)).toBe("weak");
+    expect(bulletBand(50)).toBe("mid");
+    expect(bulletBand(70.07)).toBe("mid");
+    expect(bulletBand(80)).toBe("strong");
+    expect(bulletBand(99)).toBe("strong");
+    expect(bulletBand(null)).toBe("weak");
   });
 
   it("connectPath 带 provider 深链到数据连接页那张卡", () => {
