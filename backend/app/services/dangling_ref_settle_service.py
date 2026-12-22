@@ -419,9 +419,7 @@ def undo_settle_cleared(db: Session, family_id: int, log_id) -> dict:
 def _undone_refs(db: Session, family_id: int) -> tuple[set[int], set[int]]:
     """收集已撤销的原日志 / 原持仓 id：兼容新日志的 source_log_id 与旧日志的 deleted_position_id。"""
     rows = (
-        db.query(AdjustmentLog)
-        .filter(AdjustmentLog.family_id == family_id, AdjustmentLog.action == UNDO_ACTION)
-        .all()
+        db.query(AdjustmentLog).filter(AdjustmentLog.family_id == family_id, AdjustmentLog.action == UNDO_ACTION).all()
     )
     source_ids: set[int] = set()
     position_ids: set[int] = set()
@@ -442,17 +440,12 @@ def _undone_refs(db: Session, family_id: int) -> tuple[set[int], set[int]]:
     return source_ids, position_ids
 
 
-def list_settle_cleared_history(db: Session, family_id: int, limit=None) -> dict:
-    """最近补建的已清仓持仓（只读，复用 ``adjustment_logs`` 审计）。
+def _history_candidates(db: Session, family_id: int, limit: int) -> list[tuple]:
+    """取候选日志：已撤销的原日志 / 已撤销的原持仓 / metadata 坏掉的都跳过。
 
-    仅返回仍存在、尚未撤销的记录；每条附带当前能否撤销及原因，供工作台在关闭
-    结果弹窗后继续找回并撤销。旧日志缺 metadata 时从持仓 / 流水反查兼容。
+    窗口按 ``limit * 3`` 截断，因为下面还要剔掉「持仓已不存在」的那批；
+    按 `id` 倒序取最近 ``HISTORY_SCAN_LIMIT`` 条，半年前的老日志不必扫全表。
     """
-    if limit is None:
-        limit = HISTORY_DEFAULT_LIMIT
-    if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
-        raise ValueError('limit 必须是正整数')
-    limit = min(limit, HISTORY_MAX_LIMIT)
     logs = (
         db.query(AdjustmentLog)
         .filter(AdjustmentLog.family_id == family_id, AdjustmentLog.action == ACTION)
@@ -461,7 +454,7 @@ def list_settle_cleared_history(db: Session, family_id: int, limit=None) -> dict
         .all()
     )
     if not logs:
-        return {'items': []}
+        return []
 
     undone_sources, undone_positions = _undone_refs(db, family_id)
     candidates = []
@@ -480,9 +473,11 @@ def list_settle_cleared_history(db: Session, family_id: int, limit=None) -> dict
         candidates.append((log, after, before, pid))
         if len(candidates) >= limit * 3:
             break
-    if not candidates:
-        return {'items': []}
+    return candidates
 
+
+def _history_related(db: Session, family_id: int, candidates: list[tuple]) -> tuple[dict, dict, dict]:
+    """批量装载列表要用的持仓、在挂流水、账本名（一次查询，不逐条 N+1）。"""
     pids = {pid for _log, _after, _before, pid in candidates}
     positions = {
         p.id: p for p in db.query(Position).filter(Position.family_id == family_id, Position.id.in_(pids)).all()
@@ -490,9 +485,7 @@ def list_settle_cleared_history(db: Session, family_id: int, limit=None) -> dict
     attached_by_pos: dict[int, list[Transaction]] = {}
     if pids:
         attached = (
-            db.query(Transaction)
-            .filter(Transaction.family_id == family_id, Transaction.position_id.in_(pids))
-            .all()
+            db.query(Transaction).filter(Transaction.family_id == family_id, Transaction.position_id.in_(pids)).all()
         )
         for txn in attached:
             attached_by_pos.setdefault(txn.position_id, []).append(txn)
@@ -505,48 +498,67 @@ def list_settle_cleared_history(db: Session, family_id: int, limit=None) -> dict
             lid = position.ledger_id if position is not None else None
         if isinstance(lid, int) and not isinstance(lid, bool):
             ledger_ids.add(lid)
-    ledger_names = _ledger_names(db, family_id, ledger_ids)
+    return positions, attached_by_pos, _ledger_names(db, family_id, ledger_ids)
 
+
+def _history_item(log, after: dict, before: list, position, attached: list, ledger_names: dict) -> dict:
+    """组装一条列表项；不可撤销时带上原因（界面据 `undoable` 置灰 + 悬停解释）。"""
+    before_ids = {
+        row.get('id')
+        for row in before
+        if isinstance(row, dict) and isinstance(row.get('id'), int) and not isinstance(row.get('id'), bool)
+    }
+    blocked = _undo_block_reason(position, attached, before_ids)
+    ledger_id = after.get('ledger_id')
+    if not isinstance(ledger_id, int) or isinstance(ledger_id, bool):
+        ledger_id = position.ledger_id
+    txn_count = after.get('txn_count')
+    if not isinstance(txn_count, int) or isinstance(txn_count, bool):
+        txns = after.get('transactions')
+        txn_count = len(txns) if isinstance(txns, list) else len(before)
+    cleared_at = after.get('cleared_at')
+    if not cleared_at and position.cleared_at:
+        cleared_at = position.cleared_at.date().isoformat()
+    return {
+        'log_id': log.id,
+        'position_id': position.id,
+        'ledger_id': ledger_id,
+        'ledger_name': after.get('ledger_name') or ledger_names.get(ledger_id),
+        'symbol': after.get('symbol') or position.symbol,
+        'name': after.get('name') or position.name,
+        'txn_count': txn_count,
+        'cleared_at': cleared_at,
+        'created_at': log.created_at.isoformat() if log.created_at else None,
+        'reason': log.reason,
+        'undoable': blocked is None,
+        'undo_block_reason': blocked,
+    }
+
+
+def list_settle_cleared_history(db: Session, family_id: int, limit=None) -> dict:
+    """最近补建的已清仓持仓（只读，复用 ``adjustment_logs`` 审计）。
+
+    仅返回仍存在、尚未撤销的记录；每条附带当前能否撤销及原因，供工作台在关闭
+    结果弹窗后继续找回并撤销。旧日志缺 metadata 时从持仓 / 流水反查兼容。
+    三段（取候选 / 装载关联数据 / 组装条目）各自成函数：本函数只做参数校验与
+    组装顺序，否则单函数圈复杂度会越过 services 层新增文件的上限 20。
+    """
+    if limit is None:
+        limit = HISTORY_DEFAULT_LIMIT
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+        raise ValueError('limit 必须是正整数')
+    limit = min(limit, HISTORY_MAX_LIMIT)
+    candidates = _history_candidates(db, family_id, limit)
+    if not candidates:
+        return {'items': []}
+
+    positions, attached_by_pos, ledger_names = _history_related(db, family_id, candidates)
     items = []
     for log, after, before, pid in candidates:
         position = positions.get(pid)
         if position is None:
             continue
-        before_ids = {
-            row.get('id')
-            for row in before
-            if isinstance(row, dict) and isinstance(row.get('id'), int) and not isinstance(row.get('id'), bool)
-        }
-        attached = attached_by_pos.get(pid, [])
-        blocked = _undo_block_reason(position, attached, before_ids)
-        ledger_id = after.get('ledger_id')
-        if not isinstance(ledger_id, int) or isinstance(ledger_id, bool):
-            ledger_id = position.ledger_id
-        symbol = after.get('symbol') or position.symbol
-        name = after.get('name') or position.name
-        txn_count = after.get('txn_count')
-        if not isinstance(txn_count, int) or isinstance(txn_count, bool):
-            txns = after.get('transactions')
-            txn_count = len(txns) if isinstance(txns, list) else len(before)
-        cleared_at = after.get('cleared_at')
-        if not cleared_at and position.cleared_at:
-            cleared_at = position.cleared_at.date().isoformat()
-        items.append(
-            {
-                'log_id': log.id,
-                'position_id': position.id,
-                'ledger_id': ledger_id,
-                'ledger_name': after.get('ledger_name') or ledger_names.get(ledger_id),
-                'symbol': symbol,
-                'name': name,
-                'txn_count': txn_count,
-                'cleared_at': cleared_at,
-                'created_at': log.created_at.isoformat() if log.created_at else None,
-                'reason': log.reason,
-                'undoable': blocked is None,
-                'undo_block_reason': blocked,
-            }
-        )
+        items.append(_history_item(log, after, before, position, attached_by_pos.get(pid, []), ledger_names))
         if len(items) >= limit:
             break
     return {'items': items}
