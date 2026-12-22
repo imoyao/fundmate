@@ -148,6 +148,7 @@
         :symbol="trailTarget.symbol"
         :ledger-id="trailTarget.ledgerId"
         :product-name="trailTarget.productName"
+        :asset-type="trailTarget.assetType"
         @changed="onTrailChanged"
       />
 
