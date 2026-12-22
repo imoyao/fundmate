@@ -328,6 +328,9 @@ describe("提醒中心：接线", () => {
     expect(page).toContain("familyDirty");
     expect(page).toContain(":dirty=");
     expect(page).toContain(":count-text=");
+    // 未保存就切页签 / 离开页面要问一句（守卫自带 onBeforeRouteLeave，页面只传判据）
+    expect(page).toContain("useUnsavedChangesGuard");
+    expect(page).toContain("familyDirty.value");
     const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
     expect(comp).toContain("familyDirty");
     expect(comp).toContain("markFamilySaved");

@@ -22,6 +22,7 @@ import { IconifyIconOffline } from "@/components/ReIcon";
 import PageSkeleton from "@/components/PageSkeleton/index.vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
+import { useUnsavedChangesGuard } from "@/composables/useUnsavedChangesGuard";
 import type { WatchlistAlertOverviewRow } from "@/api/watchlistAlerts";
 import { useAlertCenter } from "./composables/useAlertCenter";
 import AlertFamilyCard from "./components/AlertFamilyCard.vue";
@@ -76,6 +77,18 @@ const {
  * 正文只留一个数字——「已单独设 N 只」。
  */
 const familyCountText = computed(() => `已单独设 ${configuredCount.value} 只`);
+
+/**
+ * 默认设置改过没保存 → 切换页签 / 离开页面前问一句（owner 2026-12-22 点名）。
+ *
+ * 守卫自带 `onBeforeRouteLeave`：切页签（`router.push`）与任何离开本页的导航都会命中，
+ * 无需在本页再接线。`familyDirty` 是快照比对（载入 / 保存后归零），没改过不会打扰。
+ */
+useUnsavedChangesGuard(() => familyDirty.value, {
+  message: "默认设置改了但还没保存，离开后这些修改会丢掉。确定离开吗？",
+  confirmButtonText: "放弃修改并离开",
+  cancelButtonText: "留在这里"
+});
 
 /** 列表筛选（默认「已设提醒」，用户 2026-12-19 明确要求） */
 const filterOptions = computed(() => [
