@@ -132,8 +132,8 @@ const iso = (offsetDays: number) =>
 export const DEMO_ITEMS: RoadItem[] = [
   {
     id: null,
-    symbol: "OF.110022",
-    market: "OF",
+    symbol: "110022",
+    market: "CN_A",
     display_name: "易方达消费行业股票",
     asset_type: "fund",
     venue: "OTC",
@@ -245,8 +245,8 @@ export const DEMO_ITEMS: RoadItem[] = [
   },
   {
     id: null,
-    symbol: "OF.003095",
-    market: "OF",
+    symbol: "003095",
+    market: "CN_A",
     display_name: "中欧医疗健康混合A",
     asset_type: "fund",
     venue: "OTC",
@@ -275,8 +275,8 @@ export const DEMO_ITEMS: RoadItem[] = [
   {
     // 无行情、无走势：验证「行情数据积累中」占位 + 矮卡
     id: null,
-    symbol: "OF.161725",
-    market: "OF",
+    symbol: "161725",
+    market: "CN_A",
     display_name: "招商中证白酒指数(LOF)",
     asset_type: "fund",
     venue: "OTC",
@@ -385,8 +385,8 @@ export const DEMO_ITEMS: RoadItem[] = [
   {
     // 无笔记：验证「还没写下第一段思考。」占位的矮卡
     id: null,
-    symbol: "OF.005827",
-    market: "OF",
+    symbol: "005827",
+    market: "CN_A",
     display_name: "易方达蓝筹精选混合",
     asset_type: "fund",
     venue: "OTC",

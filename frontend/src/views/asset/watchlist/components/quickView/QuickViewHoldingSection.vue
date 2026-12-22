@@ -82,7 +82,7 @@ const rateText = computed(() => {
           </dd>
         </div>
         <div v-if="item?.created_at" class="pd-fact">
-          <dt class="pd-fact__label">添加日</dt>
+          <dt class="pd-fact__label">添加自选日</dt>
           <dd class="pd-fact__value">{{ formatDate(item.created_at) }}</dd>
         </div>
         <div v-if="item?.next_review_date" class="pd-fact">

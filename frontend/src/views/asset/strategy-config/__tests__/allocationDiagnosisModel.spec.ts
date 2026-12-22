@@ -45,7 +45,8 @@ const data = (over: Partial<AllocationData> = {}) =>
       {
         symbol: "000001",
         name: "华夏成长",
-        asset_type: "bond",
+        // 非详情白名单品类（bond 自 #1864 起已开放）——用来验「未开放品类 detail_route 为空」
+        asset_type: "crypto",
         weight_pct: 20,
         target_pct: null,
         deviation_pct: null,
@@ -247,7 +248,7 @@ describe("useSignalRows：详情页内链", () => {
       () => [
         diagnosisItem("004369", "fund"),
         diagnosisItem("600519", "stock"),
-        diagnosisItem("113050", "bond"),
+        diagnosisItem("BTC", "crypto"),
         diagnosisItem("510300", "")
       ],
       () => [],

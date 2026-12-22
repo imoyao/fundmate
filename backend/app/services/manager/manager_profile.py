@@ -101,14 +101,14 @@ from sqlalchemy.orm import Session
 
 from app.core.coerce import iso_or_none as _iso
 from app.services.manager.manager_code import bare_manager_code
+from app.services.manager.manager_representative import build_manager_representative
 from app.services.tenure_display import (
     build_return_display,
     build_scale_display,
     build_tenure_display,
 )
 
-# 列表默认返回条数。经理最多管 42 只基金，但那是极端值；20 条足够覆盖绝大多数，
-# 且前端不做分页（详情页是「看一眼」的定位，不是列表页）。
+# 列表默认返回条数：经理最多管 42 只（极端值），20 条覆盖绝大多数；前端不分页。
 DEFAULT_FUND_LIMIT = 20
 
 
@@ -202,6 +202,7 @@ def build_manager_profile(
         'fund_count': funds['total'],
         'active_fund_count': funds['active_in_list'],
         'funds': funds['items'],
+        'representative': build_manager_representative(db, manager.id, as_of=as_of),  # #1864
         **fof,  # FOF 画像（v5 §5.7，缺失字段由前端降级为「—」）
     }
 
@@ -223,8 +224,7 @@ def _fund_company_full_name(db: Session, company_id: Optional[int]) -> Optional[
 def _fund_company_scale(db: Session, company_id: Optional[int]) -> Optional[float]:
     """公司整体管理规模（亿元），仅作展示参照。
 
-    与经理个人 ``sum_scale`` 不同口径（后者只是其**现任**基金合计），
-    两者并列易被误读为「占比」，故返回值同时交给前端决定是否加口径注释。
+    与经理个人 ``sum_scale`` 不同口径（后者只是其**现任**基金合计），并列易被误读为占比。
     """
     if not company_id:
         return None

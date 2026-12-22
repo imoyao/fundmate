@@ -26,6 +26,7 @@
                   v-if="excludedDistorted > 0"
                   placement="top"
                   :content="excludedTip"
+                  :trigger="['hover', 'focus']"
                 >
                   <span
                     class="excluded-tip"

@@ -30,7 +30,9 @@ from app.services.display_names import (
     resolve_by_chain,
 )
 from app.services.fund_metrics import compute_max_drawdown, load_nav_points
+from app.services.fund_type_names import lookup_fund_type_names
 from app.services.index_quote import fetch_index_quotes
+from app.services.manager_display_enrich import batch_representative_funds
 from app.services.watchlist_service import (
     _build_quote,
 )
@@ -112,6 +114,10 @@ class BatchContext:
         self._advisor: dict[str, AdvisorPortfolio] = {}
         self._advisor_ratios: dict[str, list[float]] = {}
         self._manager: dict[str, object] = {}
+        # 基金小类名（funds → fund_types，裸码键）；未收录的不出键（#1864）
+        self._fund_types: dict[str, str] = {}
+        # 经理代表作基金名（symbol → [基金名]）；一次 IN 查询取齐（#1864）
+        self._manager_reps: dict[str, list[str]] = {}
         self._watchlist_item: dict[str, WatchlistItem] = {}
         # 展示名反查链的名称映射（Security / 可转债 / Fund / IndexCatalog），替代逐行查库
         self._security_names: dict[str, str] = {}
@@ -377,6 +383,7 @@ class BatchContext:
                 # key 用完整 symbol（MGR_XXX），便于后续直接按 symbol 取
                 full_sym = MANAGER_SYMBOL_PREFIX + m.mgr_code.upper()
                 self._manager[full_sym] = m
+            self._manager_reps = batch_representative_funds(self.db, self._manager)
 
     def _prefetch_names(self):
         # 7. 展示名反查链的名称映射（Security / 可转债 / Fund / IndexCatalog）：
@@ -394,6 +401,11 @@ class BatchContext:
         # 经理 / 投顾在本段之前已预取（_prefetch_all 的顺序保证），一并钉进共享载体
         self._sync_name_maps()
 
+    def _prefetch_fund_types(self):
+        # 7'. 基金小类名（股票型 / 混合型 / 指数型…）：自选行只下发 type_label 大类「基金」，
+        #     抽屉里要看小类。单条 IN 查询，未收录的不出键（前端回退大类标签）。
+        self._fund_types = lookup_fund_type_names(self.db, self.symbols)
+
     def _prefetch_display_fields(self):
         """展示专用字段预取（section 8，独立成段）。
 
@@ -405,6 +417,11 @@ class BatchContext:
         各自独立成方法：一段失败或后续要加段时，不必在读 95 行的直线代码里定位。
         """
         bare_codes = [bare_code(s) for s in self.symbols if bare_code(s)]
+        # 基金小类名 / 经理展示字段：与「展示专用字段」同属**不参与排序**的补算，
+        # 页级展示 ctx（need_base_fields=False）也必须预取——否则它们恒为空（#1864）。
+        self._prefetch_fund_types()
+        if not self._manager:
+            self._prefetch_managers()
         self._prefetch_bond_terms()
         self._prefetch_bond_adjustments()
         self._prefetch_index_valuations(bare_codes)
@@ -531,6 +548,13 @@ class BatchContext:
 
     def get_manager(self, symbol: str) -> Optional[object]:
         return self._manager.get(symbol)
+
+    def get_manager_reps(self, symbol: str) -> list[str]:
+        return self._manager_reps.get(symbol, [])
+
+    def get_fund_type(self, symbol: str) -> Optional[str]:
+        code = bare_code(symbol)
+        return self._fund_types.get(code) if code else None
 
     def get_watchlist_item(self, symbol: str) -> Optional[WatchlistItem]:
         return self._watchlist_item.get(symbol)

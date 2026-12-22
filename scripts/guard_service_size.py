@@ -932,7 +932,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-18 股票仓位接详情页（源 GitHub imoyao/fundmate#3700）：build_fund_profile
     # 增两个返回键（`equity_position` / `equity_position_period`）＋一行注释，实测
     # 171→174 / 70→73 / 14→15。纯接线增量（该列此前只写不读），不是放宽阈值。
-    "backend/app/services/fund_profile.py": {'lines': 174, 'max_func': 73, 'max_cc': 15},
+    # 2026-12-22 基金详情页补「本页基金是不是经理代表作」（#1864）：`_managers_of`
+    # 的 dict 拼装改列表推导、docstring 压两行，174→173（max_func / max_cc 未变）；
+    # 判据本体在 `services/manager/representative_fund.py`，本文件只调一次。
+    "backend/app/services/fund_profile.py": {'lines': 173, 'max_func': 73, 'max_cc': 15},
     "backend/app/services/fund_risk_metrics.py": {'lines': 795, 'max_func': 130, 'max_cc': 25},
     "backend/app/services/fund_risk_ranking.py": {'lines': 359, 'max_func': 84, 'max_cc': 16},
     # 2026-12-10 架构审计批次 5：投顾四个只读载荷（持仓 / 行业配置 / 历史快照 /
@@ -1121,7 +1124,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 路径改为 services/market/ 与 services/manager/，按 --report 实测回写，三项指标均未变。
     "backend/app/services/manager/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/manager/manager_code.py": {'lines': 68, 'max_func': 15, 'max_cc': 3},
-    "backend/app/services/manager/manager_holdings.py": {'lines': 357, 'max_func': 98, 'max_cc': 30},
+    # 2026-12-22 代表作口径统一（#1864）：代表作的「挑哪只」整体搬进
+    # services/manager/representative_fund.py 一份（`_pick_representative_fund`
+    # 68 行整段删除、manager_holdings 只留一次调用），357→306；
+    # max_func（_build_style_labels 98）/ max_cc（30）未变。收紧非放宽。
+    "backend/app/services/manager/manager_holdings.py": {'lines': 306, 'max_func': 98, 'max_cc': 30},
     "backend/app/services/manager/manager_profile.py": {'lines': 375, 'max_func': 104, 'max_cc': 16},
     "backend/app/services/manager/manager_style.py": {'lines': 225, 'max_func': 40, 'max_cc': 8},
     "backend/app/services/market/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},
@@ -1304,7 +1311,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 一个 9 行查询 + 口径注释 + docstring 的入参说明，不拆函数。
     "backend/app/services/product_identity.py": {'lines': 289, 'max_func': 134, 'max_cc': 29},
     "backend/app/services/product_pro_status.py": {'lines': 84, 'max_func': 35, 'max_cc': 5},
-    "backend/app/services/product_trend.py": {'lines': 386, 'max_func': 116, 'max_cc': 15},
+    # 2026-12-21 386→388（#1864）：场外前缀剥离改走唯一入口 strip_exchange_prefix
+    # （import + 一处调用）；max_func / max_cc 未动。
+    "backend/app/services/product_trend.py": {'lines': 388, 'max_func': 116, 'max_cc': 15},
     "backend/app/services/reconciliation_service.py": {'lines': 270, 'max_func': 87, 'max_cc': 11},
     "backend/app/services/recurring_service.py": {'lines': 289, 'max_func': 33, 'max_cc': 12},
     "backend/app/services/related_symbols.py": {'lines': 132, 'max_func': 57, 'max_cc': 7},
@@ -1694,8 +1703,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # max_func / max_cc 未动（新函数都短于既有最长函数）。
     # 2026-12-16 511→520（真实增长、非放宽阈值）：退市可转债 404xxx 归一特例
     # （搜特退债 404002 保留裸码 + CN_A/bond），derive_security_type 同步认 bond。
+    # 2026-12-21 520→538（#1864）：`strip_exchange_prefix` 认 `OF.` / `OF` 前缀
+    # （场外基金唯一剥离入口，此前只有三处各自 startswith('OF.') 而它不认）。
     # max_func 82 / max_cc 23 未动（--report 实测）。
-    "backend/app/core/symbol_utils.py": {'lines': 520, 'max_func': 82, 'max_cc': 23},
+    "backend/app/core/symbol_utils.py": {'lines': 538, 'max_func': 82, 'max_cc': 23},
     # 2026-12-08 43→63（真实增长、非放宽阈值）：新增 `latest_weekday`——原来在
     # thermometer 两个模块各写一遍，且都用进程本地 `date.today()`（UTC 机器上
     # 08:00 前判错缓存新鲜度）。max_func / max_cc 未动。

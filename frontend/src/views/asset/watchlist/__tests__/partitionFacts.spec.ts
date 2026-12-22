@@ -55,6 +55,40 @@ describe("速览抽屉品类信息矩阵", () => {
     );
   });
 
+  it("最大回撤「截至」日期归一为 YYYY-MM-DD（#1864）", () => {
+    const item = row({
+      asset_type: "fund",
+      fund_max_drawdown: -18.42,
+      fund_max_drawdown_window: "近3年",
+      fund_max_drawdown_as_of: "2026-09-18T00:00:00"
+    });
+    const dd = partitionsOf(item)[0].facts.find(f => f.label === "最大回撤");
+    expect(dd?.note).toBe("近3年 · 截至 2026-09-18");
+  });
+
+  it("基金类型优先展示后端下发的小类，缺失才回退大类标签（#1864）", () => {
+    const withSub = row({
+      asset_type: "fund",
+      type_label: "基金",
+      fund_type: "指数型-股票"
+    });
+    expect(partitionsOf(withSub)[0].facts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: "类型", value: "指数型-股票" })
+      ])
+    );
+    const fallback = row({
+      asset_type: "fund",
+      type_label: "基金",
+      fund_type: null
+    });
+    expect(partitionsOf(fallback)[0].facts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: "类型", value: "基金" })
+      ])
+    );
+  });
+
   it("未持仓可转债的 KPI 换成转股溢价率与到期税前收益", () => {
     const item = row({
       asset_type: "bond",

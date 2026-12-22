@@ -23,6 +23,11 @@ from app.domains.funds.models import AdvisorHolding, AdvisorPortfolio, ChannelLi
 from app.domains.indices.models import IndexValuation
 from app.domains.securities.models import ConvertibleBondAdjustLog, ConvertibleBondTerm
 from app.services.fund_metrics import compute_max_drawdown, load_nav_points
+from app.services.fund_type_names import lookup_fund_type_names
+from app.services.manager_display_enrich import (
+    build_manager_display,
+    lookup_manager_display,
+)
 from app.services.watchlist_display.batch import (
     DRAWDOWN_FIXED_WINDOW_DAYS,
     DRAWDOWN_FIXED_WINDOW_LABEL,
@@ -222,6 +227,45 @@ def _apply_fund_drawdown_fields_cached(out: dict, symbol: str, asset_type: str, 
     out['fund_max_drawdown_as_of'] = dd['as_of']
 
 
+def _apply_fund_type_field(out: dict, symbol: str, asset_type: str, db) -> None:
+    """基金小类名（`funds → fund_types`，源 CNB #1864）。
+
+    只有基金行有意义；名录未收录 / 未同步类型时保持 `None`（前端回退 `type_label`
+    大类「基金」）——**不编造**小类，也不按 6 位码形态猜（裸码跨码空间，见 core/venues）。
+    """
+    if (asset_type or '').lower() != 'fund':
+        return
+    name = lookup_fund_type_names(db, [symbol]).get(bare_code(symbol))
+    if name:
+        out['fund_type'] = name
+
+
+def _apply_fund_type_field_cached(out: dict, symbol: str, asset_type: str, ctx: BatchContext) -> None:
+    if (asset_type or '').lower() != 'fund':
+        return
+    name = ctx.get_fund_type(symbol)
+    if name:
+        out['fund_type'] = name
+
+
+def _apply_manager_display_fields(out: dict, symbol: str, asset_type: str, db) -> None:
+    """经理行走查版：代表作 / 从业年限 / 任职年化（源 CNB #1864）。
+
+    非经理行一律跳过（字段保持缺省，前端不渲染该区块）。
+    """
+    if (asset_type or '').lower() != 'manager':
+        return
+    out.update(lookup_manager_display(db, symbol))
+
+
+def _apply_manager_display_fields_cached(out: dict, symbol: str, asset_type: str, ctx: BatchContext) -> None:
+    if (asset_type or '').lower() != 'manager':
+        return
+    mgr = ctx.get_manager(symbol)
+    reps = ctx.get_manager_reps(symbol)
+    out.update(build_manager_display(mgr, reps))
+
+
 def _apply_channel_link_fields_cached(out: dict, symbol: str, ctx: BatchContext) -> None:
     rows = ctx.get_channel_links(symbol)
     if not rows:
@@ -360,9 +404,13 @@ def apply_deferred_display_fields(
         _apply_index_valuation_fields_cached(out, symbol, ctx)
         _apply_fund_drawdown_fields_cached(out, symbol, asset_type, ctx)
         _apply_channel_link_fields_cached(out, symbol, ctx)
+        _apply_fund_type_field_cached(out, symbol, asset_type, ctx)
+        _apply_manager_display_fields_cached(out, symbol, asset_type, ctx)
     else:
         # 回退到逐行查库（兼容旧调用 / export_items_rows 等不传 ctx 的场景）
         _apply_bond_fields(out, symbol, db)
         _apply_index_valuation_fields(out, symbol, db)
         _apply_fund_drawdown_fields(out, symbol, asset_type, db)
         _apply_channel_link_fields(out, symbol, db)
+        _apply_fund_type_field(out, symbol, asset_type, db)
+        _apply_manager_display_fields(out, symbol, asset_type, db)

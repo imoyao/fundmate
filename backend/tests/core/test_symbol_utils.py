@@ -66,6 +66,29 @@ class TestExchangePrefixes:
             assert strip_exchange_prefix(f'{prefix}600519') == '600519'
 
 
+class TestOtcPrefix:
+    """场外 `OF.` 前缀也在 `strip_exchange_prefix`（唯一剥离入口）剥（#1864）。
+
+    此前这个函数只认 `SH/SZ/BJ` 与 `.XX` 后缀，`OF.004369` 原样返回 ⇒ 同一个前缀从
+    别的入口进来就落库成不合规行（`product_trend` / `trade_timeline_values` /
+    前端各自 `startswith('OF.')` 剥一遍，而唯一入口反而不认）。
+    """
+
+    def test_strips_of_prefix_and_separator_forms(self):
+        assert strip_exchange_prefix('OF.004369') == '004369'
+        assert strip_exchange_prefix('OF004369') == '004369'
+        assert strip_exchange_prefix('OF:004369') == '004369'
+        assert strip_exchange_prefix('of.004369') == '004369'
+
+    def test_bare_code_is_unchanged(self):
+        assert strip_exchange_prefix('004369') == '004369'
+
+    def test_malformed_of_prefix_is_left_alone(self):
+        # 不是 6 位数字就不剥：留给校验报错，别把畸形入参「修」成看似正常的码
+        assert strip_exchange_prefix('OF.0063') == 'OF.0063'
+        assert strip_exchange_prefix('OF.ABCDEF') == 'OF.ABCDEF'
+
+
 class TestPositionIdentity:
     """持仓身份键的三条分支——两条调用点（计数 / 分桶）共用的唯一实现。"""
 

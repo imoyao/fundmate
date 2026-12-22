@@ -15,7 +15,12 @@
 -->
 
 <template>
-  <el-tooltip placement="top" popper-class="rich-tip">
+  <!-- `:trigger` 显式带 focus：口径只靠悬停承载时键盘用户读不到（#1869 P2） -->
+  <el-tooltip
+    placement="top"
+    popper-class="rich-tip"
+    :trigger="['hover', 'focus']"
+  >
     <span
       class="pnl-calendar-caliber-icon"
       tabindex="0"
