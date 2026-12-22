@@ -97,6 +97,19 @@ class StockProfileRequest(BaseModel):
     )
 
 
+class BondProfileRequest(BaseModel):
+    """`GET /api/products/bond-profile/` 的查询参数（#1875 · 详情页可转债区块）。
+
+    只要 symbol：条款快照 / 下修历史 / 区间行情全在服务端一次查完。入参形态可能是
+    裸 6 位码（用户手输 `/bond/113050`）或带前缀/后缀形态，归一在 service 内做
+    （与「不信任入口形态」同源，见 `services/bond_profile.normalize_bond_symbol`）。
+    """
+
+    symbol: str = Field(
+        ..., min_length=1, max_length=50, description='可转债代码（裸 6 位 / SH113050 / 113050.SH 均可）'
+    )
+
+
 class IndexProfileRequest(BaseModel):
     """`GET /api/products/index-profile/` 的查询参数（#2028 · 详情页指数区块）。
 
