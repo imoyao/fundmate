@@ -11,7 +11,12 @@
 6. 源里缺该日 / 缺累计净值 ⇒ 不写；
 7. 默认只修**触达池**（positions ∪ watchlist），池外代码要 `--all` 才动；
 8. 两位小数截断噪声（1.05 / 1.049）不算「首次分红」，其后的合法相等行不被误判；
-9. ``--apply`` 会先整库备份（返回码 0 且打印备份路径）。
+9. ``--apply`` 会先整库备份（返回码 0 且打印备份路径）；
+10. #3964 ``acc < unit``：对源核准后只改 acc、unit 不动、幂等；
+11. ``acc < unit`` 且单位净值冲突 ⇒ 不写；
+12. ``acc < unit`` 且源侧 LJJZ 也低于 DWJZ（份额折算/分级口径，163406 形态）⇒ 不写，不编数；
+13. 源侧没有累计净值（002863 ``acc = 0`` 形态）⇒ 不写；
+14. 真实库两列是 TEXT：必须按数值比较，不把字符串序假象（110011 形态）误圈进来。
 """
 
 import json
@@ -263,3 +268,143 @@ def test_apply_creates_backup(tmp_path):
     finally:
         conn.close()
     assert old == 1.07, '备份里应保留修复前的值'
+
+
+# ──────────────────────────────────────────────
+# #3964：acc_nav < unit_nav - 0.005
+# ──────────────────────────────────────────────
+
+BELOW_UNIT_NAVS = [
+    ('000264', '2025-10-13', 0.864, 0.755),  # 待修：本地 acc 低于 unit
+    ('000264', '2025-10-14', 0.870, 0.760),  # 正常行（源与本地一致）
+]
+BELOW_UNIT_AUTHORITY = {
+    '000264': [
+        {'date': '2025-10-13', 'unit_nav': 0.864, 'acc_nav': 0.964},
+        {'date': '2025-10-14', 'unit_nav': 0.870, 'acc_nav': 0.760},  # 源侧也低于 unit ⇒ 不写
+    ]
+}
+
+
+def test_below_unit_is_fixed_when_authority_is_valid(tmp_path):
+    """单位净值一致、权威累计净值有效且不同 ⇒ 只改 acc，幂等。"""
+    db = _make_db(tmp_path, BELOW_UNIT_NAVS, touched=('000264',))
+    auth = _authority(tmp_path, BELOW_UNIT_AUTHORITY)
+    before = _rows(db)
+
+    proc = _run(db, auth, '--apply')
+
+    assert proc.returncode == 0, proc.stderr
+    assert '待修 1 行' in proc.stdout, proc.stdout
+    assert '源累计低于单位 1' in proc.stdout, proc.stdout
+    after = _rows(db)
+    assert after[('000264', '2025-10-13')] == (0.864, 0.964)
+    assert after[('000264', '2025-10-14')] == before[('000264', '2025-10-14')]
+    for key, (unit, _acc) in before.items():
+        assert after[key][0] == unit
+
+    again = _run(db, auth, '--apply')
+    assert '待修 0 行' in again.stdout
+
+
+def test_below_unit_with_unit_conflict_is_not_written(tmp_path):
+    """单位净值不一致 ⇒ unit_conflict，不写。"""
+    db = _make_db(tmp_path, BELOW_UNIT_NAVS, touched=('000264',))
+    auth = _authority(
+        tmp_path,
+        {'000264': [{'date': '2025-10-13', 'unit_nav': 0.999, 'acc_nav': 1.099}]},
+    )
+    before = _rows(db)
+
+    proc = _run(db, auth, '--apply')
+
+    assert '单位净值冲突 1' in proc.stdout, proc.stdout
+    assert _rows(db) == before
+
+
+def test_below_unit_source_truth_is_not_written(tmp_path):
+    """163406 形态：源侧 LJJZ 也低于 DWJZ（份额折算/分级口径），不得编数改写。"""
+    db = _make_db(tmp_path, [('163406', '2013-04-22', 1.0, 0.9935)], touched=('163406',))
+    auth = _authority(
+        tmp_path,
+        {'163406': [{'date': '2013-04-22', 'unit_nav': 1.0, 'acc_nav': 0.9935}]},
+    )
+
+    proc = _run(db, auth, '--apply')
+
+    assert '待修 0 行' in proc.stdout, proc.stdout
+    assert '源累计低于单位 1' in proc.stdout, proc.stdout
+    assert _rows(db)[('163406', '2013-04-22')] == (1.0, 0.9935)
+
+
+def test_below_unit_without_source_acc_is_not_written(tmp_path):
+    """002863 形态：本地 acc = 0、源侧该日累计净值为空 ⇒ 不写。"""
+    db = _make_db(tmp_path, [('002863', '2016-12-23', 0.998, 0.0)], touched=('002863',))
+    auth = _authority(
+        tmp_path,
+        {'002863': [{'date': '2016-12-23', 'unit_nav': 0.998, 'acc_nav': None}]},
+    )
+
+    proc = _run(db, auth, '--apply')
+
+    assert '待修 0 行' in proc.stdout, proc.stdout
+    assert '源无累计净值 1' in proc.stdout, proc.stdout
+    assert _rows(db)[('002863', '2016-12-23')] == (0.998, 0.0)
+
+
+def test_below_unit_text_columns_use_numeric_comparison(tmp_path):
+    """真实库两列是 TEXT：数值正常但字符串序偏小的行（110011 形态）不得误圈。"""
+    db = tmp_path / 'invest.db'
+    conn = sqlite3.connect(str(db))
+    conn.executescript(
+        """
+        CREATE TABLE daily_worth (
+          fund_code TEXT NOT NULL, date TEXT NOT NULL, unit_nav TEXT, acc_nav TEXT
+        );
+        CREATE TABLE positions (id INTEGER PRIMARY KEY, symbol TEXT);
+        CREATE TABLE watchlist (id INTEGER PRIMARY KEY, symbol TEXT);
+        """
+    )
+    conn.executemany(
+        'INSERT INTO daily_worth VALUES (?,?,?,?)',
+        [
+            ('163406', '2013-04-22', '1.0', '0.9935'),  # 真异常：数值 < 1.0 - 0.005
+            ('110011', '2020-12-31', '2.0', '10.0'),  # 字符串序 '10.0' < '1.995'，数值却正常
+            ('002863', '2016-12-23', '0.998', '0'),  # acc='0'（并非 '0.0'），UPDATE 条件须按数值命中
+        ],
+    )
+    for code in ('163406', '110011', '002863'):
+        conn.execute('INSERT INTO positions (symbol) VALUES (?)', (code,))
+    conn.commit()
+    conn.close()
+
+    auth = _authority(
+        tmp_path,
+        {
+            '163406': [{'date': '2013-04-22', 'unit_nav': 1.0, 'acc_nav': 1.05}],
+            '110011': [{'date': '2020-12-31', 'unit_nav': 2.0, 'acc_nav': 10.0}],
+            '002863': [{'date': '2016-12-23', 'unit_nav': 0.998, 'acc_nav': 0.998}],
+        },
+    )
+    proc = _run(db, auth, '--apply')
+
+    assert '待修 2 行' in proc.stdout, proc.stdout
+    assert _rows(db)[('163406', '2013-04-22')] == ('1.0', '1.05')
+    assert _rows(db)[('002863', '2016-12-23')] == ('0.998', '0.998')
+    assert _rows(db)[('110011', '2020-12-31')] == ('2.0', '10.0')
+
+
+def test_below_unit_defaults_to_touched_scope(tmp_path):
+    """池外代码的 acc < unit 默认不修；`--all` 才修。"""
+    navs = [('999999', '2026-01-02', 1.1, 0.9)]
+    db = _make_db(tmp_path, navs, touched=())
+    auth = _authority(
+        tmp_path,
+        {'999999': [{'date': '2026-01-02', 'unit_nav': 1.1, 'acc_nav': 1.2}]},
+    )
+
+    assert '待修 0 行' in _run(db, auth, '--apply').stdout
+    assert _rows(db)[('999999', '2026-01-02')] == (1.1, 0.9)
+
+    assert '待修 1 行' in _run(db, auth, '--all', '--apply').stdout
+    assert _rows(db)[('999999', '2026-01-02')] == (1.1, 1.2)

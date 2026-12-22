@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""存量 `daily_worth.acc_nav` 修复：被旧口径写成「等于单位净值」的行改回官方累计净值。
+"""存量 `daily_worth.acc_nav` 修复：把异常行逐行对源核准后改回官方累计净值。
 
 ## 为什么需要这个脚本
 
@@ -9,19 +9,30 @@
 拿等于 unit 的值去算等于把累计涨幅系统性算低（本机 006717：unit 1.3318 / acc 1.3818）。
 
 新代码已不再编数，但**已经写坏的行还在库里**，本脚本负责把它们改回来。
+#3964 扩展了第二类异常：``acc_nav < unit_nav - 0.005``（累计净值反而低于单位净值）。
 
 ## 判据：先本地圈定，再逐行对源核准（两道，缺一不写）
 
-第一道（本地，零网络）：**累计净值 = 单位净值 + 累计分红，差额单调不减**，所以
-「某只基金第一次出现 `acc - unit >= 0.005` 的日期」之后，任何 ``unit == acc`` 的行都不成立。
-- 0.005 是滤掉「两位小数截断」这类噪声（实测 165517 的 1.05 / 1.049 就是这种）；
-- 只认 ``unit > 0 且 acc > 0``：实测 002863 有一行 ``acc = 0``（脏数据），拿它当「首次分红」
-  会把之后 2000 行全判可疑。
+第一道（本地，零网络），两条互补口径：
+1. **累计净值 = 单位净值 + 累计分红，差额单调不减**，所以「某只基金第一次出现
+   `acc - unit >= 0.005` 的日期」之后，任何 ``unit == acc`` 的行都不成立。
+   - 0.005 是滤掉「两位小数截断」这类噪声（实测 165517 的 1.05 / 1.049 就是这种）；
+   - 只认 ``unit > 0 且 acc > 0``：实测 002863 有一行 ``acc = 0``（脏数据），拿它当
+     「首次分红」会把之后 2000 行全判可疑。
+2. ``acc_nav < unit_nav - 0.005``（#3964）：必须显式 ``CAST(... AS REAL)``，因为真实库
+   两列是 TEXT，直接比较会退化成字符串序，把 110011 这类正常行误圈进来。
+   允许 ``acc <= 0`` 入圈，交第二道定性（002863 2016-12-23 的 ``acc = 0`` 即源侧空值）。
 
 第二道（对源核准）：按代码取一次全量历史（东财 pingzhongdata，一次请求/只），逐行比对——
 - 源里的单位净值与本地不一致 ⇒ 不是「acc 被顶替」这么简单，进 ``unit_conflict``，**不写**；
 - 源里的累计净值与本地一致 ⇒ 本地本来是对的（第一道误报），进 ``unchanged``，**不写**；
-- 只有「单位净值一致、累计净值不同」才写，且**只写 acc_nav**。
+- **源里的累计净值也低于单位净值** ⇒ 进 ``source_below_unit``，**不写**：
+  2026-12-23 真机核查（#3964）表明这不是写者错列/错位，而是源侧口径：2026-05-30
+  的批量回填（13 只 × 153 行，2025-10-13 起）与 2026-12-14 的 163406 均逐行抄自
+  东财 ``Data_ACWorthTrend``（LJJZ）；东财官方页面 000264 也显示「单位 0.8920 /
+  累计 0.7800」，份额折算 / 分级基金期间 LJJZ 本就低于 DWJZ。按 #3964 边界
+  「不做按差额公式推算 acc，只接受权威序列」，此类行不得编数改写。
+- 只有「单位净值一致、累计净值不同、且权威累计净值不低于权威单位净值」才写，且**只写 acc_nav**。
 
 ## 不变量（写库前后逐项断言，任一不符整体回滚）
 
@@ -81,6 +92,7 @@ UNCHANGED = 'unchanged'
 UNIT_CONFLICT = 'unit_conflict'
 NO_SOURCE = 'no_source'
 NO_ACC = 'no_acc'
+SOURCE_BELOW_UNIT = 'source_below_unit'
 
 
 @dataclass
@@ -148,18 +160,34 @@ where w.unit_nav is not null and w.acc_nav is not null
 order by w.fund_code, w.date
 """
 
+#: #3964：累计净值低于单位净值。真实库两列是 TEXT，必须 CAST 成数值再比。
+_BELOW_UNIT_SQL = """
+select fund_code, date, unit_nav, acc_nav
+from daily_worth
+where unit_nav is not null and acc_nav is not null
+  and cast(unit_nav as real) > 0
+  and cast(acc_nav as real) < cast(unit_nav as real) - ?
+"""
+
 
 def find_suspects(conn: sqlite3.Connection, codes: Optional[set[str]] = None) -> List[Tuple[str, str, float, float]]:
-    """第一道判据：首次真实分红之后仍然 ``unit == acc`` 的行。
+    """第一道判据：分红后仍 ``unit == acc`` 的行，以及 ``acc < unit - 0.005`` 的行。
 
     `codes` 给定时只返回这些代码（触达池）；None = 全库。
     """
     rows = conn.execute(_SUSPECT_SQL, (DIVIDEND_EPSILON,)).fetchall()
+    rows.extend(conn.execute(_BELOW_UNIT_SQL, (DIVIDEND_EPSILON,)).fetchall())
+    seen = set()
     out: List[Tuple[str, str, float, float]] = []
     for code, day, unit, acc in rows:
+        key = (code, str(day)[:10])
+        if key in seen:
+            continue
+        seen.add(key)
         if codes is not None and code not in codes:
             continue
-        out.append((code, str(day)[:10], float(unit), float(acc)))
+        out.append((code, key[1], float(unit), float(acc)))
+    out.sort(key=lambda item: (item[0], item[1]))
     return out
 
 
@@ -264,12 +292,26 @@ def decide(suspects: List[Tuple[str, str, float, float]], authority: Dict[str, L
             )
             continue
         if src_acc is None:
-            out.append(Proposal(code, day, unit, acc, None, NO_ACC, '源里没有累计净值（货基形状）'))
+            out.append(Proposal(code, day, unit, acc, None, NO_ACC, '源里没有累计净值（货基 / 源侧空值）'))
+            continue
+        if src_acc < src_unit - DIVIDEND_EPSILON:
+            out.append(
+                Proposal(
+                    code,
+                    day,
+                    unit,
+                    acc,
+                    src_acc,
+                    SOURCE_BELOW_UNIT,
+                    '权威序列累计净值也低于单位净值（份额折算/分级口径）：源语义，不写',
+                )
+            )
             continue
         if src_acc == _round4(acc):
             out.append(Proposal(code, day, unit, acc, src_acc, UNCHANGED, '本地 acc 本来就是对的（第一道误报）'))
             continue
-        out.append(Proposal(code, day, unit, acc, src_acc, BACKFILL, 'acc 被写成 unit：按源改回'))
+        reason = 'acc < unit：按权威序列改回' if acc < unit - DIVIDEND_EPSILON else 'acc 被写成 unit：按源改回'
+        out.append(Proposal(code, day, unit, acc, src_acc, BACKFILL, reason))
     return out
 
 
@@ -291,8 +333,11 @@ def apply_proposals(conn: sqlite3.Connection, proposals: List[Proposal]) -> int:
     for item in proposals:
         if item.kind != BACKFILL or item.acc_src is None:
             continue
+        # 真实库两列是 TEXT（'0' vs 0.0 字符串不等），条件必须 CAST 成数值比对；
+        # 同时把 unit_nav / acc_now 钉在 WHERE 上，防止并发改动被静默覆盖。
         cur = conn.execute(
-            'update daily_worth set acc_nav = ? where fund_code = ? and date = ? and unit_nav = ? and acc_nav = ?',
+            'update daily_worth set acc_nav = ? where fund_code = ? and date = ? '
+            'and cast(unit_nav as real) = ? and cast(acc_nav as real) = ?',
             (item.acc_src, item.fund_code, item.day, item.unit_nav, item.acc_now),
         )
         if cur.rowcount != 1:
@@ -330,14 +375,17 @@ def verify(conn: sqlite3.Connection, proposals: List[Proposal]) -> List[str]:
 
 
 def _print_report(report: Report, dry_run: bool) -> None:
-    counts = {kind: len(report.by_kind(kind)) for kind in (BACKFILL, UNCHANGED, UNIT_CONFLICT, NO_SOURCE, NO_ACC)}
+    counts = {
+        kind: len(report.by_kind(kind))
+        for kind in (BACKFILL, UNCHANGED, UNIT_CONFLICT, NO_SOURCE, NO_ACC, SOURCE_BELOW_UNIT)
+    }
     scope = '全库' if report.scanned_codes == ['*'] else f'触达池（{len(report.scanned_codes)} 只）'
     print(f'范围：{scope}  权威来源：{report.authority_source}')
     print(
         '结论：待修 {backfill} 行 | 本地本来就对 {unchanged} | 单位净值冲突 {unit_conflict} | '
-        '源缺该日 {no_source} | 源无累计净值 {no_acc}'.format(**counts)
+        '源缺该日 {no_source} | 源无累计净值 {no_acc} | 源累计低于单位 {source_below_unit}'.format(**counts)
     )
-    for kind in (BACKFILL, UNIT_CONFLICT, NO_SOURCE, NO_ACC):
+    for kind in (BACKFILL, UNIT_CONFLICT, NO_SOURCE, NO_ACC, SOURCE_BELOW_UNIT):
         items = report.by_kind(kind)
         if not items:
             continue
@@ -399,7 +447,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description='修复被旧口径写成「等于单位净值」的 acc_nav')
+    parser = argparse.ArgumentParser(description='按权威序列核准并修复存量异常 acc_nav（等于/低于单位净值）')
     parser.add_argument('--db', default=DEFAULT_DB, help=f'SQLite 库路径（默认 {DEFAULT_DB}，cwd=backend）')
     parser.add_argument('--apply', action='store_true', help='真正写库（默认 dry-run；写前自动整库备份）')
     parser.add_argument('--all', action='store_true', help='扩到全库（默认只修 positions ∪ watchlist 触达的基金）')
