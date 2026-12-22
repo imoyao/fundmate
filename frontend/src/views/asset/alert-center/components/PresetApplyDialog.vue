@@ -243,6 +243,8 @@ function confirm(): void {
 </template>
 
 <style scoped lang="scss">
+@use "@/style/breakpoints" as bp;
+
 .apd-hint {
   margin: 0 0 var(--space-3);
   font-size: var(--text-label);
@@ -310,7 +312,7 @@ function confirm(): void {
 }
 
 /* 窄屏（< 768px）：两栏并排会把模板卡压成一条竖线，改回上下排 */
-@media (width < 768px) {
+@include bp.below("md") {
   .apd-grid {
     grid-template-columns: minmax(0, 1fr);
   }
