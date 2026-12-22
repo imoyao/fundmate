@@ -121,6 +121,19 @@ const target = computed<ContextTarget | null>(() => {
       when: null
     };
   }
+  if (payload.kind === "dividend" || payload.kind === "share") {
+    const row = payload.row;
+    return {
+      // 分红证据 / 份额核对的行都自带 ledger_id；缺分支会落到 default 当成未归账本，
+      // 而轨迹按 reconTrailQuery 用同一个 ledger_id 查出了账本名，两处自相矛盾
+      ledgerId: row.ledger_id ?? null,
+      issue: item.sourceLabel,
+      expected: null,
+      actual: null,
+      diff: null,
+      when: null
+    };
+  }
   if (payload.kind === "ghost" || payload.kind === "ghostIgnored") {
     return {
       // 无单一账本，账本名交给轨迹展示
