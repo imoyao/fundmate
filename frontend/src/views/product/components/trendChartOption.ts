@@ -270,6 +270,8 @@ export function buildTrendChartOption(ctx: TrendChartContext) {
 
   /** 轴触发 tooltip：净值行 + 当日成本线 + 当日买卖汇总（#2171）。
       同日多笔在 markerData 已聚合，这里直接显示「N 笔合计」；
+      买卖点行给**成交均价 + 份额 + 合计金额**（#2171 后续：只有金额时用户拿不到
+      「当时买/卖在什么价」，与收盘价、成本线都没法对）；
       低于当时成本线的点附偏离度（空心编码的文字版，色弱用户也能读到）。
 
       ⚠️ null 值行必须**整行跳过**（#2454 实测发现的既有缺陷）：成本线在首笔交易前
@@ -288,16 +290,42 @@ export function buildTrendChartOption(ctx: TrendChartContext) {
         const amount = Number(data.amount ?? 0).toFixed(2);
         const count = Number(data.count ?? 1);
         const merged = count > 1 ? `（${count} 笔合计）` : "";
-        const confirm = data.confirm ? `<br/>确认日 ${data.confirm}` : "";
+        const confirm = data.confirm ? `确认日 ${data.confirm}` : "";
         const closed = data.closed ? " · 当日清仓" : "";
         const deviation = data.deviation as number | null;
         const deviationText =
           deviation === null || deviation === undefined
             ? ""
-            : `<br/>${deviation < 0 ? "低于" : "高于"}当时成本 ${Math.abs(deviation).toFixed(2)}%`;
+            : `${deviation < 0 ? "低于" : "高于"}当时成本 ${Math.abs(deviation).toFixed(2)}%`;
+        // 成交均价（#2171 后续）：此前这里只有「¥金额」，用户拿不到当时的买卖价 ——
+        // 想设提醒要一个参考数字时，只能看当日收盘价与自己猜的成本线。
+        // 价格取**单位口径**（`avgPrice`），并按成本线同款**双显**累计口径
+        // （#3625）：点画在累计净值空间，两个口径不等时只给一个数会让「点在这里、
+        // 数字却是那个」对不上（分红标的才有差，无分红两者相等故不重复显示）。
+        const avgPrice = data.avgPrice as number | null | undefined;
+        const avgAccPrice = data.avgAccPrice as number | null | undefined;
+        const priceText = `成交均价 ${formatPrice(avgPrice, assetType)}`;
+        const accText =
+          typeof avgPrice === "number" &&
+          typeof avgAccPrice === "number" &&
+          Math.abs(avgAccPrice - avgPrice) >= 1e-6
+            ? `（累计口径 ${formatPrice(avgAccPrice, assetType)}）`
+            : "";
+        const quantity = Number(data.quantity ?? 0);
+        const quantityText =
+          quantity > 0
+            ? ` · ${quantity.toLocaleString("zh-CN", {
+                maximumFractionDigits: 4
+              })} 份`
+            : "";
         rows.push(
-          `${p.marker ?? ""}${seriesName}${merged}：¥${amount}${closed}${deviationText}${confirm}`
+          `${p.marker ?? ""}${seriesName}${merged}：${priceText}${accText}${quantityText}${closed}`
         );
+        // 金额单独一行：它回答「这一笔花了多少」，与均价回答的是两个问题；
+        // 同日多笔时上面那行已标「N 笔合计」，这里就是合计金额。
+        rows.push(`${count > 1 ? "合计" : "金额"} ¥${amount}`);
+        if (deviationText) rows.push(deviationText);
+        if (confirm) rows.push(confirm);
       } else if (isReturn) {
         // 首笔交易前成本线为 null：整行跳过（见 tooltipFormatter 头注释）
         const rawValue = Array.isArray(p.value) ? p.value[1] : p.value;

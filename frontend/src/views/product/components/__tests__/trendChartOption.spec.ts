@@ -321,6 +321,55 @@ describe("买卖点 / 成本线叠加层", () => {
     expect(sellStyle.borderColor).toBeTruthy();
   });
 
+  it("买卖点 tooltip 给成交均价（只有金额时用户拿不到当时的买卖价）", () => {
+    const ctx = makeCtx({ trend: ETF_TREND, markersActive: true });
+    const opt = buildTrendChartOption({
+      ...ctx,
+      assetType: "stock"
+    }) as unknown as {
+      tooltip: { formatter: (p: Array<Record<string, unknown>>) => string };
+    };
+    // 卖出点：avgPrice 10 / avgAccPrice 12（分红标的两个口径不等 → 双显）
+    const html = opt.tooltip.formatter([
+      {
+        axisValue: "2026-10-03",
+        dataIndex: 2,
+        seriesName: "卖出",
+        seriesType: "scatter",
+        marker: "▼",
+        data: { ...SELL_MARKER, deviation: -9.09 }
+      }
+    ]);
+    expect(html).toContain("成交均价 10.00");
+    // 累计口径：点画在累计净值空间，不双显会让「点在这、数字却是那个」对不上
+    expect(html).toContain("累计口径 12.00");
+    // 份额与金额都在：均价×份额才是金额，缺一个就无法复核
+    expect(html).toContain("100 份");
+    expect(html).toContain("合计 ¥1000.00");
+    expect(html).toContain("当日清仓");
+    // 偏离度仍是独立一句（空心编码的文字版）
+    expect(html).toContain("低于当时成本 9.09%");
+  });
+
+  it("无分红标的两个口径相等时不重复显示累计口径", () => {
+    const ctx = makeCtx({ trend: NAV_TREND, markersActive: true });
+    const opt = buildTrendChartOption(ctx) as unknown as {
+      tooltip: { formatter: (p: Array<Record<string, unknown>>) => string };
+    };
+    const html = opt.tooltip.formatter([
+      {
+        axisValue: "2026-10-02",
+        dataIndex: 1,
+        seriesName: "买入",
+        seriesType: "scatter",
+        marker: "▲",
+        data: { ...BUY_MARKER, avgAccPrice: BUY_MARKER.avgPrice }
+      }
+    ]);
+    expect(html).toContain("成交均价");
+    expect(html).not.toContain("累计口径");
+  });
+
   it("关着：三个系列都不出现，但业绩口径的 0% 基准线仍在", () => {
     const opt = buildTrendChartOption(
       makeCtx({ trend: NAV_TREND, basis: "return", markersActive: false })
