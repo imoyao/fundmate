@@ -65,6 +65,7 @@
         @dividend-action="(key, row) => emit('dividendAction', key, row)"
         @go-to="emit('goTo', $event)"
         @fix-orphan="emit('fixOrphan', $event)"
+        @clear-share="emit('clearShare', $event)"
         @refresh="emit('refresh', $event)"
       />
 
@@ -171,14 +172,14 @@ import type {
   DiscrepancyItem,
   GhostDuplicateGroupItem,
   GhostDuplicateIgnore,
-  GhostDuplicateTxn
+  GhostDuplicateTxn,
+  ShareIntegrityItem
 } from "@/api/reconciliation";
 import type { ReconciliationItem } from "@/api/eaccount";
 import { DOMAIN_SOURCE_LABEL } from "../constants/reconTasks";
 import { domainTabs, type WorkbenchDomainKey } from "../constants/domainTabs";
 import {
   DANGLING_ACTION_LABEL,
-  bucketByStage,
   type DanglingStage
 } from "../utils/danglingRefEnrichScope";
 import {
@@ -186,6 +187,7 @@ import {
   type ReconDetailContext
 } from "../utils/reconDetail";
 import { reconItemAsset, reconTrailQuery } from "../utils/reconDrawer";
+import { stageBucketsOf } from "../utils/reconDetailView";
 import { reconAssetHeading } from "../utils/reconDisplay";
 import type { ReconQueueItem } from "../utils/reconQueue";
 import type { DividendActionEmit } from "../utils/dividendAction";
@@ -229,6 +231,7 @@ const emit = defineEmits<{
   dividendAction: DividendActionEmit;
   goTo: [to: string | { name: string }];
   fixOrphan: [item: ReconQueueItem];
+  clearShare: [row: ShareIntegrityItem];
 }>();
 
 const detailDomain = computed(
@@ -238,12 +241,8 @@ const detailDomain = computed(
 /* 域 F 阶段漏斗：面板聚焦单组时上抛合成队列项（focusItem），头部/轨迹/来龙去脉随之切组级视角；返回阶段列表时面板发 null 退回。 */
 const focusItem = ref<ReconQueueItem | null>(null);
 /** 展示主体：面板聚焦的单组合成项优先于外部选中的队列项 */
-const drawerItem = computed<ReconQueueItem | null>(
-  () => focusItem.value ?? props.item
-);
-const stageBuckets = computed(() =>
-  bucketByStage(props.ctx.danglingRefs?.groups ?? [])
-);
+const drawerItem = computed(() => focusItem.value ?? props.item);
+const stageBuckets = computed(() => stageBucketsOf(props.ctx.danglingRefs));
 /** 阶段导航态（域 F 且无单条/单组焦点）：处理动作 header 让位给阶段标题 */
 const isStageNav = computed(
   () => detailDomain.value === "F" && drawerItem.value === null

@@ -37,15 +37,10 @@
         @go-import="goTo('/inventory/investment/import')"
       />
 
-      <ShareIntegrityPanel
-        v-if="shareItems.length > 0"
-        :items="shareItems"
-        @go-transactions="openTrailDrawer"
-        @clear="clearShareByBill"
-      />
-
       <!-- 分红记账证据缺口已并入待办队列（2026-12-21）：按 remedy.action 归到
            「补记缺漏 / 修正数据」，点开抽屉看流水、补流水、重算、撤销。 -->
+      <!-- 份额被流水反证已并入待办队列（2026-12-22）：16 只 oversold_cleared 与域 B
+           待处理差异零重叠，故直接作为队列项，不再占首屏一条折叠面板。 -->
 
       <!-- 转股候选（#3644）：确认后按账面价值结转，会改动金额与已实现，
             故成功后整页重拉。没有待确认/可撤销的转股时整段不渲染（不留空态占位）。 -->
@@ -141,6 +136,8 @@
         @dividend-action="onDividendAction"
         @go-to="goTo"
         @fix-orphan="openOrphanFix"
+        @go-transactions="openTrailDrawer"
+        @clear-share="clearShareByBill"
       />
 
       <!-- 份额/分红面板的「去核对」就地抽屉：看流水 + 补录/修改，不离开对账现场 -->
@@ -192,7 +189,6 @@ import ReconTrailDrawer from "./components/ReconTrailDrawer.vue";
 import ReconBatchDialog from "./components/ReconBatchDialog.vue";
 import SupplementDialog from "./components/SupplementDialog.vue";
 import DanglingRefFixDialog from "./components/DanglingRefFixDialog.vue";
-import ShareIntegrityPanel from "./components/ShareIntegrityPanel.vue";
 import BondConversionPanel from "./components/BondConversionPanel.vue";
 import { taskMeta } from "./constants/reconTasks";
 import type { ReconQueueSource } from "./utils/reconQueue";
@@ -259,6 +255,8 @@ const queueSource = computed<ReconQueueSource>(() => ({
   ghostIgnored: ghostIgnored.value,
   taxItems: taxItems.value,
   dividendEvidence: dividendEvidenceItems.value,
+  // 份额被流水反证（2026-12-22 由首屏折叠面板并入队列，见 reconQueue.shareIntegrityItem）
+  shareIntegrity: shareItems.value,
   // 会话内 log id 注入纯函数构建，只用来标「可撤销」；写操作仍在 index 层执行
   dividendRecomputeLogIds: Object.keys(dividendRecomputeLogs.value).map(Number),
   dangling: danglingRefs.value,

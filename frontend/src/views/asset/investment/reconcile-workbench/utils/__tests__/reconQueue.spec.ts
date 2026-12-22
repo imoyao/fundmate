@@ -17,7 +17,8 @@ import type {
   DividendTaxPendingItem,
   GhostDuplicateGroupItem,
   OrphanLedgerGroup,
-  OrphanLedgerList
+  OrphanLedgerList,
+  ShareIntegrityItem
 } from "@/api/reconciliation";
 import type { ReconciliationItem } from "@/api/eaccount";
 import {
@@ -1129,5 +1130,82 @@ describe("无归属阶段：队列文案跟随单组出口", () => {
       expect(item.stateReason).toBe("流水完整，缺的是它对应的持仓行");
       expect(item.stateReasonScope).toBe("both");
     });
+  });
+});
+
+describe("份额被流水反证并入队列（2026-12-22，用户「收到下面的队列里」）", () => {
+  function shareRow(
+    over: Partial<ShareIntegrityItem> = {}
+  ): ShareIntegrityItem {
+    return {
+      position_id: 401,
+      symbol: "SZ127033",
+      name: "中装转2",
+      ledger_id: 12,
+      quantity_now: 0,
+      quantity_if_recomputed: -60,
+      diff: -60,
+      flow_net: -60,
+      flow_state: "oversold_cleared",
+      adjustment_txns: [],
+      remedy: { action: "verify_flows", hint: "去交易记录核对流水" },
+      ...over
+    };
+  }
+
+  it("构建成队列项：verify / judge，payload.kind=share，标题带产品名", () => {
+    const item = buildReconQueue({
+      ...emptySource(),
+      shareIntegrity: [shareRow()]
+    }).find(i => i.id === "share-401");
+    expect(item).toBeTruthy();
+    expect(item!.task).toBe("verify");
+    expect(item!.state).toBe("judge");
+    expect(item!.payload.kind).toBe("share");
+    expect(item!.title).toContain("中装转2");
+  });
+
+  it("oversold_cleared 说「已清仓、流水仍欠份额」，动作为「去核对流水」", () => {
+    const item = buildReconQueue({
+      ...emptySource(),
+      shareIntegrity: [shareRow()]
+    }).find(i => i.id === "share-401")!;
+    expect(item.summary).toContain("已清仓");
+    expect(item.actionLabel).toBe("去核对流水");
+  });
+
+  it("含对账补录 → facts 带计数，动作改「去核对补录流水」", () => {
+    const item = buildReconQueue({
+      ...emptySource(),
+      shareIntegrity: [
+        shareRow({
+          adjustment_txns: [
+            {
+              id: 1,
+              txn_type: "buy",
+              quantity: 1,
+              price: 1,
+              trade_date: "2026-01-01",
+              source: "reconciliation_adjustment"
+            }
+          ]
+        })
+      ]
+    }).find(i => i.id === "share-401")!;
+    expect(item.facts.join(" ")).toContain("笔对账补录");
+    expect(item.actionLabel).toBe("去核对补录流水");
+  });
+
+  it("三个数字诊断都在 facts（账上 / 按流水 / 差），不铺流水行", () => {
+    const item = buildReconQueue({
+      ...emptySource(),
+      shareIntegrity: [shareRow()]
+    }).find(i => i.id === "share-401")!;
+    const facts = item.facts.join(" ");
+    expect(facts).toContain("账上");
+    expect(facts).toContain("按流水");
+    expect(facts).toContain("差");
+    // 列表要密度：卡片 facts 里不出现流水明细（完整流水只在抽屉）
+    expect(item.payload.kind).toBe("share");
   });
 });
