@@ -12,6 +12,7 @@
 评估用例与全部 run_agent 单测行为不变。
 """
 
+import json
 from typing import Any, Callable, Optional
 
 from loguru import logger
@@ -209,6 +210,12 @@ def _dig(obj: Any, path: str) -> Any:
     if not path:
         return cur
     for part in str(path).split('.'):
+        if isinstance(cur, str):
+            # ETF/连接器/MCP 工具把结果序列化成 JSON 字符串返回；不先解码就取不到字段
+            try:
+                cur = json.loads(cur)
+            except ValueError:
+                pass
         if isinstance(cur, dict) and part in cur:
             cur = cur[part]
         elif isinstance(cur, (list, tuple)) and part.isdigit() and int(part) < len(cur):

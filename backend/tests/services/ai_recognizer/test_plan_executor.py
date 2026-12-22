@@ -165,6 +165,30 @@ def test_plan_injects_manager_personal_code_from_resolve_alias():
     assert seen[1][1]['personalCodes'] == '101005205', '引用别名 personalCode 未注入第二步'
 
 
+def test_plan_injects_field_from_json_string_tool_data():
+    """工具返回 JSON 字符串（ETF/连接器/MCP 工具的真实形态）时，引用也能注入下一步。"""
+    assert _tool_exists(T1) and _tool_exists(T2)
+    seen = []
+
+    def runner(name, params, server_ctx=None):
+        seen.append((name, dict(params)))
+        if name == T1:
+            return _out(json.dumps({'resolved': '101005205', 'personalCode': '101005205'}))
+        return _out({'ok': True, 'personalCodes': params.get('personalCodes')})
+
+    plan = [
+        {'tool': T1, 'tool_params': {}},
+        {
+            'tool': T2,
+            'tool_params': {'personalCodes': {'$from_step': 0, 'path': 'personalCode'}},
+            'params_from': 0,
+        },
+    ]
+    result = plan_executor.execute({'action': 'execute_tool', 'plan': plan}, {}, None, runner)
+    assert result['status'] == 'success'
+    assert seen[1][1]['personalCodes'] == '101005205', 'JSON 字符串返回的字段未被注入第二步'
+
+
 def test_injected_value_never_lands_in_trace_params():
     def runner(name, params, server_ctx=None):
         if name == T1:
