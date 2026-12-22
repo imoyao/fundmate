@@ -893,6 +893,126 @@ class TestReconciliationAPI:
         log = db.query(AdjustmentLog).filter_by(discrepancy_id=disc_id).one()
         assert log.action == 'ignore_permanent'
 
+    def test_undo_ignore_discrepancy(self, client, db):
+        """DELETE /discrepancies/<id>/ignore/ 撤销忽略，差异回到待办队列（#3872）。"""
+        from app.domains.ledgers.models import Ledger
+
+        ledger = Ledger(name='账户A', ledger_type='stock', family_id=1)
+        db.add(ledger)
+        db.flush()
+        _buy_txn(db, ledger.id, 'S1', 100, date(2026, 5, 1))
+        pos = Position(
+            symbol='S1',
+            name='股1',
+            asset_type='stock',
+            market='CN_A',
+            ledger_id=ledger.id,
+            family_id=1,
+            quantity=Money.shares_to_min_unit(60),
+            avg_price=Money.yuan_to_price_units(10),
+            current_price=Money.yuan_to_price_units(10),
+            source='manual',
+            ownership_status='active',
+        )
+        db.add(pos)
+        db.commit()
+        client.post('/api/reconciliation/run/')
+        disc_id = client.get('/api/reconciliation/discrepancies/').get_json()['data'][0]['id']
+        client.post(
+            f'/api/reconciliation/discrepancies/{disc_id}/ignore/',
+            json={'permanent': True, 'reason': '测试忽略'},
+        )
+
+        resp = client.delete(f'/api/reconciliation/discrepancies/{disc_id}/ignore/')
+        assert resp.status_code == 200
+        data = resp.get_json()['data']
+        assert data['id'] == disc_id
+        assert data['restored'] is True
+        assert data['status'] == 'pending'  # 回到待办队列
+
+        # 行上的忽略痕迹清干净，永久忽略也解锁（否则下期 run 仍会跳过它）
+        disc = db.query(ReconciliationDiscrepancy).filter_by(id=disc_id).one()
+        assert disc.status == 'pending'
+        assert disc.is_permanent is False
+        assert disc.ignored_at is None
+        assert disc.ignored_reason is None
+
+        # 恢复后重新出现在活跃列表里
+        active_ids = [d['id'] for d in client.get('/api/reconciliation/discrepancies/').get_json()['data']]
+        assert disc_id in active_ids
+
+        # 审计留痕：ignore_permanent + unignore 各一条
+        actions = [log.action for log in db.query(AdjustmentLog).filter_by(discrepancy_id=disc_id).all()]
+        assert 'ignore_permanent' in actions
+        assert 'unignore' in actions
+
+    def test_undo_ignore_restores_status_before_ignore(self, client, db):
+        """撤销回到「忽略前」的状态，而不是一律 pending（读审计的 before_json）。"""
+        from app.domains.ledgers.models import Ledger
+
+        ledger = Ledger(name='账户A', ledger_type='stock', family_id=1)
+        db.add(ledger)
+        db.flush()
+        disc = ReconciliationDiscrepancy(
+            family_id=1,
+            domain='B',
+            ledger_id=ledger.id,
+            symbol='S1',
+            discrepancy_type='quantity',
+            status='ignored',
+            is_permanent=True,
+        )
+        db.add(disc)
+        db.flush()
+        # 忽略前它是 cleared（例如补录后已轧平、随后被误忽略）
+        db.add(
+            AdjustmentLog(
+                family_id=1,
+                discrepancy_id=disc.id,
+                action='ignore_temporary',
+                before_json=json.dumps({'status': 'cleared'}, ensure_ascii=False),
+            )
+        )
+        db.commit()
+
+        resp = client.delete(f'/api/reconciliation/discrepancies/{disc.id}/ignore/')
+        assert resp.status_code == 200
+        assert resp.get_json()['data']['status'] == 'cleared'
+        db.expire_all()  # 请求走的是另一个 session，本 session 的缓存对象要作废再看
+        assert db.query(ReconciliationDiscrepancy).filter_by(id=disc.id).one().status == 'cleared'
+
+    def test_undo_ignore_is_idempotent(self, client, db):
+        """撤销未忽略的差异不报错（restored=False）——用户意图已达成，不制造红字。"""
+        from app.domains.ledgers.models import Ledger
+
+        ledger = Ledger(name='账户A', ledger_type='stock', family_id=1)
+        db.add(ledger)
+        db.flush()
+        disc = ReconciliationDiscrepancy(
+            family_id=1,
+            domain='B',
+            ledger_id=ledger.id,
+            symbol='S1',
+            discrepancy_type='quantity',
+            status='pending',
+            is_permanent=False,
+        )
+        db.add(disc)
+        db.commit()
+
+        resp = client.delete(f'/api/reconciliation/discrepancies/{disc.id}/ignore/')
+        assert resp.status_code == 200
+        data = resp.get_json()['data']
+        assert data['restored'] is False
+        assert data['status'] == 'pending'
+        # 没写多余的审计
+        assert db.query(AdjustmentLog).filter_by(discrepancy_id=disc.id).count() == 0
+
+    def test_undo_ignore_unknown_discrepancy_404(self, client, db):
+        """不存在的差异 404（与 ignore 一致，不静默成功）。"""
+        resp = client.delete('/api/reconciliation/discrepancies/999999/ignore/')
+        assert resp.status_code == 404
+
     def test_ledger_consistency_endpoint(self, client, db):
         """GET /ledger-consistency/ 返回快照滞后明细（只读、不写 discrepancies）。"""
         from app.domains.ledgers.models import Ledger

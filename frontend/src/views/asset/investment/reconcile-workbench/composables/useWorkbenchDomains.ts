@@ -1,11 +1,12 @@
 import { errorMessageOf } from "@/utils/errorMessage";
-import { ref, computed } from "vue";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ref, computed, h } from "vue";
+import { ElButton, ElMessage, ElMessageBox } from "element-plus";
 import {
   runReconciliation,
   getReconciliationFreshness,
   listDiscrepancies,
   ignoreDiscrepancy,
+  undoIgnoreDiscrepancy,
   applyAdjustment,
   listGhostDuplicates,
   listGhostDuplicateIgnores,
@@ -622,14 +623,51 @@ export function useWorkbenchDomains() {
     }
   }
 
-  /** 忽略一条差异（临时） */
+  /**
+   * 忽略一条差异（临时）。
+   *
+   * #3872：提示里给「撤销」——同一工作台里「忽略重复组」早有撤销入口，普通差异却
+   * 只能等下次对账自动恢复，误点一下就没法就地挽回。后端 `DELETE .../ignore/` 是
+   * 忽略的逆操作（回到忽略前状态），这里复用 #3870 的轻量 toast 撤销模式。
+   */
   async function handleIgnore(row: DiscrepancyItem): Promise<void> {
     try {
       await ignoreDiscrepancy(row.id, { permanent: false });
-      ElMessage.success("已忽略");
+      ElMessage({
+        type: "success",
+        duration: 5000,
+        message: h("span", { class: "ignored-toast" }, [
+          "已忽略该差异",
+          h(
+            ElButton,
+            {
+              link: true,
+              size: "small",
+              type: "primary",
+              onClick: () => void undoIgnore(row)
+            },
+            () => "撤销"
+          )
+        ])
+      });
       await loadDiscrepancies();
     } catch (e) {
       ElMessage.error(errorMessageOf(e) || "忽略失败");
+    }
+  }
+
+  /** 撤销忽略：把差异放回待办队列（#3872，以服务端返回的 restored 为准） */
+  async function undoIgnore(row: DiscrepancyItem): Promise<void> {
+    try {
+      const res = await undoIgnoreDiscrepancy(row.id);
+      ElMessage.success(
+        res.data?.restored
+          ? "已撤销忽略，差异回到待办"
+          : "这条差异已不在忽略状态"
+      );
+      await loadDiscrepancies();
+    } catch (e) {
+      ElMessage.error(errorMessageOf(e) || "撤销失败");
     }
   }
 
