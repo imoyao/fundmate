@@ -39,8 +39,9 @@ from app.services.fund_diagnosis import (
     evaluate_red_flags,
     manager_change_events,
 )
-from app.services.fund_fee_ledger import ac_balance_days, short_term_redeem_penalty
+from app.services.fund_fee_ledger import ac_balance_days, build_fee_ledger, short_term_redeem_penalty
 from app.services.fund_performance import build_fund_performance
+from app.services.fund_service import FundService
 
 CODE = '900001'
 BENCH = '885001.WI'
@@ -314,6 +315,7 @@ def test_short_term_redeem_penalty_and_ac_balance():
     assert ac_balance_days(0.015, 0.004) == 1368.8
     assert ac_balance_days(0.015, 0.0) is None
     assert ac_balance_days(None, 0.004) is None
+    assert ac_balance_days(0.0, 0.004) is None
 
 
 def test_fee_ledger_uses_existing_tiers_and_degrades_missing_annual_fees():
@@ -330,6 +332,60 @@ def test_fee_ledger_uses_existing_tiers_and_degrades_missing_annual_fees():
     assert fee['annual_cost']['total_annual_rate'] is None
     assert fee['ac_balance']['available'] is False
     assert fee['ac_balance']['balance_days'] is None
+
+
+def _seed_operating_fees(*, management=0.005, custody=0.001, sales=0.004):
+    with closing(market_session_factory()()) as db:
+        for fee_type, rate in (
+            ('management', management),
+            ('custody', custody),
+            ('sales_service', sales),
+        ):
+            db.add(FeeRatio(fund_code=CODE, fee_type=fee_type, rate=rate))
+        db.commit()
+
+
+def test_fee_ledger_computes_annual_cost_and_ac_balance_from_operating_fees():
+    _seed_fund()
+    _seed_fees()
+    _seed_operating_fees()
+    with closing(market_session_factory()()) as db:
+        data = build_fund_diagnosis(db, CODE, today=today_shanghai())
+    fee = data['fee_ledger']
+    annual = fee['annual_cost']
+    assert annual['available'] is True
+    assert annual['management_fee_pct'] == 0.5
+    assert annual['custody_fee_pct'] == 0.1
+    assert annual['sales_service_fee_pct'] == 0.4
+    assert annual['total_annual_rate_pct'] == 1.0
+    balance = fee['ac_balance']
+    assert balance['available'] is True
+    assert balance['balance_days'] == 1368.8
+
+
+def test_fee_ledger_ac_balance_not_applicable_for_a_share():
+    _seed_fund()
+    _seed_fees()
+    _seed_operating_fees(sales=0.0)
+    with closing(market_session_factory()()) as db:
+        data = build_fund_diagnosis(db, CODE, today=today_shanghai())
+    fee = data['fee_ledger']
+    assert fee['annual_cost']['available'] is True
+    assert fee['annual_cost']['total_annual_rate_pct'] == 0.6
+    assert fee['ac_balance']['available'] is False
+    assert '无销售服务费' in fee['ac_balance']['reason']
+
+
+def test_fee_ledger_available_with_operating_fees_only():
+    """货币基金等无申购/赎回阶梯，仅有运作费用时费用账仍可用"""
+    _seed_fund()
+    _seed_operating_fees()
+    with closing(market_session_factory()()) as db:
+        fee = build_fee_ledger(db, CODE, FundService.get_fund_fee_rates(db, CODE))
+    assert fee['available'] is True
+    assert fee['purchase'] == []
+    assert fee['redeem'] == []
+    assert fee['annual_cost']['available'] is True
 
 
 # ── 集成：与业绩接口逐位同源 ──────────────────────────────────────────────
