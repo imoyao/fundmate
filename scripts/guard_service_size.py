@@ -806,7 +806,7 @@ BASELINE: dict[str, dict[str, int]] = {
     #   只因「胜率要跟它并列读」才寄居在此。
     # 两次都只搬「不同表 / 不同源」的职责，FIFO 聚合主体一行没动，
     # 故 max_func / max_cc 仍是 155 / 49（逐笔助手与 `_aggregate` 同一条队列，不拆）。
-    "backend/app/services/analytics/cleared_cycles.py": {'lines': 668, 'max_func': 155, 'max_cc': 49},
+    "backend/app/services/analytics/cleared_cycles.py": {'lines': 575, 'max_func': 148, 'max_cc': 44},
     "backend/app/services/analytics/correlation.py": {'lines': 119, 'max_func': 44, 'max_cc': 9},
     "backend/app/services/analytics/trading_behavior.py": {'lines': 247, 'max_func': 99, 'max_cc': 21},
     "backend/app/services/analytics/var.py": {'lines': 138, 'max_func': 35, 'max_cc': 9},

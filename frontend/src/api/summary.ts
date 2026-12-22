@@ -1097,7 +1097,8 @@ export function getCashLikeBreakdown() {
 
 /* ───────────────────────清仓周期统计（#2131 · 账本对齐 A'）───────────────────────
  * 后端 services/analytics/cleared_cycles.py 的出参逐字段照抄，前端不做二次计算：
- * 盈亏由后端 FIFO 配对自算（不读流水 realized_pnl 列——存量库该列全 0），
+ * 盈亏由后端 FIFO 配对自算并**扣买卖双边手续费**（买入费按份额摊入配对成本，
+ * D191），不读流水 realized_pnl 列——存量库该列全 0；
  * 周期 = 首买 → 份额归零；数据末尾仍持有的标的未完结、不产出。
  *
  * ⚠️ `realized_pnl` / `pnl_pct` / `avg_holding_days` 为 **null = 不可算**
@@ -1135,11 +1136,11 @@ export type ClearedCycleLeg = {
   amount: number;
   /** 手续费（元）；0 = 无费用记录，不是「未知」 */
   fee: number;
-  /** 这一笔配对的买入成本（元）；仅卖出且全额配对时有值 */
+  /** 这一笔配对的买入成本（元，含按份额摊入的买入费）；仅卖出且全额配对时有值 */
   matched_cost: number | null;
-  /** 这一笔的已实现盈亏（元）；买入笔恒为 null */
+  /** 这一笔的已实现盈亏（元，已扣本笔卖出费）；买入笔恒为 null */
   realized_pnl: number | null;
-  /** 这一笔的收益率（%）；买入笔恒为 null */
+  /** 这一笔的收益率（%）= 盈亏 / 本笔配对成本（含买入费）；买入笔恒为 null */
   pnl_pct: number | null;
   /** 是否使份额归零（卖出笔专用；买入笔恒 false） */
   is_final: boolean;
@@ -1162,7 +1163,7 @@ export type ClearedCycle = {
   total_sell_amount: number;
   /** 周期已实现盈亏（元）；null = 部分配对不可算，非 0 */
   realized_pnl: number | null;
-  /** 盈亏率（%）= 盈亏 / 配对成本；null = 不可算 */
+  /** 收益率（%）= 盈亏 / **本轮峰值净投入本金**（不是配对成本、也不是全部买入额）；null = 不可算 */
   pnl_pct: number | null;
   /** 份额加权平均持有天数；null = 无有效配对 */
   avg_holding_days: number | null;
