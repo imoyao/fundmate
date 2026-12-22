@@ -236,6 +236,34 @@ export function getAlertOverview() {
   );
 }
 
+/**
+ * **单标的**提醒详情（产品详情页用，源 #3934）。
+ *
+ * 与 `getAlertOverview`（提醒中心全貌）是两个端点，不是一个端点的两种形态：
+ * 这里按业务键取一个标的的 rules / effective / quote / holding，
+ * **不要求它在自选或持仓里**——详情页上的标的可能两者都不是，用户仍可给它设规则
+ * （#3854 起的业务键归属）。
+ */
+export function getAlertTargetFor(data: {
+  symbol: string;
+  market?: string;
+  venue?: string;
+  asset_type?: string | null;
+}) {
+  return http.request<ApiResponse<WatchlistAlertOverviewRow>>(
+    "get",
+    "/api/alerts/target/",
+    {
+      params: {
+        symbol: data.symbol,
+        ...(data.market ? { market: data.market } : {}),
+        ...(data.venue ? { venue: data.venue } : {}),
+        ...(data.asset_type ? { asset_type: data.asset_type } : {})
+      }
+    }
+  );
+}
+
 /** 业务键建规则的入参（#3854）：不要求存在自选行 */
 export interface AlertBusinessKey {
   symbol: string;

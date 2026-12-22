@@ -38,6 +38,7 @@ import {
   type AlertPresetRule,
   type AlertRuleDraft
 } from "./alertCenterModel";
+import { saveAlertDrafts } from "./alertRuleSave";
 
 defineOptions({ name: "AlertCenter" });
 
@@ -114,7 +115,8 @@ function openAddDialog(): void {
  *
  * 规则按业务键建（`POST /api/alerts/`），但**本页第二步仍是行式编辑器**：
  * 只有已在标的池（自选 ∪ 持仓）里的标的才有行可展开。池外标的不再静默加入自选——
- * 提示用户先加入；详情页「直接设提醒」入口是后续卡（本卡明确不做）。
+ * 提示用户先加入；「池外标的直接设提醒」的入口在产品详情页页头（#3934），
+ * 不在本页做第二次（同一件事一个可用入口）。
  */
 async function onAddTargets(targets: AddAlertTarget[]): Promise<void> {
   if (!targets.length) return;
@@ -140,38 +142,34 @@ function toggleExpand(key: string): void {
 }
 
 /**
- * 保存单只标的的四类规则：逐条 upsert。
- * 到价两项要把「用户设了价但启用了」与「关掉了」区分开——关掉时也要落库，
- * 否则「家庭默认开着、我关掉」会被默认重新点亮（与抽屉区块同一口径）。
+ * 保存单只标的的规则。
+ *
+ * 分流口径（关掉已存在的走 PATCH、幅度类关掉也要落停用行）**只有一份实现**：
+ * `alertRuleSave.saveAlertDrafts`——产品详情页的快捷入口（#3934）用的是同一份。
+ * 这里只负责注入本页的两条通道（带 `saving` 状态）并给提示。
  */
 async function onSaveRow(
   row: WatchlistAlertOverviewRow,
   drafts: AlertRuleDraft[]
 ): Promise<void> {
-  for (const draft of drafts) {
-    if (draft.isActive && !(Number(draft.threshold) > 0)) {
-      ElMessage.warning("请填写有效的阈值");
-      return;
+  const result = await saveAlertDrafts({
+    item: row.item,
+    rules: row.rules,
+    drafts,
+    effective: row.effective,
+    transport: {
+      upsert: (item, alertType, threshold, isActive, stepPct) =>
+        saveRule(item, alertType, threshold, isActive, stepPct),
+      setActive: (alertId, isActive) => setRuleActive(alertId, isActive)
     }
-    const threshold = Number(draft.threshold ?? 0);
-    if (!(threshold > 0)) continue;
-    const existing = row.rules.find(r => r.alert_type === draft.alertType);
-    // 关掉已存在的规则 → 走 PATCH（不清「已触发过」）；其余一律 upsert。
-    // 幅度类「默认开着、这里关掉」也必须落一行停用规则，否则会被默认重新点亮。
-    const ok =
-      existing && !draft.isActive
-        ? await setRuleActive(existing.id, false)
-        : await saveRule(
-            row.item,
-            draft.alertType,
-            threshold,
-            draft.isActive,
-            draft.stepPct ?? null
-          );
-    if (!ok) {
-      ElMessage.error("保存失败，请稍后重试");
-      return;
-    }
+  });
+  if (!result.ok) {
+    ElMessage[result.failure === "invalid-threshold" ? "warning" : "error"](
+      result.failure === "invalid-threshold"
+        ? "请填写有效的阈值"
+        : "保存失败，请稍后重试"
+    );
+    return;
   }
   ElMessage.success("提醒已保存");
   await load();

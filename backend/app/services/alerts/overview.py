@@ -31,12 +31,12 @@ from typing import Any, Optional, Sequence
 from sqlalchemy.orm import Session
 
 from app.domains.funds.models import Fund, FundType, FundVariety
-from app.domains.watchlist.models import WatchlistAlert
+from app.domains.watchlist.models import WatchlistAlert, WatchlistItem
 from app.services.alerts import quota as alert_quota
 from app.services.alerts import quotes as prices
 from app.services.alerts import rules
 from app.services.alerts import service as alert_service
-from app.services.alerts.business_key import rule_identity
+from app.services.alerts.business_key import canonical_identity, identity_string, rule_identity
 from app.services.alerts.targets import collect_targets, load_holding_costs
 from app.services.display_names import NameIndex
 from app.services.watchlist_service import bare_code_of
@@ -92,6 +92,106 @@ def _quote_payload(quote: Optional[prices.SymbolQuote]) -> dict[str, Any]:
         'prev': _float_or_none(quote.prev),
         'window_high': _float_or_none(quote.window_high),
         'as_of': quote.as_of.isoformat() if quote.as_of else None,
+    }
+
+
+def _infer_identity(db: Session, family_id: int, symbol: str, market: str, venue: str) -> Optional[tuple]:
+    """只给代码、没给 `asset_type` 时，从已有规则或自选行反推业务键四段（#3934）。
+
+    先看本家庭已配的规则（用户在这里配过，品类一定对），再看自选行；都没有就返回 None
+    ——此时按「未知品类」处理（报价层 `has_quote('')` 为真，取不到就退化为「暂无行情」）。
+    """
+    for row in (
+        db.query(WatchlistAlert).filter(WatchlistAlert.family_id == family_id, WatchlistAlert.symbol == symbol).all()
+    ):
+        candidate = rule_identity(row)
+        if candidate[3] and (not market or candidate[1] == market) and (not venue or candidate[2] == venue):
+            return candidate
+    item = (
+        db.query(WatchlistItem)
+        .filter(WatchlistItem.family_id == family_id, WatchlistItem.symbol == symbol)
+        .order_by(WatchlistItem.id.asc())
+        .first()
+    )
+    if item is not None:
+        return canonical_identity(item.symbol, item.market, item.venue, item.asset_type)
+    return None
+
+
+def single_target_overview(
+    db: Session,
+    family_id: int,
+    *,
+    symbol: str,
+    market: Optional[str] = None,
+    venue: Optional[str] = None,
+    asset_type: Optional[str] = None,
+) -> Optional[dict[str, Any]]:
+    """**单个标的**的提醒详情（产品详情页用，源 #3934）。
+
+    与 `list_overview` 同一套装配口径（rules / effective / quote / holding / has_quote），
+    只差两点：
+    - 按业务键取**一个**标的，且**不要求它在自选或持仓里**——详情页上的标的可能两者都不是，
+      但用户仍可给它设规则（#3854 起的业务键归属）；
+    - 不返回 `quota / settings / defaults`：页面只要这一个标的，额度与家庭默认在提醒中心看。
+
+    标的代码为空返回 `None`（视图转 404）。
+    """
+    identity = canonical_identity(symbol, market, venue, asset_type)
+    if not identity[0]:
+        return None
+    if not identity[3]:
+        # 只给了代码（没给 asset_type）：先从已有规则 / 自选行反推品类，否则无法取到正确报价
+        inferred = _infer_identity(db, family_id, identity[0], identity[1], identity[2])
+        if inferred is not None:
+            identity = inferred
+    settings = alert_service.get_settings(db, family_id)
+    window_days = int(settings[rules.ALERT_DRAWDOWN]['window_days'] or 60)
+    rows = [
+        row
+        for row in db.query(WatchlistAlert)
+        .filter(WatchlistAlert.family_id == family_id, WatchlistAlert.symbol == identity[0])
+        .all()
+        if rule_identity(row) == identity
+    ]
+    by_type = {row.alert_type: row for row in rows}
+    quote = prices.load_quotes(db, [(identity[0], identity[3])], window_days).get(identity[0])
+    holding = load_holding_costs(db, family_id).get(identity[0])
+    latest = quote.latest if quote else None
+    return_pct = rules.holding_return_pct(latest, holding['cost_price']) if holding else None
+    item = (
+        db.query(WatchlistItem)
+        .filter(
+            WatchlistItem.family_id == family_id,
+            WatchlistItem.symbol == identity[0],
+            WatchlistItem.market == identity[1],
+            WatchlistItem.venue == identity[2],
+        )
+        .first()
+    )
+    name = NameIndex.for_symbols(db, [identity[0]]).name_of(identity[0], identity[3], item.name if item else None)
+    return {
+        'item': {
+            'id': item.id if item else None,
+            'key': identity_string(identity),
+            'symbol': identity[0],
+            'name': name,
+            'market': identity[1],
+            'asset_type': identity[3],
+            'venue': identity[2],
+            'preset_category': _preset_category(identity[3], []),
+            'source': 'watchlist' if item else 'holding',
+        },
+        'rules': [alert_service.alert_to_dict(row) for row in rows],
+        'effective': alert_service.effective_summary(by_type, settings),
+        'quote': _quote_payload(quote),
+        'holding': {
+            'has_holding': holding is not None,
+            'quantity': round(holding['quantity'], 4) if holding else None,
+            'cost_price': round(holding['cost_price'], 4) if holding else None,
+            'return_pct': round(return_pct, 2) if return_pct is not None else None,
+        },
+        'has_quote': prices.has_quote(identity[3]),
     }
 
 
