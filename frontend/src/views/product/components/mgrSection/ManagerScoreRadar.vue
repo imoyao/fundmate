@@ -4,29 +4,32 @@ import echarts from "@/plugins/echarts";
 import { useEchartsLifecycle } from "@/composables/echarts/useEchartsLifecycle";
 import { getCssVar, getCssVarWithAlpha } from "@/composables/echarts/theme";
 import type { HtbrScorePayload, ManagerScoreDimension } from "@/api/products";
-import {
-  bulletBand,
-  bulletBarPercent,
-  percentText,
-  rankText
-} from "./mgrModel";
+import ManagerScoreBullets from "./ManagerScoreBullets.vue";
+import { percentText, rankText } from "./mgrModel";
 
 /**
- * 华泰经理评分（2026-12-22 可视化改造）：
- * 综合评分抽成顶部 KPI + 六边形雷达（只画 6 能力）+ 子弹图明细。
+ * 华泰经理评分（2026-12-22 可视化改造，同日二次修订）：
+ * 顶部两张 KPI（同类排名 / 超越同类）+ 六边形雷达（只画 6 能力）+ 子弹图明细。
+ * 宽容器下雷达与子弹图**左右并排**，窄容器上下堆叠（见文件末 `@container`）。
  *
- * ## 为什么综合评分不进雷达
+ * ## 为什么 KPI 只有两张，「综合评分」这一格被删掉了
  *
- * 综合评分是上游「综合评价」独立记录（同类池 3513），是 6 能力的**汇总结论**，
- * 不是第 7 个能力方向；且它的池大小与选股/择时（1654）不同。把结论与构成并列成
- * 7 轴既混淆层级、又制造「分母不可比却被并排」的误读。故抽成顶部 KPI 条，措辞
- * 用「上游综合评价结论」——不冒充前端加权自算。
+ * 上游「综合评价」确实是独立记录（`key=overall`），但它的 `percent` 由
+ * `(1 − rank / peer_count) × 100` 算出——与「超越同类」是**同一个数**（owner
+ * 2026-12-22 走查发现两卡同值）。此前三张卡里两张显示同一个值、还是两种精度
+ * （96.3% / 96.33%），更糟的是「96.3%」被读成「96.3 分」：上游没有 0~100 的
+ * 评分字段，只有名次与同类池大小。故删掉该卡，只留「名次」与「百分位」两种
+ * 事实表达，不编造一个分数。
+ *
+ * 综合评分仍**不进雷达**：它是结论层而非第 7 个能力方向，且同类池大小与其他
+ * 维度不同（3513 vs 1654），并排成 7 轴会制造「分母不可比却被并列」的误读。
  *
  * ## 雷达 / 子弹图如何分工
  *
  * - 六边形雷达只画 6 能力，顶点标百分位，另有 50% 中位虚线环——看「能力轮廓」；
- * - 子弹图明细与雷达**同序**：背景三档带（弱/中/优）+ 中心条（百分位）+ 50% 中位线，
- *   右侧标「35 / 3513」——看「每项落在同类哪一档 + 精确名次」。
+ * - 子弹图明细（`ManagerScoreBullets.vue`）与雷达**同序**：背景三档带（弱/中/优）
+ *   + 中心条（百分位）+ 50% 中位线，右侧标「35 / 3513」——看「每项落在同类哪一档
+ *   + 精确名次」。
  *
  * `percent = (1 - rank/peer) × 100` 是同一份数据的两种表达，故两处不重复堆砌：
  * 雷达给归一化轮廓，子弹图给分档 + 名次，互补而非冗余。
@@ -34,9 +37,8 @@ import {
 const props = defineProps<{ payload: HtbrScorePayload }>();
 
 const chartRef = ref<HTMLElement | null>(null);
-const activeKey = ref<string | null>(null);
 
-/** 综合评分（key=overall）——抽成 KPI，不从 dimensions 里删，避免在雷达里重复 */
+/** 综合评分（key=overall）——只用于顶部两张 KPI，不进雷达 */
 const overall = computed<ManagerScoreDimension | null>(
   () => (props.payload.dimensions ?? []).find(d => d.key === "overall") ?? null
 );
@@ -123,35 +125,17 @@ const { render } = useEchartsLifecycle([
 watch(
   () => props.payload,
   async () => {
-    activeKey.value = null;
     await nextTick();
     render();
   }
 );
-
-/** 子弹图行 hover：高亮当前行（联动视觉焦点，雷达顶点数值始终可见） */
-function onRowEnter(key: string) {
-  activeKey.value = key;
-}
-function onRowLeave() {
-  activeKey.value = null;
-}
 </script>
 
 <template>
   <div class="mgr-score-radar">
-    <!-- 综合评分 KPI：上游「综合评价」结论，不冒充自算 -->
+    <!-- KPI：上游只给「名次 + 同类池」，percent 是它算出来的百分位，故只两格。
+         曾经还有一格「综合评分」，与「超越同类」同值不同精度，2026-12-22 删除。 -->
     <div v-if="overall" class="mgr-score-radar__kpi">
-      <div class="mgr-score-radar__kpi-cell">
-        <span class="mgr-score-radar__kpi-label"
-          >综合评分 · 上游综合评价结论</span
-        >
-        <span
-          class="mgr-score-radar__kpi-value mgr-score-radar__kpi-value--brand"
-        >
-          {{ percentText(overall.percent, 1) }}
-        </span>
-      </div>
       <div class="mgr-score-radar__kpi-cell">
         <span class="mgr-score-radar__kpi-label">同类排名</span>
         <span class="mgr-score-radar__kpi-value">
@@ -163,7 +147,9 @@ function onRowLeave() {
       </div>
       <div class="mgr-score-radar__kpi-cell">
         <span class="mgr-score-radar__kpi-label">超越同类</span>
-        <span class="mgr-score-radar__kpi-value">
+        <span
+          class="mgr-score-radar__kpi-value mgr-score-radar__kpi-value--brand"
+        >
           {{ percentText(overall.percent, 2) }}
         </span>
       </div>
@@ -176,45 +162,8 @@ function onRowLeave() {
         role="img"
         aria-label="基金经理六项能力百分位雷达图"
       />
-      <!-- 子弹图明细：与雷达同序；背景三档带 + 中心条 + 50% 中位线 -->
-      <ul class="mgr-score-radar__bullets">
-        <li
-          v-for="d in abilityDims"
-          :key="d.key"
-          class="mgr-score-radar__bullet"
-          :class="{ 'is-active': activeKey === d.key }"
-          @mouseenter="onRowEnter(d.key)"
-          @mouseleave="onRowLeave"
-        >
-          <span class="mgr-score-radar__bullet-label">{{ d.label }}</span>
-          <span
-            class="mgr-score-radar__bullet-track"
-            :aria-label="`${d.label} 同类百分位 ${percentText(d.percent, 1)}`"
-          >
-            <span
-              class="mgr-score-radar__bullet-band mgr-score-radar__bullet-band--weak"
-            />
-            <span
-              class="mgr-score-radar__bullet-band mgr-score-radar__bullet-band--mid"
-            />
-            <span
-              class="mgr-score-radar__bullet-band mgr-score-radar__bullet-band--strong"
-            />
-            <span
-              class="mgr-score-radar__bullet-bar"
-              :class="`is-${bulletBand(d.percent)}`"
-              :style="{ width: bulletBarPercent(d.percent) + '%' }"
-            />
-            <span class="mgr-score-radar__bullet-median" />
-          </span>
-          <span class="mgr-score-radar__bullet-rank">{{
-            rankText(d.rank, d.peer_count) ?? "—"
-          }}</span>
-        </li>
-      </ul>
-      <p class="mgr-score-radar__legend">
-        弱 &lt;50% · 中 50~80% · 优 ≥80% · 竖线 = 同类中位 50%
-      </p>
+      <!-- 子弹图明细：与雷达同序同源。宽容器下整组落到雷达右侧，窄容器在其下方。 -->
+      <ManagerScoreBullets :dimensions="abilityDims" />
     </div>
     <p class="mgr-score-radar__foot">
       <template v-if="payload.as_of">数据截止 {{ payload.as_of }} · </template
@@ -229,7 +178,7 @@ function onRowLeave() {
 .mgr-score-radar {
   &__kpi {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2);
     margin-bottom: var(--space-3);
   }
@@ -266,9 +215,13 @@ function onRowLeave() {
     color: var(--text-tertiary-ink);
   }
 
+  /* 窄容器：雷达在上、子弹图在下（阅读顺序 = 轮廓 → 明细 → 图例）。
+     宽容器：两者左右并排，见文件末 @container —— 这里**不写裸媒体查询**：
+     本区块嵌在详情页卡片里，可用宽度与视口宽度不是一回事（侧栏/窄窗下
+     视口够宽但容器不够），只有容器查询能判对。 */
   &__wrap {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
   }
 
@@ -277,103 +230,26 @@ function onRowLeave() {
     height: 280px;
   }
 
-  &__bullets {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 0;
-    margin: 0;
-    list-style: none;
-  }
-
-  &__bullet {
-    display: grid;
-    grid-template-columns: 88px minmax(0, 1fr) 76px;
-    gap: var(--space-2);
-    align-items: center;
-    padding: 4px 2px;
-    font-size: var(--text-label);
-    border-radius: var(--radius-sm);
-
-    &.is-active {
-      background: var(--bg-muted);
-    }
-  }
-
-  &__bullet-label {
-    color: var(--text-secondary);
-    white-space: nowrap;
-  }
-
-  &__bullet-track {
-    position: relative;
-    display: flex;
-    height: 12px;
-    overflow: hidden;
-    background: var(--bg-muted);
-    border-radius: var(--radius-pill);
-  }
-
-  &__bullet-band {
-    height: 100%;
-
-    &--weak {
-      width: 50%;
-      background: var(--bg-muted);
-    }
-
-    &--mid {
-      width: 30%;
-      background: var(--brand-100);
-    }
-
-    &--strong {
-      width: 20%;
-      background: var(--brand-200, var(--brand-100));
-    }
-  }
-
-  &__bullet-bar {
-    position: absolute;
-    top: 2px;
-    left: 0;
-    height: 8px;
-    background: var(--chart-01, var(--brand-500));
-    border-radius: var(--radius-pill);
-
-    &.is-weak {
-      background: var(--color-warning-ink);
-    }
-  }
-
-  &__bullet-median {
-    position: absolute;
-    top: 0;
-    left: 50%;
-    width: 2px;
-    height: 100%;
-    background: var(--text-primary);
-  }
-
-  &__bullet-rank {
-    font-variant-numeric: tabular-nums;
-    color: var(--text-tertiary-ink);
-    text-align: right;
-    white-space: nowrap;
-  }
-
-  &__legend {
-    margin: 0;
-    font-size: var(--text-label);
-    line-height: 1.5;
-    color: var(--text-tertiary-ink);
-  }
-
   &__foot {
     margin: var(--space-3) 0 0;
     font-size: var(--text-label);
     line-height: 1.6;
     color: var(--text-tertiary-ink);
+  }
+}
+
+/* 宽容器：雷达与子弹图左右并排。
+   ⚠️ 顺序即语义：本块必须写在整个 `.mgr-score-radar` 规则**之后**——容器查询
+   不改变特异性，同特异性下后写的胜出；提到前面（stylelint 的 order/order 会
+   这么建议）就会被基础规则里的单列声明覆盖，并排实测静默失效。
+   720px = 雷达列 420 + gap 20 + 子弹图最小可读宽 280（标签 88 + 轨道 + 名次 76）。
+   雷达列取固定上限而非比例：ECharts 雷达半径按 min(宽,高) 算，列越宽只是两侧
+   留白越多；固定 420 让它保持在近方形区域里，不随页面变宽被拉扁。 */
+@container mgr-score (min-width: 720px) {
+  .mgr-score-radar__wrap {
+    grid-template-columns: 420px minmax(0, 1fr);
+    gap: var(--space-5);
+    align-items: center;
   }
 }
 </style>
