@@ -509,11 +509,15 @@ BASELINE: dict[str, dict[str, int]] = {
     #   按正解把整段「份额换算 + 产品名 + 品种」下沉到
     #   `services/reconciliation_query.serialize_discrepancies`，视图只留入参解析与信封；
     #   实测回写 378→358，其余三维不动（只减不增）。
+    # 2026-12-22 #3872：新增 `DELETE /discrepancies/<id>/ignore/`（撤销忽略）。为不撑厚视图，
+    #   顺带把「忽略」的状态写入 + 审计（原在视图里直接掌 ORM）下沉到新文件
+    #   `services/reconciliation_ignore.py`，两个 handler 只留入参解析 + 调服务 + 404；
+    #   另抽 `_json_body()` 收掉四处重复的判空。实测 358→342、query 1→0、max_func 48→30。
     "backend/app/domains/reconciliation/views.py": {
-        "lines": 358,
-        "orm_queries": 1,
+        "lines": 342,
+        "orm_queries": 0,
         "commits": 0,
-        "max_func": 48,
+        "max_func": 30,
     },
     # 2026-12-20：合并后 views.py 取的是 GitHub 侧 25 行 / max_func 7 的那份
     #   （2f7297b58 把 #3817 的 `page` 注释压回 docstring 一行、`page` 内联进调用），

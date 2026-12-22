@@ -5,6 +5,7 @@
 - POST /api/reconciliation/run/          触发一次对账（域 B 数量差异 + 孤儿检测）
 - GET  /api/reconciliation/discrepancies/ 列出当前活跃差异
 - POST /api/reconciliation/discrepancies/<id>/ignore/  忽略（临时/永久）
+- DELETE /api/reconciliation/discrepancies/<id>/ignore/ 撤销忽略（#3872，幂等）
 
 域 D（跨账本重复交易，#2151）：
 - GET    /api/reconciliation/ghost-duplicates/                     列出未忽略的重复组（实时派生）
@@ -23,14 +24,13 @@
 """
 
 import json
-from datetime import datetime
 
 from apiflask import APIBlueprint
 from flask import abort, jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import user_session
-from app.domains.reconciliation.models import AdjustmentLog, ReconciliationDiscrepancy
+from app.services import reconciliation_ignore
 from app.services.dividend_tax_service import ack_from_payload, record_tax_from_payload, revoke_from_payload
 from app.services.ghost_duplicate_service import (
     ignore_group,
@@ -40,6 +40,7 @@ from app.services.ghost_duplicate_service import (
     undo_ignore_by_id,
 )
 from app.services.reconciliation_consistency import get_ledger_snapshot_consistency
+from app.services.reconciliation_ignore import undo_ignore_discrepancy
 from app.services.reconciliation_query import (
     list_active_discrepancies,
     list_dividend_tax_payload,
@@ -66,11 +67,7 @@ def apply_adjustment():
         increment → 买卖汇点（Transaction+Position）| set → upsert_from_holding（不建流水）
         anchor → 写人工锚点 | recompute → 按流水覆写持仓份额（只改持仓，不建流水）
     """
-    payload = request.get_json(silent=True)
-    if payload is None:
-        payload = {}
-    elif not isinstance(payload, dict):
-        abort(400, description='请求体必须是 JSON 对象')
+    payload = _json_body()
     # increment 必须明确操作类型（buy/sell/deposit/withdraw），避免隐式回退 'buy' 掩盖调用方漏传（AI review #8）
     kind = payload.get('kind', 'increment')
     # symbol 只对按标的定位的动作必需：anchor / recompute 以差异行为依据（前端不传，无条件要求会必 400）
@@ -94,11 +91,7 @@ def run_reconciliation():
 
     body: { domain: 'B' | 'C' }（默认 B）。
     """
-    body = request.get_json(silent=True)
-    if body is None:
-        body = {}
-    elif not isinstance(body, dict):
-        abort(400, description='请求体必须是 JSON 对象')
+    body = _json_body()
     domain = body.get('domain', 'B')
     if domain not in ('B', 'C'):
         abort(400, description=f'支持域 B/C 对账，收到 domain={domain!r}')
@@ -148,50 +141,39 @@ def ignore_discrepancy(discrepancy_id: int):
     """忽略一条差异（临时或永久）。
 
     body: { permanent: bool, reason: str? }
-    - permanent=false（默认）：status='ignored', is_permanent=false（下期 run 重置 pending）
-    - permanent=true：is_permanent=true（永久静默，可撤销）
-    写 adjustment_logs 审计（用户主动操作，§5.5）。
+    permanent=false（默认）下期 run 会把状态重置回 pending；true 则长期静默（可撤销）。
+    状态写入与审计都在 `services/reconciliation_ignore.py`（视图只做编排，§5.5）。
     """
-    body = request.get_json(silent=True)
-    if body is None:
-        body = {}
-    elif not isinstance(body, dict):
-        abort(400, description='请求体必须是 JSON 对象')
-    permanent = body.get('permanent', False) is True
-    reason = body.get('reason')
-    family_id = get_family_id()
+    body = _json_body()
     with user_session() as db:
-        d = (
-            db.query(ReconciliationDiscrepancy)
-            .filter(ReconciliationDiscrepancy.id == discrepancy_id, ReconciliationDiscrepancy.family_id == family_id)
-            .first()
+        data = reconciliation_ignore.ignore_discrepancy(
+            db,
+            get_family_id(),
+            discrepancy_id,
+            permanent=body.get('permanent') is True,
+            reason=body.get('reason'),
+            operator=body.get('operator'),
         )
-        if not d:
+        if data is None:
             abort(404, '差异不存在或无权访问')
-        before = {
-            'status': d.status,
-            'is_permanent': d.is_permanent,
-            'diff': d.diff,
-            'symbol': d.symbol,
-        }
-        d.status = 'ignored'
-        d.is_permanent = permanent
-        d.ignored_reason = reason
-        d.ignored_at = datetime.utcnow()
-        # 审计日志（仅用户主动操作）
-        db.add(
-            AdjustmentLog(
-                family_id=family_id,
-                discrepancy_id=d.id,
-                run_id=d.last_run_id,
-                action='ignore_permanent' if permanent else 'ignore_temporary',
-                before_json=json.dumps(before, ensure_ascii=False),
-                reason=reason,
-                operator=body.get('operator'),
-            )
-        )
-        db.flush()
-        return jsonify({'data': {'id': d.id, 'status': d.status, 'is_permanent': d.is_permanent}, 'message': 'ok'})
+        return jsonify({'data': data, 'message': 'ok'})
+
+
+@bp.delete('/discrepancies/<int:discrepancy_id>/ignore/')
+def undo_discrepancy_ignore(discrepancy_id: int):
+    """撤销一条差异的忽略（幂等，#3872）。
+
+    与 ignore 互为逆操作：status 回到忽略前（pending/cleared），清空 is_permanent 与
+    ignored_*，并写一条 `unignore` 审计。这样「普通差异」与「重复组」在工作台里才有
+    一致的、可见的恢复路径（后者早有 DELETE 撤销）。
+    body: { operator: int? }；差异不存在 404；当前并非 ignored 时返回 restored=False 不报错。
+    """
+    body = _json_body()
+    with user_session() as db:
+        data = undo_ignore_discrepancy(db, get_family_id(), discrepancy_id, operator=body.get('operator'))
+        if data is None:
+            abort(404, '差异不存在或无权访问')
+        return jsonify({'data': data, 'message': 'ok'})
 
 
 @bp.get('/ledger-consistency/')
@@ -246,9 +228,7 @@ def ignore_ghost_duplicate(fingerprint: str):
     幂等语义：同一指纹重复忽略不报错（前端刷新 / 重放安全）。
     上限：单家庭 `MAX_IGNORES_PER_FAMILY` 条，超出回 400 并提示先撤销。
     """
-    body = request.get_json(silent=True) or {}
-    if not isinstance(body, dict):
-        abort(400, description='请求体必须是 JSON 对象')
+    body = _json_body()
     family_id = get_family_id()
     with user_session() as db:
         try:
@@ -314,11 +294,7 @@ def record_dividend_tax():
     两者合一时点一次按钮就悄悄改了账，用户再也分不清哪笔是自己记的。
     金额/日期口径与落库都交给 `dividend_tax_service.record_tax_from_payload`（视图只做编排）。
     """
-    payload = request.get_json(silent=True)
-    if payload is None:
-        payload = {}
-    elif not isinstance(payload, dict):
-        abort(400, description='请求体必须是 JSON 对象')
+    payload = _json_body()
     if not str(payload.get('symbol') or '').strip():
         abort(400, description='缺少 symbol')
 
@@ -346,6 +322,14 @@ def dividend_tax_ack():
         except ValueError as e:
             abort(400, description=str(e))
         return jsonify({'data': data, 'message': 'ok'})
+
+
+def _json_body() -> dict:
+    """取 JSON 请求体；非对象一律 400（省掉各 handler 里那段四行判空）。"""
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        abort(400, description='请求体必须是 JSON 对象')
+    return body
 
 
 def _parse_summary(raw: str | None) -> dict:

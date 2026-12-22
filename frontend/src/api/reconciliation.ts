@@ -98,6 +98,21 @@ export function ignoreDiscrepancy(
   >(`/reconciliation/discrepancies/${id}/ignore/`, { data: payload });
 }
 
+/**
+ * 撤销一条差异的忽略（#3872，幂等）。
+ *
+ * 与「忽略重复组」的撤销同构：语义是「放回待办队列」，位置回到忽略前
+ * （`pending`/`cleared`）。差异当前并非 ignored 时后端返回 `restored: false`
+ * 且不报错——用户的意图已经达成，前端照此提示即可。
+ */
+export function undoIgnoreDiscrepancy(
+  id: number
+): Promise<ApiResponse<{ id: number; status: string; restored: boolean }>> {
+  return http.request<
+    ApiResponse<{ id: number; status: string; restored: boolean }>
+  >("delete", `/reconciliation/discrepancies/${id}/ignore/`);
+}
+
 /** 就地补充/调整裁决请求（§5.4 / P2） */
 export interface AdjustmentPayload {
   /**
