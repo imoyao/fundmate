@@ -9,7 +9,7 @@ import {
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import ManagerScoreRadar from "./ManagerScoreRadar.vue";
 import ManagerScoreTtfund from "./ManagerScoreTtfund.vue";
-import { connectPath } from "./mgrModel";
+import { connectPath, MANAGER_SCORE_TIP } from "./mgrModel";
 
 /**
  * 经理评分 / 画像区块（2026-12-22 · 详情页「投资档案」内）。
@@ -107,7 +107,23 @@ watch(
 <template>
   <section v-if="!failed" class="mgr-score">
     <div class="mgr-score__head">
-      <h3 class="mgr-score__title">经理评分</h3>
+      <h3 class="mgr-score__title">
+        经理评分
+        <el-tooltip
+          :content="MANAGER_SCORE_TIP"
+          placement="top"
+          :trigger="['hover', 'focus']"
+        >
+          <span
+            class="mgr-score__tip"
+            tabindex="0"
+            role="img"
+            :aria-label="MANAGER_SCORE_TIP"
+          >
+            <IconifyIconOffline icon="ep:question-filled" />
+          </span>
+        </el-tooltip>
+      </h3>
       <SegmentedControl
         v-if="connectedSources.length > 1"
         v-model="activeTab"
@@ -183,10 +199,21 @@ watch(
   }
 
   &__title {
+    display: inline-flex;
+    gap: var(--space-1);
+    align-items: center;
     margin: 0;
     font-size: var(--text-small);
     font-weight: 600;
     color: var(--text-primary);
+  }
+
+  &__tip {
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--text-label);
+    color: var(--text-tertiary-ink);
+    cursor: help;
   }
 
   &__refresh {

@@ -164,6 +164,11 @@ export function tenureSpan(
 export const REPRESENTATIVE_TIP =
   "在任满 1 年 · 权益类优先 · 按任期年化挑选；年化差 ≤3 个百分点时独立管理优先";
 
+/** 悬停提示：「代表作」这个说法本身也只在悬停里出现，页面正文不写标题 */
+export function representativeTip(basis?: string | null): string {
+  return `代表作：${basis || REPRESENTATIVE_TIP}`;
+}
+
 /** 代表作任期年化 → 带符号百分比文本；缺失给 undefined（不写 0%） */
 export function representativeAnnualizedText(
   v: number | null | undefined,
@@ -177,6 +182,10 @@ export function representativeAnnualizedText(
 // ── 经理评分 / 画像（2026-12-22）──
 // 后端已把单位统一成「百分数」（43.72 = 43.72%，-27.1 = -27.10%），前端只做文本化，
 // 不再 ×100（`ratePercentText` 是给小数口径用的，两者不要混用）。
+
+/** 经理评分口径：只进标题旁问号的悬停，不进页面正文 */
+export const MANAGER_SCORE_TIP =
+  "各维度为同类基金池中的百分位（越高越靠前）；不同维度的同类池大小不同，不可直接比较绝对差距。";
 
 /** 百分数 → 「43.72%」；缺失给「—」（百分位、胜率等无符号场景） */
 export function percentText(v: number | null | undefined, digits = 2): string {

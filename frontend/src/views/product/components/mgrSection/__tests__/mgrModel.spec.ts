@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ManagerProfileResult } from "@/api/products";
 import {
+  MANAGER_SCORE_TIP,
   REPRESENTATIVE_TIP,
   annualBarHeight,
   bestReturnClass,
@@ -12,6 +13,7 @@ import {
   rankText,
   ratePercentText,
   representativeAnnualizedText,
+  representativeTip,
   rateValueColor,
   signedPercentText,
   styleIsKey,
@@ -209,6 +211,11 @@ describe("代表作口径（#1864）：文案只进问号悬停，不进页面�
     expect(REPRESENTATIVE_TIP).toContain("3 个百分点");
   });
 
+  it("悬停文案带出「代表作」术语，正文不必再写这三个字", () => {
+    expect(representativeTip()).toBe(`代表作：${REPRESENTATIVE_TIP}`);
+    expect(representativeTip("后端口径")).toBe("代表作：后端口径");
+  });
+
   it("年化文本带符号、缺失给 undefined（不写 0%）", () => {
     expect(representativeAnnualizedText(0.1234)).toBe("+12.34%");
     expect(representativeAnnualizedText(-0.05)).toBe("-5.00%");
@@ -219,6 +226,11 @@ describe("代表作口径（#1864）：文案只进问号悬停，不进页面�
 });
 
 describe("经理评分 / 画像格式化（2026-12-22）", () => {
+  it("评分口径只进悬停，文案含同类池大小不可比", () => {
+    expect(MANAGER_SCORE_TIP).toContain("百分位");
+    expect(MANAGER_SCORE_TIP).toContain("同类池大小不同");
+  });
+
   it("percentText 已是百分数口径，不再 ×100", () => {
     expect(percentText(43.72)).toBe("43.72%");
     expect(percentText(99)).toBe("99.00%");

@@ -53,19 +53,16 @@ function buildRadarOption(payload: HtbrScorePayload) {
   };
 }
 
-const { render } = useEchartsLifecycle(
-  [
-    {
-      ref: chartRef,
-      build: el => {
-        const chart = echarts.init(el);
-        chart.setOption(buildRadarOption(props.payload));
-        return chart;
-      }
+const { render } = useEchartsLifecycle([
+  {
+    ref: chartRef,
+    build: el => {
+      const chart = echarts.init(el);
+      chart.setOption(buildRadarOption(props.payload));
+      return chart;
     }
-  ],
-  { autoRenderOnMount: false }
-);
+  }
+]);
 
 watch(
   () => props.payload,
@@ -105,7 +102,6 @@ watch(
       </ul>
     </div>
     <p class="mgr-score-radar__foot">
-      各维度为同类基金池中的百分位（越高越靠前）；不同维度的同类池大小不同，不可直接比较绝对差距。
       <template v-if="payload.as_of">数据截止 {{ payload.as_of }} · </template
       >来源：{{ payload.channel }}（{{ payload.vendor }}）{{
         payload.type_name ? ` · ${payload.type_name}` : ""
