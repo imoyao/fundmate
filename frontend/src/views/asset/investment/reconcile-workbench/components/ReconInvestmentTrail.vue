@@ -345,9 +345,9 @@ watch(
 
 .recon-trail__actions {
   display: flex;
+  flex-shrink: 0;
   gap: var(--space-2);
   align-items: center;
-  flex-shrink: 0;
 }
 
 .recon-trail__hint {
