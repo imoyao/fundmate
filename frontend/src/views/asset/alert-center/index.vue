@@ -1,5 +1,8 @@
 <!--
-  提醒规则 · /asset/alert-center（源 CNB #1684；2026-12-19 并入消息中心统一 shell §13）
+  提醒规则 · 消息中心「提醒规则」面板（源 CNB #1684；2026-12-19 统一 shell §13；
+  2026-12-22 单路由页签 §14 起**不自带页头**，由 views/notifications/hub.vue 统一渲染）
+
+  主操作「添加预警」用 `<Teleport>` 挂进壳的页头操作槽，且只在激活时占位。
 
   用户原话：「配置价格提醒消息的入口我没有看到啊，没有配置中心吗？」「需要可以统一管理和配置。
   UI 做精致一点。」——这里就是「一页看全 + 批量改」的入口，补的是此前「家庭默认藏在某只
@@ -15,15 +18,15 @@
 -->
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref } from "vue";
-import { useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
-import NotificationHubShell from "@/components/NotificationHubShell/index.vue";
+import { HUB_ACTION_SLOT_ID } from "@/components/NotificationHubShell/hubTabs";
+import { useHubPanelActive } from "@/components/NotificationHubShell/hubPanel";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import PageSkeleton from "@/components/PageSkeleton/index.vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
-import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import { useUnsavedChangesGuard } from "@/composables/useUnsavedChangesGuard";
+import { useHubPanelGuard } from "@/components/NotificationHubShell/hubLeaveGuard";
 import type { WatchlistAlertOverviewRow } from "@/api/watchlistAlerts";
 import { useAlertCenter } from "./composables/useAlertCenter";
 import AlertFamilyCard from "./components/AlertFamilyCard.vue";
@@ -44,8 +47,8 @@ import {
 
 defineOptions({ name: "AlertCenter" });
 
-const route = useRoute();
-const router = useRouter();
+/** 只有激活的那一页才往页头操作槽挂按钮（Teleport 内容不继承外层 `v-show`） */
+const hubActive = useHubPanelActive("alerts");
 
 const {
   rows,
@@ -77,16 +80,23 @@ const {
 const familyCountText = computed(() => `已单独设 ${configuredCount.value} 只`);
 
 /**
- * 默认设置改过没保存 → 切换页签 / 离开页面前问一句（owner 2026-12-22 点名）。
+ * 默认设置改过没保存 → 离开页面 / 切换面板前问一句（owner 2026-12-22 点名）。
  *
- * 守卫自带 `onBeforeRouteLeave`：切页签（`router.push`）与任何离开本页的导航都会命中，
- * 无需在本页再接线。`familyDirty` 是快照比对（载入 / 保存后归零），没改过不会打扰。
+ * 守卫自带 `onBeforeRouteLeave`（接管「离开整页」这条路）；`familyDirty` 是快照比对
+ * （载入 / 保存后归零），没改过不会打扰。切页签那条路由由下方 `useHubPanelGuard` 接管。
  */
-useUnsavedChangesGuard(() => familyDirty.value, {
+const { confirmDiscard } = useUnsavedChangesGuard(() => familyDirty.value, {
   message: "默认设置改了但还没保存，离开后这些修改会丢掉。确定离开吗？",
   confirmButtonText: "放弃修改并离开",
   cancelButtonText: "留在这里"
 });
+
+/**
+ * 单路由页签（2026-12-22 §14）后，切页签**不再触发** `onBeforeRouteLeave` ——
+ * 上面的路由守卫只管「离开整页」。故再向壳登记一次：切走本面板前同样问一句，
+ * 用户点「留在这里」时面板**不切换**（不留半截草稿状态的坑）。
+ */
+useHubPanelGuard(async () => confirmDiscard());
 
 /** 列表筛选（默认「已设提醒」，用户 2026-12-19 明确要求） */
 const filterOptions = computed(() => [
@@ -209,110 +219,93 @@ async function onSaveFamily(): Promise<void> {
   );
 }
 
-const registerTag = () => {
-  useMultiTagsStoreHook().handleTags("push", {
-    path: route.path,
-    name: route.name as string,
-    meta: {
-      title: route.meta.title || "提醒规则",
-      ...(route.meta as Record<string, unknown>)
-    }
-  });
-};
-
 onMounted(() => {
-  registerTag();
   void load();
   void loadHistory();
 });
-onActivated(registerTag);
 </script>
 
 <template>
   <div class="ac-page">
-    <NotificationHubShell
-      subtitle="一处设好阈值，到价 / 单日涨跌 / 回撤 / 持有收益率越线时进消息盒提醒你"
-    >
-      <template #action>
-        <el-button type="primary" size="large" @click="openAddDialog">
-          <IconifyIconOffline icon="ep:plus" class="mr-1" />
-          添加预警
-        </el-button>
-      </template>
+    <Teleport v-if="hubActive" :to="`#${HUB_ACTION_SLOT_ID}`" defer>
+      <el-button type="primary" size="large" @click="openAddDialog">
+        <IconifyIconOffline icon="ep:plus" class="mr-1" />
+        添加预警
+      </el-button>
+    </Teleport>
 
-      <div class="ac-shell">
-        <AlertFamilyCard
-          v-model:family="family"
-          :saving="saving"
-          :dirty="familyDirty"
-          :count-text="familyCountText"
-          @save="onSaveFamily"
-        />
+    <div class="ac-shell">
+      <AlertFamilyCard
+        v-model:family="family"
+        :saving="saving"
+        :dirty="familyDirty"
+        :count-text="familyCountText"
+        @save="onSaveFamily"
+      />
 
-        <section class="ac-card">
-          <SectionHeader title="我的标的">
-            <template #action>
-              <div class="ac-head-actions">
-                <SegmentedControl
-                  v-model="filterMode"
-                  :options="filterOptions"
-                  aria-label="筛选已设提醒的标的"
-                />
-                <el-button @click="presetDialogVisible = true">
-                  套用模板
-                </el-button>
-              </div>
-            </template>
-          </SectionHeader>
-
-          <AlertQuotaBar class="ac-quota" :quota="quota" />
-
-          <PageSkeleton
-            v-if="loading && !rows.length"
-            :cards="3"
-            :table-rows="4"
-          />
-
-          <div v-else-if="failed" class="ac-state">
-            <p class="ac-hint">提醒数据暂时取不到，请稍后重试。</p>
-            <el-button @click="load">重试</el-button>
-          </div>
-
-          <div v-else class="ac-list">
-            <AlertItemCard
-              v-for="row in visibleRows"
-              :key="row.item.key"
-              :row="row"
-              :expanded="isExpanded(row.item.key)"
-              :saving="saving"
-              @toggle-expand="toggleExpand(row.item.key)"
-              @save="onSaveRow(row, $event)"
-              @delete-rule="removeRule"
-            />
-            <div v-if="!visibleRows.length" class="ac-empty">
-              <p class="ac-hint">
-                {{
-                  filterMode === "configured"
-                    ? "还没有设过提醒的标的。点「添加预警」设第一条。"
-                    : "这里还没有可设置的标的。"
-                }}
-              </p>
-              <el-button size="large" @click="openAddDialog">
-                <IconifyIconOffline icon="ep:plus" class="mr-1" />
-                添加预警
+      <section class="ac-card">
+        <SectionHeader title="我的标的">
+          <template #action>
+            <div class="ac-head-actions">
+              <SegmentedControl
+                v-model="filterMode"
+                :options="filterOptions"
+                aria-label="筛选已设提醒的标的"
+              />
+              <el-button @click="presetDialogVisible = true">
+                套用模板
               </el-button>
             </div>
-          </div>
-        </section>
+          </template>
+        </SectionHeader>
 
-        <AlertHistoryCard
-          :items="history"
-          :loading="historyLoading"
-          :failed="historyFailed"
-          @refresh="loadHistory()"
+        <AlertQuotaBar class="ac-quota" :quota="quota" />
+
+        <PageSkeleton
+          v-if="loading && !rows.length"
+          :cards="3"
+          :table-rows="4"
         />
-      </div>
-    </NotificationHubShell>
+
+        <div v-else-if="failed" class="ac-state">
+          <p class="ac-hint">提醒数据暂时取不到，请稍后重试。</p>
+          <el-button @click="load">重试</el-button>
+        </div>
+
+        <div v-else class="ac-list">
+          <AlertItemCard
+            v-for="row in visibleRows"
+            :key="row.item.key"
+            :row="row"
+            :expanded="isExpanded(row.item.key)"
+            :saving="saving"
+            @toggle-expand="toggleExpand(row.item.key)"
+            @save="onSaveRow(row, $event)"
+            @delete-rule="removeRule"
+          />
+          <div v-if="!visibleRows.length" class="ac-empty">
+            <p class="ac-hint">
+              {{
+                filterMode === "configured"
+                  ? "还没有设过提醒的标的。点「添加预警」设第一条。"
+                  : "这里还没有可设置的标的。"
+              }}
+            </p>
+            <el-button size="large" @click="openAddDialog">
+              <IconifyIconOffline icon="ep:plus" class="mr-1" />
+              添加预警
+            </el-button>
+          </div>
+        </div>
+      </section>
+
+      <AlertHistoryCard
+        :items="history"
+        :loading="historyLoading"
+        :failed="historyFailed"
+        @refresh="loadHistory()"
+      />
+    </div>
 
     <AddAlertDialog
       v-model="addDialogVisible"
@@ -333,19 +326,16 @@ onActivated(registerTag);
 </template>
 
 <style scoped lang="scss">
+/* 列宽由单路由壳统一承担（--layout-content-width 一档，见 views/notifications/hub.vue），
+   本面板不再自写 max-width / padding —— 三页此前各写 720 / 900 / 1400。 */
 .ac-page {
   min-height: 100%;
-  padding: var(--space-5);
-  background-color: var(--bg-page);
 }
 
 .ac-shell {
   display: flex;
   flex-direction: column;
   gap: var(--space-standard);
-  max-width: var(--layout-content-width);
-  padding: 0 var(--space-standard);
-  margin: var(--space-4) auto 0;
 }
 
 .ac-card {

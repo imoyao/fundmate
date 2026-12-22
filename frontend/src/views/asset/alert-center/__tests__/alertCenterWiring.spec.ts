@@ -20,11 +20,17 @@ const SRC = join(process.cwd(), "src");
 const read = (rel: string) => readFileSync(join(SRC, rel), "utf-8");
 
 describe("提醒中心：接线", () => {
-  it("路由已登记，且是 hidden 路由（不新增侧边栏菜单）", () => {
+  it("旧地址保留为 redirect、面板由单路由 hub 挂载（不新增侧边栏菜单）", () => {
+    // 2026-12-22（源 CNB #1877）：三块并进 `/notifications` 单路由页签，本面板不再
+    // 直接挂在路由上；旧地址 `/asset/alert-center` 保留 redirect（书签不能 404）。
     const routes = read("router/modules/watch.ts");
     expect(routes).toMatch(/path:\s*["']\/asset\/alert-center["']/);
-    expect(routes).toContain("@/views/asset/alert-center/index.vue");
+    expect(routes).toContain('tab: "alerts"');
     expect(routes).toMatch(/showLink:\s*false/);
+    // 面板被 hub 壳挂载 + 面板不再自带 shell
+    expect(read("views/notifications/hub.vue")).toContain(
+      "@/views/asset/alert-center/index.vue"
+    );
   });
 
   it("自选页有**带文字**的入口（用户 2026-12-19：纯图标按钮看不出来是按钮）", () => {
@@ -44,10 +50,13 @@ describe("提醒中心：接线", () => {
     expect(page).toContain("/asset/alert-center");
   });
 
-  it("消息中心统一页签也能进提醒规则与通知设置（2026-12-19 统一 shell）", () => {
-    const shell = read("components/NotificationHubShell/index.vue");
-    expect(shell).toContain("/asset/alert-center");
-    expect(shell).toContain("/settings/notifications");
+  it("消息中心统一页签也能进提醒规则与通知设置（单路由三面板）", () => {
+    const tabs = read("components/NotificationHubShell/hubTabs.ts");
+    expect(tabs).toContain('"alerts"');
+    expect(tabs).toContain('"settings"');
+    // 旧地址 → 面板的映射留在壳侧（redirect 的目标来自这里）
+    expect(tabs).toContain("/asset/alert-center");
+    expect(tabs).toContain("/settings/notifications");
   });
 
   it("抽屉的提醒区块也有入口（统一入口从哪都能进）", () => {
@@ -125,7 +134,9 @@ describe("提醒中心：接线", () => {
     expect(page).toContain('icon="ep:finished"');
     expect(page).not.toContain('icon="ep:bell"');
     expect(page).not.toContain('icon="ep:setting"');
-    expect(page).toContain("NotificationHubShell");
+    // 面板不再自带页头（三块由 hub 壳统一渲染），主操作走 Teleport 进壳的操作槽
+    expect(page).toContain("HUB_ACTION_SLOT_ID");
+    expect(page).not.toContain("@/components/NotificationHubShell/index.vue");
     const shell = read("components/NotificationHubShell/index.vue");
     expect(shell).toContain("SegmentedControl");
     expect(shell).toContain("flex-wrap: wrap");
@@ -242,12 +253,14 @@ describe("提醒中心：接线", () => {
     expect(model).toContain("distanceOf");
   });
 
-  it("页头只保留「添加预警」主入口，套用模板收进「我的标的」工具栏", () => {
+  it("页头只保留「添加预警」主入口（Teleport 进壳的操作槽），套用模板收进工具栏", () => {
     const page = read("views/asset/alert-center/index.vue");
-    const headerAction =
-      page.match(/<template #action>([\s\S]*?)<\/template>/)?.[1] ?? "";
-    expect(headerAction).toContain("添加预警");
-    expect(headerAction).not.toContain("套用模板");
+    // 2026-12-22：面板不再自带 `#action` 插槽 —— 主操作用 Teleport 挂进壳的
+    // 页头操作槽（HUB_ACTION_SLOT_ID），且只在激活时占位。
+    const teleport = page.match(/<Teleport([\s\S]*?)<\/Teleport>/)?.[1] ?? "";
+    expect(teleport).toContain("添加预警");
+    expect(teleport).not.toContain("套用模板");
+    expect(teleport).toContain("hubActive");
     expect(page).toContain("套用模板");
     // 卡头不再重复放第二颗「添加预警」（空态 CTA 仍可保留）
     const listSection =
