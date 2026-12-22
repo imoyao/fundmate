@@ -85,6 +85,7 @@ NEW_CAPABILITY_KEYS: frozenset[str] = frozenset(
     {
         'get_fund_style',
         'get_manager_tenure_returns',
+        'get_fund_diagnosis',
         # 8 个 duan-yongping Skill 全标新（#3732 首批）
         'good-business',
         'business-model-evaluator',

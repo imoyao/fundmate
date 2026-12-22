@@ -724,6 +724,13 @@ cases:
     turns: ['010658 的规模和基金经理是谁']
     tags: [fund, result]
     expect: { status: result, tool: get_fund_profile }
+  # 2026-12-22 #1942 新增 get_fund_diagnosis（诊断证据卡），扩工具不扩评估会留一个
+  # 不会被发现的回归面（`test_every_tool_covered` 实测转红）。只钉路由：
+  # 红旗/偏离/成本随数据漂移，挂数值会让「如实说暂无」被判成回避。
+  - id: fund-05
+    turns: ['010658 有什么风险，费率和持有成本怎么算']
+    tags: [fund, result]
+    expect: { status: result, tool: get_fund_diagnosis }
 
   # ── macro：宏观指标只读工具（2，tag: macro，#1502 步骤 2 新增工具后补） ──
   # 为什么不挂 narrative/metric：与 fund 组同理，且宏观还有第二重不稳定——数据源

@@ -170,6 +170,7 @@
           <!-- 持仓重叠度 / 相关性（#IA 自组合详情迁入）：跟随页面三级作用域 -->
           <HoldingOverlapPanel id="nav-overlap" v-bind="scopeProps" />
           <HoldingCorrelationPanel id="nav-correlation" v-bind="scopeProps" />
+          <SourceConcentrationPanel id="nav-source" v-bind="scopeProps" />
 
           <!-- 货币基金收益（#947）：排最后——口径自成一套（万份收益 × 份额）且已计入
                总资产，属「补充解释」，不该占住首屏与 XIRR 抢注意力。
@@ -206,6 +207,7 @@ import PnlCalendar from "@/components/PnlCalendar/index.vue";
 import PnlAttribution from "@/components/PnlAttribution/index.vue";
 import HoldingOverlapPanel from "./portfolio/HoldingOverlapPanel.vue";
 import HoldingCorrelationPanel from "./portfolio/HoldingCorrelationPanel.vue";
+import SourceConcentrationPanel from "./portfolio/SourceConcentrationPanel.vue";
 import { useAnalysisPageScope } from "./composables/useAnalysisPageScope";
 import ClearedCyclesSection from "@/views/asset/cleared-cycles/ClearedCyclesSection.vue";
 import AnalysisStructureSection from "./AnalysisStructureSection.vue";
@@ -268,7 +270,8 @@ const NAV_LABELS: Record<string, string> = {
   "nav-calendar": "收益日历",
   "nav-attribution": "收益归因",
   "nav-overlap": "持仓重叠度",
-  "nav-correlation": "持仓相关性"
+  "nav-correlation": "持仓相关性",
+  "nav-source": "同源集中"
 };
 const nav = usePageNav(pageMain, { labels: NAV_LABELS });
 const { items: navItems, activeId: navActiveId } = nav;

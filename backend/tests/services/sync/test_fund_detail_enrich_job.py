@@ -196,6 +196,45 @@ class TestFundDetailEnrichJob:
         assert len(rows) == 1, '拒写时不得新增任何行'
         assert float(rows[0].rate) == 0.015, '拒写时既有数据必须原样保留'
 
+    def test_operating_fees_are_written_and_updated(self, job, db):
+        """管理费/托管费/销售服务费随详情任务写入 fee_ratios，并可自愈更新"""
+        db.add(Fund(fund_code='000001', name='华夏成长'))
+        db.commit()
+
+        job._update_fund_fees(
+            '000001',
+            {
+                'purchase_rate': 1.5,
+                'redemption_schedule': [{'start_day': 0, 'end_day': 7, 'rate': 1.5}],
+                'management_fee': 0.5,
+                'custody_fee': 0.1,
+                'sales_service_fee': 0.0,
+            },
+        )
+        job.db.commit()
+        rows = {
+            row.fee_type: float(row.rate)
+            for row in db.query(FeeRatio).filter(FeeRatio.fund_code == '000001').all()
+            if row.fee_type in ('management', 'custody', 'sales_service')
+        }
+        assert rows == {'management': 0.005, 'custody': 0.001, 'sales_service': 0.0}
+
+        job._update_fund_fees('000001', {'management_fee': 0.3})
+        job.db.commit()
+        management = db.query(FeeRatio).filter(FeeRatio.fund_code == '000001', FeeRatio.fee_type == 'management').all()
+        assert len(management) == 1
+        assert float(management[0].rate) == 0.003
+
+    def test_operating_fee_missing_is_not_written_as_zero(self, job, db):
+        db.add(Fund(fund_code='000001', name='华夏成长'))
+        db.commit()
+
+        job._update_fund_fees('000001', {'management_fee': 0.5, 'custody_fee': ''})
+        job.db.commit()
+
+        rows = db.query(FeeRatio).filter(FeeRatio.fund_code == '000001').all()
+        assert [row.fee_type for row in rows] == ['management']
+
     # ── 「静默空跑」防线（2026-10-18 实测踩到） ──
 
     def test_all_targets_missing_is_reported_and_failed(self, job, db):

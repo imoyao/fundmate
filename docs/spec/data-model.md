@@ -119,7 +119,7 @@ price_history 历史行情、benchmark_indices 基准数据、user_preferences �
 
 #### 5.8.3 fee_ratios（基金费率关联表）
 
-关联基金与费率规则，存储具体费率值。关键字段：fund_code、fee_type（purchase/redeem/management）、rate（费率百分比）、fee_amount（固定金额，与 rate 互斥）、purchase_rule_id、redeem_rule_id。**精度规范**（v4.4）：`rate` 改为 `DECIMAL(10,6)`，`fee_amount` 改为 Integer 存储分。
+关联基金与费率规则，存储具体费率值。关键字段：fund_code、fee_type（purchase/redeem/management/custody/sales_service）、rate（费率百分比；场外运作费用与申购/赎回同为百分数口径，写库除以 100）、fee_amount（固定金额，与 rate 互斥）、purchase_rule_id、redeem_rule_id。**精度规范**（v4.4）：`rate` 改为 `DECIMAL(10,6)`，`fee_amount` 改为 Integer 存储分。
 
 **设计要点**：
 

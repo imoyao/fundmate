@@ -48,6 +48,7 @@ DOMAIN_TOOLS: Dict[str, Tuple[str, ...]] = {
         'get_fund_holdings',
         'get_fund_style',
         'get_manager_tenure_returns',
+        'get_fund_diagnosis',
     ),
     # 我的账户 / 组合维度
     'account': (
@@ -80,7 +81,7 @@ DOMAIN_CUES: Dict[str, 're.Pattern[str]'] = {
     # 「净值 / 重仓 / 风格 / 基金经理」这类词只在问某只基金时出现；
     # 6 位数字代码是最强信号（用户直接贴代码），但要排除日期 / 金额。
     'fund': re.compile(
-        r'基金|净值|重仓|十大持仓|持仓明细|风格|基金经理|费率|跟踪误差|规模变动'
+        r'基金|净值|重仓|十大持仓|持仓明细|风格|基金经理|费率|跟踪误差|规模变动|诊断|红旗|体检|风险点'
         r'|这只基|那只基|(?<![0-9])(?!(?:19|20)\d{2}(?!\d))\d{6}(?![0-9])'
     ),
     # 账户类提问的真实线索是「亏 / 账户 / 收益」这些，不靠「持仓」白名单（理由见模块头）。
@@ -157,6 +158,7 @@ TOOL_LABELS: Dict[str, str] = {
     'get_fund_holdings': '持仓明细',
     'get_fund_style': '风格',
     'get_manager_tenure_returns': '经理任期收益',
+    'get_fund_diagnosis': '诊断证据卡（红旗/基准偏离/成本）',
     # 市场 / 宏观
     'get_market_temperature': '市场温度与估值分位',
     'query_macro_indicator': 'GDP/CPI/PPI/PMI/M2/LPR/汇率等宏观指标',
