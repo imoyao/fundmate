@@ -21,7 +21,8 @@ import { connectPath, MANAGER_SCORE_TIP } from "./mgrModel";
  *
  * 用户**没连接**对应服务时，后端返回 `status='not_connected'` 且不给数据；本组件
  * 只给「去连接」入口，不显示分数、不显示假数据。一个源都没连时整块降级成引导；
- * 接口本身失败（404 / 网络）则整块不渲染，不影响经理页其余区块。
+ * 接口本身失败（404 / 网络 / 后端未部署新端点）时**区块始终保留**，显示明确降级
+ * 提示与「重试」入口——绝不因接口异常把整块 v-if 掉（用户走查反馈「区块都没了」）。
  *
  * ## 持久化与刷新
  *
@@ -84,7 +85,8 @@ async function load(force = false) {
     sources.value = res.data?.sources ?? [];
     failed.value = false;
   } catch {
-    // 接口失败（404 / 网络）：整块不渲染，不影响经理页其余区块
+    // 接口失败（404 / 网络 / 后端未部署）：保留区块，给出降级提示 + 重试入口。
+    // 不再用 v-if 把整块藏掉——用户走查时「区块都没了」即源于此。
     if (!sources.value.length) failed.value = true;
   } finally {
     loading.value = false;
@@ -105,7 +107,7 @@ watch(
 </script>
 
 <template>
-  <section v-if="!failed" class="mgr-score">
+  <section class="mgr-score">
     <div class="mgr-score__head">
       <h3 class="mgr-score__title">
         经理评分
@@ -143,6 +145,16 @@ watch(
     </div>
 
     <p v-if="loading" class="mgr-score__hint">正在读取经理评分…</p>
+
+    <!-- 接口失败（404 / 网络）：区块保留，给明确提示 + 重试，不再整块消失 -->
+    <div v-else-if="failed" class="mgr-score__gate">
+      <p class="mgr-score__gate-text">评分数据暂时无法加载，请稍后重试。</p>
+      <div class="mgr-score__gate-links">
+        <button type="button" class="mgr-score__gate-link" @click="load()">
+          重试
+        </button>
+      </div>
+    </div>
 
     <!-- 一个源都没连接：降级为连接引导，不显示任何分数 -->
     <div v-else-if="!connectedSources.length" class="mgr-score__gate">
