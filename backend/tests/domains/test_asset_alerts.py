@@ -12,6 +12,7 @@ from datetime import date
 import pytest
 
 from app.domains.notification.models import Notification
+from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import Security
 from app.domains.watchlist.models import WatchlistAlert, WatchlistItem
@@ -132,6 +133,59 @@ def test_legacy_item_endpoint_resolves_business_key(client, db):
     assert row.symbol == 'SH600519'
     # 新资源读得到同一条（两套端点共用同一行，不是两份数据）
     assert client.get(f'{ALERTS}/').get_json()['data']['items'][0]['id'] == created['id']
+
+
+def test_rule_only_target_is_listed_and_scanned(client, db):
+    """既不在自选也不在持仓的标的：规则写进去了，就要能在一览里看到、并被扫描评估（源 CNB #1877）。
+
+    此前读 / 扫描路径只遍历「自选 ∪ 持仓」⇒ 规则写进去却永不评估（配了永不响）。
+    """
+    _make_prices(db)  # 有行情，但既无自选行也无持仓
+    assert db.query(WatchlistItem).count() == 0
+    assert db.query(Position).count() == 0
+
+    resp = client.post(
+        f'{ALERTS}/',
+        json={
+            'symbol': 'SH600519',
+            'market': 'SH',
+            'venue': 'EXCHANGE',
+            'asset_type': 'stock',
+            'alert_type': 'PRICE_UP',
+            'threshold_value': 105,
+        },
+    )
+    assert resp.status_code == 200, resp.get_json()
+
+    # 一覧里能看到这一行（source='alert'），且带着刚设的规则
+    items = client.get('/api/alerts/overview/').get_json()['data']['items']
+    assert [row['item']['symbol'] for row in items] == ['SH600519']
+    assert items[0]['item']['source'] == 'alert'
+    assert [r['alert_type'] for r in items[0]['rules']] == ['PRICE_UP']
+
+    # 扫描也要评估它 ⇒ 触发并投递通知
+    stats = svc.refresh_alerts(db, 1)
+    assert stats['created'] == 1
+    assert '涨到' in db.query(Notification).one().title
+
+
+def test_rule_only_target_not_duplicated_when_also_in_watchlist(client, db):
+    """同一业务键既在自选又有规则时，标的池只留一行（第三份是 `setdefault`，不重复）。"""
+    _make_item(db)
+    client.post(
+        f'{ALERTS}/',
+        json={
+            'symbol': 'SH600519',
+            'market': 'SH',
+            'venue': 'EXCHANGE',
+            'asset_type': 'stock',
+            'alert_type': 'PRICE_UP',
+            'threshold_value': 110,
+        },
+    )
+    items = client.get('/api/alerts/overview/').get_json()['data']['items']
+    assert len(items) == 1
+    assert items[0]['item']['source'] == 'watchlist'
 
 
 @pytest.mark.parametrize('asset_type', ['index', 'manager', 'portfolio'])
