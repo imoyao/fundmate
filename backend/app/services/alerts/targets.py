@@ -87,10 +87,7 @@ def _rule_only_targets(db: Session, family_id: int) -> List[AlertTarget]:
     名字用规则上的快照（若某些写入路径没填，展示名层会走反查链兜底）。
     """
     rows = (
-        db.query(WatchlistAlert)
-        .filter(WatchlistAlert.family_id == family_id)
-        .order_by(WatchlistAlert.id.asc())
-        .all()
+        db.query(WatchlistAlert).filter(WatchlistAlert.family_id == family_id).order_by(WatchlistAlert.id.asc()).all()
     )
     out: List[AlertTarget] = []
     for row in rows:
