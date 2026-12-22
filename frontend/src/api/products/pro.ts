@@ -59,7 +59,7 @@ export interface ProInsightXirr {
   cashflow_count: number;
 }
 
-/** 账户级行为画像（#994 Phase 0 FIFO 口径 v2：盈亏由配对自算，不读 realized_pnl） */
+/** 账户级行为画像（#994 Phase 0 FIFO 口径 v3：盈亏由配对自算并扣买卖双边手续费，不读 realized_pnl） */
 export interface ProInsightBehavior {
   /** 全额配对的卖出笔数（胜率/盈亏比样本量） */
   closed_count: number;

@@ -20,6 +20,7 @@ from datetime import date
 from typing import Any, Dict, List, Optional
 
 from app.domains.transactions.dates import txn_day
+from app.services.analytics.cleared_cycle_pnl import match_sell
 
 #: 进 FIFO 队列的买入类流水（再投等价买入；deposit 是现金类无份额，不进队）。
 _BUY_LOT_TYPES = frozenset({'buy', 'dividend_reinvest'})
@@ -80,8 +81,9 @@ class BehaviorAccumulator:
         self.unmatched_sell_count = 0
         self.unmatched_sell_shares = 0
 
-        # FIFO 配对队列：symbol → [{'date': date, 'shares': int, 'cost': int}]
-        # cost = 该批次含费总投入（分）；份额/成本缺失的批次只用于周期，不用于盈亏
+        # FIFO 配对队列：symbol → [{'date': date, 'shares': int, 'cost': int, 'fee': int}]
+        # cost = 该批次的成交金额（毛额，分）；fee = 该笔买入的手续费（分，单列）。
+        # 份额/成本缺失的批次只用于周期，不用于盈亏。
         self.lots: Dict[str, List[Dict[str, Any]]] = {}
         self.closed_pnls: List[int] = []  # 全额配对卖出笔的盈亏（分）
         self.weighted_days = 0  # Σ(配对份额 × 持有天数)
@@ -156,7 +158,12 @@ class BehaviorAccumulator:
         shares = int(getattr(txn, 'quantity', None) or 0)
         if shares > 0:
             self.lots.setdefault(key, []).append(
-                {'date': d, 'shares': shares, 'cost': int(getattr(txn, 'amount', None) or 0)}
+                {
+                    'date': d,
+                    'shares': shares,
+                    'cost': int(getattr(txn, 'amount', None) or 0),
+                    'fee': int(getattr(txn, 'fee', None) or 0),
+                }
             )
 
     def _apply_sell(self, txn) -> None:
@@ -171,7 +178,7 @@ class BehaviorAccumulator:
         if in_window:
             self.sell_count += 1
 
-        matched, cost, days_weighted, fully_matched = self._match_fifo(key, sell_shares, d)
+        matched, cost, buy_fee, days_weighted, fully_matched = self._match_fifo(key, sell_shares, d)
         shortfall = sell_shares - matched
         tail_only, closed = _tail_match(sell_shares, matched, fully_matched)
 
@@ -190,12 +197,17 @@ class BehaviorAccumulator:
             return
 
         proceeds = int(getattr(txn, 'amount', None) or 0)
-        # 尾差场景：回款按「配对份额 / 卖出份额」缩放，避免把未配对份额的回款
-        # 算进盈亏（口径 v2：盈亏 = 卖出回款×配对份额占比 − 配对成本）；配不到
-        # 的那零点几份份额无成本，但其回款比例极小，缩放后不编造成本也不虚增收益。
+        sell_fee = int(getattr(txn, 'fee', None) or 0)
+        # 尾差场景：回款与卖出费都按「配对份额 / 卖出份额」缩放，避免把未配对份额的
+        # 回款算进盈亏、也避免让那零点几份份额把整笔的手续费全背上；配不到的那部分
+        # 无成本，缩放后不编造成本也不虚增收益。
         if tail_only:
             proceeds = proceeds * matched // sell_shares
-        pnl = proceeds - cost
+            sell_fee = sell_fee * matched // sell_shares
+        # 口径 v3（2026-12-22，D192）：盈亏扣买卖双边手续费——流水 amount 是成交金额
+        # （毛额），费用单列在 fee，从未混进 amount（全库 1194/1202 条买卖行满足
+        # amount == round(price*quantity/1e6)），故直接减不会双扣。
+        pnl = proceeds - sell_fee - cost - buy_fee
         # 亏损卖出 ⇒ 该标的进入「待回补」状态（下次买入计一次割肉回补）。
         # 状态无条件更新：窗口外的亏损卖出同样是真实发生的「割肉」。
         self._loss_pending_rebuy[key] = pnl < 0
@@ -204,32 +216,15 @@ class BehaviorAccumulator:
             self.closed_count += 1
 
     def _match_fifo(self, key: str, sell_shares: int, sell_date: Optional[date]) -> tuple:
-        """从该 symbol 的买入队列里按 FIFO 配对，返回 (配对份额, 配对成本, 加权天数, 是否全额)。
+        """从该 symbol 的买入队列里按 FIFO 配对，返回 (配对份额, 配对成本, 摊入买入费, 加权天数, 是否全额)。
 
-        ``fully_matched`` 在两种情况下为 False：卖出份额为 0（场外转出等），或配到的批次
-        缺 ``amount``（盈亏不可算，**不编造成本**）。
+        摊销规则不在这里实现：与清仓轮次共用 `cleared_cycle_pnl.match_sell`（同一把
+        FIFO 尺子、同一套「成本与费用按份额摊销、批次剩余同步扣减」），避免第三份
+        拷贝各自漂移。`fully_matched=False` 仍表示「卖出份额为 0」或「配到的批次缺
+        `amount`」——后者盈亏不可算，**不编造成本**。
         """
-        queue = self.lots.get(key, [])
-        matched = 0  # 本笔已配对份额
-        cost = 0  # 配对部分的买入成本（分）
-        days_weighted = 0  # 本笔的 Σ(份额×天数)
-        fully_matched = sell_shares > 0  # qty=0 的卖出（场外转出等）永远非全额配对
-
-        while matched < sell_shares and queue:
-            lot = queue[0]
-            take = min(sell_shares - matched, lot['shares'])
-            if lot['date'] is not None and sell_date is not None:
-                days_weighted += take * max((sell_date - lot['date']).days, 0)
-            if lot['shares'] > 0 and lot['cost'] > 0:
-                # 成本按份额摊销（整数地板除），摊多少扣多少——批次剩余份额缩小后
-                # cost 必须同步扣减，否则下一批卖出会重复摊销整批成本（实测踩过）
-                take_cost = lot['cost'] * take // lot['shares']
-                cost += take_cost
-                lot['cost'] -= take_cost
-            else:
-                fully_matched = False  # 批次无成本信息（amount 缺失）→ 盈亏不可算
-            matched += take
-            lot['shares'] -= take
-            if lot['shares'] == 0:
-                queue.pop(0)
-        return matched, cost, days_weighted, fully_matched
+        matched, cost, buy_fee, days_weighted, fully_matched = match_sell(
+            self.lots.get(key, []), sell_shares, sell_date
+        )
+        # qty=0 的卖出（场外转出等）由调用方提前分流；这里保持「没配满就不是全额」
+        return matched, cost, buy_fee, days_weighted, fully_matched and sell_shares > 0
