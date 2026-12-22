@@ -22,6 +22,8 @@ import {
   previewDividendRecompute,
   recomputeDividendEvidence,
   undoDividendRecompute as undoDividendRecomputeApi,
+  listSettleClearedHistory,
+  undoSettleCleared,
   type DanglingRefList,
   type OrphanLedgerList,
   type DividendTaxPendingItem,
@@ -30,7 +32,8 @@ import {
   type GhostDuplicateIgnore,
   type GhostDuplicateTxn,
   type ShareIntegrityItem,
-  type DividendEvidenceItem
+  type DividendEvidenceItem,
+  type SettleClearedHistoryItem
 } from "@/api/reconciliation";
 import { deleteTransaction } from "@/api/transaction";
 
@@ -107,6 +110,9 @@ export function useWorkbenchDomains() {
   /** 域 F：悬空引用（#2866）——只读取数的分组 + 汇总；预览/回补/撤销内聚在修复弹窗 */
   const danglingRefs = ref<DanglingRefList | null>(null);
   const danglingLoading = ref(false);
+  /** #3962：最近补建的已清仓持仓（复用 adjustment_logs，关闭弹窗后仍可撤销） */
+  const settleHistory = ref<SettleClearedHistoryItem[]>([]);
+  const settleUndoingLogId = ref<number | null>(null);
 
   /** 域 G：缺账本孤儿流水（#2875）——只读取数的分组 + 汇总；回填/撤销内聚在回填弹窗 */
   const orphanLedgers = ref<OrphanLedgerList | null>(null);
@@ -154,7 +160,9 @@ export function useWorkbenchDomains() {
       eaccount: loadEAccount,
       ghost: loadGhostDuplicates,
       tax: loadDividendTax,
-      dangling: loadDanglingRefs,
+      dangling: async () => {
+        await Promise.all([loadDanglingRefs(), loadSettleHistory()]);
+      },
       orphan: loadOrphanLedgers,
       shareIntegrity: loadShareIntegrity,
       dividendEvidence: loadDividendEvidence,
@@ -191,6 +199,7 @@ export function useWorkbenchDomains() {
       loadGhostDuplicates(),
       loadDividendTax(),
       loadDanglingRefs(),
+      loadSettleHistory(),
       loadShareIntegrity(),
       loadDividendEvidence()
     ]);
@@ -228,6 +237,7 @@ export function useWorkbenchDomains() {
       loadGhostDuplicates(),
       loadDividendTax(),
       loadDanglingRefs(),
+      loadSettleHistory(),
       loadOrphanLedgers(),
       loadShareIntegrity(),
       loadDividendEvidence(),
@@ -550,6 +560,37 @@ export function useWorkbenchDomains() {
     }
   }
 
+  /** 加载「最近补建的已清仓持仓」（#3962）：关闭结果弹窗后仍可找回操作编号并撤销。 */
+  async function loadSettleHistory(): Promise<void> {
+    try {
+      const res = await listSettleClearedHistory();
+      settleHistory.value = res.data?.items ?? [];
+      clearError("settleHistory");
+    } catch {
+      settleHistory.value = [];
+      markError(
+        "settleHistory",
+        "最近补建的已清仓持仓没能加载，检查网络后重试"
+      );
+    }
+  }
+
+  async function undoSettleClearedHistory(
+    item: SettleClearedHistoryItem
+  ): Promise<void> {
+    if (!item.undoable) return;
+    settleUndoingLogId.value = item.log_id;
+    try {
+      await undoSettleCleared(item.log_id);
+      ElMessage.success(`已撤销操作 #${item.log_id}，交易已还原到账本`);
+    } catch (e) {
+      ElMessage.error(errorMessageOf(e) || "撤销失败，请重试");
+    } finally {
+      settleUndoingLogId.value = null;
+      await Promise.all([loadDanglingRefs(), loadSettleHistory()]);
+    }
+  }
+
   /** 加载域 G：缺账本孤儿流水（#2875）。
    *  与域 F 同构：只拉只读快照，写路径（回填 / 撤销）留在弹窗里；失败静默，
    *  单个扫描接口超时不该让工作台的其它域一起白屏。 */
@@ -824,6 +865,10 @@ export function useWorkbenchDomains() {
     danglingRefs,
     danglingLoading,
     loadDanglingRefs,
+    settleHistory,
+    settleUndoingLogId,
+    loadSettleHistory,
+    undoSettleClearedHistory,
     shareItems,
     shareLoading,
     loadShareIntegrity,

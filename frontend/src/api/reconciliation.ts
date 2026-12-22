@@ -1095,6 +1095,7 @@ export interface SettleClearedPreview {
   txn_count: number;
   net_units: number;
   ledger_id: number | null;
+  ledger_name: string | null;
   symbol: string | null;
   name: string | null;
   /** 清仓日 = 组内最后一条流水的归属日（与锚点同日） */
@@ -1109,10 +1110,14 @@ export interface SettleClearedPreview {
   attach_count: number;
 }
 
-/** 建清仓持仓的写入结果 */
+/** 补建已清仓持仓的写入结果 */
 export interface SettleClearedResult {
   position_id: number;
   log_id: number;
+  ledger_id: number | null;
+  ledger_name: string | null;
+  symbol: string | null;
+  name: string | null;
   /** 实际挂回条数（含零份额兄弟流水） */
   txn_count: number;
   group_txn_count: number;
@@ -1121,6 +1126,22 @@ export interface SettleClearedResult {
   avg_price: number;
   avg_price_unknown: boolean;
   cleared_at: string;
+}
+
+/** 最近补建的一条已清仓持仓（GET .../settle-cleared/history/ 的 items 元素） */
+export interface SettleClearedHistoryItem {
+  log_id: number;
+  position_id: number;
+  ledger_id: number | null;
+  ledger_name: string | null;
+  symbol: string | null;
+  name: string | null;
+  txn_count: number;
+  cleared_at: string | null;
+  created_at: string | null;
+  reason: string | null;
+  undoable: boolean;
+  undo_block_reason: string | null;
 }
 
 /** 只读预演：这组能不能建清仓持仓、锚点落在哪天、会承接几条 */
@@ -1144,7 +1165,17 @@ export function settleClearedUnowned(payload: {
   );
 }
 
-/** 撤销一次建清仓持仓（流水回原位，持仓行删除；期间动过则整体拒绝） */
+/** 最近补建的已清仓持仓（只读；关闭结果弹窗后仍可找回并撤销） */
+export function listSettleClearedHistory(
+  limit = 20
+): Promise<ApiResponse<{ items: SettleClearedHistoryItem[] }>> {
+  return http.get<ApiResponse<{ items: SettleClearedHistoryItem[] }>, unknown>(
+    "/api/reconciliation/dangling-refs/unowned/settle-cleared/history/",
+    { params: { limit } }
+  );
+}
+
+/** 撤销一次补建已清仓持仓（流水回原位，持仓行删除；期间动过则整体拒绝） */
 export function undoSettleCleared(
   logId: number
 ): Promise<
@@ -1162,7 +1193,7 @@ export function undoSettleCleared(
   });
 }
 
-// ── 无归属组的批量档：一次把多组「记为已清仓」 ────────────────────────────────
+// ── 无归属组的批量档：一次把多组「补建已清仓持仓」───────────────────────────
 // 与批量重建同一模式：后端逐组跑同一份 plan、每组一条审计日志；不符合条件的组
 // 进 skipped 并带原话原因，不静默、不硬建。
 

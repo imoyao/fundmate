@@ -740,7 +740,7 @@ def settle_cleared_unowned():
 
 @bp.post('/dangling-refs/unowned/settle-cleared/undo/')
 def undo_settle_cleared_unowned():
-    """撤销一次「建清仓持仓」（body: ``{ log_id: int }``）。
+    """撤销一次「补建已清仓持仓」（body: ``{ log_id: int }``）。
 
     仅当该持仓仍为 0 份额、且名下没有新挂入的流水时成立；否则整体拒绝并提示人工核对。
     撤销后流水回到原状（``position_id=NULL``、``entry_status`` 原值），持仓行删除。
@@ -753,12 +753,30 @@ def undo_settle_cleared_unowned():
         except ValueError as e:
             abort(400, description=str(e))
         db.flush()
-        return jsonify({'data': data, 'message': f'已撤销：删除持仓 {data["deleted_position_id"]}'})
+        return jsonify({'data': data, 'message': f'已撤销：还原交易并删除补建持仓 {data["deleted_position_id"]}'})
+
+
+@bp.get('/dangling-refs/unowned/settle-cleared/history/')
+def list_settle_cleared_history():
+    """最近补建的已清仓持仓（只读，复用 adjustment_logs 审计快照）。
+
+    query: ``limit``（默认 20，上限 100）。只返回仍存在且未撤销的记录，
+    每条带当前能否撤销及原因；关闭结果弹窗后仍可从这里找回操作编号并撤销。
+    """
+    family_id = get_family_id()
+    with user_session() as db:
+        try:
+            data = settle_svc.list_settle_cleared_history(
+                db, family_id, limit=request.args.get('limit', default=None, type=int)
+            )
+        except ValueError as e:
+            abort(400, description=str(e))
+        return jsonify({'data': data, 'message': 'ok'})
 
 
 @bp.get('/dangling-refs/unowned/settle-cleared-batch-preview/')
 def preview_settle_cleared_batch():
-    """批量「记为已清仓」预览（**纯只读**，无参数）：枚举全部无归属组并逐组判定。
+    """批量「补建已清仓持仓」预览（**纯只读**，无参数）：枚举全部无归属组并逐组判定。
 
     与单组预览同一份 plan；可处理的组给出清仓日与挂回条数，不可处理的组照常返回
     并带 ``block_reason``，前端摊开说明哪些会跳过。
@@ -770,7 +788,7 @@ def preview_settle_cleared_batch():
 
 @bp.post('/dangling-refs/unowned/settle-cleared-batch/')
 def settle_cleared_unowned_batch():
-    """批量「记为已清仓」（body: ``{ groups: [[txn_id...], ...], reason?, operator?, confirm }``）。
+    """批量「补建已清仓持仓」（body: ``{ groups: [[txn_id...], ...], reason?, operator?, confirm }``）。
 
     逐组重新 plan：业务上不可处理的组进 ``skipped``（带原话原因），其余照常处理；
     ``confirm`` 必须是布尔 ``true``。每组一条审计日志，凭 ``log_ids`` 可整批撤销。
@@ -795,7 +813,7 @@ def settle_cleared_unowned_batch():
 
 @bp.post('/dangling-refs/unowned/settle-cleared-batch-undo/')
 def undo_settle_cleared_unowned_batch():
-    """批量撤销「记为已清仓」（body: ``{ log_ids: int[] }``）：逐条回滚，单条失败不影响其余。
+    """批量撤销「补建已清仓持仓」（body: ``{ log_ids: int[] }``）：逐条回滚，单条失败不影响其余。
 
     每条都走 ``undo_settle_cleared`` 的同一份「期间有没有被改过」判据；被改过的那条
     ``skipped=1`` 并给原因，绝不抹掉后来的业务事实。

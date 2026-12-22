@@ -36,7 +36,7 @@
         class="recon-stage__seg"
       >
         <SectionHeader :title="danglingStageHeading(seg.stage, seg.groups)">
-          <!-- 批量只在「重建」段 ≥2 组、或「无归属」段 ≥2 组可记为已清仓时出现：
+          <!-- 批量只在「重建」段 ≥2 组、或「无归属」段 ≥2 组可补建已清仓持仓时出现：
                1 组走单组弹窗，不给同一数据两套入口。按钮不带组数——准确的组数只有
                预览接口知道（组内可能仍有不可处理的），写一个对不上的数字比不写更糟。
                无归属段默认仍可逐组点开抽屉处理，这里只是给多组加一键入口。 -->
@@ -50,11 +50,11 @@
             </el-button>
             <el-tooltip
               v-else
-              content="把这一阶段里可以记为已清仓的组一次处理完；暂不符合条件的组会跳过并说明原因。也可以继续逐组点开处理。"
+              content="把这一阶段里可以补建已清仓持仓的组一次处理完；暂不符合条件的组会跳过并说明原因。也可以继续逐组点开处理。"
               placement="top"
             >
               <el-button size="small" @click="settleBatchVisible = true">
-                批量记为已清仓
+                批量补建已清仓持仓
               </el-button>
             </el-tooltip>
           </template>
@@ -144,10 +144,10 @@ const focusKey = ref<string | null>(null);
 
 /** 批量重建弹窗（只有「重建」段 ≥2 组时才开得了） */
 const batchVisible = ref(false);
-/** 批量记为已清仓弹窗（无归属段有 ≥2 组可记为已清仓时才开得了） */
+/** 批量补建已清仓持仓弹窗（无归属段有 ≥2 组可补建已清仓持仓时才开得了） */
 const settleBatchVisible = ref(false);
 
-/** 无归属组里前端判为「可记为已清仓」的组数（仅决定是否露批量入口，最终以后端为准） */
+/** 无归属组里前端判为「可补建已清仓持仓」的组数（仅决定是否露批量入口，最终以后端为准） */
 function settleCandidateCount(groups: DanglingRefGroup[]): number {
   return groups.filter(
     g =>
