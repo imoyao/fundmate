@@ -57,6 +57,7 @@ const {
   historyLoading,
   historyFailed,
   configuredCount,
+  familyDirty,
   visibleRows,
   alertlessRows,
   load,
@@ -69,12 +70,12 @@ const {
   expandTargets
 } = useAlertCenter();
 
-/** 默认下的说明：让用户知道「这条线是我设的、还是系统默认」 */
-const familyHint = computed(
-  () =>
-    `共 ${rows.value.length} 只标的（自选 ∪ 持仓），其中 ${configuredCount.value} 只已单独设过提醒；` +
-    "没有单独设过的标的沿用这里的默认口径。"
-);
+/**
+ * 默认设置卡的计数（替换原先正文里那句「共 N 只…沿用这里的默认口径」的整段说明）：
+ * 说明性文字已由 SectionHeader 的问号承担（design.md「口径说明放问号，不进页面正文」），
+ * 正文只留一个数字——「已单独设 N 只」。
+ */
+const familyCountText = computed(() => `已单独设 ${configuredCount.value} 只`);
 
 /** 列表筛选（默认「已设提醒」，用户 2026-12-19 明确要求） */
 const filterOptions = computed(() => [
@@ -227,8 +228,9 @@ onActivated(registerTag);
       <div class="ac-shell">
         <AlertFamilyCard
           v-model:family="family"
-          :hint="familyHint"
           :saving="saving"
+          :dirty="familyDirty"
+          :count-text="familyCountText"
           @save="onSaveFamily"
         />
 

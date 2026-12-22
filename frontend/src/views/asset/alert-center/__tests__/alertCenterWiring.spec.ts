@@ -304,6 +304,37 @@ describe("提醒中心：接线", () => {
     expect(page).toContain("@delete-rule");
   });
 
+  it("默认设置卡：保存按钮进 #action 槽且只在草稿变脏时出现，删掉重复的「通知设置」按钮", () => {
+    const family = read(
+      "views/asset/alert-center/components/AlertFamilyCard.vue"
+    );
+    // 用 lastIndexOf：模板里有内层的 `<template #action>` / `<template #badge>`
+    const template = family
+      .slice(family.indexOf("<template>"), family.lastIndexOf("</template>"))
+      .replace(/<!--[\s\S]*?-->/g, "");
+    // 按钮在 SectionHeader 的 #action 槽里（右对齐，不新起一行）
+    expect(template).toContain("#action");
+    expect(template).toContain('v-if="dirty"');
+    expect(template).toContain("保存默认设置");
+    // 「通知设置」已由消息中心页签承担（§13），页内第二颗跳转按钮删掉
+    expect(template).not.toContain("通知设置");
+    expect(template).not.toContain("/settings/notifications");
+    // 整段口径说明改由问号 + 一枚计数徽标承担（design.md「口径说明放问号，不进正文」）
+    expect(template).toContain("#badge");
+    expect(template).not.toContain("沿用这里的默认口径");
+
+    const page = read("views/asset/alert-center/index.vue");
+    // dirty 来自 composable 的快照比对，不是页面自己猜
+    expect(page).toContain("familyDirty");
+    expect(page).toContain(":dirty=");
+    expect(page).toContain(":count-text=");
+    const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
+    expect(comp).toContain("familyDirty");
+    expect(comp).toContain("markFamilySaved");
+    // 载入后与保存成功后都要刷新快照，否则 dirty 永远为真 / 永不归零
+    expect(comp).toContain("fillFamilyFrom(data.settings)");
+  });
+
   it("单日涨幅与持有收益率（含步进）已接入默认卡片与编辑器", () => {
     const family = read(
       "views/asset/alert-center/components/AlertFamilyCard.vue"
