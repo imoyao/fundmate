@@ -12,6 +12,7 @@ const store = vi.hoisted(() => ({
   setItem: vi.fn(),
   getItem: vi.fn(),
   removeItem: vi.fn(),
+  keys: vi.fn(),
   failGet: false,
   failSet: false
 }));
@@ -25,11 +26,13 @@ vi.mock("@/utils/localforage", () => ({
   localForage: () => ({
     setItem: store.setItem,
     getItem: store.getItem,
-    removeItem: store.removeItem
+    removeItem: store.removeItem,
+    keys: store.keys
   })
 }));
 
 import {
+  formatSnapshotTime,
   resetSnapshotIdentity,
   useWorkbenchSnapshot,
   type WorkbenchSnapshotData
@@ -79,6 +82,9 @@ describe("#3963 对账中心首屏快照缓存", () => {
       store.items.delete(k);
       return Promise.resolve();
     });
+    store.keys.mockImplementation(() =>
+      Promise.resolve([...store.items.keys()])
+    );
   });
 
   it("存了能取回，且按 familyId 分键", async () => {
@@ -132,5 +138,41 @@ describe("#3963 对账中心首屏快照缓存", () => {
 
     await expect(snap.load()).resolves.toBeNull();
     await expect(snap.save(emptyData())).resolves.toBe(false);
+  });
+
+  it("登出按前缀清干净：会话已失效、解析不出家庭归属时也必须真的删掉", async () => {
+    const snap = useWorkbenchSnapshot();
+    await snap.save(emptyData());
+    // 模拟登出后：getMe 401 ⇒ 家庭归属拿不到
+    resetSnapshotIdentity();
+    auth.getMe.mockRejectedValue(new Error("401"));
+    store.items.set("recon-snapshot:v1:7", { version: 1, data: {} });
+
+    await snap.clearAll();
+
+    // 两个家庭的快照都要没：按 familyId 清会在这条路上静默空转
+    expect([...store.items.keys()]).toEqual([]);
+  });
+
+  it("清前缀时不动别人的键", async () => {
+    store.items.set("recon-draft:C", { rows: [] });
+    store.items.set("recon-snapshot:v1:42", { version: 1, data: {} });
+
+    await useWorkbenchSnapshot().clearAll();
+
+    expect([...store.items.keys()]).toEqual(["recon-draft:C"]);
+  });
+});
+
+describe("快照时间的展示（只在「这是旧数据」时用）", () => {
+  it("给出本地时区的 MM-DD HH:mm", () => {
+    const at = new Date(2026, 11, 22, 9, 5).getTime();
+    expect(formatSnapshotTime(at)).toBe("12-22 09:05");
+  });
+
+  it("缺失 / 非法一律空串，不用占位冒充「有时间」", () => {
+    expect(formatSnapshotTime(null)).toBe("");
+    expect(formatSnapshotTime(undefined)).toBe("");
+    expect(formatSnapshotTime(Number.NaN)).toBe("");
   });
 });

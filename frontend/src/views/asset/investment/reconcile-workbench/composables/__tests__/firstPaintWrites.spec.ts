@@ -75,7 +75,11 @@ vi.mock("element-plus", () => {
 /** 快照层单独测（useWorkbenchSnapshot.spec.ts），这里只桩它「有没有数据」 */
 vi.mock("../useWorkbenchSnapshot", () => ({
   useWorkbenchSnapshot: () => snapshot,
-  resetSnapshotIdentity: () => undefined
+  resetSnapshotIdentity: () => undefined,
+  // 真实导出照搬：阈值与时间格式化是判据的一部分，桩成假值会让「旧不旧」测不出来
+  SNAPSHOT_STALE_MS: 30 * 60 * 1000,
+  formatSnapshotTime: (at: number | null | undefined) => (at ? "X 时间" : ""),
+  purgeWorkbenchSnapshots: () => Promise.resolve()
 }));
 
 import { useWorkbenchDomains } from "../useWorkbenchDomains";
@@ -91,10 +95,10 @@ function row(id: number): DiscrepancyItem {
   } as DiscrepancyItem;
 }
 
-function snapshotPayload() {
+function snapshotPayload(savedAt: number = Date.now()) {
   return {
     version: 1,
-    savedAt: Date.now(),
+    savedAt,
     data: {
       discs: [row(99)],
       eItems: [],
@@ -214,5 +218,72 @@ describe("#3963 首屏快照期间的写闸门", () => {
 
     expect(snapshot.save).toHaveBeenCalledTimes(1);
     expect(wb.writesBlocked.value).toBe(false);
+  });
+  /* 判据是「数据年龄」，不是「是否来自快照」（#3963 复核）：
+     刷新失败那一刻手里的往往正是最旧的数据，而「刷新结束就放开」的写法恰好会放行。 */
+  it("刷新失败 + 快照陈旧 ⇒ 仍然拦，并说明这是哪时的数据", async () => {
+    snapshot.load.mockResolvedValue(
+      snapshotPayload(Date.now() - 3 * 60 * 60 * 1000)
+    );
+    // 让一个 loader 失败：刷新没成功，手里的仍是 3 小时前的快照
+    api.listOrphanLedgers.mockRejectedValue(new Error("boom"));
+
+    const wb = useWorkbenchDomains();
+    await wb.loadAll();
+
+    expect(wb.refreshing.value).toBe(false);
+    expect(wb.writesBlocked.value).toBe(true);
+    expect(wb.snapshotNotice.value).toContain("刷新没成功");
+
+    await wb.handleIgnore(row(7));
+    expect(api.ignoreDiscrepancy).not.toHaveBeenCalled();
+  });
+
+  it("刷新失败但快照只有 1 分钟 ⇒ 放开：旁边就有重试，不必锁死写入口", async () => {
+    snapshot.load.mockResolvedValue(snapshotPayload(Date.now() - 60 * 1000));
+    api.listOrphanLedgers.mockRejectedValue(new Error("boom"));
+
+    const wb = useWorkbenchDomains();
+    await wb.loadAll();
+
+    expect(wb.snapshotNotice.value).toContain("刷新没成功");
+    expect(wb.writesBlocked.value).toBe(false);
+    await wb.handleIgnore(row(7));
+    expect(api.ignoreDiscrepancy).toHaveBeenCalled();
+  });
+
+  it("页面开着不动很久：闸门按点击那一刻算陈旧度，不吃算过的旧结论", async () => {
+    const savedAt = Date.now() - 60 * 1000;
+    snapshot.load.mockResolvedValue(snapshotPayload(savedAt));
+    // 刷新没成功 ⇒ 数据一直是快照
+    api.listOrphanLedgers.mockRejectedValue(new Error("boom"));
+
+    const wb = useWorkbenchDomains();
+    await wb.loadAll();
+    // 刚打开时只隔了 1 分钟：不拦
+    expect(wb.writesBlocked.value).toBe(false);
+
+    const realNow = Date.now;
+    Date.now = () => savedAt + 40 * 60 * 1000; // 同一页面挂了 40 分钟
+    try {
+      await wb.handleIgnore(row(7));
+    } finally {
+      Date.now = realNow;
+    }
+
+    expect(api.ignoreDiscrepancy).not.toHaveBeenCalled();
+    expect(seen.warnings).toContain("正在核对最新数据，稍候再操作");
+  });
+
+  it("刷新成功过 ⇒ 快照再旧也不拦（数据就是服务端的）", async () => {
+    snapshot.load.mockResolvedValue(
+      snapshotPayload(Date.now() - 8 * 60 * 60 * 1000)
+    );
+
+    const wb = useWorkbenchDomains();
+    await wb.loadAll();
+
+    expect(wb.writesBlocked.value).toBe(false);
+    expect(wb.snapshotNotice.value).toBe("");
   });
 });

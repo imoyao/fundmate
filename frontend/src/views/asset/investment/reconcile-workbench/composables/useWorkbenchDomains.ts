@@ -58,7 +58,11 @@ import {
 } from "../utils/clearSharePayload";
 import { ignoredToastText } from "../utils/ignoreAction";
 import { ACTION_RISK_HINTS } from "../utils/reconLabels";
-import { useWorkbenchSnapshot } from "./useWorkbenchSnapshot";
+import {
+  SNAPSHOT_STALE_MS,
+  formatSnapshotTime,
+  useWorkbenchSnapshot
+} from "./useWorkbenchSnapshot";
 
 /**
  * 对账中心三域数据与操作（#980 拆分自 index.vue 的 composables/ 步骤，零行为变更）
@@ -157,8 +161,12 @@ export function useWorkbenchDomains() {
   /* ────────────────────────── 首屏快照（#3963） ────────────────────────── */
 
   const snapshot = useWorkbenchSnapshot();
-  /** 首屏是否由缓存快照撑起来：只有它为真时「数据在刷」才等于「数据可能过期」 */
+  /** 首屏是否由缓存快照撑起来 */
   const snapshotServed = ref(false);
+  /** 快照的写入时间（数据自带的权威时间戳，判「旧不旧」只能看它） */
+  const snapshotSavedAt = ref<number | null>(null);
+  /** 是否已经有过一次「全部 loader 都成功」的刷新——只有成功过才谈得上数据是新的 */
+  const refreshedOk = ref(false);
 
   /**
    * 「正在刷新」的唯一算式。原先页面层另外拼了一份同样的八个或运算，
@@ -177,21 +185,58 @@ export function useWorkbenchDomains() {
   );
 
   /**
-   * **快照已上屏、后台还在刷 ⇒ 读可以，写不许。**
+   * 快照是否已经旧到不该用来写（阈值见 `SNAPSHOT_STALE_MS`）。
    *
-   * 对账中心的写操作是不可逆的（批量确认落账 / 清仓 / 删流水 / 覆盖归因），
-   * 而快照可能是几小时前的：一条你在别的页面已经处理完的差异，在过期快照里还挂着，
-   * 一键确认就会把它再提交一遍。刷新一结束（成功或失败）就放开——失败时页面顶部
-   * 已有「有 N 类数据没能加载」的重试条，继续锁死写入口只会让用户无路可走。
+   * 写成函数而不是纯 computed：`Date.now()` 不是响应式的，算一次就冻住——
+   * 页面开着不动四十分钟后「陈旧」不会自己变真，而写入口的闸门必须按点击那一刻算。
+   * computed 只服务界面（按钮态 / 提示），真正拦住写在 `guardWrite()`。
+   */
+  function isSnapshotStale(): boolean {
+    return (
+      snapshotSavedAt.value != null &&
+      Date.now() - snapshotSavedAt.value > SNAPSHOT_STALE_MS
+    );
+  }
+  const snapshotStale = computed(isSnapshotStale);
+
+  /**
+   * **读可以，写不许。** 三条，缺一条都会漏：
+   *
+   * 1. 还在刷 ⇒ 拦。点下去的一瞬间数据可能被替换，确认弹窗里报的数与落账用的数会打架；
+   * 2. 刷新失败过、且快照已陈旧 ⇒ 拦。这是最容易出事的一支：手里是几小时前的队列，
+   *    而「刷新结束就放开」的写法恰好会在这里放行；
+   * 3. 刷新成功过 ⇒ 不因陈旧而拦（数据就是服务端的）。
+   *
+   * 为什么不用更简单的「拦住直到刷新成功」：某个 loader 长期失败（坏数据 / 权限）时，
+   * 用户会永远写不了对账，而其余域明明是好的。按年龄判能自己走出来。
    */
   const writesBlocked = computed(
-    () => snapshotServed.value && refreshing.value
+    () =>
+      snapshotServed.value &&
+      (refreshing.value || (!refreshedOk.value && snapshotStale.value))
   );
+
+  /**
+   * 刷新失败且仍在展示旧快照时的提示串（给页面顶部横幅）。
+   *
+   * 必须把**数据时间**说出来：只说「刷新失败」，用户看到一屏数字无从判断旧到什么程度，
+   * 而这正是他决定要不要先重试的依据。
+   */
+  const snapshotNotice = computed(() => {
+    if (!snapshotServed.value || refreshedOk.value) return "";
+    const at = formatSnapshotTime(snapshotSavedAt.value);
+    if (!at) return "当前显示的是上次的数据，还没刷新成功。";
+    return `当前显示的是 ${at} 的数据，刷新没成功。`;
+  });
 
   /** 写操作入口的统一闸门：命中时给一次提示并返回 true（调用方直接 return） */
   let lastBlockHintAt = 0;
   function guardWrite(): boolean {
-    if (!writesBlocked.value) return false;
+    // 点击那一刻重算陈旧度：页面开着不动很久时，computed 里的时间会停在打开那刻
+    const blocked =
+      writesBlocked.value ||
+      (snapshotServed.value && !refreshedOk.value && isSnapshotStale());
+    if (!blocked) return false;
     const now = Date.now();
     // 连点 / 批量动作会连着触发多个入口，3 秒内只提示一次，避免提示刷屏
     if (now - lastBlockHintAt > 3000) {
@@ -226,6 +271,7 @@ export function useWorkbenchDomains() {
     shareItems.value = d.shareItems ?? [];
     dividendEvidenceItems.value = d.dividendEvidenceItems ?? [];
     pendingDraftCount.value = d.pendingDraftCount ?? 0;
+    snapshotSavedAt.value = snap.savedAt ?? null;
     snapshotServed.value = true;
   }
 
@@ -236,7 +282,7 @@ export function useWorkbenchDomains() {
    * 会把它当「上次的真相」渲染出来，比慢一点更糟。
    */
   async function saveSnapshot(): Promise<void> {
-    if (Object.keys(loadErrors.value).length > 0) return;
+    if (!refreshedOk.value) return;
     try {
       await snapshot.save({
         discs: discs.value,
@@ -362,6 +408,8 @@ export function useWorkbenchDomains() {
       loadPendingDraft()
     ]);
     if (ranRun) await loadDiscrepancies();
+    // 「刷新成功」只看全量 loader 的结果：任何一域失败，手里的数据就是拼出来的
+    refreshedOk.value = Object.keys(loadErrors.value).length === 0;
     await saveSnapshot();
   }
 
@@ -980,6 +1028,7 @@ export function useWorkbenchDomains() {
     loading,
     refreshing,
     writesBlocked,
+    snapshotNotice,
     guardWrite,
     running,
     loadErrors,

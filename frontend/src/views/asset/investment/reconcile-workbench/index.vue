@@ -16,6 +16,7 @@
         icon="ep:warning"
       >
         有 {{ errorCount }} 类数据没能加载，待办队列可能不完整。
+        <span v-if="snapshotNotice"> {{ snapshotNotice }}</span>
         <template #actions>
           <el-button size="small" @click="loadAll">重新加载</el-button>
         </template>
@@ -241,6 +242,7 @@ const {
   loadAll,
   refreshing,
   writesBlocked,
+  snapshotNotice,
   handleRun,
   handleIgnore,
   handleRecompute,

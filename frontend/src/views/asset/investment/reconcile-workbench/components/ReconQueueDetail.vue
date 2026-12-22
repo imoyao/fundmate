@@ -163,9 +163,7 @@
           </p>
         </template>
       </template>
-      <p v-else class="recon-detail__hint">
-        正在核对最新数据，稍后即可处理。
-      </p>
+      <p v-else class="recon-detail__hint">正在核对最新数据，稍后即可处理。</p>
     </div>
   </el-drawer>
 </template>
