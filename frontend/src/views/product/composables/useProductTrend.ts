@@ -37,6 +37,9 @@ import {
 } from "../components/trendMarkerMetrics";
 import { useThemeTick } from "@/composables/echarts/theme";
 
+/** 区间取值：固定档位 + 「建仓」（口径见 `useProductTrend` 内注释）；子组件 props 复用同一类型 */
+export type TrendRangeValue = TrendRange | "HOLDING";
+
 export interface UseProductTrendOptions {
   symbol: Ref<string>;
   /** 仅持有时拉交易时间线（流水是私有数据） */
@@ -67,7 +70,7 @@ export function useProductTrend(options: UseProductTrendOptions) {
    * 复用同一张图与口径脚注，不为同一条曲线新开一张卡。仅在有流水时出现
    * （没买过就没有「建仓期」可言）。
    */
-  type RangeValue = TrendRange | "HOLDING";
+  type RangeValue = TrendRangeValue;
 
   const range = ref<RangeValue>("3M");
   /**
@@ -498,6 +501,20 @@ export function useProductTrend(options: UseProductTrendOptions) {
   const markersActive = computed(() => showMarkers.value && hasMarkers.value);
 
   /**
+   * 这个标的有过买卖吗（全量流水，**不看区间 / 视图 / 历轮开关**）。
+   *
+   * 它是工具栏里「买卖点」一族控件的**渲染判据**，所以必须与用户的可切换态无关——
+   * 用 `hasMarkers`（含「当前视图能叠」「本区间落得下点」）当渲染判据，用户一切视图
+   * 控件就整排左移（#2171 后续：工具栏位置稳定化）。「当前叠不上」的解释交给
+   * `tradesHiddenByView` / `markersHint` 两句话，那两段文字**不要**拿去装卸控件。
+   */
+  const hasDecisionPoints = computed(() =>
+    (timeline.value?.points ?? []).some(
+      p => p.side === "buy" || p.side === "sell"
+    )
+  );
+
+  /**
    * 有交易点但被当前视图挡住（场内 K 线视图）：给一句明话。
    *
    * 开关隐藏了却什么都不说，用户只会以为「买卖点功能没了」。这句话同时也是
@@ -642,6 +659,7 @@ export function useProductTrend(options: UseProductTrendOptions) {
     hasHistoryRounds,
     hasMarkers,
     markersActive,
+    hasDecisionPoints,
     tradesHiddenByView,
     markersHint,
     hasTrades,
