@@ -10,6 +10,8 @@ import {
   fundsTruncated,
   hasTenureData,
   percentText,
+  rankBarPercent,
+  rankCellText,
   rankText,
   ratePercentText,
   representativeAnnualizedText,
@@ -251,6 +253,23 @@ describe("经理评分 / 画像格式化（2026-12-22）", () => {
     expect(rankText(null, 1884)).toBeUndefined();
     expect(rankText(1081, null)).toBeUndefined();
     expect(rankText(undefined, undefined)).toBeUndefined();
+  });
+
+  it("rankCellText 带单位明确名次口径，缺任一给 undefined", () => {
+    expect(rankCellText(35, 3513)).toBe("第 35 名 · 共 3513 人");
+    expect(rankCellText(148, 1654)).toBe("第 148 名 · 共 1654 人");
+    expect(rankCellText(null, 3513)).toBeUndefined();
+    expect(rankCellText(35, null)).toBeUndefined();
+    expect(rankCellText(undefined, undefined)).toBeUndefined();
+  });
+
+  it("rankBarPercent 用百分位作条宽并夹到 [2,100]，缺失给 0", () => {
+    expect(rankBarPercent(99)).toBe(99);
+    expect(rankBarPercent(40.91)).toBe(40.91);
+    expect(rankBarPercent(0)).toBe(2); // 保底可见
+    expect(rankBarPercent(120)).toBe(100); // 夹上界
+    expect(rankBarPercent(null)).toBe(0);
+    expect(rankBarPercent(NaN)).toBe(0);
   });
 
   it("connectPath 带 provider 深链到数据连接页那张卡", () => {
