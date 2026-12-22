@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/test";
+import { API_ROUTE } from "./support/api-route";
 import { createAgentChatStub, stubAgentChat } from "./support/agent-chat";
 import { stubCapabilities } from "./support/capabilities";
 import { injectSupabaseSession } from "./support/session";
@@ -580,5 +581,49 @@ test.describe("账本精灵对话页（#1121 S1-B）", () => {
     await expect(
       page.getByRole("button", { name: /查看历史回答/ })
     ).toHaveCount(0);
+  });
+});
+
+/**
+ * 单轮提问长度上限（2026-12-22 用户反馈「用户一下子输入很多内容，其实也会有成本问题」）。
+ *
+ * 判据两条，都落在用户看得见的东西上：
+ * 1. 粘 3000 字 ⇒ 输入框里的值被截到 2000 个**码点**（不是 3000、也不是 0）；
+ * 2. 同时给一次明确提示——**静默截断比不限制更糟**：用户以为发出去了，实际少了一截。
+ * 上限值与后端 `AgentChatRequest.message` 的 `max_length` 同值，后端那条由
+ * `backend/tests/domains/test_agent_message_limit.py` 钉（两张票各断 2000）。
+ */
+test.describe("输入长度上限（单轮 2000 字）", () => {
+  test("粘超长文本：就地截断到上限并提示一次", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+    await page.route(API_ROUTE, route =>
+      route.fulfill({
+        status: 404,
+        json: { data: null, message: "e2e 未打桩" }
+      })
+    );
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/#/agent/chat");
+    const ta = page.locator(".chat-input-pill textarea");
+    await expect(ta).toBeVisible();
+
+    await ta.fill("字".repeat(3000));
+
+    // 截断是异步的（v-model → watch 才回写），故用 poll 而不是一次性读
+    await expect
+      .poll(async () => (await ta.inputValue()).length, { timeout: 5000 })
+      .toBe(2000);
+    // 提示里带上限数字：改了上限忘了改文案，这里先红
+    await expect(page.locator(".el-message").first()).toContainText("2000 字");
+
+    // 上限内正常输入不该被截（判据不能只在「超长就变 2000」上成立——
+    // 那样把上限写成 0 也会通过）
+    await ta.fill("正常的一句话");
+    await expect(ta).toHaveValue("正常的一句话");
   });
 });

@@ -361,9 +361,9 @@ test("对账横幅出现时：外层不多出滚动条，贴底输入区不位�
  * 两套焦点环。改成「一个胶囊装下三件」之后，本条判据随之改写：
  * **开关与发送都在胶囊内部**（右缘不越界、左缘在胶囊内），且二者与胶囊内容区同高 32。
  * 判据仍只量几何，不看截图：标题 / 对话列左边缘相差 ≤1px；1440 视口下对话列 = 880px；
- * 胶囊默认两行（2026-12-20 用户反馈「默认一行太小」），高度 = 6 + textarea 两行 + 6，
- * 用「胶囊 − textarea = 12」相对断言，不写死具体行高；有对话时消息块贴到输入区上方
- * （justify-content: flex-end）。模型选择器贴发送按钮在右侧，不再与能力/开关堆在左边。
+ * 空态即单行胶囊 44px，且**第一行文字与工具条共一条水平中线**（2026-12-22 起：默认
+ * 行数回到 1）；有对话时消息块贴到输入区上方（justify-content: flex-end）。模型选择器
+ * 贴发送按钮在右侧，不再与能力/开关堆在左边。
  */
 test("页头与对话列同轴、列宽 880、输入区单胶囊（2026-12 比例复核）", async ({
   page,
@@ -414,7 +414,18 @@ test("页头与对话列同轴、列宽 880、输入区单胶囊（2026-12 比�
       pill: rect(".chat-input-pill"),
       field: rect(".chat-input-field textarea"),
       model: rect(".chat-model-btn"),
-      send: rect(".chat-send")
+      send: rect(".chat-send"),
+      // 第一行文字的垂直中线：量「字」而不是 textarea 框——旧实现的错位正出在
+      // 「框和按钮底边对齐、字却被吊在框的上半部」，只量框会整条判据假绿。
+      textCenter: (() => {
+        const ta = document.querySelector(
+          ".chat-input-pill textarea"
+        ) as HTMLElement;
+        const cs = getComputedStyle(ta);
+        const pad = parseFloat(cs.paddingTop) || 0;
+        const lh = parseFloat(cs.lineHeight) || 20;
+        return Math.round(ta.getBoundingClientRect().top + pad + lh / 2);
+      })()
     };
   });
 
@@ -425,15 +436,22 @@ test("页头与对话列同轴、列宽 880、输入区单胶囊（2026-12 比�
   expect(box.dock.left).toBe(box.column.left);
   expect(box.dock.right).toBe(box.column.right);
 
-  // 胶囊默认两行：胶囊高 = 6 + textarea 两行 + 6；textarea 至少两行（≥40px），
-  // 且胶囊与 textarea 的高差恒为 12（上下 padding 5+5 + 边框 1+1）。
-  // 用相对断言不写死行高，避免换字体/行高令牌时误红。
-  expect(box.field.height).toBeGreaterThanOrEqual(40);
-  expect(box.pill.height - box.field.height).toBe(12);
+  // 空态即**单行**胶囊（2026-12-22 用户反馈「空态是个两行空框、第一行字偏上」）：
+  // 胶囊恒为 44px（1 边框 + 5 padding + 32 内容 + 5 padding + 1 边框），
+  // textarea 单行落在内容区里（≥28px；不写死具体行高，换字体不该误红）。
+  expect(box.pill.height).toBe(44);
+  expect(box.field.height).toBeGreaterThanOrEqual(28);
   expect(box.thinking.height).toBe(32);
   expect(box.send.height).toBe(32);
   expect(box.thinking.left).toBeGreaterThan(box.pill.left);
   expect(box.send.right).toBeLessThan(box.pill.right);
+  // 本卡的核心契约：**第一行文字与工具条共一条水平中线**（2026-12-22）。
+  // 旧实现实测偏 19px——textarea 两行 + `align-items: flex-end` 让按钮贴底、
+  // 字被吊在框的上半部，就是用户截图里「输入框很奇怪」的来源。容差 2px：
+  // 文字盒（行高 21）与按钮盒（32）的居中差异不参与判定。
+  expect(
+    Math.abs(box.textCenter - (box.thinking.top + box.thinking.bottom) / 2)
+  ).toBeLessThanOrEqual(2);
   // 三件在同一行同一条底边（±1px 给亚像素）——上一版的「顶边参差」就是这个判据缺位
   expect(Math.abs(box.thinking.bottom - box.send.bottom)).toBeLessThanOrEqual(
     1
@@ -590,7 +608,9 @@ test("多行输入切成两行卡片，不再挤成畸形胶囊", async ({
       field: Math.round(fieldEl.getBoundingClientRect().height)
     };
   });
-  // 清空后回到默认两行胶囊（非单行 44px）：textarea ≥40px、胶囊 − textarea = 12。
-  expect(single.field).toBeGreaterThanOrEqual(40);
-  expect(single.pill - single.field).toBe(12);
+  // 清空后回到**空态单行**胶囊（2026-12-22 起默认一行）：胶囊 44px、textarea ≥28px。
+  // 不再断「胶囊 − textarea = 12」——min-height 44 撑住后单行 textarea 与胶囊的高差
+  // 是 13（44 − 31），把它写死等于把字体行高钉进用例。
+  expect(single.pill).toBe(44);
+  expect(single.field).toBeGreaterThanOrEqual(28);
 });
