@@ -57,69 +57,71 @@ const perfItems = computed(() => {
 
 <template>
   <div class="mgr-score-tt">
-    <div class="mgr-score-tt__block">
-      <h4 class="mgr-score-tt__subtitle">业绩概览</h4>
-      <dl class="mgr-score-tt__perf">
-        <div
-          v-for="item in perfItems"
-          :key="item.label"
-          class="mgr-score-tt__perf-item"
-        >
-          <dt class="mgr-score-tt__label">{{ item.label }}</dt>
-          <dd class="mgr-score-tt__value">{{ item.value }}</dd>
-        </div>
-      </dl>
-    </div>
+    <div class="mgr-score-tt__grid">
+      <div class="mgr-score-tt__block">
+        <h4 class="mgr-score-tt__subtitle">业绩概览</h4>
+        <dl class="mgr-score-tt__perf">
+          <div
+            v-for="item in perfItems"
+            :key="item.label"
+            class="mgr-score-tt__perf-item"
+          >
+            <dt class="mgr-score-tt__label">{{ item.label }}</dt>
+            <dd class="mgr-score-tt__value">{{ item.value }}</dd>
+          </div>
+        </dl>
+      </div>
 
-    <div class="mgr-score-tt__block">
-      <h4 class="mgr-score-tt__subtitle">风险指标（同类排名）</h4>
-      <div class="mgr-score-tt__table-wrap">
-        <table class="detail-table mgr-score-tt__risk">
-          <thead>
-            <tr>
-              <th scope="col">指标</th>
-              <th
-                v-for="w in RISK_WINDOWS"
-                :key="w.key"
-                scope="col"
-                class="detail-table__num"
-              >
-                {{ w.label }}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in RISK_ROWS" :key="row.key">
-              <th scope="row">{{ row.label }}</th>
-              <td
-                v-for="w in RISK_WINDOWS"
-                :key="w.key"
-                class="detail-table__num"
-              >
-                <span class="mgr-score-tt__risk-value">{{
-                  riskValueText(row.key, riskCell(row.key, w.key))
-                }}</span>
-                <span
-                  v-if="
-                    riskCell(row.key, w.key) &&
-                    rankText(
-                      riskCell(row.key, w.key)?.rank,
-                      riskCell(row.key, w.key)?.rank_total
-                    )
-                  "
-                  class="mgr-score-tt__risk-rank"
+      <div class="mgr-score-tt__block">
+        <h4 class="mgr-score-tt__subtitle">风险指标（同类排名）</h4>
+        <div class="mgr-score-tt__table-wrap">
+          <table class="detail-table mgr-score-tt__risk">
+            <thead>
+              <tr>
+                <th scope="col">指标</th>
+                <th
+                  v-for="w in RISK_WINDOWS"
+                  :key="w.key"
+                  scope="col"
+                  class="detail-table__num"
                 >
-                  {{
-                    rankText(
-                      riskCell(row.key, w.key)?.rank,
-                      riskCell(row.key, w.key)?.rank_total
-                    )
-                  }}
-                </span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+                  {{ w.label }}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in RISK_ROWS" :key="row.key">
+                <th scope="row">{{ row.label }}</th>
+                <td
+                  v-for="w in RISK_WINDOWS"
+                  :key="w.key"
+                  class="detail-table__num"
+                >
+                  <span class="mgr-score-tt__risk-value">{{
+                    riskValueText(row.key, riskCell(row.key, w.key))
+                  }}</span>
+                  <span
+                    v-if="
+                      riskCell(row.key, w.key) &&
+                      rankText(
+                        riskCell(row.key, w.key)?.rank,
+                        riskCell(row.key, w.key)?.rank_total
+                      )
+                    "
+                    class="mgr-score-tt__risk-rank"
+                  >
+                    {{
+                      rankText(
+                        riskCell(row.key, w.key)?.rank,
+                        riskCell(row.key, w.key)?.rank_total
+                      )
+                    }}
+                  </span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
 
@@ -132,6 +134,13 @@ const perfItems = computed(() => {
 
 <style lang="scss" scoped>
 .mgr-score-tt {
+  /* 窄容器：业绩概览在上、风险表在下（原两栏布局里的上下顺序）。 */
+  &__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4) var(--space-6);
+  }
+
   &__perf {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
@@ -154,9 +163,9 @@ const perfItems = computed(() => {
     color: var(--text-primary);
   }
 
-  &__block + &__block {
-    margin-top: var(--space-4);
-  }
+  /* 块间距由 __grid 的 gap 统一给（两栏 / 一栏都靠它），故不再写
+     `&__block + &__block { margin-top }`——那样两栏时右侧标题会被顶下 16px，
+     与左侧标题错位。 */
 
   &__subtitle {
     margin: 0 0 var(--space-2);
@@ -192,6 +201,16 @@ const perfItems = computed(() => {
     font-size: var(--text-label);
     line-height: 1.6;
     color: var(--text-tertiary-ink);
+  }
+}
+
+/* 宽容器：业绩概览与风险表左右并排 —— 概览是 6 个短数字，风险表要横向空间
+   （每格「数值 + 名次」两行、共 4 列），故给表更大的轨道。
+   同 ManagerScoreRadar：本块必须写在基础规则之后，容器查询不改变特异性。 */
+@container mgr-score (min-width: 720px) {
+  .mgr-score-tt__grid {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: start;
   }
 }
 </style>
