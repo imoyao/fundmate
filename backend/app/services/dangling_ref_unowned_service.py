@@ -3,11 +3,9 @@
 
 ## 背景（真库 2026-11-15 实测，勿再推断）
 
-254 条流水 ``symbol`` 为空且 ``position_id IS NULL``，在界面上完全不可见：
-
-- 不进对账、不进域 F（``dangling_condition`` 要求 ``position_id IS NOT NULL``）；
-- 不进域 G（``orphan_ledger_service`` 要求 ``ledger_id IS NULL``）；
-- 不进「归置」（``orphan_coverage_service`` 只收 ``money_fund`` / ``reverse_repo``）。
+254 条流水 ``symbol`` 为空且 ``position_id IS NULL``，界面上完全不可见：不进对账、
+不进域 F（要求 ``position_id IS NOT NULL``）、不进域 G（要求 ``ledger_id IS NULL``）、
+不进「归置」（只收 ``money_fund`` / ``reverse_repo``）。
 
 其中 ``quantity != 0`` 的 10 条（9 笔基金卖出 + 1 笔转债兑付，``position_name`` 已填、
 ``asset_type`` 为 NULL、账本非空）意味着**历史卖出凭空消失**：持仓页份额、流水页
@@ -38,6 +36,7 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
+from app.core.txn_identity import transaction_identity
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.dangling_identity import (
@@ -142,16 +141,16 @@ def scan_unowned_flows(db: Session, family_id: int) -> dict:
     grouped = defaultdict(list)
     for t in rows:
         name_key = '' if t.symbol else (t.position_name or '').strip()
-        grouped[(t.ledger_id, t.symbol or '', name_key)].append(t)
+        # 身份键分组（D193），与 scan_dangling_refs 同一条键
+        grouped[(t.ledger_id, transaction_identity(t), name_key)].append(t)
 
     groups = []
-    for (ledger_id, symbol, _name_key), txns in grouped.items():
-        # 组取组内最早一条流水所属批次（组内按 created_at 升序），与域 F 同口径。
-        first_batch_id = txn_to_batch[txns[0].id]
+    for (ledger_id, _identity, _name_key), txns in grouped.items():
+        first_batch_id = txn_to_batch[txns[0].id]  # 组内最早一条流水所属批次
         groups.append(
             _build_group(
                 ledger_id,
-                symbol,
+                txns[0].symbol or '',
                 txns,
                 by_ledger.get(ledger_id, []),
                 first_batch_id,
