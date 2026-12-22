@@ -95,7 +95,7 @@ export function ignoreDiscrepancy(
   return http.post<
     ApiResponse<{ id: number; status: string; is_permanent: boolean }>,
     unknown
-  >(`/reconciliation/discrepancies/${id}/ignore/`, { data: payload });
+  >(`/api/reconciliation/discrepancies/${id}/ignore/`, { data: payload });
 }
 
 /**
@@ -110,7 +110,7 @@ export function undoIgnoreDiscrepancy(
 ): Promise<ApiResponse<{ id: number; status: string; restored: boolean }>> {
   return http.request<
     ApiResponse<{ id: number; status: string; restored: boolean }>
-  >("delete", `/reconciliation/discrepancies/${id}/ignore/`);
+  >("delete", `/api/reconciliation/discrepancies/${id}/ignore/`);
 }
 
 /** 就地补充/调整裁决请求（§5.4 / P2） */
@@ -313,7 +313,7 @@ export function ignoreGhostDuplicate(
   payload?: { reason?: string }
 ): Promise<ApiResponse<{ fingerprint: string; id: number }>> {
   return http.post<ApiResponse<{ fingerprint: string; id: number }>, unknown>(
-    `/reconciliation/ghost-duplicates/${fingerprint}/ignore/`,
+    `/api/reconciliation/ghost-duplicates/${fingerprint}/ignore/`,
     {
       data: payload ?? {}
     }
@@ -326,7 +326,7 @@ export function undoGhostDuplicateIgnoreById(
 ): Promise<ApiResponse<{ deleted: boolean }>> {
   return http.request<ApiResponse<{ deleted: boolean }>>(
     "delete",
-    `/reconciliation/ghost-duplicates/ignored/${ignoreId}/`
+    `/api/reconciliation/ghost-duplicates/ignored/${ignoreId}/`
   );
 }
 
@@ -336,7 +336,7 @@ export function undoGhostDuplicateIgnore(
 ): Promise<ApiResponse<{ deleted: boolean }>> {
   return http.request<ApiResponse<{ deleted: boolean }>>(
     "delete",
-    `/reconciliation/ghost-duplicates/${fingerprint}/ignore/`
+    `/api/reconciliation/ghost-duplicates/${fingerprint}/ignore/`
   );
 }
 
@@ -1630,7 +1630,7 @@ export function ignoreBondConversion(
   return http.post<
     ApiResponse<{ id: number; pair_key: string; created: boolean }>,
     unknown
-  >(`/reconciliation/bond-conversions/${bondTxnId}/${stockTxnId}/ignore/`, {
+  >(`/api/reconciliation/bond-conversions/${bondTxnId}/${stockTxnId}/ignore/`, {
     data: payload ?? {}
   });
 }
@@ -1641,7 +1641,7 @@ export function undoBondConversionIgnore(
 ): Promise<ApiResponse<{ deleted: boolean }>> {
   return http.request<ApiResponse<{ deleted: boolean }>>(
     "delete",
-    `/reconciliation/bond-conversions/ignored/${ignoreId}/`
+    `/api/reconciliation/bond-conversions/ignored/${ignoreId}/`
   );
 }
 

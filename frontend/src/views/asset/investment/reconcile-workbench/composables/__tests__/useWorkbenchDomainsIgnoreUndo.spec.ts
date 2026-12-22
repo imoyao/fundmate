@@ -152,4 +152,23 @@ describe("#3872 忽略差异的撤销入口", () => {
     expect(seen.success[0]).toContain("已不在忽略状态");
     expect(seen.success[0]).not.toContain("已撤销忽略");
   });
+
+  // #3932：第二种语义「以后都不提醒我」必须真的写 permanent:true，且提示与临时忽略不同
+  it("「以后都不提醒」写 permanent:true，提示也换成「以后不再提醒」", async () => {
+    api.ignoreDiscrepancy.mockResolvedValue({
+      data: { id: 7, status: "ignored", is_permanent: true }
+    });
+    const wb = useWorkbenchDomains();
+    await wb.handleIgnore(row(7), true);
+
+    expect(api.ignoreDiscrepancy).toHaveBeenCalledWith(7, { permanent: true });
+
+    const text = String(
+      (seen.toasts[0].message as { children?: unknown[] }).children?.[0]
+    );
+    expect(text).toContain("以后不再提醒");
+    expect(text).not.toContain("已忽略该差异");
+    // 永久也能撤销（后端撤销会把 is_permanent 一起解锁），撤销入口不能少
+    expect(undoClickOf(seen.toasts[0].message)).toBeTypeOf("function");
+  });
 });

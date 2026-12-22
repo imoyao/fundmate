@@ -83,7 +83,7 @@
       <p v-if="item.stateReason" class="recon-item-action__reason">
         {{ item.stateReason }}
       </p>
-      <div v-if="actions.length" class="recon-item-action__buttons">
+      <div v-if="actions.length || discRow" class="recon-item-action__buttons">
         <el-button
           v-for="(btn, i) in actions"
           :key="i"
@@ -93,6 +93,7 @@
         >
           {{ btn.label }}
         </el-button>
+        <ReconIgnoreAction v-if="discRow" @ignore="ignoreDisc" />
       </div>
       <p
         v-else-if="item.state === 'incomplete'"
@@ -144,6 +145,7 @@ import DanglingRefRemediationDialog from "./DanglingRefRemediationDialog.vue";
 import DanglingRefRebuildDialog from "./DanglingRefRebuildDialog.vue";
 import DanglingRefMislinkDialog from "./DanglingRefMislinkDialog.vue";
 import DanglingRefSettleClearedButton from "./DanglingRefSettleClearedButton.vue";
+import ReconIgnoreAction from "./ReconIgnoreAction.vue";
 
 defineOptions({ name: "ReconItemAction" });
 
@@ -152,7 +154,8 @@ const props = defineProps<{ item: ReconQueueItem }>();
 const emit = defineEmits<{
   supplement: [row: DiscrepancyItem];
   recompute: [row: DiscrepancyItem];
-  ignore: [row: DiscrepancyItem];
+  /** #3932：忽略分本期 / 以后都不提醒两种语义，第二个参数即是否永久 */
+  ignore: [row: DiscrepancyItem, permanent?: boolean];
   fixDangling: [group: DanglingRefGroup];
   eaccountCover: [row: ReconciliationItem];
   eaccountIgnore: [row: ReconciliationItem];
@@ -247,6 +250,11 @@ const discRow = computed<DiscrepancyItem | null>(() =>
     ? (props.item.payload as { row: DiscrepancyItem }).row
     : null
 );
+/** #3932：把「是否永久」透传给父级；行由这里持有，组件不碰写路径 */
+function ignoreDisc(permanent: boolean): void {
+  if (discRow.value) emit("ignore", discRow.value, permanent);
+}
+
 const discAction = computed(() =>
   discRow.value ? discActionOf(discRow.value) : null
 );
@@ -272,11 +280,9 @@ const actions = computed(() => {
             if (discActionEvent(action) === "recompute") emit("recompute", row);
             else emit("supplement", row);
           }
-        },
-        {
-          label: "忽略这条",
-          run: () => emit("ignore", row)
         }
+        // #3932：「忽略」不在这里作为普通按钮——它有本期/永久两种语义，
+        // 统一交给 ReconIgnoreAction（下拉 + 永久二次确认），见下方模板
       ];
     }
     case "eaccount":

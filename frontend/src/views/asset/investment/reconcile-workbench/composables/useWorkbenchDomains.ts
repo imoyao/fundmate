@@ -53,6 +53,7 @@ import {
   clearShareConfirmText,
   clearShareResultText
 } from "../utils/clearSharePayload";
+import { ignoredToastText } from "../utils/ignoreAction";
 import { ACTION_RISK_HINTS } from "../utils/reconLabels";
 
 /**
@@ -624,20 +625,25 @@ export function useWorkbenchDomains() {
   }
 
   /**
-   * 忽略一条差异（临时）。
+   * 忽略一条差异：`permanent=false` 是忽略本期（下期对账会自己回来），
+   * `true` 是「以后都不提醒我」（后端 `is_permanent` 逃生舱，下期 run 不覆盖）。
    *
    * #3872：提示里给「撤销」——同一工作台里「忽略重复组」早有撤销入口，普通差异却
    * 只能等下次对账自动恢复，误点一下就没法就地挽回。后端 `DELETE .../ignore/` 是
    * 忽略的逆操作（回到忽略前状态），这里复用 #3870 的轻量 toast 撤销模式。
+   * #3932：两种语义的后果差一个量级，提示文案必须分开（永久不能只说「已忽略」）。
    */
-  async function handleIgnore(row: DiscrepancyItem): Promise<void> {
+  async function handleIgnore(
+    row: DiscrepancyItem,
+    permanent = false
+  ): Promise<void> {
     try {
-      await ignoreDiscrepancy(row.id, { permanent: false });
+      await ignoreDiscrepancy(row.id, { permanent });
       ElMessage({
         type: "success",
         duration: 5000,
         message: h("span", { class: "ignored-toast" }, [
-          "已忽略该差异",
+          ignoredToastText(permanent),
           h(
             ElButton,
             {
