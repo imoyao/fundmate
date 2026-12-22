@@ -115,7 +115,7 @@ const perfItems = computed(() => {
     <div class="mgr-score-tt__block">
       <h4 class="mgr-score-tt__subtitle">风险指标（同类排名）</h4>
       <div class="mgr-score-tt__table-wrap">
-        <table class="mgr-score-tt__risk">
+        <table class="detail-table mgr-score-tt__risk">
           <thead>
             <tr>
               <th scope="col">指标</th>
@@ -123,7 +123,7 @@ const perfItems = computed(() => {
                 v-for="w in RISK_WINDOWS"
                 :key="w.key"
                 scope="col"
-                class="mgr-score-tt__risk-col"
+                class="detail-table__num"
               >
                 {{ w.label }}
               </th>
@@ -135,7 +135,7 @@ const perfItems = computed(() => {
               <td
                 v-for="w in RISK_WINDOWS"
                 :key="w.key"
-                class="mgr-score-tt__risk-col"
+                class="detail-table__num"
               >
                 <span class="mgr-score-tt__risk-value">{{
                   riskValueText(row.key, riskCell(row.key, w.key))
@@ -226,22 +226,6 @@ const perfItems = computed(() => {
   }
 
   &__risk {
-    width: 100%;
-    font-size: var(--text-label);
-    border-collapse: collapse;
-
-    th,
-    td {
-      padding: 6px 8px;
-      text-align: left;
-      border-bottom: 1px solid var(--border-light);
-    }
-
-    thead th {
-      font-weight: 500;
-      color: var(--text-tertiary-ink);
-    }
-
     tbody th {
       font-weight: 500;
       color: var(--text-secondary);
@@ -249,12 +233,7 @@ const perfItems = computed(() => {
     }
   }
 
-  &__risk-col {
-    text-align: right !important;
-  }
-
   &__risk-value {
-    font-variant-numeric: tabular-nums;
     color: var(--text-primary);
   }
 
