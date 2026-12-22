@@ -563,3 +563,26 @@ badge 默认空串 / 元信息行渲染 / 组件不自算）、
   `backend/tests/domains/test_notifications_api.py`（只数自选提醒、折叠 / 过期 / 已读 / 家庭隔离、
   两处端点都带字段）；
 - 原 `alertCenterWiring.spec.ts` / `notificationPushWiring.spec.ts` 的入口断言随 IA 更新。
+
+## 17. 提醒与自选解耦：池外标的直接设提醒（2026-12-22，源 CNB #1877）
+
+> 用户原话：「现在添加预警……去全市场里面去添加预警的时候，它又提示你不在自选里面。
+> 实际上我们现在的代码里面已经把这个限制放开了，就是说没有加入到自选里面的话，
+> 也可以设置……这个提醒和自选是两回事。」
+
+写路径（`POST /api/alerts/` 按业务键建规则）与读 / 扫描路径
+（`collect_targets` 并上「仅规则」业务键，源 CNB #1879）都已解耦，**前端那两句阻断式
+文案是最后一处遗留**：
+
+| 位置 | 之前 | 现在 |
+|---|---|---|
+| `index.vue` `onAddTargets` | 「所选标的还不在自选 / 持仓里，请先加入后再从本页设提醒」 | 池外标的照样进抽屉；无行情品类（经理 / 投顾组合 / 指数）跳过并说一句 |
+| `AddAlertDialog.vue` 全市场页签 | 行副信息「加入自选并设置」+ 提示「需先加入后再从本页设阈值」 | 「可直接设提醒」；无行情品类从结果里滤掉 |
+| 池外行数据 | 没有行 ⇒ 没有抽屉可开 | `syntheticRow` 造一条合成行（`source='alert'`、`quote` 全 null 不拿 0 兜底） |
+
+口径：**提醒与自选是两件事**。自选是「我要盯的标的」的收藏，提醒是「这个价格/幅度越线
+告诉我」的规则；规则挂业务键，保存后 `load()` 用后端真实行替换合成行。
+
+判据：`frontend/src/views/asset/alert-center/__tests__/alertCenterWiring.spec.ts`
+（页面无阻断文案 / 全市场页签无「加入自选并设置」/ `supportsAlert` 与后端同口径）；
+后端 `backend/tests/domains/test_asset_alerts.py::test_rule_only_target_is_listed_and_scanned`。
