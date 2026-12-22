@@ -51,6 +51,8 @@ export interface PresetApplyResult {
   appliedItems: number;
   failedItems: number;
   quotaHit: boolean;
+  /** 因「该标的该类型已有规则」而跳过的条数（只补空缺、不覆盖用户自设规则） */
+  skippedRules: number;
 }
 
 export function useAlertCenter() {
@@ -285,7 +287,13 @@ export function useAlertCenter() {
     }
   }
 
-  /** 套用预设模板：按行 key 解析标的，逐条按业务键 upsert；超配额即停并如实报告 */
+  /**
+   * 套用预设模板（源 CNB #1877：**只补空缺、不覆盖**）。
+   *
+   * `upsertAlert` 是覆盖式写入（会改掉用户自己设的阈值、还清 `last_triggered_at`），
+   * 故这里先在本地判一次：该标的该类型**已有规则**（含停用 / 已触发）就跳过，
+   * 只给缺的那些类型建规则。用户那句「自定义规则不该被模板覆盖」照此落地。
+   */
   async function applyPreset(
     keys: string[],
     presetRules: AlertPresetRule[],
@@ -294,7 +302,8 @@ export function useAlertCenter() {
     const result: PresetApplyResult = {
       appliedItems: 0,
       failedItems: 0,
-      quotaHit: false
+      quotaHit: false,
+      skippedRules: 0
     };
     if (!keys.length) return result;
     const byKey = new Map(rows.value.map(row => [row.item.key, row]));
@@ -307,7 +316,13 @@ export function useAlertCenter() {
           continue;
         }
         let itemOk = true;
+        let wrote = 0;
         for (const rule of presetRules) {
+          // 只补空缺：已有同类规则（含停用 / 已触发）一律跳过，不覆盖用户自设的阈值
+          if (row.rules.some(r => r.alert_type === rule.alertType)) {
+            result.skippedRules += 1;
+            continue;
+          }
           try {
             await upsertAlert({
               symbol: row.item.symbol,
@@ -318,6 +333,7 @@ export function useAlertCenter() {
               threshold_value: rule.threshold,
               is_active: true
             });
+            wrote += 1;
           } catch (err) {
             const e = err as {
               response?: { status?: number; data?: { error_code?: number } };
@@ -332,8 +348,9 @@ export function useAlertCenter() {
             break;
           }
         }
-        if (itemOk) result.appliedItems += 1;
-        else result.failedItems += 1;
+        // 一条也没写（全被跳过）的标的不算「已套用」——否则消息会说「已为 N 只套用」
+        if (itemOk && wrote > 0) result.appliedItems += 1;
+        else if (!itemOk) result.failedItems += 1;
         if (result.quotaHit) break;
       }
       await load();
@@ -345,6 +362,14 @@ export function useAlertCenter() {
       } else if (result.failedItems > 0) {
         ElMessage.warning(
           `「${label}」模板已套用 ${result.appliedItems} 只，${result.failedItems} 只失败`
+        );
+      } else if (result.appliedItems === 0 && result.skippedRules > 0) {
+        ElMessage.info(
+          `所选标的的同类规则都已存在，已跳过 ${result.skippedRules} 条（不覆盖你设过的阈值）`
+        );
+      } else if (result.skippedRules > 0) {
+        ElMessage.success(
+          `已为 ${result.appliedItems} 只标的套用「${label}」模板（跳过 ${result.skippedRules} 条你已设过的规则）`
         );
       } else {
         ElMessage.success(

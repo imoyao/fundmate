@@ -18,6 +18,7 @@ import {
   presetPreselectedIds,
   presetRulesValid,
   presetRuleSummary,
+  presetSkippedRuleCount,
   presetTemplateOf,
   quotaBlocksAdd,
   quotaView,
@@ -685,6 +686,26 @@ describe("预设模板（股票类 / 混合类 / 债券类）", () => {
         template
       )
     ).toBe(5);
+  });
+
+  it("presetSkippedRuleCount：已有同类规则的会被跳过（只补空缺）", () => {
+    const rows = [
+      {
+        item: { key: "k1" },
+        rules: [rule("CHANGE_PCT", 5), rule("DRAWDOWN", 10, false)]
+      },
+      { item: { key: "k2" }, rules: [] }
+    ];
+    const template = ALERT_PRESET_TEMPLATES.mixed;
+    expect(presetSkippedRuleCount(rows, ["k1"], template)).toBe(2);
+    expect(presetSkippedRuleCount(rows, ["k2"], template)).toBe(0);
+    expect(presetSkippedRuleCount(rows, ["k1", "k2"], template)).toBe(2);
+    // 新增数 + 跳过数 = 模板规则数 × 选中标的数（一个不漏、不重复）
+    const keys = ["k1", "k2"];
+    expect(
+      presetNewRuleCount(rows, keys, template) +
+        presetSkippedRuleCount(rows, keys, template)
+    ).toBe(template.rules.length * keys.length);
   });
 
   it("presetPreselectedIds 按模板分类预选同类标的", () => {
