@@ -160,9 +160,7 @@ const amounts = computed<MetricCell[]>(() => {
 const footnote = computed(() => {
   const b = behavior.value;
   if (!b) return "";
-  const parts = [
-    "账户级口径 · 基于你自己的持仓与流水 · 盈亏按 FIFO 配对自算并扣买卖双边手续费"
-  ];
+  const parts = ["账户级口径 · 基于你的流水 · FIFO 配对自算（已扣双边费）"];
   parts.push(`平仓样本 ${b.closed_count} 笔`);
   if (b.unmatched_sell_count > 0) {
     parts.push(`${b.unmatched_sell_count} 笔未配对卖出已诚实排除`);
