@@ -1,140 +1,135 @@
 <!--
-  消息中心 · /notifications（docs/design/notifications-ia.md §7.3 / §13）
+  消息中心 · 「消息」面板（docs/design/notifications-ia.md §7.3 / §13 / §14）
 
-  统一 shell 的「消息」页签：单栏列表页，**没有右侧详情面板**——一条消息的详情
-  就是它自己的落地页（策略配置 / 对账中心 / 自选），再排一次版只是多一层。
+  2026-12-22（源 CNB #1877）：**不再自带页头与页签**——三块面板由
+  `views/notifications/hub.vue` 单路由壳统一渲染（各挂一次 shell 会在同一页出现三个页头）。
+  主操作「全部已读」用 `<Teleport>` 挂进壳的页头操作槽，且只在激活时占位。
+
+  单栏列表页，**没有右侧详情面板**——一条消息的详情就是它自己的落地页
+  （策略配置 / 对账中心 / 自选），再排一次版只是多一层。
   它存在的理由：浮层只放得下 6 条、归档要有地方查、落地页返回要有稳定 URL。
 -->
 <template>
   <div class="notice-page">
-    <NotificationHubShell
-      subtitle="待办、提醒与归档都在这里；点一条直接去它的现场。"
+    <Teleport
+      v-if="hubActive && readableCount > 0"
+      :to="`#${HUB_ACTION_SLOT_ID}`"
+      defer
     >
-      <template #action>
-        <el-button
-          v-if="readableCount > 0"
-          class="notice-page__action"
-          @click="onReadAll"
-        >
-          <IconifyIconOffline
-            icon="ep:finished"
-            class="mr-1"
-            aria-hidden="true"
-          />
-          {{ readAllLabel }}
-        </el-button>
-      </template>
-
-      <div class="notice-page__body">
-        <NotificationSignalBlock class="notice-page__signals" />
-
-        <div class="notice-page__segments">
-          <SegmentedControl
-            v-model="activeKey"
-            :options="segmentOptions"
-            block
-          />
-        </div>
-
-        <NoticeArchiveBar
-          v-if="activeKey === 'archive' && archiveCount > 0"
-          :count="archiveCount"
-          :loading="clearingArchive"
-          @clear="onClearArchive"
+      <el-button class="notice-page__action" @click="onReadAll">
+        <IconifyIconOffline
+          icon="ep:finished"
+          class="mr-1"
+          aria-hidden="true"
         />
+        {{ readAllLabel }}
+      </el-button>
+    </Teleport>
 
-        <p v-if="loading" class="notice-page__state" role="status">
-          消息加载中…
-        </p>
-        <div v-else-if="error" class="notice-page__state" role="alert">
-          <span>暂时无法加载消息</span>
-          <el-button class="notice-page__action" @click="fetchList">
-            重试
-          </el-button>
-        </div>
-        <template v-else>
-          <ul v-if="visible.length" class="notice-list">
-            <li
-              v-for="item in visible"
-              :id="`notice-row-${item.id}`"
-              :key="item.id"
-              class="notice-row"
-              :class="{ 'is-focus': item.id === focusId }"
-              role="button"
-              tabindex="0"
-              :title="item.actionLabel"
-              @click="onOpen(item)"
-              @keydown.enter.self.prevent="onOpen(item)"
-            >
-              <span
-                class="notice-row__dot"
-                :class="[`is-${item.kind}`, { 'is-hidden': item.isRead }]"
-                aria-hidden="true"
-              />
-              <div class="notice-row__main">
-                <div class="notice-row__head">
-                  <p
-                    class="notice-row__title"
-                    :class="{ 'is-read': item.isRead }"
-                  >
-                    {{ item.title }}
-                  </p>
-                  <span v-if="item.collapseCount > 1" class="notice-row__fold">
-                    已折叠 {{ item.collapseCount }} 次
-                  </span>
-                </div>
-                <p v-if="item.description" class="notice-row__preview">
-                  {{ item.description }}
-                </p>
-              </div>
-              <div class="notice-row__side">
-                <span class="notice-row__time">{{ item.shortTime }}</span>
-                <!-- 待办不给「已读」：点开只是去了现场，事情还没做完。 -->
-                <button
-                  v-if="!item.isRead && item.kind === 'fyi'"
-                  type="button"
-                  class="notice-row__read"
-                  title="标为已读"
-                  aria-label="标为已读"
-                  @click.stop="markRead(item)"
-                >
-                  <IconifyIconOffline :icon="CheckIcon" />
-                  <span>标为已读</span>
-                </button>
-                <button
-                  v-if="item.kind === 'fyi'"
-                  type="button"
-                  class="notice-row__read notice-row__del"
-                  title="删除消息"
-                  aria-label="删除消息"
-                  @click.stop="startDelete(item)"
-                >
-                  <IconifyIconOffline :icon="DeleteIcon" />
-                  <span>删除</span>
-                </button>
-              </div>
-              <NoticeDeleteConfirm
-                v-if="pendingDeleteId === item.id"
-                v-model:checked="deleteRuleChecked"
-                :item="item"
-                :busy="deletingId === item.id"
-                @cancel="cancelDelete"
-                @confirm="onConfirmDelete(item)"
-              />
-            </li>
-          </ul>
-          <p v-else class="notice-page__state">
-            {{ activeSegment.emptyText }}
-          </p>
-        </template>
+    <div class="notice-page__body">
+      <NotificationSignalBlock class="notice-page__signals" />
+
+      <div class="notice-page__segments">
+        <SegmentedControl v-model="activeKey" :options="segmentOptions" block />
       </div>
-    </NotificationHubShell>
+
+      <NoticeArchiveBar
+        v-if="activeKey === 'archive' && archiveCount > 0"
+        :count="archiveCount"
+        :loading="clearingArchive"
+        @clear="onClearArchive"
+      />
+
+      <p v-if="loading" class="notice-page__state" role="status">消息加载中…</p>
+      <div v-else-if="error" class="notice-page__state" role="alert">
+        <span>暂时无法加载消息</span>
+        <el-button class="notice-page__action" @click="fetchList">
+          重试
+        </el-button>
+      </div>
+      <template v-else>
+        <ul v-if="visible.length" class="notice-list">
+          <li
+            v-for="item in visible"
+            :id="`notice-row-${item.id}`"
+            :key="item.id"
+            class="notice-row"
+            :class="{ 'is-focus': item.id === focusId }"
+            role="button"
+            tabindex="0"
+            :title="item.actionLabel"
+            @click="onOpen(item)"
+            @keydown.enter.self.prevent="onOpen(item)"
+          >
+            <span
+              class="notice-row__dot"
+              :class="[`is-${item.kind}`, { 'is-hidden': item.isRead }]"
+              aria-hidden="true"
+            />
+            <div class="notice-row__main">
+              <div class="notice-row__head">
+                <p
+                  class="notice-row__title"
+                  :class="{ 'is-read': item.isRead }"
+                >
+                  {{ item.title }}
+                </p>
+                <span v-if="item.collapseCount > 1" class="notice-row__fold">
+                  已折叠 {{ item.collapseCount }} 次
+                </span>
+              </div>
+              <p v-if="item.description" class="notice-row__preview">
+                {{ item.description }}
+              </p>
+            </div>
+            <div class="notice-row__side">
+              <span class="notice-row__time">{{ item.shortTime }}</span>
+              <!-- 待办不给「已读」：点开只是去了现场，事情还没做完。 -->
+              <button
+                v-if="!item.isRead && item.kind === 'fyi'"
+                type="button"
+                class="notice-row__read"
+                title="标为已读"
+                aria-label="标为已读"
+                @click.stop="markRead(item)"
+              >
+                <IconifyIconOffline :icon="CheckIcon" />
+                <span>标为已读</span>
+              </button>
+              <button
+                v-if="item.kind === 'fyi'"
+                type="button"
+                class="notice-row__read notice-row__del"
+                title="删除消息"
+                aria-label="删除消息"
+                @click.stop="startDelete(item)"
+              >
+                <IconifyIconOffline :icon="DeleteIcon" />
+                <span>删除</span>
+              </button>
+            </div>
+            <NoticeDeleteConfirm
+              v-if="pendingDeleteId === item.id"
+              v-model:checked="deleteRuleChecked"
+              :item="item"
+              :busy="deletingId === item.id"
+              @cancel="cancelDelete"
+              @confirm="onConfirmDelete(item)"
+            />
+          </li>
+        </ul>
+        <p v-else class="notice-page__state">
+          {{ activeSegment.emptyText }}
+        </p>
+      </template>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
-import NotificationHubShell from "@/components/NotificationHubShell/index.vue";
+import { HUB_ACTION_SLOT_ID } from "@/components/NotificationHubShell/hubTabs";
+import { useHubPanelActive } from "@/components/NotificationHubShell/hubPanel";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import CheckIcon from "~icons/ep/check";
 import DeleteIcon from "~icons/ep/delete";
@@ -144,6 +139,9 @@ import NoticeArchiveBar from "./components/NoticeArchiveBar.vue";
 import NoticeDeleteConfirm from "./components/NoticeDeleteConfirm.vue";
 
 defineOptions({ name: "Notifications" });
+
+/** 只有激活的那一页才往页头操作槽挂按钮（Teleport 内容不继承外层 `v-show`） */
+const hubActive = useHubPanelActive("messages");
 
 const {
   loading,
@@ -172,25 +170,11 @@ const {
 </script>
 
 <style lang="scss" scoped>
-@use "@/style/breakpoints" as bp;
-
+/* 列宽由单路由壳`.notify-hub__body`统一承担（--layout-content-width 一档），
+   本面板不再自写 max-width —— 三页此前各写 720 / 900 / 1400，点页签时页头
+   左右边缘跟着跳。 */
 .notice-page {
-  max-width: 720px;
   min-height: 100%;
-  padding-top: var(--space-5);
-  margin: 0 auto;
-
-  /* 与 PageHeaderBar 的窄屏内边距（--space-compact）对齐，避免窄屏左缘错开 */
-  @include bp.below("md") {
-    &__body {
-      padding-right: var(--space-compact);
-      padding-left: var(--space-compact);
-    }
-  }
-
-  &__body {
-    padding: var(--space-4) var(--space-standard) var(--space-12);
-  }
 
   &__signals {
     margin-bottom: var(--space-3);

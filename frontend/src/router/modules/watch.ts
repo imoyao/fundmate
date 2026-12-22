@@ -94,20 +94,24 @@ const WatchRouteConfig = {
       }
     },
     {
-      // 提醒规则（源 CNB #1684；2026-12-19 并入消息中心统一 shell §13）：
-      // 一页看全 + 批量改「到价 / 单日跌幅 / 回撤」。
-      // 此前家庭默认藏在某只标的抽屉里、要走到一只标的才能改全局；这里补上统一入口。
-      // 入口走自选页头部右侧「提醒中心」按钮与消息中心页签，不进侧边栏——
-      // `routeRankGuard.spec.ts` 把侧边栏可见项逐个钉死，加菜单会红。
+      // 提醒规则（源 CNB #1684；2026-12-19 并入消息中心统一 shell §13；
+      // 2026-12-22 §14 单路由页签，源 CNB #1877）。
+      // 面板已并进 `/notifications`（组件内页签），本地址保留为 **redirect**：
+      // 它是外部书签与站内入口（自选页「提醒中心」按钮 / 速览抽屉）的落点，删掉等于 404。
+      // 带 `?tab=alerts` 入站寻址 ⇒ 落到「提醒规则」那一页（`?tab=` 只读不写）。
       path: "/asset/alert-center",
+      // router-orphan-allow: 纯重定向历史别名，站内零入链是设计使然（面板已并入
+      // /notifications 单路由）；它存在的唯一目的是承接旧书签与既有跳转。
       name: "AssetAlertCenter",
-      component: () => import("@/views/asset/alert-center/index.vue"),
+      redirect: to => ({
+        path: "/notifications",
+        query: { ...to.query, tab: "alerts" }
+      }),
       meta: {
         title: "提醒规则",
         icon: "ep:bell",
         rank: 205,
-        showLink: false,
-        keepAlive: true
+        showLink: false
       }
     }
   ]

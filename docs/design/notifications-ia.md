@@ -564,34 +564,57 @@ badge 默认空串 / 元信息行渲染 / 组件不自算）、
   两处端点都带字段）；
 - 原 `alertCenterWiring.spec.ts` / `notificationPushWiring.spec.ts` 的入口断言随 IA 更新。
 
-## 15. 规则设置改抽屉 + 字段共享（2026-12-22，源 CNB #1877）
+## 14. 单路由页签 + 统一内容列（2026-12-22，源 CNB #1877）
 
-> 用户原话：「设置这块，点击设置之后，它现在是一个下拉去配置的……这里面内容不多的话，
-> 我们完全可以把这个做成一个抽屉」「每一个页面有自己的一套，我其实也不是很满意」。
+> 用户 2026-12-22 原话：「现在三个不同的路由……点一下要跳转的话，给用户的体验好像
+> 并不是很好，每一次去点击之后，页面相当于整个会刷新」「有的太宽，有的太窄，
+> 就不太统一」。
 
-### 15.1 为什么是抽屉而不是内联展开
+### 14.1 为什么「切页签像整页刷新」（根因，不是观感）
 
-规则表单有 **7 类阈值**（到价×2 / 单日跌幅 / 单日涨幅 / 回撤 / 持有收益率×2，后者带步进）。
-内联展开会把一张卡撑到 400px+ 高，列表就扫不动了；抽屉让列表保持稳定，且与自选速览抽屉
-（`ProductDrawer`）同一套容器语言：右侧、`destroy-on-close`、关闭入口只留右上角 ×。
-宽度 **560px** 是「字段组」档（`--drawer-width` 720px 留给带表格的详情抽屉）。
+布局层 `layout/components/lay-content/index.vue` 用 **`route.fullPath`** 作
+`<component :key>`。三条独立路由 ⇒ 切页签就是换路由 ⇒ 组件销毁重建 ⇒
+三页各自的 `load()` / `loadHistory()` / `getUnreadCount()` 全部重跑一遍。
+壳没变，但页面会闪一下、滚动位置丢失。
 
-抽屉头给「产品名 + 编码 + 现价锚点 + 第 N / M 只」；`添加预警` 多选确认后选中的标的排成
-**待设队列**，保存成功自动切下一只（`nextInQueue`），逐只设完不用回列表翻。
+⇒ **单路由 `/notifications`** + 组件内页签（`views/notifications/hub.vue`）：
+面板首次进入才挂载，之后用 `v-show` 切换。
 
-### 15.2 字段呈现只有一份
+### 14.2 三条硬边界（每条都踩过）
 
-三套表单曾各写一套（提醒规则页内联 `AlertRuleEditor` / 自选速览抽屉
-`QuickViewAlertSection` / 已删掉的 `AlertSettingsDialog`），字段**漂了**：
-后两处缺单日涨幅、`AlertSettingsDialog` 只有 CHANGE_PCT + DRAWDOWN。
-现在字段、标签、步进、禁用条件只在 `components/AlertRuleFields.vue` 写一遍，
-三处都用它（`AlertRuleEditor` 只剩「组表单 → 渲染字段 → 转发保存」）。
-**家庭默认设置不再有第二份表单**：它只有「提醒规则」面板的默认设置卡一处入口。
+1. **页签切换不写回 URL**：`router.replace({ query })` 同样会改 `fullPath`
+   ⇒ 组件重建，等于把坑搬了个位置（同 `views/asset/inventory/index.vue` 的结论）。
+   `?tab=` **只作入站寻址**（旧路由 redirect / 分享链接），页内切换只改组件状态。
+2. **旧地址保留为 redirect，不是删掉**：`/asset/alert-center` 与
+   `/settings/notifications` 是外部书签与站内入口（自选页「提醒中心」按钮、
+   速览抽屉）的落点，删掉就是 404。redirect 函数把原 query 原样带走（
+   `{ ...to.query, tab }`）——丢 query 会静默退回别的面板。
+3. **面板不再自带 shell**：三块面板各挂一次 `NotificationHubShell` 会在同一页
+   渲出三个页头。面板只渲染内容；主操作（「全部已读 N」/「添加预警」）用
+   `<Teleport :to="'#' + HUB_ACTION_SLOT_ID" defer>` 挂进壳的页头操作槽，
+   并用 `useHubPanelActive(...)` 自判激活态（Teleport 内容不继承外层 `v-show`）。
 
-### 15.3 判据
+### 14.3 内容列统一
 
+三页此前各写一档：消息 `720px` / 通知设置 `900px` / 提醒规则 `--layout-content-width`
+（1400）。切页签时 `PageHeaderBar` 的左右边缘跟着跳。
+现在**由壳上写一次** `max-width: var(--layout-content-width)` + `padding: 0 var(--space-standard)`
+（`views/notifications/hub.vue` 的 `.notify-hub__body`），面板不再自写宽度。
+规范依据：`frontend/design.md`「容器宽度单一来源」（`--layout-content-width`）。
+
+### 14.4 切面板的未保存守卫（单路由带来的新缺口）
+
+切页签不再是路由导航 ⇒ 面板里的 `onBeforeRouteLeave`（#1880 的「默认设置改了没保存
+要问一句」）在切页签这条路上**整条失效**。
+⇒ 壳提供 `provideHubPanelGuard`（`components/NotificationHubShell/hubLeaveGuard.ts`），
+提醒规则面板登记 `confirmDiscard`；用户点「留在这里」时**不切换**（不是切了再问）。
+
+### 14.5 判据
+
+- `frontend/src/views/notifications/__tests__/notificationHubWiring.spec.ts`
+  （单路由挂 hub / 三面板都不自带 shell / `v-show` + 首次挂载门 / **不写回 URL** /
+  redirect 原样带 query / Teleport 进操作槽 / 内容列一档）；
 - `frontend/src/views/asset/alert-center/__tests__/alertCenterWiring.spec.ts`
-  （行卡不内联展开 / 点设置开抽屉 / 抽屉形态 / 三处共享 `AlertRuleFields` /
-  速览抽屉不再有第二份 `el-input-number` 与 `AlertSettingsDialog`）；
-- `pnpm -C frontend exec vitest run src/views/asset/alert-center`；
-- 页面规模门禁：`node scripts/check_vue_size.mjs --threshold 400 --mode fail`（≤400 行）。
+  （旧地址 redirect / 面板由 hub 挂载 / 「添加预警」走 Teleport）；
+- 路由守卫：`node scripts/check_router_links.mjs`（三条旧地址都在路由表里，非死链）；
+- `pnpm -C frontend exec vitest run src/views/notifications src/views/asset/alert-center src/router/__tests__`。

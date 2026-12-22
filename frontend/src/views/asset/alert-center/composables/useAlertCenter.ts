@@ -26,7 +26,8 @@ import {
   presetTemplateOf,
   type AlertListFilter,
   type AlertPresetCategory,
-  type AlertPresetRule
+  type AlertPresetRule,
+  type AlertRuleDraft
 } from "../alertCenterModel";
 
 /** 提醒配额超限的业务错误码（后端 `quota.ALERT_QUOTA_EXCEEDED_CODE`） */

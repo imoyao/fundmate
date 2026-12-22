@@ -216,9 +216,22 @@
        刻意不渲染 mock 占位（设计 §10「不用 mock / 演示数据占位」）。 -->
   <slot name="sections" />
 
+  <!-- 可转债条款博弈（#1875）：「条款与强赎」卡 + 「下修历史」表，仅可转债品类渲染。
+       数据一次来自 `bond-profile` 端点（条款快照 + 下修历史 rows + 区间行情）。
+       门控在容器内：无数据时两张卡都不渲染（不留空框、不影响其余区块）。
+       位置在「深度分析 / 更多数据」之前——本地条款数据是这只债的**本体**，
+       外链是它的补位（#1971 一期只做外链，是因为当时下修历史没有出口）。 -->
+  <ProductBondSections
+    v-if="product.asset_type === 'bond'"
+    id="nav-bond-clause"
+    :symbol="product.symbol"
+  />
+
   <!-- 可转债深度分析（#1971）：一期只做集思录外链，不做内部详情区块。
        设计 §6/§10 拍板：本地条款已含到期收益与正股 PB（#1400 / #2575），但下修历史 /
-       下修进度仍缺，与其用残缺数据做一个「看起来完整」的页面，不如交给集思录。 -->
+       下修进度仍缺，与其用残缺数据做一个「看起来完整」的页面，不如交给集思录。
+       #1875 起「条款与强赎」「下修历史」已有本地区块，本卡仍保留——盘口 / 成交明细 /
+       逐日条款曲线这类深度行情外包给集思录（issue 边界：不做全量行情终端）。 -->
   <BondExternalLinkCard
     v-if="product.asset_type === 'bond'"
     id="nav-bond"
@@ -238,6 +251,7 @@
 
 <script setup lang="ts">
 import BondExternalLinkCard from "@/components/BondExternalLinkCard/index.vue";
+import ProductBondSections from "./ProductBondSections.vue";
 import type { ProductResolveResult } from "@/api/products";
 import AdvisorOverview from "./advisorSection/AdvisorOverview.vue";
 import ProductAdvisorSection from "./ProductAdvisorSection.vue";
