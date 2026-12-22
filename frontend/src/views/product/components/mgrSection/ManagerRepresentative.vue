@@ -3,7 +3,11 @@ import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { productRoute } from "@/utils/productIdentity";
 import type { ManagerRepresentative } from "@/api/products";
-import { REPRESENTATIVE_TIP, representativeAnnualizedText } from "./mgrModel";
+import {
+  REPRESENTATIVE_TIP,
+  representativeAnnualizedText,
+  representativeTip
+} from "./mgrModel";
 
 /**
  * 经理代表作（#1864 · owner 2026-12-21 拍板口径）。
@@ -34,14 +38,15 @@ const tenureText = computed(() => {
   return years >= 1 ? `任期 ${years} 年` : `任期 ${days} 天`;
 });
 
-/** 悬停提示：用后端下发的 basis 原文（口径只一处实现），缺失时退回前端短句 */
-const tip = computed(() => props.representative?.basis || REPRESENTATIVE_TIP);
+/** 悬停提示：术语「代表作」+ 后端下发的 basis 原文（口径只一处实现），缺失时退回前端短句。 */
+const tip = computed(() =>
+  representativeTip(props.representative?.basis || REPRESENTATIVE_TIP)
+);
 </script>
 
 <template>
   <section v-if="representative" class="mgr-section__representative">
     <h4 class="mgr-section__subtitle mgr-section__reptitle">
-      代表作
       <el-tooltip :content="tip" placement="top" :trigger="['hover', 'focus']">
         <span
           class="mgr-section__rep-tip"
