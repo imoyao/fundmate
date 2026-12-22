@@ -6,7 +6,6 @@
 
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date
 from decimal import Decimal
 from typing import Any, Callable, Dict, List, Optional
@@ -118,7 +117,13 @@ class FundService(FundAdvisorPayloadMixin):
 
     @staticmethod
     def get_fund_nav_map(db: Session, symbols: List[str], target_date: date) -> Dict[str, Decimal]:
-        """批量获取基金单位净值，优先库内，缺失时实时拉取并持久化"""
+        """批量获取基金单位净值：库内**精确**命中优先，缺失时走统一解析链并落库。
+
+        口径是 `exact`（本方法的调用方按指定日期对账，见 `/api/funds/nav/` 与导入对账），
+        不在这里做「≤date 回落」——那会把邻近交易日的净值当成当天的，
+        属于调用方该显式选择的口径（占位 / 排查走 `resolve_nav_payload_batch` 的
+        `at_or_before`）。
+        """
         nav_records = (
             db.query(DailyWorth.fund_code, DailyWorth.unit_nav)
             .filter(DailyWorth.fund_code.in_(symbols), DailyWorth.date == target_date)
@@ -130,22 +135,11 @@ class FundService(FundAdvisorPayloadMixin):
         if not missing:
             return nav_map
 
-        logger.info(f'数据库净值缺失，实时拉取: {missing}')
-        fetched: Dict[str, Decimal] = {}
-        with ThreadPoolExecutor(max_workers=5) as executor:
-            futures = {executor.submit(FundService._fetch_one_nav, code, target_date): code for code in missing}
-            for future in as_completed(futures):
-                code = futures[future]
-                try:
-                    val = future.result()
-                    if val and val > 0:
-                        fetched[code] = val
-                except Exception as e:
-                    logger.warning(f'实时拉取 {code} 净值失败: {e}')
+        logger.info(f'数据库净值缺失，走统一解析链: {missing}')
+        from app.services.fund_nav_resolve import EXACT, resolve_unit_nav_batch  # noqa: PLC0415
 
-        if fetched:
-            FundService._persist_navs(fetched, target_date)
-        nav_map.update(fetched)
+        hits = resolve_unit_nav_batch(db, missing, target_date, mode=EXACT, persist=True)
+        nav_map.update({code: Decimal(str(resolved.unit_nav)) for code, resolved in hits.items()})
         return nav_map
 
     # ─── 基金搜索 ─────────────────────────────────

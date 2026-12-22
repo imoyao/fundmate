@@ -187,7 +187,7 @@ export async function fillNavForRows(rows: PreviewRow[]): Promise<void> {
 
   for (const [date, symbols] of Object.entries(dateGroups)) {
     try {
-      // 经 useNavCache：本地缓存优先，未命中再 JSONP 直连（#1133）
+      // 经 useNavCache：本地缓存优先，未命中走后端统一解析（精确日期口径）
       const navMap = await navCache.getNavs(symbols, date);
 
       needed.forEach(row => {

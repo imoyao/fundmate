@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from apiflask import APIBlueprint
 from flask import jsonify, request
@@ -6,8 +6,8 @@ from flask import jsonify, request
 from app.core.auth import get_family_id
 from app.core.database import get_db
 from app.core.validation import parse_body
-from app.domains.funds.schemas import FundNavRequest
-from app.services.fund_nav_resolve import resolve_nav_payload
+from app.domains.funds.schemas import FundNavRequest, FundNavResolveRequest
+from app.services.fund_nav_resolve import resolve_nav_payload, resolve_nav_payload_batch
 from app.services.fund_service import FundService
 from app.services.fund_style_service import get_fund_style_box, get_fund_style_history, portfolio_style_exposure
 from app.services.similar_fund_service import get_similar_funds
@@ -52,6 +52,30 @@ def search_managers():
         mgrs = db.query(Manager).filter(Manager.name.ilike(f'%{q}%')).limit(20).all()
         result = [{'code': m.mgr_code, 'name': m.name, 'type': m.mgr_type} for m in mgrs]
     return jsonify({'data': result, 'message': 'ok'})
+
+
+@bp.post('/nav/resolve/')
+def resolve_fund_nav_batch():
+    """批量净值解析：库内（精确 / ≤date）→ 东财窗口 → 新浪最新，一次调用覆盖整批。
+
+    导入预览、记账、净值排查共用这一个入口（此前三条链路各自直连东财 JSONP，
+    无法限流也无法落库）。取不到的代码不出现在结果里——**不编价格**。
+    载荷组装在 `services/fund_nav_resolve.resolve_nav_payload_batch`，视图只做 HTTP 编排。
+    """
+    json_data: FundNavResolveRequest = parse_body(FundNavResolveRequest)
+    target = json_data.target_date or date.today()
+    with get_db() as db:
+        try:
+            payload = resolve_nav_payload_batch(
+                db,
+                json_data.symbols,
+                target,
+                mode=json_data.mode,
+                window_days=json_data.window_days,
+            )
+        except ValueError as e:  # 非法 mode：让用户知道参数错在哪，而不是静默按缺省跑
+            return jsonify({'data': None, 'message': str(e), 'error_code': 1001}), 400
+    return jsonify(payload)
 
 
 @bp.post('/nav/')

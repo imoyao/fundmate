@@ -23,10 +23,10 @@ interface CalcResult {
 /**
  * 基金交易日期联动 composable
  *
- * 统一封装：交易日期 → calcFundConfirmDate → 确认日期 + 实际净值日 → fetchFundNav
+ * 统一封装：交易日期 → calcFundConfirmDate → 确认日期 + 实际净值日 → navCache.getNav
  *
  * 被 BuyForm / SellForm / TransactionEditDialog 共用，
- * 消除三处重复的 calcFundConfirmDate + fetchFundNav 调用链。
+ * 消除三处重复的「确认日 + 净值」调用链。
  */
 export function useFundTradeDate() {
   const navLoading = ref(false);
@@ -73,7 +73,7 @@ export function useFundTradeDate() {
       let nav: number | undefined;
       if (symbol && actualNavDate.value) {
         try {
-          // 经 useNavCache：本地缓存优先，未命中再 JSONP 直连（#1133）
+          // 经 useNavCache：本地缓存优先，未命中走后端统一解析（精确日期口径）
           const cached = await navCache.getNav(symbol, actualNavDate.value);
           if (cached != null) {
             nav = cached;

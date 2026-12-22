@@ -42,8 +42,12 @@ def _stub_remote(monkeypatch, records):
 
 @pytest.fixture(autouse=True)
 def _no_network(monkeypatch):
-    """默认无远程：需要远程的用例显式覆盖。任何漏网都会变成空结果而不是打网络。"""
+    """默认无远程（东财 / 新浪两条腿都断）：需要远程的用例显式覆盖。"""
     monkeypatch.setattr(fund_nav_resolve, '_fetch_remote_window', lambda *a, **k: [])
+    monkeypatch.setattr(fund_nav_resolve, '_fetch_sina_latest', lambda *a, **k: {})
+    fund_nav_resolve.clear_miss_cache()
+    yield
+    fund_nav_resolve.clear_miss_cache()
 
 
 class TestResolveOrder:
@@ -76,7 +80,7 @@ class TestResolveOrder:
         )
         hit = resolve_unit_nav(db, CODE, date(2020, 5, 9))
         assert hit is not None
-        assert hit.source == 'remote'
+        assert hit.source == 'eastmoney'
         assert hit.exact is False
         assert hit.nav_date == date(2020, 5, 8)
         assert len(calls) == 1, '远程只允许一次窗口请求'
