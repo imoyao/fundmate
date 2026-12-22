@@ -271,7 +271,9 @@ const isLoading = computed(
     domains.ghostLoading.value ||
     domains.taxLoading.value ||
     domains.danglingLoading.value ||
-    domains.orphanLoading.value
+    domains.orphanLoading.value ||
+    domains.shareLoading.value ||
+    domains.dividendEvidenceLoading.value
 );
 
 const queue = useReconQueue(queueSource, isLoading);
