@@ -198,8 +198,11 @@ export interface WatchlistAlertOverviewRow {
     venue?: string | null;
     /** 预设模板分类：stock / mixed / bond（后端按资产类型 + 基金类型推断） */
     preset_category?: "stock" | "mixed" | "bond" | null;
-    /** 这一行来自自选还是只有持仓 */
-    source: "watchlist" | "holding";
+    /**
+     * 这一行从哪来：自选 / 只有持仓 / 只有规则（`alert`，源 CNB #1877：
+     * 既不在自选也不在持仓，但已有提醒规则——读与扫描路径要能看见它）。
+     */
+    source: "watchlist" | "holding" | "alert";
   };
   rules: WatchlistAlertRule[];
   effective: Record<WatchlistMagnitudeType, WatchlistAlertEffective>;
