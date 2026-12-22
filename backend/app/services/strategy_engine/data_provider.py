@@ -27,7 +27,7 @@ from sqlalchemy import bindparam, or_, text
 from sqlalchemy.orm import Session
 
 from app.core.money import Money
-from app.core.symbol_utils import bare_code
+from app.core.symbol_utils import bare_code, transaction_identity
 from app.domains.funds.models import ChannelLink, DailyWorth, Fund
 from app.domains.indices.models import IndexValuation, IndexValuationBaseline
 from app.domains.positions.models import Position
@@ -59,6 +59,8 @@ class HoldingRow:
     asset_type: str
     quantity: float
     avg_price: float
+    # 身份键（D193）：分组 / 查表只认它，symbol 仅作展示
+    symbol_key: str = ''
 
 
 def extract_fund_code(symbol: str | None) -> str | None:
@@ -426,6 +428,7 @@ class DataProvider:
                 asset_type=r.asset_type or '',
                 quantity=Money.min_unit_to_shares(r.quantity),
                 avg_price=Money.price_units_to_yuan(r.avg_price),
+                symbol_key=transaction_identity(r),
             )
             for r in rows
         ]
@@ -460,14 +463,17 @@ class DataProvider:
                     side=r.txn_type,
                     quantity=Money.min_unit_to_shares(r.quantity),
                     price=Money.price_units_to_yuan(r.price),
+                    # 身份键在取数处一次算好（D193）：下游分组只认它，不再各自读字面量
+                    symbol_key=transaction_identity(r),
                 )
             )
         return out
 
     def group_trades_by_symbol(self, trades: Sequence[TradeRecord]) -> dict[str, list[TradeRecord]]:
+        """按**身份键**分组（D193）；`symbol_key` 为空的老记录退回字面量，不丢数据。"""
         grouped: dict[str, list[TradeRecord]] = {}
         for t in trades:
-            grouped.setdefault(t.symbol, []).append(t)
+            grouped.setdefault(t.symbol_key or t.symbol, []).append(t)
         return grouped
 
 

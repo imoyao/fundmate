@@ -180,6 +180,9 @@ def behavior_profiles(
     holdings = provider.holdings(family_id)
     target_symbols = list(symbols) if symbols else [h.symbol for h in holdings]
     name_by_symbol = {h.symbol: h.name for h in holdings}
+    # 身份键映射（D193）：grouped 按身份分组，查表也必须用身份，否则同一标的的写法
+    # 变体（买入 SZ001937、卖出 001937）在这里查不到任何一笔流水。
+    key_by_symbol = {h.symbol: (h.symbol_key or h.symbol) for h in holdings}
     if not target_symbols:
         return {'family_id': family_id, 'profiles': [], 'summary': _empty_summary()}
 
@@ -187,12 +190,12 @@ def behavior_profiles(
     grouped = provider.group_trades_by_symbol(trades)
     # 同类分位一次性取回（#2639）：按类型归并后每个类型只扫一次并集区间，
     # 不能等到循环里逐个买入日调——那样就退回「N 个买入日各扫一遍窗口」。
-    peer_maps = _peer_year_returns_by_symbol(provider, target_symbols, grouped)
+    peer_maps = _peer_year_returns_by_symbol(provider, target_symbols, grouped, key_by_symbol)
 
     profiles: list[dict] = []
     series_by_symbol: dict[str, tuple[SeriesPoint, ...]] = {}
     for symbol in target_symbols:
-        symbol_trades = grouped.get(symbol, [])
+        symbol_trades = grouped.get(key_by_symbol.get(symbol, symbol), [])
         series = provider.nav_series(symbol, limit=limit, start=_nav_start_for(symbol_trades))
         series_by_symbol[symbol] = series
         profile = build_behavior_profile(
@@ -221,6 +224,7 @@ def _peer_year_returns_by_symbol(
     provider: DataProvider,
     symbols: Sequence[str],
     grouped: dict[str, list[TradeRecord]],
+    key_by_symbol: dict[str, str],
 ) -> dict[str, dict[date, tuple[float, ...]]]:
     """一次请求的同类近 1 年收益率：按 `{symbol: {买入日: 同类集合}}` 返回（#2382 / #2639）。
 
@@ -239,7 +243,9 @@ def _peer_year_returns_by_symbol(
         code = extract_fund_code(symbol)
         if not code:
             continue
-        days = tuple(sorted({t.trade_date for t in grouped.get(symbol, []) if t.side == 'buy'}))
+        days = tuple(
+            sorted({t.trade_date for t in grouped.get(key_by_symbol.get(symbol, symbol), []) if t.side == 'buy'})
+        )
         if not days:
             continue
         buy_days_by_symbol[symbol] = days

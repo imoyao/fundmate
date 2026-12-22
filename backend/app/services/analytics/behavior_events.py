@@ -19,6 +19,7 @@ WHY 独立于 `behavior.py`
 from datetime import date
 from typing import Any, Dict, List, Optional
 
+from app.core.symbol_utils import transaction_identity
 from app.domains.transactions.dates import txn_day
 from app.services.analytics.cleared_cycle_pnl import match_sell
 
@@ -133,7 +134,7 @@ class BehaviorAccumulator:
         self.dividend_total += int(getattr(txn, 'amount', None) or 0)
 
     def _apply_buy(self, txn) -> None:
-        key = getattr(txn, 'symbol', None) or ''
+        key = transaction_identity(txn)
         d = txn_day(txn)
         in_window = self.in_window(d)
         # 持仓周期起点：最早的买入/再投归属日（全量，不受统计窗口影响）
@@ -169,7 +170,7 @@ class BehaviorAccumulator:
     def _apply_sell(self, txn) -> None:
         sell_shares = abs(int(getattr(txn, 'quantity', None) or 0))
         d = txn_day(txn)
-        key = getattr(txn, 'symbol', None) or ''
+        key = transaction_identity(txn)
         in_window = self.in_window(d)
         # 持仓周期终点：最晚的卖出归属日（全量，不受统计窗口影响）
         if d is not None and (self.last_sell_day is None or d > self.last_sell_day):

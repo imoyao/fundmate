@@ -76,7 +76,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from loguru import logger
 
 from app.core.money import Money
-from app.core.symbol_utils import strip_exchange_prefix, symbol_identity
+from app.core.symbol_utils import strip_exchange_prefix, symbol_identity, transaction_identity
 from app.domains.transactions.dates import txn_day
 from app.services.analytics.behavior import is_income_row
 from app.services.analytics.cleared_cycle_ledgers import attach_ledger_names
@@ -108,19 +108,22 @@ _CAVEATS = [
 
 
 def _group_key(txn: Any) -> str:
-    """周期分组键 = symbol 归一身份键（#1662 单一真相源），异常退字面量。
+    """周期分组键 = 流水身份键（D193 唯一入口 `transaction_identity`），异常退字面量。
 
     为什么不能按字面量（或只剥前缀）分组：同一标的的写法变体在流水里**真实并存**
     （端到端实测：买入写 `HK00700`、卖出写 `00700.HK`），字面量分组会把一轮周期
     劈成两半、卖出变成「无周期可归集」。清仓后持仓行已删，走不了
-    `symbol_scope` 的「持仓侧两步法」，故直接用流水自带的 `asset_type` 快照做
-    身份归一（与 `positions.symbol_norm` 同一个函数、同一套口径）。
+    `symbol_scope` 的「持仓侧两步法」，故用流水自带的 `symbol_norm` / `asset_type`
+    快照做身份归一（与 `positions.symbol_norm` 同一个函数、同一套口径）。
+
+    本函数只保留「空值 / 异常兜底」，**规则本身不再在这里实现**——身份键的定义只有
+    `core.symbol_utils.transaction_identity` 一处，别处照抄就会漂移（D193）。
     """
     raw = getattr(txn, 'symbol', None) or ''
     if not raw:
         return ''
     try:
-        return symbol_identity(raw, getattr(txn, 'asset_type', None)) or raw
+        return transaction_identity(txn) or raw
     except Exception:  # noqa: BLE001 — 归一失败退字面量，不让整个聚合失败
         return raw
 

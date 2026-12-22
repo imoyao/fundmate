@@ -65,7 +65,7 @@ from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
 from app.core.money import Money
-from app.core.symbol_utils import strip_exchange_prefix
+from app.core.symbol_utils import strip_exchange_prefix, transaction_identity
 from app.domains.positions.models import Position
 from app.domains.positions.state import derive_state_from_txns
 from app.domains.reconciliation.models import AdjustmentLog
@@ -159,7 +159,8 @@ def _group_pairs(pairs) -> dict:
     """按 (ledger_id, symbol or '') 分组；pairs 已按 created_at 升序，组内顺序稳定。"""
     grouped = defaultdict(list)
     for txn, pos in pairs:
-        grouped[(txn.ledger_id, txn.symbol or '')].append((txn, pos))
+        # 身份键分组（D193）：同一标的两种写法必须进同一组，否则 exact/near 判定被打散。
+        grouped[(txn.ledger_id, transaction_identity(txn) or '')].append((txn, pos))
     return grouped
 
 
@@ -242,8 +243,11 @@ def scan_mislinked_refs(db: Session, family_id: int) -> dict:
     """
     pairs = _mislinked_pairs(db, family_id)
     groups = []
-    for (ledger_id, symbol), items in _group_pairs(pairs).items():
+    for (ledger_id, _identity), items in _group_pairs(pairs).items():
         txns = [t for t, _ in items]
+        # 展示 / 组 key 仍用流水字面量（前端按 key 去重、用户按它认标的）；
+        # 分组本身走身份键（D193），两者分工不同，别把它们混成一条。
+        symbol = txns[0].symbol or ''
         exact, near = _target_of(db, family_id, txns, ledger_id)
         groups.append(_build_group(ledger_id, symbol, items, exact, near))
     return {

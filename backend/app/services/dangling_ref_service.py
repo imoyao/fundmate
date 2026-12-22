@@ -71,6 +71,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.money import Money
+from app.core.symbol_utils import transaction_identity
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import AdjustmentLog
 from app.domains.transactions.models import Transaction
@@ -397,10 +398,13 @@ def scan_dangling_refs(db: Session, family_id: int) -> dict:
     grouped = {}
     for t in rows:
         name_key = '' if t.symbol else (t.position_name or '').strip()
-        grouped.setdefault((t.ledger_id, t.symbol or '', name_key), []).append(t)
+        # 身份键分组（D193）：同一标的的写法变体不能拆成两组，否则同一只会被当成
+        # 「缺码/错挂」两批分别处置。展示与回填仍用组内首条的字面量。
+        grouped.setdefault((t.ledger_id, transaction_identity(t) or '', name_key), []).append(t)
 
     groups = []
-    for (ledger_id, symbol, _name_key), txns in grouped.items():
+    for (ledger_id, _identity, _name_key), txns in grouped.items():
+        symbol = txns[0].symbol or ''
         # 一个组可能跨多个批次，这里取组内最早一条流水所属的批次（组内按 created_at 升序）。
         first_batch_id = txn_to_batch[txns[0].id]
         groups.append(

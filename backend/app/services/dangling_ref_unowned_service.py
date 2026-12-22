@@ -38,6 +38,7 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
+from app.core.symbol_utils import transaction_identity
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.dangling_identity import (
@@ -142,10 +143,12 @@ def scan_unowned_flows(db: Session, family_id: int) -> dict:
     grouped = defaultdict(list)
     for t in rows:
         name_key = '' if t.symbol else (t.position_name or '').strip()
-        grouped[(t.ledger_id, t.symbol or '', name_key)].append(t)
+        # 身份键分组（D193）：与 scan_dangling_refs 同一条键，别处不许另写一份。
+        grouped[(t.ledger_id, transaction_identity(t) or '', name_key)].append(t)
 
     groups = []
-    for (ledger_id, symbol, _name_key), txns in grouped.items():
+    for (ledger_id, _identity, _name_key), txns in grouped.items():
+        symbol = txns[0].symbol or ''
         # 组取组内最早一条流水所属批次（组内按 created_at 升序），与域 F 同口径。
         first_batch_id = txn_to_batch[txns[0].id]
         groups.append(

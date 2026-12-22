@@ -63,13 +63,20 @@ _YEAR_WINDOW_DAYS = 365
 
 @dataclass(frozen=True)
 class TradeRecord:
-    """归一化交易记录（份额单位：份；价格单位：元）。"""
+    """归一化交易记录（份额单位：份；价格单位：元）。
+
+    `symbol` 是**流水快照的字面量**（展示用），`symbol_key` 是**身份键**（D193，
+    `core.symbol_utils.transaction_identity` 算出的 `OTC:001937` / `EXCHANGE:SZ159915`）。
+    分组必须按 `symbol_key`：同一只基金买入写 `SZ001937`、卖出写 `001937` 时，
+    按字面量分组会把两笔劈进两个桶，FIFO 配对与行为画像双双失真。
+    """
 
     symbol: str
     trade_date: date
     side: str  # 'buy' | 'sell'
     quantity: float
     price: float
+    symbol_key: str = ''
 
 
 @dataclass(frozen=True)

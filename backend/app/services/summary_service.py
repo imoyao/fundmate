@@ -29,7 +29,7 @@ from app.core.constants import (
 )
 from app.core.database import Session
 from app.core.money import Money
-from app.core.symbol_utils import symbol_identity
+from app.core.symbol_utils import symbol_identity, transaction_identity
 from app.domains.assets.models import Asset
 from app.domains.funds.models import FundValuationDaily
 from app.domains.ledgers.models import Ledger
@@ -474,7 +474,7 @@ def orphan_cash_like_breakdown(db: Session, family_id: int, ledger_id: int) -> t
         else:
             net_cents += delta
 
-        key = (txn.symbol or '', txn.position_name or '', txn.asset_type or '')
+        key = (transaction_identity(txn), txn.position_name or '', txn.asset_type or '')
         bucket = grouped.setdefault(
             key,
             {
@@ -560,7 +560,7 @@ def orphan_cash_like_breakdown_all(db: Session, family_id: int) -> tuple[list[di
         else:
             net_cents += delta
 
-        key = (txn.ledger_id or 0, txn.symbol or '', txn.position_name or '', txn.asset_type or '')
+        key = (txn.ledger_id or 0, transaction_identity(txn), txn.position_name or '', txn.asset_type or '')
         bucket = grouped.setdefault(
             key,
             {
