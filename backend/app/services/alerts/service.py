@@ -37,6 +37,7 @@ from app.services.display_names import NameIndex
 
 __all__ = [
     'alert_to_dict',
+    'apply_preset_batch',
     'create_family_override',
     'delete_alert',
     'effective_summary',
@@ -212,6 +213,102 @@ def upsert_alert(
     db.flush()
     db.refresh(row)
     return alert_to_dict(row, name=NameIndex(db, [row]).display_name(row))
+
+
+def apply_preset_batch(
+    db: Session,
+    family_id: int,
+    *,
+    targets: list[dict[str, Any]],
+    preset_rules: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """套用预设模板（源 CNB #1877：一次请求 + 一个事务，只补空缺、不覆盖）。
+
+    为什么要有批量端点：前端 `for 标的 × for 规则 await upsertAlert` 串行发请求，
+    选 50 只 = 150 次往返，弹窗只能一直转圈（用户原话「为什么这么慢？用户点了之后
+    必须在这个页面上一直等着吗」）。
+
+    口径（与逐条 upsert 完全一致，**不是第二套语义**）：
+    - 只补空缺：该标的该类型**已有规则**（含停用 / 已触发）⇒ 跳过（`skipped`），
+      不动用户自设的阈值、不清 `last_triggered_at`；
+    - 无行情品类（`quotes.has_quote` 为假）⇒ 跳过并记进 `skipped_unsupported`，
+      不整批失败（一只经理组合不该让 49 只白设）；
+    - 配额：先算「要新增几条」再一次性校验（`quota.ensure_can_add(adding=N)`），
+      超限**整批回滚**（`db.rollback()`）并抛 429 / 3006 —— 半批写入比拒绝更糟，
+      用户会以为模板只套了一部分而且没法重试（已存在的不再新建 ⇒ 补不回来）；
+    - 事务：全部 `db.flush()` 到临时态并在函数内 flush，由视图 `commit`。
+    """
+    created = 0
+    skipped = 0
+    skipped_unsupported = 0
+    applied_items = 0
+    if not targets or not preset_rules:
+        return {
+            'applied_items': 0,
+            'created': 0,
+            'skipped': 0,
+            'skipped_unsupported': 0,
+        }
+    normalized = [
+        {
+            'alert_type': rules.normalize_alert_type(str(rule['alert_type'])),
+            'threshold': float(rule['threshold_value']),
+        }
+        for rule in preset_rules
+    ]
+    # 先算一遍「会新增几条」，配额一次性校验（`ensure_can_add` 是纯读 + 抛异常）
+    existing_rows = db.query(WatchlistAlert).filter(WatchlistAlert.family_id == family_id).all()
+    existing_keys = {(business_key.rule_identity(row), row.alert_type) for row in existing_rows}
+    plan: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+    adding = 0
+    for target in targets:
+        symbol = (target.get('symbol') or '').strip()
+        key = business_key.key_of(
+            symbol,
+            normalized[0]['alert_type'],
+            market=target.get('market'),
+            venue=target.get('venue'),
+            asset_type=target.get('asset_type'),
+        )
+        if not key[0] or not prices.has_quote(key[3]):
+            skipped_unsupported += len(normalized)
+            continue
+        identity = key[:4]
+        todo = []
+        for rule in normalized:
+            if (identity, rule['alert_type']) in existing_keys:
+                skipped += 1
+                continue
+            todo.append(rule)
+        adding += len(todo)
+        if todo:
+            plan.append((target, todo))
+    alert_quota.ensure_can_add(db, family_id, adding=adding)
+
+    for target, todo in plan:
+        symbol = (target.get('symbol') or '').strip()
+        for rule in todo:
+            data = upsert_alert(
+                db,
+                family_id,
+                symbol=symbol,
+                alert_type=rule['alert_type'],
+                threshold_value=rule['threshold'],
+                market=target.get('market'),
+                venue=target.get('venue'),
+                asset_type=target.get('asset_type'),
+                is_active=True,
+            )
+            if data is not None:
+                created += 1
+        if todo:
+            applied_items += 1
+    return {
+        'applied_items': applied_items,
+        'created': created,
+        'skipped': skipped,
+        'skipped_unsupported': skipped_unsupported,
+    }
 
 
 def upsert_item_alert(
