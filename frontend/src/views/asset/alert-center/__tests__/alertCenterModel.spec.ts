@@ -10,6 +10,7 @@ import {
   filterAlertRows,
   identityOf,
   inactiveRuleSummary,
+  inheritsFamilyDefault,
   isConfiguredRow,
   isFamilyAlertType,
   marketBadgeOf,
@@ -17,6 +18,7 @@ import {
   presetPreselectedIds,
   presetRulesValid,
   presetRuleSummary,
+  presetSkippedRuleCount,
   presetTemplateOf,
   quotaBlocksAdd,
   quotaView,
@@ -284,9 +286,32 @@ describe("默认只看已设提醒（源 CNB #1684 二轮）", () => {
   };
   const empty = { rules: [], effective: effOff };
 
-  it("isConfiguredRow：有生效规则才算已设提醒（含沿用家庭默认的幅度类）", () => {
+  it("isConfiguredRow：只有**自己设过规则**才算已设提醒（沿用家庭默认不算）", () => {
     expect(isConfiguredRow(configured)).toBe(true);
     expect(isConfiguredRow(empty)).toBe(false);
+    // 家庭默认开着时，`effective` 里会有 family 来源的生效项，但这不是「我单独设过」
+    const inherited = {
+      rules: [],
+      effective: {
+        CHANGE_PCT: {
+          is_enabled: true,
+          threshold_value: 5,
+          window_days: null,
+          source: "family" as const
+        },
+        DRAWDOWN: {
+          is_enabled: true,
+          threshold_value: 10,
+          window_days: 60,
+          source: "family" as const
+        }
+      }
+    };
+    expect(hasAnyRule(inherited.rules, inherited.effective)).toBe(true);
+    expect(isConfiguredRow(inherited)).toBe(false);
+    expect(inheritsFamilyDefault(inherited)).toBe(true);
+    expect(inheritsFamilyDefault(configured)).toBe(false);
+    expect(inheritsFamilyDefault(empty)).toBe(false);
   });
 
   it("filterAlertRows：configured 只留已设提醒，all 全留", () => {
@@ -661,6 +686,26 @@ describe("预设模板（股票类 / 混合类 / 债券类）", () => {
         template
       )
     ).toBe(5);
+  });
+
+  it("presetSkippedRuleCount：已有同类规则的会被跳过（只补空缺）", () => {
+    const rows = [
+      {
+        item: { key: "k1" },
+        rules: [rule("CHANGE_PCT", 5), rule("DRAWDOWN", 10, false)]
+      },
+      { item: { key: "k2" }, rules: [] }
+    ];
+    const template = ALERT_PRESET_TEMPLATES.mixed;
+    expect(presetSkippedRuleCount(rows, ["k1"], template)).toBe(2);
+    expect(presetSkippedRuleCount(rows, ["k2"], template)).toBe(0);
+    expect(presetSkippedRuleCount(rows, ["k1", "k2"], template)).toBe(2);
+    // 新增数 + 跳过数 = 模板规则数 × 选中标的数（一个不漏、不重复）
+    const keys = ["k1", "k2"];
+    expect(
+      presetNewRuleCount(rows, keys, template) +
+        presetSkippedRuleCount(rows, keys, template)
+    ).toBe(template.rules.length * keys.length);
   });
 
   it("presetPreselectedIds 按模板分类预选同类标的", () => {

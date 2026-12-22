@@ -19,11 +19,17 @@ const SRC = join(process.cwd(), "src");
 const read = (rel: string) => readFileSync(join(SRC, rel), "utf-8");
 
 describe("提醒中心：接线", () => {
-  it("路由已登记，且是 hidden 路由（不新增侧边栏菜单）", () => {
+  it("旧地址保留为 redirect、面板由单路由 hub 挂载（不新增侧边栏菜单）", () => {
+    // 2026-12-22（源 CNB #1877）：三块并进 `/notifications` 单路由页签，本面板不再
+    // 直接挂在路由上；旧地址 `/asset/alert-center` 保留 redirect（书签不能 404）。
     const routes = read("router/modules/watch.ts");
     expect(routes).toMatch(/path:\s*["']\/asset\/alert-center["']/);
-    expect(routes).toContain("@/views/asset/alert-center/index.vue");
+    expect(routes).toContain('tab: "alerts"');
     expect(routes).toMatch(/showLink:\s*false/);
+    // 面板被 hub 壳挂载 + 面板不再自带 shell
+    expect(read("views/notifications/hub.vue")).toContain(
+      "@/views/asset/alert-center/index.vue"
+    );
   });
 
   it("自选页有**带文字**的入口（用户 2026-12-19：纯图标按钮看不出来是按钮）", () => {
@@ -43,10 +49,13 @@ describe("提醒中心：接线", () => {
     expect(page).toContain("/asset/alert-center");
   });
 
-  it("消息中心统一页签也能进提醒规则与通知设置（2026-12-19 统一 shell）", () => {
-    const shell = read("components/NotificationHubShell/index.vue");
-    expect(shell).toContain("/asset/alert-center");
-    expect(shell).toContain("/settings/notifications");
+  it("消息中心统一页签也能进提醒规则与通知设置（单路由三面板）", () => {
+    const tabs = read("components/NotificationHubShell/hubTabs.ts");
+    expect(tabs).toContain('"alerts"');
+    expect(tabs).toContain('"settings"');
+    // 旧地址 → 面板的映射留在壳侧（redirect 的目标来自这里）
+    expect(tabs).toContain("/asset/alert-center");
+    expect(tabs).toContain("/settings/notifications");
   });
 
   it("抽屉的提醒区块也有入口（统一入口从哪都能进）", () => {
@@ -124,7 +133,9 @@ describe("提醒中心：接线", () => {
     expect(page).toContain('icon="ep:finished"');
     expect(page).not.toContain('icon="ep:bell"');
     expect(page).not.toContain('icon="ep:setting"');
-    expect(page).toContain("NotificationHubShell");
+    // 面板不再自带页头（三块由 hub 壳统一渲染），主操作走 Teleport 进壳的操作槽
+    expect(page).toContain("HUB_ACTION_SLOT_ID");
+    expect(page).not.toContain("@/components/NotificationHubShell/index.vue");
     const shell = read("components/NotificationHubShell/index.vue");
     expect(shell).toContain("SegmentedControl");
     expect(shell).toContain("flex-wrap: wrap");
@@ -214,9 +225,15 @@ describe("提醒中心：接线", () => {
     expect(row).toContain("identityOf");
   });
 
-  it("未设提醒的行只写短标签，教学句只在空态出现一次（ui-ux 第 2 条）", () => {
+  it("行内不再渲染「未设提醒」占位（它是没有信息量的空态），教学句只在空态出现一次", () => {
     const card = read("views/asset/alert-center/components/AlertItemCard.vue");
-    expect(card).toContain("未设提醒");
+    // 判据是**模板里没有这个渲染节点**（先剥掉 HTML 注释——否则在注释里提一句
+    // 这个占位名就会让断言转红，无法区分「说明」与「渲染」）
+    const template = card
+      .slice(card.indexOf("<template>"), card.indexOf("</template>"))
+      .replace(/<!--[\s\S]*?-->/g, "");
+    expect(template).not.toContain("未设提醒");
+    expect(template).not.toContain("aic-empty");
     expect(card).not.toContain("点「设置」设一条到价线");
     const page = read("views/asset/alert-center/index.vue");
     expect(page).toContain("还没有设过提醒的标的");
@@ -235,12 +252,14 @@ describe("提醒中心：接线", () => {
     expect(model).toContain("distanceOf");
   });
 
-  it("页头只保留「添加预警」主入口，套用模板收进「我的标的」工具栏", () => {
+  it("页头只保留「添加预警」主入口（Teleport 进壳的操作槽），套用模板收进工具栏", () => {
     const page = read("views/asset/alert-center/index.vue");
-    const headerAction =
-      page.match(/<template #action>([\s\S]*?)<\/template>/)?.[1] ?? "";
-    expect(headerAction).toContain("添加预警");
-    expect(headerAction).not.toContain("套用模板");
+    // 2026-12-22：面板不再自带 `#action` 插槽 —— 主操作用 Teleport 挂进壳的
+    // 页头操作槽（HUB_ACTION_SLOT_ID），且只在激活时占位。
+    const teleport = page.match(/<Teleport([\s\S]*?)<\/Teleport>/)?.[1] ?? "";
+    expect(teleport).toContain("添加预警");
+    expect(teleport).not.toContain("套用模板");
+    expect(teleport).toContain("hubActive");
     expect(page).toContain("套用模板");
     // 卡头不再重复放第二颗「添加预警」（空态 CTA 仍可保留）
     const listSection =
@@ -268,16 +287,39 @@ describe("提醒中心：接线", () => {
     expect(comp).toContain("ALERT_QUOTA_EXCEEDED_CODE");
   });
 
-  it("预设模板阈值可在套用前调整并恢复默认", () => {
+  it("预设模板阈值改为只读（此前可编辑但不落盘，是假控件）", () => {
     const dialog = read(
       "views/asset/alert-center/components/PresetApplyDialog.vue"
     );
-    expect(dialog).toContain("draftRules");
-    expect(dialog).toContain("恢复默认");
-    expect(dialog).toContain("presetRulesValid");
-    expect(dialog).toContain("onRuleThreshold");
-    // 提交的是本轮草稿而不是内置常量，否则改了等于没改
-    expect(dialog).toContain("rules: draftRules.value.map");
+    const template = dialog
+      .slice(dialog.indexOf("<template>"), dialog.lastIndexOf("</template>"))
+      .replace(/<!--[\s\S]*?-->/g, "");
+    // 弹窗里不再有阈值输入框（只有只读文本）
+    expect(template).not.toContain("el-input-number");
+    expect(template).not.toContain("draftRules");
+    expect(dialog).not.toContain("onRuleThreshold");
+    expect(dialog).toContain("presetRuleSummary(template)");
+  });
+
+  it("套用模板只补空缺、不覆盖用户自设规则（数据安全）", () => {
+    const dialog = read(
+      "views/asset/alert-center/components/PresetApplyDialog.vue"
+    );
+    // 弹窗提前告知「将跳过 N 条」，并在确认文案里说清不覆盖
+    expect(dialog).toContain("presetSkippedRuleCount");
+    expect(dialog).toContain("跳过");
+    expect(dialog).not.toContain("已有同类规则会被覆盖");
+
+    // 2026-12-22（源 CNB #1877 P2）：判据搬到**后端**（一次请求 + 一个事务），
+    // 前端不再 for 循环串行 upsert；「已有同类规则就跳过」由服务层判。
+    const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
+    expect(comp).toContain("applyPresetBatch");
+    expect(comp).not.toContain("for (const rule of presetRules)");
+    // 乐观更新：就地补空缺（「该类型还没有规则」才补）
+    expect(comp).toContain(
+      "row.rules.some(r => r.alert_type === rule.alertType)"
+    );
+    expect(comp).toContain("skippedRules");
   });
 
   it("触发记录已接线：页面展示、composable 取数、接口指向 history 端点", () => {
@@ -304,6 +346,40 @@ describe("提醒中心：接线", () => {
     expect(page).toContain("@delete-rule");
   });
 
+  it("默认设置卡：保存按钮进 #action 槽且只在草稿变脏时出现，删掉重复的「通知设置」按钮", () => {
+    const family = read(
+      "views/asset/alert-center/components/AlertFamilyCard.vue"
+    );
+    // 用 lastIndexOf：模板里有内层的 `<template #action>` / `<template #badge>`
+    const template = family
+      .slice(family.indexOf("<template>"), family.lastIndexOf("</template>"))
+      .replace(/<!--[\s\S]*?-->/g, "");
+    // 按钮在 SectionHeader 的 #action 槽里（右对齐，不新起一行）
+    expect(template).toContain("#action");
+    expect(template).toContain('v-if="dirty"');
+    expect(template).toContain("保存默认设置");
+    // 「通知设置」已由消息中心页签承担（§13），页内第二颗跳转按钮删掉
+    expect(template).not.toContain("通知设置");
+    expect(template).not.toContain("/settings/notifications");
+    // 整段口径说明改由问号 + 一枚计数徽标承担（design.md「口径说明放问号，不进正文」）
+    expect(template).toContain("#badge");
+    expect(template).not.toContain("沿用这里的默认口径");
+
+    const page = read("views/asset/alert-center/index.vue");
+    // dirty 来自 composable 的快照比对，不是页面自己猜
+    expect(page).toContain("familyDirty");
+    expect(page).toContain(":dirty=");
+    expect(page).toContain(":count-text=");
+    // 未保存就切页签 / 离开页面要问一句（守卫自带 onBeforeRouteLeave，页面只传判据）
+    expect(page).toContain("useUnsavedChangesGuard");
+    expect(page).toContain("familyDirty.value");
+    const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
+    expect(comp).toContain("familyDirty");
+    expect(comp).toContain("markFamilySaved");
+    // 载入后与保存成功后都要刷新快照，否则 dirty 永远为真 / 永不归零
+    expect(comp).toContain("fillFamilyFrom(data.settings)");
+  });
+
   it("单日涨幅与持有收益率（含步进）已接入默认卡片与编辑器", () => {
     const family = read(
       "views/asset/alert-center/components/AlertFamilyCard.vue"
@@ -326,5 +402,44 @@ describe("提醒中心：接线", () => {
     const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
     expect(comp).toContain("CHANGE_UP");
     expect(comp).toContain("step_pct");
+  });
+});
+
+describe("套用模板走批量端点（源 CNB #1877 P2：不再干等）", () => {
+  it("前端一次请求，不再 for 循环串行 upsert", () => {
+    const api = read("api/watchlistAlerts.ts");
+    expect(api).toContain("/api/alerts/preset-apply/");
+    expect(api).toContain("applyPresetBatch");
+
+    const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
+    expect(comp).toContain("applyPresetBatch");
+    // 串行循环已删除（每个标的每条规则一次往返 = 150 次）
+    expect(comp).not.toContain(
+      "await upsertAlert({\n              symbol: row.item.symbol"
+    );
+    // 乐观更新：先就地补空缺（列表立刻变成功态），再后台重拉
+    expect(comp).toContain("applyOptimistic");
+    expect(comp).toContain("void load().catch");
+  });
+
+  it("配额超限整批回滚：文案说「本次未写入任何规则」而不是「已为 N 只套用」", () => {
+    const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
+    expect(comp).toContain("本次未写入任何规则");
+    // 后端侧断言（同口径，见 backend/tests/domains/test_asset_alerts.py）
+    expect(comp).toContain("ALERT_QUOTA_EXCEEDED_CODE");
+  });
+
+  it("弹窗改宽版双栏（信息密度）：--dialog-width-wide + 左右两栏", () => {
+    const dialog = read(
+      "views/asset/alert-center/components/PresetApplyDialog.vue"
+    );
+    expect(dialog).toContain("--dialog-width-wide");
+    expect(dialog).not.toContain("--dialog-width-compact");
+    expect(dialog).toContain("apd-grid");
+    // 左栏模板 / 右栏标的（决定与挑对象分开）
+    expect(dialog).toContain("apd-col--left");
+    expect(dialog).toContain("apd-col--right");
+    // 窄屏回退成单栏
+    expect(dialog).toContain("grid-template-columns: minmax(0, 1fr)");
   });
 });

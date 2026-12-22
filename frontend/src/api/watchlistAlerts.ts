@@ -198,8 +198,11 @@ export interface WatchlistAlertOverviewRow {
     venue?: string | null;
     /** 预设模板分类：stock / mixed / bond（后端按资产类型 + 基金类型推断） */
     preset_category?: "stock" | "mixed" | "bond" | null;
-    /** 这一行来自自选还是只有持仓 */
-    source: "watchlist" | "holding";
+    /**
+     * 这一行从哪来：自选 / 只有持仓 / 只有规则（`alert`，源 CNB #1877：
+     * 既不在自选也不在持仓，但已有提醒规则——读与扫描路径要能看见它）。
+     */
+    source: "watchlist" | "holding" | "alert";
   };
   rules: WatchlistAlertRule[];
   effective: Record<WatchlistMagnitudeType, WatchlistAlertEffective>;
@@ -287,6 +290,47 @@ export function upsertAlert(
   return http.request<ApiResponse<WatchlistAlertRule>>("post", "/api/alerts/", {
     data
   });
+}
+
+/**
+ * 批量套用预设模板（`POST /api/alerts/preset-apply/`，源 CNB #1877 P2）。
+ *
+ * 此前前端 `for 标的 × for 规则 await upsertAlert` 串行发请求（选 50 只 = 150 次往返），
+ * 弹窗只能一直转圈。后端一个事务做完全部写入，且**只补空缺**（已有同类规则跳过）。
+ * 配额超限整批回滚并返回 429 / error_code 3006。
+ */
+export interface PresetApplyTarget {
+  symbol: string;
+  market?: string;
+  venue?: string;
+  asset_type?: string | null;
+}
+
+export interface PresetApplyRuleInput {
+  alert_type: WatchlistAlertType;
+  threshold_value: number;
+}
+
+export interface PresetApplyResult {
+  /** 真的写进去了至少一条规则的标的数 */
+  applied_items: number;
+  /** 新建的规则条数 */
+  created: number;
+  /** 因「已有同类规则」跳过的条数（含停用 / 已触发） */
+  skipped: number;
+  /** 因「该品类没有行情」跳过的条数（不整批失败） */
+  skipped_unsupported: number;
+}
+
+export function applyPresetBatch(data: {
+  targets: PresetApplyTarget[];
+  rules: PresetApplyRuleInput[];
+}) {
+  return http.request<ApiResponse<PresetApplyResult>>(
+    "post",
+    "/api/alerts/preset-apply/",
+    { data }
+  );
 }
 
 /** 最近触发记录（只读，取本家庭 watchlist_alert 来源的站内通知） */

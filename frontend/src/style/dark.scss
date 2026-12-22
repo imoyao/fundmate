@@ -289,6 +289,12 @@ html.dark {
   /* 警示**图形**级（#2400，与 colors.css 同名成对定义）：暗底需提亮，
      否则亮色值在暗轨上几乎不可见。实测 vs 暗轨道底 --bg-soft(#2c2926) 7.4:1。 */
   --color-warning-fill: #e8a33d;
+
+  /* 警示柔底 / 描边（#1875，与 colors.css 同名成对定义）：亮色 #FBF3DC / #EAD9A6 在暗卡上
+     仍是亮底，故同色相重取——取 --color-warning-ink(#E0C98A) 以 12% / 30% 叠在暗卡
+     --bg-card(#242120) 上的合成值。实测 --color-warning-ink 落在 -10 上 7.44:1（≥4.5:1）。 */
+  --color-warning-10: #3b352d;
+  --color-warning-30: #5c5340;
   --temp-low-ink: #7fc49a; /* 暗卡 7.82:1 */
   --temp-mid-ink: #e0c98a; /* 暗卡 9.81:1 */
   --temp-high-ink: #e87f7a; /* 暗卡 5.90:1 */

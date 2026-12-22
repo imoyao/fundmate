@@ -8,6 +8,7 @@
 import { computed, reactive, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import {
+  applyPresetBatch,
   deleteAlert,
   getAlertHistory,
   getAlertOverview,
@@ -32,10 +33,27 @@ import {
 /** 提醒配额超限的业务错误码（后端 `quota.ALERT_QUOTA_EXCEEDED_CODE`） */
 const ALERT_QUOTA_EXCEEDED_CODE = 3006;
 
+/** 家庭默认草稿（与 `AlertFamilyCard` 的 `AlertFamilyDraft` 同形状） */
+export interface FamilyDraft {
+  CHANGE_PCT: { is_enabled: boolean; threshold_value: number };
+  CHANGE_UP: { is_enabled: boolean; threshold_value: number };
+  DRAWDOWN: {
+    is_enabled: boolean;
+    threshold_value: number;
+    window_days: number;
+  };
+}
+
+function cloneFamily(src: FamilyDraft): FamilyDraft {
+  return JSON.parse(JSON.stringify(src)) as FamilyDraft;
+}
+
 export interface PresetApplyResult {
   appliedItems: number;
   failedItems: number;
   quotaHit: boolean;
+  /** 因「该标的该类型已有规则」而跳过的条数（只补空缺、不覆盖用户自设规则） */
+  skippedRules: number;
 }
 
 export function useAlertCenter() {
@@ -55,11 +73,22 @@ export function useAlertCenter() {
   const historyFailed = ref(false);
 
   /** 家庭默认草稿（三个幅度类；到价 / 持有收益率是逐标的，不在默认里） */
-  const family = reactive({
+  const family = reactive<FamilyDraft>({
     CHANGE_PCT: { is_enabled: false, threshold_value: 5 },
     CHANGE_UP: { is_enabled: false, threshold_value: 5 },
     DRAWDOWN: { is_enabled: false, threshold_value: 10, window_days: 60 }
   });
+  /** 上次已保存（或刚载入）的快照：草稿与它不一致 = 有未保存修改 */
+  const familySaved = ref<FamilyDraft>(cloneFamily(family));
+
+  const familyDirty = computed(
+    () => JSON.stringify(family) !== JSON.stringify(familySaved.value)
+  );
+
+  /** 记下快照（保存成功后 / 载入后调用；不在这里改草稿） */
+  function markFamilySaved(): void {
+    familySaved.value = cloneFamily(family);
+  }
 
   const configuredCount = computed(
     () => rows.value.filter(isConfiguredRow).length
@@ -107,6 +136,7 @@ export function useAlertCenter() {
       rows.value = data.items;
       quota.value = data.quota ?? null;
       fillFamilyFrom(data.settings);
+      markFamilySaved();
     } catch {
       failed.value = true;
     } finally {
@@ -150,6 +180,7 @@ export function useAlertCenter() {
           window_days: family.DRAWDOWN.window_days
         }
       ]);
+      // load() 会把草稿重新按服务端值填一遍并刷新快照 ⇒ familyDirty 归零
       await load();
       return true;
     } catch {
@@ -257,7 +288,15 @@ export function useAlertCenter() {
     }
   }
 
-  /** 套用预设模板：按行 key 解析标的，逐条按业务键 upsert；超配额即停并如实报告 */
+  /**
+   * 套用预设模板（源 CNB #1877 P2：**批量端点 + 一次事务 + 只补空缺**）。
+   *
+   * 此前是 `for 标的 × for 规则 await upsertAlert` 串行发请求（选 50 只 = 150 次往返），
+   * 弹窗只能一直转圈（用户原话「为什么这么慢？必须在这个页面上一直等着吗」）。
+   * 现走后端 `POST /api/alerts/preset-apply/`：配额一次性校验（超限整批回滚）、
+   * 事务一次写完；**先就地更新列表**（乐观：列表立刻变成功态），再后台重拉 overview
+   * 校正数字——重拉失败不回滚已成功的写入（那只是数字旧一点）。
+   */
   async function applyPreset(
     keys: string[],
     presetRules: AlertPresetRule[],
@@ -266,57 +305,56 @@ export function useAlertCenter() {
     const result: PresetApplyResult = {
       appliedItems: 0,
       failedItems: 0,
-      quotaHit: false
+      quotaHit: false,
+      skippedRules: 0
     };
     if (!keys.length) return result;
     const byKey = new Map(rows.value.map(row => [row.item.key, row]));
+    const picked = keys
+      .map(key => byKey.get(key))
+      .filter((row): row is WatchlistAlertOverviewRow => !!row);
     saving.value = true;
     try {
-      for (const key of keys) {
-        const row = byKey.get(key);
-        if (!row) {
-          result.failedItems += 1;
-          continue;
-        }
-        let itemOk = true;
-        for (const rule of presetRules) {
-          try {
-            await upsertAlert({
-              symbol: row.item.symbol,
-              market: row.item.market,
-              venue: row.item.venue ?? undefined,
-              asset_type: row.item.asset_type ?? undefined,
-              alert_type: rule.alertType,
-              threshold_value: rule.threshold,
-              is_active: true
-            });
-          } catch (err) {
-            const e = err as {
-              response?: { status?: number; data?: { error_code?: number } };
-            };
-            if (
-              e?.response?.status === 429 ||
-              e?.response?.data?.error_code === ALERT_QUOTA_EXCEEDED_CODE
-            ) {
-              result.quotaHit = true;
-            }
-            itemOk = false;
-            break;
-          }
-        }
-        if (itemOk) result.appliedItems += 1;
-        else result.failedItems += 1;
-        if (result.quotaHit) break;
-      }
-      await load();
+      const { data } = await applyPresetBatch({
+        targets: picked.map(row => ({
+          symbol: row.item.symbol,
+          market: row.item.market,
+          venue: row.item.venue ?? undefined,
+          asset_type: row.item.asset_type ?? undefined
+        })),
+        // 模板阈值是只读的（上一轮已砍掉弹窗里的假输入框）
+        rules: presetRules.map(rule => ({
+          alert_type: rule.alertType,
+          threshold_value: rule.threshold
+        }))
+      });
+      result.appliedItems = data?.applied_items ?? 0;
+      result.skippedRules = data?.skipped ?? 0;
+
+      // 乐观：给「本次真的要新增」的行就地补上模板规则（列表立刻是成功态），
+      // 随后重拉 overview 校正（含配额数字）。重拉失败不改已成功的写入。
+      applyOptimistic(picked, presetRules);
+      void load().catch(() => {
+        console.debug("[alert-center] 套用模板后重拉 overview 失败");
+      });
+
       const label = presetTemplateOf(category).label;
-      if (result.quotaHit) {
-        ElMessage.warning(
-          `已达免费提醒条数上限，已为 ${result.appliedItems} 只标的套用「${label}」模板`
+      const unsupported = data?.skipped_unsupported ?? 0;
+      if (result.appliedItems === 0 && result.skippedRules > 0) {
+        ElMessage.info(
+          `所选标的的同类规则都已存在，已跳过 ${result.skippedRules} 条（不覆盖你设过的阈值）`
         );
-      } else if (result.failedItems > 0) {
-        ElMessage.warning(
-          `「${label}」模板已套用 ${result.appliedItems} 只，${result.failedItems} 只失败`
+      } else if (result.skippedRules > 0 || unsupported > 0) {
+        const extra = [
+          result.skippedRules > 0
+            ? `跳过 ${result.skippedRules} 条你已设过的`
+            : "",
+          unsupported > 0 ? `${unsupported} 条因该品类无行情跳过` : ""
+        ]
+          .filter(Boolean)
+          .join("，");
+        ElMessage.success(
+          `已为 ${result.appliedItems} 只标的套用「${label}」模板（${extra}）`
         );
       } else {
         ElMessage.success(
@@ -324,8 +362,56 @@ export function useAlertCenter() {
         );
       }
       return result;
+    } catch (err) {
+      const e = err as {
+        response?: { status?: number; data?: { error_code?: number } };
+      };
+      if (
+        e?.response?.status === 429 ||
+        e?.response?.data?.error_code === ALERT_QUOTA_EXCEEDED_CODE
+      ) {
+        // 整批回滚：一条也没写（半批写入补不回来，用户没法重试）
+        result.quotaHit = true;
+        ElMessage.warning("已达免费提醒条数上限，本次未写入任何规则");
+      } else {
+        result.failedItems = picked.length;
+        ElMessage.error("套用失败，请稍后重试");
+      }
+      return result;
     } finally {
       saving.value = false;
+    }
+  }
+
+  /**
+   * 乐观更新：把模板规则就地补进选中行（只补「该类型还没有规则」的那些，与后端同口径）。
+   *
+   * 不改 `result`、不碰配额数字——那些以后端重拉为准；这里只是让列表别停在旧样子。
+   */
+  function applyOptimistic(
+    picked: WatchlistAlertOverviewRow[],
+    presetRules: AlertPresetRule[]
+  ): void {
+    for (const row of picked) {
+      const missing = presetRules.filter(
+        rule => !row.rules.some(r => r.alert_type === rule.alertType)
+      );
+      if (!missing.length) continue;
+      row.rules = [
+        ...row.rules,
+        ...missing.map((rule, index) => ({
+          id: -(index + 1),
+          item_id: row.item.id,
+          alert_type: rule.alertType,
+          threshold_value: rule.threshold,
+          is_active: true,
+          last_triggered_at: null,
+          symbol: row.item.symbol,
+          market: row.item.market,
+          venue: row.item.venue ?? "",
+          asset_type: row.item.asset_type ?? ""
+        }))
+      ];
     }
   }
 
@@ -374,6 +460,7 @@ export function useAlertCenter() {
     historyLoading,
     historyFailed,
     configuredCount,
+    familyDirty,
     visibleRows,
     alertlessRows,
     load,

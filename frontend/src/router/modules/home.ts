@@ -117,15 +117,17 @@ const HomeRouteConfig: RouteConfigWithChildren = {
       }
     },
     {
-      // 消息中心（2026-12-14，docs/design/notifications-ia.md §7.3；2026-12-19 §13 统一 shell）。
+      // 消息中心（2026-12-14，docs/design/notifications-ia.md §7.3；2026-12-19 §13 统一 shell；
+      // 2026-12-22 §14 **单路由页签**，源 CNB #1877）。
       // showLink: false —— 它不是一个「财务动作」页面，入口只有铃铛底部「查看全部」
       // 与首页状态行；挂在这里只为复用 Layout（侧栏 + 顶栏），不新增顶级菜单。
-      // 三个页签共用路由：/notifications（消息）/ /asset/alert-center（提醒规则）
-      // /settings/notifications（通知设置），本文件只登记「消息」这一页。
-      // 单栏列表页：详情就是各自的落地页，故没有 `:id` 子路由。
+      // 三块面板（消息 / 提醒规则 / 通知设置）共用这一条路由，页签是组件内状态：
+      // 布局层用 `route.fullPath` 作 `<component :key>`，三条独立路由会让每次切页签
+      // 都重挂载组件、各页重新取数并闪一下（用户原话「点一下整页刷新」）。
+      // 旧地址 /asset/alert-center 与 /settings/notifications 保留为 redirect（见各自文件）。
       path: "/notifications",
       name: "Notifications",
-      component: () => import("@/views/notifications/index.vue"),
+      component: () => import("@/views/notifications/hub.vue"),
       meta: {
         title: "消息中心",
         rank: 9,

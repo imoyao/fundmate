@@ -248,7 +248,7 @@ function confirm(): void {
     />
 
     <p v-if="tab === 'watchlist' && !candidates.length" class="aad-empty">
-      你的自选里还没有「未设提醒」的标的了。切到「搜索全市场」可以添加新的标的。
+      自选与持仓里的标的都已经设过提醒了。切到「搜索全市场」可以添加新的标的。
     </p>
     <p v-else-if="tab === 'market' && searching" class="aad-empty">搜索中…</p>
     <p

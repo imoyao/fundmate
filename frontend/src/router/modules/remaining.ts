@@ -146,30 +146,22 @@ export default [
       }
     ]
   },
-  // 通知设置（站内提醒设置中心，2026-12-18；2026-12-19 并入消息中心统一 shell §13）——
-  // 与 /profile 同族的 hidden 路由：挂在 Layout 下但不进侧边栏，
-  // 入口在消息中心页签「通知设置」与提醒规则页的「通知设置」按钮。
-  // 只放「怎么提醒我」（弹窗开关 / 静音类别 / 查看频率），不是顶级菜单。
+  // 通知设置（站内提醒设置中心，2026-12-18；2026-12-19 统一 shell §13；
+  // 2026-12-22 §14 单路由页签，源 CNB #1877）——
+  // 面板已并进 `/notifications`（组件内页签），本地址保留为 **redirect**：
+  // 它是既有书签与外部链接的落点（`/settings/` 语义的直达地址），删掉等于 404。
+  // `?tab=settings` 入站寻址 ⇒ 落到「通知设置」那一页（`?tab=` 只读不写）。
   {
     path: "/settings/notifications",
     name: "NotificationSettingsParent",
     component: Layout,
-    redirect: "/settings/notifications",
+    // router-orphan-allow: 纯重定向历史别名（面板已并入 /notifications 单路由），
+    // 站内零入链是设计使然 —— 它存在的唯一目的是承接旧书签与既有跳转。
+    redirect: "/notifications?tab=settings",
     meta: {
       title: "通知设置",
       hidden: true
-    },
-    children: [
-      {
-        path: "/settings/notifications",
-        name: "NotificationSettings",
-        component: () => import("@/views/notifications/settings/index.vue"),
-        meta: {
-          title: "通知设置",
-          hidden: true
-        }
-      }
-    ]
+    }
   },
   {
     path: "/settings/ai-model",

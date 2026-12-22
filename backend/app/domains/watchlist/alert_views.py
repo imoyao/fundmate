@@ -10,6 +10,7 @@
 - ``PATCH  /api/alerts/<id>/``             改阈值 / 启停
 - ``DELETE /api/alerts/<id>/``             删除规则
 - ``GET    /api/alerts/overview/``         提醒中心全貌（只读，不扫描）：自选 ∪ 持仓 + 规则 + 报价
+- ``POST   /api/alerts/preset-apply/``      批量套用预设模板（只补空缺不覆盖；一次事务）
 
 旧的 item 级入口（**兼容一版**；内部折算成业务键后走同一套服务）：
 
@@ -37,12 +38,14 @@ from flask import abort, jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import get_db
+from app.core.exceptions import SBException
 from app.core.notification_categories import NotificationSourceType
 from app.core.validation import parse_body
 from app.domains.notification.models import Notification
 from app.domains.watchlist.alert_schemas import (
     AlertSettingsUpdate,
     FamilyAlertCreate,
+    PresetApplyRequest,
     WatchlistAlertCreate,
     WatchlistAlertUpdate,
 )
@@ -150,6 +153,29 @@ def remove_family_alert(alert_id: int):
             abort(404, '提醒规则不存在')
         db.flush()
     return jsonify({'data': {'id': alert_id, 'deleted': True}, 'message': 'ok'})
+
+
+@family_alert_bp.post('/preset-apply/')
+def apply_preset():
+    """套用预设模板（批量，只补空缺不覆盖；一次请求 + 一个事务）。
+
+    前端此前是 `for 标的 × for 规则 await upsertAlert`（选 50 只 = 150 次串行往返，
+    弹窗只能一直转圈）。配额一次性校验：超限**整批回滚**（半批写入补不回来）。
+    """
+    body = parse_body(PresetApplyRequest)
+    with get_db() as db:
+        try:
+            data = alert_service.apply_preset_batch(
+                db,
+                get_family_id(),
+                targets=[target.model_dump() for target in body.targets],
+                preset_rules=[rule.model_dump() for rule in body.rules],
+            )
+        except SBException:
+            db.rollback()
+            raise
+        db.flush()
+    return jsonify({'data': data, 'message': 'ok'})
 
 
 @family_alert_bp.get('/overview/')

@@ -42,6 +42,9 @@ const NAV_LABELS: Record<string, string> = {
   "nav-advisor-adjusts": "主理人调仓",
   "nav-advisor-compare": "与我账户的对照",
   "nav-advisor-archive": "组合档案",
+  // 可转债「条款与强赎」卡 + 「下修历史」表（#1875）：本地条款数据是这只债的本体，
+  // 排在「深度分析」（集思录外链）之前；标签与容器区块语义一致。
+  "nav-bond-clause": "条款与下修",
   "nav-bond": "深度分析",
   "nav-related": "关联标的",
   "nav-external": "更多数据",
