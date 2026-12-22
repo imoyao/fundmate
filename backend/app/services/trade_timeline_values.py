@@ -51,6 +51,7 @@ from typing import List, Optional
 from loguru import logger
 from sqlalchemy.orm import Session
 
+from app.core.symbol_utils import strip_exchange_prefix
 from app.domains.funds.models import DailyWorth
 
 # 存储单位 → 输出单位换算
@@ -114,7 +115,8 @@ def load_cum_dividend_series(db: Session, symbol: str) -> CumDividendSeries:
     ``acc_nav`` 或 ``unit_nav`` 任一缺失的行跳过：差值算不出来时**不做猜测**，
     缺失段由前向填充沿用上一个已知值（而不是插 0）。
     """
-    code = symbol[3:] if symbol.startswith('OF.') else symbol
+    # 场外前缀 `OF.` 的剥离走唯一入口 `strip_exchange_prefix`（#1864）
+    code = strip_exchange_prefix(symbol)
     rows = (
         db.query(DailyWorth.date, DailyWorth.acc_nav, DailyWorth.unit_nav)
         .filter(DailyWorth.fund_code == code)

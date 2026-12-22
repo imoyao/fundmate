@@ -4,6 +4,7 @@ import {
   getAdvisorHoldings,
   type AdvisorAdjustGroup,
   type AdvisorAdjustsResult,
+  type AdvisorHoldingItem,
   type AdvisorHoldingsResult
 } from "@/api/funds";
 import { unwrap } from "./quickViewModel";
@@ -23,6 +24,7 @@ export function useQuickViewDetail(opts: {
   const detailError = ref("");
   const holdingsCount = ref(0);
   const missingCount = ref(0);
+  const holdings = ref<AdvisorHoldingItem[]>([]);
   const adjustGroups = ref<AdvisorAdjustGroup[]>([]);
 
   async function loadDetail(symbol: string) {
@@ -30,6 +32,7 @@ export function useQuickViewDetail(opts: {
     detailError.value = "";
     holdingsCount.value = 0;
     missingCount.value = 0;
+    holdings.value = [];
     adjustGroups.value = [];
     try {
       const [hRes, aRes] = await Promise.all([
@@ -37,9 +40,10 @@ export function useQuickViewDetail(opts: {
         getAdvisorAdjusts(symbol, 3)
       ]);
       const h = unwrap<AdvisorHoldingsResult>(hRes);
-      const holdings = h?.holdings ?? [];
-      holdingsCount.value = holdings.length;
-      missingCount.value = holdings.filter(x => !x.in_local_db).length;
+      const list = h?.holdings ?? [];
+      holdings.value = list;
+      holdingsCount.value = list.length;
+      missingCount.value = list.filter(x => !x.in_local_db).length;
 
       const a = unwrap<AdvisorAdjustsResult>(aRes);
       adjustGroups.value = a?.adjusts ?? [];
@@ -64,6 +68,7 @@ export function useQuickViewDetail(opts: {
     detailError,
     holdingsCount,
     missingCount,
+    holdings,
     adjustGroups
   };
 }

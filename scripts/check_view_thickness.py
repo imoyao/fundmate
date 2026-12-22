@@ -706,12 +706,15 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-10-28 收紧（#2720，**下沉**而非放宽）：清仓「特别关注」的条件判定
     # （180 天 / 6 笔阈值 + 有效日期兜底）下沉到
     # `services/watchlist_service.smart_prompt_conditions`，视图只留取数 + 组信封。
-    # lines 622 → 606（orm_queries 14 / max_func 53 不动）。
+    # lines 622 → 570（orm_queries 14 / max_func 53 不动）。
+    # #1864：`/trends/` 取数下沉到 `services/watchlist_trends.py`（裸码 / 场所判据），
+    # 视图只剩参数解析 + 组信封；合两侧 dev 后实测 604→570 行 /
+    # 14→12 query / 53→46 max_func。
     "backend/app/domains/watchlist/views.py": {
-        "lines": 604,
-        "orm_queries": 14,
+        "lines": 570,
+        "orm_queries": 12,
         "commits": 0,
-        "max_func": 53,
+        "max_func": 46,
     },
 }
 

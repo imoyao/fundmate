@@ -47,12 +47,22 @@ def bare_code(symbol: str) -> str:
     return ''.join(ch for ch in (symbol or '') if ch.isdigit())
 
 
+#: 场外基金在**外部入参**里的前缀形态（`OF.004369` / `OF004369`）。
+#: 库内一律裸 6 位码（见 `core/venues.py` 的存储约定与 D35），这里只负责在边界剥掉它。
+OTC_PREFIX = 'OF'
+
+
 def strip_exchange_prefix(symbol: str) -> str:
     """剥掉**已存在**的交易所前缀 / 后缀（`SZ004369` → `004369`、`510300.SH` → `510300`）。
 
     只做「去前缀」，**不做任何交易所推断**（那是 `market_of_cn_a_code` 的职责）。
     场外（OTC）的存储约定是裸码，故 OTC 归一化必须调用它 —— 否则已经带前缀的脏输入
     （如历史库里误存的 `SZ004369`）会被原样写回去，永远清不掉。
+
+    `OF.` / `OF` 前缀（场外基金的外部入参形态，如 `OF.004369`、`OF004369`）在这里一并剥掉：
+    它是**唯一**的剥离点（#1864）。此前只有 `product_trend` / `trade_timeline_values` /
+    前端 `externalLinks` 三处各自 `startswith('OF.')`，而本函数不认 ⇒ 同一个 `OF.004369`
+    从别的入口进来就原样落库成不合规行，审计脚本才抓得到。`OF.0063` 这类非 6 位码不动。
     """
     s = (symbol or '').strip().upper()
     if len(s) > 6 and s[:2] in EXCHANGE_PREFIXES:
@@ -60,7 +70,15 @@ def strip_exchange_prefix(symbol: str) -> str:
     elif len(s) > 7 and s[-3] == '.':
         s = s[:-3]
     # 分隔符表达：SH.004369 / SH:004369 / 004369.SH
-    return s.strip('.:')
+    s = s.strip('.:')
+    # 场外基金的外部入参前缀 `OF.004369` / `OF004369` / `OF:004369` → 裸 6 位码。
+    # **只在剥离后确实是 6 位数字时才剥**（`OF.ABC` 这种畸形入参保持原样，留给校验报错）。
+    for sep in (f'{OTC_PREFIX}.', f'{OTC_PREFIX}:'):
+        if s.startswith(sep) and len(s) - len(sep) == 6 and s[len(sep) :].isdigit():
+            return s[len(sep) :]
+    if s.startswith(OTC_PREFIX) and len(s) == 8 and s[2:].isdigit():
+        return s[2:]
+    return s
 
 
 class StockCodeNormalizer:

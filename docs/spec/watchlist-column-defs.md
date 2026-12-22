@@ -246,6 +246,13 @@ export interface ColumnDef {
   - 其余一律 `estimated`（含静态回退价，它根本不进本判定）。
   - ⚠️ 判据落在**数据源自带**的日期/时刻，不靠本地时钟——早上打开页面行情源可能还挂着昨天的收盘价，按当前钟点判会把它误当今天的确认值。
 - **命名**：两列 label 分别是「当日盈亏」「昨日盈亏」，语义清晰、不重叠；汇总条 `WatchlistSummaryBar.vue` 的 props 仍叫 `todayEstimate` / `yesterdayPnl`（技术 kind 保留以兼容用户已持久化的排序 / 口径偏好）。
+- **2026-12-21 盘后取数两处修复（#1864）**：
+  ① `FundValuationLast` 批量接口在净值公布后会把 `GSZ` / `GSZZL` 清成 null（只剩 `NAV` + `NAVCHGRT`），
+  旧解析器只认 `GSZ` ⇒ 盘后所有基金被判「没取到」⇒ 挤进 50 只上限的降级通道 ⇒ 大面积无行情。
+  现改为 `GSZ` 缺失回落 `NAV`、涨幅回落 `NAVCHGRT`（`utils/fundValuationParse.ts`）；
+  ② 收盘快照的「当天名额」此前被空 `holdings` 吃掉（页面 setup 时列表还没回来）⇒ 当天不再重试。
+  现判据抽成 `utils/closingSnapshot.ts::closingSnapshotGate`，名额只在真要发请求时消耗，
+  `manualRefresh` 在休市分支也补一次机会。
 - **盘中动态**：自选页首访默认开启实时估值（`useRealtimeQuotes(getHoldings, getStaticPrice, { defaultEnabled: true })`，仅 localStorage 无记录时生效；用户显式关过仍尊重），「当日盈亏」随轮询刷新；**盘后**经 opt-in 的「收盘快照」取一次已确认价（股票收盘价 / 基金官方净值）注入列内展示真实值，`status` 保持 `closed`、不轮询。
 - ⚠️ **`prevClose` 同名不同日**：实时链路的 `quote.prevClose` 是 T-1（昨收 / 昨净值）；后端 `row.prev_close` 是 T-2。**禁止互换**，且「当日盈亏」基准一律用 `row.current_price`（T-1），不用 `quote.prevClose`（基金 `NAV`/`dwjz` 在净值公布后已是 T 日值，当基准会算成 0）。旧 `valuationEngine.ts` 在实时源缺 `prevClose` 时会用注入的 `staticPriceProvider.prevClose` 补位（自选页给的是 `item.prev_close`），等于「今天减前天」多算一天——该兜底已删除，`getStaticPrice` 也不再返回 `prevClose`；缺基准一律留 null，由 `dayPnl.ts` 兜底 `row.current_price`（T-1）。
 - **同源**：表格列与顶部汇总条都走 `dayPnl.ts`（`resolveTodayEstimate` / `resolveYesterdayPnl`），汇总比例按 Σ 基准市值加权、缺数行同时从分子分母剔除；汇总确认态 `status` 规则：混入任一估值行即挂「估」，全为已确认真实值才隐藏徽章。

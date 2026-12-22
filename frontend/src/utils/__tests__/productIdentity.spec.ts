@@ -28,10 +28,16 @@ describe("productRoute", () => {
   });
 
   it("品类段不在白名单、或 symbol 为空 → 空串（调用方据此回退）", () => {
-    // bond（可转债）至今未进详情页白名单——一期拍板只做集思录外链卡，故拿它当
-    // 「不在白名单」的样本（index 自 #2028 起已开放，不能再用它，见下一条）
-    expect(productRoute({ assetType: "bond", symbol: "113050" })).toBe("");
+    // 「不在白名单」的样本改用 `crypto`（index #2028、bond #1864 起都已开放，不能再用它们）；
+    // crypto 不在详情页白名单内，且它不是「还没做」而是「不做」。
+    expect(productRoute({ assetType: "crypto", symbol: "BTC" })).toBe("");
     expect(productRoute({ assetType: "stock", symbol: "  " })).toBe("");
+  });
+
+  it("bond 自 #1864 起产出 /bond/ 路径段（骨架早已就绪，仅白名单放行）", () => {
+    expect(productRoute({ assetType: "bond", symbol: "113050" })).toBe(
+      "/bond/113050"
+    );
   });
 
   it("index 自 #2028 起产出 /index/ 路径段（#1407 拍板后开放）", () => {
@@ -85,7 +91,7 @@ describe("parseProductRef", () => {
   });
 
   it("品类段非白名单 / 缺 symbol / 输入为空 → null", () => {
-    expect(parseProductRef("/bond/113050")).toBeNull();
+    expect(parseProductRef("/crypto/BTC")).toBeNull();
     expect(parseProductRef("/stock/")).toBeNull();
     expect(parseProductRef("")).toBeNull();
     expect(parseProductRef(undefined)).toBeNull();

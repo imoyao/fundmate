@@ -262,6 +262,11 @@ logo、头像、卡片等需要品牌轮廓的容器，**必须复用** `Superel
 
 - 卡片：`--bg-card` + `--border-light` + `--radius-lg` + `--shadow-raised`，padding 16–18px。
 - 禁止各页面单独定义 `.mini-card` / `.primary-value` 等同类样式。
+- **`tip`（口径问号，2026-12-21 / CNB #1864）**：标题旁一枚 `ep:question-filled`，
+  `el-tooltip` 悬停一句、`cursor: help`、键盘可聚焦（`tabindex="0"` + `aria-label`）。
+  用在「**离开它数字会被误读**」的指标上（口径 / 窗口 / 来源不同），
+  **口径说明不再写进 `caption`** —— `caption` 只留事实（更新时间、「在任 3 只」这类）。
+  判据与反例见 `frontend/design.md`「口径说明放哪儿：问号悬停，不进页面正文」。
 
 ## MetricGrid · 指标网格
 

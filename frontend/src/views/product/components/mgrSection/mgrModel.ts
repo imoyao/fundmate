@@ -153,3 +153,23 @@ export function tenureSpan(
   const end = endDate ? endDate.slice(0, 7) : "至今";
   return `${start} ~ ${end}`;
 }
+
+/**
+ * 「代表作」口径一句话（#1864）。
+ *
+ * 后端口径原文走 `representative.basis`（单点实现）；这条只是它缺失时的兜底，
+ * 以及基金详情页那枚小标的悬停文案——**不进页面正文**（owner 2026-12-21：
+ * 不要解释性文字，用问号悬停给一句简单解释就好）。
+ */
+export const REPRESENTATIVE_TIP =
+  "在任满 1 年 · 权益类优先 · 按任期年化挑选；年化差 ≤3 个百分点时独立管理优先";
+
+/** 代表作任期年化 → 带符号百分比文本；缺失给 undefined（不写 0%） */
+export function representativeAnnualizedText(
+  v: number | null | undefined,
+  digits = 2
+): string | undefined {
+  if (v == null || !Number.isFinite(v)) return undefined;
+  const pct = v * 100;
+  return `${pct > 0 ? "+" : ""}${pct.toFixed(digits)}%`;
+}

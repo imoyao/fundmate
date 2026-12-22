@@ -1,6 +1,7 @@
 import type { WatchlistItem } from "@/api/watchlist";
 import type { DayPnlResult } from "@/views/asset/watchlist/dayPnl";
 import { formatFundFlowAmount } from "@/utils/fundFlowFormat";
+import { formatDate } from "@/utils/date";
 
 /**
  * 抽屉「品类信息矩阵」的取数口径。
@@ -255,7 +256,11 @@ export function partitionsOf(
   if (type === "fund" || type === "money_fund") {
     result.push(
       compact("基金信息", [
-        { label: "类型", value: text(item.type_label) },
+        // 优先展示后端下发的小类（股票型 / 混合型 / 指数型），缺失时回退大类标签（#1864）
+        {
+          label: "类型",
+          value: text(item.fund_type || item.type_label)
+        },
         {
           label: "最大回撤",
           value: pct(item.fund_max_drawdown),
@@ -265,7 +270,7 @@ export function partitionsOf(
               : [
                   item.fund_max_drawdown_window,
                   item.fund_max_drawdown_as_of
-                    ? `截至 ${item.fund_max_drawdown_as_of}`
+                    ? `截至 ${formatDate(item.fund_max_drawdown_as_of)}`
                     : null
                 ]
                   .filter(Boolean)
@@ -292,14 +297,6 @@ export function partitionsOf(
       ])
     );
     result.push(todayFlowPartition(item, extras));
-  }
-
-  if (type === "manager") {
-    result.push(
-      compact("公司", [
-        { label: "所属基金公司", value: text(item.manager_company) }
-      ])
-    );
   }
 
   return result.filter(

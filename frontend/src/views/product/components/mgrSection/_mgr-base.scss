@@ -84,6 +84,47 @@
     border-radius: var(--radius-sm);
   }
 
+  /* 代表作（#1864）：一格「在管代表作 + 任期年化」，与任职基金列表同区块节奏。
+     口径不进正文——标题旁那枚问号（.mgr-section__rep-tip）悬停才给。 */
+  &__representative {
+    margin-top: var(--space-loose);
+  }
+
+  &__reptitle {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+  }
+
+  &__rep-tip {
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--text-label);
+
+    /* 同 SectionHeader.__info 的问号基线（--text-tertiary-ink） */
+    color: var(--text-tertiary-ink);
+    cursor: help;
+
+    &:focus-visible {
+      outline: 2px solid var(--brand-700);
+      outline-offset: 2px;
+      border-radius: 50%;
+    }
+  }
+
+  &__rep-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-3);
+    align-items: center;
+    font-size: var(--text-label);
+  }
+
+  &__rep-meta {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+  }
+
   /* 任职基金 / 重仓是与画像不同的信息块，按 design.md「大块 32px」分隔 */
   &__funds,
   &__holdings {

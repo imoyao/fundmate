@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import VChart from "vue-echarts";
 import MoneyDisplay from "@/components/MoneyDisplay/index.vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
+import BasisTip from "@/components/BasisTip/index.vue";
 import {
   CHART_FALLBACKS,
   CHART_TOKENS,
@@ -195,14 +196,18 @@ function hexToRgba(hex: string, alpha: number): string {
       class="profit-panel__chart"
     />
 
-    <p class="profit-panel__footnote">
-      累计已实现 = 分红 + 落袋 −
-      释放成本，不含浮动盈亏（浮动见「我的持仓」）；{{
-        mode === "rate"
-          ? "收益率 = 累计已实现 ÷ 累计投入，非年化（年化见业绩卡）"
-          : "金额模式"
-      }}
-    </p>
+    <!-- 口径不再常驻：公式（A = B + C）属于实现解释，页面上只留一枚问号（#1864）。
+         数字本身自解释（「累计投入」「已落袋」「已实现」标签 + 单位），说不清的
+         才悬停看一眼。 -->
+    <BasisTip
+      class="profit-panel__basis"
+      :text="
+        mode === 'rate'
+          ? '收益率 = 累计已实现 ÷ 累计投入，非年化（年化见业绩卡）；累计已实现 = 分红 + 落袋 − 释放成本，不含浮动盈亏（浮动见「我的持仓」）。'
+          : '累计已实现 = 分红 + 落袋 − 释放成本，不含浮动盈亏（浮动见「我的持仓」）。'
+      "
+      aria-label="累计收益口径说明"
+    />
   </section>
 </template>
 
@@ -244,9 +249,8 @@ function hexToRgba(hex: string, alpha: number): string {
   height: 140px;
 }
 
-.profit-panel__footnote {
+.profit-panel__basis {
+  align-self: flex-end;
   margin: 0;
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
 }
 </style>

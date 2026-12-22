@@ -56,6 +56,22 @@
               }}</span>
               <span v-else class="pd-meta__text">{{ part.text }}</span>
             </template>
+            <template v-if="tags.length">
+              <span
+                v-if="metaParts.length"
+                class="pd-meta__sep"
+                aria-hidden="true"
+                >·</span
+              >
+              <span
+                v-for="tag in tags"
+                :key="tag.id"
+                class="pd-tag-chip"
+                :style="{ '--tag-color': tag.color || 'var(--text-secondary)' }"
+                :title="tag.name"
+                >{{ tag.name }}</span
+              >
+            </template>
           </p>
         </div>
         <!-- 连续扫读：抽屉内切换上一条 / 下一条，不关闭抽屉 -->
@@ -173,6 +189,8 @@ const props = withDefaults(
     typeLabel?: string | null;
     /** 识别信息行其余项（平台 / 主理人 / 策略），空串整段跳过 */
     meta?: string[] | null;
+    /** 头部标签胶囊（自选标签）：用各自颜色区分，不再是底部同色纯文字（#1864） */
+    tags?: { id: number; name: string; color?: string | null }[];
     /** 是否有详情页可跳；false 时 footer 不渲染按钮，只留原因文案 */
     detailAvailable?: boolean;
     /** footer 左侧说明；不可用时写原因 */
@@ -192,6 +210,7 @@ const props = withDefaults(
     assetType: null,
     typeLabel: null,
     meta: () => [],
+    tags: () => [],
     detailAvailable: true,
     detailHint: "",
     detailLoading: false,

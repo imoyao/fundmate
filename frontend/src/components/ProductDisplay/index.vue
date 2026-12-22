@@ -54,6 +54,9 @@
         >
           {{ symbol ? `# ${symbol}` : "--" }}
         </span>
+        <!-- 复制编码：通用能力，紧凑模式内跟在代码后；空编码不渲染。
+             #meta 插槽的内容（标签 / 入口）在 flex 中收缩，复制按钮固定占位不被挤掉。 -->
+        <CopyCodeButton v-if="showCode" :value="symbol" />
         <span v-if="typeLabel" class="product-type-compact">
           {{ typeLabel }}
         </span>
@@ -69,6 +72,7 @@
       <div class="product-code-row">
         <span v-if="badge" class="product-badge">{{ badge }}</span>
         <span v-if="showCode" class="product-code"># {{ symbol || "--" }}</span>
+        <CopyCodeButton v-if="showCode" :value="symbol" />
         <span v-if="typeLabel" class="type-tag-inline">
           {{ typeLabel }}
         </span>
@@ -78,6 +82,8 @@
 </template>
 
 <script setup lang="ts">
+import CopyCodeButton from "@/components/CopyCodeButton/index.vue";
+
 defineProps({
   /** 持仓名称，如 "金地集团" */
   name: { type: String, default: "" },
@@ -190,6 +196,12 @@ defineProps({
   height: 20px;
   overflow: hidden;
   white-space: nowrap;
+}
+
+/* #meta 插槽（标签 chips / 编辑入口）是唯一可收缩区：
+   复制按钮与代码/类型 shrink-0 固定占位，窄列时先折叠标签而不是挤掉复制入口 */
+.product-meta-row > :deep(:last-child) {
+  min-width: 0;
 }
 
 .product-code-compact {

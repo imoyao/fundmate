@@ -109,6 +109,20 @@ const profileData = {
   },
   fund_count: 1,
   active_fund_count: 1,
+  // 代表作（#1864）：后端口径「在任满 1 年 · 权益类优先 · 任期年化」；
+  // basis 只喂给问号悬停，页面正文不该出现那套解释文字。
+  representative: {
+    fund_code: FUND_CODE,
+    fund_name: FUND_NAME,
+    fund_type: "混合型",
+    start_date: "2020-07-29",
+    tenure_days: 2264,
+    annualized_return: 0.0742,
+    is_co_managed: false,
+    is_classic: false,
+    basis:
+      "在任满 1 年 · 权益类优先 · 按任期年化挑选；年化差 ≤3 个百分点时独立管理优先"
+  },
   funds: [
     {
       fund_code: FUND_CODE,
@@ -320,6 +334,19 @@ test.describe("基金经理详情页重设计（方案 v5 路径 A）", () => {
     await expect(
       page.locator(".mgr-section__badge", { hasText: "代表作" })
     ).toHaveCount(0);
+  });
+
+  test("代表作一格：基金名 + 任期年化；口径只在问号悬停，不铺在页面上", async ({
+    page
+  }) => {
+    await page.goto(`/#/manager/${MGR_SYMBOL}`);
+    const rep = page.locator(".mgr-section__representative");
+    await expect(rep).toBeVisible({ timeout: 60_000 });
+    await expect(rep).toContainText(FUND_NAME);
+    await expect(rep).toContainText("任期年化");
+    // 口径原文绝不进页面正文（owner：不要解释性文字，用问号悬停给一句）
+    await expect(rep).not.toContainText("权益类优先");
+    await expect(page.locator(".mgr-section__rep-tip")).toHaveCount(1);
   });
 
   test("问一问他：点头部按钮 → AgentChat，from=manager + 预填经理语义", async ({

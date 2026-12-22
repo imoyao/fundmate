@@ -11,6 +11,18 @@ export interface FundProfileManager {
   appointment_date: string | null;
   /** 代表作品标记（来自 fund_managers 关联表）。false = 只是该基金的经理之一 */
   is_classic: boolean;
+  /**
+   * **本页这只基金是不是该经理的代表作**（#1864，后端口径：在任满 1 年 · 权益类
+   * 优先 · 任期年化；年化差 ≤3 个百分点时独立管理优先）。
+   * 与 `is_classic` 不是一回事：后者是人工手标（真实库几乎全 0），前者是现算判据。
+   */
+  is_representative?: boolean;
+  /**
+   * 该经理代表作的口径原文（后端 `BASIS` 一份，与 `manager-profile.representative.basis`
+   * 同源）。无合格代表作时为 null；老接口不返回该键时前端退回常量。
+   * 基金页「代表作」小标的悬停读它——不在前端另抄一份口径（PR #1869 评审 P3）。
+   */
+  representative_basis?: string | null;
 }
 
 /** 基金资料聚合结果（#1968）。字段缺失一律为 null，前端据此降级为「—」 */

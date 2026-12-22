@@ -11,6 +11,7 @@ import {
 import ManagerFundList from "./mgrSection/ManagerFundList.vue";
 import ManagerHoldings from "./mgrSection/ManagerHoldings.vue";
 import ManagerIdentity from "./mgrSection/ManagerIdentity.vue";
+import ManagerRepresentative from "./mgrSection/ManagerRepresentative.vue";
 
 /**
  * 详情页「基金经理」区块（#1970 · 设计 §6 品类矩阵，#1970 扩展改版）。
@@ -109,6 +110,7 @@ watch(() => props.mgrCode, load, { immediate: true });
         :profile="profile"
         :style-labels="holdings?.style_labels ?? []"
       />
+      <ManagerRepresentative :representative="profile.representative ?? null" />
       <ManagerFundList :profile="profile" />
       <ManagerHoldings :holdings="holdings" :failed="holdingsFailed" />
     </template>

@@ -1,6 +1,10 @@
 <template>
   <div v-if="desc" class="category-desc">
-    <el-tooltip placement="bottom-start" :popper-class="tipClass">
+    <el-tooltip
+      placement="bottom-start"
+      :popper-class="tipClass"
+      :trigger="['hover', 'focus']"
+    >
       <span
         class="category-desc__trigger"
         tabindex="0"

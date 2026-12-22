@@ -9,7 +9,12 @@
  * 分期落地情况（设计 §3.1 表格）：
  * - 一期：fund / stock / manager；bond 一期只做集思录外链，**不在**白名单内；
  * - 二期：etf（#1974 加入）、index（卡在 #1407 估值长历史口径，未开）；
- * - 三期：portfolio（#1975 加入）。
+ * - 三期：portfolio（#1975 加入）；
+ * - **bond 于 #1864 加入**（2026-12-21）：原「一期不做内部详情」的前提已不成立——
+ *   页面骨架（识别卡 / 我的持仓 / 走势 / 交易记录 / `BondExternalLinkCard`）早已写好且
+ *   只需白名单放行即可用；数据也齐了（`convertible_bond_terms` 每日落库、
+ *   `convertible_bond_adjust_logs` 下修历史已存在、`price_history` 有场内日线）。
+ *   下修明细接口与「条款与强赎」卡另开卡跟进（见 #1864）。
  *
  * 未开放的品类传进来返回空串 / null，由调用方回退到「无详情页」的表现，
  * **不在前端推断、不加别名**。
@@ -64,7 +69,8 @@ export const DETAIL_ASSET_TYPES = [
   "manager",
   "portfolio",
   "etf",
-  "index"
+  "index",
+  "bond"
 ] as const;
 
 export type DetailAssetType = (typeof DETAIL_ASSET_TYPES)[number];
