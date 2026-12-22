@@ -33,6 +33,7 @@ import AlertQuotaBar from "./components/AlertQuotaBar.vue";
 import AlertItemCard from "./components/AlertItemCard.vue";
 import AddAlertDialog from "./components/AddAlertDialog.vue";
 import PresetApplyDialog from "./components/PresetApplyDialog.vue";
+import AlertRuleDrawer from "./components/AlertRuleDrawer.vue";
 import AlertHistoryCard from "./components/AlertHistoryCard.vue";
 import { type AddAlertTarget } from "./composables/useAlertTargetPicker";
 import {
@@ -42,7 +43,6 @@ import {
   type AlertPresetRule,
   type AlertRuleDraft
 } from "./alertCenterModel";
-import { saveAlertDrafts } from "./alertRuleSave";
 
 defineOptions({ name: "AlertCenter" });
 
@@ -56,7 +56,10 @@ const {
   saving,
   failed,
   listFilter,
-  expanded,
+  editIndex,
+  editQueue,
+  editorVisible,
+  editorRow,
   quota,
   history,
   historyLoading,
@@ -69,10 +72,13 @@ const {
   loadHistory,
   saveFamilyDefaults,
   saveRule,
+  saveDrafts,
   setRuleActive,
   removeRule,
   applyPreset,
-  expandTargets
+  openEditor,
+  nextInQueue,
+  queueEdit
 } = useAlertCenter();
 
 /**
@@ -135,16 +141,15 @@ function openAddDialog(): void {
 }
 
 /**
- * 「添加预警」确认（源 CNB #1684 三轮：多选 + 全选 + 批量；#3854：不再「先建自选」）。
+ * 「添加预警」确认（源 CNB #1684 三轮：多选 + 全选 + 批量；#3854：不再「先建自选」；
+ * 2026-12-22 源 CNB #1877：从「在列表里展开行」改成「排成待设队列开抽屉」）。
  *
- * 规则按业务键建（`POST /api/alerts/`），但**本页第二步仍是行式编辑器**：
- * 只有已在标的池（自选 ∪ 持仓）里的标的才有行可展开。池外标的不再静默加入自选——
- * 提示用户先加入；「池外标的直接设提醒」的入口在产品详情页页头（#3934），
- * 不在本页做第二次（同一件事一个可用入口）。
+ * 队列仍然只能放**一览里有行**的标的（自选 ∪ 持仓 ∪ 有规则的）；池外标的进不了队列
+ * 由页面提示（那一半属读路径，见 #1887）。
  */
 async function onAddTargets(targets: AddAlertTarget[]): Promise<void> {
   if (!targets.length) return;
-  const hit = expandTargets(targets);
+  const hit = queueEdit(targets);
   const missing = targets.length - hit;
   if (!hit) {
     ElMessage.warning("所选标的还不在自选 / 持仓里，请先加入后再从本页设提醒");
@@ -155,48 +160,30 @@ async function onAddTargets(targets: AddAlertTarget[]): Promise<void> {
   }
 }
 
-function isExpanded(key: string): boolean {
-  return expanded.value.includes(key);
-}
-
-function toggleExpand(key: string): void {
-  expanded.value = expanded.value.includes(key)
-    ? expanded.value.filter(x => x !== key)
-    : [...expanded.value, key];
-}
-
 /**
- * 保存单只标的的规则。
+ * 保存抽屉里的规则草稿（页面只做编排：写成功且队列里还有下一只就切过去，否则关抽屉）。
  *
- * 分流口径（关掉已存在的走 PATCH、幅度类关掉也要落停用行）**只有一份实现**：
- * `alertRuleSave.saveAlertDrafts`——产品详情页的快捷入口（#3934）用的是同一份。
- * 这里只负责注入本页的两条通道（带 `saving` 状态）并给提示。
+ * 分流口径（关掉已存在的走 PATCH、幅度类只在压住家庭默认时才落停用行）**只有一份实现**：
+ * `alertRuleSave.saveAlertDrafts`——`useAlertCenter.saveDrafts` 只是注入本页两条通道
+ * （带 `saving` 状态），产品详情页的快捷入口（#3934）用的是同一份。
  */
 async function onSaveRow(
   row: WatchlistAlertOverviewRow,
   drafts: AlertRuleDraft[]
 ): Promise<void> {
-  const result = await saveAlertDrafts({
-    item: row.item,
-    rules: row.rules,
-    drafts,
-    effective: row.effective,
-    transport: {
-      upsert: (item, alertType, threshold, isActive, stepPct) =>
-        saveRule(item, alertType, threshold, isActive, stepPct),
-      setActive: (alertId, isActive) => setRuleActive(alertId, isActive)
-    }
-  });
+  const result = await saveDrafts(row, drafts);
   if (!result.ok) {
-    ElMessage[result.failure === "invalid-threshold" ? "warning" : "error"](
-      result.failure === "invalid-threshold"
-        ? "请填写有效的阈值"
-        : "保存失败，请稍后重试"
-    );
+    if (result.failure === "invalid-threshold") {
+      ElMessage.warning("请填写有效的阈值");
+    } else {
+      ElMessage.error("保存失败，请稍后重试");
+    }
     return;
   }
   ElMessage.success("提醒已保存");
-  await load();
+  // 抽屉队列（源 CNB #1877）：还有下一只就切过去，否则关抽屉
+  if (editIndex.value + 1 < editQueue.value.length) nextInQueue();
+  else editorVisible.value = false;
 }
 
 async function onApplyPreset(payload: {
@@ -273,10 +260,8 @@ onMounted(() => {
             v-for="row in visibleRows"
             :key="row.item.key"
             :row="row"
-            :expanded="isExpanded(row.item.key)"
             :saving="saving"
-            @toggle-expand="toggleExpand(row.item.key)"
-            @save="onSaveRow(row, $event)"
+            @open-editor="openEditor(row.item.key)"
             @delete-rule="removeRule"
           />
           <div v-if="!visibleRows.length" class="ac-empty">
@@ -317,6 +302,18 @@ onMounted(() => {
       :quota="quota"
       :saving="saving"
       @confirm="onApplyPreset"
+    />
+
+    <!-- 规则抽屉（2026-12-22，源 CNB #1877）：7 类阈值不再内联展开把卡片撑 400px+，
+         点「设置」在右侧 560px 抽屉里改；自选速览抽屉的提醒区块也复用同一份字段组件 -->
+    <AlertRuleDrawer
+      v-model="editorVisible"
+      :row="editorRow"
+      :saving="saving"
+      :index="editIndex"
+      :total="editQueue.length"
+      @save="editorRow && onSaveRow(editorRow, $event)"
+      @next="nextInQueue()"
     />
   </div>
 </template>

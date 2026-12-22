@@ -27,8 +27,10 @@ import {
   presetTemplateOf,
   type AlertListFilter,
   type AlertPresetCategory,
-  type AlertPresetRule
+  type AlertPresetRule,
+  type AlertRuleDraft
 } from "../alertCenterModel";
+import { saveAlertDrafts, type AlertSaveResult } from "../alertRuleSave";
 
 /** 提醒配额超限的业务错误码（后端 `quota.ALERT_QUOTA_EXCEEDED_CODE`） */
 const ALERT_QUOTA_EXCEEDED_CODE = 3006;
@@ -63,8 +65,15 @@ export function useAlertCenter() {
   const failed = ref(false);
   /** 列表筛选：**默认只看已设提醒**（用户 2026-12-19：「只显示已配置预警项」） */
   const listFilter = ref<AlertListFilter>("configured");
-  /** 已展开的标的 key 集合（`item.key`；#3854 起行身份不再保证有数字 id） */
-  const expanded = ref<string[]>([]);
+  /**
+   * 抽屉里的「待设队列」（`item.key` 列表）：
+   * ① 点某一行「设置」→ 队列只有那一只；②「添加预警」多选确认后 → 队列是选中的那几只；
+   * 抽屉头上显示「第 2 / 3 只」并可「下一只」，逐只设完不用回列表翻。
+   * #3854 起行身份不再保证有数字 id，一律用 `item.key`。
+   */
+  const editQueue = ref<string[]>([]);
+  const editIndex = ref(0);
+  const editorVisible = ref(false);
   /** 条数配额（免费 10 条 / 付费不限），后端随 overview 下发 */
   const quota = ref<WatchlistAlertQuota | null>(null);
   /** 最近触发记录（`GET /api/watchlist/alerts/history/`） */
@@ -289,6 +298,32 @@ export function useAlertCenter() {
   }
 
   /**
+   * 保存单只标的的规则草稿（#1884 从页面搬进 composable，页面规模门禁 400 行）。
+   *
+   * 分流口径（关掉已存在的走 PATCH、幅度类只在压住家庭默认时才落停用行）**只有一份实现**：
+   * `alertRuleSave.saveAlertDrafts`——本函数只注入本页两条带 `saving` 状态的通道，
+   * 产品详情页的快捷入口（#3934）用的是同一份。写成功才重拉一览，返回结果给页面做提示与队列推进。
+   */
+  async function saveDrafts(
+    row: WatchlistAlertOverviewRow,
+    drafts: AlertRuleDraft[]
+  ): Promise<AlertSaveResult> {
+    const result = await saveAlertDrafts({
+      item: row.item,
+      rules: row.rules,
+      drafts,
+      effective: row.effective,
+      transport: {
+        upsert: (item, alertType, threshold, isActive, stepPct) =>
+          saveRule(item, alertType, threshold, isActive, stepPct),
+        setActive: (alertId, isActive) => setRuleActive(alertId, isActive)
+      }
+    });
+    if (result.ok) await load();
+    return result;
+  }
+
+  /**
    * 套用预设模板（源 CNB #1877 P2：**批量端点 + 一次事务 + 只补空缺**）。
    *
    * 此前是 `for 标的 × for 规则 await upsertAlert` 串行发请求（选 50 只 = 150 次往返），
@@ -416,12 +451,35 @@ export function useAlertCenter() {
   }
 
   /**
-   * 「添加预警」第 1 步之后：把所有选中行展开（第二步逐只设阈值的入口）。
-   *
-   * #3854 起不再「先加入自选」——规则按业务键建，选中项要么已在标的池里
-   * （自选或持仓），要么由用户在下一步直接建规则。这里只负责展开已存在的行。
+   * 打开单只标的的规则抽屉（2026-12-22，源 CNB #1877：内联展开改抽屉）。
+   * 传 key 只是为了让「设置」按钮的事件不带参数——调用方传 `row.item.key`。
    */
-  function expandTargets(
+  function openEditor(key: string): void {
+    editQueue.value = [key];
+    editIndex.value = 0;
+    editorVisible.value = true;
+  }
+
+  /** 队列里的下一只（抽屉 footer 的「下一只」） */
+  function nextInQueue(): void {
+    if (editIndex.value + 1 < editQueue.value.length) editIndex.value += 1;
+  }
+
+  /** 抽屉当前在设的那一行（队列空 / key 已失效 ⇒ null，抽屉不渲染表单） */
+  const editorRow = computed(
+    () =>
+      rows.value.find(r => r.item.key === editQueue.value[editIndex.value]) ??
+      null
+  );
+
+  /**
+   * 「添加预警」第 1 步之后：把选中项排成**待设队列**并打开抽屉（第二步逐只设阈值）。
+   *
+   * #3854 起不再「先加入自选」——规则按业务键建；但一览里**没有行**的标的
+   * （既不在自选也不在持仓，`collect_targets` 也不会有它）当前仍进不了队列，
+   * 由页面给出提示（那一半属读路径，本轮不动）。
+   */
+  function queueEdit(
     targets: Array<{
       symbol: string;
       market?: string | null;
@@ -440,10 +498,12 @@ export function useAlertCenter() {
         return row?.item.key ?? "";
       })
       .filter(Boolean);
-    for (const key of keys) {
-      if (!expanded.value.includes(key)) expanded.value.push(key);
+    if (keys.length) {
+      editQueue.value = keys;
+      editIndex.value = 0;
+      editorVisible.value = true;
+      listFilter.value = "configured";
     }
-    if (keys.length) listFilter.value = "configured";
     return keys.length;
   }
 
@@ -454,7 +514,10 @@ export function useAlertCenter() {
     saving,
     failed,
     listFilter,
-    expanded,
+    editQueue,
+    editIndex,
+    editorVisible,
+    editorRow,
     quota,
     history,
     historyLoading,
@@ -467,9 +530,12 @@ export function useAlertCenter() {
     loadHistory,
     saveFamilyDefaults,
     saveRule,
+    saveDrafts,
     setRuleActive,
     removeRule,
     applyPreset,
-    expandTargets
+    openEditor,
+    nextInQueue,
+    queueEdit
   };
 }

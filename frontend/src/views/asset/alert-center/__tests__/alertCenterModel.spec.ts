@@ -552,12 +552,11 @@ describe("规则生命周期状态（已触发 / 已停用）", () => {
   });
 
   it("停用规则也算已设提醒（触发后停用的行不从列表消失）", () => {
-    expect(
-      isConfiguredRow({
-        rules: [rule("PRICE_UP", 110, false)],
-        effective: effOff
-      })
-    ).toBe(true);
+    // `isConfiguredRow` 只认自有规则行（`rules.length > 0`，不含 summarizeRules / effective），
+    // 故这里只传 rules
+    expect(isConfiguredRow({ rules: [rule("PRICE_UP", 110, false)] })).toBe(
+      true
+    );
   });
 
   it("删除文案：幅度类删的是覆盖行 ⇒ 恢复默认；到价 / 持有收益率 ⇒ 删除", () => {

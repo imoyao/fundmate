@@ -389,8 +389,13 @@ describe("提醒中心：接线", () => {
     const editor = read(
       "views/asset/alert-center/components/AlertRuleEditor.vue"
     );
-    expect(editor).toContain("holdingUp");
-    expect(editor).toContain("holdingDown");
+    expect(editor).toContain("AlertRuleFields");
+    // 字段呈现抽到共享组件（源 CNB #1877）：三处表单只此一份
+    const fields = read(
+      "views/asset/alert-center/components/AlertRuleFields.vue"
+    );
+    expect(fields).toContain("holdingUp");
+    expect(fields).toContain("holdingDown");
     const model = read(
       "views/asset/alert-center/composables/useAlertRuleEditor.ts"
     );
@@ -441,5 +446,67 @@ describe("套用模板走批量端点（源 CNB #1877 P2：不再干等）", () 
     expect(dialog).toContain("apd-col--right");
     // 窄屏回退成单栏
     expect(dialog).toContain("grid-template-columns: minmax(0, 1fr)");
+  });
+});
+
+describe("规则设置改抽屉 + 共享字段（源 CNB #1877 P1）", () => {
+  it("行卡不再内联展开表单；点「设置」打开 AlertRuleDrawer", () => {
+    const card = read("views/asset/alert-center/components/AlertItemCard.vue");
+    const template = card
+      .slice(card.indexOf("<template>"), card.lastIndexOf("</template>"))
+      .replace(/<!--[\s\S]*?-->/g, "");
+    expect(template).not.toContain("AlertRuleEditor");
+    expect(template).not.toContain("aic-editor");
+    expect(card).toContain("emit('open-editor')");
+
+    const page = read("views/asset/alert-center/index.vue");
+    expect(page).toContain("AlertRuleDrawer");
+    expect(page).toContain("@open-editor");
+    expect(page).toContain("openEditor(row.item.key)");
+    // 抽屉队列：多选确认后逐只设（「第 2 / 3 只」+ 下一只）
+    const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
+    expect(comp).toContain("editQueue");
+    expect(comp).toContain("nextInQueue");
+    expect(comp).toContain("queueEdit");
+  });
+
+  it("抽屉走 el-drawer（右侧 / 560px / destroy-on-close）", () => {
+    const drawer = read(
+      "views/asset/alert-center/components/AlertRuleDrawer.vue"
+    );
+    expect(drawer).toContain("el-drawer");
+    expect(drawer).toContain('size="560px"');
+    expect(drawer).toContain('direction="rtl"');
+    expect(drawer).toContain("destroy-on-close");
+    // 标题用产品名 + 编码 + 现价锚点（与 ProductDrawer 的信息层一致）
+    expect(drawer).toContain("identityOf");
+    expect(drawer).toContain("formatPrice");
+  });
+
+  it("字段呈现只有一份：三处表单都渲染 AlertRuleFields，不再各写一套 el-input-number", () => {
+    const fields = read(
+      "views/asset/alert-center/components/AlertRuleFields.vue"
+    );
+    expect(fields).toContain("holdingUp");
+    const editor = read(
+      "views/asset/alert-center/components/AlertRuleEditor.vue"
+    );
+    expect(editor).toContain("AlertRuleFields");
+    expect(editor).not.toContain("el-input-number");
+
+    const section = read(
+      "views/asset/watchlist/components/quickView/QuickViewAlertSection.vue"
+    );
+    expect(section).toContain("AlertRuleFields");
+    // 剥注释再断言：注释里讲解「此前这里另写一套 el-input-number」不算渲染
+    const sectionTpl = section
+      .slice(section.indexOf("<template>"), section.lastIndexOf("</template>"))
+      .replace(/<!--[\s\S]*?-->/g, "");
+    expect(sectionTpl).not.toContain("el-input-number");
+    // 家庭默认设置不再有第二份表单（已删 AlertSettingsDialog：只有两类阈值且缺 CHANGE_UP）
+    expect(section).not.toContain("AlertSettingsDialog");
+    expect(
+      read("views/asset/alert-center/components/AlertFamilyCard.vue")
+    ).toContain("CHANGE_UP");
   });
 });
