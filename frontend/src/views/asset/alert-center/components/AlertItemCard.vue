@@ -1,16 +1,19 @@
 <!--
-  提醒中心的一行（源 CNB #1684）：标的身份 + 生效规则摘要 + 距现价多远 + 就地编辑。
-  交互只用 el-button（不给 div 挂 @click）——可访问性守卫要求可点元素有键盘路径。
+  提醒中心的一行（源 CNB #1684；2026-12-22 源 CNB #1877 起「设置」打开抽屉而非就地展开）
+
+  标的身份 + 生效规则摘要 + 距现价多远。交互只用 el-button / button（不给 div 挂 @click）
+  ——可访问性守卫要求可点元素有键盘路径。
+
+  **列表不承载表单**：7 类阈值的表单内联展开会把一张卡撑到 400px+，列表就扫不动了。
+  点「设置」→ 页面开 `AlertRuleDrawer`（右侧抽屉，与自选速览抽屉同一套容器语言）。
 -->
 <script setup lang="ts">
 import { computed } from "vue";
-import { ElMessage } from "element-plus";
 import { formatPrice } from "@/utils/pricePrecision";
 import type {
   WatchlistAlertOverviewRow,
   WatchlistAlertType
 } from "@/api/watchlistAlerts";
-import AlertRuleEditor from "./AlertRuleEditor.vue";
 import {
   distanceOf,
   identityOf,
@@ -18,7 +21,6 @@ import {
   ruleChipText,
   ruleDeleteActionText,
   summarizeRules,
-  type AlertRuleDraft,
   type InactiveRuleSummary
 } from "../alertCenterModel";
 
@@ -26,13 +28,11 @@ defineOptions({ name: "AlertItemCard" });
 
 const props = defineProps<{
   row: WatchlistAlertOverviewRow;
-  expanded: boolean;
   saving?: boolean;
 }>();
 
 const emit = defineEmits<{
-  (e: "toggle-expand"): void;
-  (e: "save", payload: AlertRuleDraft[]): void;
+  (e: "open-editor"): void;
   (e: "delete-rule", payload: { ruleId: number; actionText: string }): void;
 }>();
 
@@ -84,14 +84,6 @@ const holdingLine = computed(() => {
   return `持有 ${sign}${h.return_pct.toFixed(2)}%`;
 });
 
-function onSave(payload: AlertRuleDraft[]) {
-  if (!payload.length) {
-    ElMessage.warning("没有可保存的规则");
-    return;
-  }
-  emit("save", payload);
-}
-
 function onDeleteActive(alertType: WatchlistAlertType): void {
   const rule = props.row.rules.find(
     r => r.alert_type === alertType && r.is_active !== false
@@ -131,13 +123,7 @@ function onDeleteInactive(item: InactiveRuleSummary): void {
           holdingLine
         }}</span>
         <span class="aic-head__quote">{{ quoteLine }}</span>
-        <el-button
-          plain
-          :aria-expanded="expanded"
-          @click="emit('toggle-expand')"
-        >
-          {{ expanded ? "收起" : "设置" }}
-        </el-button>
+        <el-button plain @click="emit('open-editor')">设置</el-button>
       </div>
     </header>
 
@@ -174,10 +160,6 @@ function onDeleteInactive(item: InactiveRuleSummary): void {
     <!-- 「全部标的」视图里没设过规则的行不再渲染「未设提醒」占位：
          那是一句没有信息量的空态（每行都写一遍就是噪声），而「设置」按钮本身
          已经说明了这行能做什么；沿用家庭默认的行由上方 chip 的「（沿用默认）」表达。 -->
-
-    <div v-if="expanded" class="aic-editor">
-      <AlertRuleEditor :row="row" :saving="saving" @save="onSave" />
-    </div>
   </article>
 </template>
 
@@ -280,11 +262,5 @@ function onDeleteInactive(item: InactiveRuleSummary): void {
 .aic-rule__distance {
   font-size: var(--text-label);
   color: var(--text-secondary);
-}
-
-.aic-editor {
-  padding-top: var(--space-3);
-  margin-top: var(--space-3);
-  border-top: 1px solid var(--border-subtle);
 }
 </style>

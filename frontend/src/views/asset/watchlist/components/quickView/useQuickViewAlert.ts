@@ -234,10 +234,6 @@ export function useQuickViewAlert(
     }
   }
 
-  function onSettingsSaved() {
-    if (item.value?.id) load(item.value.id);
-  }
-
   return {
     loading,
     saving,
@@ -251,7 +247,6 @@ export function useQuickViewAlert(
     summaryText,
     toggleExpanded,
     load,
-    save,
-    onSettingsSaved
+    save
   };
 }

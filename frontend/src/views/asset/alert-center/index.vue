@@ -30,6 +30,7 @@ import AlertQuotaBar from "./components/AlertQuotaBar.vue";
 import AlertItemCard from "./components/AlertItemCard.vue";
 import AddAlertDialog from "./components/AddAlertDialog.vue";
 import PresetApplyDialog from "./components/PresetApplyDialog.vue";
+import AlertRuleDrawer from "./components/AlertRuleDrawer.vue";
 import AlertHistoryCard from "./components/AlertHistoryCard.vue";
 import { type AddAlertTarget } from "./composables/useAlertTargetPicker";
 import {
@@ -52,7 +53,10 @@ const {
   saving,
   failed,
   listFilter,
-  expanded,
+  editIndex,
+  editQueue,
+  editorVisible,
+  editorRow,
   quota,
   history,
   historyLoading,
@@ -65,10 +69,13 @@ const {
   loadHistory,
   saveFamilyDefaults,
   saveRule,
+  saveDrafts,
   setRuleActive,
   removeRule,
   applyPreset,
-  expandTargets
+  openEditor,
+  nextInQueue,
+  queueEdit
 } = useAlertCenter();
 
 /**
@@ -124,15 +131,15 @@ function openAddDialog(): void {
 }
 
 /**
- * 「添加预警」确认（源 CNB #1684 三轮：多选 + 全选 + 批量；#3854：不再「先建自选」）。
+ * 「添加预警」确认（源 CNB #1684 三轮：多选 + 全选 + 批量；#3854：不再「先建自选」；
+ * 2026-12-22 源 CNB #1877：从「在列表里展开行」改成「排成待设队列开抽屉」）。
  *
- * 规则按业务键建（`POST /api/alerts/`），但**本页第二步仍是行式编辑器**：
- * 只有已在标的池（自选 ∪ 持仓）里的标的才有行可展开。池外标的不再静默加入自选——
- * 提示用户先加入；详情页「直接设提醒」入口是后续卡（本卡明确不做）。
+ * 队列仍然只能放**一览里有行**的标的（自选 ∪ 持仓 ∪ 有规则的）；既不在自选也不在持仓、
+ * 也没有任何规则的池外标的当前仍进不了队列 —— 页面给出提示（那一半属读路径）。
  */
 async function onAddTargets(targets: AddAlertTarget[]): Promise<void> {
   if (!targets.length) return;
-  const hit = expandTargets(targets);
+  const hit = queueEdit(targets);
   const missing = targets.length - hit;
   if (!hit) {
     ElMessage.warning("所选标的还不在自选 / 持仓里，请先加入后再从本页设提醒");
@@ -143,52 +150,18 @@ async function onAddTargets(targets: AddAlertTarget[]): Promise<void> {
   }
 }
 
-function isExpanded(key: string): boolean {
-  return expanded.value.includes(key);
-}
-
-function toggleExpand(key: string): void {
-  expanded.value = expanded.value.includes(key)
-    ? expanded.value.filter(x => x !== key)
-    : [...expanded.value, key];
-}
-
 /**
- * 保存单只标的的四类规则：逐条 upsert。
- * 到价两项要把「用户设了价但启用了」与「关掉了」区分开——关掉时也要落库，
- * 否则「家庭默认开着、我关掉」会被默认重新点亮（与抽屉区块同一口径）。
+ * 保存抽屉里的规则草稿：逐条 upsert 的逻辑在 `useAlertCenter.saveDrafts`（页面只做编排：
+ * 写成功且队列里还有下一只就切过去，否则关抽屉）。
  */
 async function onSaveRow(
   row: WatchlistAlertOverviewRow,
   drafts: AlertRuleDraft[]
 ): Promise<void> {
-  for (const draft of drafts) {
-    if (draft.isActive && !(Number(draft.threshold) > 0)) {
-      ElMessage.warning("请填写有效的阈值");
-      return;
-    }
-    const threshold = Number(draft.threshold ?? 0);
-    if (!(threshold > 0)) continue;
-    const existing = row.rules.find(r => r.alert_type === draft.alertType);
-    // 关掉已存在的规则 → 走 PATCH（不清「已触发过」）；其余一律 upsert。
-    // 幅度类「默认开着、这里关掉」也必须落一行停用规则，否则会被默认重新点亮。
-    const ok =
-      existing && !draft.isActive
-        ? await setRuleActive(existing.id, false)
-        : await saveRule(
-            row.item,
-            draft.alertType,
-            threshold,
-            draft.isActive,
-            draft.stepPct ?? null
-          );
-    if (!ok) {
-      ElMessage.error("保存失败，请稍后重试");
-      return;
-    }
-  }
-  ElMessage.success("提醒已保存");
-  await load();
+  const ok = await saveDrafts(row, drafts);
+  if (!ok) return;
+  if (editIndex.value + 1 < editQueue.value.length) nextInQueue();
+  else editorVisible.value = false;
 }
 
 async function onApplyPreset(payload: {
@@ -281,10 +254,8 @@ onActivated(registerTag);
               v-for="row in visibleRows"
               :key="row.item.key"
               :row="row"
-              :expanded="isExpanded(row.item.key)"
               :saving="saving"
-              @toggle-expand="toggleExpand(row.item.key)"
-              @save="onSaveRow(row, $event)"
+              @open-editor="openEditor(row.item.key)"
               @delete-rule="removeRule"
             />
             <div v-if="!visibleRows.length" class="ac-empty">
@@ -326,6 +297,18 @@ onActivated(registerTag);
       :quota="quota"
       :saving="saving"
       @confirm="onApplyPreset"
+    />
+
+    <!-- 规则抽屉（2026-12-22，源 CNB #1877）：7 类阈值不再内联展开把卡片撑 400px+，
+         点「设置」在右侧 560px 抽屉里改；自选速览抽屉的提醒区块也复用同一份字段组件 -->
+    <AlertRuleDrawer
+      v-model="editorVisible"
+      :row="editorRow"
+      :saving="saving"
+      :index="editIndex"
+      :total="editQueue.length"
+      @save="editorRow && onSaveRow(editorRow, $event)"
+      @next="nextInQueue()"
     />
   </div>
 </template>

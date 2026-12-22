@@ -563,3 +563,35 @@ badge 默认空串 / 元信息行渲染 / 组件不自算）、
   `backend/tests/domains/test_notifications_api.py`（只数自选提醒、折叠 / 过期 / 已读 / 家庭隔离、
   两处端点都带字段）；
 - 原 `alertCenterWiring.spec.ts` / `notificationPushWiring.spec.ts` 的入口断言随 IA 更新。
+
+## 15. 规则设置改抽屉 + 字段共享（2026-12-22，源 CNB #1877）
+
+> 用户原话：「设置这块，点击设置之后，它现在是一个下拉去配置的……这里面内容不多的话，
+> 我们完全可以把这个做成一个抽屉」「每一个页面有自己的一套，我其实也不是很满意」。
+
+### 15.1 为什么是抽屉而不是内联展开
+
+规则表单有 **7 类阈值**（到价×2 / 单日跌幅 / 单日涨幅 / 回撤 / 持有收益率×2，后者带步进）。
+内联展开会把一张卡撑到 400px+ 高，列表就扫不动了；抽屉让列表保持稳定，且与自选速览抽屉
+（`ProductDrawer`）同一套容器语言：右侧、`destroy-on-close`、关闭入口只留右上角 ×。
+宽度 **560px** 是「字段组」档（`--drawer-width` 720px 留给带表格的详情抽屉）。
+
+抽屉头给「产品名 + 编码 + 现价锚点 + 第 N / M 只」；`添加预警` 多选确认后选中的标的排成
+**待设队列**，保存成功自动切下一只（`nextInQueue`），逐只设完不用回列表翻。
+
+### 15.2 字段呈现只有一份
+
+三套表单曾各写一套（提醒规则页内联 `AlertRuleEditor` / 自选速览抽屉
+`QuickViewAlertSection` / 已删掉的 `AlertSettingsDialog`），字段**漂了**：
+后两处缺单日涨幅、`AlertSettingsDialog` 只有 CHANGE_PCT + DRAWDOWN。
+现在字段、标签、步进、禁用条件只在 `components/AlertRuleFields.vue` 写一遍，
+三处都用它（`AlertRuleEditor` 只剩「组表单 → 渲染字段 → 转发保存」）。
+**家庭默认设置不再有第二份表单**：它只有「提醒规则」面板的默认设置卡一处入口。
+
+### 15.3 判据
+
+- `frontend/src/views/asset/alert-center/__tests__/alertCenterWiring.spec.ts`
+  （行卡不内联展开 / 点设置开抽屉 / 抽屉形态 / 三处共享 `AlertRuleFields` /
+  速览抽屉不再有第二份 `el-input-number` 与 `AlertSettingsDialog`）；
+- `pnpm -C frontend exec vitest run src/views/asset/alert-center`；
+- 页面规模门禁：`node scripts/check_vue_size.mjs --threshold 400 --mode fail`（≤400 行）。
