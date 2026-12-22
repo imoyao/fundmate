@@ -12,7 +12,9 @@
     />
 
     <CardBlock>
-      <p v-if="loading" class="source-panel__hint" role="status">同源集中计算中…</p>
+      <p v-if="loading" class="source-panel__hint" role="status">
+        同源集中计算中…
+      </p>
 
       <div v-else-if="error" class="source-panel__error" role="alert">
         <span>同源集中数据加载失败</span>
@@ -33,24 +35,40 @@
             <p v-if="!managerBlock?.available" class="source-panel__hint">
               {{ managerBlock?.reason ?? "暂无经理数据" }}
             </p>
-            <p v-else-if="!managerBlock.groups.length" class="source-panel__hint">
-              组内基金数不足 {{ managerBlock.thresholds.min_funds }} 只，未形成同源集中诊断
+            <p
+              v-else-if="!managerBlock.groups.length"
+              class="source-panel__hint"
+            >
+              组内基金数不足
+              {{ managerBlock.thresholds.min_funds }} 只，未形成同源集中诊断
             </p>
             <ul v-else class="source-panel__groups">
-              <li v-for="group in managerBlock.groups" :key="group.group_id" class="source-panel__group">
+              <li
+                v-for="group in managerBlock.groups"
+                :key="group.group_id"
+                class="source-panel__group"
+              >
                 <div class="source-panel__row">
                   <span class="source-panel__name">{{ group.name }}</span>
-                  <span class="source-panel__weight" :class="`is-${group.level}`">
+                  <span
+                    class="source-panel__weight"
+                    :class="`is-${group.level}`"
+                  >
                     {{ formatPct(group.exposure_pct) }}
                   </span>
                 </div>
                 <p class="source-panel__detail">
-                  {{ group.fund_count }} 只基金：{{ group.funds.map(f => f.fund_name ?? f.fund_code).join("、") }}
+                  {{ group.fund_count }} 只基金：{{
+                    group.funds.map(f => f.fund_name ?? f.fund_code).join("、")
+                  }}
                 </p>
               </li>
             </ul>
             <p v-if="managerBlock?.available" class="source-panel__meta">
-              覆盖持仓权重 {{ formatPct(managerBlock.coverage_pct) }} · 阈值 红 &gt;{{ managerBlock.thresholds.red_pct }}% / 黄 &gt;{{ managerBlock.thresholds.yellow_pct }}%
+              覆盖持仓权重 {{ formatPct(managerBlock.coverage_pct) }} · 阈值 红
+              &gt;{{ managerBlock.thresholds.red_pct }}% / 黄 &gt;{{
+                managerBlock.thresholds.yellow_pct
+              }}%
             </p>
           </section>
 
@@ -59,30 +77,48 @@
             <p v-if="!companyBlock?.available" class="source-panel__hint">
               {{ companyBlock?.reason ?? "暂无管理人数据" }}
             </p>
-            <p v-else-if="!companyBlock.groups.length" class="source-panel__hint">
-              组内基金数不足 {{ companyBlock.thresholds.min_funds }} 只，未形成同源集中诊断
+            <p
+              v-else-if="!companyBlock.groups.length"
+              class="source-panel__hint"
+            >
+              组内基金数不足
+              {{ companyBlock.thresholds.min_funds }} 只，未形成同源集中诊断
             </p>
             <ul v-else class="source-panel__groups">
-              <li v-for="group in companyBlock.groups" :key="group.group_id" class="source-panel__group">
+              <li
+                v-for="group in companyBlock.groups"
+                :key="group.group_id"
+                class="source-panel__group"
+              >
                 <div class="source-panel__row">
                   <span class="source-panel__name">{{ group.name }}</span>
-                  <span class="source-panel__weight" :class="`is-${group.level}`">
+                  <span
+                    class="source-panel__weight"
+                    :class="`is-${group.level}`"
+                  >
                     {{ formatPct(group.exposure_pct) }}
                   </span>
                 </div>
                 <p class="source-panel__detail">
-                  {{ group.fund_count }} 只基金：{{ group.funds.map(f => f.fund_name ?? f.fund_code).join("、") }}
+                  {{ group.fund_count }} 只基金：{{
+                    group.funds.map(f => f.fund_name ?? f.fund_code).join("、")
+                  }}
                 </p>
               </li>
             </ul>
             <p v-if="companyBlock?.available" class="source-panel__meta">
-              覆盖持仓权重 {{ formatPct(companyBlock.coverage_pct) }} · 阈值 红 &gt;{{ companyBlock.thresholds.red_pct }}% / 黄 &gt;{{ companyBlock.thresholds.yellow_pct }}%
+              覆盖持仓权重 {{ formatPct(companyBlock.coverage_pct) }} · 阈值 红
+              &gt;{{ companyBlock.thresholds.red_pct }}% / 黄 &gt;{{
+                companyBlock.thresholds.yellow_pct
+              }}%
             </p>
           </section>
 
           <p class="source-panel__disclaimer">{{ data?.disclaimer }}</p>
           <ul v-if="data?.caveats?.length" class="source-panel__caveats">
-            <li v-for="(text, index) in data.caveats" :key="index">{{ text }}</li>
+            <li v-for="(text, index) in data.caveats" :key="index">
+              {{ text }}
+            </li>
           </ul>
         </template>
       </template>
@@ -157,9 +193,9 @@ watch(() => [props.ledgerId, props.portfolioId], load);
 
 .source-panel__title {
   margin: 0;
-  color: var(--text-secondary);
   font-size: var(--text-body);
   font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .source-panel__hint,
@@ -182,14 +218,14 @@ watch(() => [props.ledgerId, props.portfolioId], load);
 
 .source-panel__row {
   display: flex;
+  gap: var(--space-2);
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-2);
 }
 
 .source-panel__name {
-  color: var(--text-primary);
   font-weight: 600;
+  color: var(--text-primary);
 }
 
 .source-panel__weight {

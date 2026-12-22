@@ -24,8 +24,12 @@ const failed = ref(false);
 const expanded = ref(true);
 const data = ref<FundDiagnosisResult | null>(null);
 
-const summary = computed(() => (data.value ? diagnosisSummary(data.value) : null));
-const layers = computed(() => (data.value ? benchmarkLayerViews(data.value) : []));
+const summary = computed(() =>
+  data.value ? diagnosisSummary(data.value) : null
+);
+const layers = computed(() =>
+  data.value ? benchmarkLayerViews(data.value) : []
+);
 const ladder = computed(() => (data.value ? redeemLadderRows(data.value) : []));
 const feeLines = computed(() => (data.value ? feeLedgerLines(data.value) : []));
 
@@ -55,8 +59,12 @@ watch(() => props.symbol, load, { immediate: true });
       info-label="基金体检口径说明"
     />
 
-    <p v-if="loading" class="diagnosis-section__state" role="status">正在读取体检证据卡…</p>
-    <p v-else-if="failed || !data" class="diagnosis-section__state">暂无可展示的体检数据</p>
+    <p v-if="loading" class="diagnosis-section__state" role="status">
+      正在读取体检证据卡…
+    </p>
+    <p v-else-if="failed || !data" class="diagnosis-section__state">
+      暂无可展示的体检数据
+    </p>
 
     <template v-else>
       <button
@@ -66,7 +74,9 @@ watch(() => props.symbol, load, { immediate: true });
         @click="expanded = !expanded"
       >
         <span class="diagnosis-section__summary">{{ summary?.text }}</span>
-        <span class="diagnosis-section__chevron">{{ expanded ? "收起" : "展开" }}</span>
+        <span class="diagnosis-section__chevron">{{
+          expanded ? "收起" : "展开"
+        }}</span>
       </button>
 
       <div v-if="expanded" class="diagnosis-section__body">
@@ -75,12 +85,22 @@ watch(() => props.symbol, load, { immediate: true });
           <p v-if="!data.red_flags.available" class="diagnosis-section__empty">
             {{ data.red_flags.reason }}
           </p>
-          <p v-else-if="!data.red_flags.items.length" class="diagnosis-section__empty">
+          <p
+            v-else-if="!data.red_flags.items.length"
+            class="diagnosis-section__empty"
+          >
             未触发本地可算红旗信号
           </p>
           <ul v-else class="diagnosis-section__flags">
-            <li v-for="flag in data.red_flags.items" :key="flag.id" class="diagnosis-section__flag">
-              <span class="diagnosis-section__level" :class="`is-${flag.level}`">
+            <li
+              v-for="flag in data.red_flags.items"
+              :key="flag.id"
+              class="diagnosis-section__flag"
+            >
+              <span
+                class="diagnosis-section__level"
+                :class="`is-${flag.level}`"
+              >
                 {{ levelLabel(flag.level) }}
               </span>
               <div>
@@ -100,7 +120,10 @@ watch(() => props.symbol, load, { immediate: true });
 
         <section class="diagnosis-section__group">
           <h3 class="diagnosis-section__title">基准偏离三层</h3>
-          <p v-if="!data.benchmark_deviation.available" class="diagnosis-section__empty">
+          <p
+            v-if="!data.benchmark_deviation.available"
+            class="diagnosis-section__empty"
+          >
             {{ data.benchmark_deviation.reason }}
           </p>
           <template v-else>
@@ -110,13 +133,26 @@ watch(() => props.symbol, load, { immediate: true });
                 （{{ data.benchmark_deviation.benchmark.matched_by }}）
               </template>
             </p>
-            <p v-if="data.benchmark_deviation.benchmark.contract_text" class="diagnosis-section__note">
-              合同基准原文：{{ data.benchmark_deviation.benchmark.contract_text }}
+            <p
+              v-if="data.benchmark_deviation.benchmark.contract_text"
+              class="diagnosis-section__note"
+            >
+              合同基准原文：{{
+                data.benchmark_deviation.benchmark.contract_text
+              }}
             </p>
-            <div v-for="layer in layers" :key="layer.key" class="diagnosis-section__layer">
+            <div
+              v-for="layer in layers"
+              :key="layer.key"
+              class="diagnosis-section__layer"
+            >
               <p class="diagnosis-section__layer-title">{{ layer.title }}</p>
               <template v-if="layer.available">
-                <p v-for="(line, index) in layer.lines" :key="index" class="diagnosis-section__line">
+                <p
+                  v-for="(line, index) in layer.lines"
+                  :key="index"
+                  class="diagnosis-section__line"
+                >
                   {{ line }}
                 </p>
               </template>
@@ -134,10 +170,16 @@ watch(() => props.symbol, load, { immediate: true });
             <ul v-if="ladder.length" class="diagnosis-section__ladder">
               <li v-for="(row, index) in ladder" :key="index">
                 <span>{{ row.condition }}</span>
-                <span class="diagnosis-section__ladder-rate">{{ row.rate }}</span>
+                <span class="diagnosis-section__ladder-rate">{{
+                  row.rate
+                }}</span>
               </li>
             </ul>
-            <p v-for="(line, index) in feeLines" :key="index" class="diagnosis-section__line">
+            <p
+              v-for="(line, index) in feeLines"
+              :key="index"
+              class="diagnosis-section__line"
+            >
               {{ line }}
             </p>
           </template>
@@ -173,9 +215,9 @@ watch(() => props.symbol, load, { immediate: true });
 
 .diagnosis-section__toggle {
   display: flex;
+  gap: var(--space-2);
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
   width: 100%;
   padding: var(--space-2) 0;
   color: var(--text-primary);
@@ -210,8 +252,8 @@ watch(() => props.symbol, load, { immediate: true });
 .diagnosis-section__title,
 .diagnosis-section__layer-title {
   margin: 0;
-  color: var(--text-secondary);
   font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .diagnosis-section__flags,
@@ -269,8 +311,8 @@ watch(() => props.symbol, load, { immediate: true });
 
 .diagnosis-section__ladder li {
   display: flex;
-  justify-content: space-between;
   gap: var(--space-2);
+  justify-content: space-between;
 }
 
 .diagnosis-section__ladder-rate {

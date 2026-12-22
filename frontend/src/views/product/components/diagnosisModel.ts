@@ -68,7 +68,9 @@ function trackingLines(layer: FundDiagnosisLayer): string[] {
   ];
 }
 
-export function benchmarkLayerViews(data: FundDiagnosisResult): DiagnosisLayerView[] {
+export function benchmarkLayerViews(
+  data: FundDiagnosisResult
+): DiagnosisLayerView[] {
   const layers = data.benchmark_deviation.layers;
   const make = (
     key: DiagnosisLayerView["key"],
@@ -84,7 +86,12 @@ export function benchmarkLayerViews(data: FundDiagnosisResult): DiagnosisLayerVi
   });
   return [
     make("position", "仓位偏离", layers.position, positionLines),
-    make("concentration", "个股集中度", layers.concentration, concentrationLines),
+    make(
+      "concentration",
+      "个股集中度",
+      layers.concentration,
+      concentrationLines
+    ),
     make("tracking", "超额与稳定性", layers.tracking, trackingLines)
   ];
 }
@@ -100,7 +107,10 @@ export function redeemLadderRows(data: FundDiagnosisResult): RedeemLadderRow[] {
     end_day: tier.end_day ?? null,
     rate: tier.rate ?? 0
   }));
-  return redeemFeeLadder(rows).map(row => ({ rate: row.rate, condition: row.condition }));
+  return redeemFeeLadder(rows).map(row => ({
+    rate: row.rate,
+    condition: row.condition
+  }));
 }
 
 export function feeLedgerLines(data: FundDiagnosisResult): string[] {

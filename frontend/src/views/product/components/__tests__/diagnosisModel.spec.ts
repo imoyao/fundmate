@@ -59,7 +59,13 @@ function base(): FundDiagnosisResult {
         contract_text: "沪深300指数收益率×95%+银行活期存款×5%"
       },
       layers: {
-        position: { ...meta, fund_equity_pct: 85, benchmark_equity_pct: 80, deviation_pct: 5, verdict: "贴近基准参考" },
+        position: {
+          ...meta,
+          fund_equity_pct: 85,
+          benchmark_equity_pct: 80,
+          deviation_pct: 5,
+          verdict: "贴近基准参考"
+        },
         concentration: {
           ...meta,
           fund_cr10_pct: 46,
@@ -78,7 +84,9 @@ function base(): FundDiagnosisResult {
     },
     fee_ledger: {
       ...meta,
-      purchase: [{ start_quota: 0, end_quota: null, rate: 0.015, fee_amount: null }],
+      purchase: [
+        { start_quota: 0, end_quota: null, rate: 0.015, fee_amount: null }
+      ],
       redeem: [
         { start_day: 0, end_day: 7, rate: 0.015 },
         { start_day: 7, end_day: null, rate: 0 }
@@ -134,7 +142,11 @@ describe("diagnosisModel", () => {
 
   it("三层视图：不可用层渲染 reason，不渲染数字行", () => {
     const views = benchmarkLayerViews(base());
-    expect(views.map(v => v.key)).toEqual(["position", "concentration", "tracking"]);
+    expect(views.map(v => v.key)).toEqual([
+      "position",
+      "concentration",
+      "tracking"
+    ]);
     expect(views[0].lines[0]).toContain("股票仓位 85.00%");
     expect(views[0].lines[1]).toContain("+5.0pp");
     expect(views[1].lines.join(" ")).toContain("CR10 46.00%");
