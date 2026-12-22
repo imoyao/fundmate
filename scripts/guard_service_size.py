@@ -1277,7 +1277,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 212→211（只减不增）；max_func/max_cc 未变。
     "backend/app/services/position_recompute.py": {'lines': 211, 'max_func': 46, 'max_cc': 9},
     # 三期 D：build_position_list 透传 portfolio_id，639→650（+11：11 个入参只能一参一行）
-    "backend/app/services/position_service.py": {'lines': 652, 'max_func': 61, 'max_cc': 13},
+    # 2026-12-21 #3855 停用「持仓即自选」：两个静默副作用 helper 各加一行特征开关守卫、
+    # 各自压掉两行旧 docstring，并把开关实现放到新文件 `services/watchlist_auto_join.py`
+    # （走 NEW_FILE_LIMITS），本文件净减 2 行 → 652→650。基线下调是收紧，不是放宽。
+    "backend/app/services/position_service.py": {'lines': 650, 'max_func': 61, 'max_cc': 13},
     "backend/app/services/position_snapshot_command.py": {'lines': 322, 'max_func': 63, 'max_cc': 14},
     # 2026-12-08 365→368：`_txn_effective_date` 改为委托 core 的 `txn_day`（实现只剩
     # 一处），docstring 记下「名字保留的原因」。max_func / max_cc 未动。
@@ -1494,7 +1497,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-20 指数自选行价格链路（#3817 P3）：`compute_latest_quote` 末尾补一条
     # 「指数 → index_daily」兜底（映射与批量查询都下沉到新模块 `services/index_quote.py`，
     # 本文件只加 1 行调用 + 3 行注释 + docstring 1 行），1015→1023。max_func/max_cc 未变。
-    "backend/app/services/watchlist_service.py": {'lines': 1023, 'max_func': 124, 'max_cc': 28},
+    "backend/app/services/watchlist_service.py": {'lines': 1021, 'max_func': 124, 'max_cc': 28},
     # ── core 层（2026-11-21 并入，全部按首次实测冻结；见 CORE_DIR 注释）─────────────
     # 为什么整层进基线而不是只挑超标的三个：判据要覆盖**全体**（新增 core 文件同样受
     # NEW_FILE_LIMITS 约束），零星登记会让「新建一个 900 行的 core 模块」漏判。
@@ -1587,6 +1590,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # ⚠️ 这条下方两条基线是**实测贴合值**（`--report` 回写），`test_baseline_matches_current_metrics`
     # 会拦「低于基线却不收紧」——以后收敛了要跟着往下调。
     "backend/app/core/migrations_watchlist_alert.py": {'lines': 346, 'max_func': 52, 'max_cc': 18},
+    "backend/app/core/migrations_asset_metadata.py": {'lines': 173, 'max_func': 51, 'max_cc': 11},
     "backend/app/core/migrations_watchlist.py": {'lines': 536, 'max_func': 73, 'max_cc': 15},
     # #3315：mcp_sync_audits.ledger_id 落点列（加列走 _add_columns_if_missing 通道）。
     # 39→99 / 21→25：mcp_sync_tasks 唯一索引迁移（`_ensure_index` 通道 + 建索引前
@@ -1643,7 +1647,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # max_func/max_cc 未变（63/15）。按 --report 实测回写。
     # 2026-12-20 #3802 指数别名：登记 index_aliases（market 域，公开名录派生数据），
     # 1114→1115（+1，纯新表登记、无业务逻辑）；max_func/max_cc 未变（63/15）。
-    "backend/app/core/db_factory.py": {'lines': 1115, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-21 #3855 资产元数据：登记 asset_metadata / asset_metadata_groups /
+    # asset_metadata_tags（user 域，业务键归属的标签/备注/分组/特别关注）。
+    # 1115→1119（+4 = 3 行表名 + 1 行理由注释）：数据域硬规则要求「新增表必须先登记」，
+    # 登记本身只能加行；纯新表、无业务逻辑，max_func/max_cc 未变（63/15）。
+    "backend/app/core/db_factory.py": {'lines': 1119, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

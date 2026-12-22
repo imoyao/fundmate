@@ -63,7 +63,7 @@ export function useWatchlistPageActions(options: PageActionsOptions) {
     reconciling.value = true;
     try {
       await reconcileWatchlist(true);
-      ElMessage.success("已为持仓补齐自选，现在可打标签 / 写备注");
+      ElMessage.success("已把持仓加入自选（观察清单）");
       // 补齐后缺口清零：明细弹窗留着也没有内容可看，一并收起
       gapDialogVisible.value = false;
       await fetchHoldingGaps();

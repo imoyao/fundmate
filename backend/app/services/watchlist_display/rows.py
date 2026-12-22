@@ -135,6 +135,11 @@ def enrich_item(
     if not defer_display:
         apply_deferred_display_fields(out, item.symbol, item.asset_type, db, ctx)
     _apply_quote_and_position(out, item, db, family_id, ctx)
+    # 持仓状态**读时派生**（#3855）：写路径不再维护 `watchlist.status`（停用「持仓即自选」后
+    # 那个列只会变陈旧），故以「当前有无活跃持仓」为准：有 ⇒ HOLDING，无 ⇒ WATCHING。
+    # 与列表 `status=HOLDING` 分支（`list_holding_items` 直接读 positions）同口径。
+    stats = ctx.get_position_stats(item.symbol) if ctx else _compute_holding_stats(item.symbol, db, family_id)
+    out['status'] = 'HOLDING' if stats else 'WATCHING'
     return out
 
 

@@ -35,6 +35,10 @@ vi.mock("@/api/watchlist", () => ({
   removeItemFromGroup: vi.fn(),
   addItemToGroup: vi.fn()
 }));
+vi.mock("@/api/assetMetadata", () => ({
+  upsertAssetMetadata: vi.fn(),
+  getAssetMetadata: vi.fn()
+}));
 vi.mock("element-plus", () => ({
   ElMessage: { success: vi.fn(), error: m.error },
   ElMessageBox: { confirm: vi.fn() }

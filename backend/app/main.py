@@ -26,6 +26,8 @@ from app.core.exceptions import ErrorCode, SBException  # noqa: E402
 from app.core.instance_guard import enforce_web_instance_or_exit  # noqa: E402
 from app.domains.agent.llm_config_views import llm_config_bp  # noqa: E402
 from app.domains.agent.views import agent_bp  # noqa: E402
+from app.domains.asset_metadata.models import AssetMetadata  # noqa: F401, E402  # 资产元数据（#3855）随 init_db 建表
+from app.domains.asset_metadata.views import bp as asset_metadata_bp  # noqa: E402
 from app.domains.assets.views import bp as assets_bp  # noqa: E402
 from app.domains.auth.views import auth_bp  # noqa: E402
 from app.domains.dividends.views import dividends_bp  # noqa: E402
@@ -181,6 +183,8 @@ def create_app() -> APIFlask:
     app.register_blueprint(watchlist_alert_bp)
     # 提醒规则的业务键资源（#3854）：不再挂在 /api/watchlist 下（规则不依赖自选条目）
     app.register_blueprint(family_alert_bp)
+    # 资产元数据（#3855）：标签/备注/分组/特别关注按业务键归属，持仓无自选行也能读写
+    app.register_blueprint(asset_metadata_bp)
     app.register_blueprint(ocr_bp)
     app.register_blueprint(importers_bp)
     app.register_blueprint(importers_alias_bp)

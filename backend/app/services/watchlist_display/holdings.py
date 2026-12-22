@@ -21,6 +21,7 @@ from app.domains.funds.models import AdvisorHolding, AdvisorPortfolio
 from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.watchlist.models import WatchlistItem
+from app.services.asset_identity import canonical_identity, identity_string
 from app.services.common.position_scope import active_holdings
 from app.services.watchlist_display.batch import BatchContext
 from app.services.watchlist_display.fields import _write_advisor_fields, apply_deferred_display_fields
@@ -382,40 +383,71 @@ def _build_holding_row(
 
 
 def _enrich_holding_with_watchlist(row: dict, db, family_id: int, ctx: Optional[BatchContext] = None) -> dict:
-    """持仓虚拟行若存在真实自选记录，回填 id/分组/标签/备注等可编辑字段。
+    """持仓虚拟行回填**可编辑字段**：资产元数据（#3855）优先，其次真实自选记录。
 
-    使「持仓」分组内的产品也能打标签、加备注（#1458 后续：持仓即自选）。
-    仅当无自选记录时保持 id=None——前端据此禁用行操作并提示「一键加入自选」。
-    「全部」分组天然包含这些真实自选记录，无需在此处理，口径保持一致。
+    两套数据的归属不同，故分开取：
+    - 资产元数据（`asset_metadata`）：按业务键归属，**不要求有自选行**——#3855 停用
+      「持仓即自选」后，持仓的笔记 / 标签 / 分组 / 特别关注由它承载；
+    - 自选行（`watchlist`）：按 item_id 归属，切换期仍在（双读的兜底与回滚基础）。
+
+    另外下发 `metadata_key`（业务键字符串）：前端据此在**没有自选行**时也能编辑，
+    不再受 `row.id != null` 闸门限制。
     """
     symbol = row['symbol']
-    market = row['market']
-    venue = row['venue']
+    row = dict(row)
+    # 业务键四段按**唯一口径**归一（`services/asset_identity`）：持仓行落库的 market 可能是空串，
+    # 而元数据表里存的是归一后的值——直接用行上的原值拼 key 会让前端 PUT 到另一个键上（重复行）。
+    identity = canonical_identity(symbol, row.get('market'), row.get('venue'), row.get('asset_type'))
+    row['metadata_key'] = identity_string(identity)
+    row['metadata_identity'] = {
+        'symbol': identity[0],
+        'market': identity[1],
+        'venue': identity[2],
+        'asset_type': identity[3],
+    }
+
+    metadata = ctx.get_metadata(symbol) if ctx else None
+    if metadata is not None:
+        row['favorite'] = metadata.favorite
+        row['favorite_at'] = metadata.favorite_at
+        row['is_pinned'] = metadata.is_pinned
+        row['pinned_at'] = metadata.pinned_at
+        row['add_reason'] = metadata.add_reason
+        row['notes'] = metadata.notes
+        row['next_review_date'] = metadata.next_review_date
+        row['group_ids'] = ctx.get_metadata_group_ids(symbol)
+        row['group_names'] = ctx.get_metadata_group_names(symbol)
+        row['tag_ids'] = ctx.get_metadata_tag_ids(symbol)
+
     item = None
     if ctx:
         item = ctx.get_watchlist_item(symbol)
     else:
+        market = row.get('market')
+        venue = row.get('venue')
         item = db.query(WatchlistItem).filter_by(symbol=symbol, market=market, venue=venue, family_id=family_id).first()
         if item is None:
             item = db.query(WatchlistItem).filter_by(symbol=symbol, family_id=family_id).first()
     if item is None:
+        # 没有自选行也不再直接返回：元数据（若有）已在上方回填
         return row
-    row = dict(row)
     row['id'] = item.id
-    if ctx:
-        row['group_ids'] = ctx.get_group_ids(item.id)
-        row['group_names'] = ctx.get_group_names(item.id)
-        row['tag_ids'] = ctx.get_tag_ids(item.id)
-    else:
-        row['group_ids'] = [g.group_id for g in item.group_links]
-        row['group_names'] = [g.watchlist_group.name for g in item.group_links]
-        row['tag_ids'] = [t.tag_id for t in item.tag_links]
-    row['notes'] = item.notes
-    row['is_pinned'] = item.is_pinned
-    row['pinned_at'] = item.pinned_at
-    row['favorite'] = item.favorite
-    row['favorite_at'] = item.favorite_at
-    row['add_reason'] = item.add_reason
+    if metadata is None:
+        # 元数据缺位时才回落到自选行字段（迁移前 / 未复制到的行）
+        if ctx:
+            row['group_ids'] = ctx.get_group_ids(item.id)
+            row['group_names'] = ctx.get_group_names(item.id)
+            row['tag_ids'] = ctx.get_tag_ids(item.id)
+        else:
+            row['group_ids'] = [g.group_id for g in item.group_links]
+            row['group_names'] = [g.watchlist_group.name for g in item.group_links]
+            row['tag_ids'] = [t.tag_id for t in item.tag_links]
+        row['notes'] = item.notes
+        row['is_pinned'] = item.is_pinned
+        row['pinned_at'] = item.pinned_at
+        row['favorite'] = item.favorite
+        row['favorite_at'] = item.favorite_at
+        row['add_reason'] = item.add_reason
     row['cost_price'] = item.cost_price
     row['quantity'] = item.quantity
     row['status'] = 'HOLDING'  # 持仓分组恒为 HOLDING

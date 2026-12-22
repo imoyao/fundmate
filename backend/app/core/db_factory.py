@@ -573,6 +573,10 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'watchlist_item_tags': DOMAIN_USER,
     'watchlist_alerts': DOMAIN_USER,
     'watchlist_alert_settings': DOMAIN_USER,
+    # 资产元数据（#3855）：标签/备注/分组/特别关注按业务键归属，持仓与自选共用一份
+    'asset_metadata': DOMAIN_USER,
+    'asset_metadata_groups': DOMAIN_USER,
+    'asset_metadata_tags': DOMAIN_USER,
     'cleared_positions': DOMAIN_USER,
     'dividend_targets': DOMAIN_USER,  # 家庭股息目标（#872）：用户私有配置，一家庭一条
     'family_financial_plans': DOMAIN_USER,  # 家庭财务规划（晴雨表 v2）：含 family_id，一家庭一条

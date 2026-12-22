@@ -37,6 +37,7 @@ from app.domains.watchlist.schemas import (
     WatchlistTagDefOut,
     WatchlistTagDefUpdate,
 )
+from app.services import asset_metadata as asset_metadata_service
 from app.services import watchlist_display as display
 from app.services.watchlist_service import (
     build_groups_data,
@@ -56,8 +57,6 @@ _STATUS_LABELS = {'HOLDING': '持仓中', 'WATCHING': '观察中'}
 
 # 资产类型中文 label 统一取后端唯一来源 app.core.constants.TYPE_LABELS（收口自 asset_types），
 # 不再在此私藏局部副本，避免与全局枚举漂移（#1171 枚举一致性）。
-#
-# ─────────────── 视图层边界（#1606）───────────────
 # 本文件只做 HTTP 编排：解析入参 → 归属校验 → 调服务 → 组织响应信封。
 # 自选域三层分工（判据见 `decisions.md` 2026-09-19「视图层职责边界」）：
 #   - `services.watchlist_service`：查询 / 写入 / 状态机（筛选查询、买入即入自选、状态降级）；
@@ -168,9 +167,6 @@ def list_trends():
     return jsonify({'data': trends, 'message': 'ok'})
 
 
-# ─────────────── 自选资产 CRUD ───────────────
-
-
 @watchlist_bp.get('/items/')
 def list_items():
     """获取自选列表，支持多种筛选、置顶优先排序与用户列内排序（sort_by/sort_order）。
@@ -243,6 +239,7 @@ def update_item(item_id):
         for field, value in update_data.items():
             setattr(item, field, value)
         db.flush()
+        asset_metadata_service.sync_from_watchlist_item(db, item)
         db.refresh(item)
         return jsonify({'data': display.enrich_item(item, db, get_family_id()), 'message': 'ok'})
 
@@ -259,7 +256,6 @@ def delete_item(item_id):
         return jsonify({'message': 'ok', 'data': None})
 
 
-# ─────────────── 分组 CRUD ───────────────
 @watchlist_bp.get('/groups/')
 def list_groups():
     with get_db() as db:
@@ -333,7 +329,6 @@ def delete_group(group_id):
         return jsonify({'message': 'ok', 'data': None})
 
 
-# ─────────────── 资产-分组关联 ───────────────
 @watchlist_bp.post('/items/<int:item_id>/groups/<int:group_id>/')
 def add_item_to_group(item_id, group_id):
     """将资产加入分组"""
@@ -352,6 +347,7 @@ def add_item_to_group(item_id, group_id):
         link = WatchlistItemGroup(item_id=item_id, group_id=group_id)
         db.add(link)
         db.flush()
+        asset_metadata_service.sync_from_watchlist_item(db, item)
         return jsonify({'message': 'ok'})
 
 
@@ -360,17 +356,17 @@ def remove_item_from_group(item_id, group_id):
     """从分组中移除资产"""
     with get_db() as db:
         # 先校验 item / group 均属当前家庭，避免越权操作关联表
-        get_owned_or_404(db, WatchlistItem, item_id)
+        item = get_owned_or_404(db, WatchlistItem, item_id)
         get_owned_or_404(db, WatchlistGroup, group_id)
         link = db.query(WatchlistItemGroup).filter_by(item_id=item_id, group_id=group_id).first()
         if not link:
             abort(404, '未找到关联')
         db.delete(link)
         db.flush()
+        asset_metadata_service.sync_from_watchlist_item(db, item)
         return jsonify({'message': 'ok', 'data': None})
 
 
-# ─────────────── 标签管理 ───────────────
 @watchlist_bp.get('/tags/')
 def list_tags():
     """获取所有标签，支持搜索和排序"""
@@ -441,7 +437,6 @@ def delete_tag(tag_id):
         return jsonify({'message': 'ok', 'data': None})
 
 
-# ─────────────── 资产-标签关联 ───────────────
 @watchlist_bp.post('/items/<int:item_id>/tags/<int:tag_id>/')
 def add_tag_to_item(item_id, tag_id):
     with get_db() as db:
@@ -459,6 +454,7 @@ def add_tag_to_item(item_id, tag_id):
         link = WatchlistItemTag(item_id=item_id, tag_id=tag_id)
         db.add(link)
         db.flush()
+        asset_metadata_service.sync_from_watchlist_item(db, item)
         return jsonify({'message': 'ok'})
 
 
@@ -466,13 +462,14 @@ def add_tag_to_item(item_id, tag_id):
 def remove_tag_from_item(item_id, tag_id):
     with get_db() as db:
         # 先校验 item / tag 均属当前家庭，避免越权操作关联表
-        get_owned_or_404(db, WatchlistItem, item_id)
+        item = get_owned_or_404(db, WatchlistItem, item_id)
         get_owned_or_404(db, WatchlistTagDef, tag_id)
         link = db.query(WatchlistItemTag).filter_by(item_id=item_id, tag_id=tag_id).first()
         if not link:
             abort(404, '未找到关联')
         db.delete(link)
         db.flush()
+        asset_metadata_service.sync_from_watchlist_item(db, item)
         return jsonify({'message': 'ok', 'data': None})
 
 
@@ -514,6 +511,7 @@ def toggle_favorite(db, item_id):
         item.favorite = True
         item.favorite_at = date.today()
     db.flush()
+    asset_metadata_service.sync_from_watchlist_item(db, item)
     db.refresh(item)
     data = display.enrich_item(item, db, get_family_id())
     return api_response(data=data)

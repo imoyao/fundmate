@@ -368,6 +368,18 @@ export interface WatchlistItem {
   notes: string | null;
   /** 笔记摘要（仅 favorites 接口下发，后端截断 80 字） */
   notes_summary?: string | null;
+  /**
+   * 业务键（#3855）：`symbol|market|venue|asset_type`（后端按 `asset_identity` 归一）。
+   * 持仓行没有自选行时 `id` 为 null，行操作改用它调 `/api/asset-metadata/`。
+   */
+  metadata_key?: string | null;
+  /** 业务键四段（与 `metadata_key` 同源，写元数据时直接回传） */
+  metadata_identity?: {
+    symbol: string;
+    market: string;
+    venue: string;
+    asset_type: string;
+  } | null;
   created_at?: string;
   updated_at?: string;
   display_name: string;

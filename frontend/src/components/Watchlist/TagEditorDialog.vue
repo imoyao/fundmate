@@ -111,8 +111,14 @@ import {
   type WatchlistItem,
   type WatchlistTag
 } from "@/api/watchlist";
+import { upsertAssetMetadata } from "@/api/assetMetadata";
 import { findTagName, findTagColor } from "@/utils/tagHelpers";
 import TagFormDialog from "./TagFormDialog.vue";
+
+/** 行是否可写标签：有自选行（id）走旧端点；无自选行但带业务键（后端下发）走元数据端点 */
+function metadataIdentityOf(item: WatchlistItem | null) {
+  return item?.metadata_identity ?? null;
+}
 
 const props = defineProps<{
   modelValue: boolean;
@@ -161,10 +167,19 @@ function handleClose() {
 }
 
 const removeTagFromEditingItem = async (tagId: number) => {
-  // 虚拟持仓行（id=null）无自选记录，标签操作无意义，直接跳过
-  if (!props.item || props.item.id == null) return;
+  if (!props.item) return;
   try {
-    await removeTagFromItem(props.item.id, tagId);
+    if (props.item.id != null) {
+      await removeTagFromItem(props.item.id, tagId);
+    } else {
+      const identity = metadataIdentityOf(props.item);
+      if (!identity) return;
+      // 无自选行：整组替换语义，传「去掉这一条后的完整列表」
+      await upsertAssetMetadata({
+        ...identity,
+        tag_ids: localTagIds.value.filter(id => id !== tagId)
+      });
+    }
     localTagIds.value = localTagIds.value.filter(id => id !== tagId);
     ElMessage.success("标签已移除");
   } catch (e: unknown) {
@@ -188,13 +203,22 @@ function onTagFormSaved() {
 }
 
 const saveTagChanges = async () => {
-  // 虚拟持仓行（id=null）无自选记录，标签操作无意义，直接跳过
-  if (!props.item || props.item.id == null) return;
+  if (!props.item) return;
   savingTags.value = true;
   try {
-    const itemId = props.item.id;
-    for (const tagId of editingItemNewTagIds.value) {
-      await addTagToItem(itemId, tagId);
+    if (props.item.id != null) {
+      const itemId = props.item.id;
+      for (const tagId of editingItemNewTagIds.value) {
+        await addTagToItem(itemId, tagId);
+      }
+    } else {
+      const identity = metadataIdentityOf(props.item);
+      if (!identity) return;
+      // 无自选行：整组替换语义（已有 + 本次新增）
+      await upsertAssetMetadata({
+        ...identity,
+        tag_ids: [...localTagIds.value, ...editingItemNewTagIds.value]
+      });
     }
     ElMessage.success("标签已更新");
     handleClose();

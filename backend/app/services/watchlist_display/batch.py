@@ -16,6 +16,7 @@ from sqlalchemy import func, or_, text
 from app.core.constants import MANAGER_SYMBOL_PREFIX
 from app.core.money import Money
 from app.core.symbol_utils import bare_code
+from app.domains.asset_metadata.models import AssetMetadata, AssetMetadataGroup, AssetMetadataTag
 from app.domains.funds.models import AdvisorHolding, AdvisorPortfolio, ChannelLink, DailyWorth, Manager
 from app.domains.indices.models import IndexValuation
 from app.domains.positions.models import Position
@@ -123,6 +124,10 @@ class BatchContext:
         self._group_links: dict[int, list[int]] = {}
         self._tag_links: dict[int, list[int]] = {}
         self._group_names: dict[int, str] = {}
+        # 资产元数据（#3855）：以 symbol 为 key（业务键归属，与自选行无关）
+        self._metadata: dict[str, AssetMetadata] = {}
+        self._metadata_group_links: dict[str, list[int]] = {}
+        self._metadata_tag_links: dict[str, list[int]] = {}
         # display fields（仅 need_display_fields=True 时填充）
         self._bond_terms: dict[str, ConvertibleBondTerm] = {}
         # 下修历史聚合（#2585 PR2）：symbol → {'count': 条数, 'last': 最近一条记录}
@@ -152,6 +157,8 @@ class BatchContext:
         items = self._prefetch_watchlist_items()
 
         self._prefetch_group_tag_links(items)
+
+        self._prefetch_asset_metadata()
 
         self._prefetch_advisors()
 
@@ -531,6 +538,64 @@ class BatchContext:
     def get_position_meta(self, symbol: str):
         """代表持仓行（symbol/market/asset_type/name 列），_build_holding_row 构造虚拟行用。"""
         return self._position_meta.get(symbol)
+
+    def _prefetch_asset_metadata(self):
+        """5c. 资产元数据（#3855）：按 symbol 一次 IN 查齐 + 关联表一次查齐。
+
+        与自选行的分组/标签链接**分开**两套（元数据按业务键归属，自选行按 item_id）：
+        切换期两份都在，读侧由 `holdings._enrich_holding_with_watchlist` 决定谁优先。
+        """
+        if not self.symbols:
+            return
+        rows = (
+            self.db.query(AssetMetadata)
+            .filter(AssetMetadata.symbol.in_(self.symbols), AssetMetadata.family_id == self.family_id)
+            .all()
+        )
+        if not rows:
+            return
+        for row in rows:
+            self._metadata[row.symbol] = row
+        metadata_ids = [row.id for row in rows]
+        for metadata_id, group_id in (
+            self.db.query(AssetMetadataGroup.metadata_id, AssetMetadataGroup.group_id)
+            .filter(AssetMetadataGroup.metadata_id.in_(metadata_ids))
+            .all()
+        ):
+            self._metadata_group_links.setdefault(metadata_id, []).append(group_id)
+        for metadata_id, tag_id in (
+            self.db.query(AssetMetadataTag.metadata_id, AssetMetadataTag.tag_id)
+            .filter(AssetMetadataTag.metadata_id.in_(metadata_ids))
+            .all()
+        ):
+            self._metadata_tag_links.setdefault(metadata_id, []).append(tag_id)
+        # 分组名：元数据可能挂了一个自选行没挂的分组，缺名会让前端显示成 id
+        extra_group_ids = [g for links in self._metadata_group_links.values() for g in links]
+        missing = [gid for gid in dict.fromkeys(extra_group_ids) if gid not in self._group_names]
+        if missing:
+            for gid, gname in self.db.query(WatchlistGroup.id, WatchlistGroup.name).filter(
+                WatchlistGroup.id.in_(missing)
+            ):
+                self._group_names[gid] = gname
+
+    def get_metadata(self, symbol: str) -> Optional[AssetMetadata]:
+        """该 symbol 的元数据行（不存在返回 None；业务键归属，与自选行无关）。"""
+        return self._metadata.get(symbol)
+
+    def get_metadata_group_ids(self, symbol: str) -> list[int]:
+        row = self._metadata.get(symbol)
+        if row is None:
+            return []
+        return list(self._metadata_group_links.get(row.id, []))
+
+    def get_metadata_tag_ids(self, symbol: str) -> list[int]:
+        row = self._metadata.get(symbol)
+        if row is None:
+            return []
+        return list(self._metadata_tag_links.get(row.id, []))
+
+    def get_metadata_group_names(self, symbol: str) -> list[str]:
+        return [self._group_names[g] for g in self.get_metadata_group_ids(symbol) if g in self._group_names]
 
     def get_group_ids(self, item_id: int) -> list[int]:
         return list(self._group_links.get(item_id, []))

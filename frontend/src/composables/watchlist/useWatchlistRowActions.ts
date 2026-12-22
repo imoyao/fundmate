@@ -31,7 +31,19 @@ import {
   addItemToGroup,
   type WatchlistItem
 } from "@/api/watchlist";
+import { upsertAssetMetadata } from "@/api/assetMetadata";
 import type { useWatchlistGroups } from "@/composables/useWatchlistGroups";
+
+/**
+ * 行是否可写元数据（#3855）：有自选行（`id`）走旧 item 端点；没有自选行但带
+ * 业务键（`metadata_identity`，后端下发）走 `/api/asset-metadata/`——持仓无自选行也能改。
+ *
+ * 刻意**不从 symbol 现拼**业务键：既无 id 又无 `metadata_identity` 的行是草稿/聚合虚拟行，
+ * 拼出来的键可能对不上库里的行（market 需按 `asset_identity` 归一），宁可不写也不写错。
+ */
+export function metadataIdentityOf(row: WatchlistItem) {
+  return row.metadata_identity ?? null;
+}
 
 /** 行内 / 批量操作需要的分组上下文（只取两个派生态，不拖整个 groups 进来） */
 export interface RowActionGroupContext {
@@ -61,12 +73,17 @@ export function useWatchlistRowActions(
   // 行内操作（置顶 / 特别关注 / 移除）
   // ─────────────────────────────────────────────
 
-  /** 置顶 / 取消置顶。虚拟持仓行（id=null）无自选记录，跳过。
+  /** 置顶 / 取消置顶。有自选行走旧端点；无自选行但有业务键走元数据端点（#3855）。
    * @returns 是否已写库（true ⇒ 父级需重新拉列表） */
   async function togglePin(row: WatchlistItem): Promise<boolean> {
-    if (row.id == null) return false;
     try {
-      await updateWatchlistItem(row.id, { is_pinned: !row.is_pinned });
+      if (row.id != null) {
+        await updateWatchlistItem(row.id, { is_pinned: !row.is_pinned });
+      } else {
+        const identity = metadataIdentityOf(row);
+        if (!identity) return false;
+        await upsertAssetMetadata({ ...identity, is_pinned: !row.is_pinned });
+      }
       ElMessage.success(row.is_pinned ? "已取消置顶" : "已置顶");
       return true;
     } catch (e) {
@@ -76,12 +93,17 @@ export function useWatchlistRowActions(
     }
   }
 
-  /** 特别关注 / 取消特别关注。虚拟持仓行同样跳过。
+  /** 特别关注 / 取消特别关注。同 togglePin：无自选行走元数据端点。
    * @returns 是否已写库 */
   async function toggleFavorite(row: WatchlistItem): Promise<boolean> {
-    if (row.id == null) return false;
     try {
-      await updateWatchlistItem(row.id, { favorite: !row.favorite });
+      if (row.id != null) {
+        await updateWatchlistItem(row.id, { favorite: !row.favorite });
+      } else {
+        const identity = metadataIdentityOf(row);
+        if (!identity) return false;
+        await upsertAssetMetadata({ ...identity, favorite: !row.favorite });
+      }
       ElMessage.success(row.favorite ? "已取消特别关注" : "已设为特别关注");
       return true;
     } catch (e) {
