@@ -1,20 +1,17 @@
 /**
- * 代表作口径问号（#1864）的三条判据（PR #1869 评审 P2 / P3）——源码守卫。
+ * 代表作口径问号（#1864）的两条判据（PR #1869 评审 P2 / P3）——源码守卫。
  *
- * 这三条都是「改回去也不会有人发现」的形态，故钉成可执行判据：
+ * 这两条都是「改回去也不会有人发现」的形态，故钉成可执行判据：
  *
- * 1. **焦点环**：`ProductFundSection.vue` 的「代表作」小标有 `tabindex="0"`，
- *    但首版样式漏了 `:focus-visible`（同 PR 另外三枚问号都有）⇒ 键盘用户 Tab 到它
- *    既看不到焦点、也拿不到口径。
- * 2. **focus 触发**：`el-tooltip` 的 `trigger` 默认只有 `hover`（EP 2.14 实测：
+ * 1. **focus 触发**：`el-tooltip` 的 `trigger` 默认只有 `hover`（EP 2.14 实测：
  *    `whenTrigger(trigger, "focus", onOpen)` 只在 trigger 含 "focus" 时才挂 onFocus）
  *    ⇒ 口径放悬停就必须显式带上 `hover` + `focus`，否则聚焦不弹。
- * 3. **问号配色**：三枚新问号首版用 `--text-tertiary`（白底 3.69:1），
+ * 2. **问号配色**：三枚新问号首版用 `--text-tertiary`（白底 3.69:1），
  *    而全站问号基线 `SectionHeader.__info` 用 `--text-tertiary-ink`（5.34:1）
  *    ——同一枚图标不该两种深浅。
  *
- * 另钉一条口径来源：基金页小标的悬停文案读后端下发的 `representative_basis`，
- * 前端常量只做老接口兜底（否则后端改口径时经理页会变、基金页不变）。
+ * 2026-12-22 纠偏：基金资料页的「代表作」小标整块删除（只留经理详情页展示），
+ * 故针对 `fund-section__rep` 的焦点环 / 口径来源两条判据随之移除。
  */
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
@@ -23,7 +20,6 @@ import { fileURLToPath } from "node:url";
 const read = (rel: string) =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf-8");
 
-const fund = read("../ProductFundSection.vue");
 const metricCard = read("../../../../components/MetricCard/index.vue");
 const mgrBase = read("../mgrSection/_mgr-base.scss");
 const mgrRep = read("../mgrSection/ManagerRepresentative.vue");
@@ -36,7 +32,6 @@ const strip = (text: string) =>
   text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/<!--[\s\S]*?-->/g, "");
 
 const code = {
-  fund: strip(fund),
   metricCard: strip(metricCard),
   mgrBase: strip(mgrBase),
   mgrRep: strip(mgrRep),
@@ -66,18 +61,8 @@ function blockOf(src: string, selector: string): string {
   throw new Error(`${selector} 的样式块花括号未闭合`);
 }
 
-describe("代表作小标焦点环（#1869 P2）", () => {
-  it("fund-section__rep 必须有 :focus-visible 焦点环", () => {
-    const block = blockOf(code.fund, ".fund-section__rep");
-    expect(block).toContain("&:focus-visible");
-    expect(block).toContain("outline: 2px solid var(--brand-700)");
-    expect(block).toContain("outline-offset: 2px");
-  });
-});
-
 describe("口径 tooltip 的 focus 触发（#1869 P2）", () => {
   const sources: Array<[string, string]> = [
-    ["ProductFundSection 代表作小标", code.fund],
     ["MetricCard 问号", code.metricCard],
     ["ManagerRepresentative 问号", code.mgrRep],
     ["QuickViewManagerSection 问号", code.quickView]
@@ -100,14 +85,6 @@ describe("问号配色对齐全站基线（#1869 P3）", () => {
       expect(b).toContain("color: var(--text-tertiary-ink)");
       expect(b).not.toMatch(/color:\s*var\(--text-tertiary\)\s*;/);
     }
-  });
-});
-
-describe("基金页小标口径来源（#1869 P3）", () => {
-  it("悬停文案读后端 representative_basis，常量只作兜底", () => {
-    expect(code.fund).toMatch(
-      /:content="[^"]*representative_basis[^"]*REPRESENTATIVE_TIP[^"]*"/
-    );
   });
 });
 
