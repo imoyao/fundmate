@@ -115,7 +115,7 @@ export interface ReconQueueItem {
   tip?: string;
   /** 一句话说清「这批是什么、缺什么」 */
   summary: string;
-  /** 已翻译的辅助事实，最多 4 条；不塞内部 ID、英文枚举、ISO 时间戳 */
+  /** 已翻译的辅助事实，通常 4 条以内；同产品多持仓时补账户/账本标识可多 1 条 */
   facts: string[];
   /** 涉及记录条数（不是分组数） */
   count: number;
@@ -622,7 +622,52 @@ export function buildReconQueue(source: ReconQueueSource): ReconQueueItem[] {
   }
   for (const row of rowsOf(source.orphan?.groups)) items.push(orphanItem(row));
 
-  return items;
+  return attachDuplicateAccountIdentity(items);
+}
+
+/**
+ * 同产品有多条真实持仓时，信用卡片必须能区分账户/账本（#3958）。
+ *
+ * 只在「同一产品出现多个不同 position_id」时补一条账户/账本事实并纳入搜索；
+ * 单持仓不追加，避免卡片无意义变长。账本名缺失时退回账本编号，绝不隐藏归属。
+ */
+function attachDuplicateAccountIdentity(
+  items: ReconQueueItem[]
+): ReconQueueItem[] {
+  const positionsBySymbol = new Map<string, Set<number>>();
+  for (const item of items) {
+    if (
+      !item.productSymbol ||
+      (item.payload.kind !== "dividend" && item.payload.kind !== "share")
+    ) {
+      continue;
+    }
+    const ids = positionsBySymbol.get(item.productSymbol) ?? new Set<number>();
+    ids.add(item.payload.row.position_id);
+    positionsBySymbol.set(item.productSymbol, ids);
+  }
+
+  return items.map(item => {
+    if (
+      !item.productSymbol ||
+      (item.payload.kind !== "dividend" && item.payload.kind !== "share")
+    ) {
+      return item;
+    }
+    if ((positionsBySymbol.get(item.productSymbol)?.size ?? 0) < 2) return item;
+    const row = item.payload.row;
+    const accountFact = row.account_name
+      ? `账户 ${reconAccountName(row.account_name)}`
+      : row.ledger_id !== null && row.ledger_id !== undefined
+        ? `账本编号 ${row.ledger_id}`
+        : "未归账本";
+    if (item.facts.includes(accountFact)) return item;
+    return {
+      ...item,
+      facts: [accountFact, ...item.facts],
+      searchText: `${item.searchText} ${accountFact}`.toLowerCase()
+    };
+  });
 }
 
 /** 队列默认排序：可直接处理 → 需要判断 → 需先补全 → 已处理；同档按涉及条数降序 */

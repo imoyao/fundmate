@@ -132,6 +132,7 @@ def test_scan_detects_unrecomputed_shares_after_reattach(db, ledger):
     row = found[0]
     assert row['position_id'] == pos.id
     assert row['symbol'] == 'SZ159981'
+    assert row['account_name'] == '3135-测试账户'
     assert row['quantity_now'] == pytest.approx(4.0)
     assert row['flow_net'] == pytest.approx(0.0)
     assert row['flow_state'] == 'netted_out'
@@ -392,6 +393,7 @@ def test_scan_reports_cleared_position_short_of_flows(db, ledger):
     assert len(found) == 1
     row = found[0]
     assert row['position_id'] == pos.id
+    assert row['account_name'] == '3135-测试账户'
     assert row['flow_state'] == 'oversold_cleared'
     assert row['quantity_now'] == pytest.approx(0.0)
     assert row['flow_net'] == pytest.approx(-2.587)
@@ -439,6 +441,7 @@ def test_scan_reports_cleared_position_with_manual_zero_anchor(db, ledger):
     assert len(found) == 1
     row = found[0]
     assert row['position_id'] == pos.id
+    assert row['account_name'] == '3135-测试账户'
     assert row['flow_state'] == 'oversold_cleared'
     assert row['flow_net'] == pytest.approx(-2.587)
     assert row['remedy']['action'] == VERIFY_FLOWS

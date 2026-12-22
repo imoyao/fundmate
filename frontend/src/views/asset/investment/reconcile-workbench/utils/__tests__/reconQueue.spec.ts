@@ -14,6 +14,7 @@ import type {
   DanglingRefGroup,
   DanglingRefList,
   DiscrepancyItem,
+  DividendEvidenceItem,
   DividendTaxPendingItem,
   GhostDuplicateGroupItem,
   OrphanLedgerGroup,
@@ -1142,6 +1143,7 @@ describe("份额被流水反证并入队列（2026-12-22，用户「收到下面
       symbol: "SZ127033",
       name: "中装转2",
       ledger_id: 12,
+      account_name: "测试账户",
       quantity_now: 0,
       quantity_if_recomputed: -60,
       diff: -60,
@@ -1207,5 +1209,115 @@ describe("份额被流水反证并入队列（2026-12-22，用户「收到下面
     expect(facts).toContain("差");
     // 列表要密度：卡片 facts 里不出现流水明细（完整流水只在抽屉）
     expect(item.payload.kind).toBe("share");
+  });
+});
+
+describe("同产品多持仓卡片带账户/账本标识（2026-12-22 #3958）", () => {
+  function dividendRow(
+    over: Partial<DividendEvidenceItem> = {}
+  ): DividendEvidenceItem {
+    return {
+      position_id: 401,
+      symbol: "017194",
+      name: "银华瑞和混合C",
+      asset_type: "fund",
+      ledger_id: 12,
+      account_name: "天天基金",
+      quantity_now: 100,
+      dividend_count: 1,
+      first_dividend_date: "2026-01-02",
+      first_buy_date: "2026-01-10",
+      reason: "dividend_before_buy",
+      recomputable: true,
+      remedy: { action: "recompute", hint: "重新计算" },
+      ...over
+    };
+  }
+
+  function shareRow(
+    over: Partial<ShareIntegrityItem> = {}
+  ): ShareIntegrityItem {
+    return {
+      position_id: 401,
+      symbol: "017194",
+      name: "银华瑞和混合C",
+      ledger_id: 12,
+      account_name: "天天基金",
+      quantity_now: 0,
+      quantity_if_recomputed: -10,
+      diff: -10,
+      flow_net: -10,
+      flow_state: "oversold_cleared",
+      adjustment_txns: [],
+      remedy: { action: "verify_flows", hint: "去交易记录核对流水" },
+      ...over
+    };
+  }
+
+  it("同产品两个不同持仓 → 分红卡带账户且可被账本名搜索命中", () => {
+    const items = buildReconQueue({
+      ...emptySource(),
+      dividendEvidence: [
+        dividendRow(),
+        dividendRow({
+          position_id: 402,
+          ledger_id: 15,
+          account_name: "支付宝"
+        })
+      ]
+    });
+    expect(items).toHaveLength(2);
+    const first = items.find(i => i.id === "dividend-401")!;
+    const second = items.find(i => i.id === "dividend-402")!;
+    expect(first.facts[0]).toBe("账户 天天基金");
+    expect(second.facts[0]).toBe("账户 支付宝");
+    const byKeyword = (keyword: string) =>
+      filterQueue(items, {
+        ...DEFAULT_QUEUE_FILTER,
+        segment: "judge",
+        keyword
+      }).map(i => i.id);
+    expect(byKeyword("天天基金")).toEqual(["dividend-401"]);
+    expect(byKeyword("支付宝")).toEqual(["dividend-402"]);
+  });
+
+  it("单持仓卡不追加账户 fact，避免重复冗长", () => {
+    const item = buildReconQueue({
+      ...emptySource(),
+      dividendEvidence: [dividendRow()]
+    }).find(i => i.id === "dividend-401")!;
+    expect(item.facts.join(" ")).not.toContain("账户 天天基金");
+  });
+
+  it("同一持仓拆成分红卡与份额卡不算多持仓，不追加账户", () => {
+    const items = buildReconQueue({
+      ...emptySource(),
+      dividendEvidence: [dividendRow()],
+      shareIntegrity: [shareRow()]
+    });
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      expect(item.facts.join(" ")).not.toContain("账户 天天基金");
+    }
+  });
+
+  it("份额卡同产品多持仓同样带账户；账本名缺失降级为账本编号", () => {
+    const items = buildReconQueue({
+      ...emptySource(),
+      shareIntegrity: [
+        shareRow(),
+        shareRow({
+          position_id: 402,
+          ledger_id: 15,
+          account_name: null
+        })
+      ]
+    });
+    expect(items.find(i => i.id === "share-401")!.facts[0]).toBe(
+      "账户 天天基金"
+    );
+    const fallback = items.find(i => i.id === "share-402")!;
+    expect(fallback.facts[0]).toBe("账本编号 15");
+    expect(fallback.searchText).toContain("账本编号 15");
   });
 });

@@ -20,6 +20,7 @@ function item(overrides: Partial<ShareIntegrityItem> = {}): ShareIntegrityItem {
     symbol: "SZ127094",
     name: "红墙转债",
     ledger_id: 12,
+    account_name: "测试账户",
     quantity_now: 50,
     quantity_if_recomputed: 0,
     diff: -50,
