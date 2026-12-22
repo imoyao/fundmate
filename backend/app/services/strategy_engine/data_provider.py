@@ -3,16 +3,13 @@
 
 边界
     - 只做「取数 + 单位换算 + 排序」，**不做任何策略判断**（判断在 strategy 层）；
-    - 金额 / 份额换算一律走 `core.money.Money`，本模块不硬编码 10000 / 100；
     - **不跨域 JOIN**：`daily_worth` / `price_history` 属 market 域，
       `positions` / `transactions` 属 user 域，生产双库下两者不在同一会话。
       故 `market_db` 可显式注入；未注入时复用同一会话（本地单库），
       两种情况都是**分步查询**，不写任何跨表 join。
 
-单位口径（沿用本仓既有约定，勿改）
-    - quantity：0.0001 份 → `Money.min_unit_to_shares`
-    - price：0.0001 元   → `Money.price_units_to_yuan`
-    - daily_worth.unit_nav：元（Decimal，精度 6）
+单位口径（沿用本仓既有约定，勿改）：quantity 0.0001 份 / price 0.0001 元 /
+    `daily_worth.unit_nav` 元（Decimal 精度 6），换算一律走 `core.money.Money`。
 """
 
 from __future__ import annotations
@@ -27,7 +24,8 @@ from sqlalchemy import bindparam, or_, text
 from sqlalchemy.orm import Session
 
 from app.core.money import Money
-from app.core.symbol_utils import bare_code, transaction_identity
+from app.core.symbol_utils import bare_code
+from app.core.txn_identity import transaction_identity
 from app.domains.funds.models import ChannelLink, DailyWorth, Fund
 from app.domains.indices.models import IndexValuation, IndexValuationBaseline
 from app.domains.positions.models import Position
@@ -44,6 +42,7 @@ from app.services.index_percentile import (
 )
 from app.services.strategy_engine.behavior_profile import TradeRecord
 from app.services.strategy_engine.contracts import SeriesPoint
+from app.services.strategy_engine.symbol_keys import group_by_identity, group_trades_for
 
 #: 场内/场外都可能出现的前缀形态；取数字尾部 6 位作为基金裸码
 _FUND_CODE_RE = re.compile(r'\d+')
@@ -59,8 +58,6 @@ class HoldingRow:
     asset_type: str
     quantity: float
     avg_price: float
-    # 身份键（D193）：分组 / 查表只认它，symbol 仅作展示
-    symbol_key: str = ''
 
 
 def extract_fund_code(symbol: str | None) -> str | None:
@@ -428,7 +425,6 @@ class DataProvider:
                 asset_type=r.asset_type or '',
                 quantity=Money.min_unit_to_shares(r.quantity),
                 avg_price=Money.price_units_to_yuan(r.avg_price),
-                symbol_key=transaction_identity(r),
             )
             for r in rows
         ]
@@ -469,12 +465,9 @@ class DataProvider:
             )
         return out
 
-    def group_trades_by_symbol(self, trades: Sequence[TradeRecord]) -> dict[str, list[TradeRecord]]:
-        """按**身份键**分组（D193）；`symbol_key` 为空的老记录退回字面量，不丢数据。"""
-        grouped: dict[str, list[TradeRecord]] = {}
-        for t in trades:
-            grouped.setdefault(t.symbol_key or t.symbol, []).append(t)
-        return grouped
+    def group_trades_by_symbol(self, trades: Sequence[TradeRecord], holdings=None) -> dict[str, list[TradeRecord]]:
+        """按身份键分组（D193，实现在 `symbol_keys`）；传 holdings 时按持仓字面量建索引。"""
+        return group_trades_for(holdings, trades) if holdings is not None else group_by_identity(trades)
 
 
 def last_nav_date(points: Sequence[SeriesPoint]) -> date | None:

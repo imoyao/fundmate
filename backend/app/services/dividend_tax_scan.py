@@ -18,7 +18,8 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from app.core.symbol_utils import symbol_identity, transaction_identity
+from app.core.symbol_utils import symbol_identity
+from app.core.txn_identity import transaction_identity
 from app.domains.positions.models import Position
 from app.domains.reconciliation.models import DividendTaxAck
 from app.domains.transactions.models import Transaction

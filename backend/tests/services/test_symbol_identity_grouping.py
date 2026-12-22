@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core.symbol_utils import transaction_identity
+from app.core.txn_identity import transaction_identity
 from app.services.analytics.behavior import compute_behavior_stats
 from app.services.analytics.cleared_cycles import compute_cleared_cycles
 

@@ -19,7 +19,7 @@ WHY 独立于 `behavior.py`
 from datetime import date
 from typing import Any, Dict, List, Optional
 
-from app.core.symbol_utils import transaction_identity
+from app.core.txn_identity import transaction_identity
 from app.domains.transactions.dates import txn_day
 from app.services.analytics.cleared_cycle_pnl import match_sell
 

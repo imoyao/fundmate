@@ -65,7 +65,8 @@ from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
 from app.core.money import Money
-from app.core.symbol_utils import strip_exchange_prefix, transaction_identity
+from app.core.symbol_utils import strip_exchange_prefix
+from app.core.txn_identity import transaction_identity
 from app.domains.positions.models import Position
 from app.domains.positions.state import derive_state_from_txns
 from app.domains.reconciliation.models import AdjustmentLog

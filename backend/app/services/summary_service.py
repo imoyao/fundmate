@@ -6,9 +6,8 @@
 
 # ⚠️ 体量/复杂度冻结基线（2026-11-10 D94 收缩后写入 scripts/guard_service_size.py）：
 # 本文件是「存量服务」，**只减不增**。新增的大函数（如桑基图 get_sankey_data 一族，
-# 原 220+ 行 / 圈复杂度 53）必须下沉到独立子模块（见 app/services/sankey_service.py），
-# 否则会触发 CI 的「services 层体量/复杂度软闸门」回潮拦截。后端守卫单测
-# test_baseline_matches_current_metrics 强制要求基线 == 实测，改动后须同步回写基线。
+# 原 220+ 行 / 圈复杂度 53）必须下沉到子模块（如 sankey_service.py），否则会触发 CI 的回归拦截。
+# 后端守卫单测 test_baseline_matches_current_metrics 强制要求基线 == 实测，改动后须同步回写。
 
 import hashlib
 from collections import defaultdict
@@ -29,7 +28,8 @@ from app.core.constants import (
 )
 from app.core.database import Session
 from app.core.money import Money
-from app.core.symbol_utils import symbol_identity, transaction_identity
+from app.core.symbol_utils import symbol_identity
+from app.core.txn_identity import transaction_identity
 from app.domains.assets.models import Asset
 from app.domains.funds.models import FundValuationDaily
 from app.domains.ledgers.models import Ledger
