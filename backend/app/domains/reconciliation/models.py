@@ -181,7 +181,9 @@ class AdjustmentLog(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin):
 
     run_id = Column(Integer, nullable=True, comment='关联 run ID')
     discrepancy_id = Column(Integer, nullable=True, comment='关联差异 ID')
-    action = Column(String(30), nullable=False, comment='ignore_temporary|ignore_permanent|unignore|supplement|adjust|cover')
+    action = Column(
+        String(30), nullable=False, comment='ignore_temporary|ignore_permanent|unignore|supplement|adjust|cover'
+    )
     before_json = Column(Text, nullable=True, comment='操作前快照(JSON)')
     after_json = Column(Text, nullable=True, comment='操作后快照(JSON)')
     reason = Column(Text, nullable=True, comment='用户填写的操作原因')
