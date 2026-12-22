@@ -268,16 +268,38 @@ describe("提醒中心：接线", () => {
     expect(comp).toContain("ALERT_QUOTA_EXCEEDED_CODE");
   });
 
-  it("预设模板阈值可在套用前调整并恢复默认", () => {
+  it("预设模板阈值改为只读（此前可编辑但不落盘，是假控件）", () => {
     const dialog = read(
       "views/asset/alert-center/components/PresetApplyDialog.vue"
     );
-    expect(dialog).toContain("draftRules");
-    expect(dialog).toContain("恢复默认");
-    expect(dialog).toContain("presetRulesValid");
-    expect(dialog).toContain("onRuleThreshold");
-    // 提交的是本轮草稿而不是内置常量，否则改了等于没改
-    expect(dialog).toContain("rules: draftRules.value.map");
+    const template = dialog
+      .slice(dialog.indexOf("<template>"), dialog.lastIndexOf("</template>"))
+      .replace(/<!--[\s\S]*?-->/g, "");
+    // 弹窗里不再有阈值输入框（只有只读文本）
+    expect(template).not.toContain("el-input-number");
+    expect(template).not.toContain("draftRules");
+    expect(dialog).not.toContain("onRuleThreshold");
+    expect(dialog).toContain("presetRuleSummary(template)");
+  });
+
+  it("套用模板只补空缺、不覆盖用户自设规则（数据安全）", () => {
+    const dialog = read(
+      "views/asset/alert-center/components/PresetApplyDialog.vue"
+    );
+    const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
+    // 弹窗提前告知「将跳过 N 条」，并在确认文案里说清不覆盖
+    expect(dialog).toContain("presetSkippedRuleCount");
+    expect(dialog).toContain("跳过");
+    expect(dialog).not.toContain("已有同类规则会被覆盖");
+    // applyPreset 先在本地判一次：已有同类规则（含停用/已触发）就跳过，不 upsert
+    expect(comp).toContain("skippedRules");
+    expect(comp).toContain(
+      "row.rules.some(r => r.alert_type === rule.alertType)"
+    );
+    expect(comp).toContain("result.skippedRules += 1");
+    expect(comp).toContain("continue;");
+    // 全被跳过的标的不算「已套用」（否则消息会说「已为 N 只套用」）
+    expect(comp).toContain("itemOk && wrote > 0");
   });
 
   it("触发记录已接线：页面展示、composable 取数、接口指向 history 端点", () => {

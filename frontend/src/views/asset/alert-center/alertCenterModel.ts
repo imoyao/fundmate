@@ -790,6 +790,31 @@ export function presetNewRuleCount(
   return count;
 }
 
+/**
+ * 某只标的套用模板时**会被跳过**的规则（源 CNB #1877）。
+ *
+ * 用户那句「自定义的规则不该被模板覆盖」成立：`upsertAlert` 是覆盖式写入，
+ * 会把用户自己设的阈值改掉、还清 `last_triggered_at`。故套用模板改为**只补空缺**：
+ * 该标的该类型已有规则（含停用 / 已触发）就跳过。这里算出会被跳过的条数，
+ * 弹窗据此提前告知（「将跳过 N 条你自己设过的规则」）。
+ */
+export function presetSkippedRuleCount(
+  rows: Array<{ item: { key: string }; rules: WatchlistAlertRule[] }>,
+  keys: string[],
+  template: AlertPresetTemplate
+): number {
+  const byKey = new Map(rows.map(row => [row.item.key, row]));
+  let count = 0;
+  for (const key of keys) {
+    const row = byKey.get(key);
+    if (!row) continue;
+    for (const rule of template.rules) {
+      if (row.rules.some(r => r.alert_type === rule.alertType)) count += 1;
+    }
+  }
+  return count;
+}
+
 /** 模板按分类预选的标的 key（默认勾上同类，用户可再增减） */
 export function presetPreselectedIds(
   rows: Array<{
