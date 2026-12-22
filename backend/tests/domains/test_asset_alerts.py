@@ -64,6 +64,77 @@ def _make_prices(db, symbol='SH600519', closes=(('2026-11-06', 105.0), ('2026-11
     db.commit()
 
 
+def test_single_target_detail_for_product_detail(client, db):
+    """产品详情页的单标的详情（#3934）：标的既不在自选也无持仓，也能拿到规则口径与报价。"""
+    _make_prices(db)  # SH600519：1600 → 110 区间由默认参数给
+    resp = client.get(
+        f'{ALERTS}/target/',
+        query_string={'symbol': 'SH600519', 'market': 'SH', 'venue': 'EXCHANGE', 'asset_type': 'stock'},
+    )
+    assert resp.status_code == 200, resp.get_json()
+    data = resp.get_json()['data']
+    assert data['item']['symbol'] == 'SH600519'
+    assert data['item']['id'] is None, '不在自选里时 id 为空——前端仍可据此建规则'
+    assert data['item']['key'] == 'SH600519|SH|EXCHANGE|stock'
+    assert data['rules'] == []
+    assert data['has_quote'] is True
+    assert data['quote']['latest'] is not None
+    assert data['effective']['CHANGE_PCT']['source'] in ('family', 'off')
+    assert data['holding']['has_holding'] is False
+
+    # 建一条规则后再取：规则出现在同一形态里（详情页摘要与提醒中心同源）
+    created = client.post(
+        f'{ALERTS}/',
+        json={
+            'symbol': 'SH600519',
+            'market': 'SH',
+            'venue': 'EXCHANGE',
+            'asset_type': 'stock',
+            'alert_type': 'PRICE_UP',
+            'threshold_value': 1500,
+        },
+    ).get_json()['data']
+    again = client.get(f'{ALERTS}/target/', query_string={'symbol': 'SH600519'}).get_json()['data']
+    assert [row['id'] for row in again['rules']] == [created['id']]
+    assert again['effective']['CHANGE_PCT']['source'] in ('family', 'off')
+
+
+def test_single_target_detail_requires_symbol(client, db):
+    """缺代码是 400，不是「返回整页空态」（详情页据此不渲染入口）。"""
+    assert client.get(f'{ALERTS}/target/').status_code == 400
+
+
+def test_single_target_detail_infers_asset_type_from_rule(client, db):
+    """只给代码（详情页拿到品类前的兜底）：从已有规则反推品类，报价与 `has_quote` 才对。"""
+    _make_prices(db)
+    client.post(
+        f'{ALERTS}/',
+        json={
+            'symbol': 'SH600519',
+            'market': 'SH',
+            'venue': 'EXCHANGE',
+            'asset_type': 'stock',
+            'alert_type': 'PRICE_UP',
+            'threshold_value': 1500,
+        },
+    )
+    data = client.get(f'{ALERTS}/target/', query_string={'symbol': 'SH600519'}).get_json()['data']
+    assert data['item']['asset_type'] == 'stock'
+    assert data['quote']['latest'] is not None
+
+
+def test_single_target_detail_marks_no_quote_type(client, db):
+    """无行情品类（指数 / 经理 / 组合）：`has_quote=False`，详情页据此不渲染入口。"""
+    resp = client.get(
+        f'{ALERTS}/target/',
+        query_string={'symbol': 'SH000300', 'market': 'CN_A', 'venue': 'EXCHANGE', 'asset_type': 'index'},
+    )
+    assert resp.status_code == 200
+    data = resp.get_json()['data']
+    assert data['has_quote'] is False
+    assert data['quote']['latest'] is None
+
+
 def test_holding_alert_without_watchlist_item(client, db):
     """只有持仓、一条自选都没有，也能建规则并被扫描投递（本卡的核心判据）。"""
     _make_position(db)  # 成本 100 元

@@ -163,6 +163,32 @@ def family_alerts_overview():
     return jsonify({'data': data, 'message': 'ok'})
 
 
+@family_alert_bp.get('/target/')
+def family_alert_target():
+    """**单个标的**的提醒详情（产品详情页用，源 #3934）。
+
+    与 `/overview/` 的差别：按业务键取**一个**标的，且**不要求它在自选或持仓里**
+    ——详情页上的标的可能两者都不是，用户仍可给它设规则（#3854 起的业务键归属）。
+    不返回 `quota / settings / defaults`：页面只要这一个标的，额度与家庭默认在提醒中心看。
+
+    单独开一条路由而不是给 `/overview/` 加 `?symbol=`：同一路径两种响应形状
+    会让「契约」与「自动端点清单」都失去意义（一条路由只该有一个形状）。
+    """
+    symbol = (request.args.get('symbol') or '').strip()
+    if not symbol:
+        abort(400, '缺少标的代码')
+    with get_db() as db:
+        data = alert_overview.single_target_overview(
+            db,
+            get_family_id(),
+            symbol=symbol,
+            market=request.args.get('market'),
+            venue=request.args.get('venue'),
+            asset_type=request.args.get('asset_type'),
+        )
+    return jsonify({'data': data, 'message': 'ok'})
+
+
 # ── 旧端点（兼容一版） ──
 
 

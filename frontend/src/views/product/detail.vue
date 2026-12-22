@@ -14,6 +14,7 @@ import { isDetailAssetType, parseProductRef } from "@/utils/productIdentity";
 import PageTocMenu from "@/components/PageTocMenu/index.vue";
 import ProductDetailSections from "./components/ProductDetailSections.vue";
 import ProductWatchToggle from "./components/ProductWatchToggle.vue";
+import ProductAlertButton from "./components/ProductAlertButton.vue";
 import { useProductPageNav } from "./composables/useProductPageNav";
 import { useSkeletonThreshold } from "@/composables/useSkeletonThreshold";
 
@@ -148,6 +149,17 @@ watch(productRef, loadProduct, { immediate: true });
           :asset-type="product.asset_type"
           :venue="product.venue"
           :in-watchlist="product.in_watchlist"
+        />
+        <!-- 提醒入口（#3934）：与自选并列，**设提醒不写自选**。无行情品类
+             （指数 / 经理 / 投顾组合）由后端 `has_quote` 判据决定不渲染——
+             前端不抄品类清单，那份清单改一次这里就漂一次。 -->
+        <ProductAlertButton
+          v-if="product"
+          :symbol="product.symbol"
+          :display-name="product.display_name"
+          :market="product.market"
+          :asset-type="product.asset_type"
+          :venue="product.venue"
         />
         <!-- 页内导航（2026-11 形态变更）：从「顶部胶囊 + 右侧 rail」收到**页头右上角下拉**。
              理由见 components/PageTocMenu 头注释：组合详情页六区块的胶囊会挤成两行，
