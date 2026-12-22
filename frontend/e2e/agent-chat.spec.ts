@@ -627,3 +627,52 @@ test.describe("输入长度上限（单轮 2000 字）", () => {
     await expect(ta).toHaveValue("正常的一句话");
   });
 });
+
+/**
+ * 模型目录收到**异常信封**时输入区不得崩（#3939）。
+ *
+ * 缺陷形态：`useAgentModels.load()` 把 `/api/agent/models/` 的响应原样赋给 catalog，
+ * 而 `AgentModelSelect` 按「free / custom 必填」访问它。本仓 e2e 的兜底桩形状正是
+ * `{data: [], total: 0, message: ""}`（见 agent-ask-entry 的 stubApi）⇒ catalog 变成
+ * **数组** ⇒ `catalog?.free.models` = `undefined.models` ⇒
+ * `TypeError: Cannot read properties of undefined (reading 'models')` ⇒
+ * Vue 只 warn、输入区 DOM 冻结（用户打不了字）。
+ *
+ * 判据两层：① 输入区三件（文字域 / 模型选择器 / 发送）照常可见可用；
+ * ② **零 pageerror**（由公共夹具在用例收尾断言）——旧实现在这里必红，
+ * 这正是本卡与「只是少个可选链」的区别：形状非法要走既定降级路径，而不是抛。
+ *
+ * ⚠️ 刻意**不**复用 `agent-ask-entry.spec.ts` 的「自选行入口」那条：它要先渲染
+ * watchlist 首屏（150s 超时、对机器负载敏感），红灯来源会从 pageerror 漂到环境超时，
+ * 判据就不干净了。
+ */
+test.describe("模型目录异常信封（#3939）", () => {
+  test("目录回数组信封时：输入区照常可用且零 pageerror", async ({
+    page,
+    context,
+    baseURL
+  }) => {
+    await injectSupabaseSession(context, baseURL!);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // 顺序敏感：后注册者优先 ⇒ 先铺全局兜底，再钉住目录端点
+    await page.route(API_ROUTE, route =>
+      route.fulfill({ json: { data: [], total: 0, message: "" } })
+    );
+    await page.route(/\/api\/agent\/models\/?(?:\?.*)?$/, route =>
+      route.fulfill({ json: { data: [], total: 0, message: "" } })
+    );
+
+    await page.goto("/#/agent/chat");
+
+    await expect(page.getByPlaceholder(/Enter 发送/)).toBeVisible();
+    await expect(page.getByPlaceholder(/Enter 发送/)).toBeEditable();
+    await expect(page.locator(".chat-model-btn")).toBeVisible();
+    await expect(page.getByRole("button", { name: "发送" })).toBeVisible();
+
+    // 页面不得停在断言前的冻结状态：能输入即说明 dock 没被异常打断
+    await page.getByPlaceholder(/Enter 发送/).fill("目录坏了也要能提问");
+    await expect(page.getByPlaceholder(/Enter 发送/)).toHaveValue(
+      "目录坏了也要能提问"
+    );
+  });
+});
