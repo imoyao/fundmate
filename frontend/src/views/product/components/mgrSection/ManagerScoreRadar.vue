@@ -342,7 +342,7 @@ function onRowLeave() {
     border-radius: var(--radius-pill);
 
     &.is-weak {
-      background: var(--warning-500, var(--chart-01, var(--brand-500)));
+      background: var(--color-warning-ink);
     }
   }
 
