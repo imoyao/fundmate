@@ -101,6 +101,7 @@ from sqlalchemy.orm import Session
 
 from app.core.coerce import iso_or_none as _iso
 from app.services.manager.manager_code import bare_manager_code
+from app.services.manager.manager_fund_returns import managed_funds_payload
 from app.services.manager.manager_representative import build_manager_representative
 from app.services.tenure_display import (
     build_return_display,
@@ -368,8 +369,5 @@ def _managed_funds(db: Session, mgr_id: int, limit: int, as_of: Optional[date] =
     # 先去重、后截断：limit 必须作用在去重后的列表上
     items = items[:limit]
 
-    # 在任数单独统计：只统计返回的 limit 条会让「在任 2 只」在有 42 只经理时显得
-    # 与真实不符，故标明是「已列出的在任数」而非全量在任数。
-    active_in_list = sum(1 for i in items if i['is_active'])
-
-    return {'total': total, 'active_in_list': active_in_list, 'items': items}
+    # 在任数只算已列出条目、区间收益读派生投影补齐（口径见 manager_fund_returns）
+    return managed_funds_payload(db, total, items)
