@@ -107,7 +107,15 @@ watch(
 <template>
   <section v-if="!failed" class="mgr-score">
     <div class="mgr-score__head">
-      <h3 class="mgr-score__title">经理评分</h3>
+      <h3 class="mgr-score__title">
+        经理评分
+        <button type="button" class="mgr-score__tip" aria-label="评分口径说明">
+          <span class="mgr-score__tip-icon" aria-hidden="true">?</span>
+          <span class="mgr-score__tip-body" role="tooltip">
+            各维度为同类基金池中的百分位（越高越靠前）；不同维度的同类池大小不同，不可直接比较绝对差距。
+          </span>
+        </button>
+      </h3>
       <SegmentedControl
         v-if="connectedSources.length > 1"
         v-model="activeTab"
@@ -183,10 +191,69 @@ watch(
   }
 
   &__title {
+    display: inline-flex;
+    gap: var(--space-1);
+    align-items: center;
     margin: 0;
     font-size: var(--text-small);
     font-weight: 600;
     color: var(--text-primary);
+  }
+
+  &__tip {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    cursor: help;
+    background: transparent;
+    border: 0;
+
+    &:focus-visible {
+      outline: 2px solid var(--brand-700);
+      outline-offset: 2px;
+      border-radius: 50%;
+    }
+  }
+
+  &__tip-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    font-size: 10px;
+    line-height: 1;
+    color: var(--text-tertiary-ink);
+    border: 1px solid var(--border-default);
+    border-radius: 50%;
+  }
+
+  &__tip-body {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 20;
+    display: none;
+    width: max-content;
+    max-width: 300px;
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--text-label);
+    font-weight: 400;
+    line-height: 1.6;
+    color: var(--text-secondary);
+    text-align: left;
+    white-space: normal;
+    background: var(--bg-card);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+  }
+
+  &__tip:hover &__tip-body,
+  &__tip:focus &__tip-body,
+  &__tip:focus-visible &__tip-body {
+    display: block;
   }
 
   &__refresh {
