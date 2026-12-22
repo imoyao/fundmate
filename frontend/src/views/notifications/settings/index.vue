@@ -1,82 +1,76 @@
 <!--
-  通知设置 · /settings/notifications（站内提醒设置中心，2026-12-18；
-  2026-12-19 并入消息中心统一 shell §13）
+  通知设置 · 消息中心「通知设置」面板（站内提醒设置中心，2026-12-18；
+  2026-12-19 并入统一 shell §13；2026-12-22 单路由页签 §14 起**不自带页头**）
 
   只放「站内消息怎么提醒我」的三件事：弹窗总开关 / 静音哪些类别 / 多久看一眼。
   不管消息内容本身（那是各业务能力的配置），也不做站外推送（#508 未做）。
-  入口：消息中心页签「通知设置」与提醒规则页的「通知设置」按钮。
+  页头 / 页签由 `views/notifications/hub.vue` 统一渲染，本组件只渲染面板内容。
 -->
 <template>
   <div class="np-page">
-    <NotificationHubShell subtitle="站内提醒的开关与范围。">
-      <div class="np-shell">
-        <section class="np-card">
-          <SectionHeader
-            title="站内提醒"
-            info="应用内弹窗提醒只在你打开本站页面时生效；关闭页面后不会补发。"
+    <div class="np-shell">
+      <section class="np-card">
+        <SectionHeader
+          title="站内提醒"
+          info="应用内弹窗提醒只在你打开本站页面时生效；关闭页面后不会补发。"
+        />
+        <div class="np-row">
+          <span class="np-row__label">页内弹窗提醒</span>
+          <el-switch
+            v-model="enabledDraft"
+            aria-label="页内弹窗提醒"
+            @change="onToggle"
           />
-          <div class="np-row">
-            <span class="np-row__label">页内弹窗提醒</span>
-            <el-switch
-              v-model="enabledDraft"
-              aria-label="页内弹窗提醒"
-              @change="onToggle"
-            />
-          </div>
-          <p class="np-hint">
-            打开后，新到的未读消息会在页面右下角弹出一条提示；关掉后仍可在铃铛里看到未读数。
-          </p>
-        </section>
+        </div>
+        <p class="np-hint">
+          打开后，新到的未读消息会在页面右下角弹出一条提示；关掉后仍可在铃铛里看到未读数。
+        </p>
+      </section>
 
-        <section class="np-card">
-          <SectionHeader
-            title="提醒类别"
-            info="取消勾选的类别仍会进入消息盒，只是不弹窗。"
+      <section class="np-card">
+        <SectionHeader
+          title="提醒类别"
+          info="取消勾选的类别仍会进入消息盒，只是不弹窗。"
+        />
+        <div class="np-checks">
+          <el-checkbox
+            v-for="opt in NOTIFICATION_CATEGORY_OPTIONS"
+            :key="opt.value"
+            :model-value="!isMuted(opt.value)"
+            :disabled="!enabledDraft"
+            @change="checked => onToggleCategory(opt.value, Boolean(checked))"
+          >
+            {{ opt.label }}
+          </el-checkbox>
+        </div>
+        <p class="np-hint">
+          「待办」类消息（如对账中心待处理项）不会因为类别静音而消失于消息盒。
+        </p>
+      </section>
+
+      <section class="np-card">
+        <SectionHeader title="查看频率" info="多久检查一次有没有新消息。" />
+        <div class="np-interval">
+          <SegmentedControl
+            :model-value="intervalDraft"
+            :options="intervalOptions"
+            block
+            aria-label="提醒查看频率"
+            @update:model-value="onIntervalChange"
           />
-          <div class="np-checks">
-            <el-checkbox
-              v-for="opt in NOTIFICATION_CATEGORY_OPTIONS"
-              :key="opt.value"
-              :model-value="!isMuted(opt.value)"
-              :disabled="!enabledDraft"
-              @change="checked => onToggleCategory(opt.value, Boolean(checked))"
-            >
-              {{ opt.label }}
-            </el-checkbox>
-          </div>
-          <p class="np-hint">
-            「待办」类消息（如对账中心待处理项）不会因为类别静音而消失于消息盒。
-          </p>
-        </section>
-
-        <section class="np-card">
-          <SectionHeader title="查看频率" info="多久检查一次有没有新消息。" />
-          <div class="np-interval">
-            <SegmentedControl
-              :model-value="intervalDraft"
-              :options="intervalOptions"
-              block
-              aria-label="提醒查看频率"
-              @update:model-value="onIntervalChange"
-            />
-          </div>
-          <p class="np-hint">
-            只在页面打开时轮询。时间越短越及时，对后端请求也越多（默认 1
-            分钟）。
-          </p>
-        </section>
-      </div>
-    </NotificationHubShell>
+        </div>
+        <p class="np-hint">
+          只在页面打开时轮询。时间越短越及时，对后端请求也越多（默认 1 分钟）。
+        </p>
+      </section>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onActivated, onMounted, ref, watch } from "vue";
-import { useRoute } from "vue-router";
-import NotificationHubShell from "@/components/NotificationHubShell/index.vue";
+import { computed, ref, watch } from "vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
-import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import { useNotificationPushPrefs } from "@/composables/useNotificationPush";
 import {
   NOTIFICATION_CATEGORY_OPTIONS,
@@ -86,18 +80,6 @@ import {
 import type { NotificationCategory } from "@/api/notification";
 
 defineOptions({ name: "NotificationSettings" });
-
-const route = useRoute();
-const registerTag = () => {
-  useMultiTagsStoreHook().handleTags("push", {
-    path: route.path,
-    name: route.name as string,
-    meta: {
-      title: route.meta.title || "通知设置",
-      ...(route.meta as Record<string, unknown>)
-    }
-  });
-};
 
 const { prefs, save } = useNotificationPushPrefs();
 
@@ -146,24 +128,19 @@ function onIntervalChange(value: number | string): void {
   intervalDraft.value = next;
   commit({ intervalSec: next });
 }
-
-onMounted(registerTag);
-onActivated(registerTag);
 </script>
 
 <style scoped lang="scss">
+/* 列宽由单路由壳统一承担（--layout-content-width 一档，见 views/notifications/hub.vue），
+   本面板不再自写 900px —— 三页此前各写 720 / 900 / 1400，点页签时页头边缘跟着跳。 */
 .np-page {
   min-height: 100%;
-  padding: var(--space-5);
-  background-color: var(--bg-page);
 }
 
 .np-shell {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  max-width: 900px;
-  margin: var(--space-5) auto 0;
 }
 
 .np-card {

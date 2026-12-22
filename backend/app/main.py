@@ -64,6 +64,7 @@ from app.domains.portfolios.views import portfolios_bp  # noqa: E402
 from app.domains.positions.recompute_views import bp as positions_recompute_bp  # noqa: E402
 from app.domains.positions.transfer_views import bp as positions_transfer_bp  # noqa: E402
 from app.domains.positions.views import bp as positions_bp  # noqa: E402
+from app.domains.products.bond_profile_views import bp as products_bond_profile_bp  # noqa: E402
 from app.domains.products.fund_checkup_views import fund_checkup_bp  # noqa: E402
 from app.domains.products.index_catalog_views import bp as products_index_catalog_bp  # noqa: E402
 from app.domains.products.views import bp as products_bp  # noqa: E402
@@ -164,6 +165,7 @@ def create_app() -> APIFlask:
     app.register_blueprint(positions_transfer_bp)
     app.register_blueprint(products_bp)
     app.register_blueprint(products_index_catalog_bp)
+    app.register_blueprint(products_bond_profile_bp)
     app.register_blueprint(fund_checkup_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(assets_bp)

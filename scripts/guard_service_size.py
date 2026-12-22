@@ -1387,7 +1387,10 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/sync/jobs/amac_institution_job.py": {'lines': 275, 'max_func': 37, 'max_cc': 8},
     "backend/app/services/sync/jobs/asset_snapshot_job.py": {'lines': 84, 'max_func': 31, 'max_cc': 4},
     # 2026-12-08 224→225：改用 core.EXCHANGE_PREFIXES（多一行导入），去字面量。
-    "backend/app/services/sync/jobs/bond_adjust_log_job.py": {'lines': 225, 'max_func': 49, 'max_cc': 14},
+    # 2026-12-22（#1875）**收紧**（非放宽）：逐目标抓取/分桶/覆盖结论下沉到
+    # `services/bond_adjust_log_scan.py`（新文件，走 NEW_FILE_LIMITS），job 只剩循环与
+    # 汇总；基线按 `--report` 实测收紧（225/49/14 → 171/21/7）。
+    "backend/app/services/sync/jobs/bond_adjust_log_job.py": {'lines': 171, 'max_func': 21, 'max_cc': 7},
     "backend/app/services/sync/jobs/channel_link_job.py": {'lines': 213, 'max_func': 42, 'max_cc': 9},
     "backend/app/services/sync/jobs/convertible_bond_job.py": {'lines': 232, 'max_func': 46, 'max_cc': 14},
     # 2026-12-08 554→555：改用 core.EXCHANGE_PREFIXES（多一行导入），去字面量。
@@ -1663,7 +1666,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # asset_metadata_tags（user 域，业务键归属的标签/备注/分组/特别关注）。
     # 1115→1119（+4 = 3 行表名 + 1 行理由注释）：数据域硬规则要求「新增表必须先登记」，
     # 登记本身只能加行；纯新表、无业务逻辑，max_func/max_cc 未变（63/15）。
-    "backend/app/core/db_factory.py": {'lines': 1119, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-22（#1875）：再登记 convertible_bond_adjust_coverages（market 域，下修回填
+    # 覆盖标记）→ 1119→1120（+1 行表名）；同 #3394 惯例，表域注册是新表唯一允许的既有
+    # 文件增量，读/写逻辑全在新服务模块；max_func/max_cc 未变（63/15）。
+    "backend/app/core/db_factory.py": {'lines': 1120, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},
