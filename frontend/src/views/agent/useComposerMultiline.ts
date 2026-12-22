@@ -5,10 +5,14 @@
  * 开关贴到胶囊底边，左上留出一大片空，Windows 原生滚动条还带上下箭头——
  * 截图里就成了圆角被切、文字被挤、按钮悬在边上的畸形框。
  *
- * 判据用 textarea 的真实高度（scrollHeight 对「默认行数 × 行高」），不数 \n：
+ * 判据用 textarea 的真实高度（scrollHeight 对「胶囊上限行数 × 行高」），不数 \n：
  * 长句自动折行也算多行，这时候切成「第 1 行纯文本 / 第 2 行工具条」的卡片布局。
- * 2026-12-20 默认行数从 1 提到 2（胶囊默认两行），基线同步改成 2×行高，
- * 否则空态那两行本身就满足「超过 1 行」而被误判成多行卡片。
+ * 2026-12-20 默认行数从 1 提到 2；**2026-12-22 又回到 1**（用户反馈「空态那个两行
+ * 空框里文字偏上、和工具条不在一条线上」），判定基线**保持 2 行不变**：
+ * 胶囊态本身就是允许长到 2 行的形态，第 3 行才切卡片。基线若跟着默认行数一起降到 1，
+ * 输入两个字折行就会跳成 128px 的卡片（实测 150 字即触发），反而更跳。
+ * 故本文件的两个常量是**两件事**：textarea 的 minRows 由 AgentComposer 传 1，
+ * 这里是「胶囊最多容纳几行」，超过才换形态。
  *
  * 回退带迟滞：进入多行后只要还有换行、或文字仍长（≥30 字）就保持卡片形态，
  * 避免「窄列折行→切宽→不折行→切回窄→再折行」的布局抖动。
@@ -28,8 +32,12 @@ import type { Ref } from "vue";
 
 type TextareaRef = { textarea?: HTMLTextAreaElement } | null;
 
-/** 默认胶囊行数：textarea 的 rows/minRows 与此保持一致。 */
-export const DEFAULT_ROWS = 2;
+/**
+ * 胶囊态最多容纳的行数（超过则切卡片）。
+ * ⚠️ 与 textarea 的 `minRows` **不同源**：minRows=1（空态就是单行，见 AgentComposer），
+ * 本值是判定基线。两者相等曾是旧口径，会误判（见文件头）。
+ */
+export const CAPSULE_MAX_ROWS = 2;
 /** 进入多行后保持卡片形态的最少字数（回退迟滞）。 */
 export const HOLD_CHARS = 30;
 /** 判定「超过默认行数」时给 scrollHeight 的容差（px），吞掉亚像素抖动。 */
@@ -41,7 +49,7 @@ export const WRAP_TOLERANCE_PX = 12;
  *
  * - 含换行 → 恒为多行（用户显式分行，必然是长输入）；
  * - 已在多行 → 只要还有 ≥HOLD_CHARS 字就保持（迟滞，防临界抖动）；
- * - 否则 → scrollHeight 超过「默认行数 × 行高 + 容差」才进入。
+ * - 否则 → scrollHeight 超过「胶囊上限行数 × 行高 + 容差」才进入。
  */
 export function shouldUseMultiline(
   text: string,
@@ -51,7 +59,7 @@ export function shouldUseMultiline(
 ): boolean {
   if (text.includes("\n")) return true;
   if (current) return text.trim().length >= HOLD_CHARS;
-  return scrollHeight > lineHeight * DEFAULT_ROWS + WRAP_TOLERANCE_PX;
+  return scrollHeight > lineHeight * CAPSULE_MAX_ROWS + WRAP_TOLERANCE_PX;
 }
 
 export function useComposerMultiline(

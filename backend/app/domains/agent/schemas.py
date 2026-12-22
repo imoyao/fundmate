@@ -11,6 +11,14 @@ from pydantic import BaseModel, Field, model_validator
 # turn_id 只需短且唯一：前端生成 UUIDv4，这里只挡住畸形 / 超长入参（它是注册表的键）
 _TURN_ID_MAX_LEN = 64
 
+# 单轮提问字符上限（2026-12-22 用户反馈「上千字照发，有成本问题」）。
+# 为什么必须有：本字段此前零约束——实测前端填 3000 字发送按钮照常可点，
+# 这一整段会连同账本上下文一起进上游模型，输入越长单轮 token 成本越高，
+# 而账本问答的实际提问（「哪只基金最近回撤大」）长不到两位数。
+# 口径：Python len()（Unicode 码点），与前端 utils/textLength 一致（D73）；
+# 值必须与前端 AgentComposer 的 COMPOSER_MAX_CHARS 同值，否则前端放行、后端 422。
+_MESSAGE_MAX_LEN = 2000
+
 # 深度思考档位（D145）。三档而非开关两态：auto=保持服务端默认（今天的默认行为），
 # fast=显式关（实测首字 27.7s→1.5s），deep=显式开（不依赖服务端默认——它随模型档变化）。
 # 为什么要显式传 enabled 而不是「不传=开」：2026-11-17 换档实测证明服务端默认会变，
@@ -41,7 +49,11 @@ class AgentChatRequest(BaseModel):
     / 子问覆盖 / 幻觉率均无退化（详见 docs/spec/decisions.md 的 D145）。
     """
 
-    message: str = Field(default='', description='本轮用户输入（重新生成时可留空，服务端取原提问）')
+    message: str = Field(
+        default='',
+        max_length=_MESSAGE_MAX_LEN,
+        description='本轮用户输入（重新生成时可留空，服务端取原提问）',
+    )
     session_id: Optional[str] = Field(default=None, description='会话 id（服务端生成；首轮不传，之后回带响应值）')
     goal: Optional[str] = Field(default=None, description='分析目标（仅新建会话时生效），缺省用默认目标')
     turn_id: Optional[str] = Field(

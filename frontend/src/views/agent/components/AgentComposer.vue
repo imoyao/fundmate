@@ -56,8 +56,8 @@
           v-model="model"
           class="chat-input-field"
           type="textarea"
-          :rows="2"
-          :autosize="{ minRows: 2, maxRows: 6 }"
+          :rows="1"
+          :autosize="{ minRows: 1, maxRows: 8 }"
           placeholder="问持仓、收益或交易，Enter 发送，Shift+Enter 换行"
           aria-label="向账本精灵提问"
           @keydown="onKeydown"
@@ -111,6 +111,7 @@ import AgentCapabilitySuggestions from "./AgentCapabilitySuggestions.vue";
 import AgentModelSelect from "./AgentModelSelect.vue";
 import { deepThinkingHint } from "../agentThinking";
 import { useComposerMultiline } from "../useComposerMultiline";
+import { useComposerLimit } from "../composerLimit";
 
 defineOptions({ name: "AgentComposer" });
 
@@ -154,6 +155,8 @@ const taRef = ref<{
 
 /** 多行时切成两行卡片（逻辑见 useComposerMultiline）：单行仍是 44px 胶囊 */
 const { multiline } = useComposerMultiline(model, taRef);
+
+useComposerLimit(model); // 单轮提问上限：超限就地截断 + 提示一次（见 composerLimit）
 
 /** 切换开关：只改本轮档位，不动输入框内容（不给按钮加 :active 位移，避免与 chip 抢焦点） */
 function toggleDeep(): void {
@@ -232,7 +235,7 @@ defineExpose({ focus });
   --input-bg: transparent;
   --input-border-color: transparent;
   --input-radius: 0;
-  --input-textarea-padding: 4px 2px;
+  --input-textarea-padding: 5px 2px; // 单行 21+10=31px ≈ 内容区 32px：字与工具条同轴
   --input-textarea-resize: none;
 
   /* hover 的内层描边由下方 `.chat-input-field` 掐掉（不在这一层写，原因同

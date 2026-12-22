@@ -1,20 +1,27 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_ROWS,
+  CAPSULE_MAX_ROWS,
   HOLD_CHARS,
   shouldUseMultiline,
   WRAP_TOLERANCE_PX
 } from "../useComposerMultiline";
 
-// 判定阈值：默认两行 × 行高 20 + 容差 12 = 52；超过才进入多行。
+// 判定阈值：胶囊上限两行 × 行高 20 + 容差 12 = 52；超过才进入多行。
 const LH = 20;
-const wrapThreshold = LH * DEFAULT_ROWS + WRAP_TOLERANCE_PX;
+const wrapThreshold = LH * CAPSULE_MAX_ROWS + WRAP_TOLERANCE_PX;
 const longText = "测".repeat(HOLD_CHARS);
 const shortText = "测".repeat(HOLD_CHARS - 1);
 
 describe("shouldUseMultiline：多行形态判定（语音输入闪烁回归）", () => {
   it("含换行恒为多行（用户显式分行）", () => {
     expect(shouldUseMultiline("短\n句", 0, LH, false)).toBe(true);
+  });
+
+  it("默认单行：1~2 行内容都留在胶囊里（2026-12-22 默认行数回到 1 的判据）", () => {
+    // textarea minRows=1 时，单行 21px、两行 40px，都低于阈值 52；
+    // 基线若被误改成 1 行（20+12=32），两行内容就会跳卡片——这里先红。
+    expect(shouldUseMultiline("短", LH, LH, false)).toBe(false);
+    expect(shouldUseMultiline("短", LH * 2, LH, false)).toBe(false);
   });
 
   it("未达阈值时不进入多行", () => {
