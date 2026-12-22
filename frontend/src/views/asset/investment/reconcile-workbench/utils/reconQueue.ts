@@ -25,7 +25,8 @@ import type {
   GhostDuplicateGroupItem,
   GhostDuplicateIgnore,
   OrphanLedgerGroup,
-  OrphanLedgerList
+  OrphanLedgerList,
+  ShareIntegrityItem
 } from "@/api/reconciliation";
 import type { ReconciliationItem } from "@/api/eaccount";
 import { centsToYuan } from "@/utils/currency";
@@ -86,6 +87,7 @@ export type ReconQueuePayload =
   | { kind: "ghostIgnored"; row: GhostDuplicateIgnore }
   | { kind: "tax"; row: DividendTaxPendingItem }
   | { kind: "dividend"; row: DividendEvidenceItem }
+  | { kind: "share"; row: ShareIntegrityItem }
   | DanglingStagePayload
   | { kind: "orphan"; row: OrphanLedgerGroup };
 
@@ -145,6 +147,8 @@ export interface ReconQueueSource {
   taxItems: DividendTaxPendingItem[];
   /** 分红记账证据缺口（2026-12-21 并入队列）：按 remedy.action 分 supplement/repair */
   dividendEvidence?: DividendEvidenceItem[];
+  /** 份额被流水反证（2026-12-22 由首屏折叠面板并入队列）：账上份额与流水净额不自洽 */
+  shareIntegrity?: ShareIntegrityItem[];
   /** 本次会话已重算过、可撤销的持仓 id（会话内 log id，不进纯函数构建） */
   dividendRecomputeLogIds?: number[];
   dangling: DanglingRefList | null;
@@ -368,6 +372,55 @@ function dividendEvidenceItem(
   });
 }
 
+/* ── 份额被流水反证（#3135）：账上份额与流水净额不自洽 ─────────────────────
+ *
+ * 2026-12-22 从首屏「还有 N 只持仓份额与流水对不上」折叠面板并入队列
+ * （用户：「收到下面的队列里」）。判据仍在后端 `position_share_audit.scan_disproved_shares`，
+ * 本层只翻译：账上份额 vs 按流水派生份额的差额，本身不是「能不能修」的判断。
+ *
+ * 真库实测 16 条全是 `oversold_cleared`（已清仓、流水仍欠份额），与域 B 的
+ * **待处理**差异零重叠（11 只同在域 B 但都是 cleared）——并进队列不会造出重复条目。
+ * 2026-11-16 起后端一律不给「按流水一键重算」（净额 ≤ 0 时缺腿与真清仓无法区分），
+ * 故这里对所有 flow_state 都只给「去核对流水」，清仓动作只留给显式声明过的人为确认。
+ */
+const SHARE_FLOW_SUMMARY: Record<ShareIntegrityItem["flow_state"], string> = {
+  oversold: "流水卖出多于买入，账上份额对不上。",
+  netted_out: "按流水算份额已归零，账上却还有份额。",
+  oversold_cleared: "账上已清仓，流水却仍欠份额（卖出多于买入）。"
+};
+
+function shareIntegrityItem(row: ShareIntegrityItem): ReconQueueItem {
+  const hasAdjustment = row.adjustment_txns.length > 0;
+  return finish({
+    id: `share-${row.position_id}`,
+    task: "verify",
+    // 一律需人先看流水再决定：后端不给一键重算，前端也就不该出现「一键修」的假动作
+    state: "judge",
+    // 份额巡检不属于 A~G 七域；借 B（持仓快照一致性）做来源标签，sourceLabel 覆盖为更准的语义
+    sourceDomain: "B",
+    sourceLabel: "份额核对",
+    title: reconGroupTitle(row.symbol, row.name),
+    productName: row.name,
+    productSymbol: row.symbol,
+    tip: "这些持仓的份额与交易记录对不上：有的是账上还有份额、流水已经卖光；有的是已经清仓、流水却显示卖出多于买入。系统不会按流水替你改份额：先核对流水有没有缺腿；账单确认已经没有这只了，用「改成账单份额」填 0。",
+    summary: SHARE_FLOW_SUMMARY[row.flow_state],
+    facts: [
+      hasAdjustment
+        ? `含 ${reconCount(row.adjustment_txns.length, "笔对账补录")}`
+        : "",
+      `账上 ${reconQuantity(row.quantity_now)}`,
+      `按流水 ${reconQuantity(row.quantity_if_recomputed)}`,
+      `差 ${reconQuantity(row.diff)}`
+    ].filter(Boolean),
+    count: 1,
+    actionLabel: hasAdjustment ? "去核对补录流水" : "去核对流水",
+    stateReason: row.remedy.hint,
+    stateReasonScope: "both",
+    batchId: null,
+    payload: { kind: "share", row }
+  });
+}
+
 /* ── 域 F：悬空流水，按阶段聚合（漏斗，2026-11-13） ────────────────────
  *
  * 为什么不再是逐组一条：同一组数据在两个渲染点各出现一次、动作集还不一样
@@ -559,6 +612,8 @@ export function buildReconQueue(source: ReconQueueSource): ReconQueueItem[] {
   for (const row of rowsOf(source.taxItems)) items.push(taxItem(row));
   for (const row of rowsOf(source.dividendEvidence))
     items.push(dividendEvidenceItem(row, source.dividendRecomputeLogIds));
+  for (const row of rowsOf(source.shareIntegrity))
+    items.push(shareIntegrityItem(row));
   // 域 F 按阶段聚合：每阶段最多一条导航项，空阶段不产出（漏斗，2026-11-13）
   const danglingBuckets = bucketByStage(rowsOf(source.dangling?.groups));
   for (const stage of DANGLING_STAGES) {
