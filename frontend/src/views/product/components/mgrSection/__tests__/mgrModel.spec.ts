@@ -4,6 +4,8 @@ import {
   MANAGER_SCORE_TIP,
   REPRESENTATIVE_TIP,
   annualBarHeight,
+  bulletBand,
+  bulletBarPercent,
   bestReturnClass,
   bestReturnValueColor,
   connectPath,
@@ -270,6 +272,25 @@ describe("经理评分 / 画像格式化（2026-12-22）", () => {
     expect(rankBarPercent(120)).toBe(100); // 夹上界
     expect(rankBarPercent(null)).toBe(0);
     expect(rankBarPercent(NaN)).toBe(0);
+  });
+
+  it("bulletBarPercent 百分位直接作宽度夹到 [0,100]，0 就是 0（区别于名次条保底 2%）", () => {
+    expect(bulletBarPercent(99)).toBe(99);
+    expect(bulletBarPercent(40.91)).toBe(40.91);
+    expect(bulletBarPercent(0)).toBe(0);
+    expect(bulletBarPercent(120)).toBe(100);
+    expect(bulletBarPercent(null)).toBe(0);
+    expect(bulletBarPercent(NaN)).toBe(0);
+  });
+
+  it("bulletBand 三档：弱(<50)/中(50~80)/优(≥80)，缺值归弱", () => {
+    expect(bulletBand(40.91)).toBe("weak");
+    expect(bulletBand(49.99)).toBe("weak");
+    expect(bulletBand(50)).toBe("mid");
+    expect(bulletBand(70.07)).toBe("mid");
+    expect(bulletBand(80)).toBe("strong");
+    expect(bulletBand(99)).toBe("strong");
+    expect(bulletBand(null)).toBe("weak");
   });
 
   it("connectPath 带 provider 深链到数据连接页那张卡", () => {
