@@ -171,6 +171,25 @@
   margin-inline: auto;
 }
 
+/* 后台会话新回答完成提示：点击切回对应会话（#3949 / CNB #1937） */
+.agent-unread-notice {
+  align-self: flex-start;
+  padding: 6px 12px;
+  margin-bottom: var(--space-2);
+  font-family: inherit;
+  font-size: var(--text-label);
+  color: var(--brand-ink);
+  cursor: pointer;
+  background-color: var(--brand-100);
+  border: 1px solid var(--brand-300);
+  border-radius: var(--radius-sm);
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+}
+
 /* 消息列：**不滚动**（滚动交给外层唯一那条）。
    历史版本在此处 overflow-y:auto，与外层 el-scrollbar 叠加成双滚动条
    （用户反馈「下拉滚动条太多」的直接来源之一）。滚动定位由 useAgentChat 的

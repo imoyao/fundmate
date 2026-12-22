@@ -18,8 +18,11 @@
       :aria-current="active ? 'true' : undefined"
       @click="emit('select')"
     >
-      <span class="session-history__item-title">
-        {{ item.title || "未命名会话" }}
+      <span class="session-history__item-title-row">
+        <span class="session-history__item-title">
+          {{ item.title || "未命名会话" }}
+        </span>
+        <span v-if="unread" class="session-history__item-new">新回答</span>
       </span>
       <span
         v-if="item.preview && item.preview !== item.title"
@@ -64,6 +67,8 @@ defineProps<{
   timeLabel: string;
   /** 有一轮分析在跑：禁用删除（那轮收尾会写回已删行） */
   busy?: boolean;
+  /** 该会话在后台完成了一轮新回答且用户尚未查看 */
+  unread?: boolean;
   /** 本条的删除请求正在飞：禁用重复点击 */
   deleting?: boolean;
 }>();
@@ -116,7 +121,26 @@ const emit = defineEmits<{
   }
 }
 
+.session-history__item-title-row {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.session-history__item-new {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  font-size: var(--text-label);
+  line-height: 1.5;
+  color: var(--brand-ink);
+  white-space: nowrap;
+  background-color: var(--brand-100);
+  border-radius: var(--radius-sm);
+}
+
 .session-history__item-title {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: var(--text-small);

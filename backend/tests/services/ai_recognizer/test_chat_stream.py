@@ -336,3 +336,17 @@ def test_normal_completion_does_not_request_cancel(stream_env):
     stream_env['gate'].set()
     _run(turn_id='turn-done-1')
     assert not cancellation.is_cancelled('turn-done-1')
+
+
+def test_error_turn_refunds_free_quota_exactly_once(stream_env, monkeypatch):
+    """免费档轮次失败只退一次（_run_turn 的一次性保护）。"""
+    calls = []
+    monkeypatch.setattr(chat_stream.llm_free_quota, 'refund_free_quota', lambda uid, *a, **k: calls.append(uid))
+    monkeypatch.setattr(
+        chat_stream,
+        'run_agent',
+        lambda **kwargs: {'type': 'error', 'content': '上游失败', 'session_id': kwargs['session'].session_id},
+    )
+    stream_env['gate'].set()
+    _run(free_consumed=True)
+    assert calls == [1]
