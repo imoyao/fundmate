@@ -32,6 +32,27 @@ export function extractLlmError(e: unknown, fallback: string): string {
   return err?.response?.data?.message || err?.message || fallback;
 }
 
+/**
+ * 目录响应的形状守卫（#3939）。
+ *
+ * 为什么必须有：`load()` 此前把响应体**原样**赋给 catalog（`catalog.value = res.data`），
+ * 而下游 `AgentModelSelect` 是按「free / custom / free_quota 都必填」访问的
+ * （`catalog?.free.models`）。TS 的类型断言只在编译期存在——异常信封会打穿它：
+ * 本仓 e2e 的兜底桩正是 `{data: [], total: 0, message: ""}` ⇒ catalog 变成**数组**
+ * ⇒ 渲染期 `undefined.models` 抛 TypeError，Vue 只 warn、输入区 DOM 冻结。
+ *
+ * 判据刻意只查「这四块在不在」而不是逐字段类型：本函数的职责是挡住**形状完全不对**
+ * 的响应，字段级漂移交给后端契约与 TS。不合法 ⇒ 与「没拿到目录」等价
+ * （选择回落到 DEFAULT_SELECTION，这是文件头就写明的降级设计）。
+ */
+function isModelsCatalog(value: unknown): value is AgentModelsCatalog {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const c = value as Partial<AgentModelsCatalog>;
+  return (
+    Array.isArray(c.free?.models) && Array.isArray(c.custom) && !!c.free_quota
+  );
+}
+
 export function useAgentModels() {
   const catalog = ref<AgentModelsCatalog | null>(null);
   const loading = ref(false);
@@ -59,7 +80,14 @@ export function useAgentModels() {
     loadError.value = "";
     try {
       const res = await getAgentModels();
-      if (seq === loadSeq) catalog.value = res.data;
+      if (seq !== loadSeq) return;
+      if (isModelsCatalog(res.data)) {
+        catalog.value = res.data;
+        return;
+      }
+      // 形状非法（见 isModelsCatalog）：按「没拿到目录」处理，UI 回落系统默认
+      catalog.value = null;
+      loadError.value = "模型目录返回格式异常，已按系统默认展示";
     } catch (e) {
       if (seq === loadSeq)
         loadError.value = extractLlmError(e, "模型目录加载失败");
