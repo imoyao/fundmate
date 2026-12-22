@@ -61,7 +61,9 @@ export const ANALYSIS_SECTION_SCOPE: Record<string, SectionScope> = {
   },
   // 2026-12-16 #IA：重叠度 / 相关性从组合详情迁入，跟随三级作用域（后端已补 scope）
   overlap: { label: "持仓重叠度", kinds: ["family", "ledger", "portfolio"] },
-  correlation: { label: "持仓相关性", kinds: ["family", "ledger", "portfolio"] }
+  correlation: { label: "持仓相关性", kinds: ["family", "ledger", "portfolio"] },
+  // 2026-12-22 #1943 P0：组合同源集中跟随三级作用域
+  source: { label: "同源集中", kinds: ["family", "ledger", "portfolio"] }
 };
 
 /**

@@ -347,3 +347,133 @@ export interface FundBenchmark {
   /** 口径标记：ok / insufficient（共同交易日不足） */
   basis?: string;
 }
+
+/** 基金诊断证据卡（#1942，`/api/products/fund-diagnosis/` 返回）。 */
+export interface DiagnosisBlockMeta {
+  available: boolean;
+  reason: string | null;
+  source: string | null;
+  as_of: string | null;
+  age_note: string | null;
+}
+
+export interface FundDiagnosisRiskSnapshot extends DiagnosisBlockMeta {
+  sharpe: number | null;
+  max_drawdown: number | null;
+  annual_return: number | null;
+  annual_volatility: number | null;
+  tracking_error_annual: number | null;
+  information_ratio: number | null;
+  risk_window: string | null;
+  sample_points: number | null;
+  basis: string | null;
+}
+
+export interface FundDiagnosisRedFlag {
+  id: string;
+  level: "high" | "mid" | "low";
+  title: string;
+  detail: string;
+  checkup_label: string | null;
+  evidence: Record<string, unknown> | null;
+}
+
+export interface FundDiagnosisRedFlags extends DiagnosisBlockMeta {
+  items: FundDiagnosisRedFlag[];
+  label_mapping: Record<string, string[]>;
+  unavailable_checks: Array<{ id: string; reason: string }>;
+}
+
+export interface FundDiagnosisLayer extends DiagnosisBlockMeta {
+  fund_equity_pct?: number | null;
+  benchmark_equity_pct?: number | null;
+  deviation_pct?: number | null;
+  verdict?: string | null;
+  threshold_pp?: number | null;
+  fund_cr10_pct?: number | null;
+  benchmark_cr10_ref_pct?: number | null;
+  basis?: string | null;
+  basis_label?: string | null;
+  report_period?: string | null;
+  report_date?: string | null;
+  tracking_error_annual?: number | null;
+  information_ratio?: number | null;
+  excess_return?: number | null;
+  interval_excess_pct?: number | null;
+  upside_capture?: number | null;
+  downside_capture?: number | null;
+}
+
+export interface FundDiagnosisBenchmark extends DiagnosisBlockMeta {
+  benchmark: {
+    code: string | null;
+    name: string | null;
+    matched_by: string | null;
+    available: boolean;
+    reason: string | null;
+    contract_text: string | null;
+    note?: string;
+  };
+  layers: {
+    position: FundDiagnosisLayer;
+    concentration: FundDiagnosisLayer;
+    tracking: FundDiagnosisLayer;
+  };
+}
+
+export interface FundDiagnosisFeeTier {
+  start_quota?: number;
+  end_quota?: number | null;
+  start_day?: number;
+  end_day?: number | null;
+  rate?: number;
+  fee_amount?: number | null;
+}
+
+export interface FundDiagnosisFeeLedger extends DiagnosisBlockMeta {
+  purchase: FundDiagnosisFeeTier[];
+  redeem: FundDiagnosisFeeTier[];
+  short_term_redeem: DiagnosisBlockMeta & {
+    threshold_days: number;
+    rate: number | null;
+    applies: boolean | null;
+    start_day?: number;
+    end_day?: number | null;
+  };
+  ac_balance: DiagnosisBlockMeta & {
+    purchase_fee_rate: number | null;
+    service_fee_annual_rate: number | null;
+    balance_days: number | null;
+  };
+  annual_cost: DiagnosisBlockMeta & {
+    management_fee: number | null;
+    management_fee_pct: number | null;
+    custody_fee: number | null;
+    custody_fee_pct: number | null;
+    sales_service_fee: number | null;
+    sales_service_fee_pct: number | null;
+    total_annual_rate: number | null;
+    total_annual_rate_pct: number | null;
+  };
+}
+
+export interface FundDiagnosisResult {
+  fund_code: string;
+  fund_name: string;
+  as_of: string;
+  disclaimer: string;
+  risk_snapshot: FundDiagnosisRiskSnapshot;
+  red_flags: FundDiagnosisRedFlags;
+  benchmark_deviation: FundDiagnosisBenchmark;
+  fee_ledger: FundDiagnosisFeeLedger;
+  caveats: string[];
+}
+
+/** 取基金诊断证据卡（红旗 / 基准偏离三层 / 持有成本账）。404 = 该代码不是基金。 */
+export function getFundDiagnosis(code: string) {
+  return http.request<ApiResponse<FundDiagnosisResult>>(
+    "get",
+    "/api/products/fund-diagnosis/",
+    { params: { code } }
+  );
+}
