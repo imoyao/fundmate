@@ -25,6 +25,21 @@ import {
   formatFlatteningRoutes
 } from "./utils";
 import { type Router, type RouteRecordRaw, createRouter } from "vue-router";
+import { nextTick } from "vue";
+import {
+  applyScrollTop,
+  consumePopNavigation,
+  getScrollWrap,
+  installPopNavigationListener,
+  resolveScrollTop
+} from "./scrollRestore";
+
+// #3864：注册历史导航（后退/前进）监听，供 scrollBehavior 判断恢复方向。
+// 必须在 createRouter 前注册——popstate 是比 savedPosition 更可靠的信号（Edge 实测）。
+installPopNavigationListener();
+
+/** #3864：fullPath → 容器 scrollTop，路由切换间共享的位置表 */
+const scrollPositions = new Map<string, number>();
 import {
   type DataInfo,
   userKey,
@@ -89,17 +104,30 @@ export const router: Router = createRouter({
   history: getHistoryMode(import.meta.env.VITE_ROUTER_HISTORY),
   routes: constantRoutes.concat(...(remainingRouter as RouteRecordRaw[])),
   strict: true,
+  // #3864：真实滚动容器是 layout 的 .el-scrollbar__wrap，vue-router 的 scrollBehavior
+  // 只能操作 window（实测 window.scrollTo 后容器不动），故这里自己按 fullPath 记容器位置：
+  // 普通前进置顶、浏览器后退/前进恢复原位置。返回 Promise 等到 nextTick 容器内容换好再设。
   scrollBehavior(to, from, savedPosition) {
     return new Promise(resolve => {
-      if (savedPosition) {
-        return savedPosition;
-      } else {
-        if (from.meta.saveSrollTop) {
-          const top: number =
-            document.documentElement.scrollTop || document.body.scrollTop;
-          resolve({ left: 0, top });
-        }
-      }
+      // 先读离开页位置（此刻容器内容还是旧页，scrollTop 仍是离开时位置）
+      const wrap = getScrollWrap();
+      const currentTop = wrap?.scrollTop ?? 0;
+      // 是否历史导航：popstate 标志优先（hash 路由下 savedPosition 可能为 null），
+      // 辅以 savedPosition 有无。只用「有无」，值来自 window 恒 0，够不着容器。
+      const isHistoryNav = consumePopNavigation() || savedPosition != null;
+      const target = resolveScrollTop(
+        scrollPositions,
+        from.fullPath,
+        to.fullPath,
+        currentTop,
+        isHistoryNav
+      );
+      void nextTick(() => {
+        applyScrollTop(getScrollWrap, target);
+        // 容器位置已由 applyScrollTop 自己设好，不返回 Position——否则 vue-router
+        // 还会按它自己的记录再动一次滚动，白白覆盖我们设好的位置。
+        resolve(undefined);
+      });
     });
   }
 });
