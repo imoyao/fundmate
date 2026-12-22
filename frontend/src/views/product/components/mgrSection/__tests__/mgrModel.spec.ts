@@ -205,7 +205,7 @@ describe("rateValueColor", () => {
   });
 });
 
-describe("代表作口径（#1864）：文案只进问号悬停，不进页面正文", () => {
+describe("代表作口径（#1864）：标题显示术语，口径只进问号悬停", () => {
   it("口径短语是「在任满 1 年 · 权益类优先 · 任期年化」那一句", () => {
     expect(REPRESENTATIVE_TIP).toContain("在任满 1 年");
     expect(REPRESENTATIVE_TIP).toContain("权益类优先");
@@ -213,7 +213,7 @@ describe("代表作口径（#1864）：文案只进问号悬停，不进页面�
     expect(REPRESENTATIVE_TIP).toContain("3 个百分点");
   });
 
-  it("悬停文案带出「代表作」术语，正文不必再写这三个字", () => {
+  it("悬停文案带出「代表作」术语 + 口径（标题单独显示这三个字）", () => {
     expect(representativeTip()).toBe(`代表作：${REPRESENTATIVE_TIP}`);
     expect(representativeTip("后端口径")).toBe("代表作：后端口径");
   });
