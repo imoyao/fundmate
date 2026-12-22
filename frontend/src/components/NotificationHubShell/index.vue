@@ -1,54 +1,54 @@
 <!--
-  消息中心统一 shell（docs/design/notifications-ia.md §13）。
+  消息中心统一 shell（docs/design/notifications-ia.md §13 → §14 单路由页签）。
 
-  三个页签把原来分散的入口收在一处：消息（/notifications）/ 提醒规则
-  （/asset/alert-center，原提醒中心）/ 通知设置（/settings/notifications，原消息设置）。
-  路由本身保留不变，三个页面各自仍可直达；本组件只提供统一页头与页签导航，
-  不承载各页业务内容。页签用 `SegmentedControl`（全站唯一分段控制器实现），
-  不在页面手写 tablist 角色。
+  「消息 / 提醒规则 / 通知设置」三块**共用一条路由** `/notifications`，页签用组件内
+  状态切面板（首次进入才挂载 + `v-show`），**不再 `router.push` 换路由**：
+  布局层 `lay-content` 用 `route.fullPath` 作 `<component :key>`，换路由就整页重建、
+  三页各自重新取数并闪一下 —— 那正是用户说的「点一下整页刷新」。
+  三条旧路由保留为 redirect（带 `?tab=` 入站寻址），书签与站内入口照旧可用。
+
+  页签用 `SegmentedControl`（全站唯一分段控制器实现），不在页面手写 tablist 角色。
+  各面板的主操作（「全部已读」/「添加预警」）通过 `HUB_ACTION_SLOT_ID` 的 Teleport 目标
+  挂进页头操作槽 —— 只有激活的那一页才占位，页头因此不随页签跳动。
 -->
 <script setup lang="ts">
 import { computed, onActivated, onMounted, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
 import PageHeaderBar from "@/components/PageHeaderBar/index.vue";
 import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import { getUnreadCount } from "@/api/notification";
 import {
-  NOTIFICATION_HUB_TABS,
+  HUB_ACTION_SLOT_ID,
   buildHubTabOptions,
-  type NotificationHubPath
+  hubSubtitleOf,
+  type NotificationHubPanelKey
 } from "./hubTabs";
 
 defineOptions({ name: "NotificationHubShell" });
 
-withDefaults(
+const panel = defineModel<NotificationHubPanelKey>("panel", {
+  required: true
+});
+
+const props = withDefaults(
   defineProps<{
     /** 页头主标题：三页统一为「消息中心」，避免同一壳里换标题造成割裂 */
     title?: string;
-    /** 副标题：说明当前页签这一块做什么 */
-    subtitle?: string;
   }>(),
-  { title: "消息中心", subtitle: "" }
+  { title: "消息中心" }
 );
-
-const route = useRoute();
-const router = useRouter();
 
 /** 自选提醒未读触发数（只读，来自 unread-count 端点，与消息未读同源） */
 const alertUnread = ref(0);
 
-const activeTab = computed<NotificationHubPath>(() => {
-  const hit = NOTIFICATION_HUB_TABS.find(tab => tab.value === route.path);
-  return hit?.value ?? "/notifications";
-});
-
 /** 数量徽章只挂在「提醒规则」上，且 0 不显示（没有触发时不该占位） */
 const tabOptions = computed(() => buildHubTabOptions(alertUnread.value));
 
+/** 副标题随当前面板切换（原来由各页自绘 shell 时各写一句） */
+const subtitle = computed(() => hubSubtitleOf(panel.value));
+
 function onTabChange(value: string): void {
-  if (value === route.path) return;
-  const hit = NOTIFICATION_HUB_TABS.find(tab => tab.value === value);
-  if (hit) void router.push(hit.value);
+  if (value === panel.value) return;
+  panel.value = value as NotificationHubPanelKey;
 }
 
 async function loadAlertUnread(): Promise<void> {
@@ -63,23 +63,22 @@ async function loadAlertUnread(): Promise<void> {
 
 onMounted(loadAlertUnread);
 onActivated(loadAlertUnread);
-watch(
-  () => route.path,
-  () => void loadAlertUnread()
-);
+watch(panel, () => void loadAlertUnread());
 </script>
 
 <template>
-  <PageHeaderBar :title="title" :subtitle="subtitle">
+  <PageHeaderBar :title="props.title" :subtitle="subtitle">
     <template #action>
       <div class="notify-hub__actions">
         <SegmentedControl
-          :model-value="activeTab"
+          :model-value="panel"
           :options="tabOptions"
           aria-label="消息中心分区"
           @update:model-value="onTabChange"
         />
-        <slot name="action" />
+        <!-- 面板主操作的落点（`<Teleport :to="'#' + HUB_ACTION_SLOT_ID">`）：
+             只有激活的那一页会挂内容，页头操作槽因此只剩一处，不随页签跳动。 -->
+        <div :id="HUB_ACTION_SLOT_ID" class="notify-hub__slot" />
       </div>
     </template>
   </PageHeaderBar>
@@ -93,5 +92,11 @@ watch(
   gap: var(--space-2);
   align-items: center;
   max-width: 100%;
+}
+
+.notify-hub__slot {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
 }
 </style>

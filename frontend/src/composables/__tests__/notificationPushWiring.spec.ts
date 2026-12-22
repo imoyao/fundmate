@@ -23,14 +23,22 @@ describe("站内弹窗提醒：接线", () => {
     expect(code).toMatch(/useNotificationPush\(\)/);
   });
 
-  it("设置中心路由已登记，且统一页签指向它（铃铛浮层不再堆快捷入口）", () => {
+  it("设置面板并进单路由页签（旧地址保留 redirect，铃铛浮层不再堆快捷入口）", () => {
+    // 2026-12-22（源 CNB #1877）：设置页不再是独立路由，面板并进 /notifications；
+    // 旧地址 /settings/notifications 保留为 redirect（书签不能 404）。
     const routes = read("router/modules/remaining.ts");
     expect(routes).toMatch(/path:\s*["']\/settings\/notifications["']/);
-    expect(routes).toContain("@/views/notifications/settings/index.vue");
+    expect(routes).toContain('"/notifications?tab=settings"');
 
+    const hub = read("views/notifications/hub.vue");
+    expect(hub).toContain("./settings/index.vue");
+    // 面板组件还在（被 hub 挂载），只是不再由路由直接挂
+    expect(read("views/notifications/settings/index.vue")).toContain(
+      "NotificationSettings"
+    );
     const shell = read("components/NotificationHubShell/index.vue");
     expect(read("components/NotificationHubShell/hubTabs.ts")).toContain(
-      "/settings/notifications"
+      "settings"
     );
     expect(shell).toContain("hubTabs");
     const bell = read("layout/components/lay-notice/index.vue");
