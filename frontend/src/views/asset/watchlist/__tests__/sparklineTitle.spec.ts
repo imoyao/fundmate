@@ -8,7 +8,7 @@
  *    「hover 有说明」因此在真机上永远看不到。
  * 2. **场外无数据 ≠ 场内无数据**——前者是「没有分时源」（产品事实），后者是
  *    「数据没回填」（可修复），说成同一句话会把用户引向错误结论。
- * 3. **场外有日线时文案不许变**——`场外基金无盘中估值分时，显示近 60 日净值走势`
+ * 3. **场外有日线时文案不许变**——`场外基金无盘中估值分时，显示近 3 个月净值走势`
  *    是 #2640 已验收的文案，本卡只补空缺分支。
  * 4. **分时点数不足与没有分时分流**——刚开盘 1 个点不是「无分时」，否则开盘头几分钟
  *    全场都显示「场外基金…」，比空白更误导。
@@ -21,7 +21,7 @@ import { describe, expect, it } from "vitest";
 
 import { resolveSparklineTitle } from "../sparklineTitle";
 
-const OTC_WITH_TREND = "场外基金无盘中估值分时，显示近 60 日净值走势";
+const OTC_WITH_TREND = "场外基金无盘中估值分时，显示近 3 个月净值走势";
 
 describe("resolveSparklineTitle：有数据时说明口径", () => {
   it("分时 ≥2 点 → 当日分时", () => {
@@ -47,7 +47,7 @@ describe("resolveSparklineTitle：有数据时说明口径", () => {
         intradayPoints: 0,
         trendPoints: 36
       })
-    ).toBe("近 60 日收盘价走势");
+    ).toBe("近 3 个月收盘价走势");
   });
 
   it("分时只有 1 点但有日线 → 回落日线口径（不谎称有分时）", () => {
@@ -57,7 +57,7 @@ describe("resolveSparklineTitle：有数据时说明口径", () => {
         intradayPoints: 1,
         trendPoints: 60
       })
-    ).toBe("近 60 日收盘价走势");
+    ).toBe("近 3 个月收盘价走势");
   });
 });
 
@@ -71,8 +71,8 @@ describe("resolveSparklineTitle：无数据时必须解释为什么是 --", () =
     expect(title).not.toBe("");
     expect(title).toContain("场外基金");
     expect(title).toContain("无");
-    // 不能复用「显示近 60 日净值走势」——那会把「没有线」说成「有线」
-    expect(title).not.toContain("显示近 60 日");
+    // 不能复用「显示近 3 个月净值走势」——那会把「没有线」说成「有线」
+    expect(title).not.toContain("显示近 3 个月");
   });
 
   it("场外无日线 ≠ 场内无日线，且场内文案不含「场外基金」（#2651 验收 3）", () => {

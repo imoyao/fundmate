@@ -5,6 +5,7 @@ import { formatPrice } from "@/utils/pricePrecision";
 import { DASH, fmtPct } from "./perfFormat";
 import { buildBenchmarkRows, buildPeerRows, hasAnyValue } from "./perfRows";
 import PerfFactGrid from "./PerfFactGrid.vue";
+import BasisTip from "@/components/BasisTip/index.vue";
 
 /**
  * 货币基金分支（#980 拆分）。
@@ -34,6 +35,16 @@ const navPer10kText = computed(() =>
     ? DASH
     : `${formatPrice(props.perf.nav_per_10k, "money_fund")} 元`
 );
+
+/** 七日年化口径（原文）：公式属实现解释，只放悬停提示里（#1864）。 */
+const sevenDayBasis = computed(() => {
+  const windowDays = props.perf.window_days ?? 7;
+  const samples = props.perf.samples;
+  const base = `七日年化 = 近 ${windowDays} 个自然日内 ${samples} 个已发布样本的日均值 × 365`;
+  return samples != null && samples < windowDays
+    ? `${base}（不足 ${windowDays} 天，含节假日缺口）。货币基金无回撤口径。`
+    : `${base}。货币基金无回撤口径。`;
+});
 </script>
 
 <template>
@@ -82,16 +93,15 @@ const navPer10kText = computed(() =>
     </p>
   </template>
 
+  <!-- 来源与截至日是**真信息**（数字的时效），留在页面上；「七日年化 =
+       近 N 日日均值 × 365」是公式，收进问号悬停（#1864）。 -->
   <p class="section-footnote">
     数据来源：{{ perf.source
     }}<template v-if="perf.as_of"> · 截至 {{ perf.as_of }}</template>
-    <template v-if="perf.samples != null">
-      · 七日年化 = 近 {{ perf.window_days ?? 7 }} 个自然日内
-      {{ perf.samples }} 个已发布样本的日均值 × 365
-      <template v-if="perf.samples < (perf.window_days ?? 7)">
-        （不足 {{ perf.window_days ?? 7 }} 天，含节假日缺口）
-      </template>
-    </template>
-    · 货币基金（万份收益 / 七日年化，无回撤口径）
+    <BasisTip
+      v-if="perf.samples != null"
+      :text="sevenDayBasis"
+      aria-label="七日年化口径说明"
+    />
   </p>
 </template>

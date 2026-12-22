@@ -95,6 +95,33 @@ export interface ManagerFofProfile {
   fof_as_of: Record<string, string> | null;
 }
 
+/**
+ * 经理代表作（#1864 · 后端 `manager-profile` 出参 `representative`）。
+ *
+ * 口径（owner 2026-12-21 拍板）：在任满 1 年 · 权益类优先 · 按任期年化挑选；
+ * 年化差 ≤3 个百分点时独立管理优先。**`basis` 只放进问号悬停提示，不铺在页面上**
+ * （用户明确说过不要页面上的解释性文字）。
+ *
+ * 无合格在任段时后端给 `null` —— 前端**不渲染这一格**，不写「—」、不硬凑一只。
+ */
+export interface ManagerRepresentative {
+  fund_code: string;
+  fund_name: string;
+  /** 基金类型（大类名，如「股票型」「债券型」）；类型未收录为 null */
+  fund_type: string | null;
+  start_date: string | null;
+  /** 任期天数（口径透明） */
+  tenure_days: number;
+  /** 任期年化（小数，0.12 = 12%）；净值不足两点时为 null（不编数） */
+  annualized_return: number | null;
+  /** 当前时点是否共管（在任经理数 > 1） */
+  is_co_managed: boolean;
+  /** 人工手标的代表作标记（真实库几乎全 0） */
+  is_classic: boolean;
+  /** 口径原文 —— 只喂给问号悬停 */
+  basis: string;
+}
+
 export interface ManagerProfileFund {
   fund_code: string;
   name: string;
@@ -147,6 +174,8 @@ export interface ManagerProfileResult {
   /** **已列出条目中**的在任数（受 fund_limit 截断，不是全量在任数） */
   active_fund_count: number;
   funds: ManagerProfileFund[];
+  /** 代表作（#1864）；`null` = 无合格在任段，前端不渲染该格 */
+  representative?: ManagerRepresentative | null;
   /** 见基行事 FOF 画像（B 阶段；平铺字段，缺失时全部为 null/空，A 阶段行为不变） */
   fof_experience_years?: number | null;
   fof_scale_yi?: number | null;

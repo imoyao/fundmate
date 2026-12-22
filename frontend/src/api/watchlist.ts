@@ -178,8 +178,8 @@ export function getWatchlistItems(
   );
 }
 
-/** 批量获取标的近 N 日收盘价序列（迷你走势图，#990）；无数据的 symbol 键缺省 */
-export function getWatchlistTrends(symbols: string[], days = 60) {
+/** 批量获取标的近 N 日收盘价序列（迷你走势图，#990）；默认近 3 个月（#1864） */
+export function getWatchlistTrends(symbols: string[], days = 90) {
   return http.request<{ data: Record<string, number[]>; message?: string }>(
     "get",
     "/api/watchlist/trends/",

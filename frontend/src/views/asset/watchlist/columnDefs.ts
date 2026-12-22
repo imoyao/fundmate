@@ -618,7 +618,7 @@ export const watchlistColumnDefs: ColumnDef[] = [
     draggable: true
   },
   {
-    // 近 60 日收盘迷你走势（#990）：数据源 price_history，无数据降级 --
+    // 近 3 个月收盘迷你走势（#990 / #1864）：数据源 price_history，无数据降级 --
     //
     // 2026-10-26 口径修订（owner 拍板）：**恢复 `"mixed"`，混合视图默认显示**。
     // 理由：自选页默认落在「持仓」分组（混合视图），而持仓里必然要关注持仓产品的

@@ -15,7 +15,11 @@ import { useQuickViewAlert } from "./useQuickViewAlert";
  */
 defineOptions({ name: "QuickViewAlertSection" });
 
-const props = defineProps<{ item: WatchlistItem | null }>();
+const props = defineProps<{
+  item: WatchlistItem | null;
+  /** 抽屉打开时是否自动展开（操作列「设置提醒」入口） */
+  autoExpand?: boolean;
+}>();
 const router = useRouter();
 
 const {
@@ -32,7 +36,7 @@ const {
   toggleExpanded,
   save,
   onSettingsSaved
-} = useQuickViewAlert(toRef(props, "item"));
+} = useQuickViewAlert(toRef(props, "item"), () => !!props.autoExpand);
 
 /** 家庭默认设置弹窗属于本区块的 UI 状态，不进 composable */
 const settingsVisible = ref(false);
@@ -54,7 +58,7 @@ function goAlertCenter() {
     <template #action>
       <el-button
         v-if="canAlert && detail"
-        text
+        class="pd-sec__action-btn"
         size="small"
         :aria-label="expanded ? '收起提醒设置' : '展开提醒设置'"
         @click="toggleExpanded"

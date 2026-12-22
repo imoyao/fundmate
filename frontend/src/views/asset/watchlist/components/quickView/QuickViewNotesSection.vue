@@ -23,7 +23,11 @@ const emit = defineEmits<{
 <template>
   <DrawerSection title="备注">
     <template #action>
-      <el-button text size="small" @click="item && emit('edit-notes', item)">
+      <el-button
+        class="pd-sec__action-btn"
+        size="small"
+        @click="item && emit('edit-notes', item)"
+      >
         编辑
       </el-button>
     </template>
