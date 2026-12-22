@@ -171,10 +171,9 @@ function onDeleteInactive(item: InactiveRuleSummary): void {
         </el-button>
       </li>
     </ul>
-    <!-- 未设提醒的行只写 ≤6 字的「未设提醒」；完整教学句只在空态出现一次
-         （ui-ux「Empty States」：给帮助 + 动作，不是每行都念一遍——「全部自选」
-         视图里 496 行都写长句就是纯噪声）。 -->
-    <p v-else-if="!inactiveRules.length" class="aic-empty">未设提醒</p>
+    <!-- 「全部标的」视图里没设过规则的行不再渲染「未设提醒」占位：
+         那是一句没有信息量的空态（每行都写一遍就是噪声），而「设置」按钮本身
+         已经说明了这行能做什么；沿用家庭默认的行由上方 chip 的「（沿用默认）」表达。 -->
 
     <div v-if="expanded" class="aic-editor">
       <AlertRuleEditor :row="row" :saving="saving" @save="onSave" />
@@ -281,12 +280,6 @@ function onDeleteInactive(item: InactiveRuleSummary): void {
 .aic-rule__distance {
   font-size: var(--text-label);
   color: var(--text-secondary);
-}
-
-.aic-empty {
-  margin: var(--space-3) 0 0;
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
 }
 
 .aic-editor {
