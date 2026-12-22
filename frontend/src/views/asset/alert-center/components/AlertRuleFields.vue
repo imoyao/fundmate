@@ -331,9 +331,9 @@ const MECHANICS_TIP =
 .arf-quote {
   margin: 0 0 var(--space-2);
   font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
   line-height: 1.5;
   color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
 }
 
 .arf-row {
