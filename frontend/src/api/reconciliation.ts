@@ -437,6 +437,8 @@ export interface ShareIntegrityItem {
   symbol: string;
   name: string;
   ledger_id: number | null;
+  /** 账户/账本名快照（同产品多持仓时用于区分卡片） */
+  account_name: string | null;
   /** 账上份额（份） */
   quantity_now: number;
   /** 按流水派生应得的份额（份） */
