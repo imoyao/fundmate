@@ -2,7 +2,7 @@
  * 提醒中心取数与页面状态（源 CNB #1684）。
  *
  * 四件事分开：① 拉一览（只读，不触发扫描）② 改家庭默认 ③ 改单标的规则
- * ④ 添加预警（选一只不在自选里的标的 → 先入自选再设规则）。
+ * ④ 添加预警（池外标的也能直接设规则；一览里没有行时造合成行进抽屉）。
  * 写动作成功后**重拉一次**（家庭默认改了会影响所有「沿用默认」的标的，前端不复算）。
  */
 import { computed, reactive, ref } from "vue";
@@ -15,15 +15,18 @@ import {
   patchAlert,
   updateAlertSettings,
   upsertAlert,
+  type WatchlistAlertEffective,
   type WatchlistAlertHistoryItem,
   type WatchlistAlertOverviewRow,
   type WatchlistAlertQuota,
   type WatchlistAlertType,
   type WatchlistMagnitudeType
 } from "@/api/watchlistAlerts";
+import { targetKey } from "./useAlertTargetPicker";
 import {
   filterAlertRows,
   isConfiguredRow,
+  supportsAlert,
   presetTemplateOf,
   type AlertListFilter,
   type AlertPresetCategory,
@@ -419,6 +422,66 @@ export function useAlertCenter() {
   }
 
   /**
+   * 给「一览里还没有行」的选中项造一条**合成行**（源 CNB #1877 P1-2 剩余那一半）。
+   *
+   * 提醒与自选已解耦（#3854 写路径 / #1879 读路径）：全市场里选一只既不在自选、
+   * 也没有持仓的标的，规则照样建得进去，而且 `collect_targets` 会把它作为
+   * `source='alert'` 的行带回来（配了就会响）。所以页面**不该再拦**「请先加入自选」。
+   *
+   * 合成行只用于「打开抽屉设阈值」这一步：`effective` 按家庭默认口径填（幅度类来自
+   * 家庭默认、到价 / 持有收益率默认关），`quote` 全 null（没有行情就不显示距离，
+   * 不拿 0 兜底），保存后 `load()` 会用后端真实行把它换掉。
+   */
+  function syntheticRow(target: {
+    key: string;
+    symbol: string;
+    name?: string | null;
+    market?: string | null;
+    venue?: string | null;
+    asset_type?: string | null;
+  }): WatchlistAlertOverviewRow {
+    const assetType = target.asset_type ?? null;
+    const fromFamily = (draft: {
+      is_enabled: boolean;
+      threshold_value: number;
+    }): WatchlistAlertEffective => ({
+      is_enabled: draft.is_enabled,
+      threshold_value: draft.threshold_value,
+      window_days: null,
+      source: draft.is_enabled ? "family" : "off"
+    });
+    return {
+      item: {
+        id: null,
+        key: target.key,
+        symbol: target.symbol,
+        name: target.name ?? "",
+        market: target.market ?? "",
+        asset_type: assetType,
+        venue: target.venue ?? "",
+        source: "alert"
+      },
+      rules: [],
+      effective: {
+        CHANGE_PCT: fromFamily(family.CHANGE_PCT),
+        CHANGE_UP: fromFamily(family.CHANGE_UP),
+        DRAWDOWN: {
+          ...fromFamily(family.DRAWDOWN),
+          window_days: family.DRAWDOWN.window_days
+        }
+      },
+      quote: { latest: null, prev: null, window_high: null, as_of: null },
+      holding: {
+        has_holding: false,
+        quantity: null,
+        cost_price: null,
+        return_pct: null
+      },
+      has_quote: supportsAlert(assetType)
+    };
+  }
+
+  /**
    * 乐观更新：把模板规则就地补进选中行（只补「该类型还没有规则」的那些，与后端同口径）。
    *
    * 不改 `result`、不碰配额数字——那些以后端重拉为准；这里只是让列表别停在旧样子。
@@ -475,29 +538,41 @@ export function useAlertCenter() {
   /**
    * 「添加预警」第 1 步之后：把选中项排成**待设队列**并打开抽屉（第二步逐只设阈值）。
    *
-   * #3854 起不再「先加入自选」——规则按业务键建；但一览里**没有行**的标的
-   * （既不在自选也不在持仓，`collect_targets` 也不会有它）当前仍进不了队列，
-   * 由页面给出提示（那一半属读路径，本轮不动）。
+   * 提醒与自选已解耦（#3854 / 源 CNB #1877）：池外标的（既不在自选也没有持仓）
+   * 不再拦「请先加入自选」——没有行时造一条合成行（`syntheticRow`）进队列，
+   * 保存后 `load()` 用后端真实行替换；无行情品类（经理 / 投顾组合 / 指数）跳过。
    */
   function queueEdit(
     targets: Array<{
+      key?: string;
       symbol: string;
+      name?: string | null;
       market?: string | null;
       venue?: string | null;
       asset_type?: string | null;
     }>
   ): number {
-    const keys = targets
-      .map(t => {
-        const row = rows.value.find(
-          r =>
-            r.item.symbol === t.symbol &&
-            (!t.market || r.item.market === t.market) &&
-            (t.venue == null || (r.item.venue ?? "") === t.venue)
-        );
-        return row?.item.key ?? "";
-      })
-      .filter(Boolean);
+    const keys: string[] = [];
+    for (const target of targets) {
+      const hit = rows.value.find(
+        r =>
+          r.item.symbol === target.symbol &&
+          (!target.market || r.item.market === target.market) &&
+          (target.venue == null || (r.item.venue ?? "") === target.venue)
+      );
+      if (hit) {
+        keys.push(hit.item.key);
+        continue;
+      }
+      // 池外标的（既不在自选也不在持仓）：提醒与自选是两件事，照样能设 ——
+      // 造一条合成行塞进列表，抽屉与保存走同一条路（保存按业务键建规则）。
+      if (!supportsAlert(target.asset_type)) continue;
+      const key = target.key ?? targetKey(target);
+      if (!rows.value.some(r => r.item.key === key)) {
+        rows.value = [...rows.value, syntheticRow({ ...target, key })];
+      }
+      keys.push(key);
+    }
     if (keys.length) {
       editQueue.value = keys;
       editIndex.value = 0;

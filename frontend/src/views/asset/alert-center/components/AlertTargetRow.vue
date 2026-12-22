@@ -16,7 +16,7 @@ const props = defineProps<{
   name?: string | null;
   asset_type?: string | null;
   venue?: string | null;
-  /** 右侧副信息（现价 / 加入自选并设置） */
+  /** 右侧副信息（现价 / 可直接设提醒） */
   quote: string;
   picked: boolean;
 }>();

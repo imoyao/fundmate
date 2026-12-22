@@ -10,8 +10,9 @@
 
   三块：① 家庭默认（沿用默认的标的都用它）② **已设提醒**的标的（列表默认只看它们，
   每条规则带「距现价多远」）③ 通知设置入口（弹窗开关 / 静音类别，在 /settings/notifications）。
-  右上角「添加预警」：可从**自选与持仓**里挑、也可搜全市场（源 CNB #1684 二轮）——
-  #3854 起规则按业务键归属，页面**不再替你加入自选**；池外标的先加入，详情页直设入口在后续卡。
+  右上角「添加预警」：可从**自选与持仓**里挑、也可搜全市场（源 CNB #1684 二轮）；
+  源 CNB #1877 起**池外标的也能直接设提醒**（提醒与自选解耦：规则按业务键建，
+  读 / 扫描路径已并上「仅规则」的业务键），页面不再写「请先加入自选」。
   不新增顶级菜单（`routeRankGuard.spec.ts` 钉死侧边栏结构）：hidden 路由，入口在自选页
   与统一消息中心页签。
 -->
@@ -39,6 +40,7 @@ import { type AddAlertTarget } from "./composables/useAlertTargetPicker";
 import {
   quotaBlocksAdd,
   quotaView,
+  supportsAlert,
   type AlertPresetCategory,
   type AlertPresetRule,
   type AlertRuleDraft
@@ -81,11 +83,7 @@ const {
   queueEdit
 } = useAlertCenter();
 
-/**
- * 默认设置卡的计数（替换原先正文里那句「共 N 只…沿用这里的默认口径」的整段说明）：
- * 说明性文字已由 SectionHeader 的问号承担（design.md「口径说明放问号，不进页面正文」），
- * 正文只留一个数字——「已单独设 N 只」。
- */
+/* 默认设置卡的计数：「口径说明放问号，不进页面正文」——正文只留一个数字。 */
 const familyCountText = computed(() => `已单独设 ${configuredCount.value} 只`);
 
 /**
@@ -142,21 +140,26 @@ function openAddDialog(): void {
 
 /**
  * 「添加预警」确认（源 CNB #1684 三轮：多选 + 全选 + 批量；#3854：不再「先建自选」；
- * 2026-12-22 源 CNB #1877：从「在列表里展开行」改成「排成待设队列开抽屉」）。
+ * 2026-12-22 源 CNB #1877：池外标的也能直接设提醒（不再拦「请先加入自选」），
+ * 从「在列表里展开行」改成「排成待设队列开抽屉」。
  *
- * 队列仍然只能放**一览里有行**的标的（自选 ∪ 持仓 ∪ 有规则的）；池外标的进不了队列
- * 由页面提示（那一半属读路径，见 #1887）。
+ * 提醒与自选是两件事：规则按业务键建，读 / 扫描路径（`collect_targets`）已并上「仅规则」
+ * 的业务键 ⇒ 全市场里的标的**不必先加自选**就能设提醒（配了就会响）。
+ * 无行情品类（经理 / 投顾组合 / 指数）不支持 —— 那种后端会 422，前端直接跳过并说一句。
  */
 async function onAddTargets(targets: AddAlertTarget[]): Promise<void> {
   if (!targets.length) return;
-  const hit = queueEdit(targets);
-  const missing = targets.length - hit;
-  if (!hit) {
-    ElMessage.warning("所选标的还不在自选 / 持仓里，请先加入后再从本页设提醒");
+  const supported = targets.filter(t => supportsAlert(t.asset_type));
+  const unsupported = targets.length - supported.length;
+  if (!supported.length) {
+    ElMessage.warning(
+      "所选标的（经理 / 投顾组合 / 指数）没有可比行情，不支持提醒"
+    );
     return;
   }
-  if (missing > 0) {
-    ElMessage.info(`${hit} 只可设置；${missing} 只还不在自选 / 持仓里`);
+  queueEdit(supported);
+  if (unsupported > 0) {
+    ElMessage.info(`${unsupported} 只没有可比行情，已跳过`);
   }
 }
 

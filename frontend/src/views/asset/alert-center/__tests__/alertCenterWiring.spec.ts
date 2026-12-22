@@ -14,6 +14,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { supportsAlert } from "../alertCenterModel";
 
 const SRC = join(process.cwd(), "src");
 const read = (rel: string) => readFileSync(join(SRC, rel), "utf-8");
@@ -508,5 +509,42 @@ describe("规则设置改抽屉 + 共享字段（源 CNB #1877 P1）", () => {
     expect(
       read("views/asset/alert-center/components/AlertFamilyCard.vue")
     ).toContain("CHANGE_UP");
+  });
+});
+
+describe("提醒与自选解耦（源 CNB #1877：不再拦「请先加入自选」）", () => {
+  it("页面不再写阻断式文案，池外标的照样进队列", () => {
+    const page = read("views/asset/alert-center/index.vue");
+    const tpl = page
+      .slice(page.indexOf("<template>"), page.lastIndexOf("</template>"))
+      .replace(/<!--[\s\S]*?-->/g, "");
+    expect(tpl).not.toContain("请先加入");
+    expect(tpl).not.toContain("还不在自选");
+    // 合成行：池外标的造一行进抽屉（保存按业务键建规则）
+    const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
+    expect(comp).toContain("syntheticRow");
+    expect(comp).toContain("supportsAlert");
+  });
+
+  it("「搜索全市场」页签不再说「加入自选并设置」", () => {
+    const dialog = read(
+      "views/asset/alert-center/components/AddAlertDialog.vue"
+    );
+    expect(dialog).not.toContain("加入自选并设置");
+    expect(dialog).not.toContain("需先加入后再从本页设阈值");
+    expect(dialog).toContain("可直接设提醒");
+    expect(dialog).toContain("supportsAlert");
+    // 无行情品类（经理 / 投顾组合 / 指数）从结果里滤掉（后端会 422）
+    expect(dialog).toContain("supportsAlert(hit.type)");
+  });
+
+  it("supportsAlert 与后端同口径（经理 / 投顾组合 / 指数不支持）", () => {
+    expect(supportsAlert("stock")).toBe(true);
+    expect(supportsAlert("fund")).toBe(true);
+    expect(supportsAlert("etf")).toBe(true);
+    expect(supportsAlert("manager")).toBe(false);
+    expect(supportsAlert("portfolio")).toBe(false);
+    expect(supportsAlert("index")).toBe(false);
+    expect(supportsAlert(null)).toBe(true);
   });
 });

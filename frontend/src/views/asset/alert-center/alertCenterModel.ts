@@ -49,6 +49,17 @@ export const ALERT_TYPE_LABELS: Record<WatchlistAlertType, string> = {
   HOLDING_RETURN_DOWN: "持有收益率跌至"
 };
 
+/**
+ * 该品类能不能设提醒（与后端 `services/alerts/quotes._NO_QUOTE_TYPES` 同口径）。
+ *
+ * 经理 / 投顾组合 / 指数没有可比行情 ⇒ 扫描永远算不出触发 ⇒ 后端会 422 拒绝。
+ * 前端提前判一次，是为了**不把「配了永不响」的选项摆出来**（而不是等 422 再报错）。
+ */
+export function supportsAlert(assetType?: string | null): boolean {
+  const type = (assetType ?? "").trim().toLowerCase();
+  return !["manager", "portfolio", "index"].includes(type);
+}
+
 export const ALERT_TYPE_ORDER: WatchlistAlertType[] = [
   "PRICE_UP",
   "PRICE_DOWN",
