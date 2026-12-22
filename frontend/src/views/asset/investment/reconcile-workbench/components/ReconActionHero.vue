@@ -37,6 +37,7 @@
           v-if="readyCount > 0"
           class="recon-action-hero__cta"
           type="primary"
+          :disabled="disabled"
           @click="emit('batch')"
         >
           确认处理 {{ readyCount }} 件
@@ -60,6 +61,10 @@
           导入交割单
         </button>
       </div>
+      <!-- 后台刷新未完成：列表可以先看，确认处理要先等最新数据（#3963） -->
+      <p v-if="disabled && readyCount > 0" class="recon-action-hero__judge">
+        正在核对最新数据，确认处理稍后可用。
+      </p>
       <p
         v-if="readyCount > 0 && judgeCount > 0"
         class="recon-action-hero__judge"
@@ -86,6 +91,8 @@ defineProps<{
   /** 待核对的件数（全量） */
   judgeCount: number;
   loading: boolean;
+  /** 快照已上屏、后台还在刷（#3963）：数量可以是旧的，动作必须先等刷新完成 */
+  disabled?: boolean;
 }>();
 
 const emit = defineEmits<{

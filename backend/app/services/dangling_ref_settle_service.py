@@ -63,6 +63,11 @@ from app.services.unowned_reattach_service import _load_unowned
 ACTION = 'dangling_ref_settle_cleared'
 UNDO_ACTION = 'dangling_ref_settle_undo'
 
+#: 「最近补建的已清仓持仓」列表默认 / 上限（半年前的老日志不在一屏里全列）
+HISTORY_DEFAULT_LIMIT = 20
+HISTORY_MAX_LIMIT = 100
+HISTORY_SCAN_LIMIT = 500
+
 #: 与 `dangling_ref_service._net_min_units` 同源的方向划分（同模块一份，不各自手写）。
 IN_TYPES = frozenset({'buy', 'deposit', 'split'})
 
@@ -159,8 +164,11 @@ def _last_price_units(txns: list[Transaction]) -> int:
     return 0
 
 
-def plan_settle_cleared(db: Session, family_id: int, transaction_ids) -> dict:
-    """只读预演：能不能建、建在哪、挂几条。**不写库**。"""
+def plan_settle_cleared(db: Session, family_id: int, transaction_ids, ledger_names: dict | None = None) -> dict:
+    """只读预演：能不能建、建在哪、挂几条。**不写库**。
+
+    ``ledger_names`` 供批量预览传入预查好的账本名映射，避免逐组 N+1 查询。
+    """
     ids = _normalize_ids(transaction_ids)
     plan = {
         'settleable': False,
@@ -169,6 +177,7 @@ def plan_settle_cleared(db: Session, family_id: int, transaction_ids) -> dict:
         'txn_count': 0,
         'net_units': 0.0,
         'ledger_id': None,
+        'ledger_name': None,
         'symbol': None,
         'name': None,
         'cleared_at': None,
@@ -189,8 +198,10 @@ def plan_settle_cleared(db: Session, family_id: int, transaction_ids) -> dict:
     except ValueError as e:
         return _block(plan, str(e))
     avg_units = _avg_price_units(txns)
+    names = ledger_names if ledger_names is not None else _ledger_names(db, family_id, [ledger_id])
     plan.update(
         ledger_id=ledger_id,
+        ledger_name=names.get(ledger_id),
         symbol=symbol,
         cleared_at=last_day.isoformat(),
         anchor_date=last_day.isoformat(),
@@ -295,6 +306,11 @@ def settle_cleared(
         after_json=json.dumps(
             {
                 'position_id': position.id,
+                'ledger_id': plan['ledger_id'],
+                'ledger_name': plan['ledger_name'],
+                'symbol': plan['symbol'],
+                'name': position.name,
+                'txn_count': len(attached_rows),
                 'created': 'cleared_position',
                 'quantity': 0,
                 'snapshot_quantity': 0,
@@ -312,6 +328,10 @@ def settle_cleared(
     return {
         'position_id': position.id,
         'log_id': log.id,
+        'ledger_id': plan['ledger_id'],
+        'ledger_name': plan['ledger_name'],
+        'symbol': plan['symbol'],
+        'name': position.name,
         'txn_count': len(attached_rows),
         'group_txn_count': len(txns),
         'sibling_count': len(siblings),
@@ -320,6 +340,26 @@ def settle_cleared(
         'avg_price_unknown': plan['avg_price_unknown'],
         'cleared_at': plan['cleared_at'],
     }
+
+
+def _undo_block_reason(position: Position | None, attached: list[Transaction], before_ids: set) -> str | None:
+    """撤销判据：历史列表与 ``undo_settle_cleared`` 共用同一份「期间有没有被改过」。"""
+    if position is None:
+        return '目标持仓已不存在，无法撤销'
+    extra = [t.id for t in attached if t.id not in before_ids]
+    if extra:
+        return f'该持仓后续又挂入了 {len(extra)} 条流水（{extra[:5]}…），不能自动撤销'
+    if (position.quantity or 0) != 0:
+        return '该持仓份额已不为 0（后续有过买卖），不能自动撤销'
+    return None
+
+
+def _json_value(raw, default):
+    try:
+        value = json.loads(raw) if raw else default
+    except (TypeError, ValueError):
+        return default
+    return value
 
 
 def undo_settle_cleared(db: Session, family_id: int, log_id) -> dict:
@@ -344,11 +384,9 @@ def undo_settle_cleared(db: Session, family_id: int, log_id) -> dict:
     attached = (
         db.query(Transaction).filter(Transaction.position_id == position_id, Transaction.family_id == family_id).all()
     )
-    extra = [t.id for t in attached if t.id not in ids]
-    if extra:
-        raise ValueError(f'该持仓后续又挂入了 {len(extra)} 条流水（{extra[:5]}…），不能自动撤销')
-    if (position.quantity or 0) != 0:
-        raise ValueError('该持仓份额已不为 0（后续有过买卖），不能自动撤销')
+    blocked = _undo_block_reason(position, attached, ids)
+    if blocked:
+        raise ValueError(blocked)
 
     restored = []
     for t in attached:
@@ -364,7 +402,12 @@ def undo_settle_cleared(db: Session, family_id: int, log_id) -> dict:
             action=UNDO_ACTION,
             before_json=json.dumps(after, ensure_ascii=False),
             after_json=json.dumps(
-                {'deleted_position_id': position_id, 'restored_transactions': restored}, ensure_ascii=False
+                {
+                    'source_log_id': log_id,
+                    'deleted_position_id': position_id,
+                    'restored_transactions': restored,
+                },
+                ensure_ascii=False,
             ),
             reason=f'撤销建清仓持仓（日志 {log_id}）',
         )
@@ -373,7 +416,155 @@ def undo_settle_cleared(db: Session, family_id: int, log_id) -> dict:
     return {'log_id': log_id, 'deleted_position_id': position_id, 'restored': len(restored)}
 
 
-# ── 批量「记为已清仓」：一次请求内逐组 plan → 写 ──────────────────────────────
+def _undone_refs(db: Session, family_id: int) -> tuple[set[int], set[int]]:
+    """收集已撤销的原日志 / 原持仓 id：兼容新日志的 source_log_id 与旧日志的 deleted_position_id。"""
+    rows = (
+        db.query(AdjustmentLog).filter(AdjustmentLog.family_id == family_id, AdjustmentLog.action == UNDO_ACTION).all()
+    )
+    source_ids: set[int] = set()
+    position_ids: set[int] = set()
+    for row in rows:
+        after = _json_value(row.after_json, {})
+        before = _json_value(row.before_json, {})
+        if isinstance(after, dict):
+            sid = after.get('source_log_id')
+            if isinstance(sid, int) and not isinstance(sid, bool):
+                source_ids.add(sid)
+            pid = after.get('deleted_position_id')
+            if isinstance(pid, int) and not isinstance(pid, bool):
+                position_ids.add(pid)
+        if isinstance(before, dict):
+            pid = before.get('position_id')
+            if isinstance(pid, int) and not isinstance(pid, bool):
+                position_ids.add(pid)
+    return source_ids, position_ids
+
+
+def _history_candidates(db: Session, family_id: int, limit: int) -> list[tuple]:
+    """取候选日志：已撤销的原日志 / 已撤销的原持仓 / metadata 坏掉的都跳过。
+
+    窗口按 ``limit * 3`` 截断，因为下面还要剔掉「持仓已不存在」的那批；
+    按 `id` 倒序取最近 ``HISTORY_SCAN_LIMIT`` 条，半年前的老日志不必扫全表。
+    """
+    logs = (
+        db.query(AdjustmentLog)
+        .filter(AdjustmentLog.family_id == family_id, AdjustmentLog.action == ACTION)
+        .order_by(AdjustmentLog.id.desc())
+        .limit(HISTORY_SCAN_LIMIT)
+        .all()
+    )
+    if not logs:
+        return []
+
+    undone_sources, undone_positions = _undone_refs(db, family_id)
+    candidates = []
+    for log in logs:
+        if log.id in undone_sources:
+            continue
+        after = _json_value(log.after_json, {})
+        if not isinstance(after, dict):
+            after = {}
+        before = _json_value(log.before_json, [])
+        if not isinstance(before, list):
+            before = []
+        pid = after.get('position_id')
+        if not isinstance(pid, int) or isinstance(pid, bool) or pid in undone_positions:
+            continue
+        candidates.append((log, after, before, pid))
+        if len(candidates) >= limit * 3:
+            break
+    return candidates
+
+
+def _history_related(db: Session, family_id: int, candidates: list[tuple]) -> tuple[dict, dict, dict]:
+    """批量装载列表要用的持仓、在挂流水、账本名（一次查询，不逐条 N+1）。"""
+    pids = {pid for _log, _after, _before, pid in candidates}
+    positions = {
+        p.id: p for p in db.query(Position).filter(Position.family_id == family_id, Position.id.in_(pids)).all()
+    }
+    attached_by_pos: dict[int, list[Transaction]] = {}
+    if pids:
+        attached = (
+            db.query(Transaction).filter(Transaction.family_id == family_id, Transaction.position_id.in_(pids)).all()
+        )
+        for txn in attached:
+            attached_by_pos.setdefault(txn.position_id, []).append(txn)
+
+    ledger_ids = set()
+    for _log, after, _before, pid in candidates:
+        position = positions.get(pid)
+        lid = after.get('ledger_id')
+        if not isinstance(lid, int) or isinstance(lid, bool):
+            lid = position.ledger_id if position is not None else None
+        if isinstance(lid, int) and not isinstance(lid, bool):
+            ledger_ids.add(lid)
+    return positions, attached_by_pos, _ledger_names(db, family_id, ledger_ids)
+
+
+def _history_item(log, after: dict, before: list, position, attached: list, ledger_names: dict) -> dict:
+    """组装一条列表项；不可撤销时带上原因（界面据 `undoable` 置灰 + 悬停解释）。"""
+    before_ids = {
+        row.get('id')
+        for row in before
+        if isinstance(row, dict) and isinstance(row.get('id'), int) and not isinstance(row.get('id'), bool)
+    }
+    blocked = _undo_block_reason(position, attached, before_ids)
+    ledger_id = after.get('ledger_id')
+    if not isinstance(ledger_id, int) or isinstance(ledger_id, bool):
+        ledger_id = position.ledger_id
+    txn_count = after.get('txn_count')
+    if not isinstance(txn_count, int) or isinstance(txn_count, bool):
+        txns = after.get('transactions')
+        txn_count = len(txns) if isinstance(txns, list) else len(before)
+    cleared_at = after.get('cleared_at')
+    if not cleared_at and position.cleared_at:
+        cleared_at = position.cleared_at.date().isoformat()
+    return {
+        'log_id': log.id,
+        'position_id': position.id,
+        'ledger_id': ledger_id,
+        'ledger_name': after.get('ledger_name') or ledger_names.get(ledger_id),
+        'symbol': after.get('symbol') or position.symbol,
+        'name': after.get('name') or position.name,
+        'txn_count': txn_count,
+        'cleared_at': cleared_at,
+        'created_at': log.created_at.isoformat() if log.created_at else None,
+        'reason': log.reason,
+        'undoable': blocked is None,
+        'undo_block_reason': blocked,
+    }
+
+
+def list_settle_cleared_history(db: Session, family_id: int, limit=None) -> dict:
+    """最近补建的已清仓持仓（只读，复用 ``adjustment_logs`` 审计）。
+
+    仅返回仍存在、尚未撤销的记录；每条附带当前能否撤销及原因，供工作台在关闭
+    结果弹窗后继续找回并撤销。旧日志缺 metadata 时从持仓 / 流水反查兼容。
+    三段（取候选 / 装载关联数据 / 组装条目）各自成函数：本函数只做参数校验与
+    组装顺序，否则单函数圈复杂度会越过 services 层新增文件的上限 20。
+    """
+    if limit is None:
+        limit = HISTORY_DEFAULT_LIMIT
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+        raise ValueError('limit 必须是正整数')
+    limit = min(limit, HISTORY_MAX_LIMIT)
+    candidates = _history_candidates(db, family_id, limit)
+    if not candidates:
+        return {'items': []}
+
+    positions, attached_by_pos, ledger_names = _history_related(db, family_id, candidates)
+    items = []
+    for log, after, before, pid in candidates:
+        position = positions.get(pid)
+        if position is None:
+            continue
+        items.append(_history_item(log, after, before, position, attached_by_pos.get(pid, []), ledger_names))
+        if len(items) >= limit:
+            break
+    return {'items': items}
+
+
+# ── 批量「补建已清仓持仓」：一次请求内逐组 plan → 写 ──────────────────────────────
 # 与「批量重建持仓」同一模式：前端不必逐组「预览 → 写入」来回点。后端仍逐组跑
 # 同一份 plan、每组一条审计日志；不符合条件的组跳过并给出后端原话原因，
 # 不静默、不硬建。撤销同样逐条回滚，期间被动过的那条保持现状。
@@ -427,6 +618,7 @@ def _blocked_preview(ids: list[int], reason: str) -> dict:
         'txn_count': 0,
         'net_units': 0.0,
         'ledger_id': None,
+        'ledger_name': None,
         'symbol': None,
         'name': None,
         'cleared_at': None,
@@ -440,7 +632,7 @@ def _blocked_preview(ids: list[int], reason: str) -> dict:
 
 
 def preview_settle_cleared_batch(db: Session, family_id: int) -> dict:
-    """批量「记为已清仓」预览（纯只读）：枚举全部无归属组，逐组给出能否处理。
+    """批量「补建已清仓持仓」预览（纯只读）：枚举全部无归属组，逐组给出能否处理。
 
     判据与单组 ``plan_settle_cleared`` 同源。不可处理的组照常返回并带
     ``block_reason``，由前端说明为什么跳过；``attach_count`` 只统计可处理组实际
@@ -452,7 +644,7 @@ def preview_settle_cleared_batch(db: Session, family_id: int) -> dict:
     for group in scan['groups']:
         ids = [t['id'] for t in group['transactions']]
         try:
-            plan = plan_settle_cleared(db, family_id, ids)
+            plan = plan_settle_cleared(db, family_id, ids, ledger_names=ledger_names)
         except ValueError as e:
             plan = _blocked_preview(ids, str(e))
         plan['ledger_name'] = ledger_names.get(group.get('ledger_id'))
@@ -469,7 +661,7 @@ def preview_settle_cleared_batch(db: Session, family_id: int) -> dict:
 
 
 def settle_cleared_batch(db: Session, family_id: int, groups, reason=None, operator=None, confirm=False) -> dict:
-    """批量「记为已清仓」（写路径）：逐组 plan → 写。
+    """批量「补建已清仓持仓」（写路径）：逐组 plan → 写。
 
     业务上不可处理的组（净额为正 / 已有同标的持仓 / 流水状态已变）记进 ``skipped``
     并给后端原话原因，其余照常处理——否则一组脏数据会卡住整批。除 ``ValueError``
@@ -492,7 +684,7 @@ def settle_cleared_batch(db: Session, family_id: int, groups, reason=None, opera
 
 
 def undo_settle_cleared_batch(db: Session, family_id: int, log_ids) -> dict:
-    """批量撤销「记为已清仓」：逐条回滚，单条失败不影响其余（期间动过则保持现状）。"""
+    """批量撤销「补建已清仓持仓」：逐条回滚，单条失败不影响其余（期间动过则保持现状）。"""
     ids = _normalize_ids(log_ids)
     results: list[dict] = []
     restored = 0

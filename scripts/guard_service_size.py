@@ -806,7 +806,7 @@ BASELINE: dict[str, dict[str, int]] = {
     #   只因「胜率要跟它并列读」才寄居在此。
     # 两次都只搬「不同表 / 不同源」的职责，FIFO 聚合主体一行没动，
     # 故 max_func / max_cc 仍是 155 / 49（逐笔助手与 `_aggregate` 同一条队列，不拆）。
-    "backend/app/services/analytics/cleared_cycles.py": {'lines': 575, 'max_func': 148, 'max_cc': 44},
+    "backend/app/services/analytics/cleared_cycles.py": {'lines': 573, 'max_func': 148, 'max_cc': 44},
     "backend/app/services/analytics/correlation.py": {'lines': 119, 'max_func': 44, 'max_cc': 9},
     "backend/app/services/analytics/trading_behavior.py": {'lines': 247, 'max_func': 99, 'max_cc': 21},
     "backend/app/services/analytics/var.py": {'lines': 138, 'max_func': 35, 'max_cc': 9},
@@ -906,7 +906,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # orphan_ledger_service #2875 先例），而不是靠 800 行余量给未来堆职责。
     # 2026-12-02 `candidates` 裸传 ORM 导致端点 500（真机实测）：改走 `_pos_brief`
     # 序列化，顺带把 5 行的 import 折成 1 行 ⇒ 174→172，按 `--report` 实测收紧。
-    "backend/app/services/dangling_ref_unowned_service.py": {'lines': 172, 'max_func': 53, 'max_cc': 12},
+    "backend/app/services/dangling_ref_unowned_service.py": {'lines': 171, 'max_func': 53, 'max_cc': 12},
     "backend/app/services/dividend_service.py": {'lines': 465, 'max_func': 112, 'max_cc': 25},
     # 2026-11-08：货基免税判定（#1661）曾把服务推到 662 行 / cc 34，触发本守卫。
     #   纯规则拆到 `services/dividend_tax_rules.py`（`is_dividend_income` /
@@ -1343,7 +1343,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 按 --report 实测回写，理由留痕：behavior_profile 新增躲过/少赚 4 字段（第 4 项
     # 计算原地分桶，不新增循环）+ 总览聚合纯函数 early_exit_split_summary（diagnosis.py
     # 零余量冻结，拆分计算必须外置到这里）；diagnosis.py 仅 +2 行（update 一行 + 空表键）。
-    "backend/app/services/strategy_engine/behavior_profile.py": {'lines': 513, 'max_func': 116, 'max_cc': 46},
+    "backend/app/services/strategy_engine/behavior_profile.py": {'lines': 512, 'max_func': 116, 'max_cc': 46},
     "backend/app/services/strategy_engine/contracts.py": {'lines': 175, 'max_func': 12, 'max_cc': 5},
     # 2026-12-19 多策略批次（长期持有/波段/价值投资）按 --report 实测回写：
     # data_provider +115 行是本地估值供给（`valuation_snapshot`：channel_links 映射 +
@@ -1351,7 +1351,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 分支、max_func 75 未变；diagnosis +15 行是 `_load_extras` 按策略声明供给估值并
     # 失败降级、默认供给增多 valuation（max_func/max_cc 未变）；strategies/__init__.py
     # +12 行是注册并导出 3 个新策略（新文件均走 NEW_FILE_LIMITS，远低于上限）。
-    "backend/app/services/strategy_engine/data_provider.py": {'lines': 475, 'max_func': 75, 'max_cc': 18},
+    "backend/app/services/strategy_engine/data_provider.py": {'lines': 474, 'max_func': 75, 'max_cc': 18},
     "backend/app/services/strategy_engine/diagnosis.py": {'lines': 317, 'max_func': 59, 'max_cc': 20},
     "backend/app/services/strategy_engine/indicators.py": {'lines': 75, 'max_func': 17, 'max_cc': 8},
     "backend/app/services/strategy_engine/registry.py": {'lines': 56, 'max_func': 6, 'max_cc': 3},
@@ -1719,6 +1719,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # （场外基金唯一剥离入口，此前只有三处各自 startswith('OF.') 而它不认）。
     # max_func 82 / max_cc 23 未动（--report 实测）。
     "backend/app/core/symbol_utils.py": {'lines': 538, 'max_func': 82, 'max_cc': 23},
+    "backend/app/core/txn_identity.py": {"lines": 56, "max_func": 34, "max_cc": 2},
     # 2026-12-08 43→63（真实增长、非放宽阈值）：新增 `latest_weekday`——原来在
     # thermometer 两个模块各写一遍，且都用进程本地 `date.today()`（UTC 机器上
     # 08:00 前判错缓存新鲜度）。max_func / max_cc 未动。

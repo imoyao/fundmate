@@ -7,8 +7,19 @@
  */
 import { onMounted, watch, type Ref } from "vue";
 
+export function pickPrefillLedgerId(
+  ledgers: Array<{ id: number }>,
+  prefillId: number | null,
+  selectedId: number | null
+): number | null {
+  if (prefillId == null || selectedId != null) return null;
+  return ledgers.some(l => l.id === prefillId) ? prefillId : null;
+}
+
 export function useManualPageWatchers(deps: {
   selectedLedgerId: Ref<number | null>;
+  ledgers: Ref<Array<{ id: number }>>;
+  prefillLedgerId: Ref<number | null>;
   stockOpTypeRaw: Ref<string>;
   fundOpTypeRaw: Ref<string>;
   prefillOp: Ref<"transfer" | "sell" | null>;
@@ -27,6 +38,19 @@ export function useManualPageWatchers(deps: {
     deps.prefillOp.value = null;
     deps.fundOpTypeRaw.value = "subscribe";
   });
+
+  watch(
+    [deps.ledgers, deps.prefillLedgerId],
+    ([ledgers, prefillId]) => {
+      const next = pickPrefillLedgerId(
+        ledgers,
+        prefillId,
+        deps.selectedLedgerId.value
+      );
+      if (next != null) deps.selectedLedgerId.value = next;
+    },
+    { immediate: true }
+  );
 
   watch([deps.stockOpType, deps.fundOpType], () => {
     if (!deps.isSellLike.value && deps.fundOpType.value !== "convert") {

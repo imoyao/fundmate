@@ -217,6 +217,55 @@ export function rankText(
   return `${rank} / ${total}`;
 }
 
+/**
+ * 同类排名文案「第 35 名 · 共 3513 人」——右侧名次条用。
+ * 与 rankText 的区别：rankText 是紧凑的「35 / 3513」（表格），这条是带单位的完整句，
+ * 明确告诉用户分子分母口径，避免「148/1654 比 35/3513 差」的误读。
+ * 缺任一给 undefined（不渲染占位）。
+ */
+export function rankCellText(
+  rank: number | null | undefined,
+  total: number | null | undefined
+): string | undefined {
+  if (
+    rank == null ||
+    total == null ||
+    !Number.isFinite(rank) ||
+    !Number.isFinite(total)
+  )
+    return undefined;
+  return `第 ${rank} 名 · 共 ${total} 人`;
+}
+
+/**
+ * 名次条宽度百分比：直接用上游百分位（越高越靠前），并夹到 [2, 100] 保证可见。
+ * 各维度池大小不同、名次不可比，故条的语义是「击败同类比例」而非名次绝对值。
+ * 无百分位返回 0（条不填充，配合文案仍可读）。
+ */
+export function rankBarPercent(v: number | null | undefined): number {
+  if (v == null || !Number.isFinite(v)) return 0;
+  return Math.max(2, Math.min(100, v));
+}
+
+// ── 子弹图（2026-12-22 可视化改造）──
+// 综合评分是上游「综合评价」独立记录（结论层），不是 6 能力之一：抽成顶部 KPI，
+// 不进六边形雷达。雷达只画 6 能力，右侧子弹图用背景三档带 + 中心条 + 50% 中位线
+// 表达每项在同类中的位置。
+
+/** 子弹图中心条宽度：百分位直接作宽度并夹到 [0,100]（0 就是 0，不像名次条保底 2%） */
+export function bulletBarPercent(v: number | null | undefined): number {
+  if (v == null || !Number.isFinite(v)) return 0;
+  return Math.max(0, Math.min(100, v));
+}
+
+/** 子弹图定性分档：弱(<50) / 中(50~80) / 优(≥80)；缺值归「弱」但不渲染条 */
+export type BulletBand = "weak" | "mid" | "strong";
+export function bulletBand(v: number | null | undefined): BulletBand {
+  if (v == null || !Number.isFinite(v) || v < 50) return "weak";
+  if (v < 80) return "mid";
+  return "strong";
+}
+
 /** 数据连接页深链（`?provider=` 直达那张卡），与 Agent 能力卡的 connectPath 同口径 */
 export function connectPath(card: string): string {
   return `/settings/mcp-connections?provider=${encodeURIComponent(card)}`;

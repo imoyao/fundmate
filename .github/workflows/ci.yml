@@ -258,6 +258,15 @@ jobs:
       - name: 守卫:services 层体量/复杂度软闸门
         run: python ../scripts/guard_service_size.py
 
+      # 守卫：按 symbol 分组必须用身份键（D193）。同一只标的在库里可以有多写法
+      # （`001937` / `SZ001937`，真库 19 组），按字面量分组会把 FIFO 配对、账外净额、
+      # 分红↔扣税、策略诊断、挂接检测各劈成两半。判据 = 身份键唯一入口
+      # `core.symbol_utils.transaction_identity`；允许名单只收「对象不是流水 / 拿不到
+      # asset_type」的站点且必须写理由。并入本 job，不新增 job（不动 gate.needs）。
+      # 回归网：scripts/tests/test_guard_symbol_identity_keys.py（含真实文件回退探针）
+      - name: 守卫:符号身份键分组
+        run: python ../scripts/guard_symbol_identity_keys.py
+
       # 守卫：必填工具参数必须被分类（2026-12-20）。源：用户点能力卡被要求输 6 位基金代码，
       # 而宏观/搜索类工具的必填参数其实是自由文本——「能力目录把任何必填参数都当标的」
       # 这一条没有机器化判据，就会每加一个工具复发一次。判据只问「有没有人分类」，

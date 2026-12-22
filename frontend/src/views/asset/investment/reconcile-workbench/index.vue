@@ -16,6 +16,7 @@
         icon="ep:warning"
       >
         有 {{ errorCount }} 类数据没能加载，待办队列可能不完整。
+        <span v-if="snapshotNotice"> {{ snapshotNotice }}</span>
         <template #actions>
           <el-button size="small" @click="loadAll">重新加载</el-button>
         </template>
@@ -25,7 +26,8 @@
       <ReconActionHero
         :ready-count="readyCount"
         :judge-count="judgeCount"
-        :loading="isLoading"
+        :loading="firstLoadLoading"
+        :disabled="writesBlocked"
         @batch="openBatchAll"
         @go-judge="setSegment('judge')"
         @go-import="goTo('/inventory/investment/import')"
@@ -35,6 +37,13 @@
       <ReconDraftSummary
         :count="pendingDraftCount"
         @go-import="goTo('/inventory/investment/import')"
+      />
+
+      <!-- 最近补建的已清仓持仓（#3962）：关闭结果弹窗后仍可找回操作编号、去账本查看或撤销 -->
+      <DanglingRefSettleClearedHistory
+        :items="settleHistory"
+        :busy-log-id="settleUndoingLogId"
+        @undo="undoSettleClearedHistory"
       />
 
       <!-- 分红记账证据缺口已并入待办队列（2026-12-21）：按 remedy.action 归到
@@ -52,7 +61,7 @@
         :ignored="bond.ignored.value"
         :load-error="bond.loadError.value"
         :applying-key="bond.applyingKey.value"
-        :busy="bond.busy.value"
+        :busy="bond.busy.value || writesBlocked"
         @toggle="bond.toggle"
         @load="bond.load"
         @confirm="bond.confirmApply"
@@ -90,7 +99,7 @@
         <ReconTaskBrief v-if="filter.task !== 'all'" :task="filter.task" />
 
         <ReconStatusState
-          :loading="isLoading"
+          :loading="firstLoadLoading"
           :empty="visibleItems.length === 0"
           empty-title="这个筛选下没有待办"
           empty-hint="换一个分段或清除关键词，也可以点分段器查看已处理记录。"
@@ -148,6 +157,7 @@
         :symbol="trailTarget.symbol"
         :ledger-id="trailTarget.ledgerId"
         :product-name="trailTarget.productName"
+        :asset-type="trailTarget.assetType"
         @changed="onTrailChanged"
       />
 
@@ -189,6 +199,7 @@ import ReconTrailDrawer from "./components/ReconTrailDrawer.vue";
 import ReconBatchDialog from "./components/ReconBatchDialog.vue";
 import SupplementDialog from "./components/SupplementDialog.vue";
 import DanglingRefFixDialog from "./components/DanglingRefFixDialog.vue";
+import DanglingRefSettleClearedHistory from "./components/DanglingRefSettleClearedHistory.vue";
 import BondConversionPanel from "./components/BondConversionPanel.vue";
 import { taskMeta } from "./constants/reconTasks";
 import type { ReconQueueSource } from "./utils/reconQueue";
@@ -214,6 +225,9 @@ const {
   ghostIgnored,
   taxItems,
   danglingRefs,
+  settleHistory,
+  settleUndoingLogId,
+  undoSettleClearedHistory,
   orphanLedgers,
   shareItems,
   clearShareByBill,
@@ -226,6 +240,9 @@ const {
   loadErrors,
   reload,
   loadAll,
+  refreshing,
+  writesBlocked,
+  snapshotNotice,
   handleRun,
   handleIgnore,
   handleRecompute,
@@ -263,17 +280,12 @@ const queueSource = computed<ReconQueueSource>(() => ({
   orphan: orphanLedgers.value
 }));
 
-/** 首屏加载态：数据未回时 ready=0 是假象，必须压住自动落档 */
-const isLoading = computed(
-  () =>
-    domains.loading.value ||
-    domains.eLoading.value ||
-    domains.ghostLoading.value ||
-    domains.taxLoading.value ||
-    domains.danglingLoading.value ||
-    domains.orphanLoading.value ||
-    domains.shareLoading.value ||
-    domains.dividendEvidenceLoading.value
+/** 首屏加载态：数据未回时 ready=0 是假象，必须压住自动落档。
+ *  算式收口在 domains（#3963）：新增 loader 只改一处，页面不再另拼一份。 */
+const isLoading = refreshing;
+/** 只有在「没有快照可先看」时才用整屏 loading；有快照时列表立刻可见（#3963） */
+const firstLoadLoading = computed(
+  () => isLoading.value && !writesBlocked.value
 );
 
 const queue = useReconQueue(queueSource, isLoading);
@@ -323,7 +335,7 @@ const {
 
 /** 「去核对」就地抽屉：状态与刷新判据收口在 composable（评审稿 §3.2） */
 const { trailTarget, trailVisible, openTrailDrawer, onTrailChanged } =
-  useTrailDrawer(reload);
+  useTrailDrawer(reload, domains.guardWrite);
 
 /** 分红待办的三个动作：判据在 dividendAction.ts，这里只把 key 分发到页面已有函数 */
 function onDividendAction(

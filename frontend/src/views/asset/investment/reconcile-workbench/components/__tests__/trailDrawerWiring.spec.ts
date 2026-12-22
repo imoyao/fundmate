@@ -29,7 +29,10 @@ describe("去核对 → 就地抽屉（不跳交易流水页）", () => {
     expect(indexSource).toContain('@dividend-action="onDividendAction"');
     expect(indexSource).toContain("openTrailDrawer(row)");
     expect(composableSource).toContain("function openTrailDrawer(");
-    expect(indexSource).toContain("useTrailDrawer(reload)");
+    // 接线要带写闸门（#3963）：抽屉里能改 / 删流水，快照态不该被打开。
+    // 只断言 `useTrailDrawer(reload)` 会让「闸门参数被摘掉」照样通过。
+    expect(indexSource).toContain("useTrailDrawer(reload, domains.guardWrite)");
+    expect(composableSource).toContain("if (guardWrite?.()) return;");
     expect(indexSource).toContain("<ReconTrailDrawer");
   });
 
@@ -42,5 +45,16 @@ describe("去核对 → 就地抽屉（不跳交易流水页）", () => {
   it('流水改完走 reload("trail")，先跑域 B 对账再重拉', () => {
     expect(composableSource).toContain('reload("trail")');
     expect(composableSource).not.toContain("void reload();");
+  });
+
+  it("已有流水、无买入流水时提供可完成的补记买入入口（#3961）", () => {
+    const trailSource = read("../ReconInvestmentTrail.vue");
+    expect(indexSource).toContain(':asset-type="trailTarget.assetType"');
+    expect(drawerSource).toContain(':asset-type="assetType"');
+    expect(trailSource).toContain("补记买入流水");
+    expect(trailSource).toContain("saveErrorPrefill");
+    expect(trailSource).toContain('source: "reconcile"');
+    expect(trailSource).toContain('router.push("/investment/manual")');
+    expect(composableSource).toContain('"asset_type" in item');
   });
 });

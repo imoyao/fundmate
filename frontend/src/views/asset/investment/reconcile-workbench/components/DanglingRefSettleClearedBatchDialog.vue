@@ -1,44 +1,28 @@
 <template>
   <el-dialog
     :model-value="modelValue"
-    title="批量记为已清仓"
+    title="批量补建已清仓持仓"
     width="var(--dialog-width-form)"
     append-to-body
     @update:model-value="close"
   >
     <div class="dscb-body">
-      <div v-if="result" class="dscb-done">
-        <p class="dscb-done__title">
-          已将 {{ result.settled.length }} 组记为已清仓
-        </p>
-        <p>共保留 {{ settledTxnCount }} 条交易在账本里</p>
-        <p v-if="result.skipped.length" class="dscb-done__skip">
-          另有 {{ reconCount(result.skipped.length, "组") }}未处理：{{
-            skipSummary
-          }}
-        </p>
-        <p v-if="undoSkippedNote" class="dscb-done__skip">
-          {{ undoSkippedNote }}
-        </p>
-        <el-button
-          v-if="!undone && !undoSkippedNote"
-          type="danger"
-          plain
-          :loading="undoing"
-          @click="undo"
-        >
-          撤销这次处理
-        </el-button>
-        <p v-else-if="undone" class="dscb-done__undone">这次处理已撤销</p>
-      </div>
+      <DanglingRefSettleClearedBatchResult
+        v-if="result"
+        :result="result"
+        :undone="undone"
+        :undoing="undoing"
+        :undo-skipped-note="undoSkippedNote"
+        @undo="undo"
+      />
       <template v-else>
         <p v-if="previewing" class="dscb-loading">
           正在核对这些交易，生成预览…
         </p>
         <template v-else-if="preview">
           <p class="dscb-intro">
-            买卖已经了结（或早期买入没记份额）的组，会各补一条「已清仓」记录（份额为
-            0），把交易明细和成本凭证留在账本里；不会删除任何交易。
+            买卖已经了结（或早期买入没记份额）的组，会各补建一条 0
+            份额的「已清仓」持仓，把交易明细和成本凭证留在账本里；不会删除任何交易。
           </p>
           <div class="dscb-facts">
             <p>
@@ -106,9 +90,10 @@ import {
 } from "@/api/reconciliation";
 import { useNestedDialog } from "../composables/useNestedDialog";
 import { reconCount, reconLedgerName } from "../utils/reconDisplay";
+import DanglingRefSettleClearedBatchResult from "./DanglingRefSettleClearedBatchResult.vue";
 
 /**
- * 无归属组的批量出口：一次把多组「记为已清仓」。
+ * 无归属组的批量出口：一次为多组「补建已清仓持仓」。
  *
  * 与批量重建同一边界：不新增写路径，后端逐组跑同一份 plan、每组一条审计日志；
  * 不符合条件的组跳过并给出后端原话原因，不静默消失。
@@ -168,12 +153,6 @@ const blockSummary = computed(() =>
   )
 );
 
-const skipSummary = computed(() => reasonSummary(result.value?.skipped ?? []));
-
-const settledTxnCount = computed(() =>
-  (result.value?.settled ?? []).reduce((sum, row) => sum + row.txn_count, 0)
-);
-
 const undoSkippedNote = computed(() => {
   const skipped = undoResult.value?.skipped ?? 0;
   if (!skipped) return "";
@@ -188,7 +167,8 @@ const blockNote = computed(() => {
   if (previewing.value) return "正在生成预览";
   if (previewError.value) return previewError.value;
   if (!preview.value) return "";
-  if (!preview.value.settleable_count) return "这轮扫描没有可记为已清仓的组";
+  if (!preview.value.settleable_count)
+    return "这轮扫描没有可补建已清仓持仓的组";
   return "";
 });
 
@@ -243,7 +223,7 @@ async function submit(): Promise<void> {
       ElMessage.error("处理没有返回结果");
       return;
     }
-    ElMessage.success(`已将 ${res.data.settled.length} 组记为已清仓`);
+    ElMessage.success(`已为 ${res.data.settled.length} 组补建已清仓持仓`);
     emit("settled");
   } catch (e) {
     ElMessage.error(errorMessageOf(e) || "批量处理失败");
@@ -336,30 +316,5 @@ function close(value: boolean): void {
 .dscb-footer__submit {
   display: inline-flex;
   margin-left: 8px;
-}
-
-.dscb-done p {
-  margin: 4px 0 12px;
-  font-size: var(--text-label);
-  line-height: 1.6;
-  color: var(--text-tertiary-ink);
-}
-
-.dscb-done__title {
-  font-size: var(--text-body);
-  font-weight: 600;
-  color: var(--color-success-ink);
-}
-
-.dscb-done__skip {
-  padding: 6px 10px;
-  color: var(--color-warning-ink);
-  background: var(--color-warning-20);
-  border-radius: var(--radius-sm);
-}
-
-.dscb-done__undone {
-  font-weight: 600;
-  color: var(--color-info-ink);
 }
 </style>

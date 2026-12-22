@@ -354,6 +354,8 @@ const { onSubmitSuccess, onConversionDone } = useManualSubmitActions({
 // ── 方法 / 生命周期 watch → useManualPageWatchers（腾 400 行门禁体量）──
 useManualPageWatchers({
   selectedLedgerId,
+  ledgers,
+  prefillLedgerId: computed(() => errorPrefill.data.value?.ledgerId ?? null),
   stockOpTypeRaw,
   fundOpTypeRaw,
   prefillOp,

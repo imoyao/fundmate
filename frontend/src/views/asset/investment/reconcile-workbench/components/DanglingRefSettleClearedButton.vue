@@ -1,54 +1,79 @@
 <template>
   <span class="dsc">
     <el-tooltip
-      content="这组交易已经了结（或早期买入没记份额），建不出还在持有的持仓；补一条已清仓记录，把交易留在账本里。"
+      content="这组交易已经了结（或早期买入没记份额），重建不出还在持有的持仓；补建一条 0 份额的已清仓持仓，把交易留在账本里，不删除任何交易。"
       placement="top"
     >
-      <el-button type="primary" plain @click="open">记为已清仓</el-button>
+      <el-button type="primary" plain @click="open">补建已清仓持仓</el-button>
     </el-tooltip>
 
     <el-dialog
       v-model="visible"
-      :title="`记为已清仓 · ${subject}`"
+      :title="`补建已清仓持仓 · ${subject}`"
       width="var(--dialog-width-form)"
       append-to-body
     >
       <template v-if="result">
         <p class="dsc__done">
-          已记为已清仓：新增记录 #{{ result.position_id }}，{{
+          已补建已清仓持仓：持仓记录 #{{ result.position_id }}，{{
             result.txn_count
           }}
-          条交易已保留在账本里
+          条交易已保留在账本里（未删除任何交易）
         </p>
+        <ul class="dsc__facts">
+          <li>所在账本：{{ reconLedgerName(result.ledger_name) }}</li>
+          <li>产品：{{ reconGroupTitle(result.symbol, result.name, true) }}</li>
+          <li>
+            清仓日期：{{ result.cleared_at }}；持仓份额为 0，流水已挂回这条持仓
+          </li>
+        </ul>
         <p v-if="result.avg_price_unknown" class="dsc__note">
           早期买入没记份额，成本暂时算不出（不会拿金额反推份数）；这条记录的份额记为
           0，与已清仓的持仓一致。
         </p>
-        <p class="dsc__note">操作编号 #{{ result.log_id }}</p>
-        <el-button
-          v-if="!undone"
-          type="danger"
-          plain
-          :loading="undoing"
-          @click="undo"
-        >
-          撤销这次处理
-        </el-button>
-        <p v-else class="dsc__done">本次处理已撤销</p>
+        <p class="dsc__note">
+          操作编号 #{{
+            result.log_id
+          }}；关闭弹窗后仍可在对账中心「最近补建的已清仓 持仓」里撤销
+        </p>
+        <div class="dsc__actions">
+          <el-button v-if="ledgerRoute" type="primary" plain @click="goLedger">
+            去该账本查看
+          </el-button>
+          <el-button
+            v-if="!undone"
+            type="danger"
+            plain
+            :loading="undoing"
+            @click="undo"
+          >
+            撤销这次处理
+          </el-button>
+        </div>
+        <p v-if="undone" class="dsc__done">本次处理已撤销</p>
+        <p v-if="ledgerRoute" class="dsc__note">
+          将打开该账本的交易记录，并按「{{
+            reconGroupTitle(result.symbol, result.name)
+          }}」筛选
+        </p>
       </template>
       <template v-else>
         <p class="dsc__intro">
-          这组交易已经了结，但账上一直没有对应的持仓记录。添一条「已清仓」记录（份额为
-          0），把这组交易挂回去——明细和成本凭证都留在账本里，不会被删掉。
+          这组交易已经了结，但账上一直没有对应的持仓记录。补建一条 0
+          份额的「已清仓」
+          持仓（不删除任何交易），把这组交易挂回账本——明细和成本凭证都会保留。
         </p>
         <p v-if="loading" class="dsc__note">正在核对这些交易…</p>
         <template v-else-if="preview">
           <p v-if="!preview.settleable" class="dsc__blocked">
-            {{ preview.block_reason || "这组暂时不能记为已清仓" }}
+            {{ preview.block_reason || "这组暂时不能补建已清仓持仓" }}
           </p>
           <ul v-else class="dsc__facts">
             <li>
               标的：{{ reconGroupTitle(preview.symbol, preview.name, true) }}
+            </li>
+            <li v-if="preview.ledger_name">
+              所在账本：{{ reconLedgerName(preview.ledger_name) }}
             </li>
             <li>
               清仓日期：{{ preview.cleared_at }}（取这组最后一条交易的日期）
@@ -79,7 +104,7 @@
           :loading="submitting"
           @click="submit"
         >
-          确认记为已清仓
+          确认补建已清仓持仓
         </el-button>
       </template>
     </el-dialog>
@@ -88,6 +113,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
 import {
   previewSettleCleared,
@@ -97,7 +123,8 @@ import {
   type SettleClearedPreview,
   type SettleClearedResult
 } from "@/api/reconciliation";
-import { reconGroupTitle } from "../utils/reconDisplay";
+import { reconGroupTitle, reconLedgerName } from "../utils/reconDisplay";
+import { settleClearedLedgerRoute } from "../utils/settleClearedTrail";
 
 /**
  * 无归属组的第 5 个出口：净额 ≤ 0 时补建「已清仓」记录并挂回。
@@ -109,6 +136,7 @@ import { reconGroupTitle } from "../utils/reconDisplay";
  */
 const props = defineProps<{ group: DanglingRefGroup }>();
 const emit = defineEmits<{ settled: [] }>();
+const router = useRouter();
 
 const visible = ref(false);
 const loading = ref(false);
@@ -122,6 +150,17 @@ const subject = computed(() =>
   reconGroupTitle(props.group.symbol, props.group.display_name)
 );
 const transactionIds = computed(() => props.group.transactions.map(t => t.id));
+const ledgerRoute = computed(() =>
+  result.value
+    ? settleClearedLedgerRoute(result.value.ledger_id, result.value.symbol)
+    : null
+);
+
+function goLedger(): void {
+  if (!ledgerRoute.value) return;
+  visible.value = false;
+  void router.push(ledgerRoute.value);
+}
 
 async function open(): Promise<void> {
   visible.value = true;
@@ -208,5 +247,12 @@ async function undo(): Promise<void> {
   margin: 0 0 10px;
   font-weight: 600;
   color: var(--color-success-ink);
+}
+
+.dsc__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
 }
 </style>
