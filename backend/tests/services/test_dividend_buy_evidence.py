@@ -27,7 +27,9 @@ from app.services.dividend_buy_evidence import (
 )
 from app.services.dividend_evidence_audit import (
     DIVIDEND_BEFORE_BUY,
+    DIVIDEND_BEFORE_BUY_MANUAL,
     NO_BUY_FLOW,
+    preview_recompute,
     recompute_dividends,
     scan_dividend_evidence_gaps,
     undo_recompute,
@@ -235,7 +237,7 @@ def test_scan_sell_only_is_no_buy_flow(db, make_position, make_transaction):
 
 
 def test_scan_dividend_before_buy_is_recomputable(db, make_position, make_transaction):
-    """有买入但分红早于买入 ⇒ dividend_before_buy、可重算。"""
+    """有买入、分红早于买入且存在自动现金分红 ⇒ dividend_before_buy、可重算。"""
     p = _position(make_position)
     make_transaction(p.id, p.ledger_id, txn_type='buy', quantity=100, price=1, confirm_date=BUY_AFTER, symbol=p.symbol)
     _dividend(make_transaction, p, EX)
@@ -243,7 +245,32 @@ def test_scan_dividend_before_buy_is_recomputable(db, make_position, make_transa
     assert len(items) == 1
     assert items[0]['reason'] == DIVIDEND_BEFORE_BUY
     assert items[0]['recomputable'] is True
+    assert items[0]['remedy']['action'] == 'recompute'
     assert items[0]['first_buy_date'] == BUY_AFTER.isoformat()
+    assert preview_recompute(db, p.family_id, p.id)['total'] == 1
+
+
+def test_scan_dividend_before_buy_without_auto_cash_is_manual(db, make_position, make_transaction):
+    """丰山转债类：分红税早于买入但没有自动现金分红 ⇒ 不可重算、给人工核对原因。"""
+    p = _position(make_position, asset_type='bond', symbol='113624')
+    make_transaction(p.id, p.ledger_id, txn_type='buy', quantity=10, price=100, confirm_date=BUY_AFTER, symbol=p.symbol)
+    make_transaction(
+        p.id,
+        p.ledger_id,
+        txn_type='dividend_tax',
+        quantity=0,
+        amount=-2.5,
+        confirm_date=EX,
+        symbol=p.symbol,
+        notes='可转债兑息红利税',
+    )
+    items = scan_dividend_evidence_gaps(db, p.family_id)
+    assert len(items) == 1
+    assert items[0]['reason'] == DIVIDEND_BEFORE_BUY_MANUAL
+    assert items[0]['recomputable'] is False
+    assert items[0]['remedy']['action'] == 'manual_review'
+    assert '手工修正' in items[0]['remedy']['hint']
+    assert preview_recompute(db, p.family_id, p.id)['total'] == 0
 
 
 def test_scan_clean_position_not_listed(db, make_position, make_transaction):

@@ -48,6 +48,13 @@
             >
               缺买入流水
             </el-tag>
+            <el-tag
+              v-else-if="item.reason === 'dividend_before_buy_manual'"
+              type="warning"
+              size="small"
+            >
+              需人工核对
+            </el-tag>
             <el-tag v-else type="danger" size="small">
               分红记在买入之前
             </el-tag>

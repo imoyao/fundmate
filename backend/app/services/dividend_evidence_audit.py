@@ -15,8 +15,10 @@
 扫描「名下有分红类流水」的持仓，逐条比对带份额买入流水（buy/deposit 且 quantity>0，
 口径与 ``dividend_buy_evidence.has_buy_flow`` 一字不差）：
 - 无带份额买入 ⇒ ``no_buy_flow``（只有卖出也算这一种：只有卖出推不出建仓日）；
-- 有买入但某笔分红早于首笔买入 ⇒ ``dividend_before_buy``（建仓前的分红不该记）。
-两种都提示补流水；后者还允许「重算」——补完买入后按真实持有重记。
+- 有买入但某笔分红早于首笔买入 ⇒ ``dividend_before_buy``（建仓前的分红不该记），
+  仅当存在自动现金分红流水时标记 ``recomputable``；否则归为
+  ``dividend_before_buy_manual``（需人工核对，不提供必然空转的重算按钮）。
+两种都提示补流水；可重算者可按真实持有重算。
 
 品种无关：基金 / 股票 / ETF 都走同一套流水判据，``asset_type`` 只作展示。
 
@@ -53,6 +55,8 @@ AUTO_DIVIDEND_NOTES = ('基金分红 每份', '现金分红 10派')
 
 NO_BUY_FLOW = 'no_buy_flow'
 DIVIDEND_BEFORE_BUY = 'dividend_before_buy'
+DIVIDEND_BEFORE_BUY_MANUAL = 'dividend_before_buy_manual'
+AUTO_CASH_DIVIDEND_TYPES = ('dividend', 'dividend_cash')
 
 _HINT_NO_BUY = (
     '「{symbol}」有 {count} 笔分红，但交易记录里没有带份额的买入流水'
@@ -64,6 +68,20 @@ _HINT_BEFORE_BUY = (
     '建仓之前不可能持有，这些分红是按下述错误份额补记的；'
     '补完/核对买入流水后点「重算」，系统会清除错账并按真实持有重记。'
 )
+_HINT_BEFORE_BUY_MANUAL = (
+    '「{symbol}」有 {count} 笔分红早于第一笔买入（{first_div} < {first_buy}），'
+    '但没有可自动清除的自动现金分红流水（可能是红利税、红利再投或送股等）。'
+    '这类流水口径不同，系统不会自动删除；请到投资轨迹逐笔核对，必要时手工修正。'
+)
+
+
+def _is_auto_cash_dividend(txn_type, quantity, notes) -> bool:
+    """与 ``_auto_cash_dividends`` 同一判据：算法扫描与可重算分诊必须同源。"""
+    return (
+        txn_type in AUTO_CASH_DIVIDEND_TYPES
+        and int(quantity or 0) == 0
+        and (notes or '').startswith(AUTO_DIVIDEND_NOTES)
+    )
 
 
 def _day(t) -> date | None:
@@ -75,8 +93,9 @@ def scan_dividend_evidence_gaps(db: Session, family_id: int) -> list[dict]:
     """只读扫描「分红流水缺买入证据」的持仓（不写库、不重算）。
 
     一次取全家庭带 position_id 的流水按持仓分组，避免逐持仓 N+1；命中项才带
-    ``recomputable`` 标记——无买入证据的必须先补流水，只有「分红早于买入」的
-    才允许直接重算（此时买入证据已存在）。
+    ``recomputable`` 标记——无买入证据的必须先补流水；「分红早于买入」还必须
+    存在自动现金分红流水（与 ``_auto_cash_dividends`` 同口径）才允许直接重算，
+    否则标记为需人工核对，避免给一个必然空转的「重算」按钮。
     """
     rows = (
         db.query(
@@ -85,13 +104,17 @@ def scan_dividend_evidence_gaps(db: Session, family_id: int) -> list[dict]:
             Transaction.quantity,
             Transaction.confirm_date,
             Transaction.trade_date,
+            Transaction.notes,
         )
         .filter(Transaction.family_id == family_id, Transaction.position_id.isnot(None))
         .all()
     )
     div_days: dict[int, list[date]] = defaultdict(list)
     buy_days: dict[int, list[date]] = defaultdict(list)
-    for pid, txn_type, quantity, confirm_date, trade_date in rows:
+    auto_cash_pids: set[int] = set()
+    for pid, txn_type, quantity, confirm_date, trade_date, notes in rows:
+        if _is_auto_cash_dividend(txn_type, quantity, notes):
+            auto_cash_pids.add(pid)
         day = as_day(confirm_date or trade_date)
         if day is None:
             continue
@@ -109,16 +132,27 @@ def scan_dividend_evidence_gaps(db: Session, family_id: int) -> list[dict]:
         buys = sorted(buy_days.get(pos.id, []))
         if not buys:
             reason, first_buy = NO_BUY_FLOW, None
+            action = 'add_buy_flow'
             hint = _HINT_NO_BUY.format(symbol=pos.symbol, count=len(days))
         elif days[0] < buys[0]:
-            reason = DIVIDEND_BEFORE_BUY
             first_buy = buys[0].isoformat()
-            hint = _HINT_BEFORE_BUY.format(
-                symbol=pos.symbol,
-                count=sum(1 for d in days if d < buys[0]),
-                first_div=days[0].isoformat(),
-                first_buy=first_buy,
-            )
+            before_count = sum(1 for d in days if d < buys[0])
+            if pos.id in auto_cash_pids:
+                reason, action = DIVIDEND_BEFORE_BUY, 'recompute'
+                hint = _HINT_BEFORE_BUY.format(
+                    symbol=pos.symbol,
+                    count=before_count,
+                    first_div=days[0].isoformat(),
+                    first_buy=first_buy,
+                )
+            else:
+                reason, action = DIVIDEND_BEFORE_BUY_MANUAL, 'manual_review'
+                hint = _HINT_BEFORE_BUY_MANUAL.format(
+                    symbol=pos.symbol,
+                    count=before_count,
+                    first_div=days[0].isoformat(),
+                    first_buy=first_buy,
+                )
         else:
             continue  # 分红都落在首笔买入之后：有买入证据，闸门已保证金额正确
         found.append(
@@ -134,8 +168,8 @@ def scan_dividend_evidence_gaps(db: Session, family_id: int) -> list[dict]:
                 'first_dividend_date': days[0].isoformat(),
                 'first_buy_date': first_buy,
                 'reason': reason,
-                'recomputable': reason == DIVIDEND_BEFORE_BUY,
-                'remedy': {'action': 'add_buy_flow' if reason == NO_BUY_FLOW else 'recompute', 'hint': hint},
+                'recomputable': action == 'recompute',
+                'remedy': {'action': action, 'hint': hint},
             }
         )
     found.sort(key=lambda r: (r['first_dividend_date'], r['symbol']))
@@ -149,11 +183,11 @@ def _auto_cash_dividends(db: Session, family_id: int, position_id: int) -> list[
         .filter(
             Transaction.family_id == family_id,
             Transaction.position_id == position_id,
-            Transaction.txn_type.in_(('dividend', 'dividend_cash')),
+            Transaction.txn_type.in_(AUTO_CASH_DIVIDEND_TYPES),
         )
         .all()
     )
-    return [r for r in rows if int(r.quantity or 0) == 0 and (r.notes or '').startswith(AUTO_DIVIDEND_NOTES)]
+    return [r for r in rows if _is_auto_cash_dividend(r.txn_type, r.quantity, r.notes)]
 
 
 def _column_attrs():
@@ -292,6 +326,7 @@ __all__ = [
     'DIVIDEND_TYPES',
     'NO_BUY_FLOW',
     'DIVIDEND_BEFORE_BUY',
+    'DIVIDEND_BEFORE_BUY_MANUAL',
     'scan_dividend_evidence_gaps',
     'preview_recompute',
     'recompute_dividends',

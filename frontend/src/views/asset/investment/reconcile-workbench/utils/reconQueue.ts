@@ -332,13 +332,14 @@ function taxItem(row: DividendTaxPendingItem): ReconQueueItem {
 /* ── 分红记账证据缺口（2026-12-21 并入队列） ─────────────────────────────
  * 原独立面板 DividendBuyEvidencePanel 的折叠条 + 原地展开，改为一条普通待办。
  * remedy.action 决定归属：add_buy_flow → supplement（补记缺漏），
- * recompute → repair（修正数据）。两类现有任务装得下，不新开第四类。
+ * recompute / manual_review → repair（修正数据）。两类现有任务装得下，不新开第四类。
  * 完整流水不进卡片（几十笔会成墙），点开抽屉看（ReconInvestmentTrail）。 */
 function dividendEvidenceItem(
   row: DividendEvidenceItem,
   recomputeLogIds: number[] = []
 ): ReconQueueItem {
   const needBuyFlow = row.remedy.action === "add_buy_flow";
+  const manualReview = row.remedy.action === "manual_review";
   return finish({
     id: `dividend-${row.position_id}`,
     task: needBuyFlow ? "supplement" : "repair",
@@ -350,10 +351,14 @@ function dividendEvidenceItem(
     productName: row.name,
     productSymbol: row.symbol,
     undoable: recomputeLogIds.includes(row.position_id),
-    tip: "分红只在能确认「什么时候买入」时才记：没有带份额的买入流水（只有卖出不算），或分红日期早于第一笔买入，就没法判断该不该记、该按多少份额算。先补买入流水，再对已有错账点重算按真实持有重记。",
+    tip: manualReview
+      ? "分红只在能确认「什么时候买入」时才记：这批分红早于第一笔买入，但没有可自动清除的自动现金分红流水（可能是红利税、红利再投或送股等）。这类流水口径不同，系统不会自动删除；请到投资轨迹逐笔核对，必要时手工修正。"
+      : "分红只在能确认「什么时候买入」时才记：没有带份额的买入流水（只有卖出不算），或分红日期早于第一笔买入，就没法判断该不该记、该按多少份额算。先补买入流水，再对已有错账点重算按真实持有重记。",
     summary: needBuyFlow
       ? "有分红流水，却找不到带份额的买入流水，没法判断该不该记、按多少份额算。"
-      : "有分红记在第一笔买入之前，建仓前的分红不该记。",
+      : manualReview
+        ? "有分红记在第一笔买入之前，但没有可自动重算的现金分红流水，需要人工核对。"
+        : "有分红记在第一笔买入之前，建仓前的分红不该记。",
     facts: [
       reconCount(row.dividend_count, "笔分红"),
       `首笔分红 ${reconTradeDate(row.first_dividend_date)}`,
@@ -362,10 +367,16 @@ function dividendEvidenceItem(
         : "没有买入流水"
     ],
     count: row.dividend_count,
-    actionLabel: needBuyFlow ? "补买入流水" : "重算分红",
+    actionLabel: needBuyFlow
+      ? "补买入流水"
+      : manualReview
+        ? "核对分红流水"
+        : "重算分红",
     stateReason: needBuyFlow
       ? "先把买入流水补进交易记录"
-      : "按真实持有重算这笔分红",
+      : manualReview
+        ? "没有可自动清除的自动现金分红，请对照交割单手工核对"
+        : "按真实持有重算这笔分红",
     stateReasonScope: "both",
     batchId: null,
     payload: { kind: "dividend", row }
