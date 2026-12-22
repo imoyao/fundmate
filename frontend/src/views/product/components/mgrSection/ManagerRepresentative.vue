@@ -12,8 +12,8 @@ import {
 /**
  * 经理代表作（#1864 · owner 2026-12-21 拍板口径）。
  *
- * 「无论理代表作」后端口径是「在任满 1 年 · 权益类优先 · 按任期年化挑选；年化差
- * ≤3 个百分点时独立管理优先」——**这样的口径不进页面正文**，只放 `basis` 进问号悬停：
+ * 标题保留「代表作」三个字（owner 2026-12-22 纠偏：这三个字要显示）；
+ * 「无论理代表作」的口径原文不进页面正文，只放 `basis` 进标题旁问号悬停——
  * 用户明确说过页面上解释性文字太多（「不要 A=B+C 这种解释」）。
  *
  * `representative` 为 null（无合格在任段）时整块不渲染——不写「—」、不硬凑一只。
@@ -47,6 +47,7 @@ const tip = computed(() =>
 <template>
   <section v-if="representative" class="mgr-section__representative">
     <h4 class="mgr-section__subtitle mgr-section__reptitle">
+      代表作
       <el-tooltip :content="tip" placement="top" :trigger="['hover', 'focus']">
         <span
           class="mgr-section__rep-tip"

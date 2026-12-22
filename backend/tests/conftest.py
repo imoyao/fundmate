@@ -429,6 +429,15 @@ def make_transaction(db):
         if amount is None:
             amount = quantity * price
 
+        # asset_type 缺省从持仓继承（D193）：流水的 `symbol_norm`（身份键）由
+        # `symbol_identity(symbol, asset_type)` 算出，asset_type 为空会降级成
+        # `NO_VENUE:{字面量}`、与持仓的身份对不上——生产写入侧本来就有义务传准
+        # （`_fill_transaction_symbol_norm` 缺它要告警），夹具这里对齐真实形态。
+        if 'asset_type' not in kwargs and position_id:
+            _pos = db.get(Position, position_id)
+            if _pos is not None and _pos.asset_type:
+                kwargs['asset_type'] = _pos.asset_type
+
         txn = Transaction(
             position_id=position_id,
             ledger_id=ledger_id,

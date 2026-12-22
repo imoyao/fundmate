@@ -384,6 +384,19 @@ RULE_REGISTRY: dict[str, dict[str, str]] = {
         'tests': 'scripts/tests/test_rule_registry_guard.py',
         'covered': '只判「登记 / 引擎 / 生命周期 / 预算」四件事；规则内容对不对仍要靠人',
     },
+    'scripts/guard_symbol_identity_keys.py': {
+        'rule': '按 symbol 分组必须用身份键（transaction_identity），不许读字面量（D193）',
+        'runner': 'ci',
+        'tests': 'scripts/tests/test_guard_symbol_identity_keys.py',
+        'covered': (
+            '只判「分组键是不是字面量」这一条结构形态：同行出现 .symbol / getattr(..., \'symbol\') '
+            '+ 分组语境（key= / setdefault / grouped[ / defaultdict / .add()）、且不含 '
+            'symbol_norm / transaction_identity / symbol_key ⇒ 红。'
+            '不判 identity 本身算得对不对（那是 core.symbol_utils 的事，由 backend 测试覆盖）；'
+            '不扫 services 之外的模块；允许名单里的 8 处（持仓/名录/表无 asset_type/持久化 ack）'
+            '只保证「写了理由且文件存在」，不保证理由成立——那仍要靠 review'
+        ),
+    },
     'scripts/guard_service_size.py': {
         'rule': 'services / core 层模块体量 / 复杂度软闸门（防 #2873 类上帝模块复发）',
         'runner': 'ci',

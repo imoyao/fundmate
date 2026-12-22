@@ -28,6 +28,10 @@ import { usePageRefresh } from "@/composables/usePageRefresh";
 import { useLedgerOverview } from "@/composables/ledger/useLedgerOverview";
 import { useLedgerHoldings } from "@/composables/ledger/useLedgerHoldings";
 import { useLedgerPositionPortfolio } from "@/composables/ledger/useLedgerPositionPortfolio";
+import {
+  ledgerDetailTabFromQuery,
+  ledgerDetailSearchFromQuery
+} from "@/composables/ledger/ledgerDetailQuery";
 
 import type { LedgerHoldingRow, LedgerSummaryData } from "./ledger/types";
 
@@ -148,6 +152,8 @@ export interface LedgerDetailApi {
  */
 export function useLedgerDetail(): LedgerDetailApi {
   const route = useRoute();
+  const initialTab = ledgerDetailTabFromQuery(route.query.tab);
+  const initialSearch = ledgerDetailSearchFromQuery(route.query.search);
 
   const ledgerId = computed(() => route.params.id as string);
   /**
@@ -208,13 +214,15 @@ export function useLedgerDetail(): LedgerDetailApi {
     holdingsSearch,
     loadHoldings
   } = useLedgerHoldings(ledgerId);
+  if (initialSearch) holdingsSearch.value = initialSearch;
 
-  const activeTab = ref("holdings");
+  const activeTab = ref<string>(initialTab);
 
   // 交易 composable 反向绑定入口：搜索 / 全局刷新 / 删除持仓时联动交易列表
   // 用 shallowRef 避免 ref 的 UnwrapRef 把绑定对象内的 Ref<string> 等字段递归解包
   const transactionsApi = shallowRef<LedgerTransactionsBinding | null>(null);
   function bindTransactions(api: LedgerTransactionsBinding) {
+    if (initialSearch) api.transactionsSearch.value = initialSearch;
     transactionsApi.value = api;
   }
 
@@ -559,6 +567,8 @@ export function useLedgerDetail(): LedgerDetailApi {
         loadHoldings(),
         loadPortfolioContext()
       ]);
+      if (activeTab.value === "transactions")
+        await transactionsApi.value?.loadTransactions();
       // 货基收益依赖 summary 判定账户类型，故在 summary 就绪后再拉。
       // 概览用 p.moneyFundData?.today_income ?? null 读它，保留 await 避免卡片空态跳变。
       if (summaryData.value?.ledger_type === "fund")

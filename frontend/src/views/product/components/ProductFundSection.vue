@@ -14,7 +14,6 @@ import {
 } from "./fundFeeFormat";
 import { formatRatingDeltaText, formatRatingText } from "./fundRatingFormat";
 import { formatEquityPositionText } from "./fundPositionFormat";
-import { REPRESENTATIVE_TIP } from "./mgrSection/mgrModel";
 
 /**
  * 详情页「基金资料」区块（#1968 · 设计 §5 C 区块）。
@@ -143,21 +142,6 @@ watch(() => props.symbol, load, { immediate: true });
                   "
                   >{{ m.name }}</RouterLink
                 >
-                <!-- 代表作小标（#1864）：这枚标说的是「这只基金是他的代表作」，
-                     判据由后端 `manager-profile` 同一份给出（不在基金页另挑一只）。
-                     口径不铺在页面上——悬停一句即可（owner 2026-12-21）。
-                     文案读后端下发的 `representative_basis`（与 `representative.basis`
-                     同一份 BASIS），前端常量只是老接口不返回该键时的兜底。
-                     `:trigger="['hover', 'focus']"`：el-tooltip 默认只认 hover，键盘 Tab 上来
-                     不弹（PR #1869 评审 P2）。 -->
-                <el-tooltip
-                  v-if="m.is_representative"
-                  :content="m.representative_basis || REPRESENTATIVE_TIP"
-                  placement="top"
-                  :trigger="['hover', 'focus']"
-                >
-                  <span class="fund-section__rep" tabindex="0">代表作</span>
-                </el-tooltip>
               </template>
             </template>
             <template v-else>{{ DASH }}</template>
@@ -267,25 +251,8 @@ watch(() => props.symbol, load, { immediate: true });
 }
 
 /* 经理名 → 经理详情（2026-12-17 双向联动）：与基金详情↔经理页互跳，消除页面孤岛。
-   去掉原「代表作」徽标（#1968）：fund_managers.is_classic 实测真实基金零标记，
-   显示它是假绿；代表作口径未定，降级技术债（方案 §4.0）。 */
-.fund-section__rep {
-  display: inline-block;
-  padding: 0 var(--space-2);
-  margin-left: var(--space-1);
-  font-size: var(--text-label);
-  color: var(--brand-ink);
-  cursor: help;
-  background: var(--brand-100);
-  border-radius: var(--radius-pill);
-
-  /* 键盘可达（PR #1869 评审 P2）：同 PR 另外三枚问号都有焦点环，这枚漏了 */
-  &:focus-visible {
-    outline: 2px solid var(--brand-700);
-    outline-offset: 2px;
-  }
-}
-
+   基金页不再挂「代表作」小标（owner 2026-12-22 纠偏）：代表作只在经理详情页展示，
+   这里跟在经理名后的小标「莫名其妙」，整块去掉。 */
 .fund-section__manager-link {
   color: var(--brand-ink);
   text-underline-offset: 2px;
