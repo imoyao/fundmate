@@ -2,7 +2,7 @@
   <!--
     队列筛选：展示分段走 SegmentedControl（design.md「多选一、选项少一律走此组件」）；
     关键词与导入批次是二级筛选，平铺在同一行，不放左侧栏、不做横向滚动。
-    批量选择栏已删除：一键处理是全量动作，不再勾选子集。
+    批量选择栏已删除：确认处理是全量动作，不再勾选子集。
   -->
   <div class="recon-filter">
     <div class="recon-filter__row">

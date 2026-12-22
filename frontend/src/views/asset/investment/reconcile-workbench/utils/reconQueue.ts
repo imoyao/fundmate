@@ -13,7 +13,7 @@
  * - **payload 原样透传**：队列项只带展示字段 + 原始对象引用，点击动作由页面层分发到
  *   既有弹窗 / composable，本层绝不触发写操作。
  * - **条数口径**：`count` 是这一项涉及的**记录条数**，不是分组数；分段计数
- *   （`countBySegment`）与一键处理范围（`batchableItems`）同源，不各数一遍。
+ *   （`countBySegment`）与确认处理范围（`batchableItems`）同源，不各数一遍。
  */
 
 import type {

@@ -21,7 +21,7 @@
         </template>
       </SoftBanner>
 
-      <!-- ① 主行动引导：能一键处理 → 一键 CTA；否则引导去判断；全空给清空态 -->
+      <!-- ① 主行动引导：待确认 → 确认处理 CTA；否则引导去核对；全空给清空态 -->
       <ReconActionHero
         :ready-count="readyCount"
         :judge-count="judgeCount"
@@ -79,7 +79,7 @@
           @reset="resetFilter"
         />
 
-        <!-- judge 段内类型 chips：把要你判断再按三类财务动作细分 -->
+        <!-- judge 段内类型 chips：把待核对再按三类财务动作细分 -->
         <ReconTaskChips
           v-if="filter.segment === 'judge'"
           :active="filter.task"

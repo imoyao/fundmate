@@ -133,7 +133,7 @@ const stateLabel = computed(
   border-color: var(--brand-300);
 }
 
-/* ready：绿色安全感信号（能一键处理 = 系统已算清，只差确认） */
+/* ready：绿色安全感信号（待确认 = 系统已算清，只差确认） */
 .recon-queue__item--ready {
   border-color: color-mix(
     in srgb,

@@ -26,7 +26,7 @@ import {
  *
  * - 数据来自 `useWorkbenchDomains` 的只读快照（以 computed 形式传入）；
  * - 所有计数都从同一条 `items` 派生，分段器、chips、主行动引导不会各数一遍；
- * - 本文件不调用任何写接口。一键处理动作由 `ReconBatchDialog` 负责；
+ * - 本文件不调用任何写接口。确认处理动作由 `ReconBatchDialog` 负责；
  * - `isLoading` 用于抑制「首屏数据未回、ready 误判为 0 → 落 judge」的假空档。
  */
 export function useReconQueue(
@@ -51,7 +51,7 @@ export function useReconQueue(
     return result;
   });
 
-  /** 全量 ready 项（一键处理的范围，判据单一来源 batchableItems） */
+  /** 全量 ready 项（确认处理的范围，判据单一来源 batchableItems） */
   const allReadyItems = computed(() => batchableItems(items.value));
   const readyCount = computed(() => allReadyItems.value.length);
   const judgeCount = computed(() => countBySegment(items.value, "all").judge);
@@ -94,7 +94,7 @@ export function useReconQueue(
   });
 
   /**
-   * 默认展示「能一键处理(ready)」，ready=0 时自动落到「要你判断(judge)」。
+   * 默认展示「待确认(ready)」，ready=0 时自动落到「待核对(judge)」。
    * 首屏数据未回（isLoading）不落档，否则空队列会被误判成「没有 ready」而跳档。
    */
   watch(
