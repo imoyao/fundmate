@@ -10,7 +10,8 @@ import {
   formatDays,
   formatHealthFlags,
   formatPassedRatio,
-  formatScale
+  formatScale,
+  formatScorePercentile
 } from "../blackhorseDisplay";
 
 describe("formatAnnualized：小数 → 任期年化回报", () => {
@@ -69,5 +70,24 @@ describe("bareFundCode：展示与跳转统一用 6 位裸码", () => {
   it("缺失值不产生假代码", () => {
     expect(bareFundCode(null)).toBe("");
     expect(bareFundCode("")).toBe("");
+  });
+});
+
+describe("formatScorePercentile：黑马候选池的经理评分徽章", () => {
+  it("有华泰综合百分位时带一位小数展示", () => {
+    expect(formatScorePercentile({ overall_percent: 87.34 })).toBe(
+      "综合 87.3%"
+    );
+    expect(formatScorePercentile({ overall_percent: 99.03 })).toBe(
+      "综合 99.0%"
+    );
+  });
+
+  it("没有评分时显示 —，不造 0 分", () => {
+    expect(formatScorePercentile(null)).toBe("—");
+    expect(formatScorePercentile(undefined)).toBe("—");
+    expect(formatScorePercentile({})).toBe("—");
+    expect(formatScorePercentile({ overall_percent: null })).toBe("—");
+    expect(formatScorePercentile({ overall_percent: Number.NaN })).toBe("—");
   });
 });

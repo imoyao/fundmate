@@ -1056,6 +1056,62 @@ class ManagerProfileCache(Base, PrimaryKeyMixin):
     )
 
 
+class ManagerScore(Base, PrimaryKeyMixin):
+    """基金经理评分 / 画像当前快照（经理详情页「经理评分」区块，**不过期**）。
+
+    ## 为什么单独建表（不塞进 manager_profile_cache）
+
+    ``manager_profile_cache`` 是见基行事 FOF 画像（平台系统 Token，按块 TTL 30/90 天
+    判 stale）；本表是**用户通道**能力（华泰经理评分 / 天天基金画像），两家的数据形态
+    完全不同（7 维百分位 vs 业绩风险指标），且用户 2026-12-22 明确要求：**持久化、
+    不要过期、旧数据不删**。按 ``(mgr_code, provider)`` 存当前值，上游内容变化时由
+    :class:`ManagerScoreHistory` 追加一行历史（可观察指标）。
+
+    ## 数据生命周期
+
+    - 写入只在「用户已连接对应 provider 且详情页触发查询」时发生（懒加载，不跑全量）；
+    - **不设 TTL、不因过期删除**：用户再次访问直接读本表，不重复烧用户额度；
+    - 显式 ``refresh=1`` 才重拉；拉取失败保留旧行（好数据不被错误覆盖）；
+    - ``payload_json`` 为归一化后的统一结构（见 ``services/manager/manager_score_sources``）。
+
+    字段读者：``mgr_code`` + ``provider`` → 唯一键；``payload_json`` → 出参装配；
+    ``as_of`` → 上游数据截止日（界面标注时效）；``fetched_at`` → 实际抓取时刻。
+    """
+
+    __tablename__ = 'manager_score'
+
+    mgr_code = Column(String(24), nullable=False, comment='managers.mgr_code（归一后的小写裸码）')
+    provider = Column(String(20), nullable=False, comment='数据源：htbr 华泰经理评分 / ttfund 天天基金画像')
+    #: JSON：归一化后的统一结构（htbr: dimensions[]；ttfund: profile/performance/risk_metrics）
+    payload_json = Column(JSON, nullable=False)
+    as_of = Column(String(10), nullable=True, comment='上游数据截止日 YYYY-MM-DD（可空）')
+    fetched_at = Column(DateTime, nullable=False, default=now_shanghai, comment='实际抓取时刻')
+
+    __table_args__ = (
+        UniqueConstraint('mgr_code', 'provider', name='uq_manager_score_mgr_provider'),
+        Index('ix_manager_score_provider_fetched', 'provider', 'fetched_at'),
+    )
+
+
+class ManagerScoreHistory(Base, PrimaryKeyMixin):
+    """经理评分 / 画像历史快照（**只在成功获取且内容变化时追加**）。
+
+    用户要求把已算出的结果作为「可观察指标」留在系统里：同一经理同一 provider
+    的 payload 与当前行不同（如华泰重新打分、天天基金风险指标滚动）时追加一行，
+    内容未变只更新 :class:`ManagerScore` 的 ``fetched_at``，不产生重复历史。
+    """
+
+    __tablename__ = 'manager_score_history'
+
+    mgr_code = Column(String(24), nullable=False, comment='managers.mgr_code')
+    provider = Column(String(20), nullable=False, comment='数据源标识')
+    payload_json = Column(JSON, nullable=False, comment='当次归一化后的完整结构')
+    as_of = Column(String(10), nullable=True, comment='上游数据截止日 YYYY-MM-DD')
+    fetched_at = Column(DateTime, nullable=False, default=now_shanghai, comment='实际抓取时刻')
+
+    __table_args__ = (Index('ix_manager_score_history_mgr_provider', 'mgr_code', 'provider', 'fetched_at'),)
+
+
 class ExternalIdMapping(Base, PrimaryKeyMixin):
     """跨平台外部 ID 解析缓存（2026-12-19，华泰经理内码等）。
 

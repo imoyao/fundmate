@@ -21,7 +21,8 @@ export {
   formatDays,
   formatHealthFlags,
   formatPassedRatio,
-  formatScale
+  formatScale,
+  formatScorePercentile
 } from "./blackhorseDisplay";
 
 export function useBlackhorseCandidates() {

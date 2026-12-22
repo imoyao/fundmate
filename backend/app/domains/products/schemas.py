@@ -150,6 +150,28 @@ class ManagerProfileRequest(BaseModel):
     )
 
 
+class ManagerScoreRequest(BaseModel):
+    """`GET /api/products/manager-score/` 的查询参数（经理详情页「经理评分」区块）。
+
+    与 `ManagerProfileRequest` 同族：入参是 `mgr_code` 而非姓名（库内重名）。
+    数据走**用户自己的通道**（华泰柏瑞 ETF / 天天基金），未连接对应服务时该源
+    返回 ``status='not_connected'``、不发上游请求；已连接则先读本地持久化快照。
+
+    ``refresh=true`` 忽略本地快照重拉一次（前端「刷新」按钮用；默认 false 不烧额度）。
+    """
+
+    mgr_code: str = Field(
+        ...,
+        min_length=1,
+        max_length=30,
+        description='经理编码 mgr_code（12 位哈希；非姓名——库内存在重名）',
+    )
+    refresh: bool = Field(
+        False,
+        description='是否忽略本地快照强制刷新（默认 false：命中快照直接返回）',
+    )
+
+
 class AdvisorProfileRequest(BaseModel):
     """`GET /api/products/advisor-profile/` 的查询参数（#1975 · 详情页投顾组合区块）。
 

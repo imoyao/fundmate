@@ -292,3 +292,55 @@ class TestCandidateThreshold:
         rows[0]['is_current'] = False
         rows[1]['is_current'] = False
         assert build_candidate(manager, rows) is None
+
+
+class TestScoreBadge:
+    """黑马候选池是季度刷新 → 接入已持久化的华泰经理评分（只读快照，零外部请求）。"""
+
+    def _seed_candidate(self, db, mgr):
+        db.add(
+            BlackhorseCandidate(
+                mgr_id=mgr.id,
+                manager_name=mgr.name,
+                median_annualized_return=0.11,
+                as_of=date(2026, 12, 17),
+                fetched_at=datetime(2026, 12, 17),
+            )
+        )
+
+    def test_attaches_cached_htbr_overall_percentile(self, db, monkeypatch):
+        from app.domains.funds.models import ManagerScore
+
+        monkeypatch.setattr(service, 'today_shanghai', lambda: date(2026, 12, 17))
+        mgr = _seed_manager(db, '于洋', scale=12.0)
+        self._seed_candidate(db, mgr)
+        db.add(
+            ManagerScore(
+                mgr_code=mgr.mgr_code,
+                provider='htbr',
+                as_of='2026-12-18',
+                fetched_at=datetime(2026, 12, 18),
+                payload_json={
+                    'dimensions': [
+                        {'key': 'overall', 'label': '综合评分', 'percent': 88.5, 'rank': 10, 'peer_count': 100}
+                    ]
+                },
+            )
+        )
+        db.commit()
+
+        result = service.resolve_blackhorse_candidates(db)
+        assert result['candidates'][0]['score'] == {
+            'provider': 'htbr',
+            'overall_percent': 88.5,
+            'as_of': '2026-12-18',
+        }
+
+    def test_missing_score_is_none_not_zero(self, db, monkeypatch):
+        monkeypatch.setattr(service, 'today_shanghai', lambda: date(2026, 12, 17))
+        mgr = _seed_manager(db, '无评分', scale=12.0)
+        self._seed_candidate(db, mgr)
+        db.commit()
+
+        result = service.resolve_blackhorse_candidates(db)
+        assert result['candidates'][0]['score'] is None

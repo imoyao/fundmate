@@ -173,3 +173,42 @@ export function representativeAnnualizedText(
   const pct = v * 100;
   return `${pct > 0 ? "+" : ""}${pct.toFixed(digits)}%`;
 }
+
+// ── 经理评分 / 画像（2026-12-22）──
+// 后端已把单位统一成「百分数」（43.72 = 43.72%，-27.1 = -27.10%），前端只做文本化，
+// 不再 ×100（`ratePercentText` 是给小数口径用的，两者不要混用）。
+
+/** 百分数 → 「43.72%」；缺失给「—」（百分位、胜率等无符号场景） */
+export function percentText(v: number | null | undefined, digits = 2): string {
+  if (v == null || !Number.isFinite(v)) return "—";
+  return `${v.toFixed(digits)}%`;
+}
+
+/** 带符号百分数 → 「+6.01%」/「-27.10%」；缺失给「—」（收益率场景） */
+export function signedPercentText(
+  v: number | null | undefined,
+  digits = 2
+): string {
+  if (v == null || !Number.isFinite(v)) return "—";
+  return `${v > 0 ? "+" : ""}${v.toFixed(digits)}%`;
+}
+
+/** 同类排名文案「1081 / 1884」；缺任一给 undefined（不渲染占位） */
+export function rankText(
+  rank: number | null | undefined,
+  total: number | null | undefined
+): string | undefined {
+  if (
+    rank == null ||
+    total == null ||
+    !Number.isFinite(rank) ||
+    !Number.isFinite(total)
+  )
+    return undefined;
+  return `${rank} / ${total}`;
+}
+
+/** 数据连接页深链（`?provider=` 直达那张卡），与 Agent 能力卡的 connectPath 同口径 */
+export function connectPath(card: string): string {
+  return `/settings/mcp-connections?provider=${encodeURIComponent(card)}`;
+}

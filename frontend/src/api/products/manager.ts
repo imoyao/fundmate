@@ -188,6 +188,124 @@ export interface ManagerProfileResult {
   fof_as_of?: Record<string, string> | null;
 }
 
+/** 华泰经理评分单维（7 条并列记录之一） */
+export interface ManagerScoreDimension {
+  /** 稳定 key：overall / profitability / stability / stock_selection / timing / risk_control / individual */
+  key: string;
+  /** 完整中文名（综合评分 / 盈利能力 / 业绩稳定性 / 选股能力 / 择时能力 / 风险控制 / 个人能力） */
+  label: string;
+  /** 同类基金池百分位（0~100，越高越靠前；各维度同类池大小不同，不可跨维比较绝对差距） */
+  percent: number;
+  /** 同类排名（1 起；上游 top） */
+  rank: number | null;
+  /** 同类池总数（上游 num） */
+  peer_count: number | null;
+}
+
+/** 华泰经理评分 payload（通道：华泰柏瑞ETF；底层数据商：恒生聚源） */
+export interface HtbrScorePayload {
+  provider: "htbr";
+  channel: string;
+  vendor: string;
+  /** 上游数据截止日 YYYY-MM-DD */
+  as_of: string | null;
+  /** 口径，如「全部基金」 */
+  type_name: string | null;
+  dimensions: ManagerScoreDimension[];
+}
+
+/** 天天基金风险指标单格（1/3/5 年等窗口） */
+export interface TtfundRiskCell {
+  value: number;
+  rank: number | null;
+  rank_total: number | null;
+  end_date: string | null;
+}
+
+/** 天天基金经理档案（归一化子集） */
+export interface TtfundProfileBlock {
+  start_date: string | null;
+  experience_years: number | null;
+  education: string | null;
+  profile_summary: string | null;
+  current_fund_count: number | null;
+  total_fund_count: number | null;
+  /** 在管规模（亿元） */
+  total_aum_yi: number | null;
+  representative_fund_code: string | null;
+  representative_fund_name: string | null;
+  representative_fund_type: string | null;
+  representative_fund_return_1y: number | null;
+  representative_fund_manage_return: number | null;
+}
+
+/** 天天基金业绩概览（数值均为百分数，如 6.01 = 6.01%） */
+export interface TtfundPerformanceBlock {
+  annualized_return: number | null;
+  best_return_since_inception: number | null;
+  win_rate_vs_benchmark: number | null;
+  ytd_return: number | null;
+  return_3y: number | null;
+  return_5y: number | null;
+}
+
+/** 天天基金画像 payload */
+export interface TtfundPayload {
+  provider: "ttfund";
+  manager_id: string | null;
+  manager_name: string | null;
+  company: string | null;
+  as_of: string | null;
+  profile: TtfundProfileBlock;
+  performance: TtfundPerformanceBlock;
+  risk_metrics: Record<string, Record<string, TtfundRiskCell>>;
+  risk_disclaimer: string | null;
+}
+
+/** 单源状态：未连接 / 需重新授权 / 有数据 / 无数据 / 调用失败 */
+export type ManagerScoreStatus =
+  "ok" | "not_connected" | "auth_required" | "empty" | "error";
+
+/** 经理评分 / 画像单源结果（华泰 / 天天基金各一条） */
+export interface ManagerScoreSource {
+  provider: "htbr" | "ttfund";
+  label: string;
+  /** 当前用户是否已连接该数据源 */
+  connected: boolean;
+  /** 数据连接页卡片 key（未连接时拼「去连接」地址） */
+  connect_card: string;
+  status: ManagerScoreStatus;
+  message: string | null;
+  payload: HtbrScorePayload | TtfundPayload | null;
+  as_of: string | null;
+  fetched_at: string | null;
+}
+
+/** 经理评分 / 画像聚合结果（`GET /api/products/manager-score/`） */
+export interface ManagerScoreResult {
+  mgr_code: string;
+  name: string;
+  sources: ManagerScoreSource[];
+}
+
+/**
+ * 经理评分 / 画像（详情页「经理评分」区块）。
+ *
+ * 数据走**用户自己的通道**（华泰柏瑞 ETF / 天天基金），未连接时该源
+ * `status='not_connected'`、不返回数据；已连接时后端优先读本地持久化快照，
+ * `refresh=true` 才重拉一次（「刷新」按钮）。
+ */
+export function getManagerScore(params: {
+  mgr_code: string;
+  refresh?: boolean;
+}) {
+  return http.request<ApiResponse<ManagerScoreResult>>(
+    "get",
+    "/api/products/manager-score/",
+    { params }
+  );
+}
+
 /** 基金经理资料。入参是 mgr_code 而非姓名（库内重名，姓名不是唯一键）。 */
 export function getManagerProfile(params: {
   mgr_code: string;
