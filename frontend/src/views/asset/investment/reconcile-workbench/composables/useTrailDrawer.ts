@@ -15,6 +15,7 @@ export interface TrailTarget {
   symbol: string;
   ledgerId: number | null;
   productName: string;
+  assetType: string | null;
 }
 
 /** reload 由调用方注入，避免本 composable 依赖整个 domains 组合根 */
@@ -33,7 +34,8 @@ export function useTrailDrawer(reload: (key: string) => Promise<void>) {
     trailTarget.value = {
       symbol: item.symbol,
       ledgerId: item.ledger_id,
-      productName: item.name
+      productName: item.name,
+      assetType: "asset_type" in item ? item.asset_type : null
     };
   }
 

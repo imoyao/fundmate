@@ -20,6 +20,7 @@ interface IdentityForm {
 }
 
 interface BuyFormLike extends IdentityForm {
+  type?: string;
   buyAmount: number | undefined;
   price: number | undefined;
 }
@@ -44,6 +45,7 @@ export function applyErrorPrefillToBuy(
   data: ErrorRowPrefill
 ): void {
   applyIdentity(form, data);
+  if (data.assetType) form.type = data.assetType;
   if (data.amount !== undefined) form.buyAmount = data.amount;
   if (data.price !== undefined) form.price = data.price;
 }

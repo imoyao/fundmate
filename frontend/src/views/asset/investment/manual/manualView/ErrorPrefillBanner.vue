@@ -19,14 +19,22 @@ const emit = defineEmits<{ clear: [] }>();
 
 <template>
   <SoftBanner class="error-prefill-banner" variant="info" icon="ep:import">
-    <p class="epb-title">
-      从连接器补录<span v-if="data.opName">：{{ data.opName }}</span>
-    </p>
-    <p v-if="data.error" class="epb-reason">{{ data.error }}</p>
-    <p class="epb-hint">
-      已填 {{ filledFieldCount(data) }} 项上游数据，
-      <strong>请逐项核对后再记账</strong>；操作类型请自行选择
-    </p>
+    <template v-if="data.source === 'reconcile'">
+      <p class="epb-title">从对账中心补记买入流水</p>
+      <p class="epb-hint">
+        已带出账户与产品，<strong>填写金额和日期后提交即可</strong>
+      </p>
+    </template>
+    <template v-else>
+      <p class="epb-title">
+        从连接器补录<span v-if="data.opName">：{{ data.opName }}</span>
+      </p>
+      <p v-if="data.error" class="epb-reason">{{ data.error }}</p>
+      <p class="epb-hint">
+        已填 {{ filledFieldCount(data) }} 项上游数据，
+        <strong>请逐项核对后再记账</strong>；操作类型请自行选择
+      </p>
+    </template>
     <el-button plain class="epb-clear" @click="emit('clear')">
       清除预填
     </el-button>

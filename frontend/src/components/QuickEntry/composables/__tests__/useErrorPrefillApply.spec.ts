@@ -50,6 +50,34 @@ describe("applyErrorPrefillToBuy", () => {
     expect(form).not.toHaveProperty("shares");
   });
 
+  it("对账补记带出资产类型时写入 form.type（基金不被当股票）", () => {
+    const form = {
+      ledger_id: null as number | null,
+      symbol: "",
+      name: "",
+      type: "stock" as string | undefined,
+      trade_date: "",
+      fee: 0 as number | undefined,
+      buyAmount: undefined as number | undefined,
+      price: undefined as number | undefined
+    };
+    applyErrorPrefillToBuy(form, data({ assetType: "fund" }));
+    expect(form.type).toBe("fund");
+
+    const untouched = {
+      ledger_id: null as number | null,
+      symbol: "",
+      name: "",
+      type: "stock" as string | undefined,
+      trade_date: "",
+      fee: 0 as number | undefined,
+      buyAmount: undefined as number | undefined,
+      price: undefined as number | undefined
+    };
+    applyErrorPrefillToBuy(untouched, data());
+    expect(untouched.type).toBe("stock");
+  });
+
   it("空字段保留表单默认值（不写空串覆盖）", () => {
     const form = {
       ledger_id: 3,
