@@ -51,7 +51,7 @@ const runtimeFns = (mod: Record<string, unknown>): string[] =>
     .filter(key => typeof mod[key] === "function")
     .sort();
 
-/** 产品域契约函数导出（26 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2）。 */
+/** 产品域契约函数导出（27 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1）。 */
 const ALL_FUNCTIONS = [
   "fetchIndexCatalog",
   "fetchIndexEtfCompare",
@@ -74,6 +74,7 @@ const ALL_FUNCTIONS = [
   "getIndustryProfile",
   "getManagerHoldings",
   "getManagerProfile",
+  "getManagerScore",
   "getManagerTenures",
   "getProductTrend",
   "getRelatedSymbols",
@@ -106,7 +107,11 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
   ],
   ["stock", stock, ["getStockProfile"]],
   ["industryProfile", industryProfile, ["getIndustryProfile"]],
-  ["manager", manager, ["getManagerHoldings", "getManagerProfile"]],
+  [
+    "manager",
+    manager,
+    ["getManagerHoldings", "getManagerProfile", "getManagerScore"]
+  ],
   ["managerTenure", managerTenure, ["getManagerTenures"]],
   [
     "trend",
@@ -204,6 +209,11 @@ const ENDPOINTS: EndpointCase[] = [
     expected: call("/api/products/manager-holdings/", { mgr_code: "M001" })
   },
   {
+    name: "getManagerScore",
+    args: [{ mgr_code: "M001" }],
+    expected: call("/api/products/manager-score/", { mgr_code: "M001" })
+  },
+  {
     name: "getManagerTenures",
     args: [{ symbol: SYMBOL }],
     expected: call("/api/products/manager-tenures/", { symbol: SYMBOL })
@@ -280,13 +290,13 @@ describe("api/products barrel（#2878）", () => {
     requestMock.mockReset();
   });
 
-  it("运行时导出恰好是契约里的 26 个函数", () => {
+  it("运行时导出恰好是契约里的 27 个函数", () => {
     expect(runtimeFns(products as unknown as Record<string, unknown>)).toEqual(
       ALL_FUNCTIONS
     );
   });
 
-  it("十二个子域各自只认领本域函数，合计仍是 27 个", () => {
+  it("十三个子域各自只认领本域函数，合计仍是 27 个", () => {
     const flat: string[] = [];
     for (const [, mod, expected] of SUBDOMAINS) {
       expect(runtimeFns(mod as Record<string, unknown>)).toEqual(expected);

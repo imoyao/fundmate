@@ -491,8 +491,14 @@ BASELINE: dict[str, dict[str, int]] = {
     # services.manager_tenure_overlay + 信封」；本地/远端取舍、TTL 缓存、禁用、
     # 失败降级、共管/在任判定全在 services，`orm_queries` / `commits` / `max_func`
     # 仍为 **0 / 0 / 30**。按 `--report` 实测回写：products 656 → 672。
+    # 2026-12-22 重取（**新增端点**，非放宽）：给 products 加只读
+    # `GET /api/products/manager-score/`（经理详情页评分/画像，走用户通道）——
+    # 视图侧只有「parse_query + 调 services.manager.manager_score.build_manager_score +
+    # 信封」，用户连接门控、缓存优先、上游归一化、持久化/历史追加全在 services；
+    # `orm_queries` / `commits` / `max_func` 仍为 **0 / 0 / 30**。按 `--report` 实测回写：
+    # products 672 → 701。
     "backend/app/domains/products/views.py": {
-        "lines": 672,
+        "lines": 701,
         "orm_queries": 0,
         "commits": 0,
         "max_func": 30,
