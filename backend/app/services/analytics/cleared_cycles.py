@@ -17,8 +17,7 @@ WHY
 
 口径（全部随值下发 caveats，用户换个参数要能对上账）：
 
-1. **盈亏 = FIFO 配对自算，不读 `realized_pnl` 列**——与 behavior 口径 v2 同一
-   理由：2026-10-17 真库实测存量/导入流水该列全为 0，与「真零盈亏」不可区分。
+1. **盈亏 = FIFO 配对自算并扣买卖双边手续费，不读 `realized_pnl` 列**——不读该列的理由：2026-10-17 真库实测存量/导入流水该列全为 0，与「真零盈亏」不可区分；扣费与收益率分母的算法在 `cleared_cycle_pnl`（D191），逐笔拼装在 `cleared_cycle_legs`。
 2. **周期边界**：`buy` / `dividend_reinvest`（份额>0）入队即开周期；`sell` 按 FIFO
    配对消耗份额，**队列耗尽即关周期**（与 `trade_timeline` 的 `closed=True` 同源）。
    数据末尾队列仍非空 = 仍在持有，**不产出**（只统计已清仓周期）。
@@ -41,7 +40,7 @@ WHY
 归零），轮内的每一笔买卖 = leg。卖出 leg 按 FIFO 配对出**该笔**已实现盈亏，份额未
 归零 = 减仓、归零 = 清仓——「清仓记录」与「减仓记录」是同一张表的 `is_final` 标记，
 不是两张表。`include_legs=True` 时每个周期多出 `legs`（逐笔），且**逐笔盈亏之和恒等于
-周期盈亏**（同一个 FIFO 队列，同一套摊销，见 `_append_sell_leg`）。
+周期盈亏**（同一个 FIFO 队列，同一套摊销，见 `cleared_cycle_legs.append_sell_leg`）。
 
 **进行中的轮次（`include_open`）**：数据末尾队列仍非空的轮次默认不产出（上面第 2 条）。
 但「减仓了但没卖完」是用户明确要看的东西，故 `include_open=True` 时另出一份
@@ -81,6 +80,14 @@ from app.core.symbol_utils import strip_exchange_prefix, symbol_identity
 from app.domains.transactions.dates import txn_day
 from app.services.analytics.behavior import is_income_row
 from app.services.analytics.cleared_cycle_ledgers import attach_ledger_names
+from app.services.analytics.cleared_cycle_legs import append_buy_leg, append_sell_leg, yuan
+from app.services.analytics.cleared_cycle_pnl import (
+    match_sell,
+    pnl_pct,
+    settle_pnl_cents,
+    track_buy,
+    track_sell,
+)
 from app.services.analytics.post_clear import attach_post_clear
 from app.services.analytics.unrealized_losses import count_unrealized_losses
 
@@ -90,10 +97,9 @@ _SELL_TYPE = 'sell'
 # 现金分红：历史码 dividend + 新码 dividend_cash 并存（#2171 实测）
 _DIVIDEND_TYPES = frozenset({'dividend', 'dividend_cash'})
 
-_CENTS_PER_YUAN = 100
-
 _CAVEATS = [
-    '盈亏按 FIFO 配对自算（卖出回款−配对买入成本），不读流水 realized_pnl 列（存量库该列全 0）',
+    '盈亏按 FIFO 配对自算：卖出回款−卖出费用−配对买入成本（含按份额摊入的买入费），不读流水 realized_pnl 列（存量库该列全 0）',
+    '收益率 = 盈亏 ÷ 本轮峰值净投入本金（买入含费累计 − 卖出净回款的峰值），卖出后再买回的本金不重复计入',
     '周期 = 首买→份额归零；数据末尾仍持有的标的未完结，不产出',
     '部分配对（先卖后买/无买入流水）的周期不进胜率与盈亏比样本',
     '现金分红单列不计入盈亏样本；symbol 按归一身份键分组（#1662，吃流水 asset_type 快照）',
@@ -119,31 +125,6 @@ def _group_key(txn: Any) -> str:
         return raw
 
 
-def _yuan(cents: Optional[int]) -> Optional[float]:
-    if cents is None:
-        return None
-    return round(cents / _CENTS_PER_YUAN, 2)
-
-
-def _price_yuan(txn: Any, shares_units: int, amount_cents: int) -> Optional[float]:
-    """成交单价（元/份）：优先流水 `price` 列（0.0001 元），缺失时由金额 ÷ 份额反算。
-
-    为什么不能只用 `amount / quantity`：份额是 0.0001 份整数、金额是分，两次整除会
-    把 2.000 元算成 1.99；`price` 列本身就是成交价快照，更准。但导入流水里 `price`
-    常为 0，此时反算好过留空——**反算值标注来源由前端决定**，这里只保证不返回 0 冒充
-    「免费成交」。
-
-    `shares_units` 是库里的最小单位（0.0001 份），反算前必须换成份，否则价差一万倍。
-    """
-    raw = getattr(txn, 'price', None)
-    if raw:
-        return round(int(raw) / 10000, 4)
-    shares = Money.min_unit_to_shares(shares_units)
-    if shares > 0 and amount_cents:
-        return round(amount_cents / _CENTS_PER_YUAN / shares, 4)
-    return None
-
-
 def _new_cycle(symbol: str, name: Optional[str], first_buy: date, number: int, identity: str) -> Dict[str, Any]:
     return {
         'symbol': symbol,
@@ -157,7 +138,12 @@ def _new_cycle(symbol: str, name: Optional[str], first_buy: date, number: int, i
         'trade_count': 0,
         'total_buy_cents': 0,
         'total_sell_cents': 0,
+        'sell_fee_cents': 0,
         'matched_cost_cents': 0,
+        'matched_buy_fee_cents': 0,
+        # 净投入本金的 running 值与其峰值（收益率分母，D191）——内部字段，不下发
+        'net_cents': 0,
+        'peak_net_cents': 0,
         'realized_pnl_cents': None,
         'dividend_cents': 0,
         'weighted_days': 0,
@@ -165,77 +151,6 @@ def _new_cycle(symbol: str, name: Optional[str], first_buy: date, number: int, i
         'partial': False,
         'legs': [],
     }
-
-
-def _append_buy_leg(cycle: Dict[str, Any], txn: Any, d: Optional[date], shares: int, amount_cents: int) -> None:
-    """记一笔买入 leg：轮内第 1 笔叫「建仓」，之后叫「加仓」。
-
-    判定用**自增后**的 `buy_count`（调用方先 `+= 1` 再调本函数），故第 1 笔恒为 1。
-    """
-    cycle['legs'].append(
-        {
-            'txn_id': getattr(txn, 'id', None),
-            'date': d.isoformat() if d else None,
-            'txn_type': 'buy',
-            'op': '建仓' if cycle['buy_count'] == 1 else '加仓',
-            # 品类快照：前端按它决定价格小数位（基金 4 位 / 股票 2 位），
-            # 不能从 symbol 形态猜——场内 ETF 与股票长得一样但位数不同
-            'asset_type': getattr(txn, 'asset_type', None),
-            'shares': Money.min_unit_to_shares(shares),
-            'price': _price_yuan(txn, shares, amount_cents),
-            'amount': _yuan(amount_cents),
-            'fee': _yuan(int(getattr(txn, 'fee', None) or 0)),
-            'matched_cost': None,
-            'realized_pnl': None,
-            'pnl_pct': None,
-            'is_final': False,
-        }
-    )
-
-
-def _append_sell_leg(
-    cycle: Dict[str, Any],
-    txn: Any,
-    d: Optional[date],
-    shares: int,
-    amount_cents: int,
-    matched_shares: int,
-    matched_cost_cents: int,
-    *,
-    is_final: bool,
-) -> None:
-    """记一笔卖出 leg：份额归零叫「清仓」，否则叫「减仓」。
-
-    **该笔盈亏只在全额配对时给数**：`matched_shares < shares`（先卖后买 / 导入缺
-    买入流水）或批次无成本时，这一笔的盈亏算不出来 → `None`，前端显示 `--`。
-    这与周期级 `pnl_known` 同一条纪律（不编造成本），只是粒度落到笔上。
-
-    恒等式：非 partial 周期里 `sum(legs.realized_pnl) == cycle.realized_pnl`。
-    不成立就说明两处摊销口径漂了，是 bug 而不是取整误差。
-    """
-    known = matched_shares >= shares and matched_cost_cents > 0
-    pnl_cents = amount_cents - matched_cost_cents if known else None
-    cycle['legs'].append(
-        {
-            'txn_id': getattr(txn, 'id', None),
-            'date': d.isoformat() if d else None,
-            'txn_type': 'sell',
-            'op': '清仓' if is_final else '减仓',
-            'asset_type': getattr(txn, 'asset_type', None),
-            'shares': Money.min_unit_to_shares(shares),
-            'price': _price_yuan(txn, shares, amount_cents),
-            'amount': _yuan(amount_cents),
-            'fee': _yuan(int(getattr(txn, 'fee', None) or 0)),
-            'matched_cost': _yuan(matched_cost_cents) if known else None,
-            'realized_pnl': _yuan(pnl_cents),
-            'pnl_pct': (
-                round(pnl_cents / matched_cost_cents * 100, 2)
-                if pnl_cents is not None and matched_cost_cents > 0
-                else None
-            ),
-            'is_final': is_final,
-        }
-    )
 
 
 def _aggregate(
@@ -268,7 +183,7 @@ def _aggregate(
         key=lambda t: txn_day(t) or date.min,
     )
 
-    queues: Dict[str, List[Dict[str, Any]]] = {}  # group → FIFO 批次 [{'date','shares','cost'}]
+    queues: Dict[str, List[Dict[str, Any]]] = {}  # group → FIFO 批次 [{'date','shares','cost','fee'}]
     cycles: Dict[str, List[Dict[str, Any]]] = {}  # group → 已关闭周期
     open_cycle: Dict[str, Optional[Dict[str, Any]]] = {}  # group → 进行中周期
     unmatched_sells = 0
@@ -290,6 +205,7 @@ def _aggregate(
         if txn_type in _BUY_LOT_TYPES:
             shares = int(getattr(txn, 'quantity', None) or 0)
             amount = int(getattr(txn, 'amount', None) or 0)
+            fee = int(getattr(txn, 'fee', None) or 0)
             if shares <= 0:
                 continue  # qty=0 的“买入”（异常/导入噪声）：不占份额、不开周期
             if cycle is None:
@@ -302,13 +218,15 @@ def _aggregate(
             cycle['buy_count'] += 1
             cycle['trade_count'] += 1
             cycle['total_buy_cents'] += amount
+            track_buy(cycle, amount, fee)
             # 展示名取最近一次非空写（流水快照可能比开周期时更完整）
             cycle['name'] = getattr(txn, 'position_name', None) or cycle['name']
             cycle['symbol'] = getattr(txn, 'symbol', None) or cycle['symbol']
             cycle.setdefault('ledger_ids', set()).add(getattr(txn, 'ledger_id', None))
-            queues.setdefault(key, []).append({'date': d, 'shares': shares, 'cost': amount})
+            # 批次带 fee：卖出时按份额摊销进配对成本（D191），否则买入费永远进不了盈亏
+            queues.setdefault(key, []).append({'date': d, 'shares': shares, 'cost': amount, 'fee': fee})
             if include_legs:
-                _append_buy_leg(cycle, txn, d, shares, amount)
+                append_buy_leg(cycle, txn, d, shares, amount)
             continue
 
         if txn_type != _SELL_TYPE:
@@ -328,36 +246,21 @@ def _aggregate(
         cycle['sell_count'] += 1
         cycle['trade_count'] += 1
         sell_cents = int(getattr(txn, 'amount', None) or 0)
+        sell_fee = int(getattr(txn, 'fee', None) or 0)
         cycle['total_sell_cents'] += sell_cents
+        cycle['sell_fee_cents'] += sell_fee
+        track_sell(cycle, sell_cents, sell_fee)
         cycle['name'] = getattr(txn, 'position_name', None) or cycle['name']
         cycle['symbol'] = getattr(txn, 'symbol', None) or cycle['symbol']
         cycle.setdefault('ledger_ids', set()).add(getattr(txn, 'ledger_id', None))
 
         queue = queues.setdefault(key, [])
-        matched = 0
-        cost = 0
-        days_weighted = 0
-        fully_matched = True
-        while matched < sell_shares and queue:
-            lot = queue[0]
-            take = min(sell_shares - matched, lot['shares'])
-            if lot['date'] is not None and d is not None:
-                days_weighted += take * max((d - lot['date']).days, 0)
-            if lot['shares'] > 0 and lot['cost'] > 0:
-                # 成本按份额摊销，批次剩余成本同步扣减（behavior 同款，防重复摊销）
-                take_cost = lot['cost'] * take // lot['shares']
-                cost += take_cost
-                lot['cost'] -= take_cost
-            else:
-                fully_matched = False  # 批次无成本信息 → 盈亏不可算
-            matched += take
-            lot['shares'] -= take
-            if lot['shares'] == 0:
-                queue.pop(0)
+        matched, cost, buy_fee, days_weighted, fully_matched = match_sell(queue, sell_shares, d)
 
         cycle['weighted_days'] += days_weighted
         cycle['matched_shares'] += matched
         cycle['matched_cost_cents'] += cost
+        cycle['matched_buy_fee_cents'] += buy_fee
         if matched < sell_shares or not fully_matched:
             cycle['partial'] = True
 
@@ -365,13 +268,18 @@ def _aggregate(
         # 否则末笔卖出永远标不成「清仓」
         is_final = not queue
         if include_legs:
-            _append_sell_leg(cycle, txn, d, sell_shares, sell_cents, matched, cost, is_final=is_final)
+            append_sell_leg(cycle, txn, d, sell_shares, sell_cents, matched, cost, buy_fee, is_final=is_final)
 
         if is_final:
-            # 份额归零 → 周期关闭。盈亏 = 本轮全部卖出回款 − 本轮全部配对成本
+            # 份额归零 → 周期关闭。盈亏 = (本轮全部卖出回款 − 卖出费) − (配对成本 + 摊入买入费)
             # （非 partial 周期下每笔 sell 均全额配对，故总额口径与逐笔累计等价）
             if not cycle['partial']:
-                cycle['realized_pnl_cents'] = cycle['total_sell_cents'] - cycle['matched_cost_cents']
+                cycle['realized_pnl_cents'] = settle_pnl_cents(
+                    cycle['total_sell_cents'],
+                    cycle['sell_fee_cents'],
+                    cycle['matched_cost_cents'],
+                    cycle['matched_buy_fee_cents'],
+                )
             cycle['last_sell_date'] = d
             cycles.setdefault(key, []).append(cycle)
             open_cycle[key] = None
@@ -414,8 +322,10 @@ def _export_cycle(
     if c['partial']:
         realized_cents: Optional[int] = None
     elif is_open:
-        # 与关闭时的口径同一条公式（回款 − 配对成本），只是队列里还有份额
-        realized_cents = c['total_sell_cents'] - c['matched_cost_cents']
+        # 与关闭时的口径同一条公式（回款 − 卖出费 − 配对成本 − 摊入买入费），只是队列里还有份额
+        realized_cents = settle_pnl_cents(
+            c['total_sell_cents'], c['sell_fee_cents'], c['matched_cost_cents'], c['matched_buy_fee_cents']
+        )
     else:
         realized_cents = c['realized_pnl_cents']
 
@@ -431,16 +341,13 @@ def _export_cycle(
         'buy_count': c['buy_count'],
         'sell_count': c['sell_count'],
         'trade_count': c['trade_count'],
-        'total_buy_amount': _yuan(c['total_buy_cents']),
-        'total_sell_amount': _yuan(c['total_sell_cents']),
-        'realized_pnl': _yuan(realized_cents),
-        'pnl_pct': (
-            round(realized_cents / c['matched_cost_cents'] * 100, 2)
-            if realized_cents is not None and c['matched_cost_cents'] > 0
-            else None
-        ),
+        'total_buy_amount': yuan(c['total_buy_cents']),
+        'total_sell_amount': yuan(c['total_sell_cents']),
+        'realized_pnl': yuan(realized_cents),
+        # 分母是峰值净投入本金，不是「本轮全部买入额」——卖后回买的本金不重复计入（D191）
+        'pnl_pct': pnl_pct(realized_cents, c),
         'avg_holding_days': (round(c['weighted_days'] / c['matched_shares'], 1) if c['matched_shares'] > 0 else None),
-        'dividend_total': _yuan(c['dividend_cents']) if c['dividend_cents'] else None,
+        'dividend_total': yuan(c['dividend_cents']) if c['dividend_cents'] else None,
         'ledger_ids': sorted(filter(None, c.get('ledger_ids', ()))),  # 中间字段，见 cleared_cycle_ledgers
         'pnl_known': realized_cents is not None,
         'is_open': is_open,
