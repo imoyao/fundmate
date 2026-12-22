@@ -144,6 +144,7 @@ const syncTitle = computed(() => {
         :content="syncTitle"
         placement="top"
         effect="light"
+        :trigger="['hover', 'focus']"
       >
         <span class="ledger-sync-chip" tabindex="0">
           {{ ledger.sync_link.provider_name || "上游同步" }}
