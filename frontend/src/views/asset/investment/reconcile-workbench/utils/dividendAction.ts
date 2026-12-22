@@ -24,12 +24,23 @@ export const DIVIDEND_ACTION_LABELS: Record<DividendActionKey, string> = {
   undo: "撤销上次重算"
 };
 
+/** 需人工核对的分红项没有可补的买入流水，轨迹入口改名为查看流水 */
+export function dividendActionLabel(
+  row: DividendEvidenceItem,
+  key: DividendActionKey
+): string {
+  if (key === "goTrail" && row.remedy.action === "manual_review") {
+    return "查看分红流水";
+  }
+  return DIVIDEND_ACTION_LABELS[key];
+}
+
 /**
  * 分红证据项的动作列表（顺序即按钮顺序，首项为主按钮）。
  *
- * - 「去补买入流水」恒在：这是根因解法，缺买入流水的必须先补；
- * - 「重算」只在 `recomputable`（已有买入证据、分红早于买入）——缺买入流水的重算
- *   会被后端闸门拒；
+ * - 轨迹入口恒在：缺买入流水的写「去补买入流水」，需人工核对的写「查看分红流水」；
+ * - 「重算」只在 `recomputable`（已有买入证据、分红早于买入且存在自动现金分红）
+ *   ——缺买入流水或没有可清流水的重算会被后端闸门拒/空转；
  * - 「撤销」只在本次会话重算过（有 log id，由队列项 `undoable` 带入）。
  */
 export function dividendActionsOf(

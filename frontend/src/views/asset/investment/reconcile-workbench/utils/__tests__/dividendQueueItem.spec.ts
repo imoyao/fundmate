@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import type { DividendEvidenceItem } from "@/api/reconciliation";
 import { buildReconQueue, type ReconQueueSource } from "../reconQueue";
 import { reconItemAsset, reconTrailQuery } from "../reconDrawer";
+import { dividendActionLabel, dividendActionsOf } from "../dividendAction";
 
 function evidence(
   over: Partial<DividendEvidenceItem> = {}
@@ -70,6 +71,24 @@ describe("分红证据并入待办队列", () => {
     expect(a.actionLabel).toBe("重算分红");
     expect(b.task).toBe("supplement");
     expect(b.actionLabel).toBe("补买入流水");
+  });
+
+  it("无自动现金分红早于买入 → manual_review，不提供空转的重算按钮", () => {
+    const row = evidence({
+      position_id: 3,
+      reason: "dividend_before_buy_manual",
+      recomputable: false,
+      remedy: { action: "manual_review", hint: "请人工核对" }
+    });
+    const item = buildReconQueue(source([row])).find(
+      i => i.id === "dividend-3"
+    )!;
+    expect(item.task).toBe("repair");
+    expect(item.actionLabel).toBe("核对分红流水");
+    expect(item.summary).toContain("人工核对");
+    expect(item.stateReason).toContain("手工核对");
+    expect(dividendActionsOf(row, false)).toEqual(["goTrail"]);
+    expect(dividendActionLabel(row, "goTrail")).toBe("查看分红流水");
   });
 
   it("来源标签覆盖为「分红记账证据」，不是 E 域默认「分红扣税」", () => {

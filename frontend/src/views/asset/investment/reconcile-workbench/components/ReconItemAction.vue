@@ -120,8 +120,8 @@ import {
 } from "../utils/discAction";
 import { decideDanglingAction } from "../utils/danglingRefEnrichScope";
 import {
+  dividendActionLabel,
   dividendActionsOf,
-  DIVIDEND_ACTION_LABELS,
   type DividendActionKey
 } from "../utils/dividendAction";
 import { runUnownedPrimary } from "../composables/useUnownedReattach";
@@ -313,7 +313,7 @@ const actions = computed(() => {
     case "dividend": {
       const row = (item.payload as { row: DividendEvidenceItem }).row;
       return dividendActionsOf(row, !!item.undoable).map(key => ({
-        label: DIVIDEND_ACTION_LABELS[key],
+        label: dividendActionLabel(row, key),
         run: () => emit("dividendAction", key, row)
       }));
     }

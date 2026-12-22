@@ -1661,11 +1661,14 @@ export interface DividendEvidenceItem {
   first_dividend_date: string;
   /** 首笔带份额买入日；no_buy_flow 时为 null */
   first_buy_date: string | null;
-  /** no_buy_flow（含只有卖出）/ dividend_before_buy */
-  reason: "no_buy_flow" | "dividend_before_buy";
-  /** 已有买入、可重算（no_buy_flow 必须先补流水） */
+  /** no_buy_flow（含只有卖出）/ dividend_before_buy / dividend_before_buy_manual */
+  reason: "no_buy_flow" | "dividend_before_buy" | "dividend_before_buy_manual";
+  /** 已有买入且存在自动现金分红、可重算（no_buy_flow 必须先补流水） */
   recomputable: boolean;
-  remedy: { action: "add_buy_flow" | "recompute"; hint: string };
+  remedy: {
+    action: "add_buy_flow" | "recompute" | "manual_review";
+    hint: string;
+  };
 }
 
 /** `GET /api/reconciliation/dividend-buy-evidence/` 的 data 信封 */
