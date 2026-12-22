@@ -3,12 +3,15 @@ import { computed, toRef } from "vue";
 import VChart from "vue-echarts";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
-import SegmentedControl from "@/components/SegmentedControl/index.vue";
-import { TREND_VIEW_OPTIONS } from "./trendViewMetrics";
+import TrendSectionControls from "./trendSection/TrendSectionControls.vue";
 import ProductProfitPanel from "./ProductProfitPanel.vue";
 import { useProductTrend } from "../composables/useProductTrend";
 import { useManagerTenure } from "../composables/useManagerTenure";
 import { buildTrendChartOption } from "./trendChartOption";
+import {
+  markersSubToggleDisabledReason,
+  viewToggleDisabledReason
+} from "./trendControlsMetrics";
 
 /**
  * 详情页「走势」区块（#1967 · 设计 §5 B 区块）。
@@ -120,13 +123,13 @@ const {
   switchToLineView,
   basis,
   basisOptions,
-  canToggleView,
   showMarkers,
   unifiedSize,
   showHistoryRounds,
   hasHistoryRounds,
   hasMarkers,
   markersActive,
+  hasDecisionPoints,
   tradesHiddenByView,
   markersHint,
   hasTrades,
@@ -147,6 +150,23 @@ const {
   hasPosition: toRef(props, "hasPosition"),
   assetType: toRef(props, "assetType")
 });
+
+/**
+ * 工具栏的置灰原因（#2171 后续：位置稳定化）。
+ *
+ * 两个原因都**只依赖当前态的可解释部分**（口径 / 母开关），不参与「是否渲染」——
+ * 渲染判据看能力（`isCandle` / `hasDecisionPoints` / `hasHistoryRounds` / `hasTenure`），
+ * 所以调用时这些控件的位置一直不动。判定口径在 `trendControlsMetrics.ts`（含单测）。
+ */
+const viewDisabledReason = computed(() =>
+  viewToggleDisabledReason({
+    candleCapable: isCandle.value,
+    basis: basis.value
+  })
+);
+const subToggleReason = computed(() =>
+  markersSubToggleDisabledReason({ showMarkers: showMarkers.value })
+);
 
 // 经理任期色带（#3719）：按需拉任期段，按净值图日期轴生成 markArea。
 // 拉取/判定失败静默降级，主曲线不受影响。
@@ -183,67 +203,34 @@ const chartOption = computed(() =>
 <template>
   <CardBlock v-if="!noSeries" class="trend-section">
     <SectionHeader title="走势">
+      <!-- 工具栏已拆到 TrendSectionControls（#2171 后续）：那边按**能力**渲染、
+            当前态不可用时置灰而非隐藏，保证「点一下整排按钮就乱跑」不再发生。
+            判据与对照表见该组件头注释与 `trendControlsMetrics.ts`。 -->
       <template #action>
-        <!-- ⚠️ 必须自己套一层 flex-wrap 容器（#2039）：SectionHeader 的 action 槽会随窄容器
-             收缩，但**只有调用方内层是可折行容器时才会折行**——否则多枚控件直接溢出卡片、
-             叠到左侧 ⓘ 上。本区现在是「区间 + 视图 + 3 个复选框」共 5 枚，必须折行。 -->
-        <div class="trend-section__actions">
-          <SegmentedControl
-            :model-value="range"
-            :options="rangeOptions"
-            size="small"
-            ariaLabel="切换走势区间"
-            @update:model-value="pickRange"
-          />
-          <!-- 口径切换（#2454）：净值/价格 vs 业绩（区间累计收益率）。场内外都给——
-               「现在多少钱」与「这段时间赚了多少」是两个问题，后者由业绩线答。
-               与视图切换**正交**：口径决定 y 轴画什么，视图决定用什么画。 -->
-          <SegmentedControl
-            v-model="basis"
-            :options="basisOptions"
-            size="small"
-            ariaLabel="切换走势口径"
-          />
-          <!-- 场内视图切换（#2171 后续）：K 线 / 折线。折线视图让买卖点与成本线能叠上来
-               （它们都是「元/股」日序列，只能与折线同轴）；场外只有一条线，不显示该切换器。
-               **业绩口径下同样隐藏**（canToggleView 已含 basis 判定）——K 线没有收益率
-               画法，留一个点了没反应的选项是假可操作性（#2453 同款纪律）。 -->
-          <SegmentedControl
-            v-if="canToggleView"
-            v-model="candleView"
-            :options="TREND_VIEW_OPTIONS"
-            size="small"
-            ariaLabel="切换走势视图"
-          />
-          <!-- 买卖点 / 成本线开关（#2171）：有交易点才可开；关掉后只剩曲线。
-               默认开——「我买在了哪」是买方核心诉求；信息过载的用户可自行关闭。 -->
-          <el-checkbox v-if="hasMarkers" v-model="showMarkers" size="small">
-            买卖点
-          </el-checkbox>
-          <!-- 统一大小（#2171 §4.2）：默认关 = 弱金额权重（看得出大额买入）；
-               只想看「我在哪买过」的用户打开它，曲线立刻安静下来。 -->
-          <el-checkbox
-            v-if="hasMarkers && showMarkers"
-            v-model="unifiedSize"
-            size="small"
-          >
-            统一大小
-          </el-checkbox>
-          <!-- 历轮买卖（#2171 P1）：仅清仓后重建仓的用户可见。关掉只看最近一轮——
-               旧轮次的点会让「现在的成本线」难以认读。 -->
-          <el-checkbox
-            v-if="hasHistoryRounds && showMarkers"
-            v-model="showHistoryRounds"
-            size="small"
-          >
-            历轮
-          </el-checkbox>
-          <!-- 经理任期色带（#3719）：仅基金有任期数据时可见；关掉只剩净值曲线。
-               有任期数据才渲染，避免给无数据的标的留一个点了没反应的开关。 -->
-          <el-checkbox v-if="hasTenure" v-model="showTenure" size="small">
-            经理任期
-          </el-checkbox>
-        </div>
+        <TrendSectionControls
+          :range="range"
+          :range-options="rangeOptions"
+          :basis="basis"
+          :basis-options="basisOptions"
+          :candle-view="candleView"
+          :view-toggle-visible="isCandle"
+          :view-disabled-reason="viewDisabledReason"
+          :show-markers="showMarkers"
+          :sub-toggle-reason="subToggleReason"
+          :unified-size="unifiedSize"
+          :show-history-rounds="showHistoryRounds"
+          :has-history-rounds="hasHistoryRounds"
+          :show-tenure="showTenure"
+          :has-tenure="hasTenure"
+          :has-decision-points="hasDecisionPoints"
+          @pick-range="pickRange"
+          @update:basis="basis = $event"
+          @update:candle-view="candleView = $event"
+          @update:show-markers="showMarkers = $event"
+          @update:unified-size="unifiedSize = $event"
+          @update:show-history-rounds="showHistoryRounds = $event"
+          @update:show-tenure="showTenure = $event"
+        />
       </template>
     </SectionHeader>
 
@@ -384,16 +371,5 @@ const chartOption = computed(() =>
   height: 12px;
   border-radius: 2px;
   opacity: 0.5;
-}
-
-/* action 槽的内层容器：**必须可折行**（#2039）。SectionHeader 的槽会收缩，但只有在
-   调用方内层 `flex-wrap: wrap` 时才折行——否则区间/视图/复选框一排直接溢出卡片。
-   `justify-content: flex-end` 让折行后仍贴右对齐，宽屏下与折行前逐像素一致。 */
-.trend-section__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2, 8px);
-  align-items: center;
-  justify-content: flex-end;
 }
 </style>
