@@ -5,11 +5,15 @@ import {
   annualBarHeight,
   bestReturnClass,
   bestReturnValueColor,
+  connectPath,
   fundsTruncated,
   hasTenureData,
+  percentText,
+  rankText,
   ratePercentText,
   representativeAnnualizedText,
   rateValueColor,
+  signedPercentText,
   styleIsKey,
   styleTierClass,
   tenureCaption,
@@ -211,5 +215,36 @@ describe("代表作口径（#1864）：文案只进问号悬停，不进页面�
     expect(representativeAnnualizedText(null)).toBeUndefined();
     expect(representativeAnnualizedText(undefined)).toBeUndefined();
     expect(representativeAnnualizedText(NaN)).toBeUndefined();
+  });
+});
+
+describe("经理评分 / 画像格式化（2026-12-22）", () => {
+  it("percentText 已是百分数口径，不再 ×100", () => {
+    expect(percentText(43.72)).toBe("43.72%");
+    expect(percentText(99)).toBe("99.00%");
+    expect(percentText(null)).toBe("—");
+    expect(percentText(undefined)).toBe("—");
+    expect(percentText(NaN)).toBe("—");
+  });
+
+  it("signedPercentText 正数带 +、负数带 -、缺失给 —", () => {
+    expect(signedPercentText(6.0094)).toBe("+6.01%");
+    expect(signedPercentText(-27.0976)).toBe("-27.10%");
+    expect(signedPercentText(0)).toBe("0.00%");
+    expect(signedPercentText(null)).toBe("—");
+  });
+
+  it("rankText 缺任一给 undefined（不渲染占位）", () => {
+    expect(rankText(1081, 1884)).toBe("1081 / 1884");
+    expect(rankText(null, 1884)).toBeUndefined();
+    expect(rankText(1081, null)).toBeUndefined();
+    expect(rankText(undefined, undefined)).toBeUndefined();
+  });
+
+  it("connectPath 带 provider 深链到数据连接页那张卡", () => {
+    expect(connectPath("htbr")).toBe("/settings/mcp-connections?provider=htbr");
+    expect(connectPath("ttfund")).toBe(
+      "/settings/mcp-connections?provider=ttfund"
+    );
   });
 });

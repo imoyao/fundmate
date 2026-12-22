@@ -45,3 +45,15 @@ export function formatHealthFlags(flags: string[] | null | undefined): string {
   if (!Array.isArray(flags) || flags.length === 0) return "暂无健康度数据";
   return flags.join(" · ");
 }
+
+/**
+ * 华泰经理评分摘要（本地持久化快照，已存百分数口径 0~100）。
+ * 无评分给「—」，不拿 0 冒充；只在用户访问过该经理详情页并拉过评分时才有值。
+ */
+export function formatScorePercentile(
+  score: { overall_percent?: number | null } | null | undefined
+): string {
+  const v = score?.overall_percent;
+  if (typeof v !== "number" || !Number.isFinite(v)) return "—";
+  return `综合 ${v.toFixed(1)}%`;
+}

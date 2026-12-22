@@ -12,6 +12,7 @@ import ManagerFundList from "./mgrSection/ManagerFundList.vue";
 import ManagerHoldings from "./mgrSection/ManagerHoldings.vue";
 import ManagerIdentity from "./mgrSection/ManagerIdentity.vue";
 import ManagerRepresentative from "./mgrSection/ManagerRepresentative.vue";
+import ManagerScore from "./mgrSection/ManagerScore.vue";
 
 /**
  * 详情页「基金经理」区块（#1970 · 设计 §6 品类矩阵，#1970 扩展改版）。
@@ -110,6 +111,10 @@ watch(() => props.mgrCode, load, { immediate: true });
         :profile="profile"
         :style-labels="holdings?.style_labels ?? []"
       />
+      <!-- 经理评分 / 画像（2026-12-22）：独立取数（GET /api/products/manager-score/），
+           走用户自己的华泰 / 天天基金通道；未连接降级为连接引导，接口失败整块不渲染，
+           不阻塞上方档案与下方任职基金 / 重仓。 -->
+      <ManagerScore :mgr-code="props.mgrCode" />
       <ManagerRepresentative :representative="profile.representative ?? null" />
       <ManagerFundList :profile="profile" />
       <ManagerHoldings :holdings="holdings" :failed="holdingsFailed" />

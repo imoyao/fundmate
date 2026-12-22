@@ -6,7 +6,8 @@ import {
   LineChart,
   SankeyChart,
   CandlestickChart,
-  ScatterChart
+  ScatterChart,
+  RadarChart
 } from "echarts/charts";
 import { CanvasRenderer } from "echarts/renderers";
 import {
@@ -16,7 +17,8 @@ import {
   TooltipComponent,
   TitleComponent,
   MarkLineComponent,
-  MarkAreaComponent
+  MarkAreaComponent,
+  RadarComponent
 } from "echarts/components";
 
 const { use } = echarts;
@@ -35,6 +37,7 @@ const { use } = echarts;
 //   scatter ×2（详情页走势买卖点）        → ScatterChart（本次补）
 //   markLine ×3（走势清仓轮次 / 累计收益面板 / 探市温度图）→ MarkLineComponent（本次补）
 //   markArea ×1（#3719 详情页净值图经理任期色带）        → MarkAreaComponent（本次补）
+//   radar ×1（2026-12-22 经理详情页「经理评分」7 轴雷达图）→ RadarChart + RadarComponent（本次补）
 //
 // 移除：SVGRenderer, PolarComponent, ToolboxComponent, DataZoomComponent, VisualMapComponent
 // 保留 TitleComponent：welcome/index.vue 资产分布饼图空状态用 title 显示「暂无资产数据」，
@@ -46,6 +49,7 @@ use([
   SankeyChart,
   CandlestickChart,
   ScatterChart,
+  RadarChart,
   CanvasRenderer,
   GridComponent,
   LegendComponent,
@@ -53,7 +57,8 @@ use([
   TooltipComponent,
   TitleComponent,
   MarkLineComponent,
-  MarkAreaComponent
+  MarkAreaComponent,
+  RadarComponent
 ]);
 
 /**

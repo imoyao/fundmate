@@ -167,6 +167,42 @@ def _parse_health_flags(raw: object) -> List[str]:
     return [str(item) for item in value] if isinstance(value, list) else []
 
 
+def _score_badges(db: Session, mgr_ids: List[int]) -> Dict[int, Dict[str, Any]]:
+    """读本地已持久化的华泰经理评分（只读，零外部请求）；没有评分不造数。
+
+    黑马候选池是**季度**刷新，与经理评分「持久化、不过期」的节奏匹配，故可接入；
+    而基金池优选 13 榜是**每日**快照，不接评分（每天重拉会烧用户额度，见
+    docs/working-notes/manager-score-2026-12-22.md）。
+    评分只在用户连接华泰且访问过该经理详情页时才会落库，故大多数候选没有评分 → 缺席。
+    """
+    from app.domains.funds.models import Manager, ManagerScore
+
+    if not mgr_ids:
+        return {}
+    code_by_id = dict(db.query(Manager.id, Manager.mgr_code).filter(Manager.id.in_(mgr_ids)).all())
+    codes = [code for code in code_by_id.values() if code]
+    if not codes:
+        return {}
+    rows = (
+        db.query(ManagerScore)
+        .filter(ManagerScore.provider == 'htbr', ManagerScore.mgr_code.in_(codes))
+        .all()
+    )
+    badge_by_code: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        payload = row.payload_json if isinstance(row.payload_json, dict) else {}
+        dims = payload.get('dimensions') if isinstance(payload.get('dimensions'), list) else []
+        overall = next((d for d in dims if isinstance(d, dict) and d.get('key') == 'overall'), None)
+        if not overall or overall.get('percent') is None:
+            continue
+        badge_by_code[row.mgr_code] = {
+            'provider': 'htbr',
+            'overall_percent': overall['percent'],
+            'as_of': row.as_of,
+        }
+    return {mgr_id: badge_by_code[code] for mgr_id, code in code_by_id.items() if code in badge_by_code}
+
+
 def resolve_blackhorse_candidates(db: Session, today: Optional[date] = None) -> Dict[str, Any]:
     """只读 ``MAX(as_of)`` 那批候选快照；无数据返回「暂无候选」语义，不造 0。
 
@@ -188,6 +224,7 @@ def resolve_blackhorse_candidates(db: Session, today: Optional[date] = None) -> 
         .limit(MAX_DISPLAY)
         .all()
     )
+    badges = _score_badges(db, [row.mgr_id for row in rows])
     candidates = [
         {
             'manager_name': row.manager_name,
@@ -196,6 +233,8 @@ def resolve_blackhorse_candidates(db: Session, today: Optional[date] = None) -> 
             'median_annualized_return': row.median_annualized_return,
             'tenure_count': row.tenure_count,
             'passed_tenure_ratio': getattr(row, 'passed_tenure_ratio', None),
+            # 华泰经理评分（本地持久化快照，只读；无评分时为 None，前端显示「—」）
+            'score': badges.get(row.mgr_id),
             'representative': {
                 'fund_code': row.representative_fund_code,
                 'fund_name': row.representative_fund_name,

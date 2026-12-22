@@ -19,6 +19,15 @@ export interface BlackhorseRepresentative {
   health_flags: string[];
 }
 
+/** 华泰经理评分摘要（本地持久化快照；该经理未被评分时为 null，不造 0） */
+export interface BlackhorseScoreBadge {
+  provider: "htbr";
+  /** 综合评分同类百分位（0~100，越高越靠前） */
+  overall_percent: number;
+  /** 评分数据截止日 */
+  as_of: string | null;
+}
+
 export interface BlackhorseCandidate {
   manager_name: string;
   company_name: string;
@@ -30,6 +39,8 @@ export interface BlackhorseCandidate {
   tenure_count: number;
   /** 可比任期中年化达到 8% 的占比；旧快照无此字段时为 null */
   passed_tenure_ratio: number | null;
+  /** 华泰经理评分摘要（只读本地持久化快照；无评分时为 null） */
+  score?: BlackhorseScoreBadge | null;
   representative: BlackhorseRepresentative;
 }
 

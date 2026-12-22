@@ -26,6 +26,7 @@ from app.domains.products.schemas import (
     IndexProfileRequest,
     IndustryProfileRequest,
     ManagerProfileRequest,
+    ManagerScoreRequest,
     ManagerTenureRequest,
     ProAllocationRequest,
     ProductResolveRequest,
@@ -52,6 +53,7 @@ from app.services.index_metrics import build_index_returns, build_index_weights
 from app.services.index_profile import build_index_profile
 from app.services.manager.manager_holdings import build_manager_holdings
 from app.services.manager.manager_profile import build_manager_profile
+from app.services.manager.manager_score import build_manager_score
 from app.services.manager_tenure_overlay import build_manager_tenure_overlay
 from app.services.pro_allocation import build_symbol_pro_allocation
 from app.services.pro_insight import build_symbol_pro_insight
@@ -373,6 +375,33 @@ def manager_holdings():
     with closing(db_f.market_session_factory()()) as db:
         try:
             data = build_manager_holdings(db, query.mgr_code, fund_limit=query.fund_limit)
+        except ValueError as e:
+            abort(400, str(e))
+
+    if data is None:
+        abort(404, f'基金经理不存在：{query.mgr_code}')
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+@bp.get('/manager-score/')
+def manager_score():
+    """基金经理评分 / 画像（详情页「经理评分」区块）：华泰经理评分 + 天天基金画像。
+
+    **数据走用户自己的通道**：已登录且已连接对应 provider（华泰柏瑞 ETF 用户 Key /
+    天天基金扫码登录）才查询，未连接该源返回 ``status='not_connected'``、不发上游请求；
+    未登录同理。不碰平台额度、不串用他人凭据。
+
+    已连接时**本地持久化快照优先**（``manager_score`` 表，不过期、不删除），没有快照或
+    ``refresh=true`` 才按需拉一次并落库；拉取失败保留旧快照。编排、门控、归一化全在
+    ``services/manager/manager_score*``，视图只做入参解析 + 取当前用户 + 组信封。
+    """
+    query: ManagerScoreRequest = parse_query(ManagerScoreRequest)
+    user = getattr(g, 'current_user', None)
+    user_id = getattr(user, 'id', None)
+
+    with closing(db_f.market_session_factory()()) as db:
+        try:
+            data = build_manager_score(db, query.mgr_code, user_id=user_id, refresh=query.refresh)
         except ValueError as e:
             abort(400, str(e))
 
