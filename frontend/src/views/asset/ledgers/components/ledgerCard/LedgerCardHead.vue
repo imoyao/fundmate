@@ -136,7 +136,7 @@ const syncTitle = computed(() => {
           {{ ledger.owner_member_name || "未知成员" }}
         </el-tag>
       </el-tooltip>
-      <!-- 上游同步角标（2026-12-21）：只有**绑过上游账户**的账本才有。
+      <!-- 上游出处标记（2026-12-21）：只有**绑过上游账户**的账本才有。
            文字用上游服务名（「天天基金」）而不是「已连接」——后者是连接器状态，
            不是这本账的事实；把两者混为一谈正是原「外部账户连接」卡的问题。 -->
       <el-tooltip
@@ -145,10 +145,9 @@ const syncTitle = computed(() => {
         placement="top"
         effect="light"
       >
-        <el-tag size="small" type="info" effect="plain" class="ledger-sync-tag">
-          <IconifyIconOffline icon="ep:refresh" class="ledger-sync-tag__icon" />
+        <span class="ledger-sync-chip" tabindex="0">
           {{ ledger.sync_link.provider_name || "上游同步" }}
-        </el-tag>
+        </span>
       </el-tooltip>
       <!-- 温柔提醒角标（#1133 §4）：中性信息色，不红不阻断；hover 提示建议核对 -->
       <el-tooltip
@@ -309,16 +308,29 @@ const syncTitle = computed(() => {
   opacity: 1;
 }
 
-/* 上游同步角标：与归属成员标签同族（info / plain），语义是「这本账的数来自上游」，
-   不是告警，故不用 warning / danger 色。图标与文字间距由 tag 自身排布承担。 */
-.ledger-sync-tag {
+/* 上游出处标记：**安静**的徽章，不是状态胶囊。
+   —— 度量与旁边的 `AssetTypeBadge` light 档对齐（无边框 / 1px 6px / 行高 1.4），
+      背景与文字取 design.md §Badge/Tag 的默认档（`--bg-soft` / `--text-secondary`）：
+      上一版用 `el-tag effect="plain"` ⇒ 24px 高 + 灰描边 + 低对比文字，紧挨着浅底的
+      「股」徽标时读成一个**禁用按钮**（真机截图反馈「ui 太难看」）。
+   —— **不挂图标**：`ep:refresh` 在 13px 下就是一个转圈，会被读成「正在同步」的
+      加载态；出处是文字事实，不需要动作暗示。 */
+.ledger-sync-chip {
   display: inline-flex;
   flex: none;
   align-items: center;
+  padding: 1px 6px;
+  font-size: var(--text-label);
+  line-height: 1.4;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  background: var(--bg-soft);
+  border-radius: var(--radius-pill);
 }
 
-.ledger-sync-tag__icon {
-  font-size: var(--text-label);
+.ledger-sync-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 /* 温柔提醒角标（#1133 §4）：中性信息色（非涨跌色 / 非危险红），轻量、不制造心理压力 */
