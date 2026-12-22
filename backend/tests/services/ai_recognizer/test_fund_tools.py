@@ -133,6 +133,7 @@ def test_fund_tools_registered_in_both_places():
         'get_fund_holdings',
         'get_fund_style',
         'get_manager_tenure_returns',
+        'get_fund_diagnosis',
     }
 
 

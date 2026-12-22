@@ -305,3 +305,66 @@ export function getFundCompare(params: {
     { params }
   );
 }
+
+/** 组合同源集中（#1943 P0）：同一基金经理 / 同一管理人合计权重。 */
+export interface SourceConcentrationFund {
+  fund_code: string;
+  fund_name: string | null;
+  weight_pct: number | null;
+}
+
+export type SourceConcentrationLevel = "red" | "yellow" | "ok" | "unknown";
+
+export interface SourceConcentrationGroup {
+  group_id: string;
+  name: string;
+  exposure_pct: number;
+  market_value_cents: number;
+  fund_count: number;
+  funds: SourceConcentrationFund[];
+  level: SourceConcentrationLevel;
+  label: string;
+}
+
+export interface SourceConcentrationBlock {
+  available: boolean;
+  reason: string | null;
+  source: string | null;
+  as_of: string | null;
+  age_note: string | null;
+  thresholds: { red_pct: number; yellow_pct: number; min_funds: number };
+  groups: SourceConcentrationGroup[];
+  warnings: SourceConcentrationGroup[];
+  max_exposure_pct: number | null;
+  group_count: number;
+  coverage_pct: number | null;
+}
+
+export interface PortfolioSourceConcentrationData {
+  as_of: string;
+  disclaimer: string;
+  degraded: boolean;
+  total_market_value_cents: number;
+  fund_count: number;
+  coverage: {
+    with_market_meta?: number;
+    with_manager?: number;
+    with_company?: number;
+    manager_weight_pct?: number | null;
+    company_weight_pct?: number | null;
+  };
+  manager_concentration: SourceConcentrationBlock;
+  company_concentration: SourceConcentrationBlock;
+  caveats: string[];
+}
+
+export function getPortfolioSourceConcentration(params?: {
+  ledger_id?: number;
+  portfolio_id?: number;
+}) {
+  return http.request<ApiResponse<PortfolioSourceConcentrationData>>(
+    "get",
+    "/api/funds/source-concentration/",
+    { params }
+  );
+}

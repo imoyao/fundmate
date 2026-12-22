@@ -49,6 +49,7 @@ GOLDEN = (
     ('这只基金重仓了什么', 'get_fund_holdings'),
     ('它的风格漂移了吗', 'get_fund_style'),
     ('这只基金历任经理任期收益如何', 'get_manager_tenure_returns'),
+    ('这只基金有什么风险点', 'get_fund_diagnosis'),
     # 语义核验后修正（2026-12-02）：提问无任何「逐持仓」线索，而 list_position_pnl
     # 的描述明确写着「逐持仓（而非组合汇总）」；get_assets_overview 声明返回
     # 「已实现与未实现盈亏」——「总盈亏」的汇总数字归它，不是用例放水。
