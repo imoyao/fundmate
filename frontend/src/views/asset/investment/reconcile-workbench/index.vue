@@ -37,6 +37,13 @@
         @go-import="goTo('/inventory/investment/import')"
       />
 
+      <!-- 最近补建的已清仓持仓（#3962）：关闭结果弹窗后仍可找回操作编号、去账本查看或撤销 -->
+      <DanglingRefSettleClearedHistory
+        :items="settleHistory"
+        :busy-log-id="settleUndoingLogId"
+        @undo="undoSettleClearedHistory"
+      />
+
       <!-- 分红记账证据缺口已并入待办队列（2026-12-21）：按 remedy.action 归到
            「补记缺漏 / 修正数据」，点开抽屉看流水、补流水、重算、撤销。 -->
       <!-- 份额被流水反证已并入待办队列（2026-12-22）：16 只 oversold_cleared 与域 B
@@ -190,6 +197,7 @@ import ReconTrailDrawer from "./components/ReconTrailDrawer.vue";
 import ReconBatchDialog from "./components/ReconBatchDialog.vue";
 import SupplementDialog from "./components/SupplementDialog.vue";
 import DanglingRefFixDialog from "./components/DanglingRefFixDialog.vue";
+import DanglingRefSettleClearedHistory from "./components/DanglingRefSettleClearedHistory.vue";
 import BondConversionPanel from "./components/BondConversionPanel.vue";
 import { taskMeta } from "./constants/reconTasks";
 import type { ReconQueueSource } from "./utils/reconQueue";
@@ -215,6 +223,9 @@ const {
   ghostIgnored,
   taxItems,
   danglingRefs,
+  settleHistory,
+  settleUndoingLogId,
+  undoSettleClearedHistory,
   orphanLedgers,
   shareItems,
   clearShareByBill,
