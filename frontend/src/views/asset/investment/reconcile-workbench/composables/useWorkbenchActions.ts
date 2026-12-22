@@ -48,7 +48,9 @@ export function useWorkbenchActions(
     danglingLoading: domains.danglingLoading.value,
     orphanLedgers: domains.orphanLedgers.value,
     orphanLoading: domains.orphanLoading.value,
-    errors: domains.loadErrors.value
+    errors: domains.loadErrors.value,
+    // 快照态（#3963）：抽屉据此收起写入口，只留只读的来龙去脉
+    writesBlocked: domains.writesBlocked.value
   }));
 
   const activeDetailId = ref<string | null>(null);
@@ -74,11 +76,14 @@ export function useWorkbenchActions(
   const batchItems = computed<QueueItem[]>(() => batchSource.value);
 
   function openSupplement(row: DiscrepancyItem): void {
+    // 快照态闸门：补录 / 修正会写流水与持仓，快照里的数据可能已过期
+    if (domains.guardWrite()) return;
     supplementTarget.value = row;
     supplementVisible.value = true;
   }
 
   function openDanglingFix(group: DanglingRefGroup): void {
+    if (domains.guardWrite()) return;
     danglingFixGroup.value = group;
     danglingFixVisible.value = true;
   }
@@ -129,6 +134,8 @@ export function useWorkbenchActions(
 
   /** 确认处理：全量处理所有 ready 项（不勾选子集） */
   function openBatchAll(): void {
+    // 批量确认会一次性落账：拿过期快照批量提交是这张卡最重的风险，必须先刷完
+    if (domains.guardWrite()) return;
     if (queue.allReadyItems.value.length === 0) return;
     batchSource.value = queue.allReadyItems.value;
     batchVisible.value = true;
@@ -136,6 +143,7 @@ export function useWorkbenchActions(
 
   /** 抽屉里单条孤儿「核对并归入账本」：复用同一枚 ReconBatchDialog，只传这一条 */
   function openOrphanFix(item: QueueItem): void {
+    if (domains.guardWrite()) return;
     batchSource.value = [item];
     batchVisible.value = true;
   }

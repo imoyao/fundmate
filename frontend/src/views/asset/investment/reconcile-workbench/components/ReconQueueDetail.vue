@@ -30,8 +30,9 @@
       <ReconContextPanel :item="drawerItem" />
 
       <!-- ② 投资轨迹（公共 TransactionTable）。recon-symbol-allow：symbol 只作流水查询条件，不渲染成标题。 -->
+      <!-- 快照态（#3963）不渲染轨迹：这一块能就地改 / 删流水 -->
       <ReconInvestmentTrail
-        v-if="trail"
+        v-if="trail && !ctx.writesBlocked"
         :symbol="trail.symbol"
         :ledger-id="trail.ledgerId"
         :product-name="drawerItem?.title"
@@ -50,114 +51,119 @@
         </template>
       </SoftBanner>
 
-      <!-- 单条执行区只给这一条一个动作；域 F 阶段模式由 ReconStagePanel 承载 -->
-      <ReconItemAction
-        v-if="drawerItem && detailDomain !== 'F'"
-        :item="drawerItem"
-        @supplement="emit('supplement', $event)"
-        @recompute="emit('recompute', $event)"
-        @ignore="(row, permanent) => emit('ignore', row, permanent)"
-        @fix-dangling="emit('fixDangling', $event)"
-        @eaccount-cover="emit('eaccountCover', $event)"
-        @eaccount-ignore="emit('eaccountIgnore', $event)"
-        @ghost-ignore="emit('ghostIgnore', $event)"
-        @ghost-undo-ignore="emit('ghostUndoIgnore', $event)"
-        @dividend-action="(key, row) => emit('dividendAction', key, row)"
-        @go-to="emit('goTo', $event)"
-        @fix-orphan="emit('fixOrphan', $event)"
-        @clear-share="emit('clearShare', $event)"
-        @refresh="emit('refresh', $event)"
-      />
-
-      <template v-else>
-        <DomainBDiscTable
-          v-if="detailDomain === 'B'"
-          :items="ctx.bDiscs"
-          :loading="ctx.loading"
+      <!-- 快照态（#3963）：写入口整个收起（不是逐个按钮禁用，否则新加的写按钮会漏网），
+           只留只读的来龙去脉；刷新一结束即恢复。 -->
+      <template v-if="!ctx.writesBlocked">
+        <!-- 单条执行区只给这一条一个动作；域 F 阶段模式由 ReconStagePanel 承载 -->
+        <ReconItemAction
+          v-if="drawerItem && detailDomain !== 'F'"
+          :item="drawerItem"
           @supplement="emit('supplement', $event)"
           @recompute="emit('recompute', $event)"
           @ignore="(row, permanent) => emit('ignore', row, permanent)"
+          @fix-dangling="emit('fixDangling', $event)"
+          @eaccount-cover="emit('eaccountCover', $event)"
+          @eaccount-ignore="emit('eaccountIgnore', $event)"
+          @ghost-ignore="emit('ghostIgnore', $event)"
+          @ghost-undo-ignore="emit('ghostUndoIgnore', $event)"
+          @dividend-action="(key, row) => emit('dividendAction', key, row)"
+          @go-to="emit('goTo', $event)"
+          @fix-orphan="emit('fixOrphan', $event)"
+          @clear-share="emit('clearShare', $event)"
+          @refresh="emit('refresh', $event)"
         />
-        <template v-else-if="detailDomain === 'C'">
-          <div v-if="entry" class="domain-entry">
-            <div class="domain-entry__text">
-              <p class="domain-entry__title">{{ entry.title }}</p>
-              <p class="domain-entry__hint">{{ entry.hint }}</p>
-            </div>
-            <div class="domain-entry__actions">
-              <el-button
-                v-for="(link, i) in entry.links"
-                :key="i"
-                size="small"
-                :type="i === 0 ? 'primary' : 'default'"
-                :plain="i === 0"
-                @click="emit('goTo', link.to)"
-              >
-                {{ link.label }}
-              </el-button>
-            </div>
-          </div>
+
+        <template v-else>
           <DomainBDiscTable
-            :items="ctx.cDiscs"
+            v-if="detailDomain === 'B'"
+            :items="ctx.bDiscs"
             :loading="ctx.loading"
-            empty-text="暂无缺流水的持仓"
             @supplement="emit('supplement', $event)"
             @recompute="emit('recompute', $event)"
             @ignore="(row, permanent) => emit('ignore', row, permanent)"
           />
+          <template v-else-if="detailDomain === 'C'">
+            <div v-if="entry" class="domain-entry">
+              <div class="domain-entry__text">
+                <p class="domain-entry__title">{{ entry.title }}</p>
+                <p class="domain-entry__hint">{{ entry.hint }}</p>
+              </div>
+              <div class="domain-entry__actions">
+                <el-button
+                  v-for="(link, i) in entry.links"
+                  :key="i"
+                  size="small"
+                  :type="i === 0 ? 'primary' : 'default'"
+                  :plain="i === 0"
+                  @click="emit('goTo', link.to)"
+                >
+                  {{ link.label }}
+                </el-button>
+              </div>
+            </div>
+            <DomainBDiscTable
+              :items="ctx.cDiscs"
+              :loading="ctx.loading"
+              empty-text="暂无缺流水的持仓"
+              @supplement="emit('supplement', $event)"
+              @recompute="emit('recompute', $event)"
+              @ignore="(row, permanent) => emit('ignore', row, permanent)"
+            />
+          </template>
+          <EAccountDomainPanel
+            v-else-if="detailDomain === 'A'"
+            :items="ctx.eItems"
+            :loading="ctx.eLoading"
+            :acting="ctx.eActing"
+            @cover="emit('eaccountCover', $event)"
+            @ignore="emit('eaccountIgnore', $event)"
+          />
+          <DomainDGhostTable
+            v-else-if="detailDomain === 'D'"
+            :items="ctx.ghostGroups"
+            :ignored-items="ctx.ghostIgnored"
+            :loading="ctx.ghostLoading"
+            :deleting-id="ctx.ghostDeletingId"
+            :undoing-id="ctx.ghostUndoingId"
+            @ignore="emit('ghostIgnore', $event)"
+            @undo-ignore="emit('ghostUndoIgnore', $event)"
+            @delete-txn="emit('ghostDeleteTxn', $event)"
+          />
+          <DomainEDividendTaxTable
+            v-else-if="detailDomain === 'E'"
+            :items="ctx.taxItems"
+            :total-cents="ctx.taxTotalCents"
+            :pending-count="ctx.taxPendingCount"
+            :deferred-count="ctx.taxDeferredCount"
+            :exempt-count="ctx.taxExemptCount"
+            :loading="ctx.taxLoading"
+            @recorded="emit('refresh', 'tax')"
+          />
+          <ReconStagePanel
+            v-else-if="detailDomain === 'F'"
+            :stage="activeStage"
+            :buckets="stageBuckets"
+            :loading="ctx.danglingLoading"
+            :error="ctx.errors.dangling ?? ''"
+            @update:focus-item="focusItem = $event"
+            @fix-dangling="emit('fixDangling', $event)"
+            @refresh="emit('refresh', $event)"
+            @retry="emit('refresh', 'dangling')"
+          />
+          <DomainGOrphanLedger
+            v-else-if="detailDomain === 'G'"
+            :data="ctx.orphanLedgers"
+            :loading="ctx.orphanLoading"
+            :error="ctx.errors.orphan ?? ''"
+            @submitted="emit('refresh', 'orphan')"
+            @retry="emit('refresh', 'orphan')"
+          />
+          <p v-else class="recon-detail__hint">
+            这条待办的处理入口在下方按钮，选中的来源没有需要展开的记录表。
+          </p>
         </template>
-        <EAccountDomainPanel
-          v-else-if="detailDomain === 'A'"
-          :items="ctx.eItems"
-          :loading="ctx.eLoading"
-          :acting="ctx.eActing"
-          @cover="emit('eaccountCover', $event)"
-          @ignore="emit('eaccountIgnore', $event)"
-        />
-        <DomainDGhostTable
-          v-else-if="detailDomain === 'D'"
-          :items="ctx.ghostGroups"
-          :ignored-items="ctx.ghostIgnored"
-          :loading="ctx.ghostLoading"
-          :deleting-id="ctx.ghostDeletingId"
-          :undoing-id="ctx.ghostUndoingId"
-          @ignore="emit('ghostIgnore', $event)"
-          @undo-ignore="emit('ghostUndoIgnore', $event)"
-          @delete-txn="emit('ghostDeleteTxn', $event)"
-        />
-        <DomainEDividendTaxTable
-          v-else-if="detailDomain === 'E'"
-          :items="ctx.taxItems"
-          :total-cents="ctx.taxTotalCents"
-          :pending-count="ctx.taxPendingCount"
-          :deferred-count="ctx.taxDeferredCount"
-          :exempt-count="ctx.taxExemptCount"
-          :loading="ctx.taxLoading"
-          @recorded="emit('refresh', 'tax')"
-        />
-        <ReconStagePanel
-          v-else-if="detailDomain === 'F'"
-          :stage="activeStage"
-          :buckets="stageBuckets"
-          :loading="ctx.danglingLoading"
-          :error="ctx.errors.dangling ?? ''"
-          @update:focus-item="focusItem = $event"
-          @fix-dangling="emit('fixDangling', $event)"
-          @refresh="emit('refresh', $event)"
-          @retry="emit('refresh', 'dangling')"
-        />
-        <DomainGOrphanLedger
-          v-else-if="detailDomain === 'G'"
-          :data="ctx.orphanLedgers"
-          :loading="ctx.orphanLoading"
-          :error="ctx.errors.orphan ?? ''"
-          @submitted="emit('refresh', 'orphan')"
-          @retry="emit('refresh', 'orphan')"
-        />
-        <p v-else class="recon-detail__hint">
-          这条待办的处理入口在下方按钮，选中的来源没有需要展开的记录表。
-        </p>
       </template>
+      <p v-else class="recon-detail__hint">正在核对最新数据，稍后即可处理。</p>
     </div>
   </el-drawer>
 </template>
@@ -184,6 +190,7 @@ import {
 } from "../utils/danglingRefEnrichScope";
 import {
   DETAIL_ERROR_KEY,
+  detailLoadingOf,
   type ReconDetailContext
 } from "../utils/reconDetail";
 import { reconItemAsset, reconTrailQuery } from "../utils/reconDrawer";
@@ -301,26 +308,15 @@ const errorKey = computed(() =>
 );
 const detailError = computed(() => props.ctx.errors[errorKey.value] ?? "");
 
-/** 各域负责的 loader 键；失败时只重试该域，不整页重跑七个接口 */
-const DOMAIN_LOADING_KEY = {
-  A: "eLoading",
-  B: "loading",
-  C: "loading",
-  D: "ghostLoading",
-  E: "taxLoading",
-  F: "danglingLoading",
-  G: "orphanLoading"
-} as const;
-
-/** 选中单条/单组（drawerItem 存在）时内容已由队列数据驱动，不再盖遮罩 */
-const detailLoading = computed(() => {
-  if (drawerItem.value) return false;
-  if (props.ctx.errors[errorKey.value]) return false;
-  const key = detailDomain.value
-    ? DOMAIN_LOADING_KEY[detailDomain.value]
-    : null;
-  return key ? props.ctx[key] : false;
-});
+/** 遮罩判据在 `utils/reconDetail.detailLoadingOf`（纯函数 + 单测） */
+const detailLoading = computed(() =>
+  detailLoadingOf(
+    props.ctx,
+    detailDomain.value,
+    errorKey.value,
+    Boolean(drawerItem.value)
+  )
+);
 </script>
 
 <style scoped>
