@@ -14,7 +14,6 @@ from typing import Any, Callable, Dict, List, Optional
 from loguru import logger
 from sqlalchemy.orm import Session
 
-from app.core import database  # 晚绑定：属性在调用时解析，勿改成 from-import（#1608）
 from app.core.money import Money
 from app.domains.funds.models import (
     DailyWorth,
@@ -27,6 +26,7 @@ from app.domains.funds.models import (
 from app.domains.positions.models import Position
 from app.domains.transactions.dates import confirm_day_expr, txn_day
 from app.domains.transactions.models import Transaction
+from app.services import fund_nav_persist
 from app.services.adapters.xalpha_adapter import XalphaAdapter, validate_redemption_schedule
 from app.services.fund_advisor_payload import FundAdvisorPayloadMixin
 
@@ -108,26 +108,13 @@ class FundService(FundAdvisorPayloadMixin):
         return Decimal(str(result)) if result is not None else None
 
     @staticmethod
-    def _persist_navs(nav_map: Dict[str, Decimal], target_date: date) -> None:
-        with database.get_session() as db:
-            try:
-                for code, nav_val in nav_map.items():
-                    existing = (
-                        db.query(DailyWorth)
-                        .filter(DailyWorth.fund_code == code, DailyWorth.date == target_date)
-                        .first()
-                    )
-                    if existing:
-                        existing.unit_nav = nav_val
-                        existing.acc_nav = nav_val
-                    else:
-                        db.add(DailyWorth(fund_code=code, date=target_date, unit_nav=nav_val, acc_nav=nav_val))
-                db.commit()
-                logger.info(f'净值持久化成功: {len(nav_map)} 条记录')
-            except Exception:
-                db.rollback()
-                logger.exception('净值持久化失败')
-                raise
+    def _persist_navs(
+        nav_map: Dict[str, Decimal],
+        target_date: date,
+        acc_map: Optional[Dict[str, Optional[Decimal]]] = None,
+    ) -> None:
+        """落库口径见 `services/fund_nav_persist`（累计净值只写真实值，不拿 unit 顶替）。"""
+        fund_nav_persist.persist_navs(nav_map, target_date, acc_map)
 
     @staticmethod
     def get_fund_nav_map(db: Session, symbols: List[str], target_date: date) -> Dict[str, Decimal]:
