@@ -199,3 +199,17 @@ def test_invalid_selection_rejected_and_not_persisted(client):
     assert bad.status_code == 400
     catalog = client.get('/api/agent/models/').get_json()['data']
     assert catalog['selection']['kind'] == 'system'
+
+
+def test_free_stream_preflight_404_refunds_quota(client):
+    """免费档流式请求在流开始前 404（会话不存在）：已消费的额度要退回且不泄漏。"""
+    assert (
+        client.put(
+            '/api/agent/model-selection/', json={'kind': 'openrouter_free', 'model': 'vendor/free-a'}
+        ).status_code
+        == 200
+    )
+    resp = client.post('/api/agent/chat/stream/', json={'message': '你好', 'session_id': 'sess-missing'})
+    assert resp.status_code == 404
+    catalog = client.get('/api/agent/models/').get_json()['data']
+    assert catalog['free_quota']['used'] == 0

@@ -57,7 +57,8 @@
           <SessionHistory
             :active-session-id="sessionId"
             :refresh-token="historyRefreshToken"
-            :busy="pending"
+            :busy-session-ids="busySessionIds"
+            :unread-session-ids="unreadSessionIds"
             @select="switchSession"
             @deleted="onSessionDeleted"
           />
@@ -93,6 +94,15 @@
           <!-- 有对话时消息贴底（justify-content: flex-end）：只有一两轮时消息紧邻
                输入区，而不是悬在页面上半部、与输入框隔着一整屏空白。空态（能力
                目录）不贴底——空态是一屏内容，应当从标题下方开始读。 -->
+          <button
+            v-if="unreadNotice"
+            type="button"
+            class="agent-unread-notice"
+            @click="onUnreadClick(unreadNotice.sessionId)"
+          >
+            《{{ unreadNotice.title }}》有新回答，点击查看
+          </button>
+
           <div
             ref="listRef"
             class="chat-list"
@@ -162,7 +172,8 @@
         v-if="historyOpen"
         :active-session-id="sessionId"
         :refresh-token="historyRefreshToken"
-        :busy="pending"
+        :busy-session-ids="busySessionIds"
+        :unread-session-ids="unreadSessionIds"
         @select="onDrawerSelect"
         @deleted="onSessionDeleted"
       />
@@ -228,7 +239,11 @@ const {
   regenerate,
   lastAssistantId,
   switchSession,
-  resetSession
+  resetSession,
+  unreadSessionIds,
+  unreadNotice,
+  busySessionIds,
+  forgetSession
 } = useAgentChat();
 
 const {
@@ -293,6 +308,12 @@ async function onDrawerSelect(id: string): Promise<void> {
   historyOpen.value = false;
 }
 
+/** 点击未读提示：切回有后台新回答的会话 */
+async function onUnreadClick(id: string): Promise<void> {
+  await switchSession(id);
+  historyOpen.value = false;
+}
+
 /**
  * 删除会话后的回落（2026-11）：删掉的正是**当前正在聊的**那一条时，必须把
  * 消息与 sessionId 一起清掉——否则输入框还挂在一条已不存在的会话上，
@@ -302,6 +323,7 @@ async function onDrawerSelect(id: string): Promise<void> {
  * 唯一要保住的是抽屉的开合——用户常常是「连删几条」，删完被弹回对话页很烦。
  */
 function onSessionDeleted(id: string): void {
+  forgetSession(id);
   if (id !== sessionId.value) return;
   const keepDrawerOpen = historyOpen.value;
   resetSession();
