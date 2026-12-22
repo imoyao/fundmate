@@ -49,6 +49,17 @@ export const ALERT_TYPE_LABELS: Record<WatchlistAlertType, string> = {
   HOLDING_RETURN_DOWN: "持有收益率跌至"
 };
 
+/**
+ * 该品类能不能设提醒（与后端 `services/alerts/quotes._NO_QUOTE_TYPES` 同口径）。
+ *
+ * 经理 / 投顾组合 / 指数没有可比行情 ⇒ 扫描永远算不出触发 ⇒ 后端会 422 拒绝。
+ * 前端提前判一次，是为了**不把「配了永不响」的选项摆出来**（而不是等 422 再报错）。
+ */
+export function supportsAlert(assetType?: string | null): boolean {
+  const type = (assetType ?? "").trim().toLowerCase();
+  return !["manager", "portfolio", "index"].includes(type);
+}
+
 export const ALERT_TYPE_ORDER: WatchlistAlertType[] = [
   "PRICE_UP",
   "PRICE_DOWN",
@@ -450,13 +461,27 @@ export function inactiveRuleSummary(
  */
 export type AlertListFilter = "configured" | "all";
 
-export function isConfiguredRow(row: {
+/**
+ * 「已单独设过提醒」= **这条标的自己有规则行**（`rules.length > 0`）。
+ *
+ * 判据里**不含** `summarizeRules(...)`：后者会把「沿用家庭默认」的幅度类也算成生效，
+ * 于是只要开了家庭默认，500 多只自选全都被判成已设（页头「536 只已单独设过」、
+ * 「已设提醒」筛选器失效、添加预警的候选恒空）。沿用默认的另由 `inheritsFamilyDefault`
+ * 表达——「我盯着它」和「默认口径顺带覆盖到它」是两件事。
+ */
+export function isConfiguredRow(row: { rules: WatchlistAlertRule[] }): boolean {
+  // 停用 / 已触发规则也算「已设提醒」——到价触发后自动停用，不能从列表里消失
+  return row.rules.length > 0;
+}
+
+/** 没有任何自有规则，但有「沿用家庭默认」的规则在生效（与「已设」互斥） */
+export function inheritsFamilyDefault(row: {
   rules: WatchlistAlertRule[];
   effective: AlertEffectiveSummary;
 }): boolean {
-  // 停用 / 已触发规则也算「已设提醒」——到价触发后自动停用，不能从列表里消失
-  return (
-    row.rules.length > 0 || summarizeRules(row.rules, row.effective).length > 0
+  if (isConfiguredRow(row)) return false;
+  return summarizeRules(row.rules, row.effective).some(
+    r => r.source === "family"
   );
 }
 
@@ -785,6 +810,31 @@ export function presetNewRuleCount(
     if (!row) continue;
     for (const rule of template.rules) {
       if (!row.rules.some(r => r.alert_type === rule.alertType)) count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * 某只标的套用模板时**会被跳过**的规则（源 CNB #1877）。
+ *
+ * 用户那句「自定义的规则不该被模板覆盖」成立：`upsertAlert` 是覆盖式写入，
+ * 会把用户自己设的阈值改掉、还清 `last_triggered_at`。故套用模板改为**只补空缺**：
+ * 该标的该类型已有规则（含停用 / 已触发）就跳过。这里算出会被跳过的条数，
+ * 弹窗据此提前告知（「将跳过 N 条你自己设过的规则」）。
+ */
+export function presetSkippedRuleCount(
+  rows: Array<{ item: { key: string }; rules: WatchlistAlertRule[] }>,
+  keys: string[],
+  template: AlertPresetTemplate
+): number {
+  const byKey = new Map(rows.map(row => [row.item.key, row]));
+  let count = 0;
+  for (const key of keys) {
+    const row = byKey.get(key);
+    if (!row) continue;
+    for (const rule of template.rules) {
+      if (row.rules.some(r => r.alert_type === rule.alertType)) count += 1;
     }
   }
   return count;

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, toRef } from "vue";
+import { computed, toRef } from "vue";
 import { useRouter } from "vue-router";
 import DrawerSection from "@/components/ProductDrawer/DrawerSection.vue";
 import type { WatchlistItem } from "@/api/watchlist";
-import AlertSettingsDialog from "../AlertSettingsDialog.vue";
+import { priceInputMeta } from "@/utils/pricePrecision";
+import AlertRuleFields from "@/views/asset/alert-center/components/AlertRuleFields.vue";
 import { useQuickViewAlert } from "./useQuickViewAlert";
 
 /**
@@ -28,18 +29,18 @@ const {
   detail,
   expanded,
   form,
-  precision,
   windowDays,
   latestText,
   highText,
   summaryText,
   toggleExpanded,
-  save,
-  onSettingsSaved
+  save
 } = useQuickViewAlert(toRef(props, "item"), () => !!props.autoExpand);
 
-/** 家庭默认设置弹窗属于本区块的 UI 状态，不进 composable */
-const settingsVisible = ref(false);
+/** 到价输入框精度（与提醒规则页同一口径：场外基金 4 位 / 场内 3 位 / 股票 2 位） */
+const priceMeta = computed(() =>
+  priceInputMeta((props.item?.asset_type ?? "").toString())
+);
 
 /** 无行情的品类（基金经理 / 投顾组合）不提供提醒 */
 const NO_QUOTE_TYPES = ["manager", "portfolio"];
@@ -86,74 +87,22 @@ function goAlertCenter() {
             <span v-if="highText" class="wqa-hint__sub">· {{ highText }}</span>
           </p>
 
-          <div class="wqa-row">
-            <el-switch v-model="form.priceUp.enabled" size="small" />
-            <span class="wqa-row__label">涨到</span>
-            <el-input-number
-              v-model="form.priceUp.value"
-              class="wqa-row__num"
-              size="small"
-              :controls="false"
-              :precision="precision"
-              :min="0"
-              :disabled="!form.priceUp.enabled"
-            />
-            <span class="wqa-row__unit">元</span>
-          </div>
-
-          <div class="wqa-row">
-            <el-switch v-model="form.priceDown.enabled" size="small" />
-            <span class="wqa-row__label">跌到</span>
-            <el-input-number
-              v-model="form.priceDown.value"
-              class="wqa-row__num"
-              size="small"
-              :controls="false"
-              :precision="precision"
-              :min="0"
-              :disabled="!form.priceDown.enabled"
-            />
-            <span class="wqa-row__unit">元</span>
-          </div>
-
-          <div class="wqa-row">
-            <el-switch v-model="form.pct.enabled" size="small" />
-            <span class="wqa-row__label">单日跌幅</span>
-            <el-input-number
-              v-model="form.pct.value"
-              class="wqa-row__num"
-              size="small"
-              :controls="false"
-              :precision="2"
-              :min="0.5"
-              :max="50"
-              :disabled="!form.pct.enabled"
-            />
-            <span class="wqa-row__unit">% 以上</span>
-          </div>
-
-          <div class="wqa-row">
-            <el-switch v-model="form.drawdown.enabled" size="small" />
-            <span class="wqa-row__label">自高点回撤</span>
-            <el-input-number
-              v-model="form.drawdown.value"
-              class="wqa-row__num"
-              size="small"
-              :controls="false"
-              :precision="2"
-              :min="1"
-              :max="90"
-              :disabled="!form.drawdown.enabled"
-            />
-            <span class="wqa-row__unit">% 以上（近 {{ windowDays }} 日）</span>
-          </div>
+          <!-- 字段呈现复用提醒规则页的同一份 `AlertRuleFields`（源 CNB #1877）：
+               此前这里另写一套 el-switch + el-input-number，字段与标签会各自漂。
+               默认设置（家庭默认口径）不在抽屉里改第二遍——它只有一处入口，
+               就是「提醒规则」面板的默认设置卡（`AlertFamilyCard`）。 -->
+          <AlertRuleFields
+            v-model:form="form"
+            :price-meta="priceMeta"
+            :window-days="windowDays"
+            :show-save="false"
+            :saving="saving"
+            @save="save"
+          />
 
           <div class="wqa-foot">
             <el-button text size="small" @click="goAlertCenter"
-              >提醒中心</el-button
-            >
-            <el-button text size="small" @click="settingsVisible = true"
-              >默认设置</el-button
+              >提醒与默认设置</el-button
             >
             <el-button
               size="small"
@@ -170,8 +119,6 @@ function goAlertCenter() {
         </div>
       </template>
     </template>
-
-    <AlertSettingsDialog v-model="settingsVisible" @saved="onSettingsSaved" />
   </DrawerSection>
 </template>
 

@@ -1,7 +1,9 @@
 import {
   fetchIndexReturns,
+  getBondProfile,
   getFundProfile,
   getStockProfile,
+  type BondProfileResult,
   type FundProfileResult,
   type IndexReturnsResult,
   type StockProfileResult
@@ -75,6 +77,11 @@ const indexReturns = memoCache<IndexReturnsResult>(async symbol => {
   return res.data;
 });
 
+const bondProfile = memoCache<BondProfileResult>(async symbol => {
+  const res = await getBondProfile(symbol);
+  return res.data;
+});
+
 /** 基金资料（`fund-profile` 端点）：hero 锚点与基金资料区块共用一次请求 */
 export function fetchFundProfile(code: string): Promise<FundProfileResult> {
   return fundProfile.fetch(code);
@@ -95,9 +102,15 @@ export function fetchIndexReturnsCached(
   return indexReturns.fetch(symbol);
 }
 
-/** 仅测试用：清空全部三类缓存 */
+/** 可转债资料（`bond-profile` 端点）：条款与强赎卡 + 下修历史表共用一次请求（#1875） */
+export function fetchBondProfile(symbol: string): Promise<BondProfileResult> {
+  return bondProfile.fetch(symbol);
+}
+
+/** 仅测试用：清空全部缓存 */
 export function resetProductProfileCaches() {
   fundProfile.reset();
   stockProfile.reset();
   indexReturns.reset();
+  bondProfile.reset();
 }

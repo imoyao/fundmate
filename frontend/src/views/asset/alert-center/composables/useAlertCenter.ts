@@ -2,40 +2,63 @@
  * 提醒中心取数与页面状态（源 CNB #1684）。
  *
  * 四件事分开：① 拉一览（只读，不触发扫描）② 改家庭默认 ③ 改单标的规则
- * ④ 添加预警（选一只不在自选里的标的 → 先入自选再设规则）。
+ * ④ 添加预警（池外标的也能直接设规则；一览里没有行时造合成行进抽屉）。
  * 写动作成功后**重拉一次**（家庭默认改了会影响所有「沿用默认」的标的，前端不复算）。
  */
 import { computed, reactive, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import {
+  applyPresetBatch,
   deleteAlert,
   getAlertHistory,
   getAlertOverview,
   patchAlert,
   updateAlertSettings,
   upsertAlert,
+  type WatchlistAlertEffective,
   type WatchlistAlertHistoryItem,
   type WatchlistAlertOverviewRow,
   type WatchlistAlertQuota,
   type WatchlistAlertType,
   type WatchlistMagnitudeType
 } from "@/api/watchlistAlerts";
+import { targetKey } from "./useAlertTargetPicker";
 import {
   filterAlertRows,
   isConfiguredRow,
+  supportsAlert,
   presetTemplateOf,
   type AlertListFilter,
   type AlertPresetCategory,
-  type AlertPresetRule
+  type AlertPresetRule,
+  type AlertRuleDraft
 } from "../alertCenterModel";
+import { saveAlertDrafts, type AlertSaveResult } from "../alertRuleSave";
 
 /** 提醒配额超限的业务错误码（后端 `quota.ALERT_QUOTA_EXCEEDED_CODE`） */
 const ALERT_QUOTA_EXCEEDED_CODE = 3006;
+
+/** 家庭默认草稿（与 `AlertFamilyCard` 的 `AlertFamilyDraft` 同形状） */
+export interface FamilyDraft {
+  CHANGE_PCT: { is_enabled: boolean; threshold_value: number };
+  CHANGE_UP: { is_enabled: boolean; threshold_value: number };
+  DRAWDOWN: {
+    is_enabled: boolean;
+    threshold_value: number;
+    window_days: number;
+  };
+}
+
+function cloneFamily(src: FamilyDraft): FamilyDraft {
+  return JSON.parse(JSON.stringify(src)) as FamilyDraft;
+}
 
 export interface PresetApplyResult {
   appliedItems: number;
   failedItems: number;
   quotaHit: boolean;
+  /** 因「该标的该类型已有规则」而跳过的条数（只补空缺、不覆盖用户自设规则） */
+  skippedRules: number;
 }
 
 export function useAlertCenter() {
@@ -45,8 +68,15 @@ export function useAlertCenter() {
   const failed = ref(false);
   /** 列表筛选：**默认只看已设提醒**（用户 2026-12-19：「只显示已配置预警项」） */
   const listFilter = ref<AlertListFilter>("configured");
-  /** 已展开的标的 key 集合（`item.key`；#3854 起行身份不再保证有数字 id） */
-  const expanded = ref<string[]>([]);
+  /**
+   * 抽屉里的「待设队列」（`item.key` 列表）：
+   * ① 点某一行「设置」→ 队列只有那一只；②「添加预警」多选确认后 → 队列是选中的那几只；
+   * 抽屉头上显示「第 2 / 3 只」并可「下一只」，逐只设完不用回列表翻。
+   * #3854 起行身份不再保证有数字 id，一律用 `item.key`。
+   */
+  const editQueue = ref<string[]>([]);
+  const editIndex = ref(0);
+  const editorVisible = ref(false);
   /** 条数配额（免费 10 条 / 付费不限），后端随 overview 下发 */
   const quota = ref<WatchlistAlertQuota | null>(null);
   /** 最近触发记录（`GET /api/watchlist/alerts/history/`） */
@@ -55,11 +85,22 @@ export function useAlertCenter() {
   const historyFailed = ref(false);
 
   /** 家庭默认草稿（三个幅度类；到价 / 持有收益率是逐标的，不在默认里） */
-  const family = reactive({
+  const family = reactive<FamilyDraft>({
     CHANGE_PCT: { is_enabled: false, threshold_value: 5 },
     CHANGE_UP: { is_enabled: false, threshold_value: 5 },
     DRAWDOWN: { is_enabled: false, threshold_value: 10, window_days: 60 }
   });
+  /** 上次已保存（或刚载入）的快照：草稿与它不一致 = 有未保存修改 */
+  const familySaved = ref<FamilyDraft>(cloneFamily(family));
+
+  const familyDirty = computed(
+    () => JSON.stringify(family) !== JSON.stringify(familySaved.value)
+  );
+
+  /** 记下快照（保存成功后 / 载入后调用；不在这里改草稿） */
+  function markFamilySaved(): void {
+    familySaved.value = cloneFamily(family);
+  }
 
   const configuredCount = computed(
     () => rows.value.filter(isConfiguredRow).length
@@ -107,6 +148,7 @@ export function useAlertCenter() {
       rows.value = data.items;
       quota.value = data.quota ?? null;
       fillFamilyFrom(data.settings);
+      markFamilySaved();
     } catch {
       failed.value = true;
     } finally {
@@ -150,6 +192,7 @@ export function useAlertCenter() {
           window_days: family.DRAWDOWN.window_days
         }
       ]);
+      // load() 会把草稿重新按服务端值填一遍并刷新快照 ⇒ familyDirty 归零
       await load();
       return true;
     } catch {
@@ -257,7 +300,41 @@ export function useAlertCenter() {
     }
   }
 
-  /** 套用预设模板：按行 key 解析标的，逐条按业务键 upsert；超配额即停并如实报告 */
+  /**
+   * 保存单只标的的规则草稿（#1884 从页面搬进 composable，页面规模门禁 400 行）。
+   *
+   * 分流口径（关掉已存在的走 PATCH、幅度类只在压住家庭默认时才落停用行）**只有一份实现**：
+   * `alertRuleSave.saveAlertDrafts`——本函数只注入本页两条带 `saving` 状态的通道，
+   * 产品详情页的快捷入口（#3934）用的是同一份。写成功才重拉一览，返回结果给页面做提示与队列推进。
+   */
+  async function saveDrafts(
+    row: WatchlistAlertOverviewRow,
+    drafts: AlertRuleDraft[]
+  ): Promise<AlertSaveResult> {
+    const result = await saveAlertDrafts({
+      item: row.item,
+      rules: row.rules,
+      drafts,
+      effective: row.effective,
+      transport: {
+        upsert: (item, alertType, threshold, isActive, stepPct) =>
+          saveRule(item, alertType, threshold, isActive, stepPct),
+        setActive: (alertId, isActive) => setRuleActive(alertId, isActive)
+      }
+    });
+    if (result.ok) await load();
+    return result;
+  }
+
+  /**
+   * 套用预设模板（源 CNB #1877 P2：**批量端点 + 一次事务 + 只补空缺**）。
+   *
+   * 此前是 `for 标的 × for 规则 await upsertAlert` 串行发请求（选 50 只 = 150 次往返），
+   * 弹窗只能一直转圈（用户原话「为什么这么慢？必须在这个页面上一直等着吗」）。
+   * 现走后端 `POST /api/alerts/preset-apply/`：配额一次性校验（超限整批回滚）、
+   * 事务一次写完；**先就地更新列表**（乐观：列表立刻变成功态），再后台重拉 overview
+   * 校正数字——重拉失败不回滚已成功的写入（那只是数字旧一点）。
+   */
   async function applyPreset(
     keys: string[],
     presetRules: AlertPresetRule[],
@@ -266,62 +343,77 @@ export function useAlertCenter() {
     const result: PresetApplyResult = {
       appliedItems: 0,
       failedItems: 0,
-      quotaHit: false
+      quotaHit: false,
+      skippedRules: 0
     };
     if (!keys.length) return result;
     const byKey = new Map(rows.value.map(row => [row.item.key, row]));
+    const picked = keys
+      .map(key => byKey.get(key))
+      .filter((row): row is WatchlistAlertOverviewRow => !!row);
     saving.value = true;
     try {
-      for (const key of keys) {
-        const row = byKey.get(key);
-        if (!row) {
-          result.failedItems += 1;
-          continue;
-        }
-        let itemOk = true;
-        for (const rule of presetRules) {
-          try {
-            await upsertAlert({
-              symbol: row.item.symbol,
-              market: row.item.market,
-              venue: row.item.venue ?? undefined,
-              asset_type: row.item.asset_type ?? undefined,
-              alert_type: rule.alertType,
-              threshold_value: rule.threshold,
-              is_active: true
-            });
-          } catch (err) {
-            const e = err as {
-              response?: { status?: number; data?: { error_code?: number } };
-            };
-            if (
-              e?.response?.status === 429 ||
-              e?.response?.data?.error_code === ALERT_QUOTA_EXCEEDED_CODE
-            ) {
-              result.quotaHit = true;
-            }
-            itemOk = false;
-            break;
-          }
-        }
-        if (itemOk) result.appliedItems += 1;
-        else result.failedItems += 1;
-        if (result.quotaHit) break;
-      }
-      await load();
+      const { data } = await applyPresetBatch({
+        targets: picked.map(row => ({
+          symbol: row.item.symbol,
+          market: row.item.market,
+          venue: row.item.venue ?? undefined,
+          asset_type: row.item.asset_type ?? undefined
+        })),
+        // 模板阈值是只读的（上一轮已砍掉弹窗里的假输入框）
+        rules: presetRules.map(rule => ({
+          alert_type: rule.alertType,
+          threshold_value: rule.threshold
+        }))
+      });
+      result.appliedItems = data?.applied_items ?? 0;
+      result.skippedRules = data?.skipped ?? 0;
+
+      // 乐观：给「本次真的要新增」的行就地补上模板规则（列表立刻是成功态），
+      // 随后重拉 overview 校正（含配额数字）。重拉失败不改已成功的写入。
+      applyOptimistic(picked, presetRules);
+      void load().catch(() => {
+        console.debug("[alert-center] 套用模板后重拉 overview 失败");
+      });
+
       const label = presetTemplateOf(category).label;
-      if (result.quotaHit) {
-        ElMessage.warning(
-          `已达免费提醒条数上限，已为 ${result.appliedItems} 只标的套用「${label}」模板`
+      const unsupported = data?.skipped_unsupported ?? 0;
+      if (result.appliedItems === 0 && result.skippedRules > 0) {
+        ElMessage.info(
+          `所选标的的同类规则都已存在，已跳过 ${result.skippedRules} 条（不覆盖你设过的阈值）`
         );
-      } else if (result.failedItems > 0) {
-        ElMessage.warning(
-          `「${label}」模板已套用 ${result.appliedItems} 只，${result.failedItems} 只失败`
+      } else if (result.skippedRules > 0 || unsupported > 0) {
+        const extra = [
+          result.skippedRules > 0
+            ? `跳过 ${result.skippedRules} 条你已设过的`
+            : "",
+          unsupported > 0 ? `${unsupported} 条因该品类无行情跳过` : ""
+        ]
+          .filter(Boolean)
+          .join("，");
+        ElMessage.success(
+          `已为 ${result.appliedItems} 只标的套用「${label}」模板（${extra}）`
         );
       } else {
         ElMessage.success(
           `已为 ${result.appliedItems} 只标的套用「${label}」模板`
         );
+      }
+      return result;
+    } catch (err) {
+      const e = err as {
+        response?: { status?: number; data?: { error_code?: number } };
+      };
+      if (
+        e?.response?.status === 429 ||
+        e?.response?.data?.error_code === ALERT_QUOTA_EXCEEDED_CODE
+      ) {
+        // 整批回滚：一条也没写（半批写入补不回来，用户没法重试）
+        result.quotaHit = true;
+        ElMessage.warning("已达免费提醒条数上限，本次未写入任何规则");
+      } else {
+        result.failedItems = picked.length;
+        ElMessage.error("套用失败，请稍后重试");
       }
       return result;
     } finally {
@@ -330,34 +422,163 @@ export function useAlertCenter() {
   }
 
   /**
-   * 「添加预警」第 1 步之后：把所有选中行展开（第二步逐只设阈值的入口）。
+   * 给「一览里还没有行」的选中项造一条**合成行**（源 CNB #1877 P1-2 剩余那一半）。
    *
-   * #3854 起不再「先加入自选」——规则按业务键建，选中项要么已在标的池里
-   * （自选或持仓），要么由用户在下一步直接建规则。这里只负责展开已存在的行。
+   * 提醒与自选已解耦（#3854 写路径 / #1879 读路径）：全市场里选一只既不在自选、
+   * 也没有持仓的标的，规则照样建得进去，而且 `collect_targets` 会把它作为
+   * `source='alert'` 的行带回来（配了就会响）。所以页面**不该再拦**「请先加入自选」。
+   *
+   * 合成行只用于「打开抽屉设阈值」这一步：`effective` 按家庭默认口径填（幅度类来自
+   * 家庭默认、到价 / 持有收益率默认关），`quote` 全 null（没有行情就不显示距离，
+   * 不拿 0 兜底），保存后 `load()` 会用后端真实行把它换掉。
    */
-  function expandTargets(
+  function syntheticRow(target: {
+    key: string;
+    symbol: string;
+    name?: string | null;
+    market?: string | null;
+    venue?: string | null;
+    asset_type?: string | null;
+  }): WatchlistAlertOverviewRow {
+    const assetType = target.asset_type ?? null;
+    const fromFamily = (draft: {
+      is_enabled: boolean;
+      threshold_value: number;
+    }): WatchlistAlertEffective => ({
+      is_enabled: draft.is_enabled,
+      threshold_value: draft.threshold_value,
+      window_days: null,
+      source: draft.is_enabled ? "family" : "off"
+    });
+    return {
+      item: {
+        id: null,
+        key: target.key,
+        symbol: target.symbol,
+        name: target.name ?? "",
+        market: target.market ?? "",
+        asset_type: assetType,
+        venue: target.venue ?? "",
+        source: "alert"
+      },
+      rules: [],
+      effective: {
+        CHANGE_PCT: fromFamily(family.CHANGE_PCT),
+        CHANGE_UP: fromFamily(family.CHANGE_UP),
+        DRAWDOWN: {
+          ...fromFamily(family.DRAWDOWN),
+          window_days: family.DRAWDOWN.window_days
+        }
+      },
+      quote: { latest: null, prev: null, window_high: null, as_of: null },
+      holding: {
+        has_holding: false,
+        quantity: null,
+        cost_price: null,
+        return_pct: null
+      },
+      has_quote: supportsAlert(assetType)
+    };
+  }
+
+  /**
+   * 乐观更新：把模板规则就地补进选中行（只补「该类型还没有规则」的那些，与后端同口径）。
+   *
+   * 不改 `result`、不碰配额数字——那些以后端重拉为准；这里只是让列表别停在旧样子。
+   */
+  function applyOptimistic(
+    picked: WatchlistAlertOverviewRow[],
+    presetRules: AlertPresetRule[]
+  ): void {
+    for (const row of picked) {
+      const missing = presetRules.filter(
+        rule => !row.rules.some(r => r.alert_type === rule.alertType)
+      );
+      if (!missing.length) continue;
+      row.rules = [
+        ...row.rules,
+        ...missing.map((rule, index) => ({
+          id: -(index + 1),
+          item_id: row.item.id,
+          alert_type: rule.alertType,
+          threshold_value: rule.threshold,
+          is_active: true,
+          last_triggered_at: null,
+          symbol: row.item.symbol,
+          market: row.item.market,
+          venue: row.item.venue ?? "",
+          asset_type: row.item.asset_type ?? ""
+        }))
+      ];
+    }
+  }
+
+  /**
+   * 打开单只标的的规则抽屉（2026-12-22，源 CNB #1877：内联展开改抽屉）。
+   * 传 key 只是为了让「设置」按钮的事件不带参数——调用方传 `row.item.key`。
+   */
+  function openEditor(key: string): void {
+    editQueue.value = [key];
+    editIndex.value = 0;
+    editorVisible.value = true;
+  }
+
+  /** 队列里的下一只（抽屉 footer 的「下一只」） */
+  function nextInQueue(): void {
+    if (editIndex.value + 1 < editQueue.value.length) editIndex.value += 1;
+  }
+
+  /** 抽屉当前在设的那一行（队列空 / key 已失效 ⇒ null，抽屉不渲染表单） */
+  const editorRow = computed(
+    () =>
+      rows.value.find(r => r.item.key === editQueue.value[editIndex.value]) ??
+      null
+  );
+
+  /**
+   * 「添加预警」第 1 步之后：把选中项排成**待设队列**并打开抽屉（第二步逐只设阈值）。
+   *
+   * 提醒与自选已解耦（#3854 / 源 CNB #1877）：池外标的（既不在自选也没有持仓）
+   * 不再拦「请先加入自选」——没有行时造一条合成行（`syntheticRow`）进队列，
+   * 保存后 `load()` 用后端真实行替换；无行情品类（经理 / 投顾组合 / 指数）跳过。
+   */
+  function queueEdit(
     targets: Array<{
+      key?: string;
       symbol: string;
+      name?: string | null;
       market?: string | null;
       venue?: string | null;
       asset_type?: string | null;
     }>
   ): number {
-    const keys = targets
-      .map(t => {
-        const row = rows.value.find(
-          r =>
-            r.item.symbol === t.symbol &&
-            (!t.market || r.item.market === t.market) &&
-            (t.venue == null || (r.item.venue ?? "") === t.venue)
-        );
-        return row?.item.key ?? "";
-      })
-      .filter(Boolean);
-    for (const key of keys) {
-      if (!expanded.value.includes(key)) expanded.value.push(key);
+    const keys: string[] = [];
+    for (const target of targets) {
+      const hit = rows.value.find(
+        r =>
+          r.item.symbol === target.symbol &&
+          (!target.market || r.item.market === target.market) &&
+          (target.venue == null || (r.item.venue ?? "") === target.venue)
+      );
+      if (hit) {
+        keys.push(hit.item.key);
+        continue;
+      }
+      // 池外标的（既不在自选也不在持仓）：提醒与自选是两件事，照样能设 ——
+      // 造一条合成行塞进列表，抽屉与保存走同一条路（保存按业务键建规则）。
+      if (!supportsAlert(target.asset_type)) continue;
+      const key = target.key ?? targetKey(target);
+      if (!rows.value.some(r => r.item.key === key)) {
+        rows.value = [...rows.value, syntheticRow({ ...target, key })];
+      }
+      keys.push(key);
     }
-    if (keys.length) listFilter.value = "configured";
+    if (keys.length) {
+      editQueue.value = keys;
+      editIndex.value = 0;
+      editorVisible.value = true;
+      listFilter.value = "configured";
+    }
     return keys.length;
   }
 
@@ -368,21 +589,28 @@ export function useAlertCenter() {
     saving,
     failed,
     listFilter,
-    expanded,
+    editQueue,
+    editIndex,
+    editorVisible,
+    editorRow,
     quota,
     history,
     historyLoading,
     historyFailed,
     configuredCount,
+    familyDirty,
     visibleRows,
     alertlessRows,
     load,
     loadHistory,
     saveFamilyDefaults,
     saveRule,
+    saveDrafts,
     setRuleActive,
     removeRule,
     applyPreset,
-    expandTargets
+    openEditor,
+    nextInQueue,
+    queueEdit
   };
 }

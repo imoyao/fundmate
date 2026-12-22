@@ -1,14 +1,19 @@
 <!--
-  提醒中心 · 「默认设置」卡片（源 CNB #1684；二轮拆分自 index.vue，页面规模门禁 400 行）。
+  提醒中心 · 「默认设置」卡片（源 CNB #1684；二轮拆分自 index.vue；CNB #1877 收口布局）。
 
-  改的是「**没有单独设过提醒的标的**」用的口径：单日跌幅 / 自高点回撤的开关与阈值，
-  外加「通知设置」入口（弹窗开关 / 静音类别在 /settings/notifications）。
+  改的是「**没有单独设过提醒的标的**」用的口径：单日跌幅 / 自高点回撤的开关与阈值。
   状态（family 草稿）仍由页面持有——本组件只渲染 + 转发保存事件，不自己取数。
+
+  CNB #1877 三处改动：
+  1. 「保存默认设置」进 `SectionHeader` 的 `#action` 槽（右对齐、**只在草稿变脏时出现**），
+     不再左起另起一行——与「对照中心」同族毛病；
+  2. 删掉「通知设置」按钮：它已由消息中心页签承担（§13），页内按钮是第二份导航；
+  3. 那句「共 N 只…沿用这里的默认口径」的整段说明删掉——它和标题问号里那句是同一句，
+     计数改由页面挂在 `SectionHeader` 的 `#badge` 槽（「已单独设 N 只」），
+     符合 design.md「口径说明放问号，不进页面正文」。
 -->
 <script setup lang="ts">
-import { useRouter } from "vue-router";
 import SectionHeader from "@/components/SectionHeader/index.vue";
-import { IconifyIconOffline } from "@/components/ReIcon";
 
 defineOptions({ name: "AlertFamilyCard" });
 
@@ -26,15 +31,16 @@ export interface AlertFamilyDraft {
 const family = defineModel<AlertFamilyDraft>("family", { required: true });
 
 defineProps<{
-  hint: string;
   saving?: boolean;
+  /** 草稿有没有未保存的修改：为真时「保存默认设置」才出现在操作槽 */
+  dirty?: boolean;
+  /** 标题右侧的计数（如「已单独设 3 只」）：口径说明已进问号，正文只留一个数 */
+  countText?: string;
 }>();
 
 const emit = defineEmits<{
   (e: "save"): void;
 }>();
-
-const router = useRouter();
 </script>
 
 <template>
@@ -42,7 +48,25 @@ const router = useRouter();
     <SectionHeader
       title="默认设置"
       info="这里设的是「没有单独设提醒的标的」用的口径；单只标的可在下方各自覆盖。"
-    />
+    >
+      <template v-if="countText" #badge>
+        <span class="afc-count">{{ countText }}</span>
+      </template>
+      <template #action>
+        <!-- 只在草稿**变脏**时才出现：没有改动时它是个点了没反应的按钮（用户实测
+             「点保存像没生效」）。表单按钮档 40px（design.md Button 表）：EP 的默认档
+             是 32px（工具条档），这里要显式 `size="large"` 落回 40px。 -->
+        <el-button
+          v-if="dirty"
+          type="primary"
+          size="large"
+          :loading="saving"
+          @click="emit('save')"
+        >
+          保存默认设置
+        </el-button>
+      </template>
+    </SectionHeader>
     <div class="afc-body">
       <div class="afc-row">
         <span class="afc-row__label">单日跌幅</span>
@@ -96,25 +120,6 @@ const router = useRouter();
         />
         <span class="afc-row__unit">个交易日</span>
       </div>
-      <div class="afc-actions">
-        <!-- 表单按钮档 40px（design.md Button 表）：EP 的默认档是 32px（工具条档），
-             这里要显式 `size="large"` 落回 40px，不能靠「不写 size」当 40px 用。 -->
-        <el-button
-          type="primary"
-          size="large"
-          :loading="saving"
-          @click="emit('save')"
-        >
-          保存默认设置
-        </el-button>
-        <!-- 用户 2026-12-19 实测：这行原先是 `text` 按钮，看着像一句灰字，
-             「不点击谁能知道这是一个按钮」⇒ 改成带描边的次级按钮（与主按钮同高）。 -->
-        <el-button size="large" @click="router.push('/settings/notifications')">
-          <IconifyIconOffline icon="ep:setting" class="mr-1" />
-          通知设置
-        </el-button>
-      </div>
-      <p class="afc-hint">{{ hint }}</p>
     </div>
   </section>
 </template>
@@ -155,18 +160,14 @@ const router = useRouter();
   color: var(--text-secondary);
 }
 
-.afc-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-  margin-top: var(--space-2);
-}
-
-.afc-hint {
-  margin: var(--space-2) 0 0;
+/* 计数徽标（SectionHeader #badge）：中性底 + 等宽数字，不做语义染色——
+   它不是盈亏，只是核对锚点（与 inventory 的「合计」同款）。 */
+.afc-count {
+  padding: 1px var(--space-2);
   font-size: var(--text-label);
-  line-height: 1.5;
-  color: var(--text-tertiary-ink);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  background: var(--bg-soft);
+  border-radius: var(--radius-pill);
 }
 </style>

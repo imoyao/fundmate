@@ -563,3 +563,121 @@ badge 默认空串 / 元信息行渲染 / 组件不自算）、
   `backend/tests/domains/test_notifications_api.py`（只数自选提醒、折叠 / 过期 / 已读 / 家庭隔离、
   两处端点都带字段）；
 - 原 `alertCenterWiring.spec.ts` / `notificationPushWiring.spec.ts` 的入口断言随 IA 更新。
+
+## 14. 单路由页签 + 统一内容列（2026-12-22，源 CNB #1877）
+
+> 用户 2026-12-22 原话：「现在三个不同的路由……点一下要跳转的话，给用户的体验好像
+> 并不是很好，每一次去点击之后，页面相当于整个会刷新」「有的太宽，有的太窄，
+> 就不太统一」。
+
+### 14.1 为什么「切页签像整页刷新」（根因，不是观感）
+
+布局层 `layout/components/lay-content/index.vue` 用 **`route.fullPath`** 作
+`<component :key>`。三条独立路由 ⇒ 切页签就是换路由 ⇒ 组件销毁重建 ⇒
+三页各自的 `load()` / `loadHistory()` / `getUnreadCount()` 全部重跑一遍。
+壳没变，但页面会闪一下、滚动位置丢失。
+
+⇒ **单路由 `/notifications`** + 组件内页签（`views/notifications/hub.vue`）：
+面板首次进入才挂载，之后用 `v-show` 切换。
+
+### 14.2 三条硬边界（每条都踩过）
+
+1. **页签切换不写回 URL**：`router.replace({ query })` 同样会改 `fullPath`
+   ⇒ 组件重建，等于把坑搬了个位置（同 `views/asset/inventory/index.vue` 的结论）。
+   `?tab=` **只作入站寻址**（旧路由 redirect / 分享链接），页内切换只改组件状态。
+2. **旧地址保留为 redirect，不是删掉**：`/asset/alert-center` 与
+   `/settings/notifications` 是外部书签与站内入口（自选页「提醒中心」按钮、
+   速览抽屉）的落点，删掉就是 404。redirect 函数把原 query 原样带走（
+   `{ ...to.query, tab }`）——丢 query 会静默退回别的面板。
+3. **面板不再自带 shell**：三块面板各挂一次 `NotificationHubShell` 会在同一页
+   渲出三个页头。面板只渲染内容；主操作（「全部已读 N」/「添加预警」）用
+   `<Teleport :to="'#' + HUB_ACTION_SLOT_ID" defer>` 挂进壳的页头操作槽，
+   并用 `useHubPanelActive(...)` 自判激活态（Teleport 内容不继承外层 `v-show`）。
+
+### 14.3 内容列统一
+
+三页此前各写一档：消息 `720px` / 通知设置 `900px` / 提醒规则 `--layout-content-width`
+（1400）。切页签时 `PageHeaderBar` 的左右边缘跟着跳。
+现在**由壳上写一次** `max-width: var(--layout-content-width)` + `padding: 0 var(--space-standard)`
+（`views/notifications/hub.vue` 的 `.notify-hub__body`），面板不再自写宽度。
+规范依据：`frontend/design.md`「容器宽度单一来源」（`--layout-content-width`）。
+
+### 14.4 切面板的未保存守卫（单路由带来的新缺口）
+
+切页签不再是路由导航 ⇒ 面板里的 `onBeforeRouteLeave`（#1880 的「默认设置改了没保存
+要问一句」）在切页签这条路上**整条失效**。
+⇒ 壳提供 `provideHubPanelGuard`（`components/NotificationHubShell/hubLeaveGuard.ts`），
+提醒规则面板登记 `confirmDiscard`；用户点「留在这里」时**不切换**（不是切了再问）。
+
+### 14.5 判据
+
+- `frontend/src/views/notifications/__tests__/notificationHubWiring.spec.ts`
+  （单路由挂 hub / 三面板都不自带 shell / `v-show` + 首次挂载门 / **不写回 URL** /
+  redirect 原样带 query / Teleport 进操作槽 / 内容列一档）；
+- `frontend/src/views/asset/alert-center/__tests__/alertCenterWiring.spec.ts`
+  （旧地址 redirect / 面板由 hub 挂载 / 「添加预警」走 Teleport）；
+- 路由守卫：`node scripts/check_router_links.mjs`（三条旧地址都在路由表里，非死链）；
+- `pnpm -C frontend exec vitest run src/views/notifications src/views/asset/alert-center src/router/__tests__`。
+
+## 15. 套用模板：批量端点 + 宽版双栏 + 不让用户干等（2026-12-22，源 CNB #1877）
+
+> 用户原话：「套用模板……一直在后面去记录数据，写数据的时候为什么这么慢呢？
+> 用户点了之后必须在这个页面上一直等着吗？」「现在出来的这块，信息密度有点太高了」。
+
+### 15.1 慢的根因不是写库，是**串行往返**
+
+`applyPreset` 是 `for 标的 × for 规则 await upsertAlert`：选 50 只 × 3 条 = **150 次
+串行请求**，最后再 `await load()` 全量重拉。弹窗只能一直转圈。
+
+⇒ 新增 `POST /api/alerts/preset-apply/`（一次请求 + 一个事务 + 配额一次性校验）：
+
+| 边界 | 处置 |
+|---|---|
+| 已有同类规则（含停用 / 已触发） | **跳过**（`skipped`，只补空缺不覆盖） |
+| 无行情品类（经理 / 投顾组合 / 指数） | 跳过并记 `skipped_unsupported`，**不整批失败** |
+| 配额超限 | `ensure_can_add(adding=N)` 一次性校验 ⇒ **整批回滚**（429 / 3006） |
+| 上限 | 200 只 / 20 条规则（超过就该分批；一次事务塞几千行是另一种慢） |
+
+前端：**乐观** —— 成功后先就地补空缺（列表立刻变成功态），再后台重拉 overview 校正
+（重拉失败不改已成功的写入：那只是数字「旧一点」）。
+
+### 15.2 弹窗改宽版双栏
+
+`--dialog-width-compact`（440px）里塞三套模板卡 + 阈值 + 工具行 + 可滚标的列表 ⇒
+用户说「信息密度太高」。现在切 `--dialog-width-wide`（720px）**两栏**：
+左栏「选模板 + 这套模板写什么阈值」（决定），右栏「套在哪些标的上」（挑对象）；
+窄屏（< 768px）回退单栏。
+
+### 15.3 判据
+
+- 后端 `backend/tests/domains/test_asset_alerts.py`：
+  `test_preset_apply_batch_creates_rules_in_one_request` /
+  `..._skips_existing_rules_without_overwriting`（自设阈值不被改）/
+  `..._quota_exceeded_rolls_back_whole_batch`（429 + 一行都不写）/
+  `..._skips_unsupported_asset_type_without_failing`；
+- 前端 `alertCenterWiring.spec.ts`「套用模板走批量端点」（一次请求 / 无串行循环 /
+  乐观更新 / 宽版双栏）；
+- `python scripts/check_api_conventions.py`（新端点尾斜杠 + api.md 逐条一致）。
+
+## 16. 提醒与自选解耦：池外标的直接设提醒（2026-12-22，源 CNB #1877）
+
+> 用户原话：「现在添加预警……去全市场里面去添加预警的时候，它又提示你不在自选里面。
+> 实际上我们现在的代码里面已经把这个限制放开了，就是说没有加入到自选里面的话，
+> 也可以设置……这个提醒和自选是两回事。」
+
+写路径（`POST /api/alerts/` 按业务键建规则）与读 / 扫描路径
+（`collect_targets` 并上「仅规则」业务键，源 CNB #1879）都已解耦，**前端那两句阻断式
+文案是最后一处遗留**：
+
+| 位置 | 之前 | 现在 |
+|---|---|---|
+| `index.vue` `onAddTargets` | 「所选标的还不在自选 / 持仓里，请先加入后再从本页设提醒」 | 池外标的照样进抽屉；无行情品类（经理 / 投顾组合 / 指数）跳过并说一句 |
+| `AddAlertDialog.vue` 全市场页签 | 行副信息「加入自选并设置」+ 提示「需先加入后再从本页设阈值」 | 「可直接设提醒」；无行情品类从结果里滤掉 |
+| 池外行数据 | 没有行 ⇒ 没有抽屉可开 | `syntheticRow` 造一条合成行（`source='alert'`、`quote` 全 null 不拿 0 兜底） |
+
+口径：**提醒与自选是两件事**。自选是「我要盯的标的」的收藏，提醒是「这个价格/幅度越线
+告诉我」的规则；规则挂业务键，保存后 `load()` 用后端真实行替换合成行。
+
+判据：`frontend/src/views/asset/alert-center/__tests__/alertCenterWiring.spec.ts`
+（页面无阻断文案 / 全市场页签无「加入自选并设置」/ `supportsAlert` 与后端同口径）；
+后端 `backend/tests/domains/test_asset_alerts.py::test_rule_only_target_is_listed_and_scanned`。

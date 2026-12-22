@@ -7,8 +7,12 @@
 
   - 「自选」页签：列出**还没设过提醒**的标的，多选（`aria-pressed`）+「全选本页」；
   - 「搜索全市场」页签：按名称/代码搜全市场（`useAssetSearch`，全站唯一搜索入口），
-    同样多选；池外标的本页没有行可展开，提示先加入——**「直接给某只标的设提醒」
-    的入口在产品详情页页头**（`ProductAlertButton`，#3934），不在本弹窗做第二遍；
+    同样多选；**提醒与自选已解耦**（#3854 / 源 CNB #1877）——池外标的（还没加自选、
+    也没有持仓）也能直接设提醒，页面不再要求「先加入自选」（后端读路径
+    `collect_targets` 已并上「仅规则」业务键，配了就会响）；
+  - 无行情品类（经理 / 投顾组合 / 指数）**不支持**：后端会 422，前端直接滤掉并说明；
+  - 产品详情页页头的 `ProductAlertButton`（#3934）是单只标的的快捷入口，与这里共用
+    `saveAlertDrafts` 写入实现；
   - 底部主按钮带计数「去设置（N）」；勾选数按剩余额度封顶，接近上限给渐进提示
     （见 `useAlertTargetPicker` 与 `quotaView`）。
 
@@ -25,7 +29,7 @@ import type {
   WatchlistAlertOverviewRow,
   WatchlistAlertQuota
 } from "@/api/watchlistAlerts";
-import { quotaView } from "../alertCenterModel";
+import { quotaView, supportsAlert } from "../alertCenterModel";
 import {
   rowTargetOf,
   searchTargetOf,
@@ -121,13 +125,15 @@ const pagePool = computed(() =>
         venue: row.item.venue ?? null,
         quote: rowQuote(row)
       }))
-    : searchResults.value.map(hit => ({
-        symbol: hit.symbol,
-        name: hit.name,
-        asset_type: hit.type ?? null,
-        venue: hit.venue ?? null,
-        quote: "加入自选并设置"
-      }))
+    : searchResults.value
+        .filter(hit => supportsAlert(hit.type))
+        .map(hit => ({
+          symbol: hit.symbol,
+          name: hit.name,
+          asset_type: hit.type ?? null,
+          venue: hit.venue ?? null,
+          quote: "可直接设提醒"
+        }))
 );
 
 const pageSymbols = computed(() => pagePool.value.map(row => row.symbol));
@@ -248,7 +254,7 @@ function confirm(): void {
     />
 
     <p v-if="tab === 'watchlist' && !candidates.length" class="aad-empty">
-      你的自选里还没有「未设提醒」的标的了。切到「搜索全市场」可以添加新的标的。
+      自选与持仓里的标的都已经设过提醒了。切到「搜索全市场」可以添加新的标的。
     </p>
     <p v-else-if="tab === 'market' && searching" class="aad-empty">搜索中…</p>
     <p
@@ -274,8 +280,8 @@ function confirm(): void {
     </el-scrollbar>
 
     <p v-if="tab === 'market'" class="aad-tip">
-      全市场标的可直接搜索；还没进入自选 /
-      持仓的标的，需先加入后再从本页设阈值。
+      全市场标的可直接搜索并设提醒，不必先加入自选。经理 / 投顾组合 /
+      指数没有可比行情， 不支持设提醒（已从结果里滤掉）。
     </p>
 
     <template #footer>

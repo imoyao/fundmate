@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""提醒的标的池 = **全部自选 ∪ 全部活跃持仓**（#3854）。
+"""提醒的标的池 = **全部自选 ∪ 全部活跃持仓 ∪ 有规则的业务键**（#3854 / 源 CNB #1877）。
 
 ## 为什么并集
 
@@ -10,6 +10,13 @@
 故扫描与提醒中心一览都取并集，并按业务键（`business_key.holding_identity` /
 `item_identity`）合并：同一只标的在两侧只出现一行，`is_holding` 标明是否持有。
 这正是「家庭默认幅度提醒」的覆盖范围（不做「只对自选生效」的旧口径）。
+
+## 第三份：只看不持有的「仅规则」标的（源 CNB #1877）
+
+写路径（`POST /api/alerts/`）自 #3854 起就按业务键建规则，**不要求自选行**；但读 / 扫描
+路径仍只遍历「自选 ∪ 持仓」⇒ 一只既不在自选也不在持仓的标的，规则**写进去了**，
+却不会出现在一览里、扫描也永远不评估它（配了永不响）。故标的池再并上一份
+「`watchlist_alerts` 里出现过的业务键」，`source='alert'`。
 
 ## 与行情层的关系
 
@@ -28,11 +35,12 @@ from sqlalchemy.orm import Session
 
 from app.core.money import Money
 from app.domains.positions.models import Position
-from app.domains.watchlist.models import WatchlistItem
+from app.domains.watchlist.models import WatchlistAlert, WatchlistItem
 from app.services.alerts.business_key import (
     holding_identity,
     identity_string,
     item_identity,
+    rule_identity,
 )
 from app.services.common.position_scope import active_holdings
 
@@ -49,7 +57,7 @@ class AlertTarget:
     item_id: Optional[int]
     status: Optional[str]
     is_holding: bool
-    source: str  # 'watchlist' | 'holding'
+    source: str  # 'watchlist' | 'holding' | 'alert'（只有规则、既不在自选也不在持仓）
 
     @property
     def identity(self) -> tuple:
@@ -72,8 +80,38 @@ def _active_holding_rows(db: Session, family_id: int) -> List[Any]:
     )
 
 
+def _rule_only_targets(db: Session, family_id: int) -> List[AlertTarget]:
+    """有规则、但既不在自选也不在持仓的标的（`source='alert'`）。
+
+    规则表是这些标的**唯一的身份来源**：业务键四段直接来自规则行，
+    名字用规则上的快照（若某些写入路径没填，展示名层会走反查链兜底）。
+    """
+    rows = (
+        db.query(WatchlistAlert).filter(WatchlistAlert.family_id == family_id).order_by(WatchlistAlert.id.asc()).all()
+    )
+    out: List[AlertTarget] = []
+    for row in rows:
+        identity = rule_identity(row)
+        if not identity[0]:
+            continue
+        out.append(
+            AlertTarget(
+                symbol=identity[0],
+                market=identity[1],
+                venue=identity[2],
+                asset_type=identity[3],
+                name=None,
+                item_id=None,
+                status=None,
+                is_holding=False,
+                source='alert',
+            )
+        )
+    return out
+
+
 def collect_targets(db: Session, family_id: int, *, include_holdings: bool = True) -> List[AlertTarget]:
-    """本家庭的提醒标的池：自选在前、持仓合并；同一业务键只留一行。"""
+    """本家庭的提醒标的池：自选在前、持仓合并、再并上「仅规则」的标的；同一业务键只留一行。"""
     items = db.query(WatchlistItem).filter(WatchlistItem.family_id == family_id).order_by(WatchlistItem.id.asc()).all()
     targets: Dict[tuple, AlertTarget] = {}
     for item in items:
@@ -118,6 +156,12 @@ def collect_targets(db: Session, family_id: int, *, include_holdings: bool = Tru
             is_holding=True,
             source='holding',
         )
+
+    # 第三份：规则已写进去、但既不在自选也不在持仓的标的（源 CNB #1877）。
+    # 少了这一份，写路径「按业务键建规则不要求自选行」就只是写进去了——一览看不到、
+    # 扫描也永远不评估它，等于「配了永不响」。
+    for target in _rule_only_targets(db, family_id):
+        targets.setdefault(target.identity, target)
     return list(targets.values())
 
 

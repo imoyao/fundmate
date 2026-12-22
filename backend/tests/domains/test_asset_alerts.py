@@ -12,6 +12,7 @@ from datetime import date
 import pytest
 
 from app.domains.notification.models import Notification
+from app.domains.positions.models import Position
 from app.domains.price_history.models import PriceHistory
 from app.domains.securities.models import Security
 from app.domains.watchlist.models import WatchlistAlert, WatchlistItem
@@ -205,6 +206,59 @@ def test_legacy_item_endpoint_resolves_business_key(client, db):
     assert client.get(f'{ALERTS}/').get_json()['data']['items'][0]['id'] == created['id']
 
 
+def test_rule_only_target_is_listed_and_scanned(client, db):
+    """既不在自选也不在持仓的标的：规则写进去了，就要能在一览里看到、并被扫描评估（源 CNB #1877）。
+
+    此前读 / 扫描路径只遍历「自选 ∪ 持仓」⇒ 规则写进去却永不评估（配了永不响）。
+    """
+    _make_prices(db)  # 有行情，但既无自选行也无持仓
+    assert db.query(WatchlistItem).count() == 0
+    assert db.query(Position).count() == 0
+
+    resp = client.post(
+        f'{ALERTS}/',
+        json={
+            'symbol': 'SH600519',
+            'market': 'SH',
+            'venue': 'EXCHANGE',
+            'asset_type': 'stock',
+            'alert_type': 'PRICE_UP',
+            'threshold_value': 105,
+        },
+    )
+    assert resp.status_code == 200, resp.get_json()
+
+    # 一覧里能看到这一行（source='alert'），且带着刚设的规则
+    items = client.get('/api/alerts/overview/').get_json()['data']['items']
+    assert [row['item']['symbol'] for row in items] == ['SH600519']
+    assert items[0]['item']['source'] == 'alert'
+    assert [r['alert_type'] for r in items[0]['rules']] == ['PRICE_UP']
+
+    # 扫描也要评估它 ⇒ 触发并投递通知
+    stats = svc.refresh_alerts(db, 1)
+    assert stats['created'] == 1
+    assert '涨到' in db.query(Notification).one().title
+
+
+def test_rule_only_target_not_duplicated_when_also_in_watchlist(client, db):
+    """同一业务键既在自选又有规则时，标的池只留一行（第三份是 `setdefault`，不重复）。"""
+    _make_item(db)
+    client.post(
+        f'{ALERTS}/',
+        json={
+            'symbol': 'SH600519',
+            'market': 'SH',
+            'venue': 'EXCHANGE',
+            'asset_type': 'stock',
+            'alert_type': 'PRICE_UP',
+            'threshold_value': 110,
+        },
+    )
+    items = client.get('/api/alerts/overview/').get_json()['data']['items']
+    assert len(items) == 1
+    assert items[0]['item']['source'] == 'watchlist'
+
+
 @pytest.mark.parametrize('asset_type', ['index', 'manager', 'portfolio'])
 def test_unsupported_asset_type_rejected_with_reason(client, db, asset_type):
     """无行情品类拒绝建规则，且**说明原因**（否则用户看到的只是「保存失败」）。"""
@@ -223,3 +277,105 @@ def test_unsupported_asset_type_rejected_with_reason(client, db, asset_type):
     message = resp.get_json()['message']
     assert '行情' in message and asset_type in message
     assert db.query(WatchlistAlert).count() == 0
+
+
+# ── 套用预设模板批量端点（源 CNB #1877 P2：一次请求 + 一个事务、只补空缺） ──
+
+
+def _preset_body(symbols: list[str], rules_: list[dict] | None = None) -> dict:
+    return {
+        'targets': [{'symbol': s, 'market': 'SH', 'venue': 'EXCHANGE', 'asset_type': 'stock'} for s in symbols],
+        'rules': rules_ or [{'alert_type': 'CHANGE_PCT', 'threshold_value': 5}],
+    }
+
+
+def test_preset_apply_batch_creates_rules_in_one_request(client, db):
+    """批量端点：一次请求给多只标的建规则（前端不再 for 循环串行发 150 次请求）。"""
+    _make_item(db, symbol='SH600519')
+    _make_item(db, symbol='SH601318', name='中国平安')
+    resp = client.post(f'{ALERTS}/preset-apply/', json=_preset_body(['SH600519', 'SH601318']))
+    assert resp.status_code == 200, resp.get_json()
+    data = resp.get_json()['data']
+    assert data['applied_items'] == 2
+    assert data['created'] == 2
+    assert db.query(WatchlistAlert).count() == 2
+    assert sorted(row.alert_type for row in db.query(WatchlistAlert).all()) == ['CHANGE_PCT', 'CHANGE_PCT']
+
+
+def test_preset_apply_batch_skips_existing_rules_without_overwriting(client, db):
+    """只补空缺：已有同类规则（含停用 / 已触发）→ 跳过，不动用户自设的阈值与触发记录。"""
+    _make_item(db, symbol='SH600519')
+    _make_item(db, symbol='SH601318', name='中国平安')
+    client.post(
+        f'{ALERTS}/',
+        json={
+            'symbol': 'SH600519',
+            'market': 'SH',
+            'venue': 'EXCHANGE',
+            'asset_type': 'stock',
+            'alert_type': 'CHANGE_PCT',
+            'threshold_value': 9,
+        },
+    )
+    before = db.query(WatchlistAlert).filter(WatchlistAlert.symbol == 'SH600519').one()
+    before_id, before_threshold = before.id, float(before.threshold_value)
+
+    resp = client.post(f'{ALERTS}/preset-apply/', json=_preset_body(['SH600519', 'SH601318']))
+    assert resp.status_code == 200, resp.get_json()
+    data = resp.get_json()['data']
+    assert data['skipped'] == 1
+    assert data['created'] == 1
+    assert data['applied_items'] == 1
+
+    kept = db.query(WatchlistAlert).filter(WatchlistAlert.symbol == 'SH600519').one()
+    assert kept.id == before_id
+    assert float(kept.threshold_value) == before_threshold, '不得覆盖用户自设的阈值'
+    assert db.query(WatchlistAlert).filter(WatchlistAlert.symbol == 'SH601318').count() == 1
+
+
+def test_preset_apply_batch_quota_exceeded_rolls_back_whole_batch(client, db):
+    """配额超限整批拒绝（429 / 3006）且**一行都不写**——半批写入补不回来。"""
+    _make_item(db, symbol='SH600519')
+    _make_item(db, symbol='SH601318', name='中国平安')
+    _make_item(db, symbol='SZ000001', name='平安银行')
+    # 先把额度用到 9/10：整批要新增 3 条 ⇒ 超限
+    for index in range(9):
+        client.post(
+            f'{ALERTS}/',
+            json={
+                'symbol': f'SH60{index:04d}',
+                'market': 'SH',
+                'venue': 'EXCHANGE',
+                'asset_type': 'stock',
+                'alert_type': 'PRICE_UP',
+                'threshold_value': 10 + index,
+            },
+        )
+    assert db.query(WatchlistAlert).count() == 9
+
+    resp = client.post(
+        f'{ALERTS}/preset-apply/',
+        json=_preset_body(['SH600519', 'SH601318', 'SZ000001']),
+    )
+    assert resp.status_code == 429, resp.get_json()
+    assert resp.get_json()['error_code'] == 3006
+    assert db.query(WatchlistAlert).count() == 9, '整批回滚：一条也不许新增'
+
+
+def test_preset_apply_batch_skips_unsupported_asset_type_without_failing(client, db):
+    """无行情品类（经理 / 投顾组合 / 指数）跳过并计数，不整批失败。"""
+    _make_item(db, symbol='SH600519')
+    body = {
+        'targets': [
+            {'symbol': 'SH600519', 'market': 'SH', 'venue': 'EXCHANGE', 'asset_type': 'stock'},
+            {'symbol': 'SH000300', 'market': 'SH', 'venue': 'EXCHANGE', 'asset_type': 'index'},
+        ],
+        'rules': [{'alert_type': 'CHANGE_PCT', 'threshold_value': 5}],
+    }
+    resp = client.post(f'{ALERTS}/preset-apply/', json=body)
+    assert resp.status_code == 200, resp.get_json()
+    data = resp.get_json()['data']
+    assert data['skipped_unsupported'] == 1
+    assert data['created'] == 1
+    assert data['applied_items'] == 1
+    assert db.query(WatchlistAlert).count() == 1
