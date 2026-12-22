@@ -65,7 +65,8 @@
               :item="it"
               :active="it.session_id === activeSessionId"
               :time-label="formatTime(it.updated_at, g.timeOnly)"
-              :busy="busy"
+              :busy="busy || busyIds.has(it.session_id)"
+              :unread="unreadIds.has(it.session_id)"
               :deleting="deletingId === it.session_id"
               @select="emit('select', it.session_id)"
               @delete="onDelete(it)"
@@ -94,6 +95,10 @@ const props = defineProps<{
   refreshToken: number;
   /** 有一轮分析在跑：此时禁止删除（删掉进行中的会话，服务端那轮的收尾会写回已删行） */
   busy?: boolean;
+  /** 有在途轮次的会话 id 列表（只禁删这些会话） */
+  busySessionIds?: string[];
+  /** 后台完成新回答、尚未查看的会话 id 列表 */
+  unreadSessionIds?: string[];
 }>();
 
 const emit = defineEmits<{
@@ -104,6 +109,9 @@ const emit = defineEmits<{
 
 /** 输入防抖：每敲一个字都请求会打满后端（它还要 count 一次做分页） */
 const SEARCH_DEBOUNCE_MS = 250;
+
+const busyIds = computed(() => new Set(props.busySessionIds ?? []));
+const unreadIds = computed(() => new Set(props.unreadSessionIds ?? []));
 
 const keyword = ref("");
 const items = ref<AgentSessionItem[]>([]);
