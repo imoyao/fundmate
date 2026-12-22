@@ -37,6 +37,7 @@ from app.services.display_names import NameIndex
 
 __all__ = [
     'alert_to_dict',
+    'apply_ops_batch',
     'apply_preset_batch',
     'create_family_override',
     'delete_alert',
@@ -309,6 +310,80 @@ def apply_preset_batch(
         'skipped': skipped,
         'skipped_unsupported': skipped_unsupported,
     }
+
+
+def apply_ops_batch(
+    db: Session,
+    family_id: int,
+    operations: list[dict[str, Any]],
+) -> dict[str, int]:
+    """提醒规则批量操作（`POST /api/alerts/batch/`，一次请求 + 一个事务）。
+
+    为什么要有它：抽屉保存此前是 4 个串行 POST，卡片级「全部停用 / 全部启用 /
+    全部删除」若逐条发请求则是 N 次往返（每次都要鉴权）。
+
+    口径（与逐条端点**完全同一套**，不是第二套语义）：
+    - 逐条复用 `upsert_alert` / `update_alert` / `delete_alert`，patch 因此天然保住
+      `last_triggered_at`（走 update 而不是覆盖写）；
+    - `skipped` 而不是 404：patch / delete 的目标行不存在或不属于本家庭 ⇒ 计进
+      `skipped` 并继续。陈旧 UI 是正常情形（别人已删 / 另一标签页已改），
+      为一条过期 id 让整批 65 条白跑（或整批 404）比跳过更糟；
+    - 校验失败抛 `ValueError`、配额超限抛 `SBException` ⇒ **由视图整批回滚**
+      （半批写入无法靠重试补回：已存在的行再 upsert 会变成覆盖）；
+    - upsert 传了 `step_pct` 但类型不是持有收益率 ⇒ 明确 `ValueError`（单条端点
+      为兼容旧客户端是静默丢弃，批量这边不静默吞字段——抽屉保存是一次性提交，
+      吞掉只会让用户以为设上了）。
+    """
+    applied = 0
+    skipped = 0
+    for op in operations:
+        kind = str(op.get('op') or '').strip()
+        if kind == 'upsert':
+            alert_type = rules.normalize_alert_type(str(op.get('alert_type') or ''))
+            step_pct = op.get('step_pct')
+            if step_pct is not None and alert_type not in rules.HOLDING_RETURN_TYPES:
+                raise ValueError('只有持有收益率提醒支持再次提醒步进')
+            is_active = op.get('is_active')
+            upsert_alert(
+                db,
+                family_id,
+                symbol=str(op.get('symbol') or ''),
+                alert_type=alert_type,
+                threshold_value=op.get('threshold_value'),
+                market=op.get('market') or '',
+                venue=op.get('venue') or '',
+                asset_type=op.get('asset_type'),
+                is_active=True if is_active is None else bool(is_active),
+                step_pct=step_pct,
+            )
+            applied += 1
+        elif kind == 'patch':
+            alert_id = op.get('id')
+            if alert_id is None:
+                raise ValueError('缺少规则 id')
+            data = update_alert(
+                db,
+                family_id,
+                int(alert_id),
+                threshold_value=op.get('threshold_value'),
+                is_active=op.get('is_active'),
+                step_pct=op.get('step_pct'),
+            )
+            if data is None:
+                skipped += 1
+            else:
+                applied += 1
+        elif kind == 'delete':
+            alert_id = op.get('id')
+            if alert_id is None:
+                raise ValueError('缺少规则 id')
+            if delete_alert(db, family_id, int(alert_id)):
+                applied += 1
+            else:
+                skipped += 1
+        else:
+            raise ValueError(f'不支持的批量操作：{kind or "空"}')
+    return {'applied': applied, 'skipped': skipped}
 
 
 def upsert_item_alert(

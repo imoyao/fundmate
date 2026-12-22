@@ -11,6 +11,7 @@
 - ``DELETE /api/alerts/<id>/``             删除规则
 - ``GET    /api/alerts/overview/``         提醒中心全貌（只读，不扫描）：自选 ∪ 持仓 + 规则 + 报价
 - ``POST   /api/alerts/preset-apply/``      批量套用预设模板（只补空缺不覆盖；一次事务）
+- ``POST   /api/alerts/batch/``             批量操作：单条启停 / 卡片级全部停用·启用·删除 / 抽屉保存（一次事务）
 
 旧的 item 级入口（**兼容一版**；内部折算成业务键后走同一套服务）：
 
@@ -43,6 +44,7 @@ from app.core.notification_categories import NotificationSourceType
 from app.core.validation import parse_body
 from app.domains.notification.models import Notification
 from app.domains.watchlist.alert_schemas import (
+    AlertBatchRequest,
     AlertSettingsUpdate,
     FamilyAlertCreate,
     PresetApplyRequest,
@@ -174,6 +176,34 @@ def apply_preset():
         except SBException:
             db.rollback()
             raise
+        db.flush()
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+@family_alert_bp.post('/batch/')
+def apply_family_alert_batch():
+    """批量操作（一次请求 + 一个事务）：单条启停 / 卡片级全部停用·启用·删除 / 抽屉保存。
+
+    与逐条端点同一套服务语义（逐条复用 upsert / update / delete），差别两点：
+    - 陈旧 UI 的 id（行不存在或不属本家庭）计入 `skipped`，不 404、不整批失败；
+    - 任一条校验失败（422）或配额超限（429 / 3006）⇒ `db.rollback()` **整批回滚**，
+      不留半批写入（半批一旦提交，重试会把已写行变成覆盖，补不回来）。
+    路由 `/batch/` 与 `/<int:alert_id>/` 不冲突：后者是 int 转换器，只匹配数字。
+    """
+    body = parse_body(AlertBatchRequest)
+    with get_db() as db:
+        try:
+            data = alert_service.apply_ops_batch(
+                db,
+                get_family_id(),
+                [op.model_dump() for op in body.operations],
+            )
+        except SBException:
+            db.rollback()
+            raise
+        except ValueError as exc:
+            db.rollback()
+            abort(422, str(exc))
         db.flush()
     return jsonify({'data': data, 'message': 'ok'})
 

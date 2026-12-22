@@ -2,7 +2,7 @@
  * 单只标的提醒编辑器的表单状态、距离提示与校验（2026-12-19 从 AlertRuleEditor.vue 拆出，
  * 页面规模门禁 400 行；同时让新增类型的阈值/步进校验可被纯逻辑复用）。
  */
-import { computed, reactive, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import { formatPrice, priceInputMeta } from "@/utils/pricePrecision";
 import type {
@@ -36,15 +36,19 @@ export function useAlertRuleEditor(getRow: () => WatchlistAlertOverviewRow) {
     return getRow().rules.find(r => r.alert_type === type) ?? null;
   }
 
+  /** 表单基线：用来判「有没有改过」，没改过就不该能点保存（改回原值应重新变干净） */
+  const baseline = ref<string | null>(null);
+
   function fillFromRow() {
     const row = getRow();
     const up = ruleOf("PRICE_UP");
     const down = ruleOf("PRICE_DOWN");
-    const latest = row.quote.latest ?? 0;
     form.priceUp.enabled = !!up && up.is_active !== false;
-    form.priceUp.value = up ? up.threshold_value : latest;
+    // 没有既有规则时**不拿现价当默认阈值**：一开启就等于「现价触发」，下一次扫描立刻响，
+    // 而用户并没有真的设过这条线。留空（0 由输入框显示成占位符）逼用户明确填一个数。
+    form.priceUp.value = up ? up.threshold_value : 0;
     form.priceDown.enabled = !!down && down.is_active !== false;
-    form.priceDown.value = down ? down.threshold_value : latest;
+    form.priceDown.value = down ? down.threshold_value : 0;
 
     const pct = row.effective.CHANGE_PCT;
     form.pct.enabled = pct.is_enabled;
@@ -66,9 +70,15 @@ export function useAlertRuleEditor(getRow: () => WatchlistAlertOverviewRow) {
       !!hDown && hDown.is_active !== false && hasHolding.value;
     form.holdingDown.value = hDown ? hDown.threshold_value : 10;
     form.holdingDown.step = hDown?.step_pct ?? 10;
+    baseline.value = JSON.stringify(form);
   }
 
   watch(() => getRow(), fillFromRow, { immediate: true, deep: true });
+
+  /** 与基线逐字段比较（JSON 快照）：改回原值也会重新变干净 */
+  const dirty = computed(
+    () => baseline.value !== null && JSON.stringify(form) !== baseline.value
+  );
 
   /** 现价缺失时不给距离（不拿 0 兜底），文案由纯函数统一产出 */
   const hints = computed(() => {
@@ -235,6 +245,7 @@ export function useAlertRuleEditor(getRow: () => WatchlistAlertOverviewRow) {
 
   return {
     form,
+    dirty,
     priceMeta,
     windowDays,
     hasHolding,

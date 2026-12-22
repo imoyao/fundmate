@@ -6,7 +6,7 @@
 在 422 阶段就被拦住，不进业务逻辑。
 """
 
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional, Union
 
 from pydantic import BaseModel, Field
 
@@ -94,3 +94,58 @@ class WatchlistAlertUpdate(BaseModel):
     threshold_value: Optional[float] = Field(None, gt=0)
     is_active: Optional[bool] = None
     step_pct: Optional[float] = Field(None, gt=0)
+
+
+# ── 批量操作（`POST /api/alerts/batch/`，一次请求 + 一个事务）──
+#
+# 为什么要有它：抽屉保存此前是 4 个串行 POST，卡片级「全部停用 / 全部启用 / 全部删除」
+# 逐条发请求则是 N 次往返（每次都要鉴权）。三种 op 用 `op` 字段做判别联合：
+# 非法 `op` / 字段缺失在 schema 层就整批 422，**不静默忽略某条**。
+
+
+class AlertBatchUpsert(BaseModel):
+    """批量 upsert：按业务键新建 / 覆盖一条规则（语义同 `POST /api/alerts/`）。"""
+
+    op: Literal['upsert']
+    symbol: str = Field(..., min_length=1, description='标准化代码')
+    market: str = Field('', description='市场命名空间（无市场实体给空串）')
+    venue: str = Field('', description='EXCHANGE(场内) / OTC(场外)（无实体给空串）')
+    asset_type: Optional[str] = Field(None, description='资产类型（小写；服务层归一）')
+    alert_type: AlertType
+    threshold_value: float = Field(..., gt=0, description='到价：价格（元）；幅度/持有收益率：百分比正数')
+    is_active: bool = Field(True, description='是否启用')
+    step_pct: Optional[float] = Field(None, gt=0, description='再次提醒步进（百分点，仅持有收益率类）')
+
+
+class AlertBatchPatch(BaseModel):
+    """批量 patch：改阈值 / 启停 / 步进（语义同 `PATCH /api/alerts/<id>/`）。"""
+
+    op: Literal['patch']
+    id: int
+    threshold_value: Optional[float] = Field(None, gt=0)
+    is_active: Optional[bool] = None
+    step_pct: Optional[float] = Field(None, gt=0)
+
+
+class AlertBatchDelete(BaseModel):
+    """批量 delete：删除一条规则（语义同 `DELETE /api/alerts/<id>/`）。"""
+
+    op: Literal['delete']
+    id: int
+
+
+#: 判别联合：`op` 决定按哪个模型解析（friendly 的 422 错误也来自这里）。
+AlertBatchOperation = Annotated[
+    Union[AlertBatchUpsert, AlertBatchPatch, AlertBatchDelete],
+    Field(discriminator='op'),
+]
+
+
+class AlertBatchRequest(BaseModel):
+    """提醒规则批量操作（一次请求 + 一个事务）。
+
+    上限 64 条：卡片级「全部」与抽屉保存都在个位数量级，64 是「批量但不至于慢」的边界；
+    再大就该拆成任务而不是塞进一个请求的事务。
+    """
+
+    operations: List[AlertBatchOperation] = Field(..., min_length=1, max_length=64)

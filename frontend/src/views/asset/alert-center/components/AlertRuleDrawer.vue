@@ -14,7 +14,10 @@
 -->
 <script setup lang="ts">
 import { computed } from "vue";
-import type { WatchlistAlertOverviewRow } from "@/api/watchlistAlerts";
+import type {
+  WatchlistAlertOverviewRow,
+  WatchlistAlertType
+} from "@/api/watchlistAlerts";
 import { formatPrice } from "@/utils/pricePrecision";
 import AlertRuleEditor from "./AlertRuleEditor.vue";
 import { identityOf } from "../alertCenterModel";
@@ -32,13 +35,16 @@ const props = withDefaults(
     index?: number;
     /** 队列总长：>1 时抽屉头显示「第 2 / 3 只」与「下一只」 */
     total?: number;
+    /** 允许删单条规则（详情页入口用：那里没有规则列表承载删除动作） */
+    manageable?: boolean;
   }>(),
-  { saving: false, index: 0, total: 1 }
+  { saving: false, index: 0, total: 1, manageable: false }
 );
 
 const emit = defineEmits<{
   (e: "update:modelValue", value: boolean): void;
   (e: "save", payload: AlertRuleDraft[]): void;
+  (e: "delete-type", alertType: WatchlistAlertType): void;
   (e: "next"): void;
 }>();
 
@@ -94,7 +100,10 @@ const hasNext = computed(() => props.index + 1 < props.total);
       v-if="row"
       :row="row"
       :saving="saving"
+      :show-quote="false"
+      :manageable="manageable"
       @save="emit('save', $event)"
+      @delete-type="emit('delete-type', $event)"
     />
 
     <template v-if="hasNext" #footer>

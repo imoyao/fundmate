@@ -647,3 +647,7 @@ if (!supportsCSSVars) {
 
 
 *本文档为 多多贝 项目暗色模式视觉设计标准，与 `/design.md` 共同构成完整的设计语言体系。所有暗色模式 UI 开发必须遵循。*
+
+## 提醒设置（2026-12-22）
+
+两处入口共用 `AlertRuleDrawer` / `AlertRuleFields`（详见 `design.md`「提醒设置：两处入口同构」）。表单只用语义令牌（`--bg-card` / `--border-light` / `--text-*` / `--brand-*`），不新增暗色专用值；未启用到价显示占位符而非现价，保存按钮按脏状态置灰。

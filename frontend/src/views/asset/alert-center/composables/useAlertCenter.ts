@@ -8,13 +8,12 @@
 import { computed, reactive, ref } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import {
+  applyAlertBatch,
   applyPresetBatch,
-  deleteAlert,
   getAlertHistory,
   getAlertOverview,
-  patchAlert,
   updateAlertSettings,
-  upsertAlert,
+  type AlertBatchOperation,
   type WatchlistAlertEffective,
   type WatchlistAlertHistoryItem,
   type WatchlistAlertOverviewRow,
@@ -26,6 +25,10 @@ import { targetKey } from "./useAlertTargetPicker";
 import {
   filterAlertRows,
   isConfiguredRow,
+  isFamilyAlertType,
+  ruleBatchDeleteConfirmMessage,
+  ruleDeleteConfirmMessage,
+  ruleDeleteConfirmTitle,
   supportsAlert,
   presetTemplateOf,
   type AlertListFilter,
@@ -203,36 +206,16 @@ export function useAlertCenter() {
   }
 
   /**
-   * 按业务键保存单标的规则（#3854）：行身份是 `item`（symbol/market/venue/asset_type），
-   * 不再需要「先有自选行拿 item_id」。
+   * 一次提交整批规则操作（`POST /api/alerts/batch/`，一个事务）。
+   *
+   * 单条的启停 / 删除与整卡的「全部停用 / 全部启用 / 全部删除」全走这一条——
+   * 逐条发请求时 N 条规则就是 N 次往返，且中途失败会留下半批写入。
    */
-  async function saveRule(
-    item: {
-      symbol: string;
-      market?: string;
-      venue?: string;
-      asset_type?: string | null;
-    },
-    alertType: WatchlistAlertType,
-    threshold: number,
-    isActive: boolean,
-    stepPct?: number | null
-  ): Promise<boolean> {
+  async function runBatch(operations: AlertBatchOperation[]): Promise<boolean> {
+    if (!operations.length) return true;
     saving.value = true;
     try {
-      await upsertAlert({
-        symbol: item.symbol,
-        market: item.market,
-        venue: item.venue,
-        asset_type: item.asset_type ?? undefined,
-        alert_type: alertType,
-        threshold_value: threshold,
-        is_active: isActive,
-        ...(alertType === "HOLDING_RETURN_UP" ||
-        alertType === "HOLDING_RETURN_DOWN"
-          ? { step_pct: stepPct ?? null }
-          : {})
-      });
+      await applyAlertBatch(operations);
       return true;
     } catch {
       return false;
@@ -242,69 +225,118 @@ export function useAlertCenter() {
   }
 
   /**
-   * 只改启停（`PATCH`）：已存在的规则关掉时走这条，**不清 `last_triggered_at`**。
-   * 若走 upsert，到价线的「已触发过」记录会被抹掉（与抽屉区块 `savePrice` 同一口径）。
+   * 启停一批规则（单条切换与整卡「全部停用 / 全部启用」共用）。
+   *
+   * 先乐观改本地 `rows` 的 `is_active`（列表立刻变成目标态），再后台批量 patch；
+   * 无论成败都重拉一次 overview——成功时用它校正（生效口径 / 配额可能是服务端算的），
+   * 失败时它就是回滚（本地那次乐观改动被服务端真相覆盖掉）。
    */
-  async function setRuleActive(
-    alertId: number,
+  async function toggleRules(
+    ids: number[],
     isActive: boolean
   ): Promise<boolean> {
-    saving.value = true;
-    try {
-      await patchAlert(alertId, { is_active: isActive });
-      return true;
-    } catch {
-      return false;
-    } finally {
-      saving.value = false;
+    if (!ids.length) return false;
+    const idSet = new Set(ids);
+    for (const row of rows.value) {
+      for (const rule of row.rules) {
+        if (idSet.has(rule.id)) rule.is_active = isActive;
+      }
     }
+    const ok = await runBatch(
+      ids.map(id => ({ op: "patch" as const, id, is_active: isActive }))
+    );
+    if (!ok) ElMessage.error("操作失败，请稍后重试");
+    await load();
+    return ok;
+  }
+
+  /** 家庭默认的**已保存**口径：确认文案描述的是服务端状态，所以取快照而不是草稿 */
+  function savedFamilySetting(
+    alertType: WatchlistAlertType
+  ): { is_enabled: boolean; threshold_value: number } | null {
+    if (alertType === "CHANGE_PCT") return familySaved.value.CHANGE_PCT;
+    if (alertType === "CHANGE_UP") return familySaved.value.CHANGE_UP;
+    if (alertType === "DRAWDOWN") return familySaved.value.DRAWDOWN;
+    return null;
   }
 
   /**
-   * 删除单标的规则（或删掉幅度类的停用覆盖行 ⇒ 恢复沿用家庭默认）。
-   * 二次确认 + 重拉一览；返回是否真的删了。
+   * 删除单条规则。二次确认先把后果说清（幅度类删完可能回落到家庭默认），
+   * 确认后走批量 `delete` + 重拉一览；返回是否真的删了。
    */
   async function removeRule(payload: {
     ruleId: number;
-    actionText: string;
+    alertType: WatchlistAlertType;
+    threshold: number;
   }): Promise<boolean> {
-    const { ruleId: alertId, actionText } = payload;
+    const row = rows.value.find(r =>
+      r.rules.some(rule => rule.id === payload.ruleId)
+    );
+    const familySetting = isFamilyAlertType(payload.alertType)
+      ? savedFamilySetting(payload.alertType)
+      : null;
     try {
       await ElMessageBox.confirm(
-        actionText === "恢复默认"
-          ? "将删除这只标的的单独设置，之后沿用家庭默认口径。"
-          : "删除后这条提醒不再生效，历史触发记录保留。",
-        actionText === "恢复默认" ? "恢复默认" : "删除提醒",
+        ruleDeleteConfirmMessage(payload.alertType, {
+          threshold: payload.threshold,
+          assetType: (row?.item.asset_type ?? "").toLowerCase(),
+          familyEnabled: familySetting?.is_enabled === true,
+          familyThreshold: familySetting?.threshold_value ?? null
+        }),
+        ruleDeleteConfirmTitle(payload.alertType),
         {
           type: "warning",
-          confirmButtonText: actionText,
+          confirmButtonText: "删除",
           cancelButtonText: "取消"
         }
       );
     } catch {
       return false;
     }
-    saving.value = true;
-    try {
-      await deleteAlert(alertId);
-      await load();
-      ElMessage.success(
-        actionText === "恢复默认" ? "已恢复沿用默认" : "提醒已删除"
-      );
-      return true;
-    } catch {
+    const ok = await runBatch([{ op: "delete", id: payload.ruleId }]);
+    if (!ok) {
       ElMessage.error("操作失败，请稍后重试");
       return false;
-    } finally {
-      saving.value = false;
     }
+    await load();
+    ElMessage.success("提醒已删除");
+    return true;
+  }
+
+  /** 整卡删除：该标的的自有规则一次 delete 批处理（确认文案带条数） */
+  async function removeProductRules(
+    row: WatchlistAlertOverviewRow
+  ): Promise<boolean> {
+    const ids = row.rules.map(rule => rule.id);
+    if (!ids.length) return false;
+    try {
+      await ElMessageBox.confirm(
+        ruleBatchDeleteConfirmMessage(ids.length),
+        "全部删除提醒",
+        {
+          type: "warning",
+          confirmButtonText: "全部删除",
+          cancelButtonText: "取消"
+        }
+      );
+    } catch {
+      return false;
+    }
+    const ok = await runBatch(ids.map(id => ({ op: "delete" as const, id })));
+    if (!ok) {
+      ElMessage.error("操作失败，请稍后重试");
+      return false;
+    }
+    await load();
+    ElMessage.success(`已删除 ${ids.length} 条提醒`);
+    return true;
   }
 
   /**
    * 保存单只标的的规则草稿（#1884 从页面搬进 composable，页面规模门禁 400 行）。
    *
    * 分流口径（关掉已存在的走 PATCH、幅度类只在压住家庭默认时才落停用行）**只有一份实现**：
-   * `alertRuleSave.saveAlertDrafts`——本函数只注入本页两条带 `saving` 状态的通道，
+   * `alertRuleSave.saveAlertDrafts`——本函数只注入「一次提交整批」的通道，
    * 产品详情页的快捷入口（#3934）用的是同一份。写成功才重拉一览，返回结果给页面做提示与队列推进。
    */
   async function saveDrafts(
@@ -316,11 +348,7 @@ export function useAlertCenter() {
       rules: row.rules,
       drafts,
       effective: row.effective,
-      transport: {
-        upsert: (item, alertType, threshold, isActive, stepPct) =>
-          saveRule(item, alertType, threshold, isActive, stepPct),
-        setActive: (alertId, isActive) => setRuleActive(alertId, isActive)
-      }
+      transport: { batch: operations => runBatch(operations) }
     });
     if (result.ok) await load();
     return result;
@@ -604,10 +632,10 @@ export function useAlertCenter() {
     load,
     loadHistory,
     saveFamilyDefaults,
-    saveRule,
     saveDrafts,
-    setRuleActive,
+    toggleRules,
     removeRule,
+    removeProductRules,
     applyPreset,
     openEditor,
     nextInQueue,

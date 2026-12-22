@@ -6,6 +6,15 @@
 
   **列表不承载表单**：7 类阈值的表单内联展开会把一张卡撑到 400px+，列表就扫不动了。
   点「设置」→ 页面开 `AlertRuleDrawer`（右侧抽屉，与自选速览抽屉同一套容器语言）。
+
+  2026-12-22 规则管理：
+  - 每条自有规则两个动作：启停切换（按 `is_active` 显示「停用」/「启用」）+「删除」。
+    此前只有「删除」，幅度类还写成「恢复默认」——想临时关掉一条线只能删掉重建，
+    阈值与「已触发过」记录一起丢；
+  - 卡片级「全部停用 / 全部启用 / 全部删除」只作用于**本产品自有规则**（`row.rules`），
+    不碰家庭默认；全部动作一次批量请求（不是 N 次往返）；
+  - 「删除即回到家庭默认」：不再有独立的「恢复」动作——删掉覆盖行自然回到默认，
+    删除确认文案会把后果说清。
 -->
 <script setup lang="ts">
 import { computed } from "vue";
@@ -19,8 +28,9 @@ import {
   identityOf,
   inactiveRuleSummary,
   ruleChipText,
-  ruleDeleteActionText,
+  ruleToggleActionText,
   summarizeRules,
+  type AlertRuleSummary,
   type InactiveRuleSummary
 } from "../alertCenterModel";
 
@@ -33,7 +43,17 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: "open-editor"): void;
-  (e: "delete-rule", payload: { ruleId: number; actionText: string }): void;
+  /** 启停一批规则（单条与整卡共用；ids 长度不同而已） */
+  (e: "toggle-rules", ids: number[], isActive: boolean): void;
+  (
+    e: "delete-rule",
+    payload: {
+      ruleId: number;
+      alertType: WatchlistAlertType;
+      threshold: number;
+    }
+  ): void;
+  (e: "bulk-delete"): void;
 }>();
 
 const assetType = computed(() =>
@@ -68,6 +88,13 @@ const inactiveRules = computed(() =>
   inactiveRuleSummary(props.row.rules, assetType.value)
 );
 
+const activeIds = computed(() =>
+  props.row.rules.filter(rule => rule.is_active !== false).map(rule => rule.id)
+);
+const inactiveIds = computed(() =>
+  props.row.rules.filter(rule => rule.is_active === false).map(rule => rule.id)
+);
+
 const quoteLine = computed(() => {
   if (!props.row.has_quote) return "该品类没有行情数据";
   const q = props.row.quote;
@@ -84,22 +111,49 @@ const holdingLine = computed(() => {
   return `持有 ${sign}${h.return_pct.toFixed(2)}%`;
 });
 
-function onDeleteActive(alertType: WatchlistAlertType): void {
-  const rule = props.row.rules.find(
-    r => r.alert_type === alertType && r.is_active !== false
+function ruleOf(alertType: WatchlistAlertType) {
+  return props.row.rules.find(
+    rule => rule.alert_type === alertType && rule.is_active !== false
   );
-  if (!rule) return;
+}
+
+function onToggleActive(rule: AlertRuleSummary): void {
+  const target = ruleOf(rule.alertType);
+  if (!target) return;
+  emit("toggle-rules", [target.id], false);
+}
+
+function onEnableInactive(item: InactiveRuleSummary): void {
+  emit("toggle-rules", [item.id], true);
+}
+
+function onDeleteActive(rule: AlertRuleSummary): void {
+  const target = ruleOf(rule.alertType);
+  if (!target) return;
   emit("delete-rule", {
-    ruleId: rule.id,
-    actionText: ruleDeleteActionText(alertType)
+    ruleId: target.id,
+    alertType: rule.alertType,
+    threshold: target.threshold_value
   });
 }
 
 function onDeleteInactive(item: InactiveRuleSummary): void {
+  const target = props.row.rules.find(rule => rule.id === item.id);
   emit("delete-rule", {
     ruleId: item.id,
-    actionText: ruleDeleteActionText(item.alertType)
+    alertType: item.alertType,
+    threshold: target?.threshold_value ?? 0
   });
+}
+
+/** 卡片级动作：命令值 → 目标 id 集合；「删除」单独出去（要二次确认） */
+function onBulkCommand(command: string): void {
+  if (command === "delete") {
+    emit("bulk-delete");
+    return;
+  }
+  const enable = command === "enable";
+  emit("toggle-rules", enable ? inactiveIds.value : activeIds.value, enable);
 }
 </script>
 
@@ -124,6 +178,31 @@ function onDeleteInactive(item: InactiveRuleSummary): void {
         }}</span>
         <span class="aic-head__quote">{{ quoteLine }}</span>
         <el-button plain @click="emit('open-editor')">设置</el-button>
+        <!-- 无自有规则的行（只沿用家庭默认 / 完全没设）不显示整卡动作：
+             那三个动作都只作用于 `row.rules`，没有规则时点了也是空跑 -->
+        <el-dropdown
+          v-if="row.rules.length"
+          trigger="click"
+          :disabled="saving"
+          @command="onBulkCommand"
+        >
+          <el-button plain :disabled="saving" aria-label="批量操作提醒规则">
+            更多
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-if="activeIds.length" command="disable">
+                全部停用（{{ activeIds.length }}）
+              </el-dropdown-item>
+              <el-dropdown-item v-if="inactiveIds.length" command="enable">
+                全部启用（{{ inactiveIds.length }}）
+              </el-dropdown-item>
+              <el-dropdown-item command="delete" divided>
+                全部删除（{{ row.rules.length }}）
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
       </div>
     </header>
 
@@ -133,28 +212,49 @@ function onDeleteInactive(item: InactiveRuleSummary): void {
         <span v-if="rule.distance" class="aic-rule__distance">{{
           rule.distance
         }}</span>
-        <el-button
-          v-if="rule.source === 'item'"
-          size="small"
-          plain
-          :loading="saving"
-          @click="onDeleteActive(rule.alertType)"
-        >
-          {{ ruleDeleteActionText(rule.alertType) }}
-        </el-button>
+        <span v-if="rule.source === 'item'" class="aic-rule__actions">
+          <el-button
+            size="small"
+            text
+            :loading="saving"
+            @click="onToggleActive(rule)"
+          >
+            {{ ruleToggleActionText(true) }}
+          </el-button>
+          <el-button
+            size="small"
+            text
+            type="danger"
+            :disabled="saving"
+            @click="onDeleteActive(rule)"
+          >
+            删除
+          </el-button>
+        </span>
       </li>
     </ul>
     <ul v-if="inactiveRules.length" class="aic-rules aic-rules--inactive">
       <li v-for="item in inactiveRules" :key="item.id" class="aic-rule">
         <span class="aic-rule__chip is-inactive">{{ item.text }}</span>
-        <el-button
-          size="small"
-          plain
-          :loading="saving"
-          @click="onDeleteInactive(item)"
-        >
-          {{ ruleDeleteActionText(item.alertType) }}
-        </el-button>
+        <span class="aic-rule__actions">
+          <el-button
+            size="small"
+            text
+            :loading="saving"
+            @click="onEnableInactive(item)"
+          >
+            {{ ruleToggleActionText(false) }}
+          </el-button>
+          <el-button
+            size="small"
+            text
+            type="danger"
+            :disabled="saving"
+            @click="onDeleteInactive(item)"
+          >
+            删除
+          </el-button>
+        </span>
       </li>
     </ul>
     <!-- 「全部标的」视图里没设过规则的行不再渲染「未设提醒」占位：
@@ -262,5 +362,12 @@ function onDeleteInactive(item: InactiveRuleSummary): void {
 .aic-rule__distance {
   font-size: var(--text-label);
   color: var(--text-secondary);
+}
+
+.aic-rule__actions {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  margin-left: auto;
 }
 </style>

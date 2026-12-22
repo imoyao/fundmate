@@ -29,6 +29,7 @@ const {
   detail,
   expanded,
   form,
+  dirty,
   windowDays,
   latestText,
   highText,
@@ -108,6 +109,7 @@ function goAlertCenter() {
               size="small"
               type="primary"
               :loading="saving"
+              :disabled="!dirty || saving"
               @click="save"
             >
               保存提醒

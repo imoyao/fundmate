@@ -7,7 +7,7 @@
   旧 item 端点折算业务键、无行情品类拒绝创建。
 """
 
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -379,3 +379,211 @@ def test_preset_apply_batch_skips_unsupported_asset_type_without_failing(client,
     assert data['created'] == 1
     assert data['applied_items'] == 1
     assert db.query(WatchlistAlert).count() == 1
+
+
+# ── 批量操作端点（POST /api/alerts/batch/：一次请求 + 一个事务）──
+#
+# 覆盖面：混合 op、陈旧 / 跨家庭 id 计 skipped、配额与校验失败整批回滚、schema 边界。
+
+
+def _batch(client, operations: list[dict]):
+    return client.post(f'{ALERTS}/batch/', json={'operations': operations})
+
+
+def _upsert_op(symbol='SH600519', alert_type='PRICE_UP', threshold_value=1500, **extra) -> dict:
+    op = {
+        'op': 'upsert',
+        'symbol': symbol,
+        'market': 'SH',
+        'venue': 'EXCHANGE',
+        'asset_type': 'stock',
+        'alert_type': alert_type,
+        'threshold_value': threshold_value,
+    }
+    op.update(extra)
+    return op
+
+
+def _create_rule(client, symbol='SH600519', alert_type='PRICE_UP', threshold_value=1500) -> dict:
+    resp = client.post(
+        f'{ALERTS}/',
+        json={
+            'symbol': symbol,
+            'market': 'SH',
+            'venue': 'EXCHANGE',
+            'asset_type': 'stock',
+            'alert_type': alert_type,
+            'threshold_value': threshold_value,
+        },
+    )
+    assert resp.status_code == 200, resp.get_json()
+    return resp.get_json()['data']
+
+
+def test_batch_mixed_operations_in_one_request(client, db):
+    """一次请求混合 4 种操作：upsert 新建 + 同键 upsert 覆盖 + patch 启停 + delete。"""
+    patched = _create_rule(client, symbol='SH601318', alert_type='CHANGE_PCT', threshold_value=5)
+    deleted = _create_rule(client, symbol='SZ000002', alert_type='PRICE_DOWN', threshold_value=10)
+    fired_at = datetime(2026, 12, 1, 9, 30, 0)
+    row = db.query(WatchlistAlert).filter(WatchlistAlert.id == patched['id']).one()
+    row.last_triggered_at = fired_at
+    db.commit()
+
+    resp = _batch(
+        client,
+        [
+            _upsert_op(symbol='SH600519', alert_type='PRICE_UP', threshold_value=1500),
+            _upsert_op(symbol='SH600519', alert_type='PRICE_UP', threshold_value=1600),
+            {'op': 'patch', 'id': patched['id'], 'is_active': False},
+            {'op': 'delete', 'id': deleted['id']},
+        ],
+    )
+    assert resp.status_code == 200, resp.get_json()
+    assert resp.get_json()['data'] == {'applied': 4, 'skipped': 0}
+
+    db.expire_all()
+    upserts = db.query(WatchlistAlert).filter(WatchlistAlert.symbol == 'SH600519').all()
+    assert len(upserts) == 1, '同业务键同类型 upsert 是覆盖，不是新增第二行'
+    assert float(upserts[0].threshold_value) == 1600.0
+
+    kept = db.query(WatchlistAlert).filter(WatchlistAlert.id == patched['id']).one()
+    assert not kept.is_active
+    assert kept.last_triggered_at == fired_at, 'patch 走 update，不得清掉触发记录'
+    assert db.query(WatchlistAlert).filter(WatchlistAlert.id == deleted['id']).first() is None
+
+
+def test_batch_skips_stale_or_foreign_ids_without_failing(client, db):
+    """陈旧 UI 的 id（不存在 / 不属本家庭）计入 skipped：不 404、不整批失败、原行不变。"""
+    mine = _create_rule(client, symbol='SH600519', alert_type='PRICE_UP', threshold_value=1500)
+    foreign = WatchlistAlert(
+        family_id=2,
+        symbol='SH601318',
+        market='SH',
+        venue='EXCHANGE',
+        asset_type='stock',
+        alert_type='PRICE_UP',
+        threshold_value=12,
+        is_active=True,
+    )
+    db.add(foreign)
+    db.commit()
+    foreign_id = foreign.id
+
+    resp = _batch(
+        client,
+        [
+            {'op': 'patch', 'id': mine['id'], 'threshold_value': 1550},
+            {'op': 'patch', 'id': foreign_id, 'threshold_value': 99},
+            {'op': 'delete', 'id': foreign_id},
+            {'op': 'patch', 'id': 987654, 'is_active': False},
+            {'op': 'delete', 'id': 987654},
+        ],
+    )
+    assert resp.status_code == 200, resp.get_json()
+    assert resp.get_json()['data'] == {'applied': 1, 'skipped': 4}
+
+    db.expire_all()
+    kept = db.query(WatchlistAlert).filter(WatchlistAlert.id == mine['id']).one()
+    assert float(kept.threshold_value) == 1550.0
+    untouched = db.query(WatchlistAlert).filter(WatchlistAlert.id == foreign_id).one()
+    assert untouched.family_id == 2
+    assert float(untouched.threshold_value) == 12.0, '跨家庭行不得被改'
+    assert bool(untouched.is_active) is True
+
+
+def test_batch_quota_exceeded_rolls_back_whole_batch(client, db):
+    """配额超限（免费 10 条）：429 / 3006 且**整批回滚**（前一条已 upsert 的也不留下）。"""
+    for index in range(9):
+        _create_rule(client, symbol=f'SH60{index:04d}', alert_type='PRICE_UP', threshold_value=10 + index)
+    assert db.query(WatchlistAlert).count() == 9
+
+    resp = _batch(
+        client,
+        [
+            _upsert_op(symbol='SH600519', alert_type='PRICE_UP', threshold_value=1500),
+            _upsert_op(symbol='SH601318', alert_type='PRICE_UP', threshold_value=1500),
+        ],
+    )
+    assert resp.status_code == 429, resp.get_json()
+    assert resp.get_json()['error_code'] == 3006
+    db.expire_all()
+    assert db.query(WatchlistAlert).count() == 9, '整批回滚：一条也不许新增'
+    assert db.query(WatchlistAlert).filter(WatchlistAlert.symbol == 'SH600519').count() == 0
+
+
+@pytest.mark.parametrize(
+    'bad_op',
+    [
+        # 无行情品类（指数）
+        {
+            'op': 'upsert',
+            'symbol': 'SH000300',
+            'market': 'SH',
+            'venue': 'EXCHANGE',
+            'asset_type': 'index',
+            'alert_type': 'PRICE_UP',
+            'threshold_value': 4000,
+        },
+        # 阈值越界（到价上限 1_000_000 元）
+        {
+            'op': 'upsert',
+            'symbol': 'SH600519',
+            'market': 'SH',
+            'venue': 'EXCHANGE',
+            'asset_type': 'stock',
+            'alert_type': 'PRICE_UP',
+            'threshold_value': 2_000_000,
+        },
+        # 非持有收益率类却传了 step_pct
+        {
+            'op': 'upsert',
+            'symbol': 'SH600519',
+            'market': 'SH',
+            'venue': 'EXCHANGE',
+            'asset_type': 'stock',
+            'alert_type': 'PRICE_UP',
+            'threshold_value': 1500,
+            'step_pct': 5,
+        },
+    ],
+)
+def test_batch_invalid_upsert_rolls_back_whole_batch(client, db, bad_op):
+    """任一条 upsert 校验失败 → 422 且整批回滚（排在前面的合法 op 不得留下）。"""
+    resp = _batch(client, [_upsert_op(symbol='SH601318', alert_type='PRICE_UP', threshold_value=1500), bad_op])
+    assert resp.status_code == 422, resp.get_json()
+    db.expire_all()
+    assert db.query(WatchlistAlert).count() == 0, '整批回滚：前一条也不许留下'
+
+
+def test_batch_invalid_patch_rolls_back_whole_batch(client, db):
+    """patch 校验失败（非持有收益率类传 step_pct）→ 422 且前一条 patch 一并回滚。"""
+    rule = _create_rule(client, symbol='SH600519', alert_type='PRICE_UP', threshold_value=1500)
+    resp = _batch(
+        client,
+        [
+            {'op': 'patch', 'id': rule['id'], 'threshold_value': 1600},
+            {'op': 'patch', 'id': rule['id'], 'step_pct': 5},
+        ],
+    )
+    assert resp.status_code == 422, resp.get_json()
+    db.expire_all()
+    kept = db.query(WatchlistAlert).filter(WatchlistAlert.id == rule['id']).one()
+    assert float(kept.threshold_value) == 1500.0, '整批回滚：前一条 patch 也不生效'
+
+
+def test_batch_schema_rejects_empty_oversized_and_unknown_op(client, db):
+    """schema 边界：空数组 / 超 64 条 / 未知 op → 422；恰好 64 条合法。"""
+    assert _batch(client, []).status_code == 422
+    assert _batch(client, [{'op': 'nope', 'id': 1}]).status_code == 422
+    oversized = [
+        _upsert_op(symbol=f'SH60{index:04d}', alert_type='PRICE_UP', threshold_value=10 + index) for index in range(65)
+    ]
+    assert _batch(client, oversized).status_code == 422
+    db.expire_all()
+    assert db.query(WatchlistAlert).count() == 0, 'schema 拒绝时一行都不该写'
+
+    # 恰好 64 条合法（用全部 skip 的 delete 避免撞配额）
+    boundary = [{'op': 'delete', 'id': 900000 + index} for index in range(64)]
+    resp = _batch(client, boundary)
+    assert resp.status_code == 200, resp.get_json()
+    assert resp.get_json()['data'] == {'applied': 0, 'skipped': 64}
