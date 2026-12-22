@@ -214,9 +214,15 @@ describe("提醒中心：接线", () => {
     expect(row).toContain("identityOf");
   });
 
-  it("未设提醒的行只写短标签，教学句只在空态出现一次（ui-ux 第 2 条）", () => {
+  it("行内不再渲染「未设提醒」占位（它是没有信息量的空态），教学句只在空态出现一次", () => {
     const card = read("views/asset/alert-center/components/AlertItemCard.vue");
-    expect(card).toContain("未设提醒");
+    // 判据是**模板里没有这个渲染节点**（先剥掉 HTML 注释——否则在注释里提一句
+    // 这个占位名就会让断言转红，无法区分「说明」与「渲染」）
+    const template = card
+      .slice(card.indexOf("<template>"), card.indexOf("</template>"))
+      .replace(/<!--[\s\S]*?-->/g, "");
+    expect(template).not.toContain("未设提醒");
+    expect(template).not.toContain("aic-empty");
     expect(card).not.toContain("点「设置」设一条到价线");
     const page = read("views/asset/alert-center/index.vue");
     expect(page).toContain("还没有设过提醒的标的");

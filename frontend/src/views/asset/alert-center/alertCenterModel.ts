@@ -450,13 +450,27 @@ export function inactiveRuleSummary(
  */
 export type AlertListFilter = "configured" | "all";
 
-export function isConfiguredRow(row: {
+/**
+ * 「已单独设过提醒」= **这条标的自己有规则行**（`rules.length > 0`）。
+ *
+ * 判据里**不含** `summarizeRules(...)`：后者会把「沿用家庭默认」的幅度类也算成生效，
+ * 于是只要开了家庭默认，500 多只自选全都被判成已设（页头「536 只已单独设过」、
+ * 「已设提醒」筛选器失效、添加预警的候选恒空）。沿用默认的另由 `inheritsFamilyDefault`
+ * 表达——「我盯着它」和「默认口径顺带覆盖到它」是两件事。
+ */
+export function isConfiguredRow(row: { rules: WatchlistAlertRule[] }): boolean {
+  // 停用 / 已触发规则也算「已设提醒」——到价触发后自动停用，不能从列表里消失
+  return row.rules.length > 0;
+}
+
+/** 没有任何自有规则，但有「沿用家庭默认」的规则在生效（与「已设」互斥） */
+export function inheritsFamilyDefault(row: {
   rules: WatchlistAlertRule[];
   effective: AlertEffectiveSummary;
 }): boolean {
-  // 停用 / 已触发规则也算「已设提醒」——到价触发后自动停用，不能从列表里消失
-  return (
-    row.rules.length > 0 || summarizeRules(row.rules, row.effective).length > 0
+  if (isConfiguredRow(row)) return false;
+  return summarizeRules(row.rules, row.effective).some(
+    r => r.source === "family"
   );
 }
 
