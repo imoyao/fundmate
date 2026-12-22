@@ -6,21 +6,25 @@ import {
   type ManagerScoreSource,
   type TtfundPayload
 } from "@/api/products";
-import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import ManagerScoreRadar from "./ManagerScoreRadar.vue";
 import ManagerScoreTtfund from "./ManagerScoreTtfund.vue";
 import { connectPath, MANAGER_SCORE_TIP } from "./mgrModel";
 
 /**
- * 经理评分 / 画像区块（2026-12-22 · 详情页「投资档案」内）。
+ * 经理透视区块（2026-12-22 · 详情页「投资档案」内）。
+ *
+ * ## 两栏并列，不做 Tab 切换
+ *
+ * 用户走查反馈「切 Tab 用户根本不会点」——故改为「经理评分」与「画像」两栏
+ * 同时展示：宽屏左右并列、窄屏自动堆叠。已连接的栏显示数据，未连接的栏就地
+ * 给「去连接」引导，互不遮挡。
+ * - 左栏「经理评分」= 华泰 7 轴雷达图（通道：华泰柏瑞ETF，底层数据商：恒生聚源）；
+ * - 右栏「画像」= 天天基金业绩概览 + 1·3·5 年风险指标（档案 facts 与首屏重复，已删）。
  *
  * ## 数据通道：走用户自己的服务
  *
- * - 华泰经理评分（主源，通道：华泰柏瑞ETF，底层数据商：恒生聚源）—— 用户 API Key；
- * - 天天基金画像（第二源）—— 用户扫码登录态。
- *
- * 用户**没连接**对应服务时，后端返回 `status='not_connected'` 且不给数据；本组件
- * 只给「去连接」入口，不显示分数、不显示假数据。一个源都没连时整块降级成引导；
+ * 用户**没连接**对应服务时，后端返回 `status='not_connected'` 且不给数据；只在
+ * 那一栏给「去连接」入口，不显示分数、不显示假数据。两源都没连时整块降级成引导；
  * 接口本身失败（404 / 网络 / 后端未部署新端点）时**区块始终保留**，显示明确降级
  * 提示与「重试」入口——绝不因接口异常把整块 v-if 掉（用户走查反馈「区块都没了」）。
  *
@@ -30,8 +34,8 @@ import { connectPath, MANAGER_SCORE_TIP } from "./mgrModel";
  * 传 `refresh=1` 重拉一次（消耗用户额度，故不自动刷新）。
  *
  * 展示细节拆在两个子组件里（单文件 ≤ 400 行）：
- * - `ManagerScoreRadar.vue` —— 华泰 7 轴雷达图 + 维度明细 + 脚注；
- * - `ManagerScoreTtfund.vue` —— 天天基金档案 / 业绩概览 / 1·3·5 年风险指标表。
+ * - `ManagerScoreRadar.vue` —— 华泰 7 轴雷达图（顶点标百分位）+ 右侧名次条；
+ * - `ManagerScoreTtfund.vue` —— 天天基金业绩概览 + 1·3·5 年风险指标表。
  */
 const props = defineProps<{ mgrCode: string }>();
 
@@ -39,35 +43,24 @@ const loading = ref(false);
 const refreshing = ref(false);
 const failed = ref(false);
 const sources = ref<ManagerScoreSource[]>([]);
-const activeProvider = ref<string | null>(null);
 
 const connectedSources = computed(() => sources.value.filter(s => s.connected));
-const activeSource = computed<ManagerScoreSource | null>(() => {
-  const list = connectedSources.value;
-  if (!list.length) return null;
-  return list.find(s => s.provider === activeProvider.value) ?? list[0];
-});
-const sourceOptions = computed(() =>
-  connectedSources.value.map(s => ({ label: s.label, value: s.provider }))
+const htbrSource = computed(
+  () => sources.value.find(s => s.provider === "htbr") ?? null
 );
-const activeTab = computed({
-  get: () => activeSource.value?.provider ?? "",
-  set: (value: string) => {
-    activeProvider.value = value;
-  }
-});
-const htbrPayload = computed<HtbrScorePayload | null>(() => {
-  const s = activeSource.value;
-  return s && s.provider === "htbr" && s.status === "ok"
-    ? (s.payload as HtbrScorePayload)
-    : null;
-});
-const ttPayload = computed<TtfundPayload | null>(() => {
-  const s = activeSource.value;
-  return s && s.provider === "ttfund" && s.status === "ok"
-    ? (s.payload as TtfundPayload)
-    : null;
-});
+const ttSource = computed(
+  () => sources.value.find(s => s.provider === "ttfund") ?? null
+);
+const htbrPayload = computed<HtbrScorePayload | null>(() =>
+  htbrSource.value?.status === "ok"
+    ? (htbrSource.value.payload as HtbrScorePayload)
+    : null
+);
+const ttPayload = computed<TtfundPayload | null>(() =>
+  ttSource.value?.status === "ok"
+    ? (ttSource.value.payload as TtfundPayload)
+    : null
+);
 
 function needsConnect(src: ManagerScoreSource): boolean {
   return src.status === "not_connected" || src.status === "auth_required";
@@ -98,7 +91,6 @@ watch(
   () => props.mgrCode,
   () => {
     sources.value = [];
-    activeProvider.value = null;
     failed.value = false;
     load();
   },
@@ -110,7 +102,7 @@ watch(
   <section class="mgr-score">
     <div class="mgr-score__head">
       <h3 class="mgr-score__title">
-        经理评分
+        经理透视
         <el-tooltip
           :content="MANAGER_SCORE_TIP"
           placement="top"
@@ -126,13 +118,6 @@ watch(
           </span>
         </el-tooltip>
       </h3>
-      <SegmentedControl
-        v-if="connectedSources.length > 1"
-        v-model="activeTab"
-        :options="sourceOptions"
-        size="small"
-        aria-label="经理评分数据源"
-      />
       <button
         v-if="connectedSources.length"
         type="button"
@@ -173,28 +158,51 @@ watch(
       </div>
     </div>
 
-    <template v-else-if="activeSource">
-      <p v-if="activeSource.status !== 'ok'" class="mgr-score__state">
-        {{ activeSource.message || "暂无该经理的评分数据" }}
-        <router-link
-          v-if="needsConnect(activeSource)"
-          class="mgr-score__state-link"
-          :to="connectPath(activeSource.connect_card)"
-        >
-          去连接
-        </router-link>
-      </p>
+    <div v-else class="mgr-score__cols">
+      <!-- 左栏：经理评分（华泰） -->
+      <div class="mgr-score__col">
+        <h4 class="mgr-score__col-title">经理评分</h4>
+        <ManagerScoreRadar v-if="htbrPayload" :payload="htbrPayload" />
+        <div v-else class="mgr-score__col-gate">
+          <p class="mgr-score__col-hint">
+            {{
+              htbrSource?.connected
+                ? htbrSource.message || "暂无该经理的评分数据"
+                : "连接华泰经理评分后可查看（走你自己的额度）"
+            }}
+          </p>
+          <router-link
+            v-if="htbrSource && needsConnect(htbrSource)"
+            class="mgr-score__state-link"
+            :to="connectPath(htbrSource.connect_card)"
+          >
+            去连接
+          </router-link>
+        </div>
+      </div>
 
-      <ManagerScoreRadar v-else-if="htbrPayload" :payload="htbrPayload" />
-      <ManagerScoreTtfund v-else-if="ttPayload" :payload="ttPayload" />
-
-      <p
-        v-if="activeSource.status === 'ok' && activeSource.message"
-        class="mgr-score__note"
-      >
-        {{ activeSource.message }}
-      </p>
-    </template>
+      <!-- 右栏：画像（天天基金） -->
+      <div class="mgr-score__col">
+        <h4 class="mgr-score__col-title">画像</h4>
+        <ManagerScoreTtfund v-if="ttPayload" :payload="ttPayload" />
+        <div v-else class="mgr-score__col-gate">
+          <p class="mgr-score__col-hint">
+            {{
+              ttSource?.connected
+                ? ttSource.message || "暂无该经理的画像数据"
+                : "连接天天基金后可查看业绩与风险画像（走你自己的额度）"
+            }}
+          </p>
+          <router-link
+            v-if="ttSource && needsConnect(ttSource)"
+            class="mgr-score__state-link"
+            :to="connectPath(ttSource.connect_card)"
+          >
+            去连接
+          </router-link>
+        </div>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -303,6 +311,43 @@ watch(
   }
 
   &__state {
+    margin: 0;
+    font-size: var(--text-label);
+    line-height: 1.6;
+    color: var(--text-secondary);
+  }
+
+  &__cols {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: var(--space-4);
+  }
+
+  &__col {
+    min-width: 0;
+    padding: var(--space-3) var(--space-4);
+    background: var(--bg-soft);
+    border-radius: var(--radius-md);
+  }
+
+  &__col-title {
+    margin: 0 0 var(--space-3);
+    font-size: var(--text-label);
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  &__col-gate {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: space-between;
+    min-height: 120px;
+  }
+
+  &__col-hint {
+    flex: 1 1 200px;
     margin: 0;
     font-size: var(--text-label);
     line-height: 1.6;

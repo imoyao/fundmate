@@ -4,9 +4,13 @@ import type { TtfundPayload, TtfundRiskCell } from "@/api/products";
 import { percentText, rankText, signedPercentText } from "./mgrModel";
 
 /**
- * 天天基金经理画像：档案 + 业绩概览 + 近 1/3/5 年风险指标（2026-12-22）。
+ * 天天基金经理画像右栏：业绩概览 + 近 1/3/5 年风险指标（2026-12-22）。
  *
- * 后端已把单位归一成百分数（-27.1 = -27.10%）、规模换算成亿元，前端只做文本化；
+ * 用户走查反馈：档案第一行（从业年限 / 在管规模 / 在管基金数 / 学历）与首屏
+ * 「投资档案」重复、且代表基金与基金页代表作重复，均已删除；本组件只保留
+ * 首屏没有的业绩概览与风险指标，避免信息冗余。
+ *
+ * 后端已把单位归一成百分数（-27.1 = -27.10%），前端只做文本化；
  * 缺失字段一律显示「—」，不编造。
  *
  * ⚠️ 排名（rank / rank_total）原样展示，不推断「越高越好」的方向：上游只给序号。
@@ -35,25 +39,6 @@ function riskValueText(metric: string, cell: TtfundRiskCell | null): string {
   return `${cell.value.toFixed(2)}${suffix}`;
 }
 
-const profileFacts = computed(() => {
-  const p = props.payload.profile;
-  return [
-    {
-      label: "从业年限",
-      value: p.experience_years != null ? `${p.experience_years} 年` : "—"
-    },
-    {
-      label: "在管规模",
-      value: p.total_aum_yi != null ? `${p.total_aum_yi} 亿元` : "—"
-    },
-    {
-      label: "在管基金",
-      value: p.current_fund_count != null ? `${p.current_fund_count} 只` : "—"
-    },
-    { label: "学历", value: p.education || "—" }
-  ];
-});
-
 const perfItems = computed(() => {
   const p = props.payload.performance;
   return [
@@ -72,32 +57,6 @@ const perfItems = computed(() => {
 
 <template>
   <div class="mgr-score-tt">
-    <dl class="mgr-score-tt__facts">
-      <div
-        v-for="item in profileFacts"
-        :key="item.label"
-        class="mgr-score-tt__fact"
-      >
-        <dt class="mgr-score-tt__label">{{ item.label }}</dt>
-        <dd class="mgr-score-tt__value">{{ item.value }}</dd>
-      </div>
-    </dl>
-
-    <p
-      v-if="payload.profile.representative_fund_name"
-      class="mgr-score-tt__rep"
-    >
-      代表基金：{{ payload.profile.representative_fund_name }}
-      <template
-        v-if="payload.profile.representative_fund_manage_return != null"
-      >
-        · 任期回报
-        {{
-          signedPercentText(payload.profile.representative_fund_manage_return)
-        }}
-      </template>
-    </p>
-
     <div class="mgr-score-tt__block">
       <h4 class="mgr-score-tt__subtitle">业绩概览</h4>
       <dl class="mgr-score-tt__perf">
@@ -173,20 +132,12 @@ const perfItems = computed(() => {
 
 <style lang="scss" scoped>
 .mgr-score-tt {
-  &__facts,
   &__perf {
     display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
     gap: var(--space-2) var(--space-4);
     padding: 0;
     margin: 0;
-  }
-
-  &__facts {
-    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  }
-
-  &__perf {
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   }
 
   &__label {
@@ -203,14 +154,7 @@ const perfItems = computed(() => {
     color: var(--text-primary);
   }
 
-  &__rep {
-    margin: var(--space-3) 0 0;
-    font-size: var(--text-label);
-    line-height: 1.6;
-    color: var(--text-secondary);
-  }
-
-  &__block {
+  &__block + &__block {
     margin-top: var(--space-4);
   }
 
