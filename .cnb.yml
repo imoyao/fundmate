@@ -178,15 +178,23 @@
           echo "❌ 容器无 git 且安装失败 —— 分叉自检**本轮没跑**，结论不可信"
           exit 0
         fi
+        # 自检比较 `origin/main` ↔ `origin/dev`，单分支 checkout 下只有当前分支的远端引用。
+        # 不 fetch 会 rc=2（拿不到输入），被下面的「rc != 0 建卡」误判成断链（CNB #1938）。
+        git fetch --quiet origin \
+          '+refs/heads/main:refs/remotes/origin/main' \
+          '+refs/heads/dev:refs/remotes/origin/dev'
         set +e
         python scripts/bridge/check_branch_divergence.py --report --explain --out report-divergence.md
         rc=$?
-        if [ $rc -ne 0 ]; then
-          # 分叉 / 判据不可用都要让人知道：crontab 红了没人盯，只进日志等于静默停摆。
+        if [ $rc -eq 1 ]; then
+          # 真分叉（有新形态）：crontab 红了没人盯，建卡提醒人工救援。
           # 建卡脚本幂等（标题即幂等键），已有未关闭同题卡只追加评论。
           python scripts/bridge/notify_mirror_divergence.py --report report-divergence.md || true
+        elif [ $rc -ne 0 ]; then
+          # 拿不到输入（rc=2）：只打警示，不建「需人工救援」的断链卡 —— 避免误报（CNB #1938）。
+          echo "⚠️ 分叉自检拿不到输入（rc=$rc）——本轮结论不可信，不建断链卡"
         fi
-        # 退出码不吞（#171）：拿不到输入 ≠ 输入为空
+        # 退出码不吞（#171）：拿不到输入 ≠ 输入为空，但要与真分叉区别对待
         exit 0
 
     # 重复镜像卡自检（源 CNB #450，2026-10-14）：同一张 GitHub 卡在 CNB 侧有几张镜像卡。  # cross-repo-ref-allow
