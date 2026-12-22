@@ -63,6 +63,33 @@ class FamilyAlertCreate(BaseModel):
     step_pct: Optional[float] = Field(None, gt=0, description='再次提醒步进（百分点，仅持有收益率类）')
 
 
+class PresetTarget(BaseModel):
+    """套用预设模板要套的一只标的（业务键四段，`asset_type` 可空）。"""
+
+    symbol: str = Field(..., min_length=1, description='标准化代码')
+    market: str = Field('', description='市场命名空间')
+    venue: str = Field('', description='EXCHANGE(场内) / OTC(场外)')
+    asset_type: Optional[str] = Field(None, description='资产类型（小写）')
+
+
+class PresetRule(BaseModel):
+    """模板里的一条规则（只有类型与阈值；模板阈值是只读的，不接受覆盖语义）。"""
+
+    alert_type: AlertType
+    threshold_value: float = Field(..., gt=0)
+
+
+class PresetApplyRequest(BaseModel):
+    """批量套用预设模板（源 CNB #1877：一次请求 + 一个事务）。
+
+    边界：**只补空缺**——已有同类规则的标的会被跳过（服务层判），前端弹窗提前告知。
+    上限 200 只 / 20 条规则：超过就该分批（一次事务里塞几千行是另一种慢）。
+    """
+
+    targets: List[PresetTarget] = Field(..., min_length=1, max_length=200)
+    rules: List[PresetRule] = Field(..., min_length=1, max_length=20)
+
+
 class WatchlistAlertUpdate(BaseModel):
     threshold_value: Optional[float] = Field(None, gt=0)
     is_active: Optional[bool] = None

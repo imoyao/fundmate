@@ -292,20 +292,21 @@ describe("提醒中心：接线", () => {
     const dialog = read(
       "views/asset/alert-center/components/PresetApplyDialog.vue"
     );
-    const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
     // 弹窗提前告知「将跳过 N 条」，并在确认文案里说清不覆盖
     expect(dialog).toContain("presetSkippedRuleCount");
     expect(dialog).toContain("跳过");
     expect(dialog).not.toContain("已有同类规则会被覆盖");
-    // applyPreset 先在本地判一次：已有同类规则（含停用/已触发）就跳过，不 upsert
-    expect(comp).toContain("skippedRules");
+
+    // 2026-12-22（源 CNB #1877 P2）：判据搬到**后端**（一次请求 + 一个事务），
+    // 前端不再 for 循环串行 upsert；「已有同类规则就跳过」由服务层判。
+    const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
+    expect(comp).toContain("applyPresetBatch");
+    expect(comp).not.toContain("for (const rule of presetRules)");
+    // 乐观更新：就地补空缺（「该类型还没有规则」才补）
     expect(comp).toContain(
       "row.rules.some(r => r.alert_type === rule.alertType)"
     );
-    expect(comp).toContain("result.skippedRules += 1");
-    expect(comp).toContain("continue;");
-    // 全被跳过的标的不算「已套用」（否则消息会说「已为 N 只套用」）
-    expect(comp).toContain("itemOk && wrote > 0");
+    expect(comp).toContain("skippedRules");
   });
 
   it("触发记录已接线：页面展示、composable 取数、接口指向 history 端点", () => {
@@ -388,5 +389,44 @@ describe("提醒中心：接线", () => {
     const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
     expect(comp).toContain("CHANGE_UP");
     expect(comp).toContain("step_pct");
+  });
+});
+
+describe("套用模板走批量端点（源 CNB #1877 P2：不再干等）", () => {
+  it("前端一次请求，不再 for 循环串行 upsert", () => {
+    const api = read("api/watchlistAlerts.ts");
+    expect(api).toContain("/api/alerts/preset-apply/");
+    expect(api).toContain("applyPresetBatch");
+
+    const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
+    expect(comp).toContain("applyPresetBatch");
+    // 串行循环已删除（每个标的每条规则一次往返 = 150 次）
+    expect(comp).not.toContain(
+      "await upsertAlert({\n              symbol: row.item.symbol"
+    );
+    // 乐观更新：先就地补空缺（列表立刻变成功态），再后台重拉
+    expect(comp).toContain("applyOptimistic");
+    expect(comp).toContain("void load().catch");
+  });
+
+  it("配额超限整批回滚：文案说「本次未写入任何规则」而不是「已为 N 只套用」", () => {
+    const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
+    expect(comp).toContain("本次未写入任何规则");
+    // 后端侧断言（同口径，见 backend/tests/domains/test_asset_alerts.py）
+    expect(comp).toContain("ALERT_QUOTA_EXCEEDED_CODE");
+  });
+
+  it("弹窗改宽版双栏（信息密度）：--dialog-width-wide + 左右两栏", () => {
+    const dialog = read(
+      "views/asset/alert-center/components/PresetApplyDialog.vue"
+    );
+    expect(dialog).toContain("--dialog-width-wide");
+    expect(dialog).not.toContain("--dialog-width-compact");
+    expect(dialog).toContain("apd-grid");
+    // 左栏模板 / 右栏标的（决定与挑对象分开）
+    expect(dialog).toContain("apd-col--left");
+    expect(dialog).toContain("apd-col--right");
+    // 窄屏回退成单栏
+    expect(dialog).toContain("grid-template-columns: minmax(0, 1fr)");
   });
 });

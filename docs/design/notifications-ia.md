@@ -563,3 +563,43 @@ badge 默认空串 / 元信息行渲染 / 组件不自算）、
   `backend/tests/domains/test_notifications_api.py`（只数自选提醒、折叠 / 过期 / 已读 / 家庭隔离、
   两处端点都带字段）；
 - 原 `alertCenterWiring.spec.ts` / `notificationPushWiring.spec.ts` 的入口断言随 IA 更新。
+
+## 16. 套用模板：批量端点 + 宽版双栏 + 不让用户干等（2026-12-22，源 CNB #1877）
+
+> 用户原话：「套用模板……一直在后面去记录数据，写数据的时候为什么这么慢呢？
+> 用户点了之后必须在这个页面上一直等着吗？」「现在出来的这块，信息密度有点太高了」。
+
+### 16.1 慢的根因不是写库，是**串行往返**
+
+`applyPreset` 是 `for 标的 × for 规则 await upsertAlert`：选 50 只 × 3 条 = **150 次
+串行请求**，最后再 `await load()` 全量重拉。弹窗只能一直转圈。
+
+⇒ 新增 `POST /api/alerts/preset-apply/`（一次请求 + 一个事务 + 配额一次性校验）：
+
+| 边界 | 处置 |
+|---|---|
+| 已有同类规则（含停用 / 已触发） | **跳过**（`skipped`，只补空缺不覆盖） |
+| 无行情品类（经理 / 投顾组合 / 指数） | 跳过并记 `skipped_unsupported`，**不整批失败** |
+| 配额超限 | `ensure_can_add(adding=N)` 一次性校验 ⇒ **整批回滚**（429 / 3006） |
+| 上限 | 200 只 / 20 条规则（超过就该分批；一次事务塞几千行是另一种慢） |
+
+前端：**乐观** —— 成功后先就地补空缺（列表立刻变成功态），再后台重拉 overview 校正
+（重拉失败不改已成功的写入：那只是数字「旧一点」）。
+
+### 16.2 弹窗改宽版双栏
+
+`--dialog-width-compact`（440px）里塞三套模板卡 + 阈值 + 工具行 + 可滚标的列表 ⇒
+用户说「信息密度太高」。现在切 `--dialog-width-wide`（720px）**两栏**：
+左栏「选模板 + 这套模板写什么阈值」（决定），右栏「套在哪些标的上」（挑对象）；
+窄屏（< 768px）回退单栏。
+
+### 16.3 判据
+
+- 后端 `backend/tests/domains/test_asset_alerts.py`：
+  `test_preset_apply_batch_creates_rules_in_one_request` /
+  `..._skips_existing_rules_without_overwriting`（自设阈值不被改）/
+  `..._quota_exceeded_rolls_back_whole_batch`（429 + 一行都不写）/
+  `..._skips_unsupported_asset_type_without_failing`；
+- 前端 `alertCenterWiring.spec.ts`「套用模板走批量端点」（一次请求 / 无串行循环 /
+  乐观更新 / 宽版双栏）；
+- `python scripts/check_api_conventions.py`（新端点尾斜杠 + api.md 逐条一致）。
