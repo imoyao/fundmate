@@ -38,8 +38,12 @@ TRADE_DAY = date(2026, 10, 14)
 
 @pytest.fixture(autouse=True)
 def _no_remote_nav(monkeypatch):
-    """默认无远程净值（用例禁止触网）；需要远程的用例用 `_stub_remote` 覆盖。"""
+    """默认无远程（东财 / 新浪两条腿都断，并清负缓存）；需要的用例用 `_stub_remote` 覆盖。"""
     monkeypatch.setattr(fund_nav_resolve, '_fetch_remote_window', lambda *a, **k: [])
+    monkeypatch.setattr(fund_nav_resolve, '_fetch_sina_latest', lambda *a, **k: {})
+    fund_nav_resolve.clear_miss_cache()
+    yield
+    fund_nav_resolve.clear_miss_cache()
 
 
 def _stub_remote(monkeypatch, records):

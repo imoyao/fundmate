@@ -124,6 +124,30 @@ export function resolveFundNav(fundCode: string, date: string) {
   );
 }
 
+/**
+ * 批量解析基金在指定日期的单位净值（`POST /api/funds/nav/resolve/`）。
+ *
+ * 服务端链路：库内（精确 / ≤date 最近一条）→ 东财窗口 → 新浪最新（第二源），
+ * 并按 T-1 规则回写 `daily_worth`；单批 ≤50 只、远程请求有上限与负缓存。
+ * 取不到的代码**不出现在结果里**——不做价格兜底（不给 1.0）。
+ *
+ * `mode`：`exact` 只认当天（导入对账 / 记账按交易日取净值）；`at_or_before`
+ * 取当日或之前最近一条（净值排查 / 补录核对），返回项里的 `nav_date` 会早于请求日期。
+ *
+ * 前端唯一调用方是 `useNavCache`（它负责 localStorage 缓存），组件不要再直接调。
+ */
+export function resolveFundNavBatch(
+  symbols: string[],
+  date: string,
+  mode: "exact" | "at_or_before" = "exact"
+) {
+  return http.request<ApiResponse<FundNavResolution[]>>(
+    "post",
+    "/api/funds/nav/resolve/",
+    { data: { symbols, date, mode } }
+  );
+}
+
 // 2. 预估基金卖出费率与手续费
 export function estimateRedeemFee(params: RedeemFeeEstimateParams) {
   return http.request<ApiResponse<RedeemFeeEstimateResult>>(

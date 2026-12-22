@@ -196,12 +196,14 @@ def test_get_fund_nav_empty_symbols(client):
 
 
 def test_get_fund_nav_realtime_fetch(client, db, monkeypatch):
-    """正向测试：数据库中无净值时，走实时拉取兜底并返回。
+    """正向测试：数据库中无净值时，走统一解析链（东财窗口）并返回。
 
-    mock 掉外部接口与持久化：单测不依赖真实网络（CI 数据中心 IP 易被上游拒绝）；
-    _persist_navs 内部早绑定真实库 SessionLocal，也须一并隔离。
+    mock 掉外部源：单测不依赖真实网络（CI 数据中心 IP 易被上游拒绝）。
+    2026-12-22 起 `get_fund_nav_map` 的远程腿改走 `fund_nav_resolve`（EXACT 口径），
+    故 seam 从 `FundService._fetch_one_nav` 换到解析链的两条远程腿。
     """
-    from decimal import Decimal
+
+    from app.services import fund_nav_resolve
 
     fund = db.query(Fund).filter_by(fund_code='000001').first()
     if not fund:
@@ -214,11 +216,14 @@ def test_get_fund_nav_realtime_fetch(client, db, monkeypatch):
         test_date -= timedelta(days=test_date.weekday() - 4)
 
     monkeypatch.setattr(
-        FundService,
-        '_fetch_one_nav',
-        staticmethod(lambda code, target: Decimal('1.2345') if target == test_date else None),
+        fund_nav_resolve,
+        '_fetch_remote_window',
+        lambda code, target, days: (
+            [{'date': test_date, 'unit_nav': 1.2345, 'acc_nav': 1.5000}] if target == test_date else []
+        ),
     )
-    monkeypatch.setattr(FundService, '_persist_navs', staticmethod(lambda *args, **kwargs: None))
+    monkeypatch.setattr(fund_nav_resolve, '_fetch_sina_latest', lambda codes: {})
+    fund_nav_resolve.clear_miss_cache()
 
     resp = client.post('/api/funds/nav/', json={'symbols': ['000001'], 'date': test_date.strftime('%Y-%m-%d')})
     assert resp.status_code == 200

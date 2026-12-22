@@ -49,8 +49,9 @@ LSJZ_URL = 'https://api.fund.eastmoney.com/f10/lsjz'
 def _build_url(fund_code: str, start: str, end: str) -> str:
     """拼 lsjz 请求 URL。
 
-    契约（2026-10-14 实测，勿改回 snake_case——守卫见
-    scripts/tests/nav_jsonp_contract.test.js 对应前端实现的钉死）：
+    契约（2026-10-14 实测，勿改回 snake_case）：
+    唯一实现与回归网在后端 `app/services/fund_nav_resolve.fetch_nav_between`
+    （前端 2026-12-22 起不再直连 lsjz，原来的 JSONP 实现与契约单测已删除）：
     - 参数 camelCase：fundCode / startDate / endDate；
     - 日期带横线 YYYY-MM-DD（无横线会 ErrCode:0 但空列表）；
     - 带 callback 时响应为 JSONP 文本，解析时剥壳。
