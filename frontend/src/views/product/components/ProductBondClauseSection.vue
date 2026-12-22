@@ -35,9 +35,9 @@ import {
  *
  * ## 配色
  *
- * 强赎状态警示色走 `--color-warning-ink`（文字级 5.71:1）与
- * `--color-warning-20`（底色），**不**用 `--color-warning`（图形级，白底仅 1.68:1，
- * #1545）。「公告不强赎」不上警示色（中性/利好）。
+ * 强赎状态警示色走 `--color-warning-ink`（文字级），底 / 边用
+ * `--color-warning-10` / `--color-warning-30`（柔底两档，与设计稿 `.redeem-badge` 一致），
+ * **不**用 `--color-warning`（图形级，白底仅 1.68:1，#1545）。「公告不强赎」不上警示色（中性/利好）。
  */
 const props = defineProps<{ profile: BondProfileResult }>();
 
@@ -174,16 +174,20 @@ const progressOnly = computed(() => {
   font-size: var(--text-label);
   font-weight: 600;
   color: var(--text-secondary);
+
+  /* 胶囊不折行：375px 下「13 / 15 天」不能被拆出孤字「天」（设计稿 .redeem-badge 同款） */
+  white-space: nowrap;
   background: var(--bg-subtle);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-pill);
 }
 
-/* 警示态：文字级 --color-warning-ink（5.71:1），底色用 --color-warning-20 */
+/* 警示态：字 --color-warning-ink（-10 底上 5.15:1，过 AA）；底 / 边取柔底两档 -10 / -30，
+   不用 -ink 画 1px 实线边框——那会让徽章过重、抢「现价」第一数字（#1875 设计稿 .redeem-badge） */
 .bond-clause__badge.is-urgent {
   color: var(--color-warning-ink);
-  background: var(--color-warning-20);
-  border-color: var(--color-warning-ink);
+  background: var(--color-warning-10);
+  border-color: var(--color-warning-30);
 }
 
 .bond-clause__dot {

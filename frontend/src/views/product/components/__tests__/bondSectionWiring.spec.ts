@@ -53,7 +53,7 @@ describe("可转债区块的挂载与门控（#1875）", () => {
   });
 
   it("条款原文块按 hasClauseText 门控（null / 空串不渲染原文块）", () => {
-    expect(clause).toContain("v-if=\"hasClauseText(profile)\"");
+    expect(clause).toContain('v-if="hasClauseText(profile)"');
   });
 
   it("口径说明走问号悬停（BasisTip），不铺解释文字", () => {
@@ -73,5 +73,44 @@ describe("可转债区块的挂载与门控（#1875）", () => {
   it("页内导航登记了「条款与下修」入口（与导航的 nav-bond 不冲突）", () => {
     expect(nav).toContain('"nav-bond-clause"');
     expect(sections).toContain('id="nav-bond-clause"');
+  });
+});
+
+/**
+ * 与设计稿（#1875 `bond-detail.html`）对齐的三处**落地细节**——都是「改回去也不会红」的形态：
+ *
+ * 1. 警示徽章底 / 边取柔底两档 `-10` / `-30`（不是 `-20` + `-ink` 实线框）；
+ * 2. 下修历史表首列横向常驻（sticky + left:0，带 sticky-table-allow 说明）；
+ * 3. 下修后转股价带弱色 `→` 前缀（「下修前 → 后」方向提示）。
+ */
+describe("与设计稿对齐的三处细节（#1875 复核回改）", () => {
+  it("警示徽章用柔底 -10 / 描边 -30，不拿 -ink 画边框", () => {
+    expect(clause).toMatch(
+      /\.bond-clause__badge\.is-urgent\s*\{[^}]*background:\s*var\(--color-warning-10\)[^}]*border-color:\s*var\(--color-warning-30\)/
+    );
+    expect(clause).not.toMatch(/border-color:\s*var\(--color-warning-ink\)/);
+    expect(clause).toMatch(/color:\s*var\(--color-warning-ink\)/);
+  });
+
+  it("警示徽章不折行（375px 下不把「13 / 15 天」拆出孤字）", () => {
+    expect(clause).toMatch(
+      /\.bond-clause__badge\s*\{[^}]*white-space:\s*nowrap/
+    );
+  });
+
+  it("下修历史表首列 sticky 常驻，且按守卫口径带 sticky-table-allow 说明", () => {
+    expect(adjust).toMatch(
+      /\.bond-adjust__table\s+(?:th|td):first-child[\s\S]{0,200}position:\s*sticky/
+    );
+    expect(adjust).toContain("left: 0");
+    expect(adjust).toContain("sticky-table-allow");
+  });
+
+  it("下修后列带弱色 → 前缀（方向提示），且只在有值时出现", () => {
+    expect(adjust).toContain("bond-adjust__arrow");
+    expect(adjust).toContain("→");
+    expect(adjust).toMatch(
+      /v-if="row\.convert_price_after != null"[\s\S]{0,120}bond-adjust__arrow/
+    );
   });
 });
