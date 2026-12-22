@@ -65,6 +65,7 @@ const ALL_FUNCTIONS = [
   "getAdvisorProfile",
   "getBondProfile",
   "getFundCheckup",
+  "getFundDiagnosis",
   "getFundHoldingsDetail",
   "getFundPerformance",
   "getFundProfile",
@@ -90,7 +91,12 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
   [
     "fund",
     fund,
-    ["getFundHoldingsDetail", "getFundPerformance", "getFundProfile"]
+    [
+      "getFundDiagnosis",
+      "getFundHoldingsDetail",
+      "getFundPerformance",
+      "getFundProfile"
+    ]
   ],
   ["fundRisk", fundRisk, ["getFundRiskRanking", "getFundRiskTypes"]],
   [
@@ -187,6 +193,11 @@ const ENDPOINTS: EndpointCase[] = [
     name: "getFundHoldingsDetail",
     args: [CODE],
     expected: call("/api/products/fund-holdings-detail/", { code: CODE })
+  },
+  {
+    name: "getFundDiagnosis",
+    args: [CODE],
+    expected: call("/api/products/fund-diagnosis/", { code: CODE })
   },
   {
     name: "getStockProfile",
