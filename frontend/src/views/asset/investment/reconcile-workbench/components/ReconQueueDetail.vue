@@ -56,7 +56,7 @@
         :item="drawerItem"
         @supplement="emit('supplement', $event)"
         @recompute="emit('recompute', $event)"
-        @ignore="emit('ignore', $event)"
+        @ignore="(row, permanent) => emit('ignore', row, permanent)"
         @fix-dangling="emit('fixDangling', $event)"
         @eaccount-cover="emit('eaccountCover', $event)"
         @eaccount-ignore="emit('eaccountIgnore', $event)"
@@ -75,7 +75,7 @@
           :loading="ctx.loading"
           @supplement="emit('supplement', $event)"
           @recompute="emit('recompute', $event)"
-          @ignore="emit('ignore', $event)"
+          @ignore="(row, permanent) => emit('ignore', row, permanent)"
         />
         <template v-else-if="detailDomain === 'C'">
           <div v-if="entry" class="domain-entry">
@@ -102,7 +102,7 @@
             empty-text="暂无缺流水的持仓"
             @supplement="emit('supplement', $event)"
             @recompute="emit('recompute', $event)"
-            @ignore="emit('ignore', $event)"
+            @ignore="(row, permanent) => emit('ignore', row, permanent)"
           />
         </template>
         <EAccountDomainPanel
@@ -219,7 +219,7 @@ const emit = defineEmits<{
   refresh: [key: string];
   supplement: [row: DiscrepancyItem];
   recompute: [row: DiscrepancyItem];
-  ignore: [row: DiscrepancyItem];
+  ignore: [row: DiscrepancyItem, permanent?: boolean];
   fixDangling: [group: DanglingRefGroup];
   eaccountCover: [row: ReconciliationItem];
   eaccountIgnore: [row: ReconciliationItem];
