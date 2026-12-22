@@ -38,7 +38,8 @@ import {
  * ## 表格
  *
  * 走共享 ``.detail-table``（#553 / guard_detail_tables）：数字列只加
- * ``detail-table__num``，表头弱色；窄屏只表格内部横滚（外层容器 overflow-x）。
+ * ``detail-table__num``，表头弱色；窄屏只表格内部横滚（外层容器 overflow-x），
+ * 首列（股东大会日）sticky 常驻，行不脱钩。下修后列带弱色 ``→`` 前缀作方向提示。
  */
 const props = defineProps<{ adjust: BondAdjustBlock }>();
 
@@ -98,8 +99,17 @@ const rows = computed(() => props.adjust.rows ?? []);
                 {{ bondPrice(row.convert_price_before) }}
               </td>
               <td class="detail-table__num">
-                <span :class="adjustAfterClass(row)">
-                  {{ bondPrice(row.convert_price_after) }}
+                <!-- 下修前 → 后：箭头是弱色的方向提示（纯装饰，读屏不念） -->
+                <span class="bond-adjust__after">
+                  <span
+                    v-if="row.convert_price_after != null"
+                    class="bond-adjust__arrow"
+                    aria-hidden="true"
+                    >→</span
+                  >
+                  <span :class="adjustAfterClass(row)">{{
+                    bondPrice(row.convert_price_after)
+                  }}</span>
                 </span>
               </td>
               <td class="detail-table__num">
@@ -140,6 +150,31 @@ const rows = computed(() => props.adjust.rows ?? []);
 .bond-adjust__date {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* 首列常驻（#1875 设计稿「表格内部横滚、首列名称常驻」）：横滚时「股东大会日」不滑走，
+   否则行与日期脱钩。背景不透明（--bg-card），免得滚过的数字透在首列下面。 */
+.bond-adjust__table th:first-child,
+.bond-adjust__table td:first-child {
+  /* sticky-table-allow：首列 left:0 横向常驻，非表头 top:0 吸顶——guard_sticky_table 拦的是「thead sticky 被 overflow-x 截断」，与本处无关 */
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--bg-card);
+}
+
+/* 「下修前 → 后」：箭头与数字同一组、不拆行（窄屏下箭头不会单独掉到下一行） */
+.bond-adjust__after {
+  white-space: nowrap;
+}
+
+/* 方向箭头：弱色前缀，数字仍由 is-down 着色（设计稿 .arrow 同款位置） */
+.bond-adjust__arrow {
+  margin-right: var(--space-1);
+
+  /* 文字级弱色（design.md「凡 color: 用途一律走 -ink」）；设计稿标 --text-tertiary，
+     但该令牌白底仅 3.69:1 不达 AA，按规范覆盖 */
+  color: var(--text-tertiary-ink);
 }
 
 /* 下修后转股价更低：挂「跌」语义色（--color-fall-ink，文字级） */

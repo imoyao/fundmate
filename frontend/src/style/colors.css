@@ -134,6 +134,10 @@
   --color-info-10: rgba(111, 143, 157, 0.1);
   --color-primary-20: rgba(122, 127, 168, 0.2);
   --color-warning-20: rgba(212, 200, 152, 0.2);
+  /* 警示柔底 / 描边（#1875 补，源 design.md「告警 / 温度」节）：不透明两档，供胶囊/横幅用
+     （-20 是 rgba，叠在暖色底上更淡更灰）；暗色值在 dark.scss 同名成对定义。 */
+  --color-warning-10: #fbf3dc;
+  --color-warning-30: #ead9a6;
   --color-danger-20: rgba(212, 54, 74, 0.2);
   --color-success-20: rgba(
     129,
