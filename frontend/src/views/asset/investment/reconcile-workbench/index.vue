@@ -25,7 +25,8 @@
       <ReconActionHero
         :ready-count="readyCount"
         :judge-count="judgeCount"
-        :loading="isLoading"
+        :loading="firstLoadLoading"
+        :disabled="writesBlocked"
         @batch="openBatchAll"
         @go-judge="setSegment('judge')"
         @go-import="goTo('/inventory/investment/import')"
@@ -59,7 +60,7 @@
         :ignored="bond.ignored.value"
         :load-error="bond.loadError.value"
         :applying-key="bond.applyingKey.value"
-        :busy="bond.busy.value"
+        :busy="bond.busy.value || writesBlocked"
         @toggle="bond.toggle"
         @load="bond.load"
         @confirm="bond.confirmApply"
@@ -97,7 +98,7 @@
         <ReconTaskBrief v-if="filter.task !== 'all'" :task="filter.task" />
 
         <ReconStatusState
-          :loading="isLoading"
+          :loading="firstLoadLoading"
           :empty="visibleItems.length === 0"
           empty-title="这个筛选下没有待办"
           empty-hint="换一个分段或清除关键词，也可以点分段器查看已处理记录。"
@@ -238,6 +239,8 @@ const {
   loadErrors,
   reload,
   loadAll,
+  refreshing,
+  writesBlocked,
   handleRun,
   handleIgnore,
   handleRecompute,
@@ -275,17 +278,12 @@ const queueSource = computed<ReconQueueSource>(() => ({
   orphan: orphanLedgers.value
 }));
 
-/** 首屏加载态：数据未回时 ready=0 是假象，必须压住自动落档 */
-const isLoading = computed(
-  () =>
-    domains.loading.value ||
-    domains.eLoading.value ||
-    domains.ghostLoading.value ||
-    domains.taxLoading.value ||
-    domains.danglingLoading.value ||
-    domains.orphanLoading.value ||
-    domains.shareLoading.value ||
-    domains.dividendEvidenceLoading.value
+/** 首屏加载态：数据未回时 ready=0 是假象，必须压住自动落档。
+ *  算式收口在 domains（#3963）：新增 loader 只改一处，页面不再另拼一份。 */
+const isLoading = refreshing;
+/** 只有在「没有快照可先看」时才用整屏 loading；有快照时列表立刻可见（#3963） */
+const firstLoadLoading = computed(
+  () => isLoading.value && !writesBlocked.value
 );
 
 const queue = useReconQueue(queueSource, isLoading);
@@ -335,7 +333,7 @@ const {
 
 /** 「去核对」就地抽屉：状态与刷新判据收口在 composable（评审稿 §3.2） */
 const { trailTarget, trailVisible, openTrailDrawer, onTrailChanged } =
-  useTrailDrawer(reload);
+  useTrailDrawer(reload, domains.guardWrite);
 
 /** 分红待办的三个动作：判据在 dividendAction.ts，这里只把 key 分发到页面已有函数 */
 function onDividendAction(

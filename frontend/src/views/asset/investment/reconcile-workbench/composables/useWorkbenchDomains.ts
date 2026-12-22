@@ -58,6 +58,7 @@ import {
 } from "../utils/clearSharePayload";
 import { ignoredToastText } from "../utils/ignoreAction";
 import { ACTION_RISK_HINTS } from "../utils/reconLabels";
+import { useWorkbenchSnapshot } from "./useWorkbenchSnapshot";
 
 /**
  * 对账中心三域数据与操作（#980 拆分自 index.vue 的 composables/ 步骤，零行为变更）
@@ -153,6 +154,113 @@ export function useWorkbenchDomains() {
     loadErrors.value = { ...loadErrors.value, [key]: reason };
   }
 
+  /* ────────────────────────── 首屏快照（#3963） ────────────────────────── */
+
+  const snapshot = useWorkbenchSnapshot();
+  /** 首屏是否由缓存快照撑起来：只有它为真时「数据在刷」才等于「数据可能过期」 */
+  const snapshotServed = ref(false);
+
+  /**
+   * 「正在刷新」的唯一算式。原先页面层另外拼了一份同样的八个或运算，
+   * 两处各算一遍 ⇒ 新增一个 loader 时必然只改到一处。
+   */
+  const refreshing = computed(
+    () =>
+      loading.value ||
+      eLoading.value ||
+      ghostLoading.value ||
+      taxLoading.value ||
+      danglingLoading.value ||
+      orphanLoading.value ||
+      shareLoading.value ||
+      dividendEvidenceLoading.value
+  );
+
+  /**
+   * **快照已上屏、后台还在刷 ⇒ 读可以，写不许。**
+   *
+   * 对账中心的写操作是不可逆的（批量确认落账 / 清仓 / 删流水 / 覆盖归因），
+   * 而快照可能是几小时前的：一条你在别的页面已经处理完的差异，在过期快照里还挂着，
+   * 一键确认就会把它再提交一遍。刷新一结束（成功或失败）就放开——失败时页面顶部
+   * 已有「有 N 类数据没能加载」的重试条，继续锁死写入口只会让用户无路可走。
+   */
+  const writesBlocked = computed(
+    () => snapshotServed.value && refreshing.value
+  );
+
+  /** 写操作入口的统一闸门：命中时给一次提示并返回 true（调用方直接 return） */
+  let lastBlockHintAt = 0;
+  function guardWrite(): boolean {
+    if (!writesBlocked.value) return false;
+    const now = Date.now();
+    // 连点 / 批量动作会连着触发多个入口，3 秒内只提示一次，避免提示刷屏
+    if (now - lastBlockHintAt > 3000) {
+      lastBlockHintAt = now;
+      ElMessage.warning("正在核对最新数据，稍候再操作");
+    }
+    return true;
+  }
+
+  /** 把快照灌回各 ref；结构对不上就当没有（不猜、不部分恢复） */
+  async function restoreSnapshot(): Promise<void> {
+    // 缓存层自己已经吞掉异常，这里再兜一层：读快照失败绝不能连带首屏一起失败
+    let snap: Awaited<ReturnType<typeof snapshot.load>> = null;
+    try {
+      snap = await snapshot.load();
+    } catch {
+      snap = null;
+    }
+    if (!snap) return;
+    const d = snap.data;
+    discs.value = d.discs ?? [];
+    eItems.value = d.eItems ?? [];
+    ghostGroups.value = d.ghostGroups ?? [];
+    ghostIgnored.value = d.ghostIgnored ?? [];
+    taxItems.value = d.taxItems ?? [];
+    taxTotalCents.value = d.taxTotals?.totalCents ?? 0;
+    taxPendingCount.value = d.taxTotals?.pendingCount ?? 0;
+    taxDeferredCount.value = d.taxTotals?.deferredCount ?? 0;
+    taxExemptCount.value = d.taxTotals?.exemptCount ?? 0;
+    danglingRefs.value = d.danglingRefs ?? null;
+    orphanLedgers.value = d.orphanLedgers ?? null;
+    shareItems.value = d.shareItems ?? [];
+    dividendEvidenceItems.value = d.dividendEvidenceItems ?? [];
+    pendingDraftCount.value = d.pendingDraftCount ?? 0;
+    snapshotServed.value = true;
+  }
+
+  /**
+   * 落盘当前快照。
+   *
+   * **有 loader 失败就不写**：半截数据（某域被 `catch` 置空）落进缓存，下次首屏
+   * 会把它当「上次的真相」渲染出来，比慢一点更糟。
+   */
+  async function saveSnapshot(): Promise<void> {
+    if (Object.keys(loadErrors.value).length > 0) return;
+    try {
+      await snapshot.save({
+        discs: discs.value,
+        eItems: eItems.value,
+        ghostGroups: ghostGroups.value,
+        ghostIgnored: ghostIgnored.value,
+        taxItems: taxItems.value,
+        taxTotals: {
+          totalCents: taxTotalCents.value,
+          pendingCount: taxPendingCount.value,
+          deferredCount: taxDeferredCount.value,
+          exemptCount: taxExemptCount.value
+        },
+        danglingRefs: danglingRefs.value,
+        orphanLedgers: orphanLedgers.value,
+        shareItems: shareItems.value,
+        dividendEvidenceItems: dividendEvidenceItems.value,
+        pendingDraftCount: pendingDraftCount.value
+      });
+    } catch {
+      // 缓存写失败不影响页面：下一次进页面只是又要等一遍取数
+    }
+  }
+
   /** 按 loader 键重试，不整页重跑七个接口 */
   async function reload(key: string): Promise<void> {
     const loaders: Record<string, () => Promise<void>> = {
@@ -206,32 +314,42 @@ export function useWorkbenchDomains() {
   }
 
   /**
-   * 首屏「按需补跑」域 B：仅在数据晚于上次对账时跑一次。
+   * 首屏「按需补跑」域 B：仅在数据晚于上次对账时跑一次。返回是否真的跑了。
    *
-   * 域 B 差异是落库的（GET 只读 stored 行），而写入可能发生在对账台之外——
-   * 导入交割单、别的页面编辑流水都不会刷新这里。原先只能靠用户手点「运行对账」，
-   * 卡片会停在早已不成立的旧数字上。
+   * 返回值只服务 `loadAll` 的时序：并行化之后，跑过 B 就要在它完成时**再拉一次**
+   * 差异清单（否则首屏拿到的仍是补跑前那一份）。
    *
    * 不无条件跑：`reconciliation_runs` 没有清理策略，每次打开都跑会让记录线性膨胀。
    * 也不静默降级：补跑失败必须报出来，否则用户以为看到的是最新结果。
    */
-  async function ensureReconciliationFresh(): Promise<void> {
+  async function ensureReconciliationFresh(): Promise<boolean> {
     try {
       const res = await getReconciliationFreshness();
-      if (!res.data?.stale) return;
+      if (!res.data?.stale) return false;
       await runReconciliation("B");
+      return true;
     } catch (e) {
       ElMessage.error(
         errorMessageOf(e) || "对账没跑成，差异数字还是上一轮结果"
       );
+      return false;
     }
   }
 
-  /** 首屏与「全部重试」用：与旧 onMounted 的七个加载器顺序一致 */
+  /**
+   * 首屏与「全部重试」用。
+   *
+   * 顺序（#3963）：
+   * 1. 先把上次快照灌进各 ref——有缓存时这一瞬间列表就出来了，不再整屏转圈；
+   * 2. **并行**发 freshness 与全部 loader。原先 `await ensureReconciliationFresh()`
+   *    串在十个请求前面，等于让「要不要补跑」这一个判断挡住整页首屏；
+   * 3. freshness 真跑了域 B 时，差异清单再拉一次（第一次拉的是补跑前的结果）；
+   * 4. 全部完成后落快照。任何 loader 失败都在 `saveSnapshot` 里被拦住，不写半截数据。
+   */
   async function loadAll(): Promise<void> {
-    // 先确保差异是最新的，再并行拉取各域；补跑失败不阻断读取（上面已显式报错）。
-    await ensureReconciliationFresh();
-    await Promise.all([
+    await restoreSnapshot();
+    const [ranRun] = await Promise.all([
+      ensureReconciliationFresh(),
       loadDiscrepancies(),
       loadEAccount(),
       loadGhostDuplicates(),
@@ -243,6 +361,8 @@ export function useWorkbenchDomains() {
       loadDividendEvidence(),
       loadPendingDraft()
     ]);
+    if (ranRun) await loadDiscrepancies();
+    await saveSnapshot();
   }
 
   /**
@@ -391,6 +511,8 @@ export function useWorkbenchDomains() {
    * 并整页重拉（重算改的是流水，份额自洽 / 差异卡都随之变化）。
    */
   async function recomputeDividend(item: DividendEvidenceItem): Promise<void> {
+    // 快照态闸门：数据可能是几小时前的，写下去无法撤销（见 guardWrite 注释）
+    if (guardWrite()) return;
     const pid = item.position_id;
     dividendBusyIds.value = [...dividendBusyIds.value, pid];
     try {
@@ -444,6 +566,8 @@ export function useWorkbenchDomains() {
   async function undoDividendRecompute(
     item: DividendEvidenceItem
   ): Promise<void> {
+    // 快照态闸门：数据可能是几小时前的，写下去无法撤销（见 guardWrite 注释）
+    if (guardWrite()) return;
     const pid = item.position_id;
     const logId = dividendRecomputeLogs.value[pid];
     if (!logId) return;
@@ -474,6 +598,8 @@ export function useWorkbenchDomains() {
    * 否则面板消失、差异卡还在，用户又被提示一遍（与轨迹编辑同一刷新口径）。
    */
   async function clearShareByBill(item: ShareIntegrityItem): Promise<void> {
+    // 快照态闸门：数据可能是几小时前的，写下去无法撤销（见 guardWrite 注释）
+    if (guardWrite()) return;
     try {
       await ElMessageBox.confirm(
         clearShareConfirmText(item),
@@ -578,6 +704,8 @@ export function useWorkbenchDomains() {
   async function undoSettleClearedHistory(
     item: SettleClearedHistoryItem
   ): Promise<void> {
+    // 快照态闸门：数据可能是几小时前的，写下去无法撤销（见 guardWrite 注释）
+    if (guardWrite()) return;
     if (!item.undoable) return;
     settleUndoingLogId.value = item.log_id;
     try {
@@ -642,15 +770,19 @@ export function useWorkbenchDomains() {
   }));
 
   function handleEAccountCover(row: ReconciliationItem): void {
+    if (guardWrite()) return;
     void runAttribution(row, "cover");
   }
 
   function handleEAccountIgnore(row: ReconciliationItem): void {
+    if (guardWrite()) return;
     void runAttribution(row, "ignore");
   }
 
   /** 运行对账（域 B） */
   async function handleRun(): Promise<void> {
+    // 快照态闸门：数据可能是几小时前的，写下去无法撤销（见 guardWrite 注释）
+    if (guardWrite()) return;
     running.value = true;
     try {
       await runReconciliation("B");
@@ -678,6 +810,8 @@ export function useWorkbenchDomains() {
     row: DiscrepancyItem,
     permanent = false
   ): Promise<void> {
+    // 快照态闸门：数据可能是几小时前的，写下去无法撤销（见 guardWrite 注释）
+    if (guardWrite()) return;
     try {
       await ignoreDiscrepancy(row.id, { permanent });
       ElMessage({
@@ -705,6 +839,7 @@ export function useWorkbenchDomains() {
 
   /** 撤销忽略：把差异放回待办队列（#3872，以服务端返回的 restored 为准） */
   async function undoIgnore(row: DiscrepancyItem): Promise<void> {
+    if (guardWrite()) return;
     try {
       const res = await undoIgnoreDiscrepancy(row.id);
       ElMessage.success(
@@ -729,6 +864,8 @@ export function useWorkbenchDomains() {
    * 「改成账单份额」，后端也会拒绝用它清仓（`assert_recompute_keeps_position`）。
    */
   async function handleRecompute(row: DiscrepancyItem): Promise<void> {
+    // 快照态闸门：数据可能是几小时前的，写下去无法撤销（见 guardWrite 注释）
+    if (guardWrite()) return;
     try {
       await ElMessageBox.confirm(
         `将按这条持仓名下的流水重算份额：账上现在是 ${reconQuantity(
@@ -776,6 +913,8 @@ export function useWorkbenchDomains() {
   async function handleGhostIgnore(
     group: GhostDuplicateGroupItem
   ): Promise<void> {
+    // 快照态闸门：数据可能是几小时前的，写下去无法撤销（见 guardWrite 注释）
+    if (guardWrite()) return;
     try {
       await ignoreGhostDuplicate(group.fingerprint);
       ElMessage.success("已忽略该组，可在下方撤销");
@@ -789,6 +928,8 @@ export function useWorkbenchDomains() {
   async function handleGhostUndoIgnore(
     item: GhostDuplicateIgnore
   ): Promise<void> {
+    // 快照态闸门：数据可能是几小时前的，写下去无法撤销（见 guardWrite 注释）
+    if (guardWrite()) return;
     ghostUndoingId.value = item.id;
     try {
       const res = await undoGhostDuplicateIgnoreById(item.id);
@@ -810,6 +951,8 @@ export function useWorkbenchDomains() {
    * 无法指出哪一份权威，这种断言是后端支撑不了的（见 issue 讨论）。
    */
   async function handleGhostDeleteTxn(txn: GhostDuplicateTxn): Promise<void> {
+    // 快照态闸门：数据可能是几小时前的，写下去无法撤销（见 guardWrite 注释）
+    if (guardWrite()) return;
     try {
       await ElMessageBox.confirm(
         `确认删除「${txn.ledger_name}」中的这一笔？${ACTION_RISK_HINTS.ghostDelete}`,
@@ -835,6 +978,9 @@ export function useWorkbenchDomains() {
 
   return {
     loading,
+    refreshing,
+    writesBlocked,
+    guardWrite,
     running,
     loadErrors,
     reload,

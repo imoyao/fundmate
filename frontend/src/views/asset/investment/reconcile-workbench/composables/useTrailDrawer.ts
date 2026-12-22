@@ -19,7 +19,11 @@ export interface TrailTarget {
 }
 
 /** reload 由调用方注入，避免本 composable 依赖整个 domains 组合根 */
-export function useTrailDrawer(reload: (key: string) => Promise<void>) {
+export function useTrailDrawer(
+  reload: (key: string) => Promise<void>,
+  /** 写操作闸门（#3963）：抽屉里能改 / 删流水，快照态不该打开 */
+  guardWrite?: () => boolean
+) {
   const trailTarget = ref<TrailTarget | null>(null);
   const trailVisible = computed({
     get: () => trailTarget.value !== null,
@@ -31,6 +35,7 @@ export function useTrailDrawer(reload: (key: string) => Promise<void>) {
   function openTrailDrawer(
     item: ShareIntegrityItem | DividendEvidenceItem
   ): void {
+    if (guardWrite?.()) return;
     trailTarget.value = {
       symbol: item.symbol,
       ledgerId: item.ledger_id,

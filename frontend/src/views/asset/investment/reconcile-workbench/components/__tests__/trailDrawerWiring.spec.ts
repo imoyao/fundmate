@@ -29,7 +29,10 @@ describe("去核对 → 就地抽屉（不跳交易流水页）", () => {
     expect(indexSource).toContain('@dividend-action="onDividendAction"');
     expect(indexSource).toContain("openTrailDrawer(row)");
     expect(composableSource).toContain("function openTrailDrawer(");
-    expect(indexSource).toContain("useTrailDrawer(reload)");
+    // 接线要带写闸门（#3963）：抽屉里能改 / 删流水，快照态不该被打开。
+    // 只断言 `useTrailDrawer(reload)` 会让「闸门参数被摘掉」照样通过。
+    expect(indexSource).toContain("useTrailDrawer(reload, domains.guardWrite)");
+    expect(composableSource).toContain("if (guardWrite?.()) return;");
     expect(indexSource).toContain("<ReconTrailDrawer");
   });
 
