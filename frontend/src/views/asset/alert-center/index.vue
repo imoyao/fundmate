@@ -73,10 +73,10 @@ const {
   load,
   loadHistory,
   saveFamilyDefaults,
-  saveRule,
   saveDrafts,
-  setRuleActive,
+  toggleRules,
   removeRule,
+  removeProductRules,
   applyPreset,
   openEditor,
   nextInQueue,
@@ -189,6 +189,14 @@ async function onSaveRow(
   else editorVisible.value = false;
 }
 
+/**
+ * 单条启停：卡片把「单条」与「整卡」都收敛成同一个 `toggle-rules` 事件（ids 长度不同），
+ * 这里只做一层薄转发，不在这里判状态。
+ */
+async function onToggleRules(ids: number[], isActive: boolean): Promise<void> {
+  await toggleRules(ids, isActive);
+}
+
 async function onApplyPreset(payload: {
   category: AlertPresetCategory;
   keys: string[];
@@ -265,7 +273,9 @@ onMounted(() => {
             :row="row"
             :saving="saving"
             @open-editor="openEditor(row.item.key)"
+            @toggle-rules="onToggleRules"
             @delete-rule="removeRule"
+            @bulk-delete="removeProductRules(row)"
           />
           <div v-if="!visibleRows.length" class="ac-empty">
             <p class="ac-hint">

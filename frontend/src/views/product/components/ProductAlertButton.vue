@@ -4,10 +4,18 @@
   ## 三件事
 
   1. **页头按钮**：已设几条写在按钮上（「设提醒 · 2」），一眼看出跟这个标的有过约定；
-  2. **弹窗复用 `AlertRuleEditor`**：四类规则 + 持有收益率（仅有活跃持仓时可用），
-     阈值校验 / 距现价文案 / 价格精度全在 `useAlertRuleEditor` 里，**不写第二套**；
+  2. **抽屉复用 `AlertRuleDrawer`**（2026-12-22 起，与提醒中心同一套容器与表单）：
+     四类规则 + 持有收益率（仅有活跃持仓时可用），阈值校验 / 距现价文案 / 价格精度
+     全在 `useAlertRuleEditor` 里，**不写第二套**；
   3. **读写走业务键 API**（`/api/alerts/`、`/api/alerts/target/`）——**不写自选记录**：
      用户在这里设提醒，自选里不该凭空多出一行（#3855 已把「停用持仓自动入自选」关掉，这里同理）。
+
+  ## 为什么从弹窗改成抽屉
+
+  提醒中心点「设置」开的是右侧 560px 抽屉；详情页此前是居中弹窗。两处做的是同一件事、
+  渲染同一份字段，却两套壳：关闭语义、脏门禁、窄屏表现各写一遍（详情页的
+  `--dialog-width-compact` 在窄屏会被挤成小方块，表单换行更碎）。现在两处都走
+  `AlertRuleDrawer` —— 同构的最小代价是**少一套实现**，不是把两份刻意画得像。
 
   ## 为什么按钮要等一次 target 详情才出现
 
@@ -38,30 +46,33 @@
     设提醒<template v-if="activeCount"> · {{ activeCount }}</template>
   </el-button>
 
-  <el-dialog
-    v-model="visible"
-    :title="dialogTitle"
-    :width="'var(--dialog-width-compact)'"
-    append-to-body
-  >
-    <AlertRuleEditor v-if="row" :row="row" :saving="saving" @save="onSave" />
-    <p v-if="row && !activeCount" class="product-alert-note">
-      不加入自选也能设提醒。
-    </p>
-  </el-dialog>
+  <AlertRuleDrawer
+    :model-value="visible"
+    :row="row"
+    :saving="saving"
+    manageable
+    @update:model-value="onVisibleChange"
+    @save="onSave"
+    @delete-type="onDeleteType"
+  />
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { ElMessage } from "element-plus";
-import AlertRuleEditor from "@/views/asset/alert-center/components/AlertRuleEditor.vue";
-import type { AlertRuleDraft } from "@/views/asset/alert-center/alertCenterModel";
+import { ElMessage, ElMessageBox } from "element-plus";
+import AlertRuleDrawer from "@/views/asset/alert-center/components/AlertRuleDrawer.vue";
+import {
+  ALERT_TYPE_LABELS,
+  isFamilyAlertType,
+  thresholdText,
+  type AlertRuleDraft
+} from "@/views/asset/alert-center/alertCenterModel";
 import { saveAlertDrafts } from "@/views/asset/alert-center/alertRuleSave";
 import {
+  applyAlertBatch,
   getAlertTargetFor,
-  patchAlert,
-  upsertAlert,
-  type WatchlistAlertOverviewRow
+  type WatchlistAlertOverviewRow,
+  type WatchlistAlertType
 } from "@/api/watchlistAlerts";
 
 defineOptions({ name: "ProductAlertButton" });
@@ -82,10 +93,6 @@ const visible = ref(false);
 
 const activeCount = computed(
   () => row.value?.rules.filter(rule => rule.is_active !== false).length ?? 0
-);
-
-const dialogTitle = computed(() =>
-  props.displayName ? `提醒 · ${props.displayName}` : "设置提醒"
 );
 
 async function refresh(): Promise<void> {
@@ -116,6 +123,11 @@ function open(): void {
   visible.value = true;
 }
 
+/** 抽屉关闭（含 Esc / 点遮罩）：`destroy-on-close` 会重建表单，脏状态随之作废 */
+function onVisibleChange(value: boolean): void {
+  visible.value = value;
+}
+
 async function onSave(drafts: AlertRuleDraft[]): Promise<void> {
   const current = row.value;
   if (!current || !drafts.length) return;
@@ -123,15 +135,6 @@ async function onSave(drafts: AlertRuleDraft[]): Promise<void> {
   // 后端把「超配额」等业务原因写在 message 里（429 / error_code 3006）：
   // 一律显示「保存失败」会让用户以为是我们坏了，实际是免费 10 条用完了。
   let failureMessage = "";
-  const toBool = (p: Promise<unknown>) =>
-    p.then(
-      () => true,
-      (e: unknown) => {
-        const err = e as { response?: { data?: { message?: string } } };
-        failureMessage = err?.response?.data?.message || failureMessage;
-        return false;
-      }
-    );
   try {
     const result = await saveAlertDrafts({
       item: current.item,
@@ -139,21 +142,15 @@ async function onSave(drafts: AlertRuleDraft[]): Promise<void> {
       drafts,
       effective: current.effective,
       transport: {
-        upsert: (item, alertType, threshold, isActive, stepPct) =>
-          toBool(
-            upsertAlert({
-              symbol: item.symbol,
-              market: item.market ?? undefined,
-              venue: item.venue ?? undefined,
-              asset_type: item.asset_type ?? undefined,
-              alert_type: alertType,
-              threshold_value: threshold,
-              is_active: isActive,
-              ...(stepPct == null ? {} : { step_pct: stepPct })
-            })
-          ),
-        setActive: (alertId, isActive) =>
-          toBool(patchAlert(alertId, { is_active: isActive }))
+        batch: operations =>
+          applyAlertBatch(operations).then(
+            () => true,
+            (e: unknown) => {
+              const err = e as { response?: { data?: { message?: string } } };
+              failureMessage = err?.response?.data?.message || failureMessage;
+              return false;
+            }
+          )
       }
     });
     if (!result.ok) {
@@ -172,6 +169,47 @@ async function onSave(drafts: AlertRuleDraft[]): Promise<void> {
   }
 }
 
+/**
+ * 删除单条规则（详情页没有规则列表，删除入口挂在字段行尾）。
+ *
+ * 确认文案不承诺「家庭默认一定不会接管」：有自有规则生效时，页面拿不到家庭默认的
+ * 已保存值（`effective` 被自有规则盖住）——所以幅度类只说「若家庭默认开启则沿用」，
+ * 两种情况都成立，不编一个可能相反的具体阈值。
+ */
+async function onDeleteType(alertType: WatchlistAlertType): Promise<void> {
+  const current = row.value;
+  const rule = current?.rules.find(item => item.alert_type === alertType);
+  if (!current || !rule) return;
+  const assetType = (current.item.asset_type ?? "").toLowerCase();
+  const line = thresholdText(alertType, rule.threshold_value, assetType);
+  const message = isFamilyAlertType(alertType)
+    ? `删除后不再单独提醒这只标的；若家庭默认开启，将沿用家庭默认继续提醒。`
+    : `删除后不再提醒：${ALERT_TYPE_LABELS[alertType]} ${line}。`;
+  try {
+    await ElMessageBox.confirm(
+      message,
+      `删除「${ALERT_TYPE_LABELS[alertType]}」提醒`,
+      {
+        type: "warning",
+        confirmButtonText: "删除",
+        cancelButtonText: "取消"
+      }
+    );
+  } catch {
+    return;
+  }
+  saving.value = true;
+  try {
+    await applyAlertBatch([{ op: "delete", id: rule.id }]);
+    await refresh();
+    ElMessage.success("提醒已删除");
+  } catch {
+    ElMessage.error("操作失败，请稍后重试");
+  } finally {
+    saving.value = false;
+  }
+}
+
 // 立即取一次：按钮上的条数依赖它。同一路由下换标的（详情页 keep-alive）也要重取，
 // 否则会拿上一个标的的规则渲染——而「已设 2 条」挂错标的是纯粹的假信息。
 watch(
@@ -183,11 +221,3 @@ watch(
   { immediate: true }
 );
 </script>
-
-<style scoped>
-.product-alert-note {
-  margin: var(--space-2) 0 0;
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
-}
-</style>

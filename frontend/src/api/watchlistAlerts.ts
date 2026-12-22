@@ -95,6 +95,7 @@ export interface WatchlistItemAlerts {
     id: number;
     symbol: string;
     name: string;
+    market?: string;
     asset_type?: string | null;
     venue?: string | null;
   };
@@ -330,6 +331,49 @@ export function applyPresetBatch(data: {
     "post",
     "/api/alerts/preset-apply/",
     { data }
+  );
+}
+
+/**
+ * 提醒规则批量操作（`POST /api/alerts/batch/`，一次请求 + 一个事务）。
+ *
+ * 起因：抽屉保存曾串行发 4 个 POST（每行一次往返 + 一次鉴权），卡片级
+ * 「全部停用 / 全部启用 / 全部删除」若逐条发请求则是 N 次往返。
+ * 服务端逐条按同一套口径执行，任一条校验 / 配额失败**整批回滚**。
+ */
+export type AlertBatchOperation =
+  | {
+      op: "upsert";
+      symbol: string;
+      market?: string;
+      venue?: string;
+      asset_type?: string | null;
+      alert_type: WatchlistAlertType;
+      threshold_value: number;
+      is_active?: boolean;
+      step_pct?: number | null;
+    }
+  | {
+      op: "patch";
+      id: number;
+      threshold_value?: number;
+      is_active?: boolean;
+      step_pct?: number | null;
+    }
+  | { op: "delete"; id: number };
+
+export interface AlertBatchResult {
+  /** 真正执行成功的操作条数（upsert 恒计；patch / delete 命中本家庭行才计） */
+  applied: number;
+  /** patch / delete 指向不存在的行（或不属于本家庭）而跳过的条数 */
+  skipped: number;
+}
+
+export function applyAlertBatch(operations: AlertBatchOperation[]) {
+  return http.request<ApiResponse<AlertBatchResult>>(
+    "post",
+    "/api/alerts/batch/",
+    { data: { operations } }
   );
 }
 

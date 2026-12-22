@@ -27,13 +27,22 @@
  * 于是**首次保存就吃掉免费 10 条里的一半**，界面上完全看不出来。故这里显式收紧：
  * 只有在抑制家庭默认时才落停用行。
  *
+ * ## 为什么是「先算批、再一次提交」
+ *
+ * 此前 transport 逐条回调（`upsert` / `setActive`），一次保存最多串行发 7 个 POST：
+ * 每个请求各自往返、各自鉴权，中途失败还会留下「前两条存上了」的半成品状态。
+ * 现在 `planAlertDraftOperations` 先按上面同一套口径算出整批 `AlertBatchOperation[]`
+ * （校验不过就一条都不发），再由 transport **一次**提交到 `POST /api/alerts/batch/`：
+ * 一个事务里整批成功或整批回滚，调用方只需判「成 / 败」。
+ *
  * ## 为什么用注入的 transport 而不是直接 import API
  *
- * 提醒中心的两条通道挂在 `useAlertCenter` 上（`saveRule` / `setRuleActive`，带 `saving` 状态），
- * 详情页入口直接调 API。把 API 写死在这里会让前者绕开 composable，所以这里只负责
- * **决策**（该 PATCH 还是该 upsert、要不要写停用行、阈值合不合法），**执行**交给调用方。
+ * 提醒中心那条通道挂在 `useAlertCenter` 上（带 `saving` 状态），详情页入口直接调 API。
+ * 把 API 写死在这里会让前者绕开 composable，所以这里只负责**决策**（该 PATCH 还是该
+ * upsert、要不要写停用行、阈值合不合法），**执行**交给调用方。
  */
 import type {
+  AlertBatchOperation,
   WatchlistAlertEffective,
   WatchlistAlertRule,
   WatchlistAlertType,
@@ -50,16 +59,8 @@ export interface AlertSaveItem {
 }
 
 export interface AlertSaveTransport {
-  /** 按业务键 upsert（同标的同类型只留一行） */
-  upsert(
-    item: AlertSaveItem,
-    alertType: WatchlistAlertType,
-    threshold: number,
-    isActive: boolean,
-    stepPct: number | null
-  ): Promise<boolean>;
-  /** 只改启停（PATCH），不清「已触发过」 */
-  setActive(alertId: number, isActive: boolean): Promise<boolean>;
+  /** 一次提交整批操作；整批成功返回 true，失败（含整批回滚）返回 false */
+  batch(operations: AlertBatchOperation[]): Promise<boolean>;
 }
 
 export type AlertSaveFailure = "invalid-threshold" | "request-failed";
@@ -68,7 +69,10 @@ export interface AlertSaveResult {
   ok: boolean;
   /** 首个失败原因；`ok` 为 true 时不带 */
   failure?: AlertSaveFailure;
-  /** 失败发生在哪一类规则上（用于提示「哪一项没存上」） */
+  /**
+   * 失败发生在哪一类规则上（用于提示「哪一项没存上」）。
+   * 整批提交后只有「整批失败」这一种结论，定位不到具体某条，故请求失败时不带。
+   */
   alertType?: WatchlistAlertType;
 }
 
@@ -83,21 +87,32 @@ function isMagnitude(type: WatchlistAlertType): type is WatchlistMagnitudeType {
   return MAGNITUDE_TYPES.includes(type);
 }
 
+function isHoldingType(type: WatchlistAlertType): boolean {
+  return type === "HOLDING_RETURN_UP" || type === "HOLDING_RETURN_DOWN";
+}
+
+export type AlertSavePlan =
+  | { ok: true; operations: AlertBatchOperation[] }
+  | {
+      ok: false;
+      failure: "invalid-threshold";
+      alertType: WatchlistAlertType;
+    };
+
 /**
- * 逐条落库。**遇到失败立即停**（后面的规则不写）——半成功状态最容易让用户
- * 以为「全存上了」，而实际只存了前两条。
+ * 把草稿算成一批批量操作（纯函数，不发请求）。
  *
  * `effective` 传当前行的生效口径（`row.effective`）。不传时按「默认全关」处理：
  * 只写用户主动开启的规则，绝不凭默认值写停用行。
  */
-export async function saveAlertDrafts(params: {
+export function planAlertDraftOperations(params: {
   item: AlertSaveItem;
   rules: WatchlistAlertRule[];
   drafts: AlertRuleDraft[];
   effective?: Record<string, WatchlistAlertEffective> | null;
-  transport: AlertSaveTransport;
-}): Promise<AlertSaveResult> {
-  const { item, rules, drafts, effective, transport } = params;
+}): AlertSavePlan {
+  const { item, rules, drafts, effective } = params;
+  const operations: AlertBatchOperation[] = [];
   for (const draft of drafts) {
     const threshold = Number(draft.threshold ?? 0);
     // 启用了却没填有效阈值 ⇒ 这是输入错误，要报给用户，不能静默跳过
@@ -111,14 +126,8 @@ export async function saveAlertDrafts(params: {
     if (!(threshold > 0)) continue;
     const existing = rules.find(rule => rule.alert_type === draft.alertType);
     if (existing && !draft.isActive) {
-      // 已存在且这次关掉：只改启停，保住「已触发过」记录
-      if (!(await transport.setActive(existing.id, false))) {
-        return {
-          ok: false,
-          failure: "request-failed",
-          alertType: draft.alertType
-        };
-      }
+      // 已存在且这次关掉：只改启停（PATCH），保住「已触发过」记录
+      operations.push({ op: "patch", id: existing.id, is_active: false });
       continue;
     }
     if (!draft.isActive) {
@@ -128,20 +137,40 @@ export async function saveAlertDrafts(params: {
         effective?.[draft.alertType]?.source === "family";
       if (!familyOn) continue;
     }
-    const ok = await transport.upsert(
-      item,
-      draft.alertType,
-      threshold,
-      draft.isActive,
-      draft.stepPct ?? null
-    );
-    if (!ok) {
-      return {
-        ok: false,
-        failure: "request-failed",
-        alertType: draft.alertType
-      };
-    }
+    operations.push({
+      op: "upsert",
+      symbol: item.symbol,
+      ...(item.market ? { market: item.market } : {}),
+      ...(item.venue ? { venue: item.venue } : {}),
+      ...(item.asset_type ? { asset_type: item.asset_type } : {}),
+      alert_type: draft.alertType,
+      threshold_value: threshold,
+      is_active: draft.isActive,
+      // 步进只对持有收益率两类有意义；其余类型不带该字段
+      ...(isHoldingType(draft.alertType) && draft.stepPct != null
+        ? { step_pct: draft.stepPct }
+        : {})
+    });
   }
+  return { ok: true, operations };
+}
+
+/**
+ * 保存草稿：先算批（校验不过一条也不发），再一次提交。
+ *
+ * 批为空（草稿全是「关着且压不住任何默认」）时不发请求——空批也是一次无意义的往返。
+ */
+export async function saveAlertDrafts(params: {
+  item: AlertSaveItem;
+  rules: WatchlistAlertRule[];
+  drafts: AlertRuleDraft[];
+  effective?: Record<string, WatchlistAlertEffective> | null;
+  transport: AlertSaveTransport;
+}): Promise<AlertSaveResult> {
+  const plan = planAlertDraftOperations(params);
+  if (!plan.ok) return plan;
+  if (!plan.operations.length) return { ok: true };
+  const ok = await params.transport.batch(plan.operations);
+  if (!ok) return { ok: false, failure: "request-failed" };
   return { ok: true };
 }

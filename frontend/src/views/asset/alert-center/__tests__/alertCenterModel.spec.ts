@@ -23,9 +23,12 @@ import {
   quotaBlocksAdd,
   quotaView,
   resolvePresetCategory,
-  ruleDeleteActionText,
+  ruleBatchDeleteConfirmMessage,
+  ruleDeleteConfirmMessage,
+  ruleDeleteConfirmTitle,
   ruleStatusOf,
   ruleStatusText,
+  ruleToggleActionText,
   selectableLimit,
   distanceOf,
   drawdownDistance,
@@ -559,14 +562,44 @@ describe("规则生命周期状态（已触发 / 已停用）", () => {
     );
   });
 
-  it("删除文案：幅度类删的是覆盖行 ⇒ 恢复默认；到价 / 持有收益率 ⇒ 删除", () => {
+  it("规则动作文案：启停按当前状态切换；删除不再有「恢复默认」，且确认文案区分后果", () => {
     expect(isFamilyAlertType("CHANGE_UP")).toBe(true);
     expect(isFamilyAlertType("DRAWDOWN")).toBe(true);
     expect(isFamilyAlertType("PRICE_UP")).toBe(false);
     expect(isFamilyAlertType("HOLDING_RETURN_UP")).toBe(false);
-    expect(ruleDeleteActionText("CHANGE_PCT")).toBe("恢复默认");
-    expect(ruleDeleteActionText("PRICE_DOWN")).toBe("删除");
-    expect(ruleDeleteActionText("HOLDING_RETURN_DOWN")).toBe("删除");
+
+    expect(ruleToggleActionText(true)).toBe("停用");
+    expect(ruleToggleActionText(false)).toBe("启用");
+
+    expect(ruleDeleteConfirmTitle("CHANGE_PCT")).toContain("单日跌幅");
+
+    // 家庭默认开着：删掉的只是覆盖行 ⇒ 必须说清「仍会按默认阈值提醒」
+    const fallback = ruleDeleteConfirmMessage("CHANGE_PCT", {
+      threshold: 3,
+      familyEnabled: true,
+      familyThreshold: 5
+    });
+    expect(fallback).toContain("沿用家庭默认");
+    expect(fallback).toContain("5%");
+
+    // 家庭默认关着：这是唯一来源 ⇒ 说清「不再提醒」，否则用户以为还能收到
+    const off = ruleDeleteConfirmMessage("CHANGE_PCT", {
+      threshold: 3,
+      familyEnabled: false
+    });
+    expect(off).toContain("不再提醒");
+    expect(off).toContain("3%");
+
+    // 到价 / 持有收益率没有家庭默认，删了就没了；到价带品种精度（股票 2 位）
+    expect(
+      ruleDeleteConfirmMessage("PRICE_DOWN", {
+        threshold: 9.25,
+        assetType: "stock"
+      })
+    ).toContain("9.25 元");
+
+    // 整卡删除必须带条数，不然用户不知道一次删掉了几条
+    expect(ruleBatchDeleteConfirmMessage(3)).toContain("3 条");
   });
 });
 

@@ -100,10 +100,11 @@
 | [concept-explainer-five-buckets-and-goals-2026-08-13](./concept-explainer-five-buckets-and-goals-2026-08-13.md) | 64 | · | 你打开多多贝，会看到两个主页面：投资概览 和 资产总览。它们说的不是同一件事，用一个比喻就通了： |
 | [ledger-detail-info-redesign-plan-2026-08-27](./ledger-detail-info-redesign-plan-2026-08-27.md) | 41 | · | 用户在使用账户详情页时发现三处体验问题，经讨论确定方向： |
 
-## 自选与探市（14 张）
+## 自选与探市（15 张）
 
 | 卡片 | 行 | 标记 | 摘要 |
 |:---|---:|:---:|---|
+| [alert-intraday-scan-eval-2026-12-22](./alert-intraday-scan-eval-2026-12-22.md) | 118 | — | 盘中提醒扫描评估：现状读收盘价、日跑 22:20、去重锚在行情日期；瓶颈是逐家庭 fan-out 与行情源，不是 APScheduler。结论先不做，队列条件见卡内 §4 |
 | [data-refresh-scheduling-plan-2026-09-13](./data-refresh-scheduling-plan-2026-09-13.md) | 345 | ✅ 📌 | 状态：待拍板（v2）。v1 只列现状与待决项；v2 按评审意见补了四块——① 事实核证（能查的全查了，会上只确认不争 |
 | [explore-watchlist-enhancement-2026-08-12](./explore-watchlist-enhancement-2026-08-12.md) | 211 | ✅ 📌 | - 不是必须：OCR 是便利性功能，解决「从券商/天天基金 App 截屏 → 导入自选」的录入痛点；不引入则用户手动 |
 | [explore-watchlist-replan-2026-08-08](./explore-watchlist-replan-2026-08-08.md) | 293 | ◐ 📌 | 架构要点（CLAUDE.md 确认）：localStorage（storageStore）是主数据库，Supabas |

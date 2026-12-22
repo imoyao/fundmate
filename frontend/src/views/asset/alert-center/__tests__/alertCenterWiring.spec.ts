@@ -333,18 +333,27 @@ describe("提醒中心：接线", () => {
     expect(api).toContain('"/api/watchlist/alerts/history/"');
   });
 
-  it("规则生命周期已接线：停用/已触发可见、删除/恢复默认走 DELETE", () => {
+  it("规则生命周期已接线：停用/已触发可见，单条启停与删除、整卡批量动作都走批量端点", () => {
     const card = read("views/asset/alert-center/components/AlertItemCard.vue");
     expect(card).toContain("inactiveRuleSummary");
     expect(card).toContain("delete-rule");
-    expect(card).toContain("ruleDeleteActionText");
+    expect(card).toContain("toggle-rules");
+    expect(card).toContain("ruleToggleActionText");
+    expect(card).toContain("bulk-delete");
     expect(card).toContain("row.holding");
+    // 旧的「恢复默认」动作已退役：不再用 `ruleDeleteActionText` 决定按钮文案
+    expect(card).not.toContain("ruleDeleteActionText");
     const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
-    expect(comp).toContain("deleteAlert");
+    expect(comp).toContain("applyAlertBatch");
     expect(comp).toContain("removeRule");
+    expect(comp).toContain("removeProductRules");
+    expect(comp).toContain("toggleRules");
     const page = read("views/asset/alert-center/index.vue");
     expect(page).toContain("removeRule");
+    expect(page).toContain("removeProductRules");
     expect(page).toContain("@delete-rule");
+    expect(page).toContain("@toggle-rules");
+    expect(page).toContain("@bulk-delete");
   });
 
   it("默认设置卡：保存按钮进 #action 槽且只在草稿变脏时出现，删掉重复的「通知设置」按钮", () => {
@@ -407,7 +416,9 @@ describe("提醒中心：接线", () => {
     expect(model).toContain("hasHolding");
     const comp = read("views/asset/alert-center/composables/useAlertCenter.ts");
     expect(comp).toContain("CHANGE_UP");
-    expect(comp).toContain("step_pct");
+    // step_pct 的组装已随「一次批量提交」搬进 alertRuleSave（决策与执行分层）
+    const save = read("views/asset/alert-center/alertRuleSave.ts");
+    expect(save).toContain("step_pct");
   });
 });
 

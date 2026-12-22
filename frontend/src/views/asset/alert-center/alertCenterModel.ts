@@ -782,14 +782,71 @@ export function presetRulesValid(rules: AlertPresetRule[]): boolean {
   );
 }
 
-/** 是否属于家庭默认可配置的幅度类（删除单标的覆盖行即恢复沿用默认） */
+/** 是否属于家庭默认可配置的幅度类（这三类删除后可能回落到家庭默认） */
 export function isFamilyAlertType(alertType: WatchlistAlertType): boolean {
   return FAMILY_TYPES.includes(alertType as WatchlistMagnitudeType);
 }
 
-/** 删除规则按钮文案：幅度类删的是「单标的覆盖行」，删掉即沿用家庭默认 */
-export function ruleDeleteActionText(alertType: WatchlistAlertType): string {
-  return isFamilyAlertType(alertType) ? "恢复默认" : "删除";
+/**
+ * 启停切换按钮文案：生效中显示「停用」，已停用 / 已触发显示「启用」。
+ * 此前只能删不能停，用户想临时关掉一条线只能删掉重建（阈值与触发记录一起丢）。
+ */
+export function ruleToggleActionText(isActive: boolean): string {
+  return isActive ? "停用" : "启用";
+}
+
+/** 单条删除确认的标题：带上类型，避免在抽屉 / 列表上分不清删的是哪一条 */
+export function ruleDeleteConfirmTitle(alertType: WatchlistAlertType): string {
+  return `删除「${ALERT_TYPE_LABELS[alertType]}」提醒`;
+}
+
+export interface RuleDeleteExplain {
+  /** 本条规则的阈值（到价 / 持有收益率写进文案，用户确认的是「哪一条线」） */
+  threshold?: number | null;
+  /** 品种类型（决定到价的小数位） */
+  assetType?: string | null;
+  /** 幅度类：家庭默认当前是否开着（开着 ⇒ 删完仍会按默认阈值提醒） */
+  familyEnabled?: boolean;
+  /** 幅度类：家庭默认的阈值 */
+  familyThreshold?: number | null;
+}
+
+/**
+ * 单条删除的确认正文：把「删完会发生什么」说清，而不是只问「确认删除？」。
+ *
+ * 幅度类有两种完全不同的后果，而它们长得一模一样：
+ * - 家庭默认开着 ⇒ 删掉的只是这只标的的**覆盖行**，之后仍会按默认阈值提醒；
+ * - 家庭默认关着 ⇒ 这是唯一来源，删掉就真的不再提醒。
+ * 到价 / 持有收益率没有家庭默认，删掉即不再提醒该条线。
+ */
+export function ruleDeleteConfirmMessage(
+  alertType: WatchlistAlertType,
+  options: RuleDeleteExplain = {}
+): string {
+  const {
+    threshold,
+    assetType,
+    familyEnabled = false,
+    familyThreshold
+  } = options;
+  if (isFamilyAlertType(alertType)) {
+    if (familyEnabled) {
+      const fallback =
+        Number.isFinite(familyThreshold ?? NaN) && familyThreshold != null
+          ? `（${thresholdText(alertType, familyThreshold, assetType)}）`
+          : "";
+      return `删除后这只标的将沿用家庭默认${fallback}仍会提醒。`;
+    }
+    const line = thresholdText(alertType, threshold, assetType);
+    return `删除后不再提醒：${ALERT_TYPE_LABELS[alertType]} ${line}（家庭默认未开启）。`;
+  }
+  const line = thresholdText(alertType, threshold, assetType);
+  return `删除后不再提醒：${ALERT_TYPE_LABELS[alertType]} ${line}。`;
+}
+
+/** 卡片级「全部删除」的确认正文：必须带条数，用户才知道一次删掉了几条 */
+export function ruleBatchDeleteConfirmMessage(count: number): string {
+  return `已为本产品设置 ${count} 条提醒，确认全部删除？`;
 }
 
 /**

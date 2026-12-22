@@ -6,7 +6,10 @@ import {
   type AlertSaveTransport
 } from "@/views/asset/alert-center/alertRuleSave";
 import type { AlertRuleDraft } from "@/views/asset/alert-center/alertCenterModel";
-import type { WatchlistAlertRule } from "@/api/watchlistAlerts";
+import type {
+  AlertBatchOperation,
+  WatchlistAlertRule
+} from "@/api/watchlistAlerts";
 
 /**
  * 产品详情页的提醒入口（#3934）。
@@ -18,6 +21,8 @@ import type { WatchlistAlertRule } from "@/api/watchlistAlerts";
  *    记录）、家庭默认开着时关掉必须落停用行（否则压不住默认）、没有默认可压时
  *    **不要**白写停用行（停用规则一样占配额）。形态错了在界面上完全看不出来，
  *    只在「用户关掉后又被提醒了一次」或「额度莫名其妙少了一半」时才暴露。
+ *    2026-12-22 起执行方式从「逐条回调」改成**一次批量提交**：上面的决策不变，
+ *    变的是「一条也不发 / 只发一次」——批量是整批回滚，不再有半批写入。
  * ② **入口源码**——按钮的显隐判据必须来自后端 `has_quote`，且**不写自选**。
  *    这两条都骗得过渲染断言（按钮照样能画出来），只能读源码字符串
  *    （先例：`src/api/__tests__/reconciliationApiPrefix.spec.ts`）。
@@ -40,19 +45,14 @@ function rule(alertType: WatchlistAlertRule["alert_type"], id = 7) {
   } as WatchlistAlertRule;
 }
 
-/** 记录每一次调用；`failOn` 让第 N 次调用失败（测「失败即停」） */
-function makeTransport(failOn?: number) {
-  const calls: Array<[string, ...unknown[]]> = [];
-  let seq = 0;
-  const track = async (name: string, args: unknown[]) => {
-    seq += 1;
-    calls.push([name, ...args]);
-    return failOn === undefined || seq !== failOn;
-  };
+/** 记录每一次批量提交；`fail` 让唯一那次提交失败（批量只有成 / 败两态） */
+function makeTransport(fail = false) {
+  const calls: AlertBatchOperation[][] = [];
   const transport: AlertSaveTransport = {
-    upsert: (item, alertType, threshold, isActive, stepPct) =>
-      track("upsert", [item, alertType, threshold, isActive, stepPct]),
-    setActive: (alertId, isActive) => track("setActive", [alertId, isActive])
+    batch: async operations => {
+      calls.push(operations);
+      return !fail;
+    }
   };
   return { transport, calls };
 }
@@ -66,7 +66,7 @@ function draft(
   return { alertType, threshold, isActive, ...(stepPct ? { stepPct } : {}) };
 }
 
-describe("saveAlertDrafts：草稿到写入的分流", () => {
+describe("saveAlertDrafts：草稿到写入的分流（一次批量提交）", () => {
   it("关掉「已存在」的规则走 PATCH，不动阈值（保「已触发过」记录）", async () => {
     const { transport, calls } = makeTransport();
     const drafts = [draft("PRICE_UP", 1700, false)];
@@ -78,9 +78,8 @@ describe("saveAlertDrafts：草稿到写入的分流", () => {
       transport
     });
 
-    expect(drafts.length).toBeGreaterThan(0);
     expect(result).toEqual({ ok: true });
-    expect(calls).toEqual([["setActive", 42, false]]);
+    expect(calls).toEqual([[{ op: "patch", id: 42, is_active: false }]]);
   });
 
   it("幅度类「无既有规则、这次关掉」且家庭默认开着时落一行停用规则", async () => {
@@ -95,13 +94,19 @@ describe("saveAlertDrafts：草稿到写入的分流", () => {
     });
 
     expect(calls.length).toBe(1);
-    const [name, item, alertType, threshold, isActive] = calls[0];
-    expect(name).toBe("upsert");
-    expect(item).toEqual(ITEM);
-    expect(alertType).toBe("CHANGE_PCT");
-    expect(threshold).toBe(5);
-    // 关键：is_active=false 也要真的写进去，否则家庭默认会把它重新点亮
-    expect(isActive).toBe(false);
+    expect(calls[0]).toEqual([
+      {
+        op: "upsert",
+        symbol: "SH600519",
+        market: "SH",
+        venue: "EXCHANGE",
+        asset_type: "stock",
+        alert_type: "CHANGE_PCT",
+        threshold_value: 5,
+        // 关键：is_active=false 也要真的写进去，否则家庭默认会把它重新点亮
+        is_active: false
+      }
+    ]);
   });
 
   it("家庭默认本来就关着时，关掉的项一个请求都不发（停用行同样占配额）", async () => {
@@ -161,8 +166,12 @@ describe("saveAlertDrafts：草稿到写入的分流", () => {
     });
 
     expect(calls.length).toBe(1);
-    expect(calls[0][1]).toEqual(ITEM);
-    expect(calls[0][2]).toBe("PRICE_UP");
+    expect(calls[0]).toHaveLength(1);
+    expect(calls[0][0]).toMatchObject({
+      op: "upsert",
+      alert_type: "PRICE_UP",
+      is_active: true
+    });
   });
 
   it("启用但阈值为空时报 invalid-threshold，且一条请求都不发", async () => {
@@ -184,8 +193,8 @@ describe("saveAlertDrafts：草稿到写入的分流", () => {
     expect(calls).toEqual([]);
   });
 
-  it("写入失败立即停：后面的规则不再发请求", async () => {
-    const { transport, calls } = makeTransport(2);
+  it("一次保存只提交一批；失败是整批回滚，不再有「半成功」", async () => {
+    const { transport, calls } = makeTransport(true);
 
     const result = await saveAlertDrafts({
       item: ITEM,
@@ -198,13 +207,10 @@ describe("saveAlertDrafts：草稿到写入的分流", () => {
       transport
     });
 
-    expect(result).toEqual({
-      ok: false,
-      failure: "request-failed",
-      alertType: "PRICE_DOWN"
-    });
-    expect(calls.length).toBe(2);
-    expect(calls.every(c => c[1] === ITEM)).toBe(true);
+    expect(result).toEqual({ ok: false, failure: "request-failed" });
+    // 三条规则进同一次请求：此前是 3 次往返，中途失败会留下「前两条已写入」
+    expect(calls.length).toBe(1);
+    expect(calls[0].map(op => op.op)).toEqual(["upsert", "upsert", "upsert"]);
   });
 
   it("持有收益率的步进（stepPct）原样透传，价格类不带步进", async () => {
@@ -220,10 +226,14 @@ describe("saveAlertDrafts：草稿到写入的分流", () => {
       transport
     });
 
-    expect(calls.length).toBe(2);
-    // upsert 的第 5 个参数是 stepPct
-    expect(calls[0][5]).toBe(5);
-    expect(calls[1][5]).toBeNull();
+    expect(calls.length).toBe(1);
+    const [holding, price] = calls[0];
+    expect(holding).toMatchObject({
+      alert_type: "HOLDING_RETURN_UP",
+      step_pct: 5
+    });
+    // 价格类没有步进概念：带上了后端会 422（批量不吞字段）
+    expect(price).not.toHaveProperty("step_pct");
   });
 });
 
@@ -233,17 +243,20 @@ const SOURCE = readFileSync(
 );
 
 describe("产品详情页提醒入口：显隐与不写自选（#3934）", () => {
-  it("复用提醒中心的编辑器与保存口径，不重写第二套", () => {
-    expect(SOURCE).toContain("AlertRuleEditor");
+  it("与提醒中心同构：复用同一只抽屉与同一份保存口径，不重写第二套", () => {
+    expect(SOURCE).toContain("AlertRuleDrawer");
     expect(SOURCE).toContain("saveAlertDrafts");
+    // 弹窗形态已退役：两处设置做的是同一件事，壳不该有两套
+    expect(SOURCE).not.toContain("el-dialog");
   });
 
-  it("读写全走业务键 API", () => {
+  it("读写全走业务键 API + 一次批量提交", () => {
     expect(SOURCE).toContain("getAlertTargetFor");
-    expect(SOURCE).toContain("upsertAlert");
-    expect(SOURCE).toContain("patchAlert");
+    expect(SOURCE).toContain("applyAlertBatch");
     // #3854 之前的旧通道：按自选行 id 建规则，详情页不该再用
     expect(SOURCE).not.toContain("upsertItemAlert");
+    expect(SOURCE).not.toContain("upsertAlert");
+    expect(SOURCE).not.toContain("patchAlert");
   });
 
   it("入口显隐由后端 has_quote 决定，前端不抄品类清单", () => {
@@ -255,9 +268,5 @@ describe("产品详情页提醒入口：显隐与不写自选（#3934）", () =>
   it("设提醒不写自选（不凭空多出一行自选记录）", () => {
     expect(SOURCE).not.toContain("createWatchlistItem");
     expect(SOURCE).not.toContain("AddToWatchlistModal");
-  });
-
-  it("弹窗挂到 body：页头容器有层叠上下文时不会被压暗或裁切", () => {
-    expect(SOURCE).toContain("append-to-body");
   });
 });

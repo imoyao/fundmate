@@ -2,14 +2,18 @@ import { computed, reactive, ref, watch, type Ref } from "vue";
 import { ElMessage } from "element-plus";
 import type { WatchlistItem } from "@/api/watchlist";
 import {
+  applyAlertBatch,
   getItemAlerts,
-  patchAlert,
-  upsertItemAlert,
-  type WatchlistAlertEffective,
   type WatchlistAlertType,
   type WatchlistItemAlerts
 } from "@/api/watchlistAlerts";
 import { pricePrecision } from "@/utils/pricePrecision";
+import {
+  buildQuickViewAlertOps,
+  isAlertDraftDirty,
+  snapshotAlertDraft,
+  type QuickAlertDraft
+} from "./quickViewModel";
 
 /**
  * 自选速览抽屉「提醒」区块的取数、校验与保存逻辑。
@@ -26,6 +30,8 @@ export function useQuickViewAlert(
   const loading = ref(false);
   const saving = ref(false);
   const detail = ref<WatchlistItemAlerts | null>(null);
+  /** 表单基线快照：用来判「有没有改过」，没改过就不该能点保存 */
+  const baseline = ref<QuickAlertDraft | null>(null);
 
   /** 默认收起：折叠态只给生效口径摘要，点「调整」才展开输入控件 */
   const expanded = ref(false);
@@ -40,6 +46,9 @@ export function useQuickViewAlert(
   const precision = computed(() =>
     pricePrecision(item.value?.asset_type ?? "")
   );
+
+  /** 按字段值比较而非整对象引用：改回原值也应重新变回「未修改」 */
+  const dirty = computed(() => isAlertDraftDirty(form, baseline.value));
 
   const quote = computed(() => detail.value?.quote ?? null);
   const windowDays = computed(
@@ -111,6 +120,7 @@ export function useQuickViewAlert(
     const dd = data.effective.DRAWDOWN;
     form.drawdown.enabled = dd.is_enabled;
     form.drawdown.value = dd.threshold_value;
+    baseline.value = snapshotAlertDraft(form);
   }
 
   async function load(itemId: number) {
@@ -121,6 +131,7 @@ export function useQuickViewAlert(
       fillForm(data);
     } catch {
       detail.value = null;
+      baseline.value = null;
     } finally {
       loading.value = false;
     }
@@ -159,73 +170,27 @@ export function useQuickViewAlert(
     return true;
   }
 
-  async function savePrice(
-    type: WatchlistAlertType,
-    state: { enabled: boolean; value: number }
-  ) {
-    const itemId = item.value?.id;
-    if (!itemId) return;
-    const existing = detail.value?.rules.find(rule => rule.alert_type === type);
-    if (state.enabled) {
-      await upsertItemAlert(itemId, {
-        alert_type: type,
-        threshold_value: state.value,
-        is_active: true
-      });
-    } else if (existing?.is_active) {
-      await patchAlert(existing.id, { is_active: false });
-    }
-  }
-
-  async function saveMagnitude(
-    type: "CHANGE_PCT" | "DRAWDOWN",
-    state: { enabled: boolean; value: number },
-    effective: WatchlistAlertEffective
-  ) {
-    const itemId = item.value?.id;
-    if (!itemId) return;
-    const existing = detail.value?.rules.find(rule => rule.alert_type === type);
-    if (state.enabled) {
-      await upsertItemAlert(itemId, {
-        alert_type: type,
-        threshold_value: state.value,
-        is_active: true
-      });
-      return;
-    }
-    if (existing) {
-      if (existing.is_active)
-        await patchAlert(existing.id, { is_active: false });
-      return;
-    }
-    // 家庭默认开着、本标的要关：落一条停用规则把它盖掉，否则会被默认设置重新点亮
-    if (effective.source === "family" && effective.is_enabled) {
-      await upsertItemAlert(itemId, {
-        alert_type: type,
-        threshold_value: effective.threshold_value,
-        is_active: false
-      });
-    }
-  }
-
   async function save() {
-    if (!item.value?.id || !detail.value || !validate()) return;
+    const itemId = item.value?.id;
+    const data = detail.value;
+    if (!itemId || !data || !validate()) return;
+    // 一次批量请求替代此前的逐条串行 POST：4 次往返压成 1 次，服务端单事务
+    const ops = buildQuickViewAlertOps({
+      draft: form,
+      item: data.item,
+      rules: data.rules,
+      effective: data.effective
+    });
+    // 没有任何实际改动：不发请求、不弹成功提示（正常情况下按钮已 disabled 挡住）
+    if (!ops.length) {
+      expanded.value = false;
+      return;
+    }
     saving.value = true;
     try {
-      await savePrice("PRICE_UP", form.priceUp);
-      await savePrice("PRICE_DOWN", form.priceDown);
-      await saveMagnitude(
-        "CHANGE_PCT",
-        form.pct,
-        detail.value.effective.CHANGE_PCT
-      );
-      await saveMagnitude(
-        "DRAWDOWN",
-        form.drawdown,
-        detail.value.effective.DRAWDOWN
-      );
+      await applyAlertBatch(ops);
       ElMessage.success("提醒已保存");
-      await load(item.value.id);
+      await load(itemId);
       expanded.value = false;
     } catch {
       ElMessage.error("保存失败，请稍后重试");
@@ -240,6 +205,7 @@ export function useQuickViewAlert(
     detail,
     expanded,
     form,
+    dirty,
     precision,
     windowDays,
     latestText,
