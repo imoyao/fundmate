@@ -19,6 +19,7 @@ vi.mock("@/utils/http", () => ({
 
 import * as products from "@/api/products";
 import * as advisor from "@/api/products/advisor";
+import * as bond from "@/api/products/bond";
 import * as fund from "@/api/products/fund";
 import * as fundCheckup from "@/api/products/fundCheckup";
 import * as fundRisk from "@/api/products/fundRisk";
@@ -62,6 +63,7 @@ const ALL_FUNCTIONS = [
   "fetchProRisk",
   "fetchProStatus",
   "getAdvisorProfile",
+  "getBondProfile",
   "getFundCheckup",
   "getFundHoldingsDetail",
   "getFundPerformance",
@@ -82,6 +84,7 @@ const ALL_FUNCTIONS = [
 
 const SUBDOMAINS: Array<[string, unknown, string[]]> = [
   ["resolve", resolve, ["resolveProduct"]],
+  ["bond", bond, ["getBondProfile"]],
   ["fundCheckup", fundCheckup, ["getFundCheckup"]],
   [
     "fund",
@@ -186,6 +189,11 @@ const ENDPOINTS: EndpointCase[] = [
     expected: call("/api/products/stock-profile/", { symbol: SYMBOL })
   },
   {
+    name: "getBondProfile",
+    args: [SYMBOL],
+    expected: call("/api/products/bond-profile/", { symbol: SYMBOL })
+  },
+  {
     name: "getManagerProfile",
     args: [{ mgr_code: "M001" }],
     expected: call("/api/products/manager-profile/", { mgr_code: "M001" })
@@ -278,7 +286,7 @@ describe("api/products barrel（#2878）", () => {
     );
   });
 
-  it("十二个子域各自只认领本域函数，合计仍是 26 个", () => {
+  it("十二个子域各自只认领本域函数，合计仍是 27 个", () => {
     const flat: string[] = [];
     for (const [, mod, expected] of SUBDOMAINS) {
       expect(runtimeFns(mod as Record<string, unknown>)).toEqual(expected);

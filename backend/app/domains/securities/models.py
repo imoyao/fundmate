@@ -178,6 +178,48 @@ class ConvertibleBondAdjustLog(Base, PrimaryKeyMixin, TimestampMixin):
     )
 
 
+class ConvertibleBondAdjustCoverage(Base, PrimaryKeyMixin, TimestampMixin):
+    """可转债下修历史**回填覆盖标记**（#1875；market 域）。
+
+    ## 为什么需要这张表（D68 的已知限制）
+
+    下修历史 job（``bond_adjust_log_job``，手动回填型）**按目标池**逐只抓取。
+    一只债在 ``convertible_bond_adjust_logs`` 里没有行，有两种完全不同的含义：
+
+    1. **job 根本没抓过它**（未回填）——可能有下修史，只是我们还没去取；
+    2. **抓过、源侧答复「暂无数据」**（确无下修）。
+
+    两者在下修明细表里**长得一模一样**（都是空集），于是自选列表三列与详情页
+    「下修历史」表都只能显示 ``—``，读起来像「确认无下修」——把「不知道」说成
+    「没有」（与 #1685 / #171「空 ≠ 没拿到」同族）。
+
+    本表由 job 在**每一只目标**上写一行结论（``status``），读侧据此把两态分开：
+    有无下修看明细表，**「抓没抓过」看本表**。
+
+    ## 唯一键为什么是 symbol
+
+    一只债一行（覆盖式 upsert）：结论随时间可变（未回填 → 无下修 → 有下修），
+    只留**最近一次**抓取结论即可，历史留在 ``sync_logs`` 审计里。
+
+    ## 为什么与明细表分表而不是加列
+
+    明细表是**事件流**（一对多，每行 = 一次下修决议）；「抓过没有」是**每债一条
+    的覆盖面事实**（一对零）。往明细表加列时「无下修」这种情形**没有行可挂**，
+    也永远表达不了。
+    """
+
+    __tablename__ = 'convertible_bond_adjust_coverages'
+
+    symbol = Column(String(30), unique=True, nullable=False, comment='标准转债代码，如 SH113050')
+    bond_code = Column(String(10), comment='转债原始 6 位代码')
+    #: 抓取结论：with_records（有已生效下修）/ no_records（源侧暂无数据）/
+    #: no_adjust（源侧有行但无已生效下修）/ failed（抓取失败，结论不可信）
+    status = Column(String(20), nullable=False, comment='抓取结论枚举（见 adm_job 分桶）')
+    detail_rows = Column(Integer, comment='该次抓取落库的已生效下修行数')
+    checked_at = Column(DateTime, comment='最近一次抓取时间（东八区墙钟）')
+    source = Column(String(20), comment='数据来源')
+
+
 class SecurityCodeAlias(Base, PrimaryKeyMixin, TimestampMixin):
     """申购代码 → 上市代码 别名表（打新中签建仓用，#打新折叠器第二阶段）。
 
