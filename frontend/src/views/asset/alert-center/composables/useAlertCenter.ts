@@ -32,6 +32,21 @@ import {
 /** 提醒配额超限的业务错误码（后端 `quota.ALERT_QUOTA_EXCEEDED_CODE`） */
 const ALERT_QUOTA_EXCEEDED_CODE = 3006;
 
+/** 家庭默认草稿（与 `AlertFamilyCard` 的 `AlertFamilyDraft` 同形状） */
+export interface FamilyDraft {
+  CHANGE_PCT: { is_enabled: boolean; threshold_value: number };
+  CHANGE_UP: { is_enabled: boolean; threshold_value: number };
+  DRAWDOWN: {
+    is_enabled: boolean;
+    threshold_value: number;
+    window_days: number;
+  };
+}
+
+function cloneFamily(src: FamilyDraft): FamilyDraft {
+  return JSON.parse(JSON.stringify(src)) as FamilyDraft;
+}
+
 export interface PresetApplyResult {
   appliedItems: number;
   failedItems: number;
@@ -55,11 +70,22 @@ export function useAlertCenter() {
   const historyFailed = ref(false);
 
   /** 家庭默认草稿（三个幅度类；到价 / 持有收益率是逐标的，不在默认里） */
-  const family = reactive({
+  const family = reactive<FamilyDraft>({
     CHANGE_PCT: { is_enabled: false, threshold_value: 5 },
     CHANGE_UP: { is_enabled: false, threshold_value: 5 },
     DRAWDOWN: { is_enabled: false, threshold_value: 10, window_days: 60 }
   });
+  /** 上次已保存（或刚载入）的快照：草稿与它不一致 = 有未保存修改 */
+  const familySaved = ref<FamilyDraft>(cloneFamily(family));
+
+  const familyDirty = computed(
+    () => JSON.stringify(family) !== JSON.stringify(familySaved.value)
+  );
+
+  /** 记下快照（保存成功后 / 载入后调用；不在这里改草稿） */
+  function markFamilySaved(): void {
+    familySaved.value = cloneFamily(family);
+  }
 
   const configuredCount = computed(
     () => rows.value.filter(isConfiguredRow).length
@@ -107,6 +133,7 @@ export function useAlertCenter() {
       rows.value = data.items;
       quota.value = data.quota ?? null;
       fillFamilyFrom(data.settings);
+      markFamilySaved();
     } catch {
       failed.value = true;
     } finally {
@@ -150,6 +177,7 @@ export function useAlertCenter() {
           window_days: family.DRAWDOWN.window_days
         }
       ]);
+      // load() 会把草稿重新按服务端值填一遍并刷新快照 ⇒ familyDirty 归零
       await load();
       return true;
     } catch {
@@ -374,6 +402,7 @@ export function useAlertCenter() {
     historyLoading,
     historyFailed,
     configuredCount,
+    familyDirty,
     visibleRows,
     alertlessRows,
     load,
