@@ -2,9 +2,9 @@
  * 待办队列页面状态的回归网（2026-11-19 场景化）。
  *
  * 钉三件事：
- * 1. `?domain=` 入站只重置任务维度，分段维度仍是默认「能一键处理」；
- * 2. ready=0 且 judge>0 时自动落档到「要你判断」，且首屏加载态不误落档；
- * 3. 一键处理范围 = 全量 ready 项（batchableItems），不再有勾选子集。
+ * 1. `?domain=` 入站只重置任务维度，分段维度仍是默认「待确认」；
+ * 2. ready=0 且 judge>0 时自动落档到「待核对」，且首屏加载态不误落档；
+ * 3. 确认处理范围 = 全量 ready 项（batchableItems），不再有勾选子集。
  */
 import { describe, expect, it } from "vitest";
 import { nextTick, ref } from "vue";
@@ -83,7 +83,7 @@ function orphanGroup(over: Partial<OrphanLedgerGroup> = {}): OrphanLedgerGroup {
 }
 
 describe("focusDomain：?domain= 入站的筛选口径", () => {
-  it("?domain=F 不设任务筛选，分段保持默认「能一键处理」", () => {
+  it("?domain=F 不设任务筛选，分段保持默认「待确认」", () => {
     const source = ref<ReconQueueSource>({
       ...emptySource(),
       dangling: {
@@ -188,7 +188,7 @@ describe("ready → judge 自动落档", () => {
   });
 });
 
-describe("一键处理范围 = 全量 ready 项", () => {
+describe("确认处理范围 = 全量 ready 项", () => {
   it("allReadyItems 只收 ready 的 orphan / danglingStage，不收勾选子集", () => {
     const source = ref<ReconQueueSource>({
       ...emptySource(),

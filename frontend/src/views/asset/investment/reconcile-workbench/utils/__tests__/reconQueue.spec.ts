@@ -396,7 +396,7 @@ describe("分段计数与队列同源", () => {
     ).toHaveLength(0);
   });
 
-  it("默认排序把「能一键处理」排在最前", () => {
+  it("默认排序把「待确认」排在最前", () => {
     const items = sortQueue(buildReconQueue(fullSource()));
     expect(segmentOf(items[0])).toBe("ready");
   });
@@ -960,7 +960,7 @@ describe("畸形 200 响应不能把整页冻在加载态", () => {
   });
 });
 
-describe("默认只看能一键处理：已核对记录不与待办混排", () => {
+describe("默认只看待确认：已核对记录不与待办混排", () => {
   /** E账户影子记录：verified = 份额差 ≤0.001 份，本来就没东西可做 */
   function eaccountRow(
     recordId: number,
@@ -1015,7 +1015,7 @@ describe("默认只看能一键处理：已核对记录不与待办混排", () =
     return source;
   }
 
-  it("默认分段是「能一键处理」", () => {
+  it("默认分段是「待确认」", () => {
     expect(DEFAULT_QUEUE_FILTER.segment).toBe("ready");
   });
 
@@ -1038,7 +1038,7 @@ describe("默认只看能一键处理：已核对记录不与待办混排", () =
     ).toEqual(["eacc-901"]);
   });
 
-  it("「要你判断」段收纳 judge 与 incomplete，件数与列表同源", () => {
+  it("「待核对」段收纳 judge 与 incomplete，件数与列表同源", () => {
     const items = buildReconQueue(mixedSource());
     const visible = filterQueue(items, {
       ...DEFAULT_QUEUE_FILTER,

@@ -68,7 +68,7 @@ export function useWorkbenchActions(
   const danglingFixVisible = ref(false);
   const danglingFixGroup = ref<DanglingRefGroup | null>(null);
   const batchVisible = ref(false);
-  /** 批量弹窗的数据源：一键处理全部 ready 项，或单条孤儿也走 ReconBatchDialog，
+  /** 批量弹窗的数据源：确认处理全部 ready 项，或单条孤儿也走 ReconBatchDialog，
    *  避免两套入口。用 computed 暴露，与 useReconQueue 的 allReadyItems 同形。 */
   const batchSource = ref<QueueItem[]>([]);
   const batchItems = computed<QueueItem[]>(() => batchSource.value);
@@ -127,7 +127,7 @@ export function useWorkbenchActions(
     activeStage.value = null;
   }
 
-  /** 一键处理：全量处理所有 ready 项（不勾选子集） */
+  /** 确认处理：全量处理所有 ready 项（不勾选子集） */
   function openBatchAll(): void {
     if (queue.allReadyItems.value.length === 0) return;
     batchSource.value = queue.allReadyItems.value;

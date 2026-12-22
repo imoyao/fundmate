@@ -6,7 +6,7 @@
   -->
   <el-dialog
     :model-value="modelValue"
-    title="一键处理可直接处理的记录"
+    title="确认处理可直接处理的记录"
     :width="'var(--dialog-width-form)'"
     @update:model-value="close"
   >

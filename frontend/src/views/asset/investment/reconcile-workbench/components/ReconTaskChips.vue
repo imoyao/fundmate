@@ -1,6 +1,6 @@
 <template>
   <!--
-    judge 段内的类型 chips：把「要你判断」再按三类财务动作细分。
+    judge 段内的类型 chips：把「待核对」再按三类财务动作细分。
     语义是筛选不是导航（与已删的 WorkbenchTaskCards 同一职责，降级为一行 chips）。
   -->
   <div
