@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.core.coerce import to_float_or_none
 from app.core.time_utils import today_shanghai
+from app.services.analytics.scenario import build_scenario_block
 from app.services.fund_benchmark import (
     BENCH_BALANCED_HYBRID_FUND,
     BENCH_BOND_FUND,
@@ -719,6 +720,7 @@ def build_fund_diagnosis(db: Session, fund_code: str, *, today: Optional[date] =
             interval_excess=interval_excess,
         ),
         'fee_ledger': build_fee_ledger(db, code, FundService.get_fund_fee_rates(db, code)),
+        'scenario': build_scenario_block(nav_points[-250:]),
         'caveats': [
             '数据来自本地快照，基金持仓为最近报告期披露，存在披露时滞',
             '基准为类别代理基准；合同业绩比较基准原文仅展示，不参与数值计算',

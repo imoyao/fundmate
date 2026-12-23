@@ -28,6 +28,7 @@ const status = (
       performance: mod(false, 2),
       risk: mod(false, 3),
       allocation: mod(false, 4),
+      diagnosis: mod(false, 3),
       report: mod(false, 5),
       ...over.modules
     },
@@ -107,11 +108,21 @@ describe("liveModuleCount / nextPendingModule", () => {
         performance: mod(true),
         risk: mod(true),
         allocation: mod(true),
+        diagnosis: mod(true),
         report: mod(true)
       }
     });
     expect(liveModuleCount(s)).toBe(MODULE_META.length);
     expect(nextPendingModule(s)).toBeNull();
+  });
+
+  it("基金体检（diagnosis）在 MODULE_META 里、且排在 allocation 之前", () => {
+    const keys = MODULE_META.map(m => m.key);
+    expect(keys).toContain("diagnosis");
+    expect(keys.indexOf("diagnosis")).toBeLessThan(keys.indexOf("allocation"));
+    expect(MODULE_META.find(m => m.key === "diagnosis")?.title).toBe(
+      "基金体检与证据卡"
+    );
   });
 
   it("模块未上线但后端没给 phase ⇒ null（不编造阶段号）", () => {
@@ -135,10 +146,11 @@ describe("progressText：整串在模型层拼", () => {
         performance: mod(true),
         risk: mod(true),
         allocation: mod(true),
+        diagnosis: mod(true),
         report: mod(true)
       }
     });
-    expect(progressText(s)).toBe(`已上线 4/${MODULE_META.length}`);
+    expect(progressText(s)).toBe(`已上线 5/${MODULE_META.length}`);
   });
 
   it("状态位缺失时不出现 undefined 字样", () => {

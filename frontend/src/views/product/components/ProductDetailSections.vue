@@ -114,15 +114,6 @@
     :symbol="product.symbol"
   />
 
-  <!-- 基金体检 / 证据卡（#1942）：红旗 → 基准偏离三层 → 持有成本账。
-       放在「业绩与风险」与「高级洞察 Pro」之间：先看已发生的数字，再看客观证据卡。
-       只列事实与阈值信号，不输出评分或买卖指令。 -->
-  <ProductDiagnosisSection
-    v-if="product.asset_type === 'fund'"
-    id="nav-diagnosis"
-    :symbol="product.symbol"
-  />
-
   <!-- 高级洞察 Pro（#2272 · #994）：**紧跟业绩与风险**（用户反馈：高价值模块
        不该沉在关联标的之后——业绩与风险答「这只产品本身表现如何」，高级洞察答
        「为什么、接下来怎样」，是同一问题的自然延伸，放一起形成
@@ -275,7 +266,6 @@ import ProductIndexSection from "./ProductIndexSection.vue";
 import ProductManagerSection from "./ProductManagerSection.vue";
 import ProductMarketContextSection from "./ProductMarketContextSection.vue";
 import ProductPerformanceSection from "./ProductPerformanceSection.vue";
-import ProductDiagnosisSection from "./ProductDiagnosisSection.vue";
 import ProductPositionSection from "./ProductPositionSection.vue";
 import ProductProSection from "./ProductProSection.vue";
 import ProductRelatedSection from "./ProductRelatedSection.vue";

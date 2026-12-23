@@ -912,7 +912,9 @@ BASELINE: dict[str, dict[str, int]] = {
     #   纯规则拆到 `services/dividend_tax_rules.py`（`is_dividend_income` /
     #   `position_asset_types` / `resolve_asset_type`），实测回写 634→592、32→31。
     "backend/app/services/dividend_tax_service.py": {'lines': 528, 'max_func': 90, 'max_cc': 13},
-    "backend/app/services/entitlement_check.py": {'lines': 108, 'max_func': 45, 'max_cc': 7},
+    # 2026-12-23 108→109：PRO_FEATURES 增 `pro-diagnosis`（基金体检迁入 Pro 付费框，
+    # 付费墙由后端拦截，不再只在 UI 层藏）。max_func / max_cc 未变。
+    "backend/app/services/entitlement_check.py": {'lines': 109, 'max_func': 45, 'max_cc': 7},
     "backend/app/services/enums_service.py": {'lines': 62, 'max_func': 32, 'max_cc': 1},
     "backend/app/services/etf_compare.py": {'lines': 352, 'max_func': 99, 'max_cc': 27},
     "backend/app/services/etf_scale_fee.py": {'lines': 460, 'max_func': 51, 'max_cc': 25},
@@ -1320,7 +1322,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # （与持仓侧同一套归一判据），没有新增分支，故 max_cc 不变；行数增量是
     # 一个 9 行查询 + 口径注释 + docstring 的入参说明，不拆函数。
     "backend/app/services/product_identity.py": {'lines': 289, 'max_func': 134, 'max_cc': 29},
-    "backend/app/services/product_pro_status.py": {'lines': 84, 'max_func': 35, 'max_cc': 5},
+    # 2026-12-23 84→88：MODULE_PHASES 增 `diagnosis`（phase 3）、AVAILABLE_MODULES 增
+    # `diagnosis`（基金体检迁入付费框），module 注释两行。max_func / max_cc 未变。
+    "backend/app/services/product_pro_status.py": {'lines': 88, 'max_func': 35, 'max_cc': 5},
     # 2026-12-21 386→388（#1864）：场外前缀剥离改走唯一入口 strip_exchange_prefix
     # （import + 一处调用）；max_func / max_cc 未动。
     "backend/app/services/product_trend.py": {'lines': 388, 'max_func': 116, 'max_cc': 15},
