@@ -4,23 +4,39 @@
   只呈现事实与口径，不输出评分、买卖指令或方向建议；固定带「客观参考，非投资建议」。
   端点 `/api/products/pro-diagnosis/` 由后端 `@require_pro_feature('pro-diagnosis')` 拦截：
   未开通家庭回 403 + error_code=1007，本块渲染权益未开通态（与故障分开，见 proEntitlement.ts）。
+
+  ## IA（#1941 四段重排，2026-12-23 设计意见）
+
+  「摘要条 + 四段标签条 + 单段证据卡」——一段回答一个问题，四段共用一张证据卡壳，
+  默认落在红旗，其余按标签切换（**不**纵向平铺 4 段堆长页，也不折叠）：
+
+  ① 红旗信号 → 有没有需要核查的事实异常
+  ② 偏离三层 → 与基准差在哪一层
+  ③ 持有成本 → 卖出付多少、每年付多少
+  ④ 情景分布 → 历史分布外推的区间和亏损概率
+
+  口径说明（窗口 / 公式 / 为什么两个基准口径）一律进问号（`BasisTip` / `SectionHeader.info`），
+  正文只留数字与标签（design.md「口径说明放哪儿」「先删，再重排」）。
 -->
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { fetchProDiagnosis, type FundDiagnosisResult } from "@/api/products";
+import SectionHeader from "@/components/SectionHeader/index.vue";
+import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import ProductProEntitlementNotice from "./ProductProEntitlementNotice.vue";
 import {
   classifyProPanelFailure,
   type ProPanelFailure
 } from "./proEntitlement";
 import {
-  benchmarkLayerViews,
   diagnosisSummary,
-  feeLedgerLines,
-  levelLabel,
-  redeemLadderRows,
-  scenarioView
+  diagnosisTabs,
+  type DiagnosisTab
 } from "./diagnosisModel";
+import DiagnosisFlagsPanel from "./diagnosisSection/DiagnosisFlagsPanel.vue";
+import DiagnosisDeviationPanel from "./diagnosisSection/DiagnosisDeviationPanel.vue";
+import DiagnosisFeePanel from "./diagnosisSection/DiagnosisFeePanel.vue";
+import DiagnosisScenarioPanel from "./diagnosisSection/DiagnosisScenarioPanel.vue";
 
 const props = defineProps<{ symbol: string }>();
 
@@ -29,15 +45,38 @@ const loading = ref(false);
 const failure = ref<ProPanelFailure>("none");
 const data = ref<FundDiagnosisResult | null>(null);
 
+/** 当前段；默认红旗（设计意见：默认落在红旗，其余按标签切换） */
+const activeTab = ref<DiagnosisTab>("flags");
+
 const summary = computed(() =>
   data.value ? diagnosisSummary(data.value) : null
 );
-const layers = computed(() =>
-  data.value ? benchmarkLayerViews(data.value) : []
-);
-const ladder = computed(() => (data.value ? redeemLadderRows(data.value) : []));
-const feeLines = computed(() => (data.value ? feeLedgerLines(data.value) : []));
-const scenario = computed(() => (data.value ? scenarioView(data.value) : null));
+/** 四段标签条（段是否可用取后端 available，仍可点、卡内显示 reason） */
+const tabs = computed(() => diagnosisTabs(data.value));
+
+/** 每段的口径（问号），正文不复述 */
+const SEGMENT_INFO: Record<DiagnosisTab, string> = {
+  flags:
+    "本地可算的事实信号：经理 180 天内变更、规模迷你、成立不足 1 年、高跟踪误差 + 负信息比率、长期跑输基准。只列阈值事实，不评价基金好坏。",
+  deviation:
+    "三层拆解：股票仓位相对同类中枢、前十大集中度（CR10）相对宽基参考、超额与稳定性（跟踪误差 / 信息比率 / 年化超额）；基准取类别代理基准。",
+  fee: "赎回费阶梯按持有期区间（含下界不含上界）展示；年度持有成本 = 管理费 + 托管费 + 销售服务费（年化）。",
+  scenario:
+    "历史日收益的 20 日块重采样外推（500 条路径、固定种子可复核）。它是历史分布的外推，不是收益预测；分布漂移时失效。"
+};
+
+/**
+ * 标题问号里的完整口径 = 本段口径 + 后端 caveats。
+ *
+ * design.md「口径说明放哪儿」：长口径与 caveats 收进问号，**不在正文尾部堆清单**
+ * （原来那串 `diagnosis-section__caveats` 已删）。信息一个字没丢，只是换了个载体。
+ */
+const headerInfo = computed(() => {
+  const parts = [SEGMENT_INFO[activeTab.value]];
+  const caveats = data.value?.caveats ?? [];
+  if (caveats.length) parts.push(...caveats);
+  return parts.join(" ");
+});
 
 async function load() {
   if (!props.symbol) return;
@@ -60,13 +99,15 @@ watch(() => props.symbol, load, { immediate: true });
 
 <template>
   <section class="diagnosis-section">
-    <header class="diagnosis-section__head">
-      <h3 class="diagnosis-section__heading">基金体检</h3>
-      <p class="diagnosis-section__info">
-        只列客观事实与阈值信号：红旗、仓位/集中度/跟踪偏离、赎回费阶梯、持有成本与情景分布。
-        不评价基金好坏，不构成投资建议。
-      </p>
-    </header>
+    <SectionHeader
+      title="基金体检"
+      :info="headerInfo"
+      info-label="基金体检口径说明"
+    >
+      <template #badge>
+        <span class="diagnosis-section__badge">客观参考</span>
+      </template>
+    </SectionHeader>
 
     <p v-if="loading" class="diagnosis-section__state" role="status">
       正在读取体检证据卡…
@@ -86,144 +127,48 @@ watch(() => props.symbol, load, { immediate: true });
     </p>
 
     <template v-else>
+      <!-- 摘要条：一句话收口「有没有要核查的信号」，与标签条同一行块 -->
       <p v-if="summary" class="diagnosis-section__summary">
         {{ summary.text }}
       </p>
 
-      <section class="diagnosis-section__group">
-        <h4 class="diagnosis-section__title">红旗信号</h4>
-        <p v-if="!data.red_flags.available" class="diagnosis-section__empty">
-          {{ data.red_flags.reason }}
-        </p>
-        <p
-          v-else-if="!data.red_flags.items.length"
-          class="diagnosis-section__empty"
-        >
-          未触发本地可算红旗信号
-        </p>
-        <ul v-else class="diagnosis-section__flags">
-          <li
-            v-for="flag in data.red_flags.items"
-            :key="flag.id"
-            class="diagnosis-section__flag"
-          >
-            <span class="diagnosis-section__level" :class="`is-${flag.level}`">
-              {{ levelLabel(flag.level) }}
-            </span>
-            <div>
-              <p class="diagnosis-section__flag-title">{{ flag.title }}</p>
-              <p class="diagnosis-section__flag-detail">{{ flag.detail }}</p>
-            </div>
-          </li>
-        </ul>
-        <p
-          v-for="check in data.red_flags.unavailable_checks"
-          :key="check.id"
-          class="diagnosis-section__note"
-        >
-          {{ check.reason }}
-        </p>
-      </section>
+      <!-- 四段标签条：复用全站唯一分段控制器（role=tablist，左右箭头可切） -->
+      <div class="diagnosis-section__tabs">
+        <SegmentedControl
+          v-model="activeTab"
+          :options="tabs.map(t => ({ label: t.label, value: t.key }))"
+          size="small"
+          aria-label="基金体检分项"
+        />
+      </div>
 
-      <section class="diagnosis-section__group">
-        <h4 class="diagnosis-section__title">基准偏离三层</h4>
-        <p
-          v-if="!data.benchmark_deviation.available"
-          class="diagnosis-section__empty"
-        >
-          {{ data.benchmark_deviation.reason }}
-        </p>
-        <template v-else>
-          <p class="diagnosis-section__note">
-            类别代理基准：{{ data.benchmark_deviation.benchmark.name ?? "—" }}
-            <template v-if="data.benchmark_deviation.benchmark.matched_by">
-              （{{ data.benchmark_deviation.benchmark.matched_by }}）
-            </template>
-          </p>
-          <p
-            v-if="data.benchmark_deviation.benchmark.contract_text"
-            class="diagnosis-section__note"
-          >
-            合同基准原文：{{ data.benchmark_deviation.benchmark.contract_text }}
-          </p>
-          <div
-            v-for="layer in layers"
-            :key="layer.key"
-            class="diagnosis-section__layer"
-          >
-            <p class="diagnosis-section__layer-title">{{ layer.title }}</p>
-            <template v-if="layer.available">
-              <p
-                v-for="(line, index) in layer.lines"
-                :key="index"
-                class="diagnosis-section__line"
-              >
-                {{ line }}
-              </p>
-            </template>
-            <p v-else class="diagnosis-section__empty">{{ layer.reason }}</p>
-          </div>
-        </template>
-      </section>
-
-      <section class="diagnosis-section__group">
-        <h4 class="diagnosis-section__title">持有成本账</h4>
-        <p v-if="!data.fee_ledger.available" class="diagnosis-section__empty">
-          {{ data.fee_ledger.reason }}
-        </p>
-        <template v-else>
-          <ul v-if="ladder.length" class="diagnosis-section__ladder">
-            <li v-for="(row, index) in ladder" :key="index">
-              <span>{{ row.condition }}</span>
-              <span class="diagnosis-section__ladder-rate">{{ row.rate }}</span>
-            </li>
-          </ul>
-          <p
-            v-for="(line, index) in feeLines"
-            :key="index"
-            class="diagnosis-section__line"
-          >
-            {{ line }}
-          </p>
-        </template>
-      </section>
-
-      <section class="diagnosis-section__group">
-        <h4 class="diagnosis-section__title">情景分布</h4>
-        <template v-if="scenario?.available">
-          <p
-            v-for="(line, index) in scenario.lines"
-            :key="index"
-            class="diagnosis-section__line"
-          >
-            {{ line }}
-          </p>
-        </template>
-        <p v-else class="diagnosis-section__empty">
-          {{ scenario?.reason ?? "情景分布暂不可用" }}
-        </p>
-        <p
-          v-for="(text, index) in data.scenario?.caveats ?? []"
-          :key="`caveat-${index}`"
-          class="diagnosis-section__note"
-        >
-          {{ text }}
-        </p>
-      </section>
+      <!-- 单段证据卡：四段同壳、不同形 -->
+      <div class="diagnosis-section__card">
+        <DiagnosisFlagsPanel
+          v-if="activeTab === 'flags'"
+          :block="data.red_flags"
+        />
+        <DiagnosisDeviationPanel
+          v-else-if="activeTab === 'deviation'"
+          :block="data.benchmark_deviation"
+          :source="data"
+        />
+        <DiagnosisFeePanel v-else-if="activeTab === 'fee'" :source="data" />
+        <DiagnosisScenarioPanel v-else :source="data" />
+      </div>
 
       <p class="diagnosis-section__disclaimer">{{ data.disclaimer }}</p>
-      <ul class="diagnosis-section__caveats">
-        <li v-for="(text, index) in data.caveats" :key="index">{{ text }}</li>
-      </ul>
     </template>
   </section>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
+@use "@/style/breakpoints" as bp;
+
 .diagnosis-section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
   padding: var(--space-3);
   font-size: var(--text-label);
   background: var(--bg-muted);
@@ -231,123 +176,61 @@ watch(() => props.symbol, load, { immediate: true });
   border-radius: var(--radius-md);
 }
 
-.diagnosis-section__head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.diagnosis-section__heading {
-  margin: 0;
-  font-size: var(--text-body);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.diagnosis-section__info {
-  margin: 0;
+.diagnosis-section__badge {
+  flex-shrink: 0;
+  padding: 0 var(--space-2);
+  font-size: var(--text-label);
   color: var(--text-tertiary-ink);
+  background: var(--bg-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
 }
 
-.diagnosis-section__state,
-.diagnosis-section__empty,
-.diagnosis-section__note,
-.diagnosis-section__line,
-.diagnosis-section__flag-detail,
-.diagnosis-section__caveats,
-.diagnosis-section__disclaimer {
+.diagnosis-section__state {
   margin: 0;
   color: var(--text-tertiary-ink);
 }
 
 .diagnosis-section__summary {
+  margin: 0;
+  font-size: var(--text-small);
   font-weight: 600;
   color: var(--text-secondary);
 }
 
-.diagnosis-section__group {
+/* 标签条：窄屏（320/375）横向滚动、不换行；滚动发生在条内，整页不横滚 */
+.diagnosis-section__tabs {
+  display: flex;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.diagnosis-section__tabs :deep(.segmented-control) {
+  flex: 0 0 auto;
+  min-width: max-content;
+}
+
+.diagnosis-section__card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-}
-
-.diagnosis-section__title,
-.diagnosis-section__layer-title {
-  margin: 0;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-.diagnosis-section__flags,
-.diagnosis-section__ladder,
-.diagnosis-section__caveats {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-.diagnosis-section__flag {
-  display: flex;
   gap: var(--space-2);
-  align-items: flex-start;
-}
-
-.diagnosis-section__flag-title {
-  margin: 0;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.diagnosis-section__level {
-  flex-shrink: 0;
-  padding: 0 6px;
-  font-size: var(--text-label);
-  border-radius: 4px;
-}
-
-.diagnosis-section__level.is-high {
-  color: var(--color-danger-ink);
-  background: var(--bg-soft);
-}
-
-.diagnosis-section__level.is-mid {
-  color: var(--color-warning-ink);
-  background: var(--bg-soft);
-}
-
-.diagnosis-section__level.is-low {
-  color: var(--text-secondary);
-  background: var(--bg-soft);
-}
-
-.diagnosis-section__layer {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-left: var(--space-2);
-  border-left: 2px solid var(--border-default);
-}
-
-.diagnosis-section__ladder li {
-  display: flex;
-  gap: var(--space-2);
-  justify-content: space-between;
-}
-
-.diagnosis-section__ladder-rate {
-  font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
+  padding: var(--space-3);
+  background: var(--bg-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
 }
 
 .diagnosis-section__disclaimer {
+  margin: 0;
+  font-size: var(--text-label);
   font-weight: 600;
   color: var(--text-secondary);
 }
 
-.diagnosis-section__caveats {
-  font-size: var(--text-label);
+@include bp.above("md") {
+  .diagnosis-section__card {
+    padding: var(--space-compact);
+  }
 }
 </style>
