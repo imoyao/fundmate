@@ -177,6 +177,14 @@ describe("diagnosisModel · 四段 IA 视图（#1941）", () => {
     expect(off.reason).toBe("缺股票仓位");
   });
 
+  it("双条模型：参考线落点 = 基准参考在同一标尺上的位置", () => {
+    const bars = benchmarkBarViews(base());
+    expect(bars[0].refMarkerPct).toBe(bars[0].refWidthPct);
+    // 参考线落在本基金条内（75 vs 80 之类，直接比位置）
+    expect(bars[0].refMarkerPct).toBeLessThan(bars[0].fundWidthPct);
+    expect(bars[1].refMarkerPct).toBeLessThan(bars[1].fundWidthPct);
+  });
+
   it("双条模型：仓位为 0 时仍给出有效宽度（不把 0 当缺失）", () => {
     const data = base();
     data.benchmark_deviation.layers.position.fund_equity_pct = 0;
@@ -228,6 +236,16 @@ describe("diagnosisModel · 四段 IA 视图（#1941）", () => {
     expect(view.p5LeftPct!).toBeLessThan(view.p50LeftPct!);
     expect(view.p50LeftPct!).toBeLessThan(view.p95LeftPct!);
     expect(view.spanWidthPct!).toBeGreaterThan(0);
+    // 正文只留第一条 caveat，其余口径 + age_note 进问号（信息不丢）
+    expect(view.caveat).toBe("历史分布外推");
+    const extra = base();
+    extra.scenario.caveats = ["历史分布外推", "分布漂移时结论失效"];
+    extra.scenario.age_note = "基于最近一年日收益的块重采样";
+    const v3 = scenarioBandView(extra);
+    expect(v3.caveat).toBe("历史分布外推");
+    expect(v3.caveatTip).toContain("分布漂移时结论失效");
+    expect(v3.caveatTip).toContain("基于最近一年日收益的块重采样");
+    expect(view.caveatTip).toBeNull();
 
     const off = base();
     off.scenario.available = false;

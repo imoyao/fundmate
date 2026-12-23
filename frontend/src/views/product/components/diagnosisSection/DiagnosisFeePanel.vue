@@ -3,7 +3,7 @@
 
   回答「卖出付多少、每年付多少」：≥640px 赎回阶梯（左）+ A/C 平衡与年度成本（右），
   <640px 上下堆叠；7 天惩罚行用 --color-warning-10 底 + --color-warning-ink 字。
-  缺数逐项「—」，长原因进问号——不把后端 reason 铺在正文里。
+  缺数逐项「—」，长原因（后端 reason）挂在字段名旁的问号里——不铺正文。
 -->
 <template>
   <div class="fee-panel">
@@ -40,12 +40,16 @@
             <BasisTip :text="ANNUAL_BASIS" aria-label="年度持有成本口径说明" />
           </header>
           <div class="fee-panel__row">
-            <span class="fee-panel__label">A/C 平衡天数</span>
+            <span class="fee-panel__label">
+              A/C 平衡天数
+              <BasisTip
+                v-if="view.acBalanceReason"
+                :text="view.acBalanceReason"
+                aria-label="A/C 平衡天数缺数原因"
+              />
+            </span>
             <span class="fee-panel__value">{{ view.acBalanceText }}</span>
           </div>
-          <p v-if="view.acBalanceReason" class="fee-panel__hint">
-            {{ view.acBalanceReason }}
-          </p>
 
           <dl class="fee-panel__annual">
             <div
@@ -58,12 +62,16 @@
             </div>
           </dl>
           <div class="fee-panel__row fee-panel__row--total">
-            <span class="fee-panel__label">年度持有成本</span>
+            <span class="fee-panel__label">
+              年度持有成本
+              <BasisTip
+                v-if="view.annualReason"
+                :text="view.annualReason"
+                aria-label="年度持有成本缺数原因"
+              />
+            </span>
             <span class="fee-panel__value">{{ view.annualTotalText }}</span>
           </div>
-          <p v-if="view.annualReason" class="fee-panel__hint">
-            {{ view.annualReason }}
-          </p>
         </section>
       </div>
     </template>
@@ -176,6 +184,12 @@ function isPenalty(row: RedeemLadderRow): boolean {
 .fee-panel__label {
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
+}
+
+.fee-panel__label {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
 }
 
 .fee-panel__ladder-row.is-penalty .fee-panel__ladder-cond {

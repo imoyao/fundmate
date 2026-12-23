@@ -3,7 +3,7 @@
 
   回答「历史分布外推的区间和亏损概率」：p5 / p50 / p95 三点标尺 + 亏损概率大数字 +
   参数行；**不画完整直方图**（分布形态不是这一段要回答的问题）。
-  caveats 一句 ≤2 行，长口径进问号。
+  caveats 正文只留一句 ≤2 行，其余口径与 age_note 进问号。
 -->
 <template>
   <div class="scenario-panel">
@@ -42,8 +42,13 @@
       </div>
 
       <p class="scenario-panel__params">{{ view.paramsText }}</p>
-      <p v-if="view.caveats.length" class="scenario-panel__caveat">
-        {{ view.caveats[0] }}
+      <p v-if="view.caveat" class="scenario-panel__caveat">
+        {{ view.caveat }}
+        <BasisTip
+          v-if="view.caveatTip"
+          :text="view.caveatTip"
+          aria-label="情景分布其余口径说明"
+        />
       </p>
     </template>
   </div>
@@ -51,6 +56,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import BasisTip from "@/components/BasisTip/index.vue";
 import { scenarioBandView, type FundDiagnosisSource } from "../diagnosisModel";
 
 defineOptions({ name: "DiagnosisScenarioPanel" });

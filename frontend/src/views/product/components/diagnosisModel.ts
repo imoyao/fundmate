@@ -73,6 +73,8 @@ export interface LayerBarView {
   scalePct: number;
   fundWidthPct: number;
   refWidthPct: number;
+  /** 参考线位置（%）：把基准参考画在本基金条上，一眼看出差在哪 */
+  refMarkerPct: number;
   deviationText: string;
   verdict: string | null;
   /** 口径说明（进问号）：证明「类别中枢近似、不是合同条款」 */
@@ -122,6 +124,7 @@ export function benchmarkBarViews(data: FundDiagnosisResult): LayerBarView[] {
       scalePct: scale,
       fundWidthPct: barWidth(fundPct, scale),
       refWidthPct: barWidth(refPct, scale),
+      refMarkerPct: barWidth(refPct, scale),
       deviationText: layer.available ? pp(layer.deviation_pct) : DASH,
       verdict: layer.verdict ?? null,
       basisNote
@@ -205,12 +208,29 @@ export interface ScenarioBandView {
   p95Text: string;
   lossProbabilityText: string;
   paramsText: string;
-  caveats: string[];
+  /** 正文只留一句（≤2 行）；其余 caveats 进问号 */
+  caveat: string | null;
+  /** 其余 caveats 的口径全文（null = 没有可进问号的） */
+  caveatTip: string | null;
   /** 三点标尺上各刻度的位置（0~100），缺数时为 null */
   p5LeftPct: number | null;
   p50LeftPct: number | null;
   p95LeftPct: number | null;
   spanWidthPct: number | null;
+}
+
+/**
+ * 情景段的口径问号文案（design.md「口径说明放哪儿」）：
+ * 正文只留第一条 caveat（一句 ≤2 行），其余 + age_note 进问号，信息不丢。
+ */
+function caveatTipOf(
+  block: FundDiagnosisResult["scenario"] | undefined
+): string | null {
+  if (!block) return null;
+  const rest = (block.caveats ?? []).slice(1);
+  const parts = [...rest];
+  if (block.age_note) parts.push(block.age_note);
+  return parts.length ? parts.join(" ") : null;
 }
 
 export function scenarioBandView(data: FundDiagnosisResult): ScenarioBandView {
@@ -223,7 +243,8 @@ export function scenarioBandView(data: FundDiagnosisResult): ScenarioBandView {
     p95Text: DASH,
     lossProbabilityText: DASH,
     paramsText: DASH,
-    caveats: [],
+    caveat: null,
+    caveatTip: null,
     p5LeftPct: null,
     p50LeftPct: null,
     p95LeftPct: null,
@@ -246,7 +267,8 @@ export function scenarioBandView(data: FundDiagnosisResult): ScenarioBandView {
         ? DASH
         : `${block.loss_probability_pct.toFixed(1)}%`,
     paramsText: `未来 ${block.horizon_days} 个交易日 · ${block.block_days} 日块重采样 · ${block.simulations} 条路径 · ${block.sample_returns} 个日收益样本`,
-    caveats: block.caveats ?? [],
+    caveat: block.caveats?.[0] ?? null,
+    caveatTip: caveatTipOf(block),
     p5LeftPct: at(p5),
     p50LeftPct: at(p50),
     p95LeftPct: at(p95),

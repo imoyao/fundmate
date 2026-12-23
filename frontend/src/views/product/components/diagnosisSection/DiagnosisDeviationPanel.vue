@@ -51,6 +51,12 @@
                   class="deviation-panel__fill"
                   :style="{ width: `${bar.fundWidthPct}%` }"
                 />
+                <!-- 参考线：把「基准参考」的位置画在本基金条上，差值一眼可见 -->
+                <span
+                  class="deviation-panel__marker"
+                  :style="{ left: `${bar.refMarkerPct}%` }"
+                  aria-hidden="true"
+                />
               </span>
               <span class="deviation-panel__bar-value">{{ bar.fundText }}</span>
             </div>
@@ -213,6 +219,7 @@ const benchBasis = computed(() => {
 
 /* 0 起点标尺：两条共用同一宽度（同轨同刻度），本基金 = 品牌色，参考 = 中性灰 */
 .deviation-panel__track {
+  position: relative;
   height: 10px;
   overflow: hidden;
   background: var(--bg-soft);
@@ -228,6 +235,18 @@ const benchBasis = computed(() => {
 
 .deviation-panel__fill.is-ref {
   background: var(--color-info);
+}
+
+/* 参考线：基准参考在本基金条上的落点（轨道 overflow:hidden 会裁掉 2px 右缘，
+   故用 inset 内缩的竖线而不是外扩刻度） */
+.deviation-panel__marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--text-primary);
+  border-radius: 1px;
+  transform: translateX(-1px);
 }
 
 .deviation-panel__bar-value {
