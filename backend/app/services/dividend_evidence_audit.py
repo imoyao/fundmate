@@ -36,6 +36,7 @@ import json
 from collections import defaultdict
 from datetime import date, datetime
 
+from loguru import logger
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 
@@ -54,6 +55,11 @@ DIVIDEND_TYPES = ('dividend', 'dividend_cash', 'dividend_reinvest', 'dividend_ta
 AUTO_DIVIDEND_NOTES = ('基金分红 每份', '现金分红 10派')
 
 NO_BUY_FLOW = 'no_buy_flow'
+
+#: 持仓**快照导入**的来源（只登记实测确认过的，别按名字猜）。这些持仓的份额/成本来自
+#: 平台导出的持仓快照（如基金 E 账户），**本来就不存在「带份额的买入流水」**——按
+#: ``no_buy_flow`` 要求用户补流水，等于让他伪造流水去喂成本法（#3960）。
+SNAPSHOT_SOURCES = frozenset({'e_account_holding'})
 DIVIDEND_BEFORE_BUY = 'dividend_before_buy'
 DIVIDEND_BEFORE_BUY_MANUAL = 'dividend_before_buy_manual'
 AUTO_CASH_DIVIDEND_TYPES = ('dividend', 'dividend_cash')
@@ -127,7 +133,13 @@ def scan_dividend_evidence_gaps(db: Session, family_id: int) -> list[dict]:
         return []
     positions = db.query(Position).filter(Position.family_id == family_id, Position.id.in_(list(div_days))).all()
     found: list[dict] = []
+    skipped_snapshot = 0
     for pos in positions:
+        # 快照来源的持仓没有、也不该有买入流水：它不是「缺证据」，是「本来就长得不一样」。
+        # 跳过而不是报错，但**不静默**——日志里给出条数与来源，避免被读成「一条都没有」。
+        if (pos.source or '') in SNAPSHOT_SOURCES:
+            skipped_snapshot += 1
+            continue
         days = sorted(div_days[pos.id])
         buys = sorted(buy_days.get(pos.id, []))
         if not buys:
@@ -173,6 +185,13 @@ def scan_dividend_evidence_gaps(db: Session, family_id: int) -> list[dict]:
             }
         )
     found.sort(key=lambda r: (r['first_dividend_date'], r['symbol']))
+    if skipped_snapshot:
+        # 不静默：给出条数与来源，否则「一条都没有」会被读成「问题不存在」
+        logger.info(
+            '[dividend.evidence] 跳过 {} 个快照来源持仓（来源 {}）：快照建仓本无买入流水（#3960）',
+            skipped_snapshot,
+            '/'.join(sorted(SNAPSHOT_SOURCES)),
+        )
     return found
 
 
