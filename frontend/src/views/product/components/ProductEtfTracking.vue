@@ -3,7 +3,12 @@ import { computed, ref, watch } from "vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import { fetchEtfTracking, type EtfTrackingResult } from "@/api/products";
-import { premiumView, trackingInfo, trackingView } from "./indexSignalsModel";
+import {
+  feederView,
+  premiumView,
+  trackingInfo,
+  trackingView
+} from "./indexSignalsModel";
 
 /**
  * 详情页「ETF 跟踪偏离」子区块（#1944 第 2 项）：三层拆解 + 折溢价率。
@@ -40,6 +45,7 @@ const data = ref<EtfTrackingResult | null>(null);
 
 const tracking = computed(() => (data.value ? trackingView(data.value) : null));
 const premium = computed(() => (data.value ? premiumView(data.value) : null));
+const feeder = computed(() => (data.value ? feederView(data.value) : null));
 const info = computed(() => trackingInfo(data.value));
 
 async function load() {
@@ -101,9 +107,19 @@ watch(() => props.symbol, load, { immediate: true });
           <dt class="facts-grid__label">折溢价率</dt>
           <dd class="facts-grid__value">{{ premium?.valueText ?? "—" }}</dd>
         </div>
+        <div class="facts-grid__cell">
+          <dt class="facts-grid__label">联接层费率差</dt>
+          <dd class="facts-grid__value">{{ feeder?.gapText ?? "—" }}</dd>
+        </div>
       </dl>
       <p v-if="premium && !premium.available" class="etf-track__hint">
         {{ premium.reason }}
+      </p>
+      <p v-if="feeder && !feeder.available" class="etf-track__hint">
+        {{ feeder.reason }}
+      </p>
+      <p v-else-if="feeder?.metaText" class="etf-track__meta">
+        {{ feeder.metaText }}
       </p>
 
       <p class="section-footnote section-footnote--spaced">

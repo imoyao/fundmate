@@ -140,6 +140,60 @@ class TestWithData:
         assert data['premium']['nav'] == 4.0
         assert -20 < data['premium']['premium_pct'] < 20
 
+    def test_feeder_fee_gap_when_linked_and_fees_complete(self, client, db, monkeypatch):
+        """联接层损耗：联接基金 vs ETF 年化费率差（三项齐全才算）。"""
+        from app.domains.funds.models import ChannelLink, FeeRatio
+
+        _seed_catalog()
+        _seed_link()
+        with closing(market_session_factory()()) as db2:
+            if (
+                db2.query(ChannelLink)
+                .filter(ChannelLink.link_type == 'etf_feeder', ChannelLink.from_symbol == '510300')
+                .first()
+                is None
+            ):
+                db2.add(
+                    ChannelLink(
+                        link_type='etf_feeder',
+                        from_symbol='510300',
+                        to_symbol='000051',
+                        from_name='沪深300ETF',
+                        to_name='沪深300ETF联接A',
+                    )
+                )
+            for fee_type, rate in (('management', 0.005), ('custody', 0.001), ('sales_service', 0.004)):
+                db2.add(FeeRatio(fund_code='000051', fee_type=fee_type, rate=rate))
+            db2.commit()
+        monkeypatch.setattr(ets, '_annual_fee_pct', lambda db, code: 0.6)
+        resp = client.get(TRACKING_URL, query_string={'symbol': '510300'})
+        feeder = resp.get_json()['data']['feeder']
+        assert feeder['available'] is True
+        assert feeder['feeder_code'] == '000051'
+        # 联接 1.0% − ETF 0.6% = 0.4pp
+        assert abs(feeder['fee_gap_pp'] - 0.4) < 1e-6
+
+    def test_feeder_unavailable_when_fee_missing(self, client, db):
+        """费率缺项（只写了管理费）→ 不可用 + 原因，不补 0。"""
+        from app.domains.funds.models import ChannelLink, FeeRatio
+
+        _seed_catalog()
+        _seed_link()
+        with closing(market_session_factory()()) as db2:
+            if (
+                db2.query(ChannelLink)
+                .filter(ChannelLink.link_type == 'etf_feeder', ChannelLink.from_symbol == '510300')
+                .first()
+                is None
+            ):
+                db2.add(ChannelLink(link_type='etf_feeder', from_symbol='510300', to_symbol='000052'))
+            db2.add(FeeRatio(fund_code='000052', fee_type='management', rate=0.005))
+            db2.commit()
+        resp = client.get(TRACKING_URL, query_string={'symbol': '510300'})
+        feeder = resp.get_json()['data']['feeder']
+        assert feeder['available'] is False
+        assert feeder['fee_gap_pp'] is None
+
     def test_insufficient_series_unavailable(self, client, db, monkeypatch):
         _seed_catalog()
         _seed_link()
