@@ -212,6 +212,21 @@ class TestBlocks:
     def test_unknown_manager_returns_none(self, db):
         assert svc.build_manager_deep_analysis(db, 'not-exist') is None
 
+    def test_prefixed_symbol_resolves(self, db):
+        """入参是 `MGR_<code>`（自选/搜索 symbol）时必须能解析到同一位经理。
+
+        2026-12-23 实测：`manager-profile` 走 `bare_manager_code` 返回 200，本端点
+        漏剥前缀 ⇒ `mgr_code == 'mgr_…'` 零命中 ⇒ 每个经理详情页 404。
+        """
+        _seed_manager(db)
+        _seed_navs(db, FUND_A, 420)
+        _seed_all_factors(db)
+
+        payload = svc.build_manager_deep_analysis(db, f'MGR_{MGR}'.upper())
+        assert payload is not None
+        assert payload['mgr_code'] == MGR
+        assert payload['name'] == '测试经理'
+
 
 class TestCapTierBlock:
     def _seed_holdings(self, db, tier='large'):
@@ -361,3 +376,14 @@ class TestOverrideService:
         rows = db.query(ManagerCapTierOverride).filter(ManagerCapTierOverride.family_id == 1).all()
         assert len(rows) == 1
         assert rows[0].tier == 'micro'
+
+    def test_prefixed_symbol_reads_same_row(self, db):
+        """`MGR_<code>` 与裸 code 必须命中同一行（前端详情页传的是带前缀 symbol）。"""
+        from app.services.manager import manager_cap_tier_override as ov
+
+        symbol = f'MGR_{MGR}'.upper()
+        ov.set_override(db, 1, symbol, 'small')
+        assert ov.get_override(db, 1, MGR)['tier'] == 'small'
+        assert ov.get_override(db, 1, symbol)['tier'] == 'small'
+        assert ov.clear_override(db, 1, MGR) is True
+        assert ov.get_override(db, 1, symbol) is None
