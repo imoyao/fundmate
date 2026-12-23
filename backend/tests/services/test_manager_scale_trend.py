@@ -12,12 +12,12 @@ from datetime import date, timedelta
 import numpy as np
 import pytest
 
+from app.services.manager.manager_attribution import factor_regression
 from app.services.manager.manager_scale_trend import (
     MIN_ROLLING_DAYS,
     ROLLING_ALPHA_DAYS,
     rolling_alpha_series,
 )
-from app.services.manager.manager_attribution import factor_regression
 
 _DAYS = MIN_ROLLING_DAYS + 40
 

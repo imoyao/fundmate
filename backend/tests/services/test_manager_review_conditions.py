@@ -6,24 +6,60 @@ from app.services.manager import manager_review_conditions as rc
 
 def _payload(tier='skip', satisfied=1, rules=None):
     rules = rules or [
-        {'key': 'alpha_significance', 'label': '选股超额显著', 'criterion': 't ≥ 2',
-         'observed': 't=0.94', 'available': True, 'passed': False, 'reason': None},
-        {'key': 'regime_tailwind', 'label': '当前风格环境顺风', 'criterion': '胜率 ≥ 60%',
-         'observed': '胜率 53%', 'available': True, 'passed': False, 'reason': None},
-        {'key': 'size_not_overloaded', 'label': '规模未过载', 'criterion': '分位 < P80',
-         'observed': '分位 48%', 'available': True, 'passed': True, 'reason': None},
-        {'key': 'no_redemption_feedback', 'label': '无赎回负反馈', 'criterion': '净赎回 ≤ 20%',
-         'observed': '净赎回 +21.2%', 'available': True, 'passed': False, 'reason': None},
+        {
+            'key': 'alpha_significance',
+            'label': '选股超额显著',
+            'criterion': 't ≥ 2',
+            'observed': 't=0.94',
+            'available': True,
+            'passed': False,
+            'reason': None,
+        },
+        {
+            'key': 'regime_tailwind',
+            'label': '当前风格环境顺风',
+            'criterion': '胜率 ≥ 60%',
+            'observed': '胜率 53%',
+            'available': True,
+            'passed': False,
+            'reason': None,
+        },
+        {
+            'key': 'size_not_overloaded',
+            'label': '规模未过载',
+            'criterion': '分位 < P80',
+            'observed': '分位 48%',
+            'available': True,
+            'passed': True,
+            'reason': None,
+        },
+        {
+            'key': 'no_redemption_feedback',
+            'label': '无赎回负反馈',
+            'criterion': '净赎回 ≤ 20%',
+            'observed': '净赎回 +21.2%',
+            'available': True,
+            'passed': False,
+            'reason': None,
+        },
     ]
     return {
         'conclusion': {
-            'tier': tier, 'label': {'skip': '暂不跟踪', 'observe': '观察', 'watch': '值得跟踪'}.get(tier),
-            'satisfied': satisfied, 'available_count': 4, 'total_count': 4, 'rules': rules,
+            'tier': tier,
+            'label': {'skip': '暂不跟踪', 'observe': '观察', 'watch': '值得跟踪'}.get(tier),
+            'satisfied': satisfied,
+            'available_count': 4,
+            'total_count': 4,
+            'rules': rules,
         },
-        'drawdown': {'anchor': {
-            'threshold': -35.0, 'first_date': '2024-03-11', 'further_drawdown': -12.0,
-            'occurrences': 1,
-        }},
+        'drawdown': {
+            'anchor': {
+                'threshold': -35.0,
+                'first_date': '2024-03-11',
+                'further_drawdown': -12.0,
+                'occurrences': 1,
+            }
+        },
     }
 
 
@@ -36,7 +72,9 @@ class TestUpgradePath:
         assert up['current_satisfied'] == 1
         assert up['still_needed'] == 1
         assert {g['key'] for g in up['gaps']} == {
-            'alpha_significance', 'regime_tailwind', 'no_redemption_feedback',
+            'alpha_significance',
+            'regime_tailwind',
+            'no_redemption_feedback',
         }
 
     def test_watch_has_no_upgrade_path(self):
