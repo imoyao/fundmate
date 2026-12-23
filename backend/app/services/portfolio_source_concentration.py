@@ -27,8 +27,8 @@ from app.core.time_utils import today_shanghai
 from app.services.analytics.rebalance_reference_rules import (
     CAUTION_WEIGHT_PCT,
     WATCH_WEIGHT_PCT,
-    weight_level,
     level_label,
+    weight_level,
 )
 from app.services.holding_overlap import merge_fund_positions
 from app.services.position_aggregation import get_fund_aggregation
@@ -166,9 +166,7 @@ def fund_weight_concentration(fund_rows: Mapping[str, Mapping[str, Any]], total_
     }
 
 
-def equity_exposure(
-    fund_rows: Mapping[str, Mapping[str, Any]], total_cents: int
-) -> Dict[str, Any]:
+def equity_exposure(fund_rows: Mapping[str, Mapping[str, Any]], total_cents: int) -> Dict[str, Any]:
     """穿透股票仓位（#1943 P1）：组合加权 ``equity_position`` + 覆盖率（纯函数）。
 
     ``Σ w_i × equity_position_i`` 只对**有仓位数据**的基金求和，分母固定为全部持仓市值
@@ -483,9 +481,7 @@ def build_portfolio_source_concentration(
     result['fund_weight_concentration'] = _fund_weight_block(
         fund_weight_concentration(fund_rows, total_cents), as_of=as_of
     )
-    result['equity_exposure'] = _equity_exposure_block(
-        equity_exposure(fund_rows, total_cents), as_of=as_of
-    )
+    result['equity_exposure'] = _equity_exposure_block(equity_exposure(fund_rows, total_cents), as_of=as_of)
     return result
 
 
