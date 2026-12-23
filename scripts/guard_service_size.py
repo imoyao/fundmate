@@ -143,6 +143,17 @@ NEW_FILE_LIMITS = {
 # 2026-12-20（#3813）：ruff format 把 pro_allocation.py 的列表推导压成单行，
 # lines 237→232 按 `--report` 实测收紧；max_func/max_cc 不变（纯格式，无行为变化）。
 #
+# 2026-12-23 经理深度分析 S1（风格坐标系）按 `--report` 回写两个存量 job，理由留痕：
+# 两个文件都只**在目标清单里追加条目**，接口通用、无每指数特判，未新增函数或分支
+# （max_func/max_cc 均未变：index_daily_job 54/14、index_constituent_job 35/11）：
+# - index_daily_job 482→498：`TENCENT_INDEX_TARGETS` 追加国证风格族四条
+#   （399370 国证成长 / 399371 国证价值 / 399372 大盘成长 / 399373 大盘价值），
+#   供「成长−价值」风格腿做超额来源拆解；注释占大头，数据行只有 4 行。
+# - index_constituent_job 119→124：`INDEX_TARGETS` 追加 932000 中证2000，
+#   没有它市值档只能分到「中证1000 以内 / 以外」，「小盘」与「微盘」并成一档。
+# 判档逻辑本身下沉在新文件 `services/manager/manager_cap_tier.py`（走 NEW_FILE_LIMITS），
+# 未放大任何存量函数职责。
+#
 # 2026-12-19 相关性与流水筛选按 `--report` 回写两项，理由留痕：
 # pro_allocation.py 203→237 / max_func 91→94 / max_cc 11→13：候选集从「其余持仓」
 # 扩为「其余持仓 ∪ 自选」（watchlist 并集 + is_holding/is_watchlisted 来源标记），
@@ -1437,11 +1448,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-21 境外指数名录（#3851）：加 7 条静态行（恒生/日经/富时/DAX/CAC/标普/纳指100），
     # 149→173、max_func 35→39（多一个列表推导）。纯配置，无新逻辑。
     "backend/app/services/sync/jobs/index_catalog_job.py": {'lines': 173, 'max_func': 39, 'max_cc': 7},
-    "backend/app/services/sync/jobs/index_constituent_job.py": {'lines': 119, 'max_func': 35, 'max_cc': 11},
+    "backend/app/services/sync/jobs/index_constituent_job.py": {'lines': 124, 'max_func': 35, 'max_cc': 11},
     # 2026-12-21 境外指数行情轨（#3851）：新增 OVERSEAS_INDEX_TARGETS（7 条）+ 显式
     # secid 映射表 + `_fetch_overseas_target` 一个取数分支，409→482 / max_func 53→54 /
     # max_cc 12→14。取数实现全在 `adapters/eastmoney_series.py`，这里只是接线。
-    "backend/app/services/sync/jobs/index_daily_job.py": {'lines': 482, 'max_func': 54, 'max_cc': 14},
+    "backend/app/services/sync/jobs/index_daily_job.py": {'lines': 498, 'max_func': 54, 'max_cc': 14},
     "backend/app/services/sync/jobs/index_valuation_job.py": {'lines': 140, 'max_func': 35, 'max_cc': 11},
     "backend/app/services/sync/jobs/index_valuation_lg_job.py": {'lines': 137, 'max_func': 32, 'max_cc': 11},
     "backend/app/services/sync/jobs/industry_pbroe_job.py": {'lines': 90, 'max_func': 18, 'max_cc': 10},
