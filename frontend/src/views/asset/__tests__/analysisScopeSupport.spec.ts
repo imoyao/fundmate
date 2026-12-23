@@ -82,7 +82,7 @@ describe("接线守卫：12 个区块都必须收口径", () => {
   // 故这里匹配的是面板标签而不是包裹元素——匹配 `<section id="nav-…">` 会漏掉
   // 真正的取数入参。
   const SECTION_TAGS =
-    /<(ReturnOverviewSection|ExcessSection|NetWorthTrendSection|CashFlowPanel|PnlCalendar|ClearedCyclesSection|BreakEvenSection|AnalysisStructureSection|PnlAttribution|HoldingOverlapPanel|HoldingCorrelationPanel|SourceConcentrationPanel|MoneyFundIncomeSection)\b[^>]*>/g;
+    /<(ReturnOverviewSection|ExcessSection|NetWorthTrendSection|CashFlowPanel|PnlCalendar|ClearedCyclesSection|BreakEvenSection|AnalysisStructureSection|PnlAttribution|HoldingOverlapPanel|HoldingCorrelationPanel|SourceConcentrationPanel|PortfolioCostRiskPanel|MoneyFundIncomeSection)\b[^>]*>/g;
 
   it("页面恰好渲染 12 个区块（与能力表条目数一致）", () => {
     const tags = page.match(SECTION_TAGS) ?? [];
@@ -216,6 +216,13 @@ const SECTION_SOURCES: Record<string, ScopeEvidence> = {
   },
   source: {
     files: ["../portfolio/SourceConcentrationPanel.vue"],
+    evidence: "portfolio_id"
+  },
+  costRisk: {
+    files: [
+      "../portfolio/PortfolioCostRiskPanel.vue",
+      "../../../api/portfolioChecks.ts"
+    ],
     evidence: "portfolio_id"
   },
   moneyFund: {
