@@ -8,7 +8,7 @@
 - **Pro 是单档**（pricing-tier.md 只有 free / Pro，不按模块卖）：家庭在
   ``PRO_FEATURES`` 里任一有效权益 ⇒ 这户就是 Pro ⇒ 全部 Pro 模块放行。
   逐模块行是运营记录 / 显式控制：请求的 feature 有行以行为准（撤销、过期照旧拦），
-  没有行则继承 Pro 档。判据本体在 ``pro_entitlement_tier``（D195，源 CNB #1941）。
+  没有行则继承 Pro 档。判据本体在 ``pro_entitlement_tier``（D196，源 CNB #1941）。
 """
 
 from dataclasses import dataclass

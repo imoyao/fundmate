@@ -86,7 +86,7 @@ def test_granted_entitlement_passes_gate(client, db):
     assert resp.status_code != 403
 
 
-# ── Pro 单档继承（D195，源 CNB #1941） ──────────────────────────────────────
+# ── Pro 单档继承（D196，源 CNB #1941） ──────────────────────────────────────
 #
 # 背景：D194 把基金体检迁进付费框时新增权益位 `pro-diagnosis`，而存量 Pro 家庭
 # 表里只有旧 4 位 ⇒ 体检端点被 403 + 1007 拦下，同屏其它 Pro 模块照常可见。

@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { FundDiagnosisResult } from "@/api/products";
 import {
-  benchmarkLayerViews,
+  benchmarkBarViews,
   diagnosisSummary,
-  feeLedgerLines,
+  diagnosisTabs,
+  feeLedgerView,
   redeemLadderRows,
-  scenarioView
+  scenarioBandView,
+  trackingLayerView
 } from "../diagnosisModel";
 
 const meta = {
@@ -150,51 +152,168 @@ describe("diagnosisModel", () => {
     off.red_flags.reason = "数据缺失";
     expect(diagnosisSummary(off).text).toBe("数据缺失");
   });
+});
 
-  it("三层视图：不可用层渲染 reason，不渲染数字行", () => {
-    const views = benchmarkLayerViews(base());
-    expect(views.map(v => v.key)).toEqual([
-      "position",
-      "concentration",
-      "tracking"
+describe("diagnosisModel · 四段 IA 视图（#1941）", () => {
+  it("双条模型：两层共用同一标尺，缺数的层给 reason 不出条", () => {
+    const bars = benchmarkBarViews(base());
+    expect(bars.map(b => b.key)).toEqual(["position", "concentration"]);
+    // 仓位 85 vs 80 → 同一 scale（max×1.15 向上取整到 100 内）
+    expect(bars[0].fundText).toBe("85.00%");
+    expect(bars[0].refText).toBe("80.00%");
+    expect(bars[0].fundWidthPct).toBeGreaterThan(bars[0].refWidthPct);
+    expect(bars[0].deviationText).toBe("+5.0pp");
+    // 两层各自算标尺：CR10 46 vs 25 → 标尺 53（46*1.15=52.9）
+    expect(bars[1].scalePct).toBe(53);
+    expect(bars[1].fundWidthPct).toBeCloseTo(86.79, 1);
+    // 不可用层的模型：不带数字
+    const layers = base();
+    layers.benchmark_deviation.layers.position.available = false;
+    layers.benchmark_deviation.layers.position.reason = "缺股票仓位";
+    const off = benchmarkBarViews(layers)[0];
+    expect(off.available).toBe(false);
+    expect(off.fundWidthPct).toBe(0);
+    expect(off.fundText).toBe("—");
+    expect(off.reason).toBe("缺股票仓位");
+  });
+
+  it("双条模型：参考线落点 = 基准参考在同一标尺上的位置", () => {
+    const bars = benchmarkBarViews(base());
+    expect(bars[0].refMarkerPct).toBe(bars[0].refWidthPct);
+    // 参考线落在本基金条内（75 vs 80 之类，直接比位置）
+    expect(bars[0].refMarkerPct).toBeLessThan(bars[0].fundWidthPct);
+    expect(bars[1].refMarkerPct).toBeLessThan(bars[1].fundWidthPct);
+  });
+
+  it("双条模型：仓位为 0 时仍给出有效宽度（不把 0 当缺失）", () => {
+    const data = base();
+    data.benchmark_deviation.layers.position.fund_equity_pct = 0;
+    data.benchmark_deviation.layers.position.benchmark_equity_pct = 0;
+    const bar = benchmarkBarViews(data)[0];
+    expect(bar.fundText).toBe("0.00%");
+    expect(bar.fundWidthPct).toBe(0);
+    expect(bar.refWidthPct).toBe(0);
+    expect(bar.scalePct).toBe(100);
+  });
+
+  it("超额层 KPI：可用时三格，不可用时只给原因", () => {
+    const view = trackingLayerView(base());
+    expect(view.available).toBe(false);
+    expect(view.kpis).toEqual([]);
+    expect(view.reason).toBe("基准序列不可用");
+
+    const on = base();
+    on.benchmark_deviation.layers.tracking = {
+      ...meta,
+      available: true,
+      tracking_error_annual: 6.1,
+      information_ratio: 0.42,
+      excess_return: 3.5,
+      interval_excess_pct: 2.25
+    };
+    const v2 = trackingLayerView(on);
+    expect(v2.available).toBe(true);
+    expect(v2.kpis.map(k => k.label)).toEqual([
+      "年化跟踪误差",
+      "信息比率",
+      "年化超额"
     ]);
-    expect(views[0].lines[0]).toContain("股票仓位 85.00%");
-    expect(views[0].lines[1]).toContain("+5.0pp");
-    expect(views[1].lines.join(" ")).toContain("CR10 46.00%");
-    expect(views[2].available).toBe(false);
-    expect(views[2].lines).toEqual([]);
-    expect(views[2].reason).toBe("基准序列不可用");
+    expect(v2.kpis[1].value).toBe("0.42");
+    expect(v2.intervalExcessText).toBe("+2.25pp");
   });
 
-  it("赎回阶梯与费用账：缺费率时显示原因而非 0", () => {
-    const rows = redeemLadderRows(base());
-    expect(rows.map(r => r.condition)).toEqual(["不足 7 天", "满 7 天"]);
-    const lines = feeLedgerLines(base());
-    expect(lines[0]).toContain("持有不足 7 天");
-    expect(lines[0]).toContain("1.50%");
-    expect(lines[1]).toContain("销售服务费率未入库");
-    expect(lines[2]).toContain("年度持有成本无法计算");
-  });
-
-  it("情景分布：可用时给三条刻度与亏损概率", () => {
-    const view = scenarioView(base());
+  it("情景分布三点标尺：可用时给刻度位置，不可用时全 null", () => {
+    const view = scenarioBandView(base());
     expect(view.available).toBe(true);
-    expect(view.lines[0]).toContain("未来 60 个交易日（20 日块重采样）");
-    expect(view.lines[0]).toContain("p5 -12.34%");
-    expect(view.lines[0]).toContain("p50 1.20%");
-    expect(view.lines[0]).toContain("p95 14.56%");
-    expect(view.lines[1]).toBe("亏损概率 41.2%");
-  });
+    expect(view.p5Text).toBe("-12.34%");
+    expect(view.p50Text).toBe("1.20%");
+    expect(view.p95Text).toBe("14.56%");
+    expect(view.lossProbabilityText).toBe("41.2%");
+    expect(view.paramsText).toContain("未来 60 个交易日");
+    expect(view.paramsText).toContain("20 日块重采样");
+    expect(view.paramsText).toContain("500 条路径");
+    // 刻度在 0~100 内且 p5 < p50 < p95
+    expect(view.p5LeftPct!).toBeLessThan(view.p50LeftPct!);
+    expect(view.p50LeftPct!).toBeLessThan(view.p95LeftPct!);
+    expect(view.spanWidthPct!).toBeGreaterThan(0);
+    // 正文只留第一条 caveat，其余口径 + age_note 进问号（信息不丢）
+    expect(view.caveat).toBe("历史分布外推");
+    const extra = base();
+    extra.scenario.caveats = ["历史分布外推", "分布漂移时结论失效"];
+    extra.scenario.age_note = "基于最近一年日收益的块重采样";
+    const v3 = scenarioBandView(extra);
+    expect(v3.caveat).toBe("历史分布外推");
+    expect(v3.caveatTip).toContain("分布漂移时结论失效");
+    expect(v3.caveatTip).toContain("基于最近一年日收益的块重采样");
+    expect(view.caveatTip).toBeNull();
 
-  it("情景分布：不可用时给原因、不给数字（0 不冒充）", () => {
     const off = base();
     off.scenario.available = false;
-    off.scenario.reason = "近一年日收益样本不足（99 < 240），不做情景外推";
+    off.scenario.reason = "样本不足";
     off.scenario.percentiles_pct = null;
-    off.scenario.loss_probability_pct = null;
-    const view = scenarioView(off);
+    const v2 = scenarioBandView(off);
+    expect(v2.available).toBe(false);
+    expect(v2.p5LeftPct).toBeNull();
+    expect(v2.spanWidthPct).toBeNull();
+    expect(v2.p5Text).toBe("—");
+    expect(v2.lossProbabilityText).toBe("—");
+    expect(v2.reason).toBe("样本不足");
+  });
+
+  it("费用账视图：阶梯 + 7 天惩罚 + A/C + 年度成本逐项给，缺数「—」带原因", () => {
+    const view = feeLedgerView(base());
+    expect(view.available).toBe(true);
+    expect(view.ladder.map(r => r.condition)).toEqual(["不足 7 天", "满 7 天"]);
+    expect(view.penaltyCondition).toBe("不足 7 天");
+    expect(view.penaltyText).toBe("1.50%");
+    expect(view.acBalanceText).toBe("—");
+    expect(view.acBalanceReason).toContain("销售服务费率未入库");
+    expect(view.annualTotalText).toBe("—");
+    expect(view.annualReason).toContain("年度持有成本无法计算");
+    // 年度成本三行即使缺数也照渲染（补「—」，不删行）
+    expect(view.annualRows.map(r => r.label)).toEqual([
+      "管理费",
+      "托管费",
+      "销售服务费"
+    ]);
+    expect(view.annualRows.every(r => r.value === "—")).toBe(true);
+  });
+
+  it("赎回阶梯：按持有期升序，条件文案用区间（下界含、上界不含）", () => {
+    const rows = redeemLadderRows(base());
+    expect(rows.map(r => r.condition)).toEqual(["不足 7 天", "满 7 天"]);
+    expect(rows.map(r => r.rate)).toEqual(["1.50%", "0.00%"]);
+  });
+
+  it("费用账视图：无费率时整块不可用，给了 reason", () => {
+    const off = base();
+    off.fee_ledger.available = false;
+    off.fee_ledger.reason = "暂无申购/赎回费率数据";
+    const view = feeLedgerView(off);
     expect(view.available).toBe(false);
-    expect(view.lines).toEqual([]);
-    expect(view.reason).toContain("样本不足");
+    expect(view.reason).toBe("暂无申购/赎回费率数据");
+    expect(view.ladder).toEqual([]);
+  });
+
+  it("四段标签条：段集合固定、四段可用性与后端一致", () => {
+    const tabs = diagnosisTabs(base());
+    expect(tabs.map(t => t.key)).toEqual([
+      "flags",
+      "deviation",
+      "fee",
+      "scenario"
+    ]);
+    expect(tabs.map(t => t.label)).toEqual([
+      "红旗信号",
+      "偏离三层",
+      "持有成本",
+      "情景分布"
+    ]);
+    expect(tabs.every(t => t.available)).toBe(true);
+    expect(diagnosisTabs(null).every(t => t.available === false)).toBe(true);
+
+    const off = base();
+    off.scenario.available = false;
+    expect(diagnosisTabs(off)[3].available).toBe(false);
   });
 });

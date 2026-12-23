@@ -2,12 +2,17 @@
   组合同源集中（#1943 P0）：同一基金经理 / 同一管理人合计权重。
   阈值：经理 >40% 红 / >25% 黄，管理人 >60% 红 / >40% 黄；仅组内基金数 ≥2 时诊断。
   与「持仓重叠度」的分工：重叠度看共同重仓股，本面板看管理/投研是否同源。
+
+  #1943 P1 追加两块事实（同一端点下发，不再另开接口）：
+  - **权重集中度**：HHI / 有效基金数 / Top1·Top3，Top1 档位复用再平衡客观参考的 20/35 档；
+  - **穿透股票仓位**：Σ 权重 × 基金股票仓位，分母固定为全部持仓市值（覆盖率如实披露）。
+  两块都只出事实，不给目标区间、不给买卖建议。
 -->
 <template>
   <div class="source-panel">
     <SectionHeader
       title="同源集中"
-      info="按当前持仓市值汇总同一基金经理 / 同一管理人的合计权重，仅在组内基金数不少于 2 只时诊断；共管基金计入每位在任经理，各组之和可能超过 100%。"
+      :info="headerInfo"
       info-label="同源集中口径说明"
     />
 
@@ -114,12 +119,12 @@
             </p>
           </section>
 
+          <SourceConcentrationMetrics
+            :weight="weightBlock"
+            :equity="equityBlock"
+          />
+
           <p class="source-panel__disclaimer">{{ data?.disclaimer }}</p>
-          <ul v-if="data?.caveats?.length" class="source-panel__caveats">
-            <li v-for="(text, index) in data.caveats" :key="index">
-              {{ text }}
-            </li>
-          </ul>
         </template>
       </template>
     </CardBlock>
@@ -130,6 +135,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
+import SourceConcentrationMetrics from "./SourceConcentrationMetrics.vue";
 import {
   getPortfolioSourceConcentration,
   type PortfolioSourceConcentrationData
@@ -149,6 +155,18 @@ const error = ref(false);
 const degraded = computed(() => data.value?.degraded === true);
 const managerBlock = computed(() => data.value?.manager_concentration ?? null);
 const companyBlock = computed(() => data.value?.company_concentration ?? null);
+const weightBlock = computed(
+  () => data.value?.fund_weight_concentration ?? null
+);
+const equityBlock = computed(() => data.value?.equity_exposure ?? null);
+
+/** 口径说明 = 一段固定口径 + 后端 caveats（design.md：口径与 caveats 进问号，不铺正文） */
+const BASE_INFO =
+  "按当前持仓市值汇总同一基金经理 / 同一管理人的合计权重，仅在组内基金数不少于 2 只时诊断；共管基金计入每位在任经理，各组之和可能超过 100%。";
+const headerInfo = computed(() => {
+  const caveats = data.value?.caveats ?? [];
+  return [BASE_INFO, ...caveats].join(" ");
+});
 
 function formatPct(value: number | null | undefined): string {
   return value == null ? "—" : `${value.toFixed(2)}%`;
@@ -201,8 +219,7 @@ watch(() => [props.ledgerId, props.portfolioId], load);
 .source-panel__hint,
 .source-panel__detail,
 .source-panel__meta,
-.source-panel__disclaimer,
-.source-panel__caveats {
+.source-panel__disclaimer {
   margin: 0;
   color: var(--text-tertiary-ink);
 }
@@ -254,12 +271,5 @@ watch(() => [props.ledgerId, props.portfolioId], load);
 .source-panel__disclaimer {
   font-weight: 600;
   color: var(--text-secondary);
-}
-
-.source-panel__caveats {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-left: 1.2em;
 }
 </style>

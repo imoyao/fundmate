@@ -913,7 +913,7 @@ BASELINE: dict[str, dict[str, int]] = {
     #   `position_asset_types` / `resolve_asset_type`），实测回写 634→592、32→31。
     "backend/app/services/dividend_tax_service.py": {'lines': 528, 'max_func': 90, 'max_cc': 13},
     # 2026-12-23 109→75 / max_func 45→23 / max_cc 7→2：Pro 单档继承判据（源 #1941，
-    # D195）下沉到新模块 `services/pro_entitlement_tier.py`（门禁与状态位共用一份，
+    # D196）下沉到新模块 `services/pro_entitlement_tier.py`（门禁与状态位共用一份，
     # 不许两边各判一套）。原文件只留白名单 + 薄委托，三项**全部收紧**。
     "backend/app/services/entitlement_check.py": {'lines': 75, 'max_func': 23, 'max_cc': 2},
     "backend/app/services/enums_service.py": {'lines': 62, 'max_func': 32, 'max_cc': 1},

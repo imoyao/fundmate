@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Pro 单档继承判据的纯函数测试（``services/pro_entitlement_tier.py``，D195 源 CNB #1941）。
+"""Pro 单档继承判据的纯函数测试（``services/pro_entitlement_tier.py``，D196 源 CNB #1941）。
 
 HTTP 层的三态契约由 ``tests/domains/products/test_pro_entitlement_gate.py`` 钉；
 本文件只测判据本体（不建 app）：继承、显式撤销优先、过期优先、状态位同口径。

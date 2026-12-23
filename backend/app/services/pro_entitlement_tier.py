@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Pro 单档继承判据（源 CNB #1941，D195）。
+"""Pro 单档继承判据（源 CNB #1941，D196）。
 
 **为什么单独一个文件**：判据要同时服务门禁（``check_entitlement``）与状态位
 （``get_pro_status``），而 ``entitlement_check.py`` 已顶在体量基线（109 行 / cc 7）。
