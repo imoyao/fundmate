@@ -81,6 +81,7 @@ const redeemText = computed(() => {
 
 <style lang="scss" scoped>
 @use "../mgr-base";
+@use "@/style/breakpoints" as bp;
 
 .dscale {
   margin-top: var(--space-5);
@@ -136,7 +137,7 @@ const redeemText = computed(() => {
   color: var(--text-primary);
 }
 
-@media (width <= 640px) {
+@include bp.below("sm") {
   .dscale__grid {
     grid-template-columns: minmax(0, 1fr);
   }

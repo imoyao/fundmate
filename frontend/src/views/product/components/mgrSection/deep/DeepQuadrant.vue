@@ -59,6 +59,7 @@ defineProps<{ block: ManagerQuadrantBlock | null }>();
 
 <style lang="scss" scoped>
 @use "../mgr-base";
+@use "@/style/breakpoints" as bp;
 
 .dquad {
   margin-top: var(--space-5);
@@ -117,7 +118,7 @@ defineProps<{ block: ManagerQuadrantBlock | null }>();
   color: var(--text-tertiary-ink);
 }
 
-@media (width <= 640px) {
+@include bp.below("sm") {
   .dquad__grid {
     grid-template-columns: minmax(0, 1fr);
   }

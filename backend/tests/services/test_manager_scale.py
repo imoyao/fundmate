@@ -23,8 +23,13 @@ from app.services.manager.manager_scale import (
 
 
 def _point(d, total, sub=None, red=None, assets=None):
-    return ScalePoint(report_date=date.fromisoformat(d), net_assets=assets, total_shares=total,
-                      subscribe_shares=sub, redeem_shares=red)
+    return ScalePoint(
+        report_date=date.fromisoformat(d),
+        net_assets=assets,
+        total_shares=total,
+        subscribe_shares=sub,
+        redeem_shares=red,
+    )
 
 
 class TestRedeemStat:
@@ -92,14 +97,14 @@ class TestScalePercentile:
 
 class TestF10Parse:
     _HTML = (
-        'var gmbd_apidata={ content:"<table class=\'w782 comm gmbd\'><thead><tr>'
-        '<th class=\'first\'>日期</th><th>期间申购（亿份）</th><th>期间赎回（亿份）</th>'
+        "var gmbd_apidata={ content:\"<table class='w782 comm gmbd'><thead><tr>"
+        "<th class='first'>日期</th><th>期间申购（亿份）</th><th>期间赎回（亿份）</th>"
         '<th>期末总份额（亿份）</th><th>期末净资产（亿元）</th>'
-        '<th class=\'last\'>净资产变动率</th></tr></thead><tbody>'
-        '<tr><td>2026-09-30</td><td class=\'tor\'>0.70</td><td class=\'tor\'>0.04</td>'
-        '<td class=\'tor\'>1.85</td><td class=\'tor\'>6.86</td><td class=\'tor\'>49.51%</td></tr>'
-        '<tr><td>2026-06-30</td><td class=\'tor\'>0.44</td><td class=\'tor\'>0.09</td>'
-        '<td class=\'tor\'>1.19</td><td class=\'tor\'>4.59</td><td class=\'tor\'>86.35%</td></tr>'
+        "<th class='last'>净资产变动率</th></tr></thead><tbody>"
+        "<tr><td>2026-09-30</td><td class='tor'>0.70</td><td class='tor'>0.04</td>"
+        "<td class='tor'>1.85</td><td class='tor'>6.86</td><td class='tor'>49.51%</td></tr>"
+        "<tr><td>2026-06-30</td><td class='tor'>0.44</td><td class='tor'>0.09</td>"
+        "<td class='tor'>1.19</td><td class='tor'>4.59</td><td class='tor'>86.35%</td></tr>"
         '</tbody></table>" };'
     )
 
@@ -118,8 +123,8 @@ class TestF10Parse:
         错位的表现是「申购」被读成「赎回」——方向反了，数值却完全正常。
         """
         html = self._HTML.replace(
-            "<th>期末总份额（亿份）</th>",
-            "<th>期末总份额（亿份）</th><th>新增未知列</th>",
+            '<th>期末总份额（亿份）</th>',
+            '<th>期末总份额（亿份）</th><th>新增未知列</th>',
         ).replace(
             "<td class='tor'>1.85</td>",
             "<td class='tor'>1.85</td><td class='tor'>999</td>",
@@ -141,8 +146,7 @@ class TestF10Parse:
         """F10 某些基金表尾带「说明：…」脚注行，不能被当成报告期写进库。"""
         html = self._HTML.replace(
             '</tbody></table>',
-            "<tr><td colspan='6'>说明：* 表示该日数据为 A 和 B 份额之和。</td></tr>"
-            '</tbody></table>',
+            "<tr><td colspan='6'>说明：* 表示该日数据为 A 和 B 份额之和。</td></tr></tbody></table>",
         )
         rows = parse_scale_history(html)
         assert [r['report_date'] for r in rows] == ['2026-09-30', '2026-06-30']

@@ -57,6 +57,7 @@ defineProps<{ block: ManagerDrawdownBlock | null }>();
 
 <style lang="scss" scoped>
 @use "../mgr-base";
+@use "@/style/breakpoints" as bp;
 
 .ddd {
   margin-top: var(--space-5);
@@ -108,7 +109,7 @@ defineProps<{ block: ManagerDrawdownBlock | null }>();
   color: var(--color-fall-ink);
 }
 
-@media (width <= 640px) {
+@include bp.below("sm") {
   .ddd__grid {
     grid-template-columns: minmax(0, 1fr);
   }

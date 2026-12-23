@@ -203,9 +203,9 @@ def test_suggests_tier_below_threshold():
     """
     codes = list(_A_CODES)
     membership = {
-        **{c: LAYER_LARGE for c in codes[0:1]},      # 6.42%
-        **{c: LAYER_MID for c in codes[1:3]},        # 12.57%
-        **{c: LAYER_SMALL for c in codes[3:7]},      # 40.49%
+        **{c: LAYER_LARGE for c in codes[0:1]},  # 6.42%
+        **{c: LAYER_MID for c in codes[1:3]},  # 12.57%
+        **{c: LAYER_SMALL for c in codes[3:7]},  # 40.49%
     }
     # 用权重直接造比例：large 6.42 / mid 12.57 / small 40.49 / 其余 40.52
     holdings = (
