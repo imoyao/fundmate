@@ -3,6 +3,8 @@
  * 可单独跑单测；composable 与面板都从这里取同一份格式与语义色。
  */
 
+import { productRoute } from "@/utils/productIdentity";
+
 /** 小数 → 带符号百分比；null / 非有限值一律「—」，不拿 0 冒充业绩。 */
 export function formatAnnualized(value: number | null | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
@@ -32,6 +34,20 @@ export function formatDays(value: number | null | undefined): string {
 export function bareFundCode(code: string | null | undefined): string {
   const match = (code ?? "").match(/\d{6}/);
   return match?.[0] ?? "";
+}
+
+/** 基金详情页路由：裸 6 位码走 productIdentity 的唯一映射（不手拼路径）。 */
+export function fundRoute(code: string | null | undefined): string {
+  const bare = bareFundCode(code);
+  return bare ? productRoute({ assetType: "fund", symbol: bare }) : "";
+}
+
+/** 经理详情页路由：mgr_code 是库内裸码，详情页 URL 用 MGR_ 命名空间（#1286）。 */
+export function managerRoute(code: string | null | undefined): string {
+  const bare = (code ?? "").trim();
+  return bare
+    ? productRoute({ assetType: "manager", symbol: `MGR_${bare}` })
+    : "";
 }
 
 /** 达标任期占比：缺失为「—」，不把旧快照的无数据当 0%。 */

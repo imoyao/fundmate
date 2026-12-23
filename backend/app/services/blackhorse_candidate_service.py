@@ -220,10 +220,15 @@ def resolve_blackhorse_candidates(db: Session, today: Optional[date] = None) -> 
         .limit(MAX_DISPLAY)
         .all()
     )
-    badges = _score_badges(db, [row.mgr_id for row in rows])
+    # 前端经理名跳详情页要用 MGR_<mgr_code>；快照只存 mgr_id，读时按主键补一次
+    # （一次 in 查询，零外部请求）。
+    mgr_ids = [row.mgr_id for row in rows]
+    mgr_codes = dict(db.query(Manager.id, Manager.mgr_code).filter(Manager.id.in_(mgr_ids)).all()) if mgr_ids else {}
+    badges = _score_badges(db, mgr_ids)
     candidates = [
         {
             'manager_name': row.manager_name,
+            'mgr_code': mgr_codes.get(row.mgr_id),
             'company_name': row.company_name,
             'sum_scale': row.sum_scale,
             'median_annualized_return': row.median_annualized_return,

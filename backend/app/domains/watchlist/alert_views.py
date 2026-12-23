@@ -13,6 +13,14 @@
 - ``POST   /api/alerts/preset-apply/``      批量套用预设模板（只补空缺不覆盖；一次事务）
 - ``POST   /api/alerts/batch/``             批量操作：单条启停 / 卡片级全部停用·启用·删除 / 抽屉保存（一次事务）
 
+事件提醒（#3982：基金经理变更。**无阈值无窗口**，故与上面分表分端点，理由见
+`services/alerts/events.py` 的模块 docstring）：
+
+- ``GET    /api/alerts/events/``            家庭事件默认开关（只读；`types` 是支持的事件类型全集）
+- ``PUT    /api/alerts/events/``            更新家庭事件默认开关（按 event_type upsert）
+- ``GET    /api/alerts/events/target/``     单标的的事件订阅口径（速览抽屉用；`is_active` 是**生效值**）
+- ``POST   /api/alerts/events/target/``     写单标的的事件订阅（存在则改启停）
+
 旧的 item 级入口（**兼容一版**；内部折算成业务键后走同一套服务）：
 
 - ``GET   /api/watchlist/alerts/``                    全部规则 + 家庭默认（读时顺带扫描投递）
@@ -45,12 +53,15 @@ from app.core.validation import parse_body
 from app.domains.notification.models import Notification
 from app.domains.watchlist.alert_schemas import (
     AlertBatchRequest,
+    AlertEventSettingsUpdate,
+    AlertEventTargetUpdate,
     AlertSettingsUpdate,
     FamilyAlertCreate,
     PresetApplyRequest,
     WatchlistAlertCreate,
     WatchlistAlertUpdate,
 )
+from app.services.alerts import events as event_cfg
 from app.services.alerts import overview as alert_overview
 from app.services.alerts import quota as alert_quota
 from app.services.alerts import rules
@@ -397,3 +408,93 @@ def remove_alert(alert_id: int):
             abort(404, '提醒规则不存在')
         db.flush()
     return jsonify({'data': {'id': alert_id, 'deleted': True}, 'message': 'ok'})
+
+
+# ── 事件提醒（#3982）──
+#
+# 三条端点都在业务键蓝图下（`/api/alerts/events/...`）：事件订阅与行情类规则同一套
+# 业务键，只是不共享表（理由见 `services/alerts/events.py`）。`events` 段不是 int，
+# 故与 `/<int:alert_id>/` 不冲突。
+
+
+@family_alert_bp.get('/events/')
+def get_alert_events():
+    """家庭事件默认开关（只读）。`types` 是支持的事件类型全集，前端不必自己硬编码。"""
+    with get_db() as db:
+        settings = event_cfg.get_event_settings(db, get_family_id())
+    return jsonify(
+        {
+            'data': {
+                'items': list(settings.values()),
+                'types': list(event_cfg.EVENT_TYPES),
+            },
+            'message': 'ok',
+        }
+    )
+
+
+@family_alert_bp.put('/events/')
+def update_alert_events():
+    """更新家庭事件默认开关（按 event_type upsert）。"""
+    body = parse_body(AlertEventSettingsUpdate)
+    with get_db() as db:
+        try:
+            settings = event_cfg.update_event_settings(db, get_family_id(), [item.model_dump() for item in body.items])
+        except ValueError as exc:
+            abort(422, str(exc))
+        db.flush()
+    return jsonify({'data': {'items': list(settings.values())}, 'message': 'ok'})
+
+
+@family_alert_bp.get('/events/target/')
+def get_alert_event_target():
+    """单标的的事件订阅口径（速览抽屉用）：`is_active` 是**生效值**，`is_override` 说明来源。"""
+    symbol = (request.args.get('symbol') or '').strip()
+    if not symbol:
+        abort(422, '缺少 symbol')
+    event_type = request.args.get('event_type') or event_cfg.EVENT_MANAGER_CHANGE
+    with get_db() as db:
+        family_id = get_family_id()
+        settings = event_cfg.get_event_settings(db, family_id)
+        subscriptions = event_cfg.load_subscriptions(db, family_id)
+        try:
+            data = event_cfg.target_payload(
+                settings,
+                subscriptions,
+                (
+                    symbol,
+                    request.args.get('market') or '',
+                    request.args.get('venue') or '',
+                    request.args.get('asset_type') or '',
+                ),
+                event_cfg.normalize_event_type(event_type),
+            )
+        except ValueError as exc:
+            abort(422, str(exc))
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+@family_alert_bp.post('/events/target/')
+def save_alert_event_target():
+    """写单标的的事件订阅（存在则改启停）。"""
+    body = parse_body(AlertEventTargetUpdate)
+    with get_db() as db:
+        family_id = get_family_id()
+        try:
+            event_cfg.upsert_subscription(
+                db,
+                family_id,
+                (body.symbol, body.market, body.venue, body.asset_type or ''),
+                event_cfg.normalize_event_type(body.event_type),
+                is_active=body.is_active,
+            )
+            data = event_cfg.target_payload(
+                event_cfg.get_event_settings(db, family_id),
+                event_cfg.load_subscriptions(db, family_id),
+                (body.symbol, body.market, body.venue, body.asset_type or ''),
+                event_cfg.normalize_event_type(body.event_type),
+            )
+        except ValueError as exc:
+            abort(422, str(exc))
+        db.flush()
+    return jsonify({'data': data, 'message': 'ok'})

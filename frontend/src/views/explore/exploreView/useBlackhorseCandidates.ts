@@ -7,12 +7,10 @@
  */
 
 import { onMounted, ref } from "vue";
-import { useRouter } from "vue-router";
 import {
   getBlackhorseCandidates,
   type BlackhorseCandidate
 } from "@/api/blackhorse";
-import { bareFundCode } from "./blackhorseDisplay";
 
 export {
   annualizedClass,
@@ -22,11 +20,12 @@ export {
   formatHealthFlags,
   formatPassedRatio,
   formatScale,
-  formatScorePercentile
+  formatScorePercentile,
+  fundRoute,
+  managerRoute
 } from "./blackhorseDisplay";
 
 export function useBlackhorseCandidates() {
-  const router = useRouter();
   const candidates = ref<BlackhorseCandidate[]>([]);
   const asOf = ref("");
   const stale = ref(false);
@@ -58,12 +57,6 @@ export function useBlackhorseCandidates() {
 
   onMounted(load);
 
-  const openFund = (code: string | null | undefined) => {
-    const bare = bareFundCode(code);
-    if (!bare) return;
-    void router.push(`/fund/${bare}`);
-  };
-
   return {
     candidates,
     asOf,
@@ -71,7 +64,6 @@ export function useBlackhorseCandidates() {
     loading,
     failed,
     emptyMessage,
-    load,
-    openFund
+    load
   };
 }

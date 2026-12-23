@@ -5,7 +5,8 @@
 1. 绝不记录 token（含异常文案）；日志只打 provider + 错误码 + trace_id；
 2. 未知 provider 抛错，不猜变量名；
 3. 失败显性上抛，不吞成「无数据」（mcp-integration.md §红线 2）；
-4. 查询间隔 ≥3 秒（四家 SKILL.md 均要求，触发 429 就退避，不并发轰炸）。
+4. 查询间隔 ≥3 秒（四家 SKILL.md 均要求，触发 429 就退避，不并发轰炸）——
+   间隔按 provider 各自计算，不同 provider 之间互不排队（见 ``_throttle``）。
 """
 
 from __future__ import annotations
@@ -36,20 +37,40 @@ class EtfConnectorRateLimitError(EtfConnectorError):
     """额度用尽 / 频率超限。"""
 
 
-# 全局串行节流：四家 SKILL.md 都要求调用间隔 ≥3 秒，避免触发 429。
+# 按 provider 分桶的节流（2026-12-23 改）：四家 SKILL.md 要求的是「本家两次调用
+# 至少间隔 3 秒」，不是「全仓任意两家之间」。原实现是**一把全局锁 + 一个全局时间戳**，
+# 于是华泰与易方达、两个不同用户、页面里两个互不相关的区块全在互相排队：经理评分冷启动
+# 要连打两次华泰（resolve + image），光等待就 ≥6 秒；Agent 侧并发取多家资料更会被串成串行。
+# 现在改为「同一 provider 串行，不同 provider 互不影响」，各家间隔下限仍保持 3 秒
+# （这是上游硬要求，调小会触发 429）。
 _MIN_INTERVAL = 3.0
-_throttle_lock = threading.Lock()
-_last_call_ts = 0.0
+_throttle_guard = threading.Lock()
+_throttle_locks: Dict[str, threading.Lock] = {}
+_last_call_ts: Dict[str, float] = {}
 
 
-def _throttle() -> None:
-    global _last_call_ts
-    with _throttle_lock:
-        now = time.monotonic()
-        wait = _MIN_INTERVAL - (now - _last_call_ts)
+def _lock_for(key: str) -> threading.Lock:
+    """取某个 provider 专属的节流锁（首次使用时创建）；空 key 归入同一个兜底桶。"""
+    key = key or '_'
+    with _throttle_guard:
+        lock = _throttle_locks.get(key)
+        if lock is None:
+            lock = _throttle_locks[key] = threading.Lock()
+        return lock
+
+
+def _throttle(provider: str = '') -> None:
+    """同一 ``provider`` 的两次上游调用至少间隔 ``_MIN_INTERVAL`` 秒。
+
+    不同 provider 使用各自的锁与时间戳，互不阻塞；未声明 provider 的调用落在同一个
+    ``'_'`` 桶里（保守口径：不知道是谁，只好和「未知」一起排队）。
+    """
+    key = provider or '_'
+    with _lock_for(key):
+        wait = _MIN_INTERVAL - (time.monotonic() - _last_call_ts.get(key, 0.0))
         if wait > 0:
             time.sleep(wait)
-        _last_call_ts = time.monotonic()
+        _last_call_ts[key] = time.monotonic()
 
 
 class EtfDataConnector(ABC):
@@ -93,7 +114,7 @@ class EtfDataConnector(ABC):
             headers.update(extra_headers)
         body = json.dumps(payload, ensure_ascii=False).encode('utf-8')
         req = url_request.Request(url, data=body, headers=headers, method='POST')
-        _throttle()
+        _throttle(self.provider)
         try:
             with url_request.urlopen(req, timeout=timeout) as resp:
                 raw = resp.read().decode('utf-8', errors='replace')
@@ -122,7 +143,7 @@ class EtfDataConnector(ABC):
         if extra_headers:
             headers.update(extra_headers)
         req = url_request.Request(url, headers=headers, method='GET')
-        _throttle()
+        _throttle(self.provider)
         try:
             with url_request.urlopen(req, timeout=timeout) as resp:
                 raw = resp.read().decode('utf-8', errors='replace')
