@@ -1541,7 +1541,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # #3568：综合温度回算下沉至 composite_history.py，get_history / _compute_composite_temperature 改为委托，净减 29 行
     "backend/app/services/thermometer/service.py": {'lines': 650, 'max_func': 99, 'max_cc': 17},
     "backend/app/services/thermometer/sw_industry_source.py": {'lines': 238, 'max_func': 30, 'max_cc': 12},
-    "backend/app/services/thermometer/wind_turnover.py": {'lines': 145, 'max_func': 40, 'max_cc': 9},
+    # #4000 后续：首次全历史拉取下沉到 wind_edb_budget 按需窗口，取数包成 _fetch，
+    # 本文件 145/40/9 → 145/36/7（按 --report 收紧，只减不增）。
+    "backend/app/services/thermometer/wind_turnover.py": {'lines': 145, 'max_func': 36, 'max_cc': 7},
     "backend/app/services/thermometer/wind_valuation.py": {'lines': 122, 'max_func': 36, 'max_cc': 7},
     "backend/app/services/pnl/today_pnl.py": {'lines': 622, 'max_func': 108, 'max_cc': 21},
     # 2026-12-10 架构审计批次 H：build_trade_timeline 235 行 / cc35 拆为状态对象
