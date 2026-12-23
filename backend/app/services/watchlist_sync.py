@@ -26,6 +26,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set,
 
 from loguru import logger
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.time_utils import now_shanghai
@@ -218,7 +219,7 @@ def preview(
 ) -> Dict[str, Any]:
     """只读预览：上游有什么、本地已有什么、还剩多少名额。"""
     src = source_of(provider)
-    items = _fetch(fetch, provider, user_id, follow_type)
+    items = _dedupe(_fetch(fetch, provider, user_id, follow_type))
     _guard_upstream_volume(items)
     existing = _load_existing(db, family_id, items)
     current = count_items(db, family_id)
@@ -272,7 +273,7 @@ def apply(
 ) -> Dict[str, Any]:
     """把上游关注列表写入自选（批量）。``selected`` 给定时只写这些 code。"""
     src = source_of(provider)
-    items = _fetch(fetch, provider, user_id, follow_type)
+    items = _dedupe(_fetch(fetch, provider, user_id, follow_type))
     _guard_upstream_volume(items)
     existing = _load_existing(db, family_id, items)
     candidates = [i for i in items if i.key not in existing]
@@ -299,25 +300,31 @@ def apply(
 
     stamp = now or now_shanghai().replace(tzinfo=None)
     if candidates:
-        db.bulk_insert_mappings(
-            WatchlistItem,
-            [
-                {
-                    'family_id': family_id,
-                    'symbol': item.code,
-                    'name': item.name,
-                    'market': item.market,
-                    'venue': item.venue,
-                    'asset_type': item.asset_type,
-                    'status': 'WATCHING',
-                    'source': src,
-                    'sync_state': SYNC_ACTIVE,
-                    'external_code': item.code,
-                    'synced_at': stamp,
-                }
-                for item in candidates
-            ],
-        )
+        try:
+            db.bulk_insert_mappings(
+                WatchlistItem,
+                [
+                    {
+                        'family_id': family_id,
+                        'symbol': item.code,
+                        'name': item.name,
+                        'market': item.market,
+                        'venue': item.venue,
+                        'asset_type': item.asset_type,
+                        'status': 'WATCHING',
+                        'source': src,
+                        'sync_state': SYNC_ACTIVE,
+                        'external_code': item.code,
+                        'synced_at': stamp,
+                    }
+                    for item in candidates
+                ],
+            )
+        except IntegrityError:
+            # 去重已按唯一键做过；仍撞冲突只可能是并发写入（同一家庭两个请求同时同步）。
+            # 必须回滚并给出可理解的说明，不能让会话带着 needs-rollback 继续跑。
+            db.rollback()
+            raise WatchlistSyncError('另一个同步操作正在进行，请稍后重试') from None
     # 已在跟踪的同步行：只刷「最近同步时间」，不覆盖用户可能改过的字段（一次 UPDATE）
     if existing:
         tracked = [k[0] for k, row in existing.items() if row.source == src and row.sync_state == SYNC_ACTIVE]
@@ -433,6 +440,23 @@ def parse_ttfund_tg(payload: Any) -> List[FollowItem]:
             continue
         items.append(FollowItem(code=code, name='', asset_type='portfolio', market='', venue=''))
     return items
+
+
+def _dedupe(items: Sequence[FollowItem]) -> List[FollowItem]:
+    """按唯一键去重（首次出现优先）。
+
+    **上游会给重复项**：天天基金 ``zx_query`` 按分组返回，同一只基金可出现在多个分组里
+    （2026-12-23 真机 377 条里就撞了 UNIQUE constraint）。批量 INSERT 不像逐条 add 那样
+    能忽略冲突，所以必须在写入前按 ``uk_watchlist_family_symbol_market_venue`` 的键去重。
+    """
+    seen: Set[Tuple[str, str, str]] = set()
+    unique: List[FollowItem] = []
+    for item in items:
+        if item.key in seen:
+            continue
+        seen.add(item.key)
+        unique.append(item)
+    return unique
 
 
 def _fetch(fetch: Optional[Fetcher], provider: str, user_id: Optional[int], follow_type: str) -> List[FollowItem]:
