@@ -9,7 +9,7 @@ import io
 from datetime import date
 
 from apiflask import APIBlueprint
-from flask import Response, abort, g, jsonify, request
+from flask import Response, abort, jsonify, request
 from sqlalchemy import desc, func
 
 from app.core.auth import get_family_id, get_owned_or_404
@@ -568,67 +568,3 @@ def export_items():
             mimetype='text/csv; charset=utf-8',
             headers={'Content-Disposition': 'attachment; filename=watchlist.csv'},
         )
-
-
-# ── 自选同步（S1）：预览 / 应用 / 解除 ────────────────────────────────
-#
-# 口径（与 services/watchlist_sync.py 的 docstring 同源，勿在此另立）：
-# - 预览不写库；超容量时返回 decision=need_selection|limit_reached，**不写半截**；
-# - 解除同步默认只停止跟随（数据保留），purge=true 才删，且只删该来源的行。
-
-
-def _current_user_id() -> int | None:
-    """当前登录用户 id（服务层取且慢凭据需要它）；匿名/未注入时为 None。"""
-    user = getattr(g, 'current_user', None)
-    return getattr(user, 'id', None)
-
-
-@watchlist_bp.post('/import/<provider>/preview/')
-def preview_import(provider):
-    """只读预览：上游关注了什么、本地已有哪些、还剩几个名额。"""
-    from app.services import watchlist_sync as sync  # 函数级导入：避免启动期耦合
-
-    with get_db() as db:
-        try:
-            data = sync.preview(db, get_family_id(), provider, user_id=_current_user_id())
-        except sync.WatchlistSyncError as exc:
-            return jsonify({'data': None, 'message': str(exc), 'error_code': 1001}), 400
-    return jsonify({'data': data, 'message': 'ok'})
-
-
-@watchlist_bp.post('/import/<provider>/apply/')
-def apply_import(provider):
-    """把上游关注写进自选（批量）。body 可选 ``{"codes": [...]}`` 指定子集。"""
-    from app.services import watchlist_sync as sync
-
-    payload = request.get_json(silent=True) or {}
-    selected = payload.get('codes')
-    if selected is not None and not (isinstance(selected, list) and all(isinstance(c, str) for c in selected)):
-        return jsonify({'data': None, 'message': 'codes 必须是字符串数组', 'error_code': 1001}), 400
-
-    with get_db() as db:
-        try:
-            data = sync.apply(db, get_family_id(), provider, selected=selected, user_id=_current_user_id())
-        except sync.WatchlistSyncError as exc:
-            return jsonify({'data': None, 'message': str(exc), 'error_code': 1001}), 400
-    if data.get('decision') == 'need_selection':
-        return jsonify({'data': data, 'message': '超出自选容量，请先勾选要导入的条目', 'error_code': 1004}), 409
-    return jsonify({'data': data, 'message': 'ok'})
-
-
-@watchlist_bp.post('/import/<provider>/detach/')
-def detach_import(provider):
-    """解除同步：默认只停止跟随（数据保留）；``{"purge": true}`` 才删除该来源的行。"""
-    from app.services import watchlist_sync as sync
-
-    payload = request.get_json(silent=True) or {}
-    purge = payload.get('purge')
-    if purge is not None and not isinstance(purge, bool):
-        return jsonify({'data': None, 'message': 'purge 必须是布尔值', 'error_code': 1001}), 400
-
-    with get_db() as db:
-        try:
-            data = sync.detach(db, get_family_id(), provider, purge=bool(purge))
-        except sync.WatchlistSyncError as exc:
-            return jsonify({'data': None, 'message': str(exc), 'error_code': 1001}), 400
-    return jsonify({'data': data, 'message': 'ok'})
