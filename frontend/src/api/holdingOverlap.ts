@@ -357,6 +357,20 @@ export interface FundWeightConcentrationBlock {
   thresholds: { watch_pct: number; caution_pct: number } | null;
 }
 
+/** 穿透股票仓位 vs 风险偏好目标区间（#1943 P1 / D202）：档位唯一出处是后端 */
+export interface EquityRiskBand {
+  available: boolean;
+  level: "alert" | "watch" | "ok" | "unknown";
+  level_label: string;
+  /** 到最近区间边界的偏离（百分点）；区间内为 0，无偏好 / 无仓位为 null */
+  deviation_pp: number | null;
+  band: [number, number] | null;
+  band_text: string | null;
+  profile: "conservative" | "balanced" | "aggressive" | null;
+  profile_label: string | null;
+  reason: string | null;
+}
+
 /** 穿透股票仓位（#1943 P1）：组合加权 equity_position + 覆盖率（不归一化到 100%） */
 export interface PortfolioEquityExposureBlock {
   available: boolean;
@@ -372,6 +386,8 @@ export interface PortfolioEquityExposureBlock {
     weight_pct: number | null;
   }>;
   missing_count: number;
+  /** D202：有风险偏好才有值；未设 ⇒ level=unknown（不冒充合格） */
+  risk_band?: EquityRiskBand | null;
 }
 
 /** 结构清单单行（#1943 P1）：四块事实汇总后的红黄绿阈值诊断 */
@@ -422,6 +438,8 @@ export interface PortfolioSourceConcentrationData {
   fund_weight_concentration: FundWeightConcentrationBlock;
   equity_exposure: PortfolioEquityExposureBlock;
   structure_checklist: PortfolioStructureChecklist;
+  /** 作用域解析到的风险偏好（组合档 / 账户档有值，家庭档恒 null） */
+  risk_profile?: "conservative" | "balanced" | "aggressive" | null;
   caveats: string[];
 }
 

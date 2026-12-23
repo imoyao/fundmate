@@ -22,4 +22,7 @@ class Portfolio(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin):
     target_amount = Column(Numeric(15, 2), comment='目标金额')
     target_date = Column(Date, comment='目标日期')
     benchmark = Column(String(50), comment='基准指数（如 CSI300）')
+    # 风险偏好（#1943 穿透股债暴露目标区间）：conservative / balanced / aggressive。
+    # 可空 —— 它是用户自述项，存量行留 NULL ⇒ 诊断判「数据不足」而不是替用户选一档。
+    risk_profile = Column(String(16), comment='风险偏好：conservative / balanced / aggressive')
     is_deleted = Column(Boolean, default=False, comment='软删除标记')
