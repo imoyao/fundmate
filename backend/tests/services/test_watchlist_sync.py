@@ -123,3 +123,40 @@ def test_parse_follows_maps_po_and_fund_and_skips_unknown():
 def test_unknown_provider_is_rejected_before_network():
     with pytest.raises(sync.WatchlistSyncError):
         sync.source_of('somewhere-else')
+
+
+def test_parse_ttfund_zx_and_tg_shapes():
+    """天天基金自选的两种清单：``zx_query`` 基金（有名称）/ ``tg_query`` 投顾（无名称）。"""
+    zx = {
+        'raw_result': {
+            'body': {
+                'query_result': {
+                    'data': {
+                        'zxActionResponse': {
+                            'zxlist': [
+                                {'fcode': '000001', 'shortname': '示例基金A', 'setTop': False},
+                                {'fcode': '110022', 'shortname': '示例基金B', 'setTop': True},
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    }
+    tg = {'raw_result': {'body': {'tg_query_result': {'data': {'tgList': [{'fcode': 'FP14LGN', 'setTop': False}]}}}}}
+
+    funds = sync.parse_ttfund_zx(zx)
+    assert [(i.code, i.asset_type, i.venue) for i in funds] == [
+        ('000001', 'fund', 'OTC'),
+        ('110022', 'fund', 'OTC'),
+    ]
+    assert funds[0].name == '示例基金A'
+
+    plans = sync.parse_ttfund_tg(tg)
+    assert [(i.code, i.asset_type, i.name) for i in plans] == [('FP14LGN', 'portfolio', '')]
+
+
+def test_parse_ttfund_tolerates_empty_and_garbage():
+    """上游结构缺失时返回空列表，不抛异常（由上层按「0 条」呈现）。"""
+    assert sync.parse_ttfund_zx({}) == []
+    assert sync.parse_ttfund_tg({'raw_result': {'body': {}}}) == []

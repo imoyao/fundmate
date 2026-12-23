@@ -363,6 +363,78 @@ def detach(
     return {'provider': provider, 'source': src, 'purged': purge, 'affected': int(affected or 0)}
 
 
+def fetch_ttfund_follows(user_id: int) -> List[FollowItem]:
+    """调天天基金 ``TTFUND_FAVOR_ZX`` 的自选查询（``zx_query`` 基金 / ``tg_query`` 投顾）。
+
+    上游 skill 网关的入参是**动词**而不是 ``action``（2026-12-23 实测：只给 skill_id
+    会报「缺少以下参数之一: zx_query、zx_add、zx_del、zx_groups、tg_query、tg_add、
+    tg_del」）。故这里传 ``fields={'zx_query': {}}`` / ``{'tg_query': {}}``。
+    """
+    from app.services.connectors.registry import get_connector
+
+    connector = get_connector('ttfund')
+    zx = connector.invoke(user_id, 'TTFUND_FAVOR_ZX', 'query', fields={'zx_query': {}})
+    tg = connector.invoke(user_id, 'TTFUND_FAVOR_ZX', 'query', fields={'tg_query': {}})
+    return [*parse_ttfund_zx(zx), *parse_ttfund_tg(tg)]
+
+
+def _body_of(payload: Any) -> Dict[str, Any]:
+    """从连接器返回里取出上游 ``body``（容错：不同层级的包装都试一遍）。"""
+    if not isinstance(payload, dict):
+        return {}
+    raw = payload.get('raw_result') if isinstance(payload.get('raw_result'), dict) else payload
+    body = raw.get('body') if isinstance(raw, dict) else None
+    return body if isinstance(body, dict) else raw
+
+
+def parse_ttfund_zx(payload: Any) -> List[FollowItem]:
+    """``zx_query`` → 自选基金（``fcode`` 六位码 / ``shortname``）。
+
+    实测路径：``body.query_result.data.zxActionResponse.zxlist[]``，每项含
+    ``fcode`` / ``shortname`` / ``groupid`` / ``setTop`` 等；这里只取代码与名称。
+    """
+    body = _body_of(payload)
+    node = ((body.get('query_result') or {}).get('data') or {}).get('zxActionResponse') or {}
+    rows = node.get('zxlist') or []
+    items: List[FollowItem] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        code = str(row.get('fcode') or '').strip()
+        if not code:
+            continue
+        items.append(
+            FollowItem(
+                code=code,
+                name=str(row.get('shortname') or ''),
+                asset_type='fund',
+                market='',
+                venue='OTC',
+            )
+        )
+    return items
+
+
+def parse_ttfund_tg(payload: Any) -> List[FollowItem]:
+    """``tg_query`` → 自选**投顾**（上游原生码，如 ``FP14LGN``；未做本地码映射）。
+
+    实测路径：``body.tg_query_result.data.tgList[]``，只有 ``fcode`` / ``ordernum`` /
+    ``eitTime`` / ``setTop``——**没有名称**，故 ``name`` 留空（后续可由投顾目录补）。
+    """
+    body = _body_of(payload)
+    node = (body.get('tg_query_result') or {}).get('data') or {}
+    rows = node.get('tgList') or []
+    items: List[FollowItem] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        code = str(row.get('fcode') or '').strip()
+        if not code:
+            continue
+        items.append(FollowItem(code=code, name='', asset_type='portfolio', market='', venue=''))
+    return items
+
+
 def _fetch(fetch: Optional[Fetcher], provider: str, user_id: Optional[int], follow_type: str) -> List[FollowItem]:
     source_of(provider)  # 先校验 provider，避免走到网络才发现拼错
     if fetch is not None:
@@ -371,4 +443,8 @@ def _fetch(fetch: Optional[Fetcher], provider: str, user_id: Optional[int], foll
         if user_id is None:
             raise WatchlistSyncError('缺少用户上下文，无法读取且慢授权')
         return fetch_qieman_follows(user_id, follow_type)
-    raise WatchlistSyncError(f'{provider} 的自选取数尚未接入（S3）')
+    if provider == 'ttfund':
+        if user_id is None:
+            raise WatchlistSyncError('缺少用户上下文，无法读取天天基金登录态')
+        return fetch_ttfund_follows(user_id)
+    raise WatchlistSyncError(f'{provider} 的自选取数尚未接入')
