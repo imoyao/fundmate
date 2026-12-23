@@ -4,7 +4,8 @@ import {
   benchmarkLayerViews,
   diagnosisSummary,
   feeLedgerLines,
-  redeemLadderRows
+  redeemLadderRows,
+  scenarioView
 } from "../diagnosisModel";
 
 const meta = {
@@ -119,6 +120,16 @@ function base(): FundDiagnosisResult {
         total_annual_rate_pct: null
       }
     },
+    scenario: {
+      ...meta,
+      block_days: 20,
+      horizon_days: 60,
+      simulations: 500,
+      sample_returns: 243,
+      percentiles_pct: { p5: -12.34, p50: 1.2, p95: 14.56 },
+      loss_probability_pct: 41.2,
+      caveats: ["历史分布外推"]
+    },
     caveats: ["口径声明"]
   };
 }
@@ -163,5 +174,27 @@ describe("diagnosisModel", () => {
     expect(lines[0]).toContain("1.50%");
     expect(lines[1]).toContain("销售服务费率未入库");
     expect(lines[2]).toContain("年度持有成本无法计算");
+  });
+
+  it("情景分布：可用时给三条刻度与亏损概率", () => {
+    const view = scenarioView(base());
+    expect(view.available).toBe(true);
+    expect(view.lines[0]).toContain("未来 60 个交易日（20 日块重采样）");
+    expect(view.lines[0]).toContain("p5 -12.34%");
+    expect(view.lines[0]).toContain("p50 1.20%");
+    expect(view.lines[0]).toContain("p95 14.56%");
+    expect(view.lines[1]).toBe("亏损概率 41.2%");
+  });
+
+  it("情景分布：不可用时给原因、不给数字（0 不冒充）", () => {
+    const off = base();
+    off.scenario.available = false;
+    off.scenario.reason = "近一年日收益样本不足（99 < 240），不做情景外推";
+    off.scenario.percentiles_pct = null;
+    off.scenario.loss_probability_pct = null;
+    const view = scenarioView(off);
+    expect(view.available).toBe(false);
+    expect(view.lines).toEqual([]);
+    expect(view.reason).toContain("样本不足");
   });
 });

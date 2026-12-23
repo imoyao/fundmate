@@ -20,6 +20,7 @@ URLS = [
     ('/api/products/pro-insight/?symbol=012708&asset_type=fund', 'pro-insight'),
     ('/api/products/pro-risk/?symbol=012708&asset_type=fund', 'pro-risk'),
     ('/api/products/pro-allocation/?symbol=012708&asset_type=fund', 'pro-allocation'),
+    ('/api/products/pro-diagnosis/?symbol=012708', 'pro-diagnosis'),
 ]
 
 

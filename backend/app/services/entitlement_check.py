@@ -22,6 +22,7 @@ PRO_FEATURES = frozenset(
         'pro-insight',
         'pro-risk',
         'pro-allocation',
+        'pro-diagnosis',
         'pro-status',
     }
 )

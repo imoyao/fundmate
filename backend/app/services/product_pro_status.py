@@ -30,6 +30,7 @@ MODULE_PHASES = {
     'performance': 2,
     'risk': 2,
     'allocation': 3,
+    'diagnosis': 3,
     'report': 4,
 }
 
@@ -43,8 +44,11 @@ MODULE_PHASES = {
 #: - ``risk``（模块二）：#994 Phase 2 落地——BIAS（既有 bias 引擎）+ 波动率 +
 #:   VaR 95%（analytics/var.py）+ 账户级 VaR¥，经 ``GET /api/products/pro-risk/``
 #:   出数。块级自治：基金级指标不依赖账户数据，无持仓时账户级块诚实降级；
-#: - ``allocation`` / ``report``：Phase 3 / 4 待落地，保持占位。
-AVAILABLE_MODULES = frozenset({'performance', 'risk', 'allocation'})
+#: - ``diagnosis``（基金体检，2026-12-23 从详情页免费区块迁入付费框，#1942）：
+#:   红旗 / 基准偏离三层 / 持有成本账 / 情景分布，经 ``GET /api/products/pro-diagnosis/``
+#:   出数（``@require_pro_feature('pro-diagnosis')`` 拦截未开通家庭）；
+#: - ``report``：Phase 4 待落地，保持占位。
+AVAILABLE_MODULES = frozenset({'performance', 'risk', 'allocation', 'diagnosis'})
 
 
 def build_pro_status(

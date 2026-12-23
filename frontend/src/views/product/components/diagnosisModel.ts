@@ -144,3 +144,41 @@ export function feeLedgerLines(data: FundDiagnosisResult): string[] {
 export function levelLabel(level: "high" | "mid" | "low"): string {
   return level === "high" ? "高" : level === "mid" ? "中" : "低";
 }
+
+export interface ScenarioView {
+  available: boolean;
+  reason: string | null;
+  lines: string[];
+}
+
+/**
+ * 情景分布（#1944 块 Bootstrap）：只把后端口径翻成文字，不在前端二次推导。
+ *
+ * - 分位顺序固定 p5 → p50 → p95（不按大小重排，三段是同一个分布的三个刻度）；
+ * - `available=false` 时只给原因，不给数字（不拿 0 顶替）；
+ * - 期限与块长随行展示，用户能对上「这是 60 个交易日、20 日块」的口径。
+ */
+export function scenarioView(data: FundDiagnosisResult): ScenarioView {
+  const block = data.scenario;
+  if (!block) {
+    return { available: false, reason: "情景分布暂不可用", lines: [] };
+  }
+  if (!block.available || !block.percentiles_pct) {
+    return {
+      available: false,
+      reason: block.reason ?? "情景分布暂不可用",
+      lines: []
+    };
+  }
+  const p = block.percentiles_pct;
+  return {
+    available: true,
+    reason: null,
+    lines: [
+      `未来 ${block.horizon_days} 个交易日（${block.block_days} 日块重采样）：p5 ${pct(p.p5)} · p50 ${pct(p.p50)} · p95 ${pct(p.p95)}`,
+      block.loss_probability_pct == null
+        ? "亏损概率 —"
+        : `亏损概率 ${block.loss_probability_pct.toFixed(1)}%`
+    ]
+  };
+}

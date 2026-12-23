@@ -403,6 +403,7 @@ test.describe("详情页页内导航（#1968）", () => {
               // 故四个模块**全部** false——不要跟着后端状态位去同步成 true，
               // 那会把本用例的唯一测试意图（徽标来自 status.phase）抹掉。
               allocation: { available: false, phase: 3 },
+              diagnosis: { available: false, phase: 3 },
               report: { available: false, phase: 4 }
             }
           },
@@ -415,12 +416,13 @@ test.describe("详情页页内导航（#1968）", () => {
     const pro = page.locator("#nav-pro");
     await expect(pro).toBeVisible({ timeout: 60_000 });
 
-    // 四模块占位卡 + 徽标文案逐条与打桩的 phase 一致（2/2/3/4，见 #994 排期）——
+    // 五模块占位卡 + 徽标文案逐条与打桩的 phase 一致（2/2/3/3/4，见 #994 排期）——
     // 校验全部四条而非第一条：只查第一条时，前端把徽标写死成常量同样能绿
-    await expect(pro.locator(".pro-module")).toHaveCount(4);
+    await expect(pro.locator(".pro-module")).toHaveCount(5);
     await expect(pro.locator(".pro-module__badge")).toHaveText([
       "Phase 2 建设中",
       "Phase 2 建设中",
+      "Phase 3 建设中",
       "Phase 3 建设中",
       "Phase 4 建设中"
     ]);

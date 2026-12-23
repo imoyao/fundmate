@@ -8,6 +8,7 @@ import {
   type ProductResolveResult,
   type ProStatusResult
 } from "@/api/products";
+import ProductDiagnosisSection from "./ProductDiagnosisSection.vue";
 import ProductProAllocation from "./ProductProAllocation.vue";
 import ProductProPerformance from "./ProductProPerformance.vue";
 import ProductProRisk from "./ProductProRisk.vue";
@@ -28,7 +29,7 @@ import { resolvePaywallEnabled } from "./proEntitlement";
  * 模块内容随 Phase 2-4（里程碑 #19）逐个上线，届时仅后端翻转可用性位，
  * 本组件按位渲染，前端无感。
  *
- * 品类门控（自门控，与 ProductExternalLinksSection 同一模式）：四模块都是
+ * 品类门控（自门控，与 ProductExternalLinksSection 同一模式）：五模块都是
  * **基金向**分析（绩效归因 / 风险 / 配置 / 穿透），故只对 fund / etf 渲染；
  * 其余品类（stock / bond / index / manager / portfolio）接入是 Phase 2+
  * 的品类扩展决策，届时改 PRO_ASSET_TYPES 一处白名单，不动挂载点。
@@ -117,6 +118,11 @@ const allocationAvailable = computed(() =>
 /** 模块二内容是否可渲染（后端状态位翻真后挂载 ProductProRisk，#994 Phase 2） */
 const riskAvailable = computed(() => moduleAvailable(status.value, "risk"));
 
+/** 基金体检（2026-12-23 从详情页公共区块迁入付费框，#1942 → #1944 情景分布） */
+const diagnosisAvailable = computed(() =>
+  moduleAvailable(status.value, "diagnosis")
+);
+
 onMounted(async () => {
   if (!enabled.value) return;
   try {
@@ -136,7 +142,7 @@ onMounted(async () => {
   <CardBlock v-if="enabled" class="pro-section">
     <SectionHeader
       title="高级洞察"
-      info="深度绩效归因、风险控制、资产配置与智能报告——四大高级分析模块陆续上线中。与你账户相关的指标（如真实收益率、交易行为画像）始终基于你自己的持仓与流水计算。"
+      info="深度绩效归因、风险控制、基金体检、资产配置与智能报告——五大高级分析模块陆续上线中。与你账户相关的指标（如真实收益率、交易行为画像）始终基于你自己的持仓与流水计算。"
       info-label="关于高级洞察 Pro"
     >
       <!-- Pro 档位胶囊：Badge「品牌」档（#2303）。文字用 --brand-ink（品牌文字级，
@@ -153,6 +159,15 @@ onMounted(async () => {
         class="pro-section__performance"
         :symbol="product.symbol"
         :asset-type="product.asset_type"
+      />
+
+      <!-- 基金体检与证据卡（2026-12-23 迁入付费框）：红旗 → 基准偏离三层 → 持有成本账 →
+           情景分布。原先挂详情页公共区块（nav-diagnosis），迁入后只在已开通家庭可见；
+           端点 /api/products/pro-diagnosis/ 由后端 @require_pro_feature 拦截。 -->
+      <ProductDiagnosisSection
+        v-if="diagnosisAvailable"
+        class="pro-section__diagnosis"
+        :symbol="product.symbol"
       />
 
       <!-- 模块三内容区（#994 Phase 2）：当前标的 vs 家庭其余持仓的相关性。
@@ -233,6 +248,10 @@ onMounted(async () => {
 }
 
 .pro-section__risk {
+  margin-bottom: var(--space-3);
+}
+
+.pro-section__diagnosis {
   margin-bottom: var(--space-3);
 }
 </style>

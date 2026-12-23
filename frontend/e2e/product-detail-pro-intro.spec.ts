@@ -11,7 +11,7 @@ import { fundProfileFixture } from "./fixtures/productDetail";
  *  名称对应。」
  *
  * 钉三条不变式：
- * 1. **未开通**（paywall_required=true，或状态位取不到）→ 四张介绍卡可见，
+ * 1. **未开通**（paywall_required=true，或状态位取不到）→ 五张介绍卡可见（含基金体检），
  *    且带组名（不再是浮块）；
  * 2. **已开通**（paywall_required=false）→ 介绍卡整组隐藏——模块内容就在上方，
  *    「Phase N 建设中」的排期语言不该留给付费用户；
@@ -104,12 +104,14 @@ async function stubApis(
                 performance: { available: true, phase: 2 },
                 risk: { available: true, phase: 2 },
                 allocation: { available: true, phase: 3 },
+                diagnosis: { available: true, phase: 3 },
                 report: { available: false, phase: 4 }
               }
             : {
                 performance: { available: false, phase: 2 },
                 risk: { available: false, phase: 2 },
                 allocation: { available: false, phase: 3 },
+                diagnosis: { available: false, phase: 3 },
                 report: { available: false, phase: 4 }
               }
         },
@@ -126,7 +128,7 @@ test.describe("高级洞察 Pro 介绍卡两态（#2523）", () => {
     await injectSupabaseSession(context, baseURL!);
   });
 
-  test("未开通：四张介绍卡 + 组名可见，且组名与导航锚点名同名", async ({
+  test("未开通：五张介绍卡 + 组名可见，且组名与导航锚点名同名", async ({
     page
   }) => {
     await stubApis(page, { paywallRequired: true });
@@ -134,8 +136,8 @@ test.describe("高级洞察 Pro 介绍卡两态（#2523）", () => {
     const pro = page.locator("#nav-pro");
     await expect(pro).toBeVisible({ timeout: 60_000 });
 
-    // 引导态：四张卡在（未上线模块的徽标也来自状态位）
-    await expect(pro.locator(".pro-module")).toHaveCount(4);
+    // 引导态：五张卡在（未上线模块的徽标也来自状态位）
+    await expect(pro.locator(".pro-module")).toHaveCount(5);
 
     // 组名：卡片不再是浮块；与页内导航锚点名**逐字相同**
     const introName = pro.locator(".pro-section__intro-name");

@@ -18,7 +18,7 @@ defineProps<{
   <div class="pro-section__intro">
     <div class="pro-section__intro-head">
       <span class="pro-section__intro-name">高级洞察 Pro</span>
-      <span class="pro-section__intro-hint">开通后陆续解锁四大模块</span>
+      <span class="pro-section__intro-hint">开通后陆续解锁五大模块</span>
     </div>
 
     <div class="pro-section__grid">

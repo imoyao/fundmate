@@ -264,7 +264,6 @@ title: 核心 API 端点清单（api）
 | GET | `/api/products/advisor-profile/` | `advisor_profile` |
 | GET | `/api/products/bond-profile/` | `bond_profile` |
 | GET | `/api/products/fund-checkup/` | `fund_checkup` |
-| GET | `/api/products/fund-diagnosis/` | `fund_diagnosis` |
 | GET | `/api/products/fund-holdings-detail/` | `fund_holdings_detail` |
 | GET | `/api/products/fund-performance/` | `fund_performance` |
 | GET | `/api/products/fund-profile/` | `fund_profile` |
@@ -282,6 +281,7 @@ title: 核心 API 端点清单（api）
 | GET | `/api/products/manager-score/` | `manager_score` |
 | GET | `/api/products/manager-tenures/` | `manager_tenures` |
 | GET | `/api/products/pro-allocation/` | `pro_allocation` |
+| GET | `/api/products/pro-diagnosis/` | `pro_fund_diagnosis` |
 | GET | `/api/products/pro-insight/` | `pro_insight` |
 | GET | `/api/products/pro-risk/` | `pro_risk` |
 | GET | `/api/products/pro/` | `pro_status` |
