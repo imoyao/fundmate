@@ -102,8 +102,10 @@ def test_pro_status_paywall_required_without_entitlement(client):
     data = resp.get_json()['data']
     assert data['paywall_required'] is True
     # 权益键集合随 PRO_FEATURES 白名单增长：'pro-watchlist-capacity' 是自选容量放宽
-    # （免费 500 / Pro 不限，见 services/watchlist_sync.py）
+    # （免费 500 / Pro 不限，见 services/watchlist_sync.py）；'manager-deep-analysis'
+    # 是经理深度分析（从第一天锁成付费，见 services/entitlement_check.py）
     assert set(data['entitlements']) == {
+        'manager-deep-analysis',
         'pro-insight',
         'pro-risk',
         'pro-allocation',

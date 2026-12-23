@@ -512,6 +512,12 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     # 经理评分/画像快照与变更历史（2026-12-22 详情页「经理评分」区块）：公开市场参考数据、无家庭字段，同 managers 域。
     'manager_score': DOMAIN_MARKET,
     'manager_score_history': DOMAIN_MARKET,
+    # 经理深度分析派生结果缓存（2026-12-23 付费功能 S3）：由公开行情+持仓算出的标量，
+    # 无家庭字段，与 managers 同域同读者；只存结论不存原始序列（data-strategy §5）。
+    'manager_analysis_cache': DOMAIN_MARKET,
+    # 基金季频规模与份额（2026-12-23 P1）：公开季报数据、无家庭字段，与 funds 同域。
+    # 上游为天天基金 F10 gmbd（一次请求给全史），按目标池逐只回填。
+    'fund_scale_history': DOMAIN_MARKET,
     # 跨平台外部 ID 解析缓存（2026-12-19）：平台+实体+名称(+公司)→内码，公开数据、无家庭字段，
     # 与 managers 同域同读者；写入只来自各平台真实 resolve 接口，是投影缓存非真源。
     'external_id_mapping': DOMAIN_MARKET,
@@ -553,6 +559,10 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'mcp_flow_preview_tasks': DOMAIN_USER,  # 异步流水预览任务（含 user_id；进度跨请求轮询）
     'family_members': DOMAIN_USER,  # 家庭成员档案（#1173，含 family_id；与 users 登录账号解耦）
     'user_preferences': DOMAIN_USER,  # 用户私有偏好键值（#1337，按 user_id，非 family）
+    # 经理市值档人工认定（2026-12-23 S3.5）：**用户输入的判断**，不是可由上游重建的参考数据，
+    # 故落 user 域、按 family_id 隔离（与 entitlements / watchlist 同口径）。
+    # 不塞进 manager_analysis_cache：那张表按指纹失效，缓存一换用户输入就丢。
+    'manager_cap_tier_overrides': DOMAIN_USER,
     'auth_audit': DOMAIN_USER,  # 身份类事件审计台账（D76 / #2780；Supabase 侧 auth.users 触发器同库写入）
     'ledgers': DOMAIN_USER,
     'portfolios': DOMAIN_USER,

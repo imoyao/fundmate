@@ -118,3 +118,55 @@ class AuthAuditLog(Base, PrimaryKeyMixin, TimestampMixin):
     ip = Column(String(64), nullable=True, comment='截断后的来源 IP')
     user_agent = Column(String(200), nullable=True, comment='截断后的 UA')
     detail = Column(Text, nullable=True, comment='JSON 明细；禁止密码 / refresh token / 邮箱明文')
+
+
+#: 市值档枚举（与 `services/manager/manager_cap_tier` 的 TIER_* 一一对应）。
+#: 用白名单而不是自由文本：手滑写成「小盘」「Small」会让容量基准静默落到默认档。
+CAP_TIER_CHOICES = ('large', 'mid', 'small', 'micro')
+
+
+class ManagerCapTierOverride(Base, PrimaryKeyMixin, TimestampMixin):
+    """用户对「某位经理属于哪个市值档」的**人工认定**（2026-12-23，S3.5）。
+
+    ## 谁的什么问题
+
+    算法的市值档判据只有**前十大**口径（季报），累计占比常年在 55~60% 徘徊——
+    实测黄飙 cum_small = 59.48%，差 0.52 个点够不到 60% 门槛，输出「无单档占优」。
+    而用户可能看过半年报全量持仓、或本就是行内人，他的判断比我们那份残缺样本更准。
+    把「判档」这个动作**有限度地**交给用户，比让他看一个洞有用。
+
+    ## 用户数据，不是参考数据
+
+    按 `data-strategy.md` §2：这是 **L1 用户数据**（用户输入的判断，不可由上游重建），
+    故落 **user 域**、按 `family_id` 隔离，与 `entitlements` / `watchlist` 同口径。
+    它**不进** `manager_analysis_cache`（那张表按指纹失效，缓存一换用户输入就丢）。
+
+    ## 为什么是经理级、不是基金级
+
+    结论层问的是「这位经理擅长哪个区域」，容量基准与结论档位也都是经理级口径。
+    已知精度损失：一个经理同时管小盘与大盘两只基金时，手选一个档位会抹掉差异
+    —— 换来的是「一次点击可操作」，且页面会标注这一档是用户指定的。
+
+    ## 必须进缓存指纹
+
+    用户改档位后若不重算，页面会继续显示按旧档位算出的结论——就是 `refresh`
+    兜底成「返旧值」的同一个坑，换了个入口。故指纹里含 `(tier, updated_at)`。
+
+    字段读者：`(family_id, mgr_code)` → 唯一键/查询；`tier` → 容量基准与结论档位；
+    `note` → 页面展示用户依据；`updated_at` → 缓存指纹与时序留痕。
+    """
+
+    __tablename__ = 'manager_cap_tier_overrides'
+
+    family_id = Column(Integer, nullable=False, comment='所属家庭（用户数据隔离口径）')
+    mgr_code = Column(String(30), nullable=False, comment='managers.mgr_code（跨域靠字符串键，不建 FK）')
+    tier = Column(String(10), nullable=False, comment='large / mid / small / micro（白名单见 CAP_TIER_CHOICES）')
+    note = Column(String(200), nullable=True, comment='用户填的依据（如「看过 2026 中报全量持仓」），可为空')
+    #: 保存时算法给出的建议档：留痕用 —— 事后能回答「他当时是推翻了我们还是确认了我们」
+    suggested_tier = Column(String(10), nullable=True, comment='保存时算法建议档（留痕，不参与计算）')
+    created_by = Column(Integer, nullable=True, comment='users.id（留痕，可空）')
+
+    __table_args__ = (
+        UniqueConstraint('family_id', 'mgr_code', name='uq_manager_cap_tier_override_family_mgr'),
+        Index('ix_manager_cap_tier_override_family', 'family_id'),
+    )

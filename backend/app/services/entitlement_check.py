@@ -27,6 +27,10 @@ PRO_FEATURES = frozenset(
         'pro-allocation',
         'pro-diagnosis',
         'pro-status',
+        # 经理深度分析（2026-12-23，S3）：本地零边际成本，但属定价分层里的「独特价值」
+        # （`pricing-tier.md` 准则 2）。按用户要求**从第一天就锁成付费**，不做先免费后收费
+        # ——准则 3「免费 → 付费禁止」。
+        'manager-deep-analysis',
         'pro-watchlist-capacity',  # 自选容量：免费 500 / Pro 不限（键名用「容量」，改值时不动语义）
     }
 )
