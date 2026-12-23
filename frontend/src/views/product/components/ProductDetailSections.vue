@@ -164,6 +164,15 @@
     :asset-type="product.asset_type"
   />
 
+  <!-- ETF 跟踪偏离（#1944）：仅 ETF 品类渲染。三层拆解（费率拖累 / 残差 / 折溢价扰动）
+       + 折溢价率；挂在 ETF 行情之后（同一品类动线：先看行情、再看跟得准不准）。
+       无「指数↔ETF」关联记录时整块给原因，不摆空壳。 -->
+  <ProductEtfTracking
+    v-if="product.asset_type === 'etf'"
+    id="nav-etf-tracking"
+    :symbol="product.symbol"
+  />
+
   <!-- 指数资料与估值（#2028）：仅指数品类渲染。名录 + 中证官方 PE / 股息率 +
        PE 历史分位（乐咕月频近 5 年窗口现算，#1407 拍板口径）。分位样本不足时
        给定调说明而非空指标（诚实降级）。 -->
@@ -281,6 +290,7 @@ import ProductProSection from "./ProductProSection.vue";
 import ProductRelatedSection from "./ProductRelatedSection.vue";
 import ProductSimilarSection from "./ProductSimilarSection.vue";
 import ProductSignalSection from "./ProductSignalSection.vue";
+import ProductEtfTracking from "./ProductEtfTracking.vue";
 import ProductStockSection from "./ProductStockSection.vue";
 import ProductStyleSection from "./ProductStyleSection.vue";
 import ProductTransactionSection from "./ProductTransactionSection.vue";

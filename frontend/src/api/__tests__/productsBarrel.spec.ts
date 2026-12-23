@@ -54,10 +54,12 @@ const runtimeFns = (mod: Record<string, unknown>): string[] =>
 
 /** 产品域契约函数导出（28 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1）。 */
 const ALL_FUNCTIONS = [
+  "fetchEtfTracking",
   "fetchIndexCatalog",
   "fetchIndexEtfCompare",
   "fetchIndexQuotesBrief",
   "fetchIndexReturns",
+  "fetchIndexSignals",
   "fetchIndexWeights",
   "fetchProAllocation",
   "fetchProDiagnosis",
@@ -100,10 +102,12 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
     "indices",
     indices,
     [
+      "fetchEtfTracking",
       "fetchIndexCatalog",
       "fetchIndexEtfCompare",
       "fetchIndexQuotesBrief",
       "fetchIndexReturns",
+      "fetchIndexSignals",
       "fetchIndexWeights",
       "getIndexProfile"
     ]
@@ -200,6 +204,16 @@ const ENDPOINTS: EndpointCase[] = [
     name: "fetchIndexEtfCompare",
     args: [SYMBOL],
     expected: call("/api/products/index-etf-compare/", { symbol: SYMBOL })
+  },
+  {
+    name: "fetchIndexSignals",
+    args: [SYMBOL],
+    expected: call("/api/products/index-signals/", { symbol: SYMBOL })
+  },
+  {
+    name: "fetchEtfTracking",
+    args: [SYMBOL],
+    expected: call("/api/products/etf-tracking/", { symbol: SYMBOL })
   },
   {
     name: "getFundPerformance",
