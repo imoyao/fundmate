@@ -548,6 +548,32 @@ export interface ManagerConclusionBlock {
   rules: ManagerConclusionRule[];
 }
 
+/** 季频规模与申赎（P1，天天基金 F10 gmbd；与 `funds.scale` 快照口径不同） */
+export interface ManagerScaleBlock {
+  available: boolean;
+  /** 季报期末净资产（亿元），非 `funds.scale` 的当前估算 */
+  net_assets?: number | null;
+  net_assets_period?: string | null;
+  scale_percentile?: {
+    available: boolean;
+    percentile: number | null;
+    pool_size: number;
+    reason: string | null;
+  };
+  /** 正数=净流出，负数=净流入（分母为窗口期初份额） */
+  redeem?: {
+    available: boolean;
+    ratio: number | null;
+    quarters: number;
+    subscribe: number | null;
+    redeem: number | null;
+    opening_shares: number | null;
+    reason: string | null;
+  };
+  basis?: string;
+  reason?: string;
+}
+
 /** 经理深度分析聚合结果（`GET /api/products/manager-deep-analysis/`） */
 export interface ManagerDeepAnalysisResult {
   mgr_code: string;
@@ -567,6 +593,7 @@ export interface ManagerDeepAnalysisResult {
   quadrants: ManagerQuadrantBlock;
   correlation: ManagerCorrelationBlock;
   drawdown: ManagerDrawdownBlock;
+  scale: ManagerScaleBlock;
   conclusion: ManagerConclusionBlock;
   factor_codes: Record<string, string>;
   /** 命中输入指纹缓存（同一份数据不重复算） */

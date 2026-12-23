@@ -8,8 +8,6 @@
 实际上是「我们还没接这个数据」。所以 `satisfied` 只数 `available=True and passed=True`。
 """
 
-import pytest
-
 from app.services.manager import manager_conclusion as mc
 
 
@@ -81,9 +79,7 @@ class TestTiers:
         assert result.tier == mc.TIER_SKIP
 
     def test_no_available_rules_returns_no_tier(self):
-        result = mc.build_conclusion(
-            _payload(alpha_available=False, regime_available=False)
-        )
+        result = mc.build_conclusion(_payload(alpha_available=False, regime_available=False))
         assert result.tier is None
         assert result.label is None
         assert '不足' in result.summary
@@ -145,3 +141,98 @@ class TestLabelPolarity:
         """
         assert '顺风' in mc.RULE_LABELS[mc.RULE_REGIME]
         assert '不顺风' not in mc.RULE_LABELS[mc.RULE_REGIME]
+
+
+def _scale(pct=42.0, pct_available=True, redeem=5.0, redeem_available=True, **over):
+    return {
+        'available': True,
+        'net_assets': 6.86,
+        'scale_percentile': {
+            'available': pct_available,
+            'percentile': pct,
+            'pool_size': 30,
+            **({'reason': '同市值档池样本不足（3 只 < 20）'} if not pct_available else {}),
+        },
+        'redeem': {
+            'available': redeem_available,
+            'ratio': redeem,
+            'quarters': 2,
+            **({'reason': '规模数据不足 3 期'} if not redeem_available else {}),
+        },
+        **over,
+    }
+
+
+class TestSizeRule:
+    def test_pass_when_percentile_below_limit(self):
+        payload = _payload()
+        payload['scale'] = _scale(pct=42.0)
+        rule = {r['key']: r for r in mc.build_conclusion(payload).rules}[mc.RULE_SIZE]
+        assert rule['available'] is True
+        assert rule['passed'] is True
+        assert '分位 42%' in rule['observed']
+
+    def test_fail_when_percentile_above_limit(self):
+        payload = _payload()
+        payload['scale'] = _scale(pct=93.0)
+        rule = {r['key']: r for r in mc.build_conclusion(payload).rules}[mc.RULE_SIZE]
+        assert rule['passed'] is False
+
+    def test_small_pool_is_unavailable_not_failed(self):
+        """池子不足 → 不可评估，**不是**「规模过载」。
+
+        3 只基金算出的 P80 是噪音。把它当判据会给出一个看起来很像结论的数字。
+        """
+        payload = _payload()
+        payload['scale'] = _scale(pct=None, pct_available=False)
+        rule = {r['key']: r for r in mc.build_conclusion(payload).rules}[mc.RULE_SIZE]
+        assert rule['available'] is False
+        assert rule['passed'] is None
+        assert '样本不足' in rule['reason']
+
+
+class TestRedeemRule:
+    def test_pass_when_outflow_small(self):
+        payload = _payload()
+        payload['scale'] = _scale(redeem=5.0)
+        rule = {r['key']: r for r in mc.build_conclusion(payload).rules}[mc.RULE_REDEEM]
+        assert rule['passed'] is True
+        assert '净赎回 +5.0%' in rule['observed']
+
+    def test_fail_when_outflow_large(self):
+        payload = _payload()
+        payload['scale'] = _scale(redeem=31.5)
+        rule = {r['key']: r for r in mc.build_conclusion(payload).rules}[mc.RULE_REDEEM]
+        assert rule['passed'] is False
+
+    def test_no_scale_data_is_unavailable(self):
+        payload = _payload()  # 无 scale
+        rules = {r['key']: r for r in mc.build_conclusion(payload).rules}
+        assert rules[mc.RULE_SIZE]['available'] is False
+        assert rules[mc.RULE_REDEEM]['available'] is False
+
+
+class TestFourRulesCanReachWatch:
+    def test_all_four_available_and_passing_reaches_watch(self):
+        """四条全可评估且全满足 → 值得跟踪。
+
+        这条以前**永远不可能成立**（两条规则恒为「未接入」），天花板卡在「观察」。
+        P1 采集接上之后天花板才真正打开——所以它同时也是「采集是否生效」的判据。
+        """
+        payload = _payload(alpha_ok=True, regime_ok=True)
+        payload['scale'] = _scale(pct=30.0, redeem=2.0)
+        result = mc.build_conclusion(payload)
+        assert result.available_count == 4
+        assert result.satisfied == 4
+        assert result.tier == mc.TIER_WATCH
+
+
+class TestRedeemWording:
+    def test_net_inflow_says_subscribe_not_negative_redeem(self):
+        """净流入时直说「净申购」，不让用户把「净赎回 -118.8%」二次翻译。"""
+        payload = _payload()
+        payload['scale'] = _scale(redeem=-118.82)
+        rule = {r['key']: r for r in mc.build_conclusion(payload).rules}[mc.RULE_REDEEM]
+        assert rule['passed'] is True
+        assert '净申购 118.8%' in rule['observed']
+        assert '净赎回 -' not in rule['observed']

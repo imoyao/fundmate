@@ -63,6 +63,13 @@ from app.services.manager.manager_returns import (
     deep_drawdown_anchor,
     drawdown_stat,
 )
+from app.services.manager.manager_scale import (
+    ScalePercentile,
+    load_scale_history,
+    pool_assets_for_tier,
+    redeem_stat,
+    scale_percentile,
+)
 
 #: 算法版本：任何口径变化（窗口、因子构造、阈值）都必须 bump —— 否则旧缓存会冒充新值
 ALGO_VERSION = 'v1'
@@ -426,6 +433,61 @@ def _drawdown_block(points: Sequence[Tuple[date, Any]]) -> Dict[str, Any]:
     }
 
 
+def _scale_block(db: Session, subject: Optional[str], tier: Optional[str]) -> Dict[str, Any]:
+    """规模与份额（P1）：规模分位 + 近两季净赎回。
+
+    两块都独立降级：
+    - 规模分位依赖「同市值档池」，池子不足 20 只就**不给分位**（3 只算出的 P80 是噪音）；
+    - 净赎回只依赖本基金自己的季频数据，通常可用。
+
+    ⚠️ `pool_assets_for_tier` 会逐只判档（查持仓表），随时间线性变慢。当前只跑在
+    分析缓存里（指纹命中就跳过），不会每次打开页面都算。
+    """
+    if not subject:
+        return {'available': False, 'reason': '无可分析的在管基金'}
+    points = load_scale_history(db, subject)
+    if not points:
+        return {
+            'available': False,
+            'reason': '规模与份额历史未采集（先跑 scripts/backfill_fund_scale_history.py）',
+        }
+
+    redeem = redeem_stat(points)
+    latest_assets = points[0].net_assets
+    # 档位没判出来时**不是**「池子样本不足」，而是「连池子都没法建」——
+    # 两种缺口的补救动作不同（前者多采数据，后者要用户认定或补判据证据），不能混说。
+    if not tier:
+        pct = ScalePercentile(
+            available=False,
+            self_assets=latest_assets,
+            reason='市值档未判定（前十大证据不足且未人工指定），无法建立同市值档池',
+        )
+    else:
+        pct = scale_percentile(pool_assets_for_tier(db, tier), latest_assets)
+
+    return {
+        'available': True,
+        'net_assets': None if latest_assets is None else round(latest_assets, 4),
+        'net_assets_period': points[0].report_date.isoformat(),
+        'scale_percentile': {
+            'available': pct.available,
+            'percentile': None if pct.percentile is None else round(pct.percentile, 2),
+            'pool_size': pct.pool_size,
+            'reason': pct.reason,
+        },
+        'redeem': {
+            'available': redeem.ratio is not None,
+            'ratio': None if redeem.ratio is None else round(redeem.ratio, 2),
+            'quarters': redeem.quarters,
+            'subscribe': redeem.subscribe,
+            'redeem': redeem.redeem,
+            'opening_shares': redeem.opening_shares,
+            'reason': redeem.reason,
+        },
+        'basis': '规模=季报期末净资产；分位为同市值档池内位置；净赎回分母为期初份额',
+    }
+
+
 def _conclusion_block(payload: Dict[str, Any]) -> Dict[str, Any]:
     """结论层：四条判据 → 三档跟踪强度（规则表见 `manager_conclusion`）。
 
@@ -502,6 +564,8 @@ def _assemble(
             'value': LEG_VALUE,
         },
     }
+    # 规模/份额块要在结论层之前：两条规则读它（档位用 effective，含用户认定）
+    payload['scale'] = _scale_block(db, inputs.subject_fund_code, payload['cap_tier'].get('effective'))
     # 结论层**最后**装配：它消费上面各块的结果，而不是把指标再算一遍。
     # 「再算一遍」是这类代码最常见的分叉源——两处口径迟早对不上。
     payload['conclusion'] = _conclusion_block(payload)

@@ -16,6 +16,7 @@ import DeepCorrelation from "./deep/DeepCorrelation.vue";
 import DeepDrawdown from "./deep/DeepDrawdown.vue";
 import DeepFactor from "./deep/DeepFactor.vue";
 import DeepQuadrant from "./deep/DeepQuadrant.vue";
+import DeepScale from "./deep/DeepScale.vue";
 
 /**
  * 经理「深度分析」区块（2026-12-23 S4）。
@@ -140,6 +141,7 @@ const windowText = computed(() => {
       <DeepFactor :block="data.attribution" />
       <DeepCorrelation :block="data.correlation" />
       <DeepDrawdown :block="data.drawdown" />
+      <DeepScale :block="data.scale" />
 
       <p class="mda__foot">
         口径：市场腿为偏股混合型基金指数、小盘腿为万得微盘股、成长价值腿为大盘成长减大盘价值

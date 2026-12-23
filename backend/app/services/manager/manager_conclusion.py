@@ -9,9 +9,10 @@
 
 ## 为什么做成「规则表」而不是几个 if
 
-四条判据的数据可得性不同：两条现在能算（α 显著性、环境胜率），两条要等 P1 采集
-（同风格池规模分布、份额变动）。做成规则表后，**每条自带 `available` 与 `reason`**：
-数据没接进来的判据显示「未接入」，而不是让整块结论消失或悄悄少算一条。
+四条判据各有自己的数据前置条件：α 显著性、环境胜率来自已接入的净值与因子腿；
+规模分位、净赎回来自 P1 季频规模与份额（`fund_scale_history`），且**同档池样本
+不足 20 只**或**市值档未判定**时仍会降级。做成规则表后，**每条自带 `available`
+与 `reason`**：数据没接进来的判据显示「未接入」，而不是让整块结论消失或悄悄少算一条。
 
 ⚠️ 少算一条与「这条不满足」是两件事：前者是**证据缺口**，后者是**负面证据**。
 把它们混成一个计数，会让「暂时没数据」被读成「他不行」——这是本模块最容易犯的错，
@@ -154,35 +155,106 @@ def _regime_rule(quadrants: Dict[str, Any]) -> RuleResult:
         available=True,
         passed=passed,
         criterion=f'当前象限历史胜率 ≥ {QUADRANT_WIN_RATE_THRESHOLD:.0f}%',
-        observed=f'{cell.get("label")}，胜率 {win:.0f}%（{cell.get("months")} 个月）'
-        if win is not None
-        else None,
+        observed=f'{cell.get("label")}，胜率 {win:.0f}%（{cell.get("months")} 个月）' if win is not None else None,
     )
 
 
-def _size_rule() -> RuleResult:
-    """规模过载：**同市值档池中的规模分位** > P80。
+def _size_rule(scale: Dict[str, Any]) -> RuleResult:
+    """规模过载：**同市值档池中的规模分位** < P80。
 
     刻意不用绝对规模阈值：微盘 30 亿即到容量上限、大盘价值可容百亿，
     同一个数字套在所有档上必然错（2026-12-23 用户定调）。
+
+    注意降级的**两种原因要分开说**：「规模数据没采」与「池子样本不足」是不同的缺口，
+    后者意味着数据在但横向比较还不成立（`MIN_POOL_SIZE` 见 `manager_scale`）。
     """
+    criterion = f'规模在同市值档基金池中的分位 < P{SIZE_PERCENTILE_THRESHOLD:.0f}'
+    if not scale.get('available'):
+        return RuleResult(
+            key=RULE_SIZE,
+            label=RULE_LABELS[RULE_SIZE],
+            available=False,
+            criterion=criterion,
+            reason=scale.get('reason') or '规模数据不可用',
+        )
+    pct = scale.get('scale_percentile') or {}
+    if not pct.get('available'):
+        return RuleResult(
+            key=RULE_SIZE,
+            label=RULE_LABELS[RULE_SIZE],
+            available=False,
+            criterion=criterion,
+            reason=pct.get('reason') or '同市值档池样本不足',
+        )
+    value = pct.get('percentile')
+    passed = bool(value is not None and value < SIZE_PERCENTILE_THRESHOLD)
     return RuleResult(
         key=RULE_SIZE,
         label=RULE_LABELS[RULE_SIZE],
-        available=False,
-        criterion=f'规模在同市值档基金池中的分位 < P{SIZE_PERCENTILE_THRESHOLD:.0f}',
-        reason='规模时序与同风格池分布尚未接入（P1 采集）',
+        available=True,
+        passed=passed,
+        criterion=criterion,
+        observed=f'分位 {value:.0f}%（池 {pct.get("pool_size")} 只）' if value is not None else None,
     )
 
 
-def _redeem_rule() -> RuleResult:
+def _redeem_rule(scale: Dict[str, Any]) -> RuleResult:
+    """负反馈：近两季**净赎回 / 期初份额** ≤ 20%。
+
+    分母是期初份额而不是当前份额：用当前份额做分母，在"已经赎掉一半"之后比例会被
+    算小，恰好把最严重的情形掩盖掉（`manager_scale.redeem_stat` 的注释）。
+    """
+    criterion = f'近两季净赎回占期初份额 ≤ {REDEEM_RATIO_THRESHOLD:.0f}%'
+    if not scale.get('available'):
+        return RuleResult(
+            key=RULE_REDEEM,
+            label=RULE_LABELS[RULE_REDEEM],
+            available=False,
+            criterion=criterion,
+            reason=scale.get('reason') or '份额数据不可用',
+        )
+    redeem = scale.get('redeem') or {}
+    if not redeem.get('available'):
+        return RuleResult(
+            key=RULE_REDEEM,
+            label=RULE_LABELS[RULE_REDEEM],
+            available=False,
+            criterion=criterion,
+            reason=redeem.get('reason') or '期数不足',
+        )
+    ratio = redeem.get('ratio')
+    passed = bool(ratio is not None and ratio <= REDEEM_RATIO_THRESHOLD)
     return RuleResult(
         key=RULE_REDEEM,
         label=RULE_LABELS[RULE_REDEEM],
-        available=False,
-        criterion=f'近两季净赎回占份额比 ≤ {REDEEM_RATIO_THRESHOLD:.0f}%',
-        reason='份额变动与持有人结构数据尚未接入（P1 采集）',
+        available=True,
+        passed=passed,
+        criterion=criterion,
+        # 负数=净流入。写成「净赎回 -118.8%」要读者做两次心算，直接说净申购。
+        observed=(
+            f'净申购 {abs(ratio):.1f}%（近 {redeem.get("quarters")} 季）'
+            if ratio < 0
+            else f'净赎回 {ratio:+.1f}%（近 {redeem.get("quarters")} 季）'
+        ),
     )
+
+
+def _tier_for(satisfied: int) -> str:
+    """满足条数 → 跟踪强度。阈值表见模块 docstring。"""
+    if satisfied >= 3:
+        return TIER_WATCH
+    if satisfied == 2:
+        return TIER_OBSERVE
+    return TIER_SKIP
+
+
+def _summary_for(tier: str, available: List[RuleResult], failed: List[RuleResult], missing: List[RuleResult]) -> str:
+    """一句话结论：档位 + **最紧的那条约束**（先说不满足的，没有再说缺口）。"""
+    if failed:
+        return f'{TIER_LABELS[tier]}：{failed[0].label}未满足（{failed[0].observed or "见下方判据"}）'
+    if missing:
+        return f'{TIER_LABELS[tier]}：已可评估的 {len(available)} 条均满足，其余 {len(missing)} 条待数据接入'
+    return f'{TIER_LABELS[tier]}：四条判据全部满足'
 
 
 def build_conclusion(payload: Dict[str, Any]) -> Conclusion:
@@ -191,11 +263,12 @@ def build_conclusion(payload: Dict[str, Any]) -> Conclusion:
     `cap_tier` 不直接进判据是刻意的：它是**容量基准的分母**，而不是一条独立的证据。
     把它当判据会让「档位判不出来」直接压低结论档，而档位缺失是数据问题、不是能力问题。
     """
+    scale = payload.get('scale') or {}
     rules = [
         _alpha_rule(payload.get('attribution') or {}),
         _regime_rule(payload.get('quadrants') or {}),
-        _size_rule(),
-        _redeem_rule(),
+        _size_rule(scale),
+        _redeem_rule(scale),
     ]
 
     available_rules = [r for r in rules if r.available]
@@ -207,23 +280,11 @@ def build_conclusion(payload: Dict[str, Any]) -> Conclusion:
         tier = None
         summary = '可评估的判据不足，暂不给结论。'
     else:
-        if satisfied >= 3:
-            tier = TIER_WATCH
-        elif satisfied == 2:
-            tier = TIER_OBSERVE
-        else:
-            tier = TIER_SKIP
-        # 一句话结论：档位 + **最紧的那条约束**（先说不满足的，没有就说不满足外的缺口）
-        if failed:
-            summary = f'{TIER_LABELS[tier]}：{failed[0].label}未满足（{failed[0].observed or "见下方判据"}）'
-        elif missing:
-            summary = f'{TIER_LABELS[tier]}：已可评估的 {len(available_rules)} 条均满足，其余 {len(missing)} 条待数据接入'
-        else:
-            summary = f'{TIER_LABELS[tier]}：四条判据全部满足'
+        tier = _tier_for(satisfied)
+        summary = _summary_for(tier, available_rules, failed, missing)
 
-    coverage_note = (
-        f'{len(rules)} 条判据中 {len(available_rules)} 条可评估'
-        + (f'（{len(missing)} 条待数据接入）' if missing else '')
+    coverage_note = f'{len(rules)} 条判据中 {len(available_rules)} 条可评估' + (
+        f'（{len(missing)} 条待数据接入）' if missing else ''
     )
 
     return Conclusion(

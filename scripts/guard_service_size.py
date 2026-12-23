@@ -1720,7 +1720,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-22 经理评分：登记 manager_score / manager_score_history（market 域，公开市场
     # 参考数据、无家庭字段）→ 1120→1123（+2 行表名 + 1 行理由注释）；数据域硬规则要求新表
     # 必须登记，读/写/归一化逻辑全在新模块 services/manager/manager_score*.py；max_func/max_cc 未变。
-    "backend/app/core/db_factory.py": {'lines': 1133, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-23 P1：`fund_scale_history` 登记 market 域（3 行：键 + 注释）。
+    "backend/app/core/db_factory.py": {'lines': 1136, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

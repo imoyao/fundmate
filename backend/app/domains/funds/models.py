@@ -1116,6 +1116,57 @@ class ManagerScoreHistory(Base, PrimaryKeyMixin):
     __table_args__ = (Index('ix_manager_score_history_mgr_provider', 'mgr_code', 'provider', 'fetched_at'),)
 
 
+class FundScaleHistory(Base, PrimaryKeyMixin, TimestampMixin):
+    """基金**季频规模与份额变动**（P1，2026-12-23）。
+
+    ## 谁的什么问题
+
+    深度分析有两条判据要靠它，而库里此前**一条历史规模都没有**：
+    `funds.scale` / `recent_shares` 只是"最近一次快照"（`fund_scale_open_sina`），
+    既算不出规模时序，也算不出申赎——于是「规模未过载」「无赎回负反馈」两条恒为
+    「数据未接入」。
+
+    ## 为什么一张表装两件事
+
+    同一个上游（天天基金 F10 `FundArchivesDatas.aspx?type=gmbd`，一次请求给全史）
+    同一报告期、同一行里就带着「期末净资产 + 期间申购 + 期间赎回」。
+    拆两张表等于把一次抓取的结果劈成两半、还要靠 `(fund_code, report_date)` 再拼回去
+    ——多一份时序表要维护，换不来任何东西。
+
+    ## 口径（**别和 `funds.scale` 混**）
+
+    - `net_assets` 是**季报披露的期末净资产**（含各类份额合计），可跨期比较；
+    - `funds.scale` 是「最近总份额 × 单位净值」的**当前估算**（单一快照、来源不同）；
+    - 两者数值接近但不等价，**不可互相替代**。判「容量过载」必须用本表（需要时序
+      与同风格池横向比较），判「现在多大」用 `funds.scale` 即可。
+
+    ## 按需存
+
+    逐只抓取（每只 1 次请求），故只按**目标池**回填
+    （持仓 ∪ 自选 ∪ 分析热集），不做全市场 —— `data-strategy.md` §4.3 第 3 条。
+
+    字段读者：`(fund_code, report_date)` → 唯一键/时序查询；`net_assets` → 规模分位；
+    `subscribe_shares` / `redeem_shares` / `total_shares` → 净赎回占比。
+    """
+
+    __tablename__ = 'fund_scale_history'
+
+    fund_code = Column(String(6), nullable=False, comment='基金代码')
+    report_date = Column(Date, nullable=False, comment='报告期截止日（季末）')
+    #: 以下四个单位为**亿份 / 亿元**，与上游 F10 页面一致（不换算成元，避免大数精度问题）
+    subscribe_shares = Column(SafeNumeric(18, 4), nullable=True, comment='期间申购（亿份）')
+    redeem_shares = Column(SafeNumeric(18, 4), nullable=True, comment='期间赎回（亿份）')
+    total_shares = Column(SafeNumeric(18, 4), nullable=True, comment='期末总份额（亿份）')
+    net_assets = Column(SafeNumeric(18, 4), nullable=True, comment='期末净资产（亿元）')
+    nav_change_rate = Column(SafeNumeric(12, 4), nullable=True, comment='净资产变动率（%，上游原文）')
+    source = Column(String(30), nullable=False, default='em_f10_gmbd', comment='来源标识')
+
+    __table_args__ = (
+        UniqueConstraint('fund_code', 'report_date', name='uq_fund_scale_history_code_date'),
+        Index('ix_fund_scale_history_report', 'report_date'),
+    )
+
+
 class ManagerAnalysisCache(Base, PrimaryKeyMixin, TimestampMixin):
     """经理深度分析的**派生结果**缓存（S3，2026-12-23）。
 
