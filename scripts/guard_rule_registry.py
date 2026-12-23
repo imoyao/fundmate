@@ -101,6 +101,18 @@ NON_COMMIT_STAGES = ('commit-msg', 'push')
 #   stage  : pre-commit 时的钩子阶段（默认默认阶段）
 #   covered: 该判据**已知不覆盖**的形态（登记时必须非空——写「无」也算一次思考）
 RULE_REGISTRY: dict[str, dict[str, str]] = {
+    'scripts/guard_reconcile_noop_pr.py': {
+        'rule': '自动对账的桥分支与 dev 无内容差时，不推送 / 不开 PR，并清理旧 PR 与桥分支',
+        # 源 PR #3988（2026-12-23）：`dev-reconcile.yml` 每天重开一张「差集为 0」的机器 PR，
+        # 唯一「冲突」是 `docs/spec/api.md` 自动段的计数（364 vs 366）。没有判据就每天长一张，
+        # 只能靠人手工关；而「不新开」不等于「关旧的」，两者都要机械钉住。
+        'runner': 'ci',
+        'tests': 'scripts/tests/test_reconcile_noop_pr.py',
+        'covered': (
+            '只读工作流定义：不判 GitHub 侧是否真的关成了 PR / 删成了分支，也不判桥分支该不该存在。'
+            '冲突怎么解仍交人工 / 智能体逐块判（仓规：有冲突不自动「以谁为准」）。'
+        ),
+    },
     'scripts/guard_watchlist_active_scope.py': {
         'rule': 'watchlist 的「当前持仓」查询必须统一走 active_holdings()（023887 / 防「改了一半」）',
         # 源 023887：自选页把 E账户 `shadow` 镜像行算进持仓（84,282.0222 份 /
