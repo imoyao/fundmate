@@ -139,6 +139,14 @@ export interface ManagerProfileFund {
   is_active: boolean;
   /** 本基金任期时长（口径见 TenureDisplay.basis） */
   tenure_display: TenureDisplay | null;
+  /**
+   * 区间收益（%），取自 `fund_risk_metrics` 的最新一行（#2284 三列）。
+   * 缺失一律 `null` —— #2284 之前的旧行为 NULL，前端降级「—」，**不写 0**
+   * （0 会被读成「不涨不跌」）。
+   */
+  ret_1m: number | null;
+  ret_3m: number | null;
+  ret_1y: number | null;
 }
 
 /** 基金经理资料聚合结果（#1970）。字段缺失一律为 null，前端据此降级为「—」 */

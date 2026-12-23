@@ -26,7 +26,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.core.db_factory import market_session_factory
-from app.domains.funds.models import Fund, FundCompany, FundManager, Manager, ManagerTenure
+from app.domains.funds.models import Fund, FundCompany, FundManager, FundRiskMetrics, Manager, ManagerTenure
 from app.services.manager.manager_code import bare_manager_code
 from app.services.manager.manager_profile import build_manager_profile
 
@@ -666,3 +666,68 @@ def test_fund_profile_manager_without_representative_basis_is_none():
     mgr = next(m for m in profile['managers'] if m['mgr_code'] == 'rp0008')
     assert mgr['is_representative'] is False
     assert mgr['representative_basis'] is None
+
+
+def _seed_risk_metrics(fund_code, as_of, **fields):
+    """落一行 fund_risk_metrics（区间收益 #2284 三列）；其余口径列给合法默认值。"""
+    with closing(market_session_factory()()) as db:
+        db.add(
+            FundRiskMetrics(
+                fund_code=fund_code,
+                as_of=as_of,
+                sample_points=250,
+                basis='acc_nav',
+                window_label='近3年',
+                **fields,
+            )
+        )
+        db.commit()
+
+
+def test_funds_carry_period_returns_from_latest_metrics_row():
+    """任职基金带「近1月/近3月/近1年」，同基金多行历史时取 ``as_of`` 最大的一行。
+
+    经理页只是列表展示，读派生投影表（一天一行）而不是逐只现算序列——
+    这条钉住「取最新」，别退化成 ``first()``（按主键序可能拿到两年前那一行）。
+    """
+    company_id = _seed_company()
+    _seed_manager('rr0001', '钱七', company_id)
+    _seed_fund('7R0001', '有指标基金')
+    _seed_fund('7R0002', '无指标基金')
+    _link('rr0001', '7R0001')
+    _link('rr0001', '7R0002')
+    # 旧行先落，新行后落：顺序反过来才能真正证明「按 as_of 取最新」
+    _seed_risk_metrics('7R0001', date(2025, 1, 2), ret_1m=-1.0, ret_3m=-3.0, ret_1y=-9.0)
+    _seed_risk_metrics('7R0001', date(2025, 6, 30), ret_1m=2.5, ret_3m=7.25, ret_1y=18.125)
+
+    with closing(market_session_factory()()) as db:
+        data = build_manager_profile(db, 'rr0001')
+
+    by_code = {f['fund_code']: f for f in data['funds']}
+    assert by_code['7R0001']['ret_1m'] == 2.5
+    assert by_code['7R0001']['ret_3m'] == 7.25
+    assert by_code['7R0001']['ret_1y'] == 18.125
+    # 没有指标行 → 三个 key 仍在，值为 None（前端据 null 降级「—」，不写 0）
+    for key in ('ret_1m', 'ret_3m', 'ret_1y'):
+        assert key in by_code['7R0002']
+        assert by_code['7R0002'][key] is None
+
+
+def test_period_returns_none_not_zero_when_columns_are_null():
+    """#2284 之前的旧行三列为 NULL ⇒ 必须回 None，不能回 0。
+
+    回 0 会被前端读成「不涨不跌」，那是编造：这些行只是还没重算，不是收益为零。
+    """
+    company_id = _seed_company()
+    _seed_manager('rr0002', '孙八', company_id)
+    _seed_fund('7R0003', '旧行基金')
+    _link('rr0002', '7R0003')
+    _seed_risk_metrics('7R0003', date(2025, 3, 3))  # 三列都不传 = NULL
+
+    with closing(market_session_factory()()) as db:
+        data = build_manager_profile(db, 'rr0002')
+
+    item = data['funds'][0]
+    assert item['ret_1m'] is None
+    assert item['ret_3m'] is None
+    assert item['ret_1y'] is None
