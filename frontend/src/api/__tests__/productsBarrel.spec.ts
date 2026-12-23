@@ -26,6 +26,7 @@ import * as fundRisk from "@/api/products/fundRisk";
 import * as industryProfile from "@/api/products/industryProfile";
 import * as indices from "@/api/products/indices";
 import * as manager from "@/api/products/manager";
+import * as managerCompare from "@/api/products/managerCompare";
 import * as managerTenure from "@/api/products/managerTenure";
 import * as pro from "@/api/products/pro";
 import * as resolve from "@/api/products/resolve";
@@ -73,6 +74,7 @@ const ALL_FUNCTIONS = [
   "getFundRiskTypes",
   "getIndexProfile",
   "getIndustryProfile",
+  "getManagerCompare",
   "getManagerHoldings",
   "getManagerProfile",
   "getManagerScore",
@@ -113,6 +115,7 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
     manager,
     ["getManagerHoldings", "getManagerProfile", "getManagerScore"]
   ],
+  ["managerCompare", managerCompare, ["getManagerCompare"]],
   ["managerTenure", managerTenure, ["getManagerTenures"]],
   [
     "trend",
@@ -237,6 +240,11 @@ const ENDPOINTS: EndpointCase[] = [
       { mgr_code: "M001" },
       { timeout: 60000 }
     )
+  },
+  {
+    name: "getManagerCompare",
+    args: [{ mgr_codes: "M001,M002" }],
+    expected: call("/api/products/manager-compare/", { mgr_codes: "M001,M002" })
   },
   {
     name: "getManagerTenures",
