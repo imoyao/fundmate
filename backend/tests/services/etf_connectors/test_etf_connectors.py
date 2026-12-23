@@ -182,7 +182,7 @@ def test_url_join_normalizes_slash(monkeypatch):
     import app.services.etf_connectors.base as base
 
     seen: list = []
-    monkeypatch.setattr(base, '_throttle', lambda: None)
+    monkeypatch.setattr(base, '_throttle', lambda provider='': None)
     monkeypatch.setattr(
         base.url_request,
         'urlopen',
@@ -197,3 +197,18 @@ def test_url_join_normalizes_slash(monkeypatch):
 
     EfundConnector()._get('/skill/v3/index/valuation', {'a': 1}, 'k')
     assert seen[-1] == 'https://www.etf.com.cn/api/etf-api-service/skill/v3/index/valuation?a=1'
+
+
+def test_throttle_locks_are_per_provider():
+    """节流按 provider 分桶：不同 provider 互不排队（2026-12-23，经理评分冷启动 12s 的成因之一）。
+
+    判据是「锁对象是否同一把」——同一 provider 必须复用同一把（保住本家 ≥3s 间隔），
+    不同 provider 必须是不同的锁（否则一家在睡、另一家也排队，退化成全局串行）。
+    """
+    import app.services.etf_connectors.base as base
+
+    assert base._lock_for('htbr') is base._lock_for('htbr')
+    assert base._lock_for('htbr') is not base._lock_for('efund')
+    assert base._lock_for('etfirst') is not base._lock_for('fsfund')
+    # 未声明 provider 的调用落在同一个兜底桶
+    assert base._lock_for('') is base._lock_for('_')
