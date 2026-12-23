@@ -28,6 +28,12 @@ const PROVIDERS = [
 
 const emit = defineEmits<{ (e: "applied"): void }>();
 
+/**
+ * 入口由父级（``WatchlistHeadActions`` 的「导入 / 更多」下拉）触发：
+ * 本组件只负责弹窗与写入，不再自己渲染下拉——避免工具栏出现第二个「从平台导入」按钮。
+ */
+defineExpose({ openProvider: openImport, openDetach });
+
 /** 后端错误信封（`{data, message, error_code}`）；用 unknown 收口，避免 any 逃逸。 */
 type SyncErrorBody = { message?: string; data?: WatchlistSyncPreview };
 function errorBody(err: unknown): SyncErrorBody {
@@ -169,30 +175,6 @@ async function submitDetach() {
 </script>
 
 <template>
-  <el-dropdown trigger="click">
-    <el-button class="sync-entry-btn" text>
-      <IconifyIconOffline icon="ep:download" class="mr-1" />
-      从平台导入
-    </el-button>
-    <template #dropdown>
-      <el-dropdown-menu>
-        <el-dropdown-item
-          v-for="item in PROVIDERS"
-          :key="item.key"
-          @click="openImport(item.key)"
-        >
-          从{{ item.label }}导入自选
-        </el-dropdown-item>
-        <el-dropdown-item divided @click="openDetach('qieman')">
-          解除且慢同步
-        </el-dropdown-item>
-        <el-dropdown-item @click="openDetach('ttfund')">
-          解除天天基金同步
-        </el-dropdown-item>
-      </el-dropdown-menu>
-    </template>
-  </el-dropdown>
-
   <!-- 导入预览 -->
   <el-dialog
     v-model="importVisible"
