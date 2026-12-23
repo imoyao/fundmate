@@ -1448,7 +1448,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-18 #3733 全量落库多段任期：写入语义下沉到新文件
     # sync/jobs/manager_tenure_writer.py（180/42/7，走 NEW_FILE_LIMITS），job 只留编排壳。
     # 按 --report 收紧 238/111/14 → 148/18/7（只减不增）。
-    "backend/app/services/sync/jobs/manager_tenure_job.py": {'lines': 155, 'max_func': 24, 'max_cc': 8},
+    # 2026-12-23 自选经理任期覆盖（#3982 后续）按 `--report` 回写一项，理由留痕：
+    # manager_tenure_job.py 155→164 / max_func 24→28 —— 目标池并上「自选经理名下基金」
+    # （services/manager/manager_fund_scope.py）。此前只抓持仓∪自选**基金**，跟了经理
+    # 却没跟他的基金时他的任期行一条都不抓，基金经理变更提醒对这些人永不触发。
+    "backend/app/services/sync/jobs/manager_tenure_job.py": {'lines': 164, 'max_func': 28, 'max_cc': 6},
     "backend/app/services/sync/jobs/market_asset_daily_job.py": {'lines': 80, 'max_func': 10, 'max_cc': 7},
     "backend/app/services/sync/jobs/nav_backfill_job.py": {'lines': 227, 'max_func': 53, 'max_cc': 15},
     "backend/app/services/sync/jobs/orphan_backfill_job.py": {'lines': 304, 'max_func': 64, 'max_cc': 11},
