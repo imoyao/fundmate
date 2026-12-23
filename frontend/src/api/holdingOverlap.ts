@@ -340,6 +340,40 @@ export interface SourceConcentrationBlock {
   coverage_pct: number | null;
 }
 
+/** 基金权重集中度（#1943 P1）：HHI / 有效基金数 / Top1·Top3（阈值复用再平衡客观参考的档位） */
+export interface FundWeightConcentrationBlock {
+  available: boolean;
+  reason: string | null;
+  source: string | null;
+  as_of: string | null;
+  age_note: string | null;
+  hhi: number | null;
+  effective_fund_count: number | null;
+  top1_pct: number | null;
+  top3_pct: number | null;
+  fund_count: number | null;
+  level: "info" | "watch" | "caution" | null;
+  level_label: string | null;
+  thresholds: { watch_pct: number; caution_pct: number } | null;
+}
+
+/** 穿透股票仓位（#1943 P1）：组合加权 equity_position + 覆盖率（不归一化到 100%） */
+export interface PortfolioEquityExposureBlock {
+  available: boolean;
+  reason: string | null;
+  source: string | null;
+  as_of: string | null;
+  age_note: string | null;
+  equity_pct: number | null;
+  coverage_pct: number | null;
+  missing: Array<{
+    fund_code: string;
+    fund_name: string | null;
+    weight_pct: number | null;
+  }>;
+  missing_count: number;
+}
+
 export interface PortfolioSourceConcentrationData {
   as_of: string;
   disclaimer: string;
@@ -355,6 +389,8 @@ export interface PortfolioSourceConcentrationData {
   };
   manager_concentration: SourceConcentrationBlock;
   company_concentration: SourceConcentrationBlock;
+  fund_weight_concentration: FundWeightConcentrationBlock;
+  equity_exposure: PortfolioEquityExposureBlock;
   caveats: string[];
 }
 
