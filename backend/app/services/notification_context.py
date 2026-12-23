@@ -26,11 +26,18 @@ from sqlalchemy.orm import Session
 from app.core.notification_categories import NotificationSourceType
 from app.domains.notification.models import Notification
 from app.domains.watchlist.models import WatchlistAlert, WatchlistItem
+from app.services.alerts import events as event_cfg
 from app.services.alerts import rules as alert_rules
 from app.services.alerts.settings import get_settings
 from app.services.alerts.targets import holding_identities, load_holding_costs
 
 _WATCHLIST_ALERT = NotificationSourceType.WATCHLIST_ALERT.value
+
+#: 基金经理变更通知的 dedup suffix（#3982）：`symbol:mgr:日期`。
+#: 事件提醒没有阈值也没有规则行，「停止这类提醒」不在消息里做（`can_stop=False`），
+#: 只给出正确的标签，避免上下文把它显示成泛泛的「自选提醒」。
+_MANAGER_CHANGE_SUFFIX = 'mgr'
+_MANAGER_CHANGE_LABEL = event_cfg.EVENT_LABELS[event_cfg.EVENT_MANAGER_CHANGE]
 
 _SUFFIX_TYPES = {
     'pct': alert_rules.ALERT_CHANGE_PCT,
@@ -177,6 +184,9 @@ def _closed_for_suffix(suffix: str) -> dict[str, Any]:
     """已移出自选 / 无法定位规则时的通用说明。"""
     if suffix.startswith('price:'):
         return _closed_rule(None, '到价提醒')
+    if suffix == _MANAGER_CHANGE_SUFFIX:
+        # 事件提醒没有阈值也没有规则行可停（#3982）：只给出标签，`can_stop=False`。
+        return _closed_rule(None, _MANAGER_CHANGE_LABEL)
     if suffix.startswith('hr_up:'):
         return _closed_rule(alert_rules.ALERT_HOLDING_RETURN_UP, _GENERIC_LABELS[alert_rules.ALERT_HOLDING_RETURN_UP])
     if suffix.startswith('hr_down:'):

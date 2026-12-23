@@ -350,7 +350,9 @@ DEFAULT_ORPHAN_BACKFILL_CRON = '30 23 * * *'
 # 周末/节假日，skip_non_trading_day 会整日跳过，一年就漏掉一次，故必须休市照跑。
 DEFAULT_FUND_MANAGER_CRON = '5 2 2 1,4,7,10 *'
 DEFAULT_FUND_SCALE_CRON = '20 2 2 1,4,7,10 *'
-DEFAULT_MANAGER_TENURE_CRON = '35 2 2 1,4,7,10 *'
+# #3982：任期回填**每日**跑（其余两项仍季度）——基金经理变更事件的唯一判据就是
+# `manager_tenures` 落没落库，季度刷新会让「换经理」晚 3 个月才被看见。仍按持仓∪自选限量。
+DEFAULT_MANAGER_TENURE_CRON = '35 2 * * *'
 # #3718：黑马候选池季度预计算，排在同一季度窗口最后（50 2 2 1,4,7,10 *），
 # 让 #3716 的 fund_manager / fund_scale / manager_tenure 三项先把本地数据补齐；
 # 候选粗筛读的就是 managers.sum_scale / appointment_date。休市照跑（理由见下）。
@@ -791,7 +793,7 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         ENV_MANAGER_TENURE_CRON,
         DEFAULT_MANAGER_TENURE_CRON,
         'fund',
-        '基金经理任期季度回填（持仓∪自选池逐只 F10，限量；#3716）',
+        '基金经理任期回填（持仓∪自选池逐只 F10，限量；#3716；#3982 起每日跑，事件提醒依赖它）',
     ),
     (
         # #3718：黑马候选池，target_kind=None —— 候选由 job 自扫本地经理表按

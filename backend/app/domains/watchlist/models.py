@@ -244,6 +244,83 @@ class WatchlistAlertSettings(Base, PrimaryKeyMixin, TimestampMixin, FamilyScoped
     __table_args__ = (UniqueConstraint('family_id', 'alert_type', name='uq_watchlist_alert_settings_family_type'),)
 
 
+class WatchlistEventSettings(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin):
+    """家庭级**事件**提醒默认开关（逐事件类型一行）。
+
+    ## 为什么不塞进 `watchlist_alert_settings`
+    那张表的语义是「幅度类提醒的默认阈值」，`threshold_value` 是 NOT NULL——事件提醒
+    （基金经理变更）**没有阈值可填**，塞进去要么编一个假阈值、要么改列可空，
+    两种都在破坏「阈值这一列真的有业务含义」这个前提。见
+    `services/alerts/events.py` 的模块 docstring。
+
+    ## 默认值不在库里
+    与 `WatchlistAlertSettings` 同一口径：表只存「用户改过的口径」，缺行由
+    `events.DEFAULT_EVENT_SETTINGS` 补齐，调整默认开关不必迁移数据。
+    """
+
+    __tablename__ = 'watchlist_event_settings'
+
+    event_type = Column(String(32), nullable=False, comment='事件类型（MANAGER_CHANGE）')
+    is_enabled = Column(Boolean, nullable=False, default=False, comment='该事件是否默认对全部已关注标的生效')
+
+    __table_args__ = (UniqueConstraint('family_id', 'event_type', name='uq_watchlist_event_settings_family_type'),)
+
+
+class WatchlistEventSubscription(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin):
+    """事件提醒的**逐标的覆盖**（键与 `watchlist_alerts` 同形，语义同「存在但停用 = 关掉」）。
+
+    ## 归属键
+    唯一键 = `(family_id, symbol, market, venue, asset_type, event_type)`。
+    不带 `item_id`：事件归属的是标的，不是「用户看过它」这件事（#3854 的同一结论）。
+
+    ## 为什么 `asset_type` 允许 `manager`
+    行情类规则拒绝 manager（`quotes.has_quote` 为假，「配了永不响」），但事件提醒正是
+    **为「自选里跟的是经理本人」这个场景存在**的：`MGR_xxx` 的变更由他所管基金的任期行
+    派生，不需要报价。故本表是全仓唯一允许 `asset_type='manager'` 的提醒配置。
+
+    ## 数据准入四问（AGENTS.md「数据策略」）
+      1. 谁在用？—— 速览抽屉「提醒」区块（经理 / 基金行）、提醒中心事件卡、
+         `services/alerts/manager_change.refresh_manager_change_alerts`。
+      2. 什么场景用？—— 用户设「这只基金的经理换人时提醒我」或直接跟经理本人。
+      3. 缺了会怎样？—— 只能事后自己发现换帅（该基金的风险特征可能已变），无降级替代。
+      4. 成本多大？—— 每家庭行数 ≤ 已关注标的数；扫描读本表 + 一次任期表按 fund_id 的
+         IN 查询，不外呼。
+    """
+
+    __tablename__ = 'watchlist_event_subscriptions'
+
+    symbol = Column(String(50), nullable=False, default='', comment='业务键：标准化代码（经理为 MGR_<mgr_code>）')
+    market = Column(String(10), nullable=False, default='', comment='业务键：市场命名空间')
+    venue = Column(String(10), nullable=False, default='', comment='业务键：EXCHANGE / OTC')
+    asset_type = Column(
+        String(20),
+        nullable=False,
+        default='',
+        comment='业务键：资产类型小写（空值存空串，NULL 会让唯一键静默失效）',
+    )
+    event_type = Column(String(32), nullable=False, comment='事件类型（MANAGER_CHANGE）')
+    is_active = Column(Boolean, nullable=False, default=True, comment='是否启用（覆盖家庭默认）')
+
+    @validates('asset_type')
+    def _validate_asset_type(self, key: str, value: str | None) -> str:
+        if value in (None, ''):
+            return ''
+        return normalize_asset_type(value) or ''
+
+    __table_args__ = (
+        UniqueConstraint(
+            'family_id',
+            'symbol',
+            'market',
+            'venue',
+            'asset_type',
+            'event_type',
+            name='uq_watchlist_event_subscription_business_key',
+        ),
+        Index('ix_watchlist_event_subs_symbol', 'family_id', 'symbol'),
+    )
+
+
 class ClearedPosition(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin):
     """清仓周期快照表。
 

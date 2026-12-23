@@ -67,7 +67,7 @@ class EtfirstConnector(EtfDataConnector):
             },
             method='POST',
         )
-        _throttle()
+        _throttle(self.provider)
         try:
             with url_request.urlopen(req, timeout=30) as resp:
                 raw = resp.read().decode('utf-8', errors='replace')

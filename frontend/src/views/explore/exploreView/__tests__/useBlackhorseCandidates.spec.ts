@@ -11,7 +11,9 @@ import {
   formatHealthFlags,
   formatPassedRatio,
   formatScale,
-  formatScorePercentile
+  formatScorePercentile,
+  fundRoute,
+  managerRoute
 } from "../blackhorseDisplay";
 
 describe("formatAnnualized：小数 → 任期年化回报", () => {
@@ -70,6 +72,22 @@ describe("bareFundCode：展示与跳转统一用 6 位裸码", () => {
   it("缺失值不产生假代码", () => {
     expect(bareFundCode(null)).toBe("");
     expect(bareFundCode("")).toBe("");
+  });
+});
+
+describe("fundRoute / managerRoute（经理名与代表作都能跳详情页）", () => {
+  it("基金：裸码走 /fund/{code}，带后缀先归一", () => {
+    expect(fundRoute("005682.OF")).toBe("/fund/005682");
+    expect(fundRoute("110011J.OF")).toBe("/fund/110011");
+    expect(fundRoute(null)).toBe("");
+    expect(fundRoute("")).toBe("");
+  });
+
+  it("经理：mgr_code 是裸码，经理页 URL 用 MGR_ 命名空间", () => {
+    expect(managerRoute("470da3d12666")).toBe("/manager/MGR_470da3d12666");
+    expect(managerRoute("")).toBe("");
+    expect(managerRoute(null)).toBe("");
+    expect(managerRoute(undefined)).toBe("");
   });
 });
 

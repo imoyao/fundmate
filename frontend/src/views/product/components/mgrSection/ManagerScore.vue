@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {
   getManagerScore,
   type HtbrScorePayload,
@@ -8,6 +8,7 @@ import {
 } from "@/api/products";
 import ManagerScoreRadar from "./ManagerScoreRadar.vue";
 import ManagerScoreTtfund from "./ManagerScoreTtfund.vue";
+import MgrSectionGate from "./MgrSectionGate.vue";
 import { connectPath, MANAGER_SCORE_TIP } from "./mgrModel";
 
 /**
@@ -38,16 +39,40 @@ import { connectPath, MANAGER_SCORE_TIP } from "./mgrModel";
  * 后端已把每次成功拉取的结果持久化（不过期），本组件默认只读快照；右上角「刷新」
  * 传 `refresh=1` 重拉一次（消耗用户额度，故不自动刷新）。
  *
+ * ## 首访不要求用户点「重试」（2026-12-23）
+ *
+ * 冷启动要连打上游（华泰 resolve + image + 天天基金画像，实测约 12s），后端因此**不再**
+ * 让请求干等：无快照时直接回 `status='pending'` 并在后台取数。本组件按 2.5s 轮询到出结果，
+ * 网络抖动则退避自动重试——「第一次进来必报错、点一次重试才出来」是这条路径以前的形态。
+ *
  * 展示细节拆在两个子组件里（单文件 ≤ 400 行）：
  * - `ManagerScoreRadar.vue` —— 华泰 7 轴雷达图（顶点标百分位）+ 右侧名次条；
  * - `ManagerScoreTtfund.vue` —— 天天基金业绩概览 + 1·3·5 年风险指标表。
  */
 const props = defineProps<{ mgrCode: string }>();
 
+/** 首访无快照：后端回 pending 并后台取数，这里轮询到出结果（上限约 100s）。 */
+const POLL_MS = 2500;
+const MAX_POLLS = 40;
+/** 网络抖动 / 超时的自动退避重试间隔：用户不该为一次抖动去点「重试」。 */
+const RETRY_DELAYS = [1000, 2000, 4000, 8000];
+
 const loading = ref(false);
 const refreshing = ref(false);
 const failed = ref(false);
 const sources = ref<ManagerScoreSource[]>([]);
+let timer: ReturnType<typeof setTimeout> | null = null;
+
+const hasPending = computed(() =>
+  sources.value.some(s => s.status === "pending")
+);
+
+function clearTimer() {
+  if (timer) {
+    clearTimeout(timer);
+    timer = null;
+  }
+}
 
 const connectedSources = computed(() => sources.value.filter(s => s.connected));
 const htbrSource = computed(
@@ -71,10 +96,11 @@ function needsConnect(src: ManagerScoreSource): boolean {
   return src.status === "not_connected" || src.status === "auth_required";
 }
 
-async function load(force = false) {
+async function load(force = false, retry = 0, polls = 0) {
   if (!props.mgrCode) return;
+  clearTimer();
   if (force) refreshing.value = true;
-  else loading.value = true;
+  else if (!sources.value.length) loading.value = true;
   try {
     const res = await getManagerScore({
       mgr_code: props.mgrCode,
@@ -82,25 +108,47 @@ async function load(force = false) {
     });
     sources.value = res.data?.sources ?? [];
     failed.value = false;
-  } catch {
-    // 接口失败（404 / 网络 / 后端未部署）：保留区块，给出降级提示 + 重试入口。
-    // 不再用 v-if 把整块藏掉——用户走查时「区块都没了」即源于此。
-    if (!sources.value.length) failed.value = true;
-  } finally {
     loading.value = false;
     refreshing.value = false;
+    // 还在后台取数：继续轮询，用户什么都不用点。轮询只读快照（不带 refresh），
+    // 否则每次轮询都会让后端再拉一次上游、白烧用户额度。
+    if (hasPending.value) {
+      refreshing.value = false;
+      if (polls < MAX_POLLS) {
+        timer = setTimeout(() => void load(false, 0, polls + 1), POLL_MS);
+      } else {
+        failed.value = true; // 只轮询到上限仍无结论：给明确失败态，别无限转
+      }
+    }
+  } catch {
+    // 接口失败（404 / 网络 / 后端未部署）：先自动退避重试，重试都失败才进兜底。
+    // 不再用 v-if 把整块藏掉——用户走查时「区块都没了」即源于此。
+    if (retry < RETRY_DELAYS.length) {
+      timer = setTimeout(
+        () => void load(force, retry + 1, polls),
+        RETRY_DELAYS[retry]
+      );
+      return; // 骨架 / 「刷新中…」保持到重试结束，不闪一帧连接引导
+    }
+    loading.value = false;
+    refreshing.value = false;
+    if (!sources.value.length) failed.value = true;
   }
 }
 
 watch(
   () => props.mgrCode,
   () => {
+    clearTimer();
     sources.value = [];
     failed.value = false;
-    load();
+    loading.value = false;
+    void load();
   },
   { immediate: true }
 );
+
+onBeforeUnmount(clearTimer);
 </script>
 
 <template>
@@ -134,7 +182,9 @@ watch(
       </button>
     </div>
 
-    <p v-if="loading" class="mgr-score__hint">正在读取经理评分…</p>
+    <p v-if="loading" class="mgr-score__hint">
+      正在向上游取数，首次加载约需 10~15 秒。
+    </p>
 
     <!-- 接口失败（404 / 网络）：区块保留，给明确提示 + 重试，不再整块消失 -->
     <div v-else-if="failed" class="mgr-score__gate">
@@ -168,44 +218,42 @@ watch(
       <div class="mgr-score__col">
         <h4 class="mgr-score__col-title">经理评分</h4>
         <ManagerScoreRadar v-if="htbrPayload" :payload="htbrPayload" />
-        <div v-else class="mgr-score__col-gate">
-          <p class="mgr-score__col-hint">
-            {{
-              htbrSource?.connected
-                ? htbrSource.message || "暂无该经理的评分数据"
-                : "连接华泰经理评分后可查看（走你自己的额度）"
-            }}
-          </p>
-          <router-link
-            v-if="htbrSource && needsConnect(htbrSource)"
-            class="mgr-score__state-link"
-            :to="connectPath(htbrSource.connect_card)"
-          >
-            去连接
-          </router-link>
-        </div>
+        <MgrSectionGate
+          v-else
+          :text="
+            htbrSource?.connected
+              ? htbrSource.message || '暂无该经理的评分数据'
+              : '连接华泰经理评分后可查看（走你自己的额度）'
+          "
+          :pending="htbrSource?.status === 'pending'"
+          :link-text="'去连接'"
+          :link-to="
+            htbrSource && needsConnect(htbrSource)
+              ? connectPath(htbrSource.connect_card)
+              : ''
+          "
+        />
       </div>
 
       <!-- 右栏：画像（天天基金） -->
       <div class="mgr-score__col">
         <h4 class="mgr-score__col-title">画像</h4>
         <ManagerScoreTtfund v-if="ttPayload" :payload="ttPayload" />
-        <div v-else class="mgr-score__col-gate">
-          <p class="mgr-score__col-hint">
-            {{
-              ttSource?.connected
-                ? ttSource.message || "暂无该经理的画像数据"
-                : "连接天天基金后可查看业绩与风险画像（走你自己的额度）"
-            }}
-          </p>
-          <router-link
-            v-if="ttSource && needsConnect(ttSource)"
-            class="mgr-score__state-link"
-            :to="connectPath(ttSource.connect_card)"
-          >
-            去连接
-          </router-link>
-        </div>
+        <MgrSectionGate
+          v-else
+          :text="
+            ttSource?.connected
+              ? ttSource.message || '暂无该经理的画像数据'
+              : '连接天天基金后可查看业绩与风险画像（走你自己的额度）'
+          "
+          :pending="ttSource?.status === 'pending'"
+          :link-text="'去连接'"
+          :link-to="
+            ttSource && needsConnect(ttSource)
+              ? connectPath(ttSource.connect_card)
+              : ''
+          "
+        />
       </div>
     </div>
   </section>
@@ -264,26 +312,29 @@ watch(
     }
   }
 
-  &__hint,
-  &__note {
+  &__hint {
     margin: var(--space-3) 0 0;
     font-size: var(--text-label);
     line-height: 1.6;
     color: var(--text-tertiary-ink);
   }
 
-  &__note {
-    color: var(--text-secondary);
-  }
-
   &__gate {
-    padding: var(--space-3) var(--space-4);
+    /* 兜底整块：文案与动作居中，高度按内容收（原来留白过多，看着像「空了」） */
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: center;
+    min-height: 96px;
+    padding: var(--space-4);
+    text-align: center;
     background: var(--bg-soft);
     border-radius: var(--radius-md);
   }
 
   &__gate-text {
-    margin: 0 0 var(--space-2);
+    margin: 0;
     font-size: var(--text-label);
     line-height: 1.6;
     color: var(--text-secondary);
@@ -293,6 +344,7 @@ watch(
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
+    justify-content: center;
   }
 
   &__gate-link,
@@ -313,13 +365,6 @@ watch(
       outline: 2px solid var(--brand-700);
       outline-offset: 2px;
     }
-  }
-
-  &__state {
-    margin: 0;
-    font-size: var(--text-label);
-    line-height: 1.6;
-    color: var(--text-secondary);
   }
 
   &__cols {
@@ -348,21 +393,7 @@ watch(
     color: var(--text-primary);
   }
 
-  &__col-gate {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    align-items: center;
-    justify-content: space-between;
-    min-height: 120px;
-  }
-
-  &__col-hint {
-    flex: 1 1 200px;
-    margin: 0;
-    font-size: var(--text-label);
-    line-height: 1.6;
-    color: var(--text-secondary);
-  }
+  /* 两栏的占位块（空态 / 待取数 / 未连接）已抽到 `MgrSectionGate.vue`：
+     文案居中 + 高度收窄只保留一份实现，避免两栏各自长回一套。 */
 }
 </style>

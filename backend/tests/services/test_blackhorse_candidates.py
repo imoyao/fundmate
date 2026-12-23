@@ -140,6 +140,35 @@ class TestReadCache:
         assert result['candidates'][0]['representative']['health_flags'] == []
         assert result['candidates'][0]['representative']['max_drawdown_1y'] is None
 
+    def test_candidate_carries_mgr_code_for_detail_link(self, db, monkeypatch):
+        """经理名要能点进经理详情页：出参必须带 mgr_code（空白 / 无经理行时为 None）。"""
+        monkeypatch.setattr(service, 'today_shanghai', lambda: date(2026, 12, 17))
+        mgr = _seed_manager(db, '于洋', scale=12.0)
+        db.add_all(
+            [
+                BlackhorseCandidate(
+                    mgr_id=mgr.id,
+                    manager_name=mgr.name,
+                    median_annualized_return=0.12,
+                    as_of=date(2026, 12, 17),
+                    fetched_at=datetime(2026, 12, 17),
+                ),
+                BlackhorseCandidate(
+                    mgr_id=99999,
+                    manager_name='无主行',
+                    median_annualized_return=0.11,
+                    as_of=date(2026, 12, 17),
+                    fetched_at=datetime(2026, 12, 17),
+                ),
+            ]
+        )
+        db.commit()
+
+        result = service.resolve_blackhorse_candidates(db)
+        by_name = {c['manager_name']: c for c in result['candidates']}
+        assert by_name['于洋']['mgr_code'] == mgr.mgr_code
+        assert by_name['无主行']['mgr_code'] is None
+
     def test_stale_when_snapshot_older_than_refresh_window(self, db, monkeypatch):
         monkeypatch.setattr(service, 'today_shanghai', lambda: date(2026, 12, 17))
         db.add(

@@ -28,8 +28,8 @@ from sqlalchemy.orm import Session
 from app.core.notification_categories import NotificationSourceType
 from app.domains.watchlist.models import WatchlistAlert
 from app.services import notification_service
+from app.services.alerts import manager_change, rules
 from app.services.alerts import quotes as prices
-from app.services.alerts import rules
 from app.services.alerts.business_key import rule_identity
 from app.services.alerts.settings import get_settings
 from app.services.alerts.targets import AlertTarget, collect_targets, load_holding_costs
@@ -43,9 +43,24 @@ def _empty_stats() -> dict[str, Any]:
 def refresh_alerts(db: Session, family_id: int, *, today: Optional[date] = None) -> dict[str, Any]:
     """跑一次本家庭的提醒扫描并写入站内通知，返回本次统计。
 
-    只在「有规则可比」时才查行情：家庭没有任何提醒配置（也没有开启家庭默认）
-    ⇒ 一次标的池查询就返回，不给没开提醒的用户增加任何读成本。
+    两遍扫描、同一份统计出口：
+
+    1. **行情类**（到价 / 单日涨跌 / 回撤 / 持有收益率）——一次性读行情 + 规则；
+    2. **事件类**（基金经理变更，#3982）——纯本地任期行，不外呼。
+
+    顺序不是随意：行情那遍可能因为「没规则」提前返回，事件这遍**不能跟着一起跳过**
+    ——用户只订阅了事件、没配行情规则是完全正常的配置。故两遍各自判空，最后合并统计。
     """
+    day = today or date.today()
+    stats = _refresh_quote_alerts(db, family_id, day)
+    event_created = manager_change.refresh_manager_change_alerts(db, family_id, today=day)
+    if not event_created:
+        return stats
+    return {**stats, 'created': stats['created'] + event_created, 'event_created': event_created}
+
+
+def _refresh_quote_alerts(db: Session, family_id: int, day: date) -> dict[str, Any]:
+    """行情类提醒扫描（原 `refresh_alerts` 主体，`#3982` 拆出以便与事件类分开判空）。"""
     targets = collect_targets(db, family_id)
     if not targets:
         return _empty_stats()
@@ -66,7 +81,6 @@ def refresh_alerts(db: Session, family_id: int, *, today: Optional[date] = None)
     needs_holding = any(row.alert_type in rules.HOLDING_RETURN_TYPES for row in rows)
     holding_costs = load_holding_costs(db, family_id) if needs_holding else {}
 
-    day = today or date.today()
     candidates: list[dict[str, Any]] = []
     fired: list[WatchlistAlert] = []
     state_updates: list[tuple[WatchlistAlert, Optional[float], bool]] = []

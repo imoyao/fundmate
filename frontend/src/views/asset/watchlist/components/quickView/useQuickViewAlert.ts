@@ -3,8 +3,11 @@ import { ElMessage } from "element-plus";
 import type { WatchlistItem } from "@/api/watchlist";
 import {
   applyAlertBatch,
+  getAlertEventTarget,
   getItemAlerts,
+  saveAlertEventTarget,
   type WatchlistAlertType,
+  type WatchlistEventTarget,
   type WatchlistItemAlerts
 } from "@/api/watchlistAlerts";
 import { pricePrecision } from "@/utils/pricePrecision";
@@ -137,12 +140,87 @@ export function useQuickViewAlert(
     }
   }
 
+  /**
+   * 事件提醒（#3982 基金经理变更）。
+   *
+   * 与上面那套阈值规则**各自独立**：事件没有阈值也没有窗口，所以
+   * ① 不参与 `dirty` / `save()` 的判定——否则「切了开关没点保存」会被当成
+   * 未保存的阈值改动；
+   * ② 一改即存（开关本身就是意图，不需要第二个「保存」动作）。
+   */
+  const eventTarget = ref<WatchlistEventTarget | null>(null);
+  const eventSaving = ref(false);
+
+  /**
+   * 只有「经理本人」与「基金」有事件语义：组合 / 指数没有基金经理任期可言。
+   * 判定放在这里而不是组件里，让「哪些品类该出现这个开关」只有一处。
+   */
+  const supportsEvents = computed(() =>
+    ["manager", "fund"].includes((item.value?.asset_type ?? "").toLowerCase())
+  );
+
+  const eventActive = computed(() => !!eventTarget.value?.is_active);
+
+  /** 业务键四段（与阈值规则同一份来源：自选行上的 symbol / market / venue） */
+  function eventBusinessKey() {
+    const it = item.value;
+    if (!it?.symbol) return null;
+    return {
+      symbol: it.symbol,
+      market: it.market || undefined,
+      venue: it.venue || undefined,
+      asset_type: it.asset_type || null
+    };
+  }
+
+  async function loadEvent() {
+    const key = eventBusinessKey();
+    if (!key) {
+      eventTarget.value = null;
+      return;
+    }
+    try {
+      const { data } = await getAlertEventTarget(key);
+      eventTarget.value = data;
+    } catch {
+      // 事件口径取不到不该拖垮整块提醒（阈值表单可能仍然可用）：开关置灰即可
+      eventTarget.value = null;
+    }
+  }
+
+  async function toggleEvent(active: boolean) {
+    const key = eventBusinessKey();
+    if (!key || eventSaving.value) return;
+    const before = eventActive.value;
+    eventSaving.value = true;
+    // 乐观回写让开关跟手；失败必须回滚成原值，否则界面与后端会长期不一致，
+    // 而下一次打开抽屉才「自己变回去」——那种不一致用户会当成丢配置。
+    if (eventTarget.value) eventTarget.value.is_active = active;
+    try {
+      const { data } = await saveAlertEventTarget({
+        ...key,
+        is_active: active
+      });
+      eventTarget.value = data;
+    } catch {
+      if (eventTarget.value) eventTarget.value.is_active = before;
+      ElMessage.error("提醒开关保存失败，请稍后重试");
+    } finally {
+      eventSaving.value = false;
+    }
+  }
+
   watch(
     () => item.value?.id,
     id => {
       // 「设置提醒」入口进来直接展开；其余入口保持默认收起
       expanded.value = !!id && !!autoExpand?.();
-      if (id) load(id);
+      if (id) {
+        load(id);
+        void loadEvent();
+      } else {
+        eventTarget.value = null;
+      }
     },
     { immediate: true }
   );
@@ -211,6 +289,11 @@ export function useQuickViewAlert(
     latestText,
     highText,
     summaryText,
+    eventTarget,
+    eventSaving,
+    eventActive,
+    supportsEvents,
+    toggleEvent,
     toggleExpanded,
     load,
     save
