@@ -43,6 +43,7 @@ from app.services.fund_holdings_detail import build_fund_holdings_detail
 from app.services.fund_metrics import load_nav_points
 from app.services.fund_performance import build_fund_performance
 from app.services.fund_risk_metrics import WINDOW_3Y
+from app.services.fund_scale_on_demand import maybe_trigger_scale_backfill
 from app.services.manager.manager_scale import load_scale_history
 
 DISCLAIMER = '客观参考，非投资建议'
@@ -711,7 +712,12 @@ def build_fund_diagnosis(db: Session, fund_code: str, *, today: Optional[date] =
     interval_excess = cumulative_excess_pct(nav_points, bench_points, min_points=WINDOW_3Y) if bench_points else None
 
     holding_detail = build_fund_holdings_detail(db, code, holding_top_n=None)
-    scale_surge = build_scale_surge(load_scale_history(db, code))
+    scale_points = load_scale_history(db, code)
+    # #1941（用户「覆盖面可以按你的推荐进行扩大」）：规模史不足 5 期时后台单只回补。
+    # 本请求不等待（判定纯内存 + 丢线程）；这只基金这次照旧按现有数据出结论/降级，
+    # 回补落库后下一次打开才算得出 RF2。与 fund_nav_on_demand 同一条 L3 按需取纪律。
+    maybe_trigger_scale_backfill(code, len(scale_points))
+    scale_surge = build_scale_surge(scale_points)
     return {
         'fund_code': code,
         'fund_name': fund.name,
