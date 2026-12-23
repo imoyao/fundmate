@@ -1596,7 +1596,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 调用点与 init_db 函数体一行没动，不是新增职责。
     # 2026-12-17 黑马候选表健康度迁移挂接（+3 行：import、调用、注释）。
     # 2026-12-18 ETF 批量入库：import + 调用 index_valuations 补列迁移，958→962。
-    "backend/app/core/database.py": {'lines': 962, 'max_func': 107, 'max_cc': 14},
+    "backend/app/core/database.py": {'lines': 962, 'max_func': 106, 'max_cc': 14},
     "backend/app/core/migrations_agent.py": {'lines': 89, 'max_func': 26, 'max_cc': 9},
     # 2026-12-19 #3760 轮次消息 id 回填：migrations_agent.py 冻结在 89 行，
     # 独立成模块（同 migrations_agent.py 自己的理由）；实测 {91, 21, 6}。
