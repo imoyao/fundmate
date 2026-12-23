@@ -52,6 +52,23 @@ class WatchlistItem(Base, PrimaryKeyMixin, TimestampMixin, FamilyScopedMixin):
     # （清仓周期快照只在真清仓后才有一行，观察中/持仓中的标的也需要复盘节奏）。
     next_review_date = Column(Date, comment='下次复盘提醒日期（用户可设置）')
     source_cycle_id = Column(Integer, comment='关联的清仓周期ID')
+    # ── 外部来源同步 provenance（自选同步 S1）：没有这几列就无法区分「我手加的」
+    # 与「从平台同步来的」，也做不了「解除同步（只停止跟随、不删数据）」。──
+    source = Column(
+        String(40),
+        nullable=False,
+        default='manual',
+        server_default='manual',
+        comment='来源：manual / mcp:qieman / connector:ttfund',
+    )
+    sync_state = Column(
+        String(20),
+        nullable=True,
+        comment='同步状态：active（跟随上游）/ detached（已解除，数据保留、不再改动）；手工条目录空',
+    )
+    external_code = Column(String(50), comment='上游原生码（且慢 ZH…/SI…、天天自选 code）')
+    synced_at = Column(DateTime, comment='最近一次从上游同步到本行的时间')
+    detached_at = Column(DateTime, comment='解除同步的时间（数据保留，仅停止跟随）')
     is_pinned = Column(Boolean, default=False, comment='是否置顶')
     pinned_at = Column(DateTime, comment='置顶时间')
     add_reason = Column(String(500), comment='添加自选时的关注理由')
