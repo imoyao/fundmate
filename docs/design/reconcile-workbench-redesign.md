@@ -394,7 +394,10 @@ PageHeaderBar（.workbench-head / __title / __subtitle 锚点，AI 识别 + 重�
 
 - 域 A~G 从**导航维度**降为队列卡上的「来源」小标签；`?domain=A…G` 仍可入站直达，
   页面据此选中任务卡并展开处理区（即使该类 0 条也显示空态）。
-- 页内切任务 / 切筛选**不写回 URL**、**不重挂载**（`.workbench-head` 探针仍存活）。
+- 页内切任务 / 切筛选**不重挂载**（`.workbench-head` 探针仍存活）；**2026-12-23（#3866）起**
+  选中项与筛选写进地址栏，但走 `history.replaceState`（不走 `router.replace`）——
+  写 query 若走 router 会因 `:key="fullPath"` 整页重建（#2706），详见
+  `utils/workbenchQuery.ts` 顶部注释与 `workbenchQuery.spec.ts` 的源码契约判据。
 - 写路径零重写：归因覆盖、删除重复交易、补全 / 回补 / 撤销全部沿用既有弹窗与端点；
   新增的批量能力只用后端已有的 `transaction_ids` 数组与 `log_id` 撤销。
 
