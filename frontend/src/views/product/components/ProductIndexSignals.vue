@@ -128,27 +128,27 @@ watch(() => props.symbol, load, { immediate: true });
         </p>
 
         <template v-else-if="dca">
-          <table class="idx-signals__table">
+          <table class="detail-table idx-signals__table">
             <thead>
               <tr>
                 <th />
-                <th class="idx-signals__num">投入</th>
-                <th class="idx-signals__num">期末</th>
-                <th class="idx-signals__num">收益</th>
+                <th class="detail-table__num">投入</th>
+                <th class="detail-table__num">期末</th>
+                <th class="detail-table__num">收益</th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <td class="idx-signals__label">每月定额</td>
-                <td class="idx-signals__num">{{ dca.flat.investedText }}</td>
-                <td class="idx-signals__num">{{ dca.flat.finalText }}</td>
-                <td class="idx-signals__num">{{ dca.flat.returnText }}</td>
+                <td class="detail-table__num">{{ dca.flat.investedText }}</td>
+                <td class="detail-table__num">{{ dca.flat.finalText }}</td>
+                <td class="detail-table__num">{{ dca.flat.returnText }}</td>
               </tr>
               <tr>
                 <td class="idx-signals__label">分位分档</td>
-                <td class="idx-signals__num">{{ dca.tiered.investedText }}</td>
-                <td class="idx-signals__num">{{ dca.tiered.finalText }}</td>
-                <td class="idx-signals__num">{{ dca.tiered.returnText }}</td>
+                <td class="detail-table__num">{{ dca.tiered.investedText }}</td>
+                <td class="detail-table__num">{{ dca.tiered.finalText }}</td>
+                <td class="detail-table__num">{{ dca.tiered.returnText }}</td>
               </tr>
             </tbody>
           </table>
@@ -217,31 +217,8 @@ watch(() => props.symbol, load, { immediate: true });
   gap: var(--space-2);
 }
 
-.idx-signals__table {
-  width: 100%;
-  font-size: var(--text-label);
-  border-collapse: collapse;
-}
-
-.idx-signals__table th,
-.idx-signals__table td {
-  padding: var(--space-1) var(--space-2);
-  text-align: left;
-  border-top: 1px solid var(--border-subtle);
-}
-
-.idx-signals__table thead th {
-  font-weight: 400;
-  color: var(--text-tertiary-ink);
-  border-top: none;
-}
-
-.idx-signals__num {
-  font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
-  text-align: right;
-}
-
+/* 表格口径统一走 `style/_detail-table.scss`（源 CNB #553）：不在组件里
+   再抄一份 width/border-collapse/padding 三件套，数字列右对齐只用 `.detail-table__num`。 */
 .idx-signals__label {
   color: var(--text-secondary);
 }
