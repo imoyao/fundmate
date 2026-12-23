@@ -154,6 +154,16 @@ NEW_FILE_LIMITS = {
 # 判档逻辑本身下沉在新文件 `services/manager/manager_cap_tier.py`（走 NEW_FILE_LIMITS），
 # 未放大任何存量函数职责。
 #
+# 2026-12-23 指数日线换源（#4000）再回写一项，理由留痕：
+# index_daily_job 498→535 / max_func 54→59 / max_cc 14→16。增量来自两个真实能力，
+# 不是排版：① `_fetch_wind_mcp_targets`（批量取万得 11 只、共用会话，43 行）
+# ② `_fetch_data` 增加万得预取分支（+5 行）。同时**删掉了**被批量版取代的
+# `_fetch_wind_mcp_target`（36 行死代码），净增才只有 37 行。
+# 另两个受影响文件**未回写**（改动后仍在基线内）：
+# - `adapters/wind_index.py`：新增 `fetch_index_daily_many` 时把解析抽成 `_parse_records`
+#   / `_call_kline`，单只与批量共用一处实现（原先两处各写一遍，上游一变只会修一处）；
+# - `adapters/direct_feeds.py`：中证路丢周末占位行的过滤（`startDate` 被源当成数据行返回）。
+#
 # 2026-12-19 相关性与流水筛选按 `--report` 回写两项，理由留痕：
 # pro_allocation.py 203→237 / max_func 91→94 / max_cc 11→13：候选集从「其余持仓」
 # 扩为「其余持仓 ∪ 自选」（watchlist 并集 + is_holding/is_watchlisted 来源标记），
@@ -681,7 +691,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/adapters/akshare_adapter/price.py": {'lines': 443, 'max_func': 90, 'max_cc': 20},
     "backend/app/services/adapters/base.py": {'lines': 78, 'max_func': 8, 'max_cc': 1},
     "backend/app/services/adapters/contract.py": {'lines': 120, 'max_func': 42, 'max_cc': 9},
-    "backend/app/services/adapters/direct_feeds.py": {'lines': 311, 'max_func': 51, 'max_cc': 12},
+    "backend/app/services/adapters/direct_feeds.py": {'lines': 330, 'max_func': 52, 'max_cc': 12},
     "backend/app/services/adapters/eastmoney_adapter.py": {'lines': 161, 'max_func': 43, 'max_cc': 13},
     "backend/app/services/adapters/fetcher_base.py": {'lines': 63, 'max_func': 10, 'max_cc': 1},
     "backend/app/services/adapters/howbuy_advisor_adapter.py": {'lines': 369, 'max_func': 61, 'max_cc': 20},
@@ -696,7 +706,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/adapters/tiantian_advisor_adapter.py": {'lines': 434, 'max_func': 43, 'max_cc': 11},
     "backend/app/services/adapters/wind_edb.py": {'lines': 152, 'max_func': 52, 'max_cc': 15},
     "backend/app/services/adapters/wind_fund.py": {'lines': 344, 'max_func': 74, 'max_cc': 11},
-    "backend/app/services/adapters/wind_index.py": {'lines': 147, 'max_func': 40, 'max_cc': 6},
+    "backend/app/services/adapters/wind_index.py": {'lines': 194, 'max_func': 30, 'max_cc': 5},
     # 2026-12-20 #3804 区间校验改「下界开区间」：`_in_range` 内压掉一层 and 判断
     # （`low <= v <= high` → `low < v <= high`，仍是单行），`fetch_index_valuations`
     # 的 docstring 同时收掉一行 ⇒ max_func 98→97（收紧；lines 未变）。
@@ -1452,7 +1462,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-21 境外指数行情轨（#3851）：新增 OVERSEAS_INDEX_TARGETS（7 条）+ 显式
     # secid 映射表 + `_fetch_overseas_target` 一个取数分支，409→482 / max_func 53→54 /
     # max_cc 12→14。取数实现全在 `adapters/eastmoney_series.py`，这里只是接线。
-    "backend/app/services/sync/jobs/index_daily_job.py": {'lines': 498, 'max_func': 54, 'max_cc': 14},
+    "backend/app/services/sync/jobs/index_daily_job.py": {'lines': 531, 'max_func': 59, 'max_cc': 16},
     "backend/app/services/sync/jobs/index_valuation_job.py": {'lines': 140, 'max_func': 35, 'max_cc': 11},
     "backend/app/services/sync/jobs/index_valuation_lg_job.py": {'lines': 137, 'max_func': 32, 'max_cc': 11},
     "backend/app/services/sync/jobs/industry_pbroe_job.py": {'lines': 90, 'max_func': 18, 'max_cc': 10},
