@@ -149,7 +149,11 @@ type EndpointCase = {
  * 约 12s，全局 10s 会在取到数据前掐断）。写在这里是为了让「调用形状变了」必须显式改
  * 这份契约，而不是被 `toHaveBeenCalledWith` 的宽松匹配静默放过。
  */
-const call = (url: string, params?: unknown, config?: unknown): unknown[] =>
+const call = (
+  url: string,
+  params?: unknown,
+  config?: Record<string, unknown>
+): unknown[] =>
   params === undefined
     ? ["get", url]
     : ["get", url, config === undefined ? { params } : { params, ...config }];
