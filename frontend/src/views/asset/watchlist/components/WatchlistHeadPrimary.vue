@@ -4,6 +4,7 @@
    （与 WatchlistFilterBar 同模式） */
 import { computed } from "vue";
 import { IconifyIconOffline } from "@/components/ReIcon";
+import WatchlistHeadActions from "./WatchlistHeadActions.vue";
 import SearchInput from "@/components/SearchInput/index.vue";
 import type { useWatchlistGroups } from "@/composables/useWatchlistGroups";
 import type { useWatchlistToolbar } from "@/composables/useWatchlistToolbar";
@@ -33,6 +34,8 @@ const emit = defineEmits<{
   (e: "open-alert-center"): void;
   /** 记一笔：转发到页面 → emitter → layout 打开记账抽屉（#3869） */
   (e: "open-quick-entry"): void;
+  /** 自选同步写入成功 → 页面刷新列表 */
+  (e: "sync-applied"): void;
 }>();
 
 // 状态注入模式：toolbar 内部 ref 经 computed get/set 桥接双向绑定（v-model）
@@ -115,97 +118,16 @@ const batchMoveGroupId = computed({
         />
       </div>
       <div class="head-primary__actions">
-        <!-- 快捷工具图标组（原 WatchlistFilterBar #actions，2026-09-05 上移本行）：
-             刷新 / 导出 / AI 导入 / 自选体检 / 实时估值开关。实时开启态品牌色高亮见 .icon-tool-btn.is-active -->
-        <div v-if="!toolbar.batchMode.value" class="header-actions">
-          <el-tooltip content="刷新" placement="bottom">
-            <el-button
-              circle
-              class="icon-tool-btn"
-              aria-label="刷新"
-              @click="data.fetchData()"
-            >
-              <IconifyIconOffline icon="ep:refresh" />
-            </el-button>
-          </el-tooltip>
-
-          <el-tooltip content="导出" placement="bottom">
-            <el-button
-              circle
-              class="icon-tool-btn"
-              aria-label="导出"
-              @click="data.exportData"
-            >
-              <IconifyIconOffline icon="ep:download" />
-            </el-button>
-          </el-tooltip>
-
-          <el-tooltip content="AI 导入" placement="bottom">
-            <el-button
-              circle
-              class="icon-tool-btn"
-              aria-label="AI 导入"
-              @click="toolbar.openOcrDialog"
-            >
-              <IconifyIconOffline icon="ep:magic-stick" />
-            </el-button>
-          </el-tooltip>
-
-          <!-- 自选体检入口（2026-12-17 重构）：从下拉事实卡迁到图标区，一点直达深度页 -->
-          <el-tooltip content="自选体检" placement="bottom">
-            <el-button
-              circle
-              class="icon-tool-btn"
-              aria-label="自选体检"
-              @click="emit('open-checkup')"
-            >
-              <IconifyIconOffline icon="ep:data-analysis" />
-            </el-button>
-          </el-tooltip>
-
-          <!-- 实时估值开关：开启 = 品牌色高亮（tooltip「关闭实时估值」），关闭 = 中性弱化 -->
-          <el-tooltip :content="toggleBtnText" placement="bottom">
-            <el-button
-              circle
-              class="icon-tool-btn"
-              :aria-label="toggleBtnText"
-              :class="{ 'is-active': toggleBtnText.includes('关闭') }"
-              @click="emit('toggle-realtime')"
-            >
-              <IconifyIconOffline icon="ep:lightning" />
-            </el-button>
-          </el-tooltip>
-        </div>
-        <!-- 图标组与核心操作之间的细分隔线（design.md 卡片内分割线） -->
-        <div class="head-divider" aria-hidden="true" />
-        <!-- 提醒中心（CNB #1684）：带文字次级按钮，与「管理」同型（plain/32px） -->
-        <el-button
-          plain
-          class="head-secondary-btn"
-          aria-label="提醒中心"
-          @click="emit('open-alert-center')"
-        >
-          <IconifyIconOffline icon="ep:bell" class="mr-1" />
-          提醒中心
-        </el-button>
-        <!-- 记一笔（#3869）：隐藏 FAB 页的常驻入口，复用次级按钮样式，走 emitter 与 N 快捷键同源 -->
-        <el-button
-          plain
-          class="head-secondary-btn"
-          aria-label="记一笔"
-          @click="emit('open-quick-entry')"
-        >
-          <IconifyIconOffline icon="ep:edit-pen" class="mr-1" />
-          记一笔
-        </el-button>
-        <el-button
-          plain
-          class="head-secondary-btn"
-          @click="toolbar.openSettingsDrawer"
-        >
-          <IconifyIconOffline icon="ep:setting" class="mr-1" />
-          管理
-        </el-button>
+        <WatchlistHeadActions
+          :toolbar="toolbar"
+          :data="data"
+          :toggle-btn-text="toggleBtnText"
+          @toggle-realtime="emit('toggle-realtime')"
+          @open-checkup="emit('open-checkup')"
+          @open-alert-center="emit('open-alert-center')"
+          @open-quick-entry="emit('open-quick-entry')"
+          @sync-applied="emit('sync-applied')"
+        />
         <el-button type="primary" @click="toolbar.openAddDialog">
           <IconifyIconOffline icon="ep:plus" class="mr-1" />
           添加自选
