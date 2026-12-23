@@ -54,6 +54,7 @@ from app.services.manager.manager_cap_tier import (
 from app.services.manager.manager_cap_tier import (
     build_fund_cap_tier,
 )
+from app.services.manager.manager_conclusion import build_conclusion
 from app.services.manager.manager_representative import select_representative_candidate
 from app.services.manager.manager_returns import (
     MIN_SAMPLE_DAYS,
@@ -352,6 +353,7 @@ def _quadrant_block(fund_returns: Dict[date, float], factor_returns: Dict[str, D
         'available': True,
         'total_months': result.total_months,
         'unclassified_months': result.unclassified_months,
+        'current_key': result.current_key,
         'cells': [
             {
                 'key': c.key,
@@ -424,6 +426,25 @@ def _drawdown_block(points: Sequence[Tuple[date, Any]]) -> Dict[str, Any]:
     }
 
 
+def _conclusion_block(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """结论层：四条判据 → 三档跟踪强度（规则表见 `manager_conclusion`）。
+
+    只做序列化，判定全在纯函数模块里——结论的每一条都必须能回溯到具体判据，
+    在这里写 if/else 就等于把判据藏进视图层，事后没人能复核。
+    """
+    result = build_conclusion(payload)
+    return {
+        'tier': result.tier,
+        'label': result.label,
+        'summary': result.summary,
+        'satisfied': result.satisfied,
+        'available_count': result.available_count,
+        'total_count': result.total_count,
+        'coverage_note': result.coverage_note,
+        'rules': result.rules,
+    }
+
+
 #: 相关矩阵最多算多少只（N² 对；20 只 = 190 对，再多图也读不动）
 MAX_CORR_FUNDS = 20
 
@@ -457,7 +478,7 @@ def _assemble(
         row = db.query(Fund.name).filter(Fund.fund_code == inputs.subject_fund_code).first()
         fund_name = row[0] if row else None
 
-    return {
+    payload: Dict[str, Any] = {
         'mgr_code': manager.mgr_code,
         'name': manager.name,
         'company': getattr(getattr(manager, 'company', None), 'name', None),
@@ -481,6 +502,10 @@ def _assemble(
             'value': LEG_VALUE,
         },
     }
+    # 结论层**最后**装配：它消费上面各块的结果，而不是把指标再算一遍。
+    # 「再算一遍」是这类代码最常见的分叉源——两处口径迟早对不上。
+    payload['conclusion'] = _conclusion_block(payload)
+    return payload
 
 
 def build_manager_deep_analysis(

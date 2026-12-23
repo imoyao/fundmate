@@ -520,6 +520,34 @@ export interface ManagerDrawdownBlock {
   reason?: string;
 }
 
+/** 单条判据（结论层规则表的一行） */
+export interface ManagerConclusionRule {
+  key: string;
+  label: string;
+  /** false = 该判据的数据还没接入；此时 `passed` 必为 null（不是 false） */
+  available: boolean;
+  passed: boolean | null;
+  /** 判据原文（阈值 + 口径） */
+  criterion: string;
+  /** 实测值文案，如「t=0.94」 */
+  observed: string | null;
+  /** 不可用的原因（为什么没数据，不是不满足） */
+  reason: string | null;
+}
+
+/** 结论层：三档跟踪强度（不含买卖动作词） */
+export interface ManagerConclusionBlock {
+  tier: "watch" | "observe" | "skip" | null;
+  label: string | null;
+  /** 一句话结论（档位 + 最紧的约束） */
+  summary: string;
+  satisfied: number;
+  available_count: number;
+  total_count: number;
+  coverage_note: string;
+  rules: ManagerConclusionRule[];
+}
+
 /** 经理深度分析聚合结果（`GET /api/products/manager-deep-analysis/`） */
 export interface ManagerDeepAnalysisResult {
   mgr_code: string;
@@ -539,6 +567,7 @@ export interface ManagerDeepAnalysisResult {
   quadrants: ManagerQuadrantBlock;
   correlation: ManagerCorrelationBlock;
   drawdown: ManagerDrawdownBlock;
+  conclusion: ManagerConclusionBlock;
   factor_codes: Record<string, string>;
   /** 命中输入指纹缓存（同一份数据不重复算） */
   cached: boolean;

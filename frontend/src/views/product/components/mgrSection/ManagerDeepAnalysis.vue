@@ -11,6 +11,7 @@ import {
   type ProPanelFailure
 } from "../proEntitlement";
 import { suggestionText, tierLabel, tierSourceLabel } from "./deepModel";
+import DeepConclusion from "./deep/DeepConclusion.vue";
 import DeepCorrelation from "./deep/DeepCorrelation.vue";
 import DeepDrawdown from "./deep/DeepDrawdown.vue";
 import DeepFactor from "./deep/DeepFactor.vue";
@@ -107,6 +108,10 @@ const windowText = computed(() => {
           数据截至 {{ data.as_of }}
         </span>
       </div>
+
+      <!-- 结论带放最上面：四张图没有收敛点，用户读完不知道自己该干什么；
+           但每句话都必须能回溯到下面的判据，不是凭感觉的评价 -->
+      <DeepConclusion :block="data.conclusion" />
 
       <section class="mda__tier-block">
         <h4 class="mda__title">市值档</h4>

@@ -221,6 +221,10 @@ class QuadrantResult:
     total_months: int = 0
     #: 未归入任何象限的月数（因子缺数据），不为 0 时必须展示
     unclassified_months: int = 0
+    #: **最近一个可归类月份**所属象限。结论层要问「当下是什么环境」，
+    #: 而 `cells` 是聚合结果、看不出"现在在哪一格"——由这里显式给出，
+    #: 免得调用方自己去拼（拼法一多就会出现两套口径）。
+    current_key: Optional[str] = None
     basis: str = '按自然月：风格腿涨幅定成长/价值，小盘腿涨幅定大/小盘'
 
 
@@ -273,13 +277,16 @@ def quadrant_matrix(
     buckets: Dict[str, List[float]] = {k: [] for k in QUADRANT_ORDER}
     unclassified = 0
     total = 0
-    for month, f in fund_m.items():
+    current_key: Optional[str] = None
+    for month in sorted(fund_m):
+        f = fund_m[month]
         m_ret, s_ret, z_ret = mkt_m.get(month), style_m.get(month), size_m.get(month)
         if m_ret is None or s_ret is None or z_ret is None:
             unclassified += 1
             continue
         total += 1
-        buckets[_classify(s_ret, z_ret)].append(f - m_ret)
+        current_key = _classify(s_ret, z_ret)
+        buckets[current_key].append(f - m_ret)
 
     cells: List[QuadrantCell] = []
     for key in QUADRANT_ORDER:
@@ -299,7 +306,12 @@ def quadrant_matrix(
             )
         )
 
-    return QuadrantResult(cells=cells, total_months=total, unclassified_months=unclassified)
+    return QuadrantResult(
+        cells=cells,
+        total_months=total,
+        unclassified_months=unclassified,
+        current_key=current_key,
+    )
 
 
 __all__ = [
