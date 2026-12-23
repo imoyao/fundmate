@@ -197,10 +197,10 @@ async function submitDetach() {
   <el-dialog
     v-model="importVisible"
     :title="`从${providerLabel}导入自选`"
-    width="520px"
+    width="var(--dialog-width-form)"
     append-to-body
   >
-    <div v-if="loading" class="sync-hint">正在读取上游关注列表…</div>
+    <div v-if="loading" class="sync-hint text-xs">正在读取上游关注列表…</div>
 
     <el-alert
       v-else-if="errorMsg"
@@ -211,7 +211,7 @@ async function submitDetach() {
     />
 
     <template v-else-if="preview">
-      <p class="sync-hint">
+      <p class="sync-hint text-xs">
         上游 {{ preview.upstream_total }} 条 · 已在自选
         {{ preview.upstream_total - preview.would_add }} 条
       </p>
@@ -254,7 +254,7 @@ async function submitDetach() {
             class="sync-row"
           >
             <span class="sync-row__name">{{ item.name || item.code }}</span>
-            <span class="sync-row__meta">
+            <span class="sync-row__meta text-xs">
               {{ item.asset_type === "portfolio" ? "组合" : "基金" }}
               <template v-if="item.exists"> · 已在自选</template>
             </span>
@@ -284,10 +284,10 @@ async function submitDetach() {
   <el-dialog
     v-model="detachVisible"
     :title="`解除与${providerLabel}的同步`"
-    width="460px"
+    width="var(--dialog-width-confirm)"
     append-to-body
   >
-    <p class="sync-hint">
+    <p class="sync-hint text-xs">
       解除后已同步过来的自选仍会保留，只是不再跟随{{ providerLabel }}更新。
     </p>
     <el-checkbox v-model="purgeOnDetach">
@@ -306,26 +306,29 @@ async function submitDetach() {
 <style scoped>
 .sync-hint {
   margin: 0 0 8px;
-  font-size: 12px;
   color: var(--text-secondary);
 }
+
 .sync-select-all {
   margin-bottom: 4px;
 }
+
 .sync-list {
   display: block;
 }
+
 .sync-row {
   display: flex;
-  height: 30px;
   align-items: center;
+  height: 30px;
 }
+
 .sync-row__name {
   color: var(--text-primary);
 }
+
 .sync-row__meta {
   margin-left: 8px;
-  font-size: 12px;
   color: var(--text-secondary);
 }
 </style>
