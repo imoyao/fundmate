@@ -1,0 +1,506 @@
+# -*- coding: utf-8 -*-
+"""经理深度分析聚合（S3）：一次返回四块派生结果，带输入指纹缓存。
+
+## 为什么是「一个端点 + 五块数据」而不是五个端点
+
+打开经理页要同时看：市值档 / 超额归因 / 风格象限 / 多基金相关性 / 回撤锚点。
+拆成五个端点就是五次往返，而它们**共用同一批输入**（同一只标的的净值 + 同一窗口的
+四条指数腿）。共用输入的东西拆开请求，必然出现「五块数据来自五个不同截止日」——
+页面上各说各话，且用户看不出哪块先算的。
+
+## 为什么全部读本地库、请求链路里不跨网络
+
+`architecture.md` 硬规则：请求级事务跨网络调用会占满写锁（同请求另一域写同库必 locked）。
+本模块只读 `daily_worth` / `index_daily` / `fund_holdings`，任何上游缺数据一律
+**诚实降级并给 reason**，不在请求里现拉。需要补数据是采集链路的事（S1 的
+`switch_index_daily_source_to_wind.py` / `index_daily_job`）。
+
+## 缓存的唯一键为什么含 fingerprint
+
+见 `ManagerAnalysisCache` 的模型 docstring：本表存的是**算出来的**值，口径一改旧值
+就不是「旧」而是「错」。fingerprint = 算法版本 + 标的 + 窗口 + **各数据源最新日期**，
+四要素任一变化即 miss。
+
+## 数据可信度优先于「凑满四张图」
+
+每块独立降级：某只基金净值不足 `MIN_REGRESSION_DAYS` 就只出回撤、不出回归；
+指数腿缺一条就整块回归不出（少一条腿的回归系数没有解释力）。
+`blocks[].reason` 是给人看的，缺块比错块便宜得多。
+"""
+
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import date, timedelta
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from sqlalchemy.orm import Session
+
+from app.core.time_utils import now_shanghai
+from app.domains.funds.models import Fund, Manager, ManagerAnalysisCache
+from app.domains.indices.models import IndexDaily
+from app.services.manager.manager_attribution import (
+    FACTOR_MARKET,
+    FACTOR_SIZE,
+    FACTOR_STYLE,
+    STYLE_DIV_DRIFT_ANNUAL,
+    build_factor_legs,
+    factor_regression,
+    quadrant_matrix,
+)
+from app.services.manager.manager_cap_tier import (
+    CALIBER_VERSION as CAP_TIER_VERSION,
+)
+from app.services.manager.manager_cap_tier import (
+    build_fund_cap_tier,
+)
+from app.services.manager.manager_representative import select_representative_candidate
+from app.services.manager.manager_returns import (
+    MIN_SAMPLE_DAYS,
+    build_return_series,
+    correlation_matrix,
+    deep_drawdown_anchor,
+    drawdown_stat,
+)
+
+#: 算法版本：任何口径变化（窗口、因子构造、阈值）都必须 bump —— 否则旧缓存会冒充新值
+ALGO_VERSION = 'v1'
+
+#: 回归与象限窗口（自然年）
+WINDOW_YEARS = 3
+#: 相关矩阵默认窗口（自然日）；另一档「任职以来」由调用方显式要求
+CORR_WINDOW_DAYS = 365
+#: 深跌锚点阈值（郑希那份报告用的 −35%）
+DEEP_DD_THRESHOLD = -0.35
+
+#: 因子腿默认指数（2026-12-23 定稿，全部 `price_mode='raw'`）：
+#: 市场=偏股混合型基金指数（同类的平均，比合同基准更能说明真实能力）、
+#: 小盘=万得微盘股、成长价值=大盘成长−大盘价值（**市值中性**，见 manager_attribution 注释）。
+BENCH_MARKET = '885001.WI'
+LEG_SMALL = '8841431.WI'
+LEG_GROWTH = '399372.SZ'
+LEG_VALUE = '399373.SZ'
+FACTOR_INDEX_CODES: Tuple[str, ...] = (BENCH_MARKET, LEG_SMALL, LEG_GROWTH, LEG_VALUE)
+
+
+@dataclass(frozen=True)
+class AnalysisInputs:
+    """一次分析的全部输入标识，也是 fingerprint 的原料。"""
+
+    mgr_code: str
+    subject_fund_code: Optional[str]
+    window_start: date
+    window_end: date
+    #: 各数据源最新日期（code → ISO 日期）；缺源为 None
+    marks: Dict[str, Optional[str]]
+
+
+def _sha(payload: Any) -> str:
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode('utf-8')).hexdigest()
+
+
+def build_fingerprint(inputs: AnalysisInputs) -> str:
+    """输入指纹。**四要素缺一不可**（见模块 docstring）。
+
+    刻意把 `marks` 逐源写进指纹而不是只取最小值：只取最小值时，某条源前进但没成为
+    新的最小值的那些天不会触发重算，而它恰恰会让回归系数变一点。
+    """
+    return _sha(
+        {
+            'algo': ALGO_VERSION,
+            'cap_tier_algo': CAP_TIER_VERSION,
+            'mgr': inputs.mgr_code,
+            'subject': inputs.subject_fund_code,
+            'window': [inputs.window_start.isoformat(), inputs.window_end.isoformat()],
+            'marks': inputs.marks,
+        }
+    )
+
+
+def _resolve_manager(db: Session, mgr_code: str) -> Optional[Manager]:
+    code = (mgr_code or '').strip().lower()
+    if not code:
+        return None
+    return db.query(Manager).filter(Manager.mgr_code == code).first()
+
+
+def _manager_fund_codes(db: Session, manager: Manager) -> List[str]:
+    """在管 + 曾管的全部基金代码（走 `managers.funds` 关联，不自己拼表名）。
+
+    为什么含已卸任：相关性那张图要看「同一经理名下几只是不是同一只基金」，
+    刚卸任的那只恰恰是最有信息量的一条（用户手上可能还拿着）。
+    """
+    return sorted({f.fund_code for f in (manager.funds or []) if f and f.fund_code})
+
+
+def _pick_subject(db: Session, mgr_id: int, fund_codes: Sequence[str], since: date) -> Optional[str]:
+    """挑主标的：**优先代表作**，取不到再退「窗口内净值点数最多的基金」。
+
+    为什么允许退：代表作按「在任满 1 年 + 任期年化」选，不代表它在库里有净值序列；
+    硬绑代表作会让一批经理整块分析空白。退化时由 `subject.is_representative=False`
+    如实告知——「这不是代表作」是用户有权知道的事实。
+    """
+    candidate = select_representative_candidate(db, mgr_id)
+    if candidate and candidate.get('fund_code') in fund_codes:
+        return candidate['fund_code']
+    best: Optional[Tuple[int, str]] = None
+    for code in fund_codes:
+        count = _nav_count(db, code, since)
+        if count and (best is None or count > best[0]):
+            best = (count, code)
+    return best[1] if best else None
+
+
+def _nav_count(db: Session, fund_code: str, since: date) -> int:
+    from app.domains.funds.models import DailyWorth  # noqa: PLC0415 - 局部导入避免顶部堆砌
+
+    return db.query(DailyWorth.id).filter(DailyWorth.fund_code == fund_code, DailyWorth.date >= since).count()
+
+
+def _load_nav_points(db: Session, fund_code: str, since: date) -> List[Tuple[date, Any]]:
+    """`[(date, acc_nav or unit_nav)]` 升序。口径与 `fund_metrics.load_nav_points` 一致：
+    **累计净值优先**——单位净值在分红除权日会造出假负收益（见 `manager_returns` 注释）。
+    """
+    from app.domains.funds.models import DailyWorth  # noqa: PLC0415
+
+    rows = (
+        db.query(DailyWorth.date, DailyWorth.acc_nav, DailyWorth.unit_nav)
+        .filter(DailyWorth.fund_code == fund_code, DailyWorth.date >= since)
+        .order_by(DailyWorth.date)
+        .all()
+    )
+    return [(d, acc if acc is not None else unit) for d, acc, unit in rows]
+
+
+def _load_index_points(db: Session, index_code: str, since: date) -> List[Tuple[date, Any]]:
+    rows = (
+        db.query(IndexDaily.trade_date, IndexDaily.close)
+        .filter(IndexDaily.index_code == index_code, IndexDaily.trade_date >= since)
+        .order_by(IndexDaily.trade_date)
+        .all()
+    )
+    return [(d, close) for d, close in rows if close is not None]
+
+
+def _latest_mark(db: Session, table: str, code: str, code_column) -> Optional[str]:
+    """某数据源该标的的最新日期（ISO）；无数据返回 None。
+
+    `table` 只用白名单二选一（`daily_worth` / `index_daily`）——把表名参数化就要防注入，
+    而这里恰好只有两条固定链路，写死比加一层校验干净。
+    """
+    if table == 'index_daily':
+        row = (
+            db.query(IndexDaily.trade_date)
+            .filter(IndexDaily.index_code == code)
+            .order_by(IndexDaily.trade_date.desc())
+            .first()
+        )
+    else:
+        from app.domains.funds.models import DailyWorth  # noqa: PLC0415
+
+        row = db.query(DailyWorth.date).filter(DailyWorth.fund_code == code).order_by(DailyWorth.date.desc()).first()
+    if not row or row[0] is None:
+        return None
+    value = row[0]
+    return value.isoformat() if hasattr(value, 'isoformat') else str(value)[:10]
+
+
+def _collect_inputs(db: Session, manager: Manager) -> AnalysisInputs:
+    fund_codes = _manager_fund_codes(db, manager)
+    window_end = date.today()
+    window_start = date(window_end.year - WINDOW_YEARS, window_end.month, window_end.day)
+    subject = _pick_subject(db, manager.id, fund_codes, window_start)
+    marks: Dict[str, Optional[str]] = {}
+    for code in FACTOR_INDEX_CODES:
+        marks[code] = _latest_mark(db, 'index_daily', code, None)
+    marks[subject or ''] = _latest_mark(db, 'daily_worth', subject, None) if subject else None
+    return AnalysisInputs(
+        mgr_code=manager.mgr_code,
+        subject_fund_code=subject,
+        window_start=window_start,
+        window_end=window_end,
+        marks=marks,
+    )
+
+
+# ── 四块计算 ──
+
+
+def _cap_tier_block(db: Session, subject: Optional[str], is_representative: bool) -> Dict[str, Any]:
+    if not subject:
+        return {'available': False, 'reason': '无可分析的在管基金'}
+    result = build_fund_cap_tier(db, subject)
+    if result is None:
+        return {'available': False, 'reason': '该基金无持仓披露，无法判定市值档'}
+    return {
+        'available': result.tier is not None,
+        'tier': result.tier,
+        'shares': {k: round(v, 2) for k, v in result.shares.items()},
+        'micro_purity': None if result.micro_purity is None else round(result.micro_purity, 2),
+        'a_share_pct': round(result.a_share_pct, 2),
+        'non_a_pct': round(result.non_a_pct, 2),
+        'unmatched_pct': round(result.unmatched_pct, 2),
+        'reason': result.reason,
+        'basis': f'{result.basis}（{result.caliber}）',
+        'is_representative': is_representative,
+    }
+
+
+def _attribution_block(
+    fund_returns: Dict[date, float], factor_returns: Dict[str, Dict[date, float]], dropped: int
+) -> Dict[str, Any]:
+    if len(fund_returns) < 30:
+        return {'available': False, 'reason': f'窗口内净值点不足（{len(fund_returns)} 个）'}
+    legs = build_factor_legs(
+        factor_returns.get(BENCH_MARKET, {}),
+        factor_returns.get(LEG_GROWTH, {}),
+        factor_returns.get(LEG_VALUE, {}),
+        factor_returns.get(LEG_SMALL, {}),
+    )
+    if not all(legs.get(k) for k in (FACTOR_MARKET, FACTOR_SIZE, FACTOR_STYLE)):
+        return {'available': False, 'reason': '因子腿不完整（指数序列缺失），三因子回归不出'}
+    reg = factor_regression(fund_returns, legs)
+    if reg.alpha_annual is None:
+        return {'available': False, 'reason': f'回归样本不足（n={reg.n}，自由度不够）'}
+    return {
+        'available': True,
+        'alpha_annual': round(reg.alpha_annual * 100, 2),
+        'alpha_t': None if reg.alpha_t is None else round(reg.alpha_t, 2),
+        'significant': reg.significant,
+        'betas': {k: round(v, 3) for k, v in reg.betas.items()},
+        't_stats': {k: round(v, 2) for k, v in reg.t_stats.items()},
+        'r2': None if reg.r2 is None else round(reg.r2, 4),
+        'n': reg.n,
+        'sample_short': reg.sample_short,
+        'dropped_points': dropped,
+        'style_div_drift_annual': STYLE_DIV_DRIFT_ANNUAL,
+        'basis': reg.basis,
+    }
+
+
+def _quadrant_block(fund_returns: Dict[date, float], factor_returns: Dict[str, Dict[date, float]]) -> Dict[str, Any]:
+    legs = build_factor_legs(
+        factor_returns.get(BENCH_MARKET, {}),
+        factor_returns.get(LEG_GROWTH, {}),
+        factor_returns.get(LEG_VALUE, {}),
+        factor_returns.get(LEG_SMALL, {}),
+    )
+    if not legs.get('style') or not legs.get('size'):
+        return {'available': False, 'reason': '因子腿不完整（指数序列缺失），无法划分象限'}
+    # 象限判定用**市场指数原始收益**（不是市场因子腿：那条是 0，判象限没意义）
+    result = quadrant_matrix(fund_returns, factor_returns.get(BENCH_MARKET, {}), legs[FACTOR_STYLE], legs[FACTOR_SIZE])
+    if not result.total_months:
+        return {'available': False, 'reason': '窗口内无可用自然月'}
+    return {
+        'available': True,
+        'total_months': result.total_months,
+        'unclassified_months': result.unclassified_months,
+        'cells': [
+            {
+                'key': c.key,
+                'label': c.label,
+                'months': c.months,
+                'mean_excess': None if c.mean_excess is None else round(c.mean_excess * 100, 2),
+                'win_rate': None if c.win_rate is None else round(c.win_rate * 100, 1),
+            }
+            for c in result.cells
+        ],
+        'basis': result.basis,
+    }
+
+
+def _correlation_block(db: Session, fund_codes: Sequence[str], since: date) -> Dict[str, Any]:
+    """在管基金两两相关：默认近一年；共同交易日 < 250 标 `sample_short` 但**照给数值**。"""
+    series: Dict[str, Dict[date, float]] = {}
+    for code in fund_codes[:MAX_CORR_FUNDS]:
+        points = _load_nav_points(db, code, since)
+        if len(points) >= 2:
+            series[code] = build_return_series(points).series
+    if len(series) < 2:
+        return {'available': False, 'reason': '可算净值的在管基金不足 2 只'}
+    matrix = correlation_matrix(series)
+    return {
+        'available': True,
+        'window': {'start': since.isoformat(), 'end': date.today().isoformat()},
+        'codes': matrix.codes,
+        'pairs': [
+            {
+                'a': p.a,
+                'b': p.b,
+                'corr': None if p.corr is None else round(p.corr, 4),
+                'days': p.days,
+                'sample_short': p.sample_short,
+            }
+            for p in matrix.pairs
+        ],
+        'insufficient': matrix.insufficient,
+        'min_sample_days': MIN_SAMPLE_DAYS,
+        'truncated_funds': max(0, len(fund_codes) - MAX_CORR_FUNDS),
+        'basis': matrix.basis,
+    }
+
+
+def _drawdown_block(points: Sequence[Tuple[date, Any]]) -> Dict[str, Any]:
+    if len(points) < 2:
+        return {'available': False, 'reason': '净值点不足'}
+    stat = drawdown_stat(points)
+    anchor = deep_drawdown_anchor(points, threshold=DEEP_DD_THRESHOLD)
+    return {
+        'available': True,
+        'max_drawdown': round(stat.max_drawdown * 100, 2),
+        'current_drawdown': round(stat.current_drawdown * 100, 2),
+        'peak_date': stat.peak_date.isoformat() if stat.peak_date else None,
+        'trough_date': stat.trough_date.isoformat() if stat.trough_date else None,
+        'recovery_date': stat.recovery_date.isoformat() if stat.recovery_date else None,
+        'recover_days': stat.recover_days,
+        'anchor': {
+            'threshold': DEEP_DD_THRESHOLD,
+            'first_date': anchor.first_date.isoformat() if anchor.first_date else None,
+            'further_drawdown': round(anchor.further_drawdown * 100, 2),
+            'return_1y': None if anchor.return_1y is None else round(anchor.return_1y * 100, 2),
+            'return_2y': None if anchor.return_2y is None else round(anchor.return_2y * 100, 2),
+            'days_to_recover': anchor.days_to_recover,
+            # 样本量必须展示：一个经理一生可能只有 2~3 次，n=1 的外推是叙事不是统计
+            'occurrences': anchor.occurrences,
+        },
+        'basis': '累计净值口径（分红不制造假回撤）；修复天数按自然日',
+    }
+
+
+#: 相关矩阵最多算多少只（N² 对；20 只 = 190 对，再多图也读不动）
+MAX_CORR_FUNDS = 20
+
+
+def _assemble(db: Session, manager: Manager, inputs: AnalysisInputs, representative: bool) -> Dict[str, Any]:
+    window_start = inputs.window_start
+    fund_returns: Dict[date, float] = {}
+    dropped = 0
+    nav_points: List[Tuple[date, Any]] = []
+    if inputs.subject_fund_code:
+        nav_points = _load_nav_points(db, inputs.subject_fund_code, window_start)
+        report = build_return_series(nav_points)
+        fund_returns, dropped = report.series, len(report.dropped)
+
+    factor_returns: Dict[str, Dict[date, float]] = {}
+    for code in FACTOR_INDEX_CODES:
+        points = _load_index_points(db, code, window_start)
+        if points:
+            factor_returns[code] = build_return_series(points).series
+
+    corr_since = date.today() - timedelta(days=CORR_WINDOW_DAYS)
+    fund_codes = _manager_fund_codes(db, manager)
+    fund_name = None
+    if inputs.subject_fund_code:
+        row = db.query(Fund.name).filter(Fund.fund_code == inputs.subject_fund_code).first()
+        fund_name = row[0] if row else None
+
+    return {
+        'mgr_code': manager.mgr_code,
+        'name': manager.name,
+        'company': getattr(getattr(manager, 'company', None), 'name', None),
+        'algo_version': ALGO_VERSION,
+        'as_of': max([m for m in inputs.marks.values() if m] or [None]) if any(inputs.marks.values()) else None,
+        'window': {'start': window_start.isoformat(), 'end': inputs.window_end.isoformat(), 'years': WINDOW_YEARS},
+        'subject': {
+            'fund_code': inputs.subject_fund_code,
+            'fund_name': fund_name,
+            'is_representative': representative,
+        },
+        'cap_tier': _cap_tier_block(db, inputs.subject_fund_code, representative),
+        'attribution': _attribution_block(fund_returns, factor_returns, dropped),
+        'quadrants': _quadrant_block(fund_returns, factor_returns),
+        'correlation': _correlation_block(db, fund_codes, corr_since),
+        'drawdown': _drawdown_block(nav_points),
+        'factor_codes': {
+            'market': BENCH_MARKET,
+            'small': LEG_SMALL,
+            'growth': LEG_GROWTH,
+            'value': LEG_VALUE,
+        },
+    }
+
+
+def build_manager_deep_analysis(db: Session, mgr_code: str, refresh: bool = False) -> Optional[Dict[str, Any]]:
+    """经理深度分析聚合（带指纹缓存）。经理不存在返回 `None`（由视图转 404）。
+
+    `refresh=True` 跳过读缓存但仍写缓存——刷新不该只换来「同样的旧值」。
+    """
+    manager = _resolve_manager(db, mgr_code)
+    if manager is None:
+        return None
+
+    inputs = _collect_inputs(db, manager)
+    fingerprint = build_fingerprint(inputs)
+
+    if not refresh:
+        cached = (
+            db.query(ManagerAnalysisCache)
+            .filter(ManagerAnalysisCache.mgr_code == manager.mgr_code, ManagerAnalysisCache.fingerprint == fingerprint)
+            .first()
+        )
+        if cached is not None:
+            payload = dict(cached.payload_json)
+            payload['cached'] = True
+            payload['computed_at'] = cached.computed_at.isoformat() if cached.computed_at else None
+            return payload
+
+    candidate = select_representative_candidate(db, manager.id)
+    is_representative = bool(candidate and candidate.get('fund_code') == inputs.subject_fund_code)
+    payload = _assemble(db, manager, inputs, is_representative)
+    payload['cached'] = False
+
+    # 同指纹重算（`refresh=True` 的路径）必须**更新**既有行，不能 add。
+    # 直接 `db.add` 会撞 `uq_manager_analysis_cache_key`，然后被 except 兜底成
+    # 「读缓存」——「刷新」变成「原样返回旧值」，而且看起来一切正常。
+    row = (
+        db.query(ManagerAnalysisCache)
+        .filter(ManagerAnalysisCache.mgr_code == manager.mgr_code, ManagerAnalysisCache.fingerprint == fingerprint)
+        .first()
+    )
+    if row is None:
+        row = ManagerAnalysisCache(
+            mgr_code=manager.mgr_code,
+            fingerprint=fingerprint,
+            algo_version=ALGO_VERSION,
+            as_of=payload.get('as_of'),
+            payload_json=payload,
+        )
+        db.add(row)
+    else:
+        row.payload_json = payload
+        row.as_of = payload.get('as_of')
+        row.computed_at = now_shanghai()
+    try:
+        db.commit()
+    except Exception:  # noqa: BLE001 - 并发写入同键：撞唯一约束时回滚并复用已有行
+        db.rollback()
+        cached = (
+            db.query(ManagerAnalysisCache)
+            .filter(ManagerAnalysisCache.mgr_code == manager.mgr_code, ManagerAnalysisCache.fingerprint == fingerprint)
+            .first()
+        )
+        if cached is not None:
+            payload = dict(cached.payload_json)
+            payload['cached'] = True
+            return payload
+        raise
+
+    payload['computed_at'] = row.computed_at.isoformat() if row.computed_at else None
+    return payload
+
+
+__all__ = [
+    'ALGO_VERSION',
+    'WINDOW_YEARS',
+    'CORR_WINDOW_DAYS',
+    'DEEP_DD_THRESHOLD',
+    'BENCH_MARKET',
+    'LEG_SMALL',
+    'LEG_GROWTH',
+    'LEG_VALUE',
+    'FACTOR_INDEX_CODES',
+    'MAX_CORR_FUNDS',
+    'AnalysisInputs',
+    'build_fingerprint',
+    'build_manager_deep_analysis',
+]

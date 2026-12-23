@@ -164,6 +164,13 @@ NEW_FILE_LIMITS = {
 #   / `_call_kline`，单只与批量共用一处实现（原先两处各写一遍，上游一变只会修一处）；
 # - `adapters/direct_feeds.py`：中证路丢周末占位行的过滤（`startDate` 被源当成数据行返回）。
 #
+# 2026-12-23 经理深度分析 S3 按 `--report` 回写一项：
+# entitlement_check 109→113 —— `PRO_FEATURES` 白名单追加 `manager-deep-analysis`
+# （付费功能从第一天就锁，不做先免费后收费：pricing-tier 准则 3）。只加一个功能键
+# 与注释，max_func / max_cc 未变。分析编排本身在新文件
+# `services/manager/manager_deep_analysis.py`（508 行 / max_func 67 / max_cc 10，
+# 走 NEW_FILE_LIMITS），未放大任何存量函数职责。
+#
 # 2026-12-19 相关性与流水筛选按 `--report` 回写两项，理由留痕：
 # pro_allocation.py 203→237 / max_func 91→94 / max_cc 11→13：候选集从「其余持仓」
 # 扩为「其余持仓 ∪ 自选」（watchlist 并集 + is_holding/is_watchlisted 来源标记），
@@ -941,7 +948,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/dividend_tax_service.py": {'lines': 528, 'max_func': 90, 'max_cc': 13},
     # 2026-12-23 108→109：PRO_FEATURES 增 `pro-diagnosis`（基金体检迁入 Pro 付费框，
     # 付费墙由后端拦截，不再只在 UI 层藏）。max_func / max_cc 未变。
-    "backend/app/services/entitlement_check.py": {'lines': 109, 'max_func': 45, 'max_cc': 7},
+    "backend/app/services/entitlement_check.py": {'lines': 113, 'max_func': 45, 'max_cc': 7},
     "backend/app/services/enums_service.py": {'lines': 62, 'max_func': 32, 'max_cc': 1},
     "backend/app/services/etf_compare.py": {'lines': 352, 'max_func': 99, 'max_cc': 27},
     "backend/app/services/etf_scale_fee.py": {'lines': 460, 'max_func': 51, 'max_cc': 25},
@@ -1713,7 +1720,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-22 经理评分：登记 manager_score / manager_score_history（market 域，公开市场
     # 参考数据、无家庭字段）→ 1120→1123（+2 行表名 + 1 行理由注释）；数据域硬规则要求新表
     # 必须登记，读/写/归一化逻辑全在新模块 services/manager/manager_score*.py；max_func/max_cc 未变。
-    "backend/app/core/db_factory.py": {'lines': 1126, 'max_func': 63, 'max_cc': 15},
+    "backend/app/core/db_factory.py": {'lines': 1129, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

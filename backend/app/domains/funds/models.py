@@ -1116,6 +1116,46 @@ class ManagerScoreHistory(Base, PrimaryKeyMixin):
     __table_args__ = (Index('ix_manager_score_history_mgr_provider', 'mgr_code', 'provider', 'fetched_at'),)
 
 
+class ManagerAnalysisCache(Base, PrimaryKeyMixin, TimestampMixin):
+    """经理深度分析的**派生结果**缓存（S3，2026-12-23）。
+
+    ## 为什么存派生结果、不存原始序列
+
+    一次分析的输入是日频净值 + 指数日线（一个窗口几百到几千个点），输出是几个标量
+    （α / β / 象限均值 / 相关矩阵 / 回撤）。两者量级差三个数量级，故只存结论
+    （`data-strategy.md` §1「数据策略由产品场景驱动」、§5「对 L3/L4 不存是默认选项」）。
+    原始净值仍只在 `daily_worth`（热集）里，不因本功能另存一份。
+
+    ## 为什么唯一键必须含 `fingerprint`（与 `manager_score` 的关键差别）
+
+    `manager_score` 是「不过期、不删除」的当前快照——它的 payload 来自用户通道、口径
+    固定，旧值只是「旧」。本表的值是**由输入算出来的**：算法版本一改、窗口一换、
+    指数腿一替、上游多了一个交易日，旧值就不是「旧」而是**错**，且会静默冒充新值。
+
+    故唯一键是 `(mgr_code, fingerprint)`，`fingerprint` 由「算法版本 + 标的 + 窗口 +
+    各数据源最新日期」哈希得出；四要素任一变化即 miss、从头重算。
+    **不要**为了省一次重算就把 fingerprint 里的数据截止日去掉——那正是它存在的理由。
+
+    字段读者：`mgr_code` → 详情页查询入口；`fingerprint` → 命中判定；
+    `payload_json` → 出参装配；`as_of` → 界面标注数据时效；
+    `computed_at` → LRU 淘汰与「上次计算时间」。
+    """
+
+    __tablename__ = 'manager_analysis_cache'
+
+    mgr_code = Column(String(24), nullable=False, comment='managers.mgr_code（归一后的小写裸码）')
+    fingerprint = Column(String(64), nullable=False, comment='输入指纹（算法版本+标的+窗口+各源数据截止日）')
+    algo_version = Column(String(16), nullable=False, comment='算法版本；改口径必须 bump，否则旧值冒充新值')
+    as_of = Column(String(10), nullable=True, comment='数据截止日 YYYY-MM-DD（界面标注时效）')
+    payload_json = Column(JSON, nullable=False, comment='四块派生结果（市值档/归因/象限/相关/回撤）')
+    computed_at = Column(DateTime, nullable=False, default=now_shanghai, comment='计算时刻（LRU 淘汰依据）')
+
+    __table_args__ = (
+        UniqueConstraint('mgr_code', 'fingerprint', name='uq_manager_analysis_cache_key'),
+        Index('ix_manager_analysis_cache_mgr_time', 'mgr_code', 'computed_at'),
+    )
+
+
 class ExternalIdMapping(Base, PrimaryKeyMixin):
     """跨平台外部 ID 解析缓存（2026-12-19，华泰经理内码等）。
 

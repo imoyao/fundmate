@@ -172,6 +172,31 @@ class ManagerScoreRequest(BaseModel):
     )
 
 
+class ManagerDeepAnalysisRequest(BaseModel):
+    """`GET /api/products/manager-deep-analysis/` 的查询参数（经理深度分析，2026-12-23）。
+
+    与同族端点一致：入参是 `mgr_code` 而非姓名（库内重名，姓名不是唯一键）。
+
+    与 `manager-score` 的差别**不在入参而在数据来源**：那个走用户自己的华泰/天天基金
+    通道（有额度成本）；本端点只算本地库（净值 + 指数 + 持仓），零边际成本，
+    但**付费门禁**——深度结论属于定价分层里的「独特价值」类（`pricing-tier.md` 准则 2）。
+
+    ``refresh=true`` 忽略指纹缓存重算一次：指纹里含各数据源最新日期，正常情况下
+    新数据到位会自动 miss，`refresh` 只用于「我刚同步完，想立刻看到」。
+    """
+
+    mgr_code: str = Field(
+        ...,
+        min_length=1,
+        max_length=30,
+        description='经理编码 mgr_code（12 位哈希；非姓名——库内存在重名）',
+    )
+    refresh: bool = Field(
+        False,
+        description='是否忽略指纹缓存强制重算（默认 false：指纹命中直接返回）',
+    )
+
+
 class AdvisorProfileRequest(BaseModel):
     """`GET /api/products/advisor-profile/` 的查询参数（#1975 · 详情页投顾组合区块）。
 
