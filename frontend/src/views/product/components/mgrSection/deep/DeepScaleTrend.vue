@@ -97,22 +97,23 @@ const recent = computed(() => points.value.slice(-8).reverse());
       </p>
 
       <div v-if="recent.length" class="dstrend__table-wrap">
-        <table class="dstrend__table">
+        <table class="detail-table detail-table--fixed dstrend__table">
           <thead>
             <tr>
               <th>报告期</th>
-              <th>净资产(亿)</th>
-              <th>滚动 α</th>
-              <th>份额净流入</th>
+              <th class="detail-table__num">净资产(亿)</th>
+              <th class="detail-table__num">滚动 α</th>
+              <th class="detail-table__num">份额净流入</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="p in recent" :key="p.report_date">
               <td>{{ p.report_date }}</td>
-              <td>
+              <td class="detail-table__num">
                 {{ p.net_assets == null ? "—" : p.net_assets.toFixed(2) }}
               </td>
               <td
+                class="detail-table__num"
                 :class="
                   p.rolling_alpha_annual == null
                     ? ''
@@ -123,7 +124,9 @@ const recent = computed(() => points.value.slice(-8).reverse());
               >
                 {{ pctText(p.rolling_alpha_annual, 2, true) }}
               </td>
-              <td>{{ pctText(p.net_flow_pct, 1, true) }}</td>
+              <td class="detail-table__num">
+                {{ pctText(p.net_flow_pct, 1, true) }}
+              </td>
             </tr>
           </tbody>
         </table>
@@ -205,31 +208,8 @@ const recent = computed(() => points.value.slice(-8).reverse());
   overflow-x: auto;
 }
 
-.dstrend__table {
-  width: 100%;
-  font-size: var(--text-small);
-  font-variant-numeric: tabular-nums;
-  border-collapse: collapse;
-}
-
-.dstrend__table th,
-.dstrend__table td {
-  padding: var(--space-1) var(--space-2);
-  text-align: right;
-  white-space: nowrap;
-  border-bottom: 1px solid var(--border-light);
-}
-
-.dstrend__table th:first-child,
-.dstrend__table td:first-child {
-  text-align: left;
-}
-
-.dstrend__table th {
-  font-weight: normal;
-  color: var(--text-tertiary-ink);
-}
-
+/* 宽度 / 字号 / padding / 分隔线 / 表头 / 数字列对齐全部来自 `.detail-table`，
+   这里只补数据行的字色与涨跌色（共享约定见 style/_detail-table.scss）。 */
 .dstrend__table td {
   color: var(--text-secondary);
 }
