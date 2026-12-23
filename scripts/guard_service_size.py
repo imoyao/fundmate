@@ -1132,7 +1132,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # 68 行整段删除、manager_holdings 只留一次调用），357→306；
     # max_func（_build_style_labels 98）/ max_cc（30）未变。收紧非放宽。
     "backend/app/services/manager/manager_holdings.py": {'lines': 306, 'max_func': 98, 'max_cc': 30},
-    "backend/app/services/manager/manager_profile.py": {'lines': 375, 'max_func': 104, 'max_cc': 16},
+    # 2026-12-23 任职基金区间收益（feat/manager-funds-table）：查询下沉到
+    # services/manager/manager_fund_returns.py，build_manager_profile 只留取数与拼装，
+    # 按 `--report` 实测 375→373、max_func 104→101、max_cc 16→14（三项同时收紧）。
+    "backend/app/services/manager/manager_profile.py": {'lines': 373, 'max_func': 101, 'max_cc': 14},
     "backend/app/services/manager/manager_style.py": {'lines': 225, 'max_func': 40, 'max_cc': 8},
     "backend/app/services/market/__init__.py": {'lines': 2, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/market/market_history_service.py": {'lines': 181, 'max_func': 83, 'max_cc': 18},
