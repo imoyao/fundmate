@@ -1,27 +1,32 @@
 <!--
-  详情页「基金体检 / 证据卡」（#1942）：红旗信号 → 基准偏离三层拆解 → 持有成本账。
+  基金体检 / 证据卡（#1942 → 2026-12-23 迁入「高级洞察 Pro」付费框，#1944 补情景分布）。
 
-  放在「业绩与风险」与「高级洞察 Pro」之间：先看已发生的数字，再看客观证据卡与阈值信号。
   只呈现事实与口径，不输出评分、买卖指令或方向建议；固定带「客观参考，非投资建议」。
+  端点 `/api/products/pro-diagnosis/` 由后端 `@require_pro_feature('pro-diagnosis')` 拦截：
+  未开通家庭回 403 + error_code=1007，本块渲染权益未开通态（与故障分开，见 proEntitlement.ts）。
 -->
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import CardBlock from "@/components/CardBlock/index.vue";
-import SectionHeader from "@/components/SectionHeader/index.vue";
-import { getFundDiagnosis, type FundDiagnosisResult } from "@/api/products";
+import { fetchProDiagnosis, type FundDiagnosisResult } from "@/api/products";
+import ProductProEntitlementNotice from "./ProductProEntitlementNotice.vue";
+import {
+  classifyProPanelFailure,
+  type ProPanelFailure
+} from "./proEntitlement";
 import {
   benchmarkLayerViews,
   diagnosisSummary,
   feeLedgerLines,
   levelLabel,
-  redeemLadderRows
+  redeemLadderRows,
+  scenarioView
 } from "./diagnosisModel";
 
 const props = defineProps<{ symbol: string }>();
 
 const loading = ref(false);
-const failed = ref(false);
-const expanded = ref(true);
+/** 失败态三选一（`none` / `entitlement` / `error`），判据见 `proEntitlement.ts` */
+const failure = ref<ProPanelFailure>("none");
 const data = ref<FundDiagnosisResult | null>(null);
 
 const summary = computed(() =>
@@ -32,17 +37,19 @@ const layers = computed(() =>
 );
 const ladder = computed(() => (data.value ? redeemLadderRows(data.value) : []));
 const feeLines = computed(() => (data.value ? feeLedgerLines(data.value) : []));
+const scenario = computed(() => (data.value ? scenarioView(data.value) : null));
 
 async function load() {
   if (!props.symbol) return;
   loading.value = true;
-  failed.value = false;
+  failure.value = "none";
+  data.value = null;
   try {
-    const res = await getFundDiagnosis(props.symbol);
+    const res = await fetchProDiagnosis(props.symbol);
     data.value = res.data;
-  } catch {
-    data.value = null;
-    failed.value = true;
+  } catch (error) {
+    // 权益未开通（403 + error_code=1007）≠ 故障：前者讲边界、后者讲「稍后再试」
+    failure.value = classifyProPanelFailure(error);
   } finally {
     loading.value = false;
   }
@@ -52,146 +59,164 @@ watch(() => props.symbol, load, { immediate: true });
 </script>
 
 <template>
-  <CardBlock class="diagnosis-section">
-    <SectionHeader
-      title="基金体检"
-      info="只列客观事实与阈值信号：红旗、仓位/集中度/跟踪偏离、赎回费阶梯与持有成本。不评价基金好坏，不构成投资建议。"
-      info-label="基金体检口径说明"
-    />
+  <section class="diagnosis-section">
+    <header class="diagnosis-section__head">
+      <h3 class="diagnosis-section__heading">基金体检</h3>
+      <p class="diagnosis-section__info">
+        只列客观事实与阈值信号：红旗、仓位/集中度/跟踪偏离、赎回费阶梯、持有成本与情景分布。
+        不评价基金好坏，不构成投资建议。
+      </p>
+    </header>
 
     <p v-if="loading" class="diagnosis-section__state" role="status">
       正在读取体检证据卡…
     </p>
-    <p v-else-if="failed || !data" class="diagnosis-section__state">
+
+    <ProductProEntitlementNotice
+      v-else-if="failure === 'entitlement'"
+      subject="基金体检"
+    />
+
+    <p v-else-if="failure === 'error'" class="diagnosis-section__state">
+      体检证据卡暂时取不到，稍后再来看看
+    </p>
+
+    <p v-else-if="!data" class="diagnosis-section__state">
       暂无可展示的体检数据
     </p>
 
     <template v-else>
-      <button
-        type="button"
-        class="diagnosis-section__toggle"
-        :aria-expanded="expanded"
-        @click="expanded = !expanded"
-      >
-        <span class="diagnosis-section__summary">{{ summary?.text }}</span>
-        <span class="diagnosis-section__chevron">{{
-          expanded ? "收起" : "展开"
-        }}</span>
-      </button>
+      <p v-if="summary" class="diagnosis-section__summary">
+        {{ summary.text }}
+      </p>
 
-      <div v-if="expanded" class="diagnosis-section__body">
-        <section class="diagnosis-section__group">
-          <h3 class="diagnosis-section__title">红旗信号</h3>
-          <p v-if="!data.red_flags.available" class="diagnosis-section__empty">
-            {{ data.red_flags.reason }}
+      <section class="diagnosis-section__group">
+        <h4 class="diagnosis-section__title">红旗信号</h4>
+        <p v-if="!data.red_flags.available" class="diagnosis-section__empty">
+          {{ data.red_flags.reason }}
+        </p>
+        <p
+          v-else-if="!data.red_flags.items.length"
+          class="diagnosis-section__empty"
+        >
+          未触发本地可算红旗信号
+        </p>
+        <ul v-else class="diagnosis-section__flags">
+          <li
+            v-for="flag in data.red_flags.items"
+            :key="flag.id"
+            class="diagnosis-section__flag"
+          >
+            <span class="diagnosis-section__level" :class="`is-${flag.level}`">
+              {{ levelLabel(flag.level) }}
+            </span>
+            <div>
+              <p class="diagnosis-section__flag-title">{{ flag.title }}</p>
+              <p class="diagnosis-section__flag-detail">{{ flag.detail }}</p>
+            </div>
+          </li>
+        </ul>
+        <p
+          v-for="check in data.red_flags.unavailable_checks"
+          :key="check.id"
+          class="diagnosis-section__note"
+        >
+          {{ check.reason }}
+        </p>
+      </section>
+
+      <section class="diagnosis-section__group">
+        <h4 class="diagnosis-section__title">基准偏离三层</h4>
+        <p
+          v-if="!data.benchmark_deviation.available"
+          class="diagnosis-section__empty"
+        >
+          {{ data.benchmark_deviation.reason }}
+        </p>
+        <template v-else>
+          <p class="diagnosis-section__note">
+            类别代理基准：{{ data.benchmark_deviation.benchmark.name ?? "—" }}
+            <template v-if="data.benchmark_deviation.benchmark.matched_by">
+              （{{ data.benchmark_deviation.benchmark.matched_by }}）
+            </template>
           </p>
           <p
-            v-else-if="!data.red_flags.items.length"
-            class="diagnosis-section__empty"
+            v-if="data.benchmark_deviation.benchmark.contract_text"
+            class="diagnosis-section__note"
           >
-            未触发本地可算红旗信号
+            合同基准原文：{{ data.benchmark_deviation.benchmark.contract_text }}
           </p>
-          <ul v-else class="diagnosis-section__flags">
-            <li
-              v-for="flag in data.red_flags.items"
-              :key="flag.id"
-              class="diagnosis-section__flag"
-            >
-              <span
-                class="diagnosis-section__level"
-                :class="`is-${flag.level}`"
+          <div
+            v-for="layer in layers"
+            :key="layer.key"
+            class="diagnosis-section__layer"
+          >
+            <p class="diagnosis-section__layer-title">{{ layer.title }}</p>
+            <template v-if="layer.available">
+              <p
+                v-for="(line, index) in layer.lines"
+                :key="index"
+                class="diagnosis-section__line"
               >
-                {{ levelLabel(flag.level) }}
-              </span>
-              <div>
-                <p class="diagnosis-section__flag-title">{{ flag.title }}</p>
-                <p class="diagnosis-section__flag-detail">{{ flag.detail }}</p>
-              </div>
+                {{ line }}
+              </p>
+            </template>
+            <p v-else class="diagnosis-section__empty">{{ layer.reason }}</p>
+          </div>
+        </template>
+      </section>
+
+      <section class="diagnosis-section__group">
+        <h4 class="diagnosis-section__title">持有成本账</h4>
+        <p v-if="!data.fee_ledger.available" class="diagnosis-section__empty">
+          {{ data.fee_ledger.reason }}
+        </p>
+        <template v-else>
+          <ul v-if="ladder.length" class="diagnosis-section__ladder">
+            <li v-for="(row, index) in ladder" :key="index">
+              <span>{{ row.condition }}</span>
+              <span class="diagnosis-section__ladder-rate">{{ row.rate }}</span>
             </li>
           </ul>
           <p
-            v-for="check in data.red_flags.unavailable_checks"
-            :key="check.id"
-            class="diagnosis-section__note"
+            v-for="(line, index) in feeLines"
+            :key="index"
+            class="diagnosis-section__line"
           >
-            {{ check.reason }}
+            {{ line }}
           </p>
-        </section>
+        </template>
+      </section>
 
-        <section class="diagnosis-section__group">
-          <h3 class="diagnosis-section__title">基准偏离三层</h3>
+      <section class="diagnosis-section__group">
+        <h4 class="diagnosis-section__title">情景分布</h4>
+        <template v-if="scenario?.available">
           <p
-            v-if="!data.benchmark_deviation.available"
-            class="diagnosis-section__empty"
+            v-for="(line, index) in scenario.lines"
+            :key="index"
+            class="diagnosis-section__line"
           >
-            {{ data.benchmark_deviation.reason }}
+            {{ line }}
           </p>
-          <template v-else>
-            <p class="diagnosis-section__note">
-              类别代理基准：{{ data.benchmark_deviation.benchmark.name ?? "—" }}
-              <template v-if="data.benchmark_deviation.benchmark.matched_by">
-                （{{ data.benchmark_deviation.benchmark.matched_by }}）
-              </template>
-            </p>
-            <p
-              v-if="data.benchmark_deviation.benchmark.contract_text"
-              class="diagnosis-section__note"
-            >
-              合同基准原文：{{
-                data.benchmark_deviation.benchmark.contract_text
-              }}
-            </p>
-            <div
-              v-for="layer in layers"
-              :key="layer.key"
-              class="diagnosis-section__layer"
-            >
-              <p class="diagnosis-section__layer-title">{{ layer.title }}</p>
-              <template v-if="layer.available">
-                <p
-                  v-for="(line, index) in layer.lines"
-                  :key="index"
-                  class="diagnosis-section__line"
-                >
-                  {{ line }}
-                </p>
-              </template>
-              <p v-else class="diagnosis-section__empty">{{ layer.reason }}</p>
-            </div>
-          </template>
-        </section>
+        </template>
+        <p v-else class="diagnosis-section__empty">
+          {{ scenario?.reason ?? "情景分布暂不可用" }}
+        </p>
+        <p
+          v-for="(text, index) in data.scenario?.caveats ?? []"
+          :key="`caveat-${index}`"
+          class="diagnosis-section__note"
+        >
+          {{ text }}
+        </p>
+      </section>
 
-        <section class="diagnosis-section__group">
-          <h3 class="diagnosis-section__title">持有成本账</h3>
-          <p v-if="!data.fee_ledger.available" class="diagnosis-section__empty">
-            {{ data.fee_ledger.reason }}
-          </p>
-          <template v-else>
-            <ul v-if="ladder.length" class="diagnosis-section__ladder">
-              <li v-for="(row, index) in ladder" :key="index">
-                <span>{{ row.condition }}</span>
-                <span class="diagnosis-section__ladder-rate">{{
-                  row.rate
-                }}</span>
-              </li>
-            </ul>
-            <p
-              v-for="(line, index) in feeLines"
-              :key="index"
-              class="diagnosis-section__line"
-            >
-              {{ line }}
-            </p>
-          </template>
-        </section>
-
-        <p class="diagnosis-section__disclaimer">{{ data.disclaimer }}</p>
-        <ul class="diagnosis-section__caveats">
-          <li v-for="(text, index) in data.caveats" :key="index">{{ text }}</li>
-        </ul>
-      </div>
+      <p class="diagnosis-section__disclaimer">{{ data.disclaimer }}</p>
+      <ul class="diagnosis-section__caveats">
+        <li v-for="(text, index) in data.caveats" :key="index">{{ text }}</li>
+      </ul>
     </template>
-  </CardBlock>
+  </section>
 </template>
 
 <style scoped>
@@ -199,7 +224,29 @@ watch(() => props.symbol, load, { immediate: true });
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  padding: var(--space-3);
   font-size: var(--text-label);
+  background: var(--bg-muted);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.diagnosis-section__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.diagnosis-section__heading {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.diagnosis-section__info {
+  margin: 0;
+  color: var(--text-tertiary-ink);
 }
 
 .diagnosis-section__state,
@@ -213,34 +260,9 @@ watch(() => props.symbol, load, { immediate: true });
   color: var(--text-tertiary-ink);
 }
 
-.diagnosis-section__toggle {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  padding: var(--space-2) 0;
-  color: var(--text-primary);
-  text-align: left;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-top: 1px solid var(--border-default);
-}
-
 .diagnosis-section__summary {
   font-weight: 600;
-}
-
-.diagnosis-section__chevron {
-  flex-shrink: 0;
-  color: var(--brand-ink);
-}
-
-.diagnosis-section__body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+  color: var(--text-secondary);
 }
 
 .diagnosis-section__group {

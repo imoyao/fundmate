@@ -12,7 +12,8 @@ import { injectSupabaseSession } from "./support/session";
  *   ① `WorkbenchHead` 只剩一个 `run` emit——断掉的表现是「点了重新检查持仓差异没反应」，
  *      没有请求也没有报错，单测（不渲染组件）抓不到。同时锁死「AI 识别」不在 PageHeaderBar
  *      内——它与「导入交割单」一起收在页头下方 ReconActionHero 的动作区。
- *   ② 首屏默认展示「能一键处理(ready)」，ready=0 时自动落到「要你判断(judge)」。
+ *   ② 首屏默认展示「待确认(ready)」，ready=0 时自动落到「待核对(judge)」
+ *      （文案去 AI 化之前的叫法是「能一键处理 / 要你判断」）。
  *      这是 `useReconQueue` 的 watch 落档，断掉的表现是「首屏一片空 / 卡在 ready 空档」。
  */
 type Call = { method: string; path: string; body: unknown };
@@ -236,15 +237,16 @@ test.describe("对账工作台（页头主行动 + 首屏分段落档）", () =>
     await mockApis(page, { ghostGroups: 1 });
     await openWorkbench(page);
 
-    // 主行动引导：没有 ready，只有 judge
+    // 主行动引导：没有 ready，只有 judge。文案已改为「待核对」（Hero 同源）
     await expect(page.locator(".recon-action-hero")).toContainText(
-      "有 1 件需要你判断"
+      "有 1 件待核对"
     );
 
-    // 分段器已落到「要你判断」，而不是卡在默认的「能一键处理」空档
+    // 分段器已落到「待核对」，而不是卡在默认的「待确认」空档
+    // 页面上另有别的 SegmentedControl，故限定在队列筛选里取
     await expect(
-      page.locator(".segmented-control__item.is-active")
-    ).toContainText("要你判断");
+      page.locator(".recon-filter .segmented-control__item.is-active")
+    ).toContainText("待核对");
 
     // 列表可见该条待判断项（域 D 的跨账本重复组）
     await expect(page.locator(".recon-queue__item").first()).toContainText(

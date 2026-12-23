@@ -33,7 +33,7 @@ export interface ProStatusResult {
    */
   paywall_required: boolean;
   modules: Record<
-    "performance" | "risk" | "allocation" | "report",
+    "performance" | "risk" | "allocation" | "diagnosis" | "report",
     ProModuleStatus
   >;
 }
@@ -216,5 +216,163 @@ export function fetchProAllocation(symbol: string, assetType?: string | null) {
     {
       params: { symbol, asset_type: assetType ?? undefined }
     }
+  );
+}
+
+/**
+ * 基金体检证据卡（#1942 → 2026-12-23 迁入 Pro 付费框）。
+ *
+ * 端点现在是 `GET /api/products/pro-diagnosis/`（需 Pro 权益 `pro-diagnosis`，
+ * 未开通回 403 + error_code=1007）。放在本子域（pro）而不是 fund：它是付费模块，
+ * 与 `fetchProRisk` / `fetchProAllocation` 同一个权益门禁。
+ */
+export interface DiagnosisBlockMeta {
+  available: boolean;
+  reason: string | null;
+  source: string | null;
+  as_of: string | null;
+  age_note: string | null;
+}
+
+export interface FundDiagnosisRiskSnapshot extends DiagnosisBlockMeta {
+  sharpe: number | null;
+  max_drawdown: number | null;
+  annual_return: number | null;
+  annual_volatility: number | null;
+  tracking_error_annual: number | null;
+  information_ratio: number | null;
+  risk_window: string | null;
+  sample_points: number | null;
+  basis: string | null;
+}
+
+export interface FundDiagnosisRedFlag {
+  id: string;
+  level: "high" | "mid" | "low";
+  title: string;
+  detail: string;
+  checkup_label: string | null;
+  evidence: Record<string, unknown> | null;
+}
+
+export interface FundDiagnosisRedFlags extends DiagnosisBlockMeta {
+  items: FundDiagnosisRedFlag[];
+  label_mapping: Record<string, string[]>;
+  unavailable_checks: Array<{ id: string; reason: string }>;
+}
+
+export interface FundDiagnosisLayer extends DiagnosisBlockMeta {
+  fund_equity_pct?: number | null;
+  benchmark_equity_pct?: number | null;
+  deviation_pct?: number | null;
+  verdict?: string | null;
+  threshold_pp?: number | null;
+  fund_cr10_pct?: number | null;
+  benchmark_cr10_ref_pct?: number | null;
+  basis?: string | null;
+  basis_label?: string | null;
+  report_period?: string | null;
+  report_date?: string | null;
+  tracking_error_annual?: number | null;
+  information_ratio?: number | null;
+  excess_return?: number | null;
+  interval_excess_pct?: number | null;
+  upside_capture?: number | null;
+  downside_capture?: number | null;
+}
+
+export interface FundDiagnosisBenchmark extends DiagnosisBlockMeta {
+  benchmark: {
+    code: string | null;
+    name: string | null;
+    matched_by: string | null;
+    available: boolean;
+    reason: string | null;
+    contract_text: string | null;
+    note?: string;
+  };
+  layers: {
+    position: FundDiagnosisLayer;
+    concentration: FundDiagnosisLayer;
+    tracking: FundDiagnosisLayer;
+  };
+}
+
+export interface FundDiagnosisFeeTier {
+  start_quota?: number;
+  end_quota?: number | null;
+  start_day?: number;
+  end_day?: number | null;
+  rate?: number;
+  fee_amount?: number | null;
+}
+
+export interface FundDiagnosisFeeLedger extends DiagnosisBlockMeta {
+  purchase: FundDiagnosisFeeTier[];
+  redeem: FundDiagnosisFeeTier[];
+  short_term_redeem: DiagnosisBlockMeta & {
+    threshold_days: number;
+    rate: number | null;
+    applies: boolean | null;
+    start_day?: number;
+    end_day?: number | null;
+  };
+  ac_balance: DiagnosisBlockMeta & {
+    purchase_fee_rate: number | null;
+    service_fee_annual_rate: number | null;
+    balance_days: number | null;
+  };
+  annual_cost: DiagnosisBlockMeta & {
+    management_fee: number | null;
+    management_fee_pct: number | null;
+    custody_fee: number | null;
+    custody_fee_pct: number | null;
+    sales_service_fee: number | null;
+    sales_service_fee_pct: number | null;
+    total_annual_rate: number | null;
+    total_annual_rate_pct: number | null;
+  };
+}
+
+/** 情景分布块（块 Bootstrap，`analytics/scenario.py`）：历史日收益的重采样外推。 */
+export interface FundDiagnosisScenario extends DiagnosisBlockMeta {
+  block_days: number;
+  horizon_days: number;
+  simulations: number;
+  sample_returns: number;
+  /** 分位（%，nearest-rank）；available=false 时为 null，不补 0 */
+  percentiles_pct: {
+    p5: number;
+    p50: number;
+    p95: number;
+  } | null;
+  loss_probability_pct: number | null;
+  caveats: string[];
+}
+
+export interface FundDiagnosisResult {
+  fund_code: string;
+  fund_name: string;
+  as_of: string;
+  disclaimer: string;
+  risk_snapshot: FundDiagnosisRiskSnapshot;
+  red_flags: FundDiagnosisRedFlags;
+  benchmark_deviation: FundDiagnosisBenchmark;
+  fee_ledger: FundDiagnosisFeeLedger;
+  scenario: FundDiagnosisScenario;
+  caveats: string[];
+}
+
+/**
+ * 取基金体检证据卡（红旗 / 基准偏离三层 / 持有成本账 / 情景分布）。
+ *
+ * 404 = 该代码不是基金；403 + error_code=1007 = Pro 权益未开通
+ * （用 `classifyProPanelFailure` 与故障分开，见 `proEntitlement.ts`）。
+ */
+export function fetchProDiagnosis(symbol: string) {
+  return http.request<ApiResponse<FundDiagnosisResult>>(
+    "get",
+    "/api/products/pro-diagnosis/",
+    { params: { symbol } }
   );
 }

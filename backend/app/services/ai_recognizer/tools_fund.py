@@ -418,6 +418,11 @@ def _tool_get_manager_tenure_returns(params: dict) -> dict:
 
 
 # ── 6. 诊断证据卡（#1942） ─────────────────────────────────────────────────
+def _dict_of(value: Any) -> dict:
+    """子块投影：dict 原样浅拷贝；其它（None / 非映射）给空 dict——不拿 `or` 增圈复杂度。"""
+    return dict(value) if isinstance(value, dict) else {}
+
+
 def _project_diagnosis(data: dict) -> dict:
     """诊断证据卡出参投影：保留叙事需要的阈值/证据字段，单次 ≤ 2KB。
 
@@ -489,6 +494,7 @@ def _project_diagnosis(data: dict) -> dict:
             'ac_balance': dict(fee.get('ac_balance') or {}),
             'annual_cost': dict(fee.get('annual_cost') or {}),
         },
+        'scenario': _dict_of(data.get('scenario')),
         'caveats': data.get('caveats') or [],
     }
 
@@ -608,7 +614,8 @@ FUND_TOOLS_METADATA: List[dict] = [
         'description': '查单只基金的诊断证据卡：红旗信号（经理 180 天内变更/任职未满1年、规模迷你、'
         '高跟踪误差+负信息比率、长期跑输基准、成立不足1年、最大回撤较大）、基准偏离三层拆解'
         '（股票仓位偏离、前十大集中度偏离、跟踪误差/信息比率/累计超额）、持有成本账'
-        '（赎回费阶梯与 7 天惩罚提醒、A/C 平衡天数、年度持有成本）以及风险快照。'
+        '（赎回费阶梯与 7 天惩罚提醒、A/C 平衡天数、年度持有成本）、情景分布'
+        '（未来 60 个交易日的历史分布外推 p5/p50/p95 与亏损概率）以及风险快照。'
         '当用户问「这只基金有什么风险/硬伤」「拿着有什么坑」「费率/持有成本怎么算」'
         '「和基准比偏离多少」时使用。**排他边界**：问区间业绩与风险指标用 get_fund_performance，'
         '问行业与重仓股用 get_fund_holdings，问风格用 get_fund_style，问经理任期收益用 '

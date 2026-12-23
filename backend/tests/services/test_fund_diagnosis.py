@@ -405,7 +405,7 @@ def test_build_fund_diagnosis_matches_performance_and_has_block_envelopes(monkey
 
     assert data is not None
     assert data['disclaimer'] == DISCLAIMER
-    for block_name in ('risk_snapshot', 'red_flags', 'benchmark_deviation', 'fee_ledger'):
+    for block_name in ('risk_snapshot', 'red_flags', 'benchmark_deviation', 'fee_ledger', 'scenario'):
         block = data[block_name]
         assert {'available', 'reason', 'source', 'as_of', 'age_note'} <= set(block), block_name
 
@@ -430,17 +430,46 @@ def test_build_fund_diagnosis_matches_performance_and_has_block_envelopes(monkey
 # ── 端点 ──────────────────────────────────────────────────────────────────
 
 
-def test_diagnosis_endpoint_ok_and_404(client, monkeypatch):
+def _grant_diagnosis(db):
+    """为测试家庭授予 pro-diagnosis 权益（2026-12-23 起基金体检是 Pro 模块）。"""
+    from datetime import datetime
+
+    from app.domains.entitlements.models import Entitlement
+
+    db.merge(
+        Entitlement(
+            family_id=1,
+            feature='pro-diagnosis',
+            granted=True,
+            granted_at=datetime.utcnow(),
+            source='test',
+        )
+    )
+    db.commit()
+
+
+def test_diagnosis_endpoint_ok_and_404(client, db, monkeypatch):
     monkeypatch.setenv('FUND_NAV_ON_DEMAND_ENABLED', '0')
+    _grant_diagnosis(db)
     _seed_fund()
     _seed_series()
-    resp = client.get('/api/products/fund-diagnosis/', query_string={'code': CODE})
+    resp = client.get('/api/products/pro-diagnosis/', query_string={'symbol': CODE})
     assert resp.status_code == 200
     body = resp.get_json()['data']
     assert body['fund_code'] == CODE
     assert body['disclaimer'] == DISCLAIMER
-    miss = client.get('/api/products/fund-diagnosis/', query_string={'code': '999999'})
+    miss = client.get('/api/products/pro-diagnosis/', query_string={'symbol': '999999'})
     assert miss.status_code == 404
+
+
+def test_diagnosis_endpoint_requires_pro_entitlement(client):
+    """未开通家庭 → 403 + error_code=1007（付费墙在后端，不靠 UI 藏）。"""
+    _seed_fund()
+    resp = client.get('/api/products/pro-diagnosis/', query_string={'symbol': CODE})
+    assert resp.status_code == 403
+    body = resp.get_json()
+    assert body['error_code'] == 1007
+    assert body['data']['feature'] == 'pro-diagnosis'
 
 
 def test_agent_tool_fund_diagnosis_projection(monkeypatch):

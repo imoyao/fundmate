@@ -51,7 +51,7 @@ const runtimeFns = (mod: Record<string, unknown>): string[] =>
     .filter(key => typeof mod[key] === "function")
     .sort();
 
-/** 产品域契约函数导出（27 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1）。 */
+/** 产品域契约函数导出（28 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1）。 */
 const ALL_FUNCTIONS = [
   "fetchIndexCatalog",
   "fetchIndexEtfCompare",
@@ -59,13 +59,13 @@ const ALL_FUNCTIONS = [
   "fetchIndexReturns",
   "fetchIndexWeights",
   "fetchProAllocation",
+  "fetchProDiagnosis",
   "fetchProInsight",
   "fetchProRisk",
   "fetchProStatus",
   "getAdvisorProfile",
   "getBondProfile",
   "getFundCheckup",
-  "getFundDiagnosis",
   "getFundHoldingsDetail",
   "getFundPerformance",
   "getFundProfile",
@@ -91,12 +91,7 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
   [
     "fund",
     fund,
-    [
-      "getFundDiagnosis",
-      "getFundHoldingsDetail",
-      "getFundPerformance",
-      "getFundProfile"
-    ]
+    ["getFundHoldingsDetail", "getFundPerformance", "getFundProfile"]
   ],
   ["fundRisk", fundRisk, ["getFundRiskRanking", "getFundRiskTypes"]],
   [
@@ -128,7 +123,13 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
   [
     "pro",
     pro,
-    ["fetchProAllocation", "fetchProInsight", "fetchProRisk", "fetchProStatus"]
+    [
+      "fetchProAllocation",
+      "fetchProDiagnosis",
+      "fetchProInsight",
+      "fetchProRisk",
+      "fetchProStatus"
+    ]
   ]
 ];
 
@@ -194,11 +195,7 @@ const ENDPOINTS: EndpointCase[] = [
     args: [CODE],
     expected: call("/api/products/fund-holdings-detail/", { code: CODE })
   },
-  {
-    name: "getFundDiagnosis",
-    args: [CODE],
-    expected: call("/api/products/fund-diagnosis/", { code: CODE })
-  },
+
   {
     name: "getStockProfile",
     args: [{ symbol: SYMBOL }],
@@ -261,6 +258,11 @@ const ENDPOINTS: EndpointCase[] = [
       fund_type_id: 1,
       metric: "sharpe"
     })
+  },
+  {
+    name: "fetchProDiagnosis",
+    args: [SYMBOL],
+    expected: call("/api/products/pro-diagnosis/", { symbol: SYMBOL })
   },
   {
     name: "fetchProStatus",

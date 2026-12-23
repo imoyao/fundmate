@@ -70,13 +70,14 @@ def test_pro_status_returns_skeleton(client, grant_all_pro):
     assert data['pro_enabled'] is True
     assert data['paywall_required'] is False
     modules = data['modules']
-    assert set(modules) == {'performance', 'risk', 'allocation', 'report'}
+    assert set(modules) == {'performance', 'risk', 'allocation', 'diagnosis', 'report'}
     assert modules['performance']['available'] is True  # #994 Phase 2 翻真（模块一）
     assert modules['risk']['available'] is True  # #994 Phase 2 翻真（模块二）
     assert modules['allocation']['available'] is True  # #994 提前翻真（模块三，见下方 phase 说明）
+    assert modules['diagnosis']['available'] is True  # 2026-12-23 基金体检迁入付费框（#1942）
     for name, module in modules.items():
         assert module['phase'] in (2, 3, 4)
-        if name not in ('performance', 'risk', 'allocation'):
+        if name not in ('performance', 'risk', 'allocation', 'diagnosis'):
             assert module['available'] is False
     # Phase 标注与 #994 五阶段排期一致：模块一/二 → P2，模块三 → P3，模块四 → P4。
     # ⚠️ 注意：allocation 的 phase **保持 3**（它是 #994 规划的既有事实），与本卡
@@ -85,6 +86,7 @@ def test_pro_status_returns_skeleton(client, grant_all_pro):
     assert modules['performance']['phase'] == 2
     assert modules['risk']['phase'] == 2
     assert modules['allocation']['phase'] == 3
+    assert modules['diagnosis']['phase'] == 3
     assert modules['report']['phase'] == 4
 
 
@@ -99,7 +101,7 @@ def test_pro_status_paywall_required_without_entitlement(client):
     assert resp.status_code == 200
     data = resp.get_json()['data']
     assert data['paywall_required'] is True
-    assert set(data['entitlements']) == {'pro-insight', 'pro-risk', 'pro-allocation', 'pro-status'}
+    assert set(data['entitlements']) == {'pro-insight', 'pro-risk', 'pro-allocation', 'pro-diagnosis', 'pro-status'}
     assert all(item['granted'] is False for item in data['entitlements'].values())
     assert data['modules']['performance']['available'] is True
 

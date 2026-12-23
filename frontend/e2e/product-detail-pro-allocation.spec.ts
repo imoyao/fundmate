@@ -132,6 +132,7 @@ async function stubProApis(
             performance: { available: true, phase: 2 },
             risk: { available: true, phase: 2 },
             allocation: { available: true, phase: 3 },
+            diagnosis: { available: true, phase: 3 },
             report: { available: false, phase: 4 }
           }
         },
@@ -251,7 +252,7 @@ test.describe("详情页 Pro 模块三相关性（#994 Phase 2）", () => {
     const pro = page.locator(".pro-section");
     // 状态位驱动（#2523 两态拆分后）：已开通态无介绍卡，徽标信号并入「模块进度」行
     await expect(pro.locator(".pro-section__progress-text")).toHaveText(
-      "已上线 3/4 · 智能报告与自动化 Phase 4 建设中"
+      "已上线 4/5 · 智能报告与自动化 Phase 4 建设中"
     );
 
     const alloc = page.locator(".pro-alloc");
@@ -376,7 +377,7 @@ test.describe("详情页 Pro 模块三相关性（#994 Phase 2）", () => {
     // pro-allocation，状态位 pro/** 仍回三模块已上线（report Phase 4）
     const pro = page.locator(".pro-section");
     await expect(pro.locator(".pro-section__progress-text")).toHaveText(
-      "已上线 3/4 · 智能报告与自动化 Phase 4 建设中"
+      "已上线 4/5 · 智能报告与自动化 Phase 4 建设中"
     );
   });
 });

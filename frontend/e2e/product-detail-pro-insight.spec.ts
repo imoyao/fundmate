@@ -82,6 +82,7 @@ async function stubProApis(
             performance: { available: true, phase: 2 },
             risk: { available: true, phase: 2 },
             allocation: { available: true, phase: 3 },
+            diagnosis: { available: true, phase: 3 },
             report: { available: false, phase: 4 }
           }
         },
@@ -229,7 +230,7 @@ test.describe("详情页 Pro 模块一账户级指标（#994 Phase 2）", () => 
     const pro = page.locator(".pro-section");
     // 状态位驱动（#2523 两态拆分后）：已开通态无介绍卡，徽标信号并入「模块进度」行
     await expect(pro.locator(".pro-section__progress-text")).toHaveText(
-      "已上线 3/4 · 智能报告与自动化 Phase 4 建设中"
+      "已上线 4/5 · 智能报告与自动化 Phase 4 建设中"
     );
 
     // 内容区：XIRR 小数转百分比 + 符号；金额千分位
@@ -305,7 +306,7 @@ test.describe("详情页 Pro 模块一账户级指标（#994 Phase 2）", () => 
     // 独立降级：模块进度行照常渲染（断网/接口失败不拖垮 Pro 卡，#2523）
     const pro = page.locator(".pro-section");
     await expect(pro.locator(".pro-section__progress-text")).toHaveText(
-      "已上线 3/4 · 智能报告与自动化 Phase 4 建设中"
+      "已上线 4/5 · 智能报告与自动化 Phase 4 建设中"
     );
   });
 });
