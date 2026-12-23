@@ -918,9 +918,10 @@ BASELINE: dict[str, dict[str, int]] = {
     #   纯规则拆到 `services/dividend_tax_rules.py`（`is_dividend_income` /
     #   `position_asset_types` / `resolve_asset_type`），实测回写 634→592、32→31。
     "backend/app/services/dividend_tax_service.py": {'lines': 528, 'max_func': 90, 'max_cc': 13},
-    # 2026-12-23 108→109：PRO_FEATURES 增 `pro-diagnosis`（基金体检迁入 Pro 付费框，
-    # 付费墙由后端拦截，不再只在 UI 层藏）。max_func / max_cc 未变。
-    "backend/app/services/entitlement_check.py": {'lines': 109, 'max_func': 45, 'max_cc': 7},
+    # 2026-12-23 109→75 / max_func 45→23 / max_cc 7→2：Pro 单档继承判据（源 #1941，
+    # D196）下沉到新模块 `services/pro_entitlement_tier.py`（门禁与状态位共用一份，
+    # 不许两边各判一套）。原文件只留白名单 + 薄委托，三项**全部收紧**。
+    "backend/app/services/entitlement_check.py": {'lines': 75, 'max_func': 23, 'max_cc': 2},
     "backend/app/services/enums_service.py": {'lines': 62, 'max_func': 32, 'max_cc': 1},
     "backend/app/services/etf_compare.py": {'lines': 352, 'max_func': 99, 'max_cc': 27},
     "backend/app/services/etf_scale_fee.py": {'lines': 460, 'max_func': 51, 'max_cc': 25},

@@ -49,6 +49,8 @@
  * 因此几何永远自洽，点击时只做 `background-color` / `color` 过渡，不会位移或缩放。
  */
 
+import { computed, ref } from "vue";
+
 interface SegmentedOption<V extends string | number = string> {
   label: string;
   /** 选项值；调用方保证同一组内唯一（字符串维度名或数字档位） */
@@ -90,28 +92,67 @@ const emit = defineEmits<{
   (e: "change", value: T): void;
 }>();
 
+const controllerRef = ref<HTMLElement | null>(null);
+
 function select(value: T) {
   if (value === props.modelValue) return;
   emit("update:modelValue", value);
   emit("change", value);
 }
+
+/**
+ * 漫游 tabindex：整组只留一个可 Tab 到的项（选中项；没选中时第一项）。
+ * 箭头键在组内移动——`role="tablist"` 的 ARIA 约定，读屏用户按 ←/→ 切标签，
+ * 没有它就只能靠 Tab 一项项跳（#1941 设计意见：标签条别只靠鼠标）。
+ */
+const focusableIndex = computed(() => {
+  const index = props.options.findIndex(opt => opt.value === props.modelValue);
+  return index >= 0 ? index : 0;
+});
+
+function moveFocus(index: number) {
+  const buttons = controllerRef.value?.querySelectorAll<HTMLButtonElement>(
+    ".segmented-control__item"
+  );
+  buttons?.[index]?.focus();
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (props.disabled) return;
+  const total = props.options.length;
+  if (total === 0) return;
+  const current = focusableIndex.value;
+  let next: number | null = null;
+  if (event.key === "ArrowRight") next = (current + 1) % total;
+  else if (event.key === "ArrowLeft") next = (current - 1 + total) % total;
+  else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = total - 1;
+  if (next === null) return;
+  event.preventDefault();
+  const opt = props.options[next];
+  if (opt) select(opt.value);
+  moveFocus(next);
+}
 </script>
 
 <template>
   <div
+    ref="controllerRef"
     class="segmented-control"
     :class="[`segmented-control--${size}`, { 'is-block': block }]"
     role="tablist"
     :aria-label="ariaLabel || undefined"
+    @keydown="onKeydown"
   >
     <button
-      v-for="opt in options"
+      v-for="(opt, index) in options"
       :key="opt.value"
       type="button"
       role="tab"
       class="segmented-control__item"
       :class="{ 'is-active': modelValue === opt.value }"
       :aria-selected="modelValue === opt.value"
+      :tabindex="index === focusableIndex ? 0 : -1"
       :disabled="disabled"
       @click="select(opt.value)"
     >
