@@ -184,6 +184,25 @@ def reactivate_cleared_position(position: Position, first_flow_date) -> None:
     position.anchor_kind = AnchorKind.MANUAL.value
 
 
+def reactivate_cleared_position_for_backfill(position: Position, first_flow_date) -> None:
+    """清仓目标回填历史流水（如补记历史转托管转入）：重开后锚点早于本笔一天。
+
+    与常规 ``reactivate_cleared_position`` 的差别：常规把锚点定在清仓日
+    （新一轮周期下界），历史回填的流水日 <= 清仓日会被锚点排除，转入等于没记；
+    这里把锚点放到本笔前一日，使补录的历史流水（以及其后的清仓卖出）都进入派生，
+    再由重算决定目标应保持清仓还是恢复持有。
+    """
+    day = _coerce_day(first_flow_date)
+    anchor_date = (day - timedelta(days=1)) if day else (
+        position.cleared_at.date() if isinstance(position.cleared_at, datetime) else date.today()
+    )
+    position.ownership_status = OwnershipStatus.ACTIVE.value
+    position.snapshot_quantity = 0
+    position.snapshot_avg_price = 0
+    position.snapshot_date = anchor_date
+    position.anchor_kind = AnchorKind.MANUAL.value
+
+
 def derive_state_from_txns(txns, base_qty: int, base_cost_cents: int) -> tuple[int, int]:
     """纯函数：给定基线份额/成本额，按**移动加权**叠加流水推导 (净份额, 成本均价)。
 

@@ -125,6 +125,13 @@
             :default-ledger-id="selectedLedgerId"
             :prefill-position-id="transferPrefillPositionId"
             @submit-success="onSubmitSuccess"
+            @go-buy="stockOpType = 'buy'"
+            @go-reconcile="
+              router.push({
+                name: 'ReconcileWorkbench',
+                query: { task: 'repair' }
+              })
+            "
           />
           <!-- 未实现功能占位（当前仅防御性兜底：股票/基金操作均已分支覆盖） -->
           <div

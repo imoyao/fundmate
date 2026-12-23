@@ -46,7 +46,10 @@ import { getPositionTransactions } from "@/api/positions";
 import { deleteTransaction } from "@/api/transaction";
 import DrawerSection from "@/components/ProductDrawer/DrawerSection.vue";
 import TransactionTable from "@/components/TransactionTable/index.vue";
-import type { TransactionRow } from "@/components/TransactionTable/model";
+import {
+  isTransferRow,
+  type TransactionRow
+} from "@/components/TransactionTable/model";
 import { errorMessageOf } from "@/utils/errorMessage";
 import { transactionDeleteConfirmText } from "@/utils/transactionDeleteConfirm";
 import TransactionEditDialog from "./TransactionEditDialog.vue";
@@ -180,14 +183,20 @@ function handleSaved(raw: unknown) {
  * 禁止再抄第二份），这里只接弹窗与删除后的刷新控制流。
  */
 async function onDelete(row: unknown) {
-  const txn = asTxnRow(row);
-  if (txn.id == null) return;
+  const raw = asTxnRow(row);
+  if (raw.id == null) return;
+  const txn = {
+    ...raw,
+    id: raw.id,
+    type: raw.txn_type || ""
+  } as TransactionRow;
 
   const label = props.positionName || props.symbol || "该持仓";
+  const isTransfer = isTransferRow(txn) || Boolean(txn.transfer_group);
   try {
     await ElMessageBox.confirm(
-      transactionDeleteConfirmText(label),
-      "删除这笔交易？",
+      transactionDeleteConfirmText(label, { isTransfer }),
+      isTransfer ? "删除整组转托管？" : "删除这笔交易？",
       { confirmButtonText: "删除", cancelButtonText: "取消", type: "warning" }
     );
   } catch {
@@ -195,9 +204,18 @@ async function onDelete(row: unknown) {
   }
 
   try {
-    await deleteTransaction(txn.id);
-    // #3871：成功提示带对象（哪一笔），保留「持仓已重算」这一影响说明
-    ElMessage.success(`已删除「${label}」，持仓已重算`);
+    const res = await deleteTransaction(txn.id);
+    const deletedCount = res?.data?.deleted_count ?? 1;
+    if (res?.data?.orphan_leg) {
+      ElMessage.success(`已清理「${label}」的转托管残留，持仓已重算`);
+    } else if (deletedCount > 1) {
+      ElMessage.success(
+        `已删除「${label}」的整组转托管（${deletedCount} 条），持仓已重算`
+      );
+    } else {
+      // #3871：成功提示带对象（哪一笔），保留「持仓已重算」这一影响说明
+      ElMessage.success(`已删除「${label}」，持仓已重算`);
+    }
     await fetchTransactions();
     emit("changed", txn.id);
   } catch (e) {

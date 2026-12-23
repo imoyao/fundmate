@@ -44,6 +44,7 @@ from app.services.fund_service import FundService
 from app.services.ledger import ledger_category_guard as guard
 from app.services.ledger.ledger_fund_swap import swap_linked_money_fund
 from app.services.position_service import PositionService
+from app.services.transfer_group_service import transfer_edit_block_message
 
 
 class LedgerWriteError(Exception):
@@ -489,6 +490,9 @@ def update_ledger_transaction(db, ledger, txn, data: dict) -> Transaction:
     2026-11-15 排查补录日志与落库行不一致时，只能靠 `updated_at` 猜「这行被改过」）。
     无字段变化时不写日志，故重复提交同一份表单不会刷噪声。
     """
+    blocked = transfer_edit_block_message(txn)
+    if blocked:
+        raise LedgerWriteError(blocked, 400, None)
     before = transaction_edit.snapshot(txn)
     txn = _patch_ledger_transaction(db, ledger, txn, data)
     transaction_edit.record(db, txn, before, data)

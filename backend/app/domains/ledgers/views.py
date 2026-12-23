@@ -42,6 +42,7 @@ from app.services.position_aggregation import (  # noqa: E402
 )
 from app.services.position_edit_service import apply_position_edit
 from app.services.transaction_service import transaction_edit_payload
+from app.services.transfer_group_service import delete_position_transactions
 
 ledgers_bp = APIBlueprint('ledgers', __name__, url_prefix='/api/ledgers')
 
@@ -554,10 +555,9 @@ def delete_ledger_position(ledger_id: int, position_id: int):
             abort(404, '持仓不存在或不属于该账户')
 
         if delete_txns:
-            db.query(Transaction).filter(
-                Transaction.position_id == position_id,
-                Transaction.ledger_id == ledger.id,
-            ).delete()
+            delete_position_transactions(
+                db, pos, ledger_id=ledger.id, fallback_identity=False
+            )
         db.delete(pos)
         db.flush()
         return jsonify({'message': 'ok', 'data': None})

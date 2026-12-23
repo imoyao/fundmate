@@ -84,7 +84,10 @@ import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import TransactionTable from "@/components/TransactionTable/index.vue";
-import type { TransactionRow } from "@/components/TransactionTable/model";
+import {
+  isTransferRow,
+  type TransactionRow
+} from "@/components/TransactionTable/model";
 import { getLedgerTransactions } from "@/api/ledger";
 import { getTransactions } from "@/api/transactions";
 import { deleteTransaction } from "@/api/transaction";
@@ -286,10 +289,11 @@ async function onDelete(row: unknown): Promise<void> {
   if (txn.id == null) return;
 
   const label = props.productName || props.symbol || "该产品";
+  const isTransfer = isTransferRow(txn) || Boolean(txn.transfer_group);
   try {
     await ElMessageBox.confirm(
-      transactionDeleteConfirmText(label),
-      "删除这笔交易？",
+      transactionDeleteConfirmText(label, { isTransfer }),
+      isTransfer ? "删除整组转托管？" : "删除这笔交易？",
       { confirmButtonText: "删除", cancelButtonText: "取消", type: "warning" }
     );
   } catch {
@@ -297,8 +301,17 @@ async function onDelete(row: unknown): Promise<void> {
   }
 
   try {
-    await deleteTransaction(txn.id);
-    ElMessage.success("交易已删除，持仓已重算");
+    const res = await deleteTransaction(txn.id);
+    const deletedCount = res?.data?.deleted_count ?? 1;
+    if (res?.data?.orphan_leg) {
+      ElMessage.success("已清理转托管残留，持仓已重算");
+    } else if (deletedCount > 1) {
+      ElMessage.success(
+        `已删除整组转托管（${deletedCount} 条），两端持仓已重算`
+      );
+    } else {
+      ElMessage.success("交易已删除，持仓已重算");
+    }
     await load();
     emit("changed");
   } catch (e) {

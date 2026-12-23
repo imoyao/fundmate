@@ -51,7 +51,7 @@ def ledger2(db):
     return lg
 
 
-def _mk_pos(db, ledger_id, symbol, shares, *, family_id=_FAMILY, asset_type='bond', name=None):
+def _mk_pos(db, ledger_id, symbol, shares, *, family_id=_FAMILY, asset_type='bond', name=None, **extra):
     p = Position(
         family_id=family_id,
         ledger_id=ledger_id,
@@ -63,6 +63,7 @@ def _mk_pos(db, ledger_id, symbol, shares, *, family_id=_FAMILY, asset_type='bon
         quantity=Money.shares_to_min_unit(shares),
         avg_price=Money.yuan_to_price_units(1.0),
         current_price=Money.yuan_to_price_units(1.0),
+        **extra,
     )
     db.add(p)
     db.flush()
@@ -81,6 +82,7 @@ def _mk_txn(
     price_yuan=1.0,
     family_id=_FAMILY,
     position_name=_NAME,
+    **extra,
 ):
     price = Money.yuan_to_price_units(price_yuan)
     qty = Money.shares_to_min_unit(shares)
@@ -100,6 +102,7 @@ def _mk_txn(
         trade_date=None,
         created_at=_BASE,
         updated_at=_BASE,
+        **extra,
     )
     db.add(t)
     db.flush()
@@ -362,3 +365,164 @@ def test_undo_rejects_foreign_or_wrong_log(db, ledger):
     db.flush()
     with pytest.raises(ValueError, match='撤销记录不存在'):
         svc.undo_mislink(db, _FAMILY, other_log.id)
+
+
+# ── 跨场所同码误挂（LOF 场外买入 → 场内卖出）─────────────────────────────
+
+
+def _cleared_zero_anchor_pos(db, ledger_id, symbol, *, asset_type='fund', name='LOF'):
+    """手工清零锚点的已清仓场外持仓（真库 162719 / 160723 的存量形态）。"""
+    return _mk_pos(
+        db,
+        ledger_id,
+        symbol,
+        0,
+        asset_type=asset_type,
+        name=name,
+        ownership_status='cleared',
+        cleared_at=datetime(2026, 2, 10),
+        snapshot_quantity=0,
+        snapshot_avg_price=0,
+        snapshot_date=datetime(2026, 2, 10).date(),
+        anchor_kind='manual',
+    )
+
+
+def test_scan_detects_cross_venue_sell_attached_to_otc_position(db, ledger):
+    """场内卖出（SZ162719）挂到场外持仓（162719）上 → 检出并标记 cross_venue。"""
+    otc = _cleared_zero_anchor_pos(db, ledger.id, '162719')
+    _mk_txn(db, ledger.id, otc.id, symbol='162719', asset_type='fund', shares=208)
+    sell = _mk_txn(
+        db,
+        ledger.id,
+        otc.id,
+        symbol='SZ162719',
+        asset_type='etf',
+        txn_type='sell',
+        shares=212,
+        price_yuan=2.36,
+    )
+
+    data = svc.scan_mislinked_refs(db, _FAMILY)
+
+    assert data['total'] == 1
+    group = data['groups'][0]
+    assert group['symbol'] == 'SZ162719'
+    assert [t['id'] for t in group['transactions']] == [sell.id]
+    assert [(p['id'], p['symbol']) for p in group['wrong_positions']] == [(otc.id, '162719')]
+    assert 'cross_venue' in group['flags'] and 'mislinked' in group['flags']
+    assert group['fix_mode'] == svc.MODE_REBUILD
+    assert group['fixable'] is True
+
+
+def test_fix_cross_venue_rebuild_clears_target_and_restores_source(db, ledger):
+    """没有场内持仓行 → 按卖出流水重建已清仓的场内持仓，源场外持仓恢复 208 份。"""
+    otc = _cleared_zero_anchor_pos(db, ledger.id, '162719')
+    buy = _mk_txn(db, ledger.id, otc.id, symbol='162719', asset_type='fund', shares=208)
+    sell = _mk_txn(
+        db,
+        ledger.id,
+        otc.id,
+        symbol='SZ162719',
+        asset_type='etf',
+        txn_type='sell',
+        shares=212,
+        price_yuan=2.36,
+    )
+
+    plan = svc.preview_mislink_fix(db, _FAMILY, [sell.id])
+    assert plan['mode'] == svc.MODE_REBUILD and plan['fixable'] is True
+    assert plan['wrong_position_ids'] == [otc.id]
+
+    data = svc.fix_mislink(db, _FAMILY, [sell.id], confirm=True)
+    db.flush()
+
+    target = db.query(Position).filter_by(id=data['position_id']).one()
+    assert target.symbol == 'SZ162719'
+    assert target.asset_type == 'etf'
+    assert target.quantity == 0
+    assert target.ownership_status == 'cleared'
+    assert db.query(Transaction).filter_by(id=sell.id).one().position_id == target.id
+
+    db.refresh(otc)
+    assert otc.quantity == Money.shares_to_min_unit(208)
+    assert otc.ownership_status == 'active'
+    assert otc.snapshot_quantity is None, '误清仓的手工零锚点必须清掉，否则场外份额永远停在 0'
+    assert db.query(Transaction).filter_by(id=buy.id).one().position_id == otc.id
+
+    log = db.query(AdjustmentLog).filter_by(id=data['log_id']).one()
+    after = json.loads(log.after_json)
+    assert after['cross_venue'] is True
+    assert {p['id'] for p in after['before_positions']} == {otc.id}
+
+
+def test_undo_cross_venue_rebuild_restores_source_and_removes_target(db, ledger):
+    """撤销跨场所重建：卖出流水放回场外、源持仓回到改挂前、新建的场内持仓删掉。"""
+    otc = _cleared_zero_anchor_pos(db, ledger.id, '162719')
+    _mk_txn(db, ledger.id, otc.id, symbol='162719', asset_type='fund', shares=208)
+    sell = _mk_txn(
+        db,
+        ledger.id,
+        otc.id,
+        symbol='SZ162719',
+        asset_type='etf',
+        txn_type='sell',
+        shares=212,
+        price_yuan=2.36,
+    )
+    data = svc.fix_mislink(db, _FAMILY, [sell.id], confirm=True)
+    created_id = data['position_id']
+
+    result = svc.undo_mislink(db, _FAMILY, data['log_id'])
+    db.flush()
+
+    assert result['restored'] == 1 and result['skipped'] == 0
+    assert db.query(Position).filter_by(id=created_id).first() is None
+    assert db.query(Transaction).filter_by(id=sell.id).one().position_id == otc.id
+    db.refresh(otc)
+    assert otc.quantity == 0
+    assert otc.ownership_status == 'cleared'
+    assert otc.snapshot_quantity == 0
+
+
+def test_fix_cross_venue_remount_to_existing_target_and_undo(db, ledger):
+    """场内已有同身份持仓（160723 形态）：改挂到既有持仓并重算两端，撤销能整体还原。"""
+    otc = _cleared_zero_anchor_pos(db, ledger.id, '160723')
+    _mk_txn(db, ledger.id, otc.id, symbol='160723', asset_type='fund', shares=69)
+    _mk_txn(db, ledger.id, otc.id, symbol='160723', asset_type='fund', txn_type='sell', shares=68)
+    ex = _mk_pos(db, ledger.id, 'SZ160723', 68, asset_type='etf', name='嘉实原油LOF')
+    ex_buy = _mk_txn(db, ledger.id, ex.id, symbol='SZ160723', asset_type='etf', shares=68)
+    sell = _mk_txn(
+        db,
+        ledger.id,
+        otc.id,
+        symbol='SZ160723',
+        asset_type='etf',
+        txn_type='sell',
+        shares=137,
+        price_yuan=1.46,
+    )
+
+    data = svc.fix_mislink(db, _FAMILY, [sell.id], confirm=True)
+    db.flush()
+
+    assert data['mode'] == svc.MODE_REMOUNT
+    assert data['position_id'] == ex.id
+    assert db.query(Transaction).filter_by(id=sell.id).one().position_id == ex.id
+    db.refresh(otc)
+    assert otc.quantity == Money.shares_to_min_unit(1), '场外剩余 69-68=1 份并恢复 active'
+    assert otc.ownership_status == 'active'
+    db.refresh(ex)
+    assert ex.quantity == 0 and ex.ownership_status == 'cleared'
+
+    result = svc.undo_mislink(db, _FAMILY, data['log_id'])
+    db.flush()
+
+    assert result['restored'] == 1 and result['skipped'] == 0, result
+    assert db.query(Transaction).filter_by(id=sell.id).one().position_id == otc.id
+    assert db.query(Transaction).filter_by(id=ex_buy.id).one().position_id == ex.id
+    db.refresh(otc)
+    db.refresh(ex)
+    assert otc.quantity == 0 and otc.ownership_status == 'cleared'
+    assert otc.snapshot_quantity == 0
+    assert ex.quantity == Money.shares_to_min_unit(68)

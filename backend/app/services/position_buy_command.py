@@ -60,7 +60,11 @@ from app.core.price_basis import is_matched_price, resolve_price_basis
 from app.core.symbol_utils import is_subscription_code, normalize_by_venue
 from app.core.venues import resolve_venue
 from app.domains.positions.models import Position
-from app.domains.positions.state import is_covered_by_anchor, reactivate_cleared_position
+from app.domains.positions.state import (
+    is_covered_by_anchor,
+    reactivate_cleared_position,
+    reactivate_cleared_position_for_backfill,
+)
 from app.services import async_backfill
 from app.services.fund_nav_resolve import apply_nav_pending
 from app.services.import_records import compute_position_hash
@@ -403,13 +407,22 @@ def upsert_position_on_buy(db: Session, data: dict, intent: BuyIntent) -> tuple[
     # 上一轮利润漏进本轮成本，浮盈虚高且用户无从察觉）。
     # 重置后本笔归属日 > 清仓日 → 必然「未被锚点包含」，走正常合并逻辑。
     if same is not None and same.ownership_status == OwnershipStatus.CLEARED.value:
-        reactivate_cleared_position(same, intent.effective_confirm_date)
-        logger.info(
-            '已清仓持仓重新激活（新一轮周期）: position={} symbol={} 新锚点日={}',
-            same.id,
-            same.symbol,
-            same.snapshot_date,
-        )
+        if data.get('backfill_cleared'):
+            reactivate_cleared_position_for_backfill(same, intent.effective_confirm_date)
+            logger.info(
+                '已清仓持仓历史回填重开: position={} symbol={} 锚点日={}',
+                same.id,
+                same.symbol,
+                same.snapshot_date,
+            )
+        else:
+            reactivate_cleared_position(same, intent.effective_confirm_date)
+            logger.info(
+                '已清仓持仓重新激活（新一轮周期）: position={} symbol={} 新锚点日={}',
+                same.id,
+                same.symbol,
+                same.snapshot_date,
+            )
 
     covered_by_anchor = is_covered_by_anchor(same, intent.effective_confirm_date)
     if same is not None:
