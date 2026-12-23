@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.time_utils import now_shanghai
 from app.domains.users.models import CAP_TIER_CHOICES, ManagerCapTierOverride
+from app.services.manager.manager_code import bare_manager_code
 
 
 def get_override(db: Session, family_id: int, mgr_code: str) -> Optional[Dict[str, Any]]:
@@ -29,7 +30,7 @@ def get_override(db: Session, family_id: int, mgr_code: str) -> Optional[Dict[st
         db.query(ManagerCapTierOverride)
         .filter(
             ManagerCapTierOverride.family_id == family_id,
-            ManagerCapTierOverride.mgr_code == (mgr_code or '').strip().lower(),
+            ManagerCapTierOverride.mgr_code == bare_manager_code(mgr_code),
         )
         .first()
     )
@@ -57,7 +58,7 @@ def set_override(
     `suggested_tier` 是**保存当时**算法的建议档，只做留痕：事后能回答
     「他当时是推翻了我们，还是确认了我们」——这条对后续标定阈值很有用。
     """
-    code = (mgr_code or '').strip().lower()
+    code = bare_manager_code(mgr_code)
     if not code:
         raise ValueError('mgr_code 不能为空')
     if tier not in CAP_TIER_CHOICES:
@@ -87,7 +88,7 @@ def clear_override(db: Session, family_id: int, mgr_code: str) -> bool:
         db.query(ManagerCapTierOverride)
         .filter(
             ManagerCapTierOverride.family_id == family_id,
-            ManagerCapTierOverride.mgr_code == (mgr_code or '').strip().lower(),
+            ManagerCapTierOverride.mgr_code == bare_manager_code(mgr_code),
         )
         .delete()
     )

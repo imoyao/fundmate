@@ -54,6 +54,7 @@ from app.services.manager.manager_cap_tier import (
 from app.services.manager.manager_cap_tier import (
     build_fund_cap_tier,
 )
+from app.services.manager.manager_code import bare_manager_code
 from app.services.manager.manager_conclusion import build_conclusion
 from app.services.manager.manager_representative import select_representative_candidate
 from app.services.manager.manager_returns import (
@@ -132,7 +133,12 @@ def build_fingerprint(inputs: AnalysisInputs) -> str:
 
 
 def _resolve_manager(db: Session, mgr_code: str) -> Optional[Manager]:
-    code = (mgr_code or '').strip().lower()
+    """入参可能是 `MGR_<code>`（自选/搜索 symbol）或大写裸码，必须走 `bare_manager_code`。
+
+    漏剥前缀 ⇒ `mgr_code == 'mgr_5cce…'` 恒零命中 ⇒ 每个经理详情页都 404
+    （2026-12-23 实测：`manager-profile` 走同一归一返回 200，本端点 404）。
+    """
+    code = bare_manager_code(mgr_code)
     if not code:
         return None
     return db.query(Manager).filter(Manager.mgr_code == code).first()
