@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app.core.time_utils import SHANGHAI_TZ, as_shanghai, now_shanghai
+from app.domains.funds.models import AdvisorPortfolio, AdvisorPortfolioNav
 from app.models.sync_log import SyncLog
 
 
@@ -332,3 +333,231 @@ def test_data_fetch_unknown_keeps_frontend_contract(client, monkeypatch):
     assert data['failed_jobs'] == []
     assert data['recovered_jobs'] == []
     assert data['stale_jobs'] == []
+
+
+# ---------------------------------------------------------------------------
+# 投顾组合数据静默停更（advisor_data 组件）
+#
+# 单个组合取数失败 / 被静默跳过时，同步 job 仍写 success，data_fetch 看不到；
+# advisor_data 直接比对 active 组合概览 nav_date 与净值序列最新日期。
+# ---------------------------------------------------------------------------
+
+
+def _advisor(client) -> dict:
+    resp = client.get('/api/health')
+    assert resp.status_code == 200, f'health 不应 500：{resp.get_data(as_text=True)}'
+    return resp.get_json()['components']['advisor_data']
+
+
+def _add_advisor_portfolio(
+    db,
+    *,
+    code: str,
+    name: str,
+    nav_date,
+    nav_latest=None,
+    platform: str = 'QIEMAN',
+) -> AdvisorPortfolio:
+    portfolio = AdvisorPortfolio(
+        code=code,
+        name=name,
+        platform=platform,
+        is_active=True,
+        nav_date=nav_date,
+    )
+    db.add(portfolio)
+    db.commit()
+    db.refresh(portfolio)
+    if nav_latest is not None:
+        db.add(
+            AdvisorPortfolioNav(
+                portfolio_id=portfolio.id,
+                nav_date=nav_latest,
+                nav=1.0,
+                source='qieman',
+            )
+        )
+        db.commit()
+    return portfolio
+
+
+def test_advisor_data_empty_db_is_healthy(client):
+    """空库 / 无组合 → healthy、reference_date=None、checked=0，不报 unknown / 不 500。"""
+    data = _advisor(client)
+
+    assert data['status'] == 'healthy'
+    assert data['reference_date'] is None
+    assert data['checked_portfolios'] == 0
+    assert data['stale_portfolios'] == []
+    assert data['stale_days'] == 7
+    assert '暂无投顾组合数据' in data['message']
+
+
+def test_advisor_data_flags_stale_portfolio(client, db):
+    """同一天最新时，落后 > 7 天的组合进入 stale_portfolios，健康组合不点名。"""
+    today = now_shanghai().date()
+    _add_advisor_portfolio(
+        db,
+        code='ZH000001',
+        name='健康组合',
+        nav_date=today - timedelta(days=1),
+        nav_latest=today - timedelta(days=1),
+    )
+    _add_advisor_portfolio(
+        db,
+        code='ZH012926',
+        name='远足',
+        nav_date=today - timedelta(days=30),
+        nav_latest=today - timedelta(days=30),
+    )
+
+    data = _advisor(client)
+
+    reference = today - timedelta(days=1)
+    stale_date = today - timedelta(days=30)
+    assert data['status'] == 'degraded'
+    assert data['reference_date'] == reference.isoformat()
+    assert data['checked_portfolios'] == 2
+    assert len(data['stale_portfolios']) == 1
+    item = data['stale_portfolios'][0]
+    assert item == {
+        'code': 'ZH012926',
+        'name': '远足',
+        'platform': 'QIEMAN',
+        'nav_date': stale_date.isoformat(),
+        'nav_series_latest': stale_date.isoformat(),
+        'last_data_date': stale_date.isoformat(),
+        'lag_days': (reference - stale_date).days,
+    }
+    assert 'ZH012926' in data['message']
+    assert '远足' in data['message']
+    assert 'ZH000001' not in data['message']
+
+
+def test_advisor_data_flags_stale_nav_series_even_if_overview_fresh(client, db):
+    """概览新鲜但净值序列停更 → 取更早的日期判停更，同样 degraded。"""
+    today = now_shanghai().date()
+    _add_advisor_portfolio(
+        db,
+        code='ZH161416',
+        name='启明睿-低波指数',
+        nav_date=today - timedelta(days=1),
+        nav_latest=today - timedelta(days=30),
+    )
+
+    data = _advisor(client)
+
+    reference = today - timedelta(days=1)
+    stale_date = today - timedelta(days=30)
+    assert data['status'] == 'degraded'
+    assert data['reference_date'] == reference.isoformat()
+    assert data['checked_portfolios'] == 1
+    assert data['stale_portfolios'] == [
+        {
+            'code': 'ZH161416',
+            'name': '启明睿-低波指数',
+            'platform': 'QIEMAN',
+            'nav_date': reference.isoformat(),
+            'nav_series_latest': stale_date.isoformat(),
+            'last_data_date': stale_date.isoformat(),
+            'lag_days': (reference - stale_date).days,
+        }
+    ]
+    assert 'ZH161416' in data['message']
+
+
+def test_advisor_data_overall_old_reference_is_degraded(client, db):
+    """所有组合彼此一致但整体老于今天 7 天以上 → degraded（整体未更新），不列单个 stale。"""
+    today = now_shanghai().date()
+    old_date = today - timedelta(days=30)
+    _add_advisor_portfolio(
+        db,
+        code='ZH012926',
+        name='远足',
+        nav_date=old_date,
+        nav_latest=old_date,
+    )
+
+    data = _advisor(client)
+
+    assert data['status'] == 'degraded'
+    assert data['reference_date'] == old_date.isoformat()
+    assert data['checked_portfolios'] == 1
+    assert data['stale_portfolios'] == []
+    assert '整体未更新' in data['message']
+    assert old_date.isoformat() in data['message']
+
+
+def test_advisor_data_fresh_portfolios_are_healthy(client, db):
+    """全部组合数据新鲜 → healthy，message 点名最近更新日期。"""
+    today = now_shanghai().date()
+    latest = today - timedelta(days=1)
+    _add_advisor_portfolio(
+        db,
+        code='ZH000001',
+        name='健康组合',
+        nav_date=latest,
+        nav_latest=latest,
+    )
+
+    data = _advisor(client)
+
+    assert data['status'] == 'healthy'
+    assert data['reference_date'] == latest.isoformat()
+    assert data['checked_portfolios'] == 1
+    assert data['stale_portfolios'] == []
+    assert latest.isoformat() in data['message']
+
+
+def test_advisor_data_message_caps_listed_stale_portfolios(client, db):
+    """停更组合超过 3 个时只点名 3 个，其余收成「等 N 项」。"""
+    today = now_shanghai().date()
+    _add_advisor_portfolio(
+        db,
+        code='ZH000001',
+        name='健康组合',
+        nav_date=today - timedelta(days=1),
+        nav_latest=today - timedelta(days=1),
+    )
+    for index in range(5):
+        _add_advisor_portfolio(
+            db,
+            code=f'ZH9990{index}',
+            name=f'停更组合{index}',
+            nav_date=today - timedelta(days=30 + index),
+            nav_latest=today - timedelta(days=30 + index),
+        )
+
+    data = _advisor(client)
+
+    assert data['status'] == 'degraded'
+    assert len(data['stale_portfolios']) == 5
+    assert '等 5 项' in data['message']
+    assert data['message'].count('停更组合') == 3
+
+
+def test_advisor_data_unknown_keeps_frontend_contract(client, monkeypatch):
+    """读不到投顾数据 → unknown，字段形状完整，且不回显异常详情。"""
+
+    def boom():
+        raise RuntimeError('db down')
+
+    monkeypatch.setattr('app.domains.health.get_db', boom)
+
+    data = _advisor(client)
+
+    assert set(data) == {
+        'status',
+        'reference_date',
+        'checked_portfolios',
+        'stale_portfolios',
+        'stale_days',
+        'message',
+    }
+    assert data['status'] == 'unknown'
+    assert data['reference_date'] is None
+    assert data['checked_portfolios'] == 0
+    assert data['stale_portfolios'] == []
+    assert data['stale_days'] == 7
+    assert '本次结论不可信' in data['message']
+    assert 'db down' not in data['message']

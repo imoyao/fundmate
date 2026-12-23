@@ -71,8 +71,8 @@ describe("adjustEmptyHint：空态要说清「为什么没有」", () => {
 });
 
 describe("ADJUST_LIMIT", () => {
-  it("详情页取 10 组——抽屉 3 组是提示位，两者刻意不同档", () => {
-    expect(ADJUST_LIMIT).toBe(10);
+  it("详情页取后端上限 50 组——覆盖成立以来全量调仓（旧值 10 会截掉更早的历史）", () => {
+    expect(ADJUST_LIMIT).toBe(50);
   });
 });
 
