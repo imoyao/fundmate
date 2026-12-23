@@ -174,3 +174,74 @@ def test_parse_ttfund_tolerates_empty_and_garbage():
     """上游结构缺失时返回空列表，不抛异常（由上层按「0 条」呈现）。"""
     assert sync.parse_ttfund_zx({}) == []
     assert sync.parse_ttfund_tg({'raw_result': {'body': {}}}) == []
+
+
+def test_parse_ttfund_tg_uses_upstream_name_when_present():
+    """上游若直接带了名称字段，解析阶段就用，不再打公开接口补查。"""
+    tg = {
+        'raw_result': {
+            'body': {'tg_query_result': {'data': {'tgList': [{'fcode': 'FP14LGN', 'name': '司南绝对收益组合'}]}}}
+        }
+    }
+    assert sync.parse_ttfund_tg(tg)[0].name == '司南绝对收益组合'
+
+
+def test_resolve_ttfund_advisor_names_local_first_then_fetch_and_cache(db, monkeypatch):
+    """本地目录命中不打外网；缺失按需查公开接口并回填目录（展示链随之可用）。"""
+    from app.domains.funds.models import AdvisorPortfolio
+    from app.services import watchlist_sync_advisor_names as names
+
+    db.add(AdvisorPortfolio(code='XCOVSEX', platform='TIANTIAN', name='越海'))
+    db.commit()
+    called = []
+
+    def fake_fetch(code):
+        called.append(code)
+        return {'FP14LGN': '司南绝对收益组合', 'UNAVAIL': None}.get(code)
+
+    monkeypatch.setattr(names, 'fetch_ttfund_advisor_name', fake_fetch)
+
+    out = names.resolve_ttfund_advisor_names(db, ['XCOVSEX', 'FP14LGN', 'UNAVAIL'])
+
+    assert out == {'XCOVSEX': '越海', 'FP14LGN': '司南绝对收益组合'}
+    assert called == ['FP14LGN', 'UNAVAIL']
+    cached = db.query(AdvisorPortfolio).filter_by(code='FP14LGN').one()
+    assert cached.name == '司南绝对收益组合' and cached.platform == 'TIANTIAN'
+    assert db.query(AdvisorPortfolio).filter_by(code='UNAVAIL').count() == 0
+
+
+def test_fetch_ttfund_follows_enriches_tg_names_and_apply_writes_them(db, monkeypatch):
+    """天天自选导入端到端：投顾码补成名称后落库，预览与自选列表都不再显示编码。"""
+    from app.services import watchlist_sync_advisor_names as names
+    from app.services.connectors import registry
+
+    zx = {
+        'raw_result': {
+            'body': {
+                'query_result': {
+                    'data': {'zxActionResponse': {'zxlist': [{'fcode': '000001', 'shortname': '华夏成长'}]}}
+                }
+            }
+        }
+    }
+    tg = {'raw_result': {'body': {'tg_query_result': {'data': {'tgList': [{'fcode': 'FP14LGN'}]}}}}}
+
+    class FakeConnector:
+        def invoke(self, user_id, skill_id, action, fields=None):
+            return zx if 'zx_query' in (fields or {}) else tg
+
+    monkeypatch.setattr(registry, 'get_connector', lambda _name: FakeConnector())
+    monkeypatch.setattr(names, 'fetch_ttfund_advisor_name', lambda code: '司南绝对收益组合')
+
+    follows = sync.fetch_ttfund_follows(1, db=db)
+    assert {(i.code, i.name, i.asset_type) for i in follows} == {
+        ('000001', '华夏成长', 'fund'),
+        ('FP14LGN', '司南绝对收益组合', 'portfolio'),
+    }
+
+    preview = sync.preview(db, FAMILY, 'ttfund', user_id=1)
+    assert {i['name'] for i in preview['items']} == {'华夏成长', '司南绝对收益组合'}
+
+    sync.apply(db, FAMILY, 'ttfund', user_id=1)
+    row = db.query(WatchlistItem).filter_by(symbol='FP14LGN').one()
+    assert row.name == '司南绝对收益组合'

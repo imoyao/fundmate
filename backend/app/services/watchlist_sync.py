@@ -20,7 +20,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -219,7 +219,7 @@ def preview(
 ) -> Dict[str, Any]:
     """只读预览：上游有什么、本地已有什么、还剩多少名额。"""
     src = source_of(provider)
-    items = _dedupe(_fetch(fetch, provider, user_id, follow_type))
+    items = _dedupe(_fetch(fetch, provider, user_id, follow_type, db=db))
     _guard_upstream_volume(items)
     existing = _load_existing(db, family_id, items)
     current = count_items(db, family_id)
@@ -273,7 +273,7 @@ def apply(
 ) -> Dict[str, Any]:
     """把上游关注列表写入自选（批量）。``selected`` 给定时只写这些 code。"""
     src = source_of(provider)
-    items = _dedupe(_fetch(fetch, provider, user_id, follow_type))
+    items = _dedupe(_fetch(fetch, provider, user_id, follow_type, db=db))
     _guard_upstream_volume(items)
     existing = _load_existing(db, family_id, items)
     candidates = [i for i in items if i.key not in existing]
@@ -370,19 +370,36 @@ def detach(
     return {'provider': provider, 'source': src, 'purged': purge, 'affected': int(affected or 0)}
 
 
-def fetch_ttfund_follows(user_id: int) -> List[FollowItem]:
+def fetch_ttfund_follows(user_id: int, db=None) -> List[FollowItem]:
     """调天天基金 ``TTFUND_FAVOR_ZX`` 的自选查询（``zx_query`` 基金 / ``tg_query`` 投顾）。
 
     上游 skill 网关的入参是**动词**而不是 ``action``（2026-12-23 实测：只给 skill_id
     会报「缺少以下参数之一: zx_query、zx_add、zx_del、zx_groups、tg_query、tg_add、
     tg_del」）。故这里传 ``fields={'zx_query': {}}`` / ``{'tg_query': {}}``。
+
+    ``tg_query`` 只给投顾码不给名称，取回后统一走
+    :func:`watchlist_sync_advisor_names.resolve_ttfund_advisor_names` 补名，确保
+    预览与落库的 ``FollowItem.name`` 是名称而不是编码。
     """
     from app.services.connectors.registry import get_connector
+    from app.services.watchlist_sync_advisor_names import resolve_ttfund_advisor_names
 
     connector = get_connector('ttfund')
     zx = connector.invoke(user_id, 'TTFUND_FAVOR_ZX', 'query', fields={'zx_query': {}})
     tg = connector.invoke(user_id, 'TTFUND_FAVOR_ZX', 'query', fields={'tg_query': {}})
-    return [*parse_ttfund_zx(zx), *parse_ttfund_tg(tg)]
+    follows = [*parse_ttfund_zx(zx), *parse_ttfund_tg(tg)]
+
+    missing = [i.code for i in follows if i.asset_type == 'portfolio' and not i.name]
+    if not missing:
+        return follows
+    if db is None:
+        from app.core.database import get_db
+
+        with get_db() as session:
+            names = resolve_ttfund_advisor_names(session, missing)
+    else:
+        names = resolve_ttfund_advisor_names(db, missing)
+    return [replace(item, name=names[item.code]) if item.code in names else item for item in follows]
 
 
 def _body_of(payload: Any) -> Dict[str, Any]:
@@ -423,10 +440,12 @@ def parse_ttfund_zx(payload: Any) -> List[FollowItem]:
 
 
 def parse_ttfund_tg(payload: Any) -> List[FollowItem]:
-    """``tg_query`` → 自选**投顾**（上游原生码，如 ``FP14LGN``；未做本地码映射）。
+    """``tg_query`` → 自选**投顾**（上游原生码，如 ``FP14LGN``，即天天 ``TGCODE``）。
 
     实测路径：``body.tg_query_result.data.tgList[]``，只有 ``fcode`` / ``ordernum`` /
-    ``eitTime`` / ``setTop``——**没有名称**，故 ``name`` 留空（后续可由投顾目录补）。
+    ``eitTime`` / ``setTop``——**没有名称**，故 ``name`` 默认留空，由
+    :func:`fetch_ttfund_follows` 走投顾目录 / 公开接口补齐；若上游某日带了名称字段
+    （``name`` / ``shortname`` / ``tgName`` / ``TGNAME``）则直接用，不再补查。
     """
     body = _body_of(payload)
     node = (body.get('tg_query_result') or {}).get('data') or {}
@@ -438,7 +457,11 @@ def parse_ttfund_tg(payload: Any) -> List[FollowItem]:
         code = str(row.get('fcode') or '').strip()
         if not code:
             continue
-        items.append(FollowItem(code=code, name='', asset_type='portfolio', market='', venue=''))
+        name = next(
+            (str(row[k]).strip() for k in ('name', 'shortname', 'tgName', 'TGNAME') if row.get(k)),
+            '',
+        )
+        items.append(FollowItem(code=code, name=name, asset_type='portfolio', market='', venue=''))
     return items
 
 
@@ -459,7 +482,14 @@ def _dedupe(items: Sequence[FollowItem]) -> List[FollowItem]:
     return unique
 
 
-def _fetch(fetch: Optional[Fetcher], provider: str, user_id: Optional[int], follow_type: str) -> List[FollowItem]:
+def _fetch(
+    fetch: Optional[Fetcher],
+    provider: str,
+    user_id: Optional[int],
+    follow_type: str,
+    *,
+    db=None,
+) -> List[FollowItem]:
     source_of(provider)  # 先校验 provider，避免走到网络才发现拼错
     if fetch is not None:
         return list(fetch(provider, user_id, follow_type))
@@ -470,5 +500,5 @@ def _fetch(fetch: Optional[Fetcher], provider: str, user_id: Optional[int], foll
     if provider == 'ttfund':
         if user_id is None:
             raise WatchlistSyncError('请先登录天天基金，再同步自选')
-        return fetch_ttfund_follows(user_id)
+        return fetch_ttfund_follows(user_id, db=db)
     raise WatchlistSyncError(f'{provider} 的自选取数尚未接入')
