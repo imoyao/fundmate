@@ -69,6 +69,14 @@ def test_connected_source_returns_normalized_payload_and_persists(client, monkey
     _seed()
     monkeypatch.setattr(score, '_connected_set', lambda user_id: frozenset({'htbr'}))
     monkeypatch.setattr(score, '_resolve_htbr_code', lambda db_, manager, user_id: '101001615')
+    # 后台取数改成同步执行：首访仍回 pending，落库在本次请求内完成
+    monkeypatch.setattr(
+        score,
+        '_start_background',
+        lambda bind, mgr_code, provider, user_id: score._background_fetch(bind, mgr_code, provider, user_id),
+    )
+    score._INFLIGHT.clear()
+    score._FAILED.clear()
 
     def fake_htbr(user_id, *, personal_code, invoke=None):
         rows = [
@@ -98,6 +106,12 @@ def test_connected_source_returns_normalized_payload_and_persists(client, monkey
         return payload
 
     monkeypatch.setattr(sources, 'fetch_htbr', fake_htbr)
+
+    # 首访：pending（不再让浏览器等 10 秒以上的冷启动）
+    cold = client.get(SCORE_URL, query_string={'mgr_code': MGR_CODE}, headers={'X-User-Id': '1'})
+    assert cold.status_code == 200
+    assert {s['provider']: s['status'] for s in cold.get_json()['data']['sources']}['htbr'] == 'pending'
+
     resp = client.get(SCORE_URL, query_string={'mgr_code': MGR_CODE}, headers={'X-User-Id': '1'})
     assert resp.status_code == 200
     data = resp.get_json()['data']

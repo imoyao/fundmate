@@ -143,8 +143,21 @@ type EndpointCase = {
   expected: unknown[];
 };
 
-const call = (url: string, params?: unknown): unknown[] =>
-  params === undefined ? ["get", url] : ["get", url, { params }];
+/**
+ * 断言「method / URL / params」时用到的期望值。
+ *
+ * `config` 用于少数**显式放宽超时**的端点（如 `getManagerScore`：显式刷新要走同步上游
+ * 约 12s，全局 10s 会在取到数据前掐断）。写在这里是为了让「调用形状变了」必须显式改
+ * 这份契约，而不是被 `toHaveBeenCalledWith` 的宽松匹配静默放过。
+ */
+const call = (
+  url: string,
+  params?: unknown,
+  config?: Record<string, unknown>
+): unknown[] =>
+  params === undefined
+    ? ["get", url]
+    : ["get", url, config === undefined ? { params } : { params, ...config }];
 
 const ENDPOINTS: EndpointCase[] = [
   {
@@ -219,7 +232,11 @@ const ENDPOINTS: EndpointCase[] = [
   {
     name: "getManagerScore",
     args: [{ mgr_code: "M001" }],
-    expected: call("/api/products/manager-score/", { mgr_code: "M001" })
+    expected: call(
+      "/api/products/manager-score/",
+      { mgr_code: "M001" },
+      { timeout: 60000 }
+    )
   },
   {
     name: "getManagerTenures",
