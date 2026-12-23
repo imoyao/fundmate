@@ -33,12 +33,16 @@ fund_managers 总数 = 34812
 「故显式分离，调用方按目标池限量调用」）。独立成 job 后，限量调用就是天然的
 ``--targets`` 语义。
 
-## ⚠️ 安全边界：targets 为空时**什么都不做**
+## ⚠️ 安全边界：targets 为空时**不做全库兜底**
 
 ``_fetch_data`` **不做**「空 targets → 取全库」的兜底（别的 job 常那么写，见
 ``FundManagerSyncJob._fetch_data``）。本 job 一个单位 = 一次 HTTP，兜底成全库
-等于把 34812 只基金挨个打一遍上游，是明确的限流事故。故 targets 为空 → 返回空
-→ 由 ``_allow_empty_data`` 静默跳过，绝不自动放大。
+等于把 34812 只基金挨个打一遍上游，是明确的限流事故。
+
+空 targets 时**唯一**允许的补充来源是「自选里跟的经理名下基金」（
+``services/manager/manager_fund_scope.py``，上限 250 只、截断可见，源 #3982 后续）：
+它是用户触达范围内的显式集合，不是「在没有目标时猜一个」。两者都为空 →
+返回空 → 由 ``_allow_empty_data`` 静默跳过，绝不自动放大。
 
 调用方式：
 
@@ -69,6 +73,7 @@ from typing import List
 from loguru import logger
 
 from app.services.job_base import SyncJob
+from app.services.manager.manager_fund_scope import extend_codes_with_manager_funds
 from app.services.sync.jobs.manager_tenure_writer import save_tenure_segments
 
 
@@ -91,8 +96,12 @@ class ManagerTenureSyncJob(SyncJob):
         """逐只基金抓任期分段。
 
         **不做 targets 为空时取全库的兜底**（理由见模块 docstring）。
+
+        目标池先并上「自选里跟的经理名下基金」（#3982 后续）：此前只抓持仓 ∪ 自选
+        **基金**，跟了经理却没跟他的基金时，他的任期行一条都不会抓 ⇒ 基金经理变更
+        提醒对这些人永不触发。口径与边界见 `services/manager/manager_fund_scope.py`。
         """
-        codes = [c for c in (targets or []) if c]
+        codes = extend_codes_with_manager_funds(self.db, targets or [])
         if not codes:
             return []
 
