@@ -154,6 +154,6 @@ function detachFrom(provider: "qieman" | "ttfund") {
 .head-divider {
   width: 1px;
   height: 16px;
-  background: var(--border-color);
+  background-color: var(--border-light);
 }
 </style>

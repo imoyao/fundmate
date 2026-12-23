@@ -21,6 +21,9 @@ function src(rel: string): string {
 const head = src(
   "src/views/asset/watchlist/components/WatchlistHeadPrimary.vue"
 );
+const actions = src(
+  "src/views/asset/watchlist/components/WatchlistHeadActions.vue"
+);
 const page = src("src/views/asset/watchlist/index.vue");
 const layout = src("src/layout/index.vue");
 const mitt = src("src/utils/mitt.ts");
@@ -28,13 +31,13 @@ const mitt = src("src/utils/mitt.ts");
 describe("#3869 自选页记一笔常驻入口", () => {
   it("按钮复用现有次级按钮样式类，没有新写样式块", () => {
     // 图标「记一笔」按钮与「提醒中心」「管理」同款：plain + head-secondary-btn
-    expect(head).toMatch(
+    expect(actions).toMatch(
       /aria-label="记一笔"[\s\S]{0,80}emit\('open-quick-entry'\)/
     );
-    expect(head).toContain('class="head-secondary-btn"');
-    expect(head).toContain('icon="ep:edit-pen"');
+    expect(actions).toContain('class="head-secondary-btn"');
+    expect(actions).toContain('icon="ep:edit-pen"');
     // 文本 >记一笔< 可见（不是纯图标，符合 owner「不点击谁能知道是按钮」的反馈）
-    expect(head).toMatch(/IconifyIconOffline[^>]*ep:edit-pen[^>]*\/>\s*记一笔/);
+    expect(actions).toMatch(/IconifyIconOffline[^>]*ep:edit-pen[^>]*\/>\s*记一笔/);
   });
 
   it("转发链完整：子组件 emit → 页面 emitter.emit → emitter 事件类型存在", () => {

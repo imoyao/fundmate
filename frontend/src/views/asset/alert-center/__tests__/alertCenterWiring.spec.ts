@@ -34,18 +34,22 @@ describe("提醒中心：接线", () => {
   });
 
   it("自选页有**带文字**的入口（用户 2026-12-19：纯图标按钮看不出来是按钮）", () => {
+    // 2026-12-23：提醒中心收进「更多」下拉，入口搬到 WatchlistHeadActions，
+    // 由 WatchlistHeadPrimary 转发 emit、页面负责 router.push（仍是纯展示 + 事件转发）
+    const actions = read(
+      "views/asset/watchlist/components/WatchlistHeadActions.vue"
+    );
     const head = read(
       "views/asset/watchlist/components/WatchlistHeadPrimary.vue"
     );
-    // 组件是纯展示 + 事件转发：按钮 emit，URL 只出现在页面（可测的一处跳转）
     expect(head).toContain("open-alert-center");
     expect(head).toContain("emit('open-alert-center')");
-    // 按钮**自己带文字**（不只是 bell 图标）——纯图标圆按钮用户认不出是按钮
-    const button = head.match(
-      /<el-button[^>]*@click="emit\('open-alert-center'\)"[\s\S]*?<\/el-button>/
+    // 下拉项**自己带文字**（图标 + 文字，不做图标墙）——纯图标用户认不出是入口
+    const item = actions.match(
+      /<el-dropdown-item[^>]*@click="emit\('open-alert-center'\)"[\s\S]*?<\/el-dropdown-item>/
     )?.[0];
-    expect(button, "没找到提醒中心的 el-button").toBeTruthy();
-    expect(button).toContain("提醒中心");
+    expect(item, "没找到提醒中心的 el-dropdown-item").toBeTruthy();
+    expect(item).toContain("提醒中心");
     const page = read("views/asset/watchlist/index.vue");
     expect(page).toContain("/asset/alert-center");
   });
