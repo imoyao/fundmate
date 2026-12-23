@@ -69,6 +69,20 @@ def test_apply_refuses_instead_of_partial_write(db, monkeypatch):
     assert db.query(WatchlistItem).filter(WatchlistItem.source == 'mcp:qieman').count() == 0
 
 
+def test_apply_dedupes_upstream_duplicates(db):
+    """上游同一只基金可能出现在多个分组里（真机 377 条就撞过 UNIQUE）。
+
+    批量 INSERT 不像逐条 add 能静默忽略冲突，所以必须写入前按唯一键去重。
+    """
+    item = sync.FollowItem(code='011452', name='华泰柏瑞', asset_type='fund', market='', venue='OTC')
+    dup = sync.FollowItem(code='011452', name='华泰柏瑞', asset_type='fund', market='', venue='OTC')
+
+    out = sync.apply(db, FAMILY, 'ttfund', fetch=_fetch([item, dup, item]))
+
+    assert out['applied'] == 1
+    assert db.query(WatchlistItem).filter(WatchlistItem.source == 'connector:ttfund').count() == 1
+
+
 def test_apply_writes_batch_and_is_idempotent(db):
     """正常导入写进来路标记，重跑不重复（已存在的键不计新增）。"""
     items = _items(2)
