@@ -41,6 +41,7 @@ from sqlalchemy.orm import Session
 
 from app.core.coerce import iso_or_none as _iso
 from app.services.manager.manager_code import bare_manager_code
+from app.services.manager.manager_holdings_delta import build_holding_rows
 from app.services.manager.manager_representative import select_representative_candidate
 from app.services.penetration import BASIS_FULL
 
@@ -140,16 +141,7 @@ def build_manager_holdings(
         # 代表作风格标签（#2044）：纯函数判据 + 全库标定阈值，数据不足维度缺席（非 null 占位）。
         # 与重仓同源同期，故挂在本端点而非首屏 manager-profile（见 views.py 端点拆分理由）。
         'style_labels': _build_style_labels(db, fund.fund_code, basis, holdings),
-        'rows': [
-            {
-                'rank': h.rank,
-                'stock_code': h.stock_code,
-                'stock_name': h.stock_name or None,
-                'ratio': float(h.ratio) if h.ratio is not None else None,
-                'market_value': float(h.market_value) if h.market_value is not None else None,
-            }
-            for h in rows
-        ],
+        'rows': build_holding_rows(db, fund.fund_code, rows),
     }
 
 

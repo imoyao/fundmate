@@ -20,12 +20,26 @@ const props = defineProps<{
 }>();
 
 const DASH = "—";
+
+/** 环比文字：增持/减持带符号百分点，新进给「新进」，不可判给「—」 */
+function deltaText(v: number | null | undefined): string {
+  if (v == null) return DASH;
+  const sign = v > 0 ? "+" : v < 0 ? "-" : "";
+  return `${sign}${Math.abs(v).toFixed(2)}`;
+}
+
+const DELTA_KEYS: Record<string, string> = {
+  new: "新进",
+  hold: "持平",
+  add: "增持",
+  reduce: "减持"
+};
 </script>
 
 <template>
   <div v-if="holdings && holdings.rows.length" class="mgr-section__holdings">
     <h4 class="mgr-section__subtitle">前十大重仓</h4>
-    <!-- table-col-allow: 3 列表，#/占净值比是窄数字列，余量给唯一文本列（#3210） -->
+    <!-- table-col-allow: 股票名是唯一弹性列（名称长度不可预估），其余四列为定宽数字列，已由 el-table 横滚兜底 -->
     <el-table :data="holdings.rows" size="small" class="mgr-section__table">
       <el-table-column label="#" width="48">
         <template #default="{ row }">{{ row.rank }}</template>
@@ -51,6 +65,27 @@ const DASH = "—";
           </span>
         </template>
       </el-table-column>
+      <el-table-column label="环比" align="right" width="110">
+        <template #default="{ row }">
+          <!-- 环比用**中性墨色**，不用涨跌色：加仓/减仓是仓位意图，不是盈亏 -->
+          <span class="mgr-section__delta">
+            <span class="mgr-section__delta-value">{{
+              row.delta_key === "new" ? "" : deltaText(row.ratio_delta)
+            }}</span>
+            <span v-if="row.delta_key" class="mgr-section__delta-key">{{
+              DELTA_KEYS[row.delta_key]
+            }}</span>
+          </span>
+        </template>
+      </el-table-column>
+      <el-table-column label="持仓市值" align="right" width="120">
+        <template #default="{ row }">
+          <span class="mgr-section__ratio">
+            {{ row.market_value == null ? DASH : row.market_value.toFixed(0) }}
+            <span class="mgr-section__unit">万元</span>
+          </span>
+        </template>
+      </el-table-column>
     </el-table>
     <p class="mgr-section__note">
       报告期 {{ holdings.report_period }}（{{ holdings.basis_label }}）
@@ -68,4 +103,23 @@ const DASH = "—";
 
 <style lang="scss" scoped>
 @use "./mgr-base";
+
+.mgr-section__delta {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: baseline;
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.mgr-section__delta-key {
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+.mgr-section__unit {
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
 </style>

@@ -1131,7 +1131,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # services/manager/representative_fund.py 一份（`_pick_representative_fund`
     # 68 行整段删除、manager_holdings 只留一次调用），357→306；
     # max_func（_build_style_labels 98）/ max_cc（30）未变。收紧非放宽。
-    "backend/app/services/manager/manager_holdings.py": {'lines': 306, 'max_func': 98, 'max_cc': 30},
+    # 2026-12-23 重仓环比（feat/manager-holdings-delta）：增持/减持/新进的计算下沉到
+    # services/manager/manager_holdings_delta.py（153 行，远低于新增上限 800），
+    # manager_holdings 只留取数与拼装。按 `--report` 实测 lines 306→298，
+    # max_func（98）/ max_cc（30）未变。只是收紧，没有任何放宽。
+    "backend/app/services/manager/manager_holdings.py": {'lines': 298, 'max_func': 98, 'max_cc': 30},
     # 2026-12-23 任职基金区间收益（feat/manager-funds-table）：查询下沉到
     # services/manager/manager_fund_returns.py，build_manager_profile 只留取数与拼装，
     # 按 `--report` 实测 375→373、max_func 104→101、max_cc 16→14（三项同时收紧）。

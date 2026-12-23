@@ -556,3 +556,88 @@ def test_empty_contract_carries_style_labels_key():
     with closing(market_session_factory()()) as db:
         data = build_manager_holdings(db, 'mh204')
     assert data['style_labels'] == []
+
+
+# ── 环比（增持 / 减持 / 新进）与持股数（2026-12-23）────────────────
+
+
+def test_delta_add_reduce_hold_for_stocks_present_in_both_periods():
+    """两期都出现的股票按 ratio 差判增持/减持/持平（阈值 ±0.1 个百分点）。"""
+    cid = _seed_company()
+    _seed_manager('mh020', '环比经理', cid)
+    _seed_fund('6A0021', '环比基金')
+    _link('mh020', '6A0021', is_classic=True)
+    # 上期 full
+    _seed_holding('6A0021', '600101', '加仓股', 2.0, 1, period='2026Q2', basis='full')
+    _seed_holding('6A0021', '600102', '减仓股', 5.0, 2, period='2026Q2', basis='full')
+    _seed_holding('6A0021', '600103', '持平股', 3.0, 3, period='2026Q2', basis='full')
+    # 本期 top10
+    _seed_holding('6A0021', '600101', '加仓股', 2.8, 1, period='2026Q3', basis='top10')
+    _seed_holding('6A0021', '600102', '减仓股', 4.2, 2, period='2026Q3', basis='top10')
+    _seed_holding('6A0021', '600103', '持平股', 3.05, 3, period='2026Q3', basis='top10')
+
+    with closing(market_session_factory()()) as db:
+        data = build_manager_holdings(db, 'mh020')
+
+    by_code = {r['stock_code']: r for r in data['rows']}
+    assert by_code['600101']['delta_key'] == 'add'
+    assert round(by_code['600101']['ratio_delta'], 2) == 0.8
+    assert by_code['600102']['delta_key'] == 'reduce'
+    assert round(by_code['600102']['ratio_delta'], 2) == -0.8
+    assert by_code['600103']['delta_key'] == 'hold'
+
+
+def test_new_only_when_previous_period_was_full_disclosure():
+    """「新进」只在上一期是**全量披露**时才可判。
+
+    季报只披露前十大：上期 top10 里没有这只，本期出现 —— 也可能只是「上期掉出前十、
+    本期又回来」。把它标成「新进」是把不确定说成事实，故必须留 ``None``。
+    """
+    cid = _seed_company()
+    _seed_manager('mh021', '新进经理', cid)
+    _seed_fund('6A0022', '新进基金A')
+    _link('mh021', '6A0022', is_classic=True)
+    _seed_holding('6A0022', '600201', '老股', 4.0, 1, period='2026Q2', basis='full')
+    _seed_holding('6A0022', '600201', '老股', 4.0, 1, period='2026Q3', basis='top10')
+    _seed_holding('6A0022', '600202', '真新进', 2.0, 2, period='2026Q3', basis='top10')
+
+    with closing(market_session_factory()()) as db:
+        data = build_manager_holdings(db, 'mh021')
+
+    by_code = {r['stock_code']: r for r in data['rows']}
+    assert by_code['600202']['delta_key'] == 'new'
+    assert by_code['600202']['ratio_delta'] == 2.0
+
+
+def test_no_new_label_when_previous_period_was_top10_only():
+    """上期只有 top10 时，本期冒出来的股票一律不可判（``delta_key`` 为 None）。"""
+    cid = _seed_company()
+    _seed_manager('mh022', '不可判经理', cid)
+    _seed_fund('6A0023', '不可判基金')
+    _link('mh022', '6A0023', is_classic=True)
+    _seed_holding('6A0023', '600301', '老股', 4.0, 1, period='2026Q1', basis='top10')
+    _seed_holding('6A0023', '600301', '老股', 4.0, 1, period='2026Q2', basis='top10')
+    _seed_holding('6A0023', '600302', '可能只是回到前十', 2.0, 2, period='2026Q2', basis='top10')
+
+    with closing(market_session_factory()()) as db:
+        data = build_manager_holdings(db, 'mh022')
+
+    by_code = {r['stock_code']: r for r in data['rows']}
+    assert by_code['600302']['delta_key'] is None
+    assert by_code['600302']['ratio_delta'] is None
+
+
+def test_delta_is_none_when_no_previous_period():
+    """只有一个报告期时，三个环比键都给 None（不是 0）。"""
+    cid = _seed_company()
+    _seed_manager('mh023', '单期经理', cid)
+    _seed_fund('6A0024', '单期基金')
+    _link('mh023', '6A0024', is_classic=True)
+    _seed_holding('6A0024', '600401', '唯一期股票', 3.3, 1, period='2026Q3', basis='top10')
+
+    with closing(market_session_factory()()) as db:
+        data = build_manager_holdings(db, 'mh023')
+
+    row = data['rows'][0]
+    assert row['ratio_delta'] is None
+    assert row['delta_key'] is None
