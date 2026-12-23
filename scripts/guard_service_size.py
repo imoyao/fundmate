@@ -916,7 +916,10 @@ BASELINE: dict[str, dict[str, int]] = {
     #   与阈值类规则分表，理由见 services/alerts/events.py 的模块 docstring）；
     # - daily_scheduler.py 1507→1509（+2）：`DEFAULT_MANAGER_TENURE_CRON` 改每日——季度
     #   刷新会让「换经理」晚 3 个月才被发现，事件提醒依赖任期行的新鲜度。
-    "backend/app/services/daily_scheduler.py": {'lines': 1509, 'max_func': 39, 'max_cc': 10},
+        # daily_scheduler.py 1509→1563（+54）：解释器退出钩子（先于 `_python_exit` 停调度器）
+    # 与 `_stopping` 拦截——修 `flask run --debug` 重载后启动补跑向已关池提交抛
+    # `RuntimeError: cannot schedule new futures after shutdown`；max_func / max_cc 未变。
+    "backend/app/services/daily_scheduler.py": {'lines': 1563, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开

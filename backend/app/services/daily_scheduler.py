@@ -49,6 +49,7 @@
     - 查看状态：`pdm run scheduler --status`（只读，不动数据）。
 """
 
+import atexit
 import os
 import sys
 import threading
@@ -1254,6 +1255,8 @@ class DailyScheduler:
         self._scheduler = None
         self._lock_fd: Optional[int] = None
         self._started = False
+        self._stopping = False
+        self._exit_hook = None
 
     @property
     def running(self) -> bool:
@@ -1269,8 +1272,10 @@ class DailyScheduler:
         try:
             self._scheduler = self._build_scheduler()
             self._register_jobs(self._scheduler)
+            self._stopping = False
             self._scheduler.start()
             self._started = True
+            self._install_exit_hook()
         except Exception:
             # 启动失败必须还锁，否则「一次失败」会永久占住单实例名额直到进程退出
             self._release_leader_lock()
@@ -1281,6 +1286,8 @@ class DailyScheduler:
 
     def shutdown(self, wait: bool = False) -> None:
         """停止调度器并释放单实例锁。"""
+        self._stopping = True
+        self._uninstall_exit_hook()
         if self._scheduler is not None:
             try:
                 self._scheduler.shutdown(wait=wait)
@@ -1291,6 +1298,49 @@ class DailyScheduler:
         self._release_leader_lock()
 
     # ── 内部 ──
+
+    def _install_exit_hook(self) -> None:
+        """挂「先于线程池关闭」的退出钩子，防解释器退出期向已关闭线程池提交任务。
+
+        背景（2026-12-23 实机事故）：`flask run --debug` 的 stat 重载器改文件即 `sys.exit(3)`，
+        而 BackgroundScheduler 是 daemon 线程、APScheduler 自身不注册退出钩子。解释器退出时
+        `threading._shutdown()` 先跑 `_threading_atexits`（含 `concurrent.futures._python_exit`
+        关池），**后**于普通 `atexit`；旧进程在关池后仍活着几分钟，`startup_catch_up` 到点
+        触发即抛 `RuntimeError: cannot schedule new futures after shutdown`。
+        在 `self._scheduler.start()`（已建好默认 ThreadPoolExecutor、已注册 `_python_exit`）
+        之后调 `threading._register_atexit`：利用其 LIFO 顺序，我们的钩子先于关池执行。
+        """
+        if self._exit_hook is not None:
+            return
+
+        def _hook() -> None:
+            try:
+                self.shutdown(wait=False)
+            except Exception:  # noqa: BLE001 - 解释器收尾阶段绝不再向外抛
+                pass
+
+        try:
+            register = getattr(threading, '_register_atexit', None)
+            if register is not None:
+                register(_hook)
+            else:  # pragma: no cover - 非 CPython 实现兜底
+                atexit.register(_hook)
+        except RuntimeError:
+            # 解释器已置 _SHUTTING_DOWN，拒绝新注册；直接标记停止，不再跑新任务
+            self._stopping = True
+            return
+        self._exit_hook = _hook
+
+    def _uninstall_exit_hook(self) -> None:
+        """摘除本实例的退出钩子，避免显式 shutdown 后钩子滞留引用旧实例。"""
+        hook, self._exit_hook = self._exit_hook, None
+        if hook is None:
+            return
+        atexits = getattr(threading, '_threading_atexits', None)
+        if isinstance(atexits, list):
+            # `threading._register_atexit` 用 `functools.partial(func)` 包装后追加
+            atexits[:] = [c for c in atexits if getattr(c, 'func', c) is not hook]
+        atexit.unregister(hook)
 
     def _acquire_leader_lock(self) -> bool:
         locked, fd = acquire_lock(self.config.lock_file)
@@ -1360,6 +1410,8 @@ class DailyScheduler:
             )
 
     def _run_job(self, spec: DailyJobSpec) -> None:
+        if self._stopping:
+            return
         if self.config.skip_non_trading_day and is_rest_day():
             if not runs_on_rest_day(spec.job_name):
                 logger.info(f'[每日调度] {spec.job_name} 跳过：今天休市（无新数据可抓）')
@@ -1376,6 +1428,8 @@ class DailyScheduler:
             logger.warning(f'[每日调度] {spec.job_name} 未成功：status={status} {result.get("error") or ""}')
 
     def _startup_catch_up(self) -> None:
+        if self._stopping:
+            return
         # 休市日不再整体跳过：回补型 job 仍要补上一个交易日的缺口（#2016）。
         # 「该补哪些」交给 catch_up_targets 按 runs_on_rest_day 过滤，此处不重复判断。
         now = datetime.now(ZoneInfo(self.config.timezone))
