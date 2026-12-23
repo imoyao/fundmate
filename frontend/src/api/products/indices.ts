@@ -311,6 +311,23 @@ export interface IndexDrawdownPositionBlock extends SignalBlockEnvelope {
   days: number;
 }
 
+/** 均线偏离的一行（近 N 个交易日收盘均值，缺样本时 available=false + reason） */
+export interface IndexMaRow {
+  window: number;
+  ma: number | null;
+  close: number | null;
+  deviation_pct: number | null;
+  available: boolean;
+  reason: string | null;
+}
+
+/** 趋势位置块：区间动量（3/6/12 月）+ 均线偏离（20/60/120 日），只给事实 */
+export interface IndexTrendPositionBlock extends SignalBlockEnvelope {
+  momentum: { m3: number | null; m6: number | null; y1: number | null };
+  ma: IndexMaRow[];
+  caveats: string[];
+}
+
 /** 指数衍生信号（`/api/products/index-signals/`，#1944） */
 export interface IndexSignalsResult {
   index_code: string;
@@ -319,6 +336,7 @@ export interface IndexSignalsResult {
   erp: IndexErpBlock;
   dca_backtest: IndexDcaBacktestBlock;
   drawdown_position: IndexDrawdownPositionBlock;
+  trend_position: IndexTrendPositionBlock;
   caveats: string[];
 }
 

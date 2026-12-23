@@ -125,3 +125,32 @@ class TestWithData:
         assert data['drawdown_position']['available'] is True
         assert data['drawdown_position']['drawdown_from_high_pct'] is not None
         assert data['disclaimer'] == '客观参考，非投资建议'
+
+
+class TestTrendPosition:
+    def test_trend_position_available_with_daily(self, client, db, monkeypatch):
+        _seed_catalog()
+        _seed_baselines(points=24)
+        monkeypatch.setattr(
+            iss,
+            '_index_daily',
+            lambda db, code, exchange: [(date.fromisoformat(d), c) for d, c in _daily_rows(800)],
+        )
+        resp = client.get(SIGNALS_URL, query_string={'symbol': '000300'})
+        data = resp.get_json()['data']
+        block = data['trend_position']
+        assert block['available'] is True
+        # 单调上涨序列：三档均线偏离都为正
+        assert all(row['deviation_pct'] > 0 for row in block['ma'])
+        assert set(block['momentum']) == {'m3', 'm6', 'y1'}
+        for key in ('available', 'reason', 'source', 'as_of', 'age_note'):
+            assert key in block
+
+    def test_trend_position_unavailable_without_daily(self, client, db):
+        _seed_catalog()
+        resp = client.get(SIGNALS_URL, query_string={'symbol': '000300'})
+        block = resp.get_json()['data']['trend_position']
+        assert block['available'] is False
+        assert block['reason']
+        assert all(v is None for v in block['momentum'].values())
+        assert all(row['available'] is False for row in block['ma'])

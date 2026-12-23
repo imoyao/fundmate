@@ -7,7 +7,8 @@ import type {
   EtfTrackingResult,
   IndexDcaBacktestBlock,
   IndexErpBlock,
-  IndexSignalsResult
+  IndexSignalsResult,
+  IndexTrendPositionBlock
 } from "@/api/products";
 
 export const DASH = "—";
@@ -151,6 +152,81 @@ export function drawdownView(
   };
 }
 
+export interface MomentumRow {
+  key: string;
+  label: string;
+  valueText: string;
+}
+
+export interface MaRowView {
+  window: number;
+  label: string;
+  deviationText: string;
+  maText: string;
+  available: boolean;
+  reason: string;
+}
+
+export interface TrendPositionView {
+  available: boolean;
+  reason: string;
+  momentumRows: MomentumRow[];
+  maRows: MaRowView[];
+}
+
+/** 均线窗口标签：与后端 MA_WINDOWS（20/60/120 交易日）对齐 */
+const MA_LABELS: Record<number, string> = {
+  20: "20 日",
+  60: "60 日",
+  120: "120 日"
+};
+
+/** 趋势位置视图：动量三点 + 三档均线偏离（缺数一律「—」，不补 0） */
+export function trendPositionView(
+  block: IndexTrendPositionBlock | undefined
+): TrendPositionView {
+  if (!block) {
+    return {
+      available: false,
+      reason: "暂无该指数趋势位置数据",
+      momentumRows: [],
+      maRows: []
+    };
+  }
+  // 整块不可用时一律「—」：不拿残留字段摆空壳数字（与 erpView / dcaView 同口径）
+  const momentumRows: MomentumRow[] = [
+    {
+      key: "m3",
+      label: "近 3 月",
+      valueText: block.available ? pctText(block.momentum?.m3 ?? null) : DASH
+    },
+    {
+      key: "m6",
+      label: "近 6 月",
+      valueText: block.available ? pctText(block.momentum?.m6 ?? null) : DASH
+    },
+    {
+      key: "y1",
+      label: "近 1 年",
+      valueText: block.available ? pctText(block.momentum?.y1 ?? null) : DASH
+    }
+  ];
+  const maRows: MaRowView[] = (block.ma ?? []).map(row => ({
+    window: row.window,
+    label: MA_LABELS[row.window] ?? `${row.window} 日`,
+    deviationText: row.available ? pctText(row.deviation_pct) : DASH,
+    maText: row.available && row.ma != null ? row.ma.toFixed(2) : DASH,
+    available: row.available,
+    reason: row.reason ?? ""
+  }));
+  return {
+    available: block.available,
+    reason: block.reason ?? "暂无该指数日线点位序列",
+    momentumRows,
+    maRows
+  };
+}
+
 /** 指数衍生信号整体的口径说明（进问号，不铺正文） */
 export function signalsInfo(data: IndexSignalsResult | null): string {
   if (!data) return "";
@@ -158,6 +234,7 @@ export function signalsInfo(data: IndexSignalsResult | null): string {
     data.erp.age_note ?? "",
     ...(data.erp.caveats ?? []),
     ...(data.dca_backtest.caveats ?? []),
+    ...(data.trend_position?.caveats ?? []),
     data.disclaimer
   ];
   return parts.filter(Boolean).join(" ");

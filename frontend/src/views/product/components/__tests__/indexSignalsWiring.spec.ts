@@ -54,7 +54,16 @@ describe("指数衍生信号 / ETF 跟踪偏离的挂载与门控（#1944）", (
   it("不可用块只给原因、不摆空壳数字", () => {
     expect(signals).toContain('v-if="erp && !erp.available"');
     expect(signals).toContain('v-if="dca && !dca.available"');
+    expect(signals).toContain('v-if="trend && !trend.available"');
     expect(tracking).toContain('v-if="tracking && !tracking.available"');
+  });
+
+  it("趋势位置与衍生信号同卡渲染（不另开导航锚点），且走共享 .detail-table", () => {
+    expect(signals).toContain("趋势位置");
+    expect(signals).toContain("trendPositionView");
+    expect(signals).toContain('class="detail-table idx-signals__table"');
+    // 动量与均线同属 index-signals 端点，不另建接口
+    expect(api).not.toContain("/api/products/index-trend/");
   });
 
   it("导航登记了「跟踪偏离」锚点（标题与 SectionHeader 逐字一致）", () => {

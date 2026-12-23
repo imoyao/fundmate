@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from app.core.cache import CacheService
 from app.services.analytics.index_signals import DISCLAIMER, dca_backtest, erp_signal
+from app.services.analytics.index_trend import build_trend_position
 from app.services.index_percentile import window_cutoff
 from app.services.market.bond_yield_series import SOURCE_YIELD, load_cn_10y_series
 
@@ -127,8 +128,10 @@ def _build(db: Session, code: str) -> Dict[str, Any]:
         'erp': erp,
         'dca_backtest': dca_backtest(pe, daily),
         'drawdown_position': _drawdown_position(daily),
+        'trend_position': build_trend_position(daily),
         'caveats': [
             'ERP 与定投回测都是历史分布的事实与假设，不构成投资建议',
+            '均线偏离与区间动量只描述历史点位，不预测趋势、不构成买卖建议',
             '10Y 国债与 PE 基线为月频/日频对齐后的序列；点间隔不等于交易日',
         ],
     }
@@ -155,6 +158,7 @@ def build_index_signals(db: Session, symbol: str) -> Optional[Dict[str, Any]]:
                 'erp': erp_signal([], []),
                 'dca_backtest': dca_backtest([], []),
                 'drawdown_position': _drawdown_position([]),
+                'trend_position': build_trend_position([]),
                 'caveats': ['信号组装失败，各块已按不可用降级'],
             }
 
