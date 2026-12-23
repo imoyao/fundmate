@@ -34,6 +34,20 @@ from app.services.watchlist_display.batch import (
     DRAWDOWN_MIN_SAMPLES,
     BatchContext,
 )
+from app.services.watchlist_display.category_fields import (
+    apply_category_fields_cached,
+    apply_category_fields_uncached,
+)
+
+
+def _bond_double_low(price: Optional[float], premium_rate: Optional[float]) -> Optional[float]:
+    """双低 = 转债价格 + 转股溢价率（`premium_rate` 已是百分数，如 52.54 = 52.54%）。
+
+    任一缺失返回 None（不拿 0 兜底）；口径与集思录「价格 + 溢价率×100」一致。
+    """
+    if price is None or premium_rate is None:
+        return None
+    return round(price + premium_rate, 2)
 
 
 def _apply_bond_fields(out: dict, symbol: str, db) -> None:
@@ -54,7 +68,9 @@ def _apply_bond_fields(out: dict, symbol: str, db) -> None:
         return
     out['bond_convert_price'] = _to_float(term.convert_price)
     out['bond_convert_value'] = _to_float(term.convert_value)
+    out['bond_price'] = _to_float(term.price)
     out['bond_premium_rate'] = _to_float(term.premium_rate)
+    out['bond_double_low'] = _bond_double_low(out['bond_price'], out['bond_premium_rate'])
     out['bond_force_redeem_price'] = _to_float(term.force_redeem_price)
     out['bond_redeem_count'] = term.redeem_count
     out['bond_redeem_required'] = term.redeem_required
@@ -181,7 +197,9 @@ def _apply_bond_fields_cached(out: dict, symbol: str, ctx: BatchContext) -> None
     if term is not None:
         out['bond_convert_price'] = _to_float(term.convert_price)
         out['bond_convert_value'] = _to_float(term.convert_value)
+        out['bond_price'] = _to_float(term.price)
         out['bond_premium_rate'] = _to_float(term.premium_rate)
+        out['bond_double_low'] = _bond_double_low(out['bond_price'], out['bond_premium_rate'])
         out['bond_force_redeem_price'] = _to_float(term.force_redeem_price)
         out['bond_redeem_count'] = term.redeem_count
         out['bond_redeem_required'] = term.redeem_required
@@ -406,6 +424,7 @@ def apply_deferred_display_fields(
         _apply_channel_link_fields_cached(out, symbol, ctx)
         _apply_fund_type_field_cached(out, symbol, asset_type, ctx)
         _apply_manager_display_fields_cached(out, symbol, asset_type, ctx)
+        apply_category_fields_cached(out, symbol, asset_type, ctx)
     else:
         # 回退到逐行查库（兼容旧调用 / export_items_rows 等不传 ctx 的场景）
         _apply_bond_fields(out, symbol, db)
@@ -414,3 +433,4 @@ def apply_deferred_display_fields(
         _apply_channel_link_fields(out, symbol, db)
         _apply_fund_type_field(out, symbol, asset_type, db)
         _apply_manager_display_fields(out, symbol, asset_type, db)
+        apply_category_fields_uncached(out, symbol, asset_type, db)

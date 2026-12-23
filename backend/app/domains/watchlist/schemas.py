@@ -130,14 +130,56 @@ class WatchlistItemOut(BaseModel):
     manager_representative_funds: list[str] = Field(
         default_factory=list, description='经理代表作基金名（is_classic 优先，最多 5 只）；仅 manager 有值'
     )
+    # ── 品类视图统一表 · 经理核心指标（#4022，只读本地 manager_score 快照）──
+    # 综合评分 = 华泰 htbr payload.dimensions[key=overall] 的百分位（上游独立记录，
+    # 非前端加权总分）；任职年化 / 在管基金数来自天天 ttfund payload；缺失保持 None。
+    manager_score_percent: Optional[float] = Field(
+        None, description='经理综合评分百分位（0-100，华泰 htbr overall）；仅 manager 有值'
+    )
+    manager_score_rank: Optional[int] = Field(None, description='综合评分同类排名（华泰 htbr overall）')
+    manager_score_peer_count: Optional[int] = Field(None, description='综合评分同类样本数（华泰 htbr overall）')
+    manager_score_as_of: Optional[str] = Field(None, description='综合评分数据截止日（YYYY-MM-DD）')
+    manager_annualized_return: Optional[float] = Field(
+        None, description='经理任职年化（%，天天基金 ttfund performance.annualized_return）'
+    )
+    manager_scale: Optional[float] = Field(None, description='经理在管规模（亿元，managers.sum_scale）')
+    manager_fund_count: Optional[int] = Field(None, description='经理当前在管基金数（天天基金 profile）')
+    manager_representative: Optional[dict] = Field(
+        None,
+        description=(
+            '经理权威代表作（build_manager_representative）：fund_code / fund_name / fund_type / '
+            'start_date / tenure_days / annualized_return / is_co_managed / is_classic / basis'
+        ),
+    )
     # 基金小类（股票型 / 混合型 / 指数型…，源 CNB #1864）：此前只有 type_label 大类「基金」，
     # 抽屉里看不出是什么类型。缺失（名录未收录 / 未同步）时保持 None，前端回退 type_label。
     fund_type: Optional[str] = Field(None, description='基金小类名（funds → fund_types）；仅 asset_type=fund 有值')
+    # ── 品类视图统一表 · 基金核心指标（#4022）──
+    fund_managers: list[dict] = Field(
+        default_factory=list,
+        description='基金关联经理（[{code, name, is_current}]，在任优先）；仅 fund 有值',
+    )
+    fund_return_1m: Optional[float] = Field(None, description='基金近1月收益（%，累计净值口径）')
+    fund_return_1y: Optional[float] = Field(None, description='基金近1年收益（%，累计净值口径）')
+    fund_return_3y: Optional[float] = Field(None, description='基金近3年收益（%，累计净值口径）')
+    fund_return_ytd: Optional[float] = Field(None, description='基金今年以来收益（%，累计净值口径）')
+    fund_annualized_3y: Optional[float] = Field(
+        None, description='基金近3年年化（%，最长近3年窗口；覆盖不足365天不出值）'
+    )
+    fund_scale: Optional[float] = Field(None, description='基金规模（亿元，funds.scale）')
+    fund_company: Optional[str] = Field(None, description='基金公司简称（funds → fund_companies.name）')
+    fund_morningstar_rating: Optional[int] = Field(
+        None, description='晨星星级评级 1-5（funds.morningstar_rating，本地库可能未覆盖）'
+    )
+    fund_dominant_style: Optional[str] = Field(None, description='当前主导风格（funds.dominant_style）')
+    fund_equity_position: Optional[float] = Field(None, description='近似股票仓位（%，funds.equity_position）')
     # 可转债条款补充信息（#1285 消费侧 / #1393）：仅 asset_type=bond 且命中
     # convertible_bond_terms 时有值，其余恒 null；前端「可转债」品类专属列据此渲染，
     # 未落库时列内显示 `—`（不用 0 兜底，避免与真实 0 溢价率混淆）。
     bond_convert_price: Optional[float] = None  # 转股价（元）
     bond_convert_value: Optional[float] = None  # 转股价值（元）
+    bond_price: Optional[float] = None  # 转债价格（元，convertible_bond_terms.price）
+    bond_double_low: Optional[float] = None  # 双低 = 转债价格 + 转股溢价率（百分数）；任一缺失为 None
     bond_premium_rate: Optional[float] = None  # 转股溢价率（%）
     bond_force_redeem_price: Optional[float] = None  # 强赎触发价（元）
     bond_redeem_count: Optional[int] = None  # 强赎天计数（已达天数）
