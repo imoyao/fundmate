@@ -826,6 +826,81 @@ class TestSingleInstanceLock:
         assert ds.get_daily_scheduler() is None
 
 
+class TestInterpreterExitShutdown:
+    """解释器退出期不得再向已关闭的线程池提交任务（2026-12-23 实机崩溃回归）。"""
+
+    def test_exit_hook_runs_before_python_exit_and_unregisters(self, tmp_path):
+        import concurrent.futures.thread as cf_thread
+        import threading
+
+        scheduler = ds.DailyScheduler(_config(lock_file=tmp_path / 'exit1.lock'))
+        assert scheduler.start() is True
+        try:
+            atexits = threading._threading_atexits
+            # `threading._register_atexit` 包装为 partial(func)，LIFO 执行 ⇒ 索引越大越早执行
+            pool_exit_idx = next(i for i, c in enumerate(atexits) if getattr(c, 'func', c) is cf_thread._python_exit)
+            hook_idx = next(i for i, c in enumerate(atexits) if getattr(c, 'func', c) is scheduler._exit_hook)
+            assert hook_idx > pool_exit_idx
+
+            # 直接调用钩子：停调度、置停止位、摘除钩子
+            hook = scheduler._exit_hook
+            hook()
+            assert scheduler.running is False
+            assert scheduler._stopping is True
+            assert all(getattr(c, 'func', c) is not hook for c in threading._threading_atexits)
+        finally:
+            scheduler.shutdown()
+
+    def test_stopping_flag_blocks_new_job_and_catch_up(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(ds, 'run_sync_job', lambda *a, **k: pytest.fail('停止期不得跑 job'))
+        scheduler = ds.DailyScheduler(_config(lock_file=tmp_path / 'exit2.lock'))
+        scheduler._stopping = True
+
+        scheduler._run_job(ds.DailyJobSpec('fund_nav', '30 21 * * *', 'fund', '净值'))
+        scheduler._startup_catch_up()
+
+    def test_subprocess_exit_with_busy_pool_has_no_submit_after_shutdown(self, tmp_path):
+        """真子进程复现：主线程立即退出，池内仍有 2.5s 任务占住非 daemon 工作线程。
+
+        修复前：`_python_exit` 把 None 放进队列，空闲 worker 退出时把 `executor._shutdown`
+        置 True，而 daemon 的 APScheduler 线程仍活着，1s 后 `startup_catch_up` 到点提交即炸。
+        """
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        backend_dir = Path(ds.__file__).resolve().parents[2]
+        lock_file = tmp_path / 'subproc.lock'
+        code = (
+            'import sys, time, logging\n'
+            'logging.basicConfig(level=logging.ERROR, stream=sys.stderr)\n'
+            'from pathlib import Path\n'
+            'import app.services.daily_scheduler as ds\n'
+            'cfg = ds.load_config({})\n'
+            "cfg = __import__('dataclasses').replace("
+            '    cfg, jobs=(), checks=(), run_on_start=True, startup_delay_seconds=1,'
+            f'    mcp_catalog_enabled=False, lock_file=Path({str(lock_file)!r}))\n'
+            's = ds.DailyScheduler(cfg)\n'
+            'assert s.start() is True\n'
+            "s._scheduler._executors['default']._pool.submit(time.sleep, 2.5)\n"
+            'sys.exit(3)\n'
+        )
+        import os
+
+        env = {**os.environ, 'PYTHONPATH': str(backend_dir)}
+        proc = subprocess.run(
+            [sys.executable, '-c', code],
+            cwd=str(backend_dir),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        output = (proc.stdout or '') + (proc.stderr or '')
+        assert proc.returncode == 3, f'子进程异常退出：{proc.returncode}\n{output}'
+        assert 'cannot schedule new futures' not in output, output
+
+
 # ── 状态输出 ────────────────────────────────────────────────────────────
 
 
