@@ -19,8 +19,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import ErrorCode, SBException
 from app.services import pro_entitlement_tier as tier
 
-# 白名单：显式登记才放行；新增 Pro 模块必须在此注册，否则默认拒绝。
-# 登记的是「运营可记的权益键」，不是「可单独售卖的分档」——放行按单一 Pro 档算。
+# 白名单：显式登记才放行；新增 Pro 模块必须在此注册，否则默认拒绝。登记的是「运营可记的权益键」，不是可单独售卖的分档。
 PRO_FEATURES = frozenset(
     {
         'pro-insight',
@@ -28,6 +27,7 @@ PRO_FEATURES = frozenset(
         'pro-allocation',
         'pro-diagnosis',
         'pro-status',
+        'pro-watchlist-capacity',  # 自选容量：免费 500 / Pro 不限（键名用「容量」，改值时不动语义）
     }
 )
 

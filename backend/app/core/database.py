@@ -91,6 +91,7 @@ from app.core.migrations_watchlist import (
     migrate_watchlist_user_domain_columns,
     migrate_watchlist_venue_not_null,
 )
+from app.core.migrations_watchlist_sync import migrate_watchlist_sync_provenance
 
 # 历史符号：指向引擎实际连接的库；不再自行读环境变量，避免与引擎解析漂移（#2344）。
 SQLALCHEMY_DATABASE_URL = app_database_url()
@@ -635,15 +636,14 @@ def _migrate_user_schema(user_eng) -> None:
     migrate_sales_institution_pinyin_full(user_eng)
     # agent_session 行级存量：title 列（#1719）+ 稳定消息 id（#3760），同上须先于结构校验
     migrate_agent_session_schema(user_eng)
-    # ledgers 可见性两列（#3246 / D125）：存量回填 shared（默认 private 会让 4 个同家庭
-    # 账号升级后彼此看不见账户）；同上须先于结构校验，否则模型有列、库没列会拒绝启动
+    # ledgers 可见性两列（#3246 / D125）：存量回填 shared，须先于结构校验
     migrate_ledger_visibility(user_eng)
     # assets/positions 配置目标来源标记（#3031 / G1）：create_all 不替存量表加列，
     # 须先于下面 _validate_schema，否则「模型有列、库没列」直接拒绝启动。
     migrate_allocation_source_columns(user_eng)
-    # watchlist.name 名称快照列（#1508）：create_all 不替存量表加列，迁移须先于结构校验，
-    # 否则 _validate_schema 会因模型列多于库表而报错阻断启动（与下方投顾列同因）。
+    # watchlist.name 快照列（#1508）+ 自选同步 provenance（S1）：create_all 不替存量表加列
     migrate_watchlist_name_snapshot(user_eng)
+    migrate_watchlist_sync_provenance(user_eng)
     # mcp_provider_tools.input_schema（agent MCP 工具桥）：缺列挡结构校验，同上先于校验
     migrate_mcp_provider_tool_input_schema(user_eng)
     # mcp_sync_audits.ledger_id 落点列（#3315 阶段②）：同上须先于结构校验
@@ -755,8 +755,8 @@ def _migrate_user_schema_split(user_eng) -> None:
     migrate_portfolio_risk_profile(user_eng)
     # watchlist.name 名称快照列（#1508）：同上，须先于结构校验
     migrate_watchlist_name_snapshot(user_eng)
-    # positions.symbol_norm 归一身份列 + 唯一索引（#1662 后续）：create_all 不替存量表加列，
-    # 迁移须先于结构校验（否则「模型有列、库没列」直接拒绝启动）
+    migrate_watchlist_sync_provenance(user_eng)
+    # positions.symbol_norm 归一身份列 + 唯一索引（#1662 后续）：须先于结构校验
     migrate_positions_symbol_norm(user_eng)
     # positions.is_money_fund 存量重算（#1661 收尾）：同上，先于结构校验、幂等
     migrate_positions_money_fund_flag(user_eng)

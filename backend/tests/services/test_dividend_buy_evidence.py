@@ -312,3 +312,31 @@ def test_recompute_clears_auto_cash_dividends_and_undo(db, make_position, make_t
     undo = undo_recompute(db, p.family_id, result['log_id'])
     assert undo['restored'] == 1
     assert db.query(Transaction).filter(Transaction.id == bad.id).first() is not None
+
+
+# ── #3960：快照来源的持仓不判「缺买入流水」──────────────────────────────────
+
+
+def test_scan_skips_snapshot_source_positions(db, make_position, make_transaction):
+    """``e_account_holding`` 是持仓快照导入：本就没有买入流水，不该进补流水队列。
+
+    这类持仓按 ``no_buy_flow`` 要求补流水，等于让用户伪造流水去喂成本法（#3960）。
+    """
+    p = _position(make_position)
+    p.source = 'e_account_holding'
+    db.commit()
+    _dividend(make_transaction, p, BUY_BEFORE)
+
+    assert scan_dividend_evidence_gaps(db, p.family_id) == []
+
+
+def test_scan_still_flags_non_snapshot_position(db, make_position, make_transaction):
+    """豁免只认登记过的快照来源；普通持仓缺买入证据仍要报（不能一刀切放过）。"""
+    p = _position(make_position)
+    p.source = 'manual'
+    db.commit()
+    _dividend(make_transaction, p, BUY_BEFORE)
+
+    items = scan_dividend_evidence_gaps(db, p.family_id)
+    assert len(items) == 1
+    assert items[0]['reason'] == 'no_buy_flow'
