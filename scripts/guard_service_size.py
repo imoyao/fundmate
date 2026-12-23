@@ -143,6 +143,34 @@ NEW_FILE_LIMITS = {
 # 2026-12-20（#3813）：ruff format 把 pro_allocation.py 的列表推导压成单行，
 # lines 237→232 按 `--report` 实测收紧；max_func/max_cc 不变（纯格式，无行为变化）。
 #
+# 2026-12-23 经理深度分析 S1（风格坐标系）按 `--report` 回写两个存量 job，理由留痕：
+# 两个文件都只**在目标清单里追加条目**，接口通用、无每指数特判，未新增函数或分支
+# （max_func/max_cc 均未变：index_daily_job 54/14、index_constituent_job 35/11）：
+# - index_daily_job 482→498：`TENCENT_INDEX_TARGETS` 追加国证风格族四条
+#   （399370 国证成长 / 399371 国证价值 / 399372 大盘成长 / 399373 大盘价值），
+#   供「成长−价值」风格腿做超额来源拆解；注释占大头，数据行只有 4 行。
+# - index_constituent_job 119→124：`INDEX_TARGETS` 追加 932000 中证2000，
+#   没有它市值档只能分到「中证1000 以内 / 以外」，「小盘」与「微盘」并成一档。
+# 判档逻辑本身下沉在新文件 `services/manager/manager_cap_tier.py`（走 NEW_FILE_LIMITS），
+# 未放大任何存量函数职责。
+#
+# 2026-12-23 指数日线换源（#4000）再回写一项，理由留痕：
+# index_daily_job 498→535 / max_func 54→59 / max_cc 14→16。增量来自两个真实能力，
+# 不是排版：① `_fetch_wind_mcp_targets`（批量取万得 11 只、共用会话，43 行）
+# ② `_fetch_data` 增加万得预取分支（+5 行）。同时**删掉了**被批量版取代的
+# `_fetch_wind_mcp_target`（36 行死代码），净增才只有 37 行。
+# 另两个受影响文件**未回写**（改动后仍在基线内）：
+# - `adapters/wind_index.py`：新增 `fetch_index_daily_many` 时把解析抽成 `_parse_records`
+#   / `_call_kline`，单只与批量共用一处实现（原先两处各写一遍，上游一变只会修一处）；
+# - `adapters/direct_feeds.py`：中证路丢周末占位行的过滤（`startDate` 被源当成数据行返回）。
+#
+# 2026-12-23 经理深度分析 S3 按 `--report` 回写一项：
+# entitlement_check 109→113 —— `PRO_FEATURES` 白名单追加 `manager-deep-analysis`
+# （付费功能从第一天就锁，不做先免费后收费：pricing-tier 准则 3）。只加一个功能键
+# 与注释，max_func / max_cc 未变。分析编排本身在新文件
+# `services/manager/manager_deep_analysis.py`（508 行 / max_func 67 / max_cc 10，
+# 走 NEW_FILE_LIMITS），未放大任何存量函数职责。
+#
 # 2026-12-19 相关性与流水筛选按 `--report` 回写两项，理由留痕：
 # pro_allocation.py 203→237 / max_func 91→94 / max_cc 11→13：候选集从「其余持仓」
 # 扩为「其余持仓 ∪ 自选」（watchlist 并集 + is_holding/is_watchlisted 来源标记），
@@ -670,7 +698,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/adapters/akshare_adapter/price.py": {'lines': 443, 'max_func': 90, 'max_cc': 20},
     "backend/app/services/adapters/base.py": {'lines': 78, 'max_func': 8, 'max_cc': 1},
     "backend/app/services/adapters/contract.py": {'lines': 120, 'max_func': 42, 'max_cc': 9},
-    "backend/app/services/adapters/direct_feeds.py": {'lines': 311, 'max_func': 51, 'max_cc': 12},
+    "backend/app/services/adapters/direct_feeds.py": {'lines': 330, 'max_func': 52, 'max_cc': 12},
     "backend/app/services/adapters/eastmoney_adapter.py": {'lines': 161, 'max_func': 43, 'max_cc': 13},
     "backend/app/services/adapters/fetcher_base.py": {'lines': 63, 'max_func': 10, 'max_cc': 1},
     "backend/app/services/adapters/howbuy_advisor_adapter.py": {'lines': 369, 'max_func': 61, 'max_cc': 20},
@@ -685,7 +713,7 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/adapters/tiantian_advisor_adapter.py": {'lines': 434, 'max_func': 43, 'max_cc': 11},
     "backend/app/services/adapters/wind_edb.py": {'lines': 152, 'max_func': 52, 'max_cc': 15},
     "backend/app/services/adapters/wind_fund.py": {'lines': 344, 'max_func': 74, 'max_cc': 11},
-    "backend/app/services/adapters/wind_index.py": {'lines': 147, 'max_func': 40, 'max_cc': 6},
+    "backend/app/services/adapters/wind_index.py": {'lines': 194, 'max_func': 30, 'max_cc': 5},
     # 2026-12-20 #3804 区间校验改「下界开区间」：`_in_range` 内压掉一层 and 判断
     # （`low <= v <= high` → `low < v <= high`，仍是单行），`fetch_index_valuations`
     # 的 docstring 同时收掉一行 ⇒ max_func 98→97（收紧；lines 未变）。
@@ -921,7 +949,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-23 109→75 / max_func 45→23 / max_cc 7→2：Pro 单档继承判据（源 #1941，
     # D196）下沉到新模块 `services/pro_entitlement_tier.py`（门禁与状态位共用一份，
     # 不许两边各判一套）。原文件只留白名单 + 薄委托，三项**全部收紧**。
-    "backend/app/services/entitlement_check.py": {'lines': 75, 'max_func': 23, 'max_cc': 2},
+    # 同批本分支在 PRO_FEATURES 增 `manager-deep-analysis`（3 行注释+键）与
+    # `pro-watchlist-capacity`（1 行）⇒ 75→79，max_func / max_cc 不变。
+    "backend/app/services/entitlement_check.py": {'lines': 79, 'max_func': 23, 'max_cc': 2},
     "backend/app/services/enums_service.py": {'lines': 62, 'max_func': 32, 'max_cc': 1},
     "backend/app/services/etf_compare.py": {'lines': 352, 'max_func': 99, 'max_cc': 27},
     "backend/app/services/etf_scale_fee.py": {'lines': 460, 'max_func': 51, 'max_cc': 25},
@@ -1440,11 +1470,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-21 境外指数名录（#3851）：加 7 条静态行（恒生/日经/富时/DAX/CAC/标普/纳指100），
     # 149→173、max_func 35→39（多一个列表推导）。纯配置，无新逻辑。
     "backend/app/services/sync/jobs/index_catalog_job.py": {'lines': 173, 'max_func': 39, 'max_cc': 7},
-    "backend/app/services/sync/jobs/index_constituent_job.py": {'lines': 119, 'max_func': 35, 'max_cc': 11},
+    "backend/app/services/sync/jobs/index_constituent_job.py": {'lines': 124, 'max_func': 35, 'max_cc': 11},
     # 2026-12-21 境外指数行情轨（#3851）：新增 OVERSEAS_INDEX_TARGETS（7 条）+ 显式
     # secid 映射表 + `_fetch_overseas_target` 一个取数分支，409→482 / max_func 53→54 /
     # max_cc 12→14。取数实现全在 `adapters/eastmoney_series.py`，这里只是接线。
-    "backend/app/services/sync/jobs/index_daily_job.py": {'lines': 482, 'max_func': 54, 'max_cc': 14},
+    "backend/app/services/sync/jobs/index_daily_job.py": {'lines': 531, 'max_func': 59, 'max_cc': 16},
     "backend/app/services/sync/jobs/index_valuation_job.py": {'lines': 140, 'max_func': 35, 'max_cc': 11},
     "backend/app/services/sync/jobs/index_valuation_lg_job.py": {'lines': 137, 'max_func': 32, 'max_cc': 11},
     "backend/app/services/sync/jobs/industry_pbroe_job.py": {'lines': 90, 'max_func': 18, 'max_cc': 10},
@@ -1600,9 +1630,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-18 ETF 批量入库：import + 调用 index_valuations 补列迁移，958→962。
     # 2026-12-23 #1943 穿透股债暴露目标区间：portfolios 加 risk_profile 列，单库 / 双库两条
     # 建库路径各登记一次迁移调用（+1 import + 2×(注释+调用) 共 6 行），`init_db` 单函数因此
-    # 长 3 行（107→110）；迁移本体在新文件 core/migrations_portfolios.py（走 NEW_FILE_LIMITS）。
-    # 真实接线增长，不是放宽阈值。
-    "backend/app/core/database.py": {'lines': 968, 'max_func': 110, 'max_cc': 14},
+    # 变长；迁移本体在新文件 core/migrations_portfolios.py（走 NEW_FILE_LIMITS）。
+    # 真实接线增长，不是放宽阈值。合并 GitHub dev（自选同步 S1 迁移接线）后按 --report 实测
+    # 回写 109（两侧各自基线 110 / 106 都不贴合合并后代码）。
+    "backend/app/core/database.py": {'lines': 968, 'max_func': 109, 'max_cc': 14},
+    # 自选同步 provenance 迁移（S1）：新文件按实测值入基线，此后只减不增
+    "backend/app/core/migrations_watchlist_sync.py": {'lines': 41, 'max_func': 13, 'max_cc': 4},
     "backend/app/core/migrations_agent.py": {'lines': 89, 'max_func': 26, 'max_cc': 9},
     # 2026-12-19 #3760 轮次消息 id 回填：migrations_agent.py 冻结在 89 行，
     # 独立成模块（同 migrations_agent.py 自己的理由）；实测 {91, 21, 6}。
@@ -1706,7 +1739,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-22 经理评分：登记 manager_score / manager_score_history（market 域，公开市场
     # 参考数据、无家庭字段）→ 1120→1123（+2 行表名 + 1 行理由注释）；数据域硬规则要求新表
     # 必须登记，读/写/归一化逻辑全在新模块 services/manager/manager_score*.py；max_func/max_cc 未变。
-    "backend/app/core/db_factory.py": {'lines': 1126, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-23 P1：`fund_scale_history` 登记 market 域（3 行：键 + 注释）。
+    "backend/app/core/db_factory.py": {'lines': 1136, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

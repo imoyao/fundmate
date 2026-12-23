@@ -138,9 +138,20 @@ PROVIDERS: Dict[str, OAuthProviderConfig] = {
     ),
     # 盈米 partner 网关（#3304）：四端点实测自 /.well-known/openid-configuration，
     # DCR 实测可注册（token_endpoint_auth_method=none），DPoP/PAR 均 False。
-    # scope 取保护资源元数据声明的 oapqieman:level1（最小权限），offline_access
-    # 换取 refresh_token——上游 refresh 是否可用待真实授权后验证（tzzb 是
-    # invalid_grant，不能想当然）。
+    # scope 取 `oapqieman:level2`，理由来自 2026-12-23 真机实测两档工具面：
+    #
+    # | scope  | tools/list | 内容                                                  |
+    # |--------|-----------|-------------------------------------------------------|
+    # | level1 | 71        | 全部公开数据（基金/组合/资讯/研报）                    |
+    # | level2 | 86        | level1 + 用户数据 15（账户清单 / 四笔钱持仓 / 资产树 / 收益曲线 / **关注产品**） |
+    # | level3 | 92        | level2 + 私募研究 6（**不申请**，与记账无关）           |
+    #
+    # 升 level2 的**消费者**是自选同步（`services/watchlist_sync.py` 调
+    # `GetUserFollowProductCodes`）。没有消费者之前不得申请账户权限——授权页会多要一项
+    # 用户看不出用途的权限；有了消费者才升，且**不要回退**（回退会让自选同步在上游 403）。
+    #
+    # offline_access 换 refresh_token；2026-12-23 实测 refresh_cipher 已成功落库
+    # （能否成功续期未验证——tzzb 那边是 invalid_grant，不能想当然）。
     # RFC 9728 资源发现：GET /.well-known/oauth-protected-resource/mcp/v2/oauth/qieman
     # → {"resource": "https://stargate-partner.yingmi.com/mcp/v2/oauth/qieman"}。
     # 该网关强制 RFC 8707：authorize 不带 resource 直接 invalid_target。
@@ -150,7 +161,7 @@ PROVIDERS: Dict[str, OAuthProviderConfig] = {
         token_endpoint='https://stargate-partner.yingmi.com/oauth/token',
         registration_endpoint='https://stargate-partner.yingmi.com/oauth/register',
         revocation_endpoint='https://stargate-partner.yingmi.com/oauth/revoke',
-        scope='oapqieman:level1 offline_access',
+        scope='oapqieman:level2 offline_access',
         resource='https://stargate-partner.yingmi.com/mcp/v2/oauth/qieman',
     ),
 }

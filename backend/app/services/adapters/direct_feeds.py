@@ -251,8 +251,27 @@ def fetch_daily_csindex(
             out.append((text, float(close)))
         except (TypeError, ValueError):
             continue
+    out = _drop_weekend_rows(out, index_code)
     # 源侧已升序，仍显式排序：翻页/容错日后顺序假设失效时，下游的窗口截取会静默取错段
     return sorted(set(out))
+
+
+def _drop_weekend_rows(rows: List[Tuple[str, float]], index_code: str) -> List[Tuple[str, float]]:
+    """丢掉日期落在周六/周日的行。
+
+    2026-12-23 实测（#4000）：请求里的 `startDate` 会被中证官网**当成一条数据行原样返回**
+    （`2005-01-01` 是我们写的起始日，而那天是周六，A 股不可能有行情）。落库后它是孤立
+    占位行：收益不异常（阈值法抓不到），却让 `932000.CSI` 凭空多出 3,286 天断档，
+    只有断档扫描能发现。
+
+    判据用「周末」而不是「等于 startDate」：后者只挡得住我们自己的入参、挡不住源侧任何
+    形态的占位行；而「指数在周六周日有行情」是**不可能事件**，这条判据不会误伤。
+    """
+    weekend = [row for row in rows if date.fromisoformat(row[0]).weekday() >= 5]
+    if not weekend:
+        return rows
+    logger.debug(f'中证官网日线 {index_code}: 丢弃 {len(weekend)} 条周末行（占位/脏点）')
+    return [row for row in rows if date.fromisoformat(row[0]).weekday() < 5]
 
 
 def fetch_close_eastmoney(secid: str, days: int = 90, timeout: int = 8) -> Optional[Tuple[List[float], str]]:

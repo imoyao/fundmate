@@ -87,7 +87,7 @@ GET /.well-known/openid-configuration
   code_challenge_methods_supported: ["S256"]
   token_endpoint_auth_methods: none, client_secret_*, private_key_jwt
 
-POST /oauth/register  (RFC 7591 JSON，scope=oapqieman:level1 offline_access)
+POST /oauth/register  (RFC 7591 JSON，scope=oapqieman:level2 offline_access)
 → 200 {"client_id": "dcr_...", "token_endpoint_auth_method": "none",
        "dpop_bound_access_tokens": false, "require_pushed_authorization_requests": false}
 ```
@@ -96,10 +96,87 @@ POST /oauth/register  (RFC 7591 JSON，scope=oapqieman:level1 offline_access)
 缺失直接 `invalid_target`；值取上面元数据声明的 `resource`，authorize、code 换
 token、refresh 三处一致，DCR 不带（RFC 8707 未登记该参数位置）。
 
-**取最小权限**：scope 只取 `oapqieman:level1`（保护资源声明的三档中最低档）+
-`offline_access`（换 refresh_token）。**未验证**：①level1 是否够用（不够则重授权
-升档）；②refresh_token 是否可用——tzzb 实测 invalid_grant（#3286），不能想当然；
-③partner 网关的工具清单（首次 verify 采样后登记 `toolDisplayMeta` 人话版）。
+**scope 现为 `oapqieman:level2`——升档的消费者是自选同步（#4005）**：
+
+| scope  | `tools/list` | 新增内容 |
+|--------|--------------|----------|
+| `level1` | **71** | 全部公开数据：基金研究 / 投顾策略研究 / 投资规划 / 资讯 / 交易与业务规则 |
+| `level2` | **86** | + **用户数据 15**：`GetUserAccountsAndProducts`、`GetUserM4FundDetail`、`GetUserAssetTree`、`GetUserM4ProdGroup`、`GetUserProfitCalendar`、`GetUserProfitData`、三条曲线（`Asset` / `Nav` / `ProfitRate`）、`GetUserAssetAnalysis`、`GetUserAccountDiagnosis`、`GetUserAccountHierarchyProfit` / `...Drawdown`、`GetAssetAnalysisReports`、`GetUserFollowProductCodes` |
+| `level3` | 92（按目录 92 − 86 推得，未采样） | 仅多「私募研究 6」 |
+
+- **为什么先只有 level1、后来又升 level2**：工具面只是**钥匙**，没有消费它的门就先不申请。
+  逐字段测绘见 §1.1c：账户档**没有交易流水**、持仓**没有成本价**（只能「市值 − 持有收益」
+  反推）、收益类按既有口径**不落第二份**。升档条件写死为：① 接「关注产品 → 自选同步」；
+  ② 接「持仓只读对账」。**条件① 已于 #4005 落地**（`services/watchlist_sync.py` 调
+  `GetUserFollowProductCodes`），故 scope 取 level2；条件② 仍未做。
+- **不要回退成 level1**：回退会让自选同步在上游 403。
+- 判据：`backend/tests/services/mcp/test_mcp_oauth.py::test_begin_qieman_uses_partner_gateway_and_business_scope`
+  （断言取 level2，且 `level1` / `level3` 都不出现，防两个方向漂移）。
+
+**已实测的边界（别再把这三条当"未验证"）**：①level1/level2 的工具数如上表，账户档按
+scope 解锁；②`refresh_token` **能落库**（`refresh_cipher` 非空），但**能否成功续期仍未
+验证**——tzzb 那边是 `invalid_grant`（#3286），到期后才知道；③partner 网关的账户档
+**没有交易流水**：15 条用户数据工具逐条读过、四条实调过，无一返回成交 / 申赎记录。
+
+**仍未验证**：且慢是否支持增量授权（保留旧 `refresh_token`、只加 scope）。本仓不依赖它
+——只申请一档；若将来要升 level2，先验这条再谈"按需升级"的交互（`unique(user_id,
+provider)` 决定了二次授权在本仓只能是**覆盖式重授权**）。
+
+### 1.1c 且慢账户数据 15 工具：逐字段测绘与「暂不接」的决策（2026-12-23 实调）
+
+真机一次 `level2` 授权 + `tools/call`（`GetUserAccountsAndProducts` / `GetUserAssetTree` /
+`GetUserM4FundDetail` / `GetUserM4ProdGroup`，四条均成功返回）。**这张表是为了不让下一个人
+再采样一遍**——要不要接，看这里就够。
+
+#### 一、返回结构（逐字段）
+
+| 工具 | 入参 | 关键返回字段 | 对本地能干什么 |
+|---|---|---|---|
+| `GetUserAccountsAndProducts` | 无 | `rootAccount{serviceAccountId,assetName}`、`subAccounts[]{serviceAccountId,accountName,accountType=WALLET_ACCOUNT}`、`products[]{prodCode,prodName,parentAccountId}` | 账户发现；id 可映射 `mcp_account_links.upstream_account_id` |
+| `GetUserAssetTree` | 可空（`keyword`/`type`/`includeZeroHolding`） | `totalAsset`、`accounts[]{accountName,accountType,totalAsset,percent}`、`strategies[]{strategyName,prodCode,paymentMethodName,totalAsset,percent,processingAsset}`、`funds[]{fundCode,fundName,totalAsset,totalShare,avaiShare,percent}` | **有份额**（`totalShare`）可与 `positions.quantity` 直接对账 |
+| `GetUserM4FundDetail` | 无 | `fundAssetGroupList[]{fundCode,staticShare,staticShareAsset,profitDate,latestDailyProfit,accumulatedProfit,holdingProfit,holdingAssetCount}` | 直接持有的基金层；**无成本价** |
+| `GetUserM4ProdGroup` | 无 | 四笔钱分组（`M4_SPARE`/`M4_STEADY`/`M4_LONGTERM`…）→ `holdingStrategyAssetList[]`（组合）与 `holdingFundAsset.holdingDetails[]`（非组合基金） | 分组视图；**与上面三处存在重复条目** |
+
+**三条硬缺口**：
+
+1. **没有成本价**：全部 15 条里没有任何 `cost` / `avgPrice` 字段。唯一可推的是
+   `成本 ≈ staticShareAsset − holdingProfit`，且 `holdingProfit` 是否已剔除历史已实现部分、
+   是否含分红再投**未验证** ⇒ 它是**推导值**，不是可录入口径。
+2. **没有交易流水**：`holdingAssetCount` / `profitDate` 只是汇总与日期，没有逐笔。
+3. **同一基金会在三处出现**（资产树组合内、四笔钱组合内、M4FundDetail 直接持有），落库前
+   必须先按 `(fundCode, capitalAccountId/umaId)` 去重，否则金额翻倍。
+
+⚠️ **敏感字段**：`paymentMethodName` 是「浦发银行7239」这类**银行卡后四位**，属个人隐私，
+将来真接的话必须在归一化层白名单剔除，不得入库、不得进日志。
+
+#### 二、与本地口径的对照
+
+| 且慢 | 本地 | 结论 |
+|---|---|---|
+| `totalShare` | `positions.quantity` | ✅ 直接可比（对账主键） |
+| `totalAsset` / `staticShareAsset` | `quantity × current_price` | ✅ 可比，但上游含 `processingAsset`（在途），口径要写清 |
+| （无成本价） | `positions.avg_price` | ❌ 只能反推，不可作录入成本 |
+| `holdingProfit` | `pnl_service` 的未实现盈亏（市值 − 成本基数） | ⚠️ 概念近、算法不同，只作对照 |
+| `latestDailyProfit` | `today_pnl` / `pnl_calendar` 当日 | ✅ 对照 |
+| `profitDate`（毫秒） | 日期字段 | ✅ 归一工具已有 `utils/qieman_nav_dates.py` |
+| `GetUserProfitCalendar` | `pnl_calendar.build_daily_pnl_series` | ⚠️ **不落第二份日线**（同 `sync_capabilities` 的 pnl 条） |
+| `M4_SPARE/STEADY/LONGTERM…` | 五笔钱 `allocation` | ⚠️ `QIEMAN_BUCKET_TO_ALLOCATION` 只有 3 档（`constants.py:96-100`），**「保钱」没有对应词** |
+
+#### 三、决策：账户数据整体**暂不接**（三条都有具体理由，不是"以后再研究"）
+
+| 类别 | 结论 | 理由 |
+|---|---|---|
+| 收益类（收益日历 / 分层 / 报告 / 累计收益） | **不落库，最多作对照** | 已有先例（`sync_capabilities` 的 pnl 条：本地按流水复算，上游只对照）；两套收益并存必然分裂成两套真相 |
+| 四笔钱分组 → `allocation` | **不落库** | 要动的不止一处：词表缺口（保钱）、`allocation_source` 只认 `form`/`import` 两条写入路径且未知路径**直接抛错**（`core/allocation_rules.py:148-151`）、来源标记不接受前端写入（`core/allocation_source_stamp.py:60`）、`/api/summary/distributions/` 的 `allocation_distribution` 与五笔钱卡片会立即受影响、还要过数据准入四问。**收益：看到一个平台的分组；成本：改分类体系** |
+| 持仓 → 期初锚点 | **不做** | 反推成本会成为移动加权平均成本法（`pnl_service.py:13-15`）的地基，而**没有流水可纠正** ⇒ 把"未知"固化成"看起来精确的错值"；且 `positions` 里 `anchor_kind` / `snapshot_quantity` / `snapshot_avg_price` 是给**真实来源**用的锚，不该拿来存推导值 |
+
+**唯一还有边际价值、且零口径之争的候选**：`GetUserFollowProductCodes`（关注产品）→
+同步到自选。前置成本：`watchlist` 没有来源标记列（`domains/watchlist/models.py` 只有
+`source_cycle_id`），要加 provenance 才能区分「手加」与「同步来」并支持解除同步。
+
+**结论一句话**：且慢 MCP 对我们是**公开数据源**（温度 / 组合 / 研报），不是个人账本数据源；
+个人成交流水只有同花顺投资账本一条路（`importer/mcp_flow.py`）。
+
 
 ### 1.2 天天基金 ttskill 实测证据（官方文档原文要点）
 

@@ -214,6 +214,15 @@
     :mgr-code="product.symbol"
   />
 
+  <!-- 经理深度分析（2026-12-23 S4）：付费功能，独立成卡。
+       不并进「投资档案」——档案全员可见，合并会让付费墙把整张档案也挡掉。
+       入参同样是原始 symbol（归一收口在后端 `services/manager/manager_code.py`）。 -->
+  <ManagerDeepAnalysis
+    v-if="product.asset_type === 'manager'"
+    id="nav-manager-deep"
+    :mgr-code="product.symbol"
+  />
+
   <!-- 经理横向对比（#1945 · #1941 P1）：2–4 位并排，仅经理品类渲染。
        入参同 manager-profile：**原样透传** product.symbol，归一由后端收口。
        只给客观数值并排，不排序、不做推荐（D112）。 -->
@@ -290,6 +299,7 @@ import ProductFundSection from "./ProductFundSection.vue";
 import ProductHoldingsSections from "./ProductHoldingsSections.vue";
 import ProductIdentityCard from "./ProductIdentityCard.vue";
 import ProductIndexSection from "./ProductIndexSection.vue";
+import ManagerDeepAnalysis from "./mgrSection/ManagerDeepAnalysis.vue";
 import ProductManagerSection from "./ProductManagerSection.vue";
 import ManagerCompareSection from "./managerCompare/ManagerCompareSection.vue";
 import ProductMarketContextSection from "./ProductMarketContextSection.vue";

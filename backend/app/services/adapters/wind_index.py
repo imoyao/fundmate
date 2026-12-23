@@ -31,14 +31,14 @@ MCP **可取真实收盘**（2026-10-23 实测：5537 条，2003-12-31 起，202
 不做缓存 / 落库
 ---------------
 本模块只负责「取 + 归一化成行」，写库仍是 job 的职责（upsert 语义见
-``index_daily_job._save_data``）。一次调用建一个会话（initialize + call），
-因为当前只有 1 个目标；目标变多时再考虑复用 transport，别提前优化。
+``index_daily_job._save_data``）。:func:`fetch_index_daily_many` 复用同一个 transport
+会话（2026-12-23 起目标 10 只，逐只建会话的前提已不成立）；单只入口保留给一次性脚本与测试。
 """
 
 import json
 import os
 from datetime import date, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 import requests
 from loguru import logger
@@ -105,8 +105,73 @@ def _parse_close(raw: Any) -> Optional[float]:
         return None
 
 
+def _parse_records(records) -> List[Dict[str, Any]]:
+    """上游记录 → `[{'trade_date': date, 'close': float}]`（升序、同日以最后一条为准）。
+
+    抽成单点：单只路与批量路共用。两处各写一遍解析，上游字段形态一变就会**只修一处**
+    （同族教训：口径的第二份实现迟早分叉）。
+    """
+    by_date: Dict[date, float] = {}
+    for record in records:
+        trade_date = _parse_trade_date(record.get('TIME'))
+        close = _parse_close(record.get('MATCH'))
+        if trade_date is None or close is None:
+            continue
+        by_date[trade_date] = close  # 同日重复以最后一条为准（上游偶发重复行）
+    return [{'trade_date': day, 'close': by_date[day]} for day in sorted(by_date)]
+
+
+def _call_kline(provider, transport, token, code: str, begin: date) -> List[Dict[str, Any]]:
+    """一次 `index_kline` 调用并解析。`begin` 由调用方按全量/增量算好。"""
+    args = provider.map_args(
+        'index_kline',
+        windcode=code,
+        period='10',  # 日 K：上游只认 "10"（provider 内已映射，这里显式写死避免误传）
+        begin_date=begin.isoformat(),
+        end_date=date.today().isoformat(),
+    )
+    text = transport.call_tool(provider.tool_for('index_kline'), args, token=token)
+    return _parse_records(provider.extract(text, columns=_COLUMNS))
+
+
+def _begin_date(full_sync: bool) -> date:
+    return _FULL_SYNC_BEGIN if full_sync else date.today() - timedelta(days=_INCREMENT_DAYS)
+
+
+def fetch_index_daily_many(codes: Sequence[str], full_sync: bool = False) -> Dict[str, Any]:
+    """批量取多只万得指数日线，**复用同一个 transport 会话**。
+
+    为什么必须批量：本模块原先注释写「当前只有 1 个目标；目标变多时再考虑复用
+    transport，别提前优化」——2026-12-23 起目标变成 11 只（#4000 换源），
+    那个前提已经不成立。逐只调用 = 建 11 次会话（每次 initialize + call），
+    在每日调度里是纯浪费，且更容易撞上游连接数限制。
+
+    单只失败**不拖垮整批**：失败记入返回值的 `errors`，已成功照常返回——
+    与 job 层「单目标失败不阻断其他目标」的既有语义一致。
+
+    Returns:
+        ``{'rows': {code: rows}, 'errors': {code: message}}``。
+    """
+    provider = get_provider('wind')
+    token = resolve_token(provider.name, provider.scope_of('index_kline'))
+    transport = provider.build_transport(_post_factory(provider, token))
+    begin = _begin_date(full_sync)
+
+    rows: Dict[str, List[Dict[str, Any]]] = {}
+    errors: Dict[str, str] = {}
+    for code in codes:
+        try:
+            rows[code] = _call_kline(provider, transport, token, code, begin)
+        except Exception as e:  # noqa: BLE001 - 单只失败记入 errors，不拖垮整批
+            errors[code] = f'{type(e).__name__}: {e}'
+            logger.warning(f'Wind 指数日线 {code} 取数失败: {e}')
+            continue
+        logger.debug(f'Wind 指数日线 {code}: {len(rows[code])} 条（full_sync={full_sync}）')
+    return {'rows': rows, 'errors': errors}
+
+
 def fetch_index_daily(code: str, full_sync: bool = False) -> List[Dict[str, Any]]:
-    """取万得指数日线（真实收盘）。
+    """取万得指数日线（真实收盘）。单只入口：一次性脚本与测试用。
 
     Args:
         code: 万得代码，如 ``885002.WI``。**认代码、不认名称**（实测），故不做名称映射。
@@ -123,25 +188,7 @@ def fetch_index_daily(code: str, full_sync: bool = False) -> List[Dict[str, Any]
     provider = get_provider('wind')
     token = resolve_token(provider.name, provider.scope_of('index_kline'))
     transport = provider.build_transport(_post_factory(provider, token))
-
-    begin = _FULL_SYNC_BEGIN if full_sync else date.today() - timedelta(days=_INCREMENT_DAYS)
-    args = provider.map_args(
-        'index_kline',
-        windcode=code,
-        period='10',  # 日 K：上游只认 "10"（provider 内已映射，这里显式写死避免误传）
-        begin_date=begin.isoformat(),
-        end_date=date.today().isoformat(),
-    )
-    text = transport.call_tool(provider.tool_for('index_kline'), args, token=token)
-    records = provider.extract(text, columns=_COLUMNS)
-
-    by_date: Dict[date, float] = {}
-    for record in records:
-        trade_date = _parse_trade_date(record.get('TIME'))
-        close = _parse_close(record.get('MATCH'))
-        if trade_date is None or close is None:
-            continue
-        by_date[trade_date] = close  # 同日重复以最后一条为准（上游偶发重复行）
-    rows = [{'trade_date': day, 'close': by_date[day]} for day in sorted(by_date)]
+    begin = _begin_date(full_sync)
+    rows = _call_kline(provider, transport, token, code, begin)
     logger.debug(f'Wind 指数日线 {code}: {len(rows)} 条（full_sync={full_sync}，起 {begin.isoformat()}）')
     return rows

@@ -226,6 +226,28 @@ class TestCsindexDaily:
         self._patch(monkeypatch, {'code': '200', 'data': []})
         assert direct_feeds.fetch_daily_csindex('999999') == []
 
+    def test_weekend_rows_dropped(self, monkeypatch):
+        """周末行必须丢弃（#4000）。
+
+        请求里的 `startDate=20050101` 会被中证官网**当成一条数据行原样返回**，而
+        2005-01-01 是周六。落库后它是一条孤立占位行：收益不异常（阈值法抓不到），
+        却让 `932000.CSI` 凭空多出 3,286 天断档——只有断档扫描能发现。
+        「指数在周末有行情」是不可能事件，故判据用周末而非「等于 startDate」。
+        """
+        payload = {
+            'data': [
+                {'tradeDate': '20050101', 'close': 1000.0},  # 周六，占位行
+                {'tradeDate': '20131231', 'close': 1000.0},  # 周二，真基期
+                {'tradeDate': '20140102', 'close': 1016.45},
+                {'tradeDate': '20231202', 'close': 2100.0},  # 周六，脏点
+            ]
+        }
+        self._patch(monkeypatch, payload)
+        assert direct_feeds.fetch_daily_csindex('932000') == [
+            ('2013-12-31', 1000.0),
+            ('2014-01-02', 1016.45),
+        ]
+
     def test_skips_malformed_rows(self, monkeypatch):
         payload = {
             'data': [

@@ -27,6 +27,7 @@ import * as industryProfile from "@/api/products/industryProfile";
 import * as indices from "@/api/products/indices";
 import * as manager from "@/api/products/manager";
 import * as managerCompare from "@/api/products/managerCompare";
+import * as managerDeep from "@/api/products/managerDeep";
 import * as managerTenure from "@/api/products/managerTenure";
 import * as pro from "@/api/products/pro";
 import * as resolve from "@/api/products/resolve";
@@ -52,7 +53,7 @@ const runtimeFns = (mod: Record<string, unknown>): string[] =>
     .filter(key => typeof mod[key] === "function")
     .sort();
 
-/** 产品域契约函数导出（29 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1 + #1946 财报红旗 1）。 */
+/** 产品域契约函数导出（33 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1）。 */
 const ALL_FUNCTIONS = [
   "fetchEtfTracking",
   "fetchIndexCatalog",
@@ -77,6 +78,7 @@ const ALL_FUNCTIONS = [
   "getIndexProfile",
   "getIndustryProfile",
   "getManagerCompare",
+  "getManagerDeepAnalysis",
   "getManagerHoldings",
   "getManagerProfile",
   "getManagerScore",
@@ -121,6 +123,7 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
     ["getManagerHoldings", "getManagerProfile", "getManagerScore"]
   ],
   ["managerCompare", managerCompare, ["getManagerCompare"]],
+  ["managerDeep", managerDeep, ["getManagerDeepAnalysis"]],
   ["managerTenure", managerTenure, ["getManagerTenures"]],
   [
     "trend",
@@ -234,8 +237,8 @@ const ENDPOINTS: EndpointCase[] = [
   },
   {
     name: "getStockFinancials",
-    args: [{ codes: "600519.SH" }],
-    expected: call("/api/stocks/financials/", { codes: "600519.SH" })
+    args: [{ codes: SYMBOL }],
+    expected: call("/api/stocks/financials/", { codes: SYMBOL })
   },
   {
     name: "getBondProfile",
@@ -265,6 +268,14 @@ const ENDPOINTS: EndpointCase[] = [
     name: "getManagerCompare",
     args: [{ mgr_codes: "M001,M002" }],
     expected: call("/api/products/manager-compare/", { mgr_codes: "M001,M002" })
+  },
+  {
+    name: "getManagerDeepAnalysis",
+    args: [{ mgr_code: "M001", refresh: true }],
+    expected: call("/api/products/manager-deep-analysis/", {
+      mgr_code: "M001",
+      refresh: true
+    })
   },
   {
     name: "getManagerTenures",
@@ -348,13 +359,13 @@ describe("api/products barrel（#2878）", () => {
     requestMock.mockReset();
   });
 
-  it("运行时导出恰好是契约里的 27 个函数", () => {
+  it("运行时导出恰好是契约里的 33 个函数", () => {
     expect(runtimeFns(products as unknown as Record<string, unknown>)).toEqual(
       ALL_FUNCTIONS
     );
   });
 
-  it("十三个子域各自只认领本域函数，合计仍是 27 个", () => {
+  it("十四个子域各自只认领本域函数，合计仍是 33 个", () => {
     const flat: string[] = [];
     for (const [, mod, expected] of SUBDOMAINS) {
       expect(runtimeFns(mod as Record<string, unknown>)).toEqual(expected);

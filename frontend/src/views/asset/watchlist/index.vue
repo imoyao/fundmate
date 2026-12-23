@@ -46,6 +46,7 @@
           @open-checkup="router.push('/asset/fund-checkup')"
           @open-alert-center="router.push('/asset/alert-center')"
           @open-quick-entry="emitter.emit('open-quick-entry')"
+          @sync-applied="actions.onCatalogChanged"
         />
 
         <WatchlistFilterBar
