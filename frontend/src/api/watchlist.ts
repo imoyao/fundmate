@@ -255,3 +255,55 @@ export function getFavorites() {
     "/api/watchlist/favorites/"
   );
 }
+
+// ── 自选同步（S1）：从平台导入关注清单 / 解除同步 ─────────────────────────
+// 契约见 `backend/app/services/watchlist_sync.py` 的模块 docstring：
+// 超容量时 apply 返回 409 + decision='need_selection'，**一行都不写**（不允许截断）。
+export interface WatchlistSyncItem {
+  code: string;
+  name: string;
+  asset_type: string;
+  market: string;
+  venue: string;
+  exists: boolean;
+  sync_state: string | null;
+}
+
+export interface WatchlistSyncPreview {
+  provider: string;
+  source: string;
+  tier: string;
+  limit_total: number | null;
+  current_total: number;
+  remaining_slots: number | null;
+  upstream_total: number;
+  would_add: number;
+  overflow: number;
+  decision: "ok" | "need_selection" | "limit_reached";
+  items: WatchlistSyncItem[];
+}
+
+export function previewWatchlistSync(provider: string) {
+  return http.request<ApiResponse<WatchlistSyncPreview>>(
+    "post",
+    `/api/watchlist/import/${provider}/preview/`
+  );
+}
+
+export function applyWatchlistSync(provider: string, codes?: string[]) {
+  return http.request<
+    ApiResponse<{
+      applied: number;
+      decision: string;
+      limit_total: number | null;
+    }>
+  >("post", `/api/watchlist/import/${provider}/apply/`, {
+    data: codes ? { codes } : {}
+  });
+}
+
+export function detachWatchlistSync(provider: string, purge: boolean) {
+  return http.request<
+    ApiResponse<{ affected: number; purged: boolean; source: string }>
+  >("post", `/api/watchlist/import/${provider}/detach/`, { data: { purge } });
+}
