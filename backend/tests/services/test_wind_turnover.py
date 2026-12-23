@@ -39,14 +39,22 @@ def _series(days: int, *, end: date | None = None, value: float = 1.0) -> dict:
     return {last - timedelta(days=days - 1 - i): value for i in range(days)}
 
 
-def _seed_cache(days: int, *, end: date, last_value: float = 1.0) -> pd.DataFrame:
+@pytest.fixture(autouse=True)
+def _reset_quota_cooldown():
+    """模块级冷却状态不跨用例泄漏。"""
+    wt.budget.reset()
+    yield
+    wt.budget.reset()
+
+
+def _seed_cache(days: int, *, end: date, last_value: float = 1.0, code: str = _CODE) -> pd.DataFrame:
     """预置一份缓存文件（模拟「上一轮跑过、已经过期」的现场）。"""
     df = pd.DataFrame(
         {'turnover': [last_value] * days},
         index=pd.to_datetime([end - timedelta(days=days - 1 - i) for i in range(days)]),
     )
     df.index.name = 'date'
-    wt._save_cache(_CODE, df)
+    wt._save_cache(code, df)
     return df
 
 
@@ -94,13 +102,13 @@ class TestIncrementalFetch:
         assert indicator == _INDICATOR, '必须走精确指标名，含糊问题会混口径'
         assert begin == last + timedelta(days=1)
 
-    def test_first_run_pulls_full_history_and_writes_cache(self, monkeypatch, tmp_path):
-        """首次：从全历史起点拉一次，并落盘（下次直接复用）。"""
+    def test_first_run_pulls_needed_window_and_writes_cache(self, monkeypatch, tmp_path):
+        """首次：只取满足 200 天下限的按需窗口（非 2010 起全历史），并落盘。"""
         monkeypatch.setenv('CACHE_FILE_DIR', str(tmp_path))
-        begin_seen: list = []
+        seen: list = []
 
         def _fake(indicator: str, begin: date, end: date) -> dict:
-            begin_seen.append(begin)
+            seen.append((begin, end))
             return _series(250)
 
         monkeypatch.setattr(wt, 'is_available', lambda: True)
@@ -109,8 +117,11 @@ class TestIncrementalFetch:
         out = wt.wind_turnover_hist(_CODE, _NAME)
 
         assert out is not None and len(out) == 250
-        assert begin_seen == [wt._FULL_SYNC_BEGIN]
-        assert wt._load_cache(_CODE) is not None, '取到数据必须落盘，否则每天重拉全历史'
+        assert len(seen) == 1
+        begin, end = seen[0]
+        assert begin == wt.budget.initial_begin()
+        assert (end - begin).days == wt.budget.INITIAL_LOOKBACK_DAYS - 1, '首次窗口不得放大到全历史'
+        assert wt._load_cache(_CODE) is not None, '取到数据必须落盘，否则每天重拉'
 
     def test_fresh_cache_skips_upstream_entirely(self, monkeypatch, tmp_path):
         """缓存新鲜（含今天）：0 次请求。"""
@@ -153,6 +164,48 @@ class TestUpstreamFailure:
 
         assert out is not None
         assert len(out) == len(seeded)
+
+
+class TestQuotaCooldown:
+    def test_quota_exhaustion_stops_subsequent_industry_requests(self, monkeypatch, tmp_path):
+        """额度不足后进入冷却：同轮后续行业零上游请求，但仍回本地缓存。"""
+        monkeypatch.setenv('CACHE_FILE_DIR', str(tmp_path))
+        others = ('801030', '801040', '801050')
+        for code in (_CODE, *others):
+            _seed_cache(210, end=date.today() - timedelta(days=10), code=code)
+        calls: list = []
+
+        def _boom(*_a, **_k):
+            calls.append(1)
+            raise RuntimeError('账户积分余额不足，无法完成当前操作')
+
+        monkeypatch.setattr(wt, 'is_available', lambda: True)
+        monkeypatch.setattr(wt, 'fetch_edb_series', _boom)
+
+        assert wt.wind_turnover_hist(_CODE, _NAME) is not None
+        assert wt.budget.in_cooldown()
+        for code in others:
+            assert wt.wind_turnover_hist(code, _NAME) is not None
+        assert len(calls) == 1, '冷却期内不得再向计费接口发请求'
+
+    def test_non_quota_error_does_not_trigger_cooldown(self, monkeypatch, tmp_path):
+        """普通上游故障不触发额度冷却，下一行业仍可尝试。"""
+        monkeypatch.setenv('CACHE_FILE_DIR', str(tmp_path))
+        calls: list = []
+
+        def _flaky(*_a, **_k):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError('wind down')
+            return _series(5)
+
+        monkeypatch.setattr(wt, 'is_available', lambda: True)
+        monkeypatch.setattr(wt, 'fetch_edb_series', _flaky)
+
+        assert wt.wind_turnover_hist(_CODE, _NAME) is None
+        assert not wt.budget.in_cooldown()
+        assert wt.wind_turnover_hist('801030', _NAME) is not None
+        assert len(calls) == 2
 
 
 class TestRank:

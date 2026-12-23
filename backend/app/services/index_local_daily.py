@@ -15,11 +15,12 @@
 
 口径边界（勿混）
 ----------------
-本地万得系点位有两种口径（`index_daily.price_mode`）：`anchored`（有真实收盘锚，
-反推派生）与 `normalized`（起点归一化 1000）。它们与交易所指数的 `raw` 真实收盘
-**不是同一尺度**，但本兜底只对万得码生效，且只在两路直连都空时触发——不存在
-跨源拼接（同族教训 #2464）。收益是相对值，用派生序列算前后比价在口径内自洽；
-脚注用 `source='index_daily'` 标注，与 `csindex` / `tencent` 区分。
+本地万得系点位有三种口径（`index_daily.price_mode`）：`raw`（真实收盘）、
+`anchored`（有真实收盘锚反推派生）、`normalized`（窗口起点归一化 1000）。
+它们**不是同一尺度**，本兜底只对万得码生效，且只在两路直连都空时触发。
+`normalized` 在增量窗口起点会重置回 1000（同族教训 #2464 的接缝形态），
+故按 `(source, price_mode)` 与归一化基准重置断段，只算最新连续段内的收益，
+脚注用 `source='index_daily'` 标注。
 """
 
 from typing import List, Optional, Tuple
@@ -40,21 +41,43 @@ def _is_wind_catalog(db: Session, code: str) -> bool:
     return row is not None and row.source == 'wind'
 
 
+def _reset_detected(prev_close: float, close: float, price_mode: str) -> bool:
+    """normalized 序列的窗口起点重置：回到 1000 基准且相对前日大幅回落。"""
+    if price_mode != 'normalized' or prev_close <= 0:
+        return False
+    return 950 <= close <= 1050 and close / prev_close < 0.5
+
+
+def _latest_segment(rows: list) -> List[Tuple[str, float]]:
+    """按 `(source, price_mode)` 与归一化重置断段，只保留最新连续段。"""
+    latest: List[Tuple[str, float]] = []
+    prev_meta = None
+    prev_close = 0.0
+    for d, close, source, mode in rows:
+        value = float(close)
+        meta = (source, mode)
+        if prev_meta is not None and (meta != prev_meta or _reset_detected(prev_close, value, mode)):
+            latest = []
+        latest.append((d.isoformat(), value))
+        prev_meta, prev_close = meta, value
+    return latest
+
+
 def _read_local(db: Session, code: str) -> List[Tuple[str, float]]:
-    """读本地 index_daily 万得码全部历史，按交易日升序。
+    """读本地 index_daily 万得码最新连续段（只取日期/收盘/来源/口径四列）。
 
     代码形态兼容裸码与 `.WI`：优先精确查 `code + '.WI'`（点位表原生形态），
     空了再查裸码（历史行可能未带后缀）。0 值/空值跳过，不写假点位。
     """
     for candidate in (code if code.endswith(_WIND_SUFFIX) else code + _WIND_SUFFIX, code):
         rows = (
-            db.query(IndexDaily.trade_date, IndexDaily.close)
+            db.query(IndexDaily.trade_date, IndexDaily.close, IndexDaily.source, IndexDaily.price_mode)
             .filter(IndexDaily.index_code == candidate, IndexDaily.close.isnot(None))
             .order_by(IndexDaily.trade_date.asc())
             .all()
         )
         if rows:
-            return [(d.isoformat(), float(close)) for d, close in rows]
+            return _latest_segment(rows)
     return []
 
 
