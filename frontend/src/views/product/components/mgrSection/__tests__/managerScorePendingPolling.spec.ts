@@ -17,6 +17,8 @@ const read = (rel: string) =>
 
 const src = read("../ManagerScore.vue");
 const api = read("../../../../../api/products/manager.ts");
+const skeleton = read("../ManagerScoreSkeleton.vue");
+const busy = read("../ManagerScoreBusy.vue");
 
 /** 去掉注释再判（注释里复述了旧写法 / 机制说明，不能算命中） */
 const code = src
@@ -50,6 +52,31 @@ describe("经理评分：pending 自动轮询（不要求用户点重试）", ()
   it("卸载时清定时器（否则离开页面后还在轮询）", () => {
     expect(code).toContain("onBeforeUnmount(clearTimer)");
     expect(code).toMatch(/function clearTimer\(\)/);
+  });
+});
+
+describe("加载态是骨架 + 一句话，不是只有文案（2026-12-23 用户追问）", () => {
+  it("区块两处都接了骨架组件：首访整块 + 单栏 pending", () => {
+    expect(code).toContain("<ManagerScoreBusy");
+    expect(code).toContain("<ManagerScoreSkeleton");
+    // 单栏 pending 走骨架，而不是回到「只有一句提示」
+    expect(code).toMatch(/v-else-if="htbrSource\?\.status === 'pending'"/);
+    expect(code).toMatch(/v-else-if="ttSource\?\.status === 'pending'"/);
+  });
+
+  it("骨架的流光来自单一来源，不自己写渐变", () => {
+    // 判据同 `_skeleton.scss` 的 docstring：组件只 @include，不改扫光曲线
+    expect(skeleton).toContain('@use "@/style/skeleton"');
+    expect(skeleton).toContain("@include sk.wave-bar");
+    const skeletonCode = skeleton
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/<!--[\s\S]*?-->/g, "");
+    expect(skeletonCode).not.toContain("linear-gradient(");
+  });
+
+  it("「约需 10~15 秒」的说明与骨架并存（12s 的纯扫光会被读成假死）", () => {
+    expect(busy).toContain("正在向上游取数");
+    expect(code).toContain("正在向上游取数");
   });
 });
 

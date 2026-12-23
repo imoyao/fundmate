@@ -8,6 +8,8 @@ import {
 } from "@/api/products";
 import ManagerScoreRadar from "./ManagerScoreRadar.vue";
 import ManagerScoreTtfund from "./ManagerScoreTtfund.vue";
+import ManagerScoreBusy from "./ManagerScoreBusy.vue";
+import ManagerScoreSkeleton from "./ManagerScoreSkeleton.vue";
 import MgrSectionGate from "./MgrSectionGate.vue";
 import { connectPath, MANAGER_SCORE_TIP } from "./mgrModel";
 
@@ -182,9 +184,7 @@ onBeforeUnmount(clearTimer);
       </button>
     </div>
 
-    <p v-if="loading" class="mgr-score__hint">
-      正在向上游取数，首次加载约需 10~15 秒。
-    </p>
+    <ManagerScoreBusy v-if="loading" />
 
     <!-- 接口失败（404 / 网络）：区块保留，给明确提示 + 重试，不再整块消失 -->
     <div v-else-if="failed" class="mgr-score__gate">
@@ -214,10 +214,19 @@ onBeforeUnmount(clearTimer);
     </div>
 
     <div v-else class="mgr-score__cols">
+      <!-- 已拿到结论但仍有源在后台取数：只给一句说明，出图的栏照常显示 -->
+      <p v-if="hasPending" class="mgr-score__hint">
+        正在向上游取数，首次加载约需 10~15 秒。
+      </p>
+
       <!-- 左栏：经理评分（华泰） -->
       <div class="mgr-score__col">
         <h4 class="mgr-score__col-title">经理评分</h4>
         <ManagerScoreRadar v-if="htbrPayload" :payload="htbrPayload" />
+        <ManagerScoreSkeleton
+          v-else-if="htbrSource?.status === 'pending'"
+          variant="htbr"
+        />
         <MgrSectionGate
           v-else
           :text="
@@ -225,7 +234,6 @@ onBeforeUnmount(clearTimer);
               ? htbrSource.message || '暂无该经理的评分数据'
               : '连接华泰经理评分后可查看（走你自己的额度）'
           "
-          :pending="htbrSource?.status === 'pending'"
           :link-text="'去连接'"
           :link-to="
             htbrSource && needsConnect(htbrSource)
@@ -239,6 +247,10 @@ onBeforeUnmount(clearTimer);
       <div class="mgr-score__col">
         <h4 class="mgr-score__col-title">画像</h4>
         <ManagerScoreTtfund v-if="ttPayload" :payload="ttPayload" />
+        <ManagerScoreSkeleton
+          v-else-if="ttSource?.status === 'pending'"
+          variant="ttfund"
+        />
         <MgrSectionGate
           v-else
           :text="
@@ -246,7 +258,6 @@ onBeforeUnmount(clearTimer);
               ? ttSource.message || '暂无该经理的画像数据'
               : '连接天天基金后可查看业绩与风险画像（走你自己的额度）'
           "
-          :pending="ttSource?.status === 'pending'"
           :link-text="'去连接'"
           :link-to="
             ttSource && needsConnect(ttSource)
@@ -260,6 +271,8 @@ onBeforeUnmount(clearTimer);
 </template>
 
 <style lang="scss" scoped>
+@use "./mgr-base";
+
 .mgr-score {
   margin-top: var(--space-loose);
 
@@ -304,61 +317,6 @@ onBeforeUnmount(clearTimer);
       color: var(--text-tertiary-ink);
       cursor: default;
       background: var(--bg-muted);
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--brand-700);
-      outline-offset: 2px;
-    }
-  }
-
-  &__hint {
-    margin: var(--space-3) 0 0;
-    font-size: var(--text-label);
-    line-height: 1.6;
-    color: var(--text-tertiary-ink);
-  }
-
-  &__gate {
-    /* 兜底整块：文案与动作居中，高度按内容收（原来留白过多，看着像「空了」） */
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    align-items: center;
-    justify-content: center;
-    min-height: 96px;
-    padding: var(--space-4);
-    text-align: center;
-    background: var(--bg-soft);
-    border-radius: var(--radius-md);
-  }
-
-  &__gate-text {
-    margin: 0;
-    font-size: var(--text-label);
-    line-height: 1.6;
-    color: var(--text-secondary);
-  }
-
-  &__gate-links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    justify-content: center;
-  }
-
-  &__gate-link,
-  &__state-link {
-    padding: 0 var(--space-2);
-    font-size: var(--text-label);
-    line-height: 22px;
-    color: var(--brand-ink);
-    text-decoration: none;
-    background: var(--brand-100);
-    border-radius: var(--radius-pill);
-
-    &:hover {
-      background: var(--brand-200, var(--brand-100));
     }
 
     &:focus-visible {
