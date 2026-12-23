@@ -66,7 +66,11 @@ export const ANALYSIS_SECTION_SCOPE: Record<string, SectionScope> = {
     kinds: ["family", "ledger", "portfolio"]
   },
   // 2026-12-22 #1943 P0：组合同源集中跟随三级作用域
-  source: { label: "同源集中", kinds: ["family", "ledger", "portfolio"] }
+  source: { label: "同源集中", kinds: ["family", "ledger", "portfolio"] },
+  costRisk: {
+    label: "持有成本与风险",
+    kinds: ["family", "ledger", "portfolio"]
+  }
 };
 
 /**
