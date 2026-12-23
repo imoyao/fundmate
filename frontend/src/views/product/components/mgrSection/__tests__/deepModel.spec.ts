@@ -24,6 +24,7 @@ import {
   excessColorVar,
   pctText,
   quadrantSparse,
+  scaleTrendGeometry,
   suggestionText,
   tierLabel,
   tierSourceLabel
@@ -168,5 +169,42 @@ describe("pctText", () => {
     expect(pctText(10.49, 2, true)).toBe("+10.49%");
     expect(pctText(-5.76)).toBe("-5.76%");
     expect(pctText(null)).toBe("—");
+  });
+});
+
+describe("scaleTrendGeometry", () => {
+  it("bars start from zero baseline, not from the minimum", () => {
+    const g = scaleTrendGeometry([
+      { net_assets: 2, rolling_alpha_annual: 0 },
+      { net_assets: 8, rolling_alpha_annual: 0 }
+    ]);
+    expect(g.maxAssets).toBe(8);
+    expect(g.assets[0].height).toBeCloseTo(g.assets[1].height / 4, 5);
+    expect(g.assets[0].y + g.assets[0].height).toBeCloseTo(
+      g.assets[1].y + g.assets[1].height,
+      5
+    );
+  });
+
+  it("alpha polyline is symmetric around the zero midline", () => {
+    const g = scaleTrendGeometry([
+      { net_assets: 1, rolling_alpha_annual: -5 },
+      { net_assets: 1, rolling_alpha_annual: 5 }
+    ]);
+    expect(g.alphaSegments).toHaveLength(1);
+    const ys =
+      g.alphaSegments[0].match(/,(\d+\.\d+)/g)?.map(s => Number(s.slice(1))) ??
+      [];
+    expect(ys).toHaveLength(2);
+    expect((ys[0] + ys[1]) / 2).toBeCloseTo(g.zeroY, 1);
+  });
+
+  it("breaks the polyline across missing alpha points instead of interpolating", () => {
+    const g = scaleTrendGeometry([
+      { net_assets: 1, rolling_alpha_annual: 2 },
+      { net_assets: 2, rolling_alpha_annual: null },
+      { net_assets: 3, rolling_alpha_annual: 3 }
+    ]);
+    expect(g.alphaSegments).toHaveLength(0); // 每段只有一个点，不成线
   });
 });

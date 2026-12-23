@@ -174,3 +174,96 @@ export function pctText(
   const sign = signed && v > 0 ? "+" : "";
   return `${sign}${v.toFixed(digits)}%`;
 }
+
+/** 规模稀释双轴图的几何判定（纯函数）。 */
+export interface TrendGeometry {
+  /** 规模柱：从 0 基线起算，不从最小值归一 */
+  assets: Array<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    value: number | null;
+  }>;
+  /** α 折线分段：遇到缺失点**断开**，不跨缺口连线制造假趋势 */
+  alphaSegments: string[];
+  /** α=0 的中线 y 坐标 */
+  zeroY: number;
+  maxAssets: number;
+  maxAlphaAbs: number;
+}
+
+/**
+ * 把季频规模 + 滚动 α 映射到 SVG 坐标。
+ *
+ * 两条轴都钉在 0 基线上：规模柱从底部 0 起，α 折线以上下对称的 0 中线为基准。
+ * 按最小值归一会让人把「规模从 2 亿涨到 7 亿」读成满格、把「α 从 −1% 到 +1%」
+ * 读成剧烈翻转——两个都是视觉谎言。
+ */
+export function scaleTrendGeometry(
+  points: Array<{
+    net_assets: number | null;
+    rolling_alpha_annual: number | null;
+  }>,
+  width = 600,
+  height = 150
+): TrendGeometry {
+  const n = points.length;
+  if (!n) {
+    return {
+      assets: [],
+      alphaSegments: [],
+      zeroY: height / 2,
+      maxAssets: 0,
+      maxAlphaAbs: 5
+    };
+  }
+  const pad = 14;
+  const plotW = Math.max(1, width - pad * 2);
+  const plotH = Math.max(1, height - pad * 2);
+  const step = n > 1 ? plotW / (n - 1) : 0;
+  const barW = Math.max(4, Math.min(22, step * 0.55));
+  const maxAssets = Math.max(
+    0.01,
+    ...points.map(p =>
+      p.net_assets != null && Number.isFinite(p.net_assets) ? p.net_assets : 0
+    )
+  );
+  const maxAlphaAbs = Math.max(
+    5,
+    ...points.map(p =>
+      p.rolling_alpha_annual != null && Number.isFinite(p.rolling_alpha_annual)
+        ? Math.abs(p.rolling_alpha_annual)
+        : 0
+    )
+  );
+  const zeroY = pad + plotH / 2;
+
+  const assets = points.map((p, i) => {
+    const x = pad + i * step - barW / 2;
+    const value =
+      p.net_assets != null && Number.isFinite(p.net_assets)
+        ? p.net_assets
+        : null;
+    const h = value == null ? 0 : (value / maxAssets) * (plotH / 2);
+    return { x, y: height - pad - h, width: barW, height: h, value };
+  });
+
+  const alphaSegments: string[] = [];
+  let current: string[] = [];
+  points.forEach((p, i) => {
+    const a = p.rolling_alpha_annual;
+    if (a == null || !Number.isFinite(a)) {
+      if (current.length > 1) alphaSegments.push(current.join(" "));
+      current = [];
+      return;
+    }
+    const x = pad + i * step;
+    const y = zeroY - (a / maxAlphaAbs) * (plotH / 2);
+    current.push(
+      `${current.length === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`
+    );
+  });
+  if (current.length > 1) alphaSegments.push(current.join(" "));
+  return { assets, alphaSegments, zeroY, maxAssets, maxAlphaAbs };
+}
