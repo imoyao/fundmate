@@ -52,7 +52,7 @@ const runtimeFns = (mod: Record<string, unknown>): string[] =>
     .filter(key => typeof mod[key] === "function")
     .sort();
 
-/** 产品域契约函数导出（28 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1）。 */
+/** 产品域契约函数导出（29 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1 + #1946 财报红旗 1）。 */
 const ALL_FUNCTIONS = [
   "fetchEtfTracking",
   "fetchIndexCatalog",
@@ -83,6 +83,7 @@ const ALL_FUNCTIONS = [
   "getManagerTenures",
   "getProductTrend",
   "getRelatedSymbols",
+  "getStockFinancials",
   "getStockProfile",
   "getTradeTimeline",
   "resolveProduct"
@@ -112,7 +113,7 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
       "getIndexProfile"
     ]
   ],
-  ["stock", stock, ["getStockProfile"]],
+  ["stock", stock, ["getStockFinancials", "getStockProfile"]],
   ["industryProfile", industryProfile, ["getIndustryProfile"]],
   [
     "manager",
@@ -230,6 +231,11 @@ const ENDPOINTS: EndpointCase[] = [
     name: "getStockProfile",
     args: [{ symbol: SYMBOL }],
     expected: call("/api/products/stock-profile/", { symbol: SYMBOL })
+  },
+  {
+    name: "getStockFinancials",
+    args: [{ codes: "600519.SH" }],
+    expected: call("/api/stocks/financials/", { codes: "600519.SH" })
   },
   {
     name: "getBondProfile",
