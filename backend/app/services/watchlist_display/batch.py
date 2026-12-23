@@ -33,6 +33,10 @@ from app.services.fund_metrics import compute_max_drawdown, load_nav_points
 from app.services.fund_type_names import lookup_fund_type_names
 from app.services.index_quote import fetch_index_quotes
 from app.services.manager_display_enrich import batch_representative_funds
+from app.services.watchlist_display.category_fields import (
+    compute_fund_return_fields,
+    prefetch_category_fields,
+)
 from app.services.watchlist_service import (
     _build_quote,
 )
@@ -141,6 +145,9 @@ class BatchContext:
         self._index_valuations: dict[str, IndexValuation] = {}
         self._fund_drawdowns: dict[str, dict] = {}
         self._channel_links: dict[str, list[ChannelLink]] = {}
+        # 品类视图统一表（#4022）：经理/基金核心指标 + 基金区间收益（裸码键）
+        self._category_fields: dict = {}
+        self._fund_returns: dict[str, dict] = {}
 
         self._prefetch_all()
 
@@ -427,6 +434,7 @@ class BatchContext:
         self._prefetch_index_valuations(bare_codes)
         self._prefetch_fund_drawdowns()
         self._prefetch_channel_links(bare_codes)
+        self._category_fields = prefetch_category_fields(self.db, self.symbols)
 
     def _prefetch_bond_terms(self):
         # 8a. 可转债条款
@@ -510,6 +518,10 @@ class BatchContext:
                     'window': DRAWDOWN_FIXED_WINDOW_LABEL,
                     'as_of': result.as_of,
                 }
+            # 复用同一批 3 年净值行计算区间 / 年化收益（#4022），不再查第二遍
+            returns = compute_fund_return_fields(rows)
+            if returns:
+                self._fund_returns[code] = returns
 
     def _prefetch_channel_links(self, bare_codes: list):
         # 8d. 跨渠道关联
@@ -667,3 +679,12 @@ class BatchContext:
     def get_channel_links(self, symbol: str) -> list[ChannelLink]:
         code = bare_code(symbol)
         return self._channel_links.get(code, []) if code else []
+
+    def get_category_fields(self) -> dict:
+        """品类视图统一表的批量预取结果（#4022）：{'manager': {...}, 'fund': {...}}。"""
+        return self._category_fields
+
+    def get_fund_return(self, symbol: str) -> dict:
+        """基金区间 / 年化收益（裸码键，复用 3 年净值预取，见 category_fields）。"""
+        code = bare_code(symbol)
+        return self._fund_returns.get(code, {}) if code else {}

@@ -57,6 +57,7 @@ title: 多多贝 项目规范体系（文档枢纽）
 | [realtime-data-source-switching.md](./realtime-data-source-switching.md) | 多数据源切换与优选的设计参考（萃取自 jigu 复盘） | 参考（未实现） |
 | [temperature-architecture-plan.md](./temperature-architecture-plan.md) | 温度模块 + 投资概览页的评估与排期（2026-08-02） | 排期（易腐烂） |
 | [watchlist-column-defs.md](./watchlist-column-defs.md) | 自选表格 `columnDefs` 数据驱动设计（#995 前置，#990/#992/#993 的地基） | 设计依据 |
+| [watchlist-category-views.md](./watchlist-category-views.md) | 自选页「品类视图统一表」：按品类重排默认列与列序、经理/基金/可转债核心指标口径、预留卡槽与批量补算（2026-12-23） | 设计依据 + 事实标准（列模板唯一真相源） |
 | [launch-priority-baseline.md](./launch-priority-baseline.md) | 基础可用版上线优先级基线（四象限对齐） | 基线（易腐烂，待核实） |
 | [ai-review.md](./ai-review.md) | AI 代码审查链路机制与配置事实（配置分层、配额截断、降噪结论、排障指引） | 事实标准（依据包源码实测） |
 | [release-readiness.md](./release-readiness.md) | `dev → main` 发版判据：机械闸项、**语义闸中间态识别判据**、Closes 写法规则（base=main 时原生生效）、分叉修法 | 硬约束（发版前必读） |

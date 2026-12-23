@@ -1047,6 +1047,51 @@ const renderBond: FunctionalComponent<{
     );
   }
 
+  // ── 品类视图补充列（#4022）──
+  if (def.key === "bond_price") {
+    const v = field(row, "bond_price") as number | null | undefined;
+    return h(
+      "span",
+      { class: "bond-num", title: "转债价格（元）" },
+      bondNumberText(v)
+    );
+  }
+
+  if (def.key === "bond_double_low") {
+    const v = field(row, "bond_double_low") as number | null | undefined;
+    return h(
+      "span",
+      {
+        class: "bond-num",
+        title: "双低 = 转债价格 + 转股溢价率（%）；越低越便宜，任一缺失不出值"
+      },
+      bondNumberText(v)
+    );
+  }
+
+  if (def.key === "bond_convert_value") {
+    const v = field(row, "bond_convert_value") as number | null | undefined;
+    return h(
+      "span",
+      { class: "bond-num", title: "转股价值（元）" },
+      bondNumberText(v)
+    );
+  }
+
+  if (def.key === "bond_remain_size") {
+    const v = field(row, "bond_remain_size") as number | null | undefined;
+    return h(
+      "span",
+      { class: "bond-num", title: "剩余规模（亿元）" },
+      bondNumberText(v, " 亿")
+    );
+  }
+
+  if (def.key === "bond_stock_name") {
+    const v = field(row, "bond_stock_name") as string | null | undefined;
+    return v ? h("span", { class: "text-sm", title: `正股：${v}` }, v) : dash();
+  }
+
   return dash();
 };
 
@@ -1309,6 +1354,216 @@ const renderAdvisor: FunctionalComponent<{
   return dash();
 };
 
+/** 把带符号 / 百分号的展示文本（如 "+297.54%"）解析回数值，供 RiseFallText 着色 */
+function parseDisplayPercent(raw: unknown): number | null {
+  if (typeof raw !== "string") return null;
+  const n = Number(raw.replace(/[%+\s]/g, ""));
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * 基金经理品类指标列（#4022）：综合评分 / 从业年限 / 任职年化 / 在管规模 /
+ * 最佳回报 / 代表作 / 在管基金数。缺失统一 `—`（不用 0 兜底）。
+ *
+ * 口径：
+ * - 综合评分 = 华泰 htbr `overall.percent`（上游独立记录，非前端加权总分）；
+ * - 任职年化 = 天天 ttfund `performance.annualized_return`（百分数）；
+ * - 代表作 = `build_manager_representative`（在任满 1 年 + 权益优先 + 任期年化）。
+ */
+const renderManager: FunctionalComponent<{
+  row: WatchlistRow;
+  def: ColumnDef;
+  ctx: RenderCtx;
+}> = props => {
+  const { row, def } = props;
+  const dash = () =>
+    h(
+      "span",
+      { class: "text-sm", style: { color: "var(--text-tertiary)" } },
+      "—"
+    );
+
+  if (def.key === "manager_score") {
+    const v = field(row, "manager_score_percent") as number | null | undefined;
+    if (v == null) return dash();
+    const rank = field(row, "manager_score_rank") as number | null | undefined;
+    const peer = field(row, "manager_score_peer_count") as
+      number | null | undefined;
+    const asOf = field(row, "manager_score_as_of") as string | null | undefined;
+    const parts = ["综合评分百分位（越高越靠前）"];
+    if (rank != null && peer != null) parts.push(`同类排名 ${rank}/${peer}`);
+    if (asOf) parts.push(`截至 ${asOf}`);
+    return h(
+      "span",
+      { class: "text-sm font-mono", title: parts.join(" · ") },
+      v.toFixed(2)
+    );
+  }
+
+  if (def.key === "manager_tenure") {
+    const v = field(row, "manager_tenure_display") as string | null | undefined;
+    return v
+      ? h("span", { class: "text-sm", title: "从业年限（任职起始日至今）" }, v)
+      : dash();
+  }
+
+  if (def.key === "manager_annualized") {
+    const v = field(row, "manager_annualized_return") as
+      number | null | undefined;
+    if (v == null) return dash();
+    return h("span", { title: "任职年化（天天基金画像）" }, [
+      h(RiseFallText, { value: v, size: "sm" })
+    ]);
+  }
+
+  if (def.key === "manager_scale") {
+    const v = field(row, "manager_scale") as number | null | undefined;
+    if (v == null) return dash();
+    return h(
+      "span",
+      { class: "text-sm font-mono", title: "在管规模（亿元）" },
+      `${v.toFixed(2)} 亿`
+    );
+  }
+
+  if (def.key === "manager_best_return") {
+    const raw = field(row, "manager_best_return_display");
+    const parsed = parseDisplayPercent(raw);
+    if (parsed == null) return dash();
+    return h("span", { title: "现任基金最佳回报" }, [
+      h(RiseFallText, { value: parsed, size: "sm" })
+    ]);
+  }
+
+  if (def.key === "manager_representative") {
+    const rep = field(row, "manager_representative") as
+      | {
+          fund_name?: string | null;
+          fund_code?: string | null;
+          annualized_return?: number | null;
+          tenure_days?: number | null;
+          basis?: string | null;
+        }
+      | null
+      | undefined;
+    if (!rep || !rep.fund_name) return dash();
+    const parts = [`代表作：${rep.fund_name}`];
+    if (typeof rep.annualized_return === "number") {
+      parts.push(`任期年化 ${(rep.annualized_return * 100).toFixed(2)}%`);
+    }
+    if (typeof rep.tenure_days === "number" && rep.tenure_days > 0) {
+      parts.push(`任职 ${rep.tenure_days} 天`);
+    }
+    if (rep.basis) parts.push(rep.basis);
+    return h(
+      "span",
+      { class: "text-sm ellipsis-cell", title: parts.join(" · ") },
+      rep.fund_name
+    );
+  }
+
+  if (def.key === "manager_fund_count") {
+    const v = field(row, "manager_fund_count") as number | null | undefined;
+    if (v == null) return dash();
+    return h(
+      "span",
+      { class: "text-sm", title: "当前在管基金数（天天基金画像）" },
+      `${v} 只`
+    );
+  }
+
+  return dash();
+};
+
+/**
+ * 基金品类指标列（#4022）：基金经理关联 / 区间与年化收益 / 规模 / 股票仓位 / 晨星评级。
+ * 区间收益均为百分数（累计净值口径），缺失统一 `—`。
+ */
+const FUND_RETURN_TITLES: Record<string, string> = {
+  fund_return_1m: "近1月收益（累计净值口径）",
+  fund_return_1y: "近1年收益（累计净值口径）",
+  fund_return_3y: "近3年收益（累计净值口径）",
+  fund_return_ytd: "今年以来收益（累计净值口径）",
+  fund_annualized_3y: "近3年年化（最长近3年窗口；覆盖不足365天不出值）"
+};
+
+const renderFund: FunctionalComponent<{
+  row: WatchlistRow;
+  def: ColumnDef;
+  ctx: RenderCtx;
+}> = props => {
+  const { row, def } = props;
+  const dash = () =>
+    h(
+      "span",
+      { class: "text-sm", style: { color: "var(--text-tertiary)" } },
+      "—"
+    );
+
+  if (def.key === "fund_manager") {
+    const list = field(row, "fund_managers") as
+      | { code?: string; name?: string; is_current?: boolean }[]
+      | null
+      | undefined;
+    const managers = (list ?? []).filter(m => m && m.name);
+    if (managers.length === 0) return dash();
+    const shown = managers
+      .slice(0, 2)
+      .map(m => m.name)
+      .join("、");
+    const text =
+      managers.length > 2 ? `${shown} 等 ${managers.length} 人` : shown;
+    const title = managers
+      .map(m => `${m.name}${m.is_current ? "（在任）" : ""}`)
+      .join("、");
+    return h("span", { class: "text-sm ellipsis-cell", title }, text);
+  }
+
+  if (def.key in FUND_RETURN_TITLES) {
+    const v = field(row, def.key) as number | null | undefined;
+    if (v == null) return dash();
+    return h("span", { title: FUND_RETURN_TITLES[def.key] }, [
+      h(RiseFallText, { value: v, size: "sm" })
+    ]);
+  }
+
+  if (def.key === "fund_scale") {
+    const v = field(row, "fund_scale") as number | null | undefined;
+    if (v == null) return dash();
+    return h(
+      "span",
+      { class: "text-sm font-mono", title: "基金规模（亿元）" },
+      `${v.toFixed(2)} 亿`
+    );
+  }
+
+  if (def.key === "fund_equity_position") {
+    const v = field(row, "fund_equity_position") as number | null | undefined;
+    if (v == null) return dash();
+    return h(
+      "span",
+      {
+        class: "text-sm font-mono",
+        title: "近似股票仓位（行业配置合计，%）"
+      },
+      `${v.toFixed(2)}%`
+    );
+  }
+
+  if (def.key === "fund_morningstar_rating") {
+    const v = field(row, "fund_morningstar_rating") as
+      number | null | undefined;
+    if (v == null) return dash();
+    return h(
+      "span",
+      { class: "text-sm", title: "晨星星级评级（3年期口径）" },
+      `${v} 星`
+    );
+  }
+
+  return dash();
+};
+
 /**
  * 资金流列（#watchlist 资金面）：个股主力净流入（元）。
  * 符号着色遵循 A 股习惯——净流入（买入主导）着涨色、净流出着跌色；
@@ -1360,6 +1615,8 @@ const REGISTRY: Record<
   drawdown: renderDrawdown as never,
   links: renderLinks as never,
   advisor: renderAdvisor as never,
+  manager: renderManager as never,
+  fund: renderFund as never,
   sparkline: renderSparkline as never,
   actions: renderActions as never,
   fundFlow: renderFundFlow as never

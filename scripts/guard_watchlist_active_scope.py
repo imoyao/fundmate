@@ -90,6 +90,8 @@ NO_FETCH_MODULES = (
     'backend/app/services/watchlist_display/__init__.py',
     'backend/app/services/watchlist_display/fields.py',
     'backend/app/services/watchlist_display/sort.py',
+    # 2026-12-23 #4022 品类视图统一表：只读经理/基金/评分/净值，不取 positions
+    'backend/app/services/watchlist_display/category_fields.py',
     # 自选同步（S1）：只读写 watchlist 自身与上游关注清单，不取 positions
     'backend/app/services/watchlist_sync.py',
     # 自选同步的投顾「码→名」补齐：只查 advisor_portfolios 与公开接口，不取 positions

@@ -29,6 +29,12 @@ import {
 } from "@/views/asset/watchlist/columnDefs";
 // 列序重建算法（纯函数，含「部分顺序不可当全量用」的推导与回归判据）
 import { rebuildColumnOrder } from "@/views/asset/watchlist/columnOrder";
+// 品类视图统一表模板（#4022）：默认列集 / 列序 / 预留卡槽（只登记不渲染）
+import {
+  applyCategoryTemplateOrder,
+  getCategoryTemplate,
+  isInCategoryTemplate
+} from "@/views/asset/watchlist/categoryViews";
 // 分组口径（通用组按 group 归属收列，与 scope 无关）与判据都在该纯模块内
 import { buildColumnGroups } from "@/views/asset/watchlist/columnGroups";
 
@@ -134,8 +140,28 @@ export function useWatchlistColumnVisibility(
    */
   function isVisibleInView(def: ColumnDef): boolean {
     const cat = activeCat.value;
-    if (cat) return !def.appliesTo || def.appliesTo.includes(cat);
-    return def.scope === "mixed";
+    if (!cat) return def.scope === "mixed";
+    // 品类视图：先过 appliesTo，再过品类模板（#4022）——模板存在时只有模板列为默认可见；
+    // 未知品类没有模板，回退到旧的 appliesTo 口径。
+    if (def.appliesTo && !def.appliesTo.includes(cat)) return false;
+    if (!getCategoryTemplate(cat)) return true;
+    return isInCategoryTemplate(cat, def.key);
+  }
+
+  /**
+   * 「无用户显隐偏好时」当前视图是否默认可见（#4022）。
+   *
+   * 与旧逻辑的唯一差异：品类模板中的列**不受 `defaultHidden` 束缚**——投顾组合的
+   * `return_*` 等列在混合视图仍默认隐藏，但在 `portfolio` 品类模板中默认可见。
+   * `toggleColumn` 据此判断是否需要写入 `shown`（避免把默认可见列误记成显式开启）。
+   */
+  function isVisibleByDefault(def: ColumnDef): boolean {
+    if (!isVisibleInView(def)) return false;
+    const cat = activeCat.value;
+    if (def.defaultHidden && !(cat && isInCategoryTemplate(cat, def.key))) {
+      return false;
+    }
+    return true;
   }
 
   const hideableColumns = computed(() =>
@@ -166,7 +192,10 @@ export function useWatchlistColumnVisibility(
    * 表头整段重复（走势/持有数量/持仓市值/持仓收益 各两遍）。详见 columnOrder.ts。
    */
   const orderedColumns = computed(() =>
-    rebuildColumnOrder(watchlistColumnDefs, customOrder.value)
+    rebuildColumnOrder(
+      applyCategoryTemplateOrder(watchlistColumnDefs, activeCat.value),
+      customOrder.value
+    )
   );
 
   /**
@@ -183,8 +212,7 @@ export function useWatchlistColumnVisibility(
       if (!d.hideable) return true;
       if (hiddenKeys.value.has(d.key)) return false;
       if (shownKeys.value.has(d.key)) return true;
-      if (d.defaultHidden) return false;
-      return isVisibleInView(d);
+      return isVisibleByDefault(d);
     })
   );
 
@@ -212,7 +240,7 @@ export function useWatchlistColumnVisibility(
       nextHidden.delete(key);
       // 显式开启：仅当「无用户偏好时该列仍不可见」（默认隐藏 / 当前视图不含它）才记入 shown，
       // 否则记入只是污染持久化数据。shown 语义 = 任何视图都显示。
-      if (def.defaultHidden || !isVisibleInView(def)) nextShown.add(key);
+      if (!isVisibleByDefault(def)) nextShown.add(key);
       else nextShown.delete(key);
     } else {
       nextHidden.add(key);

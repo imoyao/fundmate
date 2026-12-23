@@ -432,6 +432,33 @@ export interface WatchlistItem {
   advisor_nav_date?: string | null; // 净值日期（YYYY-MM-DD）
   advisor_source_url?: string | null; // 组合官方页面链接
   manager_company?: string | null; // 基金经理所属基金公司（仅 asset_type=manager 有值）
+  // ── 基金经理品类视图指标（#1864 / #4022）──
+  // 仅 asset_type=manager 有值，其余恒 null / 空数组。
+  manager_tenure_display?: string | null; // 从业年限展示文本（如「14 年又 15 天」）
+  manager_best_return_display?: string | null; // 现任基金最佳回报展示文本（带符号，如「+43.59%」）
+  manager_representative_funds?: string[]; // 代表作基金名（旧口径：is_classic 优先，最多 5 只）
+  // 品类视图统一表（#4022）：综合评分取本地 manager_score(htbr) 的 overall 独立记录，
+  // 不是前端加权总分；任职年化 / 在管基金数来自天天 ttfund 画像；缺失保持 null。
+  manager_score_percent?: number | null; // 综合评分百分位（0-100）
+  manager_score_rank?: number | null; // 综合评分同类排名
+  manager_score_peer_count?: number | null; // 综合评分同类样本数
+  manager_score_as_of?: string | null; // 综合评分数据截止日（YYYY-MM-DD）
+  manager_annualized_return?: number | null; // 任职年化（%，天天基金）
+  manager_scale?: number | null; // 在管规模（亿元）
+  manager_fund_count?: number | null; // 当前在管基金数
+  /** 权威代表作（build_manager_representative）；无合格在任段时为 null */
+  manager_representative?: {
+    fund_code?: string | null;
+    fund_name?: string | null;
+    fund_type?: string | null;
+    start_date?: string | null;
+    tenure_days?: number | null;
+    /** 任期年化，小数比率（0.1234 = 12.34%） */
+    annualized_return?: number | null;
+    is_co_managed?: boolean | null;
+    is_classic?: boolean | null;
+    basis?: string | null;
+  } | null;
   // ── 资金面（#watchlist 资金面卡 / 个股主力净流入 + 所属板块）──
   // 前端实时源（东财资金流）注入，**非后端字段**；后端忽略多余属性。
   main_inflow?: number | null; // 主力净流入（元），红=净流入 / 绿=净流出（A 股习惯）
@@ -441,6 +468,10 @@ export interface WatchlistItem {
   // 数据源：集思录强赎（bond_cb_redeem_jsl）+ 东财基本信息（bond_zh_cov），免 cookie。
   bond_convert_price?: number | null; // 转股价（元）
   bond_convert_value?: number | null; // 转股价值（元）
+  // ── 可转债品类视图补充列（#4022）──
+  bond_price?: number | null; // 转债价格（元，convertible_bond_terms.price）
+  // 双低 = 转债价格 + 转股溢价率（百分数）；任一缺失为 null（前端显 `—`，不用 0 兜底）
+  bond_double_low?: number | null;
   bond_premium_rate?: number | null; // 转股溢价率（%）
   bond_force_redeem_price?: number | null; // 强赎触发价（元）
   bond_redeem_count?: number | null; // 强赎天计数（已达）
@@ -476,6 +507,23 @@ export interface WatchlistItem {
   fund_max_drawdown_basis?: string | null; // current_tenure|prev_tenure|fixed_3y|insufficient
   fund_max_drawdown_window?: string | null; // 窗口描述（如「近3年」）
   fund_max_drawdown_as_of?: string | null; // 序列最后净值日（「截至」）
+  // ── 基金品类视图指标（#4022）──
+  // 仅 asset_type=fund 有值；收益均为百分数（累计净值口径，缺失 null → 显 `—`）。
+  fund_managers?: {
+    code?: string | null;
+    name?: string | null;
+    is_current?: boolean;
+  }[];
+  fund_return_1m?: number | null; // 近1月收益（%）
+  fund_return_1y?: number | null; // 近1年收益（%）
+  fund_return_3y?: number | null; // 近3年收益（%）
+  fund_return_ytd?: number | null; // 今年以来收益（%）
+  fund_annualized_3y?: number | null; // 近3年年化（%，覆盖不足365天为 null）
+  fund_scale?: number | null; // 基金规模（亿元）
+  fund_company?: string | null; // 基金公司简称
+  fund_morningstar_rating?: number | null; // 晨星星级评级 1-5（本地库可能未覆盖）
+  fund_dominant_style?: string | null; // 当前主导风格
+  fund_equity_position?: number | null; // 近似股票仓位（%）
   // ── 跨渠道关联（#1285 设计 §3.8）：数量角标 + 浮层明细 ──
   // link_type 两类：index_etf（指数↔场内 ETF）、etf_feeder（场内 ETF↔场外联接）。
   // 实测 akshare 无「跟踪标的」字段，关联靠名称匹配，落库口径覆盖率约 66.4%。

@@ -1,0 +1,204 @@
+# -*- coding: utf-8 -*-
+"""品类视图统一表展示字段测试（#4022）。
+
+覆盖：
+- 经理：华泰综合评分 / 天天任职年化 / 在管规模 / 权威代表作；
+- 基金：经理关联（在任标记）/ 规模 / 公司 / 区间与年化收益（复用净值）；
+- 可转债：价格 / 转股价值 / 剩余规模 / 正股 / 双低；
+- 缺失降级：无数据字段保持 None（不写 0）；
+- 批量 ctx 路径与逐行回退路径口径一致。
+"""
+
+from datetime import date, timedelta
+
+from app.core.time_utils import today_shanghai
+from app.domains.funds.models import (
+    DailyWorth,
+    Fund,
+    FundCompany,
+    FundManager,
+    Manager,
+    ManagerScore,
+    ManagerTenure,
+)
+from app.domains.securities.models import ConvertibleBondTerm
+from app.domains.watchlist.models import WatchlistItem
+from app.services.watchlist_display import BatchContext, apply_deferred_display_fields
+from app.services.watchlist_display.category_fields import compute_fund_return_fields
+
+MGR_SYMBOL = 'MGR_4202A53A90FB'
+MGR_CODE = '4202a53a90fb'
+FUND_CODE = '000001'
+BOND_SYMBOL = 'SZ127116'
+
+
+def _seed(db):
+    today = today_shanghai()
+    company = FundCompany(code='80000229', name='易方达基金')
+    db.add(company)
+    db.flush()
+
+    fund = Fund(
+        fund_code=FUND_CODE,
+        name='测试成长混合',
+        company_id=company.id,
+        scale=12.5,
+        dominant_style='大盘成长',
+        equity_position=88.8,
+        morningstar_rating=4,
+    )
+    db.add(fund)
+    db.flush()
+
+    mgr = Manager(
+        mgr_code=MGR_CODE,
+        name='张坤',
+        company_id=company.id,
+        appointment_date=date(2012, 9, 28),
+        sum_scale=307.94,
+        best_return=297.54,
+    )
+    db.add(mgr)
+    db.flush()
+
+    db.add(FundManager(fund_id=fund.id, mgr_id=mgr.id, is_classic=False))
+    db.add(ManagerTenure(fund_id=fund.id, mgr_id=mgr.id, start_date=today - timedelta(days=800), current=True))
+
+    db.add(
+        ManagerScore(
+            mgr_code=MGR_CODE,
+            provider='htbr',
+            as_of='2026-12-18',
+            payload_json={
+                'dimensions': [
+                    {'key': 'overall', 'label': '综合评分', 'percent': 44.49, 'rank': 1950, 'peer_count': 3513},
+                ]
+            },
+        )
+    )
+    db.add(
+        ManagerScore(
+            mgr_code=MGR_CODE,
+            provider='ttfund',
+            as_of='2026-12-04',
+            payload_json={
+                'performance': {'annualized_return': 5.9978},
+                'profile': {'current_fund_count': 4, 'experience_years': 14.24},
+            },
+        )
+    )
+
+    for days_ago, nav in ((800, 1.0), (365, 1.1), (30, 1.2), (0, 1.32)):
+        db.add(
+            DailyWorth(
+                fund_code=FUND_CODE,
+                date=today - timedelta(days=days_ago),
+                unit_nav=nav,
+                acc_nav=nav,
+            )
+        )
+
+    # BatchContext 的基金净值预取按 watchlist/positions 的 asset_type 反查基金码
+    db.add(WatchlistItem(symbol=FUND_CODE, market='OF', asset_type='FUND', status='WATCHING', family_id=1))
+
+    db.add(
+        ConvertibleBondTerm(
+            symbol=BOND_SYMBOL,
+            bond_code='127116',
+            name='瑞鹄转02',
+            price=129.019,
+            convert_value=84.5785,
+            premium_rate=52.54,
+            remain_size=6.86,
+            stock_name='瑞鹄模具',
+            rating='AA',
+        )
+    )
+    db.commit()
+
+
+def test_manager_category_fields(db):
+    _seed(db)
+    out = {}
+    apply_deferred_display_fields(out, MGR_SYMBOL, 'manager', db)
+
+    assert out['manager_score_percent'] == 44.49
+    assert out['manager_score_rank'] == 1950
+    assert out['manager_score_peer_count'] == 3513
+    assert out['manager_score_as_of'] == '2026-12-18'
+    assert out['manager_annualized_return'] == 5.9978
+    assert out['manager_fund_count'] == 4
+    assert out['manager_scale'] == 307.94
+    assert out['manager_tenure_display']
+    assert out['manager_best_return_display']
+    rep = out['manager_representative']
+    assert rep and rep['fund_code'] == FUND_CODE
+    assert rep['fund_name'] == '测试成长混合'
+    assert rep['annualized_return'] is not None
+
+
+def test_fund_category_fields(db):
+    _seed(db)
+    out = {}
+    apply_deferred_display_fields(out, FUND_CODE, 'fund', db)
+
+    assert out['fund_managers'] == [{'code': MGR_CODE, 'name': '张坤', 'is_current': True}]
+    assert out['fund_scale'] == 12.5
+    assert out['fund_company'] == '易方达基金'
+    assert out['fund_morningstar_rating'] == 4
+    assert out['fund_dominant_style'] == '大盘成长'
+    assert out['fund_equity_position'] == 88.8
+    assert out['fund_return_1m'] == 10.0
+    assert out['fund_return_1y'] == 20.0
+    assert out['fund_return_3y'] == 32.0
+    assert out['fund_annualized_3y'] is not None
+
+
+def test_bond_category_fields_and_double_low(db):
+    _seed(db)
+    out = {}
+    apply_deferred_display_fields(out, BOND_SYMBOL, 'bond', db)
+
+    assert out['bond_price'] == 129.019
+    assert out['bond_convert_value'] == 84.5785
+    assert out['bond_remain_size'] == 6.86
+    assert out['bond_stock_name'] == '瑞鹄模具'
+    assert out['bond_double_low'] == 181.56
+
+
+def test_missing_data_stays_none(db):
+    db.add(
+        ConvertibleBondTerm(
+            symbol='SZ000001',
+            bond_code='000001',
+            name='缺价转债',
+            rating='AA',
+        )
+    )
+    db.commit()
+    out = {}
+    apply_deferred_display_fields(out, 'SZ000001', 'bond', db)
+    assert out['bond_price'] is None
+    assert out['bond_double_low'] is None
+
+
+def test_batch_context_matches_uncached(db):
+    _seed(db)
+    ctx = BatchContext(db, 1, [MGR_SYMBOL, FUND_CODE], need_display_fields=True, need_base_fields=False)
+
+    mgr_out = {}
+    apply_deferred_display_fields(mgr_out, MGR_SYMBOL, 'manager', db, ctx)
+    assert mgr_out['manager_score_percent'] == 44.49
+    assert mgr_out['manager_representative']['fund_code'] == FUND_CODE
+
+    fund_out = {}
+    apply_deferred_display_fields(fund_out, FUND_CODE, 'fund', db, ctx)
+    assert fund_out['fund_managers'] == [{'code': MGR_CODE, 'name': '张坤', 'is_current': True}]
+    assert fund_out['fund_return_1y'] == 20.0
+    assert fund_out['fund_annualized_3y'] is not None
+
+
+def test_compute_fund_return_fields_insufficient():
+    today = today_shanghai()
+    rows = [DailyWorth(fund_code='X', date=today - timedelta(days=10), acc_nav=1.0)]
+    assert compute_fund_return_fields(rows) == {}
