@@ -174,6 +174,63 @@ export interface ManagerScaleBlock {
   reason?: string;
 }
 
+/** 规模稀释 × 资金流双轴序列的一点（S5） */
+export interface ManagerScaleTrendPoint {
+  report_date: string;
+  /** 季报期末净资产（亿元） */
+  net_assets: number | null;
+  total_shares: number | null;
+  /** 期间申购 − 赎回（亿份），正数=净流入 */
+  net_flow_shares: number | null;
+  /** 净流入 / 上期末总份额（%），正数=净流入 */
+  net_flow_pct: number | null;
+  /** 截至该期最近 252 个交易日的三因子年化 α（%），与因子暴露块同源 */
+  rolling_alpha_annual: number | null;
+}
+
+export interface ManagerScaleTrendBlock {
+  available: boolean;
+  points: ManagerScaleTrendPoint[];
+  alpha_available: boolean;
+  reason: string | null;
+  basis: string;
+}
+
+/** 改判条件面板的一条缺口 / 信号（复用结论层规则表） */
+export interface ManagerReviewRuleBrief {
+  key: string;
+  label: string;
+  criterion: string;
+  observed: string | null;
+  reason: string | null;
+  available: boolean;
+  passed: boolean | null;
+}
+
+export interface ManagerReviewConditionsBlock {
+  available: boolean;
+  current_tier: "watch" | "observe" | "skip" | null;
+  current_label: string | null;
+  coverage: string;
+  upgrade: {
+    target: "watch" | "observe" | null;
+    target_label: string | null;
+    required_satisfied: number | null;
+    current_satisfied: number;
+    still_needed: number;
+    gaps: ManagerReviewRuleBrief[];
+    note: string;
+  };
+  downgrade: {
+    target: "watch" | "observe" | "skip" | null;
+    target_label: string | null;
+    signals: ManagerReviewRuleBrief[];
+    note: string;
+  };
+  anchor_note: string | null;
+  basis: string;
+}
+
 /** 经理深度分析聚合结果（`GET /api/products/manager-deep-analysis/`） */
 export interface ManagerDeepAnalysisResult {
   mgr_code: string;
@@ -194,7 +251,9 @@ export interface ManagerDeepAnalysisResult {
   correlation: ManagerCorrelationBlock;
   drawdown: ManagerDrawdownBlock;
   scale: ManagerScaleBlock;
+  scale_trend: ManagerScaleTrendBlock;
   conclusion: ManagerConclusionBlock;
+  review_conditions: ManagerReviewConditionsBlock;
   factor_codes: Record<string, string>;
   /** 命中输入指纹缓存（同一份数据不重复算） */
   cached: boolean;

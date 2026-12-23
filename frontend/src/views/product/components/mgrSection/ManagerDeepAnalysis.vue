@@ -16,7 +16,9 @@ import DeepCorrelation from "./deep/DeepCorrelation.vue";
 import DeepDrawdown from "./deep/DeepDrawdown.vue";
 import DeepFactor from "./deep/DeepFactor.vue";
 import DeepQuadrant from "./deep/DeepQuadrant.vue";
+import DeepReviewConditions from "./deep/DeepReviewConditions.vue";
 import DeepScale from "./deep/DeepScale.vue";
+import DeepScaleTrend from "./deep/DeepScaleTrend.vue";
 
 /**
  * 经理「深度分析」区块（2026-12-23 S4）。
@@ -113,6 +115,7 @@ const windowText = computed(() => {
       <!-- 结论带放最上面：四张图没有收敛点，用户读完不知道自己该干什么；
            但每句话都必须能回溯到下面的判据，不是凭感觉的评价 -->
       <DeepConclusion :block="data.conclusion" />
+      <DeepReviewConditions :block="data.review_conditions" />
 
       <section class="mda__tier-block">
         <h4 class="mda__title">市值档</h4>
@@ -142,6 +145,7 @@ const windowText = computed(() => {
       <DeepCorrelation :block="data.correlation" />
       <DeepDrawdown :block="data.drawdown" />
       <DeepScale :block="data.scale" />
+      <DeepScaleTrend :block="data.scale_trend" />
 
       <p class="mda__foot">
         口径：市场腿为偏股混合型基金指数、小盘腿为万得微盘股、成长价值腿为大盘成长减大盘价值
