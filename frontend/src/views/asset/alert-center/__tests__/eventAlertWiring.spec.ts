@@ -54,7 +54,9 @@ describe("事件提醒：提醒中心家庭默认", () => {
   it("两套口径并行取，事件取不到不拖垮整页", () => {
     const ts = read(ALERT_CENTER_COMPOSABLE);
     expect(ts).toContain("getAlertEvents");
-    expect(ts).toMatch(/Promise\.all\(\[[\s\S]{0,200}getAlertEvents\(\)\.catch/);
+    expect(ts).toMatch(
+      /Promise\.all\(\[[\s\S]{0,200}getAlertEvents\(\)\.catch/
+    );
   });
 
   it("只在取到事件口径时才写（避免「本来开着」被默认 false 悄悄关掉）", () => {
