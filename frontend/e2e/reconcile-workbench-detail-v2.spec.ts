@@ -270,6 +270,61 @@ test.describe("对账中心第二轮：抽屉 / 分页 / 用户语言", () => {
     expect(new URL(page.url()).hash).not.toContain("domain=");
   });
 
+  test("选中条目 / 筛选写地址栏：刷新后仍开着同一条，且不重挂载", async ({
+    page
+  }) => {
+    await stubApis(page);
+    await openWorkbench(page);
+
+    // 挂载探针：写地址栏走 replaceState，页面不得重建（#2706）
+    await page
+      .locator(".workbench-head")
+      .evaluate(el => el.setAttribute("data-mount-probe", "kept"));
+
+    const items = page.locator(".recon-queue__item");
+    const drawer = page.locator(".recon-detail-drawer");
+
+    // ① 选中一条：地址栏带上 item，且页面没重建
+    await page.locator(".recon-queue__title").first().click();
+    await expect(drawer).toBeVisible();
+    const pickedTitle = (
+      await items.first().locator(".recon-queue__title").innerText()
+    ).trim();
+    await expect.poll(() => new URL(page.url()).hash).toContain("item=disc-1");
+    await expect(
+      page.locator('.workbench-head[data-mount-probe="kept"]')
+    ).toHaveCount(1);
+
+    // ② 再选另一条（抽屉还开着时点不到队列 → 先关，再选第二条）
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    await expect.poll(() => new URL(page.url()).hash).not.toContain("item=");
+
+    // ③ 刷新：存档状态里只有筛选（关键词），队列被筛到 1 条
+    await page.locator(".recon-filter__search input").fill("600001");
+    await expect
+      .poll(() => new URL(page.url()).hash)
+      .toContain("keyword=600001");
+    await expect(
+      page.locator('.workbench-head[data-mount-probe="kept"]')
+    ).toHaveCount(1);
+
+    // ④ 在筛过的队列里选中那唯一一条 → 刷新后同一条详情仍开着
+    await page.locator(".recon-queue__title").first().click();
+    await expect(drawer).toBeVisible();
+    await expect.poll(() => new URL(page.url()).hash).toContain("item=disc-1");
+
+    await page.reload({ waitUntil: "commit" });
+    await expect(drawer).toBeVisible({ timeout: 150_000 });
+    await expect(drawer.locator(".recon-detail__title")).toContainText(
+      pickedTitle.slice(0, 2)
+    );
+    await expect(page.locator(".recon-filter__search input")).toHaveValue(
+      "600001"
+    );
+    await expect(items).toHaveCount(1);
+  });
+
   test("队列不露存储术语：产品名优先、cash 翻成现金、零「孤儿」", async ({
     page
   }) => {
