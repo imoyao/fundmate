@@ -257,7 +257,8 @@ test.describe("对账中心第二轮：抽屉 / 分页 / 用户语言", () => {
     await page
       .locator(".recon-pagination .el-pager li", { hasText: "2" })
       .click();
-    await expect(items).toHaveCount(3);
+    // 12 条真实待办 / 每页 10 条 ⇒ 第 2 页 2 条
+    await expect(items).toHaveCount(2);
     const secondPageTitle = await items
       .first()
       .locator(".recon-queue__title")
@@ -308,11 +309,12 @@ test.describe("对账中心第二轮：抽屉 / 分页 / 用户语言", () => {
     await expect(trail.locator(".recon-trail__hint")).toContainText(
       LEDGER_NAME
     );
+    // 文案口径：从「最近 N 笔交易」改为「共 N 笔，已显示 M 笔」
     await expect(trail.locator(".recon-trail__hint")).toContainText(
-      "最近 2 笔交易"
+      "共 2 笔，已显示 2 笔"
     );
     await expect(trail.locator(".recon-trail__tip")).toContainText(
-      "对照上面的买卖记录"
+      "流水记错了可以直接编辑或删除"
     );
   });
 
