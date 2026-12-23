@@ -30,6 +30,8 @@ export interface BlackhorseScoreBadge {
 
 export interface BlackhorseCandidate {
   manager_name: string;
+  /** 经理业务编码（库内裸码，不带 MGR_ 前缀）；前端据此拼经理详情页 URL，缺失为 null */
+  mgr_code: string | null;
   company_name: string;
   /** 管理规模（亿元），缺失为 null */
   sum_scale: number | null;
