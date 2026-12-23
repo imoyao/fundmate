@@ -6,8 +6,9 @@
 1. **归一化**：华泰 7 条记录 → 7 个维度（含「综合评分」，label 完整中文、percent=(1−top/num)×100）；
    天天基金 → profile / performance / risk_metrics（1/3/5 年 + 半年度 + se），单位与字段对齐；
 2. **用户通道门控**：未登录 / 未连接 → ``not_connected`` 且**零上游调用**；
-3. **持久化**：已连接首访拉一次落库（当前 + 历史各一行），二次访问读库零调用；
-   refresh 内容变化才追加历史，内容未变不追加；拉取失败保留旧快照；
+3. **持久化**：已连接首访**先回 pending、后台拉取落库**（2026-12-23：冷启动约 12s，
+   不能占着请求等），二次访问读库零调用；refresh 内容变化才追加历史，内容未变不追加；
+   拉取失败保留旧快照；同一来源并发不重复拉、失败结论在 TTL 内复用；
 4. **重名消歧**：天天基金返回的公司与本地不一致时按候选消歧，消歧不了不猜（empty）。
 """
 
@@ -20,6 +21,25 @@ from app.services.manager import manager_score as score
 from app.services.manager import manager_score_sources as sources
 
 HTBR_CODE = '4202a53a90fb'
+
+
+@pytest.fixture(autouse=True)
+def _reset_score_state():
+    """进程内「正在拉 / 刚失败」两表是模块级状态，用例之间必须清干净。"""
+    score._INFLIGHT.clear()
+    score._FAILED.clear()
+    yield
+    score._INFLIGHT.clear()
+    score._FAILED.clear()
+
+
+def _inline_background(monkeypatch):
+    """把后台线程改成同步执行：首访仍回 pending，但落库在本次调用内完成。"""
+    monkeypatch.setattr(
+        score,
+        '_start_background',
+        lambda bind, mgr_code, provider, user_id: score._background_fetch(bind, mgr_code, provider, user_id),
+    )
 
 
 def _seed_manager(db, *, code=HTBR_CODE, name='张坤', company='易方达基金'):
@@ -291,6 +311,7 @@ def test_unknown_manager_returns_none(db):
 def test_first_fetch_persists_current_and_history_then_cache_hit(monkeypatch, db):
     _seed_manager(db)
     _patch_connected(monkeypatch, {'htbr'})
+    _inline_background(monkeypatch)
     calls = []
 
     def fake_htbr(user_id, *, personal_code, invoke=None):
@@ -301,9 +322,15 @@ def test_first_fetch_persists_current_and_history_then_cache_hit(monkeypatch, db
 
     _patch_fetches(monkeypatch, htbr=fake_htbr)
 
-    first = score.build_manager_score(db, 'MGR_' + HTBR_CODE.upper(), user_id=1)
+    # 首访：请求里不等上游，直接回 pending（2026-12-23 修「首访必超时、要点重试」）
+    cold = score.build_manager_score(db, 'MGR_' + HTBR_CODE.upper(), user_id=1)
+    assert cold['sources'][0]['status'] == 'pending'
+    assert cold['sources'][0]['payload'] is None
+
+    # 后台拉完落库后，下一次请求命中快照
+    first = score.build_manager_score(db, HTBR_CODE, user_id=1)
     htbr_src = first['sources'][0]
-    assert htbr_src['status'] == 'ok'
+    assert htbr_src['status'] == 'ok', htbr_src
     assert htbr_src['payload']['dimensions'][0]['label'] == '综合评分'
     # 内部编号不出现在出参里
     assert 'personal_code' not in htbr_src['payload']
@@ -320,9 +347,50 @@ def test_first_fetch_persists_current_and_history_then_cache_hit(monkeypatch, db
     assert len(calls) == 1
 
 
+def test_concurrent_cold_requests_start_only_one_fetch(monkeypatch, db):
+    """首访并发（前端轮询 / 多人同开）只许起一次上游拉取，不得重复烧额度。"""
+    _seed_manager(db)
+    _patch_connected(monkeypatch, {'htbr'})
+    started: list = []
+    calls: list = []
+    monkeypatch.setattr(score, '_start_background', lambda bind, mgr_code, provider, uid: started.append(provider))
+    _patch_fetches(monkeypatch, htbr=lambda *a, **k: calls.append(1))
+
+    first = score.build_manager_score(db, HTBR_CODE, user_id=1)
+    second = score.build_manager_score(db, HTBR_CODE, user_id=1)
+
+    assert first['sources'][0]['status'] == 'pending'
+    assert second['sources'][0]['status'] == 'pending'
+    assert started == ['htbr']
+    assert calls == []
+
+
+def test_failure_is_reused_until_ttl(monkeypatch, db):
+    """失败结论在 FAILURE_TTL 内复用：轮询不得每 2.5 秒重打一次上游。"""
+    _seed_manager(db)
+    _patch_connected(monkeypatch, {'htbr'})
+    _inline_background(monkeypatch)
+    calls: list = []
+
+    def empty_htbr(*a, **k):
+        calls.append(1)
+        raise sources.ManagerScoreSourceError('华泰未返回该经理的评分记录', kind='empty')
+
+    _patch_fetches(monkeypatch, htbr=empty_htbr)
+
+    score.build_manager_score(db, HTBR_CODE, user_id=1)  # pending + 背景失败
+    got = score.build_manager_score(db, HTBR_CODE, user_id=1)
+    again = score.build_manager_score(db, HTBR_CODE, user_id=1)
+
+    assert got['sources'][0]['status'] == 'empty'
+    assert again['sources'][0]['status'] == 'empty'
+    assert len(calls) == 1
+
+
 def test_refresh_appends_history_only_when_payload_changes(monkeypatch, db):
     _seed_manager(db)
     _patch_connected(monkeypatch, {'htbr'})
+    _inline_background(monkeypatch)
     state = {'percent': 99.0}
 
     def fake_htbr(user_id, *, personal_code, invoke=None):
@@ -333,7 +401,8 @@ def test_refresh_appends_history_only_when_payload_changes(monkeypatch, db):
 
     _patch_fetches(monkeypatch, htbr=fake_htbr)
 
-    score.build_manager_score(db, HTBR_CODE, user_id=1)
+    score.build_manager_score(db, HTBR_CODE, user_id=1)  # 首访 pending
+    score.build_manager_score(db, HTBR_CODE, user_id=1)  # 读到后台写好的快照
     # 强制刷新但内容未变 → 不追加历史
     score.build_manager_score(db, HTBR_CODE, user_id=1, refresh=True)
     assert db.query(ManagerScoreHistory).filter_by(mgr_code=HTBR_CODE, provider='htbr').count() == 1
@@ -350,6 +419,7 @@ def test_refresh_appends_history_only_when_payload_changes(monkeypatch, db):
 def test_fetch_failure_keeps_old_snapshot_and_never_overwrites(monkeypatch, db):
     _seed_manager(db)
     _patch_connected(monkeypatch, {'htbr'})
+    _inline_background(monkeypatch)
 
     def ok_htbr(user_id, *, personal_code, invoke=None):
         payload = sources.normalize_htbr(_htbr_data())
@@ -357,7 +427,8 @@ def test_fetch_failure_keeps_old_snapshot_and_never_overwrites(monkeypatch, db):
         return payload
 
     _patch_fetches(monkeypatch, htbr=ok_htbr)
-    score.build_manager_score(db, HTBR_CODE, user_id=1)
+    score.build_manager_score(db, HTBR_CODE, user_id=1)  # 首访 pending
+    score.build_manager_score(db, HTBR_CODE, user_id=1)  # 快照落地
 
     def fail_htbr(*a, **k):
         raise sources.ManagerScoreSourceError('上游暂不可用', kind='error')
@@ -373,12 +444,15 @@ def test_fetch_failure_keeps_old_snapshot_and_never_overwrites(monkeypatch, db):
 def test_fetch_failure_without_snapshot_is_honest_empty(monkeypatch, db):
     _seed_manager(db)
     _patch_connected(monkeypatch, {'htbr'})
+    _inline_background(monkeypatch)
 
     def empty_htbr(*a, **k):
         raise sources.ManagerScoreSourceError('华泰未返回该经理的评分记录', kind='empty')
 
     _patch_fetches(monkeypatch, htbr=empty_htbr)
+    cold = score.build_manager_score(db, HTBR_CODE, user_id=1)
     got = score.build_manager_score(db, HTBR_CODE, user_id=1)
+    assert cold['sources'][0]['status'] == 'pending'
     src = got['sources'][0]
     assert src['status'] == 'empty'
     assert src['payload'] is None
@@ -388,12 +462,14 @@ def test_fetch_failure_without_snapshot_is_honest_empty(monkeypatch, db):
 def test_auth_error_maps_to_auth_required(monkeypatch, db):
     _seed_manager(db)
     _patch_connected(monkeypatch, {'htbr'})
+    _inline_background(monkeypatch)
     from app.services.mcp.errors import McpAuthError
 
     def expired(*a, **k):
         raise McpAuthError('授权已过期，请重新连接', provider='htbr')
 
     _patch_fetches(monkeypatch, htbr=expired)
+    score.build_manager_score(db, HTBR_CODE, user_id=1)  # 首访 pending
     got = score.build_manager_score(db, HTBR_CODE, user_id=1)
     src = got['sources'][0]
     assert src['status'] == 'auth_required'
@@ -403,11 +479,13 @@ def test_auth_error_maps_to_auth_required(monkeypatch, db):
 def test_ttfund_source_roundtrip(monkeypatch, db):
     _seed_manager(db)
     _patch_connected(monkeypatch, {'ttfund'})
+    _inline_background(monkeypatch)
 
     def fake_ttfund(user_id, *, name, company=None, manager_id=None, invoke=None):
         return sources.normalize_ttfund(_ttfund_raw())
 
     _patch_fetches(monkeypatch, ttfund=fake_ttfund)
+    score.build_manager_score(db, HTBR_CODE, user_id=1)  # 首访 pending
     got = score.build_manager_score(db, HTBR_CODE, user_id=1)
     by_provider = {s['provider']: s for s in got['sources']}
     assert by_provider['htbr']['status'] == 'not_connected'

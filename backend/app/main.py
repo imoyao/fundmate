@@ -39,6 +39,7 @@ from app.domains.funds.advisor_comparison_views import advisor_comparison_bp  # 
 from app.domains.funds.advisor_style_views import advisor_style_bp  # noqa: E402
 from app.domains.funds.fund_compare_views import fund_compare_bp  # noqa: E402
 from app.domains.funds.overlap_views import overlap_bp  # noqa: E402
+from app.domains.funds.portfolio_checks_views import portfolio_checks_bp  # noqa: E402
 from app.domains.funds.source_concentration_views import source_concentration_bp  # noqa: E402
 from app.domains.funds.views import bp as funds_bp  # noqa: E402
 from app.domains.health import bp as health_bp  # noqa: E402
@@ -69,6 +70,7 @@ from app.domains.products.bond_profile_views import bp as products_bond_profile_
 from app.domains.products.fund_checkup_views import fund_checkup_bp  # noqa: E402
 from app.domains.products.fund_diagnosis_views import fund_diagnosis_bp  # noqa: E402
 from app.domains.products.index_catalog_views import bp as products_index_catalog_bp  # noqa: E402
+from app.domains.products.manager_compare_views import manager_compare_bp  # noqa: E402
 from app.domains.products.views import bp as products_bp  # noqa: E402
 from app.domains.reconciliation.bond_conversion_views import bp as reconciliation_bond_conversion_bp  # noqa: E402
 from app.domains.reconciliation.freshness_views import bp as reconciliation_freshness_bp  # noqa: E402
@@ -92,6 +94,7 @@ from app.domains.users.seed import seed_default_identity  # noqa: E402
 from app.domains.users.views import users_bp  # noqa: E402
 from app.domains.utils.views import utils_bp  # noqa: E402
 from app.domains.watchlist.alert_views import family_alert_bp, watchlist_alert_bp  # noqa: E402
+from app.domains.watchlist.import_views import watchlist_import_bp  # noqa: E402
 from app.domains.watchlist.views import watchlist_bp  # noqa: E402
 from app.models.connector_login_session import ConnectorLoginSession  # noqa: F401, E402  # 扫码登录会话随 init_db 建表
 from app.models.connector_trade_cache import ConnectorTradeCache  # noqa: F401, E402  # 连接器详情缓存随 init_db 建表
@@ -170,6 +173,7 @@ def create_app() -> APIFlask:
     app.register_blueprint(products_bond_profile_bp)
     app.register_blueprint(fund_checkup_bp)
     app.register_blueprint(fund_diagnosis_bp)
+    app.register_blueprint(manager_compare_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(assets_bp)
     app.register_blueprint(transactions_bp)
@@ -182,10 +186,12 @@ def create_app() -> APIFlask:
     app.register_blueprint(funds_bp)
     app.register_blueprint(overlap_bp)
     app.register_blueprint(source_concentration_bp)
+    app.register_blueprint(portfolio_checks_bp)
     app.register_blueprint(fund_compare_bp)
     app.register_blueprint(advisor_comparison_bp)
     app.register_blueprint(advisor_style_bp)
     app.register_blueprint(watchlist_bp)
+    app.register_blueprint(watchlist_import_bp)
     app.register_blueprint(watchlist_alert_bp)
     # 提醒规则的业务键资源（#3854）：不再挂在 /api/watchlist 下（规则不依赖自选条目）
     app.register_blueprint(family_alert_bp)

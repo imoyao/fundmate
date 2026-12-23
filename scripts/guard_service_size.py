@@ -946,9 +946,12 @@ BASELINE: dict[str, dict[str, int]] = {
     #   纯规则拆到 `services/dividend_tax_rules.py`（`is_dividend_income` /
     #   `position_asset_types` / `resolve_asset_type`），实测回写 634→592、32→31。
     "backend/app/services/dividend_tax_service.py": {'lines': 528, 'max_func': 90, 'max_cc': 13},
-    # 2026-12-23 108→109：PRO_FEATURES 增 `pro-diagnosis`（基金体检迁入 Pro 付费框，
-    # 付费墙由后端拦截，不再只在 UI 层藏）。max_func / max_cc 未变。
-    "backend/app/services/entitlement_check.py": {'lines': 113, 'max_func': 45, 'max_cc': 7},
+    # 2026-12-23 109→75 / max_func 45→23 / max_cc 7→2：Pro 单档继承判据（源 #1941，
+    # D196）下沉到新模块 `services/pro_entitlement_tier.py`（门禁与状态位共用一份，
+    # 不许两边各判一套）。原文件只留白名单 + 薄委托，三项**全部收紧**。
+    # 同批本分支在 PRO_FEATURES 增 `manager-deep-analysis`（3 行注释+键）与
+    # `pro-watchlist-capacity`（1 行）⇒ 75→79，max_func / max_cc 不变。
+    "backend/app/services/entitlement_check.py": {'lines': 79, 'max_func': 23, 'max_cc': 2},
     "backend/app/services/enums_service.py": {'lines': 62, 'max_func': 32, 'max_cc': 1},
     "backend/app/services/etf_compare.py": {'lines': 352, 'max_func': 99, 'max_cc': 27},
     "backend/app/services/etf_scale_fee.py": {'lines': 460, 'max_func': 51, 'max_cc': 25},
@@ -1476,7 +1479,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-18 #3733 全量落库多段任期：写入语义下沉到新文件
     # sync/jobs/manager_tenure_writer.py（180/42/7，走 NEW_FILE_LIMITS），job 只留编排壳。
     # 按 --report 收紧 238/111/14 → 148/18/7（只减不增）。
-    "backend/app/services/sync/jobs/manager_tenure_job.py": {'lines': 155, 'max_func': 24, 'max_cc': 8},
+    # 2026-12-23 自选经理任期覆盖（#3982 后续）按 `--report` 回写一项，理由留痕：
+    # manager_tenure_job.py 155→164 / max_func 24→28 —— 目标池并上「自选经理名下基金」
+    # （services/manager/manager_fund_scope.py）。此前只抓持仓∪自选**基金**，跟了经理
+    # 却没跟他的基金时他的任期行一条都不抓，基金经理变更提醒对这些人永不触发。
+    "backend/app/services/sync/jobs/manager_tenure_job.py": {'lines': 164, 'max_func': 28, 'max_cc': 6},
     "backend/app/services/sync/jobs/market_asset_daily_job.py": {'lines': 80, 'max_func': 10, 'max_cc': 7},
     "backend/app/services/sync/jobs/nav_backfill_job.py": {'lines': 227, 'max_func': 53, 'max_cc': 15},
     "backend/app/services/sync/jobs/orphan_backfill_job.py": {'lines': 304, 'max_func': 64, 'max_cc': 11},
@@ -1619,7 +1626,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 调用点与 init_db 函数体一行没动，不是新增职责。
     # 2026-12-17 黑马候选表健康度迁移挂接（+3 行：import、调用、注释）。
     # 2026-12-18 ETF 批量入库：import + 调用 index_valuations 补列迁移，958→962。
-    "backend/app/core/database.py": {'lines': 962, 'max_func': 107, 'max_cc': 14},
+    "backend/app/core/database.py": {'lines': 962, 'max_func': 106, 'max_cc': 14},
+    # 自选同步 provenance 迁移（S1）：新文件按实测值入基线，此后只减不增
+    "backend/app/core/migrations_watchlist_sync.py": {'lines': 41, 'max_func': 13, 'max_cc': 4},
     "backend/app/core/migrations_agent.py": {'lines': 89, 'max_func': 26, 'max_cc': 9},
     # 2026-12-19 #3760 轮次消息 id 回填：migrations_agent.py 冻结在 89 行，
     # 独立成模块（同 migrations_agent.py 自己的理由）；实测 {91, 21, 6}。

@@ -263,8 +263,16 @@ export interface TtfundPayload {
 }
 
 /** 单源状态：未连接 / 需重新授权 / 有数据 / 无数据 / 调用失败 */
+/**
+ * 单源状态。
+ *
+ * `pending`（2026-12-23）：该经理还没有任何快照，后端已在**后台**向上游取数
+ * （华泰 resolve + image、天天基金画像合计约 12s，远超前端 10s 超时）。
+ * 前端收到 pending 时不要报错、也不要让用户点重试——按 2.5s 轮询直到变成
+ * `ok` / `empty` / `error` / `auth_required`。
+ */
 export type ManagerScoreStatus =
-  "ok" | "not_connected" | "auth_required" | "empty" | "error";
+  "ok" | "pending" | "not_connected" | "auth_required" | "empty" | "error";
 
 /** 经理评分 / 画像单源结果（华泰 / 天天基金各一条） */
 export interface ManagerScoreSource {
@@ -294,6 +302,10 @@ export interface ManagerScoreResult {
  * 数据走**用户自己的通道**（华泰柏瑞 ETF / 天天基金），未连接时该源
  * `status='not_connected'`、不返回数据；已连接时后端优先读本地持久化快照，
  * `refresh=true` 才重拉一次（「刷新」按钮）。
+ *
+ * ⚠️ 超时放宽到 60s：显式刷新走同步上游（两次华泰调用 + 一次天天基金，
+ * 实测约 12s），全局默认 10s 会在取到数据前就把请求掐掉（2026-12-23）。
+ * 首访不需要这么长的等待——那条路径后端直接回 `status='pending'`。
  */
 export function getManagerScore(params: {
   mgr_code: string;
@@ -302,7 +314,7 @@ export function getManagerScore(params: {
   return http.request<ApiResponse<ManagerScoreResult>>(
     "get",
     "/api/products/manager-score/",
-    { params }
+    { params, timeout: 60000 }
   );
 }
 

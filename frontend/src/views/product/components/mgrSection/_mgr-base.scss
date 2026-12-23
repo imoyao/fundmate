@@ -320,3 +320,62 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+// ── 「经理透视」区块的整块兜底（.mgr-score__gate*）─────────────────────────
+// 2026-12-23 从 ManagerScore.vue 挪到这里：那个文件顶着 400 行硬上限，而这几条规则
+// 与单栏占位（MgrSectionGate.vue）是同一套视觉口径（文案居中、高度按内容收），
+// 放在本 partial 里离「同一套口径」更近，也便于与单栏占位对照着改。
+.mgr-score {
+  &__hint {
+    margin: var(--space-3) 0 0;
+    font-size: var(--text-label);
+    line-height: 1.6;
+    color: var(--text-tertiary-ink);
+  }
+
+  &__gate {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: center;
+    min-height: 96px;
+    padding: var(--space-4);
+    text-align: center;
+    background: var(--bg-soft);
+    border-radius: var(--radius-md);
+  }
+
+  &__gate-text {
+    margin: 0;
+    font-size: var(--text-label);
+    line-height: 1.6;
+    color: var(--text-secondary);
+  }
+
+  &__gate-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    justify-content: center;
+  }
+
+  &__gate-link {
+    padding: 0 var(--space-2);
+    font-size: var(--text-label);
+    line-height: 22px;
+    color: var(--brand-ink);
+    text-decoration: none;
+    background: var(--brand-100);
+    border-radius: var(--radius-pill);
+
+    &:hover {
+      background: var(--brand-200, var(--brand-100));
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--brand-700);
+      outline-offset: 2px;
+    }
+  }
+}

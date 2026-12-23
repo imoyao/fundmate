@@ -53,6 +53,27 @@
 读取策略：缓存优先，命中直接返回不烧额度；`refresh=true` 才重拉。拉取失败保留旧快照并提示
 「展示上次结果」；无旧快照返回 `empty` / `auth_required` / `error`。
 
+### 首访不再占着请求等（2026-12-23 修）
+
+实测冷启动（本机真实上游，user 凭据）：`resolve_manager` 3.3s + `htbr_manager_image` 5.4s
++ `ttfund` 0.6s ⇒ **约 12s**；而前端 axios 全局超时只有 10s。于是首访**必然**被掐断，
+用户点一次「重试」才拿到后端刚写好的快照——数据一直是有的，只是浏览器等不到。
+
+现在**无快照的首访不在请求里等**：
+
+- 返回 `status='pending'`（`message='正在向上游取数…'`）+ 起后台 daemon 线程取数落库；
+- 前端每 2.5s 轮询，直到 `ok` / 真实错误态；`getManagerScore` 超时放宽到 60s（供「刷新」走同步上游）；
+- 加载态是**骨架 + 一句话**：`ManagerScoreBusy.vue`（首访整块）+ `ManagerScoreSkeleton.vue`
+  （单栏 pending，尺寸按真实内容排，出图不跳）；流光统一 `@include sk.wave-bar`，不自写渐变。
+  纯文案会被 12s 的等待读成假死，纯骨架又不解释为什么慢，两者都要；
+- 两个进程内状态（**都不是缓存**，进程重启即清空，真相仍在 `manager_score` 表）：
+  `_INFLIGHT`（同一 `(mgr_code, provider)` 同时只拉一次，前端轮询 / 多人同开不重复烧额度）、
+  `_FAILED`（失败结论在 60s 内复用，避免每 2.5s 重打上游）。
+
+上游侧同时把**全局 3s 节流拆成按 provider 分桶**（`etf_connectors/base.py:_throttle`）：
+四家 SKILL.md 要求的是「本家间隔 ≥3s」，原实现是四家共用一把锁，导致华泰两次调用光排队就
+≥6s，Agent 侧并发取多家资料也被串成串行。间隔下限仍为 3s，不放松。
+
 ## 4. API
 
 `GET /api/products/manager-score/?mgr_code=<code>&refresh=<bool>`
@@ -82,9 +103,12 @@
 
 ## 7. 判据
 
-- 后端：`tests/services/test_manager_score.py`（15）、
+- 后端：`tests/services/test_manager_score.py`（17，含 pending / 并发只拉一次 / 失败结论 TTL 复用）、
   `tests/domains/products/test_manager_score_endpoint.py`（4）、
+  `tests/services/etf_connectors/test_etf_connectors.py`（含按 provider 分桶的节流锁）、
   `tests/services/test_blackhorse_candidates.py`（16）。
 - 前端：`mgrModel.spec.ts`（31）、`useBlackhorseCandidates.spec.ts`（11）、
-  `echartsRegistry.spec.ts`（4）。
-- 守卫：`scripts/guard_service_size.py`（db_factory 1120→1123，已按规则回写基线）。
+  `echartsRegistry.spec.ts`（4）、
+  `mgrSection/__tests__/managerScorePendingPolling.spec.ts`（6，含回退探针：删掉 pending 轮询必须转红）。
+- 守卫：`scripts/guard_service_size.py`；`scripts/check_vue_size.mjs`（`ManagerScore.vue` 411→**≤400**，
+  两栏占位收进 `MgrSectionGate.vue` 才腾得出）。

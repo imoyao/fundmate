@@ -24,7 +24,14 @@ from loguru import logger
 from sqlalchemy.orm import Session
 
 from app.core.time_utils import today_shanghai
+from app.services.analytics.rebalance_reference_rules import (
+    CAUTION_WEIGHT_PCT,
+    WATCH_WEIGHT_PCT,
+    level_label,
+    weight_level,
+)
 from app.services.holding_overlap import merge_fund_positions
+from app.services.portfolio_structure_checklist import build_structure_checklist
 from app.services.position_aggregation import get_fund_aggregation
 
 MANAGER_RED_PCT = 40.0
@@ -126,6 +133,115 @@ def aggregate_concentration_groups(
     return groups[:MAX_GROUPS]
 
 
+def fund_weight_concentration(fund_rows: Mapping[str, Mapping[str, Any]], total_cents: int) -> Dict[str, Any]:
+    """基金权重集中度（#1943 P1）：HHI / 有效基金数 / Top1·Top3 占比（纯函数）。
+
+    ``HHI = Σ (w_i)²``，``w_i`` 取 0~1 的占比；``有效基金数 = 1/HHI``（等价基金数，
+    即「看起来 N 只、实际相当于几只」）。**不含任何买卖含义**：Top1 档位复用
+    ``rebalance_reference_rules`` 的单一标的阈值（20% 起留意 / 35% 起偏高），不另造一套。
+    """
+    if total_cents <= 0 or not fund_rows:
+        return {'available': False, 'reason': '暂无可用持仓市值（总额不可算，不补 0）'}
+    shares = sorted(
+        (int(row.get('market_value_cents') or 0) / total_cents for row in fund_rows.values()),
+        reverse=True,
+    )
+    shares = [s for s in shares if s > 0]
+    if not shares:
+        return {'available': False, 'reason': '暂无可用持仓市值（总额不可算，不补 0）'}
+    hhi = round(sum(s * s for s in shares), 4)
+    top1 = round(shares[0] * 100, 2)
+    top3 = round(sum(shares[:3]) * 100, 2)
+    level = weight_level(top1)
+    return {
+        'available': True,
+        'reason': None,
+        'hhi': hhi,
+        'effective_fund_count': round(1 / hhi, 1) if hhi > 0 else None,
+        'top1_pct': top1,
+        'top3_pct': top3,
+        'fund_count': len(shares),
+        'level': level,
+        'level_label': level_label(level),
+        'thresholds': {'watch_pct': WATCH_WEIGHT_PCT, 'caution_pct': CAUTION_WEIGHT_PCT},
+    }
+
+
+def equity_exposure(fund_rows: Mapping[str, Mapping[str, Any]], total_cents: int) -> Dict[str, Any]:
+    """穿透股票仓位（#1943 P1）：组合加权 ``equity_position`` + 覆盖率（纯函数）。
+
+    ``Σ w_i × equity_position_i`` 只对**有仓位数据**的基金求和，分母固定为全部持仓市值
+    （不归一化到 100%）——缺口如实落进 ``coverage_pct``，不假装覆盖满。
+    阈值区间（保守 / 平衡 / 进取）库里没有风险偏好字段，**本块只出事实、不出红黄线**。
+    """
+    if total_cents <= 0 or not fund_rows:
+        return {'available': False, 'reason': '暂无可用持仓市值（总额不可算，不补 0）'}
+    covered_cents = 0
+    weighted = 0.0
+    missing = []
+    for code, row in fund_rows.items():
+        mv = int(row.get('market_value_cents') or 0)
+        eq = row.get('equity_position')
+        if eq is None:
+            missing.append(
+                {
+                    'fund_code': code,
+                    'fund_name': row.get('name'),
+                    'weight_pct': round(mv / total_cents * 100, 2),
+                }
+            )
+            continue
+        covered_cents += mv
+        weighted += mv / total_cents * float(eq)
+    coverage = round(covered_cents / total_cents * 100, 2)
+    if covered_cents <= 0:
+        return {
+            'available': False,
+            'reason': '持仓基金暂无股票仓位披露（equity_position 未同步）',
+            'coverage_pct': 0.0,
+            'equity_pct': None,
+        }
+    return {
+        'available': True,
+        'reason': None,
+        'equity_pct': round(weighted, 2),
+        'coverage_pct': coverage,
+        'covered_cents': covered_cents,
+        'missing': sorted(missing, key=lambda m: -(m['weight_pct'] or 0))[:10],
+        'missing_count': len(missing),
+    }
+
+
+def _fund_weight_block(result: Dict[str, Any], *, as_of: str) -> Dict[str, Any]:
+    return _block(
+        available=result.get('available') is True,
+        reason=result.get('reason'),
+        as_of=as_of,
+        age_note='按当前基金持仓市值占比现算；HHI 为份额平方和，有效基金数 = 1/HHI',
+        hhi=result.get('hhi'),
+        effective_fund_count=result.get('effective_fund_count'),
+        top1_pct=result.get('top1_pct'),
+        top3_pct=result.get('top3_pct'),
+        fund_count=result.get('fund_count'),
+        level=result.get('level'),
+        level_label=result.get('level_label'),
+        thresholds=result.get('thresholds'),
+    )
+
+
+def _equity_exposure_block(result: Dict[str, Any], *, as_of: str) -> Dict[str, Any]:
+    return _block(
+        available=result.get('available') is True,
+        reason=result.get('reason'),
+        as_of=as_of,
+        age_note='股票仓位取 funds.equity_position（行业配置合计口径，最新报告期）；未覆盖部分不归一化',
+        equity_pct=result.get('equity_pct'),
+        coverage_pct=result.get('coverage_pct'),
+        missing=result.get('missing') or [],
+        missing_count=result.get('missing_count') or 0,
+    )
+
+
 def _concentration_block(
     groups: Sequence[Mapping[str, Any]],
     *,
@@ -157,14 +273,29 @@ def _load_fund_meta(db: Session, codes: Sequence[str]) -> Dict[str, Dict[str, An
     if not codes:
         return {}
     rows = (
-        db.query(Fund.fund_code, Fund.id, Fund.name, Fund.company_id, FundCompany.name)
+        db.query(
+            Fund.fund_code,
+            Fund.id,
+            Fund.name,
+            Fund.company_id,
+            FundCompany.name,
+            Fund.equity_position,
+            Fund.equity_position_period,
+        )
         .outerjoin(FundCompany, Fund.company_id == FundCompany.id)
         .filter(Fund.fund_code.in_(codes))
         .all()
     )
     return {
-        code: {'fund_id': fid, 'name': name, 'company_id': cid, 'company_name': company_name}
-        for code, fid, name, cid, company_name in rows
+        code: {
+            'fund_id': fid,
+            'name': name,
+            'company_id': cid,
+            'company_name': company_name,
+            'equity_position': float(eq) if eq is not None else None,
+            'equity_position_period': eq_period,
+        }
+        for code, fid, name, cid, company_name, eq, eq_period in rows
     }
 
 
@@ -188,6 +319,29 @@ def _load_manager_pairs(db: Session, meta: Mapping[str, Mapping[str, Any]]) -> D
     return result
 
 
+def _structure_checklist(
+    result: Mapping[str, Any], *, as_of: str, available: bool, reason: Optional[str]
+) -> Dict[str, Any]:
+    """结构清单（#1943 P1）：把四块事实汇总成红黄绿阈值诊断表（纯汇总，不新增取数）。
+
+    阈值与事实块同源（都从本模块的常量传入，不在清单里另存一份）。
+    """
+    return build_structure_checklist(
+        manager_block=result.get('manager_concentration') or {},
+        company_block=result.get('company_concentration') or {},
+        weight_block=result.get('fund_weight_concentration') or {},
+        equity_block=result.get('equity_exposure') or {},
+        manager_red_pct=MANAGER_RED_PCT,
+        manager_yellow_pct=MANAGER_YELLOW_PCT,
+        company_red_pct=COMPANY_RED_PCT,
+        company_yellow_pct=COMPANY_YELLOW_PCT,
+        min_funds=MIN_FUNDS_IN_GROUP,
+        as_of=as_of,
+        available=available,
+        reason=reason,
+    )
+
+
 def _empty_blocks(result: Dict[str, Any], *, as_of: str, reason: str) -> Dict[str, Any]:
     result['manager_concentration'] = _concentration_block(
         [],
@@ -207,6 +361,9 @@ def _empty_blocks(result: Dict[str, Any], *, as_of: str, reason: str) -> Dict[st
         reason=reason,
         as_of=as_of,
     )
+    result['fund_weight_concentration'] = _fund_weight_block({'available': False, 'reason': reason}, as_of=as_of)
+    result['equity_exposure'] = _equity_exposure_block({'available': False, 'reason': reason}, as_of=as_of)
+    result['structure_checklist'] = _structure_checklist(result, as_of=as_of, available=False, reason=reason)
     return result
 
 
@@ -223,6 +380,8 @@ def _build_fund_rows(
             'weight_pct': round(fund.market_value_cents / total_cents * 100, 2),
             'company_id': info.get('company_id'),
             'company_name': info.get('company_name'),
+            'equity_position': info.get('equity_position'),
+            'equity_position_period': info.get('equity_position_period'),
         }
     return rows
 
@@ -344,6 +503,11 @@ def build_portfolio_source_concentration(
         reason=None if company_entries else '持仓基金暂无管理人信息',
         as_of=as_of,
     )
+    result['fund_weight_concentration'] = _fund_weight_block(
+        fund_weight_concentration(fund_rows, total_cents), as_of=as_of
+    )
+    result['equity_exposure'] = _equity_exposure_block(equity_exposure(fund_rows, total_cents), as_of=as_of)
+    result['structure_checklist'] = _structure_checklist(result, as_of=as_of, available=True, reason=None)
     return result
 
 
@@ -355,4 +519,6 @@ __all__ = [
     'aggregate_concentration_groups',
     'build_portfolio_source_concentration',
     'concentration_level',
+    'equity_exposure',
+    'fund_weight_concentration',
 ]
