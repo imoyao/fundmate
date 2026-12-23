@@ -1,7 +1,12 @@
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { useRoute, useRouter, type LocationQuery } from "vue-router";
 import type { DanglingRefGroup, DiscrepancyItem } from "@/api/reconciliation";
 import { normalizeDomain } from "../utils/domainQuery";
+import {
+  decodeWorkbenchQuery,
+  encodeWorkbenchQuery,
+  sameWorkbenchQuery
+} from "../utils/workbenchQuery";
 import type { WorkbenchDomainKey } from "../constants/domainTabs";
 import type { DanglingStage } from "../utils/danglingRefEnrichScope";
 import type { ReconDetailContext } from "../utils/reconDetail";
@@ -97,7 +102,7 @@ export function useWorkbenchActions(
     () => activeDetailId.value !== null || activeDomain.value !== null
   );
 
-  /** 点队列卡：开抽屉，不切视图、不重挂载、不写 URL，也不滚动页面 */
+  /** 点队列卡：开抽屉，不切视图、不重挂载、不滚动页面；选中项只写地址栏（#3866） */
   function openItem(item: QueueItem): void {
     // 域 F 的阶段聚合项（漏斗，2026-11-13）：点开的是阶段面板，不是单条
     // 执行区——聚合项没有单一载荷，落进单条视图动作只会作用于 groups[0]。
@@ -175,18 +180,99 @@ export function useWorkbenchActions(
     normalizeDomain(route.query.domain) ?? null
   );
 
-  watch(
-    queue.items,
-    () => {
-      if (!pendingDomain.value) return;
+  /* ────────────── 选中项 / 筛选持久化（#3866） ────────────── */
+
+  /**
+   * setup 阶段同步读一次 query（不用 onMounted）：深链进来先按默认筛选渲染一遍再
+   * 切回存档筛选，用户会看到列表闪一次。
+   *
+   * 写地址栏只走 `history.replaceState`（见 `utils/workbenchQuery` 顶部注释）——
+   * 走 `router.replace` 会撞 #2706：布局层 `:key="fullPath"` 会让整页重建、重跑
+   * 全部 loader。代价是 `route.query` 不跟着变，故读取只此一次，别改成双向 watch。
+   */
+  const restored = decodeWorkbenchQuery(route.query);
+  const savedFilter = restored.filter;
+  const hasSavedFilter =
+    savedFilter.keyword !== queue.filter.value.keyword ||
+    savedFilter.task !== queue.filter.value.task ||
+    savedFilter.segment !== queue.filter.value.segment ||
+    savedFilter.batchId !== queue.filter.value.batchId;
+  if (hasSavedFilter) queue.filter.value = savedFilter;
+  /** 存档筛选只在 `?domain=` 定位之后补写一次（补完即清，别把用户后续的改动顶掉） */
+  let savedFilterPending = hasSavedFilter;
+
+  /** 待恢复的选中项 / 阶段：首屏数据未回时队列是空的，等 items 就绪再定位 */
+  const pendingItem = ref<string | null>(restored.item);
+  const pendingStage = ref<DanglingStage | null>(restored.stage);
+
+  /** 地址栏 query 的本地镜像：`route.query` 在 replaceState 之后不再更新 */
+  let baseline: LocationQuery = { ...route.query };
+
+  function writeUrl(): void {
+    if (typeof history === "undefined" || !history.replaceState) return;
+    const next = encodeWorkbenchQuery(
+      {
+        filter: queue.filter.value,
+        item: activeDetailId.value,
+        stage: activeStage.value
+      },
+      baseline
+    );
+    if (sameWorkbenchQuery(baseline, next)) return;
+    const resolved = router.resolve({ path: route.path, query: next }).href;
+    const hashMode =
+      typeof window !== "undefined" && window.location.hash.startsWith("#/");
+    history.replaceState(
+      history.state,
+      "",
+      hashMode && !resolved.startsWith("#") ? `#${resolved}` : resolved
+    );
+    baseline = next;
+  }
+
+  watch([queue.filter, activeDetailId, activeStage], () => writeUrl(), {
+    deep: true
+  });
+
+  /**
+   * 把「待定位」的三样东西落到真实状态上：入站域 → 存档筛选 → 选中项 / 阶段。
+   *
+   * 顺序有意义：`focusDomain` 会把筛选重置成「默认 + 该域任务」，所以存档筛选
+   * 必须在它之后写回；存档的选中项（`?item=`）又优先于域总览（那只是兜底落地）。
+   * 队列还没数据时（首屏 loader 未回）什么都不做，等 `queue.items` 触发。
+   */
+  function applyPendingLocation(): void {
+    if (queue.items.value.length === 0) return;
+    if (pendingDomain.value) {
       const domain = pendingDomain.value;
+      pendingDomain.value = null;
       activeDomain.value = domain;
       activeStage.value = null;
       queue.focusDomain(domain);
-      pendingDomain.value = null;
-    },
-    { immediate: true }
-  );
+      if (savedFilterPending) queue.filter.value = savedFilter;
+    }
+    if (pendingStage.value) {
+      const stage = pendingStage.value;
+      pendingStage.value = null;
+      activeDomain.value = "F";
+      activeStage.value = stage;
+      activeDetailId.value = null;
+    }
+    savedFilterPending = false;
+    if (pendingItem.value) {
+      const id = pendingItem.value;
+      pendingItem.value = null;
+      const found = queue.items.value.find(i => i.id === id);
+      if (found) {
+        activeDomain.value = found.sourceDomain;
+        activeDetailId.value = found.id;
+        activeStage.value = null;
+      }
+    }
+  }
+
+  /** 队列就绪即落地一次；晚到的 `?domain=`（页内横幅跳转）由下面的 route watcher 触发 */
+  watch(queue.items, applyPendingLocation, { immediate: true });
 
   watch(
     () => route.query.domain,
@@ -194,14 +280,12 @@ export function useWorkbenchActions(
       const next = normalizeDomain(raw);
       if (!next) return;
       pendingDomain.value = next;
-      activeDomain.value = next;
-      activeDetailId.value = null;
-      activeStage.value = null;
+      pendingStage.value = null;
+      pendingItem.value = null;
+      applyPendingLocation();
     }
   );
 
-  /* 切任务 / 切筛选刻意不写回 URL：布局层以 route.fullPath 作 <component :key>，
-   * 改写 query 会整页重建并重跑所有加载器（#2706）。`?domain=` 仅作入站寻址。 */
   onMounted(() => {
     // 2026-12-08：`?recognize=1` 入站直达已撤销——AI 识别统一由导入向导 Step 1 承载，
     // 对账中心不再有 AI 弹窗，「记一笔」抽屉也改为跳导入向导。
