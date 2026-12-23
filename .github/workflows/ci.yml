@@ -1487,6 +1487,23 @@ jobs:
       - name: 校验投顾组合 balance 口径（阻断）
         run: python scripts/guard_portfolio_balance_mode.py
 
+      # 空桥不开 PR（源 PR #3988，2026-12-23）：`dev-reconcile.yml` 每天把 CNB dev 合进
+      # `bridge/github-dev` 再开 PR，而它的语义是「搬运 CNB 有、GitHub 没有的东西」——
+      # 差集为 0 时 PR 的理由也归零。实测 #3988：dev 领先桥分支 11 个提交、桥分支只多
+      # 自己那个 merge commit，唯一冲突是 `docs/spec/api.md` 的**自动生成**计数
+      # （364 vs 366，那段勿手改）。那张 PR 挂了一整天，人只能手工关。
+      # 判据落在**树**上（`git diff --quiet`）而不是提交数：空合并提交会让 rev-list 有差、
+      # 内容却没有，正是要拦的形态。四条判据 + 失败态（读不到工作流退 2）见脚本 docstring；
+      # 回归网在 scripts/tests/test_reconcile_noop_pr.py（13 条，含真实文件回退探针）。
+      # 不新增 job：并入本 job，也就不必动 gate.needs（#1559/#1560 两次事故都是合并冲突弄丢 needs）。
+      - name: 空桥不开 PR（阻断）
+        run: python scripts/guard_reconcile_noop_pr.py
+
+      - name: 空桥不开 PR 守卫回归网（阻断）
+        if: ${{ always() }}
+        run: python -m unittest scripts.tests.test_reconcile_noop_pr -v
+        working-directory: ${{ github.workspace }}
+
       # 规则登记与生命周期守卫（源：用户问「写进 AGENTS.md 的规则，别的 Agent 不遵守怎么办」）。
       #
       # WHY：本仓有 30+ 个守门脚本，但**从没有人问过「AGENTS.md 里那些『强制 / 禁止』
