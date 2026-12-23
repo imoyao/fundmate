@@ -196,6 +196,15 @@
     :mgr-code="product.symbol"
   />
 
+  <!-- 经理深度分析（2026-12-23 S4）：付费功能，独立成卡。
+       不并进「投资档案」——档案全员可见，合并会让付费墙把整张档案也挡掉。
+       入参同样是原始 symbol（归一收口在后端 `services/manager/manager_code.py`）。 -->
+  <ManagerDeepAnalysis
+    v-if="product.asset_type === 'manager'"
+    id="nav-manager-deep"
+    :mgr-code="product.symbol"
+  />
+
   <!-- 投顾组合（#1975）：仅投顾组合品类渲染。入参是平台组合码
        （advisor_portfolios.code，如 ZH012926）——路由 `/portfolio/<symbol>`
        传下来的就是它。组合类标的**不展示代码**（设计 §2.6），靠「名称 + 平台 +
@@ -263,6 +272,7 @@ import ProductFundSection from "./ProductFundSection.vue";
 import ProductHoldingsSections from "./ProductHoldingsSections.vue";
 import ProductIdentityCard from "./ProductIdentityCard.vue";
 import ProductIndexSection from "./ProductIndexSection.vue";
+import ManagerDeepAnalysis from "./mgrSection/ManagerDeepAnalysis.vue";
 import ProductManagerSection from "./ProductManagerSection.vue";
 import ProductMarketContextSection from "./ProductMarketContextSection.vue";
 import ProductPerformanceSection from "./ProductPerformanceSection.vue";

@@ -62,7 +62,7 @@ from app.services.manager.manager_cap_tier_override import (
 from app.services.manager.manager_cap_tier_override import (
     set_override as set_cap_tier_override,
 )
-from app.services.manager.manager_deep_analysis import build_manager_deep_analysis
+from app.services.manager.manager_deep_analysis import build_manager_deep_analysis, suggest_tier_for
 from app.services.manager.manager_holdings import build_manager_holdings
 from app.services.manager.manager_profile import build_manager_profile
 from app.services.manager.manager_score import build_manager_score
@@ -475,15 +475,9 @@ def manager_cap_tier_override_set():
     user = getattr(g, 'current_user', None)
     user_id = getattr(user, 'id', None)
 
-    # 先取一次分析拿到算法建议档（只为了留痕，失败也不挡保存）
-    suggested = None
-    try:
-        with closing(db_f.market_session_factory()()) as market_db:
-            analysis = build_manager_deep_analysis(market_db, body.mgr_code)
-        if analysis:
-            suggested = analysis['cap_tier'].get('inferred')
-    except Exception:  # noqa: BLE001 - 留痕数据取不到不该让「保存用户判断」失败
-        suggested = None
+    # 算法建议档只用于留痕（取不到不挡保存，降级逻辑在服务层）
+    with closing(db_f.market_session_factory()()) as market_db:
+        suggested = suggest_tier_for(market_db, body.mgr_code)
 
     with closing(db_f.user_session_factory()()) as user_db:
         try:

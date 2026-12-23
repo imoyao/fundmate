@@ -402,3 +402,160 @@ export function getManagerHoldings(params: {
     { params }
   );
 }
+
+// ── 经理深度分析（2026-12-23 S3/S4）──
+// 一个端点吐五块派生结果：市值档 / 超额归因 / 风格象限 / 多基金相关 / 回撤锚点。
+// 数值口径与阈值均由后端定稿（`services/manager/manager_*.py`），**前端不做任何换算**——
+// 回归系数、百分位、置信度都是"已经算好的答案"，前端再算一次必然与后端分叉。
+
+/** 市值档：数据推定 + 用户认定**分开呈现**（`source` 必填语义） */
+export interface ManagerCapTierBlock {
+  available: boolean;
+  /** 数据推定的档位（`null` = 证据不足，未达 60% 门槛） */
+  tier: string | null;
+  /** 建议档：累计占比过半的那个档，永远有值（除非整块不可用） */
+  inferred: string | null;
+  /** 建议档的置信度（= 该档累计含权占比 %） */
+  confidence: number | null;
+  /** 是否达到判档门槛（60%） */
+  threshold_met: boolean;
+  /** 最终采用的档位（用户认定优先） */
+  effective: string | null;
+  /** `data` 算的 / `user` 用户指定的 / `unspecified` 都没有 */
+  source: "data" | "user" | "unspecified";
+  /** 用户认定与数据推定冲突（仅"数据给出了档"时才会为 true） */
+  conflict: boolean;
+  conflict_note: string | null;
+  user_note: string | null;
+  override_updated_at: string | null;
+  shares?: Record<string, number>;
+  micro_purity?: number | null;
+  a_share_pct?: number;
+  non_a_pct?: number;
+  unmatched_pct?: number;
+  reason?: string | null;
+  basis?: string;
+}
+
+/** 三因子回归：截距即 α（风格解释不掉的那部分） */
+export interface ManagerAttributionBlock {
+  available: boolean;
+  /** 年化 α（百分数，10.49 = +10.49%） */
+  alpha_annual?: number;
+  alpha_t?: number | null;
+  /** 同时要求 t 达标且 α 为正（后端判定，前端不重算） */
+  significant?: boolean;
+  betas?: Record<string, number>;
+  t_stats?: Record<string, number>;
+  r2?: number | null;
+  n?: number;
+  sample_short?: boolean;
+  dropped_points?: number;
+  style_div_drift_annual?: number;
+  basis?: string;
+  reason?: string;
+}
+
+export interface ManagerQuadrantCell {
+  key: string;
+  label: string;
+  months: number;
+  /** 月均超额（百分数） */
+  mean_excess: number | null;
+  /** 胜率（百分数 0~100） */
+  win_rate: number | null;
+}
+
+export interface ManagerQuadrantBlock {
+  available: boolean;
+  total_months?: number;
+  unclassified_months?: number;
+  cells?: ManagerQuadrantCell[];
+  basis?: string;
+  reason?: string;
+}
+
+export interface ManagerCorrelationPair {
+  a: string;
+  b: string;
+  corr: number | null;
+  days: number;
+  /** 共同交易日 < 250：数值照给，但界面必须标注 */
+  sample_short: boolean;
+}
+
+export interface ManagerCorrelationBlock {
+  available: boolean;
+  window?: { start: string; end: string };
+  codes?: string[];
+  pairs?: ManagerCorrelationPair[];
+  insufficient?: string[];
+  min_sample_days?: number;
+  truncated_funds?: number;
+  basis?: string;
+  reason?: string;
+}
+
+export interface ManagerDeepDrawdownAnchor {
+  threshold: number;
+  first_date: string | null;
+  further_drawdown: number;
+  return_1y: number | null;
+  return_2y: number | null;
+  days_to_recover: number | null;
+  /** 触及次数——n=1 的外推是叙事不是统计，必须展示 */
+  occurrences: number;
+}
+
+export interface ManagerDrawdownBlock {
+  available: boolean;
+  max_drawdown?: number;
+  current_drawdown?: number;
+  peak_date?: string | null;
+  trough_date?: string | null;
+  recovery_date?: string | null;
+  recover_days?: number | null;
+  anchor?: ManagerDeepDrawdownAnchor;
+  basis?: string;
+  reason?: string;
+}
+
+/** 经理深度分析聚合结果（`GET /api/products/manager-deep-analysis/`） */
+export interface ManagerDeepAnalysisResult {
+  mgr_code: string;
+  name: string;
+  company: string | null;
+  algo_version: string;
+  as_of: string | null;
+  window: { start: string; end: string; years: number };
+  subject: {
+    fund_code: string | null;
+    fund_name: string | null;
+    /** false = 代表作取不到、退化成了「净值点数最多的基金」，界面要如实说 */
+    is_representative: boolean;
+  };
+  cap_tier: ManagerCapTierBlock;
+  attribution: ManagerAttributionBlock;
+  quadrants: ManagerQuadrantBlock;
+  correlation: ManagerCorrelationBlock;
+  drawdown: ManagerDrawdownBlock;
+  factor_codes: Record<string, string>;
+  /** 命中输入指纹缓存（同一份数据不重复算） */
+  cached: boolean;
+  computed_at?: string | null;
+}
+
+/**
+ * 经理深度分析。**付费功能**：未开通家庭返回 403 + `error_code=1007`，
+ * 用 `classifyProPanelFailure` 区分「该升级」与「真故障」。
+ */
+export function getManagerDeepAnalysis(params: {
+  mgr_code: string;
+  refresh?: boolean;
+}) {
+  return http.request<ApiResponse<ManagerDeepAnalysisResult>>(
+    "get",
+    "/api/products/manager-deep-analysis/",
+    { params }
+  );
+}

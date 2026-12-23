@@ -497,11 +497,17 @@ BASELINE: dict[str, dict[str, int]] = {
     # 信封」，用户连接门控、缓存优先、上游归一化、持久化/历史追加全在 services；
     # `orm_queries` / `commits` / `max_func` 仍为 **0 / 0 / 30**。按 `--report` 实测回写：
     # products 672 → 701。
+    # 2026-12-23 经理深度分析 S3/S4（#4000 同批）：701 → 799 / max_func 30 → 35。
+    # 增量是**两个新端点**（GET 深度分析 + POST/DELETE 市值档认定）的入参解析与组信封：
+    # 分析编排全在 `services/manager/manager_deep_analysis`，认定的读写与留痕降级在
+    # `services/manager/manager_cap_tier_override`（含「建议档取不到不挡保存」的 try/except，
+    # 视图侧不留异常分支）。`orm_queries` / `commits` 仍为 **0 / 0** —— 视图不碰库，
+    # 两个域各自开会话再调服务，跨域不 join。
     "backend/app/domains/products/views.py": {
-        "lines": 701,
+        "lines": 799,
         "orm_queries": 0,
         "commits": 0,
-        "max_func": 30,
+        "max_func": 35,
     },
     # 2026-10-16：#2255 收敛合并带入 CNB 域 D 对账（duoduobei/fundmate#477/#486）代码，225→311 重取基线（守卫自述「确因合并需要重取基线」场景）
     # 2026-10-19：#541 域 E 由「只读列表」扩为「列表 + 补记」，311→390 重取基线。

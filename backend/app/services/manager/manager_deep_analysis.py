@@ -561,6 +561,22 @@ def build_manager_deep_analysis(
     return payload
 
 
+def suggest_tier_for(db: Session, mgr_code: str) -> Optional[str]:
+    """取某位经理的**算法建议档**，只用于「用户认定」的留痕（失败返 `None` 不抛）。
+
+    为什么放在服务里而不是视图：视图只做 HTTP 编排（`decisions.md` 2026-09-19 视图层
+    职责边界）。留痕数据取不到**不该**让「保存用户判断」失败——用户的操作是主事，
+    我们的留痕是附带的，故这里吞掉异常并降级为 `None`（Python 侧只有这一处吞）。
+    """
+    try:
+        payload = build_manager_deep_analysis(db, mgr_code)
+    except Exception:  # noqa: BLE001 - 留痕失败不该挡住用户保存
+        return None
+    if not payload:
+        return None
+    return payload.get('cap_tier', {}).get('inferred')
+
+
 __all__ = [
     'ALGO_VERSION',
     'WINDOW_YEARS',
@@ -575,4 +591,5 @@ __all__ = [
     'AnalysisInputs',
     'build_fingerprint',
     'build_manager_deep_analysis',
+    'suggest_tier_for',
 ]
