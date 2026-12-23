@@ -374,6 +374,36 @@ export interface PortfolioEquityExposureBlock {
   missing_count: number;
 }
 
+/** 结构清单单行（#1943 P1）：四块事实汇总后的红黄绿阈值诊断 */
+export interface PortfolioStructureChecklistItem {
+  key:
+    | "manager_concentration"
+    | "company_concentration"
+    | "fund_weight"
+    | "equity_exposure";
+  title: string;
+  level: "alert" | "watch" | "ok" | "unknown";
+  level_label: string;
+  value_pct: number | null;
+  subject: string | null;
+  threshold_text: string | null;
+  note: string | null;
+  detail: string | null;
+}
+
+/** 结构清单（`/api/funds/source-concentration/` 同一响应下发，不另开接口） */
+export interface PortfolioStructureChecklist {
+  available: boolean;
+  reason: string | null;
+  source: string | null;
+  as_of: string | null;
+  age_note: string | null;
+  items: PortfolioStructureChecklistItem[];
+  counts: { alert: number; watch: number; ok: number; unknown: number };
+  caveats: string[];
+  disclaimer: string;
+}
+
 export interface PortfolioSourceConcentrationData {
   as_of: string;
   disclaimer: string;
@@ -391,6 +421,7 @@ export interface PortfolioSourceConcentrationData {
   company_concentration: SourceConcentrationBlock;
   fund_weight_concentration: FundWeightConcentrationBlock;
   equity_exposure: PortfolioEquityExposureBlock;
+  structure_checklist: PortfolioStructureChecklist;
   caveats: string[];
 }
 
