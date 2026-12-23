@@ -13,7 +13,8 @@ import {
   premiumView,
   signalsInfo,
   trackingInfo,
-  trackingView
+  trackingView,
+  trendPositionView
 } from "../indexSignalsModel";
 
 const meta = {
@@ -61,6 +62,37 @@ function signals(): IndexSignalsResult {
       high_close: 4200,
       close: 3980,
       days: 243
+    },
+    trend_position: {
+      ...meta,
+      momentum: { m3: 5.5, m6: -2.1, y1: 12.8 },
+      ma: [
+        {
+          window: 20,
+          ma: 4100,
+          close: 3980,
+          deviation_pct: -2.93,
+          available: true,
+          reason: null
+        },
+        {
+          window: 60,
+          ma: 4000,
+          close: 3980,
+          deviation_pct: -0.5,
+          available: true,
+          reason: null
+        },
+        {
+          window: 120,
+          ma: null,
+          close: null,
+          deviation_pct: null,
+          available: false,
+          reason: "日线样本不足（80 < 120 个交易日）"
+        }
+      ],
+      caveats: ["趋势口径"]
     },
     caveats: ["整体口径"]
   };
@@ -271,5 +303,48 @@ describe("ETF 跟踪偏离", () => {
     expect(signalsInfo(signals())).toContain("ERP 口径");
     expect(trackingInfo(tracking())).toContain("三层可加");
     expect(trackingInfo(null)).toBe("");
+  });
+});
+
+describe("趋势位置块", () => {
+  it("动量三点与均线三行都渲染，负偏离带负号", () => {
+    const view = trendPositionView(signals().trend_position);
+    expect(view.available).toBe(true);
+    const byKey = Object.fromEntries(
+      view.momentumRows.map(r => [r.key, r.valueText])
+    );
+    expect(byKey.m3).toBe("+5.50%");
+    expect(byKey.m6).toBe("-2.10%");
+    expect(byKey.y1).toBe("+12.80%");
+    expect(view.maRows).toHaveLength(3);
+    expect(view.maRows[0].label).toBe("20 日");
+    expect(view.maRows[0].deviationText).toBe("-2.93%");
+    expect(view.maRows[0].maText).toBe("4100.00");
+  });
+
+  it("样本不足的均线行显示「—」并给原因，不回退成更短窗口", () => {
+    const view = trendPositionView(signals().trend_position);
+    const row = view.maRows[2];
+    expect(row.available).toBe(false);
+    expect(row.maText).toBe(DASH);
+    expect(row.deviationText).toBe(DASH);
+    expect(row.reason).toContain("样本不足");
+  });
+
+  it("整块不可用时只给原因，不摆空壳数字", () => {
+    const view = trendPositionView({
+      ...signals().trend_position,
+      available: false,
+      reason: "暂无该指数日线序列"
+    });
+    expect(view.available).toBe(false);
+    expect(view.reason).toBe("暂无该指数日线序列");
+    expect(view.momentumRows.every(r => r.valueText === DASH)).toBe(true);
+  });
+
+  it("缺块时降级为空视图（不抛错）", () => {
+    const view = trendPositionView(undefined);
+    expect(view.available).toBe(false);
+    expect(view.maRows).toEqual([]);
   });
 });

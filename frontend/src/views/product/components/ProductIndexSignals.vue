@@ -6,12 +6,13 @@ import {
   dcaView,
   drawdownView,
   erpView,
-  signalsInfo
+  signalsInfo,
+  trendPositionView
 } from "./indexSignalsModel";
 
 /**
  * 详情页「指数衍生信号」子区块（#1944 第 1、4 项）：ERP 股债性价比 +
- * 估值分位定投回测 + 回撤位置。
+ * 估值分位定投回测 + 回撤位置 + 趋势位置（动量 / 均线偏离）。
  *
  * ## 取数与降级
  *
@@ -47,6 +48,9 @@ const dca = computed(() =>
 );
 const drawdown = computed(() =>
   data.value ? drawdownView(data.value.drawdown_position) : null
+);
+const trend = computed(() =>
+  data.value ? trendPositionView(data.value.trend_position) : null
 );
 const info = computed(() => signalsInfo(data.value));
 
@@ -117,6 +121,46 @@ watch(() => props.symbol, load, { immediate: true });
       <p v-else-if="drawdown?.metaText" class="idx-signals__meta">
         {{ drawdown.metaText }}
       </p>
+
+      <section class="idx-signals__trend">
+        <header class="idx-signals__subhead">
+          <h4 class="idx-signals__subtitle">趋势位置</h4>
+        </header>
+
+        <p v-if="trend && !trend.available" class="idx-signals__hint">
+          {{ trend.reason }}
+        </p>
+
+        <template v-else-if="trend">
+          <dl class="facts-grid">
+            <div
+              v-for="row in trend.momentumRows"
+              :key="row.key"
+              class="facts-grid__cell"
+            >
+              <dt class="facts-grid__label">{{ row.label }}</dt>
+              <dd class="facts-grid__value">{{ row.valueText }}</dd>
+            </div>
+          </dl>
+
+          <table class="detail-table idx-signals__table">
+            <thead>
+              <tr>
+                <th>均线</th>
+                <th class="detail-table__num">均线值</th>
+                <th class="detail-table__num">偏离</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in trend.maRows" :key="row.window">
+                <td class="idx-signals__label">{{ row.label }}</td>
+                <td class="detail-table__num">{{ row.maText }}</td>
+                <td class="detail-table__num">{{ row.deviationText }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </template>
+      </section>
 
       <section class="idx-signals__dca">
         <header class="idx-signals__subhead">
@@ -211,7 +255,8 @@ watch(() => props.symbol, load, { immediate: true });
   color: var(--text-tertiary-ink);
 }
 
-.idx-signals__dca {
+.idx-signals__dca,
+.idx-signals__trend {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
