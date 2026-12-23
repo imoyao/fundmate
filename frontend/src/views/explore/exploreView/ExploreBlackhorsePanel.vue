@@ -16,6 +16,8 @@ import {
   formatPassedRatio,
   formatScale,
   formatScorePercentile,
+  fundRoute,
+  managerRoute,
   useBlackhorseCandidates
 } from "./useBlackhorseCandidates";
 
@@ -23,16 +25,8 @@ defineOptions({ name: "ExploreBlackhorsePanel" });
 
 const DISCLAIMER =
   "数据来源：fundfof 公开任期回报与健康度事实（第三方未授权源，可能调整）· 仅供自主判断，不构成投资建议";
-const {
-  candidates,
-  asOf,
-  stale,
-  loading,
-  failed,
-  emptyMessage,
-  load,
-  openFund
-} = useBlackhorseCandidates();
+const { candidates, asOf, stale, loading, failed, emptyMessage, load } =
+  useBlackhorseCandidates();
 </script>
 
 <template>
@@ -73,7 +67,16 @@ const {
                 :key="`${row.manager_name}-${index}`"
               >
                 <td class="bh-table__left">
-                  <span class="bh-manager">{{ row.manager_name || "—" }}</span>
+                  <RouterLink
+                    v-if="managerRoute(row.mgr_code)"
+                    class="bh-manager bh-link"
+                    :to="managerRoute(row.mgr_code)"
+                  >
+                    {{ row.manager_name || "—" }}
+                  </RouterLink>
+                  <span v-else class="bh-manager">
+                    {{ row.manager_name || "—" }}
+                  </span>
                   <span class="bh-company">{{ row.company_name || "—" }}</span>
                 </td>
                 <td class="bh-num">{{ formatScale(row.sum_scale) }}</td>
@@ -98,17 +101,18 @@ const {
                   {{ formatScorePercentile(row.score) }}
                 </td>
                 <td class="bh-table__left">
-                  <button
-                    v-if="bareFundCode(row.representative?.fund_code)"
-                    type="button"
-                    class="bh-fund"
-                    @click="openFund(row.representative?.fund_code)"
+                  <RouterLink
+                    v-if="fundRoute(row.representative?.fund_code)"
+                    class="bh-fund bh-link"
+                    :to="fundRoute(row.representative?.fund_code)"
                   >
                     <ProductDisplay
                       :name="row.representative?.fund_name || '—'"
-                      :symbol="bareFundCode(row.representative?.fund_code)"
+                      :symbol="
+                        bareFundCode(row.representative?.fund_code) || ''
+                      "
                     />
-                  </button>
+                  </RouterLink>
                   <span v-else class="bh-muted">—</span>
                 </td>
                 <td
@@ -215,6 +219,21 @@ const {
   display: block;
 }
 
+.bh-link {
+  color: var(--brand-ink);
+  text-decoration: none;
+  text-underline-offset: 2px;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+}
+
 .bh-company,
 .bh-samples,
 .bh-muted {
@@ -251,16 +270,17 @@ const {
 }
 
 .bh-fund {
+  display: inline-block;
   padding: 0;
   font: inherit;
+  color: inherit;
   text-align: left;
   cursor: pointer;
   background: transparent;
   border: none;
 
-  &:focus-visible {
-    outline: none;
-    box-shadow: var(--focus-ring);
+  &.bh-link:hover {
+    text-decoration: none;
   }
 }
 
