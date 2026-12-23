@@ -10,8 +10,10 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import {
   applyAlertBatch,
   applyPresetBatch,
+  getAlertEvents,
   getAlertHistory,
   getAlertOverview,
+  updateAlertEvents,
   updateAlertSettings,
   type AlertBatchOperation,
   type WatchlistAlertEffective,
@@ -50,6 +52,15 @@ export interface FamilyDraft {
     threshold_value: number;
     window_days: number;
   };
+  /**
+   * 事件提醒（#3982 基金经理变更）：没有阈值、没有窗口。
+   *
+   * `available` 是「这个家庭的**事件口径取到了没有**」，不是业务字段：
+   * 取不到时既不渲染开关、也不在保存时发请求——否则「本来开着、这次只是改阈值」
+   * 会被草稿里的默认 false 悄悄关掉（用户没动过的东西被改了是最难查的一类 bug）。
+   * `label` 由后端下发，前端不存第二份文案来源。
+   */
+  MANAGER_CHANGE: { is_enabled: boolean; available: boolean; label: string };
 }
 
 function cloneFamily(src: FamilyDraft): FamilyDraft {
@@ -87,11 +98,16 @@ export function useAlertCenter() {
   const historyLoading = ref(false);
   const historyFailed = ref(false);
 
-  /** 家庭默认草稿（三个幅度类；到价 / 持有收益率是逐标的，不在默认里） */
+  /** 家庭默认草稿（三个幅度类 + 一个事件类；到价 / 持有收益率是逐标的，不在默认里） */
   const family = reactive<FamilyDraft>({
     CHANGE_PCT: { is_enabled: false, threshold_value: 5 },
     CHANGE_UP: { is_enabled: false, threshold_value: 5 },
-    DRAWDOWN: { is_enabled: false, threshold_value: 10, window_days: 60 }
+    DRAWDOWN: { is_enabled: false, threshold_value: 10, window_days: 60 },
+    MANAGER_CHANGE: {
+      is_enabled: false,
+      available: false,
+      label: "基金经理变更"
+    }
   });
   /** 上次已保存（或刚载入）的快照：草稿与它不一致 = 有未保存修改 */
   const familySaved = ref<FamilyDraft>(cloneFamily(family));
@@ -143,14 +159,31 @@ export function useAlertCenter() {
     }
   }
 
+  /** 事件类默认口径（#3982）：`available` 只在**取到了**才为真，见 `FamilyDraft` 注释 */
+  function fillEventsFrom(
+    items: { event_type: string; is_enabled: boolean; label?: string }[]
+  ) {
+    const item = items.find(i => i.event_type === "MANAGER_CHANGE");
+    family.MANAGER_CHANGE.label = item?.label || "基金经理变更";
+    family.MANAGER_CHANGE.is_enabled = !!item?.is_enabled;
+    family.MANAGER_CHANGE.available = !!item;
+  }
+
   async function load(): Promise<void> {
     loading.value = true;
     failed.value = false;
     try {
-      const { data } = await getAlertOverview();
+      // 两个端点并行：事件口径取不到不该让整页失败（幅度类提醒仍然可用），
+      // 故它的错误在局部吞掉，`available=false` 让卡片不渲染那一行。
+      const [overview, events] = await Promise.all([
+        getAlertOverview(),
+        getAlertEvents().catch(() => null)
+      ]);
+      const { data } = overview;
       rows.value = data.items;
       quota.value = data.quota ?? null;
       fillFamilyFrom(data.settings);
+      if (events) fillEventsFrom(events.data.items);
       markFamilySaved();
     } catch {
       failed.value = true;
@@ -195,6 +228,16 @@ export function useAlertCenter() {
           window_days: family.DRAWDOWN.window_days
         }
       ]);
+      // 事件类口径是另一张表 / 另一条端点：只在**取到了**才写，避免「本来开着、
+      // 这次只改阈值」被草稿里的默认 false 悄悄关掉（见 FamilyDraft 的 available）。
+      if (family.MANAGER_CHANGE.available) {
+        await updateAlertEvents([
+          {
+            event_type: "MANAGER_CHANGE",
+            is_enabled: family.MANAGER_CHANGE.is_enabled
+          }
+        ]);
+      }
       // load() 会把草稿重新按服务端值填一遍并刷新快照 ⇒ familyDirty 归零
       await load();
       return true;

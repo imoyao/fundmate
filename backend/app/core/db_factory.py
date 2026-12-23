@@ -577,6 +577,9 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'watchlist_item_tags': DOMAIN_USER,
     'watchlist_alerts': DOMAIN_USER,
     'watchlist_alert_settings': DOMAIN_USER,
+    # 事件提醒（#3982）：基金经理变更等「无阈值」提醒的默认开关与逐标的覆盖（与行情类分表）。
+    'watchlist_event_settings': DOMAIN_USER,
+    'watchlist_event_subscriptions': DOMAIN_USER,
     # 资产元数据（#3855）：标签/备注/分组/特别关注按业务键归属，持仓与自选共用一份
     'asset_metadata': DOMAIN_USER,
     'asset_metadata_groups': DOMAIN_USER,
