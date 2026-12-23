@@ -70,6 +70,7 @@ from app.domains.products.bond_profile_views import bp as products_bond_profile_
 from app.domains.products.fund_checkup_views import fund_checkup_bp  # noqa: E402
 from app.domains.products.fund_diagnosis_views import fund_diagnosis_bp  # noqa: E402
 from app.domains.products.index_catalog_views import bp as products_index_catalog_bp  # noqa: E402
+from app.domains.products.index_signals_views import index_signals_bp  # noqa: E402
 from app.domains.products.views import bp as products_bp  # noqa: E402
 from app.domains.reconciliation.bond_conversion_views import bp as reconciliation_bond_conversion_bp  # noqa: E402
 from app.domains.reconciliation.freshness_views import bp as reconciliation_freshness_bp  # noqa: E402
@@ -171,6 +172,8 @@ def create_app() -> APIFlask:
     app.register_blueprint(products_bond_profile_bp)
     app.register_blueprint(fund_checkup_bp)
     app.register_blueprint(fund_diagnosis_bp)
+    # #1944 指数衍生信号 / ETF 跟踪偏离：同样单独蓝图（views.py 顶在基线）
+    app.register_blueprint(index_signals_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(assets_bp)
     app.register_blueprint(transactions_bp)
