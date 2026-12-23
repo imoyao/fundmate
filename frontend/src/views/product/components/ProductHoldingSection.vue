@@ -4,7 +4,7 @@ import { RouterLink } from "vue-router";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import ProductDisplay from "@/components/ProductDisplay/index.vue";
-import { productRoute } from "@/utils/productIdentity";
+import { stockDetailRoute } from "@/utils/stockRoute";
 import type { FundHoldingsDetailResult } from "@/api/products";
 
 /**
@@ -85,24 +85,11 @@ const visibleTotalRatio = computed(() => {
 /**
  * 持仓行 → 个股详情页路径（#2314）。
  *
- * 季报库存的是**裸码**（A 股 6 位 / 港股 5 位，见后端 FundHolding.stock_code
- * 注释「不做补零」），站内 symbol 则带市场前缀（SH600519）。品类已由
- * 「基金持仓」确定为 stock，这里只补**市场前缀**、不猜品类——按首位补：
- * 6→沪、0/3→深；北交所（4/8 开头）与港股（5 位）站内未收录，返回空串
- * 不建链（纯展示），避免 404 死链。与后端 to_contract_market 同思路。
+ * 前缀规则已收口到 `@/utils/stockRoute`（经理页「前十大重仓」也用它，两份实现必然漂移）。
+ * 季报库存的是**裸码**（A 股 6 位 / 港股 5 位，后端 FundHolding.stock_code 注释
+ * 「不做补零」），故这里只做补前缀，不猜品类。
  */
-function stockHref(code: string): string {
-  const c = (code || "").trim();
-  if (!/^\d{6}$/.test(c)) return "";
-  const prefix = c.startsWith("6")
-    ? "SH"
-    : c.startsWith("0") || c.startsWith("3")
-      ? "SZ"
-      : "";
-  return prefix
-    ? productRoute({ assetType: "stock", symbol: `${prefix}${c}` })
-    : "";
-}
+const stockHref = stockDetailRoute;
 </script>
 
 <template>

@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import type { ManagerHoldingsResult } from "@/api/products";
+import { stockDetailRoute } from "@/utils/stockRoute";
 
 /**
- * 代表作前十大重仓（#980 拆分，#1970 扩展；2026-12-17 重设计）。
+ * 代表作前十大重仓（#980 拆分，#1970 扩展；2026-12-17 重设计；2026-12-23 补跳转）。
  *
  * 口径标签必须展示：否则「只披露 10 只」会被误读成「只买了 10 只」。
  *
  * 重设计：风格标签已上移到画像头部（ManagerIdentity），本区不再重复渲染；
  * 标题也不再写基金名（「任职基金」列表里已展示一次，避免同一字段一页多处）。
+ *
+ * 跳转：股票名 → 站内个股详情（前缀规则收口在 `@/utils/stockRoute`，
+ * 与基金「持仓明细」同一份实现）。北交所/港股站内未收录 ⇒ 不建链、不显 hover，
+ * 比「点了跳 404」诚实。
  */
 const props = defineProps<{
   holdings: ManagerHoldingsResult | null;
@@ -27,7 +32,14 @@ const DASH = "—";
       </el-table-column>
       <el-table-column label="股票" min-width="140">
         <template #default="{ row }">
-          <span class="mgr-section__stock">{{
+          <RouterLink
+            v-if="stockDetailRoute(row.stock_code)"
+            class="mgr-section__stock mgr-section__fund-link"
+            :to="stockDetailRoute(row.stock_code)"
+          >
+            {{ row.stock_name || row.stock_code }}
+          </RouterLink>
+          <span v-else class="mgr-section__stock">{{
             row.stock_name || row.stock_code
           }}</span>
         </template>
