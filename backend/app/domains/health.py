@@ -21,10 +21,12 @@
   同样不做实时探测，也不回显任何 Token（#2490）。
 - data_fetch：逐 job 的抓取失败/数据陈旧（取自内部 sync_logs），只暴露 job 名与时间，
   不回显 error_detail（本端点免登录，错误串可能含上游 URL / Token 片段）。
+- advisor_data：投顾组合数据静默停更（取自内部 advisor_portfolios / advisor_portfolio_navs），
+  只暴露组合代码 / 名称 / 日期，用于发现「同步 job 整体 success、个别组合却停更」。
 """
 
 import os
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from apiflask import APIBlueprint
 from loguru import logger
@@ -32,6 +34,7 @@ from sqlalchemy import func, text
 
 from app.core.database import get_db, get_engine
 from app.core.time_utils import as_shanghai, now_shanghai
+from app.domains.funds.models import AdvisorPortfolio, AdvisorPortfolioNav
 from app.models.sync_log import SyncLog
 from app.services.mcp.call_log import provider_snapshot
 from app.services.mcp.credentials import is_configured, token_env_name
@@ -78,6 +81,9 @@ _DATA_FETCH_DAILY_JOBS = (
     'position_price',
 )
 _DATA_FETCH_STALE_DAYS = _SCHEDULER_STALE_DAYS
+
+# 投顾组合净值 / 概览超过该自然日数未更新即视为停更（容纳周末 + 短假）。
+_ADVISOR_STALE_DAYS = 7
 
 
 def _fmt_job_time(iso_value: str) -> str:
@@ -191,6 +197,127 @@ def _data_fetch_component() -> dict:
         'failed_jobs': failed_jobs,
         'recovered_jobs': recovered_jobs,
         'stale_jobs': stale_jobs,
+        'message': message,
+    }
+
+
+def _as_date(value):
+    """把 DB 读回的 Date / DateTime 归一为 ``date``（兼容 SQLite / 其它引擎返回类型）。"""
+    return value.date() if isinstance(value, datetime) else value
+
+
+def _advisor_data_component() -> dict:
+    """投顾组合数据静默停更巡检（**只读内部 DB，无实时外部调用**）。
+
+    背景：且慢下线 / 移除的组合（如 ZH012926 远足）仍留在 ``advisor_portfolios``，
+    相关同步 job 即使个别组合取数失败 / 被静默跳过，``sync_logs.status`` 仍是
+    ``success`` ⇒ ``data_fetch`` 组件看不到这种「单组合静默停更」。本组件直接比对
+    各 active 组合的概览 ``nav_date`` 与 ``advisor_portfolio_navs`` 最新 ``nav_date``，
+    任一维度落后参考日超过阈值即点名。
+
+    状态口径：
+
+    ============  ==========================================================
+    ``healthy``    全部 active 组合数据新鲜，且总体参考日未超过阈值
+                   （无任何带 ``nav_date`` 的 active 组合时 ``checked_portfolios=0``，
+                   ``reference_date=None``，message 说明「暂无投顾组合数据」）
+    ``degraded``   个别组合停更（任一维度落后 > 阈值），或整体参考日过于陈旧
+    ``unknown``    读不到 DB —— 结论不可信，绝不退化成 healthy
+    ============  ==========================================================
+
+    免登录端点：只暴露组合代码 / 名称 / 日期，不回显异常详情或上游 URL。
+    """
+    try:
+        with get_db() as db:
+            portfolios = (
+                db.query(AdvisorPortfolio)
+                .filter(AdvisorPortfolio.is_active.is_(True), AdvisorPortfolio.nav_date.isnot(None))
+                .all()
+            )
+            portfolio_ids = [p.id for p in portfolios]
+            nav_rows = (
+                db.query(AdvisorPortfolioNav.portfolio_id, func.max(AdvisorPortfolioNav.nav_date))
+                .filter(AdvisorPortfolioNav.portfolio_id.in_(portfolio_ids))
+                .group_by(AdvisorPortfolioNav.portfolio_id)
+                .all()
+                if portfolio_ids
+                else []
+            )
+    except Exception as exc:  # 健康端点本身绝不应因 DB 抖动而 500
+        logger.warning(f'health: 查询投顾组合数据失败：{exc}')
+        return {
+            'status': 'unknown',
+            'reference_date': None,
+            'checked_portfolios': 0,
+            'stale_portfolios': [],
+            'stale_days': _ADVISOR_STALE_DAYS,
+            'message': '读不到投顾组合数据，本次结论不可信',
+        }
+
+    nav_latest: dict = {pid: _as_date(latest) for pid, latest in nav_rows if latest is not None}
+    overview_dates = {p.id: _as_date(p.nav_date) for p in portfolios}
+    all_dates = [d for d in overview_dates.values() if d is not None] + [
+        d for d in nav_latest.values() if d is not None
+    ]
+    reference_date = max(all_dates) if all_dates else None
+
+    stale_portfolios: list = []
+    if reference_date is not None:
+        for p in portfolios:
+            overview_date = overview_dates[p.id]
+            nav_date = nav_latest.get(p.id)
+            # 任一维度停更都算停更：取更早的那个日期作为最后有效数据日
+            last_data_date = min(overview_date, nav_date) if nav_date is not None else overview_date
+            lag_days = (reference_date - last_data_date).days
+            if lag_days > _ADVISOR_STALE_DAYS:
+                stale_portfolios.append(
+                    {
+                        'code': p.code,
+                        'name': p.name,
+                        'platform': p.platform,
+                        'nav_date': overview_date.isoformat(),
+                        'nav_series_latest': nav_date.isoformat() if nav_date is not None else None,
+                        'last_data_date': last_data_date.isoformat(),
+                        'lag_days': lag_days,
+                    }
+                )
+    stale_portfolios.sort(key=lambda item: (-item['lag_days'], item['code']))
+
+    checked = len(portfolios)
+    if checked == 0 or reference_date is None:
+        return {
+            'status': 'healthy',
+            'reference_date': None,
+            'checked_portfolios': 0,
+            'stale_portfolios': [],
+            'stale_days': _ADVISOR_STALE_DAYS,
+            'message': '暂无投顾组合数据',
+        }
+
+    reference_lag = (now_shanghai().date() - reference_date).days
+    parts = []
+    if stale_portfolios:
+        listed = stale_portfolios[:3]
+        detail = '、'.join(f'{item["code"]} {item["name"]}（最后 {item["last_data_date"]}）' for item in listed)
+        if len(stale_portfolios) > 3:
+            detail += f' 等 {len(stale_portfolios)} 项'
+        parts.append(f'投顾组合数据停更：{detail}')
+    if reference_lag > _ADVISOR_STALE_DAYS:
+        parts.append(f'投顾组合数据整体未更新：参考日 {reference_date.isoformat()}（已超过 {_ADVISOR_STALE_DAYS} 天）')
+
+    if parts:
+        status = 'degraded'
+        message = '；'.join(parts)
+    else:
+        status = 'healthy'
+        message = f'投顾组合数据正常（最近更新 {reference_date.isoformat()}）'
+
+    return {
+        'status': status,
+        'reference_date': reference_date.isoformat(),
+        'checked_portfolios': checked,
+        'stale_portfolios': stale_portfolios,
+        'stale_days': _ADVISOR_STALE_DAYS,
         'message': message,
     }
 
@@ -427,6 +554,9 @@ def health_check():
 
     # ── 数据抓取组件（逐 job 失败可见；只读 sync_logs，与 MCP 同口径不探测外部）──
     components['data_fetch'] = _data_fetch_component()
+
+    # ── 投顾组合数据组件（只读内部投顾表；发现「job 整体 success、单组合静默停更」）──
+    components['advisor_data'] = _advisor_data_component()
 
     # 整体状态：数据库不可达 / 调度明确异常 / 单个抓取 job 仍在失败 /
     # MCP 需要人处理（auth / quota / billing）或**读不到审计表**（结论不可信）→ degraded。
