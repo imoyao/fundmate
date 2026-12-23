@@ -4,10 +4,12 @@
 
 判据只有两条，都来自「这条序列能不能被下游直接用来算收益」：
 
-1. **相邻两日收益 |r| > 30%**。A 股指数有涨跌停与分散效应，单日 ±30% 不可能；
-   基金指数同理。（2024-02 微盘单日 −13.7% 是**真实**行情，故阈值必须高于它。）
-2. **相邻两日间隔 > 30 自然日**。断档本身不造假，但「跨档当单日」会造出一个
-   不存在的巨幅收益（`8841425.WI` 实测 217 天断档 → 被算成单日 +37%）。
+1. **同一 `(source, price_mode)` 段内相邻两日收益 |r| > 30%**。A 股指数有涨跌停与
+   分散效应，单日 ±30% 不可能；基金指数同理。（2024-02 微盘单日 −13.7% 是**真实**
+   行情，故阈值必须高于它。）跨 `(source, price_mode)` 的两行**不是同一把尺子**，
+   相除没有收益语义，不计入异常点，但单列为「源归属切换点」告警清单，不隐藏混源。
+2. **同一段内相邻两日间隔 > 30 自然日**。断档本身不造假，但「跨档当单日」会造出
+   一个不存在的巨幅收益（`8841425.WI` 实测 217 天断档 → 被算成单日 +37%）。
 
 ## 为什么要有白名单，而不是调阈值
 
@@ -66,7 +68,7 @@ def _load(db_path: pathlib.Path) -> Dict[str, List[tuple]]:
 
 
 def scan(by: Dict[str, List[tuple]], threshold: float) -> Dict[str, List[dict]]:
-    findings: Dict[str, List[dict]] = {'outliers': [], 'gaps': []}
+    findings: Dict[str, List[dict]] = {'outliers': [], 'gaps': [], 'switches': []}
     for code, pts in by.items():
         prev = None
         for d, close, source, mode in pts:
@@ -78,36 +80,50 @@ def scan(by: Dict[str, List[tuple]], threshold: float) -> Dict[str, List[dict]]:
                 prev = None
                 continue
             if prev is not None:
-                prev_d, prev_close = prev
-                r = cur / prev_close - 1
-                if abs(r) > threshold:
-                    findings['outliers'].append(
+                prev_d, prev_close, prev_source, prev_mode = prev
+                if (source, mode) != (prev_source, prev_mode):
+                    # 换了尺子：不是相邻两日，不能相除算收益；单列为待清理的混源接缝
+                    findings['switches'].append(
                         {
                             'index_code': code,
                             'date': d,
-                            'ret_pct': round(r * 100, 2),
-                            'prev_date': prev_d,
+                            'from': f'{prev_source}/{prev_mode}',
+                            'to': f'{source}/{mode}',
                             'prev_close': prev_close,
                             'close': cur,
-                            'source': source,
-                            'price_mode': mode,
                         }
                     )
-                gap = (dt.date.fromisoformat(d[:10]) - dt.date.fromisoformat(prev_d[:10])).days
-                if gap > MAX_GAP_DAYS:
-                    findings['gaps'].append(
-                        {
-                            'index_code': code,
-                            'from': prev_d,
-                            'to': d,
-                            'days': gap,
-                            'source': source,
-                            'price_mode': mode,
-                        }
-                    )
-            prev = (d, cur)
+                else:
+                    r = cur / prev_close - 1
+                    if abs(r) > threshold:
+                        findings['outliers'].append(
+                            {
+                                'index_code': code,
+                                'date': d,
+                                'ret_pct': round(r * 100, 2),
+                                'prev_date': prev_d,
+                                'prev_close': prev_close,
+                                'close': cur,
+                                'source': source,
+                                'price_mode': mode,
+                            }
+                        )
+                    gap = (dt.date.fromisoformat(d[:10]) - dt.date.fromisoformat(prev_d[:10])).days
+                    if gap > MAX_GAP_DAYS:
+                        findings['gaps'].append(
+                            {
+                                'index_code': code,
+                                'from': prev_d,
+                                'to': d,
+                                'days': gap,
+                                'source': source,
+                                'price_mode': mode,
+                            }
+                        )
+            prev = (d, cur, source, mode)
     findings['outliers'].sort(key=lambda x: -abs(x['ret_pct']))
     findings['gaps'].sort(key=lambda x: -x['days'])
+    findings['switches'].sort(key=lambda x: (x['index_code'], x['date']))
     return findings
 
 
@@ -142,6 +158,7 @@ def main() -> int:
                     'unexempt': unexempt,
                     'exempted': exempted,
                     'gaps': findings['gaps'],
+                    'switches': findings['switches'],
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -151,6 +168,7 @@ def main() -> int:
 
     print(f'扫描 {len(by)} 个指数 / {sum(len(v) for v in by.values())} 行（阈值 |{args.threshold:.0%}|）')
     print(f'异常点 {len(findings["outliers"])} 个（其中白名单豁免 {len(exempted)}）')
+    print(f'源归属切换点 {len(findings["switches"])} 处（混源接缝，不并入异常点）')
 
     if findings['outliers']:
         print()
@@ -167,6 +185,15 @@ def main() -> int:
         print(f'断档 {len(findings["gaps"])} 处（> {MAX_GAP_DAYS} 自然日）：')
         for g in findings['gaps']:
             print(f'  {g["index_code"]:<12} {g["from"]} → {g["to"]}  {g["days"]} 天  [{g["source"]}/{g["price_mode"]}]')
+
+    if findings['switches']:
+        print()
+        print('源归属切换点（同日两套尺度，待用万得真实点位覆盖）：')
+        for s in findings['switches'][:15]:
+            print(f'  {s["index_code"]:<12} {s["date"][:10]:<12} {s["from"]} → {s["to"]}')
+        if len(findings['switches']) > 15:
+            print(f'  ... 其余 {len(findings["switches"]) - 15} 处（用 --json 查看全量）')
+        print('  修复：python scripts/repair_index_daily_wind_upsert.py --apply（幂等覆盖，不删整段）')
 
     if unexempt:
         print(f'\n✗ {len(unexempt)} 个未豁免异常点 —— 数据源可能有新脏点，或需要补白名单理由。')
