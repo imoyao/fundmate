@@ -169,6 +169,8 @@ class TestExecutionPlanOrder:
                 'fund_detail_enrich',
                 'fund_type',
                 'fund_scale',
+                # #1941：季频规模史（RF2 的输入）—— 逐只 F10，按目标池限量
+                'fund_scale_history',
                 'fund_rating',
                 'fund_position',
                 'fund_style',

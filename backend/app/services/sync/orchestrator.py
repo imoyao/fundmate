@@ -38,6 +38,7 @@ from app.services.adapters.advisor_source import AdvisorSourceRegistry
 from app.services.adapters.akshare_adapter import AkshareAdapter
 from app.services.adapters.eastmoney_adapter import EastmoneyAdapter
 from app.services.adapters.eastmoney_security_lookup import EastmoneySecurityLookupAdapter
+from app.services.adapters.em_f10_scale import ScaleHistoryAdapter
 from app.services.adapters.jiucaishuo_adapter import JiucaishuoAdapter
 from app.services.adapters.jsl_bond_adjust_adapter import JslBondAdjustAdapter
 from app.services.adapters.manager_tenure import ManagerTenureAdapter
@@ -72,6 +73,7 @@ from app.services.sync.jobs.fund_position_job import FundPositionSyncJob
 from app.services.sync.jobs.fund_rating_job import FundRatingSyncJob
 from app.services.sync.jobs.fund_risk_ext_job import FundRiskExtJob
 from app.services.sync.jobs.fund_risk_metrics_job import FundRiskMetricsSyncJob
+from app.services.sync.jobs.fund_scale_history_job import FundScaleHistoryJob
 from app.services.sync.jobs.fund_scale_job import FundScaleSyncJob
 from app.services.sync.jobs.fund_style_job import FundStyleSyncJob
 from app.services.sync.jobs.fund_type_job import FundTypeSyncJob
@@ -134,6 +136,9 @@ SYMBOL_BACKFILL_JOBS = frozenset(
         # 会对全市场 500+ 只转债各发一次请求，既慢又是限流诱因；显式 --targets 才是
         # 「一次性全市场验证」的正确入口。
         'bond_adjust_log',
+        # #1941：季频规模史也是**逐只一次 HTTP**（F10 gmbd）。全库 3 万只 ≈ 3 万次请求，
+        # 与 fund_position 同量级 ⇒ 必须按目标池限量，裸 --full-sync 直接拒。
+        'fund_scale_history',
     }
 )
 # 注意：`fund_leaderboard` 刻意**不在**本集合——它一次 HTTP 整体拉取 13 榜（约 24KB），
@@ -268,6 +273,10 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
         #   fund_scale —— 单次 HTTP 返回全市场列表，§4.3.3 允许全量
         #   fund_position —— 逐只 HTTP（≈1.8s/只），§4.3.3 强制按目标池限量
         ('fund_scale', ['__full__']),
+        # #1941：季频规模史（逐只 F10 `gmbd`，按目标池限量）——RF2 规模暴增的输入。
+        # 排在 fund_scale 之后：`fund_scale` 是当期快照（单次 HTTP 全市场），本 job 是
+        # 时序（逐只）。放目标池级：全量 3 万只 ≈ 3 万次请求（不可接受）。
+        ('fund_scale_history', fund_targets),
         # #1440：晨星星级评级——同 fund_scale 的单次全市场列表（§4.3.3 例外），
         # 解析契约与口径实证见 docs/dev/fund-rating-collection.md。
         ('fund_rating', ['__full__']),
@@ -444,6 +453,7 @@ class DataSyncOrchestrator:
         # 纯本地（零外部请求）的那批 job 单独一组：注册逻辑与「联网抓取型」不同
         # （不吃 resolve_targets()、事务自己管），混在一起会让本函数继续变长。
         self._register_local_jobs()
+        self._register_scale_history_job()
 
     def _register_etf_jobs(self) -> None:
         """注册 ETF 数据连接器批量入库 job（2026-12-18，第一批）。
@@ -499,6 +509,19 @@ class DataSyncOrchestrator:
         # 港股名录补录：纯本地从 fund_holdings + watchlist 抽港股候选写 securities，
         # 零外部请求、自扫目标池；必须在 price_history 之前有记录（否则港股行情被跳过）。
         self.jobs['hk_security'] = HKSecuritySyncJob(self.db)
+
+    def _register_scale_history_job(self) -> None:
+        """注册季频规模史 job（#1941）：逐只 F10 `gmbd`，按目标池限量。
+
+        **为什么单独一个方法**：`_register_jobs` 已顶到 `guard_service_size` 的函数
+        行数上限（120），新增一条注册就该下沉，而不是把注释压得更短蒙过守卫
+        （同 `_register_local_jobs` 的既有处理）。
+
+        **adapter 为什么用 `ScaleHistoryAdapter` 而不是 `NullAdapter`**：本 job 确实
+        在抓天天基金 F10，`sync_logs.data_source` 得如实写成 `tiantian_f10`
+        （同 `manager_tenure` 的取舍）。
+        """
+        self.jobs['fund_scale_history'] = FundScaleHistoryJob(ScaleHistoryAdapter(), self.db)
 
     # ── 目标代码解析 ──
 

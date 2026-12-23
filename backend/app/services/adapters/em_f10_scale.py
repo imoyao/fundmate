@@ -125,4 +125,29 @@ def fetch_scale_history(code: str, timeout: int = _TIMEOUT) -> List[Dict[str, An
     return rows
 
 
-__all__ = ['parse_scale_history', 'fetch_scale_history']
+class ScaleHistoryAdapter:
+    """把 :func:`fetch_scale_history` 包成 SyncJob 认的「数据源」形状（源 CNB #1941）。
+
+    与 ``ManagerTenureAdapter`` 同一条理由：本 job **确实在抓天天基金 F10**，
+    用 ``NullAdapter`` 会把 ``sync_logs.data_source`` 记成 ``'null'``——审计表上
+    看不出数据来自哪里，与「抓不到也不编」的口径自相矛盾。
+    """
+
+    #: 上游页面结构版本：改动 :func:`parse_scale_history` 的解析假设时必须 +1
+    #: （v1 = 2026-12-23 实测的 6 列表头：日期 / 期间申购 / 期间赎回 /
+    #:  期末总份额 / 期末净资产 / 净资产变动率）
+    PAGE_FORMAT = 'f10-gmbd-v1'
+
+    def get_name(self) -> str:
+        return 'tiantian_f10'
+
+    def get_version(self) -> str:
+        return self.PAGE_FORMAT
+
+    @staticmethod
+    def fetch_scale_history(code: str) -> List[Dict[str, Any]]:
+        """取某只基金的季频规模/份额（``fetch_scale_history`` 的实例方法形态）。"""
+        return fetch_scale_history(code)
+
+
+__all__ = ['ScaleHistoryAdapter', 'parse_scale_history', 'fetch_scale_history']

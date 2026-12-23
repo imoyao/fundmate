@@ -845,7 +845,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # asset_search 只留 Provider 注册表与扇出编排；`page` 只透传给指数源（3 行分支），
     # 262→199（max_func 63→29 / max_cc 9→7 同步收紧）。收紧非放宽。
     "backend/app/services/asset_search.py": {'lines': 199, 'max_func': 29, 'max_cc': 7},
-    "backend/app/services/async_backfill.py": {'lines': 325, 'max_func': 65, 'max_cc': 13},
+    # - async_backfill.py 325→362（+37）：新增 `_backfill_scale_history`（源 CNB #1941
+    #   「覆盖面扩大」）——按需回补季频规模史走既有回填闸门（写锁 / locked 重试 / in-flight
+    #   去重）。max_func / max_cc 未变（新函数 35 行 / cc 8）。与 `_backfill_fund_nav`
+    #   同一纪律，不做别的事；再长就该把它拆成 `services/fund_scale_backfill.py`。
+    "backend/app/services/async_backfill.py": {'lines': 362, 'max_func': 65, 'max_cc': 13},
     "backend/app/services/bias/__init__.py": {'lines': 32, 'max_func': 0, 'max_cc': 0},
     "backend/app/services/bias/calculator.py": {'lines': 506, 'max_func': 57, 'max_cc': 15},
     "backend/app/services/bias/constants.py": {'lines': 81, 'max_func': 0, 'max_cc': 0},
@@ -916,10 +920,14 @@ BASELINE: dict[str, dict[str, int]] = {
     #   与阈值类规则分表，理由见 services/alerts/events.py 的模块 docstring）；
     # - daily_scheduler.py 1507→1509（+2）：`DEFAULT_MANAGER_TENURE_CRON` 改每日——季度
     #   刷新会让「换经理」晚 3 个月才被发现，事件提醒依赖任期行的新鲜度。
-        # daily_scheduler.py 1509→1563（+54）：解释器退出钩子（先于 `_python_exit` 停调度器）
-    # 与 `_stopping` 拦截——修 `flask run --debug` 重载后启动补跑向已关池提交抛
-    # `RuntimeError: cannot schedule new futures after shutdown`；max_func / max_cc 未变。
-    "backend/app/services/daily_scheduler.py": {'lines': 1563, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-23 解释器退出钩子（先于 `_python_exit` 停调度器）与 `_stopping` 拦截
+    # ——修 `flask run --debug` 重载后启动补跑向已关池提交抛
+    # `RuntimeError: cannot schedule new futures after shutdown`；
+    # 同轮 #1941 又加 `fund_scale_history` job 的四件接线（两个 ENV 常量 /
+    # DEFAULT crontab 常量与理由 / `_JOB_TEMPLATES` 条目 / `REST_DAY_JOB_NAMES` 条目）。
+    # 两项合计 1509→1563+24=1587 行；max_func / max_cc 未变（全部是常量与模板条目，
+    # 无新增分支逻辑）。
+    "backend/app/services/daily_scheduler.py": {'lines': 1587, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -1518,7 +1526,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # + 执行计划 1 项，911→919。max_func/max_cc 未变。纯接线，按 --report 实测回写。
     # 2026-12-20 万得系详情页填充：注册 index_wind_profile（import + job 注册 +
     # _JOB_ORDER 接线，注册类改动无法下沉）；__init__ 116→119。
-    "backend/app/services/sync/orchestrator.py": {'lines': 924, 'max_func': 119, 'max_cc': 8},
+    # - sync/orchestrator.py 924→947（+23）/ max_func 119→120（+1）：#1941 的季频规模史 job
+    #   接线——import 两条、`_register_scale_history_job` 新方法（下沉,因 `_register_jobs`
+    #   已顶 120 行基线）、`SYMBOL_BACKFILL_JOBS` 一条（逐只 HTTP 必须限量）、
+    #   `build_execution_plan` 一条（排 fund_scale 之后）。新方法只有一行赋值，无分支。
+    "backend/app/services/sync/orchestrator.py": {'lines': 947, 'max_func': 120, 'max_cc': 8},
     "backend/app/services/sync/pinyin_utils.py": {'lines': 28, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/sync/snapshot.py": {'lines': 340, 'max_func': 83, 'max_cc': 16},
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
