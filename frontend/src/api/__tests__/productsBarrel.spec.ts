@@ -27,6 +27,7 @@ import * as industryProfile from "@/api/products/industryProfile";
 import * as indices from "@/api/products/indices";
 import * as manager from "@/api/products/manager";
 import * as managerCompare from "@/api/products/managerCompare";
+import * as managerDeep from "@/api/products/managerDeep";
 import * as managerTenure from "@/api/products/managerTenure";
 import * as pro from "@/api/products/pro";
 import * as resolve from "@/api/products/resolve";
@@ -75,6 +76,7 @@ const ALL_FUNCTIONS = [
   "getIndexProfile",
   "getIndustryProfile",
   "getManagerCompare",
+  "getManagerDeepAnalysis",
   "getManagerHoldings",
   "getManagerProfile",
   "getManagerScore",
@@ -116,6 +118,7 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
     ["getManagerHoldings", "getManagerProfile", "getManagerScore"]
   ],
   ["managerCompare", managerCompare, ["getManagerCompare"]],
+  ["managerDeep", managerDeep, ["getManagerDeepAnalysis"]],
   ["managerTenure", managerTenure, ["getManagerTenures"]],
   [
     "trend",
@@ -245,6 +248,14 @@ const ENDPOINTS: EndpointCase[] = [
     name: "getManagerCompare",
     args: [{ mgr_codes: "M001,M002" }],
     expected: call("/api/products/manager-compare/", { mgr_codes: "M001,M002" })
+  },
+  {
+    name: "getManagerDeepAnalysis",
+    args: [{ mgr_code: "M001", refresh: true }],
+    expected: call("/api/products/manager-deep-analysis/", {
+      mgr_code: "M001",
+      refresh: true
+    })
   },
   {
     name: "getManagerTenures",
