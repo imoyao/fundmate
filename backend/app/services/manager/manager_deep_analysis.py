@@ -63,6 +63,7 @@ from app.services.manager.manager_returns import (
     deep_drawdown_anchor,
     drawdown_stat,
 )
+from app.services.manager.manager_review_conditions import build_review_conditions
 from app.services.manager.manager_scale import (
     ScalePercentile,
     load_scale_history,
@@ -70,6 +71,7 @@ from app.services.manager.manager_scale import (
     redeem_stat,
     scale_percentile,
 )
+from app.services.manager.manager_scale_trend import build_scale_trend
 
 #: 算法版本：任何口径变化（窗口、因子构造、阈值）都必须 bump —— 否则旧缓存会冒充新值
 ALGO_VERSION = 'v1'
@@ -312,16 +314,20 @@ def _cap_tier_block(
 
 
 def _attribution_block(
-    fund_returns: Dict[date, float], factor_returns: Dict[str, Dict[date, float]], dropped: int
+    fund_returns: Dict[date, float],
+    factor_returns: Dict[str, Dict[date, float]],
+    dropped: int,
+    legs: Optional[Dict[str, Dict[date, float]]] = None,
 ) -> Dict[str, Any]:
     if len(fund_returns) < 30:
         return {'available': False, 'reason': f'窗口内净值点不足（{len(fund_returns)} 个）'}
-    legs = build_factor_legs(
-        factor_returns.get(BENCH_MARKET, {}),
-        factor_returns.get(LEG_GROWTH, {}),
-        factor_returns.get(LEG_VALUE, {}),
-        factor_returns.get(LEG_SMALL, {}),
-    )
+    if legs is None:
+        legs = build_factor_legs(
+            factor_returns.get(BENCH_MARKET, {}),
+            factor_returns.get(LEG_GROWTH, {}),
+            factor_returns.get(LEG_VALUE, {}),
+            factor_returns.get(LEG_SMALL, {}),
+        )
     if not all(legs.get(k) for k in (FACTOR_MARKET, FACTOR_SIZE, FACTOR_STYLE)):
         return {'available': False, 'reason': '因子腿不完整（指数序列缺失），三因子回归不出'}
     reg = factor_regression(fund_returns, legs)
@@ -343,13 +349,18 @@ def _attribution_block(
     }
 
 
-def _quadrant_block(fund_returns: Dict[date, float], factor_returns: Dict[str, Dict[date, float]]) -> Dict[str, Any]:
-    legs = build_factor_legs(
-        factor_returns.get(BENCH_MARKET, {}),
-        factor_returns.get(LEG_GROWTH, {}),
-        factor_returns.get(LEG_VALUE, {}),
-        factor_returns.get(LEG_SMALL, {}),
-    )
+def _quadrant_block(
+    fund_returns: Dict[date, float],
+    factor_returns: Dict[str, Dict[date, float]],
+    legs: Optional[Dict[str, Dict[date, float]]] = None,
+) -> Dict[str, Any]:
+    if legs is None:
+        legs = build_factor_legs(
+            factor_returns.get(BENCH_MARKET, {}),
+            factor_returns.get(LEG_GROWTH, {}),
+            factor_returns.get(LEG_VALUE, {}),
+            factor_returns.get(LEG_SMALL, {}),
+        )
     if not legs.get('style') or not legs.get('size'):
         return {'available': False, 'reason': '因子腿不完整（指数序列缺失），无法划分象限'}
     # 象限判定用**市场指数原始收益**（不是市场因子腿：那条是 0，判象限没意义）
@@ -532,6 +543,12 @@ def _assemble(
         points = _load_index_points(db, code, window_start)
         if points:
             factor_returns[code] = build_return_series(points).series
+    legs = build_factor_legs(
+        factor_returns.get(BENCH_MARKET, {}),
+        factor_returns.get(LEG_GROWTH, {}),
+        factor_returns.get(LEG_VALUE, {}),
+        factor_returns.get(LEG_SMALL, {}),
+    )
 
     corr_since = date.today() - timedelta(days=CORR_WINDOW_DAYS)
     fund_codes = _manager_fund_codes(db, manager)
@@ -553,8 +570,8 @@ def _assemble(
             'is_representative': representative,
         },
         'cap_tier': _cap_tier_block(db, inputs.subject_fund_code, representative, override),
-        'attribution': _attribution_block(fund_returns, factor_returns, dropped),
-        'quadrants': _quadrant_block(fund_returns, factor_returns),
+        'attribution': _attribution_block(fund_returns, factor_returns, dropped, legs),
+        'quadrants': _quadrant_block(fund_returns, factor_returns, legs),
         'correlation': _correlation_block(db, fund_codes, corr_since),
         'drawdown': _drawdown_block(nav_points),
         'factor_codes': {
@@ -566,9 +583,13 @@ def _assemble(
     }
     # 规模/份额块要在结论层之前：两条规则读它（档位用 effective，含用户认定）
     payload['scale'] = _scale_block(db, inputs.subject_fund_code, payload['cap_tier'].get('effective'))
+    # 规模稀释 × 资金流：滚动 α 复用上面的 fund_returns / legs，不另算第二份口径
+    payload['scale_trend'] = build_scale_trend(db, inputs.subject_fund_code, fund_returns, legs)
     # 结论层**最后**装配：它消费上面各块的结果，而不是把指标再算一遍。
     # 「再算一遍」是这类代码最常见的分叉源——两处口径迟早对不上。
     payload['conclusion'] = _conclusion_block(payload)
+    # 改判条件面板消费结论层（同一份规则表），再给「什么条件下改看」的可核验清单
+    payload['review_conditions'] = build_review_conditions(payload)
     return payload
 
 

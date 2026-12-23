@@ -92,6 +92,8 @@ NO_FETCH_MODULES = (
     'backend/app/services/watchlist_display/sort.py',
     # 自选同步（S1）：只读写 watchlist 自身与上游关注清单，不取 positions
     'backend/app/services/watchlist_sync.py',
+    # 自选同步的投顾「码→名」补齐：只查 advisor_portfolios 与公开接口，不取 positions
+    'backend/app/services/watchlist_sync_advisor_names.py',
     # 2026-12-21 #3855 停用「持仓即自选」的开关：不碰 positions，纯环境变量读取
     'backend/app/services/watchlist_auto_join.py',
 )
