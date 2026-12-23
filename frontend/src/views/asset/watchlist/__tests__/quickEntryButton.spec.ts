@@ -37,7 +37,9 @@ describe("#3869 自选页记一笔常驻入口", () => {
     expect(actions).toContain('class="head-secondary-btn"');
     expect(actions).toContain('icon="ep:edit-pen"');
     // 文本 >记一笔< 可见（不是纯图标，符合 owner「不点击谁能知道是按钮」的反馈）
-    expect(actions).toMatch(/IconifyIconOffline[^>]*ep:edit-pen[^>]*\/>\s*记一笔/);
+    expect(actions).toMatch(
+      /IconifyIconOffline[^>]*ep:edit-pen[^>]*\/>\s*记一笔/
+    );
   });
 
   it("转发链完整：子组件 emit → 页面 emitter.emit → emitter 事件类型存在", () => {
