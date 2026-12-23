@@ -10,8 +10,6 @@
  */
 defineProps<{
   text: string;
-  /** 仍在后台向上游取数：只换语义色，不显示成「暂无数据」 */
-  pending?: boolean;
   /** 有值才渲染链接（「去连接」） */
   linkTo?: string;
   linkText?: string;
@@ -20,7 +18,7 @@ defineProps<{
 
 <template>
   <div class="mgr-gate">
-    <p class="mgr-gate__text" :class="{ 'mgr-gate__text--pending': pending }">
+    <p class="mgr-gate__text">
       {{ text }}
     </p>
     <router-link v-if="linkTo" class="mgr-gate__link" :to="linkTo">
@@ -46,10 +44,6 @@ defineProps<{
     font-size: var(--text-label);
     line-height: 1.6;
     color: var(--text-secondary);
-  }
-
-  &__text--pending {
-    color: var(--text-tertiary-ink);
   }
 
   &__link {

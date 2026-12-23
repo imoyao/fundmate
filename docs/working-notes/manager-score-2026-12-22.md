@@ -63,6 +63,9 @@
 
 - 返回 `status='pending'`（`message='正在向上游取数…'`）+ 起后台 daemon 线程取数落库；
 - 前端每 2.5s 轮询，直到 `ok` / 真实错误态；`getManagerScore` 超时放宽到 60s（供「刷新」走同步上游）；
+- 加载态是**骨架 + 一句话**：`ManagerScoreBusy.vue`（首访整块）+ `ManagerScoreSkeleton.vue`
+  （单栏 pending，尺寸按真实内容排，出图不跳）；流光统一 `@include sk.wave-bar`，不自写渐变。
+  纯文案会被 12s 的等待读成假死，纯骨架又不解释为什么慢，两者都要；
 - 两个进程内状态（**都不是缓存**，进程重启即清空，真相仍在 `manager_score` 表）：
   `_INFLIGHT`（同一 `(mgr_code, provider)` 同时只拉一次，前端轮询 / 多人同开不重复烧额度）、
   `_FAILED`（失败结论在 60s 内复用，避免每 2.5s 重打上游）。
