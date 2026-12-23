@@ -246,12 +246,44 @@ export function premiumView(result: EtfTrackingResult): {
   };
 }
 
+/** 联接层损耗视图：联接基金 vs ETF 的年化费率差（pp） */
+export function feederView(result: EtfTrackingResult): {
+  available: boolean;
+  reason: string;
+  gapText: string;
+  metaText: string;
+} {
+  const block = result.feeder;
+  if (!block.available) {
+    return {
+      available: false,
+      reason: block.reason ?? "联接层费率差暂不可用",
+      gapText: DASH,
+      metaText: ""
+    };
+  }
+  const meta: string[] = [];
+  if (block.feeder_annual_fee_pct != null) {
+    meta.push(`联接 ${block.feeder_annual_fee_pct.toFixed(2)}%/年`);
+  }
+  if (block.etf_annual_fee_pct != null) {
+    meta.push(`ETF ${block.etf_annual_fee_pct.toFixed(2)}%/年`);
+  }
+  return {
+    available: true,
+    reason: "",
+    gapText: ppText(block.fee_gap_pp),
+    metaText: meta.join(" · ")
+  };
+}
+
 /** 跟踪偏离整体的口径说明（进问号） */
 export function trackingInfo(result: EtfTrackingResult | null): string {
   if (!result) return "";
   const parts = [
     result.tracking.age_note ?? "",
     ...(result.tracking.caveats ?? []),
+    ...(result.feeder.caveats ?? []),
     ...(result.caveats ?? []),
     result.disclaimer
   ];

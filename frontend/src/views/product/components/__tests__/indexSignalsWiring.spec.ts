@@ -62,6 +62,12 @@ describe("指数衍生信号 / ETF 跟踪偏离的挂载与门控（#1944）", (
     expect(tracking).toContain('title="跟踪偏离"');
   });
 
+  it("联接层费率差与折溢价率同在事实格（缺数「—」）", () => {
+    expect(tracking).toContain("联接层费率差");
+    expect(tracking).toContain("折溢价率");
+    expect(tracking).toContain('feeder?.gapText ?? "—"');
+  });
+
   it("固定免责声明渲染在块尾（客观参考，非投资建议）", () => {
     expect(signals).toContain("data.disclaimer");
     expect(tracking).toContain("data.disclaimer");

@@ -350,6 +350,15 @@ export interface EtfPremiumBlock extends SignalBlockEnvelope {
   nav: number | null;
 }
 
+/** 联接层损耗：联接基金 vs 场内 ETF 的年化费率差（只出费率差，不估算现金留存拖累） */
+export interface EtfFeederBlock extends SignalBlockEnvelope {
+  feeder_code: string | null;
+  feeder_annual_fee_pct: number | null;
+  etf_annual_fee_pct: number | null;
+  fee_gap_pp: number | null;
+  caveats: string[];
+}
+
 /** ETF 跟踪偏离（`/api/products/etf-tracking/`，#1944） */
 export interface EtfTrackingResult {
   etf_code: string;
@@ -357,6 +366,7 @@ export interface EtfTrackingResult {
   as_of: string | null;
   disclaimer: string;
   tracking: EtfTrackingBlock;
+  feeder: EtfFeederBlock;
   premium: EtfPremiumBlock;
   caveats: string[];
 }

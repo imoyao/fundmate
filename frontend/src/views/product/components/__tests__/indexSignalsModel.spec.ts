@@ -3,6 +3,7 @@ import type { EtfTrackingResult, IndexSignalsResult } from "@/api/products";
 import {
   DASH,
   dcaView,
+  feederView,
   drawdownView,
   erpView,
   pctText,
@@ -82,6 +83,14 @@ function tracking(): EtfTrackingResult {
       start_date: "2025-12-01",
       end_date: "2026-12-22",
       caveats: ["三层可加"]
+    },
+    feeder: {
+      ...meta,
+      feeder_code: "000051",
+      feeder_annual_fee_pct: 1.0,
+      etf_annual_fee_pct: 0.6,
+      fee_gap_pp: 0.4,
+      caveats: ["联接只比费率"]
     },
     premium: {
       ...meta,
@@ -237,6 +246,24 @@ describe("ETF 跟踪偏离", () => {
     expect(degraded.available).toBe(false);
     expect(degraded.valueText).toBe(DASH);
     expect(degraded.reason).toBe("缺净值");
+  });
+
+  it("联接层损耗：可用给费率差，缺数给原因", () => {
+    const view = feederView(tracking());
+    expect(view.available).toBe(true);
+    expect(view.gapText).toBe("+0.40pp");
+    expect(view.metaText).toContain("联接 1.00%/年");
+    const degraded = feederView({
+      ...tracking(),
+      feeder: {
+        ...tracking().feeder,
+        available: false,
+        reason: "无联接基金记录",
+        fee_gap_pp: null
+      }
+    });
+    expect(degraded.available).toBe(false);
+    expect(degraded.gapText).toBe(DASH);
   });
 
   it("口径说明合并 age_note / caveats / disclaimer", () => {

@@ -121,6 +121,53 @@ def _tracking_index_of(db: Session, etf_code: str) -> Optional[Tuple[str, Option
     return row.from_symbol, (catalog.exchange if catalog is not None else None)
 
 
+def _feeder_code_of(db: Session, etf_code: str) -> Optional[str]:
+    """ETF → 场外联接基金（``channel_links`` 的 ``etf_feeder``）；无关联返回 None。"""
+    from app.domains.funds.models import ChannelLink
+
+    row = (
+        db.query(ChannelLink).filter(ChannelLink.link_type == 'etf_feeder', ChannelLink.from_symbol == etf_code).first()
+    )
+    return row.to_symbol if row is not None else None
+
+
+def _feeder_annual_fee_pct(db: Session, feeder_code: str) -> Optional[float]:
+    """联接基金年化运作费率（管理费 + 托管费 + 销售服务费，**百分数**）。
+
+    三项齐全才算可算——与 ``fund_fee_ledger._annual_cost_block`` 同一判据：
+    把「没同步到」当成「本来没有」会造出偏低的费率，比缺数更贵。
+
+    ⚠️ 单位：``fee_ratios.rate`` 存的是**小数**（0.005 = 0.5%），而
+    ``etf_scale_fee.build_fee_map`` 返回的是**百分数**（0.15 = 0.15%/年）。
+    两者必须换算到同一尺度再相减，否则费率差会差 100 倍（实测踩过）。
+    """
+    from app.services.fund_fee_ledger import _annual_fee_rates  # 单一取数实现，不另写一份
+
+    rates = _annual_fee_rates(db, feeder_code)
+    parts = [rates.get('management'), rates.get('custody'), rates.get('sales_service')]
+    if any(v is None for v in parts):
+        return None
+    return round(sum(float(v) for v in parts if v is not None) * 100, 4)
+
+
+def _feeder_block(db: Session, etf_code: str, etf_fee_pct: Optional[float]) -> Dict[str, Any]:
+    """联接层损耗块：联接基金 vs 场内 ETF 的年化费率差（只出费率差，见 ``feeder_cost_gap``）。"""
+    from app.services.analytics.etf_tracking import feeder_cost_gap
+
+    feeder_code = _feeder_code_of(db, etf_code)
+    if feeder_code is None:
+        return feeder_cost_gap(None, None) | {
+            'reason': '该 ETF 没有场外联接基金记录（关联按名称匹配建立，覆盖率约 68%）',
+            'feeder_code': None,
+            'feeder_annual_fee_pct': None,
+            'etf_annual_fee_pct': etf_fee_pct,
+        }
+    feeder_fee = _feeder_annual_fee_pct(db, feeder_code)
+    block = feeder_cost_gap(feeder_fee, etf_fee_pct)
+    block['feeder_code'] = feeder_code
+    return block
+
+
 def _price_points(etf_code: str) -> List[Tuple[date, float]]:
     """ETF 场内前复权收盘价（与 etf_compare 同一路：腾讯日线）。"""
     from app.services.adapters import direct_feeds
@@ -178,6 +225,17 @@ def _empty(etf_code: str, reason: str) -> Dict[str, Any]:
         'as_of': None,
         'disclaimer': DISCLAIMER,
         'tracking': block,
+        'feeder': {
+            'available': False,
+            'reason': reason,
+            'source': 'fee_ratios（联接）/ etf_fee_rates（ETF）',
+            'as_of': None,
+            'age_note': None,
+            'feeder_annual_fee_pct': None,
+            'etf_annual_fee_pct': None,
+            'fee_gap_pp': None,
+            'caveats': [],
+        },
         'premium': {
             'available': False,
             'reason': reason,
@@ -225,6 +283,7 @@ def _build(db: Session, etf_code: str) -> Dict[str, Any]:
         'as_of': tracking.get('as_of'),
         'disclaimer': DISCLAIMER,
         'tracking': tracking,
+        'feeder': _feeder_block(db, etf_code, fee_pct),
         'premium': premium,
         'caveats': [
             '净值序列用日增长率复利构造（单位净值遇分红跳空，口径不连续）',
