@@ -6,7 +6,8 @@
   #1943 P1 追加两块事实（同一端点下发，不再另开接口）：
   - **权重集中度**：HHI / 有效基金数 / Top1·Top3，Top1 档位复用再平衡客观参考的 20/35 档；
   - **穿透股票仓位**：Σ 权重 × 基金股票仓位，分母固定为全部持仓市值（覆盖率如实披露）。
-  两块都只出事实，不给目标区间、不给买卖建议。
+  另含**结构清单**（#1943 P1 收口）：把上面几块事实汇总成红黄绿阈值诊断表，
+  只做汇总不给总分、缺数记「数据不足」。
 -->
 <template>
   <div class="source-panel">
@@ -124,6 +125,8 @@
             :equity="equityBlock"
           />
 
+          <StructureChecklist :checklist="checklistBlock" />
+
           <p class="source-panel__disclaimer">{{ data?.disclaimer }}</p>
         </template>
       </template>
@@ -136,6 +139,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import SourceConcentrationMetrics from "./SourceConcentrationMetrics.vue";
+import StructureChecklist from "./StructureChecklist.vue";
 import {
   getPortfolioSourceConcentration,
   type PortfolioSourceConcentrationData
@@ -159,6 +163,7 @@ const weightBlock = computed(
   () => data.value?.fund_weight_concentration ?? null
 );
 const equityBlock = computed(() => data.value?.equity_exposure ?? null);
+const checklistBlock = computed(() => data.value?.structure_checklist ?? null);
 
 /** 口径说明 = 一段固定口径 + 后端 caveats（design.md：口径与 caveats 进问号，不铺正文） */
 const BASE_INFO =
