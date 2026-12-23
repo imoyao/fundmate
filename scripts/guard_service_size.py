@@ -1270,7 +1270,9 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/pnl/pnl_service.py": {'lines': 211, 'max_func': 36, 'max_cc': 7},
     "backend/app/services/pnl/pnl_settle.py": {'lines': 34, 'max_func': 11, 'max_cc': 3},
     "backend/app/services/pnl/pnl_snapshot_store.py": {'lines': 392, 'max_func': 61, 'max_cc': 14},
-    "backend/app/services/portfolio_service.py": {'lines': 520, 'max_func': 118, 'max_cc': 19},
+    # 2026-12-23 #1943 portfolios.risk_profile：create/update 写路径各带一个字段，另加
+    # 「显式传 null = 清空」的 model_fields_set 判据（D202）。真实字段增长，不是放宽阈值。
+    "backend/app/services/portfolio_service.py": {'lines': 524, 'max_func': 118, 'max_cc': 19},
     # 2026-12-16 #IA 三档作用域：_collect_rows 接 scope 唯一出口，docstring 收紧，
     # 624→610（max_func 163 未变 / max_cc 未变）。按 --report 收紧，只减不增。
     # 同日 Ruff 格式化后按 --report 再收紧：610→607 / 163→160（签名保持 Ruff 单行
@@ -1596,7 +1598,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 调用点与 init_db 函数体一行没动，不是新增职责。
     # 2026-12-17 黑马候选表健康度迁移挂接（+3 行：import、调用、注释）。
     # 2026-12-18 ETF 批量入库：import + 调用 index_valuations 补列迁移，958→962。
-    "backend/app/core/database.py": {'lines': 962, 'max_func': 107, 'max_cc': 14},
+    # 2026-12-23 #1943 穿透股债暴露目标区间：portfolios 加 risk_profile 列，单库 / 双库两条
+    # 建库路径各登记一次迁移调用（+1 import + 2×(注释+调用) 共 6 行），`init_db` 单函数因此
+    # 长 3 行（107→110）；迁移本体在新文件 core/migrations_portfolios.py（走 NEW_FILE_LIMITS）。
+    # 真实接线增长，不是放宽阈值。
+    "backend/app/core/database.py": {'lines': 968, 'max_func': 110, 'max_cc': 14},
     "backend/app/core/migrations_agent.py": {'lines': 89, 'max_func': 26, 'max_cc': 9},
     # 2026-12-19 #3760 轮次消息 id 回填：migrations_agent.py 冻结在 89 行，
     # 独立成模块（同 migrations_agent.py 自己的理由）；实测 {91, 21, 6}。
@@ -1611,6 +1617,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # migrations.py（后者 3000+ 行冻结），与 migrations_ledgers / migrations_agent 同范式。
     "backend/app/core/migrations_snapshots.py": {'lines': 87, 'max_func': 35, 'max_cc': 9},
     "backend/app/core/migrations_ledgers.py": {'lines': 55, 'max_func': 11, 'max_cc': 4},
+    # 2026-12-23 #1943 portfolios.risk_profile 补列迁移（独立成模块：migrations.py 已冻结在基线行数）。
+    # 实测 {33, 10, 3}，远低于 NEW_FILE_LIMITS {800, 120, 20}；登记只为让「只减不增」立刻生效。
+    "backend/app/core/migrations_portfolios.py": {'lines': 33, 'max_func': 10, 'max_cc': 3},
     # 2026-11-30 uq_txn_import_hash 唯一索引（D137）：create_all 不给存量库补索引，
     # 本体独立成模块（migrations.py 已 3000+ 行冻结）。实测 {168, 49, 10}，远低于
     # NEW_FILE_LIMITS {800, 120, 20}；登记只为让「只减不增」立刻生效。

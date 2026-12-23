@@ -52,6 +52,9 @@ _WEIGHT_LEVEL_MAP = {'caution': LEVEL_ALERT, 'watch': LEVEL_WATCH, 'info': LEVEL
 
 _CONS_LEVEL_MAP = {'red': LEVEL_ALERT, 'yellow': LEVEL_WATCH, 'ok': LEVEL_OK, 'unknown': LEVEL_UNKNOWN}
 
+#: 风险偏好目标区间档（analytics.equity_risk_band）→ 清单严重度词表，与 _CONS_LEVEL_MAP 同表。
+_BAND_LEVEL_MAP = {'alert': LEVEL_ALERT, 'watch': LEVEL_WATCH, 'ok': LEVEL_OK, 'unknown': LEVEL_UNKNOWN}
+
 _CAVEATS = (
     '同一组基金可能同时命中「同一基金经理」与「同一管理人」，属同一份同源风险的两个视角，不做累加',
     '穿透股票仓位目前没有目标区间可比（库里无风险偏好字段），只列事实值，不给红黄档',
@@ -161,7 +164,7 @@ def _weight_item(block: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def _equity_item(block: Mapping[str, Any]) -> Dict[str, Any]:
-    """穿透股票仓位 → 清单行：只出事实值，无目标区间可比（档位恒 unknown）。"""
+    """穿透股票仓位 → 清单行。有风险偏好就比目标区间（D202），没有就记「数据不足」。"""
     if block.get('available') is not True:
         return _item(
             key='equity_exposure',
@@ -172,16 +175,24 @@ def _equity_item(block: Mapping[str, Any]) -> Dict[str, Any]:
             threshold_text='无目标区间',
             note=block.get('reason'),
         )
+    band = block.get('risk_band') or {}
     coverage = block.get('coverage_pct')
     detail = f'覆盖持仓市值 {coverage:.2f}%' if coverage is not None else None
+    level = _BAND_LEVEL_MAP.get(str(band.get('level')), LEVEL_UNKNOWN)
+    threshold_text = band.get('band_text') or '无目标区间'
+    note = band.get('reason') or '未设风险偏好目标区间，只列事实值'
+    if band.get('profile_label'):
+        note = f'风险偏好：{band["profile_label"]}（{band.get("level_label") or ""}）'
+    if band.get('deviation_pp'):
+        note = f'{note}，偏离 {band["deviation_pp"]:.2f} 个百分点'
     return _item(
         key='equity_exposure',
         title='穿透股票仓位',
-        level=LEVEL_UNKNOWN,
+        level=level,
         value_pct=block.get('equity_pct'),
         subject='组合加权',
-        threshold_text='无目标区间',
-        note='未设风险偏好目标区间，只列事实值',
+        threshold_text=threshold_text,
+        note=note,
         detail=detail,
     )
 

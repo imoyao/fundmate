@@ -74,6 +74,23 @@
             · {{ equity.missing_count }} 只基金未披露仓位（不归一化到 100%）
           </template>
         </p>
+        <p v-if="equity.risk_band" class="metrics-block__meta">
+          <span
+            class="metrics-block__band-tag"
+            :class="`is-${equity.risk_band.level}`"
+          >
+            {{ equity.risk_band.level_label || "未设风险偏好" }}
+          </span>
+          <template v-if="equity.risk_band.band_text">
+            · {{ equity.risk_band.band_text }}
+          </template>
+          <template v-if="equity.risk_band.deviation_pp">
+            · 偏离 {{ equity.risk_band.deviation_pp.toFixed(2) }} 个百分点
+          </template>
+          <template v-if="equity.risk_band.profile_label">
+            · 风险偏好 {{ equity.risk_band.profile_label }}
+          </template>
+        </p>
         <ul v-if="equity.missing?.length" class="metrics-block__missing">
           <li
             v-for="item in equity.missing"
@@ -188,6 +205,27 @@ const fmtNum = (value: number | null | undefined, digits: number): string =>
 .metrics-block__stat-tag {
   font-size: var(--text-label);
   font-weight: 600;
+}
+
+/* 风险偏好档位：与结构清单同一套四档词表（文字 + 颜色，不靠颜色单独编码） */
+.metrics-block__band-tag {
+  font-weight: 600;
+}
+
+.metrics-block__band-tag.is-alert {
+  color: var(--color-danger-ink);
+}
+
+.metrics-block__band-tag.is-watch {
+  color: var(--color-warning-ink);
+}
+
+.metrics-block__band-tag.is-ok {
+  color: var(--text-primary);
+}
+
+.metrics-block__band-tag.is-unknown {
+  color: var(--text-tertiary-ink);
 }
 
 .metrics-block__row {

@@ -164,6 +164,15 @@
     :asset-type="product.asset_type"
   />
 
+  <!-- 财报红旗（#1946）：仅股票品类渲染。六类财务事实异常 + 关键指标；
+       挂在行情之后（同品类动线：先看行情、再看这家公司赚不赚钱）。
+       数据源是东财公开三表，按需抓不落库；缺数逐项「数据不足」。 -->
+  <ProductFinancialFlags
+    v-if="product.asset_type === 'stock'"
+    id="nav-financials"
+    :symbol="product.symbol"
+  />
+
   <!-- ETF 跟踪偏离（#1944）：仅 ETF 品类渲染。三层拆解（费率拖累 / 残差 / 折溢价扰动）
        + 折溢价率；挂在 ETF 行情之后（同一品类动线：先看行情、再看跟得准不准）。
        无「指数↔ETF」关联记录时整块给原因，不摆空壳。 -->
@@ -291,6 +300,7 @@ import ProductRelatedSection from "./ProductRelatedSection.vue";
 import ProductSimilarSection from "./ProductSimilarSection.vue";
 import ProductSignalSection from "./ProductSignalSection.vue";
 import ProductEtfTracking from "./ProductEtfTracking.vue";
+import ProductFinancialFlags from "./ProductFinancialFlags.vue";
 import ProductStockSection from "./ProductStockSection.vue";
 import ProductStyleSection from "./ProductStyleSection.vue";
 import ProductTransactionSection from "./ProductTransactionSection.vue";

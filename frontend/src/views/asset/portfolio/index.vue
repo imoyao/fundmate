@@ -107,6 +107,23 @@
         <el-form-item label="投资目的">
           <el-input v-model="form.purpose" placeholder="如：长期增值" />
         </el-form-item>
+        <!-- 风险偏好（#1943 / D202）：组合结构体检用它把「穿透股票仓位」比到目标区间。
+             未设即 null（诊断记「数据不足」），不替用户预选一档。 -->
+        <el-form-item label="风险偏好">
+          <el-select
+            v-model="form.risk_profile"
+            class="w-full"
+            clearable
+            placeholder="可选 · 用于组合仓位诊断"
+          >
+            <el-option
+              v-for="item in RISK_PROFILE_OPTIONS"
+              :key="item.value"
+              :label="item.label"
+              :value="item.value"
+            />
+          </el-select>
+        </el-form-item>
         <el-form-item label="描述">
           <el-input
             v-model="form.description"
@@ -199,7 +216,9 @@ import {
   getPortfolios,
   createPortfolio,
   deletePortfolio,
-  type PortfolioItem
+  RISK_PROFILE_OPTIONS,
+  type PortfolioItem,
+  type RiskProfile
 } from "@/api/portfolio";
 import { getBenchmarks, type BenchmarkOption } from "@/api/summary";
 
@@ -273,7 +292,8 @@ const defaultForm = {
   target_return: undefined as number | undefined,
   target_amount: undefined as number | undefined,
   target_date: "",
-  benchmark: ""
+  benchmark: "",
+  risk_profile: undefined as RiskProfile | undefined
 };
 const form = ref({ ...defaultForm });
 
@@ -297,6 +317,7 @@ async function handleSave() {
     await createPortfolio({
       name,
       purpose: form.value.purpose || undefined,
+      risk_profile: form.value.risk_profile ?? null,
       description: form.value.description || undefined,
       target_return: form.value.target_return,
       target_amount: form.value.target_amount,

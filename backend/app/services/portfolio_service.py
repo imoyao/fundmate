@@ -310,6 +310,7 @@ def portfolio_to_dict(portfolio: Portfolio) -> dict:
         'target_amount': float(portfolio.target_amount) if portfolio.target_amount else None,
         'target_date': portfolio.target_date.isoformat() if portfolio.target_date else None,
         'benchmark': portfolio.benchmark,
+        'risk_profile': portfolio.risk_profile,
         'is_deleted': portfolio.is_deleted,
         'created_at': portfolio.created_at.isoformat() if portfolio.created_at else None,
         'updated_at': portfolio.updated_at.isoformat() if portfolio.updated_at else None,
@@ -489,6 +490,7 @@ def create_portfolio_record(db, family_id: int, schema) -> Portfolio:
         target_amount=schema.target_amount,
         target_date=schema.target_date,
         benchmark=schema.benchmark,
+        risk_profile=schema.risk_profile,
         family_id=family_id,
     )
     db.add(portfolio)
@@ -504,9 +506,11 @@ def update_portfolio_record(db, portfolio: Portfolio, schema, family_id: int) ->
     关联账户不存在/越权 → ``ValueError``（视图转 404）。两者都在**任何写之前**判定，
     故失败时零部分更新。
     """
-    for field in _PORTFOLIO_PATCH_FIELDS:
+    # risk_profile 可清空（D202）：显式传 null = 取消设置，与「没传这个字段」要分开
+    clearable = {'risk_profile'} & set(getattr(schema, 'model_fields_set', ()))
+    for field in (*_PORTFOLIO_PATCH_FIELDS, 'risk_profile'):
         value = getattr(schema, field)
-        if value is not None:
+        if value is not None or field in clearable:
             setattr(portfolio, field, value)
 
     if schema.name is not None:
