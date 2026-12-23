@@ -1597,6 +1597,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-17 黑马候选表健康度迁移挂接（+3 行：import、调用、注释）。
     # 2026-12-18 ETF 批量入库：import + 调用 index_valuations 补列迁移，958→962。
     "backend/app/core/database.py": {'lines': 962, 'max_func': 106, 'max_cc': 14},
+    # 自选同步 provenance 迁移（S1）：新文件按实测值入基线，此后只减不增
+    "backend/app/core/migrations_watchlist_sync.py": {'lines': 41, 'max_func': 13, 'max_cc': 4},
     "backend/app/core/migrations_agent.py": {'lines': 89, 'max_func': 26, 'max_cc': 9},
     # 2026-12-19 #3760 轮次消息 id 回填：migrations_agent.py 冻结在 89 行，
     # 独立成模块（同 migrations_agent.py 自己的理由）；实测 {91, 21, 6}。

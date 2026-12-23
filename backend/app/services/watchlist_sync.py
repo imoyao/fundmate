@@ -445,6 +445,6 @@ def _fetch(fetch: Optional[Fetcher], provider: str, user_id: Optional[int], foll
         return fetch_qieman_follows(user_id, follow_type)
     if provider == 'ttfund':
         if user_id is None:
-            raise WatchlistSyncError('缺少用户上下文，无法读取天天基金登录态')
+            raise WatchlistSyncError('请先登录天天基金，再同步自选')
         return fetch_ttfund_follows(user_id)
     raise WatchlistSyncError(f'{provider} 的自选取数尚未接入')
