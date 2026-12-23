@@ -78,6 +78,7 @@ from app.core.migrations_mcp_ledger_sync import (
 )
 from app.core.migrations_mcp_oauth_registry import migrate_mcp_oauth_client_redirect_uris
 from app.core.migrations_mcp_sync_task import migrate_mcp_sync_task_drop_force
+from app.core.migrations_portfolios import migrate_portfolio_risk_profile
 from app.core.migrations_positions_market import migrate_positions_market_currency
 from app.core.migrations_snapshots import migrate_asset_snapshots_portfolio_scope
 from app.core.migrations_strategy_cleanup import migrate_strategy_domain_schema
@@ -720,6 +721,9 @@ def _migrate_user_schema(user_eng) -> None:
     migrate_asset_snapshots_portfolio_scope(user_eng)
     # 策略域结构（2026-11-30 配比作用域 + 2026-12-01 标签表 DROP，详见 cleanup 模块）
     migrate_strategy_domain_schema(user_eng)
+    # portfolios.risk_profile（#1943 穿透股债暴露目标区间）：create_all 不替存量表加列，
+    # 须先于结构校验；只加列不回填（风险偏好是用户自述项，NULL = 未设 → 数据不足）。
+    migrate_portfolio_risk_profile(user_eng)
     # 组合名唯一（2026-10-30）：portfolios 建表以来无唯一约束，同家庭可有同名组合，
     # 而列表卡片标题就是组合名。建**部分**唯一索引（只约束未删除行，软删除后可复用名字），
     # 存量重名按「保留最早一条、其余加（2）（3）」去冲突并打 WARNING 留痕。
@@ -747,6 +751,8 @@ def _migrate_user_schema_split(user_eng) -> None:
     migrate_ledger_visibility(user_eng)
     # assets/positions 配置目标来源标记（#3031 / G1）：同上，须先于结构校验
     migrate_allocation_source_columns(user_eng)
+    # portfolios.risk_profile（#1943）：与单库模式同口径，双库模式也必须补
+    migrate_portfolio_risk_profile(user_eng)
     # watchlist.name 名称快照列（#1508）：同上，须先于结构校验
     migrate_watchlist_name_snapshot(user_eng)
     migrate_watchlist_sync_provenance(user_eng)

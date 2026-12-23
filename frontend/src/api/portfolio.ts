@@ -1,11 +1,26 @@
 import { http } from "@/utils/http";
 import type { ApiResponse, DeleteResponse } from "@/api/types";
 
+/** 风险偏好枚举（与后端 portfolios.risk_profile 的 Literal 三档逐字一致） */
+export type RiskProfile = "conservative" | "balanced" | "aggressive";
+
+/** 风险偏好 → 中文标签（前端只做展示，阈值区间由后端下发） */
+export const RISK_PROFILE_OPTIONS: Array<{
+  value: RiskProfile;
+  label: string;
+}> = [
+  { value: "conservative", label: "保守" },
+  { value: "balanced", label: "平衡" },
+  { value: "aggressive", label: "进取" }
+];
+
 /** 组合列表项（对齐后端 list_portfolios 的 MVP 字段） */
 export interface PortfolioItem {
   id: number;
   name: string;
   purpose?: string | null;
+  /** 风险偏好（#1943 / D202）：用户自述，未设即 null（诊断记「数据不足」） */
+  risk_profile?: RiskProfile | null;
   created_at?: string | null;
   /** 卡片聚合（后端只增字段，2026-10-30）：市值含账户级现金，与详情页 holdings 口径一致 */
   market_value?: number;
@@ -34,6 +49,7 @@ export interface PortfolioCreateInput {
   name: string;
   description?: string;
   purpose?: string;
+  risk_profile?: RiskProfile | null;
   target_return?: number;
   target_amount?: number;
   target_date?: string;
@@ -45,6 +61,7 @@ export interface PortfolioUpdateInput {
   name?: string;
   description?: string;
   purpose?: string;
+  risk_profile?: RiskProfile | null;
   target_return?: number;
   target_amount?: number;
   target_date?: string;

@@ -256,3 +256,125 @@ export function fetchIndexQuotesBrief(symbols: string[], ensure = false) {
     }
   );
 }
+
+// ── 指数衍生信号 / ETF 跟踪偏离（#1944）────────────────────────────────────
+
+/** 块信封：每块都带这五个键，缺数时 reason 说明原因、数值为 null（不补 0） */
+export interface SignalBlockEnvelope {
+  available: boolean;
+  reason: string | null;
+  source: string;
+  as_of: string | null;
+  age_note: string | null;
+}
+
+/** ERP 股债性价比（`1/PE − 10 年期国债`，月频对齐，近 5 年分位） */
+export interface IndexErpBlock extends SignalBlockEnvelope {
+  erp_pct: number | null;
+  percentile: number | null;
+  sample_points: number;
+  percentile_metric: string;
+  caveats: string[];
+}
+
+/** 定投回测里的一组（定额 / 分档） */
+export interface DcaLegResult {
+  invested: number;
+  final_value: number;
+  return_pct: number | null;
+}
+
+/** 估值分位档位定投回测（月度首个交易日定投，两组同起同止） */
+export interface IndexDcaBacktestBlock extends SignalBlockEnvelope {
+  months: number;
+  start_date: string | null;
+  end_date: string | null;
+  flat: DcaLegResult | null;
+  tiered: DcaLegResult | null;
+  multiplier_rule: {
+    low_percentile: number;
+    high_percentile: number;
+    low: number;
+    mid: number;
+    high: number;
+    base_amount: number;
+  };
+  caveats: string[];
+}
+
+/** 回撤位置：最新点位距近 1 年最高点的距离（客观事实，不判断该不该卖） */
+export interface IndexDrawdownPositionBlock extends SignalBlockEnvelope {
+  drawdown_from_high_pct: number | null;
+  high_date: string | null;
+  high_close: number | null;
+  close: number | null;
+  days: number;
+}
+
+/** 指数衍生信号（`/api/products/index-signals/`，#1944） */
+export interface IndexSignalsResult {
+  index_code: string;
+  as_of: string | null;
+  disclaimer: string;
+  erp: IndexErpBlock;
+  dca_backtest: IndexDcaBacktestBlock;
+  drawdown_position: IndexDrawdownPositionBlock;
+  caveats: string[];
+}
+
+export function fetchIndexSignals(symbol: string) {
+  return http.request<ApiResponse<IndexSignalsResult>>(
+    "get",
+    "/api/products/index-signals/",
+    { params: { symbol } }
+  );
+}
+
+/** ETF 跟踪偏离三层拆解（三层可加：费率拖累 + 残差 + 折溢价扰动） */
+export interface EtfTrackingBlock extends SignalBlockEnvelope {
+  total_deviation_pp: number | null;
+  nav_deviation_pp: number | null;
+  fee_drag_pp: number | null;
+  residual_pp: number | null;
+  premium_noise_pp: number | null;
+  days: number;
+  start_date: string | null;
+  end_date: string | null;
+  caveats: string[];
+}
+
+/** ETF 折溢价率（场内价 / 净值 − 1） */
+export interface EtfPremiumBlock extends SignalBlockEnvelope {
+  premium_pct: number | null;
+  price: number | null;
+  nav: number | null;
+}
+
+/** 联接层损耗：联接基金 vs 场内 ETF 的年化费率差（只出费率差，不估算现金留存拖累） */
+export interface EtfFeederBlock extends SignalBlockEnvelope {
+  feeder_code: string | null;
+  feeder_annual_fee_pct: number | null;
+  etf_annual_fee_pct: number | null;
+  fee_gap_pp: number | null;
+  caveats: string[];
+}
+
+/** ETF 跟踪偏离（`/api/products/etf-tracking/`，#1944） */
+export interface EtfTrackingResult {
+  etf_code: string;
+  index_code: string | null;
+  as_of: string | null;
+  disclaimer: string;
+  tracking: EtfTrackingBlock;
+  feeder: EtfFeederBlock;
+  premium: EtfPremiumBlock;
+  caveats: string[];
+}
+
+export function fetchEtfTracking(symbol: string) {
+  return http.request<ApiResponse<EtfTrackingResult>>(
+    "get",
+    "/api/products/etf-tracking/",
+    { params: { symbol } }
+  );
+}

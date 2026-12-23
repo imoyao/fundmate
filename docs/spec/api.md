@@ -269,6 +269,7 @@ title: 核心 API 端点清单（api）
 | POST | `/api/positions/validate/` | `validate_trade_order` |
 | GET | `/api/products/advisor-profile/` | `advisor_profile` |
 | GET | `/api/products/bond-profile/` | `bond_profile` |
+| GET | `/api/products/etf-tracking/` | `etf_tracking` |
 | GET | `/api/products/fund-checkup/` | `fund_checkup` |
 | GET | `/api/products/fund-holdings-detail/` | `fund_holdings_detail` |
 | GET | `/api/products/fund-performance/` | `fund_performance` |
@@ -280,6 +281,7 @@ title: 核心 API 端点清单（api）
 | GET | `/api/products/index-profile/` | `index_profile` |
 | GET | `/api/products/index-quotes/` | `index_quotes` |
 | GET | `/api/products/index-returns/` | `index_returns` |
+| GET | `/api/products/index-signals/` | `index_signals` |
 | GET | `/api/products/index-weights/` | `index_weights` |
 | GET | `/api/products/industry-profile/` | `industry_profile` |
 | DELETE | `/api/products/manager-cap-tier-override/` | `manager_cap_tier_override_clear` |
@@ -371,6 +373,7 @@ title: 核心 API 端点清单（api）
 | GET | `/api/search/assets/` | `search_assets` |
 | GET | `/api/securities/<symbol>/price-range/` | `get_price_range` |
 | GET | `/api/securities/search/` | `search_securities` |
+| GET | `/api/stocks/financials/` | `get_stock_financials_view` |
 | GET | `/api/stocks/valuation/` | `get_stock_valuation` |
 | DELETE | `/api/strategy/allocation/` | `delete_allocation` |
 | GET | `/api/strategy/allocation/` | `get_allocation` |

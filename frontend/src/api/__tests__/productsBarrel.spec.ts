@@ -53,12 +53,14 @@ const runtimeFns = (mod: Record<string, unknown>): string[] =>
     .filter(key => typeof mod[key] === "function")
     .sort();
 
-/** 产品域契约函数导出（28 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1）。 */
+/** 产品域契约函数导出（33 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1）。 */
 const ALL_FUNCTIONS = [
+  "fetchEtfTracking",
   "fetchIndexCatalog",
   "fetchIndexEtfCompare",
   "fetchIndexQuotesBrief",
   "fetchIndexReturns",
+  "fetchIndexSignals",
   "fetchIndexWeights",
   "fetchProAllocation",
   "fetchProDiagnosis",
@@ -83,6 +85,7 @@ const ALL_FUNCTIONS = [
   "getManagerTenures",
   "getProductTrend",
   "getRelatedSymbols",
+  "getStockFinancials",
   "getStockProfile",
   "getTradeTimeline",
   "resolveProduct"
@@ -102,15 +105,17 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
     "indices",
     indices,
     [
+      "fetchEtfTracking",
       "fetchIndexCatalog",
       "fetchIndexEtfCompare",
       "fetchIndexQuotesBrief",
       "fetchIndexReturns",
+      "fetchIndexSignals",
       "fetchIndexWeights",
       "getIndexProfile"
     ]
   ],
-  ["stock", stock, ["getStockProfile"]],
+  ["stock", stock, ["getStockFinancials", "getStockProfile"]],
   ["industryProfile", industryProfile, ["getIndustryProfile"]],
   [
     "manager",
@@ -205,6 +210,16 @@ const ENDPOINTS: EndpointCase[] = [
     expected: call("/api/products/index-etf-compare/", { symbol: SYMBOL })
   },
   {
+    name: "fetchIndexSignals",
+    args: [SYMBOL],
+    expected: call("/api/products/index-signals/", { symbol: SYMBOL })
+  },
+  {
+    name: "fetchEtfTracking",
+    args: [SYMBOL],
+    expected: call("/api/products/etf-tracking/", { symbol: SYMBOL })
+  },
+  {
     name: "getFundPerformance",
     args: [CODE],
     expected: call("/api/products/fund-performance/", { code: CODE })
@@ -219,6 +234,11 @@ const ENDPOINTS: EndpointCase[] = [
     name: "getStockProfile",
     args: [{ symbol: SYMBOL }],
     expected: call("/api/products/stock-profile/", { symbol: SYMBOL })
+  },
+  {
+    name: "getStockFinancials",
+    args: [{ codes: SYMBOL }],
+    expected: call("/api/stocks/financials/", { codes: SYMBOL })
   },
   {
     name: "getBondProfile",
@@ -339,13 +359,13 @@ describe("api/products barrel（#2878）", () => {
     requestMock.mockReset();
   });
 
-  it("运行时导出恰好是契约里的 27 个函数", () => {
+  it("运行时导出恰好是契约里的 33 个函数", () => {
     expect(runtimeFns(products as unknown as Record<string, unknown>)).toEqual(
       ALL_FUNCTIONS
     );
   });
 
-  it("十三个子域各自只认领本域函数，合计仍是 27 个", () => {
+  it("十四个子域各自只认领本域函数，合计仍是 33 个", () => {
     const flat: string[] = [];
     for (const [, mod, expected] of SUBDOMAINS) {
       expect(runtimeFns(mod as Record<string, unknown>)).toEqual(expected);

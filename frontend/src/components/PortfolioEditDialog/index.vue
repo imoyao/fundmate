@@ -22,6 +22,22 @@
       <el-form-item label="投资目的">
         <el-input v-model="editForm.purpose" />
       </el-form-item>
+      <!-- 风险偏好（#1943 / D202）：可空（清空 = 取消设置），未设时诊断记「数据不足」 -->
+      <el-form-item label="风险偏好">
+        <el-select
+          v-model="editForm.risk_profile"
+          class="w-full"
+          clearable
+          placeholder="可选 · 用于组合仓位诊断"
+        >
+          <el-option
+            v-for="item in RISK_PROFILE_OPTIONS"
+            :key="item.value"
+            :label="item.label"
+            :value="item.value"
+          />
+        </el-select>
+      </el-form-item>
       <el-form-item label="描述">
         <el-input v-model="editForm.description" type="textarea" :rows="2" />
       </el-form-item>
@@ -127,7 +143,9 @@ import { ElMessage } from "element-plus";
 import {
   getPortfolios,
   updatePortfolio,
-  type PortfolioDetail
+  RISK_PROFILE_OPTIONS,
+  type PortfolioDetail,
+  type RiskProfile
 } from "@/api/portfolio";
 import { getBenchmarks, type BenchmarkOption } from "@/api/summary";
 import { getLedgers, type LedgerItem } from "@/api/ledger";
@@ -142,6 +160,7 @@ interface EditForm {
   name: string;
   purpose: string;
   description: string;
+  risk_profile?: RiskProfile;
   target_return?: number;
   target_amount?: number;
   target_date: string;
@@ -222,6 +241,7 @@ function initForm() {
     name: p.name,
     purpose: p.purpose || "",
     description: p.description || "",
+    risk_profile: p.risk_profile ?? undefined,
     target_return: p.target_return,
     target_amount: p.target_amount,
     target_date: p.target_date || "",
@@ -280,6 +300,8 @@ async function handleUpdate() {
     // 多次请求非原子，中途失败留下半更新状态——均已随本卡下沉后端。
     await updatePortfolio(current.id, {
       ...editForm.value,
+      // 清空下拉 = 明确取消风险偏好（传 null 才会被后端写成 NULL）
+      risk_profile: editForm.value.risk_profile ?? null,
       ledger_ids: selectedLedgerIds.value
     });
 

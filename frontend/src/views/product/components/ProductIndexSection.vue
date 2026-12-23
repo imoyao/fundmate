@@ -4,6 +4,7 @@ import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import { getIndexProfile, type IndexProfileResult } from "@/api/products";
 import ProductIndexReturns from "./ProductIndexReturns.vue";
+import ProductIndexSignals from "./ProductIndexSignals.vue";
 import ProductIndexWeights from "./ProductIndexWeights.vue";
 
 /**
@@ -188,6 +189,9 @@ watch(() => props.symbol, load, { immediate: true });
       <!-- 阶段性收益 + 十大权重（#2278）：子组件各自取数、独立降级，
            仅在名录资料就绪后挂载，避免名录外的代码白打外部接口 -->
       <ProductIndexReturns v-if="profile" :symbol="symbol" />
+      <!-- 衍生信号（#1944）：ERP 股债性价比 + 估值分位定投回测 + 回撤位置。
+           与上面两块同时挂载（同样在名录资料就绪后），各自取数、独立降级。 -->
+      <ProductIndexSignals v-if="profile" :symbol="symbol" />
       <ProductIndexWeights v-if="profile" :symbol="symbol" />
 
       <!-- 样本不足的定调说明：比一排「—」更诚实（告诉用户为什么没有，而不是假装没数据） -->

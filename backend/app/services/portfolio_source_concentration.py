@@ -24,6 +24,7 @@ from loguru import logger
 from sqlalchemy.orm import Session
 
 from app.core.time_utils import today_shanghai
+from app.services.analytics.equity_risk_band import assess as assess_risk_band
 from app.services.analytics.rebalance_reference_rules import (
     CAUTION_WEIGHT_PCT,
     WATCH_WEIGHT_PCT,
@@ -31,6 +32,7 @@ from app.services.analytics.rebalance_reference_rules import (
     weight_level,
 )
 from app.services.holding_overlap import merge_fund_positions
+from app.services.portfolio_risk_profile import resolve_risk_profile
 from app.services.portfolio_structure_checklist import build_structure_checklist
 from app.services.position_aggregation import get_fund_aggregation
 
@@ -167,12 +169,19 @@ def fund_weight_concentration(fund_rows: Mapping[str, Mapping[str, Any]], total_
     }
 
 
-def equity_exposure(fund_rows: Mapping[str, Mapping[str, Any]], total_cents: int) -> Dict[str, Any]:
+def equity_exposure(
+    fund_rows: Mapping[str, Mapping[str, Any]],
+    total_cents: int,
+    risk_profile: Optional[str] = None,
+) -> Dict[str, Any]:
     """穿透股票仓位（#1943 P1）：组合加权 ``equity_position`` + 覆盖率（纯函数）。
 
     ``Σ w_i × equity_position_i`` 只对**有仓位数据**的基金求和，分母固定为全部持仓市值
     （不归一化到 100%）——缺口如实落进 ``coverage_pct``，不假装覆盖满。
-    阈值区间（保守 / 平衡 / 进取）库里没有风险偏好字段，**本块只出事实、不出红黄线**。
+
+    ``risk_profile``（D202）给了就顺带比目标区间，档位来自
+    ``analytics.equity_risk_band.assess``（阈值只有那一个出处）；不给 ⇒ 档位 unknown
+    （「未设偏好」不能冒充「合格」）。
     """
     if total_cents <= 0 or not fund_rows:
         return {'available': False, 'reason': '暂无可用持仓市值（总额不可算，不补 0）'}
@@ -201,14 +210,16 @@ def equity_exposure(fund_rows: Mapping[str, Mapping[str, Any]], total_cents: int
             'coverage_pct': 0.0,
             'equity_pct': None,
         }
+    equity_pct = round(weighted, 2)
     return {
         'available': True,
         'reason': None,
-        'equity_pct': round(weighted, 2),
+        'equity_pct': equity_pct,
         'coverage_pct': coverage,
         'covered_cents': covered_cents,
         'missing': sorted(missing, key=lambda m: -(m['weight_pct'] or 0))[:10],
         'missing_count': len(missing),
+        'risk_band': assess_risk_band(equity_pct, risk_profile),
     }
 
 
@@ -239,6 +250,7 @@ def _equity_exposure_block(result: Dict[str, Any], *, as_of: str) -> Dict[str, A
         coverage_pct=result.get('coverage_pct'),
         missing=result.get('missing') or [],
         missing_count=result.get('missing_count') or 0,
+        risk_band=result.get('risk_band'),
     )
 
 
@@ -460,6 +472,8 @@ def build_portfolio_source_concentration(
         return _empty_blocks(result, as_of=as_of, reason='暂无可分析的基金持仓')
 
     resolved = [fund for fund in funds if not fund.fund_code.startswith('__unresolved__')]
+    risk_profile = resolve_risk_profile(db, family_id, ledger_id=ledger_id, portfolio_id=portfolio_id)
+    result['risk_profile'] = risk_profile
     meta = _load_fund_meta(db, [fund.fund_code for fund in resolved])
     manager_map = _load_manager_pairs(db, meta)
     fund_rows = _build_fund_rows(resolved, meta, total_cents)
@@ -506,7 +520,9 @@ def build_portfolio_source_concentration(
     result['fund_weight_concentration'] = _fund_weight_block(
         fund_weight_concentration(fund_rows, total_cents), as_of=as_of
     )
-    result['equity_exposure'] = _equity_exposure_block(equity_exposure(fund_rows, total_cents), as_of=as_of)
+    result['equity_exposure'] = _equity_exposure_block(
+        equity_exposure(fund_rows, total_cents, risk_profile), as_of=as_of
+    )
     result['structure_checklist'] = _structure_checklist(result, as_of=as_of, available=True, reason=None)
     return result
 

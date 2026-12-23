@@ -32,6 +32,10 @@ const NAV_LABELS: Record<string, string> = {
   // 标签与 SectionHeader 标题「市场背景」逐字一致。
   "nav-market-context": "市场背景",
   "nav-index": "指数资料",
+  // ETF 跟踪偏离（#1944）：仅 ETF 品类渲染，标题与 SectionHeader 逐字一致
+  "nav-etf-tracking": "跟踪偏离",
+  // 财报红旗（#1946）：仅股票品类渲染，标题与 SectionHeader 逐字一致
+  "nav-financials": "财报红旗",
   // 基金经理详情：卡标题已改「投资档案」（与页头副标「基金经理」去重，#1734）
   "nav-manager": "投资档案",
   // 经理横向对比（#1945）：两位以上经理并排，标签与 SectionHeader 标题逐字一致
