@@ -383,3 +383,87 @@ export function getAlertHistory(limit = 20) {
     ApiResponse<{ items: WatchlistAlertHistoryItem[]; limit: number }>
   >("get", "/api/watchlist/alerts/history/", { params: { limit } });
 }
+
+// ── 事件提醒（#3982：基金经理变更）──
+//
+// 与阈值类提醒**分表分端点**：事件没有阈值也没有窗口，硬塞进 `threshold_value` 会让
+// 「阈值这一列真的有业务含义」这个前提失效。三条端点对应的语义：
+//   `/events/`         家庭默认开关（缺行 = 后端默认**关闭**）
+//   `/events/target/`  逐标的覆盖（存在且停用 = 该标的关掉，即使家庭默认开着）
+
+export type WatchlistEventType = "MANAGER_CHANGE";
+
+export interface WatchlistEventSetting {
+  event_type: WatchlistEventType;
+  /** 人读标签（`基金经理变更`）——文案由后端给，前端不再存第二份 */
+  label: string;
+  is_enabled: boolean;
+  /** 通知级别（P2：知道就行，不需要立刻处理） */
+  level: string;
+  /** 用户有没有改过（false = 显示的是后端默认值） */
+  is_customized: boolean;
+}
+
+export interface WatchlistEventSettingsPayload {
+  items: WatchlistEventSetting[];
+  /** 后端支持的事件类型全集：前端不自造 list，加类型只改后端 */
+  types: WatchlistEventType[];
+}
+
+/** 单个标的的事件提醒口径（`is_active` 是**生效值**，不是订阅行本身的值） */
+export interface WatchlistEventTarget {
+  event_type: WatchlistEventType;
+  label: string;
+  is_active: boolean;
+  /** 有没有逐标的覆盖行（false = 跟随家庭默认） */
+  is_override: boolean;
+  family_default: boolean;
+}
+
+export function getAlertEvents() {
+  return http.request<ApiResponse<WatchlistEventSettingsPayload>>(
+    "get",
+    "/api/alerts/events/"
+  );
+}
+
+export function updateAlertEvents(
+  items: { event_type: WatchlistEventType; is_enabled: boolean }[]
+) {
+  return http.request<ApiResponse<{ items: WatchlistEventSetting[] }>>(
+    "put",
+    "/api/alerts/events/",
+    { data: { items } }
+  );
+}
+
+export function getAlertEventTarget(
+  data: AlertBusinessKey & { event_type?: WatchlistEventType }
+) {
+  return http.request<ApiResponse<WatchlistEventTarget>>(
+    "get",
+    "/api/alerts/events/target/",
+    {
+      params: {
+        symbol: data.symbol,
+        ...(data.market ? { market: data.market } : {}),
+        ...(data.venue ? { venue: data.venue } : {}),
+        ...(data.asset_type ? { asset_type: data.asset_type } : {}),
+        ...(data.event_type ? { event_type: data.event_type } : {})
+      }
+    }
+  );
+}
+
+export function saveAlertEventTarget(
+  data: AlertBusinessKey & {
+    event_type?: WatchlistEventType;
+    is_active: boolean;
+  }
+) {
+  return http.request<ApiResponse<WatchlistEventTarget>>(
+    "post",
+    "/api/alerts/events/target/",
+    { data }
+  );
+}

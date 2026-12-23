@@ -882,7 +882,13 @@ BASELINE: dict[str, dict[str, int]] = {
     # jobs/index_catalog_job.py）。
     # 2026-12-20 万得系详情页填充：新增 index_wind_profile 月度 job 的常量 / 默认值 /
     # 模板 / 休市照跑登记（注册类改动，无法下沉；与 index_catalog 同类先例）。
-    "backend/app/services/daily_scheduler.py": {'lines': 1507, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-23 基金经理变更事件提醒（#3982）按 `--report` 回写两项，理由留痕：
+    # - db_factory.py 1123→1126（+3）：`DATA_DOMAIN_REGISTRY` 登记两张新表
+    #   `watchlist_event_settings` / `watchlist_event_subscriptions`（user 域；事件提醒
+    #   与阈值类规则分表，理由见 services/alerts/events.py 的模块 docstring）；
+    # - daily_scheduler.py 1507→1509（+2）：`DEFAULT_MANAGER_TENURE_CRON` 改每日——季度
+    #   刷新会让「换经理」晚 3 个月才被发现，事件提醒依赖任期行的新鲜度。
+    "backend/app/services/daily_scheduler.py": {'lines': 1509, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -1686,7 +1692,7 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-22 经理评分：登记 manager_score / manager_score_history（market 域，公开市场
     # 参考数据、无家庭字段）→ 1120→1123（+2 行表名 + 1 行理由注释）；数据域硬规则要求新表
     # 必须登记，读/写/归一化逻辑全在新模块 services/manager/manager_score*.py；max_func/max_cc 未变。
-    "backend/app/core/db_factory.py": {'lines': 1123, 'max_func': 63, 'max_cc': 15},
+    "backend/app/core/db_factory.py": {'lines': 1126, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

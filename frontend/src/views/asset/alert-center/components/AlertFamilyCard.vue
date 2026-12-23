@@ -14,6 +14,7 @@
 -->
 <script setup lang="ts">
 import SectionHeader from "@/components/SectionHeader/index.vue";
+import BasisTip from "@/components/BasisTip/index.vue";
 
 defineOptions({ name: "AlertFamilyCard" });
 
@@ -25,6 +26,12 @@ export interface AlertFamilyDraft {
     threshold_value: number;
     window_days: number;
   };
+  /**
+   * 事件提醒（#3982 基金经理变更）：只有开关，没有阈值 / 窗口。
+   * `available=false`（事件口径没取到）时**整行不渲染**——不拿默认 false 冒充
+   * 「用户关掉了它」。
+   */
+  MANAGER_CHANGE: { is_enabled: boolean; available: boolean; label: string };
 }
 
 /** 家庭默认草稿：`defineModel` 双向绑定（页面持有状态，本组件只渲染 + 回写字段）。 */
@@ -41,6 +48,10 @@ defineProps<{
 const emit = defineEmits<{
   (e: "save"): void;
 }>();
+
+/** 事件提醒的口径说明（只进问号：不占正文，也不写「A = B」式解释） */
+const eventTip =
+  "已关注的基金（或关注的基金经理名下基金）换人时提醒一次。任期数据每日刷新，本地没有任期记录的不会触发。";
 </script>
 
 <template>
@@ -120,6 +131,19 @@ const emit = defineEmits<{
         />
         <span class="afc-row__unit">个交易日</span>
       </div>
+      <!-- 事件提醒（#3982 基金经理变更）：没有阈值、没有窗口，只有开关。
+           `available` 为假说明事件口径没取到（后端失败），整行不渲染——
+           渲染一个默认 false 的开关，等于让用户「看见自己被关掉了」一个从没动过的东西。 -->
+      <div
+        v-if="family.MANAGER_CHANGE.available"
+        class="afc-row afc-row--event"
+      >
+        <span class="afc-row__label">
+          {{ family.MANAGER_CHANGE.label }}
+          <BasisTip :text="eventTip" />
+        </span>
+        <el-switch v-model="family.MANAGER_CHANGE.is_enabled" />
+      </div>
     </div>
   </section>
 </template>
@@ -147,6 +171,9 @@ const emit = defineEmits<{
 }
 
 .afc-row__label {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
   font-size: var(--text-label);
   color: var(--text-primary);
 }
@@ -158,6 +185,13 @@ const emit = defineEmits<{
 .afc-row__unit {
   font-size: var(--text-label);
   color: var(--text-secondary);
+}
+
+/* 事件行与上面三条阈值行之间加一道分隔：它没有输入框，靠留白区分语义（不是靠颜色） */
+.afc-row--event {
+  padding-top: var(--space-2);
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--border-light);
 }
 
 /* 计数徽标（SectionHeader #badge）：中性底 + 等宽数字，不做语义染色——

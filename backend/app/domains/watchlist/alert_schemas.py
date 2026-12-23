@@ -149,3 +149,37 @@ class AlertBatchRequest(BaseModel):
     """
 
     operations: List[AlertBatchOperation] = Field(..., min_length=1, max_length=64)
+
+
+# ── 事件提醒（#3982：基金经理变更）──
+#
+# 与阈值类规则分表分端点：事件**没有阈值也没有窗口**，塞进 `threshold_value` 只会让
+# 「阈值这一列真的有业务含义」这个前提失效（见 `services/alerts/events.py`）。
+
+EventType = Literal['MANAGER_CHANGE']
+
+
+class AlertEventSettingsItem(BaseModel):
+    """家庭事件默认开关的一项（按事件类型）。"""
+
+    event_type: EventType
+    is_enabled: bool = Field(False, description='该事件是否默认对全部已关注标的生效')
+
+
+class AlertEventSettingsUpdate(BaseModel):
+    items: List[AlertEventSettingsItem] = Field(..., min_length=1, description='要更新的事件类型')
+
+
+class AlertEventTargetUpdate(BaseModel):
+    """逐标的的事件订阅（速览抽屉里那个开关）。
+
+    业务键四段与 `FamilyAlertCreate` 同形；`asset_type` **允许 manager**
+    ——「跟的是经理本人」正是事件提醒的目标场景，它不需要报价。
+    """
+
+    symbol: str = Field(..., min_length=1, description='标准化代码（经理为 MGR_<mgr_code>）')
+    market: str = Field('', description='市场命名空间（无市场实体给空串）')
+    venue: str = Field('', description='EXCHANGE(场内) / OTC(场外)（无实体给空串）')
+    asset_type: Optional[str] = Field(None, description='资产类型（小写；服务层归一）')
+    event_type: EventType = 'MANAGER_CHANGE'
+    is_active: bool = Field(True, description='是否启用（覆盖家庭默认）')
