@@ -96,6 +96,12 @@ CALIBER_VERSION = 'v1'
 MIN_TIER_SHARE = 60.0
 #: 微盘档纯度：1000 外持仓里「2000 外」占多少才算真微盘
 MIN_MICRO_PURITY = 50.0
+#: **建议档**的累计占比门槛。与 `MIN_TIER_SHARE`（判档门槛 60%）是**两个不同的东西**：
+#: - 60% = 「证据够强，可以直接判」，达不到就不出档（诚实降级）；
+#: - 50% = 「累计过半，最可能的那个档」，永远给得出来，带置信度供用户确认。
+#: 用 50% 而不是「取各层最大值」：`cum_large` ⊂ `cum_mid` ⊂ `cum_small` 是嵌套的，
+#: 取最大值恒等于 `cum_small`，会一律建议「小盘」——那不是一个判据，是一个 bug。
+SUGGEST_MIN_SHARE = 50.0
 #: A 股仓位占净值的最低要求；不足则不出档位（QDII / 全球基金）
 MIN_A_SHARE = 60.0
 #: 未收录 A 股代码占 A 股仓位的上限；超出则该期不出档位
@@ -125,6 +131,12 @@ class CapTierResult:
     unmatched_pct: float = 0.0
     #: 港股 / 海外等非 A 股仓位占净值比
     non_a_pct: float = 0.0
+    #: **建议档**（累计占比过半的那个档）：`tier` 为 None 时它仍然有值，供用户确认
+    inferred: Optional[str] = None
+    #: 建议档的置信度 = 该档的累计含权占比（%）；与 `MIN_TIER_SHARE` 比较可知证据强弱
+    confidence: Optional[float] = None
+    #: 是否达到判档门槛（60%）。False 但 `inferred` 有值 = 「最可能是它，但证据偏弱」
+    threshold_met: bool = False
     reason: Optional[str] = None
     basis: str = BASIS_LATEST_MEMBERSHIP
     caliber: str = CALIBER_VERSION
@@ -265,6 +277,27 @@ def _pick_tier(pct: Mapping[str, float]) -> Tuple[Optional[str], Optional[float]
     return None, None, '无单一档位占优（混合持仓）'
 
 
+def _suggest(pct: Mapping[str, float]) -> Tuple[Optional[str], Optional[float]]:
+    """建议档：累计占比**过半**的最深那一档，返回 `(tier, 累计占比)`。
+
+    为什么需要它：判档门槛（60%）达不到时，旧实现只回 `None` —— 而算法其实知道
+    「最接近哪个档」。把这份信息丢掉，用户看到的是一个洞；给出来，他就能点头或摇头。
+    """
+    cum_large = pct[LAYER_LARGE]
+    cum_mid = cum_large + pct[LAYER_MID]
+    cum_small = cum_mid + pct[LAYER_SMALL]
+    if cum_large >= SUGGEST_MIN_SHARE:
+        return TIER_LARGE, cum_large
+    if cum_mid >= SUGGEST_MIN_SHARE:
+        return TIER_MID, cum_mid
+    if cum_small >= SUGGEST_MIN_SHARE:
+        return TIER_SMALL, cum_small
+    # 前 1800 名不足一半 ⇒ 过半仓位在 1000 外。再按纯度分微盘/小盘（与判档同判据）
+    out_1000 = 100.0 - cum_small
+    purity = pct[LAYER_MICRO_OUT] / out_1000 * 100 if out_1000 > 0 else 0.0
+    return (TIER_MICRO if purity >= MIN_MICRO_PURITY else TIER_SMALL), out_1000
+
+
 def classify_cap_tier(
     holdings: Iterable[Tuple[str, Optional[float]]],
     membership: Mapping[str, str],
@@ -304,8 +337,12 @@ def classify_cap_tier(
         return _reject(BASIS_UNMATCHED_TOO_HIGH)
 
     tier, micro_purity, reason = _pick_tier(pct)
+    inferred, confidence = _suggest(pct)
     return CapTierResult(
         tier=tier,
+        inferred=inferred,
+        confidence=confidence,
+        threshold_met=tier is not None,
         shares=pct,
         micro_purity=micro_purity,
         a_share_pct=a_pct,

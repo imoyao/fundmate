@@ -194,6 +194,44 @@ def test_threshold_constants_are_documented_values():
     assert MIN_A_SHARE == 60.0
 
 
+def test_suggests_tier_below_threshold():
+    """达不到 60% 判档门槛时仍给出**建议档 + 置信度**（黄飙真实形态）。
+
+    真实数据：large 6.42 / mid 12.57 / small 40.49 / 1000 外 40.52 ⇒ cum_small = 59.48%，
+    差 0.52 个点够不到 60%。旧实现只回 None，用户看到的是一个洞；现在给
+    「建议小盘，置信度 59.48%，证据偏弱」，他才能点头或摇头。
+    """
+    codes = list(_A_CODES)
+    membership = {
+        **{c: LAYER_LARGE for c in codes[0:1]},      # 6.42%
+        **{c: LAYER_MID for c in codes[1:3]},        # 12.57%
+        **{c: LAYER_SMALL for c in codes[3:7]},      # 40.49%
+    }
+    # 用权重直接造比例：large 6.42 / mid 12.57 / small 40.49 / 其余 40.52
+    holdings = (
+        [(codes[0], 6.42)]
+        + [(codes[1], 6.285), (codes[2], 6.285)]
+        + [(c, 10.1225) for c in codes[3:7]]
+        + [(c, 10.13) for c in codes[20:24]]
+    )
+    r = _tier(holdings, membership)
+    assert r.tier is None, '没到 60%，不许判档'
+    assert r.threshold_met is False
+    assert r.inferred == TIER_SMALL
+    assert r.confidence == pytest.approx(59.5, abs=0.3)
+
+
+def test_suggestion_ignores_purity_for_micro():
+    """过半仓位在 1000 外、但主要是中证2000 内 ⇒ 建议小盘（不是微盘）。
+
+    与判档用同一套纯度判据，避免「建议档」和「判档」两套逻辑给出矛盾答案。
+    """
+    codes = list(_A_CODES)
+    membership = {c: LAYER_MICRO2000 for c in codes[:14]}
+    r = _tier([(c, 5.0) for c in codes[:14]], membership)
+    assert r.inferred == TIER_SMALL
+
+
 class _FakeQuery:
     def __init__(self, rows):
         self._rows = rows

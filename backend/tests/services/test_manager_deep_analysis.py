@@ -14,6 +14,8 @@
 
 from datetime import date, timedelta
 
+import pytest
+
 from app.domains.funds.models import (
     DailyWorth,
     Fund,
@@ -25,6 +27,7 @@ from app.domains.funds.models import (
 )
 from app.domains.indices.models import IndexConstituent, IndexDaily
 from app.domains.securities.models import Security
+from app.domains.users.models import ManagerCapTierOverride
 from app.services.manager import manager_deep_analysis as svc
 
 MGR = 'a1b2c3d4e5f6'
@@ -246,3 +249,115 @@ class TestCapTierBlock:
         payload = svc.build_manager_deep_analysis(db, MGR)
         assert payload['cap_tier']['available'] is False
         assert payload['cap_tier']['reason']
+
+
+class TestTierOverride:
+    """市值档的人工认定（S3.5）：允许与数据冲突，但必须分开呈现、进指纹。"""
+
+    def _seed(self, db):
+        _seed_manager(db)
+        _seed_navs(db, FUND_A, 60)
+        codes = [f'{600000 + i}' for i in range(10)]
+        for code in codes:
+            db.add(IndexConstituent(index_code='000300', symbol=code))
+            db.add(Security(symbol=f'SH{code}', name='测试股', market='SH', type='stock'))
+            db.add(
+                FundHolding(
+                    fund_code=FUND_A,
+                    report_period='2026Q2',
+                    report_date=date(2026, 6, 30),
+                    holding_basis='top10',
+                    stock_code=code,
+                    ratio=8.0,
+                    source='test',
+                )
+            )
+        db.commit()
+
+    def test_override_becomes_effective_with_user_source(self, db):
+        self._seed(db)
+        payload = svc.build_manager_deep_analysis(
+            db, MGR, tier_override={'tier': 'micro', 'note': '看过中报全量', 'updated_at': '2026-12-23T00:00:00'}
+        )
+        cap = payload['cap_tier']
+        assert cap['tier'] == 'large'  # 数据推定仍然如实保留
+        assert cap['effective'] == 'micro'
+        assert cap['source'] == 'user'
+        assert cap['user_note'] == '看过中报全量'
+
+    def test_conflict_flagged_with_evidence(self, db):
+        """用户与数据冲突必须**明确写出依据**，而不是一句「你的选择可能不对」。
+
+        允许保存是刻意的（我们只有前十大口径），但提示必须指向证据，
+        否则用户无从判断该信谁。
+        """
+        self._seed(db)
+        payload = svc.build_manager_deep_analysis(db, MGR, tier_override={'tier': 'micro', 'updated_at': 'x'})
+        cap = payload['cap_tier']
+        assert cap['conflict'] is True
+        assert 'large' in cap['conflict_note']
+        assert 'micro' in cap['conflict_note']
+
+    def test_no_conflict_when_data_cannot_decide(self, db):
+        """数据判不出来时用户选档是**补信息**，不是冲突——混淆两者会让提示变成噪音。"""
+        _seed_manager(db)
+        _seed_navs(db, FUND_A, 60)  # 无持仓 ⇒ 数据无档
+        payload = svc.build_manager_deep_analysis(db, MGR, tier_override={'tier': 'small', 'updated_at': 'x'})
+        cap = payload['cap_tier']
+        assert cap['source'] == 'user'
+        assert cap['effective'] == 'small'
+        assert cap['conflict'] is False
+
+    def test_override_changes_fingerprint(self, db):
+        """改档位必须让缓存失效。
+
+        档位若不在指纹里，用户改完打开页面还是旧结论——`refresh` 兜底成
+        「返旧值」的同一个坑，换了个入口。
+        """
+        self._seed(db)
+        first = svc.build_manager_deep_analysis(db, MGR)
+        assert first['cached'] is False
+
+        with_override = svc.build_manager_deep_analysis(
+            db, MGR, tier_override={'tier': 'micro', 'updated_at': '2026-12-23T00:00:00'}
+        )
+        assert with_override['cached'] is False, '档位变了却命中缓存 = 静默返旧值'
+        assert db.query(ManagerAnalysisCache).count() == 2
+
+    def test_same_override_hits_cache(self, db):
+        self._seed(db)
+        ov = {'tier': 'micro', 'updated_at': '2026-12-23T00:00:00'}
+        svc.build_manager_deep_analysis(db, MGR, tier_override=ov)
+        again = svc.build_manager_deep_analysis(db, MGR, tier_override=dict(ov))
+        assert again['cached'] is True
+
+
+class TestOverrideService:
+    def test_set_get_clear(self, db):
+        from app.services.manager import manager_cap_tier_override as ov
+
+        assert ov.get_override(db, 1, MGR) is None
+        saved = ov.set_override(db, 1, MGR, 'small', note='依据', suggested_tier='micro')
+        assert saved['tier'] == 'small'
+        assert saved['suggested_tier'] == 'micro'
+        assert ov.get_override(db, 1, MGR)['note'] == '依据'
+        # 家庭隔离：另一个家庭看不到
+        assert ov.get_override(db, 2, MGR) is None
+        assert ov.clear_override(db, 1, MGR) is True
+        assert ov.get_override(db, 1, MGR) is None
+        assert ov.clear_override(db, 1, MGR) is False
+
+    def test_invalid_tier_rejected(self, db):
+        from app.services.manager import manager_cap_tier_override as ov
+
+        with pytest.raises(ValueError):
+            ov.set_override(db, 1, MGR, '小盘')  # 中文不算取值
+
+    def test_set_is_idempotent_upsert(self, db):
+        from app.services.manager import manager_cap_tier_override as ov
+
+        ov.set_override(db, 1, MGR, 'small')
+        ov.set_override(db, 1, MGR, 'micro')
+        rows = db.query(ManagerCapTierOverride).filter(ManagerCapTierOverride.family_id == 1).all()
+        assert len(rows) == 1
+        assert rows[0].tier == 'micro'

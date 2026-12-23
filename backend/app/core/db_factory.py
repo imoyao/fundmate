@@ -556,6 +556,10 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'mcp_flow_preview_tasks': DOMAIN_USER,  # 异步流水预览任务（含 user_id；进度跨请求轮询）
     'family_members': DOMAIN_USER,  # 家庭成员档案（#1173，含 family_id；与 users 登录账号解耦）
     'user_preferences': DOMAIN_USER,  # 用户私有偏好键值（#1337，按 user_id，非 family）
+    # 经理市值档人工认定（2026-12-23 S3.5）：**用户输入的判断**，不是可由上游重建的参考数据，
+    # 故落 user 域、按 family_id 隔离（与 entitlements / watchlist 同口径）。
+    # 不塞进 manager_analysis_cache：那张表按指纹失效，缓存一换用户输入就丢。
+    'manager_cap_tier_overrides': DOMAIN_USER,
     'auth_audit': DOMAIN_USER,  # 身份类事件审计台账（D76 / #2780；Supabase 侧 auth.users 触发器同库写入）
     'ledgers': DOMAIN_USER,
     'portfolios': DOMAIN_USER,

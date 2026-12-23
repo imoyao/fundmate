@@ -17,7 +17,7 @@ from flask import abort, g, jsonify, request
 from app.core import db_factory as db_f  # 短别名：`db_factory.` 会把双会话 with 行顶过 120 → 拆行顶穿视图基线
 from app.core.auth import get_family_id
 from app.core.database import get_db
-from app.core.validation import parse_query
+from app.core.validation import parse_body, parse_query
 from app.domains.products.schemas import (
     AdvisorProfileRequest,
     FundRiskRankingRequest,
@@ -25,6 +25,7 @@ from app.domains.products.schemas import (
     IndexEtfCompareRequest,
     IndexProfileRequest,
     IndustryProfileRequest,
+    ManagerCapTierOverrideRequest,
     ManagerDeepAnalysisRequest,
     ManagerProfileRequest,
     ManagerScoreRequest,
@@ -52,6 +53,15 @@ from app.services.fund_risk_ranking import (
 )
 from app.services.index_metrics import build_index_returns, build_index_weights
 from app.services.index_profile import build_index_profile
+from app.services.manager.manager_cap_tier_override import (
+    clear_override as clear_cap_tier_override,
+)
+from app.services.manager.manager_cap_tier_override import (
+    get_override as get_cap_tier_override,
+)
+from app.services.manager.manager_cap_tier_override import (
+    set_override as set_cap_tier_override,
+)
 from app.services.manager.manager_deep_analysis import build_manager_deep_analysis
 from app.services.manager.manager_holdings import build_manager_holdings
 from app.services.manager.manager_profile import build_manager_profile
@@ -433,13 +443,75 @@ def manager_deep_analysis():
     error_code=1007（前端据此渲染付费墙，而不是当成错误）。
     """
     query: ManagerDeepAnalysisRequest = parse_query(ManagerDeepAnalysisRequest)
+    family_id = get_family_id()
 
+    # 两个域各自开会话、**不 join**（跨域守卫）：认定在 user 域、分析在 market 域。
+    # 编排放在视图层是刻意的——两个 service 都不该知道对方的存在。
+    with closing(db_f.user_session_factory()()) as user_db:
+        override = get_cap_tier_override(user_db, family_id, query.mgr_code)
     with closing(db_f.market_session_factory()()) as db:
-        data = build_manager_deep_analysis(db, query.mgr_code, refresh=query.refresh)
+        data = build_manager_deep_analysis(db, query.mgr_code, refresh=query.refresh, tier_override=override)
 
     if data is None:
         abort(404, f'基金经理不存在：{query.mgr_code}')
     return jsonify({'data': data, 'message': 'ok'})
+
+
+@bp.post('/manager-cap-tier-override/')
+@require_pro_feature('manager-deep-analysis')
+def manager_cap_tier_override_set():
+    """保存「这位经理属于哪个市值档」的人工认定（S3.5，允许与数据冲突）。
+
+    **允许冲突保存是刻意的**：我们的判据只有前十大口径、本来就不是全知视角，
+    没有资格否决用户。代价靠三件事控制——
+    ① 页面必须标注 `source='user'`（接口必填，前端不能渲染成"看起来一样"）；
+    ② `conflict` / `conflict_note` 明确写出「数据判定 X（依据 Y%），你指定 Z」；
+    ③ `suggested_tier` 留痕：事后能回答「他当时是推翻了我们，还是确认了我们」。
+
+    `suggested_tier` 由服务端从当前分析里取，**不接受客户端传**——传了就不叫留痕了。
+    """
+    body: ManagerCapTierOverrideRequest = parse_body(ManagerCapTierOverrideRequest)
+    family_id = get_family_id()
+    user = getattr(g, 'current_user', None)
+    user_id = getattr(user, 'id', None)
+
+    # 先取一次分析拿到算法建议档（只为了留痕，失败也不挡保存）
+    suggested = None
+    try:
+        with closing(db_f.market_session_factory()()) as market_db:
+            analysis = build_manager_deep_analysis(market_db, body.mgr_code)
+        if analysis:
+            suggested = analysis['cap_tier'].get('inferred')
+    except Exception:  # noqa: BLE001 - 留痕数据取不到不该让「保存用户判断」失败
+        suggested = None
+
+    with closing(db_f.user_session_factory()()) as user_db:
+        try:
+            data = set_cap_tier_override(
+                user_db,
+                family_id,
+                body.mgr_code,
+                body.tier,
+                note=body.note,
+                suggested_tier=suggested,
+                user_id=user_id,
+            )
+        except ValueError as e:
+            abort(400, str(e))
+
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+@bp.delete('/manager-cap-tier-override/')
+@require_pro_feature('manager-deep-analysis')
+def manager_cap_tier_override_clear():
+    """撤销人工认定，回到纯数据推定。返回 `deleted` 表示是否本当真有行被删。"""
+    query: ManagerProfileRequest = parse_query(ManagerProfileRequest)
+
+    with closing(db_f.user_session_factory()()) as user_db:
+        deleted = clear_cap_tier_override(user_db, get_family_id(), query.mgr_code)
+
+    return jsonify({'data': {'deleted': deleted}, 'message': 'ok'})
 
 
 @bp.get('/advisor-profile/')

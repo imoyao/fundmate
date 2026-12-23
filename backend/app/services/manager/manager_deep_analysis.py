@@ -93,6 +93,9 @@ class AnalysisInputs:
     window_end: date
     #: 各数据源最新日期（code → ISO 日期）；缺源为 None
     marks: Dict[str, Optional[str]]
+    #: 用户对市值档的人工认定 `(tier, updated_at_iso)`；无认定为 None。
+    #: **必须进指纹**：档位参与结论层，改了不重算就是拿旧档位冒充新档位。
+    tier_override: Optional[Tuple[str, Optional[str]]] = None
 
 
 def _sha(payload: Any) -> str:
@@ -113,6 +116,7 @@ def build_fingerprint(inputs: AnalysisInputs) -> str:
             'subject': inputs.subject_fund_code,
             'window': [inputs.window_start.isoformat(), inputs.window_end.isoformat()],
             'marks': inputs.marks,
+            'tier_override': list(inputs.tier_override) if inputs.tier_override else None,
         }
     )
 
@@ -205,7 +209,7 @@ def _latest_mark(db: Session, table: str, code: str, code_column) -> Optional[st
     return value.isoformat() if hasattr(value, 'isoformat') else str(value)[:10]
 
 
-def _collect_inputs(db: Session, manager: Manager) -> AnalysisInputs:
+def _collect_inputs(db: Session, manager: Manager, tier_override: Optional[Dict[str, Any]] = None) -> AnalysisInputs:
     fund_codes = _manager_fund_codes(db, manager)
     window_end = date.today()
     window_start = date(window_end.year - WINDOW_YEARS, window_end.month, window_end.day)
@@ -214,27 +218,80 @@ def _collect_inputs(db: Session, manager: Manager) -> AnalysisInputs:
     for code in FACTOR_INDEX_CODES:
         marks[code] = _latest_mark(db, 'index_daily', code, None)
     marks[subject or ''] = _latest_mark(db, 'daily_worth', subject, None) if subject else None
+    override_pair = (tier_override['tier'], tier_override.get('updated_at')) if tier_override else None
     return AnalysisInputs(
         mgr_code=manager.mgr_code,
         subject_fund_code=subject,
         window_start=window_start,
         window_end=window_end,
         marks=marks,
+        tier_override=override_pair,
     )
 
 
 # ── 四块计算 ──
 
 
-def _cap_tier_block(db: Session, subject: Optional[str], is_representative: bool) -> Dict[str, Any]:
+def _cap_tier_block(
+    db: Session,
+    subject: Optional[str],
+    is_representative: bool,
+    override: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """市值档：数据推定 + 用户认定，**两者分开呈现、永不合并**。
+
+    `source` 是必填语义：用户看到「小盘」时必须知道这是**算出来的**还是**用户指定的**
+    ——否则结论层的档位就变成了一个没有出处的数字（本项目被这条坑过多次）。
+    """
+    # 无持仓披露时**仍然应用用户认定**：数据缺失恰恰是这个功能存在的理由，
+    # 在这里 return 掉等于把用户唯一的补救手段也一起丢了。
     if not subject:
         return {'available': False, 'reason': '无可分析的在管基金'}
     result = build_fund_cap_tier(db, subject)
     if result is None:
-        return {'available': False, 'reason': '该基金无持仓披露，无法判定市值档'}
+        user_tier = override['tier'] if override else None
+        return {
+            'available': user_tier is not None,
+            'tier': None,
+            'inferred': None,
+            'confidence': None,
+            'threshold_met': False,
+            'effective': user_tier,
+            'source': 'user' if user_tier else 'unspecified',
+            'conflict': False,
+            'conflict_note': None,
+            'user_note': override.get('note') if override else None,
+            'override_updated_at': override.get('updated_at') if override else None,
+            'reason': '该基金无持仓披露，无法判定市值档' + ('（当前档位由用户指定）' if user_tier else ''),
+        }
+    inferred = result.inferred
+    user_tier = override['tier'] if override else None
+    # 冲突判定只看「数据给出了档」的情况：数据判不出来时的改选是**补信息**，不是冲突
+    conflict = bool(user_tier and result.tier and user_tier != result.tier)
+    effective = user_tier or result.tier
+    if user_tier:
+        source = 'user'
+    elif result.tier:
+        source = 'data'
+    else:
+        source = 'unspecified'
+    conflict_note = None
+    if conflict:
+        conflict_note = (
+            f'数据判定为「{result.tier}」（前十大含权累计 {result.confidence:.2f}%），你指定为「{user_tier}」'
+        )
     return {
-        'available': result.tier is not None,
+        'available': effective is not None,
         'tier': result.tier,
+        'inferred': inferred,
+        'confidence': None if result.confidence is None else round(result.confidence, 2),
+        'threshold_met': result.threshold_met,
+        'effective': effective,
+        'source': source,
+        'conflict': conflict,
+        'conflict_note': conflict_note,
+        'user_note': override.get('note') if override else None,
+        'override_updated_at': override.get('updated_at') if override else None,
         'shares': {k: round(v, 2) for k, v in result.shares.items()},
         'micro_purity': None if result.micro_purity is None else round(result.micro_purity, 2),
         'a_share_pct': round(result.a_share_pct, 2),
@@ -371,7 +428,13 @@ def _drawdown_block(points: Sequence[Tuple[date, Any]]) -> Dict[str, Any]:
 MAX_CORR_FUNDS = 20
 
 
-def _assemble(db: Session, manager: Manager, inputs: AnalysisInputs, representative: bool) -> Dict[str, Any]:
+def _assemble(
+    db: Session,
+    manager: Manager,
+    inputs: AnalysisInputs,
+    representative: bool,
+    override: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     window_start = inputs.window_start
     fund_returns: Dict[date, float] = {}
     dropped = 0
@@ -406,7 +469,7 @@ def _assemble(db: Session, manager: Manager, inputs: AnalysisInputs, representat
             'fund_name': fund_name,
             'is_representative': representative,
         },
-        'cap_tier': _cap_tier_block(db, inputs.subject_fund_code, representative),
+        'cap_tier': _cap_tier_block(db, inputs.subject_fund_code, representative, override),
         'attribution': _attribution_block(fund_returns, factor_returns, dropped),
         'quadrants': _quadrant_block(fund_returns, factor_returns),
         'correlation': _correlation_block(db, fund_codes, corr_since),
@@ -420,16 +483,25 @@ def _assemble(db: Session, manager: Manager, inputs: AnalysisInputs, representat
     }
 
 
-def build_manager_deep_analysis(db: Session, mgr_code: str, refresh: bool = False) -> Optional[Dict[str, Any]]:
+def build_manager_deep_analysis(
+    db: Session,
+    mgr_code: str,
+    refresh: bool = False,
+    tier_override: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
     """经理深度分析聚合（带指纹缓存）。经理不存在返回 `None`（由视图转 404）。
 
     `refresh=True` 跳过读缓存但仍写缓存——刷新不该只换来「同样的旧值」。
+
+    `tier_override` 是**视图层从 user 域读出**的用户认定（本服务不碰 user 域，见模块
+    docstring）。它进指纹：用户改了档位，那份按旧档位算出的结论必须失效，否则页面
+    会继续展示旧档位下的结论，而用户以为自己已经改过了。
     """
     manager = _resolve_manager(db, mgr_code)
     if manager is None:
         return None
 
-    inputs = _collect_inputs(db, manager)
+    inputs = _collect_inputs(db, manager, tier_override)
     fingerprint = build_fingerprint(inputs)
 
     if not refresh:
@@ -446,7 +518,7 @@ def build_manager_deep_analysis(db: Session, mgr_code: str, refresh: bool = Fals
 
     candidate = select_representative_candidate(db, manager.id)
     is_representative = bool(candidate and candidate.get('fund_code') == inputs.subject_fund_code)
-    payload = _assemble(db, manager, inputs, is_representative)
+    payload = _assemble(db, manager, inputs, is_representative, tier_override)
     payload['cached'] = False
 
     # 同指纹重算（`refresh=True` 的路径）必须**更新**既有行，不能 add。
