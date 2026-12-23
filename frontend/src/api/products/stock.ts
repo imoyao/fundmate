@@ -53,3 +53,80 @@ export function getStockProfile(params: { symbol: string; market?: string }) {
     { params }
   );
 }
+
+/** 财报红旗档位（与组合结构清单同一套四档词表） */
+export type FinancialFlagLevel = "alert" | "watch" | "ok" | "unknown";
+
+/** 单条财报红旗（#1946）：只给事实与阈值，不给评级 */
+export interface StockFinancialFlagItem {
+  key: string;
+  title: string;
+  level: FinancialFlagLevel;
+  level_label: string;
+  value_text: string | null;
+  threshold_text: string | null;
+  detail: string | null;
+  reason: string | null;
+  report_date: string | null;
+}
+
+/** 关键指标单项（缺数 value=null + available=false，不补 0） */
+export interface StockFinancialMetric {
+  key: string;
+  label: string;
+  value: number | null;
+  unit: string;
+  report_date: string | null;
+  available: boolean;
+}
+
+/** 单只票的财报红旗清单 */
+export interface StockFinancialFlags {
+  available: boolean;
+  reason: string | null;
+  as_of: string | null;
+  latest_report_name?: string | null;
+  items: StockFinancialFlagItem[];
+  counts: { alert: number; watch: number; ok: number; unknown: number };
+  key_metrics: Record<string, StockFinancialMetric>;
+  caveats: string[];
+  disclaimer: string;
+}
+
+/** `/api/stocks/financials/` 的单只票结果 */
+export interface StockFinancialItem {
+  secucode: string;
+  display_symbol: string;
+  available: boolean;
+  reason: string | null;
+  as_of: string | null;
+  latest_report_name: string | null;
+  flags: StockFinancialFlags;
+  source: string;
+  disclaimer: string;
+}
+
+export interface StockFinancialsResult {
+  items: StockFinancialItem[];
+  source: string;
+  disclaimer: string;
+  count: number;
+  requested: number;
+  truncated: boolean;
+  degraded: boolean;
+  warning: string | null;
+}
+
+/**
+ * 取财报红旗（#1946，东财 datacenter 按需抓、不落库）。
+ *
+ * `codes` 省略时由后端按「持仓 ∪ 自选 ∪ 穿透重仓股」取；本页传当前 symbol，
+ * 只问这一只票（用户触达范围之内，不做全市场扫描）。
+ */
+export function getStockFinancials(params?: { codes?: string }) {
+  return http.request<ApiResponse<StockFinancialsResult>>(
+    "get",
+    "/api/stocks/financials/",
+    { params }
+  );
+}

@@ -10,6 +10,7 @@ from flask import jsonify, request
 
 from app.core.auth import get_family_id
 from app.core.database import get_db
+from app.services.stock_financial_service import get_stock_financials
 from app.services.stock_valuation_service import get_stock_valuations
 
 bp = APIBlueprint('stocks', __name__, url_prefix='/api/stocks')
@@ -26,6 +27,22 @@ def get_stock_valuation():
     try:
         with get_db() as db:
             data = get_stock_valuations(db, get_family_id(), request.args.get('codes'))
+    except ValueError as exc:
+        return jsonify({'data': {}, 'message': str(exc), 'error_code': 1001}), 400
+    return jsonify({'data': data, 'message': 'ok'})
+
+
+@bp.get('/financials/')
+def get_stock_financials_view():
+    """上市公司财报红旗与关键指标（#1946，东财 datacenter 按需抓、不落库）。
+
+    ``?codes=600519.SH,000858.SZ`` 显式指定；省略则取用户触达范围
+    （持仓 ∪ 自选 ∪ 穿透重仓股）。每只票一份红旗清单（6 类事实异常 + 关键指标），
+    缺数记「数据不足」不当作合格；全部取不到时 ``degraded=true``，不冒充「没有红旗」。
+    """
+    try:
+        with get_db() as db:
+            data = get_stock_financials(db, get_family_id(), request.args.get('codes'))
     except ValueError as exc:
         return jsonify({'data': {}, 'message': str(exc), 'error_code': 1001}), 400
     return jsonify({'data': data, 'message': 'ok'})
