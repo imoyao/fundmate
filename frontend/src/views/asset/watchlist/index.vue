@@ -46,9 +46,8 @@
           @open-checkup="router.push('/asset/fund-checkup')"
           @open-alert-center="router.push('/asset/alert-center')"
           @open-quick-entry="emitter.emit('open-quick-entry')"
+          @sync-applied="actions.onCatalogChanged"
         />
-
-        <WatchlistSyncEntry @applied="actions.onCatalogChanged" />
 
         <WatchlistFilterBar
           :groups="groups"
@@ -145,7 +144,6 @@ import RealtimeWarningBanner from "@/components/RealtimeWarningBanner/index.vue"
 import WatchlistFilterBar from "@/views/asset/watchlist/WatchlistFilterBar.vue";
 import WatchlistSummaryBar from "@/views/asset/watchlist/WatchlistSummaryBar.vue";
 import WatchlistHeadPrimary from "@/views/asset/watchlist/components/WatchlistHeadPrimary.vue";
-import WatchlistSyncEntry from "@/views/asset/watchlist/components/WatchlistSyncEntry.vue";
 import IndexMarketBar from "@/views/asset/watchlist/components/IndexMarketBar.vue";
 import WatchlistMarketBridge from "@/views/asset/watchlist/components/WatchlistMarketBridge.vue";
 import WatchlistFundFlowCard from "@/views/asset/watchlist/components/WatchlistFundFlowCard.vue";
