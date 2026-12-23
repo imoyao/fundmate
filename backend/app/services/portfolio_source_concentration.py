@@ -31,6 +31,7 @@ from app.services.analytics.rebalance_reference_rules import (
     weight_level,
 )
 from app.services.holding_overlap import merge_fund_positions
+from app.services.portfolio_structure_checklist import build_structure_checklist
 from app.services.position_aggregation import get_fund_aggregation
 
 MANAGER_RED_PCT = 40.0
@@ -318,6 +319,29 @@ def _load_manager_pairs(db: Session, meta: Mapping[str, Mapping[str, Any]]) -> D
     return result
 
 
+def _structure_checklist(
+    result: Mapping[str, Any], *, as_of: str, available: bool, reason: Optional[str]
+) -> Dict[str, Any]:
+    """结构清单（#1943 P1）：把四块事实汇总成红黄绿阈值诊断表（纯汇总，不新增取数）。
+
+    阈值与事实块同源（都从本模块的常量传入，不在清单里另存一份）。
+    """
+    return build_structure_checklist(
+        manager_block=result.get('manager_concentration') or {},
+        company_block=result.get('company_concentration') or {},
+        weight_block=result.get('fund_weight_concentration') or {},
+        equity_block=result.get('equity_exposure') or {},
+        manager_red_pct=MANAGER_RED_PCT,
+        manager_yellow_pct=MANAGER_YELLOW_PCT,
+        company_red_pct=COMPANY_RED_PCT,
+        company_yellow_pct=COMPANY_YELLOW_PCT,
+        min_funds=MIN_FUNDS_IN_GROUP,
+        as_of=as_of,
+        available=available,
+        reason=reason,
+    )
+
+
 def _empty_blocks(result: Dict[str, Any], *, as_of: str, reason: str) -> Dict[str, Any]:
     result['manager_concentration'] = _concentration_block(
         [],
@@ -339,6 +363,7 @@ def _empty_blocks(result: Dict[str, Any], *, as_of: str, reason: str) -> Dict[st
     )
     result['fund_weight_concentration'] = _fund_weight_block({'available': False, 'reason': reason}, as_of=as_of)
     result['equity_exposure'] = _equity_exposure_block({'available': False, 'reason': reason}, as_of=as_of)
+    result['structure_checklist'] = _structure_checklist(result, as_of=as_of, available=False, reason=reason)
     return result
 
 
@@ -482,6 +507,7 @@ def build_portfolio_source_concentration(
         fund_weight_concentration(fund_rows, total_cents), as_of=as_of
     )
     result['equity_exposure'] = _equity_exposure_block(equity_exposure(fund_rows, total_cents), as_of=as_of)
+    result['structure_checklist'] = _structure_checklist(result, as_of=as_of, available=True, reason=None)
     return result
 
 

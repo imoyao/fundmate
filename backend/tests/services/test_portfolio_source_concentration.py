@@ -255,3 +255,43 @@ def test_source_concentration_integration_reads_equity_position(db, make_positio
     assert equity['equity_pct'] == 46.0
     assert equity['coverage_pct'] == 100.0
     assert equity['missing_count'] == 0
+
+
+# ── #1943 P1 结构清单（四块事实汇总成红黄绿阈值诊断表）────────────────────
+
+
+def test_structure_checklist_integration_red_and_unknown(db, make_position):
+    _seed_three_funds(db, make_position)
+    result = build_portfolio_source_concentration(db, family_id=1)
+    checklist = result['structure_checklist']
+    assert checklist['available'] is True
+    assert [i['key'] for i in checklist['items']] == [
+        'manager_concentration',
+        'company_concentration',
+        'fund_weight',
+        'equity_exposure',
+    ]
+    # 经理甲两只合计 50% → 红；管理人 100% → 红；Top1 50% → 偏高（alert）
+    by_key = {i['key']: i for i in checklist['items']}
+    assert by_key['manager_concentration']['level'] == 'alert'
+    assert by_key['manager_concentration']['value_pct'] == 50.0
+    assert by_key['company_concentration']['level'] == 'alert'
+    assert by_key['fund_weight']['level'] == 'alert'
+    # 夹具没写 equity_position → 数据不足，不当作合格
+    assert by_key['equity_exposure']['level'] == 'unknown'
+    assert checklist['counts'] == {'alert': 3, 'watch': 0, 'ok': 0, 'unknown': 1}
+    assert checklist['disclaimer'] == '客观参考，非投资建议'
+    # 清单里不出现总分 / 评级字段
+    assert 'score' not in checklist and 'grade' not in checklist
+
+
+def test_structure_checklist_degraded_marks_all_unknown(db, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError('db down')
+
+    monkeypatch.setattr('app.services.portfolio_source_concentration.get_fund_aggregation', boom)
+    result = build_portfolio_source_concentration(db, family_id=1)
+    checklist = result['structure_checklist']
+    assert checklist['available'] is False
+    assert all(i['level'] == 'unknown' for i in checklist['items'])
+    assert checklist['counts']['ok'] == 0
