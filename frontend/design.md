@@ -965,9 +965,8 @@ EP 表格滚动条为覆盖式（`.el-scrollbar__bar`），默认 thumb 冷灰�
 
 - **文案居中**（水平 + 垂直），有动作链接时链接落在文案下方——`space-between` 把一句话顶在左上角会被读成「渲染坏了」（用户 2026-12-23 走查原话）；
 - **高度按内容收**，`min-height` 取 **96px**（≈两行文案 + 一个链接），不留一大片空白；
-- **「还在取数」与「确实没有」用两套语义色区分**（待取数用 `--text-tertiary-ink`），文案不得把 pending 说成「暂无数据」。
-
-现成实现：`frontend/src/views/product/components/mgrSection/MgrSectionGate.vue`（同一区块的两栏共用一个组件，禁止各栏自写一套）。
+- **「还在取数」用骨架占位 + 一句话，不用纯文案**：骨架（`@include sk.wave-bar`，尺寸按真实内容排）负责把版面占到位，避免出图时跳一次；一句话（「正在向上游取数，首次加载约需 10~15 秒」）负责解释为什么慢——十几秒的纯扫光会被读成假死。**「确实没有」才用空态文案**，两者不要混成一个样式。
+- 现成实现：单栏空态/未连接 → `MgrSectionGate.vue`；首访整块加载 → `ManagerScoreBusy.vue` + `ManagerScoreSkeleton.vue`（同一区块禁止各栏自写一套）。
 
 ### [新增] Filter & Selection（筛选与过滤）
 
