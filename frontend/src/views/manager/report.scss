@@ -1,0 +1,215 @@
+.rpt {
+  max-width: 1120px;
+  padding: var(--space-8) var(--space-6) var(--space-10);
+  margin: 0 auto;
+}
+
+.rpt__mast {
+  display: grid;
+  gap: var(--space-3);
+  padding-bottom: var(--space-6);
+  border-bottom: 1px solid var(--border-light);
+}
+
+.rpt__eyebrow {
+  margin: 0;
+  font-size: var(--text-label);
+  font-weight: 500;
+  color: var(--brand-700);
+  letter-spacing: 0.14em;
+}
+
+.rpt__h1 {
+  margin: 0;
+  font-size: var(--text-display-lg);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+
+.rpt__sub,
+.rpt__meta {
+  margin: 0;
+  font-size: var(--text-small);
+  color: var(--text-secondary);
+}
+
+.rpt__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  color: var(--text-tertiary-ink);
+}
+
+.rpt__meta b {
+  font-family: var(--font-number);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.rpt__toc {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  gap: var(--space-5);
+  padding: var(--space-3) 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  background: var(--bg-page);
+  border-bottom: 1px solid var(--border-light);
+}
+
+.rpt__toc a {
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+
+.rpt__toc a:hover,
+.rpt__toc a:focus-visible {
+  color: var(--brand-700);
+  outline: none;
+  border-color: var(--brand-700);
+}
+
+.rpt__sec {
+  padding: var(--space-8) 0 var(--space-4);
+  border-bottom: 1px solid var(--border-light);
+}
+
+.rpt__tag {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-label);
+  font-weight: 500;
+  color: var(--text-tertiary-ink);
+  letter-spacing: 0.1em;
+}
+
+.rpt__h2 {
+  max-width: 46em;
+  margin: 0 0 var(--space-5);
+  font-size: var(--text-title);
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--text-primary);
+  text-wrap: balance;
+}
+
+.rpt__kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+
+.rpt__rules {
+  padding: 0;
+  margin: 0 0 var(--space-4);
+  list-style: none;
+}
+
+.rpt__rules li {
+  display: grid;
+  grid-template-columns: 6.5em 1fr;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.rpt__rule-label {
+  font-size: var(--text-small);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.rpt__rule-obs {
+  font-family: var(--font-number);
+  font-size: var(--text-small);
+  color: var(--text-secondary);
+}
+
+.rpt__rule-crit {
+  grid-column: 2;
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+.rpt__rules li.is-pass .rpt__rule-obs {
+  color: var(--color-rise-ink);
+}
+
+.rpt__rules li.is-miss .rpt__rule-obs {
+  color: var(--color-fall-ink);
+}
+
+.rpt__rules li.is-na .rpt__rule-obs {
+  color: var(--text-tertiary-ink);
+}
+
+.rpt__cap,
+.rpt__note {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-label);
+  line-height: 1.7;
+  color: var(--text-tertiary-ink);
+}
+
+.rpt__gap {
+  margin-top: var(--space-3);
+}
+
+.rpt__flag {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  margin-left: var(--space-2);
+  font-size: var(--text-label);
+  color: var(--brand-700);
+  background: var(--brand-100);
+  border-radius: var(--radius-xs);
+}
+
+.rpt__quad {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.rpt__quad-cell {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-3);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+}
+
+.rpt__quad-label {
+  font-size: var(--text-label);
+  color: var(--text-secondary);
+}
+
+.rpt__quad-value {
+  font-family: var(--font-number);
+  font-size: var(--text-num-strong);
+  font-weight: 500;
+}
+
+.rpt__quad-meta {
+  font-size: var(--text-label);
+  color: var(--text-tertiary-ink);
+}
+
+.rpt__state {
+  padding: var(--space-10) 0;
+  font-size: var(--text-body);
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+@media (width <= 860px) {
+  .rpt__kpis,
+  .rpt__quad {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

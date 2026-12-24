@@ -13,6 +13,7 @@ export * from "./products/indices";
 export * from "./products/stock";
 export * from "./products/manager";
 export * from "./products/managerDeep";
+export * from "./products/managerReport";
 export * from "./products/managerCompare";
 export * from "./products/managerTenure";
 export * from "./products/trend";
