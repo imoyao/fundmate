@@ -189,6 +189,13 @@ class WatchlistItemOut(BaseModel):
         None,
         description='现任经理任期年化（%，两点净值口径；共管取最早任期起点，覆盖不足365天为 None）；列设置默认隐藏可选（#4024）',
     )
+    # 个股估值（#4035）：Wind 股票域每日落库，仅 stock 行命中 stock_valuations 最新交易日时有值；
+    # PE/PB 为当前值，percentile 为近 5 年历史分位（0-100，越大越贵）；亏损股负 PE 等超界值由适配器丢弃为 None。
+    stock_pe: Optional[float] = Field(None, description='PE(TTM) 当前值（Wind 股票域，#4035）')
+    stock_pb: Optional[float] = Field(None, description='PB(LF) 当前值（Wind 股票域，#4035）')
+    stock_pe_percentile: Optional[float] = Field(None, description='PE 近 5 年历史分位（0-100，越大越贵；#4035）')
+    stock_pb_percentile: Optional[float] = Field(None, description='PB 近 5 年历史分位（0-100，越大越贵；#4035）')
+    stock_valuation_date: Optional[str] = Field(None, description='个股估值交易日 YYYY-MM-DD（最新一行；#4035）')
     fund_scale: Optional[float] = Field(None, description='基金规模（亿元，funds.scale）')
     fund_company: Optional[str] = Field(None, description='基金公司简称（funds → fund_companies.name）')
     fund_morningstar_rating: Optional[int] = Field(

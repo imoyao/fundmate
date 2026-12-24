@@ -219,7 +219,8 @@ describe("Phase 2a 卡槽落地（#4024 拍板）", () => {
       "fund_peer_rank",
       "bond_put_price",
       "manager_style",
-      "fund_manager_tenure_return"
+      "fund_manager_tenure_return",
+      "stock_valuation"
     ]) {
       expect(reservedKeys).not.toContain(removed);
     }
@@ -248,5 +249,28 @@ describe("Phase 2b 剩余卡槽落地（#4024 拍板）", () => {
   it("manager / fund 模板 reserved 已清空（两卡槽均落地）", () => {
     expect(CATEGORY_VIEW_TEMPLATES.manager.reserved ?? []).toEqual([]);
     expect(CATEGORY_VIEW_TEMPLATES.fund.reserved ?? []).toEqual([]);
+  });
+});
+
+describe("个股估值落地（#4035）", () => {
+  it("PE/PB 两列为默认隐藏可选项（不进模板、不进排序、归属 stock 分组）", () => {
+    for (const key of ["stock_pe", "stock_pb"]) {
+      const def = byKey.get(key);
+      expect(def, `${key} 应在 columnDefs 中`).toBeTruthy();
+      expect(def?.defaultHidden).toBe(true);
+      expect(def?.hideable).toBe(true);
+      expect(def?.draggable).toBe(true);
+      expect(def?.sortable).toBeFalsy();
+      expect(def?.renderer).toBe("stock");
+      expect(def?.appliesTo).toEqual(["stock"]);
+      const inAnyTemplate = Object.values(CATEGORY_VIEW_TEMPLATES).some(t =>
+        t.columns.includes(key)
+      );
+      expect(inAnyTemplate, `${key} 不应进入默认模板列`).toBe(false);
+    }
+  });
+
+  it("stock 模板 reserved 已清空（stock_valuation 卡槽落地）", () => {
+    expect(CATEGORY_VIEW_TEMPLATES.stock.reserved ?? []).toEqual([]);
   });
 });

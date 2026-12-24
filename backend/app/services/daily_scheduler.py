@@ -129,6 +129,9 @@ ENV_INDUSTRY_PBROE_CRON = 'SCHEDULER_INDUSTRY_PBROE_CRON'
 # --- #1934：以下四个 job 早已注册进编排器与全量执行计划，却从未进本机每日调度 ---
 ENV_INDEX_VALUATION_ENABLED = 'SCHEDULER_INDEX_VALUATION_ENABLED'
 ENV_INDEX_VALUATION_CRON = 'SCHEDULER_INDEX_VALUATION_CRON'
+# #4035：个股估值快照（Wind 股票域，active 持仓 ∪ 自选 A 股）
+ENV_STOCK_VALUATION_ENABLED = 'SCHEDULER_STOCK_VALUATION_ENABLED'
+ENV_STOCK_VALUATION_CRON = 'SCHEDULER_STOCK_VALUATION_CRON'
 ENV_CONVERTIBLE_BOND_ENABLED = 'SCHEDULER_CONVERTIBLE_BOND_ENABLED'
 ENV_CONVERTIBLE_BOND_CRON = 'SCHEDULER_CONVERTIBLE_BOND_CRON'
 ENV_MARKET_ASSET_DAILY_ENABLED = 'SCHEDULER_MARKET_ASSET_DAILY_ENABLED'
@@ -327,6 +330,7 @@ DEFAULT_INDUSTRY_PBROE_CRON = '40 18 * * *'
 # 18:20 指数估值：中证官方收盘后约 1 小时下发，排在 index_daily(18:00) 之后
 # 拉当日日线，再取同日估值，避免拿到「昨日日线 + 今日估值」的错配口径。
 DEFAULT_INDEX_VALUATION_CRON = '20 18 * * *'
+DEFAULT_STOCK_VALUATION_CRON = '45 18 * * mon-fri'  # Wind 问句较慢（23 只约 53s），收盘后工作日跑
 # ETF 数据连接器（工作日收盘后；分红是公告数据、周频足够）
 DEFAULT_ETF_PCF_DAILY_CRON = '30 16 * * mon-fri'
 DEFAULT_INDEX_EARNING_FORECAST_CRON = '0 18 * * sun'  # 周频，预测值不天天变
@@ -642,6 +646,17 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         DEFAULT_INDEX_VALUATION_CRON,
         None,
         '指数估值 PE / 股息率（中证官方；历史分位本期仍不提供；#1397）',
+    ),
+    # 个股估值（#4035）：target_kind='stock' —— 目标池由 resolve_targets() 现取
+    # （active 持仓 ∪ 自选 A 股），job 内再过滤只留 A 股股票并转 Wind 代码；
+    # Wind 股票域按需取 PE/PB + 近 5 年分位，落 stock_valuations 供自选 stock 品类视图读。
+    (
+        'stock_valuation',
+        ENV_STOCK_VALUATION_ENABLED,
+        ENV_STOCK_VALUATION_CRON,
+        DEFAULT_STOCK_VALUATION_CRON,
+        'stock',
+        '个股估值 PE/PB + 近 5 年分位（Wind 股票域，用户触达范围；#4035）',
     ),
     # 2026-12-18 ETF 数据连接器：系统 Key 抓公开市场数据，目标池 job 自策展限量。
     (

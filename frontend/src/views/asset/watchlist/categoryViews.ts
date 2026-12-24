@@ -120,14 +120,7 @@ export const CATEGORY_VIEW_TEMPLATES: Record<string, CategoryViewTemplate> = {
     ]
   },
   stock: {
-    columns: [...TRADABLE_VIEW_COLUMNS, "main_inflow"],
-    reserved: [
-      {
-        key: "stock_valuation",
-        label: "估值",
-        source: "个股 PE/PB（需新数据源）"
-      }
-    ]
+    columns: [...TRADABLE_VIEW_COLUMNS, "main_inflow"]
   },
   etf: {
     columns: [...TRADABLE_VIEW_COLUMNS, "main_inflow"]

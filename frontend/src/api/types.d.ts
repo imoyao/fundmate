@@ -473,6 +473,14 @@ export interface WatchlistItem {
   // 前端实时源（东财资金流）注入，**非后端字段**；后端忽略多余属性。
   main_inflow?: number | null; // 主力净流入（元），红=净流入 / 绿=净流出（A 股习惯）
   sector?: string | null; // 所属行业 / 板块名（东财 f100）
+  // ── 个股估值（#4035：stock_valuations 每日落库，仅 asset_type=stock 有值）──
+  // 口径同 Wind 股票域：PE(TTM) / PB(LF) 当前值 + 近 5 年历史分位（0–100，越大越贵）；
+  // 亏损股负 PE 由适配器丢弃为 null（前端显 —，不写 0）。
+  stock_pe?: number | null; // PE(TTM) 当前值
+  stock_pb?: number | null; // PB(LF) 当前值
+  stock_pe_percentile?: number | null; // PE 近 5 年历史分位（%）
+  stock_pb_percentile?: number | null; // PB 近 5 年历史分位（%）
+  stock_valuation_date?: string | null; // 估值交易日（YYYY-MM-DD）
   // ── 可转债条款（#1285 消费侧 / #1393）──
   // 仅 asset_type=bond 且后端 convertible_bond_terms 命中时有值，其余 null。
   // 数据源：集思录强赎（bond_cb_redeem_jsl）+ 东财基本信息（bond_zh_cov），免 cookie。

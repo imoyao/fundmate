@@ -1677,6 +1677,54 @@ const renderFund: FunctionalComponent<{
 };
 
 /**
+ * 个股估值列（#4035）：PE(TTM) / PB(LF) 当前值 + 近 5 年历史分位。
+ * 主显当前值（如 23.26），副显分位（如 43.5%），title 挂完整口径 / 交易日 / 窗口；
+ * 亏损股负 PE 由适配器丢弃为 null（前端显 `—`，不写 0）。
+ */
+const renderStock: FunctionalComponent<{
+  row: WatchlistRow;
+  def: ColumnDef;
+  ctx: RenderCtx;
+}> = props => {
+  const { row, def } = props;
+  const dash = () =>
+    h(
+      "span",
+      { class: "text-sm", style: { color: "var(--text-tertiary)" } },
+      "—"
+    );
+  const isPe = def.key === "stock_pe";
+  const v = field(row, def.key) as number | null | undefined;
+  if (v == null) return dash();
+  const pct = field(
+    row,
+    isPe ? "stock_pe_percentile" : "stock_pb_percentile"
+  ) as number | null | undefined;
+  const date = field(row, "stock_valuation_date") as string | null | undefined;
+  const metric = isPe ? "PE(TTM)" : "PB(LF)";
+  const pctText = pct == null ? "—" : `${pct.toFixed(1)}%`;
+  const title = [
+    `${metric} 当前值 ${v.toFixed(2)}`,
+    `近 5 年分位 ${pctText}（0–100，越大越贵）`,
+    date ? `交易日 ${date}` : null,
+    "来源 Wind 股票域（每日落库）"
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return h("span", { class: "text-sm font-mono", title }, [
+    h("span", {}, v.toFixed(2)),
+    h(
+      "span",
+      {
+        class: "text-xs",
+        style: { color: "var(--text-tertiary)", "margin-left": "4px" }
+      },
+      pctText
+    )
+  ]);
+};
+
+/**
  * 资金流列（#watchlist 资金面）：个股主力净流入（元）。
  * 符号着色遵循 A 股习惯——净流入（买入主导）着涨色、净流出着跌色；
  * 单位为「亿 / 万」自适应（亿元口径更贴合主力资金量级）。无数据降级 `--`。
@@ -1729,6 +1777,7 @@ const REGISTRY: Record<
   advisor: renderAdvisor as never,
   manager: renderManager as never,
   fund: renderFund as never,
+  stock: renderStock as never,
   sparkline: renderSparkline as never,
   actions: renderActions as never,
   fundFlow: renderFundFlow as never
