@@ -106,6 +106,8 @@ class TestLoadConfig:
             # #3716：基金经理画像三项季度回填（各自 env 开关，默认启用；排在快照之前）
             'fund_manager',
             'fund_scale',
+            # #1941：季频规模史（持仓∪自选池逐只 F10，限量；独立开关，默认启用）
+            'fund_scale_history',
             'manager_tenure',
             # #3718：黑马候选池季度预计算（独立开关，默认启用；排在快照之前）
             'blackhorse_candidate',
@@ -270,6 +272,8 @@ class TestLoadConfig:
             # #3716：基金经理画像三项季度回填（各自 env 开关，默认启用；排在快照之前）
             'fund_manager',
             'fund_scale',
+            # #1941：季频规模史（持仓∪自选池逐只 F10，限量；独立开关，默认启用）
+            'fund_scale_history',
             'manager_tenure',
             # #3718：黑马候选池季度预计算（独立开关，默认启用；排在快照之前）
             'blackhorse_candidate',
@@ -338,6 +342,8 @@ class TestLoadConfig:
             # #3716：三项季度 job 有各自开关，未被上面关掉，仍在列表里（排在快照之前）
             'fund_manager',
             'fund_scale',
+            # #1941：季频规模史有独立开关，未被上面关掉，仍在列表里
+            'fund_scale_history',
             'manager_tenure',
             # #3718：黑马候选池季度预计算（独立开关，默认启用；排在快照之前）
             'blackhorse_candidate',
@@ -578,6 +584,9 @@ class TestCatchUpTargets:
                 'strategy_signal',
                 # 源 CNB #1684：周末 fund_nav 补上一交易日净值后，自选提醒的依据才就绪
                 'watchlist_alert',
+                # #1941：季频规模史与上面季度窗口同理——撞周末/节假日整日跳过要 stale
+                # 一整个季度；按 (fund_code, report_date) 幂等覆盖，休市空跑只是几次 F10 请求
+                'fund_scale_history',
                 # #3716：季度触发日撞周末/节假日时若跳过，一年 4 次会漏 1~2 次，
                 # 下一窗口要等 3 个月——四项幂等，故休市照跑
                 'fund_manager',
