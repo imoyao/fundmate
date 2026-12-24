@@ -118,22 +118,22 @@ defineExpose({ handleScroll });
   &-name {
     flex: 1;
     overflow: hidden;
-    font-weight: 500;
     text-overflow: ellipsis;
+    font-weight: 500;
     white-space: nowrap;
   }
 
   &-sub {
     margin-left: 8px;
-    color: var(--text-secondary);
     font-size: var(--text-label);
+    color: var(--text-secondary);
     white-space: nowrap;
   }
 
   &-type {
     margin-left: 8px;
-    color: var(--text-secondary);
     font-size: var(--text-label);
+    color: var(--text-secondary);
     white-space: nowrap;
   }
 }
