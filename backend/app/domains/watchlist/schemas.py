@@ -160,6 +160,13 @@ class WatchlistItemOut(BaseModel):
             'start_date / tenure_days / annualized_return / is_co_managed / is_classic / basis'
         ),
     )
+    manager_style_labels: list[dict] = Field(
+        default_factory=list,
+        description=(
+            '代表作投资风格标签（#2044 纯函数判据，[{dim, key, label, basis}]，'
+            'concentration/industry/size 三维度数据不足缺席）；仅 manager 有值，列设置默认隐藏可选（#4024）'
+        ),
+    )
     # 基金小类（股票型 / 混合型 / 指数型…，源 CNB #1864）：此前只有 type_label 大类「基金」，
     # 抽屉里看不出是什么类型。缺失（名录未收录 / 未同步）时保持 None，前端回退 type_label。
     fund_type: Optional[str] = Field(None, description='基金小类名（funds → fund_types）；仅 asset_type=fund 有值')
@@ -177,6 +184,10 @@ class WatchlistItemOut(BaseModel):
     )
     fund_sharpe_peer_percentile: Optional[float] = Field(
         None, description='同类夏普分位（0-100，越大越好；同类样本不足5或无当前口径快照为 None）'
+    )
+    fund_manager_tenure_return: Optional[float] = Field(
+        None,
+        description='现任经理任期年化（%，两点净值口径；共管取最早任期起点，覆盖不足365天为 None）；列设置默认隐藏可选（#4024）',
     )
     fund_scale: Optional[float] = Field(None, description='基金规模（亿元，funds.scale）')
     fund_company: Optional[str] = Field(None, description='基金公司简称（funds → fund_companies.name）')

@@ -61,13 +61,8 @@ export const CATEGORY_VIEW_TEMPLATES: Record<string, CategoryViewTemplate> = {
       "manager_representative",
       "manager_company"
     ],
-    reserved: [
-      {
-        key: "manager_style",
-        label: "投资风格",
-        source: "经理风格标签（待接入风格库）"
-      }
-    ]
+    // manager_style_labels 已落地为列设置可选列（defaultHidden，不进模板列；#2044 纯函数判据）
+    reserved: []
   },
   fund: {
     columns: [
@@ -81,17 +76,9 @@ export const CATEGORY_VIEW_TEMPLATES: Record<string, CategoryViewTemplate> = {
       "fund_type",
       "fund_company"
     ],
-    // fund_sharpe_peer_percentile 已落地为列设置可选列（defaultHidden，不进模板列）；
-    // fund_manager_tenure_return 暂缓：build_tenure_returns 逐基金读全量净值序列，
-    // 页级批量化与多经理共管对齐未解决（#4024 拍板结论）。
-    reserved: [
-      {
-        key: "fund_manager_tenure_return",
-        label: "经理任期年化",
-        source:
-          "fund_tenure_returns.build_tenure_returns（单基金全量净值序列，待批量化改造后再评估）"
-      }
-    ]
+    // fund_sharpe_peer_percentile / fund_manager_tenure_return 均已落地为列设置可选列
+    // （defaultHidden，不进模板列；任期年化走两点净值口径批量预取，#4024 拍板结论）。
+    reserved: []
   },
   bond: {
     columns: [

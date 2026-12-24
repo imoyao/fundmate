@@ -1370,6 +1370,17 @@ function parseDisplayPercent(raw: unknown): number | null {
  * - 任职年化 = 天天 ttfund `performance.annualized_return`（百分数）；
  * - 代表作 = `build_manager_representative`（在任满 1 年 + 权益优先 + 任期年化）。
  */
+/**
+ * 风格标签强度档（与 mgrSection/mgrModel.styleTierClass 同口径）：
+ * 由稳定 key 后缀分 is-low / is-mid / is-high，is-high 再加主标签品牌色 is-key。
+ */
+function styleTierClass(key: string): string {
+  const suffix = key.split("_").pop() ?? "";
+  if (suffix === "low" || suffix === "small") return "is-low";
+  if (suffix === "high" || suffix === "large") return "is-high";
+  return "is-mid";
+}
+
 /** 近3年风险指标三列（#4024 Phase 2a）：天天 ttfund risk_metrics，回撤为正数幅度 % */
 const MANAGER_RISK_3Y_META: Record<
   string,
@@ -1505,6 +1516,46 @@ const renderManager: FunctionalComponent<{
     );
   }
 
+  if (def.key === "manager_style_labels") {
+    // 代表作投资风格标签（#2044 纯函数判据，#4024 默认隐藏可选列）：
+    // 紧凑展示最多 2 个 Badge（强度高者优先），title 挂全部维度 basis 与依据。
+    const labels = (field(row, "manager_style_labels") ?? []) as {
+      dim?: string;
+      key?: string;
+      label?: string;
+      basis?: string;
+    }[];
+    if (!labels.length) return dash();
+    const ranked = [...labels].sort((a, b) => {
+      const strong = (k?: string) =>
+        styleTierClass(k ?? "") === "is-high" ? 0 : 1;
+      return strong(a.key) - strong(b.key);
+    });
+    const shown = ranked.slice(0, 2);
+    const title = labels
+      .map(
+        lb => `${lb.label ?? lb.dim ?? ""}${lb.basis ? `：${lb.basis}` : ""}`
+      )
+      .join(" · ");
+    return h(
+      "span",
+      { class: "inline-flex items-center gap-1", title },
+      shown.map(lb => {
+        const tier = styleTierClass(lb.key ?? "");
+        const cls = tier === "is-high" ? "is-key" : tier;
+        return h(
+          "span",
+          {
+            key: lb.key ?? lb.dim ?? lb.label,
+            class: `wl-style-badge ${cls}`,
+            title: lb.basis || lb.label
+          },
+          lb.label ?? "—"
+        );
+      })
+    );
+  }
+
   return dash();
 };
 
@@ -1605,6 +1656,20 @@ const renderFund: FunctionalComponent<{
       "span",
       { class: "text-sm", title: "晨星星级评级（3年期口径）" },
       `${v} 星`
+    );
+  }
+
+  if (def.key === "fund_manager_tenure_return") {
+    const v = field(row, "fund_manager_tenure_return") as
+      number | null | undefined;
+    if (v == null) return dash();
+    return h(
+      "span",
+      {
+        title:
+          "现任经理任期年化（%，起点后首末两点净值口径；共管取最早任期起点，覆盖不足365天不出值）"
+      },
+      [h(RiseFallText, { value: v, size: "sm" })]
     );
   }
 

@@ -462,6 +462,13 @@ export interface WatchlistItem {
     is_classic?: boolean | null;
     basis?: string | null;
   } | null;
+  /** 代表作投资风格标签（#2044 纯函数判据，#4024 默认隐藏可选列） */
+  manager_style_labels?: {
+    dim?: string;
+    key?: string;
+    label?: string;
+    basis?: string;
+  }[];
   // ── 资金面（#watchlist 资金面卡 / 个股主力净流入 + 所属板块）──
   // 前端实时源（东财资金流）注入，**非后端字段**；后端忽略多余属性。
   main_inflow?: number | null; // 主力净流入（元），红=净流入 / 绿=净流出（A 股习惯）
@@ -528,6 +535,7 @@ export interface WatchlistItem {
   fund_dominant_style?: string | null; // 当前主导风格
   fund_equity_position?: number | null; // 近似股票仓位（%）
   fund_sharpe_peer_percentile?: number | null; // 同类夏普分位（0-100，越大越好）
+  fund_manager_tenure_return?: number | null; // 现任经理任期年化（%，两点口径，覆盖不足365天为 null）
   // ── 跨渠道关联（#1285 设计 §3.8）：数量角标 + 浮层明细 ──
   // link_type 两类：index_etf（指数↔场内 ETF）、etf_feeder（场内 ETF↔场外联接）。
   // 实测 akshare 无「跟踪标的」字段，关联靠名称匹配，落库口径覆盖率约 66.4%。
