@@ -41,8 +41,9 @@ KIND_OPAQUE = 'opaque'
 #: 自由文本（question / query / keyword…）：能力卡用普通输入框，输入原文即问句。
 KIND_TEXT = 'text'
 
-#: 能在本地名录里解析出代码的种类（`manager` 不在内：见模块头纪律 3；组合无本地名录）。
-RESOLVABLE_KINDS = frozenset({KIND_FUND, KIND_INDEX, KIND_STOCK})
+#: 能在本地名录里解析出代码的种类（`manager` 不在内：见模块头纪律 3；
+#: `advisor` 走 market 域 `advisor_portfolios`，见 target_resolver_advisor）。
+RESOLVABLE_KINDS = frozenset({KIND_FUND, KIND_INDEX, KIND_STOCK, KIND_ADVISOR})
 
 #: 能力卡要就地在输入框里收集的种类（含 manager：用户说得清人名）。
 INLINE_KINDS = frozenset({KIND_FUND, KIND_MANAGER, KIND_INDEX, KIND_STOCK, KIND_ADVISOR})
@@ -302,7 +303,7 @@ def _write_back(out: Dict[str, Any], param: str, value: Any, index: int, new_val
 def _apply_pending(pending: List[Tuple[str, Any, int, str, str]], out: Dict[str, Any], touched: List[dict]) -> None:
     """把待解析项交给 ``target_resolver``：唯一才替换，多候选抛 ``NeedsChoice``，查不到放行。
 
-    会话必须是 **market 域**：基金 / 经理 / 指数 / 证券四张名录都在 market 域，
+    会话必须是 **market 域**：基金 / 经理 / 指数 / 证券 / 投顾组合五张名录都在 market 域，
     而 ``tool_session()`` 是应用库会话——双库模式下读 market 表会「查得到但一条都没有」，
     症状和「本地确实没有这只基金」完全一样（2026-12-20 测试实测）。
     """
