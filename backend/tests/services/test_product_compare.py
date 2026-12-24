@@ -1,0 +1,300 @@
+# -*- coding: utf-8 -*-
+"""统一产品对比服务的契约测试（#1969）。
+
+钉住的是「写错了不会报错、只会显示成另一个结论」的几件事：
+
+1. 人数闸门：基金/指数 2–5、经理 2–4，越界抛 ``ValueError``（不静默截断）；
+2. 品类闸门：非法 ``type`` / 非法 ``range`` 抛 ``ValueError``；符号查无此码抛 ``LookupError``；
+3. ``verdict`` 只按指标方向逐项判（波动率越小越好），**不出现**总分 / 胜出项数 / 排序；
+4. 跨基金类型 → ``basis='percentile'``，此时**不下发**优/接近判定（拿绝对值跨类比是假结论）；
+5. 块级降级：某块组装炸了只让该块空，整页照常返回；
+6. 「我的持有」块只在有家庭作用域且算得出 XIRR 时出现。
+"""
+
+from __future__ import annotations
+
+from contextlib import closing
+
+import pytest
+
+from app.core.db_factory import market_session_factory
+from app.domains.funds.models import Fund, FundType
+from app.domains.indices.models import IndexCatalog
+from app.services import product_compare as pc
+from app.services.manager import manager_compare as mc
+
+
+@pytest.fixture
+def market():
+    """market 域会话（与种子同一库；db 夹具绑的是另一套 engine，两者不互通）。"""
+    with closing(market_session_factory()()) as session:
+        yield session
+
+
+def _seed_fund(code: str, name: str, type_id: int | None = None):
+    with closing(market_session_factory()()) as db:
+        if db.query(Fund).filter(Fund.fund_code == code).first() is None:
+            db.add(Fund(fund_code=code, name=name, fund_type_id=type_id))
+            db.commit()
+
+
+def _seed_type(name: str) -> int:
+    with closing(market_session_factory()()) as db:
+        row = db.query(FundType).filter(FundType.name == name).first()
+        if row is None:
+            row = FundType(name=name)
+            db.add(row)
+            db.commit()
+        return row.id
+
+
+def _seed_index(code: str, name: str):
+    with closing(market_session_factory()()) as db:
+        if db.query(IndexCatalog).filter(IndexCatalog.index_code == code).first() is None:
+            db.add(IndexCatalog(index_code=code, name=name, source='csindex'))
+            db.commit()
+
+
+# ── 入参闸门 ───────────────────────────────────────────────────────────
+
+
+def test_limits_are_five_for_fund_and_index_four_for_manager():
+    assert pc.LIMITS['fund'] == (2, 5)
+    assert pc.LIMITS['index'] == (2, 5)
+    assert pc.LIMITS['manager'] == (2, 4)
+
+
+def test_too_few_symbols_raises_value_error(market):
+    with pytest.raises(ValueError):
+        pc.build_compare(market, 'fund', '000001')
+
+
+def test_too_many_symbols_raises_value_error(market):
+    codes = ','.join(f'00000{i}' for i in range(6))
+    with pytest.raises(ValueError):
+        pc.build_compare(market, 'fund', codes)
+
+
+def test_unknown_kind_and_range_raise_value_error(market):
+    with pytest.raises(ValueError):
+        pc.build_compare(market, 'stock', '000001,000002')
+    with pytest.raises(ValueError):
+        pc.build_compare(market, 'fund', '000001,000002', range_key='10Y')
+
+
+def test_missing_symbol_raises_lookup_error(market):
+    _seed_fund('110001', '甲基金')
+    with pytest.raises(LookupError):
+        pc.build_compare(market, 'fund', '110001,999999')
+
+
+def test_duplicate_symbols_are_deduped(market):
+    _seed_fund('110002', '乙基金')
+    _seed_fund('110003', '丙基金')
+    data = pc.build_compare(market, 'fund', '110002, 110002 ,110003')
+    assert [c['key'] for c in data['columns']] == ['110002', '110003']
+
+
+# ── verdict：逐项、按方向、不汇总 ──────────────────────────────────────
+
+
+def test_verdict_follows_direction_and_finds_close():
+    # 夏普越大越好：1.00 / 0.99 差 1% → close；0.40 明显落后
+    higher = pc._verdicts([1.00, 0.99, 0.40], 'higher')
+    assert higher == ['best', 'close', None]
+    # 波动率越小越好：12 最优；13 与 12 差 1.1%（相对本行最大 30）→ close；30 明显落后
+    lower = pc._verdicts([12.0, 13.0, 30.0], 'lower')
+    assert lower == ['best', 'close', None]
+
+
+def test_verdict_is_empty_when_less_than_two_values_or_no_direction():
+    assert pc._verdicts([None, 1.0], 'higher') == [None, None]
+    assert pc._verdicts([1.0, 2.0], None) == [None, None]
+
+
+def test_verdict_ties_are_close_not_best():
+    assert pc._verdicts([2.0, 2.0], 'higher') == ['close', 'close']
+
+
+def test_no_total_score_or_winner_count_fields(market):
+    _seed_fund('110004', '丁基金')
+    _seed_fund('110005', '戊基金')
+    data = pc.build_compare(market, 'fund', '110004,110005')
+    flat = repr(data)
+    for banned in ('total_score', 'winner', 'winner_count', 'rank'):
+        assert banned not in flat
+    for block in data['blocks']:
+        for row in block.get('rows', []) or []:
+            assert set(row['verdict']) <= {'best', 'close', None}
+
+
+# ── 口径与块级降级 ──────────────────────────────────────────────────────
+
+
+def test_cross_type_fund_compare_downgrades_to_percentile(market):
+    type_a = _seed_type('契约测试股票型')
+    type_b = _seed_type('契约测试债券型')
+    _seed_fund('110006', '股票基金', type_a)
+    _seed_fund('110007', '债券基金', type_b)
+    data = pc.build_compare(market, 'fund', '110006,110007')
+    assert data['basis'] == 'percentile'
+    risk = next(b for b in data['blocks'] if b['key'] == 'risk')
+    for row in risk['rows']:
+        assert row['verdict'] == [None, None]
+    assert any('同一类型' in c or '同类型' in c for c in data['caveats'])
+
+
+def test_same_type_fund_compare_keeps_absolute(market):
+    type_id = _seed_type('契约测试混合型')
+    _seed_fund('110008', '混合一', type_id)
+    _seed_fund('110009', '混合二', type_id)
+    data = pc.build_compare(market, 'fund', '110008,110009')
+    assert data['basis'] == 'absolute'
+
+
+def test_block_failure_only_degrades_that_block(market, monkeypatch):
+    _seed_fund('110010', '降级一')
+    _seed_fund('110011', '降级二')
+
+    def boom(*_a, **_k):
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr(pc, '_fund_returns_block', boom)
+    data = pc.build_compare(market, 'fund', '110010,110011')
+    keys = {b['key'] for b in data['blocks']}
+    assert 'returns' not in keys
+    assert {'risk', 'profile'} <= keys
+
+
+def test_mine_block_absent_without_family_or_holdings(market):
+    _seed_fund('110012', '无持有')
+    _seed_fund('110013', '无持有二')
+    data = pc.build_compare(market, 'fund', '110012,110013')
+    assert all(b['key'] != 'mine' for b in data['blocks'])
+
+
+def test_index_compare_returns_three_blocks(market, monkeypatch):
+    _seed_index('000300', '沪深300')
+    _seed_index('000905', '中证500')
+    monkeypatch.setattr(
+        pc, '_index_returns_block', lambda db_, codes: pc._block('returns', '区间收益', 'table', rows=[])
+    )
+    monkeypatch.setattr(
+        pc, '_index_valuation_block', lambda db_, codes: pc._block('valuation', '估值', 'table', rows=[])
+    )
+    monkeypatch.setattr(pc, '_index_weights_block', lambda db_, codes: pc._block('weights', '成分', 'table', rows=[]))
+    monkeypatch.setattr(pc, '_index_trend', lambda db_, codes, rk: {'range': rk, 'series': []})
+    data = pc.build_compare(market, 'index', '000300,000905')
+    assert data['kind'] == 'index'
+    assert [c['key'] for c in data['columns']] == ['000300', '000905']
+    assert [b['key'] for b in data['blocks']] == ['returns', 'valuation', 'weights']
+    assert data['limits'] == {'min': 2, 'max': 5, 'type': 'index'}
+
+
+def test_normalized_points_start_at_hundred():
+    points = pc._normalized_points({'dates': ['2026-01-02', '2026-01-03'], 'values': [2.0, 3.0]})
+    assert points[0][1] == 100.0
+    assert points[1][1] == 150.0
+    assert pc._normalized_points({'dates': [], 'values': []}) == []
+
+
+def test_envelope_always_carries_limits_disclaimer_caveats(market):
+    _seed_fund('110014', '信封一')
+    _seed_fund('110015', '信封二')
+    data = pc.build_compare(market, 'fund', '110014,110015')
+    assert data['kind'] == 'fund'
+    assert data['limits'] == {'min': 2, 'max': 5, 'type': 'fund'}
+    assert data['disclaimer'] == pc.DISCLAIMER
+    assert data['caveats']
+    assert isinstance(data['sources'], list) and data['sources']
+    assert set(data) >= {'kind', 'range', 'limits', 'basis', 'columns', 'trend', 'blocks', 'caveats'}
+
+
+def _fake_manager_compare(db_, raw):
+    return {
+        'managers': [
+            {
+                'mgr_code': 'aaa111',
+                'name': '张甲',
+                'company': '易方达基金',
+                'fund_count': 3,
+                'scale_display': {'text': '100.00 亿'},
+                'tenure_display': {'text': '8.5 年'},
+                'representative': {'fund_name': '甲代表作'},
+                'style_labels': [{'label': '大盘成长'}],
+                'style_drift': {
+                    'available': True,
+                    'first_dominant': '大盘成长',
+                    'latest_dominant': '大盘价值',
+                    'switch_count': 2,
+                },
+                'risk': {'metrics': {'sharpe': 1.5, 'annual_volatility': 20.0}},
+            },
+            {
+                'mgr_code': 'bbb222',
+                'name': '李乙',
+                'company': '嘉实基金',
+                'fund_count': 2,
+                'scale_display': {'text': '60.00 亿'},
+                'tenure_display': {'text': '5.0 年'},
+                'representative': {'fund_name': '乙代表作'},
+                'style_labels': [{'label': '中小盘成长'}],
+                'style_drift': {'available': False},
+                'risk': {'metrics': {'sharpe': 1.2, 'annual_volatility': 25.0}},
+            },
+        ],
+        'overlaps': [
+            {'mgr_code_a': 'aaa111', 'mgr_code_b': 'bbb222', 'available': True, 'weighted_overlap': 12.5},
+        ],
+        'same_type': True,
+        'comparison_basis': 'absolute',
+        'metric_directions': {'sharpe': True, 'annual_volatility': False},
+        'caveats': ['示例口径'],
+        'source': 'test',
+        'disclaimer': '客观参考，非投资建议',
+    }
+
+
+def test_manager_compare_assembles_four_blocks(market, monkeypatch):
+    monkeypatch.setattr(mc, 'build_manager_compare', _fake_manager_compare)
+    data = pc.build_compare(market, 'manager', 'aaa111,bbb222')
+    assert data['kind'] == 'manager'
+    assert data['limits'] == {'min': 2, 'max': 4, 'type': 'manager'}
+    assert [c['key'] for c in data['columns']] == ['aaa111', 'bbb222']
+    assert [b['key'] for b in data['blocks']] == ['identity', 'risk', 'style', 'overlap']
+    overlap = next(b for b in data['blocks'] if b['key'] == 'overlap')
+    assert overlap['layout'] == 'matrix'
+    assert overlap['cells'][0][1] == 12.5 and overlap['cells'][1][0] == 12.5
+    assert overlap['cells'][0][0] is None
+    risk = next(b for b in data['blocks'] if b['key'] == 'risk')
+    sharpe = next(r for r in risk['rows'] if r['key'] == 'sharpe')
+    assert sharpe['direction'] == 'higher'
+    vol = next(r for r in risk['rows'] if r['key'] == 'annual_volatility')
+    assert vol['direction'] == 'lower'
+
+
+def test_all_range_accepted_as_longest_window(market):
+    """前端「成立以来」档传 ``ALL``：映射到最长可用窗口，不报 400。"""
+    _seed_fund('110016', '窗口甲')
+    _seed_fund('110017', '窗口乙')
+    data = pc.build_compare(market, 'fund', '110016,110017', range_key='ALL')
+    assert data['range'] == '5Y'
+
+
+def test_column_keys_echo_input_tokens(market):
+    """列 key 必须回传入参原样（篮子存的就是它，移除要命中同一格）。"""
+    _seed_fund('110018', '令牌甲')
+    _seed_fund('110019', '令牌乙')
+    data = pc.build_compare(market, 'fund', '110018, 110019')
+    assert [c['key'] for c in data['columns']] == ['110018', '110019']
+    assert all(c['asset_type'] == 'fund' for c in data['columns'])
+    # 内部判定用字段不下发给前端
+    assert all('fund_type_id' not in c for c in data['columns'])
+
+
+def test_index_column_key_echoes_prefixed_input(market):
+    _seed_index('000905', '中证500')
+    _seed_index('000852', '中证1000')
+    data = pc.build_compare(market, 'index', 'SH000905,000852')
+    assert [c['key'] for c in data['columns']] == ['SH000905', '000852']
+    assert [c['code'] for c in data['columns']] == ['000905', '000852']
