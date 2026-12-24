@@ -108,12 +108,6 @@ const rows = computed(() => {
 }
 
 .dfac__reason,
-.dfac__shrink {
-  margin: var(--space-1) 0 0;
-  font-size: var(--text-small);
-  color: var(--text-tertiary-ink);
-}
-
 .dfac__note {
   margin: 0;
   font-size: var(--text-small);
@@ -122,6 +116,12 @@ const rows = computed(() => {
 
 .dfac__note {
   margin-top: var(--space-2);
+}
+
+.dfac__shrink {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-small);
+  color: var(--text-tertiary-ink);
 }
 
 .dfac__alpha {
