@@ -76,6 +76,20 @@ const rows = computed(() => {
           block.sample_short ? "（样本偏少）" : ""
         }}。
       </p>
+      <!-- 收缩区间（#4042）：只回答「这点 α 有多少可能是运气」，不参与结论档位 -->
+      <p v-if="block.shrinkage?.available" class="dfac__shrink">
+        收缩区间（先验 σ={{ pctText(block.shrinkage.prior_sd_annual, 0) }}）：
+        {{ pctText(block.shrinkage.low_annual, 2, true) }} ~
+        {{ pctText(block.shrinkage.high_annual, 2, true) }} ·
+        {{
+          block.shrinkage.interval_includes_zero
+            ? "区间跨 0，与运气无法区分"
+            : "区间不含 0"
+        }}（仅敏感性检验，不参与结论）
+      </p>
+      <p v-else-if="block.shrinkage?.reason" class="dfac__shrink">
+        收缩区间不可用：{{ block.shrinkage.reason }}
+      </p>
     </template>
   </section>
 </template>
@@ -102,6 +116,12 @@ const rows = computed(() => {
 
 .dfac__note {
   margin-top: var(--space-2);
+}
+
+.dfac__shrink {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-small);
+  color: var(--text-tertiary-ink);
 }
 
 .dfac__alpha {

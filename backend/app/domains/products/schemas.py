@@ -195,6 +195,15 @@ class ManagerDeepAnalysisRequest(BaseModel):
         False,
         description='是否忽略指纹缓存强制重算（默认 false：指纹命中直接返回）',
     )
+    legs: str = Field(
+        'default',
+        max_length=32,
+        description=(
+            '因子腿预设（#4042）：default / gem_style / csi500_size / gem_csi500。'
+            '未知值回落 default 并在响应的 legs.key 里如实体现；该参数进缓存指纹，'
+            '切换口径不会串用上一次的缓存'
+        ),
+    )
 
 
 class ManagerSayDoRequest(BaseModel):

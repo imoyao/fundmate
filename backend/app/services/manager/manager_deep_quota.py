@@ -148,6 +148,7 @@ def build_with_quota(
     family_id: int,
     mgr_code: str,
     refresh: bool = False,
+    legs: Optional[str] = None,
 ) -> Optional[dict]:
     """跨域编排：读市值档认定（user 域）+ 按家庭配额（user 域）+ 算分析（market 域）。
 
@@ -162,6 +163,8 @@ def build_with_quota(
         refresh=refresh,
         tier_override=override,
         on_first_analysis=lambda: consume_first_analysis(user_db, family_id),
+        # 因子腿预设（#4042）原样透传：解析与校验在 `manager_legs`，本层不掺口径
+        legs=legs,
     )
 
 

@@ -175,6 +175,23 @@ export function pctText(
   return `${sign}${v.toFixed(digits)}%`;
 }
 
+/**
+ * 集中度条形宽度百分比（#4041）：以**本段最大值为满格**，最小值保底 2%。
+ *
+ * 为什么不按 100% 净值归一：前十大合计通常在 10~40% 之间，按 100 归一会让所有柱子都
+ * 缩成一小截，趋势的差别看不见。为什么不跨基金比较：不同基金满格对应的绝对占比不同，
+ * 这条图的语义是「同一只基金自己的变化」，所以 max 只在本次序列内取。
+ */
+export function concentrationBarPercent(
+  value: number | null | undefined,
+  max: number | null | undefined
+): number {
+  if (value == null || !Number.isFinite(value)) return 0;
+  const ceiling = max != null && Number.isFinite(max) && max > 0 ? max : 1;
+  // 夹到 [2, 100]：max 非法时退化为 1 也不会把柱子撑到 1000%（那会让整行溢出）
+  return Math.min(100, Math.max(2, Math.round((value / ceiling) * 100)));
+}
+
 /** 规模稀释双轴图的几何判定（纯函数）。 */
 export interface TrendGeometry {
   /** 规模柱：从 0 基线起算，不从最小值归一 */

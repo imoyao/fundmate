@@ -18,6 +18,7 @@ import {
   alphaToneText,
   betaBarPercent,
   betaMaxAbs,
+  concentrationBarPercent,
   corrCellText,
   corrTone,
   corrToneLabel,
@@ -206,5 +207,33 @@ describe("scaleTrendGeometry", () => {
       { net_assets: 3, rolling_alpha_annual: 3 }
     ]);
     expect(g.alphaSegments).toHaveLength(0); // 每段只有一个点，不成线
+  });
+});
+
+/**
+ * 集中度条形宽度（#4041）。
+ *
+ * 这条图的语义是「同一只基金自己随报告期的变化」，所以 max 只在本次序列内取；
+ * 若改成按 100% 净值归一，10~40% 的前十大合计会全挤成一小截，趋势差别看不见。
+ */
+describe("concentrationBarPercent", () => {
+  it("以本段最大值为满格", () => {
+    expect(concentrationBarPercent(28.6, 33.73)).toBe(85);
+    expect(concentrationBarPercent(33.73, 33.73)).toBe(100);
+  });
+
+  it("缺失值给 0（不画柱子），不返回 NaN", () => {
+    expect(concentrationBarPercent(null, 33.73)).toBe(0);
+    expect(concentrationBarPercent(undefined, 33.73)).toBe(0);
+    expect(Number.isNaN(concentrationBarPercent(NaN, 33.73))).toBe(false);
+  });
+
+  it("最小值保底 2%，避免出现「有数据却看不见」的空柱", () => {
+    expect(concentrationBarPercent(0.1, 40)).toBe(2);
+  });
+
+  it("max 缺失或为 0 时退化为 1，不抛除零", () => {
+    expect(concentrationBarPercent(10, 0)).toBe(100);
+    expect(Number.isFinite(concentrationBarPercent(10, null))).toBe(true);
   });
 });
