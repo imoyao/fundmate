@@ -245,3 +245,77 @@ def test_fetch_ttfund_follows_enriches_tg_names_and_apply_writes_them(db, monkey
     sync.apply(db, FAMILY, 'ttfund', user_id=1)
     row = db.query(WatchlistItem).filter_by(symbol='FP14LGN').one()
     assert row.name == '司南绝对收益组合'
+
+
+def test_backfill_empty_advisor_names_fills_snapshot_and_catalog(db, monkeypatch):
+    """存量空名称的天天投顾行回填快照 + 目录，手工条目不被动，幂等。"""
+    from app.domains.funds.models import AdvisorPortfolio
+    from app.services import watchlist_sync_advisor_names as names
+
+    db.add(
+        WatchlistItem(
+            family_id=FAMILY,
+            symbol='FP14LGN',
+            name='',
+            market='',
+            venue='',
+            asset_type='portfolio',
+            source='connector:ttfund',
+        )
+    )
+    db.add(
+        WatchlistItem(
+            family_id=FAMILY,
+            symbol='HAND001',
+            name='',
+            market='',
+            venue='',
+            asset_type='portfolio',
+            source='manual',
+        )
+    )
+    db.commit()
+    called = []
+    monkeypatch.setattr(
+        names,
+        'fetch_ttfund_advisor_name',
+        lambda code: (called.append(code), '司南绝对收益组合')[1],
+    )
+
+    out = names.backfill_empty_advisor_names(db, family_id=FAMILY, commit=True)
+
+    assert out == {'scanned': 1, 'filled': 1}
+    assert called == ['FP14LGN']
+    assert db.query(WatchlistItem).filter_by(symbol='FP14LGN').one().name == '司南绝对收益组合'
+    assert db.query(WatchlistItem).filter_by(symbol='HAND001').one().name == ''
+    assert db.query(AdvisorPortfolio).filter_by(code='FP14LGN').one().platform == 'TIANTIAN'
+
+    # 幂等：重跑不再打外网、不再回填
+    called.clear()
+    assert names.backfill_empty_advisor_names(db, family_id=FAMILY, commit=True) == {'scanned': 0, 'filled': 0}
+    assert called == []
+
+
+def test_apply_heals_existing_empty_name_advisor_rows(db, monkeypatch):
+    """补名模块上线前落库的空名称行，重同步一次即自愈。"""
+    from app.services import watchlist_sync_advisor_names as names
+
+    db.add(
+        WatchlistItem(
+            family_id=FAMILY,
+            symbol='FP14LGN',
+            name='',
+            market='',
+            venue='',
+            asset_type='portfolio',
+            source='connector:ttfund',
+            sync_state=sync.SYNC_ACTIVE,
+            external_code='FP14LGN',
+        )
+    )
+    db.commit()
+    monkeypatch.setattr(names, 'fetch_ttfund_advisor_name', lambda code: '司南绝对收益组合')
+
+    sync.apply(db, FAMILY, 'ttfund', fetch=_fetch([]))
+
+    assert db.query(WatchlistItem).filter_by(symbol='FP14LGN').one().name == '司南绝对收益组合'

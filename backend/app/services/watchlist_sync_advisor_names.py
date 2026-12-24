@@ -84,3 +84,51 @@ def resolve_ttfund_advisor_names(db: Session, codes: Iterable[str]) -> Dict[str,
         names[code] = name
         _cache_advisor_name(db, code, name)
     return names
+
+
+def backfill_empty_advisor_names(
+    db: Session,
+    *,
+    family_id: Optional[int] = None,
+    source: str = 'connector:ttfund',
+    commit: bool = False,
+) -> Dict[str, int]:
+    """回填自选里「天天投顾、名称空」的存量行（快照 + 目录），让展示链恢复正常。
+
+    背景（2026-12-23）：``tg_query`` 只给投顾码不给名称。补名模块上线前同步的
+    ``connector:ttfund`` 组合行 ``name`` 落成空串，且 ``advisor_portfolios`` 目录
+    里也没有这些码 → 展示链「快照 → 反查链 → symbol」两级落空，退化成编码。
+
+    复用 :func:`resolve_ttfund_advisor_names`（本地目录优先、缺失才查公开接口并回填
+    目录），同时补上 ``watchlist.name`` 快照与 ``advisor_portfolios`` 目录行；查不到
+    名称的保持空串，绝不编造。幂等、不重复打外网。
+    """
+    from app.domains.watchlist.models import WatchlistItem
+
+    query = db.query(WatchlistItem).filter(
+        WatchlistItem.asset_type == 'portfolio',
+        WatchlistItem.source == source,
+    )
+    if family_id is not None:
+        query = query.filter(WatchlistItem.family_id == family_id)
+    rows = [r for r in query.all() if not (r.name or '').strip()]
+    if not rows:
+        return {'scanned': 0, 'filled': 0}
+
+    names = resolve_ttfund_advisor_names(db, [r.symbol for r in rows])
+    filled = 0
+    for row in rows:
+        name = names.get(row.symbol)
+        if name:
+            row.name = name
+            filled += 1
+    if commit:
+        db.commit()
+    return {'scanned': len(rows), 'filled': filled}
+
+
+def heal_empty_advisor_names_on_apply(db: Session, family_id: int, source: str) -> Dict[str, int]:
+    """同步落库后的存量自愈接线：仅天天自选投顾来源回填空名称（非该来源直接跳过）。"""
+    if source != 'connector:ttfund':
+        return {'scanned': 0, 'filled': 0}
+    return backfill_empty_advisor_names(db, family_id=family_id, source=source, commit=True)
