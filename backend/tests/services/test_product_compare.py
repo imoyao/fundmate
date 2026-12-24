@@ -298,3 +298,11 @@ def test_index_column_key_echoes_prefixed_input(market):
     data = pc.build_compare(market, 'index', 'SH000905,000852')
     assert [c['key'] for c in data['columns']] == ['SH000905', '000852']
     assert [c['code'] for c in data['columns']] == ['000905', '000852']
+
+
+def test_manager_column_key_echoes_prefixed_token(market, monkeypatch):
+    """前端传 `MGR_xxx`（产品详情页 symbol 形态）：列 key 回传原 token，移除才对得上篮子。"""
+    monkeypatch.setattr(mc, 'build_manager_compare', _fake_manager_compare)
+    data = pc.build_compare(market, 'manager', 'MGR_AAA111,mgr_bbb222')
+    assert [c['key'] for c in data['columns']] == ['MGR_AAA111', 'mgr_bbb222']
+    assert [c['code'] for c in data['columns']] == ['aaa111', 'bbb222']
