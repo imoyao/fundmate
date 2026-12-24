@@ -38,6 +38,7 @@
         <WatchlistFundFlowCard :sectors="fundFlow.sectorFlow.value" />
 
         <WatchlistHeadPrimary
+          ref="headPrimary"
           :toolbar="toolbar"
           :data="data"
           :groups="groups"
@@ -98,6 +99,7 @@
           :has-tag-filter="selectedFilterTagIds.length > 0"
           :sort-metrics="data.sortMetrics.value"
           @metric-change="onMetricChange"
+          @import-from-platform="openPlatformImport"
           @sort-change="onSortChange"
           @selection-change="data.handleSelectionChange"
           @cell-mouse-enter="handleCellMouseEnter"
@@ -136,7 +138,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 import CardBlock from "@/components/CardBlock/index.vue";
 import LayFooter from "@/layout/components/lay-footer/index.vue";
@@ -194,6 +196,12 @@ const columnSettings = useWatchlistColumnVisibility(activeCategory);
 
 const valuation = useWatchlistValuation(data);
 const actions = useWatchlistPageActions({ groups, tags, toolbar, data });
+
+// 空态「从平台导入」：页面只做转发，弹窗宿主仍是操作区里那一份（避免两处入口两套状态）
+const headPrimary = ref<InstanceType<typeof WatchlistHeadPrimary> | null>(null);
+function openPlatformImport(provider: "qieman" | "ttfund") {
+  headPrimary.value?.openImport(provider);
+}
 
 // #995 columnDefs 数据驱动 + #993 列显隐：visibleColumns 已按用户隐藏集过滤
 //（仅 selection 因 type="selection" 无法 renderer 化，保留模板由 batchMode 注入；

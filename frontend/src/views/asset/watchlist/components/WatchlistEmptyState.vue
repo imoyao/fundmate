@@ -27,6 +27,8 @@ defineProps<{
 
 const emit = defineEmits<{
   (e: "open-group-items"): void;
+  /** 空态「从平台导入」→ 页面唤起操作区里的导入弹窗 */
+  (e: "import-from-platform", provider: "qieman" | "ttfund"): void;
 }>();
 </script>
 
@@ -52,6 +54,27 @@ const emit = defineEmits<{
       </p>
       <p v-if="hasTagFilter" class="watchlist-empty__hint">
         试试调整或清空标签筛选条件
+      </p>
+      <!-- 空态是「从平台导入」最自然的发现路径：用户第一次进来自选本来就是空的，
+           不需要先去工具栏找入口（#3960 后新增，配合同步能力）。 -->
+      <button
+        v-if="!hasTagFilter"
+        type="button"
+        class="empty-add-btn"
+        @click="emit('import-from-platform', 'qieman')"
+      >
+        从且慢导入
+      </button>
+      <button
+        v-if="!hasTagFilter"
+        type="button"
+        class="empty-add-btn"
+        @click="emit('import-from-platform', 'ttfund')"
+      >
+        从天天基金导入
+      </button>
+      <p v-if="!hasTagFilter" class="watchlist-empty__hint">
+        把你在平台关注的基金和组合一键导入自选
       </p>
     </template>
   </div>
