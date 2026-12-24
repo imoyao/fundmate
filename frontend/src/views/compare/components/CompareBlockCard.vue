@@ -67,10 +67,7 @@
               }"
             >
               <span>{{ formatCompareValue(value, row.unit) }}</span>
-              <span
-                v-if="verdictOf(row, i) === 'best'"
-                class="compare-verdict"
-              >
+              <span v-if="verdictOf(row, i) === 'best'" class="compare-verdict">
                 优
               </span>
               <span
@@ -94,10 +91,7 @@
 import BasisTip from "@/components/BasisTip/index.vue";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
-import type {
-  CompareBlock,
-  CompareColumn
-} from "@/api/products/compare";
+import type { CompareBlock, CompareColumn } from "@/api/products/compare";
 import { blockHint, formatCompareValue, verdictOf } from "../compareModel";
 
 defineOptions({ name: "CompareBlockCard" });
@@ -135,9 +129,9 @@ defineProps<{
 
 .compare-verdict {
   display: inline-block;
-  margin-left: var(--space-1);
   padding: 0 5px;
-  font-size: 11px;
+  margin-left: var(--space-1);
+  font-size: var(--text-label);
   font-weight: 400;
   border-radius: var(--radius-pill);
 }
@@ -154,9 +148,9 @@ defineProps<{
 
 .compare-page__caveats {
   margin-top: var(--space-compact);
-  color: var(--text-tertiary-ink);
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.6;
+  color: var(--text-tertiary-ink);
 }
 
 .compare-page__caveats p {

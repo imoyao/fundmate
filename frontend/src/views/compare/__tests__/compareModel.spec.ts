@@ -22,8 +22,20 @@ const result: CompareResult = {
     available: true,
     reason: null,
     series: [
-      { key: "A", points: [["2026-01-01", 100], ["2026-01-02", 101.24]] },
-      { key: "B", points: [["2026-01-01", 100], ["2026-01-02", 98.5]] }
+      {
+        key: "A",
+        points: [
+          ["2026-01-01", 100],
+          ["2026-01-02", 101.24]
+        ]
+      },
+      {
+        key: "B",
+        points: [
+          ["2026-01-01", 100],
+          ["2026-01-02", 98.5]
+        ]
+      }
     ]
   },
   blocks: [
@@ -72,7 +84,10 @@ describe("compareModel（#1969）", () => {
   it("不可用走势不画空曲线", () => {
     expect(
       buildTrendGeometry(
-        { ...result, trend: { range: "1Y", available: false, reason: "无日线", series: [] } },
+        {
+          ...result,
+          trend: { range: "1Y", available: false, reason: "无日线", series: [] }
+        },
         DOT_TOKENS
       )
     ).toBeNull();

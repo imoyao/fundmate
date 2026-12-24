@@ -27,8 +27,8 @@
 }
 
 .compare-page__card {
-  margin-bottom: var(--space-compact);
   padding: var(--space-compact);
+  margin-bottom: var(--space-compact);
   background-color: var(--bg-card);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-md);
@@ -58,8 +58,8 @@
 /* 标的槽位行 */
 .compare-slots {
   display: grid;
-  grid-auto-flow: column;
   grid-auto-columns: minmax(160px, 1fr);
+  grid-auto-flow: column;
   gap: var(--space-2);
   overflow-x: auto;
 }
@@ -79,27 +79,27 @@
 }
 
 .compare-slot__dot {
+  flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  flex: none;
 }
 
 .compare-slot__name {
   min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--text-label);
   font-weight: 500;
   color: var(--text-primary);
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .compare-slot__remove {
   display: inline-flex;
   align-items: center;
-  margin-left: auto;
   padding: 0;
+  margin-left: auto;
   color: var(--text-tertiary-ink);
   cursor: pointer;
   background: none;
@@ -127,8 +127,8 @@
   color: var(--text-secondary);
   cursor: pointer;
   background-color: transparent;
-  border-style: dashed;
   border-color: var(--border-default);
+  border-style: dashed;
   transition:
     color 150ms ease,
     border-color 150ms ease,
@@ -144,9 +144,9 @@
 /* 口径条 */
 .compare-basisbar {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-compact);
   align-items: center;
-  flex-wrap: wrap;
   padding: var(--space-2) var(--space-compact);
 }
 
@@ -172,7 +172,7 @@
 
 .compare-page__caveat {
   margin-top: var(--space-compact);
-  color: var(--text-tertiary-ink);
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.6;
+  color: var(--text-tertiary-ink);
 }

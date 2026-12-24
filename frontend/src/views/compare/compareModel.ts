@@ -3,7 +3,12 @@
  * 方向/verdict 全部来自服务端权威表，这里只做呈现，不重抄方向表、不打分、不排序。
  * trend 点已由服务端归一化到 100（窗口起点），前端不二次归一化。
  */
-import type { CompareBlock, CompareResult, CompareTableRow, CompareTrend } from "@/api/products/compare";
+import type {
+  CompareBlock,
+  CompareResult,
+  CompareTableRow,
+  CompareTrend
+} from "@/api/products/compare";
 
 export const COMPARE_RANGES = [
   { label: "1月", value: "1M" },

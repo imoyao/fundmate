@@ -869,13 +869,7 @@ const renderActions: FunctionalComponent<{
               menuItem("addToGroup", "ep:folder-add", "加入分组"),
               menuItem("openAlert", "ep:bell", "设置提醒"),
               ...(compareLabel
-                ? [
-                    menuItem(
-                      "toggleCompare",
-                      "ep:data-analysis",
-                      compareLabel
-                    )
-                  ]
+                ? [menuItem("toggleCompare", "ep:data-analysis", compareLabel)]
                 : []),
               menuItem("askAbout", "ep:chat-dot-square", "问这个"),
               menuItem(

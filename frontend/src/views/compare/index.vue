@@ -42,25 +42,39 @@
       />
     </CardBlock>
 
-    <CardBlock v-else-if="symbols.length < COMPARE_MIN" class="compare-page__state">
-      <p class="compare-page__empty-title">再选 1 个{{ COMPARE_KIND_LABELS[kind] }}就能对比</p>
-      <p class="compare-page__empty-hint">
-        从详情页、自选行或搜索结果点「对比」加入，最少 2 个、最多 {{ limit }} 个。
+    <CardBlock
+      v-else-if="symbols.length < COMPARE_MIN"
+      class="compare-page__state"
+    >
+      <p class="compare-page__empty-title">
+        再选 1 个{{ COMPARE_KIND_LABELS[kind] }}就能对比
       </p>
-      <el-button type="primary" size="small" @click="goWatchlist">去自选挑选</el-button>
+      <p class="compare-page__empty-hint">
+        从详情页、自选行或搜索结果点「对比」加入，最少 2 个、最多
+        {{ limit }} 个。
+      </p>
+      <el-button type="primary" size="small" @click="goWatchlist"
+        >去自选挑选</el-button
+      >
     </CardBlock>
 
     <template v-else-if="result">
       <!-- 标的槽位行：色点 + 名称 + 代码/类型 + 移除 -->
       <div class="compare-page__card">
         <div class="compare-slots">
-          <div v-for="(col, i) in result.columns" :key="col.key" class="compare-slot">
+          <div
+            v-for="(col, i) in result.columns"
+            :key="col.key"
+            class="compare-slot"
+          >
             <div class="compare-slot__top">
               <i
                 class="compare-slot__dot"
                 :style="{ backgroundColor: `var(${dotToken(i)})` }"
               />
-              <span class="compare-slot__name" :title="col.name">{{ col.name }}</span>
+              <span class="compare-slot__name" :title="col.name">{{
+                col.name
+              }}</span>
               <button
                 type="button"
                 class="compare-slot__remove"
@@ -97,7 +111,9 @@
           @update:model-value="onRangeChange"
         />
         <span class="compare-basisbar__basis">
-          {{ result.basis === "percentile" ? "跨类 · 风险看同类分位" : "同类直比" }}
+          {{
+            result.basis === "percentile" ? "跨类 · 风险看同类分位" : "同类直比"
+          }}
           <BasisTip :text="BASIS_TIP" />
         </span>
         <span v-if="result.as_of" class="compare-basisbar__asof">
@@ -164,10 +180,17 @@ const KIND_OPTIONS = COMPARE_KINDS.map(kind => ({
   label: COMPARE_KIND_LABELS[kind],
   value: kind
 }));
-const RANGE_OPTIONS = COMPARE_RANGES.map(r => ({ label: r.label, value: r.value }));
+const RANGE_OPTIONS = COMPARE_RANGES.map(r => ({
+  label: r.label,
+  value: r.value
+}));
 
-const kind = computed<CompareKind>(() => kindFromPath(route.params.assetType as string) ?? "fund");
-const limit = computed(() => result.value?.limits?.max ?? COMPARE_LIMITS[kind.value]);
+const kind = computed<CompareKind>(
+  () => kindFromPath(route.params.assetType as string) ?? "fund"
+);
+const limit = computed(
+  () => result.value?.limits?.max ?? COMPARE_LIMITS[kind.value]
+);
 const range = ref<CompareRange>("1Y");
 const result = ref<CompareResult | null>(null);
 const loading = ref(false);

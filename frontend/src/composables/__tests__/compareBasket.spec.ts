@@ -70,15 +70,17 @@ describe("compareBasket（#1969）", () => {
 
   it("云端值必须是 JSON 对象（{ buckets }），拒绝裸数组", () => {
     expect(normalizeBasket(["021179", "017960"])).toBeNull();
-    expect(normalizeBasket({ buckets: { fund: ["021179"] } })?.buckets.fund).toEqual([
-      "021179"
-    ]);
+    expect(
+      normalizeBasket({ buckets: { fund: ["021179"] } })?.buckets.fund
+    ).toEqual(["021179"]);
     expect(normalizeBasket({ buckets: { fund: "021179" } })).toBeNull();
   });
 
   it("归一化时截断超上限并去重", () => {
     const list = Array.from({ length: 8 }, (_, i) => `F${i}`);
     const normalized = normalizeBasket({ buckets: { fund: [...list, "F0"] } });
-    expect(normalized?.buckets.fund).toEqual(list.slice(0, COMPARE_LIMITS.fund));
+    expect(normalized?.buckets.fund).toEqual(
+      list.slice(0, COMPARE_LIMITS.fund)
+    );
   });
 });

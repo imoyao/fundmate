@@ -3,7 +3,10 @@
   一图只回答一个问题：同区间起点下谁相对更强。
 -->
 <template>
-  <CardBlock v-if="geometry || result.trend?.reason" class="compare-page__section">
+  <CardBlock
+    v-if="geometry || result.trend?.reason"
+    class="compare-page__section"
+  >
     <SectionHeader
       title="走势对比"
       info="区间起点归一到 100，纵轴为相对点位；仅比较相对涨跌，不比较绝对净值。"
@@ -95,8 +98,8 @@ function dotToken(index: number) {
 
 .compare-legend {
   display: flex;
-  gap: var(--space-3);
   flex-wrap: wrap;
+  gap: var(--space-3);
   margin-top: var(--space-2);
 }
 
@@ -116,8 +119,8 @@ function dotToken(index: number) {
 
 .compare-page__caveat {
   margin-top: var(--space-compact);
-  color: var(--text-tertiary-ink);
-  font-size: 12px;
+  font-size: var(--text-label);
   line-height: 1.6;
+  color: var(--text-tertiary-ink);
 }
 </style>
