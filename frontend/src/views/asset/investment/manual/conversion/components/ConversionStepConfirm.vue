@@ -68,6 +68,7 @@ const emit = defineEmits<{
         :out="estimate.out"
         :net-amount="estimate.net_amount"
         :in-quantity="estimate.in.quantity"
+        :in-nav="estimate.in.nav"
       />
 
       <div class="confirm-meta">
@@ -111,9 +112,6 @@ const emit = defineEmits<{
           aria-label="差额去向"
           @update:model-value="v => emit('update:refundMode', v)"
         />
-        <div class="confirm-refund__hint">
-          指定转入金额小于净额时，差额不允许凭空消失
-        </div>
       </div>
 
       <ConversionFeeFold
@@ -123,9 +121,6 @@ const emit = defineEmits<{
         :compensate="compensate"
         :estimated-redeem="estimate.out.fee_estimated?.redeem ?? 0"
         :estimated-compensate="estimate.out.fee_estimated?.compensate ?? 0"
-        :in-quantity="estimate.in.quantity"
-        :in-nav="estimate.in.nav"
-        :in-amount="estimate.in.amount"
         @update:show-detail="v => emit('update:showFeeDetail', v)"
         @update:redeem="v => emit('update:redeem', v)"
         @update:compensate="v => emit('update:compensate', v)"
@@ -137,13 +132,13 @@ const emit = defineEmits<{
       <div
         v-for="w in estimate.warnings"
         :key="w"
-        class="p-3 rounded-lg text-xs flex items-start gap-2"
-        :style="{
-          color: 'var(--color-warning-ink)',
-          backgroundColor: 'var(--bg-soft)'
-        }"
+        class="confirm-warning"
+        role="note"
       >
-        <IconifyIconOffline icon="ep:warning-filled" class="mt-0.5" />
+        <IconifyIconOffline
+          icon="ep:warning-filled"
+          class="confirm-warning__icon"
+        />
         <span>{{ w }}</span>
       </div>
     </template>
@@ -241,16 +236,28 @@ const emit = defineEmits<{
   color: var(--text-tertiary-ink);
 }
 
-.confirm-refund__hint {
-  margin-top: 8px;
+/* 费率缺失提醒：与阻断项同一视觉族，但 role=note、无 role=alert，
+   读起来是「注意核对」而不是「按钮点不动的原因」 */
+.confirm-warning {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px 14px;
   font-size: var(--text-label);
-  line-height: 1.5;
-  color: var(--text-tertiary-ink);
+  line-height: 1.6;
+  color: var(--color-warning-ink);
+  background: var(--bg-soft);
+  border-radius: var(--radius-md);
+}
+
+.confirm-warning__icon {
+  margin-top: 2px;
 }
 
 /* 底部动作行：说明在左、主按钮在右；上一步在卡头，这里只有一颗主按钮 */
 .confirm-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 16px;
   align-items: center;
   justify-content: space-between;

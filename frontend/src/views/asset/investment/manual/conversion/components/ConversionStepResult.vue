@@ -20,8 +20,10 @@ defineProps<{
 const emit = defineEmits<{
   /** 再记一笔 */
   (e: "again"): void;
-  /** 去交易流水 */
+  /** 去交易流水（次要出口） */
   (e: "list"): void;
+  /** 去对应账户详情（默认出口：刚记完的账户是用户最可能想看的落点） */
+  (e: "ledger"): void;
 }>();
 </script>
 
@@ -51,6 +53,7 @@ const emit = defineEmits<{
         :out="result.out"
         :net-amount="result.in.amount"
         :in-quantity="result.in.quantity"
+        :in-nav="result.in.nav"
       />
 
       <div class="confirm-meta">
@@ -96,7 +99,10 @@ const emit = defineEmits<{
       </span>
       <div class="result-actions">
         <el-button text @click="emit('again')">继续记一笔</el-button>
-        <el-button type="primary" @click="emit('list')">查看交易流水</el-button>
+        <el-button @click="emit('list')">查看交易流水</el-button>
+        <el-button type="primary" @click="emit('ledger')">
+          查看账户详情
+        </el-button>
       </div>
     </div>
   </div>
@@ -215,6 +221,7 @@ const emit = defineEmits<{
 
 .result-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }

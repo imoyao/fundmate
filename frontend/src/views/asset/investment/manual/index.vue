@@ -209,7 +209,6 @@ defineOptions({ name: "ManualEntry" });
 
 /** 错误行补录：读一次性快照 + provide 给表单 composable（见 design/error-row-prefill.md） */
 const errorPrefill = useErrorPrefillFlow();
-
 const router = useRouter();
 
 // ── composables ──
@@ -350,7 +349,8 @@ const { onSubmitSuccess, onConversionDone, onGoReconcile } =
     resetForms,
     resetPreview: resetImpact,
     justSaved,
-    resetConversion: () => conversionFormRef.value?.resetForm()
+    resetConversion: () => conversionFormRef.value?.resetForm(),
+    selectedLedgerId
   });
 
 // ── 方法 / 生命周期 watch → useManualPageWatchers（腾 400 行门禁体量）──

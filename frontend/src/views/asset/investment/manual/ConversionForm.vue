@@ -101,6 +101,7 @@
       :result="result"
       @again="finish"
       @list="viewLedger"
+      @ledger="viewLedgerDetail"
     />
   </div>
 </template>
@@ -142,8 +143,8 @@ const props = defineProps<{
   defaultLedgerId?: number | null;
 }>();
 const emit = defineEmits<{
-  /** 结果页收尾：again=再记一笔、list=去交易流水（见 finish 的注释） */
-  (e: "done", action: "again" | "list"): void;
+  /** 结果页收尾：again=再记一笔、list=去交易流水、ledger=去对应账户详情（默认） */
+  (e: "done", action: "again" | "list" | "ledger"): void;
   (e: "positions-loaded", ledgerIds: number[]): void;
   /** #3868：第 1 步 / 结果页的卡头返回——退出向导，由父页决定落点 */
   (e: "back"): void;
@@ -284,6 +285,10 @@ function finish() {
 
 function viewLedger() {
   emit("done", "list");
+}
+
+function viewLedgerDetail() {
+  emit("done", "ledger");
 }
 
 /**
