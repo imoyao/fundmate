@@ -202,12 +202,16 @@ function resetForRetry(): void {
   textError.value = "";
 }
 
-// ── 未保存离开保护（#1835）──
+// ── 未保存离开保护（#1835 / 2026-12-24）──
 //关闭按钮 / ESC 走 before-close；底部「取消」是程序化 close，走不到它。
 // 脏基线只取「用户真正输入过的东西」：识别**结果**不算改动（candidates 是派生出来的，
 // 识别完不给钱的是它，但用户重开一次识别不贵；而要求用户先导入才让关，反而误伤）。
+//
+// **`activeTab` 也不进快照**（2026-12-24）：切「上传图片 / 粘贴文本」只是换了个入口，
+// 两个字都没输、两个面板的内容都还在，关掉没有任何东西会丢。此前把它算进快照，
+// 于是「点开 AI 导入 → 切一下 tab → 关闭」必弹「已输入内容，确定放弃吗？」——
+// 用户的原话是「明明只是看了一下，你不让我关」。
 const { isDirty, markClean } = useFormDirty(() => ({
-  tab: activeTab.value,
   file: imageFile.value?.name ?? null,
   fileSize: imageFile.value?.size ?? 0,
   text: textContent.value

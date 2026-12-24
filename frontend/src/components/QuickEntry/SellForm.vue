@@ -163,6 +163,7 @@ import { useSellPositions } from "./composables/useSellPositions";
 import { useSellFee } from "./composables/useSellFee";
 import { useSellNavSync } from "./composables/useSellNavSync";
 import { useSellFormActions } from "./composables/useSellFormActions";
+import { useDefaultLedgerSync } from "./composables/useDefaultLedgerSync";
 
 const props = defineProps<{
   ledgers: LedgerItem[];
@@ -258,6 +259,7 @@ const { clearFormData, onAccountChange, onPositionSelect, applyPrefill } =
     resetFeeState,
     resetFeeManualFlag,
     calculateFeeAndRate,
+    markFormClean,
     prefillPositionId: () => props.prefillPositionId
   });
 
@@ -330,9 +332,8 @@ function resetForm() {
     form.ledger_id = props.defaultLedgerId;
   }
 
-  // 未保存离开保护的脏基线（#1853）：必须在**全部重置动作之后**再记快照。
-  // 记在前面会把「本轮刚填的值」记成基线，紧接着 Object.assign 重置成默认值，
-  // 于是 isDirty 为 true——提交成功后关闭抽屉时被问「确定放弃吗？」。
+  // 脏基线（#1853）：必须先重置、后记快照。反了会把「重置前的值」当基线 ⇒ 立刻变脏，
+  // 提交成功后关闭抽屉时被问「确定放弃吗？」。
   markFormClean();
 }
 
@@ -351,16 +352,15 @@ watch(
   }
 );
 
-watch(
-  () => props.defaultLedgerId,
-  newVal => {
-    if (props.hideAccountSelect && newVal) {
-      form.ledger_id = newVal;
-      clearFormData();
-    }
+useDefaultLedgerSync({
+  ledgerId: () => (props.hideAccountSelect ? props.defaultLedgerId : null),
+  apply: id => {
+    form.ledger_id = id;
+    clearFormData();
   },
-  { immediate: true }
-);
+  isDirty: () => isDirty.value,
+  markClean: markFormClean
+});
 
 onMounted(async () => {
   await fetchPositionsByAccount();

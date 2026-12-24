@@ -28,6 +28,14 @@ export function useSellFormActions(deps: {
   resetFeeManualFlag: () => void;
   calculateFeeAndRate: () => void;
   /**
+   * 重记脏基线（`useFormDirtySnapshot().markFormClean`）。
+   *
+   * `clearFormData` 把表单整体重置成默认值——**重置不是用户编辑**，重置完必须重记基线，
+   * 否则 `isDirty` 立刻为 true：手动记账页一打开（默认账户 watcher 触发清场）就弹
+   * 「记账表单已填写，确定放弃吗？」（2026-12-24）。
+   */
+  markFormClean: () => void;
+  /**
    * 外部预填的持仓 id（「套利待办 · 待卖出」那一步，`SellForm` 透传 props）。
    *
    * 放在这里而不是组件里，是为了不把选择动作复制成第二份：预填 = 「替用户点一次
@@ -55,6 +63,9 @@ export function useSellFormActions(deps: {
       deps.positionSelectKey.value++;
       deps.formRef.value?.clearValidate();
       showPositionSelect.value = true;
+      // 重置动作跑完再记基线：记在前面会把「重置前的值」当成基线（#1853 同款顺序坑），
+      // 于是清场本身被判成「用户改了东西」——手动记账页一打开就是脏的（2026-12-24）。
+      deps.markFormClean();
     });
   }
 
