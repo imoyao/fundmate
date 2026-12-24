@@ -1384,7 +1384,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 「我的交易记录」整块消失。查询复用 `symbol_scope.build_transaction_symbol_conditions`
     # （与持仓侧同一套归一判据），没有新增分支，故 max_cc 不变；行数增量是
     # 一个 9 行查询 + 口径注释 + docstring 的入参说明，不拆函数。
-    "backend/app/services/product_identity.py": {'lines': 289, 'max_func': 134, 'max_cc': 29},
+    # 2026-12-25 #4060 经理码小写归一：职责下沉到 services/common/manager_symbol.py，
+    # 本文件反而收紧 289→288 / 134→132 / 29→27。
+    "backend/app/services/product_identity.py": {'lines': 288, 'max_func': 132, 'max_cc': 27},
     # 2026-12-23 84→88：MODULE_PHASES 增 `diagnosis`（phase 3）、AVAILABLE_MODULES 增
     # `diagnosis`（基金体检迁入付费框），module 注释两行。max_func / max_cc 未变。
     "backend/app/services/product_pro_status.py": {'lines': 88, 'max_func': 35, 'max_cc': 5},
@@ -1610,7 +1612,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 2026-12-20 指数自选行价格链路（#3817 P3）：`compute_latest_quote` 末尾补一条
     # 「指数 → index_daily」兜底（映射与批量查询都下沉到新模块 `services/index_quote.py`，
     # 本文件只加 1 行调用 + 3 行注释 + docstring 1 行），1015→1023。max_func/max_cc 未变。
-    "backend/app/services/watchlist_service.py": {'lines': 1021, 'max_func': 124, 'max_cc': 28},
+    # 2026-12-25 #4060：经理 symbol 归一与查重下沉到 services/common/manager_symbol.py，
+    # 本文件行数收紧 1021→1018。
+    "backend/app/services/watchlist_service.py": {'lines': 1018, 'max_func': 124, 'max_cc': 28},
     # ── core 层（2026-11-21 并入，全部按首次实测冻结；见 CORE_DIR 注释）─────────────
     # 为什么整层进基线而不是只挑超标的三个：判据要覆盖**全体**（新增 core 文件同样受
     # NEW_FILE_LIMITS 约束），零星登记会让「新建一个 900 行的 core 模块」漏判。

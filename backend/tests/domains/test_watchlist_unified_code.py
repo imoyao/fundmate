@@ -52,8 +52,10 @@ class TestUniqueKey:
 
 class TestNormalizeAndInferVenue:
     def test_manager_no_market(self):
+        # #4060：经理新写入统一 `MGR_<小写哈希>`，读侧仍兼容历史大写
         out = normalize_and_infer_venue('mgr_abc123', None, 'manager')
-        assert out == {'symbol': 'MGR_ABC123', 'market': '', 'venue': ''}
+        assert out == {'symbol': 'MGR_abc123', 'market': '', 'venue': ''}
+        assert normalize_and_infer_venue('MGR_ABC123', None, 'manager') == out
 
     def test_portfolio_no_market(self):
         out = normalize_and_infer_venue('XCOVSEX', None, 'portfolio')
@@ -85,7 +87,7 @@ class TestCreateNonAssetEntities:
         )
         assert resp.status_code == 200
         data = resp.get_json()['data']
-        assert data['symbol'] == 'MGR_ABC123DEF456'
+        assert data['symbol'] == 'MGR_abc123def456'
         assert data['market'] == ''
         assert data['venue'] == ''
         assert data['asset_type'] == 'manager'
