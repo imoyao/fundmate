@@ -405,6 +405,20 @@ def test_scan_reports_cleared_position_short_of_flows(db, ledger):
     _assert_user_copy(row['remedy']['hint'])
 
 
+def test_scan_mentions_orphan_transfer_residue(db, ledger):
+    """命中持仓名下还有单腿转托管残留时，提示里点名成因（清理方式=删除残留）。"""
+    pos = _cleared_oversold(db, ledger)
+    buy = db.query(Transaction).filter_by(position_id=pos.id, txn_type='buy').first()
+    buy.link_group_id = 'orphan-group'
+    buy.extra = '{"transfer":{"role":"in","group_no":"T20260202AAAAAA"}}'
+    db.flush()
+
+    found = scan_disproved_shares(db, _FAMILY)
+    assert len(found) == 1
+    assert '配对' in found[0]['remedy']['hint']
+    _assert_user_copy(found[0]['remedy']['hint'])
+
+
 def test_scan_ignores_cleared_rounding_residue(db, ledger):
     """尾差不算超卖：-0.0004 份（真库 007450 形态）必须放过，否则每只清仓基金都刷屏。"""
     _cleared_oversold(db, ledger, short=0.0004)

@@ -1171,7 +1171,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 一致性守卫」抽到 services/ledger_category_guard.py（新文件走 NEW_FILE_LIMITS），
     # update_ledger 由 4 行分支收成 1 行调用 ⇒ 664→663 / 154→152 / 49→48。
     # 按 `--report` 实测回写，三个维度都只减不增。
-    "backend/app/services/ledger/ledger_write_service.py": {'lines': 591, 'max_func': 152, 'max_cc': 48},
+    # 2026-12-23 转托管生命周期修订：转托管腿编辑入口拦截（一行调用，文案在
+    # services/transfer_group_service.py），591→595；max_func / max_cc 未变。
+    "backend/app/services/ledger/ledger_write_service.py": {'lines': 595, 'max_func': 152, 'max_cc': 48},
     "backend/app/services/login_identifier.py": {'lines': 62, 'max_func': 38, 'max_cc': 10},
     # 2026-12-10 services 按域目录化试点（批次 6 第一步）：market_* / manager_* 八文件纯搬移，
     # 路径改为 services/market/ 与 services/manager/，按 --report 实测回写，三项指标均未变。
@@ -1320,7 +1322,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # 展开、压缩 NavService 注释块），max_cc 未变。只减不增。
     "backend/app/services/position_aggregation.py": {'lines': 607, 'max_func': 160, 'max_cc': 47},
     "backend/app/core/price_basis.py": {'lines': 84, 'max_func': 10, 'max_cc': 4},
-    "backend/app/services/position_buy_command.py": {'lines': 665, 'max_func': 79, 'max_cc': 11},
+    # 2026-12-23 转托管生命周期修订：历史回填已清仓目标时锚点前移（分支与日志），
+    # 665→678；max_func 79 / max_cc 11 未变。
+    "backend/app/services/position_buy_command.py": {'lines': 678, 'max_func': 79, 'max_cc': 11},
     # 三期 D：/positions/ 接 `portfolio_id`（显式覆盖继承），247→257、max_func 127→135、
     # max_cc 18→19（+1 个 if）。归属条件仍只来自 portfolio_service.portfolio_position_conditions，
     # 没有新写第二条归属规则。

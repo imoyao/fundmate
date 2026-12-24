@@ -42,5 +42,10 @@ export function useManualSubmitActions(deps: {
     deps.resetConversion();
   }
 
-  return { onSubmitSuccess, onConversionDone };
+  /** 转托管提交后引导去对账工作台（repair 任务）；收在 composable 里是为了页面行数（#980）。 */
+  function onGoReconcile() {
+    router.push({ name: "ReconcileWorkbench", query: { task: "repair" } });
+  }
+
+  return { onSubmitSuccess, onConversionDone, onGoReconcile };
 }

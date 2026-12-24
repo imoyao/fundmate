@@ -92,10 +92,11 @@ ADJUSTED_HINT = (
 #: 已清仓持仓的检出形态（#3441 补盲区）：账上份额已被钳到 0，流水净额仍是负的。
 #: 不加「按账单填 0」——已经清仓，没有份额可填。
 CLEARED_OVERSOLD_HINT = (
-    '账上已经清仓，但交易记录里卖出的比买入多 {short:g} 份。'
-    '多半是漏记了买入，也可能最后那笔卖出记多了。'
-    '份额已经按清仓处理；要追平流水，去「交易记录」核对缺的那几笔买入。'
+    '账上已清仓，交易记录里卖出比买入多 {short:g} 份。'
+    '多半漏记了买入：到「交易记录」补上缺的买入；若是卖出记多了，删掉多记的卖出。'
 )
+#: 命中持仓名下还有「只有单腿」的转托管残留时的补充话术。
+ORPHAN_TRANSFER_SUFFIX = '其中一条转托管缺少配对记录，到「交易记录」删除它即可清理残留。'
 #: 「已清仓但流水仍欠份额」的容差（最小单位 = 0.0001 份），100 即 0.01 份。
 #: 存在的理由：清仓动作本身把净额钳到 0，而每笔买入份额都四舍五入到 0.0001 份，
 #: 正常尾差会累积到千分之一份量级（真库 010710 清仓后 -2.587 份、007450 仅
@@ -142,8 +143,38 @@ def scan_disproved_shares(db: Session, family_id: int) -> list[dict]:
     flows = _flows_by_position(db, family_id)
     found = _scan_active(db, family_id, flows)
     found.extend(_scan_cleared_oversold(db, family_id, flows))
+    orphan_pids = _orphan_transfer_position_ids(db, family_id)
+    for row in found:
+        if row.get('position_id') in orphan_pids:
+            hint = row.get('remedy', {}).get('hint')
+            if hint:
+                row['remedy']['hint'] = f'{hint}{ORPHAN_TRANSFER_SUFFIX}'
     _attach_adjustment_evidence(db, family_id, found)
     return found
+
+
+def _orphan_transfer_position_ids(db: Session, family_id: int) -> set[int]:
+    """只有单腿（同 link_group_id 仅 1 条）的转托管流水所在持仓 id。
+
+    这类残留多来自早期「删了一条腿」或半组落库；读侧仍会把单腿展示成转托管，
+    但重算只当普通买卖，份额对不上——巡检命中时要把这个成因说出来。
+    """
+    rows = (
+        db.query(Transaction.link_group_id, Transaction.position_id)
+        .filter(
+            Transaction.family_id == family_id,
+            Transaction.link_group_id.isnot(None),
+            Transaction.extra.like('%"transfer"%'),
+        )
+        .all()
+    )
+    counts: dict[str, int] = defaultdict(int)
+    positions: dict[str, int] = {}
+    for group_id, position_id in rows:
+        counts[group_id] += 1
+        if position_id is not None:
+            positions[group_id] = position_id
+    return {positions[gid] for gid, cnt in counts.items() if cnt == 1 and gid in positions}
 
 
 def _scan_active(db: Session, family_id: int, flows: dict[int, list[dict]]) -> list[dict]:

@@ -53,6 +53,7 @@ from app.domains.ledgers.models import Ledger
 from app.domains.positions.models import Position
 from app.domains.transactions.models import Transaction
 from app.services.position_service import PositionService
+from app.services.position_write_support import _find_existing_position
 
 #: 场所 → 该场所下的资产类型。场外是公募基金，场内是交易所挂牌的 LOF / ETF。
 _VENUE_ASSET_TYPE = {OTC: 'fund', EXCHANGE: 'etf'}
@@ -76,6 +77,7 @@ class _TransferContext:
     price: float
     day: date
     account_name: Optional[str]
+    backfill_cleared: bool = False
 
 
 class VenueTransferService:
@@ -122,9 +124,14 @@ class VenueTransferService:
             skip_lot_check=True,
             auto_purchase=False,
         )
-        PositionService.process_buy_or_deposit(
+        target_position = PositionService.process_buy_or_deposit(
             db, _in_leg(ctx, group_id, group_no, direction, notes), force_create_position=True
         )
+        if ctx.backfill_cleared and target_position is not None:
+            # 历史回填重开锚点后，卖出腿已存在的目标持仓要按全量流水重算净额，
+            # 不能停在「只加了本笔转入」的中间态。
+            PositionService.recompute_position_from_transactions(db, target_position.id)
+        _assert_both_legs(db, group_id, _family_id(ctx.position))
         return {
             'link_group_id': group_id,
             'group_no': group_no,
@@ -134,12 +141,23 @@ class VenueTransferService:
             'fee': float(fee or 0),
             'from_symbol': ctx.position.symbol,
             'to_symbol': ctx.symbol_to,
+            'backfill_cleared': ctx.backfill_cleared,
         }
 
 
 def _assert_not_duplicate(db: Session, idempotency_key: str, family_id: int) -> None:
-    """幂等预检（先于任何持仓查询）：重提时持仓可能已被清仓，早退才能给稳定 409。"""
-    dup = db.query(Transaction).filter_by(import_hash=f'{idempotency_key}#transfer-out', family_id=family_id).first()
+    """幂等预检（先于任何持仓查询）：重提时持仓可能已被清仓，早退才能给稳定 409。
+
+    两条腿的 ``import_hash`` 都查：历史/异常残留可能只落了转入腿，若只查转出腿
+    会放行重提，再叠出一组完整腿造成重复。
+    """
+    hashes = [f'{idempotency_key}#transfer-out', f'{idempotency_key}#transfer-in']
+    dup = (
+        db.query(Transaction)
+        .filter(Transaction.import_hash.in_(hashes), Transaction.family_id == family_id)
+        .order_by(Transaction.id.asc())
+        .first()
+    )
     if not dup:
         return
     group_id = dup.link_group_id or str(idempotency_key)
@@ -149,6 +167,25 @@ def _assert_not_duplicate(db: Session, idempotency_key: str, family_id: int) -> 
         status_code=409,
         detail={'link_group_id': group_id, 'duplicated': True},
     )
+
+
+def _assert_both_legs(db: Session, group_id: str, family_id: int) -> None:
+    """提交后校验两腿都在：缺任一腿立即抛错，由事务回滚整组，绝不留半组。"""
+    hashes = (f'{group_id}#transfer-out', f'{group_id}#transfer-in')
+    found = {
+        row[0]
+        for row in db.query(Transaction.import_hash)
+        .filter(Transaction.import_hash.in_(hashes), Transaction.family_id == family_id)
+        .all()
+    }
+    missing = [h for h in hashes if h not in found]
+    if missing:
+        raise SBException(
+            code=ErrorCode.INVALID_PARAMS.code,
+            message=f'转托管落库不完整（缺少 {", ".join(missing)}），已回滚，请重试',
+            status_code=500,
+            detail={'link_group_id': group_id, 'missing': missing},
+        )
 
 
 def _resolve_context(
@@ -187,6 +224,7 @@ def _resolve_context(
         raise ValueError(f'无法把 {position.symbol} 换算成 {target_venue} 形态，请核对代码')
 
     ledger = db.query(Ledger).filter_by(id=position.ledger_id).first()
+    day = trade_date or date.today()
     return _TransferContext(
         position=position,
         from_venue=from_venue,
@@ -198,9 +236,40 @@ def _resolve_context(
         price=price,
         # 两腿同日是「现金流净 0 + 可按组折叠」的前提，故不给两腿不同日期。
         # 用**到账日**而非申请日：份额在到账日才真正落在目标场所，确认日同此。
-        day=trade_date or date.today(),
+        day=day,
         account_name=position.account_name or (ledger.name if ledger else None),
+        backfill_cleared=_needs_backfill_cleared(
+            db,
+            ledger_id=position.ledger_id,
+            family_id=_family_id(position),
+            symbol=symbol_to,
+            venue=target_venue,
+            day=day,
+        ),
     )
+
+
+def _needs_backfill_cleared(
+    db: Session,
+    *,
+    ledger_id,
+    family_id: int,
+    symbol: str,
+    venue: str,
+    day: date,
+) -> bool:
+    """目标持仓已清仓且本笔日期不晚于清仓日 ⇒ 属于历史回填，不能按新一轮周期重开。
+
+    若走常规 ``reactivate_cleared_position``，锚点落在清仓日，历史转入日 <= 清仓日
+    会被锚点排除，转入等于没记（162719 的场内清仓目标即如此）。
+    """
+    target = _find_existing_position(
+        db, ledger_id=ledger_id, family_id=family_id, symbol=symbol, venue=venue, active_only=False
+    )
+    if target is None or target.ownership_status != 'cleared' or target.cleared_at is None:
+        return False
+    cleared_day = target.cleared_at.date() if hasattr(target.cleared_at, 'date') else target.cleared_at
+    return day <= cleared_day
 
 
 def _resolve_shares(position: Position, quantity: Optional[float]) -> float:
@@ -259,6 +328,7 @@ def _in_leg(ctx: _TransferContext, group_id: str, group_no: str, direction: str,
         'source': PositionSource.MANUAL.value,
         'price_basis': 'cost',
         'skip_lot_check': True,
+        'backfill_cleared': ctx.backfill_cleared,
         'extra': _leg_extra('in', group_no, direction, ctx.position.symbol),
     }
 

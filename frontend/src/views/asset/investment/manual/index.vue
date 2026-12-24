@@ -125,6 +125,8 @@
             :default-ledger-id="selectedLedgerId"
             :prefill-position-id="transferPrefillPositionId"
             @submit-success="onSubmitSuccess"
+            @go-buy="stockOpType = 'buy'"
+            @go-reconcile="onGoReconcile"
           />
           <!-- 未实现功能占位（当前仅防御性兜底：股票/基金操作均已分支覆盖） -->
           <div
@@ -342,14 +344,14 @@ const pageContext = useManualPageContext({
 
 /** 记完一笔的内联回执（替代模态二次确认，见 ManualSavedReceipt） */
 const justSaved = ref(false);
-
-const { onSubmitSuccess, onConversionDone } = useManualSubmitActions({
-  reloadTodos: () => void reloadAfterSubmit(),
-  resetForms,
-  resetPreview: resetImpact,
-  justSaved,
-  resetConversion: () => conversionFormRef.value?.resetForm()
-});
+const { onSubmitSuccess, onConversionDone, onGoReconcile } =
+  useManualSubmitActions({
+    reloadTodos: () => void reloadAfterSubmit(),
+    resetForms,
+    resetPreview: resetImpact,
+    justSaved,
+    resetConversion: () => conversionFormRef.value?.resetForm()
+  });
 
 // ── 方法 / 生命周期 watch → useManualPageWatchers（腾 400 行门禁体量）──
 useManualPageWatchers({

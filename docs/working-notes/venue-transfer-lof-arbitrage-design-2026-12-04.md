@@ -229,3 +229,48 @@ XIRR 的 `outflow_types` 也会把这笔"没动的钱"当成一次新投入。
 2. 新路由需跑 `scripts/check_api_conventions.py --write`；新增服务文件须过 `guard_service_size`；
    表单文件守 400 行（`check_vue_size --threshold 400 --mode fail --baseline`）。
 3. 全链路真库验证用 worktree：`PYTHONPATH=<wt>/backend APP_INSTANCE_GUARD=0`，先 `print(app.__file__)` 确认加载的是 worktree。
+
+
+## 11. 2026-12-23 修订：成组生命周期、跨场所错挂与历史回填
+
+真实数据（160723 / 162719 等 LOF 场外买入 → 场内卖出）暴露出三处缺口，本次一并收口：
+
+### 11.1 删除 / 编辑：两腿同生共死
+
+- **成组删除**：删任一转托管腿 = 同一事务内删除同 `link_group_id` 的全部转托管腿，
+  并重算涉及的每个持仓（`services/transfer_group_service.py::delete_transaction_with_group`）。
+  删除接口返回 `deleted_count / is_transfer_group / orphan_leg / group_no / affected_position_ids`。
+- **孤立残留**：历史数据里只有单腿的（如 160723 的孤立转入 68 份），删除时按「清理残留」
+  处理：`orphan_leg=True`，前端确认框与成功提示明确说明，不假装它还能配对。
+- **持仓删除连带组**：`DELETE /api/positions/<id>/?delete_transactions=true` 与
+  `DELETE /api/ledgers/<lid>/positions/<pid>/?delete_transactions=true` 改走
+  `delete_position_transactions`，持仓名下含转托管腿时连带删整组并重算对端持仓。
+- **禁止单腿编辑**：`update_ledger_transaction` 入口拦截转托管腿，提示到「交易记录」
+  删除整组后重新录入（`transfer_edit_block_message`）。
+
+### 11.2 提交完整性与历史回填
+
+- 幂等预检同时查 `#transfer-out` / `#transfer-in`，历史仅落转入腿的残留也不会放行重提。
+- 提交后校验两腿齐全（`_assert_both_legs`），缺任一腿抛错回滚，绝不留半组。
+- 目标持仓已清仓且转托管日期 `<= cleared_at` 时走 `backfill_cleared`：
+  `reactivate_cleared_position_for_backfill` 把锚点放在本笔前一日，并在落库后按全量流水重算，
+  避免历史转入被清仓日锚点排除（162719 形态）。
+
+### 11.3 跨场所同码卖单错挂
+
+- 存量问题：场内卖单（`SZ162719` sell 212）被挂到场外持仓（`162719`），导致场外份额
+  卖超触发「卖出比买入多」提示，且转托管表单因持仓已清仓无法选择。
+- `dangling_ref_mislink_service` 检出「同代码、不同场所、卖单挂到另一场所持仓」（`cross_venue`）：
+  - 无同身份目标持仓时允许按纯卖单重建已清仓的场内持仓；
+  - 修复后重算源持仓，并清掉「已清仓 + 手工零锚点」的误清仓锚点（场外买入份额恢复）；
+  - 改挂前快照涉及持仓、记录目标上已有流水集合，撤销时可完整还原。
+
+### 11.4 份额巡检提示与前端入口
+
+- 清仓卖超提示缩短为可执行两句话（补记买入 / 删除多记卖出），并追加转托管孤立残留提示。
+- 转托管预填遇到待办持仓已不在可选列表时，给出「去补记场外买入 / 去对账中心改挂」按钮，
+  不再让用户卡在「必须从持仓选择」的死循环。
+- 回归网：`tests/services/test_transfer_group_service.py`（6 例）、
+  `tests/services/test_dangling_ref_mislink_service.py`（跨场所 4 例）、
+  `tests/services/test_reconciliation_share_integrity.py`（孤立残留提示）、
+  `frontend/src/utils/__tests__/transactionDeleteConfirm.spec.ts`。

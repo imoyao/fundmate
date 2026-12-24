@@ -299,9 +299,11 @@ BASELINE: dict[str, dict[str, int]] = {
     # 顺序由回归网锁定）。净增 10 行 = 调用移位 + 口径注释；`orm_queries` 10 /
     # `commits` 0 不动，`max_func` 42 → 46（get_ledger_summary 分支重构）。
     # 按 `--report` 实测回写。
+    # 2026-12-24 收紧（#4017）：delete_ledger_position 改调 transfer_group_service
+    # 删流水，视图内少 1 条 db.query（lines 682→680、orm_queries 10→9）。
     "backend/app/domains/ledgers/views.py": {
-        "lines": 682,
-        "orm_queries": 10,
+        "lines": 680,
+        "orm_queries": 9,
         "commits": 0,
         "max_func": 46,
     },
@@ -429,9 +431,10 @@ BASELINE: dict[str, dict[str, int]] = {
     # （**+8 = 端点编排 +18 − 下沉 −25 + 净空行**），orm_queries 1 / commits 0 不动，
     # max_func 57 → 47（**收紧**：`create_position` 里那 12 行内联归一搬走了）。
     # 不把无关端点也拆掉凑净零：同类改动属另一件事（同 2026-10-29 判例）。
+    # 2026-12-24 收紧（#4017）：流水写入与查询下沉 service，视图少 1 条 db.query（lines 311→307、orm_queries 1→0）。
     "backend/app/domains/positions/views.py": {
-        "lines": 311,
-        "orm_queries": 1,
+        "lines": 307,
+        "orm_queries": 0,
         "commits": 0,
         "max_func": 47,
     },
@@ -692,11 +695,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # 的正是「别再加薄端点」）：4 个既有端点在原调用里补 `visible_ledger_id_set(db)` 实参，
     # 过滤在 `transaction_service` 的 `_filtered_transaction_query` 单点收口，视图只多一行
     # import。orm_queries / commits / max_func 三维实测不动（1 / 0 / 25）。
+    # 2026-12-24 收紧（#4017）：业务编排下沉 service（lines 105→98、max_func 25→18）。
     "backend/app/domains/transactions/views.py": {
-        "lines": 105,
+        "lines": 98,
         "orm_queries": 1,
         "commits": 0,
-        "max_func": 25,
+        "max_func": 18,
     },
     "backend/app/domains/usage/views.py": {
         "lines": 68,

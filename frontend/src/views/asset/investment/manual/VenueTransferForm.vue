@@ -30,9 +30,22 @@
       </el-select>
       <!-- 预填落空必须说话：待办里那只是持仓派生出来的，若它已清仓 / 不在本账户，
            下拉里就没有这一项。静默留空时用户只会看到「点了没反应」。 -->
-      <p v-if="prefillMissed" class="prefill-miss text-xs">
-        待办里这只持仓已不在可选列表（可能已清仓或不在该账户），请手动选择。
-      </p>
+      <div v-if="prefillMissed" class="prefill-miss text-xs">
+        <p>
+          待办里这只持仓已不在可选列表（已清仓或不在本账户），不能直接转托管。
+        </p>
+        <p>
+          补记历史买入去「买入」按场外申购记一笔；卖单挂错场所去对账中心改挂。
+        </p>
+        <div class="flex gap-2 mt-2">
+          <el-button size="small" @click="emit('go-buy')">
+            去补记场外买入
+          </el-button>
+          <el-button size="small" @click="emit('go-reconcile')">
+            去对账中心改挂
+          </el-button>
+        </div>
+      </div>
     </el-form-item>
 
     <!-- 迁移方向（由持仓场所派生，只读） -->
@@ -139,6 +152,8 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   (e: "submit-success"): void;
+  (e: "go-buy"): void;
+  (e: "go-reconcile"): void;
 }>();
 
 const formRef = ref<FormInstance>();

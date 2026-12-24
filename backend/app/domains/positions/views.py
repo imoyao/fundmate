@@ -23,7 +23,6 @@ from app.domains.positions.schemas import (
     PositionListRequest,
     PositionUpdate,
 )
-from app.domains.transactions.models import Transaction
 from app.services.advisor_position import build_advisor_context, parse_adjust_limit
 from app.services.common.position_presenter import enrich_position_dict
 from app.services.conversion_service import ConversionService
@@ -32,7 +31,6 @@ from app.services.position_preview import build_preview
 from app.services.position_service import (
     PositionService,
     list_position_transactions,
-    query_transactions_by_identity,
     resolve_ledger_change,
     resolve_portfolio_change,
     serialize_position_transaction,
@@ -40,6 +38,7 @@ from app.services.position_service import (
 from app.services.position_valuation import allocate_value
 from app.services.price_range_service import validate_trade_price_within_range
 from app.services.trading import TradeService
+from app.services.transfer_group_service import delete_position_transactions
 
 bp = APIBlueprint('positions', __name__, url_prefix='/api/positions/')
 
@@ -257,10 +256,7 @@ def delete_position(id):
             abort(404, description='Position not found')
 
         if delete_txns:
-            # 优先使用 position_id 删除
-            deleted = db.query(Transaction).filter(Transaction.position_id == id).delete()
-            if deleted == 0:
-                query_transactions_by_identity(db, position).delete()
+            delete_position_transactions(db, position)
 
         db.delete(position)
         db.flush()
