@@ -129,8 +129,7 @@ def _mislinked_pairs(db: Session, family_id: int) -> list[tuple[Transaction, Pos
     return [
         (t, p)
         for t, p in rows
-        if (t.symbol or '').strip()
-        and (code_of(t.symbol) != code_of(p.symbol) or _cross_venue_wrong(t, p))
+        if (t.symbol or '').strip() and (code_of(t.symbol) != code_of(p.symbol) or _cross_venue_wrong(t, p))
     ]
 
 
@@ -504,9 +503,7 @@ def _refresh_cross_venue_source(db: Session, family_id: int, wrong_ids: list[int
         ).all()
         raw_net, _ = derive_state_from_txns(txns, 0, 0)
         bogus_zero_anchor = (
-            pos.ownership_status == 'cleared'
-            and pos.snapshot_quantity == 0
-            and pos.anchor_kind == 'manual'
+            pos.ownership_status == 'cleared' and pos.snapshot_quantity == 0 and pos.anchor_kind == 'manual'
         )
         if bogus_zero_anchor and raw_net > 0:
             pos.snapshot_quantity = None

@@ -555,9 +555,7 @@ def delete_ledger_position(ledger_id: int, position_id: int):
             abort(404, '持仓不存在或不属于该账户')
 
         if delete_txns:
-            delete_position_transactions(
-                db, pos, ledger_id=ledger.id, fallback_identity=False
-            )
+            delete_position_transactions(db, pos, ledger_id=ledger.id, fallback_identity=False)
         db.delete(pos)
         db.flush()
         return jsonify({'message': 'ok', 'data': None})

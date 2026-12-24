@@ -74,11 +74,7 @@ def delete_transaction_with_group(db: Session, txn: Transaction) -> TransferGrou
     members = transfer_group_members(db, txn) if transfer_leg else [txn]
     recompute_types = {'buy', 'sell', 'deposit', 'withdraw', 'split'}
     position_ids = sorted(
-        {
-            int(m.position_id)
-            for m in members
-            if m.position_id and (transfer_leg or m.txn_type in recompute_types)
-        }
+        {int(m.position_id) for m in members if m.position_id and (transfer_leg or m.txn_type in recompute_types)}
     )
     meta = transfer_meta(txn) if transfer_leg else None
     group_no = meta.get('group_no') if isinstance(meta, dict) else None
@@ -100,7 +96,9 @@ def delete_transaction_with_group(db: Session, txn: Transaction) -> TransferGrou
     )
 
 
-def delete_transactions_with_groups(db: Session, txns, *, exclude_position_id: int | None = None) -> tuple[int, tuple[int, ...]]:
+def delete_transactions_with_groups(
+    db: Session, txns, *, exclude_position_id: int | None = None
+) -> tuple[int, tuple[int, ...]]:
     """按给定流水集合删除，转托管腿连带整组删除并重算对端持仓（持仓删除入口用）。"""
     seed = list(txns)
     if not seed:
@@ -120,11 +118,7 @@ def delete_transactions_with_groups(db: Session, txns, *, exclude_position_id: i
             if is_transfer_leg(row):
                 by_id[row.id] = row
     position_ids = sorted(
-        {
-            int(t.position_id)
-            for t in by_id.values()
-            if t.position_id and int(t.position_id) != exclude_position_id
-        }
+        {int(t.position_id) for t in by_id.values() if t.position_id and int(t.position_id) != exclude_position_id}
     )
     for row in by_id.values():
         db.delete(row)

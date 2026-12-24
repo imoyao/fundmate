@@ -193,8 +193,10 @@ def reactivate_cleared_position_for_backfill(position: Position, first_flow_date
     再由重算决定目标应保持清仓还是恢复持有。
     """
     day = _coerce_day(first_flow_date)
-    anchor_date = (day - timedelta(days=1)) if day else (
-        position.cleared_at.date() if isinstance(position.cleared_at, datetime) else date.today()
+    anchor_date = (
+        (day - timedelta(days=1))
+        if day
+        else (position.cleared_at.date() if isinstance(position.cleared_at, datetime) else date.today())
     )
     position.ownership_status = OwnershipStatus.ACTIVE.value
     position.snapshot_quantity = 0
