@@ -448,7 +448,7 @@ def manager_deep_analysis():
     # 两个域各自开会话、**不 join**（跨域守卫）：认定与配额在 user 域、分析在 market 域。
     # 会话生命周期留在视图，编排下沉 `build_with_quota`（视图厚度基线冻结）。
     with closing(db_f.user_session_factory()()) as user_db, closing(db_f.market_session_factory()()) as db:
-        data = build_with_quota(user_db, db, family_id, query.mgr_code, refresh=query.refresh)
+        data = build_with_quota(user_db, db, family_id, query.mgr_code, refresh=query.refresh, legs=query.legs)
 
     if data is None:
         abort(404, f'基金经理不存在：{query.mgr_code}')

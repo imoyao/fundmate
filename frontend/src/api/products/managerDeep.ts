@@ -54,6 +54,27 @@ export interface ManagerAttributionBlock {
   style_div_drift_annual?: number;
   basis?: string;
   reason?: string;
+  /** α 的贝叶斯收缩敏感性区间（#4042）：只做展示，不参与结论判定 */
+  shrinkage?: ManagerShrinkage;
+}
+
+/**
+ * α 收缩区间（#4042）。
+ *
+ * 先验 N(0, 5%) 与回归估计按精度加权；`intervalIncludesZero` 由**后端判定**
+ * （前端不重算），它回答的是「这点 α 有多少可能是运气」。**不参与结论层计数。**
+ */
+export interface ManagerShrinkage {
+  available: boolean;
+  prior_mean_annual?: number;
+  prior_sd_annual?: number;
+  posterior_mean_annual?: number | null;
+  low_annual?: number | null;
+  high_annual?: number | null;
+  se_annual?: number | null;
+  interval_includes_zero?: boolean | null;
+  reason?: string | null;
+  basis?: string;
 }
 
 export interface ManagerQuadrantCell {
@@ -231,6 +252,75 @@ export interface ManagerReviewConditionsBlock {
   basis: string;
 }
 
+/** 因子腿口径（#4042）：页面必须能说清「这套结论按什么算」 */
+export interface ManagerLegs {
+  key: string;
+  label: string;
+  market: string;
+  small: string;
+  growth: string;
+  value: string;
+  style_label: string;
+  size_label: string;
+  note: string;
+  caliber_version: string;
+}
+
+export interface ManagerLegOption {
+  key: string;
+  label: string;
+  note: string;
+  style: string;
+  size: string;
+}
+
+/** 一只重仓股的同期对照（#4041）；缺行情时 `available=false` + reason，不插值 */
+export interface ManagerHoldingQuote {
+  available: boolean;
+  start_date?: string;
+  end_date?: string;
+  points?: number;
+  return_pct?: number;
+  benchmark_pct?: number;
+  excess_pct?: number;
+  price_basis?: "adj_close" | "close";
+  reason?: string;
+}
+
+export interface ManagerHoldingPenetrationItem {
+  stock_code: string;
+  stock_name: string | null;
+  ratio_in_nv: number | null;
+  rank: number | null;
+  symbol: string | null;
+  quote: ManagerHoldingQuote;
+}
+
+/** 一期集中度（同口径才可比，跨口径期次进 `skipped_periods`） */
+export interface ManagerHoldingConcentration {
+  period: string;
+  report_date: string;
+  basis: string;
+  stock_count: number;
+  top10_ratio: number | null;
+}
+
+/** 持仓穿透对照块（#4041） */
+export interface ManagerHoldingsBlock {
+  available: boolean;
+  fund_code?: string;
+  period?: string;
+  report_date?: string;
+  holding_basis?: string;
+  items?: ManagerHoldingPenetrationItem[];
+  concentration?: ManagerHoldingConcentration[];
+  concentration_note?: string;
+  skipped_periods?: { period: string; basis: string; reason: string }[];
+  quote_coverage?: { covered: number; total: number };
+  basis_note?: string;
+  reason?: string | null;
+}
+
 /** 经理深度分析聚合结果（`GET /api/products/manager-deep-analysis/`） */
 export interface ManagerDeepAnalysisResult {
   mgr_code: string;
@@ -254,6 +344,12 @@ export interface ManagerDeepAnalysisResult {
   scale_trend: ManagerScaleTrendBlock;
   conclusion: ManagerConclusionBlock;
   review_conditions: ManagerReviewConditionsBlock;
+  /** 本次使用的因子腿口径（#4042） */
+  legs: ManagerLegs;
+  /** 可切换的腿预设（顺序即展示顺序） */
+  legs_options: ManagerLegOption[];
+  /** 持仓穿透对照（#4041） */
+  holdings: ManagerHoldingsBlock;
   factor_codes: Record<string, string>;
   /** 命中输入指纹缓存（同一份数据不重复算） */
   cached: boolean;
@@ -267,6 +363,8 @@ export interface ManagerDeepAnalysisResult {
 export function getManagerDeepAnalysis(params: {
   mgr_code: string;
   refresh?: boolean;
+  /** 因子腿预设（#4042）：切换口径会走不同指纹，不会串用上一次的缓存 */
+  legs?: string;
 }) {
   return http.request<ApiResponse<ManagerDeepAnalysisResult>>(
     "get",

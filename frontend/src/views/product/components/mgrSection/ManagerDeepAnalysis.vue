@@ -19,6 +19,7 @@ import DeepGatePreview from "./deep/DeepGatePreview.vue";
 import DeepCorrelation from "./deep/DeepCorrelation.vue";
 import DeepDrawdown from "./deep/DeepDrawdown.vue";
 import DeepFactor from "./deep/DeepFactor.vue";
+import DeepHoldings from "./deep/DeepHoldings.vue";
 import DeepQuadrant from "./deep/DeepQuadrant.vue";
 import DeepReviewConditions from "./deep/DeepReviewConditions.vue";
 import DeepSayDo from "./deep/DeepSayDo.vue";
@@ -58,6 +59,18 @@ const data = ref<ManagerDeepAnalysisResult | null>(null);
  * 其余八块，也不该让整张卡变成「取不到」。故不复用上面的 `data` / `failure`。
  */
 const sayDo = ref<ManagerSayDoBlock | null>(null);
+
+/**
+ * 因子腿口径（#4042）：切换即重算（不同 legs 走不同指纹，缓存互不干扰）。
+ * 选项来自后端 `legs_options`（注册表的唯一来源），前端不硬编码任何指数代码。
+ */
+const legsKey = ref("default");
+
+const legsOptions = computed(() => data.value?.legs_options ?? []);
+
+function onLegsChange() {
+  void load();
+}
 const sayDoLoading = ref(false);
 const sayDoFailure = ref<ProPanelFailure>("none");
 
@@ -85,7 +98,10 @@ async function load() {
   failure.value = "none";
   quotaExceeded.value = false;
   try {
-    const res = await getManagerDeepAnalysis({ mgr_code: props.mgrCode });
+    const res = await getManagerDeepAnalysis({
+      mgr_code: props.mgrCode,
+      legs: legsKey.value
+    });
     data.value = res.data;
   } catch (e) {
     data.value = null;
@@ -147,7 +163,24 @@ const windowText = computed(() => {
         <span v-if="data.as_of" class="mda__subject-meta">
           数据截至 {{ data.as_of }}
         </span>
+        <!-- 口径可切换（#4042）：换腿即换一套回归口径，说明文字跟着变 -->
+        <label v-if="legsOptions.length > 1" class="mda__legs">
+          <span class="mda__subject-meta">因子腿</span>
+          <select
+            v-model="legsKey"
+            class="mda__legs-select"
+            :disabled="loading"
+            @change="onLegsChange"
+          >
+            <option v-for="opt in legsOptions" :key="opt.key" :value="opt.key">
+              {{ opt.label }}
+            </option>
+          </select>
+        </label>
       </div>
+      <p v-if="data.legs?.note" class="mda__legs-note">
+        {{ data.legs.note }}（α 与象限都按这套口径计算）
+      </p>
 
       <!-- 结论带放最上面：四张图没有收敛点，用户读完不知道自己该干什么；
            但每句话都必须能回溯到下面的判据，不是凭感觉的评价 -->
@@ -183,6 +216,7 @@ const windowText = computed(() => {
       <DeepDrawdown :block="data.drawdown" />
       <DeepScale :block="data.scale" />
       <DeepScaleTrend :block="data.scale_trend" />
+      <DeepHoldings :block="data.holdings" />
 
       <!-- 说与做（P2）：独立端点，独立降级。它拿不到时这里只说这一块取不到 -->
       <DeepSayDo v-if="sayDo" :block="sayDo" />
@@ -249,6 +283,27 @@ const windowText = computed(() => {
 }
 
 .mda__subject-meta {
+  font-size: var(--text-small);
+  color: var(--text-tertiary-ink);
+}
+
+.mda__legs {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.mda__legs-select {
+  padding: 0 var(--space-1);
+  font-size: var(--text-small);
+  color: var(--text-secondary);
+  background: var(--bg-subtle, var(--bg-card));
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm, 4px);
+}
+
+.mda__legs-note {
+  margin: var(--space-1) 0 0;
   font-size: var(--text-small);
   color: var(--text-tertiary-ink);
 }

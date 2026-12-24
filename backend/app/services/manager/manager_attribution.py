@@ -204,6 +204,86 @@ QUADRANT_LABELS: Mapping[str, str] = {
 }
 
 
+# ── 贝叶斯收缩：α 的敏感性区间（#4042）──
+#
+# 为什么**只给区间、不给单点**：先验（「主动基金的年化 α 大概在 0 附近，标准差 5%」）
+# 是人为设定，不是数据。把收缩后的单点写进结论，等于让这个拍脑袋的 5% 直接决定档位，
+# 违反「每条结论都能回溯到判据」（#4011 的结论层口径）。区间的作用是回答另一个问题：
+# **「这点 α 有多少可能是运气」**——它不进结论的 `satisfied` 计数。
+ALPHA_PRIOR_MEAN_ANNUAL = 0.0
+#: 先验标准差（年化 5%）：主动权益基金 α 的经验离散度量级。2026-12-24 标定，超一年须复核。
+ALPHA_PRIOR_SD_ANNUAL = 0.05
+#: 区间宽度：95%（正态近似）
+SHRINKAGE_Z = 1.96
+BASIS_SHRINKAGE = (
+    '正态-正态共轭：先验 α ~ N(0, 5%)，以回归估计的年化 α 与其标准误按精度加权；区间为后验 95%，**不参与结论判定**'
+)
+
+
+@dataclass(frozen=True)
+class ShrinkageInterval:
+    """收缩后的 α 后验均值与 95% 区间（年化，小数）。"""
+
+    available: bool
+    prior_mean_annual: float = ALPHA_PRIOR_MEAN_ANNUAL
+    prior_sd_annual: float = ALPHA_PRIOR_SD_ANNUAL
+    posterior_mean_annual: Optional[float] = None
+    low_annual: Optional[float] = None
+    high_annual: Optional[float] = None
+    #: 回归估计的年化标准误（= |α| / t）。t 缺失或为 0 时整块不可用。
+    se_annual: Optional[float] = None
+    reason: Optional[str] = None
+    basis: str = BASIS_SHRINKAGE
+
+
+def shrink_alpha(
+    alpha_annual: Optional[float],
+    alpha_t: Optional[float],
+    *,
+    prior_mean: float = ALPHA_PRIOR_MEAN_ANNUAL,
+    prior_sd: float = ALPHA_PRIOR_SD_ANNUAL,
+    z: float = SHRINKAGE_Z,
+) -> ShrinkageInterval:
+    """把回归 α 与一个人为先验做精度加权，给出后验区间。
+
+    为什么用 `|α| / t` 反推标准误而不是重跑回归：`factor_regression` 已把 t 值算好，
+    而标准误就是「估计值 / t」，不需要第二套实现（两套实现 = 迟早对不上）。
+
+    区间包含 0 ⇒ 「这点 α 可能与运气无法区分」，这正是要让用户看到的判断依据；
+    但**它有意识地不写进 `satisfied`**——那是结论层的事，收缩是敏感性检验。
+    """
+    if alpha_annual is None:
+        return ShrinkageInterval(available=False, reason='回归结果不可用（样本不足或退化）')
+    if alpha_t is None or alpha_t == 0:
+        return ShrinkageInterval(
+            available=False,
+            prior_mean_annual=prior_mean,
+            prior_sd_annual=prior_sd,
+            reason='t 值缺失或为 0，无法反推标准误',
+        )
+    se = abs(alpha_annual / alpha_t)
+    if se == 0 or not np.isfinite(se):
+        return ShrinkageInterval(
+            available=False,
+            prior_mean_annual=prior_mean,
+            prior_sd_annual=prior_sd,
+            reason='标准误退化（se=0），不做收缩',
+        )
+    prior_precision = 1.0 / (prior_sd**2)
+    data_precision = 1.0 / (se**2)
+    posterior_mean = (prior_precision * prior_mean + data_precision * alpha_annual) / (prior_precision + data_precision)
+    posterior_sd = (1.0 / (prior_precision + data_precision)) ** 0.5
+    return ShrinkageInterval(
+        available=True,
+        prior_mean_annual=prior_mean,
+        prior_sd_annual=prior_sd,
+        posterior_mean_annual=posterior_mean,
+        low_annual=posterior_mean - z * posterior_sd,
+        high_annual=posterior_mean + z * posterior_sd,
+        se_annual=se,
+    )
+
+
 @dataclass(frozen=True)
 class QuadrantCell:
     key: str
