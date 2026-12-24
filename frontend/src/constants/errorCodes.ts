@@ -14,3 +14,11 @@
  * 或者反过来把权限问题说成故障。
  */
 export const PRO_NOT_ENTITLED_CODE = 1007;
+
+/**
+ * `USAGE_LIMIT_EXCEEDED`（#4038）：家庭本月「N 个经理/月」配额已用完（HTTP 429）。
+ *
+ * 与 `PRO_NOT_ENTITLED` 分开：前者是「已开通但本月额度用完，下月恢复」，
+ * 后者是「还没开通」，转化文案不同，不能混成同一句「稍后再试」。
+ */
+export const USAGE_LIMIT_EXCEEDED_CODE = 3004;

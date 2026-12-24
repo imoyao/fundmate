@@ -1,5 +1,8 @@
 // frontend/src/views/product/components/proEntitlement.ts
-import { PRO_NOT_ENTITLED_CODE } from "@/constants/errorCodes";
+import {
+  PRO_NOT_ENTITLED_CODE,
+  USAGE_LIMIT_EXCEEDED_CODE
+} from "@/constants/errorCodes";
 
 /**
  * Pro 区块的两条口径：**失败态分类**与**付费墙三态**（#2324 前端跟进）。
@@ -23,8 +26,8 @@ import { PRO_NOT_ENTITLED_CODE } from "@/constants/errorCodes";
  * （同族先例：`productIdentityFacts.ts`）。
  */
 
-/** 后端 `ErrorCode.PRO_NOT_ENTITLED` 在本模块的公开名（源自 `@/constants/errorCodes`） */
-export { PRO_NOT_ENTITLED_CODE };
+/** 后端错误码在本模块的公开名（源自 `@/constants/errorCodes`） */
+export { PRO_NOT_ENTITLED_CODE, USAGE_LIMIT_EXCEEDED_CODE };
 
 /**
  * 区块失败态，三选一：
@@ -65,6 +68,24 @@ export function classifyProPanelFailure(error: unknown): ProPanelFailure {
     return "entitlement";
   }
   return "error";
+}
+
+/**
+ * 判定「本月配额已用完」（#4038）：HTTP 429 **且** `error_code === 3004`。
+ *
+ * 刻意独立于 `classifyProPanelFailure`：那是「开通 / 故障」二分，配额用完属
+ * 「已开通但本月额度耗尽」，两者转化文案不同（前者引导开通，后者告知下月恢复），
+ * 混进 `entitlement` 会误报「未开通」，混进 `error` 又会说「稍后再试」。
+ * 独立纯函数也便于单测钉住，不改其它 Pro 面板的门禁判据。
+ */
+export function isUsageLimitExceeded(error: unknown): boolean {
+  const response = (error as ProRequestErrorLike | null | undefined)?.response;
+  if (!response || response.status !== 429) return false;
+  const code = response.data?.error_code;
+  if (typeof code === "number") return code === USAGE_LIMIT_EXCEEDED_CODE;
+  if (typeof code === "string")
+    return Number(code) === USAGE_LIMIT_EXCEEDED_CODE;
+  return false;
 }
 
 /**

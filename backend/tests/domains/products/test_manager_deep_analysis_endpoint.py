@@ -70,3 +70,54 @@ def test_without_entitlement_still_gated(client, db):
     resp = client.get(URL, query_string={'mgr_code': 'MGR_' + MGR_CODE.upper()})
     assert resp.status_code == 403
     assert resp.get_json()['error_code'] == 1007
+
+
+def _usage_count(db, family_id: int = 1) -> int:
+    from app.domains.usage.models import UserUsage
+    from app.services.manager.manager_deep_quota import QUOTA_FEATURE, month_period
+
+    row = (
+        db.query(UserUsage)
+        .filter(
+            UserUsage.user_id == family_id,
+            UserUsage.feature == QUOTA_FEATURE,
+            UserUsage.period_date == month_period(),
+        )
+        .first()
+    )
+    return row.count if row else 0
+
+
+def test_same_manager_cache_hit_zero_charge(client, db):
+    """#4038：同一经理重复打开命中缓存，只扣一次「首次分析」。"""
+    _seed(db)
+    for _ in range(2):
+        resp = client.get(URL, query_string={'mgr_code': MGR_CODE})
+        assert resp.status_code == 200, resp.get_json()
+    assert _usage_count(db) == 1
+
+
+def test_new_manager_charges_one_more(client, db):
+    """#4038：新经理首次计算 +1（按 family_id 家庭共享计数）。"""
+    _seed(db)
+    assert client.get(URL, query_string={'mgr_code': MGR_CODE}).status_code == 200
+    assert _usage_count(db) == 1
+    with closing(market_session_factory()()) as mdb:
+        mdb.add(Manager(mgr_code='fedcba654321', name='另一位经理', company_id=1))
+        mdb.commit()
+    assert client.get(URL, query_string={'mgr_code': 'fedcba654321'}).status_code == 200
+    assert _usage_count(db) == 2
+
+
+def test_over_quota_returns_explicit_429(client, db, monkeypatch):
+    """#4038：超限返回 3004 / 429 明确错误码，且不写新缓存。"""
+    monkeypatch.setenv('MANAGER_DEEP_ANALYSIS_MONTHLY_QUOTA', '1')
+    _seed(db)
+    assert client.get(URL, query_string={'mgr_code': MGR_CODE}).status_code == 200
+    with closing(market_session_factory()()) as mdb:
+        mdb.add(Manager(mgr_code='fedcba654321', name='另一位经理', company_id=1))
+        mdb.commit()
+    resp = client.get(URL, query_string={'mgr_code': 'fedcba654321'})
+    assert resp.status_code == 429
+    assert resp.get_json()['error_code'] == 3004
+    assert _usage_count(db) == 1
