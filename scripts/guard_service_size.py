@@ -1475,7 +1475,9 @@ BASELINE: dict[str, dict[str, int]] = {
     "backend/app/services/sync/jobs/fund_nav_job.py": {'lines': 190, 'max_func': 68, 'max_cc': 11},
     "backend/app/services/sync/jobs/fund_position_job.py": {'lines': 381, 'max_func': 73, 'max_cc': 12},
     "backend/app/services/sync/jobs/fund_rating_job.py": {'lines': 120, 'max_func': 40, 'max_cc': 11},
-    "backend/app/services/sync/jobs/fund_risk_metrics_job.py": {'lines': 293, 'max_func': 81, 'max_cc': 9},
+    # 2026-12-24 修 _upsert「一基金一行」契约：改为按基金删旧行再写新行，
+    # 比逐条查 existing 更短，293→287（max_func/max_cc 不变）。
+    "backend/app/services/sync/jobs/fund_risk_metrics_job.py": {'lines': 287, 'max_func': 81, 'max_cc': 9},
     "backend/app/services/sync/jobs/fund_scale_job.py": {'lines': 105, 'max_func': 34, 'max_cc': 8},
     "backend/app/services/sync/jobs/fund_style_job.py": {'lines': 278, 'max_func': 41, 'max_cc': 14},
     "backend/app/services/sync/jobs/fund_type_job.py": {'lines': 109, 'max_func': 34, 'max_cc': 13},

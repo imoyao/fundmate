@@ -38,6 +38,9 @@ class _FakeQuery:
     def first(self):
         return self._rows[0] if self._rows else None
 
+    def delete(self, *args, **kwargs):
+        return 0  # 假库只服务于字段/目标池语义；删旧行语义由真实 SQLite 测试覆盖
+
 
 def _series(values, start=date(2023, 1, 2)):
     return [(start + timedelta(days=i), v) for i, v in enumerate(values)]
@@ -210,3 +213,48 @@ def test_model_default_tracks_caliber_version():
     from app.domains.funds.models import FundRiskMetrics
 
     assert FundRiskMetrics.__table__.c.caliber_version.default.arg == CALIBER_VERSION
+
+
+# ── 写侧「一基金一行」契约 ─────────────────────────────────────────────────────
+
+
+def test_upsert_replaces_older_as_of_rows_and_keeps_absent_funds():
+    """as_of 推进后必须删掉同基金旧日期行，且不碰本批之外的基金。
+
+    这是本机回填暴露的真实缺陷：旧实现按 (fund_code, as_of) upsert 不删旧行，
+    净值补抓后同基金堆多天，横向榜 / 同类分位分母按「一基金一行」读全表，
+    于是同基金被重复计入、污染排名（模型 docstring 与 _upsert 原 docstring 都
+    承诺「落最新一交易日一行」）。
+    """
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.domains.funds.models import FundRiskMetrics
+
+    engine = create_engine('sqlite:///:memory:')
+    FundRiskMetrics.__table__.create(engine)
+    db = sessionmaker(bind=engine)()
+    job = _job(db)
+
+    def rec(code, as_of, sharpe):
+        return {
+            'fund_code': code,
+            'as_of': as_of,
+            'fund_type_id': 3,
+            'sharpe': sharpe,
+            'basis': 'acc_nav',
+            'window_label': '近3年',
+            'caliber_version': CALIBER_VERSION,
+        }
+
+    assert job._upsert([rec('110020', date(2026, 10, 16), 1.0), rec('999999', date(2026, 10, 16), 0.5)]) == 2
+    assert job._upsert([rec('110020', date(2026, 12, 22), 1.5)]) == 1
+
+    rows = db.query(FundRiskMetrics).order_by(FundRiskMetrics.fund_code).all()
+    assert [(r.fund_code, r.as_of) for r in rows] == [
+        ('110020', date(2026, 12, 22)),
+        ('999999', date(2026, 10, 16)),
+    ]
+    assert float(next(r for r in rows if r.fund_code == '110020').sharpe) == 1.5
+    db.close()
+    engine.dispose()
