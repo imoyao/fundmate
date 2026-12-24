@@ -3,7 +3,6 @@ import {
   baselineY,
   buildTrendGeometry,
   formatCompareValue,
-  normalizeSeries,
   verdictOf
 } from "../compareModel";
 import type { CompareResult } from "@/api/products/compare";
@@ -12,15 +11,19 @@ const DOT_TOKENS = ["--chart-01", "--chart-02"];
 
 const result: CompareResult = {
   kind: "fund",
+  limits: { min: 2, max: 5 },
   basis: "absolute",
   columns: [
     { key: "A", name: "基金A" },
     { key: "B", name: "基金B" }
   ],
   trend: {
+    range: "1Y",
+    available: true,
+    reason: null,
     series: [
-      { key: "A", points: [["2026-01-01", 1.0], ["2026-01-02", 1.2]] },
-      { key: "B", points: [["2026-01-01", 2.0], ["2026-01-02", 1.8]] }
+      { key: "A", points: [["2026-01-01", 100], ["2026-01-02", 101.24]] },
+      { key: "B", points: [["2026-01-01", 100], ["2026-01-02", 98.5]] }
     ]
   },
   blocks: [
@@ -28,6 +31,7 @@ const result: CompareResult = {
       key: "returns",
       title: "区间收益",
       layout: "table",
+      caveats: [],
       rows: [
         {
           key: "ret_1y",
@@ -38,7 +42,8 @@ const result: CompareResult = {
         }
       ]
     }
-  ]
+  ],
+  caveats: ["「—」表示算不出，不是 0"]
 };
 
 describe("compareModel（#1969）", () => {
@@ -56,15 +61,20 @@ describe("compareModel（#1969）", () => {
     expect(verdictOf(row, 2)).toBeNull();
   });
 
-  it("走势起点归一到 100，色值走 CSS 变量", () => {
-    expect(normalizeSeries([["d1", 1], ["d2", 1.2]])).toEqual([
-      ["d1", 100],
-      ["d2", 119.99999999999999]
-    ]);
+  it("走势直接画服务端归一化到 100 的点，前端不二次归一", () => {
     const geo = buildTrendGeometry(result, DOT_TOKENS);
     expect(geo?.lines).toHaveLength(2);
     expect(geo?.lines[0].colorVar).toBe("var(--chart-01)");
     expect(geo?.lines[1].colorVar).toBe("var(--chart-02)");
     expect(baselineY(geo!)).toBeTypeOf("number");
+  });
+
+  it("不可用走势不画空曲线", () => {
+    expect(
+      buildTrendGeometry(
+        { ...result, trend: { range: "1Y", available: false, reason: "无日线", series: [] } },
+        DOT_TOKENS
+      )
+    ).toBeNull();
   });
 });

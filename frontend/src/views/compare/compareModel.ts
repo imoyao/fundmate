@@ -1,8 +1,9 @@
 /**
  * 对比页纯函数：格式化、优/接近标记、SVG 走势路径计算。
  * 方向/verdict 全部来自服务端权威表，这里只做呈现，不重抄方向表、不打分、不排序。
+ * trend 点已由服务端归一化到 100（窗口起点），前端不二次归一化。
  */
-import type { CompareBlock, CompareResult, CompareTableRow } from "@/api/products/compare";
+import type { CompareBlock, CompareResult, CompareTableRow, CompareTrend } from "@/api/products/compare";
 
 export const COMPARE_RANGES = [
   { label: "1月", value: "1M" },
@@ -10,8 +11,7 @@ export const COMPARE_RANGES = [
   { label: "6月", value: "6M" },
   { label: "1年", value: "1Y" },
   { label: "3年", value: "3Y" },
-  { label: "5年", value: "5Y" },
-  { label: "成立以来", value: "ALL" }
+  { label: "5年", value: "5Y" }
 ] as const;
 
 export type CompareRange = (typeof COMPARE_RANGES)[number]["value"];
@@ -19,7 +19,7 @@ export type CompareRange = (typeof COMPARE_RANGES)[number]["value"];
 /** 缺数一律「—」，不补 0 */
 export function formatCompareValue(
   value: number | string | null | undefined,
-  unit?: string
+  unit?: string | null
 ): string {
   if (value == null || value === "") return "—";
   if (typeof value === "string") return value;
@@ -33,7 +33,7 @@ export function verdictOf(row: CompareTableRow, index: number) {
   return row.verdict?.[index] ?? null;
 }
 
-/** 走势图：区间起点归一到 100，取 CSS 变量（--chart-01..08） */
+/** 走势图：直接读服务端归一化到 100 的序列，取 CSS 变量（--chart-01..08） */
 export interface TrendLine {
   key: string;
   colorVar: string;
@@ -50,35 +50,25 @@ export interface TrendGeometry {
   height: number;
 }
 
-export function normalizeSeries(
-  points: [string, number][]
-): [string, number][] {
-  const valid = points.filter(
-    (p): p is [string, number] =>
-      Array.isArray(p) &&
-      typeof p[0] === "string" &&
-      typeof p[1] === "number" &&
-      Number.isFinite(p[1])
-  );
-  if (!valid.length) return [];
-  const base = valid[0][1];
-  if (!base) return [];
-  return valid.map(([d, v]) => [d, (v / base) * 100]);
-}
-
 export function buildTrendGeometry(
   result: CompareResult,
   dotTokens: readonly string[],
   width = 720,
   height = 210
 ): TrendGeometry | null {
-  const series = result.trend?.series;
-  if (!series?.length) return null;
-  const normalized = series
+  const trend: CompareTrend | null | undefined = result.trend;
+  if (!trend?.available || !trend.series?.length) return null;
+  const normalized = trend.series
     .map((s, i) => ({
       key: s.key,
       colorVar: dotTokens[i % dotTokens.length],
-      points: normalizeSeries(s.points as [string, number][])
+      points: (s.points || []).filter(
+        (p): p is [string, number] =>
+          Array.isArray(p) &&
+          typeof p[0] === "string" &&
+          typeof p[1] === "number" &&
+          Number.isFinite(p[1])
+      )
     }))
     .filter(s => s.points.length > 0);
   if (!normalized.length) return null;
@@ -133,6 +123,7 @@ export function baselineY(geo: TrendGeometry): number | null {
 
 export function blockHint(block: CompareBlock): string {
   if (block.reason) return block.reason;
+  if (block.caveats?.length) return block.caveats.join("；");
   if (!block.rows?.length && !block.cells?.length) return "暂无可对比数据";
   return "";
 }

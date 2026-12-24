@@ -105,12 +105,13 @@
         </span>
       </div>
 
-      <!-- 归一化走势：一图只回答一个问题（区间起点 = 100） -->
-      <CardBlock v-if="geometry" class="compare-page__section">
+      <!-- 归一化走势：服务端已归一到 100，一图只回答一个问题 -->
+      <CardBlock v-if="geometry || result.trend?.reason" class="compare-page__section">
         <SectionHeader
           title="走势对比"
           info="区间起点归一到 100，纵轴为相对点位；仅比较相对涨跌，不比较绝对净值。"
         />
+        <p v-if="!geometry" class="compare-page__caveat">{{ result.trend.reason }}</p>
         <svg
           class="compare-chart"
           :viewBox="`0 0 ${geometry.width} ${geometry.height}`"
@@ -227,6 +228,9 @@
             </tbody>
           </table>
         </div>
+        <div v-if="block.caveats?.length" class="compare-page__caveats">
+          <p v-for="(caveat, i) in block.caveats" :key="i">{{ caveat }}</p>
+        </div>
       </CardBlock>
 
       <!-- 口径脚注 + 免责，不打分不排序 -->
@@ -287,7 +291,7 @@ const KIND_OPTIONS = COMPARE_KINDS.map(kind => ({
 const RANGE_OPTIONS = COMPARE_RANGES.map(r => ({ label: r.label, value: r.value }));
 
 const kind = computed<CompareKind>(() => kindFromPath(route.params.assetType as string) ?? "fund");
-const limit = computed(() => COMPARE_LIMITS[kind.value]);
+const limit = computed(() => result.value?.limits?.max ?? COMPARE_LIMITS[kind.value]);
 const range = ref<CompareRange>("1Y");
 const result = ref<CompareResult | null>(null);
 const loading = ref(false);
@@ -616,5 +620,16 @@ watch(
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
   text-align: center;
+}
+.compare-page__caveats,
+.compare-page__caveat {
+  margin-top: var(--space-compact);
+  color: var(--text-tertiary-ink);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.compare-page__caveats p {
+  margin: 0;
 }
 </style>

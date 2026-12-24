@@ -7,6 +7,14 @@ import type { CompareKind } from "@/composables/compareBasket";
 export type CompareBasis = "absolute" | "percentile";
 export type CompareVerdict = "best" | "close" | null;
 export type CompareDirection = "higher" | "lower" | null;
+export type CompareLayout = "table" | "matrix" | "cards";
+export type CompareRange = "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y";
+
+export interface CompareLimits {
+  min: number;
+  max: number;
+  type?: CompareKind;
+}
 
 export interface CompareColumn {
   key: string;
@@ -29,15 +37,18 @@ export interface CompareTrendSeries {
   points: CompareTrendPoint[];
 }
 
+/** 服务端已把点归一化到 100（窗口起点），前端不自己算 */
 export interface CompareTrend {
-  windows?: string[];
+  range: CompareRange;
+  available: boolean;
+  reason: string | null;
   series: CompareTrendSeries[];
 }
 
 export interface CompareTableRow {
   key: string;
   label: string;
-  unit?: string;
+  unit?: string | null;
   direction?: CompareDirection;
   /** 单位提示（hover 问号），不进页面正文 */
   tip?: string;
@@ -49,32 +60,37 @@ export interface CompareTableRow {
 export interface CompareBlock {
   key: string;
   title: string;
-  layout: "table" | "matrix";
+  layout: CompareLayout;
+  /** table 布局专用 */
   rows?: CompareTableRow[];
   /** matrix 布局专用 */
   labels?: string[];
   cells?: (number | null)[][];
-  /** 该块降级原因（缺数时显示，不拖垮整页） */
+  /** 块级降级原因（缺数时显示，不拖垮整页） */
   reason?: string | null;
+  /** 块级口径，必填（可为空数组）；页面展示在块标题下 */
+  caveats: string[];
 }
 
 export interface CompareResult {
   kind: CompareKind;
-  as_of?: string;
+  as_of?: string | null;
+  limits: CompareLimits;
   columns: CompareColumn[];
   basis: CompareBasis;
-  trend: CompareTrend | null;
+  trend: CompareTrend;
   blocks: CompareBlock[];
-  caveats?: string[];
+  /** 全局口径，必填（可为空数组），必展示 */
+  caveats: string[];
   sources?: string[];
-  limits?: { min: number; max: number; type: CompareKind };
   disclaimer?: string;
+  scope?: string;
 }
 
 export function getProductCompare(params: {
   type: CompareKind;
   symbols: string[];
-  range?: string;
+  range?: CompareRange;
   ledger_id?: string | number;
   portfolio_id?: string | number;
 }) {
