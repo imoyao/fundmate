@@ -116,6 +116,12 @@ describe("getCategoryTemplate / isInCategoryTemplate", () => {
 
   it("isInCategoryTemplate 只认模板列", () => {
     expect(isInCategoryTemplate("manager", "manager_score")).toBe(true);
+    expect(isInCategoryTemplate("manager", "manager_max_drawdown_3y")).toBe(
+      true
+    );
+    expect(isInCategoryTemplate("manager", "manager_volatility_3y")).toBe(
+      false
+    );
     expect(isInCategoryTemplate("manager", "manager_fund_count")).toBe(false);
     expect(isInCategoryTemplate(null, "manager_score")).toBe(false);
   });
@@ -176,5 +182,46 @@ describe("applyCategoryTemplateOrder：可拖拽列按模板重排，锚点不�
     const snapshot = keysOf(watchlistColumnDefs);
     applyCategoryTemplateOrder(watchlistColumnDefs, "bond");
     expect(keysOf(watchlistColumnDefs)).toEqual(snapshot);
+  });
+});
+
+describe("Phase 2a 卡槽落地（#4024 拍板）", () => {
+  it("经理模板默认含近3年回撤与近3年夏普（紧邻任职年化之后）", () => {
+    const cols = getCategoryTemplate("manager")?.columns ?? [];
+    const i = cols.indexOf("manager_annualized");
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(cols[i + 1]).toBe("manager_max_drawdown_3y");
+    expect(cols[i + 2]).toBe("manager_sharpe_3y");
+  });
+
+  it("波动率与同类夏普分位为默认隐藏的列设置可选列（不进模板、defaultHidden=true）", () => {
+    for (const key of [
+      "manager_volatility_3y",
+      "fund_sharpe_peer_percentile"
+    ]) {
+      const def = byKey.get(key);
+      expect(def, `${key} 应在 columnDefs 中`).toBeTruthy();
+      expect(def?.defaultHidden).toBe(true);
+      expect(def?.hideable).toBe(true);
+      const inAnyTemplate = Object.values(CATEGORY_VIEW_TEMPLATES).some(t =>
+        t.columns.includes(key)
+      );
+      expect(inAnyTemplate, `${key} 不应进入默认模板列`).toBe(false);
+    }
+  });
+
+  it("已落地与已否决卡槽从 reserved 清出；保留项附来源说明", () => {
+    const reservedKeys = Object.values(CATEGORY_VIEW_TEMPLATES).flatMap(t =>
+      (t.reserved ?? []).map(s => s.key)
+    );
+    for (const removed of [
+      "manager_risk_metrics",
+      "fund_peer_rank",
+      "bond_put_price"
+    ]) {
+      expect(reservedKeys).not.toContain(removed);
+    }
+    expect(reservedKeys).toContain("manager_style");
+    expect(reservedKeys).toContain("fund_manager_tenure_return");
   });
 });

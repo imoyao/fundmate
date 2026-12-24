@@ -446,6 +446,9 @@ export interface WatchlistItem {
   manager_annualized_return?: number | null; // 任职年化（%，天天基金）
   manager_scale?: number | null; // 在管规模（亿元）
   manager_fund_count?: number | null; // 当前在管基金数
+  manager_max_drawdown_3y?: number | null; // 近3年最大回撤幅度（%，天天 ttfund）
+  manager_sharpe_3y?: number | null; // 近3年夏普比率（天天 ttfund）
+  manager_volatility_3y?: number | null; // 近3年波动率（%，天天 ttfund）
   /** 权威代表作（build_manager_representative）；无合格在任段时为 null */
   manager_representative?: {
     fund_code?: string | null;
@@ -524,6 +527,7 @@ export interface WatchlistItem {
   fund_morningstar_rating?: number | null; // 晨星星级评级 1-5（本地库可能未覆盖）
   fund_dominant_style?: string | null; // 当前主导风格
   fund_equity_position?: number | null; // 近似股票仓位（%）
+  fund_sharpe_peer_percentile?: number | null; // 同类夏普分位（0-100，越大越好）
   // ── 跨渠道关联（#1285 设计 §3.8）：数量角标 + 浮层明细 ──
   // link_type 两类：index_etf（指数↔场内 ETF）、etf_feeder（场内 ETF↔场外联接）。
   // 实测 akshare 无「跟踪标的」字段，关联靠名称匹配，落库口径覆盖率约 66.4%。
