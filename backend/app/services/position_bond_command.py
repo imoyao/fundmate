@@ -143,9 +143,9 @@ def resolve_redeem_intent(db: Session, data: dict) -> RedeemIntent:
 
     fee_cents = Money.yuan_to_cents(data.get('fee') or 0)
 
-    # 锚点判定与卖出同口径：若这笔记兑付已含在快照里（confirm_date <= 锚点日），
-    # 快照份额已反映它，不再扣减；流水照落（它确实是发生过的业务事实）。
-    covered_by_anchor = is_covered_by_anchor(position, data.get('confirm_date'))
+    # 锚点判定与卖出同口径：若这笔记兑付已含在快照里（归属日 <= 锚点日），快照份额已
+    # 反映它，不再扣减。归属日由判定函数统一取（确认日缺失降级交易日，与派生侧同源）。
+    covered_by_anchor = is_covered_by_anchor(position, data.get('confirm_date'), data.get('trade_date'))
     if not covered_by_anchor and position.quantity < qty_units:
         raise ValueError(
             f'兑付数量超过持仓：当前持有 {Money.min_unit_to_shares(position.quantity)}，'

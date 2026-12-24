@@ -130,10 +130,10 @@ def prepare_sell(
     if qty_units <= 0:
         raise ValueError('操作数量必须大于 0')
 
-    # 历史回填判定：这笔卖出若已包含在快照里（confirm_date <= 锚点日）或属于已清仓
-    # 周期（confirm_date <= cleared_at），持仓份额已经反映了它，**不再扣减** quantity，
-    # 同时跳过数量校验：已发生过的卖出不该受当前份额约束（`is_backfill_of_past`）。
-    covered_by_anchor = is_backfill_of_past(existing, data.get('confirm_date'))
+    # 历史回填判定：卖出若已包含在快照里（归属日 <= 锚点日）或属于已清仓周期（归属日
+    # <= cleared_at），份额已反映它，不再扣减 quantity 且跳过数量校验。归属日由判定函数
+    # 统一取（确认日缺失降级交易日，与派生侧同源），只传 confirm_date 会误扣并撞数量闸门。
+    covered_by_anchor = is_backfill_of_past(existing, data.get('confirm_date'), data.get('trade_date'))
 
     if not covered_by_anchor:
         if existing.quantity < qty_units:
