@@ -197,6 +197,29 @@ class ManagerDeepAnalysisRequest(BaseModel):
     )
 
 
+class ManagerSayDoRequest(BaseModel):
+    """`GET /api/products/manager-say-do/` 的查询参数（P2 说与做一致性，#4037）。
+
+    与 `ManagerDeepAnalysisRequest` 同族入参（`mgr_code`，库内重名故不用姓名），
+    但**数据来源完全不同**：那个只读本地库、零外部请求；本端点读上游季报对账明细。
+
+    因此本端点自带一层与 `manager-profile` 相同的成本护栏：快照 TTL（季报频）+ 负缓存
+    + 单飞锁 + 一键关停。``refresh=true`` 绕过 TTL 重拉一次——只在季报刚更新时手动用，
+    默认 false 不额外产生外部请求。
+    """
+
+    mgr_code: str = Field(
+        ...,
+        min_length=1,
+        max_length=30,
+        description='经理编码 mgr_code（12 位哈希；非姓名——库内存在重名）',
+    )
+    refresh: bool = Field(
+        False,
+        description='是否忽略快照 TTL 重拉一次（默认 false：新鲜快照直接返回）',
+    )
+
+
 class AdvisorProfileRequest(BaseModel):
     """`GET /api/products/advisor-profile/` 的查询参数（#1975 · 详情页投顾组合区块）。
 

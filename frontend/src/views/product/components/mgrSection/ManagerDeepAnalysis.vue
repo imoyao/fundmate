@@ -4,7 +4,9 @@ import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import {
   getManagerDeepAnalysis,
-  type ManagerDeepAnalysisResult
+  getManagerSayDo,
+  type ManagerDeepAnalysisResult,
+  type ManagerSayDoBlock
 } from "@/api/products";
 import {
   classifyProPanelFailure,
@@ -17,6 +19,7 @@ import DeepDrawdown from "./deep/DeepDrawdown.vue";
 import DeepFactor from "./deep/DeepFactor.vue";
 import DeepQuadrant from "./deep/DeepQuadrant.vue";
 import DeepReviewConditions from "./deep/DeepReviewConditions.vue";
+import DeepSayDo from "./deep/DeepSayDo.vue";
 import DeepScale from "./deep/DeepScale.vue";
 import DeepScaleTrend from "./deep/DeepScaleTrend.vue";
 
@@ -46,8 +49,34 @@ const loading = ref(false);
 const failure = ref<ProPanelFailure>("none");
 const data = ref<ManagerDeepAnalysisResult | null>(null);
 
+/**
+ * P2「说与做」是**独立端点、独立三态**：它会触达上游季报对账，慢或失败都不该拖住
+ * 其余八块，也不该让整张卡变成「取不到」。故不复用上面的 `data` / `failure`。
+ */
+const sayDo = ref<ManagerSayDoBlock | null>(null);
+const sayDoLoading = ref(false);
+const sayDoFailure = ref<ProPanelFailure>("none");
+
+async function loadSayDo() {
+  sayDo.value = null;
+  sayDoFailure.value = "none";
+  if (!props.mgrCode) return;
+  sayDoLoading.value = true;
+  try {
+    const res = await getManagerSayDo({ mgr_code: props.mgrCode });
+    sayDo.value = res.data;
+  } catch (e) {
+    sayDo.value = null;
+    sayDoFailure.value = classifyProPanelFailure(e);
+  } finally {
+    sayDoLoading.value = false;
+  }
+}
+
 async function load() {
   if (!props.mgrCode) return;
+  // 并发发起：P2 的上游请求不应排在本地计算后面，也不影响本地计算的完成时机
+  void loadSayDo();
   loading.value = true;
   failure.value = "none";
   try {
@@ -147,11 +176,20 @@ const windowText = computed(() => {
       <DeepScale :block="data.scale" />
       <DeepScaleTrend :block="data.scale_trend" />
 
+      <!-- 说与做（P2）：独立端点，独立降级。它拿不到时这里只说这一块取不到 -->
+      <DeepSayDo v-if="sayDo" :block="sayDo" />
+      <p v-else-if="sayDoLoading" class="mda__hint">正在核对季报原文…</p>
+      <p v-else-if="sayDoFailure === 'error'" class="mda__hint">
+        说与做对照暂时取不到，稍后再试。
+      </p>
+
       <p class="mda__foot">
         口径：市场腿为偏股混合型基金指数、小盘腿为万得微盘股、成长价值腿为大盘成长减大盘价值
         （已做股息漂移校正）；算法版本 {{ data.algo_version
         }}{{ data.cached ? " · 命中缓存" : "" }}。
       </p>
+      <!-- 强制出处标注：说与做一节的原文与对账明细来自该源，不得省略或改写 -->
+      <p v-if="sayDo?.source_note" class="mda__foot">{{ sayDo.source_note }}</p>
     </template>
   </CardBlock>
 </template>

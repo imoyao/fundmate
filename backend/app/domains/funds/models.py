@@ -1207,6 +1207,50 @@ class ManagerAnalysisCache(Base, PrimaryKeyMixin, TimestampMixin):
     )
 
 
+class ManagerSayDoCache(Base, PrimaryKeyMixin):
+    """经理「说与做一致性」快照（P2，#4037 · 季报原文对账）。
+
+    ## 为什么单独建表，不塞进 `manager_analysis_cache`
+
+    `manager_analysis_cache` 的值是**本地库算出来的**，指纹含「算法版本 + 标的 + 窗口 +
+    各数据源最新日期」，任何输入变化都必须重算。本表的值是**上游给的结构化结论**
+    （行业对照明细 + 摘句），输入只有「上游某只基金某报告期」，判过期的维度完全不同
+    （季报频 TTL，不是指纹）。塞一起会让「上游更新了季报」和「本地净值多了一天」
+    互相触发重算——两件毫无关系的事绑在一个键上。
+
+    ## 只存摘句，不存原文全文（2026-12-23 口径）
+
+    `payload_json` 里每行只有：行业名 / 上游标签原值 / 动作标签 / 一句原文引句 +
+    该句在原文中的偏移 / 上游摘要。**季报 `content` 全文不落库**——它是上游的语料，
+    落一份就等于自建第二套原文库，既无收益又多一处会过期的副本。
+    需要原文时随请求向上游取，取不到进负缓存。
+
+    ## 生命周期
+
+    - `mgr_code` 唯一：同一经理只留最新一期，不堆历史（历史对账没有产品场景）；
+    - `fetched_at` 判 stale（`CACHE_TTL_DAYS`）；过期先尝试刷新，刷新失败**保留旧行**
+      并标注 stale——十天前的对账比一句「取不到」有用；
+    - `status='error'` 的行不覆盖好数据（同 `manager_profile_cache` 口径）。
+
+    字段读者：`mgr_code` → 详情页查询入口；`payload_json` → 出参装配；
+    `fetched_at` → stale 判定与界面时效标注；`source` / `status` → 来源与健康度审计。
+    """
+
+    __tablename__ = 'manager_say_do_cache'
+
+    mgr_code = Column(String(24), nullable=False, comment='managers.mgr_code（归一后的小写裸码）')
+    #: JSON：{label, summary, fund_code, report_date, counts, nodes[{industry, label, quote, ...}]}
+    payload_json = Column(JSON, nullable=False, comment='结构化对账结果（摘句 + 枚举标签 + 报告期，不含原文全文）')
+    fetched_at = Column(DateTime, nullable=False, default=now_shanghai, comment='抓取时刻（stale 判定 + 界面时效）')
+    source = Column(String(30), nullable=False, default='seefundgo', comment='数据来源标识')
+    status = Column(String(16), nullable=False, default='ok', comment='ok / error；error 行不作为快照展示')
+
+    __table_args__ = (
+        UniqueConstraint('mgr_code', name='uq_manager_say_do_cache_mgr'),
+        Index('ix_manager_say_do_cache_fetched', 'mgr_code', 'fetched_at'),
+    )
+
+
 class ExternalIdMapping(Base, PrimaryKeyMixin):
     """跨平台外部 ID 解析缓存（2026-12-19，华泰经理内码等）。
 
