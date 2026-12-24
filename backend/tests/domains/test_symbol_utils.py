@@ -581,3 +581,14 @@ class TestDeriveSecurityTypeEtfSegments:
         assert derive_security_type('000001', 'SZ') == 'stock'
         assert derive_security_type('110067', 'SH') == 'bond'
         assert derive_security_type('128063', 'SZ') == 'bond'
+
+    def test_519_otc_open_end_fund_not_etf(self):
+        """519xxx（如 519732 交银双息平衡）是场外开放式基金段，非证券主分类 → None。
+
+        它与沪市 ETF 共用「5」开头，旧口径 `code[:2] == '51'` 会把它判成 etf（或在
+        backfill 里被误改），名录同步 / 回填都必须返回 None（不动）。
+        变异探针：把 `derive_security_type` 里 `None if code.startswith('519')` 换回
+        `'etf'`，本用例转红。
+        """
+        assert derive_security_type('519732', 'SH') is None
+        assert derive_security_type('519771', 'SH') is None

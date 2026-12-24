@@ -183,9 +183,9 @@ class StockCodeNormalizer:
             # 50xxxx 是沪市 LOF / 封闭式基金（501018 南方原油这类场内基金），
             # 归类为 etf（场内基金）。漏了这一段它们会掉进默认的 stock，被套上
             # 股票整手规则 —— 场内 LOF 申购按「金额 ÷ 净值」得份额，79 份就报
-            # 「不能低于 100 股」（2026-11-30 真机）。
+            # 「不能低于 100 股」（2026-11-30 真机）。519xxx 是场外开放式基金，排除。
             if code.startswith(('50', '51', '56', '58')):
-                return 'etf'
+                return None if code.startswith('519') else 'etf'
             if code.startswith('204'):
                 return 'reverse_repo'
             if code.startswith('97'):
@@ -508,9 +508,9 @@ def derive_security_type(code: str, market: str | None = None) -> Optional[str]:
       53 上证宽基、55 科创债，号段已扩容）、深市 15xxxx/16xxxx；
     - 其余常规 A 股（60xxxx、000/002/300/003、601/603/605、688…）为股票 stock。
     market 用于消除歧义：11xxxx 在沪市为可转债(bond)、深市为货币基金——此时返回 None（不属证券主分类）。
-    边界：511xxx 含场内货币ETF（如华宝添益 511990）按 ETF 计。50xxxx 曾以「个人账户极罕见」
-    为由留在 stock，2026-11-30 实测个人账户持有 501018 南方原油、501225 全球芯片等场内
-    LOF —— 把它们当股票会套上股票整手规则，故纳入 etf。
+    边界：511xxx 含场内货币ETF（如华宝添益 511990）按 ETF 计；50xxxx 曾以「个人账户极罕见」
+    留在 stock，2026-11-30 实测持有 501018 南方原油等场内 LOF，故纳入 etf；519xxx（如 519732）
+    虽同属「5」开头却是场外开放式基金，非证券主分类，返回 None（不动）。
     """
     if not code or len(code) != 6 or not code.isdigit():
         return None
@@ -521,7 +521,7 @@ def derive_security_type(code: str, market: str | None = None) -> Optional[str]:
     if code[:3] == '404':  # 股转系统退市可转债（404002 搜特退债等）
         return 'bond'
     if code[:2] in ('50', '51', '52', '53', '55', '56', '58', '15', '16'):
-        return 'etf'
+        return None if code.startswith('519') else 'etf'
     return 'stock'
 
 
