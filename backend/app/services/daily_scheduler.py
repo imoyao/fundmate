@@ -146,6 +146,8 @@ ENV_FUND_SCALE_ENABLED = 'SCHEDULER_FUND_SCALE_ENABLED'
 ENV_FUND_SCALE_CRON = 'SCHEDULER_FUND_SCALE_CRON'
 ENV_MANAGER_TENURE_ENABLED = 'SCHEDULER_MANAGER_TENURE_ENABLED'
 ENV_MANAGER_TENURE_CRON = 'SCHEDULER_MANAGER_TENURE_CRON'
+ENV_FUND_SCALE_HISTORY_ENABLED = 'SCHEDULER_FUND_SCALE_HISTORY_ENABLED'
+ENV_FUND_SCALE_HISTORY_CRON = 'SCHEDULER_FUND_SCALE_HISTORY_CRON'
 ENV_VALUATION_ENABLED = 'SCHEDULER_VALUATION_ENABLED'
 ENV_VALUATION_CRON = 'SCHEDULER_VALUATION_CRON'
 # --- B2（agent MCP 工具桥）：MCP 工具采样目录刷新。**不是**编排器 SyncJob（无目标池、
@@ -358,6 +360,13 @@ DEFAULT_MANAGER_TENURE_CRON = '35 2 * * *'
 # 让 #3716 的 fund_manager / fund_scale / manager_tenure 三项先把本地数据补齐；
 # 候选粗筛读的就是 managers.sum_scale / appointment_date。休市照跑（理由见下）。
 DEFAULT_BLACKHORSE_CANDIDATE_CRON = '50 2 2 1,4,7,10 *'
+# #1941：季频规模史（`fund_scale_history`）季度回填。**东财 F10 `gmbd` 一次请求给全史**，
+# 但仍是逐只（持仓∪自选实测 ~240 只 ⇒ ≈2–4 分钟），故按目标池限量、不每日跑
+# （季报数据一年只变 4 次）。取季度窗口最末（`50 2 2 1,4,7,10 *` 之后 `55`）：
+# 让 #3716 三项先把「基金 / 经理 / 规模」的当期数据补齐，本 job 补时序；
+# 也与 `fund_scale`（单次 HTTP 全市场规模，20 2 2）错开，不与它抢 DB 会话。
+# 休市照跑（`REST_DAY_JOB_NAMES`）：季度窗口 3 个月才一次，撞周末整日跳过就再等 3 个月。
+DEFAULT_FUND_SCALE_HISTORY_CRON = '55 2 2 1,4,7,10 *'
 
 # backend/ 目录（app/services/daily_scheduler.py → parents[2]）
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -786,6 +795,17 @@ _JOB_TEMPLATES: Tuple[Tuple[str, str, str, str, Optional[Union[str, Tuple[str, .
         '基金规模季度回填（全市场单次 HTTP，覆盖已入库基金；#3716）',
     ),
     (
+        # #1941：季频规模史（逐只 F10 `gmbd`，一次请求给全史）。target_kind='fund' →
+        # 持仓∪自选池；job 侧 MAX_TARGETS=500 硬上限、`__full__` / 空池显式跳过，
+        # **绝不自动放大到全库**（3 万只 ≈ 3 万次请求）。季度 cron：季报数据一年 4 次。
+        'fund_scale_history',
+        ENV_FUND_SCALE_HISTORY_ENABLED,
+        ENV_FUND_SCALE_HISTORY_CRON,
+        DEFAULT_FUND_SCALE_HISTORY_CRON,
+        'fund',
+        '基金季频规模史（份额/净资产/申赎，持仓∪自选池逐只 F10，限量；#1941）',
+    ),
+    (
         # 任期逐只 F10（每只一次 HTTP），target_kind='fund' → 持仓∪自选池
         # （真库实测去重 208 只、覆盖 256 位经理）。job 侧 targets 为空时静默跳过，
         # 绝不自动放大到全库——漏斗的「候选黑马」扩池属后续卡，本期按关注池限量。
@@ -1079,6 +1099,10 @@ REST_DAY_JOB_NAMES: frozenset = frozenset(
         # 自选提醒扫描（源 CNB #1684）：休市日**照跑**——周末 `fund_nav` 补上一交易日净值后，
         # 提示的依据才刚就绪；`dedup_key` 按行情日期 / 周锚点去重，补跑不会重复写消息。
         'watchlist_alert',
+        # 季频规模史（#1941）：与上面那个季度窗口同理——季度触发日撞周末/节假日时
+        # 若整日跳过，数据要 stale 一整个季度。该 job 幂等（按 (fund_code, report_date)
+        # 覆盖式写），休市日空跑只是几次 F10 请求。
+        'fund_scale_history',
         # 基金经理画像三项（#3716）：季度触发日撞周末/节假日时，若按常规休市跳过，
         # 一年 4 次里可能漏 1~2 次，而下一个季度窗口要到 3 个月后——数据会 stale 一整个
         # 季度。三项均幂等（按唯一键覆盖/只补 NULL），休市日空跑也只是几次 HTTP，
