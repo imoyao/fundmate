@@ -4,7 +4,7 @@
  * 拆分把 21 个端点从单文件搬到 `api/products/*.ts`，`products.ts` 只留 `export *`。
  * 这类「纯搬运」最怕两件事：某个子域漏了转发（只 import 类型的调用方可能静默丢类型），
  * 以及搬动时顺手改了 URL / 入参形态。这里把四件事钉住：
- * 1. barrel 的运行时导出恰好是契约清单里的 24 个函数（拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 自选体检 1），一个不多一个不少；
+ * 1. barrel 的运行时导出恰好是契约清单里的 34 个函数（拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 自选体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1 + #4037 言行 1 + #4056 报告序列 1），一个不多一个不少；
  * 2. 子域各自只认领本域函数（防止声明被搬错模块）；
  * 3. 十个类型仍能从公共入口取到（编译期判据，漏一条 re-export 即 typecheck 红）；
  * 4. 端点的 method / URL / params 逐条与契约一致（运行时判据）。
@@ -28,6 +28,7 @@ import * as indices from "@/api/products/indices";
 import * as manager from "@/api/products/manager";
 import * as managerCompare from "@/api/products/managerCompare";
 import * as managerDeep from "@/api/products/managerDeep";
+import * as managerReport from "@/api/products/managerReport";
 import * as managerTenure from "@/api/products/managerTenure";
 import * as pro from "@/api/products/pro";
 import * as resolve from "@/api/products/resolve";
@@ -53,7 +54,7 @@ const runtimeFns = (mod: Record<string, unknown>): string[] =>
     .filter(key => typeof mod[key] === "function")
     .sort();
 
-/** 产品域契约函数导出（33 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1）。 */
+/** 产品域契约函数导出（34 个，字典序；拆分前 21 + 形态二 1 + #3719 任期 1 + #3724 体检 1 + #3854 指数条 2 + 经理评分 1 + 基金体检 Pro 化 1 + #4037 言行 1 + #4056 报告序列 1）。 */
 const ALL_FUNCTIONS = [
   "fetchEtfTracking",
   "fetchIndexCatalog",
@@ -83,6 +84,7 @@ const ALL_FUNCTIONS = [
   "getManagerProfile",
   "getManagerSayDo",
   "getManagerScore",
+  "getManagerSeries",
   "getManagerTenures",
   "getProductTrend",
   "getRelatedSymbols",
@@ -125,6 +127,7 @@ const SUBDOMAINS: Array<[string, unknown, string[]]> = [
   ],
   ["managerCompare", managerCompare, ["getManagerCompare"]],
   ["managerDeep", managerDeep, ["getManagerDeepAnalysis", "getManagerSayDo"]],
+  ["managerReport", managerReport, ["getManagerSeries"]],
   ["managerTenure", managerTenure, ["getManagerTenures"]],
   [
     "trend",
@@ -284,6 +287,14 @@ const ENDPOINTS: EndpointCase[] = [
     expected: call("/api/products/manager-say-do/", { mgr_code: "M001" })
   },
   {
+    name: "getManagerSeries",
+    args: [{ mgr_code: "M001", legs: "core,satellite" }],
+    expected: call("/api/products/manager-series/", {
+      mgr_code: "M001",
+      legs: "core,satellite"
+    })
+  },
+  {
     name: "getManagerTenures",
     args: [{ symbol: SYMBOL }],
     expected: call("/api/products/manager-tenures/", { symbol: SYMBOL })
@@ -365,13 +376,13 @@ describe("api/products barrel（#2878）", () => {
     requestMock.mockReset();
   });
 
-  it("运行时导出恰好是契约里的 33 个函数", () => {
+  it("运行时导出恰好是契约里的 34 个函数", () => {
     expect(runtimeFns(products as unknown as Record<string, unknown>)).toEqual(
       ALL_FUNCTIONS
     );
   });
 
-  it("十四个子域各自只认领本域函数，合计仍是 33 个", () => {
+  it("十五个子域各自只认领本域函数，合计仍是 34 个", () => {
     const flat: string[] = [];
     for (const [, mod, expected] of SUBDOMAINS) {
       expect(runtimeFns(mod as Record<string, unknown>)).toEqual(expected);

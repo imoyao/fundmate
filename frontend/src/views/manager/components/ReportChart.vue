@@ -1,0 +1,160 @@
+<!--
+  报告页图表（#4056）：只把后端算好的序列画出来，不做任何口径计算。
+
+  为什么不用 `Charts/TimeSeriesChart`：那个组件是「多序列折线」的通用件，但报告页需要
+  三类它没有的东西——回撤面积（y 轴反向、填充到 0）、按正负着色的柱、以及 1 位/2 位的
+  小数格式差异。往通用件里加这三维会让它变成「什么都做一点」的组件，故单独一份，
+  并在 `docs/design/components.md` 的口径下只服务报告页。
+
+  颜色一律读 CSS 变量（design.md 禁止硬编码）：涨跌走 `--color-rise` / `--color-fall`，
+  主口径走 `--brand-600`，基准走 `--text-tertiary`；暗色由 `useThemeTick` 触发重算。
+-->
+<template>
+  <div class="rpt-chart" :style="{ height: `${height}px` }">
+    <VChart v-if="series.length" :option="option" autoresize />
+    <p v-else class="rpt-chart__empty">这条序列暂时取不到</p>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed } from "vue";
+import VChart from "vue-echarts";
+import { getCssVar, useThemeTick } from "@/composables/echarts/theme";
+
+defineOptions({ name: "ReportChart" });
+
+import type { ReportSeries } from "./reportSeries";
+
+const props = withDefaults(
+  defineProps<{
+    categories: string[];
+    series: ReportSeries[];
+    height?: number;
+    /** tooltip / y 轴后缀，如 `%` 或空（净值指数不带单位） */
+    unit?: string;
+    /** y 轴小数位 */
+    digits?: number;
+    /** 回撤图：y 轴 0 在顶部、向下填充 */
+    inverted?: boolean;
+    /** 是否画 0 轴参考线（超额类图表必须画） */
+    zeroLine?: boolean;
+  }>(),
+  { height: 280, unit: "%", digits: 2, inverted: false, zeroLine: false }
+);
+
+const DEFAULT_COLORS = ["--brand-600", "--text-tertiary", "--color-fall"];
+const themeTick = useThemeTick();
+
+function token(name: string, fallback: string): string {
+  void themeTick.value; // 主题切换时重算 option（#976）
+  return getCssVar(name, fallback);
+}
+
+const option = computed(() => {
+  const ink = token("--text-primary", "#2a2521");
+  const muted = token("--text-tertiary-ink", "#8c8478");
+  const line = token("--border-light", "#ece5db");
+  const rise = token("--color-rise", "#e34f38");
+  const fall = token("--color-fall-ink", "#1f6b43");
+
+  return {
+    animation: false,
+    grid: { left: 8, right: 12, top: 28, bottom: 4, containLabel: true },
+    tooltip: {
+      trigger: "axis",
+      confine: true,
+      backgroundColor: token("--bg-card", "#fffdf9"),
+      borderColor: line,
+      textStyle: { color: ink, fontSize: 12 },
+      valueFormatter: (v: number) =>
+        v == null ? "—" : `${v.toFixed(props.digits)}${props.unit}`
+    },
+    legend: {
+      show: props.series.length > 1,
+      right: 0,
+      top: 0,
+      icon: "roundRect",
+      itemWidth: 10,
+      itemHeight: 3,
+      textStyle: { color: muted, fontSize: 12 }
+    },
+    xAxis: {
+      type: "category",
+      data: props.categories,
+      boundaryGap: props.series.some(s => s.kind === "bar"),
+      axisLine: { lineStyle: { color: line } },
+      axisTick: { show: false },
+      axisLabel: {
+        color: muted,
+        fontSize: 11,
+        // 日期只显示年月，避免 700 个标签互相压住
+        formatter: (v: string) => (v.length === 10 ? v.slice(2, 7) : v),
+        hideOverlap: true
+      }
+    },
+    yAxis: {
+      type: "value",
+      inverse: props.inverted,
+      axisLine: { show: false },
+      axisTick: { show: false },
+      splitLine: { lineStyle: { color: line, type: "dashed" } },
+      axisLabel: {
+        color: muted,
+        fontSize: 11,
+        formatter: (v: number) => `${v.toFixed(props.digits)}${props.unit}`
+      }
+    },
+    series: props.series.map((s, i) => {
+      const colorVar = s.colorVar ?? DEFAULT_COLORS[i % DEFAULT_COLORS.length];
+      const base = token(colorVar, "#23456e");
+      const kind = s.kind ?? "line";
+      return {
+        name: s.name,
+        type: kind,
+        data: s.data,
+        smooth: false,
+        symbol: "none",
+        connectNulls: false,
+        lineStyle: {
+          width: kind === "line" ? 1.6 : undefined,
+          type: s.dashed ? "dashed" : "solid",
+          color: base
+        },
+        itemStyle: {
+          color: s.colorBySign
+            ? (p: { value: number }) => (p.value >= 0 ? rise : fall)
+            : base
+        },
+        areaStyle: s.area
+          ? { color: base, opacity: 0.14, origin: "start" }
+          : undefined,
+        barMaxWidth: 18,
+        // 0 轴：超额类图表的「跑赢 / 跑输」分界，缺了它读者只能靠猜
+        markLine: props.zeroLine
+          ? {
+              silent: true,
+              symbol: "none",
+              label: { show: false },
+              lineStyle: { color: muted, width: 0.8 },
+              data: [{ yAxis: 0 }]
+            }
+          : undefined
+      };
+    })
+  };
+});
+</script>
+
+<style lang="scss" scoped>
+.rpt-chart {
+  width: 100%;
+
+  &__empty {
+    padding: var(--space-6) 0;
+    margin: 0;
+    font-size: var(--text-small);
+    color: var(--text-tertiary-ink);
+    text-align: center;
+  }
+}
+</style>

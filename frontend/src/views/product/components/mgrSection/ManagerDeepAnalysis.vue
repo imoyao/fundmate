@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import CardBlock from "@/components/CardBlock/index.vue";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import {
@@ -47,6 +48,19 @@ import DeepScaleTrend from "./deep/DeepScaleTrend.vue";
  * 隐藏会让用户以为这个功能没有这一项。全部数值后端已算好，**前端不做任何换算**。
  */
 const props = defineProps<{ mgrCode: string }>();
+const router = useRouter();
+
+/**
+ * 跳报告页（#4056）。用 `router.push({ name })` 而不是拼路径：路由改名时这里不用跟着改，
+ * 且 `name` 与页面 `defineOptions.name` 一致，keep-alive 能命中。
+ */
+function openReport() {
+  if (!props.mgrCode) return;
+  void router.push({
+    name: "ManagerReport",
+    params: { mgrCode: props.mgrCode }
+  });
+}
 
 const loading = ref(false);
 const failure = ref<ProPanelFailure>("none");
@@ -135,7 +149,19 @@ const windowText = computed(() => {
     <SectionHeader
       title="深度分析"
       info="超额来源、风格适应性与回撤特征的可验证拆解。数值口径由后端统一计算，本页不做换算；每块独立降级，缺数据的块会说明原因。"
-    />
+    >
+      <!-- 详情页是索引、报告页是叙事（#4056）：同一份数据两种容器，入口放在这里 -->
+      <template #action>
+        <button
+          v-if="data"
+          type="button"
+          class="mda__report"
+          @click="openReport"
+        >
+          完整报告 →
+        </button>
+      </template>
+    </SectionHeader>
 
     <p v-if="loading" class="mda__hint">正在计算深度分析…</p>
 
@@ -238,6 +264,26 @@ const windowText = computed(() => {
 
 <style lang="scss" scoped>
 @use "./mgr-base";
+
+.mda__report {
+  padding: 0 var(--space-3);
+  font-size: var(--text-small);
+  line-height: 26px;
+  color: var(--brand-700);
+  cursor: pointer;
+  background: var(--brand-100);
+  border: 0;
+  border-radius: var(--radius-pill);
+}
+
+.mda__report:hover {
+  background: var(--brand-200, var(--brand-100));
+}
+
+.mda__report:focus-visible {
+  outline: 2px solid var(--brand-700);
+  outline-offset: 2px;
+}
 
 .mda__hint,
 .mda__foot {

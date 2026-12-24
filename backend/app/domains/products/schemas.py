@@ -172,6 +172,26 @@ class ManagerScoreRequest(BaseModel):
     )
 
 
+class ManagerSeriesRequest(BaseModel):
+    """`GET /api/products/manager-series/` 的查询参数（报告页图表序列，#4056）。
+
+    只比深度分析少一个 `refresh`：本端点**不缓存**（序列是纯派生数据，每天随净值变，
+    缓存只会让「今天的图」和「昨天的结论」对不上），故没有强刷的概念。
+    """
+
+    mgr_code: str = Field(
+        ...,
+        min_length=1,
+        max_length=30,
+        description='经理编码 mgr_code（12 位哈希；非姓名——库内存在重名）',
+    )
+    legs: str = Field(
+        'default',
+        max_length=32,
+        description='因子腿预设 key（见 `manager_legs.PRESETS`）；决定基准用哪条指数',
+    )
+
+
 class ManagerDeepAnalysisRequest(BaseModel):
     """`GET /api/products/manager-deep-analysis/` 的查询参数（经理深度分析，2026-12-23）。
 
