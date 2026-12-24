@@ -40,7 +40,7 @@ describe("提醒中心：接线", () => {
       "views/asset/watchlist/components/WatchlistHeadActions.vue"
     );
     const head = read(
-      "views/asset/watchlist/components/WatchlistHeadPrimary.vue"
+      "views/asset/watchlist/components/WatchlistHeadActions.vue"
     );
     expect(head).toContain("open-alert-center");
     expect(head).toContain("emit('open-alert-center')");
