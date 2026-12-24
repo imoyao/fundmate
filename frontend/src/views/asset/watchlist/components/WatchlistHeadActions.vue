@@ -83,6 +83,18 @@ function detachFrom(provider: "qieman" | "ttfund") {
       记一笔
     </el-button>
 
+    <!-- 提醒中心：用户 2026-12-19 明确要求这里是**带文字**的入口（纯图标看不出是按钮），
+         故此按钮常驻，不进下拉；它也是「有什么事发生」的唯一视觉提示位。 -->
+    <el-button
+      plain
+      class="head-secondary-btn"
+      aria-label="提醒中心"
+      @click="emit('open-alert-center')"
+    >
+      <IconifyIconOffline icon="ep:bell" class="mr-1" />
+      提醒中心
+    </el-button>
+
     <!-- 导入：把数据带进来（AI 截图 / 平台关注），一个入口三种来源 -->
     <el-dropdown trigger="click">
       <el-button plain class="head-secondary-btn">
@@ -117,10 +129,6 @@ function detachFrom(provider: "qieman" | "ttfund") {
             <IconifyIconOffline icon="ep:data-analysis" class="mr-1" />
             自选体检
           </el-dropdown-item>
-          <el-dropdown-item @click="emit('open-alert-center')">
-            <IconifyIconOffline icon="ep:bell" class="mr-1" />
-            提醒中心
-          </el-dropdown-item>
           <el-dropdown-item @click="props.data.exportData()">
             <IconifyIconOffline icon="ep:document" class="mr-1" />
             导出自选
@@ -152,8 +160,10 @@ function detachFrom(provider: "qieman" | "ttfund") {
 }
 
 .head-divider {
+  flex-shrink: 0;
   width: 1px;
-  height: 16px;
-  background: var(--border-color);
+  height: 20px;
+  margin: 0 2px;
+  background-color: var(--border-light);
 }
 </style>

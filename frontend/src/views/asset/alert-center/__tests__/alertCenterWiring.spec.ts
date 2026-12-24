@@ -35,7 +35,7 @@ describe("提醒中心：接线", () => {
 
   it("自选页有**带文字**的入口（用户 2026-12-19：纯图标按钮看不出来是按钮）", () => {
     const head = read(
-      "views/asset/watchlist/components/WatchlistHeadPrimary.vue"
+      "views/asset/watchlist/components/WatchlistHeadActions.vue"
     );
     // 组件是纯展示 + 事件转发：按钮 emit，URL 只出现在页面（可测的一处跳转）
     expect(head).toContain("open-alert-center");

@@ -19,7 +19,7 @@ function src(rel: string): string {
 }
 
 const head = src(
-  "src/views/asset/watchlist/components/WatchlistHeadPrimary.vue"
+  "src/views/asset/watchlist/components/WatchlistHeadActions.vue"
 );
 const page = src("src/views/asset/watchlist/index.vue");
 const layout = src("src/layout/index.vue");
