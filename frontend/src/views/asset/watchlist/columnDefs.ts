@@ -441,6 +441,37 @@ export const watchlistColumnDefs: ColumnDef[] = [
     draggable: true
   },
   {
+    key: "manager_max_drawdown_3y",
+    label: "近3年回撤",
+    renderer: "manager",
+    appliesTo: ["manager"],
+    minWidth: 96,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "manager_sharpe_3y",
+    label: "近3年夏普",
+    renderer: "manager",
+    appliesTo: ["manager"],
+    minWidth: 92,
+    align: "right",
+    hideable: true,
+    draggable: true
+  },
+  {
+    key: "manager_volatility_3y",
+    label: "近3年波动",
+    renderer: "manager",
+    appliesTo: ["manager"],
+    minWidth: 96,
+    align: "right",
+    hideable: true,
+    draggable: true,
+    defaultHidden: true
+  },
+  {
     key: "manager_scale",
     label: "在管规模",
     renderer: "manager",
@@ -800,6 +831,19 @@ export const watchlistColumnDefs: ColumnDef[] = [
     align: "right",
     hideable: true,
     draggable: true
+  },
+  {
+    // 同类夏普分位（0-100 越高越好）：默认隐藏列设置可选；依赖 fund_risk_metrics
+    // 快照覆盖（本地当前口径仅部分自选有值），无快照 / 同类样本不足 5 显 —（#4024）
+    key: "fund_sharpe_peer_percentile",
+    label: "夏普同类分位",
+    renderer: "fund",
+    appliesTo: ["fund"],
+    minWidth: 104,
+    align: "right",
+    hideable: true,
+    draggable: true,
+    defaultHidden: true
   },
   {
     key: "fund_type",
@@ -1454,6 +1498,7 @@ const COLUMN_GROUP_MAP: Record<string, ColumnGroup> = {
   fund_equity_position: "fund",
   fund_dominant_style: "fund",
   fund_morningstar_rating: "fund",
+  fund_sharpe_peer_percentile: "fund",
   // 基金经理
   manager_company: "manager",
   manager_score: "manager",
@@ -1463,6 +1508,9 @@ const COLUMN_GROUP_MAP: Record<string, ColumnGroup> = {
   manager_best_return: "manager",
   manager_representative: "manager",
   manager_fund_count: "manager",
+  manager_max_drawdown_3y: "manager",
+  manager_sharpe_3y: "manager",
+  manager_volatility_3y: "manager",
   // 投顾组合区间指标
   return_1w: "portfolio",
   return_1m: "portfolio",

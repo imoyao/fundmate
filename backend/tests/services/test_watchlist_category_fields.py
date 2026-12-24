@@ -17,12 +17,14 @@ from app.domains.funds.models import (
     Fund,
     FundCompany,
     FundManager,
+    FundRiskMetrics,
     Manager,
     ManagerScore,
     ManagerTenure,
 )
 from app.domains.securities.models import ConvertibleBondTerm
 from app.domains.watchlist.models import WatchlistItem
+from app.services.sync.jobs.fund_risk_metrics_job import CALIBER_VERSION
 from app.services.watchlist_display import BatchContext, apply_deferred_display_fields
 from app.services.watchlist_display.category_fields import compute_fund_return_fields
 
@@ -84,6 +86,11 @@ def _seed(db):
             payload_json={
                 'performance': {'annualized_return': 5.9978},
                 'profile': {'current_fund_count': 4, 'experience_years': 14.24},
+                'risk_metrics': {
+                    'max_drawdown': {'year_3': {'value': 36.2603}},
+                    'sharpe': {'year_3': {'value': 0.2971}},
+                    'volatility': {'year_3': {'value': 19.1187}},
+                },
             },
         )
     )
@@ -128,6 +135,9 @@ def test_manager_category_fields(db):
     assert out['manager_score_as_of'] == '2026-12-18'
     assert out['manager_annualized_return'] == 5.9978
     assert out['manager_fund_count'] == 4
+    assert out['manager_max_drawdown_3y'] == 36.2603
+    assert out['manager_sharpe_3y'] == 0.2971
+    assert out['manager_volatility_3y'] == 19.1187
     assert out['manager_scale'] == 307.94
     assert out['manager_tenure_display']
     assert out['manager_best_return_display']
@@ -148,6 +158,8 @@ def test_fund_category_fields(db):
     assert out['fund_morningstar_rating'] == 4
     assert out['fund_dominant_style'] == '大盘成长'
     assert out['fund_equity_position'] == 88.8
+    # 未种 fund_risk_metrics 时同类分位诚实为 None（不写 0）
+    assert out['fund_sharpe_peer_percentile'] is None
     assert out['fund_return_1m'] == 10.0
     assert out['fund_return_1y'] == 20.0
     assert out['fund_return_3y'] == 32.0
@@ -189,6 +201,9 @@ def test_batch_context_matches_uncached(db):
     mgr_out = {}
     apply_deferred_display_fields(mgr_out, MGR_SYMBOL, 'manager', db, ctx)
     assert mgr_out['manager_score_percent'] == 44.49
+    assert mgr_out['manager_max_drawdown_3y'] == 36.2603
+    assert mgr_out['manager_sharpe_3y'] == 0.2971
+    assert mgr_out['manager_volatility_3y'] == 19.1187
     assert mgr_out['manager_representative']['fund_code'] == FUND_CODE
 
     fund_out = {}
@@ -196,6 +211,62 @@ def test_batch_context_matches_uncached(db):
     assert fund_out['fund_managers'] == [{'code': MGR_CODE, 'name': '张坤', 'is_current': True}]
     assert fund_out['fund_return_1y'] == 20.0
     assert fund_out['fund_annualized_3y'] is not None
+    assert fund_out['fund_sharpe_peer_percentile'] is None
+
+
+def test_manager_risk_metrics_missing_stays_none(db):
+    _seed(db)
+    row = db.query(ManagerScore).filter_by(mgr_code=MGR_CODE, provider='ttfund').one()
+    row.payload_json = {'performance': {'annualized_return': 5.0}}
+    db.commit()
+    out = {}
+    apply_deferred_display_fields(out, MGR_SYMBOL, 'manager', db)
+    assert out['manager_max_drawdown_3y'] is None
+    assert out['manager_sharpe_3y'] is None
+    assert out['manager_volatility_3y'] is None
+
+
+def test_fund_sharpe_peer_percentile(db):
+    from app.services.fund_risk_ranking import peer_percentiles_for
+
+    _seed(db)
+    today = today_shanghai()
+    # 同一 fund_type_id 下放满 5 只当前口径快照（达到 MIN_PEER_SAMPLE=5 门槛）
+    peers = [(FUND_CODE, 0.9)] + [(f'00010{i}', 0.1 * i) for i in range(1, 5)]
+    for code, sharpe in peers:
+        db.add(
+            FundRiskMetrics(
+                fund_code=code,
+                as_of=today,
+                fund_type_id=77,
+                sharpe=sharpe,
+                sample_points=100,
+                basis='acc_nav',
+                window_label='近3年',
+                caliber_version=CALIBER_VERSION,
+            )
+        )
+    db.commit()
+
+    uncached = {}
+    apply_deferred_display_fields(uncached, FUND_CODE, 'fund', db)
+    # 5 只里高于 4 只 → 经验分位 4/5*100 = 80.0（分位越大越好）
+    assert uncached['fund_sharpe_peer_percentile'] == 80.0
+    assert peer_percentiles_for(db, [FUND_CODE])[FUND_CODE]['sharpe'] == 80.0
+
+    ctx = BatchContext(db, 1, [FUND_CODE], need_display_fields=True, need_base_fields=False)
+    cached = {}
+    apply_deferred_display_fields(cached, FUND_CODE, 'fund', db, ctx)
+    assert cached['fund_sharpe_peer_percentile'] == 80.0
+
+    # 改成分布在 4 只小类样本（<5）的类别：同类样本不足不出分位
+    for row in db.query(FundRiskMetrics).filter(FundRiskMetrics.fund_type_id == 77).all():
+        if row.fund_code != FUND_CODE:
+            row.fund_type_id = 78
+    db.commit()
+    out_small = {}
+    apply_deferred_display_fields(out_small, FUND_CODE, 'fund', db)
+    assert out_small['fund_sharpe_peer_percentile'] is None
 
 
 def test_compute_fund_return_fields_insufficient():

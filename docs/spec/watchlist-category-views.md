@@ -82,12 +82,14 @@ defaultHidden 且不在当前品类模板     → 隐藏
 | `manager_score` | 综合评分 | 96 | `manager_score(provider='htbr').payload_json.dimensions[key='overall']` 的 `percent`；title 带 `排名 rank/peer_count · 截至 as_of` |
 | `manager_tenure` | 从业年限 | 112 | `managers.appointment_date` → `build_tenure_display`（复用既有 `manager_tenure_display`） |
 | `manager_annualized` | 任职年化 | 96 | `manager_score(provider='ttfund').payload_json.performance.annualized_return`（百分数） |
+| `manager_max_drawdown_3y` | 近3年回撤 | 96 | 同一 `ttfund.payload_json.risk_metrics.max_drawdown.year_3.value`（正数幅度%，与经理详情页一致，Phase 2a） |
+| `manager_sharpe_3y` | 近3年夏普 | 92 | `risk_metrics.sharpe.year_3.value`（Phase 2a） |
 | `manager_scale` | 在管规模 | 96 | `managers.sum_scale`（亿元） |
 | `manager_best_return` | 最佳回报 | 96 | `managers.best_return` → `build_return_display`（复用既有 `manager_best_return_display`） |
 | `manager_representative` | 代表作 | 180 | `build_manager_representative(db, mgr_id)`（在任满 1 年 + 权益优先 + 任期年化，权威口径）；title 带任期年化与任期天数 |
 | `manager_company` | 所属公司 | 160 | `managers.company_id → fund_companies.name`（既有 `manager_company`） |
 
-- 另增 `manager_fund_count`（在管基金数，来自 `ttfund.profile.current_fund_count`），**默认不在模板内**（列设置可选）。
+- 另增 `manager_fund_count`（在管基金数，`ttfund.profile.current_fund_count`）与 `manager_volatility_3y`（近3年波动率，`risk_metrics.volatility.year_3.value`，Phase 2a），**默认不在模板内**（列设置可选，`defaultHidden: true`）。
 - 旧 `manager_representative_funds`（`is_classic` 优先的多只列表）保留给旧消费方，**不再作为「代表作」主口径**。
 
 ### 4.2 基金 `fund`
@@ -104,7 +106,7 @@ defaultHidden 且不在当前品类模板     → 隐藏
 | `fund_type` | 基金类型 | 104 | 既有 `fund_type`（`funds → fund_types`） |
 | `fund_company` | 基金公司 | 140 | `funds.company_id → fund_companies.name` |
 
-- 列设置可选（**不在模板内**）：`fund_return_1m`（近1月）、`fund_return_ytd`（今年以来）、`fund_equity_position`（股票仓位）、`fund_dominant_style`（风格）、`fund_morningstar_rating`（晨星评级，本地库当前覆盖 0，先暴露字段）。
+- 列设置可选（**不在模板内**）：`fund_return_1m`（近1月）、`fund_return_ytd`（今年以来）、`fund_equity_position`（股票仓位）、`fund_dominant_style`（风格）、`fund_morningstar_rating`（晨星评级，本地库当前覆盖 0，先暴露字段）、`fund_sharpe_peer_percentile`（夏普同类分位 0–100 越大越好，Phase 2a；依赖 `fund_risk_metrics` 当前口径快照与同类 ≥5 样本，覆盖不足显 `—`）。
 
 ### 4.3 可转债 `bond`
 
@@ -141,14 +143,18 @@ defaultHidden 且不在当前品类模板     → 隐藏
 
 `CATEGORY_VIEW_TEMPLATES[cat].reserved` 登记「计划补的数据 + 来源」，**不进入 `watchlistColumnDefs`**，因此不影响列宽预算与列设置分组守卫：
 
+Phase 2a（#4024，2026-12-24 拍板）后的剩余预留卡槽如下：
+
 | 品类 | 预留 key | 说明 / 数据来源 |
 |---|---|---|
-| manager | `manager_risk_metrics` | 1/3/5 年最大回撤 / 夏普 / 波动率（`manager_score(ttfund).risk_metrics`，已有数据，后续决定展示形态） |
 | manager | `manager_style` | 投资风格标签（待接入风格库） |
-| fund | `fund_peer_rank` | 同类排名 / 分位（`fund_risk_ranking`，需列表批量化） |
-| fund | `fund_manager_tenure_return` | 现任经理任期年化（`fund_tenure_returns`，按基金聚合） |
-| bond | `bond_put_price` | 回售价（条款表已有列，待确认展示价值） |
+| fund | `fund_manager_tenure_return` | 现任经理任期年化（`fund_tenure_returns.build_tenure_returns` 现为单基金读全量净值序列，页级批量化与多经理共管对齐未解决，暂缓） |
 | stock | `stock_valuation` | 个股 PE/PB（需新数据源） |
+
+Phase 2a 已处理的卡槽：
+- `manager_risk_metrics` → 拆成 `manager_max_drawdown_3y` / `manager_sharpe_3y` 进经理默认模板，`manager_volatility_3y` 为列设置可选（复用已预取的 ttfund 行，0 额外查询；本地自选覆盖 12/14）。
+- `fund_peer_rank` → 落地为默认隐藏可选列 `fund_sharpe_peer_percentile`（复用 `peer_percentiles_for` 的同类夏普分位；本地当前口径 `acc_nav` 快照仅覆盖自选 103/380，后续靠 `fund_risk_metrics` 回填提升）。
+- `bond_put_price` → **移除不落地**：`convertible_bond_terms.put_convert_price` 全表 0 非空（代码注释明写「有列无写入源」），展示只会整列 `—`。
 
 ## 5. 后端字段与实现
 
@@ -157,6 +163,7 @@ defaultHidden 且不在当前品类模板     → 隐藏
 - 经理：`manager_score_percent` / `manager_score_rank` / `manager_score_peer_count` / `manager_score_as_of` / `manager_annualized_return` / `manager_scale` / `manager_fund_count` / `manager_representative`（结构化 dict：`fund_code` / `fund_name` / `fund_type` / `start_date` / `tenure_days` / `annualized_return` / `is_co_managed` / `is_classic` / `basis`）。
 - 基金：`fund_managers`（`[{code, name, is_current}]`）、`fund_return_1m` / `fund_return_1y` / `fund_return_3y` / `fund_return_ytd` / `fund_annualized_3y`、`fund_scale`、`fund_company`、`fund_morningstar_rating`、`fund_dominant_style`、`fund_equity_position`。
 - 可转债：`bond_price`、`bond_convert_value`、`bond_remain_size`、`bond_stock_name`、`bond_double_low`（后两者部分字段原已在 schema，此处补齐下发）。
+- Phase 2a 新增：经理 `manager_max_drawdown_3y` / `manager_sharpe_3y` / `manager_volatility_3y`；基金 `fund_sharpe_peer_percentile`。
 
 **均不在 `USER_SORTABLE_FIELDS` 白名单内**，属展示专用字段，不参与后端排序（排序仍可走既有列）。
 
@@ -208,6 +215,7 @@ defaultHidden 且不在当前品类模板     → 隐藏
 
 ## 8. 分期
 
-- **Phase 1（本次）**：品类模板 + 经理 / 基金 / 可转债 / 投顾 / 指数 / 可交易品类默认列重排；新增后端展示字段与批量补算；预留卡槽登记。
-- **Phase 2（后续）**：补 `reserved` 卡槽数据（经理风险指标、基金同类排名、经理任期收益、晨星评级回填等）；按需开放排序与筛选。
+- **Phase 1（已合入 #4023）**：品类模板 + 经理 / 基金 / 可转债 / 投顾 / 指数 / 可交易品类默认列重排；新增后端展示字段与批量补算；预留卡槽登记。
+- **Phase 2a（#4024 拍板）**：经理近3年回撤/夏普进默认模板（波动率列设置可选）；同类夏普分位作为默认隐藏可选列接入；剔除死数据卡槽 `bond_put_price`。
+- **Phase 2 剩余（后续）**：经理风格 `manager_style`（待风格库）、经理任期年化 `fund_manager_tenure_return`（待 `build_tenure_returns` 批量化改造）、基金风险快照回填以提升同类分位覆盖、按需开放排序与筛选。
 - **不做（边界）**：不改混合视图列集与 1088 预算；不新增外部抓取；不改变用户 `hidden/shown/order` 的持久化格式；不为品类视图新增独立持久化键。

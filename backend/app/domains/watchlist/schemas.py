@@ -144,6 +144,15 @@ class WatchlistItemOut(BaseModel):
     )
     manager_scale: Optional[float] = Field(None, description='经理在管规模（亿元，managers.sum_scale）')
     manager_fund_count: Optional[int] = Field(None, description='经理当前在管基金数（天天基金 profile）')
+    manager_max_drawdown_3y: Optional[float] = Field(
+        None, description='近3年最大回撤幅度（%，天天基金 ttfund risk_metrics.max_drawdown.year_3.value）'
+    )
+    manager_sharpe_3y: Optional[float] = Field(
+        None, description='近3年夏普比率（天天基金 ttfund risk_metrics.sharpe.year_3.value）'
+    )
+    manager_volatility_3y: Optional[float] = Field(
+        None, description='近3年波动率（%，天天基金 ttfund risk_metrics.volatility.year_3.value）'
+    )
     manager_representative: Optional[dict] = Field(
         None,
         description=(
@@ -165,6 +174,9 @@ class WatchlistItemOut(BaseModel):
     fund_return_ytd: Optional[float] = Field(None, description='基金今年以来收益（%，累计净值口径）')
     fund_annualized_3y: Optional[float] = Field(
         None, description='基金近3年年化（%，最长近3年窗口；覆盖不足365天不出值）'
+    )
+    fund_sharpe_peer_percentile: Optional[float] = Field(
+        None, description='同类夏普分位（0-100，越大越好；同类样本不足5或无当前口径快照为 None）'
     )
     fund_scale: Optional[float] = Field(None, description='基金规模（亿元，funds.scale）')
     fund_company: Optional[str] = Field(None, description='基金公司简称（funds → fund_companies.name）')

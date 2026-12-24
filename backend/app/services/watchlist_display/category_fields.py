@@ -6,9 +6,11 @@
 字段。本模块补齐：
 
 - 经理：华泰综合评分（``manager_score`` htbr overall）、天天任职年化与在管基金数
-  （``manager_score`` ttfund）、在管规模、权威代表作（``build_manager_representative``）；
+  （``manager_score`` ttfund）、近3年回撤 / 夏普 / 波动率（同一 ttfund payload 的
+  ``risk_metrics``，复用已预取行、零额外查询）、在管规模、权威代表作；
 - 基金：基金经理关联（``fund_managers`` + 在任标记）、规模 / 基金公司 / 晨星评级 /
-  风格 / 股票仓位；区间与年化收益由 ``compute_fund_return_fields`` 复用近 3 年
+  风格 / 股票仓位、同类夏普分位（``fund_risk_ranking.peer_percentiles_for`` 页内批量，
+  列设置默认隐藏可选列）；区间与年化收益由 ``compute_fund_return_fields`` 复用近 3 年
   ``daily_worth`` 预取结果计算；
 - 可转债新字段（价格 / 转股价值 / 剩余规模 / 正股 / 双低）在 ``fields.py`` 的条款
   快照路径写入，本模块不重复处理。
@@ -70,6 +72,18 @@ def _overall_dimension(payload: dict) -> Optional[dict]:
     return None
 
 
+def _ttfund_risk_year3(payload: dict, metric: str) -> Optional[float]:
+    """天天 ``risk_metrics.<metric>.year_3.value``（回撤为正数幅度%，与经理详情页一致）。"""
+    risk = payload.get('risk_metrics')
+    if not isinstance(risk, dict):
+        return None
+    block = risk.get(metric)
+    if not isinstance(block, dict):
+        return None
+    cell = block.get('year_3')
+    return to_float_or_none(cell.get('value')) if isinstance(cell, dict) else None
+
+
 def _prefetch_manager_fields(db, symbols: list[str]) -> dict[str, dict]:
     """经理行：评分 / 年化 / 规模 / 代表作（按 watchlist symbol 索引）。"""
     out: dict[str, dict] = {}
@@ -112,8 +126,19 @@ def _prefetch_manager_fields(db, symbols: list[str]) -> dict[str, dict]:
             profile = payload.get('profile') if isinstance(payload.get('profile'), dict) else {}
             rec['manager_annualized_return'] = to_float_or_none(performance.get('annualized_return'))
             rec['manager_fund_count'] = profile.get('current_fund_count')
+            rec['manager_max_drawdown_3y'] = _ttfund_risk_year3(payload, 'max_drawdown')
+            rec['manager_sharpe_3y'] = _ttfund_risk_year3(payload, 'sharpe')
+            rec['manager_volatility_3y'] = _ttfund_risk_year3(payload, 'volatility')
         out[sym] = rec
     return out
+
+
+def _prefetch_fund_sharpe_peer_map(db, codes: list[str]) -> dict[str, float]:
+    """页内基金「同类夏普分位」（0-100，越大越好）；同类样本 <5 或无快照的不出值。"""
+    from app.services.fund_risk_ranking import peer_percentiles_for
+
+    pcts = peer_percentiles_for(db, codes)
+    return {code: v for code in codes if (v := to_float_or_none((pcts.get(code) or {}).get('sharpe'))) is not None}
 
 
 def _prefetch_fund_fields(db, symbols: list[str]) -> dict[str, dict]:
@@ -158,8 +183,10 @@ def _prefetch_fund_fields(db, symbols: list[str]) -> dict[str, dict]:
         # 在任优先，其次按姓名稳定排序
         items.sort(key=lambda x: (not x['is_current'], x['name'] or '', x['code']))
 
+    peer_map = _prefetch_fund_sharpe_peer_map(db, [f.fund_code for f in funds])
     for fund in funds:
         out[fund.fund_code] = {
+            'fund_sharpe_peer_percentile': peer_map.get(fund.fund_code),
             'fund_managers': managers_by_fund.get(fund.id, []),
             'fund_scale': to_float_or_none(fund.scale),
             'fund_company': companies.get(fund.company_id),

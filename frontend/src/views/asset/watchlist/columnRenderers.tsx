@@ -1370,6 +1370,28 @@ function parseDisplayPercent(raw: unknown): number | null {
  * - 任职年化 = 天天 ttfund `performance.annualized_return`（百分数）；
  * - 代表作 = `build_manager_representative`（在任满 1 年 + 权益优先 + 任期年化）。
  */
+/** 近3年风险指标三列（#4024 Phase 2a）：天天 ttfund risk_metrics，回撤为正数幅度 % */
+const MANAGER_RISK_3Y_META: Record<
+  string,
+  { field: string; suffix: string; title: string }
+> = {
+  manager_max_drawdown_3y: {
+    field: "manager_max_drawdown_3y",
+    suffix: "%",
+    title: "近3年最大回撤幅度（%，天天基金画像）"
+  },
+  manager_sharpe_3y: {
+    field: "manager_sharpe_3y",
+    suffix: "",
+    title: "近3年夏普比率（天天基金画像）"
+  },
+  manager_volatility_3y: {
+    field: "manager_volatility_3y",
+    suffix: "%",
+    title: "近3年波动率（%，天天基金画像）"
+  }
+};
+
 const renderManager: FunctionalComponent<{
   row: WatchlistRow;
   def: ColumnDef;
@@ -1414,6 +1436,17 @@ const renderManager: FunctionalComponent<{
     return h("span", { title: "任职年化（天天基金画像）" }, [
       h(RiseFallText, { value: v, size: "sm" })
     ]);
+  }
+
+  if (def.key in MANAGER_RISK_3Y_META) {
+    const meta = MANAGER_RISK_3Y_META[def.key];
+    const v = field(row, meta.field) as number | null | undefined;
+    if (v == null) return dash();
+    return h(
+      "span",
+      { class: "text-sm font-mono", title: meta.title },
+      `${v.toFixed(2)}${meta.suffix}`
+    );
   }
 
   if (def.key === "manager_scale") {
@@ -1547,6 +1580,20 @@ const renderFund: FunctionalComponent<{
         title: "近似股票仓位（行业配置合计，%）"
       },
       `${v.toFixed(2)}%`
+    );
+  }
+
+  if (def.key === "fund_sharpe_peer_percentile") {
+    const v = field(row, "fund_sharpe_peer_percentile") as
+      number | null | undefined;
+    if (v == null) return dash();
+    return h(
+      "span",
+      {
+        class: "text-sm font-mono",
+        title: `同类夏普分位（0–100，越高越好，约优于 ${Math.round(v)}% 同类；同类样本不足 5 只时不出值）`
+      },
+      v.toFixed(1)
     );
   }
 

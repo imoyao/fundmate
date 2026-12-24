@@ -54,18 +54,14 @@ export const CATEGORY_VIEW_TEMPLATES: Record<string, CategoryViewTemplate> = {
       "manager_score",
       "manager_tenure",
       "manager_annualized",
+      "manager_max_drawdown_3y",
+      "manager_sharpe_3y",
       "manager_scale",
       "manager_best_return",
       "manager_representative",
       "manager_company"
     ],
     reserved: [
-      {
-        key: "manager_risk_metrics",
-        label: "风险指标",
-        source:
-          "manager_score(provider='ttfund').payload_json.risk_metrics（1/3/5 年回撤 / 夏普 / 波动率）"
-      },
       {
         key: "manager_style",
         label: "投资风格",
@@ -85,16 +81,15 @@ export const CATEGORY_VIEW_TEMPLATES: Record<string, CategoryViewTemplate> = {
       "fund_type",
       "fund_company"
     ],
+    // fund_sharpe_peer_percentile 已落地为列设置可选列（defaultHidden，不进模板列）；
+    // fund_manager_tenure_return 暂缓：build_tenure_returns 逐基金读全量净值序列，
+    // 页级批量化与多经理共管对齐未解决（#4024 拍板结论）。
     reserved: [
-      {
-        key: "fund_peer_rank",
-        label: "同类排名",
-        source: "fund_risk_ranking 同类分位（需列表批量化）"
-      },
       {
         key: "fund_manager_tenure_return",
         label: "经理任期年化",
-        source: "fund_tenure_returns（按现任经理任期聚合）"
+        source:
+          "fund_tenure_returns.build_tenure_returns（单基金全量净值序列，待批量化改造后再评估）"
       }
     ]
   },
@@ -110,14 +105,6 @@ export const CATEGORY_VIEW_TEMPLATES: Record<string, CategoryViewTemplate> = {
       "bond_rating",
       "bond_remain_size",
       "bond_stock_name"
-    ],
-    reserved: [
-      {
-        key: "bond_put_price",
-        label: "回售价",
-        source:
-          "convertible_bond_terms.put_convert_price（已有列，待确认展示价值）"
-      }
     ]
   },
   portfolio: {
