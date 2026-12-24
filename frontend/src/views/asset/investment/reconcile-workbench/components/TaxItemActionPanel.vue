@@ -2,7 +2,6 @@
   <!-- 域 E 处理动作（从 ReconItemAction 抽出，守 400 行体量门禁）：只服务红利税一条，
        复用 DomainEDividendTaxTable 里的同一 RecordTaxDialog。 -->
   <div class="tax-item-action">
-    <p class="tax-item-action__lead">{{ item.summary }}</p>
     <div v-if="taxPending" class="tax-item-action__buttons">
       <el-button type="primary" plain @click="taxVisible = true">
         补记这笔税
@@ -47,13 +46,6 @@ const { taxPending, taxVisible, taxAcking, ackTax } = useReconTaxAck(
 </script>
 
 <style scoped>
-.tax-item-action__lead {
-  margin: 0 0 10px;
-  font-size: var(--text-small);
-  line-height: 1.7;
-  color: var(--text-secondary);
-}
-
 .tax-item-action__buttons {
   display: flex;
   flex-wrap: wrap;

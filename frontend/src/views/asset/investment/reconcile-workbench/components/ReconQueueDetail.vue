@@ -10,15 +10,12 @@
     @update:model-value="onVisibility"
   >
     <template #header>
-      <div
-        class="recon-detail__header"
-        :class="{ 'recon-detail--dimmed': nestedDialogOpen }"
-      >
-        <div class="recon-detail__heading">
-          <h2 class="recon-detail__title">{{ drawerTitle }}</h2>
-          <p v-if="detailSub" class="recon-detail__sub">{{ detailSub }}</p>
-        </div>
-      </div>
+      <ReconDetailHeader
+        :item="drawerItem"
+        :domain="detailDomain"
+        :stage="activeStage"
+        :dimmed="nestedDialogOpen"
+      />
     </template>
 
     <div
@@ -40,7 +37,10 @@
       />
 
       <!-- ③ 处理动作：域 F 的阶段面板自带阶段标题与「返回阶段列表」，此 header 只服务单条/单组 -->
-      <SectionHeader v-if="!isStageNav && !focusItem" title="处理动作" />
+      <SectionHeader
+        v-if="!isStageNav && !focusItem && showItemAction"
+        title="处理动作"
+      />
 
       <SoftBanner v-if="detailError" variant="warning" icon="ep:warning">
         {{ detailError }}
@@ -56,7 +56,7 @@
       <template v-if="!ctx.writesBlocked">
         <!-- 单条执行区只给这一条一个动作；域 F 阶段模式由 ReconStagePanel 承载 -->
         <ReconItemAction
-          v-if="drawerItem && detailDomain !== 'F'"
+          v-if="drawerItem && detailDomain !== 'F' && showItemAction"
           :item="drawerItem"
           @supplement="emit('supplement', $event)"
           @recompute="emit('recompute', $event)"
@@ -73,7 +73,7 @@
           @refresh="emit('refresh', $event)"
         />
 
-        <template v-else>
+        <template v-else-if="!drawerItem || detailDomain === 'F'">
           <DomainBDiscTable
             v-if="detailDomain === 'B'"
             :items="ctx.bDiscs"
@@ -182,22 +182,18 @@ import type {
   ShareIntegrityItem
 } from "@/api/reconciliation";
 import type { ReconciliationItem } from "@/api/eaccount";
-import { DOMAIN_SOURCE_LABEL } from "../constants/reconTasks";
 import { domainTabs, type WorkbenchDomainKey } from "../constants/domainTabs";
-import {
-  DANGLING_ACTION_LABEL,
-  type DanglingStage
-} from "../utils/danglingRefEnrichScope";
+import type { DanglingStage } from "../utils/danglingRefEnrichScope";
 import {
   DETAIL_ERROR_KEY,
   detailLoadingOf,
   type ReconDetailContext
 } from "../utils/reconDetail";
-import { reconItemAsset, reconTrailQuery } from "../utils/reconDrawer";
+import { hasReconActionPanel, reconTrailQuery } from "../utils/reconDrawer";
 import { stageBucketsOf } from "../utils/reconDetailView";
-import { reconAssetHeading } from "../utils/reconDisplay";
 import type { ReconQueueItem } from "../utils/reconQueue";
 import type { DividendActionEmit } from "../utils/dividendAction";
+import ReconDetailHeader from "./ReconDetailHeader.vue";
 import ReconContextPanel from "./ReconContextPanel.vue";
 import ReconItemAction from "./ReconItemAction.vue";
 import ReconInvestmentTrail from "./ReconInvestmentTrail.vue";
@@ -260,25 +256,10 @@ watch([() => props.domain, () => props.activeStage], () => {
   focusItem.value = null;
 });
 
-/** 产品标识的全抽屉唯一出处：有产品用「名称 · 代码」，无产品退回项原标题/来源名 */
-const drawerTitle = computed(() => {
-  const asset = drawerItem.value?.payload
-    ? reconItemAsset(drawerItem.value.payload)
-    : null;
-  if (asset?.symbol) return reconAssetHeading(asset.symbol, asset.name);
-  return (
-    drawerItem.value?.title ||
-    (detailDomain.value ? DOMAIN_SOURCE_LABEL[detailDomain.value] : "待办")
-  );
-});
-
-/** 头部副标题：阶段导航 = 阶段动作名；单条/单组 = 「来源 · stateReason」 */
-const detailSub = computed(() => {
-  const item = drawerItem.value;
-  if (item?.stateReason) return `${item.sourceLabel} · ${item.stateReason}`;
-  if (item) return item.sourceLabel;
-  return props.activeStage ? DANGLING_ACTION_LABEL[props.activeStage] : "";
-});
+/** 份额已清仓项没有可点动作：整块处理区不渲染，避免空卡片占位 */
+const showItemAction = computed(
+  () => !drawerItem.value || hasReconActionPanel(drawerItem.value)
+);
 
 /** 窄屏占满整屏、桌面 720px；matchMedia 只在跨阈值时触发（ExploreWatchlistTable 同款） */
 const drawerSize = ref("720px");
@@ -320,27 +301,8 @@ const detailLoading = computed(() =>
 </script>
 
 <style scoped>
-.recon-detail__header {
-  width: 100%;
-}
-
-.recon-detail__heading,
 .domain-entry__text {
   min-width: 0;
-}
-
-.recon-detail__title {
-  margin: 0;
-  font-size: var(--text-body);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.recon-detail__sub {
-  margin: 4px 0 0;
-  font-size: var(--text-label);
-  line-height: 1.6;
-  color: var(--text-tertiary-ink);
 }
 
 .recon-detail__body {

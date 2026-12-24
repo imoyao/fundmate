@@ -16,7 +16,6 @@
          错挂组不给「删除」（后端删除端点只认悬空流水，点了必 400）；
          无归属组（#3126）判据在 decideDanglingAction，没主动作时写原因。 -->
     <template v-else-if="danglingPayload">
-      <p class="recon-item-action__lead">{{ item.summary }}</p>
       <p v-if="action.unowned" class="recon-item-action__reason">
         {{ action.unowned.reason }}
       </p>
@@ -65,10 +64,6 @@
 
     <!-- 其余域：明确的一条动作 -->
     <template v-else>
-      <p class="recon-item-action__lead">{{ item.summary }}</p>
-      <p v-if="item.stateReason" class="recon-item-action__reason">
-        {{ item.stateReason }}
-      </p>
       <div v-if="actions.length || discRow" class="recon-item-action__buttons">
         <el-button
           v-for="(btn, i) in actions"
@@ -341,13 +336,6 @@ const actions = computed(() => {
   background: var(--bg-soft);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-lg);
-}
-
-.recon-item-action__lead {
-  margin: 0 0 10px;
-  font-size: var(--text-small);
-  line-height: 1.7;
-  color: var(--text-secondary);
 }
 
 .recon-item-action__reason {

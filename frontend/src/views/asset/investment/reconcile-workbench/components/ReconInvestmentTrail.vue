@@ -11,8 +11,7 @@
       <div>
         <h3 class="recon-trail__title">这个产品的投资轨迹</h3>
         <p class="recon-trail__hint">
-          账本：{{ ledgerName }} · 共 {{ total }} 笔，已显示
-          {{ rows.length }} 笔
+          共 {{ total }} 笔，已显示 {{ rows.length }} 笔
         </p>
       </div>
       <div class="recon-trail__actions">
@@ -50,7 +49,7 @@
         show-delete
         :edit-disabled-reason="editDisabledReason"
         table-id="recon-investment-trail"
-        :max-height="260"
+        :max-height="420"
         @edit="openEdit"
         @delete="onDelete"
       />
@@ -79,7 +78,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import SoftBanner from "@/components/SoftBanner/index.vue";
@@ -102,7 +101,6 @@ import {
   buildErrorPrefill,
   saveErrorPrefill
 } from "@/views/asset/investment/mcp-import/components/errorPrefill";
-import { useReconLedger } from "../composables/useReconLedger";
 import { trailEditBlockReason } from "../utils/reconDrawer";
 
 defineOptions({ name: "ReconInvestmentTrail" });
@@ -120,7 +118,6 @@ const props = defineProps<{
 const emit = defineEmits<{ changed: [] }>();
 
 const router = useRouter();
-const { ensure, nameOf } = useReconLedger();
 const PAGE_SIZE = 50;
 const rows = ref<TransactionRow[]>([]);
 const total = ref(0);
@@ -130,7 +127,6 @@ const error = ref("");
 /** 后端 total 已全部取回时不再显示「加载更多」；避免点一下发一个空请求 */
 const hasMore = computed(() => rows.value.length < total.value);
 
-const ledgerName = computed(() => nameOf(props.ledgerId));
 /** 真正没归属的行：底部说明据此分叉，不再对整屏无条件承诺「可以直接编辑」 */
 const unassignedCount = computed(
   () => rows.value.filter(r => r.ledger_id == null).length
@@ -320,10 +316,6 @@ async function onDelete(row: unknown): Promise<void> {
     ElMessage.error(errorMessageOf(e) || "删除失败");
   }
 }
-
-onMounted(() => {
-  void ensure();
-});
 
 watch(
   () => [props.symbol, props.ledgerId],
