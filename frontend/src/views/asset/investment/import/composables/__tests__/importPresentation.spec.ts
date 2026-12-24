@@ -19,7 +19,10 @@ import {
   getCategoryTagType,
   isVenuePickable,
   venueLabelOf,
-  VENUE_UNKNOWN_LABEL
+  VENUE_UNKNOWN_LABEL,
+  hasTypeCorrection,
+  correctedVenueOfType,
+  TYPE_CORRECTION_OPTIONS
 } from "../importPresentation";
 import { VENUE_LABELS } from "@/constants/market";
 import type { LedgerItem } from "@/api/ledger";
@@ -396,6 +399,36 @@ describe("交易场所（venue）展示与可编辑判据（#1662 / D165）", ()
     }
     expect(isVenuePickable(undefined)).toBe(false);
     expect(isVenuePickable("")).toBe(false);
+  });
+});
+
+describe("品种纠正入口（519xxx 场外基金被误判为 ETF 的预览页就地纠错）", () => {
+  it("hasTypeCorrection：仅 ETF 行开放纠正下拉", () => {
+    expect(hasTypeCorrection("etf")).toBe(true);
+    for (const t of [
+      "fund",
+      "stock",
+      "bond",
+      "money_fund",
+      "reverse_repo",
+      "",
+      undefined,
+      null
+    ]) {
+      expect(hasTypeCorrection(t)).toBe(false);
+    }
+  });
+
+  it("TYPE_CORRECTION_OPTIONS：ETF（场内）/ 基金（场外）两项", () => {
+    expect(TYPE_CORRECTION_OPTIONS).toEqual([
+      { value: "etf", label: "ETF（场内）" },
+      { value: "fund", label: "基金（场外）" }
+    ]);
+  });
+
+  it("correctedVenueOfType：纠正品种后同步缺省场所（复用 venueOfAssetType）", () => {
+    expect(correctedVenueOfType("fund")).toBe("OTC");
+    expect(correctedVenueOfType("etf")).toBe("EXCHANGE");
   });
 });
 
