@@ -139,6 +139,31 @@ export interface ManagerProfileFund {
   is_active: boolean;
   /** 本基金任期时长（口径见 TenureDisplay.basis） */
   tenure_display: TenureDisplay | null;
+  /**
+   * 区间收益（近1月/近3月/近1年，**百分数**：2.5 表示 +2.50%）。
+   *
+   * 来自 `fund_risk_metrics` 的最新一行；缺失为 `null` ⇒ 显示「—」。
+   * 不要在前端乘 100（`ratePercentText` 是小数口径，两者别混用）。
+   */
+  ret_1m?: number | null;
+  ret_3m?: number | null;
+  ret_1y?: number | null;
+  /** 类型（`fund_types.name`，如「混合型」）；未采集为 null（#4040） */
+  fund_type?: string | null;
+  /**
+   * 规模（亿元）。**优先当前估算**（`funds.scale` = 最近总份额 × 单位净值，无报告期）；
+   * 无估算时退到最近一期季报期末净资产，此时 `scale_as_of` 给报告期（#4040）。
+   */
+  scale?: number | null;
+  /** 季报口径时的报告期 `YYYY-MM-DD`；估算口径为 null */
+  scale_as_of?: string | null;
+  /**
+   * 股票仓位（%，最近披露期）。**`0` 是真实值**（债基/货基确实零仓位），
+   * 只有 `null` 才是未披露（#4040）。
+   */
+  equity_position?: number | null;
+  /** 仓位对应的报告期标签（如 `2026Q3`） */
+  equity_position_period?: string | null;
 }
 
 /** 基金经理资料聚合结果（#1970）。字段缺失一律为 null，前端据此降级为「—」 */

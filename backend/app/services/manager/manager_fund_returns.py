@@ -60,16 +60,23 @@ def attach_period_returns(db: Session, items: List[Dict[str, Any]]) -> None:
 
 
 def managed_funds_payload(db: Session, total: int, items: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """组 `_managed_funds` 的返回信封，顺带补齐区间收益。
+    """组 `_managed_funds` 的返回信封，顺带补齐区间收益与「现状三列」。
 
     ⚠️ 之所以由本模块组装信封：`manager_profile.py` 的体量已冻结
     （`guard_service_size.BASELINE`：lines ≤ 375 / max_func ≤ 104），
     在那里多写一行都会被判红。把「加几行」换成「换一行调用」是净零的合法做法。
 
+    ⚠️ 也因此本模块兼任**列表附加列的挂点**：区间收益（`attach_period_returns`）与
+    类型/规模/仓位（`manager_fund_facts.attach_fund_facts`，#4040）都从这里贴上去，
+    而不是各自去改已冻结的 `manager_profile`。
+
     ``active_in_list`` 照旧只统计**已列出的 limit 条**（不是全量在任数）：
     有 42 只基金、返 20 条时，「在任 2 只」若按全量统计会与列表自相矛盾。
     """
+    from app.services.manager.manager_fund_facts import attach_fund_facts  # noqa: PLC0415 - 避免循环导入
+
     attach_period_returns(db, items)
+    attach_fund_facts(db, items)
     return {
         'total': total,
         'active_in_list': sum(1 for i in items if i['is_active']),

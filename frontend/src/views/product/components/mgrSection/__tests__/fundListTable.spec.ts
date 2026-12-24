@@ -40,3 +40,45 @@ describe("任职基金表格化（2026-12-23）", () => {
     expect(fundList).toContain("展开全部");
   });
 });
+
+/**
+ * 现状三列：类型 / 规模 / 股票仓位（#4040）。
+ *
+ * 用户 12-23 的原话是「现在这个表只有一个名称，我不知道现在最新状态是什么样子」。
+ * 这三列补的是「横向扫一眼就能比」——所以它们**必须留在表里**，不能挪进 tooltip
+ * （tooltip 不可比），也不能因为覆盖率不足六成就退回空列。
+ */
+describe("现状三列（#4040）", () => {
+  it("三列都在表内，取后端字段", () => {
+    expect(fundList).toContain('label="类型"');
+    expect(fundList).toContain('label="规模"');
+    expect(fundList).toContain('label="股票仓位"');
+    expect(fundList).toContain("fund_type");
+    expect(fundList).toContain("equity_position");
+    expect(fundList).toContain("scale_as_of");
+  });
+
+  it("百分数与亿元都是后端已归一的口径，前端不得再乘 100", () => {
+    expect(fundList).not.toMatch(/equity_position\s*\*\s*100/);
+    expect(fundList).toMatch(/toFixed\(2\)/);
+  });
+
+  it("缺值用「—」而不是 0：`0` 是真实仓位，只有 null 才是未披露", () => {
+    // 两个格式化函数都必须用 `== null` 判缺失（`!v` 会把 0 误判成缺失）
+    expect(fundList).toMatch(/v\s*==\s*null\)\s*return DASH/);
+    expect(fundList).toMatch(/fund_type \|\| DASH/);
+    expect(fundList).not.toMatch(/if \(!v\) return DASH/);
+  });
+
+  it("季报口径的规模与仓位都带报告期标签，估算口径不编报告期", () => {
+    expect(fundList).toContain("scaleNote");
+    expect(fundList).toContain("positionNote");
+    expect(fundList).toMatch(/季报/);
+    expect(fundList).toMatch(/equity_position_period/);
+  });
+
+  it("页脚写明缺失口径，用户看到「—」时知道为什么", () => {
+    expect(fundList).toContain("未披露显示「—」");
+    expect(fundList).toContain("最近季报期末净资产");
+  });
+});
