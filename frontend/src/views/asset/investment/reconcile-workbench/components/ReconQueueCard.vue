@@ -38,31 +38,31 @@
         <span class="recon-queue__state" :class="`is-${segment}`">
           {{ stateLabel }}
         </span>
+        <!-- 完整口径直接跟在状态标签后面，hover / 聚焦才展开；卡片正文不再挂问号 -->
+        <el-tooltip
+          v-if="item.tip"
+          placement="top"
+          :popper-class="tipPopperClass"
+          :trigger="['hover', 'focus']"
+        >
+          <span
+            class="recon-queue__tip-trigger"
+            tabindex="0"
+            role="img"
+            aria-label="查看说明"
+          >
+            <IconifyIconOffline icon="ep:question-filled" />
+          </span>
+          <template #content>{{ item.tip }}</template>
+        </el-tooltip>
       </div>
       <span v-if="item.count > 0" class="recon-queue__count">
         涉及 {{ item.count }} 条
       </span>
     </div>
 
-    <div class="recon-queue__summary">
-      <span>{{ item.summary }}</span>
-      <!-- 完整口径 hover / 聚焦才展开，卡片常驻只留短句（评审稿 §2.3） -->
-      <el-tooltip
-        v-if="item.tip"
-        placement="top"
-        :popper-class="tipPopperClass"
-        :trigger="['hover', 'focus']"
-      >
-        <span
-          class="recon-queue__tip-trigger"
-          tabindex="0"
-          role="img"
-          aria-label="为什么这样判"
-        >
-          <IconifyIconOffline icon="ep:question-filled" />
-        </span>
-        <template #content>{{ item.tip }}</template>
-      </el-tooltip>
+    <div v-if="item.summary" class="recon-queue__summary">
+      {{ item.summary }}
     </div>
 
     <ul v-if="item.facts.length" class="recon-queue__facts">
@@ -221,10 +221,6 @@ const stateLabel = computed(
 }
 
 .recon-queue__summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: flex-start;
   margin: 10px 0 8px;
   font-size: var(--text-small);
   line-height: 1.7;
@@ -235,6 +231,7 @@ const stateLabel = computed(
   display: inline-flex;
   flex: none;
   align-items: center;
+  margin-left: -4px;
   color: var(--text-tertiary-ink);
   cursor: help;
 }
@@ -266,10 +263,12 @@ const stateLabel = computed(
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
 }
 
 .recon-queue__reason {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: var(--text-label);
   line-height: 1.6;
   color: var(--text-tertiary-ink);

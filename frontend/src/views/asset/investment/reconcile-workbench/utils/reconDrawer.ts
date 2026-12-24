@@ -4,7 +4,7 @@
  * 400 行门禁，判据本体离开 Vue 上下文才能被 vitest 直接覆盖。
  */
 import type { DanglingRefGroup } from "@/api/reconciliation";
-import type { ReconQueuePayload } from "./reconQueue";
+import type { ReconQueueItem, ReconQueuePayload } from "./reconQueue";
 
 /**
  * 单组执行区才给产品标识 / 轨迹取数键：只有 `groups.length === 1` 时
@@ -106,6 +106,58 @@ export function reconTrailQuery(
     default:
       return null;
   }
+}
+
+/** 抽屉头部的账本引用：有 id 才可跳转；E账户归因只给名称、不给 id */
+export interface ReconLedgerRef {
+  ledgerId: number | null;
+  ledgerName: string | null;
+}
+
+/**
+ * 头部账本 chip 的唯一取数口。ghost/import 没有单一账本，返回 null；
+ * 单账本类 payload 一律返回（id 为空交给未归账本警告，不在头部猜别名）。
+ */
+export function reconLedgerRef(
+  payload: ReconQueuePayload
+): ReconLedgerRef | null {
+  switch (payload.kind) {
+    case "discrepancy":
+    case "tax":
+    case "dividend":
+    case "share":
+      return {
+        ledgerId: payload.row.ledger_id ?? null,
+        ledgerName: null
+      };
+    case "danglingStage": {
+      const group = singleDanglingGroup(payload.groups);
+      return group
+        ? { ledgerId: group.ledger_id ?? null, ledgerName: null }
+        : null;
+    }
+    case "eaccount":
+      return {
+        ledgerId: null,
+        ledgerName: payload.row.attributed_to?.trim() || null
+      };
+    default:
+      return null;
+  }
+}
+
+/** 份额 oversold_cleared 只需看轨迹，动作区（无按钮）整块不渲染，避免空卡片占位 */
+export function hasReconActionPanel(item: ReconQueueItem | null): boolean {
+  if (!item) return false;
+  const payload = item.payload;
+  if (
+    payload.kind === "share" &&
+    payload.row.flow_state === "oversold_cleared" &&
+    item.state !== "done"
+  ) {
+    return false;
+  }
+  return true;
 }
 
 /**

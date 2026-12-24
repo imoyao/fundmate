@@ -55,7 +55,9 @@ describe("核对并挂回：出口与接线", () => {
 
 describe("返回阶段列表：只留一处，且在区块标题的操作槽", () => {
   it("聚焦时抽屉不再重复渲染「处理动作」标题", () => {
-    expect(detailSource).toContain('v-if="!isStageNav && !focusItem"');
+    expect(detailSource).toContain(
+      'v-if="!isStageNav && !focusItem && showItemAction"'
+    );
   });
 
   it("返回控件由阶段面板画在 SectionHeader 里，不是标题下的裸文字按钮", () => {

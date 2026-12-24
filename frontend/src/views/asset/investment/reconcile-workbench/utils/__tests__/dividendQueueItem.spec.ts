@@ -85,8 +85,11 @@ describe("分红证据并入待办队列", () => {
     )!;
     expect(item.task).toBe("repair");
     expect(item.actionLabel).toBe("核对分红流水");
-    expect(item.summary).toContain("人工核对");
+    // 重复长句不再占卡片正文：外显只留「需要手工核对」，完整口径在 hover
+    expect(item.summary).toBe("");
+    expect(item.tip).toContain("人工核对");
     expect(item.stateReason).toContain("手工核对");
+    expect(item.stateReasonScope).toBe("drawer");
     expect(dividendActionsOf(row, false)).toEqual(["goTrail"]);
     expect(dividendActionLabel(row, "goTrail")).toBe("查看分红流水");
   });
@@ -114,8 +117,9 @@ describe("分红证据并入待办队列", () => {
     const item = buildReconQueue(source([evidence()])).find(
       i => i.id === "dividend-42"
     )!;
-    expect(item.tip).toContain("没有带份额的买入流水");
+    expect(item.tip).toContain("建仓前的分红不该记");
     expect(item.tip!.length).toBeGreaterThan(item.summary.length);
+    expect(item.summary).toBe("分红记在建仓前，不该记。");
     expect(item.summary).not.toContain("分红只在能确认");
   });
 

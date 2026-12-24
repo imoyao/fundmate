@@ -9,9 +9,11 @@
  */
 import { describe, expect, it } from "vitest";
 
-import type { ReconQueuePayload } from "../reconQueue";
+import type { ReconQueueItem, ReconQueuePayload } from "../reconQueue";
 import {
+  hasReconActionPanel,
   reconItemAsset,
+  reconLedgerRef,
   reconTrailQuery,
   trailEditBlockReason
 } from "../reconDrawer";
@@ -160,6 +162,60 @@ describe("reconTrailQuery：投资轨迹的取数键", () => {
 
   it("orphan 没有产品，不开轨迹", () => {
     expect(reconTrailQuery(payload("orphan", {}))).toBeNull();
+  });
+});
+
+describe("reconLedgerRef：头部账本 chip 的取数口", () => {
+  it("单账本类 payload 带 ledger_id，E账户归因只给名称", () => {
+    expect(reconLedgerRef(payload("discrepancy", { ledger_id: 12 }))).toEqual({
+      ledgerId: 12,
+      ledgerName: null
+    });
+    expect(
+      reconLedgerRef(payload("eaccount", { attributed_to: "支付宝" }))
+    ).toEqual({ ledgerId: null, ledgerName: "支付宝" });
+    expect(reconLedgerRef(payload("eaccount", { attributed_to: " " }))).toEqual(
+      { ledgerId: null, ledgerName: null }
+    );
+  });
+
+  it("danglingStage 单组给该组账本；多组聚合与 ghost/import 无单一账本", () => {
+    expect(
+      reconLedgerRef(
+        payload("danglingStage", {
+          stage: "reattach",
+          groups: [danglingGroup({ ledger_id: 7 })]
+        })
+      )
+    ).toEqual({ ledgerId: 7, ledgerName: null });
+    expect(
+      reconLedgerRef(
+        payload("danglingStage", {
+          stage: "fill",
+          groups: [danglingGroup({}), danglingGroup({})]
+        })
+      )
+    ).toBeNull();
+    expect(reconLedgerRef(payload("ghost", { ledger_id: 1 }))).toBeNull();
+    expect(reconLedgerRef(payload("orphan", {}))).toBeNull();
+  });
+});
+
+describe("hasReconActionPanel：份额已清仓无动作时整块隐藏", () => {
+  const shareItem = (flowState: string, state = "judge") =>
+    ({
+      state,
+      payload: payload("share", { flow_state: flowState })
+    }) as unknown as ReconQueueItem;
+
+  it("oversold_cleared 待处理项不渲染空动作区；其余态与其他域正常渲染", () => {
+    expect(hasReconActionPanel(shareItem("oversold_cleared"))).toBe(false);
+    expect(hasReconActionPanel(shareItem("oversold"))).toBe(true);
+    expect(hasReconActionPanel(shareItem("netted_out"))).toBe(true);
+    expect(hasReconActionPanel(shareItem("oversold_cleared", "done"))).toBe(
+      true
+    );
+    expect(hasReconActionPanel(null)).toBe(false);
   });
 });
 
