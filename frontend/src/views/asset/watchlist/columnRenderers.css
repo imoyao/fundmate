@@ -419,3 +419,36 @@
    徽章现作为 MoneyWithRatio 的 prefix 插槽渲染在金额数字之前（与金额同行，不再独占一行），
    仅估值态出现（已确认真实值 / 无值不挂）。徽章自身的几何/配色住在
    ValuationSourceBadge（scoped）；MoneyWithRatio 的 .money-with-ratio__main 负责前缀同行布局。 */
+
+/* ── 经理代表作投资风格标签胶囊（#2044 判据 / #4024 默认隐藏可选列）──
+   配色与强度令牌对齐 mgrSection/_mgr-base.scss（is-low / is-mid / is-key），
+   单元格最多展示 2 个，全部维度 basis 挂 span title。 */
+.el-table .wl-style-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  font-size: var(--text-label, 12px);
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill, 999px);
+  cursor: help;
+}
+
+.el-table .wl-style-badge.is-low {
+  background: var(--bg-card);
+  border-color: var(--border-default);
+}
+
+.el-table .wl-style-badge.is-mid {
+  background: var(--bg-soft);
+  border-color: var(--border-light);
+}
+
+.el-table .wl-style-badge.is-key {
+  font-weight: 600;
+  color: var(--brand-800);
+  background: var(--brand-100);
+  border-color: var(--brand-300);
+}

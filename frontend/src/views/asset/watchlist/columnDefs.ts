@@ -512,6 +512,19 @@ export const watchlistColumnDefs: ColumnDef[] = [
     draggable: true
   },
   {
+    // 代表作投资风格标签（#2044 纯函数判据，#4024 默认隐藏可选列）：
+    // concentration / industry / size 三维度，数据不足维度缺席，无标签显 —
+    key: "manager_style_labels",
+    label: "投资风格",
+    renderer: "manager",
+    appliesTo: ["manager"],
+    minWidth: 160,
+    align: "left",
+    hideable: true,
+    draggable: true,
+    defaultHidden: true
+  },
+  {
     key: "created_at",
     label: "添加自选日",
     renderer: "date",
@@ -840,6 +853,19 @@ export const watchlistColumnDefs: ColumnDef[] = [
     renderer: "fund",
     appliesTo: ["fund"],
     minWidth: 104,
+    align: "right",
+    hideable: true,
+    draggable: true,
+    defaultHidden: true
+  },
+  {
+    // 现任经理任期年化（%，两点净值口径，共管取最早任期起点）：默认隐藏可选列；
+    // 覆盖不足 365 天或净值缺失显 —（#4024）
+    key: "fund_manager_tenure_return",
+    label: "经理任期年化",
+    renderer: "fund",
+    appliesTo: ["fund"],
+    minWidth: 112,
     align: "right",
     hideable: true,
     draggable: true,
@@ -1499,6 +1525,7 @@ const COLUMN_GROUP_MAP: Record<string, ColumnGroup> = {
   fund_dominant_style: "fund",
   fund_morningstar_rating: "fund",
   fund_sharpe_peer_percentile: "fund",
+  fund_manager_tenure_return: "fund",
   // 基金经理
   manager_company: "manager",
   manager_score: "manager",
@@ -1511,6 +1538,7 @@ const COLUMN_GROUP_MAP: Record<string, ColumnGroup> = {
   manager_max_drawdown_3y: "manager",
   manager_sharpe_3y: "manager",
   manager_volatility_3y: "manager",
+  manager_style_labels: "manager",
   // 投顾组合区间指标
   return_1w: "portfolio",
   return_1m: "portfolio",

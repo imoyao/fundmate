@@ -16,12 +16,15 @@ from app.domains.funds.models import (
     DailyWorth,
     Fund,
     FundCompany,
+    FundHolding,
+    FundIndustryAlloc,
     FundManager,
     FundRiskMetrics,
     Manager,
     ManagerScore,
     ManagerTenure,
 )
+from app.domains.indices.models import IndexConstituent
 from app.domains.securities.models import ConvertibleBondTerm
 from app.domains.watchlist.models import WatchlistItem
 from app.services.sync.jobs.fund_risk_metrics_job import CALIBER_VERSION
@@ -108,6 +111,35 @@ def _seed(db):
     # BatchContext 的基金净值预取按 watchlist/positions 的 asset_type 反查基金码
     db.add(WatchlistItem(symbol=FUND_CODE, market='OF', asset_type='FUND', status='WATCHING', family_id=1))
 
+    # 代表作风格标签源数据（#4024）：10 只 top10 重仓，占比合计 70%（≥66 高集中）；
+    # csrc 第一大行业 40%（<60 行业分散）；前 9 只属沪深300 成分（覆盖 90%、大盘占比 90% ≥67.4 偏大盘）
+    for i in range(10):
+        stock = f'600{i:03d}'
+        db.add(
+            FundHolding(
+                fund_code=FUND_CODE,
+                report_period='2026Q2',
+                holding_basis='top10',
+                stock_code=stock,
+                ratio=7.0,
+                rank=i + 1,
+                source='eastmoney',
+            )
+        )
+    db.add(
+        FundIndustryAlloc(
+            fund_code=FUND_CODE,
+            report_period='2026Q2',
+            industry_code='C',
+            industry_name='制造业',
+            scheme='csrc',
+            ratio=40.0,
+            source='eastmoney',
+        )
+    )
+    for i in range(9):
+        db.add(IndexConstituent(index_code='000300', symbol=f'600{i:03d}'))
+
     db.add(
         ConvertibleBondTerm(
             symbol=BOND_SYMBOL,
@@ -145,6 +177,15 @@ def test_manager_category_fields(db):
     assert rep and rep['fund_code'] == FUND_CODE
     assert rep['fund_name'] == '测试成长混合'
     assert rep['annualized_return'] is not None
+    # 代表作风格标签（#4024）：维度顺序与判据 key 稳定，data 不足维度缺席
+    labels = out['manager_style_labels']
+    assert [x['dim'] for x in labels] == ['concentration', 'industry', 'size']
+    assert [x['key'] for x in labels] == [
+        'concentration_high',
+        'industry_low',
+        'size_large',
+    ]
+    assert all(x['basis'] for x in labels)
 
 
 def test_fund_category_fields(db):
@@ -160,6 +201,8 @@ def test_fund_category_fields(db):
     assert out['fund_equity_position'] == 88.8
     # 未种 fund_risk_metrics 时同类分位诚实为 None（不写 0）
     assert out['fund_sharpe_peer_percentile'] is None
+    # 现任经理任期年化（两点口径，800 天 1.0→1.32）：(1.32)^(365/800)-1 ≈ 13.50%
+    assert out['fund_manager_tenure_return'] == round((1.32 ** (365 / 800) - 1) * 100, 2)
     assert out['fund_return_1m'] == 10.0
     assert out['fund_return_1y'] == 20.0
     assert out['fund_return_3y'] == 32.0
@@ -205,6 +248,11 @@ def test_batch_context_matches_uncached(db):
     assert mgr_out['manager_sharpe_3y'] == 0.2971
     assert mgr_out['manager_volatility_3y'] == 19.1187
     assert mgr_out['manager_representative']['fund_code'] == FUND_CODE
+    assert [x['key'] for x in mgr_out['manager_style_labels']] == [
+        'concentration_high',
+        'industry_low',
+        'size_large',
+    ]
 
     fund_out = {}
     apply_deferred_display_fields(fund_out, FUND_CODE, 'fund', db, ctx)
@@ -212,6 +260,7 @@ def test_batch_context_matches_uncached(db):
     assert fund_out['fund_return_1y'] == 20.0
     assert fund_out['fund_annualized_3y'] is not None
     assert fund_out['fund_sharpe_peer_percentile'] is None
+    assert fund_out['fund_manager_tenure_return'] == round((1.32 ** (365 / 800) - 1) * 100, 2)
 
 
 def test_manager_risk_metrics_missing_stays_none(db):
@@ -273,3 +322,33 @@ def test_compute_fund_return_fields_insufficient():
     today = today_shanghai()
     rows = [DailyWorth(fund_code='X', date=today - timedelta(days=10), acc_nav=1.0)]
     assert compute_fund_return_fields(rows) == {}
+
+
+def test_manager_style_labels_and_tenure_return_missing_stay_empty(db):
+    """无重仓披露 / 任期覆盖不足一年时，风格标签为空列表、任期年化为 None（不编数）。"""
+    _seed(db)
+    db.query(FundHolding).delete()
+    db.query(FundIndustryAlloc).delete()
+    db.query(IndexConstituent).delete()
+    # 任期缩短到 100 天（<365），且净值只覆盖 ~30 天
+    today = today_shanghai()
+    tenure = db.query(ManagerTenure).one()
+    tenure.start_date = today - timedelta(days=100)
+    db.query(DailyWorth).delete()
+    db.add(
+        DailyWorth(
+            fund_code=FUND_CODE,
+            date=today - timedelta(days=30),
+            unit_nav=1.0,
+            acc_nav=1.0,
+        )
+    )
+    db.add(DailyWorth(fund_code=FUND_CODE, date=today, unit_nav=1.05, acc_nav=1.05))
+    db.commit()
+
+    mgr_out = {}
+    apply_deferred_display_fields(mgr_out, MGR_SYMBOL, 'manager', db)
+    assert mgr_out['manager_style_labels'] == []
+    fund_out = {}
+    apply_deferred_display_fields(fund_out, FUND_CODE, 'fund', db)
+    assert fund_out['fund_manager_tenure_return'] is None

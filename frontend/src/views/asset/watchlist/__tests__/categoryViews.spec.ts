@@ -217,11 +217,36 @@ describe("Phase 2a 卡槽落地（#4024 拍板）", () => {
     for (const removed of [
       "manager_risk_metrics",
       "fund_peer_rank",
-      "bond_put_price"
+      "bond_put_price",
+      "manager_style",
+      "fund_manager_tenure_return"
     ]) {
       expect(reservedKeys).not.toContain(removed);
     }
-    expect(reservedKeys).toContain("manager_style");
-    expect(reservedKeys).toContain("fund_manager_tenure_return");
+  });
+});
+
+describe("Phase 2b 剩余卡槽落地（#4024 拍板）", () => {
+  it("投资风格与经理任期年化为默认隐藏的列设置可选列（不进模板、defaultHidden=true）", () => {
+    for (const key of ["manager_style_labels", "fund_manager_tenure_return"]) {
+      const def = byKey.get(key);
+      expect(def, `${key} 应在 columnDefs 中`).toBeTruthy();
+      expect(def?.defaultHidden).toBe(true);
+      expect(def?.hideable).toBe(true);
+      expect(def?.draggable).toBe(true);
+      const inAnyTemplate = Object.values(CATEGORY_VIEW_TEMPLATES).some(t =>
+        t.columns.includes(key)
+      );
+      expect(inAnyTemplate, `${key} 不应进入默认模板列`).toBe(false);
+    }
+    expect(byKey.get("manager_style_labels")?.appliesTo).toEqual(["manager"]);
+    expect(byKey.get("fund_manager_tenure_return")?.appliesTo).toEqual([
+      "fund"
+    ]);
+  });
+
+  it("manager / fund 模板 reserved 已清空（两卡槽均落地）", () => {
+    expect(CATEGORY_VIEW_TEMPLATES.manager.reserved ?? []).toEqual([]);
+    expect(CATEGORY_VIEW_TEMPLATES.fund.reserved ?? []).toEqual([]);
   });
 });
