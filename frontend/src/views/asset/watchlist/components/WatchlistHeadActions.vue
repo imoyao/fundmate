@@ -41,6 +41,9 @@ function importFrom(provider: "qieman" | "ttfund") {
 function detachFrom(provider: "qieman" | "ttfund") {
   syncEntry.value?.openDetach(provider);
 }
+
+// 页面级入口（空态「从平台导入」）也要唤起同一份弹窗：暴露给父级，不另长一份。
+defineExpose({ openProvider: importFrom, openDetach: detachFrom });
 </script>
 
 <template>

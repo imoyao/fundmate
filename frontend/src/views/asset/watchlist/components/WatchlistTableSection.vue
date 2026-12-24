@@ -49,6 +49,8 @@ const emit = defineEmits<{
   /** el-table 实例上抛（表头列拖拽用，见 useWatchlistStickyLayout） */
   (e: "table-ready", instance: unknown): void;
   (e: "open-group-items"): void;
+  /** 空态「从平台导入」→ 继续上抛给页面（index 唤起导入弹窗） */
+  (e: "import-from-platform", provider: "qieman" | "ttfund"): void;
   /** 复合列口径切换（金额 / 比例）→ 由 index 写回 data 层并持久化 */
   (e: "metric-change", payload: { key: string; metric: SortMetric }): void;
 }>();
@@ -238,6 +240,10 @@ onMounted(() => {
       :active-group-label="activeGroupLabel"
       :has-tag-filter="hasTagFilter"
       @open-group-items="openGroupItems"
+      @import-from-platform="
+        (provider: 'qieman' | 'ttfund') =>
+          emit('import-from-platform', provider)
+      "
     />
     <!-- 骨架屏覆盖层：仅数据加载期间渲染（分组切换/首屏/搜索/翻页），
          随 .watchlist-table-wrap 定位，top 对齐表头底部。 -->

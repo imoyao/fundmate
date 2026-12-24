@@ -2,7 +2,7 @@
 /* eslint-disable vue/no-mutating-props -- 状态注入模式：toolbar/data/groups 为
    composable 实例 prop，经 computed get/set 桥接修改其内部 ref 属有意设计
    （与 WatchlistFilterBar 同模式） */
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { IconifyIconOffline } from "@/components/ReIcon";
 import WatchlistHeadActions from "./WatchlistHeadActions.vue";
 import SearchInput from "@/components/SearchInput/index.vue";
@@ -24,6 +24,14 @@ const props = defineProps<{
   /** 实时估值开关按钮文案（来自 useWatchlistValuation.toggleBtnText） */
   toggleBtnText: string;
 }>();
+
+const headActions = ref<InstanceType<typeof WatchlistHeadActions> | null>(null);
+
+/** 页面级入口（空态「从平台导入」）唤起操作区里那唯一一份导入弹窗 */
+defineExpose({
+  openImport: (provider: "qieman" | "ttfund") =>
+    headActions.value?.openProvider(provider)
+});
 
 const emit = defineEmits<{
   /** 实时估值开关点击 → 页面转发 realtime.toggle()（realtime 不注入本组件） */
@@ -119,6 +127,7 @@ const batchMoveGroupId = computed({
       </div>
       <div class="head-primary__actions">
         <WatchlistHeadActions
+          ref="headActions"
           :toolbar="toolbar"
           :data="data"
           :toggle-btn-text="toggleBtnText"
