@@ -1688,3 +1688,37 @@ def test_build_import_data_hk_symbol_derives_cn_hk_hkd(db):
     data = orch._build_import_data(record)
     assert data['market'] == 'CN_HK'
     assert data['currency'] == 'HKD'
+
+
+def test_preview_type_correction_519732_normalizes_to_otc_bare_code(db):
+    """用户在预览页把误判的 ETF 519732 纠成 fund + OTC，commit 链路落成裸码。
+
+    前端 OpTypeCell 改 type=etf→fund、venue=EXCHANGE→OTC 并置 hash_stale，后端
+    `_preview_row_to_record` 透传后由 `_build_import_data` 按 venue 归一：
+    SH519732 → 519732（裸码），type=fund、venue=OTC。这钉住「纠正入口端到端有效」。
+    """
+    orch = ImportOrchestrator(db, family_id=1)
+    row = {
+        'code': '519732',
+        'symbol': 'SH519732',
+        'name': '交银定期支付双息平衡混合',
+        'type': 'fund',  # 用户从误判的 etf 纠正而来
+        'venue': 'OTC',  # 前端 correctedVenueOfType('fund')
+        'op_type': 'buy',
+        'trade_date': '2026-12-24',
+        'confirm_date': '2026-12-24',
+        'quantity': 100,
+        'price': 2.5,
+        'amount': 250,
+        'fee': 0,
+        'account_name': '测试账户',
+        'source': 'ai_txn',
+        'hash_stale': True,
+    }
+    record = orch._preview_row_to_record(row)
+    assert record.asset_type == 'fund'
+    assert record.venue == 'OTC'
+    data = orch._build_import_data(record)
+    assert data['symbol'] == '519732'
+    assert data['type'] == 'fund'
+    assert data['venue'] == 'OTC'

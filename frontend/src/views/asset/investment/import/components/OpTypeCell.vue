@@ -4,7 +4,10 @@ import { useImportWizardContext } from "../composables/useImportWizardContext";
 import type { PreviewRow } from "../composables/previewRow";
 import { markHashStale } from "../composables/previewRow";
 import {
+  correctedVenueOfType,
+  hasTypeCorrection,
   isVenuePickable,
+  TYPE_CORRECTION_OPTIONS,
   venueLabelOf
 } from "../composables/importPresentation";
 import { ASSET_TYPE_LABELS } from "@/constants/assetType";
@@ -24,7 +27,25 @@ const { getTypeColor } = useImportWizardContext();
  */
 const venuePickable = computed(() => isVenuePickable(props.row.type));
 
+const typeCorrectable = computed(() => hasTypeCorrection(props.row.type));
+
 const venueLabel = computed(() => venueLabelOf(props.row.venue));
+
+/**
+ * 纠正误判的品种（ETF → 场外基金）。落库形态由 type + venue 共同决定，故两处一起改：
+ * - `type` 改为 `fund` 后 `venue` 同步到其缺省场所 `OTC`，后端 `_build_import_data` 会把
+ *   `SH519732` 归一成裸码 `519732`；
+ * - 身份字段被动过，旧指纹作废（`markHashStale`），与 `onVenueChange` 同口径。
+ */
+function onTypeChange(value: string | number | object) {
+  const next = String(value);
+  if (next === props.row.type) return;
+  // eslint-disable-next-line vue/no-mutating-props
+  props.row.type = next;
+  // eslint-disable-next-line vue/no-mutating-props
+  props.row.venue = correctedVenueOfType(next);
+  markHashStale(props.row);
+}
 
 /**
  * 改写行的场所。落库形态由它决定（后端 `resolve_venue` → `normalize_by_venue`），
@@ -69,8 +90,35 @@ function onVenueChange(value: string | number | object) {
         </el-dropdown-menu>
       </template>
     </el-dropdown>
+    <el-dropdown
+      v-if="!row.is_merged && typeCorrectable"
+      trigger="click"
+      @command="onTypeChange"
+    >
+      <button
+        type="button"
+        class="type-tag-inline type-tag-correctable"
+        :color="getTypeColor(row.type)"
+        :title="`品种：${ASSET_TYPE_LABELS[row.type] || row.type}。点击纠正——如 519xxx 场外基金被误判为 ETF 时改回基金`"
+        :aria-label="`品种：${ASSET_TYPE_LABELS[row.type] || row.type}，点击纠正`"
+      >
+        {{ ASSET_TYPE_LABELS[row.type] || row.type || "未知"
+        }}<span class="venue-caret" aria-hidden="true">▾</span>
+      </button>
+      <template #dropdown>
+        <el-dropdown-menu>
+          <el-dropdown-item
+            v-for="opt in TYPE_CORRECTION_OPTIONS"
+            :key="opt.value"
+            :command="opt.value"
+            :disabled="opt.value === row.type"
+            >{{ opt.label }}</el-dropdown-item
+          >
+        </el-dropdown-menu>
+      </template>
+    </el-dropdown>
     <el-tag
-      v-if="!row.is_merged && row.type !== 'fund'"
+      v-else-if="!row.is_merged && row.type !== 'fund'"
       :color="getTypeColor(row.type)"
       size="small"
       class="type-tag-inline"
@@ -156,5 +204,28 @@ function onVenueChange(value: string | number | object) {
   line-height: 20px;
   color: var(--text-inverse);
   border: none;
+}
+
+/* 可纠正的品种标签：保留原品种色，虚线边框 + ▾ 表明「这是可改的纠正入口」，
+   与场所徽标同体例（实色会被读成既成事实）。命中区补到 24px（WCAG 2.5.8）。 */
+.type-tag-correctable {
+  position: relative;
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  font-family: inherit;
+  cursor: pointer;
+  border: 1px dashed transparent;
+  border-radius: var(--radius-xs);
+}
+
+.type-tag-correctable::after {
+  position: absolute;
+  inset: -2px -3px;
+  content: "";
+}
+
+.type-tag-correctable:hover {
+  border-color: var(--text-primary);
 }
 </style>
