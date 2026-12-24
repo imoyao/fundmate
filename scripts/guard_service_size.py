@@ -927,7 +927,9 @@ BASELINE: dict[str, dict[str, int]] = {
     # DEFAULT crontab 常量与理由 / `_JOB_TEMPLATES` 条目 / `REST_DAY_JOB_NAMES` 条目）。
     # 两项合计 1509→1563+24=1587 行；max_func / max_cc 未变（全部是常量与模板条目，
     # 无新增分支逻辑）。
-    "backend/app/services/daily_scheduler.py": {'lines': 1587, 'max_func': 39, 'max_cc': 10},
+    # 2026-12-24 #4035 新增个股估值 job 调度条目（env 常量 + 默认 cron + _JOB_TEMPLATES 一项）：
+    # lines 1587→1602，max_func/max_cc 未变，真实功能增长非放宽阈值。
+    "backend/app/services/daily_scheduler.py": {'lines': 1602, 'max_func': 39, 'max_cc': 10},
     # 2026-11-15 无归属卖出流水检出（GitHub #3126，CNB 侧镜像卡同主题）按 --report
     # 实测回写两项，理由留痕：
     # dangling_ref_remediation_service.py 539→563（enrich / delete 两条写路径放开
@@ -1534,7 +1536,10 @@ BASELINE: dict[str, dict[str, int]] = {
     #   接线——import 两条、`_register_scale_history_job` 新方法（下沉,因 `_register_jobs`
     #   已顶 120 行基线）、`SYMBOL_BACKFILL_JOBS` 一条（逐只 HTTP 必须限量）、
     #   `build_execution_plan` 一条（排 fund_scale 之后）。新方法只有一行赋值，无分支。
-    "backend/app/services/sync/orchestrator.py": {'lines': 947, 'max_func': 120, 'max_cc': 8},
+    # 2026-12-24 #4035 新增 StockValuationSyncJob 注册（import + _register_etf_jobs 一行注册）
+    # 及 build_execution_plan 第二梯队一条（target_kind='stock' 吃 stock_targets）：
+    # lines 947→953，max_func/max_cc 未变（注册下沉到 _register_etf_jobs 避免 _register_jobs 变长）。
+    "backend/app/services/sync/orchestrator.py": {'lines': 953, 'max_func': 120, 'max_cc': 8},
     "backend/app/services/sync/pinyin_utils.py": {'lines': 28, 'max_func': 16, 'max_cc': 5},
     "backend/app/services/sync/snapshot.py": {'lines': 340, 'max_func': 83, 'max_cc': 16},
     "backend/app/services/tenure_display.py": {'lines': 167, 'max_func': 42, 'max_cc': 5},
@@ -1765,7 +1770,8 @@ BASELINE: dict[str, dict[str, int]] = {
     # 参考数据、无家庭字段）→ 1120→1123（+2 行表名 + 1 行理由注释）；数据域硬规则要求新表
     # 必须登记，读/写/归一化逻辑全在新模块 services/manager/manager_score*.py；max_func/max_cc 未变。
     # 2026-12-23 P1：`fund_scale_history` 登记 market 域（3 行：键 + 注释）。
-    "backend/app/core/db_factory.py": {'lines': 1136, 'max_func': 63, 'max_cc': 15},
+    # 2026-12-24 #4035 登记 stock_valuations 归 market 域（+1 行）：
+    "backend/app/core/db_factory.py": {'lines': 1137, 'max_func': 63, 'max_cc': 15},
     "backend/app/core/db_utils.py": {'lines': 169, 'max_func': 53, 'max_cc': 8},
     "backend/app/core/decorators.py": {'lines': 39, 'max_func': 29, 'max_cc': 2},
     "backend/app/core/exceptions.py": {'lines': 135, 'max_func': 22, 'max_cc': 3},

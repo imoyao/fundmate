@@ -40,9 +40,11 @@ from app.domains.funds.models import (
     ManagerScore,
     ManagerTenure,
 )
+from app.domains.stocks.models import StockValuation
 from app.services.fund_metrics import load_nav_points
 from app.services.manager.manager_code import bare_manager_code
 from app.services.manager.manager_representative import build_manager_representative
+from app.services.stock_valuation_service import _to_wind_code
 
 #: 基金区间收益窗口（自然日）：与 ``fund_performance._PERIODS`` 的 1m / 1y / 3y 对齐
 _RETURN_WINDOW_1M = 30
@@ -432,11 +434,37 @@ def _prefetch_fund_fields(db, symbols: list[str]) -> dict[str, dict]:
     return out
 
 
+def _prefetch_stock_fields(db, symbols: list[str]) -> dict[str, dict]:
+    """个股行（#4035）：按 Wind 代码取最新交易日一行 PE/PB + 近 5 年分位。"""
+    wind_codes = sorted({_to_wind_code(s) for s in symbols if _to_wind_code(s)})
+    if not wind_codes:
+        return {}
+    rows = (
+        db.query(StockValuation)
+        .filter(StockValuation.wind_code.in_(wind_codes))
+        .order_by(StockValuation.trade_date.desc())
+        .all()
+    )
+    out: dict[str, dict] = {}
+    for row in rows:
+        if row.wind_code in out:
+            continue  # 已按 trade_date 倒序，首行即最新交易日
+        out[row.wind_code] = {
+            'stock_pe': to_float_or_none(row.pe),
+            'stock_pb': to_float_or_none(row.pb),
+            'stock_pe_percentile': to_float_or_none(row.pe_percentile),
+            'stock_pb_percentile': to_float_or_none(row.pb_percentile),
+            'stock_valuation_date': str(row.trade_date) if row.trade_date else None,
+        }
+    return out
+
+
 def prefetch_category_fields(db, symbols: list[str]) -> dict[str, dict]:
     """页内批量预取入口（``BatchContext`` 调用一次）。"""
     return {
         'manager': _prefetch_manager_fields(db, symbols),
         'fund': _prefetch_fund_fields(db, symbols),
+        'stock': _prefetch_stock_fields(db, symbols),
     }
 
 
@@ -506,6 +534,12 @@ def _apply_from_data(out: dict, symbol: str, asset_type: str, data: dict[str, di
             out.update(rec)
         if returns:
             out.update(returns)
+        return
+    if kind == 'stock':
+        wind_code = _to_wind_code(symbol)
+        rec = (data.get('stock') or {}).get(wind_code) if wind_code else None
+        if rec:
+            out.update(rec)
 
 
 def apply_category_fields_cached(out: dict, symbol: str, asset_type: str, ctx) -> None:
@@ -516,7 +550,7 @@ def apply_category_fields_cached(out: dict, symbol: str, asset_type: str, ctx) -
 def apply_category_fields_uncached(out: dict, symbol: str, asset_type: str, db) -> None:
     """逐行查库回退版（导出等不走 ctx 的路径）。"""
     kind = (asset_type or '').lower()
-    if kind not in ('manager', 'fund'):
+    if kind not in ('manager', 'fund', 'stock'):
         return
     data = prefetch_category_fields(db, [symbol])
     returns: dict = {}

@@ -84,6 +84,8 @@ class TestLoadConfig:
             'fund_leaderboard',
             'industry_pbroe',
             'index_valuation',
+            # #4035：个股估值快照（Wind 股票域，目标池 active 持仓 ∪ 自选 A 股）
+            'stock_valuation',
             # 2026-12-18 ETF 连接器第一批批量入库
             'etf_pcf_daily',
             'etf_index_valuation',
@@ -252,6 +254,8 @@ class TestLoadConfig:
             'fund_leaderboard',
             'industry_pbroe',
             'index_valuation',
+            # #4035：个股估值快照（Wind 股票域，目标池 active 持仓 ∪ 自选 A 股）
+            'stock_valuation',
             # 2026-12-18 ETF 连接器第一批批量入库
             'etf_pcf_daily',
             'etf_index_valuation',
@@ -323,6 +327,8 @@ class TestLoadConfig:
             'fund_leaderboard',
             'industry_pbroe',
             'index_valuation',
+            # #4035：个股估值快照（Wind 股票域，目标池 active 持仓 ∪ 自选 A 股）
+            'stock_valuation',
             # 2026-12-18 ETF 连接器第一批批量入库
             'etf_pcf_daily',
             'etf_index_valuation',

@@ -527,6 +527,7 @@ DATA_DOMAIN_REGISTRY: Dict[str, str] = {
     'fee_ratios': DOMAIN_MARKET,
     'etf_fee_rates': DOMAIN_MARKET,  # ETF 管理/托管费率缓存小表（#2333：双 HTML 源兜底，etf_compare 读）
     'price_history': DOMAIN_MARKET,  # 历史行情（最大体积表）
+    'stock_valuations': DOMAIN_MARKET,  # 个股估值快照（#4035：PE/PB + 5 年分位，Wind 股票域）
     'securities': DOMAIN_MARKET,
     # 个股/可转债 → 行业映射（#1981）。随 securities 同域：公开证券主数据，
     # 无家庭私有字段，且 penetration 读它时要与 securities / price_history 同会话。

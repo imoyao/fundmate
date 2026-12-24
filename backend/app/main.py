@@ -80,6 +80,7 @@ from app.domains.reconciliation.views import bp as reconciliation_bp  # noqa: E4
 from app.domains.recurring.views import recurring_bp  # noqa: E402
 from app.domains.search.views import bp as search_bp  # noqa: E402
 from app.domains.securities.views import bp as securities_bp  # noqa: E402
+from app.domains.stocks.models import StockValuation  # noqa: F401, E402  # 个股估值快照（#4035）随 init_db 建表
 from app.domains.stocks.views import bp as stocks_bp  # noqa: E402
 from app.domains.strategy.allocation.views import allocation_bp  # noqa: E402
 from app.domains.strategy.engine.views import strategy_engine_bp  # noqa: E402

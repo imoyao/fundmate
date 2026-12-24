@@ -99,6 +99,7 @@ from app.services.sync.jobs.price_history_job import PriceHistorySyncJob
 from app.services.sync.jobs.securities_backfill_job import SecuritiesBackfillJob
 from app.services.sync.jobs.security_industry_map_job import SecurityIndustryMapSyncJob
 from app.services.sync.jobs.stock_list_job import StockListSyncJob
+from app.services.sync.jobs.stock_valuation_job import StockValuationSyncJob
 from app.services.sync.jobs.strategy_signal_job import StrategySignalJob
 from app.services.sync.jobs.watchlist_alert_job import WatchlistAlertJob
 from app.services.sync.target_guard import require_targets
@@ -258,6 +259,8 @@ def build_execution_plan(targets: Dict[str, List[str]]) -> List[tuple]:
         ('industry_pbroe', []),
         ('index_daily', ['__full__']),  # 指数日线（万得全A 全量 10 年，#275）
         ('index_constituents', INDEX_TARGETS),  # 指数成分回填（#1286 数据底座）
+        # #4035：个股估值快照（Wind 股票域，目标池 active 持仓 ∪ 自选 A 股，job 内过滤只留 A 股）
+        ('stock_valuation', stock_targets),
         # 2026-12-18 ETF 数据连接器批量入库：目标池由 job 自策展（限量、不扫全市场），
         # 故 targets 传空；系统 Key 走 resolve_token，与用户上下文彻底分流。
         ('etf_pcf_daily', []),
@@ -469,6 +472,9 @@ class DataSyncOrchestrator:
         self.jobs['index_earning_forecast'] = IndexEarningForecastJob(NullAdapter(), self.db)
         self.jobs['fund_risk_ext'] = FundRiskExtJob(NullAdapter(), self.db)
         self.jobs['capital_flow_daily'] = CapitalFlowDailyJob(NullAdapter(), self.db)
+        # #4035：个股估值（Wind 股票域 PE/PB + 5 年分位，NullAdapter 占位）；目标池由
+        # 调度 target_kind='stock' 注入，requires_targets=True 防空池退化全市场扫描。
+        self.jobs['stock_valuation'] = StockValuationSyncJob(NullAdapter(), self.db)
 
     def _register_local_jobs(self) -> None:
         """注册**纯本地**（零外部请求、不吃目标池）的 job。

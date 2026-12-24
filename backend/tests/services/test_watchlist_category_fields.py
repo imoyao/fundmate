@@ -26,6 +26,7 @@ from app.domains.funds.models import (
 )
 from app.domains.indices.models import IndexConstituent
 from app.domains.securities.models import ConvertibleBondTerm
+from app.domains.stocks.models import StockValuation
 from app.domains.watchlist.models import WatchlistItem
 from app.services.sync.jobs.fund_risk_metrics_job import CALIBER_VERSION
 from app.services.watchlist_display import BatchContext, apply_deferred_display_fields
@@ -352,3 +353,79 @@ def test_manager_style_labels_and_tenure_return_missing_stay_empty(db):
     fund_out = {}
     apply_deferred_display_fields(fund_out, FUND_CODE, 'fund', db)
     assert fund_out['fund_manager_tenure_return'] is None
+
+
+def test_stock_valuation_fields_cached_and_uncached(db):
+    """个股估值（#4035）：按 Wind 代码取最新交易日一行，批量 ctx 与逐行回退口径一致。"""
+    today = today_shanghai()
+    db.add(
+        StockValuation(
+            wind_code='600519.SH',
+            trade_date=today - timedelta(days=1),
+            name='贵州茅台',
+            pe=22.0,
+            pb=7.5,
+            pe_percentile=40.0,
+            pb_percentile=28.0,
+            source='wind_stock_valuation',
+            window='5y',
+        )
+    )
+    db.add(
+        StockValuation(
+            wind_code='600519.SH',
+            trade_date=today,
+            name='贵州茅台',
+            pe=23.26,
+            pb=8.03,
+            pe_percentile=43.52,
+            pb_percentile=31.30,
+            source='wind_stock_valuation',
+            window='5y',
+        )
+    )
+    db.commit()
+
+    uncached = {}
+    apply_deferred_display_fields(uncached, 'SH600519', 'stock', db)
+    assert uncached['stock_pe'] == 23.26
+    assert uncached['stock_pb'] == 8.03
+    assert uncached['stock_pe_percentile'] == 43.52
+    assert uncached['stock_pb_percentile'] == 31.30
+    assert uncached['stock_valuation_date'] == str(today)
+
+    ctx = BatchContext(db, 1, ['SH600519'], need_display_fields=True, need_base_fields=False)
+    cached = {}
+    apply_deferred_display_fields(cached, 'SH600519', 'stock', db, ctx)
+    assert cached == uncached
+
+
+def test_stock_valuation_fields_missing_stay_none(db):
+    """无落库估值 / 负 PE 被适配器丢弃为 None 时，前端显 —（不写 0）。"""
+    db.add(
+        StockValuation(
+            wind_code='000001.SZ',
+            trade_date=today_shanghai(),
+            name='平安银行',
+            pe=None,  # 亏损股负 PE 被丢弃
+            pb=0.55,
+            pe_percentile=None,
+            pb_percentile=20.0,
+            source='wind_stock_valuation',
+            window='5y',
+        )
+    )
+    db.commit()
+
+    out = {}
+    apply_deferred_display_fields(out, 'SZ000001', 'stock', db)
+    assert out['stock_pe'] is None
+    assert out['stock_pb'] == 0.55
+    assert out['stock_pe_percentile'] is None
+    assert out['stock_pb_percentile'] == 20.0
+
+    # 完全无落库估值：不写字段（schema 默认 None → 前端 —）
+    miss = {}
+    apply_deferred_display_fields(miss, 'SH600999', 'stock', db)
+    assert miss.get('stock_pe') is None
+    assert miss.get('stock_valuation_date') is None
