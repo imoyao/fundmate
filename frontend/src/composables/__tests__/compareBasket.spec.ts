@@ -1,4 +1,28 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// compareBasket 模块级会创建 useSyncedPreference 单例，其链路引到 userPreference → http → supabase；
+// node 环境没有 VITE_SUPABASE_* / window，故与 useSyncedPreference.spec.ts 同款：
+// 挂最小 localStorage 假实现 + mock 掉云端读写。
+vi.hoisted(() => {
+  const ls = new Map<string, string>();
+  vi.stubGlobal("window", {
+    localStorage: {
+      getItem: (k: string) => ls.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        ls.set(k, v);
+      },
+      removeItem: (k: string) => {
+        ls.delete(k);
+      }
+    }
+  });
+});
+
+vi.mock("@/api/userPreference", () => ({
+  getUserPreference: vi.fn(async () => ({ data: null })),
+  putUserPreference: vi.fn(async () => ({ data: {} }))
+}));
+
 import {
   COMPARE_LIMITS,
   COMPARE_MIN,

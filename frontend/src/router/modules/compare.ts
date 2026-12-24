@@ -1,9 +1,10 @@
 /**
  * 产品对比页路由（#1969 · PR #1971）。
  *
- * `meta.rank: 1` 是硬约束：`ProductDetail` 的 `/:assetType/:symbol` 会吞掉
- * `/compare/fund` 这类两段路径，因此本路由必须排在它之前（ascending 按 rank 升序，
- * 其余无 rank 的模块按数组序兜底补 2..N）。`showLink: false`：临时工具页，不进侧边栏。
+ * 路由顺序硬约束：`ProductDetail` 的 `/:assetType/:symbol` 会吞掉
+ * `/compare/fund` 这类两段路径，因此本路由 rank（6）必须排在
+ * `ProductDetail`（product.ts 显式 rank 7）之前；两者都声明显式 rank，
+ * 不再依赖模块数组顺序兜底（#2152 的教训）。`showLink: false`：临时工具页，不进侧边栏。
  */
 const ProductCompareRoute = {
   path: "/compare/:assetType?",
@@ -12,7 +13,7 @@ const ProductCompareRoute = {
   meta: {
     title: "产品对比",
     showLink: false,
-    rank: 1,
+    rank: 6,
     requiresAuth: true
   }
 } satisfies RouteConfigsTable;
