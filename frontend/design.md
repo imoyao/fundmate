@@ -1385,9 +1385,18 @@ EP 表格滚动条为覆盖式（`.el-scrollbar__bar`），默认 thumb 冷灰�
 
 > 对账中心队列抽屉（`reconcile-workbench/ReconQueueDetail` + `ReconContextPanel` + `ReconInvestmentTrail`）已落地，后续抽屉类容器遵循。
 
-- **产品标识全抽屉只说一次**：产品名称 + 代码唯一出处是抽屉头部（`reconAssetHeading`，见 `reconcile-workbench/utils/reconDrawer.ts`）。「来龙去脉」卡禁止再渲染产品名标题——同一信息两处各说一遍属于冗余层级，不是强调。
+- **产品标识全抽屉只说一次**：产品名称 + 代码唯一出处是抽屉头部，走 `ReconProductDisplay`（适配缺代码 / 现金等特殊码后复用 `ProductDisplay`，见 `reconcile-workbench/utils/reconProduct.ts`）。「来龙去脉」卡禁止再渲染产品名标题——同一信息两处各说一遍属于冗余层级，不是强调。
 - **判断句归头部**：「需要你对照……」这类 lead 判断句只在头部语境出现；差异类型（discrepancy）待办的卡内 lead 不渲染（数字格已承载结论），其余 kind 保留。
 - **行内编辑置灰 + tooltip**：投资轨迹流水的可编辑性由纯函数 `trailEditBlockReason` 判定（空串=可编辑，非空=置灰原因兼 tooltip 文案）；未归账本流水（`ledger_id == null`）编辑置灰并说明原因，删除照给。编辑弹窗必须复用 `TransactionEditDialog`，禁止另写表单。
+
+## 通用抽屉骨架与小卡片语言（2026-12-24）
+
+> 对账中心队列抽屉 / 流水抽屉已接入 `AppDrawer`，全站带动作的右侧抽屉按此收口。
+
+- **抽屉骨架统一走 `AppDrawer`**（`frontend/src/components/AppDrawer/index.vue`）：header 固定、body 单一滚动、footer 吸底固定；宽度单一来源 `--drawer-width`；抽屉内二级弹窗须 `append-to-body`，并通过 `nestedOpen` 统一处理遮罩与内容淡化（`.is-dimmed`，不是卡片自身加透明度）。禁止各抽屉再自写 `matchMedia` 宽度、双滚动（表格 `max-height`）或把动作按钮埋进长内容底部。
+- **动作区吸底**：会随内容滚走的动作不是可用动作。有「返回 / 处理 / 补录」等操作的抽屉，动作统一由 `AppDrawer` footer 承载；聚焦态的返回入口同样在 footer，不在列表内部。
+- **内容卡片单一外壳**：对账中心小卡片统一走 `ReconCard`（`--bg-card` + `--border-light` + `--radius-md` + `--shadow-raised`），内部不再套第二层卡片外壳；产品标题走 `ReconProductDisplay` / `ProductDisplay`，小卡片标题 14/500、辅助元信息 13，禁止自写字号与产品单元格。
+- **上下文 chip 悬贴**：事实 chip（如份额 / 账本 / 流水数）直接置于头部下方，不外套浅色大背景容器占用纵向空间。
 
 ## 「补全缺失信息」弹窗的信息层级（2026-11-13）
 

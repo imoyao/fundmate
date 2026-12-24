@@ -1,12 +1,10 @@
 <template>
-  <section v-if="items.length" class="dsch">
+  <ReconCard v-if="items.length" tag="section" class="dsch">
     <SectionHeader title="最近补建的已清仓持仓" />
     <ul class="dsch__list">
       <li v-for="item in items" :key="item.log_id" class="dsch__row">
         <div class="dsch__main">
-          <span class="dsch__title">
-            {{ reconGroupTitle(item.symbol, item.name, true) }}
-          </span>
+          <ReconProductDisplay :product="productOf(item)" />
           <span class="dsch__meta">
             操作编号 #{{ item.log_id }} ·
             {{ reconLedgerName(item.ledger_name) }} · 持仓 #{{
@@ -47,19 +45,18 @@
         </div>
       </li>
     </ul>
-  </section>
+  </ReconCard>
 </template>
 
 <script setup lang="ts">
 import { useRouter } from "vue-router";
 import SectionHeader from "@/components/SectionHeader/index.vue";
 import type { SettleClearedHistoryItem } from "@/api/reconciliation";
-import {
-  reconCount,
-  reconGroupTitle,
-  reconLedgerName
-} from "../utils/reconDisplay";
+import { reconCount, reconLedgerName } from "../utils/reconDisplay";
+import { reconProductOf } from "../utils/reconProduct";
 import { settleClearedLedgerRoute } from "../utils/settleClearedTrail";
+import ReconCard from "./ReconCard.vue";
+import ReconProductDisplay from "./ReconProductDisplay.vue";
 
 defineProps<{
   items: SettleClearedHistoryItem[];
@@ -77,6 +74,10 @@ function formatTime(iso: string | null): string {
   return iso.replace("T", " ").slice(0, 19);
 }
 
+function productOf(item: SettleClearedHistoryItem) {
+  return reconProductOf(item.symbol, item.name);
+}
+
 function goLedger(item: SettleClearedHistoryItem): void {
   const route = ledgerRoute(item);
   if (route) void router.push(route);
@@ -85,11 +86,7 @@ function goLedger(item: SettleClearedHistoryItem): void {
 
 <style scoped>
 .dsch {
-  padding: 12px 14px;
-  margin-bottom: 12px;
-  background: var(--bg-soft);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
+  margin-bottom: var(--space-3);
 }
 
 .dsch__list {
@@ -100,10 +97,10 @@ function goLedger(item: SettleClearedHistoryItem): void {
 
 .dsch__row {
   display: flex;
-  gap: 10px;
+  gap: var(--space-2);
   align-items: center;
   justify-content: space-between;
-  padding: 8px 0;
+  padding: var(--space-2) 0;
   border-top: 1px solid var(--border-light);
 }
 
@@ -116,12 +113,6 @@ function goLedger(item: SettleClearedHistoryItem): void {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-}
-
-.dsch__title {
-  font-size: var(--text-label);
-  font-weight: 600;
-  color: var(--text-primary);
 }
 
 .dsch__meta {

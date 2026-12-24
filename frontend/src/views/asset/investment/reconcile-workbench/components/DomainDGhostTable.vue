@@ -8,14 +8,11 @@
       :image-size="80"
     />
     <div v-else class="ghost-groups">
-      <article v-for="g in items" :key="g.fingerprint" class="ghost-group">
+      <ReconCard v-for="g in items" :key="g.fingerprint" class="ghost-group">
         <header class="ghost-group__head">
           <div class="ghost-group__title">
-            <!-- 名称 · 代码写在一个标题里（与队列卡片同一口径）：代码当 tag 摆着
-                 用户看不出它和名称的关系。现金不是产品，只给中文说明。 -->
-            <span class="ghost-group__symbol">{{
-              reconGroupTitle(g.symbol, g.display_name, true)
-            }}</span>
+            <!-- 名称 · 代码统一走全站 ProductDisplay；现金不是产品，只给中文说明。 -->
+            <ReconProductDisplay :product="productOf(g)" />
           </div>
           <el-button size="small" text @click="emit('ignore', g)">
             忽略此组
@@ -57,7 +54,7 @@
           </li>
         </ul>
         <p class="ghost-txns__risk">{{ ACTION_RISK_HINTS.ghostDelete }}</p>
-      </article>
+      </ReconCard>
 
       <!-- 已忽略组：不静默吞掉，给撤销入口（后端 ignore 幂等，撤销不存在也不报错） -->
       <div v-if="ignoredItems.length > 0" class="ghost-ignored">
@@ -71,13 +68,15 @@
             class="ghost-ignored__item"
           >
             <span class="ghost-ignored__label">
-              {{ reconGroupTitle(it.symbol, it.display_name, true) }}
-              <template v-if="it.amount_yuan != null">
-                · 金额 {{ it.amount_yuan.toLocaleString() }} 元
-              </template>
-              <template v-if="it.ledger_names.length">
-                · {{ it.ledger_names.join("、") }}
-              </template>
+              <ReconProductDisplay :product="productOf(it)" />
+              <span>
+                <template v-if="it.amount_yuan != null">
+                  金额 {{ it.amount_yuan.toLocaleString() }} 元
+                </template>
+                <template v-if="it.ledger_names.length">
+                  · {{ it.ledger_names.join("、") }}
+                </template>
+              </span>
             </span>
             <el-button
               size="small"
@@ -102,12 +101,11 @@ import type {
   GhostDuplicateIgnore,
   GhostDuplicateTxn
 } from "@/api/reconciliation";
-import {
-  reconGhostTxnDetail,
-  reconGroupTitle,
-  reconMoney
-} from "../utils/reconDisplay";
+import { reconGhostTxnDetail, reconMoney } from "../utils/reconDisplay";
 import { ACTION_RISK_HINTS } from "../utils/reconLabels";
+import { reconProductOf } from "../utils/reconProduct";
+import ReconCard from "./ReconCard.vue";
+import ReconProductDisplay from "./ReconProductDisplay.vue";
 
 /**
  * 域 D 跨账本重复交易表（#2151）。
@@ -133,6 +131,10 @@ const emit = defineEmits<{
   "undo-ignore": [item: GhostDuplicateIgnore];
   "delete-txn": [txn: GhostDuplicateTxn];
 }>();
+
+function productOf(item: GhostDuplicateGroupItem | GhostDuplicateIgnore) {
+  return reconProductOf(item.symbol, item.display_name);
+}
 </script>
 
 <style scoped>
@@ -143,38 +145,28 @@ const emit = defineEmits<{
 .ghost-groups {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-}
-
-.ghost-group {
-  padding: 12px 14px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm, 8px);
+  gap: var(--space-3);
 }
 
 .ghost-group__head {
   display: flex;
-  gap: 12px;
-  align-items: baseline;
+  gap: var(--space-3);
+  align-items: center;
   justify-content: space-between;
 }
 
 .ghost-group__title {
   display: flex;
-  gap: 8px;
-  align-items: baseline;
+  flex: 1 1 auto;
+  gap: var(--space-2);
+  align-items: center;
   min-width: 0;
 }
 
-.ghost-group__symbol {
-  font-size: var(--text-body, 14px);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
 .ghost-group__meta {
-  margin: 4px 0 8px;
-  font-size: var(--text-label, 13px);
+  margin: var(--space-1) 0 var(--space-2);
+  font-size: var(--text-label);
+  line-height: 1.6;
   color: var(--text-secondary);
 }
 
@@ -246,10 +238,18 @@ const emit = defineEmits<{
 .ghost-ignored__item {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  align-items: baseline;
+  gap: var(--space-2);
+  align-items: center;
   justify-content: space-between;
-  font-size: var(--text-label, 13px);
+  font-size: var(--text-label);
   color: var(--text-tertiary-ink);
+}
+
+.ghost-ignored__label {
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
 }
 </style>

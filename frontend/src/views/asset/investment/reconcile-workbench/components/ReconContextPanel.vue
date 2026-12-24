@@ -86,37 +86,35 @@ const whenLabel = computed(() => {
 
 <style scoped>
 .recon-context {
-  padding: var(--space-compact) var(--space-standard);
-  margin-bottom: var(--space-standard);
-  background: var(--bg-soft);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-lg);
+  margin-bottom: var(--space-compact);
 }
 
+/* 事实值直接悬贴在头部下方：不再套大背景容器，省下纵向空间给流水 */
 .recon-context__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   margin: 0;
 }
 
 .recon-context__cell {
+  display: inline-flex;
+  gap: 4px;
+  align-items: baseline;
   min-width: 0;
-  padding: 8px 10px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-light);
+  padding: 2px 8px;
+  background: var(--bg-soft);
   border-radius: var(--radius-sm);
 }
 
 .recon-context__cell dt {
-  margin-bottom: 4px;
   font-size: var(--text-label);
   color: var(--text-tertiary-ink);
 }
 
 .recon-context__cell dd {
   margin: 0;
-  font-size: var(--text-small);
+  font-size: var(--text-label);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
@@ -140,13 +138,12 @@ const whenLabel = computed(() => {
   font-size: var(--text-label);
   font-variant-numeric: tabular-nums;
   color: var(--text-tertiary-ink);
-  background: var(--bg-card);
-  border: 1px solid var(--border-light);
+  background: var(--bg-soft);
   border-radius: var(--radius-sm);
 }
 
 .recon-context__warn {
-  margin: 10px 0 0;
+  margin: 8px 0 0;
   font-size: var(--text-label);
   line-height: 1.6;
   color: var(--color-warning-ink);

@@ -17,16 +17,13 @@
         （对照交割单看一眼），以及扣税金额超过分红 20%（核对是否记错了品种）。
       </p>
 
-      <article
+      <ReconCard
         v-for="it in items"
         :key="`${it.symbol}-${it.dividend_on}`"
         class="tax-item"
       >
         <header class="tax-item__head">
-          <span class="tax-item__symbol">{{
-            reconGroupTitle(it.symbol, it.name)
-          }}</span>
-          <span class="tax-item__code">{{ reconSymbolCode(it.symbol) }}</span>
+          <ReconProductDisplay :product="productOf(it)" />
           <span
             class="tax-item__state"
             :class="it.status === '待核对' ? 'is-pending' : 'is-abnormal'"
@@ -66,7 +63,7 @@
             20%，这笔更像别的品种的费用，对照交割单核对是否记错品种。
           </span>
         </div>
-      </article>
+      </ReconCard>
 
       <p v-if="totalCents > 0" class="tax-total">
         合计 {{ pendingCount }} 笔待核对，税前分红 {{ money(totalCents) }}
@@ -97,11 +94,10 @@ import {
   ackDividendTax,
   type DividendTaxPendingItem
 } from "@/api/reconciliation";
-import {
-  reconGroupTitle,
-  reconMoney,
-  reconSymbolCode
-} from "../utils/reconDisplay";
+import { reconMoney } from "../utils/reconDisplay";
+import { reconProductOf } from "../utils/reconProduct";
+import ReconCard from "./ReconCard.vue";
+import ReconProductDisplay from "./ReconProductDisplay.vue";
 import RecordTaxDialog from "./RecordTaxDialog.vue";
 
 /**
@@ -148,6 +144,10 @@ const deferredNote = computed<string>(() => {
 function openDialog(item: DividendTaxPendingItem): void {
   activeItem.value = item;
   dialogVisible.value = true;
+}
+
+function productOf(item: DividendTaxPendingItem) {
+  return reconProductOf(item.symbol, item.name);
 }
 
 /**
@@ -204,30 +204,17 @@ function money(cents: number): string {
   color: var(--text-tertiary-ink);
 }
 
-.tax-item {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border-light);
-}
-
-.tax-item:last-of-type {
-  border-bottom: none;
+.tax-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
 }
 
 .tax-item__head {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: center;
-}
-
-.tax-item__symbol {
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.tax-item__code {
-  font-variant-numeric: tabular-nums;
-  color: var(--text-tertiary-ink);
 }
 
 .tax-item__state {
@@ -262,12 +249,14 @@ function money(cents: number): string {
 .tax-item__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-2);
   align-items: center;
-  margin-top: 8px;
+  justify-content: flex-end;
+  margin-top: var(--space-2);
 }
 
 .tax-item__hint {
+  width: 100%;
   font-size: var(--text-label);
   line-height: 1.6;
   color: var(--text-tertiary-ink);

@@ -1,11 +1,8 @@
 <template>
   <!-- 抽屉不占文档流；域面板写路径零重写；内嵌弹窗经 useNestedDialog 关自身遮罩 -->
-  <el-drawer
+  <AppDrawer
     :model-value="open"
-    :size="drawerSize"
-    direction="rtl"
-    append-to-body
-    :modal="!nestedDialogOpen"
+    :nested-open="nestedDialogOpen"
     class="recon-detail-drawer"
     @update:model-value="onVisibility"
   >
@@ -14,15 +11,10 @@
         :item="drawerItem"
         :domain="detailDomain"
         :stage="activeStage"
-        :dimmed="nestedDialogOpen"
       />
     </template>
 
-    <div
-      v-loading="detailLoading"
-      class="recon-detail__body"
-      :class="{ 'recon-detail--dimmed': nestedDialogOpen }"
-    >
+    <div v-loading="detailLoading" class="recon-detail__body">
       <!-- ① 来龙去脉：差异类型 / 账本 / 差额 / 发现时间；产品标识只在头部说一次 -->
       <ReconContextPanel :item="drawerItem" />
 
@@ -34,12 +26,6 @@
         :ledger-id="trail.ledgerId"
         :product-name="drawerItem?.title"
         @changed="emit('refresh', 'trail')"
-      />
-
-      <!-- ③ 处理动作：域 F 的阶段面板自带阶段标题与「返回阶段列表」，此 header 只服务单条/单组 -->
-      <SectionHeader
-        v-if="!isStageNav && !focusItem && showItemAction"
-        title="处理动作"
       />
 
       <SoftBanner v-if="detailError" variant="warning" icon="ep:warning">
@@ -54,26 +40,8 @@
       <!-- 快照态（#3963）：写入口整个收起（不是逐个按钮禁用，否则新加的写按钮会漏网），
            只留只读的来龙去脉；刷新一结束即恢复。 -->
       <template v-if="!ctx.writesBlocked">
-        <!-- 单条执行区只给这一条一个动作；域 F 阶段模式由 ReconStagePanel 承载 -->
-        <ReconItemAction
-          v-if="drawerItem && detailDomain !== 'F' && showItemAction"
-          :item="drawerItem"
-          @supplement="emit('supplement', $event)"
-          @recompute="emit('recompute', $event)"
-          @ignore="(row, permanent) => emit('ignore', row, permanent)"
-          @fix-dangling="emit('fixDangling', $event)"
-          @eaccount-cover="emit('eaccountCover', $event)"
-          @eaccount-ignore="emit('eaccountIgnore', $event)"
-          @ghost-ignore="emit('ghostIgnore', $event)"
-          @ghost-undo-ignore="emit('ghostUndoIgnore', $event)"
-          @dividend-action="(key, row) => emit('dividendAction', key, row)"
-          @go-to="emit('goTo', $event)"
-          @fix-orphan="emit('fixOrphan', $event)"
-          @clear-share="emit('clearShare', $event)"
-          @refresh="emit('refresh', $event)"
-        />
-
-        <template v-else-if="!drawerItem || detailDomain === 'F'">
+        <!-- 单条/单组动作统一放在抽屉底部固定栏（AppDrawer #footer）；这里只保留域面板 -->
+        <template v-if="!drawerItem || detailDomain === 'F'">
           <DomainBDiscTable
             v-if="detailDomain === 'B'"
             :items="ctx.bDiscs"
@@ -141,12 +109,12 @@
           />
           <ReconStagePanel
             v-else-if="detailDomain === 'F'"
+            ref="stagePanelRef"
             :stage="activeStage"
             :buckets="stageBuckets"
             :loading="ctx.danglingLoading"
             :error="ctx.errors.dangling ?? ''"
             @update:focus-item="focusItem = $event"
-            @fix-dangling="emit('fixDangling', $event)"
             @refresh="emit('refresh', $event)"
             @retry="emit('refresh', 'dangling')"
           />
@@ -165,13 +133,51 @@
       </template>
       <p v-else class="recon-detail__hint">正在核对最新数据，稍后即可处理。</p>
     </div>
-  </el-drawer>
+
+    <UnownedReattachDialog
+      v-model="reattachVisible"
+      :group="reattachGroup"
+      @done="emit('refresh', 'dangling')"
+    />
+
+    <template v-if="showFooter" #footer>
+      <div class="recon-detail__footer">
+        <div v-if="focusItem" class="recon-detail__footer-back">
+          <el-button size="small" type="primary" link @click="backToStage">
+            <IconifyIconOffline
+              icon="ep:arrow-left"
+              class="recon-detail__back-icon"
+            />
+            返回阶段列表
+          </el-button>
+        </div>
+        <ReconItemAction
+          v-if="footerItem"
+          :item="footerItem"
+          @supplement="emit('supplement', $event)"
+          @recompute="emit('recompute', $event)"
+          @ignore="(row, permanent) => emit('ignore', row, permanent)"
+          @fix-dangling="emit('fixDangling', $event)"
+          @eaccount-cover="emit('eaccountCover', $event)"
+          @eaccount-ignore="emit('eaccountIgnore', $event)"
+          @ghost-ignore="emit('ghostIgnore', $event)"
+          @ghost-undo-ignore="emit('ghostUndoIgnore', $event)"
+          @dividend-action="(key, row) => emit('dividendAction', key, row)"
+          @go-to="emit('goTo', $event)"
+          @fix-orphan="emit('fixOrphan', $event)"
+          @clear-share="emit('clearShare', $event)"
+          @reattach="openReattach"
+          @refresh="emit('refresh', $event)"
+        />
+      </div>
+    </template>
+  </AppDrawer>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { provideNestedDialog } from "../composables/useNestedDialog";
-import SectionHeader from "@/components/SectionHeader/index.vue";
+import { computed, ref, watch } from "vue";
+import AppDrawer from "@/components/AppDrawer/index.vue";
+import { IconifyIconOffline } from "@/components/ReIcon";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import type {
   DanglingRefGroup,
@@ -182,6 +188,7 @@ import type {
   ShareIntegrityItem
 } from "@/api/reconciliation";
 import type { ReconciliationItem } from "@/api/eaccount";
+import { provideNestedDialog } from "../composables/useNestedDialog";
 import { domainTabs, type WorkbenchDomainKey } from "../constants/domainTabs";
 import type { DanglingStage } from "../utils/danglingRefEnrichScope";
 import {
@@ -203,6 +210,7 @@ import EAccountDomainPanel from "./EAccountDomainPanel.vue";
 import DomainDGhostTable from "./DomainDGhostTable.vue";
 import DomainEDividendTaxTable from "./DomainEDividendTaxTable.vue";
 import DomainGOrphanLedger from "./DomainGOrphanLedger.vue";
+import UnownedReattachDialog from "./UnownedReattachDialog.vue";
 
 defineOptions({ name: "ReconQueueDetail" });
 
@@ -243,13 +251,10 @@ const detailDomain = computed(
 
 /* 域 F 阶段漏斗：面板聚焦单组时上抛合成队列项（focusItem），头部/轨迹/来龙去脉随之切组级视角；返回阶段列表时面板发 null 退回。 */
 const focusItem = ref<ReconQueueItem | null>(null);
+const stagePanelRef = ref<{ clearFocus: () => void } | null>(null);
 /** 展示主体：面板聚焦的单组合成项优先于外部选中的队列项 */
 const drawerItem = computed(() => focusItem.value ?? props.item);
 const stageBuckets = computed(() => stageBucketsOf(props.ctx.danglingRefs));
-/** 阶段导航态（域 F 且无单条/单组焦点）：处理动作 header 让位给阶段标题 */
-const isStageNav = computed(
-  () => detailDomain.value === "F" && drawerItem.value === null
-);
 
 /** 换阶段 / 关抽屉时清掉聚焦合成项，避免残留旧组视角 */
 watch([() => props.domain, () => props.activeStage], () => {
@@ -261,18 +266,26 @@ const showItemAction = computed(
   () => !drawerItem.value || hasReconActionPanel(drawerItem.value)
 );
 
-/** 窄屏占满整屏、桌面 720px；matchMedia 只在跨阈值时触发（ExploreWatchlistTable 同款） */
-const drawerSize = ref("720px");
-let mq: MediaQueryList | null = null;
-function onBreakpoint(e: MediaQueryListEvent | MediaQueryList): void {
-  drawerSize.value = e.matches ? "100%" : "720px";
-}
-onMounted(() => {
-  mq = window.matchMedia("(max-width: 768px)");
-  onBreakpoint(mq);
-  mq.addEventListener("change", onBreakpoint);
+/** 底部固定操作栏：非 F 域的单条动作直接消费；F 域只给聚焦组消费 */
+const footerItem = computed(() => {
+  if (!drawerItem.value || !showItemAction.value) return null;
+  if (detailDomain.value === "F" && !focusItem.value) return null;
+  return drawerItem.value;
 });
-onBeforeUnmount(() => mq?.removeEventListener("change", onBreakpoint));
+const showFooter = computed(() => Boolean(focusItem.value || footerItem.value));
+
+/** 核对并挂回：弹窗归抽屉持有，底部执行区事件递进来 */
+const reattachVisible = ref(false);
+const reattachGroup = ref<DanglingRefGroup | null>(null);
+function openReattach(group: DanglingRefGroup): void {
+  reattachGroup.value = group;
+  reattachVisible.value = true;
+}
+
+function backToStage(): void {
+  if (stagePanelRef.value) stagePanelRef.value.clearFocus();
+  else focusItem.value = null;
+}
 
 /** 投资轨迹的取数键：判据在 utils/reconDrawer（纯函数 + 单测），组件只消费 */
 const trail = computed(() =>
@@ -306,13 +319,7 @@ const detailLoading = computed(() =>
 }
 
 .recon-detail__body {
-  padding-bottom: var(--space-standard);
-}
-
-.recon-detail--dimmed {
-  pointer-events: none;
-  opacity: 0.3;
-  transition: opacity 0.18s ease;
+  min-height: 0;
 }
 
 .recon-detail__hint {
@@ -321,14 +328,28 @@ const detailLoading = computed(() =>
   color: var(--text-tertiary-ink);
 }
 
+.recon-detail__footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.recon-detail__footer-back {
+  display: flex;
+}
+
+.recon-detail__back-icon {
+  margin-right: 4px;
+}
+
 .domain-entry {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-compact);
-  margin-bottom: var(--space-compact);
+  padding: var(--space-3) var(--space-compact);
+  margin-bottom: var(--space-3);
   background: var(--bg-soft);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-sm);

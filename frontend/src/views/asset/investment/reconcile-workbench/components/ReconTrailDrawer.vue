@@ -5,20 +5,15 @@
     内部直接复用 ReconInvestmentTrail（全站唯一流水表 TransactionTable +
     行内编辑 / 删除），不新建第二套流水实现，也不需要新增持仓详情 API。
   -->
-  <el-drawer
+  <AppDrawer
     :model-value="visible"
-    :size="drawerSize"
-    direction="rtl"
-    append-to-body
-    :modal="!nestedDialogOpen"
+    :nested-open="nestedDialogOpen"
     class="recon-trail-drawer"
     @update:model-value="emit('update:visible', $event)"
   >
     <template #header>
       <div class="recon-trail-drawer__header">
-        <h2 class="recon-trail-drawer__title">
-          核对流水 · {{ productName || symbol }}
-        </h2>
+        <ReconProductDisplay :product="product" />
         <p class="recon-trail-drawer__sub">
           看完可直接在这里补录、修改或删除流水
         </p>
@@ -31,17 +26,20 @@
       :asset-type="assetType"
       @changed="emit('changed')"
     />
-  </el-drawer>
+  </AppDrawer>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from "vue";
+import { computed } from "vue";
+import AppDrawer from "@/components/AppDrawer/index.vue";
+import ReconProductDisplay from "./ReconProductDisplay.vue";
 import ReconInvestmentTrail from "./ReconInvestmentTrail.vue";
 import { provideNestedDialog } from "../composables/useNestedDialog";
+import { reconProductOf } from "../utils/reconProduct";
 
 defineOptions({ name: "ReconTrailDrawer" });
 
-defineProps<{
+const props = defineProps<{
   visible: boolean;
   symbol: string;
   ledgerId: number | null;
@@ -55,13 +53,18 @@ const emit = defineEmits<{
 }>();
 
 const nestedDialogOpen = provideNestedDialog();
-// 与 ReconQueueDetail 同款：窄屏铺满，宽屏 720px（判据就地，不为一个 ref 抽 composable）
-const drawerSize = ref("720px");
-const mq = window.matchMedia("(max-width: 720px)");
-const onBreakpoint = (e: MediaQueryListEvent) => {
-  drawerSize.value = e.matches ? "100%" : "720px";
-};
-drawerSize.value = mq.matches ? "100%" : "720px";
-mq.addEventListener("change", onBreakpoint);
-onBeforeUnmount(() => mq.removeEventListener("change", onBreakpoint));
+const product = computed(() => reconProductOf(props.symbol, props.productName));
 </script>
+
+<style scoped>
+.recon-trail-drawer__header {
+  width: 100%;
+}
+
+.recon-trail-drawer__sub {
+  margin: 4px 0 0;
+  font-size: var(--text-label);
+  line-height: 1.6;
+  color: var(--text-tertiary-ink);
+}
+</style>

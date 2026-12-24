@@ -540,8 +540,8 @@ test.describe("对账中心第二轮：抽屉 / 分页 / 用户语言", () => {
     await expect(dialog).toBeVisible();
 
     // 判据一（结构）：弹窗必须 teleport 到 body。留在抽屉里时它是
-    // `.recon-detail__body` 的后代，而抽屉为了让二级弹窗「只剩一层」
-    // 会给这个容器挂 `.recon-detail--dimmed`（opacity .3）。
+    // `.recon-detail__body` 的后代，而 `AppDrawer` 在二级弹窗打开时
+    // 会给 header / body / footer 挂 `.is-dimmed`（opacity .3）。
     expect(
       await dialog.evaluate(el => el.closest(".recon-detail__body") === null)
     ).toBe(true);

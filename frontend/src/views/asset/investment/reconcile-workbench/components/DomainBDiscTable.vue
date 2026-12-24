@@ -11,16 +11,9 @@
         <el-table :data="pagedItems" stripe size="small" class="disc-table">
           <el-table-column :label="DISC_COLUMN_LABELS.product" min-width="180">
             <template #default="{ row }">
-              <div class="disc-product">
-                <span class="disc-product__name">{{
-                  reconGroupTitle(row.symbol, row.display_name)
-                }}</span>
-                <span class="disc-product__code">{{
-                  specialSymbolLabel(row.symbol)
-                    ? CASH_SYMBOL_HINT
-                    : `代码 ${reconSymbolCode(row.symbol)}`
-                }}</span>
-              </div>
+              <ReconProductDisplay
+                :product="productOf(row as DiscrepancyItem)"
+              />
             </template>
           </el-table-column>
           <el-table-column :label="DISC_COLUMN_LABELS.issue" width="130">
@@ -136,18 +129,11 @@
 import { computed, ref, watch } from "vue";
 import type { DiscrepancyItem } from "@/api/reconciliation";
 import ReconIgnoreAction from "./ReconIgnoreAction.vue";
+import ReconProductDisplay from "./ReconProductDisplay.vue";
 import { statusLabel, diffClass } from "../utils/discFormat";
-import {
-  reconGroupTitle,
-  reconQuantity,
-  reconSymbolCode
-} from "../utils/reconDisplay";
-import {
-  CASH_SYMBOL_HINT,
-  DISC_COLUMN_LABELS,
-  discrepancyIssue,
-  specialSymbolLabel
-} from "../utils/reconLabels";
+import { reconQuantity } from "../utils/reconDisplay";
+import { reconProductOf } from "../utils/reconProduct";
+import { DISC_COLUMN_LABELS, discrepancyIssue } from "../utils/reconLabels";
 import {
   DISC_ACTION_LABELS,
   discActionEvent,
@@ -187,6 +173,10 @@ function onAction(row: DiscrepancyItem): void {
   emit("supplement", row);
 }
 
+function productOf(row: DiscrepancyItem) {
+  return reconProductOf(row.symbol, row.display_name);
+}
+
 /** 客户端分页（与域 A 面板口径一致：默认 50，可选 100 / 200） */
 const page = ref(1);
 const pageSize = ref(50);
@@ -212,24 +202,6 @@ watch(
 
 .disc-table-wrap {
   overflow-x: auto;
-}
-
-.disc-product {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 4px 0;
-}
-
-.disc-product__name {
-  font-size: var(--text-small);
-  font-weight: 500;
-  color: var(--text-primary);
-}
-
-.disc-product__code {
-  font-size: var(--text-label);
-  color: var(--text-tertiary-ink);
 }
 
 .disc-table {

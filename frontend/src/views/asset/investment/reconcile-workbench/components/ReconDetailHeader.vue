@@ -3,9 +3,12 @@
     抽屉头部：产品名 + 可跳转账本 + 一句摘要（仅外显必要信息）。
     长解释 / 行动建议收进问号，避免和轨迹、动作区重复。
   -->
-  <div class="recon-detail__header" :class="{ 'recon-detail--dimmed': dimmed }">
+  <div class="recon-detail__header">
     <div class="recon-detail__heading">
-      <h2 class="recon-detail__title">{{ title }}</h2>
+      <div v-if="product" class="recon-detail__title">
+        <ReconProductDisplay :product="product" />
+      </div>
+      <h2 v-else class="recon-detail__title">{{ title }}</h2>
       <router-link
         v-if="ledgerRoute"
         :to="ledgerRoute"
@@ -50,10 +53,11 @@ import {
   type DanglingStage
 } from "../utils/danglingRefEnrichScope";
 import { reconItemAsset, reconLedgerRef } from "../utils/reconDrawer";
-import { reconAssetHeading } from "../utils/reconDisplay";
+import { reconProductOf } from "../utils/reconProduct";
 import type { ReconQueueItem } from "../utils/reconQueue";
 import { ledgerTransactionsRoute } from "../utils/settleClearedTrail";
 import { useReconLedger } from "../composables/useReconLedger";
+import ReconProductDisplay from "./ReconProductDisplay.vue";
 
 defineOptions({ name: "ReconDetailHeader" });
 
@@ -61,7 +65,6 @@ const props = defineProps<{
   item: ReconQueueItem | null;
   domain: WorkbenchDomainKey | null;
   stage: DanglingStage | null;
-  dimmed: boolean;
 }>();
 
 const { ensure, nameOf } = useReconLedger();
@@ -69,14 +72,18 @@ onMounted(() => {
   void ensure();
 });
 
-/** 产品标识的全抽屉唯一出处：有产品用「名称 · 代码」，无产品退回项原标题/来源名 */
-const title = computed(() => {
+/** 产品身份统一走 ReconProductDisplay（内部复用全站 ProductDisplay） */
+const product = computed(() => {
   const item = props.item;
   const asset = item?.payload ? reconItemAsset(item.payload) : null;
-  if (asset?.symbol) return reconAssetHeading(asset.symbol, asset.name);
-  return (
-    item?.title || (props.domain ? DOMAIN_SOURCE_LABEL[props.domain] : "待办")
-  );
+  return asset?.symbol ? reconProductOf(asset.symbol, asset.name) : null;
+});
+
+/** 无产品身份的待办（账本/入口）退回项原标题或来源名 */
+const title = computed(() => {
+  const item = props.item;
+  if (item?.title) return item.title;
+  return props.domain ? DOMAIN_SOURCE_LABEL[props.domain] : "待办";
 });
 
 const ledgerRef = computed(() =>
@@ -134,8 +141,8 @@ const hint = computed(() => {
 
 .recon-detail__title {
   margin: 0;
-  font-size: var(--text-body);
-  font-weight: 600;
+  font-size: var(--text-small);
+  font-weight: 500;
   color: var(--text-primary);
 }
 
@@ -188,11 +195,5 @@ const hint = computed(() => {
 .recon-detail__tip-trigger:focus-visible {
   border-radius: var(--radius-sm);
   box-shadow: var(--focus-ring);
-}
-
-.recon-detail--dimmed {
-  pointer-events: none;
-  opacity: 0.3;
-  transition: opacity 0.18s ease;
 }
 </style>
