@@ -18,6 +18,7 @@ title: 组件使用规范（设计语言实现层）
   - `MoneyDisplay` — 金额展示（千分位 + 涨红跌绿 + 等宽数字）
   - `RiseFallText` — 涨跌幅文本（正负号 + 涨红跌绿 + 等宽数字）
   - `ProductDisplay` — 产品信息单元格（名称 + 代码 + 类型标签，表格产品列统一）
+- `AppDrawer` — **带动作的右侧抽屉通用骨架**（`src/components/AppDrawer/index.vue`）：header 固定 / body 单一滚动 / footer 吸底固定，宽度单一来源 `--drawer-width`，`nestedOpen` 统一遮罩与 `.is-dimmed` 淡化。禁各抽屉自写 `matchMedia` 宽度、双滚动或把动作埋进长内容底部（见 `frontend/design.md`「通用抽屉骨架与小卡片语言」）
   - `AssetTypeBadge` — 资产 / 账本类型胶囊（统一账本配色）
   - `PnlDualLine` — 盈亏双线（已确认 / 预估两行同显，「估」标记 + 免责 tooltip，#1104；#2140 起可传行级 `priceDate`——「已确认」tag 悬停说明「价格截至 MM-DD」，缺省无 tooltip。时点是行级精确值，禁止改做区块级聚合日期）
   - `PnlEstimateLine` — 「预估」副行（`PnlDualLine` 的组成件；主行不是 `PnlDualLine` 的列——如自选页「持仓收益」——单独复用它，#1104）
@@ -468,6 +469,7 @@ logo、头像、卡片等需要品牌轮廓的容器，**必须复用** `Superel
   - `232px` — 含类型标签与标签文字 chips、列多需要呼吸感的表（watchlist 自选；该列为 left 冻结列，用 `width` 而非 `min-width`）
   - `min-width: 120` — 纯名称紧凑场景（TransactionList 交易流水，无代码标签）
 - **截断与 hover 提示**：组件内 `product-name` 已单行截断（`overflow: hidden; text-overflow: ellipsis`），名称溢出时由组件自身的 `title` 展示全名。**不要在含两行单元格（紧凑模式）的列上使用 `show-overflow-tooltip`**——EP 会给单元格加 `white-space: nowrap`，把两行结构压回一行；该 tooltip 只适合真正的单行单元格。
+- **对账中心卡片复用**：`reconcile-workbench` 内产品展示一律走 `ReconProductDisplay`（`components/ReconProductDisplay.vue`，内部转 `ProductDisplay compact`，处理缺代码 / 现金等特殊码，规则在 `utils/reconProduct.ts`），小卡片外壳统一走 `ReconCard`（`components/ReconCard.vue`）；禁止再手写产品名/代码结构与卡片背景边框。
 
 ### 市场徽标（`badge`）· 加不加由维护者按判据自评（源 CNB #1684 四轮）
 

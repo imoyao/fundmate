@@ -5,17 +5,17 @@
     来源域只作右上角小标签，不再是导航维度。
     卡片按展示分段（segmentOf）着色：ready 用绿色安全感信号。
   -->
-  <li
+  <ReconCard
+    tag="li"
     class="recon-queue__item"
     :class="[`recon-queue__item--${segment}`, { 'is-active': active }]"
     :aria-current="active ? 'true' : undefined"
   >
     <div class="recon-queue__top">
       <div class="recon-queue__head">
-        <!-- 产品类待办统一走全站唯一的 ProductDisplay；无产品身份的域（账本/入口）退回标题按钮。
-             recon-symbol-allow：symbol 只作代码展示，标题口径与 reconDisplay 一致。 -->
+        <!-- 产品类待办统一走全站唯一的 ProductDisplay（经 ReconProductDisplay 适配脏数据）；无产品身份的域（账本/入口）退回标题按钮。 -->
         <button
-          v-if="!item.productSymbol"
+          v-if="!product"
           type="button"
           class="recon-queue__title"
           @click="emit('open', item)"
@@ -28,11 +28,7 @@
           class="recon-queue__title recon-queue__title--product"
           @click="emit('open', item)"
         >
-          <!-- recon-symbol-allow -->
-          <ProductDisplay
-            :name="item.productName || ''"
-            :symbol="item.productSymbol"
-          />
+          <ReconProductDisplay :product="product" />
         </button>
         <span class="recon-queue__source">{{ item.sourceLabel }}</span>
         <span class="recon-queue__state" :class="`is-${segment}`">
@@ -85,15 +81,17 @@
         {{ item.actionLabel }}
       </el-button>
     </div>
-  </li>
+  </ReconCard>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
-import ProductDisplay from "@/components/ProductDisplay/index.vue";
 import { tipPopperClass } from "@/utils/tooltipText";
 import { RECON_QUEUE_SEGMENTS } from "../constants/reconTasks";
+import { reconProductOf } from "../utils/reconProduct";
 import { segmentOf, type ReconQueueItem } from "../utils/reconQueue";
+import ReconCard from "./ReconCard.vue";
+import ReconProductDisplay from "./ReconProductDisplay.vue";
 
 defineOptions({ name: "ReconQueueCard" });
 
@@ -107,6 +105,11 @@ const emit = defineEmits<{
 }>();
 
 const segment = computed(() => segmentOf(props.item));
+const product = computed(() =>
+  props.item.productSymbol
+    ? reconProductOf(props.item.productSymbol, props.item.productName)
+    : null
+);
 
 const stateLabel = computed(
   () =>
@@ -116,17 +119,7 @@ const stateLabel = computed(
 
 <style scoped>
 .recon-queue__item {
-  padding: var(--space-compact) var(--space-standard);
   list-style: none;
-  background: var(--bg-card);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-raised);
-  transition: border-color 0.15s ease;
-}
-
-.recon-queue__item:hover {
-  border-color: var(--border-default);
 }
 
 .recon-queue__item.is-active {
@@ -134,7 +127,7 @@ const stateLabel = computed(
 }
 
 /* ready：绿色安全感信号（待确认 = 系统已算清，只差确认） */
-.recon-queue__item--ready {
+.recon-queue__item.recon-queue__item--ready {
   border-color: color-mix(
     in srgb,
     var(--color-success) 45%,
@@ -161,13 +154,18 @@ const stateLabel = computed(
 .recon-queue__title {
   padding: 0;
   font-family: var(--font-ui);
-  font-size: var(--text-body);
-  font-weight: 600;
+  font-size: var(--text-small);
+  font-weight: 500;
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
   background: transparent;
   border: none;
+}
+
+.recon-queue__title--product {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .recon-queue__title:hover {

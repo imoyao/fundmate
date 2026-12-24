@@ -9,9 +9,7 @@
     <ul class="dscbr__list">
       <li v-for="row in result.settled" :key="row.log_id" class="dscbr__item">
         <div class="dscbr__main">
-          <span class="dscbr__name">
-            {{ reconGroupTitle(row.symbol, row.name, true) }}
-          </span>
+          <ReconProductDisplay :product="productOf(row)" />
           <span class="dscbr__meta">
             操作编号 #{{ row.log_id }} ·
             {{ reconLedgerName(row.ledger_name) }} · 持仓 #{{
@@ -59,12 +57,10 @@
 import { computed } from "vue";
 import { useRouter } from "vue-router";
 import type { SettleClearedBatchResult } from "@/api/reconciliation";
-import {
-  reconCount,
-  reconGroupTitle,
-  reconLedgerName
-} from "../utils/reconDisplay";
+import { reconCount, reconLedgerName } from "../utils/reconDisplay";
+import { reconProductOf } from "../utils/reconProduct";
 import { settleClearedLedgerRoute } from "../utils/settleClearedTrail";
+import ReconProductDisplay from "./ReconProductDisplay.vue";
 
 type SettledRow = SettleClearedBatchResult["settled"][number];
 
@@ -100,6 +96,10 @@ function ledgerRoute(row: SettledRow) {
 function goLedger(row: SettledRow): void {
   const route = ledgerRoute(row);
   if (route) void router.push(route);
+}
+
+function productOf(row: SettledRow) {
+  return reconProductOf(row.symbol, row.name);
 }
 </script>
 
@@ -141,12 +141,6 @@ function goLedger(row: SettledRow): void {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-}
-
-.dscbr__name {
-  font-size: var(--text-label);
-  font-weight: 600;
-  color: var(--text-primary);
 }
 
 .dscbr__meta {

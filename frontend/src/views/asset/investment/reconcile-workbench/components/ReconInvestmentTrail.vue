@@ -49,7 +49,6 @@
         show-delete
         :edit-disabled-reason="editDisabledReason"
         table-id="recon-investment-trail"
-        :max-height="420"
         @edit="openEdit"
         @delete="onDelete"
       />
@@ -328,11 +327,7 @@ watch(
 
 <style scoped>
 .recon-trail {
-  padding: var(--space-standard);
-  margin-bottom: var(--space-standard);
-  background: var(--bg-card);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-lg);
+  padding-bottom: var(--space-compact);
 }
 
 .recon-trail__head {
@@ -345,7 +340,7 @@ watch(
 
 .recon-trail__title {
   margin: 0;
-  font-size: var(--text-body);
+  font-size: var(--text-small);
   font-weight: 600;
   color: var(--text-primary);
 }

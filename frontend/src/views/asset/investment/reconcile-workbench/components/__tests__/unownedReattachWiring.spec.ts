@@ -8,12 +8,12 @@ import { describe, expect, it } from "vitest";
  *
  * 1. `unownedOutcome` 判出 `wait` 后，若执行区仍只渲染通用主按钮，点下去只会
  *    走 `runUnownedPrimary` 的补字段 / 重建分支——等于按钮点了没反应；
- * 2. 弹窗挂在 `ReconStagePanel` 上（弹窗归域 F 阶段面板持有），若忘了接
- *    `@reattach`，事件无人监听，同样是死按钮；
+ * 2. 弹窗挂在抽屉底部固定栏（动作区的宿主）上，若忘了接 `@reattach`，
+ *    事件无人监听，同样是死按钮；
  * 3. 弹窗若退回 `ElMessageBox` 拼字符串，用户读不出「这一按会发生什么」
  *    （2026-12-14 用户截图），而单测与 e2e 都不会红。
  *
- * 所以这里钉住四件事：出口分派、面板接线、两个端点在弹窗里、文案不再走消息框。
+ * 所以这里钉住四件事：出口分派、抽屉接线、两个端点在弹窗里、文案不再走消息框。
  */
 const read = (rel: string): string =>
   readFileSync(new URL(rel, import.meta.url), "utf8");
@@ -25,16 +25,18 @@ const dialogSource = read("../UnownedReattachDialog.vue");
 const composableSource = read("../../composables/useUnownedReattach.ts");
 
 describe("核对并挂回：出口与接线", () => {
-  it("执行区把 wait 出口交给域 F 阶段面板，不自行消化", () => {
+  it("执行区把 wait 出口交给抽屉底部固定栏，不自行消化", () => {
     expect(actionSource).toContain(
       'onReattach: group => emit("reattach", group)'
     );
     expect(composableSource).toContain('outcome === "wait"');
   });
 
-  it("阶段面板接住 reattach 并挂上弹窗", () => {
-    expect(panelSource).toContain('@reattach="openReattach"');
-    expect(panelSource).toContain("<UnownedReattachDialog");
+  it("抽屉底部固定栏接住 reattach 并挂上弹窗", () => {
+    expect(detailSource).toContain('@reattach="openReattach"');
+    expect(detailSource).toContain("<UnownedReattachDialog");
+    // 弹窗不再归阶段列表持有：列表只做导航与批量入口
+    expect(panelSource).not.toContain("UnownedReattachDialog");
   });
 
   it("弹窗自带预览与写入两个端点，且挂到 body（抽屉淡化层会把它压成 30%）", () => {
@@ -53,16 +55,14 @@ describe("核对并挂回：出口与接线", () => {
   });
 });
 
-describe("返回阶段列表：只留一处，且在区块标题的操作槽", () => {
-  it("聚焦时抽屉不再重复渲染「处理动作」标题", () => {
-    expect(detailSource).toContain(
-      'v-if="!isStageNav && !focusItem && showItemAction"'
-    );
+describe("返回阶段列表：只留一处，且在抽屉底部固定栏", () => {
+  it("聚焦时抽屉不再重复渲染「处理动作」标题，动作统一走 AppDrawer footer", () => {
+    expect(detailSource).toContain('v-if="showFooter" #footer');
+    expect(detailSource).toContain("<ReconItemAction");
   });
 
-  it("返回控件由阶段面板画在 SectionHeader 里，不是标题下的裸文字按钮", () => {
-    expect(panelSource).toContain("返回阶段列表");
-    expect(panelSource).toContain("<template #action>");
-    expect(panelSource).not.toContain("recon-stage__back");
+  it("返回控件由抽屉底部固定栏画，不在阶段面板里", () => {
+    expect(detailSource).toContain("返回阶段列表");
+    expect(panelSource).not.toContain("返回阶段列表");
   });
 });
