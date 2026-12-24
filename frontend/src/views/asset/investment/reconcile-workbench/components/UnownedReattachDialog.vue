@@ -12,6 +12,7 @@
     后端 warnings 不整体铺进界面（同 `DanglingRefRebuildDialog` 的口径）。
   -->
   <el-dialog
+    class="recon-dialog"
     :model-value="modelValue"
     title="核对并挂回"
     :width="'var(--dialog-width-confirm)'"

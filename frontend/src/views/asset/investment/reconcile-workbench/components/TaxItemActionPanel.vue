@@ -6,9 +6,7 @@
       <el-button type="primary" plain @click="taxVisible = true">
         补记这笔税
       </el-button>
-      <el-button text :loading="taxAcking" @click="ackTax">
-        确认无需记账
-      </el-button>
+      <el-button :loading="taxAcking" @click="ackTax"> 确认无需记账 </el-button>
     </div>
     <p v-else class="tax-item-action__hint">
       红利税不会超过税前分红的
@@ -50,6 +48,7 @@ const { taxPending, taxVisible, taxAcking, ackTax } = useReconTaxAck(
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  justify-content: flex-end;
 }
 
 .tax-item-action__hint {

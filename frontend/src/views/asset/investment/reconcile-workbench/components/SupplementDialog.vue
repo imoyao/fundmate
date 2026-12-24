@@ -11,11 +11,11 @@
     increment（补一笔流水）/ set（覆盖式 SET 锚点），不合并手动录入端点。
   -->
   <el-dialog
+    class="recon-dialog recon-supplement"
     :model-value="modelValue"
     :title="dialogTitle"
     :width="'var(--dialog-width-form)'"
     append-to-body
-    class="recon-supplement"
     @update:model-value="close"
     @closed="resetForm"
   >
@@ -326,6 +326,7 @@ async function confirmOverwrite(): Promise<boolean> {
       clearingByBill.value ? "确认按账单清仓" : "确认改成这个持仓",
       {
         type: "warning",
+        customClass: "recon-dialog",
         confirmButtonText: "确认修改",
         cancelButtonText: "再看看"
       }

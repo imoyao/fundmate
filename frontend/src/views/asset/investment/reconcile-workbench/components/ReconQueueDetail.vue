@@ -60,7 +60,6 @@
                 <el-button
                   v-for="(link, i) in entry.links"
                   :key="i"
-                  size="small"
                   :type="i === 0 ? 'primary' : 'default'"
                   :plain="i === 0"
                   @click="emit('goTo', link.to)"
@@ -143,7 +142,7 @@
     <template v-if="showFooter" #footer>
       <div class="recon-detail__footer">
         <div v-if="focusItem" class="recon-detail__footer-back">
-          <el-button size="small" type="primary" link @click="backToStage">
+          <el-button @click="backToStage">
             <IconifyIconOffline
               icon="ep:arrow-left"
               class="recon-detail__back-icon"

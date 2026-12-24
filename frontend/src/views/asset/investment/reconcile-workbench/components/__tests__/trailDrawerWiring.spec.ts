@@ -51,7 +51,11 @@ describe("去核对 → 就地抽屉（不跳交易流水页）", () => {
     const trailSource = read("../ReconInvestmentTrail.vue");
     expect(indexSource).toContain(':asset-type="trailTarget.assetType"');
     expect(drawerSource).toContain(':asset-type="assetType"');
-    expect(trailSource).toContain("补记买入流水");
+    expect(drawerSource).toContain("#footer");
+    expect(drawerSource).toContain("补记买入流水");
+    expect(drawerSource).toContain("trailRef?.addBuy()");
+    expect(drawerSource).toContain("trailRef?.reload()");
+    expect(trailSource).not.toContain("recon-trail__actions");
     expect(trailSource).toContain("saveErrorPrefill");
     expect(trailSource).toContain('source: "reconcile"');
     expect(trailSource).toContain('router.push("/investment/manual")');

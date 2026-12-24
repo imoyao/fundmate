@@ -42,7 +42,7 @@
 
     <div class="recon-filter__meta">
       <span>找到 {{ resultCount }} 项待办</span>
-      <el-button v-if="dirty" size="small" text @click="emit('reset')">
+      <el-button v-if="dirty" size="small" @click="emit('reset')">
         清除筛选
       </el-button>
     </div>

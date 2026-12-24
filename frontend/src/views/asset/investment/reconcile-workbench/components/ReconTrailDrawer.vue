@@ -20,17 +20,31 @@
       </div>
     </template>
     <ReconInvestmentTrail
+      ref="trailRef"
       :symbol="symbol"
       :ledger-id="ledgerId"
       :product-name="productName"
       :asset-type="assetType"
       @changed="emit('changed')"
     />
+    <template #footer>
+      <div class="recon-trail-drawer__footer">
+        <el-button
+          v-if="canAddBuy"
+          type="primary"
+          plain
+          @click="trailRef?.addBuy()"
+        >
+          补记买入流水
+        </el-button>
+        <el-button @click="trailRef?.reload()">刷新流水</el-button>
+      </div>
+    </template>
   </AppDrawer>
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import AppDrawer from "@/components/AppDrawer/index.vue";
 import ReconProductDisplay from "./ReconProductDisplay.vue";
 import ReconInvestmentTrail from "./ReconInvestmentTrail.vue";
@@ -54,6 +68,11 @@ const emit = defineEmits<{
 
 const nestedDialogOpen = provideNestedDialog();
 const product = computed(() => reconProductOf(props.symbol, props.productName));
+const canAddBuy = computed(() => Boolean(props.symbol && props.assetType));
+const trailRef = ref<{
+  reload: () => Promise<void>;
+  addBuy: () => void;
+} | null>(null);
 </script>
 
 <style scoped>
@@ -66,5 +85,12 @@ const product = computed(() => reconProductOf(props.symbol, props.productName));
   font-size: var(--text-label);
   line-height: 1.6;
   color: var(--text-tertiary-ink);
+}
+
+.recon-trail-drawer__footer {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: flex-end;
 }
 </style>

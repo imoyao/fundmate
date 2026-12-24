@@ -23,7 +23,7 @@
     <template v-if="open">
       <p v-if="loadError" class="bond-conv__hint">
         {{ loadError }}
-        <el-button size="small" text @click="load">重试</el-button>
+        <el-button size="small" @click="load">重试</el-button>
       </p>
 
       <ul v-else-if="candidates.length > 0" class="bond-conv__list">
@@ -79,6 +79,7 @@
             <el-button
               type="primary"
               size="small"
+              plain
               :loading="applyingKey === item.pair_key"
               :disabled="busy"
               @click="confirmApply(item)"
@@ -87,7 +88,6 @@
             </el-button>
             <el-button
               size="small"
-              text
               :disabled="busy"
               @click="markNotConversion(item)"
             >
@@ -122,12 +122,7 @@
                 {{ row.day }}
               </span>
             </span>
-            <el-button
-              size="small"
-              text
-              :disabled="busy"
-              @click="undoIgnore(row)"
-            >
+            <el-button size="small" :disabled="busy" @click="undoIgnore(row)">
               撤销
             </el-button>
           </li>
@@ -306,6 +301,10 @@ function stockProductOf(item: BondPair) {
   gap: var(--space-2);
   justify-content: flex-end;
   margin-top: var(--space-2);
+}
+
+.bond-conv__actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .bond-conv__ignored {
