@@ -329,7 +329,20 @@ def _fund_holdings_block(db: Session, symbols: Sequence[str]) -> Dict[str, Any]:
         _table_row('equity_position', '股票仓位', '%', positions, None),
         _table_row('top10_concentration', '前十大集中度', '%', top10, None),
     ]
-    return _block('holdings', '持仓与集中', 'table', rows=table, top_holdings=top_rows)
+    # 前十大重仓并排：一行 = 一个名次、一列 = 一只基金（与其它表同一把尺子）。
+    # 名次不足 10 的列给「—」，不补空行占位——「没披露这么多」是事实而不是 0。
+    for rank in range(1, 11):
+        texts = []
+        for rows in top_rows:
+            row = rows[rank - 1] if len(rows) >= rank else None
+            if not row:
+                texts.append(None)
+                continue
+            name = row.get('stock_name') or row.get('stock_code') or '—'
+            ratio = _num(row.get('ratio'))
+            texts.append(f'{name} {ratio:.2f}%' if ratio is not None else str(name))
+        table.append(_facts_row(f'holding_{rank}', f'第{rank}大重仓', texts))
+    return _block('holdings', '持仓与集中', 'table', rows=table)
 
 
 def _fund_equity_position(db: Session, code: str) -> Optional[float]:
@@ -544,9 +557,20 @@ def _index_weights_block(db: Session, codes: Sequence[str]) -> Dict[str, Any]:
             None,
         ),
     ]
-    return _block(
-        'weights', '成分与集中', 'table', rows=rows, top_weights=[(r or {}).get('top10') or [] for r in results]
-    )
+    # 前十大权重并排：一行 = 一个名次、一列 = 一个指数（与其它表同一把尺子）。
+    weights = [(r or {}).get('top10') or [] for r in results]
+    for rank in range(1, 11):
+        texts = []
+        for items in weights:
+            item = items[rank - 1] if len(items) >= rank else None
+            if not item:
+                texts.append(None)
+                continue
+            weight = _num(item.get('weight'))
+            name = item.get('name') or item.get('code') or '—'
+            texts.append(f'{name} {weight:.2f}%' if weight is not None else str(name))
+        rows.append(_facts_row(f'weight_{rank}', f'第{rank}大权重', texts))
+    return _block('weights', '成分与集中', 'table', rows=rows)
 
 
 def _index_trend(db: Session, codes: Sequence[str], range_key: str) -> Dict[str, Any]:

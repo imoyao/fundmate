@@ -306,3 +306,45 @@ def test_manager_column_key_echoes_prefixed_token(market, monkeypatch):
     data = pc.build_compare(market, 'manager', 'MGR_AAA111,mgr_bbb222')
     assert [c['key'] for c in data['columns']] == ['MGR_AAA111', 'mgr_bbb222']
     assert [c['code'] for c in data['columns']] == ['aaa111', 'bbb222']
+
+
+def test_fund_holdings_block_lists_top10_rows(db, monkeypatch):
+    """前十大重仓并排：一行一个名次、缺名次给「—」、行内 verdict 恒 null（事实行）。"""
+    monkeypatch.setattr(
+        pc,
+        '_fund_safe',
+        lambda fn, *a, **k: (
+            {
+                'holdings': {
+                    'rows': [
+                        {'stock_name': '茅台', 'stock_code': '600519', 'ratio': 9.5},
+                        {'stock_name': '五粮液', 'stock_code': '000858', 'ratio': 7.2},
+                    ]
+                }
+            }
+            if getattr(fn, '__name__', '') == 'build_fund_holdings_detail'
+            else None
+        ),
+    )
+    monkeypatch.setattr(pc, '_fund_equity_position', lambda db_, code: None)
+    block = pc._fund_holdings_block(db, ['110020', '110021'])
+    rows = {r['key']: r for r in block['rows']}
+    assert rows['holding_1']['values'] == ['茅台 9.50%', '茅台 9.50%']
+    assert rows['holding_10']['values'] == ['—', '—']
+    assert rows['holding_1']['verdict'] == [None, None]
+
+
+def test_index_weights_block_lists_top10_rows(db, monkeypatch):
+    monkeypatch.setattr(
+        pc,
+        '_fund_safe',
+        lambda fn, *a, **k: {
+            'top10_weight': 55.0,
+            'constituent_count': 300,
+            'top10': [{'name': '茅台', 'weight': 5.5}],
+        },
+    )
+    block = pc._index_weights_block(db, ['000300', '000905'])
+    rows = {r['key']: r for r in block['rows']}
+    assert rows['weight_1']['values'] == ['茅台 5.50%', '茅台 5.50%']
+    assert rows['weight_2']['values'] == ['—', '—']
