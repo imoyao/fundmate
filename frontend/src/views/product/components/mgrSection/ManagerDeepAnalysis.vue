@@ -10,10 +10,12 @@ import {
 } from "@/api/products";
 import {
   classifyProPanelFailure,
+  isUsageLimitExceeded,
   type ProPanelFailure
 } from "../proEntitlement";
 import { suggestionText, tierLabel, tierSourceLabel } from "./deepModel";
 import DeepConclusion from "./deep/DeepConclusion.vue";
+import DeepGatePreview from "./deep/DeepGatePreview.vue";
 import DeepCorrelation from "./deep/DeepCorrelation.vue";
 import DeepDrawdown from "./deep/DeepDrawdown.vue";
 import DeepFactor from "./deep/DeepFactor.vue";
@@ -47,6 +49,8 @@ const props = defineProps<{ mgrCode: string }>();
 
 const loading = ref(false);
 const failure = ref<ProPanelFailure>("none");
+/** 本月「N 个经理/月」配额已用完（429 + 3004，#4038），与「未开通」分别渲染 */
+const quotaExceeded = ref(false);
 const data = ref<ManagerDeepAnalysisResult | null>(null);
 
 /**
@@ -79,11 +83,13 @@ async function load() {
   void loadSayDo();
   loading.value = true;
   failure.value = "none";
+  quotaExceeded.value = false;
   try {
     const res = await getManagerDeepAnalysis({ mgr_code: props.mgrCode });
     data.value = res.data;
   } catch (e) {
     data.value = null;
+    quotaExceeded.value = isUsageLimitExceeded(e);
     failure.value = classifyProPanelFailure(e);
   } finally {
     loading.value = false;
@@ -117,11 +123,13 @@ const windowText = computed(() => {
 
     <p v-if="loading" class="mda__hint">正在计算深度分析…</p>
 
-    <div v-else-if="failure === 'entitlement'" class="mda__gate">
-      <p class="mda__gate-title">深度分析是付费功能</p>
+    <DeepGatePreview v-else-if="failure === 'entitlement'" />
+
+    <div v-else-if="quotaExceeded" class="mda__gate">
+      <p class="mda__gate-title">本月经理深度分析额度已用完</p>
       <p class="mda__gate-body">
-        开通后可查看：超额来源的因子拆解、不同风格环境下的表现、在管基金之间的同质度、
-        以及历史深跌后的再跌幅度与修复时长。
+        已开通家庭每月可首次分析 N
+        个经理；同一经理重复查看不扣额。额度下月自动恢复。
       </p>
     </div>
 

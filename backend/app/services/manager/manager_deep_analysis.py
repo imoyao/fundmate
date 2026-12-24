@@ -32,7 +32,7 @@ import hashlib
 import json
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -604,6 +604,7 @@ def build_manager_deep_analysis(
     mgr_code: str,
     refresh: bool = False,
     tier_override: Optional[Dict[str, Any]] = None,
+    on_first_analysis: Optional[Callable[[], None]] = None,
 ) -> Optional[Dict[str, Any]]:
     """经理深度分析聚合（带指纹缓存）。经理不存在返回 `None`（由视图转 404）。
 
@@ -612,6 +613,11 @@ def build_manager_deep_analysis(
     `tier_override` 是**视图层从 user 域读出**的用户认定（本服务不碰 user 域，见模块
     docstring）。它进指纹：用户改了档位，那份按旧档位算出的结论必须失效，否则页面
     会继续展示旧档位下的结论，而用户以为自己已经改过了。
+
+    `on_first_analysis` 是**视图层注入的配额钩子**（#4038，扣额在 user 域）：仅在确认
+    同 `(mgr_code, fingerprint)` 缓存行不存在、即真正要新算之前调用一次；命中缓存或
+    `refresh` 覆盖既有行都不调用，从而「同一经理命中缓存 0 扣额、新经理首次计算 +1」。
+    钩子抛 `SBException(USAGE_LIMIT_EXCEEDED)` 时直接中止，不计算也不写缓存。
     """
     manager = _resolve_manager(db, mgr_code)
     if manager is None:
@@ -620,17 +626,21 @@ def build_manager_deep_analysis(
     inputs = _collect_inputs(db, manager, tier_override)
     fingerprint = build_fingerprint(inputs)
 
-    if not refresh:
-        cached = (
-            db.query(ManagerAnalysisCache)
-            .filter(ManagerAnalysisCache.mgr_code == manager.mgr_code, ManagerAnalysisCache.fingerprint == fingerprint)
-            .first()
-        )
-        if cached is not None:
-            payload = dict(cached.payload_json)
-            payload['cached'] = True
-            payload['computed_at'] = cached.computed_at.isoformat() if cached.computed_at else None
-            return payload
+    # 同指纹既有行：既用于命中判定，也用于 refresh 路径判「是否重复扣额」
+    existing = (
+        db.query(ManagerAnalysisCache)
+        .filter(ManagerAnalysisCache.mgr_code == manager.mgr_code, ManagerAnalysisCache.fingerprint == fingerprint)
+        .first()
+    )
+    if not refresh and existing is not None:
+        payload = dict(existing.payload_json)
+        payload['cached'] = True
+        payload['computed_at'] = existing.computed_at.isoformat() if existing.computed_at else None
+        return payload
+
+    # 真正的新分析（无缓存行）才扣「首次分析」配额；超限在开算前中止
+    if existing is None and on_first_analysis is not None:
+        on_first_analysis()
 
     candidate = select_representative_candidate(db, manager.id)
     is_representative = bool(candidate and candidate.get('fund_code') == inputs.subject_fund_code)
@@ -640,11 +650,7 @@ def build_manager_deep_analysis(
     # 同指纹重算（`refresh=True` 的路径）必须**更新**既有行，不能 add。
     # 直接 `db.add` 会撞 `uq_manager_analysis_cache_key`，然后被 except 兜底成
     # 「读缓存」——「刷新」变成「原样返回旧值」，而且看起来一切正常。
-    row = (
-        db.query(ManagerAnalysisCache)
-        .filter(ManagerAnalysisCache.mgr_code == manager.mgr_code, ManagerAnalysisCache.fingerprint == fingerprint)
-        .first()
-    )
+    row = existing
     if row is None:
         row = ManagerAnalysisCache(
             mgr_code=manager.mgr_code,

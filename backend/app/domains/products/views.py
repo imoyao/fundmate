@@ -58,12 +58,10 @@ from app.services.manager.manager_cap_tier_override import (
     clear_override as clear_cap_tier_override,
 )
 from app.services.manager.manager_cap_tier_override import (
-    get_override as get_cap_tier_override,
-)
-from app.services.manager.manager_cap_tier_override import (
     set_override as set_cap_tier_override,
 )
-from app.services.manager.manager_deep_analysis import build_manager_deep_analysis, suggest_tier_for
+from app.services.manager.manager_deep_analysis import suggest_tier_for
+from app.services.manager.manager_deep_quota import build_with_quota
 from app.services.manager.manager_holdings import build_manager_holdings
 from app.services.manager.manager_profile import build_manager_profile
 from app.services.manager.manager_say_do import build_manager_say_do
@@ -447,12 +445,10 @@ def manager_deep_analysis():
     query: ManagerDeepAnalysisRequest = parse_query(ManagerDeepAnalysisRequest)
     family_id = get_family_id()
 
-    # 两个域各自开会话、**不 join**（跨域守卫）：认定在 user 域、分析在 market 域。
-    # 编排放在视图层是刻意的——两个 service 都不该知道对方的存在。
-    with closing(db_f.user_session_factory()()) as user_db:
-        override = get_cap_tier_override(user_db, family_id, query.mgr_code)
-    with closing(db_f.market_session_factory()()) as db:
-        data = build_manager_deep_analysis(db, query.mgr_code, refresh=query.refresh, tier_override=override)
+    # 两个域各自开会话、**不 join**（跨域守卫）：认定与配额在 user 域、分析在 market 域。
+    # 会话生命周期留在视图，编排下沉 `build_with_quota`（视图厚度基线冻结）。
+    with closing(db_f.user_session_factory()()) as user_db, closing(db_f.market_session_factory()()) as db:
+        data = build_with_quota(user_db, db, family_id, query.mgr_code, refresh=query.refresh)
 
     if data is None:
         abort(404, f'基金经理不存在：{query.mgr_code}')

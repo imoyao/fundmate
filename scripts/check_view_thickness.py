@@ -510,8 +510,12 @@ BASELINE: dict[str, dict[str, int]] = {
     # （GET manager-say-do）的入参解析与组信封：取数（含 `.OF` 后缀归一）、摘句定位、
     # 三档枚举映射、快照/负缓存/单飞锁/关停开关全在 `services/manager/manager_say_do.py`；
     # 视图只开会话、调服务、404 兜底。`orm_queries` / `commits` / `max_func` 仍为 0 / 0 / 35。
+    # 2026-12-24 月度配额闭环（#4038）：830 → 826。把「市值档认定 + 按家庭配额 +
+    # 分析」的跨域编排下沉到 `services/manager/manager_deep_quota.py::build_with_quota`，
+    # 视图只合并两个 with 开会话、调编排、404 兜底，净减 4 行。`orm_queries` /
+    # `commits` 仍 0 / 0；`max_func` 实测 34（≤35）。
     "backend/app/domains/products/views.py": {
-        "lines": 830,
+        "lines": 826,
         "orm_queries": 0,
         "commits": 0,
         "max_func": 35,
