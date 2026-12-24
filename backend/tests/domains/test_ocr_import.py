@@ -658,3 +658,22 @@ class TestEtfCodeSegmentImpliesExchange:
         items = ocr_service._enrich_items([{'code': '161725', 'name': '招商中证白酒'}])
         assert items[0]['venue'] == 'OTC'
         assert items[0]['symbol'] == '161725'
+
+    def test_519_otc_fund_not_misjudged_as_etf(self, db):
+        """519732 交银定期支付双息平衡混合：与沪市 ETF 共用「5」开头，却是场外开放式基金。
+
+        519xxx 是中国结算上海分公司分配的场外开放式基金段，不能场内撮合。此前
+        `is_etf_code` 把所有「5」开头（除 LOF 段）判成 ETF，且分支排在 Funds 表之前，
+        导致 AI 识别导入把 519732 误判成 `etf` + `EXCHANGE` + `SH519732`。
+
+        变异探针：把 `is_etf_code` 里 `not c.startswith('519')` 去掉，本用例转红。
+        """
+        from app.domains.funds.models import Fund
+
+        db.add(Fund(fund_code='519732', name='交银定期支付双息平衡混合'))
+        db.commit()
+        items = ocr_service._enrich_items([{'code': '519732', 'name': '交银双息平衡'}])
+        assert items[0]['type'] == 'fund'
+        assert items[0]['venue'] == 'OTC'
+        assert items[0]['symbol'] == '519732'
+        assert items[0]['market'] == 'CN_A'
