@@ -302,17 +302,27 @@ test.describe("基金转换三步向导（#980 拆分后的接线判据）", () 
     await expect(page.getByRole("tab", { name: "余额宝" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "账户现金" })).toBeVisible();
 
+    // ── 转入净值对称露在第三张卡上，不藏在费用明细的文字里 ──
+    await expect(page.getByText("份额换算")).toHaveCount(0);
+    await expect(page.getByText(/297\.14 份 × 净值 3\.5000/)).toBeVisible();
+
     // ── 费用明细：默认收起（v-show，元素在 DOM 里但不可见），点开带出试算值 ──
-    await expect(page.getByText("份额换算")).toBeHidden();
+    await expect(page.getByText("转换不另收申购费")).toBeHidden();
     await page.getByRole("button", { name: /费用明细，可修正/ }).click();
-    await expect(page.getByText("份额换算")).toBeVisible();
+    await expect(page.getByText("转换不另收申购费")).toBeVisible();
     const redeemInput = page.locator('input[aria-label="赎回费（可修正）"]');
+    const compensateInput = page.locator(
+      'input[aria-label="申购补差费（可修正）"]'
+    );
     await expect(redeemInput).toHaveValue("5.25");
+    await expect(compensateInput).toHaveValue("0.00");
 
     // 改一次费用 ⇒ dirty + 按新费用重算（fee_override 非 null）
     await redeemInput.fill("6");
     await redeemInput.blur();
     await expect(page.getByText("已修正").first()).toBeVisible();
+    // 修正对比条跟随输入更新（原估算固定、现填变化），不再是一行不变的数字
+    await expect(page.getByText(/原估算 赎回 5\.25 → 6\.00/)).toBeVisible();
     await expect
       .poll(() => calls.filter(c => c.path.endsWith("/estimate/")).length, {
         timeout: 30_000
@@ -338,6 +348,34 @@ test.describe("基金转换三步向导（#980 拆分后的接线判据）", () 
 
     // ── 第 3 步：结果回执 ──
     await expect(page.getByText("转换已提交")).toBeVisible();
+    // 「待确认」标签进页即显示，不因 el-tag 入场动画透明占位而把时间戳顶出缩进
+    await expect(page.getByText("待确认")).toHaveCSS("opacity", "1");
+    // 三个出口按钮等高（主按钮不因标签换行比其它按钮高出一截）
+    const actionStyles = await page
+      .locator(".result-actions button")
+      .evaluateAll(els =>
+        els.map(el => {
+          const s = getComputedStyle(el);
+          return {
+            text: el.textContent.trim(),
+            h: Math.round(el.getBoundingClientRect().height),
+            w: Math.round(el.getBoundingClientRect().width),
+            padding: s.padding,
+            lineHeight: s.lineHeight,
+            fontSize: s.fontSize,
+            minHeight: s.minHeight,
+            cls: el.className
+          };
+        })
+      );
+    expect(
+      new Set(actionStyles.map(s => s.h)).size,
+      `按钮高度不一致: ${JSON.stringify(actionStyles)}`
+    ).toBe(1);
+    await page.screenshot({
+      path: "D:/codes/fm-conversion-ui2/preview-result.png",
+      fullPage: true
+    });
     await expect(page.getByText("申请单号 GRP-20261024-001")).toBeVisible();
     await expect(page.getByText("· 第 3 步 / 共 3 步")).toBeVisible();
     // 差额从「可改」降级为「已回到」
@@ -351,5 +389,11 @@ test.describe("基金转换三步向导（#980 拆分后的接线判据）", () 
     await expect(
       page.getByRole("button", { name: "查看交易流水" })
     ).toBeVisible();
+    // 默认出口是「查看账户详情」（主按钮），交易流水仍作为次要出口保留
+    const ledgerBtn = page.getByRole("button", { name: "查看账户详情" });
+    await expect(ledgerBtn).toBeVisible();
+    await expect(ledgerBtn).toHaveClass(/el-button--primary/);
+    await ledgerBtn.click();
+    await expect(page).toHaveURL(/\/asset\/ledgers\/1\b/);
   });
 });

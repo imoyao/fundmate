@@ -17,6 +17,8 @@ export function useManualSubmitActions(deps: {
   justSaved: Ref<boolean>;
   /** 转换向导「再来一笔」：只重置向导，不离开页面 */
   resetConversion: () => void;
+  /** 转换结果页默认出口「查看账户详情」需要的当前账户 */
+  selectedLedgerId: Ref<number | null>;
 }) {
   const router = useRouter();
 
@@ -34,7 +36,19 @@ export function useManualSubmitActions(deps: {
    * 再弹「交易记录已成功保存！」等于把刚说过的话换个框重说一遍。所以这里按
    * 用户在回执页上明确点的那个出口直接执行，不再追问一次。
    */
-  function onConversionDone(action: "again" | "list") {
+  function onConversionDone(action: "again" | "list" | "ledger") {
+    if (action === "ledger") {
+      // 刚记完的账户是默认落点；缺账户 ID 时退回账户列表，不静默丢掉跳转
+      if (deps.selectedLedgerId.value != null) {
+        router.push({
+          name: "LedgerDetail",
+          params: { id: deps.selectedLedgerId.value }
+        });
+      } else {
+        router.push("/asset/ledgers");
+      }
+      return;
+    }
     if (action === "list") {
       router.push("/transactions");
       return;

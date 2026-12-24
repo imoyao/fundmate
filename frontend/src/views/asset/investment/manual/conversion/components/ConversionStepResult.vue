@@ -20,8 +20,10 @@ defineProps<{
 const emit = defineEmits<{
   /** 再记一笔 */
   (e: "again"): void;
-  /** 去交易流水 */
+  /** 去交易流水（次要出口） */
   (e: "list"): void;
+  /** 去对应账户详情（默认出口：刚记完的账户是用户最可能想看的落点） */
+  (e: "ledger"): void;
 }>();
 </script>
 
@@ -51,10 +53,16 @@ const emit = defineEmits<{
         :out="result.out"
         :net-amount="result.in.amount"
         :in-quantity="result.in.quantity"
+        :in-nav="result.in.nav"
       />
 
       <div class="confirm-meta">
-        <el-tag size="small" type="info" effect="plain">待确认</el-tag>
+        <!-- 回执要在进页第一帧就把状态与文字对齐显示：el-tag 默认的
+             el-zoom-in-center 入场动画会让标签先透明缩成 0 宽、却仍占着槽位，
+             视觉上像时间戳莫名右缩了 60px -->
+        <el-tag size="small" type="info" effect="plain" disable-transitions
+          >待确认</el-tag
+        >
         <span>
           {{ result.trade_date }} 提交 · T+1 确认 · T+2 可赎回
           <!-- 幂等命中（409）走的是拼装结果，confirm_date 可能为空 -->
@@ -96,7 +104,10 @@ const emit = defineEmits<{
       </span>
       <div class="result-actions">
         <el-button text @click="emit('again')">继续记一笔</el-button>
-        <el-button type="primary" @click="emit('list')">查看交易流水</el-button>
+        <el-button @click="emit('list')">查看交易流水</el-button>
+        <el-button type="primary" @click="emit('ledger')"
+          >查看账户详情</el-button
+        >
       </div>
     </div>
   </div>
@@ -215,7 +226,14 @@ const emit = defineEmits<{
 
 .result-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+/* 主按钮 40px 来自 manual/index.vue 的页面级 CTA 规则，次按钮却是默认 32px；
+   同一排的出口按钮统一到 40px，层级只靠「实底 / 描边 / 文字」区分，不靠大小。 */
+.result-actions :deep(.el-button) {
+  height: 40px;
 }
 </style>
