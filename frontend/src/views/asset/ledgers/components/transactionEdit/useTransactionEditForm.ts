@@ -22,6 +22,7 @@ import type { TxnRecordLike } from "./transactionEditModel";
 import { errorMessageOf } from "@/utils/errorMessage";
 import { computed, nextTick, ref, watch } from "vue";
 import { updateLedgerTransaction } from "@/api/ledger";
+import { DIVIDEND_MODE_LABELS, type DividendMode } from "@/constants";
 import { resolveFundNav } from "@/api/funds";
 import { useFundTradeDate } from "@/composables/useFundTradeDate";
 import {
@@ -40,6 +41,8 @@ import {
   blankForm,
   buildUpdatePayload,
   formSnapshotOf,
+  isDividendModeEditable,
+  isDividendRecord,
   isFundAssetType,
   isStockAssetType,
   quantityMeta,
@@ -49,6 +52,7 @@ import {
   resolveAssetType,
   shareMismatchRatio,
   tradeDateOriginOf,
+  transactionTypeLabelOf,
   type TradeDateOrigin,
   type TransactionEditForm
 } from "./transactionEditModel";
@@ -119,6 +123,44 @@ export function useTransactionEditForm(opts: {
 
   // 是否手工编辑记录（未导入，import_hash 为空）：弹窗内展示对账提示，无需保存后弹窗
   const isManual = computed(() => opts.transaction()?.import_hash == null);
+
+  // ── 分红方式（现金 ↔ 红利再投资）──
+  // 只对 `txn_type='dividend'` 的基金 / 货基、且关联持仓的行开放；`dividend_cash`
+  // 只展示类型（后端统计集合不含它，切换会造出「已再投但统计不认」）。
+  const txnTypeLabelText = computed(() =>
+    transactionTypeLabelOf(opts.transaction() || {})
+  );
+  const isDividendRow = computed(() =>
+    isDividendRecord(opts.transaction() || {})
+  );
+  const isDividendReinvest = computed(
+    () => isDividendRow.value && form.value.dividend_mode === "reinvest"
+  );
+  /** 现金分红：金额 / 份额 / 净值之间不联动（份额与净值对现金分红没有意义） */
+  const dividendLinkBlocked = computed(
+    () => isDividendRow.value && !isDividendReinvest.value
+  );
+  const canEditDividendMode = computed(() => {
+    const t = opts.transaction() || {};
+    return (
+      isDividendModeEditable(t) &&
+      isFund.value &&
+      t.position_id != null &&
+      t.dividend_mode != null
+    );
+  });
+  const originalDividendMode = computed<DividendMode | null>(
+    () => opts.transaction()?.dividend_mode ?? null
+  );
+  const dividendModeChanged = computed(
+    () =>
+      canEditDividendMode.value &&
+      form.value.dividend_mode !== originalDividendMode.value
+  );
+  const dividendModeOptions = [
+    { label: DIVIDEND_MODE_LABELS.cash, value: "cash" as const },
+    { label: DIVIDEND_MODE_LABELS.reinvest, value: "reinvest" as const }
+  ];
 
   // 红利税一类负值流水不能套「数量 × 单价」：既不能被 min=0 夹成 0，
   // 也不能在联动里被 0 × 0 覆盖成 0（见 transactionEditModel.allowsNegativeAmount）。
@@ -272,6 +314,7 @@ export function useTransactionEditForm(opts: {
     // 系统派生值不算用户编辑，故补完要重记脏基线（否则一关弹窗就问「放弃修改吗」）。
     if (
       isFund.value &&
+      !dividendLinkBlocked.value &&
       form.value.trade_date &&
       (form.value.price == null || Number(form.value.price) <= 0)
     ) {
@@ -306,7 +349,13 @@ export function useTransactionEditForm(opts: {
   // price 变化也会走到这里（净值回填后按当前权威侧重算），但不把它单独记成权威——
   // 净值是被日期联动拉回来的派生量，用户并没有手动编辑它。
   watch([() => form.value.amount, () => form.value.fee], () => {
-    if (isInitializing.value || recomputeWriting.value || !isFund.value) return;
+    if (
+      isInitializing.value ||
+      recomputeWriting.value ||
+      !isFund.value ||
+      dividendLinkBlocked.value
+    )
+      return;
     lastEdited.value = "amount";
     recomputeFundLink();
   });
@@ -315,7 +364,12 @@ export function useTransactionEditForm(opts: {
   watch(
     () => form.value.quantity,
     () => {
-      if (isInitializing.value || recomputeWriting.value || !isFund.value)
+      if (
+        isInitializing.value ||
+        recomputeWriting.value ||
+        !isFund.value ||
+        dividendLinkBlocked.value
+      )
         return;
       lastEdited.value = "quantity";
       recomputeFundLink();
@@ -326,7 +380,12 @@ export function useTransactionEditForm(opts: {
   watch(
     () => form.value.price,
     () => {
-      if (isInitializing.value || recomputeWriting.value || !isFund.value)
+      if (
+        isInitializing.value ||
+        recomputeWriting.value ||
+        !isFund.value ||
+        dividendLinkBlocked.value
+      )
         return;
       recomputeFundLink();
     }
@@ -339,7 +398,12 @@ export function useTransactionEditForm(opts: {
    * 净值缺失 / 负值流水不联动，宁可保留用户输入，也不写 0。
    */
   function recomputeFundLink() {
-    if (!isFund.value || negativeAmountAllowed.value) return;
+    if (
+      !isFund.value ||
+      negativeAmountAllowed.value ||
+      dividendLinkBlocked.value
+    )
+      return;
     const { amount, quantity, price, fee } = form.value;
     if (price == null || Number(price) <= 0) return;
     recomputeWriting.value = true;
@@ -418,7 +482,12 @@ export function useTransactionEditForm(opts: {
    * 净值缺失 / 负值流水算不出可比口径 → 跳过，不打扰。
    */
   async function confirmAmountShareConsistency(): Promise<boolean> {
-    if (!isFund.value || negativeAmountAllowed.value) return true;
+    if (
+      !isFund.value ||
+      negativeAmountAllowed.value ||
+      dividendLinkBlocked.value
+    )
+      return true;
     const ratio = shareMismatchRatio(
       form.value.amount,
       form.value.quantity,
@@ -465,9 +534,55 @@ export function useTransactionEditForm(opts: {
     return true;
   }
 
+  /**
+   * 切换分红方式：先确认（会新增 / 删除配对买入流水），再改表单状态。
+   *
+   * 取消时**不改** `form.dividend_mode`——SegmentedControl 用 `:model-value` 受控，
+   * 它自己不会抢先改值；这里返回即视觉回到原选项。
+   */
+  async function onDividendModeChange(next: DividendMode): Promise<void> {
+    const prev = form.value.dividend_mode;
+    if (!next || next === prev) return;
+    const toReinvest = next === "reinvest";
+    try {
+      await ElMessageBox.confirm(
+        toReinvest
+          ? "改为红利再投资会新增一笔配对买入流水，并按流水重算持仓份额（若该笔早于持仓快照日，快照已包含，份额可能不变）。"
+          : "改为现金分红会删除配对的再投买入流水，持仓份额会按剩余流水重算（可能减少）。",
+        toReinvest ? "改为红利再投资？" : "改为现金分红？",
+        {
+          confirmButtonText: "确认切换",
+          cancelButtonText: "取消",
+          type: "warning"
+        }
+      );
+    } catch {
+      return;
+    }
+    form.value.dividend_mode = next;
+    if (!toReinvest) return;
+    if (form.value.price == null || Number(form.value.price) <= 0) {
+      void refreshNav();
+    } else {
+      lastEdited.value = "amount";
+      recomputeFundLink();
+    }
+  }
+
   async function handleSave() {
     const valid = await formRef.value?.validate().catch(() => false);
     if (!valid) return;
+    if (isDividendReinvest.value) {
+      if (
+        form.value.price == null ||
+        Number(form.value.price) <= 0 ||
+        form.value.quantity == null ||
+        Number(form.value.quantity) <= 0
+      ) {
+        ElMessage.warning("请填写再投净值和再投份额");
+        return;
+      }
+    }
     if (!(await confirmAmountShareConsistency())) return;
 
     const t = opts.transaction();
@@ -480,7 +595,9 @@ export function useTransactionEditForm(opts: {
       // 日期框回落的确认日 + 用户没动过 ⇒ 不写 trade_date（后端对 null 是 no-op）。
       // 写了就等于把确认日伪造成成交日，基金 T+1 会整体错一天，且事后无法区分。
       const payload = buildUpdatePayload(form.value, {
-        writeTradeDate: !(dateOrigin.value === "confirm" && !dateEdited.value)
+        writeTradeDate: !(dateOrigin.value === "confirm" && !dateEdited.value),
+        isDividend: isDividendRow.value,
+        dividendModeChanged: dividendModeChanged.value
       });
       const res = await updateLedgerTransaction(t.ledger_id, t.id, payload);
       const data = res.data;
@@ -511,6 +628,12 @@ export function useTransactionEditForm(opts: {
     navLoading,
     isManual,
     isFund,
+    txnTypeLabelText,
+    isDividendRow,
+    isDividendReinvest,
+    canEditDividendMode,
+    dividendModeOptions,
+    onDividendModeChange,
     dateSourceHint,
     quantityPrecision,
     quantityStep,

@@ -52,6 +52,8 @@ def serialize_position_transaction(txn: Transaction, position: Optional[Position
     return {
         'id': txn.id,
         'ledger_id': txn.ledger_id,
+        # 关联持仓：编辑弹窗据此判断「能否改为红利再投资」（必须有持仓可承接）。
+        'position_id': txn.position_id,
         'symbol': txn.symbol,
         'trade_date': iso_date_only(txn.trade_date),
         'confirm_date': iso_date_only(txn.confirm_date),

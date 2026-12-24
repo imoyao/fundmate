@@ -9,6 +9,11 @@
  * - **份额与该不该被反算覆盖**：靠调用方的 `sharesTouched` 标志，这里只负责算。
  */
 import type { LedgerTransactionUpdateInput } from "@/api/ledger";
+import type { DividendMode } from "@/constants";
+import {
+  typeLabelOf,
+  type TransactionRow
+} from "@/components/TransactionTable/model";
 
 /** 编辑弹窗的表单模型 */
 export interface TransactionEditForm {
@@ -28,6 +33,8 @@ export interface TransactionEditForm {
   trade_date: string | null;
   confirm_date: string | null;
   notes: string;
+  /** 分红方式：非分红 / 未知为 null；现金 / 再投对应后端派生结果 */
+  dividend_mode: DividendMode | null;
 }
 
 /** 日期框里的值是从哪来的：流水自己的成交日 / 回落的确认日 / 两个都没有 */
@@ -37,6 +44,7 @@ export type TradeDateOrigin = "trade" | "confirm" | "none";
 export interface TxnRecordLike {
   id?: number;
   ledger_id?: number;
+  position_id?: number | null;
   symbol?: string;
   import_hash?: string | null;
   asset_type?: string;
@@ -44,6 +52,11 @@ export interface TxnRecordLike {
   security_type?: string;
   position_type?: string;
   txn_type?: string;
+  display_type?: string | null;
+  conversion?: import("@/api/transactions").ConversionMeta | null;
+  transfer?: import("@/api/transactions").TransferMeta | null;
+  transfer_group?:
+    import("@/components/TransactionTable/model").TransferGroupInfo | null;
   quantity?: number | null;
   price?: number | null;
   amount?: number | null;
@@ -51,8 +64,65 @@ export interface TxnRecordLike {
   trade_date?: string | null;
   confirm_date?: string | null;
   notes?: string | null;
+  /** 分红方式（后端派生）；非分红为 null / undefined */
+  dividend_mode?: DividendMode | null;
+  /** 配对再投买入的净值（元）/ 份额（份） */
+  reinvest_nav?: number | null;
+  reinvest_shares?: number | null;
 }
 const asTxn = (v: object): TxnRecordLike => v as TxnRecordLike;
+
+/**
+ * 保存成功后是否需要重拉列表：分红行可能新增 / 删除配对买入，局部 assign 追不上。
+ *
+ * 四个宿主共用这一条判据——各写一份 `dividend_mode != null` 迟早会漏掉一个；
+ * `reload` 完成后再通知外层（emit / 汇总刷新），避免「列表已变、外层数字还是旧的」。
+ */
+export function reloadAfterDividendEdit(
+  record: { dividend_mode?: DividendMode | null } | null | undefined,
+  reload: () => Promise<unknown> | unknown,
+  notify?: () => void
+): boolean {
+  if (record?.dividend_mode == null) return false;
+  void Promise.resolve()
+    .then(reload)
+    .finally(() => notify?.());
+  return true;
+}
+
+/** 分红类流水（现金分红两个历史码都认） */
+export function isDividendRecord(record: TxnRecordLike): boolean {
+  const type = (record?.txn_type || record?.type || "").toLowerCase();
+  return type === "dividend" || type === "dividend_cash";
+}
+
+/**
+ * 分红方式可编辑的流水：后端只接受 `txn_type='dividend'`。
+ *
+ * `dividend_cash` 只展示类型、不提供切换——`dividend_service` 的统计集合当前不含它，
+ * 允许切换会造出「已再投但统计不认」的新分叉。
+ */
+export function isDividendModeEditable(record: TxnRecordLike): boolean {
+  return (record?.txn_type || record?.type || "").toLowerCase() === "dividend";
+}
+
+/**
+ * 类型标签：复用流水表格的唯一实现（`typeLabelOf`），转换 / 转托管按角色显示。
+ *
+ * 弹窗拿到的行来自四个宿主，字段名不统一（`type` vs `txn_type`），这里做一次适配，
+ * 不另写一份「类型 → 中文」映射。
+ */
+export function transactionTypeLabelOf(record: TxnRecordLike): string {
+  const t = asTxn(record || {});
+  return typeLabelOf({
+    id: t.id ?? 0,
+    type: t.type || t.txn_type || "",
+    display_type: t.display_type ?? null,
+    conversion: t.conversion ?? null,
+    transfer: t.transfer ?? null,
+    transfer_group: t.transfer_group ?? null
+  } as TransactionRow);
+}
 
 export const FUND_ASSET_TYPES = ["fund", "money_fund"];
 
@@ -232,14 +302,22 @@ export function tradeDateOriginOf<T extends object>(raw: T): TradeDateOrigin {
  */
 export function formSnapshotOf<T extends object>(raw: T): TransactionEditForm {
   const t = asTxn(raw || {});
+  const isDividend = isDividendRecord(t);
+  const mode = isDividend ? (t.dividend_mode ?? null) : null;
+  const reinvest = mode === "reinvest";
   return {
-    quantity: t.quantity ?? null,
-    price: t.price ?? null,
+    // 再投条款存在配对 buy 上；分红行自身的 quantity / price 已归零。
+    // 现金分红保留原值：老数据可能把再投份额手填在分红行上，切到再投时可直接复用。
+    quantity: reinvest
+      ? (t.reinvest_shares ?? t.quantity ?? null)
+      : (t.quantity ?? null),
+    price: reinvest ? (t.reinvest_nav ?? t.price ?? null) : (t.price ?? null),
     amount: t.amount ?? null,
     fee: t.fee ?? null,
     trade_date: t.trade_date || t.confirm_date || null,
     confirm_date: t.confirm_date || null,
-    notes: t.notes ?? ""
+    notes: t.notes ?? "",
+    dividend_mode: mode
   };
 }
 
@@ -252,7 +330,8 @@ export function blankForm(): TransactionEditForm {
     fee: null,
     trade_date: null,
     confirm_date: null,
-    notes: ""
+    notes: "",
+    dividend_mode: null
   };
 }
 
@@ -266,16 +345,41 @@ export function blankForm(): TransactionEditForm {
  */
 export function buildUpdatePayload(
   form: TransactionEditForm,
-  options: { writeTradeDate?: boolean } = {}
+  options: {
+    writeTradeDate?: boolean;
+    /** 编辑的是分红行：份额 / 净值不再是这一行的字段，不能回写 */
+    isDividend?: boolean;
+    /** 用户是否真的切换过分红方式（避免把缓存缺失当成「改为现金」） */
+    dividendModeChanged?: boolean;
+  } = {}
 ): LedgerTransactionUpdateInput {
-  return {
-    quantity: form.quantity,
-    price: form.price,
+  const common: LedgerTransactionUpdateInput = {
     amount: form.amount,
-    fee: form.fee,
     trade_date:
       options.writeTradeDate === false ? null : form.trade_date || null,
     confirm_date: form.confirm_date || null,
     notes: form.notes
-  } as LedgerTransactionUpdateInput;
+  };
+
+  if (options.isDividend) {
+    if (form.dividend_mode === "reinvest") {
+      return {
+        ...common,
+        dividend_mode: "reinvest",
+        reinvest_nav: form.price ?? undefined,
+        reinvest_shares: form.quantity ?? undefined
+      };
+    }
+    // 现金分红：只有用户真的切换过才传 mode，避免旧缓存缺字段时误删配对 buy。
+    return options.dividendModeChanged
+      ? { ...common, dividend_mode: "cash" }
+      : common;
+  }
+
+  return {
+    ...common,
+    quantity: form.quantity,
+    price: form.price,
+    fee: form.fee
+  };
 }

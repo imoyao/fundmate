@@ -1,5 +1,6 @@
 // src/api/transactions.ts
 import { http } from "@/utils/http";
+import type { DividendMode } from "@/constants";
 
 /** 转换腿的组信息（后端 `extra.conversion`）。落库类型仍是 buy/sell/deposit。 */
 export interface ConversionMeta {
@@ -55,6 +56,12 @@ export interface TransactionRecord {
   conversion?: ConversionMeta | null;
   /** 转托管腿的组信息；非转托管腿为 null */
   transfer?: TransferMeta | null;
+  /** 分红方式（仅 `dividend` 行）；非分红为 null */
+  dividend_mode?: DividendMode | null;
+  /** 配对再投买入的净值（元）；非再投为 null */
+  reinvest_nav?: number | null;
+  /** 配对再投买入的份额（份）；非再投为 null */
+  reinvest_shares?: number | null;
   asset_type: string | null;
   trade_date: string | null;
   confirm_date: string | null;

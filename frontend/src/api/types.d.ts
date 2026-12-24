@@ -152,12 +152,18 @@ export interface PositionGroupedResponse {
 /** 持仓关联交易明细（后端 /<id>/transactions/ 返回项） */
 export interface PositionTransaction {
   id: number;
+  position_id?: number | null;
   trade_date: string | null;
   txn_type: string;
   /** 展示类型（设计 §3.4）：转换腿 = convert，其余等于 txn_type */
   display_type?: string | null;
   /** 转换腿的组信息；非转换腿为 null */
   conversion?: import("@/api/transactions").ConversionMeta | null;
+  /** 分红方式（仅 dividend 行）；非分红为 null */
+  dividend_mode?: import("@/constants").DividendMode | null;
+  /** 配对再投买入的净值（元）/ 份额（份）；非再投为 null */
+  reinvest_nav?: number | null;
+  reinvest_shares?: number | null;
   quantity: number;
   price: number;
   amount: number;

@@ -93,7 +93,10 @@ import { getTransactions } from "@/api/transactions";
 import { deleteTransaction } from "@/api/transaction";
 import { errorMessageOf } from "@/utils/errorMessage";
 import { transactionDeleteConfirmText } from "@/utils/transactionDeleteConfirm";
-import type { TxnRecordLike } from "@/views/asset/ledgers/components/transactionEdit/transactionEditModel";
+import {
+  reloadAfterDividendEdit,
+  type TxnRecordLike
+} from "@/views/asset/ledgers/components/transactionEdit/transactionEditModel";
 import TransactionEditDialog from "@/views/asset/ledgers/components/TransactionEditDialog.vue";
 import {
   buildErrorPrefill,
@@ -275,14 +278,13 @@ function openEdit(row: unknown): void {
 
 function handleSaved(data: TxnRecordLike): void {
   const updated = (data ?? {}) as Partial<TransactionRow>;
+  if (reloadAfterDividendEdit(updated, load, () => emit("changed"))) return;
   const idx = rows.value.findIndex(t => t.id === updated.id);
   if (idx !== -1) {
     Object.assign(rows.value[idx], updated);
   }
-  // 数量 / 价格同样会改份额与成本：抽屉上方数字与队列卡过期
-  emit("changed");
+  emit("changed"); // 数量 / 价格同样会改份额与成本：抽屉上方数字与队列卡过期
 }
-
 /** 删除单笔流水：确认文案与控制流沿用持仓抽屉口径（后端按剩余流水重算持仓） */
 async function onDelete(row: unknown): Promise<void> {
   const txn = row as TransactionRow;

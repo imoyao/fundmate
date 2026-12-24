@@ -26,8 +26,9 @@ from datetime import date, datetime
 
 from app.domains.reconciliation.models import AdjustmentLog
 
-#: 编辑允许改动的字段（与 `update_ledger_transaction` 的入参契约一致）。
-#: `import_hash` 不在此列：它被清空是编辑的**后果**，不是用户输入，记录它会误导排查。
+#: 编辑留痕跟踪的字段。`import_hash` 不在此列：它被清空是编辑的**后果**，不是用户输入，
+#: 记录它会误导排查。`realized_pnl` 也不是入参：分红编辑会按金额同步它，属于会改变
+#: 「累计已实现」口径的派生后果，必须留下改前 / 改后。
 _TRACKED = (
     'quantity',
     'price',
@@ -41,6 +42,9 @@ _TRACKED = (
     'confirm_date',
     'notes',
     'entry_status',
+    # 分红编辑会按金额同步已实现盈亏（现金 / 再投同口径）；它不是用户输入，
+    # 但会改变「累计已实现」的口径，必须能追溯是谁改的。
+    'realized_pnl',
 )
 
 
@@ -82,6 +86,34 @@ def record(db, txn, before: dict, data: dict | None = None) -> bool:
             ),
             reason=data.get('reason') or '编辑交易',
             operator=data.get('operator'),
+        )
+    )
+    return True
+
+
+def record_pair_change(db, dividend, *, reason: str, before: dict | None, after: dict | None) -> bool:
+    """记录「分红方式」变更（建 / 删配对 ``buy`` 或改再投条款）。
+
+    为什么不塞进 :func:`record`：配对 ``buy`` 的创建 / 删除不体现在分红行任何一列上
+    （变化的是另一行），只比对分红行字段会得到「无变化」，删除动作更是完全无痕。
+    这里单独写一条 ``transaction_edit`` 日志，before / after 带上配对 ``buy`` 的 id、
+    净值、份额与分红金额，事后能还原「哪条分红、改成了什么」。
+    """
+    if before == after:
+        return False
+    db.add(
+        AdjustmentLog(
+            family_id=dividend.family_id,
+            action='transaction_edit',
+            before_json=json.dumps(
+                {'transaction_id': dividend.id, 'dividend_pair': before},
+                ensure_ascii=False,
+            ),
+            after_json=json.dumps(
+                {'transaction_id': dividend.id, 'dividend_pair': after},
+                ensure_ascii=False,
+            ),
+            reason=reason,
         )
     )
     return True

@@ -26,8 +26,36 @@
       >
         该记录为手工编辑，重新导入时需按新内容对账
       </SoftBanner>
+
+      <!-- 交易类型只读：编辑不允许改类型（改类型等于换一笔账） -->
+      <el-form-item label="交易类型">
+        <span style="color: var(--text-primary)">{{ txnTypeLabelText }}</span>
+      </el-form-item>
+
+      <!-- 分红方式：只对基金 / 货基的 dividend 行开放（后端只认 txn_type='dividend'） -->
+      <el-form-item v-if="canEditDividendMode" label="分红方式">
+        <SegmentedControl
+          :model-value="form.dividend_mode ?? 'cash'"
+          :options="dividendModeOptions"
+          size="small"
+          aria-label="分红方式"
+          @change="onDividendModeChange"
+        />
+        <div
+          v-if="isDividendReinvest"
+          class="text-xs mt-1"
+          style="color: var(--text-tertiary-ink)"
+        >
+          会新增配对买入流水，并按流水重算持仓份额
+        </div>
+      </el-form-item>
+
       <!-- 数量/份额：基金按份额(支持小数)，股票/可转债按股|张(整数) -->
-      <el-form-item :label="isFund ? '份额' : '数量'" prop="quantity">
+      <el-form-item
+        v-if="!isDividendRow || isDividendReinvest"
+        :label="isDividendReinvest ? '再投份额' : isFund ? '份额' : '数量'"
+        prop="quantity"
+      >
         <el-input-number
           v-model="form.quantity"
           style="width: 100%"
@@ -38,15 +66,24 @@
           :step="quantityStep"
         />
         <div class="text-xs mt-1" style="color: var(--text-tertiary-ink)">
-          <template v-if="isFund">基金份额，根据金额自动反算</template>
+          <template v-if="isDividendReinvest"
+            >按「分红金额 ÷ 再投净值」自动计算，可手动修改</template
+          >
+          <template v-else-if="isFund">基金份额，根据金额自动反算</template>
           <template v-else>数量为整数（股 / 张）</template>
         </div>
       </el-form-item>
 
-      <!-- 单价/净值：基金净值只读(4位)，股票价格可编辑(2位) -->
-      <el-form-item :label="isFund ? '净值(元)' : '单价(元)'">
-        <!-- 基金：净值不可编辑（系统派生量），只读展示 + 显式的「重新获取」纠正入口 -->
-        <div v-if="isFund" class="w-full min-w-0">
+      <!-- 单价/净值：基金净值只读(4位)，股票价格可编辑(2位)；再投时净值可手填 -->
+      <el-form-item
+        v-if="!isDividendRow || isDividendReinvest"
+        :label="
+          isDividendReinvest ? '再投净值(元)' : isFund ? '净值(元)' : '单价(元)'
+        "
+      >
+        <!-- 基金：净值不可编辑（系统派生量），只读展示 + 显式的「重新获取」纠正入口。
+             红利再投是例外：再投净值 = 申购价，必须可手填（历史净值可能缺失）。 -->
+        <div v-if="isFund && !isDividendReinvest" class="w-full min-w-0">
           <div class="flex items-center gap-2">
             <el-input
               :model-value="
@@ -97,10 +134,26 @@
           :step="priceInput.step"
           :placeholder="`0.${'0'.repeat(priceInput.precision)}`"
         />
+        <div
+          v-if="isDividendReinvest"
+          class="text-xs mt-1"
+          style="color: var(--text-tertiary-ink)"
+        >
+          <el-button
+            link
+            type="primary"
+            size="small"
+            :loading="navRefreshing"
+            @click="refreshNav()"
+          >
+            重新获取净值
+          </el-button>
+          <span v-if="navHint"> · {{ navHint }}</span>
+        </div>
       </el-form-item>
 
       <!-- 金额：自动计算 = 数量 × 单价（成交毛额，手续费单列），可手动覆盖 -->
-      <el-form-item label="金额(元)">
+      <el-form-item :label="isDividendRow ? '分红金额(元)' : '金额(元)'">
         <el-input-number
           v-model="form.amount"
           style="width: 100%"
@@ -112,15 +165,21 @@
           placeholder="0.00"
         />
         <div class="text-xs mt-1" style="color: var(--text-tertiary-ink)">
-          <span v-if="isFund">金额为权威数据，份额自动反算，可手动修改</span>
+          <span v-if="isDividendRow"
+            >现金分红不改变份额；红利再投按「金额 ÷ 净值」新增份额</span
+          >
+          <span v-else-if="isFund"
+            >金额为权威数据，份额自动反算，可手动修改</span
+          >
           <span v-else
             >自动计算：数量 × 单价（成交毛额，手续费单列），可手动修改</span
           >
         </div>
       </el-form-item>
 
-      <!-- 手续费：2 位小数（标签走全站唯一来源，单位进 placeholder） -->
-      <el-form-item :label="TRADE_FIELD_LABELS.fee">
+      <!-- 手续费：2 位小数（标签走全站唯一来源，单位进 placeholder）。
+           分红行不显示：现金分红没有手续费，再投的手续费由配对买入行承担。 -->
+      <el-form-item v-if="!isDividendRow" :label="TRADE_FIELD_LABELS.fee">
         <el-input-number
           v-model="form.fee"
           style="width: 100%"
@@ -212,6 +271,7 @@
 // 纯口径（反算 / 类型兜底 / 快照）在 transactionEdit/transactionEditModel.ts。
 import type { TxnRecordLike } from "./transactionEdit/transactionEditModel";
 import TradeSlotSwitch from "@/components/TradeSlotSwitch/index.vue";
+import SegmentedControl from "@/components/SegmentedControl/index.vue";
 import SoftBanner from "@/components/SoftBanner/index.vue";
 import { TRADE_FIELD_LABELS } from "@/constants";
 import { useTransactionEditForm } from "./transactionEdit/useTransactionEditForm";
@@ -241,6 +301,12 @@ const {
   navLoading,
   isManual,
   isFund,
+  txnTypeLabelText,
+  isDividendRow,
+  isDividendReinvest,
+  canEditDividendMode,
+  dividendModeOptions,
+  onDividendModeChange,
   dateSourceHint,
   quantityPrecision,
   quantityStep,

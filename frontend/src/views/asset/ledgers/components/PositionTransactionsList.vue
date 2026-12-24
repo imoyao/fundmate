@@ -52,6 +52,7 @@ import {
 } from "@/components/TransactionTable/model";
 import { errorMessageOf } from "@/utils/errorMessage";
 import { transactionDeleteConfirmText } from "@/utils/transactionDeleteConfirm";
+import { reloadAfterDividendEdit } from "./transactionEdit/transactionEditModel";
 import TransactionEditDialog from "./TransactionEditDialog.vue";
 
 /**
@@ -91,11 +92,17 @@ const emit = defineEmits<{ changed: [id: number | undefined] }>();
 // 交易记录状态
 interface PositionTxnRow {
   id?: number;
+  ledger_id?: number | null;
+  position_id?: number | null;
+  symbol?: string | null;
+  asset_type?: string | null;
   txn_type?: string;
   /** 展示类型（设计 §3.4）：转换腿 = convert */
   display_type?: string | null;
   /** 转换腿的组信息 */
   conversion?: import("@/api/transactions").ConversionMeta | null;
+  /** 转托管腿的组信息 */
+  transfer?: import("@/api/transactions").TransferMeta | null;
   quantity?: number | null;
   price?: number | null;
   amount?: number | null;
@@ -104,6 +111,10 @@ interface PositionTxnRow {
   confirm_date?: string | null;
   notes?: string | null;
   import_hash?: string | null;
+  /** 分红方式：非 null = 分红行，保存后需重拉列表（配对行可能增删） */
+  dividend_mode?: import("@/constants").DividendMode | null;
+  reinvest_nav?: number | null;
+  reinvest_shares?: number | null;
 }
 const asTxnRow = (v: unknown): PositionTxnRow => v as PositionTxnRow;
 
@@ -157,6 +168,12 @@ function openEdit(row: unknown) {
 
 function handleSaved(raw: unknown) {
   const data = asTxnRow(raw);
+  if (
+    reloadAfterDividendEdit(data, fetchTransactions, () =>
+      emit("changed", data?.id)
+    )
+  )
+    return;
   const idx = transactionsList.value.findIndex(t => t.id === data?.id);
   if (idx !== -1) {
     Object.assign(transactionsList.value[idx], {

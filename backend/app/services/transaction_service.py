@@ -31,6 +31,7 @@ from app.domains.transactions.dates import (
     order_by_effective_day as _order_by_effective_day,
 )
 from app.domains.transactions.models import Transaction
+from app.services import dividend_pair
 from app.services.common.symbol_scope import build_transaction_symbol_conditions
 from app.services.conversion_meta import (
     conversion_leg_condition,
@@ -79,12 +80,12 @@ def order_by_effective_day(query, *, descending: bool = True):
     return _order_by_effective_day(query, descending=descending)
 
 
-def transaction_edit_payload(txn: Transaction) -> dict:
-    """交易编辑接口的响应 data（#2137 起含 fee_breakdown）。
+def transaction_edit_payload(txn: Transaction, db) -> dict:
+    """交易编辑接口的响应 data（#2137 起含 fee_breakdown；2026-12-24 起含分红方式）。
 
     组装从 `ledgers/views.py` 下沉至此（该视图文件被 `check_view_thickness.py`
     冻结「只减不增」）：Money 反算 + 日期归一属展示组装，放 services 可脱离
-    HTTP 栈单测，也让编辑响应与列表响应共用同一套拆分口径。
+    HTTP 栈单测，也让编辑响应与列表响应共用同一套拆分口径；``db`` 用于解析分红方式。
     """
     from datetime import datetime as _dt
 
@@ -97,7 +98,7 @@ def transaction_edit_payload(txn: Transaction) -> dict:
             value = value.date()
         return value.isoformat()
 
-    return {
+    payload = {
         'id': txn.id,
         'quantity': Money.min_unit_to_shares(txn.quantity),
         'price': Money.price_units_to_yuan(txn.price),
@@ -110,6 +111,7 @@ def transaction_edit_payload(txn: Transaction) -> dict:
         'notes': txn.notes,
         'import_hash': txn.import_hash,
     }
+    return dividend_pair.attach_row_fields(db, txn.family_id, [txn], [payload])[0]
 
 
 def filters_from_args(args) -> dict:
@@ -240,6 +242,7 @@ def build_transaction_list(db, family_id: int, page: int, per_page: int, filters
         )
         for t in items
     ]
+    dividend_pair.attach_row_fields(db, family_id, items, results)
     # 同一标的多写法收敛（真库 017772 两账户两名）：见 txn_symbol_names 的 WHY。
     apply_unified_names(db, items, results, pos_names)
     # #2857：按 symbol 过滤时，把「当时成本 / 收益贡献」并进主表响应。
@@ -348,6 +351,7 @@ def build_transaction_detail(db, family_id: int, transaction_id: int, visible_id
         asset_types=asset_types,
         position_states=position_states,
     )
+    dividend_pair.attach_row_fields(db, family_id, [t], [row])
     # 详情标题与列表同一判据，否则「列表叫 A、点开叫 B」像两笔不同标的。
     apply_unified_names(db, [t], [row], pos_names)
     # #3089：归置指向的持仓名只在展开一行时查（列表 20 行不必为此各查一次）。

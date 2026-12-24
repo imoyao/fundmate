@@ -176,6 +176,18 @@ export function majorCategoryLabel(key: string): string {
  * `dividend_tax`、`bond_redeem` 这类英文原值（见用户三张截图）。补齐在**此处**而不是
  * 在对账组件里另建一份映射，避免同一枚举两套中文、各自漂移。
  */
+/** 分红方式（编辑交易弹窗的唯一类型来源）。
+ *
+ * 只在 `txn_type='dividend'` 的基金 / 货基分红行开放切换；`dividend_cash` 暂不开放
+ * （后端 `dividend_service` 的统计集合不含它，允许切换会造出「已再投但统计不认」）。
+ */
+export type DividendMode = "cash" | "reinvest";
+
+export const DIVIDEND_MODE_LABELS: Record<DividendMode, string> = {
+  cash: "现金分红",
+  reinvest: "红利再投资"
+};
+
 export const TXN_TYPE_LABELS: Record<string, string> = {
   buy: "买入",
   sell: "卖出",

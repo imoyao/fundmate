@@ -1053,6 +1053,15 @@ jobs:
       - name: e2e API 桩 host 作用域守卫（阻断）
         run: node scripts/guard_e2e_api_stub_host.mjs
 
+      # 编辑交易唯一入口（2026-12-24）：全仓只有一套 TransactionEditDialog 与一个
+      # updateLedgerTransaction 调用点。新增第二个编辑表单 / 新入口忘了接弹窗，
+      # 现有测试不会红——它会安静地长出旁路。判据：调用点唯一 + show-edit /
+      # TransactionEditDialog 只在已知宿主名单里（改名单即 review 点）。
+      # 回归网 scripts/tests/guard_transaction_edit_single_source.test.js
+      # （4 条变异探针 + 1 条失败态），由本 job 顶部的 `node --test` 统一收。
+      - name: 编辑交易唯一入口守卫（阻断）
+        run: node scripts/guard_transaction_edit_single_source.mjs
+
       # 设计文档索引守卫（#2981）：docs/design/ 顶层 16 篇文档里有 10 篇没登记在
       # index.md 的「设计资产索引」表里（account-dialog-form / reconcile-workbench-* /
       # trade-rules …）。写新文档不需要改任何被 CI 覆盖的文件，所以「顺手补一行索引」
