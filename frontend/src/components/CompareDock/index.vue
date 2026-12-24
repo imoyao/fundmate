@@ -50,7 +50,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onMounted } from "vue";
 import { useRouter } from "vue-router";
 import { Icon as IconifyIconOffline } from "@iconify/vue";
 import {
@@ -72,6 +72,8 @@ const router = useRouter();
 const basket = useCompareBasket();
 const symbols = computed(() => basket.symbolsOf(props.kind));
 const limit = computed(() => COMPARE_LIMITS[props.kind]);
+
+onMounted(() => void basket.load());
 
 function dotToken(index: number) {
   return COMPARE_DOT_TOKENS[index % COMPARE_DOT_TOKENS.length];

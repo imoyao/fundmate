@@ -97,7 +97,7 @@
           @update:model-value="onRangeChange"
         />
         <span class="compare-basisbar__basis">
-          {{ result.basis === "percentile" ? "同类分位" : "同类直比" }}
+          {{ result.basis === "percentile" ? "跨类 · 风险看同类分位" : "同类直比" }}
           <BasisTip :text="BASIS_TIP" />
         </span>
         <span v-if="result.as_of" class="compare-basisbar__asof">

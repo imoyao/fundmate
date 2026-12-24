@@ -65,7 +65,9 @@ export const PREF_KEYS = {
   /** 探市已登录引导条「不再提示」（本期新增） */
   exploreAuthGuideDismissed: "explore-auth-guide-dismissed",
   /** 自选指数条个性化选中+顺序（本期新增） */
-  watchlistIndexBarSelection: "watchlist-index-bar-selection"
+  watchlistIndexBarSelection: "watchlist-index-bar-selection",
+  /** 产品对比篮子（#1969，按品类分桶；值是 { buckets: { fund, index, manager } } 对象） */
+  compareBasket: "compare-basket"
 } as const;
 ```
 
@@ -125,6 +127,7 @@ useSyncedPreference<T>(opts: {
 | `agent-model-selection` | 无（前端不缓存，服务端唯一真相源） | 后端 `services/ai_recognizer/llm_user_config.py`（`/api/agent/model-selection/` 读写） | 账本精灵模型选择：`{kind: system}` / `{kind: openrouter_free, model}` / `{kind: custom, config_id}`（2026-12-19） |
 | `explore-auth-guide-dismissed` | localStorage（同名，从 VueUse useLocalStorage 改为共享 composable） | `views/explore/index.vue` | banner 仅登录态显示，服务端存储语义成立 |
 | `watchlist-index-bar-selection` | localforage（同名） | `views/asset/watchlist/composables/useIndexBarSelection.ts` | 「读不到≠用户选了默认、不落盘」等既有防护全部保留 |
+| `compare-basket` | localStorage（`compare-basket-local`） | `composables/compareBasket.ts` | 产品对比篮子（#1969）：值必须是 `{ buckets: { fund, index, manager } }` 对象，按品类分桶、上限基金/指数 5 / 经理 4 |
 
 ### 3.6 防御性加固
 

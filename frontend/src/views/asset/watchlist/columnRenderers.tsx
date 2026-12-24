@@ -129,6 +129,12 @@ export interface RenderCtx {
   ) => DerivedValue;
   /** 打开标签编辑弹窗（product 列 add-tag 按钮） */
   openTagEditor: (row: WatchlistRow) => void;
+  /**
+   * 对比篮子动作文案（#1969）：加入对比 / 移出对比 / 对比已满 N 个；
+   * 不可对比的品类（股票/可转债等）返回空串，操作列据此不渲染该菜单项。
+   * 读取篮子状态时需保持响应式（在渲染期间调用，篮子变化会触发重渲染）。
+   */
+  compareActionLabel: (row: WatchlistRow) => string;
   /** 是否批量管理模式（true 时 actions 列显示 "-" 占位） */
   batchMode: boolean;
   /**
@@ -171,6 +177,8 @@ export interface RenderCtx {
     askAbout: (row: WatchlistRow) => void;
     /** 「设置提醒」：打开速览抽屉并展开提醒区块（不另造第二个提醒抽屉，#1864） */
     openAlert: (row: WatchlistRow) => void;
+    /** 加入 / 移出产品对比篮子（#1969）；不写自选、与自选互不影响 */
+    toggleCompare: (row: WatchlistRow) => void;
   };
   /** 近 N 日收盘价序列（sparkline 列，#990）：symbol → close 数组；无数据的 symbol 键缺省 */
   trends: Record<string, number[]>;
@@ -715,6 +723,7 @@ const renderActions: FunctionalComponent<{
     );
   }
   const a = ctx.actions;
+  const compareLabel = ctx.compareActionLabel(row);
   // 操作列（fixed:right）= **两个常驻按钮 + 一个 ··· 菜单**（2026-11-02 收敛，方案 B）。
   //
   // 为什么常驻的是「置顶 / 特别关注」：这两个是**状态型**操作——当前值必须一眼可见
@@ -839,6 +848,7 @@ const renderActions: FunctionalComponent<{
             if (command === "addToGroup") a.addToGroup(row);
             else if (command === "askAbout") a.askAbout(row);
             else if (command === "openAlert") a.openAlert(row);
+            else if (command === "toggleCompare") a.toggleCompare(row);
             else if (command === "remove") a.remove(row);
           }
         },
@@ -858,6 +868,15 @@ const renderActions: FunctionalComponent<{
             h(ElDropdownMenu, null, () => [
               menuItem("addToGroup", "ep:folder-add", "加入分组"),
               menuItem("openAlert", "ep:bell", "设置提醒"),
+              ...(compareLabel
+                ? [
+                    menuItem(
+                      "toggleCompare",
+                      "ep:data-analysis",
+                      compareLabel
+                    )
+                  ]
+                : []),
               menuItem("askAbout", "ep:chat-dot-square", "问这个"),
               menuItem(
                 "remove",
