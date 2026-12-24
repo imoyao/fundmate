@@ -162,6 +162,7 @@ import { useBuyPrefill } from "./composables/useBuyPrefill";
 import { useBuySecuritySelection } from "./composables/useBuySecuritySelection";
 import { useBuySubmit } from "./composables/useBuySubmit";
 import { useBuyVenue } from "./composables/useBuyVenue";
+import { useDefaultLedgerSync } from "./composables/useDefaultLedgerSync";
 import { buyQuantityMeta } from "./buyQuantityMeta";
 import {
   balanceKindOf,
@@ -345,25 +346,21 @@ function resetForm() {
     form.ledger_id = props.defaultLedgerId;
   }
 
-  // 未保存离开保护的脏基线（#1853）：必须在**全部重置动作之后**再记快照。
-  //
-  // 记在前面（此前的写法）会把「本轮刚填的值」记成基线，紧接着 Object.assign 又把
-  // 表单重置成默认值——基线≠当前，isDirty 于是为 true：提交成功后
-  // TransactionDrawer 走 v-model setter 关闭时读到脏，弹出「交易表单已填写，确定
-  // 放弃吗？」，且点「继续编辑」留下的是一个已被清空的表单。正确范式见
-  // DividendForm.resetForm（先重置、后记快照）。
+  // 脏基线（#1853）：必须在**全部重置动作之后**再记快照。记在前面会把「本轮刚填的值」
+  // 当成基线，紧接着 Object.assign 又重置成默认值 ⇒ 基线≠当前，isDirty 立刻为 true：
+  // 提交成功后 TransactionDrawer 关闭时弹「确定放弃吗？」，点「继续编辑」留下的还是空表单。
   markFormClean();
 }
 
-watch(
-  () => props.defaultLedgerId,
-  newVal => {
-    if (props.hideAccountSelect && newVal) {
-      form.ledger_id = newVal;
-    }
+// 程序化写入默认账户 + 重记基线（不是用户输入，见 composable 文件头）
+useDefaultLedgerSync({
+  ledgerId: () => (props.hideAccountSelect ? props.defaultLedgerId : null),
+  apply: id => {
+    form.ledger_id = id;
   },
-  { immediate: true }
-);
+  isDirty: () => isDirty.value,
+  markClean: markFormClean
+});
 
 defineExpose({ handleSubmit, resetForm, isDirty, buildPreviewPayload });
 </script>
