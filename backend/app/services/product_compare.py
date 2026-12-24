@@ -33,17 +33,26 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 from loguru import logger
 from sqlalchemy.orm import Session
 
-#: 走势可选区间档（与 ``product_trend.RANGE_DAYS`` 同键；前端 SegmentedControl 的选项）
-TREND_WINDOWS = ('1M', '3M', '6M', '1Y', '3Y', '5Y')
+from app.services.product_compare_helpers import (
+    CLOSE_RATIO,
+    verdicts,
+)
+from app.services.product_compare_helpers import block as _block
+from app.services.product_compare_helpers import direction_flag as _direction_flag
+from app.services.product_compare_helpers import facts_row as _facts_row
+from app.services.product_compare_helpers import normalized_points as _normalized_points
+from app.services.product_compare_helpers import num as _num
+from app.services.product_compare_helpers import table_row as _table_row
+from app.services.product_compare_helpers import trend_block as _trend_block
+
+#: 测试与既有调用点读 `pc._verdicts`；实现已下沉到 helpers 纯函数模块
+_verdicts = verdicts
 
 #: 支持的对比品类（与视图 ``type`` 参数同名）
 KINDS = ('fund', 'index', 'manager')
 
 #: 各品类的人数上下限：后端是最终闸门，前端只做提前禁用
 LIMITS: Dict[str, tuple] = {'fund': (2, 5), 'index': (2, 5), 'manager': (2, 4)}
-
-#: 逐项「优 / 接近」的接近阈值：相对最优值的差 ≤ 5% 视为接近（与重叠度抽屉同一规则）
-CLOSE_RATIO = 0.05
 
 DISCLAIMER = '客观参考，非投资建议'
 
@@ -86,87 +95,6 @@ INDEX_RETURN_ROWS: Sequence[tuple] = (
 )
 
 
-def _num(value: Any) -> Optional[float]:
-    """Decimal / None → JSON 友好的 float / None；不把缺失伪装成 0。"""
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
-def _direction_flag(name: str) -> str:
-    """指标方向（读权威表）→ ``higher`` / ``lower``。"""
-    from app.services.fund_risk_ranking import SORTABLE_METRICS
-
-    return 'higher' if SORTABLE_METRICS.get(name, True) else 'lower'
-
-
-def _verdicts(values: Sequence[Optional[float]], direction: Optional[str]) -> List[Optional[str]]:
-    """逐项判定：``best``（该行最优） / ``close``（离最优 ≤ 5%） / ``None``（不判）。
-
-    有效值不足 2 个或方向缺失时一律不判 —— 拿 1 个数说「它最优」没有意义。
-    """
-    out: List[Optional[str]] = [None] * len(values)
-    valid = [v for v in values if v is not None]
-    if len(valid) < 2 or direction not in ('higher', 'lower'):
-        return out
-    best = max(valid) if direction == 'higher' else min(valid)
-    scale = max(abs(v) for v in valid)
-    tolerance = abs(scale) * CLOSE_RATIO
-    # 并列最优（如两只「同值」）不选边：都标 close，不硬说其中一个是唯一最优
-    tied_best = sum(1 for v in valid if v == best) > 1
-    for i, value in enumerate(values):
-        if value is None:
-            continue
-        if value == best:
-            out[i] = 'close' if tied_best else 'best'
-        elif abs(value - best) <= tolerance:
-            out[i] = 'close'
-    return out
-
-
-def _table_row(
-    key: str,
-    label: str,
-    unit: str,
-    values: Sequence[Optional[float]],
-    direction: Optional[str],
-) -> Dict[str, Any]:
-    return {
-        'key': key,
-        'label': label,
-        'unit': unit,
-        'direction': direction,
-        'values': list(values),
-        'verdict': _verdicts(values, direction),
-    }
-
-
-def _facts_row(key: str, label: str, values: Sequence[Any]) -> Dict[str, Any]:
-    """文本类事实（成立日 / 公司 / 评级 …）：同属 table 行，但 ``verdict`` 恒为 null。
-
-    刻意与数值行走同一种 layout —— 前端只有一份渲染器（``table`` / ``matrix`` 两种），
-    为事实再开一个 layout 等于让前端长出第二套分支。
-    """
-    texts = ['—' if v is None or v == '' else str(v) for v in values]
-    return {
-        'key': key,
-        'label': label,
-        'unit': '',
-        'direction': None,
-        'values': texts,
-        'verdict': [None] * len(texts),
-    }
-
-
-def _block(key: str, title: str, layout: str, **payload: Any) -> Dict[str, Any]:
-    out: Dict[str, Any] = {'key': key, 'title': title, 'layout': layout}
-    out.update(payload)
-    return out
-
-
 def _parse_symbols(raw: Any) -> List[str]:
     """逗号分隔（或序列）→ 去重保序的原始代码列表；空串忽略。"""
     if isinstance(raw, (list, tuple)):
@@ -191,24 +119,6 @@ def _check_limits(kind: str, symbols: Sequence[str]) -> None:
 def caption(kind: str) -> str:
     """品类的用户可读称呼（错误文案用，不铺在页面上）。"""
     return {'fund': '基金', 'index': '指数', 'manager': '基金经理'}.get(kind, kind)
-
-
-def _normalized_points(trend: Optional[Dict[str, Any]]) -> List[List[Any]]:
-    """把走势序列归一到起点 = 100（同区间起点同刻度，才比得出相对强弱）。"""
-    if not trend:
-        return []
-    dates = trend.get('dates') or []
-    values = trend.get('values') or []
-    if len(dates) < 2 or len(dates) != len(values):
-        return []
-    base = None
-    for value in values:
-        if value is not None and float(value) > 0:
-            base = float(value)
-            break
-    if base is None:
-        return []
-    return [[d, round(float(v) / base * 100, 2)] for d, v in zip(dates, values) if v is not None]
 
 
 # ── 基金组装器 ───────────────────────────────────────────────────────────
@@ -261,7 +171,7 @@ def _fund_perf(db: Session, code: str) -> Optional[Dict[str, Any]]:
     return _fund_safe(build_fund_performance, db, code)
 
 
-def _fund_returns_block(perfs: Sequence[Optional[Dict[str, Any]]]) -> Dict[str, Any]:
+def _fund_returns_block(perfs: Sequence[Optional[Dict[str, Any]]], *, judge: bool = True) -> Dict[str, Any]:
     first = next((p for p in perfs if p and p.get('intervals')), None)
     if not first:
         return _block('returns', '区间收益', 'table', rows=[])
@@ -272,7 +182,7 @@ def _fund_returns_block(perfs: Sequence[Optional[Dict[str, Any]]]) -> Dict[str, 
         for perf in perfs:
             lookup = next((it for it in (perf or {}).get('intervals', []) if it['key'] == key), None)
             values.append(_num((lookup or {}).get('value')))
-        rows.append(_table_row(f'ret_{key}', item['label'], '%', values, 'higher'))
+        rows.append(_table_row(f'ret_{key}', item['label'], '%', values, 'higher', judge=judge))
     return _block('returns', '区间收益', 'table', rows=rows)
 
 
@@ -290,24 +200,45 @@ def _fund_basis(columns: Sequence[Dict[str, Any]]) -> str:
     return 'absolute' if len(set(types)) == 1 else 'percentile'
 
 
-def _fund_risk_block(snapshots: Sequence[Optional[Dict[str, Any]]], basis: str) -> Dict[str, Any]:
+def _fund_risk_block(
+    snapshots: Sequence[Optional[Dict[str, Any]]],
+    basis: str,
+    *,
+    symbols: Sequence[str] = (),
+    percentiles: Optional[Dict[str, Dict[str, float]]] = None,
+) -> Dict[str, Any]:
+    """风险块：同类直比绝对值；跨类改看同类分位（越大越好，样本不足给「—」）。"""
     rows = []
+    pcts = percentiles or {}
     for key, label, unit in RISK_ROWS:
-        values = [_num(((s or {}).get('metrics') or {}).get(key)) for s in snapshots]
-        direction = _direction_flag(key)
-        row = _table_row(key, label, unit, values, direction)
-        if basis != 'absolute':
-            row['verdict'] = [None] * len(values)
-        rows.append(row)
+        if basis == 'percentile':
+            values = [_fund_pct(pcts, code, key) for code in symbols]
+            rows.append(_table_row(key, label, '%', values, 'higher'))
+        else:
+            values = [_num(((s or {}).get('metrics') or {}).get(key)) for s in snapshots]
+            rows.append(_table_row(key, label, unit, values, _direction_flag(key)))
+    if basis == 'percentile':
+        return _block(
+            'risk',
+            '风险与同类分位',
+            'table',
+            rows=rows,
+            caveats=['跨基金类型时风险指标改用同类分位（越大越好，同类样本不足的指标给「—」）'],
+        )
     return _block('risk', '风险与风险调整', 'table', rows=rows)
 
 
-def _fund_benchmark_block(perfs: Sequence[Optional[Dict[str, Any]]]) -> Dict[str, Any]:
+def _fund_pct(percentiles: Dict[str, Dict[str, float]], code: str, metric: str) -> Optional[float]:
+    value = (percentiles.get(code) or {}).get(metric)
+    return None if value is None else round(float(value), 1)
+
+
+def _fund_benchmark_block(perfs: Sequence[Optional[Dict[str, Any]]], *, judge: bool = True) -> Dict[str, Any]:
     names = [((p or {}).get('benchmark') or {}).get('name') for p in perfs]
     rows = []
     for key, label, unit, direction in BENCHMARK_ROWS:
         values = [_num(((p or {}).get('benchmark') or {}).get(key)) for p in perfs]
-        rows.append(_table_row(key, label, unit, values, direction))
+        rows.append(_table_row(key, label, unit, values, direction, judge=judge))
     return _block('benchmark', '相对业绩基准', 'table', rows=rows, benchmark_names=names)
 
 
@@ -352,7 +283,7 @@ def _fund_equity_position(db: Session, code: str) -> Optional[float]:
     return getattr(fund, 'equity_position', None) if fund is not None else None
 
 
-def _fund_fee_block(db: Session, symbols: Sequence[str]) -> Dict[str, Any]:
+def _fund_fee_block(db: Session, symbols: Sequence[str], *, judge: bool = True) -> Dict[str, Any]:
     from app.services.fund_fee_ledger import build_fee_ledger
     from app.services.fund_service import FundService
 
@@ -364,7 +295,7 @@ def _fund_fee_block(db: Session, symbols: Sequence[str]) -> Dict[str, Any]:
         costs.append(_num((ledger.get('annual_cost') or {}).get('total_annual_rate_pct')))
         balances.append(_num((ledger.get('ac_balance') or {}).get('balance_days')))
     rows = [
-        _table_row('annual_cost', '年度持有成本', '%', costs, 'lower'),
+        _table_row('annual_cost', '年度持有成本', '%', costs, 'lower', judge=judge),
         _table_row('ac_balance', 'A/C 平衡天数', '天', balances, None),
     ]
     return _block('fee', '费率', 'table', rows=rows)
@@ -439,20 +370,29 @@ def _assemble_fund(
     perfs = [_fund_perf(db, code) for code in symbols]
     snapshots = _fund_snapshots(db, symbols)
     basis = _fund_basis(columns)
+    judge = basis == 'absolute'
+    percentiles: Dict[str, Dict[str, float]] = {}
+    if not judge:
+        try:
+            from app.services.fund_risk_ranking import peer_percentiles_for
+
+            percentiles = peer_percentiles_for(db, symbols)
+        except Exception:  # noqa: BLE001 — 分位是加分项，失败时风险块降级为「—」
+            logger.warning('产品对比：同类分位计算失败，风险块降级')
     blocks = _safe_blocks(
         [
-            lambda: _fund_returns_block(perfs),
-            lambda: _fund_risk_block(snapshots, basis),
-            lambda: _fund_benchmark_block(perfs),
+            lambda: _fund_returns_block(perfs, judge=judge),
+            lambda: _fund_risk_block(snapshots, basis, symbols=symbols, percentiles=percentiles),
+            lambda: _fund_benchmark_block(perfs, judge=judge),
             lambda: _fund_holdings_block(db, symbols),
-            lambda: _fund_fee_block(db, symbols),
+            lambda: _fund_fee_block(db, symbols, judge=judge),
             lambda: _fund_profile_block(db, symbols),
             lambda: _fund_holdings_xirr(db, symbols, family_id, ledger_id, portfolio_id),
         ]
     )
     caveats = list(CAVEATS)
     if basis != 'absolute':
-        caveats.append('这几个基金不属于同一类型，绝对值不可直接比较（本页不下发优/接近判定）')
+        caveats.append('这几个基金不属于同一类型：风险指标改看同类分位，其余块仍展示绝对值供参考、但不标「优 / 接近」')
     trend = _fund_trend(db, symbols, range_key)
     return {
         'basis': basis,
@@ -479,7 +419,7 @@ def _fund_trend(db: Session, symbols: Sequence[str], range_key: str) -> Dict[str
         points = _normalized_points(trend)
         if points:
             series.append({'key': code, 'points': points})
-    return {'range': range_key, 'windows': list(TREND_WINDOWS), 'series': series}
+    return _trend_block(range_key, series, '所选基金缺少可用净值序列，暂无法画走势')
 
 
 # ── 指数组装器 ───────────────────────────────────────────────────────────
@@ -582,7 +522,7 @@ def _index_trend(db: Session, codes: Sequence[str], range_key: str) -> Dict[str,
         points = _normalized_points(trend)
         if points:
             series.append({'key': code, 'points': points})
-    return {'range': range_key, 'windows': list(TREND_WINDOWS), 'series': series}
+    return _trend_block(range_key, series, '所选指数缺少可用日线，暂无法画走势')
 
 
 def _assemble_index(db: Session, symbols: Sequence[str], *, range_key: str, **_unused: Any) -> Dict[str, Any]:
@@ -609,7 +549,7 @@ def _assemble_index(db: Session, symbols: Sequence[str], *, range_key: str, **_u
 # ── 基金经理组装器 ────────────────────────────────────────────────────────
 
 
-def _assemble_manager(db: Session, symbols: Sequence[str], **_unused: Any) -> Dict[str, Any]:
+def _assemble_manager(db: Session, symbols: Sequence[str], *, range_key: str = '1Y', **_unused: Any) -> Dict[str, Any]:
     from app.services.manager.manager_compare import build_manager_compare
 
     data = build_manager_compare(db, list(symbols))
@@ -642,7 +582,7 @@ def _assemble_manager(db: Session, symbols: Sequence[str], **_unused: Any) -> Di
         'basis': data['comparison_basis'],
         'columns': columns,
         'blocks': blocks,
-        'trend': {'range': None, 'windows': list(TREND_WINDOWS), 'series': []},
+        'trend': _trend_block(range_key, [], '基金经理对比暂无净值走势，可对比代表作风险与重仓'),
         'caveats': list(data['caveats']),
         'sources': ['managers', 'fund_managers', 'fund_holdings', 'fund_risk_metrics'],
         'as_of': None,
