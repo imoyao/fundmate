@@ -72,7 +72,9 @@ const emit = defineEmits<{
       />
 
       <div class="confirm-meta">
-        <el-tag size="small" type="info" effect="plain">预估</el-tag>
+        <el-tag size="small" type="info" effect="plain" disable-transitions
+          >预估</el-tag
+        >
         <span>{{ estimate.trade_date }} 提交 · T+1 确认 · T+2 可赎回</span>
       </div>
 

@@ -348,6 +348,34 @@ test.describe("基金转换三步向导（#980 拆分后的接线判据）", () 
 
     // ── 第 3 步：结果回执 ──
     await expect(page.getByText("转换已提交")).toBeVisible();
+    // 「待确认」标签进页即显示，不因 el-tag 入场动画透明占位而把时间戳顶出缩进
+    await expect(page.getByText("待确认")).toHaveCSS("opacity", "1");
+    // 三个出口按钮等高（主按钮不因标签换行比其它按钮高出一截）
+    const actionStyles = await page
+      .locator(".result-actions button")
+      .evaluateAll(els =>
+        els.map(el => {
+          const s = getComputedStyle(el);
+          return {
+            text: el.textContent.trim(),
+            h: Math.round(el.getBoundingClientRect().height),
+            w: Math.round(el.getBoundingClientRect().width),
+            padding: s.padding,
+            lineHeight: s.lineHeight,
+            fontSize: s.fontSize,
+            minHeight: s.minHeight,
+            cls: el.className
+          };
+        })
+      );
+    expect(
+      new Set(actionStyles.map(s => s.h)).size,
+      `按钮高度不一致: ${JSON.stringify(actionStyles)}`
+    ).toBe(1);
+    await page.screenshot({
+      path: "D:/codes/fm-conversion-ui2/preview-result.png",
+      fullPage: true
+    });
     await expect(page.getByText("申请单号 GRP-20261024-001")).toBeVisible();
     await expect(page.getByText("· 第 3 步 / 共 3 步")).toBeVisible();
     // 差额从「可改」降级为「已回到」
