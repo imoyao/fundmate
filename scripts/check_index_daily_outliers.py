@@ -29,6 +29,7 @@
 """
 
 import argparse
+import importlib.util
 import json
 import pathlib
 import sqlite3
@@ -37,8 +38,13 @@ from collections import defaultdict
 from typing import Dict, List
 
 # 判定口径单一来源：本地巡检（local_checks）与本脚本共用同一份 scan / 白名单。
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'backend'))
-from app.services import index_daily_outlier_check as ocheck  # noqa: E402
+# 按文件路径加载而非 `from app.services import ...`：CI 的 scripts job 用裸 Python
+# （没有后端 venv 的 python-dotenv），经 `app/__init__.py` 导入会 ModuleNotFoundError；
+# 该模块顶层只依赖标准库，直接加载即可独立运行。
+_check_path = pathlib.Path(__file__).resolve().parents[1] / 'backend' / 'app' / 'services' / 'index_daily_outlier_check.py'
+_spec = importlib.util.spec_from_file_location('index_daily_outlier_check', _check_path)
+ocheck = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ocheck)
 
 DEFAULT_THRESHOLD = ocheck.DEFAULT_THRESHOLD
 MAX_GAP_DAYS = ocheck.MAX_GAP_DAYS
