@@ -269,6 +269,7 @@ title: 核心 API 端点清单（api）
 | POST | `/api/positions/validate/` | `validate_trade_order` |
 | GET | `/api/products/advisor-profile/` | `advisor_profile` |
 | GET | `/api/products/bond-profile/` | `bond_profile` |
+| GET | `/api/products/compare/` | `product_compare` |
 | GET | `/api/products/etf-tracking/` | `etf_tracking` |
 | GET | `/api/products/fund-checkup/` | `fund_checkup` |
 | GET | `/api/products/fund-holdings-detail/` | `fund_holdings_detail` |
